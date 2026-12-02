@@ -268,6 +268,66 @@ same 'pool-only changes make --changed report CHANGED' "$(run_pool 56/4/22/34)" 
 same 'unchanged pool counts stay quiet' "$(run_pool 56/4/22/34)" "UNCHANGED $W/pool-board.json"
 run_pool '?' >/dev/null
 
+QF="$HERE/fixtures/queue-lines"
+TAB=$'\t'
+cat > "$W/bin/tick-stub-queue" <<'STUB'
+#!/usr/bin/env bash
+"$(dirname "$0")/tick-stub" "$@" || exit 1
+[ -z "${TICK_STUB_QUEUE:-}" ] || cat "$TICK_STUB_QUEUE"
+STUB
+chmod +x "$W/bin/tick-stub-queue"
+run_queue() {
+    PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-queue" TICK_STUB_QUEUE="$1" TICK_ARGV_LOG="$W/argv-queue.log" \
+        BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
+        GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_EPIC="$W/epic.json" GH_VIEW="$W/view" \
+        node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$2" ${3:+"$3"} 2>"$W/stderr.log"
+}
+qjs() {
+    node -e 'const Q = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).queue; console.log(eval(process.argv[2]))' "$1" "$2" 2>&1
+}
+qvariant() { sed "$2" "$QF/expected.txt" > "$W/$1.queue"; }
+run_queue "$QF/expected.txt" "$W/q1.json" >/dev/null
+same 'B1 RED: queue.state is ok' "$(qjs "$W/q1.json" 'Q && Q.state')" 'ok'
+same 'B1: the incoming rows run in the lines'"'"' order, which is not key order' "$(qjs "$W/q1.json" 'Q.incoming.map((r) => r.n + ":" + r.key).join(",")')" '2:HIMMEL-104,4:HIMMEL-101,5:HIMMEL-102,6:HIMMEL-106,7:HIMMEL-108,9:HIMMEL-109,10:HIMMEL-110'
+same 'B1: no in-flight key is incoming' "$(qjs "$W/q1.json" 'Q.incoming.filter((r) => ["HIMMEL-103", "HIMMEL-105", "HIMMEL-107"].includes(r.key)).length')" '0'
+same 'B1: each incoming row carries its priority and title' "$(qjs "$W/q1.json" 'JSON.stringify(Q.incoming[0])')" '{"n":2,"key":"HIMMEL-104","priority":"Highest","title":"q highest"}'
+same 'B1: the head gives the version, total, incoming count, doc and pline' "$(qjs "$W/q1.json" '[Q.version, Q.total, Q.incoming_total, Q.doc, Q.pline].join(" ")')" 'v9 10 7 chief-doc 59e73a8a'
+qvariant other 's/doc=chief-doc/doc=other-chief/'
+run_queue "$W/other.queue" "$W/q1o.json" >/dev/null
+same 'B1: the order names the doc the head names' "$(qjs "$W/q1o.json" 'Q.doc')" 'other-chief'
+qvariant none 's/doc=chief-doc/doc=none/'
+run_queue "$W/none.queue" "$W/q1n.json" >/dev/null
+same 'B1: a head with no doc reads none' "$(qjs "$W/q1n.json" 'Q.doc')" 'none'
+same 'B2: a ticket with no Jira priority reads no priority' "$(qjs "$W/q1.json" 'Q.incoming.find((r) => r.key === "HIMMEL-109").priority')" 'no priority'
+qvariant unknown 's/owners=known/owners=unknown/'
+run_queue "$W/unknown.queue" "$W/q3.json" >/dev/null
+same 'B3: owners=unknown lists no incoming row' "$(qjs "$W/q3.json" 'Q.state + " " + Q.incoming.length')" 'unknown 0'
+printf '# queue-head\tunavailable\tsnapshot-stale\n' > "$W/stale.queue"
+run_queue "$W/stale.queue" "$W/q4s.json" >/dev/null
+same 'B4: an unavailable head names its reason' "$(qjs "$W/q4s.json" 'Q.state + " " + Q.reason + " " + Q.incoming.length')" 'unavailable snapshot-stale 0'
+run_queue '' "$W/q4t.json" >/dev/null
+same 'B4: no head at all reads unavailable tick' "$(qjs "$W/q4t.json" 'Q.state + " " + Q.reason')" 'unavailable tick'
+qvariant short "\$d"
+run_queue "$W/short.queue" "$W/q4a.json" >/dev/null
+same 'B4: nine lines under a head of 10 read incomplete' "$(qjs "$W/q4a.json" 'Q.state + " " + Q.reason + " " + Q.incoming.length')" 'unavailable incomplete 0'
+qvariant dup "s/${TAB}HIMMEL-110${TAB}/${TAB}HIMMEL-109${TAB}/"
+run_queue "$W/dup.queue" "$W/q4b.json" >/dev/null
+same 'B4: a duplicate key reads incomplete' "$(qjs "$W/q4b.json" 'Q.reason')" 'incomplete'
+qvariant gap "s/^# queue${TAB}10${TAB}/# queue${TAB}11${TAB}/"
+run_queue "$W/gap.queue" "$W/q4c.json" >/dev/null
+same 'B4: an n gap reads incomplete' "$(qjs "$W/q4c.json" 'Q.reason')" 'incomplete'
+printf '# queue-head\tv9\t0\tdoc=chief-doc\tpline=none\towners=known\n' > "$W/zero.queue"
+run_queue "$W/zero.queue" "$W/q4z.json" >/dev/null
+same 'B4: a head with N 0 is an ok queue with no row' "$(qjs "$W/q4z.json" 'Q.state + " " + Q.total + " " + Q.incoming.length')" 'ok 0 0'
+{ printf '# queue-head\tv9\t60\tdoc=chief-doc\tpline=none\towners=known\n'
+  for n in $(seq 1 60); do printf '# queue\t%d\tHIMMEL-%d\tMedium\tincoming\tt%d\n' "$n" $((5000 + n)) "$n"; done; } > "$W/sixty.queue"
+run_queue "$W/sixty.queue" "$W/q5.json" >/dev/null
+same 'B5: sixty incoming lines keep fifty rows and count all sixty' "$(qjs "$W/q5.json" 'Q.incoming.length + " " + Q.incoming_total + " " + Q.incoming[49].n')" '50 60 50'
+run_queue "$QF/expected.txt" "$W/q6.json" >/dev/null
+same 'B6: an unchanged queue re-render reads UNCHANGED' "$(run_queue "$QF/expected.txt" "$W/q6.json" --changed)" "UNCHANGED $W/q6.json"
+qvariant title "s/${TAB}q highest\$/${TAB}q highest renamed/"
+same 'B6: a render whose only change is an incoming title reads CHANGED' "$(run_queue "$W/title.queue" "$W/q6.json" --changed)" "CHANGED $W/q6.json"
+
 # --- secrets: a board is published to a URL, so no nonce or lock token may reach it
 
 # --- escaping: worker bullets and Results are prose from other sessions

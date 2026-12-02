@@ -7,7 +7,7 @@
 #
 #   next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST]
 #                        [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--fill-order PATH]
-#                        [--priority-pool-only] [--workers-dir DIR] [--why] [--dispositions]
+#                        [--priority-pool-only] [--workers-dir DIR] [--why] [--dispositions] [--queue]
 #
 # The fill-order record: with --fill-order PATH, or a `fill-order: <path> r<N>` line in --doc's `## Live state`
 # (the flag wins), the operator's record ranks first: its keys take band -1 and tier 1 in the record's own order (overlay
@@ -208,6 +208,16 @@
 # Output, one line per ticket, tab-separated:
 #   <LOCAL|CLOUD> <KEY> <priority> <fixVersion|-> <title> files=<a,b|->  [hook|proof|proof-staging=<needs>]
 #
+# The ranked queue (--queue, opt-in; refused with --resume-only and --why-ticket): after the listing's last line, when an
+# unreleased version exists, one head and one line per open ticket of the earliest unreleased version (Epics and
+# Sub-tasks left out), numbered 1..N in ranked() order, tab-separated after the marker:
+#   # queue-head <version> <N> doc=<--doc stem|none> pline=<8 hex of sha256 over the priority: keys, one per line|none> owners=<known|unknown>
+#   # queue <n> <KEY> <Jira priority|no priority> <in-flight|incoming|owner-unknown> <title>
+# owners=known when a worker source was named (--owners, even empty; --workers-from; WORKERS_FROM) and neither it nor the
+# open-PR list failed to read. in-flight = a worker or an open PR holds the key; else incoming when owners=known, else
+# owner-unknown. Dispatching a ticket renumbers nothing; closing one moves every later ticket up. A run without
+# --queue prints what it printed before; the stale pass after a pause prints no queue line.
+#
 # GitHub reads ride the read token through scripts/lib/gh-read.sh (main when none is configured), with no fallback to
 # main on a rate limit.
 #
@@ -256,15 +266,15 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # shellcheck source=../../lib/jira-project.sh
 . "$REPO/scripts/lib/jira-project.sh"
 top=8; top_set=0; mirror="${NEXT_DISPATCH_MIRROR:-$(jira_mirror_dir)}"
-workers_from="${WORKERS_FROM:-}"; held=""; classify=1; resume_only=0; owners=""; doc=""; pool_only=0; why=0; dispo=0; fill_order=""
+workers_from="${WORKERS_FROM:-}"; held=""; classify=1; resume_only=0; owners=""; owners_set=0; doc=""; pool_only=0; why=0; dispo=0; fill_order=""; queue=0
 why_ticket=""; body_file=""; nd_list_flags=0; scope_batch=""; batch_size=""
 nd_usage() {
-    echo 'usage: next-dispatchable.sh --why-ticket KEY [--body-file FILE] [--mirror DIR] [--doc CHIEF_DOC] [--fill-order PATH] [--workers-dir DIR] [--no-classify]; or listing flags --top --why --dispositions --priority-pool-only --resume-only --owners --workers-from --held --scope-batch FILE [--batch-size 1..50]' >&2
+    echo 'usage: next-dispatchable.sh --why-ticket KEY [--body-file FILE] [--mirror DIR] [--doc CHIEF_DOC] [--fill-order PATH] [--workers-dir DIR] [--no-classify]; or listing flags --top --why --dispositions --queue --priority-pool-only --resume-only --owners --workers-from --held --scope-batch FILE [--batch-size 1..50] (--queue never with --resume-only)' >&2
     exit 2
 }
 workers="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/workers"
 while [ "$#" -gt 0 ]; do
-    case "$1" in --top|--why|--dispositions|--priority-pool-only|--resume-only|--owners|--workers-from|--held|--scope-batch|--batch-size) nd_list_flags=1 ;; esac
+    case "$1" in --top|--why|--dispositions|--queue|--priority-pool-only|--resume-only|--owners|--workers-from|--held|--scope-batch|--batch-size) nd_list_flags=1 ;; esac
     case "$1" in
         --scope-batch) [ "$#" -ge 2 ] && [ -n "$2" ] || nd_usage; scope_batch="$2"; shift 2 ;;
         --batch-size) [ "$#" -ge 2 ] && [ -n "$2" ] || nd_usage; batch_size="$2"; shift 2 ;;
@@ -272,7 +282,7 @@ while [ "$#" -gt 0 ]; do
         --body-file) [ "$#" -ge 2 ] && [ -n "$2" ] || nd_usage; body_file="$2"; shift 2 ;;
         --workers-dir) workers="${2:-}"; shift 2 || exit 2 ;;
         --resume-only) resume_only=1; classify=0; shift ;;
-        --owners) owners="${2:-}"; shift 2 || exit 2 ;;
+        --owners) owners="${2:-}"; owners_set=1; shift 2 || exit 2 ;;
         --top) top="${2:-}"; top_set=1; shift 2 || exit 2 ;;
         --mirror) mirror="${2:-}"; shift 2 || exit 2 ;;
         --workers-from) workers_from="${2:-}"; shift 2 || exit 2 ;;
@@ -283,9 +293,11 @@ while [ "$#" -gt 0 ]; do
         --priority-pool-only) pool_only=1; shift ;;
         --why) why=1; shift ;;
         --dispositions) dispo=1; shift ;;
-        *) echo "usage: next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST] [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--fill-order PATH] [--priority-pool-only] [--resume-only] [--owners \"KEY ...\"] [--workers-dir DIR] [--why] [--dispositions]" >&2; exit 2 ;;
+        --queue) queue=1; shift ;;
+        *) echo "usage: next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST] [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--fill-order PATH] [--priority-pool-only] [--resume-only] [--owners \"KEY ...\"] [--workers-dir DIR] [--why] [--dispositions] [--queue]" >&2; exit 2 ;;
     esac
 done
+[ "$queue" = 0 ] || [ "$resume_only" = 0 ] || nd_usage
 if [ -n "$why_ticket" ]; then
     [[ "$why_ticket" =~ ^[A-Z]+-[0-9]+$ ]] || nd_usage
     [ "$nd_list_flags" = 0 ] || nd_usage
@@ -316,7 +328,7 @@ stacked=0
 if . "$REPO/scripts/lib/flags.sh" 2>/dev/null && himmel_flag stacked_series 2>/dev/null; then stacked=1; fi  # swallow-ok: an unreadable registry or bad value reads as off, which is today's output
 export ND_STACKED="$stacked"
 export ND_GIT_DIR="${NEXT_DISPATCH_GIT_DIR:-$REPO}" ND_MAIN_REF="${NEXT_DISPATCH_MAIN_REF:-origin/main}"
-export ND_FILL_ORDER="$fill_order"
+export ND_FILL_ORDER="$fill_order" ND_QUEUE="$queue" ND_OWNERS_SET="$owners_set"
 export ND_TOP="$top" ND_MIRROR="$mirror" ND_WORKERS_FROM="$workers_from" ND_HELD="$held" ND_CLASSIFY="$classify" ND_REPO="$REPO" ND_RESUME_ONLY="$resume_only" ND_OWNERS="$owners" ND_DOC="$doc" ND_POOL_ONLY="$pool_only" ND_WORKERS="$workers" ND_WHY="$why" ND_DISPO="$dispo" ND_LEDGER="$ledger" ND_HOLDS="${ND_HOLDS:-$HERE/holds.py}"
 export ND_STAGING="${ND_STAGING:-$HERE/proof_staging.py}" ND_TICKET_POLICY_CLI="${ND_TICKET_POLICY_CLI:-$REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs}"
 export ND_OWE="$HERE/owe.sh" ND_READINESS="$HERE/readiness.sh"
@@ -3047,6 +3059,26 @@ def print_intake(intake):
     if intake:
         print('# intake %d%s: %s' % (len(intake), (' for ' + first_ver) if first_ver else '', ' '.join(intake)))
 
+def queue_text(text):
+    return printable(('%s' % (text,)).replace('\t', ' '))
+
+def print_queue():
+    # --queue: the ranked queue, one number per open ticket of the earliest unreleased version (Epics and Sub-tasks
+    # left out) in ranked() order, the one order the dispatcher keeps; it reads no row, drop or disposition
+    if os.environ.get('ND_QUEUE') != '1' or first_ver is None:
+        return
+    qs = sorted((i for i in issues.values() if first_ver in i['ver'] and i['type'] not in ('Epic', 'Sub-task') and not done_key(i['key'])), key=ranked)
+    named = os.environ.get('ND_OWNERS_SET') == '1' or bool(workers_from)
+    known = named and not owners_unknown and not pr_unknown
+    doc = os.environ.get('ND_DOC', '')
+    stem = re.sub(r'\.md$', '', os.path.basename(doc)) if doc else 'none'
+    pline = hashlib.sha256(''.join(k + '\n' for k in prio_order).encode()).hexdigest()[:8] if prio_order else 'none'
+    print('# queue-head\t%s\t%d\tdoc=%s\tpline=%s\towners=%s' % (queue_text(first_ver), len(qs), queue_text(stem), pline, 'known' if known else 'unknown'))
+    for n, i in enumerate(qs, 1):
+        k, p = i['key'], i['prio']
+        state = 'in-flight' if k in worker_keys or k in pr_keys else 'incoming' if known else 'owner-unknown'
+        print('# queue\t%d\t%s\t%s\t%s\t%s' % (n, k, queue_text(p) if p and p != 'null' else 'no priority', state, queue_text(i['title'])))
+
 def drop_summary():
     # every To Do ticket of the active version that is not listed, by reason (--why: one line each)
     if os.environ.get('ND_WHY') == '1':
@@ -3321,6 +3353,7 @@ if pool_only:
         drop_summary()
     stale_tail()
     fill_order_header()
+    print_queue()
     sys.exit(0)
 if resume_only:
     emit_resume(resume)
@@ -3344,6 +3377,7 @@ if os.environ.get('ND_DISPO') == '1':
     print_intake(intake_keys())
 stale_tail()
 fill_order_header()
+print_queue()
 PY
 }
 nd_stale() {
@@ -3356,7 +3390,7 @@ nd_stale() {
         secs="$nd_budget"; [ "$secs" -le "$left" ] || secs="$left"
     fi
     [ -z "$secs" ] || [ -z "$_TIMEOUT_BIN" ] || pre=("$_TIMEOUT_BIN" -k 2 "$secs")
-    ND_STALE=1 ND_CLASSIFY=0 ND_DISPO=0 ND_SCOPE_BATCH="" nd_scan ${pre[@]+"${pre[@]}"} > "$nd_out" &
+    ND_STALE=1 ND_CLASSIFY=0 ND_DISPO=0 ND_QUEUE=0 ND_SCOPE_BATCH="" nd_scan ${pre[@]+"${pre[@]}"} > "$nd_out" &
     nd_pid=$!
     wait "$nd_pid" || { nd_pid=""; return 1; }
     nd_pid=""

@@ -6478,6 +6478,76 @@ has "12097 fill-order-header: the header names the stale state and the revision 
 : > "$FOD/rec-empty.jsonl"; fo_doc "$FOD/doc-empty.md" "$FOD/rec-empty.jsonl"
 has "12097 fill-order-header: a file with no valid line is unreadable" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc-empty.md" --owners "$KP-999")")" "# fill-order unreadable $FOD/rec-empty.jsonl"
 
+QF="$HERE/fixtures/queue-lines"
+QM="$QF/mirror/HIMMEL"
+QDOC="$QF/chief-doc.md"
+QOWN="$KP-103 $KP-107"
+QPRS="$WORK/q-prs.tsv" QMERGED="$WORK/q-merged.tsv"
+printf '5105\tfeat(x): [HIMMEL-105] q\tfeat/himmel-105-q\n' > "$QPRS"
+: > "$QMERGED"
+qrun() {
+    local qm="$1"; shift
+    env -u WORKERS_FROM NEXT_DISPATCH_MIRROR="$qm" NEXT_DISPATCH_GH_CMD="$WORK/gh" PRS_TSV="$QPRS" MERGED_TSV="$QMERGED" bash "$SUT" --no-classify "$@" 2>/dev/null
+}
+qlines() { printf '%s\n' "$1" | grep -E "^# queue(-head)?${TAB}"; }
+qkeys() { printf '%s\n' "$1" | grep "^# queue${TAB}" | cut -f3 | paste -sd, -; }
+qfield() {
+    printf '%s\n' "$1" | grep "^# queue${TAB}" | awk -F '\t' -v k="$2" -v f="$3" '$3 == k { print $f }'
+}
+Q_ORDER="HIMMEL-103,HIMMEL-104,HIMMEL-105,HIMMEL-101,HIMMEL-102,HIMMEL-106,HIMMEL-108,HIMMEL-107,HIMMEL-109,HIMMEL-110"
+q1="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q1: the head names the version, N, the doc, the priority-line hash and known owners" "$(head -n 1 "$QF/expected.txt")" "$(qlines "$q1" | head -n 1)"
+check "11191 Q1: the ten open v9 tickets run in ranked() order" "$Q_ORDER" "$(qkeys "$q1")"
+check "11191 Q1: the numbers run 1..10" "1,2,3,4,5,6,7,8,9,10" "$(printf '%s\n' "$q1" | grep "^# queue${TAB}" | cut -f2 | paste -sd, -)"
+check "11191 Q1: the Epic, the Sub-task, the Done and the later-version ticket carry no number" "" "$(qlines "$q1" | grep -E "${TAB}$KP-11[1-4]${TAB}")"
+check "11191 Q8: the queue lines equal expected.txt byte for byte" "$(cat "$QF/expected.txt")" "$(qlines "$q1")"
+check "11191 Q2: a null priority reads no priority" "no priority" "$(qfield "$q1" "$KP-109" 4)"
+check "11191 Q2: a missing priority line reads no priority" "no priority" "$(qfield "$q1" "$KP-110" 4)"
+q2_low="$(qfield "$q1" "$KP-107" 2)"; q2_nul="$(qfield "$q1" "$KP-109" 2)"; q2_non="$(qfield "$q1" "$KP-110" 2)"
+[ "${q2_nul:-0}" -gt "${q2_low:-99}" ] && [ "${q2_non:-0}" -gt "${q2_low:-99}" ] && pass "11191 Q2: no priority ranks after Lowest" || fail "11191 Q2: no priority ranks after Lowest (lowest=$q2_low null=$q2_nul none=$q2_non)"
+q3="$(qrun "$QM" --dispositions --queue --doc "$QDOC")"
+has "11191 Q3: no worker source makes the head say owners=unknown" "$(qlines "$q3" | head -n 1)" "${TAB}owners=unknown"
+check "11191 Q3: with no worker source an unheld ticket reads owner-unknown" "owner-unknown" "$(qfield "$q3" "$KP-104" 5)"
+check "11191 Q3: a ticket held by an open PR still reads in-flight" "in-flight" "$(qfield "$q3" "$KP-105" 5)"
+check "11191 Q3: an --owners key reads in-flight" "in-flight" "$(qfield "$q1" "$KP-107" 5)"
+check "11191 Q3: an unheld ticket with a named fleet reads incoming" "incoming" "$(qfield "$q1" "$KP-104" 5)"
+q3e="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "")"
+has "11191 Q3: an empty --owners is a named empty fleet" "$(qlines "$q3e" | head -n 1)" "${TAB}owners=known"
+q3w="$(WORKERS_FROM="$WORK/fleet.json" NEXT_DISPATCH_MIRROR="$QM" NEXT_DISPATCH_GH_CMD="$WORK/gh" PRS_TSV="$QPRS" MERGED_TSV="$QMERGED" bash "$SUT" --no-classify --dispositions --queue --doc "$QDOC" 2>/dev/null)"
+has "11191 Q3: the WORKERS_FROM environment names a worker source" "$(qlines "$q3w" | head -n 1)" "${TAB}owners=known"
+: > "$GH_FAIL"
+q3f="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "$QOWN")"
+rm -f "$GH_FAIL"
+has "11191 Q3: a failed open-PR list makes the head say owners=unknown" "$(qlines "$q3f" | head -n 1)" "${TAB}owners=unknown"
+QM4="$WORK/q4-mirror/HIMMEL"; mkdir -p "$QM4"; cp "$QM"/*.md "$QM4/"; cp "$QF/mirror/HIMMEL.versions.tsv" "$WORK/q4-mirror/"
+sed 's/^statusCategory: .*/statusCategory: "Done"/; s/^status: .*/status: "Done"/' "$QM/HIMMEL-104.md" > "$QM4/HIMMEL-104.md"
+q4="$(qrun "$QM4" --dispositions --queue --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q4: closing a ticket moves every later one up by one" "1:HIMMEL-103,2:HIMMEL-105,3:HIMMEL-101,4:HIMMEL-102,5:HIMMEL-106,6:HIMMEL-108,7:HIMMEL-107,8:HIMMEL-109,9:HIMMEL-110" "$(printf '%s\n' "$q4" | grep "^# queue${TAB}" | awk -F '\t' '{ print $2 ":" $3 }' | paste -sd, -)"
+q4o="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "$QOWN $KP-104")"
+check "11191 Q4: dispatching a ticket renumbers nothing" "$(printf '%s\n' "$q1" | grep "^# queue${TAB}" | cut -f2-3)" "$(printf '%s\n' "$q4o" | grep "^# queue${TAB}" | cut -f2-3)"
+q5="$(qrun "$QM" --dispositions --queue --owners "$QOWN")"
+has "11191 Q5: with no --doc the head says doc=none pline=none" "$(qlines "$q5" | head -n 1)" "${TAB}doc=none${TAB}pline=none${TAB}"
+check "11191 Q5: with no --doc the priority-line ticket takes its tier-4 place" "HIMMEL-103,HIMMEL-104,HIMMEL-105,HIMMEL-102,HIMMEL-101,HIMMEL-106,HIMMEL-108,HIMMEL-107,HIMMEL-109,HIMMEL-110" "$(qkeys "$q5")"
+q6="$(qrun "$QM" --dispositions --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q6: a run without --queue prints no queue line" "" "$(qlines "$q6")"
+check "11191 Q6: removing the queue lines leaves the run without --queue" "$(printf '%s\n' "$q6" | grep -v '^# source mirror_age_min=')" "$(printf '%s\n' "$q1" | grep -vE "^# queue(-head)?${TAB}|^# source mirror_age_min=")"
+bash "$SUT" --queue --resume-only >/dev/null 2>&1; rc=$?
+check "11191 Q7: --queue with --resume-only is a usage error" 2 "$rc"
+bash "$SUT" --why-ticket HIMMEL-101 --queue >/dev/null 2>&1; rc=$?
+check "11191 Q7: --queue with --why-ticket is a usage error" 2 "$rc"
+q9="$(qrun "$QM" --queue --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q9: --queue on the plain listing prints the same queue lines" "$(cat "$QF/expected.txt")" "$(qlines "$q9")"
+q10_args=()
+read -r -a q10_words < "$QF/tick-args.txt"
+for a in "${q10_words[@]}"; do
+    case "$a" in '<doc>') q10_args+=("$QDOC") ;; '<keys>') q10_args+=("$QOWN") ;; *) q10_args+=("$a") ;; esac
+done
+q10t="$(qrun "$QM" "${q10_args[@]}")"
+q10f="$(qrun "$QM" --mirror "$QM" --doc "$QDOC" --dispositions --queue)"
+check "11191 Q10: the tick's and focus-refresh's reads name the same version, doc and pline" "$(qlines "$q10t" | head -n 1 | cut -f2,4,5)" "$(qlines "$q10f" | head -n 1 | cut -f2,4,5)"
+check "11191 Q10: the tick's and focus-refresh's reads print the same (n, key, priority)" "$(printf '%s\n' "$q10t" | grep "^# queue${TAB}" | cut -f2-4)" "$(printf '%s\n' "$q10f" | grep "^# queue${TAB}" | cut -f2-4)"
+check "11191 Q10: the tick's read covers all ten numbered tickets" "$Q_ORDER" "$(qkeys "$q10t")"
+
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $WORK, a path unique to this run: none may appear in the real register.
 real_hits="$(grep -rlF "$WORK" "$REAL_HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)"

@@ -70,8 +70,10 @@ EOS
 cat >"$tmp/bin/dispo" <<'EOS'
 #!/usr/bin/env bash
 echo "dispo $*" >> "$FX/log"
+[ ! -e "$FX/dispo.fail" ] || exit 1
 [ -e "$FX/dispo.pause" ] && { cat "$FX/dispo.pause"; exit 0; }
 printf '# disposition HIMMEL-9101 listed LOCAL\n# disposition HIMMEL-9102 collision scripts/x.sh held by open PR 5\n'
+[ ! -e "$FX/dispo.queue" ] || cat "$FX/dispo.queue"
 EOS
 chmod +x "$tmp"/bin/*
 export PATH="$tmp/bin:$PATH"
@@ -457,6 +459,25 @@ PATH="$tmp/node-version-fails:$PATH" refresh
 check "a version read that fails after the member read succeeds ends WARN:chains registry, never ok" "$(out)" "focus=WARN:chains registry"
 contains "and stderr names the version read's own error" "$(cat "$tmp/err")" "chain-state: the version read broke"
 check "and the page was still published" "$(grep -c 'vfpv9' "$tmp/doc/roadmap-tracker.html" 2>/dev/null)" 1
+
+reset
+rm -f "$REGISTRY"
+cp "$(dirname "$FOCUS")/fixtures/queue-lines/expected.txt" "$FX/dispo.queue"
+refresh
+contains "F1 RED: with no chains registry the dispositions read still runs, with --queue" "$(grep '^dispo' "$FX/log")" "--dispositions --queue"
+check "F1: the tracker gets --queue-file <stage>/dispositions.txt" "$(grep -c -E -- '--queue-file [^ ]*/dispositions\.txt( |$)' "$FX/tracker-args" 2>/dev/null)" 1
+reset
+: > "$FX/dispo.fail"
+refresh
+contains "F2: a failed dispositions read hands the tracker --queue-unavailable read-failed" "$(cat "$FX/tracker-args" 2>/dev/null)" "--queue-unavailable read-failed"
+lacks "F2: and no --queue-file" "$(cat "$FX/tracker-args" 2>/dev/null)" "--queue-file"
+reset
+refresh
+f3_plain="$(drain_of "$CH" 2>/dev/null)"
+reset
+cp "$(dirname "$FOCUS")/fixtures/queue-lines/expected.txt" "$FX/dispo.queue"
+refresh
+check "F3: the drain row is the same with queue lines in the dispositions read" "$(drain_of "$CH" 2>/dev/null)" "$f3_plain"
 
 printf '%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

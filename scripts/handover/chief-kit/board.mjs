@@ -242,6 +242,7 @@ tickEnv.TICK_FAST = '1';
 const tickTimeoutMs = Number(process.env.BOARD_TICK_TIMEOUT_MS) > 0 ? Number(process.env.BOARD_TICK_TIMEOUT_MS) : 40000;
 let tickLine = '';
 let fp = '';
+const queueLines = [];
 try {
     const cmd = tickBin.endsWith('.sh') ? ['bash', [tickBin, ...tickArgs]] : [tickBin, tickArgs];
     const out = execFileSync(cmd[0], cmd[1], { encoding: 'utf8', env: tickEnv, timeout: tickTimeoutMs, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -249,6 +250,7 @@ try {
         if (l.startsWith('TICK ') && !tickLine) tickLine = l;
         const m = /^board-fp=([0-9a-f]{16})$/.exec(l);
         if (m) fp = m[1];
+        if (/^# queue(-head)?\t/.test(l)) queueLines.push(l.split('\t'));
     }
 } catch (e) {
     if (e && e.code === 'ETIMEDOUT') {
@@ -272,6 +274,24 @@ const idle = fleetOk ? Math.max(0, fleetCap - fleetLive) : 0;
 const poolValues = /^(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(field.pool || '');
 const pool = poolValues ? Object.fromEntries(['open', 'in_flight', 'dispositioned', 'undispositioned'].map((k, i) => [k, Number(poolValues[i + 1])])) : null;
 const poolSig = pool ? field.pool : '?';
+const QUEUE_ROWS = 50;
+const queue = (() => {
+    const q = { version: '', total: 0, doc: '', pline: '', state: 'unavailable', reason: 'tick', incoming_total: 0, incoming: [] };
+    const heads = queueLines.filter((f) => f[0] === '# queue-head');
+    const rows = queueLines.filter((f) => f[0] === '# queue');
+    if (heads.length !== 1) return heads.length ? { ...q, reason: 'incomplete' } : q;
+    const h = heads[0];
+    if (h[1] === 'unavailable') return { ...q, reason: redact(h[2] || 'unknown') };
+    const kv = Object.fromEntries(h.slice(3).map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]));
+    const total = /^\d+$/.test(h[2] || '') ? Number(h[2]) : -1;
+    const keys = new Set(rows.map((r) => r[2]));
+    if (total !== rows.length || keys.size !== rows.length || rows.some((r, i) => r.length < 6 || r[1] !== String(i + 1))) return { ...q, reason: 'incomplete' };
+    const known = kv.owners === 'known';
+    const incoming = known ? rows.filter((r) => r[4] === 'incoming') : [];
+    return { version: redact(h[1]), total, doc: redact(kv.doc || ''), pline: redact(kv.pline || ''), state: known ? 'ok' : 'unknown', reason: '',
+        incoming_total: incoming.length, incoming: incoming.slice(0, QUEUE_ROWS).map((r) => ({ n: Number(r[1]), key: r[2], priority: redact(r[3]), title: redact(r[5]) })) };
+})();
+const queueSig = createHash('sha256').update(JSON.stringify([queue.state, queue.reason, queue.version, queue.total, queue.doc, queue.incoming_total, queue.incoming])).digest('hex').slice(0, 16);
 
 // ---------------------------------------------------------------- gh
 // A chief always runs in himmel; the checkout it is FOR is recorded on the
@@ -1013,6 +1033,7 @@ const boardModel = {
     console: { name: consoleName, archive_legs: doneLegs.length },
     headline: { live: fleetOk ? fleetLive : liveLegs.length, cap: fleetOk ? fleetCap : null, merged_today: mergedToday, needs_you: needsYou.length, blocked: countState('blocked') },
     pool,
+    queue,
     bank: bankOut,
     ci: openPrs === null ? null : ciOut,
     red_main: redMain,
@@ -1025,7 +1046,7 @@ const boardModel = {
     // What tick.sh's board= and --changed compare, kept in the board file itself: board_fp is
     // tick's fingerprint (null when tick was unavailable); the rest are the signatures of what the
     // page shows that the fingerprint leaves out. Every value is a string, '' when there is none.
-    freshness: { board_fp: fp || null, pool: poolSig, census: censusSig, ci_fleet: ciFleetSig, versions: releaseSig, manifest: manifestSig, cap: capSig },
+    freshness: { board_fp: fp || null, pool: poolSig, queue: queueSig, census: censusSig, ci_fleet: ciFleetSig, versions: releaseSig, manifest: manifestSig, cap: capSig },
 };
 
 // Ask 1: --changed reads the PREVIOUS render's freshness out of the board file

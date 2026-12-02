@@ -26,6 +26,8 @@
 #             snapshot read it could not finish (gh, jira, ...), unknown. A GitHub out
 #             (ts_scan_gate before the sweep) is sweep:gh, its QUOTA-PAUSE or GH-STALL line on stderr
 #   prs       one `gh pr list` snapshot, staged
+#   queue     next-dispatchable.sh --dispositions --queue against --doc, bounded 60 s, staged as dispositions.txt on every
+#             run (best effort: a failed read leaves no file); the chains stage and the render both read it
 #   chains    focus-chains.json regenerated from the chain registry: chains.json at
 #             <handover_root>/<user slug>/himmel/chains.json (no such file: the stage is skipped and a
 #             hand-kept focus-chains.json stays). The registry is validated (chain-state.mjs), the graph
@@ -53,7 +55,8 @@
 #             the delivered class did not check every candidate); a summary with no such list, or a run whose drift pass
 #             printed no report of its own (so the summary read an older file), reads delivered=unknown and leaves
 #             stale= alone.
-#   render    tracker.py --version --stale-file <stage>/stale.tsv, staged
+#   render    tracker.py --version --stale-file <stage>/stale.tsv, staged, with --queue-file <stage>/dispositions.txt
+#             (the ranked queue numbers the cards) or, when the read left no file, --queue-unavailable read-failed
 #   publish   the page and its fingerprint (.vfp) replace the old ones unless the page on
 #             disk already carries `<meta name="himmel-focus" content="<version> <fp>">`
 #             for this version and fingerprint, then focus-state is written
@@ -348,6 +351,8 @@ chains_skip_visible() { # a chains.json under the configured root but none under
     echo "focus-refresh: WARN: chains root: $cfg/$slug/himmel/chains.json exists but the resolved handover root is ${chains_reg:-unresolved}; focus-chains.json is as it was" >&2
 }
 if [ -z "$chains_reg" ] || [ ! -f "$chains_reg" ]; then chains_skip_visible; fi
+# swallow-ok: the dispositions are best effort; without them the drain line leaves out the dispatchable and dropped parts
+bounded 60 "${DISPO[@]}" --mirror "$MIR" --doc "$DOC" --dispositions --queue > "$stage/dispositions.txt" 2>/dev/null || rm -f "$stage/dispositions.txt"
 if [ -n "$chains_reg" ] && [ -f "$chains_reg" ]; then
     if ! bounded 30 node "$HERE/chain-state.mjs" --json --registry "$chains_reg" --mirror "$MIR" > "$stage/chain-state.json" 2> "$stage/chains.err"; then
         chains_fail registry "$stage/chains.err"
@@ -361,8 +366,6 @@ print(",".join(dict.fromkeys(k for c in json.load(open(sys.argv[1]))["chains"] f
     else
         # a registry with no chains is valid: the graph of no members is empty and the file holds the drain row alone
         [ -n "$members" ] || echo '{"nodes":[],"edges":[]}' > "$stage/chain-graph.json"
-        # swallow-ok: the dispositions are best effort; without them the drain line leaves out the dispatchable and dropped parts
-        bounded 60 "${DISPO[@]}" --mirror "$MIR" --doc "$DOC" --dispositions > "$stage/dispositions.txt" 2>/dev/null || rm -f "$stage/dispositions.txt"
         set -- --graph "$stage/chain-graph.json" --registry "$chains_reg" --mirror "$MIR" --version "$VER" --drain --out "$stage/focus-chains.json"
         [ ! -s "$stage/dispositions.txt" ] || set -- "$@" --dispositions "$stage/dispositions.txt"
         dispo_pause=$(grep -m 1 -E '^# (quota-pause|gh-stall) ' "$stage/dispositions.txt" 2>/dev/null)  # swallow-ok: no file is no pause
@@ -456,6 +459,8 @@ set -- --version "$VER" --out "$stage/page.html" --mirror-dir "$MIR" --versions-
     --prs-file "$stage/prs.json" --workers-dir "$(ts_state_dir)/workers" --repo "$REPO" --owed-dir "$DIR" --chief-doc "$DOC" \
     --stale-file "$stage/stale.tsv"
 [ -z "$plan" ] || set -- "$@" --priority-file "$plan"
+if [ -s "$stage/dispositions.txt" ]; then set -- "$@" --queue-file "$stage/dispositions.txt"
+else set -- "$@" --queue-unavailable read-failed; fi
 if [ -n "$CHAINS_NEW" ]; then set -- "$@" --chains-file "$CHAINS_NEW"
 elif [ -f "$DIR/focus-chains.json" ]; then set -- "$@" --chains-file "$DIR/focus-chains.json"; fi
 bounded 120 "${TRACKER[@]}" "$@" >/dev/null 2>&1 || failed render

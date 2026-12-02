@@ -2013,5 +2013,93 @@ print('PASS shared T1 ownership and status fixtures')
 PYTEST
 then pass 'T1 shared responsibility and status parity'; else fail 'T1 shared responsibility and status parity'; fi
 
+QF="$HERE/fixtures/queue-lines"
+TAB=$'\t'
+qm="$W/q-mirror"; mkdir -p "$qm"; cp "$QF"/mirror/HIMMEL/*.md "$qm/"
+for k in 108 102; do sed 's/^labels: \[\(.*\)\]$/labels: [\1, "operator-decision"]/; s/^labels: \[, /labels: [/' "$QF/mirror/HIMMEL/HIMMEL-$k.md" > "$qm/HIMMEL-$k.md"; done
+printf '%s\n' 'priority: 110, 109 | 106, 101 | rest of v9 | 9999' > "$W/q-plan.md"
+printf '[]\n' > "$W/q-prs.json"
+qrender() {
+    local out="$1"; shift
+    python3 "$HERE/tracker.py" --version v9 --repo example-org/example-repo --mirror-dir "$qm" --priority-file "$W/q-plan.md" \
+        --prs-file "$W/q-prs.json" --out "$out" "$@" >/dev/null 2>&1
+}
+qorder() {
+    python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"<section class=\"col\" data-col=\"%s\">(.*?)</section>" % re.escape(sys.argv[2]), html, re.S)
+print(",".join(re.findall(r"data-key=\"(HIMMEL-\d+)\"", m.group(1)) if m else []))' "$1" "$2"
+}
+qwait() { python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"data-section=\"waiting\".*?</section>", html, re.S)
+print(",".join(re.findall(r"(HIMMEL-\d+)</", m.group(0)) if m else []))' "$1"; }
+qtriples() {
+    python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+rows = re.findall(r"data-key=\"(HIMMEL-\d+)\".*?<span class=\"qn\">#(\d+) · ([^<]*)</span>", html)
+for k, n, p in sorted(rows, key=lambda r: int(r[1])):
+    print("%s\t%s\t%s" % (n, k, p))' "$1"
+}
+qvariant() { sed "$2" "$QF/expected.txt" > "$W/$1.queue"; }
+qvfp() { qrender "$W/qv-$1.html" --queue-file "$2"; cat "$W/qv-$1.html.vfp" 2>/dev/null; }
+q_todo='HIMMEL-103,HIMMEL-104,HIMMEL-101,HIMMEL-102,HIMMEL-106,HIMMEL-108,HIMMEL-107,HIMMEL-109,HIMMEL-110,HIMMEL-111,HIMMEL-112'
+qrender "$W/q1.html" --queue-file "$QF/expected.txt"
+equals 'R1 RED: the To Do column runs in queue order, the Epic and the Sub-task after' "$(qorder "$W/q1.html" 'To Do')" "$q_todo"
+equals 'R1: the In Progress column holds its numbered card' "$(qorder "$W/q1.html" 'In Progress')" 'HIMMEL-105'
+equals 'R1: Waiting on you runs in queue order' "$(qwait "$W/q1.html")" 'HIMMEL-102,HIMMEL-108'
+equals 'R1: every (n, key, priority) on the page equals the queue lines' "$(qtriples "$W/q1.html")" "$(grep "^# queue${TAB}" "$QF/expected.txt" | cut -f2-4)"
+contains 'R1: a numbered card shows its number and priority' "$(grep -F "data-key=\"$KP-104\"" "$W/q1.html")" '<span class="qn">#2 · Highest</span>'
+contains 'R1: the plan group stays as a label, not an order' "$(grep -F "data-key=\"$KP-110\"" "$W/q1.html")" '<span class="grp">plan: '
+contains 'R1: the page names the doc the order came from' "$(cat "$W/q1.html")" 'queue: order of chief-doc'
+qvariant other 's/doc=chief-doc/doc=other-chief/'
+qrender "$W/q1o.html" --queue-file "$W/other.queue"
+contains 'R1: another chief doc names itself' "$(cat "$W/q1o.html")" 'queue: order of other-chief'
+contains 'R2: a ticket with no Jira priority reads no priority' "$(grep -F "data-key=\"$KP-109\"" "$W/q1.html")" '<span class="qn">#9 · no priority</span>'
+qrender "$W/q3-none.html"
+q_plain="$(qorder "$W/q3-none.html" 'To Do')"
+r3() {
+    contains "R3: $1 says the queue is unavailable" "$(cat "$2")" "queue unavailable — $3"
+    not_contains "R3: $1 numbers no card" "$(cat "$2")" 'class="qn"'
+    equals "R3: $1 keeps today's order" "$(qorder "$2" 'To Do')" "$q_plain"
+}
+r3 'no --queue-file' "$W/q3-none.html" 'no queue file'
+if [ "$q_plain" != "$q_todo" ]; then pass 'R3 control: the plan order differs from the queue order'; else fail 'R3 control: the plan order differs from the queue order'; fi
+qrender "$W/q3-rf.html" --queue-unavailable read-failed
+r3 'a failed read' "$W/q3-rf.html" 'read-failed'
+printf '# gh-stall GH-STALL main graphql next-dispatchable stall 2026-12-02T00:00:00Z\n' > "$W/stall.queue"
+qrender "$W/q3-p.html" --queue-file "$W/stall.queue"
+r3 'a paused read' "$W/q3-p.html" 'paused'
+qvariant v8 's/^# queue-head\tv9\t/# queue-head\tv8\t/'
+qrender "$W/q3-v8.html" --queue-file "$W/v8.queue"
+r3 'another version' "$W/q3-v8.html" 'queue is for v8'
+qvariant short "\$d"
+qrender "$W/q3-s.html" --queue-file "$W/short.queue"
+r3 'nine lines under a head of 10' "$W/q3-s.html" 'incomplete'
+qvariant dup "s/${TAB}HIMMEL-110${TAB}/${TAB}HIMMEL-109${TAB}/"
+qrender "$W/q3-d.html" --queue-file "$W/dup.queue"
+r3 'a duplicate key' "$W/q3-d.html" 'incomplete'
+qvariant gap "s/^# queue${TAB}10${TAB}/# queue${TAB}11${TAB}/"
+qrender "$W/q3-g.html" --queue-file "$W/gap.queue"
+r3 'an n gap' "$W/q3-g.html" 'incomplete'
+: > "$W/empty.queue"
+qrender "$W/q3-e.html" --queue-file "$W/empty.queue"
+r3 'a file with no head' "$W/q3-e.html" 'no head'
+printf '# queue-head\tv9\t0\tdoc=chief-doc\tpline=none\towners=known\n' > "$W/zero.queue"
+qrender "$W/q3-z.html" --queue-file "$W/zero.queue"
+not_contains 'R3: a head with N 0 is valid' "$(cat "$W/q3-z.html")" 'queue unavailable'
+vfp0="$(qvfp base "$QF/expected.txt")"
+qvariant prio "s/${TAB}HIMMEL-104${TAB}Highest${TAB}/${TAB}HIMMEL-104${TAB}Low${TAB}/"
+qvariant swap "s/^# queue${TAB}1${TAB}HIMMEL-103/# queue${TAB}2${TAB}HIMMEL-103/; s/^# queue${TAB}2${TAB}HIMMEL-104/# queue${TAB}1${TAB}HIMMEL-104/"
+qvariant pline 's/pline=59e73a8a/pline=00000000/'
+qvariant title "s/${TAB}q highest\$/${TAB}q highest renamed/"
+for v in prio swap pline other; do
+    if [ "$(qvfp "$v" "$W/$v.queue")" != "$vfp0" ]; then pass "R4: a changed $v moves .vfp"; else fail "R4: a changed $v moves .vfp"; fi
+done
+equals 'R4: a queue line title alone leaves .vfp' "$(qvfp title "$W/title.queue")" "$vfp0"
+sed "s/owners=known/owners=unknown/; s/${TAB}incoming${TAB}/${TAB}owner-unknown${TAB}/" "$QF/expected.txt" > "$W/prod.queue"
+qrender "$W/q5.html" --queue-file "$W/prod.queue"
+equals 'R5: the production head (owners=unknown) numbers every card as R1 does' "$(qtriples "$W/q5.html")" "$(qtriples "$W/q1.html")"
+
 printf '%s\n' "$fails failure(s)"
 [ "$fails" -eq 0 ]

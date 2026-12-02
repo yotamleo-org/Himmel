@@ -20,8 +20,13 @@ USAGE
     python3 tracker.py ... --emit-fp     print the freshness fingerprint and exit
     python3 tracker.py --version <v> --out <page.html> [--priority-file PLAN] [--chains-file FILE] [--prs-file FILE]
         [--mirror-dir DIR] [--jira-base-url URL] [--plan-dir DIR --luna-root DIR [--handovers DIR]]
+        [--queue-file FILE | --queue-unavailable REASON]
                                          the FOCUS page of one version: status columns, priority blocks,
-                                         sectors, PR + CI, blockers, merge chains, per-column Jira parity on stdout
+                                         sectors, PR + CI, blockers, merge chains, per-column Jira parity on stdout;
+                                         a valid --queue-file (next-dispatchable.sh --queue lines) puts
+                                         `#n · <Jira priority>` on each card and orders the columns by n, the plan
+                                         group kept as a `plan: <group>` label; otherwise the page says
+                                         `queue unavailable — <reason>` and keeps the plan's blocks
 
 --versions-file defaults to <mirror-dir>.versions.tsv; its bytes (or '-' when missing) are a fingerprint input, so a
 release moves tracker= to STALE.
@@ -1781,8 +1786,39 @@ def read_stale(path):
     return head[1], {num(l.strip()) for l in lines[1:] if KEY_RE.fullmatch(l.strip())}
 
 
+def read_queue(path, unavailable, version):
+    """(valid, {ticket number: (n, priority)}, [version, N, doc, pline], reason): the ranked queue next-dispatchable.sh
+    --queue printed, copied, never re-sorted. Valid = one head, exactly N lines, n running 1..N, unique keys, the head's
+    version equal to `version`. The head's owners= and each line's state are ignored: every card with a line is numbered."""
+    bad = lambda reason: (False, {}, None, reason)
+    if unavailable:
+        return bad(unavailable)
+    if not path:
+        return bad('no queue file')
+    try:
+        lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except OSError:
+        return bad('no queue file')
+    if any(re.match(r'^# (quota-pause|gh-stall) ', l) for l in lines):
+        return bad('paused')
+    heads = [l.split('\t') for l in lines if l.startswith('# queue-head\t')]
+    rows = [l.split('\t') for l in lines if l.startswith('# queue\t')]
+    if not heads:
+        return bad('no head')
+    h = heads[0]
+    if len(heads) == 1 and len(h) > 1 and h[1] == 'unavailable':
+        return bad('unavailable %s' % (h[2] if len(h) > 2 else ''))
+    if (len(heads) != 1 or len(h) < 3 or not h[2].isdigit() or int(h[2]) != len(rows) or len({r[2] for r in rows if len(r) > 2}) != len(rows)
+            or any(len(r) < 6 or r[1] != str(i) or not KEY_RE.fullmatch(r[2]) for i, r in enumerate(rows, 1))):
+        return bad('incomplete')
+    if h[1] != version:
+        return bad('queue is for %s' % h[1])
+    kv = dict(x.split('=', 1) for x in h[3:] if '=' in x)
+    return True, {num(r[2]): (int(r[1]), r[3]) for r in rows}, [h[1], int(h[2]), kv.get('doc', ''), kv.get('pline', '')], ''
+
+
 def version_page(mir, version, groups, prs, chains, base, repo, workers=None, chains_mtime=None, drain='', prio_mtime=None, bucket_dir=None, chief_doc=None,
-                 stale=('unknown', frozenset())):
+                 stale=('unknown', frozenset()), queue=(False, {}, None, 'no queue file')):
     """(html, stdout parity line, focus fingerprint): the FOCUS page of one version.
 
     Columns are the Jira status names of the version's open tickets, moved by an open PR's CI (`ci_column`) and each
@@ -1813,6 +1849,9 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
     names, rows = priority_rows(opn, groups)
     block = {k: n for n in names for k in rows[n]}
     order = {k: i for i, k in enumerate(k for n in names for k in rows[n])}
+    qok, qrows, qhead, qreason = queue
+    if qok:
+        order = {k: (0, qrows[k][0]) if k in qrows else (1, k) for k in opn}
     cols = {c: [] for c in VCOLS}
     jcol = {k: opn[k]['sn'] or opn[k]['cat'] for k in opn}
     ecol = {k: ci_column(jcol[k], (prs or {}).get(k, [])) for k in opn}
@@ -1860,6 +1899,9 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
                          % (ci, esc(repo), n, n, ci, ' · draft' if d else '') for n, ci, d in sorted((prs or {}).get(k, [])))
         if prs is not None and not badges and bucket(m) != 'todo':
             badges = '<span class="pr nopr">no open PR</span>'
+        if qok:
+            badges = ('<span class="qn">#%d · %s</span>' % (qrows[k][0], esc(qrows[k][1])) if k in qrows else '') + badges + \
+                '<span class="grp">plan: %s</span>' % esc(block[k])
         sec = m['sector']
         sc = SECTOR_COLORS.get(sec, 'var(--muted)')
         bl = blocker_list(mir, k)
@@ -1890,9 +1932,11 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
         parts = []
         for bi, n in enumerate(names):
             bk = [k for k in ks if block[k] == n]
-            if bk:
+            if bk and not qok:
                 parts.append('<div class="block b%d"><div class="bh">%s <span>%d</span></div>\n%s</div>'
                              % (min(bi, 7), esc(n), len(bk), ''.join(card(k) for k in bk)))
+        if ks and qok:
+            parts.append('<div class="block qblock">\n%s</div>' % ''.join(card(k) for k in ks))
         colhtml.append('<section class="col" data-col="%s"><h2>%s <span class="n">%d</span></h2>%s%s</section>'
                        % (esc(c), esc(c), len(ks), pl, ''.join(parts) or '<div class="empty">none</div>'))
     parline = 'parity %s: %s' % (version, ', '.join(tally) if par is not None else 'unavailable')
@@ -1980,7 +2024,8 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
                                  for st in ch['steps']]] for ch in chains],
         'waiting': [[k, sorted(set(OPERATOR_LABELS) & set(opn[k]['labels']))] for k in wait] + [list(o) for o in owed] + [owed_read],
         'prs': None if prs is None else [[k, [[n, d] for n, _, d in sorted(v)]] for k, v in sorted(prs.items())],
-        'workers': [[k, r.get('leg'), r.get('state'), open_worker_prs(r)] for k, r in sorted(workers.items()) if k in opn]},
+        'workers': [[k, r.get('leg'), r.get('state'), open_worker_prs(r)] for k, r in sorted(workers.items()) if k in opn],
+        'queue': [qhead, sorted([k, n, p] for k, (n, p) in qrows.items())] if qok else [qreason]},
         sort_keys=True)
     vfp = hashlib.sha256(fp.encode('utf-8')).hexdigest()[:16]
     ndt = utc_dt(upd)
@@ -1989,7 +2034,8 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
         v=esc(version), n=len(opn), d=done, h=merged, gen=datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), mir=esc(utc_stamp(upd)),
         age=esc(age), waiting=waithtml,
         marks='no phase %d · %s' % (sum(1 for k in opn if started(k) and not phases(k)), 'stale: unknown' if stale_state == 'unknown' else
-                                    'stale %d%s' % (len(stale_cards), ' (partial)' if stale_state == 'partial' else '')),
+                                    'stale %d%s' % (len(stale_cards), ' (partial)' if stale_state == 'partial' else ''))
+              + (' · queue: order of %s' % qhead[2] if qok else ' · queue unavailable — %s' % qreason),
         drain='<div class="drain">%s</div>\n' % esc(drain) if drain else '',
         prs='' if prs is not None else ' PR state unavailable (gh could not be read), so no card is flagged for a missing PR.',
         chains='<h2 class="sh">Waves and merge chains</h2><div class="chains">%s</div>' % chainhtml if chainhtml else '',
@@ -2039,6 +2085,7 @@ a{{color:var(--acc);text-decoration:none}}
 .st-unknown b{{background:#dc2626;color:#fff}}
 .st-merged{{color:var(--muted)}}.own{{font-size:11px;color:var(--muted)}}.wk{{color:var(--muted);font-size:11px}}
 .drain{{font-size:12px;font-weight:600;margin:2px 0}}.ft{{color:#fff;background:#7c3aed;font-size:11px;font-weight:600;padding:1px 6px;border-radius:6px;margin-top:3px}}.isft{{outline:2px solid #7c3aed}}
+.qn{{font-size:11px;font-weight:600;margin-left:4px}}.grp{{font-size:10px;color:var(--muted);margin-left:4px}}.qblock{{--c:var(--line)}}
 .b0{{--c:var(--p0)}}.b1{{--c:var(--p1)}}.b2{{--c:var(--p2)}}.b3{{--c:var(--p3)}}.b4{{--c:var(--p4)}}.b5{{--c:var(--p5)}}.b6{{--c:var(--p6)}}.b7{{--c:var(--p7)}}
 </style></head><body>
 <h1>{v} tracker</h1>
@@ -2098,6 +2145,10 @@ def main():
     ap.add_argument('--jira-base-url', default=os.environ.get('JIRA_BASE_URL', ''),
                     help='Jira base URL for the kanban cards\' browse links (default $JIRA_BASE_URL, as the jira CLI reads it; '
                          'without one a card key is plain text)')
+    ap.add_argument('--queue-file', default=None, help='--version: a next-dispatchable.sh --queue snapshot; a valid one numbers each '
+                                                       'card (#n · Jira priority) and orders the columns by it')
+    ap.add_argument('--queue-unavailable', default=None, metavar='REASON', help='--version: no queue was read; the page says '
+                                                                                 'queue unavailable — REASON')
     ap.add_argument('--stale-file', default=None, help='--version: the STALE feed (line 1 `state<TAB>complete|partial|unknown`, then one HIMMEL-<n> '
                                                        'per line); a listed card shows STALE. Missing or malformed: stale: unknown, no card marked')
     ap.add_argument('--refresh-luna', action='store_true')
@@ -2146,7 +2197,7 @@ def main():
                                       read_workers(a.workers_dir), chains_mtime, drain,
                                       os.path.getmtime(a.priority_file) if a.priority_file else None,
                                       os.path.abspath(a.owed_dir) if a.owed_dir else None, os.path.abspath(a.chief_doc) if a.chief_doc else None,
-                                      read_stale(a.stale_file))
+                                      read_stale(a.stale_file), read_queue(a.queue_file, a.queue_unavailable, a.version))
         os.makedirs(os.path.dirname(OUT), exist_ok=True)
         open(OUT, 'w', encoding='utf-8').write(html)
         open(OUT + '.vfp', 'w', encoding='utf-8').write(vfp + '\n')
