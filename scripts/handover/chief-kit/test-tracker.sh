@@ -2045,7 +2045,7 @@ for k, n, p in sorted(rows, key=lambda r: int(r[1])):
     print("%s\t%s\t%s" % (n, k, p))' "$1"
 }
 qvariant() { sed "$2" "$QF/expected.txt" > "$W/$1.queue"; }
-qvfp() { qrender "$W/qv-$1.html" --queue-file "$2"; cat "$W/qv-$1.html.vfp" 2>/dev/null; }
+qvfp() { qrender "$W/qv-$1.html" --queue-file "$2" && cat "$W/qv-$1.html.vfp" 2>/dev/null; }
 q_todo='HIMMEL-103,HIMMEL-104,HIMMEL-101,HIMMEL-102,HIMMEL-106,HIMMEL-108,HIMMEL-107,HIMMEL-109,HIMMEL-110,HIMMEL-111,HIMMEL-112'
 qrender "$W/q1.html" --queue-file "$QF/expected.txt"
 equals 'R1 RED: the To Do column runs in queue order, the Epic and the Sub-task after' "$(qorder "$W/q1.html" 'To Do')" "$q_todo"
@@ -2105,7 +2105,8 @@ equals 'R4 control: the swapped queue is valid and runs in its new order' "$(qor
 qvariant pline 's/pline=59e73a8a/pline=00000000/'
 qvariant title "s/${TAB}q highest\$/${TAB}q highest renamed/"
 for v in prio swap pline other; do
-    if [ "$(qvfp "$v" "$W/$v.queue")" != "$vfp0" ]; then pass "R4: a changed $v moves .vfp"; else fail "R4: a changed $v moves .vfp"; fi
+    r4_got="$(qvfp "$v" "$W/$v.queue")"
+    if printf '%s' "$r4_got" | grep -qE '^[0-9a-f]{16}$' && [ "$r4_got" != "$vfp0" ]; then pass "R4: a changed $v moves .vfp"; else fail "R4: a changed $v moves .vfp (got '$r4_got')"; fi
 done
 equals 'R4: a queue line title alone leaves .vfp' "$(qvfp title "$W/title.queue")" "$vfp0"
 sed "s/owners=known/owners=unknown/; s/${TAB}incoming${TAB}/${TAB}owner-unknown${TAB}/" "$QF/expected.txt" > "$W/prod.queue"

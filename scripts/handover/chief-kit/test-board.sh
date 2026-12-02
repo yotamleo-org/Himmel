@@ -282,7 +282,7 @@ run_queue() {
         GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_EPIC="$W/epic.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$2" ${3:+"$3"} 2>"$W/stderr.log"
     local rc=$?
-    [ "$rc" -eq 0 ] || fail "board.mjs exited $rc rendering $1 into $2"
+    [ "$rc" -eq 0 ] || { fail "board.mjs exited $rc rendering $1 into $2"; echo "RENDER-FAILED rc=$rc"; }
     return "$rc"
 }
 qjs() {
