@@ -343,7 +343,7 @@ test('a managed API call stopped by TERM with a process of its tree that stays i
   try {
     const zombie = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('the zombie holder printed no pid within 15 s')), 15000);
-      holder.once('error', reject);
+      holder.once('error', (e) => { clearTimeout(timer); reject(e); });
       holder.stdout.once('data', d => { clearTimeout(timer); resolve(Number(String(d).trim())); });
     });
     const bin = join(f.dir, 'bin');
