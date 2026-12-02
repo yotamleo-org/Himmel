@@ -2897,7 +2897,6 @@ fm_run() {
 }
 fm_count() { if [ -s "$1" ]; then grep -cF -- "$2" "$1"; else echo 0; fi; }
 fm_lines() { if [ -s "$1" ]; then grep -c . "$1"; else echo 0; fi; }
-fm_first() { head -n 1 "$1" 2>/dev/null | awk '{print $1}'; }
 fm_avail() {
     node -e '
       const rows = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
@@ -2918,14 +2917,14 @@ check_contains "P1: the alert asks for a standby row" "$(cat "$fm/alerts-p1")" "
 fm_repo; fm_stamp gemini-4-neon; fm_accepted hard-b claude-sonnet-5-5
 fm_run p2 CRITICS_JSON="$fm/reg-hardb.json"
 check "P2: exit 0" "$fm_rc" "0"
-check "P2: the sticky hard-b runs first" "$(fm_first "$fm/cap-p2")" "hard-b"
+check "P2: the sticky hard-b runs first" "$(awk 'NR == 1 { print $1 }' "$fm/cap-p2")" "hard-b"
 check "P2: codex is never called" "$(fm_count "$fm/cap-p2" codex)" "0"
 check_contains "P2: codex is standby-skipped" "$(cat "$fm/err-p2")" "codex unavailable (not started) reason=standby-skipped"
 
 fm_repo; fm_stamp gemini-4-neon; fm_accepted std-a claude-haiku-5-5
 fm_run p2b CRITICS_JSON="$fm/reg-stda.json"
 check "P2b: exit 0" "$fm_rc" "0"
-check "P2b: codex runs first" "$(fm_first "$fm/cap-p2b")" "codex"
+check "P2b: codex runs first" "$(awk 'NR == 1 { print $1 }' "$fm/cap-p2b")" "codex"
 check "P2b: std-a is never called" "$(fm_count "$fm/cap-p2b" std-a)" "0"
 check_contains "P2b: std-a is standby-skipped" "$(cat "$fm/err-p2b")" "std-a unavailable (not started) reason=standby-skipped"
 
