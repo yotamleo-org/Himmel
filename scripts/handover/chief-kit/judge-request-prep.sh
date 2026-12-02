@@ -17,7 +17,8 @@
 #
 # It never calls the judge desk (judge-desk.sh, judge-queue.sh) and writes only under --out-dir (keep
 # that outside the bucket); the generator it runs writes the judge's pending marker into the GO scope
-# dir (judge-pending/<pr>.<head>.<qid>). The desk's desk-runs.jsonl and judge-requests.jsonl are read by nothing here. A moved head, a PR with
+# dir (judge-pending/<pr>.<head>.<qid>).
+# The desk's desk-runs.jsonl and judge-requests.jsonl are read by nothing here. A moved head, a PR with
 # no request, no ticket key in the PR title, a delta that classifies none (the generator names the
 # --delta-noop write to run) or a spec the generator refuses exits non-zero with ONE reason line on
 # stderr and nothing on stdout. --chief defaults to HIMMEL_BUS_NAME. The bucket defaults to the one
