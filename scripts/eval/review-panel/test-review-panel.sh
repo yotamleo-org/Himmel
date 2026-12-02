@@ -660,6 +660,21 @@ eq "request: --path for a slug outside the roster exits 2 and the stub panel is 
 prun . rq-pathpaired --critics codex --path codex=hermes --paired HEAD; rc=$?
 eq "request: --path with --paired exits 2 with a message naming both flags and the stub panel is never called" \
   "$rc:$(grep -c -E -- '--path.*--paired' "$TMP/rq-pathpaired.txt"):$(called)" "2:1:never"
+fixed_launcher pfmiss "{\"path\":\"hermes\",\"provider\":\"$CODEX_PROVIDER\",\"profile\":\"himmel_agent\",\"profile_passed\":\"default\",\"effort\":\"$CODEX_EFFORT\"}"
+prun pfmiss rq-pfmiss --critics codex; rc=$?
+fixed_launcher pfhold "{\"path\":\"hermes\",\"provider\":\"$CODEX_PROVIDER\",\"profile\":\"himmel_agent\",\"profile_passed\":\"himmel_agent\",\"effort\":\"$CODEX_EFFORT\"}"
+prun pfhold rq-pfhold --critics codex; rc2=$?
+eq "request: HIMMEL-12100 an answer that asks profile himmel_agent and passes default exits 2 with 'no panel call made' and the stub panel is never called; one that passes the asked profile is accepted" \
+  "$rc:$(grep -c -E 'himmel_agent.*pass default.*no panel call made' "$TMP/rq-pfmiss.txt"):$rc2" "2:1:0"
+mkdir -p "$TMP/hh-none" "$TMP/hh-has/profiles/himmel_agent"
+HERMES_HOME="$TMP/hh-none" prun realcfp rq-pfreal-miss --critics codex; rc=$?
+eq "request: HIMMEL-12100 the real launcher with the himmel_agent profile absent from the hermes home is refused with exit 2 before the stub panel is called" \
+  "$rc:$(grep -c -E 'himmel_agent.*pass default.*no panel call made' "$TMP/rq-pfreal-miss.txt"):$(called)" "2:1:never"
+HERMES_HOME="$TMP/hh-has" prun realcfp rq-pfreal-has --critics codex; rc=$?
+eq "request: HIMMEL-12100 the real launcher with the himmel_agent profile under the hermes home is accepted" "$rc" "0"
+prun . rq-pathtwice --critics codex --path codex=hermes --path codex=claude-cli; rc=$?
+eq "request: two --path pins for one critic exit 2 naming the slug and the stub panel is never called" \
+  "$rc:$(grep -c -E 'codex twice.*no panel call made' "$TMP/rq-pathtwice.txt"):$(called)" "2:1:never"
 regmod base-noeffort.json 'r.pop("effort")'
 CRITICS_BASE_JSON="$TMP/base-noeffort.json" prun . rq-noeffort --critics codex; rc=$?
 eq "request: a roster row with no effort is refused with exit 2 naming the slug and the stub panel is never called" \
@@ -1224,6 +1239,8 @@ eq "provenance: a version 2 manifest whose launches block is malformed is unread
   "$(lnew; lman 'm["cases"]["case-01"]["launches"]=[{"call": 1, "attempts": [{"attempt": "codex"}]}]'; pyscore "$BADM" "$LB")|$(lnew; lman 'm["cases"]["case-01"]["launches"]=[{"call": 1, "unreadable": [], "attempts": [{"attempt": "codex.1.1", "state": "finished", "begin": None, "launch": None, "receipt": None}]}]'; pyscore "$BADM" "$LB")|$(lnew; att 1 codex 1 blr >/dev/null; pyscore "$BADM" "$LB")" "True|True|False"
 eq "provenance: a version 2 manifest with a launches value that is not a list, a requested value that is not an object, an unknown attempt state, a call with no number or an unreadable entry with no name is unreadable" \
   "$(lnew; lman 'm["cases"]["case-01"]["launches"]={}'; pyscore "$BADM" "$LB")|$(lnew; lman 'm["critics"][0]["requested"]=[]'; pyscore "$BADM" "$LB")|$(lnew; lman 'm["cases"]["case-01"]["launches"]=[{"call": 1, "unreadable": [], "attempts": [{"attempt": "codex.1.1", "state": "odd", "begin": None, "launch": None, "receipt": None}]}]'; pyscore "$BADM" "$LB")|$(lnew; lman 'm["cases"]["case-01"]["launches"]=[{"unreadable": [], "attempts": []}]'; pyscore "$BADM" "$LB")|$(lnew; lman 'm["cases"]["case-01"]["launches"]=[{"call": 1, "unreadable": [7], "attempts": []}]'; pyscore "$BADM" "$LB")" "True|True|True|True|True"
+eq "provenance: a version 2 manifest with an unreadable entry that is an object with no name is unreadable" \
+  "$(lnew; lman 'm["cases"]["case-01"]["launches"]=[{"call": 1, "unreadable": [{}], "attempts": []}]'; pyscore "$BADM" "$LB")" "True"
 eq "fold: a leftover .tmp file is ignored" \
   "$(lnew; att 1 codex 1 blr; printf 'x' > "$LB/case-01.launches/1/codex.4242.1.json.tmp"; lfold '(len(a), u)')" "(1, [])"
 eq "fold: a receipt whose slug is not its file name's, and one whose spawned is the string yes, are each listed as unreadable" \
