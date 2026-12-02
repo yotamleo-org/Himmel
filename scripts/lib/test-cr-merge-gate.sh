@@ -1134,7 +1134,7 @@ hasnt "$TMP/out-G8-accepted-codex-open-finding-holds" 'no cross-family reviewer 
 mkdir -p "$TMP/g9/lib" "$TMP/g9/cr" "$TMP/g9/guardrails"
 cp "$SCRIPT_DIR"/*.sh "$SCRIPT_DIR"/*.cjs "$TMP/g9/lib/"
 cp "$SCRIPT_DIR/../cr/critics.json" "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$TMP/g9/cr/"
-rm -f "$TMP/g9/lib/load-dotenv.sh"
+printf '%s\n' '_load_dotenv_primary_for() { printf .; }' > "$TMP/g9/lib/load-dotenv.sh"
 g9_rc=0
 ( . "$TMP/g9/lib/review-merge-gate.sh" && GH_STUB_LOG="$TMP/calls-G9.log" cr_reviewer_gate 42 abc123 o/r ) >"$TMP/out-G9" 2>"$TMP/err-G9" || g9_rc=$?
 if [ "$g9_rc" = 1 ]; then pass=$((pass+1)); echo "ok   G9-policy-reader-missing-holds"; else fail=$((fail+1)); echo "FAIL G9-policy-reader-missing-holds (rc=$g9_rc want=1)"; fi

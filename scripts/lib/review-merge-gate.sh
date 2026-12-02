@@ -462,6 +462,7 @@ _crg_family() {
     _CRG_FAM=""; _CRG_FAM_SLOT=""; _CRG_FAM_HOLD=""
     key="$(
         exec 2>/dev/null
+        [ -e "$_cmg_dir/load-dotenv.sh" ] || exit 5
         . "$_cmg_dir/load-dotenv.sh" || exit 3
         declare -F load_policy >/dev/null 2>&1 || exit 3
         load_policy --root "$(_load_dotenv_primary_for "$_cmg_dir/../..")" CR_IMPL_FAMILY_SINCE 2>/dev/null || exit 4
@@ -469,6 +470,7 @@ _crg_family() {
     )" || rc=$?
     case "$rc" in
         0) ;;
+        5) return 0 ;;
         4) _CRG_FAM_HOLD="CR_IMPL_FAMILY_SINCE cannot be read (~/.himmel/config.json or .env unreadable)"; return 0 ;;
         *) _CRG_FAM_HOLD="CR_IMPL_FAMILY_SINCE cannot be read (load-dotenv.sh or its load_policy cannot be loaded)"; return 0 ;;
     esac
