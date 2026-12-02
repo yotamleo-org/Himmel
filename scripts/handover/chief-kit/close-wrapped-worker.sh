@@ -22,9 +22,9 @@
 # found and exits 12 if any lives; --check stops there and prints SAFE-TO-REAP <pid>. It then reads
 # again, and a changed start time (a recycled pid) is exit 13, a new descendant exit 12, before the
 # one TERM and `REAPED <pid>`. No close record, no manifest change, no sweep. A tab opened after the
-# second read's scan of the process table is not seen: that gap is the scan, the rest of the read and
-# one kill call. The claude census is taken before the scan, so a claude that starts in that gap
-# still refuses (exit 12), listed by its argv rather than as `claude pid=<n> session=<name>`.
+# second read's scan of the process table can be missed, claude or not: that gap is the scan, the rest
+# of the read and one kill call. A process the scan does catch refuses (exit 12); a claude that started
+# after the census is listed by its argv rather than as `claude pid=<n> session=<name>`.
 # --sweep runs this script on every doc in the fleet manifest and closes each one
 # that is finished (lock free, tail WRAPPED or a BLOCKED hand-off naming its successor);
 # an unfinished doc is skipped, a
@@ -115,7 +115,8 @@
 #   1  a plumbing failure (census, library load, doc listing, fleet manifest), or the
 #      TERM signal itself failed; never the housekeeping, which the sweep reports.
 #      With --reap-window: the process table or the claude census cannot be read (this includes
-#      the window pid vanishing while the table is read: retry, it then reads as 13), a library
+#      the window pid vanishing before its stat entry is collected: retry, a pid still gone then
+#      reads as 13), a library
 #      fails to load, or the window TERM fails; nothing was signalled in the first cases
 #   2  usage (missing/unreadable doc). With --reap-window: no pid, a pid that is not decimal or is
 #      0 or 1, or the mode combined with --finished, --sweep, --chief or --fleet
