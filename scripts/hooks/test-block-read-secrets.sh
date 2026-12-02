@@ -1741,7 +1741,7 @@ mirror_build_basename_counting_shim() {
     ln -s "${HOOK%/*}/../lib" "$mirror_dir/shim/lib" || exit 1
     ln -s "${HOOK%/*}/../harnesses" "$mirror_dir/shim/harnesses" || exit 1
     sed 's/^is_secret_basename() {/_mirror_isb() {/' "${HOOK%/*}/../guardrails/lib.sh" > "$mirror_dir/shim/guardrails/lib.sh" || exit 1
-    printf "\nis_secret_basename() { echo x >> \"%s/count\"; _mirror_isb \"\$@\"; }\n" "$mirror_dir" >> "$mirror_dir/shim/guardrails/lib.sh"
+    printf "\nis_secret_basename() { echo x >> %q/count; _mirror_isb \"\$@\"; }\n" "$mirror_dir" >> "$mirror_dir/shim/guardrails/lib.sh" || exit 1
 }
 mirror_dir=$(mktemp -d "${TMPDIR:-/tmp}/secrets-mirror.XXXXXX") || exit 1
 mirror_dir=$(cd "$mirror_dir" && pwd -P) || exit 1
@@ -1751,7 +1751,7 @@ mirror_cmd='for v in v1.1.3 v1.1.4 v1.1.5 v1.2.0; do echo "## $v sectors"; rtk p
 mirror_input=$(j_bash "$mirror_cmd")
 mirror_run() {
     local rc=0
-    : > "$mirror_dir/count"
+    : > "$mirror_dir/count" || exit 1
     (cd "$mirror_dir/m" && printf '%s' "$mirror_input" | bash "$mirror_dir/shim/hooks/block-read-secrets.sh" >/dev/null 2>"$mirror_dir/err") || rc=$?
     echo "$rc $(wc -l < "$mirror_dir/count" | tr -d ' ')"
 }
