@@ -1765,6 +1765,7 @@ for mirror_n in 40 80; do
     done
     read -r mirror_rc mirror_calls <<<"$(mirror_run)"
     assert_rc "7956 mirror query over $mirror_n names allows" 0 "$mirror_rc"
+    if [ "$mirror_rc" != 0 ]; then cat "$mirror_dir/err"; fi
     mirror_c+=("${mirror_calls:-}")
 done
 echo "     7956 mirror query: is_secret_basename calls=${mirror_c[0]} over 40 names, ${mirror_c[1]} over 80"
