@@ -29,8 +29,6 @@ export const stationOwnerGranted = () => stationGranted(${JSON.stringify(home)},
   return join(api, name);
 }
 
-export const chainNamesSub = (chain) => (chain ?? '').split(',').includes('sub');
-
 export function stationGrant(home, raw = '{"api_lane":{"judge_subscription_fallback_ok":true}}') {
   const config = join(home, STATION_CONFIG);
   mkdirSync(dirname(config), { recursive: true });

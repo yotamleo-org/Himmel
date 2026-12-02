@@ -19,7 +19,8 @@
 #        [HIMMEL_API_CALL_TIMEOUT_S=<seconds>] the launcher stops a call at this age, and the credit-state sweep releases a reservation older than it plus the five-second kill grace (default 3600)
 #        [HIMMEL_API_BRANCH=<branch> HIMMEL_API_HEAD=<sha> HIMMEL_API_PR=<number>] the work the call belongs to; written to
 #        the launch record so a cost can be joined to a PR by key (absent = empty / null)
-#        [HIMMEL_API_FALLBACK=on] opts this caller into the subscription fallback below; unset or any other value is off (default off)
+#        [HIMMEL_API_FALLBACK=on] opts this caller into the subscription fallback below; unset or any other value is off (default off).
+#        A judge or eval call also needs the station grant, and a critic call needs a chain ending in sub as well.
 #        [HIMMEL_API_CHAIN=<letters>[,sub]] the user's own chain: the accounts named, tried in that order (a credit-exhausted or
 #        rejected account moves the call to the next one), then the subscription only when the chain ends in sub. It replaces
 #        HIMMEL_API_ACCOUNT for the call, so it names no repo gate; a chain of sub alone needs no API lane, account or key. An
@@ -329,6 +330,8 @@ fail_over() {
   elif [ "$class" != refused ] && [[ ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]]; then
     # a run that started may have half-done its edits (a rejection can come on a later turn); only a refusal precedes it
     decision="not run: the call could change files ($ALLOWED_TOOLS), so a run that started is never replayed"
+  elif [ "$STATION_CHAIN" = 0 ] && { [ "$KIND_SAFE" = judge ] || [ "$KIND_SAFE" = eval ]; } && ! station_granted; then
+    decision="not run: kind $KIND_SAFE takes the subscription only with the station grant (api_lane.judge_subscription_fallback_ok)"
   else
     token="$(sub_preflight)"
     case "$token" in
@@ -457,6 +460,13 @@ station_node() {
   done
   return 127
 }
+station_granted() {
+  station_node --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const { stationOwnerGranted } = await import(pathToFileURL(process.argv[1]));
+    process.exitCode = stationOwnerGranted() === true ? 0 : 1;
+  ' "$REPO/scripts/api-lane/station-fallback.mjs" </dev/null >/dev/null 2>&1
+}
 
 if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   case "$HIMMEL_API_CHAIN" in *[!A-Za-z,]*) CHAIN_ERR="may hold only letters and commas" ;; ,*|*,|*,,*) CHAIN_ERR="has an empty entry" ;; esac
@@ -472,11 +482,7 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   if [ -n "$CHAIN_ERR" ]; then NO_FB="the request itself was refused"; refuse "HIMMEL_API_CHAIN $CHAIN_ERR"; fi
   if [ "$CHAIN_SUB" = 1 ]; then
     case "$KIND_SAFE" in judge|critic|eval)
-      if station_node --input-type=module -e '
-        import { pathToFileURL } from "node:url";
-        const { stationOwnerGranted } = await import(pathToFileURL(process.argv[1]));
-        process.exitCode = stationOwnerGranted() === true ? 0 : 1;
-      ' "$REPO/scripts/api-lane/station-fallback.mjs" </dev/null >/dev/null 2>&1; then
+      if station_granted; then
         STATION_CHAIN=1 STATION_STRICT_REJECTION=1
       else
         NO_FB="the request itself was refused"

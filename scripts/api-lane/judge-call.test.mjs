@@ -11,7 +11,7 @@ import { createServer } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chainNamesSub, fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
+import { fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
@@ -86,8 +86,7 @@ function fixture() {
   const args = ['--qid', `q${pr}`, '--pr', String(pr), '--head', HEAD, '--question-file', p.q,
     '--model', 'claude-opus-5-5', '--max-budget-usd', '0.10'];
   const run = (over = args, extra = {}) => {
-    const entrypoint = chainNamesSub(extra.HIMMEL_API_CHAIN) ? fixtureEntrypoint(dir, 'judge-call.sh') : BRIDGE;
-    const r = spawnSync('bash', [entrypoint, ...over], { env: { ...env, ...extra }, encoding: 'utf8' });
+    const r = spawnSync('bash', [fixtureEntrypoint(dir, 'judge-call.sh'), ...over], { env: { ...env, ...extra }, encoding: 'utf8' });
     made.push(join(SCRATCH, `j${pr}`));
     const out = r.stdout.trim();
     return { ...r, art: out && existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null, artPath: out };
@@ -277,8 +276,17 @@ test('the question carries the ceilings rows under a Claude chain, withheld unde
   assert.doesNotMatch(seen, new RegExp(secret));
 });
 
-test('with HIMMEL_API_FALLBACK=on, a refused launch sends no alert (not the eval), then the judge runs once on the subscription with no key and its verdict is recorded', () => {
+test('with HIMMEL_API_FALLBACK=on and no chain, a refused launch never runs the judge on the subscription without the station grant', () => {
   const f = fixture();
+  const r = f.run(f.args, { HIMMEL_API_ACCOUNT: 'E', HIMMEL_API_FALLBACK: 'on' });
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(r.art.status, 'REFUSED');
+  assert.ok(!existsSync(f.p.log), 'the subscription ran');
+});
+
+test('with HIMMEL_API_FALLBACK=on and the station grant, a refused launch sends no alert (not the eval), then the judge runs once on the subscription with no key and its verdict is recorded', () => {
+  const f = fixture();
+  stationGrant(f.dir);
   const r = f.run(f.args, { HIMMEL_API_ACCOUNT: 'E', HIMMEL_API_FALLBACK: 'on' });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.art.status, 'RECORDED');
