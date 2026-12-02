@@ -218,6 +218,8 @@ Unranked models run only when a caller names their lane, and the route records t
 | claudex | gpt-6-luna | ticket 4940 |
 | antigravity-t3 | gemini-4-argon | ticket 11231 |
 | antigravity-t3 | gemini-3.8-flash | ticket 11231 |
+| antigravity-t3 | claude-opus-5-5 | ticket 11231 |
+| antigravity-t3 | claude-sonnet-5-5 | ticket 11231 |
 | codex-t3 | gpt-6.2-sol | ticket 4940 |
 | codex-t3 | gpt-6.2-astra | ticket 4940 |
 | codex-t3 | gpt-6.1-sol | ticket 4940 |
@@ -489,7 +491,7 @@ rows below use. `claudex` is the exception: a live implementation lane with no
 | `copilot-cli` — GitHub Copilot CLI (free tier) | bulk | small tasks; model tier is mini-class unless the caller overrides the auto pin | unverified/varies | none (dashboard-omitted); 2,000 completions/mo | **not calibrated yet** — worker-spawn-matrix row UNVERIFIED (live smoke pending eval); route only for free chores / second opinions, and only through the `dispatch-copilot.sh` sanctioned script |
 | `hermes-oneshot` — hermes one-shot dispatch | impl | invoke.sh wall-clock timebox (default 1800s) + Nth-identical-deny abort | 900000 — re-confirmed on ox-alpha (2026-08-22: 300K/600K/900K probes all accepted); previously operator-verified inside hermes v0.20.2 (2026.8.16), upstream commit `bab7be3c` (2026-08-17), superseding 350000 (hermes-agent commit 522997543, 2026-08-16) | none (dashboard-omitted) | calibrated — live-proven spawn path; see [the hermes default](#the-hermes-himmel_agent-default-and-the-ox-alpha-record) |
 | `codex-exec` — codex CLI sandbox | impl | well-scoped chunks; job registry is per-workspace | 900000 declared, least-verified of the raised lanes; uses the `codex` critic model (`gpt-6.2-sol`) by default, with 272000 as the dispatcher’s effective window unless overridden | codex | calibrated |
-| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Hydrogen | unverified/varies | `gemini-4-neon` and `gemini-4-argon` have separate quota pools; reset windows unmeasured | `gemini-4-carbon` and `gemini-4-neon` = `tier: opus`, `gemini-4-hydrogen` = `tier: sonnet`; tiers per Decision 1328, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); Argon/3.8-flash unranked until measured; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
+| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Hydrogen | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` and `gemini-4-neon` = `tier: opus`, `gemini-4-hydrogen` = `tier: sonnet`; tiers per Decision 1328, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); Argon/3.8-flash unranked until measured; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
 | `antigravity-t3-design` — Antigravity T3 designer thread (T3 instance `antigravity_design`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | not calibrated apart from antigravity-t3 |
 | `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` or `gpt-6.2-astra`, explicit per-thread effort | unverified/varies | codex, weekly subscription | guarded T3 thread; no headless dispatch recipe; model selection is an operator ruling |
 | `ollama-local` — ollama (local models) | bulk | slow, small tasks | unverified/varies | none (dashboard-omitted); free, local wall-clock | calibrated — zero-egress guarantee is structural; the only salus-eligible backend |
@@ -537,13 +539,22 @@ Argon and 3.8 Flash stay unranked. The mapping says which Claude tier's work a
 Gemini model fits. It does not make Gemini an implementation lane: ruling 34
 keeps implementation on Claude tiers until the operator rules otherwise.
 
-**Quota.** Every Gemini 4 model, Orchestrators and 3.8 Flash included, draws one
-shared weekly bucket and one 5-hour bucket, so Neon and Argon do not have separate
-pools. `bash scripts/lib/gemini-quota-probe.sh` reads them from `agy -p "/usage"
---output-format json` (no turn, no quota spent) and exits 0 to admit, 1 when a
-bucket is empty, 2 when it cannot tell; a caller treats 2 as 1. With `--record "<line>"`
-it parses the "Individual quota reached ... Resets in" output line and marks the group
-empty until the reset.
+**Quota.** The plan has two quota pools, and each has one weekly bucket and one
+5-hour bucket. Every Gemini 4 model, Orchestrators and 3.8 Flash included, draws
+the "Gemini Models" pool (bank `antigravity-gemini`), so Neon and Argon do not have
+separate pools. Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
+models" pool (bank `antigravity-third-party`). `bash scripts/lib/gemini-quota-probe.sh`
+reads a pool from `agy -p "/usage" --output-format json` (no turn, no quota spent):
+the Gemini pool by default, the Claude pool with
+`GEMINI_QUOTA_GROUP="Claude and GPT models"`. It exits 0 to admit, 1 when a bucket
+is empty, 2 when it cannot tell; a caller treats 2 as 1. With `--record "<line>"` it parses the pool's output
+line ("Individual quota reached ... Resets in" for Gemini, "Third-party quota
+reached ... Resets in" for Claude) and marks the pool empty until the reset.
+`scripts/lib/usage-preflight.sh` with `CADENCE_USAGE_LANE=antigravity-t3` (or
+`antigravity-t3-design`, which draws the same pools) and
+`CADENCE_USAGE_MODEL=<model>` picks the model's pool from `lanes.json` and prints
+PROCEED for a funded pool and SKIPPED-BANK otherwise: an empty pool, a pool it
+cannot read, or a model the lane does not list all refuse the dispatch.
 
 | Model | Claude tier | Benchmark verdict (vs the same-tier Claude 5.5 model) | `thought_level` (default) |
 |---|---|---|---|
@@ -588,8 +599,8 @@ Carbon or Neon to diagnose or plan, then Hydrogen to make the edits, in one
 session that carries `previous_interaction_id`. In Antigravity:
 - Neon's window is up to 512K, not the API's 1M.
 - Carbon is offered on the Ultra and Enterprise plans only.
-- Models in one group share a 5-hour limit and a weekly limit. Argon has its
-  own quota pool.
+- Models in one group share a 5-hour limit and a weekly limit. All Gemini models
+  are one group; Claude Opus and Sonnet 5.5 are the other.
 
 **Rules for every Gemini 4 brief:**
 - Start at the default `thought_level` and step down while quality holds. Google
