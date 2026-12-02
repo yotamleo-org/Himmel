@@ -114,9 +114,9 @@ p4bk="$(jq -r '.pre.backup' <<< "$row")"
 row="$(prov_row "$p4led/provenance.jsonl" /scripts/hooks/block-edit-on-main.sh)"
 [ "$(jq -r '[.op,.pre.state,.class]|join(",")' <<< "$row")" = "create,absent,code" ] \
   || fail "HIMMEL-3332 S4: a copy into a clean target must be a create row: $row"
-p4rows=111; command -v codex >/dev/null 2>&1 && p4rows=110
+p4rows=112; command -v codex >/dev/null 2>&1 && p4rows=111
 [ "$(jq -sr '[.[]|select(.kind=="file" and .manifest_row=="adopter-scripts")]|length' "$p4led/provenance.jsonl")" = "$p4rows" ] \
-  || fail "S4: expected $p4rows file rows (109 portable entries, the trust policy seed, and the Claude-only overlay seed when no codex CLI is on PATH)"
+  || fail "S4: expected $p4rows file rows (110 portable entries, the trust policy seed, and the Claude-only overlay seed when no codex CLI is on PATH)"
 echo "ok: HIMMEL-3332 S4 copy_portable records create + replace rows; the user's bytes and mode are backed up"
 
 # a re-run finds our own bytes already there: noop rows, and NO new backups
@@ -239,14 +239,14 @@ row="$(jq -c 'select(.kind=="tree" and (.path|endswith("/.git/hooks/himmel-paylo
 echo "ok: HIMMEL-3541 native git hooks, the displaced hook and the payload are ledger rows"
 
 # wire_handover_dir_luna skips a HANDOVER_DIR the operator already chose;
-# the ledger must say the key was theirs, or uninstall removes it anyway.
-p4hd="$work/p4-hd"; mkdir -p "$p4hd/.claude"
-printf '%s' '{"env":{"HANDOVER_DIR":"/some/operator/chosen/handovers"}}' > "$p4hd/.claude/settings.json"
-HOME="$p4home" HIMMEL_PROVENANCE_DIR="$p4led" bash "$adopt" --profile luna --target "$p4hd" >/dev/null
+# the ledger must say the key was theirs, or uninstall removes it anyway (user scope).
+p4hdhome="$work/p4-hd-home"; mkdir -p "$p4hdhome/.claude"
+printf '%s' '{"env":{"HANDOVER_DIR":"/some/operator/chosen/handovers"}}' > "$p4hdhome/.claude/settings.json"
+HOME="$p4hdhome" HIMMEL_PROVENANCE_DIR="$p4led" bash "$adopt" --profile luna --scope user --luna-target "$work/p4-hd-vault" >/dev/null
 row="$(jq -c 'select(.kind=="json-key" and .unit=="/env/HANDOVER_DIR")' "$p4led/provenance.jsonl" | tail -n 1)"
-[ "$(jq -r '[.op,.preexisted,.pre.state,.scope,.manifest_row,.class]|join(",")' <<< "$row")" = "noop,true,present,project,project-settings,code" ] \
+[ "$(jq -r '[.op,.preexisted,.pre.state,.scope,.manifest_row,.class]|join(",")' <<< "$row")" = "noop,true,present,user,user-settings,code" ] \
   || fail "HIMMEL-3332 S4: a skipped HANDOVER_DIR must be recorded as noop preexisted: $row"
-[ "$(jq -r '.env.HANDOVER_DIR' "$p4hd/.claude/settings.json")" = "/some/operator/chosen/handovers" ] \
+[ "$(jq -r '.env.HANDOVER_DIR' "$p4hdhome/.claude/settings.json")" = "/some/operator/chosen/handovers" ] \
   || fail "HIMMEL-3332 S4: the recorded skip must not change the operator's HANDOVER_DIR"
 echo "ok: HIMMEL-3332 S4 a preserved HANDOVER_DIR is recorded as noop preexisted"
 
@@ -255,7 +255,7 @@ pse="$work/p4-se"; mkdir -p "$pse"
 for _run in 1 2; do HOME="$p4home" HIMMEL_PROVENANCE_DIR="$p4led" bash "$adopt" --profile luna --target "$pse" >/dev/null; done
 se_n="$(jq '[.hooks.SessionEnd[]?.hooks[]? | select((.command // "") | test("scripts/hooks/end-session-wiki[.]sh"))] | length' "$pse/.claude/settings.local.json")"
 [ "$se_n" = "1" ] || fail "sessionend_profile_luna_wired: want one SessionEnd entry in the local file after two luna installs, got $se_n"
-[ "$(jq '[.hooks.SessionEnd[]?.hooks[]? | select((.command // "") | test("end-session-wiki"))] | length' "$pse/.claude/settings.json")" = "0" ] \
+[ "$(jq '[.hooks.SessionEnd[]?.hooks[]? | select((.command // "") | test("end-session-wiki"))] | length' "$pse/.claude/settings.json" 2>/dev/null || echo 0)" = "0" ] \
   || fail "sessionend_profile_luna_wired: the clone-path SessionEnd hook must stay out of the shared file"
 [ "$(jq -r '.hooks.SessionEnd[0].hooks[0].timeout' "$pse/.claude/settings.local.json")" = "30" ] \
   || fail "sessionend_profile_luna_wired: the entry must carry timeout 30"

@@ -23,6 +23,7 @@
 import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import {
   parseGithubSource,
   readmeSha256FromApiContent,
@@ -37,7 +38,8 @@ import {
 const GRAPHQL_BATCH_SIZE = 100;
 
 function parseArgs(argv) {
-  const args = { apply: false, vault: process.env.LUNA_VAULT_PATH || join(process.env.HOME, "Documents/luna") };
+  const { readConfigVar } = createRequire(import.meta.url)("../himmelctl/lib/behaviour-config.js");
+  const args = { apply: false, vault: process.env.LUNA_VAULT_PATH || readConfigVar("LUNA_VAULT_PATH").value || join(process.env.HOME, "Documents/luna") };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--apply") args.apply = true;
     else if (argv[i] === "--vault") args.vault = argv[++i];

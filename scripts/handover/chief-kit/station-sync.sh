@@ -183,6 +183,9 @@ EOF
 # more than comment-only changes; nothing when every withheld hunk is a comment.
 local_template_diff() {
     local vault="${SS_VAULT:-${LUNA_VAULT_PATH:-}}"
+    if [ -z "$vault" ] && . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then
+        vault="$(load_dotenv --no-env LUNA_VAULT_PATH && printf '%s' "${LUNA_VAULT_PATH:-}")"
+    fi
     if [ -z "$vault" ] && [ -f "$PRIMARY/.env" ]; then
         vault="$(sed -n 's/^LUNA_VAULT_PATH=//p' "$PRIMARY/.env" | head -n 1 | tr -d "\"'")"
     fi

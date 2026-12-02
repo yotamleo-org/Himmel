@@ -137,6 +137,8 @@ graph-choices-cadence.sh
 cadence-alert.sh
 api-credit-state.mjs
 bypass-service.sh
+station-env.sh
+wire-pretooluse-hooks.sh
 NAMES
 
 # extract_script_targets: every 'name.sh' / "name.sh" /

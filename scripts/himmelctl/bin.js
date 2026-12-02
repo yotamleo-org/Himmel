@@ -211,7 +211,8 @@ commands:
                             rules to ~/.himmel/himmel.conf)
                           set-only: handover.root <dir> (HANDOVER_DIR, created
                             if missing), luna.vaultPath <dir> (LUNA_VAULT_PATH,
-                            an existing directory); an absolute path, written
+                            an existing directory), himmel.repo <dir>
+                            (HIMMEL_REPO, an existing directory); an absolute path, written
                             to ~/.himmel/himmel.conf
                           set-only: hooks.plugin.<name> (runs claude plugin
                             enable/disable). hooks.improveOnSubmit is a
@@ -2086,7 +2087,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   let handoverPath = '';
   let handoverRegister = '';
   if (handoverMode === 'external') {
-    const hd = process.env.HANDOVER_DIR || '~/.claude/handover-state';
+    const hd = process.env.HANDOVER_DIR || readConfigVar('HANDOVER_DIR').value || '~/.claude/handover-state';
     handoverPath = await askPath(ask, `? handover path (default: ${hd})\n> `, hd); // step: handover
     // Ask-first: only when the registry has no entry for this repo yet.
     if (!handoverRegistered()) {
@@ -3077,19 +3078,27 @@ function settingsTargetsWritable(answers) {
   return true;
 }
 
-// T5b STAMPED plan (locked O1): wire env.LUNA_VAULT_PATH into the
-// scope-appropriate settings.json, THEN run luna-upgrade-all.sh apply against
-// the vault. Backup is built into apply itself (its own BACKUP\t<path> line,
-// surfaced verbatim by runSpawn's inherited stdio below. Restore stays one
-// command away). The unstamped-override flag is never derived here: apply is
-// only ever reached once isStampedLunaVault has already confirmed the
-// luna-family stamp.
+// T5b STAMPED plan (locked O1): record the vault (user scope: env.LUNA_VAULT_PATH
+// in the user settings.json; project scope: himmel.conf, copied with the SessionEnd
+// hook into the local file only), THEN run luna-upgrade-all.sh apply against it.
+// Backup is built into apply itself (its own BACKUP\t<path> line, surfaced
+// verbatim by runSpawn's inherited stdio below). The unstamped-override flag is
+// never derived here: apply is only ever reached once isStampedLunaVault has
+// already confirmed the luna-family stamp.
 function deriveExistingVaultPlan(answers) {
-  const scriptsDir = path.join(repoRoot(), 'scripts');
+  const root = repoRoot();
+  const scriptsDir = path.join(root, 'scripts');
   const vaultPath = expandHome(answers.vault.path);
   const settings = settingsPathForScope(answers.scope);
+  const wire = answers.scope === 'user'
+    ? [{ argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-luna-vault.sh'), settings, vaultPath] }]
+    : [
+      { argv: [process.execPath, path.join(scriptsDir, 'himmelctl', 'bin.js'), 'config', 'set', 'luna.vaultPath', vaultPath] },
+      { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'station-env.sh'), 'write', ...(((answers.handover && answers.handover.mode) || 'inline') === 'inline' ? ['--except', 'HANDOVER_DIR'] : []), path.join(path.dirname(settings), 'settings.local.json')] },
+      { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-pretooluse-hooks.sh'), '--sessionend', path.join(path.dirname(settings), 'settings.local.json'), root, '0'] },
+    ];
   return {
-    wire: { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-luna-vault.sh'), settings, vaultPath] },
+    wire,
     apply: { argv: [resolveBash(), path.join(scriptsDir, 'luna-upgrade-all.sh'), 'apply', '--vault', vaultPath] },
   };
 }
@@ -5073,7 +5082,7 @@ async function runPlan(answers, args, graph) {
   // layered on top of adopt.sh above, never a substitute for it, same
   // posture as the dev overlay just below.
   if (existingVaultPlan) {
-    console.log(`derived: ${displayCommand(existingVaultPlan.wire)}`);
+    for (const step of existingVaultPlan.wire) console.log(`derived: ${displayCommand(step)}`);
     console.log(`derived: ${displayCommand(existingVaultPlan.apply)}`);
   }
   // the dev overlay is an ADDITIONAL command layered on top of
@@ -5215,8 +5224,10 @@ async function runPlan(answers, args, graph) {
     // additional step, never instead of it.
     if (existingVaultPlan) {
       provStep = 'wire';
-      const wireRc = runSpawn(existingVaultPlan.wire);
-      if (wireRc !== 0) return wireRc;
+      for (const step of existingVaultPlan.wire) {
+        const wireRc = runSpawn(step);
+        if (wireRc !== 0) return wireRc;
+      }
       if (await interrupted()) return 130;
       provStep = 'apply';
       const applyRc = runSpawn(existingVaultPlan.apply);
@@ -8488,21 +8499,21 @@ function cmdConfigSetCommit(rest, value, args) {
   return applyCommitRulesStep({ commitRules: cr }).rc;
 }
 
-// config set handover.root <dir> / luna.vaultPath <dir>: the Setup page's path writers. HANDOVER_DIR goes through
-// the wizard's own writer, which creates the directory; the vault must already be one, since the lane gate refuses
-// a LUNA_VAULT_PATH that does not resolve.
-const CONFIG_PATH_KEYS = { 'handover.root': 'HANDOVER_DIR', 'luna.vaultPath': 'LUNA_VAULT_PATH' };
+// config set handover.root <dir> / luna.vaultPath <dir> / himmel.repo <dir>: the station path writers. HANDOVER_DIR
+// goes through the wizard's own writer, which creates the directory; the vault must already be one, since the lane
+// gate refuses a LUNA_VAULT_PATH that does not resolve, and so must the himmel checkout.
+const CONFIG_PATH_KEYS = { 'handover.root': 'HANDOVER_DIR', 'luna.vaultPath': 'LUNA_VAULT_PATH', 'himmel.repo': 'HIMMEL_REPO' };
 function cmdConfigSetPath(name, value, args) {
   const key = CONFIG_PATH_KEYS[name];
   if (!behaviourConfigLib.confPathOk(value)) {
     console.error(`himmelctl: config set: ${name} must be an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character`);
     return 2;
   }
-  if (key === 'LUNA_VAULT_PATH') {
+  if (key === 'LUNA_VAULT_PATH' || key === 'HIMMEL_REPO') {
     let isDir = false;
     try { isDir = fs.statSync(value).isDirectory(); } catch (_e) { /* missing */ }
     if (!isDir) {
-      console.error(`himmelctl: config set: luna.vaultPath ${value} is not a directory`);
+      console.error(`himmelctl: config set: ${name} ${value} is not a directory`);
       return 2;
     }
   }

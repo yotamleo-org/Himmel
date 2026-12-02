@@ -77,6 +77,9 @@ refuse_in_checkouts() {
     done < <(checkout_roots "$REPO"; checkout_roots "$SRC")
 }
 luna_corpus() {
+    if [ -z "${1:-}" ] && [ -z "${LUNA_VAULT_PATH:-}" ] && . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then
+        load_dotenv --no-env LUNA_VAULT_PATH || true
+    fi
     local v="${1:-${LUNA_VAULT_PATH:-$HOME/Documents/luna}}"
     SRC="$(git -C "$v" rev-parse --show-toplevel 2> /dev/null)" || die "not a git repository (the luna vault): $v" 64
     CORPUS=luna
