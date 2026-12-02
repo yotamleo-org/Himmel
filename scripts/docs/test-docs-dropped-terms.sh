@@ -11,9 +11,7 @@
 #
 # The model check has a wider scope: also every docs/internals/ page, every
 # CLAUDE.md, and the skill and agent files under marketplace/. "Current" is
-# not listed here: scripts/lib/current-models.sh reads it from the lane,
-# critic and price registries, so a re-pin makes the old id fail with no edit
-# to this file.
+# not listed here.
 #
 #   PENDING  pages held for a later sweep; the list only shrinks. A pending
 #            page that is now clean fails too, so its entry is removed in the
@@ -465,13 +463,10 @@ in_list() { grep -q -x -F "$1" <<< "$2"; }
 tmp=$(mktemp -d -t docs-dropped-terms.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-mkdir "$tmp/repin"
-printf '%s\n' '{"lanes":[{"id":"a","models":[{"id":"gpt-6.2-sol"}]}]}' > "$tmp/repin/lanes.json"
-printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol"}]}' > "$tmp/repin/critics.json"
-printf 'gpt-6.2-sol\t2\t10\n' > "$tmp/repin/prices.tsv"
-repin_scan() { printf 'pinned gpt-6.2-sol\n' | CURRENT_MODELS_LANES="$tmp/repin/lanes.json" CURRENT_MODELS_CRITICS="$tmp/repin/critics.json" CURRENT_MODELS_PRICES="$tmp/repin/prices.tsv" current_models_stale; }
+cp "$ROOT/scripts/models/supported-models.json" "$tmp/sm.json" || exit 1
+repin_scan() { printf 'pinned gpt-6.2-sol\n' | SUPPORTED_MODELS_FILE="$tmp/sm.json" current_models_stale; }
 if repin_out=$(repin_scan) && [ -z "$repin_out" ]; then ok "before a re-pin the pinned id is current"; else bad "before a re-pin the pinned id is flagged or the scan failed"; fi
-printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.3-sol"}]}' > "$tmp/repin/critics.json"
+sed -i.bak 's/gpt-6.2-sol/gpt-6.3-sol/g; /gpt-6.3-sol/s/"version": "6.2"/"version": "6.3"/' "$tmp/sm.json" && rm -f "$tmp/sm.json.bak"
 if repin_out=$(repin_scan) && [ -n "$repin_out" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current or the scan failed"; fi
 printf '%s\n' "$ALLOW" | grep -v '^$' > "$tmp/allow"
 
@@ -494,7 +489,7 @@ done < <(sort -u "$tmp/model-scope")
 pages_arr=()
 while IFS= read -r page; do pages_arr+=("$page"); done < "$tmp/pages"
 (cd "$ROOT" && current_models_stale "${pages_arr[@]}") > "$tmp/stale-models" \
-  || bad "the stale-model scan could not run: a registry or a page is unreadable"
+  || bad "the stale-model scan could not run: the model list or a page is unreadable"
 awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 
 # A hit no ALLOW entry of its page covers goes to found; an entry that covers
@@ -517,7 +512,7 @@ while IFS= read -r page; do
     [ -n "$found" ] || bad "$page is clean now: remove it from PENDING"
   elif [ -n "$found" ]; then
     printf '%s\n' "$found"
-    bad "$page names a dropped platform or lane, or an old model (listed above)"
+    bad "$page names a dropped platform or lane, or an old model (listed above); model list: scripts/models/supported-models.json; updates: scripts/models/README.md#updating-the-supported-model-list"
   else
     ok "$page"
   fi
