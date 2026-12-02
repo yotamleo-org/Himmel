@@ -909,7 +909,7 @@ environment. Unset, every launch is unchanged.
   Its first tab runs only a short `sleep`, so the window belongs to no worker.
   `headed-arm.sh` records the host's pid in its lock directory as
   `tabs-<chief name>.window`. Every worker, the first one included, opens as a
-  new tab in it over Konsole's D-Bus (`qdbus6` `/Windows/1 newSession`), titled
+  new tab in it over Konsole's D-Bus (`qdbus6` `newSession` on the window), titled
   with the worker's session name. Its launch log line reads
   `konsole launched pid=<host> for <name> tab=/Sessions/<n>`.
 - A successor chief adopts its predecessor's (or its chain's) live host window.
