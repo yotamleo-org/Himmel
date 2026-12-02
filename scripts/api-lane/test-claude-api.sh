@@ -9,7 +9,7 @@ if [ "$(uname -s)" = Darwin ]; then
   exec node --test "$REPO/scripts/api-lane/shift-spend.test.mjs"
 fi
 PARTS=3
-LOGS="$(mktemp -d "${TMPDIR:-/tmp}/test-claude-api.XXXXXX")" || exit 1
+LOGS="$(mktemp -d -t test-claude-api.XXXXXX)" || exit 1
 trap 'rm -f "$LOGS"/*.log; rmdir "$LOGS"' EXIT
 pids=()
 for k in $(seq 1 "$PARTS"); do
