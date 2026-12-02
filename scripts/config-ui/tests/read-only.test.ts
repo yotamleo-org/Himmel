@@ -1,12 +1,13 @@
 // The config UI's read-only mode. With readOnly set at start (himmelctl ui --read-only) the server answers every
 // request whose method is not GET or HEAD with 403 before any route runs. Scratch HOME and config only, never the station's.
-import { test, expect, afterEach } from "bun:test";
+import { test, expect, afterEach, afterAll } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+import { CLIS } from "../tool-inventory";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const BIN = join(import.meta.dir, "../../himmelctl/bin.js");
@@ -16,6 +17,23 @@ let dir = "";
 let stop: (() => void) | null = null;
 afterEach(() => { stop?.(); stop = null; if (dir) rmSync(dir, { recursive: true, force: true }); dir = ""; });
 
+const KEEP = new Set(["node", "bun"]);
+const scratchBins = new Map<string, string>();
+afterAll(() => { for (const b of scratchBins.values()) rmSync(b, { recursive: true, force: true }); });
+function pathWithoutProbedClis(path: string | undefined): string {
+  const have = scratchBins.get(path ?? "");
+  if (have) return have;
+  const bin = mkdtempSync(join(tmpdir(), "read-only-path-"));
+  const skip = new Set(CLIS.filter((c) => !KEEP.has(c)));
+  for (const d of (path ?? "").split(":").filter(Boolean)) {
+    let names: string[] = [];
+    try { names = readdirSync(d); } catch { continue; }
+    for (const n of names) if (!skip.has(n)) { try { symlinkSync(join(d, n), join(bin, n)); } catch {} }
+  }
+  scratchBins.set(path ?? "", bin);
+  return bin;
+}
+
 function boot(readOnly: boolean) {
   dir = mkdtempSync(join(tmpdir(), "read-only-"));
   mkdirSync(join(dir, "home", ".himmel"), { recursive: true });
@@ -24,7 +42,7 @@ function boot(readOnly: boolean) {
   writeFileSync(join(dir, "critics.json"), JSON.stringify(BASE, null, 2) + "\n");
   const s = startServer({ onIdle: () => {},
     port: 0, token: TOKEN, ...(readOnly ? { readOnly: true } : {}),
-    env: { PATH: process.env.PATH, HOME: join(dir, "home"), HIMMEL_POLICY_FOLLOWS_HOME: "1", CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: join(dir, "handover"),
+    env: { PATH: pathWithoutProbedClis(process.env.PATH), HOME: join(dir, "home"), HIMMEL_POLICY_FOLLOWS_HOME: "1", CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: join(dir, "handover"),
       HIMMELCTL_REPO_ROOT: join(dir, "station"), CRITICS_BASE_JSON: join(dir, "critics.json"), CRITICS_LOCAL_JSON: join(dir, "critics.local.json") },
   });
   stop = () => s.stop();
@@ -98,9 +116,36 @@ const GET_ROUTES = ["/api/feed", "/api/projects", "/api/bank", "/api/board", "/a
 test("--read-only: a GET on every route writes nothing, file bytes and mtimes in the scratch tree are unchanged", async () => {
   const port = boot(true);
   const before = tree(dir);
-  for (const r of GET_ROUTES) await get(port, r);
+  await Promise.all(GET_ROUTES.map((r) => get(port, r)));
   await new Promise((res) => setTimeout(res, 300)); // the feed saves after its run ends
   expect(tree(dir)).toEqual(before);
+});
+
+function fakeCodexBin() {
+  const bin = mkdtempSync(join(tmpdir(), "read-only-bin-"));
+  writeFileSync(join(bin, "codex"), '#!/bin/sh\nd="$HOME/.codex/tmp/arg0-linux/codex-arg07NUxW6"\nmkdir -p "$d" && : > "$d/.lock" && for n in apply_patch applypatch codex-linux-sandbox; do echo x > "$d/$n"; done\necho "codex-cli 0.0.0"\n', { mode: 0o755 });
+  return bin;
+}
+
+test("a CLI that writes under HOME on --version shows up in the tree comparison, so the sweep below can tell it from a quiet one", () => {
+  const bin = fakeCodexBin();
+  try {
+    dir = mkdtempSync(join(tmpdir(), "read-only-"));
+    const before = tree(dir);
+    spawnSync(join(bin, "codex"), ["--version"], { env: { PATH: process.env.PATH, HOME: dir } });
+    expect(Object.keys(tree(dir)).length - Object.keys(before).length).toBe(4);
+  } finally { rmSync(bin, { recursive: true, force: true }); }
+});
+
+test("--read-only: a GET on every route writes nothing even when a CLI on the station's PATH writes under HOME on --version", async () => {
+  const bin = fakeCodexBin(), path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const port = boot(true);
+    const before = tree(dir);
+    for (const r of ["/api/tool-health", "/api/tool-inventory"]) await get(port, r);
+    expect(tree(dir)).toEqual(before);
+  } finally { process.env.PATH = path; rmSync(bin, { recursive: true, force: true }); }
 });
 
 test("RED control, no flag: the same GET sweep records the shift state, so the read-only sweep above is not vacuous", async () => {
