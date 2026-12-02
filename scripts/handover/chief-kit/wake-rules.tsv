@@ -51,4 +51,5 @@ wake:rm-queue	replace	ride	0	ride	rule-rmqueue
 wake:pool-unresolved	replace	ride	0	ride	poolhk
 wake:doctor	append	ride	0	ride	next-wake-exit
 wake:tick	append	ride	0	ride	next-wake-exit
+wake:rm-refused-digest	append	ride	0	ride	next-wake-exit
 # Other tick fields are observations and never enter the action key.

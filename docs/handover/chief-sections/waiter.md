@@ -95,7 +95,7 @@ Per-field policy is `chief-wait.sh --rules` (`wake-rules.tsv`): station BEHIND
 entry and 60-minute reminders, CLI repair-off states with the persisted remedy,
 RM queue older than twice its launch gap, `mon-down` once per down streak, and a settled new Dependabot PR set, once per set, with a 24 h reminder.
 The `ride` rows of that table name the reasons that do not wake you: `station`, `rm-queue`,
-`doctor`, `pool-unresolved` at exactly `capacity=ok`, and a look-only `tick` change. Each joins
+`doctor`, `pool-unresolved` at exactly `capacity=ok`, `rm-refused-digest` (the daily digest of refusals that ask nothing of the operator), and a look-only `tick` change. Each joins
 `<inbox>.wait.housekeeping` and shows on your next wake exit (see "Housekeeping digest"); the
 repair and `mon-down` rows still wake at once.
 Open-count/residual-cap and persistent underfill retain their existing semantics.
@@ -266,7 +266,10 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     with `--doc` and the tick's `rm-refused=` field on the line, the waiter reads the tick's
     `rm-refused-<doc stem>.tsv` (KEY, ruling, reason, asks_operator) from `$TICK_STATE_DIR`. Each new
     operator-asked pair wakes you once, one line each, with the ruling's reason cut to 200 characters; the
-    other new pairs arrive as one digest a day (the first 20 listed), never sooner. A pair whose operator status
+    other new pairs arrive as one digest a day (the first 20 listed), never sooner. The digest is a ride
+    line: it joins the housekeeping buffer and shows in the next wake's look-only block as
+    `rm-refused-digest <n> new: ...`, never as a wake of its own; an operator-asked line still wakes
+    at once, and the digest rides that wake. A pair whose operator status
     reads `?` (the mirror does not hold the key) waits, neither woken nor digested, until a tick knows it; a tick
     whose mirror is unreadable prints no `rm-refused=` and keeps the last tsv. The marker
     `<inbox>.wait.refused` holds the pairs already reported and keeps only those the tsv still lists;
@@ -384,10 +387,10 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     with the operator's words, and a `pr:` or `done:` hold once `age_days` reaches 7.
 
     **Housekeeping digest.** `status-sweep`, and informational `tails=`/`acts=` changes to LIVE, ACK,
-    WRAPPED or MERGED wait in `<inbox>.wait.housekeeping`, with the five **ride** kinds of
+    WRAPPED or MERGED wait in `<inbox>.wait.housekeeping`, with the six **ride** kinds of
     `wake-rules.tsv`: `station`, `rm-queue`, `doctor`, `pool-unresolved` at exactly
-    `capacity=ok` (an underfilled, `unknown` or `?` pool block still wakes), and a look-only
-    `tick` change. A `station`, `rm-queue` or `pool-unresolved` line is a level: a newer one
+    `capacity=ok` (an underfilled, `unknown` or `?` pool block still wakes), `rm-refused-digest`,
+    and a look-only `tick` change. A `station`, `rm-queue` or `pool-unresolved` line is a level: a newer one
     replaces the older, and a line whose source marker is gone (`rule-station`,
     `rule-rmqueue`, `poolhk`) is dropped, so a cleared level is never shown.
     **Every wake exit carries the whole buffer**, any kind, as the `look-only since last wake:`
