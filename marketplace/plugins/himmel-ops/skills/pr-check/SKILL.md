@@ -1,6 +1,6 @@
 ---
 name: pr-check
-description: Local code review of a non-himmel repo's branch.
+description: Local code review of a non-himmel repo's branch through the himmel CR runbook. Use when an adopted repo needs /pr-check before its PR opens.
 ---
 
 # pr-check — the CR review from an adopter session

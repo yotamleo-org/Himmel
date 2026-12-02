@@ -1,6 +1,6 @@
 ---
 name: release-manager
-description: "Rule version intake, reversion, discharge; status, burn-down, READY."
+description: Rule version intake, reversion, discharge; status, burn-down, READY. Use when placing a ticket in a release or asking how a version stands.
 ---
 
 # release-manager — every placement into a release is a reasoned ruling

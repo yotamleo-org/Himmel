@@ -1,6 +1,6 @@
 ---
 name: gh-pr-comments
-description: List/show review threads on a specific PR ("what comments are on PR 97"). Needs PR number. Not Jira or issue comments.
+description: List the review threads on one PR. Use when asked "what comments are on PR 97". Needs a PR number. Not Jira or issue comments.
 ---
 
 # gh-pr-comments

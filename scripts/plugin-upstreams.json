@@ -8,7 +8,7 @@
   "impeccable": {
     "upstream_repo": "pbakaus/impeccable",
     "track": "release",
-    "synced_base": "skill-v4.11.1",
+    "synced_base": "skill-v4.12.0",
     "tag_prefix": "skill-v"
   },
   "ui-ux-pro-max": {
