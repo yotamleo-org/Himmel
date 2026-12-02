@@ -117,13 +117,16 @@ flush_launches() {
     fi
     path=$(ledger_file)
     mkdir -p "$(dirname "$path")" 2>/dev/null || return 0  # swallow-ok: the rows are a trace, a failed append never changes the answer
-    printf '%s\n' "$rows" >>"$path" 2>/dev/null || return 0  # swallow-ok: the rows are a trace, a failed append never changes the answer
+    printf '%s\n' "${rows%$'\n'}" >>"$path" 2>/dev/null || return 0  # swallow-ok: the rows are a trace, a failed append never changes the answer
 }
 
 kind_known() {
-    command -v node >/dev/null 2>&1 || return 0
-    run_router explain "$1"
-    [ "$route_rc" != 1 ]
+    local err rc=0
+    command -v node >/dev/null 2>&1 || return 2
+    err=$(node "$route_js" explain "$1" 2>&1 >/dev/null </dev/null) || rc=$?  # swallow-ok: the exit code and the router's own words decide below
+    [ "$rc" = 0 ] && return 0
+    case "$rc:$err" in 1:"route: no row for "*) return 1 ;; esac
+    return 2
 }
 
 run_router() {
@@ -189,12 +192,17 @@ while IFS=$'\037' read -r route_line model effort instance role; do
         *) is_claude_model "$model" || unrouted=named-lane ;;
     esac
     if [ -n "$unrouted" ]; then
-        if ! kind_known "$kind"; then
-            denials="$denials- $label states kind $kind, which the routing table does not have: open the first message with ROUTE: <kind> (node scripts/lanes/route.mjs routes lists the kinds)."$'\n'
-            record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" unknown-kind
-            continue
-        fi
-        record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role" "$unrouted"
+        known=0
+        kind_known "$kind" || known=$?
+        case "$known" in
+            0) record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role" "$unrouted" ;;
+            1)
+                denials="$denials- $label states kind $kind, which the routing table does not have: open the first message with ROUTE: <kind> (node scripts/lanes/route.mjs routes lists the kinds)."$'\n'
+                record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" unknown-kind ;;
+            *)
+                warn "route check could not tell whether kind $kind is known; allowed"
+                record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "kind not checked" ;;
+        esac
         continue
     fi
     if [ -z "$effort" ]; then

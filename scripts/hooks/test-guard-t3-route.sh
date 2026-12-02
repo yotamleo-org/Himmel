@@ -78,6 +78,7 @@ run "control: an object-shaped effort option is read" 0 - \
     '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":{"effort":"high"}}}}'
 expect "an allowed launch is recorded with its kind, model and launching session" \
     [ "$(rows '.event == "t3-launch" and .outcome == "allowed" and .session == "sess-a" and .asked.kind == "design" and .asked.model == "claude-opus-5-5"')" = 1 ]
+expect "allowed launches leave no blank line in the ledger" [ "$(grep -c '^$' "$HIMMEL_ROUTE_LEDGER")" = 0 ]
 if grep -q '"prompt\|body' "$HIMMEL_ROUTE_LEDGER"; then fail "the ledger holds no prompt text"; else pass "the ledger holds no prompt text"; fi
 
 run "named lane: a codex thread passes on the model it names" 0 - "$(launch 'ROUTE: build' gpt-6-astra high codex)"
@@ -134,6 +135,14 @@ if bash "$TMP/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR" && grep -
 else
     fail "I8: a hook copy with no router beside it allows (stderr: $(head -c 300 "$ERR"))"
 fi
+printf '%s' "$(launch 'ROUTE: build' gpt-6-astra high codex)" >"$TMP/payload.json"
+: >"$HIMMEL_ROUTE_LEDGER"
+if bash "$TMP/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR" && grep -qF "could not tell" "$ERR"; then
+    pass "I8: with no router a codex launch is allowed, not refused as an unknown kind"
+else
+    fail "I8: with no router a codex launch is allowed, not refused as an unknown kind (stderr: $(head -c 300 "$ERR"))"
+fi
+expect "I8: and its row says unchecked" [ "$(rows '.event == "t3-launch" and .outcome == "unchecked"')" = 1 ]
 run "I8: an unparseable payload is allowed" 0 - '{"tool_name":"'$T't3_thread_launch","tool_input":{'
 run "I8: another T3 tool is not checked" 0 - '{"tool_name":"'$T't3_thread_send","tool_input":{"message":"hi"}}'
 run "I8: a non-T3 tool is not checked" 0 - '{"tool_name":"Bash","tool_input":{"command":"ls"}}'
