@@ -13,6 +13,7 @@ CHIEF_RUN="$ROOT/docs/handover/running-a-chief.md"
 AFK="$ROOT/docs/handover/afk-mode.md"
 SERIES="$ROOT/docs/handover/worker-sections/series.md"
 CONFIG="$ROOT/docs/configuration.md"
+SHIP_GATES="$ROOT/docs/handover/worker-sections/ship-gates.md"
 fails=0
 
 pass() { printf 'ok - %s\n' "$1"; }
@@ -28,7 +29,7 @@ section() {
     awk -v re="$2" '$0 ~ re { f = 1; next } f && /^#+ / { exit } f { print }' "$1"
 }
 
-for f in "$PREFACE" "$CHECK_CI" "$PLAYBOOK" "$GATES" "$README" "$CHIEF_RUN" "$AFK" "$SERIES" "$CONFIG"; do
+for f in "$PREFACE" "$CHECK_CI" "$PLAYBOOK" "$GATES" "$README" "$CHIEF_RUN" "$AFK" "$SERIES" "$CONFIG" "$SHIP_GATES"; do
     [ -r "$f" ] || { printf 'FAIL - unreadable %s\n' "$f"; exit 1; }
 done
 
@@ -78,6 +79,15 @@ has 'D7 validation-gates: the Claude-lane row merges on the chief GO' "$claude_r
 has 'D7 validation-gates: the Claude-lane row merges with merge-on-green.sh' "$claude_row" 'merge-on-green.sh'
 owner="$(printf '%s\n' "$gates" | awk '/^\*\*Verdict owner:\*\*/ { f = 1 } f && /^$/ { exit } f { print }')"
 has 'D7 validation-gates: the verdict owner paragraph names go.sh' "$owner" 'go.sh'
+graph="$(section "$GATES" '^## The gate graph')"
+has 'S3 validation-gates: the gate graph lists the gates' "$graph" '| G7 GO |'
+has 'S3 validation-gates: the gate graph states the start rule' "$graph" 'a local failure stops the push'
+shellci="$(section "$GATES" '^## 7[.] Shell-unit CI')"
+lacks 'S3 validation-gates §7: heavy minutes are not spent before review' "$shellci" 'spent before review'
+has 'S3 validation-gates §7: a newer push cancels the older run' "$shellci" "spent beside review; a newer push cancels a PR's older run"
+shipgates="$(cat "$SHIP_GATES")"
+has 'S3 ship-gates: a finding from any gate is fixed at once' "$shipgates" 'A finding from any gate'
+has 'S3 ship-gates: the fix does not wait for CI' "$shipgates" 'is fixed at once. Do not wait for CI to finish'
 
 readme="$(cat "$README")"
 lacks 'D8 README: no "no two of them plan to change the same files"' "$readme" 'checks that no two of them plan to change the same files'
