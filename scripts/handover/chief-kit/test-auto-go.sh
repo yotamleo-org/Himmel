@@ -1333,7 +1333,8 @@ cp "$PDIR/77.$SHA.je77a" "$tmp/e1marker"
 run 77 "$SHA"
 esc      "11785-E1 auto-go refuses while the judge runs" 5
 contains "11785-E1 the refusal names the generator's qid" "$OUT" "judge-pending: judge je77a was dispatched for head ${SHA:0:8}"
-E1SCR="/tmp/claude-$(id -u)"; [ -d "$E1SCR" ] || mkdir -m 700 "$E1SCR"
+E1SCR="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_judge_scratch_root)" || { echo "FAIL: no judge scratch root" >&2; exit 1; }
+[ -d "$E1SCR" ] || (umask 077; mkdir -p "$E1SCR") || { echo "FAIL: cannot create $E1SCR" >&2; exit 1; }
 E1EV="$(mktemp -d "$E1SCR/auto-go-e1.XXXXXX")" || { echo "FAIL: mktemp -d in $E1SCR failed" >&2; exit 1; }
 printf 'the E1 judge read the PR\n' > "$E1EV/evidence.md"
 bash "$HERE/write-verdict.sh" je77a GO "$SHA" --pr 77 --evidence-file "$E1EV/evidence.md" --model m --effort e >/dev/null 2>"$tmp/e1wv.err"; E1RC=$?
