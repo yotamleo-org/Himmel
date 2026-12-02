@@ -277,6 +277,8 @@
 # to mean a REAL billed konsole+claude launch, twice -- so it is a
 # structural seam.
 set -u
+_HA_BRAKE_SET="${HEADED_ARM_BRAKE_OFF+1}" _HA_BRAKE_REQ="${HEADED_ARM_BRAKE_OFF-}"
+unset HEADED_ARM_BRAKE_OFF
 
 usage() {
     echo "usage: headed-arm.sh [--dry-run] [--role chief|signer] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model] [context: 1m|standard]" >&2
@@ -981,6 +983,18 @@ _ha_outcome() {
 }
 # shellcheck source=scripts/lib/fleet-launch.sh
 . "$(dirname "$0")/../lib/fleet-launch.sh" || exit 10
+_HA_BRAKE_OFF=0
+if [ -n "$_HA_BRAKE_SET" ]; then
+    _ha_csg="$(dirname "$0")/../lib/chokepoint-seam-guard.sh"
+    # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
+    if [ "$_HA_BRAKE_REQ" = 1 ] && { [ -r "$_ha_csg" ] && . "$_ha_csg"; } 2>/dev/null \
+        && fleet_brake_hop_clean "/proc/$$/environ"; then
+        _HA_BRAKE_OFF=1
+    else
+        echo "headed-arm: HEADED_ARM_BRAKE_OFF not honoured (not 1, the seam guard library is unreadable, or this environment carries a Claude Code marker): the hourly brake stays on for this launch" >&2
+    fi
+    unset -v _ha_csg
+fi
 _HA_MANAGED_SETTLED=0
 # shellcheck disable=SC2329  # invoked by EXIT
 _ha_exit() {
@@ -2053,7 +2067,9 @@ tab_launch() {
     TAB_SESSION="$sid"
 }
 
-fleet_launch_commit || { echo 'headed-arm: fleet-paused: final commitment refused' >&2; exit 10; }
+_ha_commit=()
+[ "$_HA_BRAKE_OFF" != 1 ] || _ha_commit=(--brake-off)
+fleet_launch_commit ${_ha_commit[@]+"${_ha_commit[@]}"} || { echo 'headed-arm: fleet-paused: final commitment refused' >&2; exit 10; }
 if ! tab_launch; then
     "$KONSOLE" --separate --workdir "$REPO" -p "tabtitle=$NAME" -e "${TERM_ARGV[@]}" >> "$LOG" 2>&1 &
     KPID=$!
