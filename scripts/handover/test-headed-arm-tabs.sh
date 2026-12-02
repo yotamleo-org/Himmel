@@ -24,6 +24,7 @@ export HEADED_ARM_UNAME=Linux
 export UNGUARDED_LAUNCH_OK=1  # scratch fixtures are not a guarded folder
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/headed-arm-tabs-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 export HIMMELCTL_CACHE_DIR="$tmp/pinned-himmelctl-cache"
+export HIMMEL_CONFIG_DIR="$tmp/no-station-conf"
 REAL_HOME="$HOME"
 HOLDS_FAKE="$tmp/holds-home"
 # shellcheck source=../lib/host-caps.sh
@@ -196,18 +197,51 @@ host_ok() { case "$(argv_of "$1")" in *"tabtitle=HIMMEL-tabs-$2 "*) echo host ;;
 # with no procfs, macOS, cannot adopt: the tab rows that adopt a window skip there.
 HAVE_PROC=0; [ -r "/proc/$$/comm" ] && HAVE_PROC=1
 
-# --- 1. control: the default (no HIMMEL_WORKER_SESSION_TABS) is unchanged - one --separate
-# window per launch, qdbus never touched.
 d1="$tmp/c1"; mk_env "$d1"
-arm "$d1" PROJ-1-N1-a HIMMEL_CONSOLE_NAME=CHIEF-A; rc1a=$?
-arm "$d1" PROJ-1-N2-b HIMMEL_CONSOLE_NAME=CHIEF-A; rc1b=$?
-check "1a default: first launch exit 0" "$rc1a" 0
-check "1b default: second launch exit 0" "$rc1b" 0
-check "1c default: one window per launch" "$(konsole_count "$d1")" 2
-contains "1d default: windows are --separate" "$(cat "$d1/konsole-record")" "--separate"
-check "1e default: qdbus never called" "$([ -e "$d1/qdbus-record" ] && echo called || echo none)" none
+arm "$d1" PROJ-1-N1-a HIMMEL_WORKER_SESSION_TABS=0 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1a=$?
+arm "$d1" PROJ-1-N2-b HIMMEL_WORKER_SESSION_TABS=0 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1b=$?
+check "1a switch 0: first launch exit 0" "$rc1a" 0
+check "1b switch 0: second launch exit 0" "$rc1b" 0
+check "1c switch 0: one window per launch" "$(konsole_count "$d1")" 2
+contains "1d switch 0: windows are --separate" "$(cat "$d1/konsole-record")" "--separate"
+check "1e switch 0: qdbus never called" "$([ -e "$d1/qdbus-record" ] && echo called || echo none)" none
+
+d1f="$tmp/c1f"; mk_env "$d1f"
+mkdir -p "$d1f/conf"; printf 'worker_tabs=off\n' > "$d1f/conf/himmel.conf.local"
+arm "$d1f" PROJ-1F-N1-a HIMMEL_CONFIG_DIR="$d1f/conf" HIMMEL_CONSOLE_NAME=CHIEF-A; rc1f=$?
+arm "$d1f" PROJ-1F-N2-b HIMMEL_CONFIG_DIR="$d1f/conf" HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1g=$?
+check "1f key off: the fixture holds the key" "$(cat "$d1f/conf/himmel.conf.local" 2>/dev/null)" "worker_tabs=off"
+check "1f key off: first launch exit 0" "$rc1f" 0
+check "1g key off: second launch exit 0" "$rc1g" 0
+check "1h key off: one window per launch" "$(konsole_count "$d1f")" 2
+lacks "RED 12284 1h key off: no host window opens, even with the switch at 1" "$(cat "$d1f/konsole-record")" "tabtitle=HIMMEL-tabs-"
+d1o="$tmp/c1o"; mk_env "$d1o"
+mkdir -p "$d1o/conf"; printf 'worker_tabs=off\n' > "$d1o/conf/himmel.conf"
+arm "$d1o" PROJ-1O-N1-a HIMMEL_CONFIG_DIR="$d1o/conf" HIMMEL_CONSOLE_NAME=CHIEF-A; rc1o=$?
+check "1o key off in himmel.conf: the fixture holds the key" "$(cat "$d1o/conf/himmel.conf" 2>/dev/null)" "worker_tabs=off"
+check "1o key off in himmel.conf: launch exit 0" "$rc1o" 0
+check "1p key off in himmel.conf: qdbus never called" "$([ -e "$d1o/qdbus-record" ] && echo called || echo none)" none
+check "1p key off in himmel.conf: the launch opens one window of its own" "$(konsole_count "$d1o")" 1
+lacks "1p key off in himmel.conf: no host window opens" "$(cat "$d1o/konsole-record")" "tabtitle=HIMMEL-tabs-"
+check "RED 12284 1i key off: qdbus never called" "$([ -e "$d1f/qdbus-record" ] && echo called || echo none)" none
 
 if [ "$HAVE_PROC" = 1 ]; then
+d1j="$tmp/c1j"; mk_env "$d1j"
+arm "$d1j" PROJ-1J-N1-a HIMMEL_CONSOLE_NAME=CHIEF-A; rc1j=$?
+arm "$d1j" PROJ-1J-N2-b HIMMEL_CONSOLE_NAME=CHIEF-A; rc1k=$?
+check "1j default: first launch exit 0" "$rc1j" 0
+check "1k default: second launch exit 0" "$rc1k" 0
+check "RED 12284 1l default: two launches open exactly one window, the host" "$(konsole_count "$d1j")" 1
+contains "RED 12284 1m default: the second launch opens as a tab in the host" "$(cat "$d1j/log")" "for PROJ-1J-N2-b tab=/Sessions/"
+w1j="$(window_of "$d1j" PROJ-1J-N1-a)"
+check "RED 12284 1n default: the window is the chief's host, never a worker's own" "$(host_ok "${w1j:-0}" CHIEF-A)" host
+d1q="$tmp/c1q"; mk_env "$d1q"
+mkdir -p "$d1q/conf"; printf 'worker_tabs=on\n' > "$d1q/conf/himmel.conf.local"; printf 'worker_tabs=off\n' > "$d1q/conf/himmel.conf"
+arm "$d1q" PROJ-1Q-N1-a HIMMEL_CONFIG_DIR="$d1q/conf" HIMMEL_CONSOLE_NAME=CHIEF-A; rc1q=$?
+check "1q local key wins: the fixtures hold both keys" "$(cat "$d1q/conf/himmel.conf.local" "$d1q/conf/himmel.conf" 2>/dev/null | tr '\n' ' ')" "worker_tabs=on worker_tabs=off "
+check "1q local key wins: launch exit 0" "$rc1q" 0
+contains "1r local key wins: a himmel.conf.local value other than off keeps tabs on over himmel.conf off" "$(cat "$d1q/log")" "for PROJ-1Q-N1-a tab=/Sessions/"
+
 # --- 2. tab mode: three launches under one chief land in ONE window, the chief's host.
 d2="$tmp/c2"; mk_env "$d2"
 export CLAUDE_CODE_CHILD_SESSION=1
