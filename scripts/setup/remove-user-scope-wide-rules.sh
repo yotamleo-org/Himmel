@@ -12,8 +12,8 @@
 # <himmel_tmp_root>/user-scope-wide-rules/backup/<UTC stamp>/, keeping its path below $HOME.
 # A clean user scope prints "nothing to remove" and changes nothing.
 # Exit: 0 done or nothing to do; 2 refused with nothing more changed (root, HOME unset, not a dir or
-# not owned by the running user, a target file that is not valid JSON, an existing backup dir, or a
-# file that changed while this ran).
+# not owned by the running user, a target file that is a symlink or not one valid JSON object, an
+# existing backup dir, or a file that changed while this ran).
 # Platform: bash 3.2+, jq 1.6+, git.
 set -u
 
@@ -64,23 +64,27 @@ LOCK_FOUND='(.skills | type) == "object" and (.skills | has("find-skills"))'
 
 JF=() JH=() JW=()
 MOVES=()
+one_json_object() { jq -se 'length == 1 and (.[0] | type == "object")' "$1" >/dev/null 2>&1; }
 for prof in "${PROFILES[@]}"; do
     f="$H/$prof/settings.json"
+    [ ! -L "$f" ] || die 2 "$f is a symlink: edit the file it points to by hand"
     if [ ! -f "$f" ]; then
         printf 'skip: %s absent\n' "$f"
         continue
     fi
     h="$(hash_of "$f")" || die 2 "cannot read $f"
-    jq -e 'type == "object"' "$f" >/dev/null 2>&1 || die 2 "not valid JSON: $f"
+    one_json_object "$f" || die 2 "not one valid JSON object: $f"
     found="$(jq -r "$FOUND" "$f" --args "${TARGETS[@]}")" || die 2 "cannot read $f"
     if [ -n "$found" ]; then
         JF+=("$f") JH+=("$h") JW+=("settings")
     fi
 done
+[ ! -L "$LOCK" ] || die 2 "$LOCK is a symlink: edit the file it points to by hand"
 if [ -f "$LOCK" ]; then
     h="$(hash_of "$LOCK")" || die 2 "cannot read $LOCK"
-    jq -e 'type == "object"' "$LOCK" >/dev/null 2>&1 || die 2 "not valid JSON: $LOCK"
-    if [ "$(jq -r "$LOCK_FOUND" "$LOCK")" = true ]; then
+    one_json_object "$LOCK" || die 2 "not one valid JSON object: $LOCK"
+    lock_found="$(jq -r "$LOCK_FOUND" "$LOCK")" || die 2 "cannot read $LOCK"
+    if [ "$lock_found" = true ]; then
         JF+=("$LOCK") JH+=("$h") JW+=("lock")
     fi
 fi

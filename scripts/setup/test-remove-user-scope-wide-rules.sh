@@ -106,8 +106,8 @@ for prof in .claude .claude-codex .claude-deepseek .claude-openrouter; do
     for item in find-skills .trash anatomy higgsfield-websites; do
         gone "I1 $prof/skills/$item is gone" "$H/$prof/skills/$item"
     done
-    got="$(HANDOVER_DIR="$HO" node "$FILTER" check "$f" "$P" --skills "$H/$prof/skills")"
-    check "I1 the filter finds nothing in $prof" "$got" ""
+    got="$(HOME="$H" HANDOVER_DIR="$HO" node "$FILTER" check "$f" "$P" --skills "$H/$prof/skills"; echo "rc=$?")"
+    check "I1 the filter finds nothing in $prof" "$got" "rc=0"
 done
 gone "I1 ~/.agents/skills/find-skills is gone" "$H/.agents/skills/find-skills"
 check "I1 the lock holds no find-skills entry" "$(jq -r '.skills | has("find-skills")' "$H/.agents/.skill-lock.json")" false
@@ -184,6 +184,20 @@ before="$(snapshot)"
 run
 check "I4 a target file that is not valid JSON exits 2" "$RC" 2
 check "I4 invalid JSON changes nothing" "$(snapshot)" "$before"
+printf '{} {"permissions":{"allow":["Bash(kill:*)"]}}' > "$H/.claude-openrouter/settings.json"
+before="$(snapshot)"
+run
+check "I4 a file holding two JSON objects exits 2" "$RC" 2
+check "I4 two JSON objects change nothing" "$(snapshot)" "$before"
+rm -f "$H/.claude-openrouter/settings.json"
+cp "$H/.claude/settings.json" "$T/linked-settings.json"
+ln -s "$T/linked-settings.json" "$H/.claude-openrouter/settings.json"
+before="$(snapshot)"
+run
+check "I4 a symlinked settings file exits 2" "$RC" 2
+check "I4 a symlinked settings file changes nothing" "$(snapshot)" "$before"
+check "I4 the symlink is kept" "$(readlink "$H/.claude-openrouter/settings.json")" "$T/linked-settings.json"
+check "I4 no backup dir is made for a refusal" "$(backups)" 0
 check "I4 no backup dir is made" "$(backups)" 0
 rm -rf "$H/.claude-openrouter"
 run
