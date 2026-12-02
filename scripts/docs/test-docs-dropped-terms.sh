@@ -9,12 +9,6 @@
 # platform (Windows, WSL, PowerShell, Git Bash, MSYS, schtasks), the dropped
 # GLM or kimi lane, or a model that is no longer current.
 #
-# The model check has a wider scope: also every docs/internals/ page, every
-# CLAUDE.md, and the skill and agent files under marketplace/. "Current" is
-# not listed here: scripts/lib/current-models.sh reads it from the lane,
-# critic and price registries, so a re-pin makes the old id fail with no edit
-# to this file.
-#
 #   PENDING  pages held for a later sweep; the list only shrinks. A pending
 #            page that is now clean fails too, so its entry is removed in the
 #            PR that cleans it.
@@ -239,7 +233,7 @@ docs/internals/known-findings.md	   | `STALE row=N uses=U reason=<r> …` | dele
 docs/internals/known-findings.md	  shell/PowerShell twin drift (5). Those became the `fix` / `checklist` detectors; the
 docs/internals/known-findings.md	  Retired open-weight critics (kimi, qwen, gptoss, laguna) disproved at 70-90 %
 docs/internals/known-findings.md	  and are already off the panel; codex 23 %, codex-adv 6 %, glm 17 %,
-docs/internals/lane-calibration.md	| Sonnet 5.5 | scoped research; default implementor for well-specified impl briefs | medium default (a native worker runs at `lanes.json`'s `sonnet` lane effort, `medium`; an explicit `CLAUDE_CODE_EFFORT_LEVEL` in the launching shell overrides it — e.g. `CLAUDE_CODE_EFFORT_LEVEL=high` for a multi-step or guard-grade worker); high for multi-file/long briefs — raise effort before reaching for Opus. Effort is recalibrated vs Sonnet 5: `low` can skip verifying a change, and at `low`/`medium` on long tasks it is likelier to stop and check in (Anthropic migration guide) |
+docs/internals/lane-calibration.md	| Sonnet 5.5 | scoped research; default implementor for well-specified impl briefs | medium default (a native worker runs at `lanes.json`'s `sonnet` lane effort, `medium`; a `WORKER_SESSION_EFFORT` from the brief's Effort exception line overrides it — e.g. `WORKER_SESSION_EFFORT=high` for a multi-step or guard-grade worker; a `CLAUDE_CODE_EFFORT_LEVEL` inherited from the launching shell is ignored); high for multi-file/long briefs — raise effort before reaching for Opus. Effort is recalibrated vs Sonnet 5: `low` can skip verifying a change, and at `low`/`medium` on long tasks it is likelier to stop and check in (Anthropic migration guide) |
 docs/internals/lane-calibration.md	| Opus 5.5 | multi-step reasoning; default parent | medium default (≈ Opus 5 `high`); `low` for scoped impl; `high` for heavy parenting; `xhigh`/`max` only where a gain was measured — see [Effort calibration](#effort-calibration) |
 docs/internals/lane-calibration.md	$2.50 above; Haiku 4.5 was $1 / $5), a tokenizer about 30 % heavier than 4.5, and
 docs/internals/lane-calibration.md	| Haiku 4.5 low | 1/4 | $0.706 | 432 | 3.00 / 4.50 / 2.00 / 3.00 |
@@ -465,13 +459,10 @@ in_list() { grep -q -x -F "$1" <<< "$2"; }
 tmp=$(mktemp -d -t docs-dropped-terms.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-mkdir "$tmp/repin"
-printf '%s\n' '{"lanes":[{"id":"a","models":[{"id":"gpt-6.2-sol"}]}]}' > "$tmp/repin/lanes.json"
-printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol"}]}' > "$tmp/repin/critics.json"
-printf 'gpt-6.2-sol\t2\t10\n' > "$tmp/repin/prices.tsv"
-repin_scan() { printf 'pinned gpt-6.2-sol\n' | CURRENT_MODELS_LANES="$tmp/repin/lanes.json" CURRENT_MODELS_CRITICS="$tmp/repin/critics.json" CURRENT_MODELS_PRICES="$tmp/repin/prices.tsv" current_models_stale; }
+printf '%s\n' '{"version":1,"updated":"2026-12-01","family_defaults":{"gpt":"gpt-6.2-sol"},"models":[{"id":"gpt-6.2-sol","family":"gpt","line":"gpt:sol","version":"6.2","status":"current"}]}' > "$tmp/sm.json" || exit 1
+repin_scan() { printf 'pinned gpt-6.2-sol\n' | SUPPORTED_MODELS_FILE="$tmp/sm.json" current_models_stale; }
 if repin_out=$(repin_scan) && [ -z "$repin_out" ]; then ok "before a re-pin the pinned id is current"; else bad "before a re-pin the pinned id is flagged or the scan failed"; fi
-printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.3-sol"}]}' > "$tmp/repin/critics.json"
+jq '.family_defaults.gpt = "gpt-6.3-sol" | .models[0] |= (.id = "gpt-6.3-sol" | .version = "6.3")' "$tmp/sm.json" > "$tmp/repin.json" && mv "$tmp/repin.json" "$tmp/sm.json" || exit 1
 if repin_out=$(repin_scan) && [ -n "$repin_out" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current or the scan failed"; fi
 printf '%s\n' "$ALLOW" | grep -v '^$' > "$tmp/allow"
 
@@ -494,7 +485,7 @@ done < <(sort -u "$tmp/model-scope")
 pages_arr=()
 while IFS= read -r page; do pages_arr+=("$page"); done < "$tmp/pages"
 (cd "$ROOT" && current_models_stale "${pages_arr[@]}") > "$tmp/stale-models" \
-  || bad "the stale-model scan could not run: a registry or a page is unreadable"
+  || bad "the stale-model scan could not run: the model list or a page is unreadable"
 awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 
 # A hit no ALLOW entry of its page covers goes to found; an entry that covers
@@ -517,7 +508,7 @@ while IFS= read -r page; do
     [ -n "$found" ] || bad "$page is clean now: remove it from PENDING"
   elif [ -n "$found" ]; then
     printf '%s\n' "$found"
-    bad "$page names a dropped platform or lane, or an old model (listed above)"
+    bad "$page names a dropped platform or lane, or an old model (listed above); model list: scripts/models/supported-models.json; updates: scripts/models/README.md#updating-the-supported-model-list"
   else
     ok "$page"
   fi
