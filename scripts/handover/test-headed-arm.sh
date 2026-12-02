@@ -3343,4 +3343,21 @@ n=0; while [ ! -s "$dgo/childenv" ] && [ "$n" -lt 40 ]; do sleep 0.05; n=$((n+1)
 check "guard_optout_not_inherited: launch proceeds, child env carries neither name" "$grcgo|$(cat "$dgo/childenv" 2>/dev/null)" "0|absent|absent"
 check "the launched command's environment has no PROMPT_TARGET_OK" "$(cat "$dgo/childenv-target" 2>/dev/null)" "absent"
 
+lkblk="$tmp/lockdir-block.sh"
+awk '/^if \[ -n "\$\{HEADED_ARM_LOCK_DIR:-\}" \]; then$/ { on = 1 } on { print } on && /^fi$/ { exit }' "$SCRIPT" > "$lkblk"
+check "lock block extracted from headed-arm.sh" "$(grep -c 'LOCKDIR=' "$lkblk")" "3"
+# shellcheck disable=SC2016
+LK_PROG='eval "$(cat "$1")"; printf "%s" "$LOCKDIR"'
+lk_run() {
+  env -u XDG_RUNTIME_DIR -u HEADED_ARM_LOCK_DIR "$@" bash -c "$LK_PROG" "$SCRIPT" "$lkblk"
+}
+mkdir -p "$tmp/lk-tmpA" "$tmp/lk-tmpB"
+lk_a="$(lk_run TMPDIR="$tmp/lk-tmpA")"
+lk_b="$(lk_run TMPDIR="$tmp/lk-tmpB")"
+check "lock fallback: two different TMPDIRs give the same lock dir" "$lk_a" "$lk_b"
+lk_want="$(bash -c '. "$1" && printf "%s/locks/himmel-headed-arm-locks.%s" "$(himmel_tmp_home_root)" "$(id -u)"' _ "$HERE/../lib/himmel-tmp.sh")"
+check "lock fallback: the lock dir sits under the himmel home root, not TMPDIR" "$lk_a" "$lk_want"
+check "lock fallback: XDG_RUNTIME_DIR still wins" "$(env -u HEADED_ARM_LOCK_DIR XDG_RUNTIME_DIR="$tmp/lk-xdg" TMPDIR="$tmp/lk-tmpA" bash -c "$LK_PROG" "$SCRIPT" "$lkblk")" "$tmp/lk-xdg/himmel-headed-arm-locks"
+check "lock fallback: HEADED_ARM_LOCK_DIR still wins" "$(env -u XDG_RUNTIME_DIR HEADED_ARM_LOCK_DIR="$tmp/lk-own" TMPDIR="$tmp/lk-tmpA" bash -c "$LK_PROG" "$SCRIPT" "$lkblk")" "$tmp/lk-own"
+
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
