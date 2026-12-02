@@ -765,6 +765,138 @@ R63E_OUT="$(PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T
 expect_eq "R6-3d other harness --check exits 1 on missing registry target" "$R63E_RC" 1
 expect_has "R6-3d other harness --check WARNs on missing registry target" "WARN grok-build:" "$R63E_OUT"
 
+echo "== R7 regressions: a leaf swapped between the owned-link check and its removal survives =="
+cat > "$T/swap-hook.js" <<'JS'
+const fs = require("fs");
+if (process.env.HL_SWAP_NO_PROC === "1") {
+    const ex = fs.existsSync;
+    fs.existsSync = (p) => (p === "/proc/self/fd" ? false : ex(p));
+}
+const want = process.env.HL_SWAP_LEAF || "";
+if (want) {
+    const rl = fs.readlinkSync;
+    let done = false;
+    fs.readlinkSync = function (p, ...rest) {
+        const r = rl.call(fs, p, ...rest);
+        if (!done && String(p).endsWith("/" + want)) {
+            done = true;
+            fs.unlinkSync(p);
+            if (process.env.HL_SWAP_KIND === "dir") {
+                fs.mkdirSync(p);
+                fs.writeFileSync(p + "/keep", "operator\n");
+            } else {
+                fs.writeFileSync(p, "operator\n");
+            }
+        }
+        return r;
+    };
+}
+if (want && process.env.HL_SWAP_THIRD === "1") {
+    const ls = fs.lstatSync;
+    let third = false;
+    fs.lstatSync = function (p, ...rest) {
+        const r = ls.call(fs, p, ...rest);
+        const s = String(p);
+        if (!third && s.includes("/.himmel-unlink-")) {
+            third = true;
+            fs.writeFileSync(s.slice(0, s.lastIndexOf("/") + 1) + want, "third\n");
+        }
+        return r;
+    };
+}
+JS
+mkdir -p "$T/pyhook"
+cat > "$T/pyhook/sitecustomize.py" <<'PY'
+import os
+_want = os.environ.get("HL_SWAP_LEAF", "")
+if _want:
+    _rl = os.readlink
+    _done = [False]
+    def _readlink(path, *a, **k):
+        r = _rl(path, *a, **k)
+        if not _done[0] and (path == _want or str(path).endswith("/" + _want)):
+            _done[0] = True
+            dfd = k.get("dir_fd")
+            os.unlink(path, dir_fd=dfd)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=dfd)
+            os.write(fd, b"operator\n")
+            os.close(fd)
+        return r
+    os.readlink = _readlink
+if _want and os.environ.get("HL_SWAP_THIRD") == "1":
+    _ls = os.lstat
+    _third = [False]
+    def _lstat(path, *a, **k):
+        r = _ls(path, *a, **k)
+        if not _third[0] and str(path).startswith(".himmel-unlink-"):
+            _third[0] = True
+            fd = os.open(_want, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=k.get("dir_fd"))
+            os.write(fd, b"third\n")
+            os.close(fd)
+        return r
+    os.lstat = _lstat
+PY
+run_swap() {
+    HL_OUT=""
+    HL_RC=0
+    HL_OUT="$(PATH="$CLEANBIN" NODE_OPTIONS="--require=$T/swap-hook.js" PYTHONPATH="$T/pyhook" HL_SWAP_LEAF="$1" HL_SWAP_KIND="$2" HL_SWAP_NO_PROC="$3" HL_SWAP_THIRD="${4:-0}" bash "$HL" --apply 2>&1)" || HL_RC=$?
+}
+spare_sandbox_with_own_link() {
+    fresh_sandbox
+    mkdir -p "$HOME/.gemini/config"
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        mkskill "$HOME/.agents/skills/skill-$i"
+    done
+    ln -s "$HOME/.agents/skills" "$HOME/.gemini/config/skills"
+}
+quarantine_left() {
+    find "$HOME/.gemini/config" -maxdepth 1 -name '.himmel-unlink-*' 2>/dev/null | wc -l | tr -d ' '
+}
+quarantine_content() {
+    find "$HOME/.gemini/config" -maxdepth 1 -name '.himmel-unlink-*' -type f -exec cat {} + 2>/dev/null
+}
+third_writer_rows() {
+    local tag="$1" no_proc="$2"
+    spare_sandbox_with_own_link
+    run_swap skills file "$no_proc" 1
+    expect_eq "$tag: --apply exits 0 when a third writer re-creates the leaf during restore" "$HL_RC" 0
+    expect_eq "$tag: the third writer's file at the leaf is not replaced" "$(cat "$HOME/.gemini/config/skills" 2>/dev/null || echo removed)" "third"
+    expect_eq "$tag: the swapped operator file is kept under the quarantine name" "$(quarantine_content)" "operator"
+    expect_has "$tag: the kept quarantine name is reported on stderr" "changed during removal; it is kept as .himmel-unlink-" "$HL_OUT"
+}
+
+spare_sandbox_with_own_link
+run_swap skills file 0
+expect_eq "R7-1 node: --apply exits 0 when the leaf is swapped after the check" "$HL_RC" 0
+expect_eq "R7-1 node: the operator file swapped in after the check survives" "$(cat "$HOME/.gemini/config/skills" 2>/dev/null || echo removed)" "operator"
+expect_has "R7-1 node: the swapped leaf is reported KEPT" "KEPT ~/.gemini/config/skills" "$HL_OUT"
+expect_eq "R7-1 node: no quarantine name is left behind" "$(quarantine_left)" 0
+
+spare_sandbox_with_own_link
+run_swap skills dir 0
+expect_eq "R7-2 node: --apply exits 0 when the leaf is swapped for a directory" "$HL_RC" 0
+expect_eq "R7-2 node: the operator directory swapped in after the check survives" "$(cat "$HOME/.gemini/config/skills/keep" 2>/dev/null || echo removed)" "operator"
+expect_eq "R7-2 node: no quarantine name is left behind" "$(quarantine_left)" 0
+
+third_writer_rows "R7-5 node" 0
+
+if command -v python3 >/dev/null 2>&1; then
+    spare_sandbox_with_own_link
+    run_swap skills file 1
+    expect_eq "R7-3 python: --apply exits 0 when the leaf is swapped after the check" "$HL_RC" 0
+    expect_eq "R7-3 python: the operator file swapped in after the check survives" "$(cat "$HOME/.gemini/config/skills" 2>/dev/null || echo removed)" "operator"
+    expect_has "R7-3 python: the swapped leaf is reported KEPT" "KEPT ~/.gemini/config/skills" "$HL_OUT"
+    expect_eq "R7-3 python: no quarantine name is left behind" "$(quarantine_left)" 0
+
+    spare_sandbox_with_own_link
+    run_swap "" file 1
+    expect_eq "R7-4 python: --apply removes the own link with no swap" "$HL_RC|$([ -e "$HOME/.gemini/config/skills" ] || [ -L "$HOME/.gemini/config/skills" ] && echo present || echo absent)" "0|absent"
+    expect_has "R7-4 python: the removal is reported" "REMOVED own link" "$HL_OUT"
+    expect_eq "R7-4 python: no quarantine name is left behind" "$(quarantine_left)" 0
+
+    third_writer_rows "R7-6 python" 1
+fi
+
 echo "== S-LIST and S-GATE: chokepoint seams for harness-links.sh =="
 CHOKEPOINTS="$REPO_ROOT/scripts/chokepoints.json"
 CSG_LIB="$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh"
