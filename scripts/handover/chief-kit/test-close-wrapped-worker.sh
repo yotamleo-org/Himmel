@@ -3023,6 +3023,130 @@ check "finished: that refusal keeps the manifest row" "$(jq --arg d "$DOC" 'any(
 [ -n "$token" ] && HANDOVER_DIR="$W/handover-root" bash "$QL" release "$DOC" "$token" >/dev/null 2>&1
 unset CLOSE_WRAPPED_WORKER_GH CWL_FIN_VIEW
 
+RW="$W/reapproc"
+RW_CLAUDE="$W/reapproc.claude-pids"
+RW_PGREP="$W/bin-rw/pgrep"
+mkdir -p "$W/bin-rw"
+# shellcheck disable=SC2016  # the stub body expands when the stub runs
+printf '#!/usr/bin/env bash\nif [ "$1" = "-x" ]; then cat %q; exit 0; fi\nexit 1\n' "$RW_CLAUDE" > "$RW_PGREP"
+chmod +x "$RW_PGREP"
+rw_reset() { rm -rf "$RW"; mkdir -p "$RW"; : > "$RW_CLAUDE"; reset_calls; }
+rw_proc() {
+    local pid="$1" comm="$2" st="$3" pp="$4" start="$5"; shift 5
+    mkdir -p "$RW/$pid"
+    printf '%s (%s) %s %s 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %s 0 0\n' "$pid" "$comm" "$st" "$pp" "$start" > "$RW/$pid/stat"
+    if [ "$#" -gt 0 ]; then printf '%s\0' "$@" > "$RW/$pid/cmdline"; else : > "$RW/$pid/cmdline"; fi
+    if [ "$comm" = claude ]; then echo "$pid" >> "$RW_CLAUDE"; fi
+    return 0
+}
+rw_empty_window() {
+    rw_reset
+    rw_proc 5100 konsole S 1 500 konsole --separate -p tabtitle=HIMMEL-tabs-X -e sleep 60
+    rw_proc 5101 bash Z 5100 501
+}
+rw_unreadable_stat() {
+    chmod 000 "$RW/$1/stat"
+    if [ -r "$RW/$1/stat" ]; then rm -f "$RW/$1/stat"; mkdir "$RW/$1/stat"; fi
+}
+run_reap() {
+    CALLS_LOG="$CALLS" CLAUDE_SESSIONS_PROC="$RW" CLAUDE_SESSIONS_PGREP="$RW_PGREP" \
+        RW_CLAUDE_PIDS="$RW_CLAUDE" KILL_BIN="$KILL_STUB" CLOSE_WRAPPED_WORKER_REAP_HOOK="${RW_HOOK:-}" \
+        bash "$SCRIPT" "$@"
+}
+
+rw_reset
+rw_proc 5000 konsole S 1 100 konsole --separate -p tabtitle=HIMMEL-tabs-X -e sleep 60
+rw_proc 5001 claude S 5000 101 claude -n HIMMEL-1-N2-other
+rc=0; out=$(run_reap --reap-window 5000 2>&1) || rc=$?
+check "R1 reap-window: a live claude child refuses -> rc 12" "$rc" "12"
+contains "R1 reap-window: the refusal names the claude and its session" "$out" "claude pid=5001 session=HIMMEL-1-N2-other"
+check "R1 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
+rw_reset
+rw_proc 5000 konsole S 1 100 konsole --separate -p tabtitle=HIMMEL-tabs-X -e sleep 60
+rw_proc 5010 script S 5000 101 script -qc claude /dev/null
+rw_proc 5011 claude S 5010 102 claude -n HIMMEL-1-N2-deep
+rc=0; out=$(run_reap --reap-window 5000 2>&1) || rc=$?
+check "R2 reap-window: a claude three levels down refuses -> rc 12" "$rc" "12"
+contains "R2 reap-window: the deep claude is named" "$out" "claude pid=5011 session=HIMMEL-1-N2-deep"
+check "R2 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
+rw_empty_window
+rc=0; out=$(run_reap --reap-window 5100 2>&1) || rc=$?
+check "R3 reap-window: an empty window is reaped -> rc 0" "$rc" "0"
+contains "R3 reap-window: prints REAPED" "$out" "REAPED 5100"
+check "R3 reap-window: the kill log is exactly one TERM to that pid" "$(cat "$CALLS")" "kill -TERM 5100"
+
+rw_reset
+rw_proc 5200 bash S 1 200 bash
+rw_proc 5300 konsole S 1 300 konsole --separate -p tabtitle=PROJ-1-N1-a -e sleep 60
+rc=0; run_reap --reap-window 5200 >/dev/null 2>&1 || rc=$?
+check "R4 reap-window: a bash pid is refused -> rc 13" "$rc" "13"
+rc=0; run_reap --reap-window 5300 >/dev/null 2>&1 || rc=$?
+check "R4 reap-window: a konsole without a tabtitle=HIMMEL- argument is refused -> rc 13" "$rc" "13"
+check "R4 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
+rw_empty_window
+rc=0; out=$(run_reap --check --reap-window 5100 2>&1) || rc=$?
+check "R5 reap-window: --check on an empty window -> rc 0" "$rc" "0"
+contains "R5 reap-window: --check prints SAFE-TO-REAP" "$out" "SAFE-TO-REAP 5100"
+check "R5 reap-window: --check signals nothing" "$(cat "$CALLS")" ""
+rw_proc 5103 bash S 5100 503 bash
+rc=0; out=$(run_reap --check --reap-window 5100 2>&1) || rc=$?
+check "R5 reap-window: --check with a live bash child -> rc 12" "$rc" "12"
+contains "R5 reap-window: --check names the non-claude child" "$out" "pid=5103 cmd=bash"
+rc=0; out=$(run_reap --reap-window 5100 2>&1) || rc=$?
+check "R5 reap-window: the real form with a live bash child -> rc 12" "$rc" "12"
+contains "R5 reap-window: the real form names the non-claude child" "$out" "pid=5103 cmd=bash"
+check "R5 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
+rw_empty_window
+rc=0; run_reap --reap-window >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: no pid -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --reap-window 0 >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: pid 0 -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --reap-window abc >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: a non-decimal pid -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --reap-window 5100 --finished >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: with a trailing --finished -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --finished --reap-window 5100 >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: after --finished -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --check --reap-window 5100 --fleet "$W/none.json" >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: with --fleet -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --sweep --reap-window 5100 >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: with --sweep -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+check "R6 reap-window: usage forms signalled nothing" "$(cat "$CALLS")" ""
+rw_empty_window
+rw_unreadable_stat 5101
+rc=0; run_reap --reap-window 5100 >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: an unreadable stat entry beside a readable target -> rc 1" "$rc" "1"
+check "R6 reap-window: the plumbing failure signalled nothing" "$(cat "$CALLS")" ""
+rm -rf "$RW/5101/stat"
+
+RW_HOOK7="$W/rw-hook7.sh"
+# shellcheck disable=SC2016  # the hook body expands when the hook runs
+printf '#!/usr/bin/env bash\nprintf "5100 (konsole) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 99999 0 0\\n" > "$CLAUDE_SESSIONS_PROC/5100/stat"\n' > "$RW_HOOK7"
+chmod +x "$RW_HOOK7"
+rw_empty_window
+rc=0; RW_HOOK="$RW_HOOK7" run_reap --reap-window 5100 >/dev/null 2>&1 || rc=$?
+check "R7 reap-window: a start time that changes between the reads -> rc 13" "$rc" "13"
+check "R7 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
+RW_HOOK8="$W/rw-hook8.sh"
+cat > "$RW_HOOK8" <<'HOOK'
+#!/usr/bin/env bash
+mkdir -p "$CLAUDE_SESSIONS_PROC/5102"
+printf '5102 (claude) S 5100 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 502 0 0\n' > "$CLAUDE_SESSIONS_PROC/5102/stat"
+printf 'claude\0-n\0HIMMEL-1-N2-late\0' > "$CLAUDE_SESSIONS_PROC/5102/cmdline"
+echo 5102 >> "$RW_CLAUDE_PIDS"
+HOOK
+chmod +x "$RW_HOOK8"
+rw_empty_window
+rc=0; out=$(RW_HOOK="$RW_HOOK8" run_reap --reap-window 5100 2>&1) || rc=$?
+check "R8 reap-window: a claude that appears between the reads -> rc 12" "$rc" "12"
+contains "R8 reap-window: the late claude is named" "$out" "claude pid=5102 session=HIMMEL-1-N2-late"
+check "R8 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
 if [ "$fails" -eq 0 ]; then
     echo "ALL OK"
     exit 0
