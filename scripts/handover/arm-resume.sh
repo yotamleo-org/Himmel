@@ -4610,12 +4610,12 @@ _crontab_schedule() {
     # --channels above.
     [ -n "$MODEL" ] && q_model="--model $(printf '%q' "$MODEL") "
     [ -n "$q_subagent_caps" ] && subagent_caps_is_haiku "$MODEL" && q_model="${q_model}--disallowedTools Agent "
-    [ -z "$ROUTE_EFFORT" ] || q_model="${q_model}--effort $(printf '%q' "$ROUTE_EFFORT") "
     # --autocompact passthrough: always non-empty by the time
     # this runs (resolved unconditionally alongside CONTEXT_MODE above) --
     # same %q-quote shape as q_model, since this is the actual cost-driving
     # lever and a skipped site here is a silent no-op on this platform.
     q_autocompact="--autocompact $(printf '%q' "$AUTOCOMPACT") "
+    [ -z "$ROUTE_EFFORT" ] || q_autocompact="${q_autocompact}--effort $(printf '%q' "$ROUTE_EFFORT") "
     # role-matched plugin profile, appended after the autocompact arg.
     q_autocompact="$q_autocompact$(_arm_profile_settings_flag)" || exit 2
     # resolve claude ABSOLUTELY at arm time (see the function
@@ -5089,10 +5089,10 @@ schedule_arm() {
                 # shape as --channels above.
                 [ -n "$MODEL" ] && q_model="--model $(printf '%q' "$MODEL") "
                 [ -n "$q_subagent_caps" ] && subagent_caps_is_haiku "$MODEL" && q_model="${q_model}--disallowedTools Agent "
-                [ -z "$ROUTE_EFFORT" ] || q_model="${q_model}--effort $(printf '%q' "$ROUTE_EFFORT") "
                 # --autocompact passthrough, same %q-quote shape
                 # as q_model above; always non-empty by the time this runs.
                 q_autocompact="--autocompact $(printf '%q' "$AUTOCOMPACT") "
+                [ -z "$ROUTE_EFFORT" ] || q_autocompact="${q_autocompact}--effort $(printf '%q' "$ROUTE_EFFORT") "
                 # role-matched plugin profile (--settings <file>),
                 # appended after the autocompact arg; fails closed.
                 q_autocompact="$q_autocompact$(_arm_profile_settings_flag)" || exit 2
