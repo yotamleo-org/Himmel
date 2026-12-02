@@ -3267,7 +3267,12 @@ ${_sel_list}
 fi
 pr_cap_set=""
 if [ -n "$impacted_from_base" ]; then
-  _cap_tools=$(mktemp -d "${TMPDIR:-/tmp}/rst-capset.XXXXXX") || _cap_tools=""  # prim-ok: scratch dir for the base selector extraction, removed on every path; same shape as impacted-selection.sh
+  _cap_tools=""
+  # shellcheck source=../lib/himmel-tmp.sh
+  # shellcheck disable=SC1091
+  if [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; then
+    _cap_tools=$(himmel_tmp_mkdir capset) || _cap_tools=""
+  fi
   _cap_paths=(scripts/cr/impacted-suites.sh scripts/cr/anchor-handoff.sh)
   if [ -n "$_cap_tools" ] && git cat-file -e "${impacted_from_base}:scripts/ci/tree-invariant-suites.txt" 2>/dev/null; then
     _cap_paths+=(scripts/ci/tree-invariant-suites.txt)
