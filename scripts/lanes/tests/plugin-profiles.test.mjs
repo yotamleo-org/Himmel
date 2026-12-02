@@ -2252,8 +2252,8 @@ for (const name of BUS_PROFILES) {
 
 test('no shipped profile denies a tool a worker needs, and non-worker profiles carry no trim', () => {
   for (const [name, spec] of Object.entries(REG.profiles)) {
-    for (const t of spec?.denyTools ?? []) assert.ok(!TRIM_NEVER.includes(t), `${name} denies ${t}`);
-    if (!BUS_PROFILES.includes(name) && name !== 'chief' && name !== 'signer') {
+    for (const t of spec?.denyTools ?? []) assert.ok(!TRIM_NEVER.includes(t) || (name === 't3-relay' && t === 'Agent'), `${name} denies ${t}`);
+    if (!BUS_PROFILES.includes(name) && name !== 'chief' && name !== 'signer' && name !== 't3-relay') {
       assert.equal(spec?.denyTools, undefined, `${name} must not carry denyTools (the Artifact default is the resolver's, HIMMEL-8384)`);
       assert.equal(spec?.disableWorkflows, undefined, `${name} must not carry disableWorkflows`);
     }
@@ -2288,6 +2288,28 @@ test('validateRegistry holds the denyTools / disableWorkflows contract', () => {
   assert.deepEqual(errs({ denyTools: ['Artifact'], disableWorkflows: true }, 'chief'), [], 'the chief may trim its tools');
   assert.ok(errs({ denyTools: ['NotebookEdit'] }, 'bare').some((e) => /"bare" must not declare denyTools/.test(e)));
   for (const v of [true, false]) assert.ok(errs({ disableWorkflows: v }, 'bare').some((e) => /"bare" must not declare disableWorkflows/.test(e)), `bare refuses disableWorkflows: ${v}`);
+});
+
+test('t3-relay resolves with Agent and Task denied, so the Haiku relay has no spawn tool', () => {
+  assert.deepEqual(REG.profiles['t3-relay'].denyTools, ['Agent', 'Task']);
+  assert.deepEqual(validateRegistry(structuredClone(REG)), []);
+  const settings = resolveProfile(REG, 't3-relay', { installed: [] });
+  for (const t of ['Agent', 'Task', 'Artifact']) assert.ok(settings.permissions.deny.includes(t), `t3-relay denies ${t}`);
+  for (const t of ['SendMessage', 'Bash', 'Read', 'Edit', 'Write']) assert.ok(!settings.permissions.deny.includes(t), `t3-relay keeps ${t}`);
+});
+
+test('only a relay-shaped profile may deny Agent or Task; a worker-shaped profile naming them is still refused', () => {
+  const errs = (spec, name) => {
+    const reg = structuredClone(REG);
+    reg.profiles[name] = { ...reg.profiles[name], ...spec };
+    return validateRegistry(reg);
+  };
+  for (const name of ['worker-impl', 'worker-bus', 'chief', 'signer']) {
+    for (const t of ['Agent', 'Task']) assert.ok(errs({ denyTools: [t] }, name).some((e) => new RegExp(`"${name}" denyTools names ${t}`).test(e)), `${name} must not lose ${t}`);
+  }
+  assert.deepEqual(errs({ denyTools: ['Agent', 'Task'] }, 't3-relay'), []);
+  assert.ok(errs({ denyTools: ['Bash'] }, 't3-relay').some((e) => /"t3-relay" denyTools names Bash/.test(e)), 'the relay may drop only the spawn tools');
+  assert.ok(errs({ denyTools: ['Agent'] }, 'user').some((e) => /"user" denyTools is restricted/.test(e)));
 });
 
 test('a profile list denies a tool only when every member does', () => {

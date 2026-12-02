@@ -261,18 +261,19 @@ export type RouteCallRow = {
 };
 export const OVER_STEP_FLAG = 0.2;
 export type LedgerRow = {
-  event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean;
+  event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean; class?: string;
 };
 export type RouteLine = {
   id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; unknown: number;
   calls: number; over: number; share: number | null; haikuShare: number | null; flag: boolean;
 };
 export type RouteStep = { authority: string; steps: number; chiefs: number };
+export type HaikuMiss = { asks: number; stepped: number; rate: number | null };
 export type RouteSection = {
   state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; unknown: number; unranked: number;
-  lines: RouteLine[]; steps: RouteStep[]; buildsNoEstimate: number; notRecorded: string[]; basis: string;
+  lines: RouteLine[]; steps: RouteStep[]; haikuMiss: HaikuMiss; buildsNoEstimate: number; notRecorded: string[]; basis: string;
 };
-const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, unknown: 0, unranked: 0, lines: [], steps: [], buildsNoEstimate: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
+const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, unknown: 0, unranked: 0, lines: [], steps: [], haikuMiss: { asks: 0, stepped: 0, rate: null }, buildsNoEstimate: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
 
 const jsonLines = (file: string, keep: (line: string) => boolean): unknown[] => {
   let text: string;
@@ -349,10 +350,14 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     byAuthority.set(l.authority!, a);
   }
   const steps = [...byAuthority].map(([authority, a]) => ({ authority, steps: a.steps, chiefs: a.chiefs.size })).sort((a, b) => b.steps - a.steps || a.authority.localeCompare(b.authority));
+  const leafRules = new Set(ledger.filter((l) => l.event === "ask" && l.class === "leaf" && l.rule).map((l) => l.rule));
+  const leafAsks = ledger.filter((l) => l.event === "ask" && l.class === "leaf" && dayOf(l) === picked).length;
+  const missed = stepRows.filter((l) => l.class !== "leaf" && leafRules.has(l.rule)).length;
+  const haikuMiss = { asks: leafAsks, stepped: missed, rate: leafAsks > 0 ? missed / leafAsks : null };
   const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && dayOf(l) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
   return {
     state: "ok", day: picked, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0), unknown: lines.reduce((a, l) => a + l.unknown, 0),
-    unranked: mine.filter((r) => unrankedRoutes.has(r.route_id)).length, lines, steps, buildsNoEstimate, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,
+    unranked: mine.filter((r) => unrankedRoutes.has(r.route_id)).length, lines, steps, haikuMiss, buildsNoEstimate, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,
   };
 }
 

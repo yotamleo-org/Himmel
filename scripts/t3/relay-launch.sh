@@ -13,13 +13,14 @@
 # rc 0 block printed; rc 2 usage or unreadable brief; rc 3 a relay is already live (its id is printed, no block);
 # rc 4 `thread list` failed, printed no JSON array, or could not be read, so "no live relay" is unproven and nothing is printed.
 # Env seams: T3_SEND_BIN (default $HOME/.t3/bin/t3), T3_SEND_PROJECT (default: this repo's root),
-# T3_RELAY_MODEL (default claude-sonnet-5-5).
-# Platform: POSIX bash 3.2+, jq.
+# T3_RELAY_MODEL (default: the model of router rule W9, `route.mjs ask --kind relay --record`, one ledger row for the cost page: Haiku at low; the profile denies Agent
+# and Task, so the relay has no spawn tool).
+# Platform: POSIX bash 3.2+, jq, node.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 BIN="${T3_SEND_BIN:-$HOME/.t3/bin/t3}"
 PROJECT="${T3_SEND_PROJECT:-$(cd "$HERE/../.." && pwd -P)}"
-MODEL="${T3_RELAY_MODEL:-claude-sonnet-5-5}"
+MODEL="${T3_RELAY_MODEL:-}"
 PROVIDER="claudeAgent_t3-relay"
 TITLE="T3 relay (slim)"
 BRIEF=""
@@ -34,6 +35,12 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$TITLE" ] || die 2 "empty title"
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
+if [ -z "$MODEL" ]; then
+    command -v node >/dev/null 2>&1 || die 2 "node is required for the model router (or set T3_RELAY_MODEL)"
+    ASK="$(node "$HERE/../lanes/route.mjs" ask --kind relay --record 2>&1)" || die 2 "the model router refused the relay ask (rule W9): $ASK"
+    MODEL="$(printf '%s' "$ASK" | jq -r '.model // empty' 2>/dev/null)"
+    [ -n "$MODEL" ] || die 2 "the model router returned no model for the relay (rule W9)"
+fi
 
 if [ -z "$BRIEF" ]; then
     # shellcheck source=../lib/handover-path.sh

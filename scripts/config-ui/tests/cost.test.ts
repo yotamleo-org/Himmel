@@ -488,6 +488,21 @@ test("cost route: a day with ledger steps but no launch rows still shows its ste
   expect(buildRouteSection([], [odd], DAY)).toMatchObject({ state: "nodata" });
 });
 
+test("cost route: the Haiku miss rate is the leaf asks of the day that stepped up to a higher class, null with no leaf ask", () => {
+  const leaf = (o: Partial<LedgerRow>) => lrow({ event: "ask", class: "leaf", model: "claude-haiku-5-5", ...o });
+  const stepped = (o: Partial<LedgerRow>) => lrow({ event: "step", class: "standard", model: "claude-sonnet-5-5", authority: "evidence", ...o });
+  const ledger = [
+    leaf({ route_id: "h1h1h1h1h1h1", rule: "H1" }), leaf({ route_id: "h1h1h1h1h1h2", rule: "H1" }), leaf({ route_id: "w9w9w9w9w9w9", rule: "W9" }), leaf({ route_id: "h2h2h2h2h2h2", rule: "H2" }),
+    stepped({ route_id: "h1h1h1h1h1h1", rule: "H1" }),
+    stepped({ route_id: "j1j1j1j1j1j1", rule: "F-J1" }),
+    leaf({ route_id: "oldoldoldold", rule: "H1", time: "2026-11-03T10:00:00.000Z" }), stepped({ route_id: "oldoldoldold", rule: "H1", time: "2026-11-03T10:00:00.000Z" }),
+  ];
+  const s = buildRouteSection([call({ tool_use_id: "t1" })], ledger, DAY);
+  expect(s.haikuMiss).toEqual({ asks: 4, stepped: 1, rate: 0.25 });
+  expect(buildRouteSection([call({ tool_use_id: "t1" })], LEDGER, DAY).haikuMiss).toEqual({ asks: 0, stepped: 0, rate: null });
+  expect(buildRouteSection([], [], DAY).haikuMiss).toEqual({ asks: 0, stepped: 0, rate: null });
+});
+
 test("cost route: readCost carries the route table read from records.jsonl and the ledger beside it", () => {
   const dir = mkdtempSync(join(tmpdir(), "cost-route-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
