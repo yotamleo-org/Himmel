@@ -1,6 +1,6 @@
 ---
 name: jira-create
-description: File/create a new Jira ticket ("file a jira for X", "create a bug ticket"). Not GitHub PRs or issues.
+description: File a new Jira ticket. Use when asked to "file a jira for X" or "create a bug ticket". Not GitHub PRs or issues.
 ---
 
 Parse the user's request for type (Story/Bug/Task/Epic) and title; ask in plain text if either is unclear. Run the first block with the type in place of `"$1"`; it lists the type's required fields. If a required field is missing from the user's request, ask for it in plain text. Then run the second block with the type, the title and the other flags in place of `"$1"`, `"$2"` and `"${@:3}"`.

@@ -1,6 +1,6 @@
 ---
 name: gh-pr-view
-description: View a specific GitHub PR by number ("PR 97", "#42"). Not Jira keys, branches, commits, or issues without PR context.
+description: View one GitHub PR by number. Use when a request names "PR 97" or "#42". Not Jira keys, branches, commits, or issues without PR context.
 ---
 
 # gh-pr-view
