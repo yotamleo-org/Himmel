@@ -2662,6 +2662,19 @@ print("\n".join(lines))
 ' "$sdir/rm-refused-$stem.tsv" "$seen" "$(date -u +%Y-%m-%d)" "$bucket" 2>/dev/null
 }
 
+refused_ride() {
+    local l
+    while IFS= read -r l; do
+        case "$l" in
+            'WAKE rm-refused-digest '*)
+                if ride_on rm-refused-digest; then ride_queue rm-refused-digest "${l#WAKE rm-refused-digest }" || true; else printf '%s\n' "$l"; fi ;;
+            *) printf '%s\n' "$l" ;;
+        esac
+    done <<EOF
+$1
+EOF
+}
+
 lists_file="$inbox.wait.lists"
 lists_wake() {
     local stem
@@ -4729,8 +4742,11 @@ while :; do
                     fi ;;
             esac
             if [ -n "$(field rm-refused "$tick_line")" ] && refused_out="$(refused_wake)"; then
-                printf '%s\n%s\n' "$refused_out" "$(tick_emit)"
-                exit_reason='wake-rm-refused'; exit 0
+                refused_out="$(refused_ride "$refused_out")"
+                if [ -n "$refused_out" ]; then
+                    printf '%s\n%s\n' "$refused_out" "$(tick_emit)"
+                    exit_reason='wake-rm-refused'; exit 0
+                fi
             fi
             if { [ -n "$(field chief-placed "$tick_line")" ] || [ -n "$(field ask-apart "$tick_line")" ]; } && lists_out="$(lists_wake)"; then
                 printf '%s\n%s\n' "$lists_out" "$(tick_emit)"
