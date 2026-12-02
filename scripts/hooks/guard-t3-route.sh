@@ -157,7 +157,9 @@ while IFS=$'\037' read -r route_line model effort instance role; do
         continue
     fi
     roles=$(roles_for_kind "$kind")
-    if [ -n "$role" ] && [ -n "$roles" ] && ! printf ' %s ' "$roles" | grep -qF " $role "; then
+    role_ok=1
+    case " $roles " in *" $role "*) ;; *) role_ok=0 ;; esac
+    if [ -n "$role" ] && [ -n "$roles" ] && [ "$role_ok" = 0 ]; then
         denials="$denials- $label states kind $kind with delegate_task role $role: kind $kind takes role $(printf '%s' "$roles" | sed 's/ / or /'). Fix the ROUTE line or the role."$'\n'
         record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" role-mismatch
         continue
