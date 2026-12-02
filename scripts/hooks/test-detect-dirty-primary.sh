@@ -87,7 +87,8 @@ RED_CONTROL_TMPDIR="$FIX"
 # for BOTH the mutant and the correct run — a vacuous "genuinely-not-red"
 # that has nothing to do with the mutation itself.
 MUTANTS="$FIX/mutant-tree/scripts/hooks"
-mkdir -p "$MUTANTS" "$FIX/mutant-tree/scripts/guardrails" "$FIX/mutant-tree/scripts/lib"
+mkdir -p "$MUTANTS/lib" "$FIX/mutant-tree/scripts/guardrails" "$FIX/mutant-tree/scripts/lib"
+cp "$HOOKS_DIR/lib/hook-jq.sh" "$MUTANTS/lib/"
 cp "$HOOKS_DIR/../guardrails/lib.sh" "$FIX/mutant-tree/scripts/guardrails/lib.sh"
 # The hook also sources scripts/lib/prim.sh (atomic_write) the same way.
 cp "$HOOKS_DIR/../lib/prim.sh" "$FIX/mutant-tree/scripts/lib/prim.sh"

@@ -482,5 +482,48 @@ cp "$(dirname "$FOCUS")/fixtures/queue-lines/expected.txt" "$FX/dispo.queue"
 refresh
 check "F3: the drain row is the same with queue lines in the dispositions read" "$(drain_of "$CH" 2>/dev/null)" "$f3_plain"
 
+WB="$tmp/wallet"; FRTOK=ghp_FRREADTOKEN0123456789; FRTOK2=ghp_FRREADTOKEN2_0123456789
+mkdir -p "$WB/bin" "$WB/root"; git init -q "$WB/root"
+cat >"$WB/bin/busctl" <<'EOS'
+#!/usr/bin/env bash
+echo busctl >> "$WALLET_LOG"; echo "b false"
+EOS
+cat >"$WB/bin/secret-tool" <<'EOS'
+#!/usr/bin/env bash
+echo secret-tool >> "$WALLET_LOG"
+case "$*" in
+    "lookup service himmel key himmel_github_token_vm2 scope user") printf '%s' "$WALLET_TOK_vm2" ;;
+    "lookup service himmel key himmel_github_token_vm scope user") printf '%s' "$WALLET_TOK_vm" ;;
+    *) exit 1 ;;
+esac
+EOS
+cat >"$WB/bin/gh" <<'EOS'
+#!/usr/bin/env bash
+echo "tok=${GH_TOKEN:-main} $*" >> "$WGH_LOG"
+[ "$1 $2" = "pr list" ] || exit 0
+case "${WGH_MODE:-}:${GH_TOKEN:+read}" in
+    rl:read) echo "gh: HTTP 403: API rate limit exceeded for user" >&2; exit 1 ;;
+    stall:read) exit 124 ;;
+esac
+echo '[]'
+EOS
+chmod +x "$WB"/bin/*
+wrun() {
+    reset; : > "$WB/wallet.log"; : > "$WB/gh.log"
+    WGH_MODE="$1" WALLET_LOG="$WB/wallet.log" WGH_LOG="$WB/gh.log" WALLET_TOK_vm2="$FRTOK" WALLET_TOK_vm="$FRTOK2" \
+        GH_READ_ENV_ROOT="$WB/root" GH_READ_ENV_KEYRING=on DBUS_SESSION_BUS_ADDRESS="unix:path=$WB/no-bus" PATH="$WB/bin:$PATH" refresh
+}
+prs_reads() { grep -c "pr list --state open --limit 300" "$WB/gh.log"; }
+wrun ok
+check "W1 a refresh starts 2 busctl and 8 secret-tool: the PR list reloads no token the refresh holds" \
+    "$(out) $(grep -c '^busctl' "$WB/wallet.log") $(grep -c '^secret-tool' "$WB/wallet.log")" "focus=ok 2 8"
+check "W2 control: the PR list is one read on the first read token" \
+    "$(prs_reads) $(grep -c "^tok=$FRTOK pr list --state open --limit 300" "$WB/gh.log")" "1 1"
+wrun rl
+check "W3 control: both read tokens rate-limited, the PR list is never retried on main and the stage fails" \
+    "$(out) $(prs_reads) $(grep -c '^tok=main pr list --state open --limit 300' "$WB/gh.log")" "focus=FAILED:prs 2 0"
+wrun stall
+check "W4 control: a read that exits 124 is not retried and the stage fails" "$(out) $(prs_reads)" "focus=FAILED:prs 1"
+
 printf '%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

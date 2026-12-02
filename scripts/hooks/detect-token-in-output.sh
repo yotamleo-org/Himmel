@@ -128,6 +128,7 @@ done
 # `NAME=` does not become part of the name; without jq, the raw text. Quotes may
 # still be JSON-escaped there (`\"`), hence the backslash in the bracket.
 scan=""
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "detect-token-in-output.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if command -v jq >/dev/null 2>&1; then
     scan=$(jq -r '[.. | strings] | join("\n")' <<<"$input" 2>/dev/null) || scan=""
 fi

@@ -456,12 +456,11 @@ or `false` denies all 15 cells):
   sends, without aborting a send already past evaluation); it cannot recall
   content Google already holds, and provider retention follows each Google
   account's own terms, which himmel does not read.
-- **Google data-use choice (decision 1899).** Before setting
-  `egress.google_private_corpora_ok` to `true`, ask for each Google account
-  himmel will use: Do you want to leave “Use my data to improve products” on?
-  If you leave it on, Google may use the private data you send through that
-  account to improve its products. You choose whether to leave it on or turn it
-  off for each account.
+- **Google data-use setting (decision 1907).** **Turn “Use my data to
+  improve products” off on each Google account himmel will use before you set
+  `egress.google_private_corpora_ok` to `true`.** If you leave it on, Google
+  may use the private data you send through that account to improve its
+  products.
 
 ## Consumers
 

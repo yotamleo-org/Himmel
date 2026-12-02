@@ -787,6 +787,7 @@ if length > 0 and all(okpos) then
 else "REFUSE" end
 CAE_JQ_EOF
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "cadence-approve-engines.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 emit_allow() {
     local reason
     reason=$(printf 'cadence-approve-engines: %s' "$1" | jq -Rs . 2>/dev/null) || reason='"enumerated cadence engine"'

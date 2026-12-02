@@ -7,6 +7,7 @@ set -uo pipefail
 
 [ "${JUDGE_WRITE_SCOPE_OK:-0}" != "1" ] || exit 0
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-judge-write-scope.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 deny() {
     local pr=${2:-"<PR>"} primary here common msg reason
     here=${BASH_SOURCE[0]%/*}
