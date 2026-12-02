@@ -73,8 +73,9 @@
 # --status prints focus=ok | focus=DIRTY:<minutes>m | focus=FAILED:<stage> |
 # focus=WARN:<warn> (a good run whose chains or drift stage failed, or whose version holds a loop or an unreadable link); focus=skip; --mark-dirty marks a ship event the refresh
 # has not yet seen.
-# The whole run is cut off at FOCUS_REFRESH_BUDGET seconds (default 240) and reads
-# FAILED:timeout.
+# The whole run is cut off at FOCUS_REFRESH_BUDGET seconds (default 420) and reads
+# FAILED:timeout. Any FAILED run keeps the last good pass's fields and marks them `fields-stale=1`;
+# `last-good=<epoch>` is the time of the last ok pass, and an ok pass clears the marker.
 #
 #
 # Test seams (env): FR_JIRA FR_SWEEP FR_TRACKER FR_DRIFT FR_DRIFT_SUMMARY FR_KNOWN_SYNC FR_CHAIN_GRAPH FR_DISPOSITIONS (each one executable),
@@ -155,16 +156,16 @@ AGAIN="$DIR/focus-state.again"
 OUT="$DIR/roadmap-tracker.html"
 now() { date +%s; }
 
-S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_delivered="" S_ver="" S_warn="" S_dunch=""
+S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_delivered="" S_ver="" S_warn="" S_dunch="" S_lastgood="" S_fstale=""
 load_state() {
     local k v
-    S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_delivered="" S_ver="" S_warn="" S_dunch=""
+    S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_delivered="" S_ver="" S_warn="" S_dunch="" S_lastgood="" S_fstale=""
     if [ -f "$STATEF" ]; then
         while IFS='=' read -r k v || [ -n "$k" ]; do
             case "$k" in
                 status) S_status=$v ;; stage) S_stage=$v ;; gen) S_gen=$v ;;
                 dirty) S_dirty=$v ;; sha8) S_sha8=$v ;; sdrift) S_sdrift=$v ;; stale) S_stale=$v ;; delivered) S_delivered=$v ;; ver) S_ver=$v ;;
-                warn) S_warn=$v ;; drain-unchained) S_dunch=$v ;;
+                warn) S_warn=$v ;; drain-unchained) S_dunch=$v ;; last-good) S_lastgood=$v ;; fields-stale) S_fstale=$v ;;
             esac
         done < "$STATEF"
     fi
@@ -172,8 +173,8 @@ load_state() {
 }
 save_state() {
     local t="$STATEF.tmp.$$"
-    printf 'status=%s\nstage=%s\ngen=%s\ndirty=%s\nsha8=%s\nsdrift=%s\nstale=%s\ndelivered=%s\nver=%s\nwarn=%s\ndrain-unchained=%s\nts=%s\n' \
-        "$S_status" "$S_stage" "$S_gen" "$S_dirty" "$S_sha8" "$S_sdrift" "$S_stale" "$S_delivered" "$S_ver" "$S_warn" "$S_dunch" "$(now)" > "$t" && mv -f "$t" "$STATEF"
+    printf 'status=%s\nstage=%s\ngen=%s\ndirty=%s\nsha8=%s\nsdrift=%s\nstale=%s\ndelivered=%s\nver=%s\nwarn=%s\ndrain-unchained=%s\nlast-good=%s\nfields-stale=%s\nts=%s\n' \
+        "$S_status" "$S_stage" "$S_gen" "$S_dirty" "$S_sha8" "$S_sdrift" "$S_stale" "$S_delivered" "$S_ver" "$S_warn" "$S_dunch" "$S_lastgood" "$S_fstale" "$(now)" > "$t" && mv -f "$t" "$STATEF"
 }
 load_state
 
@@ -199,13 +200,14 @@ fi
 failed() { # <stage> - the run stops here; the page and the generation stay as they were
     [ -n "$S_dirty" ] || S_dirty=$(now)
     S_status=FAILED S_stage="$1"
+    [ -z "$S_sha8" ] || S_fstale=1
     save_state
     echo "focus=FAILED:$1"
     exit 1
 }
 
-BUDGET="${FOCUS_REFRESH_BUDGET:-240}"
-case "$BUDGET" in '' | *[!0-9]*) BUDGET=240 ;; esac
+BUDGET="${FOCUS_REFRESH_BUDGET:-420}"
+case "$BUDGET" in '' | *[!0-9]*) BUDGET=420 ;; esac
 
 MIR="${TICK_TRACKER_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}"
 mkdir -p "${MIR%/*}" 2>/dev/null # swallow-ok: an unwritable mirror parent fails the mirror step by name
@@ -273,8 +275,6 @@ NEWGEN=$((S_gen + 1))
 [ -n "$S_dirty" ] || S_dirty=$(now)
 save_state
 
-# A run killed outright (SIGKILL, OOM, a closed session) cannot run its EXIT trap, and the vault sync stages whatever
-# sits in this dir: sweep what such a run left. 15 min is far past the 240 s budget, so a live run's stage is never hit.
 # swallow-ok: a failed sweep only leaves the stale folder for the next run
 find "$DIR" -maxdepth 1 -type d -name '.focus-stage.*' -mmin +15 -exec rm -rf {} + 2>/dev/null # gnu-ok: BSD find has -maxdepth and -mmin too
 stage=$(mktemp -d "$DIR/.focus-stage.XXXXXX") || failed stage  # prim-ok: the stage must share the doc dir's filesystem for the atomic mv
@@ -477,7 +477,7 @@ if [ "$ksync_left" -ge 5 ]; then
 else
     echo "focus-refresh: WARN: known-bugs-sync skipped; too little of the refresh budget is left" >&2
 fi
-S_status=ok S_stage="" S_gen=$NEWGEN S_dirty="" S_sha8="${vfp:0:8}" S_sdrift="${sdrift#sdrift=}" S_stale="$S_STALE_NEW" S_delivered="$S_DELIVERED_NEW" S_ver="$VER" S_warn="$CHAINS_WARN" S_dunch="$DRAIN_UNCHAINED"
+S_status=ok S_stage="" S_gen=$NEWGEN S_dirty="" S_sha8="${vfp:0:8}" S_sdrift="${sdrift#sdrift=}" S_stale="$S_STALE_NEW" S_delivered="$S_DELIVERED_NEW" S_ver="$VER" S_warn="$CHAINS_WARN" S_dunch="$DRAIN_UNCHAINED" S_lastgood="$(now)" S_fstale=""
 if [ "${DRAIN_UNCHAINED:-0}" -gt 0 ]; then
     echo "focus-refresh: WARN drain-unchained=$DRAIN_UNCHAINED: open tickets of $VER that sit in no chain and are not labelled standalone" >&2
 fi
