@@ -9,10 +9,6 @@
 # platform (Windows, WSL, PowerShell, Git Bash, MSYS, schtasks), the dropped
 # GLM or kimi lane, or a model that is no longer current.
 #
-# The model check has a wider scope: also every docs/internals/ page, every
-# CLAUDE.md, and the skill and agent files under marketplace/. "Current" is
-# not listed here.
-#
 #   PENDING  pages held for a later sweep; the list only shrinks. A pending
 #            page that is now clean fails too, so its entry is removed in the
 #            PR that cleans it.
