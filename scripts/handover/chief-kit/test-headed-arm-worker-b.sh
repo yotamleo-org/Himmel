@@ -381,6 +381,7 @@ contains "31c the value rides the line channel" "$err29c" "launcher-env-line: WO
 # must reach launcher-env= exactly like the wrapper-resolved case (26/31)
 # does. Before this fix, the resolve-if-unset block was skipped entirely
 # for a caller-preset value, so nothing propagated it.
+mkdir -p "$tmp/preset-hd-32a"
 out32a="$(HANDOVER_DIR="$tmp/preset-hd-32a" bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-32a some/doc.md /tmp/nosig 99999999999 "$tmp/leg32a.log" claude-sonnet-5 2>&1)"
 lenv30a="$(printf '%s\n' "$out32a" | grep '^headed-arm-worker: lane=')"
 contains "32a a caller-preset HANDOVER_DIR reaches launcher-env=" "$lenv30a" "HANDOVER_DIR=$tmp/preset-hd-32a"
@@ -436,10 +437,10 @@ if grep -Fxq "HIMMEL_HOLD_DOC=$doc31d" "$tmp/out31f" 2>/dev/null; then check "31
 else check "31f the wrapper's own line is still written" "$(cat "$tmp/out31f" 2>/dev/null)" "HIMMEL_HOLD_DOC=$doc31d"; fi
 not_contains "31f the preset BOGUS=1 line is cleared" "$(cat "$tmp/out31f" 2>/dev/null)" "BOGUS=1"
 # 31g. A caller token for the same name wins; no line is added for it.
-rc=0
-out31g="$(HEADED_ARM_LAUNCHER_ENV='HANDOVER_DIR=/preset' HANDOVER_DIR="$tmp/space hd" HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-31g some/doc.md /tmp/nosig 99999999999 "$tmp/leg31g.log" claude-sonnet-5 2>&1)" || rc=$?
+rc=0; mkdir -p "$tmp/preset-31g"
+out31g="$(HEADED_ARM_LAUNCHER_ENV="HANDOVER_DIR=$tmp/preset-31g" HANDOVER_DIR="$tmp/space hd" HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-31g some/doc.md /tmp/nosig 99999999999 "$tmp/leg31g.log" claude-sonnet-5 2>&1)" || rc=$?
 check "31g token-preset HANDOVER_DIR with a spaced env value launches" "$rc" "0"
-contains "31g the caller token is kept" "$(printf '%s\n' "$out31g" | grep 'launcher-env=')" "HANDOVER_DIR=/preset"
+contains "31g the caller token is kept" "$(printf '%s\n' "$out31g" | grep 'launcher-env=')" "HANDOVER_DIR=$tmp/preset-31g"
 not_contains "31g no line is written for that name" "$out31g" "launcher-env-line: HANDOVER_DIR"
 # 31h. Whitespace other than a space is still refused on Darwin.
 for _c31h in tab cr lf vt ff sp_tab; do
