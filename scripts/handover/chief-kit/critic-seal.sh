@@ -75,9 +75,10 @@ notice_refusal=$(notice_check "$verdict") || die "cannot scan $verdict for a pas
 # at its first hit, and under pipefail the upstream grep then dies of SIGPIPE on a large return.
 return_text=$(grep -v '^CONTENT-SHA256 ' "$verdict")
 
-read_sha_first='^READ(-SHA256)?\ [0-9a-f]{64}\ {1,2}[^[:space:]]'
-read_path_first='^READ(-SHA256)?\ /([^[:space:]].*[^[:space:]]|[^[:space:]])?\ [0-9a-f]{64}$'
-read_lines=$(grep -nE '^READ(-[A-Z0-9]+)?([[:space:]]|$)' "$verdict"); read_scan=$?
+read_cr=$'\r'; read_nbsp=$'\xc2\xa0'
+read_sha_first='^READ(-SHA256)?\ [0-9a-f]{64}\ {1,2}[^[:space:]][^'"$read_cr"']*$'
+read_path_first='^READ(-SHA256)?\ /([^'"$read_cr"']*[^[:space:]])?\ [0-9a-f]{64}$'
+read_lines=$(grep -nE "^READ(-[A-Z0-9]+)?([[:space:]]|$read_nbsp|\$)" "$verdict"); read_scan=$?
 [ "$read_scan" -le 1 ] || die "cannot scan $verdict for READ lines"
 while IFS= read -r numbered; do
   [ -n "$numbered" ] || continue
