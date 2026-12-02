@@ -168,7 +168,8 @@
 # cause is lowered to defect, with a stderr note and never a refusal (a refused NO-GO drops a
 # veto), for an unknown value, a class set other than exactly `other` (authority is exempt), a
 # `finding:` line, or a same-head NO-GO this one replaces in the same file whose own cause
-# (go_nogo_cause) is not ci, outside-code or authority. On a GO the option is ignored with a note.
+# (go_nogo_cause) is not ci, outside-code or authority, or is authority while the asked cause
+# is ci or outside-code. On a GO the option is ignored with a note.
 # `--ruling <decision id>` (a GO with --supersedes only) is required when a named NO-GO has
 # cause authority, and is refused when none does: the id must be a recorded (not reserved)
 # row of the bucket's rulings ledger (go_ruling_held), and is signed in as `ruling: <id>`.
