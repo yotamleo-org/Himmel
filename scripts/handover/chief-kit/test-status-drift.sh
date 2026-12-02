@@ -1855,8 +1855,9 @@ for a in "$@"; do [ "$prev" = --drift ] && cp "$a" "$FX/dsum.drift"; prev="$a"; 
 if [ -e "$FX/dsum.out" ]; then cat "$FX/dsum.out"; else echo '{"unknown":false,"stale":false,"unowned":["HIMMEL-1"]}'; fi
 exit "$(cat "$FX/dsum.rc" 2>/dev/null || echo 0)"
 EOS
-chmod +x "$tmp/frbin/jira" "$tmp/frbin/sweep" "$tmp/frbin/tracker" "$tmp/frbin/drift" "$tmp/frbin/ksync" "$tmp/frbin/dsum"
-export FR_JIRA="$tmp/frbin/jira" FR_SWEEP="$tmp/frbin/sweep" FR_TRACKER="$tmp/frbin/tracker" FR_DRIFT="$tmp/frbin/drift" FR_KNOWN_SYNC="$tmp/frbin/ksync" FR_DRIFT_SUMMARY="$tmp/frbin/dsum"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/frbin/dispo"
+chmod +x "$tmp/frbin/jira" "$tmp/frbin/sweep" "$tmp/frbin/tracker" "$tmp/frbin/drift" "$tmp/frbin/ksync" "$tmp/frbin/dsum" "$tmp/frbin/dispo"
+export FR_JIRA="$tmp/frbin/jira" FR_SWEEP="$tmp/frbin/sweep" FR_TRACKER="$tmp/frbin/tracker" FR_DRIFT="$tmp/frbin/drift" FR_KNOWN_SYNC="$tmp/frbin/ksync" FR_DRIFT_SUMMARY="$tmp/frbin/dsum" FR_DISPOSITIONS="$tmp/frbin/dispo"
 export TICK_TRACKER_MIRROR_DIR="$FR/mir/HIMMEL"
 export HANDOVER_DIR="$tmp/no-handover-root" # the chains stage reads <root>/<user>/himmel/chains.json; none here, so it is skipped (test-focus-refresh-chains.sh covers it)
 mkdir -p "$tmp/frconfig"
