@@ -16,6 +16,9 @@
 //        The key is read only from key-<account>.env beside the roster's ledger (one line, OPENAI_API_KEY=<key>,
 //        a regular file, mode 600, owned by the caller). OPENAI_API_KEY in the environment is never used.
 //        The key is never printed, logged, passed on a command line or written to a file.
+// Egress: before the key is read or credit reserved, the prompt, the system-prompt file and the working directory
+//        are checked against scripts/guardrails/egress-matrix.json as himmel-code inference, the only cell open
+//        to openai-api; a salus, luna or handover path refuses with exit 2.
 // The spend is bounded before the request: max_output_tokens is derived from the budget, the model's output
 //        price and an upper bound of the input size, so a call cannot cost more than --max-budget-usd.
 // Exit:  0 the response completed; 1 the call failed or the response was incomplete (cost settled where known);
@@ -26,6 +29,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
+import { Refusal as ScanRefusal, preReservationPathScan } from './gemini-api.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_PROMPT = 8 * 1024 * 1024;
@@ -143,6 +147,8 @@ async function main() {
   if (o.sysFile) {
     try { instructions = readFileSync(o.sysFile, 'utf8'); } catch { refuse('--append-system-prompt-file is unreadable'); }
   }
+  preReservationPathScan({ corpora: ['himmel-code'], purpose: 'inference', provider: 'openai-api',
+    texts: [instructions, prompt], files: o.sysFile ? [o.sysFile] : [], env, stationEnv: env });
 
   const configPath = env.HIMMEL_OPENAI_CREDIT_CONFIG || join(homedir(), '.himmel/state/api-credit-openai/config.json');
   const base = { ...env, HIMMEL_API_ACCOUNT: letter, HIMMEL_API_CREDIT_CONFIG: configPath, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' };
@@ -265,7 +271,7 @@ async function main() {
 }
 
 main().then(finish, async (e) => {
-  if (e instanceof Refusal) {
+  if (e instanceof Refusal || e instanceof ScanRefusal) {
     process.stderr.write(`openai-api: refused: ${e.message}\n`);
     return finish(2);
   }

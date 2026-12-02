@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -42,10 +42,10 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, responde
   const base = `http://127.0.0.1:${server.address().port}/v1`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on', HIMMEL_OPENAI_ACCOUNT: 'A',
     HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: base };
-  const run = (args, { stdin = '', extraEnv = {}, dropEnv = [] } = {}) => new Promise((resolve) => {
+  const run = (args, { stdin = '', extraEnv = {}, dropEnv = [], cwd } = {}) => new Promise((resolve) => {
     const e = { ...env, ...extraEnv };
     for (const k of dropEnv) delete e[k];
-    const child = spawn(process.execPath, [SUT, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [SUT, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], ...(cwd ? { cwd } : {}) });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
@@ -53,7 +53,7 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, responde
     child.stdin.end(stdin);
   });
   const readLedger = () => JSON.parse(readFileSync(ledger, 'utf8'));
-  return { dir, run, requests, readLedger, close: () => server.close() };
+  return { dir, ledger, run, requests, readLedger, close: () => server.close() };
 }
 
 function completed(text = 'hello from the stub', usage) {
@@ -171,6 +171,34 @@ test('legacy models keep top-level instructions and count them toward the bound'
   assert.equal(f.requests[0].body.instructions, 'be brief');
   assert.equal(f.requests[0].body.max_output_tokens, Math.floor((10000000 - (8 + 9 + 256) * 250) / 2000));
 }));
+
+for (const row of [
+  { name: 'a system-prompt file in a salus-marked folder', code: 2, markedFile: true },
+  { name: 'a salus-marked working directory', code: 2, markedCwd: true },
+  { name: 'a prompt naming a salus-marked path', code: 2, markedPrompt: true },
+  { name: 'an unmarked himmel-code system-prompt file and folder', code: 0 },
+]) {
+  test(`egress: ${row.name} ${row.code === 2 ? 'refuses before any reservation or request' : 'is sent'}`, () => withFixture({}, async (f) => {
+    const marked = join(f.dir, 'invented-clinic');
+    mkdirSync(marked);
+    writeFileSync(join(marked, '.salus'), '');
+    const plain = join(f.dir, 'invented-code');
+    mkdirSync(plain);
+    const file = join(row.markedFile ? marked : plain, 'sys.txt');
+    writeFileSync(file, 'be brief');
+    const prompt = row.markedPrompt ? `summarise ${join(marked, 'invented-note.md')}` : 'say hello';
+    const r = await f.run(['-p', prompt, ...args(['--append-system-prompt-file', file]).slice(2)],
+      { cwd: row.markedCwd ? marked : plain });
+    assert.equal(r.code, row.code, r.stderr);
+    if (row.code === 0) {
+      assert.equal(f.requests.length, 1);
+      return;
+    }
+    assert.match(r.stderr, /^openai-api: refused: egress denied .*salus x openai-api x inference/);
+    assert.equal(f.requests.length, 0);
+    assert.equal(existsSync(f.ledger), false);
+  }));
+}
 
 for (const model of ['gpt-6.2-sol', 'gpt-6.2-astra']) {
   test(`${model} gets a developer prefix and maps none to low`, () => withFixture({}, async (f) => {
