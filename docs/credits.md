@@ -17,7 +17,7 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 
 | Name | Source | Author | Licence | Pin / tracking |
 |---|---|---|---|---|
-| ai-image-prompts | https://github.com/youmind-openlab/ai-image-prompts-skill | youmind-openlab | MIT | 292134f00854e36ccd2698dde2cb45e0d076812a |
+| ai-image-prompts | https://github.com/youmind-openlab/ai-image-prompts-skill | youmind-openlab | MIT | db76a5f7776893c0d2b094d483ee02ae0ead5cd3 |
 | animejs-skills | https://github.com/BowTiedSwan/animejs-skills | BowTiedSwan | Unknown (not declared upstream) | cf2bed8d6654a6cfd02d3ff11b74ff3a7a7631e2 |
 | anthropic-design-skills | https://github.com/anthropics/skills | anthropics | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | e4bb5d960d87126ff3b3a8af1a104b7db67560ba |
 | anydesign | https://github.com/uxKero/anydesign | uxKero | MIT | v0.6.0 |
@@ -41,7 +41,7 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | himmel-ops | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/himmel-ops | yotamleo | MIT | In-tree |
 | humanizer | https://github.com/blader/humanizer | Siqi Chen (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/humanizer/VENDORED.md) |
 | i-have-adhd | https://github.com/ayghri/i-have-adhd | Ayoub G. (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/i-have-adhd/VENDORED.md) |
-| impeccable | https://github.com/pbakaus/impeccable | Paul Bakaus | Apache-2.0 | skill-v4.11.1 |
+| impeccable | https://github.com/pbakaus/impeccable | Paul Bakaus | Apache-2.0 | skill-v4.12.0 |
 | lean-skills | https://github.com/obra/superpowers , https://github.com/mattpocock/skills | Jesse Vincent / Matt Pocock (upstream) / yotamleo (vendor) | MIT | [Per-family pins](../marketplace/plugins/lean-skills/VENDORED.md) |
 | lottie-motion-design | https://github.com/lottiefiles/motion-design-skill | lottiefiles | MIT | d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb |
 | luna-correlate | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/luna-correlate | yotamleo | MIT | In-tree |
