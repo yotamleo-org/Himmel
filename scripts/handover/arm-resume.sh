@@ -440,9 +440,8 @@ Optional:
                      --model.
   --effort <level>   Pass --effort <level> to the relaunched claude; one
                      of the efforts in scripts/lanes/routing-table.json.
-                     It wins over the route's
-                     effort, with or without --model, and is the effort
-                     the launch record keeps.
+                     It wins over the route's effort, with or without
+                     --model, and is the effort the launch record keeps.
   --ship-only        The resume only ships (push, PR, CI, merge): it is
                      routed as kind ship-only-resume. Ignored on a chief.
   --fable-ok <reason>
