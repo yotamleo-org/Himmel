@@ -18,7 +18,7 @@
 set -u
 
 die() { printf 'remove-user-scope-wide-rules: %s\n' "$2" >&2; exit "$1"; }
-hash_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi; }
+hash_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi; } # read-sink-ok: every caller passes a fixed settings or lock path under $HOME
 
 [ "$(id -u)" != 0 ] || die 2 "refusing to run as root"
 [ -n "${HOME:-}" ] || die 2 "HOME is unset"
