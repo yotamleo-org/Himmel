@@ -1444,7 +1444,7 @@ mkdir -p "$NOSH/slow-model" && printf '#!/bin/sh\ncase "$1" in --version) exit 0
 out=$(printf '%s' "$(j_bash 'qmd status')" | env -u QMD_UNBOUNDED_OK XDG_STATE_HOME="$NOSH/state" PATH="$NOSH/slow-model:$PATH" bash "$HOOK" 2>&1 >/dev/null; echo "rc=$?")
 case "$out" in *"timed out"*"rc=2") echo "PASS a timed-out command model denies a command that names qmd" ;; *) echo "FAIL a timed-out command model denies a command that names qmd - $out"; FAILED=$((FAILED + 1)) ;; esac
 
-msg_case() { printf '%s' "$(j_bash "$1")" | env -u QMD_UNBOUNDED_OK bash "$HOOK" 3>&1 1>&2 2>&3 3>&-; }
+msg_case() { printf '%s' "$(j_bash "$1")" | env -u QMD_UNBOUNDED_OK bash "$HOOK" 3>&1 1>/dev/null 2>&3 3>&-; }
 out=$(msg_case 'eval "$(echo hi)"')
 case "$out" in *"command substitution"*"cannot rule out"*"qmd-bounded.sh query"*) echo "PASS a refusal for a dynamic program word names the substitution and the wrapper" ;; *) echo "FAIL a refusal for a dynamic program word names the substitution and the wrapper - $out"; FAILED=$((FAILED + 1)) ;; esac
 case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "FAIL a refusal for a dynamic program word is not called a bare qmd query"; FAILED=$((FAILED + 1)) ;; *) echo "PASS a refusal for a dynamic program word is not called a bare qmd query" ;; esac
