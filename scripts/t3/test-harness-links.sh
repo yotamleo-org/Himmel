@@ -629,6 +629,20 @@ R4C_RC=0
 PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-us.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r4c.err" || R4C_RC=$?
 expect_eq "R4-3 unit-separator control byte in registry path refused rc 2" "$R4C_RC" 2
 
+fresh_sandbox
+mkdir -p "$HOME/.cursor"
+cat > "$T/reg-id-lf.json" <<'JSON'
+{"version":1,"harnesses":[{"id":"grok-build\n","home":"~/.cursor","rulesHome":null,"skills":[],"mcp":[]}]}
+JSON
+R5A_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-id-lf.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r5a.err" || R5A_RC=$?
+expect_eq "R5-1 trailing LF in harness id refused rc 2" "$R5A_RC" 2
+
+printf '%s\n' '{"skills":["synced\n"]}' > "$T/lf-scope.json"
+R5B_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_APPROVED_SCOPE="$T/lf-scope.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r5b.err" || R5B_RC=$?
+expect_eq "R5-2 trailing LF in approved skill name refused rc 2" "$R5B_RC" 2
+
 echo "== S-LIST and S-GATE: chokepoint seams for harness-links.sh =="
 CHOKEPOINTS="$REPO_ROOT/scripts/chokepoints.json"
 CSG_LIB="$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh"

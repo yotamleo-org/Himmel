@@ -11,7 +11,7 @@
 # Exit codes:
 #   0  ok (all linked or KEPT; --apply and --dry-run also exit 0 on WARN / NEEDS-APPROVAL)
 #   1  --check found a missing or dangling link, NEEDS-APPROVAL skill or SPARE count block
-#   2  usage, missing jq/node, malformed registry/manifest/scope list, symlinked or unreadable home,
+#   2  usage, missing jq/node/python3, malformed registry/manifest/scope list, symlinked or unreadable home,
 #      rules file link, or link target in a worktree or outside primary checkout / ~/.agents/skills
 #   96 chokepoint seam guard refusal
 # Seams (registered in scripts/chokepoints.json):
@@ -278,7 +278,7 @@ jq -es '
         and (.harnesses | type == "array" and length > 0 and all(.[];
             type == "object"
             and keys == ["home", "id", "mcp", "rulesHome", "skills"]
-            and (.id | type == "string" and test("^[a-z0-9][a-z0-9_-]*$"))
+            and (.id | path and test("\\A[a-z0-9][a-z0-9_-]*\\z"))
             and (.home | path)
             and (.rulesHome == null or (.rulesHome | path))
             and (.skills | type == "array" and all(.[];
@@ -304,7 +304,7 @@ jq -es '
     length == 1 and (.[0] |
         type == "object"
         and (.skills | type == "array")
-        and all(.skills[]; type == "string" and test("^[A-Za-z0-9._-]+$")))
+        and all(.skills[]; type == "string" and ((explode | any(. < 32 or . == 127)) | not) and test("\\A[A-Za-z0-9._-]+\\z")))
 ' <<< "$APPROVED_JSON" >/dev/null 2>&1 || die 2 "malformed approved user scope file: $APPROVED_SCOPE"
 APPROVED_SKILLS="$(jq -r '.skills[]' <<< "$APPROVED_JSON")" || die 2 "cannot parse approved skills: $APPROVED_SCOPE"
 
