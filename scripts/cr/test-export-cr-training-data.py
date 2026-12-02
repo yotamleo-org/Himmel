@@ -173,6 +173,27 @@ class TestExportCrTrainingData(unittest.TestCase):
             self.mod.export_dataset(self.repo, ledger, self.seeds_path + ".missing",
                                     self.kf_path, os.path.join(self.root, "out"), False)
 
+    def test_malformed_benchmark_key_refuses_even_empty_ledger(self):
+        ledger = os.path.join(self.root, "empty.jsonl")
+        open(ledger, "w").close()
+        valid_case = {"kind": "clean", "pair": "demo", "split": "sealed", "defects": []}
+        invalid = [
+            ("   ", {"case": valid_case}),
+            (123, {"case": valid_case}),
+            ("synthetic", {"case": valid_case, "bad": None}),
+            ("synthetic", {"case": {}}),
+            ("synthetic", {"case": dict(valid_case, base=123)}),
+            ("synthetic", {"case": dict(valid_case, head=" ")}),
+            ("synthetic", {"case": dict(valid_case, fix="not-a-commit")}),
+        ]
+        for idx, (canary, cases) in enumerate(invalid):
+            with self.subTest(idx=idx):
+                with open(self.seeds_path, "w") as fh:
+                    json.dump({"canary": canary, "cases": cases}, fh)
+                with self.assertRaisesRegex(self.mod.ExportError, "benchmark"):
+                    self.mod.export_dataset(self.repo, ledger, self.seeds_path,
+                        self.kf_path, os.path.join(self.root, f"out-{idx}"), False)
+
     def test_frozen_fixture_in_context_is_excluded(self):
         fixture = os.path.join(self.bench_dir, "fixtures", "context.patch")
         with open(fixture, "w") as fh:
@@ -267,6 +288,28 @@ class TestExportCrTrainingData(unittest.TestCase):
         self.assertEqual(row["label"], 0)
         self.assertFalse(row["rationale_backed"])
         self.assertNotIn("Prior positive rationale", row["reason"])
+
+    def test_reasonless_verdict_change_clears_previous_reason(self):
+        head = self.commits[0][0]
+        ledger = os.path.join(self.root, "ledger.jsonl")
+        rows = [
+            {"kind": "finding", "head": head, "finding_id": "test-1",
+             "model": "test", "file": "scripts/hooks/guard_demo.py", "line": 7,
+             "verdict": "agreed", "text": "Synthetic finding", "reason": "Prior positive rationale supported the original label"},
+            {"kind": "amend", "target_head": head, "finding_id": "test-1",
+             "set": {"verdict": "disproved"}},
+        ]
+        with open(ledger, "w") as fh:
+            for row in rows:
+                fh.write(json.dumps(row) + "\n")
+        out = os.path.join(self.root, "out")
+        with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose"):
+            self.mod.export_dataset(self.repo, ledger, self.seeds_path, self.kf_path, out, False)
+        with open(os.path.join(out, "train.jsonl")) as fh:
+            row = json.load(fh)
+        self.assertEqual(row["label"], 0)
+        self.assertFalse(row["rationale_backed"])
+        self.assertEqual(row["reason"], "")
 
     def test_context_reconstruction_no_future_fix_leak_and_rationale_tiers(self):
         ledger_path = os.path.join(self.root, "ledger.jsonl")

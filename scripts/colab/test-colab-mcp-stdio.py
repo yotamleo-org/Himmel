@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import http.client
 import signal
+import sys
 import threading
 import unittest
 from unittest import mock
@@ -289,19 +290,75 @@ class TestColabMcpStdio(unittest.TestCase):
         sess.client.list_tools.return_value = []
         sess.client.call_tool.side_effect = [
             self.mod.ColabMcpError("UNAVAILABLE"),
-            self.mod.ColabMcpError("FAILED_PRECONDITION"),
+            self.mod.ColabAllocationRejected("definitive rejection"),
         ]
         with self.assertRaises(self.mod.ColabMcpError):
             with sess:
                 pass
         self.assertEqual(len(self.mod._load_state_entries(self.state_file)), 1)
 
+    def test_create_http_failure_with_precondition_text_keeps_journal(self):
+        sess = self.mod.ColabRuntimeSession(mock.Mock(), state_file=self.state_file,
+            accelerators=["T4", "L4"], reconcile_on_enter=False, create_retries=1)
+        sess.client.list_tools.return_value = []
+        sess.client.call_tool.side_effect = self.mod.ColabMcpHttpError(503, "FAILED_PRECONDITION")
+        with self.assertRaises(self.mod.ColabMcpError):
+            with sess:
+                pass
+        sess.client.call_tool.assert_called_once()
+        entries = self.mod._load_state_entries(self.state_file)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["status"], "create-unresolved")
+
+    def test_bulk_delete_only_removes_matching_scoped_journal_records(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project,
+            token_provider=lambda: self.fake_token, corpus="himmel-code", purpose="inference")
+        own = {"runtime_name": "own", "endpoint": client.url, "quota_project": client.quota_project}
+        foreign = dict(own, runtime_name="runtimes/own", quota_project="foreign-project")
+        foreign_endpoint = dict(own, runtime_name="runtimes/own", endpoint="https://example.invalid/mcp")
+        legacy = {"runtime_name": "runtimes/own"}
+        self.mod._save_state_entries(self.state_file, [own, foreign, foreign_endpoint, legacy])
+        with mock.patch.object(client, "ensure_initialized"), mock.patch.object(client, "list_tools", return_value=[]), \
+             mock.patch.object(client, "call_tool", side_effect=[
+                 {"structuredContent": {"runtimes": [{"name": "runtimes/own"}]}},
+                 {}, {"structuredContent": {"runtimes": []}}]):
+            self.mod.delete_all_runtimes(client, state_file=self.state_file)
+        self.assertEqual(self.mod._load_state_entries(self.state_file), [foreign, foreign_endpoint, legacy])
+
+    def test_import_without_fcntl_preserves_stdio_and_refuses_managed_lock(self):
+        with mock.patch.dict(sys.modules, {"fcntl": None}):
+            mod = load_bridge_module()
+        with self.assertRaisesRegex(mod.ColabMcpError, "journal locking"):
+            with mod._journal_lock(self.state_file):
+                self.fail("Unlocked journal was permitted")
+        client = mock.Mock()
+        with self.assertRaisesRegex(mod.ColabMcpError, "journal locking"):
+            mod.ColabRuntimeSession(client, state_file=self.state_file)
+        client.ensure_initialized.assert_not_called()
+
+    def test_only_structured_create_error_is_definitive(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project,
+            token_provider=lambda: self.fake_token, corpus="himmel-code", purpose="inference")
+        client._initialized = True
+        for result, error_type in [
+            ({"isError": True, "structuredContent": {"status": "FAILED_PRECONDITION"}},
+             self.mod.ColabAllocationRejected),
+            ({"isError": True, "content": [{"type": "text", "text": "FAILED_PRECONDITION"}]},
+             self.mod.ColabMcpError),
+            ({"isError": True, "structuredContent": {"status": "UNAVAILABLE"}},
+             self.mod.ColabMcpError),
+        ]:
+            with mock.patch.object(client, "request", return_value={"result": result}):
+                with self.assertRaises(error_type) as cm:
+                    client.call_tool("create_runtime")
+                self.assertIs(type(cm.exception), error_type)
+
     def test_definitive_failed_fallback_does_not_leave_stale_entry(self):
         sess = self.mod.ColabRuntimeSession(mock.Mock(), state_file=self.state_file,
             accelerators=["T4", "L4"], reconcile_on_enter=False, retry_delay_s=0)
         sess.client.list_tools.return_value = []
         sess.client.call_tool.side_effect = [
-            self.mod.ColabMcpError("FAILED_PRECONDITION"),
+            self.mod.ColabAllocationRejected("definitive rejection"),
             {"structuredContent": {"name": "runtimes/own"}}, {},
             {"structuredContent": {"runtimes": []}},
         ]
@@ -993,15 +1050,22 @@ class TestRoundOneFixes(unittest.TestCase):
         with open(state_file, encoding="utf-8") as fh:
             self.assertEqual(len(json.load(fh)["entries"]), 1)
 
-    def test_dead_idless_entry_cleared_only_after_empty_inventory(self):
+    def test_dead_idless_creating_entry_remains_uncertain_even_after_empty_inventory(self):
         entry = {"pid": 99999999, "request_id": "r1", "runtime_name": "", "status": "creating"}
         sess, deleted, state_file = self._fake_session([], [entry])
         sess.reconcile_orphaned_runtimes()
         self.assertEqual(deleted, [])
-        self.assertEqual(self.bridge._load_state_entries(state_file), [])
+        self.assertEqual(self.bridge._load_state_entries(state_file), [entry])
         sess, _, state_file = self._fake_session([], [entry])
         with mock.patch.object(sess, "list_runtimes", side_effect=self.bridge.ColabMcpError("unavailable")):
             sess.reconcile_orphaned_runtimes()
+        self.assertEqual(self.bridge._load_state_entries(state_file), [entry])
+
+    def test_empty_inventory_does_not_disprove_pending_allocation(self):
+        entry = {"pid": 99999999, "request_id": "r1", "runtime_name": "", "status": "create-unresolved"}
+        sess, deleted, state_file = self._fake_session([], [entry])
+        sess.reconcile_orphaned_runtimes()
+        self.assertEqual(deleted, [])
         self.assertEqual(self.bridge._load_state_entries(state_file), [entry])
 
     def test_failed_orphan_delete_retains_journal(self):

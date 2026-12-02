@@ -104,7 +104,7 @@ else
     fail "crit, imp, and escape-class findings protection invariant failed"
 fi
 
-printf '%s\n' '{"finding_id":"unknown","severity":"unexpected","claim_text":"style preference"}' \
+printf '%s\n' '{"finding_id":"unknown","severity":"Unexpected","claim_text":"style preference"}' \
   '{"finding_id":"protected","severity":"sug","tags":["ordinary"],"labels":["escape-class"],"claim_text":"style preference"}' > "$WORK/unknown.jsonl"
 if python3 "$SCORER" --backend stub --model-dir "$STUB_MODEL_DIR" --input-jsonl "$WORK/unknown.jsonl" --output-jsonl "$WORK/unknown-out.jsonl" >/dev/null &&
     python3 - "$WORK/unknown-out.jsonl" <<'PY'
@@ -112,6 +112,7 @@ import json, sys
 row, protected = [json.loads(line) for line in open(sys.argv[1])]
 assert row["shadow_action"] == "keep_unscored"
 assert row["confidence_score"] is None
+assert row["severity"] == "unknown" and row["severity_raw"] == "Unexpected"
 assert protected["shadow_action"] == "keep_protected"
 PY
 then

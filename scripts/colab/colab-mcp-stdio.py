@@ -5,7 +5,6 @@ import argparse
 import base64
 import copy
 import datetime
-import fcntl
 import http.client
 import json
 import os
@@ -23,6 +22,11 @@ import urllib.request
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 DEFAULT_COLAB_MCP_URL = "https://colaboratory.googleapis.com/mcp"
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
@@ -64,6 +68,10 @@ class ColabMcpHttpError(ColabMcpError):
 
 class ColabRuntimeLeakError(ColabMcpError):
     """Raised when runtime teardown cannot confirm zero remaining runtimes."""
+
+
+class ColabAllocationRejected(ColabMcpError):
+    pass
 
 
 def redact_secrets(text, token=None, extra_tokens=()):
@@ -152,6 +160,8 @@ def _journal_lock(state_file):
     if not state_file:
         yield
         return
+    if fcntl is None:
+        raise ColabMcpError("Managed Colab journal locking is unavailable on this platform")
     os.makedirs(os.path.dirname(os.path.abspath(state_file)), exist_ok=True)
     with open(state_file + ".lock", "a", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -528,6 +538,10 @@ class ColabMcpClient:
         )
         res = resp.get("result") or {}
         if res.get("isError"):
+            structured = res.get("structuredContent")
+            if (name == "create_runtime" and res["isError"] is True
+                    and isinstance(structured, dict) and structured.get("status") == "FAILED_PRECONDITION"):
+                raise ColabAllocationRejected("Colab create_runtime definitively rejected the allocation")
             err_txt = extract_text_content(res)
             raise ColabMcpError(f"Tool {name} reported error: {redact_secrets(err_txt)}")
         return res
@@ -650,6 +664,8 @@ class ColabRuntimeSession:
         self.retry_delay_s = float(retry_delay_s)
         self.verify_zero_active = bool(verify_zero_active)
         self.state_file = default_state_file() if state_file is None else state_file
+        if self.state_file and fcntl is None:
+            raise ColabMcpError("Managed Colab journal locking is unavailable on this platform")
         self.reconcile_on_enter = bool(reconcile_on_enter)
         self.runtime_id = None
         self.runtime_info = None
@@ -768,11 +784,6 @@ class ColabRuntimeSession:
                 sys.stderr.write("colab-mcp-stdio: named orphan lacks endpoint/project scope; kept for manual recovery\n")
                 continue
             if not rname:
-                try:
-                    if not self.list_runtimes():
-                        continue
-                except ColabMcpError:
-                    pass
                 sys.stderr.write(
                     "colab-mcp-stdio: dead journal entry "
                     f"request_id={entry.get('request_id')!r} pid={entry.get('pid')!r} has no runtime id; "
@@ -854,8 +865,7 @@ class ColabRuntimeSession:
                         return self
                     except ColabMcpError as exc:
                         last_err = exc
-                        err_s = str(exc)
-                        if "FAILED_PRECONDITION" in err_s or "Precondition check failed" in err_s:
+                        if isinstance(exc, ColabAllocationRejected):
                             if not ambiguous_attempt:
                                 self._record_state("deleted")
                                 self._create_unresolved = False
@@ -1208,9 +1218,9 @@ def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
 
 
 def delete_all_runtimes(client, state_file=None):
-    """Delete all active Colab runtimes, clear local journal, and confirm zero remain."""
-    client.ensure_initialized()
+    """Delete all active account runtimes and clear matching scoped journal entries."""
     session = ColabRuntimeSession(client, state_file=state_file, reconcile_on_enter=False)
+    client.ensure_initialized()
     session._discover_tool_schemas()
     active = session.list_runtimes()
     deleted = []
@@ -1225,8 +1235,14 @@ def delete_all_runtimes(client, state_file=None):
     if session.state_file:
         with _journal_lock(session.state_file):
             entries = _load_state_entries(session.state_file)
+            scope = session._journal_scope()
+            deleted_names = {_normalize_runtime_resource_name(rid) for rid in deleted}
             _save_state_entries(session.state_file, [
-                e for e in entries if e.get("runtime_name") not in deleted
+                e for e in entries if not (
+                    scope and all(e.get(key) == value for key, value in scope.items())
+                    and e.get("runtime_name")
+                    and _normalize_runtime_resource_name(e["runtime_name"]) in deleted_names
+                )
             ])
     return {"deleted": deleted, "active_remaining": 0}
 

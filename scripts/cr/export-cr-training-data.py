@@ -434,16 +434,24 @@ def load_benchmark_exclusions(seeds_key_path):
             doc = json.load(fh)
     except (OSError, ValueError):
         raise ExportError("Frozen benchmark key unreadable") from None
-    if not isinstance(doc, dict) or not isinstance(doc.get("cases"), dict) or not doc["cases"] or not doc.get("canary"):
+    if (not isinstance(doc, dict) or not isinstance(doc.get("cases"), dict) or not doc["cases"]
+            or not isinstance(doc.get("canary"), str) or not doc["canary"].strip()):
         raise ExportError("Frozen benchmark key is incomplete")
-    canary = str(doc.get("canary") or "").strip()
-    for case_obj in (doc.get("cases") or {}).values():
-        if not isinstance(case_obj, dict):
-            continue
+    canary = doc["canary"].strip()
+    for case_obj in doc["cases"].values():
+        if (not isinstance(case_obj, dict)
+                or case_obj.get("kind") not in ("clean", "seeded")
+                or not isinstance(case_obj.get("pair"), str) or not case_obj["pair"].strip()
+                or case_obj.get("split") not in ("open", "sealed")
+                or not isinstance(case_obj.get("defects"), list)
+                or any(not isinstance(defect, dict) for defect in case_obj["defects"])):
+            raise ExportError("Frozen benchmark case is malformed")
         for sha_field in ("base", "fix", "head"):
-            val = str(case_obj.get(sha_field) or "").strip()
-            if val:
-                forbidden_shas.add(val)
+            if sha_field in case_obj:
+                val = case_obj[sha_field]
+                if not isinstance(val, str) or not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", val):
+                    raise ExportError("Frozen benchmark commit is malformed")
+                forbidden_shas.add(val.lower())
 
     fixtures_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(seeds_key_path))), "fixtures")
     if os.path.isdir(fixtures_dir):
@@ -819,19 +827,22 @@ def export_dataset(
 
             own_reason = str(r.get("reason") or "").strip()
             sub_reasons = [own_reason] if is_substantive_reason(own_reason) else []
+            latest_reason = own_reason
             prior_verdict = str(r.get("verdict") or "").lower()
             for amend in amend_events[k]:
                 next_verdict = str(amend["set"].get("verdict", prior_verdict)).lower()
                 if (prior_verdict == "disproved") != (next_verdict == "disproved"):
                     sub_reasons.clear()
+                    latest_reason = ""
                 prior_verdict = next_verdict
                 for reason in (amend.get("reason"), amend["set"].get("reason")):
+                    if isinstance(reason, str) and reason.strip():
+                        latest_reason = reason.strip()
                     if is_substantive_reason(reason):
                         sub_reasons.append(reason.strip())
-            eff_reason = str(eff.get("reason") or "").strip()
 
             rationale_backed = len(sub_reasons) > 0
-            best_reason = scrub_text(sub_reasons[-1] if rationale_backed else eff_reason)
+            best_reason = scrub_text(sub_reasons[-1] if rationale_backed else latest_reason)
             sev = SEVERITY_MAP.get(str(eff.get("severity") or "").lower(), "sug")
 
             if verdict in ("agreed", "fixed"):
