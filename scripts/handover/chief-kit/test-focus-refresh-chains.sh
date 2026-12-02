@@ -304,6 +304,27 @@ reset
 FR_SWEEP="$tmp/bin/sweep-hang" FOCUS_REFRESH_BUDGET=3 refresh
 check "a refresh killed on its budget ends FAILED:timeout" "$(out)" "focus=FAILED:timeout"
 check "and no stage folder is left (SIGTERM runs the EXIT trap)" "$(stages_left)" 0
+good_fields() { echo "$(st sha8)|$(st sdrift)|$(st stale)|$(st delivered)|$(st ver)|$(st warn)"; }
+reset
+printf 'status=ok\nstage=\ngen=5890\ndirty=\nsha8=f2a8da7f\nsdrift=unknown\nstale=partial:0:\ndelivered=partial:0:\nver=v1.1.3\nwarn=chains graph, drift gh\ndrain-unchained=\nts=1796173394\n' > "$tmp/doc/focus-state"
+FR_SWEEP="$tmp/bin/sweep-hang" FOCUS_REFRESH_BUDGET=3 refresh
+check "a timeout over a good state still reads FAILED:timeout" "$(out)" "focus=FAILED:timeout"
+check "and keeps the last good fields" "$(good_fields)" "f2a8da7f|unknown|partial:0:|partial:0:|v1.1.3|chains graph, drift gh"
+check "and marks them stale" "$(st fields-stale)" 1
+reset
+refresh
+check "a good pass leaves no stale marker" "$(st fields-stale)" ""
+good_ts="$(st last-good)"
+case "$good_ts" in '' | *[!0-9]*) good_ts="" ;; esac
+check "and stamps the time of the good pass" "$([ -n "$good_ts" ] && echo stamped)" stamped
+good_before="$(good_fields)"
+FR_SWEEP="$tmp/bin/sweep-hang" FOCUS_REFRESH_BUDGET=3 refresh
+check "a later timeout keeps that pass's fields" "$(good_fields)" "$good_before"
+check "keeps the time of the last good pass" "$(st last-good)" "$good_ts"
+check "and marks the fields stale" "$(st fields-stale)" 1
+rm -f "$tmp/mir/HIMMEL.lock"
+refresh
+check "the next good pass clears the marker" "$(st fields-stale)" ""
 # a run killed outright (SIGKILL, OOM, a closed session) cannot run its trap: the next run sweeps what it left
 reset
 mkdir -p "$tmp/doc/.focus-stage.dead" "$tmp/doc/.focus-stage.live"
