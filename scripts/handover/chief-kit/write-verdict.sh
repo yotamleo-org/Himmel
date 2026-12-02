@@ -63,6 +63,7 @@
 #     flipped: <y|n>            (with prior: y when it differs from the answer)
 #     nogo-cause: <cause>       (a NO-GO written with --cause)
 #     supersedes: <qid>/<name>:<sha256>   (one per --supersedes entry of a GO)
+#     ruling: <decision id>     (a GO naming an authority NO-GO, from --ruling)
 #
 #     CEILINGS: <header>        (a --pr verdict without --delta-noop: the
 #     <id>\t<file>\t<anchor>\t<ticket> ...   ceilings ledger rows open for the
@@ -179,11 +180,11 @@
 # replaces, as gen-judge-brief.py's `supersedes` key rendered it. Each entry must pass
 # go_supersede_entry_ok, name no go-pr- qid and not this qid, name a record that
 # go_nogo_records lists as a NO-GO for <head> on this PR, hash (go_record_sha256) to the
-# named sha and carry a ci or outside-code cause; every NO-GO of a named qid at <head>
-# must be named, and the evidence must name each qid as a whole word. Any failure exits
+# named sha and carry a ci, outside-code or authority cause; every NO-GO of a named qid
+# at <head> must be named, and the evidence must name each qid as a whole word. Any failure exits
 # 2 and writes nothing. Each entry is signed into the header as `supersedes:`. On a
 # NO-GO the option is ignored with a note and checks nothing. Evidence carrying a
-# `nogo-cause:` or `supersedes:` line exits 2.
+# `nogo-cause:`, `supersedes:` or `ruling:` line exits 2.
 #
 # Exit codes:
 #   0  written (the path on stdout)
