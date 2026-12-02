@@ -28,26 +28,24 @@ guarded_cmd() {
 # A pre-existing cost history must survive the adopter's wire and real uninstall.
 # Run this row in a clean scratch HOME so uninstall cannot reach operator state.
 if [ "${1:-}" = --daily-cost-case ]; then
-  cost_scratch="$TMP/daily-cost-case"
-  # HOME is the whole scratch (cache at its default under it): real-home check (c) refuses an
-  # uninstall target under the real home but outside $HOME, and the disk temp root is under it.
-  cfg_cost="$cost_scratch/.claude"; hud_cost="$cfg_cost/plugins/claude-hud"
-  project_cost="$cost_scratch/project"
+  cost_home="$TMP/daily-cost-case"
+  cfg_cost="$cost_home/.claude"; hud_cost="$cfg_cost/plugins/claude-hud"
+  project_cost="$cost_home/project"
   mkdir -p "$hud_cost/transcript-cache" "$project_cost"
   real_home=$(python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)') || fail "cannot read the passwd home"
-  case "$cost_scratch" in "$TMP"/?*) ;; *) fail "scratch HOME $cost_scratch is not under the scratch root $TMP" ;; esac
-  [ "$(cd "$cost_scratch" && pwd -P)" != "$(cd "$real_home" && pwd -P)" ] || fail "scratch HOME $cost_scratch is the real home"
+  case "$cost_home" in "$TMP"/?*) ;; *) fail "scratch HOME $cost_home is not under the scratch root $TMP" ;; esac
+  [ "$(cd "$cost_home" && pwd -P)" != "$(cd "$real_home" && pwd -P)" ] || fail "scratch HOME $cost_home is the real home"
   printf '{"date":"20260101","sessions":{"session-a":{"costUsd":12.5}}}\n' > "$TMP/daily-cost-before.json"
   cp "$TMP/daily-cost-before.json" "$hud_cost/daily-cost.json"
   printf '{"stale":true}\n' > "$hud_cost/transcript-cache/session-a.json"
-  bash "$HERE/clean-sandbox.sh" --scratch "$cost_scratch" -- env -u HIMMELCTL_CACHE_DIR HOME="$cost_scratch" \
+  bash "$HERE/clean-sandbox.sh" --scratch "$cost_home" -- env -u HIMMELCTL_CACHE_DIR HOME="$cost_home" \
     bash "$HELPER" "$cfg_cost/settings.json" "$REPO_ROOT" >/dev/null
   cmp -s "$TMP/daily-cost-before.json" "$hud_cost/daily-cost.json" \
     || fail "daily-cost history changed or disappeared during adopt wiring"
   [ ! -e "$hud_cost/transcript-cache" ] || fail "adopt wiring did not purge the transcript cache"
   (
     cd "$project_cost"
-    bash "$HERE/clean-sandbox.sh" --scratch "$cost_scratch" -- env -u HIMMELCTL_CACHE_DIR HOME="$cost_scratch" \
+    bash "$HERE/clean-sandbox.sh" --scratch "$cost_home" -- env -u HIMMELCTL_CACHE_DIR HOME="$cost_home" \
       bash "$REPO_ROOT/scripts/uninstall.sh" --yes --skip-plugins --skip-tasks --skip-hooks
   ) > "$TMP/uninstall-cost.log" 2>&1 || { cat "$TMP/uninstall-cost.log"; fail "cost-history uninstall failed"; }
   [ ! -f "$cfg_cost/claude-hud.json" ] || fail "uninstall did not remove the wired HUD config"
