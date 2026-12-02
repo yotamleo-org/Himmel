@@ -51,6 +51,7 @@ MP_REPO="$TEMPLATE_ROOT/$MP_REL"
 # either) falls through to the owned_list emptiness check and exits 0 there.
 
 # jq reads metadata.version out of git blobs (staged index, HEAD, range base).
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-template-version.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || { echo "→ template-version: jq not on PATH — skipping (verify the bump manually)" >&2; exit 0; }
 
 # owned_class <rel> — print the upgrade.sh classifier class for a path RELATIVE

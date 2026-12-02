@@ -48,6 +48,7 @@ set -uo pipefail
 
 CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$CLAUDE_PROJECT_DIR" ] || exit 0
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "detect-dirty-primary.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 command -v git >/dev/null 2>&1 || exit 0
 

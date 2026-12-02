@@ -57,6 +57,7 @@ GROWTH_MAX="${MEMORY_GROWTH_MAX:-400}"
 TOPIC_MAX="${MEMORY_TOPIC_MAX:-8192}"
 TOPIC_MODE="${MEMORY_TOPIC_MODE:-deny}"
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-memory-capture.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 payload="$(cat)"
 tool="$(printf '%s' "$payload" | jq -r '.tool_name // ""')"
 sid="$(printf '%s' "$payload" | jq -r '.session_id // ""')"

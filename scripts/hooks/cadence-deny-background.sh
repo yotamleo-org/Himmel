@@ -35,6 +35,7 @@
 set -uo pipefail
 
 # --- Fail open on anything we cannot evaluate ---
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "cadence-deny-background.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat 2>/dev/null || true)
 [ -n "$input" ] || exit 0
