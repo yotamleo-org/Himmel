@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+unset GEMINI_QUOTA_GROUP GEMINI_QUOTA_FLOOR GEMINI_QUOTA_TIMEOUT GEMINI_QUOTA_STATE_FILE GEMINI_QUOTA_AGY GEMINI_QUOTA_NOW PF_LANE
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="${GEMINI_PROBE_SUT:-$REPO/scripts/lib/gemini-quota-probe.sh}"
 PASS=0; FAIL=0
