@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2013,SC2016,SC2086
+# shellcheck disable=SC2013,SC2016
 # Suite for scripts/hooks/guard-retask-channel.sh.
 #
 # An Agent call or a T3 delegate_task whose brief has no RETASK block is denied,
@@ -445,6 +445,7 @@ echo "== I4: the record holds digests only =="
 i4_cat() {
     local c
     while IFS= read -r c; do
+        # shellcheck disable=SC2086
         cat "$c"/$1 2>/dev/null
     done <"$I4CASES"
 }
