@@ -19,6 +19,11 @@
 # live TQ doc reads 2.25, a path-heavy successor doc about 1.8). The stated conservative bound
 # is 48,000 bytes: a `chief.sh next` successor of the live TQ doc, 48,372 bytes, was read whole
 # in one Read with no truncation, so a doc at or under 48,000 bytes reads in one Read too.
+# The fixture docs carry the suite's scratch root many times, so a raw byte count would move
+# with the runner's temp path. The bound is checked against read_bytes: the doc's bytes with
+# each scratch-root occurrence counted at 26 bytes, the length of the root the bound was set
+# under (chief-one-read.XXXXXX in the 4-byte system temp dir). That length is a constant.
+# The count of occurrences comes from the doc.
 #
 # Platform guard: POSIX bash 3.2+; same scope as chief.sh.
 set -uo pipefail
@@ -26,10 +31,12 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_REAL="$(cd "$HERE/../../.." && pwd)"
 BOUND_BYTES=48000
+REF_ROOT_BYTES=26
 
-tmp="$(mktemp -d /tmp/chief-one-read.XXXXXX)" || { echo "test-chief-doc-one-read: mktemp -d failed" >&2; exit 1; }
+tmp="$(mktemp -d "${TMPDIR:?}/chief-one-read.XXXXXX")" || { echo "test-chief-doc-one-read: mktemp -d failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
+export ONE_READ_ROOT="$tmp" ONE_READ_REF_ROOT_BYTES="$REF_ROOT_BYTES"
 
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache"
 export HANDOVER_REGISTRY="$tmp/no-registry-for-this-suite.json"
@@ -178,6 +185,10 @@ cat > "$tmp/check.py" <<'PY'
 import os, re, sys
 doc, bucket, exp, numfile = sys.argv[1:5]
 BOUND = 48000
+ROOT, REF = os.environ["ONE_READ_ROOT"].encode(), int(os.environ["ONE_READ_REF_ROOT_BYTES"])
+def read_bytes(p):
+    d = open(p, "rb").read()
+    return len(d) - d.count(ROOT) * (len(ROOT) - REF)
 def block(p):
     on, out = False, []
     for ln in open(p, encoding="utf-8").read().split("\n"):
@@ -206,7 +217,7 @@ held, alltext = set(), ""
 for rel in files:
     p = os.path.join(bucket, rel)
     if not os.path.isfile(p): print("companion missing: " + rel); sys.exit(1)
-    if os.path.getsize(p) > BOUND: print("companion over the Read bound: " + rel); sys.exit(1)
+    if read_bytes(p) > BOUND: print("companion over the Read bound: " + rel); sys.exit(1)
     txt = open(p, encoding="utf-8").read()
     held.update(txt.split("\n")); alltext += txt + "\n\n"
 for ln in expected:
@@ -310,6 +321,13 @@ live_line() { awk -v k="$2:" '$0 == "## Live state" { f = 1; next } f && /^## / 
 dir_lines() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && NF && substr($0, 1, 1) != ">"' "$1"; }
 dir_block() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && substr($0, 1, 1) != ">"' "$1"; }
 
+read_bytes() {
+    local n c
+    n="$(wc -c < "$1" | tr -d ' ')"
+    c="$(grep -oF -- "$2" "$1" | wc -l | tr -d ' ')"
+    echo "$((n - c * (${#2} - REF_ROOT_BYTES)))"
+}
+
 run_fixture() { # <name> <queue segments> <ruling groups>
     local b="$1" src out docB hist
     make_pair "$b" "$2" "$3"
@@ -321,9 +339,12 @@ run_fixture() { # <name> <queue segments> <ruling groups>
     docB="$(printf '%s\n' "$out" | sed -n 's/^doc: //p')"
     [ -f "$docB" ] || { check "$b: next wrote the successor doc" no yes; return; }
     last_docB="$docB"
-    local bytes; bytes="$(wc -c < "$docB" | tr -d ' ')"
+    local bytes; bytes="$(read_bytes "$docB" "$tmp")"
     printf 'fixture %s: successor doc %s bytes (bound %s)\n' "$b" "$bytes" "$BOUND_BYTES"
     check "$b: (a) the successor doc is under the Read bound ($bound_note)" "$([ "$bytes" -le "$BOUND_BYTES" ] && echo under || echo "over:$bytes")" under
+    local long_root="$tmp-a-longer-scratch-root-for-the-path-length-row"
+    python3 -I -c 'import sys; d = open(sys.argv[1], encoding="utf-8").read(); open(sys.argv[3], "w", encoding="utf-8").write(d.replace(sys.argv[2], sys.argv[4]))' "$docB" "$tmp" "$tmp/long-root.md" "$long_root"
+    check "$b: (a) the Read-bound measure does not move with the scratch root's length" "$(read_bytes "$tmp/long-root.md" "$long_root")" "$(read_bytes "$docB" "$tmp")"
 
     # (b) no ruling dropped: the companions hold every source line, the index every number
     dir_block "$src.src" > "$src.expected"
@@ -376,7 +397,7 @@ run_fixture() { # <name> <queue segments> <ruling groups>
     # the companions: each under the Read bound; the ACTION ZERO batch reads them
     local over=0 f
     while read -r f; do
-        [ "$(wc -c < "$root/tester/$b/$f" | tr -d ' ')" -le "$BOUND_BYTES" ] || over=$((over + 1))
+        [ "$(read_bytes "$root/tester/$b/$f" "$tmp")" -le "$BOUND_BYTES" ] || over=$((over + 1))
     done < <(companion_files "$docB")
     check "$b: every direction companion file is under the Read bound" "$over" "0"
     check "$b: the ACTION ZERO batch reads the direction companion files, required, in the same batch" "$(awk '/^1\. \*\*One batch/ { f = 1 } /^   Steps 2/ { f = 0 } f' "$docB" | tr '\n' ' ' | grep -cF "$READ_LINE")" 1
