@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test, spyOn } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, cpSync, utimesSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, linkSync, cpSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, resolve } from "node:path";
 import { classify } from "./router";
@@ -3191,13 +3191,13 @@ const sealOn = async (v: string, reads: string[], verdict: string, ...lines: str
   for (const p of reads) { last = await seal(v, p, sha(readFileSync(p, "utf8"))); if (last.code !== 0) break; }
   return last;
 };
-const roundTree = async (spec3: string[], plan3: string[], withHtml = false, spec2: string[] = [], aBody = "# A\n") => {
+const roundTree = async (spec3: string[], plan3: string[], withHtml = false, spec2: string[] = [], aBody = "# A\n", planOnly = false) => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
-  const a = join(t.dir, `${CAP_KEY}-a.md`); const plan = join(t.plans, `${CAP_KEY}-a.md`); const html = join(t.dir, `${CAP_KEY}-a.html`);
+  const a = join(t.dir, `${CAP_KEY}-a.md`); const plan = join(t.plans, `${CAP_KEY}-a${planOnly ? "-plan" : ""}.md`); const html = join(t.dir, `${CAP_KEY}-a.html`);
   writeFileSync(a, front(CAP_KEY, aBody)); writeFileSync(plan, "# A plan\n"); if (withHtml) writeFileSync(html, "<h1>A</h1>\n");
   for (const n of [1, 2, 3, 4, 5]) {
     const s = n === 5 ? spec3 : n === 4 ? spec2 : []; const p = n === 5 ? plan3 : [];
-    expect((await sealOn(`${a}.critic-spec-r${n}.md`, withHtml ? [a, html] : [a], verdictFor("SPEC", s), ...s)).err).toBe("");
+    if (!planOnly || n < 5) expect((await sealOn(`${a}.critic-spec-r${n}.md`, withHtml ? [a, html] : [a], verdictFor("SPEC", s), ...s)).err).toBe("");
     expect((await sealOn(`${a}.critic-plan-r${n}.md`, [plan], verdictFor("PLAN", p), ...p)).err).toBe("");
   }
   return { ...t, a, plan, html, r: dirname(t.specs) };
@@ -4028,6 +4028,488 @@ test("R7 (control), R6b: a tag outside the four classes opens nothing (T7); a mi
   expect((await closeOn(u, "spec", 6, [u.a], "SPEC CLEAN")).err).toBe("");
   expect(ledgerRows(u.specs, CAP_KEY).at(-1)).toMatchObject({ row: "round", round: 6, mode: "closure" });
 }, S1B);
+
+test("S2 marker-parse reads the writer and critic markers for the same closure round", async () => {
+  const t = await roundTree(MAJOR, []);
+  for (const marker of [markerFor(t.specs, CAP_KEY, "spec", 6), `CLOSURE-FIX ${CAP_KEY} spec r6`]) {
+    const result = await verb(false, "marker-parse", marker);
+    expect(result.err).toBe("");
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.out)).toEqual({ key: CAP_KEY, kind: "spec", round: 6 });
+  }
+});
+
+const s2Pack = (t: { specs: string }, flag?: string, kind = "spec", key = CAP_KEY) =>
+  verb(false, "closure-pack", key, kind, "--specs", t.specs, ...(flag ? [flag] : []));
+const s2Scope = (t: { specs: string }) => join(roundsDir(t.specs), CAP_KEY, "closure-scope.json");
+const s2Append = (file: string, lines: number) => appendFileSync(file, "added\n".repeat(lines));
+const s2Estimate = (t: { a: string }) => t.a.replace(/\.md$/, ".estimate.json");
+
+test("J11676 accepts a differently named sealed plan and excludes its own page", async () => {
+  const t = await roundTree([], MAJOR, false, [], "# A\n", true);
+  const page = t.plan.replace(/\.md$/, ".html");
+  writeFileSync(page, "<h1>Plan</h1>\n");
+  writeFileSync(s2Estimate(t), "{}\n");
+  expect((await s2Pack(t, "--writer", "plan")).err).toBe("");
+  expect(JSON.parse(readFileSync(s2Scope(t), "utf8"))).toMatchObject({
+    editable: expect.arrayContaining([t.plan, s2Estimate(t)]),
+    verdicts: [`${t.a}.critic-plan-r6.md`],
+  });
+  s2Append(t.plan, 1);
+  s2Append(page, 41);
+  const pack = await s2Pack(t, undefined, "plan");
+  expect(pack.err).toBe("");
+  expect(pack.out).toContain("+added");
+});
+
+test("J11676 a plan-only round that sealed only the plan refuses the unsealed spec edit", async () => {
+  const t = await roundTree([], MAJOR, false, [], "# A\n", true);
+  expect((await s2Pack(t, "--writer", "plan")).err).toBe("");
+  s2Append(t.a, 1);
+  expect((await s2Pack(t, undefined, "plan")).err).toContain(`${t.a}: 1 changed lines`);
+});
+
+test("J11676 a missing counted pack names restore, which keeps the sealed return", async () => {
+  const t = await roundTree(MAJOR, MAJOR);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  const verdict = `${t.a}.critic-spec-r6.md`;
+  const sealed = readFileSync(verdict, "utf8");
+  for (const result of [await s2Pack(t, "--after-check"), await s2Pack(t, "--writer"), await s2Pack(t)]) {
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("--restore");
+  }
+  expect((await s2Pack(t, "--restore", "plan")).err).toBe("");
+  expect(readFileSync(verdict, "utf8")).toBe(sealed);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+const s2LaggingPlan = async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  expect((await overrideOf(t.specs, "M2")).code).toBe(0);
+  expect((await closeOn(t, "spec", 7, [t.a], "SPEC CLEAN")).err).toBe("");
+  expect(await status(t.specs)).toMatchObject({ spec: 7, plan: 5 });
+  expect((await s2Pack(t, "--writer", "plan")).err).toBe("");
+  return t;
+};
+
+test("J11676 lagging plan over budget can restore every pre-image hash", async () => {
+  const t = await s2LaggingPlan();
+  const scope = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  expect(scope.round).toBe(6);
+  s2Append(t.plan, 41);
+  const pack = await s2Pack(t, undefined, "plan");
+  expect(pack.err).toContain(`${t.plan}: 41 changed lines`);
+  expect(pack.err).toContain("--restore");
+  expect((await s2Pack(t, "--writer", "plan", "HIMMEL-1")).err).toContain("--restore");
+  expect((await s2Pack(t, "--restore", "plan")).err).toBe("");
+  for (const [path, hash] of Object.entries(scope.preimage)) expect(sha(readFileSync(path, "utf8"))).toBe(hash);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("J11676 failed after-check of a lagging plan can restore", async () => {
+  const t = await s2LaggingPlan();
+  const before = readFileSync(t.plan, "utf8");
+  expect((await s2Pack(t, undefined, "plan")).err).toBe("");
+  s2Append(t.plan, 1);
+  const check = await s2Pack(t, "--after-check", "plan");
+  expect(check.err).toContain(`changed since the pack was counted: ${t.plan}`);
+  expect(check.err).toContain("--restore");
+  expect((await s2Pack(t, "--restore", "plan")).err).toBe("");
+  expect(readFileSync(t.plan, "utf8")).toBe(before);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("J11676 restore leaves the sealed kind's sources and restores the other kind", async () => {
+  const t = await roundTree(MAJOR, MAJOR, true);
+  const oldPlan = readFileSync(t.plan, "utf8");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(t.a, 1);
+  s2Append(t.html, 1);
+  s2Append(t.plan, 1);
+  expect((await s2Pack(t)).err).toBe("");
+  const verdict = `${t.a}.critic-r6-spec.md`;
+  const token = namedTokenOf(t.specs, "spec", 5);
+  preSeal(verdict, [t.a], "SPEC FINDINGS 1", [markerFor(t.specs, CAP_KEY, "spec", 6),
+    "- **M2** (major; reopens M1) still open", `NAMED-OPEN M1 ${token} -> M2`]);
+  expect((await routeCli("critic-round-check", verdict, t.a)).err).toBe("");
+  s2Append(t.a, 1);
+  const kept = [t.a, t.html, verdict].map(path => readFileSync(path, "utf8"));
+  expect((await s2Pack(t, "--after-check")).err).toContain("--restore");
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect([t.a, t.html, verdict].map(path => readFileSync(path, "utf8"))).toEqual(kept);
+  expect(readFileSync(t.plan, "utf8")).toBe(oldPlan);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("J11676 restore keeps a sealed return from before a reset", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  const verdict = `${t.a}.critic-spec-r6.md`;
+  const sealed = readFileSync(verdict, "utf8");
+  const copy = `${t.a}.critic-spec-r8.md`;
+  writeFileSync(copy, sealed);
+  const quote = "start this ticket over from scratch";
+  decide(t.specs, 906, `${CAP_KEY} operator: ${quote}\n`);
+  expect((await verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", quote, "--specs", t.specs)).err).toBe("");
+  expect(await status(t.specs)).toMatchObject({ epoch: 1 });
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(readFileSync(verdict, "utf8")).toBe(sealed);
+  expect(readFileSync(copy, "utf8")).toBe(sealed);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test.each(["appended", "deleted", "replaced with another return"])("K11676 restores every pre-image hash when a return is %s", async (damage) => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const scope = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  const verdict = `${t.a}.critic-spec-r5.md`;
+  if (damage === "appended") s2Append(verdict, 1);
+  else if (damage === "deleted") unlinkSync(verdict);
+  else cpSync(`${t.a}.critic-plan-r5.md`, verdict);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(existsSync(verdict)).toBe(true);
+  for (const [path, hash] of Object.entries(scope.preimage)) expect(sha(readFileSync(path, "utf8")), path).toBe(hash);
+  const writer = await s2Pack(t, "--writer");
+  expect(writer.err).toBe("");
+  expect(writer.out).toContain(`CLOSURE-FIX ${CAP_KEY} spec r6`);
+});
+
+test("K11676 a sealed round six from epoch zero does not protect epoch one's unsealed edits", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  const quote = "start this ticket over from scratch";
+  decide(t.specs, 906, `${CAP_KEY} operator: ${quote}\n`);
+  expect((await verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", quote, "--specs", t.specs)).err).toBe("");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const findings = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${t.a}.critic-r${n}-spec.md`, [t.a], verdictFor("SPEC", findings), ...findings)).err).toBe("");
+  }
+  expect(await status(t.specs)).toMatchObject({ epoch: 1, spec: 5 });
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const scope = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  expect(scope).toMatchObject({ epoch: 1, round: 6 });
+  s2Append(t.a, 41);
+  expect((await s2Pack(t)).err).toContain(`${t.a}: 41 changed lines`);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  for (const [path, hash] of Object.entries(scope.preimage)) expect(sha(readFileSync(path, "utf8")), path).toBe(hash);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("IB11676 restore refuses a damaged sealed return without a pre-image and keeps the scope", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const verdict = `${t.a}.critic-spec-r6.md`;
+  expect(JSON.parse(readFileSync(s2Scope(t), "utf8")).preimage[verdict]).toBeUndefined();
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  s2Append(verdict, 1);
+  const damaged = readFileSync(verdict, "utf8");
+  const result = await s2Pack(t, "--restore");
+  expect(existsSync(verdict)).toBe(true);
+  expect(readFileSync(verdict, "utf8")).toBe(damaged);
+  expect(result.code).not.toBe(0);
+  expect(result.err).toContain(verdict);
+  expect(result.err).toContain("spec round 6 epoch 0");
+  expect(existsSync(s2Scope(t))).toBe(true);
+});
+
+test("IB11676 pack refuses a stale scope when a reset reuses its round number", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const quote = "start this ticket over from scratch";
+  decide(t.specs, 906, `${CAP_KEY} operator: ${quote}\n`);
+  expect((await verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", quote, "--specs", t.specs)).err).toBe("");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const findings = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${t.a}.critic-r${n}-spec.md`, [t.a], verdictFor("SPEC", findings), ...findings)).err).toBe("");
+  }
+  expect(await status(t.specs)).toMatchObject({ epoch: 1, spec: 5 });
+  const result = await s2Pack(t);
+  expect(result.code).not.toBe(0);
+  expect(result.err).toContain("live scope is for epoch 0, not 1");
+  expect(result.err).toContain("--restore");
+});
+
+test("J11676 reprints a pack after the other critic writes its allowed return", async () => {
+  const t = await roundTree(MAJOR, MAJOR);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const first = await s2Pack(t, undefined, "plan");
+  expect(first.code).toBe(0);
+  writeFileSync(`${t.a}.critic-spec-r6.md`, "spec return\n");
+  expect(await s2Pack(t, undefined, "plan")).toEqual(first);
+});
+
+test.each([20, 21])("J11676 counts both sides of %d modified lines", async (n) => {
+  const t = await roundTree(MAJOR, [], false, [], "old\n".repeat(n));
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  writeFileSync(t.a, front(CAP_KEY, "new\n".repeat(n)));
+  const pack = await s2Pack(t);
+  if (n === 20) expect(pack.code).toBe(0);
+  else expect(pack.err).toContain(`${t.a}: 42 changed lines`);
+});
+
+test("J11676 refuses a pure 41-line deletion", async () => {
+  const t = await roundTree(MAJOR, [], false, [], "old\n".repeat(41));
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  writeFileSync(t.a, front(CAP_KEY, ""));
+  expect((await s2Pack(t)).err).toContain(`${t.a}: 41 changed lines`);
+});
+
+test("J11676 pack refuses a tracked file swapped for a directory", async () => {
+  const t = await roundTree(MAJOR, []);
+  const tracked = join(t.dir, `${CAP_KEY}-empty.txt`);
+  writeFileSync(tracked, "");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  unlinkSync(tracked);
+  mkdirSync(tracked);
+  expect((await s2Pack(t)).err).toContain(`${tracked} is not a regular file`);
+});
+
+const s2DiffShim = async (t: { specs: string; r: string }, probe: string) => {
+  const diff = Bun.which("diff")!;
+  const bin = join(t.r, "diff-shim"); mkdirSync(bin);
+  const script = join(bin, "diff");
+  writeFileSync(script, `#!/bin/bash\n${probe}\nexec '${diff}' "$@"\n`);
+  chmodSync(script, 0o755);
+  let result!: Awaited<ReturnType<typeof s2Pack>>;
+  await onPath(`${bin}:${process.env.PATH}`, async () => { result = await s2Pack(t); });
+  return result;
+};
+
+test("J11676 holds the directory lock while building the pack", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const lock = Bun.which("flock")!;
+  const pack = await s2DiffShim(t, `'${lock}' -n -E 42 '${roundsDir(t.specs)}' true; [ "$?" -eq 42 ] || exit 3`);
+  expect(pack.err).toBe("");
+  expect(pack.code).toBe(0);
+});
+
+test("J11676 refuses an edit made while rendering the already-counted pack", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const pack = await s2DiffShim(t, `printf 'late edit\\n' >> '${t.a}'`);
+  expect(pack.out).toBe("");
+  expect(pack.err).toContain(`changed since the pack was counted: ${t.a}`);
+  expect(JSON.parse(readFileSync(s2Scope(t), "utf8")).counted).toBeNull();
+});
+
+test("S2 refuses 41 changed lines and names the spec", async () => {
+  const t = await roundTree(MAJOR, []);
+  const writer = await s2Pack(t, "--writer");
+  s2Append(t.a, 41);
+  const pack = await s2Pack(t);
+  expect(pack.code).toBe(1);
+  expect(pack.out).toBe("");
+  expect(pack.err).toContain(`${t.a}: 41 changed lines`);
+  expect(writer.err).toBe("");
+});
+
+test("S2 accepts 40 changed lines and records the counted bytes", async () => {
+  const t = await roundTree(MAJOR, []);
+  const writer = await s2Pack(t, "--writer");
+  expect(writer.out).toContain(`CLOSURE-FIX ${CAP_KEY} spec r6`);
+  expect(writer.out).toContain(MAJOR[0]);
+  expect(JSON.parse(readFileSync(s2Scope(t), "utf8"))).toMatchObject({
+    key: CAP_KEY, round: 6, editable: expect.arrayContaining([t.a, t.plan]),
+    verdicts: expect.arrayContaining([`${t.a}.critic-spec-r6.md`]),
+    preimage: { [t.a]: sha(readFileSync(t.a, "utf8")) },
+  });
+  s2Append(t.a, 40);
+  const pack = await s2Pack(t);
+  expect(pack.err).toBe("");
+  expect(pack.out).toContain(markerFor(t.specs, CAP_KEY, "spec", 6));
+  expect(JSON.parse(readFileSync(s2Scope(t), "utf8")).counted[t.a]).toBe(sha(readFileSync(t.a, "utf8")));
+});
+
+test("S2 refuses a changed non-page file of the key", async () => {
+  const t = await roundTree(MAJOR, []);
+  const sibling = join(t.dir, `${CAP_KEY}-notes.txt`);
+  writeFileSync(sibling, "notes\n");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(sibling, 1);
+  expect((await s2Pack(t)).err).toContain(`${sibling}: 1 changed lines`);
+});
+
+test("S2 counts the spec and its rendered page for both kinds without requiring plan seals for them", async () => {
+  const t = await roundTree(MAJOR, MAJOR, true);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(t.a, 1);
+  s2Append(t.html, 41);
+  expect((await s2Pack(t)).err).toBe("");
+  expect((await s2Pack(t, undefined, "plan")).err).toBe("");
+});
+
+test("S2 excludes the edited plan's rendered page", async () => {
+  const t = await roundTree(MAJOR, MAJOR);
+  const page = t.plan.replace(/\.md$/, ".html");
+  writeFileSync(page, "<h1>Plan</h1>\n");
+  expect((await s2Pack(t, "--writer", "plan")).err).toBe("");
+  s2Append(t.plan, 1);
+  s2Append(page, 41);
+  expect((await s2Pack(t, undefined, "plan")).err).toBe("");
+});
+
+test("S2 counts the estimate edit against the same budget", async () => {
+  const t = await roundTree(MAJOR, []);
+  const estimate = s2Estimate(t);
+  writeFileSync(estimate, "{}\n");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(estimate, 41);
+  expect((await s2Pack(t)).err).toContain(`${estimate}: 41 changed lines`);
+});
+
+test("S2 writer refuses a seeded ledger whose seal has no snapshot", async () => {
+  const t = await seededTree(MAJOR);
+  unlinkSync(join(roundsDir(t.specs), CAP_KEY, sha(readFileSync(t.plan, "utf8"))));
+  expect((await s2Pack(t, "--writer", "plan")).err).toContain("no snapshot");
+});
+
+test("S2 writer refuses a round that sealed no spec or plan", async () => {
+  const t = await legacyTree(MAJOR);
+  expect((await s2Pack(t, "--writer")).err).toContain("sealed no spec or plan");
+});
+
+test("S2 writer refuses a spec edited after the seal", async () => {
+  const t = await roundTree(MAJOR, []);
+  s2Append(t.a, 1);
+  expect((await s2Pack(t, "--writer")).err).toContain(`${t.a} changed after its seal`);
+});
+
+test("S2 writer refuses a second live record for the same key", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect((await s2Pack(t, "--writer")).err).toContain("--restore");
+});
+
+test("S2 writer refuses another key while the first key's scope is live", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect((await s2Pack(t, "--writer", "spec", "HIMMEL-1")).err).toContain(`${CAP_KEY} has a live closure scope`);
+});
+
+test("S2 after-check accepts the round-six return and releases the scope", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(t.a, 1);
+  expect((await s2Pack(t)).err).toBe("");
+  writeFileSync(`${t.a}.critic-spec-r6.md`, "round 6 return\n");
+  expect((await s2Pack(t, "--after-check")).err).toBe("");
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("S2 after-check accepts a critic-only round with unchanged sources", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect((await s2Pack(t)).out).toContain(`(${basename(t.a)} is unchanged)`);
+  expect((await s2Pack(t, "--after-check")).err).toBe("");
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test.each(["next-round return", "estimate"])("S2 after-check refuses a changed %s", async (target) => {
+  const t = await roundTree(MAJOR, []);
+  const file = target === "estimate" ? s2Estimate(t) : `${t.a}.critic-spec-r7.md`;
+  writeFileSync(file, "original\n");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect((await s2Pack(t)).err).toBe("");
+  s2Append(file, 1);
+  expect((await s2Pack(t, "--after-check")).err).toContain(file);
+  expect(existsSync(s2Scope(t))).toBe(true);
+});
+
+test("S2 restore puts back every sealed sha and removes new ticket files", async () => {
+  const t = await roundTree(MAJOR, MAJOR, true);
+  const paths = [t.a, t.plan, t.html];
+  const sums = paths.map(p => sha(readFileSync(p, "utf8")));
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  for (const p of paths) s2Append(p, 41);
+  const added = `${t.a}.critic-spec-r6.md`;
+  writeFileSync(added, "return\n");
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(paths.map(p => sha(readFileSync(p, "utf8")))).toEqual(sums);
+  expect(existsSync(added)).toBe(false);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("S2 round-six refusal followed by a critic-only round allows a fold of reopened findings", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(t.a, 41);
+  expect((await s2Pack(t)).code).toBe(1);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect((await overrideOf(t.specs, "M1")).code).toBe(1);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect((await s2Pack(t)).err).toBe("");
+  const verdict = `${t.a}.critic-spec-r6.md`;
+  const token = namedTokenOf(t.specs, "spec", 5);
+  preSeal(verdict, [t.a], "SPEC FINDINGS 1", [markerFor(t.specs, CAP_KEY, "spec", 6),
+    "- **M2** (major; reopens M1) still open", `NAMED-OPEN M1 ${token} -> M2`]);
+  expect((await s2Pack(t, "--after-check")).err).toBe("");
+  expect((await routeCli("critic-round-check", verdict, t.a)).err).toBe("");
+  expect((await overrideOf(t.specs, "M2")).code).toBe(0);
+});
+
+test("S2 restore replaces a tracked symlink and removes a new one without following their target", async () => {
+  const t = await roundTree(MAJOR, []);
+  const original = readFileSync(t.a, "utf8");
+  const target = join(t.r, "outside-scope");
+  writeFileSync(target, "untouched\n");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  unlinkSync(t.a);
+  symlinkSync(target, t.a);
+  const added = join(t.dir, `${CAP_KEY}-extra.md`);
+  symlinkSync(target, added);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(lstatSync(t.a).isFile()).toBe(true);
+  expect(readFileSync(t.a, "utf8")).toBe(original);
+  expect(existsSync(added)).toBe(false);
+  expect(readFileSync(target, "utf8")).toBe("untouched\n");
+});
+
+test("S2 restore retains unchanged hard links and the mode of a changed file", async () => {
+  const t = await roundTree(MAJOR, []);
+  const alias = join(t.r, "plan-alias");
+  linkSync(t.plan, alias);
+  chmodSync(t.a, 0o600);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(t.a, 1);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(statSync(t.plan).ino).toBe(statSync(alias).ino);
+  expect(statSync(t.a).mode.toString(8)).toBe("100600");
+});
+
+test("S2 restore replaces an unreadable tracked file from its snapshot", async () => {
+  const t = await roundTree(MAJOR, []);
+  const original = readFileSync(t.a, "utf8");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(t.a, 1);
+  chmodSync(t.a, 0);
+  const restored = await s2Pack(t, "--restore");
+  chmodSync(t.a, 0o600);
+  expect(restored.err).toBe("");
+  expect(readFileSync(t.a, "utf8")).toBe(original);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("S2 shared critical opener leaves each closure pack with its own named findings", async () => {
+  const t = await roundTree(["- **S1** (minor; operator-critical: spend-grant) spec finding"], ["- **P1** (minor) plan finding"]);
+  decide(t.specs, 7376, `${CAP_KEY} operator: ${SPEND}\n`);
+  const opened = await critical(true, t.specs, "S1", 7376, SPEND);
+  expect(opened.err).toBe("");
+  expect(rowsOf(t.specs, "critical")).toMatchObject([{ opens: 6, id: "S1" }]);
+  const ids = async (kind: "spec" | "plan") => {
+    const pack = await s2Pack(t, undefined, kind);
+    expect(pack.err).toBe("");
+    return [...new Set([...pack.out.matchAll(/^- \*\*(\w+)\*\*/gm)].map(match => match[1]))];
+  };
+  expect([await ids("spec"), await ids("plan")]).toEqual([["S1"], ["P1"]]);
+  const writer = await s2Pack(t, "--writer");
+  expect(writer.err).toBe("");
+  expect(writer.out).toContain("- **S1** (minor; operator-critical: spend-grant) spec finding");
+  expect(writer.out).toContain(SPEND);
+});
 
 test("R-pack-sha: closure-pack prints the marker, the open blocking findings, the sha of the md and the html round 5 sealed, and the diff of each against its snapshot; a clean round 5 gives T1", async () => {
   const t = await roundTree(MAJOR, [], true);
