@@ -2064,32 +2064,32 @@ contains 'R2: a ticket with no Jira priority reads no priority' "$(grep -F "data
 qrender "$W/q3-none.html"
 q_plain="$(qorder "$W/q3-none.html" 'To Do')"
 r3() {
-    contains "R3: $1 says the queue is unavailable" "$(cat "$2")" "queue unavailable — $3"
-    not_contains "R3: $1 numbers no card" "$(cat "$2")" 'class="qn"'
-    equals "R3: $1 keeps today's order" "$(qorder "$2" 'To Do')" "$q_plain"
+    contains "R3: $1 says the queue is unavailable" "$(cat "$W/$2")" "queue unavailable — $3"
+    not_contains "R3: $1 numbers no card" "$(cat "$W/$2")" 'class="qn"'
+    equals "R3: $1 keeps today's order" "$(qorder "$W/$2" 'To Do')" "$q_plain"
 }
-r3 'no --queue-file' "$W/q3-none.html" 'no queue file'
+r3 'no --queue-file' q3-none.html 'no queue file'
 if [ "$q_plain" != "$q_todo" ]; then pass 'R3 control: the plan order differs from the queue order'; else fail 'R3 control: the plan order differs from the queue order'; fi
 qrender "$W/q3-rf.html" --queue-unavailable read-failed
-r3 'a failed read' "$W/q3-rf.html" 'read-failed'
+r3 'a failed read' q3-rf.html 'read-failed'
 printf '# gh-stall GH-STALL main graphql next-dispatchable stall 2026-12-02T00:00:00Z\n' > "$W/stall.queue"
 qrender "$W/q3-p.html" --queue-file "$W/stall.queue"
-r3 'a paused read' "$W/q3-p.html" 'paused'
+r3 'a paused read' q3-p.html 'paused'
 qvariant v8 's/^# queue-head\tv9\t/# queue-head\tv8\t/'
 qrender "$W/q3-v8.html" --queue-file "$W/v8.queue"
-r3 'another version' "$W/q3-v8.html" 'queue is for v8'
+r3 'another version' q3-v8.html 'queue is for v8'
 qvariant short "\$d"
 qrender "$W/q3-s.html" --queue-file "$W/short.queue"
-r3 'nine lines under a head of 10' "$W/q3-s.html" 'incomplete'
+r3 'nine lines under a head of 10' q3-s.html 'incomplete'
 qvariant dup "s/${TAB}HIMMEL-110${TAB}/${TAB}HIMMEL-109${TAB}/"
 qrender "$W/q3-d.html" --queue-file "$W/dup.queue"
-r3 'a duplicate key' "$W/q3-d.html" 'incomplete'
+r3 'a duplicate key' q3-d.html 'incomplete'
 qvariant gap "s/^# queue${TAB}10${TAB}/# queue${TAB}11${TAB}/"
 qrender "$W/q3-g.html" --queue-file "$W/gap.queue"
-r3 'an n gap' "$W/q3-g.html" 'incomplete'
+r3 'an n gap' q3-g.html 'incomplete'
 : > "$W/empty.queue"
 qrender "$W/q3-e.html" --queue-file "$W/empty.queue"
-r3 'a file with no head' "$W/q3-e.html" 'no head'
+r3 'a file with no head' q3-e.html 'no head'
 printf '# queue-head\tv9\t0\tdoc=chief-doc\tpline=none\towners=known\n' > "$W/zero.queue"
 qrender "$W/q3-z.html" --queue-file "$W/zero.queue"
 not_contains 'R3: a head with N 0 is valid' "$(cat "$W/q3-z.html")" 'queue unavailable'
