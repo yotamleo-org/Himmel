@@ -3268,8 +3268,6 @@ fi
 pr_cap_set=""
 if [ -n "$impacted_from_base" ]; then
   _cap_tools=""
-  # shellcheck source=../lib/himmel-tmp.sh
-  # shellcheck disable=SC1091
   if [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; then
     _cap_tools=$(himmel_tmp_mkdir capset) || _cap_tools=""
   fi
