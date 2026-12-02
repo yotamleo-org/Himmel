@@ -235,7 +235,10 @@ responding_model}` under `case_evidence[<case>].critics[<critic>]` of the
   the receipt, else null.
 - **protocol skip** (`effective` false, outside denominators and failure
   counts): `tier-excluded` and `keep-one-skipped` never ran and hold no header
-  slot; `critic-skipped` (an api lane off) holds its slot.
+  slot; nor do the review-family slot's `same-family-skipped`,
+  `standby-skipped` and `not-accepted` (an answer from the author's own
+  family, which never counts for the gate); `critic-skipped` (an api lane off)
+  holds its slot.
 - **failure** (`effective` true, `unavailable`): timeout, a nonzero rc,
   malformed output, a panel deadline. A deadline before launch holds no header
   slot; one inside a counted fallback chain does.

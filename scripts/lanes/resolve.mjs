@@ -456,6 +456,25 @@ function runCodexHealth(repoRoot) {
   }
 }
 
+const GEMINI_VERDICT = { 'GEMINI-ADMIT': 'funded', 'GEMINI-EMPTY': 'spent' };
+
+function geminiBanks(repoRoot, env, registry, run) {
+  let out = '';
+  try {
+    out = run('bash', [join(repoRoot, 'scripts', 'lib', 'gemini-quota-probe.sh')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 25000, env });
+  } catch (e) {
+    out = e?.stdout ? String(e.stdout) : '';
+  }
+  const verdict = String(out).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0]).filter((w) => w.startsWith('GEMINI-')).at(-1);
+  const guardState = GEMINI_VERDICT[verdict] ?? 'unknown';
+  const banks = new Map();
+  for (const lane of registry.lanes ?? []) {
+    if (lane.provider !== 'google-antigravity') continue;
+    for (const m of lane.models ?? []) banks.set(m.id, { guardState, detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` });
+  }
+  return banks;
+}
+
 export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
   const statuses = new Map();
   try {
@@ -465,7 +484,10 @@ export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
       timeout: 10000,
       env,
     });
-    return parseBankStatusOutput(out);
+    const parsed = parseBankStatusOutput(out);
+    const claudeSpent = (registry.lanes ?? []).some((l) => l.class === 'claude-tier' && parsed.get(l.id)?.guardState === 'spent');
+    if (claudeSpent) for (const [id, status] of geminiBanks(repoRoot, env, registry, run)) parsed.set(id, status);
+    return parsed;
   } catch (e) {
     const reason = e?.code === 'ETIMEDOUT'
       ? 'bank probe timed out'

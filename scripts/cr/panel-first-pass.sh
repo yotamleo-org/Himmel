@@ -666,6 +666,8 @@ PINABORTRETRY
                     ;;
                 esac
                 echo "critic panel REFUSED to certify this run (exit 6: the citation-guard digest could not be computed - fix sha256sum/shasum) - claude-only review; the CR marker stays held at this SHA until the panel is re-run on a new HEAD" >&2
+            elif [ "$panel_rc" -eq 9 ]; then
+                echo "critic panel found no cross-family critic (exit 9: review-family mode, reason in the panel lines above) - claude-only review; the CR marker and the merge gate hold this head until a cross-family critic passes" >&2
             elif [ "$panel_rc" -eq 2 ]; then
                 # exit 2 is a usage error or a mktemp failure, not a failed
                 # critic: name the cause the panel printed.
@@ -683,6 +685,33 @@ PINABORTRETRY
             if [ -z "$PR" ]; then
                 gu_rc=8
                 [ "$panel_rc" -ne 1 ] || { give_back_unanswered; gu_rc=$?; }
+                if [ "$panel_rc" -eq 9 ]; then
+                    pf_dispatched=0 pf_answered=0
+                    while IFS= read -r pf_l; do
+                        case "$pf_l" in "panel-availability: "*) ;; *) continue ;; esac
+                        pf_rest="${pf_l#panel-availability: }"; pf_rest="${pf_rest#* }"
+                        case "$pf_rest" in
+                            ok*|fallback\(*) pf_answered=1; pf_dispatched=1; continue ;;
+                        esac
+                        case "$pf_l" in *"reason="*) ;; *) continue ;; esac
+                        pf_r="${pf_l#*reason=}"; pf_r="${pf_r%%[!A-Za-z0-9._-]*}"
+                        case "$pf_r" in
+                            not-accepted) pf_answered=1; pf_dispatched=1 ;;
+                            same-family-skipped|standby-skipped|tier-excluded|keep-one-skipped) ;;
+                            *) pf_dispatched=1 ;;
+                        esac
+                    done <<PFEOF
+$panel_avail_lines
+PFEOF
+                    if [ "$pf_dispatched" -eq 0 ]; then
+                        if gb_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --branch "$BRANCH" --head "$HEAD_SHA")"; then
+                            echo "panel-first-pass: no cross-family critic was dispatched at $HEAD_SHA - the round was given back (round, reviewed head: $gb_out)" >&2
+                            gu_rc=0
+                        fi
+                    elif [ "$pf_answered" -eq 0 ]; then
+                        give_back_unanswered; gu_rc=$?
+                    fi
+                fi
                 if [ "$gu_rc" -ne 0 ] && [ "$gu_rc" -ne 9 ] \
                     && ! bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" settle --branch "$BRANCH" --head "$HEAD_SHA"; then
                     echo "panel-first-pass: review-round.sh settle failed (reason above); a start at another head may wait two hours for this round" >&2
