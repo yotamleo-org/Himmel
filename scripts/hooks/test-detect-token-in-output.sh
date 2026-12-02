@@ -399,6 +399,9 @@ glued_live "a service-account ya29 token followed by a sequential GitHub fixture
 glued_live "a real ya29 token followed by a GitHub fine-grained fixture is named" s41 "$g_real""github""_pat_$(rep A 82)" "$(g_masked "$g_real")"
 inner_gh="ya29"".a0x""ghp""_${pat_body:0:36}-${pat_body:0:60}"
 glued_live "a real ya29 body holding a GitHub-shaped run in its first 20 chars is not cut short" s42 "$inner_gh" "$(g_masked "$inner_gh")"
+glued_live "a repeat of that early GitHub-shaped run past 20 chars cuts at the repeat" s43 "${inner_gh}ghp""_${pat_body:0:36}" "$(g_masked "$inner_gh")"
+edge="ya29"".${pat_body:0:20}"
+glued_live "a GitHub fixture glued after exactly 20 OAuth body chars is cut off" s44 "$edge$seq_gh" "$(g_masked "$edge")"
 n=0
 for sep in "" '"' ' ' '=' $'\n'; do
     n=$((n + 1))
