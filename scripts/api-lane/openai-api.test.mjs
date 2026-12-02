@@ -179,7 +179,8 @@ for (const row of [
   { name: 'a prompt naming a salus-marked path', code: 2, markedPrompt: true },
   { name: 'an unmarked himmel-code system-prompt file and folder', code: 0 },
 ]) {
-  test(`egress: ${row.name} ${row.code === 2 ? 'refuses before any reservation or request' : 'is sent'}`, () => withFixture({}, async (f) => {
+  const skip = row.unreadable && process.getuid() === 0 ? 'chmod 000 is readable by root' : false;
+  test(`egress: ${row.name} ${row.code === 2 ? 'refuses before any reservation or request' : 'is sent'}`, { skip }, () => withFixture({}, async (f) => {
     const marked = join(f.dir, 'invented-clinic');
     mkdirSync(marked);
     writeFileSync(join(marked, '.salus'), '');
