@@ -387,6 +387,21 @@ run_hook "$(j_post Bash s33 "T=$(rep "ya29"".short." 20)")"
 if [ "$rc" = 0 ] && grep -qE 'LIVE: a Google token \(|PLACEHOLDER: a token-shaped value' "$TMP/out"; then
     pass "twenty glued ya29 prefixes are judged once, not as nested suffixes"
 else fail "glued ya29 prefixes judged more than once (rc=$rc)"; fi
+g_sa="ya29"".c.${pat_body:0:60}"
+g_real="ya29"".a0${pat_body:0:60}"
+seq_oauth="ya29"".${B62:10:30}"
+seq_gh="ghp""_${B62:0:36}"
+glued_live "a service-account ya29 token glued after a sequential ya29 fixture is named" s34 "$seq_oauth$g_sa" "$(g_masked "$g_sa")"
+glued_live "a service-account ya29 token after a sequential ya29 fixture and a dot is named" s35 "$seq_oauth.$g_sa" "$(g_masked "$g_sa")"
+glued_live "a service-account ya29 token glued after a sequential AIzaSy fixture is named" s36 "AIza""Sy${B62:0:33}$g_sa" "$(g_masked "$g_sa")"
+glued_live "a real ya29 token followed by a sequential GitHub fixture is named" s37 "$g_real$seq_gh" "$(g_masked "$g_real")"
+glued_live "a service-account ya29 token followed by a sequential GitHub fixture is named" s38 "$g_sa$seq_gh" "$(g_masked "$g_sa")"
+n=0
+for sep in "" '"' ' ' '=' $'\n'; do
+    n=$((n + 1))
+    glued_live "control $n: a service-account ya29 token alone or after a separator is named" "s39-$n" "${sep:+$seq_oauth$sep}$g_sa" "$(g_masked "$g_sa")"
+    glued_live "control $n: a real ya29 token alone or before a separator is named" "s40-$n" "$g_real${sep:+$sep$seq_gh}" "$(g_masked "$g_real")"
+done
 
 # 14. No suite under scripts/ holds a token-shaped literal: a value the hook
 # can page on must be built at run time (prefix + repeated char) and named in
