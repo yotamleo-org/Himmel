@@ -212,6 +212,7 @@ sed '/^mac: /d; s/^# VERDICT lane-pr77 - lane$/# VERDICT lane-pr77x - lane/' "$L
 vsign lane-pr77x "$LANE_ROOT/$VSCOPE/verdicts/lane-pr77x/lane.md" || exit 1
 rc=0; out=$(lane_trust lane-pr77x 2>&1) || rc=$?
 check "lane record control: a lane-pr qid with a non-digit suffix still has its route checked" "$rc" 2
+contains "lane record control: the suffixed qid's refusal is the route check" "$out" "judge route refused"
 
 # --- 2a. CHIEF_SESSION_NAME is the by= name; the retired console session-name variable is ignored
 ROOT2A="$tmp/root2a"; mkdir -p "$ROOT2A"
