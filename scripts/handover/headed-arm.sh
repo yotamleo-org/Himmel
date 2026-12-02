@@ -2013,7 +2013,7 @@ tab_chain_window() {
 }
 TAB_HOST=""
 tab_open_host() {
-    local hl="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.host.lock" crc=0 n=0 h end
+    local hl="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.host.lock" crc=0 n=0 h end own
     local hold="${HEADED_ARM_TAB_HOST_HOLD:-60}" polls="${HEADED_ARM_TAB_HOST_POLLS:-40}"
     local psleep="${HEADED_ARM_TAB_HOST_POLL_SLEEP:-0.25}" wait_s="${HEADED_ARM_TAB_HOST_WAIT:-15}"
     TAB_HOST=""
@@ -2035,22 +2035,27 @@ tab_open_host() {
         rm -rf "$hl"
         TAB_HOST="$h"; return 0
     fi
+    own="$(cat "$hl/acquired" 2>/dev/null)" || own=""  # swallow-ok: an unreadable stamp matches no later read, so the claim is treated as lost
     "$KONSOLE" --separate --workdir "$REPO" -p "tabtitle=HIMMEL-tabs-$HIMMEL_CONSOLE_NAME" -e sleep "$hold" >> "$LOG" 2>&1 &
     h=$!
     until "$QDBUS" "org.kde.konsole-$h" /Windows/1 > /dev/null 2>&1; do  # swallow-ok: the poll only asks whether the window is up yet; a window that never answers is logged below
         n=$((n + 1))
         if [ "$n" -ge "$polls" ]; then
-            rm -rf "$hl"
+            [ -z "$own" ] || [ "$(cat "$hl/acquired" 2>/dev/null)" != "$own" ] || rm -rf "$hl"  # swallow-ok: a claim with no readable stamp is not ours to remove
             echo "$(date +%F_%T) WARN: tab host window for $HIMMEL_CONSOLE_NAME did not come up - opening its own window" >> "$LOG"
             return 1
         fi
         sleep "$psleep"
     done
-    if ! ( umask 077; printf '%s\n' "$h" > "$TAB_WINDOW_FILE.$$" && mv -f "$TAB_WINDOW_FILE.$$" "$TAB_WINDOW_FILE" ) 2>>"$LOG"; then
-        rm -f "$TAB_WINDOW_FILE.$$"
-        echo "$(date +%F_%T) WARN: tab host window for $HIMMEL_CONSOLE_NAME not recorded - its next worker opens another host" >> "$LOG"
+    if [ -z "$own" ] || [ "$(cat "$hl/acquired" 2>/dev/null)" != "$own" ]; then  # swallow-ok: a claim with no readable stamp is not ours
+        echo "$(date +%F_%T) WARN: tab host claim for $HIMMEL_CONSOLE_NAME was taken over - host window pid=$h not recorded" >> "$LOG"
+    else
+        if ! ( umask 077; printf '%s\n' "$h" > "$TAB_WINDOW_FILE.$$" && mv -f "$TAB_WINDOW_FILE.$$" "$TAB_WINDOW_FILE" ) 2>>"$LOG"; then
+            rm -f "$TAB_WINDOW_FILE.$$"
+            echo "$(date +%F_%T) WARN: tab host window for $HIMMEL_CONSOLE_NAME not recorded - its next worker opens another host" >> "$LOG"
+        fi
+        rm -rf "$hl"
     fi
-    rm -rf "$hl"
     echo "$(date +%F_%T) tab host window pid=$h opened for $HIMMEL_CONSOLE_NAME" >> "$LOG"
     TAB_HOST="$h"
 }

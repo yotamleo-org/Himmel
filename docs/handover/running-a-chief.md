@@ -922,14 +922,16 @@ environment. Unset, every launch is unchanged.
 - The tab's process is the worker itself, so closing a worker
   (`close-wrapped-worker.sh` stops its claude process) closes only its tab. A
   crashed worker leaves only its own tab dead. The window and the other tabs
-  stay up either way, and the window closes by itself with its last worker.
+  stay up either way. The window closes by itself once its last worker and its
+  placeholder `sleep` (60 seconds) have both ended.
 - A window is reaped only with `close-wrapped-worker.sh --reap-window <pid>`,
   which refuses while anything still runs in it. A bare `kill` of a window pid
   ends every worker tab in it.
 - A worker falls back to a window of its own, never lost and never recorded,
   when the host window does not come up (`WARN: tab host window ... did not come
   up`), when another launch holds the host claim past the wait
-  (`WARN: tab host for <chief> busy`), when D-Bus fails (`WARN: tab launch`), on
+  (`WARN: tab host for <chief> busy`), when D-Bus cannot open its tab
+  (`WARN: tab launch`), on
   macOS, for chief arms, and when `HIMMEL_CONSOLE_NAME` is unset.
 - A bypass-granted launch from the bypass launch service (or its hand-started
   daemon) joins an existing host window as a tab, with the granted

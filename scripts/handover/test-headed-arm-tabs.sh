@@ -100,6 +100,7 @@ printf '%s\n' "$*" >> "$d/qdbus-record"
 [ -e "$d/qdbus-fail" ] && { echo "Error: org.freedesktop.DBus.Error.ServiceUnknown" ; exit 2; }
 if [ "$#" -eq 2 ]; then
   hp="${1#org.kde.konsole-}"
+  [ -x "$d/host-poll-hook" ] && "$d/host-poll-hook"
   [ ! -e "$d/qdbus-host-fail" ] && kill -0 "$hp" 2>/dev/null && [ -e "$d/window-env.$hp" ] && exit 0
   echo "Error: org.freedesktop.DBus.Error.ServiceUnknown"; exit 2
 fi
@@ -182,6 +183,7 @@ start_window() {
   "$d/konsole" --separate -p "tabtitle=$2" -e sleep 30 > /dev/null 2>&1 &
   p=$!
   while [ ! -e "$d/window-env.$p" ] && [ "$n" -lt 100 ]; do sleep 0.05; n=$((n+1)); done
+  [ -e "$d/window-env.$p" ] || echo "$2" >> "$tmp/fixture-failed"
   echo "$p"
 }
 start_host() {
@@ -606,9 +608,17 @@ dT14="$tmp/t14"; mk_env "$dT14"
 start_host "$dT14" "${NL}HA-tabs-chief"; : > "$dT14/qdbus-fail"
 arm "$dT14" PROJ-46-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=${NL}HB-tabs-chief; rcT14=$?
 check "T14 adopted predecessor host, newSession fails: own window, never recorded" "$rcT14 $(konsole_count "$dT14") $([ -e "$dT14/locks/tabs-${NL}HB-tabs-chief.window" ] && echo recorded || echo none)" "0 2 none"
+
+dT15="$tmp/t15"; mk_env "$dT15"; mkdir -m 0700 "$dT15/locks"
+printf '#!%s\necho 1 > %q\n' "$BASH" "$dT15/locks/tabs-CHIEF-T15.host.lock/acquired" > "$dT15/host-poll-hook"; chmod 755 "$dT15/host-poll-hook"
+arm "$dT15" PROJ-47-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T15; rcT15=$?
+check "T15a claim taken over while the host came up: the worker still tabs into its host" "$rcT15 $(konsole_count "$dT15") $(host_ok "$(window_of "$dT15" PROJ-47-N1-a)" CHIEF-T15)" "0 1 host"
+check "T15b claim taken over: no record is written and the new holder's claim is kept" "$([ -e "$dT15/locks/tabs-CHIEF-T15.window" ] && echo record || echo none) $([ -d "$dT15/locks/tabs-CHIEF-T15.host.lock" ] && echo kept || echo gone)" "none kept"
+contains "T15c claim taken over: logged" "$(cat "$dT15/log")" "WARN: tab host claim for CHIEF-T15 was taken over"
 unset HEADED_ARM_TAB_HOST_HOLD HEADED_ARM_TAB_HOST_POLLS HEADED_ARM_TAB_HOST_POLL_SLEEP HEADED_ARM_TAB_HOST_WAIT
 else
   echo "  SKIP T1-T14 host windows: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
 fi
 
+check "every stub window fixture came up" "$(cat "$tmp/fixture-failed" 2>/dev/null)" ""
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
