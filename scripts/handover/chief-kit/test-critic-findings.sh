@@ -642,7 +642,8 @@ read_row() {
   local want=$1 tpl=$2 v out rc before inv line h
   newsealroot "read-$3"; v=$(vpath spec 1); mkret spec 1 0; h=$(sha "$SPEC")
   line=${tpl//@SHA@/$h}; line=${line//@SPEC@/$SPEC}; line=${line//@UPSHA@/$(printf '%s' "$h" | tr a-f A-F)}; line=${line//@SHORT@/${h%?}}
-  { printf '%s\n' "$line"; cat "$v"; } > "$v.new" && mv "$v.new" "$v"
+  { printf '%s\n' "$line"; cat "$v"; } > "$v.new" && mv "$v.new" "$v" || return 1
+  [ "$(head -n 1 "$v")" = "$line" ] || return 1
   before=$(sha "$v"); inv=$(inventory "$R")
   out=$(bash "$SEALSH" "$v" "$SPEC" "$h" 2>&1); rc=$?
   if [ "$want" = seal ]; then
