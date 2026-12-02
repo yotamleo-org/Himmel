@@ -16,7 +16,7 @@
 #   96 chokepoint seam guard refusal
 # Seams (registered in scripts/chokepoints.json):
 #   T3_HL_REGISTRY, T3_HL_MANIFEST, T3_HL_APPROVED_SCOPE, HIMMEL_PRIMARY_ROOT.
-# Platform: POSIX bash 3.2+, jq (and node on --apply).
+# Platform: POSIX bash 3.2+, jq (and node on --apply; python3 when /proc/self/fd is absent).
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
@@ -48,7 +48,10 @@ done
 MODE="${MODE:-dry-run}"
 
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
-[ "$MODE" != "apply" ] || command -v node >/dev/null 2>&1 || die 2 "node is required for --apply"
+if [ "$MODE" = "apply" ]; then
+    command -v node >/dev/null 2>&1 || die 2 "node is required for --apply"
+    [ -d /proc/self/fd ] || command -v python3 >/dev/null 2>&1 || die 2 "python3 is required for --apply without /proc/self/fd"
+fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || die 2 "cannot resolve script directory"
 REPO_ROOT="$(cd "$HERE/../.." && pwd -P)" || die 2 "cannot resolve repo root"
@@ -62,6 +65,9 @@ MANIFEST_FILE="${T3_HL_MANIFEST:-$HERE/test-antigravity-design-manifest.sh}"
 APPROVED_SCOPE="${T3_HL_APPROVED_SCOPE:-$REPO_ROOT/scripts/lib/approved-user-scope.json}"
 
 [ -n "${HOME:-}" ] || die 2 "HOME is not set"
+case "${HOME}${T3CODE_HOME:-}${HIMMEL_PRIMARY_ROOT:-}" in
+    *[$'\001'-$'\010'$'\012'-$'\037'$'\177']*) die 2 "refusing control character in environment path" ;;
+esac
 HOME_TRIM="$HOME"
 while [ "$HOME_TRIM" != "/" ] && [ "${HOME_TRIM%/}" != "$HOME_TRIM" ]; do
     HOME_TRIM="${HOME_TRIM%/}"
@@ -264,7 +270,7 @@ pretty_path() {
 [ -f "$REGISTRY" ] && [ -r "$REGISTRY" ] || die 2 "registry not readable: $REGISTRY"
 REGISTRY_JSON="$(cat "$REGISTRY")" || die 2 "cannot read registry: $REGISTRY"
 jq -es '
-    def path: type == "string" and length > 0 and ((contains("\u0000") or contains("\r") or contains("\n")) | not);
+    def path: type == "string" and length > 0 and ((explode | any((. < 32 and . != 9) or . == 127)) | not);
     length == 1 and (.[0] |
         type == "object"
         and keys == ["harnesses", "version"]
@@ -328,22 +334,19 @@ if [ -d "$AGENTS_SKILLS" ]; then
     SKILL_COUNT="${#SHARED_SKILL_ARR[@]}"
 fi
 
+RAW_HR="$(jq -r '.harnesses[] | .id, .home, (.rulesHome // "")' <<< "$REGISTRY_JSON" && printf x)" || die 2 "cannot read harnesses"
+RAW_HR="${RAW_HR%x}"
 HR_ID=()
 HR_HOME=()
 HR_RULES=()
-hr_done=0
-while IFS= read -r -d '' hid && IFS= read -r -d '' hhome && IFS= read -r -d '' hrules; do
-    if [ "$hid" = "__END__" ]; then
-        hr_done=1
-        break
-    fi
+while IFS= read -r hid && IFS= read -r hhome && IFS= read -r hrules; do
     [ -n "$hid" ] || continue
     HR_ID+=("$hid")
     HR_HOME+=("$hhome")
     HR_RULES+=("$hrules")
-done < <(jq -j '(.harnesses[] | .id, "\u0000", .home, "\u0000", (.rulesHome // ""), "\u0000"), "__END__\u0000\u0000\u0000"' <<< "$REGISTRY_JSON")
+done <<< "${RAW_HR%$'\n'}"
 
-[ "$hr_done" -eq 1 ] && [ "${#HR_ID[@]}" -gt 0 ] || die 2 "cannot read harnesses"
+[ "${#HR_ID[@]}" -gt 0 ] || die 2 "cannot read harnesses"
 
 for idx in "${!HR_ID[@]}"; do
     hid="${HR_ID[$idx]}"
@@ -376,15 +379,12 @@ for idx in "${!HR_ID[@]}"; do
     fi
 done
 
+RAW_VP="$(jq -r '.harnesses[] | .id as $id | .skills[] | $id, .link, .target' <<< "$REGISTRY_JSON" && printf x)" || die 2 "cannot read skill pairs"
+RAW_VP="${RAW_VP%x}"
 VP_HID=()
 VP_LINK=()
 VP_TARGET=()
-vp_done=0
-while IFS= read -r -d '' phid && IFS= read -r -d '' slink && IFS= read -r -d '' starget; do
-    if [ "$phid" = "__END__" ]; then
-        vp_done=1
-        break
-    fi
+while [ -n "$RAW_VP" ] && IFS= read -r phid && IFS= read -r slink && IFS= read -r starget; do
     [ -n "$phid" ] || continue
     if is_rules_basename "$slink" || is_rules_basename "$starget"; then
         die 2 "refusing rules file link in $phid: $slink -> $starget"
@@ -408,9 +408,7 @@ while IFS= read -r -d '' phid && IFS= read -r -d '' slink && IFS= read -r -d '' 
     VP_HID+=("$phid")
     VP_LINK+=("$exp_link")
     VP_TARGET+=("$exp_target")
-done < <(jq -j '(.harnesses[] | .id as $id | .skills[] | $id, "\u0000", .link, "\u0000", .target, "\u0000"), "__END__\u0000\u0000\u0000"' <<< "$REGISTRY_JSON")
-
-[ "$vp_done" -eq 1 ] || die 2 "cannot read skill pairs"
+done <<< "${RAW_VP%$'\n'}"
 
 CHANGED=0
 CHECK_RC=0

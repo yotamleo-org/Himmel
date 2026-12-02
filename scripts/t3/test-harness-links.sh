@@ -40,7 +40,7 @@ expect_has() {
 
 CLEANBIN="$T/cleanbin"
 mkdir -p "$CLEANBIN" || exit 1
-for tool in bash sh git jq node sed awk grep sort tr wc cut head tail cat date mktemp mkdir dirname basename uname cp rm mv chmod ln readlink cksum sha256sum shasum find env id; do
+for tool in bash sh git jq node python3 sed awk grep sort tr wc cut head tail cat date mktemp mkdir dirname basename uname cp rm mv chmod ln readlink cksum sha256sum shasum find env id; do
     tp="$(command -v "$tool" 2>/dev/null || true)"
     [ -n "$tp" ] && ln -sf "$tp" "$CLEANBIN/$tool" 2>/dev/null
 done
@@ -584,7 +584,9 @@ SHIM
 chmod +x "$T/jqfailbin/jq"
 R3C_RC=0
 PATH="$T/jqfailbin" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-tab.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r3c.err" || R3C_RC=$?
+expect_eq "R3-3 shim reached pair-extraction jq call" "$(cat "$T/jqf-count")" "5"
 expect_eq "R3-3 failed jq pair extraction aborts with rc 2 instead of spoofing OK" "$R3C_RC" 2
+expect_has "R3-3 stderr names cannot read skill pairs" "cannot read skill pairs" "$(cat "$T/r3c.err")"
 
 fresh_sandbox
 cat > "$T/rc1-stderr-hl.sh" <<'SHIM'
@@ -606,6 +608,26 @@ R3G_RC=0
 PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-rules-slash.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/r3g.err" || R3G_RC=$?
 expect_eq "R3-7 trailing slash on AGENTS.md/ refused rc 2" "$R3G_RC" 2
 expect_has "R3-7 stderr names rules file" "rules file" "$(cat "$T/r3g.err")"
+
+echo "== R4 regressions: hermetic python3, pre-canonicalization newline check, unit-separator filter =="
+if command -v python3 >/dev/null 2>&1; then
+    expect_eq "R4-1 hermetic CLEANBIN includes python3 for non-procfs hosts" "$([ -x "$CLEANBIN/python3" ] && echo present || echo missing)" "present"
+fi
+
+fresh_sandbox
+mkdir -p "$T/nlhome" "$T/nlhome"$'\n'"/.gemini"
+HOME="$T/nlhome"$'\n' run_hl --apply
+expect_eq "R4-2 trailing newline in existing HOME directory refused rc 2" "$HL_RC" 2
+expect_eq "R4-2 stripped sibling HOME never written" "$([ -e "$T/nlhome/.gemini" ] && echo leaked || echo clean)" "clean"
+
+fresh_sandbox
+mkdir -p "$HOME/.cursor" "$HOME/.agents/skills"
+cat > "$T/reg-us.json" <<'JSON'
+{"version":1,"harnesses":[{"id":"grok-build","home":"~/.cursor","rulesHome":null,"skills":[{"link":"~/.cursor/bad\u001flink","target":"~/.agents/skills"}],"mcp":[]}]}
+JSON
+R4C_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-us.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r4c.err" || R4C_RC=$?
+expect_eq "R4-3 unit-separator control byte in registry path refused rc 2" "$R4C_RC" 2
 
 echo "== S-LIST and S-GATE: chokepoint seams for harness-links.sh =="
 CHOKEPOINTS="$REPO_ROOT/scripts/chokepoints.json"
