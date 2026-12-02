@@ -442,7 +442,8 @@ protected: editing it without bumping the pin trips the guard.
   re-vendor): upstream `939eb66`, `d46bbd7` (v0.9.0) and `33b51db` (v0.10.0)
   still pin `brace-expansion` 5.0.6, so the HIMMEL-2138, HIMMEL-2274 and
   HIMMEL-4085 re-vendors kept the 5.0.9 floor per the re-vendor rule below rather than taking upstream's
-  lockfile. Dependabot does NOT run
+  lockfile; `cross-spawn` 7.0.6 → 7.1.2 (dev-only transitive, Dependabot
+  PR #6541, lockfile-only, `package.json` unchanged). Dependabot does NOT run
   `check-hud-drift.sh --write`, so each such bump needs a follow-up pin re-record
   commit (`--write`, then commit `VENDORED.md` + `VENDORED.manifest`) or every
   contributor commit trips the pre-commit drift gate. `pinned_commit` /
