@@ -287,6 +287,7 @@ mkdir -p "$SD/cwd/relbin"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "cwd-codex-ran $*"' > "$SD/cwd/codex"
 cp "$SD/cwd/codex" "$SD/cwd/relbin/codex"
 chmod +x "$SD/cwd/codex" "$SD/cwd/relbin/codex"
+[ -x "$SD/cwd/codex" ] && [ -x "$SD/cwd/relbin/codex" ] || fail "the cwd codex fixtures were not created"
 OUT="$(cd "$SD/cwd" && env -u HIMMEL_CODEX_DISPATCH -u CODEX_EXEC_RAW_OK "PATH=$SHIM_DIR::$SD/real:$PATH" codex --version 2>&1)"
 RC=$?
 [ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version marker=unset" ] && pass "the shim skips an empty PATH entry" || fail "empty PATH entry resolved against the cwd (rc=$RC out=$OUT)"
@@ -309,7 +310,8 @@ mkdir -p "$SD/native-m"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "${HIMMEL_CODEX_DISPATCH-unset}"' > "$SD/native-m/claude"
 chmod +x "$SD/native-m/claude"
 LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_CODEX_DISPATCH=1 HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native-m/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
-[ "$LAUNCH_OUT" = unset ] && pass "the worker launcher clears an inherited dispatch marker" || fail "inherited HIMMEL_CODEX_DISPATCH reached the worker: $LAUNCH_OUT"
+LAUNCH_RC=$?
+[ "$LAUNCH_RC" -eq 0 ] && [ "$LAUNCH_OUT" = unset ] && pass "the worker launcher clears an inherited dispatch marker" || fail "inherited HIMMEL_CODEX_DISPATCH reached the worker or the launch failed (rc=$LAUNCH_RC): $LAUNCH_OUT"
 
 # A non-Bash tool payload with no .tool_input.command is a no-op, not a block.
 printf '{"tool_name":"Read","tool_input":{"file_path":"scripts/codex/dispatch-codex-exec.sh"}}' | bash "$HOOK" >/dev/null 2>"$ERR"
