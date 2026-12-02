@@ -2646,7 +2646,7 @@ def live_overlap_gate(ctx):
                 errs.append('worker %s: overlap_ok must be an object {"<live label>": "<ruling>"}, got %s' % (l['label'], json.dumps(ok)))
                 ok = {}
             for k, v in ok.items():
-                if not isinstance(v, str) or not v.strip() or len(v.splitlines()) != 1:
+                if not isinstance(v, str) or not v.strip() or v.splitlines() != [v]:
                     errs.append('worker %s: overlap_ok ruling for %s must be non-blank single-line text' % (l['label'], k))
                 elif k not in {r['label'] for r, _, _ in clashes}:
                     errs.append('worker %s: overlap_ok names %s, which is not a live worker its Writes overlap (a stale ruling)' % (l['label'], k))

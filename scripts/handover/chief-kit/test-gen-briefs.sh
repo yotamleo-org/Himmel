@@ -3977,9 +3977,10 @@ l9run l4 "$(l9man "$L9/l4/b" "$M1ROWS")" "$(l9w N950 9500 scripts/y/b.sh ',"over
 [ "$rc" = 0 ] && has "12249 L4: a ruled overlap is briefed with the ruling on its Overlaps line" "$L9B" "live worker N800 also writes scripts/y/b.sh (ruled: r)" || fail "12249 L4: rc=$rc $L9E"
 has "12249 L4: stdout carries the grant the launch barrier still needs" "$L9O" "holds.py grant --key HIMMEL-9500"
 
-for v in 'a:"r"' 'b:{"N800":" "}' 'c:{"N800":"r","N999":"r"}' 'd:null'; do
-    l9run "l5${v%%:*}" "$(l9man "$L9/l5${v%%:*}/b" "$M1ROWS")" "$(l9w N950 9500 scripts/y/b.sh ",\"overlap_ok\":${v#*:}")"
-    [ "$rc" = 1 ] && [ -z "$L9B" ] && has "12249 L5${v%%:*}: a bad overlap_ok ${v#*:} is refused naming the key, nothing written" "$L9E" "overlap_ok" || fail "12249 L5${v%%:*}: rc=$rc brief=${L9B:+yes} $L9E"
+for v in 'a|"r"|must be an object' 'b|{"N800":" "}|single-line' 'c|{"N800":"r","N999":"r"}|stale ruling' 'd|null|must be an object' 'e|{"N800":"r\n"}|single-line'; do
+    n="${v%%|*}"; j="${v#*|}"; why="${j#*|}"; j="${j%%|*}"
+    l9run "l5$n" "$(l9man "$L9/l5$n/b" "$M1ROWS")" "$(l9w N950 9500 scripts/y/b.sh ",\"overlap_ok\":$j")"
+    [ "$rc" = 1 ] && [ -z "$L9B" ] && has "12249 L5$n: a bad overlap_ok $j is refused ($why), nothing written" "$L9E" "$why" || fail "12249 L5$n: rc=$rc brief=${L9B:+yes} $L9E"
 done
 
 l9run l6c "$(l9man "$L9/l6c/b" "$(l9row "$D805" N805)")" "$(l9w N951 117 scripts/y/b.sh)"
