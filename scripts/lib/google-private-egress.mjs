@@ -7,6 +7,7 @@ import { evaluateOnStation, loadMatrix, stationHome } from '../guardrails/egress
 
 export const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const classifier = fileURLToPath(new URL('../handover/chief-kit/salus_marked.py', import.meta.url));
+const CLASSIFIER_TIMEOUT_MS = 10000;
 
 export function stationEgressEnv(env, baseUrl, refuse, passwdHome) {
   const home = stationHome(env, baseUrl, passwdHome);
@@ -18,7 +19,9 @@ export function admitPrivate({ corpora, provider, purpose, account, bytes, items
   const stationEnv = stationEgressEnv(env, baseUrl, refuse, passwdHome);
   const classifierEnv = { ...stationEnv };
   delete classifierEnv.CLAUDE_GLM_CONFIG_DIR;
-  const marked = spawnSync('python3', ['-I', classifier, 'salus', ...inputDirs], { env: classifierEnv, stdio: 'ignore' });
+  const marked = spawnSync('python3', ['-I', classifier, 'salus', ...inputDirs], {
+    env: classifierEnv, stdio: 'ignore', timeout: CLASSIFIER_TIMEOUT_MS, killSignal: 'SIGKILL',
+  });
   if (marked.status === 0 && !corpora.includes('salus')) refuse('egress: marked input requires --corpus salus');
   if (marked.status !== 0 && marked.status !== 10) refuse('egress: marked-input classifier failed');
   if (purpose !== 'inference') refuse('egress: Gemini senders require purpose inference');
@@ -46,7 +49,9 @@ export function admitPrivate({ corpora, provider, purpose, account, bytes, items
     const file = join(stationEnv.HOME, '.himmel', 'google-private-egress.jsonl');
     const fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
     try {
-      if (!fstatSync(fd).isFile()) throw new Error('audit ledger is not a regular file');
+      const st = fstatSync(fd);
+      if (!st.isFile()) throw new Error('audit ledger is not a regular file');
+      if ((st.mode & 0o077) !== 0 || st.uid !== process.getuid()) throw new Error('audit ledger is open to other users');
       appendFileSync(fd, `${JSON.stringify(entry)}\n`);
     } finally {
       closeSync(fd);

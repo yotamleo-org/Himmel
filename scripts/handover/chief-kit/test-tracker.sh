@@ -2013,5 +2013,114 @@ print('PASS shared T1 ownership and status fixtures')
 PYTEST
 then pass 'T1 shared responsibility and status parity'; else fail 'T1 shared responsibility and status parity'; fi
 
+QF="$HERE/fixtures/queue-lines"
+TAB=$'\t'
+qm="$W/q-mirror"; mkdir -p "$qm"; cp "$QF"/mirror/HIMMEL/*.md "$qm/"
+for k in 108 102; do sed 's/^labels: \[\(.*\)\]$/labels: [\1, "operator-decision"]/; s/^labels: \[, /labels: [/' "$QF/mirror/HIMMEL/HIMMEL-$k.md" > "$qm/HIMMEL-$k.md"; done
+printf '%s\n' 'priority: 110, 109 | 106, 101 | rest of v9 | 9999' > "$W/q-plan.md"
+printf '[]\n' > "$W/q-prs.json"
+qrender() {
+    local out="$1"; shift
+    python3 "$HERE/tracker.py" --version v9 --repo example-org/example-repo --mirror-dir "$qm" --priority-file "$W/q-plan.md" \
+        --prs-file "$W/q-prs.json" --out "$out" "$@" >/dev/null 2>&1
+    local rc=$?
+    { [ "$rc" -eq 0 ] && [ -s "$out" ] && grep -qE '^[0-9a-f]{16}$' "$out.vfp"; } || fail "tracker.py did not render $out (rc=$rc)"
+    return "$rc"
+}
+qorder() {
+    python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"<section class=\"col\" data-col=\"%s\">(.*?)</section>" % re.escape(sys.argv[2]), html, re.S)
+print(",".join(re.findall(r"data-key=\"(HIMMEL-\d+)\"", m.group(1)) if m else []))' "$1" "$2"
+}
+qwait() { python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"data-section=\"waiting\".*?</section>", html, re.S)
+print(",".join(re.findall(r"(HIMMEL-\d+)</", m.group(0)) if m else []))' "$1"; }
+qtriples() {
+    python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+rows = re.findall(r"data-key=\"(HIMMEL-\d+)\".*?<span class=\"qn\">#(\d+) · ([^<]*)</span>", html)
+for k, n, p in sorted(rows, key=lambda r: int(r[1])):
+    print("%s\t%s\t%s" % (n, k, p))' "$1"
+}
+qvariant() { sed "$2" "$QF/expected.txt" > "$W/$1.queue"; }
+qvfp() { qrender "$W/qv-$1.html" --queue-file "$2" && cat "$W/qv-$1.html.vfp" 2>/dev/null; }
+q_todo='HIMMEL-103,HIMMEL-104,HIMMEL-101,HIMMEL-102,HIMMEL-106,HIMMEL-108,HIMMEL-107,HIMMEL-109,HIMMEL-110,HIMMEL-111,HIMMEL-112'
+qrender "$W/q1.html" --queue-file "$QF/expected.txt"
+equals 'R1 RED: the To Do column runs in queue order, the Epic and the Sub-task after' "$(qorder "$W/q1.html" 'To Do')" "$q_todo"
+equals 'R1: the In Progress column holds its numbered card' "$(qorder "$W/q1.html" 'In Progress')" 'HIMMEL-105'
+equals 'R1: Waiting on you runs in queue order' "$(qwait "$W/q1.html")" 'HIMMEL-102,HIMMEL-108'
+mkdir -p "$W/q-bucket"
+printf '%s\n' '{"op":"add","id":"o1","actor":"operator","key":"HIMMEL-103","kind":"proof","text":"q owed proof"}' \
+    '{"op":"add","id":"o2","actor":"operator","kind":"proof","text":"q keyless owed"}' > "$W/q-bucket/owed.jsonl"
+qrender "$W/q1-owed.html" --queue-file "$QF/expected.txt" --owed-dir "$W/q-bucket"
+equals 'R1: an owed row joins Waiting on you in queue order' "$(qwait "$W/q1-owed.html")" "$KP-103,$KP-102,$KP-108"
+equals 'R1: a keyless owed row sorts after every keyed row' "$(python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"<ol class=\"needs-you\">(.*?)</ol>", html, re.S)
+print(re.findall(r"<li", m.group(1)).__len__(), "keyless last" if m and m.group(1).rstrip().endswith("</li>") and "q keyless owed" in m.group(1).split("<li")[-1] else "keyless not last")' "$W/q1-owed.html")" '4 keyless last'
+equals 'R1: every (n, key, priority) on the page equals the queue lines' "$(qtriples "$W/q1.html")" "$(grep "^# queue${TAB}" "$QF/expected.txt" | cut -f2-4)"
+contains 'R1: a numbered card shows its number and priority' "$(grep -F "data-key=\"$KP-104\"" "$W/q1.html")" '<span class="qn">#2 · Highest</span>'
+contains 'R1: the plan group stays as a label, not an order' "$(grep -F "data-key=\"$KP-110\"" "$W/q1.html")" '<span class="grp">plan: '
+contains 'R1: the page names the doc the order came from' "$(cat "$W/q1.html")" 'queue: order of chief-doc'
+qvariant other 's/doc=chief-doc/doc=other-chief/'
+qrender "$W/q1o.html" --queue-file "$W/other.queue"
+contains 'R1: another chief doc names itself' "$(cat "$W/q1o.html")" 'queue: order of other-chief'
+qvariant markup 's/doc=chief-doc/doc=<i>x<\/i>/'
+qrender "$W/q1m.html" --queue-file "$W/markup.queue"
+contains 'R1: a doc stem is escaped on the page' "$(cat "$W/q1m.html")" 'queue: order of &lt;i&gt;x&lt;/i&gt;'
+qrender "$W/q1r.html" --queue-unavailable '<b>r</b>'
+contains 'R3: an unavailable reason is escaped on the page' "$(cat "$W/q1r.html")" 'queue unavailable — &lt;b&gt;r&lt;/b&gt;'
+contains 'R2: a ticket with no Jira priority reads no priority' "$(grep -F "data-key=\"$KP-109\"" "$W/q1.html")" '<span class="qn">#9 · no priority</span>'
+qrender "$W/q3-none.html"
+q_plain="$(qorder "$W/q3-none.html" 'To Do')"
+r3() {
+    contains "R3: $1 says the queue is unavailable" "$(cat "$W/$2")" "queue unavailable — $3"
+    not_contains "R3: $1 numbers no card" "$(cat "$W/$2")" 'class="qn"'
+    equals "R3: $1 keeps today's order" "$(qorder "$W/$2" 'To Do')" "$q_plain"
+}
+r3 'no --queue-file' q3-none.html 'no queue file'
+if [ "$q_plain" != "$q_todo" ]; then pass 'R3 control: the plan order differs from the queue order'; else fail 'R3 control: the plan order differs from the queue order'; fi
+qrender "$W/q3-rf.html" --queue-unavailable read-failed
+r3 'a failed read' q3-rf.html 'read-failed'
+printf '# gh-stall GH-STALL main graphql next-dispatchable stall 2026-12-02T00:00:00Z\n' > "$W/stall.queue"
+qrender "$W/q3-p.html" --queue-file "$W/stall.queue"
+r3 'a paused read' q3-p.html 'paused'
+qvariant v8 "s/^# queue-head${TAB}v9${TAB}/# queue-head${TAB}v8${TAB}/"
+qrender "$W/q3-v8.html" --queue-file "$W/v8.queue"
+r3 'another version' q3-v8.html 'queue is for v8'
+qvariant short "\$d"
+qrender "$W/q3-s.html" --queue-file "$W/short.queue"
+r3 'nine lines under a head of 10' q3-s.html 'incomplete'
+qvariant dup "s/${TAB}HIMMEL-110${TAB}/${TAB}HIMMEL-109${TAB}/"
+qrender "$W/q3-d.html" --queue-file "$W/dup.queue"
+r3 'a duplicate key' q3-d.html 'incomplete'
+qvariant gap "s/^# queue${TAB}10${TAB}/# queue${TAB}11${TAB}/"
+qrender "$W/q3-g.html" --queue-file "$W/gap.queue"
+r3 'an n gap' q3-g.html 'incomplete'
+: > "$W/empty.queue"
+qrender "$W/q3-e.html" --queue-file "$W/empty.queue"
+r3 'a file with no head' q3-e.html 'no head'
+printf '# queue-head\tv9\t0\tdoc=chief-doc\tpline=none\towners=known\n' > "$W/zero.queue"
+qrender "$W/q3-z.html" --queue-file "$W/zero.queue"
+not_contains 'R3: a head with N 0 is valid' "$(cat "$W/q3-z.html")" 'queue unavailable'
+vfp0="$(qvfp base "$QF/expected.txt")"
+equals 'R4 control: the base render wrote a 16-hex .vfp' "$(printf '%s' "$vfp0" | grep -cE '^[0-9a-f]{16}$')" 1
+qvariant prio "s/${TAB}HIMMEL-104${TAB}Highest${TAB}/${TAB}HIMMEL-104${TAB}Low${TAB}/"
+awk -F '\t' -v OFS='\t' 'NR == 2 { held = $0; next } NR == 3 { $2 = 1; print; split(held, f, "\t"); f[2] = 2; print f[1], f[2], f[3], f[4], f[5], f[6]; next } { print }' "$QF/expected.txt" > "$W/swap.queue"
+qrender "$W/q4-swap.html" --queue-file "$W/swap.queue"
+equals 'R4 control: the swapped queue is valid and runs in its new order' "$(qorder "$W/q4-swap.html" 'To Do' | cut -d, -f1-2)" "$KP-104,$KP-103"
+qvariant pline 's/pline=59e73a8a/pline=00000000/'
+qvariant title "s/${TAB}q highest\$/${TAB}q highest renamed/"
+for v in prio swap pline other; do
+    r4_got="$(qvfp "$v" "$W/$v.queue")"
+    if printf '%s' "$r4_got" | grep -qE '^[0-9a-f]{16}$' && [ "$r4_got" != "$vfp0" ]; then pass "R4: a changed $v moves .vfp"; else fail "R4: a changed $v moves .vfp (got '$r4_got')"; fi
+done
+equals 'R4: a queue line title alone leaves .vfp' "$(qvfp title "$W/title.queue")" "$vfp0"
+sed "s/owners=known/owners=unknown/; s/${TAB}incoming${TAB}/${TAB}owner-unknown${TAB}/" "$QF/expected.txt" > "$W/prod.queue"
+qrender "$W/q5.html" --queue-file "$W/prod.queue"
+equals 'R5: the production head (owners=unknown) numbers every card as R1 does' "$(qtriples "$W/q5.html")" "$(qtriples "$W/q1.html")"
+
 printf '%s\n' "$fails failure(s)"
 [ "$fails" -eq 0 ]

@@ -277,6 +277,23 @@ run_shim CODEX_EXEC_RAW_OK=1 codex exec go on
 [ "$RC" -eq 0 ] && pass "CODEX_EXEC_RAW_OK=1 bypasses the shim" || fail "bypass ignored by the shim (rc=$RC)"
 run_shim bash "$SD/rogue.sh"
 [ "$RC" -ne 0 ] && case "$OUT" in *refused*) true ;; *) false ;; esac && pass "a script-file codex exec exits non-zero with the refusal text" || fail "script-file run not refused at exec (rc=$RC out=$OUT)"
+run_shim HIMMEL_CODEX_DISPATCH=1 CODEX_BIN="$SHIM_DIR/codex" codex exec go on
+[ "$RC" -eq 2 ] && case "$OUT" in *real-codex-ran*) false ;; *) true ;; esac && pass "a marked run whose CODEX_BIN is a shim link is refused" || fail "CODEX_BIN shim link passed a run (rc=$RC out=$OUT)"
+run_shim HIMMEL_CODEX_DISPATCH=1 CODEX_BIN="$SCRIPT_DIR/../codex/codex-exec-shim.sh" codex exec go on
+[ "$RC" -eq 2 ] && case "$OUT" in *real-codex-ran*) false ;; *) true ;; esac && pass "a marked run whose CODEX_BIN is the shim script is refused" || fail "CODEX_BIN shim script passed a run (rc=$RC out=$OUT)"
+run_shim HIMMEL_CODEX_DISPATCH=1 CODEX_BIN=codex codex exec go on
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran exec go on marker=unset" ] && pass "a bare CODEX_BIN name still routes a marked run" || fail "bare CODEX_BIN refused (rc=$RC out=$OUT)"
+mkdir -p "$SD/cwd/relbin"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "cwd-codex-ran $*"' > "$SD/cwd/codex"
+cp "$SD/cwd/codex" "$SD/cwd/relbin/codex"
+chmod +x "$SD/cwd/codex" "$SD/cwd/relbin/codex"
+[ -x "$SD/cwd/codex" ] && [ -x "$SD/cwd/relbin/codex" ] || fail "the cwd codex fixtures were not created"
+OUT="$(cd "$SD/cwd" && env -u HIMMEL_CODEX_DISPATCH -u CODEX_EXEC_RAW_OK "PATH=$SHIM_DIR::$SD/real:$PATH" codex --version 2>&1)"
+RC=$?
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version marker=unset" ] && pass "the shim skips an empty PATH entry" || fail "empty PATH entry resolved against the cwd (rc=$RC out=$OUT)"
+OUT="$(cd "$SD/cwd" && env -u HIMMEL_CODEX_DISPATCH -u CODEX_EXEC_RAW_OK "PATH=$SHIM_DIR:relbin:$SD/real:$PATH" codex --version 2>&1)"
+RC=$?
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version marker=unset" ] && pass "the shim skips a relative PATH entry" || fail "relative PATH entry resolved against the cwd (rc=$RC out=$OUT)"
 
 mkdir -p "$SD/native"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "$PATH"' > "$SD/native/claude"
@@ -289,6 +306,12 @@ case "$LAUNCH_FIRST" in "$SD/shimroot/codex-shim-"*) [ -L "$LAUNCH_FIRST/codex" 
 LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/lane/claude-codex" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
 LAUNCH_RC=$?
 [ "$LAUNCH_RC" -eq 0 ] && [ "$LAUNCH_OUT" = "$PATH" ] && pass "a lane launcher keeps its PATH" || fail "lane launcher PATH changed or failed (rc=$LAUNCH_RC): $LAUNCH_OUT"
+mkdir -p "$SD/native-m"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "${HIMMEL_CODEX_DISPATCH-unset}"' > "$SD/native-m/claude"
+chmod +x "$SD/native-m/claude"
+LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_CODEX_DISPATCH=1 HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native-m/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+LAUNCH_RC=$?
+[ "$LAUNCH_RC" -eq 0 ] && [ "$LAUNCH_OUT" = unset ] && pass "the worker launcher clears an inherited dispatch marker" || fail "inherited HIMMEL_CODEX_DISPATCH reached the worker or the launch failed (rc=$LAUNCH_RC): $LAUNCH_OUT"
 
 # A non-Bash tool payload with no .tool_input.command is a no-op, not a block.
 printf '{"tool_name":"Read","tool_input":{"file_path":"scripts/codex/dispatch-codex-exec.sh"}}' | bash "$HOOK" >/dev/null 2>"$ERR"

@@ -6,7 +6,7 @@
 # This reads the fleet manifest, the worker docs' Results tails, the open PRs, the CI runs cache, the
 # verdicts, the Jira mirror (through the dispatcher's dispositions) and owed.jsonl, and prints
 #   DUTY <kind> <id> :: <why> :: next: <command>
-# for each of twelve kinds:
+# for each of thirteen kinds:
 #   go-owed        a standing READY (no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED after
 #                  it) at the PR's current head, with no GO file
 #   merge-owed     the GO file exists (10 min old or more), the PR is open at that head, and the
@@ -15,8 +15,13 @@
 #   ci-masked      an open non-draft same-repo PR to main whose newest CI run at its head is cancelled
 #                  or failed while an older CI run at that head succeeded
 #   judge-owed     a standing READY at a head with no verdict, where the PR has a verdict at another
-#                  head and delta-class.sh says the push needs a judge (judge-running once its spec
-#                  was dispatched within 60 min)
+#                  head and delta-class.sh says the push needs a judge
+#   judge-stale    a standing READY at the PR's head, with no GO file, while a judge-pending marker
+#                  for that PR and head (gen-judge-brief.py --dispatch-json writes it, go-gate.sh's
+#                  go_judge_pending reads it in the GO scope dir) has had no verdict for
+#                  GO_JUDGE_PENDING_STALE_SECS (60 min) or more; auto-go refuses that head until the
+#                  verdict lands. A younger open marker prints judge-running instead, which never
+#                  wakes; either replaces judge-owed and go-owed for that PR
 #   dispatch-owed  an operator-directed To Do ticket the dispatcher lists LOCAL, CLOUD, DESIGN or SERIES
 #   owed-stale     an owed.jsonl row open for OWED_STALE_SECS (default 14400) or more
 #   stalled-pr     an open, non-draft PR whose head sha and whose owner's last Results bullet have both been
@@ -48,7 +53,9 @@
 #                  prints only these rows from that notes output (chief.sh next refuses on one)
 # A clean fleet prints nothing and exits 0. An input that cannot be read prints one
 #   DUTY? <source> unread
-# line and the kinds that depend on it are left out: an unread input never adds an item.
+# line and the kinds that depend on it are left out: an unread input never adds an item. The one
+# exception: judge-pending markers that cannot be read print `DUTY? judge-pending unread` once, and
+# the PR still lists the judge-owed or go-owed it would list without them.
 #
 # Two acts are done here, both reserved in a file before they happen so a kill never repeats one:
 #   DUTY-RAN ci-masked <pr>@<head7> rerun <run id> rc=<rc>
@@ -341,6 +348,7 @@ verdict_heads() {
 
 judge_prs=""
 legitems=""
+jp_scope_read=0 jp_scope="" jp_unread=0
 while IFS=$'\t' read -r label ldoc lane; do
     [ -n "$label" ] || continue
     { [ -f "$ldoc" ] && [ -r "$ldoc" ]; } || { add "DUTY? worker $label unread"; continue; }
@@ -365,6 +373,27 @@ while IFS=$'\t' read -r label ldoc lane; do
         continue
     fi
     [ -n "$go_root" ] || continue
+    if [ "$jp_scope_read" = 0 ]; then
+        jp_scope_read=1
+        jp_scope=$(go_verdict_scope "$REPO" "") || jp_scope=""
+    fi
+    jp_rc=0; jp=""
+    if [ -n "$jp_scope" ]; then
+        jp=$(go_judge_pending "$go_root/$jp_scope" "$pr" "$head" "$now") || jp_rc=$?
+    else
+        jp_rc=2
+    fi
+    if [ "$jp_rc" -ne 0 ]; then
+        [ "$jp_unread" = 1 ] || { jp_unread=1; unread "judge-pending"; }
+    elif [ -n "$jp" ]; then
+        read -r jpq _ jpage jpspec <<< "$(printf '%s\n' "$jp" | sort -k3,3nr | head -n 1)"
+        if [ "$jpage" -lt "$GO_JUDGE_PENDING_STALE_SECS" ]; then
+            legitems="$legitems$(printf 'DUTY judge-running %s :: judge %s was dispatched %sm ago :: next: wait for its verdict at this head' "$id" "$jpq" "$((jpage / 60))")"$'\n'
+        else
+            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; auto-go refuses this head until it has one :: next: read the judge'"'"'s return, then re-dispatch it with python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call, or give the GO by hand with verdict-go.sh or go.sh' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$(q "$kit")" "$(q "$jpspec")")"$'\n'
+        fi
+        continue
+    fi
     vh=$(verdict_heads "$pr")
     if [ -n "$vh" ] && ! printf '%s\n' "$vh" | awk -v h="$head" '$2 == h { f = 1 } END { exit !f }'; then
         newest=$(printf '%s\n' "$vh" | while read -r q h f; do printf '%s %s %s %s\n' "$(stat -c %Y "$f" 2>/dev/null || echo 0)" "$q" "$h" "$f"; done | sort -rn | head -n 1)  # gnu-ok: Linux-only kit; swallow-ok: an unreadable record sorts last
@@ -399,13 +428,6 @@ while IFS=$'\t' read -r label ldoc lane; do
                 branch=$(pr_field "$pr" 2)
                 tkt=$(printf '%s' "$branch" | sed -nE 's/.*[a-z]+-([0-9]+).*/\1/p' | head -n 1)
                 tkt_key=""; [ -z "$tkt" ] || tkt_key="HIMMEL-$tkt"
-                if [ -s "$spec.dispatched" ] || [ -e "$spec.dispatched" ]; then
-                    dm=$(stat -c %Y "$spec.dispatched" 2>/dev/null || echo 0)  # gnu-ok: Linux-only kit; swallow-ok: an unreadable receipt reads as old, so the judge is owed again
-                    if [ $(( $(date +%s) - dm )) -lt 3600 ]; then
-                        legitems="$legitems$(printf 'DUTY judge-running %s :: a judge for this head was dispatched within 60 min :: next: wait for its verdict at this head' "$id")"$'\n'
-                        continue
-                    fi
-                fi
                 if [ ! -e "$spec" ] && [ -n "$tkt_key" ]; then
                     mkdir -p "$spec_dir" 2>/dev/null || true
                     ( flock -w 5 9 || exit 1  # prim-ok: Linux-only kit, flock serialises the qid pick and spec write
@@ -439,7 +461,7 @@ while IFS=$'\t' read -r label ldoc lane; do
                     ) 9> "$state/chief-duty-qids.lock" 2>/dev/null || true
                 fi
                 if [ -s "$spec" ]; then
-                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta :: next: touch %s.dispatched, then python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call with its output' "$id" "$jq_q" "$(short "$jh")" "$cls" "$(q "$spec")" "$(q "$kit")" "$(q "$spec")")"$'\n'
+                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta :: next: python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call with its output' "$id" "$jq_q" "$(short "$jh")" "$cls" "$(q "$kit")" "$(q "$spec")")"$'\n'
                 else
                     legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta (no spec: the branch names no ticket) :: next: write a judge spec by hand for PR %s' "$id" "$jq_q" "$(short "$jh")" "$cls" "$pr")"$'\n'
                 fi

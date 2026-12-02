@@ -72,6 +72,8 @@ prep() {
     se="$(cat "$WORK/stderr")"
 }
 
+case "$HANDOVER_DIR" in "$WORK"/*) pass "sandbox: the handover root the generator gets lies under this suite's work dir" ;;
+    *) fail "sandbox: HANDOVER_DIR $HANDOVER_DIR escapes $WORK; a dispatch would mark the real bucket"; exit 1 ;; esac
 prep 6501 "$H1"
 eq "block: rc 0" "$rc" 0
 has "block: the class" "$so" "class: first"
@@ -153,6 +155,25 @@ eq "short head: one reason line" "$(printf '%s\n' "$se" | grep -c '^')" 1
 
 eq "desk-runs.jsonl and judge-requests.jsonl are byte-for-byte unchanged" "$(cksum "$B/judge-desk/desk-runs.jsonl" "$B/judge-desk/judge-requests.jsonl")" "$sum_before"
 eq "nothing was added under the bucket" "$(find "$B" | LC_ALL=C sort)" "$files_before"
+
+GS="$HANDOVER_DIR/$(bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1" ""' _ "$REPO_ROOT")"
+eq "marker: each prepared PR head holds exactly its one judge-pending marker in the GO scope dir" \
+    "$(ls -A "$GS/judge-pending" 2>&1)" "6501.$H1.j6501a
+6524.$himmel_head.j6524a"
+rm -rf "$GS/judge-pending"; cp "$B/chief.fleet.json" "$DOC" "$B/other.md" "$GS/"
+gs_before="$(find "$GS" | LC_ALL=C sort)"
+B="$GS" prep 6501 "$H1"
+eq "station layout: --bucket is the GO scope dir, rc 0" "$rc" 0
+eq "station layout: exactly the one marker is added under the bucket" \
+    "$(find "$GS" | LC_ALL=C sort | LC_ALL=C comm -13 <(printf '%s\n' "$gs_before") -)" "$GS/judge-pending
+$GS/judge-pending/6501.$H1.j6501a"
+rm -rf "$GS/judge-pending"; mkdir -p "$WORK/elsewhere"; ln -s "$WORK/elsewhere" "$GS/judge-pending"
+B="$GS" prep 6501 "$H1"
+if [ "$rc" != 0 ]; then pass "marker refused: non-zero"; else fail "marker refused: rc 0"; fi
+has "marker refused: the reason is the generator's" "$se" "never hand-build the judge call"
+eq "marker refused: one reason line" "$(printf '%s\n' "$se" | grep -c '^')" 1
+eq "marker refused: nothing on stdout" "$so" ""
+rm -f "$GS/judge-pending"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

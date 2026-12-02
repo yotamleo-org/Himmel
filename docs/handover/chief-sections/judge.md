@@ -193,8 +193,13 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `opus`, `sonnet` (finding delta) or `fable`; Fable needs an `escalation_reason` in the spec
   that passes `scripts/guardrails/agent-model-policy.json` and is rendered as the
   `ESCALATION:` line, Haiku is refused, and any other id is refused rather than guessed.
-  Dispatch mode writes nothing (no bucket document, queue lock or RESUME file), so a rerun for
-  the same qid is safe. The prompt carries a fresh RETASK nonce with the direct-parent rule and
+  Dispatch mode writes no bucket document, queue lock or RESUME file, so a rerun for the same
+  qid is safe; for a spec with `pr` and `head` (and without `--no-persist`) it writes one file,
+  the judge's pending marker `judge-pending/<pr>.<head>.<qid>` in the GO scope dir, before it
+  prints the object, and a rerun re-marks the head, which holds it until the rerun's own
+  verdict. When the marker cannot be written it prints nothing and exits 1. A pending judge
+  holds the automatic GO at its head (`ESCALATE auto-go 5 judge-pending`); its verdict at that
+  head clears it, and one still open at 60 min is `DUTY judge-stale`. The prompt carries a fresh RETASK nonce with the direct-parent rule and
   a distinct `JUDGE-BRIEF: <nonce>` line: declared generator provenance, not proof the generator
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes

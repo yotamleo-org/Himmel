@@ -269,6 +269,7 @@ PORTABLE_FILES=(
   scripts/worktree.sh
   scripts/clean.sh
   scripts/_new-worktree.sh
+  scripts/lib/station-env.sh
   scripts/lib/seed-worktree-local.sh
   scripts/handover/resume.sh
   scripts/handover/resume-context.sh
@@ -822,18 +823,19 @@ wire_himmel_repo_core() {
 wire_luna_vault_path() {
   local dest="$1" settings
   if [[ "$SCOPE" == "project" ]]; then
-    settings="$TARGET/.claude/settings.json"
-  else
-    settings="$HOME/.claude/settings.json"
+    settings="$TARGET/.claude/settings.local.json"
+    echo "  env.LUNA_VAULT_PATH: not written at project scope; station-env copies it from himmel.conf (to record this vault there: himmelctl config set luna.vaultPath $(printf '%q' "$dest"))"
+    bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionend "$settings" "$HIMMEL_ROOT" "$DRY_RUN" \
+      || echo "  WARNING: the SessionEnd hook was not wired into $settings; re-run adopt" >&2
+    move_sessionend_to_local || echo "  WARNING: the SessionEnd hook was not moved to the local file; re-run adopt" >&2
+    return
   fi
+  settings="$HOME/.claude/settings.json"
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: wire env.LUNA_VAULT_PATH and the SessionEnd hook → $settings (vault: $dest)"
     return
   fi
   bash "$HIMMEL_ROOT/scripts/lib/wire-luna-vault.sh" "$settings" "$dest"
-  if [[ "$SCOPE" == "project" ]]; then
-    move_sessionend_to_local || echo "  WARNING: the SessionEnd hook was not moved to the local file; re-run adopt" >&2
-  fi
 }
 
 # env.HANDOVER_DIR — seed the handover state root at the scaffolded luna vault.
@@ -856,10 +858,10 @@ wire_handover_dir_luna() {
   fi
   hdir="$dest/handovers"
   if [[ "$SCOPE" == "project" ]]; then
-    settings="$TARGET/.claude/settings.json"
-  else
-    settings="$HOME/.claude/settings.json"
+    echo "  env.HANDOVER_DIR: not written at project scope (station-env copies it from himmel.conf)"
+    return
   fi
+  settings="$HOME/.claude/settings.json"
   # PRESERVE an operator-selected HANDOVER_DIR: a
   # routine re-adopt must reproduce state, never silently reset it.
   # /handover-setup is documented as "the only place the state-root location
@@ -892,13 +894,7 @@ wire_handover_dir_luna() {
       return
     fi
   done
-  # set-handover-dir.sh writes the .env of the repo it runs in: the project's
-  # own for a project install, the himmel clone's for a user-scope install.
-  if [[ "$SCOPE" == "project" ]]; then
-    envfile="$TARGET/.env"
-  else
-    envfile="$HIMMEL_ROOT/.env"
-  fi
+  envfile="$HIMMEL_ROOT/.env"
   if [[ -f "$envfile" ]] && grep -qE '^[[:space:]]*HANDOVER_DIR=' "$envfile"; then
     echo "  HANDOVER_DIR already set in $envfile (via /handover-setup) — leaving it, not wiring env.HANDOVER_DIR into $settings"
     return
@@ -1788,6 +1784,49 @@ strip_mcp_json_graphify() {
   fi
 }
 
+station_env_step() {
+  local shared="$TARGET/.claude/settings.json" local_f="$TARGET/.claude/settings.local.json" key val tmp base
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: copy the himmel.conf station keys into $local_f, then strip them from $shared"
+    return 0
+  fi
+  local except=()
+  if [[ "$HANDOVER_MODE" == "inline" ]] || { [[ -f "$TARGET/.env" ]] && grep -qE '^[[:space:]]*HANDOVER_DIR=' "$TARGET/.env"; }; then
+    except=(--except HANDOVER_DIR)
+  fi
+  bash "$HIMMEL_ROOT/scripts/lib/station-env.sh" write ${except[@]+"${except[@]}"} "$local_f" || return 1
+  [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  [[ -s "$shared" ]] || return 0
+  for key in $(bash "$HIMMEL_ROOT/scripts/lib/station-env.sh" keys); do
+    jq -e --arg k "$key" '(.env | type) == "object" and (.env | has($k))' "$shared" >/dev/null 2>&1 || continue
+    val=$(jq -r --arg k "$key" '.env[$k] // empty | strings' "$shared") || return 1
+    if [[ -n "$val" ]] && [[ " ${except[*]+${except[*]}} " != *" $key "* ]] \
+      && ! jq -e --arg k "$key" '(.env | type) == "object" and (.env | has($k))' "$local_f" >/dev/null 2>&1; then
+      tmp=$(mktemp "$local_f.stationenv.XXXXXX") || return 1
+      if [[ -f "$local_f" ]]; then cp -p "$local_f" "$tmp" || { rm -f "$tmp"; return 1; }; fi
+      base='{}'
+      if [[ -s "$local_f" ]]; then base=$(jq -ce 'select(type == "object")' "$local_f") || { rm -f "$tmp"; return 1; }; fi
+      jq -n --argjson b "$base" --arg k "$key" --arg v "$val" '$b | .env[$k] = $v' > "$tmp" || { rm -f "$tmp"; return 1; }
+      if [[ "$( { [[ -s "$local_f" ]] && jq -cS . "$local_f"; } || echo '{}')" != "$(printf '%s' "$base" | jq -cS .)" ]]; then
+        rm -f "$tmp"
+        echo "  WARNING: $local_f changed while moving env.$key -- re-run adopt" >&2
+        return 1
+      fi
+      # prim-ok: the temp is a cp -p copy of the target in the same directory, so the rename is atomic and keeps its mode
+      if ! mv "$tmp" "$local_f"; then
+        rm -f "$tmp"
+        return 1
+      fi
+      echo "  moved env.$key from $shared to $local_f (himmel.conf does not set it)"
+    fi
+    case "$key" in
+      HIMMEL_REPO) bash "$HIMMEL_ROOT/scripts/lib/unwire-himmel-repo.sh" "$shared" ;;
+      LUNA_VAULT_PATH) bash "$HIMMEL_ROOT/scripts/lib/unwire-luna-vault.sh" "$shared" ;;
+      HANDOVER_DIR) bash "$HIMMEL_ROOT/scripts/lib/unwire-handover-dir.sh" "$shared" ;;
+    esac || return 1
+  done
+}
+
 GIVEN_ITEMS=()
 
 record_given_project() {
@@ -1957,6 +1996,9 @@ case "$PROFILE" in
   luna) if [[ $LUNA_TARGET_SET -eq 1 ]]; then do_luna "$LUNA_TARGET"; else do_luna "$TARGET"; fi ;;
   all)  do_core; do_luna "$LUNA_TARGET" ;;
 esac
-[[ "$SCOPE" != project ]] || reseed_worktrees
+if [[ "$SCOPE" == project ]]; then
+  station_env_step || echo "  WARNING: the station keys were not copied from himmel.conf; re-run adopt" >&2
+  reseed_worktrees
+fi
 copy_refused_exit
 echo "──── Done ────"

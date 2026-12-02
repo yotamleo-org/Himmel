@@ -17,7 +17,12 @@
 # Usage — source this file, then:
 #   load_dotenv [KEY ...]
 #   load_dotenv --root <dir> [KEY ...]
+#   load_dotenv --no-env [--root <dir>] [KEY ...]
 # With no keys, does nothing: every consumer must name its allowlist.
+#
+# `--no-env`: the config layers alone. Each named key is unset first, so
+# neither the process env nor .env answers for it, and a key no layer sets
+# stays unset.
 #
 # The .env path is resolved like the Jira CLI: the parent of
 # `git rev-parse --git-common-dir`, so from inside a git worktree it still
@@ -136,6 +141,12 @@ load_dotenv() {
     # has run, even one the process env set, so this reader agrees with
     # load_policy; tightening can only make the value stricter.
     local _ldp_key _ldp_pol=() _ldp_first=1
+    if [ "${1:-}" = "--no-env" ]; then
+        shift
+        [ "${1:-}" != "--root" ] || shift 2
+        _load_dotenv_conf_only "$@"
+        return 0
+    fi
     [ "${1:-}" = "--root" ] && _ldp_first=3
     for _ldp_key in "${@:$_ldp_first}"; do
         if [ "$(_himmel_key_class "$_ldp_key")" = policy ]; then
@@ -147,6 +158,28 @@ load_dotenv() {
         _himmel_project_tighten "${_ldp_pol[@]}" || true
     fi
     return 0
+}
+
+_load_dotenv_conf_only() {
+    local _lc_key _lc_line _lc_found _lc_pol=()
+    [ "$#" -gt 0 ] || return 0
+    for _lc_key in "$@"; do
+        unset "$_lc_key" 2>/dev/null || true
+        [ "$(_himmel_key_class "$_lc_key")" != policy ] || _lc_pol[${#_lc_pol[@]}]="$_lc_key"
+    done
+    if ! _lc_found=$(_himmel_config_layers "$@"); then
+        printf 'himmel: ~/.himmel/config.json is unreadable; its policy keys stay unset\n' >&2
+    fi
+    while IFS= read -r _lc_line; do
+        [ -n "$_lc_line" ] || continue
+        # shellcheck disable=SC2163 # exports the KEY=value the line holds
+        export "$_lc_line"
+    done <<EOF
+$_lc_found
+EOF
+    if [ "${#_lc_pol[@]}" -gt 0 ]; then
+        _himmel_project_tighten "${_lc_pol[@]}" || true
+    fi
 }
 
 _load_dotenv_layers() {

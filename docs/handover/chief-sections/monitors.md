@@ -68,6 +68,17 @@ failed read and keeps the saved value. Act on it: `a` → `holds.py on --workers
 `holds.py gc --repo <repo>` drops them; `c` → an ask you can grant has already woken you as
 `WAKE hold-ask` (`waiter.md`), and an operator-only ask has already paged the operator.
 
+`vms=<vm>:<who>:<age>m[,...]` and `vmorphan=<vm>:<reason>:<age>m|<vm>:unknown[,...]` are
+conditional: they list the running test VMs that have an owner and those with none
+(`docs/setup/vms.md` "Leases and orphaned VMs"). Each is absent when empty. The tick reads a
+cache that `vm-lease.sh tick` refreshes detached every 120 s. `vmorphan=?` means the cache
+is over 10 minutes old, missing or unreadable; a host with no VirtualBox drops the field.
+`chief-wait.sh` keys `vmorphan=` on the VM names and reasons, so a VM entering it wakes you
+(`WAKE tick changed=vmorphan`), and so does `?` arriving. The age growing and `vms=` never
+wake you. A VM leaving the set can also wake you, because the waiter's enter-only filter
+covers `holds=` alone. Act on an orphan: find its owner, stop the VM, or hold it with
+`vm-lease.sh take <vm> --operator --ttl <min>`.
+
 A pending HOLD-ASK on a `ci-trust-paths.txt` path wakes you once as `WAKE hold-ask <key> wants
 <path> (held by <holder>). Grant: <command>` and pages nobody. One on settings or `.github/`
 reaches the operator on Telegram, through the same sender as `DENIAL-PAGE`: `HOLD-ASK <key> wants
@@ -147,8 +158,9 @@ stale, unknown or estimated fill adds no `fill=` and trips nothing; the `~NN% (e
 `context-fill.sh` exit 5 is deliberately not counted: it is derived from one transcript turn
 over an assumed window, so it can read high after a cache-heavy turn and would fire a handover
 wake on a number nobody measured, and an OK without `fill=` leaves the repeat marker alone), the same duty as the
-90k input trigger. The waiter runs it each successful sample (with `--doc`, also with
-`--workers-from`) and raises `WAKE handover-budget`; while the verdict stays `HANDOVER` it
+90k input trigger. The waiter reads it first in every tick pass, before any other wake
+check (with `--doc`, also with `--workers-from`), and raises `WAKE handover-budget` ahead
+of any other wake; the TICK line's `fill=` field shows the budget's measured fill. While the verdict stays `HANDOVER` it
 repeats as `WAKE handover-budget repeat ...` every `CHIEF_WAIT_BUDGET_REPEAT_MIN` minutes
 (default 30), so a wake absorbed mid-turn is not lost. When the doc's title resolves to no
 transcript the waiter says so once on stderr. Run it by hand in an ordinary Bash call.

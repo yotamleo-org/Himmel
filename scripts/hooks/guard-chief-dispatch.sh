@@ -104,6 +104,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 input=$(cat 2>/dev/null || true)
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-chief-dispatch.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 # log_record <name> — append one audit line to CHIEF_DISPATCH_LOG, best-effort
 log_record() {
     local override="$1" log now session subagent log_dir

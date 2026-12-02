@@ -1867,12 +1867,14 @@ ab3_run() { # name, prior(yes|no), mode(signal:<SIG>|throw|ok|killed)
       # wire / apply / dev-overlay run AFTER adopt.sh succeeds; the named one fails.
       local vault="$work/ab3-$n-vault" st="${mode#step:}"
       ab3_wire_marker="$work/ab3-$n-wire-ran"; rm -f "$ab3_wire_marker"
-      mkdir -p "$vault" "$f/scripts/lib"
+      mkdir -p "$vault" "$f/scripts/lib" "$f/scripts/himmelctl"
       printf '{"template":"luna-second-brain"}\n' > "$vault/.vault-template.json"
-      printf '#!/usr/bin/env bash\nprintf ran > "%s"\nexit %s\n' "$ab3_wire_marker" "$([ "$st" = wire ] && echo 5 || echo 0)" > "$f/scripts/lib/wire-luna-vault.sh"
+      printf 'require("fs").writeFileSync("%s", "ran");\nprocess.exit(%s);\n' "$(winpath "$ab3_wire_marker")" "$([ "$st" = wire ] && echo 5 || echo 0)" > "$f/scripts/himmelctl/bin.js"
+      printf '#!/usr/bin/env bash\nexit 0\n' > "$f/scripts/lib/station-env.sh"
+      printf '#!/usr/bin/env bash\nexit 0\n' > "$f/scripts/lib/wire-pretooluse-hooks.sh"
       printf '#!/usr/bin/env bash\nexit %s\n' "$([ "$st" = apply ] && echo 5 || echo 0)" > "$f/scripts/luna-upgrade-all.sh"
       printf '#!/usr/bin/env bash\nexit %s\n' "$([ "$st" = overlay ] && echo 5 || echo 0)" > "$f/scripts/setup.sh"
-      chmod +x "$f/scripts/lib/wire-luna-vault.sh" "$f/scripts/luna-upgrade-all.sh" "$f/scripts/setup.sh"
+      chmod +x "$f/scripts/lib/station-env.sh" "$f/scripts/lib/wire-pretooluse-hooks.sh" "$f/scripts/luna-upgrade-all.sh" "$f/scripts/setup.sh"
       printf '{\n  "schemaVersion": 2,\n  "profile": "custom",\n  "tier": "standard",\n  "scope": "project",\n  "vault": { "mode": "existing", "path": "%s" },\n  "handover": { "mode": "inline", "path": "" },\n  "pluginSet": "lean",\n  "lanes": ["codex"],\n  "lanesMeaningful": true,\n  "alwaysOn": false,\n  "devOverlay": true\n}\n' "$vault" > "$prof" ;;
   esac
   local p; p=$(build_path "$s" bash jq python3 npm sleep -- "${LANE_TOOLS[@]}")

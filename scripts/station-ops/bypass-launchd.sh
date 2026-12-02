@@ -21,6 +21,7 @@
 #                                                   WORKER_SESSION_API_ACCOUNT=<name>, named in the ask and the GRANT log line)
 #   blocks=<#n tokens, single spaces>              (optional; the pull requests the work blocks, named in the ask)
 #   recommend=<go | no | no:<reason, at most 60 characters>>   (required; the chief's word, shown in the ask)
+#   brake=off                                      (optional; only the value off; passes --brake-off to that one launch, named in the ask)
 # Which flag a go code may grant: the registry scripts/himmelctl/lib/bypass-flags.json is the list of hook flags and
 # scripts/station-ops/bypass-flag-tiers.tsv gives each a tier: grant, decision (needs decision=), floor (never granted;
 # launch it from your own shell) or none (not a switch). Both are read once at start from HEAD of this checkout with the
@@ -193,7 +194,11 @@ if [ -n "$SERVICE" ]; then
     elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then CHILD_BASE+=(XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"); fi
     pinned_handover=$(sed -n 's/^handover_dir=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)
     [[ "$pinned_handover" =~ ^/[A-Za-z0-9._/@+-]+$ ]] && CHILD_BASE+=(HANDOVER_DIR="$pinned_handover")
-    [ "$(sed -n 's/^worker_tabs=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)" = 1 ] && CHILD_BASE+=(HIMMEL_WORKER_SESSION_TABS=1)
+    if [ "$(sed -n 's/^worker_tabs=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)" = 1 ]; then
+        CHILD_BASE+=(HIMMEL_WORKER_SESSION_TABS=1)
+    else
+        CHILD_BASE+=(HIMMEL_WORKER_SESSION_TABS=0)
+    fi
     CHILD_BASE+=(TELEGRAM_ACCESS_PATH="$ACCESS" BRIDGE_ROOT="${INBOUND%/inbound.jsonl}")
     if [ -z "$MANAGED" ]; then
         for pass_n in ${BYPASSD_CHILD_PASS:-}; do
@@ -238,7 +243,9 @@ launch_env() {
         ${tmo[@]+"${tmo[@]}"} env -i "${kid_env[@]}" ${SESS[@]+"${SESS[@]}"} "${envs[@]}" "$@"
         return
     fi
-    [ -z "${names:-}" ] || [ "${HIMMEL_WORKER_SESSION_TABS:-}" != 1 ] || tabs_join=(HIMMEL_WORKER_SESSION_TABS=join)
+    if [ -n "${names:-}" ]; then
+        case "${HIMMEL_WORKER_SESSION_TABS:-}" in 0|join) ;; *) tabs_join=(HIMMEL_WORKER_SESSION_TABS=join) ;; esac
+    fi
     env "${strip[@]}" -u WORKER_SESSION_EFFORT -u CLAUDE_CODE_EFFORT_LEVEL -u WORKER_SESSION_API_LANE -u WORKER_SESSION_API_ACCOUNT \
         -u HEADED_ARM_LAUNCHER_ENV -u HEADED_ARM_LAUNCHER_ENV_LINES ${tabs_join[@]+"${tabs_join[@]}"} "${envs[@]}" "$@"
 }
@@ -291,7 +298,7 @@ preflight() {
     heartbeat
     if [ -n "$SERVICE" ] && ! session_env; then PF_REASON="$SESS_WHY"; return 1; fi
     [ -f "$BUCKET/$chief.fleet.json" ] && fl=(--fleet "$BUCKET/$chief.fleet.json")
-    out=$(LE_TIMEOUT=$((CALLT * 2)) launch_env bash "$LAUNCHER" --dry-run --profile worker-impl ${fl[@]+"${fl[@]}"} --chief "$chief" "$base" "$brief" "$W/sig-$base" "$(deadline)" "$W/$base.log" "$model" 2>&1)
+    out=$(LE_TIMEOUT=$((CALLT * 2)) launch_env bash "$LAUNCHER" --dry-run ${brake_flag[@]+"${brake_flag[@]}"} --profile worker-impl ${fl[@]+"${fl[@]}"} --chief "$chief" "$base" "$brief" "$W/sig-$base" "$(deadline)" "$W/$base.log" "$model" 2>&1)
     rc=$?
     heartbeat
     [ "$rc" -ne 0 ] || return 0
@@ -376,7 +383,7 @@ check_request() {
     if [ "$request_kind" = route-step ]; then check_route_step "$1"; return; fi
     brief=$(field brief); model=$(field model); chief=$(field chief)
     flags=$(field flags); effort=$(field effort); decision=$(field decision)
-    api_account=$(field api_account); blocks=$(field blocks); recommend=$(field recommend)
+    api_account=$(field api_account); blocks=$(field blocks); recommend=$(field recommend); brake=$(field brake)
     [ -n "$flags" ] || flags=HIMMEL_HOOK_INTEGRITY_BYPASS_OK
     base=$(basename "$brief" .md)
     [[ "$brief" == "$BUCKET/$base.md" && ! -L "$brief" && -f "$brief" ]] || why+="${why:+, }brief-path"
@@ -387,6 +394,7 @@ check_request() {
     [[ -z "$api_account" || "$api_account" =~ ^([ABCD]|auto)$ ]] || why+="${why:+, }api_account"
     [[ -z "$blocks" || "$blocks" =~ ^#[0-9]+([ ]#[0-9]+)*$ ]] || why+="${why:+, }blocks"
     [[ "$recommend" =~ ^(go|no)$ || "$recommend" =~ ^no:[[:print:]]{1,60}$ ]] || why+="${why:+, }recommend"
+    [[ -z "$brake" || "$brake" == off ]] || why+="${why:+, }brake"
     if [ -n "$why" ]; then REASON="malformed: $why"; return 1; fi
     envs=(); bad=""; names=""; skips=""; paid=""; undecided=""
     IFS=, read -ra fl <<<"$flags"
@@ -423,6 +431,8 @@ check_request() {
     [ -z "$effort" ] || envs+=("WORKER_SESSION_EFFORT=$effort")
     [ -z "$api_account" ] || { envs+=("WORKER_SESSION_API_LANE=on" "WORKER_SESSION_API_ACCOUNT=$api_account"); tags+="${tags:+ · }API account $api_account"; }
     [ -z "$blocks" ] || tags+="${tags:+ · }Blocks PRs: $blocks"
+    brake_flag=()
+    [ -z "$brake" ] || { brake_flag=(--brake-off); tags+="${tags:+ · }HOURLY BRAKE OFF (this launch only)"; }
     flag_line="flag"; [ "${#fl[@]}" -eq 1 ] || flag_line="flags"
     if [ "${#skips}" -le $(( 199 - ${#flag_line} )) ]; then flag_line+=" $skips"; else flag_line+=" $names"; fi
     case $recommend in go) word="Chief: GO" ;; no) word="Chief: NO" ;; *) word="Chief: NO — ${recommend#no:}" ;; esac
@@ -612,13 +622,13 @@ after_go() {
         send bypass-failed "bypass launch $base: your go was not recorded (the request file cannot be written), so nothing ran. File a new request."
         return 0
     }
-    log "GRANT $base env=${envs[*]} decision=${decision:-none} go=$code"
+    log "GRANT $base env=${envs[*]} decision=${decision:-none} go=$code${brake:+ brake=off}"
     mkdir -p "$W"
     heartbeat
     [ -f "$BUCKET/$chief.fleet.json" ] && child "$CALLT" bash "$KIT/fleet-manifest.sh" add "$BUCKET/$chief.fleet.json" "$brief" --lane native --pending >>"$LOG" 2>&1 \
         && fleet=(--fleet "$BUCKET/$chief.fleet.json")
     heartbeat
-    launch_env "${DETACH[@]}" bash "$LAUNCHER" \
+    launch_env "${DETACH[@]}" bash "$LAUNCHER" ${brake_flag[@]+"${brake_flag[@]}"} \
         --profile worker-impl ${fleet[@]+"${fleet[@]}"} --chief "$chief" "$base" "$brief" "$W/sig-$base" "$(deadline)" "$W/$base.log" "$model" \
         >"$W/$base.launch.out" 2>&1 &
     lp=$!; sleep "${BYPASSD_SETTLE:-12}"; heartbeat; touch "$W/sig-$base"
@@ -629,8 +639,8 @@ after_go() {
             send bypass-failed "bypass launch $base: FAILED (rc $lrc), see $W/$base.launch.out"; return 0
         fi
     fi
-    mv "$req.pending" "$req.done"; log "LAUNCHED $base"
-    send bypass-result "bypass launch $base: launched with ${envs[*]} (approved by your go code). Launch log $W/$base.launch.out"
+    mv "$req.pending" "$req.done"; log "LAUNCHED $base${brake:+ (hourly brake off for this launch)}"
+    send bypass-result "bypass launch $base: launched with ${envs[*]}${brake:+ · hourly brake off for this launch} (approved by your go code). Launch log $W/$base.launch.out"
     return 0
 }
 
@@ -699,7 +709,7 @@ Expires 6 h"
             rsha=$(sha256_text "$REQ_TEXT")
             sha=$(sha256_of "$brief"); [ ${#sha} -eq 64 ] || { refuse "$req" "brief unreadable"; continue; }
             mv "$req" "$req.pending"
-            log "ASK $base model=$model chief=$chief flags=$flags effort=${effort:-default} decision=${decision:-none} sha=${sha:0:12}"
+            log "ASK $base model=$model chief=$chief flags=$flags effort=${effort:-default} decision=${decision:-none} sha=${sha:0:12}${brake:+ brake=off}"
             IFS=- read -r k1 k2 worker _ <<<"$base"
             send bypass-ask "go $code → launch · no $code → refuse
 $k1-$k2 $worker on ${model#claude-}${effort:+ $effort}

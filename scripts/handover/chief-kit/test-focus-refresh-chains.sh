@@ -70,8 +70,10 @@ EOS
 cat >"$tmp/bin/dispo" <<'EOS'
 #!/usr/bin/env bash
 echo "dispo $*" >> "$FX/log"
+[ ! -e "$FX/dispo.fail" ] || exit 1
 [ -e "$FX/dispo.pause" ] && { cat "$FX/dispo.pause"; exit 0; }
 printf '# disposition HIMMEL-9101 listed LOCAL\n# disposition HIMMEL-9102 collision scripts/x.sh held by open PR 5\n'
+[ ! -e "$FX/dispo.queue" ] || cat "$FX/dispo.queue"
 EOS
 chmod +x "$tmp"/bin/*
 export PATH="$tmp/bin:$PATH"
@@ -457,6 +459,71 @@ PATH="$tmp/node-version-fails:$PATH" refresh
 check "a version read that fails after the member read succeeds ends WARN:chains registry, never ok" "$(out)" "focus=WARN:chains registry"
 contains "and stderr names the version read's own error" "$(cat "$tmp/err")" "chain-state: the version read broke"
 check "and the page was still published" "$(grep -c 'vfpv9' "$tmp/doc/roadmap-tracker.html" 2>/dev/null)" 1
+
+reset
+rm -f "$REGISTRY"
+cp "$(dirname "$FOCUS")/fixtures/queue-lines/expected.txt" "$FX/dispo.queue"
+refresh
+contains "F1 RED: with no chains registry the dispositions read still runs, with --queue" "$(grep '^dispo' "$FX/log")" "--dispositions --queue"
+check "F1: the dispositions read carries the argument set focus-args.txt records" "$(cat "$(dirname "$FOCUS")/fixtures/queue-lines/focus-args.txt")" \
+    "$(grep -m1 '^dispo ' "$FX/log" | sed "s|^dispo ||; s|$tmp/mir/HIMMEL|<mirror>|; s|$DOC|<doc>|")"
+check "F1: the tracker gets --queue-file <stage>/dispositions.txt" "$(grep -c -E -- '--queue-file [^ ]*/dispositions\.txt( |$)' "$FX/tracker-args" 2>/dev/null)" 1
+reset
+: > "$FX/dispo.fail"
+refresh
+contains "F2: a failed dispositions read hands the tracker --queue-unavailable read-failed" "$(cat "$FX/tracker-args" 2>/dev/null)" "--queue-unavailable read-failed"
+lacks "F2: and no --queue-file" "$(cat "$FX/tracker-args" 2>/dev/null)" "--queue-file"
+reset
+refresh
+f3_plain="$(drain_of "$CH" 2>/dev/null)"
+contains "F3 control: the run without queue lines wrote a drain row" "$f3_plain" "drain: open 3"
+reset
+cp "$(dirname "$FOCUS")/fixtures/queue-lines/expected.txt" "$FX/dispo.queue"
+refresh
+check "F3: the drain row is the same with queue lines in the dispositions read" "$(drain_of "$CH" 2>/dev/null)" "$f3_plain"
+
+WB="$tmp/wallet"; FRTOK=ghp_FRREADTOKEN0123456789; FRTOK2=ghp_FRREADTOKEN2_0123456789
+mkdir -p "$WB/bin" "$WB/root"; git init -q "$WB/root"
+cat >"$WB/bin/busctl" <<'EOS'
+#!/usr/bin/env bash
+echo busctl >> "$WALLET_LOG"; echo "b false"
+EOS
+cat >"$WB/bin/secret-tool" <<'EOS'
+#!/usr/bin/env bash
+echo secret-tool >> "$WALLET_LOG"
+case "$*" in
+    "lookup service himmel key himmel_github_token_vm2 scope user") printf '%s' "$WALLET_TOK_vm2" ;;
+    "lookup service himmel key himmel_github_token_vm scope user") printf '%s' "$WALLET_TOK_vm" ;;
+    *) exit 1 ;;
+esac
+EOS
+cat >"$WB/bin/gh" <<'EOS'
+#!/usr/bin/env bash
+echo "tok=${GH_TOKEN:-main} $*" >> "$WGH_LOG"
+[ "$1 $2" = "pr list" ] || exit 0
+case "${WGH_MODE:-}:${GH_TOKEN:+read}" in
+    rl:read) echo "gh: HTTP 403: API rate limit exceeded for user" >&2; exit 1 ;;
+    stall:read) exit 124 ;;
+esac
+echo '[]'
+EOS
+chmod +x "$WB"/bin/*
+wrun() {
+    reset; : > "$WB/wallet.log"; : > "$WB/gh.log"
+    WGH_MODE="$1" WALLET_LOG="$WB/wallet.log" WGH_LOG="$WB/gh.log" WALLET_TOK_vm2="$FRTOK" WALLET_TOK_vm="$FRTOK2" \
+        GH_READ_ENV_ROOT="$WB/root" GH_READ_ENV_KEYRING=on DBUS_SESSION_BUS_ADDRESS="unix:path=$WB/no-bus" PATH="$WB/bin:$PATH" refresh
+}
+prs_reads() { grep -c "pr list --state open --limit 300" "$WB/gh.log"; }
+wrun ok
+check "W1 a refresh starts 2 busctl and 8 secret-tool: the PR list reloads no token the refresh holds" \
+    "$(out) $(grep -c '^busctl' "$WB/wallet.log") $(grep -c '^secret-tool' "$WB/wallet.log")" "focus=ok 2 8"
+check "W2 control: the PR list is one read on the first read token" \
+    "$(prs_reads) $(grep -c "^tok=$FRTOK pr list --state open --limit 300" "$WB/gh.log")" "1 1"
+wrun rl
+check "W3 control: both read tokens rate-limited, the PR list is never retried on main and the stage fails" \
+    "$(out) $(prs_reads) $(grep -c '^tok=main pr list --state open --limit 300' "$WB/gh.log")" "focus=FAILED:prs 2 0"
+wrun stall
+check "W4 control: a read that exits 124 is not retried and the stage fails" "$(out) $(prs_reads)" "focus=FAILED:prs 1"
 
 printf '%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

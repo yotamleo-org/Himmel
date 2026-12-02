@@ -102,9 +102,14 @@ while [[ $rest =~ $scan_re ]]; do
     m="${BASH_REMATCH[0]}"
     t=$m
     rest="${rest#*"$m"}"
-    if [[ $m == ya29.* && ${m:5} =~ (ya29\.[A-Za-z0-9_-]{20}|AIzaSy[A-Za-z0-9_-]{33}) ]]; then
-        seg="${m:5}"; t="ya29.${seg%%"${BASH_REMATCH[1]}"*}"
-        rest="${m#"$t"}$rest"
+    if [[ $m == ya29.* ]]; then
+        seg="${m:5}"; cut=$seg
+        if [[ $seg =~ (ya29\.([A-Za-z0-9_-]\.)?[A-Za-z0-9_-]{20}|AIzaSy[A-Za-z0-9_-]{33}) ]]; then cut="${seg%%"${BASH_REMATCH[1]}"*}"; fi
+        if [[ ${seg:20} =~ (gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}) ]]; then
+            g="${seg:20}"; g="${seg:0:20}${g%%"${BASH_REMATCH[1]}"*}"
+            if [ "${#g}" -lt "${#cut}" ]; then cut=$g; fi
+        fi
+        if [ "$cut" != "$seg" ]; then t="ya29.$cut"; rest="${m#"$t"}$rest"; fi
     fi
     tail="${m#ghp_HIMMELFIXTURE}"
     [ "$tail" = "$m" ] || rest="$tail$rest"
@@ -128,6 +133,7 @@ done
 # `NAME=` does not become part of the name; without jq, the raw text. Quotes may
 # still be JSON-escaped there (`\"`), hence the backslash in the bracket.
 scan=""
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "detect-token-in-output.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if command -v jq >/dev/null 2>&1; then
     scan=$(jq -r '[.. | strings] | join("\n")' <<<"$input" 2>/dev/null) || scan=""
 fi

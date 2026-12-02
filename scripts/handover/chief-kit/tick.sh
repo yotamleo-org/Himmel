@@ -436,12 +436,23 @@ with TICK_BOARD_RENDER=1 (the waiter's sample tick sets it) starts board.mjs in 
 background when the board reads MISSING or STALE, at most once per 120 s, one at a time.
 ok = the board file's freshness.board_fp
 equals the one recomputed here from what a board shows (leg locks,
-leg tails, open PRs, the queue:, last GO:, epics: and decisions: lines) -- NOT the doc's mtime,
+leg tails, open PRs, the queue:, last GO:, epics: and decisions: lines, and the ranked
+queue) -- NOT the doc's mtime,
 which every Results bullet bumps. STALE:<age> = the board shows an older state
 (age = the file's mtime); MISSING = no board was ever written; skip = no --doc. The
 field never wakes a chief.
+The ranked queue is not the doc's queue: line: it is the pool snapshot's `# queue-head` and
+`# queue` lines (next-dispatchable.sh --queue: one number per open ticket of the earliest
+unreleased version, its Jira priority and incoming state), or one
+`# queue-head<TAB>unavailable<TAB><reason>` line, reason paused, snapshot-stale, no-snapshot,
+no-queue, no-doc or no-mirror. board_fp folds the head and each line's number, key, priority
+and state, never its title, so board= turns STALE when a ticket is filed into or closed from
+the version, a Jira priority or the priority: line changes, a ticket flips between incoming
+and in flight, or the queue turns available or unavailable (a pause starts or ends, the TTL
+runs out, the first snapshot after an upgrade).
 --emit-fp prints a second line, board-fp=<16 hex>, the fingerprint board.mjs
-writes into the board file -- one derivation, so the generator and this field cannot disagree.
+writes into the board file -- one derivation, so the generator and this field cannot disagree --
+then the ranked queue lines (or the unavailable head) as they went into it.
 
 station=BEHIND:<component>,... appears only when the last station-sync.sh
 run left a component behind main (state file TICK_STATION_STATE, default
@@ -3315,47 +3326,6 @@ cadence_summary="$(cd "$pr_repo" 2>/dev/null && CI_CADENCE_DIR="$pr_repo" ${_TIM
 review_summary="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 10)"} bash "$HERE/ci-cadence.sh" review 2>/dev/null)" || review_summary='?'  # swallow-ok: an unreadable review renders as review=?
 [ -n "$review_summary" ] || review_summary='?'
 
-# the board fingerprint -- what the board file (<doc stem>.board.json) shows that the
-# chief authors or a tick already reads: worker locks, worker tails, open PRs, and
-# the queue:, last GO:, epics: and decisions: lines. Not the doc mtime (every
-# Results bullet bumps that). board.mjs embeds this exact value via --emit-fp.
-board_fp=""
-board_summary=skip
-if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
-    board_queue="$(grep -m1 '^queue:' "$console_doc" 2>/dev/null)" || board_queue=""
-    board_lastgo="$(grep -m1 '^last GO:' "$console_doc" 2>/dev/null)" || board_lastgo=""
-    board_epics="$(grep -m1 '^epics:' "$console_doc" 2>/dev/null)" || board_epics=""
-    board_decisions="$(grep -m1 '^decisions:' "$console_doc" 2>/dev/null)" || board_decisions=""
-    board_fp="$(printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$legs_summary" "$tails_summary" "$prs" "$board_queue" "$board_lastgo" "$board_epics" "$board_decisions" | sha256sum | cut -c1-16)"
-    board_file="${console_doc%.md}.board.json"
-    if [ ! -f "$board_file" ]; then
-        board_summary=MISSING
-    else
-        board_have="$(sed -n 's/^ *"board_fp": "\([0-9a-f]*\)".*/\1/p' "$board_file" 2>/dev/null | head -n 1)"
-        if [ -n "$board_have" ] && [ "$board_have" = "$board_fp" ]; then
-            board_summary=ok
-        else
-            board_mtime="$(stat -c %Y "$board_file" 2>/dev/null)" || board_mtime=""  # gnu-ok: console kit is Linux-only
-            board_age=0
-            case "$board_mtime" in ''|*[!0-9]*) ;; *) board_age=$(( $(date +%s) - board_mtime )) ;; esac
-            [ "$board_age" -ge 0 ] || board_age=0
-            if [ "$board_age" -ge 172800 ]; then board_summary="STALE:$((board_age / 86400))d"
-            elif [ "$board_age" -ge 3600 ]; then board_summary="STALE:$((board_age / 3600))h"
-            else board_summary="STALE:$((board_age / 60))m"; fi
-        fi
-    fi
-    if [ "${TICK_BOARD_RENDER:-0}" = 1 ] && [ "$board_summary" != ok ] && [ "$emit_fp" = 0 ] && [ "$tick_fast" != 1 ] \
-        && command -v node >/dev/null 2>&1 && [ -f "$HERE/board.mjs" ]; then
-        board_lock="${console_doc%.md}.board.lock"
-        board_ran="$(stat -c %Y "$board_lock" 2>/dev/null)" || board_ran=0  # gnu-ok: chief kit is Linux-only; swallow-ok: never rendered reads old
-        case "$board_ran" in '' | *[!0-9]*) board_ran=0 ;; esac
-        if [ $(( $(date +%s) - board_ran )) -ge 120 ] && touch "$board_lock" 2>/dev/null; then
-            # shellcheck disable=SC2016  # $1..$5 expand in the inner shell, not here
-            tick_detach bash -c 'setsid nohup flock -n -E 75 "$1" node "$2" --doc "$3" --repo "$4" ${5:+--workers "$5"} >/dev/null 2>&1' _ "$board_lock" "$HERE/board.mjs" "$console_doc" "$REPO" "$WORKERS" >/dev/null  # prim-ok: Linux-only nonblocking lock; the output is the board json itself
-        fi
-    fi
-fi
-
 # the roadmap tracker's freshness. tracker.py --emit-fp is the one
 # derivation (the mirror's newest updated + the plan files), the same value it
 # writes to <page>.fp when it renders; a tracker that moved past its render reads
@@ -4254,6 +4224,8 @@ held_hi=""
 held_hi_lines=""
 close_cand=""
 close_cand_lines=""
+queue_lines=$'# queue-head\tunavailable\tno-doc'
+[ -z "$console_doc" ] || [ ! -f "$console_doc" ] || [ -d "$nd_mirror" ] || queue_lines=$'# queue-head\tunavailable\tno-mirror'
 if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     pool_summary='?'
     held_hi='?'
@@ -4267,7 +4239,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     pd_state="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
     pd_ledger="${HIMMEL_ADMISSIONS_LEDGER:-$(handover_root 2>/dev/null)/admissions-ledger.jsonl}"  # swallow-ok: no handover root reads an absent ledger
     pd_stat="$(stat -c '%n %Y %s' "$console_doc" ${WORKERS_FROM:+"$WORKERS_FROM"} "${nd_mirror%/}.versions.tsv" "$pd_state/status-events.jsonl" "$pd_ledger" "$pd_state"/workers/* 2>/dev/null | cksum | cut -d' ' -f1)"  # gnu-ok: chief kit is Linux-only; swallow-ok: an absent input is simply missing from the sum
-    pd_fp="$(sed -n 's/.*"lastSync" *: *"\([^"]*\)".*/\1/p' "$nd_mirror/.cursor.json" 2>/dev/null | head -n 1)|$pd_stat|$(printf '%s' "$owner_keys" | cksum | cut -d' ' -f1)"  # swallow-ok: an unreadable cursor reads empty and changes the fingerprint
+    pd_fp="$(sed -n 's/.*"lastSync" *: *"\([^"]*\)".*/\1/p' "$nd_mirror/.cursor.json" 2>/dev/null | head -n 1)|$pd_stat|$(printf '%s' "$owner_keys" | cksum | cut -d' ' -f1)|queue=1"  # swallow-ok: an unreadable cursor reads empty and changes the fingerprint
     pd_fp_m="$(stat -c %Y "$pd_base.fp" 2>/dev/null)" || pd_fp_m=""  # gnu-ok: chief kit is Linux-only; swallow-ok: no fingerprint reads as none
     case "$pd_fp_m" in '' | *[!0-9]*) pd_fp_m=0 ;; esac
     if [ "$pd_age" -ge "$pd_gap" ] && [ -f "$pd_base.rows" ] && [ -f "$pd_base.fp" ] && [ $(( $(date +%s) - pd_fp_m )) -lt "$pd_skip_max" ] \
@@ -4275,7 +4247,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         pd_age=0
     fi
     if [ "$pd_age" -ge "$pd_gap" ] && mkdir -p "$pd_dir" 2>/dev/null; then
-        pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$leg_owner_keys")
+        pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$leg_owner_keys" --queue)
         [ -z "$WORKERS_FROM" ] || pd_args+=(--workers-from "$WORKERS_FROM")
         # setsid: the waiter's timeout kills the tick's process group, never the snapshot.
         # A running snapshot holds the lock, so this launch exits at once.
@@ -4291,6 +4263,15 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         case "$pd_m" in '' | *[!0-9]*) ;; *) pd_age=$(( $(date +%s) - pd_m )) ;; esac
     fi
     pd_ttl="${TICK_POOL_TTL:-1800}"; case "$pd_ttl" in '' | *[!0-9]*) pd_ttl=1800 ;; esac
+    if [ ! -f "$pd_base.rows" ]; then
+        queue_lines=$'# queue-head\tunavailable\tno-snapshot'
+    elif [ "$pd_age" -ge "$pd_ttl" ]; then
+        queue_lines=$'# queue-head\tunavailable\tsnapshot-stale'
+    elif grep -q -E '^# (quota-pause|gh-stall) ' "$pd_base.rows" 2>/dev/null; then
+        queue_lines=$'# queue-head\tunavailable\tpaused'
+    else
+        queue_lines="$(grep -E $'^# queue(-head)?\t' "$pd_base.rows" 2>/dev/null)" || queue_lines=$'# queue-head\tunavailable\tno-queue'  # swallow-ok: no queue line is the no-queue reason
+    fi
     if [ "$pd_age" -lt "$pd_ttl" ]; then
         pd_summary="$(pool_dispositions "$console_doc" < "$pd_base.rows")"
         pool_summary="$(printf '%s\n' "$pd_summary" | sed -n 's/^# pool-counts //p')"
@@ -4335,6 +4316,48 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     if [ -r "$pd_base.closecand" ]; then
         close_cand_lines="$(grep '^# close-candidate ' "$pd_base.closecand")"
         close_cand="$(printf '%s\n' "$close_cand_lines" | awk 'NF { print $3 }' | paste -sd, -)"
+    fi
+fi
+
+# the board fingerprint -- what the board file (<doc stem>.board.json) shows that the
+# chief authors or a tick already reads: worker locks, worker tails, open PRs, and
+# the queue:, last GO:, epics: and decisions: lines. Not the doc mtime (every
+# Results bullet bumps that). board.mjs embeds this exact value via --emit-fp.
+board_fp=""
+board_summary=skip
+if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
+    board_queue="$(grep -m1 '^queue:' "$console_doc" 2>/dev/null)" || board_queue=""
+    board_lastgo="$(grep -m1 '^last GO:' "$console_doc" 2>/dev/null)" || board_lastgo=""
+    board_epics="$(grep -m1 '^epics:' "$console_doc" 2>/dev/null)" || board_epics=""
+    board_decisions="$(grep -m1 '^decisions:' "$console_doc" 2>/dev/null)" || board_decisions=""
+    board_ranked="$(printf '%s\n' "$queue_lines" | awk -F '\t' '$1 == "# queue-head" { print; next } { print $2 "\t" $3 "\t" $4 "\t" $5 }')"
+    board_fp="$(printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$legs_summary" "$tails_summary" "$prs" "$board_queue" "$board_lastgo" "$board_epics" "$board_decisions" "$board_ranked" | sha256sum | cut -c1-16)"
+    board_file="${console_doc%.md}.board.json"
+    if [ ! -f "$board_file" ]; then
+        board_summary=MISSING
+    else
+        board_have="$(sed -n 's/^ *"board_fp": "\([0-9a-f]*\)".*/\1/p' "$board_file" 2>/dev/null | head -n 1)"
+        if [ -n "$board_have" ] && [ "$board_have" = "$board_fp" ]; then
+            board_summary=ok
+        else
+            board_mtime="$(stat -c %Y "$board_file" 2>/dev/null)" || board_mtime=""  # gnu-ok: console kit is Linux-only
+            board_age=0
+            case "$board_mtime" in ''|*[!0-9]*) ;; *) board_age=$(( $(date +%s) - board_mtime )) ;; esac
+            [ "$board_age" -ge 0 ] || board_age=0
+            if [ "$board_age" -ge 172800 ]; then board_summary="STALE:$((board_age / 86400))d"
+            elif [ "$board_age" -ge 3600 ]; then board_summary="STALE:$((board_age / 3600))h"
+            else board_summary="STALE:$((board_age / 60))m"; fi
+        fi
+    fi
+    if [ "${TICK_BOARD_RENDER:-0}" = 1 ] && [ "$board_summary" != ok ] && [ "$emit_fp" = 0 ] && [ "$tick_fast" != 1 ] \
+        && command -v node >/dev/null 2>&1 && [ -f "$HERE/board.mjs" ]; then
+        board_lock="${console_doc%.md}.board.lock"
+        board_ran="$(stat -c %Y "$board_lock" 2>/dev/null)" || board_ran=0  # gnu-ok: chief kit is Linux-only; swallow-ok: never rendered reads old
+        case "$board_ran" in '' | *[!0-9]*) board_ran=0 ;; esac
+        if [ $(( $(date +%s) - board_ran )) -ge 120 ] && touch "$board_lock" 2>/dev/null; then
+            # shellcheck disable=SC2016  # $1..$5 expand in the inner shell, not here
+            tick_detach bash -c 'setsid nohup flock -n -E 75 "$1" node "$2" --doc "$3" --repo "$4" ${5:+--workers "$5"} >/dev/null 2>&1' _ "$board_lock" "$HERE/board.mjs" "$console_doc" "$REPO" "$WORKERS" >/dev/null  # prim-ok: Linux-only nonblocking lock; the output is the board json itself
+        fi
     fi
 fi
 
@@ -5661,6 +5684,27 @@ if [ -f "$vmrun_probe" ]; then
     esac
 fi
 
+vms_summary=""
+vmorphan_summary="?"
+vmlease_dir="${HOME:-/nonexistent}/.himmel/vm/leases"
+if [ "$tick_fast" != 1 ]; then
+    # shellcheck disable=SC2016  # the inner script expands its own positional argument
+    tick_section_refresh "${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-vmlease-refresh" 120 'timeout 330 bash "$1" tick >/dev/null 2>&1' _ "${HIMMEL_VMLEASE_PROBE:-$HERE/../../vm/vm-lease.sh}"  # gnu-ok: chief kit is Linux-only
+fi
+vmlease_at="" vmlease_a="" vmlease_b=""
+{ IFS= read -r vmlease_at; IFS= read -r vmlease_a; IFS= read -r vmlease_b; } 2>/dev/null <"$vmlease_dir/.tick.last" || :  # swallow-ok: no cache, or a short one, reads vmorphan=?
+case "$vmlease_at" in
+    '' | *[!0-9]*) ;;
+    *)
+        tick_now_s
+        if [ $((tick_now - vmlease_at)) -le 600 ]; then
+            case "$vmlease_a" in
+                skipped) vmorphan_summary=skip ;;
+                vms=*) case "$vmlease_b" in vmorphan=*) vms_summary="${vmlease_a#vms=}"; vmorphan_summary="${vmlease_b#vmorphan=}" ;; esac ;;
+            esac
+        fi ;;
+esac
+
 # tick=ARMED|MISSING|UNKNOWN: whether the periodic Monitor
 # call that is SUPPOSED to invoke this script every 60 min (the chief
 # template's `## Monitors` tick row, armed in ACTION ZERO step 10) is
@@ -5799,6 +5843,8 @@ if [ "$verbose" -eq 1 ]; then
     printf 'OpenRouter: %s\n' "$openrouter"
     printf 'worker-session failures: %s\n' "$fails_summary"
     printf 'vm runner: %s\n' "$vmrun_summary"
+    printf 'test VMs: %s\n' "${vms_summary:-none}"
+    printf 'VM orphans: %s\n' "${vmorphan_summary:-none}"
     printf 'versionless-done: %s\n' "$vdone_summary"
     printf 'version mismatch: %s\n' "$vmismatch_summary"
     [ -z "$cap_summary" ] || printf 'residual-cap: %s\n' "$cap_summary"
@@ -5863,7 +5909,7 @@ else
             ext-prs=none|dispatch=none|review=none|acts=none|inbox=none|tick=UNKNOWN|burn=none|orphans=none|nonces=ok|nonces=skip|\
             plan-index=ok|plan-index=skip|or=skip|fails=none|fails=skip|\
             versionless-done=0|versionless-done=skip|vmismatch=skip|leaks=0|leaks=skip|rm-queue=0|rm-queue=skip|wt-orphans=0|pool-closed=skip|pool-closed=0/*|prio=skip|pool-stale=skip|pool-changed=skip|pool-changed=0|pool-unheld=0|pool-unheld=skip|INTAKE=0|INTAKE=skip|chains=ok|chains=skip|residual-unversioned=skip|residual-unversioned=0|\
-            focus=ok|sdrift=0:*|stale=0:*|hreg=0/0/0) return ;;
+            focus=ok|sdrift=0:*|stale=0:*|hreg=0/0/0|vmorphan=skip) return ;;
         esac
         printf ' %s=%s' "$1" "$2"
     }
@@ -5970,6 +6016,8 @@ else
     compact_field stale "$stale_summary"
     compact_field unowned "$unowned_summary"
     compact_field arrivals "$arrivals_summary"
+    compact_field vms "$vms_summary"
+    compact_field vmorphan "$vmorphan_summary"
     printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
@@ -6067,4 +6115,5 @@ fi
 [ -z "$close_cand_lines" ] || printf '%s\n' "$close_cand_lines"
 if [ "$emit_fp" -eq 1 ]; then
     printf 'board-fp=%s\n' "$board_fp"
+    printf '%s\n' "$queue_lines"
 fi

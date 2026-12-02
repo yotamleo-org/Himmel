@@ -488,6 +488,8 @@ mkdir -p "$FAKE/handover" "$FAKE/lib"
 cp "$SCRIPT_DIR/arm-resume.sh" "$FAKE/handover/arm-resume.sh"
 # arm-resume resolves its plugin profile through ../lanes (fail-closed).
 cp -R "$SCRIPT_DIR/../lanes" "$FAKE/lanes"
+ln -s "$(cd "$SCRIPT_DIR/../guardrails" && pwd)" "$FAKE/guardrails"
+ln -s "$(cd "$SCRIPT_DIR/../hooks" && pwd)" "$FAKE/hooks"
 cp "$SCRIPT_DIR/../chokepoints.json" "$FAKE/chokepoints.json"
 for lib in chief-context py-armor handover-path telemetry macos-app-resolve chokepoint-seam-guard claude-version env-alias legacy-names prim fleet-launch prompt-target current-models; do
     cp "$SCRIPT_DIR/../lib/$lib.sh" "$FAKE/lib/$lib.sh"

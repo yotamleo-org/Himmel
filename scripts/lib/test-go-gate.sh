@@ -1241,6 +1241,51 @@ rm -rf "$H14"; k14 judge "$B12" "$T2"; KS14=$(sha12 "$H14/K/judge.md")
 rec12h "$H14" J other "**GO** for head \`$B12\`." "$T3" "supersedes: K/judge:$KS14" "pr: 93" 94; sign12 "$H14" J other
 got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a pr: 93 line in another PR's GO evidence does not make that GO this PR's, so it never supersedes the NO-GO: $got"
 
+S15="$ROOT/p15"; AT15=2027-01-15T08:00:00Z; EP15=1800000000; NOW15=1800000120
+pend15() {
+    mkdir -p "$S15/judge-pending"
+    printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %s\nspec: %s\n' \
+        "$1" "$2" "$3" "$AT15" "$EP15" "$S15/spec $1.json" > "$S15/judge-pending/${4:-$2.$3.$1}"
+}
+jp15() { gg12 go_judge_pending "$S15" 93 "$A12" "$NOW15"; }
+OPEN15="0|qp $AT15 120 $S15/spec qp.json"
+
+rm -rf "$S15"; got=$(jp15)
+[ "$got" = "0|" ] || fail "15 P1: no judge-pending/ prints nothing, rc 0: $got"
+pend15 qp 93 "$A12"; got=$(jp15)
+[ "$got" = "$OPEN15" ] || fail "15 P2: a marker with no verdict prints its qid, stamp, age and spec: $got"
+for v in "**GO** for head \`$A12\`." "**GO** for head \`$A12\`" "**NO-GO** for head \`$A12\`."; do
+    rm -rf "$S15/verdicts"; rec12h "$S15/verdicts" qp judge "$v" 2027-01-15T08:01:00Z "" e
+    got=$(jp15); [ "$got" = "0|" ] || fail "15 P3: '$v' written after the dispatch answers the marker: $got"
+done
+rm -rf "$S15/verdicts"; rec12h "$S15/verdicts" qp judge "**GO** for head \`$A12\`." "$AT15" "" e
+got=$(jp15); [ "$got" = "0|" ] || fail "15 P3: a GO written in the dispatch's own second answers the marker: $got"
+p4_15() {
+    rm -rf "$S15/verdicts"; rec12h "$S15/verdicts" qp judge "**GO** for head \`$5\`." "$2" "$3" e "$4"
+    got=$(jp15); [ "$got" = "$OPEN15" ] || fail "15 P4: $1 does not answer the marker: $got"
+}
+p4_15 "a GO written before the dispatch" 2027-01-15T07:59:59Z "" 93 "$A12"
+p4_15 "a GO with no written-at" - "" 93 "$A12"
+p4_15 "a delta: no-op GO" 2027-01-15T08:01:00Z "delta: no-op" 93 "$A12"
+p4_15 "a GO of another PR" 2027-01-15T08:01:00Z "" 94 "$A12"
+p4_15 "a GO for another head" 2027-01-15T08:01:00Z "" 93 "$B12"
+rm -rf "$S15"; mkdir -p "$ROOT/p15real" "$S15"; ln -s "$ROOT/p15real" "$S15/judge-pending"
+got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a symlinked judge-pending/ is rc 2: $got"
+rm -rf "$S15"; pend15 qp 93 "$A12" real; ln -s real "$S15/judge-pending/93.$A12.qp"
+got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a symlinked marker is rc 2: $got"
+rm -rf "$S15"; pend15 qp 93 "$A12"; grep -v '^spec: ' "$S15/judge-pending/93.$A12.qp" > "$S15/cut"; mv "$S15/cut" "$S15/judge-pending/93.$A12.qp"
+got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a marker missing a line is rc 2: $got"
+rm -rf "$S15"; pend15 qx 93 "$A12" "93.$A12.qp"
+got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a marker whose qid disagrees with its name is rc 2: $got"
+rm -rf "$S15"; EP15=18e8; pend15 qp 93 "$A12"; EP15=1800000000
+got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a dispatched-epoch that is not all digits is rc 2: $got"
+rm -rf "$S15"; mkdir -p "$S15"; chmod 000 "$S15" || fail "15 P5: chmod 000 failed"
+if [ -x "$S15" ]; then echo "SKIP 15 P5: running as root, an unsearchable dir cannot be made"
+else got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a scope dir that cannot be searched is rc 2, never read as no marker: $got"; fi
+chmod 700 "$S15"
+rm -rf "$S15"; pend15 qp 94 "$A12"; pend15 qp 93 "$B12"; pend15 qp 93 "$A12" ".93.$A12.qp.x1y2"
+got=$(jp15); [ "$got" = "0|" ] || fail "15 P6: another PR's marker, another head's and a dot-prefixed temp file are never read: $got"
+
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"
     exit 0

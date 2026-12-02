@@ -81,6 +81,14 @@ run_dispatch() {  # run_dispatch <args...> ; sets $RC and $OUT
   set -e
 }
 
+ledger_start_model() {
+  node -e '
+const rows = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(JSON.parse);
+const start = rows.filter(row => row.ev === "start" && row.flow === "codex-exec").pop();
+process.stdout.write(String(start && start.model));
+' "$LEDGER" 2>/dev/null
+}
+
 # the hook-trust preflight reads $CODEX_HOME/config.toml, which no
 # hermetic row below fixtures. Default every dispatch to a pass stub;
 # section 16 unsets it to run the REAL check.
@@ -135,12 +143,16 @@ case "$OUT" in *"--background refused"*) pass "--background refusal names the ru
 if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite --background"; else pass "codex not invoked on --background"; fi
 
 # --- 4: default dispatch follows the critic and runs preflight first ---------
-: > "$LOG"
+: > "$LOG"; : > "$LEDGER"
 run_dispatch --worktree "$WT" do-the-task
 assert_rc 0 "default dispatch exits 0" "default rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
   "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_context_window=272000 do-the-task") pass "$CRITIC_MODEL pin + sandbox pin injected" ;;
   *) fail "codex args: $(cat "$TMP/codex.args")" ;;
+esac
+case "$(ledger_start_model)" in
+  "$CRITIC_MODEL") pass "run record holds the default model $CRITIC_MODEL" ;;
+  *) fail "default run record model: $(ledger_start_model)" ;;
 esac
 
 # --- 5: codex runs with cwd = the worktree -----------------------------------
@@ -151,7 +163,7 @@ case "$(basename "$(cat "$TMP/codex.cwd")")" in
 esac
 
 # --- 6: caller-named --model overrides without a warning for plain IDs -------
-: > "$LOG"
+: > "$LOG"; : > "$LEDGER"
 run_dispatch --worktree "$WT" --model qwen-plus do-it
 assert_rc 0 "caller model dispatch exits 0" "caller-model rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
@@ -159,13 +171,22 @@ case "$(cat "$TMP/codex.args")" in
   *) fail "caller-model codex args: $(cat "$TMP/codex.args")" ;;
 esac
 case "$OUT" in *WARN*) fail "plain caller model unexpectedly warns: $OUT";; *) pass "plain caller model does not warn";; esac
+case "$(ledger_start_model)" in
+  qwen-plus) pass "run record holds the caller-named model qwen-plus" ;;
+  *) fail "caller-model run record model: $(ledger_start_model)" ;;
+esac
 
 # Each model flag spelling preserves the override and warns only on variants.
 for model_args in '--model fixture-codex' '--model=fixture-codex' '-m fixture-codex' '-mfixture-codex'; do
+  : > "$LEDGER"
   # shellcheck disable=SC2086 # deliberately exercise both one- and two-token forms
   run_dispatch --worktree "$WT" $model_args do-it
   assert_rc 0 "variant override accepted: $model_args" "variant rc=$RC out=$OUT"
   case "$OUT" in *"WARN"*"codex-variant"*) pass "variant warning: $model_args";; *) fail "missing variant warning: $OUT";; esac
+  case "$(ledger_start_model)" in
+    fixture-codex) pass "run record holds the model named by: $model_args" ;;
+    *) fail "run record model for $model_args: $(ledger_start_model)" ;;
+  esac
 done
 for model in gpt-6.2-astra gpt-6.1-sol gpt-6-astra; do
   run_dispatch --worktree "$WT" --model "$model" do-it
@@ -1233,6 +1254,30 @@ RC=$?
 set -e
 assert_rc 2 "a wrapper named codex behind the shim is refused too" "17g2 rc=$RC out=$OUT"
 if grep -q '^codex$' "$LOG" 2>/dev/null; then fail "17g2 wrapper was launched"; else pass "17g2 wrapper not launched"; fi
+: > "$LOG"
+set +e
+OUT="$(env CODEX_BIN="$TMP/shimlink/codex" "PATH=$TMP/shimlink:$TMP/wrapbin:$PATH" SBL_HELPER="$LOCK_LIB" \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" \
+    bash "$DISPATCH" --worktree "$WT" do-it 2>&1)"
+RC=$?
+set -e
+assert_rc 2 "17g3 a CODEX_BIN naming the shim exits 2" "17g3 rc=$RC out=$OUT"
+case "$OUT" in *"is the shim itself"*) pass "17g3 the shim names the refusal" ;; *) fail "17g3 no shim refusal text: $OUT" ;; esac
+GREP_RC=0
+grep -qx codex "$LOG" || GREP_RC=$?
+if [ "$GREP_RC" -eq 1 ]; then pass "17g3 a CODEX_BIN naming the shim launches nothing"; else fail "17g3 the wrapper behind the shim ran or the log is unreadable (grep rc=$GREP_RC)"; fi
+mkdir -p "$TMP/stubbin"
+cp "$CODEX_STUB" "$TMP/stubbin/codex"
+: > "$LOG"
+rm -f "$TMP/codex.marker"
+set +e
+OUT="$(env -u CODEX_BIN "PATH=$TMP/shimlink:$TMP/stubbin:$PATH" SBL_HELPER="$LOCK_LIB" \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" \
+    bash "$DISPATCH" --worktree "$WT" do-it 2>&1)"
+RC=$?
+set -e
+assert_rc 0 "17g4 a normal dispatch through the shim exits 0" "17g4 rc=$RC out=$OUT"
+if grep -qx codex "$LOG" && [ "$(cat "$TMP/codex.marker" 2>/dev/null)" = unset ]; then pass "17g4 the shim routes a normal dispatch to the real codex and strips the marker"; else fail "17g4 real codex not reached or marker leaked (marker=$(cat "$TMP/codex.marker" 2>/dev/null))"; fi
 
 # 17h: CODEX_BIN and the trust-check override are registered chokepoint seams,
 # so an env-prefixed call of the dispatch is denied by block-chokepoint-env-prefix.

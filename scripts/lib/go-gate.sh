@@ -260,6 +260,7 @@ go_trust_verdict() {
     # bracket ranges and case mapping must not follow the caller's locale
     local LC_ALL=C
     local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" f line word head go=0 scope vpr vrepo name snap
+    local route_result
     case "$qid" in
         [A-Za-z0-9]*) ;;
         *) qid="" ;;
@@ -335,12 +336,15 @@ go_trust_verdict() {
             printf 'the verdict in %s is for repo '"'"'%s'"'"', not '"'"'%s'"'"' (empty: the harness repo itself) - the judge writes it with write-verdict.sh --repo <owner/name> for an adopted repo, without it otherwise.\n' "$f" "$vrepo" "$nwo"
             return 2
         fi
+        if ! route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha" "$qid"); then
+            printf '%s\n' "$route_result"
+            return 2
+        fi
         go=1
     done
-    if [ "$go" -ne 1 ]; then
-        printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
-        return 2
-    fi
+    [ "$go" -ne 1 ] || return 0
+    printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
+    return 2
 }
 
 # --- the no-op GO carry rule --------------------------------------------------
@@ -424,6 +428,109 @@ go_header_lines() {
     local h
     h=$(awk '{ gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) exit; p = 3; next } p == 3 { if (!NF) exit; print }' "$1" 2>/dev/null) || return 2
     [ -z "$h" ] || printf '%s\n' "$h"
+}
+
+# shellcheck disable=SC2034  # read by auto-go.sh and chief-duty-sweep.sh, which source this file
+GO_JUDGE_PENDING_STALE_SECS=3600
+
+go_judge_pending_file() {
+    printf '%s/judge-pending/%s.%s.%s\n' "$1" "$2" "$3" "$4"
+}
+
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+go_judge_pending() {
+    local LC_ALL=C
+    local dir="$1/judge-pending" pr="$2" head="$3" now="$4"
+    local m body mq mp mh mat mep mspec f hl vl wa answered re
+    case "$pr" in ''|0*|*[!0-9]*) printf 'go_judge_pending: no PR number (got %s)\n' "'$pr'"; return 2 ;; esac
+    [[ $head =~ ^[0-9a-f]{40}$ ]] || { printf 'go_judge_pending: no 40-hex head (got %s)\n' "'$head'"; return 2; }
+    case "$now" in ''|*[!0-9]*) printf 'go_judge_pending: no epoch now (got %s)\n' "'$now'"; return 2 ;; esac
+    re='^\*\*(GO|NO-GO)\*\* for head `'"$head"'`\.?$'
+    if [ -L "$dir" ]; then
+        printf 'the judge-pending directory %s is a symlink\n' "$dir"
+        return 2
+    fi
+    if [ ! -e "$dir" ]; then
+        m=$dir
+        while [ ! -e "$m" ] && [ "$m" != "${m%/*}" ] && [ -n "${m%/*}" ]; do m=${m%/*}; done
+        [ -x "$m" ] && return 0
+        printf 'cannot search %s, so whether %s holds a judge-pending marker is unknown\n' "$m" "$dir"
+        return 2
+    fi
+    if [ ! -d "$dir" ] || [ ! -r "$dir" ] || [ ! -x "$dir" ]; then
+        printf 'cannot read the judge-pending directory %s\n' "$dir"
+        return 2
+    fi
+    for m in "$dir/$pr.$head".*; do
+        [ -e "$m" ] || [ -L "$m" ] || continue
+        if [ -L "$m" ] || [ ! -f "$m" ]; then
+            printf 'the judge-pending marker %s is a symlink or not a file\n' "$m"
+            return 2
+        fi
+        if ! body=$(cat "$m" 2>/dev/null); then
+            printf 'cannot read the judge-pending marker %s\n' "$m"
+            return 2
+        fi
+        mq=$(printf '%s\n' "$body" | sed -n 's/^qid: //p')
+        mp=$(printf '%s\n' "$body" | sed -n 's/^pr: //p')
+        mh=$(printf '%s\n' "$body" | sed -n 's/^head: //p')
+        mat=$(printf '%s\n' "$body" | sed -n 's/^dispatched-at: //p')
+        mep=$(printf '%s\n' "$body" | sed -n 's/^dispatched-epoch: //p')
+        mspec=$(printf '%s\n' "$body" | sed -n 's/^spec: //p')
+        if ! [[ $mq =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [ "$mp" != "$pr" ] || [ "$mh" != "$head" ] \
+                || [ "${m##*/}" != "$pr.$head.$mq" ] \
+                || ! [[ $mat =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] \
+                || ! [[ $mep =~ ^[0-9]{1,12}$ ]] || [ -z "$mspec" ]; then
+            printf 'the judge-pending marker %s does not parse or disagrees with its name\n' "$m"
+            return 2
+        fi
+        answered=0
+        for f in "$1/verdicts/$mq"/*.md; do
+            [ -f "$f" ] || continue
+            go_verdict_snapshot "$f" || continue
+            hl=$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin) || continue
+            ! grep -qx 'delta: no-op' <<< "$hl" || continue
+            grep -qxF "pr: $pr" <<< "$hl" || continue
+            vl=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin) || continue
+            [[ $vl =~ $re ]] || continue
+            wa=$(printf '%s' "$GO_VERDICT_SNAP" | go_written_at /dev/stdin) || continue
+            [ -n "$wa" ] || continue
+            [[ $wa < $mat ]] && continue
+            answered=1
+            break
+        done
+        [ "$answered" -eq 1 ] || printf '%s %s %s %s\n' "$mq" "$mat" "$((now - 10#$mep))" "$mspec"
+    done
+    return 0
+}
+
+go_verdict_route_id() {
+    local header ids
+    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 1
+    ids=$(printf '%s\n' "$header" | sed -n '/^route_id:/p') || return 1
+    case "$ids" in
+        ''|'route_id: none') printf 'none\n' ;;
+        *) [[ $ids =~ ^route_id:\ [0-9a-f]{12}$ ]] || return 1
+           printf '%s\n' "${ids#route_id: }" ;;
+    esac
+}
+
+go_check_verdict_route() {
+    local route header session
+    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
+    if [[ $4 =~ ^lane-pr[1-9][0-9]*$ ]] && grep -qx 'lane-rubric: R1-R4' <<< "$header"; then
+        return 0
+    fi
+    if ! route=$(go_verdict_route_id "$1"); then
+        printf 'the signed verdict route id is malformed or ambiguous.\n'
+        return 2
+    fi
+    [ "$route" != none ] || return 0
+    session=$(printf '%s' "$1" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
+    if grep -q '^bound-from: ' <<< "$header"; then
+        session=$(printf '%s\n' "$header" | sed -n 's/^route-session: //p')
+    fi
+    node "$2/scripts/lib/verify-judge-route.mjs" "$route" "$3" "$session" 2>&1 || return 2
 }
 
 go_record_sha256() {

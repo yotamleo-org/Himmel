@@ -165,7 +165,7 @@ HEADER = re.compile(r"^# Critic Panel Review \((\d+)/(\d+) critics responded\)\s
 AVAIL = re.compile(r"^panel-availability: ([A-Za-z0-9._-]+) (.*)$")
 AVAIL_OK = re.compile(r"^(?:ok(?: responding-model\(([^)]*)\))?|fallback\(([^)]*)\))\s*$")
 REASON = re.compile(r"\breason=([A-Za-z0-9._-]+)")
-SKIP_OUTSIDE_HEADER = ("tier-excluded", "keep-one-skipped")
+SKIP_OUTSIDE_HEADER = ("tier-excluded", "keep-one-skipped", "same-family-skipped", "standby-skipped", "not-accepted")
 SKIP_IN_HEADER = ("critic-skipped",)
 PRE_LAUNCH = "panel-deadline"
 CATEGORIES = ("answer", "protocol-skip", "failure", "inconsistent", "unknown")

@@ -11,8 +11,12 @@ chief rewrites. It NEVER launches: it writes the brief and prints its path and n
 --dispatch-json prints ONE native Agent input object for an in-process judge-ro
 call instead of writing a headed-session brief: description, subagent_type judge-ro, model (the
 alias opus, sonnet or fable), the complete prompt, run_in_background false. Diagnostics go to
-stderr. It writes nothing (no bucket document, queue lock, RESUME file or scratch dir), so the
-same qid can be rerun. For a spec with pr and head the prompt names the judge's own write-verdict.sh line
+stderr. It writes no bucket document, queue lock, RESUME file or scratch dir, so the same qid can be
+rerun. For a spec with pr and head (and without --no-persist) it writes one file, the judge's pending
+marker <root>/<user>/<bucket>/judge-pending/<pr>.<head>.<qid> (go-gate.sh go_judge_pending_file),
+before it prints the object; auto-go.sh refuses that head until the judge's verdict at it answers the
+marker, and a rerun re-marks it. When that marker cannot be written it prints nothing and exits 1.
+For a spec with pr and head the prompt names the judge's own write-verdict.sh line
 (qid, head, PR, model and the effort of .claude/agents/judge-ro.md filled in), so the judge persists its
 verdict itself; with no head it says the verdict is the reply. The prompt carries a fresh RETASK nonce with the direct-parent authority
 rule and a distinct `JUDGE-BRIEF: <16 hex>` line: declared generator provenance, which
@@ -82,9 +86,10 @@ The brief is the template's fenced block with each placeholder paragraph replace
 boilerplate stays in ONE place. A template whose placeholder paragraph this script cannot
 find exactly once is refused rather than guessed at.
 
-Exit: 0 ok; 1 invalid spec, template drift or an existing brief; 2 usage.
+Exit: 0 ok; 1 invalid spec, template drift, an existing brief or a pending marker that cannot be
+written; 2 usage.
 """
-import argparse, json, os, re, secrets, stat, subprocess, sys
+import argparse, json, os, re, secrets, stat, subprocess, sys, time
 from datetime import date as _date
 
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
@@ -218,6 +223,52 @@ def verdicts_dir():
                         '_', ANCHOR], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                        text=True, timeout=60)
     return r.stdout if r.returncode == 0 and r.stdout.startswith('/') else None
+
+
+def marker_path(pr, head, qid):
+    try:
+        r = subprocess.run(['bash', '-c', '. "$1/scripts/lib/go-gate.sh" && . "$1/scripts/lib/handover-path.sh" && '
+                            'r=$(go_resolve_root "$1") && s=$(go_verdict_scope "$1" "") && '
+                            'go_judge_pending_file "$r/$s" "$2" "$3" "$4"',
+                            '_', ANCHOR, str(pr), head, qid], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    p = r.stdout[:-1] if r.stdout.endswith('\n') else r.stdout
+    ok = r.returncode == 0 and p.startswith('/') and '\n' not in p \
+        and p.endswith('/judge-pending/%s.%s.%s' % (pr, head, qid))
+    return p if ok else None
+
+
+def mark_pending(s, spec_path, marker):
+    why = ('cannot write the judge-pending marker %s (%s); fix the handover root and run this again; '
+           'never hand-build the judge call')
+    if marker is None:
+        die(why % ('for PR %s at %s' % (s['pr'], s['head']), 'the GO scope dir does not resolve'))
+    d = os.path.dirname(marker)
+    tmp = os.path.join(d, '.%s.%s' % (os.path.basename(marker), secrets.token_hex(4)))
+    try:
+        for p in (os.path.dirname(os.path.dirname(d)), os.path.dirname(d), d):
+            try:
+                if stat.S_ISLNK(os.lstat(p).st_mode):
+                    raise OSError('%s is a symlink' % p)
+            except FileNotFoundError:
+                pass
+        os.makedirs(d, exist_ok=True)
+        epoch = int(time.time())
+        body = 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %d\nspec: %s\n' % (
+            s['qid'], int(s['pr']), s['head'], time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(epoch)), epoch,
+            os.path.abspath(spec_path))
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o666)
+        with os.fdopen(fd, 'w') as f:
+            f.write(body)
+        os.replace(tmp, marker)
+    except OSError as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        die(why % (marker, e))
 
 
 # git-env-ok: pr_touches_trust runs git with an env that drops every GIT_* name
@@ -765,8 +816,14 @@ def main():
                 'prompt': dispatch_prompt(spec, a, alias), 'run_in_background': False}
         if spec['_effort'] != judge_effort():
             call['effort'] = spec['_effort']
-        print('gen-judge-brief: dispatch qid=%s nonce=%s judge-brief=%s model=%s (from %s) effort=%s; nothing written'
-              % (spec['qid'], spec['_nonce'], spec['_brief_nonce'], alias, model_of(spec), spec['_effort']), file=sys.stderr)
+        wrote = 'nothing written'
+        if spec.get('pr') and spec.get('head') and not a.no_persist:
+            marker = marker_path(int(spec['pr']), spec['head'], spec['qid'])
+            mark_pending(spec, a.spec, marker)
+            wrote = 'pending marker %s written' % marker
+        print('gen-judge-brief: dispatch qid=%s nonce=%s judge-brief=%s model=%s (from %s) effort=%s; %s'
+              % (spec['qid'], spec['_nonce'], spec['_brief_nonce'], alias, model_of(spec), spec['_effort'], wrote),
+              file=sys.stderr)
         print(json.dumps(call, ensure_ascii=False))
         return
     root = os.path.realpath(a.handover_root)

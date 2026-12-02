@@ -109,6 +109,7 @@ For every other failure the launcher:
    | the lane is off (`HIMMEL_API_LANE` not `on`), any kind | no fallback: the caller chose the API, not the subscription |
    | the request itself was refused (bad argument, run kind, cache TTL, job id or tool grant) | no fallback |
    | the call was granted `Edit`, `Write` or `Bash` and ran (it may have half-done its edits; a rejected account can answer on a later turn) | no fallback; only a refusal before any request (exit 2) falls back |
+   | the call is kind `judge` or `eval` with no granted chain ending in `sub`, and the station grant `api_lane.judge_subscription_fallback_ok` is not `true` (a `critic` call stays stricter: the row above refuses it even with the grant) | no fallback |
    | the native usage preflight says `PROCEED`, `BANK-STALE` or `BANK-UNKNOWN` | **runs the fallback** |
    | the preflight says `SKIPPED-BANK` or `SKIPPED-FLEET` (or nothing) | no fallback |
 
@@ -488,6 +489,13 @@ to `low`. Earlier models keep top-level `instructions` and receive effort as pro
 | `HIMMEL_OPENAI_BASE_URL` | test seam, default `https://api.openai.com/v1` |
 | `HIMMEL_API_CALL_TIMEOUT_S` | the call is aborted at this age, default 3600 |
 
+### Egress
+
+Before it reads the key or reserves credit, the launcher runs the Gemini senders' path scan as `himmel-code`
+inference, the only cell [the egress matrix](egress-matrix.md) opens to `openai-api`. The scan covers the
+prompt, the system-prompt file and the working directory. A `.salus`-marked folder, a PHI root, or a luna or
+handover path refuses with exit 2, and nothing is sent. The launcher has no `--corpus` flag.
+
 ### Setup
 
 The roster has the same shape as the Anthropic one; `cap_usd` is the credit left for the month:
@@ -579,8 +587,10 @@ On the built-in endpoint those checks use the OS account home.
 
 The sender appends a metadata-only attempt to
 `~/.himmel/google-private-egress.jsonl` before reserving credit for a private
-send. A denied corpus, classifier failure or failed ledger append exits 2
-before the sender reserves credit or contacts Google.
+send. An existing ledger that another user can read or write, or that another
+user owns, is refused. The marked-input classifier is killed after 10 seconds.
+A denied corpus, a classifier failure or timeout, or a failed ledger append
+exits 2 before the sender reserves credit or contacts Google.
 
 The key lives beside the ledger in `key-<letter>.env`: one line, `GEMINI_API_KEY=<key>`, a regular file opened
 without following symlinks (`O_NOFOLLOW`, verified via `fstat` and read through the same descriptor), mode 600, owned

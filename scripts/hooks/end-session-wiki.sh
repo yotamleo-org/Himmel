@@ -300,6 +300,7 @@ trap '__on_signal 1' HUP
 
 # ---------- 0. Dependencies --------------------------------------------------
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "end-session-wiki.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 for dep in jq curl git; do
     if ! command -v "$dep" >/dev/null 2>&1; then
         log_msg "ERROR: missing required dep: $dep"
