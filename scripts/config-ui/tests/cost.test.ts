@@ -516,6 +516,16 @@ test("cost route: readCost carries the route table read from records.jsonl and t
   expect(readCost({ HIMMEL_USAGE_STORE: join(dir, "absent"), PATH: process.env.PATH }).route).toMatchObject({ state: "nostore" });
 });
 
+test("the cost page shows the Haiku miss rate, and no Routing card with no Haiku ask", () => {
+  const leaf = (o: Partial<LedgerRow>) => lrow({ event: "ask", class: "leaf", model: "claude-haiku-5-5", ...o });
+  const stepped = lrow({ event: "step", class: "standard", model: "claude-sonnet-5-5", authority: "evidence", route_id: "h1h1h1h1h1h1", rule: "H1" });
+  const ledger = [leaf({ route_id: "h1h1h1h1h1h1", rule: "H1" }), leaf({ route_id: "h1h1h1h1h1h2", rule: "H1" }), leaf({ route_id: "h1h1h1h1h1h3", rule: "H1" }), leaf({ route_id: "h1h1h1h1h1h4", rule: "H1" }), stepped];
+  const { store, env } = seedStore([call({ tool_use_id: "t1" })]);
+  writeFileSync(join(store, "route-ledger.jsonl"), ledger.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  expect(renderCost(readCost(env, DAY))).toContain("Haiku misses: 1 of 4 Haiku asks stepped up to a higher class (25.0%)");
+  expect(renderCost(readCost(seedStore([call({ tool_use_id: "t1" })]).env, DAY))).not.toContain("Haiku misses");
+});
+
 function seedStore(rows: object[]) {
   const dir = mkdtempSync(join(tmpdir(), "cost-once-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));

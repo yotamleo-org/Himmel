@@ -60,7 +60,7 @@ fi
 
 if [ -z "$MODEL" ]; then
     command -v node >/dev/null 2>&1 || die 2 "node is required for the model router (or set T3_RELAY_MODEL)"
-    ASK="$(node "$HERE/../lanes/route.mjs" ask --kind relay --record 2>&1)" || die 2 "the model router refused the relay ask (rule W9): $ASK"
+    ASK="$(node "$HERE/../lanes/route.mjs" ask --kind relay --record)" || die 2 "the model router refused the relay ask (rule W9): $ASK"
     MODEL="$(printf '%s' "$ASK" | jq -r '.model // empty' 2>/dev/null)"
     [ -n "$MODEL" ] || die 2 "the model router returned no model for the relay (rule W9)"
 fi

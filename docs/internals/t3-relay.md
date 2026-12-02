@@ -14,7 +14,8 @@ the last one has gone silent) on a very slim profile, and it is never kept alive
 | Plugins | the floor only (`handover`, `himmel-ops`, `qmd`); `lean-skills` dropped, nothing enabled |
 | MCP servers | `himmel-bus` (its `send` and `read` tools) |
 | T3 tools | served by T3 itself to every thread, not by this profile |
-| Model | `claude-sonnet-5-5` (the launch block names it) |
+| Spawn tools | `Agent` and `Task` are denied, so the relay cannot start a subagent |
+| Model | the one router rule W9 gives (Haiku); `T3_RELAY_MODEL` overrides it; the launch block names it, and `node` is needed unless the override is set |
 | Background work | none: no keepalive, no Monitor, no polling loop, no scheduled wakeup |
 
 `scripts/t3/provider-instances.sh` turns the entry into the T3 provider instance `claudeAgent_t3-relay`
