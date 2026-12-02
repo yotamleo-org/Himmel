@@ -15,3 +15,7 @@
    [lane instructions](judge-request.md). Arm
    `scripts/check-ci.sh <pr> --max-wait 3000` with `run_in_background`.
    Its exit code decides whether to post READY.
+
+A finding from any gate (a CodeRabbit thread, a judge NO-GO, a red job, a failed
+`ready-check.sh --only 7`) is fixed at once. Do not wait for CI to finish: run the
+local gates on the delta, then push (the push cancels the stale run).

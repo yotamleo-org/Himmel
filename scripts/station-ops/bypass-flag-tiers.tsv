@@ -59,6 +59,7 @@ PUSH_FOREIGN_REF_OK	decision	registry	push past the CR-before-push gate onto ano
 QMD_UNBOUNDED_OK	grant	registry	-
 QUIET_RUN_BYPASS	grant	registry	-
 READ_SECRETS_OK	floor	registry	never_remote.py rule secret-read refuses secret reads remotely
+RETASK_GUARD_OK	grant	registry	-
 ROGUE_SCHEDULE_OK	floor	registry	arms a scheduler entry that launches claude; that launch outlives this one with no go code
 ROUTE_GUARD_OK	grant	registry	-
 SKIP_CR	decision	registry	push past the CR-before-push marker gate
@@ -85,6 +86,8 @@ PLATFORMS_TESTED_NO_FETCH	floor	scripts/hooks/check-platforms-tested.sh:100	offl
 TEMPLATE_VERSION_NO_FETCH	floor	scripts/hooks/check-template-version.sh:106	offline mode skips the template-version push gate
 DOC_GUARD_NO_FETCH	floor	scripts/hooks/check-doc-guard.sh:44	offline mode skips the doc guard
 PROMPT_TARGET_OK	floor	scripts/lib/prompt-target.sh:16	launches a prompt written for a newer model version on an older one; not registered
+SUPPORTED_MODEL_OK	floor	scripts/lib/supported-models.sh:7	launches an unlisted model outside scripts/models/supported-models.json; not registered
+SUPPORTED_MODELS_FILE	none	scripts/lib/supported-models.cjs:50	test-only path to the list; never loosens
 GLM_EXTERNAL_WRITES_OK	none	scripts/lib/override-env.sh:49	a list entry with no reader anywhere
 HIMMEL_CONSOLE_LEG	none	scripts/lib/override-env.sh:50	a worker marker the launcher sets itself
 CLAUDE_CODE_CHILD_SESSION	none	scripts/lib/override-env.sh:50	a marker Claude Code sets itself

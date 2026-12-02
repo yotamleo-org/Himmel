@@ -1681,7 +1681,7 @@ restore_konsole() {
   cat > "$1/konsole" <<'KONSOLE_EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$(dirname "$0")/record"
-env | grep -E '^HIMMEL_WORKER_(CONTRACT|CONTRACT_SHA256|RESTORE_DIR|RESTORE_GATE)=' > "$(dirname "$0")/env-restore"
+env | grep -E '^HIMMEL_WORKER_(CONTRACT|CONTRACT_SHA256|RESTORE_DIR|RESTORE_GATE|COMPACT_DIR)=' > "$(dirname "$0")/env-restore"
 : > "$(dirname "$0")/confirmable"
 sleep 5
 KONSOLE_EOF
@@ -1823,7 +1823,7 @@ role_launch() {
   HIMMEL_REPO="$anchor7795" HEADED_ARM_WORKER_TARGET="$HEADED_ARM" HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
   XDG_RUNTIME_DIR="$xdg17b" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" \
   WORKER_SESSION_REPO="$repo" HEADED_ARM_LOCK_DIR="$d/locks" HEADED_ARM_PROC="$d/proc" \
-    env -u HIMMEL_CONSOLE_NAME ${ROLE_PRESET:+"HIMMEL_WORKER_RESTORE_GATE=1"} bash "$SCRIPT" "$@" "$name" "${ROLE_DOC:-$fixture12k}" "$d/signal-never" "$PAST" "$d/log" ${model:+"$model"} >/dev/null 2>&1 || rc=$?
+    env -u HIMMEL_CONSOLE_NAME ${ROLE_PRESET:+"HIMMEL_WORKER_RESTORE_GATE=1"} bash "$SCRIPT" "$@" "$name" "${ROLE_DOC:-$fixture12k}" "$d/signal-never" "$PAST" "$d/log" ${model:+"$model"} >"$d/launch.out" 2>&1 || rc=$?
   wait_record "$d" || true
 }
 role_hook() {
@@ -1854,6 +1854,43 @@ d17g5="$tmp/c17g5"; ROLE_PRESET=1 role_launch "$d17g5" "PROJ-9999-relayg" "$himm
 check "restore roles: a --relay launch: full launch exit 0" "$rc" "0"
 check "restore roles: ... gets the restore hook" "$(role_hook "$d17g5/PROJ-9999-relayg.leg-settings.json")" "restore"
 not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g5/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
+
+compact_root="$tmp/compact-root"
+mkdir -p "$compact_root"
+for compact_case in on off; do
+  compact_launch="$tmp/compact-$compact_case"
+  compact_name="PROJ-9999-compact-$compact_case"
+  [ "$compact_case" != off ] || touch "$compact_root/.context-defaults-off"
+  HANDOVER_DIR="$compact_root" HIMMEL_WORKER_COMPACT_DIR=/stale-hook HEADED_ARM_COMPACT_DIR=/stale-arm \
+    HEADED_ARM_LAUNCHER_ENV=HIMMEL_WORKER_COMPACT_DIR=/stale-token \
+    role_launch "$compact_launch" "$compact_name" "$himmel17g" claude-sonnet-5 \
+    --chief gate-chief --profile worker-impl --context-guard compact
+  check "checkpoint $compact_case: worker launches" "$rc" "0"
+  if [ "$rc" -ne 0 ]; then
+    cat "$compact_launch/launch.out"
+    continue
+  fi
+  compact_settings="$compact_launch/$compact_name.leg-settings.json"
+  compact_hook="$(jq -r '[.hooks.PostToolUse[]? | select(.matcher == "Bash") | .hooks[]?.command | select(contains("guard-worker-context-handoff.sh"))] | length' "$compact_settings")"
+  if ! compact_env="$(cat "$compact_launch/env-restore")" ||
+    ! grep -Fxq 'HIMMEL_WORKER_RESTORE_GATE=1' <<< "$compact_env"; then
+    check "checkpoint $compact_case: worker environment captured with restore gate" "missing" "present"
+    continue
+  fi
+  not_contains "checkpoint $compact_case: caller's binding is scrubbed" "$compact_env" "/stale-"
+  contains "checkpoint $compact_case: ceiling remains 850000" "$(cat "$compact_launch/record")" "--autocompact 850000"
+  case "$compact_case" in
+    on)
+      check "checkpoint on: one Bash PostToolUse hook" "$compact_hook" "1"
+      compact_path="$(sed -n 's/^HIMMEL_WORKER_COMPACT_DIR=//p' "$compact_launch/env-restore")"
+      check "checkpoint on: private runtime directory" "$(stat -c %a "$compact_path" 2>/dev/null || stat -f %Lp "$compact_path" 2>/dev/null)" "700"
+      ;;
+    off)
+      check "checkpoint off: no PostToolUse hook" "$compact_hook" "0"
+      not_contains "checkpoint off: no request binding" "$compact_env" "HIMMEL_WORKER_COMPACT_DIR="
+      ;;
+  esac
+done
 
 # --- 17b-5. WORKER_SESSION_REPO_MAP=1 puts the repo map at the HEAD of the per-worker
 # preface (the turn-ending section stays last), built from the worker repo's

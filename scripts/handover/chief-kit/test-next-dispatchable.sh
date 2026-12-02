@@ -6249,6 +6249,235 @@ check "11235 perf: the shimmed --resume-only run lists its RESUME rows" "1" "$(p
 check "11235 perf: --resume-only reads no unfiltered subjects" "0" "$(grep -c -e ' log main --format=%s$' "$GIT_SHIM_LOG")"
 check "11235 perf: --resume-only prints no To Do done candidate" "0" "$(printf '%s\n' "$dn_perf_ro" | grep -c "^# pool-done-candidate $KP-9820 ")"
 
+FOD="$WORK/fo12097"; mkdir -p "$FOD"
+mkrec() {
+    python3 -I - "$1" "$2" <<'PYEOF'
+import hashlib, json, sys
+out, src = sys.argv[1], sys.argv[2]
+prev, lines = '', []
+for n, r in enumerate(json.load(open(src)), 1):
+    canon = json.dumps({'plan': r['plan'], 'overlay': r.get('overlay')}, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    conf = hashlib.sha256(('%d\n%s' % (n - 1, canon)).encode()).hexdigest()[:12]
+    row = {'rev': n, 'prev': prev, 'confirm': conf, 'at': '2026-12-02T00:00:00Z', 'by': 'fixture', 'decision': 1000 + n,
+           'words': 'fixture words', 'yes': 'fixture yes', 'plan': r['plan'], 'overlay': r.get('overlay')}
+    text = json.dumps(row, separators=(',', ':'), ensure_ascii=False)
+    lines.append(text)
+    prev = hashlib.sha256(text.encode()).hexdigest()
+open(out, 'w').write('\n'.join(lines) + '\n')
+PYEOF
+}
+fo_doc() { printf '# chief\n\n## Live state\n\nlegs: none\nfill-order: %s r1\n\n## Later\n\nfill-order: /nowhere/ignored r9\n' "$2" > "$1"; }
+fo_run() { local mir="$1"; shift; NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" "$@" 2>/dev/null; }
+fo_keys() { awk -F'\t' '!/^#/ && $2 ~ /^HIMMEL-90[0-9][0-9]$/ { print $2 }' | paste -sd, -; }
+fo_only() { tr ',' '\n' | grep -xFf "$FOD/reckeys.txt" | paste -sd, -; }
+fo_row() { printf '%s\n' "$1" | awk -F'\t' -v k="$2" '!/^#/ && $2 == k { print $1 }'; }
+fo_before() { python3 -I -c 'import sys
+l = sys.argv[1].split(",")
+a, b = sys.argv[2:4]
+sys.exit(0 if a in l and b in l and l.index(a) < l.index(b) else 1)' "$@"; }
+fo_last() { printf '%s\n' "$1" | tail -n 1; }
+printf 'HIMMEL-9001\nHIMMEL-9002\nHIMMEL-9006\nHIMMEL-9011\nHIMMEL-9012\n' > "$FOD/reckeys.txt"
+: > "$MERGED_TSV"; rm -f "$MERGED_FAIL" "$GH_FAIL"; : > "$PRS_TSV"
+
+newmir fo
+FO="$WORK/s-fo/HIMMEL"
+mk HIMMEL-9001 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fo record a" "Edit scripts/lib/fo-a.sh only."
+mk HIMMEL-9002 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fo record b" "Edit scripts/lib/fo-b.sh only."
+mk HIMMEL-9003 "To Do" High '[]' '["v1.0.1"]' '[]' "fo outside high bug" "Edit scripts/lib/fo-c.sh only."
+retype "$FO/HIMMEL-9003.md" Bug
+mk HIMMEL-9004 "To Do" Highest '[]' '["v1.0.1"]' '[]' "fo outside highest" "Edit scripts/lib/fo-d.sh only."
+mk HIMMEL-9005 "To Do" Low '[]' '["v1.0.1"]' '[]' "fo outside low" "Edit scripts/lib/fo-e.sh only."
+mk HIMMEL-9006 "To Do" High '[]' '["v1.0.1"]' '[]' "fo record in band 0" "Edit scripts/lib/fo-f.sh only."
+mk HIMMEL-9011 "In Progress" Low '[]' '["v1.0.1"]' '[]' "fo record resume a" "Edit scripts/lib/fo-r1.sh only."
+mk HIMMEL-9012 "In Progress" Low '[]' '["v1.0.1"]' '[]' "fo record resume b" "Edit scripts/lib/fo-r2.sh only."
+mk HIMMEL-9013 "In Progress" High '[]' '["v1.0.1"]' '[]' "fo outside resume" "Edit scripts/lib/fo-r3.sh only."
+newmir fo2
+FO2="$WORK/s-fo2/HIMMEL"
+mk HIMMEL-9003 "To Do" High '[]' '["v1.0.1"]' '[]' "fo outside high bug" "Edit scripts/lib/fo-c.sh only."
+retype "$FO2/HIMMEL-9003.md" Bug
+mk HIMMEL-9004 "To Do" Highest '[]' '["v1.0.1"]' '[]' "fo outside highest" "Edit scripts/lib/fo-d.sh only."
+mk HIMMEL-9005 "To Do" Low '[]' '["v1.0.1"]' '[]' "fo outside low" "Edit scripts/lib/fo-e.sh only."
+mk HIMMEL-9013 "In Progress" High '[]' '["v1.0.1"]' '[]' "fo outside resume" "Edit scripts/lib/fo-r3.sh only."
+cat > "$FOD/rev-ab.json" <<'JSON'
+{"plan":{"buckets":[{"id":"a","title":"A","waves":[["HIMMEL-9001","HIMMEL-9011"],["HIMMEL-9006"]]},{"id":"b","title":"B","waves":[["HIMMEL-9002","HIMMEL-9012"]]}]},"overlay":null}
+JSON
+cat > "$FOD/rev-ba.json" <<'JSON'
+{"plan":{"buckets":[{"id":"b","title":"B","waves":[["HIMMEL-9002","HIMMEL-9012"]]},{"id":"a","title":"A","waves":[["HIMMEL-9001","HIMMEL-9011"],["HIMMEL-9006"]]}]},"overlay":null}
+JSON
+cat > "$FOD/rev-ov.json" <<'JSON'
+{"plan":{"buckets":[{"id":"a","title":"A","waves":[["HIMMEL-9001","HIMMEL-9011"],["HIMMEL-9006"]]}]},"overlay":{"kind":"emergency","title":"Stop the burn","opened":"2026-12-02","buckets":[{"id":"ov","title":"Overlay","waves":[["HIMMEL-9002","HIMMEL-9012"]]}]}}
+JSON
+printf '[%s]\n' "$(cat "$FOD/rev-ab.json")" > "$FOD/revs1.json"
+printf '[%s,%s]\n' "$(cat "$FOD/rev-ab.json")" "$(cat "$FOD/rev-ba.json")" > "$FOD/revs2.json"
+printf '[%s,%s]\n' "$(cat "$FOD/rev-ba.json")" "$(cat "$FOD/rev-ov.json")" > "$FOD/revs3.json"
+mkrec "$FOD/rec1.jsonl" "$FOD/revs1.json"; mkrec "$FOD/rec2.jsonl" "$FOD/revs2.json"; mkrec "$FOD/rec3.jsonl" "$FOD/revs3.json"
+fo_doc "$FOD/doc1.md" "$FOD/rec1.jsonl"; fo_doc "$FOD/doc2.md" "$FOD/rec2.jsonl"; fo_doc "$FOD/doc3.md" "$FOD/rec3.jsonl"
+fo_inv() {
+    local mir="$1" doc="$2"; shift 2
+    printf 'plain=%s\n' "$(fo_run "$mir" --top 20 --doc "$doc" --owners "$KP-999" "$@" | fo_keys | fo_only)"
+    printf 'pool=%s\n' "$(fo_run "$mir" --top 20 --doc "$doc" --owners "$KP-999" --priority-pool-only "$@" | fo_keys | fo_only)"
+    printf 'resume=%s\n' "$(fo_run "$mir" --doc "$doc" --owners "$KP-999" --resume-only "$@" | fo_keys | fo_only)"
+    printf 'poolres=%s\n' "$(fo_run "$mir" --doc "$doc" --owners "$KP-999" --priority-pool-only --resume-only "$@" | fo_keys | fo_only)"
+}
+AB_FRESH='HIMMEL-9001,HIMMEL-9006,HIMMEL-9002'
+inv1="$(fo_inv "$FO" "$FOD/doc1.md")"
+check "12097 fill-order-reorder: r1 plain lists the record RESUME rows then the fresh rows, each in record order" "plain=HIMMEL-9011,HIMMEL-9012,$AB_FRESH" "$(printf '%s\n' "$inv1" | grep '^plain=')"
+check "12097 fill-order-reorder: r1 pool follows the record" "pool=HIMMEL-9011,HIMMEL-9012,$AB_FRESH" "$(printf '%s\n' "$inv1" | grep '^pool=')"
+check "12097 fill-order-reorder: r1 plain --resume-only follows the record" "resume=HIMMEL-9011,HIMMEL-9012" "$(printf '%s\n' "$inv1" | grep '^resume=')"
+check "12097 fill-order-reorder: r1 pool --resume-only follows the record" "poolres=HIMMEL-9011,HIMMEL-9012" "$(printf '%s\n' "$inv1" | grep '^poolres=')"
+inv2="$(fo_inv "$FO" "$FOD/doc2.md")"
+BA_FRESH='HIMMEL-9002,HIMMEL-9001,HIMMEL-9006'
+check "12097 fill-order-reorder: with the buckets swapped plain follows r2" "plain=HIMMEL-9012,HIMMEL-9011,$BA_FRESH" "$(printf '%s\n' "$inv2" | grep '^plain=')"
+check "12097 fill-order-reorder: with the buckets swapped pool follows r2" "pool=HIMMEL-9012,HIMMEL-9011,$BA_FRESH" "$(printf '%s\n' "$inv2" | grep '^pool=')"
+check "12097 fill-order-reorder: with the buckets swapped plain --resume-only follows r2" "resume=HIMMEL-9012,HIMMEL-9011" "$(printf '%s\n' "$inv2" | grep '^resume=')"
+check "12097 fill-order-reorder: with the buckets swapped pool --resume-only follows r2" "poolres=HIMMEL-9012,HIMMEL-9011" "$(printf '%s\n' "$inv2" | grep '^poolres=')"
+inv3="$(fo_inv "$FO" "$FOD/doc3.md")"
+check "12097 fill-order-reorder: an overlay key lists before every plan key" "plain=HIMMEL-9012,HIMMEL-9011,HIMMEL-9002,HIMMEL-9001,HIMMEL-9006" "$(printf '%s\n' "$inv3" | grep '^plain=')"
+inv_flag="$(fo_inv "$FO" "$FOD/doc1.md" --fill-order "$FOD/rec2.jsonl")"
+check "12097 fill-order-reorder: --fill-order wins over the doc line" "plain=HIMMEL-9012,HIMMEL-9011,$BA_FRESH" "$(printf '%s\n' "$inv_flag" | grep '^plain=')"
+inv_nodoc="$(fo_run "$FO" --top 20 --owners "$KP-999" --fill-order "$FOD/rec2.jsonl" | fo_keys | fo_only)"
+check "12097 fill-order-reorder: --fill-order alone, with no doc, ranks" "HIMMEL-9012,HIMMEL-9011,$BA_FRESH" "$inv_nodoc"
+full1="$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" | fo_keys)"
+fo_before "$full1" HIMMEL-9001 HIMMEL-9003 && pass "12097 fill-order-reorder: a Medium record key ranks above a High bug" || fail "12097 fill-order-reorder: a Medium record key ranks above a High bug (got $full1)"
+fo_before "$full1" HIMMEL-9001 HIMMEL-9004 && pass "12097 fill-order-reorder: a Medium record key ranks above a Highest outside key" || fail "12097 fill-order-reorder: a Medium record key ranks above a Highest outside key (got $full1)"
+
+fo_outside() { fo_run "$1" "${@:2}" | awk -F'\t' '!/^#/ && $2 ~ /^HIMMEL-90[0-9][0-9]$/ { print $2 }' | grep -vxFf "$FOD/reckeys.txt" | paste -sd, -; }
+for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
+    # shellcheck disable=SC2086  # the words of $inv are separate arguments by design
+    check "12097 fill-order-outside-unchanged: outside keys keep their order with the record on ($inv)" "$(fo_outside "$FO2" $inv)" "$(fo_outside "$FO" --doc "$FOD/doc1.md" $inv)"
+done
+base_in="$(fo_run "$FO" --top 20 --owners "$KP-999" | fo_keys | fo_only)"
+[ "$base_in" != "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" | fo_keys | fo_only)" ] && pass "12097 fill-order-outside-unchanged: the record keys lead (the red half)" || fail "12097 fill-order-outside-unchanged: the record keys lead (the red half)"
+
+rp=""; [ ! -f "$HERE/priority.sh" ] || rp="$(env -u HIMMEL_FILL_ORDER USER_SLUG=tester bash "$HERE/priority.sh" path 2>/dev/null)"
+if [ -n "$rp" ]; then mkdir -p "$(dirname "$rp")"; cp "$FOD/rec2.jsonl" "$rp"; fi
+for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
+    # shellcheck disable=SC2086
+    check "12097 fill-order-absent: a valid record at the resolved path and HIMMEL_FILL_ORDER, with no line or flag, changes nothing ($inv)" "$(fo_run "$FO" $inv)" "$(HIMMEL_FILL_ORDER="$FOD/rec2.jsonl" fo_run "$FO" $inv)"
+done
+fo_run "$FO" --top 20 --owners "$KP-999" > "$FOD/golden-plain.txt"
+check "12097 fill-order-absent: the plain output with no line has no fill-order header" "0" "$(grep -c 'fill-order' "$FOD/golden-plain.txt")"
+fo_doc "$FOD/doc-missing.md" "$FOD/no-such-record.jsonl"
+miss="$(fo_run "$FO" --top 20 --doc "$FOD/doc-missing.md" --owners "$KP-999")"
+check "12097 fill-order-absent: a path with no file ranks nothing" "$(fo_run "$FO" --top 20 --owners "$KP-999" | fo_keys)" "$(printf '%s\n' "$miss" | fo_keys)"
+check "12097 fill-order-absent: the header says absent" "# fill-order absent $FOD/no-such-record.jsonl" "$(fo_last "$miss")"
+
+check "12097 fill-order-header-place: plain" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999")")"
+check "12097 fill-order-header-place: pool" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" --priority-pool-only)")"
+check "12097 fill-order-header-place: plain --resume-only" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --doc "$FOD/doc1.md" --owners "$KP-999" --resume-only)")"
+check "12097 fill-order-header-place: pool --resume-only" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --doc "$FOD/doc1.md" --owners "$KP-999" --priority-pool-only --resume-only)")"
+check "12097 fill-order-header-place: with --dispositions the header still ends the listing" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" --dispositions)")"
+check "12097 fill-order-header-place: the overlay kind is named" "# fill-order r2 $FOD/rec3.jsonl overlay=emergency" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc3.md" --owners "$KP-999")")"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --doc "$FOD/doc1.md"
+has "12097 fill-order-header-place control: the stale pass keeps its # stale-gh rows= line at line 2" "$(q7line 2)" "# stale-gh rows="
+lacks "12097 fill-order-header-place control: a stale pass prints no header" "$Q6_OUT" "# fill-order"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_STALE_BUDGET=0 -- --priority-pool-only --doc "$FOD/doc1.md"
+has "12097 fill-order-header-place control: a stall output is the stall line" "$Q6_OUT" "# gh-stall"
+lacks "12097 fill-order-header-place control: a stall output prints no header" "$Q6_OUT" "# fill-order"
+q7run gql-out Q_RESET=1 NEXT_DISPATCH_STALE_BUDGET=0 -- --priority-pool-only --doc "$FOD/doc1.md"
+lacks "12097 fill-order-header-place control: a pause output prints no header" "$Q6_OUT" "# fill-order"
+
+newmir fb
+FB="$WORK/s-fb/HIMMEL"
+for n in 9031 9032 9033 9034; do mk "HIMMEL-$n" "In Progress" Low '[]' '["v1.0.1"]' '[]' "fb record resume $n" "Edit scripts/lib/fb-$n.sh only."; done
+mk HIMMEL-9035 "To Do" Low '[]' '["v1.0.1"]' '[]' "fb record fresh" "Edit scripts/lib/fb-35.sh only."
+mk HIMMEL-9036 "To Do" Highest '[]' '["v1.0.1"]' '[]' "fb outside fresh" "Edit scripts/lib/fb-36.sh only."
+mk HIMMEL-9037 "In Progress" High '[]' '["v1.0.1"]' '[]' "fb outside resume" "Edit scripts/lib/fb-37.sh only."
+cat > "$FOD/revs-fb.json" <<'JSON'
+[{"plan":{"buckets":[{"id":"x","title":"X","waves":[["HIMMEL-9031","HIMMEL-9032","HIMMEL-9033","HIMMEL-9034","HIMMEL-9035"]]}]},"overlay":null}]
+JSON
+mkrec "$FOD/rec-fb.jsonl" "$FOD/revs-fb.json"; fo_doc "$FOD/doc-fb.md" "$FOD/rec-fb.jsonl"
+fb="$(fo_run "$FB" --top 4 --doc "$FOD/doc-fb.md" --owners "$KP-999" --priority-pool-only | fo_keys)"
+check "12097 fill-order-pool-budget: half_up(top) record RESUME rows, the record fresh row, then the skipped RESUME row" "HIMMEL-9031,HIMMEL-9032,HIMMEL-9035,HIMMEL-9033" "$fb"
+
+newmir fp
+FP="$WORK/s-fp/HIMMEL"
+mk HIMMEL-9101 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked resume" "Edit scripts/lib/fp-1.sh only."
+mk HIMMEL-9102 "IN CI" Medium '[]' '["v1.0.1"]' '[]' "fp parked in ci" "Edit scripts/lib/fp-2.sh only."
+mk HIMMEL-9103 "IN CI" Medium '[]' '["v1.0.1"]' '[]' "fp parked merged in ci" "Edit scripts/lib/fp-3.sh only."
+mk HIMMEL-9104 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked design" "Edit scripts/lib/fp-4.sh only."
+mk HIMMEL-9105 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked no scope" "Do something nice."
+mk HIMMEL-9106 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked stackable" "$APP"
+mk HIMMEL-9107 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked series sub-task" "Edit docs/handover/fp-7.md."
+mk HIMMEL-9108 "To Do" High '[]' '["v1.0.1"]' '[]' "fp series sub-task two" "Edit docs/handover/fp-8.md."
+mk HIMMEL-9109 "To Do" High '[]' '["v1.0.1"]' '[]' "fp series sub-task three" "Edit docs/handover/fp-9.md."
+for n in 9107 9108 9109; do retype "$FP/HIMMEL-$n.md" "Sub-task"; reparent "$FP/HIMMEL-$n.md" HIMMEL-9190; done
+mk HIMMEL-9110 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked plain to do" "Edit scripts/lib/fp-10.sh only."
+mk HIMMEL-9111 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked, owned by a worker" "Edit scripts/lib/fp-11.sh only."
+mk HIMMEL-9112 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked, owned by a PR" "Edit scripts/lib/fp-12.sh only."
+mk HIMMEL-9113 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked to do, owned by a PR" "Edit scripts/lib/fp-13.sh only."
+mk HIMMEL-9120 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp outside to do" "Edit scripts/lib/fp-20.sh only."
+mk HIMMEL-9199 "To Do" Low '[]' '["v1.0.1"]' '[]' "fp the ticket the hold waits on" "Edit scripts/lib/fp-99.sh only."
+printf 'CORE HIMMEL-9104 label core\n' > "$CG/core/HIMMEL-9104"; printf 'NO-SPEC HIMMEL-9104\n' > "$CG/spec/HIMMEL-9104"
+cat > "$FOD/revs-fp.json" <<'JSON'
+[{"plan":{"buckets":[{"id":"base","title":"Base","waves":[["HIMMEL-9199"]]},{"id":"held","title":"Held","hold":["bucket:base"],"waves":[["HIMMEL-9101","HIMMEL-9102","HIMMEL-9103","HIMMEL-9104","HIMMEL-9105","HIMMEL-9106","HIMMEL-9107","HIMMEL-9110","HIMMEL-9111","HIMMEL-9112","HIMMEL-9113"]]}]},"overlay":null}]
+JSON
+mkrec "$FOD/rec-fp.jsonl" "$FOD/revs-fp.json"; fo_doc "$FOD/doc-fp.md" "$FOD/rec-fp.jsonl"
+printf '4901\tfix(x): [HIMMEL-9112] wip\tfix/himmel-9112-x\n4903\tfix(x): [HIMMEL-9113] wip\tfix/himmel-9113-x\n' > "$PRS_TSV"
+printf '4902\tfix(x): [HIMMEL-9103] merged\tfix/himmel-9103-m\n' > "$MERGED_TSV"
+WHY1='held by fill-order r1: bucket held (waits on bucket:base)'
+fp="$(runcg "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --dispositions)"
+for n in 9101 9102 9103 9104 9105 9106 9107 9110; do
+    check "12097 fill-order-parked: parked HIMMEL-$n is listed in no row" "" "$(fo_row "$fp" "HIMMEL-$n")"
+done
+has "12097 fill-order-parked: an unowned In Progress key is # pool-gated" "$fp" "# pool-gated HIMMEL-9101 $WHY1"
+has "12097 fill-order-parked: an unowned IN CI key is # pool-gated" "$fp" "# pool-gated HIMMEL-9102 $WHY1"
+has "12097 fill-order-parked: an unowned merged IN CI key is # pool-gated" "$fp" "# pool-gated HIMMEL-9103 $WHY1"
+lacks "12097 fill-order-parked: the merged IN CI key is not MERGED-NOT-CLOSED" "$fp" "MERGED-NOT-CLOSED${TAB}HIMMEL-9103"
+lacks "12097 fill-order-parked: a parked design key prints no DESIGN row" "$fp" "DESIGN${TAB}HIMMEL-9104"
+lacks "12097 fill-order-parked: a parked no-scope key asks no NEEDS-CHIEF-NOTE question" "$fp" "NEEDS-CHIEF-NOTE HIMMEL-9105"
+for n in 9104 9105 9110; do
+    has "12097 fill-order-parked: dropped To Do HIMMEL-$n carries the parked reason" "$fp" "# disposition HIMMEL-$n $WHY1"
+done
+for n in 9101 9102 9103; do
+    has "12097 fill-order-parked: gated HIMMEL-$n carries the same reason in --dispositions" "$fp" "# disposition HIMMEL-$n $WHY1"
+done
+lacks "12097 fill-order-parked control: a key a live worker owns is not gated" "$fp" "# pool-gated HIMMEL-9111"
+lacks "12097 fill-order-parked control: a key an open PR owns is not gated" "$fp" "# pool-gated HIMMEL-9112"
+lacks "12097 fill-order-parked control: an owned key keeps its owner as the disposition" "$fp" "# disposition HIMMEL-9111 held by fill-order"
+lacks "12097 fill-order-parked control: a PR-owned key keeps its owner as the disposition" "$fp" "# disposition HIMMEL-9112 held by fill-order"
+fp_k3=HIMMEL-9113
+lacks "12097 fill-order-parked control: a parked To Do key an open PR owns keeps its owner as the disposition" "$fp" "# disposition $fp_k3 held by fill-order"
+has "12097 fill-order-parked control: the outside To Do key is listed" "$fp" "LOCAL${TAB}HIMMEL-9120${TAB}"
+fp_ro="$(fo_run "$FP" --doc "$FOD/doc-fp.md" --owners "$KP-9111" --resume-only)"
+has "12097 fill-order-parked: plain --resume-only gates the unowned In Progress key too" "$fp_ro" "# pool-gated HIMMEL-9101 $WHY1"
+fp_k1=HIMMEL-9101; fp_k2=HIMMEL-9110
+check "12097 fill-order-parked: plain --resume-only lists no parked RESUME row" "" "$(fo_row "$fp_ro" "$fp_k1")"
+fp_pool="$(fo_run "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --priority-pool-only)"
+has "12097 fill-order-parked: the pool gates the unowned IN CI key" "$fp_pool" "# pool-gated HIMMEL-9102 $WHY1"
+fp_why="$(fo_run "$FP" --why-ticket "$fp_k2" --doc "$FOD/doc-fp.md" --no-classify)"
+has "12097 fill-order-parked: --why-ticket names the gate" "$fp_why" "GATE HIMMEL-9110 fill-order-parked: $WHY1"
+fp_unk="$(NEXT_DISPATCH_MIRROR="$FP" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" --top 20 --doc "$FOD/doc-fp.md" --resume-only --workers-from "$WORK/no-such-fleet.json" 2>/dev/null)"
+lacks "12097 fill-order-parked: with the owners unknown nothing is gated" "$fp_unk" "# pool-gated"
+mkdoc "$WORK/HIMMEL-790-N5-series.md" 2 ""; mkfleet "$WORK/fleet-s.json" "N5:$WORK/HIMMEL-790-N5-series.md"
+fp_s="$(runs "$FP" 1 --top 20 --doc "$FOD/doc-fp.md" --workers-from "$WORK/fleet-s.json")"
+lacks "12097 fill-order-parked: a parked stackable key is offered no STACKABLE row" "$fp_s" "STACKABLE HIMMEL-9106"
+has "12097 fill-order-parked: a parked series sub-task leaves its family row" "$fp_s" "SERIES FAMILY docs/handover HIMMEL-9108,HIMMEL-9109"
+lacks "12097 fill-order-parked: the family row names no parked sub-task" "$fp_s" "HIMMEL-9107"
+fp_s0="$(runs "$FP" 1 --top 20 --workers-from "$WORK/fleet-s.json")"
+has "12097 fill-order-parked control: with no record the stackable key is offered" "$fp_s0" "STACKABLE HIMMEL-9106"
+has "12097 fill-order-parked control: with no record the family row has all three sub-tasks" "$fp_s0" "SERIES FAMILY docs/handover HIMMEL-9107,HIMMEL-9108,HIMMEL-9109"
+mk HIMMEL-9199 "Done" Low '[]' '["v1.0.1"]' '[]' "fp the ticket the hold waits on" "Edit scripts/lib/fp-99.sh only."
+fp_w="$(runcg "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --dispositions)"
+lacks "12097 fill-order-parked control: once the wake fires nothing is held by fill-order" "$fp_w" "held by fill-order r"
+has "12097 fill-order-parked control: once the wake fires the To Do key lists" "$fp_w" "LOCAL${TAB}HIMMEL-9110${TAB}"
+has "12097 fill-order-parked control: once the wake fires the In Progress key is a RESUME row" "$fp_w" "RESUME${TAB}HIMMEL-9101${TAB}"
+: > "$MERGED_TSV"; : > "$PRS_TSV"
+
+cat > "$FOD/revs-op.json" <<'JSON'
+[{"plan":{"buckets":[{"id":"held","title":"Held","hold":"operator","waves":[["HIMMEL-9110"]]}]},"overlay":null}]
+JSON
+mkrec "$FOD/rec-op.jsonl" "$FOD/revs-op.json"; fo_doc "$FOD/doc-op.md" "$FOD/rec-op.jsonl"
+has "12097 fill-order-parked: an operator hold names the operator as the wake" "$(fo_run "$FP" --top 20 --doc "$FOD/doc-op.md" --owners "$KP-999" --dispositions)" "# disposition HIMMEL-9110 held by fill-order r1: bucket held (waits on operator)"
+
+cp "$FOD/rec2.jsonl" "$FOD/rec-bad.jsonl"; printf '{not json\n' >> "$FOD/rec-bad.jsonl"
+fo_doc "$FOD/doc-bad.md" "$FOD/rec-bad.jsonl"
+bad="$(fo_run "$FO" --top 20 --doc "$FOD/doc-bad.md" --owners "$KP-999")"
+check "12097 fill-order-header: a stale record still ranks by the newest valid revision" "HIMMEL-9012,HIMMEL-9011,$BA_FRESH" "$(printf '%s\n' "$bad" | fo_keys | fo_only)"
+has "12097 fill-order-header: the header names the stale state and the revision in force" "$(fo_last "$bad")" "# fill-order stale r2 $FOD/rec-bad.jsonl overlay=none"
+: > "$FOD/rec-empty.jsonl"; fo_doc "$FOD/doc-empty.md" "$FOD/rec-empty.jsonl"
+has "12097 fill-order-header: a file with no valid line is unreadable" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc-empty.md" --owners "$KP-999")")" "# fill-order unreadable $FOD/rec-empty.jsonl"
+
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $WORK, a path unique to this run: none may appear in the real register.
 real_hits="$(grep -rlF "$WORK" "$REAL_HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)"

@@ -5,8 +5,11 @@
 # Usage: bash scripts/luna/backfill-sessions.sh [OPTIONS]
 #
 # Source flags (default = claude):
-#   --source <list>                Harnesses to backfill: claude, codex, antigravity, or all
+#   --source <list>                Harnesses: claude, codex, antigravity, hermes, or all
 #                                  (comma-separated or repeatable; default: claude)
+#   --hermes-dir <dir>             Hermes root (default: ~/.hermes)
+#   --hermes-profile <name>        Allow this Hermes profile (repeatable)
+#   --hermes-finalize              Read one on_session_finalize shell-hook event from stdin
 #   --codex-sessions-dir <dir>     Override Codex sessions root (default: ${CODEX_HOME:-~/.codex}/sessions)
 #   --antigravity-dir <dir>        Override Antigravity homes root
 #                                  (default: ${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity)
@@ -105,7 +108,10 @@ RULES_FILE=""
 SRC_CLAUDE=false
 SRC_CODEX=false
 SRC_ANTIGRAVITY=false
+SRC_HERMES=false
 SRC_EXPLICIT=false
+HERMES_FINALIZE=false
+HERMES_PROFILES=()
 
 # Progress cadence: print a periodic scan heartbeat to stderr every
 # N notes during the reheal/recrystallize loop so a long run on a large vault
@@ -126,6 +132,7 @@ PROJECTS_DIR="$_HOME/.claude/projects"
 CODEX_SESSIONS_DIR="${CODEX_HOME:-$_HOME/.codex}/sessions"
 ANTIGRAVITY_DIR="${T3CODE_HOME:-$_HOME/.t3}/userdata/providers/antigravity"
 ANTIGRAVITY_PROFILES_JSON="$SCRIPT_DIR/../t3/antigravity-profiles.json"
+HERMES_DIR="$_HOME/.hermes"
 STATE_FILE="$_HOME/.claude/luna-backfill-state.json"
 VAULT_REGISTRY="$_HOME/.claude/luna-vaults.json"
 
@@ -146,9 +153,10 @@ _add_sources() {
             claude)      SRC_CLAUDE=true ;;
             codex)       SRC_CODEX=true ;;
             antigravity) SRC_ANTIGRAVITY=true ;;
-            all)         SRC_CLAUDE=true; SRC_CODEX=true; SRC_ANTIGRAVITY=true ;;
+            hermes)      SRC_HERMES=true ;;
+            all)         SRC_CLAUDE=true; SRC_CODEX=true; SRC_ANTIGRAVITY=true; SRC_HERMES=true ;;
             *)
-                printf 'backfill: unknown --source value: %s (expected claude, codex, antigravity, or all)\n' "$item" >&2
+                printf 'backfill: unknown --source value: %s (expected claude, codex, antigravity, hermes, or all)\n' "$item" >&2
                 exit 1
                 ;;
         esac
@@ -178,6 +186,21 @@ while [ $# -gt 0 ]; do
             shift
             case "${1:-}" in "") printf 'backfill: --antigravity-profiles needs a value\n' >&2; exit 1 ;; *) ANTIGRAVITY_PROFILES_JSON="$1" ;; esac
             shift ;;
+        --hermes-dir|--hermes-profile)
+            option="$1"
+            [ -n "${2:-}" ] || { printf 'backfill: %s needs a value\n' "$option" >&2; exit 1; }
+            if [ "$option" = "--hermes-dir" ]; then
+                HERMES_DIR="$2"
+            else
+                if [[ ! "$2" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+                    printf 'backfill: --hermes-profile requires one profile name\n' >&2
+                    exit 1
+                fi
+                HERMES_PROFILES+=("$2")
+            fi
+            shift 2 ;;
+        --hermes-finalize)
+            HERMES_FINALIZE=true; shift ;;
         --all)
             SCOPE_ALL=true; shift ;;
         --project)
@@ -225,6 +248,16 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+
+if [ "$HERMES_FINALIZE" = "true" ]; then
+    if [ "$SRC_EXPLICIT" = "true" ] || [ "$REHEAL" = "true" ] || [ "$RECRYSTALLIZE" = "true" ]; then
+        printf 'backfill: --hermes-finalize is a standalone capture mode\n' >&2
+        exit 1
+    fi
+    SRC_HERMES=true
+    SRC_EXPLICIT=true
+    SCOPE_ALL=true
+fi
 
 [ -n "$PROJECTS_DIR_OVERRIDE" ] && PROJECTS_DIR="$PROJECTS_DIR_OVERRIDE"
 [ "$SRC_EXPLICIT" = "true" ] || SRC_CLAUDE=true
@@ -281,6 +314,9 @@ fi
 if [ "$SRC_ANTIGRAVITY" = "true" ]; then
     ANTIGRAVITY_DIR="$(_resolve_abs_preserve_link "$ANTIGRAVITY_DIR")" || exit 1
 fi
+if [ "$SRC_HERMES" = "true" ]; then
+    HERMES_DIR="$(_resolve_abs_preserve_link "$HERMES_DIR")" || exit 1
+fi
 
 # --refresh is a recrystallize-only modifier (re-consolidate already-crystallized
 # notes); it is meaningless without --recrystallize.
@@ -300,16 +336,14 @@ fi
 # ---------------------------------------------------------------------------
 # Temp files (cleaned up on exit)
 # ---------------------------------------------------------------------------
-TMP_JSONL_LIST="$(mktemp 2>/dev/null)" || TMP_JSONL_LIST="/tmp/backfill-jl-$$"
 # Per-vault session_id set cache: one file per resolved vault_hash,
 # holding the session_id of every note already in that vault's sessions/ tree.
-TMP_VAULTSETS_DIR="$(tmpdir 2>/dev/null)" || TMP_VAULTSETS_DIR="/tmp/backfill-vsets-$$"
-# The literal fallback path must actually EXIST (tmpdir creates its dir; the
-# fallback string does not) — otherwise every set-file write fails silently and
-# the dedup no-ops for the whole run.
-[ -d "$TMP_VAULTSETS_DIR" ] || mkdir -p "$TMP_VAULTSETS_DIR" 2>/dev/null || true
+TMP_VAULTSETS_DIR="$(tmpdir 2>/dev/null)" || {
+    printf 'backfill: cannot create private scratch directory\n' >&2
+    exit 1
+}
+TMP_JSONL_LIST="$TMP_VAULTSETS_DIR/entries"
 _cleanup() {
-    rm -f "$TMP_JSONL_LIST" 2>/dev/null || true
     rm -rf "$TMP_VAULTSETS_DIR" 2>/dev/null || true
 }
 trap _cleanup EXIT
@@ -1125,6 +1159,9 @@ CNT_CODEX_ORPHANED=0; CNT_CODEX_UNDERMIN=0; CNT_CODEX_HUSK=0; CNT_CODEX_SCOPE=0
 CNT_AGY_NEW=0; CNT_AGY_LEDGER=0; CNT_AGY_INVAULT=0; CNT_AGY_OPTOUT=0
 CNT_AGY_ORPHANED=0; CNT_AGY_UNDERMIN=0; CNT_AGY_HUSK=0; CNT_AGY_SCOPE=0
 
+CNT_HERMES_NEW=0; CNT_HERMES_LEDGER=0; CNT_HERMES_INVAULT=0; CNT_HERMES_OPTOUT=0
+CNT_HERMES_ORPHANED=0; CNT_HERMES_UNDERMIN=0; CNT_HERMES_HUSK=0; CNT_HERMES_SCOPE=0
+
 _bump_counter() {
     local h="$1" f="$2" d="${3:-1}"
     case "$f" in
@@ -1162,6 +1199,14 @@ _bump_counter() {
         antigravity:undermin) CNT_AGY_UNDERMIN=$((CNT_AGY_UNDERMIN + d)) ;;
         antigravity:husk)     CNT_AGY_HUSK=$((CNT_AGY_HUSK + d)) ;;
         antigravity:scope)    CNT_AGY_SCOPE=$((CNT_AGY_SCOPE + d)) ;;
+        hermes:new) CNT_HERMES_NEW=$((CNT_HERMES_NEW + d)) ;;
+        hermes:ledger) CNT_HERMES_LEDGER=$((CNT_HERMES_LEDGER + d)) ;;
+        hermes:invault) CNT_HERMES_INVAULT=$((CNT_HERMES_INVAULT + d)) ;;
+        hermes:optout) CNT_HERMES_OPTOUT=$((CNT_HERMES_OPTOUT + d)) ;;
+        hermes:orphaned) CNT_HERMES_ORPHANED=$((CNT_HERMES_ORPHANED + d)) ;;
+        hermes:undermin) CNT_HERMES_UNDERMIN=$((CNT_HERMES_UNDERMIN + d)) ;;
+        hermes:husk) CNT_HERMES_HUSK=$((CNT_HERMES_HUSK + d)) ;;
+        hermes:scope) CNT_HERMES_SCOPE=$((CNT_HERMES_SCOPE + d)) ;;
     esac
 }
 
@@ -1286,6 +1331,13 @@ EOF
         fi
     fi
 
+    _write_session "$harness" "$session_id" "$cwd" "$cwd_raw" "$META_ALL_CWDS" "$snap"
+}
+
+_write_session() {
+    local harness="$1" session_id="$2" cwd="$3" cwd_raw="$4" all_cwds="$5" snap="$6"
+    local source="${harness}-backfill"
+    [ "$HERMES_FINALIZE" != true ] || source="hermes"
     # Parse transcript (sets FIRST_TS, LAST_TS, LAST_ASSISTANT, COMMANDS, TRANSCRIPT_READABLE)
     parse_session_transcript "$snap"
     rm -f "$snap" 2>/dev/null || true
@@ -1361,7 +1413,7 @@ EOF
             break
         fi
     done <<EOF
-$META_ALL_CWDS
+$all_cwds
 EOF
     if [ "$opted_out" -eq 1 ]; then
         _bump_counter "$harness" optout 1
@@ -1499,7 +1551,7 @@ EOF
         NOW_ISO="${first_ts}" \
         DURATION_MINUTES="$DURATION_MINUTES" \
         SESSION_ID="$session_id" \
-        SOURCE="${harness}-backfill" \
+        SOURCE="$source" \
         LAST_ASSISTANT="$last_assistant" \
         TRANSCRIPT_READABLE="$transcript_readable" \
         KEPT_COMMANDS="${KEPT_COMMANDS:-}" \
@@ -1507,13 +1559,118 @@ EOF
     )"
 
     mkdir -p "${vault_root}/${rel_dir}" 2>/dev/null || true
-    if printf '%s' "$markdown" > "$abs_path"; then
+    local written=false staged
+    if [ "$harness" = hermes ]; then
+        if staged="$(mktemp "${vault_root}/${rel_dir}/.hermes-note.XXXXXXXX")"; then
+            if printf '%s' "$markdown" > "$staged" &&
+                python3 -I -c 'import os, sys; os.link(*sys.argv[1:])' "$staged" "$abs_path"; then
+                written=true
+            fi
+            rm -f "$staged"
+        fi
+    elif printf '%s' "$markdown" > "$abs_path"; then
+        written=true
+    fi
+    if [ "$written" = true ]; then
         _ledger_add "$vault_root" "$session_id"
         _seen_in_run_add "$vhash" "$session_id"
     else
         printf 'backfill: ERROR: write failed: %s\n' "$abs_path" >&2
         _bump_counter "$harness" new -1
     fi
+}
+
+_hermes_store() {
+    local profile="$1" home="$2" requested_id="${3:-}" row id cwd repo owner
+    local store_dir parent_id allowed
+    local rows="$TMP_VAULTSETS_DIR/hermes-rows"
+    local snap="$TMP_VAULTSETS_DIR/snap.jsonl"
+    local helper="$SCRIPT_DIR/hermes-session-store.py"
+    for allowed in ${HERMES_PROFILES[@]+"${HERMES_PROFILES[@]}"}; do
+        [ "$allowed" != "$profile" ] || break
+    done
+    parent_id="$(python3 -I -c 'import os, stat, sys
+st = os.lstat(sys.argv[1])
+if not stat.S_ISDIR(st.st_mode):
+    sys.exit(1)
+print(f"{st.st_dev}:{st.st_ino}")' "$home" 2>/dev/null)" || parent_id=""
+    if [ "${allowed:-}" != "$profile" ] || _name_is_restricted_scope "$profile" ||
+        [ -z "$parent_id" ] || ! _folder_is_allowed "$home"; then
+        _bump_counter hermes scope
+        return 0
+    fi
+    store_dir="$TMP_VAULTSETS_DIR/hermes-store"
+    mkdir -m 700 "$store_dir" || exit 1
+    local db="$store_dir/state.db"
+    if ! python3 -I "$helper" snapshot "$home" "$store_dir" "$parent_id" ||
+        ! python3 -I "$helper" list "$db" "$requested_id" > "$rows"; then
+        printf 'backfill: Hermes store unavailable for profile %s\n' "$profile" >&2
+        rm -rf "$store_dir"
+        _bump_counter hermes scope
+        return 0
+    fi
+    if [ -n "$requested_id" ] && [ ! -s "$rows" ]; then
+        rm -rf "$store_dir"
+        _bump_counter hermes scope
+        return 0
+    fi
+    while IFS= read -r row; do
+        id="$(jq -er '.[0] | strings | select(test("^[-a-zA-Z0-9_:.]+\\z"))' <<< "$row")" || id=""
+        cwd="$(jq -er '.[1] | strings | select(test("[[:cntrl:]]") | not)' <<< "$row")" || cwd=""
+        owner="$(jq -er '.[2] | strings | select(test("^[-a-zA-Z0-9_]+\\z"))' <<< "$row")" || owner=""
+        repo="$(jq -er '.[5] | if . == null then "" else strings end | select(test("[[:cntrl:]]") | not)' <<< "$row")" || repo="__BAD_CWD__"
+        if [ -z "$id" ] || [ "$owner" != "$profile" ] || [ ! -d "$cwd" ] ||
+            ! _folder_is_allowed "$cwd" ||
+            { [ -n "$repo" ] && { [ ! -d "$repo" ] || ! _folder_is_allowed "$repo"; }; }; then
+            _bump_counter hermes scope
+            continue
+        fi
+        _matches_project_scope "$cwd" || continue
+        if _cwd_is_opted_out "$cwd" || { [ -n "$repo" ] && _cwd_is_opted_out "$repo"; }; then
+            _bump_counter hermes optout
+            continue
+        fi
+        if ! python3 -I "$helper" reply "$db" "$row" > "$snap"; then
+            _bump_counter hermes scope
+            continue
+        fi
+        _write_session hermes "$id" "$cwd" "$cwd" "$cwd" "$snap"
+    done < "$rows"
+    rm -f "$rows" "$snap"
+    rm -rf "$store_dir"
+}
+
+_process_hermes() {
+    local profile home session event routed_home="${HERMES_HOME:-}"
+    if [ "$HERMES_FINALIZE" = true ]; then
+        if ! event="$(jq -s -e -r '
+            if length == 1 then .[0] else empty end
+            | select(.hook_event_name == "on_session_finalize")
+            | select((.profile | strings | test("^[-a-zA-Z0-9_]+\\z"))
+                 and (.session_id | strings | test("^[-a-zA-Z0-9_:.]+\\z")))
+            | [.profile, .session_id] | @tsv
+        ')"; then
+            _bump_counter hermes scope
+            return 0
+        fi
+        IFS=$'\t' read -r profile session <<< "$event"
+        home="$HERMES_DIR"
+        [ "$profile" = default ] || home="$home/profiles/$profile"
+        if [ "${routed_home%/}" != "$home" ]; then
+            _bump_counter hermes scope
+            return 0
+        fi
+        _hermes_store "$profile" "$home" "$session"
+        return
+    fi
+    if [ -e "$HERMES_DIR/state.db" ] || [ -L "$HERMES_DIR/state.db" ]; then
+        _hermes_store default "$HERMES_DIR"
+    fi
+    for home in "$HERMES_DIR"/profiles/*; do
+        if [ -e "$home/state.db" ] || [ -L "$home/state.db" ]; then
+            _hermes_store "${home##*/}" "$home"
+        fi
+    done
 }
 
 # ===========================================================================
@@ -1904,6 +2061,10 @@ while IFS= read -r -d '' entry; do
     _process_one "$_entry_harness" "$_entry_path"
 done < "$TMP_JSONL_LIST"
 
+if [ "$SRC_HERMES" = true ]; then
+    _process_hermes
+fi
+
 # ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
@@ -1919,6 +2080,10 @@ if [ "$SRC_ANTIGRAVITY" = "true" ]; then
     printf 'backfill[antigravity]: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d scope-skip=%d\n' \
         "$CNT_AGY_NEW" "$CNT_AGY_LEDGER" "$CNT_AGY_INVAULT" "$CNT_AGY_OPTOUT" "$CNT_AGY_ORPHANED" "$CNT_AGY_UNDERMIN" "$CNT_AGY_HUSK" "$CNT_AGY_SCOPE"
 fi
+if [ "$SRC_HERMES" = "true" ]; then
+    printf 'backfill[hermes]: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d scope-skip=%d\n' \
+        "$CNT_HERMES_NEW" "$CNT_HERMES_LEDGER" "$CNT_HERMES_INVAULT" "$CNT_HERMES_OPTOUT" "$CNT_HERMES_ORPHANED" "$CNT_HERMES_UNDERMIN" "$CNT_HERMES_HUSK" "$CNT_HERMES_SCOPE"
+fi
 printf 'backfill: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d scope-skip=%d\n' \
     "$CNT_NEW" "$CNT_LEDGER" "$CNT_INVAULT" "$CNT_OPTOUT" "$CNT_ORPHANED" "$CNT_UNDERMIN" "$CNT_HUSK" "$CNT_SCOPE"
 
@@ -1931,7 +2096,7 @@ printf 'backfill: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%
 # note is content-bearing (NOT a husk), so `--recrystallize` (not `--reheal`,
 # which is husk-only) is the mode that crystallizes it. Printed only when notes
 # landed.
-if [ "$DRY_RUN" != "true" ] && [ "$CNT_NEW" -gt 0 ]; then
+if [ "$HERMES_FINALIZE" != true ] && [ "$DRY_RUN" != "true" ] && [ "$CNT_NEW" -gt 0 ]; then
     printf '\nbackfill: %d new note(s) are mechanical (crystallized: false).\n' "$CNT_NEW"
     printf 'backfill: preview the crystallize cost, then run it (one real claude run per note):\n'
     printf '    bash scripts/luna/backfill-sessions.sh --recrystallize --dry-run   # count\n'

@@ -6,7 +6,6 @@ set -uo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/portable-timeout.sh
 . "$REPO_ROOT/scripts/lib/portable-timeout.sh"
-SUT="$REPO_ROOT/scripts/station-ops/bypass-launchd.sh"
 OPERATOR=4242
 PASS=0
 FAIL=0
@@ -18,7 +17,10 @@ assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "$3"; fi; }
 
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/bypass-launchd-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
+scratch="$HOME/himmel_tmp"
+mkdir -p "$scratch"
+tmp="$(mktemp -d "$scratch/bypass-launchd-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
+export HIMMEL_ROUTE_LEDGER="$tmp/route-ledger.jsonl"
 DPID=""
 cleanup() { [ -n "$DPID" ] && kill "$DPID" 2>/dev/null; rm -rf "$tmp"; }
 trap cleanup EXIT
@@ -80,15 +82,24 @@ DAEMON_REL=scripts/station-ops/bypass-launchd.sh
 g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
 mk_repo() {
     mkdir -p "$1/scripts/station-ops" "$1/scripts/himmelctl/lib"
-    mkdir -p "$1/scripts/lib"
-    cp "$REPO_ROOT/scripts/lib/portable-timeout.sh" "$1/scripts/lib/portable-timeout.sh"
-    cp -R "$REPO_ROOT/scripts/lib/shims" "$1/scripts/lib/shims"
+    mkdir -p "$1/scripts/lanes"
+    cp "$REPO_ROOT/scripts/lanes/routing-table.json" "$1/scripts/lanes/routing-table.json"
+    if [ "${2:-}" = shared-helpers ]; then
+        ln -s "$REPO_ROOT/scripts/lib" "$1/scripts/lib"
+        ln -s "$REPO_ROOT/scripts/handover" "$1/scripts/handover"
+    else
+        mkdir -p "$1/scripts/lib"
+        cp "$REPO_ROOT/scripts/lib/portable-timeout.sh" "$1/scripts/lib/portable-timeout.sh"
+        cp -R "$REPO_ROOT/scripts/lib/shims" "$1/scripts/lib/shims"
+    fi
     cp "$REPO_ROOT/$DAEMON_REL" "$1/$DAEMON_REL"
     cp "$REPO_ROOT/$REG_REL" "$1/$REG_REL"
     [ -f "$REPO_ROOT/$TIER_REL" ] && cp "$REPO_ROOT/$TIER_REL" "$1/$TIER_REL"
     g -C "$1" init -q && g -C "$1" add -A && g -C "$1" commit -q -m seed
 }
 setup_repo() { setup "$1"; R="$D/repo"; mk_repo "$R"; DAEMON="$R/$DAEMON_REL"; }
+mk_repo "$tmp/fixture" shared-helpers || exit 1
+SUT="$tmp/fixture/$DAEMON_REL"
 run_repo() {
     env -u CLAUDECODE BYPASSD_TEST_DIR="$D" BYPASSD_SEND="$tmp/send" BYPASSD_LAUNCHER="$tmp/launcher" BYPASSD_POLL=0.1 \
         BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
@@ -1548,5 +1559,126 @@ wait_for "$D/sent" "himmelctl bypass restart"
 assert_contains "RED 11031 m3: under the unit the hold text names himmelctl bypass restart" "himmelctl bypass restart" "$(cat "$D/sent" 2>/dev/null)"
 stop
 echo
+echo "-- operator route-step requests --"
+route_request() {
+    touch "$D/kinds"
+    printf '%s\n' kind=route-step ticket=HIMMEL-11704 "$1" rule=W5 "rung=$2" "reason=$3" chief=HIMMEL-route-chief > "$Q/step.req"
+}
+route_code() {
+    wait_for "$D/sent" " → grant route step · no " || return 1
+    sed -n 's/^go \([A-Z2-9]\{6\}\) → grant route step · no .*$/\1/p' "$D/sent" | tail -n 1
+}
+start_route() {
+    start HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" "$@"
+}
+
+setup_repo step-go
+route_request leg=N1 top:medium "review a difficult design"
+start_route
+CODE=$(route_code)
+assert_contains "route-step ask repeats the ticket, scope, rule and rung" "HIMMEL-11704 leg=N1 W5 top:medium" "$(last_ask)"
+assert_contains "route-step ask names the reason" "review a difficult design" "$(last_ask)"
+printf '%s\n' kind=route-step ticket=HIMMEL-11705 leg=N2 rule=W6 rung=top:high reason=edited chief=HIMMEL-route-chief > "$Q/step.req.pending"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "GRANT step"
+assert_eq "route-step go is asked once" 1 "$(n_lines bypass-ask "$D/kinds")"
+assert_contains "route-step go preserves the asked values in one grant" "STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=$CODE v=1 ts=" "$(cat "$D/route-grants.log" 2>/dev/null)"
+assert_eq "route-step go does not run either launcher path" no "$([ -e "$D/dry.args" ] || [ -e "$D/launch.args" ] && echo yes || echo no)"
+out=$(HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket HIMMEL-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+assert_eq "the router accepts the daemon grant" top:medium "$(jq -r '.step.to' <<<"$out")"
+route_request leg=N2 top:medium "reuse the request ID"
+wait_for "$Q/daemon.log" "REFUSED route-step grant ID already issued"
+assert_eq "a previously granted ID is set aside before a second ask" yes "$([ -f "$Q/step.req.refused" ] && echo yes || echo no)"
+assert_eq "a previously granted ID leaves one grant line" 1 "$(n_lines 'STEP-GRANT step ' "$D/route-grants.log")"
+assert_eq "a previously granted ID is not asked again" 1 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-recover
+route_request leg=N1 top:medium "recover an issued grant"
+mv "$Q/step.req" "$Q/step.req.pending"
+printf '%s\n' 'STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=ABC234 v=1 ts=2026-12-01T22:40:29Z host=fixture.local source=bypass-service kind=step-grant' > "$D/route-grants.log"
+start_route
+wait_for "$Q/daemon.log" "RECOVERED step.req"
+assert_eq "restart archives an already issued route-step as done" yes "$([ -f "$Q/step.req.done" ] && echo yes || echo no)"
+assert_eq "restart leaves the issued grant intact" 1 "$(n_lines 'STEP-GRANT step ' "$D/route-grants.log")"
+assert_eq "restart does not ask again for an already issued grant" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+for outcome in no expired restart; do
+    setup_repo "step-$outcome"
+    route_request session=s1 top:medium "review a difficult design"
+    ttl=21600
+    [ "$outcome" != expired ] || ttl=1
+    start_route BYPASSD_TTL="$ttl"
+    CODE=$(route_code)
+    if [ "$outcome" = no ]; then
+        reply "$OPERATOR" "$OPERATOR" "no $CODE"
+    elif [ "$outcome" = restart ]; then
+        kill "$DPID"; wait "$DPID" 2>/dev/null; DPID=""
+        start_route
+        reply "$OPERATOR" "$OPERATOR" "go $CODE"
+        wait_for "$Q/daemon.log" "INTERRUPTED step.req"
+    fi
+    suffix=$outcome
+    [ "$outcome" != restart ] || suffix=failed
+    wait_path "$Q/step.req.$suffix"
+    assert_eq "route-step $outcome is set aside" yes "$([ -f "$Q/step.req.$suffix" ] && echo yes || echo no)"
+    assert_eq "route-step $outcome writes no grant" no "$([ -s "$D/route-grants.log" ] && echo yes || echo no)"
+    stop
+done
+
+setup_repo step-stale
+start_route
+wait_for "$Q/daemon.log" "start pid="
+commit_tiers "change tiers before a route-step request"
+route_request leg=N1 top:medium "review a difficult design"
+wait_for "$Q/daemon.log" "STALE hold"
+assert_eq "a stale daemon holds a route-step request" yes "$([ -f "$Q/step.req" ] && [ -f "$Q/.hold" ] && echo yes || echo no)"
+assert_eq "a stale daemon sends no route-step ask" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-invalid
+start_route
+route_request leg=N1 top:medium ""
+wait_for "$Q/daemon.log" "malformed route-step: reason"
+assert_contains "route-step missing reason is refused" "malformed route-step: reason" "$(cat "$Q/daemon.log")"
+rm -f "$Q/step.req.refused"
+route_request leg=N1 top:other "off the ladder"
+wait_for "$Q/daemon.log" "malformed route-step: rung"
+assert_contains "route-step off the ladder is refused" "malformed route-step: rung" "$(cat "$Q/daemon.log")"
+assert_eq "malformed route-step requests are never asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-fixed-path
+route_request leg=N1 top:medium "use the fixed grant file"
+start HOME="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log"
+CODE=$(route_code)
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "GRANT step"
+assert_eq "the daemon ignores the grant override without the fixture flag" yes "$([ -s "$D/home/.himmel/state/bypass-service/route-grants.log" ] && [ ! -e "$D/override.log" ] && echo yes || echo no)"
+out=$(HOME="$D/home" USERPROFILE="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket HIMMEL-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+assert_eq "the router and daemon use the same fixed grant file" "0 top:medium" "$? $(jq -r '.step.to' <<<"$out")"
+stop
+
+setup_repo step-unreadable-at-lookup
+mkdir "$D/route-grants.log"
+start_route
+route_request leg=N1 top:medium "a grant file read fails"
+wait_for "$Q/daemon.log" "grant file cannot be read: EISDIR"
+assert_contains "lookup refuses and names the grant file error" "REFUSED route-step grant file cannot be read: EISDIR" "$(cat "$Q/daemon.log")"
+assert_eq "an unreadable grant file is never asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-unreadable-at-append
+route_request leg=N1 top:medium "a grant file read fails after the ask"
+start_route
+CODE=$(route_code)
+mkdir "$D/route-grants.log"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "grant file cannot be read: EISDIR"
+assert_contains "append refuses and names the grant file error" "REFUSED after go step (route-step grant file cannot be read: EISDIR" "$(cat "$Q/daemon.log")"
+assert_eq "a read error at append issues no grant" 0 "$(n_lines 'GRANT step' "$Q/daemon.log")"
+stop
+
 echo "bypass-launchd: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -1,6 +1,6 @@
 ---
 name: gh-pr-list
-description: List/count open GitHub PRs ("list PRs", "show open pull requests"). Add --author "@me" for "my PRs". Not Jira list.
+description: List or count open GitHub PRs; add --author "@me" for my PRs. Use when asked to list PRs or show open pull requests. Not Jira lists.
 ---
 
 # gh-pr-list

@@ -1810,6 +1810,48 @@ wait_record "$d36d3" || true
 check "36d3 flags: exit 0" "$rc36d3" "0"
 check "36d3 flags: the session sees none of HEADED_ARM_HEADLESS, _LAUNCH_RECORD, _WAKER" "$(cat "$d36d3/flags-env" 2>/dev/null || echo MISSING)" "UNSET|UNSET|UNSET"
 
+if command -v setsid >/dev/null 2>&1; then
+  for binding in paired stale; do
+    compact_fixture="$tmp/compact-$binding"
+    compact_name="PROJ-9999-compact-$binding"
+    mk_stub "$compact_fixture" 1 alive "$compact_name"
+    mkdir -m 700 "$compact_fixture/request"
+    mkdir "$compact_fixture/waker"
+    compact_doc="$compact_fixture/$compact_name.md"
+    touch "$compact_doc"
+    cat > "$compact_fixture/waker/stub" <<'WAKER_EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" "config=${CLAUDE_CONFIG_DIR:-}" > "$(dirname "$0")/record"
+WAKER_EOF
+    compact_rc=0
+    KONSOLE_CMD="$compact_fixture/konsole" PGREP_CMD="$compact_fixture/pgrep" \
+      HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$compact_fixture/proc" HEADED_ARM_LOCK_DIR="$compact_fixture/locks" \
+      HEADED_ARM_WAKER="$compact_fixture/waker/stub" HEADED_ARM_COMPACT_DIR="$compact_fixture/request" \
+      HEADED_ARM_LAUNCHER_ENV_LINES="CLAUDE_CONFIG_DIR=$compact_fixture/claude-config" \
+      HEADED_ARM_TEST_BINDING="$binding" bash -c '
+        HEADED_ARM_CONTEXT_PID=1
+        if [ "$HEADED_ARM_TEST_BINDING" = paired ]; then HEADED_ARM_CONTEXT_PID=$$; fi
+        export HEADED_ARM_CONTEXT_PID HEADED_ARM_CONTEXT_PROFILE=worker-impl
+        exec bash "$@"
+      ' bash "$SCRIPT" "$compact_name" "$compact_doc" "$compact_fixture/signal-never" "$PAST" "$compact_fixture/log" >/dev/null 2>&1 || compact_rc=$?
+    wait_record "$compact_fixture/waker" || true
+    check "checkpoint $binding: launcher exits 0" "$compact_rc" "0"
+    compact_argv="$(cat "$compact_fixture/waker/record")"
+    compact_pid="$(sed -n '8p' <<< "$compact_argv")"
+    check "checkpoint $binding: waker PID is numeric" "$(if [[ $compact_pid =~ ^[1-9][0-9]*$ ]]; then printf valid; fi)" "valid"
+    check "checkpoint $binding: regular terminal arguments" "$(sed -n '1,8p' <<< "$compact_argv")" \
+      "$(printf '%s\n' --name "$compact_name" --service "org.kde.konsole-$compact_pid" --session /Sessions/1 --pid "$compact_pid")"
+    if [ "$binding" = paired ]; then
+      contains "checkpoint paired: sends private directory to waker" "$compact_argv" $'--compact-dir\n'"$compact_fixture/request"
+      contains "checkpoint paired: sends doc to waker" "$compact_argv" $'--compact-doc\n'"$compact_doc"
+      contains "checkpoint paired: sends worktree to waker" "$compact_argv" $'--compact-worktree\n'"$REPO"
+      contains "checkpoint paired: waker uses worker transcript root" "$compact_argv" "config=$compact_fixture/claude-config"
+    else
+      not_contains "checkpoint stale: no compact binding to waker" "$compact_argv" "--compact-dir"
+    fi
+  done
+fi
+
 d36b="$tmp/c36b"; mk_stub "$d36b" 1 alive "HIMMEL-launcher2"
 rc36b=0
 KONSOLE_CMD="$d36b/konsole" PGREP_CMD="$d36b/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d36b/proc" \
@@ -3300,5 +3342,23 @@ wait_record "$dgo" || true
 n=0; while [ ! -s "$dgo/childenv" ] && [ "$n" -lt 40 ]; do sleep 0.05; n=$((n+1)); done
 check "guard_optout_not_inherited: launch proceeds, child env carries neither name" "$grcgo|$(cat "$dgo/childenv" 2>/dev/null)" "0|absent|absent"
 check "the launched command's environment has no PROMPT_TARGET_OK" "$(cat "$dgo/childenv-target" 2>/dev/null)" "absent"
+
+lkblk="$tmp/lockdir-block.sh"
+awk '/^if \[ -n "\$\{HEADED_ARM_LOCK_DIR:-\}" \]; then$/ { on = 1 } on { print } on && /^fi$/ { exit }' "$SCRIPT" > "$lkblk"
+check "lock block extracted from headed-arm.sh" "$(grep -c 'LOCKDIR=' "$lkblk")" "3"
+# shellcheck disable=SC2016
+LK_PROG='eval "$LK_BLOCK"; printf "%s" "$LOCKDIR"'
+lk_text="$(cat "$lkblk")"
+lk_run() {
+  env -u XDG_RUNTIME_DIR -u HEADED_ARM_LOCK_DIR LK_BLOCK="$lk_text" "$@" bash -c "$LK_PROG" "$SCRIPT"
+}
+mkdir -p "$tmp/lk-tmpA" "$tmp/lk-tmpB"
+lk_a="$(lk_run TMPDIR="$tmp/lk-tmpA")"
+lk_b="$(lk_run TMPDIR="$tmp/lk-tmpB")"
+check "lock fallback: two different TMPDIRs give the same lock dir" "$lk_a" "$lk_b"
+lk_want="$(bash -c '. "$1" && printf "%s/locks/himmel-headed-arm-locks.%s" "$(himmel_tmp_home_root)" "$(id -u)"' _ "$HERE/../lib/himmel-tmp.sh")"
+check "lock fallback: the lock dir sits under the himmel home root, not TMPDIR" "$lk_a" "$lk_want"
+check "lock fallback: XDG_RUNTIME_DIR still wins" "$(env -u HEADED_ARM_LOCK_DIR LK_BLOCK="$lk_text" XDG_RUNTIME_DIR="$tmp/lk-xdg" TMPDIR="$tmp/lk-tmpA" bash -c "$LK_PROG" "$SCRIPT")" "$tmp/lk-xdg/himmel-headed-arm-locks"
+check "lock fallback: HEADED_ARM_LOCK_DIR still wins" "$(env -u XDG_RUNTIME_DIR LK_BLOCK="$lk_text" HEADED_ARM_LOCK_DIR="$tmp/lk-own" TMPDIR="$tmp/lk-tmpA" bash -c "$LK_PROG" "$SCRIPT")" "$tmp/lk-own"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

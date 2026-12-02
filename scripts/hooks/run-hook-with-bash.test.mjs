@@ -661,10 +661,13 @@ test('a lone (non-chain) hook that exits without reading stdin still ALLOWS on a
 // always resolves on this box, so there is no way to force a genuine non-EPIPE
 // `result.error` out of the real launcher without corrupting the system's own
 // /bin/bash — the boundary the predicate encodes is the actual thing at risk.
-test('isRecoverableEpipe only accepts EPIPE paired with a numeric status', () => {
+test('isRecoverableEpipe only accepts EPIPE paired with a numeric status or a terminating signal', () => {
   assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: null }), false);
+  assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: null, signal: null }), false);
   assert.equal(isRecoverableEpipe({ error: { code: 'ENOENT' }, status: 0 }), false);
+  assert.equal(isRecoverableEpipe({ error: { code: 'ENOENT' }, status: null, signal: 'SIGKILL' }), false);
   assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: 2 }), true);
+  assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: null, signal: 'SIGKILL' }), true);
 });
 
 // -------------------------------------------------- must-run vs skippable
@@ -4129,13 +4132,13 @@ function readinessChainRun(body, env = {}, name = READINESS_GUARD) {
   return out;
 }
 
-function readinessLoneRun(body, env = {}, { name = READINESS_GUARD, args = READINESS_LONE_ARGS } = {}) {
+function readinessLoneRun(body, env = {}, { name = READINESS_GUARD, args = READINESS_LONE_ARGS, input = PAYLOAD } = {}) {
   const dir = makeTmpDir('hook-bash-readiness-lone-');
   try {
     readinessMember(dir, name, body);
     return spawnSync(process.execPath, [LAUNCHER, ...args, join(dir, name)], {
       encoding: 'utf8',
-      input: PAYLOAD,
+      input,
       env: readinessEnv(env),
     });
   } finally {
@@ -4349,6 +4352,14 @@ test('readiness residuals: lone delivery denies a guard killed by a signal', () 
   const ready = readinessLoneRun(READINESS_BODIES.sigkill, { HIMMEL_READINESS: '1' });
   assert.equal(ready.status, 2, ready.stderr);
   assert.match(ready.stderr, /DENY guard-readiness-tools\.sh \(signal SIGKILL\)/);
+});
+
+test('readiness residuals: lone delivery names the signal of a guard killed before its input is written', () => {
+  const overPipeBuffer = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo hi', padding: 'x'.repeat(8 * 1024 * 1024) } });
+  const ready = readinessLoneRun(READINESS_BODIES.sigkill, { HIMMEL_READINESS: '1' }, { input: overPipeBuffer });
+  assert.equal(ready.status, 2, ready.stderr);
+  assert.match(ready.stderr, /DENY guard-readiness-tools\.sh \(signal SIGKILL\)/);
+  assert.doesNotMatch(ready.stderr, /failed to start/);
 });
 
 test('readiness residuals: lone delivery denies a stalled guard at its own deadline, with the stalled child gone', () => {

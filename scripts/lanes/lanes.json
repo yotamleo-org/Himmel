@@ -27,10 +27,7 @@
         { "id": "gpt-6.1-terra", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" },
         { "id": "gpt-6-sol", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" },
         { "id": "gpt-6-astra", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" },
-        { "id": "gpt-6-luna", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" },
-        { "id": "gpt-5.6-sol", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" },
-        { "id": "gpt-5.6-terra", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" },
-        { "id": "gpt-5.6-luna", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" }
+        { "id": "gpt-6-luna", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" }
       ] },
     { "id": "hermes-critics", "label": "hermes free critics (scripts/cr/hermes-critic.sh)", "class": "critic", "bestFor": "cross-model CR panel; not on any live /pr-check path; model pinned via critics.json (HERMES_CRITIC_MODEL overrides)", "history": "critic-first-pass.sh hard-requires --model so hermes-critic.sh is not invoked from /pr-check. 2026-08-23: pinned to gpt-5.6-sol via critics.json; the himmel_agent profile default (ox-alpha as of 2026-08-22, free/front-tier/TEMPORARY via nous) is reserved for hermes-oneshot. 2026-09-05: the critics.json pin is now gpt-6-astra (operator switched the codex CLI default); the earlier pin above is a historical record, not the current pin. 2026-09-23: the critics.json pin is now gpt-6-sol at effort medium (operator adopted GPT-6 Sol for codex lanes); gpt-5.6-sol at medium is the documented fallback; the earlier pin above is a historical record, not the current pin. 2026-09-29: the critics.json pin is now gpt-6.1-sol; the gpt-6-sol pin above is a historical record. profileDefaultModel tracks the profile default for himmel-doctor C21 only.", "effort": "—", "profileDefaultModel": "gpt-6.1-sol",
       "probe": { "kind": "installed", "tool": "hermes" } },

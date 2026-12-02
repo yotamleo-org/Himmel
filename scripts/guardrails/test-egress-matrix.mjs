@@ -1294,7 +1294,7 @@ for (const p of providers) {
       encoding: "utf8",
     });
     const codeHits = (grepRes.stdout || "").split("\n").map(s => s.trim()).filter(s => /\.(mjs|js|ts|sh|py)$/.test(s)).sort();
-    assert(JSON.stringify(codeHits) === JSON.stringify(["scripts/guardrails/egress-matrix-eval.mjs", "scripts/guardrails/test-egress-matrix.mjs"]),
+    assert(JSON.stringify(codeHits) === JSON.stringify(["scripts/guardrails/egress-matrix-eval.mjs", "scripts/guardrails/test-egress-matrix.mjs", "scripts/lib/google-private-egress.mjs"]),
       `file list: unexpected evaluateOnStation references: ${JSON.stringify(codeHits)}`);
   } finally {
     for (const p of modeRestore) {

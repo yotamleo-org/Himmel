@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -154,7 +154,7 @@ function validTierPointer(table, pointer) {
   return Boolean(m) && words.includes(m[1]) && m[2].trim() !== '';
 }
 
-function openAuthority(table, snapshot, row, step) {
+function openAuthority(table, snapshot, row, step, ask, rung) {
   const kind = step?.authority;
   const spec = own(table.authority_kinds, kind);
   if (!spec) return { ok: false, next: `unknown authority ${JSON.stringify(kind)}; the kinds are ${Object.keys(table.authority_kinds).join(', ')}` };
@@ -163,6 +163,16 @@ function openAuthority(table, snapshot, row, step) {
     case 'by-pointer': {
       const o = snapshot?.openings?.[key];
       return o?.open ? { ok: true } : { ok: false, next: `the ${kind} pointer does not open for this ticket and leg${o?.why ? ` (${o.why})` : ''}` };
+    }
+    case 'by-grant': {
+      const opening = snapshot?.openings?.[key];
+      if (!opening?.open) return { ok: false, next: opening?.why ?? 'the operator grant does not open' };
+      const worker = row.family === 'worker';
+      const expected = worker ? { ticket: ask.ticket, leg: ask.leg } : { session: ask.session };
+      for (const [field, value] of Object.entries({ ...expected, rule: row.id, rung })) {
+        if (!present(value) || opening[field] !== value) return { ok: false, next: `operator grant ${field} does not match the requested ${field}` };
+      }
+      return { ok: true };
     }
     case 'none':
       return { ok: false, next: `${kind} ${step.pointer} is recorded and opens no tier step`, recorded: { authority: kind, pointer: step.pointer, found: snapshot?.openings?.[key]?.recorded ?? false } };
@@ -237,6 +247,19 @@ function routeId(table, row, ask, snapshot, facts) {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 12);
 }
 
+function takeStep(table, snapshot, row, ask, from) {
+  const step = ask.step;
+  const at = table.ladder.indexOf(from);
+  if (at < 0) return { next: `${from} is not a rung of the ladder, so no step is taken from it` };
+  const to = table.ladder[at + 1];
+  const authority = openAuthority(table, snapshot, row, step, ask, to);
+  if (!authority.ok) return authority;
+  if (!to || (step.authority !== 'operator' && at + 1 > table.ladder.indexOf(fieldOf(row, 'top_rung')))) {
+    return { next: `${from} is the top rung of row ${row.id} on evidence; past it the operator approves` };
+  }
+  return { from, to, authority: step.authority, pointer: step.pointer };
+}
+
 export function decide(table, snapshot, ask, registry = loadRegistry()) {
   const tv = table.version;
   const refuse = (refusal, next, rule = null, extra = {}) => ({ refusal, next, rule: rule ?? refusal, table_version: tv, ...extra });
@@ -270,8 +293,10 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
     const allowed = own(AUTHORITY_POLICIES, needs);
     if (!allowed) return refuse('no-authority', `row ${base.id} names the authority policy ${JSON.stringify(needs)}, which the router does not know`, base.id);
     if (!allowed.includes(step.authority)) return refuse('no-authority', `row ${base.id} takes ${allowed.join(' or ')} as its authority, not ${step.authority}`, base.id);
-    const op = openAuthority(table, snapshot, base, step);
-    if (!op.ok) return refuse('no-authority', op.next, base.id, op.recorded ? { recorded: op.recorded } : {});
+    if (step.authority !== 'operator' || step.rung !== '+1') {
+      const op = openAuthority(table, snapshot, base, step, ask);
+      if (!op.ok) return refuse('no-authority', op.next, base.id, op.recorded ? { recorded: op.recorded } : {});
+    }
   }
 
   if (pending.class && present(ask.caller_model)) {
@@ -290,17 +315,9 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
 
   let stepNote = null;
   if (step?.rung === '+1') {
-    const op = openAuthority(table, snapshot, base, step);
-    if (!op.ok) return refuse('no-authority', op.next, base.id, op.recorded ? { recorded: op.recorded } : {});
-    const from = `${cls}:${effort}`;
-    const at = table.ladder.indexOf(from);
-    if (at < 0) return refuse('no-authority', `${from} is not a rung of the ladder, so no step is taken from it`, base.id);
-    const to = table.ladder[at + 1];
-    if (!to || at + 1 > table.ladder.indexOf(fieldOf(base, 'top_rung'))) {
-      return refuse('no-authority', `${from} is the top rung of row ${base.id} on evidence; past it the operator approves`, base.id);
-    }
-    [cls, effort] = to.split(':');
-    stepNote = { from, to, authority: step.authority, pointer: step.pointer };
+    stepNote = takeStep(table, snapshot, base, ask, `${cls}:${effort}`);
+    if (stepNote.next) return refuse('no-authority', stepNote.next, base.id, stepNote.recorded ? { recorded: stepNote.recorded } : {});
+    [cls, effort] = stepNote.to.split(':');
   }
 
   const leafForbidden = snapshot?.session_trust === 'yes' || facts.trust === 'yes' || (table.leaf_exclusions.classes ?? []).includes(snapshot?.class);
@@ -404,12 +421,35 @@ function findRuling(id, bucket, deps) {
   return r.status === 0 && r.stdout.trim() !== '';
 }
 
+let warnedGrantOverride = false;
+
+function openGrant(pointer) {
+  const override = process.env.HIMMEL_ROUTE_GRANTS;
+  const fixture = process.env.HIMMEL_TEST_FIXTURE === '1';
+  if (present(override) && !fixture && !warnedGrantOverride) {
+    fail('ignoring HIMMEL_ROUTE_GRANTS without HIMMEL_TEST_FIXTURE=1');
+    warnedGrantOverride = true;
+  }
+  const path = (fixture && override) || join(homedir(), '.himmel', 'state', 'bypass-service', 'route-grants.log');
+  try {
+    for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+      const grant = line.match(/^STEP-GRANT (\S+) ticket=(\S+) (leg|session)=(\S+) rule=(\S+) rung=(\S+) go=[A-Z2-9]{6} v=1 ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z host=[A-Za-z0-9._-]+ source=bypass-service kind=step-grant(?![\s\S])/);
+      if (!grant || grant[1] !== pointer) continue;
+      const [, , ticket, scope, value, rule, rung] = grant;
+      return { open: true, ticket, [scope]: value, rule, rung };
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') return { open: false, why: `the operator grant file cannot be read: ${error.code ?? error.message}` };
+  }
+  return { open: false, why: 'the operator grant was not found' };
+}
+
 function openPointer(ask, deps) {
   const { authority, pointer } = ask.step;
-  if (authority === 'evidence') {
+  if (authority === 'evidence' || authority === 'operator') {
     if (deps.ledgerUnreadable) return { open: false, why: 'the route ledger cannot be read, so a used pointer cannot be ruled out' };
     if (deps.pointerUsed?.(authority, pointer)) return { open: false, why: 'the pointer was already used by another launch' };
-    return openEvidence(ask, pointer, deps);
+    return authority === 'operator' ? openGrant(pointer) : openEvidence(ask, pointer, deps);
   }
   if (authority === 'chief-ruling') return { open: false, recorded: findRuling(pointer, ask.ruling_bucket, deps) };
   return { open: false };
@@ -505,6 +545,7 @@ function askFromFlags(flags) {
   const set = (key, value) => { if (present(value)) ask[key] = value; };
   set('ticket', flags.ticket);
   set('leg', flags.leg);
+  set('session', flags.session);
   set('repo', flags.repo);
   set('role', flags.role);
   set('phase', flags.phase);
@@ -725,7 +766,7 @@ function verifyHelper(table, flags, deps) {
     const next = `no ROUTE line and no agent type that names a kind: open the prompt with ROUTE: <kind>; the kinds are ${helperKinds(table).join(', ')}`;
     return { ask, result: refused(table, 'no-route', next) };
   }
-  for (const key of ['ticket', 'leg', 'pr', 'repo']) if (present(flags[key])) ask[key] = flags[key];
+  for (const key of ['ticket', 'leg', 'pr', 'repo', 'session']) if (present(flags[key])) ask[key] = flags[key];
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
   const given = { model: flags.model, effort: flags.effort };
@@ -932,6 +973,18 @@ export function routeLines(table = loadTable()) {
   });
 }
 
+function canonicalBrief(path) {
+  const parent = dirname(path);
+  let directory;
+  try {
+    directory = realpathSync(parent);
+  } catch (error) {
+    if (error.code !== 'ENOENT' || dirname(parent) === parent) throw error;
+    directory = canonicalBrief(parent);
+  }
+  return join(directory, basename(path));
+}
+
 export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   const [command, argument] = pos;
@@ -939,7 +992,8 @@ export function main(argv) {
     const table = loadTable(flags.table ?? TABLE_PATH);
     const path = ledgerPath();
     const toolUse = present(flags['tool-use-id']) ? flags['tool-use-id'] : '';
-    const who = { session: flags.session, tool_use_id: toolUse, key: toolUse || (present(flags.brief) ? flags.brief : '') };
+    const key = toolUse || (present(flags.brief) ? canonicalBrief(flags.brief) : '');
+    const who = { session: flags.session, tool_use_id: toolUse, key };
     let used = [];
     let ledgerUnreadable = false;
     try { used = readLedger(path); } catch (e) { ledgerUnreadable = true; fail(`ledger not read at ${path}: ${e.message}`); }

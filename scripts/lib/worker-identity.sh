@@ -37,6 +37,21 @@
 # same class, so a label this file emits is always one the parser accepts.
 WORKER_SESSION_LABEL_CLASS='A-Za-z0-9_.-'
 
+# shellcheck disable=SC2295
+_worker_undate() {
+    local line result='' date_suffix='-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    case "$2" in
+        *$'\n'*)
+            while IFS= read -r line; do
+                result="$result${line%$date_suffix}"$'\n'
+            done <<< "$2"
+            while [[ $result = *$'\n' ]]; do result="${result%$'\n'}"; done
+            ;;
+        *) result="${2%$date_suffix}" ;;
+    esac
+    printf -v "$1" '%s' "$result"
+}
+
 # worker_identity <worker doc path or stem>
 # Prints ONE line: <label><TAB><name>[,<name>...]
 # <name>s are every session name the worker may be running under (stem without
@@ -50,7 +65,7 @@ worker_identity() {
     stem="${stem##*/}"
     stem="${stem%.md}"
     session="${stem%-RESUME}"
-    undated="$(printf '%s' "$session" | sed -E 's/-[0-9]{4}-[0-9]{2}-[0-9]{2}$//')"
+    _worker_undate undated "$session"
     if [[ $stem =~ $re_canon ]]; then
         label="${BASH_REMATCH[1]}"
     elif [[ $stem =~ $re_legacy ]] || [[ $stem =~ $re_legacy_key ]]; then
@@ -58,12 +73,13 @@ worker_identity() {
         # A slug AFTER the worker token (-legN3-worker-<date>) belongs in the session
         # too; the trailing -RESUME and -<date> do not.
         sfx="${BASH_REMATCH[7]%-RESUME}"
-        sfx="$(printf '%s' "$sfx" | sed -E 's/-[0-9]{4}-[0-9]{2}-[0-9]{2}$//')"
+        _worker_undate sfx "$sfx"
         derived="${BASH_REMATCH[1]}-${label}${BASH_REMATCH[3]:+-${BASH_REMATCH[3]}}${sfx}"
     else
         label="$stem"
     fi
-    label="$(printf '%s' "$label" | tr -c "$WORKER_SESSION_LABEL_CLASS" '_')"
+    local LC_ALL=C
+    label="${label//[!$WORKER_SESSION_LABEL_CLASS]/_}"
     local names="$session"
     [ "$undated" = "$session" ] || names="$names,$undated"
     [ -z "$derived" ] || names="$names,$derived"

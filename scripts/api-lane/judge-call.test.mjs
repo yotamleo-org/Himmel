@@ -5,11 +5,13 @@
 // a tool grant wider than Read/Glob/Grep, a non-judgment-tier model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chainNamesSub, fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
@@ -75,7 +77,7 @@ function fixture() {
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',
     HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: DUMMY, HIMMEL_API_CLAUDE_BIN: p.stub,
     STUB_LOG: p.log, STUB_ENV: p.env, STUB_OUT: result(go()),
-    HIMMEL_FLEET_CAP: '4', HIMMEL_FLEET_SLOTS: join(dir, 'slots'), FLEET_PS_CMD: p.ps, FLEET_PROC: dir,
+    HIMMEL_FLEET_CAP: '4', HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_FLEET_SLOTS: join(dir, 'slots'), FLEET_PS_CMD: p.ps, FLEET_PROC: dir,
     CADENCE_USAGE_LEDGER: join(dir, 'bank-ledger'), CADENCE_USAGE_SKIP_REFRESH: '1',
     CADENCE_USAGE_CACHE: join(dir, 'native-cache.json'),
     HIMMEL_API_ALERT_CMD: p.alert, HIMMEL_API_ALERT_DIR: join(dir, 'alerts'),
@@ -84,7 +86,8 @@ function fixture() {
   const args = ['--qid', `q${pr}`, '--pr', String(pr), '--head', HEAD, '--question-file', p.q,
     '--model', 'claude-opus-5-5', '--max-budget-usd', '0.10'];
   const run = (over = args, extra = {}) => {
-    const r = spawnSync('bash', [BRIDGE, ...over], { env: { ...env, ...extra }, encoding: 'utf8' });
+    const entrypoint = chainNamesSub(extra.HIMMEL_API_CHAIN) ? fixtureEntrypoint(dir, 'judge-call.sh') : BRIDGE;
+    const r = spawnSync('bash', [entrypoint, ...over], { env: { ...env, ...extra }, encoding: 'utf8' });
     made.push(join(SCRATCH, `j${pr}`));
     const out = r.stdout.trim();
     return { ...r, art: out && existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null, artPath: out };
@@ -321,6 +324,23 @@ test('a chain without sub never runs the judge on the subscription, even with HI
   assert.ok(!existsSync(f.p.log), 'the subscription ran');
 });
 
+test('an operator-granted sub-only chain records a judge verdict with no API lane, account, or key', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  rmSync(f.p.config);
+  rmSync(f.p.snapshot);
+  const r = f.run(f.args, { HIMMEL_API_CHAIN: 'sub', HIMMEL_API_LANE: '', HIMMEL_API_ACCOUNT: '',
+    HIMMEL_API_KEY_ID: '', ANTHROPIC_API_KEY: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.art.status, 'RECORDED');
+  assert.equal(r.art.verdict, 'GO');
+  assert.equal(readFileSync(f.p.log, 'utf8'), 'called\n');
+  assert.match(readFileSync(f.p.env, 'utf8'), /^key_present=0$/m);
+  const launch = JSON.parse(readFileSync(join(f.dir, '.himmel', 'state', 'api-credit', 'launches.jsonl'), 'utf8'));
+  assert.equal(launch.kind, 'judge');
+  assert.equal(launch.outcome, 'sub-fallback');
+});
+
 test('a chain walks the accounts in its order: the call goes to B first and A is never reserved', () => {
   const f = fixture();
   for (const a of ['A', 'B']) writeFileSync(join(f.dir, `key-${a}.env`), `ANTHROPIC_API_KEY=sk-ant-dummy-account-${a.toLowerCase()}-key-${a}${a}${a}${a}\n`, { mode: 0o600 });
@@ -367,4 +387,184 @@ test('argument policy: model tier, budget ceiling, question file and head are re
   assert.equal(f.called(), false);
   const noModel = f.run(f.args.filter((a, i) => !['--model', 'claude-opus-5-5'].includes(a) || (i > 100)));
   assert.equal(noModel.status, 2);
+});
+
+const OAI_KEY = 'sk-test-dummy-00000000000000000000';
+const GEM_KEY = 'AIzaSyDUMMYDUMMYDUMMYDUMMYDUMMY0000000';
+const oaiAnswer = (text) => ({ id: 'resp_1', model: 'gpt-6.2-sol', status: 'completed',
+  output: [{ type: 'message', content: [{ type: 'output_text', text }] }],
+  usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 200 }, output_tokens: 500, output_tokens_details: { reasoning_tokens: 0 } } });
+const gemAnswer = (text) => ({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
+  usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 400, thoughtsTokenCount: 100, totalTokenCount: 1500 },
+  modelVersion: 'gemini-4-carbon', responseId: 'resp_1' });
+const PROVIDERS = [
+  { kind: 'openai', model: 'gpt-6.2-sol', key: OAI_KEY, cost: '0.006620', other: 'sk-live-abcdefghijklmnop1234', answer: oaiAnswer, path: '/v1/responses',
+    prompt: (body) => body.input, bearer: (h) => h.authorization === `Bearer ${OAI_KEY}` },
+  { kind: 'gemini', model: 'gemini-4-carbon', key: GEM_KEY, cost: '0.013240', other: 'AIzaSyOTHERotherOTHERother1234567', answer: gemAnswer, path: '/v1beta/models/gemini-4-carbon:generateContent',
+    prompt: (body) => body.contents[0].parts[0].text, bearer: (h) => h['x-goog-api-key'] === GEM_KEY },
+];
+
+async function providerFixture(spec, { cap = '1.000000', responder, hold = false } = {}) {
+  const f = fixture();
+  const sub = join(f.dir, spec.kind);
+  mkdirSync(sub);
+  mkdirSync(join(f.dir, '.claude', 'himmel'), { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), '');
+  const ledgerPath = join(sub, 'ledger.json');
+  const config = join(sub, 'config.json');
+  writeFileSync(config, JSON.stringify({ version: 1, ledger_path: ledgerPath, ...(spec.kind === 'gemini' ? { enforce_budget: true } : {}),
+    accounts: { A: { organization_id: 'org-test', cycle_id: 'c1', cap_usd: cap } } }));
+  const keyFile = join(sub, 'key-A.env');
+  writeFileSync(keyFile, `${spec.kind === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY'}=${spec.key}\n`);
+  chmodSync(keyFile, 0o600);
+  const requests = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      requests.push({ url: req.url, headers: req.headers, body: JSON.parse(raw) });
+      if (hold) return;
+      const [status, payload] = responder ? responder(requests.at(-1)) : [200, spec.answer(go())];
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const env = { ...f.env, ANTHROPIC_API_KEY: '', HIMMEL_API_ACCOUNT: '', HIMMEL_API_KEY_ID: '' };
+  if (spec.kind === 'openai') Object.assign(env, { HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: `http://127.0.0.1:${port}/v1` });
+  else Object.assign(env, { HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: `http://127.0.0.1:${port}/v1beta` });
+  const args = f.args.map((a) => (a === 'claude-opus-5-5' ? spec.model : a));
+  const run = (over = args, extra = {}) => new Promise((resolve) => {
+    const child = spawn('bash', [BRIDGE, ...over], { env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', (c) => { stdout += c; });
+    child.stderr.on('data', (c) => { stderr += c; });
+    child.on('close', (status) => {
+      made.push(join(SCRATCH, `j${f.pr}`));
+      const out = stdout.trim();
+      resolve({ status, stdout, stderr, art: out && existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null, artPath: out });
+    });
+  });
+  const ledger = () => JSON.parse(readFileSync(ledgerPath, 'utf8'));
+  const close = () => { server.closeAllConnections(); server.close(); };
+  return { ...f, args, run, requests, ledger, close, env, workErr: (r) => join(dirname(r.artPath), `work-q${f.pr}`, 'err.txt') };
+}
+async function withProvider(spec, opts, fn) {
+  const p = await providerFixture(spec, opts);
+  try { await fn(p); } finally { p.close(); }
+}
+
+for (const spec of PROVIDERS) {
+  test(`${spec.kind}: --model ${spec.model} records the same signed GO as the claude lane with no claude call and no Anthropic key`, () => withProvider(spec, {}, async (p) => {
+    assert.equal(p.env.ANTHROPIC_API_KEY, '');
+    const r = await p.run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.art.status, 'RECORDED');
+    assert.equal(r.art.verdict, 'GO');
+    assert.equal(r.art.head, HEAD);
+    assert.equal(r.art.model, spec.model);
+    assert.equal(r.art.cost_usd, spec.cost);
+    assert.match(r.art.excerpt, /Ruling: sound/);
+    const rec = readFileSync(r.art.verdict_path, 'utf8');
+    assert.match(rec, /^\*\*GO\*\* for head `a{40}`\.$/m);
+    assert.match(rec, /^pr: \d+$/m);
+    assert.match(rec, /^mac: [0-9a-f]{64}$/m);
+    assert.match(rec, new RegExp(`^model: ${spec.model}$`, 'm'));
+    assert.equal(p.called(), false, 'the claude stub ran');
+    assert.equal(p.requests.length, 1);
+    assert.equal(p.requests[0].url, spec.path);
+    assert.ok(spec.bearer(p.requests[0].headers), 'the call carried its own key');
+    const sent = spec.prompt(p.requests[0].body);
+    assert.match(sent, /Is the change in scripts\/x\.sh sound\?/);
+    assert.match(sent, /You have no tools/);
+    assert.match(sent, /rule NO-GO with class other/);
+    assert.doesNotMatch(sent, /Read, Glob and Grep/);
+    assert.match(sent, /class-reason: <why>/);
+    assert.match(sent, /CEILINGS: withheld/);
+    const jobs = Object.values(p.ledger().accounts.A.jobs);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].status, 'settled');
+    assert.equal(jobs[0].actual_usd, spec.cost);
+    assert.ok(!JSON.stringify(r.art).includes(spec.key));
+  }));
+
+  test(`${spec.kind}: a NO-GO for missing material, class other with its class-reason, is recorded`, () => withProvider(spec, {
+    responder: () => [200, spec.answer(`**NO-GO** for head \`${HEAD}\`.\n\nclass: other\nclass-reason: the message holds no diff to check\n\nThe question names scripts/x.sh but shows none of it.`)] }, async (p) => {
+    const r = await p.run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.art.status, 'RECORDED');
+    assert.equal(r.art.verdict, 'NO-GO');
+    assert.match(readFileSync(r.art.verdict_path, 'utf8'), /^class-reason: the message holds no diff to check$/m);
+  }));
+
+  test(`${spec.kind}: a verdict naming another head is STALE and nothing is written to the verdict store`, () => withProvider(spec, { responder: () => [200, spec.answer(go(OLD))] }, async (p) => {
+    const r = await p.run();
+    assert.equal(r.status, 3);
+    assert.equal(r.art.status, 'STALE');
+    assert.equal(r.art.verdict_path, null);
+    assert.equal(existsSync(join(p.root, 'tuser')), false);
+  }));
+
+  test(`${spec.kind}: a refused launch never falls back to the subscription, even with HIMMEL_API_FALLBACK=on`, () => withProvider(spec, {}, async (p) => {
+    const r = await p.run(p.args, { HIMMEL_API_LANE: '', HIMMEL_API_FALLBACK: 'on', HIMMEL_API_CHAIN: 'A,sub' });
+    assert.equal(r.status, 3, r.stderr);
+    assert.equal(r.art.status, 'REFUSED');
+    assert.match(r.art.reason, /api lane is OFF/);
+    assert.equal(p.called(), false, 'the subscription ran');
+    assert.equal(p.requests.length, 0);
+    assert.equal(r.art.verdict_path, null);
+  }));
+
+  test(`${spec.kind}: a budget over the account cap or too small for the prompt is REFUSED before any request`, async () => {
+    await withProvider(spec, { cap: '0.050000' }, async (p) => {
+      const r = await p.run();
+      assert.equal(r.status, 3, r.stderr);
+      assert.equal(r.art.status, 'REFUSED');
+      assert.match(r.art.reason, /ledger/);
+      assert.equal(p.requests.length, 0);
+      assert.equal(r.art.verdict_path, null);
+    });
+    await withProvider(spec, {}, async (p) => {
+      const r = await p.run(p.args.map((a) => (a === '0.10' ? '0.00001' : a)));
+      assert.equal(r.status, 3, r.stderr);
+      assert.equal(r.art.status, 'REFUSED');
+      assert.match(r.art.reason, /budget too small/);
+      assert.equal(p.requests.length, 0);
+    });
+  });
+
+  test(`${spec.kind}: a call past its timeout is TIMEOUT, records no verdict and leaves its reservation marked unknown`, () => withProvider(spec, { hold: true }, async (p) => {
+    const r = await p.run([...p.args, '--timeout', '2']);
+    assert.equal(r.status, 3, r.stderr);
+    assert.equal(r.art.status, 'TIMEOUT');
+    assert.equal(r.art.verdict_path, null);
+    const jobs = Object.values(p.ledger().accounts.A.jobs);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].status, 'unknown');
+  }));
+
+  test(`${spec.kind}: a provider error that echoes the key is redacted in the artifact and the error file`, () => withProvider(spec, {
+    responder: () => [500, { error: { message: `upstream rejected ${spec.key} and ${spec.other}` } }] }, async (p) => {
+    const r = await p.run();
+    assert.equal(r.status, 3, r.stderr);
+    assert.equal(r.art.status, 'ERROR');
+    assert.equal(r.art.verdict_path, null);
+    const err = readFileSync(p.workErr(r), 'utf8');
+    assert.match(err, /\[redacted\]/);
+    for (const text of [err, JSON.stringify(r.art), r.stderr, r.stdout]) {
+      assert.ok(!text.includes(spec.key), 'the key reached an output');
+      assert.ok(!text.includes(spec.other), 'a key-shaped token reached an output');
+    }
+  }));
+}
+
+test('an unknown provider, or a model outside the judgment tier of a known one, is refused before any call', () => {
+  const f = fixture();
+  const swap = (val) => f.args.map((a, i) => (f.args[i - 1] === '--model' ? val : a));
+  for (const model of ['grok-4', 'mistral-large', 'gpt-5-mini', 'gpt-6-luna', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gpt-6.2-sol/x', 'GPT-6.2-sol']) {
+    const r = f.run(swap(model));
+    assert.equal(r.status, 2, `${model}: ${r.stderr}`);
+  }
+  assert.equal(f.called(), false);
 });

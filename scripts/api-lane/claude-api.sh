@@ -23,7 +23,7 @@
 #        [HIMMEL_API_CHAIN=<letters>[,sub]] the user's own chain: the accounts named, tried in that order (a credit-exhausted or
 #        rejected account moves the call to the next one), then the subscription only when the chain ends in sub. It replaces
 #        HIMMEL_API_ACCOUNT for the call, so it names no repo gate; a chain of sub alone needs no API lane, account or key. An
-#        explicit HIMMEL_API_FALLBACK=off wins over sub, and a judge, critic or eval call is refused a chain naming sub.
+#        explicit HIMMEL_API_FALLBACK=off wins over sub. Judge, critic and eval chains require the station grant for sub.
 #        Unset = the behaviour above.
 #        [HIMMEL_API_ALERT_CMD=<path>] test seam: the alert sender, run with TG_* in its env (default the Telegram
 #        notification sender, scripts/telegram/session-status.ts)  [HIMMEL_API_ALERT_DIR=<dir>] rate-limit stamps
@@ -51,7 +51,7 @@
 #       When the fallback ran, its own exit code replaces any of these.
 set -u
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO="$(CDPATH='' builtin cd -- "$(builtin command -p dirname "${BASH_SOURCE[0]}")/../.." && builtin pwd -P)"
 CLAUDE_BIN="${HIMMEL_API_CLAUDE_BIN:-claude}"
 # shellcheck source=scripts/lib/llm-backend.sh
 . "$REPO/scripts/lib/llm-backend.sh" || { echo "claude-api: cannot load scripts/lib/llm-backend.sh -- refusing" >&2; exit 2; }
@@ -71,6 +71,7 @@ fi
 # --- failure path state: set before any refusal can fire ---
 KEY="" STATE_DIR="" WORKER_SESSION_NAME="" OUT="" FB_OUT="" PROMPT_FILE="" NO_FB="" POLICY_REPO="" FAILING_OVER=0 STOPPED=0
 CHAIN_ON=0 CHAIN_ACCTS="" CHAIN_SUB=0 CHAIN_SUB_ONLY=0
+STATION_CHAIN=0 STATION_STRICT_REJECTION=0 STATION_CHAIN_REJECTED=0
 KIND_SAFE="${HIMMEL_API_KIND:-other}"
 case "$KIND_SAFE" in ""|*[!A-Za-z0-9._-]*) KIND_SAFE=other ;; esac
 JOB_SAFE="${HIMMEL_API_JOB_ID:-}"
@@ -320,10 +321,12 @@ fail_over() {
     [ "$CHAIN_ON" != 1 ] || decision="off (HIMMEL_API_CHAIN allows no subscription step)"
   elif [ "$HIMMEL_API_FALLBACK" != on ]; then
     decision="off (HIMMEL_API_FALLBACK=$HIMMEL_API_FALLBACK is not on)"
-  elif [ "$KIND_SAFE" = critic ]; then
+  elif [ "$KIND_SAFE" = critic ] && [ "$STATION_CHAIN" = 0 ]; then
     decision="not run: a critic call never runs on the subscription"
   elif [ -n "$NO_FB" ]; then
     decision="not run: $NO_FB"
+  elif [ "$STATION_CHAIN" = 1 ] && [ "$CHAIN_SUB_ONLY" = 0 ] && [ "$STATION_CHAIN_REJECTED" = 0 ]; then
+    decision="not run: the configured accounts did not all return provider refusals"
   elif [ "$class" != refused ] && [[ ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]]; then
     # a run that started may have half-done its edits (a rejection can come on a later turn); only a refusal precedes it
     decision="not run: the call could change files ($ALLOWED_TOOLS), so a run that started is never replayed"
@@ -446,6 +449,16 @@ case "${HIMMEL_API_JOB_ID:-x}" in *[!A-Za-z0-9._:-]*) BAD_REQ=1 ;; esac
 [ -z "$BAD_REQ" ] || NO_FB="the request itself was refused"
 
 CHAIN_ERR=""
+station_node() {
+  local node_bin
+  for node_bin in /usr/local/bin/node /usr/bin/node /opt/homebrew/bin/node; do
+    [ -f "$node_bin" ] && [ -x "$node_bin" ] || continue
+    /usr/bin/env -i "$node_bin" "$@"
+    return $?
+  done
+  return 127
+}
+
 if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   case "$HIMMEL_API_CHAIN" in *[!A-Za-z,]*) CHAIN_ERR="may hold only letters and commas" ;; ,*|*,|*,,*) CHAIN_ERR="has an empty entry" ;; esac
   IFS=, read -ra _chain_parts <<< "$HIMMEL_API_CHAIN"
@@ -459,12 +472,23 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   done
   if [ -n "$CHAIN_ERR" ]; then NO_FB="the request itself was refused"; refuse "HIMMEL_API_CHAIN $CHAIN_ERR"; fi
   if [ "$CHAIN_SUB" = 1 ]; then
-    case "$KIND_SAFE" in judge|critic|eval) NO_FB="the request itself was refused"; refuse "HIMMEL_API_CHAIN names sub, which a $KIND_SAFE call never takes" ;; esac
+    case "$KIND_SAFE" in judge|critic|eval)
+      if station_node --input-type=module -e '
+        import { pathToFileURL } from "node:url";
+        const { stationOwnerGranted } = await import(pathToFileURL(process.argv[1]));
+        process.exitCode = stationOwnerGranted() === true ? 0 : 1;
+      ' "$REPO/scripts/api-lane/station-fallback.mjs" </dev/null >/dev/null 2>&1; then
+        STATION_CHAIN=1 STATION_STRICT_REJECTION=1
+      else
+        NO_FB="the request itself was refused"
+        refuse "HIMMEL_API_CHAIN names sub, which a $KIND_SAFE call never takes"
+      fi ;;
+    esac
   fi
   CHAIN_ON=1
   if [ "${HIMMEL_API_FALLBACK:-}" = off ]; then
     [ -n "$CHAIN_ACCTS" ] || { NO_FB="the request itself was refused"; refuse "HIMMEL_API_FALLBACK=off forbids the subscription, which HIMMEL_API_CHAIN names alone"; }
-    CHAIN_SUB=0
+    CHAIN_SUB=0 STATION_CHAIN=0
   fi
   if [ "$CHAIN_SUB" = 1 ]; then HIMMEL_API_FALLBACK=on; else HIMMEL_API_FALLBACK=off; fi
   [ -n "$CHAIN_ACCTS" ] || CHAIN_SUB_ONLY=1
@@ -484,6 +508,7 @@ chain_pick() {
   for l in ${list//,/ }; do
     p="$(node "$REPO/scripts/lib/api-credit-state.mjs" pick --usd "$BUDGET" --only "$l" 2>/dev/null)"
     case "$p" in *'"verdict":"PROCEED"'*) ;; *) continue ;; esac
+    if [ "$STATION_CHAIN" = 1 ]; then printf '%s' "$p"; return 0; fi
     case "$p" in *'"exhausted_at"'*) [ -n "$marked" ] || marked="$p"; continue ;; esac
     printf '%s' "$p"; return 0
   done
@@ -538,7 +563,7 @@ case "$CACHE_TTL" in 5m|1h) ;; *) refuse "HIMMEL_API_CACHE_TTL must be 5m or 1h"
 
 # --- auto = the grant that expires first among accounts with room for the whole budget ---
 AUTO_ROUTED=0 ROTATED=""
-if [ "$HIMMEL_API_ACCOUNT" = auto ] && llm_backend_api_account_list_ok "${HIMMEL_API_ROTATE_TRIED:-}"; then
+if [ "$STATION_CHAIN" = 0 ] && [ "$HIMMEL_API_ACCOUNT" = auto ] && llm_backend_api_account_list_ok "${HIMMEL_API_ROTATE_TRIED:-}"; then
   ROTATED="$HIMMEL_API_ROTATE_TRIED"
   ROLE_ACCTS="$(printf '%s' "${ROLE_ACCTS:-${LLM_API_ACCOUNTS// /,}}" | tr ',' '\n' | grep -vxF -e "${ROTATED//,/$'\n'}" | paste -sd, -)"
   [ -n "$ROLE_ACCTS" ] || refuse "auto routing: every account was already tried for this call ($ROTATED)"
@@ -779,10 +804,36 @@ fi
 # --- a credit-exhausted or key-rejected answer marks the account; later auto picks rotate to another account ---
 # Either answer exits 6 (EXIT_REJECTED), the code a looping caller treats as non-retryable: the same account would answer the same.
 EXIT_RC="$RC"
+provider_rejection() {
+  immune node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=r&&r.is_error===true&&typeof r.result==="string"?r.result.toLowerCase():"";if(t.includes("credit balance is too low"))console.log("exhausted");else if(t.includes("invalid api key"))console.log("key_invalid")}catch{}' "$OUT" 2>/dev/null
+}
+station_provider_rejection() {
+  station_node -e '
+    try {
+      const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+      if (r?.type !== "result" || r.is_error !== true || typeof r.result !== "string") process.exit(1);
+      const apiError = r.result.match(/^api error: (400|401)(?:\s*[-:])?\s+([\s\S]+)$/i);
+      const status = apiError?.[1];
+      let message = apiError?.[2] ?? r.result;
+      if (apiError && message.startsWith("{")) message = JSON.parse(message)?.error?.message;
+      if (typeof message !== "string") process.exit(1);
+      if ((!status || status === "400") && /^(?:your )?credit balance is too low\b/i.test(message)) {
+        console.log("exhausted");
+        process.exit(0);
+      }
+      if ((!status || status === "401") && /^invalid (?:api key|x-api-key)(?:[.!]?$| · fix external api key$)/i.test(message)) {
+        console.log("key_invalid");
+        process.exit(0);
+      }
+    } catch {}
+    process.exit(1);
+  ' "$OUT" </dev/null 2>/dev/null
+}
 REJECTED=""
 if [ "$RC" -ne 0 ]; then
   # only the error envelope's own result text counts: a denial or tool output elsewhere in the JSON may quote the phrase
-  REJECTED="$(immune node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=r&&r.is_error===true&&typeof r.result==="string"?r.result.toLowerCase():"";if(t.includes("credit balance is too low"))console.log("exhausted");else if(t.includes("invalid api key"))console.log("key_invalid")}catch{}' "$OUT" 2>/dev/null)" || REJECTED=""
+  if [ "$STATION_STRICT_REJECTION" = 1 ]; then REJECTED="$(station_provider_rejection)" || REJECTED=""
+  else REJECTED="$(provider_rejection)" || REJECTED=""; fi
 fi
 WHAT=""
 if [ -n "$REJECTED" ]; then
@@ -822,6 +873,45 @@ rotation_allowed() {
   { [ "$REJECTED" = exhausted ] || { [ "$CHAIN_ON" = 1 ] && [ -n "$REJECTED" ]; }; } && [ "$AUTO_ROUTED" = 1 ] && [ "$STOPPED" = 0 ] && [ -z "$NO_FB" ] &&
     { ! [[ ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]] || first_request_refused; } && { [ "$HAS_PROMPT" = 1 ] || [ -n "$PROMPT_FILE" ]; }
 }
+run_rotated_child() {
+  local chain="$1" tried="$2" job_suffix="$3" fallback="${4:-${HIMMEL_API_FALLBACK:-}}" rot_pid rc
+  release_slot
+  rotate_child() {
+    exec env -u ANTHROPIC_API_KEY HIMMEL_API_ACCOUNT="$REQ_ACCOUNT" HIMMEL_API_CHAIN="$chain" \
+      HIMMEL_API_FALLBACK="$fallback" HIMMEL_API_ROTATE_TRIED="$tried" HIMMEL_API_JOB_ID="$JOB_ID.r$job_suffix" \
+      bash "$REPO/scripts/api-lane/claude-api.sh" "${ORIG_ARGS[@]}"
+  }
+  if [ -n "$PROMPT_FILE" ]; then rotate_child <"$PROMPT_FILE" 3<&- &
+  else rotate_child </dev/null 3<&- & fi
+  rot_pid=$!
+  trap 'kill -TERM "$rot_pid" 2>/dev/null; wait "$rot_pid" 2>/dev/null; exit 143' TERM INT HUP
+  wait "$rot_pid"
+  rc=$?
+  trap 'STOPPED=1' TERM INT HUP
+  return "$rc"
+}
+
+station_chain_after_rejection() {
+  local account rc tried="$HIMMEL_API_ACCOUNT" all_rejected=1
+  local rest="${ROLE_ACCTS#*"$HIMMEL_API_ACCOUNT"}"
+  local -a accounts
+  [ "$HIMMEL_API_ACCOUNT" = "${ROLE_ACCTS%%,*}" ] || all_rejected=0
+  IFS=, read -ra accounts <<< "${rest#,}"
+  for account in ${accounts[@]+"${accounts[@]}"}; do
+    [ "$STOPPED" = 0 ] || exit 143
+    if ! chain_pick "$account" >/dev/null; then all_rejected=0; continue; fi
+    run_rotated_child "$account,sub" "" "${#tried}" off >"$OUT"
+    rc=$?
+    if [ "$rc" -ne 6 ] || ! station_provider_rejection >/dev/null; then
+      cat "$OUT"
+      exit "$rc"
+    fi
+    [[ ! ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]] || first_request_refused || { cat "$OUT"; exit "$rc"; }
+    tried="$tried,$account"
+  done
+  STATION_CHAIN_REJECTED="$all_rejected"
+}
+
 rotate_to_next_account() {
   TRIED="${ROTATED:+$ROTATED,}$HIMMEL_API_ACCOUNT"
   REST="$(printf '%s' "${ROLE_ACCTS:-${LLM_API_ACCOUNTS// /,}}" | tr ',' '\n' | grep -vxF "$HIMMEL_API_ACCOUNT" | paste -sd, -)"
@@ -832,20 +922,13 @@ rotate_to_next_account() {
   case "$NEXT" in *'"exhausted_at"'*|'') NEXT="" ;; *'"verdict":"PROCEED"'*) ;; *) NEXT="" ;; esac
   if [ -n "$NEXT" ]; then
     echo "claude-api: rotating this call to account $(printf '%s' "$NEXT" | llm_backend_pick_account) (tried $TRIED)" >&2
-    release_slot
-    rotate_child() {
-      env -u ANTHROPIC_API_KEY HIMMEL_API_ACCOUNT="$REQ_ACCOUNT" HIMMEL_API_ROTATE_TRIED="$TRIED" HIMMEL_API_JOB_ID="$JOB_ID.r${#TRIED}" \
-        bash "$REPO/scripts/api-lane/claude-api.sh" "${ORIG_ARGS[@]}"
-    }
-    if [ -n "$PROMPT_FILE" ]; then rotate_child <"$PROMPT_FILE" 3<&- &
-    else rotate_child </dev/null 3<&- & fi
-    ROT_PID=$!
-    trap 'kill -TERM "$ROT_PID" 2>/dev/null; wait "$ROT_PID" 2>/dev/null; exit 143' TERM INT HUP
-    wait "$ROT_PID"
+    run_rotated_child "${HIMMEL_API_CHAIN:-}" "$TRIED" "${#TRIED}"
     exit $?
   fi
 }
-if rotation_allowed; then rotate_to_next_account; fi
+if rotation_allowed; then
+  if [ "$STATION_CHAIN" = 1 ]; then station_chain_after_rejection; else rotate_to_next_account; fi
+fi
 
 # --- a failed call: alert, then the subscription fallback (never returns when it ran) ---
 # the reason is a class and a subtype only: the call's own result text may quote the prompt

@@ -644,11 +644,6 @@ for t in himmel-ops:comment-review ticket-auditor edit-runner haiku-worker; do
     assert_rc "trust=yes: the same form on general-purpose is allowed" 0 "$RC"
     RC=$(run_hook "rp-$n-vault" "$(payload_full "$t" sonnet medium "$(RP research)" "$TMP/vault/notes")" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
     assert_rc "in a vault working directory the $t replacement is allowed" 0 "$RC"
-    if [ "$t" = haiku-worker ]; then
-        RC=$(run_hook "rp-$n-pending" "$(payload_full "$t" sonnet medium x "$REPO_ROOT")" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
-        assert_rc "with trust unset a $t call on sonnet passes while its row's class is pending" 0 "$RC"
-        continue
-    fi
     for trust in '' no; do
         RC=$(run_hook "rp-$n-off$trust" "$(payload_full "$t" sonnet medium x "$REPO_ROOT")" HIMMEL_ROUTE_TRUST="$trust" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
         assert_rc "trust='$trust': a $t call on sonnet with no ROUTE line is DENIED" 2 "$RC"

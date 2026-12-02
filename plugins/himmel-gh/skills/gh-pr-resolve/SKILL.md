@@ -1,6 +1,6 @@
 ---
 name: gh-pr-resolve
-description: Resolve/close a specific PR review thread by 6-char prefix ("resolve thread a3f2c1"). Not Jira or whole-PR close.
+description: Resolve one PR review thread by its 6-char prefix. Use when asked to "resolve thread a3f2c1". Not Jira or closing a whole PR.
 ---
 
 # gh-pr-resolve

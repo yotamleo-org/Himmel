@@ -2596,6 +2596,30 @@ out41_agy=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
 if [ "$rc41_agy" -eq 0 ]; then pass "judge(B1): antigravity-steps.jsonl fixture exits 0"; else fail "judge(B1): exited $rc41_agy" "$out41_agy"; fi
 assert_contains "judge(B1): real-shape antigravity-steps.jsonl without folder field scope-skips fail-closed" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out41_agy"
 
+scratch42="$TMP_ROOT/case42/scratch"
+codex42="$TMP_ROOT/case42/codex"
+mkdir -p "$scratch42" "$codex42" || exit 1
+rc42=0
+out42=$(HOME="$HOME41" TMPDIR="$scratch42" bash "$BACKFILL" \
+    --source codex --all --dry-run --codex-sessions-dir "$codex42" 2>&1) || rc42=$?
+if [ "$rc42" -eq 0 ] && left42="$(ls -A "$scratch42")" && [ -z "$left42" ]; then
+    pass "scratch cleanup: TMPDIR is empty after a successful scan"
+else
+    fail "scratch cleanup: success scan exited $rc42 or left entries in TMPDIR" "$out42"
+fi
+
+invalid42="$TMP_ROOT/case42/not-a-directory"
+touch "$invalid42" || exit 1
+rc42=0
+out42=$(HOME="$HOME41" TMPDIR="$scratch42" bash "$BACKFILL" \
+    --source codex --all --dry-run --codex-sessions-dir "$invalid42" 2>&1) || rc42=$?
+assert_contains "scratch cleanup: invalid source refused" "unreadable or invalid codex sessions dir" "$out42"
+if [ "$rc42" -eq 1 ] && left42="$(ls -A "$scratch42")" && [ -z "$left42" ]; then
+    pass "scratch cleanup: TMPDIR is empty after a refused scan"
+else
+    fail "scratch cleanup: refused scan exited $rc42 or left entries in TMPDIR" "$out42"
+fi
+
 # ============================================================================
 # Summary
 # ============================================================================
