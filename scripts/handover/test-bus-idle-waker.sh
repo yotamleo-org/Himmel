@@ -32,7 +32,9 @@ case "$3" in
   org.kde.konsole.Session.getAllDisplayedText)
     if [ -n "${QSCREEN_LATER:-}" ] && [ -e "$QLOG.screen" ]; then cat "$QSCREEN_LATER"; else cat "$QSCREEN"; fi
     : > "$QLOG.screen" ;;
-  *) printf '%s\n' "$*" >> "$QLOG" ;;
+  *)
+    printf '%s\n' "$*" >> "$QLOG"
+    if [ "${QFAIL_COMPACT:-0}" -eq 1 ] && [[ ${4:-} == /compact\ * ]]; then exit 1; fi ;;
 esac
 EOF
 cat > "$tmp/bus" <<'EOF'
@@ -73,7 +75,7 @@ run() { # run <polls> <grace> [extra args]; env BUS_N / inbox decide the count
   : > "$QLOG"; rm -f "$QLOG.pid" "$QLOG.screen" "$QLOG.busn" "$QLOG.tipn"
   BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" \
     bash "$WAKER" --name legX --service org.kde.konsole-1 --session /Sessions/3 \
-    --poll 0.2 --grace "$grace" --rewake 100 --max-polls "$polls" "$@" >/dev/null 2>&1
+    --poll 0.2 --grace "$grace" --rewake 100 --max-polls "$polls" "$@" >/dev/null 2>"$QLOG.err"
   RUN_RC=$?
 }
 
@@ -96,7 +98,7 @@ SEND="org.kde.konsole-1 /Sessions/3 org.kde.konsole.Session.sendText"
 BUS_N=abc run 6 0
 [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "a non-numeric count sends nothing" || fail "non-numeric count sent"
 
-# Content never travels: an inbox line carrying a command is counted, not typed.
+# Inbox content cannot supply the fixed read-mail sentence or the checkpoint instruction.
 printf 'from=con $(touch %s/pwned); rm -rf ~\n' "$tmp" > "$HANDOVER_DIR/inbox/legX.md"
 printf '0' > "$HANDOVER_DIR/inbox/.cursor/legX"
 BUS_N=0 run 8 0.5
@@ -571,6 +573,204 @@ grep -qF "$FIXED" "$QLOG" && pass "a symlinked inbox is sized through the link: 
 
 echo "== succession doc =="
 if grep -q 'run `bus adopt <new chief>` as the worker' "$REPO/docs/handover/worker-sections/succession.md" && grep -q 'no edge to' "$REPO/docs/handover/worker-sections/succession.md"; then pass "succession.md tells the worker to run bus adopt and why"; else fail "succession.md lacks the bus adopt instruction"; fi
+
+echo "== headed checkpoint compaction =="
+compact_dir="$tmp/compact"
+compact_repo="$tmp/$(printf '%0108d' 0)/compact-repo"
+compact_doc="$HANDOVER_DIR/HIMMEL-9-N77-worker.md"
+compact_cfg="$tmp/compact-cfg"
+compact_sid=8c330cbc-0476-4f41-9913-b90caae905aa
+compact_tr="$compact_cfg/projects/project/$compact_sid.jsonl"
+printf 'claude\0-n\0legX\0--session-id\0%s\0' "$compact_sid" > "$tmp/proc/4242/cmdline"
+printf '4242 (claude) S 1 4242 4242 1 4242\n' > "$tmp/proc/4242/stat"
+mkdir -m 700 "$compact_dir"
+mkdir -p "$(dirname "$compact_tr")" "$(dirname "$compact_repo")"
+printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
+git init -q -b worker "$compact_repo"
+compact_git() { git -C "$compact_repo" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.email=t@t -c user.name=t "$@"; }
+compact_git commit -q --allow-empty -m base
+compact_git update-ref refs/remotes/origin/main HEAD
+compact_head="$(compact_git rev-parse HEAD)"
+request() {
+    jq -cn --arg d "$compact_doc" --arg h "$compact_head" --arg s "$compact_sid" \
+        --argjson at "${1:-$(date +%s)}" --arg branch "${2:-worker}" \
+        '{doc:$d,head:$h,session:$s,written_at:$at,branch:$branch,boundary:-1}' > "$compact_dir/request.json"
+    printf '## Results\n\n## Chief Rulings\n- 10:11 LIVE — CHECKPOINT %s clean\n\n## Token and console\nTOKEN_SHOULD_STAY_IN_DOC\n' "$compact_head" > "$compact_doc"
+}
+compact_run() {
+    CLAUDE_CONFIG_DIR="$compact_cfg" BUS_N="${BUS_N:-0}" run 1 0 --compact-dir "$compact_dir" \
+        --compact-doc "$compact_doc" --compact-worktree "$compact_repo"
+}
+compact_sent() {
+    [ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] &&
+        [ "$(tail -n 1 "$QLOG")" = "$SEND "$'\r' ] &&
+        grep -qF "$SEND /compact " "$QLOG" && grep -qF "$compact_head" "$QLOG" &&
+        ! grep -q 'TOKEN_SHOULD_STAY_IN_DOC' "$QLOG"
+}
+for reason in off expired moved-head wrong-branch foreign-session dirty hidden-untracked draft dialog menu boundary malformed unknown subagent grammar cap; do
+    request
+    original_doc="$compact_doc"
+    case "$reason" in
+        off) touch "$HANDOVER_DIR/.context-defaults-off" ;;
+        expired) request "$(( $(date +%s) - 3601 ))" ;;
+        moved-head)
+            compact_git commit -q --allow-empty -m moved
+            compact_git update-ref refs/remotes/origin/main HEAD ;;
+        wrong-branch) request "$(date +%s)" other ;;
+        foreign-session) printf 'claude\0-n\0legX\0--session-id\0%s\0' 9c330cbc-0476-4f41-9913-b90caae905aa > "$tmp/proc/4242/cmdline" ;;
+        dirty|hidden-untracked)
+            if [ "$reason" = hidden-untracked ]; then compact_git config status.showUntrackedFiles no; fi
+            compact_git update-ref refs/remotes/origin/worker HEAD
+            compact_git config branch.worker.remote origin
+            compact_git config branch.worker.merge refs/heads/worker
+            compact_git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+            sed 's/ clean$/ pushed/' "$compact_doc" > "$tmp/pushed-doc"
+            cp "$tmp/pushed-doc" "$compact_doc"
+            touch "$compact_repo/untracked" ;;
+        boundary) printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr" ;;
+        malformed) printf 'invalid\n' > "$compact_dir/request.json" ;;
+        unknown) printf '%s\n' '{"type":"user","version":"2.1.333"}' > "$compact_tr" ;;
+        subagent)
+            mkdir -p "${compact_tr%.jsonl}/subagents"
+            printf '%s\n' '{"toolUseId":"toolu_1","requestShape":"background","agentType":"general-purpose"}' > "${compact_tr%.jsonl}/subagents/agent-1.meta.json" ;;
+        grammar)
+            compact_doc="$HANDOVER_DIR/"'HIMMEL-9-N77-unsafe$.md'
+            request ;;
+        cap)
+            compact_doc="$HANDOVER_DIR/HIMMEL-9-N77-$(printf '%0170d' 0).md"
+            long_branch="long-$(printf '%0134d' 0)"
+            compact_git branch -m "$long_branch"
+            request "$(date +%s)" "$long_branch" ;;
+    esac
+    case "$reason" in
+        draft) QSCREEN="$tmp/draft-screen" compact_run ;;
+        dialog) QSCREEN="$FIX/screen-permission.txt" compact_run ;;
+        menu) QSCREEN="$FIX/screen-trust.txt" compact_run ;;
+        *) compact_run ;;
+    esac
+    [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "$reason blocks checkpoint typing" || fail "$reason checkpoint send"
+    case "$reason" in
+        expired|moved-head|wrong-branch|boundary|malformed)
+            [ ! -e "$compact_dir/request.json" ] && pass "$reason request is dropped" || fail "$reason request stayed" ;;
+    esac
+    case "$reason" in
+        moved-head) compact_head="$(compact_git rev-parse HEAD)" ;;
+        cap) compact_git branch -m worker ;;
+        foreign-session) printf 'claude\0-n\0legX\0--session-id\0%s\0' "$compact_sid" > "$tmp/proc/4242/cmdline" ;;
+        subagent) rm -f "${compact_tr%.jsonl}/subagents/agent-1.meta.json" ;;
+    esac
+    compact_doc="$original_doc"
+    rm -f "$HANDOVER_DIR/.context-defaults-off" "$compact_repo/untracked"
+    printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
+    request
+    case "$reason" in dirty|hidden-untracked) cp "$tmp/pushed-doc" "$compact_doc" ;; esac
+    compact_run
+    compact_sent && pass "$reason control sends exactly one instructed compact" || fail "$reason control did not send"
+    if [ "$reason" = hidden-untracked ]; then compact_git config --unset status.showUntrackedFiles; fi
+    compact_git commit -q --allow-empty -m "$reason"
+    compact_git update-ref refs/remotes/origin/main HEAD
+    compact_head="$(compact_git rev-parse HEAD)"
+done
+request
+compact_run
+compact_sent && pass "second sha in the same launch can send" || fail "second sha did not send"
+request
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "a restarted waker never retypes a claimed sha" || fail "restarted waker replayed"
+
+new_compact_head() {
+    compact_git commit -q --allow-empty -m "$1"
+    compact_git update-ref refs/remotes/origin/main HEAD
+    compact_head="$(compact_git rev-parse HEAD)"
+    printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
+    request
+}
+for failure in wide-runtime lock; do
+    new_compact_head "$failure"
+    case "$failure" in
+        wide-runtime)
+            chmod 755 "$compact_dir"
+            diagnostic='checkpoint runtime directory refused'
+            ;;
+        lock)
+            rm -f -- "$compact_dir/lock"
+            mkdir "$compact_dir/lock"
+            diagnostic='checkpoint lock failed'
+            ;;
+    esac
+    BUS_N=1 compact_run
+    [ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+        ! grep -qF "$SEND /compact " "$QLOG" &&
+        pass "$failure: ordinary mail wakes while compaction stays off" || fail "$failure: ordinary mail wake was lost"
+    grep -qF "$diagnostic" "$QLOG.err" &&
+        pass "$failure: the checkpoint refusal is logged" || fail "$failure: missing checkpoint diagnostic"
+    case "$failure" in
+        wide-runtime) chmod 700 "$compact_dir" ;;
+        lock) rmdir "$compact_dir/lock" ;;
+    esac
+    compact_run
+    compact_sent && pass "$failure control sends after correcting only the bad state" || fail "$failure control did not send"
+done
+
+new_compact_head spaced-doc
+original_doc="$compact_doc"
+compact_doc="$HANDOVER_DIR/HIMMEL-9-N77-with space.md"
+request
+compact_run
+compact_sent && grep -qF "$compact_doc" "$QLOG" &&
+    pass "spaced handover doc reaches the terminal" || fail "spaced handover doc did not reach the terminal"
+compact_doc="$original_doc"
+
+new_compact_head near-expiry
+request "$(( $(date +%s) - 3590 ))"
+compact_run
+compact_sent && pass "fresh request near expiry can send" || fail "near-expiry request did not send"
+request "$(( $(date +%s) - 3601 ))"
+printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+    pass "sent request wakes after the original request expires" || fail "sent request lost its post-boundary wake at original expiry"
+
+new_compact_head expired-sent
+compact_run
+compact_sent && pass "sent expiry control can dispatch" || fail "sent expiry control did not dispatch"
+printf '%s\n' "$(( $(date +%s) - 3601 ))" > "$compact_dir/claim.$compact_head/sent"
+printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && [ ! -e "$compact_dir/request.json" ] &&
+    pass "stale sent claim is no longer tracked" || fail "stale sent claim still triggers a wake"
+
+new_compact_head ambiguous
+QFAIL_COMPACT=1 compact_run
+[ "$RUN_RC" -eq 1 ] && [ "$(wc -l < "$QLOG")" -eq 1 ] && pass "failed send attempts only the line" || fail "failed send shape"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "failed send is not retried" || fail "failed send retried"
+
+for task in absent bash monitor; do
+    new_compact_head "$task"
+    case "$task" in
+        bash) printf '%s\n' '{"type":"user","toolUseResult":{"backgroundTaskId":"job1"}}' >> "$compact_tr" ;;
+        monitor) printf '%s\n' '{"type":"user","toolUseResult":{"taskId":"monitor1"}}' >> "$compact_tr" ;;
+    esac
+    compact_run
+    compact_sent && pass "$task background control permits compact" || fail "$task background control did not compact"
+    printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+    compact_run
+    if [ "$task" = absent ]; then
+        [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+            pass "after the boundary, absent task gets one fixed wake" || fail "missing post-boundary wake"
+    else
+        [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] &&
+            pass "after the boundary, live $task supplies its own wake" || fail "extra wake with live $task"
+    fi
+    compact_run
+    [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] &&
+        pass "$task wake decision survives a restart" || fail "$task wake decision replayed"
+done
+
+grep -vE '^[[:space:]]*(#|$)' "$REPO/scripts/ci/ci-trust-paths.txt" > "$tmp/trust-patterns"
+grep -Eq -f "$tmp/trust-patterns" <<< 'scripts/handover/bus-idle-waker.sh' &&
+    pass "the matcher covers the checkpoint typing sink" || fail "the checkpoint typing sink is outside the trust matcher"
 
 echo "bus-idle-waker: $failures failure(s)"
 exit "$failures"
