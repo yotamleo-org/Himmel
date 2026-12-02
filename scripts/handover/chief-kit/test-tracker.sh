@@ -2023,6 +2023,9 @@ qrender() {
     local out="$1"; shift
     python3 "$HERE/tracker.py" --version v9 --repo example-org/example-repo --mirror-dir "$qm" --priority-file "$W/q-plan.md" \
         --prs-file "$W/q-prs.json" --out "$out" "$@" >/dev/null 2>&1
+    local rc=$?
+    { [ "$rc" -eq 0 ] && [ -s "$out" ] && grep -qE '^[0-9a-f]{16}$' "$out.vfp"; } || fail "tracker.py did not render $out (rc=$rc)"
+    return "$rc"
 }
 qorder() {
     python3 -I -c 'import re, sys
@@ -2075,7 +2078,7 @@ r3 'a failed read' q3-rf.html 'read-failed'
 printf '# gh-stall GH-STALL main graphql next-dispatchable stall 2026-12-02T00:00:00Z\n' > "$W/stall.queue"
 qrender "$W/q3-p.html" --queue-file "$W/stall.queue"
 r3 'a paused read' q3-p.html 'paused'
-qvariant v8 's/^# queue-head\tv9\t/# queue-head\tv8\t/'
+qvariant v8 "s/^# queue-head${TAB}v9${TAB}/# queue-head${TAB}v8${TAB}/"
 qrender "$W/q3-v8.html" --queue-file "$W/v8.queue"
 r3 'another version' q3-v8.html 'queue is for v8'
 qvariant short "\$d"
@@ -2096,7 +2099,9 @@ not_contains 'R3: a head with N 0 is valid' "$(cat "$W/q3-z.html")" 'queue unava
 vfp0="$(qvfp base "$QF/expected.txt")"
 equals 'R4 control: the base render wrote a 16-hex .vfp' "$(printf '%s' "$vfp0" | grep -cE '^[0-9a-f]{16}$')" 1
 qvariant prio "s/${TAB}HIMMEL-104${TAB}Highest${TAB}/${TAB}HIMMEL-104${TAB}Low${TAB}/"
-qvariant swap "s/^# queue${TAB}1${TAB}HIMMEL-103/# queue${TAB}2${TAB}HIMMEL-103/; s/^# queue${TAB}2${TAB}HIMMEL-104/# queue${TAB}1${TAB}HIMMEL-104/"
+awk -F '\t' -v OFS='\t' 'NR == 2 { held = $0; next } NR == 3 { $2 = 1; print; split(held, f, "\t"); f[2] = 2; print f[1], f[2], f[3], f[4], f[5], f[6]; next } { print }' "$QF/expected.txt" > "$W/swap.queue"
+qrender "$W/q4-swap.html" --queue-file "$W/swap.queue"
+equals 'R4 control: the swapped queue is valid and runs in its new order' "$(qorder "$W/q4-swap.html" 'To Do' | cut -d, -f1-2)" "$KP-104,$KP-103"
 qvariant pline 's/pline=59e73a8a/pline=00000000/'
 qvariant title "s/${TAB}q highest\$/${TAB}q highest renamed/"
 for v in prio swap pline other; do

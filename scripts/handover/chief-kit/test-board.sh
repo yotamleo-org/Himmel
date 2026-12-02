@@ -281,6 +281,9 @@ run_queue() {
         BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
         GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_EPIC="$W/epic.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$2" ${3:+"$3"} 2>"$W/stderr.log"
+    local rc=$?
+    [ "$rc" -eq 0 ] || fail "board.mjs exited $rc rendering $1 into $2"
+    return "$rc"
 }
 qjs() {
     node -e 'const Q = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).queue; console.log(eval(process.argv[2]))' "$1" "$2" 2>&1

@@ -3067,7 +3067,7 @@ def print_queue():
         return
     qs = sorted((i for i in issues.values() if first_ver in i['ver'] and i['type'] not in ('Epic', 'Sub-task') and not done_key(i['key'])), key=ranked)
     named = os.environ.get('ND_OWNERS_SET') == '1' or bool(workers_from)
-    known = named and not owners_unknown and not pr_unknown
+    known = named and not (owners_unknown and not sourceless) and not pr_unknown
     doc = os.environ.get('ND_DOC', '')
     stem = re.sub(r'\.md$', '', os.path.basename(doc)) if doc else 'none'
     pline = hashlib.sha256(''.join(k + '\n' for k in prio_order).encode()).hexdigest()[:8] if prio_order else 'none'
