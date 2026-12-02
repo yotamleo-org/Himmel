@@ -16,9 +16,6 @@
 //        The key is read only from key-<account>.env beside the roster's ledger (one line, OPENAI_API_KEY=<key>,
 //        a regular file, mode 600, owned by the caller). OPENAI_API_KEY in the environment is never used.
 //        The key is never printed, logged, passed on a command line or written to a file.
-// Egress: before the key is read or credit reserved, the prompt, the system-prompt file and the working directory
-//        are checked against scripts/guardrails/egress-matrix.json as himmel-code inference, the only cell open
-//        to openai-api; a salus, luna or handover path refuses with exit 2.
 // The spend is bounded before the request: max_output_tokens is derived from the budget, the model's output
 //        price and an upper bound of the input size, so a call cannot cost more than --max-budget-usd.
 // Exit:  0 the response completed; 1 the call failed or the response was incomplete (cost settled where known);

@@ -187,7 +187,10 @@ for (const row of [
     mkdirSync(plain);
     const file = join(row.markedFile ? marked : plain, 'sys.txt');
     writeFileSync(file, 'be brief');
-    if (row.unreadable) chmodSync(file, 0o000);
+    if (row.unreadable) {
+      chmodSync(file, 0o000);
+      assert.throws(() => readFileSync(file), /EACCES/);
+    }
     const prompt = row.markedPrompt ? `summarise ${join(marked, 'invented-note.md')}` : 'say hello';
     const r = await f.run(['-p', prompt, ...args(['--append-system-prompt-file', file]).slice(2)],
       { cwd: row.markedCwd ? marked : plain });
