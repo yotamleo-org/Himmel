@@ -349,10 +349,7 @@
 #                               the marker clears on OK
 #                               and, while HANDOVER holds, the wake repeats (marked
 #                               `repeat`) every CHIEF_WAIT_BUDGET_REPEAT_MIN minutes
-#                               (default 30). It is the first check of every tick pass,
-#                               so no other wake exits a run before the budget is read;
-#                               a measured fill replaces the TICK line's fill=.
-#                               CHIEF_WAIT_BUDGET replaces the command, tests.
+#                               (default 30). CHIEF_WAIT_BUDGET replaces the command, tests.
 #   WAKE status-sweep <line>    with --doc <chief doc>: status-sweep.sh every 15 min
 #                               (WAIT_SWEEP_SEC), bounded at 60 s, woke only when it
 #                               moved a ticket or its failure signature is new.
