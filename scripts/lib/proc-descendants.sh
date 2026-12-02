@@ -17,7 +17,7 @@ proc_descendants_live() {
         [ -e "$f" ] || continue
         pid="${f%/stat}"; pid="${pid##*/}"
         case "$pid" in *[!0-9]*) continue ;; esac
-        if ! IFS= read -r line 2>/dev/null < "$f"; then # swallow-ok: a failed read is classified just below (entry gone: skipped, still there: rc 2)
+        if ! IFS= read -r line 2>/dev/null < "$f"; then
             [ -e "$f" ] || continue
             return 2
         fi
