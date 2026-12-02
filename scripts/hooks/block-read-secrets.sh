@@ -988,9 +988,8 @@ rs_jq_from_file_after() {
     while [ "$j" -lt "${#toks[@]}" ]; do
         t=${toks[j]//[\'\"\\]/}
         case "$t" in
-            *'$'* | *'`'* | *[*?[]* | *'{'* | --from-file*) return 0 ;;
-            --*) ;;
-            -*f*) return 0 ;;
+            '' | '~'* | -*f*) return 0 ;;
+            *[!A-Za-z0-9_./:@%+,=-]*) return 0 ;;
         esac
         j=$((j + 1))
     done
