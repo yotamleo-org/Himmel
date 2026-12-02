@@ -2394,15 +2394,21 @@ function sealedClosureSources(rows: Rows, scope: ClosureScope, rounds: LedgerRow
 async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): Promise<void> {
   const files = await closureFiles(specs, scope.key, true, scope.preimage);
   const rounds = rows.filter(r => r.row === "round");
+  const referenced = new Set(rounds.map(r => String(r.verdict_path)));
   const isReturn = (path: string) => CRITIC_NAME.test(basename(path)) || CRITIC_FILE.test(basename(path));
-  const kept = new Set(sealedClosureSources(rows, scope, rounds).filter(path => !isReturn(path)));
+  const kept = new Set(sealedClosureSources(rows, scope, rounds).filter(path => !isReturn(path) && !referenced.has(path)));
   for (const path of files) {
-    if (!isReturn(path) || !(await lstat(path)).isFile()) continue;
+    if ((!isReturn(path) && !referenced.has(path)) || !(await lstat(path)).isFile()) continue;
     const read = pinnedRead(path);
     if (!("bytes" in read)) continue;
     const sum = returnSha(read.bytes.toString("utf8"));
     const tracked = Object.hasOwn(scope.preimage, path);
-    if (rounds.some(r => r.return_sha === sum && (!tracked || r.verdict_path === path))) kept.add(path);
+    if (rounds.some(r => r.return_sha === sum && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
+  }
+  for (const row of rounds) {
+    const path = String(row.verdict_path);
+    if (!closureSourceDirs(specs).includes(dirname(path)) || keyOf(path) !== scope.key || Object.hasOwn(scope.preimage, path) || kept.has(path)) continue;
+    throw new Error(`closure-pack: ${path} does not match its ledger row (${row.critic} round ${row.round} epoch ${Number(row.epoch) || 0}, return sha ${row.return_sha}) and has no pre-image; chief ruling required`);
   }
   const originals = new Map<string, Uint8Array>();
   for (const [path, sum] of Object.entries(scope.preimage)) {
@@ -2491,6 +2497,7 @@ export async function closurePack(specs: string, key: string, kind: Kind, mode?:
       }
       const rows = await loadLedger(specs, key);
       const next = kindRound(rows, kind) + 1;
+      if (scope?.epoch !== undefined && scope.epoch !== epochNow(rows)) throw new Error(`closure-pack: live scope is for epoch ${scope.epoch}, not ${epochNow(rows)}`);
       if (scope && scope.round !== next) throw new Error(`closure-pack: live scope is for round ${scope.round}, not ${next}`);
       const round = closureRound(key, rows, kind);
       if (!scope) return buildClosurePack(specs, key, kind, rows, round);

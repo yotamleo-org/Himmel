@@ -4198,6 +4198,40 @@ test("K11676 a sealed round six from epoch zero does not protect epoch one's uns
   expect(existsSync(s2Scope(t))).toBe(false);
 });
 
+test("IB11676 restore refuses a damaged sealed return without a pre-image and keeps the scope", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const verdict = `${t.a}.critic-spec-r6.md`;
+  expect(JSON.parse(readFileSync(s2Scope(t), "utf8")).preimage[verdict]).toBeUndefined();
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  s2Append(verdict, 1);
+  const damaged = readFileSync(verdict, "utf8");
+  const result = await s2Pack(t, "--restore");
+  expect(existsSync(verdict)).toBe(true);
+  expect(readFileSync(verdict, "utf8")).toBe(damaged);
+  expect(result.code).not.toBe(0);
+  expect(result.err).toContain(verdict);
+  expect(result.err).toContain("spec round 6 epoch 0");
+  expect(existsSync(s2Scope(t))).toBe(true);
+});
+
+test("IB11676 pack refuses a stale scope when a reset reuses its round number", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const quote = "start this ticket over from scratch";
+  decide(t.specs, 906, `${CAP_KEY} operator: ${quote}\n`);
+  expect((await verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", quote, "--specs", t.specs)).err).toBe("");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const findings = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${t.a}.critic-r${n}-spec.md`, [t.a], verdictFor("SPEC", findings), ...findings)).err).toBe("");
+  }
+  expect(await status(t.specs)).toMatchObject({ epoch: 1, spec: 5 });
+  const result = await s2Pack(t);
+  expect(result.code).not.toBe(0);
+  expect(result.err).toContain("live scope is for epoch 0, not 1");
+  expect(result.err).toContain("--restore");
+});
+
 test("J11676 reprints a pack after the other critic writes its allowed return", async () => {
   const t = await roundTree(MAJOR, MAJOR);
   expect((await s2Pack(t, "--writer")).err).toBe("");
