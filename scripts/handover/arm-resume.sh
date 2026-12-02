@@ -1005,7 +1005,7 @@ if [ -n "$EFFORT" ]; then
     _arm_efforts="$(jq -r '.efforts | join(" ")' "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes/routing-table.json" 2>/dev/null)" || _arm_efforts=""  # swallow-ok: an unreadable table leaves no known level, so every --effort is refused below
     _arm_effort_ok=0
     for _arm_e in $_arm_efforts; do
-        [ "$_arm_e" = "$EFFORT" ] && _arm_effort_ok=1
+        if [ "$_arm_e" = "$EFFORT" ]; then _arm_effort_ok=1; fi
     done
     if [ "$_arm_effort_ok" -eq 0 ]; then
         echo "ERR arm-resume: --effort must be one of: ${_arm_efforts:-<scripts/lanes/routing-table.json unreadable>}" >&2
