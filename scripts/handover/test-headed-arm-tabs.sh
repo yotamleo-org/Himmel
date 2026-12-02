@@ -215,6 +215,11 @@ check "1f key off: first launch exit 0" "$rc1f" 0
 check "1g key off: second launch exit 0" "$rc1g" 0
 check "1h key off: one window per launch" "$(konsole_count "$d1f")" 2
 lacks "RED 12284 1h key off: no host window opens, even with the switch at 1" "$(cat "$d1f/konsole-record")" "tabtitle=HIMMEL-tabs-"
+d1o="$tmp/c1o"; mk_env "$d1o"
+mkdir -p "$d1o/conf"; printf 'worker_tabs=off\n' > "$d1o/conf/himmel.conf"
+arm "$d1o" PROJ-1O-N1-a HIMMEL_CONFIG_DIR="$d1o/conf" HIMMEL_CONSOLE_NAME=CHIEF-A; rc1o=$?
+check "1o key off in himmel.conf: launch exit 0" "$rc1o" 0
+check "1p key off in himmel.conf: qdbus never called" "$([ -e "$d1o/qdbus-record" ] && echo called || echo none)" none
 check "RED 12284 1i key off: qdbus never called" "$([ -e "$d1f/qdbus-record" ] && echo called || echo none)" none
 
 if [ "$HAVE_PROC" = 1 ]; then
@@ -227,6 +232,11 @@ check "RED 12284 1l default: two launches open exactly one window, the host" "$(
 contains "RED 12284 1m default: the second launch opens as a tab in the host" "$(cat "$d1j/log")" "for PROJ-1J-N2-b tab=/Sessions/"
 w1j="$(window_of "$d1j" PROJ-1J-N1-a)"
 check "RED 12284 1n default: the window is the chief's host, never a worker's own" "$(host_ok "${w1j:-0}" CHIEF-A)" host
+d1q="$tmp/c1q"; mk_env "$d1q"
+mkdir -p "$d1q/conf"; printf 'worker_tabs=on\n' > "$d1q/conf/himmel.conf.local"; printf 'worker_tabs=off\n' > "$d1q/conf/himmel.conf"
+arm "$d1q" PROJ-1Q-N1-a HIMMEL_CONFIG_DIR="$d1q/conf" HIMMEL_CONSOLE_NAME=CHIEF-A; rc1q=$?
+check "1q local key wins: launch exit 0" "$rc1q" 0
+contains "1r local key wins: a himmel.conf.local value other than off keeps tabs on over himmel.conf off" "$(cat "$d1q/log")" "for PROJ-1Q-N1-a tab=/Sessions/"
 
 # --- 2. tab mode: three launches under one chief land in ONE window, the chief's host.
 d2="$tmp/c2"; mk_env "$d2"
