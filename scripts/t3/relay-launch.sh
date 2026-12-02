@@ -13,8 +13,7 @@
 # rc 0 block printed; rc 2 usage or unreadable brief; rc 3 a relay is already live (its id is printed, no block);
 # rc 4 `thread list` failed, printed no JSON array, or could not be read, so "no live relay" is unproven and nothing is printed.
 # Env seams: T3_SEND_BIN (default $HOME/.t3/bin/t3), T3_SEND_PROJECT (default: this repo's root),
-# T3_RELAY_MODEL (default: the model of router rule W9, `route.mjs ask --kind relay --record`, one ledger row for the cost page: Haiku at low; the profile denies Agent
-# and Task, so the relay has no spawn tool).
+# T3_RELAY_MODEL (default: router rule W9).
 # Platform: POSIX bash 3.2+, jq, node.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
