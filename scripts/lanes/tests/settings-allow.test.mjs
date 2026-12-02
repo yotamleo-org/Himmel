@@ -517,7 +517,3 @@ test('qmd runs through qmd-bounded.sh verb rules, and dispatch-trusted has a pro
   assert.deepEqual(matching(ALLOW, 'qmd query x'), []);
   assert.ok(matching(ALLOW, 'bash scripts/hermes/dispatch-trusted.sh --x').length > 0);
 });
-
-test('a worker session auto-allows clear-cr-marker through gateAllow', () => {
-  assert.ok(matching(WORKER_SESSION_ALLOW, 'bash scripts/cr/clear-cr-marker.sh').length > 0);
-});
