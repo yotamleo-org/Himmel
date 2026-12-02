@@ -1781,6 +1781,37 @@ assert_rc "7956 nonreader input redirect still denies" 2 "$(run_case "$(j_bash '
 assert_rc "7956 nonreader then reader still denies" 2 "$(run_case "$(j_bash 'rtk proxy grep version *.md; cat .env')")"
 rm -rf "$mirror_dir"
 
+tq_dir=$(mktemp -d "${TMPDIR:-/tmp}/secrets-tq.XXXXXX") || exit 1
+tq_dir=$(cd "$tq_dir" && pwd -P) || exit 1
+mkdir -p "$tq_dir/shim/hooks" "$tq_dir/shim/guardrails" "$tq_dir/m" || exit 1
+sed 's/^rs_tokens() {/_tq_rs_tokens() {/' "$HOOK" > "$tq_dir/shim/hooks/block-read-secrets.sh" || exit 1
+ln -s "${HOOK%/*}/lib" "$tq_dir/shim/hooks/lib" || exit 1
+ln -s "${HOOK%/*}/../lib" "$tq_dir/shim/lib" || exit 1
+ln -s "${HOOK%/*}/../harnesses" "$tq_dir/shim/harnesses" || exit 1
+cp "${HOOK%/*}/../guardrails/lib.sh" "$tq_dir/shim/guardrails/lib.sh" || exit 1
+printf "\nrs_tokens() { _tq_rs_tokens \"\$@\"; echo \"\${#RS_TQ[@]}\" >> %q/count; }\n" "$tq_dir" >> "$tq_dir/shim/guardrails/lib.sh" || exit 1
+tq_i=0
+tq_c=()
+for tq_n in 40 80; do
+    while [ "$tq_i" -lt "$tq_n" ]; do
+        : > "$tq_dir/m/HIMMEL-$tq_i.md" || exit 1
+        tq_i=$((tq_i + 1))
+    done
+    : > "$tq_dir/count" || exit 1
+    tq_rc=0
+    (cd "$tq_dir/m" && printf '%s' "$mirror_input" | bash "$tq_dir/shim/hooks/block-read-secrets.sh" >/dev/null 2>"$tq_dir/err") || tq_rc=$?
+    assert_rc "12250 mirror query over $tq_n names allows through the counting shim" 0 "$tq_rc"
+    if [ "$tq_rc" != 0 ]; then cat "$tq_dir/err"; fi
+    tq_c+=("$(awk '{ s += $1 } END { print s + 0 }' "$tq_dir/count")")
+done
+echo "     12250 mirror query: token-quote entries=${tq_c[0]} over 40 names, ${tq_c[1]} over 80"
+if [ "${tq_c[0]:-0}" -gt 0 ] && [ $(( tq_c[1] - tq_c[0] )) -lt 40 ]; then
+    echo "PASS 12250 token-quote array does not grow per glob match (40 more names, $((tq_c[1] - tq_c[0])) more entries)"
+else
+    echo "FAIL 12250 token-quote array grows per glob match (entries ${tq_c[0]} over 40 names, ${tq_c[1]} over 80; bound: fewer than 40 more)"; FAILED=$((FAILED + 1))
+fi
+rm -rf "$tq_dir"
+
 # A READER over a 10,000-name glob. Every match is an existing
 # file, and each one used to cost a path canonicalisation fork (about 1.4 ms),
 # so three mirror shapes ran past the 15 s member window. Synthetic names; the

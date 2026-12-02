@@ -957,8 +957,8 @@ rs_tokens() {
         tqv=$tq
         [ "$off" = 0 ] || tqv=''
         if { [ "$off" = 0 ] && [ -n "$tq" ]; } || [ "$glob" = 0 ]; then
+            [ -z "$tqv" ] || RS_TQ[${#RS_TOKS[@]}]=$tqv
             RS_TOKS+=("$raw")
-            RS_TQ+=("$tqv")
         else
             # a word whose LAST char opens a quote it never
             # closes is the tail of a `-c` body the clause split cut off
@@ -976,7 +976,6 @@ rs_tokens() {
             g=($raw)
             set -f
             RS_TOKS+=("${g[@]}")
-            for c in "${g[@]}"; do RS_TQ+=(''); done
         fi
     done
     set +f
@@ -1785,14 +1784,14 @@ scan_clause() {
     local body="" bodyq=""  # the body's text, and its outer quote char (' or ")
     local tok dtok this_at_pos0 t ti=0 rest_lt=0 ipc ipdd=0
     local find_cmd=0 find_in=0 find_body="" fi_k
-    local jq_prog=0 jq_skip=0
+    local jq_prog=0 jq_skip=0 tq_k
     local -a toks tqs find_bodies
     if [ "$depth" -gt "$SCAN_MAX_DEPTH" ]; then block=1; return 0; fi
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then g4_clause "$clause"; fi
     rs_tokens "$clause"
     [ "${#RS_TOKS[@]}" -gt 0 ] || return 0
     toks=("${RS_TOKS[@]}")  # copy: a recursive call reassigns RS_TOKS
-    tqs=("${RS_TQ[@]+"${RS_TQ[@]}"}")
+    for tq_k in ${RS_TQ[@]+"${!RS_TQ[@]}"}; do tqs[tq_k]=${RS_TQ[tq_k]}; done
     for tok in "${toks[@]}"; do
         # bash's default $IFS (space/tab/newline) does
         # NOT include CR (0x0D), so a CR glued onto this token —
