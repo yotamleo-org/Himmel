@@ -1268,7 +1268,7 @@ if [ -r /proc/self/environ ]; then
   check "BO3 no --brake-off: the brake stub really ran" "$([ -e "$bo_d/bank-ran" ] && echo yes)" yes
   check "BO3 no --brake-off: headed-arm.sh never ran" "$(bo_file target)" ""
   bo_launch bo2 "$BO_REC" -- --brake-off
-  check "BO2 the daemon's launch with --brake-off exits 0" "$bo_rc" 0
+  check "BO2 the go-code launch with --brake-off exits 0" "$bo_rc" 0
   check "BO2 the preflight call sees CADENCE_USAGE_BURST_CAP=off and no Claude Code marker" "$(bo_file rec)" "$(printf '%s\n' cap=off marker=no)"
   contains "BO2 headed-arm.sh sees HEADED_ARM_BRAKE_OFF=1" "$(bo_file target)" "brake=1"
   contains "BO2 headed-arm.sh never sees the off value" "$(bo_file target)" "cap=<unset>"

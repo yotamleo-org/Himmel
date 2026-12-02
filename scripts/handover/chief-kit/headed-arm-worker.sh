@@ -416,7 +416,7 @@ usage() {
     echo "  --rewrite-chief: a brief that names another chief than --chief / HIMMEL_CONSOLE_NAME is refused; with this flag an unrun brief's chief name and RETASK nonce are rewritten in place to the launching chief instead" >&2
     echo "  --code-mode: opt this one worker into Claude Code's experimental Code Mode (CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 for its claude only); a plain native --profile worker only, and it runs without Remote Control, which Code Mode cannot share a session with" >&2
     echo "  --context-guard: the worker context guard (default none = off, except a Sonnet launch on a profile that sets one: worker-impl hands off, worker-eval compacts); see docs/internals/worker-context-guard.md" >&2
-    echo "  --brake-off: the bypass daemon's go-code lift of the hourly spending brake for this one launch; a headed, native-lane --profile worker-impl launch from an environment with no Claude Code marker only" >&2
+    echo "  --brake-off: the go-code lift of the hourly spending brake for this one launch, from the bypass queue; a headed, native-lane --profile worker-impl launch from an environment with no Claude Code marker only" >&2
 }
 
 # _worker_line_has NAME - true when HEADED_ARM_LAUNCHER_ENV_LINES already carries a NAME= line.
@@ -672,7 +672,7 @@ if [ "$BRAKE_OFF" -eq 1 ]; then
     elif _csg_has_marker "/proc/$$/environ"; then _bo_why='the launching environment carries a Claude Code marker'
     fi
     if [ -n "$_bo_why" ]; then
-        echo "headed-arm-worker: brake-off refused: $_bo_why (the hourly-brake lift is the bypass daemon's headed, native-lane --profile worker-impl launch only)" >&2
+        echo "headed-arm-worker: brake-off refused: $_bo_why (the hourly-brake lift is for the bypass queue's headed, native-lane --profile worker-impl launch only)" >&2
         _launch_refusal_note brake-off "brake-off refused: $_bo_why"
         exit 2
     fi
