@@ -1,7 +1,7 @@
 # MCP server and client inventory
 
 Repository snapshot: 2026-10-07, slice 1 of the v2 migration; the tasks and
-elicitation section was added 2026-10-24. The migration target is
+elicitation section was added 2026-10-24. The v2 migration target was
 protocol revision **2025-11-25** and the split TypeScript SDK at exact stable
 **2.4.0**. The parent ticket's alpha warning is stale: the npm registry lists
 stable 2.0.0 through 2.4.0. Protocol revision and SDK major are independent;
@@ -91,8 +91,10 @@ How the TypeScript SDK 2.4.0 decides, read in `@modelcontextprotocol/core` and
   `2025-03-26`, `2024-11-05`, `2024-10-07`: no 2026-07-28.
 - `Server._oninitialize` answers only from the pre-2026-07-28 part of that list:
   the client's revision if listed, else the first listed, `2025-11-25`.
-- Only the HTTP entry `createMcpHandler` (and `serveStdio`) adds 2026-07-28. A
-  server wired as `connect(new StdioServerTransport())` never serves it.
+- Only the SDK entries `createMcpHandler` (HTTP) and `serveStdio` add
+  2026-07-28. A server wired as `connect(new StdioServerTransport())` with the
+  default list never serves it; no first-party server passes its own
+  `supportedProtocolVersions`.
 
 | Server | Channel | SDK and entry | Negotiated revision | Source read |
 |---|---|---|---|---|
@@ -133,8 +135,9 @@ reaching the session. The page also names `MCP_PROTOCOL_NEGOTIATION=legacy`,
 which keeps every server, not only the channel, on the earlier handshake.
 
 Not verified: no live session was read, so the revisions above come from code;
-the fetch tool gave no timestamp, the date is the session date; the middle of
-the vendor page was read as a summary only.
+whether this station's sessions run the v2 runtime was not checked; the fetch
+tool gave no timestamp, the date is the session date; the middle of the vendor
+page was read as a summary only.
 
 ## Tasks and elicitation (protocol 2026-07-28)
 
