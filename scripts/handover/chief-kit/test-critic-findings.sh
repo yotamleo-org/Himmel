@@ -638,6 +638,49 @@ t_seal_refuses_forged_notice() {
   check "and leaves the verdict untouched" test "$(sha "$v")" = "$vb"
 }
 
+read_row() {
+  local want=$1 tpl=$2 v out rc before inv line h
+  newsealroot "read-$3"; v=$(vpath spec 1); mkret spec 1 0; h=$(sha "$SPEC")
+  line=${tpl//@SHA@/$h}; line=${line//@SPEC@/$SPEC}; line=${line//@UPSHA@/$(printf '%s' "$h" | tr a-f A-F)}; line=${line//@SHORT@/${h%?}}
+  { printf '%s\n' "$line"; cat "$v"; } > "$v.new" && mv "$v.new" "$v" || return 1
+  [ "$(head -n 1 "$v")" = "$line" ] || return 1
+  before=$(sha "$v"); inv=$(inventory "$R")
+  out=$(bash "$SEALSH" "$v" "$SPEC" "$h" 2>&1); rc=$?
+  if [ "$want" = seal ]; then
+    [ "$rc" = 0 ] && [ "$(grep -c '^CONTENT-SHA256 ' "$v")" = 1 ] || return 1
+  else
+    [ "$rc" = 1 ] || return 1
+    case "$out" in *"malformed READ line"*"'$line'"*) ;; *) return 1 ;; esac
+    case "$out" in *"$v:1:"*) ;; *) return 1 ;; esac
+    [ "$(sha "$v")" = "$before" ] || return 1
+    [ "$(inventory "$R")" = "$inv" ] || return 1
+  fi
+}
+t_seal_refuses_malformed_read() {
+  check "control: a sha-first READ quote with one space seals" read_row seal 'READ @SHA@ @SPEC@' a
+  check "control: a sha-first READ-SHA256 quote with two spaces seals" read_row seal 'READ-SHA256 @SHA@  @SPEC@' b
+  check "control: a path-first READ quote seals" read_row seal 'READ @SPEC@ @SHA@' c
+  check "control: READY, README and READ: are prose and seal" read_row seal 'READY to seal. README: READ: all of it' d
+  check "a READ-SHA512 line is refused naming the line, with no seal written" read_row refuse 'READ-SHA512 @SHA@ @SPEC@' e
+  check "a sha one digit short is refused" read_row refuse 'READ @SHORT@ @SPEC@' f
+  check "an uppercase sha is refused" read_row refuse 'READ @UPSHA@ @SPEC@' g
+  check "a path-first quote with a relative path is refused" read_row refuse 'READ specs/design/subject.md @SHA@' h
+  check "three spaces after the sha are refused" read_row refuse 'READ @SHA@   @SPEC@' i
+  check "a bare READ is refused" read_row refuse 'READ' j
+  check "a READ with an absolute path and no sha is refused" read_row refuse 'READ @SPEC@' k
+  check "a truncated sha is refused" read_row refuse 'READ abc1234 /p' p
+  check "a relative path then a sha is refused even with a word first" read_row refuse 'READ the file docs/spec.md @SHA@' q
+  check "a relative path then an uppercase sha is refused" read_row refuse 'READ notes/spec.md @UPSHA@' r
+  check "a relative path then a non-breaking space then a sha is refused" read_row refuse 'READ the file docs/spec.md'$'\xc2\xa0''@SHA@' s
+  check "a hex-first quote with a non-breaking space in the path is refused" read_row refuse 'READ @SHA@ /pa'$'\xc2\xa0''th' t
+  check "a slash-first quote with a non-breaking space before the sha is refused" read_row refuse 'READ /x'$'\xc2\xa0''@SHA@' u
+  check "a hex-first quote with a U+2028 in the path is refused" read_row refuse 'READ @SHA@ /pa'$'\xe2\x80\xa8''th' v
+  check "control: the prose line READ the input once before choosing the fix. seals" read_row seal 'READ the input once before choosing the fix.' o
+  check "control: a path-first quote whose path is a slash then a space seals" read_row seal 'READ / x @SHA@' l
+  check "a sha-first quote ending in a carriage return is refused" read_row refuse 'READ @SHA@ @SPEC@'$'\r' m
+  check "a non-breaking space after READ is refused" read_row refuse 'READ'$'\xc2\xa0''@SHA@ @SPEC@' n
+}
+
 t_rebuild_archives_old_index() {
   newroot rb; mkret spec 1 1; local v i old new; v=$(vpath spec 1); i=$(idx spec 1)
   norm spec 1 --rebuild-stale; refused 3 missing "--rebuild-stale without an existing index refuses"
@@ -714,7 +757,7 @@ print(r.returncode, r.stdout)
   check "and wrote no output" test ! -e "$R/held.bundle.json"
 }
 
-TESTS="charters_bytes_unchanged prompt_metadata_contract format_file_example_normalizes structured_index_count clean_requires_complete_index empty_previous_bundle legacy_missing_not_zero legacy_return_refused_exit3 canonical_filename_kind_round canonical_verdict_names_shared noncanonical_location_refused every_declared_prior_bound private_previous_original_root index_symlink_or_escape_refused intake_exit_json original_verdict_immutable idempotent_output_no_overwrite forged_empty_index_refused seal_after_index_stale_then_renormalize seal_refuses_forged_notice rebuild_archives_old_index current_hash_conflict_refused rebuild_race_refused concurrent_rebuild_no_lost_update"
+TESTS="charters_bytes_unchanged prompt_metadata_contract format_file_example_normalizes structured_index_count clean_requires_complete_index empty_previous_bundle legacy_missing_not_zero legacy_return_refused_exit3 canonical_filename_kind_round canonical_verdict_names_shared noncanonical_location_refused every_declared_prior_bound private_previous_original_root index_symlink_or_escape_refused intake_exit_json original_verdict_immutable idempotent_output_no_overwrite forged_empty_index_refused seal_after_index_stale_then_renormalize seal_refuses_forged_notice seal_refuses_malformed_read rebuild_archives_old_index current_hash_conflict_refused rebuild_race_refused concurrent_rebuild_no_lost_update"
 ONLY="${1:-}"
 if [ -n "$ONLY" ] && ! case " $TESTS " in *" $ONLY "*) true ;; *) false ;; esac; then
   echo "FATAL: unknown test name: $ONLY"; exit 2
