@@ -1,6 +1,6 @@
 ---
 name: luna-upgrade-all
-description: Discover and upgrade many luna-second-brain vaults to the current himmel template — dry-run first, per-vault confirm.
+description: Upgrade many luna-second-brain vaults to the current himmel template, dry-run first, per-vault confirm. Use when several vaults need the update.
 argument-hint: "[--roots <dir[,dir]>] [--registry <path>] [--template-dir <path>] [--porcelain]"
 ---
 

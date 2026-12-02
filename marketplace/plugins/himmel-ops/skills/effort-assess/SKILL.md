@@ -1,6 +1,6 @@
 ---
 name: effort-assess
-description: Estimate ticket or version effort.
+description: Estimate a ticket's or version's effort as a log-normal record. Use when sizing a ticket at dispatch or checking a version fits.
 ---
 
 # effort-assess — an estimate says how sure it is

@@ -1,6 +1,6 @@
 ---
 name: gh-pr-create
-description: Open/create a GitHub PR ("open a PR", "create a pull request"). Not GitHub/Jira issue creation.
+description: Open a GitHub pull request. Use when asked to "open a PR" or "create a pull request". Not GitHub or Jira issue creation.
 ---
 
 # gh-pr-create
