@@ -7,6 +7,7 @@ RL="$HERE/relay-launch.sh"
 T="$(mktemp -d "${TMPDIR:-/tmp}/relay-launch-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 export HIMMEL_ROUTE_LEDGER="$T/route-ledger.jsonl"
+export CODEX_USAGE_CACHE="$T/codex-bank.json"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
