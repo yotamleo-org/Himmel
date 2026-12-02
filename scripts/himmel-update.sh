@@ -1240,6 +1240,17 @@ EOF
         fi
     fi
 
+    local backfill_cadence="$ROOT/scripts/luna/backfill-cadence.sh" bcout
+    if [ -f "$backfill_cadence" ]; then
+        if [ "$mode" = "check" ]; then
+            echo "    would run: bash scripts/luna/backfill-cadence.sh arm --auto"
+        elif bcout="$(bash "$backfill_cadence" arm --auto 2>&1)"; then
+            echo "    luna backfill cadence: ${bcout##*$'\n'}"
+        else
+            _drift_add "luna backfill cadence could not be armed" "bash scripts/luna/backfill-cadence.sh arm"
+        fi
+    fi
+
     if [ -z "$DRIFT_LINES" ]; then
         echo "    no unconverged drift."
         return 0

@@ -130,7 +130,9 @@ fi
 
 PROJECTS_DIR="$_HOME/.claude/projects"
 CODEX_SESSIONS_DIR="${CODEX_HOME:-$_HOME/.codex}/sessions"
+CODEX_ARCHIVED_DIR="${CODEX_HOME:-$_HOME/.codex}/archived_sessions"
 ANTIGRAVITY_DIR="${T3CODE_HOME:-$_HOME/.t3}/userdata/providers/antigravity"
+T3_DB="${T3CODE_HOME:-$_HOME/.t3}/userdata/statev2.sqlite"
 ANTIGRAVITY_PROFILES_JSON="$SCRIPT_DIR/../t3/antigravity-profiles.json"
 HERMES_DIR="$_HOME/.hermes"
 STATE_FILE="$_HOME/.claude/luna-backfill-state.json"
@@ -177,6 +179,7 @@ while [ $# -gt 0 ]; do
         --codex-sessions-dir)
             shift
             case "${1:-}" in "") printf 'backfill: --codex-sessions-dir needs a value\n' >&2; exit 1 ;; *) CODEX_SESSIONS_DIR="$1" ;; esac
+            CODEX_ARCHIVED_DIR=""
             shift ;;
         --antigravity-dir)
             shift
@@ -310,6 +313,9 @@ if [ "$SRC_CLAUDE" = "true" ] || [ "$REHEAL" = "true" ] || [ "$RECRYSTALLIZE" = 
 fi
 if [ "$SRC_CODEX" = "true" ]; then
     CODEX_SESSIONS_DIR="$(_resolve_abs_preserve_link "$CODEX_SESSIONS_DIR")" || exit 1
+    if [ -n "$CODEX_ARCHIVED_DIR" ]; then
+        CODEX_ARCHIVED_DIR="$(_resolve_abs_preserve_link "$CODEX_ARCHIVED_DIR")" || exit 1
+    fi
 fi
 if [ "$SRC_ANTIGRAVITY" = "true" ]; then
     ANTIGRAVITY_DIR="$(_resolve_abs_preserve_link "$ANTIGRAVITY_DIR")" || exit 1
@@ -432,15 +438,16 @@ EOF
 }
 
 _collect_codex_paths() {
-    [ -e "$CODEX_SESSIONS_DIR" ] || return 0
-    if [ -L "$CODEX_SESSIONS_DIR" ] || [ ! -d "$CODEX_SESSIONS_DIR" ] || [ ! -r "$CODEX_SESSIONS_DIR" ] || [ ! -x "$CODEX_SESSIONS_DIR" ]; then
-        printf 'backfill: ERROR: unreadable or invalid codex sessions dir: %s\n' "$CODEX_SESSIONS_DIR" >&2
+    local dir="$1"
+    [ -n "$dir" ] && [ -e "$dir" ] || return 0
+    if [ -L "$dir" ] || [ ! -d "$dir" ] || [ ! -r "$dir" ] || [ ! -x "$dir" ]; then
+        printf 'backfill: ERROR: unreadable or invalid codex sessions dir: %s\n' "$dir" >&2
         return 1
     fi
     local tmp_raw="$TMP_VAULTSETS_DIR/codex-raw.nul"
-    if ! find "$CODEX_SESSIONS_DIR" -type f -name 'rollout-*.jsonl' -print0 > "$tmp_raw"; then
+    if ! find "$dir" -type f \( -name 'rollout-*.jsonl' -o -name 'rollout-*.jsonl.zst' \) -print0 > "$tmp_raw"; then
         rm -f "$tmp_raw" 2>/dev/null || true
-        printf 'backfill: ERROR: failed scanning codex sessions dir: %s\n' "$CODEX_SESSIONS_DIR" >&2
+        printf 'backfill: ERROR: failed scanning codex sessions dir: %s\n' "$dir" >&2
         return 1
     fi
     if [ -s "$tmp_raw" ]; then
@@ -514,7 +521,8 @@ _collect_all_entries() {
         _collect_jsonl_paths || return 1
     fi
     if [ "$SRC_CODEX" = "true" ]; then
-        _collect_codex_paths || return 1
+        _collect_codex_paths "$CODEX_SESSIONS_DIR" || return 1
+        _collect_codex_paths "$CODEX_ARCHIVED_DIR" || return 1
     fi
     if [ "$SRC_ANTIGRAVITY" = "true" ]; then
         _collect_antigravity_paths || return 1
@@ -819,6 +827,13 @@ ${phex}:"*) ;;
     return 0
 }
 
+_agy_t3_folders() {
+    local jl="$1" session_id="$2" pdir
+    pdir="${jl%%/antigravity-acp/brain/*}"
+    [ -f "$T3_DB" ] && [ ! -L "$T3_DB" ] || return 1
+    python3 -I "$SCRIPT_DIR/t3-session-folders.py" "$T3_DB" "$(basename "$pdir")" "$session_id"
+}
+
 _canon_dir() {
     local p="$1" target="$1"
     [ -n "$p" ] || return 0
@@ -1027,7 +1042,7 @@ _extract_session_meta() {
             if [ "$META_SESSION_ID" = "__BAD_SESSION_ID__" ]; then
                 META_SESSION_ID=""
             else
-                [ -n "$META_SESSION_ID" ] || META_SESSION_ID="$(basename "$orig_jl" .jsonl)"
+                [ -n "$META_SESSION_ID" ] || META_SESSION_ID="$(basename "${orig_jl%.zst}" .jsonl)"
                 case "$META_SESSION_ID" in
                     *$'\n'*|*$'\r'*) META_SESSION_ID="" ;;
                 esac
@@ -1228,7 +1243,10 @@ _process_one() {
 
     case "$harness" in
         claude)      root_dir="$PROJECTS_DIR" ;;
-        codex)       root_dir="$CODEX_SESSIONS_DIR" ;;
+        codex)
+            root_dir="$CODEX_SESSIONS_DIR"
+            case "$jl" in "$CODEX_ARCHIVED_DIR"/*) [ -z "$CODEX_ARCHIVED_DIR" ] || root_dir="$CODEX_ARCHIVED_DIR" ;; esac
+            ;;
         antigravity) root_dir="$ANTIGRAVITY_DIR" ;;
     esac
 
@@ -1267,12 +1285,30 @@ print(f"{st.st_dev}:{st.st_ino}")' "$jl_dir" 2>/dev/null)" || {
         exit 1
     fi
 
+    if [ "$harness" = "codex" ] && [[ "$jl" = *.jsonl.zst ]]; then
+        if ! command -v zstd >/dev/null 2>&1; then
+            printf 'backfill: zstd is required for compressed Codex archives\n' >&2
+            exit 1
+        fi
+        if ! zstd -q -d -c -- "$snap" > "$snap.decoded"; then
+            rm -f "$snap" "$snap.decoded"
+            _bump_counter "$harness" scope 1
+            return 0
+        fi
+        mv -f "$snap.decoded" "$snap" || exit 1
+    fi
+
     _extract_session_meta "$harness" "$jl" "$snap"
     local session_id="$META_SESSION_ID"
     if [ -z "$session_id" ]; then
         rm -f "$snap" 2>/dev/null || true
         _bump_counter "$harness" scope 1
         return 0
+    fi
+
+    if [ "$harness" = "antigravity" ] && [ -z "$META_ALL_CWDS" ]; then
+        META_ALL_CWDS="$(_agy_t3_folders "$jl" "$session_id")" || META_ALL_CWDS=""
+        META_PRIMARY_CWD="$(printf '%s\n' "$META_ALL_CWDS" | head -n1)"
     fi
 
     if [ -n "$META_ALL_PROFILES" ]; then

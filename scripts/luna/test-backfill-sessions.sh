@@ -75,7 +75,8 @@ assert_not_contains() {
     fi
 }
 
-TMP_ROOT="$(mktemp -d)"
+. "$SCRIPT_DIR/../lib/himmel-tmp.sh"
+TMP_ROOT="$(himmel_tmp_mkdir backfill-sessions-test)" || exit 1
 
 # The crystallizer's default backend is the subscription, behind a bank preflight;
 # keep the suite hermetic with a PROCEED stub (case 12c swaps in a SKIP stub).
@@ -2618,6 +2619,116 @@ if [ "$rc42" -eq 1 ] && left42="$(ls -A "$scratch42")" && [ -z "$left42" ]; then
     pass "scratch cleanup: TMPDIR is empty after a refused scan"
 else
     fail "scratch cleanup: refused scan exited $rc42 or left entries in TMPDIR" "$out42"
+fi
+
+echo ""
+echo "Case 43: T3 native transcripts, profile-scoped folder recovery and archived Codex"
+SB="$TMP_ROOT/case43"
+H43="$SB/home"; V43="$SB/vault"; R43="$SB/repo"; W43="$SB/worktree"
+T43="$H43/.t3"; A43="$T43/userdata/providers/antigravity"
+mkdir -p "$H43" "$V43" "$R43/.claude" "$W43/.claude" "$T43/userdata" "$SB/salus"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$V43" > "$R43/.claude/end-session-wiki.json"
+cp "$R43/.claude/end-session-wiki.json" "$W43/.claude/end-session-wiki.json"
+setup_projects_dir "$H43/.claude/projects" "$R43" "$V43"
+write_codex_rollout "$H43/.codex/sessions/2026/06/20/rollout-active.jsonl" "t3-codex-active" "$R43" "T3 active Codex fixture."
+write_codex_rollout "$H43/.codex/archived_sessions/rollout-archived.jsonl" "t3-codex-archived" "$R43" "T3 archived Codex fixture."
+expected_codex43=2
+if command -v zstd >/dev/null 2>&1; then
+    write_codex_rollout "$SB/rollout-compressed.jsonl" "t3-codex-compressed" "$R43" "T3 compressed Codex fixture."
+    zstd -q "$SB/rollout-compressed.jsonl" -o "$H43/.codex/archived_sessions/rollout-compressed.jsonl.zst" || exit 1
+    write_codex_rollout "$SB/rollout-restricted.jsonl" "t3-codex-restricted" "$SB/salus" "T3 restricted compressed fixture."
+    zstd -q "$SB/rollout-restricted.jsonl" -o "$H43/.codex/archived_sessions/rollout-restricted.jsonl.zst" || exit 1
+    expected_codex43=3
+fi
+for spec in 'antigravity:bare' 'antigravity_design:design' 'antigravity:restricted' 'antigravity:wrong-profile'; do
+    profile="${spec%%:*}"; sid="${spec#*:}"
+    write_agy_transcript "$A43/$(_sha256_str "$profile")/antigravity-acp/brain/$sid/.system_generated/logs/transcript_full.jsonl" "__OMIT__" "T3 fixture $sid."
+done
+python3 - "$T43/userdata/statev2.sqlite" "$R43" "$W43" "$SB/salus" <<'PY'
+import json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.executescript("""
+CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT);
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (thread_id TEXT, driver TEXT, provider_instance_id TEXT, payload_json TEXT);
+""")
+db.execute("INSERT INTO projection_projects VALUES (?,?)", ("project", sys.argv[2]))
+for sid, profile, worktree in [
+    ("bare", "antigravity", None),
+    ("design", "antigravity_design", sys.argv[3]),
+    ("restricted", "antigravity", sys.argv[4]),
+    ("wrong-profile", "antigravity_design", None),
+]:
+    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?)",
+               (sid, "project", json.dumps({"worktreePath": worktree})))
+    db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?)",
+               (sid, "antigravity", profile, json.dumps({"nativeThreadRef": {"nativeId": sid}})))
+db.commit()
+PY
+out43=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$H43" CODEX_HOME="$H43/.codex" T3CODE_HOME="$T43" bash "$BACKFILL" \
+    --source all --all --state-file "$SB/state" --vault-registry /dev/null --luna-vault-path "$V43" 2>&1)
+assert_contains "t3: Claude provider transcript imported" "backfill[claude]: new=1" "$out43"
+assert_contains "t3: active and archived Codex imported" "backfill[codex]: new=$expected_codex43" "$out43"
+assert_contains "t3: both Antigravity profiles imported" "backfill[antigravity]: new=2" "$out43"
+assert_contains "t3: restricted and wrong-profile conversations refused" "backfill[antigravity]: new=2 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=2" "$out43"
+notes43="$(cat "$V43"/sessions/*/*/*.md 2>/dev/null || true)"
+assert_contains "t3: bare conversation recovered" "session_id: bare" "$notes43"
+assert_contains "t3: design conversation recovered" "session_id: design" "$notes43"
+assert_contains "t3: design worktree retained" "worktree: $W43" "$notes43"
+assert_contains "t3: archived Codex recovered" "session_id: t3-codex-archived" "$notes43"
+if [ "$expected_codex43" -eq 3 ]; then
+    assert_contains "t3: compressed archive recovered" "session_id: t3-codex-compressed" "$notes43"
+    assert_contains "t3: compressed archive still checks scope" "backfill[codex]: new=3 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out43"
+    assert_not_contains "t3: restricted compressed content not written" "T3 restricted compressed fixture." "$notes43"
+fi
+assert_not_contains "t3: restricted conversation not written" "T3 fixture restricted." "$notes43"
+assert_not_contains "t3: mismatched profile not written" "T3 fixture wrong-profile." "$notes43"
+
+echo ""
+echo "Case 44: hourly user scheduler, durable opt-out"
+SB="$TMP_ROOT/case44"
+H44="$SB/home"; V44="$H44/Documents/luna"; B44="$SB/bin"
+mkdir -p "$B44" "$V44/.obsidian"
+for tool in systemctl launchctl; do
+    cat > "$B44/$tool" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$SCHED_CALLS"
+SH
+done
+cat > "$B44/uname" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$SCHED_OS"
+SH
+chmod +x "$B44/"*
+cadence44() {
+    env HOME="$H44" XDG_CONFIG_HOME="$H44/.config" PATH="$B44:$PATH" SCHED_OS="$1" SCHED_CALLS="$SB/calls" \
+        HIMMEL_TEST_FIXTURE=1 bash "$SCRIPT_DIR/backfill-cadence.sh" "${@:2}"
+}
+out44=$(cadence44 Linux arm --auto 2>&1)
+unit44="$H44/.config/systemd/user/himmel-luna-backfill"
+assert_contains "timer: hourly interval" "OnCalendar=hourly" "$(cat "$unit44.timer" 2>/dev/null)"
+assert_contains "timer: enabled without starting service directly" "enable --now himmel-luna-backfill.timer" "$(cat "$SB/calls" 2>/dev/null)"
+assert_contains "timer: runner imports all harnesses and projects" "--source all --all" "$(cat "$H44/.claude/luna-backfill-cadence/run.sh" 2>/dev/null)"
+cadence44 Linux disarm >/dev/null 2>&1
+cadence44 Linux arm --auto >/dev/null 2>&1
+if [ ! -f "$unit44.timer" ] && [ -f "$H44/.claude/luna-backfill-cadence/.operator-disarmed" ]; then
+    pass "timer: operator opt-out survives auto install"
+else
+    fail "timer: operator opt-out not durable" "$out44"
+fi
+out44m=$(cadence44 Darwin arm 2>&1)
+plist44="$H44/Library/LaunchAgents/himmel-luna-backfill.plist"
+if python3 - "$plist44" <<'PY'
+import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    p = plistlib.load(f)
+assert p["StartInterval"] == 3600
+assert not p.get("RunAtLoad", False)
+PY
+then
+    pass "launchd: hourly plist without immediate run"
+else
+    fail "launchd: invalid plist" "$out44m"
 fi
 
 # ============================================================================

@@ -1920,6 +1920,12 @@ do_luna() {
   wire_luna_vault_path "$dest"
   # Seed HANDOVER_DIR the same way, same reasoning.
   wire_handover_dir_luna "$dest"
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: bash scripts/luna/backfill-cadence.sh arm --auto --vault $dest"
+  else
+    bash "$HIMMEL_ROOT/scripts/luna/backfill-cadence.sh" arm --auto --vault "$dest" ||
+      echo "  WARNING: hourly session backfill timer could not be installed" >&2
+  fi
   # G5: register the scaffolded vault as a qmd collection so it is
   # queryable immediately. Skip + note when qmd/bun unavailable; WARN-not-fail.
   # For --profile all, do_core (→ wire_qmd_core) has already installed qmd; for
