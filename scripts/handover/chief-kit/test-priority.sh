@@ -20,7 +20,10 @@ check() {
 has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in: $2)" ;; esac; }
 lacks() { case "$2" in *"$3"*) fail "$1 (found '$3' in: $2)" ;; *) pass "$1" ;; esac; }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/priority-test.XXXXXX")" || exit 1
+# shellcheck source=../../lib/himmel-tmp.sh
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
+TMP_ROOT="$(himmel_tmp_root)" && mkdir -p "$TMP_ROOT" || exit 1
+WORK="$(mktemp -d "$TMP_ROOT/priority-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home" HANDOVER_DIR="$WORK/h" USER_SLUG=tester HOLDS_MIRROR="$WORK/mirror"
 mkdir -p "$HOME" "$HANDOVER_DIR" "$HOLDS_MIRROR"
