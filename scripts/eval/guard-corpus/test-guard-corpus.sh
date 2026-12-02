@@ -18,6 +18,7 @@ GEN="$HERE/gen"
 DIFF="$HERE/diff"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/guard-corpus-test.XXXXXX")" || {
   echo "mktemp -d failed" >&2; exit 1; }
+OFFROOT=""
 trap 'rm -rf "$TMP" ${OFFROOT:+"$OFFROOT"}' EXIT
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"   # never the live ledger
 # a loaded CI shard starved a sandbox launch past diff's 15s default (TIMEOUT => ODD-RC, exit 3)
