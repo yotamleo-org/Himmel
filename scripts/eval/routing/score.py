@@ -146,8 +146,6 @@ def errored_spend(outputs):
 
 
 def trigger(cases, outputs):
-    """Per target: trigger = target picks / scored should cases (expect == target); false-trigger =
-    target picks / scored should-not cases. Unscored cases are counted and left out of both."""
     per, cost = {}, 0.0
     for c in cases:
         t = per.setdefault(c["target"], {"should": [0, 0], "not": [0, 0], "unscored": 0})
