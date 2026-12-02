@@ -2390,6 +2390,13 @@ assert_rc "12142 relocated ctl cat a neighbour file allowed"          0 "$(cc_rc
 assert_rc "12142 relocated ctl cat a file merely ending in adc.json"  0 "$(cc_rc "$(j_bash "cat $CC_MOVED/readadc.json")")"
 rm -rf "$CC_ROOT"
 
+# 12070: a jq program that names .key is the program, not a *.key file operand.
+JQ12070_FILTER="if type==\"array\" then map({label,key:(.key // .keys), profile, wake}) else . end"
+assert_rc "12070 jq filter naming .key over a workers json allowed" 0 "$(run_case "$(j_bash "jq -c '$JQ12070_FILTER' /home/u/bucket/workers-GT-wave-1.json")")"
+assert_rc "12070 ctl jq . server.key refuses"                       2 "$(run_case "$(j_bash 'jq . server.key')")"
+assert_rc "12070 ctl cat id.key refuses"                            2 "$(run_case "$(j_bash 'cat id.key')")"
+assert_rc "12070 ctl the same filter over a real .key file refuses" 2 "$(run_case "$(j_bash "jq -c '$JQ12070_FILTER' /home/u/server.key")")"
+
 echo ""
 if [ "$FAILED" -eq 0 ]; then
     echo "All cases passed."

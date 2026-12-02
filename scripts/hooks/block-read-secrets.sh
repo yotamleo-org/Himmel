@@ -923,8 +923,9 @@ rs_ast_prove() {
 }
 
 rs_tokens() {
-    local raw q='' tq c pre rest off=0 g glob=1
+    local raw q='' tq c pre rest off=0 g glob=1 tqv
     RS_TOKS=()
+    RS_TQ=()
     rs_needs_glob "$1" || glob=0
     set -f
     # shellcheck disable=SC2086 # intentional word split for tokenisation
@@ -953,8 +954,11 @@ rs_tokens() {
                 q=$c
             fi
         done
+        tqv=$tq
+        [ "$off" = 0 ] || tqv=''
         if { [ "$off" = 0 ] && [ -n "$tq" ]; } || [ "$glob" = 0 ]; then
             RS_TOKS+=("$raw")
+            RS_TQ+=("$tqv")
         else
             # a word whose LAST char opens a quote it never
             # closes is the tail of a `-c` body the clause split cut off
@@ -972,9 +976,25 @@ rs_tokens() {
             g=($raw)
             set -f
             RS_TOKS+=("${g[@]}")
+            for c in "${g[@]}"; do RS_TQ+=(''); done
         fi
     done
     set +f
+}
+
+rs_jq_from_file_after() {
+    local j=$ti t
+    while [ "$j" -lt "${#toks[@]}" ] && [ "${tqs[j]:-}" = "'" ]; do j=$((j + 1)); done
+    while [ "$j" -lt "${#toks[@]}" ]; do
+        t=${toks[j]//[\'\"\\]/}
+        case "$t" in
+            *'$'* | *'`'* | --from-file*) return 0 ;;
+            --*) ;;
+            -*f*) return 0 ;;
+        esac
+        j=$((j + 1))
+    done
+    return 1
 }
 
 glued_opt_secret() {
@@ -1766,12 +1786,14 @@ scan_clause() {
     local body="" bodyq=""  # the body's text, and its outer quote char (' or ")
     local tok dtok this_at_pos0 t ti=0 rest_lt=0 ipc ipdd=0
     local find_cmd=0 find_in=0 find_body="" fi_k
-    local -a toks find_bodies
+    local jq_prog=0 jq_skip=0
+    local -a toks tqs find_bodies
     if [ "$depth" -gt "$SCAN_MAX_DEPTH" ]; then block=1; return 0; fi
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then g4_clause "$clause"; fi
     rs_tokens "$clause"
     [ "${#RS_TOKS[@]}" -gt 0 ] || return 0
     toks=("${RS_TOKS[@]}")  # copy: a recursive call reassigns RS_TOKS
+    tqs=("${RS_TQ[@]+"${RS_TQ[@]}"}")
     for tok in "${toks[@]}"; do
         # bash's default $IFS (space/tab/newline) does
         # NOT include CR (0x0D), so a CR glued onto this token —
@@ -1876,7 +1898,7 @@ scan_clause() {
             if is_reader_cmd "${dtok##*/}"; then reader=1; fi
             if is_interp_cmd "$dtok"; then interp=1; fi
             if is_pattern_arg_cmd "${dtok##*/}"; then pattern_cmd=1; fi
-            case "${dtok##*/}" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; esac
+            case "${dtok##*/}" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; jq) jq_prog=1 ;; esac
             at_pos0=1
             prev="$tok"
             continue
@@ -1928,6 +1950,20 @@ scan_clause() {
             case "$tok" in
                 -*[!a-zA-Z]*|-|-*[ABCDdefm]*) ;;
                 -?*) at_pos0=1 ;;
+            esac
+        fi
+        jq_skip=0
+        if [ "$jq_prog" = 2 ]; then
+            if [ "${tqs[ti-1]:-}" = "'" ]; then jq_skip=1; else jq_prog=0; fi
+        fi
+        if [ "$jq_prog" = 1 ]; then
+            case "$tok" in
+                --compact-output|--raw-output|--join-output|--ascii-output|--slurp|--null-input|--exit-status|--sort-keys|--tab|--raw-input|--color-output|--monochrome-output) ;;
+                -*[!crjasneSCMRhV]*|--*) jq_prog=0 ;;
+                -?*) ;;
+                \'-*) jq_prog=0 ;;
+                \'*) if rs_jq_from_file_after; then jq_prog=0; else jq_prog=2; jq_skip=1; fi ;;
+                *) jq_prog=0 ;;
             esac
         fi
         if [ "$tok" = -- ]; then ipdd=1; fi
@@ -2012,6 +2048,8 @@ scan_clause() {
         elif [ "$pattern_cmd" = "1" ] && [ "$this_at_pos0" = "1" ] && [ "$wrap" != xargs ] \
             && is_quoted_pattern_tok "$tok" && ! rs_pattern_from_option; then
             :  # the token right after the bare command, if quoted, is the implicit inline pattern, unless a later option supplies it.
+        elif [ "$jq_skip" = 1 ]; then
+            :
         elif is_secret_path "$tok"; then
             secret_after=1
         fi
