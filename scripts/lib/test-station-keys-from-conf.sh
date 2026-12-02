@@ -106,11 +106,14 @@ err=$(bash "$SE" check "$LO" 2>&1); rc=$?
 bash "$SE" write "$LO" >/dev/null 2>&1 || fail "station-env.sh write exits 0"
 [ "$(jq -r .env.HANDOVER_DIR "$LO")" = "$conf_hd" ] && pass "station-env.sh write: replaces a stale copy with the conf value" || fail "station-env.sh write: replaces a stale copy with the conf value" "$(jq -c .env "$LO")"
 printf 'HANDOVER_DIR=\n' > "$P1/.env"
+bash "$SE" check "$LO" >/dev/null 2>&1 && pass "station-env.sh check: a project .env HANDOVER_DIR is not checked" || fail "station-env.sh check: a project .env HANDOVER_DIR is not checked"
+jq --arg h "$stale_hd" '.env.HANDOVER_DIR = $h' "$LO" > "$work/lo.tmp" && mv "$work/lo.tmp" "$LO" || die "stale the local copy"
 bash "$SE" write "$LO" >/dev/null 2>&1 || fail "station-env.sh write exits 0 with a project .env HANDOVER_DIR"
 got=$(jq -c '{h: (.env.HANDOVER_DIR // "ABSENT"), v: .env.LUNA_VAULT_PATH}' "$LO")
 [ "$got" = "$(jq -nc --arg v "$conf_vault" '{h: "ABSENT", v: $v}')" ] \
-  && pass "station-env.sh write: a project .env HANDOVER_DIR removes the earlier himmel.conf copy" || fail "station-env.sh write: a project .env HANDOVER_DIR removes the earlier himmel.conf copy" "$got"
+  && pass "station-env.sh write: a project .env HANDOVER_DIR removes an earlier copy, stale or current" || fail "station-env.sh write: a project .env HANDOVER_DIR removes an earlier copy, stale or current" "$got"
 rm -f "$P1/.env"
+bash "$SE" write "$LO" >/dev/null 2>&1 || fail "station-env.sh write exits 0 after the project choice is gone"
 
 P2="$work/old"; new_repo "$P2"; mkdir -p "$P2/.claude"
 jq -n --arg r "$W" --arg v "$work/old-vault" --arg h "$work/old-hd" '{env: {HIMMEL_REPO: $r, LUNA_VAULT_PATH: $v, HANDOVER_DIR: $h, OTHER_KEY: "kept"}}' > "$P2/.claude/settings.json"

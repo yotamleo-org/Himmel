@@ -4,10 +4,11 @@
 #   station-env.sh write [--except KEY]... <local file>
 #                                       set .env.<KEY> in <local file> to the value himmel.conf gives it
 #                                       (load_dotenv --no-env); a key himmel.conf leaves unset is not
-#                                       touched; an --except key is not written, and a copy of it equal
-#                                       to the himmel.conf value is removed. HANDOVER_DIR is excepted
+#                                       touched; an --except key is removed from <local file>, so it
+#                                       never shadows the project's choice. HANDOVER_DIR is excepted
 #                                       when the project's own .env sets it (its /handover-setup choice)
 #   station-env.sh check <local file>   exit 1 naming the first key whose copy differs from himmel.conf
+#                                       (a HANDOVER_DIR the project's own .env sets is not checked)
 # The station keys live in himmel.conf; a project's gitignored local settings file carries a copy, so
 # a session there gets them without the user layer. An adopter's copy needs only `keys`.
 set -uo pipefail
@@ -32,6 +33,16 @@ conf_values() {
     [ -n "${!k:-}" ] && args+=(--arg "$k" "${!k}")
   done
   jq -nc '$ARGS.named' ${args[@]+"${args[@]}"}
+}
+
+project_excepts() {
+  local penv
+  penv="$(dirname "$(dirname "$2")")/.env"
+  if [ -f "$penv" ] && grep -qE '^[[:space:]]*HANDOVER_DIR=' "$penv"; then
+    jq -nc --argjson e "$1" '$e + ["HANDOVER_DIR"]'
+  else
+    printf '%s' "$1"
+  fi
 }
 
 read_local() {
@@ -59,17 +70,15 @@ case "${1:-}" in
     f="$1"
     [ ! -L "$f" ] && [ ! -d "$f" ] || die "$f is a symlink or a folder -- nothing written through it"
     [ ! -L "$(dirname "$f")" ] || die "$(dirname "$f") is a symlink -- nothing written through it"
-    penv="$(dirname "$(dirname "$f")")/.env"
-    if [ -f "$penv" ] && grep -qE '^[[:space:]]*HANDOVER_DIR=' "$penv"; then
-      except=$(jq -nc --argjson e "$except" '$e + ["HANDOVER_DIR"]')
-    fi
+    except=$(project_excepts "$except" "$f") || die "cannot read the --except keys"
     vals=$(conf_values) || exit 2
-    [ "$vals" != "{}" ] || exit 0
     cur=$(read_local "$f") || exit 2
     out=$(jq -n --argjson c "$cur" --argjson v "$vals" --argjson e "$except" '
       ($v | with_entries(select(.key as $k | $e | index($k) | not))) as $w
-      | $c | .env = (((.env // {}) | with_entries(select(.key as $k | ($e | index($k)) == null or .value != $v[$k]))) + $w)
-      | if .env == {} then del(.env) else . end') || die "cannot merge into $f"
+      | $c | if (.env | type) == "object" or ($w != {}) then
+          .env = (((.env // {}) | with_entries(select(.key as $k | ($e | index($k)) == null))) + $w)
+          | if .env == {} then del(.env) else . end
+        else . end') || die "cannot merge into $f"
     [ "$(printf '%s' "$out" | jq -cS .)" != "$(printf '%s' "$cur" | jq -cS .)" ] || exit 0
     mkdir -p "$(dirname "$f")" || die "cannot create the folder of $f"
     tmp=$(mktemp "$f.stationenv.XXXXXX") || die "mktemp beside $f"
@@ -85,10 +94,11 @@ case "${1:-}" in
   check)
     [ "$#" -eq 2 ] || die "usage: check <local file>"
     command -v jq >/dev/null 2>&1 || die "jq required"
+    except=$(project_excepts '[]' "$2") || die "cannot read the project's own .env"
     vals=$(conf_values) || exit 2
     cur=$(read_local "$2") || exit 2
-    bad=$(jq -nr --argjson c "$cur" --argjson v "$vals" --arg order "$STATION_ENV_KEYS" '
-      [$order | split(" ")[] | select($v[.] != null and ($c.env[.]? // null) != $v[.])] | first // empty') \
+    bad=$(jq -nr --argjson c "$cur" --argjson v "$vals" --argjson e "$except" --arg order "$STATION_ENV_KEYS" '
+      [$order | split(" ")[] | select(. as $k | ($e | index($k)) == null and $v[$k] != null and ($c.env[$k]? // null) != $v[$k])] | first // empty') \
       || die "cannot read $2"
     [ -z "$bad" ] || { echo "$bad differs from himmel.conf: re-run adopt" >&2; exit 1; } ;;
   *)
