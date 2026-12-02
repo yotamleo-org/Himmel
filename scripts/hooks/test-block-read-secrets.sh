@@ -1781,7 +1781,7 @@ assert_rc "7956 nonreader input redirect still denies" 2 "$(run_case "$(j_bash '
 assert_rc "7956 nonreader then reader still denies" 2 "$(run_case "$(j_bash 'rtk proxy grep version *.md; cat .env')")"
 rm -rf "$mirror_dir"
 
-tq_dir=$(mktemp -d "${TMPDIR:-/tmp}/secrets-tq.XXXXXX") || exit 1
+tq_dir=$(. "${HOOK%/*}/../lib/himmel-tmp.sh" && himmel_tmp_mkdir secrets-tq) || exit 1
 tq_dir=$(cd "$tq_dir" && pwd -P) || exit 1
 mkdir -p "$tq_dir/shim/hooks" "$tq_dir/shim/guardrails" "$tq_dir/m" || exit 1
 sed 's/^rs_tokens() {/_tq_rs_tokens() {/' "$HOOK" > "$tq_dir/shim/hooks/block-read-secrets.sh" || exit 1
