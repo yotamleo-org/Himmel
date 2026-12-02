@@ -516,6 +516,11 @@ fixture
 printf 'focus-version: v1.1.3\n' >> "$CHIEF"
 FOCUS_REFRESH_BUDGET=100 WM_FOCUS_TIMEOUT=77 WM_TMO_OUT="$W/tmo-over" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "26b2: WM_FOCUS_TIMEOUT still overrides" "$(cat "$W/tmo-over")" 77
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=abc WM_TMO_OUT="$W/tmo-abc" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b3: a non-numeric FOCUS_REFRESH_BUDGET never fails the wrap" "$rc" 0
+check "26b3: and the outer timeout falls back to the default plus 30 s" "$(cat "$W/tmo-abc")" "$((focus_default + 30))"
 # 26c. focus-version: auto, or no line beside a release: line, hands the page to focus-refresh
 for opt in 'focus-version: auto' ''; do
     fixture
