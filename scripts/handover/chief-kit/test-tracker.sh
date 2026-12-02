@@ -2051,6 +2051,15 @@ qrender "$W/q1.html" --queue-file "$QF/expected.txt"
 equals 'R1 RED: the To Do column runs in queue order, the Epic and the Sub-task after' "$(qorder "$W/q1.html" 'To Do')" "$q_todo"
 equals 'R1: the In Progress column holds its numbered card' "$(qorder "$W/q1.html" 'In Progress')" 'HIMMEL-105'
 equals 'R1: Waiting on you runs in queue order' "$(qwait "$W/q1.html")" 'HIMMEL-102,HIMMEL-108'
+mkdir -p "$W/q-bucket"
+printf '%s\n' '{"op":"add","id":"o1","actor":"operator","key":"HIMMEL-103","kind":"proof","text":"q owed proof"}' \
+    '{"op":"add","id":"o2","actor":"operator","kind":"proof","text":"q keyless owed"}' > "$W/q-bucket/owed.jsonl"
+qrender "$W/q1-owed.html" --queue-file "$QF/expected.txt" --owed-dir "$W/q-bucket"
+equals 'R1: an owed row joins Waiting on you in queue order' "$(qwait "$W/q1-owed.html")" "$KP-103,$KP-102,$KP-108"
+equals 'R1: a keyless owed row sorts after every keyed row' "$(python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"<ol class=\"needs-you\">(.*?)</ol>", html, re.S)
+print(re.findall(r"<li", m.group(1)).__len__(), "keyless last" if m and m.group(1).rstrip().endswith("</li>") and "q keyless owed" in m.group(1).split("<li")[-1] else "keyless not last")' "$W/q1-owed.html")" '4 keyless last'
 equals 'R1: every (n, key, priority) on the page equals the queue lines' "$(qtriples "$W/q1.html")" "$(grep "^# queue${TAB}" "$QF/expected.txt" | cut -f2-4)"
 contains 'R1: a numbered card shows its number and priority' "$(grep -F "data-key=\"$KP-104\"" "$W/q1.html")" '<span class="qn">#2 · Highest</span>'
 contains 'R1: the plan group stays as a label, not an order' "$(grep -F "data-key=\"$KP-110\"" "$W/q1.html")" '<span class="grp">plan: '

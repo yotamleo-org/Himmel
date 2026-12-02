@@ -1984,6 +1984,12 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
     owed, owed_read, owed_unread, chief_owes, holds_unread = operator_owed(bucket_dir, chief_doc, version, opn, mir)
     nwait = len(wait) + len(owed)
     critic_unread = [u for u in owed_unread if u != 'owed.jsonl' and not u.startswith('release ')]
+    needs = [(order[k], '<li><b>Needs you:</b> %s %s <span class="own">Jira %s · %s</span></li>' % (
+        key_html(k), esc(clip(opn[k]['title'], 100)), esc(jcol[k]), esc(', '.join(sorted(set(OPERATOR_LABELS) & set(opn[k]['labels'])))))) for k in wait]
+    needs += [(order.get(n) if n else None, '<li class="owed"><b>Needs you:</b> %s%s <span class="own">%s · %s · action: %s</span></li>' % (
+        key_html(n) + ' ' if n else '', esc(t), esc(src), esc(ctx), esc(act))) for src, n, t, ctx, act in owed]
+    if qok:
+        needs.sort(key=lambda r: (1,) if r[0] is None else (0,) + r[0])
     waithtml = '<section data-section="waiting" data-count="%d" data-actor="operator"><h2 class="sh">Waiting on you <span class="n">%d</span>%s%s%s%s%s</h2>%s</section>' % (
         nwait, nwait, '' if owed_read else ' <span class="n">no operator-owed source read</span>',
         ' <span class="n">%d critic file%s unread, skipped: %s</span>' % (
@@ -1991,10 +1997,7 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
         ' <span class="n">owed ledger unread</span>' if 'owed.jsonl' in owed_unread else '',
         ''.join(' <span class="n">%s unread, rows unchanged</span>' % esc(u) for u in owed_unread if u.startswith('release ')),
         ' <span class="n">pool holds unread: %s</span>' % esc(', '.join(holds_unread)) if holds_unread else '',
-        '<ol class="needs-you">%s</ol>' % (''.join('<li><b>Needs you:</b> %s %s <span class="own">Jira %s · %s</span></li>' % (
-            key_html(k), esc(clip(opn[k]['title'], 100)), esc(jcol[k]), esc(', '.join(sorted(set(OPERATOR_LABELS) & set(opn[k]['labels']))))) for k in wait)
-            + ''.join('<li class="owed"><b>Needs you:</b> %s%s <span class="own">%s · %s · action: %s</span></li>' % (
-                key_html(n) + ' ' if n else '', esc(t), esc(src), esc(ctx), esc(act)) for src, n, t, ctx, act in owed))
+        '<ol class="needs-you">%s</ol>' % ''.join(h for _, h in needs)
         if nwait else '<div class="empty">%s</div>' % ('nothing is waiting on you' if owed_read else
                                                        'no operator-owed source read: the Jira labels name no waiting ticket, and that is all that was checked'))
     for actor, section, title in [('chief', 'chief-owes', 'Chief owes'), ('unknown', 'reconciliation', 'Reconciliation')]:
