@@ -123,7 +123,7 @@ sleep 1
 check 'C9 under TICK_FAST=1 the probe is never started' 'none' "$([ -s "$W/vmlease-probe.log" ] && cat "$W/vmlease-probe.log" || echo none)"
 
 check 'C10 the refresh lock and marker live in TICK_STATE_DIR, never the lease dir' 'none' \
-    "$(find "$LD" -maxdepth 1 -name '.tick.refresh*' 2>/dev/null | grep -q . && echo some || echo none)"
+    "$(compgen -G "$LD/.tick.refresh*" >/dev/null && echo some || echo none)"
 
 flagged=""
 while IFS= read -r f; do

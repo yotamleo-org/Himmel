@@ -134,7 +134,7 @@ take_as() {
 set_key() {
     sed -i "s/^$2=.*/$2=$3/" "$1"  # gnu-ok: Linux-only suite, as vm-lease.sh reads /proc
 }
-listdir() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f ' 2>/dev/null; }
+listdir() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f ' 2>/dev/null; }  # gnu-ok: Linux-only suite, as vm-lease.sh reads /proc
 cache_line() { sed -n "${1}p" "$H/.himmel/vm/leases/.tick.last" 2>/dev/null; }
 LD="$H/.himmel/vm/leases"
 now() { date +%s; }
