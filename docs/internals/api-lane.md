@@ -205,28 +205,35 @@ letters, optionally ending in `sub`:
 | `A,B,sub` | tries A, then B, then runs once on the subscription |
 | `sub` | no API call at all: needs no lane, account or key, so a user with no API still gets their answer |
 
-- **`sub` is refused for a judge, critic or eval call.** Standing rule 28 says those API calls never fall back to
-  the subscription, and it has not been reconciled with decision 1110 (the user's own choice). Until it is, a chain
-  that names `sub` for kind `judge`, `critic` or `eval` is refused before any request
-  (`refused: HIMMEL_API_CHAIN names sub, which a <kind> call never takes`); such a call may still use a chain of
-  account letters. Any other kind (bulk, graphify, other, ...) may end its chain in `sub`.
+- **Judge, critic and eval chains require the operator's grant for `sub`.** The fixed station config in the
+  account's home must set `api_lane.judge_subscription_fallback_ok` to the JSON boolean `true` (decision 1821).
+  An absent, malformed, linked or unreadable config leaves the existing refusal in effect, even with
+  `HIMMEL_API_FALLBACK=on`. The station grant and provider-refusal checks use the first executable Node at
+  `/usr/local/bin/node`, `/usr/bin/node`, or `/opt/homebrew/bin/node`, through `/usr/bin/env -i`.
+  If none is available, the grant cannot be verified and the call uses the existing refusal.
+  With the grant, `sub` alone works without an API account. A mixed chain reaches
+  `sub` only after every named account returns a provider credit or key refusal in order. A local refusal
+  such as a missing API key file ends that chain. An account skipped for budget can leave later API accounts available,
+  but a skipped account makes the subscription ineligible. The launch record identifies a subscription answer as
+  `sub-fallback`. Other kinds may still end their chains in `sub`.
 - **It owns the call's account.** `HIMMEL_API_ACCOUNT` is ignored for the call. Without `sub` the subscription never
   runs, even with `HIMMEL_API_FALLBACK=on` (the alert says `fallback: off (HIMMEL_API_CHAIN allows no subscription
   step)`). With `sub` it runs when `HIMMEL_API_FALLBACK` is unset or any value but `off`.
 - **An explicit `HIMMEL_API_FALLBACK=off` wins over a chain.** A caller that pins it (the graph refresh and the
   lane-quality run do) never gets the subscription from an ambient chain: for a kind that may name `sub`, it is
-  dropped from the chain, and a chain of `sub` alone is refused (a judge, critic or eval call is refused a chain
-  naming `sub` before this check, as above).
-- **Order is the list's order**, not the credit grant's expiry. An account marked exhausted or with no room for the
-  budget is passed over, and a marked one is taken only when no other account has room. Each account reads its own
+  dropped from the chain, and a chain of `sub` alone is refused. Judge, critic and eval chains without the
+  station grant are refused before this check.
+- **Order is the list's order**, not the credit grant's expiry. A granted station chain ending in `sub` attempts
+  every account with room in order, even while an exhaustion mark holds. Other chains prefer unmarked accounts
+  and only take a marked account when no unmarked account has room. Each account reads its own
   key file: a caller's `ANTHROPIC_API_KEY` cannot follow the walk, so with a chain that names an account it is
   refused before any request, and the subscription does not run for that refusal. A chain of `sub` alone makes no
   API call: its subscription run has every API key variable removed, the caller's included.
 - **The walk stops at the first account that answers**, including with an error that is not about credit: the call
-  failed on its own account, not the account's credit, so the next account would fail the same way. Only the end of
-  the chain (every account out of credit or rejected, or a failed call) reaches `sub`.
-- **The gates of the failure path still hold.** A critic call never runs on the subscription, whatever the chain
-  says; a call granted `Edit`, `Write` or `Bash` never replays a run that started; the native usage preflight still
+  failed on its own account, not the account's credit, so the next account would fail the same way. For other
+  call kinds the end of the chain or a failed call can reach `sub`.
+- **The gates of the failure path still hold.** A critic call requires a chain and station grant to use the
+  subscription. A call granted `Edit`, `Write` or `Bash` never replays a run that started. The native usage preflight still
   decides the `sub` step; a lane that is off refuses a chain that names an account (a chain of `sub` alone needs no
   lane). A chain is explicit naming, so it skips the himmel-repo-only gate of auto routing and the role map.
 - **A chain of `sub` alone** raises no alert (it is the user's own choice); the launch row is the usual
@@ -556,11 +563,24 @@ node scripts/api-lane/gemini-api.mjs -p [prompt] --model M --max-budget-usd N --
 | `HIMMEL_GEMINI_BASE_URL` | loopback-only test seam (`127.0.0.1`, `localhost`, `[::1]`; non-loopback hosts, credentials and query strings are refused), default `https://generativelanguage.googleapis.com/v1beta` |
 | `HIMMEL_GEMINI_POLL_MS` | the batch runner's poll interval, default 30000 |
 
-Before reading the key file or reserving credit, both launchers evaluate `--corpus` and `--purpose` and scan the full
-outbound payload (plus any input file path and the working directory for `.salus`/`.salus-profile`, PHI roots, luna vault and handover
-paths) through `scripts/guardrails/egress-matrix-eval.mjs` against `google-gemini-api` or `google-gemini-batch`. Only
-cells with verdict `allow` proceed (today `himmel-code` x `inference`); any other corpus, purpose or detected private
-payload refuses with exit 2 and leaves no reservation.
+Both launchers require `--purpose inference` and at least one `--corpus`. Repeat
+`--corpus` for mixed inputs. Every declared corpus must be permitted for that
+sender. A salus-marked input file or working directory requires `--corpus salus`.
+With the station switch on, the `salus` inference cell admits salus-marked content inside the salus vault.
+The senders also scan the outbound payload for salus markers and protected paths.
+
+`himmel-code` is allowed. `salus` and `gmail` require
+`egress.google_private_corpora_ok` as described in the
+[station opt-in instructions](egress-matrix.md#google-private-corpora-station-opt-in).
+Both senders refuse `voice-audio`. An admitted private send requires the built-in
+Google endpoint or the `http://127.0.0.1:<port>` test seam with a plain path.
+The test seam uses the fixture HOME for the switch, classifier and ledger.
+On the built-in endpoint those checks use the OS account home.
+
+The sender appends a metadata-only attempt to
+`~/.himmel/google-private-egress.jsonl` before reserving credit for a private
+send. A denied corpus, classifier failure or failed ledger append exits 2
+before the sender reserves credit or contacts Google.
 
 The key lives beside the ledger in `key-<letter>.env`: one line, `GEMINI_API_KEY=<key>`, a regular file opened
 without following symlinks (`O_NOFOLLOW`, verified via `fstat` and read through the same descriptor), mode 600, owned
@@ -602,7 +622,7 @@ unsettled so reconciliation retains its evidence. Input file references are neve
 
 ### Not in this lane yet
 
-There is no `auto` account routing, no role map, no subscription fallback, no Telegram alert and no launch record row.
+There is no `auto` account routing, role map, subscription fallback or Telegram alert.
 Sender-side `--corpus` / `--purpose` enforcement on `claude-api.sh` and `openai-api.mjs`, live station Google roster
 provisioning, and the one live capped Gemini receipt remain owed on the tracking ticket.
 

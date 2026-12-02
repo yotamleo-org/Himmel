@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "updated": "2026-12-01",
+  "family_defaults": {
+    "haiku": "claude-haiku-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "opus": "claude-opus-5-5",
+    "fable": "claude-fable-5-2",
+    "gpt": "gpt-6.2-sol",
+    "gemini": "gemini-4-neon",
+    "deepseek": "deepseek-flash"
+  },
+  "models": [
+    {
+      "id": "claude-haiku-5-5",
+      "family": "haiku",
+      "line": "claude:haiku",
+      "version": "5.5",
+      "status": "current",
+      "provider_slugs": { "openrouter": "anthropic/claude-haiku-5.5" }
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "family": "sonnet",
+      "line": "claude:sonnet",
+      "version": "5.5",
+      "status": "current",
+      "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.5" }
+    },
+    {
+      "id": "claude-opus-5-5",
+      "family": "opus",
+      "line": "claude:opus",
+      "version": "5.5",
+      "status": "current",
+      "provider_slugs": { "openrouter": "anthropic/claude-opus-5.5" }
+    },
+    {
+      "id": "claude-fable-5-2",
+      "family": "fable",
+      "line": "claude:fable",
+      "version": "5.2",
+      "status": "current"
+    },
+    {
+      "id": "claude-fable-5-1",
+      "family": "fable",
+      "line": "claude:fable",
+      "version": "5.1",
+      "status": "selectable",
+      "lanes": ["openrouter"],
+      "provider_slugs": { "openrouter": "anthropic/claude-fable-5.1" }
+    },
+    { "id": "gpt-6.2-sol",   "family": "gpt", "line": "gpt:sol",   "version": "6.2", "status": "current" },
+    { "id": "gpt-6.2-astra", "family": "gpt", "line": "gpt:astra", "version": "6.2", "status": "current" },
+    { "id": "gpt-6.1-sol",   "family": "gpt", "line": "gpt:sol",   "version": "6.1", "status": "selectable" },
+    { "id": "gpt-6.1-terra", "family": "gpt", "line": "gpt:terra", "version": "6.1", "status": "current" },
+    { "id": "gpt-6-sol",     "family": "gpt", "line": "gpt:sol",   "version": "6",   "status": "selectable" },
+    { "id": "gpt-6-astra",   "family": "gpt", "line": "gpt:astra", "version": "6",   "status": "selectable" },
+    { "id": "gpt-6-luna",    "family": "gpt", "line": "gpt:luna",  "version": "6",   "status": "current" },
+    { "id": "gemini-4-neon",     "family": "gemini", "line": "gemini:neon",     "version": "4",   "status": "current" },
+    { "id": "gemini-4-carbon",   "family": "gemini", "line": "gemini:carbon",   "version": "4",   "status": "current" },
+    { "id": "gemini-4-argon",    "family": "gemini", "line": "gemini:argon",    "version": "4",   "status": "current" },
+    { "id": "gemini-4-hydrogen", "family": "gemini", "line": "gemini:hydrogen", "version": "4",   "status": "current" },
+    { "id": "gemini-3.8-flash",  "family": "gemini", "line": "gemini:flash",    "version": "3.8", "status": "current" },
+    { "id": "deepseek-flash",    "family": "deepseek", "line": "deepseek:flash", "version": null, "status": "current", "priced": false }
+  ]
+}

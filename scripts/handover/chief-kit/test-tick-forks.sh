@@ -32,6 +32,57 @@ for n in $FORK_NAMES; do
 done
 export FORK_LOG="$W/forks.log"
 
+(
+    . "$HERE/../../lib/worker-identity.sh"
+    . "$HERE/../../lib/worker-tail-status.sh"
+    worker='HIMMEL-1-parser-legN61b-2026-12-01-RESUME.md'
+    printf '%s\r\n' '- 8:00 **READY**' '- LIVE mentions WRAPPED' '- ordinary bullet' > "$W/$worker"
+    : > "$FORK_LOG"
+    PATH="$W/fk:$PATH" worker_identity "$worker" > "$W/identity"
+    PATH="$W/fk:$PATH" worker_tail_status "$W/$worker" > "$W/tail"
+)
+printf '%s\t%s\n' N61b 'HIMMEL-1-parser-legN61b-2026-12-01,HIMMEL-1-parser-legN61b,HIMMEL-1-N61b-parser' > "$W/identity.want"
+printf 'LIVE' > "$W/tail.want"
+if cmp -s "$W/identity" "$W/identity.want"; then pass 'worker identity bytes'; else fail 'worker identity bytes'; fi
+if cmp -s "$W/tail" "$W/tail.want"; then pass 'worker tail bytes'; else fail 'worker tail bytes'; fi
+at_most 'worker identity and tail run zero external commands' "$("$REAL_GREP" -c '' "$FORK_LOG")" 0
+
+fleet_manifest="$W/handover/fleet.fleet.json"
+printf '%s\n' '{"schema":1,"workers":[]}' > "$fleet_manifest"
+fleet_cache_id="$(printf '%s' "$fleet_manifest" | cksum | cut -d' ' -f1)"
+fleet_cache="$TICK_STATE_DIR/tick-fleet-rt-$fleet_cache_id"
+bash "$SUT" --workers-from "$fleet_manifest" > /dev/null 2>&1
+read -r fleet_key fleet_born fleet_value < "$fleet_cache"
+same 'fleet runtime caches the empty answer' "$fleet_value" '-'
+fleet_born=$((fleet_born - 180))
+printf '%s %s 35 7\n' "$fleet_key" "$fleet_born" > "$fleet_cache"
+touch -d '180 seconds ago' "$fleet_cache" || exit 1
+touch -r "$fleet_cache" "$W/fleet-old-stamp" || exit 1
+ln "$fleet_cache" "$W/fleet-old-answer" || exit 1
+bash "$SUT" --workers-from "$fleet_manifest" > /dev/null 2>&1 || exit 1
+if [ "$fleet_cache" -nt "$W/fleet-old-stamp" ]; then
+    pass 'fleet runtime cache hit slides the stamp at waiter spacing'
+else
+    fail 'fleet runtime cache hit slides the stamp at waiter spacing'
+fi
+if [ "$fleet_cache" -ef "$W/fleet-old-answer" ]; then
+    pass 'a hit refreshes the stamp without replacing the cache record'
+else
+    fail 'a hit refreshes the stamp without replacing the cache record'
+fi
+read -r fleet_hit_key fleet_hit_born fleet_hit_value < "$fleet_cache"
+same 'the hit preserves the probe time and answer' "$fleet_hit_key $fleet_hit_born $fleet_hit_value" "$fleet_key $fleet_born 35 7"
+printf '%s %s 35 7\n' "$fleet_key" "$((fleet_born - 900))" > "$fleet_cache"
+bash "$SUT" --workers-from "$fleet_manifest" > /dev/null 2>&1
+read -r fleet_hard_key fleet_hard_born fleet_hard_value < "$fleet_cache"
+same 'the hard age re-reads the answer despite a fresh sliding stamp' "$fleet_hard_key $fleet_hard_value" "$fleet_key -"
+at_most 'the re-read resets the probe age' "$((fleet_born - fleet_hard_born))" 0
+printf '\n' >> "$fleet_manifest"
+printf '%s %s 35 7\n' "$fleet_key" "$fleet_hard_born" > "$fleet_cache"
+bash "$SUT" --workers-from "$fleet_manifest" > /dev/null 2>&1
+read -r _ _ fleet_changed_value < "$fleet_cache"
+same 'a changed manifest re-reads the answer inside both age limits' "$fleet_changed_value" '-'
+
 tick_counted() {
     local n i best="" bout=""
     for i in 1 2 3; do

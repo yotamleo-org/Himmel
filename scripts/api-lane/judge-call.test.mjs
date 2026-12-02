@@ -10,6 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chainNamesSub, fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
@@ -75,7 +76,7 @@ function fixture() {
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',
     HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: DUMMY, HIMMEL_API_CLAUDE_BIN: p.stub,
     STUB_LOG: p.log, STUB_ENV: p.env, STUB_OUT: result(go()),
-    HIMMEL_FLEET_CAP: '4', HIMMEL_FLEET_SLOTS: join(dir, 'slots'), FLEET_PS_CMD: p.ps, FLEET_PROC: dir,
+    HIMMEL_FLEET_CAP: '4', HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_FLEET_SLOTS: join(dir, 'slots'), FLEET_PS_CMD: p.ps, FLEET_PROC: dir,
     CADENCE_USAGE_LEDGER: join(dir, 'bank-ledger'), CADENCE_USAGE_SKIP_REFRESH: '1',
     CADENCE_USAGE_CACHE: join(dir, 'native-cache.json'),
     HIMMEL_API_ALERT_CMD: p.alert, HIMMEL_API_ALERT_DIR: join(dir, 'alerts'),
@@ -84,7 +85,8 @@ function fixture() {
   const args = ['--qid', `q${pr}`, '--pr', String(pr), '--head', HEAD, '--question-file', p.q,
     '--model', 'claude-opus-5-5', '--max-budget-usd', '0.10'];
   const run = (over = args, extra = {}) => {
-    const r = spawnSync('bash', [BRIDGE, ...over], { env: { ...env, ...extra }, encoding: 'utf8' });
+    const entrypoint = chainNamesSub(extra.HIMMEL_API_CHAIN) ? fixtureEntrypoint(dir, 'judge-call.sh') : BRIDGE;
+    const r = spawnSync('bash', [entrypoint, ...over], { env: { ...env, ...extra }, encoding: 'utf8' });
     made.push(join(SCRATCH, `j${pr}`));
     const out = r.stdout.trim();
     return { ...r, art: out && existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null, artPath: out };
@@ -319,6 +321,23 @@ test('a chain without sub never runs the judge on the subscription, even with HI
   assert.equal(r.status, 3, r.stderr);
   assert.equal(r.art.status, 'REFUSED');
   assert.ok(!existsSync(f.p.log), 'the subscription ran');
+});
+
+test('an operator-granted sub-only chain records a judge verdict with no API lane, account, or key', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  rmSync(f.p.config);
+  rmSync(f.p.snapshot);
+  const r = f.run(f.args, { HIMMEL_API_CHAIN: 'sub', HIMMEL_API_LANE: '', HIMMEL_API_ACCOUNT: '',
+    HIMMEL_API_KEY_ID: '', ANTHROPIC_API_KEY: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.art.status, 'RECORDED');
+  assert.equal(r.art.verdict, 'GO');
+  assert.equal(readFileSync(f.p.log, 'utf8'), 'called\n');
+  assert.match(readFileSync(f.p.env, 'utf8'), /^key_present=0$/m);
+  const launch = JSON.parse(readFileSync(join(f.dir, '.himmel', 'state', 'api-credit', 'launches.jsonl'), 'utf8'));
+  assert.equal(launch.kind, 'judge');
+  assert.equal(launch.outcome, 'sub-fallback');
 });
 
 test('a chain walks the accounts in its order: the call goes to B first and A is never reserved', () => {
