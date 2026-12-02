@@ -2310,6 +2310,7 @@ test('only a relay-shaped profile may deny Agent or Task; a worker-shaped profil
   assert.deepEqual(errs({ denyTools: ['Agent', 'Task'] }, 't3-relay'), []);
   assert.ok(errs({ denyTools: ['Bash'] }, 't3-relay').some((e) => /"t3-relay" denyTools names Bash/.test(e)), 'the relay may drop only the spawn tools');
   assert.ok(errs({ denyTools: ['Agent'] }, 'user').some((e) => /"user" denyTools is restricted/.test(e)));
+  assert.ok(errs({ disableWorkflows: true }, 't3-relay').some((e) => /"t3-relay" disableWorkflows is restricted/.test(e)), 'the relay exemption covers denyTools only');
 });
 
 test('a profile list denies a tool only when every member does', () => {

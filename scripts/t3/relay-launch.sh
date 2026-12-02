@@ -35,12 +35,6 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$TITLE" ] || die 2 "empty title"
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
-if [ -z "$MODEL" ]; then
-    command -v node >/dev/null 2>&1 || die 2 "node is required for the model router (or set T3_RELAY_MODEL)"
-    ASK="$(node "$HERE/../lanes/route.mjs" ask --kind relay --record 2>&1)" || die 2 "the model router refused the relay ask (rule W9): $ASK"
-    MODEL="$(printf '%s' "$ASK" | jq -r '.model // empty' 2>/dev/null)"
-    [ -n "$MODEL" ] || die 2 "the model router returned no model for the relay (rule W9)"
-fi
 
 if [ -z "$BRIEF" ]; then
     # shellcheck source=../lib/handover-path.sh
@@ -63,6 +57,13 @@ if [ -n "$LIVE" ]; then
     echo "relay-launch: a relay is already live, refusing a second:" >&2
     printf '  %s\n' "$LIVE" >&2
     exit 3
+fi
+
+if [ -z "$MODEL" ]; then
+    command -v node >/dev/null 2>&1 || die 2 "node is required for the model router (or set T3_RELAY_MODEL)"
+    ASK="$(node "$HERE/../lanes/route.mjs" ask --kind relay --record 2>&1)" || die 2 "the model router refused the relay ask (rule W9): $ASK"
+    MODEL="$(printf '%s' "$ASK" | jq -r '.model // empty' 2>/dev/null)"
+    [ -n "$MODEL" ] || die 2 "the model router returned no model for the relay (rule W9)"
 fi
 
 printf 'provider: %s\nmodel: %s\ntitle: %s\nproject: %s\nbrief: %s\n--- first message ---\n' "$PROVIDER" "$MODEL" "$TITLE" "$PROJECT" "$BRIEF"

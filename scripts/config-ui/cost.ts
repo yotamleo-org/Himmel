@@ -350,10 +350,10 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     byAuthority.set(l.authority!, a);
   }
   const steps = [...byAuthority].map(([authority, a]) => ({ authority, steps: a.steps, chiefs: a.chiefs.size })).sort((a, b) => b.steps - a.steps || a.authority.localeCompare(b.authority));
-  const leafRules = new Set(ledger.filter((l) => l.event === "ask" && l.class === "leaf" && l.rule).map((l) => l.rule));
-  const leafAsks = ledger.filter((l) => l.event === "ask" && l.class === "leaf" && dayOf(l) === picked).length;
-  const missed = stepRows.filter((l) => l.class !== "leaf" && leafRules.has(l.rule)).length;
-  const haikuMiss = { asks: leafAsks, stepped: missed, rate: leafAsks > 0 ? missed / leafAsks : null };
+  const leafAskRows = ledger.filter((l) => l.event === "ask" && l.class === "leaf" && dayOf(l) === picked);
+  const steppedRoutes = new Set(stepRows.filter((l) => l.class !== "leaf" && l.route_id).map((l) => l.route_id));
+  const missed = leafAskRows.filter((l) => l.route_id && steppedRoutes.has(l.route_id)).length;
+  const haikuMiss = { asks: leafAskRows.length, stepped: missed, rate: leafAskRows.length > 0 ? missed / leafAskRows.length : null };
   const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && dayOf(l) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
   return {
     state: "ok", day: picked, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0), unknown: lines.reduce((a, l) => a + l.unknown, 0),

@@ -493,7 +493,7 @@ test("cost route: the Haiku miss rate is the leaf asks of the day that stepped u
   const stepped = (o: Partial<LedgerRow>) => lrow({ event: "step", class: "standard", model: "claude-sonnet-5-5", authority: "evidence", ...o });
   const ledger = [
     leaf({ route_id: "h1h1h1h1h1h1", rule: "H1" }), leaf({ route_id: "h1h1h1h1h1h2", rule: "H1" }), leaf({ route_id: "w9w9w9w9w9w9", rule: "W9" }), leaf({ route_id: "h2h2h2h2h2h2", rule: "H2" }),
-    stepped({ route_id: "h1h1h1h1h1h1", rule: "H1" }),
+    stepped({ route_id: "h1h1h1h1h1h1", rule: "H1" }), stepped({ route_id: "h1h1h1h1h1h1", rule: "H1", class: "top" }),
     stepped({ route_id: "j1j1j1j1j1j1", rule: "F-J1" }),
     leaf({ route_id: "oldoldoldold", rule: "H1", time: "2026-11-03T10:00:00.000Z" }), stepped({ route_id: "oldoldoldold", rule: "H1", time: "2026-11-03T10:00:00.000Z" }),
   ];

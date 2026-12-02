@@ -48,7 +48,7 @@ export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LOG="$T/log"
 expect_eq "launch block printed, rc 0" "$rc" 0
 expect_in "block names the provider instance" "^provider: claudeAgent_t3-relay$" "$T/out"
 expect_in "block names the model router rule W9 gives, Haiku" "^model: claude-haiku-5-5$" "$T/out"
-expect_eq "the model came from one router ask row of rule W9" "$(jq -r 'select(.kind == "ask") | .rule' "$T/route-ledger.jsonl" 2>/dev/null | sort -u | tr '\n' ' ')" "W9 "
+expect_eq "the model came from one router ask row of rule W9" "$(jq -r 'select(.kind == "ask") | .rule' "$T/route-ledger.jsonl" 2>/dev/null | tr '\n' ' ')" "W9 "
 STUB_LIST="$T/none.json" T3_RELAY_MODEL=claude-test-override bash "$RL" --brief "$T/brief.md" >"$T/out" 2>"$T/err"; rc=$?
 expect_eq "T3_RELAY_MODEL still overrides the router, rc 0" "$rc" 0
 expect_in "the override names its model" "^model: claude-test-override$" "$T/out"
@@ -58,7 +58,9 @@ expect_in "block carries the brief as the first message" "^You act only when a m
 expect_out "the script never starts or sends to a thread" "^thread \(start\|send\)" "$T/log"
 expect_in "the script only reads the thread list" "^thread list" "$T/log"
 
+ASKS="$(wc -l < "$T/route-ledger.jsonl" | tr -d ' ')"
 STUB_LIST="$T/live.json" bash "$RL" --brief "$T/brief.md" >"$T/out" 2>"$T/err"; rc=$?
+expect_eq "a refused launch records no router ask" "$(wc -l < "$T/route-ledger.jsonl" | tr -d ' ')" "$ASKS"
 expect_eq "a second live relay is refused, rc 3" "$rc" 3
 expect_in "the refusal names the live thread" "t7" "$T/err"
 expect_eq "a refused launch prints no block" "$(wc -c < "$T/out" | tr -d ' ')" 0
