@@ -5,7 +5,7 @@
 #   bash <primary checkout>/scripts/setup/remove-user-scope-wide-rules.sh
 # From ~/.claude, ~/.claude-codex, ~/.claude-deepseek and ~/.claude-openrouter it removes the 15
 # allow rules listed below (equality on the parsed JSON value, never a pattern) and env ARMAUTOMERGE;
-# from each of their skills dirs find-skills, .trash and every dangling link; and
+# from each of their skills dirs find-skills, .trash and every dangling link not named with a leading dot; and
 # ~/.agents/skills/find-skills with its skills.find-skills entry in ~/.agents/.skill-lock.json.
 # deep-research, synced and ~/.claude-graphify are never touched.
 # Every touched item is first copied (files) or moved (dirs and links) into

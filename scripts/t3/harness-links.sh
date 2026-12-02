@@ -310,7 +310,7 @@ jq -es '
         type == "object"
         and (.skills | type == "array")
         and all(.skills[]; type == "string" and ((explode | any(. < 32 or . == 127)) | not) and test("\\A[A-Za-z0-9._-]+\\z"))
-        and ((.agentsOnlySkills // []) | type == "array")
+        and ((has("agentsOnlySkills") | not) or (.agentsOnlySkills | type == "array"))
         and all((.agentsOnlySkills // [])[]; type == "string" and ((explode | any(. < 32 or . == 127)) | not) and test("\\A[A-Za-z0-9._-]+\\z")))
 ' <<< "$APPROVED_JSON" >/dev/null 2>&1 || die 2 "malformed approved user scope file: $APPROVED_SCOPE"
 APPROVED_SKILLS="$(jq -r '.skills[]' <<< "$APPROVED_JSON")" || die 2 "cannot parse approved skills: $APPROVED_SCOPE"
