@@ -255,6 +255,7 @@ if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
     exit 2
 fi
 subagent_caps_export
+unset -v HIMMEL_CODEX_DISPATCH
 if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" != 1 ]; then
     case "${CLAUDE_BIN##*/}" in
         claude-codex|claude-openrouter|claude-deepseek) ;;

@@ -17,11 +17,21 @@ if [ "$_is_exec" = 1 ] && [ "${HIMMEL_CODEX_DISPATCH:-}" != 1 ] && [ "${CODEX_EX
     exit 2
 fi
 
+if [ "$_is_exec" = 1 ] && [ "${HIMMEL_CODEX_DISPATCH:-}" = 1 ]; then
+    case "${CODEX_BIN:-}" in
+        */*)
+            if [ "$CODEX_BIN" -ef "${BASH_SOURCE[0]}" ]; then
+                echo "codex shim: refusing a dispatched run whose CODEX_BIN '$CODEX_BIN' is the shim itself - the dispatcher checked the shim, not the codex it would run. Unset CODEX_BIN or point it at the real codex." >&2
+                exit 2
+            fi ;;
+    esac
+fi
+
 _real=""
 _old_ifs="$IFS"
 IFS=:
 for _d in $PATH; do
-    [ -n "$_d" ] || _d=.
+    case "$_d" in /*) ;; *) continue ;; esac
     _p="$(cd "$_d" 2>/dev/null && pwd -P)" || continue
     [ "$_p" != "$_self_dir" ] || continue
     [ -f "$_p/codex" ] && [ -x "$_p/codex" ] || continue
