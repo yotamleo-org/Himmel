@@ -279,7 +279,7 @@ if [ "$CANCELLED" -eq 0 ] && { [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -
     if [ "$RC" -eq 0 ]; then STATUS=$PSTATUS REASON="$(pf reason)"
     else REASON="$LAUNCHER exited $RC; $(pf reason)"; fi
     [ "$PROVIDER" = anthropic ] || [ "$STATUS" != OK ] ||
-      REASON="$REASON; no file contents were attached to this non-Claude call, so an empty list means nothing was checked"
+      REASON="$REASON; no file contents were attached to this non-Claude call, so its sites are unverified and an empty list means nothing was checked"
   else
     [ "$RC" -ne 0 ] || { STATUS=ERROR REASON="result parser failed"; }
   fi

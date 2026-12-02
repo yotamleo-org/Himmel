@@ -489,6 +489,15 @@ for (const spec of PROVIDERS) {
     assert.ok(!JSON.stringify(r.art).includes(spec.key));
   }));
 
+  test(`${spec.kind}: a NO-GO for missing material, class other with its class-reason, is recorded`, () => withProvider(spec, {
+    responder: () => [200, spec.answer(`**NO-GO** for head \`${HEAD}\`.\n\nclass: other\nclass-reason: the message holds no diff to check\n\nThe question names scripts/x.sh but shows none of it.`)] }, async (p) => {
+    const r = await p.run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.art.status, 'RECORDED');
+    assert.equal(r.art.verdict, 'NO-GO');
+    assert.match(readFileSync(r.art.verdict_path, 'utf8'), /^class-reason: the message holds no diff to check$/m);
+  }));
+
   test(`${spec.kind}: a verdict naming another head is STALE and nothing is written to the verdict store`, () => withProvider(spec, { responder: () => [200, spec.answer(go(OLD))] }, async (p) => {
     const r = await p.run();
     assert.equal(r.status, 3);

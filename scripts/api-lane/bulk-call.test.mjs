@@ -589,7 +589,7 @@ const batchResponder = (answers) => {
       polls += 1;
       if (polls < 2) return [200, { name: 'batches/b1', done: false, metadata: { state: 'BATCH_STATE_RUNNING' } }];
       return [200, { name: 'batches/b1', done: true, metadata: { state: 'BATCH_STATE_SUCCEEDED' },
-        response: { inlinedResponses: { inlinedResponses: answers.map((text, i) => ({ metadata: { key: `p${i + 1}` }, response: gemAnswer(text) })) } } }];
+        response: { inlinedResponses: { inlinedResponses: answers.map((text, i) => (typeof text === 'object' ? { metadata: { key: `p${i + 1}` }, error: { message: text.error } } : { metadata: { key: `p${i + 1}` }, response: gemAnswer(text) })) } } }];
     }
     return [404, { error: { message: 'not found' } }];
   };
@@ -619,20 +619,31 @@ test('gemini batch kind: one Batch job, one request per listed file, sites merge
 });
 
 test('gemini batch kind: a request that failed, or a site naming another request\'s file, keeps no site', async () => {
-  for (const bad of ['fail', 'other-file']) {
+  const cases = { fail: 'INVALID', 'other-file': 'INVALID', 'request-error': 'ERROR' };
+  for (const [bad, expected] of Object.entries(cases)) {
     const p = await providerFixture(BATCH_SPEC);
     try {
-      const answersFor = bad === 'fail'
-        ? [JSON.stringify({ sites: [] }), 'not json at all']
-        : [JSON.stringify({ sites: [{ file: p.p.b, line: 1, why: 'wrong file for this request' }] }), JSON.stringify({ sites: [] })];
+      const answersFor = {
+        fail: [JSON.stringify({ sites: [] }), 'not json at all'],
+        'other-file': [JSON.stringify({ sites: [{ file: p.p.b, line: 1, why: 'wrong file for this request' }] }), JSON.stringify({ sites: [] })],
+        'request-error': [JSON.stringify({ sites: [] }), { error: 'the request failed' }],
+      }[bad];
       p.setResponder(batchResponder(answersFor));
       const r = await p.run([...p.args, '--kind', 'batch']);
       assert.equal(r.status, 3, `${bad}: ${r.stderr}`);
-      assert.equal(r.art.status, 'INVALID', bad);
+      assert.equal(r.art.status, expected, bad);
       assert.deepEqual(r.art.sites, []);
     } finally { p.close(); }
   }
 });
+
+test('a non-Claude OK with an empty sites list says its sites are unverified and nothing was checked', () => withProvider(PROVIDERS[0], { text: JSON.stringify({ sites: [] }) }, async (p) => {
+  const r = await p.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.art.status, 'OK');
+  assert.equal(r.art.site_count, 0);
+  assert.match(r.art.reason, /sites are unverified and an empty list means nothing was checked/);
+}));
 
 test('the batch kind needs a Gemini flash model and a known kind', () => {
   const f = fixture();

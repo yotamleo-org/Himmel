@@ -59,7 +59,9 @@ llm_backend_provider_ready() {
       const { readFileSync, lstatSync } = require("node:fs");
       const { dirname, join } = require("node:path");
       try {
-        const dir = dirname(JSON.parse(readFileSync(process.argv[1], "utf8")).ledger_path);
+        const roster = JSON.parse(readFileSync(process.argv[1], "utf8"));
+        if (!roster.accounts || !Object.hasOwn(roster.accounts, process.argv[2])) process.exit(1);
+        const dir = dirname(roster.ledger_path);
         const st = lstatSync(join(dir, `key-${process.argv[2]}.env`));
         process.exit(st.isFile() && (st.mode & 0o777) === 0o600 && st.uid === process.getuid() ? 0 : 1);
       } catch { process.exit(1); }
