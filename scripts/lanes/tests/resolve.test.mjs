@@ -68,8 +68,7 @@ test('T3 thread lanes resolve without headless dispatch recipes', () => {
   for (const id of ['gemini-4-argon', 'gemini-3.8-flash']) {
     assert.equal(models[id].model_class, 'none', `${id} remains unranked`);
   }
-  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-4-hydrogen', 'gemini-3.8-flash',
-    'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon'];
+  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-4-hydrogen', 'gemini-3.8-flash'];
   const claudeIds = ['claude-opus-5-5', 'claude-sonnet-5-5'];
   for (const id of [...geminiIds, ...claudeIds]) assert.ok(models[id], `${id} is on the antigravity-t3 lane`);
   for (const id of [...geminiIds, ...claudeIds]) {

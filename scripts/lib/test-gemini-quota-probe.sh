@@ -222,8 +222,8 @@ pf() {
 rm -f "$W/pf-state"
 pf gemini-4-neon "$W/agy-empty5h"
 check "Gemini pool empty, a Gemini model → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
-pf gemini-pro-orchestrator-argon "$W/agy-empty5h"
-check "Gemini pool empty, an Orchestrator → SKIPPED-BANK (one pool)" SKIPPED-BANK "$PFOUT"
+pf gemini-4-hydrogen "$W/agy-empty5h"
+check "Gemini pool empty, another Gemini model → SKIPPED-BANK (one pool)" SKIPPED-BANK "$PFOUT"
 pf gemini-4-neon "$W/agy-full"
 check "Gemini pool full → PROCEED (control)" PROCEED "$PFOUT"
 epoch_of() { jq -nr --arg t "$1" '$t | fromdateiso8601'; }
