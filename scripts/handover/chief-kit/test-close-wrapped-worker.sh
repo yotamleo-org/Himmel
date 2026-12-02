@@ -3027,7 +3027,7 @@ RW="$W/reapproc"
 RW_CLAUDE="$W/reapproc.claude-pids"
 RW_PGREP="$W/bin-rw/pgrep"
 mkdir -p "$W/bin-rw"
-# shellcheck disable=SC2016  # the stub body expands when the stub runs
+# shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\nif [ "$1" = "-x" ]; then cat %q; exit 0; fi\nexit 1\n' "$RW_CLAUDE" > "$RW_PGREP"
 chmod +x "$RW_PGREP"
 rw_reset() { rm -rf "$RW"; mkdir -p "$RW"; : > "$RW_CLAUDE"; reset_calls; }
@@ -3049,7 +3049,7 @@ rw_unreadable_stat() {
     if [ -r "$RW/$1/stat" ]; then rm -f "$RW/$1/stat"; mkdir "$RW/$1/stat"; fi
 }
 run_reap() {
-    CALLS_LOG="$CALLS" CLAUDE_SESSIONS_PROC="$RW" CLAUDE_SESSIONS_PGREP="$RW_PGREP" \
+    CALLS_LOG="$CALLS" CLAUDE_SESSIONS_PROC="$RW" CLAUDE_SESSIONS_PGREP="${RW_PGREP_BIN:-$RW_PGREP}" \
         RW_CLAUDE_PIDS="$RW_CLAUDE" KILL_BIN="$KILL_STUB" CLOSE_WRAPPED_WORKER_REAP_HOOK="${RW_HOOK:-}" \
         bash "$SCRIPT" "$@"
 }
@@ -3085,6 +3085,14 @@ check "R4 reap-window: a bash pid is refused -> rc 13" "$rc" "13"
 rc=0; run_reap --reap-window 5300 >/dev/null 2>&1 || rc=$?
 check "R4 reap-window: a konsole without a tabtitle=HIMMEL- argument is refused -> rc 13" "$rc" "13"
 check "R4 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+RW_PGREP_GONE="$W/bin-rw/pgrep-window-exits"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nrm -rf "$CLAUDE_SESSIONS_PROC/5100"\nif [ "$1" = "-x" ]; then cat %q; exit 0; fi\nexit 1\n' "$RW_CLAUDE" > "$RW_PGREP_GONE"
+chmod +x "$RW_PGREP_GONE"
+rw_empty_window
+rc=0; RW_PGREP_BIN="$RW_PGREP_GONE" run_reap --reap-window 5100 >/dev/null 2>&1 || rc=$?
+check "R4 reap-window: a window that exits during the read is gone -> rc 13" "$rc" "13"
+check "R4 reap-window: the exited window was not signalled" "$(cat "$CALLS")" ""
 
 rw_empty_window
 rc=0; out=$(run_reap --check --reap-window 5100 2>&1) || rc=$?
@@ -3126,7 +3134,7 @@ check "R6 reap-window: the plumbing failure signalled nothing" "$(cat "$CALLS")"
 rm -rf "$RW/5101/stat"
 
 RW_HOOK7="$W/rw-hook7.sh"
-# shellcheck disable=SC2016  # the hook body expands when the hook runs
+# shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\nprintf "5100 (konsole) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 99999 0 0\\n" > "$CLAUDE_SESSIONS_PROC/5100/stat"\n' > "$RW_HOOK7"
 chmod +x "$RW_HOOK7"
 rw_empty_window

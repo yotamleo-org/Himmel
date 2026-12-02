@@ -3,10 +3,8 @@
 # Platform guard: Linux bash 3.2+ (reads procfs, same guard as claude-sessions.sh).
 #
 #   proc_descendants_live <pid>
-#       prints "<pid><TAB><comm>" per live descendant (state not Z or X), breadth first,
-#       from one pass over <root>/[0-9]*/stat, walking ppid links. The comm is the text
-#       between the first "(" and the last ")" of the stat line, so a comm holding spaces
-#       or ")" cannot shift the fields. rc 0 on a complete scan; rc 2 when a listed stat
+#       prints "<pid><TAB><comm>" per live descendant (state not Z or X), breadth first.
+#       rc 0 on a complete scan; rc 2 when a listed stat
 #       entry exists but cannot be read or parsed (it could be a descendant), or when the
 #       listing does not hold <pid> itself (an unlistable root reads as empty, never as
 #       "no descendants"), with nothing printed. An entry that is gone by the time it is read exited, and is skipped.

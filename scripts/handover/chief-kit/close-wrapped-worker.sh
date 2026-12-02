@@ -15,8 +15,7 @@
 #        close-wrapped-worker.sh [--check] --sweep --fleet <manifest>
 #        close-wrapped-worker.sh [--check] --reap-window <pid>
 # --reap-window TERMs one himmel konsole window (comm konsole, an argument starting `tabtitle=HIMMEL-`)
-# and nothing else, and only while its two scans find no live process in it: worker tab mode makes every later worker a
-# child of one window, so a bare kill of a stale window ends them all. It takes no doc and refuses beside
+# and nothing else, and only while its two scans find no live process in it. It takes no doc and refuses beside
 # --finished, --sweep, --chief and --fleet (exit 2). It reads the pid's start time and its live descendants
 # (scripts/lib/proc-descendants.sh; a live claude is named from claude_sessions), prints each one it
 # found and exits 12 if any lives; --check stops there and prints SAFE-TO-REAP <pid>. It then reads
@@ -111,9 +110,7 @@
 #      Not for --chief: a predecessor chief with 0 sessions still exits 5.
 #   1  a plumbing failure (census, library load, doc listing, fleet manifest), or the
 #      TERM signal itself failed; never the housekeeping, which the sweep reports.
-#      With --reap-window: the process table or the claude census cannot be read (this includes
-#      the window pid vanishing before its stat entry is collected: retry, a pid still gone then
-#      reads as 13), a library
+#      With --reap-window: the process table or the claude census cannot be read, a library
 #      fails to load, or the window TERM fails; nothing was signalled in the first cases
 #   2  usage (missing/unreadable doc). With --reap-window: no pid, a pid that is not decimal or is
 #      0 or 1, or the mode combined with --finished, --sweep, --chief or --fleet
@@ -255,6 +252,10 @@ if [ "${1:-}" = --reap-window ]; then
             return 1
         fi
         desc=$(proc_descendants_live "$REAP_PID"); rc=$?
+        if [ "$rc" -ne 0 ] && [ ! -e "$stat" ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID is gone" >&2
+            return 13
+        fi
         if [ "$rc" -ne 0 ]; then
             echo "close-wrapped-worker: cannot read the process table under $REAP_PROC (rc=$rc) - nothing signalled" >&2
             return 1
