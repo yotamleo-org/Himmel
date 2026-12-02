@@ -895,6 +895,7 @@ third_writer_dir_rows() {
         if [ -f "$f/keep" ]; then kept="$(cat "$f/keep")"; fi
     done
     expect_eq "$tag: the swapped operator directory is kept under the quarantine name" "$kept" "operator"
+    expect_has "$tag: the kept quarantine name is reported on stderr" "changed during removal; it is kept as .himmel-unlink-" "$HL_OUT"
 }
 
 spare_sandbox_with_own_link

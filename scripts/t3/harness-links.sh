@@ -608,9 +608,7 @@ atomic_unlink_own() {
                 } else {
                     try {
                         if (fs.lstatSync(qPath).isDirectory()) {
-                            let leafTaken = true;
-                            try { fs.lstatSync(dstPath); } catch (le) { if (le && le.code === "ENOENT") leafTaken = false; }
-                            if (leafTaken) throw new Error("leaf re-created");
+                            fs.mkdirSync(dstPath);
                             fs.renameSync(qPath, dstPath);
                         } else {
                             fs.linkSync(qPath, dstPath);
@@ -681,11 +679,7 @@ atomic_unlink_own() {
                 "    else:",
                 "        try:",
                 "            if stat.S_ISDIR(os.lstat(q, dir_fd=dfd).st_mode):",
-                "                try:",
-                "                    os.lstat(leaf, dir_fd=dfd)",
-                "                    raise FileExistsError(leaf)",
-                "                except FileNotFoundError:",
-                "                    pass",
+                "                os.mkdir(leaf, dir_fd=dfd)",
                 "                os.rename(q, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)",
                 "            else:",
                 "                os.link(q, leaf, src_dir_fd=dfd, dst_dir_fd=dfd, follow_symlinks=False)",
