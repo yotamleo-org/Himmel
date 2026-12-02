@@ -74,10 +74,8 @@
 # focus=WARN:<warn> (a good run whose chains or drift stage failed, or whose version holds a loop or an unreadable link); focus=skip; --mark-dirty marks a ship event the refresh
 # has not yet seen.
 # The whole run is cut off at FOCUS_REFRESH_BUDGET seconds (default 420) and reads
-# FAILED:timeout. 240 s was shorter than one slow pass: on 2026-12-02 at load 23-26 the Jira mirror alone took
-# 28 s (a re-read, 63 s from nothing) and runs twice when the sweep moved a ticket; the sweep (80 s cap) and the
-# drift pass (97-212 s) come on top. Any FAILED run keeps the last good pass's fields as they were and marks them
-# `fields-stale=1`; `last-good=<epoch>` is the time of the last ok pass, and an ok pass clears the marker.
+# FAILED:timeout. Any FAILED run keeps the last good pass's fields and marks them `fields-stale=1`;
+# `last-good=<epoch>` is the time of the last ok pass, and an ok pass clears the marker.
 #
 #
 # Test seams (env): FR_JIRA FR_SWEEP FR_TRACKER FR_DRIFT FR_DRIFT_SUMMARY FR_KNOWN_SYNC FR_CHAIN_GRAPH FR_DISPOSITIONS (each one executable),
