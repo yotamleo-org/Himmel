@@ -2,7 +2,7 @@
 // call, no real credential. Breaks caught: native-bank coupling, A/B fallback,
 // credential/selector mismatch, provider-flag precedence, key leakage to
 // non-API children, lost source metadata, settling unverified cost.
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -11,6 +11,11 @@ import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chainNamesSub, fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
+
+const [PART, PARTS] = /^([1-9]\d*)\/([1-9]\d*)$/.test(process.env.CLAUDE_API_TEST_PART ?? '')
+  ? process.env.CLAUDE_API_TEST_PART.split('/').map(Number) : [1, 1];
+let registered = 0;
+const test = (...args) => { if (registered++ % PARTS === PART - 1) nodeTest(...args); };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LAUNCH = join(HERE, 'claude-api.sh');
@@ -172,6 +177,14 @@ test('managed funded API commits exact ownership and releases it on a terminal c
   managedEvidence(f, 'api-complete');
 });
 
+async function closeWithin(child, done, ms = 20000) {
+  let timer;
+  const code = await Promise.race([done, new Promise((r) => { timer = setTimeout(() => r('hung'), ms); })]);
+  clearTimeout(timer);
+  if (code === 'hung') { child.kill('SIGKILL'); await done; }
+  return code;
+}
+
 test('managed API reservation racing pause in another chief refuses before the call', async () => {
   const f = fixture();
   const managed = managedFixture(f, true);
@@ -191,7 +204,7 @@ test('managed API reservation racing pause in another chief refuses before the c
     const pause = spawnSync('bash', [join(HIMMEL_REPO, 'scripts/handover/chief-kit/fleet-manifest.sh'), 'control', 'set', managed.FLEET_LAUNCH_MANIFEST, '--mode', 'paused', '--expect-gen', '2'], { env: f.env, encoding: 'utf8' });
     assert.equal(pause.status, 0, pause.stderr);
     rmSync(hold);
-    assert.equal(await done, 10);
+    assert.equal(await closeWithin(child, done), 10);
     assert.equal(f.called(), false);
     assert.equal(readdirSync(f.env.HIMMEL_FLEET_SLOTS).filter(n => !n.startsWith('.')).length, 0);
     const owners = spawnSync('bash', [join(HIMMEL_REPO, 'scripts/handover/chief-kit/fleet-manifest.sh'), 'runtime', 'owners', '--manifest', managed.FLEET_LAUNCH_MANIFEST], { env: f.env, encoding: 'utf8' });
@@ -201,7 +214,7 @@ test('managed API reservation racing pause in another chief refuses before the c
   } finally {
     rmSync(hold, { force: true });
     child.kill('SIGTERM');
-    await done;
+    await closeWithin(child, done);
   }
 });
 
@@ -225,11 +238,11 @@ test('managed API commitment is visible to pause until its terminal call is reap
     assert.equal(JSON.parse(ack.stdout).in_flight.length, 1);
     managedEvidence(f, 'api-in-flight-ack', { acknowledgement: JSON.parse(ack.stdout) });
     rmSync(hold);
-    assert.equal(await done, 0);
+    assert.equal(await closeWithin(child, done), 0);
   } finally {
     rmSync(hold, { force: true });
     child.kill('SIGTERM');
-    await done;
+    await closeWithin(child, done);
   }
 });
 
@@ -328,7 +341,11 @@ test('a managed API call stopped by TERM with a process of its tree that stays i
   const holder = spawn('python3', ['-c', 'import os, time\npid = os.fork()\nif pid == 0:\n    os._exit(0)\nprint(pid, flush=True)\ntime.sleep(600)'], { stdio: ['ignore', 'pipe', 'ignore'] });
   let stub = 0;
   try {
-    const zombie = await new Promise((resolve, reject) => { holder.once('error', reject); holder.stdout.once('data', d => resolve(Number(String(d).trim()))); });
+    const zombie = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('the zombie holder printed no pid within 15 s')), 15000);
+      holder.once('error', (e) => { clearTimeout(timer); reject(e); });
+      holder.stdout.once('data', d => { clearTimeout(timer); resolve(Number(String(d).trim())); });
+    });
     const bin = join(f.dir, 'bin');
     mkdirSync(bin);
     const real = spawnSync('bash', ['-c', 'command -v pgrep'], { env: f.env, encoding: 'utf8' }).stdout.trim();
@@ -974,6 +991,28 @@ test('a stdin prompt whose scratch file vanishes after the size check still reac
   assert.equal(r.status, 0, r.stderr);
   assert.equal(seenStdin(f), PROMPT, 'the call did not get the prompt');
   assert.deepEqual(promptFiles(f), []);
+});
+
+test('a stdin prompt whose scratch file vanishes after the size check is still replayed by the fallback', () => {
+  const shimmed = (f) => {
+    const shim = join(f.dir, 'shim');
+    mkdirSync(shim);
+    writeFileSync(join(shim, 'wc'), '#!/bin/bash\nreal="$(PATH="$REAL_PATH" command -v wc)"\n"$real" "$@"; rc=$?\n[ "$1" != -c ] || rm -f "$TMPDIR"/claude-api-prompt.*\nexit $rc\n', { mode: 0o700 });
+    return { ...withStdin(f), PATH: `${shim}:${f.env.PATH}`, REAL_PATH: f.env.PATH, STUB_FB_OUT: FB_OK };
+  };
+  const late = fixture();
+  late.config.enforce_budget = true;
+  late.save();
+  const c = late.run([...STDIN_ONLY.slice(0, -1), '50'], shimmed(late), { input: PROMPT });
+  assert.equal(c.status, 0, c.stderr);
+  assert.match(c.stderr, /reservation refused/);
+  assert.equal(seenStdin(late, '.fb'), PROMPT, 'a refusal after the buffer lost the prompt');
+  const failed = fixture();
+  const r = failed.run(STDIN_ONLY, { ...shimmed(failed), STUB_OUT: CREDIT_LOW, STUB_RC: '1' }, { input: PROMPT });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(seenStdin(failed), PROMPT);
+  assert.equal(seenStdin(failed, '.fb'), PROMPT, 'a failed call lost the prompt for the fallback');
+  promptNowhere(failed, r);
 });
 
 test('a launcher stopped while it buffers a stdin prompt removes the scratch file', async () => {

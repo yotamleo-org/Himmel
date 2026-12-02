@@ -14,10 +14,8 @@ assert_rc() { if [ "$3" = "$2" ]; then echo "PASS $1 (rc=$3)"; else echo "FAIL $
 has() { grep -qF -- "$2" <<< "$1"; }
 lacks() { ! grep -qF -- "$2" <<< "$1"; }
 
-mkdir -p "$REPO/scripts/handover/chief" "$REPO/docs" "$MIRROR/HIMMEL" "$REPO/scripts/lanes/lib" "$REPO/scripts/cr"
-printf '%s\n' '{"lanes":[{"id":"a","models":[{"id":"gpt-6.2-sol"}]}]}' > "$REPO/scripts/lanes/lanes.json"
-printf '%s\n' '{"claude_floor":{"model":"claude-opus-5-5"},"panel":[{"slug":"codex","model":"gpt-6.2-sol"}]}' > "$REPO/scripts/cr/critics.json"
-printf 'claude-opus-5-5\t4\t20\ngpt-6.2-sol\t2\t10\n' > "$REPO/scripts/lanes/lib/model-prices.tsv"
+mkdir -p "$REPO/scripts/handover/chief" "$REPO/docs" "$MIRROR/HIMMEL" "$REPO/scripts/models"
+printf '%s\n' '{"version":1,"updated":"2026-12-01","family_defaults":{"gpt":"gpt-6.2-sol","opus":"claude-opus-5-5"},"models":[{"id":"gpt-6.2-sol","family":"gpt","line":"gpt:sol","version":"6.2","status":"current"},{"id":"claude-opus-5-5","family":"opus","line":"claude:opus","version":"5.5","status":"current"}]}' > "$REPO/scripts/models/supported-models.json" || exit 1
 printf 'x\n' > "$REPO/scripts/handover/chief/chief.sh"
 printf 'x\n' > "$REPO/docs/guide.md"
 printf 'x\n' > "$REPO/README.md"
@@ -189,14 +187,14 @@ echo "== T13 a re-pinned registry makes the id the note names stale"
 fresh; note pin.md 'Critics run on gpt-6.2-sol.'
 run
 assert_rc "T13 rc before the re-pin" 0 "$rc"
-sed -i.bak 's/gpt-6.2-sol/gpt-6.3-sol/' "$REPO/scripts/cr/critics.json" && rm -f "$REPO/scripts/cr/critics.json.bak"
+jq '.family_defaults.gpt = "gpt-6.3-sol" | (.models[] | select(.id == "gpt-6.2-sol")) |= (.id = "gpt-6.3-sol" | .version = "6.3")' "$REPO/scripts/models/supported-models.json" > "$SB/repin.json" && mv "$SB/repin.json" "$REPO/scripts/models/supported-models.json" || exit 1
 g commit -qam repin
 run
 assert_rc "T13 rc after the re-pin" 1 "$rc"
 ok "T13 the old pin is reported" has "$out" "stale-model pin.md:5 gpt-6.2-sol"
-g rm -q -f scripts/cr/critics.json && g commit -qm 'drop critics'
+g rm -q -f scripts/models/supported-models.json && g commit -qm 'drop list'
 run
 assert_rc "T13 a missing registry on the ref is a setup error" 2 "$rc"
-ok "T13 names the missing registry" has "$out" "cannot read the model registry scripts/cr/critics.json"
+ok "T13 names the missing registry" has "$out" "cannot read the model registry scripts/models/supported-models.json"
 
 if [ "$FAILED" -eq 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi
