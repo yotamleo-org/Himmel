@@ -15,7 +15,7 @@
 #   0  ok (all linked or KEPT; --apply and --dry-run also exit 0 on WARN / NEEDS-APPROVAL)
 #   1  --check found a missing or dangling link, missing registry target, NEEDS-APPROVAL or SPARE block
 #   2  usage, missing jq/node/python3, malformed registry/manifest/scope list, symlinked or unreadable home,
-#      rules file link, or link target in a worktree or outside primary checkout / ~/.agents/skills
+#      rules file link, whole-directory Claude skills link, or link target in a worktree or outside primary checkout / ~/.agents/skills
 #   96 chokepoint seam guard refusal
 # Seams (registered in scripts/chokepoints.json):
 #   T3_HL_REGISTRY, T3_HL_MANIFEST, T3_HL_APPROVED_SCOPE, HIMMEL_PRIMARY_ROOT.
@@ -845,21 +845,37 @@ for idx in "${!HR_ID[@]}"; do
                 fi
             done
         fi
+        cl_seen_unapproved=$'\n'
         for pidx in "${!VP_HID[@]}"; do
             [ "${VP_HID[$pidx]}" = "claude" ] || continue
             exp_link="${VP_LINK[$pidx]}"
             exp_target="${VP_TARGET[$pidx]}"
+            case "$exp_link" in
+                "$HOME/.claude"|"$HOME/.claude/skills")
+                    die 2 "refusing whole-directory claude skills link: $exp_link"
+                    ;;
+                "$HOME/.claude/skills/"*)
+                    cl_rel="${exp_link#"$HOME/.claude/skills/"}"
+                    cl_top="${cl_rel%%/*}"
+                    if ! is_approved_skill "$cl_top"; then
+                        case "$cl_seen_unapproved" in
+                            *$'\n'"$cl_top"$'\n'*) ;;
+                            *)
+                                cl_seen_unapproved="${cl_seen_unapproved}${cl_top}"$'\n'
+                                if [ "$MODE" = "check" ]; then
+                                    cl_unapproved="${cl_unapproved:+$cl_unapproved, }$cl_top"
+                                else
+                                    printf 'NEEDS-APPROVAL claude: %s (not in scripts/lib/approved-user-scope.json; C122-user-scope warns if linked)\n' "$cl_top"
+                                fi
+                                ;;
+                        esac
+                        continue
+                    fi
+                    ;;
+            esac
             case "$cl_seen_dangling$cl_removed_own" in
                 *$'\n'"$exp_link"$'\n'*) continue ;;
             esac
-            if [ "${exp_link%/*}" = "$HOME/.claude/skills" ] && ! is_approved_skill "${exp_link##*/}"; then
-                if [ "$MODE" = "check" ]; then
-                    cl_unapproved="${cl_unapproved:+$cl_unapproved, }${exp_link##*/}"
-                else
-                    printf 'NEEDS-APPROVAL claude: %s (not in scripts/lib/approved-user-scope.json; C122-user-scope warns if linked)\n' "${exp_link##*/}"
-                fi
-                continue
-            fi
             handle_one_link "claude" "$exp_link" "$exp_target"
             case "$LINK_STATE" in
                 linked) cl_linked=$((10#$cl_linked + 1)) ;;
@@ -895,6 +911,10 @@ for idx in "${!HR_ID[@]}"; do
                             ;;
                     esac
                 else
+                    case "$cl_seen_unapproved" in
+                        *$'\n'"$sname"$'\n'*) continue ;;
+                    esac
+                    cl_seen_unapproved="${cl_seen_unapproved}${sname}"$'\n'
                     if [ "$MODE" = "check" ]; then
                         cl_unapproved="${cl_unapproved:+$cl_unapproved, }$sname"
                     else
