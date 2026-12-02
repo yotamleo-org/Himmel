@@ -1451,6 +1451,8 @@ case "$out" in *"names no qmd"*"command substitution"*) echo "PASS a refusal wit
 case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "FAIL a refusal with no qmd in it is not called a bare qmd query"; FAILED=$((FAILED + 1)) ;; *) echo "PASS a refusal with no qmd in it is not called a bare qmd query" ;; esac
 out=$(msg_case 'qmd query x')
 case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "PASS a bare qmd query keeps the bare-query text" ;; *) echo "FAIL a bare qmd query keeps the bare-query text - $out"; FAILED=$((FAILED + 1)) ;; esac
+out=$(msg_case "\$'\\x71md' query x")
+case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "PASS a qmd spelled through an ANSI-C escape keeps the bare-query text" ;; *) echo "FAIL a qmd spelled through an ANSI-C escape keeps the bare-query text - $out"; FAILED=$((FAILED + 1)) ;; esac
 out=$(msg_case '$(echo qmd) query x')
 case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "PASS a substitution naming qmd keeps the bare-query text" ;; *) echo "FAIL a substitution naming qmd keeps the bare-query text - $out"; FAILED=$((FAILED + 1)) ;; esac
 
