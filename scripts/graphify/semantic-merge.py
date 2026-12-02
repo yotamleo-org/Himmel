@@ -419,12 +419,9 @@ def cmd_untracked(a):
 
 
 def cmd_unrestore(a):
-    """Set aside the semantic nodes restore put back, which it stamps `_restored`, and the
-    semantic reference stubs (`metadata.graphify_reference_stub`).
-
-    Left in, graphify drops a restored node again and its shrink guard refuses an incremental
-    run; a stub whose id the AST pass also mints loses its metadata to the AST twin and its
-    provenance guard refuses the write. restore puts back each one the rebuild did not mint.
+    """Left in, graphify drops a restored node again and its shrink guard refuses an incremental
+    run; a reference stub whose id the AST pass also mints loses its metadata to the AST twin
+    and its provenance guard refuses the write.
     """
     graph_path = os.path.join(a.out, "graph.json")
     g = load_json(graph_path)
