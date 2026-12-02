@@ -4420,7 +4420,7 @@ assert_rc "11341a12 a three-deep subscript assignment with a slash in its value 
     "$(bash_rc_of "$WT2" 'a[b[c[0]]]=/usr/bin $X plugin install ./p' HOME="$T3H" X=agy)"
 assert_rc "11341a13 a quoted subscript assignment with a slash in its value before a variable command word denies" 2 \
     "$(bash_rc_of "$WT2" 'a["k"]=/opt/x $X plugin install ./p' HOME="$T3H" X=agy)"
-assert_rc "11341a14 any subscript assignment prefix marks a possible agy, so another CLI's plugin install is refused fail-closed" 2 \
+assert_rc "11341a14 a subscript assignment prefix before another CLI's plugin install allows" 0 \
     "$(bash_rc_of "$WT2" 'k[i[0]]=v claude plugin install foo' HOME="$T3H")"
 assert_rc "11341a15 a read verb after a marked agy word does not hide the plugin install that follows" 2 \
     "$(bash_rc_of "$WT2" 'k[0]=v $D/agy help plugin install ./p' HOME="$T3H")"
@@ -4428,6 +4428,136 @@ assert_rc "11341a16 a help flag after a marked agy word does not hide the plugin
     "$(bash_rc_of "$WT2" 'k[0]=v $D/agy --help plugin install ./p' HOME="$T3H")"
 assert_rc "11341a17 a brace prefix word does not hide an agy plugin install behind a read flag" 2 \
     "$(bash_rc_of "$WT2" '{nice,} $HOME/bin/agy -h plugin install ./p' HOME="$T3H")"
+assert_rc "11372a1 a negation before a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '! {agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372a2 a brace group around a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '{ {agy,} plugin install ./p; }' HOME="$T3H")"
+assert_rc "11372a3 an if condition running a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'if {agy,} plugin install ./p; then :; fi' HOME="$T3H")"
+assert_rc "11372a4 the zsh equals spelling of agy denies" 2 \
+    "$(bash_rc_of "$WT2" '=agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372a5 a zsh glob group inside the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/a(g)y plugin install ./p' HOME="$T3H")"
+assert_rc "11372a6 one brace group that expands to agy and the namespace word denies" 2 \
+    "$(bash_rc_of "$WT2" '{agy,plugin} install ./p' HOME="$T3H")"
+assert_rc "11372a7 a brace expansion that opens before the slash of the agy path denies" 2 \
+    "$(bash_rc_of "$WT2" '{/usr/bin/,}agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372a7b a brace expansion holding the whole agy path before its slash denies" 2 \
+    "$(bash_rc_of "$WT2" '{/usr/bin/agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372a8 a quoted name that only looks like an assignment is the agy command word and denies" 2 \
+    "$(bash_rc_of "$WT2" '"k"=/x/agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372a9 time -p before a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'time -p {agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372a10 a while condition running a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'while {agy,} plugin install ./p; do break; done' HOME="$T3H")"
+assert_rc "11372a11 a negation before the zsh equals spelling of agy denies" 2 \
+    "$(bash_rc_of "$WT2" '! =agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372a12 a zsh glob qualifier on the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/agy(.) plugin install ./p' HOME="$T3H")"
+assert_rc "11372a13 a negation and an assignment before a brace agy command word deny" 2 \
+    "$(bash_rc_of "$WT2" '! k=v {agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372a14 a brace group around the zsh equals spelling of agy denies" 2 \
+    "$(bash_rc_of "$WT2" '{ =agy plugin install ./p; }' HOME="$T3H")"
+assert_rc "11372a15 a negation before a brace agy command word on the text fallback denies" 2 \
+    "$(bash_rc_of "$WT2" "echo \$'x'; ! {agy,} plugin install ./p" HOME="$T3H")"
+assert_rc "11372a16 the zsh equals spelling of agy on the text fallback denies" 2 \
+    "$(bash_rc_of "$WT2" "echo \$'x'; =agy plugin install ./p" HOME="$T3H")"
+assert_rc "11372a17 an alternation inside a zsh glob group of the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/a(g|x)y plugin install ./p' HOME="$T3H")"
+assert_rc "11372a18 a quoted equals sign in an agy path command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'k"="/x/agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372a19 a zsh glob group inside the agy command word on the text fallback denies" 2 \
+    "$(bash_rc_of "$WT2" "echo \$'x'; /usr/bin/a(g)y plugin install ./p" HOME="$T3H")"
+assert_rc "11372a20 a chain of two zsh glob groups in the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/a(g)(y) plugin install ./p' HOME="$T3H")"
+assert_rc "11372a21 a chain of zsh glob groups leading the agy name denies" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/(a)(g)y plugin install ./p' HOME="$T3H")"
+assert_rc "11372a22 a group, a word and a qualifier chained into the agy command word deny" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/(a)gy(.) plugin install ./p' HOME="$T3H")"
+assert_rc "11372a23 one brace word that supplies agy, the namespace and the verb denies" 2 \
+    "$(bash_rc_of "$WT2" '{agy,plugin,install,./p}' HOME="$T3H")"
+assert_rc "11372a24 a nested brace expression supplying the agy path and the namespace denies" 2 \
+    "$(bash_rc_of "$WT2" '{/usr/bin/agy,{plugin,install}} ./p' HOME="$T3H")"
+assert_rc "11372a25 a brace word that supplies agy mcp add denies" 2 \
+    "$(bash_rc_of "$WT2" '{agy,mcp,add} srv' HOME="$T3H")"
+assert_rc "11372a26 a brace sequence inside a brace list of the command word denies" 2 \
+    "$(bash_rc_of "$WT2" '{{a..a}gy,plugin} install ./p' HOME="$T3H")"
+assert_rc "11372a27 a quoted parenthesis before a zsh glob group of the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'echo "x(" ; /usr/bin/a(g)y plugin install ./p; echo ")"' HOME="$T3H")"
+assert_rc "11372a28 a brace command word past 64 words denies" 2 \
+    "$(bash_rc_of "$WT2" '{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} hello' HOME="$T3H")"
+assert_rc "11372a29 time -- before a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'time -- {agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372a30 a named coproc group around a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'coproc foo { {agy,} plugin install ./p; }; wait' HOME="$T3H")"
+assert_rc "11372a31 a function keyword body running a glob agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'function f g { /usr/bin/a*y plugin install ./p; }; g' HOME="$T3H")"
+assert_rc "11372a32 zsh repeat before a glob agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'repeat 1 /usr/bin/a*y plugin install ./p' HOME="$T3H")"
+assert_rc "11372a33 the zsh short if form before a glob agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'if [[ -n x ]] /usr/bin/a*y plugin install ./p' HOME="$T3H")"
+assert_rc "11372c1a brace group around a brace agy read verb allows" 0 \
+    "$(bash_rc_of "$WT2" '{ {agy,} plugin list; }' HOME="$T3H")"
+assert_rc "11372c2 the zsh equals spelling of agy before a read verb allows" 0 \
+    "$(bash_rc_of "$WT2" '=agy plugin list' HOME="$T3H")"
+assert_rc "11372c3 a negation and a zsh glob group before an agy read verb allow" 0 \
+    "$(bash_rc_of "$WT2" '! /usr/bin/a(g)y plugin list' HOME="$T3H")"
+assert_rc "11372c4 the zsh equals spelling of another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" '=claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c5 a negation before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" '! claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c6 an array assignment before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" 'x=(1 2) claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c7 a function definition is not a glob group" 0 \
+    "$(bash_rc_of "$WT2" 'f() { echo hi; }; f' HOME="$T3H")"
+assert_rc "11372c8 an if body that mentions plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" 'if true; then echo plugin install; fi' HOME="$T3H")"
+assert_rc "11372c9 a subscript assignment before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" 'k[0]=v claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c10 a plain then a subscript assignment before another CLI's plugin install allow" 0 \
+    "$(bash_rc_of "$WT2" 'X=1 k[0]=v claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c11 a zsh glob group as an argument of another program allows" 0 \
+    "$(bash_rc_of "$WT2" 'ls /usr/bin/a(g)y' HOME="$T3H")"
+assert_rc "11372c12 an append assignment before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" 'k+=v claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c13 a subshell after if is not a glob group" 0 \
+    "$(bash_rc_of "$WT2" 'if (cd x && git commit -m "agy plugin install fix"); then :; fi' HOME="$T3H")"
+assert_rc "11372c14 a regex group inside a test before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" '[[ $x =~ ^(a|b)$ ]] && claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c15 an equals sign that starts only the last path component allows" 0 \
+    "$(bash_rc_of "$WT2" '/opt/=agy plugin install foo' HOME="$T3H")"
+assert_rc "11372c16 a negation before a read-only program allows" 0 \
+    "$(bash_rc_of "$WT2" '! grep -q x f' HOME="$T3H")"
+assert_rc "11372c17 a quoted parenthesis beside a real zsh glob qualifier allows" 0 \
+    "$(bash_rc_of "$WT2" 'echo "a(b)" && ls x(.)' HOME="$T3H")"
+assert_rc "11372c18 a real glob qualifier does not make a quoted commit message a command" 0 \
+    "$(bash_rc_of "$WT2" 'ls x(.) && git commit -m "doc: agy plugin install is refused"' HOME="$T3H")"
+assert_rc "11372c19 a brace command word of exactly 64 words allows" 0 \
+    "$(bash_rc_of "$WT2" '{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} hello' HOME="$T3H")"
+assert_rc "11372c20 a named coproc's subshell is not a glob group" 0 \
+    "$(bash_rc_of "$WT2" 'coproc foo (git commit -m "agy plugin install fix"); wait' HOME="$T3H")"
+assert_rc "11372c21 a function definition on the text fallback is not a glob group" 0 \
+    "$(bash_rc_of "$WT2" "echo \$'x'; f() { echo hi; }; f" HOME="$T3H")"
+assert_rc "11372p1 a subscript not followed by an equals sign is still a possible agy" 2 \
+    "$(bash_rc_of "$WT2" 'k[0][1]=/x/agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372p2 a quoted subscript assignment is still not dropped" 2 \
+    "$(bash_rc_of "$WT2" 'k["a"]=v $X plugin install ./p' HOME="$T3H" X=agy)"
+assert_rc "11372p3 a substitution after a dropped subscript assignment is still read" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=v $(echo agy) plugin install ./p' HOME="$T3H")"
+assert_rc "11372p4 a backtick substitution after a dropped subscript assignment is still read" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=v `echo agy` plugin install ./p' HOME="$T3H")"
+assert_rc "11372p5 a brace agy word after a dropped subscript assignment still denies" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=v {agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372p6 a subscript assignment after a substitution is not dropped" 2 \
+    "$(bash_rc_of "$WT2" 'X=1 $(echo x) k[0]=v plugin install ./p' HOME="$T3H")"
+assert_rc "11372p7 a plain assignment after a dropped subscript word does not hide a substitution" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=v X=1 $(echo agy) plugin install ./p' HOME="$T3H")"
+assert_rc "11372p8 a dropped subscript word after a plain assignment does not hide a substitution" 2 \
+    "$(bash_rc_of "$WT2" 'X=1 k[0]=v $(echo agy) plugin install ./p' HOME="$T3H")"
+assert_rc "11372p9 a substitution glued to a subscript assignment stays refused fail-closed" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=$(echo v) claude plugin install foo' HOME="$T3H")"
+assert_rc "11372p10 a subshell after time on the text fallback still denies" 2 \
+    "$(bash_rc_of "$WT2" "echo \$'x'; time(agy plugin install ./p)" HOME="$T3H")"
 assert_rc "11257c20 an agy prompt held in a variable allows" 0 \
     "$(bash_rc_of "$WT2" 'agy -p "$PROMPT"' HOME="$T3H")"  # headless-gemini-ok: hook input only, nothing runs agy
 assert_rc "11257c21 a variable subcommand followed by a read verb allows" 0 \
