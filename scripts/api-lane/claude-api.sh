@@ -278,10 +278,9 @@ run_fallback() {
       exit 2
     fi
   }
-  # a buffered stdin prompt replays from fd 6, unread since the buffer, so a removed scratch path cannot lose it; a
-  # refusal before the buffer has not read stdin, so a piped prompt still reaches the fallback; an argv prompt needs none
-  if [ -n "$PROMPT_FILE" ]; then fallback_child <&6 3<&- 6<&- &
-  elif [ "$class" = refused ]; then fallback_child <&0 3<&- 6<&- &
+  local unread_prompt_copy_fd=6 unread_caller_stdin_fd=0
+  if [ -n "$PROMPT_FILE" ]; then fallback_child <&"$unread_prompt_copy_fd" 3<&- 6<&- &
+  elif [ "$class" = refused ]; then fallback_child <&"$unread_caller_stdin_fd" 3<&- 6<&- &
   else fallback_child </dev/null 3<&- 6<&- & fi
   fb_pid=$!
   # a stop during the fallback still leaves its launch record: the subscription run may have drawn usage
