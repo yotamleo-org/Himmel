@@ -5661,6 +5661,27 @@ if [ -f "$vmrun_probe" ]; then
     esac
 fi
 
+vms_summary=""
+vmorphan_summary="?"
+vmlease_dir="${HOME:-/nonexistent}/.himmel/vm/leases"
+if [ "$tick_fast" != 1 ]; then
+    # shellcheck disable=SC2016  # the inner script expands its own positional argument
+    tick_section_refresh "${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-vmlease-refresh" 120 'timeout 330 bash "$1" tick >/dev/null 2>&1' _ "${HIMMEL_VMLEASE_PROBE:-$HERE/../../vm/vm-lease.sh}"  # gnu-ok: chief kit is Linux-only
+fi
+vmlease_at="" vmlease_a="" vmlease_b=""
+{ IFS= read -r vmlease_at; IFS= read -r vmlease_a; IFS= read -r vmlease_b; } 2>/dev/null <"$vmlease_dir/.tick.last" || :  # swallow-ok: no cache, or a short one, reads vmorphan=?
+case "$vmlease_at" in
+    '' | *[!0-9]*) ;;
+    *)
+        tick_now_s
+        if [ $((tick_now - vmlease_at)) -le 600 ]; then
+            case "$vmlease_a" in
+                skipped) vmorphan_summary=skip ;;
+                vms=*) case "$vmlease_b" in vmorphan=*) vms_summary="${vmlease_a#vms=}"; vmorphan_summary="${vmlease_b#vmorphan=}" ;; esac ;;
+            esac
+        fi ;;
+esac
+
 # tick=ARMED|MISSING|UNKNOWN: whether the periodic Monitor
 # call that is SUPPOSED to invoke this script every 60 min (the chief
 # template's `## Monitors` tick row, armed in ACTION ZERO step 10) is
@@ -5799,6 +5820,8 @@ if [ "$verbose" -eq 1 ]; then
     printf 'OpenRouter: %s\n' "$openrouter"
     printf 'worker-session failures: %s\n' "$fails_summary"
     printf 'vm runner: %s\n' "$vmrun_summary"
+    printf 'test VMs: %s\n' "${vms_summary:-none}"
+    printf 'VM orphans: %s\n' "${vmorphan_summary:-none}"
     printf 'versionless-done: %s\n' "$vdone_summary"
     printf 'version mismatch: %s\n' "$vmismatch_summary"
     [ -z "$cap_summary" ] || printf 'residual-cap: %s\n' "$cap_summary"
@@ -5863,7 +5886,7 @@ else
             ext-prs=none|dispatch=none|review=none|acts=none|inbox=none|tick=UNKNOWN|burn=none|orphans=none|nonces=ok|nonces=skip|\
             plan-index=ok|plan-index=skip|or=skip|fails=none|fails=skip|\
             versionless-done=0|versionless-done=skip|vmismatch=skip|leaks=0|leaks=skip|rm-queue=0|rm-queue=skip|wt-orphans=0|pool-closed=skip|pool-closed=0/*|prio=skip|pool-stale=skip|pool-changed=skip|pool-changed=0|pool-unheld=0|pool-unheld=skip|INTAKE=0|INTAKE=skip|chains=ok|chains=skip|residual-unversioned=skip|residual-unversioned=0|\
-            focus=ok|sdrift=0:*|stale=0:*|hreg=0/0/0) return ;;
+            focus=ok|sdrift=0:*|stale=0:*|hreg=0/0/0|vmorphan=skip) return ;;
         esac
         printf ' %s=%s' "$1" "$2"
     }
@@ -5970,6 +5993,8 @@ else
     compact_field stale "$stale_summary"
     compact_field unowned "$unowned_summary"
     compact_field arrivals "$arrivals_summary"
+    compact_field vms "$vms_summary"
+    compact_field vmorphan "$vmorphan_summary"
     printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"

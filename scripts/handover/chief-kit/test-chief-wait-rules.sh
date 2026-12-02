@@ -205,6 +205,43 @@ printf -- '- 19:10 LIVE JUDGE-REQUEST PR 1 :: judge this head\n' >> "$WT/$JL.md"
 if wt_finish; then wt_has 'RR4 a JUDGE-REQUEST worker-request wakes the chief at once' "WAKE worker-request $JL" "$WT_OUT"
 else fail 'RR4: a JUDGE-REQUEST did not wake the chief'; fi
 
+check 'VO0: the table names vmorphan as a names enter key row' \
+    "vmorphan	names	enter	0	key	absent" "$(awk -F'\t' '$1 == "vmorphan"' "$TABLE")"
+wt_ticks() {
+    local i=0
+    while [ "$i" -lt 300 ]; do
+        if [ "$(cat "$WT/ticks" 2>/dev/null || echo 0)" -ge "$1" ] && ! grep -q 'state=sampling' "$WTI.wait" 2>/dev/null; then return 0; fi
+        kill -0 "$wp" 2>/dev/null || return 0
+        sleep 0.1; i=$((i + 1))
+    done
+    return 1
+}
+wt_reset; printf '%s vms=ubuntu_new:N1:3m\n' "$WT_BASE" > "$WT/tick.line"
+wt_start; wt_settle || fail 'VO1: the baseline pass did not end'
+printf '%s vms=ubuntu_new:N1:3m vmorphan=himmel-gui-1:nolease:90m\n' "$WT_BASE" > "$WT/tick.line"
+if wt_finish; then wt_has 'VO1 an orphan entering vmorphan= wakes the chief' 'WAKE tick changed=vmorphan' "$WT_OUT"
+else fail 'VO1: an orphan entering vmorphan= did not wake'; fi
+
+wt_reset; printf '%s\n' "$WT_BASE" > "$WT/tick.line"
+wt_start; wt_settle || fail 'VO2: the baseline pass did not end'
+printf '%s vmorphan=?\n' "$WT_BASE" > "$WT/tick.line"
+if wt_finish; then wt_has 'VO2 vmorphan=? (the VMs could not be read) wakes the chief' 'WAKE tick changed=vmorphan' "$WT_OUT"
+else fail 'VO2: vmorphan=? did not wake'; fi
+
+wt_reset; printf '%s vms=ubuntu_new:N1:3m vmorphan=himmel-gui-1:nolease:90m\n' "$WT_BASE" > "$WT/tick.line"
+wt_start; wt_settle || fail 'VO3: the baseline pass did not end'
+n0="$(cat "$WT/ticks")"
+printf '%s vms=ubuntu_new:N1:9m vmorphan=himmel-gui-1:nolease:96m\n' "$WT_BASE" > "$WT/tick.line"
+wt_ticks "$((n0 + 1))" || fail 'VO3: the next pass did not end'
+wt_ticks "$((n0 + 2))" || fail 'VO3: the second pass did not end'
+check 'VO3 the same orphan, older, does not wake again' yes "$(wt_alive)"
+n0="$(cat "$WT/ticks")"
+printf '%s vms=ubuntu_new:N2:1m,himmel-gui-2:N3:4m vmorphan=himmel-gui-1:nolease:97m\n' "$WT_BASE" > "$WT/tick.line"
+wt_ticks "$((n0 + 1))" || fail 'VO4: the next pass did not end'
+wt_ticks "$((n0 + 2))" || fail 'VO4: the second pass did not end'
+check 'VO4 a vms= change alone does not wake' yes "$(wt_alive)"
+kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
+
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-chief-wait-rules.sh'
     exit 0

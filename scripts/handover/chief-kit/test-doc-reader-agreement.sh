@@ -123,6 +123,7 @@ W="$(mktemp -d "${TMPDIR:-/tmp}/dra.XXXXXX")" || { echo "FAIL: mktemp -d" >&2; e
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/home" || exit 1
 export HOME="$W/home" XDG_CACHE_HOME="$W/home/.cache" XDG_CONFIG_HOME="$W/home/.config" XDG_STATE_HOME="$W/home/.local/state"
+export HIMMEL_VMLEASE_PROBE="$W/no-vmlease-probe"
 export CLAUDE_CONFIG_DIR="$W/home/.claude"
 
 fails=0
