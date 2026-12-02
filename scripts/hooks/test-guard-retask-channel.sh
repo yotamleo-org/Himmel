@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2013,SC2016
+# shellcheck disable=SC2013,SC2016,SC2086
 # Suite for scripts/hooks/guard-retask-channel.sh.
 #
 # An Agent call or a T3 delegate_task whose brief has no RETASK block is denied,
@@ -442,9 +442,15 @@ if [ "$RC" = 0 ]; then ok "S1 20,000-row record: one pre within 2 s"; else bad "
 
 echo "== I4: the record holds digests only =="
 
-keys="$(for c in $(cat "$I4CASES"); do cat "$c"/ledger/*.jsonl 2>/dev/null; done | jq -r 'keys | join(",")' 2>/dev/null | sort -u)"
+i4_cat() {
+    local c
+    while IFS= read -r c; do
+        cat "$c"/$1 2>/dev/null
+    done <"$I4CASES"
+}
+keys="$(i4_cat 'ledger/*.jsonl' | jq -r 'keys | join(",")' 2>/dev/null | sort -u)"
 eq "I4 every row has exactly d, s, by, t, ts" "by,d,s,t,ts" "$keys"
-badd="$(for c in $(cat "$I4CASES"); do cat "$c"/ledger/*.jsonl 2>/dev/null; done | jq -r '.d | select(test("^[0-9a-f]{64}$") | not)' 2>/dev/null | wc -l | tr -d ' ')"
+badd="$(i4_cat 'ledger/*.jsonl' | jq -r '.d | select(test("^[0-9a-f]{64}$") | not)' 2>/dev/null | wc -l | tr -d ' ')"
 eq "I4 every d is 64 hex" 0 "$badd"
 LEDGER="$R2_CASE/ledger/$R2_SID.jsonl"
 if [ -f "$LEDGER" ]; then
@@ -453,7 +459,7 @@ if [ -f "$LEDGER" ]; then
 else
     bad "I4 R2's record file is missing"
 fi
-logs="$(for c in $(cat "$I4CASES"); do cat "$c"/log/guard.log 2>/dev/null; done)"
+logs="$(i4_cat 'log/guard.log')"
 if [ -n "$logs" ]; then ok "I4 the log is non-empty"; else bad "I4 the log is non-empty"; fi
 leak=0
 while IFS= read -r tok; do
@@ -461,9 +467,9 @@ while IFS= read -r tok; do
     len=${#tok}; i=0
     while [ $((i + 8)) -le "$len" ]; do
         piece="${tok:$i:8}"
-        for c in $(cat "$I4CASES"); do
+        while IFS= read -r c <&3; do
             if grep -rqF -- "$piece" "$c/ledger" "$c/log" 2>/dev/null; then leak=$((leak+1)); fi
-        done
+        done 3<"$I4CASES"
         i=$((i+1))
     done
 done <"$I4TOKS"
