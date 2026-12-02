@@ -15,7 +15,7 @@ has() { grep -qF -- "$2" <<< "$1"; }
 lacks() { ! grep -qF -- "$2" <<< "$1"; }
 
 mkdir -p "$REPO/scripts/handover/chief" "$REPO/docs" "$MIRROR/HIMMEL" "$REPO/scripts/models"
-cp "$(dirname "$CHECK")/../models/supported-models.json" "$REPO/scripts/models/supported-models.json" || exit 1
+printf '%s\n' '{"version":1,"updated":"2026-12-01","family_defaults":{"gpt":"gpt-6.2-sol","opus":"claude-opus-5-5"},"models":[{"id":"gpt-6.2-sol","family":"gpt","line":"gpt:sol","version":"6.2","status":"current"},{"id":"claude-opus-5-5","family":"opus","line":"claude:opus","version":"5.5","status":"current"}]}' > "$REPO/scripts/models/supported-models.json" || exit 1
 printf 'x\n' > "$REPO/scripts/handover/chief/chief.sh"
 printf 'x\n' > "$REPO/docs/guide.md"
 printf 'x\n' > "$REPO/README.md"
@@ -187,7 +187,7 @@ echo "== T13 a re-pinned registry makes the id the note names stale"
 fresh; note pin.md 'Critics run on gpt-6.2-sol.'
 run
 assert_rc "T13 rc before the re-pin" 0 "$rc"
-sed -i.bak 's/gpt-6.2-sol/gpt-6.3-sol/g; /gpt-6.3-sol/s/"version": "6.2"/"version": "6.3"/' "$REPO/scripts/models/supported-models.json" && rm -f "$REPO/scripts/models/supported-models.json.bak"
+jq '.family_defaults.gpt = "gpt-6.3-sol" | (.models[] | select(.id == "gpt-6.2-sol")) |= (.id = "gpt-6.3-sol" | .version = "6.3")' "$REPO/scripts/models/supported-models.json" > "$SB/repin.json" && mv "$SB/repin.json" "$REPO/scripts/models/supported-models.json" || exit 1
 g commit -qam repin
 run
 assert_rc "T13 rc after the re-pin" 1 "$rc"

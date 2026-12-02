@@ -26,7 +26,24 @@ echo "== real registries"
 cur="$(current_models_ids)"
 [ -n "$cur" ] && ok "the registries name current ids" || bad "the registries name current ids"
 
-cp "$HERE/../models/supported-models.json" "$tmp/sm.json" || die "copy list"
+cat > "$tmp/sm.json" <<'EOF' || die "write list"
+{
+  "version": 1,
+  "updated": "2026-12-01",
+  "family_defaults": {"gpt":"gpt-6.2-sol","opus":"claude-opus-5-5","fable":"claude-fable-5-2","gemini":"gemini-4-neon"},
+  "models": [
+    {"id":"gpt-6.2-sol","family":"gpt","line":"gpt:sol","version":"6.2","status":"current"},
+    {"id":"gpt-6.1-sol","family":"gpt","line":"gpt:sol","version":"6.1","status":"selectable"},
+    {"id":"gpt-6.2-astra","family":"gpt","line":"gpt:astra","version":"6.2","status":"current"},
+    {"id":"gpt-6-astra","family":"gpt","line":"gpt:astra","version":"6","status":"selectable"},
+    {"id":"gpt-6.1-terra","family":"gpt","line":"gpt:terra","version":"6.1","status":"current"},
+    {"id":"claude-opus-5-5","family":"opus","line":"claude:opus","version":"5.5","status":"current"},
+    {"id":"claude-fable-5-2","family":"fable","line":"claude:fable","version":"5.2","status":"current"},
+    {"id":"claude-fable-5-1","family":"fable","line":"claude:fable","version":"5.1","status":"selectable"},
+    {"id":"gemini-4-neon","family":"gemini","line":"gemini:neon","version":"4","status":"current"}
+  ]
+}
+EOF
 export SUPPORTED_MODELS_FILE="$tmp/sm.json"
 
 echo "== fixture registries: the newest generation per line is current"
@@ -74,7 +91,7 @@ echo "== a re-pinned registry makes the old id stale with no regex edit"
 printf 'critic on gpt-6.2-sol\ncritic on gpt-6.3-sol\n' > "$page"
 out="$(current_models_stale "$page")"
 lacks "before the re-pin the pin is current" "$out" "$page	1"
-sed 's/gpt-6.2-sol/gpt-6.3-sol/g; /gpt-6.3-sol/s/"version": "6.2"/"version": "6.3"/' "$tmp/sm.json" > "$tmp/repin.json"
+jq '.family_defaults.gpt = "gpt-6.3-sol" | (.models[] | select(.id == "gpt-6.2-sol")) |= (.id = "gpt-6.3-sol" | .version = "6.3")' "$tmp/sm.json" > "$tmp/repin.json" || die "repin fixture"
 export SUPPORTED_MODELS_FILE="$tmp/repin.json"
 out="$(current_models_stale "$page")"
 has "the old pin is flagged after the re-pin" "$out" "$page	1	gpt-6.2-sol"
@@ -87,10 +104,10 @@ current_models_ids > /dev/null 2>&1; rc=$?
 current_models_stale "$page" > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "a scan with a missing registry gives rc 2" || bad "a scan with a missing registry gives rc 2 (got $rc)"
 export SUPPORTED_MODELS_FILE="$tmp/empty.json"
-printf '{"version":1,"updated":"2026-12-01","family_defaults":{},"models":[]}\n' > "$SUPPORTED_MODELS_FILE"
+printf '{"version":1,"updated":"2026-12-01","family_defaults":{},"models":[]}\n' > "$SUPPORTED_MODELS_FILE" || die "write empty fixture"
 current_models_ids > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "an empty list gives rc 2" || bad "an empty list gives rc 2 (got $rc)"
-printf 'not json\n' > "$SUPPORTED_MODELS_FILE"
+printf 'not json\n' > "$SUPPORTED_MODELS_FILE" || die "write malformed fixture"
 current_models_ids > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "a malformed list gives rc 2" || bad "a malformed list gives rc 2 (got $rc)"
 
