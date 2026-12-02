@@ -1734,19 +1734,19 @@ assert_rc "9350 ctl echo \$MY_BYPASS_MODE"         0 "$(run_case "$(j_bash 'echo
 assert_rc "9350 ctl printenv PASSTHRU"             0 "$(run_case "$(j_bash 'printenv PASSTHRU')")"
 }
 
-# A mirror query whose clause runs rtk, not a reader, must not classify each name
-# its glob expands to: 40 more names must cost fewer than 40 more is_secret_basename
-# calls (a shim lib.sh copy counts them; load does not move a count).
+mirror_build_basename_counting_shim() {
+    mkdir -p "$mirror_dir/shim/hooks" "$mirror_dir/shim/guardrails" "$mirror_dir/m" || exit 1
+    ln -s "$HOOK" "$mirror_dir/shim/hooks/block-read-secrets.sh" || exit 1
+    ln -s "${HOOK%/*}/lib" "$mirror_dir/shim/hooks/lib" || exit 1
+    ln -s "${HOOK%/*}/../lib" "$mirror_dir/shim/lib" || exit 1
+    ln -s "${HOOK%/*}/../harnesses" "$mirror_dir/shim/harnesses" || exit 1
+    sed 's/^is_secret_basename() {/_mirror_isb() {/' "${HOOK%/*}/../guardrails/lib.sh" > "$mirror_dir/shim/guardrails/lib.sh" || exit 1
+    # shellcheck disable=SC2016 # the shim function body is literal text, expanded when the shim runs
+    printf '\nis_secret_basename() { echo x >> "%s/count"; _mirror_isb "$@"; }\n' "$mirror_dir" >> "$mirror_dir/shim/guardrails/lib.sh"
+}
 mirror_dir=$(mktemp -d "${TMPDIR:-/tmp}/secrets-mirror.XXXXXX") || exit 1
 mirror_dir=$(cd "$mirror_dir" && pwd -P) || exit 1
-mkdir -p "$mirror_dir/shim/hooks" "$mirror_dir/shim/guardrails" "$mirror_dir/m" || exit 1
-ln -s "$HOOK" "$mirror_dir/shim/hooks/block-read-secrets.sh" || exit 1
-ln -s "${HOOK%/*}/lib" "$mirror_dir/shim/hooks/lib" || exit 1
-ln -s "${HOOK%/*}/../lib" "$mirror_dir/shim/lib" || exit 1
-ln -s "${HOOK%/*}/../harnesses" "$mirror_dir/shim/harnesses" || exit 1
-sed 's/^is_secret_basename() {/_mirror_isb() {/' "${HOOK%/*}/../guardrails/lib.sh" > "$mirror_dir/shim/guardrails/lib.sh" || exit 1
-# shellcheck disable=SC2016 # the shim function body is literal text, expanded when the shim runs
-printf '\nis_secret_basename() { echo x >> "%s/count"; _mirror_isb "$@"; }\n' "$mirror_dir" >> "$mirror_dir/shim/guardrails/lib.sh"
+mirror_build_basename_counting_shim
 # shellcheck disable=SC2016 # the loop variable is literal hook input
 mirror_cmd='for v in v1.1.3 v1.1.4 v1.1.5 v1.2.0; do echo "## $v sectors"; rtk proxy grep -l "$v" *.md | xargs grep -h sector; rtk proxy grep -l "$v" *.md | xargs grep -h status; rtk proxy grep -l "$v" *.md | xargs grep -h priority; rtk proxy grep -l "$v" *.md | xargs grep -h type; rtk proxy grep -l "$v" *.md | xargs grep -h summary; done'
 mirror_input=$(j_bash "$mirror_cmd")
