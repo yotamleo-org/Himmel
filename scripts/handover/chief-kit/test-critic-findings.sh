@@ -671,6 +671,7 @@ t_seal_refuses_malformed_read() {
   check "a truncated sha is refused" read_row refuse 'READ abc1234 /p' p
   check "a relative path then a sha is refused even with a word first" read_row refuse 'READ the file docs/spec.md @SHA@' q
   check "a relative path then an uppercase sha is refused" read_row refuse 'READ notes/spec.md @UPSHA@' r
+  check "a relative path then a non-breaking space then a sha is refused" read_row refuse 'READ the file docs/spec.md'$'\xc2\xa0''@SHA@' s
   check "control: the prose line READ the input once before choosing the fix. seals" read_row seal 'READ the input once before choosing the fix.' o
   check "control: a path-first quote whose path is a slash then a space seals" read_row seal 'READ / x @SHA@' l
   check "a sha-first quote ending in a carriage return is refused" read_row refuse 'READ @SHA@ @SPEC@'$'\r' m
