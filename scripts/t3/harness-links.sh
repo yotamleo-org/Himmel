@@ -15,7 +15,7 @@
 #   0  ok (all linked or KEPT; --apply and --dry-run also exit 0 on WARN / NEEDS-APPROVAL)
 #   1  --check found a missing or dangling link, missing registry target, NEEDS-APPROVAL or SPARE block
 #   2  usage, missing jq/node/python3, malformed registry/manifest/scope list, symlinked or unreadable home,
-#      rules file link, whole-directory Claude skills link, or link target in a worktree or outside primary checkout / ~/.agents/skills
+#      rules file link, whole-directory or cross-harness Claude skills link, or link target in a worktree or outside primary checkout / ~/.agents/skills
 #   96 chokepoint seam guard refusal
 # Seams (registered in scripts/chokepoints.json):
 #   T3_HL_REGISTRY, T3_HL_MANIFEST, T3_HL_APPROVED_SCOPE, HIMMEL_PRIMARY_ROOT.
@@ -408,6 +408,14 @@ while [ -n "$RAW_VP" ] && IFS= read -r phid && IFS= read -r slink && IFS= read -
     exp_target="$EXP_PATH"
     validate_link_dest "$exp_link"
     validate_target "$exp_target"
+    case "$exp_link" in
+        "$HOME/.claude"|"$HOME/.claude/skills")
+            die 2 "refusing whole-directory claude skills link: $exp_link"
+            ;;
+        "$HOME/.claude/skills/"*)
+            [ "$phid" = "claude" ] || die 2 "refusing cross-harness link into ~/.claude/skills from $phid: $exp_link"
+            ;;
+    esac
     VP_HID+=("$phid")
     VP_LINK+=("$exp_link")
     VP_TARGET+=("$exp_target")
@@ -851,9 +859,6 @@ for idx in "${!HR_ID[@]}"; do
             exp_link="${VP_LINK[$pidx]}"
             exp_target="${VP_TARGET[$pidx]}"
             case "$exp_link" in
-                "$HOME/.claude"|"$HOME/.claude/skills")
-                    die 2 "refusing whole-directory claude skills link: $exp_link"
-                    ;;
                 "$HOME/.claude/skills/"*)
                     cl_rel="${exp_link#"$HOME/.claude/skills/"}"
                     cl_top="${cl_rel%%/*}"
@@ -929,7 +934,7 @@ for idx in "${!HR_ID[@]}"; do
                 CHECK_RC=1
             fi
             if [ -n "$cl_unapproved" ]; then
-                printf 'WARN claude: NEEDS-APPROVAL in ~/.agents/skills (not on scripts/lib/approved-user-scope.json): %s\n' "$cl_unapproved"
+                printf 'WARN claude: NEEDS-APPROVAL (not on scripts/lib/approved-user-scope.json): %s\n' "$cl_unapproved"
                 CHECK_RC=1
             fi
             if [ -n "$cl_dangling" ]; then

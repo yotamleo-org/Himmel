@@ -672,6 +672,7 @@ fresh_sandbox
 mkdir -p "$HOME/.claude/skills" "$T/primary/reg-skills"
 mkskill "$T/primary/reg-skills/synced"
 mkskill "$T/primary/reg-skills/unvetted-reg"
+mkskill "$HOME/.agents/skills/unvetted-reg"
 cat > "$T/reg-claude-own.json" <<JSON
 {"version":1,"harnesses":[{"id":"claude","home":"~/.claude","rulesHome":"~/.claude","skills":[{"link":"~/.claude/skills/synced","target":"$T/primary/reg-skills/synced"},{"link":"~/.claude/skills/unvetted-reg","target":"$T/primary/reg-skills/unvetted-reg"},{"link":"~/.claude/skills/unvetted-nested/SKILL.md","target":"$T/primary/reg-skills/unvetted-reg/SKILL.md"}],"mcp":[]}]}
 JSON
@@ -681,7 +682,7 @@ expect_eq "R6-2a registry-declared claude link applies rc 0" "$R62A_RC" 0
 expect_eq "R6-2a approved registry claude link points to registry target" "$(readlink "$HOME/.claude/skills/synced" 2>/dev/null || echo none)" "$T/primary/reg-skills/synced"
 expect_eq "R6-2a unapproved registry claude skill is not linked" "$([ -e "$HOME/.claude/skills/unvetted-reg" ] || [ -L "$HOME/.claude/skills/unvetted-reg" ] && echo linked || echo absent)" "absent"
 expect_eq "R6-2a nested unapproved registry claude skill dir is not created" "$([ -e "$HOME/.claude/skills/unvetted-nested" ] || [ -L "$HOME/.claude/skills/unvetted-nested" ] && echo created || echo absent)" "absent"
-expect_has "R6-2a unapproved registry claude skill prints NEEDS-APPROVAL" "NEEDS-APPROVAL claude: unvetted-reg" "$R62A_OUT"
+expect_eq "R6-2a duplicate unapproved skill across registry and shared skills reported once" "$(grep -cF 'NEEDS-APPROVAL claude: unvetted-reg' <<< "$R62A_OUT" || true)" "1"
 expect_has "R6-2a nested unapproved registry claude skill prints NEEDS-APPROVAL" "NEEDS-APPROVAL claude: unvetted-nested" "$R62A_OUT"
 rm -rf "$T/primary/reg-skills/synced"
 ln -s "$T/missing-other" "$HOME/.claude/skills/non-reg-dangling"
@@ -700,7 +701,17 @@ SHIM
 chmod +x "$T/hl-reg-wrap.sh"
 R62C_DOC="$(PATH="$CLEANBIN" HIMMEL_DOCTOR_HARNESS_LINKS="$T/hl-reg-wrap.sh" CLAUDE_DIR="$HOME/.claude" bash "$DOC" --no-color --only C123 --root "$REPO_ROOT" 2>&1)"
 expect_has "R6-2c C123 missing registry target uses restore-target remedy" "restore the missing skill target" "$R62C_DOC"
-expect_has "R6-2c C123 reports NEEDS-APPROVAL for unapproved registry skill" "NEEDS-APPROVAL in ~/.agents/skills (not on scripts/lib/approved-user-scope.json): unvetted-reg, unvetted-nested" "$R62C_DOC"
+expect_has "R6-2c C123 reports NEEDS-APPROVAL for unapproved registry skill" "NEEDS-APPROVAL (not on scripts/lib/approved-user-scope.json): unvetted-reg, unvetted-nested" "$R62C_DOC"
+
+fresh_sandbox
+mkdir -p "$HOME/.cursor" "$HOME/.agents/skills"
+cat > "$T/reg-claude-whole.json" <<'JSON'
+{"version":1,"harnesses":[{"id":"grok-build","home":"~/.cursor","rulesHome":null,"skills":[{"link":"~/.cursor/skills","target":"~/.agents/skills"}],"mcp":[]},{"id":"claude","home":"~/.claude","rulesHome":"~/.claude","skills":[{"link":"~/.claude/skills","target":"~/.agents/skills"}],"mcp":[]}]}
+JSON
+R62D_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-claude-whole.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/r62d.err" || R62D_RC=$?
+expect_eq "R6-2d whole-directory claude skills link refused in preflight rc 2" "$R62D_RC" 2
+expect_eq "R6-2d preflight refusal writes no earlier harness link" "$([ -e "$HOME/.cursor/skills" ] || [ -L "$HOME/.cursor/skills" ] && echo leaked || echo clean)" "clean"
 
 fresh_sandbox
 mkdir -p "$T3CODE_HOME/userdata/providers/antigravity"
