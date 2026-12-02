@@ -249,10 +249,11 @@
 # failure mode; only a caller that sets HEADED_ARM_RECORDER=1 pays for the
 # extra tty layer.
 #
-# HIMMEL_WORKER_SESSION_TABS=1 (operator switch, default off; "Worker tabs" in
-# docs/handover/running-a-chief.md):
+# Worker tabs (on by default; "Worker tabs" in docs/handover/running-a-chief.md):
 # a worker arm whose HIMMEL_CONSOLE_NAME is set opens as a tab in that
-# chief's one konsole window instead of a --separate window of its own; see
+# chief's one konsole window instead of a --separate window of its own.
+# worker_tabs=off in himmel.conf.local or himmel.conf, or
+# HIMMEL_WORKER_SESSION_TABS=0, turns it off; see
 # tab_launch below. HEADED_ARM_QDBUS (default qdbus6) pins the D-Bus client
 # that opens the tab, so a suite can shim it.
 #
@@ -1940,7 +1941,7 @@ else
         "${LAUNCH_ARGV[@]}")
 fi
 
-# tab_launch - HIMMEL_WORKER_SESSION_TABS=1: open this worker as a new tab in its
+# tab_launch - open this worker as a new tab in its
 # chief's host window (a konsole D-Bus newSession) instead of a
 # --separate window of its own, and point KPID at that window. The tab's
 # process is the worker itself (runCommand execs it over the tab's shell),
@@ -2060,8 +2061,12 @@ tab_open_host() {
     TAB_HOST="$h"
 }
 tab_launch() {
-    local wpid sid tab_sh kv pred record=1 adopt_record=0
-    case "${HIMMEL_WORKER_SESSION_TABS:-0}" in 1) ;; join) record=0 ;; *) return 1 ;; esac
+    local wpid sid tab_sh kv pred record=1 adopt_record=0 f
+    for f in "${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/himmel.conf.local" "${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/himmel.conf"; do
+        [ -r "$f" ] || continue
+        case "$(sed -n 's/^worker_tabs=//p' "$f" | head -n 1)" in off) return 1 ;; '') ;; *) break ;; esac
+    done
+    case "${HIMMEL_WORKER_SESSION_TABS:-}" in 0) return 1 ;; join) record=0 ;; esac
     [ "$ROLE" != "chief" ] && [ "$ROLE" != "signer" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1
     case "${HIMMEL_CONSOLE_NAME:-}" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
     TAB_WINDOW_FILE="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.window"
