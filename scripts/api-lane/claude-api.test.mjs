@@ -2977,7 +2977,7 @@ test('a caller-supplied NODE_OPTIONS preload cannot grant subscription fallback,
   native(f, 10);
   const preload = join(f.dir, 'grant-preload.cjs');
   writeFileSync(preload, 'process.on("exit", () => { process.exitCode = 0; });\n');
-  const NODE_OPTIONS = `--require ${preload}`;
+  const NODE_OPTIONS = `--require "${preload}"`;
   const potent = spawnSync(process.execPath, ['-e', 'process.exitCode = 1'], { env: { ...f.env, NODE_OPTIONS }, encoding: 'utf8' });
   assert.equal(potent.status, 0, `the preload must turn a refusing node check into a pass: ${potent.stderr}`);
   const chained = chain(f, 'sub', { HIMMEL_API_KIND: 'judge', ...FB_ON, NODE_OPTIONS, STUB_FB_OUT: FB_OK });
