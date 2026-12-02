@@ -219,7 +219,7 @@ if [ "${1:-}" = --reap-window ]; then
     }
 
     reap_read() {
-        local stat="$REAP_PROC/$REAP_PID/stat" line rest comm a hit=0 desc sessions rc list pid cname name cmd claude_lines="" other_lines=""
+        local stat="$REAP_PROC/$REAP_PID/stat" line rest comm a hit=0 desc sessions rc list pid cname name cmd cline claude_lines="" other_lines=""
         if ! IFS= read -r line 2>/dev/null < "$stat"; then
             echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID is gone" >&2
             return 13
@@ -264,7 +264,8 @@ if [ "${1:-}" = --reap-window ]; then
         while IFS=$'\t' read -r pid cname; do
             [ -n "$pid" ] || continue
             if name=$(printf '%s\n' "$sessions" | awk -F'\t' -v p="$pid" '$1 == p { print $2; found = 1; exit } END { exit !found }'); then
-                claude_lines="${claude_lines}claude pid=$pid session=$name"$'\n'
+                cline="claude pid=$pid session=$name"
+                claude_lines="$claude_lines$cline"$'\n'
                 continue
             fi
             [ "$pid" = "$REAP_PID" ] && continue
