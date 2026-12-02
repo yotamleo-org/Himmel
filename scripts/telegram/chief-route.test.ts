@@ -4249,6 +4249,35 @@ test("R4N11676 restore keeps a source a later epoch sealed while the scope was l
   expect(existsSync(s2Scope(t))).toBe(false);
 });
 
+test("R5N11676 a seal the other kind made before the scope opened does not count as later", async () => {
+  const t = await s2LaggingPlan();
+  const scope = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  s2Append(t.a, 1);
+  expect((await s2Pack(t, "--restore", "plan")).err).toBe("");
+  for (const [path, hash] of Object.entries(scope.preimage)) expect(sha(readFileSync(path, "utf8")), path).toBe(hash);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("R5N11676 restore refuses a source edited after a seal made while the scope was live", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const quote = "start this ticket over from scratch";
+  decide(t.specs, 906, `${CAP_KEY} operator: ${quote}\n`);
+  expect((await verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", quote, "--specs", t.specs)).err).toBe("");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const findings = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${t.a}.critic-r${n}-spec.md`, [t.a], verdictFor("SPEC", findings), ...findings)).err).toBe("");
+  }
+  s2Append(t.a, 1);
+  const edited = readFileSync(t.a, "utf8");
+  const result = await s2Pack(t, "--restore");
+  expect(result.code).not.toBe(0);
+  expect(result.err).toContain(t.a);
+  expect(result.err).toContain("chief ruling required");
+  expect(readFileSync(t.a, "utf8")).toBe(edited);
+  expect(existsSync(s2Scope(t))).toBe(true);
+});
+
 test("R4N11676 holds the ticket's ledger lock while building the pack", async () => {
   const t = await roundTree(MAJOR, []);
   expect((await s2Pack(t, "--writer")).err).toBe("");
