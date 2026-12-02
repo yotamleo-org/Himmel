@@ -493,6 +493,10 @@ const GRAPHQL_HIDDEN = [
   'api graphql -f query="$Q"',
   "api /graphql -f query='mutation{x}'",
   "api -X POST graphql -f query='mutation{x}'",
+  "api -f query='mutation{x}' graphql",
+  'api -F query=@q.gql graphql',
+  'api --input q.json graphql',
+  'api -f query="$Q" graphql',
 ];
 for (const prefix of ['gh', 'rtk gh']) {
   for (const tail of GRAPHQL_HIDDEN) {

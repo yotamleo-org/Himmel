@@ -95,9 +95,16 @@ if [ -f "$LOCK" ]; then
         JF+=("$LOCK") JH+=("$h") JW+=("lock")
     fi
 fi
+dir_in_home() {
+    local real
+    real="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+    case "$real" in "$H_REAL"/*) return 0 ;; esac
+    return 1
+}
 for prof in "${PROFILES[@]}"; do
     d="$H/$prof/skills"
     [ -d "$d" ] && [ ! -L "$d" ] || continue
+    dir_in_home "$d" || die 2 "$d resolves outside $HOME"
     for e in "$d/find-skills" "$d/.trash" "$d"/*; do
         name="${e##*/}"
         case "$name" in deep-research|synced) continue ;; esac
@@ -111,6 +118,7 @@ for prof in "${PROFILES[@]}"; do
     done
 done
 if [ -e "$H/.agents/skills/find-skills" ] || [ -L "$H/.agents/skills/find-skills" ]; then
+    dir_in_home "$H/.agents/skills" || die 2 "$H/.agents/skills resolves outside $HOME"
     MOVES+=("$H/.agents/skills/find-skills")
 fi
 

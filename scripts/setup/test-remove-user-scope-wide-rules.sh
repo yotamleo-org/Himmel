@@ -64,6 +64,7 @@ plant() {
             > "$H/$prof/settings.json" || exit 1
         chmod 600 "$H/$prof/settings.json"
         mkdir -p "$H/$prof/skills/.trash/old"
+        printf 'old %s\n' "$prof" > "$H/$prof/skills/.trash/old/note"
     done
     mkdir -p "$H/.claude-deepseek/skills" || exit 1
     jq -n --argjson k "$KEPT_JSON" '{permissions:{allow:$k}}' > "$H/.claude-deepseek/settings.json" || exit 1
@@ -91,6 +92,9 @@ backups() { find "$T/tmp" -mindepth 3 -maxdepth 3 -type d 2>/dev/null | wc -l | 
 echo "== I1/I2: the first run removes every target and keeps everything else =="
 SHIM=""
 plant
+printf '# find-skills\n' > "$H/.agents/skills/find-skills/SKILL.md" || exit 1
+dr_before="$(cksum < "$H/.agents/skills/deep-research/SKILL.md")" || exit 1
+lock_dr_before="$(jq -cS '.skills["deep-research"]' "$H/.agents/.skill-lock.json")" || exit 1
 ds_before="$(cksum < "$H/.claude-deepseek/settings.json")"
 cp "$H/.claude/settings.json" "$T/claude-before.json"
 run
@@ -116,8 +120,8 @@ want="$(jq -S --argjson t "$TARGETS_JSON" '.permissions.allow -= $t' "$T/claude-
 check "I2 every non-target entry of ~/.claude/settings.json is unchanged" "$(jq -S . "$H/.claude/settings.json")" "$want"
 check "I2 a file holding no target keeps its checksum" "$(cksum < "$H/.claude-deepseek/settings.json")" "$ds_before"
 check "I2 a rewritten file keeps its mode" "$(mode_of "$H/.claude-codex/settings.json")" 600
-here "I2 deep-research is untouched" "$H/.agents/skills/deep-research/SKILL.md"
-check "I2 the lock keeps deep-research" "$(jq -r '.skills | has("deep-research")' "$H/.agents/.skill-lock.json")" true
+check "I2 deep-research is untouched" "$(cksum < "$H/.agents/skills/deep-research/SKILL.md")" "$dr_before"
+check "I2 the lock keeps the deep-research entry unchanged" "$(jq -cS '.skills["deep-research"]' "$H/.agents/.skill-lock.json")" "$lock_dr_before"
 check "I2 the synced link is untouched" "$(readlink "$H/.claude/skills/synced")" "$H/.agents/skills/synced"
 
 echo "== I3: the backup holds every touched item; a second run is a no-op =="
@@ -128,6 +132,10 @@ if cmp -s "$B/.claude/settings.json" "$T/claude-before.json"; then ok "I3 the ba
 for item in .claude-codex/settings.json .claude-openrouter/settings.json .agents/.skill-lock.json .claude/skills/.trash .claude-codex/skills/find-skills .claude-codex/skills/anatomy .claude-deepseek/skills/find-skills .agents/skills/find-skills; do
     here "I3 the backup holds $item" "$B/$item"
 done
+check "I3 a moved dir keeps its contents in the backup" "$(cat "$B/.claude/skills/.trash/old/note" 2>/dev/null)" "old .claude"
+check "I3 the moved find-skills keeps its contents" "$(cat "$B/.agents/skills/find-skills/SKILL.md" 2>/dev/null)" "# find-skills"
+check "I3 a moved link keeps its target" "$(readlink "$B/.claude-codex/skills/find-skills")" "$H/.agents/skills/find-skills"
+check "I3 a moved dangling link keeps its target" "$(readlink "$B/.claude-codex/skills/anatomy")" "$H/.agents/skills/anatomy"
 gone "I3 an untouched file is not in the backup" "$B/.claude-deepseek/settings.json"
 before="$(snapshot)"
 run
@@ -238,6 +246,17 @@ check "I4 an outside settings file changes nothing in HOME" "$(snapshot)" "$befo
 rm -f "$H/.claude-codex" || exit 1
 mv "$T/codex-moved" "$H/.claude-codex" || exit 1
 mv "$T/outside-codex/settings.json" "$H/.claude-codex/settings.json" || exit 1
+mv "$H/.claude-deepseek" "$T/deepseek-moved" || exit 1
+mkdir -p "$T/outside-deepseek/skills/.trash/old" || exit 1
+printf 'outside\n' > "$T/outside-deepseek/skills/.trash/old/note" || exit 1
+ln -s "$T/outside-deepseek" "$H/.claude-deepseek" || exit 1
+before="$(snapshot)"
+run
+check "I4 a skills dir that resolves outside HOME exits 2" "$RC" 2
+check "I4 the outside skills dir keeps its .trash" "$(cat "$T/outside-deepseek/skills/.trash/old/note" 2>/dev/null)" "outside"
+check "I4 an outside skills dir changes nothing in HOME" "$(snapshot)" "$before"
+rm -f "$H/.claude-deepseek" || exit 1
+mv "$T/deepseek-moved" "$H/.claude-deepseek" || exit 1
 check "I4 no backup dir is made" "$(backups)" 0
 rm -rf "$H/.claude-openrouter"
 run

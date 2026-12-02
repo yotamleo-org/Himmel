@@ -89,7 +89,8 @@ git init --quiet "$FIX" || exit 1
 FIXR="$(cd "$FIX" && pwd)"; HO2="$(cd "$WS/ho2" && pwd)"
 printf '{"permissions":{"allow":["Edit(/%s/handovers/**)","Edit(/%s/**)"]}}' "$FIXR" "$HO2" > "$WS/ho.json"
 got="$(cd "$WS" && env -u HANDOVER_DIR HOME="$WS/home" node "$FILTER" check "$WS/ho.json" "$FIXR" --no-hooks)"
-if printf '%s\n' "$got" | grep -qF "Edit(/$FIXR/handovers/**)" && printf '%s\n' "$got" | grep -qF "Edit(/$HO2/**)"; then
+if [ "$got" = "allow	Edit(/$FIXR/handovers/**)
+allow	Edit(/$HO2/**)" ]; then
   pass "HANDOVER_DIR unset with an inline handovers/ dir: no handover-root rule is approved"
 else
   fail "HANDOVER_DIR unset approved a handover-root rule: '$got'"

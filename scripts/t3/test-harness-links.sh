@@ -295,6 +295,7 @@ mkskill "$HOME/.agents/skills/deep-research"
 run_hl --apply
 expect_eq "L8-agents --apply exits 0" "$HL_RC" 0
 expect_eq "L8-agents --apply reports no NEEDS-APPROVAL" "$(grep -c 'NEEDS-APPROVAL' <<< "$HL_OUT")" "0"
+expect_eq "L8-agents claude still links the approved shared skill" "$(readlink "$HOME/.claude/skills/synced" 2>/dev/null || echo none)" "$HOME/.agents/skills/synced"
 expect_eq "L8-agents deep-research is not linked into ~/.claude/skills" "$([ -e "$HOME/.claude/skills/deep-research" ] || [ -L "$HOME/.claude/skills/deep-research" ] && echo present || echo absent)" "absent"
 expect_eq "L8-agents antigravity still reaches it through ~/.agents/skills" "$(readlink "$HOME/.gemini/config/skills" 2>/dev/null || echo none)" "$HOME/.agents/skills"
 run_hl --check
@@ -685,6 +686,17 @@ printf '%s\n' '{"skills":["synced\n"]}' > "$T/lf-scope.json"
 R5B_RC=0
 PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_APPROVED_SCOPE="$T/lf-scope.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r5b.err" || R5B_RC=$?
 expect_eq "R5-2 trailing LF in approved skill name refused rc 2" "$R5B_RC" 2
+
+echo "== R6-agents: a claude registry row naming an agentsOnlySkills name is neither linked nor reported =="
+fresh_sandbox
+mkdir -p "$HOME/.claude/skills" "$T/primary/reg-skills"
+mkskill "$T/primary/reg-skills/deep-research"
+printf '%s\n' "{\"version\":1,\"harnesses\":[{\"id\":\"claude\",\"home\":\"~/.claude\",\"rulesHome\":\"~/.claude\",\"skills\":[{\"link\":\"~/.claude/skills/deep-research\",\"target\":\"$T/primary/reg-skills/deep-research\"}],\"mcp\":[]}]}" > "$T/reg-agents-only.json" || exit 1
+R6A_RC=0
+R6A_OUT="$(PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-agents-only.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply 2>&1)" || R6A_RC=$?
+expect_eq "R6-agents --apply exits 0" "$R6A_RC" 0
+expect_eq "R6-agents registry row is not linked" "$([ -e "$HOME/.claude/skills/deep-research" ] || [ -L "$HOME/.claude/skills/deep-research" ] && echo linked || echo absent)" "absent"
+expect_eq "R6-agents registry row is not NEEDS-APPROVAL" "$(grep -c 'NEEDS-APPROVAL' <<< "$R6A_OUT")" "0"
 
 echo "== R6 regressions: registry-target own links and missing targets on --apply, --check and C123 =="
 fresh_sandbox

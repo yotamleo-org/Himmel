@@ -941,6 +941,7 @@ for idx in "${!HR_ID[@]}"; do
                 "$HOME/.claude/skills/"*)
                     cl_rel="${exp_link#"$HOME/.claude/skills/"}"
                     cl_top="${cl_rel%%/*}"
+                    is_agents_only_skill "$cl_top" && continue
                     if ! is_approved_skill "$cl_top"; then
                         case "$cl_seen_unapproved" in
                             *$'\n'"$cl_top"$'\n'*) ;;
