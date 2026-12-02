@@ -4,7 +4,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNNER="$ROOT/scripts/lib/sandbox-run.sh"
-TMP="$(mktemp -d /tmp/sandbox-run-test.XXXXXX)" || exit 1
+TMP="$(mktemp -d "${TMPDIR:?}/sandbox-run-test.XXXXXX")" || exit 1
 trap '[ -z "${churn_pid:-}" ] || kill "$churn_pid" 2>/dev/null; [ -z "${listener_pid:-}" ] || kill "$listener_pid" 2>/dev/null; rm -rf "$TMP"' EXIT
 pass=0; fail=0
 ok() { pass=$((pass + 1)); printf 'PASS %s\n' "$1"; }
@@ -108,6 +108,16 @@ else
 fi
 OUT=$(bash "$RUNNER" -- bash -c 'touch "$HOME/ok" "$TMPDIR/ok"; test -f "$HOME/ok" && test -f "$TMPDIR/ok" && echo WRITABLE' 2>&1); RC=$?
 if [ "$RC" = 0 ] && [[ "$OUT" == *WRITABLE* ]]; then ok 'HOME and scratch are writable'; else bad "writable fixtures: $OUT"; fi
+mkdir "$TMP/sandbox-root"
+sandbox_root=$(cd "$TMP/sandbox-root" && pwd -P)
+OUT=$(TMPDIR="$TMP/sandbox-root" bash "$RUNNER" -- /usr/bin/printenv SANDBOX_CANARY 2>&1); RC=$?
+case "$OUT" in
+    "$TMP/sandbox-root"/himmel-sandbox.*/canary|"$sandbox_root"/himmel-sandbox.*/canary) under_root=1 ;;
+    *) under_root=0 ;;
+esac
+if [ "$RC" = 0 ] && [ "$under_root" = 1 ] && [ -z "$(ls -A "$TMP/sandbox-root")" ]; then
+    ok 'runner scratch dir is made under TMPDIR and removed after'
+else bad "runner scratch root not under TMPDIR: rc=$RC $OUT"; fi
 OUT=$(bash "$RUNNER" -- bash -c 'echo HOOK_DENY; exit 2' 2>&1); RC=$?
 if [ "$RC" = 2 ] && [[ "$OUT" == *HOOK_DENY* ]]; then ok 'hook deny status and output preserved'; else bad "hook status: rc=$RC $OUT"; fi
 OUT=$(bash "$RUNNER" -- bash -c 'echo FD_CHECK_STARTED; if { printf leaked >&9; } 2>/dev/null; then exit 1; fi' 9> "$TMP/fd9" 2>&1); RC=$?
@@ -157,7 +167,7 @@ for input in /usr /bin /sbin /lib /lib64; do
 done
 # Bind the checkout after tmpfs so a checkout under /tmp remains visible.
 OUT=$(bwrap "${OUTER[@]}" --ro-bind "$TMP/runtime" /etc \
-    --unshare-all --unshare-user --die-with-parent --proc /proc --dev /dev \
+    --unshare-all --unshare-user --die-with-parent --proc /proc --dev /dev --unsetenv TMPDIR \
     --tmpfs /tmp --ro-bind "$ROOT" "$ROOT" --chdir "$ROOT" -- bash "$RUNNER" -- \
     bash -c 'if test -S /etc/host.sock; then echo RUNTIME_SOCKET_VISIBLE; else echo RUNTIME_MASKED; fi; if test -d /etc/hidden && test ! -e /etc/hidden/canary; then echo HIDDEN_MASKED; else echo HIDDEN_CANARY_VISIBLE; fi' 2>&1); RC=$?
 chmod 700 "$TMP/runtime/hidden"
@@ -219,7 +229,7 @@ done
 # A cache this user does not own: the same file seen from another uid.
 : > "$FINDLOG"
 OUT=$(SANDBOX_RUN_MASK_LIST="$ML" STUB_FIND_LOG="$FINDLOG" PATH="$STUBBIN:$PATH" \
-    bwrap "${OUTER[@]}" --ro-bind /etc /etc --ro-bind "$ROOT" "$ROOT" --bind "$TMP" "$TMP" \
+    bwrap "${OUTER[@]}" --tmpfs /tmp --ro-bind /etc /etc --ro-bind "$ROOT" "$ROOT" --bind "$TMP" "$TMP" \
     --unshare-all --unshare-user --uid 4242 --gid 4242 --die-with-parent --proc /proc --dev /dev \
     --chdir "$ROOT" -- bash "$RUNNER" -- /usr/bin/true 2>&1); RC=$?
 if [ "$RC" = 0 ] && [ "$(walks)" = 1 ]; then ok 'mask list owned by another uid rejected, full walk ran'; else bad "foreign-owner mask list: rc=$RC walks=$(walks) $OUT"; fi
@@ -240,7 +250,7 @@ python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.ar
 SANDBOX_RUN_MASK_LIST="$ML" bash "$R" -- bash -c "$(declare -f masked); masked late.sock"
 LATE
 : > "$FINDLOG"
-OUT=$(STUB_FIND_LOG="$FINDLOG" PATH="$STUBBIN:$PATH" bwrap "${OUTER[@]}" --bind "$TMP/rt2" /etc \
+OUT=$(STUB_FIND_LOG="$FINDLOG" PATH="$STUBBIN:$PATH" bwrap "${OUTER[@]}" --tmpfs /tmp --bind "$TMP/rt2" /etc \
     --ro-bind "$ROOT" "$ROOT" --bind "$TMP" "$TMP" --unshare-all --unshare-user --die-with-parent \
     --proc /proc --dev /dev --chdir "$ROOT" -- bash "$TMP/outer-late.sh" "$RUNNER" "$TMP/ml.late" 2>&1); RC=$?
 if [ "$RC" = 0 ] && [[ "$OUT" == *'MASKED early.sock'* ]] && [[ "$OUT" == *'WALKS-AFTER-CLEAN-CACHE 1'* ]]; then

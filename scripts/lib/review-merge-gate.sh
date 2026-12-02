@@ -208,8 +208,20 @@ _crg_critic_states() {
     node=$(_ccfg_node) || { printf 'degraded\tnode not found\n'; return 0; }
     common=$(git rev-parse --git-common-dir 2>/dev/null) || { printf 'degraded\tnot in a git repository\n'; return 0; }
     RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" \
-    RG_ABSENT_RE="$_CCFG_ABSENT_RE" "$node" -e '
+    RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" "$node" -e '
 const fs = require("fs"), cp = require("child_process"), e = process.env;
+const authorFamilies = e.RG_FAMILY ? e.RG_FAMILY.split(",").filter(Boolean) : null;
+const slotSlugs = (e.RG_SLOT || "").split(" ").filter(Boolean);
+let familyOf = null;
+if (authorFamilies) {
+    try { familyOf = require(e.RG_MF).familyOf; }
+    catch (_) { process.stdout.write("degraded\tmodel-family.cjs cannot be loaded\n"); process.exit(0); }
+}
+const isCrossFamilyAnswer = (o) => {
+    const f = familyOf(o.responding_model);
+    return f !== null && !authorFamilies.includes(f);
+};
+const SKIPPED = authorFamilies ? ["tier-excluded", "keep-one-skipped", "same-family-skipped", "standby-skipped"] : ["tier-excluded", "keep-one-skipped"];
 let txt;
 try { txt = fs.readFileSync(e.RG_LEDGER, "utf8"); }
 catch (_) { process.stdout.write("degraded\tno readable critic ledger at " + e.RG_LEDGER + "\n"); process.exit(0); }
@@ -287,23 +299,29 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     const open = unsettled.filter((o) => !fixedBelow(o));
     const fixedOnly = unsettled.filter(fixedBelow);
     const ids = (a) => a.map((o) => o.finding_id || "?").join(",");
+    const okRows = rows.filter((o) => o.status === "ok");
+    const inSlot = authorFamilies !== null && slotSlugs.includes(slug);
+    const acceptedRows = inSlot ? okRows.filter(isCrossFamilyAnswer) : okRows;
     if (open.length) {
         state = "findings-open"; detail = ids(open);
     } else if (fixedOnly.length) {
-        state = rows.some((o) => o.status === "ok") ? "findings-fixed" : "findings-open"; detail = ids(fixedOnly);
+        state = acceptedRows.length ? "findings-fixed" : "findings-open"; detail = ids(fixedOnly);
     } else if (rows.length === 0) {
         state = "not-yet-run";
-    } else if (rows.some((o) => o.status === "ok")) {
+    } else if (acceptedRows.length) {
         state = "pass";
+    } else if (okRows.length) {
+        state = "unavailable"; detail = "not-accepted";
     } else {
         const absent = rows.map((o) => String(o.reason || "").startsWith("critic-skipped")
             ? String(o.detail || "").match(ABSENT) : null).find(Boolean);
-        const other = rows.find((o) => o.reason !== "tier-excluded" && o.reason !== "keep-one-skipped");
+        const other = rows.find((o) => !SKIPPED.includes(o.reason));
         if (absent) { state = "absent"; detail = absent[0]; }
         else if (other) { state = "unavailable"; detail = String(other.reason || other.status || "unknown"); }
         else { state = "not-selected"; detail = String(rows[0].reason); }
     }
     out.push([slug, state, detail.replace(/[\t\n]/g, " ")].join("\t"));
+    if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
 }
 for (const o of recs) {
     if (o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source))
@@ -439,6 +457,65 @@ _crg_dependabot_source() {
     return 0
 }
 
+_crg_family() {
+    local owner="$1" name="$2" num="$3" head="$4" key rc=0 branch common default state node slot
+    _CRG_FAM=""; _CRG_FAM_SLOT=""; _CRG_FAM_HOLD=""
+    key="$(
+        exec 2>/dev/null
+        [ -e "$_cmg_dir/load-dotenv.sh" ] || exit 5
+        . "$_cmg_dir/load-dotenv.sh" || exit 3
+        declare -F load_policy >/dev/null 2>&1 || exit 3
+        load_policy --root "$(_load_dotenv_primary_for "$_cmg_dir/../..")" CR_IMPL_FAMILY_SINCE 2>/dev/null || exit 4
+        if [ "${CR_IMPL_FAMILY_SINCE+set}" = set ]; then printf '%s.' "$CR_IMPL_FAMILY_SINCE"; fi
+    )" || rc=$?
+    case "$rc" in
+        0) ;;
+        5) return 0 ;;
+        4) _CRG_FAM_HOLD="CR_IMPL_FAMILY_SINCE cannot be read (~/.himmel/config.json or .env unreadable)"; return 0 ;;
+        *) _CRG_FAM_HOLD="CR_IMPL_FAMILY_SINCE cannot be read (load-dotenv.sh or its load_policy cannot be loaded)"; return 0 ;;
+    esac
+    [ -n "$key" ] || return 0
+    node=$(_ccfg_node) || { _CRG_FAM_HOLD="node not found, so the review-family mode cannot be read"; return 0; }
+    branch=$(_crg_gh pr view "$num" --repo "$owner/$name" --json headRefName 2>/dev/null </dev/null) \
+        && branch=$(printf '%s' "$branch" | jq -r '.headRefName // empty' 2>/dev/null) || branch=""
+    [ -n "$branch" ] || { _CRG_FAM_HOLD="the branch of PR #$num cannot be read"; return 0; }
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { _CRG_FAM_HOLD="not in a git repository"; return 0; }
+    default=$(BASH_ENV='' bash -c '. "$1" && default_branch "$2"' _ "$_cmg_dir/../guardrails/lib.sh" "$PWD" 2>/dev/null) || default=""
+    state=$(FM_LIB="$_cmg_dir/model-family.cjs" FM_KEY="$key" FM_DEFAULT="$default" FM_TIP="$head" FM_BRANCH="$branch" \
+        FM_LEDGER="$common/cr-critic-scores.jsonl" FM_RECORD="$common/cr-impl-family/$branch" "$node" -e '
+      const fs = require("fs"), e = process.env;
+      try {
+        const mf = require(e.FM_LIB);
+        let txt = "";
+        try { txt = fs.readFileSync(e.FM_LEDGER, "utf8"); } catch (err) { if (err.code !== "ENOENT") throw err; }
+        const rows = txt.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
+        const cut = mf.mode({ key: e.FM_KEY.slice(0, -1), defaultBranch: e.FM_DEFAULT, tip: e.FM_TIP, branch: e.FM_BRANCH, rows });
+        if (cut.mode === "legacy") { console.log("legacy"); process.exit(0); }
+        if (cut.mode !== "family") { console.log("hold\t" + cut.reason); process.exit(0); }
+        const a = mf.authors(rows, e.FM_BRANCH, e.FM_RECORD);
+        if (a.unverified) console.log("hold\timpl-family-unverified");
+        else if (a.unknown.length) console.log("hold\timpl-family-unknown source=" + a.unknown[0]);
+        else if (!a.ready) console.log("hold\tno-impl-family");
+        else console.log("family\t" + a.families.join(","));
+      } catch (err) { console.log("hold\tfamily-module"); }' 2>/dev/null) || state="hold	family-module"
+    case "$state" in
+        legacy) ;;
+        family*)
+            if slot=$(critics_config_slot 2>/dev/null); then
+                _CRG_FAM="${state#family	}"
+                _CRG_FAM_SLOT=$(printf '%s\n' "$slot" | cut -f1 | tr '\n' ' ')
+            else
+                _CRG_FAM_HOLD="the cross-family slot cannot be read (critics_config_slot failed)"
+            fi ;;
+        *) _CRG_FAM_HOLD="reason=${state#hold	}" ;;
+    esac
+    return 0
+}
+
+_crg_family_hold() {
+    echo "HOLD: review-family mode cannot clear head $2 of PR #$1: $_CRG_FAM_HOLD — stamp the branch (set-impl-family.sh --model <id> --actor chief, --author none, or --void), or repair the read, then re-run."
+}
+
 # _crg_eval <config-json> <owner> <name> <pr> <head> — cr_reviewer_gate's body
 # over an already-resolved config (a review value of no_code_review is the
 # caller's to handle). Same rc and output contract as cr_reviewer_gate.
@@ -452,6 +529,12 @@ _crg_eval() {
         [ -n "$slug" ] || continue
         if [ "$prov" = github-app ]; then cr_row=1; else crit="$crit $slug"; fi
     done <<<"$rows"
+    local stby="" fam_pass=0 fam_hold=""
+    if [ -n "${_CRG_FAM:-}" ]; then
+        for slug in $_CRG_FAM_SLOT; do
+            case " $crit " in *" $slug "*) ;; *) stby="$stby $slug"; crit="$crit $slug" ;; esac
+        done
+    fi
     if [ -n "$crit" ]; then
         # shellcheck disable=SC2086  # one word per slug, by construction
         states=$(_crg_critic_states "$head" $crit) || { crit_deg="critic ledger reader failed (rc=$?)"; states=""; }
@@ -464,6 +547,15 @@ _crg_eval() {
         fi
     fi
     [ "$cr_row" -eq 1 ] && { cr_app_configured "$PWD" || armed=0; }
+    local fam_rows="$rows"
+    if [ -n "${_CRG_FAM:-}" ] && [ -z "$crit_deg" ]; then
+        printf '%s\n' "$states" | awk -F'\t' '$1 == "@accepted" { f = 1 } END { exit !f }' && fam_pass=1
+        for slug in $stby; do
+            printf '%s\n' "$states" | awk -F'\t' -v s="$slug" '$1 == "@accepted" && $2 == s { f = 1 } END { exit !f }' || continue
+            fam_rows="$fam_rows"$'\n'"$slug"$'\t'hard$'\t'false$'\t'standby
+        done
+        [ "$fam_pass" = 1 ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
+    fi
 
     # Each row's state before any CodeRabbit call: absent and not-selected
     # rows leave the set, except that a required row cannot be absent (it is
@@ -516,12 +608,17 @@ _crg_eval() {
                     [ -z "$db_src" ] || { state=dependabot-go; detail=""; } ;;
             esac
         fi
-        case "$state" in absent|not-selected) ;; *) [ "$mode" = hard ] && hard_left=1 ;; esac
+        if [ "$fam_pass" = 1 ] && [ "$prov" != github-app ]; then
+            case " $_CRG_FAM_SLOT " in
+                *" $slug "*) case "$state" in unavailable|not-yet-run) state=failed-over; detail="" ;; esac ;;
+            esac
+        fi
+        case "$state" in absent|not-selected|failed-over) ;; *) [ "$mode" = hard ] && hard_left=1 ;; esac
         table="$table$slug"$'\t'"$mode"$'\t'"$prov"$'\t'"$state"$'\t'"$detail"$'\n'
-    done <<<"$rows"
+    done <<<"$fam_rows"
     [ -n "$crit_deg" ] && deg="critic ledger: $crit_deg"
 
-    if [ "$hard_left" -eq 0 ]; then
+    if [ "$hard_left" -eq 0 ] && [ -z "$fam_hold" ]; then
         files=$(printf '%s' "$cfg" | jq -r '[.files.base, .files.local] | map(select(. != null)) | join(", ")' 2>/dev/null || true)
         echo "cr-reviewer-gate: config error: $files: no hard reviewer in the effective set for head $head of PR #$num (absent and not-selected rows leave it) — make one row \"mode\": \"hard\", or set \"review\": \"no_code_review\" to merge on CI alone (docs/configuration.md)."
         return 2
@@ -529,6 +626,7 @@ _crg_eval() {
 
     case "$table" in *$'\t'to-read$'\t'*) _crg_coderabbit "$owner" "$name" "$num" "$head" ;; esac
     [ -n "${_CRG_CR_DEG:-}" ] && deg="${deg:+$deg; }$_CRG_CR_DEG"
+    [ -z "$fam_hold" ] || hold="$fam_hold"$'\n'
 
     while IFS=$'\t' read -r slug mode prov state detail; do
         [ -n "$slug" ] || continue
@@ -539,7 +637,7 @@ _crg_eval() {
         fi
         disp="$state${detail:+($detail)}"
         case "$state" in
-            pass|absent|not-selected|degraded) ;;
+            pass|absent|not-selected|degraded|failed-over) ;;
             judge-go)
                 note="${note}NOTE: signed judge GO ($jg_src) at head $head of PR #$num stands in for $slug (hard) at the release — ci:go spends runner minutes and never satisfies a gate; the merge gate still reads $slug itself."$'\n' ;;
             dependabot-go)
@@ -635,6 +733,12 @@ cr_reviewer_gate() {
     if [ -z "$owner" ] || [ -z "$name" ] || [ "$owner" = "$repo" ]; then
         echo "cr-reviewer-gate: degraded (cannot tell the repo's owner/name)" >&2; return 3
     fi
+    local _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD=""
+    _crg_family "$owner" "$name" "$num" "$head"
+    if [ -n "$_CRG_FAM_HOLD" ]; then
+        _crg_family_hold "$num" "$head"
+        return 1
+    fi
     rc=0
     _crg_eval "$cfg" "$owner" "$name" "$num" "$head" || rc=$?
     return "$rc"
@@ -729,7 +833,12 @@ cr_merge_gate() {
     # status or thread query) is remembered and fails open only at the end,
     # when nothing blocked: a broken query is not evidence here (the release
     # check never fails open on it).
-    local crg_out crg_rc=0 crg_degraded=0 _CRG_RELEASE=0
+    local crg_out crg_rc=0 crg_degraded=0 _CRG_RELEASE=0 _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD=""
+    _crg_family "$owner" "$name" "$num" "$head"
+    if [ -n "$_CRG_FAM_HOLD" ]; then
+        _crg_family_hold "$num" "$head" | sed 's/^HOLD: /BLOCK: /'
+        return 2
+    fi
     crg_out=$(_crg_eval "$cfg" "$owner" "$name" "$num" "$head") || crg_rc=$?
     case "$crg_rc" in
         1) printf '%s\n' "$crg_out" | sed 's/^HOLD: /BLOCK: /'; return 2 ;;

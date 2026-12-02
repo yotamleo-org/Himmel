@@ -1258,9 +1258,14 @@ if [ "$DATE_GIVEN" -eq 1 ]; then
     esac
 fi
 state_dir="$root/$slug/$bucket"
-# The chief parent defaults to Opus (default parent tier);
-# Fable is the escalation target, reached only via --model / CHIEF_MODEL.
-model="${MODEL:-${CHIEF_MODEL:-claude-opus-5-5}}"
+if [ -n "${MODEL:-}" ]; then
+    model="$MODEL"
+elif [ -n "${CHIEF_MODEL:-}" ]; then
+    model="$CHIEF_MODEL"
+elif ! model="$(node "$HERE/../../lanes/route.mjs" ask --kind chief --no-lanes 2>/dev/null | jq -er 'select(.refusal == null) | .model | strings' 2>/dev/null)" || [ -z "$model" ]; then  # swallow-ok: no route refuses the launch on the next line
+    err "scripts/lanes/route.mjs gave no route for kind chief, so this chief has no model; fix the router, or pass --model <name> (or CHIEF_MODEL) to launch on a named model"
+    exit 2
+fi
 fill_percent="${CHIEF_FILL_PERCENT:-45}"
 # Resolve once for both printed and armed launches. An explicit
 # --context overrides the chief-only environment choice and 1m default.

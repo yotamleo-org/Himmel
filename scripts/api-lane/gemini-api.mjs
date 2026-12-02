@@ -411,7 +411,7 @@ function resolveGuardRoots(env) {
   return { lunaRoots, handoverRoots };
 }
 
-export function checkEgress({ corpora, purpose, provider, texts, files = [], env, stationEnv }) {
+export function preReservationPathScan({ corpora, purpose, provider, texts, files = [], env, stationEnv }) {
   let matrix;
   try { matrix = loadMatrix(); } catch { refuse('egress: matrix is unreadable'); }
   if (!Array.isArray(matrix.purposes) || !matrix.purposes.includes(purpose)) refuse(`egress: unknown purpose ${purpose}`);
@@ -649,14 +649,14 @@ async function main() {
   let sysReal = '';
   if (o.sysFile) {
     const read = readInputFile(o.sysFile, '--append-system-prompt-file', (real) => {
-      checkEgress({ ...guard, texts: [], files: [o.sysFile, real] });
+      preReservationPathScan({ ...guard, texts: [], files: [o.sysFile, real] });
     });
     sysReal = read.real;
     system = read.text;
   }
 
   const files = o.sysFile ? [o.sysFile, sysReal] : [];
-  checkEgress({ ...guard, texts: [system, prompt], files });
+  preReservationPathScan({ ...guard, texts: [system, prompt], files });
 
   const bytes = Buffer.byteLength(system) + Buffer.byteLength(prompt);
   const jobId = `gemini-${Date.now()}-${process.pid}`;
