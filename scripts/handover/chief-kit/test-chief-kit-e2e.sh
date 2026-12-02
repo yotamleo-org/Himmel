@@ -37,6 +37,7 @@ QL="$REPO/scripts/handover/queue-lock.sh"
 AR="$CK/append-results.sh"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/ck-e2e.XXXXXX")" || { echo "FAIL: mktemp -d" >&2; exit 1; }
+export HIMMEL_VMLEASE_PROBE="$W/no-vmlease-probe"
 PIDS=""
 cleanup() {
     local p

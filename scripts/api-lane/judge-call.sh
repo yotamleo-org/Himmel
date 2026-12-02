@@ -12,7 +12,7 @@
 # Out:   stdout = the artifact path (JSON, mode 600, under the judge dir <disk temp root>/claude-<uid>/j<PR>[a-z]).
 #        status RECORDED (exit 0) | STALE | MISSING | DENIED | ERROR | UNRECORDED | REFUSED | TIMEOUT (exit 3);
 #        exit 2 = a usage refusal before any call. The launcher reads HIMMEL_API_CHAIN and handles alerts.
-#        A judge chain ending in sub requires the station's operator grant.
+#        A judge call reaches the subscription only with the station's operator grant, with or without a chain.
 # Providers: --model names the family. claude-opus-*, claude-sonnet-*, opus and sonnet run through claude-api.sh with
 #        Read, Glob and Grep. gpt-6.2-sol runs through openai-api.mjs and gemini-4-carbon through gemini-api.mjs: one
 #        tool-free prompt, billed to that provider's own account and ledger (HIMMEL_OPENAI_ACCOUNT or
