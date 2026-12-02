@@ -1,7 +1,7 @@
 ---
 description: Schedule a timed claude relaunch on a handover.
 disable-model-invocation: true
-argument-hint: --time <HH:MM|smart|auto> --handover <path> [--force] [--dedup-any] [--dry-run] [--model <name>] [--fable-ok <reason>] [--context <1m|standard>]
+argument-hint: --time <HH:MM|smart|auto> --handover <path> [--force] [--dedup-any] [--dry-run] [--model <name>] [--effort <level>] [--fable-ok <reason>] [--context <1m|standard>]
 ---
 
 Actually create the scheduled relaunch (not just print the command — for the print-only flavor see `scripts/handover/schedule-resume.sh`). Wraps the platform scheduler (`at` or `crontab`) directly — does NOT shell out to `schedule-resume.sh` (whose stdout mixes prose with commands and isn't safe to `bash -c`).
