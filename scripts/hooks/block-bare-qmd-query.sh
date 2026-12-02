@@ -2036,20 +2036,17 @@ Bypass (deliberate, session-sticky): launch with QMD_UNBOUNDED_OK=1.
 DENY
         exit 2
     fi
-    cmd_fold=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -d "'\"\\\\")
-    case "$dynd$cmd_fold" in
-        0*|*qmd*|*tmux*|*screen*|*pwsh*|*powershell*) ;;
-        *)
-            cat >&2 <<DENY
-block-bare-qmd-query: this command names no qmd, but a word in program position is a command substitution, a glob, a variable bound at run time or a function, so the guard cannot rule out that it runs a qmd search; it is refused (it is not a bare qmd call).
+    if [ "$dynd" = 1 ]; then
+        cat >&2 <<DENY
+block-bare-qmd-query: a word in this command's program position is a command substitution, a glob, a variable bound at run time or a function, so the guard cannot rule out that it runs a qmd search; it is refused (it is not necessarily a bare qmd call).
 
-Run the substituted command in its own call, then write its printed values into the next command literally.
+Run the substituted command in its own call, then write its printed values into the next command literally. A real qmd search runs under the group deadline:
+    bash $bounded query -c <collection> "<question>"
 
 Bypass (deliberate, session-sticky): launch with QMD_UNBOUNDED_OK=1.
 DENY
-            exit 2
-            ;;
-    esac
+        exit 2
+    fi
     cat >&2 <<DENY
 block-bare-qmd-query: a bare qmd query/search/vsearch is refused.
 

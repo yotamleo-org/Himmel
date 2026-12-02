@@ -1447,14 +1447,14 @@ case "$out" in *"timed out"*"rc=2") echo "PASS a timed-out command model denies 
 # shellcheck disable=SC2069
 msg_case() { printf '%s' "$(j_bash "$1")" | env -u QMD_UNBOUNDED_OK bash "$HOOK" 2>&1 >/dev/null; }
 out=$(msg_case 'eval "$(echo hi)"')
-case "$out" in *"names no qmd"*"command substitution"*) echo "PASS a refusal with no qmd in it names the command substitution" ;; *) echo "FAIL a refusal with no qmd in it names the command substitution - $out"; FAILED=$((FAILED + 1)) ;; esac
-case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "FAIL a refusal with no qmd in it is not called a bare qmd query"; FAILED=$((FAILED + 1)) ;; *) echo "PASS a refusal with no qmd in it is not called a bare qmd query" ;; esac
+case "$out" in *"command substitution"*"cannot rule out"*"qmd-bounded.sh query"*) echo "PASS a refusal for a dynamic program word names the substitution and the wrapper" ;; *) echo "FAIL a refusal for a dynamic program word names the substitution and the wrapper - $out"; FAILED=$((FAILED + 1)) ;; esac
+case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "FAIL a refusal for a dynamic program word is not called a bare qmd query"; FAILED=$((FAILED + 1)) ;; *) echo "PASS a refusal for a dynamic program word is not called a bare qmd query" ;; esac
 out=$(msg_case 'qmd query x')
 case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "PASS a bare qmd query keeps the bare-query text" ;; *) echo "FAIL a bare qmd query keeps the bare-query text - $out"; FAILED=$((FAILED + 1)) ;; esac
 out=$(msg_case "\$'\\x71md' query x")
 case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "PASS a qmd spelled through an ANSI-C escape keeps the bare-query text" ;; *) echo "FAIL a qmd spelled through an ANSI-C escape keeps the bare-query text - $out"; FAILED=$((FAILED + 1)) ;; esac
 out=$(msg_case '$(echo qmd) query x')
-case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "PASS a substitution naming qmd keeps the bare-query text" ;; *) echo "FAIL a substitution naming qmd keeps the bare-query text - $out"; FAILED=$((FAILED + 1)) ;; esac
+case "$out" in *"cannot rule out"*"qmd-bounded.sh query"*) echo "PASS a substitution naming qmd gets the dynamic-word text with the wrapper command" ;; *) echo "FAIL a substitution naming qmd gets the dynamic-word text with the wrapper command - $out"; FAILED=$((FAILED + 1)) ;; esac
 
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL PASS"
