@@ -97,7 +97,7 @@ fi
 if [ "$PROVIDER" = anthropic ]; then
   TOOLS_LINE="You have Read, Glob and Grep only: use them to check the claims in the question against the files it names. Never run or change anything."
 else
-  TOOLS_LINE="You have no tools and no file access: rule only on the material in this message, and never claim to have read a file you were not shown. Never run or change anything."
+  TOOLS_LINE="You have no tools and no file access: rule only on the material in this message, and never claim to have read a file you were not shown. If the message does not hold the material the ruling needs, rule NO-GO with class other and a class-reason naming what is missing. Never run or change anything."
 fi
 
 # The fixed instruction goes first and is the same for every judge call, so the prefix caches; the per-run

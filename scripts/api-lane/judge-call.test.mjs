@@ -478,6 +478,7 @@ for (const spec of PROVIDERS) {
     const sent = spec.prompt(p.requests[0].body);
     assert.match(sent, /Is the change in scripts\/x\.sh sound\?/);
     assert.match(sent, /You have no tools/);
+    assert.match(sent, /rule NO-GO with class other/);
     assert.doesNotMatch(sent, /Read, Glob and Grep/);
     assert.match(sent, /class-reason: <why>/);
     assert.match(sent, /CEILINGS: withheld/);

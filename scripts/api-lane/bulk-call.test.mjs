@@ -100,6 +100,7 @@ test('an OK call: sites kept, cost and model in the artifact, grant is Read,Glob
   assert.equal(r.art.site_count, 1);
   assert.equal(r.art.cost_usd, '0.004242');
   assert.equal(r.art.model, 'claude-haiku-5-5');
+  assert.doesNotMatch(r.art.reason, /nothing was checked/);
   const seen = readFileSync(f.p.env, 'utf8');
   assert.match(seen, /--tools Read,Glob,Grep /);
   assert.match(seen, /--allowedTools Read,Glob,Grep /);
@@ -493,6 +494,7 @@ for (const spec of PROVIDERS) {
     assert.match(sent, /An unquoted variable expansion in a test/);
     assert.ok(sent.includes(p.p.a) && sent.includes(p.p.b));
     assert.match(sent, /You have no tools/);
+    assert.match(r.art.reason, /empty list means nothing was checked/);
     assert.doesNotMatch(sent, /Read, Glob and Grep/);
     const jobs = Object.values(p.ledger().accounts.A.jobs);
     assert.equal(jobs.length, 1);
