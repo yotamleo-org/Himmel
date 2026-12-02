@@ -154,6 +154,18 @@ each launcher's sha256 is appended to `<manifest stem>.launchers.sha256` beside
 the manifest (sha256sum format), which Telegram /launch-worker checks. The manifest must be a
 plain file in the bucket, for every worker: the fleet runtime refuses any other, so a manifest
 outside the bucket, or a symlink, is refused before anything is written.
+The manifest is also the live fleet. A missing manifest, one that is not JSON or not an object, rows (`workers`, else `legs`)
+that are not a list of objects, or a row with no doc or no label is refused naming the reason. Each row's key is the
+`[A-Z][A-Z0-9]*-[0-9]+` in its doc's basename; a doc whose last marker is WRAPPED is skipped, and holds.Judge.row_state
+(the launch barrier's own liveness test) judges the rest: dead is skipped. A row of one of the worker's own keys, or of a
+label in this workers JSON, is never a rival. Every other row joins the brief's "Other live workers and their files:" line
+after the same-wave workers: `N<k> (<its Writes paths>)`, or `(no Writes paths)`, `(doc unreadable)`, `(no key, not held)`,
+`(liveness unknown)`; a valid manifest with none reads `live fleet: none`, and no --manifest reads `live fleet not read (no --manifest)`.
+A worker (not kind rm) whose Writes share a path with an alive row that has Writes paths is refused before any worktree,
+brief or launcher, naming the worker, the live worker, its doc and the shared paths, unless the worker carries
+overlap_ok: {"<live label>": "<ruling>"} (an object of non-blank single-line rulings, each naming a label it clashes with;
+any other shape, or a stale label, is refused). A ruled clash is briefed: its Overlaps line reads
+`live worker N<k> also writes <paths> (ruled: <ruling>)`, and stdout prints the holds.py grant the launch barrier still needs.
 
 context_1m (a non-blank one-line reason; native lane only, never with ab_arm): the brief gets `> **Context:** 1m — operator-ruling: <reason>`, the line
 headed-arm-worker.sh requires for WORKER_SESSION_CONTEXT=1m, and the launcher exports WORKER_SESSION_CONTEXT=1m. Without the key neither is written
@@ -2521,6 +2533,137 @@ def _named(paths):
     return ', '.join(paths[:3]) + (' and %d more' % (len(paths) - 3) if len(paths) > 3 else '')
 
 
+def live_workers(ctx):
+    """The live fleet of --manifest as rows {label, doc, key, state, writes}, dead and WRAPPED rows dropped; None with no
+    --manifest. state is the barrier's own holds.Judge answer (alive | unknown), or unreadable | nokey. Read once per run."""
+    if 'live' in ctx:
+        return ctx['live']
+    m = ctx['manifest']
+    if not m:
+        ctx['live'] = None
+        return None
+
+    def bad(why, fix=''):
+        die('--manifest %s: %s, so the live fleet cannot be read%s' % (m, why, fix))
+    if not os.path.isfile(m):
+        bad('missing', '; create it first: bash %s control init %s --target N' % (
+            shlex.quote(ctx['kit'] + '/scripts/handover/chief-kit/fleet-manifest.sh'), shlex.quote(m)))
+    try:
+        with open(m, encoding='utf-8') as fh:
+            data = json.load(fh)
+    except OSError as e:
+        bad('unreadable (%s)' % e.strerror)
+    except ValueError:
+        bad('not JSON')
+    if not isinstance(data, dict):
+        bad('top level not an object')
+    rows = data['workers'] if 'workers' in data else data.get('legs', [])
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        bad('rows not a list of objects')
+    for i, r in enumerate(rows):
+        for f in ('doc', 'label'):
+            if not isinstance(r.get(f), str) or not r[f].strip():
+                bad('row %d has no %s' % (i, f))
+    judge = holds.Judge(ctx['repo'])
+    judge.root = ctx['hroot'].rstrip('/')
+    live = []
+    for r in rows:
+        doc, label = r['doc'], r['label']
+        km = re.search(r'[A-Z][A-Z0-9]*-[0-9]+', os.path.basename(doc))
+        row = dict(label=label, doc=doc, key=km.group(0) if km else None, writes=[])
+        try:
+            with open(doc, encoding='utf-8', errors='replace') as fh:
+                text = fh.read()
+        except OSError:
+            row['state'] = 'unreadable'
+            live.append(row)
+            continue
+        marks = [x.group(1) for x in (holds.MARKER_RE.match(t) for t in text.splitlines()) if x]
+        if marks and marks[-1] == 'WRAPPED':
+            continue
+        row['writes'] = holds.parse_text(text, ctx['repo'])
+        if not km:
+            row['state'] = 'nokey'
+        else:
+            try:
+                mtime = os.path.getmtime(doc)
+            except OSError:
+                mtime = 0
+            row['state'] = judge.row_state((km.group(0), label, doc, 'brief', ''), mtime)
+            if row['state'] == 'dead':
+                continue
+        live.append(row)
+    ctx['live'] = live
+    return live
+
+
+def _rival(row, l, ctx):
+    return row['label'] not in {x['label'] for x in ctx['workers']} and row['key'] not in l['keys']
+
+
+def live_entries(l, ctx):
+    """The live fleet part of the brief's "Other live workers and their files:" line."""
+    rows = live_workers(ctx)
+    if rows is None:
+        return 'live fleet not read (no --manifest)'
+    out = []
+    for r in rows:
+        if not _rival(r, l, ctx):
+            continue
+        st = r['state']
+        what = {'unreadable': 'doc unreadable', 'nokey': 'no key, not held', 'unknown': 'liveness unknown'}.get(st)
+        out.append('%s (%s)' % (r['label'], what or _named([p for _, p in r['writes']]) or 'no Writes paths'))
+    return ', '.join(out) or 'live fleet: none'
+
+
+def live_clashes(l, ctx):
+    """(live row, shared paths, ruling or None) for each alive rival whose Writes share a path with the worker's."""
+    if l.get('kind') == 'rm':
+        return
+    mine = holds.parse_text(holds.WRITES_LEAD + ' ' + write_paths(l.get('writes', ''), ctx['hroot']), ctx['repo'])
+    if not mine:
+        return
+    ok = l.get('overlap_ok') if isinstance(l.get('overlap_ok'), dict) else {}
+    exempt = holds.exempt_set()
+    for r in live_workers(ctx) or []:
+        if r['state'] != 'alive' or not r['writes'] or not _rival(r, l, ctx):
+            continue
+        shared = [p for p in _shared(mine, r['writes']) if p not in exempt]
+        if shared:
+            yield r, shared, ok.get(r['label'])
+
+
+def live_overlap_gate(ctx):
+    """Refuse, before any worktree, brief or launcher, every worker whose Writes overlap an alive live worker's with no
+    overlap_ok ruling; print the hold grant each ruled path still needs at launch."""
+    live_workers(ctx)
+    errs, notes = [], []
+    for l in ctx['workers']:
+        ok = l.get('overlap_ok')
+        clashes = list(live_clashes(l, ctx))
+        if 'overlap_ok' in l:
+            if not isinstance(ok, dict) or not ok:
+                errs.append('worker %s: overlap_ok must be an object {"<live label>": "<ruling>"}, got %s' % (l['label'], json.dumps(ok)))
+                ok = {}
+            for k, v in ok.items():
+                if not isinstance(v, str) or not v.strip() or v.splitlines() != [v]:
+                    errs.append('worker %s: overlap_ok ruling for %s must be non-blank single-line text' % (l['label'], k))
+                elif k not in {r['label'] for r, _, _ in clashes}:
+                    errs.append('worker %s: overlap_ok names %s, which is not a live worker its Writes overlap (a stale ruling)' % (l['label'], k))
+        for r, shared, ruling in clashes:
+            if not ruling:
+                errs.append('worker %s: Writes overlap live worker %s (%s): %s; narrow the Writes, wait for it to wrap, or add "overlap_ok": {"%s": "<ruling>"}' % (
+                    l['label'], r['label'], os.path.basename(r['doc']), ', '.join(shared), r['label']))
+                continue
+            for p in shared:
+                notes.append('%s: ruled overlap on %s; the launch hold barrier refuses while %s is alive and holds no grant for %s: python3 %s grant --key %s --repo %s %s' % (
+                    l['label'], p, r['label'], l['keys'][0], shlex.quote(ctx['kit'] + '/scripts/handover/chief-kit/holds.py'), l['keys'][0], shlex.quote(ctx['repo']), shlex.quote(p)))
+    if errs:
+        die('\ngen-briefs: '.join(errs) + '\ngen-briefs: nothing written')
+    for n in notes:
+        print(n)
+
+
 def overlaps_line(l, ctx):
     def writes(w):
         return holds.parse_text(holds.WRITES_LEAD + ' ' + write_paths(w.get('writes', ''), ctx['hroot']), ctx['repo'])
@@ -2542,6 +2685,8 @@ def overlaps_line(l, ctx):
         shared = _shared(mine, writes(x))
         if shared:
             parts.append('worker %s also writes %s' % (x['label'], _named(shared)))
+    for row, shared, ruling in live_clashes(l, ctx):
+        parts.append('live worker %s also writes %s%s' % (row['label'], _named(shared), ' (ruled: %s)' % ruling if ruling else ''))
     if not parts:
         return '> **Overlaps:** none seen at launch'
     return '> **Overlaps:** ' + '; '.join(parts) + ('' if parts == ['unknown (gh failed)'] or l.get('kind') == 'proof' else '. Merge forward if they land first.')
@@ -2550,7 +2695,7 @@ def overlaps_line(l, ctx):
 def render_brief(l, ctx):
     n, keys = l['label'], l['keys']
     gets =' and '.join('`JIRA_PROJECT_KEY=%s node %s get %s`' % (k.split('-')[0], shlex.quote(ctx['kit'] + '/scripts/jira/dist/index.js'), k) for k in keys)
-    others = ', '.join('%s (%s)' % (x['label'], x['scope_short']) for x in ctx['workers'] if x['label'] != n and x.get('kind') != 'rm')
+    others = ', '.join(['%s (%s)' % (x['label'], x['scope_short']) for x in ctx['workers'] if x['label'] != n and x.get('kind') != 'rm'] + [live_entries(l, ctx)])
     also = ('; ' + ctx['also_live']) if ctx['also_live'] else ''
     parts = ["""---
 resume_cwd: {wt}
@@ -2911,6 +3056,7 @@ def main():
                 if hd.returncode != 0 or not hd.stdout.strip():
                     die('--no-worktree but %s has no readable HEAD; no brief written for %s or the workers after it' % (l['wt'], l['label']))
                 l['resumed'] = (hd.stdout.strip(), 'existing worktree')
+    live_overlap_gate(ctx)
 
     wt_cmd = os.environ.get('GEN_BRIEFS_WORKTREE_CMD')
     for l in workers:
