@@ -134,7 +134,7 @@ rec_add() {
     local row
     rec_safe || { err ledger-unsafe; REC_READY=0; return 0; }
     row=$(jq -nc --arg d "$2" --arg s "$1" --arg by "$3" --arg t "$4" --argjson ts "$(date +%s)" \
-        '{d:$d,s:$s,by:$by,t:$t,ts:$ts}' 2>/dev/null) || return 0  # fail-open-ok: a row that cannot be built is not written
+        '{d:$d,s:$s,by:$by,t:$t,ts:$ts}' 2>/dev/null) || { err ledger-unwritable; REC_READY=0; return 0; }  # fail-open-ok: a row that cannot be built is logged and not written  # swallow-ok: same reason
     if ! (umask 077; mkdir -p "$REC_DIR") 2>/dev/null; then err ledger-unwritable; REC_READY=0; return 0; fi
     if ! { (umask 077; printf '%s\n' "$row" >>"$REC_FILE"); } 2>/dev/null; then
         err ledger-unwritable

@@ -434,6 +434,7 @@ mkdir -p "$HIMMEL_RETASK_LEDGER_DIR"; chmod 700 "$HIMMEL_RETASK_LEDGER_DIR"
 jq -nc 'range(0;20000) | {d:(("0" * 55) + ((100000000 + .) | tostring)), s:"claim", by:"main", t:"tu", ts:1}' >"$LEDGER"
 chmod 600 "$LEDGER"
 T="$(mint)"; t="$CASE/h/t"; text A "$T" "$t"
+eq "S1 the fixture holds 20,000 rows" 20000 "$(rows)"
 HOOK_SECS=2
 pre Agent "$t"
 if [ "$RC" = 0 ]; then ok "S1 20,000-row record: one pre within 2 s"; else bad "S1 20,000-row record: one pre within 2 s - rc=$RC"; fi
