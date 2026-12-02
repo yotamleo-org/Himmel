@@ -172,6 +172,7 @@ class TestColabMcpStdio(unittest.TestCase):
                 rows = [json.loads(line) for line in fh]
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["corpus"], "himmel-code")
+            self.assertTrue({"v", "ts", "host", "source", "kind"} <= rows[0].keys())
             self.assertNotIn("synthetic public prompt", json.dumps(rows))
             self.assertNotIn(self.fake_token, json.dumps(rows))
 

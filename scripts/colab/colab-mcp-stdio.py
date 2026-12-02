@@ -11,6 +11,7 @@ import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -135,7 +136,8 @@ def check_egress(corpus, purpose):
             raise ColabMcpError("Colab egress refused by matrix")
         path = default_egress_ledger()
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-        row = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        row = {"v": 1, "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+               "host": socket.gethostname(), "source": "colab-mcp-stdio", "kind": "egress",
                "corpus": corpus, "provider": "google-colab", "purpose": purpose,
                "tool": "colab-mcp-stdio"}
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
