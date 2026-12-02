@@ -13,7 +13,8 @@ import { randomUUID, createHash } from "node:crypto";
 import { hostname, homedir } from "node:os";
 import { briefTextCounted, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
-import { readdir, readFile, stat, mkdir, open, unlink, copyFile, rm, rmdir, realpath, appendFile } from "node:fs/promises";
+import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
+import { constants } from "node:fs";
 import { appendIfExists, atomicWrite, defaultRoot } from "./bus";
 import { loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
@@ -885,19 +886,27 @@ function foldReclass(rows: LedgerRow[]): { rows: LedgerRow[]; invalid: string[] 
 // while the first still awaits its own file work would otherwise never let the first finish.
 let ledgerTurn: Promise<unknown> = Promise.resolve();
 function withLedgerLock<T>(specs: string, key: string, fn: () => Promise<T>): Promise<T> {
-  const run = ledgerTurn.then(() => flockedLedger(specs, key, fn));
+  return queueLedgerLock(() => flockedLedger(specs, key, fn));
+}
+function queueLedgerLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = ledgerTurn.then(fn);
   ledgerTurn = run.catch(() => {});
   return run;
 }
 async function flockedLedger<T>(specs: string, key: string, fn: () => Promise<T>): Promise<T> {
   await mkdir(ledgerDirOf(specs), { recursive: true });
+  return flockLedgerPath(join(ledgerDirOf(specs), ledgerEntryNames(key).lock), "a", key, fn);
+}
+async function flockLedgerPath<T>(path: string, mode: "a" | "r", key: string, fn: () => Promise<T>): Promise<T> {
   const { dlopen } = await import("bun:ffi");
   const libc = dlopen(process.platform === "darwin" ? "libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
-  const lock = await open(join(ledgerDirOf(specs), ledgerEntryNames(key).lock), "a");
   try {
-    if (libc.symbols.flock(lock.fd, 2) !== 0) throw new Error(`${key}: cannot lock its round ledger`);
-    return await fn();
-  } finally { await lock.close(); libc.close(); }
+    const lock = await open(path, mode);
+    try {
+      if (libc.symbols.flock(lock.fd, 2) !== 0) throw new Error(`${key}: cannot lock its round ledger`);
+      return await fn();
+    } finally { await lock.close(); }
+  } finally { libc.close(); }
 }
 
 async function createNew(path: string, data: string | Uint8Array, made: string[]): Promise<boolean> {
@@ -937,8 +946,8 @@ type Checked = { epoch: number; override: LedgerRow | null; criticals: LedgerRow
 type Rows = LedgerRow[] & { checked: Checked };
 const epochNow = (rows: LedgerRow[]) => (rows as Partial<Rows>).checked?.epoch ?? 0;
 const seedOf = (rows: LedgerRow[]) => rows.find(r => r.row === "seed");
-const seededReturns = (rows: LedgerRow[], kind: Kind): SeededReturn[] => epochNow(rows) > 0 ? [] : (seedOf(rows)?.latest?.[kind] as SeededReturn[] | undefined) ?? [];
-const roundRows = (rows: LedgerRow[], kind: Kind) => rows.filter(r => r.row === "round" && r.critic === kind && (Number(r.epoch) || 0) === epochNow(rows));
+const seededReturns = (rows: LedgerRow[], kind: Kind, epoch = epochNow(rows)): SeededReturn[] => epoch > 0 ? [] : (seedOf(rows)?.latest?.[kind] as SeededReturn[] | undefined) ?? [];
+const roundRows = (rows: LedgerRow[], kind: Kind, epoch = epochNow(rows)) => rows.filter(r => r.row === "round" && r.critic === kind && (Number(r.epoch) || 0) === epoch);
 const kindRound = (rows: LedgerRow[], kind: Kind) => Math.max(epochNow(rows) > 0 ? 0 : Number(seedOf(rows)?.[kind]) || 0, ...roundRows(rows, kind).map(r => Number(r.round) || 0));
 const latestRow = (rows: LedgerRow[], kind: Kind) => roundRows(rows, kind).reduce<LedgerRow | null>((top, r) => (!top || Number(r.round) >= Number(top.round) ? r : top), null);
 type Returned = { findings?: Finding[]; unrated_ids?: string[]; mode?: string; return_sha?: string };
@@ -1329,14 +1338,22 @@ async function sealTarget(verdict: string, readPath: string): Promise<SealTarget
 type SealedFile = { read_path: string; read_sha: string; seeded: boolean };
 const sealedFileOf = (x: { read_path: unknown; read_sha: unknown }, seeded: boolean): SealedFile => ({ read_path: String(x.read_path), read_sha: String(x.read_sha), seeded });
 const distinctFiles = (files: SealedFile[]) => files.filter((s, i) => files.findIndex(o => o.read_path === s.read_path && o.read_sha === s.read_sha) === i);
-export function roundBefore(rows: LedgerRow[], kind: Kind, r: number): { returns: { return_sha: string }[]; sealed: SealedFile[] } {
-  const row = roundRows(rows, kind).filter(x => Number(x.round) === r - 1).at(-1);
-  const returns: { return_sha: string }[] = row ? [row as { return_sha: string }] : Number(seedOf(rows)?.[kind]) === r - 1 ? seededReturns(rows, kind) : [];
-  const own = row ? [sealedFileOf(row, false)] : seededReturns(rows, kind).flatMap(s => s.seals.map(x => sealedFileOf(x, true)));
+export function roundBefore(rows: LedgerRow[], kind: Kind, r: number, epoch = epochNow(rows)): { returns: { return_sha: string }[]; sealed: SealedFile[] } {
+  const row = roundRows(rows, kind, epoch).filter(x => Number(x.round) === r - 1).at(-1);
+  const seeds = seededReturns(rows, kind, epoch);
+  const returns: { return_sha: string }[] = row ? [row as { return_sha: string }] : Number(seedOf(rows)?.[kind]) === r - 1 ? seeds : [];
+  const own = row ? [sealedFileOf(row, false)] : seeds.flatMap(s => s.seals.map(x => sealedFileOf(x, true)));
   const later = rows.filter(x => x.row === "seal" && returns.some(y => y.return_sha === x.return_sha)).map(x => sealedFileOf(x, false));
   return { returns, sealed: distinctFiles([...own, ...later]) };
 }
 export const closureMarker = (key: string, kind: Kind, r: number, returnSha: string) => `CLOSURE-CHECK ${key} ${kind} r${r - 1} ${returnSha.slice(0, 12)}`;
+function parseClosureMarker(line: string): { key: string; kind: string; round: number } {
+  const check = /^CLOSURE-CHECK (\S+) (spec|plan) r([1-9]\d*) [a-f0-9]{12}$/.exec(line);
+  const marker = check ?? /^CLOSURE-FIX (\S+) (spec|plan) r([1-9]\d*)$/.exec(line);
+  const round = Number(marker?.[3]) + (check ? 1 : 0);
+  if (!marker || !KEY_FOLDER.test(marker[1]) || !Number.isSafeInteger(round)) throw new Error("marker-parse: invalid closure marker");
+  return { key: marker[1], kind: marker[2], round };
+}
 
 async function snapshotsOf(specs: string, key: string, sealed: SealedFile[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
@@ -1510,8 +1527,9 @@ export async function sealRound(verdict: string, readPath: string): Promise<void
       if ("ok" in lint && lint.ok && citesNothing && await keyOfBytes(await readFile(t.governing, "utf8")) === key) lintPassed.add(key);
     }
   }
-  const bytes = await readFile(t.page); const readSha = sha256(bytes); const sum = returnSha(t.text);
   await withLedgerLock(t.specs, t.key, async () => {
+    if (await readCritic(t.v) !== t.text) throw new Error(`${t.v} changed before its seal`);
+    const bytes = await readFile(t.page); const readSha = sha256(bytes); const sum = returnSha(t.text);
     const rows = await loadLedger(t.specs, t.key);
     const admitted = await admit(t, rows);
     const file = join(ledgerDirOf(t.specs), ledgerEntryNames(t.key).file);
@@ -2180,20 +2198,287 @@ async function sealedBlock(b: { id: string; severity: string; verdict_path: stri
   return block;
 }
 
-export async function closurePack(specs: string, key: string, kind: Kind): Promise<string> {
-  const rows = await loadLedger(specs, key);
+const CLOSURE_LINE_BUDGET = 40;
+type ClosureHashes = Record<string, string>;
+type ClosureScope = { key: string; round: number; epoch?: number; opened_ts?: number; editable: string[]; verdicts: string[]; preimage: ClosureHashes; counted: ClosureHashes | null };
+const closureSourceDirs = (specs: string) => [join(specs, "designs"), join(specs, "plans")];
+const closureScopePath = (specs: string, key: string) => join(ledgerDirOf(specs), key, "closure-scope.json");
+const closureSnapshot = (specs: string, key: string, sum: string) => join(ledgerDirOf(specs), key, sum);
+
+function closureRound(key: string, rows: Rows, kind: Kind): number {
   const r = kindRound(rows, kind) + 1;
   const refusal = capRefusal(key, rows, kind, r);
   if (refusal) throw new Error(refusal);
   if (r <= CRITIC_ROUND_CAP) throw new Error(`closure-pack: ${key} ${kind} round ${r} is a full round, not a closure check`);
+  return r;
+}
+
+async function closureFiles(specs: string, key: string, restoring = false, tracked: ClosureHashes = {}): Promise<string[]> {
+  const files: string[] = [];
+  for (const dir of closureSourceDirs(specs)) {
+    const names = await listDir(dir);
+    if (names.length && await realpath(dir) !== dir) throw new Error(`closure-pack: ${dir} is not canonical`);
+    for (const name of names.filter(n => n === key || keyOf(n) === key)) {
+      const path = join(dir, name);
+      const info = await lstat(path);
+      if (info.isDirectory() && !Object.hasOwn(tracked, path)) continue;
+      if (!info.isFile() && !(restoring && info.isSymbolicLink())) throw new Error(`closure-pack: ${path} is not a regular file`);
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+async function readClosureScope(specs: string, key: string): Promise<ClosureScope | null> {
+  const path = closureScopePath(specs, key);
+  const text = await readFile(path, "utf8").catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (text === null) return null;
+  if (await realpath(path) !== path) throw new Error(`closure-pack: ${path} is not canonical`);
+  const scope = JSON.parse(text);
+  const dirs = closureSourceDirs(specs);
+  const ownPath = (p: unknown): p is string => typeof p === "string" && resolve(p) === p &&
+    dirs.includes(dirname(p)) && (basename(p) === key || keyOf(p) === key);
+  const paths = (value: unknown) => Array.isArray(value) && value.every(ownPath);
+  const hashes = (value: unknown) => !!value && typeof value === "object" && !Array.isArray(value) &&
+    Object.entries(value).every(([p, sum]) => ownPath(p) && typeof sum === "string" && /^[a-f0-9]{64}$/.test(sum));
+  if (scope?.key !== key || !Number.isSafeInteger(scope.round) || scope.round <= CRITIC_ROUND_CAP ||
+      (scope.epoch !== undefined && (!Number.isSafeInteger(scope.epoch) || scope.epoch < 0)) ||
+      (scope.opened_ts !== undefined && (!Number.isFinite(scope.opened_ts) || scope.opened_ts < 0)) ||
+      !paths(scope.editable) || !paths(scope.verdicts) || !hashes(scope.preimage) || (scope.counted !== null && !hashes(scope.counted))) {
+    throw new Error(`closure-pack: invalid scope record ${path}`);
+  }
+  return scope;
+}
+
+async function closureBaseline(specs: string, key: string, sealed: SealedFile[]): Promise<void> {
+  const snaps = await snapshotsOf(specs, key, sealed);
+  for (const s of sealed) {
+    if (!snaps.has(s.read_path)) throw new Error(`closure-pack: ${s.read_path} has no snapshot; use the fold or a full seal`);
+    const current = await readFile(s.read_path).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") return null;
+      throw e;
+    });
+    if (!current || sha256(current) !== s.read_sha) throw new Error(`closure-pack: ${s.read_path} changed after its seal`);
+  }
+}
+
+function closureSourcePaths(files: string[], sealed: SealedFile[]): string[] {
+  return [...new Set(sealed.map(s => s.read_path).filter(p => files.includes(p) && p.endsWith(".md") && !basename(p).includes(".critic-")))];
+}
+
+function closureWriterPaths(specs: string, files: string[], rows: Rows, kinds: Kind[], round: number): Pick<ClosureScope, "editable" | "verdicts"> {
+  const dirs = closureSourceDirs(specs);
+  const sealed = kinds.flatMap(k => roundBefore(rows, k, round).sealed);
+  const editable = closureSourcePaths(files, sealed);
+  if (!editable.length) {
+    throw new Error(`closure-pack: round ${round - 1} sealed no spec or plan file; use the fold or a full seal`);
+  }
+  const estimates = files.filter(p => dirname(p) === dirs[0] && p.endsWith(".estimate.json"));
+  const estimateSources = new Set(editable.map(p => basename(p).replace(/(?:-plan)?\.md$/, ".estimate.json")));
+  editable.push(...estimates.filter(p => estimates.length === 1 || estimateSources.has(basename(p))));
+  const verdicts = new Set<string>();
+  for (const kind of kinds) for (const { verdict_path: verdict } of latestReturns(rows, kind)) {
+    const name = basename(verdict);
+    const source = (CRITIC_FILE.exec(name) ?? CRITIC_NAME.exec(name))?.[1];
+    if (!source || !dirs.includes(dirname(verdict))) throw new Error(`closure-pack: cannot place a closure verdict for ${verdict}`);
+    verdicts.add(join(dirname(verdict), `${source}.critic-${kind}-r${round}.md`));
+  }
+  return { editable, verdicts: [...verdicts] };
+}
+
+function openerFinding(rows: Rows, id: string, sha: unknown, kinds: Kind[]) {
+  const hit = findingsNamed(rows, id).find(f => kinds.includes(f.kind) && f.return_sha === sha);
+  return hit && { id, severity: String(hit.f.severity), verdict_path: hit.verdict_path, return_sha: hit.return_sha };
+}
+
+async function closureWriterBlock(key: string, kind: Kind, rows: Rows, kinds: Kind[], round: number, editable: string[]): Promise<string> {
+  const out = [`CLOSURE-FIX ${key} ${kind} r${round}`, "", "## open blocking findings"];
+  const findings = openBlocking(rows).filter(b => kinds.includes(b.kind));
+  const decisions = rows.checked.openers.filter(o => o.round === round && o.kinds.some(k => kinds.includes(k)));
+  const blocks = new Map<string, Parameters<typeof sealedBlock>[0]>(findings.map(f => [`${f.id}@${f.return_sha}`, f]));
+  for (const { row } of decisions) {
+    const refs = Array.isArray(row.findings) ? row.findings : [row];
+    for (const ref of refs) {
+      const finding = openerFinding(rows, String(ref.id), ref.return_sha, kinds);
+      if (finding) blocks.set(`${finding.id}@${finding.return_sha}`, finding);
+    }
+  }
+  for (const finding of blocks.values()) out.push(await sealedBlock(finding));
+  for (const { row } of decisions) {
+    if (typeof row.quote === "string") out.push(`Decision ${row.decision}: ${row.quote}`);
+  }
+  out.push("", "## editable paths", ...editable);
+  return `${out.join("\n")}\n`;
+}
+
+async function closureWriter(specs: string, key: string, kind: Kind): Promise<string> {
+  const dir = ledgerDirOf(specs);
+  if (await realpath(dir) !== dir) throw new Error(`closure-pack: ${dir} is not canonical`);
+  for (const other of (await listDir(dir)).filter(n => KEY_FOLDER.test(n))) {
+    if (await readClosureScope(specs, other)) throw new Error(`closure-pack: ${other} has a live closure scope; use --restore`);
+  }
+  const rows = await loadLedger(specs, key);
+  const round = closureRound(key, rows, kind);
+  const sameRound = KINDS.filter(k => kindRound(rows, k) + 1 === round);
+  const kinds = sameRound.filter(k => !capRefusal(key, rows, k, round));
+  const files = await closureFiles(specs, key);
+  const sealed = distinctFiles(sameRound.flatMap(k => roundBefore(rows, k, round).sealed));
+  await closureBaseline(specs, key, sealed);
+  const { editable, verdicts } = closureWriterPaths(specs, files, rows, kinds, round);
+  const block = await closureWriterBlock(key, kind, rows, kinds, round, editable);
+  const preimage: ClosureHashes = {};
+  for (const path of files) {
+    const bytes = await readFile(path);
+    const sum = sha256(bytes);
+    if (sealed.some(s => s.read_path === path && s.read_sha !== sum)) throw new Error(`closure-pack: ${path} changed after its seal`);
+    await snapshotBytes(specs, key, bytes, sum);
+    if (sha256(await readFile(closureSnapshot(specs, key, sum))) !== sum) throw new Error(`snapshot ${sum} was edited`);
+    preimage[path] = sum;
+  }
+  const scope: ClosureScope = { key, round, epoch: epochNow(rows), opened_ts: latestRoundTs(rows), editable, verdicts, preimage, counted: null };
+  await atomicWrite(closureScopePath(specs, key), `${JSON.stringify(scope)}\n`);
+  return block;
+}
+
+const changedClosurePaths = (before: ClosureHashes, after: ClosureHashes) =>
+  [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(path => before[path] !== after[path]);
+
+async function closureHashes(specs: string, scope: ClosureScope): Promise<ClosureHashes> {
+  const hashes: ClosureHashes = {};
+  for (const p of await closureFiles(specs, scope.key, false, scope.preimage)) hashes[p] = sha256(await readFile(p));
+  return hashes;
+}
+
+function verifyClosureHashes(scope: ClosureScope, hashes: ClosureHashes, except: string[]): void {
+  if (!scope.counted) throw new Error("closure-pack: no counted bytes; build the critic pack first");
+  const changed = changedClosurePaths(scope.counted, hashes).filter(p => !except.includes(p));
+  if (changed.length) throw new Error(`closure-pack: changed since the pack was counted: ${changed.join(", ")}`);
+}
+
+async function countClosure(specs: string, scope: ClosureScope): Promise<ClosureHashes> {
+  const hashes = await closureHashes(specs, scope);
+  if (scope.counted) {
+    verifyClosureHashes(scope, hashes, scope.verdicts);
+    return scope.counted;
+  }
+  const changed = changedClosurePaths(scope.preimage, hashes);
+  const pages = scope.editable.filter(p => p.endsWith(".md") && hashes[p] && changed.includes(p)).map(p => p.replace(/\.md$/, ".html"));
+  for (const path of changed.filter(p => !pages.includes(p))) {
+    const sum = scope.preimage[path];
+    const snapshot = sum ? closureSnapshot(specs, scope.key, sum) : "/dev/null";
+    if (sum && sha256(await readFile(snapshot)) !== sum) throw new Error(`snapshot ${sum} was edited`);
+    const patch = await diffOf(snapshot, path, basename(path));
+    const lines = patch.split("\n").slice(2).filter(l => l.startsWith("+") || l.startsWith("-")).length;
+    if (!scope.editable.includes(path) || lines > CLOSURE_LINE_BUDGET || !lines) {
+      throw new Error(`closure-pack: ${path}: ${lines} changed lines; outside closure scope or budget`);
+    }
+  }
+  verifyClosureHashes({ ...scope, counted: hashes }, await closureHashes(specs, scope), []);
+  return hashes;
+}
+
+function sealedClosureSources(rows: Rows, scope: ClosureScope, rounds: LedgerRow[]): string[] {
+  const kinds = new Set(scope.verdicts.map(path => CRITIC_FILE.exec(basename(path))?.[2]));
+  const completed = rounds.filter(r => Number(r.round) === scope.round && kinds.has(r.critic) &&
+    (scope.epoch === undefined || (Number(r.epoch) || 0) === scope.epoch));
+  const seals = completed.flatMap(r => {
+    const epoch = Number(r.epoch) || 0;
+    return [scope.round, scope.round + 1].flatMap(n => roundBefore(rows, r.critic, n, epoch).sealed);
+  });
+  const sources = seals.map(s => s.read_path);
+  return [...sources, ...sources.filter(p => p.endsWith(".md") && scope.editable.includes(p)).map(p => p.replace(/\.md$/, ".html"))];
+}
+
+async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): Promise<void> {
+  const files = await closureFiles(specs, scope.key, true, scope.preimage);
+  const rounds = rows.filter(r => r.row === "round");
+  const referenced = new Set(rounds.map(r => String(r.verdict_path)));
+  const isReturn = (path: string) => CRITIC_NAME.test(basename(path)) || CRITIC_FILE.test(basename(path));
+  const kept = new Set(sealedClosureSources(rows, scope, rounds).filter(path => !isReturn(path) && !referenced.has(path)));
+  for (const path of files) {
+    if ((!isReturn(path) && !referenced.has(path)) || !(await lstat(path)).isFile()) continue;
+    const read = pinnedRead(path);
+    if (!("bytes" in read)) continue;
+    const sum = returnSha(read.bytes.toString("utf8"));
+    const tracked = Object.hasOwn(scope.preimage, path);
+    if (rounds.some(r => r.return_sha === sum && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
+  }
+  const epoch = scope.epoch ?? 0;
+  const opened = scope.opened_ts;
+  const later = rounds.filter(r => opened !== undefined ? Number(r.ts) > opened
+    : (Number(r.epoch) || 0) > epoch || ((Number(r.epoch) || 0) === epoch && Number(r.round) > scope.round));
+  const stale = new Set<string>();
+  for (const s of later.flatMap(r => roundBefore(rows, r.critic, Number(r.round) + 1, Number(r.epoch) || 0).sealed)) {
+    if (kept.has(s.read_path) || !files.includes(s.read_path) || !(await lstat(s.read_path)).isFile()) continue;
+    const read = pinnedRead(s.read_path);
+    if (!("bytes" in read) || sha256(read.bytes) !== s.read_sha) { stale.add(s.read_path); continue; }
+    kept.add(s.read_path);
+    if (s.read_path.endsWith(".md") && scope.editable.includes(s.read_path)) kept.add(s.read_path.replace(/\.md$/, ".html"));
+  }
+  for (const path of stale) {
+    if (!kept.has(path)) throw new Error(`closure-pack: ${path} changed after a seal made while the scope was live and has no later snapshot to restore; chief ruling required`);
+  }
+  for (const row of rounds) {
+    const path = String(row.verdict_path);
+    if (!closureSourceDirs(specs).includes(dirname(path)) || keyOf(path) !== scope.key || Object.hasOwn(scope.preimage, path) || kept.has(path)) continue;
+    throw new Error(`closure-pack: ${path} does not match its ledger row (${row.critic} round ${row.round} epoch ${Number(row.epoch) || 0}, return sha ${row.return_sha}) and has no pre-image; chief ruling required`);
+  }
+  const originals = new Map<string, Uint8Array>();
+  for (const [path, sum] of Object.entries(scope.preimage)) {
+    if (kept.has(path)) continue;
+    if (await realpath(dirname(path)) !== dirname(path)) throw new Error(`closure-pack: ${dirname(path)} is not canonical`);
+    const bytes = await readFile(closureSnapshot(specs, scope.key, sum));
+    if (sha256(bytes) !== sum) throw new Error(`snapshot ${sum} was edited`);
+    originals.set(path, bytes);
+  }
+  for (const [path, bytes] of originals) await restoreClosureFile(path, bytes);
+  for (const path of files.filter(p => !originals.has(p) && !kept.has(p))) await unlink(path);
+}
+
+async function restoreClosureFile(path: string, bytes: Uint8Array): Promise<void> {
+  const info = await lstat(path).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (info?.isFile() && await matchesClosureSnapshot(path, bytes)) return;
+  const tmp = `${path}.${randomUUID()}.tmp`;
+  const made: string[] = [];
+  try {
+    if (!await createNew(tmp, bytes, made)) throw new Error(`closure-pack: ${tmp} already exists`);
+    if (info?.isFile()) await chmod(tmp, info.mode);
+    await rename(tmp, path);
+  } finally {
+    for (const p of made) await rm(p, { force: true });
+  }
+}
+
+async function matchesClosureSnapshot(path: string, bytes: Uint8Array): Promise<boolean> {
+  try {
+    const file = await open(path, constants.O_RDONLY + constants.O_NOFOLLOW + constants.O_NONBLOCK);
+    try {
+      const read = await file.stat();
+      if (!read.isFile() || !(await file.readFile()).equals(bytes)) return false;
+      const current = await lstat(path);
+      return current.isFile() && current.dev === read.dev && current.ino === read.ino;
+    } finally { await file.close(); }
+  } catch (e) {
+    if (["EACCES", "EPERM", "ELOOP", "ENOENT", "ENXIO"].includes((e as NodeJS.ErrnoException).code ?? "")) return false;
+    throw e;
+  }
+}
+
+async function buildClosurePack(specs: string, key: string, kind: Kind, rows: Rows, r: number): Promise<string> {
   const prev = roundBefore(rows, kind, r);
   const snaps = await snapshotsOf(specs, key, prev.sealed);
   const out = [closureMarker(key, kind, r, prev.returns[0].return_sha), "", "## open blocking findings"];
   const named = new Set<string>();
   for (const b of openBlocking(rows).filter(b => b.kind === kind)) { named.add(b.id); out.push(await sealedBlock(b)); }
   for (const c of rows.checked.openers.filter(o => o.round === r && o.kinds.includes(kind) && o.row.row === "critical").map(o => o.row)) {
-    const f = findingsNamed(rows, String(c.id)).find(h => h.kind === kind && h.return_sha === c.return_sha);
-    if (!named.has(String(c.id)) && f) out.push(await sealedBlock({ id: String(c.id), severity: String(f.f.severity), verdict_path: f.verdict_path, return_sha: f.return_sha }));
+    const f = openerFinding(rows, String(c.id), c.return_sha, [kind]);
+    if (f && !named.has(f.id)) out.push(await sealedBlock(f));
   }
   for (const x of owedOf(rows).filter(x => x.kind === kind && Number(x.row.opens) === r)) {
     const f = findingsNamed(rows, String(x.row.id)).find(h => h.return_sha === x.row.return_sha);
@@ -2210,6 +2495,36 @@ export async function closurePack(specs: string, key: string, kind: Kind): Promi
     for (const f of required) out.push(await sealedBlock(f), `NAMED-CHECK ${f.id} ${namedToken(f)}`);
   }
   return `${out.join("\n")}\n`;
+}
+
+export async function closurePack(specs: string, key: string, kind: Kind, mode?: string): Promise<string> {
+  return queueLedgerLock(() => flockLedgerPath(ledgerDirOf(specs), "r", key, () => flockedLedger(specs, key, async () => {
+    if (mode === "--writer") return closureWriter(specs, key, kind);
+    const scope = await readClosureScope(specs, key);
+    try {
+      if (mode === "--restore" || mode === "--after-check") {
+        if (!scope) throw new Error(`closure-pack: ${key} has no live closure scope`);
+        if (mode === "--restore") await restoreClosure(specs, scope, await loadLedger(specs, key));
+        else verifyClosureHashes(scope, await closureHashes(specs, scope), scope.verdicts);
+        await unlink(closureScopePath(specs, key));
+        return "";
+      }
+      const rows = await loadLedger(specs, key);
+      const next = kindRound(rows, kind) + 1;
+      if (scope?.epoch !== undefined && scope.epoch !== epochNow(rows)) throw new Error(`closure-pack: live scope is for epoch ${scope.epoch}, not ${epochNow(rows)}`);
+      if (scope && scope.round !== next) throw new Error(`closure-pack: live scope is for round ${scope.round}, not ${next}`);
+      const round = closureRound(key, rows, kind);
+      if (!scope) return buildClosurePack(specs, key, kind, rows, round);
+      const counted = await countClosure(specs, scope);
+      const pack = await buildClosurePack(specs, key, kind, rows, round);
+      verifyClosureHashes({ ...scope, counted }, await closureHashes(specs, scope), scope.counted ? scope.verdicts : []);
+      if (!scope.counted) await atomicWrite(closureScopePath(specs, key), `${JSON.stringify({ ...scope, counted })}\n`);
+      return pack;
+    } catch (error) {
+      if (!scope || mode === "--restore") throw error;
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; use --restore`);
+    }
+  })));
 }
 
 export async function foldList(specArg: string, specsArg?: string): Promise<string[]> {
@@ -3038,7 +3353,7 @@ export async function writeOwedReceipt(doc: string, key: string, messageId: numb
 }
 
 const VERB_FLAGS: Record<string, { valued: string[]; bare: string[] }> = {
-  "closure-pack": { valued: ["--specs"], bare: [] },
+  "closure-pack": { valued: ["--specs"], bare: ["--writer", "--after-check", "--restore"] },
   "round-override": { valued: ["--findings", "--why", "--chief", "--decision", "--quote", "--specs"], bare: [] },
   "round-critical": { valued: ["--finding", "--decision", "--quote", "--round", "--specs"], bare: ["--no-round", "--restores", "--closure"] },
   "round-reset": { valued: ["--decision", "--quote", "--specs"], bare: [] },
@@ -3129,6 +3444,9 @@ if (import.meta.main) {
       if (queued.group) console.log(`sent to the ${queued.group} group`);
     }
     catch (e) { console.error(`[chief-route] send-file refused: ${e instanceof Error ? e.message : e}`); process.exit(1); }
+  } else if (verb === "marker-parse" && args.length === 1) {
+    try { console.log(JSON.stringify(parseClosureMarker(args[0]))); }
+    catch (e) { console.error(e instanceof Error ? e.message : e); process.exit(1); }
   } else if (verb === "critic-round-check" && args.length === 2) {
     try { await sealRound(args[0], args[1]); }
     catch (e) { console.error(e instanceof Error ? e.message : e); process.exit(1); }
@@ -3145,7 +3463,11 @@ if (import.meta.main) {
         const key = a.pos[0]; if (!KEY_FOLDER.test(key)) throw new Error(`${verb}: '${key}' is not a ticket key`);
         const given = a.opts["--specs"] ?? specsRootOf(process.cwd()); if (!given) throw new Error(`${verb}: pass --specs <specs root>`);
         const specs = await realpath(given);
-        if (verb === "closure-pack") { if (a.pos[1] !== "spec" && a.pos[1] !== "plan") throw new Error("closure-pack: the kind is spec or plan"); process.stdout.write(await closurePack(specs, key, a.pos[1])); }
+        if (verb === "closure-pack") {
+          if (a.pos[1] !== "spec" && a.pos[1] !== "plan") throw new Error("closure-pack: the kind is spec or plan");
+          if (a.on.size > 1) throw new Error("closure-pack: use only one of --writer, --after-check or --restore");
+          process.stdout.write(await closurePack(specs, key, a.pos[1], [...a.on][0]));
+        }
         else if (verb === "round-override") await roundOverride(specs, key, { findings: need("--findings").split(",").map(s => s.trim()).filter(Boolean), why: need("--why"), chief: need("--chief"), decision: need("--decision"), quote: need("--quote") });
         else if (verb === "round-reclass") console.log(await roundReclass(specs, key, { round: need("--round"), why: need("--why"), chief: need("--chief") }));
         else if (verb === "round-extension") console.log(await roundExtension(specs, key, { findings: need("--findings").split(",").map(s => s.trim()).filter(Boolean), decision: need("--decision"), quote: need("--quote"), why: need("--why"), chief: need("--chief") }));
@@ -3200,7 +3522,7 @@ if (import.meta.main) {
         catch (e) { console.error(`[chief-route] queued the Telegram reply but could not speak on ${satellite}: ${e instanceof Error ? e.message : e}`); process.exit(1); }
       }
     } else {
-      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign [--kind <kind>] | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--finding <spec|plan>:<id>[,...]] [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | register <inbox> <bucket> <project> | announce <inbox>");
+      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign [--kind <kind>] | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] [--writer|--after-check|--restore] | marker-parse <line> | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--finding <spec|plan>:<id>[,...]] [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | register <inbox> <bucket> <project> | announce <inbox>");
       process.exit(1);
     }
   }
