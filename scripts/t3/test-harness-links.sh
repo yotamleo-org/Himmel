@@ -791,7 +791,8 @@ if (want) {
         return r;
     };
 }
-if (want && process.env.HL_SWAP_THIRD === "1") {
+const thirdKind = process.env.HL_SWAP_THIRD || "0";
+if (want && thirdKind !== "0") {
     const ls = fs.lstatSync;
     let third = false;
     fs.lstatSync = function (p, ...rest) {
@@ -799,7 +800,9 @@ if (want && process.env.HL_SWAP_THIRD === "1") {
         const s = String(p);
         if (!third && s.includes("/.himmel-unlink-")) {
             third = true;
-            fs.writeFileSync(s.slice(0, s.lastIndexOf("/") + 1) + want, "third\n");
+            const leafPath = s.slice(0, s.lastIndexOf("/") + 1) + want;
+            if (thirdKind === "dir") fs.mkdirSync(leafPath);
+            else fs.writeFileSync(leafPath, "third\n");
         }
         return r;
     };
@@ -818,18 +821,29 @@ if _want:
             _done[0] = True
             dfd = k.get("dir_fd")
             os.unlink(path, dir_fd=dfd)
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=dfd)
+            name = path
+            if os.environ.get("HL_SWAP_KIND") == "dir":
+                os.mkdir(path, dir_fd=dfd)
+                dfd = os.open(path, os.O_RDONLY | os.O_DIRECTORY, dir_fd=dfd)
+                name = "keep"
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=dfd)
             os.write(fd, b"operator\n")
             os.close(fd)
+            if name == "keep":
+                os.close(dfd)
         return r
     os.readlink = _readlink
-if _want and os.environ.get("HL_SWAP_THIRD") == "1":
+_third_kind = os.environ.get("HL_SWAP_THIRD", "0")
+if _want and _third_kind != "0":
     _ls = os.lstat
     _third = [False]
     def _lstat(path, *a, **k):
         r = _ls(path, *a, **k)
         if not _third[0] and str(path).startswith(".himmel-unlink-"):
             _third[0] = True
+            if _third_kind == "dir":
+                os.mkdir(_want, dir_fd=k.get("dir_fd"))
+                return r
             fd = os.open(_want, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=k.get("dir_fd"))
             os.write(fd, b"third\n")
             os.close(fd)
@@ -871,6 +885,17 @@ third_writer_rows() {
     expect_eq "$tag: the swapped operator file is kept under the quarantine name" "$(quarantine_content)" "operator"
     expect_has "$tag: the kept quarantine name is reported on stderr" "changed during removal; it is kept as .himmel-unlink-" "$HL_OUT"
 }
+third_writer_dir_rows() {
+    local tag="$1" no_proc="$2" f kept=""
+    spare_sandbox_with_own_link
+    run_swap skills dir "$no_proc" dir
+    expect_eq "$tag: --apply exits 0 when a third writer makes an empty directory at the leaf during restore" "$HL_RC" 0
+    expect_eq "$tag: the third writer's empty directory is not replaced" "$([ -d "$HOME/.gemini/config/skills" ] && [ ! -e "$HOME/.gemini/config/skills/keep" ] && echo empty-dir || echo replaced)" "empty-dir"
+    for f in "$HOME/.gemini/config"/.himmel-unlink-*; do
+        if [ -f "$f/keep" ]; then kept="$(cat "$f/keep")"; fi
+    done
+    expect_eq "$tag: the swapped operator directory is kept under the quarantine name" "$kept" "operator"
+}
 
 spare_sandbox_with_own_link
 run_swap skills file 0
@@ -886,6 +911,7 @@ expect_eq "R7-2 node: the operator directory swapped in after the check survives
 expect_eq "R7-2 node: no quarantine name is left behind" "$(quarantine_left)" 0
 
 third_writer_rows "R7-5 node" 0
+third_writer_dir_rows "R7-7 node" 0
 
 if command -v python3 >/dev/null 2>&1; then
     spare_sandbox_with_own_link
@@ -902,6 +928,7 @@ if command -v python3 >/dev/null 2>&1; then
     expect_eq "R7-4 python: no quarantine name is left behind" "$(quarantine_left)" 0
 
     third_writer_rows "R7-6 python" 1
+    third_writer_dir_rows "R7-8 python" 1
 fi
 
 echo "== S-LIST and S-GATE: chokepoint seams for harness-links.sh =="

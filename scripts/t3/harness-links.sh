@@ -608,6 +608,9 @@ atomic_unlink_own() {
                 } else {
                     try {
                         if (fs.lstatSync(qPath).isDirectory()) {
+                            let leafTaken = true;
+                            try { fs.lstatSync(dstPath); } catch (le) { if (le && le.code === "ENOENT") leafTaken = false; }
+                            if (leafTaken) throw new Error("leaf re-created");
                             fs.renameSync(qPath, dstPath);
                         } else {
                             fs.linkSync(qPath, dstPath);
@@ -678,6 +681,11 @@ atomic_unlink_own() {
                 "    else:",
                 "        try:",
                 "            if stat.S_ISDIR(os.lstat(q, dir_fd=dfd).st_mode):",
+                "                try:",
+                "                    os.lstat(leaf, dir_fd=dfd)",
+                "                    raise FileExistsError(leaf)",
+                "                except FileNotFoundError:",
+                "                    pass",
                 "                os.rename(q, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)",
                 "            else:",
                 "                os.link(q, leaf, src_dir_fd=dfd, dst_dir_fd=dfd, follow_symlinks=False)",
@@ -694,8 +702,8 @@ atomic_unlink_own() {
                 "    os.close(dfd)"
             ].join("\n");
             const r = cp.spawnSync("python3", ["-c", py, home, expected, linkPath, danglingOnly ? "1" : "0"], { encoding: "utf8" });
-            if (r.error || r.status !== 0) process.exit(2);
             if (r.stderr) process.stderr.write(r.stderr);
+            if (r.error || r.status !== 0) process.exit(2);
             process.stdout.write(r.stdout);
         }
     ' "$HOME" "$1" "$2" "$3"
