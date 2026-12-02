@@ -462,9 +462,9 @@ cw_wait() { # <timeout secs>: one chief-wait run against the tick line in cw.lin
     timeout "${1:-20}" bash "$HERE/chief-wait.sh" "$W/cw/consoles/c.md" --doc "$W/handover/chief.md" --workers N1.md 2>/dev/null  # gnu-ok: Linux-only kit
 }
 cw_out="$(cw_wait 20)"
-check "the tick's real tsv feeds chief-wait: one operator wake naming key, ruling, cause and the exact remedy, then the digest with its remedy" \
-    "WAKE rm-refused ABC-2@R-R1-0001 — fix: $(gold ABC-2 reason) — ground: $(gold ABC-2 ground) — remedy: $(gold ABC-2 remedy)|WAKE rm-refused-digest 2 new: ABC-3@R-R1-0002,ABC-4@R-R1-0003 — remedy: $(gold ABC-3 remedy)" \
-    "$(printf '%s\n' "$cw_out" | grep '^WAKE ' | paste -sd'|' -)"
+check "the tick's real tsv feeds chief-wait: one operator wake naming key, ruling, cause and the exact remedy, and the digest rides it with its remedy" \
+    "WAKE rm-refused ABC-2@R-R1-0001 — fix: $(gold ABC-2 reason) — ground: $(gold ABC-2 ground) — remedy: $(gold ABC-2 remedy)|rm-refused-digest 2 new: ABC-3@R-R1-0002,ABC-4@R-R1-0003 — remedy: $(gold ABC-3 remedy)" \
+    "$(printf '%s\n' "$cw_out" | grep -E '^(WAKE |rm-refused-digest )' | paste -sd'|' -)"
 # one delivery: the same refusals do not wake again
 check 'the same pairs wake once: a second run on the unchanged tsv delivers nothing' '' "$(cw_wait 5 | grep '^WAKE ' || true)"
 # changed evidence is a new ruling and so a new pair: it wakes once, with its own remedy, and the old pairs stay quiet
