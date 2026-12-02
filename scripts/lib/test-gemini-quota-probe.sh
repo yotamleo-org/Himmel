@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
-unset GEMINI_QUOTA_GROUP GEMINI_QUOTA_FLOOR GEMINI_QUOTA_TIMEOUT GEMINI_QUOTA_STATE_FILE GEMINI_QUOTA_AGY GEMINI_QUOTA_NOW PF_LANE
+unset GEMINI_QUOTA_GROUP GEMINI_QUOTA_FLOOR GEMINI_QUOTA_TIMEOUT GEMINI_QUOTA_STATE_FILE GEMINI_QUOTA_AGY GEMINI_QUOTA_NOW GEMINI_QUOTA_TEST_MODE PF_LANE
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="${GEMINI_PROBE_SUT:-$REPO/scripts/lib/gemini-quota-probe.sh}"
 PASS=0; FAIL=0
@@ -31,7 +31,7 @@ stub_json() { printf '#!/bin/sh\ncat "%s"\n' "$2" > "$W/$1"; chmod +x "$W/$1"; }
 
 probe() {
   local agy="$1"; shift
-  OUT="$(GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 GEMINI_QUOTA_AGY="$agy" GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state" \
+  OUT="$(GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 GEMINI_QUOTA_AGY="$agy" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state" \
     ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} bash "$SUT" "$@" 2>/dev/null)"; RC=$?
 }
 
@@ -95,7 +95,7 @@ check "agy exits non-zero while printing a full SUCCESS payload → exit 2" 2 "$
 if [ -n "$_TIMEOUT_BIN" ]; then
   printf '#!/bin/sh\nsleep 30\n' > "$W/agy-hang"; chmod +x "$W/agy-hang"
   T0="$(date +%s)"
-  OUT="$(GEMINI_QUOTA_TIMEOUT=1 GEMINI_QUOTA_AGY="$W/agy-hang" GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state" \
+  OUT="$(GEMINI_QUOTA_TIMEOUT=1 GEMINI_QUOTA_AGY="$W/agy-hang" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state" \
     "$_TIMEOUT_BIN" 20 bash "$SUT" 2>/dev/null)"; RC=$?
   check "a hung agy is cut off → exit 2" 2 "$RC"
   check "the hang is bounded under 10s" 1 "$([ $(( $(date +%s) - T0 )) -lt 10 ] && echo 1 || echo 0)"
@@ -138,7 +138,7 @@ check "a shorter later cap does not erase a longer one" "$((NOW + 40*3600))" "$(
 rm -f "$W/state"
 PIDS=""
 for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_AGY="$W/agy-full" GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state" \
+  GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_AGY="$W/agy-full" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state" \
     bash "$SUT" --record "Individual quota reached. Resets in ${n}h" >/dev/null 2>&1 &
   PIDS="$PIDS $!"
 done
@@ -170,7 +170,7 @@ EOF
 }
 probe3p() {
   local agy="$1"; shift
-  OUT="$(GEMINI_QUOTA_GROUP="Claude and GPT models" GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 GEMINI_QUOTA_AGY="$agy" GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state3p" \
+  OUT="$(GEMINI_QUOTA_GROUP="Claude and GPT models" GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 GEMINI_QUOTA_AGY="$agy" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state3p" \
     ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} bash "$SUT" "$@" 2>/dev/null)"; RC=$?
 }
 payload3p 0 "$FUT" 1 "$FUT2" > "$W/3p-empty.json"; stub_json agy-3p-empty "$W/3p-empty.json"
@@ -197,7 +197,7 @@ probe3p "$W/agy-3p-full"
 check "a recorded Third-party cap marks the Claude pool empty although /usage reads full → exit 1" 1 "$RC"
 probe3p "$W/agy-3p-full" --record "Individual quota reached. Resets in 1h"
 check "the Gemini line is not the Claude pool's line → exit 2" 2 "$RC"
-OUT="$(GEMINI_QUOTA_GROUP="Nope" GEMINI_QUOTA_AGY="$W/agy-3p-full" GEMINI_QUOTA_NOW="$NOW" bash "$SUT" 2>/dev/null)"; RC=$?
+OUT="$(GEMINI_QUOTA_GROUP="Nope" GEMINI_QUOTA_AGY="$W/agy-3p-full" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="$NOW" bash "$SUT" 2>/dev/null)"; RC=$?
 check "an unknown group → exit 2" 2 "$RC"
 rm -f "$W/state3p.third-party"
 
@@ -216,7 +216,7 @@ pf() {
     HOME="$PFH" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/pf-slots" FLEET_PS_CMD="$W/no-fleet-ps.sh" \
     CADENCE_USAGE_CACHE="$W/pf-cache.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/pf-ledger.jsonl" CADENCE_USAGE_WORKER=pooltest \
     CADENCE_USAGE_MODEL="$1" CADENCE_USAGE_STATUS_CMD="$W/no-fleet-ps.sh" \
-    GEMINI_QUOTA_AGY="$2" GEMINI_QUOTA_NOW="${3:-$NOW}" GEMINI_QUOTA_STATE_FILE="$W/pf-state" GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 \
+    GEMINI_QUOTA_AGY="$2" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="${3:-$NOW}" GEMINI_QUOTA_STATE_FILE="$W/pf-state" GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 \
     CADENCE_USAGE_LANE="${PF_LANE:-antigravity-t3}" bash "$PF" </dev/null 2>"$W/pf-err.log")"
 }
 rm -f "$W/pf-state"
@@ -250,12 +250,23 @@ check "no model named → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
 PF_LANE=antigravity-t3-design pf claude-opus-5-5 "$W/agy-3p-empty"
 check "the design lane draws the same pools → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
 rm -f "$W/pf-state" "$W/pf-state.third-party"
-GEMINI_QUOTA_AGY="$W/agy-full" GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/pf-state" bash "$SUT" --record "Individual quota reached. Resets in 2h" >/dev/null 2>&1
+GEMINI_QUOTA_AGY="$W/agy-full" GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/pf-state" bash "$SUT" --record "Individual quota reached. Resets in 2h" >/dev/null 2>&1
 pf gemini-4-neon "$W/agy-3p-full"
 check "a recorded Gemini cap refuses a Gemini model" SKIPPED-BANK "$PFOUT"
 pf claude-opus-5-5 "$W/agy-3p-full"
 check "a recorded Gemini cap does not refuse a Claude model sharing the state setting" PROCEED "$PFOUT"
 rm -f "$W/pf-state" "$W/pf-state.third-party"
+
+echo "== 9. the clock override needs the test marker =="
+REAL="$(date +%s)"
+payload 1 "$(jq -nr --argjson e "$((REAL + 3600))" '$e | todate')" 0 "$(jq -nr --argjson e "$((REAL + 3600))" '$e | todate')" > "$W/live-empty.json"
+stub_json agy-live-empty "$W/live-empty.json"
+AHEAD=$((REAL + 7 * 86400))
+OUT="$(GEMINI_QUOTA_AGY="$W/agy-live-empty" GEMINI_QUOTA_NOW="$AHEAD" GEMINI_QUOTA_STATE_FILE="$W/live-state" bash "$SUT" 2>/dev/null)"; RC=$?
+check "a production run with a stray GEMINI_QUOTA_NOW a week ahead uses the real clock → exit 1" 1 "$RC"
+OUT="$(GEMINI_QUOTA_TEST_MODE=1 GEMINI_QUOTA_AGY="$W/agy-live-empty" GEMINI_QUOTA_NOW="$AHEAD" GEMINI_QUOTA_STATE_FILE="$W/live-state" bash "$SUT" 2>/dev/null)"; RC=$?
+check "with the test marker the clock override is honoured → exit 0 (control)" 0 "$RC"
+rm -f "$W/live-state"
 
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]
