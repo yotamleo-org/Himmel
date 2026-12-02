@@ -64,6 +64,7 @@ case "${1:-}" in
     except='[]'
     while [ "${1:-}" = "--except" ]; do
       [ "$#" -ge 2 ] || die "usage: write [--except KEY]... <local file>"
+      case " $STATION_ENV_KEYS " in *" $2 "*) ;; *) die "--except $2 is not a station key ($STATION_ENV_KEYS)" ;; esac
       except=$(jq -nc --argjson e "$except" --arg k "$2" '$e + [$k]'); shift 2
     done
     [ "$#" -eq 1 ] || die "usage: write [--except KEY]... <local file>"
@@ -97,6 +98,9 @@ case "${1:-}" in
     except=$(project_excepts '[]' "$2") || die "cannot read the project's own .env"
     vals=$(conf_values) || exit 2
     cur=$(read_local "$2") || exit 2
+    shadow=$(jq -nr --argjson c "$cur" --argjson e "$except" '[$e[] | select(($c.env[.]? // null) != null)] | first // empty') \
+      || die "cannot read $2"
+    [ -z "$shadow" ] || { echo "$shadow shadows the project's own choice: re-run adopt" >&2; exit 1; }
     bad=$(jq -nr --argjson c "$cur" --argjson v "$vals" --argjson e "$except" --arg order "$STATION_ENV_KEYS" '
       [$order | split(" ")[] | select(. as $k | ($e | index($k)) == null and $v[$k] != null and ($c.env[$k]? // null) != $v[$k])] | first // empty') \
       || die "cannot read $2"
