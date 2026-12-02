@@ -40,6 +40,18 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
       readers). The Fleet page and the tracker's version row show `open N`
       and `residual M`; `version-counts-check.sh --board-json <f>
       --tracker-html <f>` fails when either differs from the tick's.
+    - `queue`: the ranked queue, which is not the chief doc's `queue:` line. It is
+      `next-dispatchable.sh --queue`'s numbering of every open ticket of the earliest
+      unreleased version, in the order the waiter dispatches from, as the tick's pool
+      snapshot holds it (tick.sh `--emit-fp` prints the lines after `board-fp=`):
+      `{version, total, doc, pline, state, reason, incoming_total, incoming}`. `incoming`
+      lists at most 50 tickets no worker or open PR holds, each `{n, key, priority, title}`
+      in queue order, with its Jira priority (`no priority` when Jira has none). `state` is `ok`;
+      `unknown` when a worker or open-PR read failed (no row is listed); or `unavailable` with a
+      `reason` (`paused`, `snapshot-stale`, `no-snapshot`, `no-queue`, `no-doc`, `no-mirror`,
+      `incomplete`, `tick`). `doc` names the chief doc whose `priority:` line ordered it. A
+      change to a number, a key, a priority or an incoming state moves `board-fp`
+      (`board=` STALE). The Fleet page does not render the section yet.
     - `red_main`: `{ days: 30, merges }`, the `red-main:` count of
       `scripts/insights/self-review.sh` over the last 30 days (`merges` is null
       when the script fails; the key is null in a checkout without it).
@@ -86,7 +98,13 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
     IN CI; green keeps a card Jira holds In Review) and names its Jira status;
     each column is split
     into the priority blocks of the plan's `priority:` line (a ticket on no
-    block line sits in `rest of version`). A card carries its sector colour (the
+    block line sits in `rest of version`). With `--queue-file <file>` (focus-refresh passes its
+    `next-dispatchable.sh --dispositions --queue` read on every refresh), a valid queue for the
+    page's version replaces the blocks: each card shows `#<n> · <Jira priority>`, the columns and
+    Waiting on you run in queue order (Epics and Sub-tasks, which carry no number, after), the
+    plan group stays on each card as a `plan: <group>` label, and the page says
+    `queue: order of <chief doc stem>`. Otherwise the page keeps the blocks and says
+    `queue unavailable — <reason>`. A card carries its sector colour (the
     mirror's `sector:` frontmatter, written when `jira.sectorField` is set in
     `~/.himmel/config.json`), its open PRs with their CI state (one live
     `gh pr list`, or `--prs-file`; a started card with no open PR is flagged), its
