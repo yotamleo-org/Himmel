@@ -175,20 +175,38 @@ I6_REAL_DATE=$(command -v date)
 cp "$I6_FILE" "$tmp/i6-routed-verdict"
 VPR=77 verdict "$I6_ROOT" i6 "**GO** for head \`$SHA\`." judge
 rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
-check "I6 cutover: legacy verdict retains its handling before the cutover" "$rc" 0
+check "I6 unrouted: an unrouted GO verifies" "$rc" 0
 rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
-check "I6 cutover: legacy verdict is refused from the cutover day" "$rc" 5
-contains "I6 cutover: the refusal names the cutover" "$out" "2026-12-15 UTC cutover"
+check "I6 unrouted: an unrouted GO still verifies on and after 2026-12-15 (no dated cutover)" "$rc" 0
 I6_NOOP="${I6_FILE%/*}/no-op.md"
 awk '/^mac: / { next } { print } /^pr: 77$/ { print "delta: no-op\ndelta-judged: " head }' head="$SHA" "$I6_FILE" > "$I6_NOOP"
 vsign i6 "$I6_NOOP" || exit 1
 rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
-check "I6 cutover: a no-op cannot qualify an ineligible legacy real GO" "$rc" 5
+check "I6 unrouted: a no-op beside an unrouted real GO verifies" "$rc" 0
 rm "$I6_NOOP" || exit 1
 sed '$d' "$tmp/i6-routed-verdict" > "${I6_FILE%/*}/z-routed.md"
 vsign i6 "${I6_FILE%/*}/z-routed.md" || exit 1
-rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
-check "I6 cutover: a fresh routed GO qualifies beside a legacy GO" "$rc" 0
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6 unrouted: a routed GO beside an unrouted GO verifies" "$rc" 0
+printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$I6_TRANSCRIPT"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6 unrouted: a routed GO beside an unrouted GO must still verify its own route" "$rc" 5
+printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$I6_TRANSCRIPT"
+
+LANE_ROOT="$tmp/i6-lane"
+LANE_DIR="$LANE_ROOT/$VSCOPE/verdicts/lane-pr77"; mkdir -p "$LANE_DIR"
+printf "# VERDICT lane-pr77 - lane\n\nwriter-session: %s\n\n## Verdict\n\n**GO** for head \`%s\`.\n\npr: 77\nmodel: opus\neffort: high\nroute_id: 0123456789ab\nlane-rubric: R1-R4\n\nreason\n" \
+  "$I6_SID" "$SHA" > "$LANE_DIR/lane.md"
+vsign lane-pr77 "$LANE_DIR/lane.md" || exit 1
+lane_trust() { bash -c '. "$1"; go_trust_verdict "$2" "$3" "$4" "$5" 77' _ "$HERE/../../lib/go-gate.sh" "$LANE_ROOT" "$1" "$SHA" "$(git -C "$HERE" rev-parse --show-toplevel)"; }
+rc=0; out=$(lane_trust lane-pr77 2>&1) || rc=$?
+check "lane record: a lane-pr record is exempt from the route check" "$rc" 0
+mkdir -p "$LANE_ROOT/$VSCOPE/verdicts/j77"
+sed '/^mac: /d; s/^# VERDICT lane-pr77 - lane$/# VERDICT j77 - lane/' "$LANE_DIR/lane.md" > "$LANE_ROOT/$VSCOPE/verdicts/j77/lane.md"
+vsign j77 "$LANE_ROOT/$VSCOPE/verdicts/j77/lane.md" || exit 1
+rc=0; out=$(lane_trust j77 2>&1) || rc=$?
+check "lane record control: the same record under a judge qid still has its route checked" "$rc" 2
+contains "lane record control: the refusal is the route check" "$out" "judge route refused"
 
 # --- 2a. CHIEF_SESSION_NAME is the by= name; the retired console session-name variable is ignored
 ROOT2A="$tmp/root2a"; mkdir -p "$ROOT2A"
@@ -1134,10 +1152,10 @@ N29="$V29/J/delta-noop-$B29.md"
 VSIGN=0 verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 awk '{ print } /^pr: 93$/ { print "delta: no-op\ndelta-judged: " root "\ndelta-class: none" }' root="$A29" "$N29" > "$tmp/n29" && mv "$tmp/n29" "$N29"
 vsign J "$N29" || exit 1
-check "I6 cutover control: a header no-op GO on an unrouted real GO carries before the cutover" \
+check "I6 unrouted: a header no-op GO on an unrouted real GO carries" \
   "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$tmp/i6-date:$PATH" go29 "$B29")" "0:go"
-check "I6 cutover: a no-op GO whose judged root is an unrouted real GO is refused" \
-  "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" go29 "$B29")" "10:none"
+check "I6 unrouted: a header no-op GO on an unrouted real GO still carries on and after 2026-12-15" \
+  "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" go29 "$B29")" "0:go"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
 check "8732-a: a no-op GO at B after K's NO-GO at A is refused (exit 10, no GO)" "$(go29 "$B29")" "10:none"
