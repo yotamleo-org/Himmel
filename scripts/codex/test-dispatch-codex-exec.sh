@@ -143,7 +143,7 @@ case "$OUT" in *"--background refused"*) pass "--background refusal names the ru
 if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite --background"; else pass "codex not invoked on --background"; fi
 
 # --- 4: default dispatch follows the critic and runs preflight first ---------
-: > "$LOG"
+: > "$LOG"; : > "$LEDGER"
 run_dispatch --worktree "$WT" do-the-task
 assert_rc 0 "default dispatch exits 0" "default rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
@@ -163,7 +163,7 @@ case "$(basename "$(cat "$TMP/codex.cwd")")" in
 esac
 
 # --- 6: caller-named --model overrides without a warning for plain IDs -------
-: > "$LOG"
+: > "$LOG"; : > "$LEDGER"
 run_dispatch --worktree "$WT" --model qwen-plus do-it
 assert_rc 0 "caller model dispatch exits 0" "caller-model rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
@@ -178,6 +178,7 @@ esac
 
 # Each model flag spelling preserves the override and warns only on variants.
 for model_args in '--model fixture-codex' '--model=fixture-codex' '-m fixture-codex' '-mfixture-codex'; do
+  : > "$LEDGER"
   # shellcheck disable=SC2086 # deliberately exercise both one- and two-token forms
   run_dispatch --worktree "$WT" $model_args do-it
   assert_rc 0 "variant override accepted: $model_args" "variant rc=$RC out=$OUT"
