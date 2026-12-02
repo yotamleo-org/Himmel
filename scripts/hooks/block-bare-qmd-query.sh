@@ -2035,6 +2035,20 @@ Bypass (deliberate, session-sticky): launch with QMD_UNBOUNDED_OK=1.
 DENY
         exit 2
     fi
+    cmd_fold=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -d "'\"\\\\")
+    case "$cmd_fold" in
+        *qmd*|*tmux*|*screen*|*pwsh*|*powershell*) ;;
+        *)
+            cat >&2 <<DENY
+block-bare-qmd-query: this command names no qmd, but a word in program position is a command substitution, a glob, a variable bound at run time or a function, so the guard cannot rule out that it runs a qmd search; it is refused (it is not a bare qmd call).
+
+Run the substituted command in its own call, then write its printed values into the next command literally.
+
+Bypass (deliberate, session-sticky): launch with QMD_UNBOUNDED_OK=1.
+DENY
+            exit 2
+            ;;
+    esac
     cat >&2 <<DENY
 block-bare-qmd-query: a bare qmd query/search/vsearch is refused.
 

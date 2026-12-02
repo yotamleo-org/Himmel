@@ -1197,6 +1197,12 @@ deny "cat scripts/lib/qmd_search_notes.sh | sh"
 deny 'echo "${Q:-qmd} query x" | sh'
 deny 'echo "qmd ${V:--query} x" | sh'
 deny 'timeout -k 5 $f $(echo tmux) new -d x'
+GHTL='/home/u/himmel/plugins/himmel-gh/lib/threads-list-cli.mjs'
+allow "node $GHTL --owner \"\$owner\" --repo \"\$name\" --number '6530'"
+deny 'eval "$(echo tmux) new -d x"'
+deny 'eval "$(echo qmd) query x"'
+deny 'eval "$(node "$h")"'
+deny 'eval "$(node /home/u/x.mjs)" ; $(echo tmux) new -d x'
 deny "ssh research 'qmd query x'"
 # A backslash escape the shell or printf turns into a blank or newline is a word
 # boundary, not a letter glued onto qmd or the verb.
@@ -1437,6 +1443,16 @@ mkdir -p "$NOSH/slow-model" && printf '#!/bin/sh\ncase "$1" in --version) exit 0
 # shellcheck disable=SC2069
 out=$(printf '%s' "$(j_bash 'qmd status')" | env -u QMD_UNBOUNDED_OK XDG_STATE_HOME="$NOSH/state" PATH="$NOSH/slow-model:$PATH" bash "$HOOK" 2>&1 >/dev/null; echo "rc=$?")
 case "$out" in *"timed out"*"rc=2") echo "PASS a timed-out command model denies a command that names qmd" ;; *) echo "FAIL a timed-out command model denies a command that names qmd - $out"; FAILED=$((FAILED + 1)) ;; esac
+
+# shellcheck disable=SC2069
+msg_case() { printf '%s' "$(j_bash "$1")" | env -u QMD_UNBOUNDED_OK bash "$HOOK" 2>&1 >/dev/null; }
+out=$(msg_case 'eval "$(echo hi)"')
+case "$out" in *"names no qmd"*"command substitution"*) echo "PASS a refusal with no qmd in it names the command substitution" ;; *) echo "FAIL a refusal with no qmd in it names the command substitution - $out"; FAILED=$((FAILED + 1)) ;; esac
+case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "FAIL a refusal with no qmd in it is not called a bare qmd query"; FAILED=$((FAILED + 1)) ;; *) echo "PASS a refusal with no qmd in it is not called a bare qmd query" ;; esac
+out=$(msg_case 'qmd query x')
+case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "PASS a bare qmd query keeps the bare-query text" ;; *) echo "FAIL a bare qmd query keeps the bare-query text - $out"; FAILED=$((FAILED + 1)) ;; esac
+out=$(msg_case '$(echo qmd) query x')
+case "$out" in *"a bare qmd query/search/vsearch is refused"*) echo "PASS a substitution naming qmd keeps the bare-query text" ;; *) echo "FAIL a substitution naming qmd keeps the bare-query text - $out"; FAILED=$((FAILED + 1)) ;; esac
 
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL PASS"
