@@ -371,6 +371,7 @@ for pin in sys.argv[3:]:
     slug,sep,name=pin.partition("=")
     if not (sep and slug and name): stop("--path needs <slug>=<name>, got %s" % pin)
     if slug not in [r["slug"] for r in rows]: stop("--path names critic %s, which the run roster does not hold" % slug)
+    if slug in pins: stop("--path names critic %s twice" % slug)
     pins[slug]=name
 if not os.path.isfile(launcher): stop("no launcher beside the panel: %s" % launcher)
 text=lambda v: isinstance(v, str) and v != ""
@@ -388,6 +389,8 @@ for r in rows:
     if not r.get("effort"): stop("critic %s has no effort on its roster row" % slug)
     if a["effort"] != r["effort"]:
         stop("critic %s: the roster asks effort %s and the launcher would run %s" % (slug, r["effort"], a["effort"]))
+    if "profile_passed" in a and a["profile_passed"] != a["profile"]:
+        stop("critic %s: the launcher asks hermes profile %s and the launch would pass %s (is the profile under the hermes home?)" % (slug, a["profile"], a["profile_passed"]))
     if slug in pins and pins[slug] != a["path"]:
         stop("critic %s: --path asks %s and the launcher would take %s" % (slug, pins[slug], a["path"]))
     asked[slug]={"handed_provider": handed, "provider": a["provider"], "path": pins.get(slug)}

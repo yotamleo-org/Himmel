@@ -227,7 +227,6 @@ docs/internals/harness-compat.md	command text is **PowerShell** (`Get-Content`, 
 docs/internals/harness-compat.md	is itself a Codex compat alias (Claude-engine), which is why the `PowerShell`
 docs/internals/harness-compat.md	runs hooks through Git Bash (`bash -c`) with `CLAUDE_PROJECT_DIR`/`CLAUDE_PLUGIN_ROOT`
 docs/internals/harness-compat.md	himmel-ops / codex / qmd) on this Windows box: 51 replayed, **every one ≤1.0s**,
-docs/internals/harness-compat.md	| `end-session-wiki.sh` | NA by choice | self-guards off on Windows and its config path is Claude-scoped (see the Codex caveats above) |
 docs/internals/harness-compat.md	  stderr is forwarded, the chain always exits 0. It also resolves Git Bash
 docs/internals/harness-compat.md	  itself, which a bare `bash` spawned by hermes on Windows would not (the
 docs/internals/harness-compat.md	  `System32\bash.exe` WSL-stub trap).
@@ -428,9 +427,6 @@ docs/tooling-catalog.md	  full-history copy); still, every subagent turn is a se
 docs/tooling-catalog.md	`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`,
 docs/tooling-catalog.md	override, so a per-dispatch effort **downgrade does reach `gpt-6.1-sol`** (proxy
 README.md	| **Required reviewer agreement** | **80.1%** | Author agreed with 5,584 of 6,968 ruled `codex:gpt-6.1-sol` findings across 2,053 PRs (95% CI 78.7–81.5%, [`evals`](docs/evals/README.md)). |
-docs/internals/lane-calibration.md	| claudex | gpt-5.6-luna | ticket 4940 |
-docs/internals/lane-calibration.md	| claudex | gpt-5.6-sol | ticket 4940 |
-docs/internals/lane-calibration.md	| claudex | gpt-5.6-terra | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6.1-sol | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6-astra | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6-sol | ticket 4940 |

@@ -79,8 +79,10 @@ findings in the /pr-check heading contract (stable [<slug>-N] IDs). The review
 prompt is adapted to the model FAMILY: gpt/codex, open, claude.
 --print-prompt builds + prints the family-adapted prompt and exits WITHOUT
 invoking hermes (tests/debug).
---print-launch prints one JSON line, {"path","provider","profile","effort"}:
-the launch this --model / --provider / --slug would get. It makes no call and
+--print-launch prints one JSON line, {"path","provider","profile","profile_passed",
+"effort"}: the launch this --model / --provider / --slug would get. profile is the
+one asked for; profile_passed, present for a hermes launch only, is the one invoke.sh
+would pass (default when the profile is not found under the hermes home). It makes no call and
 reads no stdin; exit 5 for a Claude model with no provider, 2 for a registry
 row with no usable effort.
 CRITIC_LAUNCH_RECEIPTS=<dir>: every launch attempt leaves <slug>.<pid>.<n>.begin,
@@ -364,6 +366,11 @@ _cfp_launch_effort() {
     esac
 }
 
+if [ "$print_launch" -eq 1 ] && [ "$print_prompt" -eq 1 ]; then
+    echo "critic-first-pass.sh: --print-launch and --print-prompt cannot be combined" >&2
+    exit 2
+fi
+
 _cfp_handed_provider="$provider"
 _cfp_launch_provider
 _cfp_launch_path
@@ -383,10 +390,23 @@ if [ "$print_launch" -eq 1 ]; then
     family="$(family_for_model "$model")"
     _cfp_launch_profile
     _cfp_launch_effort || exit 2
-    CFP_PL_PATH="$_cfp_path" CFP_PL_PROVIDER="$provider" CFP_PL_PROFILE="$_cfp_profile" CFP_PL_EFFORT="$_cfp_effort" node -e '
+    _cfp_profile_passed=""
+    if [ "$_cfp_path" = hermes ]; then
+        _cfp_profile_passed="$_cfp_profile"
+        if [ "$_cfp_profile" != default ]; then
+            _cfp_profile_passed="$(bash "$INVOKE" --profile "$_cfp_profile" --resolve-profile 2>/dev/null)" || _cfp_profile_passed=""  # swallow-ok: an unanswered read is refused just below
+            if [ -z "$_cfp_profile_passed" ]; then
+                echo "critic-first-pass.sh: invoke.sh gave no answer for the profile '$_cfp_profile' - refusing the launch answer" >&2
+                exit 2
+            fi
+        fi
+    fi
+    CFP_PL_PATH="$_cfp_path" CFP_PL_PROVIDER="$provider" CFP_PL_PROFILE="$_cfp_profile" CFP_PL_PASSED="$_cfp_profile_passed" CFP_PL_EFFORT="$_cfp_effort" node -e '
       const e = process.env;
-      console.log(JSON.stringify({ path: e.CFP_PL_PATH, provider: e.CFP_PL_PROVIDER || null,
-        profile: e.CFP_PL_PROFILE || null, effort: e.CFP_PL_EFFORT || null }));' || exit 2
+      const out = { path: e.CFP_PL_PATH, provider: e.CFP_PL_PROVIDER || null, profile: e.CFP_PL_PROFILE || null };
+      if (e.CFP_PL_PASSED) out.profile_passed = e.CFP_PL_PASSED;
+      out.effort = e.CFP_PL_EFFORT || null;
+      console.log(JSON.stringify(out));' || exit 2
     exit 0
 fi
 

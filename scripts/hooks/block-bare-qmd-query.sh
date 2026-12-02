@@ -1703,6 +1703,7 @@ dyn_early() {
     res=$(qmd_words "$1") || return 0
     res=$(printf '%s' "${res%%$'\n'*}" | LC_ALL=C tr '[:upper:]' '[:lower:]')
     dyn_check "$res" 0
+    if [ "$deny" = 1 ]; then dynd=1; fi
 }
 # _resolve_vars CMD — set rcmd to CMD with every `$name` / `${name}` of a
 # variable the command assigns a plain literal replaced by that value, so
@@ -1818,7 +1819,7 @@ qmd_check() {
         [ "$depth" -gt 0 ] || allw=$words_lc
         dyn_check "$words_lc" 0
         if [ "$deny" = 1 ]; then
-            :
+            dynd=1
         elif [[ $words_lc =~ $BARE$BOUND ]]; then
             deny=1
         elif [ "$raw" = 1 ] && [[ $cmd_lc =~ $BARE$RAWBOUND ]]; then
@@ -1971,7 +1972,7 @@ def posv($men):
   else "allow" end
 QA_JQ_EOF
 
-deny=0 checks=0 nested=0 nofilt=0 wr="" allw="" rcmd=""
+deny=0 checks=0 nested=0 nofilt=0 wr="" allw="" rcmd="" dynd=0
 # A command naming no qmd (its quotes, backslashes and line continuations
 # removed) never pays for shfmt; qmd_check reads such a command itself.
 cmd_nq=$(printf '%s' "${cmd//\\$'\n'/}" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -d "'\"\\\\")
@@ -2030,6 +2031,17 @@ Run the wrapper alone, then filter its output in a second call or a file:
     bash $bounded query -c <collection> "<question>" > out.txt
     grep -E '<pattern>' out.txt
 A piped stage that runs its input (sh, xargs, an interpreter with no script) or a launcher around the wrapper is what trips this.
+
+Bypass (deliberate, session-sticky): launch with QMD_UNBOUNDED_OK=1.
+DENY
+        exit 2
+    fi
+    if [ "$dynd" = 1 ]; then
+        cat >&2 <<DENY
+block-bare-qmd-query: a word in this command's program position is a command substitution, a glob, a variable bound at run time or a function, so the guard cannot rule out that it runs a qmd search; it is refused (it is not necessarily a bare qmd call).
+
+Spell the program out in the command: run a substitution in its own call and write its printed value in, or write the literal name a glob, a variable or a function stands for. A real qmd search runs under the group deadline:
+    bash $bounded query -c <collection> "<question>"
 
 Bypass (deliberate, session-sticky): launch with QMD_UNBOUNDED_OK=1.
 DENY

@@ -1,6 +1,6 @@
 ---
 name: jira-comment
-description: Add a comment to a Jira issue ("comment on PROJ-46 saying ..."). Needs explicit Jira key. Not PR/GitHub comments.
+description: Add a comment to a Jira issue. Use when asked to "comment on PROJ-46 saying ...". Needs an explicit Jira key. Not PR or GitHub comments.
 ---
 
 Run this block with the key and the body text the user wants to post in place of `"$1"` and `"$2"`. If the user didn't provide the body verbatim, ask in plain text. Replace `"${@:3}"` with each `--attach <path>` the user named (repeatable), or with nothing.

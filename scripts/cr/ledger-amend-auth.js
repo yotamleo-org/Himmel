@@ -12,8 +12,7 @@
 //
 // Cutover: rows ABOVE the first row carrying an amend_mac predate signing and
 // are honoured unsigned. File position, not the row ts, decides: an appended
-// row cannot backdate itself. A station with no readable GO key has nothing to
-// verify against, so every row is honoured, as before.
+// row cannot backdate itself.
 //
 // Readers: filterLines(lines) / filterRows(rows) before collecting amends.
 // Writer: sign(rec) just before the row is appended.
@@ -28,13 +27,18 @@ const SRC = "ledger-append";
 function readKey() {
   const home = process.env.HOME;
   if (!home) return null;
+  const file = path.join(home, ".config", "himmel", "go-hmac.key");
   let first;
   try {
-    first = fs.readFileSync(path.join(home, ".config", "himmel", "go-hmac.key"), "utf8").split("\n")[0];
-  } catch {
-    return null;
+    first = fs.readFileSync(file, "utf8").split("\n")[0];
+  } catch (err) {
+    if (err.code === "ENOENT" && !fs.lstatSync(file, { throwIfNoEntry: false })) return null;
+    throw new Error("amend key " + file + " exists but cannot be read (" + err.code + "): refusing to honour amends");
   }
-  return /^[0-9a-f]{64}$/.test(first) ? Buffer.from(first, "hex") : null;
+  if (!/^[0-9a-f]{64}$/.test(first)) {
+    throw new Error("amend key " + file + " exists but is not a 64-hex key: refusing to honour amends");
+  }
+  return Buffer.from(first, "hex");
 }
 
 function mac(o, key) {

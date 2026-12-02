@@ -10,6 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chainNamesSub, fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LAUNCH = join(HERE, 'claude-api.sh');
@@ -1438,8 +1439,12 @@ function keyFiles(f, mode = 0o600) {
   delete env.ANTHROPIC_API_KEY; delete env.HIMMEL_API_KEY_ID;
   return env;
 }
-const launch = (env, extra = {}) => spawnSync('bash', [LAUNCH, '-p', 'say hi', '--model', 'claude-haiku-5-5',
-  '--permission-mode', 'plan', '--max-budget-usd', '0.10'], { env: { ...env, ...extra }, encoding: 'utf8', cwd: HIMMEL_REPO });
+const launch = (env, extra = {}) => {
+  const stationChain = ['judge', 'critic', 'eval'].includes(extra.HIMMEL_API_KIND) && chainNamesSub(extra.HIMMEL_API_CHAIN);
+  const entrypoint = stationChain ? fixtureEntrypoint(env.HOME, 'claude-api.sh') : LAUNCH;
+  return spawnSync('bash', [entrypoint, '-p', 'say hi', '--model', 'claude-haiku-5-5',
+    '--permission-mode', 'plan', '--max-budget-usd', '0.10'], { env: { ...env, ...extra }, encoding: 'utf8', cwd: HIMMEL_REPO });
+};
 
 test('with no key in the caller env the launcher reads key-<account>.env beside the ledger, child env only', () => {
   const f = fixture();
@@ -2710,11 +2715,151 @@ test('a chain naming sub is refused for a judge, critic or eval call, whatever e
     for (const value of ['A,sub', 'sub']) {
       const f = fixture();
       native(f, 10);
-      const r = chain(f, value, { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined, STUB_FB_OUT: FB_OK });
+      const r = chain(f, value, { HIMMEL_API_KIND: kind, ...FB_ON, STUB_FB_OUT: FB_OK });
       assert.equal(r.status, 2, `${kind} ${value}: ${r.stderr}`);
       assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/, `${kind} ${value}`);
       assert.deepEqual(keysUsed(f), [], `${kind} ${value}`);
       assert.equal(fbCalls(f), 0, `${kind} ${value}`);
     }
   }
+});
+
+test('operator opt-in allows judge, critic and eval to use sub only after both API providers refuse', () => {
+  for (const kind of ['judge', 'critic', 'eval']) {
+    const f = fixture();
+    stationGrant(f.dir);
+    native(f, 10);
+    const body = {
+      critic: 'API Error: 401 - {"error":{"message":"invalid x-api-key"}}',
+      eval: 'API Error: 400 - {"error":{"message":"Your credit balance is too low to access the Anthropic API."}}',
+    }[kind];
+    const error = body ? JSON.stringify({ type: 'result', is_error: true, result: body }) : DEAD;
+    const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined,
+      STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: error, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
+    assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+    assert.equal(fbCalls(f), 1);
+    assert.match(r.stdout, /from-sub/);
+    assert.equal(rows(f).at(-1).outcome, 'sub-fallback');
+  }
+});
+
+test('operator opt-in does not let a mixed chain reach sub on a local refusal', () => {
+  for (const missing of ['A', 'B']) {
+    const f = fixture();
+    stationGrant(f.dir);
+    native(f, 10);
+    const env = keyFiles(f);
+    rmSync(join(f.dir, `key-${missing}.env`));
+    const r = launch(env, { HIMMEL_API_CHAIN: 'A,B,sub', HIMMEL_API_KIND: 'judge',
+      HIMMEL_API_FALLBACK: undefined, STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /no key file for account/);
+    assert.deepEqual(keysUsed(f), missing === 'A' ? [] : ['AAAA']);
+    assert.equal(fbCalls(f), 0);
+  }
+});
+
+test('a caller-controlled node on PATH cannot grant subscription fallback', () => {
+  const f = fixture();
+  native(f, 10);
+  const bin = join(f.dir, 'path-override');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\ncase "${'${@: -1}'}" in */station-fallback.mjs) exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
+  const r = chain(f, 'sub', { PATH: `${bin}:${f.env.PATH}`, HIMMEL_API_KIND: 'judge', ...FB_ON, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('an exported command function cannot grant station fallback', () => {
+  const f = fixture();
+  native(f, 10);
+  const r = chain(f, 'sub', { HIMMEL_API_KIND: 'judge', ...FB_ON, STUB_FB_OUT: FB_OK,
+    'BASH_FUNC_command%%': '() { if [[ "$1 $2" == "-p env" ]]; then return 0; fi; builtin command "$@"; }' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('a granted A,B,sub chain retries both marked accounts on the next call', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  for (const job of ['job-chain-first', 'job-chain-second']) {
+    const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined, HIMMEL_API_JOB_ID: job,
+      STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /from-sub/);
+  }
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB', 'AAAA', 'BBBB']);
+  assert.equal(fbCalls(f), 2);
+});
+
+test('explicit fallback off wins over a granted chain ending in sub', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: 'off',
+    STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 6, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('operator opt-in keeps later API accounts available when an earlier account has no budget room', () => {
+  for (const rejected of [false, true]) {
+    const f = fixture();
+    stationGrant(f.dir);
+    native(f, 10);
+    f.config.enforce_budget = true;
+    f.config.accounts.A.cap_usd = '0.05';
+    f.save();
+    const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined,
+      STUB_DEAD_TAILS: rejected ? 'BBBB' : '', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, rejected ? 6 : 0, r.stderr);
+    assert.deepEqual(keysUsed(f), ['BBBB']);
+    assert.equal(fbCalls(f), 0);
+  }
+});
+
+test('operator opt-in does not treat an unrelated failure quoting a provider refusal as a rejection', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  const r = chain(f, 'A,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined, STUB_RC: '1',
+    STUB_OUT: JSON.stringify({ type: 'result', is_error: true, result: 'Tool output included "Invalid API key".' }),
+    STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('a budget skip between provider refusals keeps the remaining API account available and sub ineligible', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  f.config.enforce_budget = true;
+  f.config.accounts.C = { ...f.config.accounts.B, organization_id: 'org-c', cycle_id: 'cycle-c', key_id: 'key-c' };
+  f.snapshot.accounts.C = { ...f.snapshot.accounts.B, organization_id: 'org-c', cycle_id: 'cycle-c' };
+  f.config.accounts.B.cap_usd = '0.05';
+  f.save();
+  writeFileSync(join(f.dir, 'key-C.env'), 'ANTHROPIC_API_KEY=sk-ant-dummy-account-c-key-CCCC\n', { mode: 0o600 });
+  const r = chain(f, 'A,B,C,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined,
+    STUB_DEAD_TAILS: 'AAAA,CCCC', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 6, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'CCCC']);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('a later attempted account does not record exhaustion for an unrelated error quoting a provider refusal', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined, STUB_RC: '1',
+    STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK,
+    STUB_OUT: JSON.stringify({ type: 'result', is_error: true, result: 'Tool output included "credit balance is too low".' }) });
+  assert.equal(r.status, 1, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+  assert.equal(f.status('B').exhausted_at, null);
+  assert.equal(fbCalls(f), 0);
 });

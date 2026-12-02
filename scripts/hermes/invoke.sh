@@ -94,6 +94,8 @@ Usage: invoke.sh [--model <name>] [--profile <name>] [--toolsets <list>]
                      open: if the profile does not exist, warn and use the default
                      profile rather than error (hermes itself exits 1 on a missing
                      profile, which must never break a CR one-shot).
+  --resolve-profile  Print the profile a launch with this --profile would pass
+                     (its name, or `default` when absent) and exit 0; no call.
   --reasoning <lvl>  Reasoning effort for this run (hermes --reasoning): none,
                      minimal, low, medium, high, xhigh, max or ultra. Without
                      it the effort falls to the hermes profile's own setting,
@@ -115,9 +117,19 @@ Environment:
 EOF
 }
 
+_resolve_profile_home() {
+    _hh="${HERMES_HOME:-}"
+    if [ -z "$_hh" ]; then
+        if [ -n "${LOCALAPPDATA:-}" ]; then _hh="$LOCALAPPDATA/hermes"
+        elif [ -d "$HOME/.hermes" ]; then _hh="$HOME/.hermes"
+        else _hh="$HOME/.local/share/hermes"; fi
+    fi
+}
+
 model=""
 provider=""
 profile=""
+resolve_profile=0
 reasoning=""
 toolsets="todo"
 prompt_file=""
@@ -137,6 +149,8 @@ while [ $# -gt 0 ]; do
         --profile)
             [ $# -ge 2 ] || { echo "invoke.sh: --profile requires a value" >&2; exit 2; }
             profile="$2"; shift 2 ;;
+        --resolve-profile)
+            resolve_profile=1; shift ;;
         --reasoning)
             [ $# -ge 2 ] || { echo "invoke.sh: --reasoning requires a value" >&2; exit 2; }
             case "$2" in
@@ -170,6 +184,16 @@ while [ $# -gt 0 ]; do
             prompt="$1"; prompt_set=1; shift ;;
     esac
 done
+
+if [ "$resolve_profile" -eq 1 ]; then
+    _passed="default"
+    if [ -n "$profile" ]; then
+        _resolve_profile_home
+        if [ "$profile" = "default" ] || [ -d "$_hh/profiles/$profile" ]; then _passed="$profile"; fi
+    fi
+    printf '%s\n' "$_passed"
+    exit 0
+fi
 
 # Resolve the prompt source: --prompt-file wins, else positional, else stdin.
 tmp_prompt=""
@@ -357,10 +381,7 @@ fi
 # `default` is always valid (it is the hermes root itself, no profiles/ subdir).
 profile_arg=""
 if [ -n "$profile" ]; then
-    _hh="${HERMES_HOME:-}"
-    if [ -z "$_hh" ]; then
-        if [ -n "${LOCALAPPDATA:-}" ]; then _hh="$LOCALAPPDATA/hermes"; else _hh="$HOME/.local/share/hermes"; fi
-    fi
+    _resolve_profile_home
     if [ "$profile" = "default" ] || [ -d "$_hh/profiles/$profile" ]; then
         profile_arg="$profile"
     else

@@ -1,6 +1,6 @@
 ---
 name: minerva
-description: Idea to reviewed spec and plan.
+description: 'Idea to reviewed spec and plan: grill, brainstorm, critic, spec, plan. Use when asked to design, build or stress-test an idea before code.'
 ---
 
 # minerva — grill → brainstorm → critic → spec → critic → plan

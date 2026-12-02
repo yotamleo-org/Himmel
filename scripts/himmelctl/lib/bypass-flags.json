@@ -514,6 +514,14 @@
       "remedy": "SUBAGENT_MODEL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "RETASK_GUARD_OK",
+      "hooks": [
+        "scripts/hooks/guard-retask-channel.sh"
+      ],
+      "bypasses": "Skips the \"guard retask channel\" guard: an Agent or T3 delegate_task call with no RETASK block, or one reusing a nonce, goes through, and no record row is written (scripts/hooks/guard-retask-channel.sh).",
+      "remedy": "RETASK_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "ROUTE_GUARD_OK",
       "hooks": [
         "scripts/hooks/guard-subagent-model.sh"

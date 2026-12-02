@@ -146,7 +146,7 @@
 #    own, or a symlink) and every lock operation would then happen inside a
 #    directory this process does not control. It prefers $XDG_RUNTIME_DIR
 #    (per-user 0700 on systemd hosts already) and otherwise falls back to a
-#    uid-qualified path under ${TMPDIR:-/tmp}, created 0700; the resulting
+#    uid-qualified path under the himmel home locks folder, created 0700; the resulting
 #    root - and an explicit HEADED_ARM_LOCK_DIR override, identically - is
 #    then VALIDATED (not a symlink, owned by this user, not group/world-
 #    writable) before anything is claimed inside it. See the validation block
@@ -215,7 +215,7 @@
 # name so a suite can shim them on PATH; HEADED_ARM_REPO overrides the repo
 # root this otherwise derives from its own location; HEADED_ARM_LOCK_DIR
 # overrides the durable per-name claim-lock root (default: $XDG_RUNTIME_DIR
-# if set, else a uid-qualified path under ${TMPDIR:-/tmp} - see the lock-root
+# if set, else a uid-qualified path under the himmel home locks folder - see the lock-root
 # note above) so a suite can point it at a throwaway directory - the override
 # is validated exactly like the default is, never a way around that check;
 # HEADED_ARM_STALE_HOOK (a no-op by default) is invoked right after a lock
@@ -368,12 +368,18 @@ _ab_autocompact=""
 _sonnet_autocompact=""
 # The same for the Opus ceiling (200000 to 850000).
 _opus_autocompact=""
+_compact_dir=""
 if [ "${HEADED_ARM_CONTEXT_PID:-}" = "$$" ]; then
     _ab_autocompact="${HEADED_ARM_AB_AUTOCOMPACT:-}"
     _sonnet_autocompact="${HEADED_ARM_SONNET_AUTOCOMPACT:-}"
     _opus_autocompact="${HEADED_ARM_OPUS_AUTOCOMPACT:-}"
+    if [ -z "$ROLE" ]; then
+        case ",$_context_profile," in *,worker-impl,*) _compact_dir="${HEADED_ARM_COMPACT_DIR:-}" ;; esac
+    fi
 fi
 unset HEADED_ARM_CONTEXT_PROFILE HEADED_ARM_WORKER_PROFILES HEADED_ARM_CONTEXT_PID HEADED_ARM_AB_AUTOCOMPACT HEADED_ARM_SONNET_AUTOCOMPACT HEADED_ARM_OPUS_AUTOCOMPACT
+unset HEADED_ARM_COMPACT_DIR HIMMEL_WORKER_COMPACT_DIR
+[ -z "$_compact_dir" ] || export HIMMEL_WORKER_COMPACT_DIR="$_compact_dir"
 if ! _context_json="$(node "$_context_profiles" "$_context_profile" --context)" \
     || ! _profile_mode="$(printf '%s' "$_context_json" | jq -er '.contextMode | select(. == "standard" or . == "1m")')" \
     || ! _profile_autocompact="$(printf '%s' "$_context_json" | jq -er '.autocompact | select(type == "number" and . >= 200000 and . <= 1000000 and floor == .)')"; then
@@ -1383,7 +1389,7 @@ STALE_LOCK_SECS=120
 #
 # Fixed: prefer $XDG_RUNTIME_DIR (already a per-user 0700 directory on
 # systemd hosts - exactly the property wanted) when it is set; otherwise
-# fall back to a uid-qualified path under ${TMPDIR:-/tmp}, created 0700.
+# fall back to a uid-qualified path under the himmel home locks folder, created 0700.
 # HEADED_ARM_LOCK_DIR stays an explicit override, but the SAME validation
 # below applies to it too, so a test seam cannot become the one
 # unvalidated path.
@@ -1392,7 +1398,13 @@ if [ -n "${HEADED_ARM_LOCK_DIR:-}" ]; then
 elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then
     LOCKDIR="$XDG_RUNTIME_DIR/himmel-headed-arm-locks"
 else
-    LOCKDIR="${TMPDIR:-/tmp}/himmel-headed-arm-locks.$(id -u)"
+    _lock_tmp_lib="$(cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh"
+    # shellcheck source=../lib/himmel-tmp.sh
+    if ! { [ -r "$_lock_tmp_lib" ] && . "$_lock_tmp_lib" && _lock_home="$(himmel_tmp_home_root)"; }; then
+        echo "headed-arm: cannot resolve the claim-lock root (XDG_RUNTIME_DIR is unset and $_lock_tmp_lib gave no home folder) - refusing to silently skip a launch that was never actually claimed" >&2
+        exit 5
+    fi
+    LOCKDIR="$_lock_home/locks/himmel-headed-arm-locks.$(id -u)"
 fi
 # Resolved to absolute the SAME way $LOG was above ($_here
 # prefix, no `cd`) and for the same reason - the post-launch `rm -rf
@@ -2196,7 +2208,19 @@ if [ "$sv_seen" -eq 1 ]; then
     # window's pid (a tab's worker pid) is gone. Best-effort like the bind above.
     if [ -n "$WAKER" ] && [ "$sv_alive" -eq 1 ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] && [ -f "$WAKER" ]; then
         if command -v setsid >/dev/null 2>&1; then
-            setsid bash "$WAKER" --name "$NAME" --service "org.kde.konsole-$KPID" --session "/Sessions/${TAB_SESSION:-1}" --pid "$waker_pid" \
+            _compact_args=()
+            _waker_launch=(bash "$WAKER")
+            if [[ $_compact_dir == /* && $DOC == /* ]] && [ -d "$_compact_dir" ] &&
+                _compact_repo="$(cd -P -- "$REPO" && pwd -P)"; then
+                _compact_args=(--compact-dir "$_compact_dir" --compact-doc "$DOC" --compact-worktree "$_compact_repo")
+                _waker_launch=(env)
+                for _entry in "${TERM_ARGV[@]}"; do
+                    case "$_entry" in HOME=*|CLAUDE_CONFIG_DIR=*|HANDOVER_DIR=*) _waker_launch+=("$_entry") ;; esac
+                done
+                _waker_launch+=(bash "$WAKER")
+            fi
+            setsid "${_waker_launch[@]}" --name "$NAME" --service "org.kde.konsole-$KPID" --session "/Sessions/${TAB_SESSION:-1}" --pid "$waker_pid" \
+                ${_compact_args[@]+"${_compact_args[@]}"} \
                 >> "$LOG" 2>&1 < /dev/null &
         else
             echo "$(date +%F_%T) WARN: no setsid, bus-idle-waker not started for $NAME" >> "$LOG"

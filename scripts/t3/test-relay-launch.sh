@@ -6,6 +6,8 @@ REAL="$(cd "$HERE/../.." && pwd -P)"
 RL="$HERE/relay-launch.sh"
 T="$(mktemp -d "${TMPDIR:-/tmp}/relay-launch-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
+export HIMMEL_ROUTE_LEDGER="$T/route-ledger.jsonl"
+export CODEX_USAGE_CACHE="$T/codex-bank.json"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
@@ -24,6 +26,11 @@ expect_eq "t3-relay allow-lists the himmel-bus MCP server only" "$MCP" '["himmel
 expect_eq "t3-relay allows only the bus send and read tools, no Bash gate rule" \
     "$(printf '%s' "$PROF" | jq -r '[.permissions.allow // [] | .[] | select(test("^mcp__(plugin_himmel-bus_)?himmel-bus__(send|read)$") | not)] | length')" 0
 
+expect_eq "t3-relay denies the spawn tools Agent and Task" \
+    "$(printf '%s' "$PROF" | jq -r '[.permissions.deny // [] | .[] | select(. == "Agent" or . == "Task")] | sort | join(",")')" "Agent,Task"
+expect_eq "t3-relay keeps the shell, read and bus-send tools" \
+    "$(printf '%s' "$PROF" | jq -r '[.permissions.deny // [] | .[] | select(. == "Bash" or . == "SendMessage" or . == "Read")] | length')" 0
+
 cat > "$T/t3" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$STUB_LOG"
@@ -41,13 +48,20 @@ export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LOG="$T/log"
 : > "$T/log"; STUB_LIST="$T/none.json" bash "$RL" --brief "$T/brief.md" >"$T/out" 2>"$T/err"; rc=$?
 expect_eq "launch block printed, rc 0" "$rc" 0
 expect_in "block names the provider instance" "^provider: claudeAgent_t3-relay$" "$T/out"
-expect_in "block names a cheap model" "^model: claude-sonnet-5-5$" "$T/out"
+expect_in "block names the model router rule W9 gives, Haiku" "^model: claude-haiku-5-5$" "$T/out"
+expect_eq "the model came from one router ask row of rule W9" "$(jq -r 'select(.kind == "ask") | .rule' "$T/route-ledger.jsonl" 2>/dev/null | tr '\n' ' ')" "W9 "
+STUB_LIST="$T/none.json" T3_RELAY_MODEL=claude-test-override bash "$RL" --brief "$T/brief.md" >"$T/out" 2>"$T/err"; rc=$?
+expect_eq "T3_RELAY_MODEL still overrides the router, rc 0" "$rc" 0
+expect_in "the override names its model" "^model: claude-test-override$" "$T/out"
+STUB_LIST="$T/none.json" bash "$RL" --brief "$T/brief.md" >"$T/out" 2>"$T/err"
 expect_in "block names the title" "^title: T3 relay (slim)$" "$T/out"
 expect_in "block carries the brief as the first message" "^You act only when a message arrives\.$" "$T/out"
 expect_out "the script never starts or sends to a thread" "^thread \(start\|send\)" "$T/log"
 expect_in "the script only reads the thread list" "^thread list" "$T/log"
 
+ASKS="$(wc -l < "$T/route-ledger.jsonl" | tr -d ' ')"
 STUB_LIST="$T/live.json" bash "$RL" --brief "$T/brief.md" >"$T/out" 2>"$T/err"; rc=$?
+expect_eq "a refused launch records no router ask" "$(wc -l < "$T/route-ledger.jsonl" | tr -d ' ')" "$ASKS"
 expect_eq "a second live relay is refused, rc 3" "$rc" 3
 expect_in "the refusal names the live thread" "t7" "$T/err"
 expect_eq "a refused launch prints no block" "$(wc -c < "$T/out" | tr -d ' ')" 0

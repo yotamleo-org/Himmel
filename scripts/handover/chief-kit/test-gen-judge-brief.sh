@@ -306,7 +306,7 @@ lacks "dispatch: no scratch-file instruction for a judge with no Write tool" "$p
 lacks "dispatch: no DELTA-JUDGE on a first judge" "$p" "DELTA-JUDGE:"
 lacks "dispatch: no ESCALATION on a first judge" "$p" "ESCALATION:"
 has "dispatch: the prompt names the write-verdict.sh line with qid, head, PR, model and effort filled" "$p" \
-    "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|defect>\`"
+    "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|authority|defect>\`"
 has "dispatch: the prompt makes the evidence scratch dir with judge-dir.sh" "$p" "scripts/judge-dir.sh 2599\`"
 has "dispatch: the prompt names the Write tool for the evidence file" "$p" "write your evidence to one file in it with the Write tool"
 has "dispatch: the prompt says a Bash heredoc, printf or tee of the evidence is refused" "$p" "a heredoc, printf or tee in Bash is refused by the Bash text guards"
@@ -437,7 +437,7 @@ What you may gather for yourself: a cold read of any file the items above name, 
 
 **Scope:** read-only. Do not: everything except reading and the verdict file
 
-**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599`, write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, else `defect`.
+**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599`, write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|authority|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, `authority` when the only blocker is a ruling only the operator can give, else `defect`.
 
 **Result contract:** the first line of your reply is `**GO**` or `**NO-GO**` for the head named above; then the evidence you checked. Completion condition: GO or NO-GO on head `@HEAD@`, one paragraph of reason citing at least one Evidence item by number; a finding you cannot confirm is NO-GO, and each rejected reading gets one sentence of why not.
 GOLDEN
@@ -597,7 +597,7 @@ p="$(printf '%s' "$s_out" | python3 -I -c 'import json,sys; print(json.load(sys.
 has "supersedes: the write line pins the record by qid, name and go_record_sha256" "$p" "--supersedes jk301/judge:$KSHA"
 has "supersedes: the brief names the record's absolute path to read" "$p" "Read \`$KF\` before you rule."
 has "supersedes: the brief says the GO evidence names the qid" "$p" "your evidence names \`jk301\`"
-has "cause: the write line carries --cause" "$p" "--cause <ci|outside-code|defect>"
+has "cause: the write line carries --cause" "$p" "--cause <ci|outside-code|authority|defect>"
 has "cause: the brief says when each cause applies" "$p" "On a NO-GO, pass \`--cause ci\` when the only blocker is CI at this head"
 sspec s3 '["bad/qid"]'; srefused "a malformed qid is refused" s3
 sspec s4 '["js301"]'; srefused "the spec's own qid is refused" s4
@@ -611,6 +611,27 @@ sspec s8 '["jo301"]'; srefused "a qid whose only NO-GO is at another head is ref
 sspec s9 '["jd301"]' 302; srefused "a qid whose NO-GO has cause defect is refused" s9
 grep -q "$SROOT/$SSCOPE/verdicts/jd301/judge.md" "$WORK/s.err" && pass "supersedes: the defect refusal names the file" || fail "supersedes: the defect refusal names no file: $(cat "$WORK/s.err")"
 sspec s10 '["jn301"]' 303; srefused "a qid whose NO-GO carries no cause is refused" s10
+
+krec ja301 judge "$HEAD40" 304 "nogo-cause: authority" >/dev/null
+JAF="$SROOT/$SSCOPE/verdicts/ja301/judge.md"
+# shellcheck disable=SC2016  # the inner shell expands its own arguments
+JASHA="$(denv bash -c '. "$1/scripts/lib/go-gate.sh"; _go_sha256 < "$2"' _ "$SANCHOR" "$JAF")"
+aspec() {
+    sspec "$1" "$2" "${3:-304}"
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d["ruling"]=json.loads(sys.argv[2]); json.dump(d,open(sys.argv[1],"w"))' "$WORK/$1.json" "$4"
+}
+aspec a1 '["ja301"]' 304 1797; srun a1
+p="$(printf '%s' "$s_out" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["prompt"])' 2>/dev/null)"
+[ "$s_rc" = 0 ] && pass "authority: a named authority NO-GO with a ruling dispatches" || fail "authority: rc=$s_rc: $(cat "$WORK/s.err")"
+has "authority: the write line pins the record and cites the ruling" "$p" "--supersedes ja301/judge:$JASHA --ruling 1797\`"
+sspec a2 '["ja301"]' 304; srefused "an authority NO-GO with no ruling in the spec is refused" a2
+arefused() {
+    srun "$2"
+    if [ "$s_rc" = 1 ] && [ -z "$s_out" ] && grep -q -- "$3" "$WORK/s.err"; then pass "authority: $1"; else fail "authority: $1 rc=$s_rc: $(cat "$WORK/s.err")"; fi
+}
+aspec a3 '["jk301"]' 301 1797; arefused "a ruling beside a ci NO-GO is refused" a3 "no ruling to cite"
+aspec a4 '["ja301"]' 304 0; arefused "a ruling that is not a positive whole number is refused" a4 "ruling must be a decision id"
+aspec a5 '["ja301"]' 304 '"1797"'; arefused "a ruling given as text is refused" a5 "ruling must be a decision id"
 
 vrec() {
     local d="$SROOT/$SSCOPE/verdicts/$2"

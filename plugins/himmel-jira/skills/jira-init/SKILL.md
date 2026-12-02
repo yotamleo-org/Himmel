@@ -1,6 +1,6 @@
 ---
 name: jira-init
-description: Bootstrap Jira auth + metadata cache ("set up jira", "init jira"). Not routine Jira ops or GitHub setup.
+description: Bootstrap Jira auth and the metadata cache. Use when asked to "set up jira" or "init jira". Not routine Jira ops or GitHub setup.
 ---
 
 # jira-init

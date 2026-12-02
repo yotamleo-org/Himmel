@@ -214,6 +214,18 @@ else
   fail "CA17: rc=$rc (want rc 2, a refusal, no CAP-ALERT) out: $out"
 fi
 
+{ sed -n '1p' "$sb15/scripts/cr/impacted-suites.sh"; printf 'exit 0\n'; sed -n '2,$p' "$sb15/scripts/cr/impacted-suites.sh"; } > "$sb15/scripts/cr/impacted-suites.new"
+mv "$sb15/scripts/cr/impacted-suites.new" "$sb15/scripts/cr/impacted-suites.sh"
+git -C "$sb15" commit -q -am "fix: the head selector lists nothing"
+run15 SUITE_TIER_MODE=pr SUITE_IMPACTED_FROM_BASE="$base15"
+git -C "$sb15" diff --quiet "$base15" HEAD -- scripts/cr/impacted-suites.sh; sel18=$?
+if [ "$sel18" -eq 1 ] && [ "$rc" -eq 1 ] && grepq "$out" -E '^CAP-FAIL [^ ]*test-hit\.sh' && grepq "$out" -E '\[CAP EXCEEDED\] [^ ]*test-hit\.sh' && ! grepq "$out" -E '^CAP-ALERT [^ ]*test-hit\.sh' \
+    && grepq "$out" -E '^CAP-ALERT [^ ]*test-miss\.sh'; then
+  pass "CA18: a head selector that omits an impacted suite does not remove it from the cap-fail set; an unimpacted suite stays a CAP-ALERT"
+else
+  fail "CA18: selector-diff-rc=$sel18 (want 1: the head selector differs from the base's) rc=$rc (want rc 1, CAP EXCEEDED for test-hit.sh from the base selector, CAP-ALERT only for test-miss.sh) out: $out"
+fi
+
 ci_yml="$RST_FIXTURE_DIR/../../.github/workflows/ci.yml"
 ci_step() { awk -v n="$1" '$0 == "      - name: " n { f = 1; print; next } f && /^      - name:/ { exit } f' "$ci_yml"; }
 cap_upload=$(ci_step 'Upload cap alerts')

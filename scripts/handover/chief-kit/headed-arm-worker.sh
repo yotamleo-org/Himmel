@@ -1830,6 +1830,7 @@ unset -v _worker_env_scrub
 # HIMMEL_READINESS too: it is the readiness guard's role marker (scripts/hooks/guard-readiness-tools.sh), so an ambient or
 # inherited claim must never reach a worker; only the readiness block below sets it, to exactly 1.
 for _worker_env_scrub in \
+    HIMMEL_WORKER_COMPACT_DIR HEADED_ARM_COMPACT_DIR \
     WORKER_SESSION_PROFILE_SETTINGS WORKER_SESSION_PROFILE_PREFACE WORKER_SESSION_PROFILE_MCP_CONFIG WORKER_SESSION_PROFILE_NO_SETTING_SOURCES WORKER_SESSION_ID WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_CODE_MODE \
     WORKER_SESSION_PROFILE_READINESS WORKER_SESSION_RENDER_ARGV HIMMEL_READINESS; do
     unset -v "$_worker_env_scrub"
@@ -3341,6 +3342,7 @@ EOF_WORKER_DRY_LINES
 fi
 
 # Real launch: now write the resolved settings the shim will pass to claude.
+_checkpoint_gate=0
 if [ -n "$PROFILE" ]; then
     if [ "$READINESS" -eq 0 ]; then
         if ! printf '%s\n' "$PROFILE_JSON" > "$PROFILE_SETTINGS"; then
@@ -3408,6 +3410,7 @@ if [ -n "$PROFILE" ]; then
             _rg_prefix="$(git_clean -C "$_rg_repo" rev-parse --show-prefix 2>/dev/null)" || _rg_prefix="." # swallow-ok: an unreadable prefix counts as below the root
             if [ -n "$_rg_common" ] && [ "$_rg_common" = "$_rg_self" ] && [ -z "$_rg_prefix" ]; then
                 worker_propagate_env HIMMEL_WORKER_RESTORE_GATE 1
+                _checkpoint_gate=1
             fi
             unset -v _rg_repo _rg_common _rg_self _rg_prefix
         fi
@@ -3611,6 +3614,33 @@ if [ "$LANE" = "native" ] && [ -n "$PROFILE" ] && [ "$HEADLESS" -eq 0 ] && [ "$C
         echo "$(date +%F_%T) headed-arm-worker: WARN session id NOT recorded in $DOC (the digest step falls back to its name search)" >> "$LOG"
     fi
 fi
+
+arm_checkpoint_compact() {
+    local compact_command compact_doc_dir compact_settings compact_dir
+    [ "$_checkpoint_gate" -eq 1 ] && [ "${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-}" = compact ] &&
+        [ "$HEADED_ARM_UNAME" = Linux ] && [ -n "$_worker_sid" ] || return 0
+    case ",$PROFILE," in *,worker-impl,*) ;; *) return 0 ;; esac
+    . "$HERE/../../lanes/lib/context-defaults.sh" || return 1
+    context_defaults_enabled || return 0
+    . "$HERE/../../lib/prim.sh" || return 1
+    compact_doc_dir="$(cd -P -- "$(dirname -- "$DOC")" && pwd -P)" || return 1
+    compact_dir="$WORKER_RESTORE_DIR/compact.$_worker_sid"
+    compact_command="$(printf 'bash %q' "$HERE/../../hooks/guard-worker-context-handoff.sh")"
+    compact_settings="$(jq --arg cmd "$compact_command" '
+        .hooks.PostToolUse = ((.hooks.PostToolUse // []) + [
+            {matcher:"Bash", hooks:[{type:"command", command:$cmd, timeout:10}]}
+        ])' <<< "$PROFILE_JSON")" || return 1
+    mkdir -m 700 -- "$compact_dir" || return 1
+    if ! atomic_write "$PROFILE_SETTINGS" <<< "$compact_settings"; then
+        rmdir -- "$compact_dir"
+        return 1
+    fi
+    DOC="$compact_doc_dir/${DOC##*/}"
+    worker_propagate_env HIMMEL_WORKER_COMPACT_DIR "$compact_dir"
+    export HEADED_ARM_COMPACT_DIR="$compact_dir"
+}
+arm_checkpoint_compact ||
+    echo "headed-arm-worker: cannot arm checkpoint compaction for $NAME; keeping the current ceiling" >&2
 
 if [ "$NO_PROFILE" -eq 1 ]; then
     echo "$(date +%F_%T) headed-arm-worker: WARN --no-profile: docs/handover/worker-preface.md NOT injected and no plugin profile applied (the brief must carry the preface)" >> "$LOG"

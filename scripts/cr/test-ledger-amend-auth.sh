@@ -120,6 +120,32 @@ LA8="$tmp/la8.jsonl"
   --reason "signed by the writer" >/dev/null 2>&1) || { echo "FAIL: fixture amend not written"; fails=$((fails+1)); }
 check "8b: a ledger-append.sh pre_existing amend verifies" "$(kept "$LA8")" "first8:first la-8:signed by the writer"
 
+probe() {
+  AUTH="$AUTH" LEDGER="$L" node -e '
+const fs = require("fs"), e = process.env, a = require(e.AUTH);
+const lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean);
+const run = (f) => { try { f(); return "honoured"; } catch { return "refused"; } };
+process.stdout.write("filter=" + run(() => a.filterLines(lines)) + " sign=" + run(() => a.sign(JSON.parse(lines[0]))));
+'
+}
+mv "$KEYF" "$KEYF.off"
+mkdir "$KEYF"
+check "A1a: a key path that is a directory refuses" "$(probe)" "filter=refused sign=refused"
+rmdir "$KEYF"
+printf '%s\n' "not a hex key" > "$KEYF"
+check "A1b: a key file with unparsable content refuses" "$(probe)" "filter=refused sign=refused"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde > "$KEYF"
+check "A1c: a key file with truncated content refuses" "$(probe)" "filter=refused sign=refused"
+: > "$KEYF"
+check "A1d: an empty key file refuses" "$(probe)" "filter=refused sign=refused"
+rm -f "$KEYF"
+ln -s "$tmp/no-such-key" "$KEYF"
+check "A1g: a dangling key symlink refuses" "$(probe)" "filter=refused sign=refused"
+rm -f "$KEYF"
+check "A1e: a missing key file keeps the adopter behaviour" "$(probe)" "filter=honoured sign=honoured"
+mv "$KEYF.off" "$KEYF"
+check "A1f: the intact key still verifies" "$(kept "$L")" "f1:old1 f2:old2 f3:cut f9:good f12:agree f13:raise f14:note"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-ledger-amend-auth.sh"
