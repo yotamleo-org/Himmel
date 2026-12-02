@@ -716,7 +716,7 @@ GSCOPE="$(bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1" ""' _ 
 GPEND="$HANDOVER_DIR/$GSCOPE/judge-pending"; GMARK="$GPEND/2599.$HEAD40.j2599a"
 mutate nohead 'del d["pr"]; del d["head"]; d["completion"] = "Rule GO or NO-GO."'
 rm -rf "$GPEND"; dj spec
-gm="$(cat "$GMARK" 2>/dev/null)"
+gm="$(cat "$GMARK" 2>/dev/null)"  # read-sink-ok: the marker this suite's own generator run wrote under its $WORK sandbox
 gat="$(printf '%s\n' "$gm" | sed -n 's/^dispatched-at: //p')"; gep="$(printf '%s\n' "$gm" | sed -n 's/^dispatched-epoch: //p')"
 gconv="$(python3 -I -c 'import sys,time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(sys.argv[1]))))' "${gep:-x}" 2>/dev/null)"
 if [ "$dj_rc" = 0 ] && [ "$(printf '%s\n' "$gm" | sed -n '1p;2p;3p;6p')" = "qid: j2599a
@@ -732,7 +732,8 @@ dj nohead
 [ "$dj_rc" = 0 ] && [ ! -e "$GPEND" ] && pass "marker G2: a spec with no head writes no marker" || fail "marker G2 no head rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
 mkdir -p "$GPEND"; printf 'qid: j2599a\npr: 2599\nhead: %s\ndispatched-at: 2000-01-01T00:00:00Z\ndispatched-epoch: 946684800\nspec: %s\n' "$HEAD40" "$WORK/spec.json" > "$GMARK"
 dj spec
-[ "$dj_rc" = 0 ] && ! grep -q '2000-01-01' "$GMARK" && pass "marker G3: a rerun replaces the old dispatched-at" || fail "marker G3 rc=$dj_rc: $(cat "$GMARK")"
+gm="$(cat "$GMARK" 2>/dev/null)"  # read-sink-ok: the marker this suite's own generator run wrote under its $WORK sandbox
+[ "$dj_rc" = 0 ] && [ -n "$gm" ] && ! printf '%s' "$gm" | grep -q '2000-01-01' && pass "marker G3: a rerun replaces the old dispatched-at" || fail "marker G3 rc=$dj_rc: $(cat "$GMARK")"
 for g4 in "HANDOVER_DIR=$WORK/no-such-root" "USER_SLUG=bad/slug"; do
     dj_out="$(env "$g4" HOME="$WORK/g4home" python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?
     if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'never hand-build the judge call' "$WORK/dj.err"; then pass "marker G4: $g4 refuses a dispatch that must mark (rc 1, nothing on stdout)"
