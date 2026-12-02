@@ -155,5 +155,94 @@ payload 0.9 "not-a-date" 1 "$FUT2" > "$W/badresetfull.json"; stub_json agy-badre
 probe "$W/agy-badresetfull"
 check "a full bucket with an unreadable reset_time still admits" 0 "$RC"
 
+echo "== 7. the Claude and GPT pool, selected by group =="
+payload3p() {
+  cat <<EOF
+{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[
+ {"name":"Gemini Models","buckets":[
+  {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.9,"reset_time":"$FUT"},
+  {"id":"gemini-5h","window":"5h","remaining_fraction":0.9,"reset_time":"$FUT2"}]},
+ {"name":"Claude and GPT models","buckets":[
+  {"id":"3p-weekly","window":"weekly","remaining_fraction":$1,"reset_time":"$2"},
+  {"id":"3p-5h","window":"5h","remaining_fraction":$3,"reset_time":"$4"}]}]}}}
+EOF
+}
+probe3p() {
+  local agy="$1"; shift
+  OUT="$(GEMINI_QUOTA_GROUP="Claude and GPT models" GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 GEMINI_QUOTA_AGY="$agy" GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/state3p" \
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} bash "$SUT" "$@" 2>/dev/null)"; RC=$?
+}
+payload3p 0 "$FUT" 1 "$FUT2" > "$W/3p-empty.json"; stub_json agy-3p-empty "$W/3p-empty.json"
+probe3p "$W/agy-3p-empty"
+check "empty Claude weekly bucket, Gemini full → exit 1" 1 "$RC"
+has "the verdict names the third-party pool" "THIRD-PARTY-EMPTY until=2026-11-30T20:10:26Z" "$OUT"
+payload3p 1 "$FUT" 1 "$FUT2" > "$W/3p-full.json"; stub_json agy-3p-full "$W/3p-full.json"
+probe3p "$W/agy-3p-full"
+check "full Claude buckets → exit 0 (control)" 0 "$RC"
+has "full Claude buckets → THIRD-PARTY-ADMIT" "THIRD-PARTY-ADMIT" "$OUT"
+payload3p 0 "$PAST" 0 "$PAST" > "$W/3p-past.json"; stub_json agy-3p-past "$W/3p-past.json"
+probe3p "$W/agy-3p-past"
+check "empty Claude fraction, reset already past → exit 0" 0 "$RC"
+printf '{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","remaining_fraction":0,"reset_time":"%s"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","remaining_fraction":1,"reset_time":"%s"}]}]}}}' "$FUT2" "$FUT" > "$W/gem-empty-3p-full.json"
+stub_json agy-gem-empty "$W/gem-empty-3p-full.json"
+probe3p "$W/agy-gem-empty"
+check "an empty Gemini group does not block the Claude pool" 0 "$RC"
+rm -f "$W/state3p"
+probe3p "$W/agy-3p-full" --record "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 4h48m18s."
+check "--record of the Third-party line → exit 0" 0 "$RC"
+check "Claude state file holds now + 4h48m18s" "$((NOW + 4*3600 + 48*60 + 18))" "$(cat "$W/state3p" 2>/dev/null)"
+probe3p "$W/agy-3p-full"
+check "a recorded Third-party cap marks the Claude pool empty although /usage reads full → exit 1" 1 "$RC"
+probe3p "$W/agy-3p-full" --record "Individual quota reached. Resets in 1h"
+check "the Gemini line is not the Claude pool's line → exit 2" 2 "$RC"
+OUT="$(GEMINI_QUOTA_GROUP="Nope" GEMINI_QUOTA_AGY="$W/agy-3p-full" GEMINI_QUOTA_NOW="$NOW" bash "$SUT" 2>/dev/null)"; RC=$?
+check "an unknown group → exit 2" 2 "$RC"
+rm -f "$W/state3p"
+
+echo "== 8. the lane preflight refuses a dispatch onto an empty pool =="
+PF="$REPO/scripts/lib/usage-preflight.sh"
+PFH="$W/pf-home"; mkdir -p "$PFH/.himmel"
+printf '{"policy":{"HIMMEL_FLEET_CAP":4}}\n' > "$PFH/.himmel/config.json"
+printf '%s' '{"oauthAccount":{"accountUuid":"uuid-pool-preflight-test"}}' > "$PFH/.claude.json"
+printf '%s\n' '#!/usr/bin/env bash' 'true' > "$W/no-fleet-ps.sh"; chmod +x "$W/no-fleet-ps.sh"
+# shellcheck source=scripts/lib/usage-cache-identity.sh
+. "$REPO/scripts/lib/usage-cache-identity.sh"
+PF_ACCT="$(HOME="$PFH" current_account_hash)"
+printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}' "$PF_ACCT" "$(date +%s)" > "$W/pf-cache.json"
+pf() {
+  PFOUT="$(env -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_MANIFEST -u CADENCE_USAGE_LAUNCH \
+    HOME="$PFH" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/pf-slots" FLEET_PS_CMD="$W/no-fleet-ps.sh" \
+    CADENCE_USAGE_CACHE="$W/pf-cache.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/pf-ledger.jsonl" CADENCE_USAGE_WORKER=pooltest \
+    CADENCE_USAGE_LANE=antigravity-t3 CADENCE_USAGE_MODEL="$1" CADENCE_USAGE_STATUS_CMD="$W/no-fleet-ps.sh" \
+    GEMINI_QUOTA_AGY="$2" GEMINI_QUOTA_NOW="${3:-$NOW}" GEMINI_QUOTA_STATE_FILE="$W/pf-state" \
+    bash "$PF" </dev/null 2>"$W/pf-err.log")"
+}
+rm -f "$W/pf-state"
+pf gemini-4-neon "$W/agy-empty5h"
+check "Gemini pool empty, a Gemini model → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
+pf gemini-pro-orchestrator-argon "$W/agy-empty5h"
+check "Gemini pool empty, an Orchestrator → SKIPPED-BANK (one pool)" SKIPPED-BANK "$PFOUT"
+pf gemini-4-neon "$W/agy-full"
+check "Gemini pool full → PROCEED (control)" PROCEED "$PFOUT"
+epoch_of() { jq -nr --arg t "$1" '$t | fromdateiso8601'; }
+pf gemini-4-neon "$W/agy-empty5h" "$(( $(epoch_of "$FUT2") + 1 ))"
+check "Gemini pool admits again after its reset time" PROCEED "$PFOUT"
+pf claude-opus-5-5 "$W/agy-3p-empty"
+check "Claude pool empty, claude-opus-5-5 → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
+pf claude-sonnet-5-5 "$W/agy-3p-empty"
+check "Claude pool empty, claude-sonnet-5-5 → SKIPPED-BANK (one pool)" SKIPPED-BANK "$PFOUT"
+pf claude-opus-5-5 "$W/agy-3p-full"
+check "Claude pool full → PROCEED (control)" PROCEED "$PFOUT"
+pf claude-opus-5-5 "$W/agy-3p-empty" "$(( $(epoch_of "$FUT") + 1 ))"
+check "Claude pool admits again after its reset time" PROCEED "$PFOUT"
+pf claude-opus-5-5 "$W/agy-gem-empty"
+check "an empty Gemini pool does not refuse a Claude model" PROCEED "$PFOUT"
+pf gemini-4-neon "$W/agy-3p-empty"
+check "an empty Claude pool does not refuse a Gemini model" PROCEED "$PFOUT"
+pf gemini-4-neon "$W/no-such-agy"
+check "pool state unreadable → BANK-UNKNOWN, never PROCEED silently" BANK-UNKNOWN "$PFOUT"
+pf no-such-model "$W/agy-full"
+check "a model the lane does not list → BANK-UNKNOWN" BANK-UNKNOWN "$PFOUT"
+
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]
