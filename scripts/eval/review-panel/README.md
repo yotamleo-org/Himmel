@@ -643,9 +643,9 @@ it would launch for each roster row:
 `critic-first-pass.sh --print-launch --model <m> --provider <p> --slug <s>`
 prints one JSON line, `{"path", "provider", "profile", "profile_passed", "effort"}`,
 and makes no call. `profile` is the hermes profile the launch asks for;
-`profile_passed`, present for a hermes launch only, is the profile `invoke.sh`
-would really put on the command line (`default` when the asked profile is not
-found under the hermes home). The file asked is the `critic-first-pass.sh` beside
+`profile_passed`, present for a hermes launch only, is the profile the launch
+would really run under (`default` when the asked profile is not found under the
+hermes home, in which case `invoke.sh` passes no `-p` at all). The file asked is the `critic-first-pass.sh` beside
 the panel `run.sh` calls, so a panel named by `REVIEW_PANEL_CMD` needs a
 `critic-first-pass.sh` beside it. The sweep stops with exit 2, before any panel
 call, when that file is missing (the message names the path it looked for), when
