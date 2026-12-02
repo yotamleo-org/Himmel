@@ -487,12 +487,13 @@ go_judge_pending() {
         answered=0
         for f in "$1/verdicts/$mq"/*.md; do
             [ -f "$f" ] || continue
-            hl=$(go_header_lines "$f") || continue
+            go_verdict_snapshot "$f" || continue
+            hl=$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin) || continue
             ! grep -qx 'delta: no-op' <<< "$hl" || continue
             grep -qxF "pr: $pr" <<< "$hl" || continue
-            vl=$(go_verdict_line "$f") || continue
+            vl=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin) || continue
             [[ $vl =~ $re ]] || continue
-            wa=$(go_written_at "$f") || continue
+            wa=$(printf '%s' "$GO_VERDICT_SNAP" | go_written_at /dev/stdin) || continue
             [ -n "$wa" ] || continue
             [[ $wa < $mat ]] && continue
             answered=1

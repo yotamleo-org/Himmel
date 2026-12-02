@@ -257,7 +257,7 @@ def mark_pending(s, spec_path, marker):
         os.makedirs(d, exist_ok=True)
         epoch = int(time.time())
         body = 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %d\nspec: %s\n' % (
-            s['qid'], s['pr'], s['head'], time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(epoch)), epoch,
+            s['qid'], int(s['pr']), s['head'], time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(epoch)), epoch,
             os.path.abspath(spec_path))
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o666)
         with os.fdopen(fd, 'w') as f:
@@ -818,7 +818,7 @@ def main():
             call['effort'] = spec['_effort']
         wrote = 'nothing written'
         if spec.get('pr') and spec.get('head') and not a.no_persist:
-            marker = marker_path(spec['pr'], spec['head'], spec['qid'])
+            marker = marker_path(int(spec['pr']), spec['head'], spec['qid'])
             mark_pending(spec, a.spec, marker)
             wrote = 'pending marker %s written' % marker
         print('gen-judge-brief: dispatch qid=%s nonce=%s judge-brief=%s model=%s (from %s) effort=%s; %s'

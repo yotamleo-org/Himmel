@@ -1522,11 +1522,18 @@ rm -rf "$pdir"; wpend q26 501 "$NW3"
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$NW3" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
 check "W3: the --delta-noop write succeeds" "$rc" 0
 check "W3: a --delta-noop write leaves the marker" "$(mark "501.$NW3.q26")" kept
-rm -rf "$pdir"; mkdir -p "$pdir/501.$SHA_A.w4/sub"
-rc=0; out=$(wv w4 GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
-check "W4: a marker that cannot be removed leaves exit 0" "$rc" 0
-check "W4: the verdict is still written" "$([ -f "$scope_dir/w4/judge.md" ] && echo yes)" yes
-contains "W4: the failed removal warns" "$out" "write-verdict: warning - could not remove the judge-pending marker $pdir/501.$SHA_A.w4"
+rm -rf "$pdir"; wpend w4 501 "$SHA_A"; chmod 555 "$pdir" || check "W4: chmod 555 on judge-pending" fail ok
+if [ -w "$pdir" ]; then echo "SKIP W4: running as root, a read-only dir cannot be made"
+else
+    rc=0; out=$(wv w4 GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
+    check "W4: a marker that cannot be removed leaves exit 0" "$rc" 0
+    check "W4: the verdict is still written" "$([ -f "$scope_dir/w4/judge.md" ] && echo yes)" yes
+    contains "W4: the failed removal warns" "$out" "write-verdict: warning - could not remove the judge-pending marker $pdir/501.$SHA_A.w4"
+fi
+chmod 755 "$pdir"
+rm -rf "$pdir"; mkdir -p "$pdir"; printf 'qid: w4b\npr: 501\nhead: %s\ndispatched-at: soon\ndispatched-epoch: 1\nspec: /s.json\n' "$SHA_A" > "$pdir/501.$SHA_A.w4b"
+wv w4b GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+check "W4: a marker with no valid dispatched-at is never taken as answered" "$(mark "501.$SHA_A.w4b")" kept
 rm -rf "$pdir"; wpend lane-pr502 502 "$SHA_A"; wpend w5r 501 "$SHA_A"
 rc=0; WV_NOPR="--pr 502" wv lane-pr502 GO "$SHA_A" --evidence-file "$ev" --lane >/dev/null 2>&1 || rc=$?
 check "W5: the --lane write succeeds" "$rc" 0

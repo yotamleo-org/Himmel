@@ -726,6 +726,9 @@ spec: $WORK/spec.json" ] && [ -n "$gat" ] && [ "$gat" = "$gconv" ] && [ "$(ls -A
     pass "marker G1: a dispatch with pr and head writes the six-line marker, both stamps one second, no temp file left"
 else fail "marker G1 rc=$dj_rc at=$gat epoch=$gep ls=$(ls -A "$GPEND" 2>&1): $gm"; fi
 has "marker G1: stderr names the marker it wrote" "$(cat "$WORK/dj.err")" "pending marker $GMARK written"
+mutate zpr 'd["pr"] = "02599"'
+rm -rf "$GPEND"; dj zpr
+[ "$dj_rc" = 0 ] && [ -f "$GMARK" ] && pass "marker G1: a zero-prefixed pr is marked under its canonical number" || fail "marker G1 zero-prefixed pr rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
 rm -rf "$GPEND"; djnp spec
 [ "$dj_rc" = 0 ] && [ ! -e "$GPEND" ] && pass "marker G2: --no-persist writes no marker" || fail "marker G2 no-persist rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
 dj nohead

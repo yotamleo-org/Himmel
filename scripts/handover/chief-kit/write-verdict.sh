@@ -1054,7 +1054,8 @@ if [ -n "$PR" ] && [ -z "$DNOOP" ] && [ "$LANE" -eq 0 ] && [ -z "$VREPO" ]; then
     jp_at=""
     if [ -f "$jp_file" ] && [ -r "$jp_file" ]; then jp_at=$(sed -n 's/^dispatched-at: //p' "$jp_file"); fi
     jp_wa=$(go_written_at "$TARGET") || jp_wa=""
-    if { [ -e "$jp_file" ] || [ -L "$jp_file" ]; } && [ ! -L "${jp_file%/*}" ] && [ -n "$jp_wa" ] && ! [[ $jp_at > $jp_wa ]]; then
+    if { [ -e "$jp_file" ] || [ -L "$jp_file" ]; } && [ ! -L "${jp_file%/*}" ] && [ -n "$jp_wa" ] \
+            && [[ $jp_at =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && ! [[ $jp_at > $jp_wa ]]; then
         rm -f "$jp_file" 2>/dev/null || echo "write-verdict: warning - could not remove the judge-pending marker $jp_file" >&2
     fi
 fi
