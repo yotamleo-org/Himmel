@@ -60,6 +60,7 @@ gate_anchor() {
 # red/pending-CI merge through whenever a CR bypass is set (CodeRabbit, #1230).
 # The CI gate has its OWN bypass (CI_MERGE_GATE_OK=1) inside ci_green_gate. So
 # both gates are always reached; each self-bypasses its own check.
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-unresolved-cr-merge.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0   # cannot parse stdin: fail open
 
 payload=$(cat) || exit 0

@@ -35,6 +35,7 @@ case "${CHIEF_FG_OK:-}" in
     *) exit 0 ;;
 esac
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-chief-foreground.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 
 input=$(cat 2>/dev/null || true)

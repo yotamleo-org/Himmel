@@ -75,7 +75,8 @@
 #   structural run -- hourly for himmel, DAILY for luna, so
 #   this wrapper must not promise an hour); 5 FAILED --
 #   `graphify update` itself ran and exited non-zero (its real exit code is
-#   logged to stderr, NEVER reused as this script's own exit status), or the
+#   logged to stderr, NEVER reused as this script's own exit status, and the
+#   graph it failed on is kept as graph.refused.<UTC>.json, newest three), or the
 #   graphify or `nice` executable is missing from PATH, or graph.json could not be snapshotted,
 #   have its restored semantic nodes set aside before the rebuild, or get them
 #   back after it, or the snapshot left by an interrupted rebuild could not be
@@ -464,6 +465,15 @@ if [ -f "$_pre_ast" ]; then
     exit 5
   fi
   if [ "$_graphify_rc" -ne 0 ]; then
+    _refused="$OUT_DIR/graph.refused.$(date -u +%Y%m%dT%H%M%SZ).json"
+    if cp "$_pre_ast" "$_refused" 2>/dev/null; then
+      echo "ast-update: kept the graph graphify failed on at $_refused" >&2
+      _refused_all=("$OUT_DIR"/graph.refused.*.json)
+      [ "${#_refused_all[@]}" -le 3 ] || rm -f -- "${_refused_all[@]:0:${#_refused_all[@]}-3}"
+    else
+      rm -f "$_refused"
+      echo "ast-update: WARN could not keep a copy of the graph graphify failed on at $_refused" >&2
+    fi
     if mv -f "$_pre_ast" "$OUT_DIR/graph.json" 2>/dev/null; then
       echo "ast-update: graphify update failed; put the pre-rebuild graph.json back" >&2
     else

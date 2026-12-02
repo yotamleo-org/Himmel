@@ -905,5 +905,32 @@ out30=$( PATH="$BIN26:$PATH" bash "$SCRIPT" "$CORPUS30" 2>&1 ); rc30=$?
 [ "$rc30a" -eq 0 ] && [ "$rc30" -eq 0 ] && grep -qF "set aside 1 restored semantic node(s)" <<<"$out30" && grep -qF '"s_dropped"' "$OUT30/graph.json" \
   && pass "T30 the dropped node is back, stamped, and the next run is not refused" || fail "T30 (rc=$rc30a/$rc30): $out30"
 
+echo "T31: a failed rebuild keeps the graph it failed on as graph.refused.<UTC>.json, newest three only"
+CORPUS31="$WS/c31"; OUT31="$CORPUS31/graphify-out"; BIN31="$WS/bin31"; mkdir -p "$OUT31" "$BIN31"
+touch "$CORPUS31/a.sh" "$CORPUS31/doc.md"
+printf '%s\n' "$(date -u +%s)" > "$OUT31/.ast-forced-at"
+printf '%s\n' '{"nodes":[{"id":"a1","_origin":"ast","source_file":"a.sh","community":0},{"id":"s_back","_origin":"semantic","source_file":"doc.md","_restored":true}],"links":[]}' > "$OUT31/graph.json"
+cp "$OUT31/graph.json" "$WS/graph31.orig"
+for t in 20000101T000000Z 20000101T000001Z 20000101T000002Z; do printf 'old\n' > "$OUT31/graph.refused.$t.json"; done
+cat > "$BIN31/graphify" <<'STUB'
+#!/usr/bin/env bash
+echo "[graphify] WARNING: Refusing to overwrite — saved semantic provenance field(s) stripped from 1 node(s): s_x." >&2
+exit 1
+STUB
+chmod +x "$BIN31/graphify"
+out31=$( PATH="$BIN31:$PATH" bash "$SCRIPT" "$CORPUS31" 2>&1 ); rc31=$?
+refused31=$(cd "$OUT31" && printf '%s ' graph.refused.*.json)
+newest31=$(cd "$OUT31" && for f in graph.refused.*.json; do :; done; printf '%s' "$f")
+[ "$rc31" -eq 5 ] && cmp -s "$OUT31/graph.json" "$WS/graph31.orig" \
+  && pass "T31 the failed rebuild still exits 5 with graph.json put back" || fail "T31 (rc=$rc31): $out31"
+[ -n "$newest31" ] && [ "$newest31" != graph.refused.20000101T000002Z.json ] && cmp -s "$OUT31/$newest31" "$WS/graph31.orig" \
+  && grep -qF "$OUT31/$newest31" <<<"$out31" \
+  && pass "T31 the graph graphify failed on is kept byte-equal under a UTC name, and stderr names it" \
+  || fail "T31 kept copy: newest=$newest31 files=$refused31 :: $out31"
+[ "$(wc -w <<<"$refused31")" -eq 3 ] && ! grep -q 20000101T000000Z <<<"$refused31" \
+  && pass "T31 only the newest three kept copies remain" || fail "T31 retention: $refused31"
+! compgen -G "$OUT16/graph.refused.*.json" >/dev/null \
+  && pass "T31 a successful rebuild keeps no copy" || fail "T31 T16's successful run left a copy"
+
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"
