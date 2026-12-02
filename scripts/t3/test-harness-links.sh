@@ -287,6 +287,20 @@ expect_eq "L8 --check exits 1 when NEEDS-APPROVAL skill exists" "$HL_RC" 1
 run_c123
 expect_has "L8 doctor C123 WARNs naming NEEDS-APPROVAL" "NEEDS-APPROVAL" "$DOC_OUT"
 
+echo "== L8-agents: an agentsOnlySkills name is never linked into ~/.claude/skills and never NEEDS-APPROVAL =="
+fresh_sandbox
+mkdir -p "$HOME/.claude" "$HOME/.gemini"
+mkskill "$HOME/.agents/skills/synced"
+mkskill "$HOME/.agents/skills/deep-research"
+run_hl --apply
+expect_eq "L8-agents --apply exits 0" "$HL_RC" 0
+expect_eq "L8-agents --apply reports no NEEDS-APPROVAL" "$(grep -c 'NEEDS-APPROVAL' <<< "$HL_OUT")" "0"
+expect_eq "L8-agents deep-research is not linked into ~/.claude/skills" "$([ -e "$HOME/.claude/skills/deep-research" ] || [ -L "$HOME/.claude/skills/deep-research" ] && echo present || echo absent)" "absent"
+expect_eq "L8-agents antigravity still reaches it through ~/.agents/skills" "$(readlink "$HOME/.gemini/config/skills" 2>/dev/null || echo none)" "$HOME/.agents/skills"
+run_hl --check
+expect_eq "L8-agents --check exits 0" "$HL_RC" 0
+expect_eq "L8-agents --check names no unapproved skill" "$(grep -c 'deep-research' <<< "$HL_OUT")" "0"
+
 echo "== L8b: ten skills with SPARE=8 -> no link, WARN, own link removed, foreign link KEPT =="
 fresh_sandbox
 mkdir -p "$HOME/.gemini"
@@ -600,7 +614,7 @@ cat > "$T/jqfailbin/jq" <<SHIM
 #!/usr/bin/env bash
 n=\$(( \$("$CLEANBIN/cat" "$T/jqf-count") + 1 ))
 printf '%s\n' "\$n" > "$T/jqf-count"
-if [ "\$n" -eq 5 ]; then
+if [ "\$n" -eq 6 ]; then
     exit 5
 fi
 exec "$CLEANBIN/jq" "\$@"
@@ -608,7 +622,7 @@ SHIM
 chmod +x "$T/jqfailbin/jq"
 R3C_RC=0
 PATH="$T/jqfailbin" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-tab.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r3c.err" || R3C_RC=$?
-expect_eq "R3-3 shim reached pair-extraction jq call" "$(cat "$T/jqf-count")" "5"
+expect_eq "R3-3 shim reached pair-extraction jq call" "$(cat "$T/jqf-count")" "6"
 expect_eq "R3-3 failed jq pair extraction aborts with rc 2 instead of spoofing OK" "$R3C_RC" 2
 expect_has "R3-3 stderr names cannot read skill pairs" "cannot read skill pairs" "$(cat "$T/r3c.err")"
 

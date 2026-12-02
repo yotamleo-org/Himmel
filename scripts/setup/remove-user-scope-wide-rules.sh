@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# scripts/setup/remove-user-scope-wide-rules.sh - remove the wide user-scope permissions that
+# operator decision 1912 moved into himmel scope. The operator runs it in his own
+# shell with the fleet idle:
+#   bash <primary checkout>/scripts/setup/remove-user-scope-wide-rules.sh
+# From ~/.claude, ~/.claude-codex, ~/.claude-deepseek and ~/.claude-openrouter it removes the 15
+# allow rules listed below (equality on the parsed JSON value, never a pattern) and env ARMAUTOMERGE;
+# from each of their skills dirs find-skills, .trash and every dangling link; and
+# ~/.agents/skills/find-skills with its skills.find-skills entry in ~/.agents/.skill-lock.json.
+# deep-research, synced and ~/.claude-graphify are never touched.
+# Every touched item is first copied (files) or moved (dirs and links) into
+# <himmel_tmp_root>/user-scope-wide-rules/backup/<UTC stamp>/, keeping its path below $HOME.
+# A clean user scope prints "nothing to remove" and changes nothing.
+# Exit: 0 done or nothing to do; 2 refused with nothing more changed (root, HOME unset, not a dir or
+# not owned by the running user, a target file that is not valid JSON, an existing backup dir, or a
+# file that changed while this ran).
+# Platform: bash 3.2+, jq 1.6+, git.
+set -u
+
+die() { printf 'remove-user-scope-wide-rules: %s\n' "$2" >&2; exit "$1"; }
+hash_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi; }
+
+[ "$(id -u)" != 0 ] || die 2 "refusing to run as root"
+[ -n "${HOME:-}" ] || die 2 "HOME is unset"
+[ -d "$HOME" ] || die 2 "HOME is not a directory: $HOME"
+[ -O "$HOME" ] || die 2 "HOME is not owned by the running user: $HOME"
+command -v jq >/dev/null 2>&1 || die 2 "jq is required"
+H="${HOME%/}"
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || die 2 "cannot resolve the script dir"
+common="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || die 2 "not inside a himmel checkout"
+P="${common%/.git}"
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$here/../lib/himmel-tmp.sh" || die 2 "cannot load scripts/lib/himmel-tmp.sh"
+
+TARGETS=(
+    "Bash(gh api graphql:*)"
+    "Bash(kill:*)"
+    "Bash(qmd *)"
+    "Bash(qmd:*)"
+    "Bash(rtk *)"
+    "Bash(gh pr comment:*)"
+    "Bash(bash $P/scripts/handover/chief-kit/go.sh:*)"
+    "Bash(bash $P/scripts/handover/chief-kit/go.sh --fix-main-red:*)"
+    "Bash(bash scripts/quiet-run.sh * -- bash scripts/git/test-restore-to-head.sh)"
+    "Bash(bash scripts/cr/clear-cr-marker.sh:*)"
+    "Bash(bash scripts/cr/clear-review-marker.sh:*)"
+    "Bash(bash scripts/cr/review-round.sh defer:*)"
+    "Bash(bash scripts/handover/merge-on-green.sh:*)"
+    "Bash(bash scripts/hermes/dispatch-trusted.sh:*)"
+    "Bash(VBOXMANAGE_PATH=/usr/bin/VBoxManage bash scripts/vm/provenance-roundtrip.sh:*)"
+)
+PROFILES=(.claude .claude-codex .claude-deepseek .claude-openrouter)
+LOCK="$H/.agents/.skill-lock.json"
+
+# shellcheck disable=SC2016 # a jq program: $r and $ARGS are jq variables
+IS_TARGET='def target: . as $r | any($ARGS.positional[]; . == $r);'
+FOUND="$IS_TARGET"'(if (.permissions.allow | type) == "array" then .permissions.allow[] | select(target) | "allow \(.)" else empty end),
+    (if (.env | type) == "object" and (.env | has("ARMAUTOMERGE")) then "env ARMAUTOMERGE" else empty end)'
+STRIP="$IS_TARGET"'(if (.permissions.allow | type) == "array" then .permissions.allow |= map(select(target | not)) else . end)
+    | (if (.env | type) == "object" then .env |= del(.ARMAUTOMERGE) else . end)'
+ALLOW_N='if (.permissions.allow | type) == "array" then .permissions.allow | length else 0 end'
+LOCK_FOUND='(.skills | type) == "object" and (.skills | has("find-skills"))'
+
+JF=() JH=() JW=()
+MOVES=()
+for prof in "${PROFILES[@]}"; do
+    f="$H/$prof/settings.json"
+    if [ ! -f "$f" ]; then
+        printf 'skip: %s absent\n' "$f"
+        continue
+    fi
+    h="$(hash_of "$f")" || die 2 "cannot read $f"
+    jq -e 'type == "object"' "$f" >/dev/null 2>&1 || die 2 "not valid JSON: $f"
+    found="$(jq -r "$FOUND" "$f" --args "${TARGETS[@]}")" || die 2 "cannot read $f"
+    if [ -n "$found" ]; then
+        JF+=("$f") JH+=("$h") JW+=("settings")
+    fi
+done
+if [ -f "$LOCK" ]; then
+    h="$(hash_of "$LOCK")" || die 2 "cannot read $LOCK"
+    jq -e 'type == "object"' "$LOCK" >/dev/null 2>&1 || die 2 "not valid JSON: $LOCK"
+    if [ "$(jq -r "$LOCK_FOUND" "$LOCK")" = true ]; then
+        JF+=("$LOCK") JH+=("$h") JW+=("lock")
+    fi
+fi
+for prof in "${PROFILES[@]}"; do
+    d="$H/$prof/skills"
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    for e in "$d/find-skills" "$d/.trash" "$d"/*; do
+        name="${e##*/}"
+        case "$name" in deep-research|synced) continue ;; esac
+        if [ "$name" = find-skills ] || [ "$name" = .trash ]; then
+            [ -e "$e" ] || [ -L "$e" ] || continue
+        else
+            [ -L "$e" ] && [ ! -e "$e" ] || continue
+        fi
+        case " ${MOVES[*]+${MOVES[*]}} " in *" $e "*) continue ;; esac
+        MOVES+=("$e")
+    done
+done
+if [ -e "$H/.agents/skills/find-skills" ] || [ -L "$H/.agents/skills/find-skills" ]; then
+    MOVES+=("$H/.agents/skills/find-skills")
+fi
+
+checks() {
+    printf 'check: bash %s/scripts/himmel-doctor.sh --only C122\n' "$P"
+    printf 'check: bash %s/scripts/himmel-doctor.sh --only C123\n' "$P"
+}
+
+if [ "${#JF[@]}" -eq 0 ] && [ "${#MOVES[@]}" -eq 0 ]; then
+    echo "nothing to remove: user scope already clean"
+    checks
+    exit 0
+fi
+
+root="$(himmel_tmp_root)" || die 2 "the himmel temp root is refused; set HIMMEL_TMP_ROOT to a disk path"
+mkdir -p "$root/user-scope-wide-rules/backup" || die 2 "cannot make $root/user-scope-wide-rules/backup"
+B="$root/user-scope-wide-rules/backup/$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir "$B" 2>/dev/null || die 2 "backup dir exists or cannot be made: $B"
+for f in ${JF[@]+"${JF[@]}"}; do
+    rel="${f#"$H"/}"
+    if ! { mkdir -p "$B/${rel%/*}" && cp -p "$f" "$B/$rel"; }; then die 2 "cannot back up $f into $B"; fi
+done
+for e in ${MOVES[@]+"${MOVES[@]}"}; do
+    rel="${e#"$H"/}"
+    if ! { mkdir -p "$B/${rel%/*}" && mv "$e" "$B/$rel"; }; then die 2 "cannot move $e into $B"; fi
+    printf 'removed %s from %s\n' "${e##*/}" "${e%/*}"
+done
+
+for i in ${JF[@]+"${!JF[@]}"}; do
+    f="${JF[$i]}"
+    tmp="$(mktemp "${f%/*}/.${f##*/}.XXXXXX")" || die 2 "cannot write beside $f"
+    cp -p "$f" "$tmp" || { rm -f "$tmp"; die 2 "cannot write beside $f"; }
+    if [ "${JW[$i]}" = lock ]; then
+        jq '.skills |= del(.["find-skills"])' "$f" > "$tmp" || { rm -f "$tmp"; die 2 "cannot rewrite $f"; }
+        lines="skills.find-skills"
+    else
+        lines="$(jq -r "$FOUND" "$f" --args "${TARGETS[@]}")" || { rm -f "$tmp"; die 2 "cannot read $f"; }
+        jq "$STRIP" "$f" --args "${TARGETS[@]}" > "$tmp" || { rm -f "$tmp"; die 2 "cannot rewrite $f"; }
+    fi
+    if [ "$(hash_of "$f")" != "${JH[$i]}" ]; then
+        rm -f "$tmp"
+        die 2 "$f changed while this ran; nothing more is written (backup: $B)"
+    fi
+    before="$(jq -r "$ALLOW_N" "$f")"
+    mv "$tmp" "$f" || { rm -f "$tmp"; die 2 "cannot replace $f"; } # prim-ok: keeps the file's own mode, which atomic_write drops, and the hash re-check sits between write and swap
+    while IFS= read -r line; do
+        [ -n "$line" ] && printf 'removed %s from %s\n' "${line#allow }" "$f"
+    done <<EOF
+$lines
+EOF
+    [ "${JW[$i]}" = lock ] || printf 'before %s after %s allow rules: %s\n' "$before" "$(jq -r "$ALLOW_N" "$f")" "$f"
+done
+
+printf 'backup: %s\n' "$B"
+checks

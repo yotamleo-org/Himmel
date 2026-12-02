@@ -6849,7 +6849,9 @@ check_c122_user_scope() {
         if [ "$dir" = "$CLAUDE_DIR_R" ]; then
             out="$(node "$filter" check "$dir/settings.json" "$REPO_ROOT" --skills "$dir/skills" 2>&1)" || { emit WARN C122-user-scope "$dir/settings.json could not be read: ${out%%$'\n'*}" "repair or remove the file"; return 0; }
         else
-            out="$(node "$filter" check "$dir/settings.json" "$REPO_ROOT" --no-hooks 2>&1)" || { emit WARN C122-user-scope "$dir/settings.json could not be read: ${out%%$'\n'*}" "re-run the lane launcher to reseed the profile"; return 0; }
+            local skills=()
+            [ "$dir" = "$home_r/.claude-graphify" ] || skills=(--skills "$dir/skills")
+            out="$(node "$filter" check "$dir/settings.json" "$REPO_ROOT" --no-hooks ${skills[@]+"${skills[@]}"} 2>&1)" || { emit WARN C122-user-scope "$dir/settings.json could not be read: ${out%%$'\n'*}" "re-run the lane launcher to reseed the profile"; return 0; }
         fi
         where="${dir/#$home_r/\~}"
         while IFS=$'\t' read -r kind item; do
