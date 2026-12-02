@@ -988,7 +988,7 @@ rs_jq_from_file_after() {
     while [ "$j" -lt "${#toks[@]}" ]; do
         t=${toks[j]//[\'\"\\]/}
         case "$t" in
-            *'$'* | *'`'* | *[*?[]* | --from-file*) return 0 ;;
+            *'$'* | *'`'* | *[*?[]* | *'{'* | --from-file*) return 0 ;;
             --*) ;;
             -*f*) return 0 ;;
         esac
@@ -1777,7 +1777,7 @@ scan_clause() {
     local expect_file_val=0     # the NEXT token is -f/--file's value (always a real file)
     # command hunt: the last wrapper seen, whether the next token
     # is a wrapper flag's VALUE, and whether `timeout` still owes its DURATION.
-    local wrap="" wrap_val=0 need_dur=0 xargs_file=0 xargs_seen=0
+    local wrap="" wrap_val=0 need_dur=0 xargs_file=0 jq_pre
     # interpreter `-c` body:
     local interp=0          # cmdtok resolved to a shell interpreter
     local found_c=0         # a -c / -*c flag has been seen
@@ -1890,7 +1890,6 @@ scan_clause() {
             case "$dtok" in
                 sudo|doas|env|xargs|time|nice|command|nohup|timeout)
                     wrap="$dtok"; need_dur=0
-                    if [ "$wrap" = "xargs" ]; then xargs_seen=1; fi
                     if [ "$wrap" = "timeout" ]; then need_dur=1; fi
                     prev="$tok"; continue ;;
                 if|while|until|then|else|elif|"!")  prev="$tok"; continue ;;
@@ -1899,7 +1898,7 @@ scan_clause() {
             if is_reader_cmd "${dtok##*/}"; then reader=1; fi
             if is_interp_cmd "$dtok"; then interp=1; fi
             if is_pattern_arg_cmd "${dtok##*/}"; then pattern_cmd=1; fi
-            case "${dtok##*/}" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; jq) [ "$xargs_seen" = 1 ] || [ "${RS_IN_FIND:-0}" != 0 ] || jq_prog=1 ;; esac
+            case "${dtok##*/}" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; jq) jq_prog=${RS_JQ_PROG_SAFE:-0}; for ((jq_pre = 0; jq_pre < ti - 1; jq_pre++)); do case "${toks[jq_pre]}" in [A-Za-z_]*=*) ;; *) jq_prog=0 ;; esac; done ;; esac
             at_pos0=1
             prev="$tok"
             continue
@@ -1918,9 +1917,7 @@ scan_clause() {
                 find_bodies[${#find_bodies[@]}]=""
             elif [ "$dtok" = ';' ] || { [ "$dtok" = + ] && [ "$prev" = '{}' ]; }; then
                 find_in=0
-                RS_IN_FIND=$((${RS_IN_FIND:-0} + 1))
                 for find_body in "${find_bodies[@]}"; do scan_clause "$find_body" $((depth + 1)); done
-                RS_IN_FIND=$((RS_IN_FIND - 1))
             else
                 fi_k=0
                 while [ "$fi_k" -lt "${#find_bodies[@]}" ]; do
@@ -2127,9 +2124,7 @@ scan_clause() {
         prev="$tok"
     done
     if [ "$find_in" = 1 ]; then
-        RS_IN_FIND=$((${RS_IN_FIND:-0} + 1))
         for find_body in "${find_bodies[@]}"; do scan_clause "$find_body" $((depth + 1)); done
-        RS_IN_FIND=$((RS_IN_FIND - 1))
     fi
     # A clause leaks only when its COMMAND is a reader and a secret follows as
     # an arg. In-place sed/awk rewrites (carved per-clause, so a global `-i`
@@ -2273,6 +2268,9 @@ case "$tool" in
 /g' -e 's/</ < /g' -e 's/>/ > /g' <<<"$cmd")
         fi
         block=0
+        RS_JQ_PROG_SAFE=1
+        rs_jq_re='(^|[^A-Za-z0-9_.-])(xargs|parallel|find)($|[^A-Za-z0-9_.-])'
+        if [ "${GUARD_UNWRAP_DEPTH:-0}" != 0 ] || [[ $cmd =~ $rs_jq_re ]]; then RS_JQ_PROG_SAFE=0; fi
         # the glued token that tripped glued_opt_secret, named in
         # the denial via glued_hint. Declared once (not per-clause) so it
         # survives to the denial block below — the loop is fed by a <<EOF
