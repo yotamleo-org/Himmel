@@ -666,8 +666,9 @@ t_seal_refuses_malformed_read() {
   check "an uppercase sha is refused" read_row refuse 'READ @UPSHA@ @SPEC@' g
   check "a path-first quote with a relative path is refused" read_row refuse 'READ specs/design/subject.md @SHA@' h
   check "three spaces after the sha are refused" read_row refuse 'READ @SHA@   @SPEC@' i
-  check "a bare READ is refused" read_row refuse 'READ' j
-  check "a READ with only a path is refused" read_row refuse 'READ @SPEC@' k
+  check "control: a bare READ and a READ with only a path carry no sha, so they are prose and seal" read_row seal 'READ' j
+  check "control: a READ line with a path and no sha seals" read_row seal 'READ @SPEC@' k
+  check "control: the prose line READ the input once before choosing the fix. seals" read_row seal 'READ the input once before choosing the fix.' o
   check "control: a path-first quote whose path is a slash then a space seals" read_row seal 'READ / x @SHA@' l
   check "a sha-first quote ending in a carriage return is refused" read_row refuse 'READ @SHA@ @SPEC@'$'\r' m
   check "a non-breaking space after READ is refused" read_row refuse 'READ'$'\xc2\xa0''@SHA@ @SPEC@' n
