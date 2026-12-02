@@ -9,8 +9,6 @@
 #                                       when the project's own .env sets it (its /handover-setup choice)
 #   station-env.sh check <local file>   exit 1 naming the first key whose copy differs from himmel.conf
 #                                       (a HANDOVER_DIR the project's own .env sets is not checked)
-# The station keys live in himmel.conf; a project's gitignored local settings file carries a copy, so
-# a session there gets them without the user layer. An adopter's copy needs only `keys`.
 set -uo pipefail
 
 STATION_ENV_KEYS="HIMMEL_REPO LUNA_VAULT_PATH HANDOVER_DIR"

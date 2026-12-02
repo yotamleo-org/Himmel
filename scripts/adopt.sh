@@ -894,8 +894,6 @@ wire_handover_dir_luna() {
       return
     fi
   done
-  # set-handover-dir.sh writes the .env of the repo it runs in: the himmel
-  # clone's for a user-scope install.
   envfile="$HIMMEL_ROOT/.env"
   if [[ -f "$envfile" ]] && grep -qE '^[[:space:]]*HANDOVER_DIR=' "$envfile"; then
     echo "  HANDOVER_DIR already set in $envfile (via /handover-setup) — leaving it, not wiring env.HANDOVER_DIR into $settings"

@@ -22,9 +22,7 @@
 #
 # `--no-env`: the config layers alone. Each named key is unset first, so
 # neither the process env nor .env answers for it, and a key no layer sets
-# stays unset. A session's env holds the settings copy of the station keys,
-# which load_dotenv never overwrites, so station-env.sh uses this to read
-# what himmel.conf says now.
+# stays unset.
 #
 # The .env path is resolved like the Jira CLI: the parent of
 # `git rev-parse --git-common-dir`, so from inside a git worktree it still

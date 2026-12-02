@@ -1,6 +1,4 @@
-// the behaviour keys (docs/internals/config-layers.md) set in ~/.himmel/himmel.conf.local and ~/.himmel/himmel.conf, as one map,
-// read through behaviour-config.js, the reader himmelctl uses: himmel.conf.local wins over himmel.conf, an empty value reads as
-// unset and HIMMEL_CONFIG_DIR moves both files, as in scripts/lib/load-dotenv.sh (test-conf-resolver-parity.sh holds the two to it).
+// the behaviour keys (docs/internals/config-layers.md) set in ~/.himmel/himmel.conf.local and ~/.himmel/himmel.conf, as one map.
 import { homedir } from "node:os";
 import { readConfigVar } from "../himmelctl/lib/behaviour-config.js";
 import configKeys from "../himmelctl/lib/config-keys.json";

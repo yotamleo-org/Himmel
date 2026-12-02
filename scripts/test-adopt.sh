@@ -466,9 +466,6 @@ echo "ok: core/user still writes ~/.claude/CLAUDE.md + ~/.codex/AGENTS.md (contr
 vault="$work/vault"
 HOME="$base_home" bash "$adopt" --profile luna --target "$vault" >/dev/null
 [ -f "$vault/README.md" ] || fail "luna profile did not scaffold the vault (README.md missing)"
-# Given scopes S3: the vault path and the handover root are station keys. A project
-# adopt writes neither into the shared settings.json; the station-env step copies
-# what himmel.conf sets into the gitignored local file.
 shared_station_keys() { jq -c '[(.env // {}) | keys[] | select(. == "HIMMEL_REPO" or . == "LUNA_VAULT_PATH" or . == "HANDOVER_DIR")]' "$1/.claude/settings.json" 2>/dev/null || echo '[]'; }
 local_key() { jq -r --arg k "$2" '.env[$k] // "ABSENT"' "$1/.claude/settings.local.json" 2>/dev/null || echo ABSENT; }
 [ "$(shared_station_keys "$vault")" = "[]" ] || fail "luna/project wrote a station key into the shared settings.json ($(shared_station_keys "$vault"))"
@@ -592,7 +589,6 @@ HOME="$base_home" bash "$adopt" --profile all --scope project --target "$allrepo
 [ -f "$allrepo/scripts/worktree.sh" ] || fail "all: core did not land in --target"
 [ -f "$allvault/README.md" ] || fail "all: vault did not land in --luna-target"
 [ ! -f "$allrepo/README.md" ] || fail "all: vault scaffold leaked into the core --target"
-# Given scopes S3: the station keys stay out of the shared file; the SessionEnd hook is local.
 [ "$(shared_station_keys "$allrepo")" = "[]" ] || fail "all/project wrote a station key into the shared settings.json ($(shared_station_keys "$allrepo"))"
 jq -e '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-session-wiki"))] | length == 1' "$allrepo/.claude/settings.local.json" >/dev/null 2>&1 \
   || fail "all/project did not wire the SessionEnd hook into the local file"
