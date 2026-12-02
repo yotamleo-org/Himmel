@@ -15,7 +15,7 @@
 #        close-wrapped-worker.sh [--check] --sweep --fleet <manifest>
 #        close-wrapped-worker.sh [--check] --reap-window <pid>
 # --reap-window TERMs one himmel konsole window (comm konsole, an argument starting `tabtitle=HIMMEL-`)
-# and nothing else, and only while no live process is in it: worker tab mode makes every later worker a
+# and nothing else, and only while its two scans find no live process in it: worker tab mode makes every later worker a
 # child of one window, so a bare kill of a stale window ends them all. It takes no doc and refuses beside
 # --finished, --sweep, --chief and --fleet (exit 2). It reads the pid's start time and its live descendants
 # (scripts/lib/proc-descendants.sh; a live claude is named from claude_sessions), prints each one it
