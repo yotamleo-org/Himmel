@@ -18,12 +18,14 @@ resolve_user_home() {
 }
 
 # Default vault resolution (cross-platform). Honors
-# LUNA_VAULT_PATH first — the vault path adopt.sh persists into
-# .claude/settings.json and himmel-doctor probes first — so an
-# adopted setup needs no --vault. Otherwise fall back to <home>/Documents/luna
-# via the shared cross-platform home resolver. Explicit --vault
-# always overrides (parsed by the caller).
+# LUNA_VAULT_PATH first — the env, else ~/.himmel/himmel.conf (load_dotenv
+# --no-env) — so a configured setup needs no --vault. Otherwise fall back to
+# <home>/Documents/luna via the shared cross-platform home resolver. Explicit
+# --vault always overrides (parsed by the caller). Callers run it in $(...).
 default_vault() {
+    if [ -z "${LUNA_VAULT_PATH:-}" ] && . "$(dirname "${BASH_SOURCE[0]}")/load-dotenv.sh" 2>/dev/null; then
+        load_dotenv --no-env LUNA_VAULT_PATH || true
+    fi
     if [ -n "${LUNA_VAULT_PATH:-}" ]; then
         printf '%s' "$LUNA_VAULT_PATH"
         return

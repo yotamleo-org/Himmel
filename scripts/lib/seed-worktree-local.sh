@@ -10,18 +10,18 @@ set -uo pipefail
 
 SEED_HOOK_SET_JSON=''
 
-SEED_ENV_KEYS='["HIMMEL_REPO","LUNA_VAULT_PATH","HANDOVER_DIR","CLAUDE_HUD_ALLOW_EXTRA_CMD"]'
 SEED_SL_PAT='marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusline/bin/statusline|where-are-we/statusline)[.]sh'
 
 die() { echo "seed-worktree-local: $1" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || die "jq required"
 
 seed_keys() {
-  local set="$SEED_HOOK_SET_JSON"
+  local set="$SEED_HOOK_SET_JSON" station
   if [ -z "$set" ]; then
     set=$(bash "$(dirname "${BASH_SOURCE[0]}")/wire-pretooluse-hooks.sh" --print-hook-set) || die "cannot read the hook-set list"
   fi
-  jq -nc --argjson env "$SEED_ENV_KEYS" --arg sl "$SEED_SL_PAT" --argjson set "$set" '
+  station=$(bash "$(dirname "${BASH_SOURCE[0]}")/station-env.sh" keys) || die "cannot read the station key set"
+  jq -nc --argjson env "$(jq -nc --arg s "$station" '($s | split(" ")) + ["CLAUDE_HUD_ALLOW_EXTRA_CMD"]')" --arg sl "$SEED_SL_PAT" --argjson set "$set" '
     { env: $env, statusLine: $sl, marketplaces: ["himmel"],
       hooks: {
         PreToolUse: ("scripts/hooks/(" + ([$set[] | .name, .aliases[]] | join("|")) + ")[.]sh"),

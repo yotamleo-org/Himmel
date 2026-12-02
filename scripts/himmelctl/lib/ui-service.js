@@ -10,6 +10,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { which } = require('./helpers.js');
+const behaviourConfig = require('./behaviour-config.js');
 
 const UNIT_NAME = 'himmel-ui.service';
 const DEFAULT_PORT = 47391;
@@ -138,8 +139,8 @@ async function startAdhoc({ repoRoot, timeoutMs = 20000 }) {
 function install({ repoRoot, port, dryRun }) {
   const bun = which('bun');
   if (!bun) return { ok: false, lines: ['bun is required (https://bun.sh)'] };
-  const handoverDir = process.env.HANDOVER_DIR;
-  if (!handoverDir) return { ok: false, lines: ['HANDOVER_DIR is not set; the console board needs it (see docs/handover/running-a-chief.md)'] };
+  const handoverDir = process.env.HANDOVER_DIR || behaviourConfig.readConfigVar('HANDOVER_DIR').value;
+  if (!handoverDir) return { ok: false, lines: ['HANDOVER_DIR is not set in the env or ~/.himmel/himmel.conf; the console board needs it (see docs/handover/running-a-chief.md)'] };
   if (!which('systemctl')) return noSystemctl;
   const unit = renderUnit({ repoRoot, bun, handoverDir, envPath: process.env.PATH || '/usr/bin:/bin', port: port === null ? DEFAULT_PORT : port });
   if (dryRun) return { ok: true, lines: [`dry-run: would write ${unitPath()}`, `dry-run: would write ${tokenPath()} (mode 600) if absent`, 'dry-run: would run systemctl --user daemon-reload, enable --now ' + UNIT_NAME] }; // t13b-ok: dry-run message text only, starts no process

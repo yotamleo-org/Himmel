@@ -172,9 +172,12 @@ now_s="$(date -u +%s)"
 cutoff=$((now_s - WINDOW_DAYS * 24 * 3600))
 
 # Resolve the substrate to grep for re-landed facts. Mirrors graphmap-cadence /
-# pipeline-cadence default_vault: LUNA_VAULT_PATH first, else <home>/Documents/luna.
+# pipeline-cadence default_vault: LUNA_VAULT_PATH (env, else himmel.conf), else <home>/Documents/luna.
 # Empty when genuinely unresolvable — drives the P2-13 WARN path (never silent).
 SUB=""
+if [ -z "${LUNA_VAULT_PATH:-}" ] && . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then
+    load_dotenv --no-env LUNA_VAULT_PATH || true
+fi
 if [ -n "${LUNA_VAULT_PATH:-}" ]; then
     SUB="$LUNA_VAULT_PATH"
 else
