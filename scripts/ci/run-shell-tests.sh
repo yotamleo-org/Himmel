@@ -3267,10 +3267,23 @@ ${_sel_list}
 fi
 pr_cap_set=""
 if [ -n "$impacted_from_base" ]; then
-  if ! pr_cap_set=$(bash "$REPO_ROOT/scripts/cr/impacted-suites.sh" "${impacted_from_base}..HEAD" --shell); then
+  _cap_tools=""
+  if [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; then
+    _cap_tools=$(himmel_tmp_mkdir capset) || _cap_tools=""
+  fi
+  _cap_paths=(scripts/cr/impacted-suites.sh scripts/cr/anchor-handoff.sh)
+  if [ -n "$_cap_tools" ] && git cat-file -e "${impacted_from_base}:scripts/ci/tree-invariant-suites.txt" 2>/dev/null; then
+    _cap_paths+=(scripts/ci/tree-invariant-suites.txt)
+  fi
+  if [ -z "$_cap_tools" ] \
+     || ! git archive --format=tar -o "$_cap_tools/base.tar" "$impacted_from_base" -- "${_cap_paths[@]}" \
+     || ! tar -x -C "$_cap_tools" -f "$_cap_tools/base.tar" \
+     || ! pr_cap_set=$(bash "$_cap_tools/scripts/cr/impacted-suites.sh" "${impacted_from_base}..HEAD" --shell); then
+    [ -z "$_cap_tools" ] || rm -rf "$_cap_tools"
     echo "run-shell-tests.sh: impacted-suites.sh could not list the suites impacted since ${impacted_from_base} — refusing to guess which cap overruns fail the run" >&2
     exit 2
   fi
+  rm -rf "$_cap_tools"
   pr_cap_set="
 ${pr_cap_set}
 "
