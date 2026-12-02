@@ -1361,6 +1361,28 @@ if [ "$LANE" = openrouter ]; then
   emit PROCEED
 fi
 
+if [ "$LANE" = antigravity-t3 ] || [ "$LANE" = antigravity-t3-design ]; then
+  _agy_bank=""
+  if command -v jq >/dev/null 2>&1; then
+    _agy_bank="$(jq -r --arg m "${CADENCE_USAGE_MODEL:-}" '.lanes[] | select(.id == "antigravity-t3") | .models[]? | select(.id == $m) | .quota.bank // empty' "$REPO/scripts/lanes/lanes.json" 2>/dev/null)" || _agy_bank=""
+  fi
+  case "$_agy_bank" in
+    antigravity-gemini) _agy_group="Gemini Models" ;;
+    antigravity-third-party) _agy_group="Claude and GPT models" ;;
+    *)
+      echo "bank-preflight: antigravity-t3 model '${CADENCE_USAGE_MODEL:-}' has no quota pool in lanes.json — refusing worker=$WORKER" >&2
+      emit SKIPPED-BANK
+      ;;
+  esac
+  _agy_out="$(GEMINI_QUOTA_GROUP="$_agy_group" bash "$PREFLIGHT_LIB/gemini-quota-probe.sh" 2>/dev/null)"
+  _agy_rc=$?
+  echo "bank-preflight: $LANE pool=$_agy_bank model=$CADENCE_USAGE_MODEL: $(printf '%s\n' "$_agy_out" | tail -n 1) — worker=$WORKER" >&2
+  case "$_agy_rc" in
+    0) emit PROCEED ;;
+    *) emit SKIPPED-BANK ;;
+  esac
+fi
+
 # claudex lane parks on the codex weekly bank instead of the
 # Claude five_hour/seven_day check below — that check governs a different
 # bucket entirely, and a claudex worker must never be refused by it. Reads
