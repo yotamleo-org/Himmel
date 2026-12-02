@@ -7,7 +7,9 @@ context_defaults_off() (
         . "$lib/load-dotenv.sh"
         load_dotenv HANDOVER_DIR
         . "$lib/handover-path.sh"
-        root="$(handover_root 2>/dev/null)" || return 1
+        root="$(handover_root 2>/dev/null)" || return 0
     fi
-    [ -n "$root" ] && [ -e "$root/.context-defaults-off" ]
+    [ -n "$root" ] && [ -d "$root" ] &&
+        [ ! -e "$root/.context-defaults-off" ] && [ ! -L "$root/.context-defaults-off" ] && return 1
+    return 0
 )
