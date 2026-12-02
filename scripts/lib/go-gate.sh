@@ -450,7 +450,13 @@ go_judge_pending() {
         printf 'the judge-pending directory %s is a symlink\n' "$dir"
         return 2
     fi
-    [ -e "$dir" ] || return 0
+    if [ ! -e "$dir" ]; then
+        m=$dir
+        while [ ! -e "$m" ] && [ "$m" != "${m%/*}" ] && [ -n "${m%/*}" ]; do m=${m%/*}; done
+        [ -x "$m" ] && return 0
+        printf 'cannot search %s, so whether %s holds a judge-pending marker is unknown\n' "$m" "$dir"
+        return 2
+    fi
     if [ ! -d "$dir" ] || [ ! -r "$dir" ] || [ ! -x "$dir" ]; then
         printf 'cannot read the judge-pending directory %s\n' "$dir"
         return 2

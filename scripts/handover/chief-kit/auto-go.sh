@@ -458,7 +458,7 @@ pending_check() {
     p=$(go_judge_pending "$ROOT/$SCOPE" "$PR" "$SHA" "$(date +%s)") || prc=$?
     [ "$prc" -eq 0 ] || fail 5 "cannot read the judge-pending markers: $p"
     [ -n "$p" ] || return 0
-    read -r pq pat page _ <<< "$p"
+    read -r pq pat page _ <<< "$(printf '%s\n' "$p" | sort -k3,3nr | head -n 1)"
     [ "$1" != second ] || fail 5 "judge-pending: judge $pq was marked for head ${SHA:0:8} after check 5; no GO written"
     [ "$page" -lt "$GO_JUDGE_PENDING_STALE_SECS" ] || stale="; stale past 60 min, see the duty sweep"
     fail 5 "judge-pending: judge $pq was dispatched for head ${SHA:0:8} at $pat and has no verdict yet$stale"

@@ -1534,7 +1534,14 @@ check "W5: a --lane write leaves the marker" "$(mark "502.$SHA_A.lane-pr502")" k
 rc=0; wv w5r GO "$SHA_A" --evidence-file "$ev" --repo acme/widget >/dev/null 2>&1 || rc=$?
 check "W5: the --repo write succeeds" "$rc" 0
 check "W5: a --repo write leaves the marker" "$(mark "501.$SHA_A.w5r")" kept
-rm -rf "$pdir"
+rm -rf "$pdir"; mkdir -p "$pdir"; printf 'qid: w6\npr: 501\nhead: %s\ndispatched-at: 2099-01-01T00:00:00Z\ndispatched-epoch: 4070908800\nspec: /s.json\n' "$SHA_A" > "$pdir/501.$SHA_A.w6"
+wv w6 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+check "W6: a marker dispatched after the record (a re-dispatch) stays" "$(mark "501.$SHA_A.w6")" kept
+rm -rf "$pdir" "$tmp/w7real"; mkdir -p "$tmp/w7real"; ln -s "$tmp/w7real" "$pdir"
+printf 'qid: w7\npr: 501\nhead: %s\ndispatched-at: 2026-01-01T00:00:00Z\ndispatched-epoch: 1767225600\nspec: /s.json\n' "$SHA_A" > "$tmp/w7real/501.$SHA_A.w7"
+wv w7 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+check "W7: a symlinked judge-pending/ is never followed to remove a marker" "$([ -e "$tmp/w7real/501.$SHA_A.w7" ] && echo kept || echo removed)" kept
+rm -f "$pdir"
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"

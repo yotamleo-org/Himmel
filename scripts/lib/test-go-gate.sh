@@ -1279,6 +1279,10 @@ rm -rf "$S15"; pend15 qx 93 "$A12" "93.$A12.qp"
 got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a marker whose qid disagrees with its name is rc 2: $got"
 rm -rf "$S15"; EP15=18e8; pend15 qp 93 "$A12"; EP15=1800000000
 got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a dispatched-epoch that is not all digits is rc 2: $got"
+rm -rf "$S15"; mkdir -p "$S15"; chmod 000 "$S15"
+if [ -x "$S15" ]; then echo "SKIP 15 P5: running as root, an unsearchable dir cannot be made"
+else got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a scope dir that cannot be searched is rc 2, never read as no marker: $got"; fi
+chmod 700 "$S15"
 rm -rf "$S15"; pend15 qp 94 "$A12"; pend15 qp 93 "$B12"; pend15 qp 93 "$A12" ".93.$A12.qp.x1y2"
 got=$(jp15); [ "$got" = "0|" ] || fail "15 P6: another PR's marker, another head's and a dot-prefixed temp file are never read: $got"
 

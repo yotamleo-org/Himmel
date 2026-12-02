@@ -86,7 +86,8 @@ The brief is the template's fenced block with each placeholder paragraph replace
 boilerplate stays in ONE place. A template whose placeholder paragraph this script cannot
 find exactly once is refused rather than guessed at.
 
-Exit: 0 ok; 1 invalid spec, template drift or an existing brief; 2 usage.
+Exit: 0 ok; 1 invalid spec, template drift, an existing brief or a pending marker that cannot be
+written; 2 usage.
 """
 import argparse, json, os, re, secrets, stat, subprocess, sys, time
 from datetime import date as _date
@@ -225,11 +226,14 @@ def verdicts_dir():
 
 
 def marker_path(pr, head, qid):
-    r = subprocess.run(['bash', '-c', '. "$1/scripts/lib/go-gate.sh" && . "$1/scripts/lib/handover-path.sh" && '
-                        'r=$(go_resolve_root "$1") && s=$(go_verdict_scope "$1" "") && '
-                        'go_judge_pending_file "$r/$s" "$2" "$3" "$4"',
-                        '_', ANCHOR, str(pr), head, qid], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                       stderr=subprocess.DEVNULL, text=True, timeout=60)
+    try:
+        r = subprocess.run(['bash', '-c', '. "$1/scripts/lib/go-gate.sh" && . "$1/scripts/lib/handover-path.sh" && '
+                            'r=$(go_resolve_root "$1") && s=$(go_verdict_scope "$1" "") && '
+                            'go_judge_pending_file "$r/$s" "$2" "$3" "$4"',
+                            '_', ANCHOR, str(pr), head, qid], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
     p = r.stdout[:-1] if r.stdout.endswith('\n') else r.stdout
     ok = r.returncode == 0 and p.startswith('/') and '\n' not in p \
         and p.endswith('/judge-pending/%s.%s.%s' % (pr, head, qid))

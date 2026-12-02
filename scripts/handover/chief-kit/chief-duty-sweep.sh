@@ -387,7 +387,7 @@ while IFS=$'\t' read -r label ldoc lane; do
     if [ "$jp_rc" -ne 0 ]; then
         [ "$jp_unread" = 1 ] || { jp_unread=1; unread "judge-pending"; }
     elif [ -n "$jp" ]; then
-        read -r jpq _ jpage jpspec <<< "$jp"
+        read -r jpq _ jpage jpspec <<< "$(printf '%s\n' "$jp" | sort -k3,3nr | head -n 1)"
         if [ "$jpage" -lt "$GO_JUDGE_PENDING_STALE_SECS" ]; then
             legitems="$legitems$(printf 'DUTY judge-running %s :: judge %s was dispatched %sm ago :: next: wait for its verdict at this head' "$id" "$jpq" "$((jpage / 60))")"$'\n'
         else

@@ -952,6 +952,9 @@ sweep
 has "S2: 3599 s old is judge-running" "DUTY judge-running 101@$H7_1 :: judge jp1 was dispatched 59m ago :: next: wait for its verdict at this head" "$OUT"
 hasnt "S2: no go-owed beside judge-running" "go-owed" "$OUT"
 hasnt "S2: no judge-stale beside judge-running" "judge-stale" "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending ja 101 "$H1" "$((NOW - 60))"; sweep_pending jz 101 "$H1" "$((NOW - 3601))"
+sweep
+has "S2: with two open markers the oldest one speaks" "DUTY judge-stale 101@$H7_1 :: judge jz was dispatched 60m ago" "$OUT"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 120))"
 sweep_vat jp1 101 "$H1" GO "$(date -u -d "@$((NOW - 60))" +%Y-%m-%dT%H:%M:%SZ)"
 sweep
