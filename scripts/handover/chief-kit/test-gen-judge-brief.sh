@@ -733,7 +733,8 @@ dj nohead
 mkdir -p "$GPEND"; printf 'qid: j2599a\npr: 2599\nhead: %s\ndispatched-at: 2000-01-01T00:00:00Z\ndispatched-epoch: 946684800\nspec: %s\n' "$HEAD40" "$WORK/spec.json" > "$GMARK"
 dj spec
 gm="$(cat "$GMARK" 2>/dev/null)"  # read-sink-ok: the marker this suite's own generator run wrote under its $WORK sandbox
-[ "$dj_rc" = 0 ] && [ -n "$gm" ] && ! printf '%s' "$gm" | grep -q '2000-01-01' && pass "marker G3: a rerun replaces the old dispatched-at" || fail "marker G3 rc=$dj_rc: $(cat "$GMARK")"
+if [ "$dj_rc" = 0 ] && [ -n "$gm" ] && ! printf '%s' "$gm" | grep -q '2000-01-01'; then pass "marker G3: a rerun replaces the old dispatched-at"
+else fail "marker G3 rc=$dj_rc: $gm"; fi
 for g4 in "HANDOVER_DIR=$WORK/no-such-root" "USER_SLUG=bad/slug"; do
     dj_out="$(env "$g4" HOME="$WORK/g4home" python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?
     if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'never hand-build the judge call' "$WORK/dj.err"; then pass "marker G4: $g4 refuses a dispatch that must mark (rc 1, nothing on stdout)"
