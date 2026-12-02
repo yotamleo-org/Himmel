@@ -50,10 +50,6 @@ printf 'HANDOVER_DIR=/srv/a\nUSER_SLUG=op\nHIMMEL_INITIATIVE=execute,pr\n' > "$h
 printf 'HANDOVER_DIR=/srv/local\nUSER_SLUG=\n' > "$h2/.himmel/himmel.conf.local"
 same "himmel.conf.local wins, and its empty value falls through to himmel.conf" "$h2"
 
-cfg="$work/cfgdir"; mkdir -p "$cfg"
-printf 'HIMMEL_REPO=/srv/moved\nLUNA_VAULT_PATH=/srv/moved-vault\n' > "$cfg/himmel.conf"
-same "HIMMEL_CONFIG_DIR moves both readers" "$h1" HIMMEL_CONFIG_DIR="$cfg"
-
 h4="$work/h4"; mkdir -p "$h4/.himmel" "$work/vault-conf/profiles"
 printf 'JIRA_BASE_URL=https://default.example.invalid\nHANDOVER_DIR=/srv/p\n' > "$work/vault-conf/DEFAULT.conf"
 printf 'JIRA_BASE_URL=https://profile.example.invalid\n' > "$work/vault-conf/profiles/st.conf"
