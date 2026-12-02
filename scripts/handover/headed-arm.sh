@@ -1941,7 +1941,7 @@ else
 fi
 
 # tab_launch - HIMMEL_WORKER_SESSION_TABS=1: open this worker as a new tab in its
-# chief's host window (konsole's D-Bus /Windows/1 newSession) instead of a
+# chief's host window (a konsole D-Bus newSession) instead of a
 # --separate window of its own, and point KPID at that window. The tab's
 # process is the worker itself (runCommand execs it over the tab's shell),
 # so closing a worker - close-wrapped-worker TERMs its claude pid - closes only
@@ -2038,7 +2038,7 @@ tab_open_host() {
     own="$(cat "$hl/acquired" 2>/dev/null)" || own=""  # swallow-ok: an unreadable stamp matches no later read, so the claim is treated as lost
     "$KONSOLE" --separate --workdir "$REPO" -p "tabtitle=HIMMEL-tabs-$HIMMEL_CONSOLE_NAME" -e sleep "$hold" >> "$LOG" 2>&1 &
     h=$!
-    until "$QDBUS" "org.kde.konsole-$h" /Windows/1 > /dev/null 2>&1; do  # swallow-ok: the poll only asks whether the window is up yet; a window that never answers is logged below
+    until "$QDBUS" "org.kde.konsole-$h" > /dev/null 2>&1; do  # swallow-ok: the poll only asks whether the window is up yet; a window that never answers is logged below
         n=$((n + 1))
         if [ "$n" -ge "$polls" ]; then
             [ -z "$own" ] || [ "$(cat "$hl/acquired" 2>/dev/null)" != "$own" ] || rm -rf "$hl"  # swallow-ok: a claim with no readable stamp is not ours to remove

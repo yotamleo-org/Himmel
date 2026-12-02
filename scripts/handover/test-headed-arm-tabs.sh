@@ -98,7 +98,7 @@ EOF
 d="$(dirname "$0")"
 printf '%s\n' "$*" >> "$d/qdbus-record"
 [ -e "$d/qdbus-fail" ] && { echo "Error: org.freedesktop.DBus.Error.ServiceUnknown" ; exit 2; }
-if [ "$#" -eq 2 ]; then
+if [ "$#" -eq 1 ]; then
   hp="${1#org.kde.konsole-}"
   [ -x "$d/host-poll-hook" ] && "$d/host-poll-hook"
   [ ! -e "$d/qdbus-host-fail" ] && kill -0 "$hp" 2>/dev/null && [ -e "$d/window-env.$hp" ] && exit 0
