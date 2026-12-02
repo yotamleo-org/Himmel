@@ -474,6 +474,7 @@ lacks "F2: and no --queue-file" "$(cat "$FX/tracker-args" 2>/dev/null)" "--queue
 reset
 refresh
 f3_plain="$(drain_of "$CH" 2>/dev/null)"
+contains "F3 control: the run without queue lines wrote a drain row" "$f3_plain" "drain: open 3"
 reset
 cp "$(dirname "$FOCUS")/fixtures/queue-lines/expected.txt" "$FX/dispo.queue"
 refresh

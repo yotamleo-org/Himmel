@@ -82,7 +82,9 @@ check 'T3: a stale snapshot reads unavailable snapshot-stale' "# queue-head${TAB
 
 printf '# disposition HIMMEL-104 listed LOCAL\n# disposition HIMMEL-103 in-flight owned by the --owners list\nLOCAL\tHIMMEL-104\tHighest\tv9\tq highest\tfiles=scripts/lib/q104.sh\n' > "$tq/dispo.txt"
 cat "$tq/dispo.txt" "$QF/expected.txt" > "$tq/dispo-queue.txt"
-check 'T4: --pool-dispositions ignores the queue lines' "$(DOC='' bash "$kit/tick.sh" --pool-dispositions --doc "$TQDOC" < "$tq/dispo.txt" 2>/dev/null)" \
+t4_plain="$(DOC='' bash "$kit/tick.sh" --pool-dispositions --doc "$TQDOC" < "$tq/dispo.txt" 2>/dev/null)"
+contains 'T4 control: the reading without queue lines lists the dispatchable row' "$t4_plain" '# pool-dispatchable HIMMEL-104'
+check 'T4: --pool-dispositions ignores the queue lines' "$t4_plain" \
     "$(DOC='' bash "$kit/tick.sh" --pool-dispositions --doc "$TQDOC" < "$tq/dispo-queue.txt" 2>/dev/null)"
 
 printf '# gh-stall GH-STALL main graphql next-dispatchable stall 2026-12-02T00:00:00Z\n' > "$tq/stall.txt"; seed "$tq/stall.txt"

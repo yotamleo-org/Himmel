@@ -1808,7 +1808,7 @@ def read_queue(path, unavailable, version):
     h = heads[0]
     if len(heads) == 1 and len(h) > 1 and h[1] == 'unavailable':
         return bad('unavailable %s' % (h[2] if len(h) > 2 else ''))
-    if (len(heads) != 1 or len(h) < 3 or not h[2].isdigit() or int(h[2]) != len(rows) or len({r[2] for r in rows if len(r) > 2}) != len(rows)
+    if (len(heads) != 1 or len(h) < 3 or not re.fullmatch(r'[0-9]+', h[2]) or int(h[2]) != len(rows) or len({r[2] for r in rows if len(r) > 2}) != len(rows)
             or any(len(r) < 6 or r[1] != str(i) or not KEY_RE.fullmatch(r[2]) for i, r in enumerate(rows, 1))):
         return bad('incomplete')
     if h[1] != version:
@@ -2035,7 +2035,7 @@ def version_page(mir, version, groups, prs, chains, base, repo, workers=None, ch
         age=esc(age), waiting=waithtml,
         marks='no phase %d · %s' % (sum(1 for k in opn if started(k) and not phases(k)), 'stale: unknown' if stale_state == 'unknown' else
                                     'stale %d%s' % (len(stale_cards), ' (partial)' if stale_state == 'partial' else ''))
-              + (' · queue: order of %s' % qhead[2] if qok else ' · queue unavailable — %s' % qreason),
+              + (' · queue: order of %s' % esc(qhead[2]) if qok else ' · queue unavailable — %s' % esc(qreason)),
         drain='<div class="drain">%s</div>\n' % esc(drain) if drain else '',
         prs='' if prs is not None else ' PR state unavailable (gh could not be read), so no card is flagged for a missing PR.',
         chains='<h2 class="sh">Waves and merge chains</h2><div class="chains">%s</div>' % chainhtml if chainhtml else '',

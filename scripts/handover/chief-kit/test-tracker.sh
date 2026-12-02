@@ -2055,6 +2055,11 @@ contains 'R1: the page names the doc the order came from' "$(cat "$W/q1.html")" 
 qvariant other 's/doc=chief-doc/doc=other-chief/'
 qrender "$W/q1o.html" --queue-file "$W/other.queue"
 contains 'R1: another chief doc names itself' "$(cat "$W/q1o.html")" 'queue: order of other-chief'
+qvariant markup 's/doc=chief-doc/doc=<i>x<\/i>/'
+qrender "$W/q1m.html" --queue-file "$W/markup.queue"
+contains 'R1: a doc stem is escaped on the page' "$(cat "$W/q1m.html")" 'queue: order of &lt;i&gt;x&lt;/i&gt;'
+qrender "$W/q1r.html" --queue-unavailable '<b>r</b>'
+contains 'R3: an unavailable reason is escaped on the page' "$(cat "$W/q1r.html")" 'queue unavailable — &lt;b&gt;r&lt;/b&gt;'
 contains 'R2: a ticket with no Jira priority reads no priority' "$(grep -F "data-key=\"$KP-109\"" "$W/q1.html")" '<span class="qn">#9 · no priority</span>'
 qrender "$W/q3-none.html"
 q_plain="$(qorder "$W/q3-none.html" 'To Do')"
@@ -2089,6 +2094,7 @@ printf '# queue-head\tv9\t0\tdoc=chief-doc\tpline=none\towners=known\n' > "$W/ze
 qrender "$W/q3-z.html" --queue-file "$W/zero.queue"
 not_contains 'R3: a head with N 0 is valid' "$(cat "$W/q3-z.html")" 'queue unavailable'
 vfp0="$(qvfp base "$QF/expected.txt")"
+equals 'R4 control: the base render wrote a 16-hex .vfp' "$(printf '%s' "$vfp0" | grep -cE '^[0-9a-f]{16}$')" 1
 qvariant prio "s/${TAB}HIMMEL-104${TAB}Highest${TAB}/${TAB}HIMMEL-104${TAB}Low${TAB}/"
 qvariant swap "s/^# queue${TAB}1${TAB}HIMMEL-103/# queue${TAB}2${TAB}HIMMEL-103/; s/^# queue${TAB}2${TAB}HIMMEL-104/# queue${TAB}1${TAB}HIMMEL-104/"
 qvariant pline 's/pline=59e73a8a/pline=00000000/'
