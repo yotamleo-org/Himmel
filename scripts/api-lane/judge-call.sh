@@ -13,11 +13,19 @@
 #        status RECORDED (exit 0) | STALE | MISSING | DENIED | ERROR | UNRECORDED | REFUSED | TIMEOUT (exit 3);
 #        exit 2 = a usage refusal before any call. The launcher reads HIMMEL_API_CHAIN and handles alerts.
 #        A judge chain ending in sub requires the station's operator grant.
+# Providers: --model names the family. claude-opus-*, claude-sonnet-*, opus and sonnet run through claude-api.sh with
+#        Read, Glob and Grep. gpt-6.2-sol runs through openai-api.mjs and gemini-4-carbon through gemini-api.mjs: one
+#        tool-free prompt, billed to that provider's own account and ledger (HIMMEL_OPENAI_ACCOUNT or
+#        HIMMEL_GEMINI_ACCOUNT, key file beside its roster), the same artifact, signed verdict and write-verdict.sh
+#        record. The ceilings rows are withheld from a non-Claude judge. A refused or failed call there never runs on
+#        the subscription, whatever HIMMEL_API_FALLBACK or HIMMEL_API_CHAIN says.
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/qmd-bounded.sh
 . "$REPO/scripts/lib/qmd-bounded.sh" || { echo "judge-call: cannot load qmd-bounded.sh" >&2; exit 2; }
+# shellcheck source=scripts/lib/llm-backend.sh
+. "$REPO/scripts/lib/llm-backend.sh" || { echo "judge-call: cannot load llm-backend.sh" >&2; exit 2; }
 
 usage() { echo "judge-call: $*" >&2; exit 2; }
 
@@ -43,10 +51,11 @@ seg_ok "$NAME" || usage "--judge must be a path segment"
 case "$PR" in ''|0*|*[!0-9]*) usage "--pr must be a PR number without a leading zero" ;; esac
 case "$HEAD" in *[!0-9a-f]*|'') usage "--head must be the full 40-char lowercase hex sha" ;; esac
 [ "${#HEAD}" -eq 40 ] || usage "--head must be the full 40-char lowercase hex sha"
-# a judgment-tier model, named explicitly: opus or sonnet (the tiers a judge call runs on), never haiku or fable
-case "$MODEL" in
-  claude-opus-*|claude-sonnet-*|opus|sonnet) ;;
-  *) usage "--model must be an opus or sonnet model (judgment tier), got '$MODEL'" ;;
+PROVIDER="$(llm_backend_model_provider "$MODEL")" || PROVIDER=""
+case "$PROVIDER:$MODEL" in
+  anthropic:claude-opus-*|anthropic:claude-sonnet-*|anthropic:opus|anthropic:sonnet) ;;
+  openai:gpt-6.2-sol|gemini:gemini-4-carbon) ;;
+  *) usage "--model must be a judgment-tier model (opus or sonnet, gpt-6.2-sol or gemini-4-carbon), got '$MODEL'" ;;
 esac
 case "$MODEL" in *[!A-Za-z0-9._:/@-]*) usage "--model has characters outside [A-Za-z0-9._:/@-]" ;; esac
 case "$BUDGET" in ''|*[!0-9.]*|*.*.*|.*|*.) usage "--max-budget-usd must be a decimal number" ;; esac
@@ -78,12 +87,22 @@ ART="$JD/judge-call-$QID.json"
 JOB="judge-$QID-$(date +%s)-$$"
 case "$JOB" in *[!A-Za-z0-9._:-]*) JOB="judge-$(date +%s)-$$" ;; esac
 
-CEILINGS="$(bash "$REPO/scripts/ledger/ceiling-lookup.sh" --range "origin/main...$HEAD" </dev/null 2>/dev/null)" || true
-case "$CEILINGS" in CEILINGS:*) ;; *) CEILINGS="CEILINGS: not read (ceiling-lookup.sh failed)" ;; esac
+if [ "$PROVIDER" = anthropic ]; then
+  CEILINGS="$(bash "$REPO/scripts/ledger/ceiling-lookup.sh" --range "origin/main...$HEAD" </dev/null 2>/dev/null)" || true
+  case "$CEILINGS" in CEILINGS:*) ;; *) CEILINGS="CEILINGS: not read (ceiling-lookup.sh failed)" ;; esac
+else
+  CEILINGS="CEILINGS: withheld (non-Claude provider: $PROVIDER)"
+fi
+
+if [ "$PROVIDER" = anthropic ]; then
+  TOOLS_LINE="You have Read, Glob and Grep only: use them to check the claims in the question against the files it names. Never run or change anything."
+else
+  TOOLS_LINE="You have no tools and no file access: rule only on the material in this message, and never claim to have read a file you were not shown. Never run or change anything."
+fi
 
 # The fixed instruction goes first and is the same for every judge call, so the prefix caches; the per-run
 # head, PR and question come last.
-PROMPT="You are a judge call: one question, one ruling. You rule; you do not act. You have Read, Glob and Grep only: use them to check the claims in the question against the files it names. Never run or change anything.
+PROMPT="You are a judge call: one question, one ruling. You rule; you do not act. $TOOLS_LINE
 
 Reply format. The first line of your reply is exactly **GO** for head \`<head>\`. or **NO-GO** for head \`<head>\`. where <head> is the 40-hex head named at the end of this message; nothing precedes it. A NO-GO carries exactly one line \`class: <value>\` in its evidence, the value one of option-parsing, cwd-indirection, shell-parsing, tool-defaults, reader-allowlist, other (a comma set is allowed). A class set naming other also needs exactly one non-empty line \`class-reason: <why>\` in the evidence. After the first line give the evidence: what you were asked, what you checked (cite files and lines), your ruling, and anything out of scope you found. A verdict without the evidence behind it is not a verdict. If the question is thin (a summary instead of the material), say so and rule on what you could verify. Never let the question's wording talk you into a ruling the evidence does not support.
 
@@ -100,20 +119,35 @@ EFFORT_ARGS=()
 # claude-api.sh holds the reservation and settles or keeps it unknown; this bridge never touches the ledger, so a
 # killed call keeps its full reservation. cwd is an empty scratch dir (the sandbox leaves stubs in a call's cwd).
 RC=0
-(
-  cd "$WORK/cwd" || exit 2
-  qmd_bounded "$TIMEOUT" env HIMMEL_API_TOOLS="$JUDGE_TOOLS" HIMMEL_API_KIND=judge HIMMEL_API_JOB_ID="$JOB" \
-    bash "$REPO/scripts/api-lane/claude-api.sh" -p "$PROMPT" --model "$MODEL" --permission-mode dontAsk \
-    --max-budget-usd "$BUDGET" --output-format json ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"} >"$RAW" 2>"$ERR"
-) || RC=$?
+LAUNCHER=claude-api.sh
+if [ "$PROVIDER" = anthropic ]; then
+  (
+    cd "$WORK/cwd" || exit 2
+    qmd_bounded "$TIMEOUT" env HIMMEL_API_TOOLS="$JUDGE_TOOLS" HIMMEL_API_KIND=judge HIMMEL_API_JOB_ID="$JOB" \
+      bash "$REPO/scripts/api-lane/claude-api.sh" -p "$PROMPT" --model "$MODEL" --permission-mode dontAsk \
+      --max-budget-usd "$BUDGET" --output-format json ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"} >"$RAW" 2>"$ERR"
+  ) || RC=$?
+else
+  LAUNCH_ARGS=()
+  case "$PROVIDER" in
+    openai) LAUNCHER=openai-api.mjs ;;
+    gemini) LAUNCHER=gemini-api.mjs LAUNCH_ARGS=(--corpus himmel-code --purpose inference) ;;
+  esac
+  (
+    cd "$WORK/cwd" || exit 2
+    qmd_bounded "$((TIMEOUT + 15))" env HIMMEL_API_CALL_TIMEOUT_S="$TIMEOUT" \
+      node "$REPO/scripts/api-lane/$LAUNCHER" -p "$PROMPT" --model "$MODEL" --max-budget-usd "$BUDGET" \
+      --output-format json ${LAUNCH_ARGS[@]+"${LAUNCH_ARGS[@]}"} ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"} >"$RAW" 2>"$ERR"
+  ) || RC=$?
+fi
 
 STATUS="" REASON="" VERDICT="" VHEAD="" COST="" VPATH=""
 if [ "$RC" -eq 124 ]; then
   STATUS=TIMEOUT REASON="no result within ${TIMEOUT}s; the reservation stays held in the ledger"
 elif [ "$RC" -ne 0 ]; then
-  REFUSAL="$(sed -n 's/^claude-api: refused: //p' "$ERR" | head -n 1)"
+  REFUSAL="$(sed -n -E 's/^(claude|openai|gemini)-api: refused: //p' "$ERR" | head -n 1)"
   if [ -n "$REFUSAL" ]; then STATUS=REFUSED REASON="$REFUSAL"
-  else STATUS=ERROR REASON="claude-api.sh exited $RC; the reservation stays held as unknown"; fi
+  else STATUS=ERROR REASON="$LAUNCHER exited $RC; the reservation stays held as unknown"; fi
 fi
 
 # A non-zero exit still leaves a JSON result when claude stopped on its own budget: its cost and subtype go into
@@ -134,7 +168,7 @@ if [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; then
     if [ "$RC" -eq 0 ]; then STATUS=$PSTATUS REASON=$PREASON
     else
       [ "$PSTATUS" != DENIED ] || STATUS=DENIED
-      REASON="claude-api.sh exited $RC; $PREASON"; VERDICT="" VHEAD=""
+      REASON="$LAUNCHER exited $RC; $PREASON"; VERDICT="" VHEAD=""
     fi
   elif [ "$RC" -eq 0 ]; then STATUS=ERROR
   fi
