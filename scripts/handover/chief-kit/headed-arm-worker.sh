@@ -3581,7 +3581,7 @@ if [ -f "$BANK_PREFLIGHT" ]; then
     _pf_rc=$?
     _pf_dup=0 _pf_why="" _pf_paused=0 _pf_last=""
     if [ -n "$_pf_err" ]; then
-        _pf_last="$(tail -n 1 "$_pf_err" 2>/dev/null)"  # swallow-ok: an unread line leaves the refusal its generic text
+        _pf_last="$(tail -n 1 "$_pf_err")"
         cat "$_pf_err" >> "$LOG" 2>/dev/null  # swallow-ok: a log that cannot be appended to is not a reason to stop the launch
         grep -q 'refusing as a duplicate declared launch' "$_pf_err" 2>/dev/null && _pf_dup=1
         grep -Eq '^fleet-runtime: fleet-paused: fleet-paused( |$)' "$_pf_err" 2>/dev/null && _pf_paused=1
