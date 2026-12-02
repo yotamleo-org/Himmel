@@ -82,6 +82,10 @@
 # (exit 3 without one); a NO-GO without one is written unsigned: it still vetoes,
 # it buys no delta round.
 #
+# After a --pr write without --delta-noop, --lane or --repo it removes the judge's
+# pending marker for this PR, head and qid (go-gate.sh's go_judge_pending_file,
+# written by gen-judge-brief.py --dispatch-json); a failed removal only warns.
+#
 # the `pr:` line sits at a fixed place, two lines after the verdict
 # line, where go.sh --trust-reviewed reads it and refuses a verdict naming
 # another PR. review-round.sh reads only the first eight lines, so it is
@@ -597,7 +601,8 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/d
         || ! declare -F go_verdict_mac >/dev/null 2>&1 || ! declare -F go_key_file >/dev/null 2>&1 \
         || ! declare -F go_nogo_records >/dev/null 2>&1 || ! declare -F go_nogo_cause >/dev/null 2>&1 \
         || ! declare -F go_record_sha256 >/dev/null 2>&1 || ! declare -F go_supersede_entry_ok >/dev/null 2>&1 \
-        || ! declare -F go_verdict_snapshot >/dev/null 2>&1 || ! declare -F go_ruling_held >/dev/null 2>&1; then
+        || ! declare -F go_verdict_snapshot >/dev/null 2>&1 || ! declare -F go_ruling_held >/dev/null 2>&1 \
+        || ! declare -F go_judge_pending_file >/dev/null 2>&1; then
     echo "write-verdict: cannot load scripts/lib/go-gate.sh - refusing" >&2
     exit 3
 fi
@@ -1042,6 +1047,10 @@ case "${PR:+$jd_seg}" in
     "j$PR"|"j$PR"[a-z])
         { [ -L "$SCRATCH/$jd_seg/.verdict-written" ] || : > "$SCRATCH/$jd_seg/.verdict-written"; } 2>/dev/null || true ;;
 esac
+if [ -n "$PR" ] && [ -z "$DNOOP" ] && [ "$LANE" -eq 0 ] && [ -z "$VREPO" ]; then
+    jp_file=$(go_judge_pending_file "$ROOT/$SCOPE" "$PR" "$HEAD" "$QID")
+    rm -f "$jp_file" 2>/dev/null || echo "write-verdict: warning - could not remove the judge-pending marker $jp_file" >&2
+fi
 # --residual-of <parent>: hand each ticket the residual lines cite to `jira edit --residual-of`,
 # which owns the depth, affectsVersion and fixVersion routing so next-dispatchable.sh can hold
 # residuals back. Best effort: the verdict is already on disk, a failed stamp only warns.

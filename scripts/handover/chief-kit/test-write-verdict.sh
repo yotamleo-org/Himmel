@@ -1504,6 +1504,38 @@ check "route id: stale environment route cannot replace a different signed route
 contains "route id: conflict names a new judge qid and the trust-reviewed option" "$out" "have an independent judge record a fresh verdict under a new qid, then pass that qid to go.sh --trust-reviewed"
 contains "route id: the signed record keeps its route" "$(cat "$scope_dir/qroute/judge.md" 2>/dev/null)" "route_id: aaaaaaaaaaaa"
 
+pdir="$root/$scope/judge-pending"
+wpend() { mkdir -p "$pdir"; printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: 2026-01-01T00:00:00Z\ndispatched-epoch: 1767225600\nspec: /s.json\n' "$1" "$2" "$3" > "$pdir/$2.$3.$1"; }
+mark() { [ -e "$pdir/$1" ] && echo kept || echo removed; }
+rm -rf "$pdir"; wpend w1g 501 "$SHA_A"; wpend w1n 501 "$SHA_A"
+wv w1g GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+wv w1n NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+check "W1: a GO removes its own marker" "$(mark "501.$SHA_A.w1g")" removed
+check "W1: a NO-GO removes its own marker" "$(mark "501.$SHA_A.w1n")" removed
+rm -rf "$pdir"; wpend w2 501 "$SHA_A"; wpend w2o 501 "$SHA_A"; wpend w2 501 "$SHA_B"
+wv w2 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+check "W2: the written marker goes" "$(mark "501.$SHA_A.w2")" removed
+check "W2: another qid's marker at the head stays" "$(mark "501.$SHA_A.w2o")" kept
+check "W2: the same qid's marker at another head stays" "$(mark "501.$SHA_B.w2")" kept
+fx_git checkout -q -b w3 "$J26"; printf 'w3\n' >> "$fx/docs/c.md"; NW3=$(fx_commit docsw3)
+rm -rf "$pdir"; wpend q26 501 "$NW3"
+rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$NW3" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
+check "W3: the --delta-noop write succeeds" "$rc" 0
+check "W3: a --delta-noop write leaves the marker" "$(mark "501.$NW3.q26")" kept
+rm -rf "$pdir"; mkdir -p "$pdir/501.$SHA_A.w4/sub"
+rc=0; out=$(wv w4 GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
+check "W4: a marker that cannot be removed leaves exit 0" "$rc" 0
+check "W4: the verdict is still written" "$([ -f "$scope_dir/w4/judge.md" ] && echo yes)" yes
+contains "W4: the failed removal warns" "$out" "write-verdict: warning - could not remove the judge-pending marker $pdir/501.$SHA_A.w4"
+rm -rf "$pdir"; wpend lane-pr502 502 "$SHA_A"; wpend w5r 501 "$SHA_A"
+rc=0; WV_NOPR="--pr 502" wv lane-pr502 GO "$SHA_A" --evidence-file "$ev" --lane >/dev/null 2>&1 || rc=$?
+check "W5: the --lane write succeeds" "$rc" 0
+check "W5: a --lane write leaves the marker" "$(mark "502.$SHA_A.lane-pr502")" kept
+rc=0; wv w5r GO "$SHA_A" --evidence-file "$ev" --repo acme/widget >/dev/null 2>&1 || rc=$?
+check "W5: the --repo write succeeds" "$rc" 0
+check "W5: a --repo write leaves the marker" "$(mark "501.$SHA_A.w5r")" kept
+rm -rf "$pdir"
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1
