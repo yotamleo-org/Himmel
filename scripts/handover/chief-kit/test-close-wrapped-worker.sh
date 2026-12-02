@@ -3023,6 +3023,7 @@ check "finished: that refusal keeps the manifest row" "$(jq --arg d "$DOC" 'any(
 [ -n "$token" ] && HANDOVER_DIR="$W/handover-root" bash "$QL" release "$DOC" "$token" >/dev/null 2>&1
 unset CLOSE_WRAPPED_WORKER_GH CWL_FIN_VIEW
 
+unset RW_HOOK RW_PGREP_BIN
 RW="$W/reapproc"
 RW_CLAUDE="$W/reapproc.claude-pids"
 RW_PGREP="$W/bin-rw/pgrep"
