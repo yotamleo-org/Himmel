@@ -221,7 +221,7 @@ const isCrossFamilyAnswer = (o) => {
     const f = familyOf(o.responding_model);
     return f !== null && !authorFamilies.includes(f);
 };
-const SKIPPED = authorFamilies ?["tier-excluded", "keep-one-skipped", "same-family-skipped", "standby-skipped"] : ["tier-excluded", "keep-one-skipped"];
+const SKIPPED = authorFamilies ? ["tier-excluded", "keep-one-skipped", "same-family-skipped", "standby-skipped"] : ["tier-excluded", "keep-one-skipped"];
 let txt;
 try { txt = fs.readFileSync(e.RG_LEDGER, "utf8"); }
 catch (_) { process.stdout.write("degraded\tno readable critic ledger at " + e.RG_LEDGER + "\n"); process.exit(0); }
