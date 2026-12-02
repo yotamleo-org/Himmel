@@ -6405,14 +6405,15 @@ for n in 9107 9108 9109; do retype "$FP/HIMMEL-$n.md" "Sub-task"; reparent "$FP/
 mk HIMMEL-9110 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked plain to do" "Edit scripts/lib/fp-10.sh only."
 mk HIMMEL-9111 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked, owned by a worker" "Edit scripts/lib/fp-11.sh only."
 mk HIMMEL-9112 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked, owned by a PR" "Edit scripts/lib/fp-12.sh only."
+mk HIMMEL-9113 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked to do, owned by a PR" "Edit scripts/lib/fp-13.sh only."
 mk HIMMEL-9120 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp outside to do" "Edit scripts/lib/fp-20.sh only."
 mk HIMMEL-9199 "To Do" Low '[]' '["v1.0.1"]' '[]' "fp the ticket the hold waits on" "Edit scripts/lib/fp-99.sh only."
 printf 'CORE HIMMEL-9104 label core\n' > "$CG/core/HIMMEL-9104"; printf 'NO-SPEC HIMMEL-9104\n' > "$CG/spec/HIMMEL-9104"
 cat > "$FOD/revs-fp.json" <<'JSON'
-[{"plan":{"buckets":[{"id":"base","title":"Base","waves":[["HIMMEL-9199"]]},{"id":"held","title":"Held","hold":["bucket:base"],"waves":[["HIMMEL-9101","HIMMEL-9102","HIMMEL-9103","HIMMEL-9104","HIMMEL-9105","HIMMEL-9106","HIMMEL-9107","HIMMEL-9110","HIMMEL-9111","HIMMEL-9112"]]}]},"overlay":null}]
+[{"plan":{"buckets":[{"id":"base","title":"Base","waves":[["HIMMEL-9199"]]},{"id":"held","title":"Held","hold":["bucket:base"],"waves":[["HIMMEL-9101","HIMMEL-9102","HIMMEL-9103","HIMMEL-9104","HIMMEL-9105","HIMMEL-9106","HIMMEL-9107","HIMMEL-9110","HIMMEL-9111","HIMMEL-9112","HIMMEL-9113"]]}]},"overlay":null}]
 JSON
 mkrec "$FOD/rec-fp.jsonl" "$FOD/revs-fp.json"; fo_doc "$FOD/doc-fp.md" "$FOD/rec-fp.jsonl"
-printf '4901\tfix(x): [HIMMEL-9112] wip\tfix/himmel-9112-x\n' > "$PRS_TSV"
+printf '4901\tfix(x): [HIMMEL-9112] wip\tfix/himmel-9112-x\n4903\tfix(x): [HIMMEL-9113] wip\tfix/himmel-9113-x\n' > "$PRS_TSV"
 printf '4902\tfix(x): [HIMMEL-9103] merged\tfix/himmel-9103-m\n' > "$MERGED_TSV"
 WHY1='held by fill-order r1: bucket held (waits on bucket:base)'
 fp="$(runcg "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --dispositions)"
@@ -6435,6 +6436,8 @@ lacks "12097 fill-order-parked control: a key a live worker owns is not gated" "
 lacks "12097 fill-order-parked control: a key an open PR owns is not gated" "$fp" "# pool-gated HIMMEL-9112"
 lacks "12097 fill-order-parked control: an owned key keeps its owner as the disposition" "$fp" "# disposition HIMMEL-9111 held by fill-order"
 lacks "12097 fill-order-parked control: a PR-owned key keeps its owner as the disposition" "$fp" "# disposition HIMMEL-9112 held by fill-order"
+fp_k3=HIMMEL-9113
+has "12097 fill-order-parked: a parked To Do key an open PR owns reads held by fill-order, the first-statement placement" "$fp" "# disposition $fp_k3 $WHY1"
 has "12097 fill-order-parked control: the outside To Do key is listed" "$fp" "LOCAL${TAB}HIMMEL-9120${TAB}"
 fp_ro="$(fo_run "$FP" --doc "$FOD/doc-fp.md" --owners "$KP-9111" --resume-only)"
 has "12097 fill-order-parked: plain --resume-only gates the unowned In Progress key too" "$fp_ro" "# pool-gated HIMMEL-9101 $WHY1"

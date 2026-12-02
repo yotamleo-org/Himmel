@@ -135,6 +135,7 @@ nw "no yes file" "--yes-file" --words-file "$WORK/words.txt" --decision 1907
 nw "no decision" "--decision" --words-file "$WORK/words.txt" --yes-file "$WORK/yes.txt"
 nw "an empty words file" "empty" --words-file "$WORK/empty.txt" --yes-file "$WORK/yes.txt" --decision 1907
 nw "an empty yes file" "empty" --words-file "$WORK/words.txt" --yes-file "$WORK/empty.txt" --decision 1907
+nw "an empty --by" "--by" --words-file "$WORK/words.txt" --yes-file "$WORK/yes.txt" --decision 1907 --by ""
 nw "a decision that is no number" "--decision" --words-file "$WORK/words.txt" --yes-file "$WORK/yes.txt" --decision seven
 check "apply-no-words: nothing was appended" "$n0" "$(nlines)"
 
@@ -142,6 +143,7 @@ inv() {
     cand inv "$2"
     bash "$SUT" propose --from "$WORK/inv.json" > "$WORK/inv.out" 2> "$WORK/inv.err"; check "invalid-candidate: $1 exits 1" "1" "$?"
     [ -z "${3:-}" ] || has "invalid-candidate: $1 is named" "$(cat "$WORK/inv.err")" "$3"
+    lacks "invalid-candidate: $1 raises no traceback" "$(cat "$WORK/inv.err")" "Traceback"
 }
 B() { printf '{"id":"%s","title":"%s","waves":%s%s}' "$1" "$1" "$2" "${3:+,$3}"; }
 wv() { local out="" k; for k in "$@"; do out="$out${out:+,}\"$k\""; done; printf '[[%s]]' "$out"; }
@@ -162,6 +164,9 @@ inv "an overlay kind that is none of the three" "{\"plan\":{\"buckets\":[]},\"ov
 inv "a key that is no ticket key" "$(P "$(B a '[["himmel-2"]]')")"
 inv "a key outside the candidate's two members" '{"plan":{"buckets":[]},"overlay":null,"extra":1}'
 inv "a candidate that is no JSON" 'not json'
+inv "a bucket id that is no string" '{"plan":{"buckets":[{"id":["x"],"title":"t","waves":[]}]},"overlay":null}'
+inv "an overlay date that is no calendar day" '{"plan":{"buckets":[]},"overlay":{"kind":"pivot","title":"t","opened":"2026-02-30","buckets":[]}}'
+inv "a title that cannot be encoded" '{"plan":{"buckets":[{"id":"a","title":"\ud800","waves":[]}]},"overlay":null}' "cannot be encoded"
 cand inv "$(P "$(B a "$(wv "$K2" "$K2")")")"
 bash "$SUT" apply --from "$WORK/inv.json" --confirm 000000000000 --words-file "$WORK/words.txt" --yes-file "$WORK/yes.txt" --decision 1908 > /dev/null 2>&1; check "invalid-candidate: apply refuses it too (rc 1)" "1" "$?"
 check "invalid-candidate: nothing was appended" "$n0" "$(nlines)"
@@ -176,6 +181,8 @@ has "show --keys: a done key is marked" "$sh1" "HIMMEL-1 title one (done)"
 
 export HIMMEL_FILL_ORDER="$SR/specs/priority/end.jsonl"
 apply c2 "$(code_of c2)" 1910; check "overlay-end: the fixture record landed" "0" "$?"
+cand c2m "{\"plan\":{\"buckets\":[{\"id\":\"p\",\"title\":\"Plan\",\"waves\":[[\"HIMMEL-6\",\"HIMMEL-7\"]]}]},\"overlay\":$(printf '%s' "$OV" | sed 's/"HIMMEL-2","HIMMEL-3"/"HIMMEL-3","HIMMEL-2"/')}"
+has "propose: a reorder inside a bucket is listed as a change" "$(propose c2m)" "change place in the order: HIMMEL-3, HIMMEL-2"
 oe="$(propose cend)"; check "overlay-end: propose exits 0" "0" "$?"
 has "overlay-end: a key the plan names lands in that bucket" "$oe" "HIMMEL-3 lands in plan bucket p"
 has "overlay-end: a key no plan bucket names lands at today's version rank" "$oe" "HIMMEL-2 lands at today's version rank"
@@ -222,6 +229,17 @@ open(sys.argv[2], 'w', encoding='utf-8').write('\n'.join(rows))
 PYEOF
 check "chain: a bad confirm is reported and the revision before it is in force" "fill-order: $CH r2 stale" "$(bash "$SUT" show --line)"
 has "chain: the report names the confirm" "$(bash "$SUT" show 2>&1)" "confirm"
+python3 -I - "$WORK/chain.good" "$CH" <<'PYEOF'
+import hashlib, json, sys
+rows = open(sys.argv[1], encoding='utf-8').read().split('\n')
+bad = {'rev': 4, 'prev': hashlib.sha256(rows[2].encode()).hexdigest(), 'confirm': '0' * 12, 'at': 't', 'by': 'b', 'decision': 1, 'words': 'w', 'yes': 'y',
+       'plan': {'buckets': [{'id': ['x'], 'title': 't', 'waves': []}]}, 'overlay': None}
+open(sys.argv[2], 'w', encoding='utf-8').write('\n'.join(rows[:3] + [json.dumps(bad), '']))
+PYEOF
+check "chain: a last line whose bucket id is no string leaves r3 in force and stale" "fill-order: $CH r3 stale" "$(bash "$SUT" show --line)"
+lacks "chain: and the report holds no traceback" "$(bash "$SUT" show 2>&1)" "Traceback"
+cp "$WORK/chain.good" "$CH"; printf '\377\376 not utf-8\n' >> "$CH"
+check "chain: a last line that is no UTF-8 leaves r3 in force and stale" "fill-order: $CH r3 stale" "$(bash "$SUT" show --line)"
 printf 'garbage only\n' > "$CH"
 check "chain: a file with no valid line is unreadable" "fill-order: $CH r? unreadable" "$(bash "$SUT" show --line)"
 bash "$SUT" propose --from "$WORK/c1.json" > /dev/null 2>&1; check "chain: propose on an unreadable record exits 5" "5" "$?"
@@ -248,6 +266,7 @@ scripts/handover/chief-kit/test-tick-fields-late.sh
 docs/handover/chief-sections/fill-order.md"
 hits="$(git -C "$REPO_ROOT" grep -l --untracked -e specs/priority -e HIMMEL_FILL_ORDER 2>/dev/null | sort)"
 extra="$(printf '%s\n' "$hits" | grep -vxF "$allowed" | paste -sd, -)"
+check "single-resolver: the scan found this suite" "yes" "$(printf '%s\n' "$hits" | grep -qxF scripts/handover/chief-kit/test-priority.sh && echo yes || echo no)"
 check "single-resolver: no file outside the allow list names specs/priority or HIMMEL_FILL_ORDER" "" "$extra"
 
 printf '\n%d failure(s)\n' "$fails"

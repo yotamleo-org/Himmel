@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -53,16 +54,20 @@ class Order:
         self.warn = ''
 
 
+def real_date(text):
+    try:
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
 def canonical(cand):
     return json.dumps({'plan': cand['plan'], 'overlay': cand['overlay']}, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
 def confirm_code(rev_in_force, cand):
     return hashlib.sha256(('%d\n%s' % (rev_in_force, canonical(cand))).encode('utf-8')).hexdigest()[:12]
-
-
-def line_hash(text):
-    return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
 def all_buckets(cand):
@@ -98,7 +103,7 @@ def check_candidate(cand):
             errs.append('overlay kind %r is none of %s' % (ov['kind'], ', '.join(KINDS)))
         if not isinstance(ov['title'], str) or not ov['title'].strip():
             errs.append('overlay title is empty')
-        if not isinstance(ov['opened'], str) or not DATE_RE.fullmatch(ov['opened']):
+        if not isinstance(ov['opened'], str) or not DATE_RE.fullmatch(ov['opened']) or not real_date(ov['opened']):
             errs.append('overlay opened is not a YYYY-MM-DD date')
     ids, keys, by_id = set(), set(), {}
     buckets = all_buckets(cand)
@@ -131,7 +136,7 @@ def check_candidate(cand):
                 keys.add(k)
     edges = {}
     for b in buckets:
-        if not isinstance(b, dict) or b.get('id') not in by_id:
+        if not isinstance(b, dict) or not isinstance(b.get('id'), str) or b['id'] not in by_id:
             continue
         bid = b['id']
         hold = b.get('hold')
@@ -164,6 +169,10 @@ def check_candidate(cand):
     for start in sorted(edges):
         if start not in state:
             walk(start, [start])
+    try:
+        canonical(cand).encode('utf-8')
+    except (TypeError, ValueError):
+        errs.append('the candidate holds text that cannot be encoded')
     return list(dict.fromkeys(errs))
 
 
@@ -195,12 +204,19 @@ def compute(cand, done):
 def check_line(text, n, prev_hash):
     """(error, record): the first reason this line is no valid revision n after prev_hash, or the parsed record."""
     try:
+        return parse_line(text, n, prev_hash)
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return 'malformed line', None
+
+
+def parse_line(text, n, prev_hash):
+    try:
         rec = json.loads(text)
     except ValueError:
         return 'not JSON', None
     if not isinstance(rec, dict) or not LINE_FIELDS == set(rec):
         return 'not a revision line (fields: %s)' % ', '.join(sorted(LINE_FIELDS)), None
-    if rec['rev'] != n or isinstance(rec['rev'], bool):
+    if type(rec['rev']) is not int or rec['rev'] != n:
         return 'rev is %r, want %d' % (rec['rev'], n), None
     if rec['prev'] != prev_hash:
         return 'prev does not match the line before', None
@@ -228,17 +244,20 @@ def load(path, done=None):
     except OSError as e:
         o.state, o.warn = 'unreadable', 'cannot read the record: %s' % e
         return o
-    rows = raw.decode('utf-8', errors='replace').split('\n')
-    if rows and rows[-1] == '':
+    rows = raw.split(b'\n')
+    if rows and rows[-1] == b'':
         rows.pop()
     prev, good, bad = '', None, False
-    for n, text in enumerate(rows, 1):
-        err, rec = check_line(text, n, prev)
+    for n, row in enumerate(rows, 1):
+        try:
+            err, rec = check_line(row.decode('utf-8'), n, prev)
+        except UnicodeDecodeError:
+            err, rec = 'not UTF-8', None
         if err:
             o.warn = 'line %d: %s' % (n, err)
             bad = True
             break
-        good, prev = rec, line_hash(text)
+        good, prev = rec, hashlib.sha256(row).hexdigest()
     if good is None:
         o.state = 'unreadable'
         o.warn = o.warn or 'the file holds no line'
@@ -331,7 +350,11 @@ def change_list(cur, cand, done):
                 out.append('%s lands in overlay bucket %s' % (key, ov_of[key]))
             else:
                 out.append("%s lands at today's version rank" % key)
-    old_keys, new_keys = set(cur.rank), set(compute(cand, done)[0])
+    new_rank = compute(cand, done)[0]
+    old_keys, new_keys = set(cur.rank), set(new_rank)
+    moved = sorted((k for k in old_keys & new_keys if cur.rank[k] != new_rank[k]), key=lambda k: new_rank[k])
+    if moved:
+        out.append('%d key%s change place in the order: %s' % (len(moved), '' if len(moved) == 1 else 's', ', '.join(moved[:12]) + (' and more' if len(moved) > 12 else '')))
     if old_keys - new_keys:
         out.append('leave the record: %s' % ', '.join(sorted(old_keys - new_keys)))
     if new_keys - old_keys:
@@ -448,7 +471,7 @@ def set_doc_line(doc, line):
         else:
             last = max((i for i in range(start + 1, end) if rows[i].strip()), default=start)
             rows.insert(last + 1, line)
-    tmp = doc + '.fill-order.tmp'
+    tmp = '%s.fill-order.%d.tmp' % (doc, os.getpid())
     try:
         with open(tmp, 'w', encoding='utf-8') as fh:
             fh.write('\n'.join(rows))
@@ -463,6 +486,10 @@ def cmd_apply(args, done):
     yes = read_nonempty(args.yes_file, 'yes')
     if args.decision < 1:
         die(2, '--decision is a decision number, 1 or more')
+    if not args.by.strip():
+        die(2, '--by is empty: name the chief session that applies this')
+    if args.doc and re.search(r'\s', args.path):
+        die(2, 'the record path %s holds whitespace, which the doc line cannot carry: set HIMMEL_FILL_ORDER to a path without it' % args.path)
     pre = load(args.path, done)
     refuse_unless_ok(pre)
     cand = checked_candidate(args.from_file)
@@ -499,18 +526,21 @@ def cmd_apply(args, done):
         msg = 'fill-order r%d (decision %d)' % (rec['rev'], rec['decision'])
         env = {k: v for k, v in os.environ.items() if k not in GIT_SCRUB}
         env['GIT_TERMINAL_PROMPT'] = '0'
-        top = subprocess.run(['git', '-C', repo, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, env=env)
-        if top.returncode != 0:
-            problems.append('%s is in no git repo, so nothing was committed' % repo)
-        else:
-            root = top.stdout.strip()
-            rel = os.path.relpath(os.path.realpath(args.path), os.path.realpath(root))
-            rerun = 'git -C %s add -- %s && git -C %s commit -m "%s" -- %s' % (root, rel, root, msg, rel)
-            added = subprocess.run(['git', '-C', root, 'add', '--', rel], capture_output=True, text=True, env=env)
-            committed = added if added.returncode != 0 else subprocess.run(['git', '-C', root, 'commit', '-m', msg, '--', rel], capture_output=True, text=True, env=env)
-            if committed.returncode != 0:
-                said = ((committed.stderr or committed.stdout).strip().splitlines() or ['no message'])[-1]
-                problems.append('the commit failed (%s); re-run: %s' % (said, rerun))
+        try:
+            top = subprocess.run(['git', '-C', repo, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, env=env)
+            if top.returncode != 0:
+                problems.append('%s is in no git repo, so nothing was committed' % repo)
+            else:
+                root = top.stdout.strip()
+                rel = os.path.relpath(os.path.realpath(args.path), os.path.realpath(root))
+                rerun = 'git -C %s add -- %s && git -C %s commit -m %s -- %s' % (shlex.quote(root), shlex.quote(rel), shlex.quote(root), shlex.quote(msg), shlex.quote(rel))
+                added = subprocess.run(['git', '-C', root, 'add', '--', rel], capture_output=True, text=True, env=env)
+                committed = added if added.returncode != 0 else subprocess.run(['git', '-C', root, 'commit', '-m', msg, '--', rel], capture_output=True, text=True, env=env)
+                if committed.returncode != 0:
+                    said = ((committed.stderr or committed.stdout).strip().splitlines() or ['no message'])[-1]
+                    problems.append('the commit failed (%s); re-run: %s' % (said, rerun))
+        except OSError as e:
+            problems.append('git could not run (%s), so nothing was committed' % e)
     print('fill-order: r%d applied (decision %d) %s' % (rec['rev'], rec['decision'], args.path))
     if problems:
         die(4, 'r%d is in force, but %s' % (rec['rev'], '; '.join(problems)))
