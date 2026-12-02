@@ -6,8 +6,19 @@
 # spare-capacity suggestion it replaced.
 #
 #   next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST]
-#                        [--held FILE] [--no-classify] [--doc CHIEF_DOC]
+#                        [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--fill-order PATH]
 #                        [--priority-pool-only] [--workers-dir DIR] [--why] [--dispositions]
+#
+# The fill-order record: with --fill-order PATH, or a `fill-order: <path> r<N>` line in --doc's `## Live state`
+# (the flag wins), the operator's record ranks first: its keys take band -1 and tier 1 in the record's own order (overlay
+# keys, then plan keys, each by bucket, wave and position), in the plain and the pool listing, --resume-only included, and
+# every key outside the record keeps the order it has in the same listing with the record's keys removed. A key of a held
+# bucket that no live worker or open PR owns is never listed: a RESUME, IN CI or MERGED-NOT-CLOSED one prints
+# `# pool-gated <KEY> held by fill-order r<N>: bucket <id> (<wake>)`, a To Do one (design, no-scope, stackable and series
+# sub-task rows too) is dropped with the same reason, `--dispositions` prints that reason, and --why-ticket names the gate
+# `fill-order-parked`. A normal listing ends with `# fill-order r<N> <path> overlay=<kind|none>` (or `absent`, `stale r<N>`,
+# `unreadable`); the stale pass, a pause and a stall print none. With neither flag nor line, no record is read and the
+# output is byte for byte what it was.
 #
 # --why-ticket KEY [--body-file FILE] judges one ticket without GitHub or fleet
 # outside reads. It prints all GATE KEY name: detail lines (exit 1), READY KEY
@@ -245,10 +256,10 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # shellcheck source=../../lib/jira-project.sh
 . "$REPO/scripts/lib/jira-project.sh"
 top=8; top_set=0; mirror="${NEXT_DISPATCH_MIRROR:-$(jira_mirror_dir)}"
-workers_from="${WORKERS_FROM:-}"; held=""; classify=1; resume_only=0; owners=""; doc=""; pool_only=0; why=0; dispo=0
+workers_from="${WORKERS_FROM:-}"; held=""; classify=1; resume_only=0; owners=""; doc=""; pool_only=0; why=0; dispo=0; fill_order=""
 why_ticket=""; body_file=""; nd_list_flags=0; scope_batch=""; batch_size=""
 nd_usage() {
-    echo 'usage: next-dispatchable.sh --why-ticket KEY [--body-file FILE] [--mirror DIR] [--doc CHIEF_DOC] [--workers-dir DIR] [--no-classify]; or listing flags --top --why --dispositions --priority-pool-only --resume-only --owners --workers-from --held --scope-batch FILE [--batch-size 1..50]' >&2
+    echo 'usage: next-dispatchable.sh --why-ticket KEY [--body-file FILE] [--mirror DIR] [--doc CHIEF_DOC] [--fill-order PATH] [--workers-dir DIR] [--no-classify]; or listing flags --top --why --dispositions --priority-pool-only --resume-only --owners --workers-from --held --scope-batch FILE [--batch-size 1..50]' >&2
     exit 2
 }
 workers="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/workers"
@@ -268,10 +279,11 @@ while [ "$#" -gt 0 ]; do
         --held) held="${2:-}"; shift 2 || exit 2 ;;
         --no-classify) classify=0; shift ;;
         --doc) doc="${2:-}"; shift 2 || exit 2 ;;
+        --fill-order) fill_order="${2:-}"; shift 2 || exit 2 ;;
         --priority-pool-only) pool_only=1; shift ;;
         --why) why=1; shift ;;
         --dispositions) dispo=1; shift ;;
-        *) echo "usage: next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST] [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--priority-pool-only] [--resume-only] [--owners \"KEY ...\"] [--workers-dir DIR] [--why] [--dispositions]" >&2; exit 2 ;;
+        *) echo "usage: next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST] [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--fill-order PATH] [--priority-pool-only] [--resume-only] [--owners \"KEY ...\"] [--workers-dir DIR] [--why] [--dispositions]" >&2; exit 2 ;;
     esac
 done
 if [ -n "$why_ticket" ]; then
@@ -304,6 +316,7 @@ stacked=0
 if . "$REPO/scripts/lib/flags.sh" 2>/dev/null && himmel_flag stacked_series 2>/dev/null; then stacked=1; fi  # swallow-ok: an unreadable registry or bad value reads as off, which is today's output
 export ND_STACKED="$stacked"
 export ND_GIT_DIR="${NEXT_DISPATCH_GIT_DIR:-$REPO}" ND_MAIN_REF="${NEXT_DISPATCH_MAIN_REF:-origin/main}"
+export ND_FILL_ORDER="$fill_order"
 export ND_TOP="$top" ND_MIRROR="$mirror" ND_WORKERS_FROM="$workers_from" ND_HELD="$held" ND_CLASSIFY="$classify" ND_REPO="$REPO" ND_RESUME_ONLY="$resume_only" ND_OWNERS="$owners" ND_DOC="$doc" ND_POOL_ONLY="$pool_only" ND_WORKERS="$workers" ND_WHY="$why" ND_DISPO="$dispo" ND_LEDGER="$ledger" ND_HOLDS="${ND_HOLDS:-$HERE/holds.py}"
 export ND_STAGING="${ND_STAGING:-$HERE/proof_staging.py}" ND_TICKET_POLICY_CLI="${ND_TICKET_POLICY_CLI:-$REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs}"
 export ND_OWE="$HERE/owe.sh" ND_READINESS="$HERE/readiness.sh"
@@ -1085,7 +1098,7 @@ def tier_of(i):
     # 1 operator pool head, 2 operator-directed, 3 Bug High+ / security / data-integrity, 4 the rest of the
     # earliest unreleased version, 5 later or versionless work. Tiers 1-4 are the pool: the stale `priority:`
     # line and the labels never decide whether a current-version ticket is dispatchable.
-    if i['key'] in prio_order or i['labels'] & TIER1_LABELS:
+    if i['key'] in prio_order or i['labels'] & TIER1_LABELS or fo_record(i):
         return 1
     if first_ver is not None and first_ver not in i['ver']:
         return 5
@@ -1096,11 +1109,15 @@ def tier_of(i):
     return 4 if first_ver is not None else 5  # no version list: nothing is known to be current
 
 def band(i):
+    if fo_record(i):
+        return -1
     if first_ver is None or first_ver not in i['ver']:
         return 2
     return 0 if PRIO.get(i['prio'], 5) <= 1 else 1
 
 def ranked(i):
+    if fo_record(i):
+        return (-1, 1) + fo_rank[i['key']]  # the record's own order: (level, bucket, wave, position)
     return (band(i), tier_of(i), prio_order.get(i['key'], 10**6)) + rank(i)
 
 def load_platform_re():
@@ -1282,6 +1299,51 @@ DONE_RE = re.compile(r"^(?:done|closed|resolved|in public|won['’]?t (?:do|fix)
 def done_key(k):
     i = issues.get(k)
     return bool(i) and (i['cat'].strip().lower() == 'done' or DONE_RE.fullmatch(i['status'].strip()))
+
+def read_fill_order_line(path):
+    if not path:
+        return ''
+    try:
+        lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except OSError:
+        return ''
+    in_state = False
+    for line in lines:
+        if line.startswith('## '):
+            in_state = line.strip() == '## Live state'
+        m = re.match(r'^\s*(?:[-*]\s+)?(?:\*\*)?fill-order:(?:\*\*)?\s*(\S+)', line) if in_state else None
+        if m:
+            return m.group(1)
+    return ''
+
+fo_path = os.environ.get('ND_FILL_ORDER', '') or read_fill_order_line(os.environ.get('ND_DOC', ''))
+fo, fo_rank, fo_parked = None, {}, {}
+if fo_path:
+    fo_spec = importlib.util.spec_from_file_location('fill_order', os.path.join(repo, 'scripts', 'handover', 'chief-kit', 'fill_order.py'))
+    fill_order = importlib.util.module_from_spec(fo_spec)
+    fo_spec.loader.exec_module(fill_order)
+    fo = fill_order.load(fo_path, done_key)
+    fo_rank, fo_parked = fo.rank, fo.parked
+parked_why = {}
+
+def fo_record(i):
+    return i['key'] in fo_rank and i['key'] not in fo_parked
+
+def fo_reason(key):
+    bucket, wake = fo_parked[key]
+    return 'held by fill-order r%d: bucket %s (%s)' % (fo.rev, bucket, wake)
+
+def fill_order_header():
+    # the last line of a normal listing, never of the stale pass: no positional reader sees it
+    if fo is None or gh_stale:
+        return
+    if fo.state == 'absent':
+        print('# fill-order absent %s' % fo_path)
+    elif fo.state == 'unreadable':
+        print('# fill-order unreadable %s %s' % (fo_path, fo.warn))
+    else:
+        print('# fill-order %sr%d %s overlay=%s%s' % ('stale ' if fo.state == 'stale' else '', fo.rev, fo_path, fo.overlay['kind'] if fo.overlay else 'none',
+                                                   (' ' + fo.warn) if fo.state == 'stale' else ''))
 # a live read carries only the status name, so its Done-category names are listed here
 jira_cmd = os.environ.get('NEXT_DISPATCH_JIRA_CMD')
 live_on = not gh_stale and (bool(jira_cmd) or (os.environ.get('ND_CLASSIFY') == '1' and not os.environ.get('NEXT_DISPATCH_CLASSIFY_CMD')))
@@ -2173,7 +2235,7 @@ def prose_deps(i):
 
 def why_ticket(i):
     key = i['key']
-    order = ('drop', 'held-label', 'held-by-person', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-scope', 'no-proof', 'core-no-spec')
+    order = ('drop', 'held-label', 'held-by-person', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-scope', 'no-proof', 'core-no-spec', 'fill-order-parked')
     gates = {tag: [] for tag in order}
     role = role_of(i)
     if status_unreadable and role in ('To Do', 'RESUME') and not (role == 'To Do' and merged_on_main(key)):
@@ -2226,6 +2288,8 @@ def why_ticket(i):
                 gates['core-no-spec'].append(core_problem[key])
             elif key in design:
                 gates['core-no-spec'].append(design[key])
+    if role is not None and key in fo_parked:
+        gates['fill-order-parked'].append(fo_reason(key))
     lines = ['# scope %s %s: %s reads=%s' % (key, i['src'], ','.join(i['files']) or '-', ','.join(i['reads']) or '-')]
     for tag in order:
         if gates[tag]:
@@ -2694,6 +2758,10 @@ for i in () if gh_stale else issues.values():
         continue
     if pr_unknown or owners_unknown:
         continue
+    if i['key'] in fo_parked:  # the operator's record holds it and no running work owns it: gated, never a row
+        parked_why[i['key']] = fo_reason(i['key'])
+        pool_named.append((i, ('pool-gated', parked_why[i['key']])))
+        continue
     if i['merged']:  # nothing to dispatch: the ticket only needs closing
         resume.append(i)
         continue
@@ -2720,7 +2788,11 @@ for i in () if gh_stale else issues.values():
         scope_questions.append(i['key'])
         continue
     resume.append(i)
-resume.sort(key=ranked if pool_only else rank)
+
+def rrank(i):  # plain listings: the record's RESUME rows first, in record order, then the rest by rank
+    return (0, fo_rank[i['key']]) if fo_record(i) else (1, rank(i))
+
+resume.sort(key=ranked if pool_only else rrank)
 
 def stackable_on(i):
     if pr_unknown or owners_unknown:
@@ -2742,6 +2814,10 @@ for i in cands:
         continue
     if i['key'] in worker_keys or i['key'] in pr_keys:  # a live worker or an open PR already owns the ticket
         drop(i, 'owned by ' + owner.get(i['key'], 'a live worker'))
+        continue
+    if i['key'] in fo_parked:  # after the owner check, as in the resume loop, and before the design, no-scope, stackable and proof branches
+        parked_why[i['key']] = fo_reason(i['key'])
+        drop(i, parked_why[i['key']])
         continue
     if gh_stale and i['key'] in stale_withheld:
         drop(i, 'unconfirmed merge (pre-merge row, GitHub unread)')
@@ -2846,7 +2922,7 @@ for k, pr, who, due in owed_rows:
     print('OWED %s: %s owes %s by %s%s' % (k, source, who, due, (' proof-staging=' + ','.join(x[0] for x in named)) if named else ''))
     if named and os.environ.get('ND_WHY') == '1':
         staging_why(issues[k])
-for i, (cls_name, detail) in sorted(pool_named, key=lambda t: (ranked if pool_only else rank)(t[0])):
+for i, (cls_name, detail) in sorted(pool_named, key=lambda t: (ranked if pool_only else rrank)(t[0])):
     print('# %s %s %s' % (cls_name, i['key'], detail))
 if delivered_calls[1]:
     print('# note delivered check capped at %d rows' % DELIVERED_CAP)
@@ -2864,6 +2940,10 @@ if stacked and first_ver and not (pr_unknown or owners_unknown):
     families = {}
     for i in sorted(issues.values(), key=lambda i: int(i['key'].split('-')[1])):
         if not family_candidate(i) or i['key'] in worker_keys or i['key'] in pr_keys:
+            continue
+        if i['key'] in fo_parked:
+            parked_why[i['key']] = fo_reason(i['key'])
+            drop(i, parked_why[i['key']])
             continue
         if any(blocker_state(b) for b in i['blocked_by']):
             continue
@@ -3015,6 +3095,8 @@ def drop_summary():
             k = i['key']
             if k in lane_of:
                 d = 'listed ' + lane_of[k]
+            elif k in parked_why:
+                d = parked_why[k]
             elif k in proof_cut:
                 d = 'proof-cut past the proof budget %d' % proof_cut[k]
             elif k in dropped:
@@ -3198,10 +3280,18 @@ def emit_free(rows):
             break
 
 if pool_only:
+    rec_resume, rec_free = [i for i in resume if fo_record(i)], [i for i in free if fo_record(i)]
+    resume, free = [i for i in resume if not fo_record(i)], [i for i in free if not fo_record(i)]
     if resume_only:
+        emit_resume(rec_resume)
         for t in (1, 2, 3, 4):
             emit_resume([i for i in resume if tier_of(i) == t])
     else:
+        skipped = emit_resume(rec_resume, half_up(top - n))
+        held_back[:] = skipped
+        emit_free(rec_free)
+        emit_resume(skipped)
+        held_back[:] = []
         first_fresh_band = min((band(i) for i in free), default=0)
         for b in (0, 1, 2):
             for t in (1, 2, 3, 4):
@@ -3230,11 +3320,13 @@ if pool_only:
     if not resume_only:
         drop_summary()
     stale_tail()
+    fill_order_header()
     sys.exit(0)
 if resume_only:
     emit_resume(resume)
     flush_rows()
     warn_missing()
+    fill_order_header()
     sys.exit(0)
 skipped = emit_resume(resume, half_up(top))
 held_back[:] = skipped
@@ -3251,6 +3343,7 @@ drop_summary()
 if os.environ.get('ND_DISPO') == '1':
     print_intake(intake_keys())
 stale_tail()
+fill_order_header()
 PY
 }
 nd_stale() {
@@ -3293,7 +3386,7 @@ if [ -n "$why_ticket" ]; then
     if ! awk -v key="$why_ticket" -v rc="$nd_rc" '
         /^#/ { next }
         $0 == "READY " key { ready++; next }
-        index($0, "GATE " key " ") == 1 && $0 ~ /^GATE [A-Z]+-[0-9]+ (drop|held-label|held-by-person|open-blocker|blocker-no-version|stale-hold|prose-dependency|no-scope|no-proof|core-no-spec): [^ \t][^\t]*$/ { gate++; next }
+        index($0, "GATE " key " ") == 1 && $0 ~ /^GATE [A-Z]+-[0-9]+ (drop|held-label|held-by-person|open-blocker|blocker-no-version|stale-hold|prose-dependency|no-scope|no-proof|core-no-spec|fill-order-parked): [^ \t][^\t]*$/ { gate++; next }
         index($0, "UNKNOWN " key ": ") == 1 && $0 ~ /^UNKNOWN [A-Z]+-[0-9]+: [^ \t].*$/ { unknown++; next }
         { bad++ }
         END { exit !(!bad && ((rc == 0 && ready == 1 && !gate && !unknown) || (rc == 1 && gate && !ready && !unknown) || (rc == 3 && unknown == 1 && !ready && !gate))) }
