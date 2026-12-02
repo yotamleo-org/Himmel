@@ -1122,6 +1122,23 @@ has "$TMP/out-G6-uncomputable-holds" '^HOLD: .*cut-date-unknown' "G6 the hold na
 g_case unknown auto "$(av abc123 codex ok)"
 rg G6b-lineage-not-ready-holds 1
 has "$TMP/out-G6b-lineage-not-ready-holds" '^HOLD: .*impl-family-unknown source=t3:fixture' "G6b the hold names the D3 reason"
+g_find() { printf '{"kind":"finding","head":"abc123","model":"%s","finding_id":"%s-1","severity":"imp","verdict":""}' "$1" "$1"; }
+g_case google gemini-4-neon "$(g_un codex quota-5h)" "$(g_ok std-a claude-haiku-5-5)" "$(g_find std-a)"
+rg G7-accepted-standby-open-finding-holds 1
+has "$TMP/out-G7-accepted-standby-open-finding-holds" '^HOLD: std-a has open finding.*std-a-1' "G7 the standby's open finding holds"
+hasnt "$TMP/out-G7-accepted-standby-open-finding-holds" 'no cross-family reviewer passed' "G7 an accepted answer is not reported as no cross-family reviewer"
+g_case google gemini-4-neon "$(g_ok codex gpt-6.2-sol)" "$(g_find codex)"
+rg G8-accepted-codex-open-finding-holds 1
+has "$TMP/out-G8-accepted-codex-open-finding-holds" '^HOLD: codex has open finding.*codex-1' "G8 codex's open finding holds"
+hasnt "$TMP/out-G8-accepted-codex-open-finding-holds" 'no cross-family reviewer passed' "G8 an accepted answer is not reported as no cross-family reviewer"
+mkdir -p "$TMP/g9/lib" "$TMP/g9/cr" "$TMP/g9/guardrails"
+cp "$SCRIPT_DIR"/*.sh "$SCRIPT_DIR"/*.cjs "$TMP/g9/lib/"
+cp "$SCRIPT_DIR/../cr/critics.json" "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$TMP/g9/cr/"
+rm -f "$TMP/g9/lib/load-dotenv.sh"
+g9_rc=0
+( . "$TMP/g9/lib/review-merge-gate.sh" && GH_STUB_LOG="$TMP/calls-G9.log" cr_reviewer_gate 42 abc123 o/r ) >"$TMP/out-G9" 2>"$TMP/err-G9" || g9_rc=$?
+if [ "$g9_rc" = 1 ]; then pass=$((pass+1)); echo "ok   G9-policy-reader-missing-holds"; else fail=$((fail+1)); echo "FAIL G9-policy-reader-missing-holds (rc=$g9_rc want=1)"; fi
+has "$TMP/out-G9" '^HOLD: .*load_policy cannot be loaded' "G9 the hold names the missing policy reader"
 rm -f "$HOME/.himmel/config.json"
 g_case google gemini-4-neon "$(g_un codex quota-5h)" "$(g_ok std-a claude-haiku-5-5)"
 rg G-key-unset-legacy-holds 1

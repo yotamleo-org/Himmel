@@ -371,6 +371,8 @@ case "$(cat "$stderr_file")" in *"all critics failed"*) echo "FAIL: F2 exit 9 mu
 rm -f "$RTK_MARKER"
 ( cd "$repo" && RTK_MARKER="$RTK_MARKER" STUB_RC=9 PATH="$tmp/rtk-stub:$SAFE_PATH" bash "$SUT" --head "$head_feat" --branch feat ) \
     >"$stdout_file" 2>"$stderr_file"
+check "$?" "0" "F2 the rtk-on-PATH run reaches the exit-9 branch and degrades"
+contains "$(cat "$stderr_file")" "docs-audit critic panel found no cross-family critic (exit 9" "F2 the rtk-on-PATH run names exit 9"
 [ ! -e "$RTK_MARKER" ] || { echo "FAIL: F2 rc=9 must not retry through rtk"; fail=1; }
 
 # 8. Stubbed panel exit 0: findings land on stdout ONLY, panel-availability

@@ -321,6 +321,7 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
         else { state = "not-selected"; detail = String(rows[0].reason); }
     }
     out.push([slug, state, detail.replace(/[\t\n]/g, " ")].join("\t"));
+    if (FAM && SLOT.includes(slug) && passRows.length) out.push("@accepted\t" + slug);
 }
 for (const o of recs) {
     if (o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source))
@@ -469,7 +470,7 @@ _crg_family() {
     case "$rc" in
         0) ;;
         4) _CRG_FAM_HOLD="CR_IMPL_FAMILY_SINCE cannot be read (~/.himmel/config.json or .env unreadable)"; return 0 ;;
-        *) return 0 ;;
+        *) _CRG_FAM_HOLD="CR_IMPL_FAMILY_SINCE cannot be read (load-dotenv.sh or its load_policy cannot be loaded)"; return 0 ;;
     esac
     [ -n "$key" ] || return 0
     node=$(_ccfg_node) || { _CRG_FAM_HOLD="node not found, so the review-family mode cannot be read"; return 0; }
@@ -544,9 +545,12 @@ _crg_eval() {
         fi
     fi
     [ "$cr_row" -eq 1 ] && { cr_app_configured "$PWD" || armed=0; }
+    local fam_rows="$rows"
     if [ -n "${_CRG_FAM:-}" ] && [ -z "$crit_deg" ]; then
-        for slug in $_CRG_FAM_SLOT; do
-            [ "$(printf '%s\n' "$states" | awk -F'\t' -v s="$slug" '$1 == s { print $2; exit }')" = pass ] && fam_pass=1
+        printf '%s\n' "$states" | awk -F'\t' '$1 == "@accepted" { f = 1 } END { exit !f }' && fam_pass=1
+        for slug in $stby; do
+            printf '%s\n' "$states" | awk -F'\t' -v s="$slug" '$1 == "@accepted" && $2 == s { f = 1 } END { exit !f }' || continue
+            fam_rows="$fam_rows"$'\n'"$slug"$'\t'hard$'\t'false$'\t'standby
         done
         [ "$fam_pass" = 1 ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
     fi
@@ -609,12 +613,7 @@ _crg_eval() {
         fi
         case "$state" in absent|not-selected|failed-over) ;; *) [ "$mode" = hard ] && hard_left=1 ;; esac
         table="$table$slug"$'\t'"$mode"$'\t'"$prov"$'\t'"$state"$'\t'"$detail"$'\n'
-    done <<<"$rows"
-    for slug in $stby; do
-        [ "$(printf '%s\n' "$states" | awk -F'\t' -v s="$slug" '$1 == s { print $2; exit }')" = pass ] || continue
-        table="$table$slug"$'\t'hard$'\t'standby$'\t'pass$'\t'$'\n'
-        hard_left=1
-    done
+    done <<<"$fam_rows"
     [ -n "$crit_deg" ] && deg="critic ledger: $crit_deg"
 
     if [ "$hard_left" -eq 0 ] && [ -z "$fam_hold" ]; then

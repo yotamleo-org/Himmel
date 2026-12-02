@@ -2999,6 +2999,7 @@ fm_run p7 CRITICS_JSON="$fm/reg-p7.json" FM_BEHAV=codex@gpt-6.2-sol=exhaust
 check "P7: exit 0" "$fm_rc" "0"
 check "P7: codex, its fallback, then std-a" "$(awk '{print $1}' "$fm/cap-p7" | tr '\n' ' ')" "codex codex std-a "
 check "P7: codex's row is not-accepted, so it is never sticky" "$(fm_avail | grep -c '^codex|unavailable|not-accepted|')" "1"
+check "P7: a not-accepted answer holds no header slot" "$(grep -cF '(1/1 critics responded)' "$fm/out-p7")" "1"
 
 fm_policy; fm_repo; fm_stamp gemini-4-neon
 fm_run p8 CRITICS_JSON="$fm/reg-p8.json" FM_BEHAV=codex=quota

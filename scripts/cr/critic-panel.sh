@@ -2174,6 +2174,8 @@ if [ "$_FM" = 1 ]; then
             grep -vF -- "$_fm_row" "$_fm_spool" > "$_fm_spool.tmp" 2>/dev/null
             mv -f "$_fm_spool.tmp" "$_fm_spool"
             _queue_avail "$slug" unavailable "" not-accepted "$_fm_detail"
+            responded=$((responded - 1))
+            _fm_total=$((_fm_total - 1))
             continue
         fi
         if [ "$(_avail_reason_class "$_fm_reason")" = transient ]; then
