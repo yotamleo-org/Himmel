@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# scripts/setup/test-remove-user-scope-wide-rules.sh - fixture-HOME suite for
-# scripts/setup/remove-user-scope-wide-rules.sh (decision 1912).
-# Never touches the live home: HOME, HANDOVER_DIR and HIMMEL_TMP_ROOT all point into a fixture.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
