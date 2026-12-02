@@ -8,8 +8,8 @@
 #   plan  --root R --out O --max-files N --plan P   diff corpus vs manifest
 #   seed  --root R --out O                          stamp current hashes only
 #   merge --out O --scratch S --plan P --runtime-s T --tokens-in I --tokens-out J
-#   unrestore --out O              before an AST rebuild: set aside the nodes stamped `_restored`,
-#                                  with their edges; restore puts them back
+#   unrestore --out O              before an AST rebuild: set aside the nodes stamped `_restored`
+#                                  and the semantic reference stubs, with their edges; restore puts them back
 #   restore --out O --before B [--root R] [--rebuilt]  put back the semantic items an AST rebuild
 #                                  (ast-update.sh) dropped from B's snapshot, stamping each node
 #                                  `_restored`; with --root, not those of files R no longer tracks,
@@ -419,15 +419,21 @@ def cmd_untracked(a):
 
 
 def cmd_unrestore(a):
-    """Set aside the semantic nodes restore put back, which it stamps `_restored`.
+    """Set aside the semantic nodes restore put back, which it stamps `_restored`, and the
+    semantic reference stubs (`metadata.graphify_reference_stub`).
 
-    Left in, graphify drops them again and its shrink guard refuses an incremental run.
+    Left in, graphify drops a restored node again and its shrink guard refuses an incremental
+    run; a stub whose id the AST pass also mints loses its metadata to the AST twin and its
+    provenance guard refuses the write. restore puts back each one the rebuild did not mint.
     """
     graph_path = os.path.join(a.out, "graph.json")
     g = load_json(graph_path)
     ekey = "edges" if "edges" in g and "links" not in g else "links"
-    gone = {n.get("id") for n in g.get("nodes", [])
-            if n.get("_origin") == "semantic" and n.get("_restored")}
+    semantic = [n for n in g.get("nodes", []) if n.get("_origin") == "semantic"]
+    restored = {n.get("id") for n in semantic if n.get("_restored")}
+    stubs = {n.get("id") for n in semantic
+             if isinstance(n.get("metadata"), dict) and n["metadata"].get("graphify_reference_stub")} - restored
+    gone = restored | stubs
     if not gone:
         return
     g["nodes"] = [n for n in g["nodes"] if n.get("id") not in gone]
@@ -437,7 +443,8 @@ def cmd_unrestore(a):
         g["hyperedges"] = [h for h in g["hyperedges"]
                            if not (h.get("_origin") == "semantic" and set(h.get("nodes", [])) & gone)]
     write_json_atomic(graph_path, g)
-    print("semantic-merge: set aside %d restored semantic node(s) for the rebuild" % len(gone), file=sys.stderr)
+    print("semantic-merge: set aside %d restored semantic node(s) and %d reference stub(s) for the rebuild"
+          % (len(restored), len(stubs)), file=sys.stderr)
 
 
 def cmd_restore(a):

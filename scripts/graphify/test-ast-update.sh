@@ -905,5 +905,47 @@ out30=$( PATH="$BIN26:$PATH" bash "$SCRIPT" "$CORPUS30" 2>&1 ); rc30=$?
 [ "$rc30a" -eq 0 ] && [ "$rc30" -eq 0 ] && grep -qF "set aside 1 restored semantic node(s)" <<<"$out30" && grep -qF '"s_dropped"' "$OUT30/graph.json" \
   && pass "T30 the dropped node is back, stamped, and the next run is not refused" || fail "T30 (rc=$rc30a/$rc30): $out30"
 
+echo "T31: a semantic reference stub whose id the AST pass also mints is set aside, so graphify's provenance guard does not refuse"
+CORPUS31="$WS/c31"; OUT31="$CORPUS31/graphify-out"; BIN31="$WS/bin31"; mkdir -p "$OUT31" "$BIN31"
+touch "$CORPUS31/a.sh" "$CORPUS31/doc.md"
+printf '%s\n' "$(date -u +%s)" > "$OUT31/.ast-forced-at"
+cat > "$OUT31/graph.json" <<'JSON'
+{"nodes":[
+ {"id":"a1","_origin":"ast","source_file":"a.sh","community":0},
+ {"id":"docs_setup_codex_hooks","label":".codex/hooks.json","_origin":"semantic","source_file":"doc.md","metadata":{"graphify_reference_stub":true}},
+ {"id":"ref_other","label":"other.json","_origin":"semantic","source_file":"doc.md","metadata":{"graphify_reference_stub":true}},
+ {"id":"s_kept","_origin":"semantic","source_file":"doc.md","community":0,"metadata":{"note":"real"}}],
+ "links":[{"source":"a1","target":"docs_setup_codex_hooks","_origin":"semantic","relation":"references"}],
+ "hyperedges":[]}
+JSON
+cat > "$BIN31/graphify" <<'STUB'
+#!/usr/bin/env bash
+python3 - "$2" <<'PY'
+import json, os, sys
+p = os.path.join(sys.argv[1], "graphify-out", "graph.json")
+g = json.load(open(p))
+fresh = {"id": "docs_setup_codex_hooks", "label": ".codex/hooks.json", "_origin": "ast", "source_file": ".codex/hooks.json", "community": 0}
+new = [n for n in g["nodes"] if n["id"] != fresh["id"]] + [fresh]
+by_id = {n["id"]: n for n in new}
+stripped = [o["id"] for o in g["nodes"] if o.get("_origin") == "semantic" and o.get("metadata")
+            and not by_id.get(o["id"], {"metadata": 1}).get("metadata")]
+if stripped:
+    print("[graphify] WARNING: Refusing to overwrite — saved semantic provenance field(s) stripped from %d node(s): %s." % (len(stripped), ", ".join(stripped)), file=sys.stderr)
+    sys.exit(1)
+g["nodes"] = new
+json.dump(g, open(p, "w"))
+PY
+STUB
+chmod +x "$BIN31/graphify"
+out31=$( PATH="$BIN31:$PATH" bash "$SCRIPT" "$CORPUS31" 2>&1 ); rc31=$?
+nodes31=$(python3 -c 'import json,sys;g=json.load(open(sys.argv[1]));print(" ".join("%s:%s:%s" % (n["id"], n.get("_origin"), "stamped" if n.get("_restored") else "plain") for n in sorted(g["nodes"], key=lambda n: n["id"])), len(g["links"]))' "$OUT31/graph.json")
+[ "$rc31" -eq 0 ] && ! grep -q "provenance field" <<<"$out31" \
+  && pass "T31 the run exits 0 and graphify does not refuse" || fail "T31 (rc=$rc31): $out31"
+[ "$nodes31" = "a1:ast:plain docs_setup_codex_hooks:ast:plain ref_other:semantic:stamped s_kept:semantic:plain 1" ] \
+  && pass "T31 the AST twin stands with the stub's edge, the other stub comes back stamped, the plain semantic node is untouched" \
+  || fail "T31 graph: $nodes31"
+grep -qF "set aside 0 restored semantic node(s) and 2 reference stub(s)" <<<"$out31" \
+  && pass "T31 both reference stubs, and only they, are set aside" || fail "T31 set-aside: $out31"
+
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"
