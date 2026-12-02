@@ -360,6 +360,19 @@ rc=$(run_sut --head "$head_feat" --branch feat)
 contains "$(cat "$stderr_file")" "docs-audit cross-model critic unavailable (exit 2: usage error: usage: critic-panel.sh [--worktree <path>])" "T7c stderr names the usage cause"
 case "$(cat "$stderr_file")" in *"mktemp"*) echo "FAIL: T7c usage-error exit 2 must not claim mktemp"; fail=1 ;; esac
 
+set_policy 1
+unset CR_PROFILE 2>/dev/null || true
+export STUB_RC=9 STUB_OUT="should-be-discarded" STUB_ERR="panel-availability: codex unavailable (not started) reason=same-family-skipped"
+rc=$(run_sut --head "$head_feat" --branch feat)
+check "$rc" "0" "F2 rc (degrade, not abort)"
+check "$(cat "$stdout_file")" "" "F2 stdout (findings discarded)"
+contains "$(cat "$stderr_file")" "docs-audit critic panel found no cross-family critic (exit 9" "F2 stderr names exit 9"
+case "$(cat "$stderr_file")" in *"all critics failed"*) echo "FAIL: F2 exit 9 must not read as all critics failed"; fail=1 ;; esac
+rm -f "$RTK_MARKER"
+( cd "$repo" && RTK_MARKER="$RTK_MARKER" STUB_RC=9 PATH="$tmp/rtk-stub:$SAFE_PATH" bash "$SUT" --head "$head_feat" --branch feat ) \
+    >"$stdout_file" 2>"$stderr_file"
+[ ! -e "$RTK_MARKER" ] || { echo "FAIL: F2 rc=9 must not retry through rtk"; fail=1; }
+
 # 8. Stubbed panel exit 0: findings land on stdout ONLY, panel-availability
 # lands on stderr ONLY - the two streams never merge.
 set_policy 1
