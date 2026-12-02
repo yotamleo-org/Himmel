@@ -867,10 +867,11 @@ function readAllStdin() {
 // child exits before draining it (a guard that returns on its first line, or
 // the write racing the child's exit under load — 2d687f9c, main red
 // 2026-09-12). The child still ran to completion, so its own status/stdout/
-// stderr are the real verdict; only a numeric status proves it actually
-// exited — EPIPE with a null status stays fail-closed like any other error.
+// stderr are the real verdict; only a numeric status or the signal that ended
+// it proves it actually exited — EPIPE with neither stays fail-closed.
 function isRecoverableEpipe(result) {
-  return Boolean(result.error) && result.error.code === 'EPIPE' && typeof result.status === 'number';
+  if (!result.error || result.error.code !== 'EPIPE') return false;
+  return typeof result.status === 'number' || typeof result.signal === 'string';
 }
 
 // Which prior chain member actually ate the SHARED chain budget,
