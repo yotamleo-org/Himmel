@@ -237,6 +237,15 @@ check "T15 an unwritable lease dir: take exits 1" 1 "$rc"
 if [ "$(printf '%s\n' "$err" | grep -c .)" = 1 ] && [ "${err#vm-lease: }" != "$err" ]; then pass "T15 one vm-lease: stderr line"; else fail_case "T15 stderr: $err"; fi
 chmod 755 "$H/.himmel"
 
+new_case; vm_up "$GUI" 90; holder_proc; take_as "$HOLDER_PID" "$GUI"; chmod 555 "$LD/$GUI"
+holder_proc; err=$(CP="$HOLDER_PID" lease take "$GUI" 2>&1 >/dev/null); rc=$?
+check "T15 a holder write that fails under the lock: take exits 1" 1 "$rc"
+case "$err" in *"cannot write $LD/$GUI/h-$HOLDER_PID"*) pass "T15 a failure under the lock still prints its vm-lease: line" ;; *) fail_case "T15 stderr under the lock: '$err'" ;; esac
+chmod 755 "$LD/$GUI"
+
+new_case; vm_up "$GUI" 90; holder_proc; take_as "$HOLDER_PID" "$GUI"; printf 'pid=1\n' >"$LD/$GUI/boot"
+check "T15 a boot file with no identity: unknown, never orphan" "$GUI unknown holder" "$(lease status 2>&1)"
+
 new_case; vm_up "$GUI" 90
 out=$(VBP="$W/no-such-vboxmanage" lease status 2>&1); rc=$?
 check "T16 no VBoxManage: status exits 5" 5 "$rc"

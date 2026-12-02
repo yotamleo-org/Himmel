@@ -2668,8 +2668,8 @@ check_c124_vm_orphan() {
         esac
     done <<<"$out"
     if [ -n "$bad" ]; then
-        emit WARN C124-vm-orphan "test VM(s) running with no live owner: $bad" \
-            "hold it with \`bash $REPO_ROOT/scripts/vm/vm-lease.sh take <vm> --operator --ttl <min>\`, or stop it"
+        emit WARN C124-vm-orphan "test VM(s) running with no confirmed owner (an orphan, or an owner that could not be read): $bad" \
+            "read an unknown one with \`bash $REPO_ROOT/scripts/vm/vm-lease.sh status\`; hold an orphan with \`bash $REPO_ROOT/scripts/vm/vm-lease.sh take <vm> --operator --ttl <min>\`, or stop it"
     elif [ -n "$owned" ]; then
         emit OK C124-vm-orphan "every running test VM has an owner: $owned"
     else

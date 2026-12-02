@@ -574,8 +574,10 @@ with no holder reads `booting`, not orphan.
 
 ```bash
 bash scripts/vm/vm-lease.sh take <vm> --operator --ttl <minutes>   # 1 to 10080
-bash scripts/vm/vm-lease.sh drop <vm>                              # let it go
 ```
+
+The hold ends at its TTL. `drop` removes only the calling session's own holder, never
+an operator hold: to end one early, take it again with `--ttl 1`.
 
 **Reading it.** `bash scripts/vm/vm-lease.sh status` prints one line per running VM
 and changes nothing:

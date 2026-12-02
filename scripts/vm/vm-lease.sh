@@ -171,14 +171,16 @@ kv() {
 isnum() { case "$1" in '' | *[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 
 lease_read() {
-    local dir="$LEASES/$1" f kind pid ident name renewed expires now rc
+    local dir="$LEASES/$1" f kind pid ident name renewed expires now rc bid
     local any_live=0 newest_live=-1 any_dead=0 any_bad=0 any_expired=0 newest_renew=-1 latest_exp=-1
     L_STATE=none L_WHO="" L_AGE_FROM=""
     now=$(date +%s)
     [ -d "$dir" ] || return 0
     if [ -e "$dir/boot" ]; then
         [ -r "$dir/boot" ] || { L_STATE=unknown; return 0; }
-        [ "$(kv "$dir/boot" identity)" = "$2" ] || return 0
+        bid="$(kv "$dir/boot" identity)"
+        [ -n "$bid" ] || { L_STATE=unknown; return 0; }
+        [ "$bid" = "$2" ] || return 0
     else
         return 0
     fi
@@ -335,7 +337,7 @@ write_kv() {
 }
 
 lock_dir() {
-    exec 9>>"$1/.lock" 2>/dev/null || return 1
+    { exec 9>>"$1/.lock"; } 2>/dev/null || return 1
     # prim-ok: a bounded wait (-w) on a fd the caller keeps for its whole update; with_lock scopes a lock to one command and has no deadline
     flock -w "$READ_BOUND" 9 2>/dev/null
 }
@@ -367,7 +369,7 @@ cmd_take() {
     dir="$LEASES/$vm"
     if ! mkdir -p "$dir" 2>/dev/null || ! lock_dir "$dir"; then say "take $vm: cannot write $dir"; return 1; fi
     if [ "$(kv "$dir/boot" identity)" != "$BOOT_ID" ]; then
-        rm -f "$dir/boot" "$dir"/h-* 2>/dev/null
+        rm -f "$dir/boot" "$dir"/h-* 2>/dev/null || { say "take $vm: cannot clear the previous boot's holders"; return 1; }
         write_kv "$dir/boot" "pid=$BOOT_PID" "identity=$BOOT_ID" || { say "take $vm: cannot write $dir/boot"; return 1; }
     fi
     now=$(date +%s)
@@ -432,7 +434,7 @@ cache_write() {
 cmd_tick() {
     local why rc=0 i vms="" orph="" stamp keep f entry now
     mkdir -p "$LEASES" 2>/dev/null || { say "tick: cannot write $LEASES"; return 1; }
-    exec 8>>"$LEASES/.tick.lock" 2>/dev/null || { say "tick: cannot open the tick lock"; return 1; }
+    { exec 8>>"$LEASES/.tick.lock"; } 2>/dev/null || { say "tick: cannot open the tick lock"; return 1; }
     # prim-ok: a non-blocking try-lock (-n): a tick that finds another running does nothing; with_lock only blocks
     flock -n 8 || return 0
     if why="$(skip_reason)"; then cache_write skipped; printf '# skipped %s\n' "$why"; return 5; fi
