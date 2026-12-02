@@ -479,10 +479,11 @@ printf '%s\n%s\n' '{"skills":["synced"]}' '{"skills":["extra"]}' > "$T/stream-sc
 R1S_RC=0
 PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_APPROVED_SCOPE="$T/stream-scope.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>&1 || R1S_RC=$?
 expect_eq "R1-13 multi-object JSON stream in approved scope refused rc 2" "$R1S_RC" 2
-printf '%s\n' '{"skills":["synced"],"agentsOnlySkills":false}' > "$T/false-scope.json"
+printf '%s\n' '{"skills":["synced"],"agentsOnlySkills":false}' > "$T/false-scope.json" || exit 1
 R1F_RC=0
-PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_APPROVED_SCOPE="$T/false-scope.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>&1 || R1F_RC=$?
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_APPROVED_SCOPE="$T/false-scope.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r1f.err" || R1F_RC=$?
 expect_eq "R1-13 agentsOnlySkills false (not an array) refused rc 2" "$R1F_RC" 2
+expect_has "R1-13 agentsOnlySkills false is refused as a malformed scope file" "malformed approved user scope file" "$(cat "$T/r1f.err")"
 
 fresh_sandbox
 printf 'SPARE=99999999999999999999\n' > "$T/huge-manifest.sh"

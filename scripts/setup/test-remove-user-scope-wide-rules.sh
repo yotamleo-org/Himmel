@@ -194,21 +194,21 @@ run
 check "I4 a symlinked settings file exits 2" "$RC" 2
 check "I4 a symlinked settings file changes nothing" "$(snapshot)" "$before"
 check "I4 the symlink is kept" "$(readlink "$H/.claude-openrouter/settings.json")" "$T/linked-settings.json"
-rm -f "$H/.claude-openrouter/settings.json"
-cp "$H/.agents/.skill-lock.json" "$T/lock-before.json"
-printf '{} {"skills":{"find-skills":{}}}' > "$H/.agents/.skill-lock.json"
+rm -f "$H/.claude-openrouter/settings.json" || exit 1
+cp "$H/.agents/.skill-lock.json" "$T/lock-before.json" || exit 1
+printf '{} {"skills":{"find-skills":{}}}' > "$H/.agents/.skill-lock.json" || exit 1
 before="$(snapshot)"
 run
 check "I4 a skill lock holding two JSON objects exits 2" "$RC" 2
 check "I4 a two-object skill lock changes nothing" "$(snapshot)" "$before"
-rm -f "$H/.agents/.skill-lock.json"
-ln -s "$T/lock-before.json" "$H/.agents/.skill-lock.json"
+rm -f "$H/.agents/.skill-lock.json" || exit 1
+ln -s "$T/lock-before.json" "$H/.agents/.skill-lock.json" || exit 1
 before="$(snapshot)"
 run
 check "I4 a symlinked skill lock exits 2" "$RC" 2
 check "I4 a symlinked skill lock changes nothing" "$(snapshot)" "$before"
-rm -f "$H/.agents/.skill-lock.json"
-cp "$T/lock-before.json" "$H/.agents/.skill-lock.json"
+rm -f "$H/.agents/.skill-lock.json" || exit 1
+cp "$T/lock-before.json" "$H/.agents/.skill-lock.json" || exit 1
 check "I4 no backup dir is made" "$(backups)" 0
 rm -rf "$H/.claude-openrouter"
 run
