@@ -876,7 +876,7 @@ if [ "$have_model" -eq 1 ]; then
             *-codex) echo "dispatch-codex-exec.sh: WARN codex-variant model '$model_value' may return 400 on ChatGPT auth" >&2 ;;
         esac
     done
-    EFFECTIVE_MODEL="caller-named"
+    EFFECTIVE_MODEL="$model_value"
 else
     EFFECTIVE_MODEL="$FALLBACK_MODEL"
     if [ -r "$CRITICS_FILE" ]; then
