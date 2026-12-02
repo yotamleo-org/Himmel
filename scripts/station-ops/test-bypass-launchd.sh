@@ -116,7 +116,7 @@ launch_env_after_go() {
     wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
 }
 tier_problems() {
-    local tiers="$REPO_ROOT/$TIER_REL" reg ovr names n t s w extra out=""
+    local tiers="$REPO_ROOT/$TIER_REL" reg ovr names n t s w extra seams out=""
     [ -f "$tiers" ] || { echo "no tier file"; return; }
     reg=$(jq -r '.flags[].name' "$REPO_ROOT/$REG_REL" | sort)
     ovr=$(sed -n '/^HIMMEL_OVERRIDE_ENV_OK_VARS="/,/"$/p;/^HIMMEL_OVERRIDE_ENV_MARKERS="/,/"$/p' "$REPO_ROOT/scripts/lib/override-env.sh" \
@@ -135,10 +135,12 @@ tier_problems() {
                case "$t" in grant|decision) out+=" $n: a $t row needs source registry or eval" ;; esac ;;
         esac
     done < <(grep -v '^#' "$tiers")
+    seams=$(jq -er '."scripts/lib/usage-preflight.sh".seam_env_vars[]' "$REPO_ROOT/scripts/chokepoints.json") && [ -n "$seams" ] \
+        || out+=" chokepoints.json: no seam list for scripts/lib/usage-preflight.sh"
     while IFS= read -r n; do
         t=$(awk -F'\t' -v n="$n" '$1 == n { print $2; exit }' "$tiers")
         case "$t" in grant|decision) out+=" $n: a seam of usage-preflight.sh is $t, not floor or none" ;; esac
-    done < <(jq -r '."scripts/lib/usage-preflight.sh".seam_env_vars[]' "$REPO_ROOT/scripts/chokepoints.json" | grep -xF -f <(printf '%s\n' "$reg"))
+    done < <(printf '%s\n' "$seams" | grep -xF -f <(printf '%s\n' "$reg"))
     printf '%s' "$out"
 }
 
