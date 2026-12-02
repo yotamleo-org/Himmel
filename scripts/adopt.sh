@@ -824,7 +824,7 @@ wire_luna_vault_path() {
   local dest="$1" settings
   if [[ "$SCOPE" == "project" ]]; then
     settings="$TARGET/.claude/settings.local.json"
-    echo "  env.LUNA_VAULT_PATH: not written at project scope (station-env copies it from himmel.conf)"
+    echo "  env.LUNA_VAULT_PATH: not written at project scope; station-env copies it from himmel.conf (to record this vault there: himmelctl config set luna.vaultPath $dest)"
     bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionend "$settings" "$HIMMEL_ROOT" "$DRY_RUN" \
       || echo "  WARNING: the SessionEnd hook was not wired into $settings; re-run adopt" >&2
     move_sessionend_to_local || echo "  WARNING: the SessionEnd hook was not moved to the local file; re-run adopt" >&2
@@ -1792,19 +1792,30 @@ station_env_step() {
     echo "DRY: copy the himmel.conf station keys into $local_f, then strip them from $shared"
     return 0
   fi
-  bash "$HIMMEL_ROOT/scripts/lib/station-env.sh" write "$local_f" || return 1
+  local except=()
+  if [[ "$HANDOVER_MODE" == "inline" ]] || { [[ -f "$TARGET/.env" ]] && grep -qE '^[[:space:]]*HANDOVER_DIR=' "$TARGET/.env"; }; then
+    except=(--except HANDOVER_DIR)
+  fi
+  bash "$HIMMEL_ROOT/scripts/lib/station-env.sh" write ${except[@]+"${except[@]}"} "$local_f" || return 1
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
   [[ -s "$shared" ]] || return 0
   for key in $(bash "$HIMMEL_ROOT/scripts/lib/station-env.sh" keys); do
-    val=$(jq -r --arg k "$key" 'if (.env | type) == "object" then .env[$k] // empty else empty end' "$shared" 2>/dev/null) || val=""
-    [[ -n "$val" ]] || continue
-    if ! jq -e --arg k "$key" '(.env | type) == "object" and (.env | has($k))' "$local_f" >/dev/null 2>&1; then
+    jq -e --arg k "$key" '(.env | type) == "object" and (.env | has($k))' "$shared" >/dev/null 2>&1 || continue
+    val=$(jq -r --arg k "$key" '.env[$k] // empty | strings' "$shared") || return 1
+    if [[ -n "$val" ]] && [[ " ${except[*]+${except[*]}} " != *" $key "* ]] \
+      && ! jq -e --arg k "$key" '(.env | type) == "object" and (.env | has($k))' "$local_f" >/dev/null 2>&1; then
       tmp=$(mktemp "$local_f.stationenv.XXXXXX") || return 1
-      [[ -f "$local_f" ]] && cp -p "$local_f" "$tmp"
+      if [[ -f "$local_f" ]]; then cp -p "$local_f" "$tmp" || { rm -f "$tmp"; return 1; }; fi
       base='{}'
       if [[ -s "$local_f" ]]; then base=$(jq -ce 'select(type == "object")' "$local_f") || { rm -f "$tmp"; return 1; }; fi
+      jq -n --argjson b "$base" --arg k "$key" --arg v "$val" '$b | .env[$k] = $v' > "$tmp" || { rm -f "$tmp"; return 1; }
+      if [[ "$( { [[ -s "$local_f" ]] && jq -cS . "$local_f"; } || echo '{}')" != "$(printf '%s' "$base" | jq -cS .)" ]]; then
+        rm -f "$tmp"
+        echo "  WARNING: $local_f changed while moving env.$key -- re-run adopt" >&2
+        return 1
+      fi
       # prim-ok: the temp is a cp -p copy of the target in the same directory, so the rename is atomic and keeps its mode
-      if ! { jq -n --argjson b "$base" --arg k "$key" --arg v "$val" '$b | .env[$k] = $v' > "$tmp" && mv "$tmp" "$local_f"; }; then
+      if ! mv "$tmp" "$local_f"; then
         rm -f "$tmp"
         return 1
       fi

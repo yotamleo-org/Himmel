@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Usage:
 #   station-env.sh keys                 the station key set, on one line
-#   station-env.sh write <local file>   set .env.<KEY> in <local file> to the value himmel.conf gives it
-#                                       (load_dotenv --no-env); a key himmel.conf leaves unset is not touched
+#   station-env.sh write [--except KEY]... <local file>
+#                                       set .env.<KEY> in <local file> to the value himmel.conf gives it
+#                                       (load_dotenv --no-env); a key himmel.conf leaves unset, or an
+#                                       --except key, is not touched
 #   station-env.sh check <local file>   exit 1 naming the first key whose copy differs from himmel.conf
 # The station keys live in himmel.conf; a project's gitignored local settings file carries a copy, so
 # a session there gets them without the user layer. An adopter's copy needs only `keys`.
@@ -18,6 +20,9 @@ conf_values() {
   [ -f "$lib" ] || die "no load-dotenv.sh beside $0"
   # shellcheck source=load-dotenv.sh
   . "$lib"
+  for k in "$(_himmel_config_dir)/himmel.conf.local" "$(_himmel_profile_conf)" "$(_himmel_config_dir)/himmel.conf"; do
+    [ -z "$k" ] || [ ! -e "$k" ] || [ -r "$k" ] || die "$k is unreadable -- the station keys cannot be read"
+  done
   # shellcheck disable=SC2086 # the key list is one word per key
   load_dotenv --no-env $STATION_ENV_KEYS
   local args=()
@@ -41,12 +46,19 @@ case "${1:-}" in
     [ "$#" -eq 1 ] || die "usage: keys"
     echo "$STATION_ENV_KEYS" ;;
   write)
-    [ "$#" -eq 2 ] || die "usage: write <local file>"
-    f="$2"
+    shift
     command -v jq >/dev/null 2>&1 || die "jq required"
+    except='[]'
+    while [ "${1:-}" = "--except" ]; do
+      [ "$#" -ge 2 ] || die "usage: write [--except KEY]... <local file>"
+      except=$(jq -nc --argjson e "$except" --arg k "$2" '$e + [$k]'); shift 2
+    done
+    [ "$#" -eq 1 ] || die "usage: write [--except KEY]... <local file>"
+    f="$1"
     [ ! -L "$f" ] && [ ! -d "$f" ] || die "$f is a symlink or a folder -- nothing written through it"
     [ ! -L "$(dirname "$f")" ] || die "$(dirname "$f") is a symlink -- nothing written through it"
     vals=$(conf_values) || exit 2
+    vals=$(jq -nc --argjson v "$vals" --argjson e "$except" '$v | with_entries(select(.key as $k | $e | index($k) | not))') || die "cannot read the --except keys"
     [ "$vals" != "{}" ] || exit 0
     cur=$(read_local "$f") || exit 2
     out=$(jq -n --argjson c "$cur" --argjson v "$vals" '$c | .env = ((.env // {}) + $v)') || die "cannot merge into $f"
@@ -54,6 +66,8 @@ case "${1:-}" in
     mkdir -p "$(dirname "$f")" || die "cannot create the folder of $f"
     tmp=$(mktemp "$f.stationenv.XXXXXX") || die "mktemp beside $f"
     if [ -f "$f" ]; then cp -p "$f" "$tmp" || { rm -f "$tmp"; die "cannot copy $f"; }; fi
+    now=$(read_local "$f") || { rm -f "$tmp"; exit 2; }
+    [ "$(printf '%s' "$now" | jq -cS .)" = "$(printf '%s' "$cur" | jq -cS .)" ] || { rm -f "$tmp"; die "$f changed while writing -- re-run"; }
     # prim-ok: the temp is a sibling of the target, so the rename is atomic
     if ! { printf '%s\n' "$out" > "$tmp" && mv "$tmp" "$f"; }; then
       rm -f "$tmp"
@@ -70,5 +84,5 @@ case "${1:-}" in
       || die "cannot read $2"
     [ -z "$bad" ] || { echo "$bad differs from himmel.conf: re-run adopt" >&2; exit 1; } ;;
   *)
-    die "usage: keys | write <local file> | check <local file>" ;;
+    die "usage: keys | write [--except KEY]... <local file> | check <local file>" ;;
 esac

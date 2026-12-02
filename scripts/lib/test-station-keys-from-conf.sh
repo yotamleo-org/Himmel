@@ -115,6 +115,17 @@ got=$(jq -c '.env' "$P2/.claude/settings.json")
 [ "$(jq -r .env.HANDOVER_DIR "$P2/.claude/settings.local.json")" = "$conf_hd" ] \
   && pass "re-adopt: the local file carries the conf HANDOVER_DIR" || fail "re-adopt: the local file carries the conf HANDOVER_DIR" "$(jq -c .env "$P2/.claude/settings.local.json")"
 
+P3="$work/own-hd"; new_repo "$P3"; mkdir -p "$P3/.claude"
+printf 'HANDOVER_DIR=%s/project-hd\n' "$work" > "$P3/.env"
+printf '{"env": {"HANDOVER_DIR": "", "LUNA_VAULT_PATH": ""}}\n' > "$P3/.claude/settings.json"
+( cd "$P3" && "${noclaude[@]}" bash "$adopt" --scope project --profile core --target "$P3" ) > "$work/adopt3.log" 2>&1 \
+  || { cat "$work/adopt3.log" >&2; die "adopt.sh --scope project into $P3 failed"; }
+got=$(jq -c '{h: (.env.HANDOVER_DIR // "ABSENT"), v: .env.LUNA_VAULT_PATH}' "$P3/.claude/settings.local.json" 2>&1)
+[ "$got" = "$(jq -nc --arg v "$conf_vault" '{h: "ABSENT", v: $v}')" ] \
+  && pass "adopt: a project .env HANDOVER_DIR is not shadowed by the himmel.conf copy" || fail "adopt: a project .env HANDOVER_DIR is not shadowed by the himmel.conf copy" "$got"
+got=$(jq -c '.env // {}' "$P3/.claude/settings.json" 2>&1)
+[ "$got" = "{}" ] && pass "adopt: an empty shared station key is stripped too" || fail "adopt: an empty shared station key is stripped too" "$got"
+
 ( cd "$work" && "${noclaude[@]}" node "$wizard" config set himmel.repo "$W" ) > "$work/cfg.log" 2>&1 \
   && pass "himmelctl config set himmel.repo exits 0" || fail "himmelctl config set himmel.repo exits 0" "$(cat "$work/cfg.log")"
 grep -qxF "HIMMEL_REPO=$W" "$HOME/.himmel/himmel.conf" && pass "himmelctl config set himmel.repo writes HIMMEL_REPO to himmel.conf" \
