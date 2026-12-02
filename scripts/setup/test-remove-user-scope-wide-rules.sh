@@ -144,6 +144,28 @@ has "I3 second run reports nothing to remove" "nothing to remove: user scope alr
 check "I3 second run makes no new backup dir" "$(backups)" 1
 check "I3 second run changes nothing" "$(snapshot)" "$before"
 
+echo "== I1: a skills dir symlinked inside HOME is cleaned through the link, each entry once =="
+plant
+rm -rf "$H/.claude-openrouter/skills" || exit 1
+mkdir -p "$H/real-skills/.trash/old" || exit 1
+ln -s "$H/real-skills" "$H/.claude-openrouter/skills" || exit 1
+rm -rf "$H/.claude-codex/skills" || exit 1
+ln -s "$H/.agents/skills" "$H/.claude-codex/skills" || exit 1
+run
+check "I1 a symlinked skills dir inside HOME exits 0" "$RC" 0
+gone "I1 .trash behind a symlinked skills dir is moved" "$H/real-skills/.trash"
+check "I1 the skills dir symlink itself is kept" "$(readlink "$H/.claude-openrouter/skills")" "$H/real-skills"
+gone "I1 find-skills reached twice is moved" "$H/.agents/skills/find-skills"
+check "I1 the agents find-skills is removed once, through the codex link" "$(grep -cE "^removed find-skills from $H/(\.claude-codex/skills|\.agents/skills)\$" <<< "$OUT")" 1
+here "I1 deep-research behind the linked dir is kept" "$H/.agents/skills/deep-research/SKILL.md"
+
+echo "== I3: the backup dirs are private whatever the umask =="
+plant
+OUT="$(umask 022; env HOME="$H" HANDOVER_DIR="$HO" HIMMEL_TMP_ROOT="$T/tmp" bash "$SCRIPT" 2>&1)"; RC=$?
+check "I3 a run under umask 022 exits 0" "$RC" 0
+check "I3 the backup root is mode 700" "$(mode_of "$T/tmp/user-scope-wide-rules/backup")" 700
+check "I3 the stamp dir is mode 700" "$(mode_of "$(find "$T/tmp" -mindepth 3 -maxdepth 3 -type d)")" 700
+
 echo "== I3: an existing stamp dir is refused and nothing changes =="
 plant
 SHIM="$T/shim-date"
@@ -203,7 +225,7 @@ before="$(snapshot)"
 run
 check "I4 a target file that is not valid JSON exits 2" "$RC" 2
 check "I4 invalid JSON changes nothing" "$(snapshot)" "$before"
-printf '{} {"permissions":{"allow":["Bash(kill:*)"]}}' > "$H/.claude-openrouter/settings.json"
+printf '{} {"permissions":{"allow":["Bash(kill:*)"]}}' > "$H/.claude-openrouter/settings.json" || exit 1
 before="$(snapshot)"
 run
 check "I4 a file holding two JSON objects exits 2" "$RC" 2

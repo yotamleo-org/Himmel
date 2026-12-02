@@ -98,13 +98,20 @@ fi
 dir_in_home() {
     local real
     real="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
-    case "$real" in "$H_REAL"/*) return 0 ;; esac
+    case "$real" in "$H_REAL"/*) printf '%s\n' "$real"; return 0 ;; esac
     return 1
+}
+MOVE_KEYS=$'\n'
+queue_move() {
+    local key="$2/${1##*/}"
+    case "$MOVE_KEYS" in *$'\n'"$key"$'\n'*) return 0 ;; esac
+    MOVE_KEYS="$MOVE_KEYS$key"$'\n'
+    MOVES+=("$1")
 }
 for prof in "${PROFILES[@]}"; do
     d="$H/$prof/skills"
-    [ -d "$d" ] && [ ! -L "$d" ] || continue
-    dir_in_home "$d" || die 2 "$d resolves outside $HOME"
+    [ -d "$d" ] || continue
+    d_real="$(dir_in_home "$d")" || die 2 "$d resolves outside $HOME"
     for e in "$d/find-skills" "$d/.trash" "$d"/*; do
         name="${e##*/}"
         case "$name" in deep-research|synced) continue ;; esac
@@ -113,13 +120,12 @@ for prof in "${PROFILES[@]}"; do
         else
             [ -L "$e" ] && [ ! -e "$e" ] || continue
         fi
-        case " ${MOVES[*]+${MOVES[*]}} " in *" $e "*) continue ;; esac
-        MOVES+=("$e")
+        queue_move "$e" "$d_real"
     done
 done
 if [ -e "$H/.agents/skills/find-skills" ] || [ -L "$H/.agents/skills/find-skills" ]; then
-    dir_in_home "$H/.agents/skills" || die 2 "$H/.agents/skills resolves outside $HOME"
-    MOVES+=("$H/.agents/skills/find-skills")
+    a_real="$(dir_in_home "$H/.agents/skills")" || die 2 "$H/.agents/skills resolves outside $HOME"
+    queue_move "$H/.agents/skills/find-skills" "$a_real"
 fi
 
 checks() {
@@ -134,9 +140,9 @@ if [ "${#JF[@]}" -eq 0 ] && [ "${#MOVES[@]}" -eq 0 ]; then
 fi
 
 root="$(himmel_tmp_root)" || die 2 "the himmel temp root is refused; set HIMMEL_TMP_ROOT to a disk path"
-mkdir -p "$root/user-scope-wide-rules/backup" || die 2 "cannot make $root/user-scope-wide-rules/backup"
+(umask 077 && mkdir -p "$root/user-scope-wide-rules/backup") || die 2 "cannot make $root/user-scope-wide-rules/backup"
 B="$root/user-scope-wide-rules/backup/$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir "$B" 2>/dev/null || die 2 "backup dir exists or cannot be made: $B"
+(umask 077 && mkdir "$B" 2>/dev/null) || die 2 "backup dir exists or cannot be made: $B"
 for f in ${JF[@]+"${JF[@]}"}; do
     rel="${f#"$H"/}"
     if ! { mkdir -p "$B/${rel%/*}" && cp -p "$f" "$B/$rel"; }; then die 2 "cannot back up $f into $B"; fi
