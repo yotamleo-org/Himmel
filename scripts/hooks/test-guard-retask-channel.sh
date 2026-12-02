@@ -88,8 +88,8 @@ run_hook() {
         run_bounded "$HOOK_SECS" "$BASH_BIN" "$HOOK"
     fi
     RC=$?
-    SO="$(cat "$OUT" 2>/dev/null)"
-    SE="$(cat "$ERR" 2>/dev/null)"
+    SO="$(cat "$OUT" 2>/dev/null)"  # read-sink-ok: a scratch file this suite created under its own mktemp root
+    SE="$(cat "$ERR" 2>/dev/null)"  # read-sink-ok: a scratch file this suite created under its own mktemp root
     return 0
 }
 
