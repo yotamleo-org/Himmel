@@ -317,8 +317,8 @@ dir_lines() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { ex
 dir_block() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && substr($0, 1, 1) != ">"' "$1"; }
 
 bytes_at_bound_root() {
-    local n c
-    n="$(wc -c < "$1" | tr -d ' ')"
+    local n c LC_ALL=C
+    n="$(wc -c < "$1" | tr -d ' ')" || return 1
     c="$(grep -oF -- "$2" "$1" | wc -l | tr -d ' ')"
     echo "$((n - c * (${#2} - BOUND_ROOT_BYTES)))"
 }
@@ -338,7 +338,9 @@ run_fixture() { # <name> <queue segments> <ruling groups>
     printf 'fixture %s: successor doc %s bytes (bound %s)\n' "$b" "$bytes" "$BOUND_BYTES"
     check "$b: (a) the successor doc is under the Read bound ($bound_note)" "$([ "$bytes" -le "$BOUND_BYTES" ] && echo under || echo "over:$bytes")" under
     local long_root="$tmp-a-longer-scratch-root-for-the-path-length-row"
-    python3 -I -c 'import sys; d = open(sys.argv[1], encoding="utf-8").read(); open(sys.argv[3], "w", encoding="utf-8").write(d.replace(sys.argv[2], sys.argv[4]))' "$docB" "$tmp" "$tmp/long-root.md" "$long_root"
+    rm -f "$tmp/long-root.md"
+    python3 -I -c 'import sys; d = open(sys.argv[1], encoding="utf-8").read(); open(sys.argv[3], "w", encoding="utf-8").write(d.replace(sys.argv[2], sys.argv[4]))' "$docB" "$tmp" "$tmp/long-root.md" "$long_root" \
+        || check "$b: the longer-root copy of the successor doc was written" failed ok
     check "$b: (a) the Read-bound measure does not move with the scratch root's length" "$(bytes_at_bound_root "$tmp/long-root.md" "$long_root")" "$(bytes_at_bound_root "$docB" "$tmp")"
 
     # (b) no ruling dropped: the companions hold every source line, the index every number
