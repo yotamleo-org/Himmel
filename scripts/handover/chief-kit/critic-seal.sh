@@ -12,6 +12,7 @@
 #   - the verdict file or the read file is missing, or the verdict file's last line is no verdict;
 #   - the verdict file holds a `<task-notification>` block lacking a `<tool-use-id>` or an `<output-file>`
 #     (a pasted completion notice, not the critic's return; the refusal names the cause);
+#   - the verdict file holds a malformed READ line (the refusal names the file, the line number and the line);
 #   - the verdict file does not itself quote the sha (the critic's return is the proof of what it read);
 #   - the read file on disk no longer hashes to the quoted sha (it changed since the critic read it);
 #   - the verdict file already seals that same file. A critic that read several files (the spec and its
@@ -74,6 +75,16 @@ notice_refusal=$(notice_check "$verdict") || die "cannot scan $verdict for a pas
 # Each reader below consumes the whole file before the match: a `grep -q` at the end of a pipe exits
 # at its first hit, and under pipefail the upstream grep then dies of SIGPIPE on a large return.
 return_text=$(grep -v '^CONTENT-SHA256 ' "$verdict")
+
+read_sha_first='^READ(-SHA256)?\ [0-9a-f]{64}\ {1,2}[^[:space:]]'
+read_path_first='^READ(-SHA256)?\ /([^[:space:]].*[^[:space:]]|[^[:space:]])?\ [0-9a-f]{64}$'
+while IFS= read -r numbered; do
+  [ -n "$numbered" ] || continue
+  lineno=${numbered%%:*}; text=${numbered#*:}
+  [[ "$text" =~ $read_sha_first || "$text" =~ $read_path_first ]] \
+    || die "$verdict:$lineno: malformed READ line '$text'; a READ quote is 'READ <sha256> <path>' or 'READ <absolute path> <sha256>', so no seal is written"
+done < <(grep -nE '^READ(-[A-Z0-9]+)?([[:space:]]|$)' "$verdict" || true)
+
 grep -qwF -- "$quoted" <<<"$return_text" || die "$verdict does not quote $quoted; the critic's return must quote the sha256 of the file it read, or the seal would only vouch for whatever is on disk now"
 
 actual=$(sha256sum "$read_file" | cut -d' ' -f1)
