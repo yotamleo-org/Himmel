@@ -1329,19 +1329,6 @@ fi
 # wall time and zero missed findings in the measured dataset). An explicit
 # model still wins over the MODEL default; Fable stays available as an
 # explicit, tier-gated choice.
-#
-# Each role block below (consult, judge, release manager) sets its effort before
-# the native-lane effort resolver and names itself in EFFORT_ROLE_SOURCE: the
-# resolver takes that value as the source, and the asked-versus-effective refusal
-# exempts it. The assignment is unconditional, so a CLAUDE_CODE_EFFORT_LEVEL
-# inherited from the launching shell (a worker arming a judge carries its own)
-# never beats the role default. A deliberate override has its own name,
-# HIMMEL_CONSOLE_JUDGE_EFFORT (consult, judge) or HIMMEL_RM_EFFORT, which nothing
-# else in this wrapper sets. A caller-preset HEADED_ARM_LAUNCHER_ENV token for
-# CLAUDE_CODE_EFFORT_LEVEL still wins downstream, because worker_env_propagate's
-# "caller-preset token wins" de-dupe leaves an existing token alone; headed-arm.sh
-# unsets HEADED_ARM_LAUNCHER_ENV before a worker's own children launch, so a
-# worker's own shell never reaches that channel.
 EFFORT_ROLE_SOURCE=""
 if [ "$CONSULT" -eq 1 ] && [ "$LANE" = "native" ]; then
     # a consult is a short question, not a verdict - Sonnet at medium.
@@ -1356,8 +1343,6 @@ if [ "$JUDGE" -eq 1 ] && [ "$LANE" = "native" ]; then
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-$JUDGE_DEFAULT_EFFORT}"
     EFFORT_ROLE_SOURCE=judge
 fi
-# the release manager takes the judge's role-effort path under its own
-# override name, HIMMEL_RM_EFFORT.
 if [ "$RM" -eq 1 ]; then
     [ -z "$MODEL" ] && MODEL=claude-opus-5-5
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-medium}"
