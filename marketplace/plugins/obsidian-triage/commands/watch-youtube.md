@@ -1,6 +1,6 @@
 ---
 allowed-tools: Bash, Read
-description: Watch/summarize a YouTube URL cookielessly (opt. --visual frames); not /youtube, which needs a Gemini/Grok key
+description: Watch or summarize a YouTube URL cookielessly (opt. --visual frames); not /youtube, which needs a Gemini/Grok key. Use when given a YouTube link.
 argument-hint: "<youtube-url> [--visual]"
 ---
 

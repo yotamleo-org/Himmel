@@ -1,5 +1,5 @@
 ---
-description: Diagnose himmel harness health.
+description: Diagnose himmel harness health. Use when hooks, lanes or plugins misbehave.
 ---
 
 Run `himmel-doctor` to surface the field problems that bite himmel installs —

@@ -370,7 +370,6 @@ export function vendoredRoot(filePath, repoRoot = resolve(process.cwd())) {
 export const WHEN_TAG = /(^|[.;:!?)—–]\s+)Use (when|for|to|before|after|if|on|whenever)( [^ .;:!?]+){2}/;
 
 const isCodexMirror = (file) => resolve(file).split(sep).join('/').includes('/.agents/skills/');
-const isCommandFile = (file) => basename(dirname(resolve(file))) === 'commands';
 
 // the listing pays for every description byte on every session
 // start, so a cap needs a gate. Takes explicit paths (pre-commit passes staged
@@ -379,7 +378,7 @@ export function lintDescriptions(files, { manualMax, modelMax = 250 }) {
   const offenders = [];
   for (const file of files) {
     const fm = readSkillFrontmatter(readFileSync(file, 'utf8'));
-    const flat = fm.disableModelInvocation || isCodexMirror(file) || isCommandFile(file);
+    const flat = fm.disableModelInvocation || isCodexMirror(file);
     const cap = flat ? manualMax : modelMax;
     const length = fm.description.length;
     const untagged = !flat && !WHEN_TAG.test(fm.description);

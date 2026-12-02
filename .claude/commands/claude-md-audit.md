@@ -1,5 +1,5 @@
 ---
-description: Audit changed CLAUDE.md files (claude-md-improver rubric).
+description: Audit changed CLAUDE.md files (claude-md-improver rubric). Use before committing a CLAUDE.md edit.
 ---
 
 Pre-ship quality gate for CLAUDE.md edits. Run this on a worktree

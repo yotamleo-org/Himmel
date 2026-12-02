@@ -1,5 +1,5 @@
 ---
-description: List the model lanes this machine can use; not live workers.
+description: List the model lanes this machine can use; not live workers. Use when choosing a dispatch lane.
 ---
 
 Run `node scripts/lanes/resolve.mjs` from the repo root and present the output verbatim as the set of lanes available for delegation on this machine. Do NOT route work to any lane not listed. The invariant routing policy (delegate down, escalate up, name the model on every dispatch, raise effort before tier) is unchanged and lives in CLAUDE.md.

@@ -1,5 +1,5 @@
 ---
-description: Himmel checkout; start or hand over a chief.
+description: Himmel checkout; start or hand over a chief. Use when asked to run or hand over a chief session.
 argument-hint: new|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]
 ---
 

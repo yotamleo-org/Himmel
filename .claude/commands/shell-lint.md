@@ -1,5 +1,5 @@
 ---
-description: Lint staged shell before committing.
+description: Lint staged shell before committing. Use when a commit changes a shell script.
 ---
 
 Pre-emptive shell lint (part of the autonomy-resilience epic). Run it

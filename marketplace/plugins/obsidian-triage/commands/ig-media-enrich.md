@@ -1,6 +1,6 @@
 ---
 allowed-tools: Bash, Read, Write
-description: Instagram media enrichment — download parked IG reels/carousels, transcribe locally, apply a slide digest. Lean-invoke.
+description: Instagram media enrichment — download parked IG reels/carousels, transcribe locally, apply a slide digest. Use when IG clips are parked for media.
 argument-hint: "[vault-path] [--limit N] [--budget S] [--dry-run] [--include-evidence] [--whisper-model M]"
 ---
 

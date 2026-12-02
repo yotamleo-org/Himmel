@@ -564,8 +564,10 @@ repos:
         stages: [pre-commit]
 
       - id: skill-description-cap
-        name: skill/command description stays within 120 chars
-        # No lean-skills exclude here: the entry
+        name: skill/command description - manual-only 120, model-invoked 250 with a when clause
+        # Model-invoked entries may run to --model-max-desc (default 250) and must
+        # carry skill-cost.mjs's WHEN_TAG sentence; manual-only entries and the
+        # .agents/skills mirror keep --max-desc. No lean-skills exclude here: the entry
         # ALREADY honours vendoring at the authoritative source — skill-cost
         # reads the nearest VENDORED.md and skips upstream prose
         # while still capping that file's `local=` declarations, of which
@@ -581,8 +583,8 @@ repos:
         name: SKILL.md frontmatter hygiene (name/description present, name==dirname, no dup name)
         # v1 gate. Repo-owned SKILL.md corpus only — .agents/skills
         # (generated Codex mirror) and bench-scorecard test fixtures are out of
-        # scope by design. Description-LENGTH policy is skill-description-cap
-        # above, not this hook.
+        # scope by design. Description length and the when clause are
+        # skill-description-cap above; this hook parses each description as YAML.
         language: system
         entry: bash scripts/lint/skill-lint.sh
         # Command bodies are in scope for the SIZE cap only

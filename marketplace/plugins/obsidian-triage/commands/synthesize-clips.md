@@ -1,6 +1,6 @@
 ---
 allowed-tools: Bash, Glob, Grep, Read, Write
-description: Cross-clip synthesis pass — find recurring themes in processed clips, write Clippings/_synthesis/ pages, propose MOCs.
+description: Cross-clip synthesis — find recurring themes in processed clips, write _synthesis/ pages, propose MOCs. Use for the synthesis stage.
 argument-hint: "[vault-path] [--dry-run] [--since YYYY-MM-DD]"
 ---
 
