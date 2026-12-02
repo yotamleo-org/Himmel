@@ -1,6 +1,6 @@
 ---
 name: gh-pr-checks
-description: 'CI/check status for a specific PR ("is PR N passing", "CI status for #97"). Needs a PR number. Not Jira or local checks.'
+description: 'Show one PR''s CI/check status by number. Use when asked "is PR N passing" or for the CI status of #97. Not Jira, local checks or watching CI.'
 ---
 
 # gh-pr-checks

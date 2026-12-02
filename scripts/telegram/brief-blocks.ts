@@ -13,8 +13,7 @@ import { randomBytes } from "node:crypto";
 // retask-channel.md). 16 random bytes (128 bits, CR round: 4 bytes was thin
 // margin for a forgery-resistance token), exists only in this brief and
 // whatever the parent later echoes back. Never persisted anywhere else in v1
-// (the verification chokepoint, a dispatch ledger + PreToolUse guard, is
-// HELD per the design).
+// (scripts/hooks/guard-retask-channel.sh refuses a reused nonce and keeps digests only).
 export function mintRetaskNonce(): string {
   return randomBytes(16).toString("hex");
 }

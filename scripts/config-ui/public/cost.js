@@ -54,9 +54,12 @@ function renderT3(t3) {
 
 export function renderCost(model, view = {}) {
   const unranked = model?.route?.unranked;
-  const routes = unranked > 0
-    ? `<section class="card"><h2>Routing</h2><p class="sub">${esc(tok(unranked))} unranked launch${unranked === 1 ? "" : "es"}</p></section>`
+  const miss = model?.route?.haikuMiss;
+  const unrankedLine = unranked > 0 ? `<p class="sub">${esc(tok(unranked))} unranked launch${unranked === 1 ? "" : "es"}</p>` : "";
+  const missLine = miss?.asks > 0
+    ? `<p class="sub">Haiku misses: ${esc(tok(miss.stepped))} of ${esc(tok(miss.asks))} Haiku ask${miss.asks === 1 ? "" : "s"} stepped up to a higher class (${pct(miss.rate * 100)})</p>`
     : "";
+  const routes = unrankedLine || missLine ? `<section class="card"><h2>Routing</h2>${unrankedLine}${missLine}</section>` : "";
   return renderCostPhases(model, view) + routes + (model ? renderT3(model.t3) : "");
 }
 
