@@ -1300,9 +1300,6 @@ def done_key(k):
     i = issues.get(k)
     return bool(i) and (i['cat'].strip().lower() == 'done' or DONE_RE.fullmatch(i['status'].strip()))
 
-# The operator's fill-order record. The path comes from --fill-order, else from the first token after
-# `fill-order:` in --doc's `## Live state`; with neither nothing is read and the output is as it was. fill_order.py is
-# the one parser, and its rules for a held bucket's wake use this script's own done rule.
 def read_fill_order_line(path):
     if not path:
         return ''
@@ -1326,7 +1323,7 @@ if fo_path:
     import fill_order
     fo = fill_order.load(fo_path, done_key)
     fo_rank, fo_parked = fo.rank, fo.parked
-parked_why = {}  # key -> the held-by-fill-order reason, for every key the parked check gates or drops
+parked_why = {}
 
 def fo_record(i):
     return i['key'] in fo_rank and i['key'] not in fo_parked
@@ -3282,8 +3279,6 @@ def emit_free(rows):
             break
 
 if pool_only:
-    # the record pass: the record's RESUME rows within the budget, its fresh rows, then the RESUME rows the budget skipped;
-    # the band loop below then walks the rows outside the record, in the order they have with the record's rows removed
     rec_resume, rec_free = [i for i in resume if fo_record(i)], [i for i in free if fo_record(i)]
     resume, free = [i for i in resume if not fo_record(i)], [i for i in free if not fo_record(i)]
     if resume_only:

@@ -87,7 +87,6 @@ def wakes_of(bucket):
 
 
 def check_candidate(cand):
-    """Every reason a candidate (plan and overlay) is not a valid revision body; empty when it is valid."""
     if not isinstance(cand, dict) or set(cand) != {'plan', 'overlay'}:
         return ['a candidate is an object with exactly plan and overlay']
     errs = []
@@ -329,7 +328,6 @@ def render(head, cand, held, show_keys, done):
 
 
 def change_list(cur, cand, done):
-    """What a candidate changes against the revision in force: overlay, landing places, holds."""
     out = []
     old_ov, new_ov = cur.overlay, cand['overlay']
     if old_ov is None and new_ov is not None:
