@@ -34,7 +34,8 @@ denominator, the unscored count, then the run's cost_usd and the listing sha. No
 and no ledger row; cases that do not lint print only that, so no case text is shown. When any
 case has a "target", lint requires every case to name a listed target.
 
-Exit: 0 scored / lint clean; 1 lint problems; 2 refused input. Stdlib only; no model call.
+Exit: 0 scored / lint clean; 1 lint problems (lint); 2 refused input, which for trigger and
+score includes cases that do not lint. Stdlib only; no model call.
 """
 import argparse
 import hashlib
@@ -257,8 +258,10 @@ def main(argv=None):
     pl = sub.add_parser("lint")
     ps = sub.add_parser("score")
     pt = sub.add_parser("trigger")
-    for p in (pl, ps, pt):
+    for p in (pl, ps):
         p.add_argument("--cases", default=os.path.join(HERE, "cases"))
+    pt.add_argument("--cases", default=os.path.join(HERE, "trigger", "cases"))
+    for p in (pl, ps, pt):
         p.add_argument("--listing", required=True)
     for p in (ps, pt):
         p.add_argument("--outputs", required=True)

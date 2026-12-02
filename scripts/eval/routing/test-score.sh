@@ -240,6 +240,11 @@ bad="$(python3 "$SCORE" trigger --cases "$TR/cases" --listing "$TR/listing.json"
 eq "T trigger: a non-linting case set exits 2" "$?" "2"
 eq "T trigger: a non-linting case set prints only that the cases do not lint" "$bad" "score.py trigger: the cases do not lint"
 mv "$TR/cases/open.jsonl.bak" "$TR/cases/open.jsonl"
+node "$LISTING" --inventory "$HERE/trigger/inventory.json" --json >"$TMP/trigger-live.json"
+mkdir -p "$TMP/no-outputs"
+eq "T trigger: with no --cases it scores trigger/cases, which lint against the trigger listing" \
+    "$(python3 "$SCORE" trigger --listing "$TMP/trigger-live.json" --outputs "$TMP/no-outputs" >/dev/null 2>&1; echo $?)" "0"
+eq "T lint: the restored case set lints" "$(python3 "$SCORE" lint --cases "$TR/cases" --listing "$TR/listing.json" >/dev/null 2>&1; echo $?)" "0"
 sed -i.bak 's/"target": "delta"/"target": "unlisted"/' "$TR/cases/sealed.jsonl"
 eq "T lint: a target that is not a listed name does not lint" "$(python3 "$SCORE" lint --cases "$TR/cases" --listing "$TR/listing.json" >/dev/null 2>&1; echo $?)" "1"
 
