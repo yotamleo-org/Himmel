@@ -1667,6 +1667,33 @@ its subagent children too.
   Run it by hand or from a chief duty; the retired `keepalive.sh` ran it with `--wake`
   every 15 polls (about 5 minutes) while it was armed.
 
+### Checkpoint a T3 worker over its context limit
+
+For an Antigravity worker, prepare the artifact on Linux with Python's
+`os.memfd_create` and `/proc/self/fd` available. Check the host before asking
+the worker to pause.
+
+On `WAKE t3-ctx <ticket> <threadId> ...`, ask the worker to commit its
+work, leave the worktree clean, and write `CHECKPOINT <40-hex-HEAD> pushed`
+or `CHECKPOINT <40-hex-HEAD> clean` on its own line in the worker handover
+doc. Send the request with `scripts/t3/t3-send.sh` or
+`mcp__t3-code__t3_thread_send`. That costs one large-context turn. Ask the
+worker to append the line for this request and pause work until you have used
+the artifact.
+
+Wait one interval of at most 300 seconds. Confirm the worker added a checkpoint
+line in response to that request, then run
+`bash scripts/t3/prepare-t3-resume.sh --doc <chief-doc> --thread <threadId>`.
+For Antigravity, add `--t3-items <json>` with the complete activity view from
+`t3_thread_read`. The artifact records the export's SHA-256 and byte count.
+Verification refuses publication if those bytes change during preparation.
+Add `--upto <row> --chiefs <csv>` when preparing a pack.
+Use the artifact path printed on the `RESUME` line after verification.
+The script exits 12 if it cannot confirm the recorded Git worktree root, a clean
+tree, a checkpoint for the current HEAD, and a stable worker generation.
+The shared `<handover-root>/.context-defaults-off` switch mutes
+the wake and makes the script exit 10.
+
 ### A worker in a T3 thread reaches the chief: no relay thread
 
 A worker in a T3 thread reaches the chief through the channel every non-native worker
