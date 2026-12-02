@@ -147,8 +147,9 @@ stale, unknown or estimated fill adds no `fill=` and trips nothing; the `~NN% (e
 `context-fill.sh` exit 5 is deliberately not counted: it is derived from one transcript turn
 over an assumed window, so it can read high after a cache-heavy turn and would fire a handover
 wake on a number nobody measured, and an OK without `fill=` leaves the repeat marker alone), the same duty as the
-90k input trigger. The waiter runs it each successful sample (with `--doc`, also with
-`--workers-from`) and raises `WAKE handover-budget`; while the verdict stays `HANDOVER` it
+90k input trigger. The waiter reads it first in every tick pass, before any other wake
+check (with `--doc`, also with `--workers-from`), and raises `WAKE handover-budget` ahead
+of any other wake; the TICK line's `fill=` field shows the budget's measured fill. While the verdict stays `HANDOVER` it
 repeats as `WAKE handover-budget repeat ...` every `CHIEF_WAIT_BUDGET_REPEAT_MIN` minutes
 (default 30), so a wake absorbed mid-turn is not lost. When the doc's title resolves to no
 transcript the waiter says so once on stderr. Run it by hand in an ordinary Bash call.
