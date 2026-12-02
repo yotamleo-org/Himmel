@@ -547,14 +547,14 @@ models" pool (bank `antigravity-third-party`). `bash scripts/lib/gemini-quota-pr
 reads a pool from `agy -p "/usage" --output-format json` (no turn, no quota spent):
 the Gemini pool by default, the Claude pool with
 `GEMINI_QUOTA_GROUP="Claude and GPT models"`. It exits 0 to admit, 1 when a bucket
-is empty, 2 when it cannot tell. With `--record "<line>"` it parses the pool's output
+is empty, 2 when it cannot tell; a caller treats 2 as 1. With `--record "<line>"` it parses the pool's output
 line ("Individual quota reached ... Resets in" for Gemini, "Third-party quota
 reached ... Resets in" for Claude) and marks the pool empty until the reset.
 `scripts/lib/usage-preflight.sh` with `CADENCE_USAGE_LANE=antigravity-t3` (or
 `antigravity-t3-design`, which draws the same pools) and
 `CADENCE_USAGE_MODEL=<model>` picks the model's pool from `lanes.json` and prints
-SKIPPED-BANK for an empty pool, PROCEED for a funded one, and BANK-UNKNOWN when the
-pool cannot be read or the lane does not list the model.
+PROCEED for a funded pool and SKIPPED-BANK otherwise: an empty pool, a pool it
+cannot read, or a model the lane does not list all refuse the dispatch.
 
 | Model | Claude tier | Benchmark verdict (vs the same-tier Claude 5.5 model) | `thought_level` (default) |
 |---|---|---|---|

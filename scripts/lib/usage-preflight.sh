@@ -1370,8 +1370,8 @@ if [ "$LANE" = antigravity-t3 ] || [ "$LANE" = antigravity-t3-design ]; then
     antigravity-gemini) _agy_group="Gemini Models" ;;
     antigravity-third-party) _agy_group="Claude and GPT models" ;;
     *)
-      echo "bank-preflight: antigravity-t3 model '${CADENCE_USAGE_MODEL:-}' has no quota pool in lanes.json — worker=$WORKER" >&2
-      emit BANK-UNKNOWN
+      echo "bank-preflight: antigravity-t3 model '${CADENCE_USAGE_MODEL:-}' has no quota pool in lanes.json — refusing worker=$WORKER" >&2
+      emit SKIPPED-BANK
       ;;
   esac
   _agy_out="$(GEMINI_QUOTA_GROUP="$_agy_group" bash "$PREFLIGHT_LIB/gemini-quota-probe.sh" 2>/dev/null)"
@@ -1379,8 +1379,7 @@ if [ "$LANE" = antigravity-t3 ] || [ "$LANE" = antigravity-t3-design ]; then
   echo "bank-preflight: $LANE pool=$_agy_bank model=$CADENCE_USAGE_MODEL: $(printf '%s\n' "$_agy_out" | tail -n 1) — worker=$WORKER" >&2
   case "$_agy_rc" in
     0) emit PROCEED ;;
-    1) emit SKIPPED-BANK ;;
-    *) emit BANK-UNKNOWN ;;
+    *) emit SKIPPED-BANK ;;
   esac
 fi
 
