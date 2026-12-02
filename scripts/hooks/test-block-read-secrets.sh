@@ -1741,8 +1741,7 @@ mirror_build_basename_counting_shim() {
     ln -s "${HOOK%/*}/../lib" "$mirror_dir/shim/lib" || exit 1
     ln -s "${HOOK%/*}/../harnesses" "$mirror_dir/shim/harnesses" || exit 1
     sed 's/^is_secret_basename() {/_mirror_isb() {/' "${HOOK%/*}/../guardrails/lib.sh" > "$mirror_dir/shim/guardrails/lib.sh" || exit 1
-    # shellcheck disable=SC2016 # the shim function body is literal text, expanded when the shim runs
-    printf '\nis_secret_basename() { echo x >> "%s/count"; _mirror_isb "$@"; }\n' "$mirror_dir" >> "$mirror_dir/shim/guardrails/lib.sh"
+    printf "\nis_secret_basename() { echo x >> \"%s/count\"; _mirror_isb \"\$@\"; }\n" "$mirror_dir" >> "$mirror_dir/shim/guardrails/lib.sh"
 }
 mirror_dir=$(mktemp -d "${TMPDIR:-/tmp}/secrets-mirror.XXXXXX") || exit 1
 mirror_dir=$(cd "$mirror_dir" && pwd -P) || exit 1
