@@ -2417,7 +2417,7 @@ check "--dry-run, caller token HANDOVER_DIR not a directory: exit 0" "$rc" "0"
 contains "--dry-run, caller token HANDOVER_DIR not a directory: launcher-env= shows the stand-in" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=<not-a-directory>"
 not_contains "--dry-run, caller token HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
 stub17e="$tmp/stub17e.sh"
-# shellcheck disable=SC2016  # deliberately unexpanded: evaluated when the stub runs.
+# shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "${HEADED_ARM_LAUNCHER_ENV-UNSET}" > "$STUB17E_OUT"' 'exit 0' > "$stub17e"
 chmod 755 "$stub17e"
 rc=0
