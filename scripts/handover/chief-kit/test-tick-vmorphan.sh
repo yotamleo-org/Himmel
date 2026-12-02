@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 # PLATFORM GUARD: The chief kit is Linux-only.
 # shellcheck disable=SC2154  # fails, W, SUT, HERE come from the sourced tick-test-fixture.sh
 set -uo pipefail
@@ -28,7 +29,7 @@ export HIMMEL_VM_LOCK_DIR="$W/vmlock"
 cat >"$W/vbin/VBoxManage" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
-    list) cat "$VST/running" | while IFS= read -r vm; do printf '"%s" {00000000-0000-0000-0000-000000000000}\n' "\$vm"; done; exit 0 ;;
+    list) [ "\$2" = runningvms ] || exit 1; cat "$VST/running" | while IFS= read -r vm; do printf '"%s" {00000000-0000-0000-0000-000000000000}\n' "\$vm"; done; exit 0 ;;
     showvminfo) printf 'name="%s"\nVMState="running"\nLogFldr="%s"\n' "\$2" "$VST/vb/\$2/Logs"; exit 0 ;;
 esac
 exit 1
@@ -73,6 +74,12 @@ fresh
 HIMMEL_VMLEASE_PROBE="$W/repo/scripts/vm/vm-lease.sh" bash "$SUT" >/dev/null 2>&1
 out=$(HIMMEL_VMLEASE_PROBE="$W/repo/scripts/vm/vm-lease.sh" bash "$SUT" 2>/dev/null)
 check 'R0 the second tick names the orphan in vmorphan=' 'himmel-gui-1:nolease:90m' "$(field vmorphan "$out")"
+mv "$W/repo/scripts/vm/vm-lease.sh" "$W/vm-lease.moved"
+fresh
+env -u HIMMEL_VMLEASE_PROBE bash "$SUT" >/dev/null 2>&1
+out=$(env -u HIMMEL_VMLEASE_PROBE bash "$SUT" 2>/dev/null)
+check 'R1 a --repo with no vm-lease.sh still runs the kit'"'"'s own probe' 'himmel-gui-1:nolease:90m' "$(field vmorphan "$out")"
+mv "$W/vm-lease.moved" "$W/repo/scripts/vm/vm-lease.sh"
 kill "$VM_PID" 2>/dev/null
 
 fresh; stub "$W/p1.sh" 'vms=ubuntu_new:N51500:12m' 'vmorphan=himmel-gui-1:nolease:90m'

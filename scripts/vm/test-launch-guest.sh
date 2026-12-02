@@ -498,6 +498,7 @@ if [ "$(uname -s)" = Linux ]; then
     rc=0; out="$(lrun ubuntu_new "$P")" || rc=$?
     check "L1 a launch: exit 0" "$rc" "0"
     check "L1 a launch writes one holder file" "$(holders)" "1"
+    check "L1 the holder records its owner's kind and pid" "$(cat "$LD"/h-* 2>/dev/null | grep -cE '^(kind=(session|process)|pid=[0-9]+)$')" "2"
     lacks "L1 a launch: no lease warning" "$out" "vm-lease"
     rm -rf "$HOME/.himmel"
     rc=0; out="$(lrun --dry-run ubuntu_new "$P")" || rc=$?

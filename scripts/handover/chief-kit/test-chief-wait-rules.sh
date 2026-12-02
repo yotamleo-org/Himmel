@@ -233,10 +233,12 @@ wt_start; wt_settle || fail 'VO3: the baseline pass did not end'
 n0="$(cat "$WT/ticks")"
 printf '%s vms=ubuntu_new:N1:9m vmorphan=himmel-gui-1:nolease:96m\n' "$WT_BASE" > "$WT/tick.line"
 wt_ticks "$((n0 + 1))" || fail 'VO3: the next pass did not end'
+wt_ticks "$((n0 + 2))" || fail 'VO3: the second pass did not end'
 check 'VO3 the same orphan, older, does not wake again' yes "$(wt_alive)"
 n0="$(cat "$WT/ticks")"
 printf '%s vms=ubuntu_new:N2:1m,himmel-gui-2:N3:4m vmorphan=himmel-gui-1:nolease:97m\n' "$WT_BASE" > "$WT/tick.line"
 wt_ticks "$((n0 + 1))" || fail 'VO4: the next pass did not end'
+wt_ticks "$((n0 + 2))" || fail 'VO4: the second pass did not end'
 check 'VO4 a vms= change alone does not wake' yes "$(wt_alive)"
 kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
 

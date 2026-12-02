@@ -5666,7 +5666,7 @@ vmorphan_summary="?"
 vmlease_dir="${HOME:-/nonexistent}/.himmel/vm/leases"
 if [ "$tick_fast" != 1 ]; then
     # shellcheck disable=SC2016  # the inner script expands its own positional argument
-    tick_section_refresh "${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-vmlease-refresh" 120 'timeout 330 bash "$1" tick >/dev/null 2>&1' _ "${HIMMEL_VMLEASE_PROBE:-$REPO/scripts/vm/vm-lease.sh}"  # gnu-ok: chief kit is Linux-only
+    tick_section_refresh "${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-vmlease-refresh" 120 'timeout 330 bash "$1" tick >/dev/null 2>&1' _ "${HIMMEL_VMLEASE_PROBE:-$HERE/../../vm/vm-lease.sh}"  # gnu-ok: chief kit is Linux-only
 fi
 vmlease_at="" vmlease_a="" vmlease_b=""
 { IFS= read -r vmlease_at; IFS= read -r vmlease_a; IFS= read -r vmlease_b; } 2>/dev/null <"$vmlease_dir/.tick.last" || :  # swallow-ok: no cache, or a short one, reads vmorphan=?
