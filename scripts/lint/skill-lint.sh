@@ -227,9 +227,13 @@ _is_manual_only() {
 
 _policy_off() {
     awk '
-        /^policy:[[:space:]]*$/ { in_p=1; next }
+        /^policy:[[:space:]]*$/ { in_p=1; child=0; next }
         /^[^[:space:]#]/ { in_p=0 }
-        in_p && /^[[:space:]]+allow_implicit_invocation:[[:space:]]*false[[:space:]]*$/ { found=1 }
+        in_p && /^[[:space:]]+[^[:space:]#]/ {
+            match($0, /^[[:space:]]+/)
+            if (!child) child = RLENGTH
+            if (RLENGTH == child && $0 ~ /^[[:space:]]+allow_implicit_invocation:[[:space:]]*false[[:space:]]*$/) found=1
+        }
         END { exit !found }
     ' "$1"
 }
