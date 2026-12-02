@@ -22,7 +22,7 @@ command -v node >/dev/null 2>&1 || die "node required"
 command -v jq >/dev/null 2>&1 || die "jq required"
 node_bin=$(command -v node)
 
-work_raw=$(mktemp -d "${TMPDIR:-/tmp}/station-keys.XXXXXX") || die "mktemp"
+work_raw=$(mktemp -d -t station-keys.XXXXXX) || die "mktemp"
 trap 'rm -rf "$work_raw"' EXIT
 work=$(canon_path_native "$work_raw") || die "canon $work_raw"
 
@@ -105,6 +105,29 @@ err=$(bash "$SE" check "$LO" 2>&1); rc=$?
   && pass "station-env.sh check: a stale copy exits 1 naming the key" || fail "station-env.sh check: a stale copy exits 1 naming the key" "rc=$rc $err"
 bash "$SE" write "$LO" >/dev/null 2>&1 || fail "station-env.sh write exits 0"
 [ "$(jq -r .env.HANDOVER_DIR "$LO")" = "$conf_hd" ] && pass "station-env.sh write: replaces a stale copy with the conf value" || fail "station-env.sh write: replaces a stale copy with the conf value" "$(jq -c .env "$LO")"
+
+SL="$work/linked"; mkdir -p "$SL/.claude"; printf '{"env": {"OWN": "1"}}\n' > "$work/link-target.json"
+ln -s "$work/link-target.json" "$SL/.claude/settings.local.json" || die "symlink the local file"
+target_before=$(cat "$work/link-target.json")
+bash "$SE" write "$SL/.claude/settings.local.json" >/dev/null 2>&1; rc=$?
+if [ "$rc" = 2 ] && [ -L "$SL/.claude/settings.local.json" ] && [ "$(readlink "$SL/.claude/settings.local.json")" = "$work/link-target.json" ] \
+  && [ "$(cat "$work/link-target.json")" = "$target_before" ]; then
+  pass "station-env.sh write: a symlinked local file exits 2 and leaves the link and its target as they were"
+else
+  fail "station-env.sh write: a symlinked local file exits 2 and leaves the link and its target as they were" "rc=$rc target=$(cat "$work/link-target.json")"
+fi
+
+if [ "$(id -u)" = 0 ]; then
+  pass "station-env.sh write: an unreadable himmel.conf (skipped: root reads a mode-000 file)"
+else
+  lo_before=$(cat "$LO")
+  chmod 000 "$HOME/.himmel/himmel.conf" || die "chmod himmel.conf"
+  bash "$SE" write "$LO" >/dev/null 2>&1; rc=$?
+  chmod 644 "$HOME/.himmel/himmel.conf" || die "restore himmel.conf"
+  [ "$rc" = 2 ] && [ "$(cat "$LO")" = "$lo_before" ] \
+    && pass "station-env.sh write: an unreadable himmel.conf exits 2 and leaves the local file as it was" \
+    || fail "station-env.sh write: an unreadable himmel.conf exits 2 and leaves the local file as it was" "rc=$rc"
+fi
 printf 'HANDOVER_DIR=\n' > "$P1/.env"
 jq --arg h "$stale_hd" '.env.HANDOVER_DIR = $h' "$LO" > "$work/lo.tmp" && mv "$work/lo.tmp" "$LO" || die "stale the local copy"
 err=$(bash "$SE" check "$LO" 2>&1); rc=$?

@@ -24,6 +24,7 @@ set -euo pipefail
 # shellcheck source=lib/adopt-test-fixture.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/adopt-test-fixture.sh"
+unset HIMMEL_CONFIG_DIR
 
 
 # ── self-test: co-located essential + scrubbed tool ──────────────

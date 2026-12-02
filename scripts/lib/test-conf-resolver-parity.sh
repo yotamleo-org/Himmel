@@ -15,7 +15,7 @@ fail() { echo "FAIL - $1${2:+: $2}"; fails=$((fails+1)); }
 die() { echo "FAIL: $1" >&2; exit 1; }
 command -v bun >/dev/null 2>&1 || die "bun required"
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/conf-parity.XXXXXX") || die "mktemp"
+work=$(mktemp -d -t conf-parity.XXXXXX) || die "mktemp"
 work=$(cd "$work" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 unset HIMMEL_CONFIG_DIR HIMMEL_PROFILE
