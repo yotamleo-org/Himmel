@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# The two readers of the shared .context-defaults-off switch must agree:
-# context_defaults_off is the exact negation of context_defaults_enabled.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
 fixture="$(mktemp -d "${HIMMEL_TEST_TMPDIR:-${TMPDIR:-$HOME/himmel_tmp}}/context-defaults.XXXXXX")" || exit 1
