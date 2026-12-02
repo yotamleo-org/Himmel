@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork (HI
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32 (HIMMEL-8388)
 pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   a36685aad10e68d418d5ac38bbe83802166a104b63843dca8edcaede9d86eff4  # sha256 over VENDORED.manifest
+vendored_tree_hash:   40d2d58866394cb10701e55610fa35757dae7c6d876a783bda3fe076aa703ddb  # sha256 over VENDORED.manifest
 vendored_at:          2026-10-31
 ```
 
