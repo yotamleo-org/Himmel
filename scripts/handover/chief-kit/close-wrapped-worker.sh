@@ -21,10 +21,7 @@
 # (scripts/lib/proc-descendants.sh; a live claude is named from claude_sessions), prints each one it
 # found and exits 12 if any lives; --check stops there and prints SAFE-TO-REAP <pid>. It then reads
 # again, and a changed start time (a recycled pid) is exit 13, a new descendant exit 12, before the
-# one TERM and `REAPED <pid>`. No close record, no manifest change, no sweep. A tab opened after the
-# second read's scan of the process table can be missed, claude or not: that gap is the scan, the rest
-# of the read and one kill call. A process the scan does catch refuses (exit 12); a claude that started
-# after the census is listed by its argv rather than as `claude pid=<n> session=<name>`.
+# one TERM and `REAPED <pid>`. No close record, no manifest change, no sweep.
 # --sweep runs this script on every doc in the fleet manifest and closes each one
 # that is finished (lock free, tail WRAPPED or a BLOCKED hand-off naming its successor);
 # an unfinished doc is skipped, a
