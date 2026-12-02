@@ -551,6 +551,63 @@ Drive the guest with `~/.himmel/vm-venv/bin/python` (any script that imports
 Destructive suites (`uninstall`, install/uninstall symmetry) run **WET only
 inside this guest**: restore the `clean` snapshot first, never on a station.
 
+## Leases and orphaned VMs
+
+A test VM left running after its worker is gone holds gigabytes of station memory
+and nothing stops it. Every running test VM is therefore either **owned** or an
+**orphan**, and `scripts/vm/vm-lease.sh` tells which.
+
+A running VM is owned when one of these holds it:
+
+- an active CI runner unit (`himmel-ci-<i>`);
+- a live `vm-lock.sh` holder;
+- a lease: a live, unexpired holder file under `~/.himmel/vm/leases/<vm>/` from the
+  VM's current boot. A holder from an earlier boot never counts.
+
+**What takes a lease.** `vmsdk.py` takes one on `up` and on the first SSH
+connection to a VM, and `down` drops it. `launch-guest.sh` takes one before it starts the run (a failed take warns and
+the launch goes on). The holder is the calling session or process. The lease lasts
+240 minutes from its last renewal and dies with its holder. A VM in its first 5 minutes
+with no holder reads `booting`, not orphan.
+
+**Holding a VM by hand.** To keep a VM up with no worker on it:
+
+```bash
+bash scripts/vm/vm-lease.sh take <vm> --operator --ttl <minutes>   # 1 to 10080
+bash scripts/vm/vm-lease.sh drop <vm>                              # let it go
+```
+
+**Reading it.** `bash scripts/vm/vm-lease.sh status` prints one line per running VM
+and changes nothing:
+
+```text
+<vm> owned <ci|vmlock|lease|booting> <who> <age>m
+<vm> orphan <nolease|dead|expired|ssh-only> <age>m
+<vm> unknown <why>
+```
+
+`ssh-only` is an orphan with an open connection on its SSH forward. A VM that could
+not be read is `unknown`, never an orphan. It exits 4 when the VMs cannot be read
+and 5 on a host with no VirtualBox. Station VMs, peer-job clones and non-`himmel-*`
+VMs outside the registry are out of scope.
+
+**The chief tick.** Every 120 seconds (never under `TICK_FAST=1`) the tick starts
+`vm-lease.sh tick` detached. That run writes `~/.himmel/vm/leases/.tick.last`, and the
+tick reads it into two compact fields:
+
+- `vms=<vm>:<who>:<age>m[,...]` lists the owned VMs.
+- `vmorphan=<vm>:<reason>:<age>m|<vm>:unknown[,...]` lists the orphans.
+
+Each field is absent when empty. A cache over 10 minutes old, missing or unreadable
+reads `vmorphan=?`. A host with no VirtualBox reads `vmorphan=skip`, which the compact
+line drops. `chief-wait.sh` wakes the chief when a VM enters `vmorphan=`. An orphan
+growing older does not wake it, and neither does `vms=`.
+
+**The doctor.** `himmel-doctor.sh` check C124 runs `vm-lease.sh status` under a
+75-second bound. It WARNs on an orphan or an unknown VM and names the `take
+--operator` fix. It WARNs when the VMs cannot be read and reports INFO on a host
+with no VirtualBox. It changes no VM.
+
 ---
 
 ## Quick Reference

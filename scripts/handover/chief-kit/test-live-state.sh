@@ -27,6 +27,7 @@ fi
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/live-state-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
+export HIMMEL_VMLEASE_PROBE="$tmp/no-vmlease-probe"
 tmp="$(cd "$tmp" && pwd)"
 export HANDOVER_DIR="$tmp/root" HIMMEL_QUOTA_DIR="$tmp/quota" TICKET_STATUS_STATE_DIR="$tmp/ts-state"
 mkdir -p "$HANDOVER_DIR/b"

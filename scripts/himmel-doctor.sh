@@ -2639,6 +2639,44 @@ check_c98_wrapped_window() {
         "for each: bash $REPO_ROOT/scripts/handover/chief-kit/close-wrapped-worker.sh --check [--chief for a chief] $bucket/<name>.md, then the same without --check; a chief's waiter closes these on its own each sample, so check that one is armed"
 }
 
+check_c124_vm_orphan() {
+    local lease="${HIMMEL_DOCTOR_VMLEASE:-$REPO_ROOT/scripts/vm/vm-lease.sh}" bound="${HIMMEL_DOCTOR_VMLEASE_TIMEOUT:-75}"
+    local out rc=0 vm state a b c owned="" bad="" line
+    if [ -z "$_TIMEOUT_BIN" ]; then
+        emit INFO C124-vm-orphan "VM orphans not checked: no timeout or gtimeout on PATH"
+        return 0
+    fi
+    out="$("$_TIMEOUT_BIN" -k 5 "$bound" bash "$lease" status 2>/dev/null </dev/null)" || rc=$?
+    if [ "$rc" -eq 5 ]; then
+        line="$(sed -n 's/^# skipped //p' <<<"$out" | head -n 1)"
+        emit INFO C124-vm-orphan "VM orphans not checked: ${line:-skipped}"
+        return 0
+    fi
+    if [ "$rc" -ne 0 ]; then
+        case "$rc" in 124 | 137) line="the ${bound} s bound was hit" ;; *) line="vm-lease.sh status exited $rc" ;; esac
+        emit WARN C124-vm-orphan "test VMs could not be read ($line) -- VBoxManage is there, so running VMs are not being monitored" \
+            "bash $REPO_ROOT/scripts/vm/vm-lease.sh status   # run it alone and read its error"
+        return 0
+    fi
+    while read -r vm state a b c; do
+        [ -n "$vm" ] || continue
+        case "$vm" in \#*) continue ;; esac
+        case "$state" in
+            owned) owned="$owned${owned:+, }$vm ($b, $c)" ;;
+            orphan) bad="$bad${bad:+, }$vm ($a, $b)" ;;
+            *) bad="$bad${bad:+, }$vm (unknown $a)" ;;
+        esac
+    done <<<"$out"
+    if [ -n "$bad" ]; then
+        emit WARN C124-vm-orphan "test VM(s) running with no live owner: $bad" \
+            "hold it with \`bash $REPO_ROOT/scripts/vm/vm-lease.sh take <vm> --operator --ttl <min>\`, or stop it"
+    elif [ -n "$owned" ]; then
+        emit OK C124-vm-orphan "every running test VM has an owner: $owned"
+    else
+        emit OK C124-vm-orphan "no test VM running"
+    fi
+}
+
 check_c100_fleet() {
     local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
@@ -7062,6 +7100,7 @@ run_check C120 check_c120_build_unsigned
 run_check C121 check_c121_reviewer_effort
 run_check C122 check_c122_user_scope
 run_check C123 check_c123_harness_sources
+run_check C124 check_c124_vm_orphan
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

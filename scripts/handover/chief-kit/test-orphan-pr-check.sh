@@ -20,6 +20,7 @@ check() { # <name> <expected> <actual>
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/orphan-pr-check-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
+export HIMMEL_VMLEASE_PROBE="$WORK/no-vmlease-probe"
 
 export TICKET_STATUS_STATE_DIR="$WORK/state"
 READTOK=ghp_READTOKEN0123456789
