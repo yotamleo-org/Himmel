@@ -5099,8 +5099,10 @@ Agent status of `completed` or `async_launched`, or any delegate_task return). T
 record is `$HOME/.himmel/state/retask-nonces/<session_id>.jsonl`: sha256 digests only,
 never a token, in a directory and file that must be owned, private and not a symlink.
 It fails open on its own errors (no `jq`, a bad payload, an unusable record, a failed
-append) and logs each class once per session to `$HOME/.himmel/state/retask-guard.log`;
-the block check still runs when only the record is broken. Bypass: `RETASK_GUARD_OK=1`
+append) and logs each class once per session to `$HOME/.himmel/state/retask-guard.log`
+(once per UTC day for the three classes with no usable session id: no `jq`, a bad
+payload, a bad session id); a call that carries a valid block is never blocked by an
+error of the hook's own, and the block check still runs when only the record is broken. Bypass: `RETASK_GUARD_OK=1`
 in the launching shell (no row is written). Not covered, owned by a follow-up ticket: the
 Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`, Hermes,
 `brief-lint.sh` and the skill templates.
