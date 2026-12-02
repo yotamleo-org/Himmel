@@ -624,9 +624,9 @@ test('gemini batch kind: a request that failed, or a site naming another request
     const p = await providerFixture(BATCH_SPEC);
     try {
       const answersFor = {
-        fail: [JSON.stringify({ sites: [] }), 'not json at all'],
+        fail: [JSON.stringify({ sites: [{ file: p.p.a, line: 2, why: 'earlier answer' }] }), 'not json at all'],
         'other-file': [JSON.stringify({ sites: [{ file: p.p.b, line: 1, why: 'wrong file for this request' }] }), JSON.stringify({ sites: [] })],
-        'request-error': [JSON.stringify({ sites: [] }), { error: 'the request failed' }],
+        'request-error': [JSON.stringify({ sites: [{ file: p.p.a, line: 2, why: 'earlier answer' }] }), { error: 'the request failed' }],
       }[bad];
       p.setResponder(batchResponder(answersFor));
       const r = await p.run([...p.args, '--kind', 'batch']);
