@@ -260,6 +260,7 @@ go_trust_verdict() {
     # bracket ranges and case mapping must not follow the caller's locale
     local LC_ALL=C
     local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" f line word head go=0 scope vpr vrepo name snap
+    local route_result
     case "$qid" in
         [A-Za-z0-9]*) ;;
         *) qid="" ;;
@@ -335,12 +336,15 @@ go_trust_verdict() {
             printf 'the verdict in %s is for repo '"'"'%s'"'"', not '"'"'%s'"'"' (empty: the harness repo itself) - the judge writes it with write-verdict.sh --repo <owner/name> for an adopted repo, without it otherwise.\n' "$f" "$vrepo" "$nwo"
             return 2
         fi
+        if ! route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha" "$qid"); then
+            printf '%s\n' "$route_result"
+            return 2
+        fi
         go=1
     done
-    if [ "$go" -ne 1 ]; then
-        printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
-        return 2
-    fi
+    [ "$go" -ne 1 ] || return 0
+    printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
+    return 2
 }
 
 # --- the no-op GO carry rule --------------------------------------------------
@@ -426,6 +430,35 @@ go_header_lines() {
     [ -z "$h" ] || printf '%s\n' "$h"
 }
 
+go_verdict_route_id() {
+    local header ids
+    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 1
+    ids=$(printf '%s\n' "$header" | sed -n '/^route_id:/p') || return 1
+    case "$ids" in
+        ''|'route_id: none') printf 'none\n' ;;
+        *) [[ $ids =~ ^route_id:\ [0-9a-f]{12}$ ]] || return 1
+           printf '%s\n' "${ids#route_id: }" ;;
+    esac
+}
+
+go_check_verdict_route() {
+    local route header session
+    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
+    if [[ $4 =~ ^lane-pr[1-9][0-9]*$ ]] && grep -qx 'lane-rubric: R1-R4' <<< "$header"; then
+        return 0
+    fi
+    if ! route=$(go_verdict_route_id "$1"); then
+        printf 'the signed verdict route id is malformed or ambiguous.\n'
+        return 2
+    fi
+    [ "$route" != none ] || return 0
+    session=$(printf '%s' "$1" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
+    if grep -q '^bound-from: ' <<< "$header"; then
+        session=$(printf '%s\n' "$header" | sed -n 's/^route-session: //p')
+    fi
+    node "$2/scripts/lib/verify-judge-route.mjs" "$route" "$3" "$session" 2>&1 || return 2
+}
+
 go_record_sha256() {
     _go_sha256
 }
@@ -481,9 +514,19 @@ go_nogo_cause() {
         fi
     fi
     case "$c" in
-        ci|outside-code) printf '%s\n' "$c" ;;
+        ci|outside-code|authority) printf '%s\n' "$c" ;;
         *) printf 'defect\n' ;;
     esac
+}
+
+go_ruling_held() {
+    local LC_ALL=C row
+    case "$2" in ''|0*|*[!0-9]*) return 1 ;; esac
+    [ -f "$1" ] && [ -r "$1" ] || return 1
+    row=$(grep -F -e "{\"id\": $2," "$1" 2>/dev/null | grep -E -e "^\{\"id\": $2," | tail -n 1) || return 1
+    [ -n "$row" ] || return 1
+    case "$row" in *'"reserved": true'*) return 1 ;; esac
+    return 0
 }
 
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -548,16 +591,24 @@ go_supersede_of() {
         fi
         out="$out$q $n $s"$'\n'
     done <<< "$hl"
+    [ -z "$out" ] || while IFS= read -r l; do
+        case "$l" in ruling:*) ;; *) continue ;; esac
+        if [[ ! $l =~ ^ruling:\ [1-9][0-9]*$ ]]; then
+            printf 'the GO %s carries a malformed ruling: line (%s); it must be exactly ruling: <decision id>\n' "$f" "$l"
+            return 2
+        fi
+        out="${out}ruling ${l#ruling: }"$'\n'
+    done <<< "$hl"
     [ -z "$out" ] || printf '%s\n%s' "$t" "$out"
 }
 
 # go_nogo_after <verdicts-dir> <pr> <anchor> <head> [<supersede-set> <scope>] — rc 1 on a
 # NO-GO for <pr> at <head> or a descendant (go_nogo_records), rc 2 on a read failure. A NO-GO at
 # <head> is skipped only when go_supersede_of's <supersede-set> names it, one snapshot of it
-# hashes to that sha, its cause is ci or outside-code and its stamp is strictly older than the
+# hashes to that sha, its cause is ci, outside-code or authority and its stamp is strictly older than the
 # set's line 1; each skip prints `superseded <qid> <name> <head> <go-written-at>`.
 go_nogo_after() {
-    local LC_ALL=C qids q recs rl nf nh name want ksnap ksha kc kt st="" sup="" grc
+    local LC_ALL=C qids q recs rl nf nh name want ksnap ksha kc kt kr st="" sup="" grc
     qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
     if [ -n "${5:-}" ] && [ -n "${6:-}" ]; then
         st=${5%%$'\n'*}
@@ -582,8 +633,15 @@ go_nogo_after() {
                     if [ "$ksha" = "$want" ]; then
                         kc=$(printf '%s' "$ksnap" | go_nogo_cause "$6" "$q" "$name")
                         kt=$(printf '%s' "$ksnap" | go_written_at /dev/stdin) || { printf 'cannot read the stamp of the verdict %s\n' "$nf"; return 2; }
+                        if [ "$kc" = authority ]; then
+                            kc=defect
+                            while IFS= read -r kr; do
+                                [ -n "$kr" ] || continue
+                                if go_ruling_held "${1%/*}/specs/decisions/rulings-in-force.jsonl" "$kr"; then kc=authority; break; fi
+                            done <<< "$(printf '%s\n' "$5" | awk 'NR > 1 && NF == 2 && $1 == "ruling" { print $2 }')"
+                        fi
                         case "$kc" in
-                            ci|outside-code)
+                            ci|outside-code|authority)
                                 if [ -n "$kt" ] && [[ $st > $kt ]]; then
                                     sup="${sup}superseded $q $name $nh $st"$'\n'
                                     continue

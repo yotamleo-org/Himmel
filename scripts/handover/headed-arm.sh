@@ -146,7 +146,7 @@
 #    own, or a symlink) and every lock operation would then happen inside a
 #    directory this process does not control. It prefers $XDG_RUNTIME_DIR
 #    (per-user 0700 on systemd hosts already) and otherwise falls back to a
-#    uid-qualified path under ${TMPDIR:-/tmp}, created 0700; the resulting
+#    uid-qualified path under the himmel home locks folder, created 0700; the resulting
 #    root - and an explicit HEADED_ARM_LOCK_DIR override, identically - is
 #    then VALIDATED (not a symlink, owned by this user, not group/world-
 #    writable) before anything is claimed inside it. See the validation block
@@ -215,7 +215,7 @@
 # name so a suite can shim them on PATH; HEADED_ARM_REPO overrides the repo
 # root this otherwise derives from its own location; HEADED_ARM_LOCK_DIR
 # overrides the durable per-name claim-lock root (default: $XDG_RUNTIME_DIR
-# if set, else a uid-qualified path under ${TMPDIR:-/tmp} - see the lock-root
+# if set, else a uid-qualified path under the himmel home locks folder - see the lock-root
 # note above) so a suite can point it at a throwaway directory - the override
 # is validated exactly like the default is, never a way around that check;
 # HEADED_ARM_STALE_HOOK (a no-op by default) is invoked right after a lock
@@ -277,6 +277,8 @@
 # to mean a REAL billed konsole+claude launch, twice -- so it is a
 # structural seam.
 set -u
+_HA_BRAKE_SET="${HEADED_ARM_BRAKE_OFF+1}" _HA_BRAKE_REQ="${HEADED_ARM_BRAKE_OFF-}"
+unset HEADED_ARM_BRAKE_OFF
 
 usage() {
     echo "usage: headed-arm.sh [--dry-run] [--role chief|signer] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model] [context: 1m|standard]" >&2
@@ -981,6 +983,18 @@ _ha_outcome() {
 }
 # shellcheck source=scripts/lib/fleet-launch.sh
 . "$(dirname "$0")/../lib/fleet-launch.sh" || exit 10
+_HA_BRAKE_OFF=0
+if [ -n "$_HA_BRAKE_SET" ]; then
+    _ha_csg="$(dirname "$0")/../lib/chokepoint-seam-guard.sh"
+    # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
+    if [ "$_HA_BRAKE_REQ" = 1 ] && { [ -r "$_ha_csg" ] && . "$_ha_csg"; } 2>/dev/null \
+        && fleet_brake_hop_clean "/proc/$$/environ"; then
+        _HA_BRAKE_OFF=1
+    else
+        echo "headed-arm: HEADED_ARM_BRAKE_OFF not honoured (not 1, the seam guard library is unreadable, or this environment carries a Claude Code marker): the hourly brake stays on for this launch" >&2
+    fi
+    unset -v _ha_csg
+fi
 _HA_MANAGED_SETTLED=0
 # shellcheck disable=SC2329  # invoked by EXIT
 _ha_exit() {
@@ -1389,7 +1403,7 @@ STALE_LOCK_SECS=120
 #
 # Fixed: prefer $XDG_RUNTIME_DIR (already a per-user 0700 directory on
 # systemd hosts - exactly the property wanted) when it is set; otherwise
-# fall back to a uid-qualified path under ${TMPDIR:-/tmp}, created 0700.
+# fall back to a uid-qualified path under the himmel home locks folder, created 0700.
 # HEADED_ARM_LOCK_DIR stays an explicit override, but the SAME validation
 # below applies to it too, so a test seam cannot become the one
 # unvalidated path.
@@ -1398,7 +1412,13 @@ if [ -n "${HEADED_ARM_LOCK_DIR:-}" ]; then
 elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then
     LOCKDIR="$XDG_RUNTIME_DIR/himmel-headed-arm-locks"
 else
-    LOCKDIR="${TMPDIR:-/tmp}/himmel-headed-arm-locks.$(id -u)"
+    _lock_tmp_lib="$(cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh"
+    # shellcheck source=../lib/himmel-tmp.sh
+    if ! { [ -r "$_lock_tmp_lib" ] && . "$_lock_tmp_lib" && _lock_home="$(himmel_tmp_home_root)"; }; then
+        echo "headed-arm: cannot resolve the claim-lock root (XDG_RUNTIME_DIR is unset and $_lock_tmp_lib gave no home folder) - refusing to silently skip a launch that was never actually claimed" >&2
+        exit 5
+    fi
+    LOCKDIR="$_lock_home/locks/himmel-headed-arm-locks.$(id -u)"
 fi
 # Resolved to absolute the SAME way $LOG was above ($_here
 # prefix, no `cd`) and for the same reason - the post-launch `rm -rf
@@ -1921,12 +1941,12 @@ else
 fi
 
 # tab_launch - HIMMEL_WORKER_SESSION_TABS=1: open this worker as a new tab in its
-# chief's one window (konsole's D-Bus /Windows/1 newSession) instead of a
+# chief's host window (a konsole D-Bus newSession) instead of a
 # --separate window of its own, and point KPID at that window. The tab's
 # process is the worker itself (runCommand execs it over the tab's shell),
 # so closing a worker - close-wrapped-worker TERMs its claude pid - closes only
 # its tab, and a crashed worker leaves only its own tab dead.
-# The tab's shell inherits the WINDOW's environment (the first worker's), not
+# The tab's shell inherits the WINDOW's environment (the launch that opened it), not
 # this arm's, so the tab runs a one-shot script that rebuilds this arm's env
 # with `env -i`, keeping only the tab's own terminal variables. That script
 # holds this env (secrets included) for the second it takes the tab to start:
@@ -1956,14 +1976,22 @@ tab_predecessor_name() {
     fi
     printf '%s%s%s\n' "${BASH_REMATCH[1]}" "$letters" "${BASH_REMATCH[3]}"
 }
+tab_host_window() {
+    local a
+    case "$1" in ''|*[!0-9]*|0|1) return 1 ;; esac
+    kill -0 "$1" 2>/dev/null || return 1  # swallow-ok: a pid that cannot be signalled is dead or not ours, so it is not adopted
+    case "$(cat "/proc/$1/comm" 2>/dev/null)" in konsole*) ;; *) return 1 ;; esac  # swallow-ok: a pid with no readable comm is dead or not ours, so it is not adopted
+    while IFS= read -r -d '' a; do
+        case "$a" in tabtitle=HIMMEL-tabs-*) return 0 ;; esac
+    done 2>/dev/null < "/proc/$1/cmdline"  # swallow-ok: an unreadable argv is not a host window
+    return 1
+}
 # tab_live_window <chief name> - print the pid recorded for that chief's tab
-# window when it is a live konsole. Returns 1 for no record, a bad pid, or a
-# pid that is not a konsole.
+# window when it is a live host window. Returns 1 for no record or any other pid.
 tab_live_window() {
     local w
     w="$(cat "$LOCKDIR/tabs-$1.window" 2>/dev/null)"  # swallow-ok: no readable record means no window to adopt
-    case "$w" in ''|*[!0-9]*|0|1) return 1 ;; esac
-    case "$(cat "/proc/$w/comm" 2>/dev/null)" in konsole*) ;; *) return 1 ;; esac  # swallow-ok: a pid with no readable comm is dead or not ours, so it is not adopted
+    tab_host_window "$w" || return 1
     printf '%s\n' "$w"
 }
 # tab_chain_window <chief name> - print the newest live konsole window recorded
@@ -1983,21 +2011,62 @@ tab_chain_window() {
     done < <(ls -1t -- "$LOCKDIR"/tabs-*.window 2>/dev/null)
     return 1
 }
+TAB_HOST=""
+tab_open_host() {
+    local hl="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.host.lock" crc=0 n=0 h end own
+    local hold="${HEADED_ARM_TAB_HOST_HOLD:-60}" polls="${HEADED_ARM_TAB_HOST_POLLS:-40}"
+    local psleep="${HEADED_ARM_TAB_HOST_POLL_SLEEP:-0.25}" wait_s="${HEADED_ARM_TAB_HOST_WAIT:-15}"
+    TAB_HOST=""
+    if [ -n "${HEADED_ARM_TAB_HOST_CLAIM_HOOK:-}" ]; then "$HEADED_ARM_TAB_HOST_CLAIM_HOOK"; fi
+    ( LOCK="$hl" claim_lock "$hl" ) || crc=$?
+    if [ "$crc" = 1 ]; then
+        end=$((SECONDS + wait_s))
+        while [ "$SECONDS" -lt "$end" ]; do
+            if h="$(tab_live_window "$HIMMEL_CONSOLE_NAME")"; then TAB_HOST="$h"; return 0; fi
+            sleep "$psleep"
+        done
+        echo "$(date +%F_%T) WARN: tab host for $HIMMEL_CONSOLE_NAME busy - opening its own window" >> "$LOG"
+        return 1
+    elif [ "$crc" != 0 ]; then
+        echo "$(date +%F_%T) WARN: tab host claim for $HIMMEL_CONSOLE_NAME failed (rc $crc) - opening its own window" >> "$LOG"
+        return 1
+    fi
+    if h="$(tab_live_window "$HIMMEL_CONSOLE_NAME")"; then
+        rm -rf "$hl"
+        TAB_HOST="$h"; return 0
+    fi
+    own="$(cat "$hl/acquired" 2>/dev/null)" || own=""  # swallow-ok: an unreadable stamp matches no later read, so the claim is treated as lost
+    "$KONSOLE" --separate --workdir "$REPO" -p "tabtitle=HIMMEL-tabs-$HIMMEL_CONSOLE_NAME" -e sleep "$hold" >> "$LOG" 2>&1 &
+    h=$!
+    until "$QDBUS" "org.kde.konsole-$h" > /dev/null 2>&1; do  # swallow-ok: the poll only asks whether the window is up yet; a window that never answers is logged below
+        n=$((n + 1))
+        if [ "$n" -ge "$polls" ]; then
+            [ -z "$own" ] || [ "$(cat "$hl/acquired" 2>/dev/null)" != "$own" ] || rm -rf "$hl"  # swallow-ok: a claim with no readable stamp is not ours to remove
+            echo "$(date +%F_%T) WARN: tab host window for $HIMMEL_CONSOLE_NAME did not come up - opening its own window" >> "$LOG"
+            return 1
+        fi
+        sleep "$psleep"
+    done
+    if [ -z "$own" ] || [ "$(cat "$hl/acquired" 2>/dev/null)" != "$own" ]; then  # swallow-ok: a claim with no readable stamp is not ours
+        echo "$(date +%F_%T) WARN: tab host claim for $HIMMEL_CONSOLE_NAME was taken over - host window pid=$h not recorded" >> "$LOG"
+    else
+        if ! ( umask 077; printf '%s\n' "$h" > "$TAB_WINDOW_FILE.$$" && mv -f "$TAB_WINDOW_FILE.$$" "$TAB_WINDOW_FILE" ) 2>>"$LOG"; then
+            rm -f "$TAB_WINDOW_FILE.$$"
+            echo "$(date +%F_%T) WARN: tab host window for $HIMMEL_CONSOLE_NAME not recorded - its next worker opens another host" >> "$LOG"
+        fi
+        rm -rf "$hl"
+    fi
+    echo "$(date +%F_%T) tab host window pid=$h opened for $HIMMEL_CONSOLE_NAME" >> "$LOG"
+    TAB_HOST="$h"
+}
 tab_launch() {
-    local wpid sid tab_sh kv pred record=1
+    local wpid sid tab_sh kv pred record=1 adopt_record=0
     case "${HIMMEL_WORKER_SESSION_TABS:-0}" in 1) ;; join) record=0 ;; *) return 1 ;; esac
     [ "$ROLE" != "chief" ] && [ "$ROLE" != "signer" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1
     case "${HIMMEL_CONSOLE_NAME:-}" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
     TAB_WINDOW_FILE="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.window"
-    wpid=""
-    if [ "$record" = 0 ]; then
-        wpid="$(tab_live_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
-    elif [ -r "$TAB_WINDOW_FILE" ]; then
-        wpid="$(cat "$TAB_WINDOW_FILE")"
-        case "$wpid" in ''|*[!0-9]*|0|1) wpid="" ;; esac
-    fi
-    if [ -z "$wpid" ] || ! kill -0 "$wpid" 2>/dev/null; then
-        TAB_RECORD=$record; wpid=""
+    wpid="$(tab_live_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
+    if [ -z "$wpid" ]; then
         case "${HIMMEL_CHIEF_PREDECESSOR:-}" in
             ''|*[!A-Za-z0-9._-]*) ;;
             *) wpid="$(tab_live_window "$HIMMEL_CHIEF_PREDECESSOR")" || wpid="" ;;
@@ -2006,7 +2075,13 @@ tab_launch() {
             wpid="$(tab_live_window "$pred")" || wpid=""
         fi
         [ -n "$wpid" ] || wpid="$(tab_chain_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
-        [ -n "$wpid" ] || return 1
+        if [ -n "$wpid" ]; then
+            adopt_record=$record
+        else
+            [ "$record" = 1 ] || return 1
+            tab_open_host || return 1
+            wpid="$TAB_HOST"
+        fi
     fi
     tab_sh="$LOCK/tab.sh"
     case "$tab_sh" in
@@ -2043,11 +2118,14 @@ tab_launch() {
         # launch unconfirmed (exit 7), which a managed attempt records as unknown and never retries blindly.
         echo "$(date +%F_%T) WARN: tab launch for $NAME is ambiguous (runCommand on /Sessions/$sid failed after the tab opened) - not opening a second window" >> "$LOG"
     fi
+    TAB_RECORD=$adopt_record
     KPID="$wpid"
     TAB_SESSION="$sid"
 }
 
-fleet_launch_commit || { echo 'headed-arm: fleet-paused: final commitment refused' >&2; exit 10; }
+_ha_commit=()
+[ "$_HA_BRAKE_OFF" != 1 ] || _ha_commit=(--brake-off)
+fleet_launch_commit ${_ha_commit[@]+"${_ha_commit[@]}"} || { echo 'headed-arm: fleet-paused: final commitment refused' >&2; exit 10; }
 if ! tab_launch; then
     "$KONSOLE" --separate --workdir "$REPO" -p "tabtitle=$NAME" -e "${TERM_ARGV[@]}" >> "$LOG" 2>&1 &
     KPID=$!

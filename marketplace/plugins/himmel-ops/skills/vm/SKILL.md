@@ -1,6 +1,6 @@
 ---
 name: vm
-description: Start/stop/snapshot test VMs; run the VM e2e; arm claude on one.
+description: Start, stop and snapshot test VMs, run the VM e2e, arm claude on one. Use when a check needs a test VM rather than the station.
 ---
 
 # vm — VM lifecycle + e2e runbook

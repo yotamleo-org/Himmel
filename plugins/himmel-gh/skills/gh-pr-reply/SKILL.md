@@ -1,6 +1,6 @@
 ---
 name: gh-pr-reply
-description: Reply to a specific PR review thread by 6-char prefix ("reply to thread a3f2c1"). Not general PR comments/Jira.
+description: Reply to one PR review thread by its 6-char prefix. Use when asked to "reply to thread a3f2c1". Not general PR comments or Jira.
 ---
 
 # gh-pr-reply

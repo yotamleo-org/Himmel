@@ -74,6 +74,25 @@ notice_refusal=$(notice_check "$verdict") || die "cannot scan $verdict for a pas
 # Each reader below consumes the whole file before the match: a `grep -q` at the end of a pipe exits
 # at its first hit, and under pipefail the upstream grep then dies of SIGPIPE on a large return.
 return_text=$(grep -v '^CONTENT-SHA256 ' "$verdict")
+
+read_cr=$'\r'; read_nbsp=$'\xc2\xa0'; read_hex='^[0-9a-fA-F]{7,}$'; read_sha='^[0-9a-fA-F]{64}$'
+read_head='^READ(-[A-Z0-9]+)?([[:space:]]|'"$read_nbsp"')*([^[:space:]]*)'
+read_sha_first='^READ(-SHA256)?\ [0-9a-f]{64}\ {1,2}[^[:space:]][^'"$read_cr"']*$'
+read_path_first='^READ(-SHA256)?\ /([^'"$read_cr"']*[^[:space:]])?\ [0-9a-f]{64}$'
+read_lines=$(grep -nE "^READ(-[A-Z0-9]+)?([[:space:]]|$read_nbsp|\$)" "$verdict"); read_scan=$?
+[ "$read_scan" -le 1 ] || die "cannot scan $verdict for READ lines"
+while IFS= read -r numbered; do
+  [ -n "$numbered" ] || continue
+  lineno=${numbered%%:*}; text=${numbered#*:}
+  [[ "$text" =~ $read_head ]]; read_first=${BASH_REMATCH[3]}
+  read_trim=${text//$read_nbsp/ }; read_trim=${read_trim%"${read_trim##*[![:space:]]}"}; read_last=${read_trim##*[[:space:]]}
+  if [ -n "$read_first" ] && [[ "$read_first" != /* ]] && ! [[ "$read_first" =~ $read_hex ]] && ! [[ "$read_last" =~ $read_sha ]]; then continue; fi
+  read_exotic=$(LC_ALL=C; case "$text" in *[!\ -~$'\t']*) echo yes ;; esac)
+  [ -z "$read_exotic" ] || die "$verdict:$lineno: malformed READ line '$text'; a READ quote holds printable ASCII only, so no seal is written"
+  [[ "$text" =~ $read_sha_first || "$text" =~ $read_path_first ]] \
+    || die "$verdict:$lineno: malformed READ line '$text'; a READ quote is 'READ <sha256> <path>' or 'READ <absolute path> <sha256>', so no seal is written"
+done <<<"$read_lines"
+
 grep -qwF -- "$quoted" <<<"$return_text" || die "$verdict does not quote $quoted; the critic's return must quote the sha256 of the file it read, or the seal would only vouch for whatever is on disk now"
 
 actual=$(sha256sum "$read_file" | cut -d' ' -f1)

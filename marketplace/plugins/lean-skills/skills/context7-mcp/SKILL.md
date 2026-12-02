@@ -1,6 +1,6 @@
 ---
 name: context7-mcp
-description: Fetch current docs for a named library or API via Context7.
+description: Fetch current docs for a named library or API via Context7. Use when code depends on a library's current API.
 ---
 
 When the user asks about libraries, frameworks, or needs code examples, use Context7 to fetch current documentation instead of relying on training data.

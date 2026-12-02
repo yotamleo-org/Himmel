@@ -1440,6 +1440,8 @@ cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$(dirname "
 # arm-resume resolves its plugin profile through ../lanes (fail-closed).
 mkdir -p "$FAILOPEN/lanes"
 cp "$(dirname "$ARM")/../lanes"/* "$FAILOPEN/lanes/" 2>/dev/null || true
+ln -s "$(cd "$(dirname "$ARM")/../guardrails" && pwd)" "$FAILOPEN/guardrails"
+ln -s "$(cd "$(dirname "$ARM")/../hooks" && pwd)" "$FAILOPEN/hooks"
 mkdir -p "$TMP/scripts/models"
 cp "$(dirname "$ARM")/../models/prompt-targets.json" "$TMP/scripts/models/prompt-targets.json"
 # telemetry.sh is the SUBJECT of this test — it must be the only thing missing.
@@ -1482,7 +1484,7 @@ assert_not_contains "T24 broken lib: the parse error is not leaked to the operat
 FAILOPEN_NEG="$TMP/failopen-neg"
 rm -rf "$FAILOPEN_NEG"
 mkdir -p "$FAILOPEN_NEG"
-cp -R "$FAILOPEN/handover" "$FAILOPEN/lib" "$FAILOPEN/lanes" "$FAILOPEN_NEG/"
+cp -R "$FAILOPEN/handover" "$FAILOPEN/lib" "$FAILOPEN/lanes" "$FAILOPEN/guardrails" "$FAILOPEN/hooks" "$FAILOPEN_NEG/"
 sed -e '\#bash -n .*lib/telemetry\.sh#d' -e '\#lib/telemetry\.sh#s# 2>/dev/null || true##' "$FAILOPEN/handover/arm-resume.sh" \
     > "$FAILOPEN_NEG/handover/arm-resume.sh"
 # A no-op sed would make this control vacuous — the exact class of bug the
@@ -2415,6 +2417,8 @@ mkdir -p "$T32S_TREE/handover" "$T32S_TREE/lib" "$T32S_TREE/lanes"
 cp "$(dirname "$ARM")"/*.sh "$T32S_TREE/handover/" 2>/dev/null || true
 cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$(dirname "$ARM")/../lib"/*.py "$T32S_TREE/lib/" 2>/dev/null || true
 cp "$(dirname "$ARM")/../lanes"/* "$T32S_TREE/lanes/" 2>/dev/null || true
+ln -s "$(cd "$(dirname "$ARM")/../guardrails" && pwd)" "$T32S_TREE/guardrails"
+ln -s "$(cd "$(dirname "$ARM")/../hooks" && pwd)" "$T32S_TREE/hooks"
 mkdir -p "$TMP/scripts/models"
 cp "$(dirname "$ARM")/../models/prompt-targets.json" "$TMP/scripts/models/prompt-targets.json"
 T32S_REG="$T32S_TREE/chokepoints.json"
@@ -5370,8 +5374,8 @@ assert_contains "2192 --model flows into the at payload" '--model opus' "$out"
 out=$(posix_env "$SCHED_STUB_T17" bash "$ARM" --time "$(future_time)" --handover "$HO_2192" --force --dry-run 2>&1)
 rc=$?
 assert_rc "2192 no-flag dry-run exits 0" 0 "$rc"
-assert_contains "2192 no --model given defaults a non-chief arm to opus (ruling 30)" '--model opus' "$out"
-assert_contains "2192 no --model given states the opus default in the reason" "non-chief arms default to opus)" "$out"
+assert_contains "2192 no --model given takes the routed model of a build resume" '--model claude-sonnet-5-5' "$out"
+assert_contains "2192 no --model given states the route in the reason" "no --model given; route W2 for kind build" "$out"
 assert_not_contains "2192 the default reason cites no ruling number" "ruling 30" "$out"
 
 HO_2192_CHIEF="${HO_2192%.md}-chief.md"
@@ -5379,7 +5383,7 @@ cp -- "$HO_2192" "$HO_2192_CHIEF"
 out=$(posix_env "$SCHED_STUB_T17" bash "$ARM" --time "$(future_time)" --handover "$HO_2192_CHIEF" --force --dry-run 2>&1)
 rc=$?
 assert_rc "2192 no-flag chief-named dry-run exits 0" 0 "$rc"
-assert_not_contains "2192 no --model token for a chief-named handover (ruling 25)" "--model" "$out"
+assert_contains "2192 a chief-named handover takes the chief route" "--model claude-opus-5-5" "$out"
 
 # crontab treats an unescaped % as end-of-command +
 # stdin even inside %q-quoting, so a MODEL containing % needed \%-escaping

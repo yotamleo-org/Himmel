@@ -1,6 +1,6 @@
 ---
 name: jira-transition
-description: Move/transition a Jira issue status ("move PROJ-46 to In Progress"). Needs key + target status. Not PR status changes.
+description: Move a Jira issue to another status. Use when asked to "move PROJ-46 to In Progress". Needs a key and a target status. Not PR status changes.
 ---
 
 Run this block with the key and target status from the user's message in place of `"$1"` and `"$2"`. The block resolves the transition ID from the metadata cache.

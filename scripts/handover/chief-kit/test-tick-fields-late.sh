@@ -1534,6 +1534,47 @@ HIMMEL_RELEASE_STATE_DIR="$PH/rel" TICK_STATE_DIR="$GD/state" TICK_NOW=2026-11-1
 same 'golden holds file: the producer output equals fixtures/pool-holds-golden.json' \
     "$(jq -S 'del(.doc)' "$GD/state/pool-holds-HIMMEL-nextleg-2026-11-15GD-roadmap-chief.json" 2>/dev/null)" "$(jq -S 'del(.doc)' "$HERE/fixtures/pool-holds-golden.json" 2>/dev/null)"
 
+FT="$W/ft12097"; mkdir -p "$FT/mirror/HIMMEL" "$FT/state" "$FT/rel" "$FT/stub-jira"
+mk_ft() {
+    printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-%s: %s\n\n## Description\n\nEdit scripts/lib/ft12097-%s.sh only.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' \
+        "$1" "$2" "$1" "$3" "$1" > "$FT/mirror/HIMMEL/HIMMEL-$1.md"
+}
+mk_ft 9201 "To Do" "parked to do"
+mk_ft 9202 "In Progress" "parked in progress nobody holds"
+mk_ft 9203 "IN CI" "parked in ci"
+mk_ft 9204 "IN CI" "parked in ci with a merged pr"
+printf 'v1.0.1\tfalse\t\n' > "$FT/mirror/HIMMEL.versions.tsv"
+cat > "$FT/stub-jira/index.js" <<'NCEOF'
+const a = process.argv.slice(2);
+if (a[0] === 'release' && a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
+else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
+NCEOF
+python3 -I - "$FT/record.jsonl" <<'PYEOF'
+import hashlib, json, sys
+cand = {'plan': {'buckets': [{'id': 'held', 'title': 'Held', 'hold': 'operator', 'waves': [['HIMMEL-9201', 'HIMMEL-9202', 'HIMMEL-9203', 'HIMMEL-9204']]}]}, 'overlay': None}
+canon = json.dumps(cand, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+row = {'rev': 1, 'prev': '', 'confirm': hashlib.sha256(('0\n' + canon).encode()).hexdigest()[:12], 'at': '2026-12-02T00:00:00Z', 'by': 'fixture',
+       'decision': 1001, 'words': 'fixture words', 'yes': 'fixture yes', 'plan': cand['plan'], 'overlay': None}
+open(sys.argv[1], 'w').write(json.dumps(row, separators=(',', ':'), ensure_ascii=False) + '\n')
+PYEOF
+ft_doc="$FT/chief.md"
+printf '# chief\n\n## Live state\n\nfill-order: %s r1\n\n## Results\n' "$FT/record.jsonl" > "$ft_doc"
+ft_rows="$(OW_MERGED_ROWS='4950\tfix: [HIMMEL-9204] merged\tfix/himmel-9204-m\n' NEXT_DISPATCH_MIRROR="$FT/mirror/HIMMEL" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_GIT_DIR="$W/ow-main" NEXT_DISPATCH_MAIN_REF=main \
+    NEXT_DISPATCH_JIRA_CLI="$FT/stub-jira/index.js" bash "$HERE/next-dispatchable.sh" --dispositions --no-classify --top 1000 --doc "$ft_doc" --owners HIMMEL-999 2>/dev/null)"
+ft_why='held by fill-order r1: bucket held (waits on operator)'
+for n in 9201 9202 9203 9204; do
+    contains "fill-order-disposed: the dispatcher says parked HIMMEL-$n is held by the record" "$ft_rows" "# disposition HIMMEL-$n $ft_why"
+done
+ft_pd="$(printf '%s\n' "$ft_rows" | HIMMEL_RELEASE_STATE_DIR="$FT/rel" TICK_STATE_DIR="$FT/state" bash "$SUT" --pool-dispositions --doc "$ft_doc" 2>/dev/null)"
+for n in 9201 9202 9203 9204; do
+    not_contains "fill-order-disposed: parked HIMMEL-$n is no # pool-unresolved line" "$ft_pd" "# pool-unresolved held HIMMEL-$n"
+done
+not_contains 'fill-order-disposed: the real dispatcher output leaves no key unresolved' "$ft_pd" '# pool-unresolved'
+ft_k1=HIMMEL-9201; ft_k2=HIMMEL-9202
+ft_canned="$(printf '# disposition %s %s\n# disposition %s held by someone else\n' "$ft_k1" "$ft_why" "$ft_k2" | HIMMEL_RELEASE_STATE_DIR="$FT/rel" TICK_STATE_DIR="$FT/state" bash "$SUT" --pool-dispositions --doc "$ft_doc" 2>/dev/null)"
+not_contains 'fill-order-disposed: a canned held-by-fill-order reason is dispositioned' "$ft_canned" '# pool-unresolved held HIMMEL-9201'
+contains 'fill-order-disposed control: any other reason still goes unresolved' "$ft_canned" '# pool-unresolved held HIMMEL-9202 held by someone else'
+
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-fields-late.sh'
     exit 0

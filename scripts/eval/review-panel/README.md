@@ -235,7 +235,10 @@ responding_model}` under `case_evidence[<case>].critics[<critic>]` of the
   the receipt, else null.
 - **protocol skip** (`effective` false, outside denominators and failure
   counts): `tier-excluded` and `keep-one-skipped` never ran and hold no header
-  slot; `critic-skipped` (an api lane off) holds its slot.
+  slot; nor do the review-family slot's `same-family-skipped`,
+  `standby-skipped` and `not-accepted` (an answer from the author's own
+  family, which never counts for the gate); `critic-skipped` (an api lane off)
+  holds its slot.
 - **failure** (`effective` true, `unavailable`): timeout, a nonzero rc,
   malformed output, a panel deadline. A deadline before launch holds no header
   slot; one inside a counted fallback chain does.
@@ -641,13 +644,18 @@ it except to tell in which cases a critic answered.
 **The pre-flight.** Before the first panel call `run.sh` asks the launcher what
 it would launch for each roster row:
 `critic-first-pass.sh --print-launch --model <m> --provider <p> --slug <s>`
-prints one JSON line, `{"path", "provider", "profile", "effort"}`, and makes no
-call. The file asked is the `critic-first-pass.sh` beside the panel `run.sh`
-calls, so a panel named by `REVIEW_PANEL_CMD` needs a `critic-first-pass.sh`
-beside it. The sweep stops with exit 2, before any panel call, when that file is
-missing (the message names the path it looked for), when a row has no effort,
-when the launcher would run another effort than the row names, or when it gives
-no answer. A sweep with `CR_CRITIC_PROFILE` set is refused by the stamp, as one
+prints one JSON line, `{"path", "provider", "profile", "profile_passed", "effort"}`,
+and makes no call. `profile` is the hermes profile the launch asks for;
+`profile_passed`, present for a hermes launch only, is the profile the launch
+would really run under (`default` when the asked profile is not found under the
+hermes home, in which case `invoke.sh` passes no `-p` at all). The file asked is the `critic-first-pass.sh` beside
+the panel `run.sh` calls, so a panel named by `REVIEW_PANEL_CMD` needs a
+`critic-first-pass.sh` beside it. The sweep stops with exit 2, before any panel
+call, when that file is missing (the message names the path it looked for), when
+a row has no effort, when the launcher would run another effort than the row
+names, when the profile it asks for would not be the one passed (the message ends
+"no panel call made"), when `--path` names one critic twice, or when it gives no
+answer. A sweep with `CR_CRITIC_PROFILE` set is refused by the stamp, as one
 with `CR_CLAUDE_CRITIC_EFFORT` set is.
 
 `--path <slug>=<name>` (repeatable) pins the launch path of one critic. It

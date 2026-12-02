@@ -134,6 +134,19 @@
       "grandfathered": true
     },
     {
+      "id": "retask-guard",
+      "default_path": "~/.himmel/state/retask-guard.log",
+      "override_env": "HIMMEL_RETASK_GUARD_LOG",
+      "writer": "scripts/hooks/guard-retask-channel.sh",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false
+    },
+    {
       "id": "cadence-alerts",
       "default_path": "~/.himmel/state/cadence-alerts.log",
       "override_env": "CADENCE_ALERT_FILE",

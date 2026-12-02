@@ -1,5 +1,5 @@
 2baa6d1a07ca561e0ac8d0d6a3e3dcbd75085cbd  .claude-plugin/marketplace.json
-37b8c38950b030b98aa423d13537518d18fe3b2f  .claude-plugin/plugin.json
+a36c8106ce4cf32d2331a5a74ffde331b76f97d7  .claude-plugin/plugin.json
 1014ba78880c899e842b397cb89a878be4671f7d  .editorconfig
 0f84e752fb58bca72b25d5a1075cf598912c5c1c  .github/CODEOWNERS
 7f05038234ebcf35b4bffcf4fb2ea9e84e442b2b  .github/ISSUE_TEMPLATE/bug_report.md
@@ -223,7 +223,7 @@ a2720ff0492747f017399eff5e7160b377de06c2  dist/utils/truncate.d.ts
 b8b044dd8b215d1acb86011d4ed406a40c365808  dist/windows-git-worker.d.ts.map
 f9c87e37687ed525030840604b70e36eea9707ad  dist/windows-git-worker.js
 df1edb5ea2856c8cd5842e2b45ea825853379cea  dist/windows-git-worker.js.map
-a9e551ccc60f760224c7f461e94c0818673bfba9  package-lock.json
+4487154029fed54627f22b47b7fe2f560e8c3e83  package-lock.json
 2d654ec4c000bcd124414427053a4437c97a79f6  package.json
 ae323f37c223573fbbe914b4713a349400dfe1e5  scripts/clean-dist.mjs
 4d7f97b3248c4824585b019cf95cf4e3db035c9c  scripts/setup.mjs

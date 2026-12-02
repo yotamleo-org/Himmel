@@ -1,6 +1,6 @@
 ---
 name: gh-init
-description: Bootstrap/verify GitHub CLI auth ("set up gh", "check gh auth", "is gh logged in"). Not PR ops or Jira setup.
+description: Bootstrap or verify GitHub CLI auth. Use when asked to set up gh, check gh auth or whether gh is logged in. Not PR ops or Jira setup.
 ---
 
 # gh-init

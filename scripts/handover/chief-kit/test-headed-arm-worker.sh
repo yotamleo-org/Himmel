@@ -1210,6 +1210,134 @@ fi
 contains "SKIPPED-BANK: log names the bank exhaustion" \
   "$(cat "$d13b/log" 2>/dev/null || true)" "bank exhausted"
 
+BO_NAMES="HOME PATH TMPDIR HANDOVER_DIR HIMMEL_FLEET_SLOTS XDG_RUNTIME_DIR HIMMELCTL_CACHE_DIR HIMMEL_CONFIG_DIR JIRA_PROJECTS HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_DENIAL_ACK_DIR WORKER_SESSION_PRETRUST_HOME BRIEF_LINT_JIRA_CLI HEADED_ARM_UNAME UNGUARDED_LAUNCH_OK HEADED_ARM_WORKER_WAKER HEADED_ARM_WORKER_PROFILES PLUGIN_PROFILES_ADAPTERS"
+bo_env() {
+  local -a kv=()
+  local n
+  for n in $BO_NAMES; do [ -z "${!n+x}" ] || kv+=("$n=${!n}"); done
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+  shift
+  env -i "${kv[@]}" "$@"
+}
+BO_LIB="$(cd "$HERE/../../lib" && pwd)"
+bo="$tmp/bo"; mkdir -p "$bo"
+BO_BANK="$bo/bank-preflight.sh"
+# shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
+printf '%s\n' '#!/usr/bin/env bash' ': > "$BO_STATE/bank-ran"' \
+  'if [ "${CADENCE_USAGE_BURST_CAP-}" = off ]; then echo PROCEED; else echo SKIPPED-BANK; fi' > "$BO_BANK"
+BO_REC="$bo/rec-preflight.sh"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' '. "$BO_LIB_DIR/chokepoint-seam-guard.sh"' \
+  'printf "cap=%s\n" "${CADENCE_USAGE_BURST_CAP-<unset>}" > "$BO_STATE/rec"' \
+  'if _csg_has_marker "/proc/$$/environ"; then echo marker=yes; else echo marker=no; fi >> "$BO_STATE/rec"' \
+  'echo PROCEED' > "$BO_REC"
+BO_96="$bo/deny-preflight.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "usage-preflight.sh: seam(s) CADENCE_USAGE_BURST_CAP differ - refusing" >&2' 'exit 96' > "$BO_96"
+BO_TARGET="$bo/target.sh"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' \
+  '{ printf "brake=%s\n" "${HEADED_ARM_BRAKE_OFF-<unset>}"; printf "cap=%s\n" "${CADENCE_USAGE_BURST_CAP-<unset>}"' \
+  '  printf "launcher-env=%s\n" "${HEADED_ARM_LAUNCHER_ENV-}"' \
+  '  if (. "$BO_LIB_DIR/chokepoint-seam-guard.sh" && . "$BO_LIB_DIR/fleet-launch.sh" && fleet_brake_hop_clean "/proc/$$/environ") 2>/dev/null; then echo hop=keep; else echo hop=drop; fi' \
+  '} > "$BO_STATE/target"' \
+  '[ -z "${HEADED_ARM_OUTCOME_FILE:-}" ] || echo launched > "$HEADED_ARM_OUTCOME_FILE"' 'exit 0' > "$BO_TARGET"
+chmod 755 "$BO_BANK" "$BO_REC" "$BO_96" "$BO_TARGET"
+bo_launch() {
+  local row="$1" pf="$2"
+  local -a kv=()
+  shift 2
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+  shift
+  bo_d="$bo/$row"; rm -rf "$bo_d"; mkdir -p "$bo_d"
+  bo_rc=0
+  bo_out="$(bo_env BO_STATE="$bo_d" BO_LIB_DIR="$BO_LIB" WORKER_SESSION_EFFORT=high \
+    HEADED_ARM_WORKER_TARGET="$BO_TARGET" HEADED_ARM_WORKER_PREFLIGHT="$pf" HIMMEL_FLEET_SLOTS="$bo_d/slots" \
+    ${kv[@]+"${kv[@]}"} -- bash "${BO_TREE:-$HERE}/headed-arm-worker.sh" --profile worker-impl --chief bo-chief "$@" \
+    "PROJ-12223-N1-$row" "$doc_tier_opus" "$bo_d/sig" "$PAST" "$bo_d/log" claude-opus-5-5 2>&1)" || bo_rc=$?
+}
+bo_file() { cat "$bo_d/$1" 2>/dev/null || true; }
+
+if [ -r /proc/self/environ ]; then
+  bo_launch bo1 "$BO_BANK" -- --brake-off
+  [ "$bo_rc" -eq 0 ] || printf 'BO1 diagnostic: %s\n' "$(printf '%s' "$bo_out" | tail -5)"
+  check "BO1 --brake-off: a launch the hourly brake would block exits 0" "$bo_rc" 0
+  check "BO1 --brake-off: ... and reaches headed-arm.sh" "$(bo_file target | grep -c '^brake=')" 1
+  contains "BO1 --brake-off: the launcher's log names the lift" "$(bo_file log)" "hourly spending brake off for this launch (PROJ-12223-N1-bo1, go-code route)"
+  bo_launch bo3 "$BO_BANK" --
+  check "BO3 no --brake-off: the brake refuses the launch with 11" "$bo_rc" 11
+  check "BO3 no --brake-off: the brake stub really ran" "$([ -e "$bo_d/bank-ran" ] && echo yes)" yes
+  check "BO3 no --brake-off: headed-arm.sh never ran" "$(bo_file target)" ""
+  bo_launch bo2 "$BO_REC" -- --brake-off
+  check "BO2 the go-code launch with --brake-off exits 0" "$bo_rc" 0
+  check "BO2 the preflight call sees CADENCE_USAGE_BURST_CAP=off and no Claude Code marker" "$(bo_file rec)" "$(printf '%s\n' cap=off marker=no)"
+  contains "BO2 headed-arm.sh sees HEADED_ARM_BRAKE_OFF=1" "$(bo_file target)" "brake=1"
+  contains "BO2 headed-arm.sh never sees the off value" "$(bo_file target)" "cap=<unset>"
+  contains "BO2 the hop's own predicate on its environ keeps the lift" "$(bo_file target)" "hop=keep"
+  not_contains "BO2 HEADED_ARM_LAUNCHER_ENV carries no HEADED_ARM_BRAKE_OFF" "$(bo_file target | grep '^launcher-env=')" "HEADED_ARM_BRAKE_OFF"
+  not_contains "BO2 HEADED_ARM_LAUNCHER_ENV carries no CADENCE_USAGE_BURST_CAP" "$(bo_file target | grep '^launcher-env=')" "CADENCE_USAGE_BURST_CAP"
+  bo_refused() {
+    local label="$1" cause="$2"
+    shift 2
+    bo_launch "$@"
+    check "BO4 $label: --brake-off exits 2" "$bo_rc" 2
+    contains "BO4 $label: stderr names the refusal and its cause" "$bo_out" "brake-off refused: $cause"
+    check "BO4 $label: the preflight never ran" "$(bo_file rec)" ""
+  }
+  for bo_m in HIMMEL_CONSOLE_LEG=1 CLAUDECODE=1 CLAUDE_CODE_ENTRYPOINT=cli; do
+    BO_TREE="$LAUNCH_TREE/scripts/handover/chief-kit" bo_refused "marker ${bo_m%%=*}" "the launching environment carries a Claude Code marker" \
+      "bo4-${bo_m%%=*}" "$BO_REC" "$bo_m" -- --brake-off
+  done
+  bo_refused "--headless" "--headless" bo4-headless "$BO_REC" -- --brake-off --headless
+  bo_refused "--lane claudex" "the lane is claudex, not native" bo4-lane "$BO_REC" -- --brake-off --lane claudex
+  bo_refused "--judge" "--judge" bo4-judge "$BO_REC" -- --brake-off --judge
+  bo_refused "--consult" "--consult" bo4-consult "$BO_REC" -- --brake-off --consult
+  bo_refused "--relay" "--relay" bo4-relay "$BO_REC" -- --brake-off --relay
+  bo_refused "release manager" "the profile is release-manager, not worker-impl" bo4-rm "$BO_REC" -- --brake-off --rm-release R1 --profile release-manager
+  bo_refused "--profile chief" "the profile is chief, not worker-impl" bo4-chief "$BO_REC" -- --brake-off --profile chief
+  for bo_f in '' --brake-off; do
+    bo_launch "bo5${bo_f}" "$BO_96" -- $bo_f
+    check "BO5 ${bo_f:-no flag}: a preflight exit 96 refuses the launch with 96" "$bo_rc" 96
+    check "BO5 ${bo_f:-no flag}: headed-arm.sh never ran" "$(bo_file target)" ""
+    contains "BO5 ${bo_f:-no flag}: the guard's line is in the log" "$(bo_file log)" "usage-preflight.sh: seam(s) CADENCE_USAGE_BURST_CAP differ - refusing"
+    contains "BO5 ${bo_f:-no flag}: the refusal line carries it" "$(bo_file log | grep LAUNCH-REFUSED)" "CADENCE_USAGE_BURST_CAP differ"
+    check "BO5 ${bo_f:-no flag}: the launch record names seam-guard in the usage-preflight phase" "seam-guard usage-preflight" \
+      "$(jq -rs --arg n "PROJ-12223-N1-bo5${bo_f}" '[.[] | select(.name == $n and .outcome == "refused")] | last | "\(.cause) \(.phase)"' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
+  done
+  bo_launch bo6 "$BO_REC" HEADED_ARM_BRAKE_OFF=1 HEADED_ARM_LAUNCHER_ENV=HEADED_ARM_BRAKE_OFF=1 --
+  contains "BO6 an inherited HEADED_ARM_BRAKE_OFF does not reach headed-arm.sh" "$(bo_file target)" "brake=<unset>"
+  not_contains "BO6 ... nor its HEADED_ARM_LAUNCHER_ENV token" "$(bo_file target | grep '^launcher-env=')" "HEADED_ARM_BRAKE_OFF"
+  bo_launch bo6b "$BO_BANK" HEADED_ARM_BRAKE_OFF=1 HEADED_ARM_LAUNCHER_ENV=HEADED_ARM_BRAKE_OFF=1 --
+  check "BO6 (regression guard) ... and the brake still refuses that launch with 11" "$bo_rc" 11
+  bo_launch bo7 "$BO_REC" -- --dry-run --brake-off
+  check "BO7 --dry-run --brake-off exits 0" "$bo_rc" 0
+  contains "BO7 --dry-run --brake-off reports brake=off" "$bo_out" "headed-arm-worker: brake=off"
+  check "BO7 --dry-run --brake-off runs no preflight" "$(bo_file rec)" ""
+  bo_launch bo7b "$BO_REC" -- --dry-run
+  check "BO7 (regression guard) a plain --dry-run exits 0" "$bo_rc" 0
+  not_contains "BO7 (regression guard) a plain --dry-run reports no brake line" "$bo_out" "brake=off"
+  mk_guard_probe "$bo/probe8/probe.sh" "$bo/probe8" "$BO_LIB/chokepoint-seam-guard.sh" "$HERE/../../chokepoints.json"
+  bo_launch bo8 "$bo/probe8/probe.sh" -- --brake-off
+  check "BO8 the real guard allows the --brake-off preflight call" "$(cat "$bo/probe8/verdict" 2>/dev/null)" 0
+  check "BO8 ... and the launch exits 0" "$bo_rc" 0
+  check "BO8 ... the probe's own environ held CADENCE_USAGE_BURST_CAP=off" "$(tr '\0' '\n' < "$bo/probe8/environ" 2>/dev/null | grep -cx 'CADENCE_USAGE_BURST_CAP=off')" 1
+  check "BO8 ... and the control verdict (plus HIMMEL_CONSOLE_LEG) is 96" "$(cat "$bo/probe8/control" 2>/dev/null)" 96
+  mk_guard_probe "$bo/probe9/probe.sh" "$bo/probe9" "$BO_LIB/chokepoint-seam-guard.sh" "$HERE/../../chokepoints.json"
+  bo_launch bo9 "$bo/probe9/probe.sh" FLEET_CAP_OK=1 --
+  check "BO9 the real guard refuses a go-granted FLEET_CAP_OK" "$(cat "$bo/probe9/verdict" 2>/dev/null)" 96
+  check "BO9 ... and the launch exits 96" "$bo_rc" 96
+  contains "BO9 ... with a seam-guard refusal" "$(bo_file log | grep LAUNCH-REFUSED)" "FLEET_CAP_OK"
+  check "BO9 ... headed-arm.sh never ran" "$(bo_file target)" ""
+else
+  bo_launch bo-noproc "$BO_REC" -- --brake-off
+  check "BO no /proc: --brake-off fails closed with exit 2" "$bo_rc" 2
+  contains "BO no /proc: the refusal names the unreadable environ" "$bo_out" "brake-off refused: cannot read /proc/"
+  echo "SKIP - BO1 to BO9 lift rows: this host has no /proc, where the hourly-brake lift is refused by design"
+fi
+d13c="$tmp/c13c"; mk_launch_stubs "$d13c" "PROJ-6667-worker"; mkdir -p "$tmp/repo13c"
+run_worker "$d13c" "$tmp/repo13c" "PROJ-6667-worker" "claude-sonnet-5" "$SKIPPED_FLEET_PREFLIGHT" >/dev/null 2>&1 || true
+not_contains "BO9 the fleet-cap refusal drops the bare launching-shell bypass" "$(cat "$d13c/log" 2>/dev/null)" "FLEET_CAP_OK=1 in the LAUNCHING shell"
+contains "BO9 the fleet-cap refusal names the route that still works" "$(cat "$d13c/log" 2>/dev/null)" "start the chief's claude session with FLEET_CAP_OK=1"
+
 # --- 14. unknown --lane -> usage error, exit 2 ---------------
 rc=0; out="$(bash "$SCRIPT" --lane bogus HIMMEL-x some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "unknown lane: exit 2" "$rc" "2"
@@ -2139,11 +2267,14 @@ HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
 HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
 KONSOLE_CMD="$d17root/konsole" PGREP_CMD="$d17root/pgrep" \
 WORKER_SESSION_REPO="$tmp/repo17root" HEADED_ARM_LOCK_DIR="$d17root/locks" HEADED_ARM_PROC="$d17root/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-3333-atroot" "$root_doc" "$d17root/signal-never" "$PAST" "$d17root/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+  bash "$SCRIPT" --profile worker-impl "PROJ-3333-atroot" "$root_doc" "$d17root/signal-never" "$PAST" "$d17root/log" "claude-sonnet-5" >/dev/null 2>"$d17root/stderr" || rc=$?
 wait_record "$d17root" || true
 check "full launch --profile (doc directly at handover root): exit 0, no longer refused" "$rc" "0"
 check "full launch --profile (doc directly at handover root): additionalDirectories not granted" \
   "$(jq -c '.permissions.additionalDirectories // "none"' "$d17root/PROJ-3333-atroot.leg-settings.json" 2>/dev/null)" '"none"'
+err17root="$(cat "$d17root/stderr" 2>/dev/null)"
+contains "full launch --profile (doc directly at handover root): the skip line is printed" "$err17root" "skipping additionalDirectories grant"
+not_contains "full launch --profile (doc directly at handover root): the skip line quotes no HANDOVER_DIR value" "$err17root" "HANDOVER_DIR='"
 
 # a doc directory that is a
 # strict ANCESTOR of the handover root (not merely equal to it) must also
@@ -2263,6 +2394,48 @@ wait_record "$d17nohandover" || true
 check "full launch --profile (HANDOVER_DIR unset): exit 0, launch still succeeds" "$rc" "0"
 check "full launch --profile (HANDOVER_DIR unset): additionalDirectories not granted" \
   "$(jq -c '.permissions.additionalDirectories // "none"' "$d17nohandover/PROJ-3333-nohandover.leg-settings.json" 2>/dev/null)" '"none"'
+
+ph17="PLACEHOLDER-NOT-A-DIR"
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-ph17a some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17a.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--profile, HANDOVER_DIR not a directory: exit 2" "$rc" "2"
+contains "--profile, HANDOVER_DIR not a directory: names the key" "$out17ph" "HANDOVER_DIR is set but is not a directory"
+not_contains "--profile, HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17" bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17c some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17c.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run, HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "--dry-run, HANDOVER_DIR not a directory: the env line shows the stand-in" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: env ')" "HANDOVER_DIR=<not-a-directory>"
+contains "--dry-run, HANDOVER_DIR not a directory: launcher-env= shows the stand-in" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=<not-a-directory>"
+not_contains "--dry-run, HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17 x" HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17d some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17d.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run Darwin, spaced HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "--dry-run Darwin, spaced HANDOVER_DIR not a directory: launcher-env-line shows the stand-in" "$out17ph" "launcher-env-line: HANDOVER_DIR=<not-a-directory>"
+not_contains "--dry-run Darwin, spaced HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(HEADED_ARM_LAUNCHER_ENV="HANDOVER_DIR=$tmp/$ph17" bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17e some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17e.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run, caller token HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "--dry-run, caller token HANDOVER_DIR not a directory: launcher-env= shows the stand-in" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=<not-a-directory>"
+not_contains "--dry-run, caller token HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+stub17e="$tmp/stub17e.sh"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "${HEADED_ARM_LAUNCHER_ENV-UNSET}" > "$STUB17E_OUT"' 'exit 0' > "$stub17e"
+chmod 755 "$stub17e"
+rc=0
+HEADED_ARM_LAUNCHER_ENV="HANDOVER_DIR=$tmp/$ph17" STUB17E_OUT="$tmp/out17e" HEADED_ARM_WORKER_TARGET="$stub17e" \
+HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+  bash "$SCRIPT" --no-profile PROJ-9999-ph17e "$some_doc" "$tmp/sig17e" 99999999999 "$tmp/ph17e.log" claude-sonnet-5 >/dev/null 2>&1 || rc=$?
+check "launch, caller token HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "launch, caller token HANDOVER_DIR not a directory: the exported list keeps the token" "$(cat "$tmp/out17e" 2>/dev/null)" "HANDOVER_DIR=$tmp/$ph17"
+
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17"$'\t'x HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17f some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17f.log" claude-sonnet-5 2>&1)" || rc=$?
+check "Darwin, HANDOVER_DIR with a tab: exit 12" "$rc" "12"
+contains "Darwin, HANDOVER_DIR with a tab: names the key" "$out17ph" "refusing to propagate HANDOVER_DIR"
+not_contains "Darwin, HANDOVER_DIR with a tab: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17g some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17g.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run, good HANDOVER_DIR: exit 0" "$rc" "0"
+contains "--dry-run, good HANDOVER_DIR: the env line shows the root" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: env ')" "HANDOVER_DIR=$HANDOVER_DIR "
+contains "--dry-run, good HANDOVER_DIR: launcher-env= shows the root" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=$HANDOVER_DIR"
 
 # The relay half of a split chief is not a worker that works in a worktree:
 # its settings get no deny.

@@ -130,8 +130,10 @@ scripts/hooks/guard-merge-compound.sh	pending	-	-
 scripts/hooks/guard-pr-check-literal.sh	pending	-	-
 scripts/hooks/guard-readiness-tools.sh	pending	-	-
 scripts/hooks/guard-relay-writes.sh	pending	-	-
+scripts/hooks/guard-retask-channel.sh	pending	-	-
 scripts/hooks/guard-rm-writes.sh	pending	-	-
 scripts/hooks/guard-subagent-model.sh	pending	-	-
+scripts/hooks/guard-t3-route.sh	pending	-	-
 scripts/hooks/guard-t3-thread-tools.sh	pending	-	-
 scripts/hooks/guard-worker-cache-ttl.sh	pending	-	-
 scripts/hooks/guard-worker-context-handoff.sh	pending	-	-
