@@ -3094,7 +3094,7 @@ function deriveExistingVaultPlan(answers) {
     ? [{ argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-luna-vault.sh'), settings, vaultPath] }]
     : [
       { argv: [process.execPath, path.join(scriptsDir, 'himmelctl', 'bin.js'), 'config', 'set', 'luna.vaultPath', vaultPath] },
-      { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'station-env.sh'), 'write', path.join(path.dirname(settings), 'settings.local.json')] },
+      { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'station-env.sh'), 'write', ...(((answers.handover && answers.handover.mode) || 'inline') === 'inline' ? ['--except', 'HANDOVER_DIR'] : []), path.join(path.dirname(settings), 'settings.local.json')] },
       { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-pretooluse-hooks.sh'), '--sessionend', path.join(path.dirname(settings), 'settings.local.json'), root, '0'] },
     ];
   return {

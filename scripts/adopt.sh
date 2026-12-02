@@ -824,7 +824,7 @@ wire_luna_vault_path() {
   local dest="$1" settings
   if [[ "$SCOPE" == "project" ]]; then
     settings="$TARGET/.claude/settings.local.json"
-    echo "  env.LUNA_VAULT_PATH: not written at project scope; station-env copies it from himmel.conf (to record this vault there: himmelctl config set luna.vaultPath $dest)"
+    echo "  env.LUNA_VAULT_PATH: not written at project scope; station-env copies it from himmel.conf (to record this vault there: himmelctl config set luna.vaultPath $(printf '%q' "$dest"))"
     bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionend "$settings" "$HIMMEL_ROOT" "$DRY_RUN" \
       || echo "  WARNING: the SessionEnd hook was not wired into $settings; re-run adopt" >&2
     move_sessionend_to_local || echo "  WARNING: the SessionEnd hook was not moved to the local file; re-run adopt" >&2

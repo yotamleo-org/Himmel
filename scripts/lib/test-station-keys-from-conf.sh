@@ -105,6 +105,12 @@ err=$(bash "$SE" check "$LO" 2>&1); rc=$?
   && pass "station-env.sh check: a stale copy exits 1 naming the key" || fail "station-env.sh check: a stale copy exits 1 naming the key" "rc=$rc $err"
 bash "$SE" write "$LO" >/dev/null 2>&1 || fail "station-env.sh write exits 0"
 [ "$(jq -r .env.HANDOVER_DIR "$LO")" = "$conf_hd" ] && pass "station-env.sh write: replaces a stale copy with the conf value" || fail "station-env.sh write: replaces a stale copy with the conf value" "$(jq -c .env "$LO")"
+printf 'HANDOVER_DIR=\n' > "$P1/.env"
+bash "$SE" write "$LO" >/dev/null 2>&1 || fail "station-env.sh write exits 0 with a project .env HANDOVER_DIR"
+got=$(jq -c '{h: (.env.HANDOVER_DIR // "ABSENT"), v: .env.LUNA_VAULT_PATH}' "$LO")
+[ "$got" = "$(jq -nc --arg v "$conf_vault" '{h: "ABSENT", v: $v}')" ] \
+  && pass "station-env.sh write: a project .env HANDOVER_DIR removes the earlier himmel.conf copy" || fail "station-env.sh write: a project .env HANDOVER_DIR removes the earlier himmel.conf copy" "$got"
+rm -f "$P1/.env"
 
 P2="$work/old"; new_repo "$P2"; mkdir -p "$P2/.claude"
 jq -n --arg r "$W" --arg v "$work/old-vault" --arg h "$work/old-hd" '{env: {HIMMEL_REPO: $r, LUNA_VAULT_PATH: $v, HANDOVER_DIR: $h, OTHER_KEY: "kept"}}' > "$P2/.claude/settings.json"
