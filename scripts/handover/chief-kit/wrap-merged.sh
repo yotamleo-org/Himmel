@@ -48,7 +48,7 @@
 #                 grouped by the plan's priority line, to <doc dir>/roadmap-remaining-<version>.md from the
 #                 mirror step 5 just refreshed. Prints remaining=CHANGED|UNCHANGED|failed:<why>|skip[:<why>].
 #   5c. focus     best effort, never fails the wrap: the chief doc's `focus-version:` line (a version, `auto`,
-#                 or no line beside `release: <R>`; `none` skips) runs focus-refresh.sh under WM_FOCUS_TIMEOUT (300 s) and prints focus=ok|busy|DIRTY:<age>|
+#                 or no line beside `release: <R>`; `none` skips) runs focus-refresh.sh under WM_FOCUS_TIMEOUT (default FOCUS_REFRESH_BUDGET + 30 s) and prints focus=ok|busy|DIRTY:<age>|
 #                 FAILED:<stage>|skip. Seam: WM_FOCUS. After focus=ok each line of
 #                 <doc dir>/focus-drift.txt is printed as `drift: <line>`.
 #   6. board      (as above)
@@ -287,9 +287,11 @@ remaining_refresh
 # refresh (focus-refresh.sh, bounded) reuses the mirror step 5 just refreshed.
 # Prints focus=ok|busy|DIRTY:<age>|FAILED:<stage>|skip.
 focus_refresh() {
-    local tmo got rc
+    local tmo got rc budget
     focus_owned || { echo "focus=skip"; return 0; }
-    tmo="${WM_FOCUS_TIMEOUT:-300}"
+    budget="${FOCUS_REFRESH_BUDGET:-420}"
+    case "$budget" in '' | *[!0-9]*) budget=420 ;; esac
+    tmo="${WM_FOCUS_TIMEOUT:-$((10#$budget + 30))}"
     # swallow-ok: only the focus= line and the exit code decide; a missing line prints FAILED:rc<n>
     got="$(timeout -k 5 "$tmo" "${FOCUS[@]}" --doc "$DOC" ${MIRROR_FRESH:+--mirror-fresh "$MIRROR_FRESH"} 2>/dev/null)"; rc=$?  # gnu-ok: Linux-only kit
     case "$rc" in 124|137) echo "focus=FAILED:timeout"; return 0 ;; esac
