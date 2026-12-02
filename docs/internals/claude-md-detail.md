@@ -133,6 +133,23 @@ OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PH
 **egress**, which `scripts/guardrails/egress-matrix.json` governs authoritatively
 per corpus, so the sentence is not "dispatch Grok to salus today".
 
+**A T3 thread launch carries its route (decision 1618).** The first line of a
+T3 thread's first message is `ROUTE: <kind>` in the helper forms of
+`scripts/lanes/route.mjs`, and the launch names a model; a Claude model (haiku,
+sonnet, opus or fable) also names its effort. `guard-t3-route.sh` reads every
+thread that `t3_thread_launch`, `create_threads` or `delegate_task` starts and
+refuses a launch with no ROUTE line, no model, a kind the routing table does not
+have, a Claude model with no effort, or a Claude model or effort that differs
+from the route `route.mjs verify --helper` gives; a `delegate_task` whose role
+does not match the stated kind is refused too. A model that is not Claude runs on
+the lane and model the caller named, and a chief kind is not compared, since a
+chief may run on Fable or, under T3, on codex or agy. When any thread of a call
+is refused the whole call is. The check fails open when it cannot run, records
+one row per thread in the route ledger, and is allowed with `ROUTE_GUARD_OK=1`
+in the launching shell. It runs on the Claude Code lane; the Codex and
+Antigravity lanes do not wire it yet (`lane-parity.md`).
+[enforced: guard-t3-route]
+
 **The think chain falls back to Antigravity only on a spent Claude bank (decision 1618, rule 7).**
 When the Claude bank reads spent, a spec, design, audit or docs T3 thread may move
 to the Antigravity T3 lane, on the Gemini model of the same class (decision 1328
