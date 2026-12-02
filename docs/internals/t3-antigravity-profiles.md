@@ -226,11 +226,13 @@ Env seams (tests): `T3_AP_REGISTRY`, `T3_AP_PLUGIN_PROFILES`, `T3_AP_BACKSTOP`, 
 
 The five seams above are registered in scripts/chokepoints.json, and so is the backstop installer's
 `HIMMEL_PRIMARY_ROOT` (it picks the adapter written into every `hooks.json`, and `himmel-update.sh` runs
-the installer on its own). Both scripts, and `provider-instances.sh`, source
+the installer on its own). Both scripts, `provider-instances.sh`, and `harness-links.sh` source
 `scripts/lib/chokepoint-seam-guard.sh` before any seam read: on the anchor checkout, in a session with a
 Claude ancestor or a Claude Code marker, a seam that differs from the session's launch environment exits
 96, however it is spelled, and a copy without the lib exits 96 too. The hook layer
 (`block-chokepoint-env-prefix.sh`) also denies the typed `T3_AP_BACKSTOP=x bash scripts/t3/…` form.
+`scripts/t3/harness-links.sh` registers `T3_HL_REGISTRY`, `T3_HL_MANIFEST`, `T3_HL_APPROVED_SCOPE` and
+`HIMMEL_PRIMARY_ROOT`.
 
 Threat model: the fence stops a test seam set in a Claude session from reaching a live run of the anchor
 copy. It does not stop an agent running its own worktree copy (the guard's posture for every chokepoint:
@@ -273,6 +275,22 @@ off; a follow-up ticket removes it at publish, and it expires 2026-12-10). Turn 
   order). A `claude plugin update`, an `--only` plugin step, or a run with the flag off re-applies
   nothing; the doctor row below reports the stale home.
 
+After `t3_providers`, the `harness_links` step (`bash scripts/himmel-update.sh --only harness_links`) runs
+`scripts/t3/harness-links.sh --apply` over `scripts/t3/harness-homes.json`. Set-up detection lives in one
+place, `harness_setup` in `scripts/t3/harness-setup.sh` (for `antigravity`: T3's Antigravity provider
+folder, `~/.gemini`, or `agy` on `PATH`; for other harnesses: their home directory). No link is created
+when its target is missing. When Antigravity is set up and `~/.agents/skills` exists and holds at most
+`SPARE` (8) skills (`scripts/t3/test-antigravity-design-manifest.sh`), the step links
+`~/.gemini/config/skills` to `~/.agents/skills` (which T3 relinks into every Antigravity home at launch);
+above `SPARE` it creates no link, removes its own link, keeps any operator file or foreign link (`KEPT`),
+and prints `WARN`. For Claude it links each skill in `~/.agents/skills` listed in
+`scripts/lib/approved-user-scope.json` (`skills`) into `~/.claude/skills/<name>`, reporting
+`NEEDS-APPROVAL` (and leaving any existing link in place for `C122-user-scope` to warn on) for unlisted
+names; only own links whose `readlink` equals an explicit registry target are ever removed when dangling,
+while other dangling links are reported and kept. No rules file (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`) is
+linked, symlinked homes are refused (rc 2), and link targets outside the primary checkout and
+`~/.agents/skills` (including worktrees) are refused (rc 2).
+
 ## Doctor
 
 `himmel-doctor` row `C104-agy-profiles` runs `antigravity-profiles.sh --list`, then `--check --profile <p>`
@@ -287,6 +305,12 @@ nothing; it says nothing about T3 registration (that is `--smoke`'s `instance` l
 | any other rc, or `--list` fails | WARN naming the rc and the first stderr line |
 
 Row C1 of the suite pins the `home missing` wording the INFO case reads.
+
+`himmel-doctor` row `C123-harness-sources` runs `scripts/t3/harness-links.sh --check` and emits `INFO`
+when a harness is not set up, `OK` when its shared skills links are present and live (or `KEPT` with an
+existing target, or `~/.agents/skills` is absent with no link), and `WARN` when a set-up home lacks a
+skills link, holds a dangling own or `KEPT` foreign link, misses an explicit registry target, holds a
+`NEEDS-APPROVAL` skill, or exceeds `SPARE` (or when `--check` exits with any status other than 0 or 1).
 
 ## Smoke
 

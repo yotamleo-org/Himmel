@@ -13,6 +13,14 @@
 #
 # Usage: close-wrapped-worker.sh [--check] [--finished] [--chief | --fleet <manifest>] <worker-doc>
 #        close-wrapped-worker.sh [--check] --sweep --fleet <manifest>
+#        close-wrapped-worker.sh [--check] --reap-window <pid>
+# --reap-window TERMs one himmel konsole window (comm konsole, an argument starting `tabtitle=HIMMEL-`)
+# and nothing else, and only while its two scans find no live process in it. It takes no doc and refuses beside
+# --finished, --sweep, --chief and --fleet (exit 2). It reads the pid's start time and its live descendants
+# (scripts/lib/proc-descendants.sh; a live claude is named from claude_sessions), prints each one it
+# found and exits 12 if any lives; --check stops there and prints SAFE-TO-REAP <pid>. It then reads
+# again, and a changed start time (a recycled pid) is exit 13, a new descendant exit 12, before the
+# one TERM and `REAPED <pid>`. No close record, no manifest change, no sweep.
 # --sweep runs this script on every doc in the fleet manifest and closes each one
 # that is finished (lock free, tail WRAPPED or a BLOCKED hand-off naming its successor);
 # an unfinished doc is skipped, a
@@ -101,8 +109,11 @@
 #      find the original session) - nothing to signal; the manifest entry is retired.
 #      Not for --chief: a predecessor chief with 0 sessions still exits 5.
 #   1  a plumbing failure (census, library load, doc listing, fleet manifest), or the
-#      TERM signal itself failed; never the housekeeping, which the sweep reports
-#   2  usage (missing/unreadable doc)
+#      TERM signal itself failed; never the housekeeping, which the sweep reports.
+#      With --reap-window: the process table or the claude census cannot be read, a library
+#      fails to load, or the window TERM fails; nothing was signalled in the first cases
+#   2  usage (missing/unreadable doc). With --reap-window: no pid, a pid that is not decimal or is
+#      0 or 1, or the mode combined with --finished, --sweep, --chief or --fleet
 #   3  refused - the queue lock is not free (with --finished: held while no live session matched): on the doc, or on a sibling other
 #      than its explicitly named hand-off successor. A legacy resumed-window
 #      fallback still requires the successor's lock to be free.
@@ -138,6 +149,10 @@
 #      worktree exists, or a named worktree is dirty or not at the PR's head
 #  11  refused - the transcript version needs a live probe; chief-wait wakes
 #      once with the named cause instead of silently retrying exit 7
+#  12  refused (--reap-window) - the window still holds a live process: a live claude (named with its
+#      session) or any other, each printed; claude lines first
+#  13  refused (--reap-window) - the pid is not a himmel konsole window, is gone, or was recycled
+#      between the two reads (exit 0 there is `REAPED <pid>`, or SAFE-TO-REAP with --check)
 #
 # Platform guard: Linux bash 3.2+ (depends on /proc via claude-sessions.sh;
 # konsole workers are Linux/KDE-only, same guard as
@@ -162,7 +177,7 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 FINISHED_GH="${CLOSE_WRAPPED_WORKER_GH:-$GH_READ_BIN}"
 
 usage() {
-    echo "usage: close-wrapped-worker.sh [--check] [--finished] [--chief | --fleet <manifest>] <doc> | [--check] --sweep --fleet <manifest>" >&2
+    echo "usage: close-wrapped-worker.sh [--check] [--finished] [--chief | --fleet <manifest>] <doc> | [--check] --sweep --fleet <manifest> | [--check] --reap-window <pid>" >&2
 }
 
 FLEET_MANIFEST=""
@@ -174,6 +189,116 @@ while [ "${1:-}" = --check ] || [ "${1:-}" = --finished ]; do
     if [ "$1" = --check ]; then CHECK_MODE=1; else FINISHED_MODE=1; fi
     shift
 done
+
+if [ "${1:-}" = --reap-window ]; then
+    if [ "$FINISHED_MODE" -eq 1 ] || [ "$#" -ne 2 ]; then usage; exit 2; fi
+    REAP_PID="$2"
+    case "$REAP_PID" in [1-9]*) ;; *) usage; exit 2 ;; esac
+    case "$REAP_PID" in *[!0-9]*) usage; exit 2 ;; esac
+    if [ "${#REAP_PID}" -gt 10 ] || [ "$REAP_PID" -le 1 ]; then usage; exit 2; fi
+    # shellcheck source=scripts/lanes/lib/claude-sessions.sh
+    # shellcheck disable=SC1091
+    if ! . "$HERE/../../lanes/lib/claude-sessions.sh"; then
+        echo "close-wrapped-worker: cannot load scripts/lanes/lib/claude-sessions.sh" >&2
+        exit 1
+    fi
+    # shellcheck source=scripts/lib/proc-descendants.sh
+    # shellcheck disable=SC1091
+    if ! . "$HERE/../../lib/proc-descendants.sh"; then
+        echo "close-wrapped-worker: cannot load scripts/lib/proc-descendants.sh" >&2
+        exit 1
+    fi
+    REAP_PROC="${CLAUDE_SESSIONS_PROC:-/proc}"
+    REAP_HOOK="${CLOSE_WRAPPED_WORKER_REAP_HOOK:-}"
+    REAP_START=""
+
+    reap_argv() {
+        local a out=""
+        while IFS= read -r -d '' a; do out="$out${out:+ }$a"; done 2>/dev/null < "$REAP_PROC/$1/cmdline"
+        printf '%s' "${out:0:100}"
+    }
+
+    reap_read() {
+        local stat="$REAP_PROC/$REAP_PID/stat" line rest comm a hit=0 desc sessions rc list pid cname name cmd cline claude_lines="" other_lines=""
+        if ! IFS= read -r line 2>/dev/null < "$stat"; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID is gone" >&2
+            return 13
+        fi
+        case "$line" in
+            *"("*")"*) ;;
+            *) echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID has no readable stat" >&2; return 13 ;;
+        esac
+        rest="${line#*\(}"
+        comm="${rest%\)*}"
+        REAP_START=$(proc_start_time "$stat")
+        if [ -z "$REAP_START" ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID has no readable start time" >&2
+            return 13
+        fi
+        if [ -n "${1:-}" ] && [ "$REAP_START" != "$1" ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID was recycled (start time changed between the reads)" >&2
+            return 13
+        fi
+        while IFS= read -r -d '' a; do
+            case "$a" in tabtitle=HIMMEL-*) hit=1 ;; esac
+        done 2>/dev/null < "$REAP_PROC/$REAP_PID/cmdline"
+        if [ "$comm" != konsole ] || [ "$hit" -ne 1 ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID is not a himmel konsole window" >&2
+            return 13
+        fi
+        sessions=$(claude_sessions); rc=$?
+        if [ "$rc" -ne 0 ]; then
+            echo "close-wrapped-worker: cannot read the live claude sessions (rc=$rc) - nothing signalled" >&2
+            return 1
+        fi
+        desc=$(proc_descendants_live "$REAP_PID"); rc=$?
+        if [ "$rc" -ne 0 ] && [ ! -e "$stat" ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID is gone" >&2
+            return 13
+        fi
+        if [ "$rc" -ne 0 ]; then
+            echo "close-wrapped-worker: cannot read the process table under $REAP_PROC (rc=$rc) - nothing signalled" >&2
+            return 1
+        fi
+        list=$(printf '%s\t%s\n' "$REAP_PID" "$comm"; printf '%s\n' "$desc")
+        while IFS=$'\t' read -r pid cname; do
+            [ -n "$pid" ] || continue
+            if name=$(printf '%s\n' "$sessions" | awk -F'\t' -v p="$pid" '$1 == p { print $2; found = 1; exit } END { exit !found }'); then
+                cline="claude pid=$pid session=$name"
+                claude_lines="$claude_lines$cline"$'\n'
+                continue
+            fi
+            [ "$pid" = "$REAP_PID" ] && continue
+            cmd=$(reap_argv "$pid")
+            other_lines="${other_lines}pid=$pid cmd=${cmd:-$cname}"$'\n'
+        done <<< "$list"
+        if [ -n "$claude_lines$other_lines" ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID still holds live processes:" >&2
+            printf '%s%s' "$claude_lines" "$other_lines" >&2
+            return 12
+        fi
+        return 0
+    }
+
+    reap_rc=0
+    reap_read || reap_rc=$?
+    [ "$reap_rc" -eq 0 ] || exit "$reap_rc"
+    reap_first_start="$REAP_START"
+    if [ "$CHECK_MODE" -eq 1 ]; then
+        echo "SAFE-TO-REAP $REAP_PID"
+        exit 0
+    fi
+    [ -z "$REAP_HOOK" ] || "$REAP_HOOK"
+    reap_read "$reap_first_start" || reap_rc=$?
+    [ "$reap_rc" -eq 0 ] || exit "$reap_rc"
+    if ! "$KILL" -TERM "$REAP_PID"; then
+        echo "close-wrapped-worker: TERM to window pid $REAP_PID failed" >&2
+        exit 1
+    fi
+    echo "REAPED $REAP_PID"
+    exit 0
+fi
+
 if [ "${1:-}" = --sweep ]; then
     SWEEP_MODE=1; shift
 fi

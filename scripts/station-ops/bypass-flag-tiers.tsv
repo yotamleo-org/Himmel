@@ -23,7 +23,7 @@ EDIT_LIVE_SETTINGS_OK	floor	registry	a live settings edit outlives the launch an
 EDIT_ON_MAIN_OK	floor	registry	edits the primary checkout, which holds the daemon and the live hooks; the edit outlives the launch
 ENV_PREFIX_GUARD_OK	floor	registry	a meta flag: one go would grant any seam variable in front of a chokepoint, unnamed
 FIND_ROOTWALK_OK	grant	registry	-
-FLEET_CAP_OK	decision	registry	launches past the fleet cap; budget, the same class as a paid run
+FLEET_CAP_OK	floor	registry	a seam of the bank preflight: a go-launched preflight refuses it beside the launcher's own marker (ruling b)
 FORK_SYNC_PR_OK	grant	registry	-
 GIT_STASH_OK	grant	registry	-
 GRAPHIFY_UNPROBED_OK	grant	registry	-
@@ -59,6 +59,7 @@ PUSH_FOREIGN_REF_OK	decision	registry	push past the CR-before-push gate onto ano
 QMD_UNBOUNDED_OK	grant	registry	-
 QUIET_RUN_BYPASS	grant	registry	-
 READ_SECRETS_OK	floor	registry	never_remote.py rule secret-read refuses secret reads remotely
+RETASK_GUARD_OK	grant	registry	-
 ROGUE_SCHEDULE_OK	floor	registry	arms a scheduler entry that launches claude; that launch outlives this one with no go code
 ROUTE_GUARD_OK	grant	registry	-
 SKIP_CR	decision	registry	push past the CR-before-push marker gate

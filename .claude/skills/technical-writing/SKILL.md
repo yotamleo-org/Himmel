@@ -1,6 +1,6 @@
 ---
 name: technical-writing
-description: "Docs/PR/commit writing standard."
+description: "Docs/PR/commit writing standard. Runs only on request."
 disable-model-invocation: true
 ---
 

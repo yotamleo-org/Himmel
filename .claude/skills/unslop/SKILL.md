@@ -1,6 +1,6 @@
 ---
 name: unslop
-description: Cut AI tells from any writing.
+description: Cut AI tells from any writing. Runs only on request.
 disable-model-invocation: true
 ---
 

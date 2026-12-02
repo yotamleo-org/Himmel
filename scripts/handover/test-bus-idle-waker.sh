@@ -619,11 +619,11 @@ for reason in off expired moved-head wrong-branch foreign-session dirty hidden-u
         wrong-branch) request "$(date +%s)" other ;;
         foreign-session) printf 'claude\0-n\0legX\0--session-id\0%s\0' 9c330cbc-0476-4f41-9913-b90caae905aa > "$tmp/proc/4242/cmdline" ;;
         dirty|hidden-untracked)
-            if [ "$reason" = hidden-untracked ]; then compact_git config status.showUntrackedFiles no; fi
+            if [ "$reason" = hidden-untracked ]; then compact_git config --local status.showUntrackedFiles no; fi
             compact_git update-ref refs/remotes/origin/worker HEAD
-            compact_git config branch.worker.remote origin
-            compact_git config branch.worker.merge refs/heads/worker
-            compact_git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+            compact_git config --local branch.worker.remote origin
+            compact_git config --local branch.worker.merge refs/heads/worker
+            compact_git config --local remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
             sed 's/ clean$/ pushed/' "$compact_doc" > "$tmp/pushed-doc"
             cp "$tmp/pushed-doc" "$compact_doc"
             touch "$compact_repo/untracked" ;;
@@ -666,7 +666,7 @@ for reason in off expired moved-head wrong-branch foreign-session dirty hidden-u
     case "$reason" in dirty|hidden-untracked) cp "$tmp/pushed-doc" "$compact_doc" ;; esac
     compact_run
     compact_sent && pass "$reason control sends exactly one instructed compact" || fail "$reason control did not send"
-    if [ "$reason" = hidden-untracked ]; then compact_git config --unset status.showUntrackedFiles; fi
+    if [ "$reason" = hidden-untracked ]; then compact_git config --local --unset status.showUntrackedFiles; fi
     compact_git commit -q --allow-empty -m "$reason"
     compact_git update-ref refs/remotes/origin/main HEAD
     compact_head="$(compact_git rev-parse HEAD)"
@@ -722,7 +722,7 @@ compact_sent && grep -qF "$compact_doc" "$QLOG" &&
 compact_doc="$original_doc"
 
 new_compact_head near-expiry
-request "$(( $(date +%s) - 3590 ))"
+request "$(( $(date +%s) - 3540 ))"
 compact_run
 compact_sent && pass "fresh request near expiry can send" || fail "near-expiry request did not send"
 request "$(( $(date +%s) - 3601 ))"

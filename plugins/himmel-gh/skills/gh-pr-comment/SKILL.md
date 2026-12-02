@@ -1,6 +1,6 @@
 ---
 name: gh-pr-comment
-description: Add a general PR comment, not a thread reply ("comment on PR 42 saying X"). Needs PR number. Not thread replies/Jira.
+description: Add a general comment to a PR, not a thread reply. Use when asked to "comment on PR 42 saying X". Needs a PR number. Not thread replies or Jira.
 ---
 
 # gh-pr-comment

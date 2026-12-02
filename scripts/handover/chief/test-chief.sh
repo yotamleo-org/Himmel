@@ -1837,6 +1837,19 @@ out61d="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USE
     CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm --model gpt-5.6-sol ) )"
 check "61 a non-Anthropic model never gets [1m]" \
     "$(printf '%s\n' "$out61d" | grep -cF -- '--model gpt-5.6-sol ')" "1"
+noroute61="$tmp/noroute61"; mkdir -p "$noroute61"
+printf '#!/usr/bin/env bash\ncase "$*" in *route.mjs*) exit 127 ;; esac\nexec %q "$@"\n' "$(command -v node)" > "$noroute61/node"; chmod +x "$noroute61/node"
+out61r="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO HIMMEL_ROUTE_LEDGER="$tmp/route-ledger-61.jsonl" \
+    PATH="$noroute61:$PATH" CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modelnoroute --dry-run --arm ) 2>&1; echo "rc=$?" )"
+check "61r the chief model comes from the router: with no route an unpinned chief is refused" \
+    "$(printf '%s\n' "$out61r" | grep -c '^rc=2$')" "1"
+check "61r the refusal names --model" "$(printf '%s\n' "$out61r" | grep -c 'pass --model')" "1"
+out61s="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO HIMMEL_ROUTE_LEDGER="$tmp/route-ledger-61.jsonl" \
+    PATH="$noroute61:$PATH" CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modelnoroutefable --dry-run --arm --model claude-fable-5-2 ) 2>&1; echo "rc=$?" )"
+check "61r a chief pinned to Fable launches without asking the router" \
+    "$(printf '%s\n' "$out61s" | grep -c '^rc=0$')" "1"
+check "61r and carries the pinned Fable" "$(printf '%s\n' "$out61s" | grep -cF -- '--model claude-fable-5-2')" "1"
+check "61r no ledger row is written by a chief launch" "$( [ -s "$tmp/route-ledger-61.jsonl" ] && echo written || echo none)" "none"
 
 # --- 61f: a Claude Code below the version floor refuses an
 # armed launch (rc=2, names the version and `claude update`); a dry run only
@@ -1996,6 +2009,8 @@ mkdir -p "$own65/scripts"
 cp -r "$REPO_REAL/scripts/lanes" "$own65/scripts/lanes"  # launch_cmd refusals propagate, so the fixture needs the profile resolver
 cp -r "$REPO_REAL/scripts/lib" "$own65/scripts/lib"
 cp -r "$REPO_REAL/scripts/handover" "$own65/scripts/handover"
+ln -s "$REPO_REAL/scripts/guardrails" "$own65/scripts/guardrails"
+ln -s "$REPO_REAL/scripts/hooks" "$own65/scripts/hooks"
 ln -s "$REPO_REAL/docs" "$own65/docs"
 ln -s "$REPO_REAL/marketplace" "$own65/marketplace"  # launch_cmd resolves the chief MCP allowlist from the marketplace manifests
 mkdir -p "$own65/state-fixture-65/ownslug"

@@ -251,7 +251,7 @@ dirs + issues are the corpus v1, with the one added write above.
 
 ## 7. Shell-unit CI
 
-Shell-unit CI runs on every pull request and is a required check (it starts with the push, in the same run as every other job: a PR's CI starts every job at once and the first failing job cancels the rest of the run; the `ci:go` label gate is retired, and the trade-off is that heavy runner minutes are spent before review);
+Shell-unit CI runs on every pull request and is a required check (it starts with the push, in the same run as every other job: a PR's CI starts every job at once and the first failing job cancels the rest of the run; the `ci:go` label gate is retired, and the trade-off is that heavy runner minutes are spent beside review; a newer push cancels a PR's older run);
 `ready-check.sh` item 19 reads its shard manifests as suite proof (see
 item 19 below).
 
@@ -466,6 +466,31 @@ Lane-rubric verdict persistence is the signed lane record, and `cheap-codex`
 provenance is the launch line's `lane=` with its `branch=` and `repo=`; ready-check
 item 22 reads both. See §1 enforcement-honesty.
 
+## The gate graph
+
+A PR ships through a graph of gates, not a line. Each gate has inputs, a cost and
+a failure chance, and a new head re-runs a gate only when that gate's inputs
+changed. The costs and rates were measured over the 663 PRs merged from
+2026-11-23 to 2026-11-30; `scripts/ci/ship-loop-measure.py` measures them again.
+
+| Gate | Inputs | Cost | Failure chance | A new head re-runs |
+|---|---|---|---|---|
+| G0 static checks, local (the hooks) | the commit's diff | seconds | `lint` is 10% of first CI failures | the new commits only |
+| G1 `/pr-check` panel, codex included | the increment since the last counted round | 0.27 min median, 0.60 p90 | 63% of rounds record a finding | the increment only ([Review rounds](#review-rounds)) |
+| G2 targeted suites, local, sandboxed | the suites the delta reaches, run before the push when a fix changes a test | the suites' own run time; the rest go to CI | 24 of 33 sampled shard failures are suites the final diff names; shards are 62% of first CI failures | only the suites the delta reaches; item 19 carries an unchanged suite's PASS from an ancestor |
+| G3 CodeRabbit | the PR head | none of ours; the first thread comes a median 23 min after open | 14% of PRs get a thread | its own incremental review |
+| G4 judge on the diff | the delta since the judged head, prior findings, the coverage section | 6.5 min median from request to verdict, 27.5 p90 | 42% of first verdicts are NO-GO | nothing on a `none` delta after a GO (`delta-class.sh`, a carry); else a delta judge: Sonnet on `finding` (a `none` delta after a NO-GO counts as `finding`), Opus on `trust` or a failed read |
+| G5 full CI | the head's tree | 17.9 min median, plus about 2 min queue | about 36% of runs have a failed job | always (the floor) |
+| G6 record check, `ready-check.sh --only 7 <pr>` | the PR body, commits and ticket | seconds | 5% of NO-GO bodies name only record items | always |
+| G7 GO | G4 (or no judge required), G5 green, ready-check at the exact head | 14 min median from READY to merge | n/a | always: a GO binds one head |
+
+**The start rule.** Before a push: G0, then G1, then G2, and a local failure stops
+the push. At the push (the PR opening or a new head), G3, G5 and G6 start. G4
+starts when the worker sends `JUDGE-REQUEST` as the PR enters final CI; sending it
+at the push is not built yet. G7 runs once every gate has answered
+at that head. A finding from any gate is fixed at once, and the fix push cancels
+the PR's stale CI run (§7).
+
 ## Review rounds
 
 `/pr-check` counts every started round unless a give-back rule applies. The first round reviews the whole PR. Every
@@ -494,10 +519,15 @@ PR or narrow the change, then ask the chief for a judge NO-GO or a grant. Detail
 
 A judge NO-GO at a head vetoes every GO at that head and after it, whatever later judges say, with one exception: a
 later judge's GO may supersede it by naming that exact record. A judge writing a NO-GO records its cause with
-`write-verdict.sh --cause <ci|outside-code|defect>`, as the signed header line `nogo-cause:`: `ci` when the only
-blocker is CI not finished or not green at that head, `outside-code` when it lies outside the diff (a ticket record,
-say), `defect` for anything in the diff. Only a `ci` or `outside-code` NO-GO can be superseded. A `defect` NO-GO, one
+`write-verdict.sh --cause <ci|outside-code|authority|defect>`, as the signed header line `nogo-cause:`: `ci` when the
+only blocker is CI not finished or not green at that head, `outside-code` when it lies outside the diff (a ticket
+record, say), `authority` when the only blocker is a ruling only the operator can give (any class set), `defect` for
+anything in the diff. Only a `ci`, `outside-code` or `authority` NO-GO can be superseded. A `defect` NO-GO, one
 with no cause line (every NO-GO written before the option), an unsigned one and an edited one stand until a new head.
+An `authority` NO-GO is lifted only by a GO that also carries a signed `ruling: <id>` line (the writer's
+`--ruling <id>`, the spec's `ruling` key): the id must be a recorded, non-reserved row of the bucket's
+`specs/decisions/rulings-in-force.jsonl`, checked by the writer and again by the merge gate; a GO that cites no ruling,
+or an id the ledger does not hold, leaves the NO-GO standing.
 
 The re-judge is dispatched through `gen-judge-brief.py --dispatch-json` with the NO-GO's qid in the spec's
 `supersedes` key and a fresh qid of its own. The generator lists that qid's NO-GO records at the head, hashes each and

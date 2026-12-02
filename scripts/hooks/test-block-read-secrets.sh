@@ -1734,29 +1734,48 @@ assert_rc "9350 ctl echo \$MY_BYPASS_MODE"         0 "$(run_case "$(j_bash 'echo
 assert_rc "9350 ctl printenv PASSTHRU"             0 "$(run_case "$(j_bash 'printenv PASSTHRU')")"
 }
 
-# A short mirror query expands thousands of filenames even when the raw
-# clause's command is rtk, not a reader. It must finish in the real chain's
-# unchanged member window; the query is hook input, never executed.
+mirror_build_basename_counting_shim() {
+    mkdir -p "$mirror_dir/shim/hooks" "$mirror_dir/shim/guardrails" "$mirror_dir/m" || exit 1
+    ln -s "$HOOK" "$mirror_dir/shim/hooks/block-read-secrets.sh" || exit 1
+    ln -s "${HOOK%/*}/lib" "$mirror_dir/shim/hooks/lib" || exit 1
+    ln -s "${HOOK%/*}/../lib" "$mirror_dir/shim/lib" || exit 1
+    ln -s "${HOOK%/*}/../harnesses" "$mirror_dir/shim/harnesses" || exit 1
+    sed 's/^is_secret_basename() {/_mirror_isb() {/' "${HOOK%/*}/../guardrails/lib.sh" > "$mirror_dir/shim/guardrails/lib.sh" || exit 1
+    printf "\nis_secret_basename() { echo x >> %q/count; _mirror_isb \"\$@\"; }\n" "$mirror_dir" >> "$mirror_dir/shim/guardrails/lib.sh" || exit 1
+}
 mirror_dir=$(mktemp -d "${TMPDIR:-/tmp}/secrets-mirror.XXXXXX") || exit 1
-mirror_i=0
-while [ "$mirror_i" -lt 8000 ]; do
-    : > "$mirror_dir/HIMMEL-$mirror_i.md" || exit 1
-    mirror_i=$((mirror_i + 1))
-done
+mirror_dir=$(cd "$mirror_dir" && pwd -P) || exit 1
+mirror_build_basename_counting_shim
 # shellcheck disable=SC2016 # the loop variable is literal hook input
 mirror_cmd='for v in v1.1.3 v1.1.4 v1.1.5 v1.2.0; do echo "## $v sectors"; rtk proxy grep -l "$v" *.md | xargs grep -h sector; rtk proxy grep -l "$v" *.md | xargs grep -h status; rtk proxy grep -l "$v" *.md | xargs grep -h priority; rtk proxy grep -l "$v" *.md | xargs grep -h type; rtk proxy grep -l "$v" *.md | xargs grep -h summary; done'
 mirror_input=$(j_bash "$mirror_cmd")
-mirror_rc=0
-(
-    unset RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS RUN_HOOK_CHAIN_BUDGET_MS \
-        RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS
-    cd "$mirror_dir" && printf '%s' "$mirror_input" | RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=15000 node "${HOOK%/*}/run-hook-with-bash.js" --chain "$HOOK"
-) >/dev/null 2>"$mirror_dir/chain.err" || mirror_rc=$?
-assert_rc "7956 mirror query completes within default chain window" 0 "$mirror_rc"
-if [ "$mirror_rc" != 0 ]; then cat "$mirror_dir/chain.err"; fi
-: > "$mirror_dir/credentials.json" || exit 1
+mirror_run() {
+    local rc=0
+    : > "$mirror_dir/count" || exit 1
+    (cd "$mirror_dir/m" && printf '%s' "$mirror_input" | bash "$mirror_dir/shim/hooks/block-read-secrets.sh" >/dev/null 2>"$mirror_dir/err") || rc=$?
+    echo "$rc $(wc -l < "$mirror_dir/count" | tr -d ' ')"
+}
+mirror_i=0
+mirror_c=()
+for mirror_n in 40 80; do
+    while [ "$mirror_i" -lt "$mirror_n" ]; do
+        : > "$mirror_dir/m/HIMMEL-$mirror_i.md" || exit 1
+        mirror_i=$((mirror_i + 1))
+    done
+    read -r mirror_rc mirror_calls <<<"$(mirror_run)"
+    assert_rc "7956 mirror query over $mirror_n names allows" 0 "$mirror_rc"
+    if [ "$mirror_rc" != 0 ]; then cat "$mirror_dir/err"; fi
+    mirror_c+=("${mirror_calls:-}")
+done
+echo "     7956 mirror query: is_secret_basename calls=${mirror_c[0]} over 40 names, ${mirror_c[1]} over 80"
+if [ "${mirror_c[0]:-0}" -gt 0 ] && [ $(( ${mirror_c[1]:-99999} - mirror_c[0] )) -lt 40 ]; then
+    echo "PASS 7956 mirror query does not walk the nonreader clause's names (40 more names, $((mirror_c[1] - mirror_c[0])) more calls)"
+else
+    echo "FAIL 7956 mirror query walks the nonreader clause's names (calls ${mirror_c[0]:-unread} over 40 names, ${mirror_c[1]:-unread} over 80; bound: fewer than 40 more)"; FAILED=$((FAILED + 1))
+fi
+: > "$mirror_dir/m/credentials.json" || exit 1
 mirror_secret_input=$(j_bash 'cat *')
-mirror_secret_rc=$(cd "$mirror_dir" && run_case "$mirror_secret_input")
+mirror_secret_rc=$(cd "$mirror_dir/m" && run_case "$mirror_secret_input")
 assert_rc "7956 secret glob match among mirror files still denies" 2 "$mirror_secret_rc"
 assert_rc "7956 nonreader input redirect still denies" 2 "$(run_case "$(j_bash 'rtk proxy grep version *.md < .env')")"
 assert_rc "7956 nonreader then reader still denies" 2 "$(run_case "$(j_bash 'rtk proxy grep version *.md; cat .env')")"
@@ -2389,6 +2408,27 @@ assert_rc "12142 relocated ctl Read a neighbour file allowed"         0 "$(cc_rc
 assert_rc "12142 relocated ctl cat a neighbour file allowed"          0 "$(cc_rc "$(j_bash "cat $CC_MOVED/settings.json")")"
 assert_rc "12142 relocated ctl cat a file merely ending in adc.json"  0 "$(cc_rc "$(j_bash "cat $CC_MOVED/readadc.json")")"
 rm -rf "$CC_ROOT"
+
+JQ12070_FILTER="if type==\"array\" then map({label,key:(.key // .keys), profile, wake}) else . end"
+assert_rc "12070 jq filter naming .key over a workers json allowed" 0 "$(run_case "$(j_bash "jq -c '$JQ12070_FILTER' /home/u/bucket/workers-GT-wave-1.json")")"
+assert_rc "12070 ctl jq . server.key refuses"                       2 "$(run_case "$(j_bash 'jq . server.key')")"
+assert_rc "12070 ctl cat id.key refuses"                            2 "$(run_case "$(j_bash 'cat id.key')")"
+assert_rc "12070 ctl the same filter over a real .key file refuses" 2 "$(run_case "$(j_bash "jq -c '$JQ12070_FILTER' /home/u/server.key")")"
+assert_rc "12070 xargs can append -f, so the quoted word is a file" 2 "$(run_case "$(j_bash "echo -f | xargs jq -n 'server.key'")")"
+assert_rc "12070 xargs through a wrapper can append -f too"          2 "$(run_case "$(j_bash "echo -f | xargs env jq -n 'server.key'")")"
+assert_rc "12070 xargs through a wrapper the list never named"       2 "$(run_case "$(j_bash "echo -f | xargs stdbuf -o0 jq -n 'server.key'")")"
+assert_rc "12070 xargs spelled by its path"                          2 "$(run_case "$(j_bash "echo -f | /usr/bin/xargs jq -n 'server.key'")")"
+assert_rc "12070 xargs then a wrapper spelled by its path"           2 "$(run_case "$(j_bash "echo -f | xargs /usr/bin/env jq -n 'server.key'")")"
+assert_rc "12070 any wrapper before jq keeps the full scan"          2 "$(run_case "$(j_bash "setsid jq -n 'server.key'")")"
+assert_rc "12070 a brace word after the program can expand to -f"    2 "$(run_case "$(j_bash "jq -n 'server.key' {-f,x}")")"
+assert_rc "12070 a tilde word after the program can expand to -f"    2 "$(run_case "$(j_bash "jq -n 'server.key' ~")")"
+assert_rc "12070 a tilde-minus word after the program"               2 "$(run_case "$(j_bash "jq -n 'server.key' ~-")")"
+assert_rc "12070 a tilde-plus word after the program"                2 "$(run_case "$(j_bash "jq -n 'server.key' ~+")")"
+assert_rc "12070 a find -exec body can be handed a -f path"          2 "$(run_case "$(j_bash "find . -exec jq -n 'server.key' {} +")")"
+assert_rc "12070 a glob word after the program can expand to -f"    2 "$(run_case "$(j_bash "jq -n 'server.key' -?")")"
+assert_rc "12070 a trailing -f makes the quoted word a file"         2 "$(run_case "$(j_bash "jq 'server.key' -f")")"
+assert_rc "12070 a trailing --from-file makes the quoted word a file" 2 "$(run_case "$(j_bash "jq 'server.key' --from-file")")"
+assert_rc "12070 a value-taking option before the quoted word keeps the scan" 2 "$(run_case "$(j_bash "jq -L lib 'server.key'")")"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

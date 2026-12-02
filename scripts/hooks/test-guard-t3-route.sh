@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# test-guard-t3-route.sh — the T3 route check (guard-t3-route.sh): an off-route
+# or no-model T3 launch is refused (invariant I1), the routed launch passes, the
+# check never rewrites a call and allows when it cannot run (I8), the bypass is
+# recorded, and a delegate_task role is cross-checked with the stated kind.
+# Every row runs against a temporary route ledger.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+HOOK="$HERE/guard-t3-route.sh"
+TMP=$(mktemp -d -t guard-t3-route.XXXXXX) || { echo "ERR mktemp failed" >&2; exit 1; }
+trap 'rm -rf "$TMP"' EXIT
+export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
+export HOME="$TMP/home"
+mkdir -p "$HOME"
+unset ROUTE_GUARD_OK HIMMEL_USAGE_STORE HIMMEL_ROUTE_TICKET HIMMEL_ROUTE_LEG HIMMEL_ROUTE_TRUST HIMMEL_ROUTE_CLASS 2>/dev/null || true
+
+FAILED=0 PASSED=0
+pass() { PASSED=$((PASSED + 1)); echo "PASS $1"; }
+fail() { FAILED=$((FAILED + 1)); echo "FAIL $1"; }
+
+T=mcp__t3-code__
+OUT="$TMP/out" ERR="$TMP/err"
+
+run() {
+    local label="$1" want="$2" needle="$3" payload="$4" rc
+    shift 4
+    printf '%s' "$payload" >"$TMP/payload.json"
+    env "$@" bash "$HOOK" <"$TMP/payload.json" >"$OUT" 2>"$ERR"
+    rc=$?
+    if [ "$rc" != "$want" ]; then fail "$label (rc $rc, wanted $want; stderr: $(head -c 400 "$ERR"))"; return; fi
+    if [ "$needle" != - ] && ! grep -qF -- "$needle" "$ERR"; then fail "$label (stderr lacks: $needle; got: $(head -c 400 "$ERR"))"; return; fi
+    if grep -q 'updatedInput' "$OUT"; then fail "$label (the hook rewrote the call)"; return; fi
+    pass "$label"
+}
+
+launch() {
+    local ms
+    if [ -n "$2" ]; then
+        ms=',"modelSelection":{"instanceId":"'"${4:-claudeAgent}"'","model":"'"$2"'"'
+        [ -z "$3" ] || ms="$ms"',"options":[{"id":"effort","value":"'"$3"'"}]'
+        ms="$ms}"
+    else
+        ms=""
+    fi
+    printf '{"session_id":"sess-a","tool_use_id":"toolu_1","tool_name":"%st3_thread_launch","tool_input":{"title":"Work","message":"%s\\nbody"%s}}' "$T" "$1" "$ms"
+}
+
+rows() { jq -c "select($1)" "$HIMMEL_ROUTE_LEDGER" 2>/dev/null | wc -l | tr -d ' '; }
+expect() {
+    local label="$1"
+    shift
+    if "$@"; then pass "$label"; else fail "$label"; fi
+}
+
+run "I1 off-route model: a build thread on Opus is refused, naming the route" 2 "modelSelection.model claude-sonnet-5-5 and the effort option high" \
+    "$(launch 'ROUTE: build' claude-opus-5-5 high)"
+run "I1 off-route model: a design thread on Sonnet is refused, naming the route" 2 "the route is model claude-opus-5-5 at effort high" \
+    "$(launch 'ROUTE: design' claude-sonnet-5-5 high)"
+run "I1 off-route effort: a build thread on Sonnet at xhigh is refused" 2 "effort xhigh" \
+    "$(launch 'ROUTE: build' claude-sonnet-5-5 xhigh)"
+run "I1 no model: a launch that names no model is refused" 2 "names no model" \
+    "$(launch 'ROUTE: build' '' '')"
+run "I1 no effort: a Claude launch with no effort is refused" 2 "with no effort" \
+    "$(launch 'ROUTE: build' claude-sonnet-5-5 '')"
+run "I1 no route: a launch with no ROUTE line is refused" 2 "has no route" \
+    "$(launch 'Follow the brief' claude-sonnet-5-5 high)"
+run "I1 unknown kind: a ROUTE line naming no kind the table has is refused" 2 "unknown-kind" \
+    "$(launch 'ROUTE: nonsense' claude-sonnet-5-5 high)"
+run "I8 the refusal names the bypass" 2 "ROUTE_GUARD_OK=1" "$(launch 'ROUTE: build' claude-opus-5-5 high)"
+if grep -q '"permissionDecision":"deny"' "$OUT"; then pass "I8 the refusal is a JSON deny"; else fail "I8 the refusal is a JSON deny"; fi
+expect "a refused launch leaves a t3-launch row" [ "$(rows '.event == "t3-launch" and .outcome == "refused"')" -ge 6 ]
+
+: >"$HIMMEL_ROUTE_LEDGER"
+run "control: a build thread on Sonnet at high passes" 0 - "$(launch 'ROUTE: build' claude-sonnet-5-5 high)"
+run "control: a design thread on Opus at high passes" 0 - "$(launch 'ROUTE: design' claude-opus-5-5 high)"
+run "control: an object-shaped effort option is read" 0 - \
+    '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":{"effort":"high"}}}}'
+expect "an allowed launch is recorded with its kind, model and launching session" \
+    [ "$(rows '.event == "t3-launch" and .outcome == "allowed" and .session == "sess-a" and .asked.kind == "design" and .asked.model == "claude-opus-5-5"')" = 1 ]
+expect "allowed launches leave no blank line in the ledger" [ "$(grep -c '^$' "$HIMMEL_ROUTE_LEDGER")" = 0 ]
+if grep -q '"prompt\|body' "$HIMMEL_ROUTE_LEDGER"; then fail "the ledger holds no prompt text"; else pass "the ledger holds no prompt text"; fi
+
+run "named lane: a codex thread passes on the model it names" 0 - "$(launch 'ROUTE: build' gpt-6-astra high codex)"
+run "named lane: a codex thread with no ROUTE line is still refused" 2 "has no route" "$(launch 'Do the work' gpt-6-astra high codex)"
+run "named lane: a codex thread with no model is refused" 2 "names no model" \
+    '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"instanceId":"codex"}}}'
+run "named lane: a codex thread naming a kind the table does not have is refused" 2 "which the routing table does not have" "$(launch 'ROUTE: nonsense' gpt-6-astra high codex)"
+run "a chief-shaped kind the table does not have is refused, not exempted" 2 "unknown-kind" "$(launch 'ROUTE: chief-anything' claude-fable-5-2 high)"
+run "1802: a chief thread on Fable passes" 0 - "$(launch 'ROUTE: chief' claude-fable-5-2 high)"
+run "1802: a chief thread on codex passes" 0 - "$(launch 'ROUTE: chief' gpt-6.2-sol high codex)"
+
+run "delegate_task routed: Sonnet at high for a build with role implementation passes" 0 - \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build\ngo","role":"implementation","target":{"providerInstanceId":"claudeAgent","model":"claude-sonnet-5-5","options":{"effort":"high"}}}}'
+run "delegate_task off-route: Opus for a build is refused" 2 "rule W2" \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"implementation","target":{"model":"claude-opus-5-5","options":{"effort":"high"}}}}'
+run "N4: kind build with role design is refused" 2 "takes role implementation" \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"design","target":{"model":"claude-sonnet-5-5","options":{"effort":"high"}}}}'
+run "N4: kind design with role implementation is refused" 2 "takes role design or review" \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design","role":"implementation","target":{"model":"claude-opus-5-5","options":{"effort":"high"}}}}'
+run "N4 control: kind audit with role review passes" 0 - \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: audit","role":"review","target":{"model":"claude-opus-5-5","options":{"effort":"high"}}}}'
+run "N4 control: a role with no kind rule (research) is not cross-checked" 0 - \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: research","role":"research","target":{"model":"claude-sonnet-5-5","options":{"effort":"medium"}}}}'
+: >"$HIMMEL_ROUTE_LEDGER"
+run "create_threads: one off-route thread among routed ones is refused, by its number" 2 "thread 2" \
+    '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","message":"ROUTE: build","target":{"model":"claude-sonnet-5-5","options":{"effort":"high"}}},{"title":"b","message":"ROUTE: build","target":{"model":"claude-opus-5-5","options":{"effort":"high"}}}]}}'
+expect "create_threads: a refused call records none of its threads as started" [ "$(rows '.event == "t3-launch" and .outcome != "refused"')" = 0 ]
+expect "create_threads: both threads of the refused call are recorded" [ "$(rows '.event == "t3-launch"')" = 2 ]
+run "create_threads control: every thread routed passes" 0 - \
+    '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","message":"ROUTE: build","target":{"model":"claude-sonnet-5-5","options":{"effort":"high"}}},{"title":"b","message":"ROUTE: design","target":{"model":"claude-opus-5-5","options":{"effort":"high"}}}]}}'
+run "the Codex-spelled prefix is checked too" 2 "rule W2" \
+    '{"tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"effort","value":"high"}]}}}'
+run "the direct-server prefix is checked too" 2 "names no model" \
+    '{"tool_name":"mcp__t3_code_direct__delegate_task","tool_input":{"task":"ROUTE: build","target":{"providerInstanceId":"claudeAgent"}}}'
+
+: >"$HIMMEL_ROUTE_LEDGER"
+run "bypass: ROUTE_GUARD_OK=1 allows an off-route launch and says so" 0 "ROUTE_GUARD_OK=1" \
+    "$(launch 'ROUTE: build' claude-opus-5-5 high)" ROUTE_GUARD_OK=1
+expect "bypass: route.mjs records a bypass row" [ "$(rows '.event == "bypass" and .source == "route"')" = 1 ]
+expect "bypass: the launch row says bypass" [ "$(rows '.event == "t3-launch" and .outcome == "bypass"')" = 1 ]
+
+NOBIN="$TMP/nobin"
+mkdir -p "$NOBIN"
+for t in jq bash cat date mkdir dirname tr awk grep sed head wc env; do
+    p=$(command -v "$t") && ln -sf "$p" "$NOBIN/$t"
+done
+: >"$HIMMEL_ROUTE_LEDGER"
+run "I8: with no node the launch is allowed" 0 "could not run" "$(launch 'ROUTE: build' claude-opus-5-5 high)" PATH="$NOBIN"
+expect "I8: and an unchecked row is written" [ "$(rows '.event == "t3-launch" and .outcome == "unchecked"')" = 1 ]
+cp "$HOOK" "$TMP/guard-t3-route.sh"
+printf '%s' "$(launch 'ROUTE: build' claude-opus-5-5 high)" >"$TMP/payload.json"
+if bash "$TMP/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR" && grep -qF "could not run" "$ERR"; then
+    pass "I8: a hook copy with no router beside it allows"
+else
+    fail "I8: a hook copy with no router beside it allows (stderr: $(head -c 300 "$ERR"))"
+fi
+printf '%s' "$(launch 'ROUTE: build' gpt-6-astra high codex)" >"$TMP/payload.json"
+: >"$HIMMEL_ROUTE_LEDGER"
+if bash "$TMP/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR" && grep -qF "could not tell" "$ERR"; then
+    pass "I8: with no router a codex launch is allowed, not refused as an unknown kind"
+else
+    fail "I8: with no router a codex launch is allowed, not refused as an unknown kind (stderr: $(head -c 300 "$ERR"))"
+fi
+expect "I8: and its row says unchecked" [ "$(rows '.event == "t3-launch" and .outcome == "unchecked"')" = 1 ]
+run "I8: an unparseable payload is allowed" 0 - '{"tool_name":"'$T't3_thread_launch","tool_input":{'
+run "I8: another T3 tool is not checked" 0 - '{"tool_name":"'$T't3_thread_send","tool_input":{"message":"hi"}}'
+run "I8: a non-T3 tool is not checked" 0 - '{"tool_name":"Bash","tool_input":{"command":"ls"}}'
+NOJQ="$TMP/nojq"
+mkdir -p "$NOJQ"
+ln -sf "$(command -v bash)" "$NOJQ/bash"
+ln -sf "$(command -v cat)" "$NOJQ/cat"
+run "I8: with no jq the launch is allowed" 0 - "$(launch 'ROUTE: build' claude-opus-5-5 high)" PATH="$NOJQ"
+
+echo "---"
+echo "passed $PASSED, failed $FAILED"
+[ "$FAILED" = 0 ]

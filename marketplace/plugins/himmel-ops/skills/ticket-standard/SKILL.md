@@ -1,6 +1,6 @@
 ---
 name: ticket-standard
-description: Check a ticket draft before filing.
+description: Check a ticket draft has its seven sections, plan, done condition and proof. Use when about to file a Jira ticket.
 ---
 
 # ticket-standard — no plan, no done-condition, no proof: no ticket
