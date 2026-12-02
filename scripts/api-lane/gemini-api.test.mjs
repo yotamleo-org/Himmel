@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { grantFixtureHome } from './testlib-gemini-station.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SUT = join(HERE, 'gemini-api.mjs');
@@ -21,6 +22,8 @@ process.on('exit', () => rmSync(T, { recursive: true, force: true }));
 
 async function fixture({ cap = '1.000000', enforceBudget = true, key = true, keyMode = 0o600, keyText, responder } = {}) {
   const dir = mkdtempSync(join(T, 'case-'));
+  const defaultCwd = join(dir, 'work');
+  mkdirSync(defaultCwd);
   mkdirSync(join(dir, '.claude', 'himmel'), { recursive: true });
   writeFileSync(join(dir, '.claude', 'himmel', '.env'), '');
   const ledger = join(dir, 'ledger.json');
@@ -49,10 +52,11 @@ async function fixture({ cap = '1.000000', enforceBudget = true, key = true, key
   const base = `http://127.0.0.1:${server.address().port}/v1beta`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on', HIMMEL_GEMINI_ACCOUNT: 'A',
     HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: base, HIMMEL_GEMINI_POLL_MS: '20' };
-  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [], timeout, cwd } = {}) => new Promise((resolve) => {
+  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [], timeout, cwd, preload } = {}) => new Promise((resolve) => {
     const e = { ...env, ...extraEnv };
     for (const k of dropEnv) delete e[k];
-    const child = spawn(process.execPath, [script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], ...(timeout ? { timeout } : {}), ...(cwd ? { cwd } : {}) });
+    const nodeArgs = preload ? ['--import', preload] : [];
+    const child = spawn(process.execPath, [...nodeArgs, script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], cwd: cwd ?? defaultCwd, ...(timeout ? { timeout } : {}) });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
@@ -60,7 +64,7 @@ async function fixture({ cap = '1.000000', enforceBudget = true, key = true, key
     child.stdin.end(stdin);
   });
   const readLedger = () => JSON.parse(readFileSync(ledger, 'utf8'));
-  return { dir, ledger, run: (a, o) => run(SUT, a, o), batch: (a, o) => run(BATCH, a, o), requests, readLedger, close: () => server.close() };
+  return { dir, ledger, base, run: (a, o) => run(SUT, a, o), batch: (a, o) => run(BATCH, a, o), requests, readLedger, close: () => server.close() };
 }
 
 const USAGE = { promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 400, thoughtsTokenCount: 100, totalTokenCount: 1500 };
@@ -586,7 +590,7 @@ test('missing --corpus or --purpose refuses before any reservation or request', 
   assert.equal(existsSync(f.ledger), false);
 }));
 
-test('denied corpus or purpose refuses via egress matrix before any reservation', () => withBatch({}, ['x'], async (f, file) => {
+test('denied corpus or purpose refuses before reservation with the station switch off', () => withBatch({}, ['x'], async (f, file) => {
   for (const [corpus, purpose] of [
     ['salus', 'inference'], ['luna-personal', 'inference'], ['voice-audio', 'inference'], ['gmail', 'inference'],
     ['himmel-code', 'extraction'], ['unknown-corpus', 'inference'], ['*', 'inference'], ['himmel-code', '*'],
@@ -601,6 +605,212 @@ test('denied corpus or purpose refuses via egress matrix before any reservation'
   assert.equal(f.requests.length, 0);
   assert.equal(existsSync(f.ledger), false);
 }));
+
+const PRIVATE_LEDGER = 'google-private-egress.jsonl';
+const GOOGLE_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const PROMPT_CANARY = 'invented_prompt_canary';
+const SYSTEM_CANARY = 'invented_system_text_canary';
+const PATH_CANARY = 'invented_system_path_canary';
+const REQUEST_CANARY = 'invented_request_key_canary';
+const privateLedger = (home) => join(home, '.himmel', PRIVATE_LEDGER);
+
+for (const sender of ['api', 'batch']) {
+  const isBatch = sender === 'batch';
+  const provider = `google-gemini-${sender}`;
+  for (const row of [
+    { name: 'logs before the first request', corpora: ['salus'], code: 0 },
+    { name: 'retains the line on provider failure', corpora: ['salus'], code: 1, fail: true },
+    { name: 'allows two granted corpora', corpora: ['salus', 'gmail'], code: 0 },
+    { name: 'logs granted and public corpora together', corpora: ['salus', 'himmel-code'], code: 0 },
+    { name: 'refuses a denied corpus anywhere in the list', corpora: ['luna-personal', 'salus'], code: 2 },
+    { name: 'refuses without a grant', corpora: ['salus'], code: 2, off: true },
+    { name: 'refuses stt with a grant', corpora: ['salus'], purpose: 'stt', code: 2 },
+    { name: 'refuses stt without a grant', corpora: ['salus'], purpose: 'stt', code: 2, off: true },
+    { name: 'refuses voice-audio with a grant', corpora: ['voice-audio'], code: 2 },
+    { name: 'refuses voice-audio without a grant', corpora: ['voice-audio'], code: 2, off: true },
+    { name: 'refuses when the ledger cannot be appended', corpora: ['salus'], code: 2, unwritable: true },
+    { name: 'refuses a symlink at the ledger path', corpora: ['salus'], code: 2, symlinkLedger: true },
+    { name: 'refuses an undeclared marked file with a grant', corpora: ['himmel-code'], code: 2, markedFile: true },
+    { name: 'refuses an undeclared marked file without a grant', corpora: ['himmel-code'], code: 2, markedFile: true, off: true },
+    { name: 'refuses an undeclared marked cwd with a grant', corpora: ['himmel-code'], code: 2, markedCwd: true },
+    { name: 'refuses an undeclared marked cwd without a grant', corpora: ['himmel-code'], code: 2, markedCwd: true, off: true },
+    { name: 'allows a declared marked file and cwd with a grant', corpora: ['salus'], code: 0, markedFile: true, markedCwd: true },
+    { name: 'refuses on classifier failure', corpora: ['himmel-code'], code: 2, crash: true },
+    { name: 'allows public code without a private ledger line', corpora: ['himmel-code'], code: 0 },
+  ]) {
+    test(`${provider}: ${row.name}`, async () => {
+      let ledgerPath;
+      let atFirstRequest;
+      const final = inlined(1);
+      final.response.inlinedResponses.inlinedResponses[0].metadata.key = REQUEST_CANARY;
+      const batch = batchResponder(final);
+      await withFixture({ responder: (req, requests) => {
+        if (requests.length === 1 && existsSync(ledgerPath)) atFirstRequest = readFileSync(ledgerPath, 'utf8');
+        if (row.fail) return [500, { error: { message: 'invented provider failure' } }];
+        return isBatch ? batch(req) : [200, answer()];
+      } }, async (f) => {
+        if (!row.off) grantFixtureHome(T, f.dir);
+        ledgerPath = privateLedger(f.dir);
+        if (row.unwritable) mkdirSync(ledgerPath);
+        const ledgerTarget = join(f.dir, 'invented-ledger-target');
+        if (row.symlinkLedger) {
+          writeFileSync(ledgerTarget, 'invented sentinel\n');
+          symlinkSync(ledgerTarget, ledgerPath);
+        }
+        const marked = join(f.dir, 'invented-marked');
+        mkdirSync(marked);
+        writeFileSync(join(marked, '.salus'), '');
+        const input = join(row.markedFile ? marked : f.dir, PATH_CANARY);
+        writeFileSync(input, isBatch ? JSON.stringify({ key: REQUEST_CANARY, prompt: PROMPT_CANARY }) : SYSTEM_CANARY);
+        const extraEnv = {};
+        if (row.crash) {
+          const bin = join(f.dir, 'bin');
+          mkdirSync(bin);
+          writeFileSync(join(bin, 'python3'), '#!/bin/sh\n[ "$1" = -I ] && exit 42\nexit 10\n', { mode: 0o700 });
+          extraEnv.PATH = `${bin}:${process.env.PATH}`;
+        }
+        const common = ['--model', MODEL, '--max-budget-usd', '0.01', '--purpose', row.purpose ?? 'inference',
+          ...row.corpora.flatMap((corpus) => ['--corpus', corpus])];
+        const opts = { cwd: row.markedCwd ? marked : f.dir, extraEnv };
+        const result = isBatch ? await f.batch(['--requests-file', input, ...common], opts)
+          : await f.run(['-p', PROMPT_CANARY, '--append-system-prompt-file', input, ...common], opts);
+        assert.equal(result.code, row.code, result.stderr);
+        if (row.code === 2) {
+          assert.match(result.stderr, /refused: egress/);
+          if (row.unwritable || row.symlinkLedger) assert.match(result.stderr, /ledger/);
+          if (row.crash) assert.match(result.stderr, /classifier/);
+          assert.equal(f.requests.length, 0);
+          assert.equal(existsSync(f.ledger), false);
+          if (row.symlinkLedger) assert.equal(readFileSync(ledgerTarget, 'utf8'), 'invented sentinel\n');
+          else if (!row.unwritable) assert.equal(existsSync(ledgerPath), false);
+          return;
+        }
+        assert.ok(f.requests.length > 0);
+        if (!row.corpora.includes('salus')) {
+          assert.equal(existsSync(ledgerPath), false);
+          return;
+        }
+        assert.ok(atFirstRequest, 'the first request must follow the audit append');
+        assert.equal(readFileSync(ledgerPath, 'utf8'), atFirstRequest);
+        const line = JSON.parse(atFirstRequest);
+        assert.deepEqual(Object.keys(line).sort(), ['account', 'bytes', 'corpora', 'host', 'items', 'job_id', 'kind', 'provider', 'purpose', 'source', 'ts', 'v']);
+        assert.deepEqual(line.corpora, row.corpora);
+        assert.equal(line.provider, provider);
+        assert.equal(line.purpose, 'inference');
+        assert.equal(line.account, 'A');
+        assert.equal(line.bytes, Buffer.byteLength(PROMPT_CANARY) + (isBatch ? 0 : Buffer.byteLength(SYSTEM_CANARY)));
+        assert.equal(line.items, 1);
+        assert.deepEqual(Object.keys(f.readLedger().accounts.A.jobs), [line.job_id]);
+        for (const canary of [PROMPT_CANARY, SYSTEM_CANARY, PATH_CANARY, REQUEST_CANARY, KEY]) {
+          assert.ok(!atFirstRequest.includes(canary));
+        }
+      });
+    });
+  }
+
+  for (const source of ['GLM override', 'caller HOME']) {
+    for (const surface of ['input file', 'payload path']) {
+      test(`${provider}: refuses a protected ${surface} listed only in ${source} with the switch off`, async () => {
+        const final = inlined(1);
+        final.response.inlinedResponses.inlinedResponses[0].metadata.key = REQUEST_CANARY;
+        await withFixture({ responder: isBatch ? batchResponder(final) : undefined }, async (f) => {
+          const protectedDir = join(f.dir, 'invented-protected');
+          mkdirSync(protectedDir);
+          const fromOverride = source === 'GLM override';
+          const listDir = fromOverride ? join(f.dir, 'glm-override') : join(f.dir, '.config', 'claude-glm');
+          mkdirSync(listDir, { recursive: true });
+          writeFileSync(join(listDir, 'phi-roots'), `${protectedDir}\n`);
+
+          const extraEnv = {};
+          let preload;
+          if (fromOverride) {
+            extraEnv.CLAUDE_GLM_CONFIG_DIR = listDir;
+          } else {
+            const accountHome = mkdtempSync(join(T, 'account-'));
+            mkdirSync(join(accountHome, '.claude', 'himmel'), { recursive: true });
+            writeFileSync(join(accountHome, '.claude', 'himmel', '.env'), '');
+            preload = join(f.dir, 'account-home.mjs');
+            writeFileSync(preload, `import os from 'node:os'; os.userInfo = () => ({ homedir: ${JSON.stringify(accountHome)} });\n`);
+            const loopbackOutsideStationSeam = f.base.replace('127.0.0.1', '127.1');
+            extraEnv.HIMMEL_GEMINI_BASE_URL = loopbackOutsideStationSeam;
+          }
+
+          const file = join(surface === 'input file' ? protectedDir : f.dir, 'invented-input');
+          const prompt = surface === 'payload path' ? `read ${join(protectedDir, 'invented-note')}` : PROMPT_CANARY;
+          writeFileSync(file, isBatch ? JSON.stringify({ key: REQUEST_CANARY, prompt }) : SYSTEM_CANARY);
+          const opts = { extraEnv, preload };
+          const result = isBatch ? await f.batch(bargs(file), opts)
+            : await f.run(['-p', prompt, ...args().slice(2), '--append-system-prompt-file', file], opts);
+
+          assert.equal(result.code, 2, result.stderr);
+          assert.match(result.stderr, /refused: egress denied/);
+          assert.deepEqual(f.requests, []);
+          assert.equal(existsSync(f.ledger), false);
+          assert.equal(existsSync(privateLedger(f.dir)), false);
+        });
+      });
+    }
+  }
+}
+
+async function privateAdmission() {
+  const module = await import('../lib/google-private-egress.mjs').catch((error) => {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.message.includes('google-private-egress.mjs')) throw error;
+    return {};
+  });
+  return module.admitPrivate;
+}
+
+const admitOptions = (home, passwdHome, baseUrl = GOOGLE_BASE) => ({
+  corpora: ['salus'], provider: 'google-gemini-api', purpose: 'inference',
+  account: 'A', bytes: 42, items: 1, jobId: 'invented-job',
+  baseUrl, inputDirs: [home], env: { HOME: home, PATH: process.env.PATH },
+  passwdHome, refuse: (reason) => { throw new Error(reason); },
+});
+
+test('private admission ignores a planted HOME for the built-in Google endpoint', async () => {
+  const home = mkdtempSync(join(T, 'planted-'));
+  const passwdHome = mkdtempSync(join(T, 'account-'));
+  grantFixtureHome(T, home);
+  const admit = await privateAdmission();
+  assert.throws(() => admit?.(admitOptions(home, passwdHome)), /station grant/);
+  assert.equal(existsSync(privateLedger(home)), false);
+  assert.equal(existsSync(privateLedger(passwdHome)), false);
+});
+
+for (const harness of ['claude-codex', 'claude-glm']) {
+  test(`private admission checks the account's ${harness} roots despite caller overrides`, async () => {
+    const home = mkdtempSync(join(T, 'planted-'));
+    const passwdHome = mkdtempSync(join(T, 'account-'));
+    const dir = join(passwdHome, '.config', harness);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'phi-roots'), `${home}\n`);
+    const opts = admitOptions(home, passwdHome);
+    opts.corpora = ['himmel-code'];
+    if (harness === 'claude-glm') opts.env.CLAUDE_GLM_CONFIG_DIR = home;
+    const admit = await privateAdmission();
+    assert.throws(() => admit?.(opts), /marked.*salus/);
+  });
+}
+
+test('private admission restricts the endpoint even with a valid account grant', async () => {
+  const home = mkdtempSync(join(T, 'planted-'));
+  const passwdHome = mkdtempSync(join(T, 'account-'));
+  grantFixtureHome(T, passwdHome);
+  const ledger = privateLedger(passwdHome);
+  const admit = await privateAdmission();
+  for (const url of [
+    'http://127.0.0.1.evil.example', 'http://127.0.0.1@evil.example',
+    'http://localhost:1', 'http://[::1]:1', 'http://generativelanguage.googleapis.com/v1beta',
+    'https://generativelanguage.googleapis.com.evil.example/v1beta',
+    'https://user@generativelanguage.googleapis.com/v1beta',
+  ]) {
+    assert.throws(() => admit?.(admitOptions(home, passwdHome, url)), /base URL/, url);
+    assert.equal(existsSync(ledger), false, url);
+  }
+  admit(admitOptions(home, passwdHome));
+  assert.equal(JSON.parse(readFileSync(ledger, 'utf8')).job_id, 'invented-job');
+});
 
 test('a salus-corpus payload refuses even with --corpus himmel-code before any reservation', () => withFixture({}, async (f) => {
   const salusDir = join(f.dir, 'clinic');

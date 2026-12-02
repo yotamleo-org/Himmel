@@ -563,11 +563,24 @@ node scripts/api-lane/gemini-api.mjs -p [prompt] --model M --max-budget-usd N --
 | `HIMMEL_GEMINI_BASE_URL` | loopback-only test seam (`127.0.0.1`, `localhost`, `[::1]`; non-loopback hosts, credentials and query strings are refused), default `https://generativelanguage.googleapis.com/v1beta` |
 | `HIMMEL_GEMINI_POLL_MS` | the batch runner's poll interval, default 30000 |
 
-Before reading the key file or reserving credit, both launchers evaluate `--corpus` and `--purpose` and scan the full
-outbound payload (plus any input file path and the working directory for `.salus`/`.salus-profile`, PHI roots, luna vault and handover
-paths) through `scripts/guardrails/egress-matrix-eval.mjs` against `google-gemini-api` or `google-gemini-batch`. Only
-cells with verdict `allow` proceed (today `himmel-code` x `inference`); any other corpus, purpose or detected private
-payload refuses with exit 2 and leaves no reservation.
+Both launchers require `--purpose inference` and at least one `--corpus`. Repeat
+`--corpus` for mixed inputs. Every declared corpus must be permitted for that
+sender. A salus-marked input file or working directory requires `--corpus salus`.
+With the station switch on, the `salus` inference cell admits salus-marked content inside the salus vault.
+The senders also scan the outbound payload for salus markers and protected paths.
+
+`himmel-code` is allowed. `salus` and `gmail` require
+`egress.google_private_corpora_ok` as described in the
+[station opt-in instructions](egress-matrix.md#google-private-corpora-station-opt-in).
+Both senders refuse `voice-audio`. An admitted private send requires the built-in
+Google endpoint or the `http://127.0.0.1:<port>` test seam with a plain path.
+The test seam uses the fixture HOME for the switch, classifier and ledger.
+On the built-in endpoint those checks use the OS account home.
+
+The sender appends a metadata-only attempt to
+`~/.himmel/google-private-egress.jsonl` before reserving credit for a private
+send. A denied corpus, classifier failure or failed ledger append exits 2
+before the sender reserves credit or contacts Google.
 
 The key lives beside the ledger in `key-<letter>.env`: one line, `GEMINI_API_KEY=<key>`, a regular file opened
 without following symlinks (`O_NOFOLLOW`, verified via `fstat` and read through the same descriptor), mode 600, owned
@@ -609,7 +622,7 @@ unsettled so reconciliation retains its evidence. Input file references are neve
 
 ### Not in this lane yet
 
-There is no `auto` account routing, no role map, no subscription fallback, no Telegram alert and no launch record row.
+There is no `auto` account routing, role map, subscription fallback or Telegram alert.
 Sender-side `--corpus` / `--purpose` enforcement on `claude-api.sh` and `openai-api.mjs`, live station Google roster
 provisioning, and the one live capped Gemini receipt remain owed on the tracking ticket.
 
