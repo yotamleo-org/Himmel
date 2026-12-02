@@ -358,7 +358,7 @@
         ]
       },
       {
-        "matcher": "mcp__t3-code__(t3_thread_launch|create_threads|delegate_task)",
+        "matcher": "mcp__t3-code__t3_thread_launch|mcp__t3-code__create_threads|mcp__t3-code__delegate_task",
         "hooks": [
           {
             "type": "command",
