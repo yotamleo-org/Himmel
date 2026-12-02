@@ -2557,14 +2557,13 @@ def live_workers(ctx):
         bad('not JSON')
     if not isinstance(data, dict):
         bad('top level not an object')
-    rows = data.get('workers') or data.get('legs') or []
+    rows = data['workers'] if 'workers' in data else data.get('legs', [])
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         bad('rows not a list of objects')
     for i, r in enumerate(rows):
-        if not r.get('doc'):
-            bad('row %d has no doc' % i)
-        if not r.get('label'):
-            bad('row %d has no label' % i)
+        for f in ('doc', 'label'):
+            if not isinstance(r.get(f), str) or not r[f].strip():
+                bad('row %d has no %s' % (i, f))
     judge = holds.Judge(ctx['repo'])
     judge.root = ctx['hroot'].rstrip('/')
     live = []
@@ -2642,12 +2641,12 @@ def live_overlap_gate(ctx):
     for l in ctx['workers']:
         ok = l.get('overlap_ok')
         clashes = list(live_clashes(l, ctx))
-        if ok is not None:
+        if 'overlap_ok' in l:
             if not isinstance(ok, dict) or not ok:
                 errs.append('worker %s: overlap_ok must be an object {"<live label>": "<ruling>"}, got %s' % (l['label'], json.dumps(ok)))
                 ok = {}
             for k, v in ok.items():
-                if not isinstance(v, str) or not v.strip() or '\n' in v:
+                if not isinstance(v, str) or not v.strip() or len(v.splitlines()) != 1:
                     errs.append('worker %s: overlap_ok ruling for %s must be non-blank single-line text' % (l['label'], k))
                 elif k not in {r['label'] for r, _, _ in clashes}:
                     errs.append('worker %s: overlap_ok names %s, which is not a live worker its Writes overlap (a stale ruling)' % (l['label'], k))

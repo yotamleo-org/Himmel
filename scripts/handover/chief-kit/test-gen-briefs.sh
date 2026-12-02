@@ -3977,7 +3977,7 @@ l9run l4 "$(l9man "$L9/l4/b" "$M1ROWS")" "$(l9w N950 9500 scripts/y/b.sh ',"over
 [ "$rc" = 0 ] && has "12249 L4: a ruled overlap is briefed with the ruling on its Overlaps line" "$L9B" "live worker N800 also writes scripts/y/b.sh (ruled: r)" || fail "12249 L4: rc=$rc $L9E"
 has "12249 L4: stdout carries the grant the launch barrier still needs" "$L9O" "holds.py grant --key HIMMEL-9500"
 
-for v in 'a:"r"' 'b:{"N800":" "}' 'c:{"N800":"r","N999":"r"}'; do
+for v in 'a:"r"' 'b:{"N800":" "}' 'c:{"N800":"r","N999":"r"}' 'd:null'; do
     l9run "l5${v%%:*}" "$(l9man "$L9/l5${v%%:*}/b" "$M1ROWS")" "$(l9w N950 9500 scripts/y/b.sh ",\"overlap_ok\":${v#*:}")"
     [ "$rc" = 1 ] && [ -z "$L9B" ] && has "12249 L5${v%%:*}: a bad overlap_ok ${v#*:} is refused naming the key, nothing written" "$L9E" "overlap_ok" || fail "12249 L5${v%%:*}: rc=$rc brief=${L9B:+yes} $L9E"
 done
@@ -3987,7 +3987,7 @@ l9run l6c "$(l9man "$L9/l6c/b" "$(l9row "$D805" N805)")" "$(l9w N951 117 scripts
 l9run l6d "$(l9man "$L9/l6d/b" "$(l9row "$D806" N806)")" "$(l9w N950 9500 scripts/y/b.sh)"
 [ "$rc" = 1 ] && has "12249 L6d: a doc WRAPPED then LIVE again is live and refused" "$L9E" "N806" || fail "12249 L6d: rc=$rc $L9E"
 
-for v in 'a:' 'b:not json' 'c:[]' 'd:{"workers":[{"label":"N800"}]}' 'e:{"workers":[{"doc":"x.md"}]}'; do
+for v in 'a:' 'b:not json' 'c:[]' 'd:{"workers":[{"label":"N800"}]}' 'e:{"workers":[{"doc":"x.md"}]}' 'g:{"workers":{}}'; do
     n="l7${v%%:*}"; mkdir -p "$L9/$n/b"
     [ "$n" = l7a ] || printf '%s\n' "${v#*:}" > "$L9/$n/b/chief.fleet.json"
     l9run "$n" "$L9/$n/b/chief.fleet.json" "$(l9w N950 9500 scripts/z/c.sh)"
