@@ -120,7 +120,7 @@ for _ in 1 2 3; do
   [ "$before" = "$after" ] && break
 done
 if [ "$bus_rc" -eq 0 ] && cmp -s "$tmp/doc-bus.md" "$tmp/doc-ref.md" && grep -q 'from=con rule one' "$tmp/doc-bus.md"; then pass "--doc mirror is byte-identical to inbox-send.sh --doc"; else fail "--doc mirror differs (rc=$bus_rc)"; diff "$tmp/doc-bus.md" "$tmp/doc-ref.md"; fi
-if [ "$(grep -c '^## Chief Rulings' "$tmp/doc-bus.md")" = 1 ] && section=$(sed -n '/^## Chief Rulings/,/^## Results/p' "$tmp/doc-bus.md") && printf '%s\n' "$section" | grep -qx -- '- 00:00 old' && printf '%s\n' "$section" | grep -q 'from=con rule one'; then pass "--doc adds the row under the existing Chief Rulings section"; else fail "--doc row not under the one existing section"; cat "$tmp/doc-bus.md"; fi
+if [ "$(grep -c '^## Chief Rulings' "$tmp/doc-bus.md")" = 1 ] && section=$(sed -n '/^## Chief Rulings/,/^## Results/p' "$tmp/doc-bus.md") && grep -qx -- '- 00:00 old' <<< "$section" && grep -q 'from=con rule one' <<< "$section"; then pass "--doc adds the row under the existing Chief Rulings section"; else fail "--doc row not under the one existing section"; cat "$tmp/doc-bus.md"; fi
 check "--doc leaves no inbox file in the real handover root" test -z "$(ls -A "$HANDOVER_DIR")"
 n0=$(lib "console.log((await store.scan(root, 'legA')).length)")
 out=$(as con send legA "$tmp/body" --doc "$tmp/no-such-doc.md" 2>&1); rc=$?
