@@ -210,6 +210,7 @@ d1f="$tmp/c1f"; mk_env "$d1f"
 mkdir -p "$d1f/conf"; printf 'worker_tabs=off\n' > "$d1f/conf/himmel.conf.local"
 arm "$d1f" PROJ-1F-N1-a HIMMEL_CONFIG_DIR="$d1f/conf" HIMMEL_CONSOLE_NAME=CHIEF-A; rc1f=$?
 arm "$d1f" PROJ-1F-N2-b HIMMEL_CONFIG_DIR="$d1f/conf" HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1g=$?
+check "1f key off: the fixture holds the key" "$(cat "$d1f/conf/himmel.conf.local" 2>/dev/null)" "worker_tabs=off"
 check "1f key off: first launch exit 0" "$rc1f" 0
 check "1g key off: second launch exit 0" "$rc1g" 0
 check "1h key off: one window per launch" "$(konsole_count "$d1f")" 2
@@ -217,8 +218,11 @@ lacks "RED 12284 1h key off: no host window opens, even with the switch at 1" "$
 d1o="$tmp/c1o"; mk_env "$d1o"
 mkdir -p "$d1o/conf"; printf 'worker_tabs=off\n' > "$d1o/conf/himmel.conf"
 arm "$d1o" PROJ-1O-N1-a HIMMEL_CONFIG_DIR="$d1o/conf" HIMMEL_CONSOLE_NAME=CHIEF-A; rc1o=$?
+check "1o key off in himmel.conf: the fixture holds the key" "$(cat "$d1o/conf/himmel.conf" 2>/dev/null)" "worker_tabs=off"
 check "1o key off in himmel.conf: launch exit 0" "$rc1o" 0
 check "1p key off in himmel.conf: qdbus never called" "$([ -e "$d1o/qdbus-record" ] && echo called || echo none)" none
+check "1p key off in himmel.conf: the launch opens one window of its own" "$(konsole_count "$d1o")" 1
+lacks "1p key off in himmel.conf: no host window opens" "$(cat "$d1o/konsole-record")" "tabtitle=HIMMEL-tabs-"
 check "RED 12284 1i key off: qdbus never called" "$([ -e "$d1f/qdbus-record" ] && echo called || echo none)" none
 
 if [ "$HAVE_PROC" = 1 ]; then
@@ -234,6 +238,7 @@ check "RED 12284 1n default: the window is the chief's host, never a worker's ow
 d1q="$tmp/c1q"; mk_env "$d1q"
 mkdir -p "$d1q/conf"; printf 'worker_tabs=on\n' > "$d1q/conf/himmel.conf.local"; printf 'worker_tabs=off\n' > "$d1q/conf/himmel.conf"
 arm "$d1q" PROJ-1Q-N1-a HIMMEL_CONFIG_DIR="$d1q/conf" HIMMEL_CONSOLE_NAME=CHIEF-A; rc1q=$?
+check "1q local key wins: the fixtures hold both keys" "$(cat "$d1q/conf/himmel.conf.local" "$d1q/conf/himmel.conf" 2>/dev/null | tr '\n' ' ')" "worker_tabs=on worker_tabs=off "
 check "1q local key wins: launch exit 0" "$rc1q" 0
 contains "1r local key wins: a himmel.conf.local value other than off keeps tabs on over himmel.conf off" "$(cat "$d1q/log")" "for PROJ-1Q-N1-a tab=/Sessions/"
 
