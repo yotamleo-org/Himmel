@@ -2886,7 +2886,7 @@ budget_wake() {
         [ -n "$budget_transcript" ] || echo "chief-wait: budget not measured: cannot resolve the transcript of $title (no recent session carries that customTitle)" >&2
     fi
     [ -n "$budget_transcript" ] || return 1
-    out="$(CONTEXT_FILL_TRANSCRIPT="$budget_transcript" timeout -k 2 "$budget_timeout" bash "$budget_cmd" --title "$title" 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code below decides, only exit 3 reads the output
+    out="$(CONTEXT_FILL_TRANSCRIPT="$budget_transcript" timeout -k 2 "$budget_timeout" bash "$budget_cmd" --title "$title" 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code below decides; exit 0 and 3 read the fill, only exit 3 wakes
     case "$rc:$out" in [03]:*" fill="[0-9]*%*) budget_fill="${out#* fill=}"; budget_fill="${budget_fill%%%*}" ;; esac
     case "$budget_fill" in *[!0-9]*) budget_fill="" ;; esac
     if [ "$rc" -ne 3 ]; then
