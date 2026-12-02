@@ -438,7 +438,7 @@ else check "31f the wrapper's own line is still written" "$(cat "$tmp/out31f" 2>
 not_contains "31f the preset BOGUS=1 line is cleared" "$(cat "$tmp/out31f" 2>/dev/null)" "BOGUS=1"
 # 31g. A caller token for the same name wins; no line is added for it.
 rc=0; mkdir -p "$tmp/preset-31g"
-out31g="$(HEADED_ARM_LAUNCHER_ENV="HANDOVER_DIR=$tmp/preset-31g" HANDOVER_DIR="$tmp/space hd" HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-31g some/doc.md /tmp/nosig 99999999999 "$tmp/leg31g.log" claude-sonnet-5 2>&1)" || rc=$?
+out31g="$(HEADED_ARM_LAUNCHER_ENV="HANDOVER_DIR=$tmp/preset-31g" HANDOVER_DIR="$tmp/space hd" HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-31g some/doc.md "$tmp/nosig" 99999999999 "$tmp/leg31g.log" claude-sonnet-5 2>&1)" || rc=$?
 check "31g token-preset HANDOVER_DIR with a spaced env value launches" "$rc" "0"
 contains "31g the caller token is kept" "$(printf '%s\n' "$out31g" | grep 'launcher-env=')" "HANDOVER_DIR=$tmp/preset-31g"
 not_contains "31g no line is written for that name" "$out31g" "launcher-env-line: HANDOVER_DIR"
