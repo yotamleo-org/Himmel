@@ -45,7 +45,7 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, responde
   const run = (args, { stdin = '', extraEnv = {}, dropEnv = [], cwd } = {}) => new Promise((resolve) => {
     const e = { ...env, ...extraEnv };
     for (const k of dropEnv) delete e[k];
-    const child = spawn(process.execPath, [SUT, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], ...(cwd ? { cwd } : {}) });
+    const child = spawn(process.execPath, [SUT, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], cwd: cwd ?? dir });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
@@ -174,6 +174,7 @@ test('legacy models keep top-level instructions and count them toward the bound'
 
 for (const row of [
   { name: 'a system-prompt file in a salus-marked folder', code: 2, markedFile: true },
+  { name: 'an unreadable system-prompt file in a salus-marked folder', code: 2, markedFile: true, unreadable: true },
   { name: 'a salus-marked working directory', code: 2, markedCwd: true },
   { name: 'a prompt naming a salus-marked path', code: 2, markedPrompt: true },
   { name: 'an unmarked himmel-code system-prompt file and folder', code: 0 },
@@ -186,6 +187,7 @@ for (const row of [
     mkdirSync(plain);
     const file = join(row.markedFile ? marked : plain, 'sys.txt');
     writeFileSync(file, 'be brief');
+    if (row.unreadable) chmodSync(file, 0o000);
     const prompt = row.markedPrompt ? `summarise ${join(marked, 'invented-note.md')}` : 'say hello';
     const r = await f.run(['-p', prompt, ...args(['--append-system-prompt-file', file]).slice(2)],
       { cwd: row.markedCwd ? marked : plain });

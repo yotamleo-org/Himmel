@@ -29,7 +29,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
-import { Refusal as ScanRefusal, preReservationPathScan } from './gemini-api.mjs';
+import { Refusal as ScanRefusal, preReservationPathScan, readInputFile } from './gemini-api.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_PROMPT = 8 * 1024 * 1024;
@@ -143,12 +143,17 @@ async function main() {
   let prompt = o.prompt ?? await readStdin();
   if (Buffer.byteLength(prompt) > MAX_PROMPT) refuse('prompt over 8 MiB');
   if (!prompt.trim()) refuse('the prompt is empty');
+  const scan = { corpora: ['himmel-code'], purpose: 'inference', provider: 'openai-api', env, stationEnv: env };
   let instructions = '';
+  let sysReal = '';
   if (o.sysFile) {
-    try { instructions = readFileSync(o.sysFile, 'utf8'); } catch { refuse('--append-system-prompt-file is unreadable'); }
+    const read = readInputFile(o.sysFile, '--append-system-prompt-file', (real) => {
+      preReservationPathScan({ ...scan, texts: [], files: [o.sysFile, real] });
+    });
+    sysReal = read.real;
+    instructions = read.text;
   }
-  preReservationPathScan({ corpora: ['himmel-code'], purpose: 'inference', provider: 'openai-api',
-    texts: [instructions, prompt], files: o.sysFile ? [o.sysFile] : [], env, stationEnv: env });
+  preReservationPathScan({ ...scan, texts: [instructions, prompt], files: o.sysFile ? [o.sysFile, sysReal] : [] });
 
   const configPath = env.HIMMEL_OPENAI_CREDIT_CONFIG || join(homedir(), '.himmel/state/api-credit-openai/config.json');
   const base = { ...env, HIMMEL_API_ACCOUNT: letter, HIMMEL_API_CREDIT_CONFIG: configPath, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' };
