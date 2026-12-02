@@ -2405,6 +2405,15 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
     const tracked = Object.hasOwn(scope.preimage, path);
     if (rounds.some(r => r.return_sha === sum && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
   }
+  const epoch = scope.epoch ?? 0;
+  const later = rounds.filter(r => (Number(r.epoch) || 0) > epoch || ((Number(r.epoch) || 0) === epoch && Number(r.round) > scope.round));
+  for (const s of later.flatMap(r => roundBefore(rows, r.critic, Number(r.round) + 1, Number(r.epoch) || 0).sealed)) {
+    if (kept.has(s.read_path) || !files.includes(s.read_path) || !(await lstat(s.read_path)).isFile()) continue;
+    const read = pinnedRead(s.read_path);
+    if (!("bytes" in read) || sha256(read.bytes) !== s.read_sha) continue;
+    kept.add(s.read_path);
+    if (s.read_path.endsWith(".md") && scope.editable.includes(s.read_path)) kept.add(s.read_path.replace(/\.md$/, ".html"));
+  }
   for (const row of rounds) {
     const path = String(row.verdict_path);
     if (!closureSourceDirs(specs).includes(dirname(path)) || keyOf(path) !== scope.key || Object.hasOwn(scope.preimage, path) || kept.has(path)) continue;
@@ -2482,17 +2491,15 @@ async function buildClosurePack(specs: string, key: string, kind: Kind, rows: Ro
 }
 
 export async function closurePack(specs: string, key: string, kind: Kind, mode?: string): Promise<string> {
-  return queueLedgerLock(() => flockLedgerPath(ledgerDirOf(specs), "r", key, async () => {
+  return queueLedgerLock(() => flockLedgerPath(ledgerDirOf(specs), "r", key, () => flockedLedger(specs, key, async () => {
     if (mode === "--writer") return closureWriter(specs, key, kind);
     const scope = await readClosureScope(specs, key);
     try {
       if (mode === "--restore" || mode === "--after-check") {
         if (!scope) throw new Error(`closure-pack: ${key} has no live closure scope`);
-        await flockedLedger(specs, key, async () => {
-          if (mode === "--restore") await restoreClosure(specs, scope, await loadLedger(specs, key));
-          else verifyClosureHashes(scope, await closureHashes(specs, scope), scope.verdicts);
-          await unlink(closureScopePath(specs, key));
-        });
+        if (mode === "--restore") await restoreClosure(specs, scope, await loadLedger(specs, key));
+        else verifyClosureHashes(scope, await closureHashes(specs, scope), scope.verdicts);
+        await unlink(closureScopePath(specs, key));
         return "";
       }
       const rows = await loadLedger(specs, key);
@@ -2510,7 +2517,7 @@ export async function closurePack(specs: string, key: string, kind: Kind, mode?:
       if (!scope || mode === "--restore") throw error;
       throw new Error(`${error instanceof Error ? error.message : String(error)}; use --restore`);
     }
-  }));
+  })));
 }
 
 export async function foldList(specArg: string, specsArg?: string): Promise<string[]> {

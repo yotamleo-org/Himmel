@@ -4232,6 +4232,32 @@ test("IB11676 pack refuses a stale scope when a reset reuses its round number", 
   expect(result.err).toContain("--restore");
 });
 
+test("R4N11676 restore keeps a source a later epoch sealed while the scope was live", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(t.a, 3);
+  const quote = "start this ticket over from scratch";
+  decide(t.specs, 906, `${CAP_KEY} operator: ${quote}\n`);
+  expect((await verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", quote, "--specs", t.specs)).err).toBe("");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const findings = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${t.a}.critic-r${n}-spec.md`, [t.a], verdictFor("SPEC", findings), ...findings)).err).toBe("");
+  }
+  const sealed = readFileSync(t.a, "utf8");
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(readFileSync(t.a, "utf8")).toBe(sealed);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("R4N11676 holds the ticket's ledger lock while building the pack", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const lock = Bun.which("flock")!;
+  const pack = await s2DiffShim(t, `'${lock}' -n -E 42 '${join(roundsDir(t.specs), `${CAP_KEY}.jsonl.lock`)}' true; [ "$?" -eq 42 ] || exit 3`);
+  expect(pack.err).toBe("");
+  expect(pack.code).toBe(0);
+});
+
 test("J11676 reprints a pack after the other critic writes its allowed return", async () => {
   const t = await roundTree(MAJOR, MAJOR);
   expect((await s2Pack(t, "--writer")).err).toBe("");
