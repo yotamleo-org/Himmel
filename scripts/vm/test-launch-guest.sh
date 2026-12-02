@@ -486,12 +486,13 @@ qin "Q5"
 
 if [ "$(uname -s)" = Linux ]; then
     lb="$tmp/lease-bin"; mkdir -p "$lb" "$tmp/vb/Logs"
-    printf '#!/bin/sh\necho STUB-LEASE-SESSION\n' > "$lb/ssh"
+    printf '#!/bin/sh\n[ "$1" = -p ] || exit 9\ncase "$*" in *@127.0.0.1\\ bash\\ -lc\\ *claude\\ -p\\ *) echo STUB-LEASE-SESSION ;; *) exit 9 ;; esac\n' > "$lb/ssh"
     sleep 3000 > /dev/null 2>&1 &
     LVM=$!
     printf '00:00:00.016987 Process ID: %s\n' "$LVM" > "$tmp/vb/Logs/VBox.log"
     printf '#!/bin/sh\ncase "$1" in showvminfo) printf '"'"'name="%%s"\\nVMState="running"\\nLogFldr="%%s"\\n'"'"' "$2" "%s" ;; *) exit 1 ;; esac\n' "$tmp/vb/Logs" > "$tmp/vbox-stub"
     chmod +x "$lb/ssh" "$tmp/vbox-stub"
+    check "L0 the lease ssh stub refuses a command that is not the guest session" "$("$lb/ssh" -p 2222 u@127.0.0.1 true >/dev/null 2>&1; echo $?)" "9"
     lrun() { PATH="$lb:$PATH" VBOXMANAGE_PATH="$tmp/vbox-stub" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" run "$@"; }
     LD="$HOME/.himmel/vm/leases/ubuntu_new"
     holders() { _n=0; for _f in "$LD"/h-*; do [ -e "$_f" ] && _n=$((_n + 1)); done; echo "$_n"; }
