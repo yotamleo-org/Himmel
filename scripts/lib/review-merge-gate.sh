@@ -210,16 +210,18 @@ _crg_critic_states() {
     RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" \
     RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" "$node" -e '
 const fs = require("fs"), cp = require("child_process"), e = process.env;
-// Review-family mode (family-review spec D6): a slot member passes only through an
-// accepted answer, an avail ok whose responding model is outside the author families.
-const FAM = e.RG_FAMILY ? e.RG_FAMILY.split(",").filter(Boolean) : null;
-const SLOT = (e.RG_SLOT || "").split(" ").filter(Boolean);
+const authorFamilies = e.RG_FAMILY ? e.RG_FAMILY.split(",").filter(Boolean) : null;
+const slotSlugs = (e.RG_SLOT || "").split(" ").filter(Boolean);
 let familyOf = null;
-if (FAM) {
+if (authorFamilies) {
     try { familyOf = require(e.RG_MF).familyOf; }
     catch (_) { process.stdout.write("degraded\tmodel-family.cjs cannot be loaded\n"); process.exit(0); }
 }
-const SKIPPED = FAM ? ["tier-excluded", "keep-one-skipped", "same-family-skipped", "standby-skipped"] : ["tier-excluded", "keep-one-skipped"];
+const isCrossFamilyAnswer = (o) => {
+    const f = familyOf(o.responding_model);
+    return f !== null && !authorFamilies.includes(f);
+};
+const SKIPPED = authorFamilies ?["tier-excluded", "keep-one-skipped", "same-family-skipped", "standby-skipped"] : ["tier-excluded", "keep-one-skipped"];
 let txt;
 try { txt = fs.readFileSync(e.RG_LEDGER, "utf8"); }
 catch (_) { process.stdout.write("degraded\tno readable critic ledger at " + e.RG_LEDGER + "\n"); process.exit(0); }
@@ -298,17 +300,15 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     const fixedOnly = unsettled.filter(fixedBelow);
     const ids = (a) => a.map((o) => o.finding_id || "?").join(",");
     const okRows = rows.filter((o) => o.status === "ok");
-    const passRows = FAM && SLOT.includes(slug) ? okRows.filter((o) => {
-        const f = familyOf(o.responding_model);
-        return f !== null && !FAM.includes(f);
-    }) : okRows;
+    const inSlot = authorFamilies !== null && slotSlugs.includes(slug);
+    const acceptedRows = inSlot ? okRows.filter(isCrossFamilyAnswer) : okRows;
     if (open.length) {
         state = "findings-open"; detail = ids(open);
     } else if (fixedOnly.length) {
-        state = passRows.length ? "findings-fixed" : "findings-open"; detail = ids(fixedOnly);
+        state = acceptedRows.length ? "findings-fixed" : "findings-open"; detail = ids(fixedOnly);
     } else if (rows.length === 0) {
         state = "not-yet-run";
-    } else if (passRows.length) {
+    } else if (acceptedRows.length) {
         state = "pass";
     } else if (okRows.length) {
         state = "unavailable"; detail = "not-accepted";
@@ -321,7 +321,7 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
         else { state = "not-selected"; detail = String(rows[0].reason); }
     }
     out.push([slug, state, detail.replace(/[\t\n]/g, " ")].join("\t"));
-    if (FAM && SLOT.includes(slug) && passRows.length) out.push("@accepted\t" + slug);
+    if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
 }
 for (const o of recs) {
     if (o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source))
