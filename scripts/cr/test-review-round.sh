@@ -366,6 +366,106 @@ bad_rc=0; (cd "$repo" && bash "$RR" start --pr 7 --head abc123 >/dev/null 2>&1) 
 assert_eq "$bad_rc" "2" "--pr needs a full 40-hex head"
 git -C "$repo" checkout -q main 2>/dev/null
 
+s4_prompt='review-round: ROUND-3 CAP — rethink before the next fix. Three full rounds did not converge.
+Before another delta, send your chief a three-line approach note:
+  1. keep, split or redo
+  2. why: the finding class that kept coming back
+  3. what the next change does differently
+A delta that patches the same class again is the loop this cap exists to stop.'
+s4_open() {
+    : > "$ledger"
+    git -C "$repo" checkout -q -B "$1" "$head_b"
+    printf '{"kind":"avail","ts":"2026-11-02T17:20:47Z","branch":"%s","head":"%s","model":"stub","status":"ok"}\n' \
+        "$1" "$head_a" >> "$ledger"
+    TW_SEV="$2"; real_row "$1" "$head_a" s4-a "$3"; shapes
+}
+s4_amend() {
+    CR_LEDGER="$ledger" bash "$LA" amend --branch "$1" --head "$head_a" --id s4-a \
+        --set "$2" --reason "S4 fixture" >/dev/null 2>&1 || fail "fixture amend failed: $1 $2"
+}
+s4_start() {
+    rm -f "$git_dir/cr-review-rounds/$1".*
+    mkdir -p "$git_dir/cr-review-rounds"
+    printf '3\n' > "$git_dir/cr-review-rounds/$1.round"
+    printf '%s\n' "$head_a" > "$git_dir/cr-review-rounds/$1.head"
+    out="$(cd "$repo" && bash "$RR" start --branch "$1" --head "$head_b" 2>"$tmp/err")"; rc=$?
+    err="$(cat "$tmp/err")"
+}
+s4_golden() {
+    local f
+    {
+        printf 'rc %s\nstdout %s\n' "$rc" "$out"
+        for f in "$git_dir/cr-review-rounds/$1".*; do
+            case "$f" in *.delta.run) printf 'file delta.run\n'; continue ;; esac
+            printf 'file %s\n' "${f##*/"$1".}"
+            cat "$f"
+        done
+    } | sed -e "s/$head_a/<SHA-A>/g" -e "s/$head_b/<SHA-B>/g" -e 's/^pid .*/pid <PID>/' \
+        -e 's/^time .*/time <TS>/' -e 's/^id .*/id <ID>/' -e 's/^ledger .*/ledger <LEDGER>/' \
+        -e 's/=[A-Za-z0-9+/]*=*=/<B64>/g'
+}
+
+s4_open s4-open imp ""
+s4_start s4-open
+assert_has "$err" "$s4_prompt" "R1 a round-3 start whose reviewed head holds an open imp prints the R8 prompt"
+r3_got="$(s4_golden s4-open)"
+r3_want='rc 0
+stdout 3 delta <SHA-A>
+file delta.run
+file free
+<SHA-A> <SHA-B> fix
+file head
+<SHA-B>
+file head.prev
+<SHA-A>
+file round
+3
+file scope
+<SHA-B> fix 1
+file start.bak
+start-snapshot 1
+head <SHA-B>
+pid <PID>
+time <TS>
+continued 0
+id <ID>
+ledger <LEDGER>
+answer 3 delta <SHA-A>
+file round <B64> <B64>
+file free absent <B64>
+file scope absent <B64>
+file head <B64> <B64>
+file prev absent <B64>
+file delta absent absent
+file cired absent absent
+file verdicts absent absent'
+assert_eq "$r3_got" "$r3_want" "R3 the R1 start's exit and state files match the golden text"
+
+s4_open s4-crit crit agreed
+s4_start s4-crit
+assert_has "$err" "$s4_prompt" "R1 an agreed crit prints the R8 prompt too"
+
+s4_open s4-settled imp fixed
+TW_SEV=crit; real_row s4-settled "$head_a" s4-b disproved; shapes
+s4_start s4-settled
+assert_eq "$rc" "0" "R2 the start itself succeeds"
+assert_lacks "$err" "ROUND-3 CAP" "R2 only fixed and disproved findings: no prompt"
+
+s4_open s4-amend imp ""
+s4_start s4-amend
+assert_has "$err" "$s4_prompt" "R4 an open imp prints the prompt before the amend"
+s4_amend s4-amend verdict=fixed
+s4_start s4-amend
+assert_eq "$rc" "0" "R4 the start after the amend succeeds"
+assert_lacks "$err" "ROUND-3 CAP" "R4 a signed amend to fixed: no prompt after it"
+
+s4_open s4-lower imp ""
+s4_amend s4-lower severity=sug
+s4_start s4-lower
+assert_eq "$rc" "0" "R5 the start itself succeeds"
+assert_lacks "$err" "ROUND-3 CAP" "R5 a signed amend lowering the imp to sug: no prompt"
+git -C "$repo" checkout -q main 2>/dev/null
+
 mkdir -p "$tmp/thbin"
 cat > "$tmp/thbin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -1604,7 +1704,7 @@ gb_other
 gb_given "R.resume-other-caller (starter ended)" gb-roc 2 "${gb_h[1]}"
 
 gb_on="timeout quota-5h quota-long rate-limit auth http-4xx http-5xx upstream-error hermes-gateway-down empty-response malformed-output panel-deadline record-failed generic-rc-1"
-gb_off="usage-error critic-broke critic-skipped tier-excluded keep-one-skipped certify-refused"
+gb_off="usage-error critic-broke critic-skipped tier-excluded keep-one-skipped certify-refused same-family-skipped standby-skipped not-accepted"
 gb_known=" $gb_on $gb_off generic-rc-\${_cf_rc} "
 gb_src="$(sed -n '/^classify_failure()/,/^}/p' "$HERE/failure-classify.sh" | grep -oE 'echo "?[a-z][a-z0-9_{}$-]*' | sed 's/^echo "*//' | sort -u)"
 gb_lits="$(grep -oE '_queue_avail "[^"]*" unavailable "" [a-z][a-z0-9-]*|_apl_reason="[a-z][a-z0-9-]*"' "$HERE/critic-panel.sh" | sed -e 's/.* //' -e 's/^_apl_reason="//' -e 's/"$//' | sort -u)"

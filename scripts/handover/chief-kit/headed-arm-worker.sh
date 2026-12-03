@@ -88,6 +88,15 @@
 # wrapper is a separate process that must settle that decision before it
 # ever execs into headed-arm.sh.
 #
+# --brake-off: lift the hourly spending brake for this one launch, the bypass daemon's go-code route
+# (docs/internals/bypass-launch-route.md). Only its bank preflight calls run with CADENCE_USAGE_BURST_CAP=off
+# (fleet_brake_lift_env in scripts/lib/fleet-launch.sh); the worker never inherits it. Refused with exit 2 unless the
+# launch is headed, native-lane, --profile worker-impl, with no --judge, --consult or --relay, and the launching
+# environment (/proc/$$/environ, read by the seam guard's _csg_has_marker) is readable and carries no Claude Code marker.
+#
+# Exit 96: the seam guard refused - this launcher's own guard, or the bank preflight's (a preflight exit 96 refuses
+# the launch; BANK-STALE and BANK-UNKNOWN still fall through).
+#
 # Exit 10: the fleet-size cap refused the launch - see the
 # preflight call below - or managed fleet control refused it: fleet-launch.sh
 # cannot be loaded, fleet_launch_prepare refused (the fleet-paused refusal
@@ -212,7 +221,8 @@
 # --judge: launches a judge
 # session through this SAME launcher rather than a separate mechanism. Forces
 # --profile console-judge (a real --profile conflicts, exit 2, same shape as
-# --relay above); an empty MODEL defaults to claude-opus-5-5 at high effort
+# --relay above); an empty MODEL defaults to claude-opus-5-5 at medium effort
+# (high when the doc carries an Effort exception line of high or xhigh),
 # but only on the native lane. HIMMEL_CONSOLE_LEG=1 is
 # already exported for every worker, so Guard E (go.sh refuses under it,
 # merge-on-green.sh demands a chief GO) already covers a judge. A judge
@@ -310,7 +320,7 @@ _lr_json() {
 _lr_phase() {
     case "$1" in
         brief-lint|chief-mismatch|denial-unacked|handover-root|unguarded-checkout|worktree-missing) echo brief-validation ;;
-        bank-exhausted|fleet-admission|fleet-cap|fleet-duplicate|fleet-paused) echo usage-preflight ;;
+        bank-exhausted|fleet-admission|fleet-cap|fleet-duplicate|fleet-paused|seam-guard) echo usage-preflight ;;
         bus-register|bus-name-too-long) echo bus-registration ;;
         headed-arm|dedup-indeterminate|konsole-up-claude-unseen|signal|start-signal) echo handoff ;;
         manifest) echo manifest ;;
@@ -384,10 +394,11 @@ HEADED_ARM_UNAME="${HEADED_ARM_UNAME:-$(uname -s 2>/dev/null)}"
 export HEADED_ARM_UNAME
 
 usage() {
-    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|claudex|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
+    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--brake-off] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|claudex|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
     echo "  --rewrite-chief: a brief that names another chief than --chief / HIMMEL_CONSOLE_NAME is refused; with this flag an unrun brief's chief name and RETASK nonce are rewritten in place to the launching chief instead" >&2
     echo "  --code-mode: opt this one worker into Claude Code's experimental Code Mode (CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 for its claude only); a plain native --profile worker only, and it runs without Remote Control, which Code Mode cannot share a session with" >&2
     echo "  --context-guard: the worker context guard (default none = off, except a Sonnet launch on a profile that sets one: worker-impl hands off, worker-eval compacts); see docs/internals/worker-context-guard.md" >&2
+    echo "  --brake-off: the go-code lift of the hourly spending brake for this one launch, from the bypass queue; a headed, native-lane --profile worker-impl launch from an environment with no Claude Code marker only" >&2
 }
 
 _worker_line_has() {
@@ -406,7 +417,7 @@ _worker_propagate_one() {
                 _worker_prop_nospace="${_worker_prop_value// /}"
                 case "$_worker_prop_nospace" in
                     *[[:space:]]*)
-                        echo "headed-arm-worker: refusing to propagate $_worker_prop_name: value contains whitespace other than a space, which no launcher env channel can carry ($_worker_prop_name=$_worker_prop_value)" >&2
+                        echo "headed-arm-worker: refusing to propagate $_worker_prop_name: value contains whitespace other than a space, which no launcher env channel can carry" >&2
                         exit 12
                         ;;
                 esac
@@ -515,9 +526,13 @@ PROFILE="${WORKER_SESSION_PROFILE:-}"
 CHIEF_FLAG=""
 CONTEXT_GUARD="${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-}"
 FLEET_MANIFEST=""
+BRAKE_OFF=0
+unset HEADED_ARM_BRAKE_OFF
+worker_env_drop_token HEADED_ARM_BRAKE_OFF
 while :; do
     case "${1:-}" in
         --dry-run) DRY_RUN=1; shift ;;
+        --brake-off) BRAKE_OFF=1; shift ;;
         --relay) RELAY=1; shift ;;
         --rewrite-chief) REWRITE_CHIEF=1; shift ;;
         --judge) JUDGE=1; shift ;;
@@ -572,6 +587,25 @@ while :; do
         *) break ;;
     esac
 done
+
+if [ "$BRAKE_OFF" -eq 1 ]; then
+    _bo_why=''
+    if [ "$JUDGE" -ne 0 ]; then _bo_why='--judge'
+    elif [ "$CONSULT" -ne 0 ]; then _bo_why='--consult'
+    elif [ "$RELAY" -ne 0 ]; then _bo_why='--relay'
+    elif [ "$HEADLESS" -ne 0 ]; then _bo_why='--headless'
+    elif [ "$LANE" != native ]; then _bo_why="the lane is $LANE, not native"
+    elif [ "$NO_PROFILE" -ne 0 ] || [ "$PROFILE" != worker-impl ]; then _bo_why="the profile is ${PROFILE:-<none>}, not worker-impl"
+    elif [ ! -r "/proc/$$/environ" ]; then _bo_why="cannot read /proc/$$/environ"
+    elif _csg_has_marker "/proc/$$/environ"; then _bo_why='the launching environment carries a Claude Code marker'
+    fi
+    if [ -n "$_bo_why" ]; then
+        echo "headed-arm-worker: brake-off refused: $_bo_why (the hourly-brake lift is for the bypass queue's headed, native-lane --profile worker-impl launch only)" >&2
+        _launch_refusal_note brake-off "brake-off refused: $_bo_why"
+        exit 2
+    fi
+    unset -v _bo_why
+fi
 
 if [ "$RELAY" -eq 1 ]; then
     if [ -n "$PROFILE" ] && [ "$PROFILE" != "chief-relay" ]; then
@@ -1095,19 +1129,25 @@ if [ "$RELAY" -eq 1 ]; then
     export WORKER_SESSION_EFFORT
 fi
 
+EFFORT_ROLE_SOURCE=""
 if [ "$CONSULT" -eq 1 ] && [ "$LANE" = "native" ]; then
     [ -z "$MODEL" ] && MODEL=claude-sonnet-5-5
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-medium}"
+    EFFORT_ROLE_SOURCE=consult
 fi
 if [ "$JUDGE" -eq 1 ] && [ "$LANE" = "native" ]; then
     [ -z "$MODEL" ] && MODEL=claude-opus-5-5
-    CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-high}"
+    JUDGE_DEFAULT_EFFORT=medium
+    grep -Eq '^> \*\*Effort exception:\*\* (high|xhigh) ' "$DOC" 2>/dev/null && JUDGE_DEFAULT_EFFORT=high
+    CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-$JUDGE_DEFAULT_EFFORT}"
+    EFFORT_ROLE_SOURCE=judge
 fi
 if [ "$RM" -eq 1 ]; then
     [ -z "$MODEL" ] && MODEL=claude-opus-5-5
-    CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-high}"
+    CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-medium}"
+    EFFORT_ROLE_SOURCE=release-manager
 fi
-[ "$LANE" != "native" ] || MODEL="${MODEL:-claude-opus-5-5}"
+[ "$LANE" != "native" ] || MODEL="${MODEL:-claude-sonnet-5-5}"
 ASKED_MODEL="$MODEL"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -1414,6 +1454,7 @@ done
 unset -v _worker_env_scrub
 
 for _worker_env_scrub in \
+    HIMMEL_WORKER_COMPACT_DIR HEADED_ARM_COMPACT_DIR \
     WORKER_SESSION_PROFILE_SETTINGS WORKER_SESSION_PROFILE_PREFACE WORKER_SESSION_PROFILE_MCP_CONFIG WORKER_SESSION_PROFILE_NO_SETTING_SOURCES WORKER_SESSION_ID WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_CODE_MODE \
     WORKER_SESSION_PROFILE_READINESS WORKER_SESSION_RENDER_ARGV HIMMEL_READINESS; do
     unset -v "$_worker_env_scrub"
@@ -1751,14 +1792,26 @@ if [ "$LANE" = "native" ]; then
         esac
     done
     set +f
-    if [ -n "${CLAUDE_CODE_EFFORT_LEVEL:-}" ]; then
-        EFFORT_SOURCE="CLAUDE_CODE_EFFORT_LEVEL"
-        worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "$CLAUDE_CODE_EFFORT_LEVEL"
+    AMBIENT_EFFORT=""
+    if [ -z "$EFFORT_ROLE_SOURCE" ]; then
+        AMBIENT_EFFORT="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+        unset CLAUDE_CODE_EFFORT_LEVEL
+    fi
+    NATIVE_EFFORT_FLAG=""
+    _role_effort=""
+    [ -z "$EFFORT_ROLE_SOURCE" ] || _role_effort="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+    case "$_role_effort" in
+        '' | low | medium | high | xhigh | max) ;;
+        *) echo "headed-arm-worker: WARNING: $EFFORT_ROLE_SOURCE effort '$_role_effort' is not low, medium, high, xhigh or max; it is ignored" >&2; _role_effort=""; unset CLAUDE_CODE_EFFORT_LEVEL ;;
+    esac
+    if [ -n "$_role_effort" ]; then
+        EFFORT_SOURCE="$EFFORT_ROLE_SOURCE"
+        NATIVE_EFFORT_FLAG="$_role_effort"
     else
         case "${WORKER_SESSION_EFFORT:-}" in
             low | medium | high | xhigh | max)
                 EFFORT_SOURCE="WORKER_SESSION_EFFORT"
-                worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "$WORKER_SESSION_EFFORT"
+                NATIVE_EFFORT_FLAG="$WORKER_SESSION_EFFORT"
                 ;;
         esac
     fi
@@ -1773,7 +1826,7 @@ if [ "$LANE" = "native" ]; then
             case "$NATIVE_EFFORT" in
                 low | medium | high | xhigh | max)
                     EFFORT_SOURCE="lanes.json"
-                    worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "$NATIVE_EFFORT"
+                    NATIVE_EFFORT_FLAG="$NATIVE_EFFORT"
                     ;;
             esac
         fi
@@ -1781,24 +1834,29 @@ if [ "$LANE" = "native" ]; then
     if [ "$PRESET_EFFORT_SET" -eq 1 ]; then
         EFFORT_SOURCE="HEADED_ARM_LAUNCHER_ENV"
         EFFORT_SHOWN="$PRESET_EFFORT"
+        NATIVE_EFFORT_FLAG="$PRESET_EFFORT"
     else
-        EFFORT_SHOWN="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+        EFFORT_SHOWN="$NATIVE_EFFORT_FLAG"
     fi
     [ -z "$EFFORT_SOURCE" ] || echo "headed-arm-worker: effort=$EFFORT_SHOWN source=$EFFORT_SOURCE" >&2
+    if [ -n "$AMBIENT_EFFORT" ]; then
+        if [ -n "$EFFORT_SOURCE" ]; then
+            echo "headed-arm-worker: ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value $AMBIENT_EFFORT); effort=$EFFORT_SHOWN source=$EFFORT_SOURCE" >&2
+        else
+            echo "headed-arm-worker: ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value $AMBIENT_EFFORT); effort=settings source=none" >&2
+        fi
+    fi
     EFFORT_ASKED=""
     case "${WORKER_SESSION_EFFORT:-}" in
         low | medium | high | xhigh | max) EFFORT_ASKED="$WORKER_SESSION_EFFORT" ;;
     esac
-    EFFORT_EFFECTIVE="${CLAUDE_CODE_EFFORT_LEVEL:-}"
-    set -f
-    for _effort_tok in ${HEADED_ARM_LAUNCHER_ENV:-}; do
-        case "$_effort_tok" in
-            CLAUDE_CODE_EFFORT_LEVEL=*) EFFORT_EFFECTIVE="${_effort_tok#*=}" ;;
-        esac
-    done
-    set +f
-    if [ -n "$EFFORT_ASKED" ] && [ "$EFFORT_SOURCE" != "CLAUDE_CODE_EFFORT_LEVEL" ] && [ "$EFFORT_SOURCE" != "HEADED_ARM_LAUNCHER_ENV" ] && [ "$EFFORT_EFFECTIVE" != "$EFFORT_ASKED" ]; then
-        echo "headed-arm-worker: refusing launch: asked effort=$EFFORT_ASKED (WORKER_SESSION_EFFORT) but the worker would run effort=$EFFORT_EFFECTIVE (source=${EFFORT_SOURCE:-none}); set CLAUDE_CODE_EFFORT_LEVEL explicitly if that is intended" >&2
+    case "$NATIVE_EFFORT_FLAG" in
+        '' | low | medium | high | xhigh | max) ;;
+        *) echo "headed-arm-worker: WARNING: effort '$NATIVE_EFFORT_FLAG' is not low, medium, high, xhigh or max; the launch passes no --effort flag" >&2; NATIVE_EFFORT_FLAG="" ;;
+    esac
+    EFFORT_EFFECTIVE="$NATIVE_EFFORT_FLAG"
+    if [ -n "$EFFORT_ASKED" ] && [ "$EFFORT_SOURCE" != "HEADED_ARM_LAUNCHER_ENV" ] && [ "$EFFORT_SOURCE" != "consult" ] && [ "$EFFORT_SOURCE" != "judge" ] && [ "$EFFORT_SOURCE" != "release-manager" ] && [ "$EFFORT_EFFECTIVE" != "$EFFORT_ASKED" ]; then
+        echo "headed-arm-worker: refusing launch: asked effort=$EFFORT_ASKED (WORKER_SESSION_EFFORT) but the worker would run effort=$EFFORT_EFFECTIVE (source=${EFFORT_SOURCE:-none}); set HEADED_ARM_LAUNCHER_ENV=CLAUDE_CODE_EFFORT_LEVEL=$EFFORT_EFFECTIVE if that is intended" >&2
         exit 2
     fi
     if [ -n "$EFFORT_EFFECTIVE" ] && command -v jq >/dev/null 2>&1; then
@@ -1810,7 +1868,43 @@ if [ "$LANE" = "native" ]; then
             if [ -n "$_pin_v" ]; then _pin_win_f="$_pin_f"; _pin_win_v="$_pin_v"; fi
         done
         if [ -n "$_pin_win_v" ] && [ "$_pin_win_v" != "$EFFORT_EFFECTIVE" ]; then
-            echo "headed-arm-worker: WARNING: $_pin_win_f pins $_pin_win_v in its env block (CLAUDE_CODE_EFFORT_LEVEL), which overrides the asked effort=$EFFORT_EFFECTIVE; the worker will run at $_pin_win_v (remove the pin; doctor C90 reports it)" >&2
+            if [ -n "$PROFILE" ] && [ "$NO_PROFILE" -eq 0 ]; then
+                echo "headed-arm-worker: WARNING: $_pin_win_f pins $_pin_win_v in its env block (CLAUDE_CODE_EFFORT_LEVEL); the leg settings file's empty key overrides that pin, so the worker runs at the asked effort=$EFFORT_EFFECTIVE (remove the pin; doctor C90 reports it)" >&2
+            else
+                echo "headed-arm-worker: WARNING: $_pin_win_f pins $_pin_win_v in its env block (CLAUDE_CODE_EFFORT_LEVEL), which overrides the asked effort=$EFFORT_EFFECTIVE; the worker will run at $_pin_win_v (remove the pin; doctor C90 reports it)" >&2
+            fi
+        fi
+    fi
+    if [ -n "$NATIVE_EFFORT_FLAG" ]; then
+        unset CLAUDE_CODE_EFFORT_LEVEL
+        worker_env_drop_token CLAUDE_CODE_EFFORT_LEVEL
+        worker_propagate_env WORKER_SESSION_EFFORT_FLAG "$NATIVE_EFFORT_FLAG"
+        worker_propagate_env HIMMEL_ROUTE_EFFORT_FIELD 1
+        if [ "$JUDGE" -eq 1 ] || [ "$RM" -eq 1 ]; then worker_propagate_env HIMMEL_VERDICT_EFFORT "$NATIVE_EFFORT_FLAG"; fi
+    fi
+    _route_ticket=""
+    [[ "$NAME" =~ ^([A-Za-z][A-Za-z0-9]*-[0-9]+) ]] && _route_ticket="${BASH_REMATCH[1]}"
+    if [ -n "$_route_ticket" ]; then
+        _route_leg="${NAME#"$_route_ticket"-}"
+        worker_propagate_env HIMMEL_ROUTE_TICKET "$_route_ticket"
+        [ "$_route_leg" = "$NAME" ] || worker_propagate_env HIMMEL_ROUTE_LEG "${_route_leg%%-*}"
+    fi
+    _route_files=""
+    if [ -f "$DOC" ]; then
+        _route_files="$(awk '
+            /^> \*\*Writes:\*\*/ { sub(/^> \*\*Writes:\*\*/, ""); printf "%s ", $0; on = 1; next }
+            on && /^> / && !/^> \*\*/ { sub(/^> /, ""); printf "%s ", $0; next }
+            on { exit }
+        ' "$DOC" | tr -s ' ,`\t' '\n' | grep -v '^$' | paste -sd, - || true)"
+    fi
+    if [ -n "$_route_files" ] && [ "$_route_files" != "none,named" ]; then
+        if _route_facts="$(node "$HERE/../../lanes/route.mjs" facts --files "$_route_files" --repo "${HEADED_ARM_REPO:-$HERE/../../..}")" \
+            && _route_trust="$(printf '%s' "$_route_facts" | jq -er '.trust')" \
+            && _route_class="$(printf '%s' "$_route_facts" | jq -er '.class // ""')"; then
+            worker_propagate_env HIMMEL_ROUTE_TRUST "$_route_trust"
+            [ -z "$_route_class" ] || worker_propagate_env HIMMEL_ROUTE_CLASS "$_route_class"
+        else
+            echo "headed-arm-worker: WARNING: route facts failed; the launch goes on with no HIMMEL_ROUTE_TRUST or HIMMEL_ROUTE_CLASS" >&2
         fi
     fi
 fi
@@ -1958,7 +2052,7 @@ if [ -n "$PROFILE" ]; then
     if [ -n "${HANDOVER_DIR:-}" ]; then
         _worker_handover_dir_norm="$(cd -P "$HANDOVER_DIR" 2>/dev/null && pwd -P)"
         if [ -z "$_worker_handover_dir_norm" ]; then
-            echo "headed-arm-worker: --profile $PROFILE: HANDOVER_DIR='$HANDOVER_DIR' is not a directory" >&2
+            echo "headed-arm-worker: --profile $PROFILE: HANDOVER_DIR is set but is not a directory" >&2
             exit 2
         fi
     fi
@@ -1978,7 +2072,7 @@ if [ -n "$PROFILE" ]; then
             esac
         fi
         if [ "$_worker_doc_is_root_or_ancestor" -eq 1 ]; then
-            echo "headed-arm-worker: --profile $PROFILE: worker doc directory ($_worker_doc_dir) is the handover root or an ancestor of it, or HANDOVER_DIR could not be resolved (HANDOVER_DIR='${HANDOVER_DIR:-}') - skipping additionalDirectories grant for it" >&2
+            echo "headed-arm-worker: --profile $PROFILE: worker doc directory ($_worker_doc_dir) is the handover root or an ancestor of it, or HANDOVER_DIR could not be resolved - skipping additionalDirectories grant for it" >&2
         elif [ "$CONSULT" -eq 1 ]; then
             :
         elif ! PROFILE_JSON="$(printf '%s' "$PROFILE_JSON" | jq --arg dir "$_worker_doc_dir" \
@@ -2176,6 +2270,10 @@ EOF_CS_FILES
                 exit 2
             fi
         fi
+        if [ -n "$NATIVE_EFFORT_FLAG" ] && ! PROFILE_JSON="$(printf '%s' "$PROFILE_JSON" | jq '.env = ((.env // {}) + {CLAUDE_CODE_EFFORT_LEVEL: ""})')"; then
+            echo "headed-arm-worker: --profile $PROFILE: cannot add the empty effort key to settings JSON" >&2
+            exit 2
+        fi
     fi
     if [ "$READINESS" -eq 1 ]; then
         PROFILE_JSON="$READINESS_RESOLVED_JSON"
@@ -2295,8 +2393,29 @@ if [ "$LANE" = "native" ] && [ -n "$ASKED_MODEL" ] && [ "$MODEL" != "$ASKED_MODE
     exit 2
 fi
 
+PROMPT_TARGET_NOTES=""
+if [ "$READINESS" -eq 0 ]; then
+    _pt_files=()
+    [ -z "$PROFILE" ] || _pt_files+=("$WORKER_SESSION_PREFACE")
+    [ "$LANE_CHANNEL" != file ] || _pt_files+=("$CLAUDEX_PREFACE")
+    if [ "${#_pt_files[@]}" -gt 0 ]; then
+        _pt_model="$MODEL"
+        case "$LANE" in
+            openrouter) _pt_model="$OR_MODEL" ;;
+            deepseek) _pt_model=deepseek ;;
+        esac
+        if ! PROMPT_TARGET_NOTES="$(bash "$HERE/../../lib/prompt-target.sh" check --model "$_pt_model" "${_pt_files[@]}" 2>&1)"; then
+            printf 'headed-arm-worker: refusing launch: %s\n' "${PROMPT_TARGET_NOTES:-prompt-target.sh gave no answer}" >&2
+            exit 2
+        fi
+        [ -z "$PROMPT_TARGET_NOTES" ] || printf '%s\n' "$PROMPT_TARGET_NOTES" >&2
+    fi
+    unset -v _pt_files _pt_model
+fi
+
 if [ -n "$PROFILE" ]; then
     _prompt_effort="${CLAUDE_CODE_EFFORT_LEVEL:-<unset>}"
+    [ "$LANE" != native ] || _prompt_effort="${NATIVE_EFFORT_FLAG:-<unset>}"
     set -f
     for _prompt_tok in ${HEADED_ARM_LAUNCHER_ENV:-}; do
         case "$_prompt_tok" in CLAUDE_CODE_EFFORT_LEVEL=*) _prompt_effort="${_prompt_tok#*=}" ;; esac
@@ -2311,9 +2430,22 @@ fi
 if [ "$DRY_RUN" -eq 1 ]; then
     printf 'headed-arm-worker: would exec: %s %s %s %s %s %s %s %s\n' \
         "$HEADED_ARM" "$NAME" "$DOC" "$SIGNAL" "$DEADLINE" "$LOG" "$MODEL" "$CONTEXT"
+    _worker_dry_hd="${HANDOVER_DIR:-<unset>}"
+    [ -z "${HANDOVER_DIR:-}" ] || [ -d "$HANDOVER_DIR" ] || _worker_dry_hd='<not-a-directory>'
+    _worker_dry_env="${HEADED_ARM_LAUNCHER_ENV:-<none>}"
+    _worker_dry_masked="" _worker_dry_mask=0
+    set -f
+    for _worker_dry_tok in ${HEADED_ARM_LAUNCHER_ENV:-}; do
+        case "$_worker_dry_tok" in
+            HANDOVER_DIR=*) [ -d "${_worker_dry_tok#HANDOVER_DIR=}" ] || { _worker_dry_tok='HANDOVER_DIR=<not-a-directory>'; _worker_dry_mask=1; } ;;
+        esac
+        _worker_dry_masked="${_worker_dry_masked:+$_worker_dry_masked }$_worker_dry_tok"
+    done
+    set +f
+    [ "$_worker_dry_mask" -eq 0 ] || _worker_dry_env="$_worker_dry_masked"
     printf 'headed-arm-worker: env IMPL_GUARD_OK=%s INLINE_IMPL_OK=%s HIMMEL_CONSOLE_LEG=%s HEADED_ARM_REPO=%s scrub=%s CHIEF_CONTEXT=%s CR_TRIGGER_SUPPRESS=%s HANDOVER_DIR=%s HIMMEL_CONSOLE_NAME=%s HIMMEL_API_LANE=%s HIMMEL_API_ACCOUNT=%s HIMMEL_WORKER_SESSION_CONTEXT_MODE=%s HIMMEL_WORKER_SESSION_AUTOCOMPACT=%s HIMMEL_WORKER_SESSION_CONTEXT_SHARE=%s HIMMEL_HOLD_KEY=%s HIMMEL_HOLD_DOC=%s HIMMEL_HOLD_LABEL=%s WRITE_HOLD_OK=%s\n' \
         "${IMPL_GUARD_OK:-<unset>}" "${INLINE_IMPL_OK:-<unset>}" "$HIMMEL_CONSOLE_LEG" "${HEADED_ARM_REPO:-<derived by headed-arm.sh>}" \
-        "$WORKER_SESSION_ENV_SCRUB" "${CHIEF_CONTEXT:-<unset>}" "${CR_TRIGGER_SUPPRESS:-<unset>}" "${HANDOVER_DIR:-<unset>}" "${HIMMEL_CONSOLE_NAME:-<unset>}" \
+        "$WORKER_SESSION_ENV_SCRUB" "${CHIEF_CONTEXT:-<unset>}" "${CR_TRIGGER_SUPPRESS:-<unset>}" "$_worker_dry_hd" "${HIMMEL_CONSOLE_NAME:-<unset>}" \
         "${HIMMEL_API_LANE:-<unset>}" "${HIMMEL_API_ACCOUNT:-<unset>}" \
         "${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-<unset>}" "$HIMMEL_WORKER_SESSION_AUTOCOMPACT" "${HIMMEL_WORKER_SESSION_CONTEXT_SHARE:-<unset>}" \
         "${HIMMEL_HOLD_KEY:-<unset>}" "${HIMMEL_HOLD_DOC:-<unset>}" "${HIMMEL_HOLD_LABEL:-<unset>}" "${WRITE_HOLD_OK:-<unset>}"
@@ -2335,7 +2467,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
             "${HIMMEL_READ_CLAMP_LINES:-<unset>}" "$WORKER_SESSION_PREFACE"
     fi
     printf 'headed-arm-worker: lane=%s launcher=%s launcher-env=%s memory-max=%s scope=%s' \
-        "$LANE" "${HEADED_ARM_LAUNCHER:-claude (native default)}" "${HEADED_ARM_LAUNCHER_ENV:-<none>}" \
+        "$LANE" "${HEADED_ARM_LAUNCHER:-claude (native default)}" "$_worker_dry_env" \
         "$WORKER_SESSION_MEMORY_MAX" "$([ "${#WORKER_SESSION_SCOPE[@]}" -gt 0 ] && echo yes || echo no)"
     if [ "$LANE_CHANNEL" = "file" ]; then
         printf ' exec-target=%s preface=%s recorder=%s' "$WORKER_SESSION_CLAUDE_BIN" "$WORKER_SESSION_PROFILE_PREFACE" "$HEADED_ARM_RECORDER"
@@ -2343,6 +2475,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
     printf '\n'
     if [ -n "${HEADED_ARM_LAUNCHER_ENV_LINES:-}" ]; then
         while IFS= read -r _worker_dry_line; do
+            case "$_worker_dry_line" in
+                HANDOVER_DIR=*) [ -d "${_worker_dry_line#HANDOVER_DIR=}" ] || _worker_dry_line='HANDOVER_DIR=<not-a-directory>' ;;
+            esac
             printf 'headed-arm-worker: launcher-env-line: %s\n' "$_worker_dry_line"
         done <<EOF_WORKER_DRY_LINES
 $HEADED_ARM_LAUNCHER_ENV_LINES
@@ -2375,9 +2510,13 @@ EOF_WORKER_DRY_LINES
         printf 'headed-arm-worker: headless=1 launch=%s --bg --permission-mode auto (env merged into %s at launch)\n' \
             "$HEADED_ARM_LAUNCHER" "$PROFILE_SETTINGS"
     fi
+    if [ "$BRAKE_OFF" -eq 1 ]; then
+        printf 'headed-arm-worker: brake=off\n'
+    fi
     exit 0
 fi
 
+_checkpoint_gate=0
 if [ -n "$PROFILE" ]; then
     if [ "$READINESS" -eq 0 ]; then
         if ! printf '%s\n' "$PROFILE_JSON" > "$PROFILE_SETTINGS"; then
@@ -2438,6 +2577,7 @@ if [ -n "$PROFILE" ]; then
             _rg_prefix="$(git_clean -C "$_rg_repo" rev-parse --show-prefix 2>/dev/null)" || _rg_prefix="." # swallow-ok: an unreadable prefix counts as below the root
             if [ -n "$_rg_common" ] && [ "$_rg_common" = "$_rg_self" ] && [ -z "$_rg_prefix" ]; then
                 worker_propagate_env HIMMEL_WORKER_RESTORE_GATE 1
+                _checkpoint_gate=1
             fi
             unset -v _rg_repo _rg_common _rg_self _rg_prefix
         fi
@@ -2518,9 +2658,17 @@ if [ -f "$BANK_PREFLIGHT" ]; then
     _arm_fleet_ttl=$(( DEADLINE - $(date +%s) + 60 ))
     [ "$_arm_fleet_ttl" -ge 60 ] || _arm_fleet_ttl=60
     _pf_err="$(mktemp "${TMPDIR:-/tmp}/headed-arm-worker-pf.XXXXXX" 2>/dev/null)" || _pf_err=""  # swallow-ok: without it the stderr goes to the log and a duplicate reads as the cap, as before
-    preflight_token="$(CADENCE_USAGE_WORKER="$NAME" CADENCE_USAGE_LANE="$LANE_BANK_GATE" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_CALLER_PID="$$" FLEET_RESERVE_TTL="$_arm_fleet_ttl" bash "$BANK_PREFLIGHT" 2>>"${_pf_err:-$LOG}")"
-    _pf_dup=0 _pf_why="" _pf_paused=0
+    _pf_lift=(env)
+    if [ "$BRAKE_OFF" -eq 1 ]; then
+        fleet_brake_lift_env
+        _pf_lift=("${FLEET_BRAKE_LIFT_ENV[@]}")
+        echo "$(date +%F_%T) headed-arm-worker: hourly spending brake off for this launch ($NAME, go-code route)" >> "$LOG"
+    fi
+    preflight_token="$("${_pf_lift[@]}" CADENCE_USAGE_WORKER="$NAME" CADENCE_USAGE_LANE="$LANE_BANK_GATE" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_CALLER_PID="$$" FLEET_RESERVE_TTL="$_arm_fleet_ttl" bash "$BANK_PREFLIGHT" 2>>"${_pf_err:-$LOG}")"
+    _pf_rc=$?
+    _pf_dup=0 _pf_why="" _pf_paused=0 _pf_last=""
     if [ -n "$_pf_err" ]; then
+        _pf_last="$(tail -n 1 "$_pf_err")"
         cat "$_pf_err" >> "$LOG" 2>/dev/null  # swallow-ok: a log that cannot be appended to is not a reason to stop the launch
         grep -q 'refusing as a duplicate declared launch' "$_pf_err" 2>/dev/null && _pf_dup=1
         grep -Eq '^fleet-runtime: fleet-paused: fleet-paused( |$)' "$_pf_err" 2>/dev/null && _pf_paused=1
@@ -2528,6 +2676,12 @@ if [ -f "$BANK_PREFLIGHT" ]; then
             _pf_why="$(grep -E '^fleet-runtime: fleet-paused:|^bank-preflight: .*(refusing|fleet-paused|could not acquire)' "$_pf_err" | awk '{ printf "%s%s", sep, $0; sep = "; " }')"
         fi
         rm -f "$_pf_err"
+    fi
+    if [ "$_pf_rc" -eq 96 ]; then
+        _release_fleet_reservation
+        _launch_refusal_note seam-guard "${_pf_last:-the seam guard refused the bank preflight (exit 96)}"
+        echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - the seam guard refused the bank preflight (exit 96), so no fleet admission or bank check ran" >> "$LOG"
+        exit 96
     fi
     if [ "$preflight_token" = SKIPPED-FLEET ]; then
         if [ "$_pf_dup" -eq 1 ]; then
@@ -2542,7 +2696,7 @@ if [ -f "$BANK_PREFLIGHT" ]; then
             echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - fleet admission refused, not the fleet cap: $_pf_why" >> "$LOG"
         else
             _launch_refusal_note fleet-cap
-            echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - fleet-size cap reached (bypass: FLEET_CAP_OK=1 in the LAUNCHING shell)" >> "$LOG"
+            echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - fleet-size cap reached (bypass: start the chief's claude session with FLEET_CAP_OK=1; from a plain shell outside any claude session the seam guard refuses it with exit 96)" >> "$LOG"
         fi
         exit 10
     fi
@@ -2573,8 +2727,39 @@ if [ "$LANE" = "native" ] && [ -n "$PROFILE" ] && [ "$HEADLESS" -eq 0 ] && [ "$C
     fi
 fi
 
+arm_checkpoint_compact() {
+    local compact_command compact_doc_dir compact_settings compact_dir
+    [ "$_checkpoint_gate" -eq 1 ] && [ "${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-}" = compact ] &&
+        [ "$HEADED_ARM_UNAME" = Linux ] && [ -n "$_worker_sid" ] || return 0
+    case ",$PROFILE," in *,worker-impl,*) ;; *) return 0 ;; esac
+    . "$HERE/../../lanes/lib/context-defaults.sh" || return 1
+    context_defaults_enabled || return 0
+    . "$HERE/../../lib/prim.sh" || return 1
+    compact_doc_dir="$(cd -P -- "$(dirname -- "$DOC")" && pwd -P)" || return 1
+    compact_dir="$WORKER_RESTORE_DIR/compact.$_worker_sid"
+    compact_command="$(printf 'bash %q' "$HERE/../../hooks/guard-worker-context-handoff.sh")"
+    compact_settings="$(jq --arg cmd "$compact_command" '
+        .hooks.PostToolUse = ((.hooks.PostToolUse // []) + [
+            {matcher:"Bash", hooks:[{type:"command", command:$cmd, timeout:10}]}
+        ])' <<< "$PROFILE_JSON")" || return 1
+    mkdir -m 700 -- "$compact_dir" || return 1
+    if ! atomic_write "$PROFILE_SETTINGS" <<< "$compact_settings"; then
+        rmdir -- "$compact_dir"
+        return 1
+    fi
+    DOC="$compact_doc_dir/${DOC##*/}"
+    worker_propagate_env HIMMEL_WORKER_COMPACT_DIR "$compact_dir"
+    export HEADED_ARM_COMPACT_DIR="$compact_dir"
+}
+arm_checkpoint_compact ||
+    echo "headed-arm-worker: cannot arm checkpoint compaction for $NAME; keeping the current ceiling" >&2
+
 if [ "$NO_PROFILE" -eq 1 ]; then
     echo "$(date +%F_%T) headed-arm-worker: WARN --no-profile: docs/handover/worker-preface.md NOT injected and no plugin profile applied (the brief must carry the preface)" >> "$LOG"
+fi
+
+if [ -n "$PROMPT_TARGET_NOTES" ]; then
+    echo "$(date +%F_%T) headed-arm-worker: $PROMPT_TARGET_NOTES" >> "$LOG"
 fi
 
 if [ -n "$TIER_GATE" ]; then
@@ -2880,7 +3065,9 @@ if [ "${FLEET_LAUNCH_MANAGED:-false}" = true ]; then
     fleet_launch_op handoff >/dev/null || { _launch_refusal_note fleet-paused; exit 10; }
 fi
 if [ "$READINESS" -eq 1 ] && [ "$_ha_sig_early" -eq 1 ]; then _launch_refusal_note signal; exit 143; fi
-"${HA_SH[@]}" -c 'export HEADED_ARM_CONTEXT_PID="$$"; exec "$@"' bash \
+_ha_env=()
+[ "$BRAKE_OFF" -ne 1 ] || _ha_env=(env HEADED_ARM_BRAKE_OFF=1)
+${_ha_env[@]+"${_ha_env[@]}"} "${HA_SH[@]}" -c 'export HEADED_ARM_CONTEXT_PID="$$"; exec "$@"' bash \
     "${HA_RUN[@]}" "$NAME" "$DOC" "$SIGNAL" "$DEADLINE" "$LOG" "$MODEL" "$CONTEXT" <&0 &
 _ha_child=$!
 READINESS_PRE_HANDOFF=0

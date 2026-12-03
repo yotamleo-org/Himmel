@@ -12,7 +12,7 @@
 # Platform guard: both callers (the pre-commit hook and the public CI job)
 # invoke this as `bash scripts/guardrails/leak-classes.sh`; POSIX bash 3.2+.
 #
-# Five classes, each ANCHORED so a documentation-range value stays usable
+# Classes, each ANCHORED so a documentation-range value stays usable
 # (mirrors the existing gitleaks convention of anchored regexes to avoid
 # false positives on fixture/example data):
 #   home-path            /home/<name>/, /Users/<name>/, C:\Users\<name>\,
@@ -57,7 +57,7 @@
 #                         from scan_sensitive() in propagate-public.sh (that
 #                         file is being retired — copying
 #                         the regex text, not sourcing it).
-#
+#   app-connector          connector, plugin and file-scoped MCP server IDs.
 # Same-line allow convention (mirrors gitleaks:allow): a trailing
 #   # leak-allow: <class> <reason>          (shell/python/yaml/etc.)
 #   // leak-allow: <class> <reason>          (js/ts)
@@ -148,7 +148,7 @@
 # unstaged local edit can never suppress a leak in the commit being made.
 # --tree reads it off disk, matching what --tree itself scans.
 #
-# Path-name scanning: the same five detectors above also run
+# Path-name scanning: the path-capable detectors above also run
 # against a file's PATH itself, via scan_path() (reports at line 0, so a
 # finding reads "<file>:0 <class> ..." and a reader knows the name is what
 # triggered it, not content) — a leak-shaped hostname, home path, MAC, LAN IP
@@ -164,6 +164,15 @@ set -euo pipefail
 usage() {
     echo "usage: $0 --staged | --tree [PATH...] | --files [FILE...]" >&2
     exit 2
+}
+
+diagnostic_path() {
+    local identifiers='mcp__codex_apps__[[:alnum:]_-]+|app-[[:xdigit:]]{32}|(^|/)user-[[:alnum:]_-]+[._-](inventory|servers?|mcp[-_]probe)([._/-]|$)'
+    if [[ "$1" =~ $identifiers ]]; then
+        DIAGNOSTIC_PATH='[connector path redacted]'
+    else
+        DIAGNOSTIC_PATH="$1"
+    fi
 }
 
 MODE=""
@@ -201,7 +210,8 @@ if [ "$FILES_MODE" -eq 1 ]; then
     fi
     for _p in "${TREE_PATHS[@]}"; do
         if ! printf '%s\0' "${_p#:(literal)}" | cmp -s - <(git ls-files -z -- "$_p"); then
-            echo "leak-classes: --files: not a tracked file: ${_p#:(literal)}" >&2
+            diagnostic_path "${_p#:(literal)}"
+            echo "leak-classes: --files: not a tracked file: $DIAGNOSTIC_PATH" >&2
             exit 2
         fi
     done
@@ -464,10 +474,96 @@ check_hostname_hits() {
     return 0
 }
 
+SERVER_IDS_IN_FILE=0
+set_server_id_scope() {
+    local file="$1" source="$2" basename="${1##*/}"
+    SERVER_IDS_IN_FILE=0
+    case "$basename" in
+        *inventory*|*mcp*probe*|*probe*mcp*|mcp-servers.*|mcp-tools.*)
+            SERVER_IDS_IN_FILE=1
+            return 0
+            ;;
+        *.json|*.jsonl|*.yaml|*.yml|*.toml) ;;
+        *) return 0 ;;
+    esac
+
+    local quote='["'\'']?' content="${3-}" rc=0
+    local field="${quote}mcp_?servers${quote}"
+    local key="(^[[:space:]]*|[{,][[:space:]]*)${field}[[:space:]]*[:=]|^[[:space:]]*[[]*([[:alnum:]_\"'-]+[[:space:]]*[.][[:space:]]*)*${field}[[:space:]]*[].=]"
+    if [ "$source" = tree ]; then
+        grep -iE "$key" -- "$file" >/dev/null 2>&1 || rc=$?
+    elif [ "$source" = index ] && ! content="$(git show ":$file" 2>/dev/null)"; then
+        rc=2
+    else
+        grep -iE "$key" >/dev/null <<< "$content" || rc=$?
+    fi
+    case "$rc" in
+        0) SERVER_IDS_IN_FILE=1 ;;
+        1) ;;
+        *)
+            diagnostic_path "$file"
+            echo "leak-classes: $DIAGNOSTIC_PATH: cannot check MCP server scope -- failing closed" >&2
+            exit 2
+            ;;
+    esac
+}
+
+check_app_connector() {
+    local file="${1##*/}" remaining token name matched_prefix
+    local connector='mcp__codex_apps__[[:alnum:]_-]+'
+    local plugin='app-[[:xdigit:]]{32}:[[:alnum:]_-]+'
+    local server='user-[[:alnum:]_-]+'
+    case "$file" in
+        *.json|*.jsonl|*.yaml|*.yml|*.toml) plugin='app-[[:xdigit:]]{32}(:[[:alnum:]_-]+)?' ;;
+        *.txt|*.md|*.log|*.tsv)
+            case "$file" in
+                *inventory*|*probe*|mcp-servers.*|mcp-tools.*) ;;
+                *) return 1 ;;
+            esac
+            ;;
+        *.*) return 1 ;;
+        *) [ "$SERVER_IDS_IN_FILE" -eq 1 ] || return 1 ;;
+    esac
+    local identifier_re="(^|[^[:alnum:]_-])($connector|$plugin)($|[^[:alnum:]_-])"
+    local server_re="" server_row_re="" markdown_quoted_re="" re
+    if [ "$SERVER_IDS_IN_FILE" -eq 1 ]; then
+        local quote='["`'\'']'
+        local entry_start='^[[:space:]]*|^[[:space:]]*[-*+][[:space:]]+'
+        local separators=$'[][{},:=|.\t]' columns='[[:blank:]]+[^[:space:]]'
+        if [[ "$file" == *.md ]]; then
+            entry_start="$entry_start|^[[:space:]]*[0-9]+[.)][[:space:]]+"
+            separators='[|]'
+            columns=$'\t''|(:[[:blank:]]*|[[:blank:]]+)(connected|disconnected|installed|enabled|disabled|failed|pending|ready|error)([[:space:]]|$)'
+            markdown_quoted_re="($entry_start|[][{},=][[:space:]]*)${quote}($server)(${quote}[[:space:]]*($|[][{},:=|.]))"
+        fi
+        server_re="($entry_start|${separators}[[:space:]]*)${quote}?($server)(${quote}?[[:space:]]*($|$separators))"
+        server_row_re="($entry_start)${quote}?($server)(${quote}?($columns))"
+    fi
+    for re in "$identifier_re" "$server_re" "$server_row_re" "$markdown_quoted_re"; do
+        [ -n "$re" ] || continue
+        remaining="$2"
+        while [[ "$remaining" =~ $re ]]; do
+            token="${BASH_REMATCH[2]}"
+            matched_prefix="${BASH_REMATCH[0]%"${BASH_REMATCH[3]:-}"}"
+            remaining="${remaining#*"$matched_prefix"}"
+            case "$token" in
+                mcp__codex_apps__*) name="${token#mcp__codex_apps__}"; name="${name%%__*}" ;;
+                user-*) name="${token#user-}" ;;
+                *) return 0 ;;
+            esac
+            case "$name" in
+                qmd|obsidian-vault|t3-code|context7) ;;
+                *) return 0 ;;
+            esac
+        done
+    done
+    return 1
+}
+
 scan_line() {
     local file="$1" lineno="$2" content="$3"
     local -a hit_classes=() hit_matches=()
-    local m
+    local m connector_hit=0
 
     if check_home_path "$content" && ! line_allows "$content" home-path; then
         for m in "${MATCHES[@]}"; do hit_classes+=("home-path"); hit_matches+=("$m"); done
@@ -488,13 +584,24 @@ scan_line() {
             hit_classes+=("hostname"); hit_matches+=("$tok")
         done
     fi
+    if [ "$lineno" -gt 0 ] && check_app_connector "$file" "$content" && ! line_allows "$content" app-connector; then
+        hit_classes+=("app-connector")
+        connector_hit=1
+    fi
 
     [ "${#hit_classes[@]}" -eq 0 ] && return 0
 
     local redacted i
-    redacted="$(redact_spans "$content" "${hit_matches[@]}")"
+    diagnostic_path "$file"
+    if [ "$connector_hit" -eq 1 ]; then
+        redacted="[connector inventory entry redacted]"
+    elif [ "$lineno" -eq 0 ] && [ "$DIAGNOSTIC_PATH" != "$file" ]; then
+        redacted="$DIAGNOSTIC_PATH"
+    else
+        redacted="$(redact_spans "$content" "${hit_matches[@]}")"
+    fi
     for i in "${!hit_classes[@]}"; do
-        printf '%s %s:%s: %s\n' "${hit_classes[$i]}" "$file" "$lineno" "$redacted"
+        printf '%s %s:%s: %s\n' "${hit_classes[$i]}" "$DIAGNOSTIC_PATH" "$lineno" "$redacted"
     done
     HITS=1
 }
@@ -563,6 +670,7 @@ run_staged() {
                         skip_current=1
                     else
                         skip_current=0
+                        set_server_id_scope "$current_file" index
                     fi
                 else
                     if [ "$skip_current" -eq 0 ] && [ -n "$current_file" ]; then
@@ -601,6 +709,7 @@ scan_unignored_full() {
         path_matches_pattern_list "$f" "${REMOVED_IGNORE_PATTERNS[@]}" || continue
         skip_path "$f" && continue
         content="$(git show ":$f" 2>/dev/null)" || continue
+        set_server_id_scope "$f" content "$content"
         lineno=1
         while IFS= read -r line || [ -n "$line" ]; do
             scan_line "$f" "$lineno" "$line"
@@ -620,18 +729,22 @@ run_tree() {
         skip_path "$f" && continue
         scan_path "$f"
         if [ -L "$f" ]; then
-            if ! link_target="$(readlink -- "$f")"; then
-                echo "leak-classes: $f: cannot read symlink target -- failing closed" >&2
+            if ! link_target="$(readlink -- "$f" 2>/dev/null)"; then
+                diagnostic_path "$f"
+                echo "leak-classes: $DIAGNOSTIC_PATH: cannot read symlink target -- failing closed" >&2
                 exit 2
             fi
+            set_server_id_scope "$f" content "$link_target"
             scan_line "$f" 1 "$link_target"
             continue
         fi
         if [ ! -e "$f" ] || [ ! -r "$f" ]; then
-            echo "leak-classes: $f: tracked but missing or unreadable on disk -- cannot verify it, failing closed" >&2
+            diagnostic_path "$f"
+            echo "leak-classes: $DIAGNOSTIC_PATH: tracked but missing or unreadable on disk -- cannot verify it, failing closed" >&2
             exit 2
         fi
         grep -Iq '' -- "$f" 2>/dev/null || continue
+        set_server_id_scope "$f" tree
         lineno=0
         # shellcheck disable=SC2094 # $f is only read as a string value here (the
         while IFS= read -r content || [ -n "$content" ]; do

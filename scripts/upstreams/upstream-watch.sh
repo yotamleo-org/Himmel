@@ -36,6 +36,7 @@
 # Test seams (used by test-upstream-watch.sh):
 #   UPSTREAM_WATCH_GH           gh binary override (default: gh)
 #   UPSTREAM_WATCH_ME           skip `gh api user`; use this login directly
+#   UPSTREAM_WATCH_SLEEP        sleep command for rate-limit retries
 #   UPSTREAM_WATCH_STATE_DIR    overrides the whole .himmel/upstream-watch dir
 #   UPSTREAM_WATCH_HIMMEL_ROOT  overrides the resolved primary checkout, used
 #                                as the path matched against the handover
@@ -93,6 +94,151 @@ trap 'rm -rf "$TMP"' EXIT
 STATE_DIR="${UPSTREAM_WATCH_STATE_DIR:-$(cadence_user_home)/.himmel/upstream-watch}"
 STATE_FILE="$STATE_DIR/last_seen.json"
 
+# shellcheck source=../lib/gh-read.sh
+. "$SCRIPT_DIR/../lib/gh-read.sh"
+# shellcheck source=../lib/gh-quota.sh
+. "$SCRIPT_DIR/../lib/gh-quota.sh"
+export GHQ_GH_CMD="$GH_BIN"
+
+_ghr_run() {
+    local t="${GH_READ_TIMEOUT:-120}" rc=0
+    local -a command=("$GH_BIN" "$@")
+    case "$t" in ''|*[!0-9]*) t=120 ;; esac
+    if [ "$t" -gt 0 ] && [ -n "${_TIMEOUT_BIN:-}" ]; then
+        command=("$_TIMEOUT_BIN" --foreground "$t" "${command[@]}")
+    fi
+    if [ -z "${search_retry_file:-}" ]; then
+        "${command[@]}"
+        return $?
+    fi
+
+    "${command[@]}" >"$TMP/search-response" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        awk '
+            /^HTTP\// { delay = -1; headers = ($2 >= 400); next }
+            /^\r?$/ { headers = 0 }
+            headers && tolower($0) ~ /^retry-after:/ {
+                sub(/^[^:]*:[ \t]*/, "")
+                sub(/[[:space:]]+$/, "")
+                if ($0 ~ /^[0-9]+$/ && $0 + 0 <= 3700 && $0 + 0 > delay)
+                    delay = $0 + 0
+            }
+            END { if (delay >= 0 && delay != "") print delay }
+        ' "$TMP/search-response" >>"$search_retry_file"
+    fi
+    cat "$TMP/search-response"
+    return "$rc"
+}
+gh_read_init
+
+watch_gate() {
+    local route="$1" bucket="$2" token tokens=main
+    WATCH_GATE_RESET=""
+    [ "$bucket" != search ] || bucket=core
+    if [ "$route" != main ]; then
+        [ -z "$_GHR_TOK" ] || tokens="read $tokens"
+        [ -z "$_GHR_TOK2" ] || tokens="read2 $tokens"
+    fi
+    for token in $tokens; do
+        if ghq_scan_gate "$token" "$bucket" upstream-watch.sh >"$TMP/gate.err"; then return 0; fi
+        if ghb_reset_sane "$GHQ_RESET" && { [ -z "$WATCH_GATE_RESET" ] || [ "$GHQ_RESET" -lt "$WATCH_GATE_RESET" ]; }; then
+            WATCH_GATE_RESET="$GHQ_RESET"
+        fi
+    done
+    cat "$TMP/gate.err" >&2
+    return 75
+}
+
+watch_wait() {
+    local route="$1" bucket="$2" reset="${3:-}" seconds=60 now token=main secret="" retry_after="" retry_deadline
+    if [ "${WATCH_DISPOSITION:-0}" = 1 ]; then
+        [ ! -f "$TMP/disposition-waited" ] || return 1
+        : > "$TMP/disposition-waited"
+    fi
+    now=$(date +%s)
+    if [ -n "$reset" ]; then
+        :
+    elif [ "$bucket" = search ]; then
+        reset=$(awk -F': *' '/^HTTP\// {r=""; split($0, status, " "); refused=(status[2] >= 400)} refused && tolower($1)=="x-ratelimit-reset" {gsub(/\r/, "", $2); r=$2} END {print r}' "$TMP/read.out")
+        retry_after=$(awk 'NR == 1 || $1 > max { max = $1 + 0 } END { if (NR) print max }' "$search_retry_file")
+        if [ -n "$retry_after" ]; then
+            retry_deadline=$((now + retry_after))
+            if ! ghb_reset_sane "$reset" || [ "$reset" -lt "$retry_deadline" ]; then
+                reset="$retry_deadline"
+            fi
+        fi
+    else
+        if [ "$route" != main ]; then
+            [ -z "$_GHR_TOK" ] || token="read"
+            if [ -s "$TMP/read.used" ]; then token=$(awk 'END {print $1}' "$TMP/read.used"); fi
+        fi
+        case "$token" in read) secret="$_GHR_TOK" ;; read2) secret="$_GHR_TOK2" ;; esac
+        export -n secret
+        reset=$(_ghb_bounded 10 "$secret" api rate_limit --jq ".resources.$bucket.reset" 2>/dev/null) || reset=""
+    fi
+    if ghb_reset_sane "$reset"; then
+        seconds=$((reset - now + 2))
+        [ "$seconds" -ge 2 ] || seconds=2
+    fi
+    echo "upstream-watch: rate limit ($bucket); waiting ${seconds}s before one retry" >&2
+    "${UPSTREAM_WATCH_SLEEP:-sleep}" "$seconds"
+}
+
+watch_gh() {
+    local route="$1" bucket="$2" rc=0 attempt gate_bucket="$2" GH_READ_USED_FILE="$TMP/read.used" main_rc
+    local search_retry_file=""
+    shift 2
+    : > "$GH_READ_USED_FILE"
+    if [ "$route" = search ]; then
+        search_retry_file="$TMP/search-retry-after"
+        : > "$search_retry_file"
+    fi
+    for attempt in 1 2; do
+        rc=0
+        if [ "$attempt" -eq 1 ] && ! watch_gate "$route" "$bucket"; then
+            [ "$gate_bucket" != search ] || gate_bucket=core
+            watch_wait "$route" "$gate_bucket" "$WATCH_GATE_RESET" || return 1
+            continue
+        fi
+        if [ "$route" != read ]; then
+            _ghr_run "$@" >"$TMP/read.out" 2>"$TMP/read.err" || rc=$?
+        else
+            gh_read "$@" >"$TMP/read.out" 2>"$TMP/read.err" || rc=$?
+        fi
+        if [ "$route" = search ] && [ "$rc" -ne 0 ] \
+            && { ghq_is_rate_limited "$(cat "$TMP/read.err")" || grep -qiE 'HTTP (401|403)|bad credentials|requires authentication' "$TMP/read.err"; }; then
+            cp "$TMP/read.out" "$TMP/search-main.out" || return 1
+            cp "$TMP/read.err" "$TMP/search-main.err" || return 1
+            main_rc="$rc"
+            rc=0
+            GH_READ_NO_MAIN_FALLBACK=1 gh_read "$1" "${2}%20is%3Apublic" "${@:3}" >"$TMP/read.out" 2>"$TMP/read.err" || rc=$?
+            if [ "$rc" -eq 0 ]; then
+                : > "$TMP/public-only-$WATCH_SEARCH_KIND"
+                if [ ! -f "$TMP/public-only-warned" ]; then
+                    echo 'WARN upstream-watch: main search refused; falling back to a public-only upstream list' >&2
+                    : > "$TMP/public-only-warned"
+                fi
+            fi
+            if [ "$rc" -ne 0 ] && ghq_is_rate_limited "$(cat "$TMP/search-main.err")" \
+                && ! ghq_is_rate_limited "$(cat "$TMP/read.err")"; then
+                cat "$TMP/read.err" >&2
+                cp "$TMP/search-main.out" "$TMP/read.out" || return 1
+                cp "$TMP/search-main.err" "$TMP/read.err" || return 1
+                rc="$main_rc"
+            fi
+        fi
+        if [ "$rc" -eq 0 ]; then
+            cat "$TMP/read.out"
+            cat "$TMP/read.err" >&2
+            return 0
+        fi
+        cat "$TMP/read.err" >&2
+        if [ "$attempt" -eq 2 ]; then return "$rc"; fi
+        if [ "$rc" -ne 75 ] && ! ghq_is_rate_limited "$(cat "$TMP/read.err")"; then return "$rc"; fi
+        watch_wait "$route" "$bucket" || return 1
+    done
+}
+
 resolve_himmel_root() {
     if [ -n "${UPSTREAM_WATCH_HIMMEL_ROOT:-}" ]; then
         printf '%s' "$UPSTREAM_WATCH_HIMMEL_ROOT"
@@ -112,7 +258,7 @@ resolve_himmel_root() {
 if [ -n "${UPSTREAM_WATCH_ME:-}" ]; then
     ME="$UPSTREAM_WATCH_ME"
 else
-    if ! ME=$("$GH_BIN" api user --jq .login 2>"$TMP/me.err") || [ -z "$ME" ]; then
+    if ! ME=$(watch_gh main core api user --jq .login 2>"$TMP/me.err") || [ -z "$ME" ]; then
         echo "ERR upstream-watch: could not resolve identity via 'gh api user' — never guessing:" >&2
         cat "$TMP/me.err" >&2 2>/dev/null || true
         exit 2
@@ -120,16 +266,24 @@ else
 fi
 
 run_gh_search() {
-    local kind="$1" out err
+    local kind="$1" out err query type=issue
     err="$TMP/search-$kind.err"
-    if ! out=$("$GH_BIN" search "$kind" --author "$ME" --state open \
-            --json repository,number,title,url,updatedAt,state --limit 1000 2>"$err"); then
+    [ "$kind" != prs ] || type="pr"
+    query=$(jq -rn --arg q "author:$ME is:open is:$type" '$q | @uri')
+    if ! out=$(WATCH_SEARCH_KIND="$kind" watch_gh search search api "search/issues?per_page=100&q=$query" --paginate --include 2>"$err"); then
         echo "ERR upstream-watch: gh search $kind failed — instrument failure:" >&2
         cat "$err" >&2
         exit 2
     fi
-    if ! printf '%s' "$out" | jq -e 'type == "array"' >/dev/null 2>&1; then
-        echo "ERR upstream-watch: gh search $kind did not return a JSON array — instrument failure" >&2
+    cat "$err" >&2
+    if ! out=$(printf '%s\n' "$out" | awk '
+            /^HTTP\// { headers=1; next }
+            headers { if ($0 ~ /^\r?$/) headers=0; next }
+            { print }
+        ' | jq -s 'if length == 0 or any(.[]; .incomplete_results != false or (.items | type) != "array")
+            then error("incomplete or invalid search results")
+            else [.[].items[] | {repository:{nameWithOwner:(.repository_url | split("/repos/")[1])}, number,title,url:.html_url,updatedAt:.updated_at,state}] end'); then
+        echo "ERR upstream-watch: incomplete or invalid search results for $kind — instrument failure" >&2
         exit 2
     fi
     printf '%s' "$out"
@@ -188,7 +342,7 @@ while IFS= read -r item; do
     key="$nwo#$num"
 
     if [ "$kind" = "pr" ]; then
-        if ! pr_json=$("$GH_BIN" pr view "$num" --repo "$nwo" \
+        if ! pr_json=$(watch_gh read graphql pr view "$num" --repo "$nwo" \
                 --json headRefOid,mergeable,mergeStateStatus,reviews,comments,state,updatedAt,title,url 2>"$TMP/pv.err") \
            || ! printf '%s' "$pr_json" | jq -e . >/dev/null 2>&1; then
             echo "ERR upstream-watch: gh pr view $nwo $num failed — instrument failure:" >&2
@@ -196,13 +350,13 @@ while IFS= read -r item; do
             exit 2
         fi
         head_sha=$(printf '%s' "$pr_json" | jq -r '.headRefOid')
-        if ! ci_raw=$("$GH_BIN" api --paginate "repos/$nwo/commits/$head_sha/check-runs" \
+        if ! ci_raw=$(watch_gh read core api --paginate "repos/$nwo/commits/$head_sha/check-runs" \
                 --jq '.check_runs[] | {name, status, conclusion}' 2>"$TMP/ci.err"); then
             echo "ERR upstream-watch: gh api check-runs for $nwo@$head_sha failed — instrument failure:" >&2
             cat "$TMP/ci.err" >&2 2>/dev/null || true
             exit 2
         fi
-        if ! status_raw=$("$GH_BIN" api --paginate "repos/$nwo/commits/$head_sha/status" \
+        if ! status_raw=$(watch_gh read core api --paginate "repos/$nwo/commits/$head_sha/status" \
                 --jq '.statuses[] | {name: .context, status: (if .state == "pending" then "in_progress" else "completed" end), conclusion: (if .state == "success" then "success" elif .state == "pending" then null else "failure" end)}' 2>"$TMP/ci.err"); then
             echo "ERR upstream-watch: gh api commit status for $nwo@$head_sha failed — instrument failure:" >&2
             cat "$TMP/ci.err" >&2 2>/dev/null || true
@@ -232,7 +386,7 @@ while IFS= read -r item; do
                 title: .title
             }')
     else
-        if ! issue_json=$("$GH_BIN" issue view "$num" --repo "$nwo" \
+        if ! issue_json=$(watch_gh read graphql issue view "$num" --repo "$nwo" \
                 --json comments,state,updatedAt,closedAt,title,url 2>"$TMP/iv.err") \
            || ! printf '%s' "$issue_json" | jq -e . >/dev/null 2>&1; then
             echo "ERR upstream-watch: gh issue view $nwo $num failed — instrument failure:" >&2
@@ -269,6 +423,12 @@ if [ -s "$CURRENT_JSONL" ]; then
 else
     CURRENT_SNAPSHOT="{}"
 fi
+for search_kind in pr issue; do
+    if [ -f "$TMP/public-only-${search_kind}s" ]; then
+        CURRENT_SNAPSHOT=$(jq -n --arg kind "$search_kind" --argjson old "$OLD_ITEMS" --argjson cur "$CURRENT_SNAPSHOT" \
+            '($old | with_entries(select(.value.kind == $kind))) + $cur')
+    fi
+done
 
 DELTA_INFO=$(jq -n --argjson cur "$CURRENT_SNAPSHOT" --argjson old "$OLD_ITEMS" '
     ($cur | keys) as $curkeys
@@ -306,12 +466,12 @@ while IFS= read -r vkey; do
     disp_state="UNKNOWN"
     disp_merged=""
     if [ "$vkind" = "pr" ]; then
-        if disp_json=$("$GH_BIN" pr view "$num" --repo "$nwo" --json state,mergedAt,closedAt 2>"$TMP/dv.err"); then
+        if disp_json=$(WATCH_DISPOSITION=1 watch_gh read graphql pr view "$num" --repo "$nwo" --json state,mergedAt,closedAt 2>"$TMP/dv.err"); then
             disp_state=$(printf '%s' "$disp_json" | jq -r '.state // "UNKNOWN"')
             disp_merged=$(printf '%s' "$disp_json" | jq -r '.mergedAt // ""')
         fi
     else
-        if disp_json=$("$GH_BIN" issue view "$num" --repo "$nwo" --json state,closedAt 2>"$TMP/dv.err"); then
+        if disp_json=$(WATCH_DISPOSITION=1 watch_gh read graphql issue view "$num" --repo "$nwo" --json state,closedAt 2>"$TMP/dv.err"); then
             disp_state=$(printf '%s' "$disp_json" | jq -r '.state // "UNKNOWN"')
         fi
     fi

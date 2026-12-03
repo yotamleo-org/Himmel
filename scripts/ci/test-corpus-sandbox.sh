@@ -4,7 +4,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LINT="$ROOT/scripts/ci/lint-corpus-sandbox.py"
-TMP="$(mktemp -d /tmp/corpus-lint-test.XXXXXX)" || exit 1
+TMP="$(mktemp -d "${TMPDIR:?}/corpus-lint-test.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 pass=0; fail=0
 ok() { pass=$((pass + 1)); printf 'PASS %s\n' "$1"; }

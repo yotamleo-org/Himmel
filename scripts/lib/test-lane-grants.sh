@@ -340,6 +340,33 @@ REC2="$T/record-host"; : > "$REC2"
 if [ ! -s "$REC2" ]; then ok; else bad "H-order: the host check ran before the grant"; fi
 all_on
 
+echo "== antigravity push and PR grants and the report state =="
+AGY_PR='gh pr create --head feat/x --title T'
+agy_refuse() { refuse_payload "$1" "$(payload "$2" "$WT" antigravity)"; }
+write_cfg "{\"lane_grants_origin\":\"$PIN\"}"
+agy_refuse 'agy push, no lane_grants' 'git push origin feat/x'
+agy_refuse 'agy pr, no lane_grants' "$AGY_PR"
+write_cfg "{\"lane_grants\":{\"antigravity\":[]},\"lane_grants_origin\":\"$PIN\"}"
+agy_refuse 'agy push, empty grant' 'git push origin feat/x'
+agy_refuse 'agy pr, empty grant' "$AGY_PR"
+write_cfg "{\"lane_grants\":{\"antigravity\":[\"git-push-branch\",\"gh-pr-create\"]},\"lane_grants_origin\":\"$PIN\"}"
+got=$(lane_grant_shape "$(payload 'git push origin feat/x' "$WT" antigravity)") || got=
+expect_rc "agy push held with both grants" git-push-branch "$got"
+got=$(lane_grant_shape "$(payload "$AGY_PR" "$WT" antigravity)") || got=
+expect_rc "agy pr held with both grants" gh-pr-create "$got"
+for c in 'git push origin main' 'git push -f origin feat/x' 'git push origin feat/other' \
+    'git push upstream feat/x' 'gh pr merge' 'gh pr create --repo o/r --head feat/x --title T' \
+    'gh pr create --head feat/x --title T --web'; do
+    agy_refuse "agy floor: $c" "$c"
+done
+got=$(lane_grants_report "$PRIMARY")
+case "$got" in
+    *'antigravity: git-push-branch, gh-pr-create (hook only'*) ok ;;
+    *) bad "report: antigravity is wired ($got)" ;;
+esac
+case "$got" in *'not wired'*) bad "report still says not wired ($got)" ;; *) ok ;; esac
+all_on
+
 echo "== report: no read of the account home when HOME is redirected =="
 SENT="$T/sentinel/.himmel"; mkdir -p "$SENT"; printf '{}' > "$SENT/config.json"; chmod 000 "$SENT/config.json"
 report_redirected() {

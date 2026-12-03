@@ -43,22 +43,35 @@ class DueEvents(unittest.TestCase):
     def rows(self):
         return json.loads(self.owe('list', '--all', '--json'))
 
-    def test_keyed_due_boundary_future_and_ack_after_restart(self):
+    def ledger_lines(self):
+        return (self.b / 'owed.jsonl').read_text().splitlines()
+
+    def test_three_overdue_steps_leave_the_ledger_unchanged_and_name_the_source_rows(self):
+        steps = [self.step('2026-11-14'), self.step('2026-11-15'), self.step('2026-11-16')]
+        before = self.ledger_lines()
+        for _ in range(3):
+            event = self.run_events()
+            self.assertEqual((event['pending'], event['stale_ids'], event['stale_step_ids']), (steps, steps, steps))
+        self.assertEqual(self.ledger_lines(), before)
+
+    def test_keyed_due_boundary_and_a_closed_step_goes_quiet(self):
         past = self.step('2026-11-16')
         self.step('2026-11-17')
-        self.assertEqual(self.run_events(now=self.now - 1)['stale_ids'], [])
+        before = self.run_events(now=self.now - 1)
+        self.assertEqual((before['stale_ids'], before['pending']), ([], []))
         event = self.run_events()
-        self.assertEqual(event['stale_ids'], [past])
-        notification = next(r for r in self.rows() if r.get('event') == 'step-due')
-        self.owe('close', '--id', notification['id'], '--key', 'delivered')
-        self.assertEqual(self.run_events()['stale_ids'], [])
-        self.assertEqual(len(self.rows()), 3)
+        self.assertEqual((event['stale_ids'], event['pending']), ([past], [past]))
+        self.owe('close', '--id', past, '--key', KP + '-10210')
+        later = self.run_events()
+        self.assertEqual((later['stale_ids'], later['pending']), ([], []))
+        self.assertEqual(len(self.rows()), 2)
 
     def test_invalid_or_missing_due_is_reconciliation_not_done(self):
         bad = self.step('2026-02-30')
         missing = self.step(None)
         event = self.run_events()
-        self.assertEqual(event['invalid_ids'], [bad, missing])
+        self.assertEqual((event['invalid_ids'], event['pending'], event['stale_ids']), ([bad, missing], [bad, missing], []))
+        self.assertEqual(len(self.rows()), 2)
         self.assertTrue(all(not r['closed'] for r in self.rows()))
 
     def test_readiness_23h_24h_intervening_and_further_interval(self):
@@ -82,75 +95,13 @@ class DueEvents(unittest.TestCase):
                         '--metadata', json.dumps({'actor': actor, 'action': 'next-step', 'due': due,
                                                   'capability': actor + ' capability', 'wake': 'when due'}))
 
-    def step_due(self):
-        return [r for r in self.rows() if r.get('event') == 'step-due']
-
-    def settle_notification(self, step, expect_pending):
-        """Evaluate three times with nothing changed: no new notification row, and the unacknowledged one stays pending."""
-        before = len(self.rows())
-        for _ in range(3):
-            result = self.run_events()
-            self.assertEqual(result['pending'], expect_pending, 'evaluation with step ' + step + ' unchanged')
-            self.assertEqual(len(self.rows()), before, 'no new row for step ' + step)
-        return before
-
-    def test_an_overdue_step_notifies_once_and_acknowledgement_silences_it(self):
-        step = self.owed_step('run the accepted action', 'worker')
+    def test_an_overdue_operator_step_still_gets_its_digest_item_once(self):
+        step = self.owed_step('rotate the key', 'operator')
         first = self.run_events()
-        notes = self.step_due()
-        self.assertEqual(len(notes), 1, 'an overdue step notifies once')
-        self.assertEqual((notes[0]['source_id'], first['pending'], first['stale_ids']), (step, [notes[0]['id']], [step]))
-        self.settle_notification(step, [notes[0]['id']])
-        self.assertEqual(len(self.step_due()), 1)
-        self.owe('close', '--id', notes[0]['id'], '--key', 'delivered')
-        for _ in range(3):
-            result = self.run_events()
-            self.assertEqual((result['pending'], result['stale_ids']), ([], []))
-        self.assertEqual(len(self.step_due()), 1)
+        digest = [r for r in self.rows() if r.get('event') == 'operator-digest']
+        self.assertEqual((first['pending'], first['operator_digest']), ([step], [digest[0]['id']]))
+        self.run_events()
         self.assertEqual(len(self.rows()), 2)
-
-    def test_a_changed_owner_or_action_notifies_exactly_once_each(self):
-        step = self.owed_step('run the accepted action', 'worker')
-        self.run_events()
-        first = self.step_due()[0]
-        self.owe('close', '--id', first['id'], '--key', 'delivered')
-        self.settle_notification(step, [])
-        self.owe('close', '--id', step, '--key', KP + '-10210')
-        owner = self.owed_step('run the accepted action', 'chief')
-        result = self.run_events()
-        notes = self.step_due()
-        self.assertEqual(len(notes), 2, 'a changed owner produces exactly one new notification')
-        self.assertEqual((notes[1]['source_id'], result['pending']), (owner, [notes[1]['id']]))
-        self.settle_notification(owner, [notes[1]['id']])
-        self.assertEqual(len(self.step_due()), 2)
-        self.owe('close', '--id', notes[1]['id'], '--key', 'delivered')
-        self.settle_notification(owner, [])
-        self.owe('close', '--id', owner, '--key', KP + '-10210')
-        action = self.owed_step('run the replacement action', 'chief')
-        result = self.run_events()
-        notes = self.step_due()
-        self.assertEqual(len(notes), 3, 'a changed action produces exactly one new notification')
-        self.assertEqual((notes[2]['source_id'], result['pending']), (action, [notes[2]['id']]))
-        self.settle_notification(action, [notes[2]['id']])
-        self.assertEqual(len(self.step_due()), 3)
-        self.owe('close', '--id', notes[2]['id'], '--key', 'delivered')
-        self.settle_notification(action, [])
-        self.assertEqual(len(self.step_due()), 3)
-
-    def test_a_replacement_beside_an_acknowledged_old_row_notifies_only_the_new_row(self):
-        old = self.owed_step('run the accepted action', 'worker')
-        self.run_events()
-        self.owe('close', '--id', self.step_due()[0]['id'], '--key', 'delivered')
-        new = self.owed_step('run the accepted action', 'chief')
-        result = self.run_events()
-        notes = self.step_due()
-        self.assertEqual([n['source_id'] for n in notes], [old, new])
-        self.assertEqual(result['pending'], [notes[1]['id']])
-        self.assertEqual(result['stale_ids'], [new])
-        self.settle_notification(new, [notes[1]['id']])
-
-    def proof_wakes(self):
-        return [r for r in self.rows() if r.get('event') == 'proof-wake']
 
     def test_a_windowed_proof_row_wakes_its_proof_worker_on_its_date_and_not_before(self):
         due = '2026-11-20'
@@ -160,29 +111,23 @@ class DueEvents(unittest.TestCase):
                  '--metadata', json.dumps({'actor': 'operator', 'action': 'next-step', 'due': due}))
         brief = self.b / 'proof-wakes' / (KP + '-10210-' + row + '.md')
         before = self.run_events(now=day - 1)
-        self.assertEqual((before['proof_wakes'], self.proof_wakes(), brief.exists()), ([], [], False), 'the day before: no wake')
+        self.assertEqual((before['proof_wakes'], before['pending'], brief.exists()), ([], [], False), 'the day before: no wake')
         result = self.run_events(now=day)
-        wakes = self.proof_wakes()
-        self.assertEqual(len(wakes), 1, 'one wake on the window end date, none for the operator row')
-        self.assertEqual((wakes[0]['source_id'], wakes[0]['actor']), (row, 'chief'))
-        self.assertIn(wakes[0]['id'], result['pending'])
-        self.assertEqual(result['proof_wakes'], [str(brief)])
-        self.assertIn(str(brief), wakes[0]['text'])
+        self.assertEqual((result['pending'], result['proof_wakes']), ([row], [str(brief)]), 'one wake on the window end date, none for the operator row')
         text = brief.read_text()
         for want in (KP + '-10210', 'the 5-day count', due, 'read-only proof worker', 'owe.sh close', '--proof-result PASS|FAIL', '--proof-artifact', 'PROOF ' + row, row):
             self.assertIn(want, text)
-        again = self.run_events(now=day + 3600)
-        self.assertEqual((len(self.proof_wakes()), again['proof_wakes']), (1, [str(brief)]), 'the same row never wakes twice')
-        self.owe('close', '--id', wakes[0]['id'], '--key', 'launched')
-        later = self.run_events(now=day + 7200)
-        self.assertEqual((later['proof_wakes'], len(self.proof_wakes())), ([], 1), 'an acknowledged wake is silent')
+        self.assertEqual(len(self.rows()), 2, 'a wake writes no ledger row')
+        next_day = self.run_events(now=day + 86400)
+        self.assertEqual(next_day['pending'].count(row), 1, 'past due and windowed, the row is named once')
 
     def test_an_undated_or_closed_proof_row_never_wakes(self):
         self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'an undated proof')
         closed = self.owed_step('a proof already run', 'proof', '2026-11-16')
         self.owe('close', '--id', closed, '--key', KP + '-10210')
-        self.assertEqual(self.run_events()['proof_wakes'], [])
-        self.assertEqual(self.proof_wakes(), [])
+        result = self.run_events()
+        self.assertEqual((result['proof_wakes'], result['pending']), ([], []))
+        self.assertEqual(len(self.rows()), 2)
 
     def test_stale_ids_split_by_kind_and_their_union_keeps_the_order(self):
         step = self.step('2026-11-16')

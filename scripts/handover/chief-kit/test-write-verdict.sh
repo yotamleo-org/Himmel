@@ -1329,7 +1329,43 @@ refused34 "a named record with no cause line" q34rn GO "$evd/g-mn.md" --supersed
 printf 'class: other\nclass-reason: green\n\nthe earlier judge q34kx ruled on CI alone\n' > "$evd/g-nok.md"
 refused34 "evidence that does not name K as a whole word" q34ne GO "$evd/g-nok.md" --supersedes "q34k/judge:$KSHA34"
 
-CARRY35="census-reset-1@$SHA_A follow-up:$KP-6352 attest:ci-green,no-data-loss,no-weakened-guard"
+printf 'class: shell-parsing\n\n## Evidence checked\n\n- no ruling authorises removing the deny\n' > "$evd/a-auth.md"
+rc=0; wv q34a NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: --cause authority on a NO-GO with a non-other class writes rc 0" "$rc" 0
+check "34: ...its header carries nogo-cause: authority, not lowered" "$(hdr34 "$scope_dir/q34a/judge.md" | grep '^nogo-cause:')" "nogo-cause: authority"
+check "34: ...and go_nogo_cause reads authority" "$(cause34 q34a judge)" authority
+lowered34 "--cause authority with a finding: line" q34af "$evd/c-find.md" authority
+rc=0; wv q34au NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>&1 || rc=$?
+check "34: the first authority NO-GO of a ci re-ruling pair writes rc 0" "$rc" 0
+check "34: ...and records authority" "$(cause34 q34au judge)" authority
+lowered34 "a ci re-ruling into the same file as an authority NO-GO" q34au "$evd/c-ci.md" ci
+check "34: ...the re-ruled record reads defect, not a ruling-free ci" "$(cause34 q34au judge)" defect
+rc=0; wv q34ax NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>&1 || rc=$?
+check "34: the first authority NO-GO of an authority re-ruling pair writes rc 0" "$rc" 0
+check "34: ...and records authority" "$(cause34 q34ax judge)" authority
+rc=0; wv q34ax NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: an authority re-ruling into the same file as an authority NO-GO writes rc 0" "$rc" 0
+check "34: ...and stays authority" "$(cause34 q34ax judge)" authority
+ASHA34=$(sha34 "$scope_dir/q34a/judge.md")
+printf 'class: other\nclass-reason: ruled\n\nq34a ruled NO-GO for want of an authority ruling; decision 1797 now rules it\n' > "$evd/g-a.md"
+refused34 "a GO naming an authority NO-GO with no --ruling" q34ar0 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34"
+refused34 "a GO naming an authority NO-GO with a ruling the ledger lacks" q34ar1 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
+mkdir -p "$scope_dir/../specs/decisions"
+LEDG34="$scope_dir/../specs/decisions/rulings-in-force.jsonl"
+printf '{"id": 1797, "date": "2026-11-30", "line": "reserved by next-id; no ruling recorded yet", "status": "done", "path": "specs/decisions/verbatim-decision-1797-reserved.txt", "reserved": true}\n' > "$LEDG34"
+refused34 "a ruling the ledger holds only as a reserved placeholder" q34ar2 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
+printf '{"id": 1797, "date": "2026-11-30", "line": "Operator: ruled yes", "status": "in-force", "path": "specs/decisions/verbatim-decision-1797-x.txt"}\n' >> "$LEDG34"
+refused34 "a --ruling that is not a decision id" q34ar3 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 17x
+refused34 "a --ruling with no --supersedes" q34ar4 GO "$evd/g-a.md" --ruling 1797
+refused34 "a --ruling beside a ci NO-GO only" q34ar5 GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34" --ruling 1797
+printf 'class: other\nclass-reason: x\nruling: 1797\n\nq34a\n' > "$evd/e-ruling.md"
+refused34 "evidence carrying ruling:" q34ar6 GO "$evd/e-ruling.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
+rc=0; wv q34aj GO "$SHA_A" --evidence-file "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797 >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: a GO naming the authority NO-GO with a ledger-held ruling writes rc 0" "$rc" 0
+check "34: ...the header carries the supersedes: and ruling: lines" "$(hdr34 "$scope_dir/q34aj/judge.md" | grep -E '^(supersedes|ruling):')" "supersedes: q34a/judge:$ASHA34"$'\n'"ruling: 1797"
+check "34: ...go_supersede_of reads the ruling row" "$(gg34 go_supersede_of "$scope_dir/q34aj" "$SHA_A" "$scope" | sed -n 3p)" "ruling 1797"
+
+CARRY35="census-reset-1@$SHA_A follow-up:${KP}-6352 attest:ci-green,no-data-loss,no-weakened-guard"
 block35() { tr -d '\r' | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p'; }
 refused35() {
     local lbl=$1 q=$2 e=$3; shift 3
@@ -1360,6 +1396,75 @@ check "35 control: a GO whose later prose names a follow-up key is written rc 0"
 printf 'class: option-parsing\n\n## Carry (on GO)\n\n%s\n' "$CARRY35" > "$evd/c35-nogo.md"
 rc=0; wv q35nogo NO-GO "$SHA_A" --evidence-file "$evd/c35-nogo.md" >/dev/null 2>"$tmp/35.err" || rc=$?
 check "35 control: a NO-GO is untouched even with a carry line under a heading, rc 0" "$rc" 0
+
+rc=0; HIMMEL_ROUTE_ID=bbbbbbbbbbbb wv qroute GO "$SHA_A" --evidence-file "$ev" --route-id aaaaaaaaaaaa >/dev/null || rc=$?
+check "route id: writer accepts an explicit id" "$rc" 0
+contains "route id: explicit id wins" "$(cat "$scope_dir/qroute/judge.md" 2>/dev/null)" "route_id: aaaaaaaaaaaa"
+rc=0; HIMMEL_ROUTE_ID=bbbbbbbbbbbb wv qrouteenv GO "$SHA_A" --evidence-file "$ev" >/dev/null || rc=$?
+check "route id: writer accepts the environment fallback" "$rc" 0
+contains "route id: environment fallback is recorded" "$(cat "$scope_dir/qrouteenv/judge.md" 2>/dev/null)" "route_id: bbbbbbbbbbbb"
+rc=0; HIMMEL_ROUTE_ID='' wv qroutenone GO "$SHA_A" --evidence-file "$ev" >/dev/null || rc=$?
+check "route id: writer accepts an unrouted verdict" "$rc" 0
+contains "route id: absent route is recorded as none" "$(cat "$scope_dir/qroutenone/judge.md" 2>/dev/null)" "route_id: none"
+rc=0; HIMMEL_ROUTE_ID='' wv qroute GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "route id: an unrouted rewrite cannot remove existing route evidence" "$rc" 4
+rc=0; out=$(HIMMEL_ROUTE_ID=bbbbbbbbbbbb wv qroute GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
+check "route id: stale environment route cannot replace a different signed route" "$rc" 4
+contains "route id: conflict names a new judge qid and the trust-reviewed option" "$out" "have an independent judge record a fresh verdict under a new qid, then pass that qid to go.sh --trust-reviewed"
+contains "route id: the signed record keeps its route" "$(cat "$scope_dir/qroute/judge.md" 2>/dev/null)" "route_id: aaaaaaaaaaaa"
+
+pdir="$root/$scope/judge-pending"
+wpend() { mkdir -p "$pdir"; printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: 2026-01-01T00:00:00Z\ndispatched-epoch: 1767225600\nspec: /s.json\n' "$1" "$2" "$3" > "$pdir/$2.$3.$1"; }
+mark() { [ -e "$pdir/$1" ] && echo kept || echo removed; }
+rm -rf "$pdir"; wpend w1g 501 "$SHA_A"; wpend w1n 501 "$SHA_A"
+wv w1g GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+wv w1n NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+check "W1: a GO removes its own marker" "$(mark "501.$SHA_A.w1g")" removed
+check "W1: a NO-GO removes its own marker" "$(mark "501.$SHA_A.w1n")" removed
+rm -rf "$pdir"; wpend w2 501 "$SHA_A"; wpend w2o 501 "$SHA_A"; wpend w2 501 "$SHA_B"
+wv w2 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+check "W2: the written marker goes" "$(mark "501.$SHA_A.w2")" removed
+check "W2: another qid's marker at the head stays" "$(mark "501.$SHA_A.w2o")" kept
+check "W2: the same qid's marker at another head stays" "$(mark "501.$SHA_B.w2")" kept
+fx_git checkout -q -b w3 "$J26"; printf 'w3\n' >> "$fx/docs/c.md"; NW3=$(fx_commit docsw3)
+rm -rf "$pdir"; wpend q26 501 "$NW3"
+rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$NW3" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
+check "W3: the --delta-noop write succeeds" "$rc" 0
+check "W3: a --delta-noop write leaves the marker" "$(mark "501.$NW3.q26")" kept
+rm -rf "$pdir"; wpend w4 501 "$SHA_A"; chmod 555 "$pdir" || check "W4: chmod 555 on judge-pending" fail ok
+if [ -w "$pdir" ]; then echo "SKIP W4: running as root, a read-only dir cannot be made"
+else
+    rc=0; out=$(wv w4 GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
+    check "W4: a marker that cannot be removed leaves exit 0" "$rc" 0
+    check "W4: the verdict is still written" "$([ -f "$scope_dir/w4/judge.md" ] && echo yes)" yes
+    contains "W4: the failed removal warns" "$out" "write-verdict: warning - could not remove the judge-pending marker $pdir/501.$SHA_A.w4"
+fi
+chmod 755 "$pdir"
+rm -rf "$pdir"; mkdir -p "$pdir"; printf 'qid: w4b\npr: 501\nhead: %s\ndispatched-at: soon\ndispatched-epoch: 1\nspec: /s.json\n' "$SHA_A" > "$pdir/501.$SHA_A.w4b"
+rc=0; wv w4b GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "W4: the w4b verdict is written" "$rc" 0
+check "W4: a marker with no valid dispatched-at is never taken as answered" "$(mark "501.$SHA_A.w4b")" kept
+rm -rf "$pdir"; mkdir -p "$pdir"; printf 'qid: w4c\npr: 501\nhead: %s\ndispatched-at: \ndispatched-epoch: 1\nspec: /s.json\n' "$SHA_A" > "$pdir/501.$SHA_A.w4c"
+rc=0; wv w4c GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "W4b: the w4c verdict is written" "$rc" 0
+check "W4b: a marker with an empty dispatched-at is never taken as answered" "$(mark "501.$SHA_A.w4c")" kept
+rm -rf "$pdir"; wpend lane-pr502 502 "$SHA_A"; wpend w5r 501 "$SHA_A"
+rc=0; WV_NOPR="--pr 502" wv lane-pr502 GO "$SHA_A" --evidence-file "$ev" --lane >/dev/null 2>&1 || rc=$?
+check "W5: the --lane write succeeds" "$rc" 0
+check "W5: a --lane write leaves the marker" "$(mark "502.$SHA_A.lane-pr502")" kept
+rc=0; wv w5r GO "$SHA_A" --evidence-file "$ev" --repo acme/widget >/dev/null 2>&1 || rc=$?
+check "W5: the --repo write succeeds" "$rc" 0
+check "W5: a --repo write leaves the marker" "$(mark "501.$SHA_A.w5r")" kept
+rm -rf "$pdir"; mkdir -p "$pdir"; printf 'qid: w6\npr: 501\nhead: %s\ndispatched-at: 2099-01-01T00:00:00Z\ndispatched-epoch: 4070908800\nspec: /s.json\n' "$SHA_A" > "$pdir/501.$SHA_A.w6"
+rc=0; wv w6 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "W6: the verdict is written" "$rc" 0
+check "W6: a marker dispatched after the record (a re-dispatch) stays" "$(mark "501.$SHA_A.w6")" kept
+rm -rf "$pdir" "$tmp/w7real"; mkdir -p "$tmp/w7real"; ln -s "$tmp/w7real" "$pdir"
+printf 'qid: w7\npr: 501\nhead: %s\ndispatched-at: 2026-01-01T00:00:00Z\ndispatched-epoch: 1767225600\nspec: /s.json\n' "$SHA_A" > "$tmp/w7real/501.$SHA_A.w7"
+rc=0; wv w7 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "W7: the verdict is written" "$rc" 0
+check "W7: a symlinked judge-pending/ is never followed to remove a marker" "$([ -e "$tmp/w7real/501.$SHA_A.w7" ] && echo kept || echo removed)" kept
+rm -f "$pdir"
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"

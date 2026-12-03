@@ -9,11 +9,11 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXPECTED_COUNTS = Object.freeze({
-  PreToolUse: 23,
+  PreToolUse: 24,
   SessionStart: 7,
   SessionEnd: 4,
   Notification: 1,
-  PostToolUse: 2,
+  PostToolUse: 3,
   PostToolUseFailure: 3,
 });
 const EXPECTED_HOOKS = Object.freeze([
@@ -29,6 +29,7 @@ const EXPECTED_HOOKS = Object.freeze([
   { event: 'PreToolUse', script: 'guard-implementor-dispatch.sh' },
   { event: 'PreToolUse', script: 'guard-chief-dispatch.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' },
   { event: 'PreToolUse', script: 'guard-subagent-model.sh' },
+  { event: 'PreToolUse', script: 'guard-retask-channel.sh' },
   { event: 'PreToolUse', script: 'guard-chief-foreground.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' },
   { event: 'PreToolUse', script: 'block-agent-native-egress.sh', source: 'plugin' },
   { event: 'PreToolUse', script: 'guard-judge-writes.sh', source: 'plugin' },
@@ -54,6 +55,7 @@ const EXPECTED_HOOKS = Object.freeze([
   { event: 'Notification', script: 'telegram-notification.sh' },
   { event: 'PostToolUse', script: 'peer-taint-mark.sh', source: 'plugin' },
   { event: 'PostToolUse', script: 'phi-read-mark.sh', source: 'plugin' },
+  { event: 'PostToolUse', script: 'guard-retask-channel.sh' },
   { event: 'PostToolUseFailure', script: 'peer-taint-mark.sh', source: 'plugin' },
   { event: 'PostToolUseFailure', script: 'phi-read-mark.sh', source: 'plugin' },
   { event: 'PostToolUseFailure', script: 'suggest-missing-path.sh', source: 'plugin' },

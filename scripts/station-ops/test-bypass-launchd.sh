@@ -2,11 +2,11 @@
 # Tests for scripts/station-ops/bypass-launchd.sh, the go-code launch route for allowlisted HIMMEL_*_OK flags.
 # Usage: bash scripts/station-ops/test-bypass-launchd.sh
 set -uo pipefail
+unset HIMMEL_WORKER_SESSION_TABS
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/portable-timeout.sh
 . "$REPO_ROOT/scripts/lib/portable-timeout.sh"
-SUT="$REPO_ROOT/scripts/station-ops/bypass-launchd.sh"
 OPERATOR=4242
 PASS=0
 FAIL=0
@@ -18,7 +18,10 @@ assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "$3"; fi; }
 
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/bypass-launchd-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
+scratch="$HOME/himmel_tmp"
+mkdir -p "$scratch"
+tmp="$(mktemp -d "$scratch/bypass-launchd-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
+export HIMMEL_ROUTE_LEDGER="$tmp/route-ledger.jsonl"
 DPID=""
 cleanup() { [ -n "$DPID" ] && kill "$DPID" 2>/dev/null; rm -rf "$tmp"; }
 trap cleanup EXIT
@@ -42,6 +45,10 @@ printf '%s\n' "$@" > "$BYPASSD_TEST_DIR/launch.args"
 env | sort > "$BYPASSD_TEST_DIR/launch.fullenv"
 ps -o sid= -p $$ 2>/dev/null | tr -d ' ' > "$BYPASSD_TEST_DIR/launch.sid"
 echo $$ > "$BYPASSD_TEST_DIR/launch.pid"
+printf '%s\n' "$*" >> "$BYPASSD_TEST_DIR/launches.log"
+if [ -e "$BYPASSD_TEST_DIR/brake.blocks" ]; then
+    case " $* " in *" --brake-off "*) ;; *) exit 11 ;; esac
+fi
 exit "${BYPASSD_TEST_RC:-0}"
 STUB
 chmod +x "$tmp/send" "$tmp/launcher"
@@ -80,15 +87,24 @@ DAEMON_REL=scripts/station-ops/bypass-launchd.sh
 g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
 mk_repo() {
     mkdir -p "$1/scripts/station-ops" "$1/scripts/himmelctl/lib"
-    mkdir -p "$1/scripts/lib"
-    cp "$REPO_ROOT/scripts/lib/portable-timeout.sh" "$1/scripts/lib/portable-timeout.sh"
-    cp -R "$REPO_ROOT/scripts/lib/shims" "$1/scripts/lib/shims"
+    mkdir -p "$1/scripts/lanes"
+    cp "$REPO_ROOT/scripts/lanes/routing-table.json" "$1/scripts/lanes/routing-table.json"
+    if [ "${2:-}" = shared-helpers ]; then
+        ln -s "$REPO_ROOT/scripts/lib" "$1/scripts/lib"
+        ln -s "$REPO_ROOT/scripts/handover" "$1/scripts/handover"
+    else
+        mkdir -p "$1/scripts/lib"
+        cp "$REPO_ROOT/scripts/lib/portable-timeout.sh" "$1/scripts/lib/portable-timeout.sh"
+        cp -R "$REPO_ROOT/scripts/lib/shims" "$1/scripts/lib/shims"
+    fi
     cp "$REPO_ROOT/$DAEMON_REL" "$1/$DAEMON_REL"
     cp "$REPO_ROOT/$REG_REL" "$1/$REG_REL"
     [ -f "$REPO_ROOT/$TIER_REL" ] && cp "$REPO_ROOT/$TIER_REL" "$1/$TIER_REL"
     g -C "$1" init -q && g -C "$1" add -A && g -C "$1" commit -q -m seed
 }
 setup_repo() { setup "$1"; R="$D/repo"; mk_repo "$R"; DAEMON="$R/$DAEMON_REL"; }
+mk_repo "$tmp/fixture" shared-helpers || exit 1
+SUT="$tmp/fixture/$DAEMON_REL"
 run_repo() {
     env -u CLAUDECODE BYPASSD_TEST_DIR="$D" BYPASSD_SEND="$tmp/send" BYPASSD_LAUNCHER="$tmp/launcher" BYPASSD_POLL=0.1 \
         BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
@@ -101,7 +117,7 @@ launch_env_after_go() {
     wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 }
 tier_problems() {
-    local tiers="$REPO_ROOT/$TIER_REL" reg ovr names n t s w extra out=""
+    local tiers="$REPO_ROOT/$TIER_REL" reg ovr names n t s w extra seams out=""
     [ -f "$tiers" ] || { echo "no tier file"; return; }
     reg=$(jq -r '.flags[].name' "$REPO_ROOT/$REG_REL" | sort)
     ovr=$(sed -n '/^HIMMEL_OVERRIDE_ENV_OK_VARS="/,/"$/p;/^HIMMEL_OVERRIDE_ENV_MARKERS="/,/"$/p' "$REPO_ROOT/scripts/lib/override-env.sh" \
@@ -120,6 +136,12 @@ tier_problems() {
                case "$t" in grant|decision) out+=" $n: a $t row needs source registry or eval" ;; esac ;;
         esac
     done < <(grep -v '^#' "$tiers")
+    seams=$(jq -er '."scripts/lib/usage-preflight.sh".seam_env_vars[]' "$REPO_ROOT/scripts/chokepoints.json") && [ -n "$seams" ] \
+        || out+=" chokepoints.json: no seam list for scripts/lib/usage-preflight.sh"
+    while IFS= read -r n; do
+        t=$(awk -F'\t' -v n="$n" '$1 == n { print $2; exit }' "$tiers")
+        case "$t" in grant|decision) out+=" $n: a seam of usage-preflight.sh is $t, not floor or none" ;; esac
+    done < <(printf '%s\n' "$seams" | grep -xF -f <(printf '%s\n' "$reg"))
     printf '%s' "$out"
 }
 
@@ -672,6 +694,118 @@ assert_contains "RED 10717 DoD4: the daemon refuses blocks=5700" "REFUSED malfor
 CODE=$(ask_code r "blocks=#5700 #5699")
 assert_contains "RED 10717 DoD4: the ask names the blocked PRs" "Blocks PRs: #5700 #5699" "$(cat "$D/sent" 2>/dev/null)"
 stop
+
+start_clean() {
+    env -i HOME="$HOME" PATH="$PATH" TMPDIR="$tmp" BYPASSD_TEST_DIR="$D" \
+        BYPASSD_SEND="$tmp/send" BYPASSD_LAUNCHER="$tmp/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
+        BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
+        bash "$SUT" --bucket "$B" --until "$UNTIL" > "$D/daemon.out" 2>&1 &
+    DPID=$!
+}
+wait_count() { local _; for _ in $(seq 100); do [ "$(grep -cF -- "$2" "$1" 2>/dev/null)" -ge "$3" ] && return 0; sleep 0.1; done; return 1; }
+nth_code() { sed -n 's/^go \([A-Z2-9]\{6\}\) → launch · no [A-Z2-9]\{6\} → refuse$/\1/p' "$D/sent" | sed -n "${1}p"; }
+file_req() { printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" "$@" recommend=go > "$Q/$REQ_NAME.req"; }
+
+echo "== BB1 BB2 BB3 BB7: brake=off lifts the hourly brake for exactly one launch =="
+setup brake-one
+start_clean
+touch "$D/brake.blocks"
+REQ_NAME=r file_req brake=off
+wait_count "$D/sent" " → launch · no " 1
+CODE=$(nth_code 1)
+assert_contains "RED BB1: the ask's tags line names the lift" "HOURLY BRAKE OFF (this launch only)" "$(last_ask)"
+assert_contains "RED BB1: the dry-run before the ask gets --brake-off" "--brake-off" "$(cat "$D/dry.args" 2>/dev/null)"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_eq "RED BB2: the brake=off launch past a blocking brake ends done" "r.req.done" "$(cd "$Q" && ls r.req.* 2>/dev/null)"
+assert_contains "RED BB2: the GRANT line names brake=off" "GRANT ACME-1-N1-sweep-pr1 env=HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 decision=none go=$CODE brake=off" "$(cat "$Q/daemon.log")"
+assert_contains "RED BB2: the LAUNCHED line names the one-launch lift" "LAUNCHED ACME-1-N1-sweep-pr1 (hourly brake off for this launch)" "$(cat "$Q/daemon.log")"
+assert_absent "RED BB2: no LAUNCH-FAILED rc=11" "LAUNCH-FAILED" "$(cat "$Q/daemon.log")"
+wait_for "$D/sent" "launched with"
+assert_contains "RED BB2: the result card names the lift" "hourly brake off for this launch (approved by your go code)" "$(cat "$D/sent" 2>/dev/null)"
+assert_absent "BB7 (regression guard): the launch environment holds no CADENCE_USAGE_BURST_CAP" "CADENCE_USAGE_BURST_CAP" "$(cat "$D/launch.fullenv" 2>/dev/null)"
+assert_absent "BB7 (regression guard): the launch environment holds no HEADED_ARM_BRAKE_OFF" "HEADED_ARM_BRAKE_OFF" "$(cat "$D/launch.fullenv" 2>/dev/null)"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+sleep 1
+assert_eq "BB3: the same go code sent again launches nothing" "1" "$(grep -c . "$D/launches.log" 2>/dev/null)"
+REQ_NAME=r2 file_req brake=off
+wait_count "$D/sent" " → launch · no " 2
+CODE2=$(nth_code 2)
+assert_eq "BB3: a re-filed copy is asked with a different code" "differs" "$([ -n "$CODE2" ] && [ "$CODE2" != "$CODE" ] && echo differs || echo "same:$CODE2")"
+reply "$OPERATOR" "$OPERATOR" "no $CODE2"
+wait_for "$Q/daemon.log" "no ACME-1-N1-sweep-pr1"
+assert_eq "BB3: no <new code> ends the re-filed copy .no" "r2.req.no" "$(cd "$Q" && ls r2.req.* 2>/dev/null)"
+rm -f "$D/brake.blocks"
+REQ_NAME=r3 file_req
+wait_count "$D/sent" " → launch · no " 3
+reply "$OPERATOR" "$OPERATOR" "go $(nth_code 3)"
+wait_count "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1" 2
+assert_absent "BB3: a request without brake= launches without --brake-off" "--brake-off" "$(cat "$D/launch.args" 2>/dev/null)"
+assert_eq "RED BB3: over the whole row, exactly one launch carried --brake-off" "1" "$(grep -c -- '--brake-off' "$D/launches.log" 2>/dev/null)"
+stop
+
+echo "== BB5: a brake value other than off is refused before any ask =="
+setup brake-bad
+start_clean
+for v in on 0 100 OFF; do
+    REQ_NAME="b$v" file_req "brake=$v"
+    wait_for "$Q/daemon.log" "REFUSED malformed: brake $Q/b$v.req"
+    assert_contains "RED BB5: brake=$v is refused malformed: brake" "REFUSED malformed: brake $Q/b$v.req" "$(cat "$Q/daemon.log" 2>/dev/null)"
+done
+assert_absent "RED BB5: no bad brake value is asked" " → launch · no " "$(cat "$D/sent" 2>/dev/null)"
+stop
+
+echo "== BB6 (regression guard): brake=off written after the ask lifts nothing =="
+setup brake-late
+start_clean
+REQ_NAME=r file_req
+wait_count "$D/sent" " → launch · no " 1
+printf 'brake=off\n' >> "$Q/r.req.pending"
+reply "$OPERATOR" "$OPERATOR" "go $(nth_code 1)"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_contains "BB6 (regression guard): the unheld go launches" "LAUNCHED ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+assert_absent "BB6 (regression guard): the unheld go launches without --brake-off" "--brake-off" "$(cat "$D/launches.log" 2>/dev/null)"
+stop
+setup brake-late-held
+start_clean
+REQ_NAME=r file_req
+wait_count "$D/sent" " → launch · no " 1
+echo 10 > "$D/dry.rc"; echo "fleet cap 18/18" > "$D/dry.msg"
+reply "$OPERATOR" "$OPERATOR" "go $(nth_code 1)"
+wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1"
+sleep 1
+rm -f "$D/dry.rc" "$D/dry.msg"
+printf 'brake=off\n' >> "$Q/r.req.pending"
+wait_for "$Q/daemon.log" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed"
+assert_contains "BB6 (regression guard): a held go is refused once brake=off is written" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
+assert_absent "BB6 (regression guard): nothing launched on the edited held request" "launched" "$([ -e "$D/launches.log" ] && echo launched)"
+stop
+
+echo "== BB8: the route doc names the brake field and its one-launch limit =="
+ROUTE_DOC="$REPO_ROOT/docs/internals/bypass-launch-route.md"
+assert_contains "RED BB8: the route doc names brake=off" "brake=off" "$(cat "$ROUTE_DOC")"
+assert_contains "RED BB8: the route doc says one launch" "one launch" "$(tr '\n' ' ' < "$ROUTE_DOC")"
+assert_contains "RED BB8: the route doc says the dry-run runs no bank preflight" "the dry-run runs no bank preflight" "$(tr '\n' ' ' < "$ROUTE_DOC" | tr -s ' ')"
+assert_contains "RED BB8: the route doc says a direct launcher run with FLEET_CAP_OK gets exit 96" "a direct launcher run with it gets exit 96" "$(tr '\n' ' ' < "$ROUTE_DOC" | tr -s ' ')"
+
+echo "== BB9: FLEET_CAP_OK is floor, with or without brake=off =="
+setup brake-fleetcap
+start_clean
+REQ_NAME=f1 file_req flags=FLEET_CAP_OK decision=1
+wait_for "$Q/daemon.log" "REFUSED flag FLEET_CAP_OK is floor: launch it from your own shell $Q/f1.req"
+assert_contains "RED BB9: FLEET_CAP_OK decision=1 is refused as floor" "REFUSED flag FLEET_CAP_OK is floor: launch it from your own shell $Q/f1.req" "$(cat "$Q/daemon.log" 2>/dev/null)"
+REQ_NAME=f2 file_req flags=FLEET_CAP_OK decision=1 brake=off
+wait_for "$Q/daemon.log" "REFUSED flag FLEET_CAP_OK is floor: launch it from your own shell $Q/f2.req"
+assert_contains "RED BB9: FLEET_CAP_OK beside brake=off is refused as floor" "REFUSED flag FLEET_CAP_OK is floor: launch it from your own shell $Q/f2.req" "$(cat "$Q/daemon.log" 2>/dev/null)"
+assert_absent "RED BB9: neither FLEET_CAP_OK request is asked" " → launch · no " "$(cat "$D/sent" 2>/dev/null)"
+stop
+floor_para=$(tr '\n' ' ' < "$ROUTE_DOC" | sed -n 's/.*\*\*Floor, never granted by a go code\*\*\(.*\)\*\*Decision, needs.*/\1/p')
+decision_para=$(tr '\n' ' ' < "$ROUTE_DOC" | sed -n 's/.*\*\*Decision, needs .decision=.:\*\*\(.*\)\*\*None, refused.*/\1/p')
+assert_contains "RED BB9: the route doc lists FLEET_CAP_OK under floor" "FLEET_CAP_OK" "$floor_para"
+assert_absent "RED BB9: the route doc no longer lists FLEET_CAP_OK under decision" "FLEET_CAP_OK" "$decision_para"
+
+echo "== BB10: no seam of the bank preflight is grantable by a go =="
+assert_absent "RED BB10: tier_problems reports no grant or decision seam of usage-preflight.sh" "a seam of usage-preflight.sh" "$(tier_problems)"
 
 if [ "$(uname -s)" = Darwin ]; then
     echo "SKIP: the BSD-like shim section simulates macOS on a GNU host"
@@ -1275,7 +1409,7 @@ now=$(date +%s)
 if [[ "$dl" =~ ^[0-9]+$ ]] && [ "$dl" -ge $((t0 + 21600)) ] && [ "$dl" -le $((now + 21600 + 60)) ]; then pass "RED 11031: under forever the launcher's deadline is now + the go's 6 h, never forever"
 else fail "RED 11031: under forever the launcher's deadline is now + the go's 6 h, never forever" "$dl"; fi
 PWHOME="$D/home"
-ALLOWED='HOME|USER|LOGNAME|PATH|LANG|XDG_RUNTIME_DIR|TMPDIR|TELEGRAM_ACCESS_PATH|BRIDGE_ROOT|DBUS_SESSION_BUS_ADDRESS|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP|WORKER_SESSION_EFFORT|WORKER_SESSION_API_LANE|WORKER_SESSION_API_ACCOUNT|HIMMEL_[A-Z0-9_]*_OK|BYPASSD_TEST_DIR|BYPASSD_TEST_RC|BYPASSD_TEST_DAEMON|_|PWD|SHLVL|OLDPWD'
+ALLOWED='HOME|USER|LOGNAME|PATH|LANG|XDG_RUNTIME_DIR|TMPDIR|TELEGRAM_ACCESS_PATH|BRIDGE_ROOT|DBUS_SESSION_BUS_ADDRESS|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP|HIMMEL_WORKER_SESSION_TABS|WORKER_SESSION_EFFORT|WORKER_SESSION_API_LANE|WORKER_SESSION_API_ACCOUNT|HIMMEL_[A-Z0-9_]*_OK|BYPASSD_TEST_DIR|BYPASSD_TEST_RC|BYPASSD_TEST_DAEMON|_|PWD|SHLVL|OLDPWD'
 for who in launch send; do
     full=$(cat "$D/$who.fullenv" 2>/dev/null)
     assert_eq "RED 11031 N1: the $who child gets only allowlisted names" "" "$(printf '%s\n' "$full" | cut -d= -f1 | grep -v -x -E "$ALLOWED")"
@@ -1329,7 +1463,7 @@ wait_for "$Q/daemon.log" "start pid="
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
 wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
-assert_absent "11164: with no record, the manager's HIMMEL_WORKER_SESSION_TABS never reaches the child" "HIMMEL_WORKER_SESSION_TABS" "$(cat "$D/launch.fullenv" 2>/dev/null)"
+assert_eq "RED 12284: with no record, a granted child gets the switch at 0, never the manager's 1" "HIMMEL_WORKER_SESSION_TABS=0" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 stop
 setup_repo tabs-badvalue
 clean_session
@@ -1340,7 +1474,7 @@ wait_for "$Q/daemon.log" "start pid="
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
 wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
-assert_absent "11164: a worker_tabs value other than 1 adds nothing to the child" "HIMMEL_WORKER_SESSION_TABS" "$(cat "$D/launch.fullenv" 2>/dev/null)"
+assert_eq "12284: a worker_tabs value other than 1 is no record, so the child gets the switch at 0" "HIMMEL_WORKER_SESSION_TABS=0" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 stop
 setup tabs-handstart
 start HIMMEL_WORKER_SESSION_TABS=1
@@ -1364,6 +1498,13 @@ code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
 wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "11164: a hand-start shell with the switch off reaches the child unchanged, never as 1 or join" "HIMMEL_WORKER_SESSION_TABS=0" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
+stop
+setup tabs-handstart-unset
+start
+code=$(ask_code r)
+reply "$OPERATOR" "$OPERATOR" "go $code"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_eq "RED 12284: a hand-start granted launch with no switch gets join-only, so it never creates the host window" "HIMMEL_WORKER_SESSION_TABS=join" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 stop
 
 echo "-- the session environment is data, checked, and a failure refuses before the ask (N2) --"
@@ -1548,5 +1689,126 @@ wait_for "$D/sent" "himmelctl bypass restart"
 assert_contains "RED 11031 m3: under the unit the hold text names himmelctl bypass restart" "himmelctl bypass restart" "$(cat "$D/sent" 2>/dev/null)"
 stop
 echo
+echo "-- operator route-step requests --"
+route_request() {
+    touch "$D/kinds"
+    printf '%s\n' kind=route-step ticket="$1" rule=W5 "rung=$2" "reason=$3" chief=HIMMEL-route-chief > "$Q/step.req"
+}
+route_code() {
+    wait_for "$D/sent" " → grant route step · no " || return 1
+    sed -n 's/^go \([A-Z2-9]\{6\}\) → grant route step · no .*$/\1/p' "$D/sent" | tail -n 1
+}
+start_route() {
+    start HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" "$@"
+}
+
+setup_repo step-go
+route_request leg=N1 top:medium "review a difficult design"
+start_route
+CODE=$(route_code)
+assert_contains "route-step ask repeats the ticket, scope, rule and rung" "leg=N1 W5 top:medium" "$(last_ask)"
+assert_contains "route-step ask names the reason" "review a difficult design" "$(last_ask)"
+printf '%s\n' kind=route-step ticket=leg=N2 rule=W6 rung=top:high reason=edited chief=HIMMEL-route-chief > "$Q/step.req.pending"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "GRANT step"
+assert_eq "route-step go is asked once" 1 "$(n_lines bypass-ask "$D/kinds")"
+assert_contains "route-step go preserves the asked values in one grant" "STEP-GRANT step ticket=leg=N1 rule=W5 rung=top:medium go=$CODE v=1 ts=" "$(cat "$D/route-grants.log" 2>/dev/null)"
+assert_eq "route-step go does not run either launcher path" no "$([ -e "$D/dry.args" ] || [ -e "$D/launch.args" ] && echo yes || echo no)"
+out=$(HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket --leg N1 --step +1 --authority operator:step --no-lanes)
+assert_eq "the router accepts the daemon grant" top:medium "$(jq -r '.step.to' <<<"$out")"
+route_request leg=N2 top:medium "reuse the request ID"
+wait_for "$Q/daemon.log" "REFUSED route-step grant ID already issued"
+assert_eq "a previously granted ID is set aside before a second ask" yes "$([ -f "$Q/step.req.refused" ] && echo yes || echo no)"
+assert_eq "a previously granted ID leaves one grant line" 1 "$(n_lines 'STEP-GRANT step ' "$D/route-grants.log")"
+assert_eq "a previously granted ID is not asked again" 1 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-recover
+route_request leg=N1 top:medium "recover an issued grant"
+mv "$Q/step.req" "$Q/step.req.pending"
+printf '%s\n' 'STEP-GRANT step ticket=leg=N1 rule=W5 rung=top:medium go=ABC234 v=1 ts=2026-12-01T22:40:29Z host=fixture.local source=bypass-service kind=step-grant' > "$D/route-grants.log"
+start_route
+wait_for "$Q/daemon.log" "RECOVERED step.req"
+assert_eq "restart archives an already issued route-step as done" yes "$([ -f "$Q/step.req.done" ] && echo yes || echo no)"
+assert_eq "restart leaves the issued grant intact" 1 "$(n_lines 'STEP-GRANT step ' "$D/route-grants.log")"
+assert_eq "restart does not ask again for an already issued grant" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+for outcome in no expired restart; do
+    setup_repo "step-$outcome"
+    route_request session=s1 top:medium "review a difficult design"
+    ttl=21600
+    [ "$outcome" != expired ] || ttl=1
+    start_route BYPASSD_TTL="$ttl"
+    CODE=$(route_code)
+    if [ "$outcome" = no ]; then
+        reply "$OPERATOR" "$OPERATOR" "no $CODE"
+    elif [ "$outcome" = restart ]; then
+        kill "$DPID"; wait "$DPID" 2>/dev/null; DPID=""
+        start_route
+        reply "$OPERATOR" "$OPERATOR" "go $CODE"
+        wait_for "$Q/daemon.log" "INTERRUPTED step.req"
+    fi
+    suffix=$outcome
+    [ "$outcome" != restart ] || suffix=failed
+    wait_path "$Q/step.req.$suffix"
+    assert_eq "route-step $outcome is set aside" yes "$([ -f "$Q/step.req.$suffix" ] && echo yes || echo no)"
+    assert_eq "route-step $outcome writes no grant" no "$([ -s "$D/route-grants.log" ] && echo yes || echo no)"
+    stop
+done
+
+setup_repo step-stale
+start_route
+wait_for "$Q/daemon.log" "start pid="
+commit_tiers "change tiers before a route-step request"
+route_request leg=N1 top:medium "review a difficult design"
+wait_for "$Q/daemon.log" "STALE hold"
+assert_eq "a stale daemon holds a route-step request" yes "$([ -f "$Q/step.req" ] && [ -f "$Q/.hold" ] && echo yes || echo no)"
+assert_eq "a stale daemon sends no route-step ask" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-invalid
+start_route
+route_request leg=N1 top:medium ""
+wait_for "$Q/daemon.log" "malformed route-step: reason"
+assert_contains "route-step missing reason is refused" "malformed route-step: reason" "$(cat "$Q/daemon.log")"
+rm -f "$Q/step.req.refused"
+route_request leg=N1 top:other "off the ladder"
+wait_for "$Q/daemon.log" "malformed route-step: rung"
+assert_contains "route-step off the ladder is refused" "malformed route-step: rung" "$(cat "$Q/daemon.log")"
+assert_eq "malformed route-step requests are never asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-fixed-path
+route_request leg=N1 top:medium "use the fixed grant file"
+start HOME="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log"
+CODE=$(route_code)
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "GRANT step"
+assert_eq "the daemon ignores the grant override without the fixture flag" yes "$([ -s "$D/home/.himmel/state/bypass-service/route-grants.log" ] && [ ! -e "$D/override.log" ] && echo yes || echo no)"
+out=$(HOME="$D/home" USERPROFILE="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket --leg N1 --step +1 --authority operator:step --no-lanes)
+assert_eq "the router and daemon use the same fixed grant file" "0 top:medium" "$? $(jq -r '.step.to' <<<"$out")"
+stop
+
+setup_repo step-unreadable-at-lookup
+mkdir "$D/route-grants.log"
+start_route
+route_request leg=N1 top:medium "a grant file read fails"
+wait_for "$Q/daemon.log" "grant file cannot be read: EISDIR"
+assert_contains "lookup refuses and names the grant file error" "REFUSED route-step grant file cannot be read: EISDIR" "$(cat "$Q/daemon.log")"
+assert_eq "an unreadable grant file is never asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-unreadable-at-append
+route_request leg=N1 top:medium "a grant file read fails after the ask"
+start_route
+CODE=$(route_code)
+mkdir "$D/route-grants.log"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "grant file cannot be read: EISDIR"
+assert_contains "append refuses and names the grant file error" "REFUSED after go step (route-step grant file cannot be read: EISDIR" "$(cat "$Q/daemon.log")"
+assert_eq "a read error at append issues no grant" 0 "$(n_lines 'GRANT step' "$Q/daemon.log")"
+stop
+
 echo "bypass-launchd: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

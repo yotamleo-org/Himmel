@@ -80,8 +80,8 @@ if [ "$JSON" = 1 ]; then
 fi
 
 if [ -f "$ledger" ] && [ -s "$ledger" ]; then
-  _rows="$(grep -vc '"kind":"score"' "$ledger" | tr -d ' ')"
-  _since="$(grep -v '"kind":"score"' "$ledger" | grep -m1 -o '"ts":"[0-9-]*' | cut -c7-)"
+  _rows="$(grep -Evc '"kind":"(score|lineage)"' "$ledger" | tr -d ' ')"
+  _since="$(grep -Ev '"kind":"(score|lineage)"' "$ledger" | grep -m1 -o '"ts":"[0-9-]*' | cut -c7-)"
   echo "NOTE: machine-local ledger, not backed up; other stations/clones and any pre-reclone history are NOT included."
   echo "      ledger: $ledger — ${_rows} row(s) since ${_since:-unknown}. Treat keep/drop calls from a short history as provisional."
 else

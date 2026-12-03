@@ -31,7 +31,8 @@ file set, then counts how sessions really use qmd and graphify.
   run --corpus luna --graph-out SCRATCH ...   the luna arms qmd-hybrid, qmd-lex, graphify-ast
           and fused-no-grep (hybrid + AST, no grep) over a bank of {id, q, gold, source}.
           qmd-hybrid, alone or inside fused-no-grep, is paid and refuses without
-          HIMMEL_BILLED_OK=1; qmd-lex needs QMD_URL on a scratch server. A hybrid row whose
+          HIMMEL_BILLED_OK=1; every vec or rerank query to a real server also needs
+          HIMMEL_OPENROUTER_OK=1; qmd-lex needs QMD_URL on a scratch server. A hybrid row whose
           query failed is `degraded` and cannot enter a ruling. --out and --graph-out stay
           outside every checkout.
   vault-report DIR [--token-ceiling 7161]   per source numbers of a luna run, then the
@@ -450,7 +451,19 @@ def qmd_requests(args):
     return {"lex": kinds.count("lex"), "vec": kinds.count("vec"), "rerank": int(bool(args.get("rerank")))}
 
 
+def billed_qmd_ok(args):
+    req = qmd_requests(args)
+    paid = req["vec"] > 0 or req["rerank"] > 0
+    if not paid or os.environ.get("RETRIEVAL_EVAL_QMD_CMD"):
+        return True
+    if os.environ.get("HIMMEL_BILLED_OK") == "1" and os.environ.get("HIMMEL_OPENROUTER_OK") == "1":
+        return True
+    raise Refuse("a qmd vec or rerank query is paid (embedding and rerank): it needs both HIMMEL_BILLED_OK=1 "
+                 "and HIMMEL_OPENROUTER_OK=1 after a sized OK; a lex-only query is free")
+
+
 def qmd_rows_or_failed_result(args, timeout, may_send):
+    billed_qmd_ok(args)
     if may_send and not may_send(qmd_requests(args)):
         return None, ([], "", False, True, "not sent: --max-qmd-requests reached")
     cmd = os.environ.get("RETRIEVAL_EVAL_QMD_CMD")

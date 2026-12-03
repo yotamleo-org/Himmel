@@ -125,9 +125,11 @@ else
     git fetch --quiet origin "$BASE_REF" >/dev/null 2>&1 || true
     git worktree add --quiet --detach "$WT" "$HEAD_SHA" >/dev/null 2>&1 || { echo "shepherd: git worktree add $WT failed" >&2; exit 2; }
     add_line "worktree: created $WT"
+    bash "$REPO_SCRIPTS/lib/seed-worktree-local.sh" "$(cd "$common/.." && pwd)" "$WT" || echo "shepherd: WARN the himmel local keys were not seeded into $WT" >&2
     # shellcheck disable=SC2329 # invoked from the EXIT trap below
     remove_clean_wt() {
-        st=$(git -C "$WT" status --porcelain --ignored 2>&1) || return 0
+        st=$(git -C "$WT" status --porcelain --ignored --untracked-files=all 2>&1) || return 0
+        st=$(printf '%s\n' "$st" | grep -vxF '!! .claude/settings.local.json')
         [ -z "$st" ] && git worktree remove "$WT" >/dev/null 2>&1
     }
     trap remove_clean_wt EXIT

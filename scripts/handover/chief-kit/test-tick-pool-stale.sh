@@ -29,6 +29,7 @@ check() {
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/tick-pool-stale-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
+export HIMMEL_VMLEASE_PROBE="$WORK/no-vmlease-probe"
 M="$WORK/mirror/HIMMEL"; mkdir -p "$M"
 printf 'v1.1.3\tfalse\t\n' > "$WORK/mirror/HIMMEL.versions.tsv"
 mk() {

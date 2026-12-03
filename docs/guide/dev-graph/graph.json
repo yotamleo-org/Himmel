@@ -291,7 +291,7 @@
       "id": "p.design",
       "source": {
         "file": "scripts/lanes/plugin-profiles.json",
-        "line": 291,
+        "line": 310,
         "text": "\"design\": {"
       },
       "lane": "leg",
@@ -2741,7 +2741,7 @@
       "id": "m.s.minerva.again",
       "source": {
         "file": "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md",
-        "line": 270,
+        "line": 291,
         "text": "fix → re-critic until it returns clean, **cap 5 rounds per spec**"
       },
       "from": "s.minerva",
@@ -2839,7 +2839,7 @@
       "id": "m.p.plan.again",
       "source": {
         "file": "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md",
-        "line": 563,
+        "line": 604,
         "text": "fix → re-critic until clean, **cap 5 rounds**"
       },
       "from": "p.plan",
@@ -3577,7 +3577,6 @@
         "tick-usage": "the status check refused a flag the arm line carries: the chief fixes the arm line and re-arms, operational",
         "budget-recovered": "the usage verdict came back to PROCEED and live workers on the manifest were nudged: the chief confirms they resumed, operational",
         "tracker-stale": "tracker housekeeping: operational",
-        "board-stale": "board housekeeping: operational, immediate in zero-batching mode",
         "housekeeping": "due digest of buffered board, status-sweep and informational marker changes: operational",
         "predecessor-open": "succession housekeeping: operational",
         "succession partial": "succession progress report: operational",
@@ -3607,6 +3606,7 @@
         "ready-mismatch": "a READY whose judge or trust-path claim the diff contradicts went ALERT: the chief reads the tick.sh --ready-mismatch rows and re-rules the PR, operational triage",
         "t3-relay": "a T3 thread binding event (an ask thread with a linked PR, a bind given up or refused, a relay owner takeover, a failed thread list) or a READY or resolve bullet on a T3 ask row that nothing acts on: the chief reads it and answers the thread, operational triage",
         "t3-waiting": "an idle T3 work thread that names a ticket and sits outside the fleet manifests, or the third failed read of that list in a row: the chief reads the thread and its siblings, answers it or retires its run, operational triage",
+        "t3-ctx": "an active fleet thread crossed its context limit or the bounded read failed: the chief checks the named thread or investigates the failed read, operational triage",
         "chief-duty": "the chief-duty sweep lists an owed chief action the chief has not been shown: the chief runs the line's printed next command, operational triage",
         "held-priority": "a High, operator-directed or old versioned ticket the dispatcher holds: the chief applies the printed fix line or closes it, operational triage"
       }

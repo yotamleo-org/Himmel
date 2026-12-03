@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "as_of": "2026-12-01",
+  "source": "https://aistudio.google.com/docs/pricing",
+  "note": "Paid tier, Standard and Batch, text input and text output, USD per 1M tokens, copied from the page on as_of (https://ai.google.dev/gemini-api/docs/pricing redirects to it). Only text rates are listed (the launchers send text only); models whose text price changes on a later date or is tiered by prompt size are left out so no listed price is a guess. This is a dated snapshot: refresh it when the provider changes a rate. A model marked effort false takes a thinking budget, not a thinking level, so the launcher refuses an effort for it.",
+  "unit": "usd_per_1m_tokens",
+  "models": {
+    "gemini-4-carbon": { "input": 4, "cached_input": 0.20, "output": 20, "batch_input": 2, "batch_output": 10 },
+    "gemini-4-argon": { "input": 4, "cached_input": 0.20, "output": 20, "batch_input": 2, "batch_output": 10 },
+    "gemini-4-neon": { "input": 3, "cached_input": 0.15, "output": 15, "batch_input": 1.5, "batch_output": 7.5 },
+    "gemini-4-hydrogen": { "input": 1.5, "cached_input": 0.075, "output": 7.5, "batch_input": 0.75, "batch_output": 3.75 },
+    "gemini-3.5-flash-lite": { "input": 0.30, "cached_input": 0.03, "output": 2.5, "batch_input": 0.15, "batch_output": 1.25 },
+    "gemini-3.1-flash-lite": { "input": 0.25, "cached_input": 0.025, "output": 1.5, "batch_input": 0.125, "batch_output": 0.75 },
+    "gemini-3-flash-preview": { "input": 0.50, "cached_input": 0.05, "output": 3, "batch_input": 0.25, "batch_output": 1.5 },
+    "gemini-2.5-flash-lite": { "effort": false, "input": 0.10, "cached_input": 0.01, "output": 0.40, "batch_input": 0.05, "batch_output": 0.20 }
+  }
+}

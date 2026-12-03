@@ -4,6 +4,7 @@
 # exported env between cases — the subshell-scoped export is intentional.
 # shellcheck disable=SC2030,SC2031
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 
 LIB="$(cd "$(dirname "$0")" && pwd)/load-dotenv.sh"
 # shellcheck source=load-dotenv.sh
@@ -560,6 +561,26 @@ rm -f "$TMP/k-config/himmel.conf"
 got=$( cd "$PREPO" && unset JIRA_TEST_PROJECT && HIMMEL_CONFIG_DIR="$TMP/k-config" load_dotenv JIRA_TEST_PROJECT 2>/dev/null; printf '%s|%s' "$(_himmel_key_class JIRA_TEST_PROJECT)" "${JIRA_TEST_PROJECT:-<unset>}" )
 assert_eq "KT JIRA_TEST_PROJECT is a config key and a project.conf line is not loaded" "config|<unset>" "$got"
 rm -f "$PCONF"
+
+GREPO="$TMP/g-repo"
+mkdir -p "$GREPO"
+git -C "$GREPO" init --quiet
+cp "$(dirname "$LIB")/../../.gitignore" "$GREPO/.gitignore"
+gignored() {
+    local grc=0
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$GREPO" -c core.excludesFile=/dev/null check-ignore -q --no-index -- "$1" || grc=$?
+    case "$grc" in
+        0) echo ignored ;;
+        1) echo tracked ;;
+        *) echo "git-error-$grc" ;;
+    esac
+}
+for g in .env .env.before .env.bak .env.bak-renamed-names .env.migrate.1 sub/.env.before; do
+    assert_eq "G $g is git-ignored" "ignored" "$(gignored "$g")"
+done
+for g in .env.example templates/luna-second-brain/.env.example; do
+    assert_eq "G $g stays trackable" "tracked" "$(gignored "$g")"
+done
 
 echo
 if [ "$FAILED" -eq 0 ]; then

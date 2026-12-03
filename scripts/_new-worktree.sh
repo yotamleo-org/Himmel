@@ -119,6 +119,9 @@ run() {
 }
 
 post_create() {
+    bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$PRIMARY_WORKTREE" "$WORKTREE_PATH" >>"$LOG" 2>&1 ||
+        echo "WARN new-worktree: the himmel local keys were not seeded into $WORKTREE_PATH (log: $LOG)" >&2
+
     if [ ! -e "$WORKTREE_PATH/.claude/settings.local.json" ]; then
         mkdir -p "$WORKTREE_PATH/.claude" &&
             printf '{\n  "enabledPlugins": {\n    "atlassian@claude-plugins-official": false\n  }\n}\n' \

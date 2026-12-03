@@ -16,7 +16,7 @@
     "critic": "spec",
     "round": 7,
     "epoch": 0,
-    "return_sha": "593aef41cbfec98dbf46fe2ce15823fb0d37393239fadb94444926922c30e19b",
+    "return_sha": "96a0eda55bbd1e8738836c70ac113d656bca34a6ce13b680940460236670f8d7",
     "verdict_path": "<root>/specs/designs/WIDGET-9711-a.md.critic-spec-r7.md",
     "read_path": "<root>/specs/designs/WIDGET-9711-a.md",
     "read_sha": "ade8d9ff9fba1453cfb62345b0dde5c16c379f1f810e891d7217461f77be52e7",
@@ -36,7 +36,11 @@
       "class": "reopens"
      }
     ],
-    "unrated_ids": []
+    "unrated_ids": [],
+    "named_fixed": [
+     "F3@26f53fbdb2de",
+     "F4@26f53fbdb2de"
+    ]
    },
    "plan": {
     "v": 1,
@@ -46,20 +50,24 @@
     "critic": "plan",
     "round": 6,
     "epoch": 0,
-    "return_sha": "60fbc4287a59ec61c13f227a4688de069e65c10f9834ee37b3890781ec3a0b0a",
+    "return_sha": "f3cc67adeb40137e61c67dfd01cb01a46537eac31b6465136b6b263d0eb3df4f",
     "verdict_path": "<root>/specs/designs/WIDGET-9711-a.md.critic-plan-r6.md",
     "read_path": "<root>/specs/plans/WIDGET-9711-a.md",
     "read_sha": "5294858c0041245af0cdfdf854ffd1adfdcdb0e020f044c8933de64a9d7fdce9",
     "verdict": "PLAN CLEAN",
     "mode": "closure",
     "findings": [],
-    "unrated_ids": []
+    "unrated_ids": [],
+    "named_fixed": [
+     "P1@d9d35db97b87"
+    ]
    }
   },
   "overrideUsed": false,
   "invalid": [],
   "cap": 5,
   "critical_open": [],
+  "changed_since_seal": [],
   "unsealed": [],
   "unread": []
  },

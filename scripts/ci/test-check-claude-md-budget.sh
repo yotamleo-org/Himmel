@@ -108,6 +108,55 @@ else
     fail "subagent policy lost the independent-review exception"
 fi
 
+echo "== Case G3: subagent rule splits fork from fresh child =="
+if grep -q 'fork' <<< "$subagent_rule" && grep -q 'fresh child' <<< "$subagent_rule"; then
+    pass "subagent policy names the fork and the fresh child"
+else
+    fail "subagent policy has no fork-versus-fresh routing"
+fi
+if grep -q 'ROUTE:. line is denied. \[enforced: guard-subagent-model\]' <<< "$subagent_rule" && grep -q 'ESCALATION: <reason>' <<< "$subagent_rule"; then
+    pass "subagent policy names the ROUTE: line check and the ESCALATION: marker"
+else
+    fail "subagent policy does not name the ROUTE: line check and the ESCALATION: marker"
+fi
+tier_rc=0
+grep -q 'TIER:' <<< "$subagent_rule" || tier_rc=$?
+if [ "$tier_rc" -eq 0 ]; then
+    fail "subagent policy still names the retired TIER: marker"
+elif [ "$tier_rc" -eq 1 ]; then
+    pass "subagent policy no longer names the retired TIER: marker"
+else
+    fail "the TIER: marker check could not run (grep exit $tier_rc)"
+fi
+if grep -q 'Every dispatch carries a RETASK block with a fresh nonce' <<< "$subagent_rule"; then
+    pass "subagent policy keeps the RETASK nonce rule on every dispatch"
+else
+    fail "subagent policy lost the RETASK nonce rule"
+fi
+if grep -q 'it inherits nothing' <<< "$subagent_rule"; then
+    fail "subagent policy still says every child inherits nothing"
+else
+    pass "subagent policy no longer says every child inherits nothing"
+fi
+inline_sentence=$'Inline\nimplementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]'
+if [[ "$subagent_rule" == *"$inline_sentence"* ]]; then
+    pass "subagent policy keeps the inline-implementation sentence byte for byte"
+else
+    fail "subagent policy changed the inline-implementation sentence"
+fi
+
+echo "== Case G4: one graphify routing =="
+if grep -q 'this line wins over the section below' "$REPO_ROOT/CLAUDE.md"; then
+    fail "CLAUDE.md still carries the 'this line wins' override"
+else
+    pass "CLAUDE.md carries no 'this line wins' override"
+fi
+if grep -E -q '(graphify|worker-graph\.sh) query "<question>"' "$REPO_ROOT/CLAUDE.md"; then
+    fail "CLAUDE.md still sends a sentence to graph query"
+else
+    pass "CLAUDE.md sends no sentence to graph query"
+fi
+
 echo "== Case H: real claude_install is idempotent over the repo file =="
 py=""
 tool_dir="$(uv tool dir 2>/dev/null | tr -d '\r')"

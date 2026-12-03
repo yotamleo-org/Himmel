@@ -3,14 +3,14 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-INV="$ROOT/scripts/models/wording-sites.json"
+INV="${1:-$ROOT/scripts/models/wording-sites.json}"
 fail=0
 pass=0
 bad() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
 ok() { pass=$((pass + 1)); }
 
 if [ ! -f "$INV" ]; then
-  bad "inventory missing: scripts/models/wording-sites.json"
+  bad "inventory missing: ${INV#"$ROOT"/}"
   printf '%d passed, %d failed\n' "$pass" "$fail"
   exit 1
 fi
@@ -47,6 +47,13 @@ while [ "$i" -lt "$n" ]; do
   claim=$(printf '%s' "$row" | jq -r "$STR .claim | s")
   src=$(printf '%s' "$row" | jq -r "$STR .source | s")
   restates=$(jq -r "$STR"' (.data_sources | map(.id)) as $ids | .sites['"$i"'] | if has("restates") then ((.restates | s) as $r | if $r != "" and ($ids | index($r)) != null then "ok" else "bad" end) else "none" end' "$INV" 2>/dev/null)
+  guide=$(printf '%s' "$row" | jq -r '
+    if has("guide") | not then "has no guide key"
+    elif .guide == null then "ok"
+    elif (.guide | type == "string" and test("^[a-z]+ [0-9]{1,5}([.][0-9]{1,5})?$")) | not then "guide is not null or <family> <major>[.<minor>]"
+    elif (.guide | split(" ")[0]) as $f | (.families | index([$f])) == null then "guide names a family the row does not list"
+    elif (.source | test("prompting"; "i")) | not then "a non-null guide needs a source that mentions prompting"
+    else "ok" end')
   i=$((i + 1))
   if [ -z "$id" ] || [ -z "$file" ] || [ -z "$anchor" ] || [ -z "$claim" ] || [ -z "$src" ]; then
     bad "site #$i: id, file, anchor, claim and source must be non-blank strings"
@@ -59,6 +66,7 @@ while [ "$i" -lt "$n" ]; do
   esac
   if [ "$fams" != "ok" ]; then bad "site $id: families must be a non-empty list of haiku, sonnet, opus, fable, gpt, gemini"; continue; fi
   if [ "$restates" != "ok" ] && [ "$restates" != "none" ]; then bad "site $id: restates, when present, must be the id of a data source"; continue; fi
+  if [ "$guide" != "ok" ]; then bad "site $id: ${guide:-guide cannot be read}"; continue; fi
   if [ ! -f "$ROOT/$file" ]; then bad "site $id: $file is gone"; continue; fi
   if grep -qF -- "$anchor" "$ROOT/$file"; then
     ok
@@ -66,6 +74,23 @@ while [ "$i" -lt "$n" ]; do
     bad "site $id: anchor no longer in $file: $anchor"
   fi
 done
+
+if [ "$#" -eq 0 ]; then
+  # shellcheck source=scripts/lib/himmel-tmp.sh
+  . "$ROOT/scripts/lib/himmel-tmp.sh" || exit 1
+  tmp=$(himmel_tmp_mkdir wording-sites-test) || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  rejects() {
+    local out
+    if ! jq "$2" "$INV" > "$tmp/inv.json"; then bad "$1: the fixture was not written"; return; fi
+    if out=$(bash "$0" "$tmp/inv.json" 2>&1); then bad "$1: the suite passed"; return; fi
+    case "$out" in *"$3"*) ok ;; *) bad "$1: [$3] not in the output" ;; esac
+  }
+  rejects "a site with no guide key fails" '.sites = [.sites[] | select(.id == "floor-opus5-literal") | del(.guide)]' "site floor-opus5-literal: has no guide key"
+  rejects "a guide of a family the row does not list fails" '.sites = [.sites[] | select(.id == "floor-opus5-literal") | .guide = "fable 5.2"]' "site floor-opus5-literal: guide names a family"
+  rejects "a malformed guide version fails" '.sites = [.sites[] | select(.id == "floor-opus5-literal") | .guide = "opus 5.x"]' "site floor-opus5-literal: guide is not null"
+  rejects "a non-null guide's source mentions prompting" '.sites = [.sites[] | select(.id == "floor-opus5-literal") | .source = "Anthropic Opus 5 model page"]' "site floor-opus5-literal: a non-null guide needs"
+fi
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

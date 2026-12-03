@@ -629,6 +629,9 @@ def record(opt):
                     meta[field] = '\n'.join(values)
         bounded_observations(meta)
         if not opt.dry_run:
+            if meta['recommendation'] != 'CLOSE':
+                print('PROOF-NOT-RECORDED ' + key + ' recommendation=' + meta['recommendation'])
+                continue
             action = owe(['add', '--bucket', opt.bucket, '--chief', 'chief', '--kind', 'proof',
                           '--key', key, '--text', 'Validate proof ' + key + ': recommendation=' + meta['recommendation'] + '; pending chief validation/reconciliation',
                           '--identity', identity, '--metadata-stdin'], metadata=json.dumps(meta))

@@ -57,7 +57,7 @@
         "doctor:C41-mcp-argv-key", "doctor:C43-rtk-hook", "doctor:C57-dotenv-allowlists", "doctor:C58-mcp-sdk-v1", "doctor:C82-mcp-sources", "doctor:C102-lane-grants",
         "doctor:C65-git-hooks", "doctor:C65-branch-protection", "doctor:C65-gate-deps",
         "doctor:C74-himmel-conf", "doctor:C74-env-keys", "doctor:C74-policy", "doctor:C74-config-keys",
-        "doctor:C75-keyring", "doctor:C75-secrets", "doctor:C75-config-keys", "doctor:C95-barrier-off", "doctor:C96-jira-test-project", "doctor:C97-codex-mcp-literal-key", "doctor:C101-guard-refusals"
+        "doctor:C75-keyring", "doctor:C75-secrets", "doctor:C75-config-keys", "doctor:C95-barrier-off", "doctor:C96-jira-test-project", "doctor:C97-codex-mcp-literal-key", "doctor:C101-guard-refusals", "doctor:C122-user-scope"
       ]
     },
     {
@@ -73,7 +73,7 @@
         "plugin:codex@openai-codex", "doctor:C12-codex", "doctor:C21-hermes-profile",
         "doctor:C31-tokensave-dropped", "doctor:C59-codex-bank-cache",
         "doctor:C60-hermes-origin", "doctor:C61-codex-cli", "doctor:C63-claude-cli",
-        "doctor:C66-hermes-cron-hooks", "doctor:C67-hermes-fail-open", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C121-reviewer-effort"
+        "doctor:C66-hermes-cron-hooks", "doctor:C67-hermes-fail-open", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
       ]
     },
     {
@@ -112,7 +112,7 @@
       "rows": [
         "observability-stack", "observability-grafana", "doctor:C19-observability", "probe-disagree:C19-observability",
         "doctor:run", "doctor:C16-status", "probe-disagree:C16-status",
-        "doctor:C25-orphans", "doctor:C35-vm-ar", "doctor:C53-vm-mode", "doctor:C36-stray-tmp-git", "doctor:C47-runaway-procs",
+        "doctor:C25-orphans", "doctor:C35-vm-ar", "doctor:C124-vm-orphan", "doctor:C53-vm-mode", "doctor:C36-stray-tmp-git", "doctor:C47-runaway-procs",
         "doctor:C48-tmp-usage", "doctor:C54-hook-copy-reaper", "doctor:C64-vm-runner", "doctor:C68-konsole-dbus"
       ]
     },

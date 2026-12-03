@@ -90,6 +90,7 @@ set -uo pipefail
 export LC_COLLATE=C
 [ -z "${LC_ALL+x}" ] || export LC_ALL=C
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "auto-approve-safe-bash.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 is_safe_bin() {
     case "$1" in
         cat|tac|head|tail|nl|fold|column|less|more|most) return 0 ;;

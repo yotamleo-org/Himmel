@@ -129,17 +129,23 @@ _ga_check_resume() {
 }
 
 _ga_check_ceilings() {
-    local root="$1" mirror="${GAP_AUDIT_MIRROR:-}" out
+    local root="$1" mirror="${GAP_AUDIT_MIRROR:-}" out lk_rc=0
     local id file anchor ticket done_rows="" gone_rows="" stale_rows=""
     if [ -z "$mirror" ]; then
         . "$GAP_AUDIT_ROOT_DEFAULT/scripts/lib/jira-project.sh" && mirror="$(jira_mirror_dir)" || mirror=""
     fi
     [ -f "$root/scripts/ledger/ceiling-lookup.sh" ] || return 0
-    out="$(cd "$root" && bash "$root/scripts/ledger/ceiling-lookup.sh" --ids --all 2>/dev/null)" || { _ga_skip "ceilings (lookup failed)"; return 0; }
+    out="$(cd "$root" && bash "$root/scripts/ledger/ceiling-lookup.sh" --ids --all 2>/dev/null)" || lk_rc=$?
+    if [ "$lk_rc" -ne 0 ]; then
+        case "$out" in
+            "CEILINGS: not read ("*) ;;
+            *) _ga_skip "ceilings (lookup failed)"; return 0 ;;
+        esac
+    fi
     case "$out" in
-        "CEILINGS: "*" open rows "*) ;;
         "CEILINGS: none open "*|"CEILINGS: not read (no ledger for "*) return 0 ;;
         "CEILINGS: not read ("*) out="${out#CEILINGS: not read (}"; _ga_skip "ceilings (${out%)})"; return 0 ;;
+        "CEILINGS: "*" open rows "*) ;;
         *) _ga_skip "ceilings (unreadable output)"; return 0 ;;
     esac
     while IFS="$(printf '\t')" read -r id file anchor ticket; do

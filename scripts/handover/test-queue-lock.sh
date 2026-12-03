@@ -3350,6 +3350,49 @@ else
     fail "T6038f: normal release (rc=$rc out=$out)"
 fi
 
+SL_ROOT="$TMPDIR_ROOT/slugs-root"
+mkdir -p "$SL_ROOT/u/himmel" "$SL_ROOT/u/nest ed/deep"
+SL_D1="$SL_ROOT/u/himmel/ACME-1-x-2026-01-01.md"
+SL_D2="$SL_ROOT/u/nest ed/deep/we ird.name.md"
+SL_D3="$SL_ROOT/u/himmel/ACME-1-x-2026-01-01.fleet.json"
+: > "$SL_D1"; : > "$SL_D2"; : > "$SL_D3"
+SL_OUT="$(HANDOVER_DIR="$SL_ROOT" bash "$LIB" slugs "$SL_ROOT" "$SL_D1" "$SL_D2" "$SL_D3" 2>&1)"; SL_RC=$?
+HANDOVER_DIR="$SL_ROOT" bash "$LIB" acquire "$SL_D1" >/dev/null 2>&1
+SL_LOCKS_AFTER_ONE=""
+for _d in "$SL_ROOT/.locks/queue"/*.lock; do [ -d "$_d" ] && { SL_LOCKS_AFTER_ONE="$(basename "$_d" .lock)"; break; }; done
+if [ "$SL_RC" -eq 0 ] && [ "$(printf '%s\n' "$SL_OUT" | sed -n 1p | cut -f1)" = "$SL_LOCKS_AFTER_ONE" ] && [ -n "$SL_LOCKS_AFTER_ONE" ]; then
+    pass "S1.1b: slugs prints the slug acquire uses for the same doc"
+else
+    fail "S1.1b: slugs vs acquire (rc=$SL_RC out='$SL_OUT' lockdir='$SL_LOCKS_AFTER_ONE')"
+fi
+HANDOVER_DIR="$SL_ROOT" bash "$LIB" acquire "$SL_D2" >/dev/null 2>&1
+SL_DIRS=""
+for _d in "$SL_ROOT/.locks/queue"/*.lock; do [ -d "$_d" ] && SL_DIRS="$SL_DIRS$(basename "$_d" .lock) "; done
+SL_SLUGS="$(printf '%s\n' "$SL_OUT" | sed -n '1,2p' | cut -f1 | sort | tr '\n' ' ')"
+if [ -n "$SL_DIRS" ] && [ "$SL_DIRS" = "$SL_SLUGS" ]; then
+    pass "S1.1b: slugs of a nested, spaced and dotted path match their lock dirs"
+else
+    fail "S1.1b: slugs vs lock dirs (dirs='$SL_DIRS' slugs='$SL_SLUGS')"
+fi
+if [ "$(printf '%s\n' "$SL_OUT" | sed -n 2p | cut -f2)" = "$SL_D2" ] && [ "$(printf '%s\n' "$SL_OUT" | wc -l | tr -d ' ')" = 3 ]; then
+    pass "S1.1b: slugs prints <slug><TAB><path>, one line per path"
+else
+    fail "S1.1b: slugs line shape (out='$SL_OUT')"
+fi
+SL_EMPTY="$TMPDIR_ROOT/slugs-empty"; mkdir -p "$SL_EMPTY"
+HANDOVER_DIR="$SL_EMPTY" bash "$LIB" slugs "$SL_EMPTY" "$SL_EMPTY/a.md" >/dev/null 2>&1; SL_RC3=$?
+if [ "$SL_RC3" -eq 0 ] && [ ! -e "$SL_EMPTY/.locks" ]; then
+    pass "S1.1b: slugs writes nothing under .locks"
+else
+    fail "S1.1b: slugs created .locks"
+fi
+HANDOVER_DIR="$SL_EMPTY" bash "$LIB" slugs >/dev/null 2>&1; SL_RC2=$?
+if [ "$SL_RC2" -eq 1 ]; then
+    pass "S1.1b: slugs with no root is a usage error (rc 1)"
+else
+    fail "S1.1b: slugs usage rc (got $SL_RC2)"
+fi
+
 echo "---"
 echo "PASSED=$PASSED FAILED=$FAILED"
 [ "$FAILED" = 0 ]

@@ -1919,6 +1919,31 @@ else
 fi
 chmod 600 "$AR_CACHE_LOCKED/.env"
 
+ar_walkup() {
+    local target="$1"; shift
+    # shellcheck disable=SC2086 # CLEAN_ENV is an intentional word-split flag list
+    CL_OUT=$(env $CLEAN_ENV "$@" "$BASH_BIN" "$FENCE" --classify-walkup "$target" 2>"$WS/ar-cl.err"); CL_RC=$?
+}
+rm -f "$LEDGER"
+W1="$AR/w1"; mkdir -p "$W1/a/.obsidian" "$W1/b/.obsidian"
+ar_classify "$W1" "GRAPHIFY_HIMMEL_ROOT=$W1"; ar_row "S3 W1 control: --classify names a himmel root holding .obsidian folders luna-personal" luna-personal 0
+ar_walkup "$W1" "GRAPHIFY_HIMMEL_ROOT=$W1"; ar_row "S3 W1 --classify-walkup names the same himmel root himmel-code" himmel-code 0
+W2="$AR/w2"; mkdir -p "$W2/.obsidian" "$W2/sub/deep"
+ar_walkup "$W2/sub/deep" -u LUNA_VAULT_PATH; ar_row "S3 W2 --classify-walkup names a folder below .obsidian luna-personal with no vault root configured" luna-personal 0
+ar_walkup "$SALUS/notes"; ar_row "S3 W3 --classify-walkup names a folder below a .salus marker salus" salus 0
+W4="$AR/w4"; mkdir -p "$W4/copy"; printf 'salus\n' > "$W4/.graphify-corpus"
+ar_walkup "$W4/copy"; ar_row "S3 W4 --classify-walkup prints exactly salus for a declared-salus copy, no @declared suffix" salus 0
+W5="$AR/w5"; mkdir -p "$W5/copy"; printf 'nonsense\n' > "$W5/.graphify-corpus"
+ar_walkup "$W5/copy"; ar_row "S3 W5 --classify-walkup prints unreadable for a bad corpus marker" unreadable 0
+ar_walkup "$AREPO_UNLISTED" "CLAUDE_GLM_CONFIG_DIR=$PHI_BADROOTS"; ar_row "S3 W6 --classify-walkup prints unreadable for an unreadable PHI root list" unreadable 0
+ar_walkup "$AREPO_UNLISTED"; ar_row "S3 W7 --classify-walkup prints nothing for a folder of no known class" "" 0
+ar_walkup "relative/dir"; if [ "$CL_RC" -eq 2 ]; then pass "S3 W8 --classify-walkup denies a relative operand"; else fail "S3 W8 relative operand: rc=$CL_RC out='$CL_OUT'"; fi
+ar_walkup ""; if [ "$CL_RC" -eq 2 ]; then pass "S3 W8 --classify-walkup denies an empty operand"; else fail "S3 W8 empty operand: rc=$CL_RC out='$CL_OUT'"; fi
+# shellcheck disable=SC2086 # CLEAN_ENV is an intentional word-split flag list
+env $CLEAN_ENV "$BASH_BIN" "$FENCE" --classify-walkup >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 2 ]; then pass "S3 W8 --classify-walkup denies a missing operand"; else fail "S3 W8 missing operand: rc=$rc"; fi
+if [ ! -e "$LEDGER" ]; then pass "S3 W9 --classify-walkup writes no ledger"; else fail "S3 W9 ledger written by --classify-walkup: $(cat "$LEDGER")"; fi
+
 if [ "$failures" -eq 0 ]; then
     echo "OK: all cases passed"
     exit 0

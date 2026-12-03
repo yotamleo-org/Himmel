@@ -50,7 +50,13 @@
 #      go_noop_carry accepts) rules at a head Y, X a strict ancestor of Y and Y the current head or
 #      an ancestor of it; any git answer but yes leaves it standing. The refusal names the newest
 #      standing NO-GO's qid and head.
-#      Anything else needs no verdict (an ordinary GO)
+#      Anything else needs no verdict (an ordinary GO).
+#      Before those paths split, a --dry-run included, a judge dispatched for this head with no
+#      verdict yet refuses: an open judge-pending marker (go-gate.sh's go_judge_pending, written by
+#      gen-judge-brief.py --dispatch-json, answered only by that qid's verdict at this head written
+#      at or after the dispatch) gives `judge-pending:`, with a stale suffix once the marker is
+#      GO_JUDGE_PENDING_STALE_SECS old; time never clears it. The GO act reads the markers again
+#      under the exact-head lock, before it writes anything
 #   6. cr-disposition.sh check is clean
 #   7. the chain plan: with --graph that lists the PR, chain-plan-core.sh --go-check <pr> must print
 #      GO-CHECK OK; no --graph records `no-graph` and a graph without the PR records `not-in-plan`,
@@ -83,7 +89,7 @@
 #   GO-WRITTEN <pr> <head> qid=<q> bus-failed: <why>  exit 11 (the GO file stands; the bus send
 #   SENDMESSAGE to=<session> :: <message>                      failed or had no live session or
 #                                                              token: the chief sends the message)
-#   ESCALATE auto-go <check#> <reason>                exit 10 (check 9 = the GO act refused)
+#   ESCALATE auto-go <check#> <reason>                exit 10 (check 9 = the GO act refused, or a carried GO's no-op evidence cannot be staged on a disk scratch root)
 # <q> is the judge qid the GO rests on, `none` for an ordinary GO.
 # Exit: 0 would-go or sent; 1 a shared library cannot be loaded (git-clean.sh, go-gate.sh,
 # handover-path.sh, go-deliver.sh) or the git environment cannot be scrubbed, the audit trail
@@ -141,14 +147,15 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 GH_BIN="${GH_CMD:-$GH_READ_BIN}"
 
-unset -f chief_worker go_resolve_root go_verdict_scope go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry 2>/dev/null || true
+unset -f chief_worker go_resolve_root go_verdict_scope go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_judge_pending 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1 \
         || ! declare -F go_resolve_root >/dev/null 2>&1 || ! declare -F go_verdict_scope >/dev/null 2>&1 \
         || ! declare -F go_trust_verdict >/dev/null 2>&1 || ! declare -F go_verdict_line >/dev/null 2>&1 \
         || ! declare -F go_pr_qids >/dev/null 2>&1 || ! declare -F go_noop_chain >/dev/null 2>&1 \
-        || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1; then
+        || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1 \
+        || ! declare -F go_judge_pending >/dev/null 2>&1; then
     echo "auto-go: cannot load scripts/lib/go-gate.sh - refusing (the chief-worker check must fail closed)" >&2
     exit 1
 fi
@@ -420,6 +427,17 @@ fi
 VERDICTS="$ROOT/$SCOPE/verdicts"
 LAST_DC=""
 QIDS=$(go_pr_qids "$VERDICTS" "$PR" "$SHA") || fail 5 "$QIDS"
+pending_check() {
+    local p prc=0 pq pat page stale=""
+    p=$(go_judge_pending "$ROOT/$SCOPE" "$PR" "$SHA" "$(date +%s)") || prc=$?
+    [ "$prc" -eq 0 ] || fail 5 "cannot read the judge-pending markers: $p"
+    [ -n "$p" ] || return 0
+    read -r pq pat page _ <<< "$(printf '%s\n' "$p" | sort -k3,3nr | head -n 1)"
+    [ "$1" != second ] || fail 5 "judge-pending: judge $pq was marked for head ${SHA:0:8} after check 5; no GO written"
+    [ "$page" -lt "$GO_JUDGE_PENDING_STALE_SECS" ] || stale="; stale past 60 min, see the duty sweep"
+    fail 5 "judge-pending: judge $pq was dispatched for head ${SHA:0:8} at $pat and has no verdict yet$stale"
+}
+pending_check first
 real_go() {
     local rf rl rrc
     for rf in "$VERDICTS/$1"/*.md; do
@@ -615,12 +633,20 @@ if [ -e "$ROOT/.locks/go/$PR.$SHA" ]; then
     fi
     fail 9 "GO already exists at $ROOT/.locks/go/$PR.$SHA; reconcile its worker delivery receipt before any resend"
 fi
+pending_check second
 first_line() { printf '%s\n' "$1" | awk 'NF { print; exit }'; }
 if [ -n "$CARRY_FROM" ]; then
-    SCRATCH="/tmp/claude-$(id -u)"
+    SCRATCH=""
+    if [ -r "$HERE/../../lib/himmel-tmp.sh" ]; then
+        # shellcheck source=../../lib/himmel-tmp.sh
+        # shellcheck disable=SC1091
+        . "$HERE/../../lib/himmel-tmp.sh"
+        SCRATCH=$(himmel_judge_scratch_root) || SCRATCH=""
+    fi
     EVD=""
-    { [ -d "$SCRATCH" ] || mkdir -m 700 "$SCRATCH" 2>/dev/null; } && EVD=$(mktemp -d "$SCRATCH/auto-go.XXXXXX") # prim-ok: write-verdict.sh takes evidence only from /tmp/claude-<uid>
-    [ -n "$EVD" ] || fail 9 "cannot stage the no-op evidence under $SCRATCH"
+    { [ -z "$SCRATCH" ] || [ -d "$SCRATCH" ] || { (umask 077; mkdir -p "${SCRATCH%/*}") && { { mkdir -m 700 "$SCRATCH" && chmod g-s "$SCRATCH"; } || [ -d "$SCRATCH" ]; }; } 2>/dev/null; } &&
+        { [ -z "$SCRATCH" ] || EVD=$(mktemp -d "$SCRATCH/auto-go.XXXXXX"); } # prim-ok: write-verdict.sh takes evidence only from the judge scratch root
+    [ -n "$EVD" ] || fail 9 "cannot stage the no-op evidence: the judge scratch root ${SCRATCH:-is unavailable} was refused or unwritable (scripts/lib/himmel-tmp.sh refuses a RAM-backed or unreadable-type root and a HIMMEL_TMP_ROOT that is not an absolute disk path); set HIMMEL_TMP_ROOT to a disk directory and run auto-go again"
     printf 'auto-go: delta-class.sh classifies %s..%s as none, so the GO of %s on %s carries to this head.\n' "$CARRY_FROM" "$SHA" "$GO_QID" "$CARRY_FROM" > "$EVD/evidence.md" \
         || { rm -rf "$EVD"; fail 9 "cannot write the no-op evidence"; }
     WV_RC=0

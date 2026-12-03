@@ -199,7 +199,7 @@ if [ -z "$OUT_FILE" ]; then
     if root=$(handover_root_ensure); then
         OUT_FILE="$root/morning-report-$today.md"
     else
-        [ "$himmel_checkout" -eq 1 ] && refuse_no_root "HANDOVER_DIR='${HANDOVER_DIR:-}' is not a usable handover root"
+        [ "$himmel_checkout" -eq 1 ] && refuse_no_root "HANDOVER_DIR is not a usable handover root"
         echo "WARNING: handover_root_ensure failed — falling back to $repo_root/handovers/" >&2
         OUT_FILE="$repo_root/handovers/morning-report-$today.md"
     fi

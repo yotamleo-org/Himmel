@@ -306,18 +306,28 @@ export function vendoredRoot(filePath, repoRoot = resolve(process.cwd())) {
   }
 }
 
-export function lintDescriptions(files, maxDesc) {
-  return files
-    .map((file) => ({ file, length: readSkillFrontmatter(readFileSync(file, 'utf8')).description.length }))
-    .filter((entry) => {
-      if (entry.length <= maxDesc) return false;
-      const root = vendoredRoot(entry.file);
-      if (root) {
-        process.stderr.write(`skill-cost: skipping ${entry.file}: vendored per ${join(root, 'VENDORED.md')}\n`);
-        return false;
-      }
-      return true;
-    });
+export const WHEN_TAG = /(^|[.;:!?)—–]\s+)Use (when|for|to|before|after|if|on|whenever)( [^ .;:!?]+){2}/;
+
+const isCodexMirror = (file) => resolve(file).split(sep).join('/').includes('/.agents/skills/');
+const isCommandFile = (file) => basename(dirname(resolve(file))) === 'commands';
+
+export function lintDescriptions(files, { manualMax, modelMax = 250 }) {
+  const offenders = [];
+  for (const file of files) {
+    const fm = readSkillFrontmatter(readFileSync(file, 'utf8'));
+    const flat = fm.disableModelInvocation || isCodexMirror(file) || isCommandFile(file);
+    const cap = flat ? manualMax : modelMax;
+    const length = fm.description.length;
+    const untagged = !flat && !WHEN_TAG.test(fm.description);
+    if (length <= cap && !untagged) continue;
+    const root = vendoredRoot(file);
+    if (root) {
+      process.stderr.write(`skill-cost: skipping ${file}: vendored per ${join(root, 'VENDORED.md')}\n`);
+      continue;
+    }
+    offenders.push({ file, length, cap, overCap: length > cap, untagged });
+  }
+  return offenders;
 }
 
 const BARE_POSITIONAL_RE = /\$[0-9]+(?!\w)/;
@@ -451,6 +461,7 @@ function parseCliArgs(argv) {
   const files = [];
   let mode = 'table';
   let maxDesc;
+  let modelMaxDesc = 250;
   let checkPositionalArgs = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -471,6 +482,12 @@ function parseCliArgs(argv) {
       if (!Number.isInteger(maxDesc) || maxDesc <= 0) throw new Error('--max-desc requires a positive integer');
       continue;
     }
+    if (arg === '--model-max-desc') {
+      if (argv[i + 1] === undefined) throw new Error('--model-max-desc requires a value');
+      modelMaxDesc = Number(argv[++i]);
+      if (!Number.isInteger(modelMaxDesc) || modelMaxDesc <= 0) throw new Error('--model-max-desc requires a positive integer');
+      continue;
+    }
     if (arg === '--check-positional-args') {
       checkPositionalArgs = true;
       continue;
@@ -482,17 +499,18 @@ function parseCliArgs(argv) {
   if (maxDesc !== undefined && mode !== 'table') throw new Error(`--max-desc cannot be combined with --${mode}`);
   if (checkPositionalArgs && mode !== 'table') throw new Error(`--check-positional-args cannot be combined with --${mode}`);
   if (checkPositionalArgs && maxDesc !== undefined) throw new Error('--check-positional-args cannot be combined with --max-desc');
-  return { mode, options, maxDesc, checkPositionalArgs, files };
+  return { mode, options, maxDesc, modelMaxDesc, checkPositionalArgs, files };
 }
 
 function runCli(argv) {
-  const { mode, options, maxDesc, checkPositionalArgs, files } = parseCliArgs(argv);
+  const { mode, options, maxDesc, modelMaxDesc, checkPositionalArgs, files } = parseCliArgs(argv);
   if (maxDesc !== undefined) {
     if (files.length === 0) throw new Error('--max-desc requires at least one file path');
-    const offenders = lintDescriptions(files, maxDesc);
+    const offenders = lintDescriptions(files, { manualMax: maxDesc, modelMax: modelMaxDesc });
     if (offenders.length === 0) return;
-    for (const { file, length } of offenders) {
-      process.stderr.write(`skill-cost: ${file}: description is ${length} chars (cap ${maxDesc})\n`);
+    for (const { file, length, cap, overCap, untagged } of offenders) {
+      if (overCap) process.stderr.write(`skill-cost: ${file}: description is ${length} chars (cap ${cap})\n`);
+      if (untagged) process.stderr.write(`skill-cost: ${file}: no when clause: add a sentence starting "Use when", "Use for" or "Use to"\n`);
     }
     process.exit(1);
   }

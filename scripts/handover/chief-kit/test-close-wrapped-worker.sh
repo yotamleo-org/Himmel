@@ -245,6 +245,7 @@ run() {
         CLOSE_WRAPPED_WORKER_PROJECTS_DIR="${CWL_PROJECTS_DIR-$W/no-such-projects-dir}" \
         LIVE_SUBAGENTS_BIN="${CWL_LIVE_SUBAGENTS_BIN:-$LSA_STUB}" \
         CLOSE_SWEEP_BIN="${CWL_SWEEP_BIN-$SWEEP_STUB}" CLOSE_SWEEP_STATE_DIR="${CWL_SWEEP_STATE-$SWEEP_STATE}" \
+        HIMMEL_INSTALLED_PLUGINS_JSON="${CWL_IPJSON-$W/no-such-installed_plugins.json}" \
         bash "${CWL_SCRIPT:-$SCRIPT}" "$@"
 }
 reset_calls() { : > "$CALLS"; : > "$CALLS.reap"; : > "$CALLS.sweep"; : > "$CALLS.lsa"; : > "$CALLS.wt"; rm -rf "$SWEEP_STATE"; }
@@ -252,11 +253,25 @@ sweep_now() {
     CALLS_LOG="$CALLS" PATH="$W/bin:$PATH" CLAUDE_SESSIONS_PROC="$W/proc" \
         HANDOVER_DIR="${CWL_HANDOVER_DIR-$W/handover-root}" CLOSE_SWEEP_STATE_DIR="$SWEEP_STATE" CLOSE_SWEEP_PID_WAIT=0 \
         CLEAN_SH_BIN="$CLEAN_STUB" TMP_REAP_BIN="${CWL_REAP_BIN:-$REAP_STUB}" WORKTREE_SH_BIN="$WTSH_STUB" \
+        HIMMEL_INSTALLED_PLUGINS_JSON="${CWL_IPJSON-$W/no-such-installed_plugins.json}" \
         END_SESSION_WIKI_BIN="${CWL_ESW_BIN:-/bin/true}" CLOSE_SWEEP_PRUNE_WAIT=0 \
         CWL_CLEAN_MODE="${CWL_CLEAN_MODE:-ok}" \
         bash "$HERE/close-sweep.sh" --drain > "$W/sweep.out" 2>&1
 }
 prune_calls() { grep -c -F -e "clean.sh --only $1 --only-allow-unmerged --pr-cache " "$CALLS"; }
+IPJ="$W/installed_plugins.json"
+mkipj() {
+    cat > "$IPJ" <<EOF
+{"version":2,"plugins":{
+ "a@himmel":[{"scope":"user","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"local","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT/.claude/worktrees/other","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT","installPath":"/c/a"}],
+ "b@himmel":[{"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/b"}]}}
+EOF
+}
+ipj_demo() { jq '[.plugins[][] | select((.projectPath // "") | endswith("/worktrees/demo"))] | length' "$IPJ"; }
 unset CWL_PR_STATE CWL_CLEAN_MODE CWL_PR_VIEW_FAIL CWL_KILL_FAIL CWL_SUBTREE_MODE
 
 reset_calls
@@ -664,13 +679,19 @@ check "clean-success: rc 0" "$rc" "0"
 calls="$(cat "$CALLS")"
 exact_count "clean-success: kill called exactly once with the matched pid" "$calls" "kill -TERM 210" "1"
 check "clean-success: exactly 2 calls logged (subtree check + kill: the close prunes nothing itself)" "$(wc -l < "$CALLS" | tr -d ' ')" "2"
-sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+mkipj
+CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
 check "clean-success: the sweep calls clean.sh exactly once with --only-allow-unmerged --pr-cache" "$(prune_calls "$WT/.claude/worktrees/demo")" "1"
+check "plugin entries: the pruned worktree's project and local entries are gone, every plugin, and only the user entry with that path stays" "$(ipj_demo)/$(jq -r '[.plugins[][] | select((.projectPath // "") | endswith("/worktrees/demo")) | .scope] | join(",")' "$IPJ")" "1/user"
+check "plugin entries: another worktree's entry and the primary checkout's entry stay" "$(jq -r '[.plugins["a@himmel"][] | select(.scope == "project") | .projectPath] | join(",")' "$IPJ")" "$WT/.claude/worktrees/other,$WT"
+check "plugin entries: a plugin left with no entry stays as an empty list" "$(jq -c '.plugins["b@himmel"]' "$IPJ")" "[]"
 
 reset_calls
 rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
-CWL_CLEAN_MODE="in-use" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+mkipj
+CWL_CLEAN_MODE="in-use" CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
 check "clean-in-use: kept in done/ (non-fatal)" "$(rec_where)/$(rec_field prune)" "done/kept"
+check "plugin entries: a worktree the sweep keeps keeps its entries" "$(ipj_demo)" "4"
 check "clean-in-use: retried a bounded 3 times after the first pass (4 calls)" "$(prune_calls "$WT/.claude/worktrees/demo")" "4"
 
 reset_calls
@@ -678,6 +699,7 @@ rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
 CWL_CLEAN_MODE="in-use-once" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
 check "clean-in-use-once: pruned on the second call, no more retries" "$(prune_calls "$WT/.claude/worktrees/demo")" "2"
 check "clean-in-use-once: the record says pruned" "$(rec_field prune)" "pruned"
+check "plugin entries: a sweep whose registry file is absent creates none" "$([ -e "$W/no-such-installed_plugins.json" ] && echo yes || echo no)" "no"
 
 mkdoc "- 10:00 WRAPPED - done" "worktree: \`$WT/.claude/worktrees/demo\`"
 reset_calls
@@ -772,6 +794,25 @@ mkdoc "- 10:00 WRAPPED - done" "worktree: \`$W/gone-repo/.claude/worktrees/x\`"
 reset_calls
 rc=0; out=$(cd "$HERE" && run "$DOC" 2>&1) || rc=$?
 check "record repo: a worktree whose repo is gone gives an empty repo, never the cwd" "$(rec_field repo)" ""
+mkdoc "- 10:00 WRAPPED - done" "worktree: \`$RR/.claude/worktrees/gone-wt\`"
+printf '{"version":2,"plugins":{"a@himmel":[{"scope":"user","installPath":"/c/a"},{"scope":"project","projectPath":"%s","installPath":"/c/a"}]}}\n' "$RR/.claude/worktrees/gone-wt" > "$IPJ"
+reset_calls
+rc=0; out=$(cd "$HERE" && CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
+CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+check "plugin entries: a worktree already gone is recorded gone and its entry is dropped" "$(rec_field prune)/$(jq '.plugins["a@himmel"] | length' "$IPJ")" "gone/1"
+LR="$W/locked-repo"; mkdir -p "$LR/.claude/worktrees" || exit 2
+mkdoc "- 10:00 WRAPPED - done" "worktree: \`$LR/.claude/worktrees/hidden\`"
+printf '{"version":2,"plugins":{"a@himmel":[{"scope":"user","installPath":"/c/a"},{"scope":"project","projectPath":"%s","installPath":"/c/a"}]}}\n' "$LR/.claude/worktrees/hidden" > "$IPJ"
+chmod 000 "$LR/.claude/worktrees"
+if [ -x "$LR/.claude/worktrees" ]; then
+    echo "SKIP - plugin entries: this user can search a mode-000 folder, so the unreadable-parent case cannot be built"
+else
+    reset_calls
+    rc=0; out=$(cd "$HERE" && CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
+    CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+    check "plugin entries: a worktree behind a folder the sweep cannot search keeps its entry" "$(jq '.plugins["a@himmel"] | length' "$IPJ")" "2"
+fi
+chmod 700 "$LR/.claude/worktrees"
 
 MS_SID=4670c3a0-0000-4000-8000-0000000000c2
 MS_PROJ="$W/ms-projects"; mkdir -p "$MS_PROJ/-p"
@@ -1523,6 +1564,34 @@ reset_calls
 rc=0; out=$(lsa_run "$DOC" 2>&1) || rc=$?
 check "subagents: worker child finished -> rc 0" "$rc" "0"
 exact_count "subagents: worker child finished -> TERM sent" "$(cat "$CALLS")" "kill -TERM 240" "1"
+
+UNPROBED_BUCKET="$W/unprobed"
+UNPROBED_FLEET="$UNPROBED_BUCKET/chief.fleet.json"
+mkdir -p "$UNPROBED_BUCKET"
+jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$UNPROBED_FLEET"
+for unprobed in 2.1.333 2.1.999; do
+    printf '{"type":"assistant","timestamp":"2000-01-01T00:05:02.658Z","version":"%s","message":{"content":[{"type":"tool_use","id":"toolu_SYN001","name":"Agent","input":{"run_in_background":"true"}}]}}\n' "$unprobed" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
+    printf '{"agentType":"brief-drafter","isBuiltIn":false,"description":"<text>","toolUseId":"toolu_SYN001","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"sonnet","pickedEffortModel":"claude-opus-5-5","finished":true}\n' > "$LSA_SUB/agent-agentSYN001.meta.json"
+    printf '{"type":"user","isSidechain":true,"agentId":"agentSYN001","timestamp":"2000-01-01T00:06:53.431Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_SYN004","content":[{"type":"text","text":"<text>"}]}]},"toolUseResult":{"success":true,"message":"<text>"}}\n' > "$LSA_SUB/agent-agentSYN001.jsonl"
+    cat >> "$LSA_PROJ/-fake/$LSA_SID.jsonl" <<'EOF'
+{"type":"queue-operation","operation":"enqueue","timestamp":"2000-01-01T00:06:53.521Z","content":"<task-notification>\n<task-id>agentSYN001</task-id>\n<tool-use-id>toolu_SYN001</tool-use-id>\n<output-file>T</output-file>\n<status>completed</status>\n<summary>T</summary>\n<note>T</note>\n<result>T</result>\n<usage><subagent_tokens>84469</subagent_tokens><tool_uses>17</tool_uses><duration_ms>109694</duration_ms></usage>\n</task-notification>"}
+EOF
+    reset_calls
+    rc=0; out=$(lsa_run --check --fleet "$UNPROBED_FLEET" "$DOC" 2>&1) || rc=$?
+    check "unprobed $unprobed --check reports the non-retryable refusal" "$rc" "11"
+    not_contains "unprobed $unprobed --check never signals" "$(cat "$CALLS")" "kill"
+    for attempt in first repeat; do
+        rc=0; out=$(lsa_run --fleet "$UNPROBED_FLEET" "$DOC" 2>"$W/unprobed.err") || rc=$?
+        check "unprobed $unprobed $attempt close reports the non-retryable refusal" "$rc" "11"
+        contains "unprobed $unprobed $attempt first stderr line names the cause for the waiter" "$(head -n 1 "$W/unprobed.err")" "unprobed-version=$unprobed"
+        contains "unprobed $unprobed $attempt first stderr line names the required action" "$(head -n 1 "$W/unprobed.err")" "live transcript probe"
+    done
+    check "unprobed $unprobed close preserves the worker's fleet entry" "$(jq '.workers | length' "$UNPROBED_FLEET")" "1"
+    not_contains "unprobed $unprobed closes never signal" "$(cat "$CALLS")" "kill"
+    check "unprobed $unprobed closes queue no close record" "$(rec_json)" ""
+done
+check "unprobed close writes no owed ledger" "$([ -e "$UNPROBED_BUCKET/owed.jsonl" ] && echo present || echo absent)" "absent"
+
 rm -f "$W/sessions/230.json" "$W/sessions/240.json"
 
 CX_HOME="$W/cx-home"; CX_CFG="$CX_HOME/.claude-codex"
@@ -1767,9 +1836,11 @@ reset_calls
 rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$HP" 2>&1) || rc=$?
 check "handoff worktree: the predecessor still closes" "$rc" "0"
 exact_count "handoff worktree: the predecessor is signaled" "$(cat "$CALLS")" "kill -TERM 389" "1"
-sweep_now
+mkipj
+CWL_IPJSON="$IPJ" sweep_now
 not_contains "handoff worktree: the live successor's worktree is not pruned" "$(cat "$CALLS")" "clean.sh"
 check "handoff worktree: the sweep records prune=kept-successor" "$(rec_field prune)" "kept-successor"
+check "handoff worktree: the live successor keeps the worktree's plugin entries" "$(ipj_demo)" "4"
 mkcmdline 389 claude -n ACME-9-N90-demo-2026-01-01 work
 [ -z "$token" ] || HANDOVER_DIR="$W/handover-root" bash "$QL" release "$HS" "$token" >/dev/null 2>&1
 rm -f "$HP" "$HS"
@@ -2544,10 +2615,16 @@ check "no-leak: this suite left no handovers/ dir behind in the repo root" "$pos
 echo "----"
 PKEY=ACME-9848
 PDOC="$W/$PKEY-N990-proof.md"; PFLEET="$W/proof-fleet.json"
-printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=KEEP evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
 jq -n --arg d "$PDOC" '{schema:1,workers:[{doc:$d,label:"N990"}]}' > "$PFLEET"
 pgrep_x_stub
 export PROOF_MIRROR_DIR="$W/absent-mirror"
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=KEEP evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
+before_proof="$(cat "$W/owed.jsonl" 2>/dev/null)"
+out=$(run --fleet "$PFLEET" "$PDOC" 2>&1); rc=$?
+check "9848 a KEEP wrap retires" "$rc/$(jq '.workers | length' "$PFLEET")" 0/0
+check "9848 a KEEP wrap writes no ledger row" "$(cat "$W/owed.jsonl" 2>/dev/null)" "$before_proof"
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=CLOSE evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
+jq -n --arg d "$PDOC" '{schema:1,workers:[{doc:$d,label:"N990"}]}' > "$PFLEET"
 before_proof="$(cat "$W/owed.jsonl" 2>/dev/null)"
 out=$(run --check --fleet "$PFLEET" "$PDOC" 2>&1); rc=$?
 check "9848 check rc" "$rc" 0
@@ -2657,6 +2734,145 @@ not_contains "finished: no live session while the lock is held is not CLOSED-ALR
 check "finished: that refusal keeps the manifest row" "$(jq --arg d "$DOC" 'any(.workers[]; .doc == $d)' "$fin_manifest")" "true"
 [ -n "$token" ] && HANDOVER_DIR="$W/handover-root" bash "$QL" release "$DOC" "$token" >/dev/null 2>&1
 unset CLOSE_WRAPPED_WORKER_GH CWL_FIN_VIEW
+
+unset RW_HOOK RW_PGREP_BIN
+RW="$W/reapproc"
+RW_CLAUDE="$W/reapproc.claude-pids"
+RW_PGREP="$W/bin-rw/pgrep"
+mkdir -p "$W/bin-rw"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nif [ "$1" = "-x" ]; then cat %q; exit 0; fi\nexit 1\n' "$RW_CLAUDE" > "$RW_PGREP"
+chmod +x "$RW_PGREP"
+rw_reset() { rm -rf "$RW"; mkdir -p "$RW"; : > "$RW_CLAUDE"; reset_calls; }
+rw_proc() {
+    local pid="$1" comm="$2" st="$3" pp="$4" start="$5"; shift 5
+    mkdir -p "$RW/$pid"
+    printf '%s (%s) %s %s 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %s 0 0\n' "$pid" "$comm" "$st" "$pp" "$start" > "$RW/$pid/stat"
+    if [ "$#" -gt 0 ]; then printf '%s\0' "$@" > "$RW/$pid/cmdline"; else : > "$RW/$pid/cmdline"; fi
+    if [ "$comm" = claude ]; then echo "$pid" >> "$RW_CLAUDE"; fi
+    return 0
+}
+rw_empty_window() {
+    rw_reset
+    rw_proc 5100 konsole S 1 500 konsole --separate -p tabtitle=HIMMEL-tabs-X -e sleep 60
+    rw_proc 5101 bash Z 5100 501
+}
+rw_unreadable_stat() {
+    chmod 000 "$RW/$1/stat"
+    if [ -r "$RW/$1/stat" ]; then rm -f "$RW/$1/stat"; mkdir "$RW/$1/stat"; fi
+}
+run_reap() {
+    CALLS_LOG="$CALLS" CLAUDE_SESSIONS_PROC="$RW" CLAUDE_SESSIONS_PGREP="${RW_PGREP_BIN:-$RW_PGREP}" \
+        RW_CLAUDE_PIDS="$RW_CLAUDE" KILL_BIN="$KILL_STUB" CLOSE_WRAPPED_WORKER_REAP_HOOK="${RW_HOOK:-}" \
+        bash "$SCRIPT" "$@"
+}
+
+rw_reset
+rw_proc 5000 konsole S 1 100 konsole --separate -p tabtitle=HIMMEL-tabs-X -e sleep 60
+rw_proc 5001 claude S 5000 101 claude -n ACME-1-N2-other
+rc=0; out=$(run_reap --reap-window 5000 2>&1) || rc=$?
+check "R1 reap-window: a live claude child refuses -> rc 12" "$rc" "12"
+contains "R1 reap-window: the refusal names the claude and its session" "$out" "claude pid=5001 session=ACME-1-N2-other"
+check "R1 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
+rw_reset
+rw_proc 5000 konsole S 1 100 konsole --separate -p tabtitle=HIMMEL-tabs-X -e sleep 60
+rw_proc 5010 script S 5000 101 script -qc claude /dev/null
+rw_proc 5011 claude S 5010 102 claude -n ACME-1-N2-deep
+rc=0; out=$(run_reap --reap-window 5000 2>&1) || rc=$?
+check "R2 reap-window: a claude three levels down refuses -> rc 12" "$rc" "12"
+contains "R2 reap-window: the deep claude is named" "$out" "claude pid=5011 session=ACME-1-N2-deep"
+check "R2 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
+rw_empty_window
+rc=0; out=$(run_reap --reap-window 5100 2>&1) || rc=$?
+check "R3 reap-window: an empty window is reaped -> rc 0" "$rc" "0"
+contains "R3 reap-window: prints REAPED" "$out" "REAPED 5100"
+check "R3 reap-window: the kill log is exactly one TERM to that pid" "$(cat "$CALLS")" "kill -TERM 5100"
+
+rw_reset
+rw_proc 5200 bash S 1 200 bash
+rw_proc 5300 konsole S 1 300 konsole --separate -p tabtitle=PROJ-1-N1-a -e sleep 60
+rc=0; run_reap --reap-window 5200 >/dev/null 2>&1 || rc=$?
+check "R4 reap-window: a bash pid is refused -> rc 13" "$rc" "13"
+rc=0; run_reap --reap-window 5300 >/dev/null 2>&1 || rc=$?
+check "R4 reap-window: a konsole without a tabtitle=HIMMEL- argument is refused -> rc 13" "$rc" "13"
+check "R4 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+RW_PGREP_GONE="$W/bin-rw/pgrep-window-exits"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nrm -rf "$CLAUDE_SESSIONS_PROC/5100"\nif [ "$1" = "-x" ]; then cat %q; exit 0; fi\nexit 1\n' "$RW_CLAUDE" > "$RW_PGREP_GONE"
+chmod +x "$RW_PGREP_GONE"
+rw_empty_window
+rc=0; RW_PGREP_BIN="$RW_PGREP_GONE" run_reap --reap-window 5100 >/dev/null 2>&1 || rc=$?
+check "R4 reap-window: a window that exits during the read is gone -> rc 13" "$rc" "13"
+check "R4 reap-window: the exited window was not signalled" "$(cat "$CALLS")" ""
+
+rw_empty_window
+rc=0; out=$(run_reap --check --reap-window 5100 2>&1) || rc=$?
+check "R5 reap-window: --check on an empty window -> rc 0" "$rc" "0"
+contains "R5 reap-window: --check prints SAFE-TO-REAP" "$out" "SAFE-TO-REAP 5100"
+check "R5 reap-window: --check signals nothing" "$(cat "$CALLS")" ""
+rw_proc 5103 bash S 5100 503 bash
+rw_proc 5104 'we(ird) x' S 5100 504
+rc=0; out=$(run_reap --check --reap-window 5100 2>&1) || rc=$?
+check "R5 reap-window: --check with a live bash child -> rc 12" "$rc" "12"
+contains "R5 reap-window: --check names the non-claude child" "$out" "pid=5103 cmd=bash"
+contains "R5 reap-window: a comm holding spaces and parentheses is read whole" "$out" "pid=5104 cmd=we(ird) x"
+rc=0; out=$(run_reap --reap-window 5100 2>&1) || rc=$?
+check "R5 reap-window: the real form with a live bash child -> rc 12" "$rc" "12"
+contains "R5 reap-window: the real form names the non-claude child" "$out" "pid=5103 cmd=bash"
+check "R5 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
+rw_empty_window
+rc=0; run_reap --reap-window >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: no pid -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --reap-window 0 >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: pid 0 -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --reap-window abc >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: a non-decimal pid -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --reap-window 5100 --finished >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: with a trailing --finished -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --finished --reap-window 5100 >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: after --finished -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --check --reap-window 5100 --fleet "$W/none.json" >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: with --fleet -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+rc=0; run_reap --sweep --reap-window 5100 >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: with --sweep -> rc 2 (regression guard, passes on the base)" "$rc" "2"
+check "R6 reap-window: usage forms signalled nothing" "$(cat "$CALLS")" ""
+rw_empty_window
+rw_unreadable_stat 5101
+rc=0; run_reap --reap-window 5100 >/dev/null 2>&1 || rc=$?
+check "R6 reap-window: an unreadable stat entry beside a readable target -> rc 1" "$rc" "1"
+check "R6 reap-window: the plumbing failure signalled nothing" "$(cat "$CALLS")" ""
+rm -rf "$RW/5101/stat"
+
+RW_HOOK7="$W/rw-hook7.sh"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "5100 (konsole) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 99999 0 0\\n" > "$CLAUDE_SESSIONS_PROC/5100/stat"\n' > "$RW_HOOK7"
+chmod +x "$RW_HOOK7"
+rw_empty_window
+rc=0; RW_HOOK="$RW_HOOK7" run_reap --reap-window 5100 >/dev/null 2>&1 || rc=$?
+check "R7 reap-window: a start time that changes between the reads -> rc 13" "$rc" "13"
+check "R7 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
+RW_HOOK8="$W/rw-hook8.sh"
+cat > "$RW_HOOK8" <<'HOOK'
+#!/usr/bin/env bash
+mkdir -p "$CLAUDE_SESSIONS_PROC/5102"
+printf '5102 (claude) S 5100 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 502 0 0\n' > "$CLAUDE_SESSIONS_PROC/5102/stat"
+printf 'claude\0-n\0ACME-1-N2-late\0' > "$CLAUDE_SESSIONS_PROC/5102/cmdline"
+echo 5102 >> "$RW_CLAUDE_PIDS"
+HOOK
+chmod +x "$RW_HOOK8"
+rw_empty_window
+rc=0; out=$(RW_HOOK="$RW_HOOK8" run_reap --reap-window 5100 2>&1) || rc=$?
+check "R8 reap-window: a claude that appears between the reads -> rc 12" "$rc" "12"
+contains "R8 reap-window: the late claude is named" "$out" "claude pid=5102 session=ACME-1-N2-late"
+check "R8 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
+
+mkdir -p "$W/empty-proc" || { echo "FAIL - R6 reap-window: cannot create the empty process table fixture"; fails=$((fails+1)); }
+lib_rc=0; (. "$HERE/../../lib/proc-descendants.sh"; CLAUDE_SESSIONS_PROC="$W/empty-proc" proc_descendants_live 5100) >/dev/null 2>&1 || lib_rc=$?
+check "R6 reap-window: a process table that does not list the pid reads as unreadable, not as empty -> rc 2" "$lib_rc" "2"
 
 if [ "$fails" -eq 0 ]; then
     echo "ALL OK"

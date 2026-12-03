@@ -58,8 +58,9 @@ printf '%s\n' '{"five_hour":{"utilization":30},"seven_day":{"utilization":28}}' 
 
 export PATH="$W/bin:$PATH"
 export HOME="$W/home"
+export HIMMEL_VMLEASE_PROBE="$W/no-vmlease-probe"
 export HANDOVER_DIR="$W/handover" REPO="$W/repo" TICK_TMPDIR="$W" PS_FIXTURE="$W/ps-none.txt"
-export TICK_BANK_CACHE_FILE="$W/bank.json" TICK_STATE_DIR="$W/state" CLAUDE_SESSIONS_PROC="$W/proc"
+export TICK_BANK_CACHE_FILE="$W/bank.json" TICK_STATE_DIR="$W/state" CLAUDE_SESSIONS_PROC="$W/proc" TICK_FLEET_CENSUS_TTL=0
 export TICK_LAUNCH_DIR="$W/chief-work" TICK_PROJECTS_DIR="$W/projects"
 export TOKEN=t WORKERS=''
 export HIMMEL_RELEASE_STATE_DIR="$W/releases" USER_SLUG=tester
@@ -441,9 +442,9 @@ cw_wait() {
     timeout "${1:-20}" bash "$HERE/chief-wait.sh" "$W/cw/consoles/c.md" --doc "$W/handover/chief.md" --workers N1.md 2>/dev/null  # gnu-ok: Linux-only kit
 }
 cw_out="$(cw_wait 20)"
-check "the tick's real tsv feeds chief-wait: one operator wake naming key, ruling, cause and the exact remedy, then the digest with its remedy" \
-    "WAKE rm-refused ABC-2@R-R1-0001 — fix: $(gold ABC-2 reason) — ground: $(gold ABC-2 ground) — remedy: $(gold ABC-2 remedy)|WAKE rm-refused-digest 2 new: ABC-3@R-R1-0002,ABC-4@R-R1-0003 — remedy: $(gold ABC-3 remedy)" \
-    "$(printf '%s\n' "$cw_out" | grep '^WAKE ' | paste -sd'|' -)"
+check "the tick's real tsv feeds chief-wait: one operator wake naming key, ruling, cause and the exact remedy, and the digest rides it with its remedy" \
+    "WAKE rm-refused ABC-2@R-R1-0001 — fix: $(gold ABC-2 reason) — ground: $(gold ABC-2 ground) — remedy: $(gold ABC-2 remedy)|rm-refused-digest 2 new: ABC-3@R-R1-0002,ABC-4@R-R1-0003 — remedy: $(gold ABC-3 remedy)" \
+    "$(printf '%s\n' "$cw_out" | grep -E '^(WAKE |rm-refused-digest )' | paste -sd'|' -)"
 check 'the same pairs wake once: a second run on the unchanged tsv delivers nothing' '' "$(cw_wait 5 | grep '^WAKE ' || true)"
 python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); a=d["refused_asks"][0]; a["ruling"]="R-R1-0004"; a["reason"]="the operator words changed"; a["remedy"]=a["remedy"].replace("--why \"<why>\"", "--why \"<why>\" --required-by P-1"); print(json.dumps(d))' "$GOLDEN" > "$W/state.json"
 out="$(tick)"

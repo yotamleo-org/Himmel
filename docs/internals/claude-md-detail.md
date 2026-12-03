@@ -64,7 +64,29 @@ re-measure recipe:
 delegate work you'd finish in a handful of tool calls, and never spawn a
 subagent to verify your own work; both multiply cost without improving the
 result. (Reviewing a diff you did not author is independent review, not
-self-verification.) Brief every child fully — it inherits nothing.
+self-verification.) Brief every child fully: a fresh child inherits no conversation,
+and a `fork` shares the parent's (below).
+
+**Warm fork or fresh child.** Two kinds of child:
+
+| | Warm fork (`subagent_type: "fork"`) | Fresh child (any other type) |
+|---|---|---|
+| Inherits | the parent's conversation, prompt cache and model | no conversation; it still loads `CLAUDE.md`, plugins and its own window |
+| Model and effort | omit both (`guard-subagent-model.sh` exempts fork) | name the model; raise effort before tier |
+
+A skill's `context: fork` frontmatter is **not** a warm fork. Claude Code starts a
+new subagent of the skill's `agent:` type (default `general-purpose`) with the
+skill content as its prompt, and that subagent does not see the conversation
+history (code.claude.com/docs/en/skills, "Run skills in a subagent"). For these
+rules it is a fresh child.
+
+**The prompt markers.** `guard-agent-model.sh` reads lines of their own in the
+dispatch prompt, each with a real reason (not empty, not a placeholder such as
+`test` or `n/a`). A general-purpose or untyped helper on Opus is denied without
+`TIER: <reason>` or `ESCALATION: <reason>`; a Fable dispatch, and a judge whose
+model is overridden off Opus, are denied without `ESCALATION: <reason>`; an Opus
+dispatch at high effort or above is denied without `EFFORT: <reason>` or
+`ESCALATION: <reason>`. [enforced: guard-agent-model]
 
 **A subagent earns its place by isolation, parallelism or a fresh view** —
 nothing else pays for its context, tokens and lossy hand-off. Signal to
@@ -76,13 +98,13 @@ chief's judge give the fresh view, while a verifier the author briefs inherits
 the author's framing. A recurring subagent class is kept only while an eval
 says the folded version scores worse (`lane-calibration.md` § Fold or delegate).
 
-**Every dispatch names an explicit model** (an unnamed one burns the scarcer parent quota); raise *effort* before tier. Tier semantics, effort and cost: `docs/internals/lane-calibration.md`; live inventory: `/lanes`.
+**Every fresh-child dispatch names an explicit model; a `fork` names none** (an unnamed one on a fresh child burns the scarcer parent quota); raise *effort* before tier. Tier semantics, effort and cost: `docs/internals/lane-calibration.md`; live inventory: `/lanes`.
 A brief that is a specified edit list, comment or rename sweep, fixture regeneration or scoped extraction, ending in a named machine check (gate script, test, schema validator), names haiku at medium effort, not sonnet.
 
 **Escalation over top-down:** an Opus parent spawns a Fable child for the one
 hard call; using the top-tier lane AS parent is an operator choice, and it then
 delegates every implementation chunk downward. Work above your tier? Return it. **Inline implementation on a
-top-tier parent is the anti-pattern** — exception and budget in the hook header. [enforced: orchestrator-inline-guard]
+top-tier parent is the anti-pattern** — exception and budget in [enforcement.md](enforcement.md#orchestrator-inline-guardsh--inline-implementation-by-a-chief). [enforced: orchestrator-inline-guard]
 
 Invariants (not model-tuned): spawn depth and concurrency are capped by
 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` / `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`.
@@ -106,12 +128,39 @@ launcher whose session model is Haiku passes `--disallowedTools Agent`.
 [enforced: guard-subagent-model] **Single-writer** — many readers,
 ONE writer, never fan parallel writes at one shared artifact. **salus dev/impl
 work may route to the six harnesses operator decision 1375 (R2) approved —
-Gemini (antigravity-t3), Cursor, xAI/Grok, Copilot, Anthropic (Claude tiers) and
+Gemini (antigravity-t3), Cursor (now Grok Build, provider `cursor`), xAI/Grok, Copilot, Anthropic (Claude tiers) and
 OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI
 **egress**, which `scripts/guardrails/egress-matrix.json` governs authoritatively
-per corpus. A launch for Cursor, Grok or Copilot is still refused until their
-lane descriptors are complete, so the sentence is not "dispatch Grok to salus
-today".
+per corpus, so the sentence is not "dispatch Grok to salus today".
+
+**A T3 thread launch carries its route (decision 1618).** The first line of a
+T3 thread's first message is `ROUTE: <kind>` in the helper forms of
+`scripts/lanes/route.mjs`, and the launch names a model; a Claude model (haiku,
+sonnet, opus or fable) also names its effort. `guard-t3-route.sh` reads every
+thread that `t3_thread_launch`, `create_threads` or `delegate_task` starts and
+refuses a launch with no ROUTE line, no model, a kind the routing table does not
+have, a Claude model with no effort, or a Claude model or effort that differs
+from the route `route.mjs verify --helper` gives; a `delegate_task` whose role
+does not match the stated kind is refused too. A model that is not Claude runs on
+the lane and model the caller named, and a chief kind is not compared, since a
+chief may run on Fable or, under T3, on codex or agy. When any thread of a call
+is refused the whole call is. The check fails open when it cannot run, records
+one row per thread in the route ledger, and is allowed with `ROUTE_GUARD_OK=1`
+in the launching shell. It runs on the Claude Code lane; the Codex and
+Antigravity lanes do not wire it yet (`lane-parity.md`).
+[enforced: guard-t3-route]
+
+**The think chain falls back to Antigravity only on a spent Claude bank (decision 1618, rule 7).**
+When the Claude bank reads spent, a spec, design, audit or docs T3 thread may move
+to the Antigravity T3 lane, on the Gemini model of the same class (decision 1328
+ranks them: gemini-4-neon and gemini-4-carbon deep, gemini-4-hydrogen standard)
+whose own bank reads open. Builds stay on Claude; Codex stays by name only until it
+is measured. A Claude outage with bank left does not move the thread. The router
+(`scripts/lanes/route.mjs`, chain `think`) makes the choice from the bank reading
+`scripts/lanes/resolve.mjs` takes from `scripts/lib/gemini-quota-probe.sh`, which it
+runs only while a Claude bank reads spent; all Gemini models draw one quota group, so
+one reading covers each of them. An unknown or empty Gemini bank keeps the thread on
+Claude: an unknown bank is never chosen automatically.
 
 **RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
 
@@ -178,8 +227,10 @@ second hop (cross-repo, historic), via
 refused; `--collections` is NOT a qmd flag — silently ignored, searching
 everything while looking scoped); a qmd miss is NOT evidence a fact is absent.
 **graphify explains structure**
-(`bash scripts/graphify/worker-graph.sh query|explain|path "<x>"`; the bare
-`graphify` form fails in a worktree) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
+(`bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`; a query on a
+sentence is noise, and the bare `graphify` form fails in a worktree; root
+`CLAUDE.md` carries this routing in Retrieval routing, outside the installer-owned
+`## graphify` section, whose routing bullet agrees with it) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
 merge across files; other same-name concepts, and code symbols defined in 2+ files, stay separate (pick one with `path::symbol`).
 An hourly or incremental refresh can leave a merge stale, so confirm a `graphify path` miss with grep.
 Luna's hot cache

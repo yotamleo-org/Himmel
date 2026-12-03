@@ -9,7 +9,7 @@
     },
     "docs/harness/claude-code.md": {
       "upstream": "289a9127a3597d7b3fbbe10c40aea4aea3f15cd5361a75be43806a07b96f634f",
-      "vendored": "289a9127a3597d7b3fbbe10c40aea4aea3f15cd5361a75be43806a07b96f634f",
+      "vendored": "de4d9f2ed3f5a8b25c9af8de21639d15c423dd84b0a36639a91ba88cb73ad724",
       "upstreamExecutable": false,
       "executable": false
     },

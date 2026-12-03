@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fleetFixture, FLEET } from "../agui-fleet-fixture";
 import { BIN, buildFeed, spawnServer, stopChild } from "./fixtures";
-const KP = "HIMMEL";
+const KP = "ACME";
 const PFX_H = "HIMMEL";
 
 export const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -105,7 +105,7 @@ export async function bootAgui(initial = "", opts: { fleet?: boolean; cloud?: bo
   writeFileSync(join(mirror, `${KP}-1.md`), `---\nkey: "${KP}-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# ${KP}-1: e2e ticket\n`);
   const env: Record<string, string | undefined> = {
     ...process.env, HOME: home, CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
-    TRACKER: "jira", HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: "HIMMEL",
+    TRACKER: "jira", HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: KP,
     HANDOVER_DIR: join(dir, "handover"), HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1",
     E2E_FEED: join(dir, "feed.json"), STUB_ARGV: join(dir, "argv"), ...fleet?.env,
   };

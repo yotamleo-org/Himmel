@@ -109,6 +109,14 @@ repos:
         always_run: true
         stages: [pre-commit]
 
+      - id: pr-lane-isolation
+        name: PR-lane isolation (refuse PR-lane paths on main)
+        language: system
+        entry: bash scripts/hooks/check-pr-lane-staged.sh
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
       - id: no-push-to-main
         name: Block direct push to main
         language: system

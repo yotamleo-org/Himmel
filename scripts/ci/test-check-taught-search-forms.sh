@@ -30,7 +30,7 @@ expect "CLAUDE.md teaches the graph wrapper form" 0 "$(grep -q -F 'bash scripts/
 GSEC="$(awk '/^## graphify[[:space:]]*$/ { on = 1; next } /^## / { on = 0 } on' "$REPO/CLAUDE.md")"
 expect "CLAUDE.md graphify section was read" 0 "$(grep -q . <<<"$GSEC"; echo $?)"
 expect "CLAUDE.md graphify section names no bare graphify form" 1 "$(grep -Eq '(^|[^A-Za-z0-9_./-])graphify[[:space:]]+(query|explain|path|update)([^A-Za-z0-9_-]|$)' <<<"$GSEC"; echo $?)"
-expect "CLAUDE.md graphify section teaches the graph wrapper" 0 "$(grep -q -F 'bash scripts/graphify/worker-graph.sh query' <<<"$GSEC"; echo $?)"
+expect "CLAUDE.md graphify section teaches the graph wrapper" 0 "$(grep -q -F 'bash scripts/graphify/worker-graph.sh explain|path' <<<"$GSEC"; echo $?)"
 
 TAUGHT_SPECS="$(sed -n "/^TAUGHT='/,/'\$/p" "$CHECK" | sed -e "s/^TAUGHT='//" -e "s/'\$//")"
 spec_filter() { case "$1" in *'|'*) printf '%s ' "${1#*|}" ;; esac; }

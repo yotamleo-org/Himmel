@@ -76,7 +76,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 - **Writing another holder's file, or a free trust path, is denied; the deny says
   how to ask.** A free file outside `Writes` is claimed: list it on
   `outside-writes:`. [prose]
-- **Search with Bash** (`git grep`, `git ls-files`), no Grep/Glob. Structure:
+- **Search** with `Grep`/`Glob` when your tools list them, else `git grep`/`git ls-files`. Structure:
   `bash scripts/graphify/worker-graph.sh <explain "<symbol>" | path "<a>" "<b>">`;
   `query` on a sentence is noise. One search per response.
   Pasted x.com/instagram.com links: `scripts/web/fetch-url.sh '<url>'`. [prose]
@@ -124,8 +124,7 @@ commands: VM only): `worker-sections/shell-and-tests.md`.
 - **Attestation trailers go in the FIRST commit** (`Platforms tested: <os>`;
   `Security reviewed: <token>`, tokens listed in `check-security-reviewed.sh`).
   Never `git commit --amend` (blocked): use the stuck playbook. [enforced: security-reviewed]
-- **Order: commit → push → `/pr-check` → open the PR** with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`. **One push per review round**: one commit of every fix, title/body/`## Ticket coverage` edits too. [prose]
-- Once open: `/pr-check` at the `READY` head → as it enters final CI, `JUDGE-REQUEST <pr> <head>` (`worker-sections/judge-request.md`) → `scripts/check-ci.sh <pr> --max-wait 3000` in `run_in_background`; its exit code decides → `READY` bullet. [prose]
+- **Order: commit → `/pr-check` → push → open the PR** with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`. **One push per review round** with all fixes and coverage edits in one commit. See [shipping gates](worker-sections/ship-gates.md) and `JUDGE-REQUEST` routing in `worker-sections/judge-request.md`. Arm `scripts/check-ci.sh <pr> --max-wait 3000` with `run_in_background`. Its exit code decides whether to post READY. [prose]
 - **Lint `## Ticket coverage` before `READY`:**
   `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` until it prints
   `COVERAGE-LINT PASS` (`- <ask>: done` / `- <ask>: deferred → HIMMEL-<n>`, marker last). It also
@@ -185,8 +184,7 @@ is on** (off by default; on in Sonnet 5.5 worker-impl/eval, Opus 5.5 worker-*;
 reference `docs/internals/worker-context-guard.md`): **`compact`:** commit,
 push, then append `LIVE — CHECKPOINT <full sha of HEAD> pushed` with
 `append-results.sh`. **`handoff`:** write `<your doc name, N<k> as N<k>b>` (keep
-`description:` double-quoted, on one line), message the chief, stop. Unlock: `worker-sections/context-guard.md`. Probe context fill after
-**every** step.
+`description:` double-quoted, on one line), message the chief, stop. Unlock: `worker-sections/context-guard.md`.
 
 ## How your turns end
 

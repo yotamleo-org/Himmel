@@ -299,6 +299,20 @@ owe_next_step() {
     flag="$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' < "$worker" | head -n 1)"
     [ "$flag" = no ] || return 0
     results="$(awk '/^## Results/ { r = 1; next } r && /^- /' "$worker")"
+    [ -z "$(sed -n '/^## Results/q; /^> \*\*Proof leg:\*\* ./p' < "$worker")" ] || return 0
+    local wrap_re='^(-[[:space:]]+([0-9]{1,2}:[0-9]{2}[[:space:]]+)?)?((N[0-9]+[a-z]*|[A-Z][A-Z0-9]*-[0-9]+)[[:space:]]+)*(\*\*)?WRAPPED(\*\*)?'
+    { grep -E "$wrap_re" <<< "$results" | tail -n 1; printf '%s\n' "$line"; } \
+        | grep -E "$wrap_re"'[[:space:]]*(—|-|:)?[[:space:]]*proof[[:space:]]+[A-Z][A-Z0-9]*-[0-9]+' >/dev/null && return 0
+    local mirror="${PROOF_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${key%%-*}}/$key.md"
+    if [ -r "$mirror" ] && awk '/^---$/ { if (++n == 2) exit; next } n == 1 && /^status(Category)?: "Done"$/ { f = 1 } END { exit !f }' "$mirror"; then
+        return 0
+    fi
+    bucket="$(dirname "$DOC")"; chief="${DOC##*/}"; chief="${chief%.md}"
+    exec 9< "$bucket" || return 1
+    flock -w 30 9 || { echo 'bucket lock busy'; return 1; }  # prim-ok: flock on the bucket directory leaves no lock file in the state bucket; this kit script is Linux-only
+    out="$(bash "$HERE/owe.sh" list --bucket "$bucket" --json 2>&1)" || { printf '%s' "$out"; return 1; }
+    jq -e --arg k "$key" 'any(.[]; .kind == "step" and .key == $k and (.source_doc // "") != "" and (.text | contains($k + " next step:")))' \
+        <<< "$out" >/dev/null && return 0
     stream="$results"$'\n'"$body"
     ready="$(grep -F 'READY-TO-SIGN' <<< "$stream")" || ready=""
     step="launch the next slice, or close $key by hand when nothing remains"
@@ -311,18 +325,11 @@ owe_next_step() {
             step="ask the operator to $step"
         fi
     fi
-    bucket="$(dirname "$DOC")"; chief="${DOC##*/}"; chief="${chief%.md}"
     due="$(date -u +%Y-%m-%d)"
     id="$(printf '%s' "worker-event-next-step $stem" | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')" || return 1
     out="$(bash "$HERE/owe.sh" add --bucket "$bucket" --chief "$chief" --kind step --key "$key" --identity "$id" \
         --text "$key next step: $step ($label wrapped with completes-ticket: no)" \
         --metadata "$(jq -nc --arg a "$actor" --arg d "$due" --arg s "$worker" --arg l "$label" '{actor: $a, due: $d, source_doc: $s, source_label: $l}')" 2>&1)" \
-        || { printf '%s' "$out"; return 1; }
-    local row="$out"
-    id="$(printf '%s' "worker-event-next-step-wake $stem" | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')" || return 1
-    out="$(bash "$HERE/owe.sh" add --bucket "$bucket" --chief "$chief" --kind ruling --identity "$id" \
-        --text "$key next step owed as $row: $step" \
-        --metadata "$(jq -nc --arg r "$row" '{actor: "chief", action: "notify", event: "step-due", source_id: $r, capability: "notification delivery", wake: "acknowledge delivery with owe close"}')" 2>&1)" \
         || { printf '%s' "$out"; return 1; }
 }
 if [ "$marker" = WRAPPED ] && [ -r "$worker" ]; then

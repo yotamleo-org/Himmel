@@ -374,6 +374,7 @@ env_assign_word() {
     return 1
 }
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-bus-store.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 deny() {
     local msg reason
     msg="bus store-deny: $1. himmel-bus keeps its store off-limits to a session's own tool calls (a soft block). Allowed: bus status|peers|wait|send|adopt. Registration is the launcher's. Bypass: BUS_STORE_GUARD_OK=1 in the launching shell."

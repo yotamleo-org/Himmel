@@ -47,6 +47,41 @@ expect_ok "dry-run diff names claudeAgent_alpha" grep -q 'claudeAgent_alpha' <<<
 expect_ok "prints allowlist id claudeAgent_alpha" grep -q '^claudeAgent_alpha$' <<<"$out"
 expect_fail "no allowlist id for a profile already covered" grep -q '^claudeAgent_chief$' <<<"$out"
 
+expect_ok "dry-run names .t3.instance_narrow" grep -q 'add to \.t3\.instance_narrow in ' <<<"$out"
+expect_fail "dry-run never names the dead .t3.instance_allowlist key" grep -q 'instance_allowlist' <<<"$out"
+expect_ok "dry-run prints an enabled non-Claude instance (mine)" grep -q '^mine$' <<<"$out"
+N="$T/narrow.json"
+cat > "$N" <<'JSON'
+{"providerInstances":{"grok":{"driver":"grok","enabled":true},"cursor":{"driver":"cursor","enabled":true},"antigravity":{"driver":"antigravity","enabled":true},"antigravity_design":{"driver":"antigravity","enabled":true},"acpRegistry_github_copilot":{"driver":"acpRegistry","enabled":true},"codex":{"driver":"codex"},"offprov":{"driver":"cursor","enabled":false},"claudeAgent_old":{"driver":"claudeAgent","enabled":true}}}
+JSON
+out="$(bash "$GEN" --settings-file "$N" 2>&1)"
+for id in grok cursor antigravity antigravity_design acpRegistry_github_copilot codex; do
+    expect_ok "dry-run prints enabled instance $id" grep -qx "$id" <<<"$out"
+done
+expect_fail "control: a disabled instance is not printed" grep -qx 'offprov' <<<"$out"
+expect_fail "control: a claudeAgent instance already in the file is not re-printed" grep -qx 'claudeAgent_old' <<<"$out"
+expect_eq "an explicit codex entry is printed once" "$(grep -cx 'codex' <<<"$out")" 1
+
+BI="$T/builtins.json"
+printf '{"providerInstances":{}}' > "$BI"
+out="$(bash "$GEN" --settings-file "$BI" 2>&1)"; rc=$?
+expect_eq "dry-run on empty providerInstances exits 0" "$rc" 0
+for id in codex claudeAgent; do
+    expect_eq "empty providerInstances prints the built-in $id once" "$(grep -cx "$id" <<<"$out")" 1
+done
+expect_ok "apply on empty providerInstances exits 0" bash "$GEN" --apply --settings-file "$BI"
+expect_eq "no codex settings row is written" "$(jq -r '.providerInstances|has("codex")' "$BI")" false
+
+for id in codex claudeAgent; do
+    other=codex; [ "$id" = codex ] && other=claudeAgent
+    for shape in '"enabled":false' '"enabled":false,"config":{"enabled":true}' '"enabled":true,"config":{"enabled":false}' '"config":{"enabled":false}'; do
+        printf '{"providerInstances":{"%s":{"driver":"%s",%s}}}' "$id" "$id" "$shape" > "$BI"
+        out="$(bash "$GEN" --settings-file "$BI" 2>&1)"; rc=$?
+        expect_eq "disabled built-in $id ($shape) is off the list, $other stays on it" \
+            "$rc|$(grep -cx "$id" <<<"$out")|$(grep -cx "$other" <<<"$out")" "0|0|1"
+    done
+done
+
 expect_ok "apply exits 0" bash "$GEN" --apply --settings-file "$S"
 expect_eq "alpha launchArgs has settings and mcp" "$(launch_args "$S" claudeAgent_alpha)" "--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"
 expect_eq "beta launchArgs has settings only" "$(launch_args "$S" claudeAgent_beta)" "--settings /stable/h1/beta.json"
@@ -56,6 +91,50 @@ expect_eq "unrelated instance preserved" "$(jq -r '.providerInstances.mine.drive
 expect_eq "existing chief instance untouched" "$(launch_args "$S" claudeAgent_claude_chief)" "$CHIEF_ARGS"
 expect_eq "covered profile not duplicated" "$(jq -r '.providerInstances|has("claudeAgent_chief")' "$S")" false
 expect_eq "unrelated top-level keys preserved" "$(jq -r '.idleCompaction' "$S")" true
+
+limits_of() { jq -c --arg id "$2" '.providerInstances[$id].config.usageLimits' "$1"; }
+expect_eq "generated profile instance alpha has the limits switch off" "$(limits_of "$S" claudeAgent_alpha)" false
+expect_eq "generated profile instance beta has the limits switch off" "$(limits_of "$S" claudeAgent_beta)" false
+expect_eq "existing covering profile instance has the limits switch off" "$(limits_of "$S" claudeAgent_claude_chief)" false
+expect_eq "built-in claudeAgent keeps its limits row (no switch written)" "$(limits_of "$S" claudeAgent)" null
+expect_eq "non-claude instance gets no limits switch" "$(jq -c '.providerInstances.mine.config.usageLimits' "$S")" null
+
+env_of() { jq -r --arg id "$2" --arg n "$3" '[.providerInstances[$id].environment // [] | .[] | select(.name == $n) | .value] | if length == 0 then "none" else join(",") end' "$1"; }
+CAPS="$HERE/../lib/subagent-caps.sh"
+want_model="$(sed -n 's/^ *"CLAUDE_CODE_SUBAGENT_MODEL=\([^"]*\)"$/\1/p' "$CAPS")"
+want_effort="$(sed -n 's/^ *"CLAUDE_CODE_SUBAGENT_EFFORT=\([^"]*\)"$/\1/p' "$CAPS")"
+expect_eq "the backstop values are read from subagent-caps.sh" "$want_model/$want_effort" "sonnet/medium"
+for id in claudeAgent_alpha claudeAgent_beta claudeAgent_claude_chief claudeAgent; do
+    expect_eq "Claude instance $id carries the helper model backstop" "$(env_of "$S" "$id" CLAUDE_CODE_SUBAGENT_MODEL)" "$want_model"
+    expect_eq "Claude instance $id carries the helper effort backstop" "$(env_of "$S" "$id" CLAUDE_CODE_SUBAGENT_EFFORT)" "$want_effort"
+done
+expect_eq "a non-Claude instance gets no backstop" "$(env_of "$S" mine CLAUDE_CODE_SUBAGENT_MODEL)" none
+expect_eq "no backstop names the forcing variable" "$(jq '[.providerInstances[] | .environment // [] | .[] | select(.name == "CLAUDE_CODE_SUBAGENT_MODEL_FORCE")] | length' "$S")" 0
+E1="$T/env1.json"
+printf '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_SUBAGENT_MODEL","value":"opus"},{"name":"KEEP","value":"1"}],"config":{"launchArgs":"--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"}}}}' > "$E1"
+expect_ok "an instance with its own environment: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$E1"
+expect_eq "an explicit operator backstop value is kept" "$(env_of "$E1" claudeAgent_alpha CLAUDE_CODE_SUBAGENT_MODEL)" opus
+expect_eq "the missing backstop is added beside it" "$(env_of "$E1" claudeAgent_alpha CLAUDE_CODE_SUBAGENT_EFFORT)" "$want_effort"
+expect_eq "an unrelated environment entry is kept" "$(env_of "$E1" claudeAgent_alpha KEEP)" 1
+E2="$T/env2.json"
+printf '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":false,"config":{"launchArgs":"--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"}}}}' > "$E2"
+expect_ok "an instance whose environment is not a list: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$E2"
+expect_eq "an environment that is not a list is left alone" "$(jq -c '.providerInstances.claudeAgent_alpha.environment' "$E2")" false
+
+L1="$T/limits1.json"
+cat > "$L1" <<'JSON'
+{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","displayName":"Claude (alpha)","enabled":true,"config":{"launchArgs":"--settings /old/alpha.json","usageLimits":true}}}}
+JSON
+expect_ok "explicit usageLimits true: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$L1"
+expect_eq "an explicit operator usageLimits value is kept" "$(limits_of "$L1" claudeAgent_alpha)" true
+L3="$T/limits3.json"
+printf '{"providerInstances":{"alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /other/x.json"}}}}' > "$L3"
+expect_ok "unprefixed instance named like a profile: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$L3"
+expect_eq "an instance that merely shares a profile's name gets no limits switch" "$(limits_of "$L3" alpha)" null
+L2="$T/limits2.json"
+printf '{"providerInstances":{}}' > "$L2"
+expect_ok "deny-only profile instance: apply" env T3_PI_PROFILES=alpha,ghost bash "$GEN" --apply --settings-file "$L2"
+expect_eq "deny-only profile instance has the limits switch off" "$(limits_of "$L2" claudeAgent_ghost)" false
 
 cp "$S" "$T/after1.json"
 expect_ok "second apply exits 0" bash "$GEN" --apply --settings-file "$S"
@@ -133,6 +212,10 @@ out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --s
 expect_eq "relay dry-run exits 0" "$rc" 0
 expect_ok "relay dry-run proposes claudeAgent_alpha_relay" grep -q 'claudeAgent_alpha_relay' <<<"$out"
 expect_ok "relay dry-run prints the _relay allowlist id" grep -q '^claudeAgent_alpha_relay$' <<<"$out"
+set_cfg '{"t3":{"relay_instances":["mine"]}}'
+out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --settings-file "$T/orig.json" 2>&1)"
+expect_eq "control: a non-Claude relay copy is printed once" "$(grep -cx 'mine_relay' <<<"$out")" 1
+set_cfg '{"t3":{"relay_instances":["claudeAgent_alpha"]}}'
 
 R3="$T/relay3.json"
 printf '{"providerInstances":{}}' > "$R3"
@@ -141,6 +224,7 @@ expect_eq "copy has the base driver" "$(jq -r '.providerInstances.claudeAgent_al
 expect_eq "copy has the base's current launchArgs" "$(launch_args "$R3" claudeAgent_alpha_relay)" "$(launch_args "$R3" claudeAgent_alpha)"
 expect_eq "copy is named '+ chief relay'" "$(jq -r '.providerInstances.claudeAgent_alpha_relay.displayName' "$R3")" "Claude (alpha) + chief relay"
 expect_eq "copy is enabled" "$(jq -r '.providerInstances.claudeAgent_alpha_relay.enabled' "$R3")" true
+expect_eq "copy carries the base's limits switch off" "$(limits_of "$R3" claudeAgent_alpha_relay)" false
 cp "$R3" "$T/relay3.after1"
 expect_ok "second relay apply exits 0" env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$R3"
 expect_ok "second relay apply is a no-op" cmp -s "$R3" "$T/relay3.after1"

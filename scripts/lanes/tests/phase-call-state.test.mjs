@@ -140,6 +140,7 @@ test('the dollars equal priceTranscripts in integer nanodollars, split across tw
     call('m3', '2026-11-04T10:00:03.000Z', 70, { model: 'gpt-6.1-sol' }),
     call('m4', '2026-11-04T10:00:04.000Z', 5, { model: 'mystery-model-9' }),
     call('m3', '2026-11-04T10:00:05.000Z', 90, { model: 'gpt-6.1-sol' }),
+    call('m5', '2026-11-04T10:00:06.000Z', 40, { model: 'claude-haiku-5-5' }),
   ];
   const a = run(lines.slice(0, 3));
   const b = run(lines.slice(3), { state: a.state, start: a.end });

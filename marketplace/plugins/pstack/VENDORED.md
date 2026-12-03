@@ -45,15 +45,15 @@ Paths below are relative to this directory; upstream paths are relative to
 | `skills/statechart/scripts/test/cli.test.ts` | `pstack/skills/statechart/scripts/test/cli.test.ts` | replay cases (including upstream's new Windows-line-ends replay cases) inherit an absolute, SHA-256-verified TLA2TOOLS jar or skip with a reason; missing-Java expectation reflects the pre-spawn executable check; launcher-only runtime-discovery cases remain unconditional; no runtime validation bypass |
 | `skills/statechart/scripts/test/render.test.ts` | `pstack/skills/statechart/scripts/test/render.test.ts` | the npm cache is a `mkdtemp` directory under the OS temp dir and each npm child gets a temp `HOME`, `USERPROFILE`, `XDG_CACHE_HOME`, `npm_config_cache` and `npm_config_userconfig` with every inherited `npm_config_*` variable dropped, all removed in an `after` hook, so the test never writes the operator's `~/.cache` or reads their npm config; the change was kept as a local delta, not sent upstream |
 | remaining `skills/statechart/scripts/**` | matching `pstack/skills/statechart/scripts/**` | none, including executable shell entry point, package/tsconfig, other tests and remaining fixtures |
-| `docs/harness/claude-code.md` | `pstack/docs/harness/claude-code.md` | none (reference only; no setup-pstack, HOME write, model-rule installation or authority override) |
+| `docs/harness/claude-code.md` | `pstack/docs/harness/claude-code.md` | one himmel paragraph above `## Tools`: the `ROUTE:` line and the model and effort rules of a himmel session; otherwise verbatim (reference only; no setup-pstack, HOME write, model-rule installation or authority override) |
 | `LICENSE` | `pstack/LICENSE` | none (verbatim) |
 
 `vendor-hashes.json` is the complete per-file inventory: **424 upstream-derived
 files**, each with its upstream and vendored SHA-256 and executable bits, plus
 **one himmel-generated lockfile** with its local hash, `origin: himmel-generated`
 and null upstream fields (425 entries total). Byte comparison at the pin found
-**376 verbatim files** and **48 byte differences**: the ten provenance-bearing
-skill files (including the disposable-copy mutation clarification), the five
+**375 verbatim files** and **49 byte differences**: the ten provenance-bearing
+skill files (including the disposable-copy mutation clarification), the six
 additional deviating reference/runtime/test files, and 33 final newlines.
 There is one additional mode-only difference (`statechart.ts`). Existing body
 adaptations are included in those ten skill-file differences.

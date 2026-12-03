@@ -18,6 +18,8 @@ PANEL="$HERE/critic-panel.sh"
 tmp="$(mktemp -d -t critic-panel-test.XXXXXX)"
 # shellcheck disable=SC2064
 trap "rm -rf $tmp" EXIT
+mkdir -p "$tmp/home"
+export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMEL_FLOW_RUNS_LEDGER="$tmp/flow-runs.jsonl"
 fails=0
 
@@ -1059,10 +1061,7 @@ check "PIN6: the critic saw the diff of the PINNED base range" \
     "$(cat "$PIN6_DUMP" 2>/dev/null)" "$(git -C "$WT_REPO" diff "$pin_base...$wt_moved_head")"
 
 git -C "$WT_REPO" checkout -q main
-printf 'base moved after capture\n' > "$WT_REPO/base-moved.txt"
-git -C "$WT_REPO" add base-moved.txt
-git -C "$WT_REPO" commit -q -m "base moved"
-pin_live_base="$(git -C "$WT_REPO" rev-parse main)"
+git -C "$WT_REPO" merge -q --no-ff -m "base moved" "$wt_head"
 git -C "$WT_REPO" checkout -q feature
 PIN7_LEDGER="$tmp/pin7-ledger.jsonl"
 : > "$PIN7_LEDGER"
@@ -1074,14 +1073,11 @@ CR_LEDGER="$PIN7_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
     PIN_DIFF_DUMP="$PIN7_DUMP" \
     bash "$PANEL" --worktree "$WT_REPO" --head "$wt_moved_head" --branch feature \
     --base-sha "$pin_base" > "$tmp/pin7-out" 2> "$tmp/pin7-err" || pin7_rc=$?
-check "PIN7: --worktree stale base pin uses the head-pin exit" "$pin7_rc" "7"
-check_contains "PIN7: refusal names the moved base" "$(cat "$tmp/pin7-err")" \
-    "the base branch moved since the caller captured its inputs"
-check_contains "PIN7: refusal prints the captured base SHA" "$(cat "$tmp/pin7-err")" "$pin_base"
-check_contains "PIN7: refusal prints the current base SHA" "$(cat "$tmp/pin7-err")" "$pin_live_base"
-check "PIN7: NO ledger rows stamped on a refused run" "$(wc -l < "$PIN7_LEDGER" | tr -d ' ')" "0"
-check "PIN7: no critic ran (the diff was never handed out)" \
-    "$([ -f "$PIN7_DUMP" ] && echo yes || echo no)" "no"
+check "PIN7: --worktree runs against a base that advanced past the pin" "$pin7_rc" "0"
+check "PIN7: the critic saw the diff of the PINNED base range" \
+    "$(cat "$PIN7_DUMP" 2>/dev/null)" "$(git -C "$WT_REPO" diff "$pin_base...$wt_moved_head")"
+check "PIN7: that range differs from the live base's" \
+    "$([ "$(cat "$PIN7_DUMP" 2>/dev/null)" = "$(git -C "$WT_REPO" diff "main...$wt_moved_head")" ] && echo same || echo differs)" "differs"
 
 PIN8_LEDGER="$tmp/pin8-ledger.jsonl"
 : > "$PIN8_LEDGER"
@@ -1090,8 +1086,31 @@ pin8_rc=0
     | CR_LEDGER="$PIN8_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
       CRITICS_JSON="$tmp/critics-pin.json" CRITIC_FIRST_PASS="$PIN_STUB" \
       bash "$PANEL" --base-sha "$pin_base" > "$tmp/pin8-out" 2> "$tmp/pin8-err" ) || pin8_rc=$?
-check "PIN8: stdin lane stale base pin refuses" "$pin8_rc" "7"
-check "PIN8: NO ledger rows stamped on a refused stdin run" "$(wc -l < "$PIN8_LEDGER" | tr -d ' ')" "0"
+check "PIN8: stdin lane runs against a base that advanced past the pin" "$pin8_rc" "0"
+
+PIN12_LEDGER="$tmp/pin12-ledger.jsonl"
+: > "$PIN12_LEDGER"
+pin12_rc=0
+( cd "$WT_REPO" && printf '%s' "$DIFF" \
+    | CR_LEDGER="$PIN12_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
+      CRITICS_JSON="$tmp/critics-pin.json" CRITIC_FIRST_PASS="$PIN_STUB" \
+      bash "$PANEL" --base main --base-sha "$wt_moved_head" > "$tmp/pin12-out" 2> "$tmp/pin12-err" ) || pin12_rc=$?
+check "PIN12: a pin on the feature branch only refuses" "$pin12_rc" "7"
+check_contains "PIN12: the refusal names the pin" "$(cat "$tmp/pin12-err")" "$wt_moved_head"
+check "PIN12: NO ledger rows stamped on a refused run" "$(wc -l < "$PIN12_LEDGER" | tr -d ' ')" "0"
+
+pin13_pin="$(git -C "$WT_REPO" rev-parse main)"
+git -C "$WT_REPO" branch -q -f main "$pin_base"
+PIN13_LEDGER="$tmp/pin13-ledger.jsonl"
+: > "$PIN13_LEDGER"
+pin13_rc=0
+( cd "$WT_REPO" && printf '%s' "$DIFF" \
+    | CR_LEDGER="$PIN13_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
+      CRITICS_JSON="$tmp/critics-pin.json" CRITIC_FIRST_PASS="$PIN_STUB" \
+      bash "$PANEL" --base main --base-sha "$pin13_pin" > "$tmp/pin13-out" 2> "$tmp/pin13-err" ) || pin13_rc=$?
+git -C "$WT_REPO" branch -q -f main "$pin13_pin"
+check "PIN13: a base reset below the pin refuses" "$pin13_rc" "7"
+check "PIN13: NO ledger rows stamped on a refused run" "$(wc -l < "$PIN13_LEDGER" | tr -d ' ')" "0"
 
 pin9_rc=0
 ( cd "$WT_REPO" && printf '%s' "$DIFF" | bash "$PANEL" --base-sha main > "$tmp/pin9-out" 2> "$tmp/pin9-err" ) || pin9_rc=$?
@@ -1126,8 +1145,7 @@ check "PIN10: control — an unnamed base cannot be verified on a master-only re
 
 PIN11_LEDGER="$tmp/pin11-ledger.jsonl"
 : > "$PIN11_LEDGER"
-git -C "$MASTER_REPO" branch -q elsewhere master
-git -C "$MASTER_REPO" checkout -q elsewhere
+git -C "$MASTER_REPO" checkout -q --orphan elsewhere
 printf 'divergent\n' >> "$MASTER_REPO/f.txt"
 git -C "$MASTER_REPO" add f.txt
 git -C "$MASTER_REPO" commit -q -m elsewhere
@@ -2200,6 +2218,305 @@ check "RL4: an empty --context-file passes no flag to any member" \
     "$(sort "$CTX_SEEN" | tr '\n' ' ')" "gptoss none kimi none qwen3coder none "
 printf '%s' "$DIFF" | CRITICS_JSON="$tmp/critics-all.json" CRITIC_FIRST_PASS="$CTX_STUB" bash "$PANEL" --context-file "$tmp/no-such-ctx" > /dev/null 2>&1
 check "RL4: an unreadable --context-file is a usage error (exit 2)" "$?" "2"
+
+fm="$tmp/fm"
+mkdir -p "$fm/scripts/cr" "$fm/scripts/lib" "$fm/scripts/guardrails" "$fm/home/.himmel" "$fm/home/.config/himmel" "$fm/bridge/consoles"
+cp "$HERE"/*.sh "$HERE"/*.js "$HERE"/*.cjs "$HERE"/*.json "$fm/scripts/cr/"
+cp "$HERE"/../lib/*.sh "$HERE"/../lib/*.cjs "$fm/scripts/lib/"
+cp "$HERE/../guardrails/lib.sh" "$fm/scripts/guardrails/lib.sh"
+printf '%064d\n' 1 > "$fm/home/.config/himmel/go-hmac.key"
+cat > "$fm/cfp.sh" <<'EOS'
+#!/usr/bin/env bash
+slug=""; model=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --slug) slug="$2"; shift 2 ;;
+        --model) model="$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+cat >/dev/null
+printf '%s %s\n' "$slug" "$model" >> "$FM_CAP"
+mode=ok
+for kv in ${FM_BEHAV:-}; do
+    case "${kv%%=*}" in "$slug"|"$slug@$model") mode="${kv#*=}" ;; esac
+done
+case "$mode" in
+    quota) echo "Error: Usage limit reached for the past 5 hours" >&2; exit 1 ;;
+    exhaust) echo "Error: You exceeded your current quota" >&2; exit 1 ;;
+    timeout) exit 124 ;;
+    auth) echo "Error: 401 Unauthorized: not logged in, run codex login" >&2; exit 1 ;;
+    fail) exit 1 ;;
+esac
+printf '# %s First-Pass Review\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n' "$slug"
+EOS
+chmod +x "$fm/cfp.sh"
+cat > "$fm/alert.sh" <<'EOS'
+#!/usr/bin/env bash
+printf '%s|%s|%s\n' "$TG_NOTIFICATION_TYPE" "$TG_KIND" "$(printf '%s' "$TG_MESSAGE" | tr '\n' ' ')" >> "$FM_ALERTS"
+EOS
+chmod +x "$fm/alert.sh"
+
+FM_FLOOR='"claude_floor":{"slug":"claude","model":"claude-opus-5-5","provider":"claude-subscription","effort":"medium","when":"codex-exhausted"}'
+FM_CODEX='{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","effort":"high","mode":"hard","required":true}'
+FM_CR='{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}'
+FM_HARDB='{"slug":"hard-b","model":"claude-sonnet-5-5","provider":"test","tier":"paid","mode":"hard"}'
+FM_STDA='{"slug":"std-a","model":"claude-haiku-5-5","provider":"test"}'
+FM_STDG='{"slug":"std-g","model":"gemini-4-carbon","provider":"test"}'
+FM_STDO='{"slug":"std-o","model":"gemini-4-carbon","provider":"test","origin_nwo":"yotamleo-org/himmel"}'
+fm_reg() {
+    printf '{%s,"panel":[%s],"standby":[%s]}\n' "$FM_FLOOR" "$2" "$3" > "$fm/reg-$1.json"
+}
+fm_reg shipped "$FM_CODEX,$FM_CR" ""
+fm_reg hardb "$FM_CODEX,$FM_HARDB,$FM_CR" ""
+fm_reg stda "$FM_CODEX,$FM_CR" "$FM_STDA"
+fm_reg stdg "$FM_CODEX,$FM_CR" "$FM_STDG"
+fm_reg stdo "$FM_CODEX,$FM_CR" "$FM_STDO"
+fm_reg p8 "$FM_CODEX,$FM_HARDB,$FM_CR" "$FM_STDA"
+printf '{%s,"panel":[{"slug":"codex","model":"gpt-6.2-sol","fallback_models":["gemini-4-carbon"],"provider":"openai-codex","route_provider":"openai-codex","tier":"paid","effort":"high","mode":"hard"},%s],"standby":[%s]}\n' \
+    "$FM_FLOOR" "$FM_CR" "$FM_STDA" > "$fm/reg-p7.json"
+
+fm_policy() {
+    if [ -n "${1:-}" ]; then
+        printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"%s"}}\n' "$1" > "$fm/home/.himmel/config.json"
+    else
+        printf '{"policy":{}}\n' > "$fm/home/.himmel/config.json"
+    fi
+}
+fm_n=0
+fm_repo() {
+    fm_n=$((fm_n + 1))
+    fm_r="$fm/r$fm_n"
+    mkdir -p "$fm_r"
+    git -C "$fm_r" -c init.defaultBranch=main init -q
+    git -C "$fm_r" config user.email t@t.test
+    git -C "$fm_r" config user.name tester
+    git -C "$fm_r" config commit.gpgsign false
+    printf 'line\n' > "$fm_r/foo.sh"
+    git -C "$fm_r" add foo.sh
+    git -C "$fm_r" commit -q -m init
+    fm_base="$(git -C "$fm_r" rev-parse HEAD)"
+    git -C "$fm_r" checkout -q -b feat/x
+    printf 'line\nnull check missing\n' > "$fm_r/foo.sh"
+    git -C "$fm_r" commit -q -am change
+    [ -z "${1:-}" ] || git -C "$fm_r" remote add origin "$1"
+}
+fm_ledger_append() {
+    HOME="$fm/home" HIMMEL_POLICY_FOLLOWS_HOME=1 CR_LEDGER="$fm_r/.git/cr-critic-scores.jsonl" \
+        bash "$fm/scripts/cr/ledger-append.sh" "$@" >/dev/null 2>&1 || { echo "FAIL - fixture ledger-append $1"; fails=$((fails + 1)); }
+}
+fm_stamp() {
+    local fam
+    fam="$(node "$fm/scripts/lib/model-family.cjs" family "$1" 2>/dev/null)" || fam=unknown
+    fm_ledger_append lineage --branch feat/x --kind-of model --family "$fam" --model "$1" --source "${2:-t3:fixture}" --actor launcher
+}
+fm_accepted() {
+    fm_ledger_append avail --branch feat/x --head "$fm_base" --model "$1" --status ok --responding-model "$2"
+}
+fm_run() {
+    local name="$1"; shift
+    local envs=() args=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --) shift; args=("$@"); break ;;
+            *) envs[${#envs[@]}]="$1"; shift ;;
+        esac
+    done
+    : > "$fm/cap-$name"; : > "$fm/alerts-$name"
+    ( cd "${FM_CWD:-$fm_r}" && env -u HIMMEL_API_LANE -u CR_LEDGER -u CRITICS_JSON HOME="$fm/home" HIMMEL_POLICY_FOLLOWS_HOME=1 \
+        CRITIC_PANEL_TIERS=paid CR_TRIVIALITY_OVERRIDE=full CR_TARGET_PR=4242 \
+        CRITIC_FIRST_PASS="$fm/cfp.sh" CRITIC_LEDGER_APPEND="$fm/scripts/cr/ledger-append.sh" \
+        FM_CAP="$fm/cap-$name" FM_ALERTS="$fm/alerts-$name" CR_CRITIC_ALERT_CMD="$fm/alert.sh" \
+        BRIDGE_ROOT="$fm/bridge" HIMMEL_CONSOLE_NAME=fm-chief ${envs[@]+"${envs[@]}"} \
+        bash "$fm/scripts/cr/critic-panel.sh" ${args[@]+"${args[@]}"} <<< "$DIFF" > "$fm/out-$name" 2> "$fm/err-$name" )
+    fm_rc=$?
+}
+fm_count() { if [ -s "$1" ]; then grep -cF -- "$2" "$1"; else echo 0; fi; }
+fm_lines() { if [ -s "$1" ]; then grep -c . "$1"; else echo 0; fi; }
+fm_avail() {
+    node -e '
+      const rows = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+      for (const r of rows) if (r.kind === "avail" && r.head !== process.argv[2])
+        console.log([r.model, r.status, r.reason || "", r.detail || "", r.responding_model || ""].join("|"));' \
+      "$fm_r/.git/cr-critic-scores.jsonl" "$fm_base" 2>/dev/null
+}
+
+fm_policy 2020-01-01; fm_repo
+fm_stamp gpt-6.2-sol
+fm_run p1 CRITICS_JSON="$fm/reg-shipped.json"
+check "P1: exit 9 (no cross-family critic)" "$fm_rc" "9"
+check "P1: nothing dispatched" "$(fm_lines "$fm/cap-p1")" "0"
+check_contains "P1: codex is same-family-skipped" "$(cat "$fm/err-p1")" "codex unavailable (not started) reason=same-family-skipped"
+check "P1: one alert" "$(fm_lines "$fm/alerts-p1")" "1"
+check_contains "P1: the alert asks for a standby row" "$(cat "$fm/alerts-p1")" "no cross-family critic for author openai: add a standby row of another family"
+
+fm_repo; fm_stamp gemini-4-neon; fm_accepted hard-b claude-sonnet-5-5
+fm_run p2 CRITICS_JSON="$fm/reg-hardb.json"
+check "P2: exit 0" "$fm_rc" "0"
+check "P2: the sticky hard-b runs first" "$(awk 'NR == 1 { print $1 }' "$fm/cap-p2")" "hard-b"
+check "P2: codex is never called" "$(fm_count "$fm/cap-p2" codex)" "0"
+check_contains "P2: codex is standby-skipped" "$(cat "$fm/err-p2")" "codex unavailable (not started) reason=standby-skipped"
+
+fm_repo; fm_stamp gemini-4-neon; fm_accepted std-a claude-haiku-5-5
+fm_run p2b CRITICS_JSON="$fm/reg-stda.json"
+check "P2b: exit 0" "$fm_rc" "0"
+check "P2b: codex runs first" "$(awk 'NR == 1 { print $1 }' "$fm/cap-p2b")" "codex"
+check "P2b: std-a is never called" "$(fm_count "$fm/cap-p2b" std-a)" "0"
+check_contains "P2b: std-a is standby-skipped" "$(cat "$fm/err-p2b")" "std-a unavailable (not started) reason=standby-skipped"
+
+fm_repo https://github.com/acme/widgets.git; fm_stamp gemini-4-neon
+fm_run p3 CRITICS_JSON="$fm/reg-stda.json" FM_BEHAV=codex=quota
+check "P3: exit 0" "$fm_rc" "0"
+check "P3: codex then std-a" "$(awk '{print $1}' "$fm/cap-p3" | tr '\n' ' ')" "codex std-a "
+check "P3: no alert" "$(fm_lines "$fm/alerts-p3")" "0"
+
+fm_repo; fm_stamp claude-opus-5-5
+fm_run p4 CRITICS_JSON="$fm/reg-shipped.json" FM_BEHAV=codex=quota
+check "P4: exit 0" "$fm_rc" "0"
+check "P4: the floor ran" "$(fm_count "$fm/cap-p4" claude)" "1"
+check "P4: one alert" "$(fm_lines "$fm/alerts-p4")" "1"
+check_contains "P4: it is the floor's alert" "$(cat "$fm/alerts-p4")" "critic codex-exhausted|critic-floor-only|"
+
+fm_repo; fm_stamp claude-opus-5-5
+fm_run p4b CRITICS_JSON="$fm/reg-stda.json" FM_BEHAV=codex=quota
+check "P4b: exit 0" "$fm_rc" "0"
+check "P4b: the floor ran" "$(fm_count "$fm/cap-p4b" claude)" "1"
+check "P4b: std-a is never called" "$(fm_count "$fm/cap-p4b" std-a)" "0"
+check_contains "P4b: std-a is same-family-skipped" "$(cat "$fm/err-p4b")" "std-a unavailable (not started) reason=same-family-skipped"
+
+fm_repo; fm_stamp claude-opus-5-5
+fm_run p4c CRITICS_JSON="$fm/reg-shipped.json" "FM_BEHAV=codex=quota claude=fail"
+check "P4c: exit 9" "$fm_rc" "9"
+check "P4c: one alert" "$(fm_lines "$fm/alerts-p4c")" "1"
+check_contains "P4c: it is the floor's alert" "$(cat "$fm/alerts-p4c")" "critic codex-exhausted|critic-no-review|"
+
+fm_repo; fm_stamp claude-opus-5-5 headed-arm; fm_stamp gpt-6.2-sol t3:fixture
+fm_run p5 CRITICS_JSON="$fm/reg-shipped.json"
+check "P5: exit 9" "$fm_rc" "9"
+check "P5: no floor" "$(fm_count "$fm/cap-p5" claude)" "0"
+check_contains "P5: the alert names both families" "$(cat "$fm/alerts-p5")" "no cross-family critic for author anthropic,openai: add a standby row of another family"
+
+fm_repo; fm_stamp gemini-4-neon
+fm_run p6 CRITICS_JSON="$fm/reg-hardb.json" FM_BEHAV=codex=timeout
+check "P6: exit 0" "$fm_rc" "0"
+check "P6: codex then hard-b" "$(awk '{print $1}' "$fm/cap-p6" | tr '\n' ' ')" "codex hard-b "
+
+fm_repo; fm_stamp gemini-4-neon
+fm_run p6b CRITICS_JSON="$fm/reg-stda.json" FM_BEHAV=codex=timeout
+check "P6b: exit 9" "$fm_rc" "9"
+check "P6b: std-a is never called" "$(fm_count "$fm/cap-p6b" std-a)" "0"
+check_contains "P6b: std-a is standby-skipped" "$(cat "$fm/err-p6b")" "std-a unavailable (not started) reason=standby-skipped"
+check_contains "P6b: the transient text" "$(cat "$fm/alerts-p6b")" "no cross-family critic answered (transient: codex timeout); retry"
+
+fm_p6c() {
+    : > "$fm/to-$1.log"
+    fm_repo; fm_stamp "$2"
+    fm_run "$1" CRITICS_JSON="$fm/reg-$3.json" PATH="$tmp/bin:$PATH" TO_LOG="$fm/to-$1.log" \
+        CRITIC_TIMEOUT_SECS=240 CRITIC_PANEL_TOTAL_TIMEOUT_SECS=900 CRITIC_PANEL_STARTED_AT=$(( $(date +%s) - $4 ))
+}
+for fm_auth in gemini-4-neon claude-opus-5-5; do
+    fm_p6c "p6c-$fm_auth" "$fm_auth" shipped 840
+    fm_secs="$(_to_field "$fm/to-p6c-$fm_auth.log" secs)"; fm_left="$(_to_field "$fm/to-p6c-$fm_auth.log" left)"
+    fm_d=""; case "$fm_secs$fm_left" in ''|*[!0-9]*) ;; *) fm_d=$(( fm_left - fm_secs )) ;; esac
+    check "P6c: one member, author $fm_auth, 840 s ago: left - secs is 5 +-1 (left=$fm_left secs=$fm_secs)" \
+        "$( [ -n "$fm_d" ] && [ "$fm_d" -ge 4 ] && [ "$fm_d" -le 6 ] && echo yes || echo no)" "yes"
+done
+fm_p6c p6c-now gemini-4-neon shipped 0
+check "P6c: one member, started now: secs is 240" "$(_to_field "$fm/to-p6c-now.log" secs)" "240"
+fm_p6c p6c-two gemini-4-neon hardb 500
+fm_secs="$(_to_field "$fm/to-p6c-two.log" secs)"; fm_left="$(_to_field "$fm/to-p6c-two.log" left)"
+fm_d=""; case "$fm_secs$fm_left" in ''|*[!0-9]*) ;; *) fm_d=$(( fm_left - 2 * fm_secs )) ;; esac
+check "P6c: two hard members, 500 s ago: left - 2 * secs is 4..7 (left=$fm_left secs=$fm_secs)" \
+    "$( [ -n "$fm_d" ] && [ "$fm_d" -ge 4 ] && [ "$fm_d" -le 7 ] && echo yes || echo no)" "yes"
+
+fm_repo; fm_stamp gemini-4-neon
+fm_run p7 CRITICS_JSON="$fm/reg-p7.json" FM_BEHAV=codex@gpt-6.2-sol=exhaust
+check "P7: exit 0" "$fm_rc" "0"
+check "P7: codex, its fallback, then std-a" "$(awk '{print $1}' "$fm/cap-p7" | tr '\n' ' ')" "codex codex std-a "
+check "P7: codex's row is not-accepted, so it is never sticky" "$(fm_avail | grep -c '^codex|unavailable|not-accepted|')" "1"
+check "P7: a not-accepted answer holds no header slot" "$(grep -cF '(1/1 critics responded)' "$fm/out-p7")" "1"
+
+fm_policy; fm_repo; fm_stamp gemini-4-neon
+fm_run p8 CRITICS_JSON="$fm/reg-p8.json" FM_BEHAV=codex=quota
+fm_p8_golden() {
+    cat <<'GOLDEN'
+claude|ok|||claude-opus-5-5
+codex|unavailable|quota-5h|Error: Usage limit reached for the past 5 hours|
+hard-b|ok|||claude-sonnet-5-5
+GOLDEN
+}
+check "P8: key unset: avail rows match the base golden" "$(fm_avail)" "$(fm_p8_golden)"
+check "P8: key unset: exit as base" "$fm_rc" "0"
+fm_policy 2020-01-01
+
+fm_repo; fm_stamp claude-opus-5-5
+fm_run p9 CRITICS_JSON="$fm/reg-stdg.json" FM_BEHAV=codex=quota
+check "P9: exit 0" "$fm_rc" "0"
+check "P9: std-g ran" "$(fm_count "$fm/cap-p9" std-g)" "1"
+check "P9: no floor" "$(fm_count "$fm/cap-p9" claude)" "0"
+check "P9: no alert" "$(fm_lines "$fm/alerts-p9")" "0"
+
+fm_repo; fm_stamp auto
+fm_run p10-unknown CRITICS_JSON="$fm/reg-shipped.json"
+check "P10: unknown lineage: exit 9" "$fm_rc" "9"
+check "P10: unknown lineage: nothing dispatched" "$(fm_lines "$fm/cap-p10-unknown")" "0"
+check_contains "P10: unknown lineage: the reason" "$(cat "$fm/err-p10-unknown")" "reason=impl-family-unknown source=t3:fixture"
+check "P10: unknown lineage: no alert" "$(fm_lines "$fm/alerts-p10-unknown")" "0"
+fm_repo
+fm_run p10-cut CRITICS_JSON="$fm/reg-shipped.json"
+check "P10: no merge-base: exit 9" "$fm_rc" "9"
+check "P10: no merge-base: nothing dispatched" "$(fm_lines "$fm/cap-p10-cut")" "0"
+check_contains "P10: no merge-base: the reason" "$(cat "$fm/err-p10-cut")" "reason=cut-date-unknown"
+fm_policy 2026-12-1; fm_repo; fm_stamp gemini-4-neon
+fm_run p10-key CRITICS_JSON="$fm/reg-shipped.json"
+check "P10: an invalid key: exit 9" "$fm_rc" "9"
+check_contains "P10: an invalid key: the reason" "$(cat "$fm/err-p10-key")" "reason=cutover-key-invalid"
+check "P10: an invalid key: no alert" "$(fm_lines "$fm/alerts-p10-key")" "0"
+fm_policy 2020-01-01
+
+fm_repo; fm_stamp gemini-4-neon
+fm_run p11 CRITICS_JSON="$fm/reg-shipped.json" FM_BEHAV=codex=timeout
+check "P11: exit 9" "$fm_rc" "9"
+check_contains "P11: the transient text" "$(cat "$fm/alerts-p11")" "no cross-family critic answered (transient: codex timeout); retry"
+
+fm_repo; fm_stamp gemini-4-neon
+fm_run p12 CRITICS_JSON="$fm/reg-hardb.json" CRITIC_PANEL_TOTAL_TIMEOUT_SECS=900 CRITIC_PANEL_STARTED_AT=$(( $(date +%s) - 880 ))
+check "P12: exit 9" "$fm_rc" "9"
+check "P12: nothing dispatched" "$(fm_lines "$fm/cap-p12")" "0"
+check_contains "P12: codex skipped for the deadline" "$(cat "$fm/err-p12")" "codex unavailable (not started) reason=standby-skipped detail=deadline"
+check "P12: one alert" "$(fm_lines "$fm/alerts-p12")" "1"
+
+fm_repo; fm_stamp gemini-4-neon
+fm_run p13 CRITICS_JSON="$fm/reg-hardb.json" CR_TRIVIALITY_OVERRIDE=trivial FM_BEHAV=codex=quota
+check "P13: exit 0" "$fm_rc" "0"
+check "P13: codex then hard-b" "$(awk '{print $1}' "$fm/cap-p13" | tr '\n' ' ')" "codex hard-b "
+
+fm_p14_stamp() { fm_stamp claude-opus-5-5 headed-arm; fm_stamp gpt-6.2-sol t3:fixture; }
+for fm_url in https://github.com/yotamleo-org/Himmel.git git@github.com:yotamleo-org/himmel.git ssh://git@github.com/YOTAMLEO-ORG/himmel; do
+    fm_repo "$fm_url"; fm_p14_stamp
+    fm_run p14-ok CRITICS_JSON="$fm/reg-stdo.json"
+    check "P14: origin $fm_url: std-o runs" "$(fm_count "$fm/cap-p14-ok" std-o)" "1"
+    check "P14: origin $fm_url: exit 0" "$fm_rc" "0"
+done
+for fm_url in https://github.com/acme/widgets.git git@github.com:someone/Himmel.git none "$fm/a-local-path" https://gitlab.com/yotamleo-org/himmel.git github.com:yotamleo-org; do
+    if [ "$fm_url" = none ]; then fm_repo; else fm_repo "$fm_url"; fi
+    fm_p14_stamp
+    fm_run p14-no CRITICS_JSON="$fm/reg-stdo.json"
+    check "P14: origin $fm_url: std-o is never called" "$(fm_count "$fm/cap-p14-no" std-o)" "0"
+    check_contains "P14: origin $fm_url: std-o is standby-skipped for its origin" "$(cat "$fm/err-p14-no")" "std-o unavailable (not started) reason=standby-skipped detail=origin"
+    check "P14: origin $fm_url: exit 9" "$fm_rc" "9"
+    check_contains "P14: origin $fm_url: the origin alert" "$(cat "$fm/alerts-p14-no")" "no cross-family critic for author anthropic,openai: the Gemini standby reviews only the himmel repo"
+    fm_run p14-free CRITICS_JSON="$fm/reg-stdg.json"
+    check "P14: origin $fm_url: the field-less std-g still runs" "$(fm_count "$fm/cap-p14-free" std-g)" "1"
+done
+fm_repo https://github.com/acme/widgets.git; fm_cwd_repo="$fm_r"
+fm_repo https://github.com/yotamleo-org/Himmel.git; fm_p14_stamp
+FM_CWD="$fm_cwd_repo" fm_run p14-wt CRITICS_JSON="$fm/reg-stdo.json" -- --worktree "$fm_r"
+check "P14: --worktree: the worktree's origin decides, so std-o runs" "$(fm_count "$fm/cap-p14-wt" std-o)" "1"
+fm_repo https://github.com/yotamleo-org/Himmel.git; fm_cwd_repo="$fm_r"
+fm_repo https://github.com/acme/widgets.git; fm_p14_stamp
+FM_CWD="$fm_cwd_repo" fm_run p14-wt2 CRITICS_JSON="$fm/reg-stdo.json" -- --worktree "$fm_r"
+check "P14: --worktree: a foreign worktree under a himmel cwd refuses std-o" "$(fm_count "$fm/cap-p14-wt2" std-o)" "0"
 
 if [ "$fails" -eq 0 ]; then
     if [ "$_skips" -gt 0 ]; then

@@ -456,8 +456,7 @@ if ! . "$HERE/../../lib/gate-repo-resolver.sh"; then
 fi
 GATE_DIR=$(gate_repo_dir go "; no GO written" " - no GO written") || exit 1
 if ! ROOT=$(go_resolve_root "$ANCHOR"); then
-    # shellcheck disable=SC2031  # go_resolve_root scopes HANDOVER_DIR in a subshell on purpose; this reads the caller's own value
-    echo "go: cannot resolve the handover root merge-on-green reads (HANDOVER_DIR='${HANDOVER_DIR:-}', or the HANDOVER_DIR in $ANCHOR/.env is not a directory) - no GO written" >&2
+    echo "go: cannot resolve the handover root merge-on-green reads (HANDOVER_DIR, or the HANDOVER_DIR in $ANCHOR/.env, is not a directory) - no GO written" >&2
     exit 1
 fi
 if _go_in_harness "$ROOT" "$ANCHOR"; then
@@ -717,17 +716,21 @@ if [ "$FIX_SET" -eq 0 ]; then
     [ -n "$GO_EFFORT" ] || GO_EFFORT="${HIMMEL_VERDICT_EFFORT:-${CLAUDE_CODE_EFFORT_LEVEL:-}}"
     case "$GO_MODEL" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/\[\]-]*) GO_MODEL=unknown ;; esac
     case "$GO_EFFORT" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/\[\]-]*) GO_EFFORT=unknown ;; esac
-    GO_SCRATCH="/tmp/claude-$(id -u)"
+    GO_SCRATCH=""
+    if [ -r "$HERE/../../lib/himmel-tmp.sh" ]; then
+        . "$HERE/../../lib/himmel-tmp.sh"
+        GO_SCRATCH=$(himmel_judge_scratch_root) || GO_SCRATCH=""
+    fi
     GO_EVD=""
-    { [ -d "$GO_SCRATCH" ] || mkdir -m 700 "$GO_SCRATCH" 2>/dev/null; } &&
-        GO_EVD=$(mktemp -d "$GO_SCRATCH/go-persist.XXXXXX") # prim-ok: write-verdict.sh takes evidence only from /tmp/claude-<uid>
+    { [ -z "$GO_SCRATCH" ] || [ -d "$GO_SCRATCH" ] || { (umask 077; mkdir -p "${GO_SCRATCH%/*}") && { { mkdir -m 700 "$GO_SCRATCH" && chmod g-s "$GO_SCRATCH"; } || [ -d "$GO_SCRATCH" ]; }; } 2>/dev/null; } &&
+        { [ -z "$GO_SCRATCH" ] || GO_EVD=$(mktemp -d "$GO_SCRATCH/go-persist.XXXXXX"); } # prim-ok: write-verdict.sh takes evidence only from the judge scratch root
     if [ -n "$GO_EVD" ] \
        && printf 'chief GO for %s PR #%s\nby: %s\nat: %s\ntrust-reviewed: %s\n' "$NWO" "$PR" "$BY" "$AT" "${TRUST:-none}" > "$GO_EVD/evidence.md" \
        && GO_WV=$(bash "$HERE/write-verdict.sh" "go-pr-$PR" GO "$SHA" --pr "$PR" --judge "chief-go-$SHA" \
             ${VREPO:+--repo "$VREPO"} --evidence-file "$GO_EVD/evidence.md" --model "$GO_MODEL" --effort "$GO_EFFORT" 2>&1); then
         :
     else
-        echo "go: warning - the GO is written but its verdict record was not persisted: ${GO_WV:-could not stage the evidence under $GO_SCRATCH}" >&2
+        echo "go: warning - the GO is written but its verdict record was not persisted: ${GO_WV:-could not stage the evidence: the judge scratch root ${GO_SCRATCH:-is unavailable} was refused or unwritable (scripts/lib/himmel-tmp.sh refuses a RAM-backed or unreadable-type root and a HIMMEL_TMP_ROOT that is not an absolute disk path); set HIMMEL_TMP_ROOT to a disk directory and run go.sh again}" >&2
     fi
     [ -z "${GO_EVD:-}" ] || rm -rf "$GO_EVD"
 fi

@@ -41,7 +41,7 @@
 #     segment; or it cannot be resolved (readlink -f, then parent + missing
 #     leaf); or the RESOLVED path is outside every allowed place:
 #       - $HOME/.cache/himmel/verdicts/ (the judge's scratch),
-#       - /tmp/claude-<uid>/ (judge-dir.sh's j<PR> scratch, the session scratchpad),
+#       - claude-<uid>/ under the disk temp root or the legacy scratch root (judge-dir.sh's j<PR> scratch),
 #       - under $HANDOVER_DIR but not inside any inbox/ there: only
 #         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/ and the one file
 #         $HIMMEL_CONSOLE_JUDGE_DOC (headed-arm-worker.sh --judge exports
@@ -253,6 +253,37 @@ case "$tool" in
             case "$resolved" in
                 "$tmpscratch"/*) exit 0 ;;
             esac
+        fi
+        judge_uid=$(id -u)
+        disk_base=${HIMMEL_TMP_ROOT:-}
+        if [ -z "$disk_base" ]; then
+            pw_home=$(getent passwd "$judge_uid" | cut -d: -f6)
+            [ -n "$pw_home" ] || pw_home=${HOME:-}
+            [ -z "$pw_home" ] || disk_base="${pw_home%/}/himmel_tmp"
+        fi
+        case "$disk_base" in
+            /*) ;;
+            *) disk_base="" ;;
+        esac
+        case "$disk_base" in
+            *[!A-Za-z0-9._/+-]*|*//*|*/./*|*/../*|*/.|*/..) disk_base="" ;;
+        esac
+        [ -n "${disk_base%/}" ] || disk_base=""
+        probe=$disk_base
+        while [ -n "$probe" ] && [ ! -e "$probe" ]; do probe=${probe%/*}; done
+        fs_type=""
+        [ -z "$probe" ] || fs_type=$(stat -f -c %T "$probe")
+        [ "${HIMMEL_TMP_FSTYPE_UNKNOWN:-}" != 1 ] || fs_type=""
+        case "$fs_type" in
+            tmpfs|ramfs|"") disk_base="" ;;
+        esac
+        if [ -n "$disk_base" ] && [ -n "$judge_uid" ] && [ ! -L "${disk_base%/}/claude-$judge_uid" ]; then
+            tmpscratch=$(resolve "${disk_base%/}/claude-$judge_uid") || tmpscratch=""
+            if [ -n "$tmpscratch" ]; then
+                case "$resolved" in
+                    "$tmpscratch"/*) exit 0 ;;
+                esac
+            fi
         fi
         if [ -n "${HANDOVER_DIR:-}" ]; then
             root=$(resolve "$HANDOVER_DIR") || deny "write-outside" "handover root does not resolve"

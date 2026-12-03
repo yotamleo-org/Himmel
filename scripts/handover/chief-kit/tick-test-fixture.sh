@@ -200,7 +200,7 @@ export PS_FIXTURE="$W/ps-none.txt"
 export TICK_BANK_CACHE_FILE="$W/bank.json"
 export NEXT_DISPATCH_MIRROR="$W/no-default-mirror"
 export HIMMEL_RELEASE_STATE_DIR="$W/no-release-root"
-export TICK_STATE_DIR="$W/state"
+export TICK_STATE_DIR="$W/state" TICK_FLEET_CENSUS_TTL=0
 export TICK_CIGUARD_PROBE="$W/no-ciguard-probe"
 export TICK_REDMAIN_PROBE="$W/no-redmain-probe"
 export TICK_VERSIONLESS_DONE_PROBE="$W/no-vd-probe" TICK_LEAKS_PROBE=/dev/null TRACKER_JIRA="$W/no-jira-cli"
@@ -212,6 +212,9 @@ export HIMMEL_FAILURE_ROUTES_LOG="$W/failure-routes.log.jsonl"
 export WORKER_SESSION_DIGEST_STATE_DIR="$W/worker-digest"
 printf '#!/bin/sh\necho off\n' > "$W/vmrun-probe.sh"
 export HIMMEL_VMRUN_PROBE="$W/vmrun-probe.sh"
+# shellcheck disable=SC2016  # $* and $HOME expand when the stub probe runs, not here
+printf '#!/bin/sh\necho "$*" >> "%s/vmlease-probe.log"\nd="$HOME/.himmel/vm/leases"\nmkdir -p "$d" && { date +%%s; echo vms=; echo vmorphan=; } > "$d/.tick.last"\n' "$W" > "$W/vmlease-probe.sh"
+export HIMMEL_VMLEASE_PROBE="$W/vmlease-probe.sh"
 mkdir -p "$WORKER_SESSION_DIGEST_STATE_DIR"
 export SUITE_FLAKE_LEDGER="$W/suite-flake.jsonl"
 export SUITE_FLAKE_REPO_ID=tick-test-repo

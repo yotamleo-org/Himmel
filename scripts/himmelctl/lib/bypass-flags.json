@@ -399,6 +399,15 @@
       "remedy": "MERGED_PR_COMMIT_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "MILESTONE_MESSAGE_OK",
+      "hooks": [
+        "scripts/hooks/guard-worker-milestone-message.sh",
+        "marketplace/plugins/himmel-bus/bin/bus"
+      ],
+      "bypasses": "Skips the worker milestone-message refusal (scripts/hooks/guard-worker-milestone-message.sh and the bus send check in marketplace/plugins/himmel-bus/bin/bus).",
+      "remedy": "MILESTONE_MESSAGE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "ORCH_GUARD_DISABLE",
       "hooks": [
         "scripts/hooks/orchestrator-inline-guard.sh"
@@ -501,8 +510,24 @@
       "hooks": [
         "scripts/hooks/guard-subagent-model.sh"
       ],
-      "bypasses": "Skips the \"guard subagent model\" guard (scripts/hooks/guard-subagent-model.sh).",
+      "bypasses": "Skips the two model denies of the \"guard subagent model\" guard (no model named; a Haiku child on a spawning type), not its route check (scripts/hooks/guard-subagent-model.sh).",
       "remedy": "SUBAGENT_MODEL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
+      "name": "RETASK_GUARD_OK",
+      "hooks": [
+        "scripts/hooks/guard-retask-channel.sh"
+      ],
+      "bypasses": "Skips the \"guard retask channel\" guard: an Agent or T3 delegate_task call with no RETASK block, or one reusing a nonce, goes through, and no record row is written (scripts/hooks/guard-retask-channel.sh).",
+      "remedy": "RETASK_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
+      "name": "ROUTE_GUARD_OK",
+      "hooks": [
+        "scripts/hooks/guard-subagent-model.sh"
+      ],
+      "bypasses": "Skips the helper route check of the \"guard subagent model\" guard and records one bypass row in the route ledger (scripts/hooks/guard-subagent-model.sh); a call that names no model is still denied.",
+      "remedy": "ROUTE_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "SUBAGENT_PARK_GUARD_DISABLE",

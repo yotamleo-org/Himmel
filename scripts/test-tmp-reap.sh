@@ -355,6 +355,7 @@ echo "== 14. judge-dir.sh =="
 JDS="$HERE/judge-dir.sh"
 jd() { TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_SESSIONS_DIR="$SESS" bash "$JDS" "$@"; }
 build_tree
+chmod 700 "$JD"
 d="$(jd 9201)"; rc=$?
 check "14. creates and prints the dir" "$d" "$JD/j9201"
 check "14. rc 0" "$rc" 0
@@ -376,7 +377,7 @@ d="$(jd 9a 2>/dev/null)"; rc=$?; check "14. non-numeric PR refused" "$rc" 2; che
 d="$(jd 9201 B 2>/dev/null)"; rc=$?; check "14. suffix outside [a-z] refused" "$rc" 2; check "14. ... and prints no dir" "$d" ""
 d="$(jd 9201 ab 2>/dev/null)"; rc=$?; check "14. multi-char suffix refused" "$rc" 2
 d="$(jd 2>/dev/null)"; rc=$?; check "14. no PR refused" "$rc" 2
-rm -rf "$JD"; build_tree
+rm -rf "$JD"; build_tree; chmod 700 "$JD"
 sleep 300 & OTHER=$!
 mkdir -p "$JD/j9301"; echo "$OTHER $(pstart "$OTHER")" > "$JD/j9301/.holder"
 d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 1; check "14. ... and prints no dir" "$d" ""
@@ -390,7 +391,7 @@ check "14. ... and its target is not written" "$(wc -c < "$ROOT/victim" | tr -d 
 d="$(TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_SESSIONS_DIR="$ROOT/no-sessions" bash "$JDS" 9303)"; check "14. no session ancestor: holder is unknown, not the parent shell" "$(cat "$JD/j9303/.holder")" "- -"
 out="$(reap --apply --judge 9303)"; exists "14. ... and tmp-reap keeps the fresh dir (unknown holder, 6 h floor)" "$JD/j9303"
 conc() {
-    rm -rf "$JD" "$ROOT/cc"; build_tree; mkdir -p "$ROOT/cc"
+    rm -rf "$JD" "$ROOT/cc"; build_tree; chmod 700 "$JD"; mkdir -p "$ROOT/cc"
     local w suf pids=""
     for w in A B; do
         [ "$w" = A ] && suf="$3" || suf="$4"
@@ -413,7 +414,7 @@ check "14. simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(ca
 conc "$JDS" 9602 a b
 check "14. simultaneous, different suffixes: both win (negative control)" "$(cat "$ROOT/cc/rcA" 2>/dev/null)$(cat "$ROOT/cc/rcB" 2>/dev/null)" 00
 NOFLOCK="$T/noflock-bin"; mkdir -p "$NOFLOCK"
-for t in bash cat id mkdir rmdir sleep; do ln -sf "$(command -v "$t")" "$NOFLOCK/$t"; done
+for t in bash cat id mkdir rmdir sleep stat; do ln -sf "$(command -v "$t")" "$NOFLOCK/$t"; done
 conc "$JDS" 9603 "" "" "$NOFLOCK"
 check "14. no flock, simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 1 "
 check "14. ... via the mkdir lock (no .lock file), released on exit" "$([ ! -e "$JD/j9603/.lock" ] && [ ! -e "$JD/j9603/.lock.d" ] && echo clean)" clean
@@ -504,6 +505,24 @@ if [ -r "$DK/session.free/locked" ]; then echo "ok - 16. (unreadable dir still r
     contains "16. a session dir whose age walk fails is kept, never reaped whole" "$(dreap)" "KEEP temp-root $DK/session.free/locked"
 fi
 chmod 755 "$DK/session.free/locked"
+DJ="$DK/claude-$(id -u)"; mkdir -p "$DJ/j9701" "$DJ/j9702" "$DJ/j9703"
+: > "$DJ/j9701/f"; printf '%s\n' "999999 5" > "$DJ/j9701/.holder"
+: > "$DJ/j9702/f"; sleep 300 & JH_D=$!; D_PIDS="$D_PIDS $JH_D"; [ "$(pstart "$JH_D")" -gt 0 ] 2>/dev/null || { echo "FATAL: the live holder has no start time"; exit 1; }; printf '%s\n' "$JH_D $(pstart "$JH_D")" > "$DJ/j9702/.holder"
+: > "$DJ/j9703/f"; printf '%s\n' "999999 5" > "$DJ/j9703/.holder"
+old "$DJ/j9701" "$DJ/j9702"
+out="$(dreap --apply)"
+absent "16. an old judge dir under the disk root whose holder is dead is reaped" "$DJ/j9701"
+exists "16. a judge dir under the disk root whose holder is live is kept" "$DJ/j9702"
+absent "16. a fresh judge dir under the disk root with a dead holder is reaped at once" "$DJ/j9703"
+mkdir -p "$ROOT/claude-$(id -u)/j9704"; : > "$ROOT/claude-$(id -u)/j9704/f"; printf '%s\n' "999999 5" > "$ROOT/claude-$(id -u)/j9704/.holder"
+dreap --apply >/dev/null
+absent "16. a legacy judge dir under the old /tmp root is still reaped (control)" "$ROOT/claude-$(id -u)/j9704"
+mkdir -p "$T/disk2" "$T/linkroot/j9705"; : > "$T/linkroot/j9705/f"; printf '%s\n' "999999 5" > "$T/linkroot/j9705/.holder"
+ln -s "$T/linkroot" "$T/disk2/claude-$(id -u)" || { echo "FATAL: cannot link the symlinked root fixture"; exit 1; }
+[ -d "$T/disk2/claude-$(id -u)/j9705" ] || { echo "FATAL: the symlinked root fixture does not reach j9705"; exit 1; }
+HIMMEL_TMP_ROOT="$T/disk2" dreap --apply >/dev/null; rc=$?
+check "16. the run over a symlinked claude-<uid> root exits 0" "$rc" 0
+exists "16. a judge dir behind a symlinked claude-<uid> under the disk root is never reaped" "$T/linkroot/j9705"
 for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 
 echo

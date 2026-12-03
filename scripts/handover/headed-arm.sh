@@ -146,7 +146,7 @@
 #    own, or a symlink) and every lock operation would then happen inside a
 #    directory this process does not control. It prefers $XDG_RUNTIME_DIR
 #    (per-user 0700 on systemd hosts already) and otherwise falls back to a
-#    uid-qualified path under ${TMPDIR:-/tmp}, created 0700; the resulting
+#    uid-qualified path under the himmel home locks folder, created 0700; the resulting
 #    root - and an explicit HEADED_ARM_LOCK_DIR override, identically - is
 #    then VALIDATED (not a symlink, owned by this user, not group/world-
 #    writable) before anything is claimed inside it. See the validation block
@@ -215,7 +215,7 @@
 # name so a suite can shim them on PATH; HEADED_ARM_REPO overrides the repo
 # root this otherwise derives from its own location; HEADED_ARM_LOCK_DIR
 # overrides the durable per-name claim-lock root (default: $XDG_RUNTIME_DIR
-# if set, else a uid-qualified path under ${TMPDIR:-/tmp} - see the lock-root
+# if set, else a uid-qualified path under the himmel home locks folder - see the lock-root
 # note above) so a suite can point it at a throwaway directory - the override
 # is validated exactly like the default is, never a way around that check;
 # HEADED_ARM_STALE_HOOK (a no-op by default) is invoked right after a lock
@@ -249,10 +249,11 @@
 # failure mode; only a caller that sets HEADED_ARM_RECORDER=1 pays for the
 # extra tty layer.
 #
-# HIMMEL_WORKER_SESSION_TABS=1 (operator switch, default off; "Worker tabs" in
-# docs/handover/running-a-chief.md):
+# Worker tabs (on by default; "Worker tabs" in docs/handover/running-a-chief.md):
 # a worker arm whose HIMMEL_CONSOLE_NAME is set opens as a tab in that
-# chief's one konsole window instead of a --separate window of its own; see
+# chief's one konsole window instead of a --separate window of its own.
+# worker_tabs=off in himmel.conf.local or himmel.conf, or
+# HIMMEL_WORKER_SESSION_TABS=0, turns it off; see
 # tab_launch below. HEADED_ARM_QDBUS (default qdbus6) pins the D-Bus client
 # that opens the tab, so a suite can shim it.
 #
@@ -277,9 +278,11 @@
 # to mean a REAL billed konsole+claude launch, twice -- so it is a
 # structural seam.
 set -u
+_HA_BRAKE_SET="${HEADED_ARM_BRAKE_OFF+1}" _HA_BRAKE_REQ="${HEADED_ARM_BRAKE_OFF-}"
+unset HEADED_ARM_BRAKE_OFF
 
 usage() {
-    echo "usage: headed-arm.sh [--dry-run] [--role chief] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model] [context: 1m|standard]" >&2
+    echo "usage: headed-arm.sh [--dry-run] [--role chief|signer] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model] [context: 1m|standard]" >&2
 }
 
 ROLE=""
@@ -294,10 +297,10 @@ while :; do
             fi
             ROLE="$2"
             case "$ROLE" in
-                chief) : ;;
+                chief|signer) : ;;
                 *)
                     usage
-                    echo "headed-arm.sh: --role must be chief, got: $ROLE" >&2
+                    echo "headed-arm.sh: --role must be chief, got: $ROLE (signer is the only other role)" >&2
                     exit 2
                     ;;
             esac
@@ -331,7 +334,9 @@ if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
 fi
 
 NAME="$1"; DOC="$2"; SIGNAL="$3"; DEADLINE="$4"; LOG="$5"; MODEL="${6:-claude-opus-5-5}"
+[ "$ROLE" != "signer" ] || [ -n "${6:-}" ] || MODEL="claude-sonnet-5-5"
 _context_profile="chief"
+[ "$ROLE" != "signer" ] || _context_profile="signer"
 _context_profiles="$(dirname "$0")/../lanes/plugin-profiles.mjs"
 if [ "${HEADED_ARM_CONTEXT_PID:-}" = "$$" ]; then
     _context_profile="${HEADED_ARM_CONTEXT_PROFILE:-chief}"
@@ -340,12 +345,18 @@ fi
 _ab_autocompact=""
 _sonnet_autocompact=""
 _opus_autocompact=""
+_compact_dir=""
 if [ "${HEADED_ARM_CONTEXT_PID:-}" = "$$" ]; then
     _ab_autocompact="${HEADED_ARM_AB_AUTOCOMPACT:-}"
     _sonnet_autocompact="${HEADED_ARM_SONNET_AUTOCOMPACT:-}"
     _opus_autocompact="${HEADED_ARM_OPUS_AUTOCOMPACT:-}"
+    if [ -z "$ROLE" ]; then
+        case ",$_context_profile," in *,worker-impl,*) _compact_dir="${HEADED_ARM_COMPACT_DIR:-}" ;; esac
+    fi
 fi
 unset HEADED_ARM_CONTEXT_PROFILE HEADED_ARM_WORKER_PROFILES HEADED_ARM_CONTEXT_PID HEADED_ARM_AB_AUTOCOMPACT HEADED_ARM_SONNET_AUTOCOMPACT HEADED_ARM_OPUS_AUTOCOMPACT
+unset HEADED_ARM_COMPACT_DIR HIMMEL_WORKER_COMPACT_DIR
+[ -z "$_compact_dir" ] || export HIMMEL_WORKER_COMPACT_DIR="$_compact_dir"
 if ! _context_json="$(node "$_context_profiles" "$_context_profile" --context)" \
     || ! _profile_mode="$(printf '%s' "$_context_json" | jq -er '.contextMode | select(. == "standard" or . == "1m")')" \
     || ! _profile_autocompact="$(printf '%s' "$_context_json" | jq -er '.autocompact | select(type == "number" and . >= 200000 and . <= 1000000 and floor == .)')"; then
@@ -531,8 +542,93 @@ if [ "$ROLE" = "chief" ]; then
         *) CHIEF_ENV+=("HIMMEL_CHIEF_PREDECESSOR=$HIMMEL_CHIEF_PREDECESSOR") ;;
     esac
 fi
+SIGNER_ENV=()
+if [ "$ROLE" = "signer" ]; then
+    SIGNER_SCRUB=(HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_BRIDGE_SESSION HIMMEL_CONSOLE HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_WORKDIR HIMMEL_CHIEF_PREDECESSOR HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_NAME)
+    for _n in "${SIGNER_SCRUB[@]}"; do ROLE_ENV_UNSET="${ROLE_ENV_UNSET:+$ROLE_ENV_UNSET }-u $_n"; done
+    unset -v HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_HOLD_LABEL WRITE_HOLD_OK "${SIGNER_SCRUB[@]}"
+
+    if [ "${LAUNCHER##*/}" != "claude" ]; then
+        echo "headed-arm.sh: --role signer needs the native claude launcher, got: $LAUNCHER" >&2
+        exit 2
+    fi
+    if [ "$HEADLESS" = "1" ]; then
+        echo "headed-arm.sh: --role signer is a headed session; refusing a headless launch" >&2
+        exit 2
+    fi
+    case "$DOC" in
+        /*) _signer_doc="$DOC" ;;
+        *)  _signer_doc="$REPO/$DOC" ;;
+    esac
+    [ -r "$_signer_doc" ] || { echo "headed-arm.sh: signer doc $_signer_doc is not readable" >&2; exit 2; }
+    for _h in key release spec plan spec-return plan-return lock-token; do
+        _v=""
+        _hit=0
+        while IFS= read -r _line; do
+            case "$_line" in
+                "sign-$_h:"*)
+                    _v="${_line#"sign-$_h:"}"
+                    _v="${_v#"${_v%%[![:space:]]*}"}"
+                    _v="${_v%"${_v##*[![:space:]]}"}"
+                    _hit=1
+                    break
+                    ;;
+            esac
+        done < <(head -n 30 "$_signer_doc")
+        if [ "$_hit" != 1 ] || [ -z "$_v" ]; then
+            echo "headed-arm.sh: signer doc $_signer_doc lacks a non-empty sign-$_h: header line in its first 30 lines" >&2
+            exit 2
+        fi
+        [ "$_h" = "lock-token" ] && continue
+        _en="${_h//-/_}"
+        SIGNER_ENV+=("HIMMEL_SIGN_$(printf '%s' "$_en" | tr '[:lower:]' '[:upper:]')=$_v")
+    done
+    SIGNER_ENV+=("HIMMEL_SIGNER=1" "HIMMEL_SIGNER_DOC=$_signer_doc" "CLAUDE_CODE_EFFORT_LEVEL=medium" "WORKER_SESSION_JIRA_STATUS=0")
+    [ -z "${JIRA_PROJECT_KEY:-}" ] || SIGNER_ENV+=("JIRA_PROJECT_KEY=$JIRA_PROJECT_KEY")
+    [ -z "${HANDOVER_DIR:-}" ] || SIGNER_ENV+=("HANDOVER_DIR=$HANDOVER_DIR")
+    SIGNER_DROP=("${SIGNER_SCRUB[@]}")
+    for _kv in "${SIGNER_ENV[@]}"; do SIGNER_DROP+=("${_kv%%=*}"); done
+    _kept_env=""
+    set -f
+    for _tok in $LAUNCHER_ENV; do
+        _drop=0
+        for _n in "${SIGNER_DROP[@]}"; do [ "${_tok%%=*}" = "$_n" ] && _drop=1; done
+        [ "$_drop" = 1 ] || _kept_env="${_kept_env:+$_kept_env }$_tok"
+    done
+    set +f
+    LAUNCHER_ENV="$_kept_env"
+    _kept_lines=()
+    for _l in ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
+        _drop=0
+        for _n in "${SIGNER_DROP[@]}"; do [ "${_l%%=*}" = "$_n" ] && _drop=1; done
+        [ "$_drop" = 1 ] || _kept_lines+=("$_l")
+    done
+    LAUNCHER_ENV_LINES=(${_kept_lines[@]+"${_kept_lines[@]}"})
+
+    _signer_root="${SIGNER_PLUGIN_ROOT:-}"
+    if [ -z "$_signer_root" ]; then
+        _installed_json="${HIMMEL_INSTALLED_PLUGINS_JSON:-$HOME/.claude/plugins/installed_plugins.json}"
+        # shellcheck disable=SC2016  # $k is a jq --arg
+        _signer_root="$(jq -r --arg k 'himmel-ops@himmel' '(.plugins[$k] // []) | (map(select(.scope == "user"))[0] // .[0]) | .installPath // empty' "$_installed_json" 2>/dev/null)" || _signer_root=""  # swallow-ok: an unreadable installed-plugins state means no plugin; the refusal below names it
+    fi
+    if [ -z "$_signer_root" ] || ! grep -v '^[[:space:]]*#' "$_signer_root/hooks/guard-rm-writes.sh" 2>/dev/null | grep -q 'HIMMEL_SIGNER' \
+        || ! jq -e '[.hooks.PreToolUse[]? | .hooks[]? | .command? | strings | select(contains("guard-rm-writes.sh"))] | length > 0' "$_signer_root/hooks/hooks.json" >/dev/null 2>&1; then
+        echo "headed-arm.sh: the installed himmel-ops plugin (${_signer_root:-not found}) lacks guard-rm-writes mode 3 (HIMMEL_SIGNER); run himmel-update first" >&2
+        exit 2
+    fi
+fi
 claude_floor_gate headed-arm.sh "$DRY_RUN" "$CLAUDE_CLI" || exit 2
-LAUNCH_ARGV=("$LAUNCHER" --model "$MODEL" --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
+_effort_flag="${WORKER_SESSION_EFFORT_FLAG:-}"
+set -f
+for _l in $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
+    case "$_l" in WORKER_SESSION_EFFORT_FLAG=?*) _effort_flag="${_l#*=}" ;; esac
+done
+set +f
+case "$ROLE" in chief) _effort_flag="" ;; esac
+case "$_effort_flag" in '' | low | medium | high | xhigh | max) ;; *) _effort_flag="" ;; esac
+_effort_args=()
+[ -z "$_effort_flag" ] || _effort_args=(--effort "$_effort_flag")
+LAUNCH_ARGV=("$LAUNCHER" --model "$MODEL" ${_effort_args[@]+"${_effort_args[@]}"} --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
 if [ "$ROLE" = "chief" ]; then
     _chief_profile_settings=$(bash "$(dirname "$0")/../lanes/profile-settings.sh" chief) || {
         echo "headed-arm.sh: the chief plugin profile did not resolve; refusing to launch a chief with the full plugin set" >&2
@@ -557,8 +653,23 @@ if [ "$ROLE" = "chief" ]; then
         esac
     fi
 fi
+if [ "$ROLE" = "signer" ]; then
+    _signer_settings=$(bash "$(dirname "$0")/../lanes/profile-settings.sh" signer) || {
+        echo "headed-arm.sh: the signer plugin profile did not resolve; refusing to launch a signer with the full plugin set" >&2
+        exit 2
+    }
+    _signer_mcp=$(bash "$(dirname "$0")/../lanes/profile-settings.sh" signer --mcp-config) || {
+        echo "headed-arm.sh: the signer MCP allowlist did not resolve; refusing to launch a signer with every user-level MCP server" >&2
+        exit 2
+    }
+    [ -n "$_signer_mcp" ] || {
+        echo "headed-arm.sh: the signer profile resolved no MCP allowlist; refusing to launch a signer with every user-level MCP server" >&2
+        exit 2
+    }
+    LAUNCH_ARGV=("$LAUNCHER" --settings "$_signer_settings" --mcp-config "$_signer_mcp" --strict-mcp-config --disallowedTools Edit Agent --permission-mode auto "${LAUNCH_ARGV[@]:1}")
+fi
 if [ "$HEADLESS" = "1" ]; then
-    LAUNCH_ARGV=("$LAUNCHER" --bg --permission-mode auto --model "$MODEL" --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
+    LAUNCH_ARGV=("$LAUNCHER" --bg --permission-mode auto --model "$MODEL" ${_effort_args[@]+"${_effort_args[@]}"} --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
     if [ "$ROLE" = "chief" ]; then
         LAUNCH_ARGV=("$LAUNCHER" "${_chief_profile_args[@]}" "${LAUNCH_ARGV[@]:1}")
     fi
@@ -647,12 +758,12 @@ if [ "$_lg_rc" -ne 0 ]; then
         exit 18
     fi
 fi
-unset UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
+unset UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK
 
 if [ "$DRY_RUN" -eq 1 ]; then
     printf 'headed-arm: would exec: %s\n' "$(printf '%q ' "${LAUNCH_ARGV[@]}")"
-    printf 'headed-arm: env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR%s CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE=%s ARMAUTOMERGE=1%s%s%s\n' \
-        "${ROLE_ENV_UNSET:+ $ROLE_ENV_UNSET}" "$INIT" "${CHIEF_ENV[0]:+ ${CHIEF_ENV[*]}}" "${LAUNCHER_ENV:+ $LAUNCHER_ENV}" "${SUBAGENT_CAPS_ENV[0]:+ ${SUBAGENT_CAPS_ENV[*]}}"
+    printf 'headed-arm: env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR%s CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE=%s ARMAUTOMERGE=1%s%s%s%s\n' \
+        "${ROLE_ENV_UNSET:+ $ROLE_ENV_UNSET}" "$INIT" "${CHIEF_ENV[0]:+ ${CHIEF_ENV[*]}}" "${SIGNER_ENV[0]:+ ${SIGNER_ENV[*]}}" "${LAUNCHER_ENV:+ $LAUNCHER_ENV}" "${SUBAGENT_CAPS_ENV[0]:+ ${SUBAGENT_CAPS_ENV[*]}}"
     for _l in ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
         printf 'launcher-env-line: %s\n' "$_l"
     done
@@ -677,6 +788,18 @@ _ha_outcome() {
 }
 # shellcheck source=scripts/lib/fleet-launch.sh
 . "$(dirname "$0")/../lib/fleet-launch.sh" || exit 10
+_HA_BRAKE_OFF=0
+if [ -n "$_HA_BRAKE_SET" ]; then
+    _ha_csg="$(dirname "$0")/../lib/chokepoint-seam-guard.sh"
+    # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
+    if [ "$_HA_BRAKE_REQ" = 1 ] && { [ -r "$_ha_csg" ] && . "$_ha_csg"; } 2>/dev/null \
+        && fleet_brake_hop_clean "/proc/$$/environ"; then
+        _HA_BRAKE_OFF=1
+    else
+        echo "headed-arm: HEADED_ARM_BRAKE_OFF not honoured (not 1, the seam guard library is unreadable, or this environment carries a Claude Code marker): the hourly brake stays on for this launch" >&2
+    fi
+    unset -v _ha_csg
+fi
 _HA_MANAGED_SETTLED=0
 # shellcheck disable=SC2329  # invoked by EXIT
 _ha_exit() {
@@ -927,7 +1050,13 @@ if [ -n "${HEADED_ARM_LOCK_DIR:-}" ]; then
 elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then
     LOCKDIR="$XDG_RUNTIME_DIR/himmel-headed-arm-locks"
 else
-    LOCKDIR="${TMPDIR:-/tmp}/himmel-headed-arm-locks.$(id -u)"
+    _lock_tmp_lib="$(cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh"
+    # shellcheck source=../lib/himmel-tmp.sh
+    if ! { [ -r "$_lock_tmp_lib" ] && . "$_lock_tmp_lib" && _lock_home="$(himmel_tmp_home_root)"; }; then
+        echo "headed-arm: cannot resolve the claim-lock root (XDG_RUNTIME_DIR is unset and $_lock_tmp_lib gave no home folder) - refusing to silently skip a launch that was never actually claimed" >&2
+        exit 5
+    fi
+    LOCKDIR="$_lock_home/locks/himmel-headed-arm-locks.$(id -u)"
 fi
 case "$LOCKDIR" in
     /*) : ;;
@@ -1111,7 +1240,7 @@ if [ "$ALLOW_TICKET_DUP" != 1 ] && [ "$HEADLESS" != 1 ] && [[ "$NAME" =~ ^([A-Z]
     fi
 fi
 
-if [ -n "${HIMMEL_HOLD_KEY:-}" ] && [ -n "${HIMMEL_HOLD_DOC:-}" ] && [ "$ROLE" != chief ]; then
+if [ -n "${HIMMEL_HOLD_KEY:-}" ] && [ -n "${HIMMEL_HOLD_DOC:-}" ] && [ "$ROLE" != chief ] && [ "$ROLE" != signer ]; then
     _holds_py="${HEADED_ARM_HOLDS_PY:-$(cd "$(dirname "$0")" && pwd)/chief-kit/holds.py}"
     _holds_deadline=$(( $(date +%s) + 60 ))
     _holds_label="${HIMMEL_HOLD_LABEL:-$NAME}"
@@ -1184,12 +1313,12 @@ if [ "$RECORDER" = "1" ]; then
     LAUNCH_CMD=$(printf '%q ' "${LAUNCH_ARGV[@]}")
     # shellcheck disable=SC2206  # LAUNCHER_ENV is a deliberately
     TERM_ARGV=(env -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR $ROLE_ENV_UNSET
-        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} SHELL="$BASH_BIN" $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
+        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} ${SIGNER_ENV[@]+"${SIGNER_ENV[@]}"} SHELL="$BASH_BIN" $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
         script -q -a -f "$LOG" -c "$LAUNCH_CMD")
 else
     # shellcheck disable=SC2206  # LAUNCHER_ENV and ROLE_ENV_UNSET
     TERM_ARGV=(env -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR $ROLE_ENV_UNSET
-        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
+        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} ${SIGNER_ENV[@]+"${SIGNER_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
         "${LAUNCH_ARGV[@]}")
 fi
 
@@ -1213,11 +1342,20 @@ tab_predecessor_name() {
     fi
     printf '%s%s%s\n' "${BASH_REMATCH[1]}" "$letters" "${BASH_REMATCH[3]}"
 }
+tab_host_window() {
+    local a
+    case "$1" in ''|*[!0-9]*|0|1) return 1 ;; esac
+    kill -0 "$1" 2>/dev/null || return 1  # swallow-ok: a pid that cannot be signalled is dead or not ours, so it is not adopted
+    case "$(cat "/proc/$1/comm" 2>/dev/null)" in konsole*) ;; *) return 1 ;; esac  # swallow-ok: a pid with no readable comm is dead or not ours, so it is not adopted
+    while IFS= read -r -d '' a; do
+        case "$a" in tabtitle=HIMMEL-tabs-*) return 0 ;; esac
+    done 2>/dev/null < "/proc/$1/cmdline"  # swallow-ok: an unreadable argv is not a host window
+    return 1
+}
 tab_live_window() {
     local w
     w="$(cat "$LOCKDIR/tabs-$1.window" 2>/dev/null)"  # swallow-ok: no readable record means no window to adopt
-    case "$w" in ''|*[!0-9]*|0|1) return 1 ;; esac
-    case "$(cat "/proc/$w/comm" 2>/dev/null)" in konsole*) ;; *) return 1 ;; esac  # swallow-ok: a pid with no readable comm is dead or not ours, so it is not adopted
+    tab_host_window "$w" || return 1
     printf '%s\n' "$w"
 }
 tab_chain_window() {
@@ -1234,21 +1372,66 @@ tab_chain_window() {
     done < <(ls -1t -- "$LOCKDIR"/tabs-*.window 2>/dev/null)
     return 1
 }
+TAB_HOST=""
+tab_open_host() {
+    local hl="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.host.lock" crc=0 n=0 h end own
+    local hold="${HEADED_ARM_TAB_HOST_HOLD:-60}" polls="${HEADED_ARM_TAB_HOST_POLLS:-40}"
+    local psleep="${HEADED_ARM_TAB_HOST_POLL_SLEEP:-0.25}" wait_s="${HEADED_ARM_TAB_HOST_WAIT:-15}"
+    TAB_HOST=""
+    if [ -n "${HEADED_ARM_TAB_HOST_CLAIM_HOOK:-}" ]; then "$HEADED_ARM_TAB_HOST_CLAIM_HOOK"; fi
+    ( LOCK="$hl" claim_lock "$hl" ) || crc=$?
+    if [ "$crc" = 1 ]; then
+        end=$((SECONDS + wait_s))
+        while [ "$SECONDS" -lt "$end" ]; do
+            if h="$(tab_live_window "$HIMMEL_CONSOLE_NAME")"; then TAB_HOST="$h"; return 0; fi
+            sleep "$psleep"
+        done
+        echo "$(date +%F_%T) WARN: tab host for $HIMMEL_CONSOLE_NAME busy - opening its own window" >> "$LOG"
+        return 1
+    elif [ "$crc" != 0 ]; then
+        echo "$(date +%F_%T) WARN: tab host claim for $HIMMEL_CONSOLE_NAME failed (rc $crc) - opening its own window" >> "$LOG"
+        return 1
+    fi
+    if h="$(tab_live_window "$HIMMEL_CONSOLE_NAME")"; then
+        rm -rf "$hl"
+        TAB_HOST="$h"; return 0
+    fi
+    own="$(cat "$hl/acquired" 2>/dev/null)" || own=""  # swallow-ok: an unreadable stamp matches no later read, so the claim is treated as lost
+    "$KONSOLE" --separate --workdir "$REPO" -p "tabtitle=HIMMEL-tabs-$HIMMEL_CONSOLE_NAME" -e sleep "$hold" >> "$LOG" 2>&1 &
+    h=$!
+    until "$QDBUS" "org.kde.konsole-$h" > /dev/null 2>&1; do  # swallow-ok: the poll only asks whether the window is up yet; a window that never answers is logged below
+        n=$((n + 1))
+        if [ "$n" -ge "$polls" ]; then
+            [ -z "$own" ] || [ "$(cat "$hl/acquired" 2>/dev/null)" != "$own" ] || rm -rf "$hl"  # swallow-ok: a claim with no readable stamp is not ours to remove
+            echo "$(date +%F_%T) WARN: tab host window for $HIMMEL_CONSOLE_NAME did not come up - opening its own window" >> "$LOG"
+            return 1
+        fi
+        sleep "$psleep"
+    done
+    if [ -z "$own" ] || [ "$(cat "$hl/acquired" 2>/dev/null)" != "$own" ]; then  # swallow-ok: a claim with no readable stamp is not ours
+        echo "$(date +%F_%T) WARN: tab host claim for $HIMMEL_CONSOLE_NAME was taken over - host window pid=$h not recorded" >> "$LOG"
+    else
+        if ! ( umask 077; printf '%s\n' "$h" > "$TAB_WINDOW_FILE.$$" && mv -f "$TAB_WINDOW_FILE.$$" "$TAB_WINDOW_FILE" ) 2>>"$LOG"; then
+            rm -f "$TAB_WINDOW_FILE.$$"
+            echo "$(date +%F_%T) WARN: tab host window for $HIMMEL_CONSOLE_NAME not recorded - its next worker opens another host" >> "$LOG"
+        fi
+        rm -rf "$hl"
+    fi
+    echo "$(date +%F_%T) tab host window pid=$h opened for $HIMMEL_CONSOLE_NAME" >> "$LOG"
+    TAB_HOST="$h"
+}
 tab_launch() {
-    local wpid sid tab_sh kv pred record=1
-    case "${HIMMEL_WORKER_SESSION_TABS:-0}" in 1) ;; join) record=0 ;; *) return 1 ;; esac
-    [ "$ROLE" != "chief" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1
+    local wpid sid tab_sh kv pred record=1 adopt_record=0 f
+    for f in "${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/himmel.conf.local" "${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/himmel.conf"; do
+        [ -r "$f" ] || continue
+        case "$(sed -n 's/^worker_tabs=//p' "$f" | head -n 1)" in off) return 1 ;; '') ;; *) break ;; esac
+    done
+    case "${HIMMEL_WORKER_SESSION_TABS:-}" in 0) return 1 ;; join) record=0 ;; esac
+    [ "$ROLE" != "chief" ] && [ "$ROLE" != "signer" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1
     case "${HIMMEL_CONSOLE_NAME:-}" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
     TAB_WINDOW_FILE="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.window"
-    wpid=""
-    if [ "$record" = 0 ]; then
-        wpid="$(tab_live_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
-    elif [ -r "$TAB_WINDOW_FILE" ]; then
-        wpid="$(cat "$TAB_WINDOW_FILE")"
-        case "$wpid" in ''|*[!0-9]*|0|1) wpid="" ;; esac
-    fi
-    if [ -z "$wpid" ] || ! kill -0 "$wpid" 2>/dev/null; then
-        TAB_RECORD=$record; wpid=""
+    wpid="$(tab_live_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
+    if [ -z "$wpid" ]; then
         case "${HIMMEL_CHIEF_PREDECESSOR:-}" in
             ''|*[!A-Za-z0-9._-]*) ;;
             *) wpid="$(tab_live_window "$HIMMEL_CHIEF_PREDECESSOR")" || wpid="" ;;
@@ -1257,7 +1440,13 @@ tab_launch() {
             wpid="$(tab_live_window "$pred")" || wpid=""
         fi
         [ -n "$wpid" ] || wpid="$(tab_chain_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
-        [ -n "$wpid" ] || return 1
+        if [ -n "$wpid" ]; then
+            adopt_record=$record
+        else
+            [ "$record" = 1 ] || return 1
+            tab_open_host || return 1
+            wpid="$TAB_HOST"
+        fi
     fi
     tab_sh="$LOCK/tab.sh"
     case "$tab_sh" in
@@ -1290,11 +1479,14 @@ tab_launch() {
     if ! "$QDBUS" "org.kde.konsole-$wpid" "/Sessions/$sid" runCommand " exec bash $tab_sh" >> "$LOG" 2>&1; then
         echo "$(date +%F_%T) WARN: tab launch for $NAME is ambiguous (runCommand on /Sessions/$sid failed after the tab opened) - not opening a second window" >> "$LOG"
     fi
+    TAB_RECORD=$adopt_record
     KPID="$wpid"
     TAB_SESSION="$sid"
 }
 
-fleet_launch_commit || { echo 'headed-arm: fleet-paused: final commitment refused' >&2; exit 10; }
+_ha_commit=()
+[ "$_HA_BRAKE_OFF" != 1 ] || _ha_commit=(--brake-off)
+fleet_launch_commit ${_ha_commit[@]+"${_ha_commit[@]}"} || { echo 'headed-arm: fleet-paused: final commitment refused' >&2; exit 10; }
 if ! tab_launch; then
     "$KONSOLE" --separate --workdir "$REPO" -p "tabtitle=$NAME" -e "${TERM_ARGV[@]}" >> "$LOG" 2>&1 &
     KPID=$!
@@ -1376,7 +1568,19 @@ if [ "$sv_seen" -eq 1 ]; then
     fi
     if [ -n "$WAKER" ] && [ "$sv_alive" -eq 1 ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] && [ -f "$WAKER" ]; then
         if command -v setsid >/dev/null 2>&1; then
-            setsid bash "$WAKER" --name "$NAME" --service "org.kde.konsole-$KPID" --session "/Sessions/${TAB_SESSION:-1}" --pid "$waker_pid" \
+            _compact_args=()
+            _waker_launch=(bash "$WAKER")
+            if [[ $_compact_dir == /* && $DOC == /* ]] && [ -d "$_compact_dir" ] &&
+                _compact_repo="$(cd -P -- "$REPO" && pwd -P)"; then
+                _compact_args=(--compact-dir "$_compact_dir" --compact-doc "$DOC" --compact-worktree "$_compact_repo")
+                _waker_launch=(env)
+                for _entry in "${TERM_ARGV[@]}"; do
+                    case "$_entry" in HOME=*|CLAUDE_CONFIG_DIR=*|HANDOVER_DIR=*) _waker_launch+=("$_entry") ;; esac
+                done
+                _waker_launch+=(bash "$WAKER")
+            fi
+            setsid "${_waker_launch[@]}" --name "$NAME" --service "org.kde.konsole-$KPID" --session "/Sessions/${TAB_SESSION:-1}" --pid "$waker_pid" \
+                ${_compact_args[@]+"${_compact_args[@]}"} \
                 >> "$LOG" 2>&1 < /dev/null &
         else
             echo "$(date +%F_%T) WARN: no setsid, bus-idle-waker not started for $NAME" >> "$LOG"

@@ -36,6 +36,7 @@ export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
 export ARM_TEMP_CWD_OK=1
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-shield"
+export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 mkdir -p "$ARM_RESUME_DOTENV_ROOT"
 unset ARMAUTOMERGE CR_MERGE_GATE_OK 2>/dev/null || true
 
@@ -117,6 +118,7 @@ make_handover() {
         printf 'resume_cwd: %s\n' "$WORK_REPO"
         printf -- '---\n'
         printf '# Test handover\n'
+        [ -z "${2:-}" ] || printf '%s\n' "$2"
     } > "$path"
     printf '%s' "$path"
 }
@@ -178,9 +180,11 @@ HO_A=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_A" --dry-run 2>&1)
 rc=$?
 assert_rc "a: unpinned non-chief arm exits 0" 0 "$rc"
-assert_contains "a: guard line reports opus default" "arm-resume: model=opus (no --model given; non-chief arms default to opus)" "$out"
+assert_contains "a: guard line reports the routed model, not an opus default" "arm-resume: model=claude-sonnet-5-5 (no --model given; route W2 for kind build" "$out"
+assert_not_contains "a: no opus default" "default to opus" "$out"
 assert_not_contains "a: guard line cites no ruling number" "ruling" "$out"
-assert_model_flag "a: relaunch command carries --model opus" opus "$out"
+assert_model_flag "a: relaunch command carries the routed model" claude-sonnet-5-5 "$out"
+assert_contains "a: relaunch command carries the routed effort" "--effort high " "$out"
 assert_not_contains "a: relaunch command carries no fable token" 'fable' "$out"
 
 out=$(run_arm --help 2>&1)
@@ -209,7 +213,7 @@ rc=$?
 assert_rc "b3: Claude-Fable-5 (mixed case) pin refused" 20 "$rc"
 
 HO_C=$(make_handover)
-out=$(run_arm --time "$(future_time)" --handover "$HO_C" --model claude-fable-5 --fable-ok "operator ruling: judgment lane" --dry-run 2>&1)
+out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_C" --model claude-fable-5 --fable-ok "operator ruling: judgment lane" --dry-run 2>&1)
 rc=$?
 assert_rc "c: justified fable pin exits 0" 0 "$rc"
 assert_contains "c: guard line echoes the reason" "arm-resume: model=claude-fable-5 (fable pinned; reason: operator ruling: judgment lane)" "$out"
@@ -225,11 +229,13 @@ HO_D1=$(make_handover "arm-guard-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_D1" --dry-run 2>&1)
 rc=$?
 assert_rc "d1: unpinned chief arm exits 0" 0 "$rc"
-assert_contains "d1: guard line reports operator default kept" "arm-resume: model=<operator default> (chief arm, unpinned -- no model flag passed, so the launched claude uses the operator's own default; arm-resume never forces Fable)" "$out"
-assert_not_matches "d1: relaunch command carries no --model flag" '(^|[[:space:]])--model([[:space:]=]|$)' "$out"
+assert_contains "d1: guard line reports the chief route" "arm-resume: model=claude-opus-5-5 (no --model given; route C1 for kind chief" "$out"
+assert_model_flag "d1: relaunch command carries Opus" claude-opus-5-5 "$out"
+assert_contains "d1: relaunch command carries the chief effort" "--effort medium " "$out"
+assert_not_matches "d1: the relaunch command carries no --model= spelling" '(^|[[:space:]])--model=' "$out"
 
 HO_D2=$(make_handover "arm-guard-CHIEF.MD")
-out=$(run_arm --time "$(future_time)" --handover "$HO_D2" --model claude-fable-5 --dry-run 2>&1)
+out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_D2" --model claude-fable-5 --dry-run 2>&1)
 rc=$?
 assert_rc "d2: chief arm with fable pin, no --fable-ok, is exempt" 0 "$rc"
 assert_contains "d2: guard line names the chief-arm exemption" "arm-resume: model=claude-fable-5 (fable pinned; chief arm, exempt from --fable-ok)" "$out"
@@ -239,9 +245,9 @@ HO_D3=$(make_handover "arm-guard-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_D3" --dry-run 2>&1)
 rc=$?
 assert_rc "d3: unpinned chief arm exits 0" 0 "$rc"
-assert_contains "d3: guard line reports operator default kept" "arm-resume: model=<operator default> (chief arm, unpinned" "$out"
+assert_contains "d3: guard line reports the chief route" "arm-resume: model=claude-opus-5-5 (no --model given; route C1" "$out"
 HO_D4=$(make_handover "arm-guard-chief.md")
-out=$(run_arm --time "$(future_time)" --handover "$HO_D4" --model claude-fable-5 --dry-run 2>&1)
+out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_D4" --model claude-fable-5 --dry-run 2>&1)
 rc=$?
 assert_rc "d4: chief arm with fable pin, no --fable-ok, is exempt" 0 "$rc"
 assert_contains "d4: guard line names the chief-arm exemption" "arm-resume: model=claude-fable-5 (fable pinned; chief arm, exempt from --fable-ok)" "$out"
@@ -278,6 +284,109 @@ out=$(run_arm --time "$(future_time)" --handover "$HO_E5" --model claude-fable-5
 rc=$?
 assert_rc "e5: --fable-ok=<value> spelling refuses a newline too" 2 "$rc"
 assert_contains "e5: refusal names the single-printable-line rule" 'must be a single printable line' "$out"
+
+HO_F1=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_F1" --model claude-fable-5-1 --fable-ok "judgment lane" --dry-run 2>&1)
+rc=$?
+assert_rc "f1: a resume on claude-fable-5-1 is refused" 25 "$rc"
+assert_contains "f1: the refusal names Fable 5.2 and Fable 5.1" "prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2 and this launch runs claude-fable-5-1 (Fable 5.1). Launch claude-fable-5-2" "$out"
+assert_not_contains "f1: nothing armed (no dry-run completion line)" "dry-run complete" "$out"
+out=$(cd "$TMP" && run_arm --time "$(future_time)" --handover "$HO_F1" --model claude-fable-5-1 --fable-ok "judgment lane" --dry-run 2>&1)
+rc=$?
+assert_rc "f2: refused from a working directory outside the checkout too" 25 "$rc"
+assert_contains "f2: the refusal names Fable 5.2" "is written for Fable 5.2" "$out"
+out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_F1" --model claude-fable-5-1 --fable-ok "judgment lane" --dry-run 2>&1)
+rc=$?
+assert_rc "f3: PROMPT_TARGET_OK=1 arms the refused one" 0 "$rc"
+assert_contains "f3: it says off" "prompt-target: off (PROMPT_TARGET_OK=1):" "$out"
+assert_model_flag "f3: the relaunch command carries the model unchanged" claude-fable-5-1 "$out"
+out=$(run_arm --time "$(future_time)" --handover "$HO_F1" --model claude-fable-5-2 --fable-ok "judgment lane" --dry-run 2>&1)
+rc=$?
+assert_rc "f4: claude-fable-5-2 --fable-ok arms" 0 "$rc"
+assert_not_contains "f4: nothing printed" "prompt-target:" "$out"
+out=$(run_arm --time "$(future_time)" --handover "$HO_F1" --model claude-fable-6 --fable-ok "judgment lane" --dry-run 2>&1)
+rc=$?
+assert_rc "f5: claude-fable-6 --fable-ok arms" 0 "$rc"
+assert_contains "f5: with a note" "prompt-target: note: docs/handover/afk-mode.md was checked up to Fable 5.2 and this launch runs claude-fable-6 (Fable 6)." "$out"
+HO_F6=$(make_handover "arm-target-chief.md")
+out=$(run_arm --time "$(future_time)" --handover "$HO_F6" --dry-run 2>&1)
+rc=$?
+assert_rc "f6: a chief arm with no --model arms" 0 "$rc"
+assert_not_contains "f6: the routed Opus is not refused by the prompt target" "prompt-target: refused" "$out"
+
+HO_G1=$(make_handover "" '> **Leg kind:** design')
+out=$(run_arm --time "$(future_time)" --handover "$HO_G1" --dry-run 2>&1)
+rc=$?
+assert_rc "g1: a design worker resume arms" 0 "$rc"
+assert_contains "g1: a design worker is routed by its leg kind (W5)" "model=claude-opus-5-5 (no --model given; route W5 for kind design" "$out"
+assert_contains "g1: at high effort" "--effort high " "$out"
+HO_G2=$(make_handover "" '> **Leg kind:** build')
+out=$(run_arm --time "$(future_time)" --handover "$HO_G2" --ship-only --dry-run 2>&1)
+rc=$?
+assert_rc "g2: a ship-only resume arms" 0 "$rc"
+assert_contains "g2: a ship-only resume takes W6" "model=claude-sonnet-5-5 (no --model given; route W6 for kind ship-only-resume" "$out"
+assert_contains "g2: at medium effort" "--effort medium " "$out"
+HO_G3=$(make_handover "" '> **Proof leg:** ACME-1')
+out=$(run_arm --time "$(future_time)" --handover "$HO_G3" --dry-run 2>&1)
+assert_contains "g3: a proof leg resume is a proof run (W6)" "route W6 for kind proof-run" "$out"
+HO_G4=$(make_handover "arm-route-chief.md")
+out=$(run_arm --time "$(future_time)" --handover "$HO_G4" --ship-only --dry-run 2>&1)
+assert_contains "g4: a chief stays kind chief even with --ship-only" "route C1 for kind chief" "$out"
+HO_G5=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_G5" --model opus --dry-run 2>&1)
+rc=$?
+assert_rc "g5: an explicit --model still arms" 0 "$rc"
+assert_contains "g5: the explicit pin is kept" "arm-resume: model=opus (explicitly pinned" "$out"
+assert_contains "g5: and the reason names the route it differs from" "route W2 for kind build says claude-sonnet-5-5" "$out"
+HO_G6=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_G6" --dry-run --ship-only=x 2>&1)
+rc=$?
+assert_rc "g6: --ship-only takes no value" 2 "$rc"
+
+HO_H1=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_H1" --effort low --dry-run 2>&1)
+rc=$?
+assert_rc "h1: --effort low arms an unpinned resume" 0 "$rc"
+assert_contains "h1: the guard line names the explicit effort" "effort low (explicit --effort, over the route's high)" "$out"
+assert_contains "h1: the relaunch carries the explicit effort" "--effort low " "$out"
+assert_not_contains "h1: and not the route's" "--effort high " "$out"
+HO_H2=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_H2" --model opus --effort xhigh --dry-run 2>&1)
+rc=$?
+assert_rc "h2: --effort xhigh arms a pinned resume" 0 "$rc"
+assert_contains "h2: the guard line names the explicit effort" "effort xhigh (explicit --effort, over the route's high)" "$out"
+assert_contains "h2: the relaunch carries the explicit effort" "--effort xhigh " "$out"
+assert_not_contains "h2: and not the route's" "--effort high " "$out"
+HO_H3=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_H3" --effort=medium --dry-run 2>&1)
+rc=$?
+assert_rc "h3: --effort=medium is accepted" 0 "$rc"
+assert_contains "h3: the relaunch carries it" "--effort medium " "$out"
+HO_H4=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_H4" --effort banana --dry-run 2>&1)
+rc=$?
+assert_rc "h4: an unknown effort is refused" 2 "$rc"
+assert_contains "h4: the refusal names --effort and the known levels" "--effort must be one of: low medium high xhigh" "$out"
+out=$(run_arm --time "$(future_time)" --handover "$HO_H4" --dry-run --effort 2>&1)
+rc=$?
+assert_rc "h5: --effort with no value is refused" 2 "$rc"
+assert_contains "h5: the refusal names --effort" "--effort requires a value" "$out"
+out=$(run_arm --help 2>&1)
+assert_contains "h6: --help documents --effort" "--effort <level>" "$out"
+
+NONODE="$TMP/nonode"
+mkdir -p "$NONODE"
+printf '#!/usr/bin/env bash\ncase "$*" in *route.mjs*) exit 127 ;; esac\nexec %q "$@"\n' "$(command -v node)" > "$NONODE/node"
+chmod +x "$NONODE/node"
+HO_G7=$(make_handover)
+out=$(SCHTASKS_CMD="$SCHED_STUB/schtasks" PATH="$NONODE:$SCHED_STUB:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO_G7" --dry-run 2>&1)
+rc=$?
+assert_rc "g7: with no router answer an unpinned resume is refused" 26 "$rc"
+assert_contains "g7: the refusal names --model" "pass --model" "$out"
+out=$(SCHTASKS_CMD="$SCHED_STUB/schtasks" PATH="$NONODE:$SCHED_STUB:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO_G7" --model sonnet --dry-run 2>&1)
+rc=$?
+assert_rc "g7: with no router answer a pinned resume still arms" 0 "$rc"
+
 
 echo "---"
 echo "Run scripts/handover/test-arm-resume.sh and scripts/handover/test-arm-resume-identity.sh"

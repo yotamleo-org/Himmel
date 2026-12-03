@@ -158,6 +158,9 @@ now_s="$(date -u +%s)"
 cutoff=$((now_s - WINDOW_DAYS * 24 * 3600))
 
 SUB=""
+if [ -z "${LUNA_VAULT_PATH:-}" ] && . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then
+    load_dotenv --no-env LUNA_VAULT_PATH || true
+fi
 if [ -n "${LUNA_VAULT_PATH:-}" ]; then
     SUB="$LUNA_VAULT_PATH"
 else

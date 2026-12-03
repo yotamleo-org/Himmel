@@ -26,8 +26,10 @@
 // there is no v2-subagent-history-copy and no fast-mode toggle to carry or
 // disable here; nothing to implement for that requirement.
 import { existsSync, mkdirSync, chmodSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawn } from "bun";
 import { BASH_BIN, REPO_ROOT, killTree, detectContentFilter, NON_INTERACTIVE_EDITOR_ENV, type PermissionMode } from "./run";
 import { SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
@@ -47,7 +49,7 @@ export function claudexSessionRoot(): string {
 export function composeClaudexWorkerPrompt(task: string, sessionDir: string, branch: string, opts?: { shared?: boolean; model?: string; base?: string }): string {
   const outbox = join(sessionDir, "outbox.jsonl");
   const context = join(sessionDir, "context.md");
-  const rawModel = opts?.model ?? CODEX_MODELS[0];
+  const rawModel = opts?.model ?? CODEX_MODELS[0] ?? "an unrecognized codex slug";
   const resolvedModel = /^[A-Za-z0-9._-]+$/.test(rawModel) ? rawModel : "an unrecognized codex slug";
   const base = opts?.base && /^[A-Za-z0-9._\/-]+$/.test(opts.base) ? opts.base : "main";
   const branchLine = opts?.shared
@@ -198,13 +200,116 @@ export function revalidateSharedWorktree(deps: {
 }
 
 export type EffortLevel = "low" | "medium" | "high" | "xhigh";
-const CODEX_MODELS = [
-  "gpt-6.2-sol", "gpt-6.2-astra",
-  "gpt-6.1-sol", "gpt-6.1-terra",
-  "gpt-6-sol", "gpt-6-astra", "gpt-6-luna",
-  "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
-] as const;
-export type CodexModelTier = typeof CODEX_MODELS[number];
+export type CodexModelTier = string;
+
+type SupportedModelsReader = {
+  check: (model: string, opts?: { lane?: string; file?: string }) => {
+    ok: boolean;
+    id?: string | null;
+    exitCode: number;
+    nearest?: string | null;
+    message?: string;
+  };
+  list: (opts?: { lane?: string; current?: boolean; file?: string }) => {
+    ok: boolean;
+    ids?: string[];
+    exitCode: number;
+    message?: string;
+  };
+};
+
+const THIS_DIR = dirname(fileURLToPath(import.meta.url));
+const SUPPORTED_MODELS_READER_PATH = resolve(THIS_DIR, "../lib/supported-models.cjs");
+const LANES_JSON_PATH = resolve(THIS_DIR, "../lanes/lanes.json");
+
+function loadSupportedModelsReader(readerPath: string = SUPPORTED_MODELS_READER_PATH): SupportedModelsReader | null {
+  try {
+    const req = createRequire(import.meta.url);
+    return req(readerPath) as SupportedModelsReader;
+  } catch {
+    return null;
+  }
+}
+
+const supportedModelsReader: SupportedModelsReader | null = loadSupportedModelsReader();
+
+function loadCodexModels(
+  reader: SupportedModelsReader | null = supportedModelsReader,
+  lanesPath: string = LANES_JSON_PATH,
+): readonly CodexModelTier[] {
+  try {
+    if (!reader || typeof reader.list !== "function") return [];
+    const supported = reader.list({ lane: "claudex" });
+    if (!supported.ok || !supported.ids) return [];
+    const allowed = new Set(supported.ids);
+    const lanes = JSON.parse(readFileSync(lanesPath, "utf8"))?.lanes;
+    const claudex = Array.isArray(lanes) ? lanes.find((l: { id?: string }) => l?.id === "claudex") : undefined;
+    if (!claudex || !Array.isArray(claudex.models)) return [];
+    return claudex.models
+      .map((m: { id?: string }) => m?.id)
+      .filter((id: unknown): id is string => typeof id === "string" && allowed.has(id));
+  } catch {
+    return [];
+  }
+}
+
+export const CODEX_MODELS: readonly CodexModelTier[] = Object.freeze(loadCodexModels());
+
+export function checkClaudexModel(
+  model: string,
+  opts?: {
+    env?: Record<string, string | undefined>;
+    reader?: SupportedModelsReader | null;
+    readerPath?: string;
+    lanesPath?: string;
+    writeStderr?: (msg: string) => void;
+  },
+): { ok: true; id: CodexModelTier } | { ok: false; error: string } {
+  const env = opts?.env ?? process.env;
+  const writeStderr = opts?.writeStderr ?? ((msg: string) => console.error(msg));
+  if (env.SUPPORTED_MODEL_OK === "1") {
+    writeStderr(`supported-models: off (SUPPORTED_MODEL_OK=1): ${model} bypassed (caller-first override)`);
+    return { ok: true, id: model };
+  }
+  const reader = opts && "reader" in opts
+    ? opts.reader
+    : (opts?.readerPath ? loadSupportedModelsReader(opts.readerPath) : supportedModelsReader);
+  if (!reader || typeof reader.check !== "function" || typeof reader.list !== "function") {
+    const rp = opts?.readerPath ?? SUPPORTED_MODELS_READER_PATH;
+    return {
+      ok: false,
+      error: `supported-models: refused: cannot verify ${model}: ${rp} cannot be read. Fix the list, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`,
+    };
+  }
+  const res = reader.check(model, { lane: "claudex" });
+  if (!res.ok) {
+    return { ok: false, error: res.message ?? `supported-models: refused: ${model} is not a supported model.` };
+  }
+  const supported = reader.list({ lane: "claudex" });
+  if (!supported.ok || !supported.ids) {
+    return {
+      ok: false,
+      error: supported.message ?? `supported-models: refused: cannot verify ${model}: supported model list cannot be read. Fix the list, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`,
+    };
+  }
+  const lanesPath = opts?.lanesPath ?? LANES_JSON_PATH;
+  const laneModels = loadCodexModels(reader, lanesPath);
+  if (laneModels.length === 0) {
+    return {
+      ok: false,
+      error: `supported-models: refused: cannot verify ${model}: ${lanesPath} cannot be read or lists no claudex models. Fix the list, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`,
+    };
+  }
+  const canonical = res.id ?? model;
+  if (!laneModels.includes(canonical)) {
+    const nearestCodex = laneModels[0];
+    return {
+      ok: false,
+      error: `supported-models: refused: ${model} is not a supported model on lane claudex. Nearest supported model: ${nearestCodex}. Launch ${nearestCodex}, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`,
+    };
+  }
+  return { ok: true, id: canonical };
+}
 export type CodexContextTier = "272k" | "353k" | "900k";
 export const CODEX_CONTEXT_TIER_WINDOW: Record<CodexContextTier, string> = { "272k": "272000", "353k": "353000", "900k": "900000" };
 export type ClaudexParsedArgs = { task?: string; briefFile?: string; cwd: string; name?: string; branch?: string; timeoutMins?: number; permMode?: PermissionMode; effort?: EffortLevel; model?: CodexModelTier; contextTier?: CodexContextTier; force: boolean; skipAuthPreflight: boolean; profile: string; addPlugins: string[]; roundsOverride?: string };
@@ -243,8 +348,9 @@ const CLAUDEX_FLAG_TABLE: FlagTable<ClaudexParsedArgs> = {
   "--model": {
     kind: "value",
     apply: (s, v) => {
-      if (!CODEX_MODELS.includes(v as CodexModelTier)) return `--model must be one of ${CODEX_MODELS.join("|")} (got "${v}"); see docs/tooling-catalog.md#claude-codex`;
-      s.model = v as CodexModelTier;
+      const verdict = checkClaudexModel(v);
+      if (!verdict.ok) return verdict.error;
+      s.model = verdict.id;
       return undefined;
     },
   },
@@ -758,6 +864,11 @@ export async function executeClaudexRun(deps: {
   }
 }
 
+export function seedWorktreeLocal(primary: string, worktree: string): void {
+  const r = Bun.spawnSync([BASH_BIN, join(REPO_ROOT, "scripts", "lib", "seed-worktree-local.sh"), primary, worktree], { stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) console.error(`spawn-claudex: WARN the himmel local keys were not seeded into ${worktree}: ${r.stderr.toString().trim()}`);
+}
+
 export async function runClaudexSharedDispatch(p: {
   repoDir: string; worktree: string; branch: string; needsWorktreeAdd: boolean;
   lockScript: string; gitAdd: () => void; runBody: () => Promise<number>;
@@ -916,13 +1027,14 @@ async function main(): Promise<void> {
   let code: number;
   if (!sharedMode) {
     g(["worktree", "add", worktree, "-b", branch]);
+    seedWorktreeLocal(absCwd, worktree);
     ensureWorkspaceTrust(worktree);
     code = await runBody(() => teardownMintedWorktree(absCwd, worktree, branch));
   } else {
     const lockScript = join(REPO_ROOT, "scripts", "lib", "shared-branch-lock.sh");
     const shared = await runClaudexSharedDispatch({
       repoDir: absCwd, worktree, branch, needsWorktreeAdd, lockScript,
-      gitAdd: () => g(["worktree", "add", worktree, branch]), runBody,
+      gitAdd: () => { g(["worktree", "add", worktree, branch]); seedWorktreeLocal(absCwd, worktree); }, runBody,
       revalidateClean: () => revalidateSharedWorktree({
         needsWorktreeAdd, branch, worktree,
         worktreeOf: (b) => gitWorktreeOf(absCwd, b),

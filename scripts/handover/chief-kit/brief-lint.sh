@@ -100,8 +100,42 @@ mirror_heal() {
     python3 -I "$(dirname "$0")/mirror_heal.py" "$doc" "$(resolve_cli)" "$key_re" >&2 || true  # swallow-ok: the heal is advisory, the rules that follow still refuse an unhealed mirror
 }
 
+resume_pred_ran() {
+    local doc="$1" key="$2" base stem dir tok letter prev root f fstem ftok p k cand="" ptitle count=0 ptoks=()
+    base="${doc##*/}"; stem="${base%.md}"
+    case "$stem" in *-RESUME) ;; *) return 1 ;; esac
+    tok="$(printf '%s\n' "$stem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)" || tok=""  # swallow-ok: no worker token means no predecessor, which can only refuse
+    [ -n "$tok" ] || return 1
+    letter="${tok: -1}"
+    case "$letter" in [b-z]) ;; *) return 1 ;; esac
+    root="${tok%?}"
+    prev="$(printf '%s' "$letter" | tr 'b-z' 'a-y')"
+    if [ "$prev" = a ]; then ptoks=("$root" "${root}a"); else ptoks=("${root}${prev}"); fi
+    dir="$(dirname "$doc")"
+    for f in "$dir"/*.md; do
+        { [ -f "$f" ] && [ ! -L "$f" ]; } || continue
+        fstem="${f##*/}"
+        [ "$fstem" != "$base" ] || continue
+        fstem="${fstem%.md}"
+        case "$fstem" in "$key"-*) ;; *) continue ;; esac
+        ftok="$(printf '%s\n' "$fstem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)" || ftok=""  # swallow-ok: no worker token means not a candidate
+        for p in "${ptoks[@]}"; do
+            [ "$ftok" = "$p" ] || continue
+            grep -q '^## Results' "$f" || continue  # read-sink-ok: the candidate is a file beside the brief being linted
+            count=$((count + 1)); cand="$f"
+            break
+        done
+    done
+    [ "$count" -eq 1 ] || return 1
+    ptitle="$(sed -n '/^# /{p;q;}' "$cand")"  # read-sink-ok: the candidate is a file beside the brief being linted
+    while read -r k; do
+        printf '%s\n' "$ptitle" | grep -Eq "(^|—|[[:space:]([{<\"'/,:])${k}([[:space:]]|[]),.:;!?'\"/>}]|—|\$)" || return 1
+    done < <(sed -n '/^# /{p;q;}' "$doc" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+')  # read-sink-ok: the brief being linted
+    worker_doc_has_run "$cand"
+}
+
 core_rule() {
-    local cli core_err core_rc=0 core_state_root=""
+    local cli core_err core_rc=0 core_state_root="" ran=0 origin_url="" kitroot top key title
     [ "$judge" -eq 0 ] || return 0
     [ -n "$key_re" ] || key_re="$(title_key_re)"
     # shellcheck source=../../lib/load-dotenv.sh
@@ -112,8 +146,20 @@ core_rule() {
         core_state_root="$(handover_root 2>/dev/null)" || core_state_root=""  # swallow-ok: no root means no absolute Writes path counts, which can only refuse more
     fi
     cli="$(resolve_cli)"
-    core_err="$(python3 -I - "$doc" "$cli" "$core_state_root" "$(cd "$(dirname "$0")" && pwd)" "$key_re" <<'PY'
-import json, os, re, subprocess, sys
+    # shellcheck source=../../lib/git-clean.sh
+    . "$(dirname "$0")/../../lib/git-clean.sh"
+    title="$(sed -n '/^# /{p;q;}' "$doc")"  # read-sink-ok: the brief being linted
+    key=""; [[ "$title" =~ ([A-Z][A-Z0-9]*-[0-9]+) ]] && key="${BASH_REMATCH[1]}"
+    if worker_doc_has_run "$doc"; then ran=1; elif [ -n "$key" ] && resume_pred_ran "$doc" "$key"; then ran=1; fi
+    if [ "$ran" -eq 1 ]; then
+        kitroot="$(cd "$(dirname "$0")/../../.." && pwd -P)"
+        top="$(git_clean -C "$kitroot" rev-parse --show-toplevel 2>/dev/null)" || top=""  # swallow-ok: no repository means no origin, which refuses the read
+        if [ "$top" = "$kitroot" ]; then
+            origin_url="$(git_clean -C "$kitroot" remote get-url origin 2>/dev/null)" || origin_url=""  # swallow-ok: no origin means the read is refused
+        fi
+    fi
+    core_err="$(python3 -I - "$doc" "$cli" "$core_state_root" "$(cd "$(dirname "$0")" && pwd)" "$key_re" "$ran" "$origin_url" <<'PY'
+import json, os, re, signal, subprocess, sys
 from datetime import datetime
 
 sys.path.insert(0, sys.argv[4])
@@ -256,6 +302,74 @@ for (mirror, kpaths, design), ks in groups.items():
         if len(sgot) != len(core):
             failed('spec-check printed no parseable line for %s' % ', '.join(k for k in core if k not in sgot))
         spec.update(sgot)
+ran, origin = sys.argv[6] == '1', sys.argv[7]
+NWO_RE = re.compile(r'^(?:git@github\.com:|ssh://git@github\.com/|https://github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$')
+
+def open_prs(key):
+    step, p, old = 'command', None, {}
+    def on_signal(signum, frame):
+        if p is not None:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                p.wait(timeout=1)
+            except Exception:  # swallow-ok: the exit that follows is the answer
+                pass
+        os._exit(3)
+    try:
+        gh = os.environ.get('BRIEF_LINT_GH', '')
+        if gh:
+            cmd = [gh]
+        else:
+            reader = os.path.normpath(os.path.join(sys.argv[4], '..', '..', 'lib', 'gh-read.sh'))
+            step = 'gh-read.sh check'
+            if not (os.path.isfile(reader) and os.access(reader, os.R_OK)):
+                return None, 'gh-read.sh missing or unreadable at %s' % reader
+            cmd = ['bash', reader]
+        step = 'origin'
+        m = NWO_RE.match(origin)
+        if not m:
+            host = re.match(r'^(?:[A-Za-z][A-Za-z0-9+.-]*://(git@)?([A-Za-z0-9.-]+)(?::[0-9]+)?(?:/|$)|(git@)([A-Za-z0-9.-]+):)', origin)
+            shown = (host.group(2) or host.group(4)) if host and origin.count('@') == (1 if host.group(1) or host.group(3) else 0) else 'none'
+            return None, 'origin not a GitHub remote (%s)' % shown
+        nwo = m.group(1)
+        raw = os.environ.get('BRIEF_LINT_GH_TIMEOUT', '')
+        limit = int(raw) if re.fullmatch(r'[0-9]+', raw) and int(raw) >= 1 else 20
+        step = 'read'
+        for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            old[s] = signal.signal(s, on_signal)
+        p = subprocess.Popen(cmd + ['pr', 'list', '-R', nwo, '--state', 'open', '--search', key + ' in:title', '--json', 'number,title,state', '--limit', '20'],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                             env=dict(os.environ, GH_READ_TIMEOUT=str(limit)))
+        try:
+            out, _err = p.communicate(timeout=limit)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.wait()
+            return None, 'timed out after %d s' % limit
+        step = 'exit'
+        if p.returncode != 0:
+            return None, 'exit %d' % p.returncode
+        step = 'shape'
+        rows = json.loads(out)
+        if not (isinstance(rows, list) and all(isinstance(r, dict) and isinstance(r.get('number'), int) and not isinstance(r.get('number'), bool)
+                                               and isinstance(r.get('title'), str) and isinstance(r.get('state'), str) for r in rows)):
+            return None, 'unparseable reply'
+        named = re.compile(r'(?<![\w-])%s(?!\w)' % re.escape(key))
+        return [r['number'] for r in rows if r['state'] == 'OPEN' and named.search(r['title'])], None
+    except ValueError:
+        return None, 'unparseable reply'
+    except Exception as e:  # swallow-ok: every failure is reported as the why of a refusal
+        return None, '%s: %s' % (step, e)
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+
 refusals = []
 log = os.path.join(os.path.dirname(os.path.abspath(doc)), 'core-gate.jsonl')
 for k in keys:
@@ -273,7 +387,28 @@ for k in keys:
         except OSError as e:
             refusals.append('core brief %s bypass=%s was not recorded: core-gate.jsonl not written (%s); fix the bucket directory, then re-run' % (k, t[2], e))
     if t[0] == 'BYPASS-NEEDS-SPEC':
-        refusals.append('core brief %s is core and its %s bypass waives the signature, never the spec: %s; run minerva to one critic round (a docs-only design leg may write it), then jira release operator spec-review' % (k, t[2], ' '.join(t[3:])))
+        prs, why = open_prs(k) if ran else (None, None)
+        refusal = ('core brief %s is core and its %s bypass waives the signature, never the spec: %s; run minerva to one critic round (a docs-only design leg may write it), then jira release operator spec-review' % (k, t[2], ' '.join(t[3:])))
+        if prs:
+            brief = os.path.abspath(doc)
+            try:
+                old = open(log, encoding='utf-8').read() if os.path.exists(log) else ''
+                if not any('"key": "%s"' % k in l and json.dumps(brief) in l and '"outcome": "relaunch-exempt"' in l for l in old.splitlines()):
+                    with open(log, 'a', encoding='utf-8') as f:
+                        f.write(json.dumps(dict(ts=datetime.now().astimezone().isoformat(timespec='seconds'), key=k,
+                            worker=os.path.basename(brief)[:-3], brief=brief, matched=None, outcome='relaunch-exempt',
+                            bypass=t[2], spec_check=verdict[k], chief='', prs=prs)) + '\n')
+                print('brief-lint: %s bypass=%s relaunch-exempt from BYPASS-NEEDS-SPEC: the doc has run and open PR %s names it; the spec is still owed'
+                      % (k, t[2], ','.join('#%d' % n for n in prs)), file=sys.stderr)
+            except OSError as e:
+                refusals.append('relaunch exemption for %s was not recorded: core-gate.jsonl not written (%s); fix the bucket directory, then re-run' % (k, e))
+        else:
+            if why:
+                refusal += ('; the open-PR read failed (%s), so the relaunch exemption cannot be proven: re-run once gh answers; arm-resume.sh --tier worker skips this gate, '
+                            'so use it only after confirming by hand that this doc has run and an open PR names %s '
+                            '(gh pr list -R %s --state open --search "%s in:title"), never for a fresh brief'
+                            % (why, k, (NWO_RE.match(origin).group(1) if NWO_RE.match(origin) else '<owner>/<repo>'), k))
+            refusals.append(refusal)
     if t[0] == 'UNKNOWN':
         refusals.append('core brief %s is not in the Jira mirror, so neither core nor a bypass can be proven; refresh the mirror, then re-run' % k)
     elif t[0] == 'CORE' and spec[k].split()[0] == 'SPEC-NEEDS-OPERATOR':

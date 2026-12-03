@@ -826,7 +826,7 @@ MM="$WORK/mw/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","labe
 I="$(new_inbox mw)"
 rm -f "$STUB/mw-dispositions"
 mw_tick "$MLB:RESOLVED"
-CHIEF_WAIT_DISPATCH="$STUB/mw-dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=0 start "$I" "$WORK/mw1.out" --workers-from "$MM"
+HOUSEKEEPING_DIGEST_SECS=0 CHIEF_WAIT_DISPATCH="$STUB/mw-dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=0 start "$I" "$WORK/mw1.out" --workers-from "$MM"
 wait_hb "$I" || fail "(10901-1) no baseline heartbeat"
 printf -- '- 19:16 BLOCKED merge-message-shape — the gate refuses the merge message\n' >> "$MB"
 printf '# disposition ACME-16 classification BLOCKED: needs slicing\n' > "$STUB/mw-dispositions"
@@ -845,13 +845,13 @@ check "(10901-2) setup: a baseline arm names the BLOCKED and saves it in the key
 [ "$rc" = running ] && stop_waiter "$WPID"
 rm -f "$I.wait.markerwoke"
 mw_tick "$MLB:BLOCKED" "doctor=C53"
-start "$I" "$WORK/mw3.out" --workers-from "$MM"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/mw3.out" --workers-from "$MM"
 wait_exit "$WPID"
 check "(10901-2) a re-arm with the BLOCKED in the saved key and never named: the doctor wake names it" \
     "0|1|1" "$rc|$(grep -c '^WAKE doctor' "$WORK/mw3.out")|$(grep -cx "WAKE worker-blocked $MLB" "$WORK/mw3.out")"
 [ "$rc" = running ] && stop_waiter "$WPID"
 mw_tick "$MLB:BLOCKED" "doctor=C53,C54"
-start "$I" "$WORK/mw4.out" --workers-from "$MM"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/mw4.out" --workers-from "$MM"
 wait_exit "$WPID"
 check "(10901-2) once named, the next wake carries no worker-blocked line" \
     "0|1|0" "$rc|$(grep -c '^WAKE doctor' "$WORK/mw4.out")|$(grep -c '^WAKE worker-blocked' "$WORK/mw4.out")"
@@ -1033,6 +1033,36 @@ check "(dr10) an open-PR read that hangs past its 20 s bound still wakes" "0|WAK
 [ "$rc" = running ] && stop_waiter "$WPID"
 rm -f "$STUB/gh.hang" "$STUB/gh.heads"
 unset TICK_STATE_DIR CHIEF_WAIT_GH
+
+rb_arm_out() {
+    start "$1" "$2"
+    wait_exit "$WPID"
+    if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
+}
+reset_stub
+I="$(new_inbox rb1)"
+rb_mixed='- 19:21Z [telegram from=1 chat=2 answers=4] Yes we should verify as part of completion of the work'
+printf '%s\n' "$rb_mixed" >> "$I"
+rb_arm_out "$I" "$WORK/rb1.out"
+check "(rb1) the wake ends the wait with exit 0" "0" "$rc"
+check "(rb1) the wake is the telegram block, then the line, then READ-BACK-OWED for ask 4" \
+    "$(printf 'WAKE telegram\n%s\nREAD-BACK-OWED rb=1 ask=4 reply="Yes we should verify as part of completion of the work"' "$rb_mixed")" \
+    "$(sed 's/ — send the operator.*//' "$WORK/rb1.out")"
+check "(rb1) the exit reason is the telegram wake" "yes" "$(grep -q 'exit=wake-telegram' "$I.wait" && echo yes)"
+check "(rb1) the mark is recorded beside the inbox, once" "1" "$(grep -c '^mark	' "$I.readback" 2>/dev/null || true)"
+start "$I" "$WORK/rb2.out"
+wait_hb "$I" || fail "(rb2) no baseline heartbeat"
+check "(rb2) a re-arm on the drained inbox keeps waiting" "running" "$(kill -0 "$WPID" 2>/dev/null && echo running || echo exited)"
+stop_waiter "$WPID"
+check "(rb2) and repeats neither the WAKE block nor READ-BACK-OWED" "0" "$(grep -c 'WAKE telegram\|READ-BACK-OWED' "$WORK/rb2.out")"
+check "(rb2) and records no second mark" "1" "$(grep -c '^mark	' "$I.readback" 2>/dev/null || true)"
+I="$(new_inbox rb3)"
+printf -- '- 19:22Z [telegram from=1 chat=2 answers=4] yes merge it\n' >> "$I"
+rb_arm_out "$I" "$WORK/rb3.out"
+check "(rb3) the wake ends the wait with exit 0" "0" "$rc"
+check "(rb3) a plain yes wakes with the block and the line only" "WAKE telegram|- 19:22Z [telegram from=1 chat=2 answers=4] yes merge it|0" \
+    "$(sed -n 1p "$WORK/rb3.out")|$(sed -n 2p "$WORK/rb3.out")|$(grep -c 'READ-BACK-OWED' "$WORK/rb3.out")"
+check "(rb3) and records no mark" "none" "$([ -e "$I.readback" ] && echo some || echo none)"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

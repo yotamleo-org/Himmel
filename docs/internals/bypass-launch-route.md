@@ -43,6 +43,7 @@ the flag in a worker's launch script. Both shapes are now refused. Instead:
    api_account=<A, B, C, D or auto>   # optional; launches with the API lane on for that account
    blocks=#5700 #5699                 # optional; the pull requests the work blocks, "#<n>" tokens, single spaces
    recommend=go                       # required: go, no, or no:<reason of at most 60 characters>
+   brake=off                          # optional; lifts the hourly spending brake for this one launch only
    ```
 
 3. The daemon sends the operator a short ask on Telegram, the code first:
@@ -58,15 +59,16 @@ the flag in a worker's launch script. Both shapes are now refused. Instead:
    Line 1 is the code and the reply to send. Line 2 is the ticket, the worker,
    the model and the effort. Line 3 names every granted flag, and the hook it
    skips when the registry names one. The hook names are dropped when the line
-   would pass 200 characters. Decision, paid and API grants and `blocks=` add one
-   line before the chief's word, such as
-   `DECISION 921 · PAID RUN · API account A · Blocks PRs: #5700 #5699`. The
+   would pass 200 characters. Decision, paid and API grants, `blocks=` and
+   `brake=off` add one line before the chief's word, such as
+   `DECISION 921 · PAID RUN · API account A · Blocks PRs: #5700 #5699 · HOURLY BRAKE OFF (this launch only)`. The
    chief's word is `Chief: GO`, or `Chief: NO — <reason>` when the chief thinks
    the operator should refuse. The brief's description is not in the ask.
    The request therefore needs a `recommend=` line: `recommend=go`, `recommend=no`, or
    `recommend=no:<reason of at most 60 characters>`. A request without one is refused as
    `malformed: recommend`. A `blocks=` that is not `#<n>` tokens separated by
-   single spaces is refused `malformed: blocks`.
+   single spaces is refused `malformed: blocks`, and a `brake=` with any value
+   other than `off` is refused `malformed: brake`.
 4. The operator replies `go <code>` and the daemon launches the worker with
    `headed-arm-worker.sh`. A reply of `no <code>` launches nothing, and so do
    6 h with no reply.
@@ -75,6 +77,71 @@ No CI check requires a reviewer eval sweep: the critic-eval merge gate was
 removed (decisions 1251 and 1252, `scripts/eval/review-panel/README.md`). A
 paid sweep runs only on an operator decision, and its go code authorises the
 flag for that one launch.
+
+## Lifting the hourly spending brake for one launch
+
+A launch request may carry `brake=off`. The daemon accepts the line absent or
+exactly `off`; any other value (`on`, `0`, `100`, `OFF`) refuses the request
+before any ask as `malformed: brake`. With `off`, the ask's tags line names
+`HOURLY BRAKE OFF (this launch only)`, and the daemon passes `--brake-off` to
+the launcher's dry-runs and to that one launch. It is an argument, never an
+environment name. `daemon.log` adds ` brake=off` to the `ASK` and `GRANT`
+lines, the `LAUNCHED` line reads `LAUNCHED <brief> (hourly brake off for this
+launch)`, and the result card says `hourly brake off for this launch`.
+
+The lift covers the bank preflight calls of that one launch: the launcher's own
+preflight and the commit preflight of its `headed-arm.sh` hop. It never reaches
+the worker's own session: the worker's environment carries neither
+`CADENCE_USAGE_BURST_CAP` nor `HEADED_ARM_BRAKE_OFF`. The request ends `.done`
+with the launch, so a second launch needs a new request and a new go code; the
+same code sent again launches nothing. A `brake=off` written into the request
+after the ask lifts nothing, because the daemon launches what it parsed at ask
+time and a held go re-checks the request's hash.
+
+A session cannot use `--brake-off` itself. The launcher refuses it (exit 2)
+unless the launch is a headed, native-lane `worker-impl` launch whose
+exec-time environment carries no Claude Code marker, and the seam guard still
+refuses a per-call `CADENCE_USAGE_BURST_CAP` from a session (exit 96), which now
+refuses the launch. A forged go can lift the brake for the one launch it
+approves; see "Limits".
+
+## Approving one route step
+
+Queue `<bucket>/bypass-queue/<id>.req` with a unique request ID and these lines:
+
+```text
+kind=route-step
+ticket=<ticket key>
+leg=<worker leg>
+rule=<routing table row ID>
+rung=<class:effort from the routing ladder>
+reason=<one-line reason for the step>
+chief=<chief session name>
+```
+
+For a helper, replace `leg=` with `session=<session ID>`. Supply exactly one
+scope. The daemon asks with the ticket, scope, rule, rung, and reason.
+This request skips launch preflight and needs no brief, model, or recommendation.
+
+On `go <code>`, the daemon appends a grant using the values in the ask:
+
+```text
+STEP-GRANT <id> ticket=<key> leg=<leg> rule=<row> rung=<rung> go=<code> v=1 ts=<UTC ISO> host=<host> source=bypass-service kind=step-grant
+```
+
+Helper grants carry `session=<session ID>` in the same position. The grant
+file is `$HOME/.himmel/state/bypass-service/route-grants.log`. Use
+`operator:<id>` as the router authority for `+1`. The queue's `daemon.log`
+keeps a human-readable `GRANT` entry. An issued ID cannot be submitted again.
+A grant authorizes a route step without starting a worker. A denial, timeout,
+or restart during the ask leaves no grant. If the daemon restarts after
+writing the grant, it uses the grant log to archive the pending request as
+done. A stale daemon holds queued requests until it restarts.
+
+The daemon and router use the same fixed grant path. Tests can supply
+`HIMMEL_ROUTE_GRANTS` with `HIMMEL_TEST_FIXTURE=1`. A grant-file read error
+refuses the request, and restart recovery leaves the pending request in place
+if it cannot read the grant file.
 
 ## How the flag list is built
 
@@ -116,9 +183,10 @@ operator-chain row), `MAIN_REF_TRANSACTION_OK` (a commit on local main),
 primary checkout, which holds the daemon and the live hooks) and
 `UNEXPANDED_FILE_PATH_OK` (it turns off the raw-path check every file guard behind
 it relies on, so a go would grant the other floor guards' targets by a padded
-path). Six more floor rows
+path) and `FLEET_CAP_OK` (a seam of the bank preflight, so a go-launched
+preflight refuses it beside the launcher's own marker; ruling b). Seven more floor rows
 name switches outside the registry: `GH_ADMIN_MERGE_OK`,
-`GRAPHIFY_SALUS_LOCAL_OK` and the four offline-mode switches
+`GRAPHIFY_SALUS_LOCAL_OK`, `PROMPT_TARGET_OK` and the four offline-mode switches
 `SECURITY_REVIEW_NO_FETCH`, `PLATFORMS_TESTED_NO_FETCH`,
 `TEMPLATE_VERSION_NO_FETCH` and `DOC_GUARD_NO_FETCH`, which skip a push gate when
 no base ref resolves. They are not registered, so a request naming one is refused
@@ -127,7 +195,7 @@ registered later.
 
 **Decision, needs `decision=`:** `CI_MERGE_GATE_OK`, `CR_MERGE_GATE_OK`,
 `SKIP_PR_MERGEABLE`, `PUSH_FOREIGN_REF_OK`, `SKIP_CR`, `SKIP_SECURITY_REVIEW`,
-`CODEX_EXEC_RAW_OK`, `WRITE_HOLD_OK`, `INFRADESTROYOK`, `FLEET_CAP_OK` and
+`CODEX_EXEC_RAW_OK`, `WRITE_HOLD_OK`, `INFRADESTROYOK` and
 `HIMMEL_BILLED_OK` (source `eval`: read by the eval runner, not a hook).
 
 **None, refused as not a switch:** `HOOK_OK`, `INPLACE_OK`, `BWIMC_ENGINE`
@@ -161,7 +229,9 @@ does, the command waits for the operator.
   registry holds with a `grant` or `decision` tier row (or the eval row); a
   floor, `none`, unknown or sixth flag refuses the request before any ask. A
   decision flag, the billed one included, without a numeric `decision=` is
-  refused the same way.
+  refused the same way. `FLEET_CAP_OK` is floor because it is a seam of the
+  bank preflight: a direct launcher run with it gets exit 96 from the seam
+  guard at the preflight, and the launch is refused.
 - **Only the operator's reply counts.** The go must come from the operator's
   own chat (`from` and `chat_id` both equal `allowFrom[0]` of the bridge's
   `access.json`) and must not be forwarded.
@@ -195,8 +265,10 @@ does, the command waits for the operator.
 - **A go code is asked only for a launch that can start.** Before it sends the
   ask, the daemon runs the launcher's own `headed-arm-worker.sh --dry-run` with
   the request's brief, model, chief and fleet manifest, in the launch's
-  environment: the same admission a real launch makes (fleet manifest rows, a
-  paused fleet, the fleet cap, the bank). Nothing is claimed or started. On a
+  environment: the admission a real launch makes (fleet manifest rows, a
+  paused fleet, the fleet cap), except the bank: the dry-run runs no bank
+  preflight, so a bank or hourly brake that would block shows only at the real
+  launch. Nothing is claimed or started. On a
   refusal it logs `REFUSED-PREFLIGHT <brief> rc=<n> <reason>`, appends the
   same line to the chief's console inbox
   (`<bridge root>/consoles/<chief>.md`, when that file exists), sends the
@@ -306,7 +378,7 @@ runs forever (`--until forever`, accepted only for the service manager's own mai
 
 | command | what it does |
 |---|---|
-| `himmelctl bypass on [--bucket <dir>]` | writes the unit, enables and starts it (Linux also enables lingering); the bucket (the directory holding `bypass-queue/`) is remembered; it also records `worker_tabs=1` when your shell has `HIMMEL_WORKER_SESSION_TABS=1` |
+| `himmelctl bypass on [--bucket <dir>]` | writes the unit, enables and starts it (Linux also enables lingering); the bucket (the directory holding `bypass-queue/`) is remembered; it also records `worker_tabs=1`, so the service's launches open as tabs, unless your shell has `HIMMEL_WORKER_SESSION_TABS=0`, which records none |
 | `himmelctl bypass off` | writes the stop file, disables and stops the unit, so a reboot does not bring it back; when the bucket cannot be written (moved, or its volume gone) it prints that, still disables the unit and exits 0 |
 | `himmelctl bypass restart` | clears a failed state and restarts it now; it needs an enabled service with no stop file, so after `off` it exits 2 and names `himmelctl bypass on` |
 | `himmelctl bypass status` | read only: enabled, active, pid, linger, `unit: current\|STALE`, `code: current\|STALE`, heartbeat age |
@@ -354,7 +426,7 @@ without it), pins `HOME`, `PATH` (system directories only), the operator id file
 test seams. The script takes `HOME` from the passwd entry and refuses a different one, ignores its own test seams, and
 runs every child (launcher, preflight, fleet manifest, sender) from an empty environment plus an allowlist: `HOME`,
 `USER`, `LOGNAME`, `PATH` (system directories, then your `~/.local/bin` and `~/.bun/bin`), a shaped `LANG`,
-the runtime dir, `HANDOVER_DIR` when pinned, `HIMMEL_WORKER_SESSION_TABS` when pinned (`worker_tabs=1`), set to `join` for a launch that carries granted bypass flags (the daemon decides, in the service and in hand-start mode alike: any granted flag, `HIMMEL_BILLED_OK` included, turns a switch of `1` into `join`; such a launch joins an existing shared workers window as a tab, with the flags only in that tab's command, and never creates, records or gets adopted as that window: with none open it opens a window of its own), the two bridge paths, a pinned bus address, the granted flags and the
+the runtime dir, `HANDOVER_DIR` when pinned, `HIMMEL_WORKER_SESSION_TABS` (`1` when pinned with `worker_tabs=1`, else `0`, so a service with no pin opens windows of its own), set to `join` for a launch that carries granted bypass flags (the daemon decides, in the service and in hand-start mode alike: any granted flag, `HIMMEL_BILLED_OK` included, turns a pinned `1` in the service, and any hand-start switch but `0` or `join`, unset included, into `join`; such a launch joins an existing shared workers window as a tab, with the flags only in that tab's command, and never creates, records or gets adopted as that window: with none open it opens a window of its own), the two bridge paths, a pinned bus address, the granted flags and the
 worker effort and API names. The session names a headed terminal needs (`DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`,
 `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`) are read by name as data and checked (`DISPLAY` must equal logind's;
 the Wayland socket must exist; `XAUTHORITY` must be a file you own); a failed check, or no graphical session at all,
@@ -381,7 +453,8 @@ shape, the flag and model allowlists and the 7-day bound limit the damage.
 They do not prevent it. With the full flag list, a forged go can grant any
 grant-tier flag, or a decision-tier flag with a made-up decision number; for
 `CODEX_EXEC_RAW_OK` that lets the launched session start raw `codex exec`,
-which runs under no Claude hook. What runs otherwise is still a Claude session
+which runs under no Claude hook. A forged go on a `brake=off` request also
+lifts the hourly spending brake for the one launch it approves. What runs otherwise is still a Claude session
 under every other hook and the classifier. The daemon's check for uncommitted
 changes runs inside the script it checks, so it stops an accidental edit or a
 half-applied update, not a deliberate edit that removes the check; the floor

@@ -82,6 +82,7 @@ is_int() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 lift=false
 lift_followed=false
 emit() {
+  local burst_json=""
   [ -d "$LEDGER_DIR" ] || mkdir -p "$LEDGER_DIR" 2>/dev/null
   degraded=false; [ "$usable" -eq 1 ] && degraded=true
   [ "$usable" -eq 0 ] && [ "$1" = BANK-UNKNOWN ] && degraded=true
@@ -89,8 +90,11 @@ emit() {
   _fh_json="${fh:-}"; is_num "$_fh_json" || _fh_json=""
   _sd_json="${sd:-}"; is_num "$_sd_json" || _sd_json=""
   _age_json="${age:-}"; is_int "${_age_json#-}" || _age_json=""
-  printf '{"ts":"%s","worker":"%s","verdict":"%s","five_hour":"%s","seven_day":"%s","age":"%s","degraded":%s,"lift":%s,"lift_followed":%s}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_worker_json" "$1" "$_fh_json" "$_sd_json" "$_age_json" "$degraded" "${lift:-false}" "${lift_followed:-false}" \
+  if [[ ${2:-} =~ ^0*((0|[123456789][0123456789]*)([.][0123456789]+)?)$ ]]; then
+    printf -v burst_json ',"burst_base":%s' "${BASH_REMATCH[1]}"
+  fi
+  printf '{"ts":"%s","worker":"%s","verdict":"%s","five_hour":"%s","seven_day":"%s","age":"%s","degraded":%s,"lift":%s,"lift_followed":%s%s}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_worker_json" "$1" "$_fh_json" "$_sd_json" "$_age_json" "$degraded" "${lift:-false}" "${lift_followed:-false}" "$burst_json" \
     >> "$LEDGER" 2>/dev/null
   printf '%s\n' "$1"
   exit 0
@@ -802,6 +806,28 @@ if [ "$LANE" = openrouter ]; then
   emit PROCEED
 fi
 
+if [ "$LANE" = antigravity-t3 ] || [ "$LANE" = antigravity-t3-design ]; then
+  _agy_bank=""
+  if command -v jq >/dev/null 2>&1; then
+    _agy_bank="$(jq -r --arg m "${CADENCE_USAGE_MODEL:-}" '.lanes[] | select(.id == "antigravity-t3") | .models[]? | select(.id == $m) | .quota.bank // empty' "$REPO/scripts/lanes/lanes.json" 2>/dev/null)" || _agy_bank=""
+  fi
+  case "$_agy_bank" in
+    antigravity-gemini) _agy_group="Gemini Models" ;;
+    antigravity-third-party) _agy_group="Claude and GPT models" ;;
+    *)
+      echo "bank-preflight: antigravity-t3 model '${CADENCE_USAGE_MODEL:-}' has no quota pool in lanes.json — refusing worker=$WORKER" >&2
+      emit SKIPPED-BANK
+      ;;
+  esac
+  _agy_out="$(GEMINI_QUOTA_GROUP="$_agy_group" bash "$PREFLIGHT_LIB/gemini-quota-probe.sh" 2>/dev/null)"
+  _agy_rc=$?
+  echo "bank-preflight: $LANE pool=$_agy_bank model=$CADENCE_USAGE_MODEL: $(printf '%s\n' "$_agy_out" | tail -n 1) — worker=$WORKER" >&2
+  case "$_agy_rc" in
+    0) emit PROCEED ;;
+    *) emit SKIPPED-BANK ;;
+  esac
+fi
+
 if [ "$LANE" = claudex ]; then
   if [ -n "${CADENCE_USAGE_STATUS_CMD:-}" ]; then
     _claudex_status_line="$("$CADENCE_USAGE_STATUS_CMD" 2>/dev/null | grep -E '^claudex ' | head -1)"
@@ -864,6 +890,9 @@ _id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
 # shellcheck source=usage-cache-identity.sh
 # shellcheck disable=SC1090,SC1091
 { [ -r "$_id_lib" ] && . "$_id_lib"; } 2>/dev/null || usage_cache_account_mismatch() { return 0; }
+if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
+  CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
+fi
 usage_cache_account_mismatch "$CACHE" && { echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN; }
 
 is_int "$stamp" || { echo "bank-preflight: no usable primaries_refreshed_at" >&2; emit BANK-STALE; }
@@ -921,5 +950,29 @@ fi
 if [ "$over_fh" = true ] || [ "$over_sd" = true ]; then
   echo "bank-preflight: at/over ${MAX_PCT}% — skipping worker=$WORKER" >&2
   emit SKIPPED-BANK
+fi
+
+if is_num "$sd"; then
+  _burst_file="$(dirname -- "$CACHE")/usage-burst-history.tsv"
+  _burst_default=3
+  _burst_cap="${CADENCE_USAGE_BURST_CAP-$_burst_default}"
+  if [ "$_burst_cap" != off ] && ! is_num "$_burst_cap"; then
+    printf 'bank-preflight: warning: invalid CADENCE_USAGE_BURST_CAP=%q, using default %s points\n' \
+      "$_burst_cap" "$_burst_default" >&2
+    _burst_cap="$_burst_default"
+  fi
+  _burst_now=$(date +%s)
+  _burst_base="$(awk -v lo="$((_burst_now - 3600))" -v hi="$_burst_now" \
+    '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+(\.[0-9]+)?$/ && $1 >= lo && $1 <= hi { if (m == "" || $2 + 0 < m + 0) m = $2 } END { print m }' "$_burst_file" 2>/dev/null)"
+  {
+    awk -v lo="$((_burst_now - 3600))" -v hi="$_burst_now" \
+      '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+(\.[0-9]+)?$/ && $1 >= lo && $1 <= hi' "$_burst_file" 2>/dev/null
+    printf '%s %s\n' "$_burst_now" "$sd"
+  } | { . "$REPO/scripts/lib/prim.sh" && atomic_write "$_burst_file"; } 2>/dev/null || true
+  if [ "$_burst_cap" != off ] && ! is_num "$fh" && [ -n "$_burst_base" ] &&
+     awk -v a="$sd" -v b="$_burst_base" -v c="$_burst_cap" 'BEGIN{exit !(a-b>c)}'; then
+    echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
+    emit SKIPPED-BANK "$_burst_base"
+  fi
 fi
 emit PROCEED

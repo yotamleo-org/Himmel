@@ -153,9 +153,10 @@ contains 'S8 quotes: no token at all' "$(cell_of S8 4)" 'no token'
 step9="$(awk '/^9\. \*\*/ { f = 1 } /^10\. \*\*/ { f = 0 } f' "$CHIEF")"
 contains 'ACTION ZERO step 9 has the predecessor re-brief each inherited worker' "$step9" 're-brief'
 contains 'ACTION ZERO step 9 requires each worker quote-back' "$step9" 'quote-back'
-before 'ACTION ZERO step 9: LIVE is sent only after the predecessor RELAYED line' "$step9" 'RELAYED' '{{LETTER}} LIVE'
+contains 'ACTION ZERO step 9: the predecessor wraps right after RELAYED and is sent no LIVE' "$step9" 'send it no LIVE'
+if ! printf '%s\n' "$step9" | grep -qF -- '{{LETTER}} LIVE'; then pass 'ACTION ZERO step 9: no LIVE is sent to the predecessor'; else fail 'ACTION ZERO step 9: no LIVE is sent to the predecessor (stale text present)'; fi
 
-handing="$(section "$CHIEF" '^## Handing over')"
+handing="$(cat "$DOCS/handover/chief-sections/handing-over.md")"
 contains 'template Handing over: the outgoing chief re-briefs the workers' "$handing" 're-brief'
 contains 'template Handing over: the relay goes through relay-batch.sh (bus record + SendMessage)' "$handing" 'relay-batch.sh <this doc> --successor <it>'
 contains 'template Handing over: the relay-on-live wake path is named' "$handing" 'WAKE relay-on-live'
@@ -180,8 +181,9 @@ before 'running-a-chief Handing over: RELAYED goes to the successor BEFORE the l
 
 starts="$(section "$HANDOFF" '^## How .* starts')"
 contains 'handoff "How starts": asks the predecessor to re-brief' "$starts" 're-brief'
-before 'handoff "How starts": LIVE is sent only after the predecessor RELAYED line' "$starts" 'RELAYED' '{{LETTER}} LIVE'
-contains 'handoff "How starts": LIVE may name the workers that did not quote back (matches ACTION ZERO step 9)' "$starts" 'did not quote back'
+contains 'handoff "How starts": the predecessor wraps right after RELAYED and is sent no LIVE' "$starts" 'send it no LIVE'
+if ! printf '%s\n' "$starts" | grep -qF -- '{{LETTER}} LIVE'; then pass 'handoff "How starts": no LIVE is sent to the predecessor'; else fail 'handoff "How starts": no LIVE is sent to the predecessor (stale text present)'; fi
+contains 'handoff "How starts": a Results bullet names the workers that did not quote back (matches ACTION ZERO step 9)' "$starts" 'did not quote back'
 
 retask="$(section "$RETASK" '^## .*[Ss]uccession')"
 if [ -n "$retask" ]; then pass 'retask-channel.md records the succession case'; else fail 'retask-channel.md records the succession case'; fi
@@ -240,10 +242,10 @@ for r in "step9:$retired_step9" "starts:$retired_starts" "step4:$retired_step4";
 done
 
 absent 'ACTION ZERO step 9 does not tell the successor to mint a fresh token per worker' "$step9" "$stale_rotate"
-contains 'ACTION ZERO step 9: a relay MAY carry a fresh token but need not' "$(flat "$step9")" 'MAY carry a fresh token from'
-contains 'ACTION ZERO step 9: rotation is not a precondition of succession' "$(flat "$step9")" 'rotation is not a precondition'
-contains 'ACTION ZERO step 9 defers to the preface as the authority' "$step9" 'worker-preface.md'
-contains 'ACTION ZERO step 9: only the chain form always rotates' "$(flat "$step9")" 'the token chain always rotates'
+contains 'successor-start: a relay MAY carry a fresh token but need not' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'MAY carry a fresh token from'
+contains 'successor-start: rotation is not a precondition of succession' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'rotation is not a precondition'
+contains 'successor-start: the token chain defers to the preface as the authority' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'worker-preface.md'
+contains 'successor-start: only the chain form always rotates' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'the token chain always rotates'
 
 step4="$(printf '%s\n' "$handing" | awk '/^4\. \*\*/ { f = 1 } /^5\. \*\*/ { f = 0 } f')"
 absent 'Handing over step 4 does not say the successor always hands over a fresh token' "$step4" "$stale_rotate"
@@ -291,7 +293,7 @@ for f in "$PREFACE" "$JUDGE" "$CHIEF"; do
 done
 
 step11="$(awk '/^11\. \*\*/ { f = 1 } /^## Live state/ { f = 0 } f' "$CHIEF")"
-mons="$(section "$CHIEF" '^## Monitors')"
+mons="$(section "$DOCS/handover/chief-sections/monitors.md" '^## The five monitors')"
 contains 'ACTION ZERO step 11 creates the inbox before the bridge will write' "$(flat "$step11")" 'consoles/{{SESSION_NAME}}.md'
 absent 'ACTION ZERO step 11 no longer re-arms a Monitor on expiry' "$(flat "$step11")" 're-armed on every expiry notice'
 contains 'ACTION ZERO step 11 reads the inbox through the step-10 waiter' "$(flat "$step11")" 'The waiter reads it through'
@@ -340,12 +342,12 @@ absent 'chief template no longer says Four monitors' "$(cat "$CHIEF")" 'Four, an
 step10="$(awk '/^10\. \*\*/ { f = 1 } /^11\. \*\*/ { f = 0 } f' "$CHIEF")"
 waiter_doc="$(cat "$DOCS/handover/chief-sections/waiter.md")"
 contains 'ACTION ZERO step 9 starts the waiter with --succession' "$step9" '--succession'
-before 'ACTION ZERO step 9: --succession is armed BEFORE LIVE is sent' "$step9" '--succession' '{{LETTER}} LIVE'
-contains 'ACTION ZERO step 9 acts on the complete wake' "$step9" 'WAKE succession complete'
-contains 'ACTION ZERO step 9 acts on the partial wake' "$step9" 'WAKE succession partial'
+before 'ACTION ZERO step 9: --succession is armed BEFORE the predecessor wraps' "$step9" '--succession' 'send it no LIVE'
+contains 'successor-start: acts on the complete wake' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'WAKE succession complete'
+contains 'successor-start: acts on the partial wake' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'WAKE succession partial'
 contains 'ACTION ZERO step 9: the worker Results bullet is the quote-back' "$(flat "$step9")" 'Results bullet'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'ACTION ZERO step 9 re-arms the waiter without --succession' "$(flat "$step9")" 'without `--succession`'
+contains 'successor-start: re-arms the waiter without --succession' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'without `--succession`'
 contains 'ACTION ZERO step 10 waiter line names --succession' "$step10" '--succession'
 contains 'waiter section lists WAKE succession complete' "$waiter_doc" 'WAKE succession complete'
 contains 'waiter section lists WAKE succession partial' "$waiter_doc" 'WAKE succession partial'
@@ -360,7 +362,7 @@ contains 'ACTION ZERO step 9: LIVE is sent on the predecessor RELAYED line' "$st
 absent 'template Handing over: the outgoing chief no longer waits for each quote-back' "$(flat "$handing")" "Wait for each quote-back"
 contains 'template Handing over: the outgoing chief sends RELAYED to the successor' "$handing" 'RELAYED <n> of <m>'
 contains 'handoff "How starts": LIVE follows the predecessor RELAYED line' "$starts" 'RELAYED'
-contains 'ACTION ZERO step 9: the succession wake is informational' "$step9" 'informational'
+contains 'successor-start: the succession wake is informational' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'informational'
 contains 'waiter section: the succession wake is informational' "$waiter_doc" 'informational'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'waiter section: the relay-on-live wake carries the RELAYED line' "$(flat "$waiter_doc")" '`RELAYED <n> of <m>`'
@@ -381,7 +383,8 @@ contains 'waiter section: on relay-failed every worker with no delivery line get
 contains 'running-a-chief Handing over: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$running")" 'On `relay-failed`, relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'running-a-chief Handing over: a FAILED-INBOX line needs a hand relay' "$(flat "$running")" 'So does a `FAILED-INBOX` line'
-before 'running-a-chief Handing over: workers LIVE names as not relayed are relayed before the wrap' "$(flat "$running")" 'Relay each worker it names as not relayed' 'Wrap only with no subagent'
+contains 'running-a-chief Handing over: the successor relays a worker RELAYED names as not relayed' "$(flat "$running")" 'the successor sends a worker you named as not relayed the token-chain form itself'
+contains 'running-a-chief Handing over: the outgoing chief waits for no LIVE' "$(flat "$running")" 'You wait for no LIVE'
 
 contains 'Handing over step 4: ListAgents confirms the successor before the relay' "$step4" 'ListAgents'
 contains 'Handing over step 4: the relay ends with the RELAYED message' "$step4" 'RELAYED'

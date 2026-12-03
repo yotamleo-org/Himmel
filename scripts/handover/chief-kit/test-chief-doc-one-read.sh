@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 # shellcheck disable=SC2015
 # scripts/handover/chief-kit/test-chief-doc-one-read.sh — a chief doc written
 # by `chief.sh next` reads in one Read (under the 25,000-token limit), and no binding
@@ -25,10 +26,12 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_REAL="$(cd "$HERE/../../.." && pwd)"
 BOUND_BYTES=48000
+BOUND_ROOT_BYTES=26
 
-tmp="$(mktemp -d /tmp/chief-one-read.XXXXXX)" || { echo "test-chief-doc-one-read: mktemp -d failed" >&2; exit 1; }
+tmp="$(mktemp -d "${TMPDIR:?}/chief-one-read.XXXXXX")" || { echo "test-chief-doc-one-read: mktemp -d failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
+export ONE_READ_ROOT="$tmp" ONE_READ_BOUND_ROOT_BYTES="$BOUND_ROOT_BYTES"
 
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache"
 export HANDOVER_REGISTRY="$tmp/no-registry-for-this-suite.json"
@@ -165,6 +168,10 @@ cat > "$tmp/check.py" <<'PY'
 import os, re, sys
 doc, bucket, exp, numfile = sys.argv[1:5]
 BOUND = 48000
+ROOT, REF = os.environ["ONE_READ_ROOT"].encode(), int(os.environ["ONE_READ_BOUND_ROOT_BYTES"])
+def bytes_at_bound_root(p):
+    d = open(p, "rb").read()
+    return len(d) - d.count(ROOT) * (len(ROOT) - REF)
 def block(p):
     on, out = False, []
     for ln in open(p, encoding="utf-8").read().split("\n"):
@@ -193,7 +200,7 @@ held, alltext = set(), ""
 for rel in files:
     p = os.path.join(bucket, rel)
     if not os.path.isfile(p): print("companion missing: " + rel); sys.exit(1)
-    if os.path.getsize(p) > BOUND: print("companion over the Read bound: " + rel); sys.exit(1)
+    if bytes_at_bound_root(p) > BOUND: print("companion over the Read bound: " + rel); sys.exit(1)
     txt = open(p, encoding="utf-8").read()
     held.update(txt.split("\n")); alltext += txt + "\n\n"
 for ln in expected:
@@ -296,6 +303,14 @@ live_line() { awk -v k="$2:" '$0 == "## Live state" { f = 1; next } f && /^## / 
 dir_lines() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && NF && substr($0, 1, 1) != ">"' "$1"; }
 dir_block() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && substr($0, 1, 1) != ">"' "$1"; }
 
+bytes_at_bound_root() {
+    local n c LC_ALL=C
+    case "$1" in "$tmp"/*) ;; *) return 1 ;; esac
+    n="$(wc -c < "$1" | tr -d ' ')" || return 1
+    c="$(grep -oF -- "$2" "$1" | wc -l | tr -d ' ')"
+    echo "$((n - c * (${#2} - BOUND_ROOT_BYTES)))"
+}
+
 run_fixture() {
     local b="$1" src out docB hist
     make_pair "$b" "$2" "$3"
@@ -307,9 +322,14 @@ run_fixture() {
     docB="$(printf '%s\n' "$out" | sed -n 's/^doc: //p')"
     [ -f "$docB" ] || { check "$b: next wrote the successor doc" no yes; return; }
     last_docB="$docB"
-    local bytes; bytes="$(wc -c < "$docB" | tr -d ' ')"
+    local bytes; bytes="$(bytes_at_bound_root "$docB" "$tmp")"
     printf 'fixture %s: successor doc %s bytes (bound %s)\n' "$b" "$bytes" "$BOUND_BYTES"
     check "$b: (a) the successor doc is under the Read bound ($bound_note)" "$([ "$bytes" -le "$BOUND_BYTES" ] && echo under || echo "over:$bytes")" under
+    local long_root="$tmp-a-longer-scratch-root-for-the-path-length-row"
+    rm -f "$tmp/long-root.md"
+    python3 -I -c 'import sys; d = open(sys.argv[1], encoding="utf-8").read(); open(sys.argv[3], "w", encoding="utf-8").write(d.replace(sys.argv[2], sys.argv[4]))' "$docB" "$tmp" "$tmp/long-root.md" "$long_root" \
+        || check "$b: the longer-root copy of the successor doc was written" failed ok
+    check "$b: (a) the Read-bound measure does not move with the scratch root's length" "$(bytes_at_bound_root "$tmp/long-root.md" "$long_root")" "$(bytes_at_bound_root "$docB" "$tmp")"
 
     dir_block "$src.src" > "$src.expected"
     python3 -I "$tmp/check.py" "$docB" "$root/tester/$b" "$src.expected" "$src.numbers" >"$tmp/check.out" 2>&1; rc=$?
@@ -353,7 +373,7 @@ run_fixture() {
 
     local over=0 f
     while read -r f; do
-        [ "$(wc -c < "$root/tester/$b/$f" | tr -d ' ')" -le "$BOUND_BYTES" ] || over=$((over + 1))
+        [ "$(bytes_at_bound_root "$root/tester/$b/$f" "$tmp")" -le "$BOUND_BYTES" ] || over=$((over + 1))
     done < <(companion_files "$docB")
     check "$b: every direction companion file is under the Read bound" "$over" "0"
     check "$b: the ACTION ZERO batch reads the direction companion files, required, in the same batch" "$(awk '/^1\. \*\*One batch/ { f = 1 } /^   Steps 2/ { f = 0 } f' "$docB" | tr '\n' ' ' | grep -cF "$READ_LINE")" 1
@@ -367,8 +387,8 @@ run_fixture() {
 
     q="$(live_line "$docB" queue)"
     check "$b: the queue line holds the newest segment only (no earlier chief's marker left)" "$(printf '%s' "$q" | grep -c ' || ([A-Z][A-Z]) ')" "0"
-    hist="$(printf '%s' "$q" | sed -n 's/.*older segments of this line: //p')"
-    check "$b: the queue line names a history file that exists" "$([ -n "$hist" ] && [ -f "$root/tester/$b/$hist" ] && echo yes || echo no)" yes
+    hist="specs/decisions/$(basename "$(find "$root/tester/$b/specs/decisions" -name 'chief-history-*.md' | head -n 1)")"
+    check "$b: the queue line carries the overflow pointer, and the dated history file exists" "$(grep -q 'chief.sh next queue overflow: older [1-9][0-9]*, ' <<< "$q" && [ -f "$root/tester/$b/$hist" ] && echo yes || echo no)" yes
     oldq="$(live_line "$src.src" queue | sed 's/^queue: //')"
     check "$b: the history file holds the older queue segments byte for byte" "$(grep -cF -- "${oldq#*|| }" "$root/tester/$b/$hist" 2>/dev/null)" 1
     check "$b: the last GO line is the last GO only" "$(live_line "$docB" 'last GO' | grep -o '; `' | wc -l | tr -d ' ')" "0"

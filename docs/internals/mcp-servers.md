@@ -1,11 +1,13 @@
 # MCP server and client inventory
 
 Repository snapshot: 2026-10-07, slice 1 of the v2 migration; the tasks and
-elicitation section was added 2026-10-24. The migration target is
+elicitation section was added 2026-10-24. The v2 migration target was
 protocol revision **2025-11-25** and the split TypeScript SDK at exact stable
 **2.4.0**. The parent ticket's alpha warning is stale: the npm registry lists
 stable 2.0.0 through 2.4.0. Protocol revision and SDK major are independent;
-v1 can already negotiate 2025-11-25.
+v1 can already negotiate 2025-11-25. The revision each server negotiates today
+and the revision new work targets are in
+[Negotiated revision per server](#negotiated-revision-per-server).
 
 The inventory covers tracked manifests, npm and Bun lockfiles, SDK imports,
 vendored bundles, MCP launch configurations and the policy registry. Runtime
@@ -76,20 +78,81 @@ source layer: user config (`~/.claude.json` `mcpServers`), the local project con
 enabled plugin's `.mcp.json` (the version `installed_plugins.json` pins), the himmel lane catalog (`scripts/lanes/plugin-profiles.json`
 `mcpCatalog`) and runtime built-ins such as easel. For each server entry it reads the name only, never its command, arguments or env values (it also reads the `enabledPlugins` flags and plugin install paths to find the enabled plugins' manifests).
 
+## Negotiated revision per server
+
+Read 2026-12-02 from source and installed packages, not from a live session; a
+live read per server is still owed. "Negotiates" means the
+revision the server answers when Claude Code asks for 2026-07-28.
+
+How the TypeScript SDK 2.4.0 decides, read in `@modelcontextprotocol/core` and
+`@modelcontextprotocol/server` 2.4.0 under `node_modules`:
+
+- The default `SUPPORTED_PROTOCOL_VERSIONS` is `2025-11-25`, `2025-06-18`,
+  `2025-03-26`, `2024-11-05`, `2024-10-07`: no 2026-07-28.
+- `Server._oninitialize` answers only from the pre-2026-07-28 part of that list:
+  the client's revision if listed, else the first listed, `2025-11-25`.
+- Only the SDK entries `createMcpHandler` (HTTP) and `serveStdio` add
+  2026-07-28. A server wired as `connect(new StdioServerTransport())` with the
+  default list never serves it; no first-party server passes its own
+  `supportedProtocolVersions`.
+
+| Server | Channel | SDK and entry | Negotiated revision | Source read |
+|---|---|---|---|---|
+| `telegram` (telegram-himmel) | **Yes**: declares `claude/channel` and `claude/channel/permission` under `experimental` | Server 2.4.0 (`bun.lock`); low-level `Server`, `connect(new StdioServerTransport())` | **2025-11-25** | `marketplace/plugins/telegram-himmel/server.ts` L408-L421, L669 |
+| `himmel-bus` | No | Server 2.4.0 (`package-lock.json`); `McpServer`, `StdioServerTransport` | **2025-11-25** | `marketplace/plugins/himmel-bus/server/index.mjs` L163, L187 |
+| `jira` | No | Server 2.4.0 (`package-lock.json`); low-level `Server`, `StdioServerTransport` | **2025-11-25**; not registered on this station | `scripts/jira/src/mcp.ts` L324, L352-L353 |
+| `luna-correlate` | No | Server 2.4.0 (`bun.lock`); low-level `Server`, `StdioServerTransport` | **2025-11-25** | `marketplace/plugins/luna-correlate/server.ts` L197, L223 |
+| `luna-mcp` | No | Server 2.4.0 (`package-lock.json`); `createMcpHandler`, Streamable HTTP | **2026-07-28** to a client that asks for it, else the 2025 era; its clients are outside assistants, not Claude Code | `marketplace/plugins/luna-mcp/src/server.ts` L7, L164, L177 |
+| `qmd` (fork) | No | Server 2.4.0 (fork `package.json` and `node_modules`, fork HEAD of 2026-11-28); `createMcpHandler` and `serveStdio` | **2026-07-28** when asked; its header reads "Speaks MCP spec 2026-07-28 (stateless, no initialize handshake) and dual-speaks 2025-era clients" | `~/.himmel/qmd-fork/src/mcp/server.ts` L1-L17, L2097 |
+| `graphify` | No `claude/channel` string in the installed package | Python `mcp` 2.3.0 in the `graphifyy` uv tool; its default list includes 2026-07-28 | **Unverified**: the SDK can speak 2026-07-28; the server entry was not traced | `mcp_types/version.py` L41-L44 in that tool |
+| `obsidian-vault` | Unverified | External `mcp-obsidian`; not installed where read | **Unknown** | none |
+| Obsidian Local REST API embedded server | Unverified | Split v2 bundle, exact SDK unknown | **Unknown** | none |
+| External and hosted servers in the inventory above | Unverified | SDK unknown | **Unknown** | none |
+
+## Revision to target
+
+**New MCP work targets revision 2026-07-28, except a channel server, which stays
+on the 2025-11-25 handshake.** Claude Code's v2 runtime is built on TypeScript
+SDK 2.0, asks stdio servers for 2026-07-28 by default, and turns a call into an
+MCP task only on a 2026-07-28 connection. Quoted from
+[code.claude.com/docs/en/mcp.md](https://code.claude.com/docs/en/mcp.md),
+fetched 2026-12-02:
+
+- "The v2 runtime is the same code on MCP TypeScript SDK 2.0, which adds MCP
+  protocol revision 2026-07-28."
+- "Claude Code asks stdio servers for that revision by default."
+- "The server is an HTTP, stdio, or claude.ai connector server connected on
+  protocol revision 2026-07-28."
+
+**Channel caveat, the Telegram bridge.** The same page says: "On the v2 runtime,
+a channel server that negotiates MCP protocol revision 2026-07-28 can't deliver
+channel messages, so Claude Code doesn't register it as a channel." and "A
+channel server that doesn't support that revision connects on the earlier
+handshake and registers as before." The `telegram` server is a channel and
+negotiates 2025-11-25 today, so it still registers. Moving it to `serveStdio`
+or adding 2026-07-28 to its supported revisions would stop Telegram messages
+reaching the session. The page also names `MCP_PROTOCOL_NEGOTIATION=legacy`,
+which keeps every server, not only the channel, on the earlier handshake.
+
+Not verified: no live session was read, so the revisions above come from code;
+whether this station's sessions run the v2 runtime was not checked; the fetch
+tool gave no timestamp, the date is the session date; the middle of the vendor
+page was read as a summary only.
+
 ## Tasks and elicitation (protocol 2026-07-28)
 
 Target row: protocol revision **2026-07-28** adds tasks and elicitation. The
 2026-10-24 audit recorded that tasks need a 2026-07-28 connection and a Claude
 Code client of **2.1.304** or later (this station runs 2.1.310); neither is
-verified against the specification here. The 2025-11-25 migration target above
-is unchanged; 2026-07-28 is the next target, not yet adopted. Nothing here is a
+verified against the specification here. 2026-07-28 is now the target for new
+work, see [Revision to target](#revision-to-target). Nothing here is a
 live probe: a cell is **unverified** unless a source file is named. The "No"
 cells mean the inspected local source does not use tasks or the 2026-07-28
 input-required elicitation flow; external and hosted servers stay unverified.
 
 | Server | Tasks | Elicitation | Evidence |
 |---|---|---|---|
-| `qmd` (fork) | Possible: SDK 2.3.1 bundles 2026-07-28 code; not yet returned from a query | Unverified | A query returning a task is not yet verified |
+| `qmd` (fork) | Possible: SDK 2.4.0 bundles 2026-07-28 code; not yet returned from a query | Unverified | A query returning a task is not yet verified |
 | `himmel-bus` | No: `send` and `read` are plain calls | No | `marketplace/plugins/himmel-bus/server/index.mjs`, SDK 2.4.0 |
 | `jira` MCP | No: 14 plain tool calls | No | `scripts/jira/src/mcp.ts`, SDK 2.4.0; not registered on this station |
 | `luna-correlate` | No: 5 plain tool calls | No | `marketplace/plugins/luna-correlate/server.ts`, SDK 2.4.0 |

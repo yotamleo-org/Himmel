@@ -20,6 +20,10 @@
 #       whose text references the file's basename — or, for a slash command or
 #       skill, `/<name>`. A changed *.sh whose stem holds a `-` or `_` is also
 #       matched by its bare stem (`guard_rc block-foo`, no .sh).
+#       A nested extensionless name under 6 characters (`bus`, `diff`) is
+#       matched by `/<name>` and by an explicit source line; a script that assigns
+#       it to a variable counts only when the same script sources that variable,
+#       and an import of another module of that name never counts.
 #       A changed suite lists itself. --shell keeps only
 #       test-*.sh (what run-shell-tests.sh can run); the *.test.mjs / .js / .ts
 #       suites are listed without it and are run by their own runner — see
@@ -109,7 +113,7 @@
 #   impacted-suites.sh --runner <path>
 #       Print the ONE command CI uses to run a JS/TS suite path,
 #       e.g. `node --test scripts/hooks/foo.test.mjs` or
-#       `cd scripts/jira && npx vitest run src/foo.test.ts`. The map is read
+#       `cd scripts/jira && node_modules/.bin/vitest run src/foo.test.ts`. The map is read
 #       off .github/workflows/ci.yml, never guessed — a path CI does not run
 #       (or a runner directory this script does not yet know) refuses non-zero
 #       naming the path, rather than defaulting to `bun test` (a
@@ -200,22 +204,22 @@ runner_for() {
             printf 'bun test %q --dots\n' "$path" ;;
         scripts/jira/*.test.ts|scripts/jira/*.test.mjs)
             rel="${path#scripts/jira/}"
-            printf 'cd scripts/jira && npx vitest run %q\n' "$rel" ;;
+            printf 'cd scripts/jira && node_modules/.bin/vitest run %q\n' "$rel" ;;
         plugins/himmel-gh/tests/*.test.mjs)
             rel="${path#plugins/himmel-gh/}"
-            printf 'cd plugins/himmel-gh && npx vitest run %q\n' "$rel" ;;
+            printf 'cd plugins/himmel-gh && node_modules/.bin/vitest run %q\n' "$rel" ;;
         plugins/himmel-jira/tests/*.test.mjs)
             rel="${path#plugins/himmel-jira/}"
-            printf 'cd plugins/himmel-jira && npx vitest run %q\n' "$rel" ;;
+            printf 'cd plugins/himmel-jira && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/bitbucket/*.test.ts)
             rel="${path#scripts/bitbucket/}"
-            printf 'cd scripts/bitbucket && npx vitest run %q\n' "$rel" ;;
+            printf 'cd scripts/bitbucket && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/himmel-run/*.test.ts)
             rel="${path#scripts/himmel-run/}"
-            printf 'cd scripts/himmel-run && npx vitest run %q\n' "$rel" ;;
+            printf 'cd scripts/himmel-run && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/ci-orchestrator/*.test.ts)
             rel="${path#scripts/ci-orchestrator/}"
-            printf 'cd scripts/ci-orchestrator && npx vitest run %q\n' "$rel" ;;
+            printf 'cd scripts/ci-orchestrator && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/luna-vitals/*.test.mjs|scripts/luna-vitals/*.test.js|scripts/luna-vitals/*.test.ts)
             rel="${path#scripts/luna-vitals/}"
             printf 'cd scripts/luna-vitals && bun test %q\n' "$rel" ;;
@@ -353,7 +357,7 @@ ensure_deps() {
 }
 
 run_suite() {
-    local path="$1" cmd
+    local path="$1" cmd d
     case "$path" in
         ./*) path="${path#./}" ;;
     esac
@@ -361,6 +365,14 @@ run_suite() {
     case "$path" in
         *.test.mjs|*.test.js|*.test.ts)
             cmd=$(runner_for "$path") || return 2
+            case "$cmd" in
+                "cd "*" && node_modules/.bin/vitest "*)
+                    d="${cmd#cd }"; d="${d%% && *}"
+                    if [ ! -x "$d/node_modules/.bin/vitest" ]; then
+                        echo "impacted-suites: $d/node_modules/.bin/vitest is missing after the dep install: install $d's dependencies; this never falls back to npx" >&2
+                        return 2
+                    fi ;;
+            esac
             eval "$cmd"
             return $? ;;
         *)
@@ -590,7 +602,7 @@ suites="$work/suites"
 grep_rc=0
 grep -E "$suite_re" "$work/tree" > "$suites" || grep_rc=$?
 [ "$grep_rc" -le 1 ] || io_fail "listing suites"
-generic_re='^(README\.md|CLAUDE\.md|SKILL\.md|CHANGELOG\.md|index\.(js|mjs|ts)|package\.json|package-lock\.json|\.gitignore|LICENSE)$'
+generic_re='^(README\.md|CLAUDE\.md|SKILL\.md|CHANGELOG\.md|index\.(js|mjs|ts)|package\.json|package-lock\.json|plugin\.json|\.gitignore|LICENSE)$'
 
 needle_ere() {
     local esc
@@ -636,6 +648,45 @@ file_literal() {
     fi
 }
 
+short_name_min=6
+short_bare_name() {
+    local f="$1" name="${1##*/}"
+    [ "${f#*/}" != "$f" ] || return 1
+    case "$name" in *[-_.]*) return 1 ;; esac
+    [ "${#name}" -lt "$short_name_min" ]
+}
+short_var_sourced_awk() {
+    cat <<'EOF'
+function strip(s,    i, n, c, q, p) {
+    n = length(s); q = ""
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (q != "") {
+            if (c == "\\" && q == "\"") i++
+            else if (c == q) q = ""
+            continue
+        }
+        if (c == "\\") { i++; continue }
+        if (c == "\"" || c == "\047") { q = c; continue }
+        if (c == "#") {
+            p = (i > 1) ? substr(s, i - 1, 1) : " "
+            if (p ~ /[ \t;&|()]/) return substr(s, 1, i - 1)
+        }
+    }
+    return s
+}
+BEGIN { re = ENVIRON["SHORT_RE"] }
+{ t = strip($0); L[NR] = t }
+t ~ re { v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); sub(/\+?=.*/, "", v); V[v] = 1 }
+END {
+    for (i = 1; i <= NR; i++) {
+        if (L[i] ~ /^[ \t]*#/) continue
+        for (v in V)
+            if (L[i] ~ ("(^|[ \t;&|({])(source|\\.)[ \t]+\"?(\\$" v "([^A-Za-z0-9_.{}]|$)|\\$\\{" v "(:?[-?=][^}]*)?\\}([^A-Za-z0-9_.]|$))")) { print 1; exit }
+    }
+}
+EOF
+}
 src_lead='(^[[:space:]]*[({]?|^[[:space:]]*[^#[:space:]].*[[:space:];&|({])'
 # after a `cd` (`cd dir && source diff`) and `# shellcheck source=diff`. Only a
 bare_source_ere() {
@@ -679,6 +730,7 @@ scripts/lanes/*.ts scripts/guardrails/test-lint-fail-open.sh
 scripts/hooks/* scripts/lib/test-override-env.sh
 scripts/hooks/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/lib/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
+scripts/lanes/lib/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/guardrails/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/handover/queue-lock.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh
 .claude/settings.json scripts/hooks/test-wired-hooks-integrity-resolution.sh
@@ -1150,12 +1202,16 @@ closure_grep() {
 while [ -s "$front" ]; do
     : > "$work/srcpats"
     : > "$work/asgpats"
+    : > "$work/asgshort" || io_fail "resetting the short-name assignment patterns"
+    : > "$work/hit.asgshort" || io_fail "resetting the short-name assignment hits"
     : > "$work/dirpats"
     : > "$work/srclits"
     : > "$work/importkeys" || io_fail "resetting import keys"
     while IFS= read -r f; do
         name="${f##*/}"
-        printf '%s\n' "$name" >> "$work/importkeys" || io_fail "writing an import key"
+        if ! short_bare_name "$f"; then
+            printf '%s\n' "$name" >> "$work/importkeys" || io_fail "writing an import key"
+        fi
         case "$name" in
             *.py|*.js|*.mjs|*.cjs|*.ts) printf '%s\n' "${name%.*}" >> "$work/importkeys" || io_fail "writing an extensionless import key" ;;
         esac
@@ -1170,13 +1226,18 @@ while [ -s "$front" ]; do
             *) src_pre='([^#]*[^A-Za-z0-9_.-])?'; dir_pre='([^[:space:]]*/)?' ;;
         esac
         { printf '%s(source|\\.)[[:space:]]%s' "$src_lead" "$src_pre"; needle_tail_ere "$lit"; printf '\n'; } >> "$work/srcpats" || io_fail "writing a source-edge pattern"
-        { printf '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*\\+?=.*'; needle_ere "$lit"; printf '\n'; } >> "$work/asgpats" || io_fail "writing an assignment pattern"
+        asg_dest="$work/asgpats"
+        if short_bare_name "$f"; then asg_dest="$work/asgshort"; fi
+        { printf '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*\\+?=.*'; needle_ere "$lit"; printf '\n'; } >> "$asg_dest" || io_fail "writing an assignment pattern"
         { printf 'shellcheck[[:space:]]+source=%s' "$dir_pre"; needle_tail_ere "$lit"; printf '\n'; } >> "$work/dirpats" || io_fail "writing a directive pattern"
         bare_source_ere "$f" "$work/srclits" >> "$work/srcpats" || io_fail "writing a bare source-edge pattern"
     done < "$front"
     closure_grep "$work/srcpats" "$work/hit.src" "walking the source closure"
     closure_grep "$work/dirpats" "$work/hit.dir" "reading shellcheck source directives"
     closure_grep "$work/asgpats" "$work/hit.asg" "reading variable assignments"
+    if [ -s "$work/asgshort" ]; then
+        closure_grep "$work/asgshort" "$work/hit.asgshort" "reading short-name assignments"
+    fi
     awk -F '|' 'NR == FNR { keys[$0] = 1; next } $1 in keys { sub(/^[^|]*\|/, ""); print }' \
         "$work/importkeys" "$work/import-edges" > "$work/hit.import" || io_fail "walking the import closure"
     grep_rc=0
@@ -1187,6 +1248,17 @@ while [ -s "$front" ]; do
         grep_rc=0
         grep -Fx -f "$varsrc" "$work/hit.asg" >> "$work/src.out" || grep_rc=$?
         [ "$grep_rc" -le 1 ] || io_fail "intersecting variable sourcers"
+    fi
+    if [ -s "$work/hit.asgshort" ]; then
+        short_re=$(tr '\n' '|' < "$work/asgshort") || io_fail "joining the short-name patterns"
+        short_re="${short_re%|}"
+        short_var_sourced_awk > "$work/short.awk" || io_fail "writing the short-name sourcer program"
+        while IFS= read -r hit; do
+            [ -n "$hit" ] || continue
+            git show "${head_sha}:${hit}" > "$work/short.src" || io_fail "reading ${hit} for a short-name assignment"
+            sourced=$(SHORT_RE="$short_re" awk -f "$work/short.awk" "$work/short.src") || io_fail "reading the short-name sourcers"
+            if [ -n "$sourced" ]; then printf '%s\n' "$hit" >> "$work/src.out" || io_fail "recording a short-name sourcer"; fi
+        done < "$work/hit.asgshort"
     fi
     : > "$work/next"
     while IFS= read -r hit; do
@@ -1409,7 +1481,7 @@ js_ci_refusal() {
             echo "CI skips it (bun reports its tests under the suites that import it, so CI writes no line for it): run it locally"; return 0 ;;
     esac
     case "$cmd" in
-        *"npx vitest"*)
+        *"node_modules/.bin/vitest"*)
             [ "$(node_suites_gate)" = true ] ||
                 echo "the node_suites gate is off for this diff, so CI does not run it: run it locally" ;;
     esac

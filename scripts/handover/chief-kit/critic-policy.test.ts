@@ -83,13 +83,14 @@ test("round_owner_parity", async () => {
   put(`${a.spec}.critic-spec-renamed.md`, "Read it.\nSPEC FINDINGS 1\n");
   const budget = await route.readCriticBudget(a.spec, "spec");
   expect(budget).toMatchObject({ count: 5, requestedRound: 6, allowed: false, cap: route.CRITIC_ROUND_CAP });
-  expect(budget.why).toBe(`${KEY} spec round 6 needs a blocking finding in round 5 of either kind; sign it under 848, its minors go to the build`);
+  expect(budget.why).toBe(`${KEY} spec round 6 needs a blocking finding in round 5 of either kind; sign it under 848, its minors go to the build; if its bytes changed after the seal, open it with round-critical ${KEY} --closure --decision <d> --quote <q>`);
   put(`${a.spec}.critic-spec-r6.md`, "Round six.\nSPEC CLEAN\n");
   await expect(route.refuseRoundPastCap(`${a.spec}.critic-spec-r6.md`, a.spec)).rejects.toThrow(budget.why!);
 
   const c = fixture({ spec: 5, blocking: true });
   expect(await route.readCriticBudget(c.spec, "spec", 6)).toMatchObject({ count: 5, requestedRound: 6, allowed: true, why: null });
-  put(`${c.spec}.critic-spec-r6.md`, `CLOSURE-CHECK ${KEY} spec r5 ${route.returnSha(readFileSync(`${c.spec}.critic-spec-r5.md`, "utf8")).slice(0, 12)}\nRound six.\nSPEC CLEAN\n`);
+  const r5 = route.returnSha(readFileSync(`${c.spec}.critic-spec-r5.md`, "utf8")).slice(0, 12);
+  put(`${c.spec}.critic-spec-r6.md`, `CLOSURE-CHECK ${KEY} spec r5 ${r5}\nRound six.\nNAMED-FIXED spec-r5-U1 ${r5}\nSPEC CLEAN\n`);
   await route.refuseRoundPastCap(`${c.spec}.critic-spec-r6.md`, c.spec);
 }, T);
 

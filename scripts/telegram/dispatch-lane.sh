@@ -329,6 +329,9 @@ if [ "$OWNER" = "lane" ]; then
     canonical_dir "$prior_session" >> "$SESSION_DIRS_BEFORE" 2>/dev/null || true
   done
 fi
+seed_worktree() {
+  bash "$SCRIPT_DIR/../lib/seed-worktree-local.sh" "$CWD" "$1" || echo "dispatch-lane: WARN the himmel local keys were not seeded into $1" >&2
+}
 if [ "$OWNER" = "dispatcher" ]; then
   if [ -n "$BRANCH" ]; then
     case "$BRANCH" in main|master) die2 "--branch refuses trunk branch '$BRANCH'" ;; esac
@@ -357,6 +360,7 @@ EOF
       WORKTREE="$CWD/.claude/worktrees/$LANE+$NAME"
       [ ! -e "$WORKTREE" ] || die2 "worktree path already exists: $WORKTREE"
       git -C "$CWD" worktree add "$WORKTREE" "$BRANCH" >/dev/null || die2 "could not add worktree for existing branch '$BRANCH'"
+      seed_worktree "$WORKTREE"
     elif [ -n "$(git -C "$WORKTREE" status --porcelain 2>/dev/null)" ]; then
       die2 "shared-branch worktree is dirty; commit or stash before dispatch: $WORKTREE"
     fi
@@ -366,6 +370,7 @@ EOF
     git -C "$CWD" show-ref --verify --quiet "refs/heads/$RUN_BRANCH" && die2 "branch already exists: $RUN_BRANCH"
     [ ! -e "$WORKTREE" ] || die2 "worktree path already exists: $WORKTREE"
     git -C "$CWD" worktree add "$WORKTREE" -b "$RUN_BRANCH" "$TRUNK_REF" >/dev/null || die2 "could not create worktree $WORKTREE from $TRUNK_REF"
+    seed_worktree "$WORKTREE"
   fi
   SESSION_DIR="$BRIDGE/lane-sessions/$LANE-$NAME-$(date +%s)-$$"
   mkdir -p "$SESSION_DIR" || exit 1

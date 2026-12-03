@@ -1,6 +1,6 @@
 # Chief section — wrapping a worker by hand, and the digest line
 
-Read on demand from `chief-template.md` `## Wrapping a worker`. Moved verbatim from the template.
+Read on demand from the chief doc's `## On demand` (a WRAPPED the waiter did not finish).
 
 ## Wrapping a worker
 

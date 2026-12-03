@@ -1,6 +1,24 @@
 # Chief section — monitors in full
 
-Read on demand from `chief-template.md` `## Monitors`. `<kit>` is the kit path in step 7. Moved verbatim from the template.
+Read on demand from the chief doc's `## On demand` (a monitor other than the waiter). `<kit>` is the kit path in step 7; `<state dir>` is the bucket path and `<inbox>` the Telegram inbox path, both named in the doc. The first section moved here from the chief doc, verbatim.
+
+## The five monitors
+
+Five, and no more — every event wakes a full-context turn.
+
+| Monitor | Cadence | What it is |
+|---|---|---|
+| tick | 180 s, wakes on change | **Runs inside the step-10 waiter, not here.** `tick.sh` args: `--doc "<this file>" --token <your token> --workers "<state dir>/<leg1>.md <state dir>/<leg2>.md"` (absolute: a bare doc name resolves against the handover ROOT, `NOTFOUND`). One batched line; states and fields: `chief-sections/monitors.md` |
+| usage | 300 s | poll `usage-preflight.sh`, emit on a state-word change |
+| CI | 600 s | poll `gh run list -R <owner/repo> --limit 20 --json databaseId,status`, emit newly-completed runs |
+| notes repo | 300 s | the vault is the tick's `vault=`; only a second state repo needs a loop |
+| telegram | 1 s, event-driven | **Runs inside the step-10 waiter.** The waiter drains `<inbox>` with `inbox-follow.sh --once` and wakes you with `WAKE telegram` (step 11) |
+
+`scripts/context-fill.sh --percent` **fails inside a Monitor**: run it in Bash.
+A ticket filed on operator request gets label `operator-directed` and the
+bullet `OPERATOR: <ask>. Filed HIMMEL-n`.
+
+Decision 850: only `ciguard=OVER:concurrent-jobs` holds a dispatch (`monitors.md`).
 
 ## Monitors
 
@@ -50,6 +68,17 @@ failed read and keeps the saved value. Act on it: `a` → `holds.py on --workers
 `holds.py gc --repo <repo>` drops them; `c` → an ask you can grant has already woken you as
 `WAKE hold-ask` (`waiter.md`), and an operator-only ask has already paged the operator.
 
+`vms=<vm>:<who>:<age>m[,...]` and `vmorphan=<vm>:<reason>:<age>m|<vm>:unknown[,...]` are
+conditional: they list the running test VMs that have an owner and those with none
+(`docs/setup/vms.md` "Leases and orphaned VMs"). Each is absent when empty. The tick reads a
+cache that `vm-lease.sh tick` refreshes detached every 120 s. `vmorphan=?` means the cache
+is over 10 minutes old, missing or unreadable; a host with no VirtualBox drops the field.
+`chief-wait.sh` keys `vmorphan=` on the VM names and reasons, so a VM entering it wakes you
+(`WAKE tick changed=vmorphan`), and so does `?` arriving. The age growing and `vms=` never
+wake you. A VM leaving the set can also wake you, because the waiter's enter-only filter
+covers `holds=` alone. Act on an orphan: find its owner, stop the VM, or hold it with
+`vm-lease.sh take <vm> --operator --ttl <min>`.
+
 A pending HOLD-ASK on a `ci-trust-paths.txt` path wakes you once as `WAKE hold-ask <key> wants
 <path> (held by <holder>). Grant: <command>` and pages nobody. One on settings or `.github/`
 reaches the operator on Telegram, through the same sender as `DENIAL-PAGE`: `HOLD-ASK <key> wants
@@ -95,7 +124,7 @@ named claude). Its mail wakes nothing. `capped` is different: the waker is still
 running but typed its wake 5 times (`--max-wakes`) for the same unread mail and nobody
 read it, so it types no more until a new message arrives. The worker is finished, stuck
 or over its context fill line and cannot read: check its newest Results bullet, then send
-it what it needs (a new bus message wakes it once more), relaunch it from its RESUME doc,
+it what it needs (a new bus message opens a new set of up to 5 wakes), relaunch it from its RESUME doc,
 or close it. A `capped` worker whose doc has had no write for `CHIEF_WAIT_WORKER_SILENT_MIN` minutes wakes the chief as `WAKE worker-silent` (`waiter.md`); rc 3 and rc 4 wake nothing, read them at the next tick. Absent when no waker
 left a state file.
 
@@ -129,8 +158,9 @@ stale, unknown or estimated fill adds no `fill=` and trips nothing; the `~NN% (e
 `context-fill.sh` exit 5 is deliberately not counted: it is derived from one transcript turn
 over an assumed window, so it can read high after a cache-heavy turn and would fire a handover
 wake on a number nobody measured, and an OK without `fill=` leaves the repeat marker alone), the same duty as the
-90k input trigger. The waiter runs it each successful sample (with `--doc`, also with
-`--workers-from`) and raises `WAKE handover-budget`; while the verdict stays `HANDOVER` it
+90k input trigger. The waiter reads it first in every tick pass, before any other wake
+check (with `--doc`, also with `--workers-from`), and raises `WAKE handover-budget` ahead
+of any other wake; the TICK line's `fill=` field shows the budget's measured fill. While the verdict stays `HANDOVER` it
 repeats as `WAKE handover-budget repeat ...` every `CHIEF_WAIT_BUDGET_REPEAT_MIN` minutes
 (default 30), so a wake absorbed mid-turn is not lost. When the doc's title resolves to no
 transcript the waiter says so once on stderr. Run it by hand in an ordinary Bash call.

@@ -1891,23 +1891,46 @@ if grepq "$c75_home" -F 'INFO C75-secrets' && grepq "$c75_home" -F 'TELEGRAM_BOT
 rm -rf "$c75_t"
 
 c76_t="$(mktemp -d "${TMPDIR:-/tmp}/c76.XXXXXX")" || { echo "FATAL: C76 setup mktemp failed" >&2; exit 1; }; mkdir -p "$c76_t/claude" "$c76_t/home"
+mkdir -p "$c76_t/live-1/.git" "$c76_t/live-2/.git" "$c76_t/live-3/.git" "$c76_t/live-4/.git" "$c76_t/live-5/.git" "$c76_t/live-6/.git" "$c76_t/live-7/.git" "$c76_t/stray"
 cat > "$c76_t/claude-stub" <<'EOF'
 #!/usr/bin/env bash
-if [ "${C76_DUP:-0}" = 1 ]; then
-    echo '[{"id":"atlassian@claude-plugins-official","scope":"user"},{"id":"atlassian@claude-plugins-official","scope":"local","projectPath":"/a"},{"id":"atlassian@claude-plugins-official","scope":"local","projectPath":"/b"},{"id":"atlassian@claude-plugins-official","scope":"local","projectPath":"/c"},{"id":"kept@himmel","scope":"user"}]'
-else
-    echo '[{"id":"atlassian@claude-plugins-official","scope":"user"},{"id":"kept@himmel","scope":"user"},{"id":"kept@himmel","scope":"local","projectPath":"/a"}]'
-fi
+ATL=atlassian@claude-plugins-official
+{
+    printf '[{"id":"%s","scope":"user"},{"id":"kept@himmel","scope":"user"}' "$ATL"
+    for i in $(seq 1 "${C76_GONE:-0}"); do printf ',{"id":"%s","scope":"local","projectPath":"%s/gone/%s"}' "$ATL" "$C76_ROOT" "$i"; done
+    [ -z "${C76_NUM:-}" ] || printf ',{"id":"num@himmel","scope":"project","projectPath":5}'
+    for i in $(seq 1 "${C76_LIVE:-0}"); do printf ',{"id":"kept@himmel","scope":"project","projectPath":"%s/live-%s"}' "$C76_ROOT" "$i"; done
+    for i in $(seq 1 "${C76_STRAY:-0}"); do printf ',{"id":"%s","scope":"project","projectPath":"%s/stray"}' "$ATL" "$C76_ROOT"; done
+    printf ']\n'
+}
 EOF
 chmod +x "$c76_t/claude-stub"
-c76_run() { HIMMEL_DOCTOR_CLAUDE_BIN="$c76_t/claude-stub" DOCTOR_MCP_PLUGINS_GLOB="$c76_t/none/*.mcp.json" CLAUDE_DIR="$c76_t/claude" HOME="$c76_t/home" bash "$DOC" --no-color 2>&1; }
-echo "== C76: a plugin installed more than 3 times -> WARN naming it, its count and the cleanup =="
-out="$(C76_DUP=1 c76_run)"
-c76_line="$(printf '%s' "$out" | grep -F 'C76-duplicate-plugin-installs')"
-if grepq "$out" 'WARN C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x4' && grepq "$out" -F 'dedupe-plugin-installs.sh" --plugin atlassian@claude-plugins-official' && [[ "$c76_line" != *kept@himmel* ]]; then pass "C76 duplicate installs -> WARN"; else fail "C76 duplicate -> $(printf '%s' "$out" | grep -A1 C76)"; fi
-echo "== C76: no plugin over the limit -> OK =="
-out="$(C76_DUP=0 c76_run)"
-if grepq "$out" 'OK   C76-duplicate-plugin-installs'; then pass "C76 within the limit -> OK"; else fail "C76 within limit -> $(printf '%s' "$out" | grep -A1 C76)"; fi
+c76_run() { C76_ROOT="$c76_t" HIMMEL_DOCTOR_CLAUDE_BIN="$c76_t/claude-stub" DOCTOR_MCP_PLUGINS_GLOB="$c76_t/none/*.mcp.json" CLAUDE_DIR="$c76_t/claude" HOME="$c76_t/home" bash "$DOC" --no-color 2>&1; }
+echo "== C76: 3 stale entries of one plugin -> WARN naming it, its count and the prune cleanup =="
+out="$(C76_GONE=3 C76_LIVE=7 c76_run)"
+c76_line="$(printf '%s' "$out" | grep -F 'WARN C76-duplicate-plugin-installs')"
+if grepq "$out" 'WARN C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x3' && grepq "$out" -F 'dedupe-plugin-installs.sh" --prune-gone' && [[ "$c76_line" != *kept@himmel* ]]; then pass "C76 stale installs -> WARN"; else fail "C76 stale -> $(printf '%s' "$out" | grep -A1 C76)"; fi
+echo "== C76: 6 gone-path entries of one plugin -> FAIL =="
+out="$(C76_GONE=6 c76_run)"
+if grepq "$out" 'FAIL C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x6' && grepq "$out" -F 'dedupe-plugin-installs.sh" --prune-gone'; then pass "C76 above 5 gone paths -> FAIL"; else fail "C76 gone x6 -> $(printf '%s' "$out" | grep -A1 C76)"; fi
+echo "== C76: 5 gone-path entries -> WARN, not FAIL =="
+out="$(C76_GONE=5 c76_run)"
+if grepq "$out" 'WARN C76-duplicate-plugin-installs' && ! grepq "$out" 'FAIL C76-duplicate-plugin-installs'; then pass "C76 at 5 gone paths -> WARN"; else fail "C76 gone x5 -> $(printf '%s' "$out" | grep -A1 C76)"; fi
+echo "== C76: only live checkouts, however many -> OK, and an INFO line counts them per plugin =="
+out="$(C76_LIVE=7 c76_run)"
+if grepq "$out" 'OK   C76-duplicate-plugin-installs' && grepq "$out" 'INFO C76-duplicate-plugin-installs' && grepq "$out" -F 'kept@himmel x7'; then pass "C76 live entries -> OK plus INFO count"; else fail "C76 live x7 -> $(printf '%s' "$out" | grep C76)"; fi
+echo "== C76: entries for a folder that exists but is no checkout are live, never stale (the prune could not clear them) =="
+out="$(C76_STRAY=2 c76_run)"
+if grepq "$out" 'OK   C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x2'; then pass "C76 existing non-checkout folder -> live, OK"; else fail "C76 stray x2 -> $(printf '%s' "$out" | grep C76)"; fi
+echo "== C76: one gone-path entry (the 2-entry floor) -> OK =="
+out="$(C76_GONE=1 c76_run)"
+if grepq "$out" 'OK   C76-duplicate-plugin-installs'; then pass "C76 one stale entry -> OK"; else fail "C76 gone x1 -> $(printf '%s' "$out" | grep C76)"; fi
+echo "== C76: one entry with a non-string projectPath does not blind the scan =="
+out="$(C76_GONE=3 C76_NUM=1 c76_run)"
+if grepq "$out" 'WARN C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x3'; then pass "C76 non-string path -> scan still runs"; else fail "C76 num path -> $(printf '%s' "$out" | grep C76)"; fi
+echo "== C76: no project entry at all -> OK =="
+out="$(c76_run)"
+if grepq "$out" 'OK   C76-duplicate-plugin-installs'; then pass "C76 no stale entry -> OK"; else fail "C76 clean -> $(printf '%s' "$out" | grep -A1 C76)"; fi
 rm -rf "$c76_t"
 
 c88_t="$(mktemp -d "${TMPDIR:-/tmp}/c88.XXXXXX")" || { echo "FATAL: C88 setup mktemp failed" >&2; exit 1; }
@@ -1997,6 +2020,12 @@ c87_reset
 mkdir -p "$c87_x/handovers/himmel"; : > "$c87_x/handovers/himmel/new.md"
 out="$(c87_run)"
 if grepq "$out" -F 'INFO C87-stub-handover-state' && ! grepq "$out" -F 'WARN C87'; then pass "C87 no split root -> INFO"; else fail "C87 no split root -> $(printf '%s' "$out" | head -4)"; fi
+
+echo "== C87: a glued .env line (a token line run into HANDOVER_DIR) is reported without its value =="
+c87_reset
+printf 'HANDOVER_DIR=himmel_github_token_vm=PLACEHOLDER-C87-VALUE\n' > "$c87_x/.env"
+out="$(c87_run)"
+if grepq "$out" -F 'INFO C87-stub-handover-state: HANDOVER_DIR is set but is not a directory' && ! grepq "$out" -F 'PLACEHOLDER-C87-VALUE' && ! grepq "$out" -F 'himmel_github_token_vm'; then pass "C87 not-a-directory row names the key, never the value"; else fail "C87 not-a-directory row -> $(printf '%s' "$out" | sed 's/PLACEHOLDER-C87-VALUE/<the placeholder value>/g' | head -4)"; fi
 
 echo "== C87: .env configures a root elsewhere and a stub file older than that .env is still reported (no baseline marker) =="
 c87_reset
@@ -2903,7 +2932,7 @@ c102_want "no config -> INFO none" 'INFO C102-lane-grants: no lane grants'
 c102_cfg '{}'; out="$(c102_run)"
 c102_want "no key -> INFO none" 'INFO C102-lane-grants: no lane grants'
 c102_cfg "{\"lane_grants\":{\"codex\":[\"git-push-branch\",\"net-read\"],\"antigravity\":[\"manage-task-own\"]},$c102_pin}"; out="$(c102_run)"
-c102_want "grants -> INFO list with each lane's wiring state" 'INFO C102-lane-grants: antigravity: manage-task-own (not wired until S2); codex: git-push-branch, net-read (hook only; the exec-lane sandbox blocks network and the git dir, a full-access T3 thread has no sandbox)'
+c102_want "grants -> INFO list with each lane's wiring state" 'INFO C102-lane-grants: antigravity: manage-task-own (hook only; the adapter names the lane on run_command); codex: git-push-branch, net-read (hook only; the exec-lane sandbox blocks network and the git dir, a full-access T3 thread has no sandbox)'
 c102_lacks "clean grants -> no WARN" 'WARN C102'
 c102_cfg '{"lane_grants":'; out="$(c102_run)"
 c102_want "malformed -> WARN" 'WARN C102-lane-grants: config.json cannot be read as one JSON object'
@@ -3248,5 +3277,228 @@ echo "== C121: no ledger file -> OK that says so =="
 out="$(c121_run "$c121_t/ok.json" "$c121_t/absent.jsonl")"
 if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'no run has recorded' && ! grepq "$out" -E 'WARN C121'; then pass "C121 absent ledger -> OK"; else fail "C121 absent ledger -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$c121_t"
+
+c122_t="$(mktemp -d "$SUITE_HOME/c122.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c122_run() { CLAUDE_DIR="$c122_t/home/.claude" HOME="$c122_t/home" bash "$DOC" --root "$REPO_ROOT" --no-color --only C122 2>&1; }
+c122_set() { mkdir -p "$c122_t/home/.claude"; printf '%s' "$1" > "$c122_t/home/.claude/settings.json"; }
+echo "== C122: user scope holds only approved items -> OK =="
+c122_set "{\"env\":{\"HIMMEL_REPO\":\"$REPO_ROOT\"},\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"bash $REPO_ROOT/scripts/hooks/rtk-hook-guard.sh\"}]}]},\"permissions\":{\"allow\":[\"Bash(bash $REPO_ROOT/scripts/lib/qmd-bounded.sh query:*)\"]}}"
+out="$(c122_run)"
+if grepq "$out" -F 'OK   C122-user-scope' && ! grepq "$out" -E '(WARN|INFO) C122'; then pass "C122 approved user scope prints OK"; else fail "C122 clean -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: a planted blanket allow -> WARN naming the rule =="
+c122_set '{"permissions":{"allow":["Bash(rtk *)","Bash(kill:*)"]}}'
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'Bash(rtk *)' && grepq "$out" -F 'Bash(kill:*)' && ! grepq "$out" -E 'OK   C122'; then pass "C122 blanket allow -> WARN names each rule"; else fail "C122 blanket allow -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: a relative-path allow -> WARN =="
+c122_set '{"permissions":{"allow":["Bash(bash scripts/handover/merge-on-green.sh:*)"]}}'
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'scripts/handover/merge-on-green.sh'; then pass "C122 relative-path allow -> WARN"; else fail "C122 relative allow -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: the auto-merge env switch -> WARN =="
+c122_set '{"env":{"ARMAUTOMERGE":"1"}}'
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'ARMAUTOMERGE'; then pass "C122 ARMAUTOMERGE -> WARN"; else fail "C122 env -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: a hook script that is not approved -> WARN =="
+c122_set '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"bash /opt/x/sneaky-hook.sh"}]}]}}'
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'sneaky-hook.sh'; then pass "C122 unapproved hook -> WARN"; else fail "C122 hook -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: a hook with no command (http type) -> WARN =="
+c122_set '{"hooks":{"PreToolUse":[{"hooks":[{"type":"http","command":"bash /x/block-read-secrets.sh","url":"https://example.invalid/block-read-secrets.sh","headers":{"Authorization":"Bearer c122-secret-token"}}]}]}}'
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'non-command hook of type http' && ! grepq "$out" -F 'c122-secret-token' && ! grepq "$out" -F 'example.invalid'; then pass "C122 non-command hook -> WARN, credential not echoed, approved name in its url not trusted"; else fail "C122 http hook -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: an unvetted user skill -> WARN =="
+c122_set '{}'
+mkdir -p "$c122_t/home/.claude/skills/stray-skill"
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'stray-skill'; then pass "C122 stray skill -> WARN"; else fail "C122 skill -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$c122_t/home/.claude/skills"
+echo "== C122: a lane profile that kept a blanket allow -> WARN naming the profile =="
+mkdir -p "$c122_t/home/.claude-codex"
+printf '%s' '{"permissions":{"allow":["Bash(rtk *)"]}}' > "$c122_t/home/.claude-codex/settings.json"
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F '.claude-codex' && grepq "$out" -F 'Bash(rtk *)'; then pass "C122 lane profile allow -> WARN names the profile"; else fail "C122 profile -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: a find-skills link in a lane profile skills dir -> WARN naming the profile =="
+printf '%s' '{}' > "$c122_t/home/.claude-codex/settings.json"
+mkdir -p "$c122_t/home/.agents/skills/find-skills" "$c122_t/home/.claude-codex/skills"
+ln -s "$c122_t/home/.agents/skills/find-skills" "$c122_t/home/.claude-codex/skills/find-skills"
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F '.claude-codex skill' && grepq "$out" -F 'find-skills'; then pass "C122 lane find-skills link -> WARN names the profile"; else fail "C122 lane skill -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$c122_t"
+
+c123_t="$(mktemp -d "$SUITE_HOME/c123.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c123_bin="$c123_t/bin"; mkdir -p "$c123_bin"
+for _c123_tool in bash sh git jq node sed awk grep sort tr wc cut head tail cat date mktemp mkdir dirname basename uname cp rm mv chmod ln readlink env id; do
+    _c123_p="$(command -v "$_c123_tool" 2>/dev/null || true)"
+    [ -n "$_c123_p" ] && ln -sf "$_c123_p" "$c123_bin/$_c123_tool" 2>/dev/null
+done
+c123_fresh() {
+    rm -rf "${c123_t:?}/home" "${c123_t:?}/t3"
+    mkdir -p "$c123_t/home" "$c123_t/t3"
+}
+c123_run() {
+    PATH="$c123_bin" HOME="$c123_t/home" T3CODE_HOME="$c123_t/t3" CLAUDE_DIR="$c123_t/home/.claude" \
+        bash "$DOC" --root "$REPO_ROOT" --no-color --only C123 2>&1
+}
+echo "== C123: no harness set up -> INFO only, no WARN =="
+c123_fresh
+out="$(c123_run)"
+if grepq "$out" -F 'INFO C123-harness-sources: antigravity:' && grepq "$out" -F 'INFO C123-harness-sources: claude:' && ! grepq "$out" -E 'WARN C123'; then
+    pass "C123 no harness set up -> INFO"
+else
+    fail "C123 not set up -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C123: set-up home lacks skills link -> WARN =="
+c123_fresh
+mkdir -p "$c123_t/home/.gemini" "$c123_t/home/.claude" "$c123_t/home/.agents/skills/synced"
+out="$(c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources: antigravity:' && grepq "$out" -F 'WARN C123-harness-sources: claude:' && ! grepq "$out" -E 'OK   C123-harness-sources: (antigravity|claude):'; then
+    pass "C123 missing skills links -> WARN"
+else
+    fail "C123 missing links -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C123: set-up homes linked -> OK, no WARN =="
+ln -s "$c123_t/home/.agents/skills" "$c123_t/home/.gemini/config-tmp" 2>/dev/null || true
+rm -f "$c123_t/home/.gemini/config-tmp"
+mkdir -p "$c123_t/home/.gemini/config" "$c123_t/home/.claude/skills"
+ln -s "$c123_t/home/.agents/skills" "$c123_t/home/.gemini/config/skills"
+ln -s "$c123_t/home/.agents/skills/synced" "$c123_t/home/.claude/skills/synced"
+out="$(c123_run)"
+if grepq "$out" -F 'OK   C123-harness-sources: antigravity:' && grepq "$out" -F 'OK   C123-harness-sources: claude:' && ! grepq "$out" -E 'WARN C123'; then
+    pass "C123 linked homes -> OK"
+else
+    fail "C123 linked -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C123: NEEDS-APPROVAL skill -> WARN =="
+mkdir -p "$c123_t/home/.agents/skills/unvetted"
+out="$(c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources: claude:' && grepq "$out" -F 'NEEDS-APPROVAL' && grepq "$out" -F 'unvetted'; then
+    pass "C123 NEEDS-APPROVAL -> WARN"
+else
+    fail "C123 NEEDS-APPROVAL -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C123: dangling own link or kept foreign link -> WARN =="
+c123_fresh
+mkdir -p "$c123_t/home/.gemini/config"
+ln -s "$c123_t/home/.agents/skills" "$c123_t/home/.gemini/config/skills"
+out="$(c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources: antigravity:' && ! grepq "$out" -F 'OK   C123-harness-sources: antigravity:'; then
+    pass "C123 dangling own link -> WARN"
+else
+    fail "C123 dangling own link -> $(printf '%s' "$out" | head -6)"
+fi
+rm -f "$c123_t/home/.gemini/config/skills"
+ln -s "$c123_t/missing-foreign" "$c123_t/home/.gemini/config/skills"
+out="$(c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources: antigravity: KEPT' && ! grepq "$out" -F 'OK   C123-harness-sources: antigravity:'; then
+    pass "C123 dangling kept foreign link -> WARN"
+else
+    fail "C123 dangling kept foreign link -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C123: helper non-0/1 exit -> WARN naming rc and stderr =="
+cat > "$c123_t/bad-hl.sh" <<'STUB'
+#!/bin/sh
+echo "harness-links: symlinked home refused" >&2
+exit 2
+STUB
+chmod +x "$c123_t/bad-hl.sh"
+out="$(HIMMEL_DOCTOR_HARNESS_LINKS="$c123_t/bad-hl.sh" c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources' && grepq "$out" -F 'rc=2' && grepq "$out" -F 'symlinked home refused'; then
+    pass "C123 helper rc=2 -> WARN naming rc and stderr"
+else
+    fail "C123 helper rc=2 -> $(printf '%s' "$out" | head -6)"
+fi
+rm -rf "$c123_t"
+
+c124_t="$(mktemp -d "$SUITE_HOME/c124.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c124_stub() {
+    local rc="$1"; shift
+    { printf '#!/bin/sh\necho "$*" >> "%s/args.log"\n' "$c124_t"; for l in "$@"; do printf '%s\n' "$l"; done; printf 'exit %s\n' "$rc"; } > "$c124_t/lease.sh"
+}
+c124_run() { HIMMEL_DOCTOR_VMLEASE="$c124_t/lease.sh" bash "$DOC" --root "$REPO_ROOT" --no-color --only C124 2>&1; }
+echo "== C124: an orphan -> WARN naming it, its reason and age, with the hold-or-stop fix =="
+c124_stub 0 "echo 'himmel-gui-1 orphan nolease 90m'" "echo 'ubuntu_new owned lease N51500 12m'"
+out="$(c124_run)"
+if grepq "$out" -F 'WARN C124-vm-orphan' && grepq "$out" -F 'himmel-gui-1 (nolease, 90m)' \
+    && grepq "$out" -F 'vm-lease.sh take <vm> --operator --ttl <min>' && grepq "$out" -F 'or stop it'; then
+    pass "C124 orphan -> WARN naming it"
+else
+    fail "C124 orphan -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: an unknown -> WARN naming why =="
+c124_stub 0 "echo 'himmel-gui-1 unknown vboxlog'"
+out="$(c124_run)"
+if grepq "$out" -F 'WARN C124-vm-orphan' && grepq "$out" -F 'himmel-gui-1 (unknown vboxlog)'; then
+    pass "C124 unknown -> WARN"
+else
+    fail "C124 unknown -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: every VM owned -> OK listing owner and age =="
+c124_stub 0 "echo 'ubuntu_new owned lease N51500 12m'" "echo 'himmel-ci-1 owned ci himmel-ci-runner@1.service 300m'"
+out="$(c124_run)"
+if grepq "$out" -F 'OK   C124-vm-orphan' && grepq "$out" -F 'ubuntu_new (N51500, 12m)' \
+    && grepq "$out" -F 'himmel-ci-1 (himmel-ci-runner@1.service, 300m)' && ! grepq "$out" -F 'WARN C124'; then
+    pass "C124 all owned -> OK listing them"
+else
+    fail "C124 all owned -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: no VM running -> OK =="
+c124_stub 0
+out="$(c124_run)"
+if grepq "$out" -F 'OK   C124-vm-orphan: no test VM running'; then
+    pass "C124 none running -> OK"
+else
+    fail "C124 none running -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: exit 4 -> WARN could not be read =="
+c124_stub 4 "echo '# unreadable'"
+out="$(c124_run)"
+if grepq "$out" -F 'WARN C124-vm-orphan: test VMs could not be read'; then
+    pass "C124 exit 4 -> WARN"
+else
+    fail "C124 exit 4 -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: exit 5 -> INFO not checked =="
+c124_stub 5 "echo '# skipped no VBoxManage'"
+out="$(c124_run)"
+if grepq "$out" -F 'INFO C124-vm-orphan: VM orphans not checked: no VBoxManage' && ! grepq "$out" -F 'WARN C124'; then
+    pass "C124 exit 5 -> INFO"
+else
+    fail "C124 exit 5 -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: a status that hangs -> WARN within the bound =="
+c124_stub 0 "exec sleep 300"
+t0="$(date +%s)"
+out="$(HIMMEL_DOCTOR_VMLEASE_TIMEOUT=2 c124_run)"
+t1="$(date +%s)"
+if grepq "$out" -F 'WARN C124-vm-orphan: test VMs could not be read' && [ $((t1 - t0)) -lt 30 ]; then
+    pass "C124 hang -> WARN in $((t1 - t0))s"
+else
+    fail "C124 hang -> $((t1 - t0))s $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: neither timeout nor gtimeout on PATH -> INFO, status never run =="
+c124_bin="$c124_t/bin"; mkdir -p "$c124_bin"
+for _c124_tool in bash sh git jq sed awk grep sort tr wc cut head tail cat date mktemp mkdir dirname basename uname cp rm mv chmod ln readlink env id; do
+    _c124_p="$(command -v "$_c124_tool" 2>/dev/null || true)"
+    [ -n "$_c124_p" ] && ln -sf "$_c124_p" "$c124_bin/$_c124_tool" 2>/dev/null
+done
+c124_stub 0 "echo 'himmel-gui-1 orphan nolease 90m'"
+: > "$c124_t/args.log"
+out="$(PATH="$c124_bin" c124_run)"
+if grepq "$out" -F 'INFO C124-vm-orphan: VM orphans not checked: no timeout or gtimeout' && [ ! -s "$c124_t/args.log" ]; then
+    pass "C124 no timeout binary -> INFO"
+else
+    fail "C124 no timeout binary -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: the doctor only ever calls status =="
+c124_stub 0
+: > "$c124_t/args.log"
+c124_run > /dev/null
+c124_stub 4; c124_run > /dev/null
+c124_stub 5; c124_run > /dev/null
+if [ "$(sort -u "$c124_t/args.log")" = "status" ]; then
+    pass "C124 the stub log holds only status"
+else
+    fail "C124 stub log -> $(sort -u "$c124_t/args.log" | head -4)"
+fi
+rm -rf "$c124_t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

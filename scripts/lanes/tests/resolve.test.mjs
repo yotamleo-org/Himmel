@@ -60,14 +60,27 @@ test('T3 thread lanes resolve without headless dispatch recipes', () => {
   assert.ok(!REG.lanes.some((l) => l.id === 'antigravity-cli'));
   const gemini = REG.lanes.find((l) => l.id === 'antigravity-t3');
   const models = Object.fromEntries(gemini.models.map((m) => [m.id, m]));
-  assert.equal(models['gemini-4-neon'].tier, 'opus');
-  assert.equal(models['gemini-4-carbon'].tier, 'opus');
-  assert.equal(models['gemini-4-hydrogen'].tier, 'sonnet');
+  assert.equal(models['gemini-4-neon'].model_class, 'deep');
+  assert.equal(models['gemini-4-carbon'].model_class, 'deep');
+  assert.equal(models['gemini-4-hydrogen'].model_class, 'standard');
   for (const id of ['gemini-4-argon', 'gemini-3.8-flash']) {
-    assert.equal(models[id].tier, null, `${id} remains unranked`);
+    assert.equal(models[id].model_class, 'none', `${id} remains unranked`);
   }
-  assert.notEqual(models['gemini-4-neon'].quota.bank, models['gemini-4-argon'].quota.bank);
-  assert.deepEqual(gemini.thought_level, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' });
+  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-4-hydrogen', 'gemini-3.8-flash'];
+  const claudeIds = ['claude-opus-5-5', 'claude-sonnet-5-5'];
+  for (const id of [...geminiIds, ...claudeIds]) assert.ok(models[id], `${id} is on the antigravity-t3 lane`);
+  for (const id of [...geminiIds, ...claudeIds]) {
+    if (!['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'].includes(id)) assert.equal(models[id].model_class, 'none', `${id} tier stays unmeasured`);
+    assert.deepEqual(models[id].quota.accessPaths, [{ kind: 'subscription', windows: ['5h', 'weekly'] }], `${id} names its measured windows`);
+  }
+  const bankOf = (id) => models[id].quota.bank;
+  assert.equal(new Set(geminiIds.map(bankOf)).size, 1, 'every Gemini model draws the one Gemini group');
+  assert.equal(new Set(claudeIds.map(bankOf)).size, 1, 'both Claude models draw the one Claude and GPT group');
+  assert.notEqual(bankOf('gemini-4-neon'), bankOf('claude-opus-5-5'), 'the Claude pool is not the Gemini pool');
+  assert.deepEqual(models['claude-opus-5-5'].efforts, ['low', 'medium', 'high']);
+  assert.deepEqual(gemini.effort_map, { knob: 'thought_level', values: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' } });
+  assert.equal(gemini.thought_level, undefined, 'the effort map is the one home of the thought levels');
+  assert.equal(gemini.provider, 'google-antigravity');
   assert.doesNotMatch(gemini.bestFor, /matrix-DENIED for vault corpora/);
   assert.match(gemini.bestFor, /lane-calibration\.md#gemini-4-on-the-t3-antigravity-lane/);
   assert.deepEqual(REG.lanes.find((l) => l.id === 'codex-t3').models.map(({ id }) => id), [
@@ -81,7 +94,7 @@ test('LN1 antigravity-t3-design row: t3-thread, no models/quota/dispatch, instan
   assert.ok(!resolveLanes(REG, ctx()).some((l) => l.id === 'antigravity-t3-design'), 'does not resolve without agy');
   const row = REG.lanes.find((l) => l.id === 'antigravity-t3-design');
   assert.equal(row.class, 't3-thread');
-  for (const key of ['models', 'quota', 'dispatch', 'thought_level', 'laneOf']) {
+  for (const key of ['models', 'quota', 'dispatch', 'effort_map', 'provider', 'laneOf']) {
     assert.equal(row[key], undefined, `the designer row carries no ${key}`);
   }
   const bin = makeTmpDir('lanes-ln1-bin-');
@@ -810,5 +823,5 @@ test('the lane list prints a route per kind of the routing table, each with its 
   const kinds = [...new Set(table.rows.flatMap((r) => r.kinds))];
   assert.ok(kinds.length > 20);
   for (const kind of kinds) assert.match(text, new RegExp(`^- ${kind}: .*\\(rule [A-Z][0-9]`, 'm'), `no route line for ${kind}`);
-  assert.match(text, /^- critic-spec: opus at high \(rule H7\)$/m);
+  assert.match(text, /^- critic-spec: opus at high \(rule H7, pending class\)$/m);
 });

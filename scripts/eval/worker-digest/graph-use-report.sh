@@ -18,6 +18,9 @@ set -u
 DAYS=7
 MINTOOLS=0
 UNTIL=""
+if [ -z "${HANDOVER_DIR:-}" ] && . "$(dirname "${BASH_SOURCE[0]}")/../../lib/load-dotenv.sh" 2>/dev/null; then
+  load_dotenv --no-env HANDOVER_DIR || true
+fi
 HDIR="${HANDOVER_DIR:-}"
 HEXPLICIT=0
 ROOTS=()

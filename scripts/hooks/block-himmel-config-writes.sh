@@ -264,6 +264,7 @@ raw_names_guarded_physically() {
     names_guarded_physically "$tok" "$PWD"
 }
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-himmel-config-writes.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     names_guarded_file "$input" && deny "jq not found and the payload names a guarded .himmel config file (fail-closed)"
     raw_names_guarded_physically && deny "jq not found and a path in the payload resolves to a guarded .himmel config file (fail-closed)"

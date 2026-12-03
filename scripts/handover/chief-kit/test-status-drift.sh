@@ -36,6 +36,7 @@ export TICKET_STATUS_STATE_DIR="$tmp/state"
 export JIRA_PROJECT_KEY=HIMMEL
 export TICK_TRACKER_MIRROR_DIR="$tmp/mirror"
 export HIMMEL_RELEASE_STATE_DIR="$tmp/release" HIMMEL_ADMISSIONS_LEDGER="$tmp/admissions.jsonl"
+export HANDOVER_DIR="$tmp/hroot" USER_SLUG=dvslug
 mkdir -p "$tmp/bin"
 
 cat >"$tmp/jira-stub.sh" <<'EOS'
@@ -1332,6 +1333,10 @@ contains "9561 S4b 1: the stuck row is drift: sdrift=3, with the funnel's pendin
 contains "9561 S4b 1: an In Progress owed partial is a derive mismatch to To Do" "$(drows DERIVE-MISMATCH)" "derived=To Do rule=D5d"
 check "9561 S4b 9: rows 1 wrote nothing" "$(nwrites)" 0
 
+d6fx; owedrow 3600 proof "$ud"
+drift
+check "11931 S4b: an In Progress proof-owed partial is no derive mismatch" "$(dcount DERIVE-MISMATCH)" 0
+
 d6fx; owedrow 259200 operator "$(day_e $((NOW - 172800)))"
 drift
 check "9561 S4b 2: past the owed_due day the key is no AWAITING row" "$(dcount AWAITING)" 0
@@ -1797,8 +1802,9 @@ if [ -e "$FX/dsum.out" ]; then cat "$FX/dsum.out"; else echo '{"unknown":false,"
 exit "$(cat "$FX/dsum.rc" 2>/dev/null || echo 0)"
 EOS
 for f in drift dsum; do sed "s/@@KP@@/$KP/g" "$tmp/frbin/$f" > "$tmp/frbin/$f.tmp" && mv "$tmp/frbin/$f.tmp" "$tmp/frbin/$f"; done
-chmod +x "$tmp/frbin/jira" "$tmp/frbin/sweep" "$tmp/frbin/tracker" "$tmp/frbin/drift" "$tmp/frbin/ksync" "$tmp/frbin/dsum"
-export FR_JIRA="$tmp/frbin/jira" FR_SWEEP="$tmp/frbin/sweep" FR_TRACKER="$tmp/frbin/tracker" FR_DRIFT="$tmp/frbin/drift" FR_KNOWN_SYNC="$tmp/frbin/ksync" FR_DRIFT_SUMMARY="$tmp/frbin/dsum"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/frbin/dispo"
+chmod +x "$tmp/frbin/jira" "$tmp/frbin/sweep" "$tmp/frbin/tracker" "$tmp/frbin/drift" "$tmp/frbin/ksync" "$tmp/frbin/dsum" "$tmp/frbin/dispo"
+export FR_JIRA="$tmp/frbin/jira" FR_SWEEP="$tmp/frbin/sweep" FR_TRACKER="$tmp/frbin/tracker" FR_DRIFT="$tmp/frbin/drift" FR_KNOWN_SYNC="$tmp/frbin/ksync" FR_DRIFT_SUMMARY="$tmp/frbin/dsum" FR_DISPOSITIONS="$tmp/frbin/dispo"
 export TICK_TRACKER_MIRROR_DIR="$FR/mir/HIMMEL"
 export HANDOVER_DIR="$tmp/no-handover-root"
 mkdir -p "$tmp/frconfig"
@@ -1844,6 +1850,8 @@ contains "3c: the render reads the mirror it was given" "$trk" "--mirror-dir $FR
 check "3c: the drift rows are kept beside the page" "$(sed -n 1p "$FR/doc/focus-drift.txt")" "UNOWNED $KP-1 x | writer=- | fix=y"
 contains "3c: the known-bugs sync runs after the drift stage with the Jira CLI" "$(cat "$FX/ksync.log")" "--checker $KP-7980 --log $FR/doc/known-bugs-sync.log jira=$tmp/frbin/jira"
 check "3c: and a successful sync leaves no sync warning" "$(grep -c 'known-bugs-sync' "$tmp/frerr")" 0
+contains "DV15 the drift pass is handed the chief doc's directory as its owed bucket" "$(grep '^drift ' "$FX/fr.log" | tail -n 1)" "--owed-bucket $FR/doc"
+check "DV15 a summary with no delivered list leaves delivered= unknown and stale= alone" "$(fst delivered)/$(fst stale)" "unknown/1:${KP}-1"
 fr
 check "3c: a second refresh is generation 2" "$(fst gen)" 2
 check "3c: an unchanged fingerprint leaves the page alone" "$(head -n 1 "$PAGE")" "render 1"
@@ -1878,6 +1886,29 @@ if [ -n "$_TIMEOUT_BIN" ]; then
 else
     echo "skip - 3c: hung known-bugs sync (no timeout binary)"
 fi
+
+fr_reset
+printf '{"unknown":false,"stale":false,"unowned":["'"${KP}"'-1"],"delivered":["'"${KP}"'-2","'"${KP}"'-3"],"deliveredPartial":false}\n' > "$FX/dsum.out"
+fr
+check "DV15 focus-state gains delivered= beside stale=, in the same form" "$(fst delivered)/$(fst stale)" "2:${KP}-2,${KP}-3/1:${KP}-1"
+fr --mark-dirty
+check "DV15b --mark-dirty keeps the delivered= line" "$(fst delivered)" "2:${KP}-2,${KP}-3"
+echo sweep > "$FX/fr.fail"; fr
+check "DV15b a run that ends failed keeps the delivered= line" "$(fst status)/$(fst delivered)" "FAILED/2:${KP}-2,${KP}-3"
+rm -f "$FX/fr.fail"
+printf '{"unknown":false,"stale":false,"unowned":[],"delivered":["'"${KP}"'-2"],"deliveredPartial":true}\n' > "$FX/dsum.out"
+fr
+check "DV15 a delivered list the pass could not finish is partial" "$(fst delivered)" "partial:1:${KP}-2"
+printf '{"unknown":false,"stale":false,"unowned":[],"delivered":["'"${KP}"'-1","'"${KP}"'-2","'"${KP}"'-3","'"${KP}"'-4","'"${KP}"'-5","'"${KP}"'-6","'"${KP}"'-7","'"${KP}"'-8","'"${KP}"'-9"],"deliveredPartial":false}\n' > "$FX/dsum.out"
+fr
+check "DV15 nine keys name eight and the rest" "$(fst delivered)" "9:${KP}-1,${KP}-2,${KP}-3,${KP}-4,${KP}-5,${KP}-6,${KP}-7,${KP}-8,+1"
+printf '{"unknown":true,"stale":false,"unowned":[],"delivered":[],"deliveredPartial":false}\n' > "$FX/dsum.out"
+fr
+check "DV15 an unknown run is partial for delivered too" "$(fst delivered)" "partial:0:"
+printf '{"unknown":false,"stale":false,"unowned":[],"delivered":["'"${KP}"'-2"],"deliveredPartial":false}\n' > "$FX/dsum.out"
+echo drift-none > "$FX/fr.fail"; fr
+check "DV15c a run whose drift pass printed no report of its own reads delivered= unknown, never the older file's list" "$(fst delivered)" "unknown"
+rm -f "$FX/fr.fail"
 
 fr_reset
 fr
@@ -2506,6 +2537,286 @@ check "11050 10: a thread list that hangs past its deadline is unreadable, so th
 contains "11050 10: and the row says the thread list is unreadable" "$(drows UNOWNED)" "thread list unreadable"
 check "11050 10: and the pass was cut off near the deadline, not after the hang" "$([ "$t10secs" -lt 20 ] && echo fast || echo "slow:$t10secs")" fast
 unset STATUS_DRIFT_T3_LIST
+
+NOW=1794139200
+export TICKET_STATUS_NOW=$NOW
+unset DELIVERED_MAX TICKET_STATUS_DRIFT_DELIVERED_BUDGET TICKET_STATUS_DRIFT_BUDGET
+export TICK_TRACKER_MIRROR_DIR="$tmp/dvmirror"
+export HANDOVER_DIR="$tmp/hroot"
+DVREPO=$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")")
+DVB="$HANDOVER_DIR/$USER_SLUG/$DVREPO"
+DVPR=4480
+DVSPOOL="$TICKET_STATUS_STATE_DIR/owe-spool.jsonl"
+DVFIX="$tmp/delivered-drift.txt"
+sed "s/@@KP@@/$KP/g" "$HERE/fixtures/delivered-drift.txt" > "$DVFIX"
+DV_M=7200
+dv_sha() { printf '%s' "$1" | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'; }
+dv_iso_off() {
+    local e=$((NOW - $1)) off=$2 sec
+    sec=$((10#${off:1:2} * 3600 + 10#${off:3:2} * 60))
+    [ "${off:0:1}" = + ] || sec=$((-sec))
+    printf '%s.000%s\n' "$(date -u -d "@$((e + sec))" +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -r "$((e + sec))" +%Y-%m-%dT%H:%M:%S)" "$off"
+}
+dv_card() {
+    mkdir -p "$TICK_TRACKER_MIRROR_DIR"
+    printf -- '---\nkey: "%s"\ntype: "%s"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: [%s]\nupdated: "%s"\n---\n\n# %s: x\n\n## Comments\n\n' \
+        "$1" "${3:-Task}" "${6:-${2:-To Do}}" "${2:-To Do}" "${4:-}" "${5:-$(dv_iso_off $((DV_M - 1800)) +0100)}" "$1" > "$TICK_TRACKER_MIRROR_DIR/$1.md"
+}
+dv_comment() { printf '### Yotam Leopold — %s\n\n%s\n\n' "$2" "$3" >> "$TICK_TRACKER_MIRROR_DIR/$1.md"; }
+dv_after() { dv_iso_off $((DV_M - 3600)) +0100; }
+dv_merge() {
+    local keep=$K
+    K=$1
+    lrow "$4" merge moved - "$(jq -nc --arg p "$5" --arg c "$2" --arg r "$3" '{pr: $p, contract: $c} + (if $r == "" then {} else {remainder: $r} end)')"
+    K=$keep
+}
+dv_owed() {
+    local id row
+    if [ "${2:-}" = --unread ]; then
+        python3 -I "$HERE/owed-events.py" spool --key "$K" --pr "$DVPR" --repo acme/fork --spool "$DVSPOOL" --unread
+        id=$(jq -r 'select(.kind == "unread") | .identity' "$DVSPOOL" | tail -n 1)
+    else
+        printf 'chief\t2026-11-09\tthe ask\tthe owed text\n' | python3 -I "$HERE/owed-events.py" spool --key "$K" --pr "$DVPR" --repo acme/fork --spool "$DVSPOOL"
+        id=$(jq -r 'select(.kind == "owed") | .identity' "$DVSPOOL" | tail -n 1)
+    fi
+    [ "$1" != none ] || return 0
+    row=$(bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind step --key "$K" --identity "$id" --text "$K PR #$DVPR: the owed text")
+    [ "$1" != closed ] || bash "$HERE/owe.sh" close --bucket "$DVB" --id "$row" --key "$K"
+}
+dv_wrap() {
+    local stem="$K-N7-delivered-2026-11-08" ready=${1-"- 10:00 READY $DVPR deadbeef GREEN"} id row doc="$tmp/dvdoc/$K-N7-delivered-2026-11-08.md"
+    mkdir -p "$tmp/dvdoc"
+    printf '# worker\n\n> **Completes ticket:** no\n\n## Results (newest at the bottom)\n%s\n- 10:10 WRAPPED — x\n' "$ready" > "$doc"
+    id=${2:-$(dv_sha "worker-event-next-step $stem")}
+    row=$(bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind step --key "$K" --identity "$id" \
+        --text "$K next step: launch the next slice, or close $K by hand when nothing remains (N7 wrapped with completes-ticket: no)" \
+        --metadata "$(jq -nc --arg a chief --arg d 2026-11-08 --arg s "$doc" --arg l N7 '{actor: $a, due: $d, source_doc: $s, source_label: $l}')")
+    id=$(dv_sha "worker-event-next-step-wake $stem")
+    bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind ruling --identity "$id" \
+        --text "$K next step owed as $row: launch the next slice, or close $K by hand when nothing remains" \
+        --metadata "$(jq -nc --arg r "$row" '{actor: "chief", action: "notify", event: "step-due", source_id: $r, capability: "notification delivery", wake: "acknowledge delivery with owe close"}')" >/dev/null
+}
+dv_clean() { reset "${DV_ST:-To Do}"; wipe_docs; rm -rf "$TICK_TRACKER_MIRROR_DIR" "$DVB" "$HANDOVER_DIR" "$tmp/dvdoc"; mkdir -p "$DVB"; }
+dv_base() {
+    dv_clean
+    dv_card "$K"
+    dv_merge "$K" no remaining $((DV_M + 90000)) 4470
+    if [ "$1" = owed ]; then
+        dv_merge "$K" no owed "$DV_M" "$DVPR"
+        dv_owed closed
+        dv_comment "$K" "$(dv_after)" 'PROOF o7 PASS 2026-11-08 a.log'
+    else
+        dv_merge "$K" yes "" "$DV_M" "$DVPR"
+    fi
+    dv_wrap
+}
+dv_drift() { bash "$DRIFT" --docs-dir "$tmp/docs" >"$tmp/dout" 2>&1; }
+dv_none() { check "$1" "$(dcount DELIVERED)" 0; }
+dv_one() { check "$1" "$(dcount DELIVERED)" 1; }
+dv_row() { drows DELIVERED | head -n 1; }
+dv_hold_row() { lrow 3600 hold moved - '{"owner":"chief","reason":"r"}'; }
+
+dv_base owed; bash "$DRIFT" --docs-dir "$tmp/docs" --owed-bucket "$DVB" >"$tmp/dout" 2>&1
+check "DV1 owed-closed: the pass prints the fixture, the DELIVERED row and its sdrift line" "$(cat "$tmp/dout")" "$(cat "$DVFIX")"
+dv_base completes; dv_drift
+dv_one "DV2 completes: one DELIVERED row"
+contains "DV2 it says completes, names the PR and the merge time, and that no proof ran" "$(dv_row)" "DELIVERED $K completes PR #$DVPR merged $(iso_at "$DV_M"); proof: none | writer=jira | fix=rule 26a: run $K's Proof first"
+check "DV2 the DELIVERED row supersedes MERGE-MISMATCH for its key" "$(dcount MERGE-MISMATCH)" 0
+DV_ST="In Progress" DV_M=$((80 * 3600)); dv_base owed; jl "$K" "In Progress"; DV_ST="" DV_M=7200
+dv_drift
+check "DV3 an In Progress key idle over 72 h has both the DELIVERED and the CLOSE-OR-DISPATCH row" "$(dcount DELIVERED)/$(dcount CLOSE-OR-DISPATCH)" 1/1
+
+dv_base owed; mkdir -p "$tmp/dvbucket2"; cp -R "$DVB/." "$tmp/dvbucket2/"; rm -rf "$DVB"; mkdir -p "$DVB"
+bash "$DRIFT" --docs-dir "$tmp/docs" --owed-bucket "$tmp/dvbucket2" >"$tmp/dout" 2>&1
+check "DV12 --owed-bucket overrides the default bucket" "$(cat "$tmp/dout")" "$(cat "$DVFIX")"
+rm -rf "$tmp/dvbucket2"
+dv_base owed; rm -f "$DVB/owed.jsonl"; dv_drift
+check "DV12b a bucket with no owed.jsonl: no DELIVERED row" "$(dcount DELIVERED)" 0
+check "DV12b and one HEALTH row naming the ledger path" "$(drows HEALTH | grep -c "delivered: .*$DVB/owed.jsonl")" 1
+dv_base owed; printf 'not json\n' > "$DVB/owed.jsonl"; dv_drift
+check "DV13 an unreadable ledger: no DELIVERED row and one HEALTH row" "$(dcount DELIVERED)/$(drows HEALTH | grep -c 'delivered: ')" 0/1
+dv_base owed; rm -f "$DVSPOOL"; dv_drift
+check "DV13b no spool file: an owed-closed key has no row" "$(dcount DELIVERED)/$(dcount HEALTH)" 0/0
+dv_base owed; printf 'not json\n' >> "$DVSPOOL"; dv_drift
+check "DV13d a spool line that is not a row: no owed-closed row and one HEALTH row" "$(dcount DELIVERED)/$(drows HEALTH | grep -c 'delivered: ')" 0/1
+dv_base owed; chmod 000 "$DVSPOOL"; dv_drift; chmod 600 "$DVSPOOL"
+if [ "$(id -u)" != 0 ]; then
+    check "DV13c an unreadable spool: one HEALTH row and no owed-closed row" "$(dcount DELIVERED)/$(drows HEALTH | grep -c 'delivered: ')" 0/1
+fi
+
+dv_base completes; pr 7 "[$K] feat" aaa111; checks 7 pass; dv_drift
+dv_none "DV4 a key with an open PR in this repo has no DELIVERED row"
+check "DV4 and its MERGE-MISMATCH row is present" "$(dcount MERGE-MISMATCH)" 1
+dv_base completes; dv_comment "$K" "$(dv_after)" 'PR is https://github.com/acme/other/pull/9 for this'
+printf 'OPEN\n' > "$FX/xpr.state"; printf '[%s] other repo\n' "$K" > "$FX/xpr.title"
+TICKET_STATUS_DRIFT_BUDGET=90 dv_drift
+dv_none "DV4b a key with a cited open PR in another repo has no DELIVERED row"
+check "DV17 and the remote read ran once" "$(grep -c '^gh pr view http' "$STUB_LOG")" 1
+dv_base completes; dv_comment "$K" "$(dv_after)" 'PR is https://github.com/acme/other/pull/9 for this'
+printf 'OPEN\n' > "$FX/xpr.state"; printf '[%s] other repo\n' "$K" > "$FX/xpr.title"
+TICKET_STATUS_DRIFT_DELIVERED_BUDGET=08 DELIVERED_MAX=010 dv_drift
+dv_none "DV17f zero-led budget and cap values are decimal: the read runs and ends the key"
+check "DV17f and the remote read ran once" "$(grep -c '^gh pr view http' "$STUB_LOG")" 1
+dv_base completes; dv_comment "$K" "$(dv_after)" 'PR is https://github.com/acme/other/pull/9 for this'
+printf 'OPEN\n' > "$FX/xpr.state"; printf '[%s] other repo\n' "$K" > "$FX/xpr.title"
+TICKET_STATUS_DRIFT_BUDGET=40 dv_drift
+dv_none "DV17b with no remote budget the key has no row"
+check "DV17b and no remote read ran" "$(grep -c '^gh pr view http' "$STUB_LOG")" 0
+contains "DV17b and the HEALTH row names the key" "$(drows HEALTH)" "delivered: 1 candidates not checked (cap 10 or budget), first keys: $K"
+dv_base completes; dv_comment "$K" "$(dv_after)" 'PR is https://github.com/acme/other/pull/9 for this'
+touch "$FX/xpr.fail"; dv_drift
+dv_none "DV17c a failed other-repo read: no row"
+contains "DV17c and the HEALTH row names the key" "$(drows HEALTH)" "delivered: 1 candidates not checked (cap 10 or budget), first keys: $K"
+dv_base completes; dv_comment "$K" "$(dv_after)" 'PR is https://github.com/acme/other/pull/9 for this'
+printf 'MERGED\n' > "$FX/xpr.state"; printf '[%s] other repo\n' "$K" > "$FX/xpr.title"; dv_drift
+dv_one "DV17d a cited merged PR in another repo does not block"
+dv_base completes; dv_comment "$K" "$(dv_after)" 'PR is https://github.com/yotamleo/'"$DVREPO"'/pull/9 on the old slug'
+dv_drift
+dv_one "DV17e a URL of this repo's name under any owner is this repo's, not a remote read"
+check "DV17e and no remote read ran" "$(grep -c '^gh pr view http' "$STUB_LOG")" 0
+
+dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind step --key "$K" --text "$K: something else is owed" >/dev/null; dv_drift
+dv_none "DV5 an open step row keyed K that is not the wrap pair blocks"
+dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind ticket --key ${KP}-9990 --text "file the follow-up to $K" >/dev/null; dv_drift
+dv_none "DV5b a row naming K only in its text blocks"
+dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind ticket --key ${KP}-9990 --text "see ${K}7 for the rest" >/dev/null; dv_drift
+dv_one "DV5c a row naming ${K}7 in its text does not block"
+dv_base owed; bash "$HERE/owe.sh" add --bucket "$DVB" --chief dvchief --kind ticket --key ${KP}-9990 --text "see ${KP}-90017 and X$K" >/dev/null; dv_drift
+dv_one "DV5c2 a key inside a longer key or after a letter is no whole-word match"
+dv_base owed; rm -rf "$DVB"; mkdir -p "$DVB"; dv_owed closed; dv_wrap "- 10:00 READY $DVPR deadbeef GREEN" "$(dv_sha 'a different stem')"; dv_drift
+dv_none "DV5d the wrap step's identity is wrong while its phrase is right: it blocks"
+dv_base owed; rm -rf "$DVB"; mkdir -p "$DVB"; dv_owed closed; dv_wrap "- 10:00 LIVE — x"; dv_drift
+dv_none "DV5e a wrap doc with no READY bullet for M's PR blocks"
+dv_base owed; rm -rf "$DVB"; mkdir -p "$DVB"; dv_owed closed; dv_wrap "- 10:00 READY 9999 deadbeef GREEN"; dv_drift
+dv_none "DV5e2 a wrap doc whose READY names another PR blocks"
+dv_base owed; rm -rf "$DVB"; mkdir -p "$DVB"; dv_owed closed; dv_wrap "- 10:00 READY #$DVPR deadbeef GREEN"; dv_drift
+dv_one "DV5f a wrap doc writing READY #<n> matches"
+dv_base owed; rm -rf "$DVB"; mkdir -p "$DVB"; dv_owed closed; dv_wrap "- 10:00 NOTREADY $DVPR deadbeef"; dv_drift
+dv_none "DV5g a bullet whose word merely ends in READY is not the READY marker"
+
+dv_base owed; dv_comment "$K" "$(dv_iso_off $((DV_M - 5400)) +0100)" 'PROOF o7 FAIL 2026-11-08 b.log'; dv_drift
+dv_none "DV6 a FAIL after M blocks"
+dv_base completes; dv_comment "$K" "$(dv_after)" 'PROOF o7 FAIL 2026-11-08 b.log'; dv_drift
+dv_none "DV6b a FAIL after M on a completes key blocks"
+check "DV6b and its MERGE-MISMATCH row is present" "$(dcount MERGE-MISMATCH)" 1
+dv_base completes; dv_comment "$K" "$(dv_after)" 'PROOF VERDICT KEEP evidence=/x/y.md'; dv_drift
+dv_none "DV6d a KEEP verdict after M blocks"
+dv_base owed; dv_card "$K"; dv_comment "$K" "$(dv_iso_off $((DV_M + 9000)) +0100)" 'PROOF o7 PASS 2026-11-08 a.log'; dv_drift
+dv_one "DV6e a PASS written +0100 as a later clock time but an earlier instant than M is not a proof since M"
+contains "DV6e and the row says proof: none" "$(dv_row)" "; proof: none |"
+dv_base owed; dv_card "$K"; dv_comment "$K" "$(dv_iso_off $((DV_M + 9000)) +0100)" 'PROOF o7 FAIL 2026-11-08 a.log'; dv_drift
+dv_one "DV6f a FAIL before M does not block"
+contains "DV6f and the row names it as earlier" "$(dv_row)" "; proof: none, earlier: PROOF o7 FAIL 2026-11-08 a.log |"
+dv_base owed; dv_card "$K"; dv_comment "$K" "$(dv_iso_off $((DV_M + 9000)) +0100)" 'PROOF VERDICT KEEP evidence=/x/y.md'; dv_drift
+dv_one "DV6g a KEEP before M does not block"
+contains "DV6g and the row names it as earlier" "$(dv_row)" "; proof: none, earlier: PROOF VERDICT KEEP evidence=/x/y.md |"
+dv_base owed; dv_card "$K"; dv_comment "$K" "$(dv_after)" 'PROOF o7 FAIL 2026-11-08 a.log'; dv_comment "$K" "$(dv_iso_off $((DV_M - 4000)) +0100)" 'PROOF o7 PASS 2026-11-08 c.log'; dv_drift
+dv_one "DV6i FAIL then PASS for one row after M is delivered"
+contains "DV6i and the row names the PASS" "$(dv_row)" "; proof: PROOF o7 PASS 2026-11-08 c.log |"
+dv_base completes; dv_card "$K"; dv_comment "$K" "$(dv_after)" 'PROOF VERDICT KEEP evidence=/x/y.md'; dv_comment "$K" "$(dv_iso_off $((DV_M - 4000)) +0100)" 'PROOF VERDICT CLOSE evidence=/x/z.md'; dv_drift
+dv_one "DV6k KEEP then CLOSE after M is delivered"
+contains "DV6k and the row names the CLOSE" "$(dv_row)" "; proof: PROOF VERDICT CLOSE evidence=/x/z.md |"
+dv_base owed; dv_card "$K"; dv_comment "$K" "$(dv_after)" 'PROOF VERDICT KEEP evidence=/x/y.md'; dv_comment "$K" "$(dv_iso_off $((DV_M - 4000)) +0100)" 'PROOF o7 PASS 2026-11-08 c.log'; dv_drift
+dv_one "DV6l KEEP then a later PASS after M is delivered: the chief ran the proof the worker said was owed"
+contains "DV6l and the row names the PASS" "$(dv_row)" "; proof: PROOF o7 PASS 2026-11-08 c.log |"
+dv_base owed; dv_card "$K"; dv_comment "$K" "$(dv_after)" 'PROOF o7 PASS 2026-11-08 c.log'; dv_comment "$K" "$(dv_iso_off $((DV_M - 4000)) +0100)" 'PROOF VERDICT KEEP evidence=/x/y.md'; dv_drift
+dv_none "DV6l2 a PASS then a later KEEP is blocked: the newest verdict stands"
+dv_base owed; dv_card "$K"; dv_comment "$K" "$(dv_after)" 'PROOF o7 FAIL 2026-11-08 b.log'; dv_comment "$K" "$(dv_iso_off $((DV_M - 4000)) +0100)" 'PROOF (decision 1355, none owed) noted'; dv_drift
+dv_none "DV6h an unrecognised PROOF line after M over a FAIL after M: still blocked"
+dv_base owed; dv_card "$K"; dv_comment "$K" "$(dv_after)" 'PROOF o1 FAIL 2026-11-08 b.log'; dv_comment "$K" "$(dv_iso_off $((DV_M - 4000)) +0100)" 'PROOF o2 PASS 2026-11-08 c.log'; dv_drift
+dv_none "DV6j FAIL on o1 and PASS on o2 after M: still blocked"
+dv_base owed; dv_card "$K"; dv_comment "$K" "$(dv_iso_off $((DV_M + 9000)) +0100)" "PROOF VERDICT KEEP evidence=/x/y.md | Writes: $(printf 'p%.0s' $(seq 1 200))"; dv_drift
+dv_one "DV6m a KEEP line with a pipe and a long tail: still one row"
+check "DV6m the row has its two field separators, not a third" "$(dv_row | grep -o ' | ' | wc -l | tr -d ' ')" 2
+check "DV6m and the earlier line is cut to 120 characters" "$([ "$(dv_row | sed 's/.*earlier: //; s/ | writer=.*//' | wc -c | tr -d ' ')" -le 122 ] && echo short || echo long)" short
+
+dv_base owed; dv_merge "$K" no remaining $((DV_M - 60)) "$DVPR"; dv_drift
+dv_none "DV7 a newer row that left a remainder is no candidate"
+dv_base owed; dv_merge "$K" no "" $((DV_M - 60)) "$DVPR"; dv_drift
+dv_none "DV7b a legacy row with no remainder is no candidate"
+dv_base owed; rm -rf "$DVB"; mkdir -p "$DVB"; dv_wrap; dv_drift
+dv_none "DV8 the spool identity is not in the ledger"
+dv_base owed; rm -f "$DVSPOOL"; python3 -I "$HERE/owed-events.py" spool --key "$K" --pr 4471 --repo acme/fork --spool "$DVSPOOL" --unread; dv_drift
+dv_none "DV8b no spool row for M's PR"
+dv_base owed; rm -rf "$DVB" "$DVSPOOL"; mkdir -p "$DVB"; dv_owed open --unread; dv_wrap; dv_drift
+dv_none "DV8c an unread spool row still open blocks"
+dv_base owed; rm -rf "$DVB" "$DVSPOOL"; mkdir -p "$DVB"; dv_owed closed --unread; dv_wrap; dv_drift
+dv_one "DV8d an unread spool row closed in the ledger is delivered"
+dv_base owed; dv_card "$K" "To Do" Task '"held"'; dv_drift
+dv_none "DV9 label held"
+dv_base owed; dv_hold_row; dv_drift
+dv_none "DV9b a hold row"
+dv_base owed; dv_hold_row; lrow 1800 hold-release moved - '{"owner":"chief"}'; dv_drift
+dv_one "DV9c a hold then a hold-release is delivered"
+dv_base owed; dv_card "$K" "To Do" Task '"standing"'; dv_drift
+dv_none "DV9d label standing"
+dv_base owed; dv_card "$K" "To Do" Epic; dv_drift
+dv_none "DV9e type Epic"
+dv_base owed; dv_card "$K" Done Task "" "" "wont do"; dv_drift
+dv_none "DV10 statusCategory Done with status wont do"
+dv_base owed; dv_card "$K"; sed '/^statusCategory:/d' "$TICK_TRACKER_MIRROR_DIR/$K.md" > "$tmp/card.t"; mv "$tmp/card.t" "$TICK_TRACKER_MIRROR_DIR/$K.md"; dv_drift
+check "DV10b a mirror file with no statusCategory: no row, counted in one mirror HEALTH row" "$(dcount DELIVERED)/$(drows HEALTH | grep -c 'delivered: 1 candidates')" 0/1
+dv_base owed; dv_card "$K" "To Do" Task "" "$(dv_iso_off $((DV_M + 1800)) +0200)"; dv_drift
+dv_none "DV10c a mirror updated stamp written +0200 that is an earlier instant than M: the mirror predates the merge"
+dv_base owed; dv_card "$K" "To Do" Task "" "$(dv_iso_off $((DV_M - 1800)) +0200)"; dv_drift
+dv_one "DV10c2 control: the same stamp an instant after M passes"
+dv_base owed; mkdoc "$tmp/docs/$K-N7-live-2026-11-08.md" LIVE; dv_drift
+dv_none "DV11 a worker doc named <K>-N* in a live state"
+dv_base owed; owned "$K" LIVE '{"state":"live"}'; dv_drift
+dv_none "DV11b a worker record that is not wrapped"
+dv_base owed; cp "$DVB/owed.jsonl" "$tmp/owed.before"; cp "$DVSPOOL" "$tmp/spool.before"; : > "$STUB_LOG"; dv_drift
+check "DV16 the ledger and the spool are byte-identical after the pass" "$(cmp -s "$DVB/owed.jsonl" "$tmp/owed.before" && cmp -s "$DVSPOOL" "$tmp/spool.before" && echo same)" same
+check "DV16 and the Jira stub records no write" "$(nwrites)" 0
+
+dv_many() {
+    local i k count=$1
+    for ((i = 0; i < count; i++)); do
+        k="HIMMEL-$(($2 + i))"
+        dv_card "$k"
+        [ -z "$3" ] || dv_comment "$k" "$(dv_after)" "see $3/$((i + 1))"
+        dv_merge "$k" yes "" $((7200 + i * 60)) "$DVPR"
+    done
+}
+dv_base completes; dv_many 11 9101 ""; DELIVERED_MAX=10 dv_drift
+check "DV14 twelve local-only survivors with DELIVERED_MAX=10 give twelve rows and no HEALTH row" "$(dcount DELIVERED)/$(drows HEALTH | grep -c 'delivered: ')" 12/0
+dv_base completes; dv_card "$K" Done; dv_many 12 9101 "https://github.com/acme/other/pull"; printf 'MERGED\n' > "$FX/xpr.state"; printf '[none] x\n' > "$FX/xpr.title"
+DELIVERED_MAX=10 dv_drift
+check "DV14c twelve cited-URL survivors, cap 10: ten rows, the ten oldest by M" "$(dcount DELIVERED)" 10
+check "DV14c and one HEALTH row names the two newest" "$(drows HEALTH | grep -c 'delivered: 2 candidates not checked (cap 10 or budget), first keys: '"${KP}"'-9101 '"${KP}"'-9102')" 1
+cp "$tmp/dout" "$tmp/dout.1"; DELIVERED_MAX=10 dv_drift
+check "DV14c a second run gives the same output" "$(cmp -s "$tmp/dout" "$tmp/dout.1" && echo same)" same
+
+mkdir -p "$tmp/cntbin"
+for tool in awk jq python3; do
+    real=$(command -v "$tool")
+    printf '#!/usr/bin/env bash\ncase "$*" in *statusCategory*) echo x >> "%s/%s.status" ;; esac\necho x >> "%s/%s.all"\nexec "%s" "$@"\n' "$tmp/cntbin" "$tool" "$tmp/cntbin" "$tool" "$real" > "$tmp/cntbin/$tool"
+    chmod +x "$tmp/cntbin/$tool"
+done
+dv_many_owed() {
+    local n=$1 s=$2 i st upd
+    upd=$(dv_iso_off $((DV_M - 1800)) +0100)
+    mkdir -p "$TICKET_STATUS_STATE_DIR"
+    for ((i = 0; i < n; i++)); do
+        st="To Do"; [ "$i" -lt "$s" ] || st=Done
+        dv_card "HIMMEL-$((9300 + i))" "$st" Task "" "$upd"
+    done
+    jq -nc --argjson n "$n" 'range($n) | {ts: "2026-11-08T10:00:00Z", event: "merge", key: ("HIMMEL-" + ((9300 + .) | tostring)), result: "moved", pr: "4480", contract: "no", remainder: "owed"}' >> "$LOG"
+    jq -nc --argjson s "$s" '([range(64)] | map("0") | join("")) as $z | range($s) | {kind: "owed", schema: 1, ts: "2026-11-08T10:00:00Z", key: ("HIMMEL-" + ((9300 + .) | tostring)), pr: 4480, repo: "acme/fork", who: "chief", due: "2026-11-09", ask: "a", text: "t", identity: (($z + tostring)[-64:]), metadata: {}}' >> "$DVSPOOL"
+    jq -nc --argjson s "$s" '([range(64)] | map("0") | join("")) as $z | range($s) | ("HIMMEL-" + ((9300 + .) | tostring)) as $k | {op: "add", id: ("o" + ((. * 2 + 1) | tostring)), ts: "2026-11-08T10:00:00Z", epoch: 1794132000, chief: "dvchief", kind: "step", text: ("t " + $k), key: $k, identity: (($z + tostring)[-64:])}, {op: "close", ref: ("o" + ((. * 2 + 1) | tostring)), ts: "2026-11-08T10:00:00Z", epoch: 1794132000, chief: "dvchief", key: $k}' >> "$DVB/owed.jsonl"
+}
+dv_cnt() { grep -c . "$tmp/cntbin/$1" 2>/dev/null || echo 0; }
+dv_clean; rm -f "$tmp"/cntbin/*.status "$tmp"/cntbin/*.all
+dv_many_owed 12 12; : > "$STUB_LOG"
+PATH="$tmp/cntbin:$PATH" dv_drift
+cp "$tmp/dout" "$tmp/dout.small"; small_status=$(dv_cnt awk.status); small_jq=$(dv_cnt jq.all); small_py=$(dv_cnt python3.all); small_stub=$(grep -c . "$STUB_LOG")
+check "DV14b the twelve survivors alone: twelve rows" "$(dcount DELIVERED)" 12
+dv_clean; rm -f "$tmp"/cntbin/*.status "$tmp"/cntbin/*.all
+dv_many_owed 1500 12; : > "$STUB_LOG"
+PATH="$tmp/cntbin:$PATH" dv_drift
+check "DV14b 1500 candidates, 1488 Done: the same rows as the survivors alone" "$(cmp -s "$tmp/dout" "$tmp/dout.small" && echo same)" same
+check "DV14b the awk program that reads statusCategory starts once, as it does for twelve keys" "$(dv_cnt awk.status)/$small_status" "1/1"
+check "DV14b the jq and python3 starts do not grow with the candidates" "$(dv_cnt jq.all)/$(dv_cnt python3.all)" "$small_jq/$small_py"
+check "DV14b the gh and Jira stub calls do not grow with the candidates" "$(grep -c . "$STUB_LOG")" "$small_stub"
 
 echo "---"
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; } || { echo "$fails failed"; exit 1; }

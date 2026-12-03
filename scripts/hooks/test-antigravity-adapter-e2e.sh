@@ -215,7 +215,7 @@ assert_deny "block-backend-tier wired on MCP chain" "block-backend-tier" \
     "$(make_pre mcp_t3-code_getJiraIssue '{}')" BACKENDS_REGISTRY="$FAKE_BACKENDS"
 
 echo "== 3. Frozen tool inventory, unlisted MCP, and malformed input =="
-for dt in schedule swarm run_workflow define_subagent manage_subagents manage_task; do
+for dt in schedule swarm run_workflow define_subagent manage_subagents; do
     assert_deny "denied built-in tool $dt" "denied" "$(make_pre "$dt" '{}')"
 done
 assert_deny "unknown tool fails closed" "unrecognized" "$(make_pre unknown_tool_xyz '{}')"
@@ -363,16 +363,14 @@ assert_deny "a research TypeName with padding is refused, not guessed at" "workt
     "$(make_pre invoke_subagent "$(sub_args flash ' research ')")"
 assert_deny "a research TypeName with a trailing newline is refused (command substitution must not strip it)" "worktree" \
     "$(make_pre invoke_subagent "$(sub_args flash $'research\n')")"
-assert_deny "invoke_subagent with an empty Model denied" "model" \
+assert_pass "invoke_subagent with an empty Model passes (Antigravity's default is inherit)" \
     "$(make_pre invoke_subagent "$(sub_args '' research)")"
-assert_deny "invoke_subagent with a blank Model denied" "model" \
+assert_pass "invoke_subagent with a blank Model passes" \
     "$(make_pre invoke_subagent "$(sub_args '   ' research)")"
-assert_deny "invoke_subagent with no Model key denied" "model" \
+assert_pass "invoke_subagent with no Model key passes" \
     "$(make_pre invoke_subagent '{"Prompt":"x","Role":"r","TypeName":"research"}')"
-assert_deny "invoke_subagent with an inherited Model denied" "model" \
+assert_pass "invoke_subagent with an inherited Model passes" \
     "$(make_pre invoke_subagent "$(sub_args inherit research)")"
-assert_deny "invoke_subagent with an inherited Model in any case denied" "model" \
-    "$(make_pre invoke_subagent "$(sub_args ' Inherited ' research)")"
 assert_deny "write-capable subagent in the parent's folder denied" "worktree" \
     "$(make_pre invoke_subagent "$(sub_args flash general)")"
 assert_deny "subagent with no TypeName denied as write-capable" "worktree" \
@@ -380,14 +378,176 @@ assert_deny "subagent with no TypeName denied as write-capable" "worktree" \
 assert_deny "invoke_subagent with non-object args denied" "" \
     "$(make_pre invoke_subagent '"flash"')"
 
+echo "== 6b. manage_task admits list, status and kill behind the peer-taint gate =="
+mt_args() { jq -cn --arg a "$1" '{Action:$a, TaskId:"task-1"}'; }
+for act in list status kill; do
+    assert_pass "manage_task $act admitted on a clean session" \
+        "$(make_pre manage_task "$(mt_args "$act")")"
+    assert_deny "manage_task $act refused when the session is peer-tainted" "peer-taint-gate" \
+        "$(make_pre manage_task "$(mt_args "$act")")" HOME="$TAINT_HOME"
+done
+assert_deny "manage_task with an unknown Action refused" "Action" \
+    "$(make_pre manage_task "$(mt_args delete)")"
+assert_deny "manage_task Action in another case refused, not guessed at" "Action" \
+    "$(make_pre manage_task "$(mt_args KILL)")"
+assert_deny "manage_task Action with padding refused, not guessed at" "Action" \
+    "$(make_pre manage_task "$(mt_args ' list ')")"
+assert_deny "manage_task Action with a trailing newline refused (command substitution must not strip it)" "Action" \
+    "$(make_pre manage_task "$(mt_args $'list\n')")"
+assert_deny "manage_task with no Action refused" "Action" \
+    "$(make_pre manage_task '{}')"
+assert_deny "manage_task with a non-string Action refused" "Action" \
+    "$(make_pre manage_task '{"Action":["list"]}')"
+assert_deny "manage_task with non-object args refused" "" \
+    "$(make_pre manage_task '"list"')"
+
+echo "== 6c. invoke_subagent judges Workspace, TypeName and a missing Model =="
+ws_args() { jq -cn --arg t "$1" --arg w "$2" '{Prompt:"p", Role:"r", TypeName:$t} + (if $w == "-" then {} else {Workspace:$w} end)'; }
+for w in share inherit branch; do
+    assert_pass "research subagent with Workspace $w passes" \
+        "$(make_pre invoke_subagent "$(ws_args research "$w")")"
+    assert_pass "image-generator subagent with Workspace $w and no Model passes" \
+        "$(make_pre invoke_subagent "$(ws_args image-generator "$w")")"
+done
+assert_pass "image-generator subagent with no Workspace and no Model passes" \
+    "$(make_pre invoke_subagent "$(ws_args image-generator -)")"
+for w in share inherit; do
+    assert_deny "write-capable subagent with Workspace $w denied (it shares a writer's folder)" "worktree" \
+        "$(make_pre invoke_subagent "$(ws_args general "$w")")"
+done
+assert_pass "write-capable subagent with Workspace branch passes inside the guarded tree" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)")"
+assert_pass "subagent with no TypeName and Workspace branch passes inside the guarded tree" \
+    "$(make_pre invoke_subagent '{"Prompt":"p","Role":"r","Workspace":"branch"}')"
+for w in fork Branch ' share' $'branch\n' none; do
+    assert_deny "Workspace value outside the known set ($(printf '%s' "$w" | tr '\n' '~')) refused" "Workspace" \
+        "$(make_pre invoke_subagent "$(ws_args research "$w")")"
+done
+assert_deny "a non-string Workspace refused" "Workspace" \
+    "$(make_pre invoke_subagent '{"Prompt":"p","Role":"r","TypeName":"research","Workspace":["branch"]}')"
+PLAIN_DIR="$TMP/plain-dir"
+mkdir -p "$PLAIN_DIR"
+if [ ! -d "$PLAIN_DIR" ] || git -C "$PLAIN_DIR" rev-parse --show-toplevel >/dev/null 2>&1; then
+    bad "6c precondition: the plain directory exists and is not inside a git checkout"
+else
+    ok "6c precondition: the plain directory exists and is not inside a git checkout"
+fi
+assert_deny "Workspace branch refused when the session folder is not a git checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$PLAIN_DIR")"
+assert_deny "Workspace branch refused when the session has no cwd" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" | jq -c '.cwd = ""')"
+assert_pass "Workspace branch passes when every workspace path is inside the session checkout" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$WT_REPO/.agents" '[$a,$b]')")"
+assert_deny "Workspace branch refused when a workspace path sits outside the session checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")"
+for badws in '"/x"' 'false' '{"a":"/x"}' '["/x",""]' '["\u0000"]' '["/x\u0009y"]' "[$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '$a + "\n" + $b')]"; do
+    assert_deny "Workspace branch refused for a malformed workspacePaths ($(printf '%s' "$badws" | cut -c1-24 | tr '\n' '~'))" "workspacePaths" \
+        "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$badws")"
+done
+ln -s "$MAIN_REPO" "$WT_REPO/lnk-main"
+assert_deny "Workspace branch refused when a workspace path is a symlink out of the session checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-main" '[$a]')")"
+assert_deny "Workspace branch refused when a workspace path climbs out of the session checkout with .." "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/../main-repo" '[$a]')")"
+assert_pass "Workspace branch passes when a workspace path is a symlink that stays inside the session checkout" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-hooks" '[$a]')")"
+assert_pass "Workspace branch passes when workspacePaths is an empty array" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" '[]')"
+assert_pass "control: research Workspace share still passes with a workspace path outside the session checkout" \
+    "$(make_pre invoke_subagent "$(ws_args research share)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")"
+assert_deny "invoke_subagent refused when the session is peer-tainted, whatever the Workspace" "peer-taint-gate" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)")" HOME="$TAINT_HOME"
+
 run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/session-start.json")" >"$TMP/last.out"; rc_ss=$?
 if [ "$rc_ss" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "SessionStart exits 0 cleanly"; else bad "SessionStart (rc=$rc_ss out=<$(cat "$TMP/last.out")>)"; fi
 
 out_post="$(run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/post-run-command.json")")"; rc_post=$?
 if [ "$rc_post" -eq 0 ] && [ "$out_post" = "{}" ]; then ok "PostToolUse exits 0 with {}"; else bad "PostToolUse (rc=$rc_post out=<$out_post>)"; fi
 
+echo "== 6d. A PostToolUse repeat of one tool call runs the chain once =="
+DD_HOME="$TMP/dd-home"
+mkdir -p "$DD_HOME/.himmel/peer-bridge" "$DD_HOME/.config/himmel/peer-bridge"
+printf 'k\n' > "$DD_HOME/.config/himmel/peer-bridge/hmac.key"
+dd_post() {
+    jq --arg c "$WT_REPO" --arg id "$1" '.cwd = $c | .toolCall.id = $id' "$FIX/post-run-command.json"
+}
+dd_count() {
+    local n
+    n="$(grep -c 'peer taint assumed for session' "$TMP/last.err")" || n=0
+    printf '%s' "$n"
+}
+dd_total=0
+for _dd_i in 1 2; do
+    run_adapter "$(dd_post call_dd_same)" HOME="$DD_HOME" >"$TMP/last.out"
+    dd_total=$((dd_total + $(dd_count)))
+done
+if [ "$dd_total" -eq 1 ]; then ok "the same toolCall.id twice writes one taint mark"; else bad "the same toolCall.id twice wrote $dd_total taint marks, wanted 1"; fi
+run_adapter "$(dd_post call_dd_other)" HOME="$DD_HOME" >"$TMP/last.out"
+dd_total=$((dd_total + $(dd_count)))
+if [ "$dd_total" -eq 2 ]; then ok "a distinct toolCall.id still runs the chain"; else bad "a distinct toolCall.id left $dd_total taint marks in total, wanted 2"; fi
+run_adapter "$(dd_post call_dd_same)" HOME="$DD_HOME" >"$TMP/last.out"
+if [ "$(cat "$TMP/last.out")" = "{}" ]; then ok "the repeat still answers {}"; else bad "the repeat answered <$(cat "$TMP/last.out")>"; fi
+
+DD_BAD="$TMP/dd-bad-home"
+mkdir -p "$DD_BAD/.himmel/peer-bridge" "$DD_BAD/.config/himmel/peer-bridge"
+printf 'k\n' > "$DD_BAD/.config/himmel/peer-bridge/hmac.key"
+printf 'file\n' > "$DD_BAD/.himmel/state"
+dd_bad_total=0
+for _dd_i in 1 2; do
+    run_adapter "$(dd_post call_dd_same)" HOME="$DD_BAD" >"$TMP/last.out"
+    dd_bad_total=$((dd_bad_total + $(dd_count)))
+done
+if [ "$dd_bad_total" -eq 2 ]; then ok "an unwritable dedupe dir fails closed: the chain runs each time"; else bad "an unwritable dedupe dir gave $dd_bad_total taint marks, wanted 2"; fi
+
+DD_NOID="$TMP/dd-noid-home"
+mkdir -p "$DD_NOID/.himmel/peer-bridge" "$DD_NOID/.config/himmel/peer-bridge"
+printf 'k\n' > "$DD_NOID/.config/himmel/peer-bridge/hmac.key"
+dd_noid_total=0
+for _dd_i in 1 2; do
+    run_adapter "$(dd_post call_dd_noid | jq -c 'del(.toolCall.id)')" HOME="$DD_NOID" >"$TMP/last.out"
+    dd_noid_total=$((dd_noid_total + $(dd_count)))
+done
+if [ "$dd_noid_total" -eq 2 ]; then ok "a Post payload with no toolCall.id is never deduped: the chain runs each time"; else bad "a Post payload with no toolCall.id gave $dd_noid_total taint marks, wanted 2"; fi
+
+if [ "$(id -u)" -ne 0 ]; then
+    DD_RO="$TMP/dd-ro-home"
+    mkdir -p "$DD_RO/.himmel/peer-bridge" "$DD_RO/.himmel/state/agy-call-dedupe" "$DD_RO/.config/himmel/peer-bridge"
+    printf 'k\n' > "$DD_RO/.config/himmel/peer-bridge/hmac.key"
+    chmod 500 "$DD_RO/.himmel/state/agy-call-dedupe"
+    dd_ro_total=0
+    for _dd_i in 1 2; do
+        run_adapter "$(dd_post call_dd_ro)" HOME="$DD_RO" >"$TMP/last.out"
+        dd_ro_total=$((dd_ro_total + $(dd_count)))
+    done
+    chmod 700 "$DD_RO/.himmel/state/agy-call-dedupe"
+    if [ "$dd_ro_total" -eq 2 ]; then ok "an existing but unwritable dedupe dir fails closed: the chain runs each time"; else bad "an unwritable dedupe dir gave $dd_ro_total taint marks, wanted 2"; fi
+fi
+
+dd_pre_rc=0
+for _dd_i in 1 2; do
+    run_adapter "$(make_pre run_command '{"CommandLine":"git status"}')" HOME="$DD_HOME" >"$TMP/last.out" || dd_pre_rc=1
+    [ ! -s "$TMP/last.out" ] || dd_pre_rc=1
+done
+if [ "$dd_pre_rc" -eq 0 ]; then ok "a repeated PreToolUse is not deduped and still passes"; else bad "a repeated PreToolUse changed"; fi
+
 run_adapter "$(cat "$FIX/stop.json")" >"$TMP/last.out"; rc_stop=$?
 if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "Stop exits 0 cleanly"; else bad "Stop (rc=$rc_stop out=<$(cat "$TMP/last.out")>)"; fi
+
+mkdir -p "$TMP/stop-vault"
+stop_payload="$(jq -c --arg cwd "$WT_REPO" --arg tr "$HOOKS/testdata/transcripts/antigravity-steps.jsonl" \
+    '.cwd = $cwd | .transcriptPath = $tr' "$FIX/stop.json")"
+run_adapter "$stop_payload" LUNA_VAULT_PATH="$TMP/stop-vault" OBSIDIAN_API_KEY="" \
+    HIMMEL_API_LANE=off CLAUDE_END_SESSION_WIKI=1 >"$TMP/last.out"; rc_stop=$?
+stop_note="$(find "$TMP/stop-vault" -name '*.md' -print)"
+if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ] && [ -f "$stop_note" ] &&
+    grep -Fq 'Antigravity fixture reply.' "$stop_note" &&
+    grep -Fxq 'git status --short' "$stop_note" &&
+    grep -Fxq "worktree: $WT_REPO" "$stop_note" &&
+    grep -Fxq "session_id: $(jq -r '.conversationId' "$FIX/stop.json")" "$stop_note"; then
+    ok "Stop forwards conversation ID, cwd and transcript to the vault capture"
+else
+    bad "Stop did not forward the capture payload (rc=$rc_stop)"
+fi
 
 echo "== 7. S2b read fence, graphify-fence, and T3 MCP parity with the Claude lane =="
 assert_deny "read_file on T3 provider config/hooks.json denied by read fence" "provider home" \
@@ -914,6 +1074,19 @@ assert_deny "D7 the list behind a symlinked claude-glm, edited at its target" "s
 assert_deny "D7 run_command rm .salus in the vault" "self-protect" "$(make_pre run_command "$(cmd_args 'rm .salus')" "$SALUS_VAULT")"
 assert_deny "D7 run_command mv ~/.config/claude-glm ~/old" "self-protect" "$(make_pre run_command "$(cmd_args 'mv ~/.config/claude-glm ~/old')")"
 
+inbox_cmd='bash scripts/handover/chief-kit/inbox-send.sh chief "Handoff / next steps"'
+assert_pass "D8 inbox send with a slash in its message" \
+    "$(make_pre run_command "$(cmd_args "$inbox_cmd")")" HOME="$HD7"
+assert_deny "D8 a configured scope directory at / still matches by name" '(/;' \
+    "$(make_pre run_command "$(cmd_args "$inbox_cmd")")" HOME="$HD7" CLAUDE_GLM_CONFIG_DIR=/
+assert_deny "D8 the list directly under a configured / is protected" 'PHI root list or its directory (/' \
+    "$(make_pre edit_file '{"Path":"/phi-roots","Target":"a","Replacement":"b"}')" \
+    HOME="$HD7" CLAUDE_GLM_CONFIG_DIR=/
+for path in "$HD7/.config/claude-glm/phi-roots" "$HD7/.config/claude-glm"; do
+    assert_deny "D8 inbox send followed by moving ${path##*/} names its target" "($path;" \
+        "$(make_pre run_command "$(cmd_args "$inbox_cmd && mv '$path' '$HD7/old'")")" HOME="$HD7"
+done
+
 for t in search_web send_message ask_question; do
     assert_pass "C1 $t outside salus allowed" "$(make_pre "$t" '{}')"
 done
@@ -1040,6 +1213,14 @@ if grep -qi 'token' "$TMP/last.err"; then ok "H13 the missing record warns that 
 echo "== 9. A step whose record lands after its PostToolUse holds the session only until the next call reads it =="
 pre_in() { make_pre "$1" "$2" | jq -c --arg c "$3" --arg tr "$4" '.conversationId = $c | .transcriptPath = $tr'; }
 DECOY_REC="$(jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:1,content:"decoy"}')"
+put_bg_log() {
+    local kind="$1" step="$2" content="$3" d=""
+    case "$kind" in
+        task) d="$ARTIFACT_DIR/.system_generated/tasks"; mkdir -p "$d"; printf '%s' "$content" > "$d/task-$step.log" ;;
+        out) d="$ARTIFACT_DIR/.system_generated/steps/$step"; mkdir -p "$d"; printf '%s' "$content" > "$d/output.txt" ;;
+    esac
+}
+rm_bg_logs() { rm -rf "$ARTIFACT_DIR/.system_generated"; }
 
 printf '%s\n' "$DECOY_REC" > "$TR_DIR/t16.jsonl"
 post_ok "H16 a fresh session's call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h16 7 "$TR_DIR/t16.jsonl")"
@@ -1068,8 +1249,201 @@ if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H19 the late record gets 
 printf '%s\n' "$DECOY_REC" > "$TR_DIR/t20.jsonl"
 post_ok "H20 a call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h20 7 "$TR_DIR/t20.jsonl")"
 jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t20.jsonl"
-assert_deny "H20 while the record is still RUNNING, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h20 "$TR_DIR/t20.jsonl")" HOME="$HP"
-if has_pending_mark conv-h20; then ok "H20 the provisional mark stays"; else bad "H20 the provisional mark stays"; fi
+put_bg_log out 7 "just an ordinary file body"
+assert_pass "H20 a clean RUNNING record releases the session on the next call" "$(pre_in read_file "$READ_ARGS" conv-h20 "$TR_DIR/t20.jsonl")" HOME="$HP"
+if has_peer_mark conv-h20 || has_pending_mark conv-h20; then bad "H20 the provisional mark is gone and no taint was written"; else ok "H20 the provisional mark is gone and no taint was written"; fi
+rm_bg_logs
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t22.jsonl"
+post_ok "H22 a call whose record is not written yet exits 0 with {}" "$(make_post run_command "$(cmd_args 'cat notes.txt')" conv-h22 7 "$TR_DIR/t22.jsonl")"
+jq -cn --arg c "digest: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:$c}' >> "$TR_DIR/t22.jsonl"
+put_bg_log task 7 "clean"
+assert_deny "H22 a RUNNING record carrying a verified peer fence refuses the next call" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h22 "$TR_DIR/t22.jsonl")" HOME="$HP"
+if has_peer_mark conv-h22; then ok "H22 the RUNNING peer record writes the hard taint"; else bad "H22 the RUNNING peer record writes the hard taint"; fi
+rm_bg_logs
+
+AUDIT_CMD="ls -la ~/.himmel/ ~/.himmel/state ~/.himmel/state/usage && bun -e \"import { readCost } from './scripts/config-ui/cost.ts'; console.log(JSON.stringify(await readCost()))\""
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t23.jsonl"
+post_ok "H23 the operator's audit command, backgrounded, exits 0 with {}" "$(make_post run_command "$(cmd_args "$AUDIT_CMD")" conv-h23 24 "$TR_DIR/t23.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:24,content:"Command is running as a background task with task id: conv-h23/task-24"}' >> "$TR_DIR/t23.jsonl"
+put_bg_log task 24 "drwxr-xr-x state usage"
+assert_pass "H23 after a backgrounded audit command, a read_file runs" "$(pre_in read_file "$READ_ARGS" conv-h23 "$TR_DIR/t23.jsonl")" HOME="$HP"
+assert_pass "H23 and a later run_command runs" "$(pre_in run_command "$(cmd_args 'git status')" conv-h23 "$TR_DIR/t23.jsonl")" HOME="$HP"
+rm_bg_logs
+
+bg_bash() {
+    printf '%s\n' "$DECOY_REC" > "$TR_DIR/$1.jsonl"
+    post_ok "$1 a backgrounded shell call exits 0 with {}" "$(make_post run_command "$(cmd_args 'slow-thing')" "$1" "$2" "$TR_DIR/$1.jsonl")"
+    jq -cn --argjson s "$2" '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:$s,content:"Command is running as a background task"}' >> "$TR_DIR/$1.jsonl"
+}
+bg_bash conv-h24 25
+put_bg_log task 25 "result: $FENCE_GOOD"
+assert_deny "H24 a task log carrying a verified peer fence refuses the next call" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h24 "$TR_DIR/conv-h24.jsonl")" HOME="$HP"
+if has_peer_mark conv-h24; then ok "H24 the backgrounded step's task log writes the hard taint"; else bad "H24 the backgrounded step's task log writes the hard taint"; fi
+rm_bg_logs
+
+bg_bash conv-h25 26
+put_bg_log task 26 "all clean"
+assert_pass "H25 a clean task log releases the session" "$(pre_in read_file "$READ_ARGS" conv-h25 "$TR_DIR/conv-h25.jsonl")" HOME="$HP"
+if is_held conv-h25; then bad "H25 no mark remains after a clean task log"; else ok "H25 no mark remains after a clean task log"; fi
+rm_bg_logs
+
+bg_bash conv-h26 27
+assert_deny "H26 a RUNNING step with neither a task log nor an output file stays held" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h26 "$TR_DIR/conv-h26.jsonl")" HOME="$HP"
+if has_pending_mark conv-h26; then ok "H26 the provisional mark stays"; else bad "H26 the provisional mark stays"; fi
+
+bg_bash conv-h27 28
+put_bg_log out 28 "$FENCE_GOOD"
+assert_deny "H27 a steps output.txt carrying a verified peer fence refuses the next call" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h27 "$TR_DIR/conv-h27.jsonl")" HOME="$HP"
+if has_peer_mark conv-h27; then ok "H27 the output file writes the hard taint"; else bad "H27 the output file writes the hard taint"; fi
+rm_bg_logs
+
+bg_bash conv-h28 29
+put_bg_log task 29 "export GH_TOKEN=$PLACEHOLDER_TOKEN"
+assert_pass "H28 a task log with a token releases the session" "$(pre_in read_file "$READ_ARGS" conv-h28 "$TR_DIR/conv-h28.jsonl")" HOME="$HP" TOKEN_ALERT_DIR="$TMP/token-alerts"
+if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H28 the task log gets the token scan"; else bad "H28 the task log gets the token scan (<$(cat "$TMP/last.err")>)"; fi
+rm_bg_logs
+
+mk_tr "$TR_DIR/t29.jsonl" 30 "clean read body"
+jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t29.jsonl"
+assert_deny "H29 a SYSTEM_MESSAGE carrying a peer fence refuses the next call, before it runs" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h29 "$TR_DIR/t29.jsonl")" HOME="$HP"
+if has_peer_mark conv-h29; then ok "H29 a SYSTEM_MESSAGE carrying a peer fence writes the hard taint"; else bad "H29 a SYSTEM_MESSAGE carrying a peer fence writes the hard taint"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t30.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:31,content:null}' >> "$TR_DIR/t30.jsonl"
+post_ok "H30 an update_steps result with null content exits 0 with {}" "$(make_post update_steps '{}' conv-h30 31 "$TR_DIR/t30.jsonl")"
+if is_held conv-h30; then bad "H30 a DONE record with null content is a clean empty result, not a missing record"; else ok "H30 a DONE record with null content is a clean empty result, not a missing record"; fi
+
+head -c 614400 /dev/zero | tr '\0' 'F' > "$TR_DIR/big-front.txt"
+jq -cn --rawfile c "$TR_DIR/big-front.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:32,content:$c}' > "$TR_DIR/t31.jsonl"
+for i in 1 2 3; do jq -cn --argjson s "$((40 + i))" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:$s,content:"later"}' >> "$TR_DIR/t31.jsonl"; done
+post_ok "H31 a 600 KiB record older than the transcript tail exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h31 32 "$TR_DIR/t31.jsonl")"
+if is_held conv-h31; then bad "H31 a record past the tail window is found and releases"; else ok "H31 a record past the tail window is found and releases"; fi
+{ printf '%s' "$FENCE_GOOD"; head -c 614400 /dev/zero | tr '\0' 'F'; } > "$TR_DIR/big-fence.txt"
+jq -cn --rawfile c "$TR_DIR/big-fence.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:33,content:$c}' > "$TR_DIR/t32.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:44,content:"later"}' >> "$TR_DIR/t32.jsonl"
+post_ok "H32 a 600 KiB record with a fence at its head exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h32 33 "$TR_DIR/t32.jsonl")"
+if has_peer_mark conv-h32; then ok "H32 the whole record is scanned, not only the tail window"; else bad "H32 the whole record is scanned, not only the tail window"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t33.jsonl"
+jq -cn --arg c "partial: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:34,content:$c}' >> "$TR_DIR/t33.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:34,content:"final clean"}' >> "$TR_DIR/t33.jsonl"
+post_ok "H33 a step with a RUNNING row carrying a peer fence and a clean DONE row exits 0 with {}" "$(make_post run_command "$(cmd_args 'slow-thing')" conv-h33 34 "$TR_DIR/t33.jsonl")"
+if has_peer_mark conv-h33; then ok "H33 the RUNNING row is scanned beside the DONE row"; else bad "H33 the RUNNING row is scanned beside the DONE row"; fi
+
+if [ "$(id -u)" = 0 ]; then
+    ok "H34 skipped: root reads a chmod 000 file"
+else
+    bg_bash conv-h34 35
+    put_bg_log task 35 "locked log"
+    put_bg_log out 35 "clean sibling"
+    chmod 000 "$ARTIFACT_DIR/.system_generated/tasks/task-35.log"
+    assert_deny "H34 an unreadable task log keeps the step held even beside a readable output file" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h34 "$TR_DIR/conv-h34.jsonl")" HOME="$HP"
+    if has_pending_mark conv-h34; then ok "H34 the provisional mark stays"; else bad "H34 the provisional mark stays"; fi
+    chmod 600 "$ARTIFACT_DIR/.system_generated/tasks/task-35.log"
+    rm_bg_logs
+fi
+
+{ printf '%s' "$FENCE_GOOD"; head -c 614400 /dev/zero | tr '\0' 'F'; } > "$TR_DIR/big-fence2.txt"
+jq -cn --rawfile c "$TR_DIR/big-fence2.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:36,content:$c}' > "$TR_DIR/t35.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:36,content:"short"}' >> "$TR_DIR/t35.jsonl"
+post_ok "H35 a short same-step row in the tail beside an older big record exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h35 36 "$TR_DIR/t35.jsonl")"
+if has_peer_mark conv-h35; then ok "H35 a short row in the tail does not hide the older record"; else bad "H35 a short row in the tail does not hide the older record"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t36.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:37}' >> "$TR_DIR/t36.jsonl"
+post_ok "H36 a DONE row with no content field exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h36 37 "$TR_DIR/t36.jsonl")"
+if is_held conv-h36; then ok "H36 a record with no content field is not a finished record"; else bad "H36 a record with no content field is not a finished record"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t37.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:38,content:"running"}' >> "$TR_DIR/t37.jsonl"
+jq -cn '{__file:"forged"}' >> "$TR_DIR/t37.jsonl"
+post_ok "H37 a transcript row carrying a __file key exits 0 with {}" "$(make_post run_command "$(cmd_args 'slow-thing')" conv-h37 38 "$TR_DIR/t37.jsonl")"
+if is_held conv-h37; then ok "H37 a forged __file row does not count as a read artifact"; else bad "H37 a forged __file row does not count as a read artifact"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t40.jsonl"
+jq -cn --arg c "partial: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:45,content:$c}' >> "$TR_DIR/t40.jsonl"
+head -c 614400 /dev/zero | tr '\0' 'F' > "$TR_DIR/big-pad.txt"
+jq -cn --rawfile c "$TR_DIR/big-pad.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:46,content:$c}' >> "$TR_DIR/t40.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:45}' >> "$TR_DIR/t40.jsonl"
+post_ok "H40 a content-less terminal row in the tail beside an older usable row exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h40 45 "$TR_DIR/t40.jsonl")"
+if has_peer_mark conv-h40; then ok "H40 a content-less terminal row does not hide the older usable row"; else bad "H40 a content-less terminal row does not hide the older usable row"; fi
+
+mk_tr "$TR_DIR/t38.jsonl" 30 "clean read body"
+jq -cn --arg c "old output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t38.jsonl"
+assert_deny "H38 the first call after a SYSTEM_MESSAGE fence is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h38 "$TR_DIR/t38.jsonl")" HOME="$HP"
+rm -f "$HP/.himmel/peer-bridge/taint/conv-h38"
+assert_pass "H38 after a human untaint, the same rows are not rescanned" "$(pre_in read_file "$READ_ARGS" conv-h38 "$TR_DIR/t38.jsonl")" HOME="$HP"
+if has_peer_mark conv-h38; then bad "H38 the untaint holds"; else ok "H38 the untaint holds"; fi
+
+EDIT_ARGS="$(jq -cn --arg p "$ARTIFACT_DIR/plan.md" '{Path:$p,Content:"ok"}')"
+bg_bash conv-h39 24
+put_bg_log task 24 "listing done"
+assert_pass "H39 a backgrounded command releases the session" "$(pre_in read_file "$READ_ARGS" conv-h39 "$TR_DIR/conv-h39.jsonl")" HOME="$HP"
+rm_bg_logs
+jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/conv-h39.jsonl"
+assert_deny "H39 a later SYSTEM_MESSAGE with the released step's output refuses a write_file call" "peer text" "$(pre_in write_file "$EDIT_ARGS" conv-h39 "$TR_DIR/conv-h39.jsonl")" HOME="$HP"
+if has_peer_mark conv-h39; then ok "H39 the released step's later output writes the hard taint"; else bad "H39 the released step's later output writes the hard taint"; fi
+
+mk_tr "$TR_DIR/t41.jsonl" 27 "clean read body"
+jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t41.jsonl"
+jq -cn '{type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:29,content:"a model reply"}' >> "$TR_DIR/t41.jsonl"
+assert_deny "H41 a model row between the SYSTEM_MESSAGE and the next call does not hide it" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h41 "$TR_DIR/t41.jsonl")" HOME="$HP"
+
+mk_tr "$TR_DIR/t42.jsonl" 27 "clean read body"
+jq -cn --arg c "background output: export GH_TOKEN=$PLACEHOLDER_TOKEN" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t42.jsonl"
+assert_pass "H42 a SYSTEM_MESSAGE with a token lets the next call run" "$(pre_in read_file "$READ_ARGS" conv-h42 "$TR_DIR/t42.jsonl")" HOME="$HP" TOKEN_ALERT_DIR="$TMP/token-alerts"
+if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H42 the SYSTEM_MESSAGE gets the token scan before the call"; else bad "H42 the SYSTEM_MESSAGE gets the token scan before the call (<$(cat "$TMP/last.err")>)"; fi
+
+bg_bash conv-h43 24
+put_bg_log task 24 "listing done"
+assert_pass "H43 a backgrounded command releases the session" "$(pre_in read_file "$READ_ARGS" conv-h43 "$TR_DIR/conv-h43.jsonl")" HOME="$HP"
+rm_bg_logs
+{
+    for i in 25 26 27; do jq -cn --argjson s "$i" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:$s,content:"clean read body"}'; done
+    { head -c 10800 /dev/zero | tr '\0' 'x'; printf ' %s' "$FENCE_GOOD"; } | jq -Rsc '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:.}'
+    jq -cn '{type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:29,content:"a model reply"}'
+} >> "$TR_DIR/conv-h43.jsonl"
+assert_deny "H43 the adc81cde shape: three reads, then a 10.8 KB SYSTEM_MESSAGE, a model row, and a write_file call is refused" "peer text" "$(pre_in write_file "$EDIT_ARGS" conv-h43 "$TR_DIR/conv-h43.jsonl")" HOME="$HP"
+
+mk_tr "$TR_DIR/t44.jsonl" 27 "clean read body"
+printf '%s' "$(jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}')" >> "$TR_DIR/t44.jsonl"
+assert_pass "H44 a half-written last row is not consumed and the call runs" "$(pre_in read_file "$READ_ARGS" conv-h44 "$TR_DIR/t44.jsonl")" HOME="$HP"
+printf '\n' >> "$TR_DIR/t44.jsonl"
+assert_deny "H44 once the row is complete, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h44 "$TR_DIR/t44.jsonl")" HOME="$HP"
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t45.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:50,content:null}' >> "$TR_DIR/t45.jsonl"
+post_ok "H45 a read_file result with a null content exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h45 50 "$TR_DIR/t45.jsonl")"
+if is_held conv-h45; then ok "H45 a null content is a clean result only for a tool whose record carries no output"; else bad "H45 a null content is a clean result only for a tool whose record carries no output"; fi
+
+{
+    jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}'
+    jq -nc --arg c "$(head -c 1000 /dev/zero | tr '\0' 'x')" 'range(0; 9500) | {type: "GENERIC", source: "MODEL", status: "DONE", step_index: (100 + .), content: $c}'
+} > "$TR_DIR/t46.jsonl"
+assert_deny "H46 more than 8 MiB of unread rows are all scanned, the oldest first" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h46 "$TR_DIR/t46.jsonl")" HOME="$HP"
+if has_peer_mark conv-h46; then ok "H46 a fence in the oldest unread rows writes the hard taint"; else bad "H46 a fence in the oldest unread rows writes the hard taint"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t47.jsonl"
+post_ok "H47 an update_steps call whose record is not written yet exits 0 with {}" "$(make_post update_steps '{}' conv-h47 51 "$TR_DIR/t47.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:51,content:null}' >> "$TR_DIR/t47.jsonl"
+assert_pass "H47 a late DONE row with null content releases an update_steps step" "$(pre_in read_file "$READ_ARGS" conv-h47 "$TR_DIR/t47.jsonl")" HOME="$HP"
+if is_held conv-h47; then bad "H47 no mark remains for the late null-content row"; else ok "H47 no mark remains for the late null-content row"; fi
+
+assert_deny "H48 a transcript that exists but cannot be read refuses the call" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h48 "$TR_DIR/a-directory")" HOME="$HP"
+
+mk_tr "$TR_DIR/t49a.jsonl" 7 "clean read body"
+assert_pass "H49 a clean transcript lets the call run" "$(pre_in read_file "$READ_ARGS" conv-h49 "$TR_DIR/t49a.jsonl")" HOME="$HP"
+{
+    jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}'
+    jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:29,content:"a longer clean row so this file is larger than the first one"}'
+} > "$TR_DIR/t49b.jsonl"
+assert_deny "H49 a different transcript for the same session is scanned from its head" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h49 "$TR_DIR/t49b.jsonl")" HOME="$HP"
+
+EDIT_FILE_ARGS="$(jq -cn --arg p "$ARTIFACT_DIR/plan.md" '{Path:$p,TargetContent:"a",ReplacementContent:"b"}')"
+mk_tr "$TR_DIR/t50.jsonl" 27 "clean read body"
+jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t50.jsonl"
+assert_deny "H50 a SYSTEM_MESSAGE with a peer fence refuses an edit_file call" "peer text" "$(pre_in edit_file "$EDIT_FILE_ARGS" conv-h50 "$TR_DIR/t50.jsonl")" HOME="$HP"
 
 STUB_ROOT="$TMP/stub-root"
 mkdir -p "$STUB_ROOT/scripts"
@@ -1082,6 +1456,85 @@ post_ok "H21 a call whose record is not written yet exits 0 with {}" "$(make_pos
 jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t21.jsonl"
 assert_deny "H21 when the marker run on the late record fails, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h21 "$TR_DIR/t21.jsonl")" HOME="$HP" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$STUB_ROOT"
 if has_pending_mark conv-h21; then ok "H21 the provisional mark stays"; else bad "H21 the provisional mark stays"; fi
+
+echo "== 12. Lane grants through the adapter =="
+LGFIX="$(cd "$TMP" && pwd -P)/grant-fix"; LGWT="$LGFIX-wt"
+mkdir -p "$LGFIX/scripts" "$TMP/grant-home/.himmel"
+chmod 700 "$TMP/grant-home/.himmel"
+cp -R "$REPO/scripts/hooks" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/harnesses" "$LGFIX/scripts/"
+mkdir -p "$LGFIX/scripts/handover"
+cp -R "$REPO/scripts/handover/chief-kit" "$LGFIX/scripts/handover/"
+git init -q -b main "$LGFIX"
+git -C "$LGFIX" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+git -C "$LGFIX" remote add origin 'https://github.com/acme/fixture.git'
+git -C "$LGFIX" worktree add -q -b feat/x "$LGWT"
+LGCFG="$TMP/grant-home/.himmel/config.json"
+LGENV=(HOME="$TMP/grant-home" XDG_CONFIG_HOME="$TMP/grant-home/.config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_ANTIGRAVITY_PROJECT_DIR="$LGFIX" HIMMEL_REPO="$LGFIX" GIT_CONFIG_NOSYSTEM=1)
+lg_grant() {
+    printf '{"lane_grants":%s,"lane_grants_origin":"github.com/acme/fixture"}\n' "$1" > "$LGCFG"
+    chmod 600 "$LGCFG"
+}
+lg_cmd() { make_pre run_command "$(jq -cn --arg c "$1" '{CommandLine:$c}')" "$LGWT"; }
+LG_PUSH='git push origin feat/x'
+LG_CREATE='gh pr create --head feat/x --title T --body B'
+
+rm -f "$LGCFG"
+assert_deny "LG1 no config: the push of the own branch is denied" "git push is refused" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
+assert_deny "LG1 no config: gh pr create is denied" "gh is limited" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+lg_grant '{"antigravity":[]}'
+assert_deny "LG2 an empty antigravity grant: push denied" "git push is refused" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
+assert_deny "LG2 an empty antigravity grant: gh pr create denied" "gh is limited" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
+assert_pass "LG3 both grants: the push of the own branch passes" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
+assert_pass "LG3 both grants: gh pr create of the own branch passes" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+assert_pass "LG4 a payload that already holds himmel_lane codex ends up antigravity" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
+assert_pass "LG11 the recorded args keys WaitMsBeforeAsync and toolSummary keep the grant" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, toolSummary:"x"}')" "${LGENV[@]}"
+for extra in workdir cwd himmel_lane; do
+    assert_deny "LG11 an extra args key $extra leaves the lane unnamed: push denied" "git push is refused" \
+        "$(lg_cmd "$LG_PUSH" | jq -c --arg k "$extra" '.toolCall.args[$k] = "/elsewhere"')" "${LGENV[@]}"
+done
+for c in 'git push origin main' 'git push -f origin feat/x' 'git push origin feat/other' 'git push upstream feat/x'; do
+    assert_deny "LG5 grants on: $c stays denied" "refused" "$(lg_cmd "$c")" "${LGENV[@]}"
+done
+for c in 'gh pr merge' 'gh pr merge 1' 'gh pr create --repo o/r --head feat/x --title T' \
+    'gh pr create --head feat/x --title T --web' 'gh pr create --head feat/other --title T'; do
+    assert_deny "LG5 grants on: $c stays denied" "gh is limited" "$(lg_cmd "$c")" "${LGENV[@]}"
+done
+lg_grant '{"codex":["git-push-branch","gh-pr-create"]}'
+assert_deny "LG6 a codex grant gives antigravity nothing, even with himmel_lane codex in the input" "git push is refused" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
+
+lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
+mkdir -p "$LGFIX/.git/cr-pending/feat"
+git -C "$LGWT" rev-parse HEAD > "$LGFIX/.git/cr-pending/feat/x"
+assert_deny "LG7 a pending review marker refuses a granted gh pr create" "Automated review pending for feat/x" \
+    "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+rm -rf "$LGFIX/.git/cr-pending"
+assert_pass "LG7 no marker: the same granted gh pr create passes" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+cp "$LGFIX/scripts/guardrails/himmel-adapters.json" "$TMP/adapters.saved"
+jq --arg n acme/fixture '. += [{nwo:$n, upstream:"up/fixture", himmel_branch:"main"}]' \
+    "$TMP/adapters.saved" > "$LGFIX/scripts/guardrails/himmel-adapters.json"
+assert_deny "LG8 a fork-sync gh pr create is refused (head names another owner)" "block-fork-sync-pr" \
+    "$(lg_cmd 'gh pr create --head up:main --title T')" "${LGENV[@]}"
+cp "$TMP/adapters.saved" "$LGFIX/scripts/guardrails/himmel-adapters.json"
+
+LG_FETCH='curl -q -g -sS https://example.com/a'
+lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
+mkdir -p "$TMP/salus-ws"; : > "$TMP/salus-ws/.salus"
+for c in "$LG_PUSH" "$LG_CREATE"; do
+    assert_deny "LG10 grants on, a salus workspace: $c stays denied" "block-agy-salus-egress" \
+        "$(make_pre run_command "$(jq -cn --arg c "$c" '{CommandLine:$c}')" "$LGWT" "$(jq -cn --arg w "$TMP/salus-ws" '[$w]')")" "${LGENV[@]}"
+done
+assert_deny "LG9 net-read not granted: the exact fetch shape is denied" "network CLIs are refused" "$(lg_cmd "$LG_FETCH")" "${LGENV[@]}"
+printf '{"lane_grants":{"antigravity":["net-read"]},"lane_grants_hosts":{"antigravity":{"allow":["example.com"]}}}\n' > "$LGCFG"
+assert_pass "LG9 net-read granted: the exact shape on a listed host passes" "$(lg_cmd "$LG_FETCH")" "${LGENV[@]}"
+assert_deny "LG9 net-read granted: an unlisted host is denied" "network CLIs are refused" \
+    "$(lg_cmd 'curl -q -g -sS https://other.example.net/a')" "${LGENV[@]}"
+assert_deny "LG9 net-read granted: another shape is denied" "network CLIs are refused" \
+    "$(lg_cmd 'curl -q -g -sSL https://example.com/a')" "${LGENV[@]}"
+rm -f "$LGCFG"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

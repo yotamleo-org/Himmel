@@ -194,6 +194,7 @@ cmd_start() {
     wt="$PRIMARY/.claude/worktrees/series+$sid+$key"
     [ ! -e "$wt" ] || fail "worktree path exists: $wt"
     git -C "$PRIMARY" worktree add -q -b "$branch" "$wt" "$cut" || fail "git worktree add failed for $branch"
+    bash "$HERE/../../lib/seed-worktree-local.sh" "$PRIMARY" "$wt" || echo "series-next: WARN the himmel local keys were not seeded into $wt" >&2
     if ! git -C "$PRIMARY" worktree lock --reason "series $sid item $key: worktree.sh prune must keep it until publish" "$wt"; then
         git -C "$PRIMARY" worktree remove --force "$wt"; git -C "$PRIMARY" branch -D "$branch" >/dev/null 2>&1
         fail "git worktree lock failed for $wt"

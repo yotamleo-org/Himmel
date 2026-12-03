@@ -669,6 +669,51 @@ Alternative: comment the hook stanza in `.claude/settings.json`.
 (`auto-approve-safe-bash` has no bypass — it only ever grants; to disable
 it, comment its stanza.)
 
+### `orchestrator-inline-guard.sh` — inline implementation by a chief
+
+A PreToolUse hook on `Edit|Write|NotebookEdit` that stops a chief session
+implementing inline instead of dispatching a worker.
+
+- **On-switch.** It acts only when the launching shell sets `HIMMEL_CONSOLE=1` or
+  `HIMMEL_ORCHESTRATOR_GUARD=1`. It reads no transcript and does not guess the
+  model: either switch arms a top-level session whatever its model tier, and a
+  session with neither is never gated.
+- **Scope.** The edited path must be an implementation surface: `scripts/**`,
+  `marketplace/plugins/*/src/**` or `.claude/commands/**` (any file there; elsewhere
+  a markdown file is prose and never gated). Docs, handovers, scratchpad, `.git`, ledgers and `*.jsonl` are never gated, and
+  neither is an edit during a merge or rebase.
+- **Budget.** The first implementation edit on a branch is allowed and recorded under
+  `<git-common-dir>/inline-impl-spent/` (the default branch is never charged, and if the
+  record cannot be written the edit is still allowed and the spend is not recorded). A later edit of that same path in the same
+  session is a retry and is allowed; any other edit is denied (exit 2 and a JSON deny)
+  and names the Agent tool, `edit-runner` and the Fable tier as the way out.
+- **Fork child.** A payload with `agent_id` is exempt (fresh leaf or worker) unless its
+  `agent_type` is `fork`: a fork of a chief is denied every implementation edit, with
+  no exemption, and is steered to a fresh Sonnet or Haiku worker or `edit-runner`.
+- **Knobs** (set in the launching shell): `INLINE_IMPL_OK=1` is an audited override,
+  `ORCH_GUARD_DISABLE=1` is a silent kill switch, `ORCH_GUARD_LOG` and
+  `ORCH_GUARD_STATE_DIR` redirect the fire log and the budget directory (test seams).
+- **Fire log.** `~/.claude/orchestrator-inline-guard/fires.jsonl` gets a best-effort row
+  (an append failure is ignored) per decision: `exempt-allow`, `exempt-allow-unrecorded`, `retry-allow`, `deny`,
+  `deny-fork`, `override`, `allow-no-branch`, `allow-default-branch`.
+
+- **Subagent discriminator (settled, do not retry).** The documented signal is the
+  `agent_id` payload field, present only when the hook fires inside a subagent call. A
+  first attempt keyed the exemption on `CLAUDE_CODE_CHILD_SESSION=1` and was falsified:
+  the genuine top-level orchestrator session launched through the armed or scheduled
+  path carries it too, because an Agent-tool dispatch runs as a nested sub-invocation
+  of the same top-level session (same session id, same transcript file), so the
+  variable means this CLI process was itself launched as a child of something and
+  would silence the guard for the very parent it targets. `agent_id` or nothing.
+- **Payload fields** (PreToolUse, code.claude.com/docs/en/hooks): `session_id`,
+  `prompt_id`, `transcript_path`, `cwd`, `permission_mode`, `effort`, `tool_name`,
+  `tool_input`, `tool_use_id`, and `agent_id` and `agent_type` inside a subagent. There
+  is no `model` field, which is why the guard keys on the launching shell's switch.
+
+Every unresolvable input (no `jq`, no repo, no branch) allows, except that a fork is
+denied before the branch is resolved, so a fork is denied even in a detached
+worktree; a deny needs the recorded state file, or a fork, as positive evidence.
+
 ### Hook timeout policy + latency SLO
 
 **Every command hook in `.claude/settings.json` and in the himmel-ops plugin
@@ -1432,6 +1477,46 @@ Spec: `scripts/cr/test-ledger-amend-auth.sh`, plus the authenticated-adjudicatio
 `test-clear-cr-marker.sh`, `test-pr-check-rounds.sh` and
 `chief-kit/test-cr-disposition.sh`.
 
+### Cross-family review and signed lineage
+
+`CR_IMPL_FAMILY_SINCE` is an operator policy date in `YYYY-MM-DD` format,
+interpreted at midnight UTC. The gate uses legacy mode while the key is unset.
+With a valid date, it uses family mode on a branch with any lineage row or
+whose merge-base with the remote default branch has a committer date on or
+after the cutoff. An older unstamped branch stays in legacy mode. An invalid
+date or a missing merge-base for an unstamped branch is `uncomputable` and
+holds the marker. Merging the default branch forward can move the merge-base.
+The gate exits 14 for uncomputable policy, missing or unverified lineage,
+unknown author models, an unavailable family module, or missing qualifying
+review evidence.
+
+The ledger writer signs lineage with the GO key and binds the `actor`
+(`launcher`, `sweep` or `chief`), branch, source, model and a generated row ID
+in the MAC. The reducer uses the first occurrence of each authenticated row,
+so a duplicate does not change lineage history. The
+chief can stamp a model with `--model`, mark a human or bot branch with
+`--author none`, or retire earlier rows for one source and model with
+`--void`. These forms take `--worktree`. Unmapped author models and unverified rows
+hold the gate. A branch without active verified lineage reports
+`no-impl-family`. A signed void retires earlier rows for that source and model.
+The signed writer exits 10 after stamping an unmappable model, 11 for a
+detached or default branch, 12 for a missing path or non-repository, 13 for
+failed read-back verification, and 14 when the signing key is unreadable.
+
+The `accepted` predicate in `scripts/lib/model-family.cjs` requires an OK
+slot member at the reviewed head whose `responding_model` maps to a known
+family outside the branch’s author set. Hard dispatched critics precede
+standby critics. The Claude floor still requires verified provenance and
+exhaustion evidence, and family mode permits it only for an all-Anthropic
+author set.
+
+`familyOf` groups Claude, Opus, Sonnet, Haiku and Fable under Anthropic.
+GPT, Codex, o1, o3 and o4 map to OpenAI. Gemini and Gemma map to Google.
+Grok and Composer map to xAI. In the [model-family table](../../scripts/lib/model-family.cjs), entries from DeepSeek through Mistral map
+to DeepSeek, Alibaba, Zhipu, Moonshot, Meta and Mistral, respectively.
+To add a model, update the owner’s alias or token table when the existing
+tokens cannot identify it, and add a mapping case to `test-model-family.sh`.
+
 ### Core gate bypasses — the signature is waived, never the spec
 
 `jira release core-check` decides, per key, whether a change is core. A core
@@ -1462,7 +1547,10 @@ critic round (decisions 804 to 806).
   closed.
 - **What refuses it.** `gen-briefs.py` writes no brief, `brief-lint.sh` (so
   `headed-arm-worker.sh`) refuses the launch, and `next-dispatchable.sh` lists
-  the key as a `DESIGN` row. `ready-check.sh`, `go.sh` and
+  the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
+  of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
+  has run) when an open PR on its own GitHub origin names the key, and logs a
+  `relaunch-exempt` row; a read that fails refuses. `ready-check.sh`, `go.sh` and
   `merge-on-green.sh` do not read core-check, so a PR already open still merges.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
@@ -2115,7 +2203,15 @@ Bypass:
 Fires on Bash/PowerShell/Read/Grep. Refuses any tool call that would
 print or grep the contents of a secret file (`.env`, `.env.*`,
 `.envrc`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`,
-`credentials.json`, `secrets.y[a]ml`). Bypass: `READ_SECRETS_OK=1`.
+`credentials.json`, `secrets.y[a]ml`, the API-credit account files
+`key-<letter>.env`, and gcloud's `adc.json`,
+`application_default_credentials.json`, `credentials.db` and
+`access_tokens.db`). It also refuses everything under `~/.config/gcloud`, any
+`legacy_credentials/` directory wherever it sits, `api-credit*/key-*.env` and
+the three API-credit state directories themselves (their json files stay
+readable by name), and the gcloud commands that print a token
+(`print-access-token`, `print-identity-token`, `config config-helper`).
+Bypass: `READ_SECRETS_OK=1`.
 
 **Environment dumps.** Two GitHub tokens
 reached 33 and 29 transcripts through shapes this guard did not know. It now
@@ -3374,13 +3470,9 @@ and narrowing parts), chief titles, `non-fresh-bound-interval` and
   maintainer instance, whatever its id. A refusal line prints a value only when
   it is a path, never inline JSON, a file's content or a flag's value.
 - **Harness registry.** `scripts/harnesses/<id>.json` describes one coding
-  harness each, loaded by `scripts/harnesses/registry.jq`. An id outside
-  `delegatedFrom` must resolve to a T3 driver (the settings entry's `driver`, or
-  the descriptor naming the id as a built-in) whose descriptor is complete:
-  `complete` is true and the hook config, event map, deny dialect, adapter,
-  egress provider, lane and quota source are set (`pending` counts). An unknown
-  driver or an incomplete descriptor denies; `grok` and `cursor` ship
-  incomplete. A malformed descriptor, or a missing one for a harness listed in
+  harness each, loaded by `scripts/harnesses/registry.jq`. The hook does not
+  judge a descriptor's completeness: a launch onto any driver, with a complete
+  descriptor, an incomplete one or none, is allowed. A malformed descriptor, or a missing one for a harness listed in
   `harness.schema.json`, denies every instance id. A launch that names no
   instance is not judged. A new harness joins by adding a descriptor and an
   adapter.
@@ -4430,7 +4522,7 @@ chains of `.claude/settings.json` and on the `edit_file`, `write_file` and `read
 chains of `scripts/hooks/antigravity-hook-adapter.sh`, and a `MUST_RUN_CHAIN_MEMBERS`
 entry, so a timeout, kill or crash of it denies the chain. Claude Code rewrites a
 `file_path` or `notebook_path` (trim, `~` expansion, normalisation) before the hooks
-see it only when it is at most 4096 UTF-16 units, and a Grok, Cursor or Antigravity
+see it only when it is at most 4096 UTF-16 units, and a Grok, Grok Build or Antigravity
 call gets no rewrite at all. A raw path then reaches the guards behind this one, while
 the tool still trims and expands it before it writes or reads.
 
@@ -4459,7 +4551,7 @@ the Bash text guards, which read the body. The fence keys on the payload's
 
 - `agent_type` is `judge-ro` or `<plugin>:judge-ro`: it denies every tool but `Write`,
   and a `Write` anywhere but one `.md`/`.txt` file directly in
-  `/tmp/claude-<uid>/j<PR>[a-z]/`, under a 0700 root this uid owns, in a judge dir
+  `claude-<uid>/j<PR>[a-z]/` under the disk temp root (or the legacy scratch root), under a 0700 root this uid owns, in a judge dir
   `scripts/judge-dir.sh` made (a regular `.holder`) that no verdict has released
   (`.verdict-written`), reached through no symlink. It does not bind a judge dir to one
   judge: `.holder` names the holding process, which in-process judges share with their chief.
@@ -4509,8 +4601,8 @@ unparseable payload.
 
 ### Lane capability grants
 
-`scripts/hooks/block-terminal-write-fence.sh` (the Codex Bash chain) denies a
-push, a PR and a network fetch. The operator can lift **one exact command
+`scripts/hooks/block-terminal-write-fence.sh` (the Codex Bash chain and the
+Antigravity `run_command` chain) denies a push, a PR and a network fetch. The operator can lift **one exact command
 shape** of each for a non-Claude lane. Default off: with no `lane_grants` key a
 lane is denied exactly what it was denied before. The operator edits the file by
 hand; there is no `himmelctl config set` verb.
@@ -4528,10 +4620,22 @@ the same file, the file and its directory are not symlinks, are owned by you and
 are not group- or world-writable, and the file is one JSON object of the right
 types. `git-push-branch` and `gh-pr-create` also need `lane_grants_origin`.
 
-**The Codex lane only, so far.** `.codex/codex-hook-adapter.sh` writes
-`himmel_lane: "codex"` into the payload, over whatever it held. No environment
+**The Codex and Antigravity lanes.** `.codex/codex-hook-adapter.sh` writes
+`himmel_lane: "codex"` into the payload, over whatever it held.
+`scripts/hooks/antigravity-hook-adapter.sh` writes `himmel_lane: "antigravity"`
+into its `run_command` payload and denies the call if it cannot. It names the
+lane only when the call's arguments are within `CommandLine`,
+`WaitMsBeforeAsync` and `toolSummary`; any other argument (a per-call directory
+would be one) leaves the lane unnamed, so no grant applies. No environment
 variable names a lane, and a Claude payload never carries the key. The
-`antigravity` name is read but nothing sets it yet. A grant lifts the hook, not a
+Antigravity chain also runs `check-cr-marker-on-pr-create.sh` and
+`block-fork-sync-pr.sh`, so a granted `gh pr create` meets the same review marker
+and fork-sync checks as on Codex. In a salus (patient-data) scope
+`block-agy-salus-egress.sh` refuses a push and a `gh pr create`, however many
+blanks or tabs separate the words, whatever the grant says. Naming the
+lane also makes `net-read` grantable on Antigravity: default off, the operator's
+own switch, the same one shape and host lists as on Codex. The T3 PR tools stay
+refused; a grant opens only the shell shape. A grant lifts the hook, not a
 sandbox. On the Codex **exec lane** the `workspace-write` sandbox keeps the
 network off and the checkout's git directory read-only, so a granted push or
 fetch still fails there. A full-access T3 Codex thread runs `dangerFullAccess`,
@@ -4552,7 +4656,8 @@ naming the pinned repo, no `remote.origin.push` and no mirror mode.
 
 **Scope.** A grant acts only on work inside the checkout the adapter resolves:
 the checkout holding `.codex` for Codex (the himmel checkout, or a
-himmel-adopter project). The payload cwd and `CLAUDE_PROJECT_DIR` must resolve
+himmel-adopter project), and the himmel primary checkout the Antigravity adapter
+resolves. The payload cwd and `CLAUDE_PROJECT_DIR` must resolve
 to the same primary checkout.
 
 **Fetch host lists** narrow `net-read` for one lane:
@@ -4709,6 +4814,55 @@ chief zero context. Workflow nudge, not a security fence: fails open
 on missing `jq`, malformed, or empty stdin. Claude lane only —
 `ScheduleWakeup` is a Claude Code tool, so `.codex/hooks.json` carries no twin.
 Suite: `scripts/hooks/test-guard-worker-wakeup.sh`.
+
+### `guard-worker-milestone-message.sh` — chief-spawned worker milestone-as-message deny
+
+PreToolUse, matcher `SendMessage|mcp__himmel-bus__send|mcp__plugin_himmel-bus_himmel-bus__send`
+(the bus tool under both of its names), keyed on `HIMMEL_CONSOLE_LEG=1` like the
+two worker guards above. A worker's `READY`, `MERGED`, `WRAPPED`, `LIVE`, `RESOLVED`
+or `CHECKPOINT` is a Results bullet: the chief's waiter already wakes the chief on
+the bullet, so the same text sent as a message costs the chief a second turn.
+The text read is `tool_input.message` for `SendMessage` and `tool_input.b` for the
+bus tool; a text that is absent or not a string passes. It is refused when its
+first word, after leading whitespace, is exactly one of the six markers (case
+sensitive; `READY-TO-SIGN`, `ready`, and a pasted bullet `- 21:30 READY …` pass).
+The deny names `scripts/handover/chief-kit/append-results.sh` and names no bypass.
+`FINDING`, `BLOCKED`, `MAIN-RED`, `ORPHAN`, `CONSULT` and `JUDGE-REQUEST` still go
+by message.
+
+Exempt although they carry the marker: a release manager (`HIMMEL_RELEASE_MANAGER=1`,
+all six markers) and a judge (`HIMMEL_CONSOLE_JUDGE=1`, `LIVE` and `WRAPPED` only),
+the two kinds whose own preface sends those by message. Not a worker, any other
+`tool_name`, or an exempt kind → exit 0 with **no output at all**. Workflow nudge,
+not a security fence: fails open on missing `jq`, malformed or empty stdin.
+
+Off switch: `MILESTONE_MESSAGE_OK=1` in the launching shell (a per-call prefix
+does not reach the hook process).
+
+**The Bash path.** `bus send <to> <body-file>` is refused by
+`marketplace/plugins/himmel-bus/bin/bus` itself, which reads the body file's bytes
+after the shell is done with them, so no quoting or expansion shape reaches it
+unparsed. It uses the same six markers, exemptions, off switch and refusal text, and
+a refused send appends no record and no ack. No Bash-matcher entry runs the hook.
+
+**Limits.**
+- The bus half is accident prevention: both halves read the caller's environment,
+  so a per-call change to it (`env -u HIMMEL_CONSOLE_LEG bus send …`) or a direct
+  write of the bus record passes. A ceilings-ledger row records it.
+- T3 workers do not carry `HIMMEL_CONSOLE_LEG` and are not covered.
+- A bus body over 1500 bytes is delivered as its summary `s`, which is not checked.
+- `HIMMEL_CONSOLE_JUDGE` is not in the launcher's `WORKER_SESSION_ENV_SCRUB`, so a
+  session launched from a judge's shell keeps the judge's `LIVE` / `WRAPPED`
+  exemption.
+- A marker that is not the first word passes.
+- Eight older refusal texts still tell a worker to "send READY to your chief"
+  (`go-gate.sh`, `merge-on-green.sh`, `go.sh`, `merge-fork-pr.sh`,
+  `guard-t3-thread-tools.sh`); a worker that obeys one is refused once and the
+  refusal text corrects it.
+
+Claude lane only: `SendMessage` and the himmel-bus MCP tool are Claude-session
+tools. Suites: `scripts/hooks/test-guard-worker-milestone-message.sh` and
+`marketplace/plugins/himmel-bus/tests/test-cli.sh`.
 
 ### `redirect-webfetch-walled-hosts.sh` — WebFetch redirect for walled hosts
 
@@ -4929,6 +5083,31 @@ unparseable or empty stdin, a non-`Agent` tool, a non-object `tool_input` or a
 wrong-typed `model` / `subagent_type`. Not covered: a `Workflow` script's
 `agent()` dispatches (same seam gap as above).
 Suite: `scripts/hooks/test-guard-subagent-model.sh`.
+
+### `guard-retask-channel.sh` — a subagent call carries a RETASK block with a fresh nonce
+
+Fires on `Agent` and `mcp__t3-code__delegate_task`, at PreToolUse and PostToolUse
+(plugin-delivered, once per event, `marketplace/plugins/himmel-ops/hooks/hooks.json`,
+`--optional`; never in `.claude/settings.json`). PreToolUse reads `tool_input.prompt`
+(Agent) or `tool_input.task` (delegate_task) and denies (exit 2, structured
+`permissionDecision: deny`) a brief with no RETASK block line, a block with no valid
+token (a label, a hyphen, then at least 8 hex characters), or any token this session
+already used or another caller has claimed. The deny prints the
+`docs/internals/retask-channel.md` section 3 block with a fresh nonce. An allowed call
+writes one claim row per token; PostToolUse writes a used row once the call ran (an
+Agent status of `completed` or `async_launched`, or any delegate_task return). The
+record is `$HOME/.himmel/state/retask-nonces/<session_id>.jsonl`: sha256 digests only,
+never a token, in a directory and file that must be owned, private and not a symlink.
+It fails open on its own errors (no `jq`, a bad payload, an unusable record, a failed
+append) and logs each class once per session to `$HOME/.himmel/state/retask-guard.log`
+as one JSON envelope line (`v`, `ts`, `host`, `source`, `kind`, `session`)
+(once per UTC day for the three classes with no usable session id: no `jq`, a bad
+payload, a bad session id). A broken record never blocks a call that carries a valid
+block: the block check still runs and only the reuse check is skipped. Bypass:
+`RETASK_GUARD_OK=1` in the launching shell (no row is written). Not covered, owned by a follow-up ticket: the
+Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`, Hermes,
+`brief-lint.sh` and the skill templates.
+Suite: `scripts/hooks/test-guard-retask-channel.sh`.
 
 ### `read-clamp.sh` — read-clamp PreToolUse hook
 
@@ -5508,16 +5687,21 @@ path).
 
 Spec: `scripts/hooks/test-detect-dirty-primary.sh`.
 
-### `detect-token-in-output.sh` — GitHub token in a tool call or result
+### `detect-token-in-output.sh` — GitHub or Google token in a tool call or result
 
 PostToolUse and PostToolUseFailure on every tool (`*` here; PostToolUse `.*`
 in `.codex/hooks.json`, which has no failure event), so a failed call's
 error text is scanned too. The
-DETECTION half of the GitHub-token pair; `block-read-secrets.sh` is the
+DETECTION half of the token pair; `block-read-secrets.sh` is the
 PREVENTION half. It scans the whole hook input as text for the gitleaks GitHub
 shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
-82), so a token in `tool_input` (a Write body) counts as much as one in the
-result. On a hit it emits `systemMessage` plus `additionalContext` and sends
+82), Google API keys (`AIzaSy` + 33) and Google OAuth access tokens (the
+`ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
+one in the result. The GitHub shapes get their own pass over the whole input
+and each Google shape gets another: an `AIzaSy` pass rescans the inside of its
+matches, and an OAuth match ends where a second complete Google token starts.
+So a GitHub token or a Google token glued after a Google-shaped run is still
+found. On a hit it emits `systemMessage` plus `additionalContext` and sends
 one Telegram DM through `merge-block-alert.sh`'s sender, naming the tool, the
 token kind and the variable it was assigned to when the text shows one, never
 the value. The alert says LIVE or PLACEHOLDER and shows only the prefix and the
@@ -5525,7 +5709,15 @@ last four characters: a 40-char `ghp_`-family value that fails the GitHub CRC32
 checksum, a longer one (an 80-char `ghr_`) with fewer than 8 distinct
 characters, or a `github_pat_` body with fewer than 8 distinct characters or a
 run of 8 consecutive alphabet characters, is a PLACEHOLDER (a test fixture) and
-gets one `systemMessage` line, no agent report and no DM; only LIVE pages.
+gets one `systemMessage` line, no agent report and no DM; only LIVE pages. A
+Google match carries no checksum: it is a PLACEHOLDER when its body after the
+prefix is shorter than 20 characters, has fewer than 8 distinct ones or holds
+such a run. The `himmel-ops` WebSearch/WebFetch guard refuses the same shapes,
+real or not.
+**Writing a fixture:** start a made-up token with `ghp_HIMMELFIXTURE`. A match
+that starts with that prefix is a PLACEHOLDER whatever its checksum or length.
+The exemption applies only at the start of a `ghp_` body, not to the other kinds
+or to a token printed beside or after the fixture.
 One DM per (session, token); the sentinel under
 `~/.himmel/state/token-in-output` is a sha256 prefix, never the token, and a
 failed send removes it so a later call retries; a sent DM writes `sent` into
@@ -6609,7 +6801,7 @@ It also exits 17 (`policy-refused phase=chief-go`) when `HIMMEL_CONSOLE_LEG` is 
 
 **Solo mode.** An adopted project with one person and no chief selects it with `git config himmel.mergeMode solo` in the anchor's local config; `adopt.sh` ships `merge-on-green.sh` and the files it needs (`check-pr-title.sh`, `ticket-id-internal.sh`, `ticket-id-internal-authors.txt`, `chokepoints.json`). Solo mode relaxes no gate an adopted project can run: green checks with every review thread resolved (check-ci), the trust-path, main-red and privacy gates, and `ARMAUTOMERGE` all still apply, and a PR touching a trust path still needs a trust-reviewed GO. Only a himmel chief signs that GO for an adopted project (`go.sh --repo <owner/name> --trust-reviewed <qid>`), and only for a repo listed with `merge_allowed` true in `scripts/guardrails/himmel-adopted.json` on the harness repo's default branch (shipped empty), on a judge record written with `write-verdict.sh --repo <owner/name>`. Without that GO `merge-on-green.sh` refuses such a PR for every caller; the operator merges it in the forge web UI or with a raw `gh pr merge`, both of which bypass the script and so nothing enforces the list there. The optional forge branch rules are the way to enforce it on those paths. The one skip is in the static re-check: an adopted project carries none of the harness's registries, so a check whose script is absent from the merge result is skipped and audited per check (`STATIC-RECHECK skipped check=<name> reason=solo-absent`), while a script that is present still runs and still fails closed (exit 24); outside solo mode a missing script is still exit 24. No GO file is asked for because only a worker or a caller that passes a GO file is ever bound to one. What it adds is a refusal (exit 17, `phase=solo-chief-worker` / `solo-himmel-clone`) wherever a GO is the rule, a chief-spawned worker or an anchor carrying `chief-kit/go.sh`, and any value other than `solo` fails closed (`phase=solo-invalid-mode`). A solo merge's MERGING and MERGED audit lines end in `mode=solo`; without the config nothing changes.
 
-**Judge write guard** (`scripts/hooks/guard-judge-writes.sh`, plugin copy `marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh`). With `HIMMEL_CONSOLE_JUDGE=1` (exported by `headed-arm-worker.sh --judge`) it denies a judge every push, PR write, merge, GO, inbox send, Jira write and non-qmd MCP call, and any Write/Edit outside: `~/.cache/himmel/verdicts/`, `/tmp/claude-<uid>/`, `<handover root>/**/verdicts/<qid>/` and the judge's own doc. The doc and qid come from `HIMMEL_CONSOLE_JUDGE_DOC` / `HIMMEL_CONSOLE_JUDGE_QID`, both set by the launcher (the qid is the `<qid>` of the judge's `resume_cwd` `~/.cache/himmel/verdicts/<qid>/scratch`); a missing or malformed value allows nothing under the handover root, so a judge cannot forge a sibling judge's verdict or doc. A symlink that does not resolve is denied. Bash file writes are not screened (residual). With the marker unset it is a silent no-op.
+**Judge write guard** (`scripts/hooks/guard-judge-writes.sh`, plugin copy `marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh`). With `HIMMEL_CONSOLE_JUDGE=1` (exported by `headed-arm-worker.sh --judge`) it denies a judge every push, PR write, merge, GO, inbox send, Jira write and non-qmd MCP call, and any Write/Edit outside: `~/.cache/himmel/verdicts/`, `claude-<uid>/` under the disk temp root or the legacy scratch root, `<handover root>/**/verdicts/<qid>/` and the judge's own doc. The doc and qid come from `HIMMEL_CONSOLE_JUDGE_DOC` / `HIMMEL_CONSOLE_JUDGE_QID`, both set by the launcher (the qid is the `<qid>` of the judge's `resume_cwd` `~/.cache/himmel/verdicts/<qid>/scratch`); a missing or malformed value allows nothing under the handover root, so a judge cannot forge a sibling judge's verdict or doc. A symlink that does not resolve is denied. Bash file writes are not screened (residual). With the marker unset it is a silent no-op.
 It exits 21 (`REFUSED reason=trust-path`) for EVERY caller, worker or not, when the PR's diff touches a CI trust path and the GO does not carry a valid trust-reviewed mac. The pattern list (`scripts/ci/ci-trust-paths.txt`, one ERE per line) is read from the repo's default branch via the contents API, never the PR head or a worktree file, so a PR editing the list cannot shrink its own gate; the PR's files come from REST `pulls/<n>/files` (paginated, renames match on both names), the listed count must equal `changed_files`, and the head sha is re-read around the listing so a push mid-check refuses. A missing list, an empty one, an invalid ERE or any unreadable step refuses; the one exception is a 404 when the anchor checkout's `origin` URL positively names a different github.com repo, which is audited `TRUST not-adopted` and merges as before (an unreadable origin or an SSH host alias cannot prove that, so it refuses). In an adopted repo (its default branch's `.claude/settings.json` sets `env.HIMMEL_REPO`) a missing list refuses instead of `not-adopted`, and the list may add to the anchor's core list `scripts/ci/ci-trust-paths-core.txt` but never shrink it: a changed file matching a core line the list lacks refuses `list core-missing <pattern>`. A trust-path PR additionally refuses while the anchor checkout is behind `origin` (`git ls-remote origin HEAD` not an ancestor of the anchor's HEAD), so the gate code that runs is current. The GO passes only when `go_trust_gate` (`scripts/lib/go-gate.sh`) verifies the ordinary GO and a `trust-reviewed=<id>` line inside its mac — `go.sh --trust-reviewed <id>` signs `himmel-go-trust-v1|nwo|pr|sha|id`, a separate domain from the ordinary `himmel-go-v2` mac, so an ordinary GO cannot be relabelled and the id cannot be edited after signing; success is audited `TRUST reviewed … trust=<id>`. Residual risk: the key (`~/.config/himmel/go-hmac.key`) is readable by the same uid every worker runs as, so the mac proves the file came through `go.sh`, not that a human or judge ran it; and a raw `gh pr merge` bypasses merge-on-green entirely — binding the trust review to required CI on the base is the CI optimizer's spec hole H1.
 That is why merge-on-green deliberately does NOT
 reuse this script's `CR_PUBLIC_REPO`: an env-overridable constant costs nothing

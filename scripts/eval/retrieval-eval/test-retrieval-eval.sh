@@ -244,6 +244,7 @@ print(r["error"] and not r["timeout"] and r.get("qmd_error") == "qmd returned un
 eq "server errors keep bounded detail and their timeout classification" "True" "$(py -c 'import importlib.util,os,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 os.environ.pop("RETRIEVAL_EVAL_QMD_CMD", None)
+os.environ["HIMMEL_BILLED_OK"] = os.environ["HIMMEL_OPENROUTER_OK"] = "1"
 rows = []
 for error in (RuntimeError("backend unavailable " * 10), TimeoutError("timed out")):
     def server(*args):
@@ -1300,5 +1301,60 @@ eq "a cap the run only reaches is not a hit" "4 0" "$(sent_n) $(lm "$W/ledger-sp
 spend sp-neg qmd-hybrid --max-qmd-requests -1
 eq "a negative cap is a usage error" "64" "$?"
 
+
+printf '%s\n' '{"id":"g1","kind":"where","q":"where is relay_batch defined","gold":["bin/run.sh"],"reason":[]}' > "$W/gate.jsonl"
+printf 'fixture-token-1\n' > "$W/gate-token"; chmod 600 "$W/gate-token"
+gate_run() {
+    py - "$EV" "$R" "$W" "$1" <<'PY'
+import http.server, json, os, subprocess, sys, threading
+
+ev, repo, work, case = sys.argv[1:5]
+seen = []
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        seen.append((body.get("method"), self.headers.get("Authorization")))
+        out = {"jsonrpc": "2.0", "id": body.get("id")}
+        if body.get("method") == "tools/call":
+            out["result"] = {"structuredContent": {"results": []}}
+        data = json.dumps(out).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+sub = dict(os.environ)
+for name in ("RETRIEVAL_EVAL_QMD_CMD", "HIMMEL_BILLED_OK", "HIMMEL_OPENROUTER_OK"):
+    sub.pop(name, None)
+sub["QMD_URL"] = "http://127.0.0.1:%d/mcp" % srv.server_address[1]
+sub["QMD_HTTP_AUTH_FILE"] = os.path.join(work, "gate-token")
+sub["HIMMEL_EVAL_RUNS_LEDGER"] = os.path.join(work, "ledger-gate-%s.jsonl" % case)
+if case in ("billed", "both"):
+    sub["HIMMEL_BILLED_OK"] = "1"
+if case in ("openrouter", "both"):
+    sub["HIMMEL_OPENROUTER_OK"] = "1"
+r = subprocess.run([sys.executable, "-I", ev, "run", "--repo", repo, "--questions", os.path.join(work, "gate.jsonl"),
+                    "--out", os.path.join(work, "out-gate-" + case), "--arms", "qmd-hybrid", "--k", "5"],
+                   env=sub, capture_output=True, text=True, timeout=60)
+srv.shutdown()
+calls = [m for m, _ in seen if m == "tools/call"]
+bearer = all(a == "Bearer fixture-token-1" for _, a in seen)
+named = "HIMMEL_BILLED_OK" in r.stderr and "HIMMEL_OPENROUTER_OK" in r.stderr
+print(r.returncode, len(seen), len(calls), bearer, named)
+PY
+}
+eq "himmel-hybrid-needs-billed-ok: neither opt-in exits 2 naming both and sends nothing to the server" "2 0 0 True True" "$(gate_run none)"
+eq "himmel-hybrid-needs-billed-ok: HIMMEL_BILLED_OK=1 alone exits 2 and sends nothing" "2 0 0 True True" "$(gate_run billed)"
+eq "himmel-hybrid-needs-billed-ok: HIMMEL_OPENROUTER_OK=1 alone exits 2 and sends nothing" "2 0 0 True True" "$(gate_run openrouter)"
+eq "himmel-hybrid-needs-billed-ok: both opt-ins let the question through (its scored ask and its top-20 ask), every request with the fixture bearer token" "0 6 2 True False" "$(gate_run both)"
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

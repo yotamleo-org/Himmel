@@ -28,12 +28,13 @@ const k = (n: number): string => `ACME-${n}`;
 
 interface Stub {
   issues: MirrorIssue[]; pageSize: number; failKeyList?: boolean; count?: number; windowed?: MirrorIssue[]; calls: string[];
-  moved?: Record<string, MirrorIssue>; get404?: string[]; failCount?: boolean;
+  moved?: Record<string, MirrorIssue>; get404?: string[]; failCount?: boolean; me?: string;
 }
 
 function makeReq(stub: Stub): Req {
   return (async (method: string, path: string) => {
     stub.calls.push(`${method} ${path}`);
+    if (path === '/myself' && stub.me) return { accountId: stub.me };
     if (path.startsWith('/search/approximate-count')) {
       if (stub.failCount) throw new Error('HTTP 500');
       return { count: stub.count ?? stub.issues.length };
@@ -707,7 +708,7 @@ describe('link_seen', () => {
 
   it('a link_seen line in the body of an old file is not read as the old links', () => {
     const text = `${strip(renderIssue(blockedBy(1, [2]), []))}\n  link_seen: {"${k(2)}":"2020-01-01T00:00:00Z"}\n`;
-    expect(readPriorLinks(text)).toEqual({ blockedBy: [k(2)], linkSeen: {} });
+    expect(readPriorLinks(text)).toEqual({ blockedBy: [k(2)], linkSeen: {}, holder: null });
   });
 
   it('a new link is stamped when its ticket is written, not when the run started', async () => {
@@ -755,5 +756,85 @@ describe('link_seen', () => {
     await runMirror({ root, project: 'HIMMEL', concurrency: 1, now: () => t2 }, makeReq(second));
     expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(7)]: NOW_ISO });
     expect(seenOf(readFileSync(join(root, `${k(2)}.md`), 'utf8'))).toEqual({});
+  });
+});
+
+describe('holder', () => {
+  const held = (n: number, accountId: string | null): MirrorIssue =>
+    issue(n, { assignee: accountId === null ? null : { accountId, displayName: 'Zed Person', emailAddress: 'zed@example.invalid' } });
+  const holderLine = (md: string): string | null => /^holder: (.*)$/m.exec(md)?.[1] ?? null;
+  const fileOf = (n: number): string => readFileSync(join(root, `${k(n)}.md`), 'utf8');
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('an assignee that is the token account gives holder fleet', async () => {
+    const stub: Stub = { issues: [held(1, 'acc-me')], pageSize: 10, calls: [], me: 'acc-me' };
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    expect(holderLine(fileOf(1))).toBe('"fleet"');
+  });
+
+  it('an assignee listed in FLEET_ASSIGNEES gives holder fleet', async () => {
+    vi.stubEnv('FLEET_ASSIGNEES', 'acc-x, acc-bot');
+    const stub: Stub = { issues: [held(1, 'acc-bot')], pageSize: 10, calls: [], me: 'acc-me' };
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    expect(holderLine(fileOf(1))).toBe('"fleet"');
+  });
+
+  it('any other account gives holder other', async () => {
+    vi.stubEnv('FLEET_ASSIGNEES', '');
+    const stub: Stub = { issues: [held(1, 'acc-zz')], pageSize: 10, calls: [], me: 'acc-me' };
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    expect(holderLine(fileOf(1))).toBe('"other"');
+  });
+
+  it('an unassigned ticket has no holder line', async () => {
+    const stub: Stub = { issues: [held(1, null), issue(2)], pageSize: 10, calls: [], me: 'acc-me' };
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    expect(fileOf(1)).not.toContain('holder:');
+    expect(fileOf(2)).not.toContain('holder:');
+  });
+
+  it('the file holds neither the assignee account id nor the display name nor the email', async () => {
+    const stub: Stub = { issues: [held(1, 'acc-zz')], pageSize: 10, calls: [], me: 'acc-me' };
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    const md = fileOf(1);
+    expect(md).not.toContain('acc-zz');
+    expect(md).not.toContain('Zed Person');
+    expect(md).not.toContain('zed@');
+  });
+
+  it('with a failing myself call, a prior holding other keeps other', () => {
+    const prior = { blockedBy: [], linkSeen: {}, holder: 'other' };
+    const md = renderIssue(held(1, 'acc-zz'), [], prior, { now: new Date('2026-11-29T10:00:00Z'), lastSync: null, me: null, fleetIds: [] });
+    expect(holderLine(md)).toBe('"other"');
+  });
+
+  it('with a failing myself call, a prior with none gets none', () => {
+    const prior = { blockedBy: [], linkSeen: {}, holder: null };
+    const md = renderIssue(held(1, 'acc-zz'), [], prior, { now: new Date('2026-11-29T10:00:00Z'), lastSync: null, me: null, fleetIds: [] });
+    expect(md).not.toContain('holder:');
+  });
+
+  it('with a failing myself call a listed FLEET_ASSIGNEES id still gives fleet', () => {
+    const md = renderIssue(held(1, 'acc-bot'), [], null, { now: new Date('2026-11-29T10:00:00Z'), lastSync: null, me: null, fleetIds: ['acc-bot'] });
+    expect(holderLine(md)).toBe('"fleet"');
+  });
+
+  it('reassigned to the fleet: other on one run, fleet on the next, read back through the file', async () => {
+    vi.stubEnv('FLEET_ASSIGNEES', '');
+    const stub: Stub = { issues: [held(1, 'acc-zz')], pageSize: 10, calls: [], me: 'acc-me' };
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    expect(holderLine(fileOf(1))).toBe('"other"');
+    expect(readPriorLinks(fileOf(1))?.holder).toBe('other');
+    stub.issues[0] = held(1, 'acc-me');
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    expect(holderLine(fileOf(1))).toBe('"fleet"');
+  });
+
+  it('an assignee removed drops the holder line', async () => {
+    const stub: Stub = { issues: [held(1, 'acc-zz')], pageSize: 10, calls: [], me: 'acc-me' };
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    stub.issues[0] = held(1, null);
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    expect(fileOf(1)).not.toContain('holder:');
   });
 });

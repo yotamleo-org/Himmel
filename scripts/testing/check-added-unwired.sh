@@ -38,6 +38,7 @@
 #          A test helper (a path the test row of scripts/lint/ticket-ref-allow.tsv
 #          matches, the row the ticket-key gate reads) is also wired by a suite that
 #          names it; an added suite still unwired does not count.
+#          A ticket-key proof check is discovered by scripts/proof/run.sh.
 # Standalone by design (no reference needed): fixtures/testdata paths, ALLOW_PATH_RE.
 #
 # Usage: check-added-unwired.sh <ref> <added-file>...   (run inside the repo)
@@ -262,6 +263,11 @@ judge() {
         esac
       fi ;;
     script)
+      local LC_ALL=C proof_path='^scripts/proof/checks/[A-Z][A-Z0-9]*-[0-9]+[.]sh$'
+      if [[ $p =~ $proof_path ]] &&
+         show scripts/proof/run.sh | grep -Fx 'CHECKS=scripts/proof/checks' >/dev/null; then
+        return 0
+      fi
       pat="$(bn_re "$b")"; generic_pat=""
       case "$b" in
         *.ts|*.tsx|*.js|*.mjs)

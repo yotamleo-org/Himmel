@@ -41,12 +41,14 @@ TEMPLATE_ROOT="templates/luna-second-brain"
 MP_REL="marketplace/.claude-plugin/marketplace.json"
 MP_REPO="$TEMPLATE_ROOT/$MP_REL"
 
+
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-template-version.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || { echo "→ template-version: jq not on PATH — skipping (verify the bump manually)" >&2; exit 0; }
 
 owned_class() {
     case "$1" in
         _CLAUDE.md)                                   echo threeway ;;
-        AGENTS.md)                                    echo overwrite ;;
+        AGENTS.md|CLAUDE.md)                          echo overwrite ;;
         _Templates/*.md)                             echo report ;;
         .obsidian/community-plugins.json)             echo jsonmerge ;;
         .obsidian/plugins/*/data.json)                echo skipexists ;;

@@ -184,5 +184,56 @@ quiet "$I" "$WORK/r6.out" "(r6)"
 quiet "$I" "$WORK/r6b.out" "(r6b)"
 check "(r6) SKIPPED-BANK held across two runs wakes nothing" "" "$(cat "$WORK/r6.out" "$WORK/r6b.out")"
 
+printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/orphan-off.sh"
+chmod +x "$STUB/orphan-off.sh"
+export CHIEF_WAIT_ORPHAN="$STUB/orphan-off.sh"
+CFG="$WORK/cfg"
+mkdir -p "$CFG/projects"
+FIX="$WORK/chief.jsonl"
+for i in 1 2 3; do
+    printf '{"type":"assistant","requestId":"r%s","message":{"id":"m%s","usage":{"cache_read_input_tokens":1000}}}\n' "$i" "$i"
+done > "$FIX"
+hb_start() {
+    CLAUDE_CONFIG_DIR="$CFG" CONTEXT_FILL_TRANSCRIPT="$FIX" CHIEF_TURN_BUDGET="$1" CHIEF_WAIT_BUDGET="$HERE/chief-budget.sh" \
+        bash "$WAIT" "$2" --doc "${2%/*}/HIMMEL-nextleg-2026-12-02IN-recovery-chief.md" --workers-from "$MANIFEST" > "$3" 2>"$3.err" &
+    WPID=$!
+}
+
+: > "$STUB/nudge.calls"
+bank PROCEED
+I="$(new_inbox hb1)"
+printf 'SKIPPED-BANK\n' > "$I.wait.usage"
+hb_start 2 "$I" "$WORK/hb1.out"
+wait_exit "$WPID"
+[ "$rc" = running ] && stop_waiter "$WPID"
+check "(hb1) a one-shot run over a transcript at HANDOVER leads with the budget wake, ahead of an earlier wake" "WAKE handover-budget budget turns=3 cache_read=0.0M verdict=HANDOVER" "$(head -n1 "$WORK/hb1.out")"
+check "(hb1) exactly one budget wake in the run" "1" "$(count '^WAKE handover-budget' "$WORK/hb1.out")"
+check "(hb1) the budget wake sets its marker" "present" "$([ -e "$I.wait.budget" ] && echo present || echo absent)"
+hb_start 2 "$I" "$WORK/hb1b.out"
+wait_exit "$WPID"
+[ "$rc" = running ] && stop_waiter "$WPID"
+check "(hb1) the next arm delivers the wake the budget pre-empted" "WAKE budget-recovered from=SKIPPED-BANK usage=PROCEED" "$(head -n1 "$WORK/hb1b.out")"
+
+bank PROCEED
+I="$(new_inbox hb2)"
+printf 'SKIPPED-BANK\n' > "$I.wait.usage"
+hb_start 400 "$I" "$WORK/hb2.out"
+wait_exit "$WPID"
+[ "$rc" = running ] && stop_waiter "$WPID"
+check "(hb2) an OK transcript prints no budget wake" "0" "$(count '^WAKE handover-budget' "$WORK/hb2.out")"
+check "(hb2) and sets no budget marker" "absent" "$([ -e "$I.wait.budget" ] && echo present || echo absent)"
+check "(hb2) the earlier wake still fires" "WAKE budget-recovered from=SKIPPED-BANK usage=PROCEED" "$(head -n1 "$WORK/hb2.out")"
+
+printf '#!/usr/bin/env bash\ncase "$*" in *--resolve*) echo /x; exit 0 ;; esac\necho "budget turns=3 cache_read=0.1M fill=30%% verdict=OK"\n' > "$STUB/budget-ok.sh"
+chmod +x "$STUB/budget-ok.sh"
+bank PROCEED
+I="$(new_inbox hb3)"
+printf 'SKIPPED-BANK\n' > "$I.wait.usage"
+CHIEF_WAIT_BUDGET="$STUB/budget-ok.sh" bash "$WAIT" "$I" --doc "${I%/*}/HB.md" --workers-from "$MANIFEST" > "$WORK/hb3.out" 2>/dev/null &
+WPID=$!
+wait_exit "$WPID"
+[ "$rc" = running ] && stop_waiter "$WPID"
+check "(hb3) every TICK line carries the budget fill" "1:1" "$(count '^TICK ' "$WORK/hb3.out"):$(count '^TICK .* fill=30 ' "$WORK/hb3.out")"
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

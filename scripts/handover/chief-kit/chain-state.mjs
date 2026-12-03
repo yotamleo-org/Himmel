@@ -126,6 +126,7 @@ function readMirror(dir) {
             epoch: typeof fm.statuscategorychangedate === 'string' ? ms(fm.statuscategorychangedate) : null,
             resolved: typeof fm.resolved === 'string' ? ms(fm.resolved) : null,
             blockedBy: arr(fm.blocked_by).map(s => (/[A-Z][A-Z0-9]*-\d+/.exec(s) || [])[0]).filter(Boolean), linkSeen,
+            holder: fm.holder === 'fleet' || fm.holder === 'other' ? fm.holder : '',
         });
     }
     return out;
@@ -408,7 +409,7 @@ for (const key of [...new Set([...chains.values()].flatMap(c => [...c.members]))
     const done1 = completing(key);
     const memberOf = chainsOf(key).map(id => ({ id, step: steps.get(id).get(key), steps: nSteps(id), state: stateIn(key, id, links, check) }));
     tickets[key] = {
-        key, title: iss?.title || '', status: iss?.status || null, done, state: memberOf[0].state, chains: memberOf,
+        key, title: iss?.title || '', status: iss?.status || null, holder: iss?.holder || '', done, state: memberOf[0].state, chains: memberOf,
         badges: memberOf.slice(0, 2).map(c => c.id), more: Math.max(0, memberOf.length - 2),
         ticks: (mergesOf.get(key) || []).filter(r => r !== done1).map(r => ({ pr: r.pr ?? null, ts: r.ts })),
         check, links,

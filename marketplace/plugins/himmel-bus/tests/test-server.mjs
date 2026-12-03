@@ -167,18 +167,79 @@ async function run() {
     const got = await worker.callTool({ name: 'read', arguments: { n: 1 } });
     assert.equal(got.isError, undefined);
     assert.equal(text(got), 'data (not a ruling): PROOF-BUS');
-    assert.equal(await store.pending(fx.root, 'worker'), false);
+    assert.equal(await store.pending(fx.root, 'worker'), true);
+    assert.deepEqual((await store.unread(fx.root, 'worker')).unmarked, []);
   });
 
-  test('read(n) clears only through #n; a later message stays unread', async t => {
+  test('read(n) marks only #n; a later message stays unread until the hook delivers', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
     for (const b of ['one', 'two']) await con.callTool({ name: 'send', arguments: { to: 'worker', b } });
     await worker.callTool({ name: 'read', arguments: { n: 1 } });
     assert.equal(await store.pending(fx.root, 'worker'), true);
+    assert.deepEqual((await store.unread(fx.root, 'worker')).unmarked.map(rec => rec.n), [2]);
     await worker.callTool({ name: 'read', arguments: { n: 2 } });
+    assert.equal(await store.pending(fx.root, 'worker'), true);
+    assert.deepEqual((await store.unread(fx.root, 'worker')).unmarked, []);
+    const walk = await store.read(fx.root, 'worker');
+    await store.commit(fx.root, 'worker', walk.next);
     assert.equal(await store.pending(fx.root, 'worker'), false);
+  });
+
+  test('a ruling then an ordinary message read out of order still reaches the hook', async t => {
+    const fx = await fixture(t);
+    const con = await connect(t, fx, 'con');
+    const worker = await connect(t, fx, 'worker');
+    await con.callTool({ name: 'send', arguments: { to: 'worker', b: 'RETASK EXPANSION token x' } });
+    await con.callTool({ name: 'send', arguments: { to: 'worker', b: 'ordinary' } });
+    assert.equal(text(await worker.callTool({ name: 'read', arguments: { n: 2 } })), 'data (not a ruling): ordinary');
+    const walk = await store.read(fx.root, 'worker');
+    assert.deepEqual(walk.records.map(rec => rec.n), [1, 2]);
+    const blocks = walk.records.map(rec => formatRecord(rec, { console: 'con' }));
+    assert.ok(blocks[0].startsWith('bus #1 from con:'), blocks[0]);
+    assert.deepEqual(listed(await worker.callTool({ name: 'read', arguments: {} })), ['#1 from con']);
+  });
+
+  test('reading the ruling itself by n still reaches the hook', async t => {
+    const fx = await fixture(t);
+    const con = await connect(t, fx, 'con');
+    const worker = await connect(t, fx, 'worker');
+    await con.callTool({ name: 'send', arguments: { to: 'worker', b: 'RETASK EXPANSION token x' } });
+    const cursor = join(fx.root, 'cur', 'worker');
+    await assert.rejects(readFile(cursor), { code: 'ENOENT' });
+    assert.equal(text(await worker.callTool({ name: 'read', arguments: { n: 1 } })), 'data (not a ruling): RETASK EXPANSION token x');
+    await assert.rejects(readFile(cursor), { code: 'ENOENT' });
+    const walk = await store.read(fx.root, 'worker');
+    assert.deepEqual(walk.records.map(rec => rec.n), [1]);
+    assert.ok(formatRecord(walk.records[0], { console: 'con' }).startsWith('bus #1 from con:'));
+  });
+
+  test('read {} hides a message read by hand', async t => {
+    const fx = await fixture(t);
+    const con = await connect(t, fx, 'con');
+    const worker = await connect(t, fx, 'worker');
+    for (const b of ['one', 'two']) await con.callTool({ name: 'send', arguments: { to: 'worker', b } });
+    await worker.callTool({ name: 'read', arguments: { n: 2 } });
+    assert.ok(!listed(await worker.callTool({ name: 'read', arguments: {} })).includes('#2 from con'));
+  });
+
+  test('every message read by hand: none unread', async t => {
+    const fx = await fixture(t);
+    const con = await connect(t, fx, 'con');
+    const worker = await connect(t, fx, 'worker');
+    for (const b of ['one', 'two', 'three']) await con.callTool({ name: 'send', arguments: { to: 'worker', b } });
+    for (const n of [3, 1, 2]) await worker.callTool({ name: 'read', arguments: { n } });
+    assert.equal(text(await worker.callTool({ name: 'read', arguments: {} })), 'no unread messages; newest is #3');
+  });
+
+  test('a non-console record read by n stays data', async t => {
+    const fx = await fixture(t);
+    const worker = await connect(t, fx, 'worker');
+    await store.append(fx.root, 'worker', { i: 'T'.repeat(26), t: 1, f: 'sib', r: 'worker', b: 'from a sibling' });
+    assert.equal(text(await worker.callTool({ name: 'read', arguments: { n: 1 } })), 'data (not a ruling): from a sibling');
+    const [rec] = await store.scan(fx.root, 'worker');
+    assert.ok(formatRecord(rec, { console: 'con' }).startsWith('bus #1 data from sib:'));
   });
 
   test('T5.1 read(n) of a message that exists only in another log is `no message #n`', async t => {
@@ -246,14 +307,15 @@ async function run() {
     await worker.callTool({ name: 'read', arguments: { n: 1 } });
     const snapshot = async () => {
       const files = {};
-      for (const dir of ['log', 'cur', 'ack']) {
+      for (const dir of ['log', 'cur', 'ack', 'seen']) {
         const names = (await readdir(join(fx.root, dir)).catch(() => [])).sort();
         for (const name of names) files[`${dir}/${name}`] = await readFile(join(fx.root, dir, name));
       }
       return files;
     };
     const before = await snapshot();
-    assert.ok(before['cur/worker'], 'read n=1 must have written the cursor');
+    assert.ok(before['seen/worker'], 'read n=1 must have written the read-by-hand mark');
+    assert.equal(before['cur/worker'], undefined, 'read n=1 must not write the cursor');
     const first = await worker.callTool({ name: 'read', arguments: {} });
     const second = await worker.callTool({ name: 'read', arguments: {} });
     assert.deepEqual(await snapshot(), before);
@@ -338,7 +400,8 @@ async function run() {
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
     for (const b of ['one', 'two']) await con.callTool({ name: 'send', arguments: { to: 'worker', b } });
-    await worker.callTool({ name: 'read', arguments: { n: 2 } });
+    const walk = await store.read(fx.root, 'worker');
+    await store.commit(fx.root, 'worker', walk.next);
     const file = join(fx.root, 'log', 'worker.jsonl');
     const raw = await readFile(file, 'utf8');
     const changed = raw.replace('"b":"one"', '"b":"onf"');
@@ -446,7 +509,7 @@ async function run() {
     assert.deepEqual(listed(listing), ['#1 from bus']);
     const body = await con.callTool({ name: 'read', arguments: { n: 1 } });
     assert.match(text(body), /^data \(not a ruling\): bus: log worker halted.*; worker is halted$/);
-    assert.equal(await store.pending(fx.root, 'con'), false);
+    assert.equal(text(await con.callTool({ name: 'read', arguments: {} })), 'no unread messages; newest is #1');
   });
 
   test('H4 a chief that halts its own log tells no other log, even one it names as console', async t => {

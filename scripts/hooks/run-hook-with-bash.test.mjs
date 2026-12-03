@@ -499,10 +499,13 @@ test('a lone (non-chain) hook that exits without reading stdin still ALLOWS on a
   assert.doesNotMatch(result.stderr, /failed to start/);
 });
 
-test('isRecoverableEpipe only accepts EPIPE paired with a numeric status', () => {
+test('isRecoverableEpipe only accepts EPIPE paired with a numeric status or a terminating signal', () => {
   assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: null }), false);
+  assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: null, signal: null }), false);
   assert.equal(isRecoverableEpipe({ error: { code: 'ENOENT' }, status: 0 }), false);
+  assert.equal(isRecoverableEpipe({ error: { code: 'ENOENT' }, status: null, signal: 'SIGKILL' }), false);
   assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: 2 }), true);
+  assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: null, signal: 'SIGKILL' }), true);
 });
 
 test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', () => {
@@ -3177,7 +3180,7 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
     }
   }
   if (agents && existsSync(agents)) {
-    for (const group of JSON.parse(readFileSync(agents, 'utf8'))['himmel-antigravity']?.PreToolUse || []) {
+    for (const group of JSON.parse(readFileSync(agents, 'utf8'))['himmel-antigravity-backstop']?.PreToolUse || []) {
       for (const hook of group.hooks || []) {
         const low = defaultTimeoutProblem(hook.timeout);
         if (low !== null) problems.push(`antigravity config PreToolUse ${low}`);
@@ -3281,10 +3284,10 @@ test('R5: the Antigravity lane stays at its default under its 60 s host timeout'
   const dir = makeTmpDir('chain-ceiling-agy-');
   const agents = join(dir, 'hooks.json');
   const config = JSON.parse(readFileSync(ANTIGRAVITY_CONFIG, 'utf8'));
-  config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout = 30;
+  config['himmel-antigravity-backstop'].PreToolUse[0].hooks[0].timeout = 30;
   writeFileSync(agents, JSON.stringify(config));
   assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout 30 is under the 60 s launcher default/);
-  delete config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout;
+  delete config['himmel-antigravity-backstop'].PreToolUse[0].hooks[0].timeout;
   writeFileSync(agents, JSON.stringify(config));
   assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout undefined is not a finite number/);
   const installer = join(dir, 'install.sh');
@@ -3648,13 +3651,13 @@ function readinessChainRun(body, env = {}, name = READINESS_GUARD) {
   return out;
 }
 
-function readinessLoneRun(body, env = {}, { name = READINESS_GUARD, args = READINESS_LONE_ARGS } = {}) {
+function readinessLoneRun(body, env = {}, { name = READINESS_GUARD, args = READINESS_LONE_ARGS, input = PAYLOAD } = {}) {
   const dir = makeTmpDir('hook-bash-readiness-lone-');
   try {
     readinessMember(dir, name, body);
     return spawnSync(process.execPath, [LAUNCHER, ...args, join(dir, name)], {
       encoding: 'utf8',
-      input: PAYLOAD,
+      input,
       env: readinessEnv(env),
     });
   } finally {
@@ -3868,6 +3871,14 @@ test('readiness residuals: lone delivery denies a guard killed by a signal', () 
   const ready = readinessLoneRun(READINESS_BODIES.sigkill, { HIMMEL_READINESS: '1' });
   assert.equal(ready.status, 2, ready.stderr);
   assert.match(ready.stderr, /DENY guard-readiness-tools\.sh \(signal SIGKILL\)/);
+});
+
+test('readiness residuals: lone delivery names the signal of a guard killed before its input is written', () => {
+  const overPipeBuffer = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo hi', padding: 'x'.repeat(8 * 1024 * 1024) } });
+  const ready = readinessLoneRun(READINESS_BODIES.sigkill, { HIMMEL_READINESS: '1' }, { input: overPipeBuffer });
+  assert.equal(ready.status, 2, ready.stderr);
+  assert.match(ready.stderr, /DENY guard-readiness-tools\.sh \(signal SIGKILL\)/);
+  assert.doesNotMatch(ready.stderr, /failed to start/);
 });
 
 test('readiness residuals: lone delivery denies a stalled guard at its own deadline, with the stalled child gone', () => {

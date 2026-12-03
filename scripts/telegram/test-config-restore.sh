@@ -106,6 +106,19 @@ NOW=$((T0+3700))
 out="$(printf '%s\n' "$(code_at "$NOW")" | cr restore "$bid" --from "$OP" --chat "$OP")"
 has "past the lock and the hour, a fresh code restores" "result=restored" "$out"
 
+echo "== a restore that would drop keys =="
+printf '{"policy":{"CR_FLOOR_FALLBACK":"planted-value-8401"},"fleet":{"cap":"planted-cap-8401"},"newer":{"note":"planted-newer-8401"}}\n' > "$CFG"
+NOW=$((T0+7400))
+out="$(printf '%s\n' "$(code_at "$NOW")" | cr restore "$bid" --from "$OP" --chat "$OP")"; rc=$?
+[ "$rc" -ne 0 ] && has "a key-dropping restore is refused without --yes" "result=refused-removes-keys id=$bid" "$out" || fail "drop without --yes rc=$rc" "$out"
+has "the refusal names the key it would remove" "plan config.json remove: newer.note" "$out"
+lacks "the refusal carries no value" "planted-" "$out"
+grep -q 'planted-newer-8401' "$CFG" 2>/dev/null && pass "the refused restore leaves config.json as it was" || fail "config.json was rewritten without --yes"
+NOW=$((T0+11100))
+out="$(printf '%s\n' "$(code_at "$NOW")" | cr restore "$bid" --from "$OP" --chat "$OP" --yes)"; rc=$?
+[ "$rc" -eq 0 ] && has "with --yes it restores" "result=restored id=$bid" "$out" || fail "drop with --yes rc=$rc" "$out"
+grep -q 'planted-value-8401' "$CFG" 2>/dev/null && ! grep -q 'planted-newer-8401' "$CFG" && pass "the newer key is gone after --yes" || fail "the newer key stayed after --yes, or config.json is unreadable"
+
 echo
 if [ "$FAIL" -eq 0 ]; then echo "OK: $PASS cases passed"; exit 0; fi
 echo "FAIL: $FAIL of $((PASS+FAIL)) cases failed"; exit 1

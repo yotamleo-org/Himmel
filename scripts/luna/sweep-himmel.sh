@@ -189,7 +189,7 @@ if [[ -n "$STATE_REPO_PATH" && -d "$STATE_REPO_PATH/.git" ]]; then
         log "WARN: git log on $STATE_REPO_PATH failed (continuing with 0 handover commits): $git_log_err"
     fi
 else
-    log "WARN: handover state repo not found at '$STATE_REPO_PATH' — skipping handover walk"
+    log "WARN: handover state repo not found — skipping handover walk"
 fi
 
 pr_body_excerpt_of() {

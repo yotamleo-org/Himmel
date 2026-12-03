@@ -440,7 +440,7 @@ pw0="$(run --workers-from "$WORK/fleet.json")"; pw0_rc=$?
 lacks "no skipped line when nothing matched" "$pw0" "# skipped"
 
 NF="$WORK/nopat"; mkdir -p "$NF/scripts/handover/chief-kit" "$NF/scripts/lib"
-for nf_lib in fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-bin.sh canon-path.sh pr_remainder.py; do
+for nf_lib in fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-bin.sh canon-path.sh pr_remainder.py delivered.py; do
     cp "$(dirname "$SUT")/../../lib/$nf_lib" "$NF/scripts/lib/$nf_lib"
 done
 cp "$SUT" "$NF/scripts/handover/chief-kit/next-dispatchable.sh"
@@ -3137,8 +3137,11 @@ has "10222 stale-tick: the tick reads no counts from a stale output" "$(printf '
 q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --dispositions
 q7_never stale-noresume
 check "10222 stale-noresume: the IN CI ticket is not listed" "$Q7_THREE" "$(q7keys)"
-q7run healthy Q_MERGED=$KP-9816 -- --priority-pool-only
-has "10222 stale-noresume control: a healthy run calls it merged-not-closed" "$Q6_OUT" "MERGED-NOT-CLOSED	$KP-9816"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --queue
+q7_three "11191 QS stale-queue"
+lacks "11191 QS stale-queue: a stale pass prints no queue line" "$Q6_OUT" "# queue"
+q7run healthy Q_MERGED=${KP}-9816 -- --priority-pool-only
+has "10222 stale-noresume control: a healthy run calls it merged-not-closed" "$Q6_OUT" "MERGED-NOT-CLOSED	${KP}-9816"
 lacks "10222 stale-negative: a healthy run has no stale-gh" "$Q6_OUT" "stale-gh"
 
 q7run gql-out Q_RESET=1 NEXT_DISPATCH_STALE_BUDGET=0 -- --priority-pool-only
@@ -5851,6 +5854,517 @@ has "11430 G1: the core gate still gets the cited path" "$g1" "scripts/lib/c1-ci
 has "11430 G1: and the file the ticket edits" "$g1" "scripts/lib/c1-own.sh"
 has "11430 G2: a ticket that only cites still sends its cited path to the core gate" "$(g43 4307)" "scripts/lib/c7.sh"
 has "11430 G3: a path a blanked clause turned into a read still reaches the core gate" "$(g43 4322)" "scripts/lib/g3-core.sh"
+
+HO="$WORK/ho"; mkdir -p "$HO/workers" "$HO/mirror/HIMMEL"
+HOM="$HO/mirror/HIMMEL"
+holder_of() {
+    awk -v h="$2" '{ print } /^parent: /{ print "holder: \"" h "\"" }' "$M/$1.md" > "$M/$1.md.tmp" && mv "$M/$1.md.tmp" "$M/$1.md"
+}
+M_SAVE="$M"; M="$HOM"
+printf 'v1.0.1\tfalse\t\n' > "$HO/mirror/HIMMEL.versions.tsv"
+mk ${KP}-9801 "To Do" Medium '[]' '["v1.0.1"]' '[]' "to do held by another" "Edit scripts/lib/ho1.sh."
+mk ${KP}-9802 "To Do" Medium '[]' '["v1.0.1"]' '[]' "to do held by the fleet" "Edit scripts/lib/ho2.sh."
+mk ${KP}-9803 "To Do" Medium '[]' '["v1.0.1"]' '[]' "to do with no holder line" "Edit scripts/lib/ho3.sh."
+mk ${KP}-9804 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "in work held by another" "Edit scripts/lib/ho4.sh."
+mk ${KP}-9805 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "in work held by the fleet" "Edit scripts/lib/ho5.sh."
+mk ${KP}-9806 "To Do" Medium '[]' '["v1.0.1"]' '[]' "wrapped, held by another" "Edit scripts/lib/ho6.sh."
+mk ${KP}-9807 "To Do" Medium '[]' '["v1.0.1"]' '[]' "wrapped, held by the fleet" "Edit scripts/lib/ho7.sh."
+mk ${KP}-9808 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "partial merge, held by another" "Edit scripts/lib/ho8.sh."
+mk ${KP}-9809 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "partial merge, held by the fleet" "Edit scripts/lib/ho9.sh."
+holder_of ${KP}-9801 other; holder_of ${KP}-9802 fleet
+holder_of ${KP}-9804 other; holder_of ${KP}-9805 fleet
+holder_of ${KP}-9806 other; holder_of ${KP}-9807 fleet
+holder_of ${KP}-9808 other; holder_of ${KP}-9809 fleet
+M="$M_SAVE"
+printf '{"key":"'"${KP}"'-9806","state":"wrapped","resume_brief":"/x/'"${KP}"'-9806-RESUME.md"}\n' > "$HO/workers/${KP}-9806.json"
+printf '{"key":"'"${KP}"'-9807","state":"wrapped","resume_brief":"/x/'"${KP}"'-9807-RESUME.md"}\n' > "$HO/workers/${KP}-9807.json"
+printf 'Remaining: the other half\n' > "$PR_BODY_DIR/5301"
+printf 'Remaining: the other half\n' > "$PR_BODY_DIR/5302"
+printf '{"ts":"t","event":"merge","key":"'"${KP}"'-9808","pr":"5301","contract":"no","result":"noop"}\n{"ts":"t","event":"merge","key":"'"${KP}"'-9809","pr":"5302","contract":"no","result":"noop"}\n' > "$HO/status-events.jsonl"
+ho_run() { NEXT_DISPATCH_MIRROR="$HOM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --workers-dir "$HO/workers" --workers-from "$WORK/fleet5.json" --top 20 "$@" 2>/dev/null; }
+ho_why() { NEXT_DISPATCH_MIRROR="$HOM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --workers-dir "$HO/workers" "$@" 2>/dev/null; }
+ho="$(ho_run)"
+lacks "11836: a To Do ticket another contributor holds is not listed" "$ho" "LOCAL	${KP}-9801"
+has "11836: it is dropped with the held-by reason" "$(ho_run --why)" "# drop ${KP}-9801 held-by another contributor"
+has "11836: a To Do ticket the fleet holds stays listed" "$ho" "LOCAL	${KP}-9802"
+has "11836: a To Do ticket with no holder line stays listed" "$ho" "LOCAL	${KP}-9803"
+lacks "11836: an In Progress ticket another contributor holds gets no RESUME row" "$ho" "RESUME	${KP}-9804"
+has "11836: an In Progress ticket the fleet holds still gets its RESUME row" "$ho" "RESUME	${KP}-9805"
+lacks "11836: a wrapped ticket another contributor holds gets no RESUME row" "$ho" "RESUME	${KP}-9806"
+has "11836: a wrapped ticket the fleet holds keeps its RESUME row with the brief" "$(printf '%s\n' "$ho" | grep "$KP-9807	")" "brief=/x/${KP}-9807-RESUME.md"
+lacks "11836: a partial-merge ticket another contributor holds gets no RESUME row" "$ho" "RESUME	${KP}-9808"
+has "11836: a partial-merge ticket the fleet holds keeps its RESUME row" "$(printf '%s\n' "$ho" | grep "$KP-9809	")" "partial=PR #5302 merged"
+has "11836: --why-ticket names the held-by-person gate" "$(ho_why --why-ticket "$KP-9801")" "GATE $KP-9801 held-by-person:"
+has "11836: --why-ticket names the gate for a RESUME ticket too" "$(ho_why --why-ticket "$KP-9804")" "GATE $KP-9804 held-by-person:"
+has "11836: --why-ticket on a fleet ticket reads READY" "$(ho_why --why-ticket "$KP-9802")" "READY $KP-9802"
+
+DN="$WORK/dn"; DA="$DN/a"; mkdir -p "$DA/m/HIMMEL" "$DA/b" "$DA/st/workers" "$DA/git" "$DN/state" "$DN/rel"
+printf 'v1.0.1\tfalse\t\n' > "$DA/m/HIMMEL.versions.tsv"
+dn_git() { git -C "$1" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "${@:2}"; }
+dn_commit() {
+    local repo="$1" subject="$2" body="$3"; shift 3
+    local p
+    for p in "$@"; do mkdir -p "$(dirname "$repo/$p")"; printf 'x\n' >> "$repo/$p"; git -C "$repo" add "$p"; done
+    if [ -n "$body" ]; then dn_git "$repo" commit -q -m "$subject" -m "$body"; else dn_git "$repo" commit -q -m "$subject"; fi \
+        || fail "dn: could not commit $subject"
+}
+dn_cov() { printf '## Ticket coverage\n\n- %s\n' "$1"; }
+dn_mk() { ( M="$DA/m/HIMMEL"; mk "$@" ); }
+dn_fold() { printf '\n## Comments\n\n### Someone — 2026-11-23T10:00:00.000+0100\n\n%s\n' "$2" >> "$DA/m/HIMMEL/$1.md"; }
+dn_git "$DA/git" init -q -b main
+dn_git "$DA/git" commit -q --allow-empty -m init
+dn_mk "$KP-9890" "Done" Medium '[]' '["v1.0.1"]' '[]' "the delivering ticket" "Edit scripts/lib/dn-9890.sh."
+dn_mk "$KP-9811" "In Progress" High '[]' '["v1.0.1"]' '[]' "folded into a Done ticket" "Edit scripts/lib/dn-9811.sh."
+dn_fold "$KP-9811" "folded into $KP-9890"
+for dn_k in 9801 9808 9809 9813; do dn_mk "$KP-$dn_k" "To Do" High '[]' '["v1.0.1"]' '[]' "partial $dn_k" "Edit scripts/lib/dn-$dn_k.sh."; done
+for dn_k in 9802 9804 9805 9806 9807 9810 9812; do dn_mk "$KP-$dn_k" "In Progress" High '[]' '["v1.0.1"]' '[]' "partial $dn_k" "Edit scripts/lib/dn-$dn_k.sh and docs/y.md."; done
+dn_mk "$KP-9820" "To Do" High '[]' '["v1.0.1"]' '[]' "a merged PR names it" "Edit scripts/lib/dn-9820.sh."
+dn_mk "$KP-9821" "To Do" High '[]' '["v1.0.1"]' '[]' "no merged PR" "Edit scripts/lib/dn-9821.sh."
+dn_mk "$KP-9898" "In Progress" Low '[]' '["v1.0.1"]' '[]' "an open ticket a hold waits on" "Edit scripts/lib/dn-9898.sh."
+dn_mk "$KP-9899" "Done" Low '[]' '["v1.0.1"]' '[]' "a closed ticket a hold waited on" "Edit scripts/lib/dn-9899.sh."
+for dn_pair in 9801:7001:docs/a.md 9802:7003:docs/c.md 9804:7004:docs/d.md 9805:7005:docs/f5.md 9806:7006:docs/f6.md 9807:7007:docs/f7.md \
+            9808:7008:docs/g.md 9809:7009:docs/e.md 9810:7010:docs/h.md 9812:7012:docs/y.md 9813:7013:docs/z.md; do
+    dn_k="${dn_pair%%:*}"; dn_rest="${dn_pair#*:}"; dn_pr="${dn_rest%%:*}"; dn_path="${dn_rest#*:}"
+    dn_commit "$DA/git" "fix(x): [$KP-$dn_k] slice one (#$dn_pr)" "" "$dn_path"
+    printf '{"ts":"t","event":"merge","key":"%s","pr":"%s","contract":"no","result":"noop"}\n' "$KP-$dn_k" "$dn_pr" >> "$DA/st/status-events.jsonl"
+    printf 'Slice one.\n\nRemaining: edit %s\n' "$dn_path" > "$PR_BODY_DIR/$dn_pr"
+done
+printf 'Slice one.\n\nRemaining: finish the CLI half\n' > "$PR_BODY_DIR/7012"
+printf 'Slice one.\n\nRemaining: edit docs/e.md\n\n## Ticket coverage\n\n- run the replay: owed -> proof by 2026-12-02\n' > "$PR_BODY_DIR/7009"
+dn_mk "$KP-9814" "To Do" High '[]' '["v1.0.1"]' '[]' "partial 9814" "Edit scripts/lib/dn-9814.sh."
+dn_commit "$DA/git" "fix(x): [$KP-9814] slice one (#7014)" "" docs/m14.md
+printf '{"ts":"t","event":"merge","key":"%s","pr":"7014","contract":"no","result":"noop"}\n' "$KP-9814" >> "$DA/st/status-events.jsonl"
+printf 'Slice one.\n\nRemaining: compare the numbers with k12.md\n' > "$PR_BODY_DIR/7014"
+dn_commit "$DA/git" "fix: [OTHER-6] an unrelated edit (#7106)" "$(dn_cov "$KP-9814 paragraph of docs/k12.md: done")" docs/k12.md
+dn_mk "$KP-9815" "To Do" High '[]' '["v1.0.1"]' '[]' "partial 9815" "Edit scripts/lib/dn-9815.sh."
+dn_commit "$DA/git" "fix(x): [$KP-9815] slice one (#7015)" "" docs/a15.md docs/b15.md
+printf '{"ts":"t","event":"merge","key":"%s","pr":"7015","contract":"no","result":"noop"}\n' "$KP-9815" >> "$DA/st/status-events.jsonl"
+printf 'Slice one.\n\nRemaining: edit docs/a15.md and b15.md\n' > "$PR_BODY_DIR/7015"
+dn_commit "$DA/git" "fix: [OTHER-7] an unrelated edit (#7107)" "$(dn_cov "$KP-9815 paragraph of docs/a15.md: done")" docs/a15.md
+dn_commit "$DA/git" "fix(x): [$KP-9820] the fix (#7020)" "" docs/k20.md
+dn_commit "$DA/git" "fix: [OTHER-1] a wide change (#7002)" "$(dn_cov "$KP-9801 paragraph of docs/a.md: done"; printf -- '- %s paragraph of docs/c.md: done\n- %s paragraph of docs/g.md: done\n- %s paragraph of docs/e.md: done\n- %s paragraph of docs/h.md: done\n' "$KP-9802" "$KP-9808" "$KP-9809" "$KP-9810")" docs/a.md docs/c.md docs/g.md docs/e.md docs/h.md
+dn_commit "$DA/git" "fix: [OTHER-2] later edit (#7101)" "$(dn_cov "$KP-9805 paragraph of docs/f5.md: deferred -> $KP-9805: done")" docs/f5.md
+dn_commit "$DA/git" "fix: [OTHER-3] later edit (#7102)" "$(dn_cov "$KP-9806 the run: owed -> proof by 2026-12-01: done")" docs/f6.md
+dn_commit "$DA/git" "fix: [OTHER-4] later edit (#7103)" "$(printf '## Not in scope\n\n- %s paragraph of docs/f7.md: done\n' "$KP-9807")" docs/f7.md
+printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"
+printf '{"schema":1,"workers":[]}\n' > "$DA/b/fleet.json"
+bash "$HERE/owe.sh" add --bucket "$DA/b" --chief fixture --kind proof --key "$KP-9810" --text 'run the replay' >/dev/null || fail "dn: could not seed the owed proof of 9810"
+dn_run() { HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DA/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
+    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" NEXT_DISPATCH_GIT_DIR="${DN_GIT:-$DA/git}" bash "$SUT" ${DN_RO:+--resume-only} --top 40 --doc "$DA/b/chief.md" --workers-from "$DA/b/fleet.json" --workers-dir "$DA/st/workers" 2>/dev/null; }
+dn_line() { printf '%s\n' "$2" | grep "^# pool-done-candidate $1 delivered:" || true; }
+dn_set() { printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"; [ "$#" -gt 0 ] && printf 'pool-disposition: %s\n' "$@" >> "$DA/b/chief.md"; return 0; }
+dn0="$(dn_run)"
+has "11235 DN1: a fold comment naming a Done key prints # pool-done-candidate delivered: comment" "$(dn_line "$KP-9811" "$dn0")" "delivered: comment 2026-11-23T10:00:00.000+0100 says \"folded into $KP-9890\" and $KP-9890 is Done"
+lacks "11235 DN1: and no RESUME row" "$dn0" "RESUME${TAB}$KP-9811${TAB}"
+has "11235 DN2: a To Do partial whose file a later commit changed and marked done prints delivered: docs/a.md" "$(dn_line "$KP-9801" "$dn0")" "delivered: docs/a.md changed by "
+lacks "11235 DN2: and no RESUME row" "$dn0" "RESUME${TAB}$KP-9801${TAB}"
+has "11235 DN2b: the same for an In Progress partial" "$(dn_line "$KP-9802" "$dn0")" "delivered: docs/c.md changed by "
+lacks "11235 DN2b: and no RESUME row" "$dn0" "RESUME${TAB}$KP-9802${TAB}"
+has "11235 DN4: a partial with no later commit stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9804${TAB}"
+check "11235 DN4: and prints no delivered line" "" "$(dn_line "$KP-9804" "$dn0")"
+for dn_k in 9805 9806 9807; do has "11235 DN5: $dn_k, whose later commit's line is a deferral, an owed step or out of scope, stays a RESUME row" "$dn0" "RESUME${TAB}$KP-$dn_k${TAB}"; done
+has "11235 DN8: a pathless Remaining never reads the description's file" "$dn0" "RESUME${TAB}$KP-9812${TAB}"
+has "11235 DN9: a remainder file nothing changed stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9813${TAB}"
+has "11235 DN13: a remainder naming one changed path and one bare file name no commit changed stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9815${TAB}"
+has "11235 DN12: a bare file name in the remainder text is no write path, so the ticket stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9814${TAB}"
+has "11235 DN7: an owed proof step in the PR coverage is named in the tail" "$(dn_line "$KP-9809" "$dn0")" "a proof is still owed (2026-12-02): route it to a proof leg, then close"
+has "11235 DN7b: an open owed proof row is named by its id" "$(dn_line "$KP-9810" "$dn0")" "a proof is still owed (o1): route it to a proof leg, then close"
+has "11235 DN1b: with no proof owed the tail names the chief's two ways out" "$(dn_line "$KP-9811" "$dn0")" ": the chief closes it, or records pool-disposition: $KP-9811 slice"
+has "11235 56615: a To Do ticket a merged PR names is a pool-done-candidate, not a build row" "$(printf '%s\n' "$dn0" | grep "^# pool-done-candidate $KP-9820 " || true)" "merged"
+lacks "11235 56615: and it has no LOCAL row" "$dn0" "LOCAL${TAB}$KP-9820"
+has "11235 56615.ctl: a To Do ticket no merged PR names is still offered" "$dn0" "LOCAL${TAB}$KP-9821"
+dn_set "$KP-9801 slice PR 7002 left the CLI half" "$KP-9811 slice $KP-9890 left the CLI half"
+dn3="$(dn_run)"
+has "11235 DN3: a slice line naming a PR clears the To Do partial to a RESUME row" "$dn3" "RESUME${TAB}$KP-9801${TAB}"
+has "11235 DN3: a slice line naming a key clears the folded ticket to a RESUME row" "$dn3" "RESUME${TAB}$KP-9811${TAB}"
+dn_set "$KP-9801 slice decision 1377 left the CLI half"
+has "11235 R3-H5: a slice line naming a decision clears it too" "$(dn_run)" "RESUME${TAB}$KP-9801${TAB}"
+dn_set "$KP-9801 slice PR 7002 left the CLI half" "$KP-9801 hold $KP-9899"
+check "11235 DN3b: a later hold on a Done ticket gates nothing and the delivered line returns" "1" "$(dn_run | grep -c "^# pool-done-candidate $KP-9801 delivered:")"
+dn_set "$KP-9801 slice the CLI half"
+check "11235 DN3c: a slice line with no key or PR target clears nothing" "1" "$(dn_run | grep -c "^# pool-done-candidate $KP-9801 delivered:")"
+dn_set "$KP-9811 slice $KP-9890 left it" "$KP-9811 question $KP-9898"
+has "11235 DN3: a newer question on an open ticket prints # pool-gated" "$(dn_run)" "# pool-gated $KP-9811 pool-disposition question $KP-9898"
+dn_set "$KP-9808 hold $KP-9898"
+dn6="$(dn_run)"
+check "11235 DN6: a To Do partial a chief hold gates prints no delivered line" "" "$(dn_line "$KP-9808" "$dn6")"
+has "11235 DN6: and stays a RESUME row" "$dn6" "RESUME${TAB}$KP-9808${TAB}"
+dn_set
+HIMMEL_RELEASE_STATE_DIR="$DN/rel" bash "$HERE/readiness.sh" append v1.0.1 "$KP-9802" c --evidence fixture --blocker "$KP-9898" --by fixture --mirror "$DA/m/HIMMEL" >/dev/null 2>&1 \
+    || fail "11235: could not seed the readiness c row"
+dn6b="$(dn_run)"
+check "11235 DN6b: an In Progress partial a live readiness c row gates prints no delivered line" "" "$(dn_line "$KP-9802" "$dn6b")"
+has "11235 DN6b: and stays a RESUME row" "$dn6b" "RESUME${TAB}$KP-9802${TAB}"
+dn11="$(DN_GIT="$WORK/not-a-repo" dn_run)"; dn11rc=$?
+check "11235 DN11: an unreadable git prints no delivered line for a partial" "" "$(dn_line "$KP-9801" "$dn11")"
+has "11235 DN11: the partial lists as a RESUME row" "$dn11" "RESUME${TAB}$KP-9801${TAB}"
+check "11235 DN11: rc 0" "0" "$dn11rc"
+DNC="$DN/c"; mkdir -p "$DNC/m/HIMMEL" "$DNC/b" "$DNC/st/workers" "$DNC/git"
+printf 'v1.0.1\tfalse\t\n' > "$DNC/m/HIMMEL.versions.tsv"
+printf '# chief\n\n## Live state\n\n' > "$DNC/b/chief.md"; printf '{"schema":1,"workers":[]}\n' > "$DNC/b/fleet.json"
+dn_git "$DNC/git" init -q -b main; dn_git "$DNC/git" commit -q --allow-empty -m init
+dn_body=""
+for dn_n in $(seq 1 21); do
+    dn_k="$KP-97$(printf '%02d' "$dn_n")"; dn_pr="78$(printf '%02d' "$dn_n")"
+    ( M="$DNC/m/HIMMEL"; mk "$dn_k" "In Progress" High '[]' '["v1.0.1"]' '[]' "capped $dn_n" "Edit scripts/lib/dn-c$dn_n.sh." )
+    dn_commit "$DNC/git" "fix(x): [$dn_k] slice one (#$dn_pr)" "" "docs/c$dn_n.md"
+    printf '{"ts":"t","event":"merge","key":"%s","pr":"%s","contract":"no","result":"noop"}\n' "$dn_k" "$dn_pr" >> "$DNC/st/status-events.jsonl"
+    printf 'Slice one.\n\nRemaining: edit docs/c%s.md\n' "$dn_n" > "$PR_BODY_DIR/$dn_pr"
+    dn_body="$dn_body- $dn_k paragraph of docs/c$dn_n.md: done
+"
+done
+dn_paths=()
+for dn_n in $(seq 1 21); do dn_paths+=("docs/c$dn_n.md"); done
+dn_commit "$DNC/git" "fix: [OTHER-1] a wide change (#7900)" "## Ticket coverage
+
+$dn_body" "${dn_paths[@]}"
+dn10="$(HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DNC/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_GIT_DIR="$DNC/git" \
+    bash "$SUT" --resume-only --top 40 --doc "$DNC/b/chief.md" --workers-from "$DNC/b/fleet.json" --workers-dir "$DNC/st/workers" 2>/dev/null)"
+check "11235 DN10: the 21 rows print 20 delivered lines" "20" "$(printf '%s\n' "$dn10" | grep -c "^# pool-done-candidate .* delivered:")"
+check "11235 DN10: the 21st lists as a RESUME row" "1" "$(printf '%s\n' "$dn10" | grep -c "^RESUME${TAB}")"
+has "11235 DN10: the sole RESUME row names the 21st key" "$dn10" "RESUME${TAB}$KP-9721${TAB}"
+check "11235 DN10: the 21st key is the one the cap skipped" "0" "$(printf '%s\n' "$dn10" | grep -c "^# pool-done-candidate $KP-9721 ")"
+check "11235 DN10: one note line says the check was capped at 20 rows" "1" "$(printf '%s\n' "$dn10" | grep -c "^# note delivered check capped at 20 rows\$")"
+check "11235: delivered_elsewhere has one definition and one call site" "2" "$(grep -c "delivered_elsewhere(" "$SUT")"
+dn_commit "$DA/git" "fix(x): [$KP-9811] the slice (#7030)" "" docs/k11.md
+dn_set "$KP-9811 slice $KP-9890 left the CLI half"
+dn_sl="$(dn_run)"
+has "11235 DN3d: a slice line also clears the cited-on-main done candidate to a RESUME row" "$dn_sl" "RESUME${TAB}$KP-9811${TAB}"
+check "11235 DN3d: and prints no done candidate for it" "0" "$(printf '%s\n' "$dn_sl" | grep -c "^# pool-done-candidate $KP-9811 ")"
+( M="$DNC/m/HIMMEL"; mk "$KP-9898" "In Progress" Low '[]' '["v1.0.1"]' '[]' "an open ticket a hold waits on" "Edit scripts/lib/dn-c98.sh." )
+printf '# chief\n\n## Live state\n\n' > "$DNC/b/chief.md"
+for dn_n in $(seq 1 20); do printf 'pool-disposition: %s hold %s\n' "$KP-97$(printf '%02d' "$dn_n")" "$KP-9898" >> "$DNC/b/chief.md"; done
+dn_held="$(HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DNC/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_GIT_DIR="$DNC/git" \
+    bash "$SUT" --resume-only --top 40 --doc "$DNC/b/chief.md" --workers-from "$DNC/b/fleet.json" --workers-dir "$DNC/st/workers" 2>/dev/null)"
+check "11235 DN10b: twenty held partials spend none of the delivered-check budget" "1" "$(printf '%s\n' "$dn_held" | grep -c "^# pool-done-candidate $KP-9721 delivered:")"
+mkdir -p "$WORK/gitshim"
+cat > "$WORK/gitshim/git" <<'GITSHIM'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GIT_SHIM_LOG"
+exec "$GIT_SHIM_REAL" "$@"
+GITSHIM
+chmod +x "$WORK/gitshim/git"
+GIT_SHIM_REAL="$(command -v git)"
+export GIT_SHIM_REAL GIT_SHIM_LOG="$WORK/gitshim.log"
+: > "$GIT_SHIM_LOG"
+dn_perf="$(PATH="$WORK/gitshim:$PATH" dn_run)"
+check "11235 perf: the cited keys are read in one git log, never one grep per To Do key" "0" "$(grep -c -e "--grep=\[$KP-9820\]" -e "--grep=\[$KP-9821\]" "$GIT_SHIM_LOG")"
+check "11235 perf: one unfiltered subject read for the whole run" "1" "$(grep -c -e ' log main --format=%s$' "$GIT_SHIM_LOG")"
+has "11235 perf: the one read still demotes a To Do ticket a merged PR names" "$dn_perf" "# pool-done-candidate $KP-9820 "
+: > "$GIT_SHIM_LOG"
+dn_perf_ro="$(PATH="$WORK/gitshim:$PATH" DN_RO=1 dn_run)"
+check "11235 perf: the shimmed --resume-only run lists its RESUME rows" "1" "$(printf '%s\n' "$dn_perf_ro" | grep -c "^RESUME${TAB}$KP-9804${TAB}")"
+check "11235 perf: --resume-only reads no unfiltered subjects" "0" "$(grep -c -e ' log main --format=%s$' "$GIT_SHIM_LOG")"
+check "11235 perf: --resume-only prints no To Do done candidate" "0" "$(printf '%s\n' "$dn_perf_ro" | grep -c "^# pool-done-candidate $KP-9820 ")"
+
+FOD="$WORK/fo12097"; mkdir -p "$FOD"
+mkrec() {
+    python3 -I - "$1" "$2" <<'PYEOF'
+import hashlib, json, sys
+out, src = sys.argv[1], sys.argv[2]
+prev, lines = '', []
+for n, r in enumerate(json.load(open(src)), 1):
+    canon = json.dumps({'plan': r['plan'], 'overlay': r.get('overlay')}, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    conf = hashlib.sha256(('%d\n%s' % (n - 1, canon)).encode()).hexdigest()[:12]
+    row = {'rev': n, 'prev': prev, 'confirm': conf, 'at': '2026-12-02T00:00:00Z', 'by': 'fixture', 'decision': 1000 + n,
+           'words': 'fixture words', 'yes': 'fixture yes', 'plan': r['plan'], 'overlay': r.get('overlay')}
+    text = json.dumps(row, separators=(',', ':'), ensure_ascii=False)
+    lines.append(text)
+    prev = hashlib.sha256(text.encode()).hexdigest()
+open(out, 'w').write('\n'.join(lines) + '\n')
+PYEOF
+}
+fo_doc() { printf '# chief\n\n## Live state\n\nworkers: none\nfill-order: %s r1\n\n## Later\n\nfill-order: /nowhere/ignored r9\n' "$2" > "$1"; }
+fo_run() { local mir="$1"; shift; NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" "$@" 2>/dev/null; }
+fo_keys() { awk -F'\t' '!/^#/ && $2 ~ /^'"${KP}"'-90[0-9][0-9]$/ { print $2 }' | paste -sd, -; }
+fo_only() { tr ',' '\n' | grep -xFf "$FOD/reckeys.txt" | paste -sd, -; }
+fo_row() { printf '%s\n' "$1" | awk -F'\t' -v k="$2" '!/^#/ && $2 == k { print $1 }'; }
+fo_before() { python3 -I -c 'import sys
+l = sys.argv[1].split(",")
+a, b = sys.argv[2:4]
+sys.exit(0 if a in l and b in l and l.index(a) < l.index(b) else 1)' "$@"; }
+fo_last() { printf '%s\n' "$1" | tail -n 1; }
+printf ''"${KP}"'-9001\n'"${KP}"'-9002\n'"${KP}"'-9006\n'"${KP}"'-9011\n'"${KP}"'-9012\n' > "$FOD/reckeys.txt"
+: > "$MERGED_TSV"; rm -f "$MERGED_FAIL" "$GH_FAIL"; : > "$PRS_TSV"
+
+newmir fo
+FO="$WORK/s-fo/HIMMEL"
+mk ${KP}-9001 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fo record a" "Edit scripts/lib/fo-a.sh only."
+mk ${KP}-9002 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fo record b" "Edit scripts/lib/fo-b.sh only."
+mk ${KP}-9003 "To Do" High '[]' '["v1.0.1"]' '[]' "fo outside high bug" "Edit scripts/lib/fo-c.sh only."
+retype "$FO/${KP}-9003.md" Bug
+mk ${KP}-9004 "To Do" Highest '[]' '["v1.0.1"]' '[]' "fo outside highest" "Edit scripts/lib/fo-d.sh only."
+mk ${KP}-9005 "To Do" Low '[]' '["v1.0.1"]' '[]' "fo outside low" "Edit scripts/lib/fo-e.sh only."
+mk ${KP}-9006 "To Do" High '[]' '["v1.0.1"]' '[]' "fo record in band 0" "Edit scripts/lib/fo-f.sh only."
+mk ${KP}-9011 "In Progress" Low '[]' '["v1.0.1"]' '[]' "fo record resume a" "Edit scripts/lib/fo-r1.sh only."
+mk ${KP}-9012 "In Progress" Low '[]' '["v1.0.1"]' '[]' "fo record resume b" "Edit scripts/lib/fo-r2.sh only."
+mk ${KP}-9013 "In Progress" High '[]' '["v1.0.1"]' '[]' "fo outside resume" "Edit scripts/lib/fo-r3.sh only."
+newmir fo2
+FO2="$WORK/s-fo2/HIMMEL"
+mk ${KP}-9003 "To Do" High '[]' '["v1.0.1"]' '[]' "fo outside high bug" "Edit scripts/lib/fo-c.sh only."
+retype "$FO2/${KP}-9003.md" Bug
+mk ${KP}-9004 "To Do" Highest '[]' '["v1.0.1"]' '[]' "fo outside highest" "Edit scripts/lib/fo-d.sh only."
+mk ${KP}-9005 "To Do" Low '[]' '["v1.0.1"]' '[]' "fo outside low" "Edit scripts/lib/fo-e.sh only."
+mk ${KP}-9013 "In Progress" High '[]' '["v1.0.1"]' '[]' "fo outside resume" "Edit scripts/lib/fo-r3.sh only."
+cat > "$FOD/rev-ab.json" <<JSON
+{"plan":{"buckets":[{"id":"a","title":"A","waves":[["${KP}-9001","${KP}-9011"],["${KP}-9006"]]},{"id":"b","title":"B","waves":[["${KP}-9002","${KP}-9012"]]}]},"overlay":null}
+JSON
+cat > "$FOD/rev-ba.json" <<JSON
+{"plan":{"buckets":[{"id":"b","title":"B","waves":[["${KP}-9002","${KP}-9012"]]},{"id":"a","title":"A","waves":[["${KP}-9001","${KP}-9011"],["${KP}-9006"]]}]},"overlay":null}
+JSON
+cat > "$FOD/rev-ov.json" <<JSON
+{"plan":{"buckets":[{"id":"a","title":"A","waves":[["${KP}-9001","${KP}-9011"],["${KP}-9006"]]}]},"overlay":{"kind":"emergency","title":"Stop the burn","opened":"2026-12-02","buckets":[{"id":"ov","title":"Overlay","waves":[["${KP}-9002","${KP}-9012"]]}]}}
+JSON
+printf '[%s]\n' "$(cat "$FOD/rev-ab.json")" > "$FOD/revs1.json"
+printf '[%s,%s]\n' "$(cat "$FOD/rev-ab.json")" "$(cat "$FOD/rev-ba.json")" > "$FOD/revs2.json"
+printf '[%s,%s]\n' "$(cat "$FOD/rev-ba.json")" "$(cat "$FOD/rev-ov.json")" > "$FOD/revs3.json"
+mkrec "$FOD/rec1.jsonl" "$FOD/revs1.json"; mkrec "$FOD/rec2.jsonl" "$FOD/revs2.json"; mkrec "$FOD/rec3.jsonl" "$FOD/revs3.json"
+fo_doc "$FOD/doc1.md" "$FOD/rec1.jsonl"; fo_doc "$FOD/doc2.md" "$FOD/rec2.jsonl"; fo_doc "$FOD/doc3.md" "$FOD/rec3.jsonl"
+fo_inv() {
+    local mir="$1" doc="$2"; shift 2
+    printf 'plain=%s\n' "$(fo_run "$mir" --top 20 --doc "$doc" --owners "$KP-999" "$@" | fo_keys | fo_only)"
+    printf 'pool=%s\n' "$(fo_run "$mir" --top 20 --doc "$doc" --owners "$KP-999" --priority-pool-only "$@" | fo_keys | fo_only)"
+    printf 'resume=%s\n' "$(fo_run "$mir" --doc "$doc" --owners "$KP-999" --resume-only "$@" | fo_keys | fo_only)"
+    printf 'poolres=%s\n' "$(fo_run "$mir" --doc "$doc" --owners "$KP-999" --priority-pool-only --resume-only "$@" | fo_keys | fo_only)"
+}
+AB_FRESH=''"${KP}"'-9001,'"${KP}"'-9006,'"${KP}"'-9002'
+inv1="$(fo_inv "$FO" "$FOD/doc1.md")"
+check "12097 fill-order-reorder: r1 plain lists the record RESUME rows then the fresh rows, each in record order" "plain=${KP}-9011,${KP}-9012,$AB_FRESH" "$(printf '%s\n' "$inv1" | grep '^plain=')"
+check "12097 fill-order-reorder: r1 pool follows the record" "pool=${KP}-9011,${KP}-9012,$AB_FRESH" "$(printf '%s\n' "$inv1" | grep '^pool=')"
+check "12097 fill-order-reorder: r1 plain --resume-only follows the record" "resume=${KP}-9011,${KP}-9012" "$(printf '%s\n' "$inv1" | grep '^resume=')"
+check "12097 fill-order-reorder: r1 pool --resume-only follows the record" "poolres=${KP}-9011,${KP}-9012" "$(printf '%s\n' "$inv1" | grep '^poolres=')"
+inv2="$(fo_inv "$FO" "$FOD/doc2.md")"
+BA_FRESH=''"${KP}"'-9002,'"${KP}"'-9001,'"${KP}"'-9006'
+check "12097 fill-order-reorder: with the buckets swapped plain follows r2" "plain=${KP}-9012,${KP}-9011,$BA_FRESH" "$(printf '%s\n' "$inv2" | grep '^plain=')"
+check "12097 fill-order-reorder: with the buckets swapped pool follows r2" "pool=${KP}-9012,${KP}-9011,$BA_FRESH" "$(printf '%s\n' "$inv2" | grep '^pool=')"
+check "12097 fill-order-reorder: with the buckets swapped plain --resume-only follows r2" "resume=${KP}-9012,${KP}-9011" "$(printf '%s\n' "$inv2" | grep '^resume=')"
+check "12097 fill-order-reorder: with the buckets swapped pool --resume-only follows r2" "poolres=${KP}-9012,${KP}-9011" "$(printf '%s\n' "$inv2" | grep '^poolres=')"
+inv3="$(fo_inv "$FO" "$FOD/doc3.md")"
+check "12097 fill-order-reorder: an overlay key lists before every plan key" "plain=${KP}-9012,${KP}-9011,${KP}-9002,${KP}-9001,${KP}-9006" "$(printf '%s\n' "$inv3" | grep '^plain=')"
+inv_flag="$(fo_inv "$FO" "$FOD/doc1.md" --fill-order "$FOD/rec2.jsonl")"
+check "12097 fill-order-reorder: --fill-order wins over the doc line" "plain=${KP}-9012,${KP}-9011,$BA_FRESH" "$(printf '%s\n' "$inv_flag" | grep '^plain=')"
+inv_nodoc="$(fo_run "$FO" --top 20 --owners "$KP-999" --fill-order "$FOD/rec2.jsonl" | fo_keys | fo_only)"
+check "12097 fill-order-reorder: --fill-order alone, with no doc, ranks" "${KP}-9012,${KP}-9011,$BA_FRESH" "$inv_nodoc"
+full1="$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" | fo_keys)"
+fo_before "$full1" ${KP}-9001 ${KP}-9003 && pass "12097 fill-order-reorder: a Medium record key ranks above a High bug" || fail "12097 fill-order-reorder: a Medium record key ranks above a High bug (got $full1)"
+fo_before "$full1" ${KP}-9001 ${KP}-9004 && pass "12097 fill-order-reorder: a Medium record key ranks above a Highest outside key" || fail "12097 fill-order-reorder: a Medium record key ranks above a Highest outside key (got $full1)"
+
+fo_outside() { fo_run "$1" "${@:2}" | awk -F'\t' '!/^#/ && $2 ~ /^'"${KP}"'-90[0-9][0-9]$/ { print $2 }' | grep -vxFf "$FOD/reckeys.txt" | paste -sd, -; }
+for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
+    # shellcheck disable=SC2086  # the words of $inv are separate arguments by design
+    check "12097 fill-order-outside-unchanged: outside keys keep their order with the record on ($inv)" "$(fo_outside "$FO2" $inv)" "$(fo_outside "$FO" --doc "$FOD/doc1.md" $inv)"
+done
+base_in="$(fo_run "$FO" --top 20 --owners "$KP-999" | fo_keys | fo_only)"
+[ "$base_in" != "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" | fo_keys | fo_only)" ] && pass "12097 fill-order-outside-unchanged: the record keys lead (the red half)" || fail "12097 fill-order-outside-unchanged: the record keys lead (the red half)"
+
+rp=""; [ ! -f "$HERE/priority.sh" ] || rp="$(env -u HIMMEL_FILL_ORDER USER_SLUG=tester bash "$HERE/priority.sh" path 2>/dev/null)"
+if [ -n "$rp" ]; then mkdir -p "$(dirname "$rp")"; cp "$FOD/rec2.jsonl" "$rp"; fi
+for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
+    # shellcheck disable=SC2086
+    check "12097 fill-order-absent: a valid record at the resolved path and HIMMEL_FILL_ORDER, with no line or flag, changes nothing ($inv)" "$(fo_run "$FO" $inv)" "$(HIMMEL_FILL_ORDER="$FOD/rec2.jsonl" fo_run "$FO" $inv)"
+done
+fo_run "$FO" --top 20 --owners "$KP-999" > "$FOD/golden-plain.txt"
+check "12097 fill-order-absent: the plain output with no line has no fill-order header" "0" "$(grep -c 'fill-order' "$FOD/golden-plain.txt")"
+fo_doc "$FOD/doc-missing.md" "$FOD/no-such-record.jsonl"
+miss="$(fo_run "$FO" --top 20 --doc "$FOD/doc-missing.md" --owners "$KP-999")"
+check "12097 fill-order-absent: a path with no file ranks nothing" "$(fo_run "$FO" --top 20 --owners "$KP-999" | fo_keys)" "$(printf '%s\n' "$miss" | fo_keys)"
+check "12097 fill-order-absent: the header says absent" "# fill-order absent $FOD/no-such-record.jsonl" "$(fo_last "$miss")"
+
+check "12097 fill-order-header-place: plain" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999")")"
+check "12097 fill-order-header-place: pool" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" --priority-pool-only)")"
+check "12097 fill-order-header-place: plain --resume-only" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --doc "$FOD/doc1.md" --owners "$KP-999" --resume-only)")"
+check "12097 fill-order-header-place: pool --resume-only" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --doc "$FOD/doc1.md" --owners "$KP-999" --priority-pool-only --resume-only)")"
+check "12097 fill-order-header-place: with --dispositions the header still ends the listing" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" --dispositions)")"
+check "12097 fill-order-header-place: the overlay kind is named" "# fill-order r2 $FOD/rec3.jsonl overlay=emergency" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc3.md" --owners "$KP-999")")"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --doc "$FOD/doc1.md"
+has "12097 fill-order-header-place control: the stale pass keeps its # stale-gh rows= line at line 2" "$(q7line 2)" "# stale-gh rows="
+lacks "12097 fill-order-header-place control: a stale pass prints no header" "$Q6_OUT" "# fill-order"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_STALE_BUDGET=0 -- --priority-pool-only --doc "$FOD/doc1.md"
+has "12097 fill-order-header-place control: a stall output is the stall line" "$Q6_OUT" "# gh-stall"
+lacks "12097 fill-order-header-place control: a stall output prints no header" "$Q6_OUT" "# fill-order"
+q7run gql-out Q_RESET=1 NEXT_DISPATCH_STALE_BUDGET=0 -- --priority-pool-only --doc "$FOD/doc1.md"
+lacks "12097 fill-order-header-place control: a pause output prints no header" "$Q6_OUT" "# fill-order"
+
+newmir fb
+FB="$WORK/s-fb/HIMMEL"
+for n in 9031 9032 9033 9034; do mk "HIMMEL-$n" "In Progress" Low '[]' '["v1.0.1"]' '[]' "fb record resume $n" "Edit scripts/lib/fb-$n.sh only."; done
+mk ${KP}-9035 "To Do" Low '[]' '["v1.0.1"]' '[]' "fb record fresh" "Edit scripts/lib/fb-35.sh only."
+mk ${KP}-9036 "To Do" Highest '[]' '["v1.0.1"]' '[]' "fb outside fresh" "Edit scripts/lib/fb-36.sh only."
+mk ${KP}-9037 "In Progress" High '[]' '["v1.0.1"]' '[]' "fb outside resume" "Edit scripts/lib/fb-37.sh only."
+cat > "$FOD/revs-fb.json" <<JSON
+[{"plan":{"buckets":[{"id":"x","title":"X","waves":[["${KP}-9031","${KP}-9032","${KP}-9033","${KP}-9034","${KP}-9035"]]}]},"overlay":null}]
+JSON
+mkrec "$FOD/rec-fb.jsonl" "$FOD/revs-fb.json"; fo_doc "$FOD/doc-fb.md" "$FOD/rec-fb.jsonl"
+fb="$(fo_run "$FB" --top 4 --doc "$FOD/doc-fb.md" --owners "$KP-999" --priority-pool-only | fo_keys)"
+check "12097 fill-order-pool-budget: half_up(top) record RESUME rows, the record fresh row, then the skipped RESUME row" "${KP}-9031,${KP}-9032,${KP}-9035,${KP}-9033" "$fb"
+
+newmir fp
+FP="$WORK/s-fp/HIMMEL"
+mk ${KP}-9101 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked resume" "Edit scripts/lib/fp-1.sh only."
+mk ${KP}-9102 "IN CI" Medium '[]' '["v1.0.1"]' '[]' "fp parked in ci" "Edit scripts/lib/fp-2.sh only."
+mk ${KP}-9103 "IN CI" Medium '[]' '["v1.0.1"]' '[]' "fp parked merged in ci" "Edit scripts/lib/fp-3.sh only."
+mk ${KP}-9104 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked design" "Edit scripts/lib/fp-4.sh only."
+mk ${KP}-9105 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked no scope" "Do something nice."
+mk ${KP}-9106 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked stackable" "$APP"
+mk ${KP}-9107 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked series sub-task" "Edit docs/handover/fp-7.md."
+mk ${KP}-9108 "To Do" High '[]' '["v1.0.1"]' '[]' "fp series sub-task two" "Edit docs/handover/fp-8.md."
+mk ${KP}-9109 "To Do" High '[]' '["v1.0.1"]' '[]' "fp series sub-task three" "Edit docs/handover/fp-9.md."
+for n in 9107 9108 9109; do retype "$FP/HIMMEL-$n.md" "Sub-task"; reparent "$FP/HIMMEL-$n.md" ${KP}-9190; done
+mk ${KP}-9110 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked plain to do" "Edit scripts/lib/fp-10.sh only."
+mk ${KP}-9111 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked, owned by a worker" "Edit scripts/lib/fp-11.sh only."
+mk ${KP}-9112 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked, owned by a PR" "Edit scripts/lib/fp-12.sh only."
+mk ${KP}-9113 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked to do, owned by a PR" "Edit scripts/lib/fp-13.sh only."
+mk ${KP}-9120 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp outside to do" "Edit scripts/lib/fp-20.sh only."
+mk ${KP}-9199 "To Do" Low '[]' '["v1.0.1"]' '[]' "fp the ticket the hold waits on" "Edit scripts/lib/fp-99.sh only."
+printf 'CORE '"${KP}"'-9104 label core\n' > "$CG/core/${KP}-9104"; printf 'NO-SPEC '"${KP}"'-9104\n' > "$CG/spec/${KP}-9104"
+cat > "$FOD/revs-fp.json" <<JSON
+[{"plan":{"buckets":[{"id":"base","title":"Base","waves":[["${KP}-9199"]]},{"id":"held","title":"Held","hold":["bucket:base"],"waves":[["${KP}-9101","${KP}-9102","${KP}-9103","${KP}-9104","${KP}-9105","${KP}-9106","${KP}-9107","${KP}-9110","${KP}-9111","${KP}-9112","${KP}-9113"]]}]},"overlay":null}]
+JSON
+mkrec "$FOD/rec-fp.jsonl" "$FOD/revs-fp.json"; fo_doc "$FOD/doc-fp.md" "$FOD/rec-fp.jsonl"
+printf '4901\tfix(x): ['"${KP}"'-9112] wip\tfix/'"${kp}"'-9112-x\n4903\tfix(x): ['"${KP}"'-9113] wip\tfix/'"${kp}"'-9113-x\n' > "$PRS_TSV"
+printf '4902\tfix(x): ['"${KP}"'-9103] merged\tfix/'"${kp}"'-9103-m\n' > "$MERGED_TSV"
+WHY1='held by fill-order r1: bucket held (waits on bucket:base)'
+fp="$(runcg "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --dispositions)"
+for n in 9101 9102 9103 9104 9105 9106 9107 9110; do
+    check "12097 fill-order-parked: parked HIMMEL-$n is listed in no row" "" "$(fo_row "$fp" "HIMMEL-$n")"
+done
+has "12097 fill-order-parked: an unowned In Progress key is # pool-gated" "$fp" "# pool-gated ${KP}-9101 $WHY1"
+has "12097 fill-order-parked: an unowned IN CI key is # pool-gated" "$fp" "# pool-gated ${KP}-9102 $WHY1"
+has "12097 fill-order-parked: an unowned merged IN CI key is # pool-gated" "$fp" "# pool-gated ${KP}-9103 $WHY1"
+lacks "12097 fill-order-parked: the merged IN CI key is not MERGED-NOT-CLOSED" "$fp" "MERGED-NOT-CLOSED${TAB}${KP}-9103"
+lacks "12097 fill-order-parked: a parked design key prints no DESIGN row" "$fp" "DESIGN${TAB}${KP}-9104"
+lacks "12097 fill-order-parked: a parked no-scope key asks no NEEDS-CHIEF-NOTE question" "$fp" "NEEDS-CHIEF-NOTE ${KP}-9105"
+for n in 9104 9105 9110; do
+    has "12097 fill-order-parked: dropped To Do HIMMEL-$n carries the parked reason" "$fp" "# disposition HIMMEL-$n $WHY1"
+done
+for n in 9101 9102 9103; do
+    has "12097 fill-order-parked: gated HIMMEL-$n carries the same reason in --dispositions" "$fp" "# disposition HIMMEL-$n $WHY1"
+done
+lacks "12097 fill-order-parked control: a key a live worker owns is not gated" "$fp" "# pool-gated ${KP}-9111"
+lacks "12097 fill-order-parked control: a key an open PR owns is not gated" "$fp" "# pool-gated ${KP}-9112"
+lacks "12097 fill-order-parked control: an owned key keeps its owner as the disposition" "$fp" "# disposition ${KP}-9111 held by fill-order"
+lacks "12097 fill-order-parked control: a PR-owned key keeps its owner as the disposition" "$fp" "# disposition ${KP}-9112 held by fill-order"
+fp_k3=${KP}-9113
+lacks "12097 fill-order-parked control: a parked To Do key an open PR owns keeps its owner as the disposition" "$fp" "# disposition $fp_k3 held by fill-order"
+has "12097 fill-order-parked control: the outside To Do key is listed" "$fp" "LOCAL${TAB}${KP}-9120${TAB}"
+fp_ro="$(fo_run "$FP" --doc "$FOD/doc-fp.md" --owners "$KP-9111" --resume-only)"
+has "12097 fill-order-parked: plain --resume-only gates the unowned In Progress key too" "$fp_ro" "# pool-gated ${KP}-9101 $WHY1"
+fp_k1=${KP}-9101; fp_k2=${KP}-9110
+check "12097 fill-order-parked: plain --resume-only lists no parked RESUME row" "" "$(fo_row "$fp_ro" "$fp_k1")"
+fp_pool="$(fo_run "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --priority-pool-only)"
+has "12097 fill-order-parked: the pool gates the unowned IN CI key" "$fp_pool" "# pool-gated ${KP}-9102 $WHY1"
+fp_why="$(fo_run "$FP" --why-ticket "$fp_k2" --doc "$FOD/doc-fp.md" --no-classify)"
+has "12097 fill-order-parked: --why-ticket names the gate" "$fp_why" "GATE ${KP}-9110 fill-order-parked: $WHY1"
+fp_unk="$(NEXT_DISPATCH_MIRROR="$FP" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" --top 20 --doc "$FOD/doc-fp.md" --resume-only --workers-from "$WORK/no-such-fleet.json" 2>/dev/null)"
+lacks "12097 fill-order-parked: with the owners unknown nothing is gated" "$fp_unk" "# pool-gated"
+mkdoc "$WORK/${KP}-790-N5-series.md" 2 ""; mkfleet "$WORK/fleet-s.json" "N5:$WORK/${KP}-790-N5-series.md"
+fp_s="$(runs "$FP" 1 --top 20 --doc "$FOD/doc-fp.md" --workers-from "$WORK/fleet-s.json")"
+lacks "12097 fill-order-parked: a parked stackable key is offered no STACKABLE row" "$fp_s" "STACKABLE ${KP}-9106"
+has "12097 fill-order-parked: a parked series sub-task leaves its family row" "$fp_s" "SERIES FAMILY docs/handover ${KP}-9108,${KP}-9109"
+lacks "12097 fill-order-parked: the family row names no parked sub-task" "$fp_s" "${KP}-9107"
+fp_s0="$(runs "$FP" 1 --top 20 --workers-from "$WORK/fleet-s.json")"
+has "12097 fill-order-parked control: with no record the stackable key is offered" "$fp_s0" "STACKABLE ${KP}-9106"
+has "12097 fill-order-parked control: with no record the family row has all three sub-tasks" "$fp_s0" "SERIES FAMILY docs/handover ${KP}-9107,${KP}-9108,${KP}-9109"
+mk ${KP}-9199 "Done" Low '[]' '["v1.0.1"]' '[]' "fp the ticket the hold waits on" "Edit scripts/lib/fp-99.sh only."
+fp_w="$(runcg "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --dispositions)"
+lacks "12097 fill-order-parked control: once the wake fires nothing is held by fill-order" "$fp_w" "held by fill-order r"
+has "12097 fill-order-parked control: once the wake fires the To Do key lists" "$fp_w" "LOCAL${TAB}${KP}-9110${TAB}"
+has "12097 fill-order-parked control: once the wake fires the In Progress key is a RESUME row" "$fp_w" "RESUME${TAB}${KP}-9101${TAB}"
+: > "$MERGED_TSV"; : > "$PRS_TSV"
+
+cat > "$FOD/revs-op.json" <<JSON
+[{"plan":{"buckets":[{"id":"held","title":"Held","hold":"operator","waves":[["${KP}-9110"]]}]},"overlay":null}]
+JSON
+mkrec "$FOD/rec-op.jsonl" "$FOD/revs-op.json"; fo_doc "$FOD/doc-op.md" "$FOD/rec-op.jsonl"
+has "12097 fill-order-parked: an operator hold names the operator as the wake" "$(fo_run "$FP" --top 20 --doc "$FOD/doc-op.md" --owners "$KP-999" --dispositions)" "# disposition ${KP}-9110 held by fill-order r1: bucket held (waits on operator)"
+
+cp "$FOD/rec2.jsonl" "$FOD/rec-bad.jsonl"; printf '{not json\n' >> "$FOD/rec-bad.jsonl"
+fo_doc "$FOD/doc-bad.md" "$FOD/rec-bad.jsonl"
+bad="$(fo_run "$FO" --top 20 --doc "$FOD/doc-bad.md" --owners "$KP-999")"
+check "12097 fill-order-header: a stale record still ranks by the newest valid revision" "${KP}-9012,${KP}-9011,$BA_FRESH" "$(printf '%s\n' "$bad" | fo_keys | fo_only)"
+has "12097 fill-order-header: the header names the stale state and the revision in force" "$(fo_last "$bad")" "# fill-order stale r2 $FOD/rec-bad.jsonl overlay=none"
+: > "$FOD/rec-empty.jsonl"; fo_doc "$FOD/doc-empty.md" "$FOD/rec-empty.jsonl"
+has "12097 fill-order-header: a file with no valid line is unreadable" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc-empty.md" --owners "$KP-999")")" "# fill-order unreadable $FOD/rec-empty.jsonl"
+
+QF="$WORK/queue-lines"
+kp_materialize "$HERE/fixtures/queue-lines" "$QF" "$KP"
+QM="$QF/mirror/$KP"
+QDOC="$QF/chief-doc.md"
+QOWN="$KP-103 $KP-107"
+QPRS="$WORK/q-prs.tsv" QMERGED="$WORK/q-merged.tsv"
+printf '5105\tfeat(x): ['"${KP}"'-105] q\tfeat/'"${kp}"'-105-q\n' > "$QPRS"
+: > "$QMERGED"
+qrun() {
+    local qm="$1"; shift
+    env -u WORKERS_FROM NEXT_DISPATCH_MIRROR="$qm" NEXT_DISPATCH_GH_CMD="$WORK/gh" PRS_TSV="$QPRS" MERGED_TSV="$QMERGED" bash "$SUT" --no-classify "$@" 2>/dev/null
+}
+qlines() { printf '%s\n' "$1" | grep -E "^# queue(-head)?${TAB}"; }
+qkeys() { printf '%s\n' "$1" | grep "^# queue${TAB}" | cut -f3 | paste -sd, -; }
+qfield() {
+    printf '%s\n' "$1" | grep "^# queue${TAB}" | awk -F '\t' -v k="$2" -v f="$3" '$3 == k { print $f }'
+}
+Q_ORDER="${KP}-103,${KP}-104,${KP}-105,${KP}-101,${KP}-102,${KP}-106,${KP}-108,${KP}-107,${KP}-109,${KP}-110"
+q1="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q1: the head names the version, N, the doc, the priority-line hash and known owners" "$(head -n 1 "$QF/expected.txt")" "$(qlines "$q1" | head -n 1)"
+check "11191 Q1: the ten open v9 tickets run in ranked() order" "$Q_ORDER" "$(qkeys "$q1")"
+check "11191 Q1: the numbers run 1..10" "1,2,3,4,5,6,7,8,9,10" "$(printf '%s\n' "$q1" | grep "^# queue${TAB}" | cut -f2 | paste -sd, -)"
+check "11191 Q1: the Epic, the Sub-task, the Done and the later-version ticket carry no number" "" "$(qlines "$q1" | grep -E "${TAB}$KP-11[1-4]${TAB}")"
+check "11191 Q8: the queue lines equal expected.txt byte for byte" "$(cat "$QF/expected.txt")" "$(qlines "$q1")"
+check "11191 Q2: a null priority reads no priority" "no priority" "$(qfield "$q1" "$KP-109" 4)"
+check "11191 Q2: a missing priority line reads no priority" "no priority" "$(qfield "$q1" "$KP-110" 4)"
+q2_low="$(qfield "$q1" "$KP-107" 2)"; q2_nul="$(qfield "$q1" "$KP-109" 2)"; q2_non="$(qfield "$q1" "$KP-110" 2)"
+[ "${q2_nul:-0}" -gt "${q2_low:-99}" ] && [ "${q2_non:-0}" -gt "${q2_low:-99}" ] && pass "11191 Q2: no priority ranks after Lowest" || fail "11191 Q2: no priority ranks after Lowest (lowest=$q2_low null=$q2_nul none=$q2_non)"
+q3="$(qrun "$QM" --dispositions --queue --doc "$QDOC")"
+has "11191 Q3: no worker source makes the head say owners=unknown" "$(qlines "$q3" | head -n 1)" "${TAB}owners=unknown"
+check "11191 Q3: with no worker source an unheld ticket reads owner-unknown" "owner-unknown" "$(qfield "$q3" "$KP-104" 5)"
+check "11191 Q3: a ticket held by an open PR still reads in-flight" "in-flight" "$(qfield "$q3" "$KP-105" 5)"
+check "11191 Q3: an --owners key reads in-flight" "in-flight" "$(qfield "$q1" "$KP-107" 5)"
+check "11191 Q3: an unheld ticket with a named fleet reads incoming" "incoming" "$(qfield "$q1" "$KP-104" 5)"
+q3e="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "")"
+has "11191 Q3: an empty --owners is a named empty fleet" "$(qlines "$q3e" | head -n 1)" "${TAB}owners=known"
+q3p="$(qrun "$QM" --priority-pool-only --top 50 --queue --doc "$QDOC" --owners "")"
+has "11191 Q3: an empty --owners is a named empty fleet on the pool listing too" "$(qlines "$q3p" | head -n 1)" "${TAB}owners=known"
+q3n="$(qrun "$QM" --priority-pool-only --top 50 --queue --doc "$QDOC")"
+has "11191 Q3: the pool listing with no worker source stays owners=unknown" "$(qlines "$q3n" | head -n 1)" "${TAB}owners=unknown"
+q3w="$(WORKERS_FROM="$WORK/fleet.json" NEXT_DISPATCH_MIRROR="$QM" NEXT_DISPATCH_GH_CMD="$WORK/gh" PRS_TSV="$QPRS" MERGED_TSV="$QMERGED" bash "$SUT" --no-classify --dispositions --queue --doc "$QDOC" 2>/dev/null)"
+has "11191 Q3: the WORKERS_FROM environment names a worker source" "$(qlines "$q3w" | head -n 1)" "${TAB}owners=known"
+: > "$GH_FAIL"
+q3f="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "$QOWN")"
+rm -f "$GH_FAIL"
+has "11191 Q3: a failed open-PR list makes the head say owners=unknown" "$(qlines "$q3f" | head -n 1)" "${TAB}owners=unknown"
+QM4="$WORK/q4-mirror/$KP"; mkdir -p "$QM4"; cp "$QM"/*.md "$QM4/"; cp "$QF/mirror/$KP.versions.tsv" "$WORK/q4-mirror/"
+sed 's/^statusCategory: .*/statusCategory: "Done"/; s/^status: .*/status: "Done"/' "$QM/${KP}-104.md" > "$QM4/${KP}-104.md"
+q4="$(qrun "$QM4" --dispositions --queue --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q4: closing a ticket moves every later one up by one" "1:${KP}-103,2:${KP}-105,3:${KP}-101,4:${KP}-102,5:${KP}-106,6:${KP}-108,7:${KP}-107,8:${KP}-109,9:${KP}-110" "$(printf '%s\n' "$q4" | grep "^# queue${TAB}" | awk -F '\t' '{ print $2 ":" $3 }' | paste -sd, -)"
+q4o="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "$QOWN $KP-104")"
+check "11191 Q4: dispatching a ticket renumbers nothing" "$(printf '%s\n' "$q1" | grep "^# queue${TAB}" | cut -f2-3)" "$(printf '%s\n' "$q4o" | grep "^# queue${TAB}" | cut -f2-3)"
+q5="$(qrun "$QM" --dispositions --queue --owners "$QOWN")"
+has "11191 Q5: with no --doc the head says doc=none pline=none" "$(qlines "$q5" | head -n 1)" "${TAB}doc=none${TAB}pline=none${TAB}"
+check "11191 Q5: with no --doc the priority-line ticket takes its tier-4 place" "${KP}-103,${KP}-104,${KP}-105,${KP}-102,${KP}-101,${KP}-106,${KP}-108,${KP}-107,${KP}-109,${KP}-110" "$(qkeys "$q5")"
+q6="$(qrun "$QM" --dispositions --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q6: a run without --queue prints no queue line" "" "$(qlines "$q6")"
+check "11191 Q6: removing the queue lines leaves the run without --queue" "$(printf '%s\n' "$q6" | grep -v '^# source mirror_age_min=')" "$(printf '%s\n' "$q1" | grep -vE "^# queue(-head)?${TAB}|^# source mirror_age_min=")"
+bash "$SUT" --queue --resume-only >/dev/null 2>&1; rc=$?
+check "11191 Q7: --queue with --resume-only is a usage error" 2 "$rc"
+bash "$SUT" --why-ticket ${KP}-101 --queue >/dev/null 2>&1; rc=$?
+check "11191 Q7: --queue with --why-ticket is a usage error" 2 "$rc"
+q9="$(qrun "$QM" --queue --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q9: --queue on the plain listing prints the same queue lines" "$(cat "$QF/expected.txt")" "$(qlines "$q9")"
+q10_args=()
+read -r -a q10_words < "$QF/tick-args.txt"
+for a in "${q10_words[@]}"; do
+    case "$a" in '<doc>') q10_args+=("$QDOC") ;; '<keys>') q10_args+=("$QOWN") ;; *) q10_args+=("$a") ;; esac
+done
+q10t="$(qrun "$QM" "${q10_args[@]}")"
+q10f_args=()
+read -r -a q10f_words < "$QF/focus-args.txt"
+for a in "${q10f_words[@]}"; do
+    case "$a" in '<doc>') q10f_args+=("$QDOC") ;; '<mirror>') q10f_args+=("$QM") ;; *) q10f_args+=("$a") ;; esac
+done
+q10f="$(qrun "$QM" "${q10f_args[@]}")"
+check "11191 Q10: the tick's and focus-refresh's reads name the same version, doc and pline" "$(qlines "$q10t" | head -n 1 | cut -f2,4,5)" "$(qlines "$q10f" | head -n 1 | cut -f2,4,5)"
+check "11191 Q10: the tick's and focus-refresh's reads print the same (n, key, priority)" "$(printf '%s\n' "$q10t" | grep "^# queue${TAB}" | cut -f2-4)" "$(printf '%s\n' "$q10f" | grep "^# queue${TAB}" | cut -f2-4)"
+check "11191 Q10: the tick's read covers all ten numbered tickets" "$Q_ORDER" "$(qkeys "$q10t")"
 
 real_hits="$(grep -rlF "$WORK" "$REAL_HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)"
 [ "${real_hits:-0}" = 0 ] && pass "no row of this run reached the real ~/.himmel/state/holds" || fail "$real_hits file(s) of the real ~/.himmel/state/holds name this run's temp path"

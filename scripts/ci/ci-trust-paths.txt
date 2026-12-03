@@ -12,6 +12,15 @@
 
 ^scripts/guardrails/(phi-egress-lib\.sh|phi-list-paths\.cjs|phi_list_paths\.py|phi-dir-cases\.tsv|testlib-phi-dirs\.sh|test-phi-list-paths\.sh)$
 ^marketplace/plugins/himmel-ops/hooks/phi-egress-lib\.sh$
+^scripts/guardrails/egress-matrix\.json$
+^scripts/guardrails/egress-matrix-eval\.mjs$
+^scripts/guardrails/lib\.sh$
+^scripts/api-lane/
+^scripts/lanes/lanes\.json$
+^scripts/lanes/routing-table\.json$
+^scripts/lanes/route\.mjs$
+^scripts/cr/set-impl-family\.sh$
+^scripts/t3/impl-family-sweep\.sh$
 
 # CI definitions and every script CI runs outside a suite (H2).
 ^\.github/
@@ -88,6 +97,8 @@
 # Verdict, GO and worker-launch authority in the kit.
 ^scripts/handover/(console|chief)-kit/(verdict-go|write-verdict|delta-class|ready-check|ready-go|judge-ladder|himmel-gate|grant-round|leg-pretrust|worker-pretrust|headed-arm-leg|headed-arm-worker|close-wrapped-leg|close-wrapped-worker|wrap-merged|bucket-gitleaks|leg-doc-lock|worker-doc-lock|leg-jira-status|worker-jira-status|run-suite|launch-cloud|succession-tracker|compacted-check|consult-relay|brief-lint|salus_marked|minerva_siblings|mirror_heal|ack-denial|denial-ack-lib|cr-disposition)\.
 ^scripts/handover/chief-kit/session-pid\.sh$
+# The headed worker terminal input sink.
+^scripts/handover/bus-idle-waker\.sh$
 # The review gate's verdict writers and deciders.
 ^scripts/cr/(write-verdicts|ledger-append|d1-verdict|triviality-gate|known-findings|residue-scan|orphan-check|review-round|base-resolver|install-cr-gate|cr-pending-audit|cr-reset|pr-check-|emit-gate-fail|failure-classify|lane-classify|handover-bridge|claude-floor|critics\.json|file-deferred-issues|live-gate-e2e)
 # The critic behaviour set and the reviewer eval that measures it: every path
@@ -135,5 +146,8 @@
 ^marketplace/plugins/[^/]+/hooks/hooks\.json$
 ^scripts/handover/chief-kit/(test-)?close-facts\.sh$
 ^scripts/handover/chief-kit/(test-)?close-sweep\.sh$
+# The one authoritative supported-model list and its cross-registry gate.
+^scripts/models/supported-models\.json$
+^scripts/models/test-supported-models\.sh$
 # The one writer of the record of each worker's current RETASK token: the relay quotes what it derives.
 ^scripts/handover/chief-kit/(test-)?worker-token\.sh$

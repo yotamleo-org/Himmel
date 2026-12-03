@@ -6,7 +6,7 @@ import { test, expect, chromium, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
-const KP = "HIMMEL";
+const KP = "ACME";
 const KS = "SALUS";
 const PFX_H = "HIMMEL";
 

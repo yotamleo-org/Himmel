@@ -259,4 +259,51 @@ printf '{"schema":1,"carried_from":"%s","carried_at":"2026-11-25T04:26:00Z","wor
 bash "$AZ" --doc "$NSUCC" --root "$ROOT" --acquire --lock-only >/dev/null 2>&1
 check "a pending row the successor already lists stops being pending" "0" "$(jq -r '.workers | length' "${NPRED%.md}.fleet.moved.json.pending" 2>/dev/null)"
 
+az_norm() {
+    sed -E -e "s#$WORK#<WORK>#g" -e 's/age=[0-9]+s/age=<N>s/g' -e 's/host=[^ ]+/host=<H>/g' \
+        | awk '/^== / { sec = $2 } sec == "HEAD" && /^[0-9a-f]{40}$/ { print "<SHA>"; next } sec == "HEAD" && !/^==/ { next } sec == "LOAD" && !/^==/ { print "<LOAD>"; next } { print }'
+}
+GROOT="$WORK/goldenroot"; mkdir -p "$GROOT"; GDOC="$GROOT/DEMO-next-2026-10-08A-chief.md"; echo "# chief" > "$GDOC"
+gplain="$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --prefix NOSUCHPREFIX 2>&1 | az_norm)"
+GOLDEN="$HERE/fixtures/action-zero/plain.golden"
+if [ -n "${AZ_WRITE_GOLDEN:-}" ]; then mkdir -p "$(dirname "$GOLDEN")"; printf '%s\n' "$gplain" > "$GOLDEN"; fi
+check "plain output (no --summary) is byte for byte the golden captured before --summary existed" "$(printf '%s\n' "$gplain" | cmp -s - "$GOLDEN" && echo same || echo differs)" "same"
+
+SUMROOT="$WORK/sumroot"; mkdir -p "$SUMROOT/.locks/queue/stale.lock"; touch -t 202001010000 "$SUMROOT/.locks/queue/stale.lock"
+SDOC="$SUMROOT/DEMOAZ-nextleg-2026-11-30B-chief.md"; echo "# chief" > "$SDOC"
+printf '{"schema":1,"workers":[{"doc":"%s/DEMOAZ-N1-worker-2026-10-21.md","label":"N1","lane":"native"},{"doc":"%s/DEMOAZ-N9-gone-2026-10-21.md","label":"N9","lane":"native"}]}\n' "$SUMROOT" "$SUMROOT" > "${SDOC%.md}.fleet.json"
+if [ "$(uname -s)" = Linux ]; then
+exec -a "claude --settings /s.json -n DEMOAZ-N1-worker-2026-10-21 --model x" sleep 30 &
+p1=$!
+exec -a "claude --settings /s.json -n DEMOAZ-N2-other-2026-10-21 --model x" sleep 30 &
+p2=$!
+sum_plain="$(bash "$AZ" --doc "$SDOC" --root "$SUMROOT" --prefix DEMOAZ 2>&1 | az_norm)"
+sum_out="$(bash "$AZ" --doc "$SDOC" --root "$SUMROOT" --prefix DEMOAZ --summary "$WORK/sum.txt" 2>&1)"
+kill "$p1" "$p2" 2>/dev/null; wait "$p1" "$p2" 2>/dev/null
+sum_plain="$(printf '%s\n' "$sum_plain" | sed -E 's/^[0-9]+ claude /<PID> claude /')"
+check "--summary: the file is byte for byte what a plain run prints, on the same fixtures" "$(az_norm < "$WORK/sum.txt" | sed -E 's/^[0-9]+ claude /<PID> claude /' | cmp -s - <(printf '%s\n' "$sum_plain") && echo same || echo differs)" "same"
+check "--summary: stdout names the flagged lock" "1" "$(printf '%s\n' "$sum_out" | grep -c '^locks: 3 not ok | 1 held at the root | CORRUPT stale')"
+check "--summary: stdout names the manifest row with no lock" "1" "$(printf '%s\n' "$sum_out" | grep -c 'manifest rows with no lock: DEMOAZ-N1-worker-2026-10-21')"
+check "--summary: stdout names the process with no manifest row" "1" "$(printf '%s\n' "$sum_out" | grep -c '^procs: 2 not ok | 2 sessions match DEMOAZ- | no manifest row: DEMOAZ-N2-other-2026-10-21')"
+check "--summary: stdout names the manifest row with no process" "1" "$(printf '%s\n' "$sum_out" | grep -c 'manifest row with no process: DEMOAZ-N9-gone-2026-10-21')"
+check "--summary: stdout has the head, bank, c29, load and lock lines" "5" "$(printf '%s\n' "$sum_out" | grep -cE '^(head: [0-9a-f]{40} |bank: bank ok 12%|c29: not ok|load: |lock: free)')"
+check "--summary: stdout holds no raw sweep row" "0" "$(printf '%s\n' "$sum_out" | grep -c '^slug=')"
+fi
+sum_ok="$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --prefix NOSUCHPREFIX --summary "$WORK/sum-ok.txt" 2>&1)"
+check "--summary: a clean run reads ok on locks and procs" "2" "$(printf '%s\n' "$sum_ok" | grep -cE '^(locks: ok \| 0 held at the root|procs: ok \| 0 sessions match NOSUCHPREFIX- \| manifest: none)$')"
+sum_acq="$(bash "$AZ" --doc "$TDOC" --root "$SUMROOT" --acquire --lock-only --summary "$WORK/sum-acq.txt" 2>&1)"
+check "--summary: the release token is still printed on stdout" "1" "$(printf '%s\n' "$sum_acq" | grep -c '^release-token: ')"
+check "--summary: --lock-only prints the lock line and no other section" "1/0" "$(printf '%s\n' "$sum_acq" | grep -cE '^lock: ')/$(printf '%s\n' "$sum_acq" | grep -cE '^(locks|head|bank|procs|load): ')"
+: > "$WORK/sum-mode.txt"; chmod 644 "$WORK/sum-mode.txt"
+(umask 022; bash "$AZ" --doc "$TDOC" --root "$SUMROOT" --acquire --lock-only --summary "$WORK/sum-mode.txt" >/dev/null 2>&1)
+check "--summary: the summary file is private (mode 600) even when it existed at mode 644, under a 022 umask" "1" "$(find "$WORK/sum-mode.txt" -perm 600 2>/dev/null | grep -c .)"
+check "--summary: an unwritable file prints the whole run and warns" "1/1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^== LOCKS')/$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^warning: could not write ')"
+printf '{"workers":42}' > "${GDOC%.md}.fleet.json"
+check "--summary: a manifest that cannot be read is not an empty roster" "1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/sum-bad.txt" 2>&1 | grep -c 'manifest unreadable')"
+printf 'null' > "${GDOC%.md}.fleet.json"
+check "--summary: a manifest that is not an object is not an empty roster" "1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/sum-null.txt" 2>&1 | grep -c 'manifest unreadable')"
+printf 'not json' > "${GDOC%.md}.fleet.json"
+check "--summary: a manifest that does not parse is not an empty roster" "1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/sum-bad.txt" 2>&1 | grep -c 'manifest unreadable')"
+rm -f "${GDOC%.md}.fleet.json"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # scripts/judge-dir.sh <PR> [suffix] - create a judge scratch dir
-# /tmp/claude-<uid>/j<PR>[a-z] and write its holder file, so tmp-reap.sh can tell a
+# <disk temp root>/claude-<uid>/j<PR>[a-z] (scripts/lib/himmel-tmp.sh) and write its holder file, so tmp-reap.sh can tell a
 # live judge from a dead one. Prints the dir on stdout; on ANY failure prints
 # nothing on stdout, a reason on stderr, and exits non-zero.
 #   .holder = "<pid> <starttime>": pid = the nearest ancestor with a
 #   ~/.claude/sessions/<pid>.json (the judge's claude process; none found: "-", unknown),
 #   starttime = /proc/<pid>/stat field 22, or "-" when /proc is
 #   unreadable (macOS): tmp-reap reads that as unknown, never as dead.
-# Overrides (tests): TMP_REAP_TMP_ROOT, TMP_REAP_SESSIONS_DIR,
+# Overrides (tests): TMP_REAP_TMP_ROOT (replaces the disk temp root), HIMMEL_TMP_ROOT, TMP_REAP_SESSIONS_DIR,
 # JUDGE_DIR_TEST_SLEEP (seconds to sleep between the holder check and the holder write,
 # to force the interleave deterministically).
 # Platform guard: POSIX bash 3.2+.
@@ -20,9 +20,17 @@ PR="$1"; SUF="${2:-}"
 case "$PR" in ''|*[!0-9]*) die "PR must be a number, got [$PR]" 2 ;; esac
 case "$SUF" in ''|[a-z]) ;; *) die "suffix must be one letter a-z, got [$SUF]" 2 ;; esac
 
-TMP_ROOT="${TMP_REAP_TMP_ROOT:-/tmp}"
 SESSIONS="${TMP_REAP_SESSIONS_DIR:-$HOME/.claude/sessions}"
-DIR="$TMP_ROOT/claude-$(id -u)/j$PR$SUF"
+if [ -n "${TMP_REAP_TMP_ROOT:-}" ]; then
+    SCRATCH_ROOT="$TMP_REAP_TMP_ROOT/claude-$(id -u)"
+else
+    # shellcheck source=lib/himmel-tmp.sh
+    # shellcheck disable=SC1091
+    { [ -r "${BASH_SOURCE[0]%/*}/lib/himmel-tmp.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/himmel-tmp.sh"; } 2>/dev/null \
+        || die "cannot read lib/himmel-tmp.sh"
+    SCRATCH_ROOT="$(himmel_judge_scratch_root)" || die "no disk temp root: scripts/lib/himmel-tmp.sh refused it (a RAM-backed or unreadable-type filesystem, or a HIMMEL_TMP_ROOT that is not an absolute plain disk path); set HIMMEL_TMP_ROOT to a directory on disk and run judge-dir.sh again"
+fi
+DIR="$SCRATCH_ROOT/j$PR$SUF"
 
 pstart() {
     local s
@@ -52,6 +60,11 @@ done
 start="$(pstart "$holder")" || start="-"
 [ -n "$start" ] || start="-"
 
+if [ ! -e "$SCRATCH_ROOT" ] && [ ! -L "$SCRATCH_ROOT" ]; then
+    { (umask 077; mkdir -p "${SCRATCH_ROOT%/*}") && { { mkdir -m 700 "$SCRATCH_ROOT" && chmod g-s "$SCRATCH_ROOT"; } || [ -d "$SCRATCH_ROOT" ]; }; } 2>/dev/null || die "cannot create $SCRATCH_ROOT"
+fi
+root_mode="$(stat -c %a "$SCRATCH_ROOT" 2>/dev/null || stat -f %Lp "$SCRATCH_ROOT" 2>/dev/null)" || root_mode=""  # swallow-ok: an unread mode is not 700, so the root is refused below
+[ -d "$SCRATCH_ROOT" ] && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ "$root_mode" = 700 ] || die "refusing $SCRATCH_ROOT: not a 0700 directory this uid owns"
 mkdir -p "$DIR" 2>/dev/null && [ -d "$DIR" ] || die "cannot create $DIR"
 [ -O "$DIR" ] && [ ! -L "$DIR" ] && [ ! -L "$DIR/.holder" ] || die "refusing $DIR: not ours or a symlink"
 if command -v flock >/dev/null 2>&1; then

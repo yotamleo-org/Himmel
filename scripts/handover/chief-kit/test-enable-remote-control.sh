@@ -179,6 +179,13 @@ check "n: --chief <owner> reaches the launch" \
     "$(cat "$LAUNCHED" 2>/dev/null)"
 check "n: the dry-run carries the same chief" "$(cat "$DRYRUN" 2>/dev/null)" "$(cat "$LAUNCHED" 2>/dev/null)"
 check "n: WORKER_SESSION_EFFORT reaches the launch env" "high" "$(cat "$EFFORT" 2>/dev/null)"
+session 1090 claude --session-id sid-1090 --model claude-sonnet-5-5 -n ACME-90-w "load /h/ACME-90-w.md and continue"
+record ACME-90-w worker-impl native worker sid-1090
+environ 1090 PATH=/usr/bin HIMMEL_WORKER_SESSION_PROFILE=worker-impl HIMMEL_CONSOLE_NAME=opsdesk WORKER_SESSION_EFFORT_FLAG=medium
+reset; run --relaunch ACME-90-w /s 99999999999 /l
+check "n2: a relaunch of a session started with the effort flag exits 0" "0" "$rc"
+check "n2: the old session's effort flag reaches the launch as WORKER_SESSION_EFFORT" "medium" "$(cat "$EFFORT" 2>/dev/null)"
+check "n2: no CLAUDE_CODE_EFFORT_LEVEL is exported on the native lane" "h=unset c=unset ab=unset cm=unset el=unset" "$(sort -u "$AMBIENT" 2>/dev/null)"
 
 session 1027 claude --session-id sid-1027 --model claude-opus-5-5 -n ACME-17-rm "load /h/ACME-17-rm.md and continue"
 record ACME-17-rm release-manager native worker sid-1027 claude-opus-5-5

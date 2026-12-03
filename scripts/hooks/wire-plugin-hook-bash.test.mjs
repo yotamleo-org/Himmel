@@ -220,10 +220,10 @@ test('--check validates the live plugin inventory and writes nothing', () => {
   assert.equal(readFileSync(PLUGIN_HOOKS, 'utf8'), before);
 });
 
-test('guard-rm-writes.sh is the 16th PreToolUse entry, plugin-sourced, right after guard-judge-writes.sh', () => {
+test('guard-rm-writes.sh is the 17th PreToolUse entry, plugin-sourced, right after guard-judge-writes.sh', () => {
   const pre = JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8')).hooks.PreToolUse;
   const scripts = pre.flatMap((g) => g.hooks.map((h) => h.command.match(/([A-Za-z0-9._-]+\.sh)"$/)[1]));
-  assert.equal(scripts.indexOf('guard-rm-writes.sh'), 15);
+  assert.equal(scripts.indexOf('guard-rm-writes.sh'), 16);
   assert.equal(scripts.indexOf('guard-rm-writes.sh'), scripts.indexOf('guard-judge-writes.sh') + 1);
   const entry = pre.find((g) => g.hooks.some((h) => h.command.endsWith('/hooks/guard-rm-writes.sh"')));
   assert.equal(entry.matcher, 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*');

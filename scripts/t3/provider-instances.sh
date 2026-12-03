@@ -4,13 +4,29 @@
 #
 # Usage: provider-instances.sh [--dry-run | --apply] --settings-file <path>
 #   --dry-run  (default) print a diff of providerInstances against <path>, then the
-#              allowlist ids to add to .t3.instance_allowlist in ~/.himmel/config.json.
+#              ids to add to .t3.instance_narrow in ~/.himmel/config.json:
+#              each claudeAgent_<profile> the settings carry, each _relay copy, and every other enabled
+#              non-claudeAgent instance the settings carry (guard-t3-thread-tools.sh
+#              refuses an id missing from that list once it exists).
+#              It also names the built-ins "codex" and "claudeAgent", entry or none, since T3
+#              enables them unconfigured (pingdotgg/t3code c621d5fe,
+#              packages/contracts/src/settings.ts, DEFAULT_ENABLED_DEFAULT_INSTANCES); one is off
+#              the list only when its entry has enabled:false or config.enabled:false
+#              (resolveProviderInstanceEnabled there). No codex entry is ever written for this.
 #   --apply    back <path> up to <path>.bak.<UTC stamp>, then replace it atomically.
 # rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure;
 # rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
 # launchArgs carry a permission-bypass flag (nothing written); rc 96 seam guard refusal (a registered
 # seam differs from the session's launch environment on the anchor copy, or the guard lib is missing;
 # nothing run).
+# Every claudeAgent_<profile> instance (new or already covering a profile) gets config.usageLimits
+# false when it carries none (null counts as none); a T3 Code that reads the key then skips the
+# usage-limits probe and shows no limits row for it, and an older one ignores it. An explicit
+# value is kept, and the built-in "claudeAgent" instance is left alone.
+# Every Claude instance (driver claudeAgent, the built-in, the hand-made and the _relay copies included)
+# gets the two helper backstops of scripts/lib/subagent-caps.sh, CLAUDE_CODE_SUBAGENT_MODEL and
+# CLAUDE_CODE_SUBAGENT_EFFORT, in its environment list when it carries no entry of that name; an
+# entry the operator set is kept, and an environment that is not a list is left alone.
 # A profile the resolver refuses with rc 4 (a maintainer grant) is skipped with one stderr line.
 # Env seams (tests): T3_PI_RESOLVER (resolver script), T3_PI_PROFILES (comma list),
 # T3_PI_EMPTY_OK (comma list of profiles that resolve to no settings; default "operator"; each
@@ -170,6 +186,12 @@ NEW="$(jq --argjson gen "$GEN" --arg deny "$DENY_ARGS" --arg re "$OWNED_RE" '
   | .providerInstances.claudeAgent = ((.providerInstances.claudeAgent // {"driver":"claudeAgent","displayName":"Claude","enabled":true})
         | if ((.config.launchArgs // "") == "" or ((.config.launchArgs // "") | test($re)))
           then .config = ((.config // {}) + {launchArgs: $deny}) else . end)' "$FILE")" || die 2 "merge failed"
+NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" '
+  def basenames: (.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1]];
+  ([$gen | keys_unsorted[] | . + ".json"]) as $files
+  | reduce ((.providerInstances // {}) | to_entries[] | select(.key != "claudeAgent" and .value.driver == "claudeAgent"
+        and ((.key | startswith("claudeAgent_") and (ltrimstr("claudeAgent_") | in($gen))) or (.value | basenames | any(. as $b | $files | index($b)))))) as $e (.;
+      .providerInstances[$e.key].config.usageLimits //= false)')" || die 2 "limits switch merge failed"
 NEW="$(printf '%s' "$NEW" | jq --argjson add "$AGY_ADD" '
   reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
     || die 2 "antigravity merge failed"
@@ -204,6 +226,20 @@ NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" '
       ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")))')" \
     || die 2 "relay merge failed"
 
+CAPS="$HERE/../lib/subagent-caps.sh"
+BACKSTOPS="$(sed -n 's/^ *"\(CLAUDE_CODE_SUBAGENT_\(MODEL\|EFFORT\)=[^"]*\)"$/\1/p' "$CAPS" 2>/dev/null \
+    | jq -Rsc 'split("\n") | map(select(. != "") | split("=") | {name: .[0], value: (.[1:] | join("="))})')" \
+    || die 2 "cannot read the helper backstops from $CAPS"
+[ "$(printf '%s' "$BACKSTOPS" | jq 'length')" = 2 ] || die 2 "$CAPS does not carry CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT"
+NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" '
+  reduce ((.providerInstances // {}) | to_entries[] | select((.value | type) == "object" and .value.driver == "claudeAgent") | .key) as $id (.;
+    .providerInstances[$id].environment = (
+      (.providerInstances[$id] | if has("environment") and .environment != null then .environment else [] end) as $env
+      | ($env | if type == "array" then [.[] | objects | .name] else [] end) as $have
+      | if ($env | type) != "array" then $env
+        else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))')" \
+    || die 2 "backstop merge failed"
+
 BAD="$(printf '%s' "$NEW" | jq -r "$BYPASS_JQ")" || die 2 "bypass-flag check could not run (left untouched)"
 if [ -n "$BAD" ]; then
     echo "provider-instances: REFUSED - an instance environment names a himmel guard bypass flag:" >&2
@@ -220,7 +256,11 @@ else
 fi
 
 echo ""
-echo "# add to .t3.instance_allowlist in ~/.himmel/config.json (operator-only):"
+echo "# add to .t3.instance_narrow in ~/.himmel/config.json (operator-only):"
+printf '%s' "$NEW" | jq -r '
+  (.providerInstances // {}) as $pi
+  | "codex", "claudeAgent"
+  | select(($pi[.] // {}) | .enabled != false and (.config | if type == "object" then .enabled else null end) != false)'
 for p in $(printf '%s' "$GEN" | jq -r 'keys_unsorted[]'); do
     id="claudeAgent_$p"
     printf '%s' "$NEW" | jq -e --arg id "$id" '.providerInstances | has($id)' >/dev/null 2>&1 && echo "$id"
@@ -228,6 +268,11 @@ done
 for rid in $(printf '%s' "$COPIES" | jq -r '.[]'); do
     echo "${rid}_relay"
 done
+printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" '
+  (.providerInstances // {}) | to_entries[]
+  | select(.value | type == "object" and .driver != "claudeAgent" and .enabled != false)
+  | .key | select(. != "codex" and . != "claudeAgent")
+  | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 
 if [ "$MODE" = apply ] && ! cmp -s "$WORK/before.json" "$WORK/after.json"; then
     [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"

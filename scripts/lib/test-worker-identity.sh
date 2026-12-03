@@ -18,8 +18,8 @@ bad() { FAIL=$((FAIL + 1)); printf 'not ok - %s\n' "$1"; }
 
 expect() {
     local got want
-    got="$(worker_identity "$1")"
-    want="$2"$'\t'"$3"
+    got="$(worker_identity "$1"; printf '.')"
+    want="$2"$'\t'"$3"$'\n.'
     if [ "$got" = "$want" ]; then
         ok "$1 -> $2"
     else
@@ -44,6 +44,9 @@ expect 'ACME-9-legN3-worker-2026-09-20-RESUME.md' \
 expect 'ACME-9-odd-name-2026-09-20-RESUME.md' \
     'ACME-9-odd-name-2026-09-20-RESUME' 'ACME-9-odd-name-2026-09-20,ACME-9-odd-name'
 expect 'weird stem!' 'weird_stem_' 'weird stem!'
+expect 'café.md' 'caf__' 'café'
+expect $'first-2026-09-20\nlast-2026-09-21.md' 'first-2026-09-20_last-2026-09-21' \
+    $'first-2026-09-20\nlast-2026-09-21,first\nlast'
 
 expect 'ACME-2733-lean-profile-v2-legN38b-2026-09-07-RESUME.md' \
     'N38b' 'ACME-2733-lean-profile-v2-legN38b-2026-09-07,ACME-2733-lean-profile-v2-legN38b,ACME-2733-N38b-lean-profile-v2'

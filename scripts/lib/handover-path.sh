@@ -53,6 +53,24 @@
 #   auto-detects the layer when any bucket dir exists. This resolver
 #   stays single-root; the bucket layer is applied by callers (skill +
 #   handover/*.sh) on top of the resolved root.
+#
+# Sub-folders of a bucket: scripts/lib/handover-layout.tsv (`kind<TAB>folder`)
+# names each once. Every writer and reader asks these PURE helpers (or the CLI
+# form) and none names a folder literally; a caller that writes runs `mkdir -p`
+# on the result.
+#   handover_subdir <bucket> <kind>      -> <bucket>/<folder>; rc 2 on an unknown
+#                                           kind or an unreadable table
+#   handover_launcher <bucket> <label>   -> the launch/ file if present, else the
+#                                           legacy top-level file if present, else
+#                                           the launch/ path
+#   handover_cloud_brief <bucket> <key>  -> the cloud-briefs/ file if present, else
+#                                           the legacy top-level file, else the
+#                                           cloud-briefs/ path
+# CLI form, run only when the file is executed rather than sourced:
+#   bash handover-path.sh subdir <bucket> <kind>
+#   bash handover-path.sh launcher <bucket> <label>
+#   bash handover-path.sh cloud-brief <bucket> <key>
+# Seam: HANDOVER_LAYOUT_TABLE names another table file (tests).
 
 # PURE resolver. No filesystem mutation. Returns rc=2 if Mode A inline
 # dir doesn't yet exist — callers that legitimately need the dir
@@ -63,7 +81,7 @@ handover_root() {
             ( cd "$HANDOVER_DIR" && pwd )
             return 0
         fi
-        echo "handover-path: HANDOVER_DIR='$HANDOVER_DIR' is not a directory" >&2
+        echo "handover-path: HANDOVER_DIR is set but is not a directory" >&2
         return 2
     fi
 
@@ -98,6 +116,76 @@ handover_mode() {
         echo "B"
     else
         echo "A"
+    fi
+}
+
+_hp_layout_table() {
+    if [ -n "${HANDOVER_LAYOUT_TABLE:-}" ]; then
+        printf '%s' "$HANDOVER_LAYOUT_TABLE"
+        return 0
+    fi
+    case "${BASH_SOURCE[0]}" in
+        */*) printf '%s/handover-layout.tsv' "${BASH_SOURCE[0]%/*}" ;;
+        *) printf './handover-layout.tsv' ;;
+    esac
+}
+
+handover_subdir() {
+    local _hs_bucket="${1:-}" _hs_kind="${2:-}" _hs_table _hs_k _hs_f
+    if [ -z "$_hs_bucket" ] || [ -z "$_hs_kind" ]; then
+        echo "handover-path: usage: handover_subdir <bucket> <kind>" >&2
+        return 2
+    fi
+    _hs_table="$(_hp_layout_table)"
+    if [ ! -r "$_hs_table" ]; then
+        echo "handover-path: layout table '$_hs_table' is not readable" >&2
+        return 2
+    fi
+    while IFS=$'\t' read -r _hs_k _hs_f || [ -n "$_hs_k" ]; do
+        case "$_hs_k" in ''|'#'*) continue ;; esac
+        if [ "$_hs_k" = "$_hs_kind" ] && [ -n "$_hs_f" ]; then
+            case "/$_hs_f/" in
+                /./*|*/../*|//*)
+                    echo "handover-path: layout folder '$_hs_f' must be a relative name inside the bucket" >&2
+                    return 2 ;;
+            esac
+            printf '%s/%s\n' "${_hs_bucket%/}" "$_hs_f"
+            return 0
+        fi
+    done < "$_hs_table"
+    echo "handover-path: unknown sub-folder kind '$_hs_kind'" >&2
+    return 2
+}
+
+handover_launcher() {
+    local _hl_bucket="${1:-}" _hl_label="${2:-}" _hl_dir
+    if [ -z "$_hl_label" ]; then
+        echo "handover-path: usage: handover_launcher <bucket> <label>" >&2
+        return 2
+    fi
+    _hl_dir="$(handover_subdir "$_hl_bucket" launch)" || return 2
+    if [ -f "$_hl_dir/launch-$_hl_label.sh" ]; then
+        printf '%s\n' "$_hl_dir/launch-$_hl_label.sh"
+    elif [ -f "${_hl_bucket%/}/launch-$_hl_label.sh" ]; then
+        printf '%s\n' "${_hl_bucket%/}/launch-$_hl_label.sh"
+    else
+        printf '%s\n' "$_hl_dir/launch-$_hl_label.sh"
+    fi
+}
+
+handover_cloud_brief() {
+    local _hc_bucket="${1:-}" _hc_key="${2:-}" _hc_dir
+    if [ -z "$_hc_key" ]; then
+        echo "handover-path: usage: handover_cloud_brief <bucket> <key>" >&2
+        return 2
+    fi
+    _hc_dir="$(handover_subdir "$_hc_bucket" cloud-brief)" || return 2
+    if [ -f "$_hc_dir/cloud-brief-$_hc_key.md" ]; then
+        printf '%s\n' "$_hc_dir/cloud-brief-$_hc_key.md"
+    elif [ -f "${_hc_bucket%/}/cloud-brief-$_hc_key.md" ]; then
+        printf '%s\n' "${_hc_bucket%/}/cloud-brief-$_hc_key.md"
+    else
+        printf '%s\n' "$_hc_dir/cloud-brief-$_hc_key.md"
     fi
 }
 
@@ -436,3 +524,12 @@ _hp_session_stem_num() {
     fi
     return 1
 }
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    case "${1:-}" in
+        subdir) shift; handover_subdir "$@"; exit $? ;;
+        launcher) shift; handover_launcher "$@"; exit $? ;;
+        cloud-brief) shift; handover_cloud_brief "$@"; exit $? ;;
+        *) echo "usage: handover-path.sh subdir <bucket> <kind> | launcher <bucket> <label> | cloud-brief <bucket> <key>" >&2; exit 2 ;;
+    esac
+fi

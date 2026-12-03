@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2034,SC2059,SC2153,SC2154
+# shellcheck disable=SC2015,SC2034,SC2059,SC2153,SC2154,SC2329
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 set -uo pipefail
@@ -768,6 +768,127 @@ l_run
 check "B-C4 9000 launch logs with long names, one Codex line: exit 1" "$rc" "1"
 contains "B-C4 ...the Codex FAIL, not a read error" "$out" "$L_FAIL"
 l_reset
+
+own_row() {
+    jq -cn --arg b "$SEED_BRANCH" --arg h "${6-$SHA}" --arg id "$1" --arg s "$2" --arg v "$3" --arg d "$4" --arg f "$5" \
+        '{kind:"finding",ts:"2026-01-01T00:00:01Z",branch:$b,model:"codex",finding_id:$id,artifact:"diff",perspective:"off"}
+         + (if $h != "" then {head:$h} else {} end) + (if $s != "-" then {severity:$s} else {} end) + (if $v != "-" then {verdict:$v} else {} end)
+         + (if $d != "-" then {deferred_to:$d} else {} end) + (if $f != "-" then {fu_class:$f} else {} end)' >> "$LEDGER"
+}
+own_amend() {
+    jq -cn --arg b "$SEED_BRANCH" --arg h "${3:-$SHA}" --arg id "$1" --argjson set "$2" \
+        '{kind:"amend",ts:"2026-01-01T00:00:02Z",branch:$b,finding_id:$id,artifact:"diff",perspective:"off",target_head:$h,set:$set}' >> "$LEDGER"
+}
+own_link() { STUB_LINKS_DB="$tmp/own-links.db"; printf ''"${KP}"'-100\t'"${KP}"'-200\n' > "$STUB_LINKS_DB"; }
+own_cnt() { grep -o -F -e "$2" <<< "$1" | wc -l | tr -d ' '; }
+OWN_BODY_OWED="## Ticket coverage\n- ask one: done\n- run the live proof: owed -> proof by $(o_day 3)\n"
+OWN_BODY_DONE='## Ticket coverage\n- ask one: done\n'
+OWN_BODY_OWNLINE='## Ticket coverage\n- polish: deferred -> '"${KP}"'-100\n'
+OWN_BODY_200='## Ticket coverage\n- polish: deferred -> '"${KP}"'-200\n'
+OWN_BODY_IMP200='## Ticket coverage\n- codex-imp: deferred -> '"${KP}"'-200\n'
+OWN_BODY_91='## Ticket coverage\n- codex-9: deferred -> '"${KP}"'-200\n'
+OWN_PASS='[PASS] 7. ticket coverage: every ask is done or deferred to an open ticket'
+OWN_OLD='no coverage line defers to it'
+OWN_MSG200=''"${KP}"'-200 is deferred in the CR ledger'
+OWN_MSG100=''"${KP}"'-100 is deferred in the CR ledger'
+OWN_MSGABC='ABC-100 is deferred in the CR ledger'
+OWN_MSGWRAP=''"${KP}"'-18446744073709551716 is deferred in the CR ledger'
+own7() {
+    local name="$1" mode="$2" out m
+    out=$(
+        reset_stubs
+        STUB_BODY="$3"; RUN_HOME="$DISP_HOME"
+        case "$mode" in no) RUN_FLAGS="--contract no" ;; yes) RUN_FLAGS="--contract yes" ;; only7) RUN_MODE=only7 ;; esac
+        "$4"
+        run | awk '/^\[(PASS|FAIL)\] 7\./ { print; getline; if ($0 ~ /^       /) print; exit }'
+    )
+    OWN_V=$(printf '%s\n' "$out" | sed -n 1p)
+    OWN_I=$(printf '%s\n' "$out" | sed -n 2p)
+    check "$name [$mode]: item 7 $5" "${OWN_V:0:6}" "[$5]"
+    local IFS='|'
+    if [ "$6" != - ]; then for m in $6; do contains "$name [$mode]: names $m" "$OWN_V
+$OWN_I" "$m"; done; fi
+    if [ "$7" != - ]; then for m in $7; do notcontains "$name [$mode]: not $m" "$OWN_V" "$m"; done; fi
+}
+own_polish_line() {
+    check "$1: the indented line starts with seven spaces" "${OWN_I:0:7}" "       "
+    contains "$1: the indented line says own-ticket polish" "$OWN_I" "own-ticket polish, treated as noted"
+}
+s_D1() { seed_deferral "${KP}-100"; }
+s_D1b() { own_row codex-1 sug - - -; own_amend codex-1 '{"verdict":"deferred","deferred_to":"'"${KP}"'-100","fu_class":"polish","class":"unattributed","reason":"early close"}'; }
+s_D3() { seed_deferral "${KP}-100"; }
+s_D4() { own_row codex-9 imp deferred "${KP}-100" hardening; }
+s_D5() { own_row codex-8 imp - - -; own_amend codex-8 '{"severity":"sug","verdict":"deferred","deferred_to":"'"${KP}"'-100","fu_class":"polish"}'; }
+s_D6() { seed_deferral "${KP}-100"; own_row codex-9 imp deferred "${KP}-100" hardening; }
+s_D7() { own_row codex-7 sug deferred "${KP}-100" hardening; }
+s_D7b() { own_row codex-3 sug deferred "${KP}-100" -; }
+s_D8() { own_row codex-6 nit deferred "${KP}-100" polish; }
+s_D9() { seed_imp_deferral "${KP}-100" "$REVHEAD"; seed_disp "follow-up:${KP}-100"; }
+s_D9b() { s_D9; seed_disp "follow-up:${KP}-200"; own_link; }
+s_D10() { own_row codex-5 imp - - -; own_row codex-5 sug deferred "${KP}-100" polish; }
+s_D11() { seed_deferral "${KP}-0100"; }
+s_D12() { s_D4; own_amend codex-9 '{"verdict":"deferred","deferred_to":"'"${KP}"'-200","fu_class":"hardening","fu_why":"no-check"}'; own_link; }
+s_D13() { seed_deferral "${KP}-100"; own_row codex-6 nit deferred "${KP}-100" polish; own_row codex-9 imp deferred "${KP}-100" hardening; own_row codex-7 sug deferred "${KP}-100" hardening; }
+s_D14() { own_row codex-imp imp deferred "${KP}-100" hardening; seed_disp "follow-up:${KP}-100" "$SHA" "$SEED_BRANCH" "$SHA"; }
+s_D14b() { s_D14; own_amend codex-imp '{"verdict":"deferred","deferred_to":"'"${KP}"'-200","fu_class":"hardening","fu_why":"no-check"}'; seed_disp "follow-up:${KP}-200" "$SHA" "$SEED_BRANCH" "$SHA"; own_link; }
+s_D15() { own_row codex-9 imp deferred "${KP}-100" hardening "$REVHEAD"; seed_descendant "$REVHEAD"; }
+s_C1() { seed_deferral "${KP}-200"; }
+s_C2() { :; }
+s_C3() { own_row codex-c3 - deferred "${KP}-200" polish; own_link; }
+s_C4() { own_row codex-c4 sug deferred "${KP}-200" polish; own_row codex-c4h - deferred "${KP}-200" polish ""; own_link; }
+s_C5() { own_row codex-c5a sug deferred "${KP}-200" polish; own_row codex-c5b sug deferred "${KP}-200" polish; }
+s_C6() { STUB_PR_BRANCH=chore/no-key; seed_deferral "${KP}-200"; }
+s_D16() { own_row codex-16 sug deferred "${KP}-100" polish; own_amend codex-16 '{"severity":"imp"}'; }
+s_D16b() { own_row codex-16 sug deferred "${KP}-100" polish; own_row codex-16 imp deferred "${KP}-100" polish; }
+s_C10() { own_row codex-c10 sug deferred ABC-100 polish; }
+s_C9() { STUB_PR_BRANCH=""; seed_deferral "${KP}-100"; }
+s_C7() { own_row codex-c7 sug deferred "${KP}-18446744073709551716" polish; }
+s_C8() {
+    mkdir -p "$tmp/own-bin"
+    printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *"--json headRefName"*) printf "feat/'"${kp}"'-100-partial"; exit 1 ;; esac' "exec \"$tmp/bin/gh\" \"\$@\"" > "$tmp/own-bin/gh"
+    chmod +x "$tmp/own-bin/gh"
+    PATH="$tmp/own-bin:$PATH"
+    seed_deferral "${KP}-100"
+}
+for own_m in no yes only7; do
+    own7 D1 "$own_m" "$OWN_BODY_OWED" s_D1 PASS codex-${KP}-100 -; own_polish_line "D1 [$own_m]"; check "D1 [$own_m]: the PASS line is today's" "$OWN_V" "$OWN_PASS"
+    own7 D1b "$own_m" "$OWN_BODY_OWED" s_D1b PASS codex-1 -; own_polish_line "D1b [$own_m]"; check "D1b [$own_m]: the PASS line is today's" "$OWN_V" "$OWN_PASS"
+    own7 D2 "$own_m" "$OWN_BODY_DONE" s_D1 PASS - -; check "D2 [$own_m]: the PASS line is today's" "$OWN_V" "$OWN_PASS"
+    own7 D3a "$own_m" "$OWN_BODY_OWNLINE" s_D3 FAIL "is the PR's own ticket" -
+    own7 D3b "$own_m" "$OWN_BODY_OWNLINE" s_D3 FAIL "drop the line" -
+    own7 D4 "$own_m" "$OWN_BODY_OWED" s_D4 FAIL codex-9 "$OWN_OLD"
+    own7 D5 "$own_m" "$OWN_BODY_OWED" s_D5 FAIL codex-8 "$OWN_OLD"
+    own7 D6 "$own_m" "$OWN_BODY_OWED" s_D6 FAIL codex-9 codex-${KP}-100; contains "D6 [$own_m]: the indented line names the polish" "$OWN_I" codex-${KP}-100
+    own7 D7 "$own_m" "$OWN_BODY_OWED" s_D7 FAIL codex-7 "$OWN_OLD"
+    own7 D7b "$own_m" "$OWN_BODY_OWED" s_D7b FAIL codex-3 "$OWN_OLD"
+    own7 D8 "$own_m" "$OWN_BODY_OWED" s_D8 PASS codex-6 -; own_polish_line "D8 [$own_m]"; check "D8 [$own_m]: the PASS line is today's" "$OWN_V" "$OWN_PASS"
+    own7 D9 "$own_m" "$OWN_BODY_OWED" s_D9 FAIL "codex-imp|judge record a new disposition" "$OWN_OLD"
+    own7 D9b "$own_m" "$OWN_BODY_IMP200" s_D9b PASS - -
+    own7 D10 "$own_m" "$OWN_BODY_OWED" s_D10 FAIL codex-5 "$OWN_OLD"
+    own7 D11 "$own_m" "$OWN_BODY_OWED" s_D11 PASS codex-${KP}-0100 -; own_polish_line "D11 [$own_m]"; check "D11 [$own_m]: the PASS line is today's" "$OWN_V" "$OWN_PASS"
+    own7 D12 "$own_m" "$OWN_BODY_91" s_D12 PASS - -
+    own7 D13 "$own_m" "$OWN_BODY_OWED" s_D13 FAIL "codex-9|codex-7" "codex-${KP}-100|codex-6"
+    contains "D13 [$own_m]: the indented line names both polish ids" "$OWN_I" "codex-${KP}-100"; contains "D13 [$own_m]: ...and the other" "$OWN_I" "codex-6"
+    check "D13 [$own_m]: one Rule 2 message" "$(own_cnt "$OWN_V" "only a polish Suggestion or nit stays on its own ticket")" "1"
+    own7 D14 "$own_m" "$OWN_BODY_OWED" s_D14 FAIL "codex-imp|ledger-append.sh amend|judge record a new disposition" -
+    check "D14 [$own_m]: the K clause prints once" "$(own_cnt "$OWN_V" "ledger-append.sh amend")" "1"
+    check "D14 [$own_m]: the D clause prints once" "$(own_cnt "$OWN_V" "judge record a new disposition")" "1"
+    own7 D14b "$own_m" "$OWN_BODY_IMP200" s_D14b PASS - -
+    own7 D15 "$own_m" "$OWN_BODY_OWED" s_D15 FAIL "codex-9|(head $REVHEAD" -
+    own7 C1 "$own_m" "$OWN_BODY_OWED" s_C1 FAIL "$OWN_MSG200" -
+    own7 C2 "$own_m" "$GREEN_BODY" s_C2 PASS - -; check "C2 [$own_m]: the PASS line is today's" "$OWN_V" "$OWN_PASS"
+    own7 C3 "$own_m" "$OWN_BODY_200" s_C3 PASS - -
+    own7 C4 "$own_m" "$OWN_BODY_200" s_C4 PASS - -
+    own7 C5 "$own_m" "$OWN_BODY_OWED" s_C5 FAIL "$OWN_MSG200" -
+    check "C5 [$own_m]: that message once for two findings" "$(own_cnt "$OWN_V" "$OWN_MSG200")" "1"
+    own7 C6 "$own_m" "$OWN_BODY_OWED" s_C6 FAIL "$OWN_MSG200" -
+    own7 C7 "$own_m" "$OWN_BODY_OWED" s_C7 FAIL "$OWN_MSGWRAP" -
+    own7 C9 "$own_m" "$OWN_BODY_OWED" s_C9 FAIL "cannot read the PR head branch" -
+    own7 D16 "$own_m" "$OWN_BODY_OWED" s_D16 FAIL codex-16 "$OWN_OLD"
+    own7 D16b "$own_m" "$OWN_BODY_OWED" s_D16b FAIL codex-16 "$OWN_OLD"
+    own7 C10 "$own_m" "$OWN_BODY_OWED" s_C10 FAIL "$OWN_MSGABC" -
+    [ "$own_m" != only7 ] || own7 C8 "$own_m" "$OWN_BODY_OWED" s_C8 FAIL "$OWN_MSG100|cannot read the PR head branch" -
+done
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

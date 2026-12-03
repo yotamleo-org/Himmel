@@ -258,6 +258,10 @@ OUT="$(GITHUB_STEP_SUMMARY="$SUMMARY_FILE" TMPDIR="$SCRATCH/tmp" bash "$CANARY" 
 { [ "$RC" -eq 0 ] && grep -q '^CAP-ALERT home-canary' <<< "$OUT" && grep -q 'HOME_CANARY_TIMEOUT' "$SUMMARY_FILE"; } \
   && ok "CA-2: a runner stopped by the outer cap after FAIL: 0 is a CAP-ALERT, rc 0" || bad "CA-2: (rc=$RC): $OUT"
 
+OUT="$(SUITE_IMPACTED_FROM_BASE=0000000000000000000000000000000000000000 TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/cap-late.sh" 2>&1)"; RC=$?
+{ [ "$RC" -ne 0 ] && grep -q 'runner timed out' <<< "$OUT" && ! grep -q '^CAP-ALERT home-canary' <<< "$OUT"; } \
+  && ok "CA-2b: on a pull-request run (a PR base set) a runner stopped by the outer cap fails even after FAIL: 0" || bad "CA-2b: (rc=$RC): $OUT"
+
 mkfx cap-early 'echo "PASS: some suite"; exit 124'
 run_canary cap-early
 { [ "$RC" -ne 0 ] && grep -q 'runner timed out' <<< "$OUT"; } \

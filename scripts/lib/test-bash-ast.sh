@@ -251,7 +251,7 @@ if [ -n "$tmo" ]; then
         "$SCRIPT_DIR/fixtures/bash-ast/heredoc-brace-groups.cmd" 'any(.[]; .prog == "python3")'
 
     mkdir -p "$FIX/stuck-jq"
-    printf '#!/usr/bin/env bash\ncase "$*" in *"def positions("*) exec sleep 60 ;; esac\nexec %s "$@"\n' "$(command -v jq)" >"$FIX/stuck-jq/jq"
+    printf '#!/usr/bin/env bash\ncase "$*" in *"def positions("*) exec sleep 60 ;; esac\nexec %s "$@"\n' "$(type -P jq)" >"$FIX/stuck-jq/jq"
     chmod +x "$FIX/stuck-jq/jq"
     t0=$(ms_now)
     err=$(BASH_AST_TIMEOUT_S=1 XDG_STATE_HOME="$FIX/state" PATH="$FIX/stuck-jq:$PATH" \
@@ -292,7 +292,7 @@ if [ -n "$tmo" ]; then
     else bad "a pin of 60 s is capped at 13 s, and its cut-off is rc 5 with a log line — rc=$rc argv=$argv err=$err"; fi
 
     mkdir -p "$FIX/slow-jq"
-    printf '#!/usr/bin/env bash\ncase "$*" in *"def positions("*) sleep 2 ;; esac\nexec %s "$@"\n' "$(command -v jq)" >"$FIX/slow-jq/jq"
+    printf '#!/usr/bin/env bash\ncase "$*" in *"def positions("*) sleep 2 ;; esac\nexec %s "$@"\n' "$(type -P jq)" >"$FIX/slow-jq/jq"
     chmod +x "$FIX/slow-jq/jq"
     rm -f "$FIX/state/himmel/bash-ast-timeouts.log"
     t0=$(ms_now)
@@ -327,7 +327,7 @@ out=$(bash_ast_positions 'if then' 2>/dev/null); rc=$?
 if [ "$rc" = 3 ]; then ok "a parse error is rc 3"; else bad "a parse error is rc 3 — rc=$rc"; fi
 
 stub="$FIX/fail-jq"; mkdir -p "$stub"
-real_jq=$(command -v jq)
+real_jq=$(type -P jq)
 printf '#!/bin/sh\nfp=$(cat "%s/fail-prog" 2>/dev/null)\nfor a in "$@"; do [ "$a" = "$fp" ] && exit 5; done\nexec "%s" "$@"\n' "$FIX" "$real_jq" >"$stub/jq"
 chmod +x "$stub/jq"
 rc_row() {

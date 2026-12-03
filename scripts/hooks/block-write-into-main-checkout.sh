@@ -251,6 +251,7 @@ else
     _bwimc_sourced=0
 fi
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-write-into-main-checkout.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if [ "$_bwimc_sourced" = 0 ]; then
     set -euo pipefail
     # shellcheck disable=SC2154

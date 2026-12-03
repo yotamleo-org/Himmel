@@ -982,4 +982,274 @@ lint_out="$(REG_FILE="$HERE/critics.json" node -e '
 check "critics.json: every dispatched row names a model and an effort level" "$lint_out" "clean"
 check "critics.json: the codex row runs at gpt-6.2-sol high" "$(REG_FILE="$HERE/critics.json" node -e 'const r=JSON.parse(require("fs").readFileSync(process.env.REG_FILE,"utf8")).panel.find(x=>x.slug==="codex");process.stdout.write(r.model+" "+r.effort)')" "gpt-6.2-sol high"
 
+BASE_REV=4a8c98b5aaee40fa3ae1420146595db3a672d220
+unset CRITIC_LAUNCH_RECEIPTS CR_CRITIC_PROFILE
+gitc() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git "$@"; }
+RPY=""
+if python3 -m venv --without-pip "$tmp/rcpt-venv" >/dev/null 2>&1; then RPY="$tmp/rcpt-venv/bin/python"; fi
+check "receipt rows: a python3 that can make a venv is here (these rows are never skipped)" "$([ -n "$RPY" ] && echo yes || echo no)" "yes"
+RH="$tmp/rcpt-home"
+mkdir -p "$RH/hermes-agent/hermes_cli" "$RH/profiles/himmel_agent" "$tmp/no-hermes-home"
+printf '__version__ = "9.8.7"\n' > "$RH/hermes-agent/hermes_cli/__init__.py"
+cat > "$RH/hermes-agent/hermes_cli/main.py" <<'PYEOF'
+import glob, json, os, shutil, sys, time
+REVIEW = """## Critical Issues (1 found)
+- [CRITIC-1]: off-by-one in loop bound [foo.sh:3]
+## Important Issues (0 found)
+## Suggestions (0 found)
+"""
+def main():
+    env = os.environ
+    if env.get("SI_RUNS"):
+        with open(env["SI_RUNS"], "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(sys.argv) + "\n")
+    if "--usage-file" in sys.argv and env.get("SI_USAGE"):
+        shutil.copyfile(env["SI_USAGE"], sys.argv[sys.argv.index("--usage-file") + 1])
+    rdir = env.get("CRITIC_LAUNCH_RECEIPTS", "")
+    if env.get("SI_BLOCK_TMP"):
+        for p in glob.glob(os.path.join(rdir, "*.launch.json")):
+            os.mkdir(p + ".tmp")
+    if env.get("SI_READONLY"):
+        os.chmod(rdir, 0o555)
+    hold = env.get("SI_HOLD")
+    if hold:
+        open(hold + ".started." + str(os.getpid()), "w").close()
+        for _ in range(400):
+            if not os.path.exists(hold):
+                break
+            time.sleep(0.05)
+    if env.get("SI_OUT"):
+        with open(env["SI_OUT"], encoding="utf-8") as fh:
+            sys.stdout.write(fh.read())
+    else:
+        sys.stdout.write(REVIEW)
+    sys.exit(int(env.get("SI_RC", "0")))
+PYEOF
+jv() { node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }
+jl() { node -e 'const d=JSON.parse(process.argv[1]);process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }
+rcpt_run() {
+    local _d="$1"; shift
+    rr_rc=0
+    printf '%s' "${RR_DIFF-$DIFF}" | CRITIC_LAUNCH_RECEIPTS="$_d" HERMES_PY="${RR_PY-$RPY}" HERMES_HOME="${RR_HOME-$RH}" \
+        CRITICS_JSON="${RR_REG-$EFF_REG}" CFP_SHIPPED_REGISTRY="${RR_SHIPPED-$EFF_REG}" bash "$CFP" "$@" >"$tmp/rr.out" 2>"$tmp/rr.err" || rr_rc=$?
+}
+plain_run() {
+    pr_rc=0
+    printf '%s' "$DIFF" | HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
+        bash "$CFP" "$@" >"$tmp/pr.out" 2>"$tmp/pr.err" || pr_rc=$?
+}
+lsd() { find "$1" ! -path "$1" -prune 2>/dev/null | sed 's|.*/||'; }
+names() { lsd "$1" | LC_ALL=C sort | tr '\n' ' '; }
+pid_of() { lsd "$1" | sed -n 's/^codex\.\([0-9][0-9]*\)\..*/\1/p' | LC_ALL=C sort -u | tr '\n' ' '; }
+wait_for() {
+    local _n=$(( $1 * 10 )); shift
+    while [ "$_n" -gt 0 ]; do "$@" && return 0; sleep 0.1; _n=$((_n - 1)); done
+    return 1
+}
+CODEX_ARGS=(--model gpt-6.2-sol --slug codex --provider openai-codex)
+plain_run "${CODEX_ARGS[@]}"
+check "receipt rows: the plain codex launch through the stand-in reviews" "$pr_rc:$(grep -c '\[codex-1\]' "$tmp/pr.out")" "0:1"
+cp "$tmp/pr.out" "$tmp/plain.out"
+
+d="$tmp/rcpt-1"; mkdir -p "$d"
+SI_RC=7 SI_RUNS="$tmp/si-runs-1" rcpt_run "$d" "${CODEX_ARGS[@]}"
+p="$(pid_of "$d")"; p="${p% }"
+check "I1 Test: three attempts of a failing launch leave three begin marks, three launch files and three receipts named .1, .2 and .3 under one pid, each receipt with the tool's rc" \
+    "$(names "$d")|$(for n in 1 2 3; do jv "$d/codex.$p.$n.json" 'd.rc'; done)" \
+    "codex.$p.1.begin codex.$p.1.json codex.$p.1.launch.json codex.$p.2.begin codex.$p.2.json codex.$p.2.launch.json codex.$p.3.begin codex.$p.3.json codex.$p.3.launch.json |777"
+check "I1 Test: each of the three receipts holds spawned true and its own attempt name" \
+    "$(for n in 1 2 3; do jv "$d/codex.$p.$n.json" '[d.rc,d.spawned,d.attempt,d.slug,d.path,d.v]'; done)" \
+    "[7,true,\"codex.$p.1\",\"codex\",\"hermes\",1][7,true,\"codex.$p.2\",\"codex\",\"hermes\",1][7,true,\"codex.$p.3\",\"codex\",\"hermes\",1]"
+check "I1 Test: the stand-in ran three times and the script failed open" "$(grep -c . "$tmp/si-runs-1" 2>/dev/null):$rr_rc" "3:1"
+check "I1 Test: a begin mark holds what was asked and no more" "$(jv "$d/codex.$p.1.begin" 'd')" \
+    "{\"v\":1,\"slug\":\"codex\",\"attempt\":\"codex.$p.1\",\"path\":\"hermes\",\"handed_provider\":\"openai-codex\",\"asked\":{\"model\":\"gpt-6.2-sol\",\"provider\":\"openai-codex\",\"profile\":\"himmel_agent\"}}"
+check "I1 Test: a receipt has the fourteen keys of its kind" "$(jv "$d/codex.$p.1.json" 'Object.keys(d)')" \
+    '["v","slug","attempt","path","spawned","tool_version","tool_version_source","handed_provider","asked","passed","reported","usage","lane_job_id","rc"]'
+check "I1 Test: the receipt carries the launch file's passed settings and tool version" \
+    "$(jv "$d/codex.$p.1.json" '[d.passed,d.tool_version,d.tool_version_source,d.lane_job_id,d.usage]')" \
+    '[{"model":"gpt-6.2-sol","provider":"openai-codex","effort":"high","profile":"himmel_agent"},"9.8.7","checkout",null,null]'
+
+d="$tmp/rcpt-2"; mkdir -p "$d"
+RR_PY="" RR_HOME="$tmp/no-hermes-home" rcpt_run "$d" "${CODEX_ARGS[@]}"
+p="$(pid_of "$d")"; p="${p% }"
+check "receipt: a launch whose invoke.sh exits before hermes starts has a begin mark, a receipt with spawned false, no launch file, and null passed, reported and usage" \
+    "$(names "$d")|$(jv "$d/codex.$p.1.json" '[d.spawned,d.passed,d.reported,d.usage,d.tool_version,d.tool_version_source,d.rc]')" \
+    "codex.$p.1.begin codex.$p.1.json codex.$p.2.begin codex.$p.2.json codex.$p.3.begin codex.$p.3.json |[false,null,null,null,null,\"checkout\",3]"
+
+d="$tmp/rcpt-3"; mkdir -p "$d"; hold="$tmp/hold-3"; : > "$hold"
+SI_HOLD="$hold" CRITIC_LAUNCH_RECEIPTS="$d" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
+    bash "$CFP" "${CODEX_ARGS[@]}" <<< "$DIFF" >/dev/null 2>&1 &
+kpid=$!
+started() { ls "$hold".started.* >/dev/null 2>&1; }
+wait_for 20 started && kill_started=yes || kill_started=no
+kill -9 "$kpid" 2>/dev/null; wait "$kpid" 2>/dev/null
+at_kill="$(names "$d")"
+rm -f "$hold"
+has_spawned() { [ "$(jv "$d/codex.$kpid.1.launch.json" '"spawned" in d')" = true ]; }
+wait_for 10 has_spawned && kill_spawned=yes || kill_spawned=no
+check "receipt: a launch killed while the stand-in sleeps leaves a begin mark and a launch file and no receipt" \
+    "$kill_started:$kill_spawned:$at_kill|$(names "$d")" "yes:yes:codex.$kpid.1.begin codex.$kpid.1.launch.json |codex.$kpid.1.begin codex.$kpid.1.launch.json "
+
+d="$tmp/rcpt-4"; mkdir -p "$d"; hold="$tmp/hold-4"; : > "$hold"
+SI_HOLD="$hold" CRITIC_LAUNCH_RECEIPTS="$d" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
+    bash "$CFP" "${CODEX_ARGS[@]}" <<< "$DIFF" >/dev/null 2>&1 &
+cpid1=$!
+SI_HOLD="$hold" CRITIC_LAUNCH_RECEIPTS="$d" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
+    bash "$CFP" "${CODEX_ARGS[@]}" <<< "$DIFF" >/dev/null 2>&1 &
+cpid2=$!
+two_begun() { [ "$(lsd "$d" | grep -c '\.begin$')" -eq 2 ]; }
+wait_for 20 two_begun
+both_at_once="$(lsd "$d" | grep '\.json$' | grep -vc '\.launch\.json$')"
+rm -f "$hold"
+wait "$cpid1" 2>/dev/null; c1rc=$?
+wait "$cpid2" 2>/dev/null; c2rc=$?
+first="$cpid1"; second="$cpid2"
+[ "$(printf '%s\n%s\n' "$cpid1" "$cpid2" | LC_ALL=C sort | head -n 1)" = "$cpid1" ] || { first="$cpid2"; second="$cpid1"; }
+check "receipt: two concurrent launches of one slug leave two begin marks and two receipts" \
+    "$c1rc:$c2rc:$both_at_once|$(names "$d")" \
+    "0:0:0|codex.$first.1.begin codex.$first.1.json codex.$first.1.launch.json codex.$second.1.begin codex.$second.1.json codex.$second.1.launch.json "
+check "receipt: each of the two concurrent attempts has its own receipt" \
+    "$(jv "$d/codex.$cpid1.1.json" '[d.attempt,d.spawned,d.rc]')$(jv "$d/codex.$cpid2.1.json" '[d.attempt,d.spawned,d.rc]')" \
+    "[\"codex.$cpid1.1\",true,0][\"codex.$cpid2.1\",true,0]"
+
+d="$tmp/rcpt-5a"; mkdir -p "$d"
+rcpt_run "$d" --model gpt-6.2-sol --slug codex
+p="$(pid_of "$d")"; p="${p% }"
+got5="$(jv "$d/codex.$p.1.json" '[d.handed_provider,d.asked.provider]')"
+d="$tmp/rcpt-5b"; mkdir -p "$d"
+rcpt_run "$d" "${CODEX_ARGS[@]}"
+p="$(pid_of "$d")"; p="${p% }"
+got5="$got5$(jv "$d/codex.$p.1.json" '[d.handed_provider,d.asked.provider]')"
+d="$tmp/rcpt-5c"; mkdir -p "$d"
+HIMMEL_API_LANE=off rcpt_run "$d" --model claude-opus-5-5 --slug claude --provider api
+got5="$got5$(jv "$d/$(lsd "$d" | grep '^claude\.[0-9]*\.1\.json$' | head -n 1)" '[d.handed_provider,d.asked.provider,d.path,d.asked.profile,d.spawned,d.rc]')"
+printf '%s' '{"panel":[{"slug":"claude","model":"claude-opus-5-5","provider":"api","effort":"high"}]}' > "$tmp/alias-reg.json"
+d="$tmp/rcpt-5d"; mkdir -p "$d"
+HIMMEL_API_LANE=off RR_REG="$tmp/alias-reg.json" rcpt_run "$d" --model claude-opus-5-5 --slug claude
+got5="$got5$(jv "$d/$(lsd "$d" | grep '^claude\.[0-9]*\.1\.json$' | head -n 1)" '[d.handed_provider,d.asked.provider,d.path]')"
+check "receipt: handed_provider is the --provider argument as received, empty included, and asked.provider is the registry default after aliasing" "$got5" \
+    '["","openai-codex"]["openai-codex","openai-codex"]["api","claude-api","claude-api",null,false,5]["","claude-api","claude-api"]'
+
+d="$tmp/rcpt-6"; mkdir -p "$d"
+rcpt_run "$d" --model gpt-6.2-sol --slug codex --no-such-flag; stop_a="$rr_rc"
+RR_SHIPPED="$NOEFF_SHIPPED" rcpt_run "$d" --model p/noeff --slug noeff --provider openai-codex; stop_b="$rr_rc"
+check "receipt: a stop before the retry loop (a bad argument) leaves the directory empty" "$stop_a:$stop_b:$(names "$d")" "2:2:"
+
+d="$tmp/rcpt-7-not-there"
+rm -f "$tmp/si-runs-7"
+SI_RUNS="$tmp/si-runs-7" rcpt_run "$d" "${CODEX_ARGS[@]}"
+check "receipt: with CRITIC_LAUNCH_RECEIPTS naming a directory that cannot be written the script exits 2 naming the file and the stand-in is never run" \
+    "$rr_rc:$(grep -c "^critic-first-pass.sh: cannot write $d/codex\.[0-9][0-9]*\.1\.begin\$" "$tmp/rr.err"):$([ -e "$tmp/si-runs-7" ] && echo ran || echo clean):$(cat "$tmp/rr.out")" "2:1:clean:"
+
+d="$tmp/rcpt-8"; mkdir -p "$d"
+SI_READONLY=1 rcpt_run "$d" "${CODEX_ARGS[@]}"
+chmod 755 "$d"
+p="$(pid_of "$d")"; p="${p% }"
+check "receipt: a directory the stand-in makes read-only while it runs leaves the review text and the exit code as without the directory, and a stderr line naming the file" \
+    "$rr_rc:$(cmp -s "$tmp/rr.out" "$tmp/plain.out" && echo same || echo differs):$(grep -c "cannot write $d/codex\.$p\.1\." "$tmp/rr.err")" "0:same:1"
+
+d="$tmp/rcpt-9"; mkdir -p "$d"
+SI_BLOCK_TMP=1 rcpt_run "$d" "${CODEX_ARGS[@]}"
+p="$(pid_of "$d")"; p="${p% }"
+check "receipt: a launch file whose second write alone fails leaves no receipt and a first-write launch file, with the review text and the exit code unchanged" \
+    "$rr_rc:$(cmp -s "$tmp/rr.out" "$tmp/plain.out" && echo same || echo differs):$(names "$d")|$(jv "$d/codex.$p.1.launch.json" 'Object.keys(d)')|$(grep -c "^invoke.sh: cannot write $d/codex\.$p\.1\.launch\.json\$" "$tmp/rr.err")" \
+    "0:same:codex.$p.1.begin codex.$p.1.launch.json codex.$p.1.launch.json.tmp |[\"v\",\"tool_version\",\"tool_version_source\",\"passed\"]|1"
+
+d="$tmp/rcpt-10"; mkdir -p "$d"
+CANARY_DIFF='diff --git a/foo.sh b/foo.sh
+index 0000000..1111111 100644
+--- a/foo.sh
++++ b/foo.sh
+@@ -1,2 +1,3 @@
+ line
++echo CANARY-DIFF-7f3a
++another line'
+printf '%s\n' '## Critical Issues (1 found)' '- [CRITIC-1]: CANARY-ANSWER-91bc off-by-one [foo.sh:3]' '## Important Issues (0 found)' '## Suggestions (0 found)' > "$tmp/canary-answer.txt"
+node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));d.failure="CANARY-USAGE-55d2";d.session_id="local-standin-7";fs.writeFileSync(process.argv[2],JSON.stringify(d))' \
+    "$HERE/../eval/review-panel/testdata/receipts/hermes-usage.json" "$tmp/canary-usage.json"
+RR_DIFF="$CANARY_DIFF" SI_OUT="$tmp/canary-answer.txt" SI_USAGE="$tmp/canary-usage.json" CFP_TEST_CANARY=CANARY-ENV-c0de rcpt_run "$d" "${CODEX_ARGS[@]}"
+p="$(pid_of "$d")"; p="${p% }"
+check "I7 Test: the canary run answered, and its receipt holds the usage the stand-in reported" \
+    "$rr_rc:$(grep -c 'CANARY-ANSWER-91bc' "$tmp/rr.out"):$(jv "$d/codex.$p.1.json" '[d.usage.input_tokens,d.usage.reasoning_tokens,d.reported.model,d.reported.session_id]')" \
+    '0:1:[7865,0,"gpt-6.2-sol","local-standin-7"]'
+check "I7 Test: a canary string placed in the diff and in the stand-in's answer is in no file of the directory" \
+    "$(names "$d")|$(grep -r -l 'CANARY' "$d" 2>/dev/null | wc -l | tr -d '[:space:]')" "codex.$p.1.begin codex.$p.1.json codex.$p.1.launch.json |0"
+
+base_tree="$tmp/base-tree"; mkdir -p "$base_tree" "$tmp/i6-tmp"
+base_ok=no
+if gitc -C "$HERE/../.." cat-file -e "$BASE_REV^{commit}" 2>/dev/null; then
+    gitc -C "$HERE/../.." archive "$BASE_REV" -- scripts | tar -x -C "$base_tree" && base_ok=yes
+fi
+check "I6 Test: this clone holds the base commit $BASE_REV" "$base_ok" "yes"
+for which in base new; do
+    if [ "$which" = new ]; then i6_cfp="$CFP"; else i6_cfp="$base_tree/scripts/cr/critic-first-pass.sh"; fi
+    printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
+        bash "$i6_cfp" "${CODEX_ARGS[@]}" >"$tmp/i6-$which.out" 2>/dev/null
+done
+check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's" \
+    "$([ -s "$tmp/i6-new.argv" ] && cmp -s "$tmp/i6-new.argv" "$tmp/i6-base.argv" && echo same || echo differs):$(grep -c -e '--usage-file' -e '--receipt-file' "$tmp/i6-new.argv"):$(names "$tmp/i6-tmp")" "same:0:"
+check "I6 Test: the review text is the base commit's too" "$([ -s "$tmp/i6-new.out" ] && cmp -s "$tmp/i6-new.out" "$tmp/i6-base.out" && echo same || echo differs)" "same"
+
+pl() {
+    local _reg="$1"; shift
+    pl_rc=0
+    pl_out="$(CRITICS_JSON="$_reg" CFP_SHIPPED_REGISTRY="${PL_SHIPPED-$EFF_REG}" HERMES_PY="$RPY" HERMES_HOME="${PL_HOME-$RH}" SI_RUNS="$tmp/si-runs-pl" \
+        bash "$CFP" --print-launch "$@" <&- 2>"$tmp/pl.err")" || pl_rc=$?
+}
+rm -f "$tmp/si-runs-pl"
+pl "$EFF_REG" "${CODEX_ARGS[@]}"
+codex_answer="$pl_out"
+check "print-launch: a codex row prints path hermes with the row's effort, provider and profile, with stdin closed, and the stand-in is never run" \
+    "$pl_rc:$(printf '%s\n' "$pl_out" | grep -c .):$(jl "$pl_out" '[Object.keys(d),d.path,d.provider,d.profile,d.effort]'):$([ -e "$tmp/si-runs-pl" ] && echo ran || echo clean)" \
+    '0:1:[["path","provider","profile","profile_passed","effort"],"hermes","openai-codex","himmel_agent","high"]:clean'
+check "print-launch: the profile passed is the asked one when the hermes home holds it" "$(jl "$pl_out" 'd.profile_passed')" '"himmel_agent"'
+PL_HOME="$tmp/no-hermes-home" pl "$EFF_REG" "${CODEX_ARGS[@]}"
+check "print-launch: a hermes home with no himmel_agent profile answers profile himmel_agent and profile_passed default" \
+    "$pl_rc:$(jl "$pl_out" '[d.profile,d.profile_passed]')" '0:["himmel_agent","default"]'
+pl "$EFF_REG" "${CODEX_ARGS[@]}"
+
+pl "$EFF_REG" --model claude-opus-5-5 --slug claude
+closed="$pl_rc:$pl_out:$(grep -c 'claude critic SKIPPED' "$tmp/pl.err")"
+mkfifo "$tmp/pl-fifo"
+exec 9<>"$tmp/pl-fifo"
+rm -f "$tmp/pl5.rc"
+( CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" bash "$CFP" --print-launch --model claude-opus-5-5 --slug claude <&9 >"$tmp/pl5.out" 2>/dev/null; echo "$?" > "$tmp/pl5.rc" ) &
+pl5_pid=$!
+answered() { [ -s "$tmp/pl5.rc" ]; }
+wait_for 2 answered || kill "$pl5_pid" 2>/dev/null
+exec 9<&-
+wait "$pl5_pid" 2>/dev/null
+check "print-launch: a Claude model with no provider exits 5 with stdin closed, prints no answer on stdout, and does not wait on an open stdin" \
+    "$closed|$(cat "$tmp/pl5.rc" 2>/dev/null):$(cat "$tmp/pl5.out" 2>/dev/null)" "5::1|5:"
+
+pl_pair_rc=0
+pl_pair_out="$(CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" bash "$CFP" --print-launch --print-prompt --model claude-opus-5-5 --slug claude <&- 2>"$tmp/pl-pair.err")" || pl_pair_rc=$?
+check "print-launch: with --print-prompt it exits 2 naming both flags and prints no answer" \
+    "$pl_pair_rc:$pl_pair_out:$(grep -c -E -- '--print-launch.*--print-prompt' "$tmp/pl-pair.err")" "2::1"
+
+pl "$EFF_REG" --model gpt-6.2-sol --slug codex --provider ""
+check "print-launch: an empty --provider prints the registry row's provider" "$pl_rc:$(jl "$pl_out" 'd.provider')" '0:"openai-codex"'
+
+pl "$tmp/turbo.json" "${CODEX_ARGS[@]}"
+check "print-launch: an unknown effort level exits 2" "$pl_rc:$pl_out" "2:"
+
+PL_SHIPPED="$NOEFF_SHIPPED" pl "$EFF_REG" --model p/noeff --slug noeff --provider openai-codex
+check "print-launch: a row with no effort exits 2 with the line the launch prints for it and no answer" \
+    "$pl_rc:$pl_out:$(grep 'refusing to run' "$tmp/pl.err")" "2::$(grep 'refusing to run' "$tmp/noeff.err")"
+check "print-launch: the refusal line compared above is the launch's own, not an empty one" "$(grep -c "row 'noeff' has no effort" "$tmp/noeff.err")" "1"
+
+pl "$EFF_REG" --model who/knows --slug whoknows --provider openai-codex
+check "print-launch: a slug and model with no registry row prints effort null" "$pl_rc:$(jl "$pl_out" '[d.path,d.provider,d.profile,d.effort]')" '0:["hermes","openai-codex","default",null]'
+
+pl "$EFF_REG" --model claude-opus-5-5 --slug claude --provider claude-subscription
+check "print-launch: a Claude launch answers no profile_passed key" "$pl_rc:$(jl "$pl_out" '"profile_passed" in d')" '0:false'
+
+d="$tmp/rcpt-i9"; mkdir -p "$d"; rm -f "$tmp/si-runs-i9"
+SI_RUNS="$tmp/si-runs-i9" rcpt_run "$d" "${CODEX_ARGS[@]}"
+p="$(pid_of "$d")"; p="${p% }"
+check "I9 Test: for a hermes row the --print-launch answer equals path, asked.provider, asked.profile and passed.effort of the receipt a stand-in launch of the same row leaves" \
+    "$(jv "$d/codex.$p.1.json" '[d.path,d.asked.provider,d.asked.profile,d.passed.effort]')" "$(jl "$codex_answer" '[d.path,d.provider,d.profile,d.effort]')"
+check "I9 Test: the answer's provider, profile and effort are on the argv the stand-in logged" \
+    "$(jv "$tmp/si-runs-i9" '["hermes"].concat(["--provider","-p","--reasoning"].map(f=>d[d.indexOf(f)+1]))')" "$(jl "$codex_answer" '[d.path,d.provider,d.profile,d.effort]')"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

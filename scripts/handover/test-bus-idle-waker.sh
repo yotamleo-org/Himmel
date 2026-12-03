@@ -28,7 +28,9 @@ case "$3" in
   org.kde.konsole.Session.getAllDisplayedText)
     if [ -n "${QSCREEN_LATER:-}" ] && [ -e "$QLOG.screen" ]; then cat "$QSCREEN_LATER"; else cat "$QSCREEN"; fi
     : > "$QLOG.screen" ;;
-  *) printf '%s\n' "$*" >> "$QLOG" ;;
+  *)
+    printf '%s\n' "$*" >> "$QLOG"
+    if [ "${QFAIL_COMPACT:-0}" -eq 1 ] && [[ ${4:-} == /compact\ * ]]; then exit 1; fi ;;
 esac
 EOF
 cat > "$tmp/bus" <<'EOF'
@@ -37,14 +39,20 @@ case "$1" in unread|tip) ;; *) exit 0 ;; esac
 # BUS_AFTER_CALLS=<k> BUS_N_AFTER=<m> BUS_TIP_AFTER=<t>: after k unread calls the count turns into m and the
 # newest record number into t (a read, an inbox line, or a new bus message). BUS_AFTER2_CALLS=<k2> BUS_N_AFTER2=<m2>
 # turns the count into m2 after k2 calls (a read to 0, then a new message).
-if [ "$1" = unread ] && [ -n "${BUS_AFTER_CALLS:-}" ]; then
+if [ "$1" = unread ] && { [ -n "${BUS_AFTER_CALLS:-}" ] || [ -n "${BUS_FAIL_FROM:-}" ]; }; then
   c=$(cat "$QLOG.busn" 2>/dev/null || echo 0); c=$((c + 1)); printf '%s' "$c" > "$QLOG.busn"
 fi
 c=$(cat "$QLOG.busn" 2>/dev/null || echo 0)
 if [ "$1" = tip ]; then
+  if [ -n "${BUS_TIP_FAIL:-}" ]; then
+    t=$(cat "$QLOG.tipn" 2>/dev/null || echo 0); t=$((t + 1)); printf '%s' "$t" > "$QLOG.tipn"
+    [ "$t" -gt "$BUS_TIP_FAIL" ] || exit 1
+  fi
+  if [ -n "${BUS_TIP_AT_SEND:-}" ] && [ "$(wc -l < "$QLOG")" -ge "${BUS_TIP_SEND_LINES:-0}" ]; then printf '%s\n' "$BUS_TIP_AT_SEND"; exit 0; fi
   if [ -n "${BUS_AFTER_CALLS:-}" ] && [ "$c" -gt "$BUS_AFTER_CALLS" ]; then printf '%s\n' "${BUS_TIP_AFTER:-0}"; else printf '%s\n' "${BUS_TIP:-0}"; fi
   exit 0
 fi
+if [ -n "${BUS_FAIL_FROM:-}" ] && [ "$c" -gt "$BUS_FAIL_FROM" ] && [ "$c" -le "${BUS_FAIL_TO:-0}" ]; then printf '1\n'; exit 1; fi
 if [ -n "${BUS_AFTER2_CALLS:-}" ] && [ "$c" -gt "$BUS_AFTER2_CALLS" ]; then printf '%s\n' "${BUS_N_AFTER2:-0}"; exit 0; fi
 if [ -n "${BUS_AFTER_CALLS:-}" ] && [ "$c" -gt "$BUS_AFTER_CALLS" ]; then printf '%s\n' "${BUS_N_AFTER:-0}"; exit 0; fi
 printf '%s\n' "${BUS_N:-0}"
@@ -60,10 +68,10 @@ FIXED='You have unread himmel messages: call mcp__himmel-bus__read now.'
 
 run() {
   local polls="$1" grace="$2"; shift 2
-  : > "$QLOG"; rm -f "$QLOG.pid" "$QLOG.screen" "$QLOG.busn"
+  : > "$QLOG"; rm -f "$QLOG.pid" "$QLOG.screen" "$QLOG.busn" "$QLOG.tipn"
   BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" \
     bash "$WAKER" --name legX --service org.kde.konsole-1 --session /Sessions/3 \
-    --poll 0.2 --grace "$grace" --rewake 100 --max-polls "$polls" "$@" >/dev/null 2>&1
+    --poll 0.2 --grace "$grace" --rewake 100 --max-polls "$polls" "$@" >/dev/null 2>"$QLOG.err"
   RUN_RC=$?
 }
 
@@ -170,7 +178,7 @@ sends() { grep -cF "$FIXED" "$QLOG"; }
 wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.cursor/legX"
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=2 run 14 0 --rewake 0
-[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 5 ] && pass "unread mail nobody reads: the default cap stops the wakes at 5" || fail "default cap: wanted 5 wakes, got $(sends)"
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 5 ] && pass "unread mail nobody reads: the default cap stops the wakes at 5" || fail "rc=$RUN_RC default cap: wanted 5 wakes, got $(sends)"
 [ "$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)" = capped ] && pass "the cap leaves state capped for the chief tick" || fail "capped state: '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
 rm -rf "$BUS_WAKER_STATE_DIR"
 : > "$QLOG"; rm -f "$QLOG.pid" "$QLOG.screen"
@@ -193,6 +201,34 @@ BUS_N=1 BUS_TIP=5 run 14 0 --rewake 0 --max-wakes 2
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=1 BUS_TIP=5 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=0 run 14 0 --rewake 0 --max-wakes 2
 [ "$(sends)" -eq 2 ] && pass "a tip that reads 0 (broken or unreadable log) does not reset the cap" || fail "tip 5 to 0: wanted 2 wakes, got $(sends)"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=5 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=6 run 7 0 --rewake 0 --max-wakes 2
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 3 ] && [ ! -e "$BUS_WAKER_STATE_DIR/legX" ] && pass "a tip that moves after the cap wakes again and clears the capped state" || fail "rc=$RUN_RC tip reset state: wanted 3 wakes and no state, got $(sends) / '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=5 BUS_TIP_AT_SEND=6 BUS_TIP_SEND_LINES=3 run 3 0 --rewake 0 --max-wakes 2
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 3 ] && pass "a bus message that lands while the capping wake is typed is not swallowed: it wakes again" || fail "rc=$RUN_RC message during the capping send: wanted 3 wakes, got $(sends)"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=5 BUS_TIP_FAIL=1 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=6 run 7 0 --rewake 0 --max-wakes 2
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 3 ] && pass "a failed bus tip at the cap does not freeze the set: the next good read is the baseline and a new message wakes again" || fail "rc=$RUN_RC failed tip at the cap: wanted 3 wakes, got $(sends)"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=4 BUS_FAIL_TO=6 run 10 0 --rewake 0 --max-wakes 2
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 2 ] && [ "$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)" = capped ] && pass "a bus unread that fails while capped holds the set: no extra wakes, state still capped" || fail "rc=$RUN_RC failed unread while capped: wanted 2 wakes and capped, got $(sends) / '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
+rm -rf "$BUS_WAKER_STATE_DIR"
+printf '0' > "$HANDOVER_DIR/inbox/.cursor/legX" || fail "inbox cursor not writable"
+BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=4 BUS_FAIL_TO=6 run 10 0 --rewake 0 --max-wakes 2
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 2 ] && [ "$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)" = capped ] && pass "a bus unread that fails beside unread inbox lines keeps the capped set too" || fail "rc=$RUN_RC failed unread beside an inbox: wanted 2 wakes and capped, got $(sends) / '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
+wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.cursor/legX"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=0 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=5 run 14 0 --rewake 0 --max-wakes 2
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 2 ] && pass "a tip that reads 0 at the cap is no baseline: the log coming back at its old tip wakes nothing" || fail "rc=$RUN_RC tip 0 then 5: wanted 2 wakes, got $(sends)"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=1 BUS_FAIL_TO=100 run 6 0 --rewake 0
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 1 ] && pass "a bus unread that fails after a count of 1 types no wake on the stale count" || fail "rc=$RUN_RC failed unread after a count: wanted 1 wake, got $(sends)"
+rm -rf "$BUS_WAKER_STATE_DIR"
+printf '0' > "$HANDOVER_DIR/inbox/.cursor/legX" || fail "inbox cursor not writable"
+BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=1 BUS_FAIL_TO=100 run 6 0 --rewake 0
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 5 ] && pass "unread inbox lines still wake while the bus count is stale" || fail "rc=$RUN_RC stale bus count beside an inbox: wanted 5 wakes, got $(sends)"
+wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.cursor/legX"
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=3 BUS_AFTER_CALLS=6 BUS_N_AFTER=2 run 7 0 --rewake 0 --max-wakes 2
 [ "$(sends)" -eq 3 ] && [ ! -e "$BUS_WAKER_STATE_DIR/legX" ] && pass "a count falling from 3 to 2 after the cap ends the set: a wake, and the capped state cleared" || fail "3 to 2: wanted 3 wakes and no state, got $(sends) / '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
@@ -395,6 +431,16 @@ wait "$BPID"
 c="$(ncalls)"
 [ ! -s "$QLOG" ] && [ "$c" -ge 2 ] && pass "a cursor change (read, count to 0) ends the streak before the grace wake" || fail "cursor change: qlog '$(cat "$QLOG")', node calls $c"
 
+: > "$BROOT/log/legX.jsonl"; : > "$BROOT/cur/legX"; rm -rf "$BROOT/seen"
+printf '1\n' > "$BUSV"
+brun 25 100 "$BROOT" bg
+w=0; while [ "$(ncalls)" -lt 1 ] && [ "$w" -lt 100 ]; do sleep 0.1; w=$((w + 1)); done
+mkdir -p "$BROOT/seen"; printf '[1]' > "$BROOT/seen/legX"
+wait "$BPID"
+c="$(ncalls)"
+[ "$c" -ge 2 ] && pass "a mark written after a cached answer of 1 makes the next poll call the CLI again (got $c)" || fail "seen stamp: node calls $c, wanted 2 or more"
+rm -rf "$BROOT/seen"
+
 printf '0\n' > "$BUSV"
 brun 10 0 "$tmp/no-such-bus-root"
 c="$(ncalls)"
@@ -502,6 +548,204 @@ grep -qF "$FIXED" "$QLOG" && pass "a symlinked inbox is sized through the link: 
 
 echo "== succession doc =="
 if grep -q 'run `bus adopt <new chief>` as the worker' "$REPO/docs/handover/worker-sections/succession.md" && grep -q 'no edge to' "$REPO/docs/handover/worker-sections/succession.md"; then pass "succession.md tells the worker to run bus adopt and why"; else fail "succession.md lacks the bus adopt instruction"; fi
+
+echo "== headed checkpoint compaction =="
+compact_dir="$tmp/compact"
+compact_repo="$tmp/$(printf '%0108d' 0)/compact-repo"
+compact_doc="$HANDOVER_DIR/ACME-9-N77-worker.md"
+compact_cfg="$tmp/compact-cfg"
+compact_sid=8c330cbc-0476-4f41-9913-b90caae905aa
+compact_tr="$compact_cfg/projects/project/$compact_sid.jsonl"
+printf 'claude\0-n\0legX\0--session-id\0%s\0' "$compact_sid" > "$tmp/proc/4242/cmdline"
+printf '4242 (claude) S 1 4242 4242 1 4242\n' > "$tmp/proc/4242/stat"
+mkdir -m 700 "$compact_dir"
+mkdir -p "$(dirname "$compact_tr")" "$(dirname "$compact_repo")"
+printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
+git init -q -b worker "$compact_repo"
+compact_git() { git -C "$compact_repo" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.email=t@t -c user.name=t "$@"; }
+compact_git commit -q --allow-empty -m base
+compact_git update-ref refs/remotes/origin/main HEAD
+compact_head="$(compact_git rev-parse HEAD)"
+request() {
+    jq -cn --arg d "$compact_doc" --arg h "$compact_head" --arg s "$compact_sid" \
+        --argjson at "${1:-$(date +%s)}" --arg branch "${2:-worker}" \
+        '{doc:$d,head:$h,session:$s,written_at:$at,branch:$branch,boundary:-1}' > "$compact_dir/request.json"
+    printf '## Results\n\n## Chief Rulings\n- 10:11 LIVE — CHECKPOINT %s clean\n\n## Token and console\nTOKEN_SHOULD_STAY_IN_DOC\n' "$compact_head" > "$compact_doc"
+}
+compact_run() {
+    CLAUDE_CONFIG_DIR="$compact_cfg" BUS_N="${BUS_N:-0}" run 1 0 --compact-dir "$compact_dir" \
+        --compact-doc "$compact_doc" --compact-worktree "$compact_repo"
+}
+compact_sent() {
+    [ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] &&
+        [ "$(tail -n 1 "$QLOG")" = "$SEND "$'\r' ] &&
+        grep -qF "$SEND /compact " "$QLOG" && grep -qF "$compact_head" "$QLOG" &&
+        ! grep -q 'TOKEN_SHOULD_STAY_IN_DOC' "$QLOG"
+}
+for reason in off expired moved-head wrong-branch foreign-session dirty hidden-untracked draft dialog menu boundary malformed unknown subagent grammar cap; do
+    request
+    original_doc="$compact_doc"
+    case "$reason" in
+        off) touch "$HANDOVER_DIR/.context-defaults-off" ;;
+        expired) request "$(( $(date +%s) - 3601 ))" ;;
+        moved-head)
+            compact_git commit -q --allow-empty -m moved
+            compact_git update-ref refs/remotes/origin/main HEAD ;;
+        wrong-branch) request "$(date +%s)" other ;;
+        foreign-session) printf 'claude\0-n\0legX\0--session-id\0%s\0' 9c330cbc-0476-4f41-9913-b90caae905aa > "$tmp/proc/4242/cmdline" ;;
+        dirty|hidden-untracked)
+            if [ "$reason" = hidden-untracked ]; then compact_git config --local status.showUntrackedFiles no; fi
+            compact_git update-ref refs/remotes/origin/worker HEAD
+            compact_git config --local branch.worker.remote origin
+            compact_git config --local branch.worker.merge refs/heads/worker
+            compact_git config --local remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+            sed 's/ clean$/ pushed/' "$compact_doc" > "$tmp/pushed-doc"
+            cp "$tmp/pushed-doc" "$compact_doc"
+            touch "$compact_repo/untracked" ;;
+        boundary) printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr" ;;
+        malformed) printf 'invalid\n' > "$compact_dir/request.json" ;;
+        unknown) printf '%s\n' '{"type":"user","version":"2.1.333"}' > "$compact_tr" ;;
+        subagent)
+            mkdir -p "${compact_tr%.jsonl}/subagents"
+            printf '%s\n' '{"toolUseId":"toolu_1","requestShape":"background","agentType":"general-purpose"}' > "${compact_tr%.jsonl}/subagents/agent-1.meta.json" ;;
+        grammar)
+            compact_doc="$HANDOVER_DIR/"'ACME-9-N77-unsafe$.md'
+            request ;;
+        cap)
+            compact_doc="$HANDOVER_DIR/ACME-9-N77-$(printf '%0170d' 0).md"
+            long_branch="long-$(printf '%0134d' 0)"
+            compact_git branch -m "$long_branch"
+            request "$(date +%s)" "$long_branch" ;;
+    esac
+    case "$reason" in
+        draft) QSCREEN="$tmp/draft-screen" compact_run ;;
+        dialog) QSCREEN="$FIX/screen-permission.txt" compact_run ;;
+        menu) QSCREEN="$FIX/screen-trust.txt" compact_run ;;
+        *) compact_run ;;
+    esac
+    [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "$reason blocks checkpoint typing" || fail "$reason checkpoint send"
+    case "$reason" in
+        expired|moved-head|wrong-branch|boundary|malformed)
+            [ ! -e "$compact_dir/request.json" ] && pass "$reason request is dropped" || fail "$reason request stayed" ;;
+    esac
+    case "$reason" in
+        moved-head) compact_head="$(compact_git rev-parse HEAD)" ;;
+        cap) compact_git branch -m worker ;;
+        foreign-session) printf 'claude\0-n\0legX\0--session-id\0%s\0' "$compact_sid" > "$tmp/proc/4242/cmdline" ;;
+        subagent) rm -f "${compact_tr%.jsonl}/subagents/agent-1.meta.json" ;;
+    esac
+    compact_doc="$original_doc"
+    rm -f "$HANDOVER_DIR/.context-defaults-off" "$compact_repo/untracked"
+    printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
+    request
+    case "$reason" in dirty|hidden-untracked) cp "$tmp/pushed-doc" "$compact_doc" ;; esac
+    compact_run
+    compact_sent && pass "$reason control sends exactly one instructed compact" || fail "$reason control did not send"
+    if [ "$reason" = hidden-untracked ]; then compact_git config --local --unset status.showUntrackedFiles; fi
+    compact_git commit -q --allow-empty -m "$reason"
+    compact_git update-ref refs/remotes/origin/main HEAD
+    compact_head="$(compact_git rev-parse HEAD)"
+done
+request
+compact_run
+compact_sent && pass "second sha in the same launch can send" || fail "second sha did not send"
+request
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "a restarted waker never retypes a claimed sha" || fail "restarted waker replayed"
+
+new_compact_head() {
+    compact_git commit -q --allow-empty -m "$1"
+    compact_git update-ref refs/remotes/origin/main HEAD
+    compact_head="$(compact_git rev-parse HEAD)"
+    printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
+    request
+}
+for failure in wide-runtime lock; do
+    new_compact_head "$failure"
+    case "$failure" in
+        wide-runtime)
+            chmod 755 "$compact_dir"
+            diagnostic='checkpoint runtime directory refused'
+            ;;
+        lock)
+            rm -f -- "$compact_dir/lock"
+            mkdir "$compact_dir/lock"
+            diagnostic='checkpoint lock failed'
+            ;;
+    esac
+    BUS_N=1 compact_run
+    [ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+        ! grep -qF "$SEND /compact " "$QLOG" &&
+        pass "$failure: ordinary mail wakes while compaction stays off" || fail "$failure: ordinary mail wake was lost"
+    grep -qF "$diagnostic" "$QLOG.err" &&
+        pass "$failure: the checkpoint refusal is logged" || fail "$failure: missing checkpoint diagnostic"
+    case "$failure" in
+        wide-runtime) chmod 700 "$compact_dir" ;;
+        lock) rmdir "$compact_dir/lock" ;;
+    esac
+    compact_run
+    compact_sent && pass "$failure control sends after correcting only the bad state" || fail "$failure control did not send"
+done
+
+new_compact_head spaced-doc
+original_doc="$compact_doc"
+compact_doc="$HANDOVER_DIR/ACME-9-N77-with space.md"
+request
+compact_run
+compact_sent && grep -qF "$compact_doc" "$QLOG" &&
+    pass "spaced handover doc reaches the terminal" || fail "spaced handover doc did not reach the terminal"
+compact_doc="$original_doc"
+
+new_compact_head near-expiry
+request "$(( $(date +%s) - 3540 ))"
+compact_run
+compact_sent && pass "fresh request near expiry can send" || fail "near-expiry request did not send"
+request "$(( $(date +%s) - 3601 ))"
+printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+    pass "sent request wakes after the original request expires" || fail "sent request lost its post-boundary wake at original expiry"
+
+new_compact_head expired-sent
+compact_run
+compact_sent && pass "sent expiry control can dispatch" || fail "sent expiry control did not dispatch"
+printf '%s\n' "$(( $(date +%s) - 3601 ))" > "$compact_dir/claim.$compact_head/sent"
+printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && [ ! -e "$compact_dir/request.json" ] &&
+    pass "stale sent claim is no longer tracked" || fail "stale sent claim still triggers a wake"
+
+new_compact_head ambiguous
+QFAIL_COMPACT=1 compact_run
+[ "$RUN_RC" -eq 1 ] && [ "$(wc -l < "$QLOG")" -eq 1 ] && pass "failed send attempts only the line" || fail "failed send shape"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && pass "failed send is not retried" || fail "failed send retried"
+
+for task in absent bash monitor; do
+    new_compact_head "$task"
+    case "$task" in
+        bash) printf '%s\n' '{"type":"user","toolUseResult":{"backgroundTaskId":"job1"}}' >> "$compact_tr" ;;
+        monitor) printf '%s\n' '{"type":"user","toolUseResult":{"taskId":"monitor1"}}' >> "$compact_tr" ;;
+    esac
+    compact_run
+    compact_sent && pass "$task background control permits compact" || fail "$task background control did not compact"
+    printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+    compact_run
+    if [ "$task" = absent ]; then
+        [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+            pass "after the boundary, absent task gets one fixed wake" || fail "missing post-boundary wake"
+    else
+        [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] &&
+            pass "after the boundary, live $task supplies its own wake" || fail "extra wake with live $task"
+    fi
+    compact_run
+    [ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] &&
+        pass "$task wake decision survives a restart" || fail "$task wake decision replayed"
+done
+
+grep -vE '^[[:space:]]*(#|$)' "$REPO/scripts/ci/ci-trust-paths.txt" > "$tmp/trust-patterns"
+grep -Eq -f "$tmp/trust-patterns" <<< 'scripts/handover/bus-idle-waker.sh' &&
+    pass "the matcher covers the checkpoint typing sink" || fail "the checkpoint typing sink is outside the trust matcher"
 
 echo "bus-idle-waker: $failures failure(s)"
 exit "$failures"

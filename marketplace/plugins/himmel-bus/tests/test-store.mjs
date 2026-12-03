@@ -541,3 +541,182 @@ test('a 100-character session name appends and reads back; 129 characters is ref
   await store.append(root, 'w'.repeat(128), message('edge'));
   await assert.rejects(store.append(root, 'w'.repeat(129), message()), /invalid session name/);
 });
+
+const seenOf = (root, name = 'worker') => join(root, 'seen', name);
+const marksOf = async (root, name) => JSON.parse(await readFile(seenOf(root, name), 'utf8'));
+const numbers = records => records.map(r => r.n);
+async function seenDir(root, mode = 0o700) {
+  await mkdir(join(root, 'seen'), { recursive: true });
+  await chmod(join(root, 'seen'), mode);
+}
+async function commitPast(store, root, n) {
+  const got = await store.read(root, 'worker');
+  await store.commit(root, 'worker', got.cursors[n - got.records[0].n]);
+}
+async function tamper(root, from, to) {
+  const file = join(root, 'log/worker.jsonl');
+  await writeFile(file, (await readFile(file, 'utf8')).replace(from, to), { mode: 0o600 });
+}
+
+test('marks above the cursor only', async t => {
+  const { store, root } = await fixture(t);
+  for (const b of ['one', 'two', 'three', 'four']) await store.append(root, 'worker', message(b));
+  assert.equal(await store.markRead(root, 'worker', 2), true);
+  assert.equal(await store.markRead(root, 'worker', 3), true);
+  assert.deepEqual(await marksOf(root), [2, 3]);
+  await commitPast(store, root, 2);
+  assert.equal(await store.markRead(root, 'worker', 4), true);
+  assert.deepEqual(await marksOf(root), [3, 4]);
+  assert.deepEqual(await readFile(join(root, 'cur/worker')).then(raw => JSON.parse(raw).n), 2);
+});
+
+test('markRead at or below the cursor writes nothing', async t => {
+  const { store, root } = await fixture(t);
+  for (const b of ['one', 'two', 'three']) await store.append(root, 'worker', message(b));
+  await commitPast(store, root, 2);
+  assert.equal(await store.markRead(root, 'worker', 2), true);
+  assert.equal(await store.markRead(root, 'worker', 1), true);
+  await assert.rejects(readFile(seenOf(root)), { code: 'ENOENT' });
+  assert.equal(await store.markRead(root, 'worker', 3), true);
+  const before = await readFile(seenOf(root));
+  assert.equal(await store.markRead(root, 'worker', 2), true);
+  assert.deepEqual(await readFile(seenOf(root)), before);
+});
+
+test('a commit between two markRead calls drops the passed marks', async t => {
+  const { store, root } = await fixture(t);
+  for (const b of ['one', 'two', 'three']) await store.append(root, 'worker', message(b));
+  await store.markRead(root, 'worker', 2);
+  await commitPast(store, root, 2);
+  await store.markRead(root, 'worker', 3);
+  assert.deepEqual(await marksOf(root), [3]);
+});
+
+test('a halted log writes no mark', async t => {
+  const { store, root } = await fixture(t);
+  await store.append(root, 'worker', message());
+  await tamper(root, 'hello', 'jello');
+  assert.equal((await store.read(root, 'worker')).next.halted, 1);
+  assert.equal(await store.markRead(root, 'worker', 1), false);
+  await assert.rejects(readFile(seenOf(root)), { code: 'ENOENT' });
+});
+
+test('malformed or wrong-shape seen file reads as no marks', async t => {
+  for (const raw of ['{', '{}', '[1, "x"]', '[-1]', '']) {
+    const { store, root } = await fixture(t);
+    for (const b of ['one', 'two']) await store.append(root, 'worker', message(b));
+    await seenDir(root);
+    await writeFile(seenOf(root), raw, { mode: 0o600 });
+    const got = await store.unread(root, 'worker');
+    assert.deepEqual(numbers(got.unmarked), [1, 2], raw);
+    assert.equal(got.broken, false, raw);
+  }
+});
+
+test('0755 seen dir reads as no marks', async t => {
+  const { store, root } = await fixture(t);
+  for (const b of ['one', 'two']) await store.append(root, 'worker', message(b));
+  await seenDir(root, 0o755);
+  await writeFile(seenOf(root), '[1]', { mode: 0o600 });
+  assert.deepEqual(numbers((await store.unread(root, 'worker')).unmarked), [1, 2]);
+});
+
+test('loose seen before busRoot never fails busRoot, append or read', async t => {
+  const { store, root, state } = await fixture(t);
+  await seenDir(root, 0o755);
+  assert.equal(await store.busRoot({ stateHome: state }), root);
+  await store.append(root, 'worker', message());
+  assert.equal((await store.read(root, 'worker')).records.length, 1);
+});
+
+test('no seen dir: markRead creates it 0700 and leaves the cursor and pending alone', async t => {
+  const { store, root } = await fixture(t);
+  await store.append(root, 'worker', message());
+  await rm(join(root, 'seen'), { recursive: true, force: true });
+  assert.equal(await store.markRead(root, 'worker', 1), true);
+  assert.equal((await fs.stat(join(root, 'seen'))).mode & 0o777, 0o700);
+  assert.deepEqual(await marksOf(root), [1]);
+  await assert.rejects(readFile(join(root, 'cur/worker')), { code: 'ENOENT' });
+  assert.equal(await store.pending(root, 'worker'), true);
+});
+
+test('unhalt removes seen', async t => {
+  const { store, root } = await fixture(t);
+  await store.append(root, 'worker', message());
+  await seenDir(root);
+  await writeFile(seenOf(root), '[1]', { mode: 0o600 });
+  await tamper(root, 'hello', 'jello');
+  assert.equal((await store.read(root, 'worker')).next.halted, 1);
+  await store.unhalt(root, 'worker');
+  await assert.rejects(readFile(seenOf(root)), { code: 'ENOENT' });
+});
+
+test('unread broken for an invalid cursor', async t => {
+  const { store, root } = await fixture(t);
+  await store.append(root, 'worker', message());
+  await writeFile(join(root, 'cur/worker'), '{', { mode: 0o600 });
+  assert.equal((await store.unread(root, 'worker')).broken, true);
+});
+
+test('unread broken at #1 under an n 0 cursor', async t => {
+  const { store, root } = await fixture(t);
+  for (const b of ['hello', 'two']) await store.append(root, 'worker', message(b));
+  await tamper(root, 'hello', 'jello');
+  const got = await store.unread(root, 'worker');
+  assert.equal(got.broken, true);
+  assert.equal(got.newest, 0);
+});
+
+test('unread broken for a log tampered below the cursor', async t => {
+  const { store, root } = await fixture(t);
+  for (const b of ['hello', 'two']) await store.append(root, 'worker', message(b));
+  await commitPast(store, root, 2);
+  await tamper(root, 'hello', 'jello');
+  assert.equal((await store.unread(root, 'worker')).broken, true);
+});
+
+test('unread not broken at the end of a spent closed segment', async t => {
+  const { store, root } = await fixture(t);
+  for (let i = 0; i < 5; i++) await store.append(root, 'worker', big());
+  await readThenCommit(store, root);
+  await rename(join(root, 'log/worker.jsonl'), join(root, 'log/worker.0.jsonl'));
+  await writeFile(join(root, 'log/worker.jsonl'), '', { mode: 0o600 });
+  const got = await store.unread(root, 'worker');
+  assert.equal(got.broken, false);
+  assert.deepEqual(got.above, []);
+  assert.equal((await store.wake(root, 'worker')).wake, false);
+});
+
+test('unread on a halted log has nothing above and is not broken', async t => {
+  const { store, root } = await fixture(t);
+  await store.append(root, 'worker', message());
+  await tamper(root, 'hello', 'jello');
+  await store.read(root, 'worker');
+  const got = await store.unread(root, 'worker');
+  assert.deepEqual(got.above, []);
+  assert.deepEqual(got.unmarked, []);
+  assert.equal(got.broken, false);
+  assert.equal((await store.wake(root, 'worker')).wake, false);
+});
+
+test('wake scans once per stamp change', async t => {
+  const { store, root } = await fixture(t);
+  for (const b of ['one', 'two', 'three']) await store.append(root, 'worker', message(b));
+  await commitPast(store, root, 1);
+  const first = await store.wake(root, 'worker');
+  assert.deepEqual([first.wake, first.scanned], [true, true]);
+  const second = await store.wake(root, 'worker', first);
+  assert.deepEqual([second.wake, second.scanned], [true, false]);
+  await store.append(root, 'worker', message('four'));
+  const afterAppend = await store.wake(root, 'worker', second);
+  assert.equal(afterAppend.scanned, true);
+  await store.markRead(root, 'worker', 2);
+  const afterMark = await store.wake(root, 'worker', afterAppend);
+  assert.equal(afterMark.scanned, true);
+  await commitPast(store, root, 2);
+  const afterCommit = await store.wake(root, 'worker', afterMark);
+  assert.deepEqual([afterCommit.wake, afterCommit.scanned], [true, true]);
+  await store.commit(root, 'worker', (await store.read(root, 'worker')).next);
+  const drained = await store.wake(root, 'worker', afterCommit);
+  assert.deepEqual([drained.wake, drained.scanned], [false, false]);
+});

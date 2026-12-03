@@ -40,7 +40,9 @@ with a sonnetAutocompact ceiling gives a native claude-sonnet-5 launch 850000, s
 there (worker-docs)),
 model (default claude-sonnet-5-5; a non-native lane with no model key takes its LANE_MODELS default and
 the launcher passes no model argument, so headed-arm-worker.sh's lane default applies; an opus or fable model is
-refused on a non-native lane), effort (low|medium|high|xhigh: the launcher exports WORKER_SESSION_EFFORT),
+refused on a non-native lane), effort (low|medium|high|xhigh: the launcher exports WORKER_SESSION_EFFORT; an opus or
+fable model at high or xhigh also needs effort_reason, a non-blank one-line reason: the brief gets `> **Effort exception:** <effort> — <reason>`
+and nothing is written without it, so no worker runs Opus high by default),
 tier ({category, reason}; REQUIRED when model is an
 opus or fable model, because headed-arm-worker.sh refuses such a launch without a
 `> **Tier:** <opus|fable> — <category>: <reason>` line; category is one of
@@ -152,6 +154,18 @@ each launcher's sha256 is appended to `<manifest stem>.launchers.sha256` beside
 the manifest (sha256sum format), which Telegram /launch-worker checks. The manifest must be a
 plain file in the bucket, for every worker: the fleet runtime refuses any other, so a manifest
 outside the bucket, or a symlink, is refused before anything is written.
+The manifest is also the live fleet. A missing manifest, one that is not JSON or not an object, rows (`workers`, else `legs`)
+that are not a list of objects, or a row with no doc or no label is refused naming the reason. Each row's key is the
+`[A-Z][A-Z0-9]*-[0-9]+` in its doc's basename; a doc whose last marker is WRAPPED is skipped, and holds.Judge.row_state
+(the launch barrier's own liveness test) judges the rest: dead is skipped. A row of one of the worker's own keys, or of a
+label in this workers JSON, is never a rival. Every other row joins the brief's "Other live workers and their files:" line
+after the same-wave workers: `N<k> (<its Writes paths>)`, or `(no Writes paths)`, `(doc unreadable)`, `(no key, not held)`,
+`(liveness unknown)`; a valid manifest with none reads `live fleet: none`, and no --manifest reads `live fleet not read (no --manifest)`.
+A worker (not kind rm) whose Writes share a path with an alive row that has Writes paths is refused before any worktree,
+brief or launcher, naming the worker, the live worker, its doc and the shared paths, unless the worker carries
+overlap_ok: {"<live label>": "<ruling>"} (an object of non-blank single-line rulings, each naming a label it clashes with;
+any other shape, or a stale label, is refused). A ruled clash is briefed: its Overlaps line reads
+`live worker N<k> also writes <paths> (ruled: <ruling>)`, and stdout prints the holds.py grant the launch barrier still needs.
 
 context_1m (a non-blank one-line reason; native lane only, never with ab_arm): the brief gets `> **Context:** 1m — operator-ruling: <reason>`, the line
 headed-arm-worker.sh requires for WORKER_SESSION_CONTEXT=1m, and the launcher exports WORKER_SESSION_CONTEXT=1m. Without the key neither is written
@@ -244,6 +258,7 @@ DEFAULT_MODEL = 'claude-sonnet-5-5'
 LANE_MODELS = {'claudex': 'gpt-6.1-sol'}
 READS_HANDOVER_ROOT = ('native', 'claudex')
 EFFORTS = ('low', 'medium', 'high', 'xhigh')
+HIGH_EFFORTS = ('high', 'xhigh')
 COMPLETES_RE = re.compile(r'completes-ticket:\s*(yes|no)\b', re.I)
 COMPLETES_ANY_RE = re.compile(r'completes-ticket:\s*([^\s,.;)]*)', re.I)
 DESC_COMPLETES_RE = re.compile(r'completes[- ]ticket:\s*(\w*)', re.I)
@@ -428,6 +443,14 @@ def refuse_git_bucket(bucket, hroot):
     r = subprocess.run(['git', '-C', anc, 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
     if r.returncode == 0:
         die('--bucket %s is inside a git checkout (%s) outside the handover root; pass a bucket under %s' % (bucket, r.stdout.strip(), root))
+
+
+def check_effort_reason(worker, who, gate):
+    reason = worker.get('effort_reason')
+    if reason is not None and (not isinstance(reason, str) or not reason.strip() or GRANT_FIELD_BAD_CHAR_RE.search(reason)):
+        die('%s: effort_reason must be a non-blank one-line reason with no backtick or control character' % who)
+    if gate and worker.get('effort') in HIGH_EFFORTS and reason is None:
+        die('%s: an %s model at effort %s needs an effort_reason (the exception line for an Opus high launch; no default runs there, so name why medium is not enough)' % (who, gate, worker['effort']))
 
 
 def validate_rm(worker, i):
@@ -627,6 +650,7 @@ def validate(worker, i, repo):
             die('worker %s: live_test %r must be "jira" or {"none": "<non-blank one-line reason>"}' % (worker['label'], lt))
     tier = worker.get('tier')
     gate = tier_gate(worker.get('model') or DEFAULT_MODEL)
+    check_effort_reason(worker, 'worker %s' % worker['label'], gate)
     if tier is None:
         if gate:
             die('worker %s: model %s needs a tier {category, reason}; headed-arm-worker.sh refuses an %s launch without a Tier line' % (worker['label'], worker.get('model'), gate))
@@ -1253,6 +1277,49 @@ def folded_block(k, path, label):
     return '> **Folded critic findings:** none recorded (%s has no round ledger)' % key
 
 
+def _open_blocking(kind, row):
+    out = []
+    closure = row.get('mode') == 'closure'
+    for f in row.get('findings') or []:
+        if not isinstance(f, dict) or not f.get('id'):
+            continue
+        if closure:
+            blocking = f.get('class') in ('reopens', 'regression', 'regression-unverified')
+        else:
+            blocking = f.get('severity') == 'major' or bool(f.get('reopens')) or bool(f.get('regression'))
+        if blocking:
+            out.append('%s (%s, %s round %s)' % (f['id'], f.get('severity') or f.get('class') or 'unrated', kind, row.get('round')))
+    out.extend('%s (unrated, %s round %s)' % (i, kind, row.get('round')) for i in row.get('unrated_ids') or [])
+    return out
+
+
+def handoff_block(key, s):
+    latest = s.get('latest') if isinstance(s.get('latest'), dict) else {}
+    returns, open_found, sealed = [], [], []
+    for kind in ('spec', 'plan'):
+        rows = latest.get(kind)
+        rows = [rows] if isinstance(rows, dict) else rows if isinstance(rows, list) else []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            rnd = row.get('round') or s.get(kind)
+            if row.get('verdict_path'):
+                returns.append('%s round %s: %s' % (kind, rnd, row['verdict_path']))
+            open_found.extend(_open_blocking(kind, dict(row, round=rnd)))
+            for seal in [row] if row.get('read_path') else row.get('seals') or []:
+                if isinstance(seal, dict) and seal.get('read_path') and seal.get('read_sha'):
+                    sealed.append('sha256sum %s (sealed at %s)' % (shlex.quote(seal['read_path']), seal['read_sha']))
+    if not returns:
+        return None
+    return ('> **Round hand-off:** %s is at writer round %s (spec %s, plan %s), next round: %s. Start from this block instead of reading the ticket, spec and plan in full; read the ticket comments newer than the last return.\n'
+            '> - Last returns: %s\n'
+            '> - Open blocking findings: %s\n'
+            '> - Diff since the last seal: a file whose sha256 differs from the sealed one changed after its seal: %s\n'
+            '> The critic still reads the whole file in every full round; this block shortens your start, not the critic\'s read.'
+            % (key, s.get('writer'), s.get('spec'), s.get('plan'), s.get('next'),
+               '; '.join(returns), '; '.join(open_found) or 'none', '; '.join(sealed) or 'none recorded'))
+
+
 def writer_round_gate(l, ctx):
     label = l['label']
     sp = l.get('series_plan')
@@ -1273,7 +1340,7 @@ def writer_round_gate(l, ctx):
             die("worker %s: a writer leg writes only its own keys' specs: %s is %s" % (label, tok, key))
         if (key, '/'.join(parts[:i + 1])) not in legs:
             legs.append((key, '/'.join(parts[:i + 1])))
-    lines = []
+    lines, handoffs, handed, bare = [], [], set(), set()
     for key, root in legs:
         out = run_route(label, ['round-status', key, '--specs', root, '--json'])
         try:
@@ -1291,12 +1358,23 @@ def writer_round_gate(l, ctx):
                 hint = 'for eligible capped nonblocking findings, use normal signing with --spec <canonical spec>, --plan <distinct canonical plan> and both actual latest paired --verdict returns; verified carry is automatic only if accepted; keep frozen bytes unchanged, with no reset or fabricated CLEAN; otherwise stop for the owner'
             die('worker %s: %s has had its writer rounds; %s; %s' % (label, key, why, hint))
         if nxt == 'closure':
-            m = re.search(r'\b(?:spec|plan) round (\d+): closure\b', str(s.get('why', '')))
+            m = re.search(r'\b(spec|plan) round (\d+): closure\b', str(s.get('why', '')))
             if not m:
                 die('worker %s: chief-route.ts round-status %s says next=closure but names no closure round: %s' % (label, key, out.strip()[:300]))
-            lines.append('> **Round:** %s writer round %s is a closure check: dispatch the critic with chief-route.ts closure-pack as general-purpose on sonnet at high effort with an EFFORT: line, never a judge agent' % (key, m.group(1)))
+            lines.append('> **Round:** %s writer round %s is a closure check: dispatch the critic with chief-route.ts closure-pack as general-purpose on sonnet at high effort with a ROUTE: critic-%s first line and an EFFORT: line, never a judge agent' % (key, m.group(2), m.group(1)))
         elif nxt != 'full':
             die('worker %s: chief-route.ts round-status %s gave next=%r, not full, closure or none' % (label, key, nxt))
+        if l.get('leg_kind') == 'design' and isinstance(s.get('writer'), int) and s['writer'] >= 1:
+            block = handoff_block(key, s)
+            if block:
+                handoffs.append((key, block))
+                handed.add(key)
+                continue
+        bare.add(key)
+    handoffs = [b for k, b in handoffs if k not in bare]
+    if handoffs:
+        l['handoff_block'] = '\n\n'.join(handoffs) + '\n\n'
+        l['handoff_covers_all'] = set(keys) <= handed - bare
     if lines:
         l['core_lines'] = (l.get('core_lines') or '\n') + '\n'.join(lines) + '\n'
 
@@ -2379,6 +2457,137 @@ def _named(paths):
     return ', '.join(paths[:3]) + (' and %d more' % (len(paths) - 3) if len(paths) > 3 else '')
 
 
+def live_workers(ctx):
+    """The live fleet of --manifest as rows {label, doc, key, state, writes}, dead and WRAPPED rows dropped; None with no
+    --manifest. state is the barrier's own holds.Judge answer (alive | unknown), or unreadable | nokey. Read once per run."""
+    if 'live' in ctx:
+        return ctx['live']
+    m = ctx['manifest']
+    if not m:
+        ctx['live'] = None
+        return None
+
+    def bad(why, fix=''):
+        die('--manifest %s: %s, so the live fleet cannot be read%s' % (m, why, fix))
+    if not os.path.isfile(m):
+        bad('missing', '; create it first: bash %s control init %s --target N' % (
+            shlex.quote(ctx['kit'] + '/scripts/handover/chief-kit/fleet-manifest.sh'), shlex.quote(m)))
+    try:
+        with open(m, encoding='utf-8') as fh:
+            data = json.load(fh)
+    except OSError as e:
+        bad('unreadable (%s)' % e.strerror)
+    except ValueError:
+        bad('not JSON')
+    if not isinstance(data, dict):
+        bad('top level not an object')
+    rows = data['workers'] if 'workers' in data else data.get('legs', [])
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        bad('rows not a list of objects')
+    for i, r in enumerate(rows):
+        for f in ('doc', 'label'):
+            if not isinstance(r.get(f), str) or not r[f].strip():
+                bad('row %d has no %s' % (i, f))
+    judge = holds.Judge(ctx['repo'])
+    judge.root = ctx['hroot'].rstrip('/')
+    live = []
+    for r in rows:
+        doc, label = r['doc'], r['label']
+        km = re.search(r'[A-Z][A-Z0-9]*-[0-9]+', os.path.basename(doc))
+        row = dict(label=label, doc=doc, key=km.group(0) if km else None, writes=[])
+        try:
+            with open(doc, encoding='utf-8', errors='replace') as fh:
+                text = fh.read()
+        except OSError:
+            row['state'] = 'unreadable'
+            live.append(row)
+            continue
+        marks = [x.group(1) for x in (holds.MARKER_RE.match(t) for t in text.splitlines()) if x]
+        if marks and marks[-1] == 'WRAPPED':
+            continue
+        row['writes'] = holds.parse_text(text, ctx['repo'])
+        if not km:
+            row['state'] = 'nokey'
+        else:
+            try:
+                mtime = os.path.getmtime(doc)
+            except OSError:
+                mtime = 0
+            row['state'] = judge.row_state((km.group(0), label, doc, 'brief', ''), mtime)
+            if row['state'] == 'dead':
+                continue
+        live.append(row)
+    ctx['live'] = live
+    return live
+
+
+def _rival(row, l, ctx):
+    return row['label'] not in {x['label'] for x in ctx['workers']} and row['key'] not in l['keys']
+
+
+def live_entries(l, ctx):
+    """The live fleet part of the brief's "Other live workers and their files:" line."""
+    rows = live_workers(ctx)
+    if rows is None:
+        return 'live fleet not read (no --manifest)'
+    out = []
+    for r in rows:
+        if not _rival(r, l, ctx):
+            continue
+        st = r['state']
+        what = {'unreadable': 'doc unreadable', 'nokey': 'no key, not held', 'unknown': 'liveness unknown'}.get(st)
+        out.append('%s (%s)' % (r['label'], what or _named([p for _, p in r['writes']]) or 'no Writes paths'))
+    return ', '.join(out) or 'live fleet: none'
+
+
+def live_clashes(l, ctx):
+    """(live row, shared paths, ruling or None) for each alive rival whose Writes share a path with the worker's."""
+    if l.get('kind') == 'rm':
+        return
+    mine = holds.parse_text(holds.WRITES_LEAD + ' ' + write_paths(l.get('writes', ''), ctx['hroot']), ctx['repo'])
+    if not mine:
+        return
+    ok = l.get('overlap_ok') if isinstance(l.get('overlap_ok'), dict) else {}
+    exempt = holds.exempt_set()
+    for r in live_workers(ctx) or []:
+        if r['state'] != 'alive' or not r['writes'] or not _rival(r, l, ctx):
+            continue
+        shared = [p for p in _shared(mine, r['writes']) if p not in exempt]
+        if shared:
+            yield r, shared, ok.get(r['label'])
+
+
+def live_overlap_gate(ctx):
+    """Refuse, before any worktree, brief or launcher, every worker whose Writes overlap an alive live worker's with no
+    overlap_ok ruling; print the hold grant each ruled path still needs at launch."""
+    live_workers(ctx)
+    errs, notes = [], []
+    for l in ctx['workers']:
+        ok = l.get('overlap_ok')
+        clashes = list(live_clashes(l, ctx))
+        if 'overlap_ok' in l:
+            if not isinstance(ok, dict) or not ok:
+                errs.append('worker %s: overlap_ok must be an object {"<live label>": "<ruling>"}, got %s' % (l['label'], json.dumps(ok)))
+                ok = {}
+            for k, v in ok.items():
+                if not isinstance(v, str) or not v.strip() or v.splitlines() != [v]:
+                    errs.append('worker %s: overlap_ok ruling for %s must be non-blank single-line text' % (l['label'], k))
+                elif k not in {r['label'] for r, _, _ in clashes}:
+                    errs.append('worker %s: overlap_ok names %s, which is not a live worker its Writes overlap (a stale ruling)' % (l['label'], k))
+        for r, shared, ruling in clashes:
+            if not ruling:
+                errs.append('worker %s: Writes overlap live worker %s (%s): %s; narrow the Writes, wait for it to wrap, or add "overlap_ok": {"%s": "<ruling>"}' % (
+                    l['label'], r['label'], os.path.basename(r['doc']), ', '.join(shared), r['label']))
+                continue
+            for p in shared:
+                notes.append('%s: ruled overlap on %s; the launch hold barrier refuses while %s is alive and holds no grant for %s: python3 %s grant --key %s --repo %s %s' % (
+                    l['label'], p, r['label'], l['keys'][0], shlex.quote(ctx['kit'] + '/scripts/handover/chief-kit/holds.py'), l['keys'][0], shlex.quote(ctx['repo']), shlex.quote(p)))
+    if errs:
+        die('\ngen-briefs: '.join(errs) + '\ngen-briefs: nothing written')
+    for n in notes:
+        print(n)
+
+
 def overlaps_line(l, ctx):
     def writes(w):
         return holds.parse_text(holds.WRITES_LEAD + ' ' + write_paths(w.get('writes', ''), ctx['hroot']), ctx['repo'])
@@ -2400,6 +2609,8 @@ def overlaps_line(l, ctx):
         shared = _shared(mine, writes(x))
         if shared:
             parts.append('worker %s also writes %s' % (x['label'], _named(shared)))
+    for row, shared, ruling in live_clashes(l, ctx):
+        parts.append('live worker %s also writes %s%s' % (row['label'], _named(shared), ' (ruled: %s)' % ruling if ruling else ''))
     if not parts:
         return '> **Overlaps:** none seen at launch'
     return '> **Overlaps:** ' + '; '.join(parts) + ('' if parts == ['unknown (gh failed)'] or l.get('kind') == 'proof' else '. Merge forward if they land first.')
@@ -2408,7 +2619,7 @@ def overlaps_line(l, ctx):
 def render_brief(l, ctx):
     n, keys = l['label'], l['keys']
     gets =' and '.join('`JIRA_PROJECT_KEY=%s node %s get %s`' % (k.split('-')[0], shlex.quote(ctx['kit'] + '/scripts/jira/dist/index.js'), k) for k in keys)
-    others = ', '.join('%s (%s)' % (x['label'], x['scope_short']) for x in ctx['workers'] if x['label'] != n and x.get('kind') != 'rm')
+    others = ', '.join(['%s (%s)' % (x['label'], x['scope_short']) for x in ctx['workers'] if x['label'] != n and x.get('kind') != 'rm'] + [live_entries(l, ctx)])
     also = ('; ' + ctx['also_live']) if ctx['also_live'] else ''
     parts = ["""---
 resume_cwd: {wt}
@@ -2426,9 +2637,9 @@ template_version: 3
 > - **Reporting:** BLOCKED / permission prompt / question → the chief first (SendMessage). Never stop on AskUserQuestion. Doc bullets record plain facts; token quote-backs go in your SendMessage reply.
 > - **Shape denials:** rewrite as one literal command, retry once. Edit files with the Edit tool; a script that must name a seam variable, `unset` or `-u` goes in a file run as `python3 -I <file>`, never a heredoc or `perl -pi` on the command line.
 {abline}{ctx1mline}{maintline}{tierline}{legline}{liveline}{ctline}{seriesline}{coreline}{gatelines}{proofline}
-> **Why (read the ticket(s) first, including comments: {gets}):** {why}
+> **Why ({whyhead}: {gets}):** {why}
 
-> **Prior art:** {prior}
+{handoffblock}> **Prior art:** {prior}
 > {search}
 
 {partialblock}""", """> **Contract:**
@@ -2451,7 +2662,9 @@ template_version: 3
 
 {foldblock}## Results (newest at the bottom)
 """]
-    kw = dict(foldblock=l.get('fold_block', ''),wt=l['wt'], desc=fm_scalar(l['desc']), keystr=' + '.join(keys), title=l['title'], n=n, model=l['model'], lane=l.get('lane', 'native'), date=ctx['date'],
+    kw = dict(foldblock=l.get('fold_block', ''), handoffblock=l.get('handoff_block', ''),
+           whyhead='start from the round hand-off below, then the ticket(s) comments newer than the last return' if l.get('handoff_covers_all') else 'read the ticket(s) first, including comments',
+           wt=l['wt'], desc=fm_scalar(l['desc']), keystr=' + '.join(keys), title=l['title'], n=n, model=l['model'], lane=l.get('lane', 'native'), date=ctx['date'],
            branch=l['branch'], cutline=('resumes at `%s` (%s)' % l['resumed']) if l.get('resumed') else 'cut from `%s`' % ctx['base'], nonce=l['nonce'], chief=ctx['chief'], hroot=ctx['hroot'], doc=shlex.quote(os.path.join(ctx['bucket'], l['stem'] + '.md')),
            hookline=HOOK_LINE if l['hook'] else PLAIN_LINE, gets=gets, why=l['why'], prior=l['prior'], search=search_directive(l, ctx),
            extra=l.get('extra', ''), envline=(' ' + ENV_LINE) if l.get('env') else '', commit=l['commit'], judge=JUDGE_LINE if l['judge'] else TRUST_LINE,
@@ -2459,7 +2672,9 @@ template_version: 3
            minervaline=('\n' + MINERVA_FILES_LINE.format(rounds=minerva_siblings.ROUNDS)) if l.get('design_writes') else '',
            overlaps=overlaps_line(l, ctx), others=others, also=also,
            tierline=('\n> **Tier:** %s — %s: %s\n' % (tier_gate(l['model']), l['tier']['category'], l['tier']['reason'].strip())
-                     if l.get('tier') and tier_gate(l['model']) else ''),
+                     if l.get('tier') and tier_gate(l['model']) else '') +
+                     (('\n> **Effort exception:** %s — %s\n' % (l['effort'], l['effort_reason'].strip()))
+                      if tier_gate(l['model']) and l.get('effort') in HIGH_EFFORTS and l.get('effort_reason') else ''),
            legline=('\n> **Leg kind:** %s\n' % l['leg_kind']) if l.get('leg_kind') else '',
            liveline=('\n%s\n' % l['live_line']) if l.get('live_line') else '',
            shipct=ship_completes(l, l.get('lane', 'native'))[0], shipmerge=ship_completes(l, l.get('lane', 'native'))[1],
@@ -2757,6 +2972,7 @@ def main():
                 if hd.returncode != 0 or not hd.stdout.strip():
                     die('--no-worktree but %s has no readable HEAD; no brief written for %s or the workers after it' % (l['wt'], l['label']))
                 l['resumed'] = (hd.stdout.strip(), 'existing worktree')
+    live_overlap_gate(ctx)
 
     wt_cmd = os.environ.get('GEN_BRIEFS_WORKTREE_CMD')
     for l in workers:

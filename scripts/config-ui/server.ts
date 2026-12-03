@@ -27,10 +27,11 @@ import { busRootOf, journalStream, resolveJournal } from "./agui/sse";
 import { readFleet } from "./agui/fleet";
 import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
-import { readCost } from "./cost";
+import { readCostAsync } from "./cost";
 import { fileReader, liveBoards, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
 import { eligibleFromInventory, readToolInventory } from "./tool-inventory";
+import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { readOrCreateToken } from "./token-file";
 import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, readOwed, refreshDrift, type DriftRefresh } from "./board";
@@ -79,6 +80,7 @@ const STATIC: Record<string, [string, string]> = {
   "/render.js": ["render.js", "application/javascript; charset=utf-8"],
   "/health.js": ["health.js", "application/javascript; charset=utf-8"],
   "/tool-health.js": ["tool-health.js", "application/javascript; charset=utf-8"],
+  "/agent-setup.js": ["agent-setup.js", "application/javascript; charset=utf-8"],
   "/roadmap.js": ["roadmap.js", "application/javascript; charset=utf-8"],
   "/workflow.js": ["workflow.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
@@ -674,6 +676,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
         return json(redactOut(readToolHealth(env, new URL(req.url).searchParams, now(), { eligible: eligibleFromInventory(readToolInventory(scanEnv, now())), repoRoot: scanEnv.HIMMEL_REPO })));
       }
+      if (path === "/api/agent-setup") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
+        return json(redactOut(scanAgentSetup(scanEnv, now())));
+      }
       if (path === "/api/rag-eval") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(readRagEvalRows(env)));
@@ -745,7 +752,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/cost") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(readCost(env)));
+        const day = new URL(req.url).searchParams.get("day") || undefined;
+        if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return new Response("bad day", { status: 400 });
+        return json(redactOut(await readCostAsync(env, day)));
       }
       if (path === "/api/reviewers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

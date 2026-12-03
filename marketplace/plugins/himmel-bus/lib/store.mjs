@@ -2,6 +2,7 @@ import { lstat, mkdir, readdir, rename, unlink } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join, resolve, dirname, parse } from 'node:path';
 import { homedir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import * as zlib from 'node:zlib';
 import { appendChained, readPast, commitCursor, chainHash, openChainFile, withChainLock } from '../../../../scripts/telegram/bus.ts';
 
@@ -39,6 +40,7 @@ export async function busRoot({ stateHome = process.env.XDG_STATE_HOME || join(h
     await mkdir(join(root, name), { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
     await directory(join(root, name));
   }
+  await mkdir(join(root, 'seen'), { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
   return root;
 }
 
@@ -208,27 +210,29 @@ export async function read(root, name) {
 
 export async function scan(root, name) {
   const p = await paths(root, name);
-  return withChainLock(p.lock, async () => {
-    const records = [];
-    let state = initial();
-    try {
-      const bufs = [];
-      for (const [, files] of await segments(root, name)) bufs.push(await segment(files));
-      try { bufs.push(await bytes(p.file)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-      for (const buf of bufs) {
-        state = { ...state, off: 0 };
-        while (state.off < buf.length) {
-          const batch = await readPast(buf, state, 1);
-          if (!batch.records.length) return [];
-          const record = batch.records[0];
-          if (record.n !== state.n + 1 || record.h !== chainHash(state.h, record)) return [];
-          state = batch.next;
-          records.push(record);
-        }
+  return withChainLock(p.lock, () => scanBody(root, name, p));
+}
+
+async function scanBody(root, name, p) {
+  const records = [];
+  let state = initial();
+  try {
+    const bufs = [];
+    for (const [, files] of await segments(root, name)) bufs.push(await segment(files));
+    try { bufs.push(await bytes(p.file)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    for (const buf of bufs) {
+      state = { ...state, off: 0 };
+      while (state.off < buf.length) {
+        const batch = await readPast(buf, state, 1);
+        if (!batch.records.length) return [];
+        const record = batch.records[0];
+        if (record.n !== state.n + 1 || record.h !== chainHash(state.h, record)) return [];
+        state = batch.next;
+        records.push(record);
       }
-      return records;
-    } catch { return []; }
-  });
+    }
+    return records;
+  } catch { return []; }
 }
 
 export async function commit(root, name, next) {
@@ -249,37 +253,124 @@ export async function unhalt(root, name) {
     const cur = await cursor(p.cursor);
     const { halted, ...next } = cur;
     if (halted) await commitCursor(p.cursor, next);
+    await directory(join(root, 'seen')).then(() => unlink(join(root, 'seen', name))).catch(() => {});
     return next;
   });
 }
 
 export async function pending(root, name) {
   const p = await paths(root, name);
-  return withChainLock(p.lock, async () => {
-    let cur;
-    try { cur = await cursor(p.cursor); }
-    catch (error) { if (error.code === 'BUS_CURSOR_INVALID') return true; throw error; }
-    if (cur.halted) return false;
-    let closed;
-    try { closed = await segments(root, name); }
-    catch (error) {
-      if (filesystemError(error)) throw error;
-      return true;
+  return withChainLock(p.lock, () => pendingBody(root, name, p));
+}
+
+async function pendingBody(root, name, p) {
+  let cur;
+  try { cur = await cursor(p.cursor); }
+  catch (error) { if (error.code === 'BUS_CURSOR_INVALID') return true; throw error; }
+  if (cur.halted) return false;
+  let closed;
+  try { closed = await segments(root, name); }
+  catch (error) {
+    if (filesystemError(error)) throw error;
+    return true;
+  }
+  const selected = closed.find(([k]) => k === cur.k);
+  if (selected) {
+    for (const file of selected[1]) {
+      const stat = await info(file);
+      if (!stat?.isFile() || stat.isSymbolicLink() || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o600) throw new Error(`unsafe file permissions: ${file}`);
     }
-    const selected = closed.find(([k]) => k === cur.k);
-    if (selected) {
-      for (const file of selected[1]) {
-        const stat = await info(file);
-        if (!stat?.isFile() || stat.isSymbolicLink() || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o600) throw new Error(`unsafe file permissions: ${file}`);
-      }
+    return true;
+  }
+  const liveK = closed.length ? closed.at(-1)[0] + 1 : 0;
+  let size = 0;
+  try {
+    const handle = await openChainFile(p.file, constants.O_RDONLY);
+    try { size = (await handle.stat()).size; } finally { await handle.close(); }
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  return liveK !== cur.k || size !== cur.off;
+}
+
+const above = (cur, n) => n > cur.n;
+
+async function marks(cur, root, name) {
+  try {
+    await directory(join(root, 'seen'));
+    const listed = JSON.parse((await bytes(join(root, 'seen', name))).toString('utf8'));
+    if (!Array.isArray(listed) || !listed.every(n => Number.isSafeInteger(n) && n > 0)) return new Set();
+    return new Set(listed.filter(n => above(cur, n)));
+  } catch { return new Set(); }
+}
+
+export async function markRead(root, name, n) {
+  try {
+    const p = await paths(root, name);
+    return await withChainLock(p.lock, async () => {
+      const cur = await cursor(p.cursor);
+      if (cur.halted) return false;
+      if (!above(cur, n)) return true;
+      const dir = join(root, 'seen');
+      await mkdir(dir, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
+      await directory(dir);
+      const next = [...new Set([...await marks(cur, root, name), n])].sort((a, b) => a - b);
+      const file = join(dir, name);
+      const temp = `${file}.${randomUUID()}.tmp`;
+      const handle = await openChainFile(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
+      try {
+        try { await handle.writeFile(JSON.stringify(next)); } finally { await handle.close(); }
+        await rename(temp, file);
+      } catch (error) { await unlink(temp).catch(() => {}); throw error; }
       return true;
-    }
-    const liveK = closed.length ? closed.at(-1)[0] + 1 : 0;
-    let size = 0;
+    });
+  } catch { return false; }
+}
+
+export async function unread(root, name) {
+  const p = await paths(root, name);
+  return withChainLock(p.lock, () => unreadBody(root, name, p));
+}
+
+async function unreadBody(root, name, p) {
+  let cur;
+  try { cur = await cursor(p.cursor); }
+  catch (error) {
+    if (error.code !== 'BUS_CURSOR_INVALID') throw error;
+    return { above: [], unmarked: [], newest: 0, broken: true };
+  }
+  if (cur.halted) return { above: [], unmarked: [], newest: 0, broken: false };
+  const verified = await scanBody(root, name, p);
+  const newest = verified.at(-1)?.n ?? 0;
+  const past = verified.filter(rec => above(cur, rec.n));
+  const broken = newest < cur.n || (cur.n === 0 && newest === 0 && await pendingBody(root, name, p));
+  const seen = await marks(cur, root, name);
+  return { above: past, unmarked: past.filter(rec => !seen.has(rec.n)), newest, broken };
+}
+
+async function stamp(root, name, p) {
+  const files = [p.file, p.cursor, join(root, 'seen', name)];
+  try {
+    for (const [, segment] of await segments(root, name)) files.push(...segment);
+  } catch { return randomUUID(); }
+  const parts = [];
+  for (const file of files) {
     try {
-      const handle = await openChainFile(p.file, constants.O_RDONLY);
-      try { size = (await handle.stat()).size; } finally { await handle.close(); }
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    return liveK !== cur.k || size !== cur.off;
+      const stat = await lstat(file);
+      parts.push(`${file} ${stat.ino} ${stat.size} ${stat.mtimeMs}`);
+    } catch (error) {
+      if (error.code !== 'ENOENT') return randomUUID();
+      parts.push(`${file} none`);
+    }
+  }
+  return parts.join('\n');
+}
+
+export async function wake(root, name, prev) {
+  const p = await paths(root, name);
+  return withChainLock(p.lock, async () => {
+    if (!await pendingBody(root, name, p)) return { wake: false, scanned: false };
+    const current = await stamp(root, name, p);
+    if (prev?.stamp === current) return { wake: prev.wake, stamp: current, scanned: false };
+    const { unmarked, broken } = await unreadBody(root, name, p);
+    return { wake: unmarked.length > 0 || broken, stamp: current, scanned: true };
   });
 }

@@ -158,6 +158,7 @@ for (const command of WORKER_SESSION_SANCTIONED) {
 const TRUST_DIR = /(^|\s)(\S*\/)?scripts\/(cr|guardrails|hooks)\//;
 const QUIET_SUITE = /^(SUITE_LOCK_WAIT=60 )?bash scripts\/quiet-run\.sh suite -- bash (scripts|templates\/luna-second-brain\/scripts)(\/[a-z-]+)*\/test-\*\.sh$/;
 const LITERAL_FILE = /^(bash|bun|nohup bun) [A-Za-z0-9_./-]+\.(sh|ts|mjs|js):\*$/;
+const QMD_BOUNDED = /^bash scripts\/lib\/qmd-bounded\.sh (query|search|vsearch|get|multi-get|ls|status):\*$/;
 
 const PROJECT_EXACT_LITERALS = [
   'bash scripts/cr/cr-scores.sh',
@@ -175,7 +176,7 @@ test('every path-naming Bash allow rule is a per-file literal, a step-0 literal 
     .filter((b) => /(^|\s)(\.\/)?(scripts|tests|marketplace|templates)\//.test(b));
   assert.ok(pathRules.length > 10, 'anti-vacuity: expected the per-script rules');
   for (const body of pathRules) {
-    if (STEP0.includes(body) || EXACT_LITERALS.includes(body) || PROJECT_EXACT_LITERALS.includes(body) || QUIET_SUITE.test(body)) continue;
+    if (STEP0.includes(body) || EXACT_LITERALS.includes(body) || PROJECT_EXACT_LITERALS.includes(body) || QUIET_SUITE.test(body) || QMD_BOUNDED.test(body)) continue;
     assert.match(body, LITERAL_FILE, `not a per-file literal rule: ${body}`);
     assert.ok(!body.includes('..') && !body.includes('//'), `path trick in rule: ${body}`);
     assert.ok(!TRUST_DIR.test(body), `trust-root prefix rule: ${body}`);
@@ -366,4 +367,56 @@ test('the merge printed-form check refuses the retired relative worker spelling 
   assert.notDeepEqual(mergePrintedProblems({ command: 'timeout 90 bash scripts/handover/merge-on-green.sh 1', worker: false }), []);
   assert.deepEqual(mergePrintedProblems({ command: 'bash <anchor>/scripts/handover/merge-on-green.sh --jira-transition --go f', worker: true }), []);
   assert.deepEqual(mergePrintedProblems({ command: 'bash scripts/handover/merge-fork-pr.sh o/r 1 a', worker: false }), []);
+});
+
+const DENY = SETTINGS.permissions.deny.filter((r) => r.startsWith('Bash('));
+const RTK_TWINS = ['git', 'gh', 'find', 'grep', 'ls', 'read', 'npm', 'npx', 'pip install', 'bun test', 'recall', 'gain']
+  .map((v) => `Bash(rtk ${v} *)`);
+
+test('the project file carries no blanket rtk rule and every rtk allow rule is a named twin', () => {
+  assert.ok(!SETTINGS.permissions.allow.includes('Bash(rtk *)'), 'Bash(rtk *) is as wide as bash *');
+  const rtk = ALLOW.filter((r) => r.startsWith('Bash(rtk '));
+  assert.deepEqual([...rtk].sort(), [...RTK_TWINS].sort());
+});
+
+for (const command of ['rtk proxy bash -c x', 'rtk run x', 'rtk bypass x', 'rtk err x', 'rtk test x', 'rtk summary x', 'rtk curl https://x']) {
+  test(`no project allow rule matches an rtk subcommand that runs an arbitrary command: ${command}`, () => {
+    assert.deepEqual(matching(ALLOW, command), []);
+  });
+}
+
+const GRAPHQL_HIDDEN = [
+  "api graphql -f query='mutation { mergePullRequest(input:{}) { clientMutationId } }'",
+  'api graphql -F query=@q.gql',
+  'api graphql --input q.json',
+  'api graphql -f query="$Q"',
+  "api /graphql -f query='mutation{x}'",
+  "api -X POST graphql -f query='mutation{x}'",
+  "api -f query='mutation{x}' graphql",
+  'api -F query=@q.gql graphql',
+  'api --input q.json graphql',
+  'api -f query="$Q" graphql',
+];
+for (const prefix of ['gh', 'rtk gh']) {
+  for (const tail of GRAPHQL_HIDDEN) {
+    const command = `${prefix} ${tail}`;
+    test(`a GraphQL mutation or hidden query matches a deny rule: ${command}`, () => {
+      assert.ok(matching(DENY, command).length > 0, `no deny rule matches ${command}`);
+    });
+  }
+  const read = `${prefix} api graphql -f query='query { repository(owner:"o", name:"r") { pullRequest(number:1) { state } } }'`;
+  test(`a plain inline GraphQL read matches no deny rule and is allowed: ${read}`, () => {
+    assert.deepEqual(matching(DENY, read), []);
+    assert.ok(matching(ALLOW, read).length > 0, `no allow rule matches ${read}`);
+  });
+}
+
+test('qmd runs through qmd-bounded.sh verb rules, and dispatch-trusted has a project rule', () => {
+  for (const verb of ['query', 'search', 'vsearch', 'get', 'multi-get', 'ls', 'status']) {
+    assert.ok(ALLOW.includes(`Bash(bash scripts/lib/qmd-bounded.sh ${verb}:*)`), `missing qmd-bounded ${verb}`);
+  }
+  assert.ok(matching(ALLOW, 'bash scripts/lib/qmd-bounded.sh query -c luna "x"').length > 0);
+  assert.deepEqual(matching(ALLOW, 'bash scripts/lib/qmd-bounded.sh/../../cr/x.sh'), []);
+  assert.deepEqual(matching(ALLOW, 'qmd query x'), []);
+  assert.ok(matching(ALLOW, 'bash scripts/hermes/dispatch-trusted.sh --x').length > 0);
 });

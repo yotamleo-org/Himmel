@@ -148,7 +148,7 @@ case "$line" in
         echo "enable-remote-control: $NAME is an A/B arm launch; a relaunch cannot restore the arm" >&2
         exit 4 ;;
 esac
-chief=""; effort=""; effort_level=""; env_profile=""
+chief=""; effort=""; effort_level=""; effort_flag=""; env_profile=""
 if [ ! -r "$PROC/$pid/environ" ]; then
     echo "enable-remote-control: cannot read $NAME's environment (pid $pid); not relaunching on a guess" >&2
     exit 4
@@ -158,6 +158,7 @@ while IFS= read -r -d '' kv; do
         HIMMEL_CONSOLE_NAME=*) chief="${kv#*=}" ;;
         WORKER_SESSION_EFFORT=*) effort="${kv#*=}" ;;
         CLAUDE_CODE_EFFORT_LEVEL=*) effort_level="${kv#*=}" ;;
+        WORKER_SESSION_EFFORT_FLAG=*) effort_flag="${kv#*=}" ;;
         HIMMEL_WORKER_SESSION_PROFILE=*) env_profile="${kv#*=}" ;;
         WORKER_SESSION_AUTOCOMPACT_AB=?*|HIMMEL_WORKER_SESSION_CONTEXT_MODE=?*)
             echo "enable-remote-control: $NAME was launched with ${kv%%=*}, which a relaunch cannot restore" >&2
@@ -177,6 +178,7 @@ fi
 launch=(--profile "$profile" --lane native)
 [ -z "$chief" ] || launch+=(--chief "$chief")
 launch+=("$NAME" "$doc" "$SIGNAL" "$DEADLINE" "$LOG" "$model")
+if [ -n "$effort_flag" ]; then effort="$effort_flag"; effort_level=""; fi
 if [ -n "$effort" ]; then export WORKER_SESSION_EFFORT="$effort"; else unset -v WORKER_SESSION_EFFORT; fi
 if [ -n "$effort_level" ]; then export CLAUDE_CODE_EFFORT_LEVEL="$effort_level"; else unset -v CLAUDE_CODE_EFFORT_LEVEL; fi
 unset -v WORKER_SESSION_HEADLESS WORKER_SESSION_CONTEXT WORKER_SESSION_AUTOCOMPACT_AB HIMMEL_WORKER_SESSION_CONTEXT_MODE

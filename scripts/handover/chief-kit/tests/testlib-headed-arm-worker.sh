@@ -181,6 +181,27 @@ printf '%s\n' '#!/usr/bin/env bash' \
   'env | grep -E "^CADENCE_USAGE_(WORKER|LANE|LAUNCH)=" | sort > "$REC_PREFLIGHT_OUT"' \
   'echo PROCEED' > "$REC_PREFLIGHT"
 chmod 755 "$REC_PREFLIGHT"
+mk_guard_probe() {
+  local probe="$1" state="$2"
+  mkdir -p "$state/anchor/scripts/lib" "$(dirname "$probe")" || return 1
+  cp "$3" "$state/anchor/scripts/lib/chokepoint-seam-guard.sh" || return 1
+  cp "$4" "$state/anchor/scripts/chokepoints.json" || return 1
+  git -c init.defaultBranch=main init -q "$state/anchor" || return 1
+  # shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the probe runs.
+  printf '%s\n' '#!/usr/bin/env bash' "s=$(printf '%q' "$state")" 'p="$s/proc.$$"' \
+    'mkdir -p "$p/self" "$p/1" "$p/20"; : > "$p/self/stat"' \
+    'printf "1 (systemd) S 0 1 1 0\n" > "$p/1/stat"; printf "20 (bash) S 1 1 1 0\n" > "$p/20/stat"' \
+    ': > "$p/1/cmdline"; printf "bash\0" > "$p/20/cmdline"' \
+    'cat "/proc/$$/environ" > "$p/20/environ"; cp "$p/20/environ" "$s/environ"' \
+    'gate() { (. "$s/anchor/scripts/lib/chokepoint-seam-guard.sh" && _csg_gate "$p" 20 scripts/lib/usage-preflight.sh) 2>"$s/$1"; }' \
+    'rc=0; gate gate.err || rc=$?' \
+    'printf "HIMMEL_CONSOLE_LEG=1\0" >> "$p/20/environ"' \
+    'crc=0; gate control.err || crc=$?' \
+    'echo "$rc" > "$s/verdict"; echo "$crc" > "$s/control"; rm -rf "$p"' \
+    '[ "$rc" -eq 0 ] || { cat "$s/gate.err" >&2; exit 96; }' \
+    'echo PROCEED' > "$probe"
+  chmod 755 "$probe"
+}
 RUN_WORKER_DEFAULT_ARGS="--profile worker-impl"
 # shellcheck disable=SC2086  # deliberately word-split: zero, one or several flags.
 run_worker() {

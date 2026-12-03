@@ -20,6 +20,8 @@ HOOK="$(cd "$(dirname "$0")" && pwd)/orchestrator-inline-guard.sh"
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/../lib/override-env.sh"
 scrub_override_env
+export HIMMEL_CONSOLE=1
+unset HIMMEL_ORCHESTRATOR_GUARD
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -119,7 +121,6 @@ OUT1=$(run_hook "$PAYLOAD1" "$LOG1")
 RC1=$?
 assert_rc "fires: always exits allow" 0 "$RC1"
 assert_contains "fires: emits additionalContext nudge" "$OUT1" "dispatching parent"
-assert_contains "fires: log records the model" "$(cat "$LOG1" 2>/dev/null || true)" "claude-opus-4-8"
 assert_contains "fires: log records the path" "$(cat "$LOG1" 2>/dev/null || true)" "scripts/hooks/foo.sh"
 
 LOG1B="$TMP/fires1b.jsonl"
@@ -154,15 +155,15 @@ PAYLOAD2C=$(jq -nc --arg tp "$OPUS_TRANSCRIPT" '{tool_name:"Write",session_id:"s
 run_hook "$PAYLOAD2C" "$LOG2C" >/dev/null
 assert_contains "command .md: fire-log written" "$(cat "$LOG2C" 2>/dev/null || true)" ".claude/commands/worktree.md"
 
-SONNET_TRANSCRIPT="$TMP/sonnet-transcript.jsonl"
-make_transcript "$SONNET_TRANSCRIPT" "claude-sonnet-5"
 LOG3="$TMP/fires3.jsonl"
-PAYLOAD3=$(jq -nc --arg tp "$SONNET_TRANSCRIPT" '{tool_name:"Edit",session_id:"sess-3",transcript_path:$tp,tool_input:{file_path:"scripts/hooks/foo.sh"}}')
-OUT3=$(run_hook "$PAYLOAD3" "$LOG3")
+OUT3=$(env -u HIMMEL_CONSOLE -u HIMMEL_ORCHESTRATOR_GUARD ORCH_GUARD_LOG="$LOG3" ORCH_GUARD_STATE_DIR="$TMP/state-fires3" bash "$HOOK" <<< "$PAYLOAD1")
 RC3=$?
-assert_rc "sonnet model: still allow" 0 "$RC3"
-assert_rc "sonnet model: no additionalContext" 0 "$([ -z "$OUT3" ] && echo 0 || echo 1)"
-assert_file_missing "sonnet model: no fire-log written" "$LOG3"
+assert_rc "no orchestrator role (opus transcript): still allow" 0 "$RC3"
+assert_rc "no orchestrator role: no additionalContext" 0 "$([ -z "$OUT3" ] && echo 0 || echo 1)"
+assert_file_missing "no orchestrator role: no fire-log written" "$LOG3"
+LOG3B="$TMP/fires3b.jsonl"
+OUT3B=$(env -u HIMMEL_CONSOLE HIMMEL_ORCHESTRATOR_GUARD=1 ORCH_GUARD_LOG="$LOG3B" ORCH_GUARD_STATE_DIR="$TMP/state-fires3b" bash "$HOOK" <<< "$(printf '%s' "$PAYLOAD1" | jq -c 'del(.transcript_path)')")
+assert_contains "HIMMEL_ORCHESTRATOR_GUARD=1 alone also arms the guard" "$OUT3B" "dispatching parent"
 
 LOG4="$TMP/fires4.jsonl"
 BASH_BIN=$(command -v bash)
@@ -513,6 +514,55 @@ P26=$(budget_payload "$H76_BASE" "$H76_WTX/scripts/not-created-yet/deep/new.sh")
 run_hook_realstate "$P26" "$LOG26" >"$TMP/out26" 2>"$TMP/err26"; RC26=$?
 assert_rc "new-dir write: resolves to the file's worktree and DENIES" 2 "$RC26"
 assert_contains "new-dir write: deny names branch X, not main" "$(cat "$TMP/err26")" "exemption for branch 'feat/h1976-x'"
+
+echo ""
+echo "=== role-keyed guard, fork fence, standalone allowed ==="
+
+LOG27="$TMP/fires27.jsonl"
+P27=$(printf '%s' "$PAYLOAD1" | jq -c '. + {agent_id:"agent-fork-1",agent_type:"fork"}')
+OUT27=$(run_hook "$P27" "$LOG27" 2>"$TMP/err27"); RC27=$?
+assert_rc "fork child under HIMMEL_CONSOLE=1: implementation edit DENIED" 2 "$RC27"
+assert_contains "fork deny is structured" "$OUT27" '"permissionDecision":"deny"'
+assert_contains "fork deny names edit-runner" "$(cat "$TMP/err27")" "edit-runner"
+assert_contains "fork deny names a fresh worker" "$(cat "$TMP/err27")" "FRESH"
+P27D=$(printf '%s' "$P27" | jq -c '.tool_input.file_path="docs/x.md"')
+run_hook "$P27D" "$TMP/fires27d.jsonl" >/dev/null 2>&1; RC27D=$?
+assert_rc "fork child: docs path still allowed" 0 "$RC27D"
+INLINE_IMPL_OK=1 run_hook "$P27" "$TMP/fires27o.jsonl" >/dev/null 2>&1; RC27O=$?
+assert_rc "fork child: INLINE_IMPL_OK=1 still bypasses" 0 "$RC27O"
+for leaf in edit-runner haiku-worker general-purpose; do
+    PL=$(printf '%s' "$PAYLOAD1" | jq -c --arg t "$leaf" '. + {agent_id:"agent-leaf",agent_type:$t}')
+    run_hook "$PL" "$TMP/fires27-$leaf.jsonl" >/dev/null 2>&1; RCL=$?
+    assert_rc "fresh leaf $leaf: exempt" 0 "$RCL"
+    assert_file_missing "fresh leaf $leaf: no fire-log row" "$TMP/fires27-$leaf.jsonl"
+done
+
+SA_REPO="$TMP/standalone-repo"
+mk_repo "$SA_REPO" feat/standalone
+for f in scripts/a.sh scripts/b.sh scripts/a.sh; do
+    PSA=$(budget_payload "$SA_REPO" "$f")
+    env -u HIMMEL_CONSOLE -u HIMMEL_ORCHESTRATOR_GUARD ORCH_GUARD_LOG="$TMP/fires28.jsonl" bash "$HOOK" <<< "$PSA" >/dev/null 2>&1; RCSA=$?
+    assert_rc "standalone (no chief role): edit of $f allowed" 0 "$RCSA"
+done
+assert_file_missing "standalone: no budget recorded" "$(spent_state "$SA_REPO/.git" feat/standalone)"
+
+CH_REPO="$TMP/chief-repo"
+mk_repo "$CH_REPO" feat/chief
+run_hook_realstate "$(budget_payload "$CH_REPO" scripts/a.sh)" "$TMP/fires29.jsonl" >/dev/null 2>&1
+assert_is_file "chief: first edit records the spend" "$(spent_state "$CH_REPO/.git" feat/chief)"
+run_hook_realstate "$(budget_payload "$CH_REPO" scripts/a.sh)" "$TMP/fires29r.jsonl" >/dev/null 2>&1; RC29R=$?
+assert_rc "chief: same-file retry is not a second edit" 0 "$RC29R"
+run_hook_realstate "$(budget_payload "$CH_REPO" scripts/b.sh)" "$TMP/fires29b.jsonl" >/dev/null 2>"$TMP/err29b"; RC29B=$?
+assert_rc "chief top-level: edit 2 on a different file DENIED" 2 "$RC29B"
+assert_contains "chief deny remedy names edit-runner" "$(cat "$TMP/err29b")" "edit-runner"
+P30=$(budget_payload "$CH_REPO" scripts/c.sh | jq -c '. + {agent_id:"agent-fork-2",agent_type:"fork"}')
+run_hook_realstate "$P30" "$TMP/fires30a.jsonl" >/dev/null 2>&1; RC30A=$?
+assert_rc "fork child outside a merge: same payload DENIED" 2 "$RC30A"
+assert_contains "fork child outside a merge: denied by the fork path" "$(cat "$TMP/fires30a.jsonl")" '"decision":"deny-fork"'
+touch "$CH_REPO/.git/MERGE_HEAD"
+run_hook_realstate "$P30" "$TMP/fires30.jsonl" >/dev/null 2>&1; RC30=$?
+assert_rc "fork child during a merge: conflict resolution carved out" 0 "$RC30"
+rm -f "$CH_REPO/.git/MERGE_HEAD"
 
 echo ""
 echo "orchestrator-inline-guard: $pass passed, $fail failed"

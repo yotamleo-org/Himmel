@@ -248,6 +248,58 @@ else
     printf '%s\n' "$t13_out" | sed 's/^/    /'
 fi
 
+_tree_sum() { (cd "$1" && find . -print0 | LC_ALL=C sort -z | xargs -0 stat -c '%n %s %Y %a' 2>/dev/null) | sha256sum; }  # gnu-ok: Linux-only suite, as vm-lease.sh reads /proc
+_holder_live() {
+    local d="$1" vm="$2"; shift 2
+    # shellcheck disable=SC2016  # $1 and $? expand inside the child bash
+    env HIMMEL_VM_LOCK_DIR="$d" "$@" bash -c '. "'"$LOCKLIB"'"; vm_lock_holder_live "$1"; echo rc=$?' _ "$vm" 2>&1
+}
+_seed_stale_other() {
+    mkdir -p "$1/himmel-vm-lock-other"
+    printf 'pid=999999\nhost=%s\nstarted=1\n' "$(hostname)" > "$1/himmel-vm-lock-other/owner"
+}
+_check_live_row() {
+    local row="$1" d="$2" vm="$3" want="$4"; shift 4
+    local before after out
+    before=$(_tree_sum "$d")
+    out=$(_holder_live "$d" "$vm" "$@")
+    after=$(_tree_sum "$d")
+    if [ "$(sed -n 1p <<< "$out")" = "$want" ] && grep -q '^rc=0$' <<< "$out" && [ "$before" = "$after" ]; then
+        pass "$row vm_lock_holder_live prints $want and changes nothing"
+    else
+        fail_case "$row — want $want, unchanged=$([ "$before" = "$after" ] && echo yes || echo no) out:"
+        printf '%s\n' "$out" | sed 's/^/    /'
+    fi
+}
+sleep 300 & LIVE_PID=$!
+DEAD_PID=$(bash -c 'echo $$')
+NOW=$(date +%s)
+HOST=$(hostname)
+
+d=$(next_dir t14); _seed_stale_other "$d"
+mkdir -p "$d/himmel-vm-lock-x"; printf 'pid=%s\nhost=%s\nstarted=%s\n' "$LIVE_PID" "$HOST" "$NOW" > "$d/himmel-vm-lock-x/owner"
+_check_live_row "T14 live holder:" "$d" x live
+
+d=$(next_dir t15); _seed_stale_other "$d"
+mkdir -p "$d/himmel-vm-lock-x"; printf 'pid=%s\nhost=%s\nstarted=%s\n' "$DEAD_PID" "$HOST" "$NOW" > "$d/himmel-vm-lock-x/owner"
+_check_live_row "T15 dead (ESRCH) holder:" "$d" x dead
+
+d=$(next_dir t16); _seed_stale_other "$d"
+mkdir -p "$d/himmel-vm-lock-x"; printf 'pid=%s\nhost=elsewhere.invalid\nstarted=%s\n' "$LIVE_PID" "$NOW" > "$d/himmel-vm-lock-x/owner"
+_check_live_row "T16 unprobeable (foreign-host) holder:" "$d" x unknown
+
+d=$(next_dir t17); _seed_stale_other "$d"
+mkdir -p "$d/himmel-vm-lock-x"; printf 'pid=%s\nhost=%s\nstarted=%s\n' "$LIVE_PID" "$HOST" "$((NOW - 20000))" > "$d/himmel-vm-lock-x/owner"
+_check_live_row "T17 TTL-aged lock with a live pid:" "$d" x dead HIMMEL_VM_LOCK_TTL=14400
+
+d=$(next_dir t18); _seed_stale_other "$d"
+_check_live_row "T18 no lock:" "$d" x none
+
+d=$(next_dir t19); _seed_stale_other "$d"
+mkdir -p "$d/himmel-vm-lock-x/owner"
+_check_live_row "T19 unreadable owner file:" "$d" x unknown
+kill "$LIVE_PID" 2>/dev/null
+
 echo
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL PASS"

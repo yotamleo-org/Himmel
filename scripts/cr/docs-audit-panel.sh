@@ -160,10 +160,10 @@ else
         docs_audit_panel_avail_lines=$(cat "$panel_tmp"); rm -f "$panel_tmp"
         if [ "$panel_rc" -eq 7 ]; then
             cat >&2 <<'PINABORT'
-/pr-check ABORT - docs-audit critic-panel.sh exit 7: the checkout or the diff
-base moved since step 1, so the review inputs no longer match the branch/SHA/base
-the ledger would stamp. Nothing was reviewed and
-nothing was recorded. Re-run /pr-check from step 1.
+/pr-check ABORT - docs-audit critic-panel.sh exit 7: the checkout moved since
+step 1, or the captured diff base is not on the base branch's history, so the
+review inputs no longer match the branch/SHA/base the ledger would stamp. Nothing
+was reviewed and nothing was recorded. Re-run /pr-check from step 1.
 PINABORT
             exit 7
         fi
@@ -177,9 +177,9 @@ PINABORT
                 if [ "$panel_rc" -eq 7 ]; then
                     cat >&2 <<'PINABORTRETRY'
 /pr-check ABORT - docs-audit critic-panel.sh exit 7 on the rtk retry: the
-checkout or diff base moved mid-run, so the review inputs no longer match the
-branch/SHA/base the ledger would stamp. Nothing was reviewed. Re-run /pr-check
-from step 1.
+checkout moved mid-run, or the captured diff base is not on the base branch's
+history, so the review inputs no longer match the branch/SHA/base the ledger
+would stamp. Nothing was reviewed. Re-run /pr-check from step 1.
 PINABORTRETRY
                     exit 7
                 fi
@@ -194,6 +194,8 @@ PINABORTRETRY
                     ;;
                 esac
                 echo "docs-audit critic panel REFUSED to certify this run (exit 6: the citation-guard digest could not be computed - fix sha256sum/shasum); the CR marker stays held at this SHA until the panel is re-run on a new HEAD" >&2
+            elif [ "$panel_rc" -eq 9 ]; then
+                echo "docs-audit critic panel found no cross-family critic (exit 9: review-family mode, reason in the panel lines below); the CR marker and the merge gate hold this head until a cross-family critic passes" >&2
             elif [ "$panel_rc" -eq 5 ]; then
                 echo "docs-audit critic panel could not record its result on the CR ledger (exit 5: CR-ledger append failed); this run is not certified, so re-run the panel once the ledger path is fixed" >&2
             elif [ "$panel_rc" -eq 2 ]; then

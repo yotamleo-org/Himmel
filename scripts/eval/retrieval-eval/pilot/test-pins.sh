@@ -86,12 +86,71 @@ eq "lock: a changed export file refuses" 3 "$(rc_of python3 -I "$LOCK" check "$W
 eq "lock: a credential-named entry refuses at build" 3 "$(rc_of python3 -I "$LOCK" build --out "$W/bad.lock" --h0 "$H0" --l0 "$L0" --const openrouter_key=abc)"
 git -C "$H" archive "$H0" docs/zeta.md | tar -x -O > "$W/work/himmel/docs/zeta.md"
 
+mkdir -p "$W/wrap/bin" "$W/wrap/dist" "$W/wrap/node_modules/sqlite-vec-linux-x64" "$W/wrapperonly/bin" "$W/direct/bin" "$W/direct/dist"
+touch "$W/wrap/bin/qmd" "$W/wrap/dist/collections.js" "$W/wrap/node_modules/sqlite-vec-linux-x64/vec0.so" "$W/wrapperonly/bin/qmd" "$W/direct/bin/qmd" "$W/direct/dist/collections.js"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n# himmel-qmd-wrapper: v1\nFORK_BIN=%s\nexec "$FORK_BIN" "$@"\n' "$W/wrap/bin/qmd" > "$W/wrapper-complete"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n# himmel-qmd-wrapper: v1\nFORK_BIN=%s\nexec "$FORK_BIN" "$@"\n' "$W/wrapperonly/bin/qmd" > "$W/wrapper-incomplete"
+eq "qmd-root: a himmel wrapper resolves to the fork root behind it" "$W/wrap" "$(python3 -I "$PINS" qmd-root "$W/wrapper-complete" --need-vec0 2>/dev/null)"
+eq "qmd-root: a wrapper-only fake install (no dist) refuses, so the real-qmd rows SKIP" 3 "$(rc_of python3 -I "$PINS" qmd-root "$W/wrapper-incomplete")"
+eq "qmd-root: a direct install without vec0.so refuses when vec0 is needed" 3 "$(rc_of python3 -I "$PINS" qmd-root "$W/direct/bin/qmd" --need-vec0)"
+eq "qmd-root: a direct install resolves when only dist is needed" "$W/direct" "$(python3 -I "$PINS" qmd-root "$W/direct/bin/qmd" 2>/dev/null)"
+mkdir -p "$W/newer/bin" "$W/newer/dist"
+touch "$W/newer/bin/qmd" "$W/newer/dist/collections.js"
+printf 'db.exec("CREATE TABLE IF NOT EXISTS qmd_future_table (id)");\n' > "$W/newer/dist/db.js"
+eq "qmd-root: an install whose schema is newer than the digest schema refuses with --check-schema" 3 "$(rc_of python3 -I "$PINS" qmd-root "$W/newer/bin/qmd" --check-schema)"
+has_reason="$(python3 -I "$PINS" qmd-root "$W/newer/bin/qmd" --check-schema 2>&1 >/dev/null)"
+case "$has_reason" in *qmd_future_table*qmd-corpus-digest/1*) pass "qmd-root: the refusal names the unknown table and the digest schema id" ;; *) fail "qmd-root: the refusal names the unknown table and the digest schema id (got '$has_reason')" ;; esac
+eq "qmd-root: the same install passes without --check-schema" "$W/newer" "$(python3 -I "$PINS" qmd-root "$W/newer/bin/qmd" 2>/dev/null)"
+mkdir -p "$W/known/bin" "$W/known/dist"
+touch "$W/known/bin/qmd" "$W/known/dist/collections.js"
+printf 'db.exec("CREATE TABLE IF NOT EXISTS processor_specs (collection TEXT PRIMARY KEY, spec TEXT NOT NULL)");\ndb.exec("CREATE TABLE IF NOT EXISTS processor_modes (collection TEXT PRIMARY KEY)");\ndb.exec("CREATE TABLE IF NOT EXISTS processor_sources (collection TEXT)");\ndb.exec("CREATE TABLE IF NOT EXISTS processor_outputs (collection TEXT)");\n' > "$W/known/dist/db.js"
+eq "qmd-root: the pinned qmd processor tables are known to the digest schema" "$W/known" "$(python3 -I "$PINS" qmd-root "$W/known/bin/qmd" --check-schema 2>/dev/null)"
+mkdir -p "$W/sp ace/wrap/bin" "$W/sp ace/wrap/dist"
+touch "$W/sp ace/wrap/bin/qmd" "$W/sp ace/wrap/dist/collections.js"
+printf '#!/usr/bin/env bash\n# himmel-qmd-wrapper: v1\nFORK_BIN=%q\n' "$W/sp ace/wrap/bin/qmd" > "$W/wrapper-spaced"
+printf '#!/usr/bin/env bash\n# himmel-qmd-wrapper: v1\nFORK_BIN="%s"\n' "$W/sp ace/wrap/bin/qmd" > "$W/wrapper-dquoted"
+printf '#!/usr/bin/env bash\n# himmel-qmd-wrapper: v1\nFORK_BIN=%s\n' "'$W/sp ace/wrap/bin/qmd'" > "$W/wrapper-squoted"
+eq "qmd-root: a backslash-escaped FORK_BIN path with a space resolves whole" "$W/sp ace/wrap" "$(python3 -I "$PINS" qmd-root "$W/wrapper-spaced" 2>/dev/null)"
+eq "qmd-root: a double-quoted FORK_BIN path with a space resolves whole" "$W/sp ace/wrap" "$(python3 -I "$PINS" qmd-root "$W/wrapper-dquoted" 2>/dev/null)"
+eq "qmd-root: a single-quoted FORK_BIN path with a space resolves whole" "$W/sp ace/wrap" "$(python3 -I "$PINS" qmd-root "$W/wrapper-squoted" 2>/dev/null)"
+mkdir -p "$W/late/bin" "$W/late/dist"
+touch "$W/late/dist/collections.js"
+printf '#!/usr/bin/env bash\necho not-a-wrapper\n# himmel-qmd-wrapper: v1\nFORK_BIN=%s\n' "$W/wrap/bin/qmd" > "$W/late/bin/qmd"
+eq "qmd-root: a wrapper marker past the header is not followed" "$W/late" "$(python3 -I "$PINS" qmd-root "$W/late/bin/qmd" 2>/dev/null)"
+python3 -I - "$PINS" "$W" <<'EOF' > "$W/digest-compat.out"
+import importlib.util, os, shutil, sqlite3, sys
+spec = importlib.util.spec_from_file_location("pins", sys.argv[1]); p = importlib.util.module_from_spec(spec); spec.loader.exec_module(p)
+w = sys.argv[2]
+old = os.path.join(w, "pre-processor.sqlite")
+c = sqlite3.connect(old); c.execute("CREATE TABLE content (hash TEXT PRIMARY KEY, doc TEXT, created_at TEXT)")
+c.execute("INSERT INTO content VALUES ('h', 'body', 't')"); c.commit(); c.close()
+new = os.path.join(w, "with-processor.sqlite")
+shutil.copyfile(old, new)
+c = sqlite3.connect(new)
+c.execute("CREATE TABLE processor_specs (collection TEXT PRIMARY KEY, spec TEXT NOT NULL)")
+c.execute("CREATE TABLE processor_modes (collection TEXT PRIMARY KEY)")
+c.execute("CREATE TABLE processor_sources (collection TEXT NOT NULL, source TEXT NOT NULL, fingerprint TEXT NOT NULL, output_count INTEGER NOT NULL, PRIMARY KEY(collection, source))")
+c.execute("CREATE TABLE processor_outputs (collection TEXT NOT NULL, source TEXT NOT NULL, path TEXT NOT NULL, hash TEXT NOT NULL, current INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(collection, path))")
+c.commit()
+empty = p.digest(new)
+c.execute("INSERT INTO processor_modes VALUES ('himmel')"); c.commit(); c.close()
+filled = p.digest(new)
+before = p.digest(old)
+print(int(before == "f99f66c7bc8bc1ae66c94ef9ae7ff9d5fa5abc1940633ec634fc735fbe175f27"), int(empty != before), int(filled != empty), p.DIGEST_SCHEMA)
+EOF
+eq "digest: a pre-processor index keeps the same digest, the processor tables only add to it, and the schema id is unchanged" "1 1 1 qmd-corpus-digest/1" "$(cat "$W/digest-compat.out")"
+sqlite3 "$W/with-processor.sqlite" 'create table processor_extra (x)'
+eq "digest: a processor-named table outside the pinned four still refuses" 3 "$(rc_of python3 -I "$PINS" digest "$W/with-processor.sqlite")"
+
 QMD="${PILOT_QMD:-$(command -v qmd || true)}"
-if [ -z "$QMD" ] || ! command -v bwrap >/dev/null 2>&1 || ! bwrap --bind / / --unshare-net true 2>/dev/null; then
-  printf 'SKIP - real-qmd rows: qmd or an unprivileged bwrap network namespace is absent on this host\n'
+QERR=""; QPKG=""
+if [ -n "$QMD" ]; then QPKG="$(python3 -I "$PINS" qmd-root "$QMD" --need-vec0 2>&1)" || { QERR="$QPKG"; QPKG=""; }; fi
+if [ -z "$QPKG" ] || ! command -v bwrap >/dev/null 2>&1 || ! bwrap --bind / / --unshare-net true 2>/dev/null; then
+  printf 'SKIP - real-qmd rows: a complete pinned qmd install or an unprivileged bwrap network namespace is absent on this host (%s)\n' "$QERR"
 else
   NETNS="$FX/netns-run.sh"
-  QPKG="$(cd "$(dirname "$(readlink -f "$QMD")")/.." && pwd)"  # gnu-ok: Linux-only suite (bwrap namespaces)
   VEC0="$QPKG/node_modules/sqlite-vec-linux-x64/vec0.so"
   printf '# Changed\nversion two\n' > "$H/docs/changed.md"
   printf '# Postpin\nwritten after the pin\n' > "$H/docs/postpin.md"

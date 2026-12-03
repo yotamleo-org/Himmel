@@ -2267,6 +2267,32 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(row.capped_carry!.pins).toContainEqual({ role: 'snapshot', path: join(dirname(f.ledgerPath), key, older), sha256: older });
     });
 
+    it('R20, R21: a spec at cap whose round 5 findings a ruling ordered fixed signs over its sealed round-6 closure returns once each re-raised finding has its R6-/P6- line, and not without one', () => {
+      const f = v2Build({ builder: 'closure-carry', variant: 'orderedFix' }); const key = v2Keys(f)[0];
+      const rows = readFileSync(f.ledgerPath, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+      expect(rows.find(r => r.row === 'critical')).toMatchObject({ closure: true, opens: 6, critics: ['spec', 'plan'], findings: [{ critic: 'spec', id: 'F40' }, { critic: 'spec', id: 'F41' }, { critic: 'plan', id: 'P5' }] });
+      expect(rows.filter(r => r.row === 'round' && r.round === 6).map(r => [r.critic, r.mode, r.named_open])).toEqual([['spec', 'closure', [expect.stringMatching(/^F41@[0-9a-f]{12}->C1$/)]], ['plan', 'closure', [expect.stringMatching(/^P5@[0-9a-f]{12}->Q1$/)]]]);
+      const row = v2Sign(f);
+      expect(row.capped_carry).toBeUndefined();
+      expect(check([key])).toEqual([`SPEC ok ${key} ${f.spec} ${row.id}`]);
+      const g = v2Build({ builder: 'closure-carry', variant: 'orderedFix', rulings: ['R6-C1'] });
+      let refusal = '';
+      try { v2Sign(g, { supersedes: row.id }); } catch (e) { refusal = (e as Error).message; }
+      expect(refusal).toContain("no 'P6-<id>' line for Q1");
+      expect(refusal).toMatch(/v2: capped-fold: capped-fold: (C1|Q1) re-raises a finding its round had to answer \(NAMED-OPEN\), so it is never carried/);
+      expect(check([key])).toEqual([`SPEC ok ${key} ${f.spec} ${row.id}`]);
+    });
+
+    it('R21 control: a minor no closure round named still carries as before', () => {
+      const f = v2Build({ builder: 'closure-carry', variant: 'carry' });
+      expect(v2Sign(f).capped_carry!.carried.map(c => [c.kind, c.finding_id])).toEqual([['plan', 'P5']]);
+    });
+
+    it('R22, R23: a closure round that drops a round-5 finding unanswered never seals, and a spec whose round 6 was never opened cannot reach a signature', () => {
+      expect(() => v2Build({ builder: 'closure-carry', variant: 'carryUnanswered' })).toThrow(/spec round 6 answers S5 nowhere/);
+      expect(() => v2Build({ builder: 'closure-carry', variant: 'orderedUnopened' })).toThrow(/spec round 6 needs a blocking finding in round 5 of either kind/);
+    });
+
     it('capped carry v2 admittedNextRound: both routes refuse and the message holds the first route reason, then the v2 reason (E13)', () => {
       const f = v2Build({ builder: 'known-single', variant: 'admittedNextRound' }); const key = v2Keys(f)[0];
       expect(() => v2Sign(f)).toThrow(new RegExp(`residual findings.*capped verifier unavailable/refused: capped-fold: capped-fold: header must declare only ${key}; v2: capped-fold: capped-fold: findings have not reached the refused round cap$`));

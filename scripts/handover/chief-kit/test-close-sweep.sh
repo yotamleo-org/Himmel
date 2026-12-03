@@ -542,6 +542,62 @@ check "failed prune: PRUNE-FAILED is logged for each" "$(sweep_out | grep -c 'cl
 contains "failed prune: the helper output is logged" "$(sweep_out)" "ERR clean-garden: boom"
 reset_logs
 
+echo "ROW: a prune that fails after the worktree is gone still drops its plugin rows"
+reset_logs
+cat > "$W/stubs/clean-fail-gone.sh" <<'STUB'
+#!/usr/bin/env bash
+case "$2" in *wm1) rm -rf "$2" ;; esac
+echo "ERR clean-garden: boom"
+exit 1
+STUB
+chmod +x "$W/stubs/clean-fail-gone.sh"
+export CLEAN_SH_BIN="$W/stubs/clean-fail-gone.sh"
+build_world plg 2 0
+export HIMMEL_INSTALLED_PLUGINS_JSON="$W/installed_plugins-plg.json"
+jq -n --arg a "$R/.claude/worktrees/wm1" --arg b "$R/.claude/worktrees/wm2" --arg live "$R" \
+    '{version:2,plugins:{"p@himmel":[{scope:"user",installPath:"/x"},{scope:"project",projectPath:$a},{scope:"local",projectPath:$a},{scope:"project",projectPath:$b},{scope:"project",projectPath:$live}]}}' \
+    > "$HIMMEL_INSTALLED_PLUGINS_JSON"
+rc=0; run_sweep "$S" || rc=$?
+check "failed prune, path gone: the drain returns 0" "$rc" "0"
+check "failed prune, path gone: both records are in failed/" "$(njson "$S/failed")/$(njson "$S/pending")" "2/0"
+check "failed prune, path gone: no project/local row names the removed worktree" "$(jq -r --arg a "$R/.claude/worktrees/wm1" '[.plugins[][] | select(.projectPath == $a)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "0"
+exists "failed prune, path kept: the other worktree is still on disk" "$R/.claude/worktrees/wm2"
+check "failed prune, path kept: the other worktree's row stays" "$(jq -r --arg b "$R/.claude/worktrees/wm2" '[.plugins[][] | select(.projectPath == $b)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "1"
+check "failed prune: the user row and the live path's row stay" "$(jq -r '[.plugins[][] | select(.scope == "user" or .projectPath == "'"$R"'")] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "2"
+unset HIMMEL_INSTALLED_PLUGINS_JSON
+export CLEAN_SH_BIN="$W/stubs/clean-fail.sh"
+reset_logs
+
+echo "ROW: a record with no repo and a gone worktree still drops its plugin rows"
+reset_logs
+S="$W/state-norepo"; DD="$W/docs-norepo"; GW="$W/gone-wt/.claude/worktrees/wx"; LW="$W/live-wt/.claude/worktrees/wy"
+mkdir -p "$LW"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""
+mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "$GW"$'\n'"$LW" ""
+export HIMMEL_INSTALLED_PLUGINS_JSON="$W/installed_plugins-n.json"
+jq -n --arg a "$GW" --arg live "$LW" \
+    '{version:2,plugins:{"p@himmel":[{scope:"project",projectPath:$a},{scope:"project",projectPath:$live}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
+run_sweep "$S"
+check "no repo: the record is skipped-no-repo" "$(rec_field "$S" N1 prune)" "skipped-no-repo"
+check "no repo: the gone worktree's row is dropped, the existing folder's row stays" "$(jq -r '[.plugins[][].projectPath] | join(",")' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "$LW"
+unset HIMMEL_INSTALLED_PLUGINS_JSON
+reset_logs
+
+echo "ROW: a record naming several worktrees drops the rows of the gone ones only"
+reset_logs
+RM="$W/repo-multi"; S="$W/state-multi"; DD="$W/docs-multi"; GW="$W/gone-wt2/.claude/worktrees/wx"; LW="$W/live-wt2/.claude/worktrees/wy"
+mk_repo "$RM" owner/repo; mkdir -p "$LW"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""
+mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "$GW"$'\n'"$LW" "$RM"
+export HIMMEL_INSTALLED_PLUGINS_JSON="$W/installed_plugins-m.json"
+jq -n --arg a "$GW" --arg live "$LW" \
+    '{version:2,plugins:{"p@himmel":[{scope:"project",projectPath:$a},{scope:"project",projectPath:$live}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
+run_sweep "$S"
+check "several worktrees: the record is skipped:worktrees=2" "$(rec_field "$S" N1 prune)" "skipped:worktrees=2"
+check "several worktrees: the gone worktree's row is dropped, the existing folder's row stays" "$(jq -r '[.plugins[][].projectPath] | join(",")' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "$LW"
+unset HIMMEL_INSTALLED_PLUGINS_JSON
+reset_logs
+
 echo "ROW: a record that cannot be saved stays in pending/"
 reset_logs
 build_world s 1 0

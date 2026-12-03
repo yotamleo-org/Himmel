@@ -14,6 +14,7 @@ command -v python3 >/dev/null 2>&1 || exit 0
 payload=""
 IFS= read -r -t 5 -d '' payload
 [ -n "$payload" ] || exit 0
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "ask-mirror.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 fields="$(printf '%s' "$payload" | jq -r '[(.session_id // ""), (.transcript_path // "")] | @tsv' 2>/dev/null)" || exit 0  # swallow-ok: junk payload posts nothing
 IFS='	' read -r session_id transcript <<EOF
 $fields
@@ -62,6 +63,7 @@ fi
 [ -n "$reply" ] || exit 0
 grep -Eq '^[[:blank:]]*((([0-9]+[.)])|-|\*|•)[[:blank:]]*)?Needs you:' <<<"$reply" || exit 0
 
+# shellcheck disable=SC2016
 blocks="$(printf '%s' "$reply" | python3 -c '
 import hashlib, json, re, sys
 chief = sys.argv[1]
@@ -69,8 +71,9 @@ lines = sys.stdin.read().split("\n")
 blocks, i, n = [], 0, len(lines)
 def fence(i):
     code = []
+    ticks = len(lines[i].strip()) - len(lines[i].strip().lstrip("`"))
     i += 1
-    while i < n and not lines[i].lstrip().startswith("```"):
+    while i < n and not (set(lines[i].strip()) == {"`"} and len(lines[i].strip()) >= ticks):
         code.append(lines[i]); i += 1
     return "\n".join(code), i + 1
 def squeeze(t):
@@ -78,6 +81,31 @@ def squeeze(t):
 def digest(*parts):
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
+bang = re.compile(r"^[ \t]*!\s+\S")
+item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
+span = re.compile(r"^\s*`([^`]+)`\s*$")
+def cmd(l, cont, blank):
+    if mark.match(l):
+        return None
+    ind = re.match(r"^(?: {4}|\t)[ \t]*\S", l)
+    if cont and ind:
+        return re.sub(r"^(?: {4}|\t)", "", l).rstrip()
+    if bang.match(l):
+        return l.strip()
+    sp = span.match(l)
+    if sp:
+        return sp.group(1).strip()
+    if ind and not item.match(l):
+        return re.sub(r"^(?: {4}|\t)", "", l).rstrip()
+    t = l.strip()
+    if blank and re.match(r"^[A-Za-z0-9._-]{4,64}$", t) and not re.match(r"^HIMMEL-\d+$", t) and (re.search(r"\d", t) or re.match(r"^[A-Z]+(-[A-Z]+)+$", t)):
+        return t
+    return None
+def wrap(c):
+    if not c:
+        return ""
+    f = "`" * max(3, max([len(m) for m in re.findall(r"`+", c)] or [0]) + 1)
+    return f + "\n" + c + "\n" + f
 while i < n:
     m = mark.match(lines[i])
     if not m:
@@ -87,24 +115,58 @@ while i < n:
     num = re.search(r"(?:^|\s)(\d+[.)])\s*$", first[:cut])
     first_n = squeeze(first[cut:])
     first_p = num.group(1) + " " + first_n if num else first_n
-    more, codes = [], []
+    more, groups, cur = [], [], []
+    incont = False
     i += 1
     while i < n and lines[i].strip() and not mark.match(lines[i]):
-        if lines[i].lstrip().startswith("```"):
-            c, i = fence(i); codes.append(c)
+        if incont and re.match(r"^(?: {4}|\t)[ \t]*\S", lines[i]):
+            cur.append(cmd(lines[i], True, False)); i += 1
+        elif lines[i].lstrip().startswith("```"):
+            if cur:
+                groups.append("\n".join(cur)); cur = []
+            c, i = fence(i); groups.append(c); incont = False
+        elif bang.match(lines[i]) or span.match(lines[i]):
+            cur.append(cmd(lines[i], False, False)); i += 1; incont = True
         else:
-            more.append(squeeze(lines[i])); i += 1
+            more.append(squeeze(lines[i])); i += 1; incont = False
     j = i
-    while j < n and not lines[j].strip():
-        j += 1
-    if j < n and lines[j].lstrip().startswith("```"):
-        c, i = fence(j); codes.append(c)
+    last_bare = False
+    for _ in range(n + 1):
+        k = j
+        while k < n and not lines[k].strip():
+            k += 1
+        if k >= n or mark.match(lines[k]):
+            break
+        gap = k > j
+        l = lines[k]
+        if l.lstrip().startswith("```") and not (cur and not last_bare and re.match(r"^(?: {4}|\t)[ \t]*\S", l)):
+            if cur:
+                groups.append("\n".join(cur)); cur = []
+            c, j = fence(k); groups.append(c); last_bare = False
+            continue
+        c = cmd(l, bool(cur) and not last_bare, gap)
+        if c is None:
+            break
+        if not (bang.match(l) or span.match(l) or re.match(r"^(?: {4}|\t)[ \t]*\S", l)):
+            if cur:
+                groups.append("\n".join(cur)); cur = []
+            groups.append(c); last_bare = True
+        else:
+            if gap and cur:
+                cur.extend([""] * (k - j))
+            cur.append(c); last_bare = False
+        j = k + 1
+    if cur:
+        groups.append("\n".join(cur))
+    i = j
     p = "\n".join([first_p] + more).strip()
     nf = "\n".join([first_n] + more).strip()
     nc = " ".join(nf.split())
-    c = "\n".join(codes).strip()
+    groups = [re.sub(r"\A(?:[ \t]*\n)+", "", g).rstrip() for g in groups]
+    groups = [g for g in groups if g]
+    c = "\n".join(groups)
     blocks.append({"key": digest(chief, nc, c), "askkey": digest(chief, nc),
-                   "okey": "ask-" + digest(chief, nf, c)[:16], "ask": p, "code": c})
+                   "okey": "ask-" + digest(chief, nf, c)[:16], "ask": p, "code": c, "msgs": [wrap(g) for g in groups]})
 for b in blocks:
     print(json.dumps(b))
 ' "$chief" 2>/dev/null)" || exit 0
@@ -130,6 +192,16 @@ post() {
     fi
 }
 
+post_codes() {
+    local m=0 id
+    while [ "$m" -lt "$nmsg" ]; do
+        id="$okey-code"
+        [ "$m" -gt 0 ] && id="$okey-code$((m + 1))"
+        post "$id" "$(printf '%s' "$row" | jq -r ".msgs[$m]")" || return 1
+        m=$((m + 1))
+    done
+}
+
 owe() {
     bash "$OWE_SH" add --bucket "${chief_doc%/*}" --chief "$chief" --kind step \
         --text "$1: $line" --identity "$key" >/dev/null 2>&1 </dev/null \
@@ -143,6 +215,7 @@ while IFS= read -r row; do
     okey="$(printf '%s' "$row" | jq -r '.okey')"
     ask="$(printf '%s' "$row" | jq -r '.ask')"
     code="$(printf '%s' "$row" | jq -r '.code')"
+    nmsg="$(printf '%s' "$row" | jq -r '.msgs | length')"
     [ -n "$key" ] && [ -n "$ask" ] && [ -n "$okey" ] || continue
     grep -qxF "$key" "$sent" 2>/dev/null && continue
     [ -z "$code" ] && grep -qxF "$askkey" "$sent" 2>/dev/null && continue
@@ -157,7 +230,7 @@ while IFS= read -r row; do
     elif mkdir -p "$posted_dir" 2>/dev/null; then
         printf '%s' "$ask" > "$stored.$$" 2>/dev/null && mv -f "$stored.$$" "$stored" 2>/dev/null
     fi
-    if post "$okey" "$ask" && { [ -z "$code" ] || post "$okey-code" "$code"; }; then
+    if post "$okey" "$ask" && post_codes; then
         printf '%s\n%s\n' "$key" "$askkey" >> "$sent"
     else
         export CHIEF_ROUTE_RECEIPT_WAIT_SEC=0

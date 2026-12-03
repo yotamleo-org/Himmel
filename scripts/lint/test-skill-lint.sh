@@ -28,6 +28,14 @@
 #      [desc-yaml-unchecked]); every row runs with CI unset except Y6.
 #  C1-C6 [ref-no-contents]: a reference file over 100 lines with no contents
 #      heading in its first 30 lines gets the advisory; allowlisted ones do not.
+#  P1-P9 [mo-no-codex-policy]: a folder under .agents/skills is manual-only
+#      when its own SKILL.md carries disable-model-invocation: true (P6: a copy
+#      shared under another name, unslop as unslop-prose) or an in-scope
+#      SKILL.md of its name does; it fails without its agents/openai.yaml and
+#      passes with it; a skill without the switch, or with no shared copy, is
+#      not flagged; the real tree is clean. P7: a policy file that allows
+#      implicit invocation fails; P8: a one-file lint still reads the mirror;
+#      P9: the setting must be a direct child of policy:.
 #
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
@@ -972,6 +980,49 @@ OUTC5B="$(cd "$RR" && SKILL_LINT_SIZE_ALLOWLIST="$RR/allow.txt" bash "$LINT" 2>&
 assert_not_contains "C5: an allowlisted vendored reference is silent" "[ref-no-contents]" "$OUTC5B"
 
 assert_not_contains "C6: the real tree prints no [ref-no-contents]" "[ref-no-contents]" "$OUT9"
+
+printf '\nRows P1-P9: [mo-no-codex-policy]\n'
+
+PR="$TMP_ROOT/policyrepo"
+mkdir -p "$PR/.claude/skills/manual" "$PR/.claude/skills/auto" "$PR/.claude/skills/solo" \
+    "$PR/.agents/skills/manual" "$PR/.agents/skills/auto"
+printf -- '---\nname: manual\ndescription: a manual-only skill\ndisable-model-invocation: true\n---\n' > "$PR/.claude/skills/manual/SKILL.md"
+printf -- '---\nname: auto\ndescription: a model-invoked skill\n---\n' > "$PR/.claude/skills/auto/SKILL.md"
+printf -- '---\nname: solo\ndescription: a manual-only skill with no shared copy\ndisable-model-invocation: true\n---\n' > "$PR/.claude/skills/solo/SKILL.md"
+printf -- '---\nname: manual\ndescription: a manual-only skill\n---\n' > "$PR/.agents/skills/manual/SKILL.md"
+printf -- '---\nname: auto\ndescription: a model-invoked skill\n---\n' > "$PR/.agents/skills/auto/SKILL.md"
+mkdir -p "$PR/.claude/skills/unslop" "$PR/.agents/skills/unslop-prose"
+printf -- '---\nname: unslop\ndescription: a manual-only skill shared under another name\ndisable-model-invocation: true\n---\n' > "$PR/.claude/skills/unslop/SKILL.md"
+printf -- '---\nname: unslop-prose\ndescription: a manual-only skill shared under another name\ndisable-model-invocation: true\n---\n' > "$PR/.agents/skills/unslop-prose/SKILL.md"
+(cd "$PR" && git init -q)
+
+OUTP1="$(cd "$PR" && bash "$LINT" 2>&1)"; ECP1=$?
+assert_contains "P1: a manual-only skill with a shared copy and no policy file is flagged" "[mo-no-codex-policy] .agents/skills/manual " "$OUTP1"
+if [ "$ECP1" -eq 1 ]; then pass "P1: exits 1"; else fail "P1: expected exit 1, got $ECP1" "$OUTP1"; fi
+assert_not_contains "P2: a skill without the Claude switch is not flagged" "[mo-no-codex-policy] .agents/skills/auto " "$OUTP1"
+assert_not_contains "P3: a manual-only skill with no shared copy is not flagged" "solo" "$OUTP1"
+assert_contains "P6: a copy shared under another name that carries the switch is flagged" "[mo-no-codex-policy] .agents/skills/unslop-prose " "$OUTP1"
+
+mkdir -p "$PR/.agents/skills/manual/agents" "$PR/.agents/skills/unslop-prose/agents"
+printf 'policy:\n  allow_implicit_invocation: false\n' > "$PR/.agents/skills/manual/agents/openai.yaml"
+printf 'policy:\n  allow_implicit_invocation: false\n' > "$PR/.agents/skills/unslop-prose/agents/openai.yaml"
+OUTP4="$(cd "$PR" && bash "$LINT" 2>&1)"; ECP4=$?
+assert_not_contains "P4: shared copies with their policy files pass" "[mo-no-codex-policy]" "$OUTP4"
+if [ "$ECP4" -eq 0 ]; then pass "P4: exits 0"; else fail "P4: expected exit 0, got $ECP4" "$OUTP4"; fi
+
+printf 'policy:\n  allow_implicit_invocation: true\n' > "$PR/.agents/skills/unslop-prose/agents/openai.yaml"
+OUTP7="$(cd "$PR" && bash "$LINT" 2>&1)"; ECP7=$?
+assert_contains "P7: a policy file that allows implicit invocation is flagged" "[mo-no-codex-policy] .agents/skills/unslop-prose " "$OUTP7"
+if [ "$ECP7" -eq 1 ]; then pass "P7: exits 1"; else fail "P7: expected exit 1, got $ECP7" "$OUTP7"; fi
+printf 'policy:\n  other:\n    allow_implicit_invocation: false\n' > "$PR/.agents/skills/manual/agents/openai.yaml"
+OUTP9="$(cd "$PR" && bash "$LINT" 2>&1)"
+assert_contains "P9: a setting nested below a child of policy: is flagged" "[mo-no-codex-policy] .agents/skills/manual " "$OUTP9"
+printf 'policy:\n  allow_implicit_invocation: false\n' > "$PR/.agents/skills/manual/agents/openai.yaml"
+OUTP8="$(cd "$PR" && bash "$LINT" .claude/skills/auto/SKILL.md 2>&1)"; ECP8=$?
+assert_contains "P8: a lint of one unrelated file still reads the copy's own switch" "[mo-no-codex-policy] .agents/skills/unslop-prose " "$OUTP8"
+if [ "$ECP8" -eq 1 ]; then pass "P8: exits 1"; else fail "P8: expected exit 1, got $ECP8" "$OUTP8"; fi
+
+assert_not_contains "P5: the real tree prints no [mo-no-codex-policy]" "[mo-no-codex-policy]" "$OUT9"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

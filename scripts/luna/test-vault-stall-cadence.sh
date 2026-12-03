@@ -1011,5 +1011,52 @@ assert_eq "T65 the run after the hook is fixed exits 0" "0" "$rc2"
 assert_eq "T65 after the hook is fixed nothing is auto-committed" "$before" "$(head_sha)"
 assert_eq "T65 the handover entry stays staged" "handovers/state.json note.md " "$(staged)"
 
+lane_vault() {
+    mkvault
+    mkdir -p "$V/scripts/hooks" "$V/docs" "$V/.obsidian"
+    cp "$ROOT/templates/luna-second-brain/scripts/hooks/check-pr-lane-staged.sh" "$V/scripts/hooks/"
+    printf '  - repo: local\n    hooks:\n      - id: pr-lane-isolation\n' >>"$V/.pre-commit-config.yaml"
+    git -C "$V" add -A
+    GIT_COMMITTER_DATE="@$(($(date +%s) - 7200)) +0000" GIT_AUTHOR_DATE="@$(($(date +%s) - 7200)) +0000" \
+        git -C "$V" commit -q -m lane
+    cat >"$V/.git/hooks/pre-commit" <<'HOOK'
+#!/usr/bin/env bash
+if git diff --cached --name-only | grep -qE '^(docs/|\.obsidian/)'; then
+    printf 'PR-lane isolation...Failed\n- hook id: pr-lane-isolation\n- exit code: 1\n'; exit 1
+fi
+exit 0
+HOOK
+    chmod +x "$V/.git/hooks/pre-commit"
+}
+lane_vault
+echo "a note" >"$V/note.md"; echo d >"$V/docs/probe new.md"; echo '[]' >"$V/.obsidian/community-plugins.json"
+backdate "$V/note.md" "$V/docs/probe new.md" "$V/.obsidian/community-plugins.json"
+out="$(run_ac)"; rc=$?
+assert_eq "T66 dirty PR-lane paths: exits 0" "0" "$rc"
+assert_eq "T66 the commit holds the note only" "note.md " "$(head_files)"
+assert_has "T66 the run names the docs path" "docs/probe new.md" "$out"
+assert_has "T66 the run names the plugins file" ".obsidian/community-plugins.json" "$out"
+assert_has "T66 the run says why" "PR lane" "$out"
+assert_eq "T66 nothing is left staged" "" "$(staged)"
+before="$(head_sha)"; out="$(run_ac)"
+assert_eq "T66b only PR-lane paths dirty: no commit" "$before" "$(head_sha)"
+assert_has "T66b they are still named" "docs/probe new.md" "$out"
+lane_vault
+printf 'one\ntwo\nthree\n' >"$V/moved.md"; git -C "$V" add moved.md
+printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/allow-hook"
+cp "$V/.git/hooks/pre-commit" "$TMP/lane-hook"; cp "$TMP/allow-hook" "$V/.git/hooks/pre-commit"
+GIT_COMMITTER_DATE="@$(($(date +%s) - 7200)) +0000" git -C "$V" commit -q -m moved
+cp "$TMP/lane-hook" "$V/.git/hooks/pre-commit"
+mv "$V/moved.md" "$V/docs/moved.md"; echo "a note" >"$V/other.md"; backdate "$V/docs/moved.md" "$V/other.md"
+run_ac >/dev/null
+assert_eq "T66d a note moved into the PR lane: only the other note is committed" "other.md " "$(head_files)"
+assert_eq "T66d the moved note is still tracked" "moved.md" "$(git -C "$V" ls-tree -r HEAD --name-only | grep '^moved\.md$')"
+lane_vault
+git -C "$V" switch -q -c side
+echo d >"$V/docs/probe.md"; backdate "$V/docs/probe.md"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$V/.git/hooks/pre-commit"
+run_ac >/dev/null
+assert_eq "T66c control: off main a PR-lane path is committed" "docs/probe.md " "$(head_files)"
+
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi

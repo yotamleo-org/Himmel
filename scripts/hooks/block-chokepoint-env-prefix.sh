@@ -232,6 +232,7 @@ if [ "${ENV_PREFIX_GUARD_OK:-0}" = "1" ]; then
     exit 0
 fi
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-chokepoint-env-prefix.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || { warn "jq not on PATH -- allowing (fail-open, no gate)"; exit 0; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

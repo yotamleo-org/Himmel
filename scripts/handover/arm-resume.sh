@@ -259,6 +259,13 @@
 #      replay of a (handover, reset) pair whose arm already FIRED is NOT an
 #      error: it exits 0 without arming (the limit-resume key). A pair whose
 #      arm never fired (cancelled, reaped) re-arms.
+#   25 prompt-target refused — the model is older than the version the Launch
+#      preamble of docs/handover/afk-mode.md is written for, or the record of
+#      target versions cannot be read. Launch the model the message names, or
+#      set PROMPT_TARGET_OK=1 in the launching shell to arm it anyway.
+#   26 no route — no --model was given and scripts/lanes/route.mjs gave no
+#      route for the resume's kind (node missing, the router failed or
+#      refused). Pass --model <name> to arm on a named model.
 #   77 test-run refused — a test on the station tried to install a real crontab
 #      entry or at job, or (hard removal only) to remove a superseded one
 #      (scripts/lib/test-run-guard, exit 77); nothing was scheduled or removed.
@@ -284,8 +291,10 @@ DRY_RUN=0
 RESUME_CWD_OVERRIDE=""
 CHANNELS=""
 MODEL=""
+EFFORT=""
 PROFILE=""
 FABLE_OK=""
+SHIP_ONLY=0
 _arm_profile_settings_flag() {
     local prof="$PROFILE" settings
     if [ -z "$prof" ]; then
@@ -332,7 +341,7 @@ _epoch_hhmm() { py_armor_capture -c 'import sys,datetime; print(datetime.datetim
 
 usage() {
     cat <<'EOF'
-Usage: arm-resume.sh --handover <path> [--time <HH:MM|smart|auto>] [--force] [--long-gap] [--dedup-any] [--source-key <tag>] [--limit-reset <tag>] [--dry-run] [--automerge] [--no-automerge] [--safety-child] [--model <name>] [--fable-ok <reason>] [--context <1m|standard>] [--tier worker] [--provisional-base-ok]
+Usage: arm-resume.sh --handover <path> [--time <HH:MM|smart|auto>] [--force] [--long-gap] [--dedup-any] [--source-key <tag>] [--limit-reset <tag>] [--dry-run] [--automerge] [--no-automerge] [--safety-child] [--model <name>] [--effort <level>] [--ship-only] [--fable-ok <reason>] [--context <1m|standard>] [--tier worker] [--provisional-base-ok]
 
 Arms the OS scheduler to relaunch claude at the given time with a
 resume prompt referencing the given handover file. Dedup-guarded
@@ -391,16 +400,29 @@ Optional:
   --model <name>     Pass --model <name> to the relaunched claude (e.g.
                      opus, sonnet, haiku, or a full model id). Passed
                      through verbatim — no validation against a model
-                     list. Omitted defaults to opus for an ordinary
-                     (non-chief) arm; a
-                     *-chief.md handover keeps the operator's default
-                     model instead and may pin a Fable-family model.
+                     list. Omitted, the model and effort are the route
+                     scripts/lanes/route.mjs gives the resume's kind: a
+                     *-chief.md or *-console.md handover is kind chief, a
+                     ship-only resume (--ship-only) is kind
+                     ship-only-resume, a handover with a Proof leg line
+                     is kind proof-run, else its Leg kind line (design or
+                     build; build when it has none). With no route the
+                     arm is refused (rc=26). The relaunch carries the
+                     route's --effort, and its launch record the route id
+                     and that effort. A *-chief.md handover may pin a
+                     Fable-family model.
                      A Fable-family value (matched by
                      substring, e.g. fable, claude-fable-5) on a
                      non-chief arm is refused (rc=20) unless paired
                      with --fable-ok. Not part of the dedup identity:
                      the same handover still dedupes regardless of
                      --model.
+  --effort <level>   Pass --effort <level> to the relaunched claude; one
+                     of the efforts in scripts/lanes/routing-table.json.
+                     It wins over the route's effort, with or without
+                     --model, and is the effort the launch record keeps.
+  --ship-only        The resume only ships (push, PR, CI, merge): it is
+                     routed as kind ship-only-resume. Ignored on a chief.
   --fable-ok <reason>
                      Justify an explicit Fable-family --model pin on a
                      non-chief arm. Free
@@ -627,6 +649,19 @@ while [ $# -gt 0 ]; do
             esac
             shift
             ;;
+        --effort)
+            if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ]; then
+                echo "ERR arm-resume: --effort requires a value" >&2
+                exit 2
+            fi
+            EFFORT="$2"; shift 2 ;;
+        --effort=*)
+            EFFORT="${1#--effort=}"
+            if [ -z "$EFFORT" ]; then
+                echo "ERR arm-resume: --effort requires a value" >&2
+                exit 2
+            fi
+            shift ;;
         --context)
             if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ]; then
                 echo "ERR arm-resume: --context requires a non-empty, non-option value" >&2
@@ -662,6 +697,10 @@ while [ $# -gt 0 ]; do
             TIER="$(_arm_tier "${1#--tier=}")" || exit 2
             shift
             ;;
+        --ship-only)   SHIP_ONLY=1; shift ;;
+        --ship-only=*)
+            echo "ERR arm-resume: --ship-only takes no value" >&2
+            exit 2 ;;
         --fable-ok)
             if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ]; then
                 echo "ERR arm-resume: --fable-ok requires a non-empty, non-option value" >&2
@@ -832,6 +871,47 @@ _arm_is_chief=0
 case "$(basename -- "$HANDOVER_PATH" | tr '[:upper:]' '[:lower:]')" in
     *-console.md|*-chief.md) _arm_is_chief=1 ;;
 esac
+if [ "$_arm_is_chief" -eq 1 ]; then
+    _arm_route_kind=chief
+elif [ "$SHIP_ONLY" -eq 1 ]; then
+    _arm_route_kind=ship-only-resume
+elif [ -f "$HANDOVER_PATH" ] && grep -q '^> \*\*Proof leg:\*\*' "$HANDOVER_PATH"; then
+    _arm_route_kind=proof-run
+elif [ -f "$HANDOVER_PATH" ] && grep -q '^> \*\*Leg kind:\*\* design[[:space:]]*$' "$HANDOVER_PATH"; then
+    _arm_route_kind=design
+else
+    _arm_route_kind=build
+fi
+if [ -n "$EFFORT" ]; then
+    if ! _arm_efforts="$(jq -r '.efforts | join(" ")' "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes/routing-table.json")"; then
+        echo "ERR arm-resume: --effort cannot be checked: scripts/lanes/routing-table.json has no readable efforts list" >&2
+        exit 2
+    fi
+    _arm_effort_ok=0
+    for _arm_e in $_arm_efforts; do
+        if [ "$_arm_e" = "$EFFORT" ]; then _arm_effort_ok=1; fi
+    done
+    if [ "$_arm_effort_ok" -eq 0 ]; then
+        echo "ERR arm-resume: --effort must be one of: $_arm_efforts" >&2
+        exit 2
+    fi
+fi
+ROUTE_ID="" ROUTE_EFFORT="" _arm_route_model="" _arm_route_rule=""
+_arm_route_json="$(node "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes/route.mjs" ask --kind "$_arm_route_kind" --no-lanes 2>/dev/null)" || _arm_route_json=""  # swallow-ok: no answer is no route, which refuses an unpinned arm below
+if [ -n "$_arm_route_json" ] && _arm_route_fields="$(printf '%s' "$_arm_route_json" | jq -er 'select(.refusal == null and (.route_id | type) == "string" and (.model | type) == "string" and (.effort | type) == "string") | [.route_id, .rule, .model, .effort] | join(" ")' 2>/dev/null)"; then
+    read -r ROUTE_ID _arm_route_rule _arm_route_model ROUTE_EFFORT <<<"$_arm_route_fields"
+fi
+if [ -z "$ROUTE_ID" ] && [ -z "$MODEL" ]; then
+    echo "ERR arm-resume: scripts/lanes/route.mjs gave no route for kind $_arm_route_kind, so this resume has no model. Fix the router, or pass --model <name> to arm on a named model." >&2
+    exit 26
+fi
+_arm_route_note=""
+[ -z "$ROUTE_ID" ] || _arm_route_note="route $_arm_route_rule for kind $_arm_route_kind, effort $ROUTE_EFFORT, route id $ROUTE_ID"
+_arm_routed=0
+if [ -z "$MODEL" ]; then
+    MODEL="$_arm_route_model"
+    _arm_routed=1
+fi
 
 _arm_model_is_fable=0
 if [ -n "$MODEL" ] && chief_context_model_is_fable "$MODEL"; then
@@ -840,21 +920,31 @@ fi
 
 MODEL_REASON=""
 if [ -n "$MODEL" ] && [ "$_arm_model_is_fable" -eq 1 ] && [ "$_arm_is_chief" -eq 0 ] && [ -z "$FABLE_OK" ]; then
-    echo "ERR arm-resume: --model $MODEL is Fable-family, and a non-chief arm may not pin it without a reason. Pass --fable-ok \"<reason>\" to arm it anyway, or drop --model to get the opus default. *-chief.md handovers are exempt: a chief arm may pin Fable." >&2
+    echo "ERR arm-resume: --model $MODEL is Fable-family, and a non-chief arm may not pin it without a reason. Pass --fable-ok \"<reason>\" to arm it anyway, or drop --model to take the route. *-chief.md handovers are exempt: a chief arm may pin Fable." >&2
     exit 20
-elif [ -n "$MODEL" ] && [ "$_arm_model_is_fable" -eq 1 ] && [ "$_arm_is_chief" -eq 1 ]; then
+elif [ "$_arm_routed" -eq 1 ]; then
+    MODEL_REASON="model=$MODEL (no --model given; $_arm_route_note)"
+elif [ "$_arm_model_is_fable" -eq 1 ] && [ "$_arm_is_chief" -eq 1 ]; then
     MODEL_REASON="model=$MODEL (fable pinned; chief arm, exempt from --fable-ok)"
-elif [ -n "$MODEL" ] && [ "$_arm_model_is_fable" -eq 1 ]; then
+elif [ "$_arm_model_is_fable" -eq 1 ]; then
     MODEL_REASON="model=$MODEL (fable pinned; reason: $FABLE_OK)"
-elif [ -z "$MODEL" ] && [ "$_arm_is_chief" -eq 0 ]; then
-    MODEL="opus"
-    MODEL_REASON="model=opus (no --model given; non-chief arms default to opus)"
-elif [ -z "$MODEL" ] && [ "$_arm_is_chief" -eq 1 ]; then
-    MODEL_REASON="model=<operator default> (chief arm, unpinned -- no model flag passed, so the launched claude uses the operator's own default; arm-resume never forces Fable)"
 else
     MODEL_REASON="model=$MODEL (explicitly pinned)"
 fi
+if [ "$_arm_routed" -eq 0 ] && [ -n "$ROUTE_ID" ]; then
+    MODEL_REASON="$MODEL_REASON; route $_arm_route_rule for kind $_arm_route_kind says $_arm_route_model at $ROUTE_EFFORT (route id $ROUTE_ID)"
+fi
+if [ -n "$EFFORT" ]; then
+    MODEL_REASON="$MODEL_REASON; effort $EFFORT (explicit --effort, over the route's ${ROUTE_EFFORT:-none})"
+    ROUTE_EFFORT="$EFFORT"
+fi
 echo "arm-resume: $MODEL_REASON"
+
+if ! _pt_out="$(bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/prompt-target.sh" check --model "$MODEL" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../docs/handover/afk-mode.md" 2>&1)"; then
+    echo "ERR arm-resume: ${_pt_out:-prompt-target.sh gave no answer}" >&2
+    exit 25
+fi
+[ -z "$_pt_out" ] || echo "arm-resume: $_pt_out"
 
 if [ -z "$CONTEXT_MODE" ]; then
     chief_context_default "$_arm_is_chief" "${CHIEF_CONTEXT:-}"
@@ -2847,6 +2937,7 @@ _crontab_schedule() {
     [ -n "$MODEL" ] && q_model="--model $(printf '%q' "$MODEL") "
     [ -n "$q_subagent_caps" ] && subagent_caps_is_haiku "$MODEL" && q_model="${q_model}--disallowedTools Agent "
     q_autocompact="--autocompact $(printf '%q' "$AUTOCOMPACT") "
+    [ -z "$ROUTE_EFFORT" ] || q_autocompact="${q_autocompact}--effort $(printf '%q' "$ROUTE_EFFORT") "
     q_autocompact="$q_autocompact$(_arm_profile_settings_flag)" || exit 2
     local claude_abs q_claude
     claude_abs=$(command -v claude 2>/dev/null) || claude_abs=""
@@ -2884,13 +2975,13 @@ fi"
         fi
     fi
     # launch-profile-ok: q_autocompact above carries --settings (_arm_profile_settings_flag)
-    local tail="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED && ${q_subagent_caps:+$q_subagent_caps && }export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1 && ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact"
+    local tail="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK && ${q_subagent_caps:+$q_subagent_caps && }export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1 && ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact"
     if [ "$HEADROOM_PROXY_ACTIVE" -eq 1 ]; then
         local q_hb q_log q_curl
         q_hb=$(printf '%q' "$HEADROOM_BIN")
         q_log=$(printf '%q' "$HOME/.headroom-proxy.log")
         q_curl=$(printf '%q' "$HEADROOM_CURL")
-        tail="{ unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED; ${q_subagent_caps:+$q_subagent_caps; }export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1; $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1 || { $q_hb proxy --port $HEADROOM_PROXY_PORT >> $q_log 2>&1 & sleep 3; }; if $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1; then echo \"\$(date) arm=$TASK_NAME mode=proxied\" >> $q_log; ANTHROPIC_BASE_URL=http://127.0.0.1:$HEADROOM_PROXY_PORT HEADROOM_OFFLINE=1 ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; else echo \"\$(date) arm=$TASK_NAME mode=bare-fallback\" >> $q_log; ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; fi; }"
+        tail="{ unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK; ${q_subagent_caps:+$q_subagent_caps; }export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1; $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1 || { $q_hb proxy --port $HEADROOM_PROXY_PORT >> $q_log 2>&1 & sleep 3; }; if $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1; then echo \"\$(date) arm=$TASK_NAME mode=proxied\" >> $q_log; ANTHROPIC_BASE_URL=http://127.0.0.1:$HEADROOM_PROXY_PORT HEADROOM_OFFLINE=1 ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; else echo \"\$(date) arm=$TASK_NAME mode=bare-fallback\" >> $q_log; ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; fi; }"
     fi
     _arm_require_worker_autocompact_argv "$tail"
     tail=$(_arm_runtime_body "$tail")
@@ -3090,6 +3181,7 @@ schedule_arm() {
                 [ -n "$MODEL" ] && q_model="--model $(printf '%q' "$MODEL") "
                 [ -n "$q_subagent_caps" ] && subagent_caps_is_haiku "$MODEL" && q_model="${q_model}--disallowedTools Agent "
                 q_autocompact="--autocompact $(printf '%q' "$AUTOCOMPACT") "
+                [ -z "$ROUTE_EFFORT" ] || q_autocompact="${q_autocompact}--effort $(printf '%q' "$ROUTE_EFFORT") "
                 q_autocompact="$q_autocompact$(_arm_profile_settings_flag)" || exit 2
                 local q_automerge=""
                 if [ "$AUTOMERGE" -eq 1 ]; then
@@ -3100,7 +3192,7 @@ schedule_arm() {
                     fi
                 fi
                 # launch-profile-ok: q_autocompact above carries --settings (_arm_profile_settings_flag)
-                local launch_lines="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
+                local launch_lines="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK
 ${q_subagent_caps}
 export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1
 ${q_automerge}claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact"
@@ -3110,7 +3202,7 @@ ${q_automerge}claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact"
                     q_log=$(printf '%q' "$HOME/.headroom-proxy.log")
                     q_curl=$(printf '%q' "$HEADROOM_CURL")
                     # launch-profile-ok: q_autocompact above carries --settings (_arm_profile_settings_flag)
-                    launch_lines="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
+                    launch_lines="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK
 ${q_subagent_caps}
 export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1
 $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1 || { $q_hb proxy --port $HEADROOM_PROXY_PORT >> $q_log 2>&1 & sleep 3; }
@@ -3291,7 +3383,7 @@ if [ "$_arm_is_chief" -eq 1 ] && ! chief_context_write_record "$SESSION_NAME" "$
 fi
 if [ "$_arm_is_chief" -eq 0 ]; then
     _arm_rec_profile="${PROFILE:-$(bash "$SCRIPT_DIR/../lanes/role-profile.sh" "$HANDOVER_PATH" 2>/dev/null)}"
-    bash "$SCRIPT_DIR/launch-record.sh" "$SESSION_NAME" "${_arm_rec_profile:-user}" native resume "" "${MODEL:-default}" || true
+    bash "$SCRIPT_DIR/launch-record.sh" "$SESSION_NAME" "${_arm_rec_profile:-user}" native resume "" "${MODEL:-default}" "${ROUTE_ID:-none}" "$ROUTE_EFFORT" || true
     unset _arm_rec_profile
 fi
 

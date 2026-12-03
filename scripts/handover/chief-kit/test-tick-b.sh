@@ -58,6 +58,33 @@ contains 'a board with another fingerprint reads board=STALE:<age>' "$(t3361)" '
 touch -d '12 minutes ago' "$board3361"  # gnu-ok: chief kit is Linux-only
 contains 'a young stale board ages in minutes' "$(t3361)" ' board=STALE:12m'
 if command -v node >/dev/null 2>&1; then
+    rm -f "$board3361" "$W/handover/chief.board.lock"
+    lock3361="$W/handover/chief.board.lock"
+    t3361 >/dev/null
+    contains 'a plain tick (no TICK_BOARD_RENDER) takes no render lock' "$([ -e "$lock3361" ] && echo present || echo absent)" 'absent'
+    sleep 1
+    contains 'a plain tick (no TICK_BOARD_RENDER) renders no board' "$([ -e "$board3361" ] && echo present || echo absent)" 'absent'
+    BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 t3361 --emit-fp >/dev/null
+    BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 TICK_FAST=1 t3361 >/dev/null
+    contains '--emit-fp and TICK_FAST ticks take no render lock (the recursion guards)' "$([ -e "$lock3361" ] && echo present || echo absent)" 'absent'
+    sleep 1
+    contains '--emit-fp and TICK_FAST ticks render no board (the recursion guards)' "$([ -e "$board3361" ] && echo present || echo absent)" 'absent'
+    BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 t3361 >/dev/null
+    for _ in $(seq 1 100); do [ -f "$board3361" ] && break; sleep 0.2; done
+    contains 'a tick with TICK_BOARD_RENDER=1 produces the board json with no chief call' "$([ -f "$board3361" ] && echo present || echo absent)" 'present'
+    contains 'and the next tick reads board=ok' "$(t3361)" ' board=ok'
+    sleep 1
+    m3361="$(stat -c %Y "$board3361")"  # gnu-ok: chief kit is Linux-only
+    l3361="$(stat -c %Y "$lock3361")"  # gnu-ok: chief kit is Linux-only
+    # shellcheck disable=SC2016  # backtick span, literal fixture text
+    write_console3361 '`1023:abc`'
+    BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 t3361 >/dev/null
+    contains 'a second render inside the throttle window does not touch the render lock' "$(stat -c %Y "$lock3361")" "$l3361"  # gnu-ok: chief kit is Linux-only
+    sleep 2
+    contains 'a second render inside the throttle window leaves the board json alone' "$(stat -c %Y "$board3361")" "$m3361"  # gnu-ok: chief kit is Linux-only
+    contains 'and the board stays STALE until the next window' "$(t3361)" ' board=STALE:'
+    write_console3361 none
+    rm -f "$board3361"
     bpath3361="$(PATH="$W/bin-3361:$PATH" BOARD_TICK="$SUT" node "$HERE/board.mjs" --doc "$W/handover/chief.md" --workers "$W/handover/$b3361.md" --repo "$REPO" 2>&1)"
     if [ "$bpath3361" = "$board3361" ] && [ -f "$board3361" ]; then
         pass 'board.mjs writes the board JSON next to the chief doc'
@@ -89,8 +116,8 @@ if command -v node >/dev/null 2>&1; then
         'queue: none' 'last GO: none' 'acked: none' '' '## Results' '- 12:00 DISPATCH' \
         > "$W/handover/chief.md"
     tickset3366="$(PATH="$W/bin-3361:$PATH" bash "$SUT" --doc "$W/handover/chief.md" | sed -n 's/.* workerset=STALE:unarmed=\([^ ;]*\).*/\1/p' | tr '+' '\n' | sort)"
-    PATH="$W/bin-3361:$PATH" BOARD_TICK="$SUT" node "$HERE/board.mjs" --doc "$W/handover/chief.md" --repo "$REPO" --out "$W/handover/board-3366.html" >/dev/null 2>&1
-    boardset3366="$(grep -o 'data-label="[^"]*"' "$W/handover/board-3366.html" | sed 's/^data-label="//; s/"$//' | sort)"
+    PATH="$W/bin-3361:$PATH" BOARD_TICK="$SUT" node "$HERE/board.mjs" --doc "$W/handover/chief.md" --repo "$REPO" >/dev/null 2>&1
+    boardset3366="$(grep -o '"leg": "[^"]*"' "$W/handover/chief.board.json" | sed 's/^"leg": "//; s/"$//' | sort -u)"
     contains 'the tick reads a label with _ . - as a worker' "$tickset3366" 'N3_x.y-z'
     if [ -n "$tickset3366" ] && [ "$tickset3366" = "$boardset3366" ]; then
         pass 'tick.sh and board.mjs read one Live-state block as the same worker set'
@@ -797,7 +824,7 @@ not_contains '(10210) a future keyed step has no due event' "$(ow_tick)" 'ACTION
 bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key $KP-10210 --text "sign the spec by $ow_yesterday" >/dev/null
 ow_out="$(ow_tick)"
 contains '(10210) a past-due keyed step raises owed-stale' "$ow_out" 'ACTION owed-stale=1:o6:'
-contains '(10210) the accepted due action is a durable notification input' "$ow_out" 'ACTION owed-notify=o7'
+contains '(10210) the past-due step row itself is the notification input' "$ow_out" 'ACTION owed-notify=o6'
 ow_stale="$(grep '^ACTION owed-stale=' <<<"$ow_out" || true)"
 case "$ow_stale" in
     *'file it'*) fail "(10194) a past-due step's owed-stale line gives the step advice, not \"file it\": $ow_stale" ;;
@@ -805,10 +832,10 @@ case "$ow_stale" in
         pass "(10194) a past-due step's owed-stale line gives the step advice, not \"file it\"" ;;
     *) fail "(10194) a past-due step's owed-stale line gives the step advice, not \"file it\": $ow_stale" ;;
 esac
-bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id o7 --key wake-delivered >/dev/null
-not_contains '(10210) acknowledged due action does not notify on every tick' "$(ow_tick)" 'ACTION owed-notify='
-bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key $KP-10210 --text 'date evidence missing' >/dev/null
-contains '(10210) missing due evidence is explicit reconciliation' "$(ow_tick)" 'ACTION owed-invalid=o8'
+bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id o6 --key ${KP}-10210 >/dev/null
+not_contains '(10210) a closed step stops notifying' "$(ow_tick)" 'ACTION owed-notify='
+bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key ${KP}-10210 --text 'date evidence missing' >/dev/null
+contains '(10210) missing due evidence is explicit reconciliation' "$(ow_tick)" 'ACTION owed-invalid=o7'
 ow_t="$(OWE_NOW_EPOCH="$(( $(date +%s) - 18000 ))" bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind ticket --text 'file the second lost ticket')"
 ow_s="$(bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key drain-proof --text "run the drain proof by $ow_yesterday")"
 ow_out="$(ow_tick)"
@@ -818,14 +845,14 @@ case "$ow_stale" in
         pass '(10194) a stale ticket row and a past-due step row print count 2, the ticket clause first, each clause naming only its own id in brackets' ;;
     *) fail "(10194) a stale ticket row and a past-due step row print count 2, the ticket clause first, each clause naming only its own id in brackets: $ow_stale" ;;
 esac
-ow_note="$(bash "$HERE/owe.sh" list --bucket "$W/ow-dir" --json | jq -r --arg s "$ow_s" '.[] | select(.event == "step-due" and .source_id == $s) | .id')"
-bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id "$ow_note" --key wake-delivered >/dev/null
+bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id "$ow_s" --key drain-proof >/dev/null
+ow_lines="$(wc -l < "$W/ow-dir/owed.jsonl")"
 ow_out="$(ow_tick)"
-ow_n="$(bash "$HERE/owe.sh" list --bucket "$W/ow-dir" --json | jq -r --arg s "$ow_s" 'if any(.[]; .id == $s) then length else "step-closed" end')"
-if [[ "$ow_out" != *'an owed step is past its due date'* && "$ow_out" == *" owed=$ow_n:"* ]]; then
-    pass '(10194) after the step-due wake is delivered, the next tick has no step clause and owed= still counts the step'
+ow_n="$(bash "$HERE/owe.sh" list --bucket "$W/ow-dir" --json | jq 'length')"
+if [[ "$ow_out" != *'an owed step is past its due date'* && "$ow_out" == *" owed=$ow_n:"* && "$(wc -l < "$W/ow-dir/owed.jsonl")" == "$ow_lines" ]]; then
+    pass '(10194) after the step is closed, the next tick has no step clause, counts the open rows and writes none'
 else
-    fail "(10194) after the step-due wake is delivered, the next tick has no step clause and owed= still counts the step (open rows $ow_n): $ow_out"
+    fail "(10194) after the step is closed, the next tick has no step clause, counts the open rows and writes none (open rows $ow_n): $ow_out"
 fi
 printf '%s\n' 'not json' >> "$W/ow-dir/owed.jsonl"
 contains '(10006) an unreadable ledger prints owed=?' "$(ow_tick)" ' owed=?'

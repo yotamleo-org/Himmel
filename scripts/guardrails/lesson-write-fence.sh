@@ -346,6 +346,7 @@ _init_paths() {
     fi
 }
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "lesson-write-fence.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 _require_jq() {
     command -v jq >/dev/null 2>&1 || deny "jq not found on PATH; cannot evaluate (fail-closed)"
 }

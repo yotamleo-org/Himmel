@@ -6,8 +6,8 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
@@ -36,10 +36,61 @@ export function aliasOfModel(table, model) {
   return null;
 }
 
-export function classOfModel(table, model) {
+const NATIVE_ENTRIES = ['native', 'parent', 'api'];
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
+const claudeLanes = (registry) => (registry.lanes ?? []).filter((l) => l.class === 'claude-tier');
+const rankedClass = (m) => (present(m?.model_class) && m.model_class !== 'none' ? m.model_class : null);
+const onChain = (m, chainName) => Array.isArray(m?.chains) && m.chains.includes(chainName);
+
+export function classOfModel(table, model, registry) {
   const alias = aliasOfModel(table, model);
   if (!alias) return null;
-  return Object.entries(table.class_table.native).find(([, a]) => a === alias)?.[0] ?? null;
+  return rankedClass(claudeLanes(registry).find((l) => l.id === alias)?.models?.find((m) => m.id === table.alias[alias]));
+}
+
+export function rankedModels(registry, entry, cls, chainName) {
+  const lanes = NATIVE_ENTRIES.includes(entry) ? claudeLanes(registry) : (registry.lanes ?? []).filter((l) => l.id === entry);
+  return lanes.flatMap((lane) => (lane.models ?? [])
+    .filter((m) => rankedClass(m) === cls && onChain(m, chainName))
+    .map((model) => ({ lane, model })));
+}
+
+function clampEffort(model, effort) {
+  const accepted = model.efforts ?? [];
+  if (!present(effort) || accepted.includes(effort)) return present(effort) ? effort : null;
+  const below = EFFORT_ORDER.slice(0, EFFORT_ORDER.indexOf(effort)).filter((e) => accepted.includes(e));
+  return below.at(-1) ?? undefined;
+}
+
+export function resolveModel(registry, { lane, modelClass, chain, effort = null, model = null, named = false }) {
+  const lanes = NATIVE_ENTRIES.includes(lane) ? claudeLanes(registry) : (registry.lanes ?? []).filter((l) => l.id === lane);
+  const ranked = lanes.flatMap((l) => (l.models ?? []).map((m) => ({ lane: l, model: m })));
+  const refusal = (next) => ({ refusal: 'no-model-for-class', next });
+  let hit;
+  if (present(model)) {
+    hit = ranked.find((r) => r.model.id === model);
+    if (!hit) return refusal(`lane ${lane} lists no model ${model}`);
+  } else {
+    hit = rankedModels(registry, lane, modelClass, chain)[0];
+    if (!hit) {
+      const tickets = [...new Set(ranked.map((r) => r.model.measured_by).filter(Boolean))];
+      return refusal(`lane ${lane} has no ranked ${modelClass} model for the ${chain} chain${tickets.length ? `; ${tickets.join(', ')} measures it` : ''}`);
+    }
+  }
+  const isRanked = rankedClass(hit.model) === modelClass && onChain(hit.model, chain);
+  if (!isRanked && (!named || rankedClass(hit.model))) return refusal(`model ${hit.model.id} is not ranked for ${modelClass} on the ${chain} chain${rankedClass(hit.model) ? '' : ', so it runs only when its lane is named'}`);
+  const asked = clampEffort(hit.model, effort);
+  if (asked === undefined) return refusal(`model ${hit.model.id} accepts no effort at or below ${effort}`);
+  const knob = hit.lane.effort_map?.values;
+  return {
+    laneId: hit.lane.id,
+    provider: hit.lane.provider ?? null,
+    model: hit.model.id,
+    effort_sent: asked === null ? null : (knob?.[asked] ?? asked),
+    clamped: asked !== effort && present(effort),
+    ranked: isRanked,
+    evidence: isRanked ? hit.model.evidence ?? null : null,
+  };
 }
 
 const fieldOf = (row, f) => (row.pending?.[f] ? row.today?.[f] : row.proposed?.[f]);
@@ -78,6 +129,7 @@ function computeFacts(table, snapshot, ask) {
     large: guard || (top >= 0 && top >= sizeIndex(table, table.effort_rules.large_from)),
     small: est !== null && top >= 0 && top <= sizeIndex(table, table.effort_rules.small_top) && !guard && trust !== 'yes',
     finding: ask.phase === 're-judge' && ask.delta_class === 'finding',
+    first_non_trust: ask.phase === 'first' && ask.delta_class === 'non-trust',
   };
 }
 
@@ -102,7 +154,7 @@ function validTierPointer(table, pointer) {
   return Boolean(m) && words.includes(m[1]) && m[2].trim() !== '';
 }
 
-function openAuthority(table, snapshot, row, step) {
+function openAuthority(table, snapshot, row, step, ask, rung) {
   const kind = step?.authority;
   const spec = own(table.authority_kinds, kind);
   if (!spec) return { ok: false, next: `unknown authority ${JSON.stringify(kind)}; the kinds are ${Object.keys(table.authority_kinds).join(', ')}` };
@@ -111,6 +163,16 @@ function openAuthority(table, snapshot, row, step) {
     case 'by-pointer': {
       const o = snapshot?.openings?.[key];
       return o?.open ? { ok: true } : { ok: false, next: `the ${kind} pointer does not open for this ticket and leg${o?.why ? ` (${o.why})` : ''}` };
+    }
+    case 'by-grant': {
+      const opening = snapshot?.openings?.[key];
+      if (!opening?.open) return { ok: false, next: opening?.why ?? 'the operator grant does not open' };
+      const worker = row.family === 'worker';
+      const expected = worker ? { ticket: ask.ticket, leg: ask.leg } : { session: ask.session };
+      for (const [field, value] of Object.entries({ ...expected, rule: row.id, rung })) {
+        if (!present(value) || opening[field] !== value) return { ok: false, next: `operator grant ${field} does not match the requested ${field}` };
+      }
+      return { ok: true };
     }
     case 'none':
       return { ok: false, next: `${kind} ${step.pointer} is recorded and opens no tier step`, recorded: { authority: kind, pointer: step.pointer, found: snapshot?.openings?.[key]?.recorded ?? false } };
@@ -121,26 +183,22 @@ function openAuthority(table, snapshot, row, step) {
   }
 }
 
-function nativeAlias(table, cls) {
-  return table.class_table.native[cls] ?? null;
-}
-
-function candidates(table, snapshot, chain, cls) {
+function candidates(registry, snapshot, chainName, chain, cls) {
   const out = [];
   for (const entry of chain.lanes) {
-    if (entry === 'native' || entry === 'parent' || entry === 'api') {
-      const alias = nativeAlias(table, cls);
-      if (!alias) continue;
+    const ranked = rankedModels(registry, entry, cls, chainName);
+    if (!ranked.length) continue;
+    if (NATIVE_ENTRIES.includes(entry)) {
+      const alias = ranked[0].lane.id;
       const L = entry === 'native' ? snapshot.lanes[alias] : snapshot.lanes[entry];
-      out.push({ entry, lane: entry === 'native' ? alias : entry, alias, model: table.alias[alias], up: Boolean(L?.up), bank: L?.bank ?? (entry === 'native' ? 'unknown' : 'open'), egress: 'allow' });
+      out.push({ entry, lane: entry === 'native' ? alias : entry, laneId: alias, alias, model: ranked[0].model.id, up: Boolean(L?.up), bank: L?.bank ?? (entry === 'native' ? 'unknown' : 'open'), egress: 'allow' });
       continue;
     }
-    const models = table.class_table[entry]?.[cls];
-    if (!models) continue;
+    const models = ranked.map((r) => r.model.id);
     const L = snapshot.lanes[entry];
     const bankOfModel = (id) => L?.models?.[id]?.bank;
     const model = models.find((id) => bankOfModel(id) === 'open') ?? models.find((id) => bankOfModel(id) === 'spent') ?? models[0];
-    out.push({ entry, lane: entry, alias: model, model, up: Boolean(L?.up), bank: L?.models?.[model]?.bank ?? 'unknown', egress: L?.egress ?? 'deny' });
+    out.push({ entry, lane: entry, laneId: entry, alias: model, model, up: Boolean(L?.up), bank: L?.models?.[model]?.bank ?? 'unknown', egress: L?.egress ?? 'deny' });
   }
   return out;
 }
@@ -150,10 +208,12 @@ const BANK_NOTE = {
   unknown: 'bank unknown: usage-preflight decides whether the launch starts',
 };
 
-function pickLane(table, snapshot, chainName, cls, ask) {
+function pickLane(table, registry, snapshot, chainName, cls, ask) {
   const chain = table.chains[chainName];
-  const nativeA = nativeAlias(table, cls);
-  if (!snapshot?.lanes) return { lane: null, alias: nativeA, model: table.alias[nativeA] ?? null };
+  if (!snapshot?.lanes) {
+    const first = rankedModels(registry, 'native', cls, chainName)[0];
+    return { lane: null, laneId: first?.lane.id ?? null, alias: first?.lane.id ?? null, model: first?.model.id ?? null };
+  }
   if (ask.named_lane) {
     const named = ask.named_lane;
     const L = snapshot.lanes[named];
@@ -161,9 +221,9 @@ function pickLane(table, snapshot, chainName, cls, ask) {
     if (!present(ask.caller_model)) return { refuse: `lane ${named} is used by name with the model the caller names; none was named` };
     if (!L?.up) return { refuse: `lane ${named} is down` };
     if (L.egress !== 'allow') return { refuse: `lane ${named} may not see this content` };
-    return { lane: named, alias: aliasOfModel(table, ask.caller_model), model: ask.caller_model, bank: L.bank ?? 'unknown' };
+    return { lane: named, laneId: named, alias: aliasOfModel(table, ask.caller_model), model: ask.caller_model, bank: L.bank ?? 'unknown', named: true };
   }
-  const cands = candidates(table, snapshot, chain, cls);
+  const cands = candidates(registry, snapshot, chainName, chain, cls);
   const nativeCand = cands.find((c) => c.entry === 'native');
   const eligible = cands.filter((c) => {
     if (!c.up) return false;
@@ -174,7 +234,7 @@ function pickLane(table, snapshot, chainName, cls, ask) {
   const ordered = [...eligible.filter((c) => c.bank !== 'spent'), ...eligible.filter((c) => c.bank === 'spent')];
   const pick = ordered[0];
   if (!pick) return { refuse: `no lane of the ${chainName} chain may see this content and is up` };
-  const out = { lane: pick.lane, alias: pick.alias, model: pick.model, bank: pick.bank };
+  const out = { lane: pick.lane, laneId: pick.laneId, alias: pick.alias, model: pick.model, bank: pick.bank };
   if (BANK_NOTE[pick.bank]) out.bank_note = BANK_NOTE[pick.bank];
   return out;
 }
@@ -187,7 +247,20 @@ function routeId(table, row, ask, snapshot, facts) {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 12);
 }
 
-export function decide(table, snapshot, ask) {
+function takeStep(table, snapshot, row, ask, from) {
+  const step = ask.step;
+  const at = table.ladder.indexOf(from);
+  if (at < 0) return { next: `${from} is not a rung of the ladder, so no step is taken from it` };
+  const to = table.ladder[at + 1];
+  const authority = openAuthority(table, snapshot, row, step, ask, to);
+  if (!authority.ok) return authority;
+  if (!to || (step.authority !== 'operator' && at + 1 > table.ladder.indexOf(fieldOf(row, 'top_rung')))) {
+    return { next: `${from} is the top rung of row ${row.id} on evidence; past it the operator approves` };
+  }
+  return { from, to, authority: step.authority, pointer: step.pointer };
+}
+
+export function decide(table, snapshot, ask, registry = loadRegistry()) {
   const tv = table.version;
   const refuse = (refusal, next, rule = null, extra = {}) => ({ refusal, next, rule: rule ?? refusal, table_version: tv, ...extra });
   const allRows = table.rows.filter((r) => r.kinds.includes(ask.kind));
@@ -200,7 +273,8 @@ export function decide(table, snapshot, ask) {
   }
   if (present(ask.agent_type)) {
     const mapped = own(table.agent_types, ask.agent_type);
-    if (mapped && mapped !== ask.kind) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
+    const leafToResearch = ask.kind === 'research' && table.rows.some((r) => r.kinds.includes(mapped) && fieldOf(r, 'class') === 'leaf');
+    if (mapped && mapped !== ask.kind && !leafToResearch) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
   }
 
   const facts = computeFacts(table, snapshot, ask);
@@ -219,12 +293,14 @@ export function decide(table, snapshot, ask) {
     const allowed = own(AUTHORITY_POLICIES, needs);
     if (!allowed) return refuse('no-authority', `row ${base.id} names the authority policy ${JSON.stringify(needs)}, which the router does not know`, base.id);
     if (!allowed.includes(step.authority)) return refuse('no-authority', `row ${base.id} takes ${allowed.join(' or ')} as its authority, not ${step.authority}`, base.id);
-    const op = openAuthority(table, snapshot, base, step);
-    if (!op.ok) return refuse('no-authority', op.next, base.id, op.recorded ? { recorded: op.recorded } : {});
+    if (step.authority !== 'operator' || step.rung !== '+1') {
+      const op = openAuthority(table, snapshot, base, step, ask);
+      if (!op.ok) return refuse('no-authority', op.next, base.id, op.recorded ? { recorded: op.recorded } : {});
+    }
   }
 
   if (pending.class && present(ask.caller_model)) {
-    const callerClass = classOfModel(table, ask.caller_model);
+    const callerClass = classOfModel(table, ask.caller_model, registry);
     if (callerClass) {
       const free = new Set([base.today.class, 'standard']);
       if (free.has(callerClass)) cls = callerClass;
@@ -239,22 +315,14 @@ export function decide(table, snapshot, ask) {
 
   let stepNote = null;
   if (step?.rung === '+1') {
-    const op = openAuthority(table, snapshot, base, step);
-    if (!op.ok) return refuse('no-authority', op.next, base.id, op.recorded ? { recorded: op.recorded } : {});
-    const from = `${cls}:${effort}`;
-    const at = table.ladder.indexOf(from);
-    if (at < 0) return refuse('no-authority', `${from} is not a rung of the ladder, so no step is taken from it`, base.id);
-    const to = table.ladder[at + 1];
-    if (!to || at + 1 > table.ladder.indexOf(fieldOf(base, 'top_rung'))) {
-      return refuse('no-authority', `${from} is the top rung of row ${base.id} on evidence; past it the operator approves`, base.id);
-    }
-    [cls, effort] = to.split(':');
-    stepNote = { from, to, authority: step.authority, pointer: step.pointer };
+    stepNote = takeStep(table, snapshot, base, ask, `${cls}:${effort}`);
+    if (stepNote.next) return refuse('no-authority', stepNote.next, base.id, stepNote.recorded ? { recorded: stepNote.recorded } : {});
+    [cls, effort] = stepNote.to.split(':');
   }
 
   const leafForbidden = snapshot?.session_trust === 'yes' || facts.trust === 'yes' || (table.leaf_exclusions.classes ?? []).includes(snapshot?.class);
   if (cls === 'leaf' && leafForbidden) {
-    return refuse('kind-mismatch', `a leaf route is never returned in a trust-path, vault or PHI session; ask kind research (Sonnet at medium) instead`, base.id);
+    return refuse('kind-mismatch', `a leaf route is never returned in a trust-path, vault or PHI session; ask kind research (Sonnet at medium) instead: open the prompt with ROUTE: research, model: sonnet, effort: medium, keeping this agent type or using general-purpose`, base.id);
   }
 
   let chainName = base.chain;
@@ -263,8 +331,12 @@ export function decide(table, snapshot, ask) {
     chainName = 'api';
   } else if (ask.role === 't3' && base.thread_chain) chainName = base.thread_chain;
 
-  const lane = pickLane(table, snapshot, chainName, cls, ask);
+  const lane = pickLane(table, registry, snapshot, chainName, cls, ask);
   if (lane.refuse) return refuse('no-lane', lane.refuse, base.id);
+  const resolved = lane.laneId
+    ? resolveModel(registry, { lane: lane.laneId, modelClass: cls, chain: chainName, effort, model: lane.model, named: Boolean(lane.named) })
+    : { provider: null, effort_sent: effort ?? null, clamped: false, ranked: false, evidence: null };
+  if (resolved.refusal) return refuse(resolved.refusal, resolved.next, base.id);
 
   const review = matched.map((r) => fieldOf(r, 'review')).find(Boolean) ?? false;
   const answer = {
@@ -283,6 +355,7 @@ export function decide(table, snapshot, ask) {
     reason: `${base.id}: ${base.why}`,
     table_version: tv,
   };
+  for (const k of ['provider', 'effort_sent', 'clamped', 'ranked', 'evidence']) answer[k] = resolved[k];
   if (lane.bank) answer.bank = lane.bank;
   if (lane.bank_note) answer.bank_note = lane.bank_note;
   if (stepNote) answer.step = stepNote;
@@ -348,12 +421,35 @@ function findRuling(id, bucket, deps) {
   return r.status === 0 && r.stdout.trim() !== '';
 }
 
+let warnedGrantOverride = false;
+
+function openGrant(pointer) {
+  const override = process.env.HIMMEL_ROUTE_GRANTS;
+  const fixture = process.env.HIMMEL_TEST_FIXTURE === '1';
+  if (present(override) && !fixture && !warnedGrantOverride) {
+    fail('ignoring HIMMEL_ROUTE_GRANTS without HIMMEL_TEST_FIXTURE=1');
+    warnedGrantOverride = true;
+  }
+  const path = (fixture && override) || join(homedir(), '.himmel', 'state', 'bypass-service', 'route-grants.log');
+  try {
+    for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+      const grant = line.match(/^STEP-GRANT (\S+) ticket=(\S+) (leg|session)=(\S+) rule=(\S+) rung=(\S+) go=[A-Z2-9]{6} v=1 ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z host=[A-Za-z0-9._-]+ source=bypass-service kind=step-grant(?![\s\S])/);
+      if (!grant || grant[1] !== pointer) continue;
+      const [, , ticket, scope, value, rule, rung] = grant;
+      return { open: true, ticket, [scope]: value, rule, rung };
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') return { open: false, why: `the operator grant file cannot be read: ${error.code ?? error.message}` };
+  }
+  return { open: false, why: 'the operator grant was not found' };
+}
+
 function openPointer(ask, deps) {
   const { authority, pointer } = ask.step;
-  if (authority === 'evidence') {
+  if (authority === 'evidence' || authority === 'operator') {
     if (deps.ledgerUnreadable) return { open: false, why: 'the route ledger cannot be read, so a used pointer cannot be ruled out' };
     if (deps.pointerUsed?.(authority, pointer)) return { open: false, why: 'the pointer was already used by another launch' };
-    return openEvidence(ask, pointer, deps);
+    return authority === 'operator' ? openGrant(pointer) : openEvidence(ask, pointer, deps);
   }
   if (authority === 'chief-ruling') return { open: false, recorded: findRuling(pointer, ask.ruling_bucket, deps) };
   return { open: false };
@@ -414,7 +510,7 @@ export function parseFrontmatter(path) {
   return out;
 }
 
-const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'record']);
+const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'record', 'need-effort', 'escalation']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -449,6 +545,7 @@ function askFromFlags(flags) {
   const set = (key, value) => { if (present(value)) ask[key] = value; };
   set('ticket', flags.ticket);
   set('leg', flags.leg);
+  set('session', flags.session);
   set('repo', flags.repo);
   set('role', flags.role);
   set('phase', flags.phase);
@@ -539,7 +636,7 @@ export function appendLedger(path, rows) {
   const fresh = [];
   for (const row of rows) {
     if (row.key && [...seen, ...fresh].some((r) => sameRow(r, row))) continue;
-    fresh.push(row);
+    fresh.push({ v: 1, ts: row.time, host: hostname(), source: 'route', kind: row.event, ...row });
   }
   if (!fresh.length) return 0;
   mkdirSync(dirname(path), { recursive: true });
@@ -551,12 +648,12 @@ export function pointerUsed(rows, authority, pointer, key) {
   return rows.some((r) => r.event === 'step' && r.authority === authority && r.pointer === short(pointer) && (r.key ?? '') !== short(key));
 }
 
-const ASKED_FIELDS = [['kind', 'kind'], ['ticket', 'ticket'], ['leg', 'leg'], ['repo', 'repo'], ['phase', 'phase'], ['delta_class', 'delta_class'], ['head', 'head'], ['caller_model', 'model'], ['caller_effort', 'effort'], ['named_lane', 'lane'], ['agent_type', 'agent_type']];
+const ASKED_FIELDS = [['kind', 'kind'], ['ticket', 'ticket'], ['leg', 'leg'], ['repo', 'repo'], ['phase', 'phase'], ['delta_class', 'delta_class'], ['head', 'head'], ['caller_model', 'model'], ['caller_effort', 'effort'], ['named_lane', 'lane'], ['agent_type', 'agent_type'], ['need_effort', 'need_effort']];
 const short = (v) => String(v).slice(0, 200);
 
 function askedOf(ask) {
   const asked = {};
-  for (const [from, to] of ASKED_FIELDS) if (present(ask[from])) asked[to] = short(ask[from]);
+  for (const [from, to] of ASKED_FIELDS) if (present(ask[from])) asked[to] = typeof ask[from] === 'boolean' ? ask[from] : short(ask[from]);
   if (ask.estimate) asked.estimate = 'recorded';
   return asked;
 }
@@ -576,6 +673,11 @@ function ledgerRows(table, ask, route, differences, who, record) {
   const chosen = {};
   if (present(route.model ?? route.alias)) chosen.model = short(route.model ?? route.alias);
   if (present(route.effort)) chosen.effort = short(route.effort);
+  if (present(route.class)) chosen.class = short(route.class);
+  if (present(route.provider)) chosen.provider = short(route.provider);
+  if (present(route.effort_sent)) chosen.effort_sent = short(route.effort_sent);
+  if (route.clamped !== undefined) chosen.clamped = route.clamped;
+  if (route.ranked !== undefined) chosen.ranked = route.ranked;
   const rows = [];
   if (record) rows.push({ event: 'ask', ...id, ...chosen, ...head });
   if (ask.step?.authority) rows.push({ event: 'step', ...id, ...chosen, authority: short(ask.step.authority), pointer: stepPointer(ask.step), ...head });
@@ -600,26 +702,134 @@ function verifyBrief(table, flags, deps) {
   return { ask, result: outcome(table, collect(ask, { lanes: true, deps }), ask, { kind: brief.kind, model: flags.model, effort: flags.effort, lane: flags.lane }) };
 }
 
+const helperKinds = (table) => {
+  const kinds = table.rows.filter((r) => r.family === 'helper' || r.family === 'judge').flatMap((r) => r.kinds);
+  return [...new Set(kinds.length ? kinds : table.rows.flatMap((r) => r.kinds))].sort();
+};
+
+const NAME_PART = /^[A-Za-z0-9_-]+$/;
+
+function agentFiles(dir) {
+  let entries;
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return entries.sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return agentFiles(path);
+    return e.name.endsWith('.md') ? [path] : [];
+  });
+}
+
+export function agentPin(type, env = process.env) {
+  const parts = String(type ?? '').split(':');
+  if (parts.length > 2 || !parts.every((p) => NAME_PART.test(p))) return null;
+  if (parts.length === 2) {
+    const file = join(REPO_ROOT, 'marketplace', 'plugins', parts[0], 'agents', `${parts[1]}.md`);
+    return existsSync(file) ? parseFrontmatter(file).effort ?? null : null;
+  }
+  const roots = [present(env.CLAUDE_PROJECT_DIR) ? join(env.CLAUDE_PROJECT_DIR, '.claude', 'agents') : null, join(env.HOME || homedir(), '.claude', 'agents')].filter(Boolean);
+  for (const root of roots) {
+    for (const file of agentFiles(root)) {
+      const fm = parseFrontmatter(file);
+      if ((fm.name ?? basename(file, '.md')) === type) return fm.effort ?? null;
+    }
+  }
+  return null;
+}
+
+export function walkupClass(path) {
+  const fence = join(REPO_ROOT, 'scripts', 'guardrails', 'graphify-fence.sh');
+  if (!existsSync(fence)) return 'unreadable';
+  const r = spawnSync(resolveBash(), [fence, '--classify-walkup', path], { encoding: 'utf8' });
+  if (r.error || r.status !== 0) return 'unreadable';
+  return r.stdout.trim().split('\n')[0];
+}
+
+function refused(table, refusal, next, rule = refusal) {
+  const route = { refusal, next, rule, table_version: table.version };
+  return { ok: false, route, differences: [{ field: 'refusal', route: refusal, given: next }] };
+}
+
 function verifyHelper(table, flags, deps) {
-  const parsed = parseRouteLine(flags['route-line']);
-  const kind = parsed?.kind ?? (flags['agent-type'] ? own(table.agent_types, flags['agent-type']) : null);
-  if (!kind) return null;
-  const ask = { ...parsed, kind, caller_model: flags.model, caller_effort: flags.effort };
-  for (const key of ['ticket', 'leg', 'pr', 'repo']) if (present(flags[key])) ask[key] = flags[key];
+  const type = flags['agent-type'];
+  const mapped = present(type) ? own(table.agent_types, type) : undefined;
+  const need = Boolean(flags['need-effort']);
+  let parsed = parseRouteLine(flags['route-line']);
+  if (!parsed && mapped === 'judge') {
+    if (present(flags['delta-judge'])) parsed = parseRouteLine(`ROUTE: judge re-judge finding ${flags['delta-judge']}`);
+    else if (flags.escalation) return { ask: null, result: { ok: true, route: null, escalation: true } };
+  }
+  if (!parsed && typeof mapped === 'string') parsed = { kind: mapped };
+  if (!parsed && present(type) && mapped === undefined) return { ask: null, result: { ok: true, route: null, unmapped: type } };
+  const ask = { ...parsed, caller_model: flags.model, caller_effort: flags.effort, need_effort: need };
+  if (present(type)) ask.agent_type = type;
+  if (!parsed) {
+    const next = `no ROUTE line and no agent type that names a kind: open the prompt with ROUTE: <kind>; the kinds are ${helperKinds(table).join(', ')}`;
+    return { ask, result: refused(table, 'no-route', next) };
+  }
+  for (const key of ['ticket', 'leg', 'pr', 'repo', 'session']) if (present(flags[key])) ask[key] = flags[key];
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
-  if (flags['agent-type']) ask.agent_type = flags['agent-type'];
-  return { ask, result: outcome(table, collect(ask, { lanes: false, deps }), ask, { model: flags.model, effort: flags.effort }) };
+  const given = { model: flags.model, effort: flags.effort };
+  if (need && !present(given.effort) && present(type)) given.effort = ask.caller_effort = agentPin(type) ?? undefined;
+  const decideOnce = () => outcome(table, collect(ask, { lanes: false, deps }), ask, given);
+  let result = decideOnce();
+  if (!present(ask.class) && present(flags.cwd) && !result.route.refusal && result.route.class === 'leaf') {
+    ask.class = walkupClass(flags.cwd);
+    result = decideOnce();
+  }
+  if (need && result.ok && !present(given.effort)) {
+    result = refused(table, 'no-effort', `this session offers the effort field; pass effort: ${result.route.effort}`, result.route.rule);
+  }
+  const route = result.route;
+  const at = route.refusal ? -1 : table.ladder.indexOf(`${route.class}:${route.effort}`);
+  const nextRung = at >= 0 && at + 1 <= table.ladder.indexOf(route.top_rung) ? table.ladder[at + 1] : null;
+  return { ask, result: { ...result, kind: ask.kind, ...(nextRung ? { next_rung: nextRung } : {}) } };
 }
+
+export const stripFrontmatter = (text) => text.replace(/^---\r?\n(?:---|[\s\S]*?\r?\n---)[ \t]*(?:\r?\n|$)/, '');
 
 export function lintInputs() {
   const dir = join(REPO_ROOT, '.claude', 'agents');
-  const agents = readdirSync(dir).filter((n) => n.endsWith('.md')).sort().map((file) => ({ file, ...parseFrontmatter(join(dir, file)) }));
+  const read = (root, file, prefix = '') => {
+    const path = join(root, file);
+    const fm = parseFrontmatter(path);
+    const body = stripFrontmatter(readFileSync(path, 'utf8'));
+    return { file, path, ...fm, name: `${prefix}${fm.name ?? file.replace(/\.md$/, '')}`, body };
+  };
+  const plugin = join(REPO_ROOT, 'marketplace', 'plugins', 'himmel-ops', 'agents');
+  const agents = [
+    ...readdirSync(dir).filter((n) => n.endsWith('.md')).sort().map((file) => read(dir, file)),
+    ...readdirSync(plugin).filter((n) => n.endsWith('.md')).sort().map((file) => read(plugin, file, 'himmel-ops:')),
+  ];
   return {
     registry: JSON.parse(readFileSync(join(HERE, 'lanes.json'), 'utf8')),
     agents,
+    paragraphs: readParagraphs(readFileSync(join(HERE, 'haiku-paragraphs.md'), 'utf8')),
     policy: JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'guardrails', 'agent-model-policy.json'), 'utf8')),
   };
+}
+
+const squash = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+
+function readParagraphs(markdown) {
+  const between = (name) => squash(markdown.match(new RegExp(`<!-- ${name}:start -->([\\s\\S]*?)<!-- ${name}:end -->`))?.[1]);
+  return { keep: between('keep-working'), check: between('real-check') };
+}
+
+const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
+
+function lintParagraphs(row, byName, paragraphs) {
+  const gaps = [];
+  const live = row.proposed.class === 'leaf' && !row.pending?.class && row.proposed.agent_type;
+  if (!live) return gaps;
+  const agent = byName.get(row.proposed.agent_type);
+  if (!agent || !paragraphs) return gaps;
+  const body = squash(agent.body);
+  const removed = Array.isArray(agent.disallowedTools) ? agent.disallowedTools : [];
+  const edits = EDIT_TOOLS.some((t) => !removed.includes(t) && (!Array.isArray(agent.tools) || agent.tools.includes(t)));
+  if (!paragraphs.keep || !body.includes(paragraphs.keep)) gaps.push(`${row.id} is a Haiku row but agent file ${agent.name} lacks the keep-working paragraph of scripts/lanes/haiku-paragraphs.md`);
+  if (edits && (!paragraphs.check || !body.includes(paragraphs.check))) gaps.push(`${row.id} is a Haiku row and agent file ${agent.name} can edit, but it lacks the real-check paragraph of scripts/lanes/haiku-paragraphs.md`);
+  return gaps;
 }
 
 const SPAWN_TOOLS = ['Agent', 'Task'];
@@ -633,24 +843,53 @@ function spawnFree(agent) {
 const WAITS_ON = /(Ask \d|ticket \d+)/;
 const DECISION_NUMBER = /^\d{3,4}( item \d+)?$/;
 
-function lintLanes(table, registry) {
+const servesChain = (table, chainName, lane) => (table.chains[chainName]?.lanes ?? []).some((entry) => (NATIVE_ENTRIES.includes(entry) ? lane.class === 'claude-tier' : entry === lane.id));
+
+function lintModels(table, registry) {
   const gaps = [];
-  const lanes = registry.lanes ?? [];
-  const laneIds = new Set(lanes.map((l) => l.id));
-  for (const [cls, alias] of Object.entries(table.class_table.native)) {
-    if (!laneIds.has(alias)) gaps.push(`class ${cls} names lane ${alias}, which is not in lanes.json`);
-  }
-  for (const [group, byClass] of Object.entries(table.class_table)) {
-    if (group === 'native') continue;
-    const listed = new Set((lanes.find((l) => l.id === group)?.models ?? []).map((m) => m.id));
-    if (!laneIds.has(group)) gaps.push(`the class table names lane ${group}, which is not in lanes.json`);
-    for (const [cls, models] of Object.entries(byClass)) {
-      for (const m of models) if (!listed.has(m)) gaps.push(`class ${cls} names model ${m} on lane ${group}, which lanes.json does not list`);
+  const classes = new Set(table.classes);
+  const every = [];
+  for (const lane of registry.lanes ?? []) {
+    for (const m of lane.models ?? []) {
+      every.push(m.id);
+      const where = `model ${m.id} on lane ${lane.id}`;
+      if (!present(m.model_class)) { gaps.push(`${where} has no model_class (none when unranked)`); continue; }
+      if (m.efforts !== undefined && !(Array.isArray(m.efforts) && m.efforts.length && m.efforts.every((e) => table.efforts.includes(e)))) gaps.push(`${where} lists efforts the table does not have`);
+      if (m.model_class === 'none') continue;
+      if (!classes.has(m.model_class)) gaps.push(`${where} is class ${m.model_class}, which the table does not have`);
+      if (!present(m.evidence)) gaps.push(`ranked ${where} has no evidence`);
+      if (!Array.isArray(m.chains) || !m.chains.length) gaps.push(`ranked ${where} is ranked for no chain`);
+      for (const chainName of Array.isArray(m.chains) ? m.chains : []) {
+        if (!table.chains[chainName]) gaps.push(`${where} is ranked for chain ${chainName}, which the routing table does not have`);
+        else if (!servesChain(table, chainName, lane)) gaps.push(`${where} is ranked for chain ${chainName}, but the chain in routing-table.json does not run lane ${lane.id}`);
+      }
     }
   }
+  const claude = new Map(claudeLanes(registry).map((l) => [l.id, l]));
+  for (const [alias, id] of Object.entries(table.alias)) {
+    if (!claude.has(alias)) gaps.push(`alias ${alias} names lane ${alias}, which is not a Claude tier lane in lanes.json`);
+    else if (!claude.get(alias).models?.some((m) => m.id === id)) gaps.push(`alias ${alias} is ${id}, which lane ${alias} does not list`);
+  }
+  for (const row of table.rows) {
+    const named = JSON.stringify(row);
+    for (const id of every) if (named.includes(`"${id}"`)) gaps.push(`row ${row.id} names model ${id}; a row names a class`);
+    const chains = [row.chain, row.thread_chain, row.api_ok ? 'api' : null].filter(Boolean);
+    const wanted = new Set([row.today?.class, row.proposed?.class].filter(Boolean));
+    for (const chainName of chains) {
+      for (const cls of wanted) {
+        if (!rankedModels(registry, 'native', cls, chainName).length) gaps.push(`row ${row.id} asks for class ${cls} on the ${chainName} chain, and no ranked Claude model fills it`);
+      }
+    }
+  }
+  return gaps;
+}
+
+function lintLanes(table, registry) {
+  const gaps = lintModels(table, registry);
+  const laneIds = new Set((registry.lanes ?? []).map((l) => l.id));
   for (const [name, chain] of Object.entries(table.chains)) {
     for (const entry of chain.lanes) {
-      if (!['native', 'parent', 'api'].includes(entry) && !laneIds.has(entry)) gaps.push(`chain ${name} names lane ${entry}, which is not in lanes.json`);
+      if (!NATIVE_ENTRIES.includes(entry) && !laneIds.has(entry)) gaps.push(`chain ${name} names lane ${entry}, which is not in lanes.json`);
     }
     for (const named of chain.named_only ?? []) if (!laneIds.has(named)) gaps.push(`chain ${name} names lane ${named} by name, which is not in lanes.json`);
   }
@@ -691,7 +930,7 @@ function lintAgentTypes(row, byName) {
   return gaps;
 }
 
-function lintPins(table, agents) {
+function lintPins(table, agents, registry) {
   const gaps = [];
   const snapshot = { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} };
   for (const agent of agents) {
@@ -699,7 +938,7 @@ function lintPins(table, agents) {
     const kind = table.agent_types?.[agent.name];
     if (kind === undefined) { gaps.push(`agent file ${agent.name} names no kind in the agent-type map`); continue; }
     if (kind === null) continue;
-    const r = decide(table, snapshot, { kind, phase: 'first' });
+    const r = decide(table, snapshot, { kind, phase: 'first' }, registry);
     if (r.refusal) continue;
     if (agent.model && !r.pending.class && aliasOfModel(table, agent.model) !== r.alias) gaps.push(`agent file ${agent.name} pins model ${agent.model}; its row ${r.rule} says ${r.alias}`);
     if (agent.effort && !r.pending.effort && agent.effort !== r.effort) gaps.push(`agent file ${agent.name} pins effort ${agent.effort}; its row ${r.rule} says ${r.effort}`);
@@ -707,15 +946,15 @@ function lintPins(table, agents) {
   return gaps;
 }
 
-export function lintTable(table, { registry, agents, policy }) {
+export function lintTable(table, { registry, agents, policy, paragraphs }) {
   const kinds = new Set(table.rows.flatMap((r) => r.kinds));
   const byName = new Map(agents.map((a) => [a.name, a]));
   const gaps = Object.entries(table.agent_types ?? {})
     .filter(([, kind]) => kind && !kinds.has(kind))
     .map(([type, kind]) => `agent type ${type} names kind ${kind}, which has no row`);
   gaps.push(...lintLanes(table, registry));
-  for (const row of table.rows) gaps.push(...lintFields({ ...row, ladder: table.ladder }), ...lintAgentTypes(row, byName));
-  gaps.push(...lintPins(table, agents));
+  for (const row of table.rows) gaps.push(...lintFields({ ...row, ladder: table.ladder }), ...lintAgentTypes(row, byName), ...lintParagraphs(row, byName, paragraphs));
+  gaps.push(...lintPins(table, agents, registry));
   for (const [key, value] of Object.entries(table.reason_rules ?? {})) {
     if (JSON.stringify(value) !== JSON.stringify(policy[key])) gaps.push(`reason_rules.${key} differs from scripts/guardrails/agent-model-policy.json`);
   }
@@ -734,6 +973,18 @@ export function routeLines(table = loadTable()) {
   });
 }
 
+function canonicalBrief(path) {
+  const parent = dirname(path);
+  let directory;
+  try {
+    directory = realpathSync(parent);
+  } catch (error) {
+    if (error.code !== 'ENOENT' || dirname(parent) === parent) throw error;
+    directory = canonicalBrief(parent);
+  }
+  return join(directory, basename(path));
+}
+
 export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   const [command, argument] = pos;
@@ -741,7 +992,8 @@ export function main(argv) {
     const table = loadTable(flags.table ?? TABLE_PATH);
     const path = ledgerPath();
     const toolUse = present(flags['tool-use-id']) ? flags['tool-use-id'] : '';
-    const who = { session: flags.session, tool_use_id: toolUse, key: toolUse || (present(flags.brief) ? flags.brief : '') };
+    const key = toolUse || (present(flags.brief) ? canonicalBrief(flags.brief) : '');
+    const who = { session: flags.session, tool_use_id: toolUse, key };
     let used = [];
     let ledgerUnreadable = false;
     try { used = readLedger(path); } catch (e) { ledgerUnreadable = true; fail(`ledger not read at ${path}: ${e.message}`); }
@@ -759,9 +1011,10 @@ export function main(argv) {
         let done;
         if (flags.helper) done = verifyHelper(table, flags, deps);
         else if (flags.brief && flags.kind) done = verifyBrief(table, flags, deps);
-        if (!done) { fail('verify needs --helper with a ROUTE line or an agent type, or --brief with --kind'); return 2; }
+        if (!done) { fail('verify needs --helper, or --brief with --kind'); return 2; }
         const { result, ask } = done;
         print(result);
+        if (result.route === null) return 0;
         writeLedger(path, ledgerRows(table, ask, result.route, result.differences.filter((d) => d.field !== 'refusal'), who, true));
         for (const d of result.differences) fail(`${d.field}: the route says ${JSON.stringify(d.route)}, the launch has ${JSON.stringify(d.given)}`);
         return result.ok ? 0 : 1;
@@ -777,9 +1030,15 @@ export function main(argv) {
         process.stdout.write(`Routes (scripts/lanes/route.mjs, table ${table.version}; a pending field returns today's value):\n${routeLines(table).join('\n')}\n`);
         return 0;
       }
+      case 'facts': {
+        if (!isAbsolute(String(flags.repo ?? ''))) { fail('facts needs --repo <abs path>'); return 2; }
+        const { trust } = collect({ files: (flags.files ?? '').split(',').filter(Boolean) }, { lanes: false, deps });
+        process.stdout.write(`${JSON.stringify({ trust, class: walkupClass(flags.repo) })}\n`);
+        return 0;
+      }
       case 'record': {
         if (!flags.bypass) { fail('record needs --bypass'); return 2; }
-        const row = { event: 'bypass', table_version: table.version, asked: askedOf({ kind: flags.kind }), time: new Date().toISOString(), key: short(who.key) };
+        const row = { event: 'bypass', table_version: table.version, asked: askedOf({ kind: parseRouteLine(flags['route-line'])?.kind }), time: new Date().toISOString(), key: short(who.key) };
         if (present(flags.caller)) row.caller = short(flags.caller);
         for (const k of ['session', 'tool_use_id']) if (present(who[k])) row[k] = short(who[k]);
         writeLedger(path, [row]);
@@ -792,7 +1051,7 @@ export function main(argv) {
         return 0;
       }
       default:
-        fail('usage: route.mjs <ask|verify|record|explain> [flags]');
+        fail('usage: route.mjs <ask|verify|facts|record|explain> [flags]');
         return 2;
     }
   } catch (e) {

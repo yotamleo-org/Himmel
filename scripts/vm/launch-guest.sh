@@ -184,6 +184,9 @@ else
         echo "launch-guest: WARN guest account '$ACCOUNT' is at ${PCT}% of its limit (warns from ${WARN_PCT}%)" >&2
     fi
 fi
+LRC=0; TO="$(command -v timeout || command -v gtimeout)"
+${TO:+"$TO" 15} bash "$HERE/vm-lease.sh" take "$VM" > /dev/null 2>&1 < /dev/null || LRC=$?
+case "$LRC" in 0 | 5) ;; *) echo "launch-guest: WARN vm-lease take $VM exited $LRC - launching anyway" >&2 ;; esac
 OUT="$(mktemp "${TMPDIR:-/tmp}/launch-guest-out.XXXXXX")" || exit 1
 trap 'rm -f "$OUT"' EXIT
 T0="$(date +%s)"

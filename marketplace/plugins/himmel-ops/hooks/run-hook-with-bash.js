@@ -650,7 +650,8 @@ function readAllStdin() {
 }
 
 function isRecoverableEpipe(result) {
-  return Boolean(result.error) && result.error.code === 'EPIPE' && typeof result.status === 'number';
+  if (!result.error || result.error.code !== 'EPIPE') return false;
+  return typeof result.status === 'number' || typeof result.signal === 'string';
 }
 
 function budgetConsumer(memberTimings, chainDeadline) {

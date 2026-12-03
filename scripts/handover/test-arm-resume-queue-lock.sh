@@ -330,11 +330,15 @@ FAKE="$TMP/no-ql"
 mkdir -p "$FAKE/handover" "$FAKE/lib"
 cp "$SCRIPT_DIR/arm-resume.sh" "$FAKE/handover/arm-resume.sh"
 cp -R "$SCRIPT_DIR/../lanes" "$FAKE/lanes"
+ln -s "$(cd "$SCRIPT_DIR/../guardrails" && pwd)" "$FAKE/guardrails"
+ln -s "$(cd "$SCRIPT_DIR/../hooks" && pwd)" "$FAKE/hooks"
 cp "$SCRIPT_DIR/../chokepoints.json" "$FAKE/chokepoints.json"
-for lib in chief-context py-armor handover-path telemetry macos-app-resolve chokepoint-seam-guard claude-version prim fleet-launch; do
+for lib in chief-context py-armor handover-path telemetry macos-app-resolve chokepoint-seam-guard claude-version prim fleet-launch prompt-target current-models; do
     cp "$SCRIPT_DIR/../lib/$lib.sh" "$FAKE/lib/$lib.sh"
 done
 cp "$SCRIPT_DIR/../lib/is-main.mjs" "$FAKE/lib/"
+mkdir -p "$TMP/scripts/models"
+cp "$SCRIPT_DIR/../models/prompt-targets.json" "$TMP/scripts/models/prompt-targets.json"
 HARD_LIBS=$(grep -E '^\. .*\.\./lib/[a-z-]+\.sh' "$SCRIPT_DIR/arm-resume.sh" \
     | grep -vE '\|\||2>/dev/null' | sed -E 's|.*\.\./lib/([a-z-]+\.sh).*|\1|')
 if [ -z "$HARD_LIBS" ]; then

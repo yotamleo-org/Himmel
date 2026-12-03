@@ -10,7 +10,7 @@ for name in [n for n in os.environ if n.startswith('GIT_')]:
 
 from delivered import FOLD_RE, NEG_RE, changed_elsewhere, cited_commit, comment_delivery, done_line, squash_commit
 
-KP = "HIMMEL"
+KP = "ACME"
 
 GIT_ENV = {**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.invalid',
            'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.invalid',
@@ -123,6 +123,40 @@ class Folds(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(comment_delivery(comments(('2026-11-20', text)), [f'{KP}-900'], DONE)[0], f'{KP}-901')
 
+    def test_fr16_a_newer_retraction_of_the_same_key_clears_the_fold(self):
+        body = comments(('2026-11-20', f'Folded into {KP}-901.'), ('2026-11-21', f'This was not folded into {KP}-901 after all.'))
+        self.assertIsNone(comment_delivery(body, [f'{KP}-900'], DONE))
+
+    def test_fr16b_a_retraction_of_another_key_or_an_older_one_clears_nothing(self):
+        other = comments(('2026-11-20', f'Folded into {KP}-901.'), ('2026-11-21', f'Not delivered by {KP}-902.'))
+        self.assertEqual(comment_delivery(other, [f'{KP}-900'], DONE)[0], f'{KP}-901')
+        older = comments(('2026-11-20', f'Not folded into {KP}-901.'), ('2026-11-21', f'Folded into {KP}-901.'))
+        self.assertEqual(comment_delivery(older, [f'{KP}-900'], DONE)[0], f'{KP}-901')
+
+    def test_fr16c_a_newer_conditional_is_not_a_retraction(self):
+        body = comments(('2026-11-20', f'Folded into {KP}-901.'), ('2026-11-21', f'Check whether it was delivered by {KP}-901.'))
+        self.assertEqual(comment_delivery(body, [f'{KP}-900'], DONE)[0], f'{KP}-901')
+
+    def test_fr16d_a_conditional_retraction_clears_nothing(self):
+        for text in (f'If it was not folded into {KP}-901, investigate.', f'Not folded into {KP}-901 if CI fails.'):
+            with self.subTest(text=text):
+                body = comments(('2026-11-20', f'Folded into {KP}-901.'), ('2026-11-21', text))
+                self.assertEqual(comment_delivery(body, [f'{KP}-900'], DONE)[0], f'{KP}-901')
+
+    def test_fr17_a_question_is_not_a_fold(self):
+        for text in (f'Was it folded into {KP}-901? Not really.', f'Is this delivered by {KP}-901?'):
+            with self.subTest(text=text):
+                self.assertIsNone(comment_delivery(comments(('2026-11-20', text)), [f'{KP}-900'], DONE))
+
+    def test_fr18_the_comments_heading_is_exact_and_ends_at_the_next_peer_heading(self):
+        prefix = f'# {KP}-900\n\n## Comments policy\n\n### someone — 2026-11-20\n\nFolded into {KP}-901.\n'
+        self.assertIsNone(comment_delivery(prefix, [f'{KP}-900'], DONE))
+        peer = f'# {KP}-900\n\n## Comments\n\n## Appendix\n\n### someone — 2026-11-21\n\nFolded into {KP}-901.\n'
+        self.assertIsNone(comment_delivery(peer, [f'{KP}-900'], DONE))
+        inside = comments(('2026-11-20', 'Notes.\n\n## Failure review\n\nStill open.'), ('2026-11-21', f'Folded into {KP}-901.'))
+        self.assertEqual(comment_delivery(inside, [f'{KP}-900'], DONE)[0], f'{KP}-901')
+        self.assertEqual(comment_delivery(comments(('2026-11-20', f'Folded into {KP}-901.')), [f'{KP}-900'], DONE)[0], f'{KP}-901')
+
     def test_fr12_no_comments_section(self):
         self.assertIsNone(comment_delivery(f'# {KP}-900\n\n## Description\n\nFolded into {KP}-901.\n', [f'{KP}-900'], DONE))
 
@@ -168,6 +202,13 @@ class GitReaders(unittest.TestCase):
         sha = self.repo.commit(f'fix: [{KP}-900] slice (#7)', ['a.md'])
         self.repo.commit('chore: follow-up\n\nAfter (#7) landed.', ['b.md'])
         self.assertEqual(squash_commit(self.tmp.name, 'main', '7'), sha)
+
+    def test_sq7_a_commit_on_a_merged_side_branch_is_no_squash(self):
+        self.repo.git('checkout', '-q', '-b', 'side')
+        self.repo.commit('fix: side slice (#7)', ['a.md'])
+        self.repo.git('checkout', '-q', 'main')
+        self.repo.git('merge', '--no-ff', '-q', '-m', 'Merge side', 'side')
+        self.assertIsNone(squash_commit(self.tmp.name, 'main', '7'))
 
     def test_sq5_bad_git_dir_raises(self):
         with tempfile.TemporaryDirectory() as plain:
@@ -217,6 +258,14 @@ class DoneLine(unittest.TestCase):
         self.assertTrue(done_line(f'## Ticket coverage\n\n### Slice S1\n\n- {KP}-5 paragraph fixed: done\n', f'{KP}-5'))
 
 
+    def test_dl10_the_done_status_belongs_to_the_last_clause(self):
+        mixed = f'## Ticket coverage\n\n- {KP}-5 still open; {KP}-6 paragraph: done\n'
+        self.assertFalse(done_line(mixed, f'{KP}-5'))
+        self.assertTrue(done_line(mixed, f'{KP}-6'))
+        self.assertTrue(done_line(f'## Ticket coverage\n\n- {KP}-6 done; {KP}-5 paragraph: done\n', f'{KP}-5'))
+        self.assertTrue(done_line(f'## Ticket coverage\n\n- {KP}-5 and {KP}-6 paragraphs: done\n', f'{KP}-5'))
+
+
 class ChangedElsewhere(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -248,6 +297,49 @@ class ChangedElsewhere(unittest.TestCase):
         a = self.later('chore: bump x (#8)', 'docs/a.md')
         self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], f'{KP}-5'),
                          [('docs/a.md', a, 'chore: bump x (#8)', '8')])
+
+    def test_ce8_a_reverted_commit_does_not_count(self):
+        a = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
+        self.repo.git('revert', '--no-edit', a)
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], f'{KP}-5'), [])
+
+    def test_ce8b_an_older_counting_commit_still_counts_after_a_newer_one_is_reverted(self):
+        older = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
+        newer = self.later('fix: [OTHER-2] a again (#9)', 'docs/a.md')
+        self.repo.git('revert', '--no-edit', newer)
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], f'{KP}-5'),
+                         [('docs/a.md', older, 'fix: [OTHER-1] a (#8)', '8')])
+
+    def test_ce8c_a_revert_chain_resolves_to_its_newest_link(self):
+        a = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
+        self.repo.git('revert', '--no-edit', a)
+        first = self.repo.git('rev-parse', 'HEAD')
+        self.repo.git('revert', '--no-edit', first)
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], f'{KP}-5'),
+                         [('docs/a.md', a, 'fix: [OTHER-1] a (#8)', '8')])
+        second = self.repo.git('rev-parse', 'HEAD')
+        self.repo.git('revert', '--no-edit', second)
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], f'{KP}-5'), [])
+
+    def test_ce8f_the_revert_of_a_merge_commit_reverts_its_target(self):
+        a = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
+        self.repo.commit('Revert "fix: [OTHER-1] a (#8)" (#9)\n\nThis reverts commit %s, reversing\nchanges made to %s.' % (a, self.squash), ['docs/a.md'])
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], f'{KP}-5'), [])
+
+    def test_ce8d_a_quoted_revert_line_reverts_nothing(self):
+        a = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
+        self.repo.commit('chore: note (#9)\n\nSee the line "This reverts commit %s." in the log.' % a, ['docs/b.md'])
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], f'{KP}-5'),
+                         [('docs/a.md', a, 'fix: [OTHER-1] a (#8)', '8')])
+
+    def test_ce8e_a_revert_on_a_side_branch_an_ours_merge_dropped_reverts_nothing(self):
+        a = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
+        self.repo.git('checkout', '-q', '-b', 'side')
+        self.repo.git('revert', '--no-edit', a)
+        self.repo.git('checkout', '-q', 'main')
+        self.repo.git('merge', '-s', 'ours', '-q', '-m', 'Merge side', 'side')
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], f'{KP}-5'),
+                         [('docs/a.md', a, 'fix: [OTHER-1] a (#8)', '8')])
 
     def test_ce5_nine_paths_unknown(self):
         self.assertIsNone(changed_elsewhere(self.tmp.name, 'main', '7', ['p%d' % n for n in range(9)], f'{KP}-5'))

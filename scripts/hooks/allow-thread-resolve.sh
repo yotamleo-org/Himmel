@@ -59,6 +59,7 @@ input=''
 IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' ends at EOF with rc 1, and fd 0 closed must not hang
 [ -n "$input" ] || exit 0
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "allow-thread-resolve.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 tool=$(jq -r '.tool_name // "Bash"' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open allow hook, no decision on error
 [ "$tool" = Bash ] || exit 0
 cmd=$(jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open allow hook, no decision on error

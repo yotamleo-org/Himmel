@@ -52,6 +52,10 @@ Gate-policy keys, read by `load_policy` in `scripts/lib/load-dotenv.sh`:
 Then the project file is checked: a policy key it sets replaces the value
 above only when it is stricter (next section).
 
+`CR_IMPL_FAMILY_SINCE` is an operator-only policy key. It sets the UTC cutoff
+date for family-aware review in `YYYY-MM-DD` format. A project file cannot
+set the cutoff. Leaving the key unset keeps legacy review.
+
 The process environment is **not** in the policy list. A gate-policy key can
 only change by editing a file the operator owns, so
 `CR_FLOOR_FALLBACK=claude-only bash scripts/cr/clear-review-marker.sh` does not
@@ -217,6 +221,16 @@ config loud and recoverable:
   `python3 scripts/telegram/config-restore.py enroll`. The restore runs in the
   bridge's process, never in a session: the guard refuses the restore, accept
   and enroll verbs from a Claude session.
+- **One key, one file, and dropped keys.** At the operator's own prompt,
+  `restore <id> --file NAME` puts back one file of the set and
+  `restore <id> --key NAME` puts back one key (a dotted name in `config.json`;
+  add `--file` when two files hold the key). Both are backed up and logged like
+  a whole restore, and neither runs `migrate-env.sh`. A restore's output lists
+  the key names it removes and changes, ahead of the result. When it would
+  remove any, or replace a non-empty `config.json` it cannot parse, it writes
+  nothing without `--yes`. From Telegram that is
+  `/config restore <id> <code> yes`, with a fresh code. The phone route has no
+  `--key` or `--file`: it restores the whole set.
 
 Limit: the seed, backups and audit log are owned by the same uid as every
 session, so a session can read the seed or plant a backup. The TOTP defends

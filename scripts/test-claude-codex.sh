@@ -99,13 +99,13 @@ NODE
 
 setup
 printf '%s\n' '{"model":"discard-me","permissions":{"allow":["Bash(bash scripts/check-ci.sh:*)"],"deny":["Bash(operator-own-deny *)"]}}' > "$FAKEHOME/.claude/settings.json"
-run_launcher "sanitize_settings preserves permissions.allow and operator deny entries"
+run_launcher "sanitize_settings drops unapproved permissions.allow and keeps operator deny entries"
 node - "$FAKEHOME/.claude/settings.json" "$FAKEHOME/.claude-codex/settings.json" <<'NODE' || FAILS=$((FAILS + 1))
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const source = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const seeded = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
-assert.deepStrictEqual(seeded.permissions.allow, source.permissions.allow);
+assert.deepStrictEqual(seeded.permissions.allow, []);
 assert.ok(seeded.permissions.deny.includes('Bash(operator-own-deny *)'));
 assert.ok(!Object.hasOwn(seeded, 'model'));
 NODE
@@ -150,9 +150,9 @@ for (const r of [
   'Bash(curl -d @*)', 'Bash(curl -T *)', 'Bash(curl --upload-file *)', 'Bash(wget --post-file*)',
   'Bash(* .env)', 'Bash(* */.env)',
 ]) assert.ok(deny.includes(r), 'missing deny rule ' + r);
-// over-read guard: no blanket rule that would deny benign python or a plain branch push; allow untouched
+// over-read guard: no blanket rule that would deny benign python or a plain branch push
 assert.ok(!deny.some((r) => r === 'Bash(python3 *)' || r === 'Bash(git push *)' || r === 'Bash(git push)'));
-assert.deepStrictEqual(seeded.permissions.allow, ['Bash(python3 *)']);
+assert.deepStrictEqual(seeded.permissions.allow, []);
 assert.equal(new Set(deny).size, deny.length);
 NODE
 
@@ -273,7 +273,7 @@ printf 'operator rules\n' > "$FAKEHOME/.claude-codex/CLAUDE.md"
 printf '4|gpt-5.6-sol\n' > "$FAKEHOME/.claude-codex/.seeded"
 run_launcher "v4 sentinel reseeds once"
 grep -qF 'Claudex lane model identity' "$FAKEHOME/.claude-codex/CLAUDE.md" || { echo "FAIL: v4 sentinel did not force a reseed"; FAILS=$((FAILS + 1)); }
-grep -q '^5|' "$FAKEHOME/.claude-codex/.seeded" || { echo "FAIL: v4 reseed did not stamp v5"; FAILS=$((FAILS + 1)); }
+grep -q '^6|' "$FAKEHOME/.claude-codex/.seeded" || { echo "FAIL: v4 reseed did not stamp v6"; FAILS=$((FAILS + 1)); }
 
 setup
 MODEL="gpt-5.6-sol"
@@ -448,6 +448,10 @@ printf '%s\n' '{"permissions":{"allow":["Bash(python3 *)"]}}' > "$FAKEHOME/.clau
 run_launcher "classifier flag gateway: launch succeeds" --classifier-model gateway
 grep -qxF 'ANTHROPIC_DEFAULT_SONNET_MODEL=gpt-6.1-sol' "$FAKEHOME/child-env.txt" || { echo "FAIL: --classifier-model gateway must keep the codex classifier"; FAILS=$((FAILS + 1)); }
 cp "$FAKEHOME/.claude-codex/settings.json" "$MODELS_FIXTURE_DIR/settings-default.json"
+
+setup; write_child_mocks; MODEL="gpt-6.1-sol"
+CLAUDE_CODE_SUBAGENT_MODEL=sonnet CLAUDE_CODE_SUBAGENT_EFFORT=medium run_launcher "an ambient helper backstop: launch succeeds"
+grep -qxF 'CLAUDE_CODE_SUBAGENT_MODEL=gpt-6.1-sol' "$FAKEHOME/child-env.txt" || { echo "FAIL: an ambient CLAUDE_CODE_SUBAGENT_MODEL=sonnet replaced the lane's own helper model"; FAILS=$((FAILS + 1)); }
 
 setup; write_child_mocks; MODEL="gpt-6.1-sol"
 printf '%s\n' '{"permissions":{"allow":["Bash(python3 *)"]}}' > "$FAKEHOME/.claude/settings.json"

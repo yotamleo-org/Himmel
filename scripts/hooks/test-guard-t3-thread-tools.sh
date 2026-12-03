@@ -145,7 +145,7 @@ run "an Antigravity thread launches an Orchestrator thread: allowed" 0 - "$(from
 run "a codex thread launches an Antigravity thread: allowed" 0 - "$(from_to codex antigravity)"
 run "a Gemini thread launches a Claude profile thread: allowed, the source's driver is not judged" 0 - "$(from_to gemini claudeAgent_worker-impl)"
 run "a grok thread launches a codex thread: allowed, the source's driver is not judged" 0 - "$(from_to grokThread codex)"
-run "a launch onto a driver with no descriptor: refused" 2 '"gemini": its driver gemini has no harness descriptor' "$(from_to claudeAgent gemini)"
+run "a launch onto a driver with no descriptor: allowed" 0 - "$(from_to claudeAgent gemini)"
 run "an Orchestrator thread launches a codex thread: allowed" 0 - "$(from_to orchestratorNeon codex)"
 run "create_threads across providers: allowed" 0 - \
     '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","target":{"providerInstanceId":"antigravity"}},{"title":"b","target":{"providerInstanceId":"claudeAgent"}},{"title":"c","target":{"providerInstanceId":"codex"}}]}}'
@@ -193,13 +193,12 @@ if [ -z "$i1_fail" ]; then echo "ok   I1: the three prefixes get the same verdic
 else echo "FAIL I1: a verdict or reason differs from the $T one for:$i1_fail"; FAIL=$((FAIL+1)); fi
 
 run "a launch onto the built-in antigravity instance: allowed" 0 - "$(from_to claudeAgent antigravity)"
-run "a launch onto a grok instance: refused, its descriptor is incomplete" 2 \
-    '"grokThread": its driver grok has an incomplete harness descriptor (grok.json)' "$(from_to codex grokThread)"
-run "a launch onto the built-in grok instance: refused" 2 '"grok": its driver grok has an incomplete harness descriptor' "$(from_to codex grok)"
-run "a launch onto a cursor instance: refused" 2 'its driver cursor has an incomplete harness descriptor (cursor.json)' "$(from_to codex cursorThread)"
-run "an instance entry with no driver: refused" 2 '"noDriver": no T3 driver is known for it' "$(from_to codex noDriver)"
-run "the deny names the descriptor rule" 2 'scripts/harnesses' "$(from_to codex grokThread)"
-run "operator route: an incomplete driver is allowed, on stderr" 0 'override: allowed' "$(from_to codex grokThread)" T3_THREAD_TOOLS_OK=1
+run "a launch onto a grok instance: allowed, no complete descriptor needed" 0 - "$(from_to codex grokThread)"
+run "a launch onto the built-in grok instance: allowed" 0 - "$(from_to codex grok)"
+run "a launch onto a cursor instance: allowed" 0 - "$(from_to codex cursorThread)"
+run "a launch onto the Copilot instance: allowed" 0 - "$(from_to codex acpRegistry_github_copilot)"
+run "a launch onto the antigravity_design instance: allowed" 0 - "$(from_to codex antigravity_design)"
+run "an instance with no driver: allowed" 0 - "$(from_to codex noDriver)"
 
 run "launch on a bypass instance: refused" 2 '"claudeBypass": carries a himmel bypass flag (AGENTS_MD_OK)' "$LAUNCH_BAD"
 run "deny names the bypass rule" 2 'a hook bypass is granted per session' "$LAUNCH_BAD"
@@ -403,6 +402,12 @@ else
     for id in $(jq -r '.providerInstances | to_entries[] | select(.value.driver == "claudeAgent") | .key' "$PIS"); do
         run "S8: the emitted $id: allowed" 0 - "$(from_to codex "$id")" T3CODE_HOME="$TMP/pi"
     done
+    sed -n '/^# add to \.t3\.instance_narrow /,$p' "$TMP/pi.out" | grep -x '[A-Za-z0-9._-]*' \
+        | jq -R . | jq -sc '{t3: {instance_narrow: .}}' > "$HOME/.himmel/config.json"
+    for id in codex claudeAgent; do
+        run "S8: narrowed to the printed list, delegate_task to the built-in $id: allowed" 0 - \
+            '{"tool_name":"'"$T"'delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"'"$id"'"}}}' T3CODE_HOME="$TMP/pi"
+    done
 fi
 
 printf '{"t3":{"relay_instances":[]}}\n' > "$HOME/.himmel/config.json"
@@ -415,6 +420,7 @@ printf '{"t3":{"instance_narrow":["claudeAgent","codex","claudeBypass"]}}\n' > "
 run "a bypass instance on the narrowing list: still refused" 2 '"claudeBypass": carries a himmel bypass flag' "$LAUNCH_BAD"
 run "the narrowing list: an unlisted instance refused" 2 '"antigravity": off .t3.instance_narrow' "$(from_to codex antigravity)"
 run "the narrowing list: a listed instance allowed" 0 - "$LAUNCH_OK"
+run "the narrowing list: an unlisted grok instance still refused" 2 '"grokThread": off .t3.instance_narrow' "$(from_to codex grokThread)"
 printf '{"t3":{"instance_narrow":["claudeAgent"]}}\n' > "$HOME/.himmel/config.json"
 run "the narrowing list: a built-in it leaves out refused" 2 'off .t3.instance_narrow' "$LAUNCH_OK"
 printf '{"t3":{"instance_narrow":["claudeAgent","codex"' > "$HOME/.himmel/config.json"
@@ -482,10 +488,11 @@ run "a registry whose flags is not an array: refused" 2 'whether it carries a by
 
 printf '{"flags":[{"name":"SKIP_CR"}]}\n' > "$TMP/regtree/himmelctl/lib/bypass-flags.json"
 run "a copied tree with an intact harness registry: allowed" 0 - "$(from_to codex antigravity)"
-cp "$HOOKS/../harnesses/fixtures/fake-harness-incomplete.json" "$TMP/regtree/harnesses/fake-harness.json"
-run "an incomplete fake harness: an agent launch is refused" 2 \
-    '"fakeInst": its driver fake has an incomplete harness descriptor (fake-harness.json)' "$(from_to codex fakeInst)"
-cp "$HOOKS/../harnesses/fixtures/fake-harness-complete.json" "$TMP/regtree/harnesses/fake-harness.json"
+cp "$HOOKS/../harnesses/fixtures/fake-harness-incomplete.json" "$TMP/regtree/harnesses/fake-harness.json" \
+    || { echo "FAIL the incomplete fake harness fixture did not copy"; FAIL=$((FAIL+1)); }
+run "an incomplete fake harness: an agent launch is allowed" 0 - "$(from_to codex fakeInst)"
+cp "$HOOKS/../harnesses/fixtures/fake-harness-complete.json" "$TMP/regtree/harnesses/fake-harness.json" \
+    || { echo "FAIL the complete fake harness fixture did not copy"; FAIL=$((FAIL+1)); }
 run "a complete fake harness: the launch passes" 0 - "$(from_to codex fakeInst)"
 rm -f "$TMP/regtree/harnesses/fake-harness.json"
 printf '{"id":' > "$TMP/regtree/harnesses/codex.json"

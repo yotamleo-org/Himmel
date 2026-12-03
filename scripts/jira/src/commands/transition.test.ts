@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Command } from 'commander';
@@ -17,11 +17,37 @@ vi.mock('node:child_process', async (orig) => {
   return { ...actual, execFileSync };
 });
 
+const paths = vi.hoisted(() => ({ throwRoot: false }));
+vi.mock('../release/paths.js', async (orig) => {
+  const actual = await orig<typeof import('../release/paths.js')>();
+  return {
+    ...actual,
+    releaseRoot: (...args: Parameters<typeof actual.releaseRoot>) => {
+      if (paths.throwRoot) throw new Error('release: set USER_SLUG');
+      return actual.releaseRoot(...args);
+    },
+  };
+});
+
 import { findTransition, registerTransition, transitionIssue } from './transition.js';
 import { request } from '../client.js';
 import type { JiraTransition } from '../types.js';
 import { declsFor, leaveGate, type Leave } from '../release/leave.js';
 import { mechanismOf, requestedSet } from '../release/version-writes.js';
+import { appendChain, mintKey } from '../release/ledger.js';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+let emptyLedgerRoot: string;
+beforeEach(() => {
+  emptyLedgerRoot = mkdtempSync(join(tmpdir(), 'transition-isolation-'));
+  vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(emptyLedgerRoot, 'release'));
+  vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(emptyLedgerRoot, 'keys'));
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(emptyLedgerRoot, { recursive: true, force: true });
+});
 
 const transitions: JiraTransition[] = [
   { id: '11', name: 'To Do' },
@@ -789,5 +815,377 @@ describe('a Done-category close removes the phase label', () => {
     const r = await transitionIssue('ACME-1', 'Done', { version: false });
     expect(r.phaseLeft).toBe('phase:sliced');
     expect(errs.join('\n')).toMatch(/^WARN ACME-1 closed with phase:sliced still on it/m);
+  });
+});
+
+describe('keep record gate', () => {
+  const RULINGS = fileURLToPath(new URL('../../../handover/chief-kit/rulings-in-force.sh', import.meta.url));
+  const WONTDO = 'ACME-1-2026-11-29-wontdo';
+  const REFS = [WONTDO, `${WONTDO}-2`, 'ACME-1-2026-11-01-wontdo', 'ACME-1-2026-11-29-keep', 'ACME-11-2026-11-29-wontdo', 'ACME-2-2026-11-29-wontdo'];
+  const CATEGORY: Record<string, string> = { 'To Do': 'new', Backlog: 'new', 'In Progress': 'indeterminate' };
+  const CITES = 'Authority: operator O-v1.1.3-0156. Audit copy; the release ledger is the record.';
+  type Listed = JiraTransition & { to?: { name: string } };
+  type Note = { created: string; text: string };
+  const note = (text: string, created = '2026-11-15T10:00:00.000+0100'): Note => ({ created, text });
+  const roots: string[] = [];
+  let errs: string[];
+  let out: string[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.exitCode = undefined;
+    paths.throwRoot = false;
+    out = [];
+    errs = [];
+    vi.spyOn(console, 'log').mockImplementation((s: unknown) => { out.push(String(s)); });
+    vi.spyOn(console, 'error').mockImplementation((s: unknown) => { errs.push(String(s)); });
+  });
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    process.exitCode = undefined;
+    paths.throwRoot = false;
+  });
+
+  function keepFixture() {
+    const root = mkdtempSync(join(tmpdir(), 'keep-gate-'));
+    roots.push(root);
+    const state = join(root, 'release');
+    const keys = join(root, 'keys');
+    const decisions = join(root, 'specs', 'decisions');
+    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', state);
+    vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', keys);
+    mkdirSync(join(state, 'v1.1.3'), { recursive: true });
+    mkdirSync(decisions, { recursive: true });
+    const releaseJson = join(state, 'v1.1.3', 'release.json');
+    const operator = join(state, 'v1.1.3', 'operator.jsonl');
+    const keyFile = join(keys, 'v1.1.3.key');
+    writeFileSync(releaseJson, '{}\n');
+    writeFileSync(operator, '');
+    const key = mintKey(keyFile);
+    writeFileSync(join(decisions, 'rulings-in-force.jsonl'), JSON.stringify({ id: 1, date: '2026-11-01', line: 'fixture rule', status: 'in-force', path: 'specs/decisions/verbatim-decision-1-operator-11-01-AA.txt' }) + '\n');
+    let seq = 0;
+    const appendOp = (row: { kind: string; keys?: string[]; op?: string; from_v?: string | null; to_v?: string | null; ts?: string }) => {
+      const id = `O-v1.1.3-${String(++seq).padStart(4, '0')}`;
+      appendChain(operator, key, { id, decision: '435', ts: '2026-11-29T20:00:00.000Z', ...row });
+      return id;
+    };
+    const dispositions = (refs: string[]) => {
+      writeFileSync(join(decisions, 'dispositions.jsonl'), refs.map((ref) => JSON.stringify({ ref, line: 'dropped by the operator', path: `specs/decisions/verbatim-disposition-${ref}.txt` }) + '\n').join(''));
+      for (const ref of refs) {
+        const [, ticket, date] = /^(.+?-\d+)-(\d{4}-\d{2}-\d{2})-/.exec(ref)!;
+        writeFileSync(join(decisions, `verbatim-disposition-${ref}.txt`), `Disposition ${ref}: operator, ${date}, on ${ticket}.\n\nVerbatim:\ndrop\n`);
+      }
+    };
+    dispositions(REFS);
+    const closedKeys = (closed: string[]) => writeFileSync(join(decisions, 'closed-keys.txt'), closed.map((k) => `${k}\n`).join(''));
+    return { root, state, keys, decisions, releaseJson, operator, keyFile, appendOp, dispositions, closedKeys };
+  }
+
+  function wireKeep(o: { comments?: Note[]; transitions?: Listed[]; status?: string; commentThrows?: boolean } = {}) {
+    const list: Listed[] = o.transitions ?? LIVE;
+    let status = o.status ?? 'To Do';
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === 'POST' && path.endsWith('/transitions')) {
+        const t = list.find((x) => x.id === (body as { transition: { id: string } }).transition.id)!;
+        status = t.to?.name ?? t.name;
+        return {};
+      }
+      if (method === 'GET' && path.endsWith('/transitions')) return { transitions: list };
+      if (method === 'GET' && path.includes('/comment?')) {
+        if (o.commentThrows) throw new Error('HTTP 503 comments');
+        const comments = (o.comments ?? []).map((c, i) => ({ id: String(i + 1), created: c.created, body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: c.text }] }] } }));
+        return { comments, total: comments.length };
+      }
+      if (method === 'GET' && path.endsWith('/versions')) return VERSIONS;
+      if (method === 'GET' && path.includes('/issue/')) {
+        return { fields: { fixVersions: [{ name: 'v1.1.3' }], labels: [], status: { name: status, statusCategory: { key: CATEGORY[status] ?? 'done' } } } };
+      }
+      return {};
+    });
+  }
+
+  const moves = () => mockRequest.mock.calls.filter((c) => c[0] === 'POST' && String(c[1]).endsWith('/transitions'));
+
+  it('K0: the real find lists the fixture disposition bound to the ticket', () => {
+    const { root } = keepFixture();
+    const found = spawnSync('bash', [RULINGS, 'find', '--bucket', root, '--ticket', 'ACME-1'], { encoding: 'utf8' });
+    expect(found.status).toBe(0);
+    expect(found.stdout.split('\n').some((l) => l.startsWith(`${WONTDO} 2026-11-29 in-force `))).toBe(true);
+  });
+
+  it('K1: a wont do close of a ticket whose comment cites an operator keep is refused and not sent', async () => {
+    keepFixture();
+    wireKeep({ comments: [note(CITES)] });
+    await run('ACME-1', 'wont do');
+    expect(moves()).toHaveLength(0);
+    expect(process.exitCode).toBe(4);
+    expect(errs.join('\n')).toBe([
+      'REFUSED ACME-1 → wont do: an operator record names this ticket.',
+      '  keep record: comment 2026-11-15T10:00:00.000+0100 cites O-v1.1.3-0156',
+      "Dropping operator scope is the operator's call. Record the operator's words for this ticket:",
+      '  rulings-in-force.sh dispose new --bucket <bucket> --key ACME-1 --label wontdo --words-file <file>',
+      '  rulings-in-force.sh dispose --bucket <bucket> --ref <ref> --line "<one line>"',
+      'then pass --ruling <ref>. The transition was not sent.',
+    ].join('\n'));
+  });
+
+  async function close(wired: Parameters<typeof wireKeep>[0], ...args: string[]) {
+    mockRequest.mockClear();
+    errs.length = 0;
+    out.length = 0;
+    process.exitCode = undefined;
+    wireKeep(wired);
+    await run('ACME-1', ...args);
+    return { code: process.exitCode ?? 0, err: errs.join('\n'), out: [...out], posts: moves().length };
+  }
+  const kept = { comments: [note(CITES)] };
+  const free = {};
+
+  it('K2: a ruling that resolves lets the kept ticket close, and says what cleared it', async () => {
+    keepFixture();
+    const r = await close(kept, 'wont do', '--ruling', WONTDO);
+    expect(r).toMatchObject({ code: 0, posts: 1 });
+    expect(r.out).toContain(`ACME-1: keep record O-v1.1.3-0156 cleared by operator disposition ${WONTDO} (2026-11-29): dropped by the operator`);
+    expect(r.out).toContain('ACME-1 → wont do');
+    const none = await close(free, 'wont do', '--ruling', WONTDO);
+    expect(none).toMatchObject({ code: 0, posts: 1 });
+    expect(none.out).toContain(`ACME-1: no keep record; disposition ${WONTDO} (2026-11-29) resolves`);
+  });
+
+  it('K3: a ticket with no keep record closes as before', async () => {
+    keepFixture();
+    const r = await close(free, 'wont do');
+    expect(r).toMatchObject({ code: 0, posts: 1, err: '' });
+    expect(r.out).toContain('ACME-1 → wont do');
+  });
+
+  it.each([
+    ['ACME-1-2026-11-29-keep', 2, '--ruling takes a one-ticket disposition ref ACME-1-<YYYY-MM-DD>-<label>[-<k>] labelled wontdo, wontfix or closed; got ACME-1-2026-11-29-keep'],
+    ['ACME-11-2026-11-29-wontdo', 2, 'got ACME-11-2026-11-29-wontdo'],
+    ['ACME-1-2026-11-01-wontdo', 4, '--ruling ACME-1-2026-11-01-wontdo does not clear it: ACME-1-2026-11-01-wontdo (2026-11-01) is older than keep record comment 2026-11-15T10:00:00.000+0100 (2026-11-15). The transition was not sent.'],
+    [`${WONTDO}-3`, 4, `--ruling ${WONTDO}-3 does not clear it: no in-force disposition ${WONTDO}-3 binds ACME-1. The transition was not sent.`],
+  ])('K4: --ruling %s does not clear the keep (exit %i)', async (ref, code, reason) => {
+    keepFixture();
+    const r = await close(kept, 'wont do', '--ruling', ref);
+    expect(r).toMatchObject({ code, posts: 0 });
+    expect(r.err).toContain(reason);
+  });
+
+  it('K4: a ref the record reads as done does not clear it, and a bad ref refuses a ticket with no keep', async () => {
+    const { root, closedKeys } = keepFixture();
+    const bad = await close(free, 'wont do', '--ruling', `${WONTDO}-3`);
+    expect(bad).toMatchObject({ code: 4, posts: 0 });
+    expect(bad.err).toBe(`REFUSED ACME-1 → wont do: --ruling ${WONTDO}-3 does not resolve: no in-force disposition ${WONTDO}-3 binds ACME-1. The transition was not sent.`);
+    closedKeys(['ACME-1']);
+    const done = await close(kept, 'wont do', '--ruling', WONTDO);
+    expect(done).toMatchObject({ code: 4, posts: 0 });
+    expect(done.err).toContain(`--ruling ${WONTDO} does not clear it: ${WONTDO} is done: closed-keys.txt lists ACME-1, so the record reads it as closed; run jira mirror, then rulings-in-force.sh closed-keys --bucket ${root} --mirror <mirror dir>, then retry the same ref. The transition was not sent.`);
+  });
+
+  it('K5: the ref must be the first field exactly, never a prefix or an extension of a recorded one', async () => {
+    const { dispositions } = keepFixture();
+    const longer = await close(kept, 'wont do', '--ruling', `${WONTDO}-22`);
+    expect(longer).toMatchObject({ code: 4, posts: 0 });
+    expect(longer.err).toContain(`no in-force disposition ${WONTDO}-22 binds ACME-1`);
+    expect(await close(kept, 'wont do', '--ruling', `${WONTDO}-2`)).toMatchObject({ code: 0, posts: 1 });
+    dispositions([`${WONTDO}-2`]);
+    const shorter = await close(kept, 'wont do', '--ruling', WONTDO);
+    expect(shorter).toMatchObject({ code: 4, posts: 0 });
+    expect(shorter.err).toContain(`no in-force disposition ${WONTDO} binds ACME-1`);
+  });
+
+  const placed = { kind: 'decision', op: 'keep', keys: ['ACME-1'], from_v: 'v1.1.4', to_v: 'v1.1.4' };
+
+  it.each([
+    ['decision keep', placed],
+    ['decision add', { ...placed, op: 'add', from_v: null }],
+    ['decision move', { ...placed, op: 'move', to_v: 'v1.1.5' }],
+    ['decision remove', { ...placed, op: 'remove', to_v: null }],
+    ['decision none', { ...placed, op: 'none' }],
+    ['out-of-version', { kind: 'out-of-version', keys: ['ACME-1'] }],
+  ])('K6: a verified %s ledger row refuses the close', async (_name, row) => {
+    const { appendOp } = keepFixture();
+    appendOp(row);
+    const r = await close(free, 'wont do');
+    expect(r).toMatchObject({ code: 4, posts: 0 });
+    expect(r.err).toContain('  keep record: O-v1.1.3-0001 (v1.1.3, ');
+  });
+
+  it.each([
+    ['acme-1', undefined],
+    ['OLD-7', 'ACME-1'],
+  ])('K6: a ticket typed as %s is gated under the key Jira resolves it to', async (typed, resolved) => {
+    const { appendOp } = keepFixture();
+    const id = appendOp(placed);
+    mockRequest.mockClear();
+    wireKeep({ comments: [note(`see ${id}`)] });
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+      const answer = await base(method, path, body);
+      return resolved && path.endsWith('?fields=status') ? { key: resolved, ...(answer as object) } : answer;
+    });
+    await run(typed, 'wont do');
+    expect(moves()).toHaveLength(0);
+    expect(process.exitCode).toBe(4);
+    expect(errs.join('\n')).toContain(`  keep record: ${id} (v1.1.3, `);
+    expect(errs.join('\n')).toContain(`cites ${id}`);
+  });
+
+  it('K6: a row naming only another ticket does not refuse', async () => {
+    const { appendOp } = keepFixture();
+    appendOp({ ...placed, keys: ['ACME-9'] });
+    expect(await close(free, 'wont do')).toMatchObject({ code: 0, posts: 1 });
+  });
+
+  it('K6: a ruling is dated against the ledger row', async () => {
+    const same = keepFixture();
+    same.appendOp(placed);
+    expect(await close(free, 'wont do', '--ruling', WONTDO)).toMatchObject({ code: 0, posts: 1 });
+    const later = keepFixture();
+    later.appendOp({ ...placed, ts: '2026-11-30T20:00:00.000Z' });
+    const r = await close(free, 'wont do', '--ruling', WONTDO);
+    expect(r).toMatchObject({ code: 4, posts: 0 });
+    expect(r.err).toContain(`${WONTDO} (2026-11-29) is older than keep record O-v1.1.3-0001 (2026-11-30)`);
+  });
+
+  it.each([
+    ['Reject', 'wontdo'],
+    ['wont fix', 'wontfix'],
+    ['Closed', 'closed'],
+  ])('K6: the %s transition is gated too, and the refusal names the %s label', async (status, label) => {
+    const { appendOp } = keepFixture();
+    appendOp(placed);
+    const r = await close({ transitions: [...LIVE, { id: '9', name: 'Reject', to: { name: "Won't Do" } }] }, status);
+    expect(r).toMatchObject({ code: 4, posts: 0 });
+    expect(r.err).toContain(`--label ${label} --words-file`);
+  });
+
+  it('K6: a comment citing a ledger id that is no keep row for the ticket is not counted', async () => {
+    const { appendOp } = keepFixture();
+    const spec = appendOp({ kind: 'spec' });
+    expect(await close({ comments: [note(`signed under ${spec}`)] }, 'wont do')).toMatchObject({ code: 0, posts: 1 });
+  });
+
+  it('K6: a later comment citing a known keep id is dated by the ledger row', async () => {
+    const { appendOp } = keepFixture();
+    const id = appendOp(placed);
+    const r = await close({ comments: [note(`see ${id}`, '2026-12-05T10:00:00.000+0100')] }, 'wont do', '--ruling', WONTDO);
+    expect(r).toMatchObject({ code: 0, posts: 1 });
+  });
+
+  it('K6: the comment a disposition posts is never a newer keep; a plain comment with the same id is', async () => {
+    keepFixture();
+    const created = '2026-12-05T10:00:00.000+0100';
+    const posted = `Operator disposition 2026-11-29 wontdo: drops O-v1.1.3-0999\nVerbatim: specs/decisions/verbatim-disposition-${WONTDO}.txt`;
+    expect(await close({ comments: [note(posted, created)] }, 'wont do', '--ruling', WONTDO)).toMatchObject({ code: 0, posts: 1 });
+    const plain = await close({ comments: [note('drops O-v1.1.3-0999', created)] }, 'wont do', '--ruling', WONTDO);
+    expect(plain).toMatchObject({ code: 4, posts: 0 });
+    expect(plain.err).toContain(`is older than keep record comment ${created} (2026-12-05)`);
+  });
+
+  type Fixture = ReturnType<typeof keepFixture>;
+  const UNREADABLE: Array<[string, (f: Fixture) => void, boolean?]> = [
+    ['a row whose mac does not verify', (f) => {
+      f.appendOp({ kind: 'decision', op: 'keep', keys: ['ACME-1'] });
+      writeFileSync(f.operator, readFileSync(f.operator, 'utf8').replace(/"mac":"(.)/, (_m, c: string) => `"mac":"${c === '0' ? '1' : '0'}`));
+    }],
+    ['a key file of mode 644', (f) => chmodSync(f.keyFile, 0o644)],
+    ['a key whose release directory is gone', (f) => rmSync(join(f.state, 'v1.1.3'), { recursive: true })],
+    ['a key whose release.json is gone', (f) => rmSync(f.releaseJson)],
+    ['a key whose operator.jsonl is gone', (f) => rmSync(f.operator)],
+    ['a state root that cannot be resolved while a key exists', () => { paths.throwRoot = true; }],
+    ['a key directory that cannot be listed', (f) => chmodSync(f.keys, 0o000)],
+    ['a comment read that fails', () => {}, true],
+  ];
+
+  it.each(UNREADABLE)('K7: %s refuses, with or without a ruling', async (_name, breakIt, commentThrows) => {
+    const fixture = keepFixture();
+    breakIt(fixture);
+    try {
+      for (const extra of [[], ['--ruling', WONTDO]]) {
+        const r = await close({ commentThrows }, 'wont do', ...extra);
+        expect(r).toMatchObject({ code: 4, posts: 0 });
+        expect(r.err).toContain('  keep record: unknown — ');
+        expect(r.err).toContain('A record could not be read, so the close cannot be checked. The transition was not sent.');
+      }
+    } finally {
+      chmodSync(fixture.root, 0o700);
+      if (existsSync(fixture.keys)) chmodSync(fixture.keys, 0o700);
+    }
+  });
+
+  it('K7: a rulings record that cannot be read does not resolve a ruling', async () => {
+    const { decisions } = keepFixture();
+    writeFileSync(join(decisions, 'rulings-in-force.jsonl'), 'not json\n');
+    const r = await close(kept, 'wont do', '--ruling', WONTDO);
+    expect(r).toMatchObject({ code: 4, posts: 0 });
+    expect(r.err).toContain('the rulings record could not be read: ');
+  });
+
+  it('K7: a station that holds no key reads the ledger as none', async () => {
+    const { keyFile, keys } = keepFixture();
+    rmSync(keyFile);
+    expect(await close(free, 'wont do')).toMatchObject({ code: 0, posts: 1 });
+    rmSync(keys, { recursive: true });
+    expect(await close(free, 'wont do')).toMatchObject({ code: 0, posts: 1 });
+  });
+
+  it('K8: --dry-run runs the checks and sends nothing', async () => {
+    keepFixture();
+    const refused = await close(kept, 'wont do', '--dry-run');
+    expect(refused.code).toBe(4);
+    expect(refused.err).toContain('O-v1.1.3-0156');
+    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
+    const clean = await close(free, 'wont do', '--dry-run');
+    expect(clean).toMatchObject({ code: 0, err: '', out: ['DRY-RUN ACME-1 → wont do: would transition'] });
+    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
+  });
+
+  const commentReads = () => mockRequest.mock.calls.filter((c) => String(c[1]).includes('/comment'));
+
+  it.each([
+    ['To Do', 'Done'],
+    ['To Do', 'In Progress'],
+    ['Done', 'Closed'],
+    ['Done', 'wont do'],
+  ])('K10: a kept ticket at %s moving to %s is not gated', async (from, to) => {
+    const { appendOp } = keepFixture();
+    appendOp(placed);
+    expect(await close({ status: from }, to)).toMatchObject({ code: 0, posts: 1, err: '' });
+    expect(commentReads()).toHaveLength(0);
+  });
+
+  it.each([
+    ['To Do', ['wont do', '--ruling', '1500'], 'got 1500'],
+    ['To Do', ['Done', '--ruling', WONTDO], '--ruling and --dry-run apply only to a wont do, wont fix or Closed close'],
+    ['To Do', ['Done', '--dry-run'], '--ruling and --dry-run apply only to a wont do, wont fix or Closed close'],
+    ['Done', ['wont do', '--ruling', WONTDO], '--ruling applies only to an open ticket; ACME-1 is Done'],
+  ])('K11: at %s, %j is a usage error and writes nothing', async (from, args, message) => {
+    keepFixture();
+    const r = await close({ status: from }, ...(args as string[]));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(message);
+    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
+  });
+
+  it('K12: a station with no state root and no key refuses from the comments, and resolves no ruling', async () => {
+    const { keyFile } = keepFixture();
+    rmSync(keyFile);
+    paths.throwRoot = true;
+    const bare = await close(kept, 'wont do');
+    expect(bare).toMatchObject({ code: 4, posts: 0 });
+    expect(bare.err).not.toContain('keep record: unknown');
+    const ruled = await close(kept, 'wont do', '--ruling', WONTDO);
+    expect(ruled).toMatchObject({ code: 4, posts: 0 });
+    expect(ruled.err).toContain('no disposition record on this station (release: set USER_SLUG)');
+  });
+
+  it('K13: the producers still write the two literals the gate reads', () => {
+    const script = readFileSync(RULINGS, 'utf8');
+    expect(script).toContain('Operator disposition ');
+    expect(script).toContain('verbatim-disposition-');
+    expect(readFileSync(fileURLToPath(new URL('../release/engine-core.ts', import.meta.url)), 'utf8')).toContain('seq(`O-${ctx.release}`');
   });
 });

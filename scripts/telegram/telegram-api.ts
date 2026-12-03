@@ -39,12 +39,14 @@ export function toTelegramHtml(text: string): string {
       out.push(`<pre>${esc(oneLine[1])}</pre>`);
       continue;
     }
-    if (/^```/.test(lines[i])) {
-      const rest = lines[i].slice(3);
+    const fence = /^(`{3,})(.*)$/.exec(lines[i]);
+    if (fence) {
+      const rest = fence[2];
+      const closer = new RegExp(`^\`{${fence[1].length},}\\s*$`);
       let j = i + 1;
-      const closeAt = lines.findIndex((l, k) => k > i && /^```\s*$/.test(l));
+      const closeAt = lines.findIndex((l, k) => k > i && closer.test(l));
       const body: string[] = rest && !(closeAt > 0 && /^[A-Za-z0-9_+#.-]+$/.test(rest)) ? [rest] : [];
-      while (j < lines.length && !/^```\s*$/.test(lines[j])) body.push(lines[j++]);
+      while (j < lines.length && !closer.test(lines[j])) body.push(lines[j++]);
       out.push(`<pre>${esc(body.join("\n"))}</pre>`);
       i = j;
       continue;

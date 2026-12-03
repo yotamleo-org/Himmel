@@ -60,7 +60,7 @@ const FIX_LINES = {
 const RESTORE_TELEGRAM_LINE = 'restore from Telegram: /config restore <id> <code>';
 const RESTORE_TERMINAL_LINE = 'restore in your own terminal: bash scripts/lib/config-audit.sh restore <id>';
 const BY_HAND_CAUSES = ['symlink', 'not-a-file', 'mode'];
-const CONSENT_KEYS = ['graphify.salus_ollama_cloud_ok', 'graphify.semantic_api_ok', 'graphify.choices.primary', 'graphify.choices.fallbacks', 'graphify.choices.corpora'];
+const CONSENT_KEYS = ['egress.google_private_corpora_ok', 'graphify.salus_ollama_cloud_ok', 'graphify.semantic_api_ok', 'graphify.choices.primary', 'graphify.choices.fallbacks', 'graphify.choices.corpora'];
 const BACKUP_ID = /^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}$/;
 
 const ROSTER_LINES = {

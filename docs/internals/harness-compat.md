@@ -25,6 +25,12 @@ to **other coding harnesses** — Codex first — so an operator can decide what
 > (official docs + superpowers' shipped cross-harness manifests); a few cells with
 > no authoritative source are marked *unverified* inline.
 >
+> **Cursor became Grok Build (operator, 2026-11-30).** The station runs Grok
+> Build 3.32.23, the same app renamed (its `product.json` keeps the old
+> internal name, it installs to `/usr/share/cursor/` and it keeps
+> `~/.cursor`). The Grok Build column and deep-dive below carry the
+> 2026-06-21 audit of that app, not re-run.
+>
 > This doc is the deliverable of the multi-harness support effort. The ports it
 > recommends are the guardrail hook port, AGENTS.md generation, the
 > Cursor / Copilot audit and per-critic prompt adaptation. The audit
@@ -41,7 +47,7 @@ to **other coding harnesses** — Codex first — so an operator can decide what
   duplicate injection. The warning budget is 24000 bytes; regenerate after
   changing `CLAUDE.md` or the preamble.
 
-| Surface | Claude Code | Codex | Antigravity (T3 Code) | Cursor | Copilot CLI |
+| Surface | Claude Code | Codex | Antigravity (T3 Code) | Grok Build | Copilot CLI |
 |---|---|---|---|---|---|
 | **PreToolUse guardrail hooks** | native | ✅ Claude-compatible engine (`ClaudeHooksEngine`); same stdin schema, but blocks via JSON `permissionDecision:"deny"` **not exit 2** — himmel bridges via `.codex/run-hook.sh`→`codex-hook-adapter.sh` | ✅ `.agents/hooks.json` (single named spec, camelCase protojson stdin); **fails CLOSED** on error/timeout/`{}`; clean pass = empty stdout + exit 0, deny = `{"decision":"deny","reason":"..."}` + exit 0 — bridged via `scripts/hooks/antigravity-hook-adapter.sh` (primary-resolved, `*_OK` stripped) | ✅ `.cursor/hooks.json`; events **camelCase** (`preToolUse`, `beforeShellExecution`); **fails OPEN** unless `failClosed:true` | ✅ `.github/hooks/*.json`; camel/Pascal; **fails CLOSED**; ⚠️ headless `-p` disables repo hooks unless `GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS=true` |
 | **pre-commit / pre-push git gates** | ✅ | ✅ harness-independent (git runs them) | ✅ harness-independent (git runs them) | ✅ | ✅ |
@@ -59,15 +65,15 @@ to **other coding harnesses** — Codex first — so an operator can decide what
 > and `COPILOT_CLI` env vars are **unverified / non-existent** in current docs.
 
 **Headline.** Two facts dominate the port decisions:
-1. **The rule file is nearly free.** **Codex, Copilot CLI, and Cursor read
+1. **The rule file is nearly free.** **Codex, Copilot CLI, and Grok Build read
    `AGENTS.md`** — so the generated repo `AGENTS.md` now carries
    himmel's rules for those harnesses, with freshness enforced by the
    `agents-md-fresh` gate.
-2. **Skills + subagents are near drop-in; hooks are not.** Cursor and Copilot
+2. **Skills + subagents are near drop-in; hooks are not.** Grok Build and Copilot
    read `.claude/skills` and `.claude/agents` directly, so himmel's skills +
    subagents largely carry. But each harness's **hook schema differs** —
-   event-name casing (camel vs Pascal), fail posture (Cursor fails OPEN, Copilot
-   fails CLOSED), and payload transport (Cursor env vars incl. a `CLAUDE_PROJECT_DIR`
+   event-name casing (camel vs Pascal), fail posture (Grok Build fails OPEN, Copilot
+   fails CLOSED), and payload transport (Grok Build env vars incl. a `CLAUDE_PROJECT_DIR`
    alias; Copilot stdin JSON). himmel's guardrail *scripts* are reusable
    but the *wiring* is per-harness. As under Codex, the **git gates survive on
    every harness** — the safety net.
@@ -78,6 +84,36 @@ second (rule file already covered by AGENTS.md; skills/agents near drop-in).
 **Copilot is soft-deferred** — no free usage tier, so the cost of
 porting + running guardrails there is not yet justified; file the subtasks but
 leave them low-priority until there's demand.
+
+## Turn-0 load (probed 2026-12-01)
+
+A scratch repo held one canary string per candidate file. Claude Code, Grok and
+Antigravity were asked to repeat the canaries they already held; for Codex the
+model-visible prompt input was searched instead. The machine-readable form is
+[`policy/load-map.json`](../../policy/load-map.json). Paths are relative to the
+launch directory unless they start with `~`. The user-level files held no canary
+and rest on the harness naming the file, except Claude's project `MEMORY.md` and the
+two rules files of the T3-shaped Antigravity home, which did. A `sub/` instruction file was not
+loaded by any harness.
+
+| Row | Loads at turn 0 | Does not load | SessionStart hook can return context | Probe (id, version) |
+|---|---|---|---|---|
+| **turn-0 load: Claude Code** | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`; `~/.claude/CLAUDE.md`, `~/.claude/RTK.md`, the project's auto-memory `MEMORY.md` | `AGENTS.md` (with a `CLAUDE.md` present; an `AGENTS.md`-only repo was not probed), `AGENT.md`, `GEMINI.md`, `.grok/rules/*.md`, `.agents/rules/*.md` | Yes: `additionalContext` reached the model | session `b2b2bf4a-c374-470a-9f82-cc1782e29b2f`, claude-code 2.1.333 |
+| **turn-0 load: Codex** | `AGENTS.md`; `~/.codex/AGENTS.md` | `CLAUDE.md` (negative control) and every other candidate; no `~/.codex/RTK.md` text | **Unproven**: no hook ran in this probe | no session: `codex debug prompt-input` (model-visible turn-0 input, no hooks run), output sha256 `870670ee67fca1b1cbff500a5c9b784fac0ec7dc42a50d001c5ae7bb58cddd09`, codex-cli 0.172.0 |
+| **turn-0 load: Grok** (folder trusted) | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`, `AGENTS.md`, `AGENT.md`, `.grok/rules/*.md`; `~/.claude/CLAUDE.md` (no canary: from `grok inspect` and the session's own report); its two `~/.grok/memory-v2/` `MEMORY.md` indexes (no canary: the session's own report) | `GEMINI.md`, `.agents/rules/*.md` | **Unproven**: both hooks fired and their `additionalContext` did not reach the model; a top-level `systemMessage`, the only field Grok's hook guide says it reads on SessionStart, was not probed | session `a87a3261-67ae-4f25-93fe-5731e09f2f23`, grok 2.0.6 |
+| **turn-0 load: Antigravity** | In a checkout and in a T3-shaped home: `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` (`trigger: always_on`). The T3-shaped home also loads its own `AGENTS.md` and `GEMINI.md`, which T3 links from `~/.gemini` | Every `CLAUDE.md` form, `.claude/rules/*.md`, `AGENT.md`, `.grok/rules/*.md` | Yes, as `{"injectSteps":[{"ephemeralMessage":"..."}]}` (proven in the ACP session). A `hookSpecificOutput` reply is refused (seen in the checkout session) | checkout: conversation `34cef91e-e93a-459e-af88-148767f98adc`, agy 1.5.20; T3-shaped home (T3's `agy acp` spawn shape, not a live T3 thread): session `77f459ec-97ae-44dd-86dc-ea986850eab6`, ACP server 1.5.21 |
+
+## T3 harness configuration paths
+
+A T3 profile decides what a thread loads. The [path registry](../../scripts/t3/harness-homes.json) lists the configuration locations.
+
+| Harness | Home | Skills paths | MCP config paths |
+|---|---|---|---|
+| Claude | `~/.claude` | `~/.claude/skills`, `.claude/skills`, `.claude/commands` | `~/.claude.json`, `<plugin>/.mcp.json` |
+| Codex | `~/.codex` | `~/.agents/skills`, `~/.codex/skills`, `.agents/skills` | `~/.codex/config.toml` |
+| Grok Build (Cursor SDK) | `~/.cursor` | `~/.cursor` | `~/.cursor/mcp.json` |
+| Grok provider | `~/.grok` | `~/.agents/skills`, `.agents/skills`, `.claude/skills`, `~/.grok/bundled/skills`, `~/.grok/managed-skills` | — |
+| Antigravity | `${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>` | `config/skills` and `antigravity-cli/skills` in the instance home, `~/.agents/skills`, `.agents/skills` | `config/mcp_config.json` in the instance home |
 
 ## Hook-chain smoke demo — run after any hook/runner change
 
@@ -442,17 +478,53 @@ gated off) and `session-run-hook.ts` (the session-runs census is Claude-scoped,
 and the adapter resolves `scripts/hooks/<name>.sh` only — a `bun` `.ts`
 entrypoint has no adapter shape).
 
-**Caveats (do not overclaim).** (1) `end-session-wiki.sh` self-guards out on
-`msys*/cygwin*/Windows_NT`, so
-under Codex on **Windows it captures nothing** —
-only `refresh-where-are-we-on-end` + `jira-nudge-on-end` (no platform guard) fire
-there (2/3). end-session-wiki capture works on **Linux/macOS/VM Codex**. (2) Even
-where it fires, its config path (`$CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json`)
+**Session notes on Linux and macOS.** Claude Code captures assistant text and
+shell commands from its JSONL transcript once per `SessionEnd`.
+Codex captures assistant messages, literal commands in recorded
+`tools.exec_command` calls, and older structured shell calls from its rollout
+on each `Stop`. The Antigravity adapter forwards `Stop` and captures model
+planner replies from the conversation transcript. The live transcripts sampled
+during vault-capture review contained no `run_command` rows. A fixture covers
+the expected `args.CommandLine` shape.
+Both Stop paths refresh one raw note in place per session and leave
+crystallization to a separate run. They use `python3` to serialize captures
+for the same session.
+
+**Backfill (`scripts/luna/backfill-sessions.sh`).** `--source` accepts
+`claude` (default), `codex`, `antigravity`, `hermes`, or `all` (comma-separated or
+repeatable) and prints per-harness counts (`backfill[<harness>]: ...`) plus the
+aggregate summary on both `--dry-run` and real runs. Every harness shares
+`scripts/lib/session-transcript.sh`, the same note path rules, the same
+already-in-vault `session_id` dedup, and the same ledger (`source:` is
+`<harness>-backfill`):
+
+| Harness | Default store | `session_id` | Captures |
+|---|---|---|---|
+| **Claude Code** | `~/.claude/projects/<slug>/*.jsonl` (`--projects-dir`) | `<basename>` | assistant text, shell commands |
+| **Codex** | `${CODEX_HOME:-~/.codex}/sessions/**/rollout-*.jsonl` (`--codex-sessions-dir`) | `session_meta.payload.id` | assistant messages, `tools.exec_command` and legacy shell calls |
+| **Antigravity** | `${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/<hash>/antigravity-acp/brain/<conv-id>/.system_generated/logs/{transcript_full.jsonl,transcript.jsonl}` (`--antigravity-dir`, prefers `transcript_full.jsonl`) | `<conv-id>` | model `PLANNER_RESPONSE` replies, `run_command` `args.CommandLine`; real step transcripts carry no folder field (workspace lives in the profile SQLite/T3 store), so `--source antigravity` fails closed (`scope-skip`) until folder lookup is wired in a follow-up |
+| **Hermes** | per-profile SQLite `<profile-dir>/state.db` (`~/.hermes/state.db` for `default`, `~/.hermes/profiles/<profile>/state.db` for named profiles) | `sessions.id` | last persisted assistant reply at `on_session_finalize` or from ended sessions with `--source hermes` |
+
+Set the finalize shell-hook command to `bash /path/to/himmel/scripts/luna/backfill-sessions.sh --hermes-finalize --hermes-profile himmel_agent` for an approved `himmel_agent` profile. Use `--hermes-dir` for a non-default store root and provide the normal Luna vault configuration. The adapter checks the event's profile against Hermes' routed `HERMES_HOME` and uses the stored session folder for scope checks. On CLI `/new`, Hermes can fire finalize before flushing an interrupted turn, so capture uses the latest eligible reply it has already persisted.
+
+For past sessions, run `bash scripts/luna/backfill-sessions.sh --source hermes --all --hermes-profile himmel_agent --dry-run` with the approved profile names. Repeat `--hermes-profile` for each approved profile. The Hermes summary counts a refused store once and counts refused rows in allowed stores individually. Sessions missing trustworthy owner or folder metadata are refused. Both routes use the shared note writer and ledger and produce mechanical notes.
+
+Hermes store reads require POSIX directory-relative, no-follow opens (Linux and macOS). Each capture copies the approved database and WAL to private scratch within the Hermes shell-hook timeout. The snapshot rejects detected changes during the copy and skips stores with a retained rollback journal, including SQLite PERSIST and TRUNCATE journals. Scratch is removed on normal exit. A forced kill can leave a private copy of the profile store, including rows later excluded by folder checks.
+
+The scope check runs first and fails closed (`scope-skip`): any session whose
+folder (including linked git worktree primaries, symlinks, `turn_context.cwd`,
+or `workspacePaths`) or profile is `salus`, PHI-marked (`.salus`,
+`.salus-profile`, `phi-roots`, or `egress-denylist`), or unknown (missing or
+relative `cwd`, unrecognized Antigravity profile hash, or unreadable PHI/profile
+config) is skipped and writes no note.
+
+**Caveats.** (1) The capture config path
+(`$CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json`)
 may be Codex-blind (the Codex setup writes elsewhere), so it can capture to a
-default/possibly-wrong vault rather than the configured one (separate gap). (3)
+default/possibly-wrong vault rather than the configured one (separate gap). (2)
 Side effects need a `workspace-write` sandbox (Codex suppresses hook writes under
-`-s read-only`). (4) `end-session-wiki` runs synchronously (transcript scan + a
-`curl` with no `-m` timeout) and can block teardown to its `timeout: 30`. (5)
+`-s read-only`). (3) `end-session-wiki` runs synchronously (transcript scan + a
+`curl` with no `-m` timeout) and can block teardown to its `timeout: 30`. (4)
 **Probed 2026-08-21 (codex-cli 0.149.0, `codex exec`):** `Stop` DOES fire at the
 end of the exec turn, followed by `SessionEnd` — see the event matrix below. Keep
 the Stop wiring (SessionEnd's 1–3s cap cannot carry `end-session-wiki`).
@@ -555,7 +627,7 @@ What is wired now, and what is deliberately not:
 | `telegram-session-end.sh` | **wired** (`on_session_finalize`) | the operator-reaching relay; the same script Claude `SessionEnd` runs. `on_session_end` would relay every turn — see below |
 | `refresh-where-are-we-on-end.sh` | **wired** (`on_session_finalize`) | leaves the next session's ledger current; gated on `HIMMEL_WHERE_ARE_WE` as everywhere else |
 | `jira-nudge-on-end.sh` | NA by choice | its window is *a Claude session's* commits + breadcrumb; nothing under hermes writes those |
-| `end-session-wiki.sh` | NA by choice | self-guards off on Windows and its config path is Claude-scoped (see the Codex caveats above) |
+| Vault session notes | available for operator wiring (`on_session_finalize`) | the Hermes adapter looks up the session ID in the routed profile store and writes through the shared Luna note path |
 | `session-run-hook.ts` | NA by choice | the session-runs census is Claude-scoped |
 | `speak-reply.sh` | NA by choice | cosmetic TTS, gated off by default |
 | `shadow-ledger.mjs notify`, `telegram-notification.sh` | NA — runtime | hermes has no notification event in `VALID_HOOKS` |
@@ -839,7 +911,7 @@ the project root, concatenating root→local (local wins), capped at
 
 Himmel now generates a real repo `AGENTS.md` from
 `CLAUDE.md`, adapted to GPT anatomy (see §Prompt anatomy). `CLAUDE.md` remains
-the source of truth; `AGENTS.md` is the Codex/Copilot/Cursor-facing generated
+the source of truth; `AGENTS.md` is the Codex/Copilot/Grok Build-facing generated
 artifact with a generated-file banner, explicit precedence ladder, and
 non-Claude-harness reading note. Freshness is enforced by the pre-commit
 `agents-md-fresh` gate, and the direct check is:
@@ -963,7 +1035,7 @@ question it answers and the no-token preconditions that must pass first.
 `AskUserQuestion` is a **Claude-Code-only interactive multiple-choice tool**, not
 a lifecycle hook event — so unlike the SessionStart/Stop ports (596/599) there is
 **nothing to wire** in `.codex/hooks.json`; Codex's 10-event set (and
-Cursor/Copilot) has no question-tool equivalent. When a skill that says
+Grok Build/Copilot) has no question-tool equivalent. When a skill that says
 "ask via `AskUserQuestion`" runs under Codex, the tool is simply absent and the
 model **degrades to asking the same question as plain conversational prose**. What
 is lost is the structured-choice UI, **not** the question/answer exchange — no
@@ -1011,22 +1083,26 @@ lane verdict, `write-verdict.sh … --lane`). Absence is never inferred as cheap
 branch is indistinguishable from ordinary Claude work. For a marked himmel PR,
 item 22 requires a signed lane verdict for the exact head before the chief's GO.
 
-## Cursor / Copilot deep-dive
+<a id="cursor--copilot-deep-dive"></a>
+
+## Grok Build / Copilot deep-dive
 
 Audited 2026-06-21 (official docs + superpowers' shipped `hooks-cursor.json`,
 `.cursor-plugin/`, `.codex-plugin/`). Per-harness
 port/guard/accept:
 
-### Cursor (priority: second after Codex)
-- **Rule file — ACCEPT (covered by the generated `AGENTS.md`).** Cursor reads
+<a id="cursor-priority-second-after-codex"></a>
+
+### Grok Build (priority: second after Codex)
+- **Rule file — ACCEPT (covered by the generated `AGENTS.md`).** Grok Build reads
   `AGENTS.md`, so the generated file works as-is. Optional upside: a
   `.cursor/rules/*.mdc` variant for glob-scoped rules (defer).
-- **Skills / subagents — ACCEPT.** Cursor reads `.claude/skills` and
+- **Skills / subagents — ACCEPT.** Grok Build reads `.claude/skills` and
   `.claude/agents` directly → near drop-in.
 - **Hooks — PORT.** `.cursor/hooks.json`, **camelCase** events
   (`preToolUse`/`beforeShellExecution`), and **fails OPEN** by default — himmel's
   fail-closed posture needs explicit `failClosed:true`. Reuse the guardrail
-  scripts; new wiring file. Cursor injects `CURSOR_PROJECT_DIR` (+ a
+  scripts; new wiring file. Grok Build injects `CURSOR_PROJECT_DIR` (+ a
   `CLAUDE_PROJECT_DIR` alias) so the project-dir resolution is easier than Codex's.
 - **Marketplace — ACCEPT** (exists, contrary to the earlier "no marketplace" note).
 
@@ -1068,10 +1144,10 @@ gate fails closed with a message naming the remedy (re-run the installer);
 |---|---|
 | Git gates (pre-commit/push) | **Accept** — fire on every harness |
 | PreToolUse guardrails (Codex) | **Ported** — tracked `.codex/hooks.json` through `run-hook.sh` + adapter |
-| Rule file (CLAUDE.md → AGENTS.md) | **Port** — covers Codex **+ Copilot + Cursor** |
-| Hooks → Cursor (`.cursor/hooks.json`, fail-open) | **Port** (priority 2) |
+| Rule file (CLAUDE.md → AGENTS.md) | **Port** — covers Codex **+ Copilot + Grok Build** |
+| Hooks → Grok Build (`.cursor/hooks.json`, fail-open) | **Port** (priority 2) |
 | Hooks → Copilot | **Port, SOFT-DEFER** (no free usage) |
-| Skills / subagents (Cursor, Copilot) | **Accept** — read `.claude/*` directly |
+| Skills / subagents (Grok Build, Copilot) | **Accept** — read `.claude/*` directly |
 | Driver commands → Codex skills | **Ported (delivered)** — thin tracked `.agents/skills/` wrappers (worktree, clean, pr-check, the handover commands and more) shelling existing `scripts/`; live-verified under codex-cli 0.142.0 |
 | Automated review skill for Codex | **Ported (panel-only)** — Codex `pr-check` skill runs the shell panel + clears the review-owed marker on clean; native `/review` participation deferred until the shared context assembler lands |
 | where-are-we / status context for Codex | **Port** — use Codex-native advisory context, not Claude `statusLine.command` |

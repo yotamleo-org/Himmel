@@ -123,6 +123,7 @@ set -fuo pipefail
 
 input=""
 IFS= read -r -d '' input 2>/dev/null || true
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-tail-pipe-on-gates.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 guard_long_opt_name() {
     local tok="$1" rest

@@ -268,8 +268,8 @@ ghq_wait_core() {
     for who in read read2 main; do
         [ -z "$only" ] || [ "$who" = "$only" ] || continue
         case "$who" in
-            read) tok=$(_ghb_read_token) ;;
-            read2) tok=$(_ghb_read_token2) ;;
+            read) tok=""; [ -z "$(_ghb_read_token)" ] || tok="read" ;;
+            read2) tok=""; [ -z "$(_ghb_read_token2)" ] || tok="read2" ;;
             *) tok=main ;;
         esac
         [ -n "$tok" ] || continue

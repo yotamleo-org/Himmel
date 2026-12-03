@@ -21,7 +21,6 @@
 # and nothing staged, a vault that has no git remote and no sync plugin gets its
 # notes untouched for VAULT_STALL_MIN minutes committed locally, so a single-writer
 # vault with nothing else to commit it stops showing as dirty (doctor C3). Never
-# pushes; the vault's hooks run.
 #
 # DETECT: staged paths exist AND the newest commit is older than
 # VAULT_STALL_MIN minutes (default 25, two missed syncs). The refusal is
@@ -446,15 +445,63 @@ retry_refused_commit() {
     fi
 }
 
+lane_patterns() {
+    local vault="$1" hook="$1/scripts/hooks/check-pr-lane-staged.sh" lane churn
+    LANE_RE="" CHURN_RE=""
+    [ "$(git -C "$vault" symbolic-ref -q HEAD)" = refs/heads/main ] || return 0
+    [ -f "$hook" ] && grep -q 'id: pr-lane-isolation' "$vault/.pre-commit-config.yaml" 2>/dev/null || return 0
+    lane="$(sed -n "s/^lane='\(.*\)'\$/\1/p" "$hook")"
+    churn="$(sed -n "s/^churn='\(.*\)'\$/\1/p" "$hook")"
+    [ -n "$lane" ] && [ -n "$churn" ] || return 0
+    LANE_RE="$lane" CHURN_RE="$churn"
+}
+
+is_lane() { [ -n "$LANE_RE" ] && [[ "$1" =~ $LANE_RE ]] && ! [[ "$1" =~ $CHURN_RE ]]; }
+
+lane_moves() {
+    local vault="$1" gitdir="$2" out="$3" idx st p q rc=0
+    idx="$out.idx"
+    : >"$out"
+    cp "$gitdir/index" "$idx" || return 1
+    { GIT_INDEX_FILE="$idx" git -C "$vault" add -A >/dev/null 2>&1 \
+        && GIT_INDEX_FILE="$idx" git -C "$vault" diff --cached --name-status -M -z >"$idx.diff"; } || rc=1
+    if [ "$rc" -eq 0 ]; then
+        while IFS= read -r -d '' st && IFS= read -r -d '' p; do
+            case "$st" in R*) IFS= read -r -d '' q ;; *) continue ;; esac
+            if is_lane "$p" || is_lane "$q"; then printf '%s\0%s\0' "$p" "$q" >>"$out"; fi
+        done <"$idx.diff"
+    fi
+    rm -f "$idx" "$idx.diff"
+    return "$rc"
+}
+in_list() {
+    local x
+    while IFS= read -r -d '' x; do [ "$x" != "$1" ] || return 0; done
+    return 1
+}
+
 autocommit_vault() {
     local vault="$1" gitdir="$2" dry="$3" thr="$4" now="$5" last="$6"
-    local paths mtimes p m n=0 changed
+    local paths mtimes p m n=0 changed held="" shown
+    lane_patterns "$vault"
     paths="$(mktemp "${TMPDIR:-/tmp}/vault-ac.XXXXXX")" || return 0
     mtimes="$paths.m"; changed="$paths.c"
     : >"$mtimes"; : >"$changed"
+    local moves="$paths.mv"
+    : >"$moves"
+    if [ -n "$LANE_RE" ] && ! lane_moves "$vault" "$gitdir" "$moves"; then
+        echo "vault-stall: cannot check for moves into or out of the PR lane; auto-commit skipped"
+        rm -f "$paths" "$mtimes" "$changed" "$moves"; return 0
+    fi
     while IFS= read -r -d '' p; do
         case "$p" in handovers/*) continue ;; esac
         [[ "$p" =~ $FOCUS_STAGE_RE ]] && continue
+        if is_lane "$p" || in_list "$p" <"$moves"; then
+            shown="$p"
+            case "$p" in *[[:cntrl:]]*) shown="$(printf '%q' "$p")" ;; esac
+            held="${held:+$held, }$shown"
+            continue
+        fi
         if [ -e "$vault/$p" ] || [ -L "$vault/$p" ]; then
             m="$(file_mtime "$vault/$p")"
             case "$m" in '' | *[!0-9]*) continue ;; esac
@@ -466,6 +513,8 @@ autocommit_vault() {
         printf '%s\0' "$p" >>"$paths"; printf '%s\n' "$m" >>"$mtimes"
         n=$((n + 1))
     done < <(git -C "$vault" ls-files -m -o --exclude-standard -z)
+    rm -f "$moves"
+    [ -z "$held" ] || echo "vault-stall: left unstaged on main (PR lane, commit these on a branch): $held"
     if [ "$n" -eq 0 ]; then rm -f "$paths" "$mtimes" "$changed"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "vault-stall: would auto-commit $n note(s)"; rm -f "$paths" "$mtimes" "$changed"; return 0; fi
     if git --literal-pathspecs -C "$vault" add --pathspec-from-file="$paths" --pathspec-file-nul >/dev/null 2>&1; then

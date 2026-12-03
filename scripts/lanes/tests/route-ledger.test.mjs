@@ -72,9 +72,17 @@ test('a plain ask leaves a row only with --record', () => {
   assert.deepEqual([got[0].event, got[0].route_id, got[0].rule, got[0].table_version], ['ask', JSON.parse(r.stdout).route_id, 'F-H3', 'fixture-1']);
 });
 
+test('an ask row records the class, provider, effort sent and whether the model was ranked', () => {
+  const ledger = fresh();
+  assert.equal(run(ledger, ['ask', '--no-lanes', '--kind', 'research', '--record']).status, 0);
+  const [row] = rows(ledger);
+  assert.deepEqual([row.class, row.provider, row.ranked, row.clamped], ['standard', 'anthropic', true, false]);
+  assert.ok(row.effort_sent);
+});
+
 test('a bypass row comes from record --bypass', () => {
   const ledger = fresh();
-  const r = run(ledger, ['record', '--bypass', '--kind', 'research', '--caller', 'headed-arm-worker']);
+  const r = run(ledger, ['record', '--bypass', '--route-line', 'ROUTE: research', '--caller', 'headed-arm-worker']);
   assert.equal(r.status, 0, r.stderr);
   const got = rows(ledger);
   assert.equal(got.length, 1);
@@ -183,15 +191,15 @@ test('a forged row opens nothing', () => {
   assert.equal(other.status, 1);
 });
 
-const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'time', 'refusal', 'differs', 'caller', 'recorded']);
-const ASKED = new Set(['kind', 'ticket', 'leg', 'repo', 'phase', 'delta_class', 'head', 'model', 'effort', 'lane', 'step', 'estimate', 'agent_type']);
+const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'time', 'refusal', 'differs', 'caller', 'recorded', 'class', 'provider', 'effort_sent', 'clamped', 'ranked', 'v', 'ts', 'host', 'source', 'kind']);
+const ASKED = new Set(['kind', 'ticket', 'leg', 'repo', 'phase', 'delta_class', 'head', 'model', 'effort', 'lane', 'step', 'estimate', 'agent_type', 'need_effort']);
 
 test('no row holds prompt text: every field is one the ledger names, and a Tier line keeps only its word', () => {
   const ledger = fresh();
   const prev = legDoc('PROJ-77-N1-second-2026-11-28.md');
   run(ledger, ['ask', '--no-lanes', '--kind', 'build', '--caller-model', 'opus', '--authority', 'tier-line:design: PROMPT-TEXT-ONE', '--record']);
   run(ledger, ['ask', '--no-lanes', '--kind', 'nope', '--ticket', 'PROJ-77']);
-  run(ledger, ['record', '--bypass', '--kind', 'research', '--caller', 'x']);
+  run(ledger, ['record', '--bypass', '--route-line', 'ROUTE: research', '--caller', 'x']);
   helper(ledger, stepLine(prev), ['--tool-use-id', 'toolu_p', '--session', 's']);
   helper(ledger, 'ROUTE: research PROMPT-TEXT-TWO', ['--tool-use-id', 'toolu_q', '--session', 's']);
   const text = readFileSync(ledger, 'utf8');
@@ -199,6 +207,7 @@ test('no row holds prompt text: every field is one the ledger names, and a Tier 
   assert.ok(!text.includes('PROMPT-TEXT'));
   for (const row of rows(ledger)) {
     for (const k of Object.keys(row)) assert.ok(KEYS.has(k), `row field ${k} is not a ledger field`);
+    for (const k of ['v', 'ts', 'host', 'source', 'kind']) assert.ok(Object.hasOwn(row, k), `row lacks the envelope field ${k}`);
     for (const k of Object.keys(row.asked ?? {})) assert.ok(ASKED.has(k), `asked field ${k} is not a ledger field`);
   }
 });

@@ -1,6 +1,6 @@
 ---
 name: qmd
-description: Search indexed local Markdown notes and documentation with QMD.
+description: Search indexed local Markdown notes and documentation with QMD. Use when looking for content in local notes, docs or vault collections.
 license: MIT
 compatibility: Requires qmd CLI or MCP server. himmel installs the pinned fork (docs/setup/new-machine.md section 4e), never `npm install -g @tobilu/qmd`.
 metadata:

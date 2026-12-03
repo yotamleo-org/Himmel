@@ -152,6 +152,7 @@ PORTABLE_FILES=(
   scripts/hooks/lib/shell-tokenize.sh
   scripts/lib/guard-empty-expansion.sh
   scripts/lib/bash-ast.sh
+  scripts/hooks/lib/hook-jq.sh
   scripts/harnesses/registry.jq
   scripts/harnesses/harness.schema.json
   scripts/harnesses/claude.json
@@ -243,6 +244,8 @@ PORTABLE_FILES=(
   scripts/worktree.sh
   scripts/clean.sh
   scripts/_new-worktree.sh
+  scripts/lib/station-env.sh
+  scripts/lib/seed-worktree-local.sh
   scripts/handover/resume.sh
   scripts/handover/resume-context.sh
   scripts/handover/bug.sh
@@ -367,6 +370,7 @@ require_tools() {
 }
 
 COPY_REFUSED=()
+COPY_SRC=""
 copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
@@ -385,7 +389,7 @@ copy_recorded() {
     fi
     pre=(--pre-file "$snap" --backup)
   fi
-  if ! run cp "$HIMMEL_ROOT/$f" "$dest"; then
+  if ! run cp "${COPY_SRC:-$HIMMEL_ROOT/$f}" "$dest"; then
     if [ "$op" = replace ] && [ -n "$tmp" ]; then
       if cp -p "$tmp" "$dest"; then
         echo "  not replaced $f (the copy failed; original restored)" >&2
@@ -419,7 +423,7 @@ copy_recorded() {
     fi
   elif [ "$op" = replace ]; then
     if [[ $DRY_RUN -eq 1 ]]; then
-      cmp -s "$HIMMEL_ROOT/$f" "$dest" || echo "  would replace $f (backed up to $(prov_dir)/provenance-backups/)"
+      copy_matches "$f" "$dest" || echo "  would replace $f (backed up to $(prov_dir)/provenance-backups/)"
     else
       phys="$(_prov_abs_path "$dest" 2>/dev/null || printf '%s' "$dest")"
       bk="$(jq -r --arg p "$phys" 'select(.kind=="file" and .path==$p) | .pre.backup // empty' "$(prov_ledger_path)" 2>/dev/null | tail -n 1)"
@@ -446,11 +450,72 @@ copy_portable() {
   local f
   for f in "${PORTABLE_FILES[@]}"; do
     case "$f" in
+      scripts/lib/seed-worktree-local.sh) copy_seed_script "$f" ;;
       *.sh) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
     echo "  $f"
   done
+}
+
+render_seed_script() {
+  local set
+  set=$(bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --print-hook-set) || return 1
+  SEED_SET="$set" awk '/^SEED_HOOK_SET_JSON=/ { print "SEED_HOOK_SET_JSON=\047" ENVIRON["SEED_SET"] "\047"; next } { print }' \
+    "$HIMMEL_ROOT/$1"
+}
+
+copy_matches() {
+  case "$1" in
+    scripts/lib/seed-worktree-local.sh) render_seed_script "$1" | cmp -s - "$2" ;;
+    *) cmp -s "$HIMMEL_ROOT/$1" "$2" ;;
+  esac
+}
+
+copy_seed_script() {
+  local f="$1" built rc=0
+  if [[ $DRY_RUN -eq 1 ]]; then copy_recorded "$f" exec; return; fi
+  built=$(mktemp -t adopt-seed.XXXXXX) || return 1
+  if render_seed_script "$f" > "$built" && grep -q "^SEED_HOOK_SET_JSON='\[" "$built" && chmod +x "$built"; then
+    COPY_SRC="$built" copy_recorded "$f" exec || rc=$?
+  else
+    echo "ERROR: cannot write the hook-set list into $f (no SEED_HOOK_SET_JSON line was rewritten)" >&2
+    rc=1
+  fi
+  rm -f "$built"
+  return "$rc"
+}
+
+git_common_dir() {
+  ( CDPATH=''; cd "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P )
+}
+
+reseed_worktrees() {
+  [[ -e "$TARGET/.git" ]] || return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: seed the local keys into each worktree of $TARGET"
+    return 0
+  fi
+  if [[ "${NODE_AVAILABLE:-1}" -eq 0 ]]; then
+    echo "  WARNING: node not found -- existing worktrees of $TARGET were not re-seeded; re-run adopt once node is installed" >&2
+    return 0
+  fi
+  local list wt common
+  common=$(git_common_dir "$TARGET") || return 0
+  list=$(node "$HIMMEL_ROOT/scripts/himmelctl/lib/repo-facts.js" worktrees "$TARGET") || {
+    echo "  WARNING: existing worktrees of $TARGET were not re-seeded" >&2
+    return 0
+  }
+  local main_checkout="${list%%$'\n'*}"
+  while IFS= read -r wt; do
+    [[ -d "$wt" && ! "$wt" -ef "$TARGET" && ! "$wt" -ef "$main_checkout" ]] || continue
+    if ! { [[ "$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)" -ef "$wt" ]] && [[ "$(git_common_dir "$wt")" -ef "$common" ]]; }; then
+      echo "  WARNING: $wt is listed but is not a worktree of $TARGET -- not seeded (git worktree prune)" >&2
+      continue
+    fi
+    bash "$HIMMEL_ROOT/scripts/lib/seed-worktree-local.sh" "$TARGET" "$wt" \
+      || echo "  WARNING: worktree $wt was not seeded (see above)" >&2
+  done <<< "$list"
 }
 
 wire_local_trio() {
@@ -660,18 +725,19 @@ wire_himmel_repo_core() {
 wire_luna_vault_path() {
   local dest="$1" settings
   if [[ "$SCOPE" == "project" ]]; then
-    settings="$TARGET/.claude/settings.json"
-  else
-    settings="$HOME/.claude/settings.json"
+    settings="$TARGET/.claude/settings.local.json"
+    echo "  env.LUNA_VAULT_PATH: not written at project scope; station-env copies it from himmel.conf (to record this vault there: himmelctl config set luna.vaultPath $(printf '%q' "$dest"))"
+    bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionend "$settings" "$HIMMEL_ROOT" "$DRY_RUN" \
+      || echo "  WARNING: the SessionEnd hook was not wired into $settings; re-run adopt" >&2
+    move_sessionend_to_local || echo "  WARNING: the SessionEnd hook was not moved to the local file; re-run adopt" >&2
+    return
   fi
+  settings="$HOME/.claude/settings.json"
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: wire env.LUNA_VAULT_PATH and the SessionEnd hook → $settings (vault: $dest)"
     return
   fi
   bash "$HIMMEL_ROOT/scripts/lib/wire-luna-vault.sh" "$settings" "$dest"
-  if [[ "$SCOPE" == "project" ]]; then
-    move_sessionend_to_local || echo "  WARNING: the SessionEnd hook was not moved to the local file; re-run adopt" >&2
-  fi
 }
 
 wire_handover_dir_luna() {
@@ -682,10 +748,10 @@ wire_handover_dir_luna() {
   fi
   hdir="$dest/handovers"
   if [[ "$SCOPE" == "project" ]]; then
-    settings="$TARGET/.claude/settings.json"
-  else
-    settings="$HOME/.claude/settings.json"
+    echo "  env.HANDOVER_DIR: not written at project scope (station-env copies it from himmel.conf)"
+    return
   fi
+  settings="$HOME/.claude/settings.json"
   if [[ -f "$settings" ]] && command -v jq >/dev/null 2>&1; then
     existing="$(jq -r '.env.HANDOVER_DIR // empty' "$settings" 2>/dev/null || true)"
     if [[ -n "$existing" ]]; then
@@ -703,11 +769,7 @@ wire_handover_dir_luna() {
       return
     fi
   done
-  if [[ "$SCOPE" == "project" ]]; then
-    envfile="$TARGET/.env"
-  else
-    envfile="$HIMMEL_ROOT/.env"
-  fi
+  envfile="$HIMMEL_ROOT/.env"
   if [[ -f "$envfile" ]] && grep -qE '^[[:space:]]*HANDOVER_DIR=' "$envfile"; then
     echo "  HANDOVER_DIR already set in $envfile (via /handover-setup) — leaving it, not wiring env.HANDOVER_DIR into $settings"
     return
@@ -1299,6 +1361,49 @@ strip_mcp_json_graphify() {
   fi
 }
 
+station_env_step() {
+  local shared="$TARGET/.claude/settings.json" local_f="$TARGET/.claude/settings.local.json" key val tmp base
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: copy the himmel.conf station keys into $local_f, then strip them from $shared"
+    return 0
+  fi
+  local except=()
+  if [[ "$HANDOVER_MODE" == "inline" ]] || { [[ -f "$TARGET/.env" ]] && grep -qE '^[[:space:]]*HANDOVER_DIR=' "$TARGET/.env"; }; then
+    except=(--except HANDOVER_DIR)
+  fi
+  bash "$HIMMEL_ROOT/scripts/lib/station-env.sh" write ${except[@]+"${except[@]}"} "$local_f" || return 1
+  [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  [[ -s "$shared" ]] || return 0
+  for key in $(bash "$HIMMEL_ROOT/scripts/lib/station-env.sh" keys); do
+    jq -e --arg k "$key" '(.env | type) == "object" and (.env | has($k))' "$shared" >/dev/null 2>&1 || continue
+    val=$(jq -r --arg k "$key" '.env[$k] // empty | strings' "$shared") || return 1
+    if [[ -n "$val" ]] && [[ " ${except[*]+${except[*]}} " != *" $key "* ]] \
+      && ! jq -e --arg k "$key" '(.env | type) == "object" and (.env | has($k))' "$local_f" >/dev/null 2>&1; then
+      tmp=$(mktemp "$local_f.stationenv.XXXXXX") || return 1
+      if [[ -f "$local_f" ]]; then cp -p "$local_f" "$tmp" || { rm -f "$tmp"; return 1; }; fi
+      base='{}'
+      if [[ -s "$local_f" ]]; then base=$(jq -ce 'select(type == "object")' "$local_f") || { rm -f "$tmp"; return 1; }; fi
+      jq -n --argjson b "$base" --arg k "$key" --arg v "$val" '$b | .env[$k] = $v' > "$tmp" || { rm -f "$tmp"; return 1; }
+      if [[ "$( { [[ -s "$local_f" ]] && jq -cS . "$local_f"; } || echo '{}')" != "$(printf '%s' "$base" | jq -cS .)" ]]; then
+        rm -f "$tmp"
+        echo "  WARNING: $local_f changed while moving env.$key -- re-run adopt" >&2
+        return 1
+      fi
+      # prim-ok: the temp is a cp -p copy of the target in the same directory, so the rename is atomic and keeps its mode
+      if ! mv "$tmp" "$local_f"; then
+        rm -f "$tmp"
+        return 1
+      fi
+      echo "  moved env.$key from $shared to $local_f (himmel.conf does not set it)"
+    fi
+    case "$key" in
+      HIMMEL_REPO) bash "$HIMMEL_ROOT/scripts/lib/unwire-himmel-repo.sh" "$shared" ;;
+      LUNA_VAULT_PATH) bash "$HIMMEL_ROOT/scripts/lib/unwire-luna-vault.sh" "$shared" ;;
+      HANDOVER_DIR) bash "$HIMMEL_ROOT/scripts/lib/unwire-handover-dir.sh" "$shared" ;;
+    esac || return 1
+  done
+}
+
 GIVEN_ITEMS=()
 
 record_given_project() {
@@ -1434,5 +1539,9 @@ case "$PROFILE" in
   luna) if [[ $LUNA_TARGET_SET -eq 1 ]]; then do_luna "$LUNA_TARGET"; else do_luna "$TARGET"; fi ;;
   all)  do_core; do_luna "$LUNA_TARGET" ;;
 esac
+if [[ "$SCOPE" == project ]]; then
+  station_env_step || echo "  WARNING: the station keys were not copied from himmel.conf; re-run adopt" >&2
+  reseed_worktrees
+fi
 copy_refused_exit
 echo "──── Done ────"

@@ -85,10 +85,27 @@ if [ -n "$READ_MODE" ]; then
         . "$SCRIPT_DIR/../lib/load-dotenv.sh" || exit 1
         if [ "$READ_MODE" = dotenv ]; then
             load_dotenv --root "$READ_ROOT" HANDOVER_DIR 2>/dev/null || exit 1
-            if [ "${HANDOVER_DIR+set}" = set ]; then printf 'HANDOVER_DIR=%s\n' "$HANDOVER_DIR"; else echo unset; fi
+            if [ "${HANDOVER_DIR+set}" = set ]; then
+                if [ -z "$HANDOVER_DIR" ] || [ -d "$HANDOVER_DIR" ]; then
+                    printf 'HANDOVER_DIR=%s\n' "$HANDOVER_DIR"
+                else
+                    printf 'HANDOVER_DIR=<not-a-directory>\n'
+                fi
+            else
+                echo unset
+            fi
         else
             out=$(_himmel_config_layers HANDOVER_DIR) || exit 1
-            if [ -n "$out" ]; then printf '%s\n' "$out"; else echo unset; fi
+            if [ -n "$out" ]; then
+                val="${out#*=}"
+                if [ -n "$val" ] && [ ! -d "$val" ]; then
+                    printf 'HANDOVER_DIR=<not-a-directory>\n'
+                else
+                    printf '%s\n' "$out"
+                fi
+            else
+                echo unset
+            fi
         fi
     )
     exit $?

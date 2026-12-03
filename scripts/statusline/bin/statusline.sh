@@ -424,6 +424,8 @@ if [ "$extra_enabled" = "true" ] && [ -n "$usage_data" ]; then
     rate_lines+="${white}extra${reset}   ${extra_bar} ${extra_pct_color}\$${extra_used}${dim}/${reset}${white}\$${extra_limit}${reset} ${dim}⟳${reset} ${white}${extra_reset}${reset}"
 fi
 
+MODEL_PRICES_TSV="${BASH_SOURCE[0]%/*}/../../lanes/lib/model-prices.tsv"
+
 _HUD_DEDUP_JQ='
 def normcount:
   if type != "number" then 0
@@ -484,20 +486,20 @@ format_usd() {
     }'
 }
 get_model_savings_rate() {
-    local model_id="${1:-claude-sonnet}"
-    local input_price cache_read_price cache_write_price
-    model_rate_known=1
-    case "$model_id" in
-        claude-fable*)  input_price=10.00; cache_read_price=1.00;  cache_write_price=20.00 ;;
-        claude-mythos*) input_price=10.00; cache_read_price=1.00;  cache_write_price=20.00 ;;
-        claude-opus*)   input_price=5.00;  cache_read_price=0.50;  cache_write_price=10.00 ;;
-        claude-haiku*)  input_price=1.00;  cache_read_price=0.10;  cache_write_price=2.00  ;;
-        claude-sonnet*) input_price=3.00;  cache_read_price=0.30;  cache_write_price=6.00  ;;
-        gpt-5*)         input_price=5.00;  cache_read_price=0.50;  cache_write_price=5.00  ;;
-        *)              input_price=3.00;  cache_read_price=0.30;  cache_write_price=6.00  ; model_rate_known=0 ;;
-    esac
-    read_savings_rate=$(awk  -v i="$input_price" -v r="$cache_read_price"  'BEGIN{printf "%.8f",(i-r)/1000000}')
-    write_overhead_rate=$(awk -v w="$cache_write_price" -v i="$input_price" 'BEGIN{printf "%.8f",(w-i)/1000000}')
+    local model_id="${1:-claude-sonnet}" prompt="${2:-${current:-0}}" rates=""
+    [[ "$prompt" =~ ^[0-9]+$ ]] || prompt=0
+    if [ -r "${MODEL_PRICES_TSV:-}" ]; then
+        rates=$(awk -F'\t' -v m="$model_id" -v p="$prompt" '
+            /^#/ || NF < 6 { next }
+            index(m, $1) == 1 && ($7 == "" || p + 0 <= $7 + 0) {
+                printf "%.8f %.8f", ($2 - $4) / 1000000, ($6 - $2) / 1000000; exit
+            }' "$MODEL_PRICES_TSV")
+    fi
+    if [ -n "$rates" ]; then
+        read_savings_rate="${rates% *}"; write_overhead_rate="${rates#* }"; model_rate_known=1
+    else
+        read_savings_rate="0.00000000"; write_overhead_rate="0.00000000"; model_rate_known=0
+    fi
 }
 compute_cache_ttl() {
     local last_write_iso="$1" ttl_seconds="$2"

@@ -112,6 +112,21 @@ if node "$FLOOR_MJS" verify "$ART" 2>"$W/verify.err"; then ok "1 artifact stamp 
 jq -c '.session_id = "forged"' "$ART" > "$W/forged.json"
 if node "$FLOOR_MJS" verify "$W/forged.json" 2>/dev/null; then bad "1 an edited artifact must not verify"; else ok "1 an edited artifact does not verify"; fi
 
+mk_repo target; row codex unavailable quota
+jq -n '{version: 1, surfaces: [{file: "scripts/cr/floor-reviewer.md", targets: {opus: {tuned_for: "9", checked: "9"}}, sent_by: ["scripts/cr/claude-floor-review.sh"]}], scan: [], untuned: []}' > "$W/targets.json"
+PROMPT_TARGETS_FILE="$W/targets.json" run_sut
+check "target: with a fixture record that targets a newer Opus, the review is refused" 3 "$RC"
+check "target: nothing is spent" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
+has "target: the refusal names both versions" "scripts/cr/floor-reviewer.md is written for Opus 9 and this launch runs $(jq -r .alias.opus "$REPO/scripts/lanes/routing-table.json") (" "$W/out"
+has "target: not eligible" "not eligible" "$W/out"
+PROMPT_TARGETS_FILE="$W/absent.json" run_sut
+check "target: a record that cannot be read refuses the review" 3 "$RC"
+check "target: nothing is spent on a record that cannot be read" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
+PROMPT_TARGET_OK=1 PROMPT_TARGETS_FILE="$W/targets.json" run_sut
+check "target: PROMPT_TARGET_OK=1 reviews" 0 "$RC"
+has "target: PROMPT_TARGET_OK=1 says off" "prompt-target: off (PROMPT_TARGET_OK=1):" "$W/out"
+check "target: the headless call still gets the alias" opus "$(grep -A1 -x -- '--model' "$REC/argv" | tail -1)"
+
 mk_repo 2; row coderabbit unavailable rate-limit; row codex unavailable auth
 run_sut
 check "2 auth-faulted lane -> exit 3" 3 "$RC"

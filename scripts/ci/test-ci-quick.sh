@@ -253,7 +253,7 @@ idx_of() { printf '%s\n' "$2" | grep -nxF -- "$1" | head -n 1 | cut -d: -f1; }
 q8_check() {
   local f="$1" rc_f="${2:-$RC_F}" fr_f="${3:-$FR_F}" rst_f="${4:-$RST_F}"
   local qb sb d l rec="" dups exp erc kind a c na nc u glob pglob="" nglob="" vs vrun raw_p="" out_p="" msrc
-  local ms rs ds cs rr name raw_name ids last r i prev want got sids ord_bad
+  local ms rs ds cs rr name raw_name ids last r i prev want got sids ord_bad rc_calls shard_job shard_art shard_file
   qb="$(job_block_f "$f" ci-quick)"
   sb="$(job_block_f "$f" claude-startup)"
   d="$(mktemp -d "${TMPDIR:-/tmp}/q8.XXXXXX")" || { echo "FAIL - Q8a: no temp dir"; return 0; }
@@ -272,8 +272,11 @@ q8_check() {
   [ -n "$rec" ] || echo "FAIL - Q8a: ci-quick has no recorder step"
   [ "$(printf '%s' "$rec" | LC_ALL=C sort)" = "$(printf '%s\n' "$exp" | LC_ALL=C sort)" ] || echo "FAIL - Q8a: the recorder steps ($(printf '%s' "$rec" | tr '\n' ' ')) are not the expected set ($(printf '%s' "$exp" | tr '\n' ' '))"
 
+  rc_calls="$(grep -E "s17_download_settled_manifests .*'shell-unit-manifest-" "$rc_f")"
   for kind in p name; do
-    a="$(grep -oE -- "-$kind '[^']*'" "$rc_f")"; c="$(grep -oE -- "-$kind '[^']*'" "$fr_f")"
+    c="$(grep -oE -- "-$kind '[^']*'" "$fr_f")"
+    if [ "$kind" = p ]; then glob=shell-unit-manifest-; else glob=manifest-shard; fi
+    a="$(grep -oE "'${glob}[^']*'" <<< "$rc_calls" | sed "s/^/-$kind /")"
     na="$(printf '%s\n' "$a" | grep -c .)"; nc="$(printf '%s\n' "$c" | grep -c .)"
     u="$(printf '%s\n%s\n' "$a" "$c" | grep . | LC_ALL=C sort -u | grep -c .)"
     if [ "$na" -ne 2 ] || [ "$nc" -ne 1 ] || [ "$u" -ne 1 ]; then echo "FAIL - Q8b: the -$kind literals: ready-check has $na (want 2), ci-fail-record $nc (want 1), $u distinct (want 1)"; fi
@@ -281,6 +284,12 @@ q8_check() {
     if [ "$kind" = p ]; then pglob="$glob"; else nglob="$glob"; fi
   done
   [ -n "$pglob" ] && [ -n "$nglob" ] || echo "FAIL - Q8b: no -p / -name glob read from ci-fail-record"
+  shard_job="$(job_block_f "$f" shell-unit-shard | sed -e 's/\${{ matrix\.os }}/ubuntu-latest/g' -e 's/\${{ matrix\.shard }}/1/g')"
+  shard_art="$(sed -n 's/^          name: \(shell-unit-manifest-.*\)$/\1/p' <<< "$shard_job")"
+  shard_file="$(sed -n 's/^          SUITE_MANIFEST: .*\/\([^/]*\)$/\1/p' <<< "$shard_job")"
+  # shellcheck disable=SC2254
+  case "$shard_art" in $pglob) ;; *) echo "FAIL - Q8b: shell shard artifact '$shard_art' does not match '$pglob'" ;; esac
+  [ "$shard_file" = "${nglob%\*.txt}${shard_art#"${pglob%\*}"}.txt" ] || echo "FAIL - Q8b: shell shard artifact '$shard_art' has unexpected file '$shard_file'"
   vs="$(printf '%s\n' "$sb" | step_of claude-startup__verify)"
   vrun="$(printf '%s\n' "$vs" | skv run)"
   if [[ "$vrun" =~ $VERIFY_FORM ]]; then raw_p="${BASH_REMATCH[1]}"; out_p="${BASH_REMATCH[2]}"; else echo "FAIL - Q8b: cannot read the --verify arguments from '${vrun:-<no run>}'"; fi
@@ -299,6 +308,7 @@ q8_check() {
   [ "$(printf '%s\n' "$ms" | wkv path)" = "$(dir_of "$out_p")/" ] || echo "FAIL - Q8b: the published upload path is not the directory of <out> ($out_p)"
   # shellcheck disable=SC2254
   case "${out_p##*/}" in $nglob) ;; *) echo "FAIL - Q8b: the published file name '${out_p##*/}' does not match the readers' -name glob '$nglob'" ;; esac
+  [ "${out_p##*/}" = "${nglob%\*.txt}${name#"${pglob%\*}"}.txt" ] || echo "FAIL - Q8b: the published file name does not match the artifact suffix"
   case "$(printf '%s\n' "$rs" | skv uses)" in actions/upload-artifact@*) ;; *) echo "FAIL - Q8b: the raw step does not use actions/upload-artifact" ;; esac
   raw_name="$(printf '%s\n' "$rs" | wkv name)"
   [ -n "$raw_name" ] || echo "FAIL - Q8b: the raw artifact has no name"
@@ -435,15 +445,16 @@ newm; mut "$m" claude-startup "claude-startup-manifest/manifest-shard-claude-sta
 newm; mut "$m" ci-quick "path: claude-startup-raw/" "path: other/" && q8m b8 Q8b "$m"
 newm; mut "$m" claude-startup "name: claude-startup-raw" "name: x" && q8m b9 Q8b "$m"
 newm; mut "$m" ci-quick "run: rm -rf claude-startup-raw" "run: rm -rf other" && q8m b10 Q8b "$m"
-{ cat "$RC_F"; printf '%s\n' "# -p 'shell-unit-manifest-ubuntu-latest-shard*'"; } > "$MT/rc-p.sh"
+sed "/s17_download_settled_manifests /s|'shell-unit-manifest-ubuntu-latest-shard\*'|'other*'|" "$RC_F" > "$MT/rc-p.sh"
 q8m b11 Q8b "$CI_YML" "$MT/rc-p.sh"
 newm; mut "$m" ci-quick "actions/upload-artifact@" "actions/cache@" && q8m b12 Q8b "$m"
 newm; mut "$m" claude-startup "actions/download-artifact@" "actions/cache@" && q8m b13 Q8b "$m"
 sed "s|-p 'shell-unit-manifest-ubuntu-latest-shard\*'|-p 'other*'|" "$FR_F" > "$MT/fr-p.sh"
 q8m b14 Q8b "$CI_YML" "$RC_F" "$MT/fr-p.sh"
-{ cat "$RC_F"; printf '%s\n' "# -name 'manifest-shard*.txt'"; } > "$MT/rc-n.sh"
+sed "/s17_download_settled_manifests /s|'manifest-shard\*.txt'|'other*.txt'|" "$RC_F" > "$MT/rc-n.sh"
 q8m b15 Q8b "$CI_YML" "$MT/rc-n.sh"
 newm; mut "$m" claude-startup "run: rm -rf claude-startup-raw" "run: rm -rf other" && q8m b16 Q8b "$m"
+newm; mut "$m" shell-unit-shard "SUITE_MANIFEST: shard-manifest/manifest-shard\${{ matrix.shard }}.txt" 'SUITE_MANIFEST: shard-manifest/manifest-shard-other.txt' && q8m b17 Q8b "$m"
 
 newm; mut_mv_step "$m" ci-quick claude-startup__raw claude-startup__live-turn && q8m d1 Q8d "$m"
 newm; mut_mv_step "$m" claude-startup claude-startup__manifest claude-startup__verify && q8m d2 Q8d "$m"

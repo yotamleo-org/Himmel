@@ -40,6 +40,7 @@
 # bash 3.2-compatible (no mapfile, no associative arrays).
 set -uo pipefail
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-identical-denied-retry.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 
 input=$(cat 2>/dev/null) || exit 0 # swallow-ok: fail-open hook, an unreadable payload allows

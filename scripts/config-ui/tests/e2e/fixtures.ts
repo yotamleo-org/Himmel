@@ -7,7 +7,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-const KP = "HIMMEL";
+const KP = "ACME";
 
 const ROOT = resolve(__dirname, "../../../..");
 export const BIN = join(ROOT, "scripts/himmelctl/bin.js");
@@ -64,12 +64,12 @@ export type Alert = { labels: Record<string, string>; annotations: Record<string
 export type TrackerKind = "jira" | "local" | "github" | "none";
 export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean };
 const boardIssue = (n: number, status: string, cat: string, fv: string, title: string, blockedBy: string[] = [], sector = "") =>
-  ["---", `key: "HIMMEL-${n}"`, `type: "Task"`, `status: ${JSON.stringify(status)}`, `statusCategory: ${JSON.stringify(cat)}`, `priority: "Medium"`, `labels: []`,
+  ["---", `key: "${KP}-${n}"`, `type: "Task"`, `status: ${JSON.stringify(status)}`, `statusCategory: ${JSON.stringify(cat)}`, `priority: "Medium"`, `labels: []`,
     `fixVersions: ${fv ? `[${JSON.stringify(fv)}]` : "[]"}`, `parent: null`, ...(sector ? [`sector: ${JSON.stringify(sector)}`] : []), `created: "2026-10-01T00:00:00.000+0000"`,
     `updated: "2026-10-0${Math.min(n, 9)}T10:00:00.000+0000"`, `resolution: null`, "links:", "  blocks: []", `  blocked_by: ${JSON.stringify(blockedBy)}`, "  relates: []",
-    "---", "", `# HIMMEL-${n}: ${title}`, "", "## Description", "", "x", "", "## Comments", "", "_(none)_", ""].join("\n");
+    "---", "", `# ${KP}-${n}: ${title}`, "", "## Description", "", "x", "", "## Comments", "", "_(none)_", ""].join("\n");
 function seedBoard(dir: string, mirror: string): Record<string, string> {
-  const put = (n: number, ...a: [string, string, string, string, string[]?, string?]) => writeFileSync(join(mirror, `HIMMEL-${n}.md`), boardIssue(n, ...a));
+  const put = (n: number, ...a: [string, string, string, string, string[]?, string?]) => writeFileSync(join(mirror, `${KP}-${n}.md`), boardIssue(n, ...a));
   put(11, "Done", "Done", "v1.1.2", "Old shipped work");
   put(12, "To Do", "To Do", "v1.1.2", "Left open on a released version");
   put(1, "Done", "Done", "v1.1.3", "First chain step", [], "Visibility");
@@ -140,16 +140,27 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     setBullet(o.handover.bullet);
     writeFileSync(join(hroot, "himmel", "c.fleet.json"), JSON.stringify({ schema: 1, workers: [{ doc: legDoc, label: "N1", added: "2026-10-05T00:00:00Z" }] }));
   }
-  const tracker = o.tracker ?? "jira", mirror = join(dir, "mirror"), gh = join(dir, "gh");
+  const tracker = o.tracker ?? "jira", mirror = join(dir, "mirror"), ghBin = join(dir, "bin"), gh = join(ghBin, "gh");
   mkdirSync(mirror, { recursive: true });
+  mkdirSync(ghBin, { recursive: true });
   if (tracker === "jira") writeFileSync(join(mirror, `${KP}-1.md`), `---\nkey: "${KP}-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# ${KP}-1: e2e ticket\n`);
   const boardEnv = o.board ? seedBoard(dir, mirror) : {};
   const store = join(dir, "tracker-store");
   if (tracker === "local") mkdirSync(store, { recursive: true });
-  if (tracker === "github") {
-    writeFileSync(gh, `#!/bin/sh\ncase "$1 $2" in\n  "issue list") cat <<'EOF'\n${JSON.stringify(GH_ISSUES)}\nEOF\n  ;;\nesac\n`);
-    chmodSync(gh, 0o755);
-  }
+  const ghStub = [
+    "#!/bin/sh",
+    'if [ "$1" = "--version" ]; then echo "gh version 2.0.0-stub"; exit 0; fi',
+    ...(tracker === "github" ? [
+      'case "$1 $2" in',
+      '  "auth status") exit 0 ;;',
+      `  "issue list") cat <<'EOF'\n${JSON.stringify(GH_ISSUES)}\nEOF`,
+      "    exit 0 ;;",
+      "esac",
+    ] : []),
+    "exit 1",
+  ].join("\n") + "\n";
+  writeFileSync(gh, ghStub);
+  chmodSync(gh, 0o755);
   let prom: Server | undefined;
   let promUrl = "http://127.0.0.1:1";
   if (o.prom) {
@@ -166,10 +177,10 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     copyFileSync(stubCad, join(cad, c));
   }
   const env: Record<string, string | undefined> = {
-    ...process.env, HOME: home, CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
+    ...process.env, PATH: `${ghBin}:${process.env.PATH ?? ""}`, HOME: home, CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
     HIMMEL_REPORT_CADENCE_ROOT: cad, E2E_FEED: feed, STUB_ARGV: argv, STUB_STATE: state,
     HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined,
-    ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: "HIMMEL", ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
+    ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: KP, ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
     HANDOVER_DIR: hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
   };
   if (!env.KSTUB_STORE) env.HIMMEL_SECRETS_KEYRING = "off";

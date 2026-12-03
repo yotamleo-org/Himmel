@@ -73,7 +73,7 @@ run_test "green: staged CLAUDE.md keeps every live rule matching (rc=0)" '
 
 run_test "blocks when a live debrand rule is orphaned (rc=1)" '
   setup_repo && cd "$R" || exit 1;
-  sed "s/spawns a Fable child/spawns a Fable offspring/" CLAUDE.md > CLAUDE.tmp;
+  sed "s/never edit docs/never touch docs/" CLAUDE.md > CLAUDE.tmp;
   mv CLAUDE.tmp CLAUDE.md;
   git add CLAUDE.md;
   expect_rc 1 bash "$SCRIPT"
@@ -81,7 +81,7 @@ run_test "blocks when a live debrand rule is orphaned (rc=1)" '
 
 run_test "blocks a revived dormant rule (rc=2)" '
   setup_repo && cd "$R" || exit 1;
-  printf "%s\n" "[{\"from\":\"spawns a Fable child\",\"to\":\"spawns a top-model child\",\"dormant\":true,\"note\":\"deliberately stale flag\"}]" \
+  printf "%s\n" "[{\"from\":\"never edit docs\",\"to\":\"never touch docs\",\"dormant\":true,\"note\":\"deliberately stale flag\"}]" \
     > scripts/agents-md/debrand.json;
   git add scripts/agents-md/debrand.json;
   expect_rc 2 bash "$SCRIPT"
@@ -113,7 +113,7 @@ run_test "malformed staged debrand.json is fatal (rc=2)" '
 
 run_test "staged no-op debrand mapping is fatal (rc=2)" '
   setup_repo && cd "$R" || exit 1;
-  printf "%s\n" "[{\"from\":\"spawns a Fable child\",\"to\":\"spawns a Fable child\"}]" \
+  printf "%s\n" "[{\"from\":\"never edit docs\",\"to\":\"never edit docs\"}]" \
     > scripts/agents-md/debrand.json;
   git add scripts/agents-md/debrand.json;
   expect_rc 2 bash "$SCRIPT"

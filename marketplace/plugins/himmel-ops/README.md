@@ -165,7 +165,7 @@ Lean-invoke skill: `scripts/ticket-standard-check.sh --type <T> --draft <file>` 
 
 ## release-manager — every placement into a release is a reasoned ruling (`himmel-ops:release-manager`)
 
-For the release-manager session only, armed from [`docs/handover/rm-brief-template.md`](../../../docs/handover/rm-brief-template.md). Thin procedures over `jira release`: claim the chief's requests, rule each with a sector, a ground and a reason, apply the ruling to Jira with a readback and a receipt comment, and report STATUS, BURN-DOWN and READY. No count gates (decision 104). Tests: `cd scripts/jira && npx vitest run src/release/ src/commands/release.test.ts`.
+For the release-manager session only, armed from [`docs/handover/rm-brief-template.md`](../../../docs/handover/rm-brief-template.md). Thin procedures over `jira release`: claim the chief's requests, rule each with a sector, a ground and a reason, apply the ruling to Jira with a readback and a receipt comment, and report STATUS, BURN-DOWN and READY. No count gates (decision 104). Tests: `cd scripts/jira && node_modules/.bin/vitest run src/release/ src/commands/release.test.ts`.
 
 ## cloud-route — classify tickets for the cloud lane (`/cloud-route`)
 

@@ -45,6 +45,7 @@ input=''
 IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' ends at EOF with rc 1
 [ -n "$input" ] || exit 0
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "approval-grant-request.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 tool=$(jq -r '.tool_name // ""' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open tap, no request on error
 [ "$tool" = Bash ] || exit 0
 has=$(jq -r '.tool_input.command | type == "string" and length > 0' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: fail-open tap
@@ -80,10 +81,50 @@ current_chief() {
     done
     printf '%s' "$c"
 }
+scan_word() {
+    local w=$1 k c
+    _sep=''
+    for ((k = 0; k < ${#w}; k++)); do
+        c=${w:k:1}
+        if [ "$c" = "\\" ] && [ "$_q" != "'" ]; then k=$((k + 1)); continue; fi
+        if [ -n "$_q" ]; then
+            [ "$c" != "$_q" ] || _q=''
+        else
+            case "$c" in
+                '"' | "'") _q=$c ;;
+                ';' | '|' | '&') _sep=1 ;;
+            esac
+        fi
+    done
+}
 command_head() {
-    local w h='' n=0 words=()
+    local w h='' n=0 i=0 j q0 p='' prev='' skip='' words=()
+    _q='' _sep=''
     read -r -a words <<<"${1#"${1%%[![:space:]]*}"}"
-    for w in ${words[@]+"${words[@]}"}; do
+    while [ "$i" -lt "${#words[@]}" ]; do
+        w=${words[$i]}; i=$((i + 1)); p=$prev; prev=$w
+        if [ -n "$skip" ]; then
+            case "$w" in
+                *[\"\'\`\(\)\\#]*) break ;;
+                *\;do | *\;then) skip='' ;;
+                do | then) case "$p" in *\;) skip='' ;; esac ;;
+            esac
+            continue
+        fi
+        if [ -z "$h" ]; then
+            case "$w" in
+                for | select | while | until | if | elif) skip=1; _q=''; continue ;;
+                do | then | else | '{' | '!') continue ;;
+                cd)
+                    j=$i; _q=''
+                    while [ "$j" -lt "$((i + 16))" ] && [ "$j" -lt "${#words[@]}" ]; do
+                        q0=$_q; scan_word "${words[$j]}"
+                        if [ -z "$q0" ] && [ "${words[$j]}" = '&&' ]; then i=$((j + 1)); continue 2; fi
+                        [ -z "$_sep" ] || break
+                        j=$((j + 1))
+                    done ;;
+            esac
+        fi
         case "$w" in *=*) continue ;; esac
         case "$w" in *[\"\'\`\$\(\)\;\&\|\<\>]*) break ;; esac
         [ -z "$h" ] || case "$w" in -*) break ;; esac
@@ -128,7 +169,15 @@ fi
 export HIMMEL_CONSOLE_NAME="$chief"
 
 drop_invisible='s/[\p{Cc}\p{Cf}\x{2028}\x{2029}]//g'
-desc=$(jq -r '.tool_input.description // "" | tostring' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null | cut -c1-200 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a missing description reads as empty and the card omits the line
+redact_lib="$HERE/../lib/redact.sh"
+unset -f redact 2>/dev/null  # swallow-ok: nothing to unset is the normal case
+# shellcheck source=scripts/lib/redact.sh
+{ [ -r "$redact_lib" ] && . "$redact_lib"; } 2>/dev/null || true  # swallow-ok: no library means an empty description, never an unredacted one
+line=$(jq -r '.tool_input.description // "" | tostring' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null)  # swallow-ok: a missing description reads as empty and the card omits the line
+desc=''
+if [ -n "$line" ] && [ "$(type -t redact)" = function ]; then
+    red=$(redact "$line") && [ -n "$red" ] && desc=$(printf '%s' "$red" | cut -c1-200 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a failed redaction leaves the description empty, never unredacted
+fi
 cmd1=$(jq -r '.tool_input.command' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null | cut -c1-300 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a missing command line reads as empty and the card omits the line
 
 reply=$(jq -j '.tool_input.command' <<<"$input" 2>/dev/null |
@@ -161,6 +210,10 @@ case "$result" in
             notice-failed) why="the approval helper could not send the ask to the phone (notice-failed)" ;;
             '') why="the approval helper did not answer" ;;
             *) why="the approval helper refused it ($result)" ;;
+        esac
+        case "$(jq -r '.tool_input.command' <<<"$input" 2>/dev/null)" in  # swallow-ok: an unreadable command reads as not billed, so the old text stands
+            *HIMMEL_BILLED_O[K]*)
+                why="$why. A billed run goes by a go code from the bypass queue, never a paste line: the worker must wrap at once with a resume brief and report its path; the chief then files the request with scripts/handover/chief-kit/billed-bypass-req.sh (.req fields: flags, the billed flag; decision=N, api_account=A, B, C, D or auto for an API-lane run, recommend=go; docs/internals/bypass-launch-route.md), and the operator answers one go code" ;;
         esac
         notify "AFK grant refused, no ask was sent and nothing ran: session $who (chief $chief) had \`$head\` refused by the classifier as [$category]; $why" "$chief"
         ;;

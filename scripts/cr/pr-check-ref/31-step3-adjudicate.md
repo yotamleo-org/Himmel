@@ -77,6 +77,19 @@
    bash "<himmel_dir>/scripts/cr/write-verdicts.sh" prior-blocking --branch '<branch>' --from-file <scratch-path>
    ```
 
+   **One call when this round also owes `SWEEP` lines.** A finding you just agreed owes its class-sweep record (`SWEEP [<id>@<head>] class=<text> :: sites=...`, `clear-review-marker.sh` gate 4d). Do not make a call per sweep: put the verdict lines and every sweep line of the round in one scratch file under section headers, and run `batch` instead of the single call above. The file is the same lines the single calls take, under a `@prior-blocking` header and a `@sweep` header (a header with nothing under it still writes its empty file, so an empty `@prior-blocking` is the "no candidates" state):
+   ```text
+   @prior-blocking
+   VERDICT [codex-1] = agreed
+   VERDICT [codex-2] = disproved
+   @sweep
+   SWEEP [codex-1@<head>] class=<text> :: sites=<site>, <site>
+   ```
+   ```bash
+   bash "<himmel_dir>/scripts/cr/write-verdicts.sh" batch --branch '<branch>' --from-file <scratch-path>
+   ```
+   Each section is written exactly as its single call writes it, in file order, so the files are byte-identical to the separate calls'. Every section is checked before any is written: one bad line refuses the whole file (rc 2, nothing written) and names the line number in the batch file, never its content. The same `--from-file` rules apply (a plain literal path, no metacharacters).
+
    **There is no CodeRabbit phase in `/pr-check`.** CodeRabbit is the GitHub **App**, and the App reviews the PR only AFTER `gh pr create` — there is nothing local to invoke here, nothing to conserve, and no `[coderabbit-N]` candidates to adjudicate at this step. The CLI wrapper (`scripts/cr/coderabbit-review.sh`) and the conserve-or-run gate (`scripts/cr/coderabbit-gate.sh`) that used to occupy this slot are DELETED, along with `CODERABBIT_BIN`, `CODERABBIT_WSL`, `CODERABBIT_TIMEOUT_SECS` and `CODERABBIT_CLI_DISABLE`. Do not reintroduce them: the operator's ruling (2026-09-07) is that every CodeRabbit finding is commented on and tracked **on the PR in GitHub**, and each CLI round was costing an extra paid codex panel row to satisfy the cross-model marker at the new head.
 
    **What this leaves the pre-PR gate.** The cross-model coverage `clear-review-marker.sh` gate 3b requires under `CR_REQUIRE_CROSS_MODEL=1` comes from the panel/codex `avail … ok` rows, exactly as it has since the CLI was last armed — no shape change, one fewer possible source. The prior-blocking verdicts file written above is still read by step 4's exclusion rule and by `orphan-check.sh`; it simply no longer gates a CodeRabbit call.

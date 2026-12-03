@@ -154,7 +154,7 @@ if [ -z "$OUT_FILE" ]; then
     if [ "$DRY_RUN" -eq 1 ]; then
         if [ -n "${HANDOVER_DIR:-}" ]; then
             if ! root=$(handover_root); then
-                echo "ERR morning-report: HANDOVER_DIR='$HANDOVER_DIR' is set but unusable — fix HANDOVER_DIR or pass --out" >&2
+                echo "ERR morning-report: HANDOVER_DIR is set but unusable — fix HANDOVER_DIR or pass --out" >&2
                 exit 2
             fi
             OUT_FILE="$root$report_sub/overnight-report-$(date -u +%F).md"
@@ -167,7 +167,7 @@ if [ -z "$OUT_FILE" ]; then
     elif root=$(handover_root_ensure); then
         OUT_FILE="$root$report_sub/overnight-report-$(date -u +%F).md"
     elif [ -n "${HANDOVER_DIR:-}" ]; then
-        echo "ERR morning-report: HANDOVER_DIR='$HANDOVER_DIR' is set but unusable — fix HANDOVER_DIR or pass --out" >&2
+        echo "ERR morning-report: HANDOVER_DIR is set but unusable — fix HANDOVER_DIR or pass --out" >&2
         exit 2
     else
         echo "ERR morning-report: cannot resolve output path (HANDOVER_DIR unset, not in a git repo) — pass --out" >&2

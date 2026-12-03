@@ -49,10 +49,11 @@ fixtures="$HERE/fixtures"; key="$HERE/key/seeds.json"
 out=""; tiers="paid"; critics=""; only=""; meta="{}"; ledger_args=(); model=""; case_repo=""; src=""; delta_only=0; allow_claude=0
 paired=""; head_rev=""; repeats=1; results="$HERE/results.jsonl"; inputs_given=0; fwd=(); paired_flags=""
 jobs_given=0; jobs=""; case_pids=""; ncase=0; admit_stop_file=""; pid_base=""; pid_head=""; _kill_tree_visited=""
+path_pins=()
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --out|--fixtures|--key|--tiers|--critics|--only|--meta-json|--ledger|--model|--case-repo|--src|--paired|--head|--repeats|--results|--jobs)
+        --out|--fixtures|--key|--tiers|--critics|--only|--meta-json|--ledger|--model|--case-repo|--src|--paired|--head|--repeats|--results|--jobs|--path)
             if [ $# -lt 2 ]; then echo "run.sh: $1 needs a value" >&2; exit 2; fi ;;
     esac
     case "$1" in
@@ -72,6 +73,7 @@ while [ $# -gt 0 ]; do
         --model) model="${2:-}"; fwd+=("$1" "$model"); shift 2 ;;
         --jobs) jobs_given=1; jobs="${2:-}"; fwd+=("$1" "$jobs"); shift 2 ;;
         --paired) paired="${2:-}"; shift 2 ;;
+        --path) path_pins+=("${2:-}"); shift 2 ;;
         --head) head_rev="${2:-}"; paired_flags="$paired_flags $1"; shift 2 ;;
         --repeats) repeats="${2:-}"; paired_flags="$paired_flags $1"; shift 2 ;;
         --results) results="${2:-}"; paired_flags="$paired_flags $1"; shift 2 ;;
@@ -96,6 +98,10 @@ if [ "$jobs_given" = 1 ]; then
 fi
 if [ -z "$paired" ] && [ -n "$paired_flags" ]; then
     echo "run.sh:$paired_flags need --paired: without it this would be an unpaired paid sweep - no panel call made" >&2
+    exit 2
+fi
+if [ -n "$paired" ] && [ "${#path_pins[@]}" -gt 0 ]; then
+    echo "run.sh: --path pins the launch path of one sweep and --paired runs two trees: drop one - no panel call made" >&2
     exit 2
 fi
 
@@ -124,6 +130,32 @@ fi
 
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "run.sh: draws codex bank per fixture; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 
+freeze_tree() {
+    local pass=0 snap set="" grew new p cpid ppid
+    frozen_pids=""
+    set=" $1"
+    while [ "$pass" -lt 8 ]; do
+        snap="$(ps -eo pid=,ppid= 2>/dev/null)"
+        grew=1
+        while [ "$grew" = 1 ]; do
+            grew=0
+            while read -r cpid ppid; do
+                case " $set " in
+                    *" $cpid "*) ;;
+                    *" $ppid "*) set="$set $cpid"; grew=1 ;;
+                esac
+            done <<< "$snap"
+        done
+        new=0
+        for p in $set; do
+            case " $frozen_pids " in *" $p "*) continue ;; esac
+            if kill -STOP "$p" 2>/dev/null; then frozen_pids="$frozen_pids $p"; new=1; fi
+        done
+        [ "$new" = 1 ] || break
+        pass=$((pass + 1))
+    done
+}
+
 stop_cases() {
     local p live="" list="" i alive
     for p in "$@"; do
@@ -132,11 +164,15 @@ stop_cases() {
     [ -n "$live" ] || return 0
     [ -z "$admit_stop_file" ] || : > "$admit_stop_file"
     . "$HERE/../../lib/kill-tree.sh" || { echo "run.sh: cannot load scripts/lib/kill-tree.sh" >&2; return 0; }
+    freeze_tree "$live"
     for p in $live; do
         KILL_TREE_SWEEPS=1 kill_tree "$p"
         list="$list $_kill_tree_visited"
     done
     for p in $live; do kill_tree "$p"; done
+    for p in $frozen_pids; do kill -TERM "$p" 2>/dev/null; done
+    for p in $frozen_pids; do kill -CONT "$p" 2>/dev/null; done
+    list="$list $frozen_pids"
     i=0
     while [ "$i" -lt 100 ]; do
         alive=0
@@ -321,13 +357,46 @@ if bill and allow != "1":
     sys.exit("run.sh: the roster holds a billed claude-api critic (%s) - pass --allow-claude-api or drop it from --critics - no panel call made" % ",".join(bill))
 json.dump(reg, open(dst, "w"))' "$registry" "$roster" "$critics" "$tiers" "$allow_claude" "$base_json" || exit 2
 
+requests="$(python3 -c 'import json,os,subprocess,sys
+roster,launcher=sys.argv[1:3]
+def stop(why): sys.exit("run.sh: %s - no panel call made" % why)
+rows=json.load(open(roster))["panel"]; pins={}
+for pin in sys.argv[3:]:
+    slug,sep,name=pin.partition("=")
+    if not (sep and slug and name): stop("--path needs <slug>=<name>, got %s" % pin)
+    if slug not in [r["slug"] for r in rows]: stop("--path names critic %s, which the run roster does not hold" % slug)
+    if slug in pins: stop("--path names critic %s twice" % slug)
+    pins[slug]=name
+if not os.path.isfile(launcher): stop("no launcher beside the panel: %s" % launcher)
+text=lambda v: isinstance(v, str) and v != ""
+asked={}
+for r in rows:
+    slug=r["slug"]; handed=str(r.get("route_provider") or "")
+    p=subprocess.run(["bash", launcher, "--print-launch", "--model", str(r.get("model") or ""), "--provider", handed, "--slug", slug],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=dict(os.environ, CRITICS_JSON=roster))
+    if p.returncode != 0: stop("the launcher would not launch critic %s (exit %d)" % (slug, p.returncode))
+    try: a=json.loads(p.stdout)
+    except ValueError: a=None
+    if not (isinstance(a, dict) and text(a.get("path")) and text(a.get("provider")) and "profile" in a and "effort" in a
+            and (a["profile"] is None or text(a["profile"])) and (a["effort"] is None or isinstance(a["effort"], str))):
+        stop("the launcher gave no launch answer for critic %s (path, provider, profile, effort)" % slug)
+    if not r.get("effort"): stop("critic %s has no effort on its roster row" % slug)
+    if a["effort"] != r["effort"]:
+        stop("critic %s: the roster asks effort %s and the launcher would run %s" % (slug, r["effort"], a["effort"]))
+    if "profile_passed" in a and a["profile_passed"] != a["profile"]:
+        stop("critic %s: the launcher asks hermes profile %s and the launch would pass %s (is the profile under the hermes home?)" % (slug, a["profile"], a["profile_passed"]))
+    if slug in pins and pins[slug] != a["path"]:
+        stop("critic %s: --path asks %s and the launcher would take %s" % (slug, pins[slug], a["path"]))
+    asked[slug]={"handed_provider": handed, "provider": a["provider"], "path": pins.get(slug)}
+print(json.dumps(asked, sort_keys=True))' "$roster" "$(dirname "$PANEL")/critic-first-pass.sh" ${path_pins[@]+"${path_pins[@]}"})" || exit 2
+
 if [ "$jobs_given" = 1 ]; then
     export REVIEW_PANEL_JOBS="$jobs" REVIEW_PANEL_ADMIT_BACKOFF_SECS="$backoff"
 else
     unset REVIEW_PANEL_JOBS REVIEW_PANEL_ADMIT_BACKOFF_SECS
 fi
 python3 "$HERE/score.py" stamp "$out" --fixtures "$fixtures" --key "$key" --panel "$PANEL" --tiers "$tiers" --only "$only" \
-    --critics "$critics" ${model:+--model "$model"} || exit 2
+    --critics "$critics" --requests "$requests" ${model:+--model "$model"} || exit 2
 if [ "$jobs_given" = 1 ]; then
     rm -rf "$out/admission-reruns.log" "$out/.admit-final-streak" "$out/.admit-breaker" "$out/.admit-stop" "$out/.admit-lock" || exit 2
 else
@@ -335,8 +404,9 @@ else
 fi
 
 panel_call() {
-    (cd "$2" && env -u CR_PROFILE -u CRITIC_FIRST_PASS -u CRITIC_INVOKE CRITIC_PANEL_TIERS="$tiers" CR_TRIVIALITY_OVERRIDE=full \
-        CRITIC_KNOWN_FINDINGS=0 CRITICS_JSON="$roster" \
+    mkdir -p "$out/$1.launches/$3" || exit 2
+    (cd "$2" && env -u CR_PROFILE -u CRITIC_FIRST_PASS -u CRITIC_INVOKE -u CRITIC_LAUNCH_RECEIPTS CRITIC_PANEL_TIERS="$tiers" \
+        CR_TRIVIALITY_OVERRIDE=full CRITIC_KNOWN_FINDINGS=0 CRITICS_JSON="$roster" CRITIC_LAUNCH_RECEIPTS="$out/$1.launches/$3" \
         bash "$PANEL" ${ctx_args[@]+"${ctx_args[@]}"} < diff.patch > "$out/$1.md" 2> "$out/$1.err")
     echo "$?" > "$out/$1.rc"
 }
@@ -357,11 +427,11 @@ admit_log() { printf '%s\n' "$1" >> "$out/admission-reruns.log"; }
 run_case() {
     local cid="$1" dir="$2" attempt=1 slug streak
     if [ "$jobs_given" != 1 ]; then
-        panel_call "$cid" "$dir"
+        panel_call "$cid" "$dir" 1
         return 0
     fi
     while [ ! -e "$out/.admit-stop" ]; do
-        panel_call "$cid" "$dir"
+        panel_call "$cid" "$dir" "$attempt"
         [ ! -e "$out/.admit-stop" ] || return 0
         if ! slug="$(python3 "$HERE/score.py" cap-refused "$out/$cid.err" 2>/dev/null)"; then
             if [ -s "$out/.admit-final-streak" ] && admit_lock; then

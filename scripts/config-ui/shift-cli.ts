@@ -3,10 +3,12 @@
 // settings as the Shift page route; it prints nothing on success. Run by bun: `bun shift-cli.ts`.
 import { fileReader, liveBoards, readMerged, shiftsFile, tick } from "./shift";
 import { optsOf, readReports } from "./report-settings";
+import { readConfigVar } from "../himmelctl/lib/behaviour-config.js";
 
-const env = process.env as Record<string, string | undefined>;
-const handover = env.HANDOVER_DIR || "";
-if (!handover) { console.error("shift-cli: no handover root is set (HANDOVER_DIR)"); process.exit(2); }
+const env = { ...process.env } as Record<string, string | undefined>;
+const handover = env.HANDOVER_DIR || readConfigVar("HANDOVER_DIR").value || "";
+if (!handover) { console.error("shift-cli: no handover root is set (HANDOVER_DIR, in the env or ~/.himmel/himmel.conf)"); process.exit(2); }
+env.HANDOVER_DIR = handover;
 const reports = readReports();
 const opts = "report_day" in reports.body ? optsOf(reports.body) : undefined;
 await tick({ root: handover, file: shiftsFile(env), now: Date.now(), opts, merged: (a, b) => readMerged(env, process.cwd(), a, b), boards: async (locks, spans) => ({ ...(await liveBoards(handover, locks, spans, fileReader)), from: "file" }) });

@@ -36,6 +36,8 @@ if [ "${GIT_STASH_OK:-0}" = "1" ]; then
     exit 0
 fi
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-git-stash.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-git-stash: jq not on PATH - refusing to evaluate; install jq" >&2
     exit 2

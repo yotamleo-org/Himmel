@@ -1,6 +1,6 @@
 ---
 name: minerva
-description: Idea to reviewed spec and plan.
+description: 'Idea to reviewed spec and plan: grill, brainstorm, critic, spec, plan. Use when asked to design, build or stress-test an idea before code.'
 ---
 
 # minerva — grill → brainstorm → critic → spec → critic → plan
@@ -75,7 +75,8 @@ feeds `effort-assess --goal`. Never re-ask what the request already settled.
 **Facts are your job, never the operator's.** Where `lean-skills:grilling`
 sends a sub-agent for every fact, look it up inline when a handful of tool
 calls settles it; delegate only a genuinely independent, sizeable search
-(CLAUDE.md subagent policy).
+(CLAUDE.md subagent policy). The spec's research and cite checks are such a search:
+they go to the cite-table helper of 1b.
 
 **The eight standing questions.** Besides the design tree, every
 grill asks these, each with your recommended answer. Facts (open PRs, the
@@ -153,6 +154,26 @@ It also carries, for the terminal lint:
   fence names one of those words, or when it carries a `## Fact ownership`
   section, wherever that section sits. A spec that only mentions one in passing
   pays a single `none (grep: <pattern>)` row.
+
+**Research and cite checks go to a Sonnet helper that returns a cite table.**
+Every lookup the spec rests on, meaning a cited path, line, symbol, flag, ticket
+or decision (does it exist, and does it say what the spec claims), and the grep
+behind each `## Fact ownership` row, goes to one read-only helper instead of
+growing your own context: Agent tool, `subagent_type: general-purpose`,
+`model: sonnet` at medium effort, its prompt opening `ROUTE: research`, with a
+prompt line `EFFORT: medium, a lookup returns a table`. Batch every pending lookup into one call. Its prompt lists
+the items, one per line, each with the question and where to look. It returns
+only a cite table, one row per item: `item | found, differs or missing |
+source | one quoted line`. The source is `path:line`, or for a ticket or a
+decision its key or number and the field read; a Fact ownership row also names
+the grep pattern it ran. A completed search that finds nothing returns
+`none (grep: <pattern>)` and the paths searched, which is the Fact ownership
+row's own form; a search that failed or did not finish returns `unsearched`
+and why, never `none`. No prose and no file dumps, and it writes nothing: you
+stay the one writer and copy the rows into the spec. Open a file yourself only
+for a `differs` or `missing` row, or where a design choice turns on the text.
+A row with none of these sources does not go into the spec, and an
+`unsearched` row is looked up again.
 
 **Choose the written-design size yourself.** At its brainstorming step "Size
 the Work", pick brainstorming step "A project" (the full written design) and say so;
@@ -264,7 +285,7 @@ it refuses in the same writer round. The seal runs the same trace lint: a seal i
 refuses writes no row, so fix the bytes and run the critic again for the same
 round.
 
-Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, with a prompt line `EFFORT: high, a critic round reads the whole artifact`) against
+Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, its prompt opening `ROUTE: critic-spec`, with a prompt line `EFFORT: high, a critic round reads the whole artifact`) against
 the written spec file; never as `judge` or `judge-ro` (a critic is not a judge: `guard-agent-model.sh` denies one, on any model, under operator decision 1606), and never let it inherit the parent's tier (CLAUDE.md
 subagent policy). Loop
 fix → re-critic until it returns clean, **cap 5 rounds per spec**, then at most
@@ -287,17 +308,23 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
 - **Round 6 is a closure check.** Build the critic's input with
   `bun <himmel>/scripts/telegram/chief-route.ts closure-pack <KEY> <spec|plan> --specs <bucket>/specs`:
   a `CLOSURE-CHECK` marker line, the open blocking findings, the sha of each file
-  round 5 sealed and the diff of each since. The critic gets the pack and the
+  round 5 sealed and the diff of each since, then `## findings the round must answer`:
+  every finding of the kind's latest return, each with a `NAMED-CHECK <id> <token>` line.
+  The critic gets the pack and the
   charter's Closure mode, never the whole file. Dispatch it like a writer round: `general-purpose` on `sonnet`, never a judge agent. The seal refuses a round-6 return
-  without the marker line, or one that reads a file round 5 did not seal.
+  without the marker line, one that reads a file round 5 did not seal, or one that does not answer
+  each `NAMED-CHECK` once with `NAMED-FIXED <id> <token>` or `NAMED-OPEN <id> <token> -> <new id>`.
+  This holds for every closure round past the cap, whatever opened it.
 - **Minors and mediums never buy a round.** The ledger keeps every finding, and
   the build brief gets the ones no later round answered, through `fold-list`, as
   `## Folded critic findings`. Coverage is kind-scoped: `spec:F1` and `plan:F1`
   are separate. After a minors-only round 5, use the signing route below: do not
   ask for round 6.
 - **Past round 6.** Write the verbatim-decision file and
-  run `round-critical <KEY> --decision <d> --quote "<operator words>" --closure [--round <spec|plan>:<n>] --specs <bucket>/specs`
-  (`--round` opens a lagging critic's own round). Under standing decision 1418 the chief asks no one: it
+  run `round-critical <KEY> --decision <d> --quote "<operator words>" --closure --finding <list> [--round <spec|plan>:<n>] --specs <bucket>/specs`
+  (`--round` opens a lagging critic's own round). `<list>` names every finding of the opened
+  kinds' latest returns, kind-qualified (`spec:F40,plan:P31`); the refusal prints the list to type.
+  The same record opens round 6 when a ruling ordered the bytes changed after a minors-only round 5. Under standing decision 1418 the chief asks no one: it
   writes that decision file itself, quoting 1418 and giving its reason.
 - **Operator-critical.** A finding tagged `operator-critical: <class>`, with one
   of the four classes (`spend-grant`, `account-or-terms`, `public-policy`,
@@ -386,12 +413,19 @@ charter, and give the critic no hash yourself:
 Anything else the critic opens as evidence (cited code, the estimate record) is
 not under review and is not sealed.
 
-**Save every critic return as a verdict file.** After each round,
-write the critic's return verbatim, in both modes, to
-`<spec-file>.critic-spec-r<n>.md` beside the spec (`<n>` = the round, from 1).
-Its last line is the verdict: `SPEC CLEAN`, or `SPEC FINDINGS <count>`. If the
-critic did not end with that line, append it yourself (`<count>` = the findings
-in the return). Never edit the critic's text. `jira release operator spec`
+**The critic saves every return as a verdict file.** Name this absolute path in
+its prompt: `<spec-file>.critic-spec-r<n>.md` beside the spec (`<n>` = the round,
+from 1), and tell it to write its whole return there itself with the Write tool,
+in both modes: the findings, the `READ-SHA256` lines and, last, the verdict line.
+The critic writes its return to the verdict file itself and hands back only the
+verdict file path, its `READ-SHA256` lines and its verdict line, so you never copy
+the return into your own context to save it. Read the file only to fix findings
+(a `CLEAN` return needs no read). Its last line is the verdict: `SPEC CLEAN`, or
+`SPEC FINDINGS <count>`. Check it with `tail -n 1 <verdict-file>`: it must equal
+the verdict line the critic handed back. A missing file, or any other last line,
+is an unreliable return: ask the same critic to write the file again and check
+again; if it cannot, run the round again. Never append to or edit the critic's
+text. `jira release operator spec`
 signs the spec with the last round's file and hashes it. It refuses a last line
 in any other form. The normal `FINDINGS` path requires the spec's
 `## Critic rounds` section to give each residual one line that names the round
@@ -404,7 +438,7 @@ on frozen capped artifacts, the frozen nonblocking carry route below may apply.
 
 **Seal each return to the bytes the critic read.** Straight after saving a return,
 before any fix and whatever its verdict, run one command per file under review,
-typed as one literal line, with the sha from that file's `READ-SHA256` line:
+typed as one literal line, with the sha from that file's `READ-SHA256` line the critic handed back:
 
 ```bash
 bash <himmel>/scripts/handover/chief-kit/critic-seal.sh <verdict-file> <file under review> <sha the critic quoted>
@@ -413,7 +447,8 @@ bash <himmel>/scripts/handover/chief-kit/critic-seal.sh <verdict-file> <file und
 It adds `CONTENT-SHA256 <sha> <relative path>` above the verdict line, and
 send-file re-hashes that file. Never hash a file yourself to fill a gap, and never
 write that line by hand. A return with no quote line for a file: ask the same
-critic for it if that run still answers, and keep its reply verbatim in the return.
+critic for it if that run still answers, and have it insert its reply verbatim
+above the verdict line in its verdict file, and hand the quote back.
 If it no longer answers, that file gets no seal and the next round reads it. At
 the cap there is no next round: the page stays refused, and a further round
 needs a record (At the cap, below).
@@ -425,12 +460,18 @@ A refused seal names its cause, and each has one next step:
   `hashes to` means `sha256sum` is missing: report it.
 - `does not quote`, `not a sha256`, `not found`: a typing slip. Read the return
   again and type it once more.
-- `last line`: append the verdict line as above, then type it once more.
+- `last line`: ask the critic to write its file again, as above, then type every
+  seal for that file once more, the earlier ones too.
 - `already seals`: that file is done; go on to the next.
 - `needs a blocking finding in round 5`: round 5 left no blockers; use the
-  frozen nonblocking carry route below if eligible.
+  frozen nonblocking carry route below if eligible. If a ruling ordered the
+  bytes changed after the seal, the carry no longer matches: stop for the chief,
+  who opens round 6 with the `round-critical … --closure --finding <list>` line
+  the refusal prints.
 - `is a closure check`: the return lacks the pack's marker line, or read a file
   round 5 did not seal; dispatch the critic again with `closure-pack`.
+- `answers <id> nowhere`, `more than once` or `with token`: the return does not
+  answer the pack's `NAMED-CHECK` lines; dispatch the critic again with the pack.
 - `needs a round-critical record with the operator's words`: stop; see At the cap.
 - anything else: report it; the page stays refused.
 
@@ -558,15 +599,16 @@ Terminal section.
 
 Optional readiness check: the marked paragraph before Stage 2 applies here with kind `plan`.
 
-Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, the same `EFFORT:` line; never `judge` or `judge-ro`) against
+Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, its prompt opening `ROUTE: critic-plan`, with the same `EFFORT:` line; never `judge` or `judge-ro`) against
 the written plan file. Loop
 fix → re-critic until clean, **cap 5 rounds**, counted per ticket in the same
 round ledger and capped by the same table as Stage 2. A plan round 6 is a closure
 check too: build its input with `closure-pack <KEY> plan --specs <bucket>/specs`.
 
-Save each return as Stage 2 does, beside the **spec** (not the plan):
-`<spec-file>.critic-plan-r<n>.md`, ending in `PLAN CLEAN` or
-`PLAN FINDINGS <count>`.
+As in Stage 2, the plan critic writes its return itself, to a verdict file beside
+the **spec** (not the plan): `<spec-file>.critic-plan-r<n>.md`, ending in
+`PLAN CLEAN` or `PLAN FINDINGS <count>`, and hands back only that path, its
+`READ-SHA256` lines and its verdict line.
 
 Resolve `$S` with the resolver from the Mode section, then run
 `bash "$S/minerva-trace-lint.sh" <spec-file> <plan-file>` once before the first

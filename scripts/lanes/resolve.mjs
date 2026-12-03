@@ -66,6 +66,8 @@ export function unknownOverlayKeys(base, local) {
   return unknown;
 }
 
+const RANKING_KEYS = ['model_class', 'chains', 'evidence'];
+
 export function mergeLocalOverlay(base, local) {
   const baseLanes = (base && base.lanes) || [];
   const localLanes = (local && local.lanes) || [];
@@ -74,6 +76,14 @@ export function mergeLocalOverlay(base, local) {
     if (!rawPatch || !rawPatch.id) continue;
     const { profileManaged: _ignored, ...patch } = rawPatch;
     const existing = byId.get(patch.id);
+    if (Array.isArray(patch.models)) {
+      const shared = new Map((existing?.models ?? []).map((m) => [m.id, m]));
+      patch.models = patch.models.map((m) => {
+        const own = Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => !RANKING_KEYS.includes(k)));
+        const base = shared.get(m?.id);
+        return base ? { ...(base.efforts ? { efforts: base.efforts } : {}), ...own, ...Object.fromEntries(RANKING_KEYS.filter((k) => k in base).map((k) => [k, base[k]])) } : own;
+      });
+    }
     if (existing && existing.dispatch && patch.dispatch) {
       const dispatch = {
         ...existing.dispatch,
@@ -335,6 +345,25 @@ function runCodexHealth(repoRoot) {
   }
 }
 
+const GEMINI_VERDICT = { 'GEMINI-ADMIT': 'funded', 'GEMINI-EMPTY': 'spent' };
+
+function geminiBanks(repoRoot, env, registry, run) {
+  let out = '';
+  try {
+    out = run('bash', [join(repoRoot, 'scripts', 'lib', 'gemini-quota-probe.sh')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 25000, env });
+  } catch (e) {
+    out = e?.stdout ? String(e.stdout) : '';
+  }
+  const verdict = String(out).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0]).filter((w) => w.startsWith('GEMINI-')).at(-1);
+  const guardState = GEMINI_VERDICT[verdict] ?? 'unknown';
+  const banks = new Map();
+  for (const lane of registry.lanes ?? []) {
+    if (lane.provider !== 'google-antigravity') continue;
+    for (const m of lane.models ?? []) banks.set(m.id, { guardState, detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` });
+  }
+  return banks;
+}
+
 export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
   const statuses = new Map();
   try {
@@ -344,7 +373,10 @@ export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
       timeout: 10000,
       env,
     });
-    return parseBankStatusOutput(out);
+    const parsed = parseBankStatusOutput(out);
+    const claudeSpent = (registry.lanes ?? []).some((l) => l.class === 'claude-tier' && parsed.get(l.id)?.guardState === 'spent');
+    if (claudeSpent) for (const [id, status] of geminiBanks(repoRoot, env, registry, run)) parsed.set(id, status);
+    return parsed;
   } catch (e) {
     const reason = e?.code === 'ETIMEDOUT'
       ? 'bank probe timed out'
@@ -356,11 +388,32 @@ export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
   }
 }
 
+export function classTable(registry, classes) {
+  const held = (registry.lanes ?? []).flatMap((lane) => (lane.models ?? []).map((m) => ({ lane, m })));
+  const ranked = held.filter(({ m }) => classes.includes(m.model_class));
+  const out = ['| Class | Provider | Lane | Model | Chains | Efforts | Evidence |', '|---|---|---|---|---|---|---|'];
+  for (const cls of classes) {
+    for (const { lane, m } of ranked.filter((r) => r.m.model_class === cls)) {
+      out.push(`| ${cls} | ${lane.provider ?? ''} | ${lane.id} | ${m.id} | ${(Array.isArray(m.chains) ? m.chains : []).join(', ')} | ${(m.efforts ?? []).join(', ')} | ${m.evidence ?? ''} |`);
+    }
+  }
+  const unranked = held.filter((r) => !classes.includes(r.m.model_class));
+  out.push('', 'Unranked models run only when a caller names their lane, and the route records them as unranked:', '',
+    '| Lane | Model | Measured by |', '|---|---|---|');
+  for (const { lane, m } of unranked) out.push(`| ${lane.id} | ${m.id} | ${m.measured_by ?? ''} |`);
+  return out.join('\n') + '\n';
+}
+
 const mode = process.argv[2];
 if (process.argv[1]?.endsWith('resolve.mjs')) {
   const routes = () => execFileSync(process.execPath, [join(SCRIPT_DIR, 'route.mjs'), 'routes'], { encoding: 'utf8' });
   if (mode === '--routes') {
     process.stdout.write(routes());
+    process.exit(0);
+  }
+  if (mode === '--class-table') {
+    const { classes } = JSON.parse(readFileSync(join(SCRIPT_DIR, 'routing-table.json'), 'utf8'));
+    process.stdout.write(classTable(loadRegistry(), classes));
     process.exit(0);
   }
   const registry = loadRegistry();

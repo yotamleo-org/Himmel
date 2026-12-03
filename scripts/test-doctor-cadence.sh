@@ -745,6 +745,17 @@ PY
 fi
 unset GC_STUB_LOG
 
+mkdir -p "$P/scripts/proof"
+export PROOF_CALLS="$W/proof.calls"
+: > "$PROOF_CALLS"
+cat > "$P/scripts/proof/run.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$0" >> "$PROOF_CALLS"
+exit 1
+SH
+run_cad_ok "a run whose proof runner exits 1"
+check "a run calls the primary checkout's proof runner once" "$P/scripts/proof/run.sh" "$(cat "$PROOF_CALLS")"
+
 if [ "${DOCTORCAD_TEST_GREP_ERROR:-0}" = 0 ]; then
     REAL_GREP="$(command -v grep)"
     export REAL_GREP

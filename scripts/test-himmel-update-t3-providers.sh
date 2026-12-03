@@ -36,6 +36,7 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/lib/update-channel.sh"    "$CLONE/scripts/lib/update-channel.sh" \
     && cp "$src_scripts/lib/plugin-cache-drift.sh"    "$CLONE/scripts/lib/plugin-cache-drift.sh" \
     && cp "$src_scripts/t3/provider-instances.sh" "$CLONE/scripts/t3/provider-instances.sh" \
+    && cp "$src_scripts/lib/subagent-caps.sh"     "$CLONE/scripts/lib/subagent-caps.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.sh" "$CLONE/scripts/t3/antigravity-profiles.sh" \
     && cp "$src_scripts/lib/flags.sh"             "$CLONE/scripts/lib/flags.sh" \
     && cp "$src_scripts/lib/flags.tsv"            "$CLONE/scripts/lib/flags.tsv" \
@@ -196,7 +197,7 @@ RC=0
 (cd "$CLONE" && T3_AP_REGISTRY="$AGY_REG" T3_AP_BACKSTOP="$AGY_BACKSTOP" bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
 check_eq  "antigravity-profiles --check --profile design is rc 0" 0 "$RC"
 check_has "the allowlist line is printed ready to paste" '"antigravity_design"' "$OUT"
-check_has "the allowlist is the operator's to paste" "instance_allowlist" "$OUT"
+check_has "the narrow list is the operator's to paste" "instance_narrow" "$OUT"
 check_has "status row reads updated" "agy_profiles *updated" "$OUT"
 check_eq  "the T3 settings file is not written by this step" "$before" "$(cksum < "$T3S")"
 

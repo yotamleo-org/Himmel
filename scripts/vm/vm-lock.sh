@@ -342,6 +342,51 @@ _vm_lock_reclaim() {
     return "$rc"
 }
 
+_vm_lock_owner_stale() {
+    local dir="$1" o_started now dated=0 same_host=0 probe_rc=2
+    _VM_LOCK_O_RAW=$(_vm_lock_owner_raw "$dir")
+    _VM_LOCK_O_PID=$(_vm_lock_owner_field "$dir/owner" pid)
+    case "$_VM_LOCK_O_PID" in *[!0-9]*) _VM_LOCK_O_PID='' ;; esac
+    _VM_LOCK_O_HOST=$(_vm_lock_owner_field "$dir/owner" host)
+    _VM_LOCK_O_AGE=-1
+    o_started=$(_vm_lock_owner_field "$dir/owner" started)
+    now=$(date +%s)
+    case "$o_started" in
+        ''|*[!0-9]*) ;;
+        *) _VM_LOCK_O_AGE=$(( now - 10#$o_started )); dated=1 ;;
+    esac
+    _vm_lock_same_host "$_VM_LOCK_O_HOST" "$(_vm_lock_host)" && same_host=1
+    if [ -n "$_VM_LOCK_O_PID" ] && [ "$same_host" -eq 1 ]; then
+        probe_rc=0
+        _vm_lock_probe_pid "$_VM_LOCK_O_PID" || probe_rc=$?
+        [ "$probe_rc" -eq 1 ] && return 0
+    fi
+    [ "$dated" -eq 1 ] && [ "$_VM_LOCK_O_AGE" -ge "$HIMMEL_VM_LOCK_TTL" ] && return 0
+    if [ "$dated" -eq 0 ]; then
+        { [ -z "$_VM_LOCK_O_PID" ] || [ "$same_host" -eq 0 ]; } && return 0
+    fi
+    [ "$probe_rc" -eq 0 ] && return 1
+    return 2
+}
+
+vm_lock_holder_live() {
+    local dir rc=0; dir=$(_vm_lock_path "$1")
+    if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then echo none; return 0; fi
+    if [ -L "$dir" ] || [ ! -d "$dir" ]; then echo unknown; return 0; fi
+    if [ ! -e "$dir/owner" ] && [ ! -L "$dir/owner" ]; then
+        if _vm_lock_dir_empty "$dir"; then echo none; else echo unknown; fi
+        return 0
+    fi
+    if [ -L "$dir/owner" ] || [ ! -f "$dir/owner" ] || [ ! -r "$dir/owner" ]; then echo unknown; return 0; fi
+    _vm_lock_owner_stale "$dir" || rc=$?
+    case "$rc" in
+        0) echo dead ;;
+        1) echo live ;;
+        *) echo unknown ;;
+    esac
+    return 0
+}
+
 vm_lock_acquire() {
     local name="$1" dir; dir=$(_vm_lock_path "$name")
     HIMMEL_VM_LOCK_PERMANENT=0
@@ -373,30 +418,10 @@ vm_lock_acquire() {
         fi
     fi
 
-    local o_raw o_pid o_host o_started now age=-1 dated=0
-    o_raw=$(_vm_lock_owner_raw "$dir")
-    o_pid=$(_vm_lock_owner_field "$dir/owner" pid)
-    case "$o_pid" in *[!0-9]*) o_pid='' ;; esac
-    o_host=$(_vm_lock_owner_field "$dir/owner" host)
-    o_started=$(_vm_lock_owner_field "$dir/owner" started)
-    now=$(date +%s)
-    case "$o_started" in
-        ''|*[!0-9]*) ;;
-        *) age=$(( now - 10#$o_started )); dated=1 ;;
-    esac
-
-    local stale=0 this_host same_host=0
-    this_host=$(_vm_lock_host)
-    _vm_lock_same_host "$o_host" "$this_host" && same_host=1
-    if [ -n "$o_pid" ] && [ "$same_host" -eq 1 ]; then
-        local probe_rc=0
-        _vm_lock_probe_pid "$o_pid" || probe_rc=$?
-        [ "$probe_rc" -eq 1 ] && stale=1
-    fi
-    [ "$dated" -eq 1 ] && [ "$age" -ge "$HIMMEL_VM_LOCK_TTL" ] && stale=1
-    if [ "$dated" -eq 0 ]; then
-        { [ -z "$o_pid" ] || [ "$same_host" -eq 0 ]; } && stale=1
-    fi
+    local o_raw o_pid o_host age stale=0 stale_rc=0
+    _vm_lock_owner_stale "$dir" || stale_rc=$?
+    [ "$stale_rc" -eq 0 ] && stale=1
+    o_raw="$_VM_LOCK_O_RAW" o_pid="$_VM_LOCK_O_PID" o_host="$_VM_LOCK_O_HOST" age="$_VM_LOCK_O_AGE"
 
     if [ "$stale" -eq 1 ]; then
         local reclaim_rc=0

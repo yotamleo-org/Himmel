@@ -315,6 +315,8 @@ check "17s catalog: the seam is never handed to the worker's environment" "$(gre
 rs_launch
 check "17s catalog: with no seam the startup config carries no catalog fields (unchanged)" \
   "$(jq -c '[has("source_head"), has("roots"), has("catalog")]' "$RS_A/startup.json" 2>/dev/null || true)" "[false,false,false]"
+RS_FLAGS=(--dry-run); rs_launch PROMPT_TARGETS_FILE="$RS/absent-targets.json"; RS_FLAGS=()
+check "17s prompt target: --profile readiness compares nothing, an unreadable record does not refuse it" "$RS_RC" "0"
 RS_FLAGS=(--dry-run); rs_launch WORKER_SESSION_READINESS_CATALOG="$RS/catalog-ok.json"; RS_FLAGS=()
 check "17s catalog: a dry run with the seam still writes nothing (no attempt directory, no lease, no launch)" "$RS_RC:$(rs_attempts):$(rs_status):$([ -e "$RS_D/record" ] && echo launched || echo none)" "0:0:free:none"
 printf 'not json\n' > "$RS/catalog-notjson.json"

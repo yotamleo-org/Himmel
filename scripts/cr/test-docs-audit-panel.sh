@@ -249,10 +249,10 @@ export STUB_RC=7 STUB_OUT="should-be-discarded" STUB_ERR="panel-availability: fa
 rc=$(run_sut --head "$head_feat" --branch feat)
 check "$rc" "7" "T6 rc"
 check "$(cat "$stdout_file")" "" "T6 stdout"
-expect_abort="/pr-check ABORT - docs-audit critic-panel.sh exit 7: the checkout or the diff
-base moved since step 1, so the review inputs no longer match the branch/SHA/base
-the ledger would stamp. Nothing was reviewed and
-nothing was recorded. Re-run /pr-check from step 1."
+expect_abort="/pr-check ABORT - docs-audit critic-panel.sh exit 7: the checkout moved since
+step 1, or the captured diff base is not on the base branch's history, so the
+review inputs no longer match the branch/SHA/base the ledger would stamp. Nothing
+was reviewed and nothing was recorded. Re-run /pr-check from step 1."
 check "$(cat "$stderr_file")" "$expect_abort" "T6 stderr exact ABORT block"
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T6 stub was never invoked"; fail=1; }
 
@@ -316,6 +316,21 @@ export STUB_RC=2 STUB_OUT="should-be-discarded" STUB_ERR="usage: critic-panel.sh
 rc=$(run_sut --head "$head_feat" --branch feat)
 contains "$(cat "$stderr_file")" "docs-audit cross-model critic unavailable (exit 2: usage error: usage: critic-panel.sh [--worktree <path>])" "T7c stderr names the usage cause"
 case "$(cat "$stderr_file")" in *"mktemp"*) echo "FAIL: T7c usage-error exit 2 must not claim mktemp"; fail=1 ;; esac
+
+set_policy 1
+unset CR_PROFILE 2>/dev/null || true
+export STUB_RC=9 STUB_OUT="should-be-discarded" STUB_ERR="panel-availability: codex unavailable (not started) reason=same-family-skipped"
+rc=$(run_sut --head "$head_feat" --branch feat)
+check "$rc" "0" "F2 rc (degrade, not abort)"
+check "$(cat "$stdout_file")" "" "F2 stdout (findings discarded)"
+contains "$(cat "$stderr_file")" "docs-audit critic panel found no cross-family critic (exit 9" "F2 stderr names exit 9"
+case "$(cat "$stderr_file")" in *"all critics failed"*) echo "FAIL: F2 exit 9 must not read as all critics failed"; fail=1 ;; esac
+rm -f "$RTK_MARKER"
+( cd "$repo" && RTK_MARKER="$RTK_MARKER" STUB_RC=9 PATH="$tmp/rtk-stub:$SAFE_PATH" bash "$SUT" --head "$head_feat" --branch feat ) \
+    >"$stdout_file" 2>"$stderr_file"
+check "$?" "0" "F2 the rtk-on-PATH run reaches the exit-9 branch and degrades"
+contains "$(cat "$stderr_file")" "docs-audit critic panel found no cross-family critic (exit 9" "F2 the rtk-on-PATH run names exit 9"
+[ ! -e "$RTK_MARKER" ] || { echo "FAIL: F2 rc=9 must not retry through rtk"; fail=1; }
 
 set_policy 1
 unset CR_PROFILE 2>/dev/null || true

@@ -8,6 +8,31 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.137] — 2026-12-01
+
+### Fixed
+- An invalid `HANDOVER_DIR` now reports that the setting is not a directory without printing its value.
+
+## [0.4.136] — 2026-12-01
+
+### Fixed
+- A push that fails on two autosync runs in a row now alerts through `LUNA_VAULT_ALERT_CMD`, once per episode, saying to pull the remote branch and then push. Until that branch pushes, a run with nothing new to commit still retries it.
+
+## [0.4.132] — 2026-12-01
+
+### Fixed
+- On `main`, the autosync leaves the paths `pr-lane-isolation` refuses unstaged, names them in its log and commits the rest, so one of them no longer holds back every note. A note moved into or out of those paths is held on both sides, so its deletion is never committed alone.
+- The autosync stages nothing while a merge or cherry-pick is in progress.
+- `setup.sh` commits `.obsidian/` (plugin `data.json` aside) in the scaffold, so a fresh vault can autosync, and the recovery it prints after a failed scaffold commit now passes the hooks.
+- An upgrade no longer overwrites a root `CLAUDE.md` you wrote yourself: one with no template record and without the old scaffold's installer command is withheld, to be moved into `_CLAUDE.md` or kept with `--keep CLAUDE.md`.
+
+## [0.4.130] — 2026-12-01
+
+### Fixed
+- A vault's root `CLAUDE.md` is now a short pointer the template owns, so `/luna-upgrade` replaces a stale one that told agents to run the stock pre-commit installer. That installer's stash rolls back other sessions' unsaved work; the pointer names `scripts/hooks/install-nostash-hooks.sh` instead.
+- The clip pipeline (`/triage-clips`, `/archive-clips`, `/synthesize-clips`) no longer rewrites the whole of `hot.md` each run. It replaces only `## Pipeline Digest`, through the new `scripts/hot-digest.sh`; `## Active Context` and every other section stay byte-identical. `_CLAUDE.md` states the split. A `hot.md` that has no digest section gets one appended.
+- `.pre-commit-config.yaml` runs a `pr-lane-isolation` hook (`scripts/hooks/check-pr-lane-isolation.sh`). A commit on `main` that touches `_Templates/`, `_CLAUDE.md`, `CLAUDE.md`, `docs/`, `.gitignore` or `.obsidian/` config is refused even when `.single-writer` is present; vault content commits are unaffected. After an upgrade, commit the changed PR-lane files on a branch, not on `main`, or the next autosync commit is refused.
+
 ## [0.4.124] — 2026-11-28
 
 ### Changed

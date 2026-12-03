@@ -64,10 +64,19 @@ root=""
 resolve_rc=0
 root=$(handover_root) || resolve_rc=$?
 
+hd_display="<unset>"
+if [ -n "${HANDOVER_DIR:-}" ]; then
+    if [ -d "$HANDOVER_DIR" ]; then
+        hd_display="$HANDOVER_DIR"
+    else
+        hd_display="<not-a-directory>"
+    fi
+fi
+
 cat <<EOF
 mode:       $mode  ($([ "$mode" = "A" ] && echo "inline default" || echo "external via HANDOVER_DIR"))
 root:       ${root:-<unresolved>}
-HANDOVER_DIR=${HANDOVER_DIR:-<unset>}
+HANDOVER_DIR=$hd_display
 EOF
 
 issues=0

@@ -4,7 +4,7 @@
 #   tmp-reap.sh            dry-run (default): print the KEEP / REAP list with sizes
 #   tmp-reap.sh --apply    archive what is worth keeping, then reap
 #
-# Scanned (TMP_REAP_TMP_ROOT, default /tmp):
+# Scanned (TMP_REAP_TMP_ROOT, default /tmp; judge dirs also under the disk temp root below):
 #   <root>/claude-<uid>/<project>/<session-uuid>   per-session scratch
 #   <root>/claude-<uid>/j<NNNN>[a-z]               judge dirs
 #   <root>/<fixture family>.*                      leaked test fixtures
@@ -275,8 +275,14 @@ if [ -d "$CLAUDE_ROOT" ]; then
         live=0; session_live "$id" && live=1
         consider 3 session "$id" "$d" "$SESSION_AGE" "$live"
     done
-    if [ "$SCOPED" = 0 ]; then set -- "$CLAUDE_ROOT"/j[0-9]*
-    elif [ -n "$SCOPE_JUDGE" ]; then set -- "$CLAUDE_ROOT/j$SCOPE_JUDGE" "$CLAUDE_ROOT/j$SCOPE_JUDGE"[a-z]
+fi
+JSEEN=""
+for JROOT in "$CLAUDE_ROOT" ${DISK_ROOT:+"$DISK_ROOT/claude-$(id -u)"}; do
+    [ -d "$JROOT" ] && [ ! -L "$JROOT" ] || continue
+    case "$JSEEN" in *"|$JROOT|"*) continue ;; esac
+    JSEEN="$JSEEN|$JROOT|"
+    if [ "$SCOPED" = 0 ]; then set -- "$JROOT"/j[0-9]*
+    elif [ -n "$SCOPE_JUDGE" ]; then set -- "$JROOT/j$SCOPE_JUDGE" "$JROOT/j$SCOPE_JUDGE"[a-z]
     else set --; fi
     for d in "$@"; do
         jlive=0; jage="$JUDGE_AGE"
@@ -284,7 +290,7 @@ if [ -d "$CLAUDE_ROOT" ]; then
         if [ -f "$d/.verdict-written" ] && [ ! -L "$d/.verdict-written" ]; then jlive=0; jage=0; fi
         consider 2 judge "${d##*/}" "$d" "$jage" "$jlive"
     done
-fi
+done
 [ "$APPLY" = 1 ] && census
 fix_total=0; fix_reaped=0; fix_failed=0
 set -f

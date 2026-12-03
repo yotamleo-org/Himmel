@@ -18,6 +18,7 @@ refuse() {
 }
 
 input=""
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-agy-salus-egress.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 IFS= read -r -d '' input || true # swallow-ok: read -d '' returns 1 at end of input after reading all of it; an empty payload fails the jq read below
 
 # shellcheck disable=SC2016
@@ -36,10 +37,13 @@ WS=()
 eval "$meta"
 
 if [ "$TOOL" = "Bash" ]; then
-    case "$CMD" in
+    FLAT="${CMD//$'\t'/ }"
+    while [[ $FLAT == *"  "* ]]; do FLAT="${FLAT//  / }"; done
+    case "$FLAT" in
         *"git push"*|*"git remote add"*|*"git remote set-url"*|*"curl "*|*"curl.exe"*|*"wget "*|*"Invoke-WebRequest"*|*"Invoke-RestMethod"*|*"scp "*|*"rclone "*) CLASS="network/push command" ;;
-        *) exit 0 ;;
+        *) [[ $FLAT == *"gh pr create"* ]] || exit 0 ;;
     esac
+    CLASS="network/push command"
 else
     CLASS="${TOOL:-unnamed tool}"
 fi

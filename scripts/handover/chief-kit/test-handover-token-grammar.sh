@@ -95,6 +95,15 @@ for letter in "" ABC; do
     [ -n "$tok" ] && allowed "gen-briefs (letter ${letter:-derived})" "$tok" || fail "gen-briefs minted no nonce (letter ${letter:-derived})"
 done
 
+mkdir -p "$WORK/stub-gh" "$WORK/gh-live"
+cat > "$WORK/stub-gh/gh" <<'GHEOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "pr view" ] && [ -f "$GH_STUB_DIR/$3" ] && { cat "$GH_STUB_DIR/$3"; exit 0; }
+exit 1
+GHEOF
+chmod +x "$WORK/stub-gh/gh"
+export GEN_JUDGE_BRIEF_GH="$WORK/stub-gh/gh" GH_STUB_DIR="$WORK/gh-live"
+printf '%s\n' 0123456789abcdef0123456789abcdef01234567 > "$GH_STUB_DIR/2599"
 n=0
 for qid_letter in j2599a: ACME-4999: J12_tune: jX3206m: J12A: legN9b: j2599a:ABC; do
     n=$((n + 1)); qid="${qid_letter%%:*}"; letter="${qid_letter#*:}"

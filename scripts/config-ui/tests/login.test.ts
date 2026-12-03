@@ -367,11 +367,12 @@ test("a credentials directory never serves the login either", () => {
 
 const PUBLIC = join(import.meta.dir, "../public");
 const settle = () => new Promise((r) => setTimeout(r, 120));
+const until = async (seen: () => boolean, ms = 5000) => { for (const end = Date.now() + ms; !seen() && Date.now() < end;) await new Promise((r) => setTimeout(r, 10)); };
 const NAME = "JIRA_API_TOKEN";
 
 type Spy = { urls: string[]; bodies: { url: string; body: string }[]; store: string[]; logs: string[]; cookies: string[]; replaced: string[]; history: string[]; went: string[]; tabStorage: Map<string, string> };
 
-function browser(base: string) {
+function browser(base: string, lagMode = 0) {
   let jar = "";
   const spy: Spy = { urls: [], bodies: [], store: [], logs: [], cookies: [], replaced: [], history: [], went: [], tabStorage: new Map() };
   const real = globalThis.fetch;
@@ -382,6 +383,7 @@ function browser(base: string) {
     if (init.body !== undefined) spy.bodies.push({ url: path, body: String(init.body) });
     if (!answered.has(path)) return new Promise<Response>(() => {});
     const r = await real(base + url, { ...init, headers: { ...init.headers, origin: base, ...(jar ? { cookie: jar } : {}) } });
+    if (path === "/api/mode" && lagMode) await new Promise((res) => setTimeout(res, lagMode));
     const set = r.headers.get("set-cookie");
     if (set) jar = /Max-Age=0/.test(set) ? "" : set.split(";")[0];
     return r;
@@ -598,16 +600,16 @@ test("a tab loaded with no token and no session (a reload, a bookmark, after Log
 
 test("Log in opens in a new tab, so the working tab keeps its token and its next save succeeds on the cookie and flips the header", async () => {
   const s = boot({ noIdle: true });
-  const b = browser(s.base);
+  const b = browser(s.base, 400);
   await onPage(b, `#t=${TOKEN}&page=config`, async (p) => {
     p.fire("submit", saveEvent("first-try").target);
-    await settle();
+    await until(() => p.main().includes('target="_blank"') && p.top().includes("not logged in"));
     expect(p.main()).toMatch(/<a class="btn primary"[^>]*target="_blank"[^>]*rel="noopener"[^>]*>Log in<\/a>/);
     expect(p.top()).toMatch(/<a class="btn"[^>]*target="_blank"[^>]*rel="noopener"[^>]*>Log in<\/a>/);
     expect(p.top()).toContain("not logged in");
     await logIn(b, "", USER, s.password);
     p.fire("submit", saveEvent("second-try").target);
-    await settle();
+    await until(() => p.main().includes("saved") && !p.top().includes("not logged in"));
     expect(p.main()).toContain("saved");
     expect(p.top()).toContain("logged in");
     expect(p.top()).not.toContain("not logged in");

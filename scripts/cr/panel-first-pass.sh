@@ -93,7 +93,10 @@
 #       resolves to another commit than the record's, or the record (or cr-step0-head) is not a
 #       plain well-formed record and no typed --head of the live HEAD was given, each before a
 #       preflight or a round; (b)
-#       pin MISMATCH reported by critic-panel.sh, on the FIRST attempt or
+#       pin MISMATCH reported by critic-panel.sh (the checkout moved, or the
+#       captured base is not on the base branch's history; --pr: not its merge
+#       base with the ref. A base that only advanced is no mismatch), on the
+#       FIRST attempt or
 #       independently on the rtk retry; (c) the diff base cannot be fetched or
 #       resolved; (d) (--pr only) critic-panel.sh does not refuse a --pin-ref ref name git cannot hold
 #       (the probe runs the panel once; no member runs), the PR's base branch name is outside the
@@ -537,9 +540,10 @@ GUEOF
     panel_avail_lines=$(cat "$panel_tmp"); rm -f "$panel_tmp"
     if [ "$panel_rc" -eq 7 ]; then
         cat >&2 <<'PINABORT'
-/pr-check ABORT - critic-panel.sh exit 7: the checkout or the diff base moved since
-step 1, so the review inputs no longer match the branch/SHA/base the ledger would
-stamp. Nothing was reviewed and nothing was recorded.
+/pr-check ABORT - critic-panel.sh exit 7: the checkout moved since step 1, or the
+captured diff base is not on the base branch's history (--pr: is not its merge base
+with the PR ref), so the review inputs no longer match the branch/SHA/base the
+ledger would stamp. Nothing was reviewed and nothing was recorded.
 Re-run /pr-check from step 1.
 PINABORT
         give_back 7
@@ -558,9 +562,10 @@ PINABORT
                 panel_avail_lines=$(cat "$retry_tmp"); rm -f "$retry_tmp"
                 if [ "$panel_rc" -eq 7 ]; then
                     cat >&2 <<'PINABORTRETRY'
-/pr-check ABORT - critic-panel.sh exit 7 on the rtk retry: the checkout or the
-diff base moved mid-run, so the review inputs no longer match the branch/SHA/base
-the ledger would stamp. Nothing was reviewed. Re-run
+/pr-check ABORT - critic-panel.sh exit 7 on the rtk retry: the checkout moved
+mid-run, or the captured diff base is not on the base branch's history (--pr: is
+not its merge base with the PR ref), so the review inputs no longer match the
+branch/SHA/base the ledger would stamp. Nothing was reviewed. Re-run
 /pr-check from step 1.
 PINABORTRETRY
                     give_back 7
@@ -576,6 +581,8 @@ PINABORTRETRY
                     ;;
                 esac
                 echo "critic panel REFUSED to certify this run (exit 6: the citation-guard digest could not be computed - fix sha256sum/shasum) - claude-only review; the CR marker stays held at this SHA until the panel is re-run on a new HEAD" >&2
+            elif [ "$panel_rc" -eq 9 ]; then
+                echo "critic panel found no cross-family critic (exit 9: review-family mode, reason in the panel lines above) - claude-only review; the CR marker and the merge gate hold this head until a cross-family critic passes" >&2
             elif [ "$panel_rc" -eq 2 ]; then
                 case "$panel_avail_lines" in
                 *"mktemp failed"*)
@@ -591,6 +598,33 @@ PINABORTRETRY
             if [ -z "$PR" ]; then
                 gu_rc=8
                 [ "$panel_rc" -ne 1 ] || { give_back_unanswered; gu_rc=$?; }
+                if [ "$panel_rc" -eq 9 ]; then
+                    pf_dispatched=0 pf_answered=0
+                    while IFS= read -r pf_l; do
+                        case "$pf_l" in "panel-availability: "*) ;; *) continue ;; esac
+                        pf_rest="${pf_l#panel-availability: }"; pf_rest="${pf_rest#* }"
+                        case "$pf_rest" in
+                            ok*|fallback\(*) pf_answered=1; pf_dispatched=1; continue ;;
+                        esac
+                        case "$pf_l" in *"reason="*) ;; *) continue ;; esac
+                        pf_r="${pf_l#*reason=}"; pf_r="${pf_r%%[!A-Za-z0-9._-]*}"
+                        case "$pf_r" in
+                            not-accepted) pf_answered=1; pf_dispatched=1 ;;
+                            same-family-skipped|standby-skipped|tier-excluded|keep-one-skipped) ;;
+                            *) pf_dispatched=1 ;;
+                        esac
+                    done <<PFEOF
+$panel_avail_lines
+PFEOF
+                    if [ "$pf_dispatched" -eq 0 ]; then
+                        if gb_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --branch "$BRANCH" --head "$HEAD_SHA")"; then
+                            echo "panel-first-pass: no cross-family critic was dispatched at $HEAD_SHA - the round was given back (round, reviewed head: $gb_out)" >&2
+                            gu_rc=0
+                        fi
+                    elif [ "$pf_answered" -eq 0 ]; then
+                        give_back_unanswered; gu_rc=$?
+                    fi
+                fi
                 if [ "$gu_rc" -ne 0 ] && [ "$gu_rc" -ne 9 ] \
                     && ! bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" settle --branch "$BRANCH" --head "$HEAD_SHA"; then
                     echo "panel-first-pass: review-round.sh settle failed (reason above); a start at another head may wait two hours for this round" >&2

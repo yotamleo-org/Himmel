@@ -6,9 +6,11 @@
 # comment. It never writes Jira, a record or the outcome log; the sweep
 # (status-sweep.sh) is the fixer.
 #
-# Usage: status-drift.sh [--repo <owner/repo>] [--docs-dir <dir>] [--snapshot <dir>]
+# Usage: status-drift.sh [--repo <owner/repo>] [--docs-dir <dir>] [--snapshot <dir>] [--owed-bucket <dir>]
 #   --docs-dir is where worker docs are scanned for a second owner (default the
 #   handover root).
+#   --owed-bucket is the directory holding owed.jsonl, the chief doc's (default
+#   <handover root>/<USER_SLUG>/<repo name>); the DELIVERED class reads the ledger there.
 #   --snapshot is a status-sweep.sh --snapshot-out dir: the derive takes the PRs,
 #   their checks and threads from it instead of gh per key. A dir without prs.json
 #   and threads.tsv is ignored (live reads). Jira is still read fresh.
@@ -65,6 +67,27 @@
 #                     newer, the row is AWAITING `<owner> since=<ts> ruling=<id>` ending in ` | wait=<owner>`
 #                     (rm or operator) instead. A ruling older than 14 days (the merged-PR list's window)
 #                     re-files the INTAKE. An unreadable ruling store is a HEALTH row and sdrift=unknown
+#   DELIVERED         a ticket whose last PR delivered it and that nothing open names: reason `completes` (the newest merge
+#                     row says the PR completes it) or `owed-closed` (it left only owed steps, all closed in the ledger);
+#                     no open PR, owed row (the wrap pair of the shipping worker aside), hold, live owner or FAIL proof
+#                     since the merge. A wake, never a close: the fix names the close after a PASS or CLOSE proof, or the
+#                     proof to run first. It supersedes MERGE-MISMATCH for its key and sits beside UNOWNED and
+#                     CLOSE-OR-DISPATCH. Env: DELIVERED_MAX (10 keys that need a remote read per pass) and
+#                     TICKET_STATUS_DRIFT_DELIVERED_BUDGET (20 s, cut to what the pass has left). Its HEALTH rows start
+#                     `delivered:`, which drift-summary.mjs reads as a partial list. The gates run in cost order and the
+#                     first that fails ends the key: 1 mirror, one batched awk over every candidate file (not Done, not an
+#                     Epic, not standing or held, updated at or after the merge; a key whose file, status, update time or
+#                     comments heading cannot be read is counted into one HEALTH row; no mirror directory means the class
+#                     waits for a pass with one); 2 no hold row; 3 no open PR here and no live record; 4 no open owed row
+#                     names it (key or whole word) but the wrap pair of the worker that shipped the PR; 5 (owed-closed)
+#                     every owed or unread spool row of that PR is a closed ledger row; 6 proof comments since the merge
+#                     (a FAIL on any proof row, or a newest KEEP no later PASS clears, blocks; else the newest PASS or
+#                     CLOSE is named, or `none` with any earlier FAIL or KEEP); 7 no live worker doc; 8 no open PR
+#                     cited from another repo, read under a budget and the DELIVERED_MAX cap (a read that fails leaves the
+#                     key unchecked: no row, one HEALTH row). Gates 1-5 are one jq pass each over every candidate. The
+#                     ledger is --owed-bucket, else <handover root>/<USER_SLUG>/<repo name>; a missing or unreadable
+#                     ledger, or an unreadable spool, is a HEALTH row, never an empty one; a spool file that does not exist
+#                     is an empty spool (owed-closed tickets then wait for their spool row)
 #   HEALTH            an input is unreadable or saturated, the log is unwritable
 #                     or carries a disabled row, or a status is unknown
 # The last line is `sdrift=<n>:<sig8>` (n rows that are not wait rows, sig8 over every sorted row), or
@@ -114,6 +137,9 @@ fi
 # shellcheck source=../../lib/env-value.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/env-value.sh"
+# shellcheck source=../../lib/prim.sh
+# shellcheck disable=SC1091
+. "$HERE/../../lib/prim.sh"
 # shellcheck source=../../lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/handover-path.sh"
@@ -122,14 +148,15 @@ fi
 . "$HERE/../../lib/load-dotenv.sh"
 load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, as before
 
-usage() { echo "usage: status-drift.sh [--repo <owner/repo>] [--docs-dir <dir>] [--snapshot <dir>]" >&2; exit 2; }
-REPO="" DOCS="" SNAP=""
+usage() { echo "usage: status-drift.sh [--repo <owner/repo>] [--docs-dir <dir>] [--snapshot <dir>] [--owed-bucket <dir>]" >&2; exit 2; }
+REPO="" DOCS="" SNAP="" OBUCKET=""
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || usage
     case "$1" in
         --repo) REPO="$2" ;;
         --docs-dir) DOCS="$2" ;;
         --snapshot) SNAP="$2" ;;
+        --owed-bucket) OBUCKET="$2" ;;
         *) usage ;;
     esac
     shift 2
@@ -145,7 +172,7 @@ BUDGET="${TICKET_STATUS_DRIFT_BUDGET:-90}"
 case "$BUDGET" in ''|*[!0-9]*) BUDGET=90 ;; esac
 if [ -z "${TICKET_STATUS_DRIFT_IN_BUDGET:-}" ] && [ -n "$_TIMEOUT_BIN" ]; then
     rc=0
-    TICKET_STATUS_DRIFT_IN_BUDGET=1 "$_TIMEOUT_BIN" -k 2 "$BUDGET" bash "${BASH_SOURCE[0]}" --repo "$REPO" ${DOCS:+--docs-dir "$DOCS"} ${SNAP:+--snapshot "$SNAP"} || rc=$?
+    TICKET_STATUS_DRIFT_IN_BUDGET=1 "$_TIMEOUT_BIN" -k 2 "$BUDGET" bash "${BASH_SOURCE[0]}" --repo "$REPO" ${DOCS:+--docs-dir "$DOCS"} ${SNAP:+--snapshot "$SNAP"} ${OBUCKET:+--owed-bucket "$OBUCKET"} || rc=$?
     case "$rc" in
         124|137)
             echo "HEALTH - drift: the pass was cut off after ${BUDGET}s | writer=- | fix=bash scripts/handover/chief-kit/status-drift.sh"
@@ -204,7 +231,7 @@ if [ -f "$LOG" ]; then
         | [.[0].key, ("#" + ([.[] | select(.contract == "no") | .pr // empty | tostring] | reduce .[] as $p ([]; if index([$p]) then . else . + [$p] end) | join(", #")))] | @tsv' <<<"$mergeout" 2>/dev/null) # swallow-ok: as above
     lastmerge=$(jq -Rrs '[split("\n")[] | fromjson? | select(type == "object" and .event == "merge" and .key != null and has("contract") and .contract != "")]
         | group_by(.key)[] | last | select((.ts | type) == "string" and .ts != "" and .pr != null and (.pr | tostring) != "")
-        | [.key, .ts, (.pr | tostring)] | @tsv' <<<"$mergeout" 2>/dev/null) # swallow-ok: an unreadable log leaves no merge row, so no key reaches CLOSE-OR-DISPATCH
+        | [.key, .ts, (.pr | tostring), .contract, ((.remainder // "-") | tostring)] | @tsv' <<<"$mergeout" 2>/dev/null) # swallow-ok: an unreadable log leaves no merge row, so no key reaches CLOSE-OR-DISPATCH or DELIVERED
     if [ -n "$OWN_ROWS" ]; then
         ts_owner_rows <<<"$mergeout" > "$OWN_ROWS"
         export TS_OWNER_ROWS="$OWN_ROWS"
@@ -388,7 +415,7 @@ cod_raise() {
     [ "$st" = "In Progress" ] || return 1
     lm=$(awk -F'\t' -v k="$key" '$1 == k { print; exit }' <<<"$lastmerge")
     if [ -n "$lm" ]; then
-        IFS=$'\t' read -r _ mts pr <<<"$lm"
+        IFS=$'\t' read -r _ mts pr _ <<<"$lm"
         newest=$(_ts_epoch_of_iso "$mts") || return 1
     fi
     while IFS= read -r d; do
@@ -541,6 +568,216 @@ while IFS= read -r key; do
         fi
     fi
 done <<<"$keys"
+
+DELIVERED_MAX="${DELIVERED_MAX:-10}"
+case "$DELIVERED_MAX" in ''|*[!0-9]*) DELIVERED_MAX=10 ;; esac
+DV_BUDGET="${TICKET_STATUS_DRIFT_DELIVERED_BUDGET:-20}"
+case "$DV_BUDGET" in ''|*[!0-9]*) DV_BUDGET=20 ;; esac
+DELIVERED_MAX=$((10#$DELIVERED_MAX)) DV_BUDGET=$((10#$DV_BUDGET))
+dv_completes="" DV_TMP="" dv_unk="" dv_nunk=0
+dv_health() { add HEALTH - "delivered: $1" - "$2"; }
+dv_default_bucket() {
+    local hr common
+    [ -n "${USER_SLUG:-}" ] || return 1
+    hr=$(handover_root 2>/dev/null) && [ -n "$hr" ] || return 1 # swallow-ok: no handover root is the unbuildable bucket the caller reports
+    common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no repo name is the unbuildable bucket the caller reports
+    printf '%s/%s/%s\n' "$hr" "$USER_SLUG" "$(basename "$(dirname "$common")")"
+}
+dv_proof() {
+    printf '%s\n' "$dcom" | awk '/^### / { n = split($0, a, " — "); t = (n > 1 ? a[n] : ""); next }
+        t != "" && (/^PROOF o[0-9]+ (PASS|FAIL) [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]( |$)/ || /^PROOF VERDICT (KEEP|CLOSE)( |$)/) { print t "\t" $0 }' \
+        | jq -Rrs --argjson m "$2" "$VD_EP"'def clean: gsub("[|\r]"; "") | gsub("\t"; " ") | sub(" +$"; "") | .[0:120];
+        [split("\n")[] | select(length > 0) | split("\t") | select(length >= 2) | {t: (.[0] | try ep catch null), l: (.[1:] | join(" "))} | select(.t != null)] as $e0
+        | [range(0; $e0 | length) as $i | $e0[$i] + {i: $i}
+            | . + (if (.l | test("^PROOF VERDICT ")) then {kind: "v", v: (.l | capture("^PROOF VERDICT (?<v>KEEP|CLOSE)").v)}
+                   else {kind: "r", o: (.l | capture("^PROOF o(?<o>[0-9]+) ").o), r: (.l | capture("^PROOF o[0-9]+ (?<r>PASS|FAIL)").r)} end)] as $ev
+        | ($ev | map(select(.t >= $m))) as $after
+        | ($ev | map(select(.t < $m))) as $before
+        | ([$after[] | select(.kind == "r")] | group_by(.o) | map(last) | any(.r == "FAIL")) as $failblock
+        | ([$after[] | select(.kind == "v")] | last) as $lv
+        | ($lv != null and $lv.v == "KEEP" and ([$after[] | select(.kind == "r" and .r == "PASS" and .i > $lv.i)] | length == 0)) as $keepblock
+        | if $failblock or $keepblock then "BLOCK"
+          else ([$after[] | select((.kind == "r" and .r == "PASS") or (.kind == "v" and .v == "CLOSE"))] | last) as $name
+            | ([$before[] | select((.kind == "r" and .r == "FAIL") or (.kind == "v" and .v == "KEEP"))] | last) as $earlier
+            | "OK\t" + (if $name == null then "none" else ($name.l | clean) end) + "\t" + (if $earlier == null then "" else ($earlier.l | clean) end)
+          end' 2>/dev/null
+}
+dv_run() {
+    [ -d "$MIRROR_DIR" ] || return 0
+    local k reason ts pr m bucket spool spbad=0 nbad n urls u row t left tk checked open dcom d nown proof earlier detail fix pk rk
+    local -a files=()
+    DV_TMP=$(tmpdir 2>/dev/null) || { dv_health "no scratch directory; the class did not run" "check TMPDIR"; return 0; } # swallow-ok: a failed tmpdir is the HEALTH row beside it
+    trap 'rm -f "${OWN_ROWS:-}"; rm -rf "${DV_TMP:-}"' EXIT
+    printf '%s\n' "$dv_cands" > "$DV_TMP/cands.tsv"
+    while IFS=$'\t' read -r k _; do
+        [ ! -r "$MIRROR_DIR/$k.md" ] || files+=("$MIRROR_DIR/$k.md")
+    done <<<"$dv_cands"
+    : > "$DV_TMP/mir.tsv"
+    if [ "${#files[@]}" -gt 0 ]; then
+        # swallow-ok: an awk that fails leaves the table short, and every key without a row is counted in the mirror HEALTH row below
+        awk 'function flush() { if (f != "") printf "%s\t%s\t%s\t%s\t%s\t%d\n", f, sc, ty, lb, up, cm }
+            function val(s) { sub(/^[^:]*: */, "", s); gsub(/^"|"$/, "", s); return s }
+            FNR == 1 { flush(); f = FILENAME; sub(/^.*\//, "", f); sub(/\.md$/, "", f); n = 0; sc = ty = lb = up = ""; cm = 0 }
+            /^---$/ { if (n < 2) n++; next }
+            n == 1 && /^statusCategory: / { sc = val($0) }
+            n == 1 && /^type: / { ty = val($0) }
+            n == 1 && /^labels: / { lb = $0 }
+            n == 1 && /^updated: / { up = val($0) }
+            n == 2 && /^## Comments/ { cm = 1 }
+            END { flush() }' "${files[@]}" > "$DV_TMP/mir.tsv" 2>/dev/null || true
+    fi
+    printf '%s\n' "${mergeout:-}" > "$DV_TMP/log.jsonl"
+    pk=$(printf '%s' "$pr_keys" | cut -f1 | tr '\n' ' ')
+    rk=$(printf '%s' "$rec_live" | tr '\n' ' ')
+    jq -nr --rawfile cands "$DV_TMP/cands.tsv" --rawfile mir "$DV_TMP/mir.tsv" --rawfile log "$DV_TMP/log.jsonl" --arg prk "$pk" --arg rck "$rk" "$VD_EP"'
+        def tsv: split("\n") | map(select(length > 0) | split("\t"));
+        def tryep: try ep catch null;
+        def has_in($l; $k): any($l[]; . == $k);
+        ($cands | tsv) as $c
+        | ($mir | tsv | reduce .[] as $r ({}; .[$r[0]] = {cat: $r[1], type: $r[2], labels: $r[3], upd: $r[4], com: $r[5]})) as $m
+        | ([$log | split("\n")[] | fromjson? | select(type == "object" and (.event == "hold" or .event == "hold-release") and .result == "moved")]
+            | reduce .[] as $r ({}; .[$r.key] = ($r.event == "hold"))) as $held
+        | ([$prk | split(" ")[] | select(length > 0)]) as $pk
+        | ([$rck | split(" ")[] | select(length > 0)]) as $rk
+        | reduce $c[] as $r ({s: [], bad: 0};
+            $r[0] as $k | ($r[1] | tryep) as $mt | $m[$k] as $f
+            | if $f == null or $mt == null or $f.cat == "" then .bad += 1
+              elif $f.cat == "Done" or $f.type == "Epic" or ($f.labels | test("\"(standing|held)\"")) then .
+              elif $f.com != "1" then .bad += 1
+              elif ($f.upd | tryep) == null then .bad += 1
+              elif ($f.upd | ep) < $mt then .
+              elif $held[$k] == true then .
+              elif has_in($pk; $k) or has_in($rk; $k) then .
+              else .s += [[$k, (if $r[3] == "yes" then "completes" else "owed-closed" end), $r[1], $r[2], ($mt | tostring)]] end)
+        | (.s[] | @tsv), "#bad\t\(.bad)"' > "$DV_TMP/s1.tsv" 2>/dev/null || { dv_health "the candidates could not be checked; the class did not run" "rerun this check"; return 0; }
+    nbad=$(sed -n 's/^#bad.//p' "$DV_TMP/s1.tsv")
+    case "$nbad" in ''|*[!0-9]*) nbad=0 ;; esac
+    [ "$nbad" -eq 0 ] || dv_health "$nbad candidates have no readable mirror file, status, update time or comments section; not checked" "run jira mirror, then rerun this check"
+    sed '/^#bad/d' "$DV_TMP/s1.tsv" > "$DV_TMP/surv.tsv"
+    [ -s "$DV_TMP/surv.tsv" ] || return 0
+    bucket=$OBUCKET
+    if [ -z "$bucket" ]; then
+        bucket=$(dv_default_bucket) || { dv_health "no owed bucket: USER_SLUG or the handover root does not resolve; the class did not run" "pass --owed-bucket <the chief doc's directory>"; return 0; }
+    fi
+    [ -f "$bucket/owed.jsonl" ] || { dv_health "the owed ledger $bucket/owed.jsonl is missing; the class did not run" "pass --owed-bucket <the chief doc's directory>"; return 0; }
+    # swallow-ok: a list that fails is the unreadable ledger the next line reports, never an empty one
+    bounded 30 bash "$HERE/owe.sh" list --bucket "$bucket" --all --json > "$DV_TMP/ledger.json" 2>/dev/null || { dv_health "the owed ledger $bucket/owed.jsonl is unreadable; the class did not run" "check $bucket/owed.jsonl"; return 0; }
+    spool="$STATE/owe-spool.jsonl"
+    if [ -e "$spool" ]; then
+        # swallow-ok: a jq that fails finds no unreadable line; the copy and the read below are the checks that matter
+        if ! cp "$spool" "$DV_TMP/spool.jsonl" 2>/dev/null || [ -n "$(jq -R 'select(length > 0 and ((try fromjson catch null) | type) != "object")' "$DV_TMP/spool.jsonl" 2>/dev/null | head -n 1)" ]; then
+            spbad=1
+            if grep -q $'\towed-closed\t' "$DV_TMP/surv.tsv"; then dv_health "the owed spool $spool is unreadable or has an unreadable line; owed-closed tickets were not checked" "check $spool"; fi
+        fi
+    fi
+    [ -f "$DV_TMP/spool.jsonl" ] || : > "$DV_TMP/spool.jsonl"
+    # swallow-ok: a jq that fails lists no wrap step, so every owed row names the key and blocks it
+    jq -nr --slurpfile led "$DV_TMP/ledger.json" --rawfile surv "$DV_TMP/surv.tsv" '
+        ($surv | split("\n") | map(select(length > 0) | split("\t"))) as $s
+        | $s[] | . as $r | $r[0] as $k | $r[3] as $pr
+        | $led[0][] | select(.closed == false and .kind == "step" and .key == $k and .actor == "chief"
+            and ((.source_doc // "") | type == "string" and length > 0)
+            and ((.text // "") | contains($k + " next step: launch the next slice, or close " + $k + " by hand when nothing remains")))
+        | [$k, .id, (.identity // ""), .source_doc, $pr] | @tsv' > "$DV_TMP/wrap.tsv" 2>/dev/null
+    : > "$DV_TMP/wrapok.tsv"
+    if [ -s "$DV_TMP/wrap.tsv" ]; then
+        # swallow-ok: a failed check exempts no wrap step, so its row blocks the key
+        python3 -I -c 'import hashlib, os, re, sys
+for line in sys.stdin:
+    k, rid, ident, doc, pr = line.rstrip("\n").split("\t")
+    stem = os.path.basename(doc)
+    if stem.endswith(".md"):
+        stem = stem[:-3]
+    if hashlib.sha256(("worker-event-next-step " + stem).encode()).hexdigest() != ident:
+        continue
+    try:
+        text = open(doc, encoding="utf-8", errors="replace").read()
+    except OSError:
+        continue
+    if re.search(r"^- (?:.*[^A-Za-z0-9])?READY #?" + re.escape(pr) + " ", text, re.M):
+        print(k + "\t" + rid)' < "$DV_TMP/wrap.tsv" > "$DV_TMP/wrapok.tsv" 2>/dev/null || : > "$DV_TMP/wrapok.tsv"
+    fi
+    jq -nr --slurpfile led "$DV_TMP/ledger.json" --rawfile surv "$DV_TMP/surv.tsv" --rawfile sp "$DV_TMP/spool.jsonl" --rawfile wok "$DV_TMP/wrapok.tsv" --argjson spbad "$spbad" '
+        def tsv: split("\n") | map(select(length > 0) | split("\t"));
+        ($surv | tsv) as $s | ($wok | tsv) as $w | $led[0] as $L
+        | ([$L[] | select(.closed == true and (.identity // "") != "") | .identity]) as $closed
+        | ([$sp | split("\n")[] | fromjson? | select(type == "object" and (.kind == "owed" or .kind == "unread"))]) as $spool
+        | $s[] | . as $r | $r[0] as $k | $r[3] as $pr
+        | ("(^|[^A-Za-z0-9_-])" + $k + "([^A-Za-z0-9_-]|$)") as $re
+        | ([$w[] | select(.[0] == $k) | .[1]]) as $v
+        | ([$L[] | select(.closed == false and ((.key // "") == $k or ((.key // "") | test($re)) or ((.text // "") | test($re))))
+            | select(((.id as $i | any($v[]; . == $i)) or (.kind == "ruling" and .action == "notify" and .event == "step-due" and (.source_id as $x | any($v[]; . == $x)))) | not)] | length == 0) as $g4
+        | ([$spool[] | select(.key == $k and (.pr | tostring) == $pr)]) as $sr
+        | (($r[1] == "completes") or ($spbad == 0 and ($sr | length) > 0 and all($sr[]; .identity as $i | any($closed[]; . == $i)))) as $g5
+        | select($g4 and $g5)
+        | @tsv' > "$DV_TMP/surv2.tsv" 2>/dev/null || { dv_health "the owed ledger could not be matched; the class did not run" "rerun this check"; return 0; }
+    sort -t $'\t' -k5,5n -k1,1 "$DV_TMP/surv2.tsv" > "$DV_TMP/surv3.tsv"
+    dv_end=-1 dv_rn=0
+    while IFS=$'\t' read -r k reason ts pr m; do
+        [ -n "$k" ] || continue
+        dcom=$(sed -n '/^## Comments/,$p' "$MIRROR_DIR/$k.md" 2>/dev/null) # swallow-ok: an empty read is the file that vanished since gate 1, and the next line leaves the key unnamed
+        [ -n "$dcom" ] || continue
+        proof=$(dv_proof "$k" "$m")
+        case "$proof" in OK*) ;; *) continue ;; esac
+        earlier=${proof##*$'\t'}
+        proof=${proof#OK$'\t'}
+        proof=${proof%%$'\t'*}
+        nown=0
+        while IFS= read -r d; do
+            [ -n "$d" ] || continue
+            if is_owner_state "$(ts_worker_state "$d")"; then nown=1; fi
+        done <<<"$(printf '%s\n' "$docs_all" | awk -v p="$k-N" '{ n = split($0, a, "/"); if (index(a[n], p) == 1) print }')"
+        [ "$nown" = 0 ] || continue
+        urls=$(printf '%s\n' "$dcom" | grep -oE 'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+' | sort -u | awk -F/ -v me="$(printf '%s' "${REPO#*/}" | tr '[:upper:]' '[:lower:]')" 'tolower($5) != me')
+        if [ -n "$urls" ]; then
+            if [ "$dv_rn" -ge "$DELIVERED_MAX" ]; then
+                dv_unk="$dv_unk$k"$'\n' dv_nunk=$((dv_nunk + 1))
+                continue
+            fi
+            dv_rn=$((dv_rn + 1))
+            if [ "$dv_end" -lt 0 ]; then
+                left=$((10#$BUDGET - SECONDS - 40))
+                [ "$left" -le "$DV_BUDGET" ] || left=$DV_BUDGET
+                [ "$left" -ge 0 ] || left=0
+                dv_end=$((SECONDS + left))
+            fi
+            checked=1 open=0
+            while IFS= read -r u; do
+                [ -n "$u" ] || continue
+                left=$((dv_end - SECONDS))
+                if [ "$left" -lt 3 ]; then checked=0; break; fi
+                t=$left
+                [ "$t" -le 20 ] || t=20
+                # swallow-ok: a read that fails or times out leaves the key unchecked: no row, and the overflow HEALTH row names it
+                row=$(GH_READ_NO_MAIN_FALLBACK=1 bounded "$t" "$GH_READ_BIN" pr view "$u" --json state,title --jq '.state + "\t" + .title' 2>/dev/null) || { checked=0; break; }
+                [ "${row%%$'\t'*}" = OPEN ] || continue
+                tk=$(ticket_key_from_title "${row#*$'\t'}") || continue
+                if [ "$tk" = "$k" ]; then open=1; break; fi
+            done <<<"$urls"
+            if [ "$checked" = 0 ]; then
+                dv_unk="$dv_unk$k"$'\n' dv_nunk=$((dv_nunk + 1))
+                continue
+            fi
+            [ "$open" = 0 ] || continue
+        fi
+        detail="$reason PR #$pr merged $ts; proof: $proof"
+        if [ "$proof" = none ] && [ -n "$earlier" ]; then detail="$detail, earlier: $earlier"; fi
+        if [ "$proof" = none ]; then
+            fix="rule 26a: run $k's Proof first (owe.sh add --kind proof --key $k, closed with --proof-result), or record why none is owed, then close $k (jira transition $k Done); or keep it open with an owed row or a hold"
+        else
+            fix="the chief closes $k (jira transition $k Done); or keeps it open with an owed row (owe.sh add --kind step --key $k) or a hold (ticket-hold.sh $k)"
+        fi
+        add DELIVERED "$k" "$detail" jira "$fix"
+        [ "$reason" != completes ] || dv_completes="$dv_completes $k"
+    done < "$DV_TMP/surv3.tsv"
+    if [ "$dv_nunk" -gt 0 ]; then
+        dv_health "$dv_nunk candidates not checked (cap $DELIVERED_MAX or budget), first keys: $(printf '%s' "$dv_unk" | sort -u | head -n 10 | tr '\n' ' ' | sed 's/ $//')" "rerun this check, or read the listed tickets' cited PRs by hand"
+    fi
+}
+dv_cands=""
+# swallow-ok: an unreadable merge row table leaves no candidate
+[ -z "$lastmerge" ] || dv_cands=$(awk -F'\t' -v p="${JIRA_PROJECT_KEY:-HIMMEL}-" 'index($1, p) == 1 && $1 ~ /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/ && ($4 == "yes" || ($4 == "no" && $5 == "owed"))' <<<"$lastmerge" 2>/dev/null)
+[ -z "$dv_cands" ] || dv_run
 
 MNR_LIMIT="${TICKET_STATUS_DRIFT_MNR_LIMIT:-1000}"
 case "$MNR_LIMIT" in ''|*[!0-9]*) MNR_LIMIT=1000 ;; esac
@@ -721,6 +958,7 @@ if [ -n "$logtail" ]; then
     fi
     while IFS= read -r k; do
         [ -n "$k" ] || continue
+        case " $dv_completes " in *" $k "*) continue ;; esac
         if ts_read_jira "$k"; then
             [ "$TS_J_STATUS" = Done ] || add MERGE-MISMATCH "$k" "merge row has contract=yes but the ticket is $TS_J_STATUS" merge-on-green.sh "jira transition $k Done"
         else

@@ -34,6 +34,7 @@ case "$payload" in
     *) exit 0 ;;
 esac
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-cr-marker-on-pr-create.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 extract_command() {
     local input="$1"
     if command -v jq >/dev/null 2>&1; then

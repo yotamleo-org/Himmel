@@ -86,6 +86,9 @@ drain() {
     tail -c +$((cur + 1)) "$inbox" | while IFS= read -r line; do
         if [ "$wake" = 1 ]; then
             printf '%s\n' '{"event":"inbox-wake"}' || exit 1
+            case "$line" in
+                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$cur" "$line" > /dev/null || exit 1 ;;
+            esac
         else
             printf '%s\n' "$line" || exit 1
             case "$line" in

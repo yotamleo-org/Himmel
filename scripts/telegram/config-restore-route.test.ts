@@ -42,6 +42,14 @@ test("an eligible restore reaches the helper with the code on stdin, never in ar
   expect(replies[0]).toContain(`result=restored id=${BID}`);
 });
 
+test("the word yes after the code reaches the helper as --yes, never as part of the code; without it there is no --yes", async () => {
+  expect(parseConfigLine(`/config restore ${BID} 123 456 YES`)).toEqual({ verb: "restore", id: BID, code: "123456", yes: true });
+  const { deps, calls } = fake();
+  expect(makeConfigRestoreGate(deps)(dm(`/config restore ${BID} 123456 yes`))).toBe(true);
+  await settle();
+  expect(calls).toEqual([{ args: ["restore", BID, "--from", String(OP), "--chat", String(OP), "--yes"], stdin: "123456\n" }]);
+});
+
 test("/config backups runs list with no stdin", async () => {
   const { deps, calls } = fake();
   expect(makeConfigRestoreGate(deps)(dm("/config backups"))).toBe(true);

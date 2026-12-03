@@ -54,6 +54,8 @@ function validateReadinessSpec(errors, name, spec) {
 
 const TOOL_TRIM_PROTECTED = new Set(['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent', 'Task', 'REPL']);
 const BARE_TOOL_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+const RELAY_SHAPED_PROFILES = new Set(['t3-relay']);
+const RELAY_DENIABLE = new Set(['Agent', 'Task']);
 
 const VM_LAUNCH_RULE_RE = /^Bash\(bash scripts\/vm\/launch-guest\.sh:\*\)$/;
 function validateVmLaunchAllow(errors, rules) {
@@ -173,15 +175,15 @@ function checkNoDuplicates(errors, ids, message) {
 
 function validateToolTrim(errors, name, spec) {
   if (spec.denyTools === undefined && spec.disableWorkflows === undefined) return;
-  if (name !== 'bare' && name !== 'chief' && !WORKER_SESSION_PROFILES.has(name)) {
-    if (spec.denyTools !== undefined) errors.push(`profile "${name}" denyTools is restricted to worker-shaped profiles and chief`);
-    if (spec.disableWorkflows !== undefined) errors.push(`profile "${name}" disableWorkflows is restricted to worker-shaped profiles and chief`);
+  if (name !== 'bare' && name !== 'chief' && name !== 'signer' && !WORKER_SESSION_PROFILES.has(name)) {
+    if (spec.denyTools !== undefined && !RELAY_SHAPED_PROFILES.has(name)) errors.push(`profile "${name}" denyTools is restricted to worker-shaped profiles, relay-shaped profiles, chief and signer`);
+    if (spec.disableWorkflows !== undefined) errors.push(`profile "${name}" disableWorkflows is restricted to worker-shaped profiles, chief and signer`);
   }
   if (spec.denyTools !== undefined) {
     if (!Array.isArray(spec.denyTools) || !spec.denyTools.every((t) => typeof t === 'string' && BARE_TOOL_RE.test(t))) {
       errors.push(`profile "${name}" denyTools must be an array of bare tool names (a scoped rule leaves the definition in the payload)`);
     } else {
-      for (const t of spec.denyTools) if (TOOL_TRIM_PROTECTED.has(t)) errors.push(`profile "${name}" denyTools names ${t}, a tool a worker works through`);
+      for (const t of spec.denyTools) if (TOOL_TRIM_PROTECTED.has(t) && !(RELAY_SHAPED_PROFILES.has(name) && RELAY_DENIABLE.has(t))) errors.push(`profile "${name}" denyTools names ${t}, a tool a worker works through`);
     }
   }
   if (spec.disableWorkflows !== undefined && typeof spec.disableWorkflows !== 'boolean') errors.push(`profile "${name}" disableWorkflows must be a boolean`);
@@ -379,8 +381,11 @@ function validatePreviewBrowserTools(errors, tools) {
   }
 }
 
-export function validateRegistry(registry) {
+export function validateRegistry(registry, { requireT3RoleLimits = false } = {}) {
   const errors = [];
+  if (requireT3RoleLimits || registry?.t3RoleLimits !== undefined) {
+    validateT3RoleLimits(errors, registry?.t3RoleLimits);
+  }
   validateGateAllow(errors, registry?.gateAllow);
   validateVmLaunchAllow(errors, registry?.vmLaunchAllow);
   validateChiefAllow(errors, registry?.chiefAllow);
@@ -409,6 +414,21 @@ export function validateRegistry(registry) {
   return errors;
 }
 
+function validateT3RoleLimits(errors, limits) {
+  if (limits === null || typeof limits !== 'object' || Array.isArray(limits)) {
+    errors.push('t3RoleLimits must be an object');
+    return;
+  }
+  const roles = [
+    'chief', 'coordinator', 'design', 'claude_worker', 'claude_standard',
+    'codex_worker', 'antigravity_worker', 'grok_worker', 'default',
+  ];
+  for (const role of new Set([...roles, ...Object.keys(limits)])) {
+    if (!Number.isSafeInteger(limits[role]) || limits[role] <= 0) {
+      errors.push(`t3RoleLimits.${role} must be a positive integer`);
+    }
+  }
+}
 export function resolveProfile(registry, name, opts = {}) {
   name = String(name);
   if (String(name).includes(',')) return composeProfiles(registry, name, opts);
@@ -738,7 +758,7 @@ if (isMain(import.meta.url)) {
     }
     if (argv[0] === '--validate') {
       if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
-      const errs = validateRegistry(loadRegistry());
+      const errs = validateRegistry(loadRegistry(), { requireT3RoleLimits: true });
       if (errs.length) die(1, 'plugin-profiles: registry invalid:\n  - ' + errs.join('\n  - '));
       process.stdout.write('plugin-profiles: registry valid\n');
       process.exit(0);

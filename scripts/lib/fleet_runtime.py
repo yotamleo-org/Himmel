@@ -109,6 +109,71 @@ OWNER_FIELDS = {'host': str, 'boot': str, 'pid': int, 'start': str}
 
 _PAST_BOOTS = []
 
+BOOT_RECORD = 'station-boots.jsonl'
+BOOT_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+
+
+def station_boots():
+    found = set()
+    try:
+        with (Path.home() / '.himmel' / BOOT_RECORD).open(errors='replace') as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                    if BOOT_ID.fullmatch(row['boot']):
+                        found.add((row['host'], row['boot'].replace('-', '')))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except (OSError, ValueError):
+        pass
+    return found
+
+
+def seeded_boots(host):
+    found = {}
+    try:
+        deadline = time.monotonic() + 3
+        with (Path.home() / '.himmel/launch-refusals.jsonl').open(errors='replace') as stream:
+            while time.monotonic() < deadline:
+                line = stream.readline(1048576)
+                if not line:
+                    break
+                try:
+                    row = json.loads(line)
+                    for key in ('owner', 'session', 'committer'):
+                        who = row.get(key)
+                        if isinstance(who, dict) and who.get('host') == host and BOOT_ID.fullmatch(str(who.get('boot'))):
+                            found[who['boot']] = None
+                except (ValueError, AttributeError):
+                    continue
+    except (OSError, ValueError):
+        pass
+    return list(found)
+
+
+def note_boots():
+    try:
+        local = identity(os.getpid())
+        path = Path.home() / '.himmel' / BOOT_RECORD
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('ab+') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            stream.seek(0)
+            empty = not stream.read(1)
+            known = station_boots()
+            wanted = (seeded_boots(local['host']) if empty else []) + [local['boot']]
+            fresh = [boot for boot in dict.fromkeys(wanted) if (local['host'], boot.replace('-', '')) not in known]
+            if fresh:
+                text = ''.join(json.dumps({'host': local['host'], 'boot': boot}) + '\n' for boot in fresh)
+                if not empty:
+                    stream.seek(-1, os.SEEK_END)
+                    text = text if stream.read(1) == b'\n' else '\n' + text
+                stream.write(text.encode())
+                stream.flush()
+                os.fsync(stream.fileno())
+    except (OSError, ValueError, KeyError):
+        pass
+
 
 def past_boot_of_matched_host(boot):
     if not _PAST_BOOTS:
@@ -124,7 +189,8 @@ def past_boot_of_matched_host(boot):
         _PAST_BOOTS.append(found)
     try:
         plain = boot.replace('-', '')
-        return plain in _PAST_BOOTS[0] and plain != identity(os.getpid())['boot'].replace('-', '')
+        local = identity(os.getpid())
+        return plain != local['boot'].replace('-', '') and (plain in _PAST_BOOTS[0] or (local['host'], plain) in station_boots())
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -1031,6 +1097,7 @@ def run(args):
     if args.op in ('resolve', 'admit'):
         value = admit_read_only(manifest, args.doc, args.name, args.join_attempt) if args.op == 'admit' else snapshot(manifest)
         return dict(value, managed=True, manifest=str(manifest), slots=str(slots_root()))
+    note_boots()
     with lock(manifest), lock(anchor):
         value = snapshot(manifest)
         control = read(anchor)

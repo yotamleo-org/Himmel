@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "@astrojs/markdown-remark": "7.3.10",
-    "@astrojs/starlight": "0.43.1",
+    "@astrojs/starlight": "0.43.2",
     "astro": "7.4.13",
     "pele": "1.13.0"
   }

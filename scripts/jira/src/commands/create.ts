@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { InvalidArgumentError, type Command } from 'commander';
@@ -16,7 +16,8 @@ import { resolveSector, sectorField, sectorOf } from './sector.js';
 import { adfToPlainText, type ADFDocument } from '../adf-render.js';
 import { searchAllIssues } from './list.js';
 import { createIssueLink, requireBlockerVersion, targetFixVersion } from './link.js';
-import { appendAdmission, type AdmissionInput } from './admissions-ledger.js';
+import { appendAdmission, underTmp, type AdmissionInput } from './admissions-ledger.js';
+import { handoverRoot } from '../handover-root.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, frozenDate, INTAKE_GATES } from './intake-gate.js';
 import { assertVersionExists, earliestUnreleased, fetchVersions, resolveAffectsVersion } from './versions.js';
 import { ctxFor, refuseRequest, refuseTestJiraPost } from './release.js';
@@ -692,7 +693,10 @@ const TOPIC_STOP = new Set([
 const GENERIC_LABEL = /^(standalone|core|residual|remainder|operator-directed|chief-miss|backlog|proposed-.*|phase:.*|class-.*)$/;
 const TOPIC_JQL_TERMS = 8;
 const TOPIC_MIN_SHARED = 5;
+const TOPIC_MANY_SHARED = 8;
 const TOPIC_MIN_OVERLAP = 0.3;
+const TOPIC_MAJORITY = 0.6;
+const TOPIC_TERMS_SHOWN = 8;
 const TOPIC_SHOWN = 3;
 const TOPIC_TIMEOUT_MS = 8000;
 const TOPIC_PAGES = 5;
@@ -721,14 +725,35 @@ export function topicTerms(title: string, what: string, labels: readonly string[
   return terms;
 }
 
-export function topicOverlap(a: TopicTerms, b: TopicTerms): { shared: number; share: number } {
-  const shared = [...a.keys()].filter((t) => b.has(t)).length;
-  const smaller = Math.min(a.size, b.size);
-  return { shared, share: smaller === 0 ? 0 : shared / smaller };
+export function topicOverlap(a: TopicTerms, b: TopicTerms): { shared: number; share: number; words: string[] } {
+  const subject = (t: TopicTerms): string[] => [...t.keys()].filter((k) => !k.startsWith('sector:'));
+  const mine = subject(a);
+  const words = mine.filter((k) => b.has(k)).map((k) => a.get(k)!);
+  const smaller = Math.min(mine.length, subject(b).length);
+  return { shared: words.length, share: smaller === 0 ? 0 : words.length / smaller, words };
+}
+
+function topicMatches(shared: number, share: number): boolean {
+  return (shared >= TOPIC_MANY_SHARED && share >= TOPIC_MIN_OVERLAP) || (shared >= TOPIC_MIN_SHARED && share >= TOPIC_MAJORITY);
 }
 
 interface TopicHit extends OpenHit {
   fields?: { summary?: string; status?: { name?: string }; labels?: string[]; description?: unknown; [field: string]: unknown };
+}
+
+interface TopicMatch { hit: TopicHit; words: string[] }
+
+type TopicLedgerRow = { kind: 'refused' | 'override'; title: string; keys: string[] };
+
+function recordTopicCheck(row: TopicLedgerRow): void {
+  try {
+    const path = process.env['HIMMEL_TOPIC_LEDGER'] || join(handoverRoot(), 'topic-check-ledger.jsonl');
+    if (process.env['VITEST'] && !underTmp(path)) throw new Error(`${path} is outside the temp dir under vitest; set HIMMEL_TOPIC_LEDGER`);
+    mkdirSync(dirname(path), { recursive: true });
+    appendFileSync(path, `${JSON.stringify({ ts: new Date().toISOString(), ...row, override: row.kind === 'override' })}\n`);
+  } catch (e) {
+    console.error(`jira: warning: the topic ledger row was not written (${(e as Error).message})`);
+  }
 }
 
 function bodyTextOf(o: { adf?: unknown; adfFile?: string; descFile?: string; desc?: string }): string {
@@ -779,7 +804,7 @@ async function openTopicMatches(
   project: string,
   title: string,
   o: { adf?: unknown; adfFile?: string; descFile?: string; desc?: string; labels?: string; sector?: string; followUpOf?: string; residualOf?: string; parent?: string },
-): Promise<TopicHit[]> {
+): Promise<TopicMatch[]> {
   let labels: string[] = [];
   try {
     labels = o.labels !== undefined ? parseLabels(o.labels) : [];
@@ -794,15 +819,15 @@ async function openTopicMatches(
   const jql = `project = ${project} AND statusCategory != Done AND (${words.map((w) => `text ~ ${jqlQuote(w)}`).join(' OR ')})`;
   const sectorId = sectorField();
   const linked = new Set([o.followUpOf, o.residualOf, o.parent]);
-  const scored: Array<{ hit: TopicHit; shared: number; share: number }> = [];
+  const scored: Array<TopicMatch & { shared: number; share: number }> = [];
   for (const hit of await topicCandidates(jql)) {
     if (linked.has(hit.key)) continue;
     const f = hit.fields ?? {};
     const theirs = topicTerms(f.summary ?? '', whatSectionOf(adfToPlainText(f.description as ADFDocument | undefined)), f.labels ?? [], sectorId ? sectorOf(f) : undefined);
-    const { shared, share } = topicOverlap(mine, theirs);
-    if (shared >= TOPIC_MIN_SHARED && share >= TOPIC_MIN_OVERLAP) scored.push({ hit, shared, share });
+    const { shared, share, words: shown } = topicOverlap(mine, theirs);
+    if (topicMatches(shared, share)) scored.push({ hit, words: shown, shared, share });
   }
-  return scored.sort((a, b) => b.shared - a.shared || b.share - a.share).slice(0, TOPIC_SHOWN).map((m) => m.hit);
+  return scored.sort((a, b) => b.shared - a.shared || b.share - a.share).slice(0, TOPIC_SHOWN);
 }
 
 /**
@@ -820,6 +845,7 @@ export async function refuseOpenDuplicate(
 ): Promise<void> {
   if (o.newReason !== undefined) {
     console.error(`jira: --new-reason: ${o.newReason.trim()}`);
+    recordTopicCheck({ kind: 'override', title, keys: [] });
     return;
   }
   const refuse = (hit: OpenHit, why: string): never => {
@@ -842,9 +868,10 @@ export async function refuseOpenDuplicate(
   }
   const held = await openTopicMatches(project, title, o);
   if (held.length > 0) {
-    const list = held.map((h) => `${h.key} ("${h.fields?.summary ?? ''}", ${h.fields?.status?.name ?? 'unknown status'})`).join('; ');
+    const list = held.map(({ hit: h, words }) => `${h.key} ("${h.fields?.summary ?? ''}", ${h.fields?.status?.name ?? 'unknown status'}) on the words ${words.slice(0, TOPIC_TERMS_SHOWN).join(', ')}`).join('; ');
+    recordTopicCheck({ kind: 'refused', title, keys: held.map((m) => m.hit.key) });
     throw new CreateRefused(
-      `jira create refused, nothing was filed: ${held.length === 1 ? 'an open ticket already holds' : 'open tickets already hold'} this topic: ${list}; extend ${held[0]!.key} with jira comment, or pass --new-reason <why>`,
+      `jira create refused, nothing was filed: ${held.length === 1 ? 'an open ticket already holds' : 'open tickets already hold'} this topic: ${list}; extend ${held[0]!.hit.key} with jira comment, or pass --new-reason <why>`,
     );
   }
 }

@@ -1,7 +1,7 @@
 ---
 name: comment-review
 description: Reports the added comments in a diff that should be deleted. Dispatched by /pr-check step 3.7; it changes no file.
-model: sonnet
+model: haiku
 effort: medium
 tools: Read, WebFetch, WebSearch
 ---
@@ -9,6 +9,8 @@ tools: Read, WebFetch, WebSearch
 # Comment review
 
 You review the comments a diff adds and report which ones to delete. You change nothing.
+
+Keep working until everything asked for is done; stop to ask only when you cannot go on.
 
 ## Inputs
 

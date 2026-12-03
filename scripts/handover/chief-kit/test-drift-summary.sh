@@ -293,6 +293,27 @@ eq '9561 control: a file with no such row has an empty list' "$(jqv "$out" '.clo
 out="$(node "$SUM" --json --drift "$WORK/absent.txt" --mirror-dir "$MIR" --now "$NOW" 2>&1)"
 eq '9561 control: an absent file has an empty list' "$(jqv "$out" '.closeOrDispatch | length')" 0
 
+DL1='DELIVERED PROJ-9801 completes PR #1 merged 2026-11-08T10:00:00Z; proof: none | writer=jira | fix=x'
+DL2='DELIVERED PROJ-9802 owed-closed PR #2 merged 2026-11-08T10:00:00Z; proof: none | writer=jira | fix=x'
+DLH='HEALTH - delivered: 3 candidates not checked (cap 10 or budget), first keys: PROJ-9803 | writer=- | fix=x'
+printf '%s\n%s\nUNOWNED PROJ-9001 In Progress, no open PR | writer=a | fix=b\nsdrift=3:11111111\n' "$DL1" "$DL2" > "$DRIFT"; touch_at "$DRIFT" "$((NOW - 60))"
+out="$(sum)"
+eq 'DS1 delivered lists the keys of the real DELIVERED rows, sorted' "$(jqv "$out" '.delivered | join(",")')" 'PROJ-9801,PROJ-9802'
+eq 'DS1 a DELIVERED row is real drift' "$(jqv "$out" '[.real[] | select(.class == "DELIVERED")] | length')" 2
+eq 'DS1 it does not enter the UNOWNED feed' "$(jqv "$out" '.unowned | join(",")')" 'PROJ-9001'
+eq 'DS1 a complete class is not partial' "$(jqv "$out" '.deliveredPartial')" false
+cp "$KNOWN" "$WORK/known.keep"
+printf 'PROJ-7980\tDELIVERED\tPROJ-9801\t2026-10-28T22:00:00Z\n' >> "$KNOWN"
+out="$(sum)"
+eq 'DS1 a row paired in the known-checker-bugs file leaves the list' "$(jqv "$out" '.delivered | join(",")')" 'PROJ-9802'
+printf '%s\n%s\n%s\nsdrift=3:22222222\n' "$DL1" "$DLH" 'HEALTH - merged-no-row: 2 merged PRs not checked | writer=- | fix=x' > "$DRIFT"; touch_at "$DRIFT" "$((NOW - 60))"
+out="$(sum)"
+eq 'DS1 a HEALTH row of the delivered class makes only the delivered list partial' "$(jqv "$out" '.deliveredPartial')/$(jqv "$out" '.unknown')" true/false
+printf '%s\nsdrift=1:33333333\n' 'HEALTH - merged-no-row: 2 merged PRs not checked | writer=- | fix=x' > "$DRIFT"; touch_at "$DRIFT" "$((NOW - 60))"
+out="$(sum)"
+eq 'DS1 control: another class'"'"'s HEALTH row leaves the delivered list complete' "$(jqv "$out" '.deliveredPartial')" false
+cp "$WORK/known.keep" "$KNOWN"
+
 RK="$WORK/rk"; mkdir -p "$RK/conf" "$RK/cache" "$RK/home/.himmel/state/jira-mirror/CONFKEY"
 printf 'JIRA_PROJECT_KEY=CONFKEY\n' > "$RK/conf/himmel.conf"
 : > "$RK/cache/.env"

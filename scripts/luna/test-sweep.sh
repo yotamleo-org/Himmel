@@ -130,6 +130,38 @@ else
 fi
 
 echo ""
+echo "Case 8: missing state repo derived from broken HANDOVER_DIR prints WARN without placeholder"
+SWEEP_TMP=$(mktemp -d -t test-sweep.XXXXXX) || exit 1
+trap 'rm -rf "$SWEEP_TMP"' EXIT
+mkdir -p "$SWEEP_TMP/bin" "$SWEEP_TMP/home" "$SWEEP_TMP/conf" "$SWEEP_TMP/cache"
+cat > "$SWEEP_TMP/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+    auth) exit 0 ;;
+    pr)   echo '[]'; exit 0 ;;
+    *)    exit 1 ;;
+esac
+STUB
+chmod +x "$SWEEP_TMP/bin/gh"
+sweep_rc=0
+sweep_out=$(env -u STATE_REPO_PATH HOME="$SWEEP_TMP/home" HIMMEL_CONFIG_DIR="$SWEEP_TMP/conf" HIMMELCTL_CACHE_DIR="$SWEEP_TMP/cache" PATH="$SWEEP_TMP/bin:$PATH" HANDOVER_DIR="PLACEHOLDER-NOT-A-DIR/x" "$SWEEP" --since 2026-05-01 --dry-run 2>&1) || sweep_rc=$?
+if [[ "$sweep_rc" == "0" ]]; then
+    PASS=$((PASS + 1)); echo "  PASS: broken HANDOVER_DIR sweep dry-run exits 0"
+else
+    FAIL=$((FAIL + 1)); FAILED_CASES+=("broken HANDOVER_DIR sweep dry-run exits 0 (got $sweep_rc)"); echo "  FAIL: broken HANDOVER_DIR sweep dry-run exits 0 (got $sweep_rc)"
+fi
+if grepq "$sweep_out" -F -- "WARN: handover state repo not found"; then
+    PASS=$((PASS + 1)); echo "  PASS: broken HANDOVER_DIR sweep prints WARN"
+else
+    FAIL=$((FAIL + 1)); FAILED_CASES+=("broken HANDOVER_DIR sweep prints WARN"); echo "  FAIL: broken HANDOVER_DIR sweep missing WARN"
+fi
+if grepq "$sweep_out" -F -- "PLACEHOLDER-NOT-A-DIR"; then
+    FAIL=$((FAIL + 1)); FAILED_CASES+=("broken HANDOVER_DIR sweep omits placeholder"); echo "  FAIL: broken HANDOVER_DIR sweep printed placeholder"
+else
+    PASS=$((PASS + 1)); echo "  PASS: broken HANDOVER_DIR sweep omits placeholder"
+fi
+
+echo ""
 echo "==> Results: $PASS passed, $FAIL failed"
 if [[ "$FAIL" -gt 0 ]]; then
     echo ""

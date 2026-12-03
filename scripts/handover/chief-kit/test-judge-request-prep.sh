@@ -17,7 +17,7 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')";
 WORK="$(mktemp -d -t judge-request-prep-test.XXXXXX)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HIMMEL_TEST_FIXTURE=1 HANDOVER_DIR="$WORK/handovers" USER_SLUG=u
-unset HIMMEL_BUCKET_DIR HIMMEL_BUS_NAME
+unset HIMMEL_BUCKET_DIR HIMMEL_BUS_NAME GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 mkdir -p "$WORK/handovers" "$WORK/bin"
 
 H1=1111111111111111111111111111111111111111
@@ -28,6 +28,12 @@ CHIEF="HIMMEL-nextleg-2026-11-29FU-test-chief"
 cat > "$WORK/bin/gh" <<'SH'
 #!/usr/bin/env bash
 if [ "${1:-}" = pr ] && [ "${2:-}" = view ] && [ -f "$GH_FIXTURE_DIR/pr-${3:-}.json" ]; then
+    if [ -n "${GH_REPO:-}" ] || [ "$(git rev-parse --show-toplevel)" != "$GH_FIXTURE_REPO" ]; then
+        exit 1
+    fi
+    if [ "${6:-}" = --jq ]; then
+        exec jq -r "$7" "$GH_FIXTURE_DIR/pr-$3.json"
+    fi
     cat "$GH_FIXTURE_DIR/pr-${3:-}.json"
     exit 0
 fi
@@ -35,6 +41,9 @@ exit 1
 SH
 chmod +x "$WORK/bin/gh"
 export GH_FIXTURE_DIR="$WORK" PATH="$WORK/bin:$PATH" GH_READ_ENV_ROOT="$WORK/no-read-token" GH_READ_QUIET=1
+export GH_FIXTURE_REPO="$REPO_ROOT"
+LUNA="$WORK/luna"
+git init -q "$LUNA" && git -C "$LUNA" remote add origin https://github.com/fixture/luna.git || exit 1
 
 B="$WORK/bucket"; mkdir -p "$B/judge-desk"
 DOC="$B/${KP}-9001-N1-fixture-worker-2026-11-29.md"
@@ -46,6 +55,9 @@ printf '{"headRefOid":"%s","title":"feat(x): [%s-9002] a moved head"}\n' "$H2" "
 printf '{"headRefOid":"%s","title":"feat(x): no ticket key here"}\n' "$H1" > "$WORK/pr-6503.json"
 printf '{"headRefOid":"%s","title":"feat(x): [%s-9004] no request"}\n' "$H1" "$KP" > "$WORK/pr-6504.json"
 printf '## Results\n\n- 14:06 LIVE JUDGE-REQUEST 6503 %s\n' "$H1" >> "$B/other.md"
+himmel_head="$(git -C "$REPO_ROOT" rev-parse HEAD)" || exit 1
+printf -- '- 14:07 LIVE JUDGE-REQUEST 6524 %s\n' "$himmel_head" >> "$DOC"
+printf '{"headRefOid":"%s","title":"fix(x): ['"${KP}"'-9001] a fixture change"}\n' "$himmel_head" > "$WORK/pr-6524.json"
 
 printf '{"workers": 1}\n' > "$B/bad.fleet.json"
 printf 'desk-runs-row\n' > "$B/judge-desk/desk-runs.jsonl"
@@ -54,8 +66,15 @@ sum_before="$(cksum "$B/judge-desk/desk-runs.jsonl" "$B/judge-desk/judge-request
 files_before="$(find "$B" | LC_ALL=C sort)"
 
 OUT="$WORK/out"
-prep() { bash "$SUT" "$@" --bucket "$B" --chief "$CHIEF" --out-dir "$OUT" >"$WORK/stdout" 2>"$WORK/stderr"; rc=$?; so="$(cat "$WORK/stdout")"; se="$(cat "$WORK/stderr")"; }
+prep() {
+    (cd "${PREP_CWD:-.}" && bash "$SUT" "$@" --bucket "$B" --chief "$CHIEF" --out-dir "$OUT") >"$WORK/stdout" 2>"$WORK/stderr"
+    rc=$?
+    so="$(cat "$WORK/stdout")"
+    se="$(cat "$WORK/stderr")"
+}
 
+case "$HANDOVER_DIR" in "$WORK"/*) pass "sandbox: the handover root the generator gets lies under this suite's work dir" ;;
+    *) fail "sandbox: HANDOVER_DIR $HANDOVER_DIR escapes $WORK; a dispatch would mark the real bucket"; exit 1 ;; esac
 prep 6501 "$H1"
 eq "block: rc 0" "$rc" 0
 has "block: the class" "$so" "class: first"
@@ -80,6 +99,36 @@ prep 6501 "$H1"
 brief2="$(printf '%s\n' "$so" | sed -n 's/^brief: //p')"
 if [ -n "$brief2" ] && [ "$brief2" != "$brief" ] && [ -s "$brief" ]; then pass "a second call gets its own run directory and leaves the first brief"; else fail "second call reused '$brief' ('$brief2')"; fi
 eq "a manifest whose workers is not a list is skipped without a traceback" "$(printf '%s\n' "$se" | grep -c Traceback)" 0
+
+PREP_REAL_GIT="$(command -v git)"
+export PREP_REAL_GIT
+cat > "$WORK/bin/git" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = merge-base ] && [ -n "${PREP_CLASS_REPO_LOG:-}" ]; then
+    "$PREP_REAL_GIT" rev-parse --show-toplevel >> "$PREP_CLASS_REPO_LOG"
+fi
+exec "$PREP_REAL_GIT" "$@"
+SH
+chmod +x "$WORK/bin/git"
+judge_route() {
+    sed -n 's/^agent-input: //p' "$WORK/stdout" | jq -r '[.model,.effort] | @tsv'
+    sed -n '/^class: /p' "$WORK/stdout"
+}
+PREP_CWD="$REPO_ROOT" prep 6524 "$himmel_head"
+eq "checkout cwd: reference dispatch succeeds" "$rc" 0
+checkout_route="$(judge_route)"
+PREP_CWD="$LUNA" B=../bucket OUT=../out GH_REPO=fixture/luna GIT_DIR="$LUNA/.git" \
+    PREP_CLASS_REPO_LOG="$WORK/class-repo" prep 6524 "$himmel_head"
+if [ "$rc" != 0 ]; then
+    fail "Luna cwd: prep exited $rc ($se)"
+else
+    has "Luna cwd: prepares the Himmel PR" "$so" "JUDGE-PREP j6524a"
+    eq "Luna cwd: same class, model and effort as the checkout" "$(judge_route)" "$checkout_route"
+    luna_brief="$(printf '%s\n' "$so" | sed -n 's/^brief: //p')"
+    [ -s "$luna_brief" ] || fail "Luna cwd: relative output directory lost the brief"
+fi
+eq "Luna cwd: brief classification uses the Himmel checkout" \
+    "$(sort -u "$WORK/class-repo" 2>/dev/null)" "$REPO_ROOT"
 
 has "the PR read rides scripts/lib/gh-read.sh, not a bare gh call" "$(cat "$SUT")" "\"\$GH_READ_BIN\" pr view"
 lacks "no bare gh pr view in the script" "$(grep -v '^#' "$SUT")" 'gh pr view "'
@@ -107,6 +156,25 @@ eq "short head: one reason line" "$(printf '%s\n' "$se" | grep -c '^')" 1
 
 eq "desk-runs.jsonl and judge-requests.jsonl are byte-for-byte unchanged" "$(cksum "$B/judge-desk/desk-runs.jsonl" "$B/judge-desk/judge-requests.jsonl")" "$sum_before"
 eq "nothing was added under the bucket" "$(find "$B" | LC_ALL=C sort)" "$files_before"
+
+GS="$HANDOVER_DIR/$(bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1" ""' _ "$REPO_ROOT")"
+eq "marker: each prepared PR head holds exactly its one judge-pending marker in the GO scope dir" \
+    "$(ls -A "$GS/judge-pending" 2>&1)" "6501.$H1.j6501a
+6524.$himmel_head.j6524a"
+rm -rf "$GS/judge-pending"; cp "$B/chief.fleet.json" "$DOC" "$B/other.md" "$GS/"
+gs_before="$(find "$GS" | LC_ALL=C sort)"
+B="$GS" prep 6501 "$H1"
+eq "station layout: --bucket is the GO scope dir, rc 0" "$rc" 0
+eq "station layout: exactly the one marker is added under the bucket" \
+    "$(find "$GS" | LC_ALL=C sort | LC_ALL=C comm -13 <(printf '%s\n' "$gs_before") -)" "$GS/judge-pending
+$GS/judge-pending/6501.$H1.j6501a"
+rm -rf "$GS/judge-pending"; mkdir -p "$WORK/elsewhere"; ln -s "$WORK/elsewhere" "$GS/judge-pending"
+B="$GS" prep 6501 "$H1"
+if [ "$rc" != 0 ]; then pass "marker refused: non-zero"; else fail "marker refused: rc 0"; fi
+has "marker refused: the reason is the generator's" "$se" "never hand-build the judge call"
+eq "marker refused: one reason line" "$(printf '%s\n' "$se" | grep -c '^')" 1
+eq "marker refused: nothing on stdout" "$so" ""
+rm -f "$GS/judge-pending"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

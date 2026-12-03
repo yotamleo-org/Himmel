@@ -53,6 +53,7 @@ fixture_profiles() {
   cp "$HERE/../lib/is-main.mjs" "$1/lib/" || exit 1
   cp "$HERE/../lib/dedupe-path.sh" "$1/lib/" || exit 1
   cp "$HERE/../lib/fleet-launch.sh" "$HERE/../lib/fleet_runtime.py" "$1/lib/" || exit 1
+  cp "$HERE/../lib/chokepoint-seam-guard.sh" "$1/lib/" || exit 1
   if [ -d "$1/bare" ]; then cp "$HERE/argv-has-n-name.sh" "$1/bare/" || exit 1; fi
   return 0
 }
@@ -91,6 +92,7 @@ KONSOLE_EOF
     cat > "$dir/konsole" <<'KONSOLE_EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$(dirname "$0")/record"
+env | grep -E '^(HEADED_ARM_BRAKE_OFF|CADENCE_USAGE_BURST_CAP)=' > "$(dirname "$0")/konsole-env"
 : > "$(dirname "$0")/confirmable"
 sleep 5
 KONSOLE_EOF
@@ -231,6 +233,27 @@ sfx_run() {
 }
 contains     "suffix: claude-opus-4-6 gets [1m]"                "$(sfx_run opus46 claude-opus-4-6)" "claude-opus-4-6[1m]"
 contains     "suffix: claude-sonnet-4-6 gets [1m]"              "$(sfx_run sonnet46 claude-sonnet-4-6)" "claude-sonnet-4-6[1m]"
+eff_run() {
+  local d="$tmp/eff-$1"; mk_stub "$d" 1 alive
+  env -u WORKER_SESSION_EFFORT_FLAG ${2:+WORKER_SESSION_EFFORT_FLAG="$2"} KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_LOCK_DIR="$d/locks" HEADED_ARM_PROC="$d/proc" \
+    bash "$SCRIPT" --dry-run "HIMMEL-eff-$1" "doc.md" "$d/signal-never" "$PAST" "$d/log" claude-sonnet-5-5 1m 2>&1
+}
+contains     "effort flag: WORKER_SESSION_EFFORT_FLAG=high puts --effort high on the argv" "$(eff_run on high)" "--effort high"
+out_eff_off="$(eff_run off '')"
+contains     "effort flag: the unset run built a launch argv" "$out_eff_off" "--autocompact"
+not_contains "effort flag: with it unset the argv carries no --effort"                    "$out_eff_off" "--effort"
+eff_run_chief() {
+  local d="$tmp/eff-chief-$1"; mk_stub "$d" 1 alive
+  env -u WORKER_SESSION_EFFORT_FLAG WORKER_SESSION_EFFORT_FLAG="$2" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_LOCK_DIR="$d/locks" HEADED_ARM_PROC="$d/proc" \
+    bash "$SCRIPT" --dry-run --role chief "HIMMEL-eff-chief-$1" "doc.md" "$d/signal-never" "$PAST" "$d/log" claude-sonnet-5-5 1m 2>&1
+}
+out_eff_chief="$(eff_run_chief c high)"
+contains     "effort flag: a chief arm builds an argv" "$out_eff_chief" "--autocompact"
+not_contains "effort flag: a chief arm never takes an inherited effort flag" "$out_eff_chief" "--effort"
+out_eff_bad="$(eff_run bad banana)"
+contains     "effort flag: an unknown value builds an argv" "$out_eff_bad" "--autocompact"
+not_contains "effort flag: an unknown value puts no --effort on the argv" "$out_eff_bad" "--effort"
+contains     "effort flag: with it unset the argv is the one built today"                 "$(eff_run off2 '')" "claude-sonnet-5-5"
 bare_launch() {
   local out; out="$(sfx_run "$2" "$3")"
   contains     "suffix: $1 launches (argv present)" "$out" "--autocompact auto"
@@ -1289,6 +1312,48 @@ wait_record "$d36d3" || true
 check "36d3 flags: exit 0" "$rc36d3" "0"
 check "36d3 flags: the session sees none of HEADED_ARM_HEADLESS, _LAUNCH_RECORD, _WAKER" "$(cat "$d36d3/flags-env" 2>/dev/null || echo MISSING)" "UNSET|UNSET|UNSET"
 
+if command -v setsid >/dev/null 2>&1; then
+  for binding in paired stale; do
+    compact_fixture="$tmp/compact-$binding"
+    compact_name="PROJ-9999-compact-$binding"
+    mk_stub "$compact_fixture" 1 alive "$compact_name"
+    mkdir -m 700 "$compact_fixture/request"
+    mkdir "$compact_fixture/waker"
+    compact_doc="$compact_fixture/$compact_name.md"
+    touch "$compact_doc"
+    cat > "$compact_fixture/waker/stub" <<'WAKER_EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" "config=${CLAUDE_CONFIG_DIR:-}" > "$(dirname "$0")/record"
+WAKER_EOF
+    compact_rc=0
+    KONSOLE_CMD="$compact_fixture/konsole" PGREP_CMD="$compact_fixture/pgrep" \
+      HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$compact_fixture/proc" HEADED_ARM_LOCK_DIR="$compact_fixture/locks" \
+      HEADED_ARM_WAKER="$compact_fixture/waker/stub" HEADED_ARM_COMPACT_DIR="$compact_fixture/request" \
+      HEADED_ARM_LAUNCHER_ENV_LINES="CLAUDE_CONFIG_DIR=$compact_fixture/claude-config" \
+      HEADED_ARM_TEST_BINDING="$binding" bash -c '
+        HEADED_ARM_CONTEXT_PID=1
+        if [ "$HEADED_ARM_TEST_BINDING" = paired ]; then HEADED_ARM_CONTEXT_PID=$$; fi
+        export HEADED_ARM_CONTEXT_PID HEADED_ARM_CONTEXT_PROFILE=worker-impl
+        exec bash "$@"
+      ' bash "$SCRIPT" "$compact_name" "$compact_doc" "$compact_fixture/signal-never" "$PAST" "$compact_fixture/log" >/dev/null 2>&1 || compact_rc=$?
+    wait_record "$compact_fixture/waker" || true
+    check "checkpoint $binding: launcher exits 0" "$compact_rc" "0"
+    compact_argv="$(cat "$compact_fixture/waker/record")"
+    compact_pid="$(sed -n '8p' <<< "$compact_argv")"
+    check "checkpoint $binding: waker PID is numeric" "$(if [[ $compact_pid =~ ^[1-9][0-9]*$ ]]; then printf valid; fi)" "valid"
+    check "checkpoint $binding: regular terminal arguments" "$(sed -n '1,8p' <<< "$compact_argv")" \
+      "$(printf '%s\n' --name "$compact_name" --service "org.kde.konsole-$compact_pid" --session /Sessions/1 --pid "$compact_pid")"
+    if [ "$binding" = paired ]; then
+      contains "checkpoint paired: sends private directory to waker" "$compact_argv" $'--compact-dir\n'"$compact_fixture/request"
+      contains "checkpoint paired: sends doc to waker" "$compact_argv" $'--compact-doc\n'"$compact_doc"
+      contains "checkpoint paired: sends worktree to waker" "$compact_argv" $'--compact-worktree\n'"$REPO"
+      contains "checkpoint paired: waker uses worker transcript root" "$compact_argv" "config=$compact_fixture/claude-config"
+    else
+      not_contains "checkpoint stale: no compact binding to waker" "$compact_argv" "--compact-dir"
+    fi
+  done
+fi
+
 d36b="$tmp/c36b"; mk_stub "$d36b" 1 alive "HIMMEL-launcher2"
 rc36b=0
 KONSOLE_CMD="$d36b/konsole" PGREP_CMD="$d36b/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d36b/proc" \
@@ -1334,7 +1399,7 @@ wait_record "$d36f" || true
 if [ "$(sed 's/session\.[A-Za-z0-9]*/session.X/' "$d36f/record.unset")" = "$(sed 's/session\.[A-Za-z0-9]*/session.X/' "$d36f/record")" ] && [ -s "$d36f/record" ]; then echo "ok - 36f LINES unset vs '': terminal argv byte-identical"
 else echo "FAIL - 36f LINES unset vs '': terminal argv differs"; fails=$((fails+1)); fi
 not_contains "36f LINES '': no empty argv element" "$(grep -Fx "''" "$d36f/record" 2>/dev/null || true)" "''"
-check "36f LINES '': argv element count includes launch-context scrub and the subagent caps" "$(wc -l < "$d36f/record" | tr -d ' ')" "49"
+check "36f LINES '': argv element count includes launch-context scrub and the subagent caps" "$(wc -l < "$d36f/record" | tr -d ' ')" "51"
 
 d36e="$tmp/c36e"; mk_lines_stub "$d36e" "HIMMEL-lines36e"
 rc36e=0
@@ -2502,14 +2567,181 @@ dgo="$tmp/go"; mk_stub "$dgo" 1 alive "PROJ-9026-go"
 cat > "$dgo/konsole" <<KONSOLE_EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$dgo/record"
+printf '%s\n' "\${PROMPT_TARGET_OK-absent}" > "$dgo/childenv-target"
 printf '%s|%s\n' "\${UNGUARDED_LAUNCH_OK-absent}" "\${HIMMEL_LAUNCH_GUARD_WARNED-absent}" > "$dgo/childenv"
 : > "$dgo/confirmable"
 sleep 5
 KONSOLE_EOF
 chmod 755 "$dgo/konsole"
-glaunch "$dgo" PROJ-9026-go UNGUARDED_LAUNCH_OK=1 HIMMEL_LAUNCH_GUARD_WARNED=/elsewhere >/dev/null; grcgo=$?
+glaunch "$dgo" PROJ-9026-go UNGUARDED_LAUNCH_OK=1 HIMMEL_LAUNCH_GUARD_WARNED=/elsewhere PROMPT_TARGET_OK=1 >/dev/null; grcgo=$?
 wait_record "$dgo" || true
 n=0; while [ ! -s "$dgo/childenv" ] && [ "$n" -lt 40 ]; do sleep 0.05; n=$((n+1)); done
 check "guard_optout_not_inherited: launch proceeds, child env carries neither name" "$grcgo|$(cat "$dgo/childenv" 2>/dev/null)" "0|absent|absent"
+check "the launched command's environment has no PROMPT_TARGET_OK" "$(cat "$dgo/childenv-target" 2>/dev/null)" "absent"
+
+lkblk="$tmp/lockdir-block.sh"
+awk '/^if \[ -n "\$\{HEADED_ARM_LOCK_DIR:-\}" \]; then$/ { on = 1 } on { print } on && /^fi$/ { exit }' "$SCRIPT" > "$lkblk"
+check "lock block extracted from headed-arm.sh" "$(grep -c 'LOCKDIR=' "$lkblk")" "3"
+# shellcheck disable=SC2016
+LK_PROG='eval "$LK_BLOCK"; printf "%s" "$LOCKDIR"'
+lk_text="$(cat "$lkblk")"
+lk_run() {
+  env -u XDG_RUNTIME_DIR -u HEADED_ARM_LOCK_DIR LK_BLOCK="$lk_text" "$@" bash -c "$LK_PROG" "$SCRIPT"
+}
+mkdir -p "$tmp/lk-tmpA" "$tmp/lk-tmpB"
+lk_a="$(lk_run TMPDIR="$tmp/lk-tmpA")"
+lk_b="$(lk_run TMPDIR="$tmp/lk-tmpB")"
+check "lock fallback: two different TMPDIRs give the same lock dir" "$lk_a" "$lk_b"
+lk_want="$(bash -c '. "$1" && printf "%s/locks/himmel-headed-arm-locks.%s" "$(himmel_tmp_home_root)" "$(id -u)"' _ "$HERE/../lib/himmel-tmp.sh")"
+check "lock fallback: the lock dir sits under the himmel home root, not TMPDIR" "$lk_a" "$lk_want"
+check "lock fallback: XDG_RUNTIME_DIR still wins" "$(env -u HEADED_ARM_LOCK_DIR LK_BLOCK="$lk_text" XDG_RUNTIME_DIR="$tmp/lk-xdg" TMPDIR="$tmp/lk-tmpA" bash -c "$LK_PROG" "$SCRIPT")" "$tmp/lk-xdg/himmel-headed-arm-locks"
+check "lock fallback: HEADED_ARM_LOCK_DIR still wins" "$(env -u XDG_RUNTIME_DIR LK_BLOCK="$lk_text" HEADED_ARM_LOCK_DIR="$tmp/lk-own" TMPDIR="$tmp/lk-tmpA" bash -c "$LK_PROG" "$SCRIPT")" "$tmp/lk-own"
+
+BH_NAMES="HOME PATH TMPDIR HEADED_ARM_UNAME UNGUARDED_LAUNCH_OK HIMMELCTL_CACHE_DIR"
+bh_env() {
+  local -a kv=()
+  local n
+  for n in $BH_NAMES; do [ -z "${!n+x}" ] || kv+=("$n=${!n}"); done
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+  shift
+  env -i "${kv[@]}" "$@"
+}
+bh_tree() {
+  local d="$1"
+  mkdir -p "$d/bare" "$d/lib"
+  cp "$SCRIPT" "$d/bare/headed-arm.sh"
+  cp "$HERE/../lib/chief-context.sh" "$HERE/../lib/prim.sh" "$HERE/../lib/claude-version.sh" "$d/lib/"
+  fixture_profiles "$d"
+  mk_stub "$d" 1 alive "$2"
+  mv "$d/lib/fleet-launch.sh" "$d/lib/fleet-launch-real.sh"
+  # shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when headed-arm.sh sources it.
+  printf '%s\n' '_bh_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"' '. "$_bh_lib/fleet-launch-real.sh"' \
+    'fleet_launch_prepare() { FLEET_LAUNCH_MANAGED=true; }' \
+    'fleet_launch_commit() { printf "[%s]\n" "$*" >> "$_bh_lib/../commit-args"; }' \
+    'fleet_launch_outcome() { :; }' 'fleet_launch_finish() { :; }' 'fleet_launch_release() { :; }' > "$d/lib/fleet-launch.sh"
+}
+bh_run() {
+  local d="$1" name="$2"
+  shift 2
+  bh_rc=0
+  bh_out="$(bh_env "$@" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_LOCK_DIR="$d/locks" \
+    HEADED_ARM_PROC="$d/proc" -- bash "$d/bare/headed-arm.sh" "$name" "doc-$name.md" "$d/signal-never" "$PAST" "$d/log" 2>&1)" || bh_rc=$?
+  wait_record "$d" || true
+}
+bh_commit() { cat "$1/commit-args" 2>/dev/null || echo MISSING; }
+bh="$tmp/bh"
+if [ -r /proc/self/environ ]; then
+  bh_tree "$bh/one" HIMMEL-bh1; bh_run "$bh/one" HIMMEL-bh1 HEADED_ARM_BRAKE_OFF=1
+  [ "$bh_rc" -eq 0 ] || echo "  BH1 arm said: $(printf '%s' "$bh_out" | tail -c 600)"
+  check "BH1 HEADED_ARM_BRAKE_OFF=1: the headed launch exits 0" "$bh_rc" 0
+  check "BH1 HEADED_ARM_BRAKE_OFF=1: the managed commit gets --brake-off" "$(bh_commit "$bh/one")" "[--brake-off]"
+  not_contains "BH1 HEADED_ARM_BRAKE_OFF=1: no refusal line" "$bh_out" "HEADED_ARM_BRAKE_OFF not honoured"
+  check "BH2 the konsole command never inherits HEADED_ARM_BRAKE_OFF" "$(cat "$bh/one/konsole-env" 2>/dev/null || echo MISSING)" ""
+  for bh_v in yes ''; do
+    bh_tree "$bh/v$bh_v" "HIMMEL-bh1v$bh_v"; bh_run "$bh/v$bh_v" "HIMMEL-bh1v$bh_v" "HEADED_ARM_BRAKE_OFF=$bh_v"
+    check "BH1 (regression guard) HEADED_ARM_BRAKE_OFF='$bh_v': the managed commit gets no --brake-off" "$(bh_commit "$bh/v$bh_v")" "[]"
+  done
+  bh_tree "$bh/none" HIMMEL-bh1none; bh_run "$bh/none" HIMMEL-bh1none
+  check "BH1 (regression guard) no HEADED_ARM_BRAKE_OFF: the managed commit gets no --brake-off" "$(bh_commit "$bh/none")" "[]"
+  not_contains "BH1 (regression guard) no HEADED_ARM_BRAKE_OFF: no refusal line" "$bh_out" "HEADED_ARM_BRAKE_OFF"
+  d_bhh="$bh/headless"; bh_tree "$d_bhh" HIMMEL-bh1h
+  printf '{}\n' > "$d_bhh/settings.json"
+  cat > "$d_bhh/cli" <<CLI_EOF
+#!/usr/bin/env bash
+case "\$1" in
+  --version) echo "2.1.296 (Claude Code)" ;;
+  agents) if [ -e "$d_bhh/launched" ]; then echo '[{"name":"HIMMEL-bh1h","pid":4242}]'; else echo '[]'; fi ;;
+  --bg) : > "$d_bhh/launched" ;;
+esac
+exit 0
+CLI_EOF
+  chmod 755 "$d_bhh/cli"
+  bh_run "$d_bhh" HIMMEL-bh1h HEADED_ARM_BRAKE_OFF=1 HEADED_ARM_HEADLESS=1 WORKER_SESSION_PROFILE_SETTINGS="$d_bhh/settings.json" \
+    HEADED_ARM_CLAUDE_CLI="$d_bhh/cli" HEADED_ARM_LAUNCHER="$d_bhh/cli"
+  check "BH1 (regression guard) a headless launch: the commit gets no --brake-off" "$(bh_commit "$d_bhh")" "[]"
+  for bh_m in CLAUDECODE=1 CLAUDE_CODE_ENTRYPOINT=cli; do
+    bh_tree "$bh/m${bh_m%%=*}" "HIMMEL-bh3${bh_m%%=*}"; bh_run "$bh/m${bh_m%%=*}" "HIMMEL-bh3${bh_m%%=*}" HEADED_ARM_BRAKE_OFF=1 "$bh_m"
+    check "BH3 HEADED_ARM_BRAKE_OFF=1 beside ${bh_m%%=*}: the commit gets no --brake-off" "$(bh_commit "$bh/m${bh_m%%=*}")" "[]"
+    contains "BH3 HEADED_ARM_BRAKE_OFF=1 beside ${bh_m%%=*}: stderr names HEADED_ARM_BRAKE_OFF" "$bh_out" "HEADED_ARM_BRAKE_OFF not honoured"
+  done
+  bh_tree "$bh/leg" HIMMEL-bh3leg; bh_run "$bh/leg" HIMMEL-bh3leg HEADED_ARM_BRAKE_OFF=1 HIMMEL_CONSOLE_LEG=1
+  check "BH3 HEADED_ARM_BRAKE_OFF=1 beside the launcher's own HIMMEL_CONSOLE_LEG only: the commit still lifts" "$(bh_commit "$bh/leg")" "[--brake-off]"
+  bh_tree "$bh/noguard" HIMMEL-bh4; rm -f "$bh/noguard/lib/chokepoint-seam-guard.sh"
+  bh_run "$bh/noguard" HIMMEL-bh4 HEADED_ARM_BRAKE_OFF=1
+  check "BH4 no guard library: the launch still arms" "$bh_rc" 0
+  check "BH4 no guard library: the commit gets no --brake-off" "$(bh_commit "$bh/noguard")" "[]"
+  contains "BH4 no guard library: stderr names HEADED_ARM_BRAKE_OFF" "$bh_out" "HEADED_ARM_BRAKE_OFF not honoured"
+  bh_tree "$bh/noguard2" HIMMEL-bh4b; rm -f "$bh/noguard2/lib/chokepoint-seam-guard.sh"
+  bh_run "$bh/noguard2" HIMMEL-bh4b
+  check "BH4 (regression guard) no guard library, no name: the launch arms" "$bh_rc" 0
+  check "BH4 (regression guard) no guard library, no name: the commit is called as before" "$(bh_commit "$bh/noguard2")" "[]"
+else
+  bh_tree "$bh/noproc" HIMMEL-bhnp; bh_run "$bh/noproc" HIMMEL-bhnp HEADED_ARM_BRAKE_OFF=1
+  check "BH no /proc: the managed commit gets no --brake-off" "$(bh_commit "$bh/noproc")" "[]"
+  contains "BH no /proc: stderr names HEADED_ARM_BRAKE_OFF" "$bh_out" "HEADED_ARM_BRAKE_OFF not honoured"
+  echo "SKIP - BH1 to BH4 lift rows: this host has no /proc, where the hop drops the lift by design"
+fi
+bf_lib() {
+  mkdir -p "$1"
+  cp "$HERE/../lib/fleet-launch.sh" "$1/"
+  printf '%s\n' 'import sys' 'sys.exit(0)' > "$1/fleet_runtime.py"
+}
+bf_call() {
+  local lib="$1"
+  local -a kv=()
+  shift
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+  shift
+  bf_rc=0
+  # shellcheck disable=SC2016  # $1 and $@ belong to the bash -c body
+  bh_env FLEET_LAUNCH_MANAGED=true FLEET_LAUNCH_NAME=PROJ-12223-N1-bf FLEET_LAUNCH_ATTEMPT=bf-attempt HIMMEL_CONSOLE_LEG=1 \
+    ${kv[@]+"${kv[@]}"} -- bash -c '. "$1"; shift; fleet_launch_commit "$@"' _ "$lib/fleet-launch.sh" "$@" >/dev/null 2>&1 || bf_rc=$?
+}
+bf1="$tmp/bf1"; bf_lib "$bf1/lib"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' \
+  'printf "cap=%s leg=%s\n" "${CADENCE_USAGE_BURST_CAP-<unset>}" "${HIMMEL_CONSOLE_LEG-<unset>}" >> "$BF_STATE/rec"' 'echo PROCEED' > "$bf1/lib/usage-preflight.sh"
+bf_call "$bf1/lib" BF_STATE="$bf1" -- --brake-off
+check "BF1 fleet_launch_commit --brake-off returns 0" "$bf_rc" 0
+bf_call "$bf1/lib" BF_STATE="$bf1" --
+check "BF1 the commit preflight: the off value and no launcher marker with --brake-off; neither without" \
+  "$(printf '%s\n' 'cap=off leg=<unset>' 'cap=<unset> leg=1')" "$(cat "$bf1/rec" 2>/dev/null)"
+check "BF1 fleet-launch.sh names HIMMEL_CONSOLE_LEG on one line only" "$(grep -c HIMMEL_CONSOLE_LEG "$HERE/../lib/fleet-launch.sh")" 1
+if [ -r /proc/self/environ ]; then
+  # shellcheck disable=SC2016  # $1 and $$ belong to the bash -c body
+  bf1_own="$(env -i PATH="$PATH" HIMMEL_CONSOLE_LEG=1 HEADED_ARM_BRAKE_OFF=1 bash -c '. "$1/chokepoint-seam-guard.sh"; . "$1/fleet-launch.sh"
+    r() { if fleet_brake_hop_clean "/proc/$$/environ"; then printf keep; else printf drop; fi; }
+    fleet_brake_lift_env; printf "%s %s " "${FLEET_BRAKE_LIFT_ENV[1]}" "${FLEET_BRAKE_LIFT_ENV[2]}"; r
+    FLEET_BRAKE_LIFT_OWN_MARKER=BF_OWN_MARKER
+    fleet_brake_lift_env; printf " %s %s " "${FLEET_BRAKE_LIFT_ENV[1]}" "${FLEET_BRAKE_LIFT_ENV[2]}"; r' _ "$HERE/../lib" 2>&1)"
+  check "BF1 the recipe and the hop's filter both follow FLEET_BRAKE_LIFT_OWN_MARKER" \
+    "-u HIMMEL_CONSOLE_LEG keep -u BF_OWN_MARKER drop" "$bf1_own"
+  # shellcheck disable=SC2016  # $1 and $2 belong to the bash -c body
+  check "BF1 the hop's check refuses an environ file outside /proc" \
+    "drop" "$(bash -c '. "$1/chokepoint-seam-guard.sh"; . "$1/fleet-launch.sh"; printf "HEADED_ARM_BRAKE_OFF=1\0" > "$2"; if fleet_brake_hop_clean "$2"; then echo keep; else echo drop; fi' _ "$HERE/../lib" "$bf1/environ")"
+else
+  echo "SKIP - BF1 own-marker rows: the hop reads /proc, which this host does not have"
+fi
+if [ -r /proc/self/environ ]; then
+  eval "$(sed -n '/^mk_guard_probe() {$/,/^}$/p' "$HERE/chief-kit/tests/testlib-headed-arm-worker.sh")"
+  for bf2 in lift claudecode; do
+    bf_lib "$tmp/bf2-$bf2/lib"
+    mk_guard_probe "$tmp/bf2-$bf2/lib/usage-preflight.sh" "$tmp/bf2-$bf2/probe" "$HERE/../lib/chokepoint-seam-guard.sh" "$HERE/../chokepoints.json"
+  done
+  bf_call "$tmp/bf2-lift/lib" -- --brake-off
+  check "BF2 --brake-off under the real guard: the commit returns 0" "$bf_rc" 0
+  check "BF2 ... the guard allowed the call" "$(cat "$tmp/bf2-lift/probe/verdict" 2>/dev/null)" 0
+  check "BF2 ... the probe's own environ held CADENCE_USAGE_BURST_CAP=off" "$(tr '\0' '\n' < "$tmp/bf2-lift/probe/environ" 2>/dev/null | grep -cx 'CADENCE_USAGE_BURST_CAP=off')" 1
+  check "BF2 ... and its control verdict (plus HIMMEL_CONSOLE_LEG) is 96" "$(cat "$tmp/bf2-lift/probe/control" 2>/dev/null)" 96
+  bf_call "$tmp/bf2-claudecode/lib" CLAUDECODE=1 -- --brake-off
+  check "BF2 --brake-off beside CLAUDECODE=1: the guard refuses the call" "$(cat "$tmp/bf2-claudecode/probe/verdict" 2>/dev/null)" 96
+  check "BF2 --brake-off beside CLAUDECODE=1: the commit returns 10" "$bf_rc" 10
+else
+  echo "SKIP - BF2: the guard probe reads /proc, which this host does not have"
+fi
+bf3="$tmp/bf3"; bf_lib "$bf3/lib"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "usage-preflight.sh: refusing" >&2' 'exit 96' > "$bf3/lib/usage-preflight.sh"
+bf_call "$bf3/lib" --
+check "BF3 (regression guard) a commit preflight exit 96 returns 10" "$bf_rc" 10
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

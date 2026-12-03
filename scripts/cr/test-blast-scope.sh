@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TRUST="$DIR/../ci/ci-trust-paths.txt"
+trust_patterns=$(grep -Ev '^[[:space:]]*(#|$)' "$TRUST") || {
+  printf 'FAIL B1: cannot load active trust patterns from %s\n' "$TRUST" >&2
+  exit 1
+}
+passed=0
+failed=0
+
+check() {
+  local path="$1" want_blast="$2" want_trust="$3" blast trust rc
+  blast=$(node -e 'console.log(require(process.argv[1]).inScope(process.argv[2]))' "$DIR/blast-scope.cjs" "$path") || exit "$?"
+  if printf '%s\n' "$path" | grep -E -f <(printf '%s\n' "$trust_patterns") >/dev/null; then
+    trust=true
+  else
+    rc=$?
+    [ "$rc" -eq 1 ] || exit "$rc"
+    trust=false
+  fi
+  if [ "$blast" = "$want_blast" ] && [ "$trust" = "$want_trust" ]; then
+    printf 'PASS B1 %s blast=%s trust=%s\n' "$path" "$blast" "$trust"
+    passed=$((passed + 1))
+  else
+    printf 'FAIL B1 %s blast=%s (want %s) trust=%s (want %s)\n' "$path" "$blast" "$want_blast" "$trust" "$want_trust"
+    failed=$((failed + 1))
+  fi
+}
+
+check scripts/guardrails/egress-matrix.json true true
+check scripts/handover/merge-on-green.sh true true
+check scripts/lib/model-family.cjs true true
+check scripts/lib/review-merge-gate.sh true true
+check scripts/guardrails/egress-matrix-eval.mjs true true
+check scripts/guardrails/test-egress-matrix.mjs false false
+check scripts/guardrails/lib.sh false true
+check scripts/api-lane/gemini-api.mjs false true
+check scripts/lanes/lanes.json false true
+check scripts/lanes/routing-table.json false true
+check scripts/lanes/route.mjs false true
+check scripts/cr/set-impl-family.sh true true
+check scripts/t3/impl-family-sweep.sh true true
+check scripts/t3/impl-family-sweep.sh.bak false false
+check scripts/guardrails/egress-matrix.json.bak false false
+check scripts/api-lane-extra/gemini-api.mjs false false
+
+printf 'B1: %s passed, %s failed\n' "$passed" "$failed"
+[ "$failed" -eq 0 ]

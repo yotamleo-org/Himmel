@@ -62,10 +62,10 @@ assert_says() {
 }
 
 HARDENING_GATE="$SCRIPT_DIR/check-oxlint-hardening.sh"
-if grep -q '^OXLINT_VERSION=1\.94\.0$' "$GATE"; then
-    echo "PASS gate pins OXLINT_VERSION=1.94.0"
+if grep -q '^OXLINT_VERSION=1\.95\.0$' "$GATE"; then
+    echo "PASS gate pins OXLINT_VERSION=1.95.0"
 else
-    echo "FAIL gate must pin OXLINT_VERSION=1.94.0"
+    echo "FAIL gate must pin OXLINT_VERSION=1.95.0"
     FAILED=$((FAILED + 1))
 fi
 
@@ -101,7 +101,7 @@ out=$(cd "$BUN_ONLY" && PATH="$BUN_ONLY_BIN" "$BASH_ABS" "$GATE" 2>&1) || rc=$?
 assert_eq "bun without bunx → gate passes (exit 0)" "0" "$rc"
 rec=$(cat "$BUN_ONLY/record.txt" 2>/dev/null || true)
 assert_says "bun without bunx → ran oxlint through bun x" "arg=x" "$rec"
-assert_says "bun without bunx → pinned package" "arg=oxlint@1.94.0" "$rec"
+assert_says "bun without bunx → pinned package" "arg=oxlint@1.95.0" "$rec"
 rm -f "$BUN_ONLY/record.txt"
 rc=0
 out=$(cd "$BUN_ONLY" && OXLINT_STUB_REGRESSION=1 OXLINT_COMPLEXITY_MAX=22 PATH="$BUN_ONLY_BIN" "$BASH_ABS" "$GATE" 2>&1) || rc=$?
@@ -156,7 +156,7 @@ CRASH_BIN=$(fixture_mktemp_dir) || exit 1
 ln -s "$(command -v grep)" "$CRASH_BIN/grep"
 cat > "$CRASH_BIN/bun" <<EOF
 #!$BASH_ABS
-echo 'error: failed to fetch oxlint@1.94.0' >&2
+echo 'error: failed to fetch oxlint@1.95.0' >&2
 exit 1
 EOF
 chmod +x "$CRASH_BIN/bun"

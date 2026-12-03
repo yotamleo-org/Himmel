@@ -155,7 +155,8 @@ commands:
                             rules to ~/.himmel/himmel.conf)
                           set-only: handover.root <dir> (HANDOVER_DIR, created
                             if missing), luna.vaultPath <dir> (LUNA_VAULT_PATH,
-                            an existing directory); an absolute path, written
+                            an existing directory), himmel.repo <dir>
+                            (HIMMEL_REPO, an existing directory); an absolute path, written
                             to ~/.himmel/himmel.conf
                           set-only: hooks.plugin.<name> (runs claude plugin
                             enable/disable). hooks.improveOnSubmit is a
@@ -1487,7 +1488,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   let handoverPath = '';
   let handoverRegister = '';
   if (handoverMode === 'external') {
-    const hd = process.env.HANDOVER_DIR || '~/.claude/handover-state';
+    const hd = process.env.HANDOVER_DIR || readConfigVar('HANDOVER_DIR').value || '~/.claude/handover-state';
     handoverPath = await askPath(ask, `? handover path (default: ${hd})\n> `, hd);
     if (!handoverRegistered()) {
       handoverRegister = await askNumberedEnum(ask, 'handover register', ['yes', 'no'], 'yes', HANDOVER_REGISTER_HELP);
@@ -2074,11 +2075,19 @@ function settingsTargetsWritable(answers) {
 }
 
 function deriveExistingVaultPlan(answers) {
-  const scriptsDir = path.join(repoRoot(), 'scripts');
+  const root = repoRoot();
+  const scriptsDir = path.join(root, 'scripts');
   const vaultPath = expandHome(answers.vault.path);
   const settings = settingsPathForScope(answers.scope);
+  const wire = answers.scope === 'user'
+    ? [{ argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-luna-vault.sh'), settings, vaultPath] }]
+    : [
+      { argv: [process.execPath, path.join(scriptsDir, 'himmelctl', 'bin.js'), 'config', 'set', 'luna.vaultPath', vaultPath] },
+      { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'station-env.sh'), 'write', ...(((answers.handover && answers.handover.mode) || 'inline') === 'inline' ? ['--except', 'HANDOVER_DIR'] : []), path.join(path.dirname(settings), 'settings.local.json')] },
+      { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-pretooluse-hooks.sh'), '--sessionend', path.join(path.dirname(settings), 'settings.local.json'), root, '0'] },
+    ];
   return {
-    wire: { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-luna-vault.sh'), settings, vaultPath] },
+    wire,
     apply: { argv: [resolveBash(), path.join(scriptsDir, 'luna-upgrade-all.sh'), 'apply', '--vault', vaultPath] },
   };
 }
@@ -3196,7 +3205,7 @@ async function runPlan(answers, args, graph) {
   if (!vaultExisting) process.stdout.write(serialize(answers) + '\n');
   console.log(`derived: ${displayCommand(cmd)}`);
   if (existingVaultPlan) {
-    console.log(`derived: ${displayCommand(existingVaultPlan.wire)}`);
+    for (const step of existingVaultPlan.wire) console.log(`derived: ${displayCommand(step)}`);
     console.log(`derived: ${displayCommand(existingVaultPlan.apply)}`);
   }
   const overlayCmd = answers.devOverlay ? deriveOverlayCommand() : null;
@@ -3281,8 +3290,10 @@ async function runPlan(answers, args, graph) {
     if (await interrupted()) return 130;
     if (existingVaultPlan) {
       provStep = 'wire';
-      const wireRc = runSpawn(existingVaultPlan.wire);
-      if (wireRc !== 0) return wireRc;
+      for (const step of existingVaultPlan.wire) {
+        const wireRc = runSpawn(step);
+        if (wireRc !== 0) return wireRc;
+      }
       if (await interrupted()) return 130;
       provStep = 'apply';
       const applyRc = runSpawn(existingVaultPlan.apply);
@@ -5121,18 +5132,18 @@ function cmdConfigSetCommit(rest, value, args) {
   return applyCommitRulesStep({ commitRules: cr }).rc;
 }
 
-const CONFIG_PATH_KEYS = { 'handover.root': 'HANDOVER_DIR', 'luna.vaultPath': 'LUNA_VAULT_PATH' };
+const CONFIG_PATH_KEYS = { 'handover.root': 'HANDOVER_DIR', 'luna.vaultPath': 'LUNA_VAULT_PATH', 'himmel.repo': 'HIMMEL_REPO' };
 function cmdConfigSetPath(name, value, args) {
   const key = CONFIG_PATH_KEYS[name];
   if (!behaviourConfigLib.confPathOk(value)) {
     console.error(`himmelctl: config set: ${name} must be an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character`);
     return 2;
   }
-  if (key === 'LUNA_VAULT_PATH') {
+  if (key === 'LUNA_VAULT_PATH' || key === 'HIMMEL_REPO') {
     let isDir = false;
     try { isDir = fs.statSync(value).isDirectory(); } catch (_e) { }
     if (!isDir) {
-      console.error(`himmelctl: config set: luna.vaultPath ${value} is not a directory`);
+      console.error(`himmelctl: config set: ${name} ${value} is not a directory`);
       return 2;
     }
   }

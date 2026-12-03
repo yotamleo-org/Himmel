@@ -288,6 +288,60 @@ update_hermes() {
     return 0
 }
 
+review_panels_in_flight() {
+    local rows pid args word exact i script line proc="${HIMMEL_UPDATE_PROC_ROOT:-/proc}"
+    local -a argv
+    rows=$(ps -ww -eo pid=,args= 2>/dev/null) || return 1
+    while read -r pid args; do
+        case "$args" in *critic-panel.sh*|*panel-first-pass.sh*|*critic-first-pass.sh*) ;; *) continue ;; esac
+        argv=() exact=0
+        if [ -r "$proc/$pid/cmdline" ]; then
+            while IFS= read -r -d '' word; do argv+=("$word"); exact=1; done 2>/dev/null < "$proc/$pid/cmdline"
+        fi
+        [ "$exact" = 1 ] || read -r -a argv <<< "$args"
+        case "${argv[0]##*/}" in bash|sh) ;; *) continue ;; esac
+        i=1
+        while [[ ${argv[i]-} == [-+]* ]]; do
+            [[ ${argv[i]} =~ ^-[a-zA-Z]*c ]] && continue 2
+            [[ ${argv[i]} =~ ^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$ ]] && i=$((i + 1))
+            i=$((i + 1))
+        done
+        if [ "$exact" = 0 ]; then
+            while [ "$i" -lt "${#argv[@]}" ] && [[ ! ${argv[i]} =~ (^|/)(critic-panel|panel-first-pass|critic-first-pass)\.sh$ ]]; do i=$((i + 1)); done
+        fi
+        script=${argv[i]-}; script=${script##*/}
+        case "$script" in critic-panel.sh|panel-first-pass.sh|critic-first-pass.sh) ;; *) continue ;; esac
+        line="pid $pid $script"
+        for ((i = i + 1; i < ${#argv[@]}; i++)); do
+            case "${argv[i]}" in --branch|--head) line="$line ${argv[i]} ${argv[i + 1]-}" ;; esac
+        done
+        printf '%s\n' "$line"
+    done <<< "$rows"
+    return 0
+}
+
+wait_for_review_panels() {
+    local bound="${HIMMEL_UPDATE_GATEWAY_WAIT_SECS:-300}" waited=0 step panels
+    case "$bound" in ''|*[!0-9]*) bound=300 ;; esac
+    bound=$((10#$bound))
+    while :; do
+        if ! panels=$(review_panels_in_flight); then
+            GATEWAY_HELD_FOR="could not read the process list, so a running review cannot be ruled out"
+            return 1
+        fi
+        [ -z "$panels" ] && return 0
+        panels=${panels//$'\n'/; }
+        if [ "$waited" -ge "$bound" ]; then
+            GATEWAY_HELD_FOR="waited ${waited}s for the review panel still running: $panels"
+            return 1
+        fi
+        [ "$waited" -eq 0 ] && echo "    waiting up to ${bound}s for a running review panel before the gateway restart: $panels"
+        step=$((bound - waited)); [ "$step" -gt 10 ] && step=10
+        sleep "$step"
+        waited=$((waited + step))
+    done
+}
+
 restart_hermes_gateways() {
     local old_head="$1" new_head="$2"
     [ "$old_head" = "$new_head" ] && return 0
@@ -308,8 +362,14 @@ restart_hermes_gateways() {
     units=$(printf '%s\n' "$units" | awk '{print $1}')
     [ -z "$units" ] && return 0
     echo "    hermes checkout moved — restarting running hermes-gateway units..."
+    local left="${units//$'\n'/ }"
     while IFS= read -r unit; do
         [ -z "$unit" ] && continue
+        if ! wait_for_review_panels; then
+            echo "    pending: hermes-gateway restart NOT done (these units still run pre-pull code) — $GATEWAY_HELD_FOR — after that review ends, run: systemctl --user restart $left"
+            return 0
+        fi
+        left="${left#"$unit"}"; left="${left# }"
         if systemctl --user restart "$unit" >/dev/null 2>&1; then
             echo "    restarted $unit"
         else
@@ -354,12 +414,13 @@ update_codex() {
 
 update_antigravity_backstop() {
     local mode="$1"
-    local t3_home="${T3CODE_HOME:-$HOME/.t3}"
     local installer="$ROOT/scripts/antigravity/install-antigravity-backstop.sh"
-    [ -f "$installer" ] || return 0
-    if [ ! -d "$t3_home/userdata/providers/antigravity" ] && [ ! -d "$HOME/.gemini" ] && ! command -v agy >/dev/null 2>&1; then
-        return 0
-    fi
+    local setup_lib="$ROOT/scripts/t3/harness-setup.sh"
+    [ -f "$installer" ] && [ -f "$setup_lib" ] || return 0
+    # shellcheck source=scripts/t3/harness-setup.sh
+    # shellcheck disable=SC1091
+    . "$setup_lib"
+    harness_setup antigravity || return 0
     echo ""
     echo "==> antigravity user-scope hook backstop"
     if [ "$mode" = "check" ]; then
@@ -1261,7 +1322,7 @@ sync_agy_profiles() {
         if bash "$script" --check --profile "$p" >/dev/null 2>&1; then ready="$ready $p"; else echo "    antigravity_$p is not ready (run --check --profile $p to see why); no allowlist line for it"; fi
     done
     if [ -n "$ready" ]; then
-        echo "    add these ids to the .t3.instance_allowlist array in ~/.himmel/config.json (himmel never writes that file):"
+        echo "    add these ids to the .t3.instance_narrow array in ~/.himmel/config.json (himmel never writes that file):"
         sep=""
         for p in $ready; do printf '%s      "antigravity_%s"' "$sep" "$p"; sep=$',\n'; done
         echo ""
@@ -1293,13 +1354,49 @@ sync_t3_providers() {
         0:*"(no change)"*)
             STATUS_t3_providers="up-to-date"; DETAIL_t3_providers="every profile already has an instance" ;;
         0:*)
-            STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file; add the new ids to .t3.instance_allowlist" ;;
+            STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file; add the new ids to .t3.instance_narrow" ;;
         3:*)
             STATUS_t3_providers="failed"; DETAIL_t3_providers="refused: an instance names a bypass flag; nothing written"
             return 1 ;;
         *)
             STATUS_t3_providers="failed"; DETAIL_t3_providers="settings file unchanged; see the report above"
             return 1 ;;
+    esac
+    return 0
+}
+
+sync_harness_links() {
+    local script="$ROOT/scripts/t3/harness-links.sh" out rc=0
+    if [ ! -f "$script" ]; then
+        echo "==> Harness skill links: skipped (scripts/t3/harness-links.sh is not in this checkout)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="script missing"
+        return 0
+    fi
+    if ! command -v jq >/dev/null 2>&1; then
+        echo "==> Harness skill links: skipped (jq is not on PATH)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="jq missing"
+        return 0
+    fi
+    echo ""
+    echo "==> Harness skill links"
+    out=$(bash "$script" --apply 2>&1) || rc=$?
+    printf '%s\n' "$out" | sed 's/^/    /'
+    if [ "$rc" -ne 0 ]; then
+        STATUS_harness_links="failed"; DETAIL_harness_links="see the report above"
+        return 1
+    fi
+    case "$out" in
+        *"(no change)"*)
+            STATUS_harness_links="up-to-date"
+            case "$out" in
+                *WARN*|*NEEDS-APPROVAL*)
+                    DETAIL_harness_links="no links changed; see warnings above" ;;
+                *)
+                    DETAIL_harness_links="every set-up harness home already linked" ;;
+            esac
+            ;;
+        *)
+            STATUS_harness_links="updated"; DETAIL_harness_links="reconciled skill links in set-up harness homes" ;;
     esac
     return 0
 }
@@ -1381,6 +1478,7 @@ STATUS_env_migration="";              DETAIL_env_migration=""
 STATUS_cron_runner_migration="";      DETAIL_cron_runner_migration=""
 STATUS_t3_providers="";               DETAIL_t3_providers=""
 STATUS_agy_profiles="";               DETAIL_agy_profiles=""
+STATUS_harness_links="";              DETAIL_harness_links=""
 STATUS_config_ui="";                  DETAIL_config_ui=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_bypass_daemon="";              DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
@@ -1883,7 +1981,7 @@ update_luna_template() {
         return 0
     fi
     if [ ! -d "$vault" ]; then
-        STATUS_luna_template="skipped"; DETAIL_luna_template="vault dir not found ($vault)$note"
+        STATUS_luna_template="skipped"; DETAIL_luna_template="LUNA_VAULT_PATH is set but is not a directory$note"
         return 0
     fi
     if [ ! -f "$upgrade" ]; then
@@ -1992,6 +2090,9 @@ EOF
     fi
     if [ -n "$STATUS_t3_providers" ]; then
         printf '    %-14s %-14s %s\n' "t3_providers" "$STATUS_t3_providers" "$DETAIL_t3_providers"
+    fi
+    if [ -n "$STATUS_harness_links" ]; then
+        printf '    %-14s %-14s %s\n' "harness_links" "$STATUS_harness_links" "$DETAIL_harness_links"
     fi
     local pt_name pt_status pt_detail
     while IFS='|' read -r pt_name pt_status pt_detail; do
@@ -3076,6 +3177,8 @@ USAGE
                       profile in T3's settings file; skipped without T3)
                       agy_profiles (Antigravity profile homes before that sync,
                       behind the agy_design_profile flag, default off)
+                      harness_links (link shared user skills into set-up
+                      harness homes)
   --graphify-only     alias for --only graphify: clear a graphify pin-sync skip
                       from a slot with no live Claude session
   --plugins-check     just the plugin install-state report; no git, no network
@@ -3164,7 +3267,7 @@ fi
 if [ "${1:-}" = "--only" ]; then
     only_item="${2:-}"
     if [ -z "$only_item" ]; then
-        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         exit 2
     fi
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
@@ -3203,8 +3306,9 @@ if [ "${1:-}" = "--only" ]; then
         env_migration) run_env_migration apply || only_rc=1 ;;
         t3_providers)  sync_t3_providers || only_rc=1 ;;
         agy_profiles)  sync_agy_profiles || only_rc=1 ;;
+        harness_links) sync_harness_links || only_rc=1 ;;
         *)
-            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
             exit 2 ;;
     esac
     report_qmd_daemon_restart
@@ -3431,6 +3535,7 @@ report_qmd_daemon_restart
 report_drift apply
 sync_agy_profiles || true
 sync_t3_providers || true
+sync_harness_links || true
 
 print_status_table
 
@@ -3473,3 +3578,4 @@ case "$STATUS_luna_template" in
 esac
 gap_audit_offer_safe
 report_session_restart_required
+[ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true

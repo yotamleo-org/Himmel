@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -19,6 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  lintDescriptions,
   lintPositionalArgs,
   makeEntry,
   readSkillFrontmatter,
@@ -359,7 +362,7 @@ test('--max-desc refuses an over-cap description and names the file and length',
 
   const refused = run(['--max-desc', '120', withinCap, overCap]);
   assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /SKILL\.md: description is 1600 chars \(cap 120\)/);
+  assert.match(refused.stderr, /SKILL\.md: description is 1600 chars \(cap 250\)/);
   assert.ok(!refused.stderr.includes('flat-command'), 'a within-cap file must not be reported');
 
   assert.equal(run(['--max-desc', '120']).status, 2, 'lint mode needs at least one path');
@@ -381,7 +384,7 @@ test('vendoredRoot does not search above the repo root (CR finding, PR #777)', (
   const run = (args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', cwd: CWD });
   const result = run(['--max-desc', '120', stray]);
   assert.equal(result.status, 1, 'a VENDORED.md above the repo root must not exempt an over-cap file');
-  assert.match(result.stderr, /stray\/SKILL\.md: description is 1600 chars \(cap 120\)/);
+  assert.match(result.stderr, /stray\/SKILL\.md: description is 1600 chars \(cap 250\)/);
 
   rmSync(join(ROOT, 'VENDORED.md'));
   rmSync(join(CWD, 'stray'), { recursive: true });
@@ -405,7 +408,7 @@ test('a `local=` entry in VENDORED.md is NOT exempted by its own marker (CR roun
 
   const caught = run(['--max-desc', '120', mine]);
   assert.equal(caught.status, 1, 'a local= file must be linted, not laundered by the tree marker');
-  assert.match(caught.stderr, /mine\/SKILL\.md: description is 1600 chars \(cap 120\)/);
+  assert.match(caught.stderr, /mine\/SKILL\.md: description is 1600 chars \(cap 250\)/);
 
   rmSync(tree, { recursive: true });
 });
@@ -735,4 +738,105 @@ test('S2: an entry without the field counts in both, in the scope, the total and
   const estimate = run(['--estimate']);
   assert.equal(estimate.status, 0, estimate.stderr);
   assert.match(estimate.stdout, new RegExp(`listed: ${summary.total.listedChars} chars`));
+});
+
+function whenFixture(t) {
+  const repo = join(makeTmpDir('skill-cost-when-'), 'repo');
+  t.after(() => rmSync(dirname(repo), { recursive: true, force: true }));
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill-cost.mjs');
+  const add = (rel, frontmatter) => {
+    write(join(repo, rel), skill(frontmatter));
+    return join(repo, rel);
+  };
+  const lint = (...files) => spawnSync(process.execPath, [cli, '--max-desc', '120', ...files], { encoding: 'utf8', cwd: repo });
+  return { repo, add, lint };
+}
+
+const TAGGED_LONG = 'Fixture skill that renders a fixture for the suite. Use when a row needs a tagged model-invoked description that is longer than the old flat cap of 120.';
+
+test('W1: a model-invoked skill with no when clause fails', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('skills/plain/SKILL.md', 'name: plain\ndescription: Fixture skill that renders a fixture.'));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /plain\/SKILL\.md: no when clause: add a sentence starting "Use when", "Use for" or "Use to"/);
+});
+
+test('W2: the same skill with a "Use when" sentence of 121-250 characters passes', (t) => {
+  const { add, lint } = whenFixture(t);
+  assert.ok(TAGGED_LONG.length > 120 && TAGGED_LONG.length <= 250, `fixture is ${TAGGED_LONG.length} chars`);
+  const result = lint(add('skills/tagged/SKILL.md', `name: tagged\ndescription: ${TAGGED_LONG}`));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('W3 control: a manual-only skill with no tag at 120 characters passes', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('skills/manual/SKILL.md', `name: manual\ndescription: ${'m'.repeat(120)}\ndisable-model-invocation: true`));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('W4 control: a manual-only skill at 121 characters fails', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('skills/manual/SKILL.md', `name: manual\ndescription: ${'m'.repeat(121)}\ndisable-model-invocation: true`));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /manual\/SKILL\.md: description is 121 chars \(cap 120\)/);
+});
+
+test('W5 control: a tagged model-invoked skill at 251 characters fails', (t) => {
+  const { add, lint } = whenFixture(t);
+  const head = 'Use when a fixture needs it. ';
+  const description = head + 'x'.repeat(251 - head.length);
+  const result = lint(add('skills/long/SKILL.md', `name: long\ndescription: ${description}`));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /long\/SKILL\.md: description is 251 chars \(cap 250\)/);
+});
+
+test('W6 control: a vendored skill with no tag passes', (t) => {
+  const { repo, add, lint } = whenFixture(t);
+  write(join(repo, 'vendor', 'VENDORED.md'), 'vendored_from=someone/upstream@1.0.0 path=skills/up\n');
+  const result = lint(add('vendor/skills/up/SKILL.md', 'name: up\ndescription: Upstream text with no tag.'));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('W7: a local= skill under a VENDORED.md with no tag fails', (t) => {
+  const { repo, add, lint } = whenFixture(t);
+  write(join(repo, 'vendor', 'VENDORED.md'), 'vendored_from=someone/upstream@1.0.0 path=skills/up\n\nlocal=skills/mine\n');
+  const result = lint(add('vendor/skills/mine/SKILL.md', 'name: mine\ndescription: Our own text with no tag.'));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /mine\/SKILL\.md: no when clause/);
+});
+
+test('W8: "Use when." alone is not a when clause', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('skills/bare/SKILL.md', 'name: bare\ndescription: Fixture skill. Use when.'));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /bare\/SKILL\.md: no when clause/);
+});
+
+test('W9: "Use for X. Not Y." is not a when clause', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('skills/short/SKILL.md', 'name: short\ndescription: Use for X. Not Y.'));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /short\/SKILL\.md: no when clause/);
+});
+
+test('W10 control: an untagged .agents/skills mirror at 120 characters passes', (t) => {
+  const { add, lint } = whenFixture(t);
+  const result = lint(add('.agents/skills/mirror/SKILL.md', `name: mirror\ndescription: ${'a'.repeat(120)}`));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('tree: no skill in the hook roots or plugins/himmel-{gh,jira}/skills fails the description rule', () => {
+  const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const md = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => join(dir, f)) : []);
+  const skills = (dir) => (existsSync(dir) ? readdirSync(dir).map((s) => join(dir, s, 'SKILL.md')).filter((f) => existsSync(f)) : []);
+  const plugins = readdirSync(join(repo, 'marketplace', 'plugins')).map((p) => join(repo, 'marketplace', 'plugins', p));
+  const files = [
+    ...md(join(repo, '.claude', 'commands')),
+    ...skills(join(repo, '.claude', 'skills')),
+    ...skills(join(repo, '.agents', 'skills')),
+    ...plugins.flatMap((p) => [...md(join(p, 'commands')), ...skills(join(p, 'skills'))]),
+    ...['himmel-gh', 'himmel-jira'].flatMap((p) => skills(join(repo, 'plugins', p, 'skills'))),
+  ];
+  const offenders = lintDescriptions(files, { manualMax: 120, modelMax: 250 });
+  assert.deepEqual(offenders.map((o) => o.file.slice(repo.length + 1)), []);
 });

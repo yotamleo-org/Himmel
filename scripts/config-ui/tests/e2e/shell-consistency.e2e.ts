@@ -56,7 +56,7 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
   await identity("fleet", "fleet");
   await page.locator("a.chief-page").first().click();
   await expect(page).toHaveURL(/console=/);
-  const back = page.getByRole("link", { name: /back to fleet/i });
+  const back = page.getByRole("link", { name: /back to chief board/i });
   await expect(back, "a chief page has a back control").toBeVisible();
   await identity("chief", "fleet");
   await back.click();

@@ -77,6 +77,19 @@ write_atomic() {
   return 0
 }
 
+write_keys_out() {
+  [ -n "${USAGE_PRODUCER_KEYS_OUT:-}" ] || return 0
+  local answer="${1:-}" keys
+  printf '%s' "$answer" | jq -e 'type=="object"' >/dev/null 2>&1 || answer="{}"
+  keys=$(jq -n --argjson a "$answer" --argjson i "$(printf '%s' "$input" | jq -c 'if type=="object" then . else {} end' 2>/dev/null || echo '{}')" '
+    def leaves: paths(type != "object" and type != "array") | map(tostring) | join(".");
+    [ ($a | leaves),
+      ((($i.rate_limits // {}) | if type=="object" then . else {} end) | leaves | "rate_limits." + .) ]
+  ' 2>/dev/null)
+  [ -n "$keys" ] && write_atomic "$USAGE_PRODUCER_KEYS_OUT" "$keys" || echo "WARN usage-cache-producer: key-path write failed" >&2
+  return 0
+}
+
 build_hud() {
   local cache="$1" bl="" used limit ex_present
   ex_present=$(printf '%s' "$cache" | jq -r 'if ((.extra_usage // {}) | type=="object") and (((.extra_usage // {}) | length) > 0) then "1" else "" end' 2>/dev/null)
@@ -153,6 +166,7 @@ stdin_seven_reset=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.resets_
 stdin_five_present=$(printf '%s' "$input" | jq -r 'if ((.rate_limits | type) == "object") and (.rate_limits.five_hour | if type == "null" then true elif type == "object" then (.utilization == null and .used_percentage == null) else false end) then "1" else "" end' 2>/dev/null)
 
 if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
+  write_keys_out ""
   if [ -f "$CACHE_FILE" ] && [ "${USAGE_FORCE_REFRESH:-}" != "1" ]; then
     age=$(( now_epoch - $(file_mtime "$CACHE_FILE") ))
     if [ "$age" -ge 0 ] && [ "$age" -lt "$CACHE_TTL" ]; then
@@ -249,6 +263,8 @@ if [ -z "$fetched" ] || ! printf '%s' "$fetched" | jq -e 'type=="object"' >/dev/
   echo "WARN usage-cache-producer: usage fetch failed; keeping previous cache" >&2
   exit 0
 fi
+
+write_keys_out "$fetched"
 
 if [ -n "$account_hash" ]; then
   live_account_hash=$(current_account_hash)

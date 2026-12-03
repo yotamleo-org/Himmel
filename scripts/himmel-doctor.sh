@@ -229,9 +229,9 @@ check_c3() {
         # shellcheck source=scripts/lib/vault-sync.sh
         . "$SELF_DIR/lib/vault-sync.sh"
         if vault_has_sync "$v"; then
-            emit WARN C3-luna "luna vault ($v) has non-handover change(s) dirty over ${dirty_min} min: $stale — the vault sweeper (scripts/luna/vault-sweep-cadence.sh) owns its commits, so a stall here means the sweep is stuck" "check bash $(printf %q "$REPO_ROOT/scripts/luna/vault-sweep-cadence.sh") status and scripts/luna/vault-stall-cadence.sh status (a vault still on the github-sync plugin: check the plugin); do not hand-commit"
+            emit WARN C3-luna "luna vault ($v) has non-handover change(s) dirty over ${dirty_min} min: $stale — the vault sweeper (scripts/luna/vault-sweep-cadence.sh) owns its commits, so a stall here means the sweep is stuck" "check bash $(printf %q "$REPO_ROOT/scripts/luna/vault-sweep-cadence.sh") status and scripts/luna/vault-stall-cadence.sh status (a vault still on the github-sync plugin: check the plugin); do not hand-commit (except a PR-lane path such as docs/ or _CLAUDE.md, which is never auto-committed on main: that one goes on a branch)"
         else
-            emit WARN C3-luna "luna vault ($v) has non-handover change(s) dirty over ${dirty_min} min: $stale — the vault has no git remote and no sync plugin, so nothing commits it" "commit it (git add -A && git commit in the vault), or let the stall cadence commit it: set LUNA_VAULT_AUTOCOMMIT=1 in ~/.himmel/himmel.conf, then arm it with bash $(printf %q "$REPO_ROOT/scripts/luna/vault-stall-cadence.sh") arm --vault $(printf %q "$v") (or add a remote / sync plugin)"
+            emit WARN C3-luna "luna vault ($v) has non-handover change(s) dirty over ${dirty_min} min: $stale — the vault has no git remote and no sync plugin, so nothing commits it" "commit it in the vault (a note on main: git add <path> && git commit; a PR-lane path — CLAUDE.md, _CLAUDE.md, docs/, _Templates/, .gitignore, .obsidian/ — on a branch: git switch -c chore/<slug> first), or let the stall cadence commit the notes: set LUNA_VAULT_AUTOCOMMIT=1 in ~/.himmel/himmel.conf, then arm it with bash $(printf %q "$REPO_ROOT/scripts/luna/vault-stall-cadence.sh") arm --vault $(printf %q "$v") (or add a remote / sync plugin)"
         fi
     elif [ "$fresh" = 1 ]; then
         emit OK C3-luna "luna vault has only fresh (under ${dirty_min} min) non-handover changes — sync tick pending"
@@ -1772,6 +1772,44 @@ check_c98_wrapped_window() {
     fi
     emit WARN C98-wrapped-window "wrapped, lock-free window(s) still open past $min min: $lingering -- each idle window still draws the subscription budget" \
         "for each: bash $REPO_ROOT/scripts/handover/chief-kit/close-wrapped-worker.sh --check [--chief for a chief] $bucket/<name>.md, then the same without --check; a chief's waiter closes these on its own each sample, so check that one is armed"
+}
+
+check_c124_vm_orphan() {
+    local lease="${HIMMEL_DOCTOR_VMLEASE:-$REPO_ROOT/scripts/vm/vm-lease.sh}" bound="${HIMMEL_DOCTOR_VMLEASE_TIMEOUT:-75}"
+    local out rc=0 vm state a b c owned="" bad="" line
+    if [ -z "$_TIMEOUT_BIN" ]; then
+        emit INFO C124-vm-orphan "VM orphans not checked: no timeout or gtimeout on PATH"
+        return 0
+    fi
+    out="$("$_TIMEOUT_BIN" -k 5 "$bound" bash "$lease" status 2>/dev/null </dev/null)" || rc=$?
+    if [ "$rc" -eq 5 ]; then
+        line="$(sed -n 's/^# skipped //p' <<<"$out" | head -n 1)"
+        emit INFO C124-vm-orphan "VM orphans not checked: ${line:-skipped}"
+        return 0
+    fi
+    if [ "$rc" -ne 0 ]; then
+        case "$rc" in 124 | 137) line="the ${bound} s bound was hit" ;; *) line="vm-lease.sh status exited $rc" ;; esac
+        emit WARN C124-vm-orphan "test VMs could not be read ($line) -- VBoxManage is there, so running VMs are not being monitored" \
+            "bash $REPO_ROOT/scripts/vm/vm-lease.sh status   # run it alone and read its error"
+        return 0
+    fi
+    while read -r vm state a b c; do
+        [ -n "$vm" ] || continue
+        case "$vm" in \#*) continue ;; esac
+        case "$state" in
+            owned) owned="$owned${owned:+, }$vm ($b, $c)" ;;
+            orphan) bad="$bad${bad:+, }$vm ($a, $b)" ;;
+            *) bad="$bad${bad:+, }$vm (unknown $a)" ;;
+        esac
+    done <<<"$out"
+    if [ -n "$bad" ]; then
+        emit WARN C124-vm-orphan "test VM(s) running with no confirmed owner (an orphan, or an owner that could not be read): $bad" \
+            "read an unknown one with \`bash $REPO_ROOT/scripts/vm/vm-lease.sh status\`; hold an orphan with \`bash $REPO_ROOT/scripts/vm/vm-lease.sh take <vm> --operator --ttl <min>\`, or stop it"
+    elif [ -n "$owned" ]; then
+        emit OK C124-vm-orphan "every running test VM has an owner: $owned"
+    else
+        emit OK C124-vm-orphan "no test VM running"
+    fi
 }
 
 check_c100_fleet() {
@@ -3540,8 +3578,20 @@ check_c46_plugin_enabled_missing() {
     fi
 }
 
+c76_path_gone() {
+    local p="$1"
+    if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi
+    p="$(dirname "$p")"
+    while [ "$p" != "/" ] && [ "$p" != "." ]; do
+        if [ -d "$p" ]; then [ -x "$p" ] && return 0; return 1; fi
+        if [ -L "$p" ]; then return 1; fi
+        p="$(dirname "$p")"
+    done
+    return 0
+}
+
 check_c76_duplicate_plugin_installs() {
-    local max="${HIMMEL_DOCTOR_DUP_PLUGIN_MAX:-3}"
+    local max="${HIMMEL_DOCTOR_DUP_PLUGIN_MAX:-5}"
     local bin="${HIMMEL_DOCTOR_CLAUDE_BIN:-claude}"
     if [ "$bin" = claude ]; then bin="$(command -v claude 2>/dev/null || true)"; fi
     if [ -z "$bin" ] || [ ! -x "$bin" ]; then
@@ -3549,22 +3599,29 @@ check_c76_duplicate_plugin_installs() {
         return
     fi
     command -v jq >/dev/null 2>&1 || { emit INFO C76-duplicate-plugin-installs "jq not found -- duplicate plugin install scan skipped"; return; }
-    local list_json dups
-    if ! list_json="$("$bin" plugin list --json 2>/dev/null)" || [ -z "$list_json" ] || ! dups="$(printf '%s' "$list_json" | jq -r --argjson max "$max" 'if type == "array" then group_by(.id)[] | select(length > $max) | "\(.[0].id) x\(length)" else error("not an array") end' 2>/dev/null)"; then
+    local list_json rows
+    if ! list_json="$("$bin" plugin list --json 2>/dev/null)" || [ -z "$list_json" ] || ! rows="$(printf '%s' "$list_json" | jq -r 'if type == "array" then .[] | select((.scope == "project" or .scope == "local") and ((.projectPath // "") | type == "string" and startswith("/"))) | [.id, .projectPath] | @tsv else error("not an array") end' 2>/dev/null)"; then
         emit INFO C76-duplicate-plugin-installs "'claude plugin list --json' failed or was not a JSON array -- scan skipped"
         return
     fi
-    if [ -z "$dups" ]; then
-        emit OK C76-duplicate-plugin-installs "no plugin is installed more than $max times"
+    local id ppath gone_ids="" live_ids=""
+    while IFS=$'\t' read -r id ppath; do
+        [ -n "$id" ] || continue
+        ppath="${ppath//\\\\/\\}"
+        if c76_path_gone "$ppath"; then gone_ids="${gone_ids}${id}"$'\n'; else live_ids="${live_ids}${id}"$'\n'; fi
+    done <<< "$rows"
+    local gone live worst sev=WARN
+    gone="$(printf '%s' "$gone_ids" | sort | uniq -c | awk '$1 >= 2 { c = $1; $1 = ""; sub(/^ /, ""); printf "%s x%d\n", $0, c }')"
+    live="$(printf '%s' "$live_ids" | sort | uniq -c | awk '{ c = $1; $1 = ""; sub(/^ /, ""); printf "%s x%d\n", $0, c }')"
+    [ -z "$live" ] || emit INFO C76-duplicate-plugin-installs "project/local entries for folders that exist (not stale: live workers, or folders the prune cannot judge), per plugin: $(printf '%s' "$live" | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+    if [ -z "$gone" ]; then
+        emit OK C76-duplicate-plugin-installs "no plugin has 2 or more project/local entries for a folder that is gone"
         return
     fi
-    local line id fix=""
-    while IFS= read -r line; do
-        id="${line% x*}"
-        fix="$fix bash \"$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh\" --plugin $id (dry-run; add --apply);"
-    done <<< "$dups"
-    emit WARN C76-duplicate-plugin-installs "plugin(s) installed more than $max times: $(printf '%s' "$dups" | tr '\n' ',' | sed 's/,$//; s/,/, /g')" \
-        "each copy loads and costs startup time and context; run:$fix"
+    worst="$(printf '%s\n' "$gone" | sed 's/.* x//' | sort -n | tail -n 1)"
+    [ "$worst" -le "$max" ] || sev=FAIL
+    emit "$sev" C76-duplicate-plugin-installs "plugin(s) with project/local installs for folders that no longer exist (limit $max): $(printf '%s' "$gone" | tr '\n' ',' | sed 's/,$//; s/,/, /g')" \
+        "each copy loads and costs startup time and context; dry-run, then add --apply: bash \"$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh\" --prune-gone"
 }
 
 check_c47_runaway_procs() {  # t13b-ok: doctor row that reads ps only, kills nothing
@@ -4415,7 +4472,14 @@ check_c80_status_drift() {
     checkers="$(jq -r '.checkers | join(", ")' <<< "$s")"
     local refresh="re-run the focus refresh: bash scripts/handover/chief-kit/focus-refresh.sh --doc <chief doc>"
     if [ "$(jq -r '.unknown' <<< "$s")" = true ]; then
-        emit WARN C80-status-drift "sdrift=unknown: the check could not read Jira or the PRs" "$refresh"
+        local why fix
+        why="$(jq -r '[.real[] | select(.class == "HEALTH") | .line | sub("^HEALTH +[^ ]+ +"; "") | split(" | ")[0]] | join("; ")' <<< "$s")"
+        fix="$(jq -r '[.real[] | select(.class == "HEALTH") | .line | split(" | ")[] | select(startswith("fix=")) | ltrimstr("fix=") | select(. != "-" and . != "")][0] // ""' <<< "$s")"
+        if [ -n "$why" ]; then
+            emit WARN C80-status-drift "sdrift=unknown: the drift pass did not finish: $why" "${fix:-$refresh}"
+        else
+            emit WARN C80-status-drift "sdrift=unknown: the check could not read Jira or the PRs" "$refresh"
+        fi
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
@@ -4624,7 +4688,7 @@ check_c87_stub_handover_state() {
         return 0
     fi
     if ! root="$(doctor_handover_root 2>/dev/null)" || [ -z "$root" ]; then
-        emit INFO C87-stub-handover-state "HANDOVER_DIR=$HANDOVER_DIR is not a directory -- stub folder not checked"
+        emit INFO C87-stub-handover-state "HANDOVER_DIR is set but is not a directory -- stub folder not checked"
         return 0
     fi
     if [ ! -d "$stub" ]; then
@@ -4870,12 +4934,12 @@ check_c105_memory_truth() {
     case "$rc" in
         0) emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket" ;;
         1)
-            n="$(printf '%s\n' "$out" | grep -cE '^(dead-path|closed-wait) ')"
+            n="$(printf '%s\n' "$out" | grep -cE '^(dead-path|closed-wait|stale-model) ')"
             unchecked=""
             if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
                 unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
             fi
-            emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, or a wait on a ticket the Jira mirror shows Done$unchecked" \
+            emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, or a model name no longer current$unchecked" \
                 "bash $script lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)" ;;
         *) emit INFO C105-memory-truth "check not run: ${out%%$'\n'*}" ;;
     esac
@@ -5147,6 +5211,93 @@ EOF
     emit OK C121-reviewer-effort "every dispatched reviewer row names an effort: $good"
 }
 
+check_c122_user_scope() {
+    command -v node >/dev/null 2>&1 || { emit INFO C122-user-scope "node not on PATH -- user scope not checked"; return 0; }
+    local filter="$REPO_ROOT/scripts/lib/user-scope-filter.cjs" home_r="${HOME:-}" bad="" out kind item where dir n=0
+    [ -f "$filter" ] && [ -f "$REPO_ROOT/scripts/lib/approved-user-scope.json" ] || { emit INFO C122-user-scope "approved user-scope list not in this checkout -- user scope not checked"; return 0; }
+    for dir in "$CLAUDE_DIR_R" "$home_r/.claude-codex" "$home_r/.claude-openrouter" "$home_r/.claude-deepseek" "$home_r/.claude-graphify"; do
+        [ -f "$dir/settings.json" ] || [ "$dir" = "$CLAUDE_DIR_R" ] || continue
+        if [ "$dir" = "$CLAUDE_DIR_R" ]; then
+            out="$(node "$filter" check "$dir/settings.json" "$REPO_ROOT" --skills "$dir/skills" 2>&1)" || { emit WARN C122-user-scope "$dir/settings.json could not be read: ${out%%$'\n'*}" "repair or remove the file"; return 0; }
+        else
+            local skills=()
+            [ "$dir" = "$home_r/.claude-graphify" ] || skills=(--skills "$dir/skills")
+            out="$(node "$filter" check "$dir/settings.json" "$REPO_ROOT" --no-hooks ${skills[@]+"${skills[@]}"} 2>&1)" || { emit WARN C122-user-scope "$dir/settings.json could not be read: ${out%%$'\n'*}" "re-run the lane launcher to reseed the profile"; return 0; }
+        fi
+        where="${dir/#$home_r/\~}"
+        while IFS=$'\t' read -r kind item; do
+            [ -n "$kind" ] || continue
+            n=$((n + 1))
+            [ "$n" -gt 6 ] || bad="${bad:+$bad; }$where $kind '$item'"
+        done <<EOF
+$out
+EOF
+    done
+    if [ "$n" -gt 0 ]; then
+        [ "$n" -le 6 ] || bad="$bad; and $((n - 6)) more"
+        emit WARN C122-user-scope "$n user-scope item(s) are not on scripts/lib/approved-user-scope.json: $bad" \
+            "run bash $REPO_ROOT/scripts/setup/remove-user-scope-wide-rules.sh (it backs up first) for the wide rules decision 1912 removed; remove any other item from that settings.json or skills dir (a lane profile heals on the next launch of its launcher), or add it to scripts/lib/approved-user-scope.json in a PR if it is meant to stay"
+        return 0
+    fi
+    emit OK C122-user-scope "user-scope hooks, allow rules, env and skills are all on scripts/lib/approved-user-scope.json"
+}
+
+check_c123_harness_sources() {
+    local prog="${HIMMEL_DOCTOR_HARNESS_LINKS:-$REPO_ROOT/scripts/t3/harness-links.sh}"
+    local out body err err_line="" rc=0 emitted_warn=0 line sev rest remedy
+    if [ ! -f "$prog" ]; then
+        emit INFO C123-harness-sources "check not run: $prog is missing"
+        return 0
+    fi
+    out="$(
+        {
+            err="$(bash "$prog" --check 2>&1 1>&3)"
+            rc=$?
+            if [ "$rc" -ne 0 ]; then
+                printf '\037%s' "${err%%$'\n'*}" >&3
+            fi
+            exit "$rc"
+        } 3>&1
+    )" || rc=$?
+    body="$out"
+    if [ "$rc" -ne 0 ]; then
+        body="${out%%$'\037'*}"
+        err_line="${out#*$'\037'}"
+    fi
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+        emit WARN C123-harness-sources "harness-links.sh --check exited rc=$rc: ${err_line:-no diagnostic emitted}" "run: bash $prog --check"
+        return 0
+    fi
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        sev="${line%% *}"
+        rest="${line#* }"
+        case "$sev" in
+            OK) emit OK C123-harness-sources "$rest" ;;
+            INFO) emit INFO C123-harness-sources "$rest" ;;
+            WARN)
+                emitted_warn=1
+                case "$rest" in
+                    *NEEDS-APPROVAL*) remedy="add approved skill names to scripts/lib/approved-user-scope.json in a PR, or remove unvetted skills from ~/.agents/skills" ;;
+                    *"SPARE="*) remedy="keep ~/.agents/skills at or below the SPARE skill slot limit, then run bash scripts/himmel-update.sh --only harness_links" ;;
+                    *dangling*|*"target missing"*|*"missing skills target"*) remedy="restore the missing skill target or remove the broken symlink (or run bash scripts/himmel-update.sh --only harness_links for registry-owned links)" ;;
+                    *) remedy="bash scripts/himmel-update.sh --only harness_links (or /himmel-ops:himmel-update)" ;;
+                esac
+                emit WARN C123-harness-sources "$rest" "$remedy"
+                ;;
+            *)
+                emitted_warn=1
+                emit WARN C123-harness-sources "$line" "run: bash $prog --check"
+                ;;
+        esac
+    done <<EOF
+$body
+EOF
+    if [ "$rc" -eq 1 ] && [ "$emitted_warn" -eq 0 ]; then
+        emit WARN C123-harness-sources "harness-links.sh --check exited rc=1: ${err_line:-no WARN row emitted}" "run: bash $prog --check"
+    fi
+}
+
 doctor_wants() {
     [ -z "$ONLY" ] && return 0
     case "$ONLY" in *",$1,"*) return 0 ;; esac
@@ -5313,6 +5464,9 @@ run_check C118 check_c118_sudo_chat
 run_check C119 check_c119_unsigned_ready
 run_check C120 check_c120_build_unsigned
 run_check C121 check_c121_reviewer_effort
+run_check C122 check_c122_user_scope
+run_check C123 check_c123_harness_sources
+run_check C124 check_c124_vm_orphan
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

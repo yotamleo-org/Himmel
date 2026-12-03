@@ -63,8 +63,7 @@
 #      NOT chief, decided, stop — an explicit non-chief marker always
 #      wins immediately, before the transcript is even read.
 #   2. Otherwise, a BOUNDED head read of transcript_path (the launch prompt
-#      lives in the first turns, unlike orchestrator-inline-guard.sh's
-#      model-tail-sniff, which reads the END for the MOST RECENT turn) —
+#      lives in the first turns) —
 #      default CHIEF_DISPATCH_TRANSCRIPT_HEAD_LINES leading JSONL lines,
 #      scoped to the FIRST entry whose "type" is "user", further scoped to
 #      the FIRST handover-doc path NAMED in that turn's own text (in order —
@@ -76,8 +75,7 @@
 #      user turn (not the raw file head) matters: a system prompt, a tool
 #      result, or an assistant turn merely MENTIONING such a path must not
 #      count, only the session's own actual launch turn. This
-#      is the same class of best-effort, explicitly-unsupported transcript
-#      read orchestrator-inline-guard.sh documents for model detection: a
+#      is a best-effort, explicitly-unsupported transcript read: a
 #      wrong read only ever costs a missed fire (fail-open), never a false
 #      deny, because it is one signal among an AND-of-two-conditions gate.
 #   3. Otherwise: NOT chief. A missing/unreadable/unparseable transcript,
@@ -104,6 +102,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 input=$(cat 2>/dev/null || true)
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-chief-dispatch.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 log_record() {
     local override="$1" log now session subagent log_dir
     log="${CHIEF_DISPATCH_LOG:-${HOME:-}/.claude/chief-dispatch-guard/overrides.jsonl}"

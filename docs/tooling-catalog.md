@@ -67,8 +67,8 @@ truth for presence; named profiles can still opt in. Full detail:
 | `plannotator-effective-html` | HTML design/UI artifact kit (design-artifact, html, html-diagram/-plan/-prototype/-wireframe) | ON-DEMAND — `design` profile only: measured 1 invocation in 1628 transcripts against ~630 tok/session cost, so it opts in per-dispatch instead of riding the ALWAYS tier |
 | `frontend-design` | Anthropic's frontend-design skill (official marketplace, local-path entry) | ON-DEMAND — `design` profile only; already cached; activation remains per profile |
 | `ui-ux-pro-max` | UI/UX design intelligence (7 skills), himmel entry pinned to upstream tag `v2.15.0` over HTTPS (replaces the old `ui-ux-pro-max@ui-ux-pro-max-skill` install; the operator script removes it) | ON-DEMAND, `design` core; catalog id `ui-ux-pro-max@himmel` |
-| `impeccable` | Design fluency skill (23 commands, 4 agents), himmel marketplace entry pinned to upstream tag `skill-v4.10.0` over HTTPS as a `git-subdir` source on `plugin/` (same pattern as the earlier plugin entries; a `url`+`path` source caches the whole repo and loses the agents/hooks) | ON-DEMAND — `design` profile only; replaces the user-scope `~/.claude/skills/impeccable` copy |
-| `find-docs` | `/find-docs`: current library, framework and API documentation lookup through the Context7 CLI (MIT, upstash/context7 `skills/find-docs`). himmel marketplace git-subdir entry pinned to upstream commit `be7f5c3075dde929a59f130a5b6e2d33926ab027` over HTTPS (replaces the user-scope `~/.claude/skills/find-docs` copy, which ignored `enabledPlugins` and loaded in every session). Install: `claude plugin install find-docs@himmel` | ON-DEMAND — `user` profile (plus the operator profile); off in every other profile; catalog id `find-docs@himmel` |
+| `impeccable` | Design fluency skill (23 commands, 4 agents), himmel marketplace entry pinned to upstream tag `skill-v4.12.0` over HTTPS as a `git-subdir` source on `plugin/` (same pattern as the earlier plugin entries; a `url`+`path` source caches the whole repo and loses the agents/hooks) | ON-DEMAND — `design` profile only; replaces the user-scope `~/.claude/skills/impeccable` copy |
+| `find-docs` | `/find-docs`: current library, framework and API documentation lookup through the Context7 CLI (MIT, upstash/context7 `skills/find-docs`). himmel marketplace git-subdir entry pinned to upstream commit `2c58674c313d45194ec7333f8ee3c6e811d742fa` over HTTPS (replaces the user-scope `~/.claude/skills/find-docs` copy, which ignored `enabledPlugins` and loaded in every session). Install: `claude plugin install find-docs@himmel` | ON-DEMAND — `user` profile (plus the operator profile); off in every other profile; catalog id `find-docs@himmel` |
 | `emilkowalski-skills` | Emil Kowalski's design-engineering/animation skills: all 15 upstream skills load, including animation-performance (a marketplace `skills` list never restricts anything, so animate-expo, mobile-native and write-swift cannot be excluded without a fork). MIT, sha-pinned, `strict:false`, no skills list | ON-DEMAND, `design-motion` profile; catalog id `@himmel` |
 | `taste-skill-core` | Leonxlnx/taste-skill, all 13 upstream skills in ONE plugin (sha-pinned, `strict:true`; the former imagegen and styles split never restricted anything) | ON-DEMAND, `design` core |
 | `shadcn-mcp` | himmel wrapper plugin for the shadcn/ui registry MCP (`npx shadcn@4.21.0 mcp`, no API key; upstream ships no plugin) | ON-DEMAND, `design` core |
@@ -125,8 +125,8 @@ drift report; no marketplace install source or live setting is changed.
 | Plugin ID | Availability / default | Candidate profile | Refreshed target pin |
 |-----------|------------------------|-------------------|----------------------|
 | `superpowers@claude-plugins-official` | Available, off by default | `workflow-full` — upstream workflow kit, alternative to lean-skills | `obra/superpowers` `v7.0.2` (`22f0b463e7a5e579904dd6211a520321035526f7`) |
-| `mattpocock-skills@claude-plugins-official` | Available, off by default | `typescript-coach` — TypeScript/workflow coaching | `mattpocock/skills` HEAD `d65391149dbb5fe76478e76fa8d5122b2aa5a70e` |
-| `coderabbit@claude-plugins-official` | Available, off by default | `review-coderabbit` — optional keyed review skills; credential decision remains open | `coderabbitai/skills` HEAD `4baf5ada0b20ca2fd014660a84c43ae589ff346e` |
+| `mattpocock-skills@claude-plugins-official` | Available, off by default | `typescript-coach` — TypeScript/workflow coaching | `mattpocock/skills` HEAD `bbadaa631c37af594e5a05c9cefacd9956136b18` |
+| `coderabbit@claude-plugins-official` | Available, off by default | `review-coderabbit` — optional keyed review skills; credential decision remains open | `coderabbitai/skills` HEAD `f0c27e8b1c8f0bf9e51dd30d55ae4d1effef5071` |
 
 `scroll-world@scroll-world` also remains installed and off by default.
 
@@ -1316,9 +1316,9 @@ committed.
 Scripts for luna vault maintenance and session import. Operator-invoked
 on demand; nothing here runs automatically.
 
-- `scripts/luna/backfill-sessions.sh` — Render historical Claude session
-  transcripts into the luna vault as structured session notes (same schema as
-  the live `end-session-wiki` hook, with `source: claude-backfill`). CREATE-only
+- `scripts/luna/backfill-sessions.sh` — Render historical Claude and Codex session
+  transcripts (`--source claude|codex|antigravity|all`; Antigravity step logs fail closed until folder lookup is wired) into the luna vault as structured session notes (same schema as
+  the live `end-session-wiki` hook, with `source: <harness>-backfill`). CREATE-only
   (never overwrites); idempotent via ledger at `~/.claude/luna-backfill-state.json`.
   Scope flags: default = current project, `--all` = every project, `--project
   <path>` (repeatable) = specific repo(s). `--dry-run` prints counts without
@@ -1554,20 +1554,23 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   It also ignores the librarian's cold trees (`handovers/**/archive/**`, `sessions/_archive/**`)
   in `luna` and adds the `luna-archive` qmd collection over them, so `qmd -c luna-archive`
   still finds an archived doc.
-- `scripts/handover/librarian.sh` — archives finished handover docs, old session notes and
-  one-shot `auto-arm-status-*.md` notes. A bucket-root doc is finished when no queue lock
-  covers it or its siblings, its newest marker is WRAPPED or HALTED (or its ticket is Done
-  in the Jira mirror) and the group is older than `--days` (30). The doc, its `-RESUME*`,
-  `-HANDOFF*`, `-judge-*` and `<stem>.*` siblings `git mv` into `<bucket>/archive/YYYY-MM/`
-  with one `_index.md` line each; relative links are rewritten in the same pass. Chief
-  docs, the `specs/` tree and the ledgers are never read. Sessions older than 30 days go to
+- `scripts/handover/librarian.sh` — keeps the bucket top level short. A group of top-level
+  files (a chief doc with its manifest, sidecars and lock files; a worker doc with its
+  `-RESUME*`, `-HANDOFF*`, `-judge-*`, `<stem>.*` siblings and label-joined launcher; or
+  one file) moves into `<bucket>/archive/YYYY-MM/` with one `_index.md` line each when no
+  member is pinned (K1 to K12: a held queue lock, a pending arm, a live process, a live
+  chief's manifest, an open T3 binding, a 30 minute grace, a fixed-path reader in himmel,
+  a ledger in use, a held flock, a doc a live session names, a recent cloud route). The
+  dry run prints `KEEP <pins> <file>` or `MOVE <file> -> <dir>/` per file and the
+  `top-level: now= projected=` counts. Relative links are rewritten in a moved doc, never
+  in one that stays. The `specs/` tree and other folders are never read. Sessions older than 30 days go to
   `sessions/_archive/YYYY-MM/`, auto-arm notes older than 7 days to
   `<root>/archive/auto-arm-status/YYYY-MM/`. Moves only, never a delete or an overwrite; an
-  untracked file or an existing destination is skipped with a `SKIP` line. Dry run unless
+  untracked bucket file moves by rename; a clash takes a `.dup-<n>` name. Dry run unless
   `--apply`: `bash scripts/handover/librarian.sh` prints the move list. The first live
   `--apply` needs the luna auto-committer and Obsidian sync paused. Test `test-librarian.sh`.
 - `scripts/handover/librarian-cadence.sh arm|status|disarm` — the cron schedule around the
-  librarian (daily 04:23; `--every-days N` to change it), with a flow-run row per fire and a
+  librarian (every 15 minutes; `--every-days N` for daily 04:23 every N days), with a flow-run row per fire and a
   cadence alert on failure. The runner is a dry run unless armed with `--apply`. Arming is an
   operator act. Test `test-librarian-cadence.sh`.
 - `scripts/handover/librarian.sh --require-cited DIR` — the opt-in compounding gate (off by
@@ -1703,8 +1706,8 @@ no resident poller and no tokens. Pure bash + `gh` +
 `jq`, delta-gated, zero tokens on a no-delta day — it never invokes `claude`.
 
 - `scripts/upstreams/upstream-watch.sh` (no args) — inventories open
-  PRs/issues authored by the operator (`gh search prs`/`gh search issues
-  --author <me> --state open`), excluding the operator's own repos. Per item:
+  PRs/issues authored by the operator (paginated `GET search/issues`, main first;
+  public-only pool fallback on refusal), excluding the operator's own repos. Per item:
   comment count + most recent non-self comment, review count, CI conclusion
   read at the item's CURRENT head SHA (never a possibly-stale rollup field,
   the same method the earlier upstream-sweep report used),
@@ -1779,7 +1782,10 @@ no resident poller and no tokens. Pure bash + `gh` +
   (one writer). A refused commit older than `LUNA_VAULT_STALL_THRESHOLD_MIN`
   (default 45) goes through `scripts/luna/vault-stall-chief.sh` as one line
   naming hook, file and reason: the live chief's inbox first, Telegram only when
-  no chief is live. Test: `scripts/luna/test-vault-sweep-cadence.sh`.
+  no chief is live. A push that fails on two runs in a row goes through the same
+  sink once per episode, saying to pull the remote branch and then push; while
+  that episode is open, a run with nothing new to commit still retries the push.
+  Test: `scripts/luna/test-vault-sweep-cadence.sh`.
 - `scripts/luna/vault-stall-cadence.sh run [--vault <p>] [--dry-run]|arm|status|disarm`
   — every 15 min, catches a vault auto-commit stall (staged paths
   plus a last commit older than `VAULT_STALL_MIN`, default 25 min) and
@@ -1874,6 +1880,7 @@ Shell scripts that implement `/pr-check` sub-steps. Called by the `/pr-check` co
 - `scripts/cr/critic-panel.sh` + `scripts/cr/critics.json` — NIM critic panel (roster defined in `critics.json`). **`critics.json`'s `panel` holds two rows — `codex`/`gpt-6.2-sol` (tier `paid`, mode `hard`, required) and `coderabbit` (the GitHub app, `best-effort`, never dispatched by the panel) — and NO free critics; a separate `claude_floor` entry (`claude`/`claude-opus-5-5`, effort `medium`) runs only when codex is exhausted.** The free lane was **removed deliberately** — it made more trouble than it was worth: gptoss + kimi dropped 2026-07-03 (their 12%/13% ledger agreed-rate was noise), and the surviving qwen3coder anchor kept erroring rc=1. Paid-by-default is the intended posture, not drift. So `/pr-check` **auto-runs the PAID codex anchor by default** (~2min, bounded by the 240 s per-member timeout): an unset `CR_PROFILE` **AND** unset `CRITIC_PANEL_TIERS` resolve to tier filter `free` (`CRITIC_PANEL_TIERS` is the low-level override, honored ONLY when `CR_PROFILE` is unset), which matches zero rows, so the panel falls back to the paid anchor — **spending the OpenAI subscription usage budget on any default run that actually runs the panel** — skipped, and therefore free, on an empty diff or `CR_PROFILE=none` (an accepted cost). Note this fallback also bypasses the triviality gate, which only fires when `paid` is already IN the tier filter. `CR_PROFILE=none` = instant claude-only (skip panel). `CR_PROFILE=thorough` = adds the `thorough` tier (currently EMPTY — kept for future heavier critics). `CR_PROFILE=paid` / `free,paid` = the paid codex critic. Any other value is the tier filter verbatim. **`CR_PROFILE` is authoritative:** `/pr-check` loads it from `.env` and the panel derives its tiers from it directly — it wins over the low-level `CRITIC_PANEL_TIERS` override (honored only when `CR_PROFILE` is unset). This closed a drift where a run hand-scoped the panel to free-only and silently dropped the paid critic. Retired the gemini-only CR lane. Per-member hang protection via `CRITIC_TIMEOUT_SECS` — default **240 s**, which is ALSO the fallback when the supplied value is non-numeric or ≤0 (the panel warns and uses 240 rather than failing). It was raised from 150 s after codex + qwen3coder were seen clipping at 150 s. It needs the `timeout` binary, but does not *require* it: when `timeout` is absent the panel prints "per-member hang protection disabled" and runs each member **unbounded**.
 - `scripts/cr/ledger-append.sh` — appends `finding` / `avail` / `usage` records to the CR ledger (`cr-critic-scores.jsonl`); called by `/pr-check` adjudication step. The `usage` kind records a chars/4 **estimated** token count for a critic (hermes does not expose real usage through the one-shot sanctioned script); written best-effort by `critic-first-pass.sh` when `CR_USAGE_LOG=1`. The `score` kind is one row per COMPLETED critic run (rc 0 or the all-dropped rc 4; a failed run writes none): `critical`/`important`/`suggestions` counts (+ `dropped`), `model`, `head`, and `raw_path` — so a clean 0/0/0 verdict is distinguishable from a non-run. `critic-first-pass.sh` writes it, and keeps the raw critic response at `raw_path` under `cr-panel-raw/` beside the ledger (`<head12>.<slug>.<diff|artifact>.<UTC ts>.<pid>.raw`, mode 0600); files older than `CR_RAW_RETAIN_DAYS` (default 30) are pruned on each write — no separate sweeper process. Fail-open: a raw/ledger write failure warns and never changes the critic's stdout or exit code. Every ledger reader filters on `kind`, so a `score` row changes no gate verdict.
 - `scripts/cr/cr-scores.sh` — generates a per-critic correctness scorecard from the ledger; surfaced via `/cr-scores`. Adds an estimated-token Usage section (per-model + cumulative) when the ledger holds `usage` records.
+- `scripts/cr/export-cr-training-data.py` + `scripts/cr/prefilter-rerank.py` — offline CR dataset exporter and post-critic shadow-mode confidence annotator (`Alibaba-NLP/gte-reranker-modernbert-base` INT8 ONNX under `~/.himmel/models/cr-prefilter/`; `crit`, `imp`, and escape-class findings are structurally protected, and missing weights degrade to a clean no-op). Tests: `scripts/cr/test-export-cr-training-data.py`, `scripts/cr/test-prefilter-rerank.sh`. Reference: [internals/colab-gpu-lane.md](internals/colab-gpu-lane.md).
 
 ## OpenRouter free-tier watcher (`scripts/openrouter/free-watch.sh`)
 
@@ -1902,3 +1909,7 @@ One-shot bootstrap that derives a SCOPED, read-only monitoring key
 `quota-gauge-alibaba.ts` / `alibaba-probe-once.ts` never hold account-level
 credentials. Idempotent; run with `bun scripts/alibaba/create-monitoring-key.ts`.
 Rerun it on monitoring-key rotation — never reuse the master pair for polling.
+
+## Colab MCP stdio bridge (`scripts/colab/colab-mcp-stdio.py`)
+
+Stdlib Python Streamable HTTP + SSE MCP bridge for `https://colaboratory.googleapis.com/mcp` with in-memory ADC access-token refresh, OAuth/proxy token redaction, orphan-runtime journal reconciliation (`~/.himmel/state/colab-active-runtimes.json`), HTTP 502/503/504 + `DEADLINE_EXCEEDED` kernel reattach, and, for work wrapped in `ColabRuntimeSession` (the plain `--stdio` loop only forwards requests), guaranteed `delete_runtime` teardown of the lane's own runtime (any other active runtime fails the teardown by id and is never deleted). Test: `scripts/colab/test-colab-mcp-stdio.py`. Reference: [internals/colab-gpu-lane.md](internals/colab-gpu-lane.md).

@@ -133,6 +133,24 @@ printf 'HANDOVER_DIR=%s\n' "$root" > "$cache/.env"
 err="$(run_env 2>&1 >/dev/null)"
 hasnt "env matches: no warning" "$err" "exported HANDOVER_DIR"
 
+printf 'HANDOVER_DIR=%s\n' "$other_root" > "$cache/.env"
+rc=0
+out="$(HOME="$fakehome" HIMMELCTL_CACHE_DIR="$cache" HANDOVER_DIR="PLACEHOLDER-NOT-A-DIR" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "$RR" 389 2>&1)" || rc=$?
+check "exported placeholder + good .env: rc=2" "$rc" "2"
+has "exported placeholder + good .env: masks exported value" "$out" "exported HANDOVER_DIR (<not-a-directory>)"
+has "exported placeholder + good .env: keeps good .env root" "$out" "($other_root)"
+has "exported placeholder + good .env: keeps resolver diagnostic" "$out" "HANDOVER_DIR is set but is not a directory"
+hasnt "exported placeholder + good .env: prints no placeholder" "$out" "PLACEHOLDER-NOT-A-DIR"
+
+printf 'HANDOVER_DIR=PLACEHOLDER-NOT-A-DIR\n' > "$cache/.env"
+rc=0
+out="$(HOME="$fakehome" HIMMELCTL_CACHE_DIR="$cache" HANDOVER_DIR="$root" HANDOVER_REGISTRY="$reg" bash "$R" --repo-root "$RR" 389 2>&1)" || rc=$?
+check "good exported + placeholder .env: rc=0" "$rc" "0"
+has "good exported + placeholder .env: keeps good exported root" "$out" "exported HANDOVER_DIR ($root)"
+has "good exported + placeholder .env: masks .env value" "$out" "overrides the configured root (<not-a-directory>)"
+has "good exported + placeholder .env: exported root still resolves item" "$out" "RESUME-389-V2 line one"
+hasnt "good exported + placeholder .env: prints no placeholder" "$out" "PLACEHOLDER-NOT-A-DIR"
+
 mkdir -p "$tmp/real-repo"; ln -s "$tmp/real-repo" "$tmp/link-repo"
 reg_ln="$tmp/registry-symlink.json"
 printf '{ "repos": { "himmel": { "path": "%s", "user": "yotamleo", "jira_project": "ACME" } } }\n' "$tmp/link-repo" > "$reg_ln"

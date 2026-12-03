@@ -119,9 +119,11 @@ run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "2: rc 0" "$rc" 0
 contains "2: gh asked about PR 777" "$calls" "pr view 777"
 contains "2: close called with --fleet and the worker doc" "$calls" "close --fleet $MANIFEST $WORKER"
-contains "2: primary fast-forwarded" "$calls" "git -C $WM_PRIMARY pull --ff-only"
+contains "2: primary fetched origin main into its tracking ref" "$calls" "git -C $WM_PRIMARY fetch origin +refs/heads/main:refs/remotes/origin/main"
+contains "2: primary fast-forwarded to the tracking ref" "$calls" "git -C $WM_PRIMARY merge --ff-only refs/remotes/origin/main"
+lacks "2: never a pull (it reads FETCH_HEAD)" "$calls" " pull"
 contains "2: board re-rendered with --changed" "$calls" "board --doc $CHIEF --changed"
-check "2: close, pull and board each ran exactly once" "$(grep -c -e '^close ' -e '^git ' -e '^board ' "$WM_CALLS")" 3
+check "2: close, fetch, merge and board each ran exactly once" "$(grep -c -e '^close ' -e '^git ' -e '^board ' "$WM_CALLS")" 4
 bullet="$(tail -n 1 "$CHIEF")"
 contains "2: bullet records mergeCommit.oid[0:8]" "$bullet" "MERGED #777 → abcdef01"
 lacks "2: bullet never carries the head oid" "$bullet" "11111111"
@@ -467,6 +469,30 @@ printf 'focus-version: v1.1.3\n' >> "$CHIEF"
 WM_FOCUS="$W/bin/focus-hang" WM_FOCUS_TIMEOUT=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "26b: a hung focus refresh never fails the wrap" "$rc" 0
 contains "26b: it is cut at the timeout" "$out" "focus=FAILED:timeout"
+cat > "$W/bin/focus-tmo" <<'EOS'
+#!/usr/bin/env bash
+tr '\0' ' ' < "/proc/$PPID/cmdline" | awk '{print $4}' > "$WM_TMO_OUT"
+echo focus=ok
+EOS
+chmod +x "$W/bin/focus-tmo"
+focus_default="$(sed -n 's/^BUDGET="${FOCUS_REFRESH_BUDGET:-\([0-9][0-9]*\)}"$/\1/p' "$HERE/focus-refresh.sh")"
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+WM_TMO_OUT="$W/tmo-default" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: the outer timeout default is the refresh's own budget plus 30 s" "$(cat "$W/tmo-default")" "$((focus_default + 30))"
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=100 WM_TMO_OUT="$W/tmo-budget" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: a set FOCUS_REFRESH_BUDGET moves the outer timeout with it" "$(cat "$W/tmo-budget")" 130
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=100 WM_FOCUS_TIMEOUT=77 WM_TMO_OUT="$W/tmo-over" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: WM_FOCUS_TIMEOUT still overrides" "$(cat "$W/tmo-over")" 77
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=abc WM_TMO_OUT="$W/tmo-abc" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b3: a non-numeric FOCUS_REFRESH_BUDGET never fails the wrap" "$rc" 0
+check "26b3: and the outer timeout falls back to the default plus 30 s" "$(cat "$W/tmo-abc")" "$((focus_default + 30))"
 for opt in 'focus-version: auto' ''; do
     fixture
     printf 'tracker: https://example.invalid/t\nrelease: R1\n' >> "$CHIEF"
@@ -578,6 +604,58 @@ check "29: a refused close prunes nothing" "$(is_dir "$WT_C")" yes
 wt_fixture "$WT_C"
 WM_PR_STATE=OPEN run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "29: an unmerged PR prunes nothing" "$(is_dir "$WT_C")" yes
+
+REALGIT="$(command -v git)"
+RACE="$W/race"; mkdir -p "$RACE"
+git init -q --bare "$RACE/o.git" 2>/dev/null; git -C "$RACE/o.git" symbolic-ref HEAD refs/heads/main
+git clone -q "$RACE/o.git" "$RACE/s" 2>/dev/null
+git -C "$RACE/s" config user.email t@test.com; git -C "$RACE/s" config user.name t; git -C "$RACE/s" config maintenance.auto false
+git -C "$RACE/s" checkout -q -B main
+printf 'a\n' > "$RACE/s/f"; git -C "$RACE/s" add f; git -C "$RACE/s" commit -q -m a; git -C "$RACE/s" push -q origin main 2>/dev/null
+git clone -q "$RACE/o.git" "$RACE/p" 2>/dev/null; git clone -q "$RACE/o.git" "$RACE/p2" 2>/dev/null
+RACE_START="$(git -C "$RACE/p" rev-parse HEAD 2>/dev/null)"
+git -C "$RACE/p" config remote.origin.fetch '+refs/heads/feat:refs/remotes/origin/feat'
+printf 'b\n' > "$RACE/s/f"; git -C "$RACE/s" commit -q -a -m b; git -C "$RACE/s" branch feat
+git -C "$RACE/s" push -q origin main feat 2>/dev/null
+RACE_TIP="$(git -C "$RACE/s" rev-parse main)"
+mkdir -p "$RACE/shim"
+for f in "$("$REALGIT" --exec-path)"/*; do ln -sf "$f" "$RACE/shim/${f##*/}"; done
+rm -f "$RACE/shim/git"
+cat > "$RACE/shim/git" <<EOF
+#!/usr/bin/env bash
+repo=.; sub="\${1:-}"
+if [ "\$sub" = -C ]; then repo="\$2"; sub="\${3:-}"; fi
+if [ "\$sub" = fetch ]; then
+    "$REALGIT" "\$@"; rc=\$?
+    gd="\$("$REALGIT" -C "\$repo" rev-parse --absolute-git-dir)"
+    printf '%s\t\tbranch feat of other\n' "\$RACE_SIDE" >> "\$gd/FETCH_HEAD"
+    exit \$rc
+fi
+exec "$REALGIT" "\$@"
+EOF
+chmod +x "$RACE/shim/git"
+side_of() { "$REALGIT" -C "$1" -c user.name=t -c user.email=t@t commit-tree "$("$REALGIT" -C "$1" rev-parse 'HEAD^{tree}')" -p "$("$REALGIT" -C "$1" rev-parse HEAD)" -m side; }
+SIDE_P="$(side_of "$RACE/p")"; SIDE_P2="$(side_of "$RACE/p2")"
+check "30 fixture: the primary's side commit exists" "$(git -C "$RACE/p" cat-file -t "$SIDE_P" 2>/dev/null)" "commit"
+check "30 fixture: the control checkout's side commit exists" "$(git -C "$RACE/p2" cat-file -t "$SIDE_P2" 2>/dev/null)" "commit"
+pull_out="$(RACE_SIDE="$SIDE_P2" GIT_EXEC_PATH="$RACE/shim" "$REALGIT" -C "$RACE/p2" pull --ff-only 2>&1)"; pull_rc=$?
+check "30 control: the injected race makes a plain pull fail" "$pull_rc" 128
+contains "30 control: with the multiple-branches error" "$pull_out" "multiple branches"
+check "30 fixture: the primary's fetch mapping leaves main out" "$(git -C "$RACE/p" config remote.origin.fetch)" "+refs/heads/feat:refs/remotes/origin/feat"
+check "30 fixture: the primary sits at its clone commit, behind origin" "$([ -n "$RACE_START" ] && [ "$(git -C "$RACE/p" rev-parse HEAD)" = "$RACE_START" ] && [ "$RACE_START" != "$RACE_TIP" ] && echo behind)" "behind"
+fixture
+RACE_SIDE="$SIDE_P" WM_GIT="$RACE/shim/git" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "30: a wrap whose pull step overlaps another fetch: rc 0" "$rc" 0
+check "30: the primary holds origin's tip" "$(git -C "$RACE/p" rev-parse HEAD)" "$RACE_TIP"
+check "30: FETCH_HEAD holds the script's own record then the side record" "$(wc -l < "$RACE/p/.git/FETCH_HEAD" | tr -d ' ')" 2
+check "30: the last FETCH_HEAD line is exactly the side record" "$(tail -n 1 "$RACE/p/.git/FETCH_HEAD")" "$(printf '%s\t\tbranch feat of other' "$SIDE_P")"
+contains "30: the bullet is logged" "$(tail -n 1 "$CHIEF")" "MERGED #777"
+git -C "$RACE/p2" -c user.name=t -c user.email=t@t commit -q --allow-empty -m local-only
+printf 'c\n' > "$RACE/s/f"; git -C "$RACE/s" commit -q -a -m c; git -C "$RACE/s" push -q origin main 2>/dev/null
+fixture
+WM_GIT="$REALGIT" WM_PRIMARY="$RACE/p2" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "30b: a diverged primary fails the step, rc 5" "$rc" 5
+contains "30b: names the step" "$out" "step pull failed"
 
 check "28: no case wrote the default mirror's versions file" "$SENT_BEFORE" "$(cksum < "$SENT" 2>/dev/null)"
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails FAILED"; exit 1; }

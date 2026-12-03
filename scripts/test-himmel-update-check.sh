@@ -5,13 +5,6 @@
 # (scripts/ci/run-shell-tests.sh SKIP_LIST'd the monolith wholesale, and a real
 # bug — — shipped straight through that gap).
 #
-# Every case here is hermetic under the CI runner: local bare-git-repo
-# fixtures under its own $TMP, PATH-independent (no real network, no station
-# marketplace/plugin registration), and HOME/CLAUDE_CONFIG_DIR/HERMES_HOME are
-# pinned to throwaway dirs below. The one case that genuinely needs the real
-# station HOME (the `--only marketplace` sub-case of Test 19) stays behind in
-# test-himmel-update.sh, which stays on SKIP_LIST for that reason alone.
-#
 # himmel-update.sh resolves its own repo root via BASH_SOURCE/.. and cd's there,
 # so we test it by COPYING it into a throwaway mock clone and running it from
 # inside that clone. This exercises the real --check logic (git fetch + behind

@@ -174,7 +174,7 @@ mkdir -p "$tmp/b6"; cp "$tmp/filled_worker.md" "$tmp/b6/filled_worker.md"
     && bash "$HERE/fleet-manifest.sh" control set "$tmp/b6/chief.fleet.json" --mode active --expect-gen 1 \
     && bash "$HERE/fleet-manifest.sh" add "$tmp/b6/chief.fleet.json" "$tmp/b6/filled_worker.md" --lane native --pending; } >/dev/null \
     || bad "6b fixture: the chief manifest for the filled worker brief could not be built"
-rc=0; out="$(run_worker "$tmp/b6/filled_worker.md" --profile worker-impl --fleet "$tmp/b6/chief.fleet.json")" || rc=$?
+rc=0; out="$(unset HIMMEL_CONSOLE_NAME; run_worker "$tmp/b6/filled_worker.md" --profile worker-impl --fleet "$tmp/b6/chief.fleet.json")" || rc=$?
 [ "$rc" -eq 0 ] && ok "6b a filled worker-brief-template launches from the chief's manifest" || bad "6b filled worker-brief-template refused (rc=$rc): $out"
 rc=0; out="$(run_worker "$tmp/filled_judge.md" --judge)" || rc=$?
 [ "$rc" -eq 0 ] && ok "6c a filled judge-brief-template launches" || bad "6c filled judge-brief-template refused (rc=$rc): $out"
@@ -536,7 +536,234 @@ rc_with=0; err_with="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" 
 rm -f "$BRIEF_LINT_TEST_SPECS/"*
 rc_without=0; err_without="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" "$tmp/bnsp.md" 2>&1 >/dev/null)" || rc_without=$?
 { [ "$rc_with" -eq "$rc_without" ] && [ "$err_with" = "$err_without" ] && [ "$rc_with" -eq 3 ]; } && ok "8s3 brief-lint answers the same with the fixture specs removed" || bad "8s3 specs changed the answer: rc $rc_with vs $rc_without: [$err_with] vs [$err_without]"
-rm -f "$NEEDS/$KP-9640"; unset BRIEF_LINT_TEST_NEEDS BRIEF_LINT_TEST_GOLDEN BRIEF_LINT_TEST_SPECS
+RL="$tmp/rl"; mkdir -p "$RL/ghbin"
+rl_kit() {
+    mkdir -p "$1/scripts/handover" || return 1
+    cp -r "$HERE" "$1/scripts/handover/chief-kit" && cp -r "$HERE/../../lib" "$1/scripts/lib" || return 1
+    git init -q "$1" && git -C "$1" remote add origin "${2:-git@github.com:o/r.git}"
+}
+RL_KIT="$RL/kit"; rl_kit "$RL_KIT" || exit 1
+RL_GH="$RL/gh-stub"
+cat > "$RL_GH" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_LOG.argv"
+printf '%s\n' "$$" >> "$STUB_LOG.pid"
+[ "${STUB_MODE:-ok}" != sleep ] || { sleep 30 & wait; }
+printf '%s' "$STUB_JSON"
+[ "${STUB_MODE:-ok}" != fail ] || exit 1
+exit 0
+STUBEOF
+chmod +x "$RL_GH"; cp "$RL_GH" "$RL/ghbin/gh"
+RL_OPEN='[{"number":5901,"title":"fix: ['"${KP}"'-9640] x","state":"OPEN"}]'
+RL_WRAP=(); RL_SEAM=1
+rl_doc() {
+    mkdir -p "$(dirname "$1")"
+    { printf '%s\n' '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' "# ${4:-${KP}-9640}${3:+ + $3} — a core fix" "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+      if [ "$2" = 1 ]; then printf '%s\n' '- 10:00 LIVE — started'; fi; } > "$1"
+}
+rl_run() {
+    local kit="$1" log="$2" doc="$3" seam=(BRIEF_LINT_GH="$RL_GH"); shift 3
+    [ "$RL_SEAM" -eq 1 ] || seam=(PATH="$RL/ghbin:$PATH")
+    rl_rc=0
+    rl_err="$("${RL_WRAP[@]+"${RL_WRAP[@]}"}" env -u BRIEF_LINT_GH BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" "${seam[@]}" STUB_LOG="$log" STUB_MODE="${STUB_MODE:-ok}" STUB_JSON="${STUB_JSON-$RL_OPEN}" \
+        bash "$kit/scripts/handover/chief-kit/brief-lint.sh" "$@" "$doc" 2>&1 >/dev/null)" || rl_rc=$?
+}
+rl_calls() { local n=0; [ ! -f "$1.argv" ] || n="$(wc -l < "$1.argv" | tr -d ' ')"; printf '%s' "$n"; }
+rl_rows() { local n; n="$(grep -c '"outcome": "relaunch-exempt"' "$1/core-gate.jsonl" 2>/dev/null)"; printf '%s' "${n:-0}"; }
+rl_check() {
+    local label="$1" want="$2" calls="$3" log="$4" s good=1; shift 4
+    [ "$rl_rc" -eq "$want" ] || good=0
+    [ "$(rl_calls "$log")" -eq "$calls" ] || good=0
+    for s in "$@"; do
+        case "$s" in
+            '!'*) ! grep -Fq -- "${s#!}" <<< "$rl_err" || good=0 ;;
+            *) grep -Fq -- "$s" <<< "$rl_err" || good=0 ;;
+        esac
+    done
+    if [ "$good" -eq 1 ]; then ok "$label"; else bad "$label (rc=$rl_rc want $want, calls=$(rl_calls "$log") want $calls): $rl_err"; fi
+}
+rl_argv() {
+    if grep -Fq -- "$3" "$2.argv" 2>/dev/null; then ok "$1"; else bad "$1: stub argv lacks '$3': $(cat "$2.argv" 2>/dev/null)"; fi
+}
+rl_group_gone() {
+    local pid n=0; pid="$(head -n 1 "$1.pid" 2>/dev/null)"
+    [ -n "$pid" ] || return 1
+    while kill -0 -- "-$pid" 2>/dev/null; do n=$((n + 1)); [ "$n" -le 20 ] || return 1; sleep 0.1; done
+    return 0
+}
+rl_doc "$RL/r1/${KP}-9640-N1-x-2026-11-26.md" 1; L1="$RL/r1/log"
+rl_run "$RL_KIT" "$L1" "$RL/r1/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "R1 a ran doc with an open PR naming its BYPASS-NEEDS-SPEC key is exempt (rc 0, bypass= and relaunch-exempt shown)" 0 1 "$L1" 'bypass=' 'relaunch-exempt'
+{ [ "$(rl_rows "$RL/r1")" -eq 1 ] && grep -Fq '"prs": [5901]' "$RL/r1/core-gate.jsonl"; } && ok "R1 one relaunch-exempt row with prs [5901]" || bad "R1 jsonl: $(cat "$RL/r1/core-gate.jsonl" 2>/dev/null)"
+rl_argv "R1 the read asks for open PRs" "$L1" '--state open'
+rl_argv "R1 the read is pinned to the origin's repository" "$L1" '-R o/r'
+git -C "$RL_KIT" remote set-url origin https://github.com/o/r || exit 1
+rl_doc "$RL/r1h/${KP}-9640-N1-x-2026-11-26.md" 1; L1H="$RL/r1h/log"
+rl_run "$RL_KIT" "$L1H" "$RL/r1h/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "R1 an https origin is exempt too" 0 1 "$L1H" 'bypass=' 'relaunch-exempt'
+rl_argv "R1 the https origin gives -R o/r" "$L1H" '-R o/r'
+git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git || exit 1
+rl_run "$RL_KIT" "$L1" "$RL/r1/${KP}-9640-N1-x-2026-11-26.md"
+[ "$rl_rc" -eq 0 ] && [ "$(rl_rows "$RL/r1")" -eq 1 ] && ok "R2 a second relaunch leaves one relaunch-exempt row" || bad "R2 rc=$rl_rc rows=$(rl_rows "$RL/r1")"
+rl_doc "$RL/r3/${KP}-9640-N1-x-2026-11-26.md" 1; L3="$RL/r3/log"
+rl_run "$RL_KIT" "$L3" "$RL/r3/${KP}-9640-N1-x-2026-11-26.md" --core-only
+rl_check "R3 --core-only exempts the same relaunch" 0 1 "$L3" 'relaunch-exempt'
+rl_doc "$RL/r4/${KP}-9640-N1-x-2026-11-26.md" 1
+printf '%s\n' '# a sidecar' '- not a worker doc' > "$RL/r4/${KP}-9640-N1-x-2026-11-26-PR-BODY.md"
+rl_doc "$RL/r4/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0; L4="$RL/r4/log"
+rl_run "$RL_KIT" "$L4" "$RL/r4/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "R4 a fresh RESUME doc whose one predecessor has run is exempt" 0 1 "$L4" 'relaunch-exempt'
+rl_doc "$RL/r4a/${KP}-9640-N1a-x-2026-11-26.md" 1
+rl_doc "$RL/r4a/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0; L4A="$RL/r4a/log"
+rl_run "$RL_KIT" "$L4A" "$RL/r4a/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "R4a a b-token RESUME doc counts an a-token predecessor" 0 1 "$L4A" 'relaunch-exempt'
+rl_doc "$RL/n1/${KP}-9640-N1-x-2026-11-26.md" 0; LN1="$RL/n1/log"
+rl_run "$RL_KIT" "$LN1" "$RL/n1/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N1 a fresh brief for the same key is still refused, no gh read" 3 0 "$LN1" 'no spec-review record'
+rl_doc "$RL/n1b/${KP}-9640-N1-x-2026-11-26.md" 0
+rl_doc "$RL/n1b/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0; LN1B="$RL/n1b/log"
+rl_run "$RL_KIT" "$LN1B" "$RL/n1b/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1b a RESUME doc whose predecessor has not run is refused, no gh read" 3 0 "$LN1B" 'no spec-review record'
+rl_doc "$RL/n1c/${KP}-9640-N1-x-2026-11-26.md" 1
+rl_doc "$RL/n1c/${KP}-9640-N1a-x-2026-11-26.md" 1
+rl_doc "$RL/n1c/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0; LN1C="$RL/n1c/log"
+rl_run "$RL_KIT" "$LN1C" "$RL/n1c/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1c a RESUME doc with two ran predecessors is refused, no gh read" 3 0 "$LN1C" 'no spec-review record'
+rl_doc "$RL/n1d/${KP}-9640-N1-x-2026-11-26.md" 1
+rl_doc "$RL/n1d/${KP}-9640-N1c-x-2026-11-26-RESUME.md" 0; LN1D="$RL/n1d/log"
+rl_run "$RL_KIT" "$LN1D" "$RL/n1d/${KP}-9640-N1c-x-2026-11-26-RESUME.md"
+rl_check "N1d a RESUME doc that skipped a letter is refused, no gh read" 3 0 "$LN1D" 'no spec-review record'
+rl_doc "$RL/n1e/${KP}-9640-N2-x-N1-y-2026-11-26.md" 1
+rl_doc "$RL/n1e/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0; LN1E="$RL/n1e/log"
+rl_run "$RL_KIT" "$LN1E" "$RL/n1e/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1e a doc of another worker that only carries the predecessor token in its slug is no predecessor, no gh read" 3 0 "$LN1E" 'no spec-review record'
+rl_doc "$RL/n1f/${KP}-9640-N1-x-2026-11-26.md" 1
+rl_doc "$RL/n1f/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 ${KP}-9411; LN1F="$RL/n1f/log"
+rl_run "$RL_KIT" "$LN1F" "$RL/n1f/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1f a RESUME doc naming a key its predecessor does not name is refused, no gh read" 3 0 "$LN1F" 'no spec-review record'
+rl_doc "$RL/n1g/${KP}-9640-N1-x-2026-11-26.md" 1 ${KP}-94110
+rl_doc "$RL/n1g/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 ${KP}-9411; LN1G="$RL/n1g/log"
+rl_run "$RL_KIT" "$LN1G" "$RL/n1g/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1g a predecessor naming only a longer key (a key it merely contains) does not cover the RESUME doc's key, no gh read" 3 0 "$LN1G" 'no spec-review record'
+rl_doc "$RL/n1h/${KP}-9640-N1-x-2026-11-26.md" 1 '' ${KP}-9640suffix || exit 1
+rl_doc "$RL/n1h/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 || exit 1; LN1H="$RL/n1h/log"
+rl_run "$RL_KIT" "$LN1H" "$RL/n1h/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1h a predecessor naming the key only as a prefix of a longer word does not cover the RESUME doc's key, no gh read" 3 0 "$LN1H" 'no spec-review record'
+rl_doc "$RL/n1i/${KP}-9640-N1-x-2026-11-26.md" 1 '' ${KP}-9640é || exit 1
+rl_doc "$RL/n1i/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 || exit 1; LN1I="$RL/n1i/log"
+LC_ALL=C rl_run "$RL_KIT" "$LN1I" "$RL/n1i/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1i a predecessor naming the key followed by a non-ASCII letter is refused under the C locale too, no gh read" 3 0 "$LN1I" 'no spec-review record'
+rl_doc "$RL/r4b/${KP}-9640-N1-x-2026-11-26.md" 1 '' ${KP}-9640—fix || exit 1
+rl_doc "$RL/r4b/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 || exit 1; L4B="$RL/r4b/log"
+LC_ALL=C rl_run "$RL_KIT" "$L4B" "$RL/r4b/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "R4b a predecessor naming the key directly before an em dash covers the RESUME doc's key" 0 1 "$L4B" 'relaunch-exempt'
+rl_doc "$RL/r4c/${KP}-9640-N1-x-2026-11-26.md" 1 '' 'Follow-up—'"${KP}"'-9640' || exit 1
+rl_doc "$RL/r4c/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0 || exit 1; L4C="$RL/r4c/log"
+LC_ALL=C rl_run "$RL_KIT" "$L4C" "$RL/r4c/${KP}-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "R4c a predecessor naming the key directly after an em dash covers the RESUME doc's key" 0 1 "$L4C" 'relaunch-exempt'
+rl_doc "$RL/n2/${KP}-9640-N1-x-2026-11-26.md" 1; LN2="$RL/n2/log"
+STUB_JSON='[]' rl_run "$RL_KIT" "$LN2" "$RL/n2/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N2 no open PR is refused with today's text and no read-failed clause" 3 1 "$LN2" 'no spec-review record' '!open-PR read failed'
+rl_argv "N2 the read was pinned to o/r" "$LN2" '-R o/r'
+for n3 in 96401 X9640 lower suffix; do
+    case "$n3" in 96401) t='fix: ['"${KP}"'-96401] x' ;; X9640) t='fix: [X'"${KP}"'-9640] x' ;; lower) t='fix: [x'"${KP}"'-9640] x' ;; *) t='fix: ['"${KP}"'-9640suffix] x' ;; esac
+    rl_doc "$RL/n3-$n3/${KP}-9640-N1-x-2026-11-26.md" 1; LN3="$RL/n3-$n3/log"
+    STUB_JSON="[{\"number\":5902,\"title\":\"$t\",\"state\":\"OPEN\"}]" rl_run "$RL_KIT" "$LN3" "$RL/n3-$n3/${KP}-9640-N1-x-2026-11-26.md"
+    rl_check "N3 a PR titled '$t' does not name the key (refused)" 3 1 "$LN3" 'no spec-review record'
+    rl_argv "N3 the read was pinned to o/r ($n3)" "$LN3" '-R o/r'
+done
+rl_doc "$RL/n6/${KP}-9640-N1-x-2026-11-26.md" 1; LN6="$RL/n6/log"
+STUB_JSON='[{"number":5901,"title":"fix: ['"${KP}"'-9640] x","state":"MERGED"}]' rl_run "$RL_KIT" "$LN6" "$RL/n6/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N6 a MERGED PR does not exempt" 3 1 "$LN6" 'no spec-review record'
+rl_argv "N6 the read was pinned to o/r" "$LN6" '-R o/r'
+n4i=0
+for n4 in 'fail|exit 1|[{"number":5901,"title":"fix: ['"${KP}"'-9640] x","state":"OPEN"}]' 'ok|unparseable reply|not json' 'ok|unparseable reply|{}' 'ok|unparseable reply|[{"number":"5901","title":"fix: ['"${KP}"'-9640] x","state":"OPEN"}]' 'sleep|timed out after 1 s|[{"number":5901,"title":"fix: ['"${KP}"'-9640] x","state":"OPEN"}]'; do
+    n4i=$((n4i + 1)); n4mode="${n4%%|*}"; n4rest="${n4#*|}"; n4why="${n4rest%%|*}"; n4json="${n4rest#*|}"
+    rl_doc "$RL/n4-$n4i/${KP}-9640-N1-x-2026-11-26.md" 1; LN4="$RL/n4-$n4i/log"
+    STUB_MODE="$n4mode" STUB_JSON="$n4json" BRIEF_LINT_GH_TIMEOUT=1 rl_run "$RL_KIT" "$LN4" "$RL/n4-$n4i/${KP}-9640-N1-x-2026-11-26.md"
+    rl_check "N4.$n4i a failed read ($n4why) refuses with the read-failed clause" 3 1 "$LN4" 'open-PR read failed' 'confirming by hand' "$n4why" '!relaunch-exempt'
+    rl_argv "N4.$n4i the read was pinned to o/r" "$LN4" '-R o/r'
+    if [ "$n4mode" = sleep ]; then rl_group_gone "$LN4" && ok "N4.$n4i no process of the timed-out read's group is left" || bad "N4.$n4i the timed-out read's group is alive"; fi
+done
+. "$HERE/../../lib/qmd-bounded.sh"
+rl_doc "$RL/n4-6/${KP}-9640-N1b-x-2026-11-26-RESUME.md" 0; rl_doc "$RL/n4-6/${KP}-9640-N1-x-2026-11-26.md" 1; LN46="$RL/n4-6/log"
+RL_WRAP=(qmd_bounded 2); QMD_KILL_GRACE_SECS=1 STUB_MODE=sleep BRIEF_LINT_GH_TIMEOUT=30 rl_run "$RL_KIT" "$LN46" "$RL/n4-6/${KP}-9640-N1b-x-2026-11-26-RESUME.md"; RL_WRAP=()
+rl_check "N4.6 a TERM from the bounded hand-off call: qmd_bounded gives 124, the read had started, nothing exempted" 124 1 "$LN46" '!relaunch-exempt'
+[ "$(rl_rows "$RL/n4-6")" -eq 0 ] && ok "N4.6 no relaunch-exempt row" || bad "N4.6 a row was written"
+rl_group_gone "$LN46" && ok "N4.6 no process of the killed read's group is left" || bad "N4.6 the read's group outlived brief-lint"
+git -C "$RL_KIT" remote set-url origin https://example.com/x || exit 1
+rl_doc "$RL/n5/${KP}-9640-N1-x-2026-11-26.md" 1; LN5="$RL/n5/log"
+rl_run "$RL_KIT" "$LN5" "$RL/n5/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N5 an origin that is not a GitHub remote refuses with no read" 3 0 "$LN5" 'origin not a GitHub remote' 'confirming by hand'
+git -C "$RL_KIT" remote set-url origin https://user:s3cretvalue@example.com/x || exit 1
+rl_doc "$RL/n11/${KP}-9640-N1-x-2026-11-26.md" 1; LN11="$RL/n11/log"
+rl_run "$RL_KIT" "$LN11" "$RL/n11/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N11 a refused origin is printed without its credentials" 3 0 "$LN11" 'origin not a GitHub remote' '!s3cretvalue'
+git -C "$RL_KIT" remote set-url origin https://example.com/tok3npath/x?t=q || exit 1
+rl_doc "$RL/n11b/${KP}-9640-N1-x-2026-11-26.md" 1; LN11B="$RL/n11b/log"
+rl_run "$RL_KIT" "$LN11B" "$RL/n11b/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N11b a refused origin is printed without its path or query" 3 0 "$LN11B" 'origin not a GitHub remote' '!tok3npath' '!t=q'
+git -C "$RL_KIT" remote set-url origin https://t0kenvalue@/repo || exit 1
+rl_doc "$RL/n11c/${KP}-9640-N1-x-2026-11-26.md" 1; LN11C="$RL/n11c/log"
+rl_run "$RL_KIT" "$LN11C" "$RL/n11c/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N11c a malformed origin with userinfo and no host is printed without the userinfo" 3 0 "$LN11C" 'origin not a GitHub remote' '!t0kenvalue'
+git -C "$RL_KIT" remote set-url origin https://t0kuser:t0kpass@/repo || exit 1
+rl_doc "$RL/n11d/${KP}-9640-N1-x-2026-11-26.md" 1; LN11D="$RL/n11d/log"
+rl_run "$RL_KIT" "$LN11D" "$RL/n11d/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N11d a malformed origin with a user and a password and no host is printed without either" 3 0 "$LN11D" 'origin not a GitHub remote' '!t0kuser' '!t0kpass'
+git -C "$RL_KIT" remote set-url origin 'https://T0KENX:p4ssx#frag@example.com/repo' || exit 1
+rl_doc "$RL/n11e/${KP}-9640-N1-x-2026-11-26.md" 1; LN11E="$RL/n11e/log"
+rl_run "$RL_KIT" "$LN11E" "$RL/n11e/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N11e a userinfo holding a fragment mark is printed without the userinfo" 3 0 "$LN11E" 'origin not a GitHub remote' '!T0KENX' '!p4ssx'
+git -C "$RL_KIT" remote set-url origin 'https://T0KENZ:pa/ss@example.com/repo' || exit 1
+rl_doc "$RL/n11f/${KP}-9640-N1-x-2026-11-26.md" 1; LN11F="$RL/n11f/log"
+rl_run "$RL_KIT" "$LN11F" "$RL/n11f/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N11f a userinfo holding a slash is printed without the userinfo" 3 0 "$LN11F" 'origin not a GitHub remote' '!T0KENZ'
+git -C "$RL_KIT" remote set-url origin 'https://T0KENQ:p4sswd#/repo' || exit 1
+rl_doc "$RL/n11g/${KP}-9640-N1-x-2026-11-26.md" 1; LN11G="$RL/n11g/log"
+rl_run "$RL_KIT" "$LN11G" "$RL/n11g/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N11g a credential pair with no at sign is printed without its first half" 3 0 "$LN11G" 'origin not a GitHub remote' '!T0KENQ'
+git -C "$RL_KIT" remote set-url origin 'https://example.com:8080/x' || exit 1
+rl_doc "$RL/n11h/${KP}-9640-N1-x-2026-11-26.md" 1; LN11H="$RL/n11h/log"
+rl_run "$RL_KIT" "$LN11H" "$RL/n11h/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N11h a plain host and port is still named in the refusal" 3 0 "$LN11H" 'origin not a GitHub remote (example.com)'
+git -C "$RL_KIT" remote set-url origin 'https://T0KENR:123/partgit@example.com/repo' || exit 1
+rl_doc "$RL/n11i/${KP}-9640-N1-x-2026-11-26.md" 1; LN11I="$RL/n11i/log"
+rl_run "$RL_KIT" "$LN11I" "$RL/n11i/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N11i a git at sign inside the path does not stand in for the user of the URL" 3 0 "$LN11I" 'origin not a GitHub remote' '!T0KENR'
+git -C "$RL_KIT" remote set-url origin 'ssh://git@host.example/o/r' || exit 1
+rl_doc "$RL/n11j/${KP}-9640-N1-x-2026-11-26.md" 1; LN11J="$RL/n11j/log"
+rl_run "$RL_KIT" "$LN11J" "$RL/n11j/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N11j the git user form still names its host" 3 0 "$LN11J" 'origin not a GitHub remote (host.example)'
+git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git || exit 1
+mk_raw n7 '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' '# '"${KP}"'-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
+mkdir -p "$RL/n7"; cp "$tmp/n7.md" "$RL/n7/${KP}-9411-N1-x-2026-11-26.md"; LN7="$RL/n7/log"
+rl_run "$RL_KIT" "$LN7" "$RL/n7/${KP}-9411-N1-x-2026-11-26.md"
+rl_check "N7 a CORE key with no spec is refused and never reads gh" 3 0 "$LN7" 'core brief '"${KP}"'-9411 is core'
+rl_doc "$RL/n8/${KP}-9640-N1-x-2026-11-26.md" 1; LN8="$RL/n8/log"; mkdir -p "$RL/n8/core-gate.jsonl"
+rl_run "$RL_KIT" "$LN8" "$RL/n8/${KP}-9640-N1-x-2026-11-26.md"
+rl_check "N8 a relaunch exemption that cannot be recorded is refused" 3 1 "$LN8" 'was not recorded' '!relaunch-exempt from'
+for n9 in rm dir; do
+    rl_kit "$RL/kit-n9$n9" || exit 1
+    case "$n9" in rm) rm -f "$RL/kit-n9$n9/scripts/lib/gh-read.sh" ;; *) rm -f "$RL/kit-n9$n9/scripts/lib/gh-read.sh"; mkdir "$RL/kit-n9$n9/scripts/lib/gh-read.sh" ;; esac
+    rl_doc "$RL/n9$n9/${KP}-9640-N1-x-2026-11-26.md" 1; LN9="$RL/n9$n9/log"
+    RL_SEAM=0 rl_run "$RL/kit-n9$n9" "$LN9" "$RL/n9$n9/${KP}-9640-N1-x-2026-11-26.md"
+    rl_check "N9 gh-read.sh $n9: refused, read-failed clause, no gh call" 3 0 "$LN9" 'open-PR read failed (gh-read.sh missing or unreadable' 'confirming by hand' '!relaunch-exempt'
+done
+[ -f "$HERE/../../lib/gh-read.sh" ] && [ ! -d "$HERE/../../lib/gh-read.sh" ] && ok "N9 control: the checkout's own gh-read.sh is untouched" || bad "N9 control: the checkout's gh-read.sh changed"
+git init -q "$RL/evil" && git -C "$RL/evil" remote add origin https://github.com/evil/x
+rl_doc "$RL/n10/${KP}-9640-N1-x-2026-11-26.md" 1; LN10="$RL/n10/log"
+GIT_DIR="$RL/evil/.git" rl_run "$RL_KIT" "$LN10" "$RL/n10/${KP}-9640-N1-x-2026-11-26.md"
+rl_argv "N10 a poisoned GIT_DIR still reads o/r" "$LN10" '-R o/r'
+! grep -Fq 'evil' "$LN10.argv" 2>/dev/null && ok "N10 the read never names the poisoned origin" || bad "N10 the poisoned origin reached the read"
+LZ="$RL/z-log"
+rl_run "$RL_KIT" "$LZ" "$tmp/bug_ran.md"
+rl_check "Z a ran doc whose key is a plain BYPASS reads no gh" 0 0 "$LZ" '!relaunch-exempt'
+rl_doc "$RL/l/${KP}-9640-N1-x-2026-11-26.md" 1; LL="$RL/l/log"
+rc=0; out="$(BRIEF_LINT_GH="$RL_GH" STUB_LOG="$LL" STUB_MODE=ok STUB_JSON="$RL_OPEN" BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" HEADED_ARM_WORKER_PREFLIGHT="$tmp/preflight.sh" WORKER_SESSION_REPO="$tmp" \
+    bash "$RL_KIT/scripts/handover/chief-kit/headed-arm-worker.sh" --dry-run --profile worker-impl "${KP}-9999-x" "$RL/l/${KP}-9640-N1-x-2026-11-26.md" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-5 2>&1)" || rc=$?
+{ grep -Fq 'bypass=' <<< "$out" && grep -Fq 'relaunch-exempt' <<< "$out"; } && ok "L the launcher shows the relaunch-exempt line" || bad "L launcher output (rc=$rc): $out"
+rm -f "$NEEDS/${KP}-9640"; unset BRIEF_LINT_TEST_NEEDS BRIEF_LINT_TEST_GOLDEN BRIEF_LINT_TEST_SPECS
 SPECLINE="$tmp/cg-specline"; mkdir -p "$SPECLINE"
 cg_ticket $KP-9477 Task Medium
 mk sl_core '# '"$KP"'-9477 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'

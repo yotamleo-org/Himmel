@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dispatchAfkCallbacks, noticeChatFromConfig, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
+import { dispatchAfkCallbacks, noticeChatFromConfig, screenSudoCode, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
 import { GROUP_ANONYMOUS_BOT_ID, isOperatorIdentity } from "./gate";
 import { afkTapUnlessLocked, handleInbound, ingestBatch, ingestUpdates, inboundToDelivered, type AutoGate } from "./poller";
 import { sessionDir } from "./bus";
@@ -1224,6 +1224,43 @@ test("button: a tap on the card in a reply group asks for the code in the privat
   expect(other.sent).toEqual([]);
 });
 
+const sudoChatButtons = (sudoChat: number | null = SUDO) => {
+  const b = buttons();
+  const deps: AfkSudoCallbackDeps = { ...b.deps, operatorId: () => OP, prompt: async (chat, text) => { b.sent.push({ chat, text }); return 77; }, answer: async () => {}, sudoChat: () => sudoChat };
+  return { ...b, tap: makeAfkSudoCallback(deps, b.prompts), gate: makeAfkSudoGate(deps, b.prompts) };
+};
+
+test("button: a tap on the card in the sudo chat asks for the nonce in the sudo chat, and the operator's reply there denies", async () => {
+  const b = sudoChatButtons();
+  expect(b.tap(tapOf("afk:deny:abcdefgh", { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(b.sent.map((s) => s.chat)).toEqual([SUDO]);
+  expect(b.prompts.get(SUDO, 77)?.id).toBe("abcdefgh");
+  expect(b.prompts.get(OP, 77)).toBeNull();
+  expect(b.gate(reply("K7QF", 77, { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(b.calls).toEqual([{ args: ["deny", "abcdefgh", "--from", String(OP), "--chat", String(SUDO)], stdin: "K7QF\n" }]);
+});
+
+test("button: the same nonce reply in the sudo chat from a second account, a forward or a caption leaves the request pending", async () => {
+  for (const extra of [{ from: 999 }, { from: GROUP_ANONYMOUS_BOT_ID }, { forwarded: true }, { caption: true }, { sender_chat: SUDO }]) {
+    const b = sudoChatButtons();
+    b.tap(tapOf("afk:deny:abcdefgh", { chat_id: SUDO }));
+    await settle();
+    expect(b.gate(reply("K7QF", 77, { chat_id: SUDO, ...extra })), JSON.stringify(extra)).toBe(true);
+    await settle();
+    expect(b.calls, JSON.stringify(extra)).toEqual([]);
+    expect(b.prompts.get(SUDO, 77)?.used, JSON.stringify(extra)).toBe(false);
+  }
+});
+
+test("button: a tap in the sudo chat while no sudo chat is configured is refused", async () => {
+  const b = sudoChatButtons(null);
+  expect(b.tap(tapOf("afk:deny:abcdefgh", { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(b.sent).toEqual([]);
+});
+
 test("noticeChatFromConfig reads only a JSON integer -[1-9][0-9]{0,15}; a string or anything else is unset", () => {
   const dir = mkdtempSync(join(tmpdir(), "afk-notice-"));
   const read = (body: string) => { const p = join(dir, "afk-sudo.json"); writeFileSync(p, body); return noticeChatFromConfig(p); };
@@ -1239,4 +1276,28 @@ test("noticeChatFromConfig reads only a JSON integer -[1-9][0-9]{0,15}; a string
   expect(read('{"notice\\u005fchat_id": -5333001590}')).toBe(-5333001590);
   expect(read("{")).toBeNull();
   expect(noticeChatFromConfig(join(dir, "absent.json"))).toBeNull();
+});
+
+test("screenSudoCode: only an exact label word or a hash before six digits makes them a number", () => {
+  const passes = ["pid 414524", "PID 414524", "PR 414524", "decision 414524", "see #414524", "kill the process (pid 414524)", "ACME-414524"];
+  for (const t of passes) expect(screenSudoCode(t), t).toEqual({ hold: false, text: t, masked: [] });
+  for (const t of ["pids 414524 ok", "xpr 414524", "pid: 414524", "pid=414524", "the 414524 one", "pid  414524"]) {
+    const s = screenSudoCode(t);
+    expect(s.hold, t).toBe(false);
+    expect(s.hold ? [] : s.masked, t).toEqual(["••••24"]);
+  }
+});
+
+test("screenSudoCode: a command shape or a text of only codes is held, one code among words is redacted", () => {
+  for (const t of ["approve abcdefgh K7QF 123456", "/afk-lockdown", "/op x", "123456", "123456, 654321", "K7QF 123456", "１２３４５６", "#414524"]) expect(screenSudoCode(t), t).toEqual({ hold: true });
+  expect(screenSudoCode("123456 ✅")).toEqual({ hold: false, text: "[number held] ✅", masked: ["••••56"] });
+  expect(screenSudoCode("e\u0301PR 414524 ok")).toEqual({ hold: false, text: "e\u0301PR [number held] ok", masked: ["••••24"] });
+  expect(screenSudoCode("⚠️PR 414524 is open")).toEqual({ hold: false, text: "⚠️PR 414524 is open", masked: [] });
+  expect(screenSudoCode("\u203C\uFE0FPR 414524 is open")).toEqual({ hold: false, text: "\u203C\uFE0FPR 414524 is open", masked: [] });
+  expect(screenSudoCode("x\uFE0FPR 414524 is open")).toEqual({ hold: false, text: "x\uFE0FPR [number held] is open", masked: ["••••24"] });
+  expect(screenSudoCode("xpr 414524 ok")).toEqual({ hold: false, text: "xpr [number held] ok", masked: ["••••24"] });
+  expect(screenSudoCode("x\u200dPR 414524 ok")).toEqual({ hold: false, text: "x\u200dPR [number held] ok", masked: ["••••24"] });
+  expect(screenSudoCode("see PR １２３４５６ and kill 414524 now")).toEqual({ hold: false, text: "see PR １２３４５６ and [number held] now", masked: ["••••24"] });
+  const s = screenSudoCode("done 123456 ok");
+  expect(s).toEqual({ hold: false, text: "[number held] ok", masked: ["••••56"] });
 });

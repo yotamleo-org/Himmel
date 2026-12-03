@@ -132,7 +132,7 @@ chmod +x "$SCHED_STUB/crontab" "$SCHED_STUB/headroom"
 mkdir -p "$TMP/apps/Terminal.app" "$TMP/runners"
 dry_body() {
     local mark="$1" kind="$2" plat=linux-gnu term=none proxy=
-    case "$kind" in runner) plat=darwin23 ;; command) plat=darwin23 term=Terminal ;; at-proxied) proxy=1 ;; esac
+    case "$kind" in runner) plat=darwin23 ;; command) plat=darwin23 term=Terminal ;; at-proxied) proxy=1 ;; runner-proxied) plat=darwin23 proxy=1 ;; esac
     local -a envs=(env -u HIMMEL_BRIDGE_SESSION PATH="$STUB_BIN:$SCHED_STUB:$PATH" OSTYPE="$plat"
                    ARM_TERMINAL_APP="$term" ARM_APP_DIRS="$TMP/apps" ARM_RUNNER_DIR="$TMP/runners")
     [ "$mark" = 1 ] && envs+=(HIMMEL_BRIDGE_SESSION=1)
@@ -141,7 +141,7 @@ dry_body() {
     "${envs[@]}" bash "$ARM" --time "$(future_time)" --handover "$HANDOVER" --dry-run 2>/dev/null \
       | case "$kind" in
           at|at-proxied) awk '/^DRY arm-resume: would at -t/{on=1; next} /^    CMD$/{on=0} on{sub(/^    /,""); print}' ;;
-          runner)  awk '/^DRY arm-resume: runner \(/{on=1; next} /^DRY arm-resume:/{on=0} on{sub(/^    /,""); print}' ;;
+          runner|runner-proxied)  awk '/^DRY arm-resume: runner \(/{on=1; next} /^DRY arm-resume:/{on=0} on{sub(/^    /,""); print}' ;;
           command) awk '/^DRY arm-resume: command file \(/{on=1; next} /^DRY arm-resume:/{on=0} on{sub(/^    /,""); print}' ;;
         esac
 }
@@ -163,6 +163,14 @@ for kind in at at-proxied runner command; do
     B0=$(dry_body 0 "$kind")
     case "$B0" in *HIMMEL_BRIDGE_SESSION*) echo "FAIL T18 $kind body names the marker with none in the caller's env"; FAILED=$((FAILED + 1)) ;;
         *) echo "PASS T18 $kind body names no marker without one" ;; esac
+done
+for kind in at at-proxied runner runner-proxied; do
+    BT=$(dry_body 0 "$kind")
+    case "$kind" in *-proxied) want=proxied ;; *) want=bare ;; esac
+    case "$BT" in *"mode=proxied"*) got=proxied ;; *) got=bare ;; esac
+    assert_eq "S6 $kind yields the $want body" "$want" "$got"
+    if grep -q -E 'unset ARMAUTOMERGE [A-Z_ ]*[ ]PROMPT_TARGET_OK([ ;]|$)' <<<"$BT"; then echo "PASS S6 the $kind body clears PROMPT_TARGET_OK"
+    else echo "FAIL S6 the $kind body keeps PROMPT_TARGET_OK"; FAILED=$((FAILED + 1)); fi
 done
 wrapped_body() {
     HIMMEL_BRIDGE_SESSION=1 PATH="$STUB_BIN:$SCHED_STUB:$PATH" OSTYPE=linux-gnu ARM_TERMINAL_APP=none \

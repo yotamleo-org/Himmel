@@ -302,6 +302,8 @@ is_secret_basename() {
         .env.example|.env.sample|.env.template|.env.dist) return 1 ;;
         .env|.env.*|.envrc|id_rsa|id_ed25519|credentials.json|secrets.yaml|secrets.yml)
             return 0 ;;
+        key-[a-z].env|adc.json|application_default_credentials.json|credentials.db|access_tokens.db)
+            return 0 ;;
         *.pem|*.key|*.p12|*.pfx)
             return 0 ;;
     esac

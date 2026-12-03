@@ -186,7 +186,10 @@ template_version: 3
 >    No variable, loop or xargs around a guarded script. A bullet never
 >    contains `>`; write `→` or `to`. The LIVE bullet moves the
 >    ticket to In Progress and the PR open to In Review, by script
->    (worker-preface.md); do not transition it by hand.
+>    (worker-preface.md); do not transition it by hand. Before any build step
+>    run `gh pr list --state merged --base main --limit 100 --search "<KEY> in:title"`: a
+>    merged PR that names this key and is not listed under Already merged is a
+>    `FINDING` to the chief, not a build.
 > 2. <the deliverables, one numbered item each, named by path>
 > 3. **Tests:** <the suite to write and the specific RED assertion to show
 >    first; the impacted suites you already know about, by name.> Which
@@ -317,6 +320,12 @@ template_version: 3
 >    `round-critical <KEY> --decision <d> --quote "<operator words>" --closure` (or `--finding <id>` for
 >    an operator-critical finding); under standing decision 1418 the chief writes that decision file itself,
 >    quoting 1418 and giving its reason; the chief never skips the file.
+>    **A billed call the auto-mode classifier refuses** (`HIMMEL_BILLED_OK=1`) can never be approved
+>    from the phone: wrap at once with a resume brief and send your chief its absolute path with the
+>    refused line, never a paste line for the operator. The chief files it with
+>    `scripts/handover/chief-kit/billed-bypass-req.sh` and the operator answers one go code
+>    (`docs/internals/bypass-launch-route.md`). A refused API-lane call without that flag may already
+>    have a phone card pending: tell your chief and file no second ask.
 >    <Anything else unusual: a PR body that must carry other
 >    specific numbers, a public-CI wait, a second ticket to comment on but
 >    leave open.>

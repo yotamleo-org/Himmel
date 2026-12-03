@@ -385,6 +385,7 @@ reset_record; reset_session
 printf '{"type":"assistant","timestamp":"2026-11-28T12:00:01.000Z","version":"2.1.999"}\n' > "$PARENT"
 rc=0; out=$(read_rec 2>&1) || rc=$?
 check "R2: no record, transcript 2.1.999 -> rc 2" "$rc" "2"
+contains "unprobed transcript supplies the close gate's named cause" "$out" "live-subagents-unprobed-version=2.1.999"
 contains "R2: names the unprobed version" "$out" "live-subagents: unknown - session $SID has no subagent record and its transcript is Claude Code 2.1.999, not a version this check was probed on (2.1.295 to $KMAX) - cannot decide"
 DOC3="$ROOT/u/b/HIMMEL-nextleg-2026-11-28C-demo-chief.md"
 printf '# A chief\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - chief up\n' > "$DOC3"

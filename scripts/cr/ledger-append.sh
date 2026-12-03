@@ -73,9 +73,11 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/anchor-handoff.sh" || exit 2
 _kf_default="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/known-findings.json"
 kind="${1:-}"; shift || true
-case "$kind" in
-  finding|avail|usage|amend|rekey|attempt|delegation|score|ci-red-unlock|preflight|blast|comments|disposition|dependabot-go|round-scope|impacted|security-audit) ;;
-  *) echo "ledger-append.sh: kind must be finding|avail|usage|amend|rekey|attempt|delegation|score|ci-red-unlock|preflight|blast|comments|disposition|dependabot-go|round-scope|impacted|security-audit" >&2; exit 2;;
+la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage"
+case "$kind" in *[!a-z-]*) _kind_chk="" ;; *) _kind_chk="$kind" ;; esac
+case " $la_kinds batch " in
+  *" $_kind_chk "*) ;;
+  *) echo "ledger-append.sh: kind must be ${la_kinds// /|}|batch" >&2; exit 2;;
 esac
 
 branch="" caller_branch="" head="" model="" responding_model="" id="" severity="" file="" line="" verdict="" status="" artifact="diff" perspective="off"
@@ -85,7 +87,7 @@ crit_n="" imp_n="" sug_n="" dropped_n="" raw_path="" effort=""
 target_head="" disposition="" source="" attest="" pr="" mac=""
 scope="" base_sha="" from_sha="" impacted_n="" unverdicted_n="" skip_n="" rc_n="" hard="-" critic_exit="" persp_sha="" report="" report_sha=""
 local_pass_file="" ruled_skip_file="" count_n="" rekey_mode=0
-suites_blob="" list_mb="" lister_id=""
+suites_blob="" list_mb="" lister_id="" ops_file="" lineage_kind="" family="" actor=""
 while [ $# -gt 0 ]; do case "$1" in
   --branch) branch="$2"; shift 2;; --head) head="$2"; shift 2;;
   --model) model="$2"; shift 2;; --responding-model) responding_model="$2"; shift 2;;
@@ -110,8 +112,17 @@ while [ $# -gt 0 ]; do case "$1" in
   --hit) hit_pairs="$hit_pairs$2"$'\n'; shift 2;;
   --attempt) attempt_num="$2"; shift 2;; --duration-secs) duration_secs="$2"; shift 2;;
   --batch-file) batch_file="$2"; shift 2;;
+  --ops-file) [ -n "${2:-}" ] || { echo "ledger-append.sh: --ops-file requires a path" >&2; exit 2; }
+    ops_file="$2"; shift 2;;
   --target-head) target_head="$2"; shift 2;; --disposition) disposition="$2"; shift 2;;
   --source) source="$2"; shift 2;; --attest) attest="$2"; shift 2;;
+  --kind-of|--family|--actor)
+    if [ "$kind" != lineage ] || [ "$#" -lt 2 ]; then
+      echo "ledger-append.sh: $1 requires a value and the lineage kind" >&2
+      exit 2
+    fi
+    case "$1" in --kind-of) lineage_kind="$2" ;; --family) family="$2" ;; --actor) actor="$2" ;; esac
+    shift 2;;
   --pr) pr="$2"; shift 2;; --mac) mac="$2"; shift 2;;
   --scope) scope="$2"; shift 2;; --base-sha) base_sha="$2"; shift 2;; --from) from_sha="$2"; shift 2;;
   --impacted) impacted_n="$2"; shift 2;; --unverdicted) unverdicted_n="$2"; shift 2;;
@@ -125,6 +136,82 @@ while [ $# -gt 0 ]; do case "$1" in
   --count) count_n="$2"; shift 2;;
   *) echo "ledger-append.sh: unknown $1" >&2; exit 2;;
 esac; done
+
+if [ "$kind" = lineage ]; then
+  git check-ref-format "refs/heads/$branch" >/dev/null &&
+    [ -n "$source" ] && [[ "$source" != *[[:cntrl:]]* ]] || {
+    echo "ledger-append.sh: lineage requires a valid --branch and --source" >&2
+    exit 2
+  }
+  case "$lineage_kind:$actor:$model" in
+    model:launcher:?*|model:sweep:?*|model:chief:?*|void:chief:?*|none:chief:) ;;
+    *) echo "ledger-append.sh: invalid lineage kind, actor or model" >&2; exit 2 ;;
+  esac
+  common=""
+  if [ -z "${CR_LEDGER:-}" ]; then
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
+  fi
+  LEDGER="${CR_LEDGER:-$common/cr-critic-scores.jsonl}" \
+    FAMILY_MODULE="${_kf_default%/*}/../lib/model-family.cjs" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" \
+    BRANCH="$branch" KIND_OF="$lineage_kind" FAMILY="$family" MODEL="$model" SOURCE="$source" ACTOR="$actor" node -e '
+    const fs = require("node:fs"), e = process.env;
+    const { signLineage } = require(e.AMEND_AUTH);
+    const { familyOf } = require(e.FAMILY_MODULE);
+    const want = familyOf(e.MODEL) || "unknown";
+    if (e.FAMILY !== want) {
+      console.error("ledger-append.sh: lineage --family must match the model");
+      process.exit(2);
+    }
+    const row = signLineage({ kind: "lineage", branch: e.BRANCH, kind_of: e.KIND_OF,
+      family: e.FAMILY, model: e.MODEL, source: e.SOURCE, actor: e.ACTOR });
+    if (!row) {
+      console.error("ledger-append.sh: lineage cannot be signed (no readable GO key)");
+      process.exit(14);
+    }
+    fs.appendFileSync(e.LEDGER, JSON.stringify(row) + "\n");
+    process.stdout.write(JSON.stringify(row) + "\n");
+  '
+  exit $?
+fi
+
+if [ "$kind" = "batch" ]; then
+  [ -n "$ops_file" ] || { echo "ledger-append.sh: batch requires --ops-file <path> (one JSON array of argv strings per line)" >&2; exit 2; }
+  [ -f "$ops_file" ] && [ ! -L "$ops_file" ] || { echo "ledger-append.sh: --ops-file '$ops_file' is not a regular file" >&2; exit 2; }
+  OPS_KINDS="$la_kinds" OPS_FILE="$ops_file" SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" node - <<'JS'
+const fs = require("fs"), cp = require("child_process"), e = process.env;
+let text;
+try { text = fs.readFileSync(e.OPS_FILE, "utf8"); } catch (_) {
+  console.error("ledger-append.sh: --ops-file '" + e.OPS_FILE + "' is not readable"); process.exit(2);
+}
+const rows = [];
+const kinds = new Set(e.OPS_KINDS.split(" "));
+text.split("\n").forEach((ln, i) => {
+  if (!ln.trim()) return;
+  let a = null;
+  try { a = JSON.parse(ln); } catch (_) { a = null; }
+  if (!Array.isArray(a) || a.length < 1 || !a.every((x) => typeof x === "string" && !x.includes("\0")) || !kinds.has(a[0])) {
+    console.error("ledger-append.sh: malformed batch row at line " + (i + 1) + " (want a JSON array of strings that starts with a ledger kind other than batch) - NOTHING was written");
+    process.exit(2);
+  }
+  rows.push({ n: i + 1, a });
+});
+if (!rows.length) { console.error("ledger-append.sh: --ops-file holds no rows - NOTHING was written"); process.exit(2); }
+let first = 0, failed = 0;
+for (const r of rows) {
+  const p = cp.spawnSync("bash", [e.SELF, ...r.a], { stdio: "inherit" });
+  const rc = p.status === null ? 1 : p.status;
+  if (rc !== 0) {
+    failed++; if (!first) first = rc;
+    console.error("ledger-append.sh: batch row " + r.n + " (" + r.a[0] + ") exited rc=" + rc);
+  }
+}
+console.log("ledger-append.sh: batch ran " + rows.length + " row(s), " + failed + " failed");
+process.exit(first);
+JS
+  exit $?
+fi
+
+[ -z "$ops_file" ] || { echo "ledger-append.sh: --ops-file is only supported for the batch kind" >&2; exit 2; }
 
 if [ "$kind" = "rekey" ]; then
   rekey_usage="usage: ledger-append.sh rekey --head <sha> --id <finding-id> --line <token> [--file <path>] --reason <text> [--branch <b>]"

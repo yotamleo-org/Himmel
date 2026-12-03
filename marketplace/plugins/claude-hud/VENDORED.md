@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32
 pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   fbfd41f15d89ffc21916a02e7a0cfe187049d0f780825072b4e242629031cfd6  # sha256 over VENDORED.manifest
+vendored_tree_hash:   f6499604805c60c9e214d00d99064e6c01c47e0f2abc0703a24205b2cdcece2e  # sha256 over VENDORED.manifest
 vendored_at:          2026-10-31
 ```
 
@@ -439,7 +439,8 @@ protected: editing it without bumping the pin trips the guard.
   upstream `939eb66`, `d46bbd7` (v0.9.0) and `33b51db` (v0.10.0)
   still pin `brace-expansion` 5.0.6, so the `ef5f1c8`, `939eb66` and `d46bbd7`
   re-vendors kept the 5.0.9 floor per the re-vendor rule below rather than taking upstream's
-  lockfile. Dependabot does NOT run
+  lockfile; `cross-spawn` 7.0.6 → 7.1.2 (dev-only transitive, Dependabot
+  PR #6541, lockfile-only, `package.json` unchanged). Dependabot does NOT run
   `check-hud-drift.sh --write`, so each such bump needs a follow-up pin re-record
   commit (`--write`, then commit `VENDORED.md` + `VENDORED.manifest`) or every
   contributor commit trips the pre-commit drift gate. `pinned_commit` /

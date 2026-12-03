@@ -43,6 +43,7 @@ set -euo pipefail
 MARKET_JSON="${HIMMEL_MARKETPLACE_JSON:-marketplace/.claude-plugin/marketplace.json}"
 TEMPLATE_JSON="${HIMMEL_SETTINGS_TEMPLATE:-docs/setup/settings-template.json}"
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-template-himmel-plugins.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || { echo "template-plugins-check: jq not on PATH — skipping"; exit 0; }
 
 [ -f "$MARKET_JSON" ] || { echo "template-plugins-check: $MARKET_JSON missing — skipping"; exit 0; }

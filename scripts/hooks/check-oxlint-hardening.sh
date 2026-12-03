@@ -12,7 +12,7 @@
 # the commit loudly rather than turning an unevaluated gate into a pass.
 set -uo pipefail
 
-OXLINT_VERSION=1.94.0
+OXLINT_VERSION=1.95.0
 
 SURFACE_RE='^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$)'
 EXCLUDE_RE='(^|/)(dist|node_modules|fixtures|__fixtures__)/'
@@ -102,6 +102,7 @@ for r in $RULES; do
     warn_flags="$warn_flags -W $r"
 done
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-oxlint-hardening.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "WARN check-oxlint-hardening: jq not found — refusing to pass an unevaluated hardening gate" >&2
     exit 1

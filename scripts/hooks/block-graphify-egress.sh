@@ -13,6 +13,7 @@
 # does the stdin parse + the word-boundary graphify gate.
 set -uo pipefail
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-graphify-egress.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 _raw_decide() {
     case "$1" in
         *graphify*)

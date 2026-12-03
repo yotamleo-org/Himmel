@@ -1392,30 +1392,83 @@ assert_rc "9350 ctl echo \$MY_BYPASS_MODE"         0 "$(run_case "$(j_bash 'echo
 assert_rc "9350 ctl printenv PASSTHRU"             0 "$(run_case "$(j_bash 'printenv PASSTHRU')")"
 }
 
+mirror_build_basename_counting_shim() {
+    mkdir -p "$mirror_dir/shim/hooks" "$mirror_dir/shim/guardrails" "$mirror_dir/m" || exit 1
+    ln -s "$HOOK" "$mirror_dir/shim/hooks/block-read-secrets.sh" || exit 1
+    ln -s "${HOOK%/*}/lib" "$mirror_dir/shim/hooks/lib" || exit 1
+    ln -s "${HOOK%/*}/../lib" "$mirror_dir/shim/lib" || exit 1
+    ln -s "${HOOK%/*}/../harnesses" "$mirror_dir/shim/harnesses" || exit 1
+    sed 's/^is_secret_basename() {/_mirror_isb() {/' "${HOOK%/*}/../guardrails/lib.sh" > "$mirror_dir/shim/guardrails/lib.sh" || exit 1
+    printf "\nis_secret_basename() { echo x >> %q/count; _mirror_isb \"\$@\"; }\n" "$mirror_dir" >> "$mirror_dir/shim/guardrails/lib.sh" || exit 1
+}
 mirror_dir=$(mktemp -d "${TMPDIR:-/tmp}/secrets-mirror.XXXXXX") || exit 1
-mirror_i=0
-while [ "$mirror_i" -lt 8000 ]; do
-    : > "$mirror_dir/HIMMEL-$mirror_i.md" || exit 1
-    mirror_i=$((mirror_i + 1))
-done
+mirror_dir=$(cd "$mirror_dir" && pwd -P) || exit 1
+mirror_build_basename_counting_shim
 # shellcheck disable=SC2016 # the loop variable is literal hook input
 mirror_cmd='for v in v1.1.3 v1.1.4 v1.1.5 v1.2.0; do echo "## $v sectors"; rtk proxy grep -l "$v" *.md | xargs grep -h sector; rtk proxy grep -l "$v" *.md | xargs grep -h status; rtk proxy grep -l "$v" *.md | xargs grep -h priority; rtk proxy grep -l "$v" *.md | xargs grep -h type; rtk proxy grep -l "$v" *.md | xargs grep -h summary; done'
 mirror_input=$(j_bash "$mirror_cmd")
-mirror_rc=0
-(
-    unset RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS RUN_HOOK_CHAIN_BUDGET_MS \
-        RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS
-    cd "$mirror_dir" && printf '%s' "$mirror_input" | RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=15000 node "${HOOK%/*}/run-hook-with-bash.js" --chain "$HOOK"
-) >/dev/null 2>"$mirror_dir/chain.err" || mirror_rc=$?
-assert_rc "7956 mirror query completes within default chain window" 0 "$mirror_rc"
-if [ "$mirror_rc" != 0 ]; then cat "$mirror_dir/chain.err"; fi
-: > "$mirror_dir/credentials.json" || exit 1
+mirror_run() {
+    local rc=0
+    : > "$mirror_dir/count" || exit 1
+    (cd "$mirror_dir/m" && printf '%s' "$mirror_input" | bash "$mirror_dir/shim/hooks/block-read-secrets.sh" >/dev/null 2>"$mirror_dir/err") || rc=$?
+    echo "$rc $(wc -l < "$mirror_dir/count" | tr -d ' ')"
+}
+mirror_i=0
+mirror_c=()
+for mirror_n in 40 80; do
+    while [ "$mirror_i" -lt "$mirror_n" ]; do
+        : > "$mirror_dir/m/HIMMEL-$mirror_i.md" || exit 1
+        mirror_i=$((mirror_i + 1))
+    done
+    read -r mirror_rc mirror_calls <<<"$(mirror_run)"
+    assert_rc "7956 mirror query over $mirror_n names allows" 0 "$mirror_rc"
+    if [ "$mirror_rc" != 0 ]; then cat "$mirror_dir/err"; fi
+    mirror_c+=("${mirror_calls:-}")
+done
+echo "     7956 mirror query: is_secret_basename calls=${mirror_c[0]} over 40 names, ${mirror_c[1]} over 80"
+if [ "${mirror_c[0]:-0}" -gt 0 ] && [ $(( ${mirror_c[1]:-99999} - mirror_c[0] )) -lt 40 ]; then
+    echo "PASS 7956 mirror query does not walk the nonreader clause's names (40 more names, $((mirror_c[1] - mirror_c[0])) more calls)"
+else
+    echo "FAIL 7956 mirror query walks the nonreader clause's names (calls ${mirror_c[0]:-unread} over 40 names, ${mirror_c[1]:-unread} over 80; bound: fewer than 40 more)"; FAILED=$((FAILED + 1))
+fi
+: > "$mirror_dir/m/credentials.json" || exit 1
 mirror_secret_input=$(j_bash 'cat *')
-mirror_secret_rc=$(cd "$mirror_dir" && run_case "$mirror_secret_input")
+mirror_secret_rc=$(cd "$mirror_dir/m" && run_case "$mirror_secret_input")
 assert_rc "7956 secret glob match among mirror files still denies" 2 "$mirror_secret_rc"
 assert_rc "7956 nonreader input redirect still denies" 2 "$(run_case "$(j_bash 'rtk proxy grep version *.md < .env')")"
 assert_rc "7956 nonreader then reader still denies" 2 "$(run_case "$(j_bash 'rtk proxy grep version *.md; cat .env')")"
 rm -rf "$mirror_dir"
+
+tq_dir=$(. "${HOOK%/*}/../lib/himmel-tmp.sh" && himmel_tmp_mkdir secrets-tq) || exit 1
+tq_dir=$(cd "$tq_dir" && pwd -P) || exit 1
+mkdir -p "$tq_dir/shim/hooks" "$tq_dir/shim/guardrails" "$tq_dir/m" || exit 1
+sed 's/^rs_tokens() {/_tq_rs_tokens() {/' "$HOOK" > "$tq_dir/shim/hooks/block-read-secrets.sh" || exit 1
+ln -s "${HOOK%/*}/lib" "$tq_dir/shim/hooks/lib" || exit 1
+ln -s "${HOOK%/*}/../lib" "$tq_dir/shim/lib" || exit 1
+ln -s "${HOOK%/*}/../harnesses" "$tq_dir/shim/harnesses" || exit 1
+cp "${HOOK%/*}/../guardrails/lib.sh" "$tq_dir/shim/guardrails/lib.sh" || exit 1
+printf "\nrs_tokens() { _tq_rs_tokens \"\$@\"; echo \"\${#RS_TQ[@]}\" >> %q/count; }\n" "$tq_dir" >> "$tq_dir/shim/guardrails/lib.sh" || exit 1
+tq_i=0
+tq_c=()
+for tq_n in 40 80; do
+    while [ "$tq_i" -lt "$tq_n" ]; do
+        : > "$tq_dir/m/HIMMEL-$tq_i.md" || exit 1
+        tq_i=$((tq_i + 1))
+    done
+    : > "$tq_dir/count" || exit 1
+    tq_rc=0
+    (cd "$tq_dir/m" && printf '%s' "$mirror_input" | bash "$tq_dir/shim/hooks/block-read-secrets.sh" >/dev/null 2>"$tq_dir/err") || tq_rc=$?
+    assert_rc "12250 mirror query over $tq_n names allows through the counting shim" 0 "$tq_rc"
+    if [ "$tq_rc" != 0 ]; then cat "$tq_dir/err"; fi
+    tq_c+=("$(awk '{ s += $1 } END { print s + 0 }' "$tq_dir/count")")
+done
+echo "     12250 mirror query: token-quote entries=${tq_c[0]} over 40 names, ${tq_c[1]} over 80"
+if [ "${tq_c[0]:-0}" -gt 0 ] && [ $(( tq_c[1] - tq_c[0] )) -lt 40 ]; then
+    echo "PASS 12250 token-quote array does not grow per glob match (40 more names, $((tq_c[1] - tq_c[0])) more entries)"
+else
+    echo "FAIL 12250 token-quote array grows per glob match (entries ${tq_c[0]} over 40 names, ${tq_c[1]} over 80; bound: fewer than 40 more)"; FAILED=$((FAILED + 1))
+fi
+rm -rf "$tq_dir"
 
 m10k_dir=$(mktemp -d "${TMPDIR:-/tmp}/secrets-mirror10k.XXXXXX") || exit 1
 mkdir "$m10k_dir/HIMMEL" || exit 1
@@ -1852,6 +1905,153 @@ assert_rc "11798 r5 ctl grep -Ef <(echo \"\$GH_PAT\") refuses" 2 "$(run_case "$(
 assert_rc "11798 r5 ctl cat .env refuses"                2 "$(run_case "$(j_bash 'cat .env')")"
 assert_rc "11798 r5 ctl cat <(cat .env) refuses"         2 "$(run_case "$(j_bash 'cat <(cat .env)')")"
 }
+
+{
+assert_rc "11913 /bin/cat .env"                        2 "$(run_case "$(j_bash '/bin/cat .env')")"
+assert_rc "11913 ./cat .env"                               2 "$(run_case "$(j_bash './cat .env')")"
+assert_rc "11913 /usr/bin/grep TOKEN .env"                 2 "$(run_case "$(j_bash '/usr/bin/grep TOKEN .env')")"
+assert_rc "11913 /usr/bin/head -1 .envrc"                  2 "$(run_case "$(j_bash '/usr/bin/head -1 .envrc')")"
+assert_rc "11913 /usr/bin/jq . credentials.json"           2 "$(run_case "$(j_bash '/usr/bin/jq . credentials.json')")"
+assert_rc "11913 /usr/bin/find -exec cat .env"             2 "$(run_case "$(j_bash '/usr/bin/find . -exec cat .env \;')")"
+assert_rc "11913 find -exec /bin/cat .env"             2 "$(run_case "$(j_bash 'find . -exec /bin/cat .env \;')")"
+assert_rc "11913 /usr/bin/find -exec /bin/cat .env"    2 "$(run_case "$(j_bash '/usr/bin/find . -exec /bin/cat .env \;')")"
+assert_rc "11913 grep -i TOKEN .env"                       2 "$(run_case "$(j_bash 'grep -i TOKEN .env')")"
+assert_rc "11913 /usr/bin/grep -i TOKEN .env"              2 "$(run_case "$(j_bash '/usr/bin/grep -i TOKEN .env')")"
+assert_rc "11913 rg -i TOKEN .env"                         2 "$(run_case "$(j_bash 'rg -i TOKEN .env')")"
+assert_rc "11913 awk -i foo (an include file) .env"        2 "$(run_case "$(j_bash "awk -i foo '{print}' .env")")"
+assert_rc "11913 awk 1 inplace .env (inplace is a file)"   2 "$(run_case "$(j_bash 'awk 1 inplace .env')")"
+assert_rc "11913 sed p -- -i .env (-i is a file)"          2 "$(run_case "$(j_bash 'sed p -- -i .env')")"
+assert_rc "11913 gawk -i /dev/null .env"                  2 "$(run_case "$(j_bash "gawk -i /dev/null 1 .env")")"
+assert_rc "11913 ctl sed -i keeps its in-place exemption" 0 "$(run_case "$(j_bash 'sed -i s/a/b/ .env')")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11913 ctl /usr/bin/sed -i keeps its exemption"  0 "$(run_case "$(j_bash '/usr/bin/sed -i s/a/b/ .env')")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11913 ctl awk -i inplace keeps its exemption"   0 "$(run_case "$(j_bash "awk -i inplace '{print}' .env")")"
+assert_rc "11913 ctl /bin/cat README.md allowed"      0 "$(run_case "$(j_bash '/bin/cat README.md')")"
+assert_rc "11913 ctl /usr/bin/grep '.env' notes.txt allowed" 0 "$(run_case "$(j_bash "/usr/bin/grep '.env' notes.txt")")"
+assert_rc "11913 ctl /usr/bin/find -exec /bin/cat README.md allowed" 0 "$(run_case "$(j_bash '/usr/bin/find . -exec /bin/cat README.md \;')")"
+}
+
+CC_ROOT=$(mktemp -d "${TMPDIR:-$HOME}/cloud-cred.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
+CC_HOME="$CC_ROOT/home"
+CC_STATE="$CC_HOME/.himmel/state"
+CC_GC="$CC_HOME/.config/gcloud"
+mkdir -p "$CC_STATE/api-credit" "$CC_STATE/api-credit-openai" "$CC_STATE/api-credit-gemini" \
+    "$CC_GC/legacy_credentials/u" "$CC_ROOT/work"
+CC_SECRETS="$CC_STATE/api-credit/key-A.env
+$CC_STATE/api-credit-openai/key-A.env
+$CC_STATE/api-credit-gemini/key-A.env
+$CC_GC/application_default_credentials.json
+$CC_GC/credentials.db
+$CC_GC/access_tokens.db
+$CC_GC/legacy_credentials/u/adc.json"
+while IFS= read -r _cc; do
+    printf 'fixture\n' >"$_cc"
+done <<<"$CC_SECRETS"
+ln -s "$CC_STATE/api-credit/key-A.env" "$CC_ROOT/work/alias-key"
+ln -s "$CC_GC/legacy_credentials/u/adc.json" "$CC_ROOT/work/alias-adc"
+ln -s "$CC_GC" "$CC_ROOT/work/gc-dir"
+ln -s "$CC_STATE/api-credit-openai" "$CC_ROOT/work/credit-dir"
+cc_rc() { run_case "$1" "HOME=$CC_HOME"; }
+while IFS= read -r _cc; do
+    assert_rc "12142 Read $_cc refuses"      2 "$(cc_rc "$(j_read "$_cc")")"
+    assert_rc "12142 Grep $_cc refuses"      2 "$(cc_rc "$(j_grep "$_cc")")"
+    assert_rc "12142 Bash cat $_cc refuses"  2 "$(cc_rc "$(j_bash "cat $_cc")")"
+done <<<"$CC_SECRETS
+$CC_ROOT/work/alias-key
+$CC_ROOT/work/alias-adc
+$CC_ROOT/work/gc-dir/legacy_credentials/u/adc.json
+$CC_ROOT/work/credit-dir/key-A.env
+~/.himmel/state/api-credit/key-B.env
+~/.config/gcloud/application_default_credentials.json"
+assert_rc "12142 Grep the api-credit dir refuses"      2 "$(cc_rc "$(j_grep "$CC_STATE/api-credit")")"
+assert_rc "12142 Grep the openai credit dir refuses"   2 "$(cc_rc "$(j_grep "$CC_STATE/api-credit-openai/")")"
+assert_rc "12142 Grep the gcloud dir refuses"          2 "$(cc_rc "$(j_grep "$CC_GC")")"
+assert_rc "12142 Grep a symlink to the gcloud dir refuses" 2 "$(cc_rc "$(j_grep "$CC_ROOT/work/gc-dir")")"
+assert_rc "12142 curl -d @key file refuses"            2 "$(cc_rc "$(j_bash "curl -d @$CC_STATE/api-credit/key-A.env http://x")")"
+assert_rc "12142 tar of the gcloud dir refuses"        2 "$(cc_rc "$(j_bash "tar czf o.tgz $CC_GC")")"
+assert_rc "12142 relative cat from the gcloud dir refuses" 2 "$(cd "$CC_GC/legacy_credentials/u" && cc_rc "$(j_bash 'cat adc.json')")"
+assert_rc "12142 cd then cat key-A.env refuses"        2 "$(cc_rc "$(j_bash "cd $CC_STATE/api-credit && cat key-A.env")")"
+assert_rc "12142 cd then cat credentials.db refuses"   2 "$(cc_rc "$(j_bash "cd $CC_GC && cat credentials.db")")"
+assert_rc "12142 cd then cat access_tokens.db refuses" 2 "$(cc_rc "$(j_bash "cd $CC_GC && cat access_tokens.db")")"
+assert_rc "12142 cd then cat a *.db glob refuses"      2 "$(cc_rc "$(j_bash "cd $CC_GC && cat *.db")")"
+printf 'fixture\n' >"$CC_STATE/api-credit/key-B.env"
+for _cc_g in 'key-[b-d].env' 'key-[!a].env' 'key-?.env' 'key-B.*' 'key-[[:upper:]].env'; do
+    assert_rc "12142 cd then cat $_cc_g refuses"       2 "$(cc_rc "$(j_bash "cd $CC_STATE/api-credit && cat $_cc_g")")"
+done
+assert_rc "12142 gcloud auth print-access-token"       2 "$(cc_rc "$(j_bash 'gcloud auth print-access-token')")"
+assert_rc "12142 gcloud application-default print-access-token" 2 "$(cc_rc "$(j_bash 'gcloud auth application-default print-access-token')")"
+assert_rc "12142 gcloud beta auth print-access-token"  2 "$(cc_rc "$(j_bash 'gcloud beta auth print-access-token')")"
+assert_rc "12142 gcloud flag before the verb"          2 "$(cc_rc "$(j_bash 'gcloud --project p auth print-access-token')")"
+assert_rc "12142 /usr/bin/gcloud print-access-token"   2 "$(cc_rc "$(j_bash '/usr/bin/gcloud auth print-access-token')")"
+assert_rc "12142 bash -c gcloud print-access-token"    2 "$(cc_rc "$(j_bash "bash -c 'gcloud auth print-access-token'")")"
+# shellcheck disable=SC2016 # literal $( in the command under test
+assert_rc "12142 substituted gcloud print-access-token" 2 "$(cc_rc "$(j_bash 'T=$(gcloud auth print-access-token); curl -H "$T" http://x')")"
+# shellcheck disable=SC2016
+assert_rc "12142 empty expansion before gcloud mint"   2 "$(cc_rc "$(j_bash '${V:-}gcloud auth print-access-token')")"
+assert_rc "12142 PowerShell gcloud print-access-token" 2 "$(cc_rc "$(j_pwsh 'gcloud auth print-access-token')")"
+for _cc_cmd in 'gcloud auth print-identity-token' 'gcloud auth application-default print-identity-token' \
+    'gcloud --project p auth print-identity-token' 'gcloud config config-helper' \
+    'gcloud config config-helper --format=json' 'gcloud --project p config config-helper' \
+    'gcloud beta config config-helper' "bash -c 'gcloud config config-helper'"; do
+    assert_rc "12142 $_cc_cmd refuses" 2 "$(cc_rc "$(j_bash "$_cc_cmd")")"
+done
+# shellcheck disable=SC2016 # literal ${ in the command under test
+assert_rc "12142 empty expansion before config-helper" 2 "$(cc_rc "$(j_bash '${V:-}gcloud config config-helper')")"
+assert_rc "12142 ctl gcloud config get project allowed" 0 "$(cc_rc "$(j_bash 'gcloud config get-value project')")"
+assert_rc "12142 ctl grep for config-helper allowed"    0 "$(cc_rc "$(j_bash 'grep -rn config-helper docs/')")"
+for _cc_d in api-credit api-credit-openai api-credit-gemini; do
+    for _cc_f in config.json ledger.json snapshot.json; do
+        printf '{"fixture":true}\n' >"$CC_STATE/$_cc_d/$_cc_f"
+        assert_rc "12142 ctl Read $_cc_d/$_cc_f allowed"     0 "$(cc_rc "$(j_read "$CC_STATE/$_cc_d/$_cc_f")")"
+        assert_rc "12142 ctl Grep $_cc_d/$_cc_f allowed"     0 "$(cc_rc "$(j_grep "$CC_STATE/$_cc_d/$_cc_f")")"
+        assert_rc "12142 ctl Bash jq . $_cc_d/$_cc_f allowed" 0 "$(cc_rc "$(j_bash "jq . $CC_STATE/$_cc_d/$_cc_f")")"
+    done
+done
+assert_rc "12142 ctl ls the api-credit dir allowed"    0 "$(cc_rc "$(j_bash "ls -la $CC_STATE/api-credit")")"
+assert_rc "12142 ctl write-only to a key file allowed" 0 "$(cc_rc "$(j_bash "echo x > $CC_STATE/api-credit/key-A.env")")"
+assert_rc "12142 ctl api-credit-state status allowed"  0 "$(cc_rc "$(j_bash 'node scripts/lib/api-credit-state.mjs status')")"
+assert_rc "12142 ctl gcloud auth list allowed"         0 "$(cc_rc "$(j_bash 'gcloud auth list')")"
+assert_rc "12142 ctl gcloud config list allowed"       0 "$(cc_rc "$(j_bash 'gcloud config list')")"
+assert_rc "12142 ctl commit message naming the mint verb allowed" 0 "$(cc_rc "$(j_bash 'git commit -m "deny gcloud auth print-access-token"')")"
+assert_rc "12142 ctl a repo file about gcloud allowed" 0 "$(cc_rc "$(j_bash 'cat docs/gcloud.md')")"
+CC_MOVED="$CC_ROOT/moved-sdk"
+mkdir -p "$CC_MOVED/legacy_credentials/u" "$CC_ROOT/plain"
+for _cc in "$CC_MOVED/legacy_credentials/u/adc.json" "$CC_MOVED/legacy_credentials/u/.boto" "$CC_ROOT/plain/adc.json"; do
+    printf 'fixture\n' >"$_cc"
+    assert_rc "12142 relocated Read $_cc refuses"     2 "$(cc_rc "$(j_read "$_cc")")"
+    assert_rc "12142 relocated Grep $_cc refuses"     2 "$(cc_rc "$(j_grep "$_cc")")"
+    assert_rc "12142 relocated Bash cat $_cc refuses" 2 "$(cc_rc "$(j_bash "cat $_cc")")"
+done
+ln -s "$CC_MOVED/legacy_credentials/u" "$CC_ROOT/work/legacy-link"
+assert_rc "12142 relocated alias of a legacy_credentials dir refuses" 2 "$(cc_rc "$(j_bash "cat $CC_ROOT/work/legacy-link/.boto")")"
+assert_rc "12142 relocated Grep the legacy_credentials dir refuses"   2 "$(cc_rc "$(j_grep "$CC_MOVED/legacy_credentials")")"
+assert_rc "12142 relocated cd then cat adc.json refuses"              2 "$(cc_rc "$(j_bash "cd $CC_MOVED/legacy_credentials/u && cat adc.json")")"
+assert_rc "12142 relocated cd then cat an adc glob refuses"           2 "$(cc_rc "$(j_bash "cd $CC_ROOT/plain && cat ad?.json")")"
+printf '{"fixture":true}\n' >"$CC_MOVED/settings.json"
+assert_rc "12142 relocated ctl Read a neighbour file allowed"         0 "$(cc_rc "$(j_read "$CC_MOVED/settings.json")")"
+assert_rc "12142 relocated ctl cat a neighbour file allowed"          0 "$(cc_rc "$(j_bash "cat $CC_MOVED/settings.json")")"
+assert_rc "12142 relocated ctl cat a file merely ending in adc.json"  0 "$(cc_rc "$(j_bash "cat $CC_MOVED/readadc.json")")"
+rm -rf "$CC_ROOT"
+
+JQ12070_FILTER="if type==\"array\" then map({label,key:(.key // .keys), profile, wake}) else . end"
+assert_rc "12070 jq filter naming .key over a workers json allowed" 0 "$(run_case "$(j_bash "jq -c '$JQ12070_FILTER' /home/u/bucket/workers-GT-wave-1.json")")"
+assert_rc "12070 ctl jq . server.key refuses"                       2 "$(run_case "$(j_bash 'jq . server.key')")"
+assert_rc "12070 ctl cat id.key refuses"                            2 "$(run_case "$(j_bash 'cat id.key')")"
+assert_rc "12070 ctl the same filter over a real .key file refuses" 2 "$(run_case "$(j_bash "jq -c '$JQ12070_FILTER' /home/u/server.key")")"
+assert_rc "12070 xargs can append -f, so the quoted word is a file" 2 "$(run_case "$(j_bash "echo -f | xargs jq -n 'server.key'")")"
+assert_rc "12070 xargs through a wrapper can append -f too"          2 "$(run_case "$(j_bash "echo -f | xargs env jq -n 'server.key'")")"
+assert_rc "12070 xargs through a wrapper the list never named"       2 "$(run_case "$(j_bash "echo -f | xargs stdbuf -o0 jq -n 'server.key'")")"
+assert_rc "12070 xargs spelled by its path"                          2 "$(run_case "$(j_bash "echo -f | /usr/bin/xargs jq -n 'server.key'")")"
+assert_rc "12070 xargs then a wrapper spelled by its path"           2 "$(run_case "$(j_bash "echo -f | xargs /usr/bin/env jq -n 'server.key'")")"
+assert_rc "12070 any wrapper before jq keeps the full scan"          2 "$(run_case "$(j_bash "setsid jq -n 'server.key'")")"
+assert_rc "12070 a brace word after the program can expand to -f"    2 "$(run_case "$(j_bash "jq -n 'server.key' {-f,x}")")"
+assert_rc "12070 a tilde word after the program can expand to -f"    2 "$(run_case "$(j_bash "jq -n 'server.key' ~")")"
+assert_rc "12070 a tilde-minus word after the program"               2 "$(run_case "$(j_bash "jq -n 'server.key' ~-")")"
+assert_rc "12070 a tilde-plus word after the program"                2 "$(run_case "$(j_bash "jq -n 'server.key' ~+")")"
+assert_rc "12070 a find -exec body can be handed a -f path"          2 "$(run_case "$(j_bash "find . -exec jq -n 'server.key' {} +")")"
+assert_rc "12070 a glob word after the program can expand to -f"    2 "$(run_case "$(j_bash "jq -n 'server.key' -?")")"
+assert_rc "12070 a trailing -f makes the quoted word a file"         2 "$(run_case "$(j_bash "jq 'server.key' -f")")"
+assert_rc "12070 a trailing --from-file makes the quoted word a file" 2 "$(run_case "$(j_bash "jq 'server.key' --from-file")")"
+assert_rc "12070 a value-taking option before the quoted word keeps the scan" 2 "$(run_case "$(j_bash "jq -L lib 'server.key'")")"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

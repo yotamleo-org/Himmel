@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/close-sweep.sh - the one batched sweep that does a closed
 # worker's housekeeping (session note, cost row, failure digest, /tmp reap, worktree
-# prune) for every queued close record, with at most ONE PR list call per repo.
+# prune, and the pruned worktree's project/local plugin entries in installed_plugins.json)
+# for every queued close record, with at most ONE PR list call per repo.
 #
 # Usage:
 #   close-sweep.sh --drain    take sweep.lock (flock -n; held: exit 0, the holder will
@@ -18,7 +19,9 @@
 # CLOSE_SWEEP_TEST_PAUSE_FILE (the drain blocks on it, when set and present, between its
 # last scan and its lock release), CLAUDE_SESSIONS_PROC (/proc), and the helper seams
 # CLEAN_SH_BIN, TMP_REAP_BIN, WORKER_SESSION_DIGEST_STEP_BIN, END_SESSION_WIKI_BIN,
-# WORKTREE_SH_BIN (the `pr-cache` verb) and CLOSE_SWEEP_PRUNE_RETRIES / _PRUNE_WAIT.
+# WORKTREE_SH_BIN (the `pr-cache` verb), CLOSE_SWEEP_PRUNE_RETRIES / _PRUNE_WAIT and
+# HIMMEL_INSTALLED_PLUGINS_JSON (the file the plugin entries are dropped from, default
+# ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json).
 #
 # Platform guard: Linux bash 3.2+ (flock, /proc; git 2.38+ for the merged proof).
 set -u
@@ -68,6 +71,8 @@ esac
 . "$HERE/worker-transcripts.sh" || { echo "close-sweep: cannot load worker-transcripts.sh" >&2; exit 1; }
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh" || { echo "close-sweep: cannot load git-clean.sh" >&2; exit 1; }
+# shellcheck source=scripts/lib/prim.sh
+. "$HERE/../../lib/prim.sh" || { echo "close-sweep: cannot load prim.sh" >&2; exit 1; }
 git_env_scrub
 COST_LIB_OK=1
 # shellcheck source=scripts/lanes/lib/worker-cost-row.sh
@@ -280,12 +285,46 @@ prune_one() {
     PRUNE_RESULT=failed
 }
 
+path_gone() {
+    local p="$1"
+    if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi
+    p="$(dirname "$p")"
+    while [ "$p" != "/" ] && [ "$p" != "." ]; do
+        if [ -d "$p" ]; then [ -x "$p" ] && return 0; return 1; fi
+        if [ -L "$p" ]; then return 1; fi
+        p="$(dirname "$p")"
+    done
+    return 0
+}
+
+drop_plugin_entries() {
+    local wt="$1" new_json ipjson="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
+    [ -f "$ipjson" ] || return 0
+    new_json=$(jq --arg wt "$wt" '
+        if (.plugins | type) != "object" then error("no plugins object") else . end
+        | .plugins |= map_values(map(select(((.scope == "project" or .scope == "local") and ((.projectPath // "") == $wt)) | not)))' "$ipjson") || return 1
+    [ -n "$new_json" ] || return 1
+    [ "$(printf '%s\n' "$new_json" | jq -c .)" != "$(jq -c . "$ipjson")" ] || return 0
+    printf '%s\n' "$new_json" | atomic_write "$ipjson"
+}
+
+drop_gone_entries() {
+    local w
+    while IFS= read -r w; do
+        [ -n "$w" ] || continue
+        ! path_gone "$w" || drop_plugin_entries "$w" || log "WARN cannot drop the plugin entries of $w from installed_plugins.json"
+    done <<EOF2
+$1
+EOF2
+}
+
 phase_b() {
     local repos repo rec n plan wt branch tip doc row cache res_count all wts wt_count idx=0 pr_rc kind
     while IFS= read -r rec; do
         [ -n "$rec" ] || continue
         if [ -z "$(rf "$rec" repo)" ]; then
             log "$(basename "$rec" .json): the record names no repo - prune skipped"
+            drop_gone_entries "$(rf "$rec" worktrees)"
             finish "$rec" "done" prune skipped-no-repo
         fi
     done < "$READY"
@@ -303,11 +342,15 @@ phase_b() {
             wt_count=$(printf '%s\n' "$wts" | awk 'NF { n++ } END { print n + 0 }')
             if [ "$wt_count" -ne 1 ]; then
                 log "$(basename "$rec" .json): the doc names $wt_count worktree path(s) - prune skipped, never guessing"
+                drop_gone_entries "$wts"
                 finish "$rec" "done" prune "skipped:worktrees=$wt_count"
                 continue
             fi
             wt="$wts"
-            if [ ! -d "$wt" ]; then finish "$rec" "done" prune gone; continue; fi
+            if [ ! -d "$wt" ]; then
+                ! path_gone "$wt" || drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json"
+                finish "$rec" "done" prune gone; continue
+            fi
             branch=$(cf_git "$wt" symbolic-ref --short -q HEAD)
             tip=$(cf_git "$wt" rev-parse HEAD)
             cache="$RUN_DIR/cache.$idx.$n"
@@ -347,12 +390,18 @@ phase_b() {
             case "$PRUNE_RESULT" in
                 failed)
                     log "PRUNE-FAILED $wt"
+                    ! path_gone "$wt" || drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json"
                     sed 's/^/close-sweep:   /' "$RUN_DIR/prune.out"
                     finish "$rec" failed prune failed ;;
                 kept:pr-cache-refused)
                     log "kept $wt: $(grep -F 'ERR worktree: --pr-cache:' "$RUN_DIR/prune.out" | head -n 1)"
                     finish "$rec" "done" prune "$PRUNE_RESULT" ;;
-                *) finish "$rec" "done" prune "$PRUNE_RESULT" ;;
+                *)
+                    case "$PRUNE_RESULT" in
+                        pruned) drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json" ;;
+                        gone) ! path_gone "$wt" || drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json" ;;
+                    esac
+                    finish "$rec" "done" prune "$PRUNE_RESULT" ;;
             esac
         done 4< "$plan"
     done <<EOF

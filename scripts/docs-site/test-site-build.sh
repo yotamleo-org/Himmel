@@ -13,6 +13,8 @@
 # Needs `npm ci` in site/ (network); without site/node_modules it skips loudly.
 set -u
 repo=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
+# shellcheck source=scripts/lib/git-clean.sh
+. "$repo/scripts/lib/git-clean.sh" && git_env_scrub || exit 1
 here="$repo/site"
 pass=0
 fail=0
@@ -148,6 +150,13 @@ mk_site() {
 }
 built_ok() { node "$links_chk" "$1" /Himmel >/dev/null 2>&1; }
 built_rc1() { node "$links_chk" "$1" /Himmel >/dev/null 2>&1; [ $? -eq 1 ]; }
+links_row() {
+  local out
+  if out=$(node "$links_chk" "$2" /Himmel 2>&1); then ok "$1"; else
+    ko "$1"
+    printf '%s\n' "$out" | sed 's/^/  /'
+  fi
+}
 mk_site "$sweep_ctl/links-clean" "" "" || exit 1
 mk_site "$sweep_ctl/links-route" '<a href="/Himmel/no-such/">x</a>' "" || exit 1
 mk_site "$sweep_ctl/links-frag" '<a href="/Himmel/page/#gone">x</a>' "" || exit 1
@@ -193,6 +202,13 @@ check "control: built links fails a dead route in a passthrough page" built_rc1 
 check "control: built links fails a dead fragment in a passthrough page" built_rc1 "$sweep_ctl/links-raw-frag"
 check "control: built links fails a root link outside the site base" built_rc1 "$sweep_ctl/links-escape"
 check "control: built links exits 2 on a dist with no pages" built_rc2 "$sweep_ctl/links-empty"
+mk_site "$sweep_ctl/links-named" "" '<a href="/Himmel/page/#broken-anchor">x</a>' || exit 1
+named_out=$(links_row "the mutated row" "$sweep_ctl/links-named")
+named_row() { grep -qF "$1" <<<"$named_out"; }
+check "control: a broken link turns the built-links row red" named_row 'FAIL  the mutated row'
+check "control: the red built-links row names the failing page and the dead target" named_row 'guide/raw.html: dead fragment /Himmel/page/#broken-anchor'
+clean_out=$(links_row "the clean row" "$sweep_ctl/links-clean")
+check "control: links_row passes a clean site with one line" is "$clean_out" "PASS  the clean row"
 
 team_cards() {
   python3 -I - "$1" "$2" <<'PY'
@@ -410,7 +426,7 @@ check "IA: Home secondary CTA is How a change ships" grep -qE 'class="sl-link-bu
 check "IA: Home has exactly one h1" is "$(grep -o '<h1' "$home" | wc -l | tr -d ' ')" 1
 check "IA: the docs map is still built" test -f "$dist/docs-map/index.html"
 
-check "built links: every local route and #fragment in dist resolves" built_ok "$dist"
+links_row "built links: every local route and #fragment in dist resolves" "$dist"
 
 for r in daily-loop handover/afk-mode glossary internals/stuck-playbook contributing; do
   check "J1: IA page /$r/ built" test -f "$dist/$r/index.html"

@@ -224,6 +224,17 @@ if ls "$ROOT/log/leg9".[0-9]* >/dev/null 2>&1 && printf '%s' "$text" | grep -q '
     pass "rotated segment + empty active log -> pending mail delivered"
 else fail "segment delivery (out='$out')"; fi
 
+h register leg10 worker con; L10="$(start_session leg10)"; h bind leg10 "$L10"
+h append leg10 '{"f":"con","c":1,"b":"ruling read by hand"}'
+h append leg10 '{"f":"con","c":1,"b":"second read by hand"}'
+mkdir -p "$ROOT/seen"; chmod 700 "$ROOT/seen"
+printf '[1, 2]' > "$ROOT/seen/leg10"; chmod 600 "$ROOT/seen/leg10"
+run_as leg10 "$(post)"; text="$(ctx)"
+cur_n="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).n))' "$ROOT/cur/leg10" 2>/dev/null)"
+if printf '%s' "$text" | grep -q '^bus #1 from con:$' && printf '%s' "$text" | grep -qF '| ruling read by hand' && printf '%s' "$text" | grep -q '^bus #2 from con:$' && [ "$cur_n" = 2 ]; then
+    pass "the hook delivers records listed in seen and commits to the log end"
+else fail "seen records (cursor n='$cur_n' out='$out')"; fi
+
 longname() { printf 'L'; head -c "$(( $1 - 1 ))" /dev/zero | tr '\0' a; }
 long_row() {
     local id="$1" name="$2" body="$3" pass_text="$4" P text rc1 out1 again

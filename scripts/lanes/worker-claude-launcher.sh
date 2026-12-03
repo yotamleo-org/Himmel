@@ -183,6 +183,8 @@ if (c.session_scope !== process.argv[3]) why("the private startup config binds a
         if [ -n "$_expect_value" ]; then
             if [ "$_expect_value" = --permission-mode ]; then
                 [ "$_a" = auto ] || _ready_refuse "--permission-mode must be exactly auto"
+            elif [ "$_expect_value" = --effort ]; then
+                case "$_a" in low|medium|high|xhigh) ;; *) _ready_refuse "--effort must be low, medium, high or xhigh" ;; esac
             else
                 case "$_a" in ''|-*) _ready_refuse "$_expect_value requires a non-option value" ;; esac
             fi
@@ -193,9 +195,10 @@ if (c.session_scope !== process.argv[3]) why("the private startup config binds a
             --permission-mode) _caller_modes=$((_caller_modes + 1)); _expect_value=--permission-mode ;;
             --permission-mode=auto) _caller_modes=$((_caller_modes + 1)) ;;
             --permission-mode=*) _ready_refuse "--permission-mode must be exactly auto" ;;
-            --model|--autocompact|-n) _expect_value="$_a" ;;
+            --model|--autocompact|-n|--effort) _expect_value="$_a" ;;
+            --effort=*) case "${_a#*=}" in low|medium|high|xhigh) ;; *) _ready_refuse "--effort must be low, medium, high or xhigh" ;; esac ;;
             --model=*|--autocompact=*) case "${_a#*=}" in ''|-*) _ready_refuse "${_a%%=*} requires a non-option value" ;; esac ;;
-            -*) _ready_refuse "the caller's argv names unsupported option $_a: readiness permits only model, autocompact, name and auto mode" ;;
+            -*) _ready_refuse "the caller's argv names unsupported option $_a: readiness permits only model, autocompact, name, effort and auto mode" ;;
         esac
     done
     [ -z "$_expect_value" ] || _ready_refuse "$_expect_value has no value"
@@ -229,6 +232,27 @@ if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
     exit 2
 fi
 subagent_caps_export
+unset -v HIMMEL_CODEX_DISPATCH
+if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" != 1 ]; then
+    case "${CLAUDE_BIN##*/}" in
+        claude-codex|claude-openrouter|claude-deepseek) ;;
+        *)
+            _shim_src="${BASH_SOURCE[0]%/*}/../codex/codex-exec-shim.sh"
+            _shim_tmp_lib="${BASH_SOURCE[0]%/*}/../lib/himmel-tmp.sh"
+            # shellcheck source=../lib/himmel-tmp.sh
+            if [ -x "$_shim_src" ] && [ -r "$_shim_tmp_lib" ] && . "$_shim_tmp_lib" \
+                && _shim_root="$(himmel_tmp_root)" \
+                && _shim_src="$(cd "${_shim_src%/*}" && pwd -P)/${_shim_src##*/}" \
+                && _shim_dir="$_shim_root/codex-shim-$(printf '%s' "$_shim_src" | cksum | cut -d' ' -f1)" \
+                && mkdir -p "$_shim_dir" && ln -sfn "$_shim_src" "$_shim_dir/codex"; then
+                PATH="$_shim_dir:$PATH"
+                export PATH
+            else
+                echo "worker-claude-launcher: WARN the codex shim could not be set up; only the hook text scan stands behind it" >&2
+            fi
+            unset -v _shim_src _shim_tmp_lib _shim_root _shim_dir ;;
+    esac
+fi
 PRE=()
 if [ "$_readiness" = 0 ]; then
     subagent_caps_haiku_args "$@"

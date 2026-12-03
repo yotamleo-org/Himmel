@@ -811,7 +811,7 @@ try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } c
 const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
 const critic = (m) => m !== "claude" && m !== "claude-floor" && m !== "codex-adv";
 let reviewed = false, rowed = false, seen = false;
-const verdicts = new Map(), settled = new Set(), files = new Map();
+const verdicts = new Map(), settled = new Set(), files = new Map(), severities = new Map();
 // One finding is id + artifact + perspective, as the defer
 // analysis and clear-cr-marker key it; a bare id merges distinct findings.
 const keyOf = (o) => [String(o.finding_id), o.artifact || "diff", o.perspective || "off"].join("\u001f");
@@ -826,13 +826,16 @@ for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   if (!o || (e.MATCH_ANY_BRANCH !== "1" && o.branch !== e.BRANCH)) continue;
   if ((o.kind === "avail" || o.kind === "finding") && at(o.head)) seen = true;
   if (o.kind === "avail" && o.status === "ok" && critic(o.model) && at(o.head)) reviewed = true;
-  if (o.kind === "finding" && critic(o.model) && at(o.head)) { rowed = true; note(keyOf(o), String(o.verdict || "")); files.set(keyOf(o), String(o.file || "")); }
-  if (o.kind === "amend" && at(o.target_head) && verdicts.has(keyOf(o))
-      && o.set && typeof o.set.verdict === "string") note(keyOf(o), o.set.verdict);
+  if (o.kind === "finding" && critic(o.model) && at(o.head)) { rowed = true; note(keyOf(o), String(o.verdict || "")); files.set(keyOf(o), String(o.file || "")); severities.set(keyOf(o), String(o.severity || "")); }
+  if (o.kind === "amend" && at(o.target_head) && verdicts.has(keyOf(o)) && o.set) {
+    if (typeof o.set.verdict === "string") note(keyOf(o), o.set.verdict);
+    if (typeof o.set.severity === "string") severities.set(keyOf(o), o.set.severity);
+  }
 }
 if (e.MODE === "avail") { if (reviewed) process.stdout.write("ok"); }
 else if (e.MODE === "row") { if (rowed) process.stdout.write("row"); }
 else if (e.MODE === "seen") { if (seen) process.stdout.write("seen"); }
+else if (e.MODE === "open-blocking") { if ([...verdicts].some(([id, v]) => (v === "" || v === "agreed") && ["crit", "imp"].includes(severities.get(id)))) process.stdout.write("open"); }
 else if (e.MODE === "allfixed") { if (rowed && [...verdicts.values()].every((v) => v === "fixed")) process.stdout.write("allfixed"); }
 else if (e.MODE === "findfiles") { const out = new Set(); for (const [id, v] of verdicts) if (!settled.has(id) && (v === "" || v === "agreed" || v === "fixed") && files.get(id)) out.add(files.get(id)); if (out.size) process.stdout.write([...out].join("\n")); }
 else if ([...verdicts].some(([id, v]) => !settled.has(id) && (v === "" || v === "agreed" || v === "fixed"))) process.stdout.write("finding");
@@ -2610,6 +2613,16 @@ if [ "$verb" = "start" ]; then
             start_class="$inc_class"
         fi
     else
+        if r8_head="$(reviewed_head)" && [ "$(ledger_query open-blocking "$r8_head")" = open ]; then
+            cat >&2 <<'EOF_R8'
+review-round: ROUND-3 CAP — rethink before the next fix. Three full rounds did not converge.
+Before another delta, send your chief a three-line approach note:
+  1. keep, split or redo
+  2. why: the finding class that kept coming back
+  3. what the next change does differently
+A delta that patches the same class again is the loop this cap exists to stop.
+EOF_R8
+        fi
         rr_phase delta-check
         delta_check
         delta_rc=$?

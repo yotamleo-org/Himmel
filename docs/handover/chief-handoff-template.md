@@ -16,11 +16,11 @@ A relay MAY keep a worker's token (a `{{LETTER}}-<worker>-<hex>` rotation is opt
 Ask `{{PREDECESSOR}}` (minus `.md`) to re-brief each worker from its own socket,
 naming you and quoting the worker's token (and your fresh one, if issued).
 Arm `chief-wait.sh --succession <your session name>` before you wait (ACTION
-ZERO step 9); a quote-back is the worker's `SUCCESSION accepted` bullet. On
-that session's `RELAYED <n> of <m>` send it **`{{LETTER}} LIVE`**, naming each
-worker it could not relay (`LIVE` before `RELAYED` strands every worker not yet
-re-briefed). The tally is informational: on `WAKE succession partial` name each
-worker that did not quote back, and why, in a Results bullet; never resend LIVE.
+ZERO step 9); a quote-back is the worker's `SUCCESSION accepted` bullet. That
+session wraps right after its `RELAYED <n> of <m>`: send it no LIVE. The message
+names each worker it could not relay; send each the token-chain form yourself.
+The tally is informational: on `WAKE succession partial` name each
+worker that did not quote back, and why, in a Results bullet.
 Then re-arm without `--succession`.
 
 If this note has a `## Start, plan and design in flight` section, read its
@@ -79,13 +79,11 @@ One Edit replaces this block.>
 <!-- digest-template: everything below renders the -DIGEST.md, never the HANDOFF -->
 # {{PREDECESSOR_LETTER}} → {{LETTER}} successor digest
 
-> Bounded: `chief.sh next` caps this file (`DIGEST_BUDGET_BYTES`, default 8000) and a
-> capped list ends in a `+N more` pointer. Read it instead of the predecessor's doc; the
-> HANDOFF's hand-filled sections are read before your first dispatch (named at the end).
+> Read this digest at startup. Budget: `DIGEST_BUDGET_BYTES` (default 8000).
 
 **Head:** {{HEAD_LINE}}
 **Usage at write:** {{BANK_LINE}}
-**Start:** run ACTION ZERO from `{{SUCCESSOR_DOC}}`; the predecessor `{{PREDECESSOR}}` relays once (relay-on-live), you send `{{LETTER}} LIVE` on its `RELAYED <n> of <m>`.
+**Start:** run ACTION ZERO from `{{SUCCESSOR_DOC}}`; the predecessor `{{PREDECESSOR}}` relays once (relay-on-live) and wraps right after its `RELAYED <n> of <m>`; you send it no LIVE.
 **Workers** (a worker is yours only once it has quoted back):
 
 {{WORKER_SESSION_LIST}}
@@ -103,15 +101,14 @@ One Edit replaces this block.>
 **Rulings:** in `{{SUCCESSOR_DOC}}` `## Current direction` (read the files it names).
 **Chain order:** {{CHAIN_ORDER}}
 
-**READ BEFORE YOUR FIRST DISPATCH.** Each part is a HANDOFF section you act on; a list here is capped and `{{HANDOFF_REF}}` holds the rest.
+**READ BEFORE YOUR FIRST DISPATCH.** Follow the section pointers below.
 
 Wrapped with open PR (disposition each: relaunch, GO or close):
 
 {{WRAPPED_PRS}}
 
-Owed (open `owed.jsonl` rows):
-
-{{OWED}}
+For current open obligations, run `python3 scripts/handover/chief-kit/successor-owed.py "{{SUCCESSOR_DOC}}"`.
+For a bare filename outside the chief session, pass the absolute path to the incoming doc.
 
 Start, plan and design in flight (open an item only when you act on it):
 

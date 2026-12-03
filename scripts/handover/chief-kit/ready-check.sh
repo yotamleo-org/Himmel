@@ -86,6 +86,8 @@
 #      deferred key that does not exist or is already Done/Closed/Resolved/
 #      Won't Do, or is neither residual-labelled, older than the PR's own
 #      ticket, nor linked (either direction, any type) from it.
+#      A polish Suggestion or nit the CR ledger defers to the PR's own ticket needs no line
+#      (an indented line names it); any other own-ticket deferral fails, naming the finding.
 #      A Jira error reads UNKNOWN and fails — never a PASS.
 #   9. A PR that changes a plugin bumps that plugin's version (same
 #      rule as check-plugin-drift.sh --bump-required): the manifest version must
@@ -167,8 +169,10 @@
 #      posted. Never a FAIL, never the marker or the exit code; nothing prints for any
 #      other state or an unreadable status. Not part of `--only 7`.
 # 19. suite evidence: every suite the anchor's impacted-suites.sh lists for
-#      merge-base..SHA has proof. Local proof is the head's `impacted` ledger row
-#      (`local_pass`; a `ruled_skip` is counted and named apart from it); CI proof is an exact `ran 0 <path>` manifest
+#      merge-base..SHA has proof. Local proof is `local_pass` from the head's
+#      `impacted` row or from an ancestor whose delta neither reaches nor
+#      changes the suite. A `ruled_skip` counts separately at its own head.
+#      CI proof is an exact `ran 0 <path>` manifest
 #      line of the run behind the latest SUCCESS `shell-unit (ubuntu-latest)`
 #      check-run, whose run head_sha equals SHA: a shell shard manifest
 #      (`shell-unit-manifest-ubuntu-latest-shard*`) or, for a suite no shard line
@@ -178,7 +182,7 @@
 #      unreadable PR file list FAILs. A suite on a PR-body
 #      `Local suites: <path>` line needs local proof. Every subprocess and network
 #      read is bounded (the reads of local files are not); an unreadable impacted
-#      list, an unresolvable range, no timeout binary or a timed-out read FAILs. Not part
+#      list, an unresolvable range, no timeout binary or a timed-out required read FAILs. Not part
 #      of `--only 7`. The list is the one step 3.6 recorded for the head (the row's
 #      `suites_blob` file) when its four conditions hold, else the live read; a note
 #      names the first failed condition, and a failed or timed-out merge-base or
@@ -1125,13 +1129,16 @@ cov_ledger_keys() {
                 | select(any($rows[]; .kind == "finding" and .branch == $pb and fk(.) == fk($d) and .head == $d.target_head and (replaced(.) | not)
                     and (. as $f | (reduce (($amends[ak($f; $f.head)] // [])[] | select(._ln > $f._ln and hm(.target_head; $f.head) and (.branch == null or .branch == $f.branch))) as $a ($f; . + $a.set))
                         | ((.severity // "") | tostring | ascii_downcase | IN("crit", "critical", "imp", "important")) and .verdict == "deferred"))))) as $cands
+        | (reduce ($rows[] | select(.kind == "finding" and (.head | type == "string") and (.head | length >= 7))) as $f ({};
+            if has(ak($f; $f.head)) then . else .[ak($f; $f.head)] = (($f.severity // "") | tostring) end)) as $orig
         | ((reduce ($rows[] | select(.kind == "finding" and (.head | type == "string") and (.head | length >= 7))) as $f ({};
             (reduce (($amends[ak($f; $f.head)] // [])[] | select(._ln > $f._ln and hm(.target_head; $f.head) and (hm($f.head; $h) or .branch == null or .branch == $f.branch))) as $a ($f; . + $a.set)) as $e
-            | .[ak($f; $f.head)] = (if at_head($f; $e) then vd($e) else {} end))
-        | [.[] | select(.verdict == "deferred" and (.deferred_to | keyok)) | .deferred_to | ascii_upcase] | map(["K", .] | @tsv))
+            | .[ak($f; $f.head)] = (if at_head($f; $e) then vd($e) + {id: ($f.finding_id // "?" | tostring), hd: $e.head, ar: ($f.artifact // "diff"), pp: ($f.perspective // "off"),
+                pc: ((($orig[ak($f; $f.head)] // "") | IN("sug", "nit")) and (($e.severity // "" | tostring) | IN("sug", "nit")) and (($e.fu_class // "" | tostring) == "polish"))} else {} end))
+        | [.[] | select(.verdict == "deferred" and (.deferred_to | keyok)) | ["K", (.deferred_to | ascii_upcase), (if .pc then "polish" else "other-k" end), .id, .hd, .ar, .pp] | @tsv])
             + ($cands | map(["D", .finding_id, .target_head, .set.disposition, ((.source // "-") | tostring | if . == "" then "-" else . end),
                 ((.attest // []) | if type == "array" then map(tostring) | join(",") else "-" end | if . == "" then "-" else . end), ((.mac // "-") | tostring | if . == "" then "-" else . end)] | @tsv)))[]' "$1") || return 1
-    cov_led_keys_out=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "K" { print $2 }')
+    cov_led_keys_out=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "K" { print $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" $7 }')
     cov_disp_rows=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "D"')
     if [ -n "$cov_disp_rows" ]; then
         cov_gg="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}/scripts/lib/go-gate.sh"
@@ -1142,13 +1149,26 @@ cov_ledger_keys() {
                 cov_want=$(go_msg_mac himmel-disposition-v1 "$PR|$2|${3:-}|$cov_fid|$cov_fh|$cov_dp|$cov_src|$cov_att") || cov_want="" # swallow-ok: an unsignable row yields no key, so the body deferral fails below
                 [ -n "$cov_want" ] && [ "$cov_want" = "$cov_mac" ] || continue
                 cov_led_keys_out="$cov_led_keys_out
-$(printf '%s' "${cov_dp#follow-up:}" | tr '[:lower:]' '[:upper:]')"
+$(printf '%s\tother-d\t%s\t%s\tdiff\toff' "$(printf '%s' "${cov_dp#follow-up:}" | tr '[:lower:]' '[:upper:]')" "$cov_fid" "$cov_fh")"
             done <<EOF
 $cov_disp_rows
 EOF
         fi
     fi
     printf '%s\n' "$cov_led_keys_out" | sed '/^$/d' | sort -u
+}
+
+cov_own_of() {
+    [[ $1 =~ [A-Za-z][A-Za-z0-9]*-[0-9]+ ]] || return 0
+    printf '%s' "${BASH_REMATCH[0]}" | tr '[:lower:]' '[:upper:]'
+}
+cov_is_own() {
+    local cov_a cov_b
+    [ -n "$cov_own" ] || return 1
+    [ "${1%-*}" = "${cov_own%-*}" ] || return 1
+    cov_a=${1##*-}; cov_b=${cov_own##*-}
+    cov_a=${cov_a#"${cov_a%%[!0]*}"}; cov_b=${cov_b#"${cov_b%%[!0]*}"}
+    [ "$cov_a" = "$cov_b" ]
 }
 
 cov_shape_help() {
@@ -1190,12 +1210,16 @@ elif [ -z "$cov_lines" ]; then
     mark_fail
 else
     cov_bad=""; cov_shape=0; cov_body_keys=""; cov_wdues=""; cov_adm=""
-    cov_own=""
+    if [ "$ONLY7" -eq 1 ]; then
+        if ! cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName'); then cov_pr_branch=""; fi
+    else
+        if ! cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty'); then cov_pr_branch=""; fi
+    fi
+    cov_pr_branch=${cov_pr_branch//$'\r'/}
+    [ -n "$cov_pr_branch" ] || cov_bad="$cov_bad; cannot read the PR head branch, so the CR ledger's carried deferrals cannot be compared"
+    cov_own=$(cov_own_of "$cov_pr_branch")
     cov_reader="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}/scripts/lib/pr_remainder.py"
     cov_owed_re='(^|[^[:alnum:]])owed[[:space:]]*(→|->)'
-    if printf '%s\n' "$cov_lines" | grep -qiE "deferred|$cov_owed_re"; then
-        cov_own=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' 2>/dev/null | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]' || true) # swallow-ok: an unreadable branch leaves cov_own empty, so only a residual label passes
-    fi
     cov_window_check() {
         local cov_now cov_hi_e cov_lo cov_hi
         cov_now="${TICKET_STATUS_NOW:-}"
@@ -1231,8 +1255,8 @@ else
                     cov_bad="$cov_bad; $cov_key UNKNOWN (jira returned no status)"
                 elif printf '%s\n' "$cov_status" | grep -qiE '^(done|closed|resolved|won.?t do)$'; then
                     cov_bad="$cov_bad; $cov_key already $cov_status"
-                elif [ "$cov_key" = "$cov_own" ]; then
-                    cov_bad="$cov_bad; $cov_key is the PR's own ticket and cannot be its own deferral target"
+                elif cov_is_own "$cov_key"; then
+                    cov_bad="$cov_bad; $cov_key is the PR's own ticket and cannot be its own deferral target: a polish finding the review deferred to it needs no coverage line (drop the line); work that stays on $cov_key after a partial merge is a Remaining: line"
                 elif ! printf '%s\n' "$cov_out" | jq -e '(.fields.labels // []) | any(. == "residual")' >/dev/null 2>&1 \
                     && ! { [ -n "$cov_own" ] && [ "${cov_key%-*}" = "${cov_own%-*}" ] && [ "${cov_key##*-}" -lt "${cov_own##*-}" ]; } \
                     && ! { cov_linked "$cov_own" "$cov_key" && cov_rc=0 || cov_rc=$?; [ "$cov_rc" -eq 0 ]; }; then
@@ -1310,14 +1334,31 @@ EOF
     else
         cov_common=$(git rev-parse --git-common-dir 2>/dev/null) || cov_common="" # swallow-ok: no repo reads as no ledger, so a body deferral fails below
         cov_h12=$(printf '%.12s' "$cov_head")
-        if [ "$ONLY7" -eq 1 ]; then
-            cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' 2>/dev/null | tr -d '\r') || cov_pr_branch="" # swallow-ok: an unreadable branch follows no trivial-descendant row, so a reviewed-head deferral fails below
-        else
-            cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || cov_pr_branch="" # swallow-ok: same fallback as above
-        fi
         if cov_led_out=$(cov_ledger_keys "$cov_common/cr-critic-scores.jsonl" "$cov_head" "$cov_pr_branch"); then
-            cov_led_keys=$(printf '%s\n' "$cov_led_out" | tr '\n' ' ')
+            cov_led_keys=$(printf '%s\n' "$cov_led_out" | cut -f1 | sort -u | tr '\n' ' ')
+            cov_ownpolish=""; cov_ownbad_k=""; cov_ownbad_d=""
+            while IFS=$'\t' read -r cov_lk cov_lc cov_lid cov_lhd cov_lar cov_lpp; do
+                [ -n "$cov_lk" ] || continue
+                cov_is_own "$cov_lk" || continue
+                case "$cov_lc" in
+                    polish) cov_ownpolish="${cov_ownpolish:+$cov_ownpolish, }$cov_lid" ;;
+                    other-k)
+                        cov_lx="head $cov_lhd"
+                        [ "$cov_lar/$cov_lpp" = diff/off ] || cov_lx="$cov_lx, $cov_lar/$cov_lpp"
+                        cov_ownbad_k="${cov_ownbad_k:+$cov_ownbad_k, }$cov_lid ($cov_lx)" ;;
+                    *) cov_ownbad_d="${cov_ownbad_d:+$cov_ownbad_d, }$cov_lid" ;;
+                esac
+            done <<EOF
+$cov_led_out
+EOF
+            if [ -n "$cov_ownbad_k" ]; then
+                cov_bad="$cov_bad; $cov_own is the PR's own ticket, and the CR ledger defers $cov_ownbad_k to it at $cov_h12: only a polish Suggestion or nit stays on its own ticket - fix it, disprove it, or defer it to another open ticket that is residual-labelled, older than $cov_own or linked from it: jira link $cov_own <KEY>, then for each finding ledger-append.sh amend --branch <b> --head <its head> --id <id> [--artifact <a> --perspective <p>] --set verdict=deferred --set deferred_to=<KEY> and either --set fu_class=hardening --set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> or --set fu_class=escape, with --reason <why>, then a coverage line deferring to <KEY>"
+            fi
+            if [ -n "$cov_ownbad_d" ]; then
+                cov_bad="$cov_bad; $cov_own is the PR's own ticket, and the CR ledger defers $cov_ownbad_d to it by a signed disposition at $cov_h12: only a polish Suggestion or nit stays on its own ticket - fix it, disprove it, or have the judge record a new disposition follow-up:<KEY> naming another open ticket (cr-disposition.sh record), then a coverage line deferring to <KEY>"
+            fi
             for cov_k in $cov_led_keys; do
+                cov_is_own "$cov_k" && continue
                 case " $cov_body_keys " in
                     *" $cov_k "*) ;;
                     *) cov_bad="$cov_bad; $cov_k is deferred in the CR ledger for $cov_h12 but no coverage line defers to it" ;;
@@ -1344,6 +1385,9 @@ EOF
         echo "[PASS] 7. ticket coverage: every ask is done or deferred to an open ticket"
     else
         echo "[FAIL] 7. ticket coverage:${cov_bad#;}"
+    fi
+    [ -z "${cov_ownpolish:-}" ] || echo "       own-ticket polish, treated as noted (no ticket, decisions 746, 762): $cov_own $cov_ownpolish"
+    if [ -n "$cov_bad" ]; then
         [ "$cov_shape" -eq 1 ] && cov_shape_help
         mark_fail
     fi
@@ -2445,6 +2489,69 @@ s17_run() {
     esac
     return 1
 }
+s17_manifest_usable() {
+    [ -f "$1" ] && [ ! -L "$1" ] && { [ -s "$1" ] || [[ "$2" == manifest-js-* ]]; }
+}
+s17_bulk_manifests() {
+    local run="$1" pattern="$2" stage="$3" bound="$4"
+    if s17_run "gh run download $run" "$bound" "$stage/bulk-log" \
+        "$GH" run download "$run" -R "$owner/$repo" -p "$pattern" -D "$stage/bulk"; then
+        : > "$stage/bulk-ok"
+    fi
+}
+s17_download_settled_manifests() {
+    local dest="$1" run="$2" pattern="$3" file_pattern="$4"
+    local bound deadline left name file attempt
+    local stage="$1.stage" bulk_pid bulk_state=incomplete failed_name="" source attempt_dir inventory_ok=no
+    bound=$(s17_bound 30)
+    deadline=$((SECONDS + 10#$bound))
+    mkdir "$stage" || { s17_why="run $run: cannot stage manifest downloads"; return 1; }
+    s17_bulk_manifests "$run" "$pattern" "$stage" "$bound" &
+    bulk_pid=$!
+    if s17_run "gh api actions/runs/$run/artifacts" "$bound" "$dest/artifacts" \
+        "$GH" api --paginate "repos/$owner/$repo/actions/runs/$run/artifacts?per_page=100" \
+        --jq '.artifacts[] | select(.expired != true) | [.name] | @tsv'; then
+        inventory_ok=yes
+    fi
+    wait "$bulk_pid" || :  # swallow-ok: bulk output is evaluated against the inventory
+    [ "$inventory_ok" = yes ] || return 1
+    if [ -f "$stage/bulk-ok" ]; then
+        bulk_state=complete
+    elif IFS= read -r failed_name < "$stage/bulk-log.err" && [[ "$failed_name" == 'error downloading '*:* ]]; then
+        failed_name="${failed_name#error downloading }"
+        failed_name="${failed_name%%:*}"
+        # shellcheck disable=SC2254
+        case "$failed_name" in $pattern) bulk_state=partial ;; esac
+    fi
+    while IFS= read -r name; do
+        # shellcheck disable=SC2254
+        case "$name" in $pattern) ;; *) continue ;; esac
+        s17_why="run $run: invalid or duplicate manifest artifact ($name)"
+        [[ "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || return 1
+        mkdir "$dest/$name" || return 1
+        file="${file_pattern%\*.txt}${name#"${pattern%\*}"}.txt"
+        source="$stage/bulk/$name/$file"
+        if [ "$bulk_state" = incomplete ] || [ "$name" = "$failed_name" ] \
+            || [ -L "$stage/bulk/$name" ] || ! s17_manifest_usable "$source" "$file_pattern"; then
+            for attempt in 1 2; do
+                left=$((deadline - SECONDS))
+                [ "$left" -gt 0 ] || { s17_why="gh run download $run ($name): ${bound}s manifest download budget exhausted"; return 1; }
+                attempt_dir="$stage/$name-$attempt"
+                mkdir "$attempt_dir" || { s17_why="run $run: cannot stage $name"; return 1; }
+                source="$attempt_dir/$file"
+                if s17_run "gh run download $run ($name)" "$left" "$attempt_dir/download" \
+                    "$GH" run download "$run" -R "$owner/$repo" -n "$name" -D "$attempt_dir"; then
+                    s17_manifest_usable "$source" "$file_pattern" && break
+                    s17_why="run $run: $name did not contain $file"
+                fi
+                [ "$attempt" -lt 2 ] && [ "$((deadline - SECONDS))" -gt 1 ] || return 1
+                sleep 1
+            done
+        fi
+        mv "$source" "$dest/$name/$file" || { s17_why="run $run: cannot retain $name"; return 1; }
+    done < "$dest/artifacts"
+    return 0
+}
 s17_fl_path() { printf '%s' "${READY_CHECK_FAIL_LEDGER:-${HOME:-/tmp}/.himmel/state/suite-evidence/ci-failures.jsonl}"; }
 s17_fl_add() {
     local f row; f=$(s17_fl_path)
@@ -2471,7 +2578,7 @@ s17_fl_failures() {
     s17_run "gh api actions/runs/$run" "$(s17_bound 15)" "$d/fhs" "$GH" api "repos/$owner/$repo/actions/runs/$run" --jq .head_sha || return 0
     [ "$(tr -d '[:space:]' < "$d/fhs")" = "$SHA" ] || return 0
     mkdir "$d/fm" 2>/dev/null || return 0  # swallow-ok: advisory
-    s17_run "gh run download $run" "$(s17_bound 30)" "$d/fdl" "$GH" run download "$run" -R "$owner/$repo" -p 'shell-unit-manifest-ubuntu-latest-shard*' -D "$d/fm" || return 0
+    s17_download_settled_manifests "$d/fm" "$run" 'shell-unit-manifest-ubuntu-latest-shard*' 'manifest-shard*.txt' || return 0
     find "$d/fm" -type f -name 'manifest-shard*.txt' -exec cat {} + 2>/dev/null | tr -d '\r' \
         | awk '$1 == "ran" && $2 ~ /^[0-9]+$/ && $2 != "0" && NF == 3 { print $2, $3 }' > "$d/fred" || return 0  # swallow-ok: advisory
     while read -r rc s; do
@@ -2486,7 +2593,6 @@ s17_fl_failures() {
     done < "$d/fred"
     [ "$n" -eq 0 ] || echo "       note: CI failure ledger +$n row(s) for run $run ($f)"
 }
-S17_JS_ART='js-suite-manifest-*'
 S17_JS_FILE='manifest-js-*.txt'
 s17_artifact_jobs_all_succeeded() {
     tr -d '\r' | awk -F '\t' -v x="$1" '
@@ -2501,8 +2607,7 @@ s17_artifact_jobs_all_succeeded() {
 s17_js_read() {
     local d="$1" run="$2" f job ok
     mkdir "$d/js" || { s17_fail "mkdir failed"; return 1; }
-    if ! s17_run "gh run download $run (JS manifests)" "$(s17_bound 30)" "$d/jdl" "$GH" run download "$run" -R "$owner/$repo" -p "$S17_JS_ART" -D "$d/js"; then
-        case "$s17_why" in *"timed out"*) ;; *) ! grep -qF 'no valid artifacts found' "$d/jdl.err" || return 0 ;; esac
+    if ! s17_download_settled_manifests "$d/js" "$run" 'js-suite-manifest-*' 'manifest-js-*.txt'; then
         s17_fail "$s17_why"
         return 1
     fi
@@ -2569,9 +2674,56 @@ s17_recorded() {
     fi
     mv "$d/imp.rec" "$d/imp.raw" || { s17_cond="list file missing or altered"; return 1; }
 }
+# shellcheck disable=SC2329  # invoked by the bounded child shell
+s17_carry_scan() {
+    local d="$1" anchor="$2" branch="$3" ledger="$4" sha="$5" pr="$6" old passes s
+    [ -r "$ledger" ] || return 1
+    sort -u "$d/lp" "$d/rs" > "$d/proved" || return 1
+    comm -23 "$d/imp" "$d/proved" > "$d/unproven" || return 1
+    [ -s "$d/unproven" ] || return 1
+    cp "$d/lp" "$d/carry-pass" || return 1
+    jq -Rn -r --arg b "$branch" --arg h "$sha" --argjson p "$pr" '
+        [inputs | fromjson? | select(type == "object" and .kind == "impacted" and .status == "ok"
+            and .branch == $b and (.pr == null or .pr == $p) and .head != $h)
+        | select(.head | strings | test("^[0-9a-f]{40}([0-9a-f]{24})?\\z"))
+        | {head, passes: [(.local_pass | arrays[]) | strings | select(test("[\\r\\n]") | not)]}
+        | select(.passes | length > 0)]
+        | group_by(.head)[]
+        | [.[0].head, (map(.passes[]) | unique | tojson)] | join("\t")' "$ledger" > "$d/ancestors" 2>/dev/null || return 1
+    while IFS=$'\t' read -r old passes; do
+        printf '%s\n' "$passes" | jq -r '.[]' | sort -u > "$d/old-pass" || continue
+        comm -12 "$d/unproven" "$d/old-pass" > "$d/candidates" || continue
+        [ -s "$d/candidates" ] || continue
+        git merge-base --is-ancestor "$old" "$sha" 2>/dev/null || continue
+        bash "$anchor/scripts/cr/impacted-suites.sh" "$old..$sha" > "$d/delta" 2>/dev/null || continue
+        grep -Fvx -f "$d/delta" "$d/candidates" > "$d/unchanged" || continue
+        : > "$d/carried" || return 1
+        while IFS= read -r s; do
+            GIT_LITERAL_PATHSPECS=1 git diff --quiet --no-ext-diff "$old" "$sha" -- "$s" 2>/dev/null || continue
+            printf '%s\n' "$s" >> "$d/carried" || return 1
+        done < "$d/unchanged"
+        [ -s "$d/carried" ] || continue
+        cat "$d/carried" >> "$d/carry-pass" || return 1
+        while IFS= read -r s; do
+            printf '       note: %s carried from %s\n' "$s" "${old:0:8}"
+        done < "$d/carried"
+        comm -23 "$d/unproven" "$d/carried" > "$d/remaining" || return 1
+        mv "$d/remaining" "$d/unproven" || return 1
+        [ -s "$d/unproven" ] || break
+    done < "$d/ancestors"
+    return 0
+}
+s17_carry() (
+    local budget
+    [ -n "$3" ] && [ -n "${common_dir:-}" ] || return 1
+    budget=$(s17_bound 30)
+    export -f s17_carry_scan
+    # shellcheck disable=SC2016  # the child shell expands its own arguments
+    "$_TIMEOUT_BIN" -k 5 "$((10#$budget))" bash -o pipefail -c 's17_carry_scan "$@"' ready-check-carry "$@" "$SHA" "$PR" < /dev/null
+)
 s17_body() {
     local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
-    local js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb=""
+    local js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes
     s17_why=""
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
@@ -2631,6 +2783,11 @@ s17_body() {
         return 0
     fi
     printf '%s\n' "$files_json" | tr -d '\r' | sort -u > "$d/files"
+    local_pass_file="$d/lp"
+    if carry_notes=$(s17_carry "$d" "$anchor" "$branch" "$ledger" 2>/dev/null); then  # swallow-ok: a failed scan leaves the current-head proof checks in place
+        local_pass_file="$d/carry-pass"
+        [ -z "$carry_notes" ] || printf '%s\n' "$carry_notes"
+    fi
 
     printf '%s\n' "${cov_body:-}" | sed -e 's/[[:space:]]*$//' | sed -n 's/^Local suites: \(..*\)$/\1/p' | sort -u > "$d/ls"
     while IFS= read -r s; do
@@ -2640,8 +2797,8 @@ s17_body() {
     : > "$d/need"
     while IFS= read -r s; do
         if grep -Fxq -- "$s" "$d/ls"; then
-            if grep -Fxq -- "$s" "$d/lp"; then n_local=$((n_local + 1)); else reasons="$reasons, $s (Local suites line, no local PASS)"; bad=$((bad + 1)); fi
-        elif grep -Fxq -- "$s" "$d/lp"; then
+            if grep -Fxq -- "$s" "$local_pass_file"; then n_local=$((n_local + 1)); else reasons="$reasons, $s (Local suites line, no local PASS)"; bad=$((bad + 1)); fi
+        elif grep -Fxq -- "$s" "$local_pass_file"; then
             n_local=$((n_local + 1))
         elif grep -Fxq -- "$s" "$d/rs"; then
             n_ruled=$((n_ruled + 1)); ruled_names="$ruled_names, $s"
@@ -2718,8 +2875,7 @@ s17_body() {
         fi
         if [ -n "$run_id" ]; then
             mkdir "$d/m" || { s17_fail "mkdir failed"; return 0; }
-            if ! s17_run "gh run download $run_id" "$(s17_bound 30)" "$d/dl" "$GH" run download "$run_id" -R "$owner/$repo" -p 'shell-unit-manifest-ubuntu-latest-shard*' -D "$d/m" \
-                && ! { case "$s17_why" in *"timed out"*) false ;; esac && grep -qF 'no valid artifacts found' "$d/dl.err"; }; then
+            if ! s17_download_settled_manifests "$d/m" "$run_id" 'shell-unit-manifest-ubuntu-latest-shard*' 'manifest-shard*.txt'; then
                 s17_fail "$s17_why"
                 return 0
             fi

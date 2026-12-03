@@ -4,7 +4,8 @@ import { browseLine } from '../browse-line.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { JiraTransition } from '../types.js';
 import { CreatePartial, runCreate, type CreateOptions } from '../operations/create.js';
-import { TransitionNotFound, transitionIssue } from './transition.js';
+import { findTransition, TransitionNotFound, transitionIssue } from './transition.js';
+import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
 
 export interface AdfNode {
   type: string;
@@ -130,6 +131,7 @@ export function registerMove(program: Command): void {
         'Use this when the source workflow has no Done — e.g. Closed, Resolved, Completed.',
       'Done',
     )
+    .option('--ruling <ref>', 'The operator disposition ref that lets a wont do, wont fix or Closed --target-status through on a kept source')
     .option('--parent <key>', "The target's parent epic, in the target project (the source's epic is never copied)")
     .option('--labels <labels>', "The target's labels, comma-separated; `standalone` marks a target with no parent epic")
     .option('--sector <s>', "The target's Sector, when the target project uses sectors")
@@ -150,6 +152,7 @@ export function registerMove(program: Command): void {
           type?: string;
           targetStatus: string;
           dryRun: boolean;
+          ruling?: string;
         } & Pick<CreateOptions, 'parent' | 'labels' | 'sector' | 'fixVersion' | 'priority' | 'backlog' | 'proposedVersion' | 'why' | 'decision' | 'words' | 'gate'>,
       ) => {
         let stepLabel = 'pre-flight';
@@ -213,6 +216,38 @@ export function registerMove(program: Command): void {
             process.exit(1);
           }
 
+          stepLabel = 'CHECK keep record';
+          const listed = await request<{ transitions?: JiraTransition[] }>('GET', `/issue/${srcKey}/transitions`);
+          const closing = findTransition(listed?.transitions ?? [], options.targetStatus);
+          const drop = closing && isDropClose(closing) ? closing : undefined;
+          if (options.ruling !== undefined && !drop) {
+            console.error(DROP_ONLY);
+            process.exit(2);
+          }
+          if (drop) {
+            const issue = await request<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>(
+              'GET', `/issue/${srcKey}?fields=status`);
+            const now = issue.fields?.status;
+            if (now?.statusCategory?.key !== 'done') {
+              try {
+                await keepCheck(issue.key ?? srcKey, drop,{ ruling: options.ruling, req: request, env: process.env });
+              } catch (e) {
+                if (e instanceof KeepRecordRefused) {
+                  console.error(`jira move: ${srcKey} carries an operator keep record, nothing was written:\n${e.message}`);
+                  process.exit(4);
+                }
+                if (e instanceof KeepUsage) {
+                  console.error(e.message);
+                  process.exit(2);
+                }
+                throw e;
+              }
+            } else if (options.ruling !== undefined) {
+              console.error(openOnly(srcKey, now.name));
+              process.exit(2);
+            }
+          }
+
           if (options.dryRun) {
             console.log(`DRY-RUN jira move: ${srcKey} → ${options.toProject}`);
             console.log(`  create: type=${srcType} summary="${targetSummary}" (checks passed)`);
@@ -265,7 +300,9 @@ export function registerMove(program: Command): void {
           stepLabel = 'POST source transition';
           let closed: string;
           try {
-            closed = (await transitionIssue(srcKey, options.targetStatus, { version: false })).name;
+            const result = await transitionIssue(srcKey, options.targetStatus, { version: false, ruling: options.ruling });
+            if (result.cleared) console.log(result.cleared);
+            closed = result.name;
           } catch (e) {
             if (!(e instanceof TransitionNotFound)) throw e;
             const avail = e.available.length ? e.available.join(', ') : '(none)';

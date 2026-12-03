@@ -40,7 +40,12 @@ CRONTAB_BIN="${VAULT_SWEEP_CRONTAB:-crontab}"
 RUNNER_DIR="${VAULT_SWEEP_RUNNER_DIR:-${HOME:-}/.claude/vault-sweep-cadence}"
 RUNNER="$RUNNER_DIR/vault-sweep-cadence.sh"
 
-default_vault() { printf '%s\n' "${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}"; }
+default_vault() {
+    if [ -z "${LUNA_VAULT_PATH:-}" ] && . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then
+        load_dotenv --no-env LUNA_VAULT_PATH || true
+    fi
+    printf '%s\n' "${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}"
+}
 
 resolve_primary() {
     local common

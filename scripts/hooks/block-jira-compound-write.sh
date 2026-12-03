@@ -804,6 +804,7 @@ IFS= read -r -d '' input 2>/dev/null || true
 [ "${JIRA_COMPOUND_WRITE_OK:-0}" = "1" ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 [ -n "$input" ] || exit 0
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-jira-compound-write.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 result=$(jq -r '(.tool_name // "") + "\n" + (.tool_input.command // "")' <<<"$input" 2>/dev/null) || exit 0
 tool="${result%%$'\n'*}"
 tool="${tool%$'\r'}"

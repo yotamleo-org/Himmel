@@ -77,6 +77,37 @@ print(eval(body, {"__builtins__": {}}, dict(ctx)))
 PY
 }
 
+bun="$(job_block bun-suites)"
+matrix_parts_match() {
+  python3 -c 'import collections, sys, yaml
+parts = yaml.safe_load(sys.stdin)["bun-suites"]["strategy"]["matrix"]["pkg"]
+sys.exit(collections.Counter(parts) != collections.Counter(["telegram", "config-ui"]))'
+}
+if matrix_parts_match <<< "$bun"; then ok "K8 Bun parts are telegram and config-ui exactly once"
+else bad "K8 Bun part selection differs from telegram and config-ui"; fi
+for key in pkg '"pkg"' "'pkg'"; do
+  if printf '  bun-suites:\n    strategy:\n      matrix:\n        %s: ["telegram", "config-ui"]\n' "$key" | matrix_parts_match; then
+    ok "K8 equivalent quoted values and $key key are accepted"
+  else bad "K8 equivalent quoted values and $key key are rejected"; fi
+done
+for line in "      group: bun-suites-\${{ matrix.pkg }}-\${{ matrix.os }}-\${{ github.ref }}" \
+  "          name: bun-suite-flakes-\${{ matrix.pkg }}-\${{ matrix.os }}-attempt\${{ github.run_attempt }}"; do
+  if grep -qxF "$line" <<< "$bun"; then ok "K8 Bun parts: $line"
+  else bad "K8 Bun parts missing $line"; fi
+done
+matrix_first_axis() {
+  awk '/^      matrix:/ { m = 1; next }
+       m && /^        [^[:space:]#]/ { sub(/^        /, ""); print; exit }'
+}
+first_axis="$(matrix_first_axis <<< "$bun")"
+if grep -qE "^(pkg|\"pkg\"|'pkg')[[:space:]]*:" <<< "$first_axis"; then ok "K8 pkg is the first Bun matrix axis, matching artifact consumers"
+else bad "K8 first Bun matrix axis is '$first_axis', not pkg"; fi
+for key in '"runner"' "'runner'"; do
+  quoted_axis="$(printf '      matrix:\n        %s: [linux]\n        pkg: [telegram, config-ui]\n' "$key" | matrix_first_axis)"
+  if [ "$quoted_axis" = "$key: [linux]" ]; then ok "K8 first-axis scanner reads $key before pkg"
+  else bad "K8 first-axis scanner skipped $key and read '$quoted_axis'"; fi
+done
+
 refs=""
 for j in $JOBS; do
   b="$(job_block "$j")"

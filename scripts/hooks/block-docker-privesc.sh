@@ -53,6 +53,7 @@
 set -euo pipefail
 set -f
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-docker-privesc.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-docker-privesc: jq not on PATH — refusing to evaluate; install jq or disable the hook" >&2
     exit 2

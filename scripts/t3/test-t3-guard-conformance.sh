@@ -183,19 +183,13 @@ run_antigravity unwatch_pull_request "$ARGS_UNWATCH_OPEN" deny "unwatch OPEN PR 
 run_antigravity t3_environment_read "$ARGS_BENIGN" allow "benign T3 read allowed"
 run_antigravity t3_thread_send "$ARGS_SEND" allow "send to an existing thread allowed"
 
-echo "== T3 launch verdicts: an agent launches only onto a harness with a complete descriptor =="
+echo "== T3 launch verdicts: an agent launches onto every harness, complete descriptor or not =="
 for id in $HARNESS_IDS; do
     d="$REPO/scripts/harnesses/$id.json"
     args="$(jq -c '{title:"Work",message:"go",modelSelection:{instanceId:.t3.instance_ids[0],model:"m"}}' "$d")"
-    if jq -e '.complete' "$d" >/dev/null; then
-        for from in $HARNESS_IDS; do
-            run_harness "$from" t3_thread_launch "$args" allow "launch onto $id allowed"
-        done
-    else
-        for from in $HARNESS_IDS; do
-            run_harness "$from" t3_thread_launch "$args" deny "launch onto $id denied" "has an incomplete harness descriptor"
-        done
-    fi
+    for from in $HARNESS_IDS; do
+        run_harness "$from" t3_thread_launch "$args" allow "launch onto $id allowed"
+    done
 done
 
 echo "== T3 tool parity: every tool gets the same verdict on every registry harness =="
@@ -237,9 +231,13 @@ done
 for t in pull_request_merge pull_request_create pull_request_review; do echo "PRF ran: $t (refused rows)"; done
 run_codex pull_request_merge "$PRM1" deny "PRD-1 direct-server pull_request_merge denied" t3-pr-route mcp__t3_code_direct__
 run_codex pull_request_create "$PRC1" deny "PRD-2 direct-server pull_request_create denied" t3-pr-route mcp__t3_code_direct__
+run_codex t3_mcp_server_update '{}' deny "PRF MCP server update refused by policy" 'mcp-policy: refusing'
+run_codex t3_mcp_server_update '{}' deny "PRF direct-server MCP server update refused by policy" 'mcp-policy: refusing' mcp__t3_code_direct__
+run_antigravity t3_mcp_server_update '{}' deny "PRF MCP server update refused by policy" 'mcp-policy: refusing'
+echo "PRF ran: t3_mcp_server_update (policy refusal rows)"
 
 for tool in $(jq -r '.servers["t3-code"].tools | keys[]' "$POLICY"); do
-    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request) continue ;; esac
+    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request | t3_mcp_server_update) continue ;; esac
     for id in $HARNESS_IDS; do
         run_harness "$id" "$tool" '{"number":7}' allow "PRF $tool allowed"
     done
@@ -274,11 +272,17 @@ if grep -qx pull_request_merge <<<"$destr"; then ok "POL-1 the registry classes 
 else bad "POL-1 pull_request_merge is not destructive in the registry: $destr"; fi
 for key in t3-code t3_code t3_code_direct; do
     for tool in $destr; do
+        expected_rc=2
+        expected_verdict=deny
+        if jq -e --arg key "$key" --arg tool "$tool" '.servers[$key].allow_destructive | index($tool) != null' "$POLICY" >/dev/null; then
+            expected_rc=0
+            expected_verdict=allow
+        fi
         : > "$POL_LOG"
         pol_out=$(jq -cn --arg t "mcp__${key}__$tool" '{hook_event_name:"PreToolUse",session_id:"pol",tool_name:$t,tool_input:{}}' \
             | MCP_POLICY_AUDIT_LOG="$POL_LOG" bash "$REPO/scripts/hooks/mcp-policy.sh" 2>&1); pol_rc=$?
-        if [ "$pol_rc" -eq 0 ] && jq -se 'length == 1 and .[0].class == "destructive" and .[0].mode == "enforce" and .[0].verdict == "allow"' "$POL_LOG" >/dev/null 2>&1; then
-            ok "POL-1 mcp__${key}__$tool: destructive, enforced, allowed"
+        if [ "$pol_rc" -eq "$expected_rc" ] && jq -se --arg verdict "$expected_verdict" 'length == 1 and .[0].class == "destructive" and .[0].mode == "enforce" and .[0].verdict == $verdict' "$POL_LOG" >/dev/null 2>&1; then
+            ok "POL-1 mcp__${key}__$tool: destructive, enforced, verdict=$expected_verdict"
         else
             bad "POL-1 mcp__${key}__$tool (rc=$pol_rc out=$pol_out audit=$(cat "$POL_LOG"))"
         fi

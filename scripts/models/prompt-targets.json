@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "surfaces": [
+    {
+      "file": "docs/handover/worker-preface.md",
+      "targets": { "opus": { "tuned_for": "5.5", "checked": "5.5" } },
+      "sent_by": ["scripts/handover/chief-kit/headed-arm-worker.sh", "scripts/eval/retrieval-eval/answer-ab.py"]
+    },
+    {
+      "file": "docs/handover/afk-mode.md",
+      "targets": {
+        "fable": { "tuned_for": "5.2", "checked": "5.2" },
+        "opus": { "tuned_for": "5.5", "checked": "5.5" }
+      },
+      "sent_by": ["scripts/handover/arm-resume.sh"]
+    },
+    {
+      "file": "scripts/cr/floor-reviewer.md",
+      "targets": { "opus": { "tuned_for": "5", "checked": "5.5" } },
+      "sent_by": ["scripts/cr/claude-floor-review.sh"]
+    },
+    {
+      "file": "scripts/lanes/haiku-paragraphs.md",
+      "copies": [
+        ".claude/agents/edit-runner.md",
+        ".claude/agents/ticket-auditor.md",
+        "marketplace/plugins/himmel-ops/agents/comment-review.md"
+      ],
+      "targets": { "haiku": { "tuned_for": "5.5", "checked": "5.5" } },
+      "sent_by": ["agent-tool"]
+    }
+  ],
+  "scan": [
+    "docs/handover/*preface*.md",
+    "docs/handover/*template*.md",
+    "docs/handover/afk-mode.md",
+    "docs/handover/chief-adhd-brief.md",
+    ".claude/agents/*.md",
+    "marketplace/plugins/himmel-ops/agents/*.md",
+    "marketplace/plugins/himmel-ops/skills/minerva/*charter.md",
+    "scripts/telegram/run-prompt.md",
+    "scripts/cr/floor-reviewer.md",
+    "scripts/cr/perspectives/*.md",
+    "scripts/lanes/haiku-paragraphs.md",
+    "scripts/eval/lane-quality/*rubric*.md",
+    "scripts/eval/retrieval-eval/pilot/*-prompt.md",
+    "scripts/handover/chief-kit/gen-briefs.py",
+    "scripts/handover/chief-kit/gen-judge-brief.py",
+    "scripts/handover/chief-kit/drift-brief.py",
+    "scripts/api-lane/judge-call.sh"
+  ],
+  "untuned": [
+    ".claude/agents/brief-drafter.md",
+    ".claude/agents/closure-critic.md",
+    ".claude/agents/closure-writer.md",
+    ".claude/agents/comment-sicko.md",
+    ".claude/agents/haiku-worker.md",
+    ".claude/agents/judge-ro.md",
+    ".claude/agents/judge.md",
+    ".claude/agents/page-reviewer.md",
+    "docs/handover/chief-adhd-brief.md",
+    "docs/handover/chief-handoff-template.md",
+    "docs/handover/chief-template.md",
+    "docs/handover/cloud-brief-template.md",
+    "docs/handover/consult-preface.md",
+    "docs/handover/judge-brief-template.md",
+    "docs/handover/judge-preface.md",
+    "docs/handover/lane-canary-brief-template.md",
+    "docs/handover/relay-brief-template.md",
+    "docs/handover/rm-brief-template.md",
+    "docs/handover/rm-preface.md",
+    "docs/handover/signer-template.md",
+    "docs/handover/standing-rules-template.md",
+    "docs/handover/t3-lane-chief-brief-template.md",
+    "docs/handover/verdict-template.md",
+    "docs/handover/worker-brief-template.md",
+    "docs/handover/worker-preface-claudex.md",
+    "docs/handover/worker-preface-openrouter.md",
+    "marketplace/plugins/himmel-ops/skills/minerva/panel-charter.md",
+    "marketplace/plugins/himmel-ops/skills/minerva/plan-charter.md",
+    "scripts/api-lane/judge-call.sh",
+    "scripts/cr/perspectives/outside-security.md",
+    "scripts/cr/perspectives/pragmatist.md",
+    "scripts/cr/perspectives/skeptic.md",
+    "scripts/eval/lane-quality/judge-claims-rubric.md",
+    "scripts/eval/lane-quality/judge-rubric.md",
+    "scripts/eval/retrieval-eval/pilot/judge-prompt.md",
+    "scripts/eval/retrieval-eval/pilot/task-prompt.md",
+    "scripts/handover/chief-kit/drift-brief.py",
+    "scripts/handover/chief-kit/gen-briefs.py",
+    "scripts/handover/chief-kit/gen-judge-brief.py",
+    "scripts/telegram/run-prompt.md"
+  ]
+}

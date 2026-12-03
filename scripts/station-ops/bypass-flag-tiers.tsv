@@ -23,7 +23,7 @@ EDIT_LIVE_SETTINGS_OK	floor	registry	a live settings edit outlives the launch an
 EDIT_ON_MAIN_OK	floor	registry	edits the primary checkout, which holds the daemon and the live hooks; the edit outlives the launch
 ENV_PREFIX_GUARD_OK	floor	registry	a meta flag: one go would grant any seam variable in front of a chokepoint, unnamed
 FIND_ROOTWALK_OK	grant	registry	-
-FLEET_CAP_OK	decision	registry	launches past the fleet cap; budget, the same class as a paid run
+FLEET_CAP_OK	floor	registry	a seam of the bank preflight: a go-launched preflight refuses it beside the launcher's own marker (ruling b)
 FORK_SYNC_PR_OK	grant	registry	-
 GIT_STASH_OK	grant	registry	-
 GRAPHIFY_UNPROBED_OK	grant	registry	-
@@ -51,6 +51,7 @@ MCP_GITHUB_OK	grant	registry	-
 MCP_JIRA_OK	grant	registry	-
 MEMORY_CAPTURE_OK	grant	registry	-
 MERGED_PR_COMMIT_OK	grant	registry	-
+MILESTONE_MESSAGE_OK	grant	registry	-
 ORCH_GUARD_DISABLE	grant	registry	-
 PLATFORMS_TESTED_OK	grant	registry	-
 PR_CHECK_ARGS_OK	grant	registry	-
@@ -58,7 +59,9 @@ PUSH_FOREIGN_REF_OK	decision	registry	push past the CR-before-push gate onto ano
 QMD_UNBOUNDED_OK	grant	registry	-
 QUIET_RUN_BYPASS	grant	registry	-
 READ_SECRETS_OK	floor	registry	never_remote.py rule secret-read refuses secret reads remotely
+RETASK_GUARD_OK	grant	registry	-
 ROGUE_SCHEDULE_OK	floor	registry	arms a scheduler entry that launches claude; that launch outlives this one with no go code
+ROUTE_GUARD_OK	grant	registry	-
 SKIP_CR	decision	registry	push past the CR-before-push marker gate
 SKIP_FORCE_PUSH_GATE	grant	registry	-
 SKIP_PR_MERGEABLE	decision	registry	merge past the conflict check
@@ -82,6 +85,9 @@ SECURITY_REVIEW_NO_FETCH	floor	scripts/hooks/check-security-reviewed.sh:114	offl
 PLATFORMS_TESTED_NO_FETCH	floor	scripts/hooks/check-platforms-tested.sh:100	offline mode skips the platforms push gate
 TEMPLATE_VERSION_NO_FETCH	floor	scripts/hooks/check-template-version.sh:106	offline mode skips the template-version push gate
 DOC_GUARD_NO_FETCH	floor	scripts/hooks/check-doc-guard.sh:44	offline mode skips the doc guard
+PROMPT_TARGET_OK	floor	scripts/lib/prompt-target.sh:16	launches a prompt written for a newer model version on an older one; not registered
+SUPPORTED_MODEL_OK	floor	scripts/lib/supported-models.sh:7	launches an unlisted model outside scripts/models/supported-models.json; not registered
+SUPPORTED_MODELS_FILE	none	scripts/lib/supported-models.cjs:50	test-only path to the list; never loosens
 GLM_EXTERNAL_WRITES_OK	none	scripts/lib/override-env.sh:49	a list entry with no reader anywhere
 HIMMEL_CONSOLE_LEG	none	scripts/lib/override-env.sh:50	a worker marker the launcher sets itself
 CLAUDE_CODE_CHILD_SESSION	none	scripts/lib/override-env.sh:50	a marker Claude Code sets itself

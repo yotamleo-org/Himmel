@@ -42,8 +42,13 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
    call), and never posts an ask to Telegram itself. The hook hands each finished reply that holds `Needs you:` to
    `scripts/handover/chief-kit/ask-mirror.sh` through the stop queue, which posts every
    `Needs you:` block to the operator as an owed `chief-route.ts reply --kind chief-ask`
-   send, once per distinct block, with a fenced code or command sent alone right after
-   it. Worker and judge replies post nothing. A post with no Telegram
+   send, once per distinct block, with the code or command sent alone, as a code block,
+   right after it. A command is a fenced block, a single backticked line, a `!` line, an
+   indented block, or a bare code on its own line after a blank line (4 to 64 letters, digits,
+   dots, dashes or underscores, with a digit or all capitals joined by dashes; a HIMMEL ticket key is not a code).
+   Each bare code and each fenced block goes as its own message.
+   Any other shape of code goes in a fenced block.
+   `chief-route.ts reply` splits a `Needs you:` text the same way when a chief sends it itself. Worker and judge replies post nothing. A post with no Telegram
    delivery receipt becomes an `owe.sh` step row in the chief's bucket, so the tick shows it.
    A numbered answer that comes from Telegram uses the phone's numbers: the chief matches
    each number to the ask texts the hook posted to the phone (one file per ask in

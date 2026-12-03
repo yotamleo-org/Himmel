@@ -14,12 +14,13 @@ JUDGE_DIR_SH="$REPO/scripts/judge-dir.sh"
 WRITE_VERDICT="$REPO/scripts/handover/chief-kit/write-verdict.sh"
 HEAD40=0123456789abcdef0123456789abcdef01234567
 
-for t in jq node git; do
+for t in jq node git bun; do
     command -v "$t" >/dev/null 2>&1 || { echo "FATAL: $t not on PATH"; exit 1; }
 done
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/judge-write-scope.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
 T=$(cd -P "$T" && pwd -P)
+export HIMMEL_TMP_ROOT="$T/disk"; mkdir -m 700 "$T/disk" || { echo "FATAL: cannot create $T/disk"; exit 1; }
 ROOTS=""
 cleanup() {
     local r
@@ -40,11 +41,11 @@ cp "$T/bin/id" "$T/nojq/id"
 
 NEXT_UID=$((60000 + ($$ % 4000) * 4))
 new_root() {
-    while [ -e "/tmp/claude-$NEXT_UID" ] || [ -L "/tmp/claude-$NEXT_UID" ] || [ "$NEXT_UID" = "$REAL_UID" ]; do
+    while [ -e "$HIMMEL_TMP_ROOT/claude-$NEXT_UID" ] || [ -L "$HIMMEL_TMP_ROOT/claude-$NEXT_UID" ] || [ "$NEXT_UID" = "$REAL_UID" ]; do
         NEXT_UID=$((NEXT_UID + 1))
     done
-    mkdir -m "$1" "/tmp/claude-$NEXT_UID" || { echo "FATAL: cannot create /tmp/claude-$NEXT_UID"; exit 1; }
-    ROOTS="$ROOTS /tmp/claude-$NEXT_UID"
+    mkdir -m "$1" "$HIMMEL_TMP_ROOT/claude-$NEXT_UID" || { echo "FATAL: cannot create $HIMMEL_TMP_ROOT/claude-$NEXT_UID"; exit 1; }
+    ROOTS="$ROOTS $HIMMEL_TMP_ROOT/claude-$NEXT_UID"
     NEW_UID=$NEXT_UID
     NEXT_UID=$((NEXT_UID + 1))
 }
@@ -124,7 +125,7 @@ fence_silent() {
 
 new_root 700
 FXU=$NEW_UID
-FXROOT="/tmp/claude-$FXU"
+FXROOT="$HIMMEL_TMP_ROOT/claude-$FXU"
 mkdir -p "$T/no-sessions" "$T/home"
 judge_dir() {
     env -u TMP_REAP_TMP_ROOT PATH="$T/bin:$PATH" FX_UID="${2:-$FXU}" TMP_REAP_SESSIONS_DIR="$T/no-sessions" \
@@ -195,9 +196,10 @@ else
     bad "W12c-no-jq-other-caller: want exit 0 with no output, got rc=$RC: $(head -c 300 "$T/out-W12c")"
 fi
 
-new_root 755
+new_root 700
 U13=$NEW_UID
-JD13=$(judge_dir 9113 "$U13") || { echo "FATAL: no judge dir under the 0755 root"; exit 1; }
+JD13=$(judge_dir 9113 "$U13") || { echo "FATAL: no judge dir under the root"; exit 1; }
+chmod 755 "$HIMMEL_TMP_ROOT/claude-$U13"
 fence_denies W13-root-mode-0755 "$(wpayload judge-ro aj1 Write "$JD13/evidence.md")" FX_UID="$U13"
 mkdir -p "$JD/sub"
 fence_denies W14-nested-subdir "$(wpayload judge-ro aj1 Write "$JD/sub/evidence.md")"
@@ -407,17 +409,136 @@ mkdir -m 700 "$T/realroot" "$T/realroot/j9120"
 printf -- '- 1\n' > "$T/realroot/j9120/.holder"
 printf 'class: other\nclass-reason: fixture\n- evidence\n' > "$T/realroot/j9120/evidence.md"
 NEXT_UID=$((NEXT_UID + 1))
-while [ -e "/tmp/claude-$NEXT_UID" ] || [ -L "/tmp/claude-$NEXT_UID" ]; do NEXT_UID=$((NEXT_UID + 1)); done
+while [ -e "$HIMMEL_TMP_ROOT/claude-$NEXT_UID" ] || [ -L "$HIMMEL_TMP_ROOT/claude-$NEXT_UID" ]; do NEXT_UID=$((NEXT_UID + 1)); done
 UF=$NEXT_UID
-ln -s "$T/realroot" "/tmp/claude-$UF" || { echo "FATAL: cannot link /tmp/claude-$UF"; exit 1; }
-ROOTS="$ROOTS /tmp/claude-$UF"
-fence_denies F1-fence-symlinked-root "$(wpayload judge-ro aj1 Write "/tmp/claude-$UF/j9120/evidence.md")" FX_UID="$UF"
-wv_out=$(wv "$UF" Hj9120a GO "$HEAD40" --pr 9120 --evidence-file "/tmp/claude-$UF/j9120/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+ln -s "$T/realroot" "$HIMMEL_TMP_ROOT/claude-$UF" || { echo "FATAL: cannot link $HIMMEL_TMP_ROOT/claude-$UF"; exit 1; }
+ROOTS="$ROOTS $HIMMEL_TMP_ROOT/claude-$UF"
+fence_denies F1-fence-symlinked-root "$(wpayload judge-ro aj1 Write "$HIMMEL_TMP_ROOT/claude-$UF/j9120/evidence.md")" FX_UID="$UF"
+wv_out=$(wv "$UF" Hj9120a GO "$HEAD40" --pr 9120 --evidence-file "$HIMMEL_TMP_ROOT/claude-$UF/j9120/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
 RC=$?
 case "$RC:$wv_out" in
     2:*'is not a directory this uid owns (or is a symlink)'*) ok "F1-write-verdict-symlinked-root (exit 2, the root rule)" ;;
     *) bad "F1-write-verdict-symlinked-root: want exit 2 naming the root rule, got rc=$RC: $wv_out" ;;
 esac
+
+echo "=== R: the disk temp root is the judge scratch root; the legacy root still works; nothing wider"
+fence_silent R1-disk-root-evidence "$(wpayload judge-ro aj1 Write "$JD/evidence.md")"
+fence_denies R2-sibling-of-the-root "$(wpayload judge-ro aj1 Write "$HIMMEL_TMP_ROOT/claude-$FXU-x/j9101/evidence.md")"
+fence_denies R3-claude-path-under-the-root "$(wpayload judge-ro aj1 Write "$FXROOT/.claude/evidence.md")"
+fence_denies R4-the-disk-root-itself "$(wpayload judge-ro aj1 Write "$HIMMEL_TMP_ROOT/evidence.md")"
+run_fence R5-dotdot-out-of-the-root "$(wpayload judge-ro aj1 Write "$FXROOT/j9101/../../evidence.md")"
+if [ "$RC" = 2 ]; then ok "R5-dotdot-out-of-the-root (the fence refuses)"; else bad "R5-dotdot-out-of-the-root: want rc 2, got $RC"; fi
+. "$REPO/scripts/lib/himmel-tmp.sh"
+LU=$((NEXT_UID + 1))
+while LEG=$(himmel_judge_scratch_legacy_root "$LU") && { [ -e "$LEG" ] || [ -L "$LEG" ] || [ "$LU" = "$REAL_UID" ]; }; do LU=$((LU + 1)); done
+mkdir -m 700 "$LEG" || { echo "FATAL: cannot create $LEG"; exit 1; }
+ROOTS="$ROOTS $LEG"
+mkdir -m 700 "$LEG/j9140"
+printf '%s\n' "$$ -" > "$LEG/j9140/.holder"
+run_fence R6-legacy-root-evidence "$(wpayload judge-ro aj1 Write "$LEG/j9140/evidence.md")" FX_UID="$LU"
+if [ "$RC" = 0 ] && [ ! -s "$T/out-R6-legacy-root-evidence" ]; then ok "R6-legacy-root-evidence (a judge dir under the legacy root is still accepted)"; else bad "R6-legacy-root-evidence: rc=$RC $(head -c 300 "$T/err-R6-legacy-root-evidence")"; fi
+run_fence R7-legacy-sibling "$(wpayload judge-ro aj1 Write "$LEG-x/j9140/evidence.md")" FX_UID="$LU"
+if [ "$RC" = 2 ]; then ok "R7-legacy-sibling (refused)"; else bad "R7-legacy-sibling: want rc 2, got $RC"; fi
+printf '%s\n' "$P11_BODY" > "$LEG/j9140/evidence.md"
+wv_out=$(wv "$LU" Hj9140a GO "$HEAD40" --pr 9140 --evidence-file "$LEG/j9140/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+if [ "$RC" = 0 ] && [ -f "$LEG/j9140/.verdict-written" ]; then
+    ok "R8-legacy-write-verdict (write-verdict.sh still takes evidence from a judge dir under the legacy root)"
+else
+    bad "R8-legacy-write-verdict: rc=$RC $wv_out"
+fi
+rm -f "$LEG/j9140/evidence.md" "$LEG/j9140/.holder" "$LEG/j9140/.verdict-written"
+wv_out=$(wv "$FXU" Hj9150a GO "$HEAD40" --pr 9150 --evidence-file "$FXROOT/j9101/../j9101/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+case "$RC:$wv_out" in
+    2:*'carries a . or .. segment'*) ok "R9-write-verdict-dotdot-evidence (a disk-root evidence path spelled through .. is refused)" ;;
+    *) bad "R9-write-verdict-dotdot-evidence: want exit 2 naming the segment rule, got rc=$RC: $wv_out" ;;
+esac
+wv_out=$(wv "$FXU" Hj9151a GO "$HEAD40" --pr 9151 --evidence-file "$HIMMEL_TMP_ROOT/claude-$FXU-x/j9101/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+case "$RC:$wv_out" in
+    2:*'must be an absolute path under'*) ok "R10-write-verdict-sibling-root-evidence (a sibling of the disk scratch root is refused)" ;;
+    *) bad "R10-write-verdict-sibling-root-evidence: want exit 2 naming the root rule, got rc=$RC: $wv_out" ;;
+esac
+wv_out=$(wv "$LU" Hj9152a GO "$HEAD40" --pr 9152 --evidence-file "$HIMMEL_TMP_ROOT/claude-$FXU/j9101/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+case "$RC:$wv_out" in
+    2:*'must be an absolute path under'*) ok "R11-write-verdict-other-uid-root-evidence (another uid's disk-root evidence is refused)" ;;
+    *) bad "R11-write-verdict-other-uid-root-evidence: want exit 2 naming the root rule, got rc=$RC: $wv_out" ;;
+esac
+
+echo "=== C: closure-writer edits only its key's editable paths, closure-critic writes only its key's verdict paths (closure-scope.json from the real closure-pack --writer)"
+ROUTE_TS="$REPO/scripts/telegram/chief-route.ts"
+SEAL_SH="$REPO/scripts/handover/chief-kit/critic-seal.sh"
+project=HIMMEL
+CK="$project-9711"
+mkdir -p "$T/state/specs/designs" "$T/state/specs/plans"
+SPECS=$(cd -P "$T/state/specs" && pwd -P)
+CA="$SPECS/designs/$CK-a.md"
+CPLAN="$SPECS/plans/$CK-a.md"
+OB="$SPECS/designs/$project-9712-b.md"
+CV="$CA.critic-spec-r6.md"
+CVP="$CA.critic-plan-r6.md"
+SCOPE="$SPECS/ledgers/spec-rounds/$CK/closure-scope.json"
+route() { env -u HIMMEL_CONSOLE bun "$ROUTE_TS" "$@" > "$T/route.out" 2> "$T/route.err" || { echo "FATAL: chief-route.ts $1 failed: $(head -c 400 "$T/route.err")"; exit 1; }; }
+sha_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1; }
+seal_on() {
+    local v=$1 verdict=$2 finding=$3 p=$4 s
+    s=$(sha_of "$p")
+    { printf 'critic return\n%s read %s\n' "${v##*/}" "$s"; [ -z "$finding" ] || printf '%s\n' "$finding"; printf '%s\n' "$verdict"; } > "$v"
+    bash "$SEAL_SH" "$v" "$p" "$s" > /dev/null 2> "$T/seal.err" || { echo "FATAL: critic-seal.sh refused $v: $(head -c 300 "$T/seal.err")"; exit 1; }
+}
+route round-seed --all "$SPECS"
+printf -- '---\ntickets: %s\n---\n# A\n' "$CK" > "$CA"
+printf '# A plan\n' > "$CPLAN"
+printf -- '---\ntickets: %s-9712\n---\n# B\n' "$project" > "$OB"
+for n in 1 2 3 4; do
+    seal_on "$CA.critic-spec-r$n.md" "SPEC CLEAN" "" "$CA"
+    seal_on "$CA.critic-plan-r$n.md" "PLAN CLEAN" "" "$CPLAN"
+done
+seal_on "$CA.critic-spec-r5.md" "SPEC FINDINGS 1" "- **M1** (major) still open" "$CA"
+seal_on "$CA.critic-plan-r5.md" "PLAN FINDINGS 1" "- **P1** (major) still open" "$CPLAN"
+route closure-pack "$CK" spec --specs "$SPECS" --writer
+jq -e --arg a "$CA" --arg p "$CPLAN" --arg v "$CV" --arg w "$CVP" \
+    '(.editable | index($a) and index($p)) and (.verdicts | index($v) and index($w))' "$SCOPE" > /dev/null \
+    || { echo "FATAL: closure-pack --writer wrote no scope record listing the fixture paths: $(head -c 400 "$SCOPE" 2>/dev/null)"; exit 1; }
+
+fence_denies C1-writer-other-key-spec "$(wpayload closure-writer aw1 Edit "$OB")"
+chain_allows C1-b-writer-own-spec "$(wpayload closure-writer aw1 Edit "$CA")"
+fence_denies C1-c-plugin-scoped-writer-other-key-spec "$(wpayload himmel-ops:closure-writer aw1 Edit "$OB")"
+chain_allows C2-writer-own-plan "$(wpayload closure-writer aw1 Edit "$CPLAN")"
+fence_denies C3-writer-own-verdict-path "$(wpayload closure-writer aw1 Edit "$CV")"
+fence_denies C4-critic-own-spec "$(wpayload closure-critic ac1 Write "$CA")"
+chain_allows C4-b-critic-own-verdict "$(wpayload closure-critic ac1 Write "$CV")"
+fence_denies C5-critic-other-key-path "$(wpayload closure-critic ac1 Write "$OB.critic-spec-r6.md")"
+fence_denies C5-b-critic-unlisted-round "$(wpayload closure-critic ac1 Write "$CA.critic-spec-r7.md")"
+ln -s "$SPECS" "$T/alias-specs"
+fence_denies C6-writer-own-spec-through-symlinked-dir "$(wpayload closure-writer aw1 Edit "$T/alias-specs/designs/$CK-a.md")"
+ln "$CA" "$T/outside-hl-spec.md" || { echo "FATAL: cannot hard-link the fixture spec"; exit 1; }
+fence_denies C7-writer-own-spec-hard-link "$(wpayload closure-writer aw1 Edit "$CA")"
+rm -f "$T/outside-hl-spec.md"
+fence_silent C7-b-writer-own-spec-link-count-back-to-one "$(wpayload closure-writer aw1 Edit "$CA")"
+printf 'x\n' > "$T/elsewhere-verdict.md"
+ln -s "$T/elsewhere-verdict.md" "$CVP"
+fence_denies C8-critic-verdict-path-is-symlink "$(wpayload closure-critic ac1 Write "$CVP")"
+rm -f "$CVP"
+fence_silent C8-b-critic-verdict-path-regular "$(wpayload closure-critic ac1 Write "$CVP")"
+cp "$SCOPE" "$T/scope.keep"
+printf '{\n' > "$SCOPE"
+fence_denies C9-unparseable-scope-record "$(wpayload closure-writer aw1 Edit "$CA")"
+cp "$T/scope.keep" "$SCOPE"
+route closure-pack "$CK" spec --specs "$SPECS" --restore
+fence_denies C10-critic-verdict-after-restore "$(wpayload closure-critic ac1 Write "$CV")"
+route closure-pack "$CK" spec --specs "$SPECS" --writer
+chain_allows C10-b-critic-verdict-after-restore-and-fresh-writer "$(wpayload closure-critic ac1 Write "$CV")"
+printf '%s' "$(wpayload closure-writer aw1 Edit "$CA")" \
+    | env -u JUDGE_WRITE_SCOPE_OK PATH="$T/nojq" FX_UID="$FXU" "$BASH" "$HOOK" > "$T/out-C11" 2> "$T/err-C11"
+RC=$?
+if [ "$RC" = 2 ] && grep -q '"permissionDecision":"deny"' "$T/out-C11"; then
+    ok "C11-no-jq-closure-writer (the fence alone: exit 2 with a deny decision)"
+else
+    bad "C11-no-jq-closure-writer: want exit 2 with a deny decision, got rc=$RC: $(head -c 300 "$T/err-C11")"
+fi
 
 printf 'test-guard-judge-write-scope: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

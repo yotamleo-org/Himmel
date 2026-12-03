@@ -25,7 +25,7 @@ command -v node >/dev/null 2>&1 || { echo "PASS skipped — node not available";
 
 PRIMARY="$TMP_ROOT/primary"; WT="$TMP_ROOT/wt"
 mkdir -p "$PRIMARY"
-tar -C "$SRC" -cf - scripts/handover scripts/lib scripts/lanes scripts/worktree.sh | tar -x -C "$PRIMARY"
+tar -C "$SRC" -cf - scripts/handover scripts/lib scripts/lanes scripts/models scripts/guardrails scripts/hooks scripts/worktree.sh | tar -x -C "$PRIMARY"
 git -C "$PRIMARY" init -q -b main
 git -C "$PRIMARY" config user.email t@e.x; git -C "$PRIMARY" config user.name t
 git -C "$PRIMARY" config commit.gpgsign false

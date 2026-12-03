@@ -399,7 +399,6 @@ scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
-scripts/test-himmel-update.sh
 scripts/test-himmel-update-hermes.sh
 scripts/hermes/test-invoke.sh
 scripts/cr/test-hermes-critic.sh
@@ -1690,6 +1689,29 @@ ${_sel_list}
   esac
   printf '%s\n' "$manifest_hdr" | sed -n '1,2s/^/selection: /p'
 fi
+pr_cap_set=""
+if [ -n "$impacted_from_base" ]; then
+  _cap_tools=""
+  if [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; then
+    _cap_tools=$(himmel_tmp_mkdir capset) || _cap_tools=""
+  fi
+  _cap_paths=(scripts/cr/impacted-suites.sh scripts/cr/anchor-handoff.sh)
+  if [ -n "$_cap_tools" ] && git cat-file -e "${impacted_from_base}:scripts/ci/tree-invariant-suites.txt" 2>/dev/null; then
+    _cap_paths+=(scripts/ci/tree-invariant-suites.txt)
+  fi
+  if [ -z "$_cap_tools" ] \
+     || ! git archive --format=tar -o "$_cap_tools/base.tar" "$impacted_from_base" -- "${_cap_paths[@]}" \
+     || ! tar -x -C "$_cap_tools" -f "$_cap_tools/base.tar" \
+     || ! pr_cap_set=$(bash "$_cap_tools/scripts/cr/impacted-suites.sh" "${impacted_from_base}..HEAD" --shell); then
+    [ -z "$_cap_tools" ] || rm -rf "$_cap_tools"
+    echo "run-shell-tests.sh: impacted-suites.sh could not list the suites impacted since ${impacted_from_base} — refusing to guess which cap overruns fail the run" >&2
+    exit 2
+  fi
+  rm -rf "$_cap_tools"
+  pr_cap_set="
+${pr_cap_set}
+"
+fi
 if [ -n "$manifest_path" ]; then
   mkdir -p "$(dirname "$manifest_path")"
   if [ "$shard_total" -gt 0 ]; then _mf_shard="$((shard_offset + 1))/$shard_total"; else _mf_shard="1/1"; fi
@@ -2705,6 +2727,15 @@ _suite_account() {
        && { [ "$_final_capped" -eq 1 ] || [ "$_t2" -gt 0 ]; } \
        && { [ "${first_capped:-0}" -eq 1 ] || [ "$_t1" -gt 0 ]; }; then
       _cap_alert=1
+      case "$pr_cap_set" in
+        *"
+${suite_key#"$manifest_root"/}
+"*)
+          _cap_alert=0
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite its diff changes or impacts that hits its cap twice\n' \
+            "$suite" "$dur" "$suite_timeout" "$rc"
+          ;;
+      esac
     fi
   fi
   _mf_rc=$rc

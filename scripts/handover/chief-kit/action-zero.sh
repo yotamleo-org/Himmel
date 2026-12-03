@@ -55,21 +55,130 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$HERE/../../.." && pwd)"
-doc=""; root=""; prefix=""; acquire=0; render=0; render_rc=0; lockonly=0
-usage() { echo "usage: action-zero.sh --doc <chief doc> --root <handover root> [--repo <path>] [--prefix <P>] [--acquire] [--render-workers] [--lock-only]" >&2; exit 2; }
+doc=""; root=""; prefix=""; acquire=0; render=0; render_rc=0; lockonly=0; summary=""; inner=()
+usage() { echo "usage: action-zero.sh --doc <chief doc> --root <handover root> [--repo <path>] [--prefix <P>] [--acquire] [--render-workers] [--lock-only] [--summary <file>]" >&2; exit 2; }
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --doc) [ "$#" -ge 2 ] || usage; doc="$2"; shift 2 ;;
-        --root) [ "$#" -ge 2 ] || usage; root="$2"; shift 2 ;;
-        --repo) [ "$#" -ge 2 ] || usage; repo="$2"; shift 2 ;;
-        --prefix) [ "$#" -ge 2 ] || usage; prefix="$2"; shift 2 ;;
-        --acquire) acquire=1; shift ;;
-        --render-workers) render=1; shift ;;
-        --lock-only) lockonly=1; shift ;;
+        --doc) [ "$#" -ge 2 ] || usage; doc="$2"; inner+=("$1" "$2"); shift 2 ;;
+        --root) [ "$#" -ge 2 ] || usage; root="$2"; inner+=("$1" "$2"); shift 2 ;;
+        --repo) [ "$#" -ge 2 ] || usage; repo="$2"; inner+=("$1" "$2"); shift 2 ;;
+        --prefix) [ "$#" -ge 2 ] || usage; prefix="$2"; inner+=("$1" "$2"); shift 2 ;;
+        --summary) [ "$#" -ge 2 ] || usage; summary="$2"; shift 2 ;;
+        --acquire) acquire=1; inner+=("$1"); shift ;;
+        --render-workers) render=1; inner+=("$1"); shift ;;
+        --lock-only) lockonly=1; inner+=("$1"); shift ;;
         *) usage ;;
     esac
 done
 if [ -z "$doc" ] || [ -z "$root" ]; then usage; fi
+
+az_section() { awk -v s="$1" '/^== / { f = ($2 == s); next } f' "$2"; }
+az_cap() {
+    awk -v lim=10 'NF { n++; if (n <= lim) printf " | %s", $0 } END { if (n > lim) printf " | +%d more", n - lim }'
+}
+az_match() { case "$1" in *"-$2-"*|*"-$2"|"$2"|"$2"-*) return 0 ;; esac; return 1; }
+az_verdicts() {
+    local cap="$1" manifest="${doc%.md}.fleet.json" stems="" mf=0 sec rows held items n nolock stem sess sessions load_avg
+    if [ -f "$manifest" ]; then
+        mf=1
+        jq -e 'type == "object" and ((.workers // []) | type == "array")' "$manifest" >/dev/null 2>&1 || mf=2
+        stems="$(jq -r '(.workers // [])[]? | objects | .doc // empty' "$manifest" 2>/dev/null | sed 's|.*/||; s|\.md$||' | grep -v -e '-nextleg-' || :)"  # swallow-ok: an unreadable manifest names no row
+    fi
+    if grep -q '^== LOCKS' "$cap"; then
+        sec="$(az_section LOCKS "$cap")"
+        rows="$(printf '%s\n' "$sec" | grep '^slug=' || :)"  # swallow-ok: no row is the empty list
+        held="$(printf '%s' "$rows" | grep -c '^slug=' || :)"  # swallow-ok: grep -c exits 1 on a count of 0
+        items="$(printf '%s\n' "$rows" | awk 'NF { st = $0; sub(/.* status=/, "", st); sub(/ .*/, "", st); sl = $1; sub(/^slug=/, "", sl); if (st != "OK" && st != "INDETERMINATE") print st " " sl }')"
+        nolock=""
+        [ "$mf" -ne 2 ] || items="${items:+$items
+}manifest unreadable"
+        for stem in $stems; do grep -qF -- "$stem" <<< "$rows" || nolock="$nolock$stem
+"; done
+        n="$(printf '%s\n%s' "$items" "$nolock" | grep -c . || :)"  # swallow-ok: grep -c exits 1 on a count of 0
+        if grep -q '^unavailable' <<< "$sec"; then echo "locks: unavailable"
+        elif [ "$n" -eq 0 ]; then echo "locks: ok | $held held at the root"
+        else
+            printf 'locks: %s not ok | %s held at the root%s' "$n" "$held" "$(printf '%s\n' "$items" | az_cap)"
+            [ -z "$nolock" ] || printf ' | manifest rows with no lock: %s' "$(printf '%s' "$nolock" | awk 'NF { n++; if (n <= 10) printf "%s%s", (n > 1 ? ", " : ""), $0 } END { if (n > 10) printf ", +%d more", n - 10 }')"
+            echo
+        fi
+    fi
+    if grep -q '^== HEAD' "$cap"; then
+        sec="$(az_section HEAD "$cap")"
+        echo "head: $(printf '%s\n' "$sec" | awk '/^[0-9a-f]{40}$/ { sha = $0 } /^[^ \t]+[ \t]/ && !url { url = $2 } END { if (sha == "") print "unavailable"; else print sha (url == "" ? "" : " " url) }')"
+    fi
+    if grep -q '^== BANK' "$cap"; then
+        sec="$(az_section BANK "$cap")"
+        if grep -q -e '^unavailable' -e '^TIMEOUT' <<< "$sec"; then echo "bank: unavailable"
+        else printf '%s\n' "$sec" | awk 'NF { last = $0 } /^bank-preflight: worker=/ { s = $0; sub(/^bank-preflight: /, "", s) } END { printf "bank: %s%s\n", (last == "" ? "unavailable" : last), (s == "" ? "" : " | " s) }'
+        fi
+    fi
+    if grep -q '^== PROCS' "$cap"; then
+        sec="$(az_section PROCS "$cap")"
+        sessions="$(printf '%s\n' "$sec" | awk '/^[0-9]+ / { print $3 }' | grep -v -e '-nextleg-' || :)"  # swallow-ok: no row is the empty list
+        n="$(printf '%s\n' "$sec" | grep -c '^[0-9][0-9]* ' || :)"  # swallow-ok: grep -c exits 1 on a count of 0
+        items=""
+        [ "$mf" -ne 2 ] || items="manifest unreadable
+"
+        if [ "$mf" -eq 1 ]; then
+            for sess in $sessions; do
+                for stem in $stems; do az_match "$stem" "$sess" && continue 2; done
+                items="${items}no manifest row: $sess
+"
+            done
+            for stem in $stems; do
+                for sess in $sessions; do az_match "$stem" "$sess" && continue 2; done
+                items="${items}manifest row with no process: $stem
+"
+            done
+        fi
+        case "$sec" in
+            skipped*) echo "procs: $(printf '%s\n' "$sec" | head -n 1)" ;;
+            *)  if [ -z "$items" ]; then echo "procs: ok | $n sessions match ${prefix}-$([ "$mf" -eq 1 ] || echo ' | manifest: none')"
+                else printf 'procs: %s not ok | %s sessions match %s-%s\n' "$(printf '%s' "$items" | grep -c .)" "$n" "$prefix" "$(printf '%s' "$items" | az_cap)"; fi ;;
+        esac
+    fi
+    if grep -q '^== C29' "$cap"; then
+        sec="$(az_section C29 "$cap")"
+        case "$sec" in
+            none) echo "c29: ok" ;;
+            unavailable*) echo "c29: unavailable" ;;
+            *) echo "c29: not ok$(printf '%s\n' "$sec" | az_cap)" ;;
+        esac
+    fi
+    if grep -q '^== LOAD' "$cap"; then
+        load_avg="$(az_section LOAD "$cap" | sed -n 's/.*load averages*: *//p' | head -n 1)"
+        echo "load: ${load_avg:-unavailable}"
+    fi
+    if grep -q '^== DOC' "$cap"; then echo "doc: $(az_section DOC "$cap" | head -n 1)"; fi
+    sec="$(az_section LOCK "$cap")"
+    echo "lock: $(printf '%s\n' "$sec" | head -n 1)"
+    printf '%s\n' "$sec" | sed '1d'
+    az_section CARRY "$cap" | sed '1i\
+carry:'
+    az_section WORKERS "$cap" | sed '1i\
+workers:'
+}
+if [ -n "$summary" ] && [ -z "${AZ_SUMMARY_INNER:-}" ]; then
+    # shellcheck source=../../lib/himmel-tmp.sh
+    . "$HERE/../../lib/himmel-tmp.sh"
+    # shellcheck source=../../lib/prim.sh
+    . "$HERE/../../lib/prim.sh"
+    capdir="$(himmel_tmp_mkdir action-zero)" || { echo "action-zero: no scratch folder, --summary skipped" >&2; exit 2; }
+    capfile="$capdir/capture"
+    trap 'rm -rf "$capdir"' EXIT
+    if ! { : > "$capfile" && chmod 600 "$capfile"; }; then echo "action-zero: no private capture file, --summary skipped" >&2; exit 2; fi
+    AZ_SUMMARY_INNER=1 bash "${BASH_SOURCE[0]}" "${inner[@]}" > "$capfile" 2>&1; irc=$?
+    if atomic_write "$summary" < "$capfile" 2>/dev/null; then
+        az_verdicts "$capfile"
+        echo "full output: $summary"
+    else
+        cat "$capfile"
+        echo "warning: could not write $summary; the output above is the whole run" >&2
+    fi
+    rm -f "$capfile"
+    exit "$irc"
+fi
 ql="$repo/scripts/handover/queue-lock.sh"
 
 tb_lib="$repo/scripts/lib/timeout-bin.sh"

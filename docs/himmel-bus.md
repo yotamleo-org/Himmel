@@ -47,17 +47,18 @@ Run `node marketplace/plugins/himmel-bus/bin/bus <verb>`.
 | `adopt <new-chief>` | Run as the worker: adopt a successor chief, only when the old one is gone or its own record names the new one |
 | `succeed <new-chief>` | Run as the outgoing chief: stamp the successor chief, whose registered predecessor must be the caller |
 | `status <name>` | Print `live`, `gone` or `unbound` |
-| `unread <name>` | Print `1` when a record is undelivered, else `0` (read-only, for the idle waker) |
+| `unread <name>` | Print `1` when a record is undelivered and not read by hand, or the log is about to halt, else `0` (read-only, for the idle waker) |
 | `tip <name>` | Print the newest record number, `0` for an empty log (read-only, for the idle waker) |
 | `peers` | Print the caller's own edges |
 | `send <to> <body-file> [--re <n>] [--summary <text>] [--doc <handover doc>]` | Send a message; the sender is never an argument. A record a non-chief sends to a chief that stamped its successor lands with the newest live chief on that stamp chain and prints `sent #<n> to <successor> (for <to>)` |
-| `wait [--timeout <seconds>]` | Block until the caller's own inbox has a message, print it, commit the cursor |
+| `wait [--timeout <seconds>]` | Block until the caller has an undelivered record not read by hand, then print `{"event":"bus-wake"}`; it prints no record and commits nothing, since only the delivery hook advances the cursor and `read n` writes a mark instead |
 | `status [--unacked] [--for <chief>]` | Fleet view of undelivered or unacknowledged messages |
 | `gc` | Remove aged data |
 
-`wait` defaults to 300 seconds. Exit **0** means a message was printed, **3**
-means it timed out, and any other non-zero exit is an error (unbound identity,
-halted log, bad `--timeout`). `send` takes the body as a file; the body is
+`wait` defaults to 300 seconds. Exit **0** means it woke, **3**
+means it timed out (an already halted log times out), and any other non-zero
+exit is an error (unbound identity, bad `--timeout`). A log about to halt wakes
+it; the next hook run or `read()` persists the halt. `send` takes the body as a file; the body is
 limited to 64 KiB and the summary to 300 bytes, and a body over 1500 bytes
 needs `--summary`.
 

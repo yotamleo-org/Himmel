@@ -35,8 +35,11 @@
 # handed to an upload or archive tool (curl/wget/nc/tar/zip, `-d @.env`,
 # `-F f=@.env`, `--post-file=.env`), a secret as the SOURCE of cp/scp/rsync,
 # and env dumps (bare env/printenv/set/declare -p/export -p, `echo $X_TOKEN`,
-# `gh auth token`). g4_secret_path adds .netrc, .npmrc, ~/.aws, ~/.kube,
-# docker config, gh hosts.yml, ~/.claude/.credentials.json, terraform.tfstate,
+# `gh auth token`, gcloud print-access-token / print-identity-token /
+# config-helper). g4_secret_path adds .netrc,
+# .npmrc, ~/.aws, ~/.kube, docker config, gh hosts.yml,
+# ~/.claude/.credentials.json, terraform.tfstate, the whole ~/.config/gcloud
+# tree, api-credit*/key-*.env and the api-credit state directories,
 # ~/.ssh/* (not .pub/known_hosts/config) and /proc/*/environ. `systemctl
 # show-environment` (with or without --user), `systemctl show` with no operand
 # or a -p / --property list naming Environment, and a busctl/gdbus/dbus-send
@@ -181,6 +184,7 @@ if ! { [ -r "$SCRIPT_DIR/../guardrails/lib.sh" ] && . "$SCRIPT_DIR/../guardrails
     exit 2
 fi
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-read-secrets.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-read-secrets: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2
     exit 2
@@ -266,9 +270,9 @@ _fp_plain_file() {
         c="$_CP_OUT"; _FP_CANON="$c"
         if shopt -q nocasematch; then nc=1; fi
         shopt -s nocasematch
-        case "$d" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*) hit=1 ;; esac
+        case "$d" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
+        case "$c" in *config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
         [ "$nc" = 1 ] || shopt -u nocasematch
-        case "$c" in *config-audit*|*.himmel*|*peer-bridge*) hit=1 ;; esac
         [ "$hit" = 1 ] || _FP_OK=1
         hit=0; nc=0
     fi
@@ -279,7 +283,7 @@ _fp_plain_file() {
         *.env*|*id_rsa*|*id_ed25519*|*credentials*|*secrets*|*.pem*|*.key*|*.p12*|*.pfx*) hit=1 ;;
         *.netrc*|*_netrc*|*.npmrc*|*.pgpass*|*.pypirc*|*terraform.tfstate*) hit=1 ;;
         *.ssh*|*.aws*|*.kube*|*.gnupg*|*config*|*hosts.yml*|*environ*) hit=1 ;;
-        *auth.json*|*oauth*|*token*) hit=1 ;;
+        *auth.json*|*oauth*|*token*|*adc.json*) hit=1 ;;
     esac
     local g
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
@@ -313,6 +317,16 @@ login_token_path() {
     return 1
 }
 
+cloud_cred_path() {
+    case "$1" in
+        */.config/gcloud|*/.config/gcloud/*) return 0 ;;
+        */legacy_credentials|*/legacy_credentials/*) return 0 ;;
+        */api-credit*/key-*.env) return 0 ;;
+        */.himmel/state/api-credit|*/.himmel/state/api-credit-openai|*/.himmel/state/api-credit-gemini) return 0 ;;
+    esac
+    return 1
+}
+
 g4_secret_path() {
     local p="${1//[\'\"]/}" b
     case "$p" in /*) ;; *) p="/$p" ;; esac
@@ -323,6 +337,7 @@ g4_secret_path() {
     _tolower_ascii "$b"; b="$_TOLOWER_OUT"
     _tolower_ascii "$p"; p="$_TOLOWER_OUT"
     login_token_path "$p" && return 0
+    cloud_cred_path "$p" && return 0
     case "$b" in
         .netrc|_netrc|.npmrc|.pgpass|.pypirc|.git-credentials|.credentials.json) return 0 ;;
         terraform.tfstate|terraform.tfstate.backup|.ssh|.aws|.kube|.gnupg)       return 0 ;;
@@ -356,6 +371,7 @@ g4_secret_path() {
         case "$c" in */config-audit|*/config-audit/backups|*/config-audit/backups/*|*/.himmel/secrets|*/.himmel/secrets/*) return 0 ;; esac
         case "$c" in */.himmel/peer-bridge|*/.himmel/peer-bridge/*|*/.config/himmel/peer-bridge|*/.config/himmel/peer-bridge/*) return 0 ;; esac
         _tolower_ascii "$c"; login_token_path "$_TOLOWER_OUT" && return 0
+        cloud_cred_path "$_TOLOWER_OUT" && return 0
     fi
     return 1
 }
@@ -483,11 +499,11 @@ rs_needs_glob() {
     return 1
 }
 
-RS_SECRET_PROBES='.env .env.local .envrc id_rsa id_ed25519 credentials.json secrets.yaml secrets.yml x.pem x.key x.p12 x.pfx'
+RS_SECRET_PROBES='.env .env.local .envrc id_rsa id_ed25519 credentials.json secrets.yaml secrets.yml x.pem x.key x.p12 x.pfx adc.json application_default_credentials.json credentials.db access_tokens.db'
 rs_glob_could_be_secret() {
     local p=${1##*/} n
     case "$p" in *'{'*) return 0 ;; esac
-    for n in $RS_SECRET_PROBES; do
+    for n in $RS_SECRET_PROBES key-{a..z}.env key-{A..Z}.env; do
         case "$n" in .*) case "$p" in .*) ;; *) continue ;; esac ;; esac
         # shellcheck disable=SC2053 # $p is the glob pattern on purpose
         if [[ $n == $p ]]; then return 0; fi
@@ -596,7 +612,7 @@ rs_unroll() {
     tmo=$( { [ -r "$tb" ] && . "$tb"; } 2>/dev/null && printf '%s' "$_TIMEOUT_BIN") # swallow-ok: no bound means no loop render, so the command is judged as written
     [ -n "$tmo" ] || return 1
     tree=$(printf '%s' "$2" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || return 1 # swallow-ok: a command shfmt cannot read is judged as written
-    out=$(printf '%s' "$tree" | "$tmo" 5 jq -c --arg mode "$mode" --argjson cap "$cap" --argjson progs "$RS_UNROLL_PROGS" "$RS_UNROLL_JQ" 2>/dev/null) || # swallow-ok: the failure sets RS_UNROLL_WHY, which denies
+    out=$(printf '%s' "$tree" | HOME=/dev/null "$tmo" 5 jq -c --arg mode "$mode" --argjson cap "$cap" --argjson progs "$RS_UNROLL_PROGS" "$RS_UNROLL_JQ" 2>/dev/null) || # swallow-ok: the failure sets RS_UNROLL_WHY, which denies
         { RS_UNROLL_WHY='the loop could not be written out per item'; return 1; }
     case "$out" in
         '' | null) return 1 ;;
@@ -607,7 +623,7 @@ rs_unroll() {
     [ "${#RS_UNROLLED}" -le "$max" ] || { RS_UNROLL_WHY=over; return 1; }
     [ "$mode" = prove ] || return 0
     if ! back=$(printf '%s' "$RS_UNROLLED" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || # swallow-ok: a failed re-parse sets RS_UNROLL_WHY, which denies
-        ! printf '%s\n%s\n' "$out" "$back" | "$tmo" 5 jq -se --arg mode same --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" >/dev/null 2>&1; then
+        ! printf '%s\n%s\n' "$out" "$back" | HOME=/dev/null "$tmo" 5 jq -se --arg mode same --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" >/dev/null 2>&1; then
         RS_UNROLL_WHY='the loop written out per item does not parse back to itself'
         return 1
     fi
@@ -710,8 +726,9 @@ rs_ast_prove() {
 }
 
 rs_tokens() {
-    local raw q='' tq c pre rest off=0 g glob=1
+    local raw q='' tq c pre rest off=0 g glob=1 tqv
     RS_TOKS=()
+    RS_TQ=()
     rs_needs_glob "$1" || glob=0
     set -f
     # shellcheck disable=SC2086 # intentional word split for tokenisation
@@ -737,7 +754,10 @@ rs_tokens() {
                 q=$c
             fi
         done
+        tqv=$tq
+        [ "$off" = 0 ] || tqv=''
         if { [ "$off" = 0 ] && [ -n "$tq" ]; } || [ "$glob" = 0 ]; then
+            [ -z "$tqv" ] || RS_TQ[${#RS_TOKS[@]}]=$tqv
             RS_TOKS+=("$raw")
         else
             if [ "$off" = 0 ] && [ -n "$q" ] && [ "${#raw}" -gt 1 ] \
@@ -752,6 +772,20 @@ rs_tokens() {
         fi
     done
     set +f
+}
+
+rs_jq_from_file_after() {
+    local j=$ti t
+    while [ "$j" -lt "${#toks[@]}" ] && [ "${tqs[j]:-}" = "'" ]; do j=$((j + 1)); done
+    while [ "$j" -lt "${#toks[@]}" ]; do
+        t=${toks[j]//[\'\"\\]/}
+        case "$t" in
+            '' | '~'* | -*f*) return 0 ;;
+            *[!A-Za-z0-9_./:@%+,=-]*) return 0 ;;
+        esac
+        j=$((j + 1))
+    done
+    return 1
 }
 
 glued_opt_secret() {
@@ -1178,6 +1212,10 @@ g4_scan() {
                     org.freedesktop.systemd1*|--dest=org.freedesktop.systemd1*) sd1=1 ;;
                     Environment|string:Environment|GetAll|*.GetAll|introspect) sdenv=1 ;;
                 esac ;;
+            gcloud)
+                case "$d" in
+                    print-access-token|print-identity-token|config-helper) hit=1; note="gcloud $d prints a credential" ;;
+                esac ;;
             systemctl)
                 if [ "$scpv" = 1 ]; then
                     scpv=0; scprop=1
@@ -1364,20 +1402,22 @@ scan_clause() {
     local at_pos0=0
     local expect_pattern_val=0
     local expect_file_val=0
-    local wrap="" wrap_val=0 need_dur=0 xargs_file=0
+    local wrap="" wrap_val=0 need_dur=0 xargs_file=0 jq_pre
     local interp=0
     local found_c=0
     local interp_val=0
     local body_state=0
     local body="" bodyq=""
-    local tok dtok this_at_pos0 t ti=0 rest_lt=0
+    local tok dtok this_at_pos0 t ti=0 rest_lt=0 ipc ipdd=0
     local find_cmd=0 find_in=0 find_body="" fi_k
-    local -a toks find_bodies
+    local jq_prog=0 jq_skip=0 tq_k
+    local -a toks tqs find_bodies
     if [ "$depth" -gt "$SCAN_MAX_DEPTH" ]; then block=1; return 0; fi
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then g4_clause "$clause"; fi
     rs_tokens "$clause"
     [ "${#RS_TOKS[@]}" -gt 0 ] || return 0
     toks=("${RS_TOKS[@]}")
+    for tq_k in ${RS_TQ[@]+"${!RS_TQ[@]}"}; do tqs[tq_k]=${RS_TQ[tq_k]}; done
     for tok in "${toks[@]}"; do
         tok="${tok//$'\r'/}"
         ti=$((ti + 1))
@@ -1425,10 +1465,10 @@ scan_clause() {
                 if|while|until|then|else|elif|"!")  prev="$tok"; continue ;;
             esac
             cmdtok="$tok"
-            if is_reader_cmd "$dtok"; then reader=1; fi
+            if is_reader_cmd "${dtok##*/}"; then reader=1; fi
             if is_interp_cmd "$dtok"; then interp=1; fi
-            if is_pattern_arg_cmd "$dtok"; then pattern_cmd=1; fi
-            case "$dtok" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; esac
+            if is_pattern_arg_cmd "${dtok##*/}"; then pattern_cmd=1; fi
+            case "${dtok##*/}" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; jq) jq_prog=${RS_JQ_PROG_SAFE:-0}; for ((jq_pre = 0; jq_pre < ti - 1; jq_pre++)); do case "${toks[jq_pre]}" in [A-Za-z_]*=*) ;; *) jq_prog=0 ;; esac; done ;; esac
             at_pos0=1
             prev="$tok"
             continue
@@ -1470,7 +1510,30 @@ scan_clause() {
                 -?*) at_pos0=1 ;;
             esac
         fi
-        if is_inplace_token "$tok"; then inplace=1; fi
+        jq_skip=0
+        if [ "$jq_prog" = 2 ]; then
+            if [ "${tqs[ti-1]:-}" = "'" ]; then jq_skip=1; else jq_prog=0; fi
+        fi
+        if [ "$jq_prog" = 1 ]; then
+            case "$tok" in
+                --compact-output|--raw-output|--join-output|--ascii-output|--slurp|--null-input|--exit-status|--sort-keys|--tab|--raw-input|--color-output|--monochrome-output) ;;
+                -*[!crjasneSCMRhV]*|--*) jq_prog=0 ;;
+                -?*) ;;
+                \'-*) jq_prog=0 ;;
+                \'*) if rs_jq_from_file_after; then jq_prog=0; else jq_prog=2; jq_skip=1; fi ;;
+                *) jq_prog=0 ;;
+            esac
+        fi
+        if [ "$tok" = -- ]; then ipdd=1; fi
+        if [ "$ipdd" = 0 ] && is_inplace_token "$tok"; then
+            ipc="${cmdtok//[\'\"\\]/}"
+            case "${ipc##*/}:$tok:$prev" in
+                sed:-i:*|sed:--in-place:*|sed:-i.*:*) inplace=1 ;;
+                awk:--in-place:*|gawk:--in-place:*|mawk:--in-place:*|nawk:--in-place:*) inplace=1 ;;
+                awk:inplace:-i|gawk:inplace:-i|mawk:inplace:-i|nawk:inplace:-i) inplace=1 ;;
+                awk:inplace:--include|gawk:inplace:--include|mawk:inplace:--include|nawk:inplace:--include) inplace=1 ;;
+            esac
+        fi
         if [ "$expect_pattern_val" != "1" ] && [ "$expect_file_val" != "1" ] \
             && glued_opt_secret "$tok"; then
             secret_after=1; glued_tok="$tok"
@@ -1488,6 +1551,8 @@ scan_clause() {
             is_secret_path "$tok" && secret_after=1
         elif [ "$pattern_cmd" = "1" ] && [ "$this_at_pos0" = "1" ] && [ "$wrap" != xargs ] \
             && is_quoted_pattern_tok "$tok" && ! rs_pattern_from_option; then
+            :
+        elif [ "$jq_skip" = 1 ]; then
             :
         elif is_secret_path "$tok"; then
             secret_after=1
@@ -1651,6 +1716,9 @@ case "$tool" in
 /g' -e 's/</ < /g' -e 's/>/ > /g' <<<"$cmd")
         fi
         block=0
+        RS_JQ_PROG_SAFE=1
+        rs_jq_re='(^|[^A-Za-z0-9_.-])(xargs|parallel|find)($|[^A-Za-z0-9_.-])'
+        if [ "${GUARD_UNWRAP_DEPTH:-0}" != 0 ] || [[ $cmd =~ $rs_jq_re ]]; then RS_JQ_PROG_SAFE=0; fi
         glued_tok=""
         g4_note=""
         g4_interp=0
@@ -1679,7 +1747,7 @@ EOF
             if [ "${#normalized}" -le 30000 ]; then _rs_skip="${GU_TOKENIZED:-0} $g4_interp"$'\n'$normalized; fi
             _rs_gee=$cmd
             if [ "$tool" = Bash ] && rs_unroll prove "$cmd"; then _rs_gee=$RS_UNROLLED; fi
-            RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$_rs_gee" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|auth token|docker/config' || exit 2
+            RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$_rs_gee" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|auth token|docker/config|gcloud|print-access-token|print-identity-token|config-helper|api-credit|access_tokens|adc\.json' || exit 2
         fi
 
         if [ "$block" = "1" ]; then

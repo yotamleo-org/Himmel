@@ -959,6 +959,23 @@ p_eq "$(p_calls settle)" 1 "P.rc1-norow: settle is called"
 p_eq "$(p_f "$pa" round)" 3 "P.rc1-norow: .round 3"
 if [ ! -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "P.rc1-norow: no snapshot left"; else bad "P.rc1-norow: a snapshot is left"; fi
 
+pa="$tmp/p-f1-nodispatch"; p_seed "$pa"
+P_ENV=(STUB_ROWS="codex:unavailable:same-family-skipped" FAKE_RC=9 PATH="$tmp/rtkbin:$PATH"); p_run "$pa" "$p_h2"
+p_eq "$p_rc" 0 "F1 no-dispatch: the run exits 0 (claude-only)"
+p_eq "$(wc -l < "$CALL_LOG" | tr -d ' ')" 1 "F1 no-dispatch: the panel is called once (no rtk re-run)"
+assert_has "$p_err" "critic panel found no cross-family critic (exit 9" "F1 no-dispatch: stderr names exit 9"
+assert_lacks "$p_err" "all critics failed" "F1 no-dispatch: not described as all critics failed"
+p_eq "$(p_calls "abort --branch feature --head $p_h2")" 1 "F1 no-dispatch: the give-back is requested (review-round.sh abort)"
+p_eq "$(p_calls 'abort --unanswered')" 0 "F1 no-dispatch: not through the unanswered give-back"
+pa="$tmp/p-f1-failed"; p_seed "$pa"
+P_ENV=(STUB_ROWS="codex:unavailable:timeout" FAKE_RC=9); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "F1 none answered: the round is given back"
+pa="$tmp/p-f1-answered"; p_seed "$pa"
+P_ENV=(STUB_ROWS="codex:unavailable:not-accepted" FAKE_RC=9); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "F1 answered, not accepted: the round counts"
+assert_lacks "$p_err" "given back" "F1 answered, not accepted: no given-back line"
+if [ ! -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "F1 answered, not accepted: no snapshot left"; else bad "F1 answered, not accepted: a snapshot is left"; fi
+
 pa="$tmp/p-rc5"; r5_new "$pa"
 p_h0="$(git -C "$pa" rev-parse HEAD)"
 P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_h0"

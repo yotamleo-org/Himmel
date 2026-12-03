@@ -58,6 +58,7 @@ set -euo pipefail
 # shellcheck disable=SC2154  # rc is assigned by rc=$? inside the same trap string
 trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-worker-write-fence.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-worker-write-fence: jq not on PATH — refusing to evaluate on a dispatched worker; install jq" >&2
     exit 2

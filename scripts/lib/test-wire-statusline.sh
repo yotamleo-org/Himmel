@@ -11,7 +11,8 @@ set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="$HERE/wire-statusline.sh"
 REPO_ROOT="$(cd -- "$HERE/../.." && pwd)"
-TMP="$(mktemp -d /tmp/wire-statusline.XXXXXX)" || exit 1
+. "$HERE/himmel-tmp.sh"
+TMP="$(himmel_tmp_mkdir wire-statusline)" || exit 1
 export HIMMEL_PROVENANCE_DIR="$TMP/prov"
 trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -21,20 +22,24 @@ guarded_cmd() {
 }
 
 if [ "${1:-}" = --daily-cost-case ]; then
-  cost_scratch="$TMP/daily-cost-case"
-  cfg_cost="$cost_scratch/home/.claude"; hud_cost="$cfg_cost/plugins/claude-hud"
-  mkdir -p "$hud_cost/transcript-cache" "$TMP/project"
+  cost_home="$TMP/daily-cost-case"
+  cfg_cost="$cost_home/.claude"; hud_cost="$cfg_cost/plugins/claude-hud"
+  project_cost="$cost_home/project"
+  mkdir -p "$hud_cost/transcript-cache" "$project_cost"
+  real_home=$(python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)') || fail "cannot read the passwd home"
+  case "$cost_home" in "$TMP"/?*) ;; *) fail "scratch HOME $cost_home is not under the scratch root $TMP" ;; esac
+  [ "$(cd "$cost_home" && pwd -P)" != "$(cd "$real_home" && pwd -P)" ] || fail "scratch HOME $cost_home is the real home"
   printf '{"date":"20260101","sessions":{"session-a":{"costUsd":12.5}}}\n' > "$TMP/daily-cost-before.json"
   cp "$TMP/daily-cost-before.json" "$hud_cost/daily-cost.json"
   printf '{"stale":true}\n' > "$hud_cost/transcript-cache/session-a.json"
-  bash "$HERE/clean-sandbox.sh" --scratch "$cost_scratch" -- \
+  bash "$HERE/clean-sandbox.sh" --scratch "$cost_home" -- env -u HIMMELCTL_CACHE_DIR HOME="$cost_home" \
     bash "$HELPER" "$cfg_cost/settings.json" "$REPO_ROOT" >/dev/null
   cmp -s "$TMP/daily-cost-before.json" "$hud_cost/daily-cost.json" \
     || fail "daily-cost history changed or disappeared during adopt wiring"
   [ ! -e "$hud_cost/transcript-cache" ] || fail "adopt wiring did not purge the transcript cache"
   (
-    cd "$TMP/project"
-    bash "$HERE/clean-sandbox.sh" --scratch "$cost_scratch" -- \
+    cd "$project_cost"
+    bash "$HERE/clean-sandbox.sh" --scratch "$cost_home" -- env -u HIMMELCTL_CACHE_DIR HOME="$cost_home" \
       bash "$REPO_ROOT/scripts/uninstall.sh" --yes --skip-plugins --skip-tasks --skip-hooks
   ) > "$TMP/uninstall-cost.log" 2>&1 || { cat "$TMP/uninstall-cost.log"; fail "cost-history uninstall failed"; }
   [ ! -f "$cfg_cost/claude-hud.json" ] || fail "uninstall did not remove the wired HUD config"

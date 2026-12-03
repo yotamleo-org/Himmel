@@ -4,15 +4,16 @@
 export const PAGES = [
   { id: "shift", label: "Shift" },
   { id: "report", label: "Morning report" },
-  { id: "fleet", label: "Fleet" },
+  { id: "fleet", label: "Chief board" },
   { id: "health", label: "Health" },
   { id: "toolhealth", label: "Tool health" },
+  { id: "agentsetup", label: "Agent setup" },
   { id: "config", label: "Configure" },
   { id: "board", label: "Board" },
   { id: "workflow", label: "Workflow" },
   { id: "cost", label: "Cost" },
 ];
-const CHIEF = ["shift", "report", "config", "health", "toolhealth", "board", "workflow", "cost"];
+const CHIEF = ["shift", "report", "config", "health", "toolhealth", "agentsetup", "board", "workflow", "cost"];
 
 export const TILES = ["secrets", "review", "tracker", "scope"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" } };

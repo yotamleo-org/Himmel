@@ -34,6 +34,8 @@ export LAUNCH_GUEST_COST_LEDGER="$tmp/default-ledger.jsonl"
 printf '#!/bin/sh\necho 10\n' > "$tmp/usage-default.sh"; chmod +x "$tmp/usage-default.sh"
 export LAUNCH_GUEST_USAGE="$tmp/usage-default.sh"
 unset LAUNCH_GUEST_TICKET LAUNCH_GUEST_ACCOUNT HIMMEL_GUEST_REPO LAUNCH_GUEST_WARN_PCT
+export HOME="$tmp/home" VBOXMANAGE_PATH="$tmp/no-vboxmanage"
+mkdir -p "$HOME"
 run() { (cd "$tmp/repo" && LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" bash "$SCRIPT" "$@" 2>&1); }
 
 rc=0; out="$(run)" || rc=$?
@@ -442,6 +444,43 @@ rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>"$tmp/q5.err")" || rc=$?
 check "Q5 is_error false mentioning quota: exit 0" "$rc" "0"
 lacks "Q5 is_error false mentioning quota: no quota message" "$(cat "$tmp/q5.err")" "quota, not retried"
 qin "Q5"
+
+if [ "$(uname -s)" = Linux ]; then
+    lb="$tmp/lease-bin"; mkdir -p "$lb" "$tmp/vb/Logs"
+    printf '#!/bin/sh\n[ "$1" = -p ] || exit 9\ncase "$*" in *@127.0.0.1\\ bash\\ -lc\\ *claude\\ -p\\ *) echo STUB-LEASE-SESSION ;; *) exit 9 ;; esac\n' > "$lb/ssh"
+    sleep 3000 > /dev/null 2>&1 &
+    LVM=$!
+    printf '00:00:00.016987 Process ID: %s\n' "$LVM" > "$tmp/vb/Logs/VBox.log"
+    printf '#!/bin/sh\ncase "$1" in showvminfo) printf '"'"'name="%%s"\\nVMState="running"\\nLogFldr="%%s"\\n'"'"' "$2" "%s" ;; *) exit 1 ;; esac\n' "$tmp/vb/Logs" > "$tmp/vbox-stub"
+    chmod +x "$lb/ssh" "$tmp/vbox-stub"
+    check "L0 the lease ssh stub refuses a command that is not the guest session" "$("$lb/ssh" -p 2222 u@127.0.0.1 true >/dev/null 2>&1; echo $?)" "9"
+    lrun() { PATH="$lb:$PATH" VBOXMANAGE_PATH="$tmp/vbox-stub" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" run "$@"; }
+    LD="$HOME/.himmel/vm/leases/ubuntu_new"
+    holders() { _n=0; for _f in "$LD"/h-*; do [ -e "$_f" ] && _n=$((_n + 1)); done; echo "$_n"; }
+    rc=0; out="$(lrun ubuntu_new "$P")" || rc=$?
+    check "L1 a launch: exit 0" "$rc" "0"
+    check "L1 a launch writes one holder file" "$(holders)" "1"
+    check "L1 the holder records its owner's kind and pid" "$(cat "$LD"/h-* 2>/dev/null | grep -cE '^(kind=(session|process)|pid=[0-9]+)$')" "2"
+    lacks "L1 a launch: no lease warning" "$out" "vm-lease"
+    rm -rf "$HOME/.himmel"
+    rc=0; out="$(lrun --dry-run ubuntu_new "$P")" || rc=$?
+    check "L2 --dry-run: exit 0" "$rc" "0"
+    check "L2 --dry-run writes nothing" "$([ -e "$HOME/.himmel" ] && echo wrote || echo none)" "none"
+    mkdir -p "$HOME/.himmel"; chmod 555 "$HOME/.himmel"
+    rc=0; out="$(lrun ubuntu_new "$P")" || rc=$?
+    chmod 755 "$HOME/.himmel"
+    check "L3 an unwritable HOME/.himmel: the launch still exits 0" "$rc" "0"
+    contains "L3 an unwritable HOME/.himmel: the take was attempted and warned" "$out" "launch-guest: WARN vm-lease take ubuntu_new exited 1"
+    contains "L3 an unwritable HOME/.himmel: the session still ran" "$out" "STUB-LEASE-SESSION"
+    mkdir -p "$tmp/nolease"; cp "$SCRIPT" "$tmp/nolease/launch-guest.sh"
+    rc=0; out="$(cd "$tmp/repo" && PATH="$lb:$PATH" VBOXMANAGE_PATH="$tmp/vbox-stub" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" bash "$tmp/nolease/launch-guest.sh" ubuntu_new "$P" 2>&1)" || rc=$?
+    check "L4 no vm-lease.sh beside the script: the launch still exits 0" "$rc" "0"
+    contains "L4 no vm-lease.sh: the take was attempted and warned" "$out" "launch-guest: WARN vm-lease take ubuntu_new exited 127"
+    contains "L4 no vm-lease.sh: the session still ran" "$out" "STUB-LEASE-SESSION"
+    kill "$LVM" 2>/dev/null
+else
+    echo "skip - L1-L4: vm-lease.sh reads /proc (Linux only)"
+fi
 
 echo "---"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-launch-guest.sh"; exit 0; fi

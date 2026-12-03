@@ -105,13 +105,13 @@
 #                               by class, even at full capacity; re-wake on the bounded
 #                               pool-probe cadence until every ticket has a disposition.
 #                               tick.sh --pool-dispositions owns the interpretation.
+#                               At exactly capacity=ok it is a ride line, not a wake: it
+#                               shows on the next wake exit (see the ride kinds below).
 #                               A failed tick sample still probes: capacity=? and a
 #                               `tick-fail samples=<n> step=<step>` line stand in for the tick line.
 #   WAKE tracker-stale tracker=<STALE:..>  tracker= stayed STALE past
 #                               CHIEF_WAIT_TRACKER_STALE_MIN (default 30); once
 #                               per streak (the class-change wake fires only once).
-#   WAKE board-stale board=<STALE:..>  the same for board=, past
-#                               CHIEF_WAIT_BOARD_STALE_MIN (default 10).
 #   WAKE predecessor-open rc=<n>  with --doc <chief doc>: first in every sample the
 #                               waiter closes the named predecessor and every wrapped,
 #                               lock-free live session of the bucket through
@@ -205,6 +205,10 @@
 #                               State files: <inbox>.wait.t3waiting.seen (`<threadId> <runId>` per woken pair, never pruned),
 #                               .pending (`<threadId> <runId> <first-seen epoch> <misses>`; a pair absent for three passes in
 #                               a row is dropped), .fail (the failure streak), .off (the digest marker).
+#   WAKE t3-ctx <TICKET> <threadId> pth=<id> model=<driver>/<model> role=<role> used=<tokens> limit=<tokens> reread=<tokens>
+#                               An unsettled fleet thread exceeds its context limit. Reminds after 900 s by default.
+#                               A provider-thread change starts a fresh interval. The .context-defaults-off switch disables it.
+#   WAKE t3-ctx skipped=timeout|error timeout_s=<seconds> rc=<code>  the bounded context read failed.
 #   WAKE worker-renudge <label> <go-owed|answer-owed> waited=<m>m n=<k> hold=<hold id> [id=<id> head=<sha>] [t3=ask]
 #                               with --workers-from: a worker still owed a GO or an answer (chief_owed_state, scripts/lib/
 #                               chief-owed.sh), again once per 30-minute slot of this inbox, with no cap on k. A slot
@@ -332,8 +336,8 @@
 #                               back; the block carries succession-tracker.sh's table
 #                               and the printed append-results.sh line for the LIVE
 #                               bullet. Once, and it prints only: nothing is sent.
-#                               An informational tally: LIVE follows the predecessor's
-#                               `RELAYED <n> of <m>`, not this wake.
+#                               An informational tally: no LIVE goes to the predecessor,
+#                               which wraps right after its `RELAYED <n> of <m>`.
 #   WAKE succession partial <k/n> silent <T> min   the tally stayed short for
 #   <tracker output>            --silent-min T minutes (default 20); the table names
 #                               the workers still out. Once. CHIEF_WAIT_SUCCESSION_SEC
@@ -484,11 +488,10 @@
 # prints no TICK line, or a bank read that fails or is not a verdict token, is
 # a failed sample: never a change, and only a streak of them wakes.
 #
-# board= (and tracker=, the same way) is asymmetric: a class move TO ok is never itself a wake (the
-# chief just rendered its own board — nothing for it to act on), only a
-# move to STALE or MISSING is. The key still saves silently on a move to ok,
-# so a later move to STALE wakes again. A sample where board moves to ok AND
-# another action field changes still wakes, naming only the other field(s).
+# tracker= (and the other class: rows of wake-rules.tsv) is asymmetric: a class move TO ok is never
+# itself a wake (nothing for the chief to act on), only a move to STALE or MISSING is. The key
+# still saves silently on a move to ok, so a later move to STALE wakes again. A sample where it
+# moves to ok AND another action field changes still wakes, naming only the other field(s).
 #
 # Chief duties (needs --doc and --workers-from): after each successful sample's tick the waiter runs
 # chief-duty-sweep.sh under `timeout -k 2 <bound>` with CHIEF_DUTY_AUTORUN=0, so it sends no rerun
@@ -498,8 +501,14 @@
 #   chief-duty <n> as of <time>Z[ stale]:   (stale: a list older than 900 s)
 # A wake also carries `chief-duty sweep failing rc=<rc> since <time>Z` while the sweep fails, and
 # `chief-duty off: <reason>` when an input a named sweep needs is missing. The owed-stale lines are
-# folded into one `DUTY owed-stale x<n> (not listed; run the sweep by hand)`; every other line printed
-# is marked shown. A sample that no earlier rule woke on prints
+# folded into one `DUTY owed-stale x<n> (not listed; run the sweep by hand)`; every other line listed
+# is marked shown. Under the header a wake prints only the lines that are new or changed since the
+# last wake that showed them (keyed by kind and target; a token like 2d or 12m is an age, not a
+# change), then `chief-duty: <n> duty rows unchanged, see <inbox>.wait.duty` for the rest.
+# Wake cap: the carried lists of one wake (this one and the underfilled / pool-unresolved
+# candidate list) share CHIEF_WAIT_WAKE_CAP bytes (default 6144); the candidate list takes at most
+# half. Lines past the cap become `chief-duty: <n> more duty rows over the <cap>-byte wake cap, see
+# <inbox>.wait.duty` and count as shown. A sample that no earlier rule woke on prints
 #   WAKE chief-duty <n> new=<kind>:<id>[,...]
 # when an id in its list is not shown, was on an earlier fresh list in the same phase and is past its
 # kind's minimum age; guard-refusal, printed once, counts on its first list. An id that only leaves
@@ -518,7 +527,10 @@
 #   <inbox>.wait.duty        the last fresh duty list, verbatim.
 #   <inbox>.wait.duty-state  `<kind> <id> <phase> <first seen> <last seen> <shown 0|1>` per listed id
 #                        and unread source (kind ?).
-#   <inbox>.wait.duty-fail   `<rc> <first failure epoch>` while the sweep fails.
+#   <inbox>.wait.duty-seen  `<key><TAB><line signature>` of every line the last wake listed.
+#   <inbox>.wait.pool-block, <inbox>.wait.pool-shown  the last candidate list in full, and the
+#                        signature of the last one a wake printed (its rows and unresolved lines).
+#   <inbox>.wait.duty-fail  `<rc> <first failure epoch>` while the sweep fails.
 #   <inbox>.wait.duty-out, <inbox>.wait.duty-err  the last sweep's stdout and stderr.
 #   <inbox>.wait       heartbeat, rewritten every poll:
 #                      `hb=<epoch> pid=<pid> key=<sha16> tick=<ok|fail|-> state=waiting`,
@@ -576,11 +588,11 @@
 #                        is held fresh the waiter prints one `WAKE relay-on-live
 #                        successor=<s>` block (relay-batch.sh's output, ending with
 #                        `RELAYED <n> of <m>`: n counts the SENDMESSAGE lines, so the
-#                        chief sends those first, then RELAYED to the successor,
-#                        whose LIVE follows it), removes the marker and exits 0. Line 2 of the block
-#                        is `AFTER RELAYED: re-arm this waiter once, read nothing, ...`: the chief
-#                        re-arms once (muted, resumes after the marker's age bound), ends its turn,
-#                        the successor's LIVE message wakes it, one `chief.sh wrap` ends it. It works in handover mode. Seams:
+#                        chief sends those first, then RELAYED to the successor),
+#                        removes the marker and exits 0. Line 2 of the block
+#                        is `AFTER RELAYED: send each SENDMESSAGE line, then RELAYED to the successor, ...`:
+#                        the chief then runs one `chief.sh wrap` and stops, with no re-arm
+#                        and no wait for the successor's LIVE. It works in handover mode. Seams:
 #                        CHIEF_WAIT_LOCK_STATUS, CHIEF_WAIT_RELAY (tests).
 #
 # Exit: 0 = a WAKE block was printed; 1 = the inbox could not be drained;
@@ -631,7 +643,7 @@
 # cleared when the pool resolves). First sight and any change wake at once.
 #
 # Look-only kinds (8934) never wake the chief on their own: an unowned-prs sight, a tick-fail
-# streak and a tick whose change is prs/board/tails-routine/acts only join the housekeeping buffer.
+# streak and a tick whose change is prs/tails-routine/acts only join the housekeeping buffer.
 # The next real wake (Telegram, a worker event, succession, ...) ends with a `look-only since last
 # wake:` block carrying those lines and empties them from the buffer; otherwise the window's own
 # `WAKE housekeeping` prints them. READY, BLOCKED, FINDING, Telegram, succession, GO and rulings
@@ -648,6 +660,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "${1:-}" = --rules ]; then cat "$HERE/wake-rules.tsv"; exit 0; fi
 cw_tick_repo=""; [ -z "${REPO:-}" ] || cw_tick_repo="$(CDPATH='' cd -- "$REPO" 2>/dev/null && pwd)" || cw_tick_repo=""  # swallow-ok: a REPO that names no directory keeps the waiter's own checkout, as before
 REPO="$(cd "$HERE/../../.." && pwd)"
+. "$REPO/scripts/lib/context-defaults-switch.sh"
 GH_READ_BIN="$REPO/scripts/lib/gh-read.sh"; [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 # shellcheck source=../../lib/prim.sh
 . "$REPO/scripts/lib/prim.sh" || exit 2
@@ -733,7 +746,23 @@ case "$duty_timeout" in ''|*[!0-9]*|??????????*) duty_timeout=60 ;; esac
 duty_autorun=0
 [ "${CHIEF_WAIT_DUTY_AUTORUN:-}" != 1 ] || duty_autorun=1
 duty_file="$inbox.wait.duty"; duty_state="$inbox.wait.duty-state"; duty_fail="$inbox.wait.duty-fail"
+duty_seen="$inbox.wait.duty-seen"
 duty_t=""
+wake_cap="${CHIEF_WAIT_WAKE_CAP:-6144}"
+case "$wake_cap" in ''|*[!0-9]*|??????????*) wake_cap=6144 ;; esac
+wake_cap=$((10#$wake_cap)); [ "$wake_cap" -gt 0 ] || wake_cap=6144
+carry_left=$wake_cap
+cap_lines() {
+    LC_ALL=C awk -v b="$1" -v pre="$2" -v suf="$3" '
+        { line[++n] = $0; tot += length($0) + 1 }
+        END {
+            if (tot <= b) { for (i = 1; i <= n; i++) print line[i]; exit }
+            room = b - length(pre suf) - length(n "") - 1
+            for (i = 1; i <= n && used + length(line[i]) + 1 <= room; i++) { print line[i]; used += length(line[i]) + 1 }
+            print pre (n - i + 1) suf
+        }'
+}
+carry_spent() { carry_left=$((carry_left - $(printf '%s\n' "$1" | wc -c))); }
 
 if ! mkdir -p "$(dirname "$inbox")" || ! exec 9>>"$inbox.wait.lock"; then
     echo "chief-wait: cannot open $inbox.wait.lock" >&2
@@ -777,15 +806,105 @@ housekeeping_add() {
     [ -z "${3:-}" ] || printf '%s\n' "$3"
     return 0
 }
+ride_rows="$(awk -F'\t' '$5 == "ride" && $1 ~ /^wake:/ { sub(/^wake:/, "", $1); print $1, $2, $6 }' "$HERE/wake-rules.tsv")"
+arm_default=7200
+arm_sec="${CHIEF_WAIT_ARM_SEC:-$arm_default}"
+case "$arm_sec" in ''|*[!0-9]*|??????????*) arm_sec=$arm_default ;; esac
+arm_sec=$((10#$arm_sec))
+[ "$arm_sec" -gt 600 ] || arm_sec=$arm_default
+arm_start="$(date +%s)"
+ride_enabled() { [ "$housekeeping_secs" -gt 0 ] && [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ]; }
+ride_on() {
+    ride_enabled && printf '%s\n' "$ride_rows" | awk -v k="$1" '$1 == k { f = 1 } END { exit !f }'
+}
+ride_mode() { printf '%s\n' "$ride_rows" | awk -v k="$1" '$1 == k { print $2; exit }'; }
+ride_line() {
+    local kind="${1%% *}" rest="${1#* }"
+    printf '%s\n' "$ride_rows" | awk -v k="$kind" '$1 == k { f = 1 } END { exit !f }' || return 1
+    [ "$kind" != pool-unresolved ] || case "$rest" in capacity=ok|capacity=ok\ *) ;; *) return 1 ;; esac
+}
+ride_only() {
+    local l
+    [ -f "$housekeeping_file" ] || return 0
+    while IFS= read -r l; do ride_line "$l" || return 1; done < "$housekeeping_file"
+}
+ride_since_fix() {
+    ride_enabled || return 0
+    if ride_only; then rm -f "$housekeeping_file.since"; fi
+    return 0
+}
+# shellcheck disable=SC2016  # awk sources, not shell
+ride_kind_awk='$1 != k'
+# shellcheck disable=SC2016  # awk source, not shell
+ride_doctor_awk='
+    BEGIN { while ((getline l < df) > 0) keep[l] = 1 }
+    $1 != "doctor" { print; next }
+    { n = split($2, a, ","); out = ""; for (i = 1; i <= n; i++) if (a[i] in keep) out = out (out == "" ? "" : ",") a[i]
+      if (out != "") print "doctor " out }'
+ride_buffer_set() {
+    local prog="$1"
+    shift
+    awk "$@" "$prog" "$housekeeping_file" > "$housekeeping_file.tmp" && mv -f "$housekeeping_file.tmp" "$housekeeping_file" || return 1
+    [ -s "$housekeeping_file" ] || rm -f "$housekeeping_file" "$housekeeping_file.since"
+    return 0
+}
+ride_queue() {
+    local kind="$1"
+    if [ "$(ride_mode "$kind")" = replace ] && [ -f "$housekeeping_file" ]; then
+        ride_buffer_set "$ride_kind_awk" -v k="$kind" || { printf 'WAKE %s %s\n' "$1" "$2"; [ -z "${3:-}" ] || printf '%s\n' "$3"; return 0; }
+    fi
+    if printf '%s %s%s\n' "$1" "$2" "${3:+ $3}" >> "$housekeeping_file"; then
+        ride_since_fix
+        return 1
+    fi
+    printf 'WAKE %s %s\n' "$1" "$2"
+    [ -z "${3:-}" ] || printf '%s\n' "$3"
+    return 0
+}
+ride_drop_cleared() {
+    local kind mode clears
+    ride_enabled && [ -s "$housekeeping_file" ] || return 0
+    while read -r kind mode clears; do
+        [ "$mode" = replace ] || continue
+        [ ! -e "$inbox.wait.$clears" ] || continue
+        grep -q "^$kind " "$housekeeping_file" || continue
+        ride_buffer_set "$ride_kind_awk" -v k="$kind" || continue
+        [ -s "$housekeeping_file" ] || break
+    done <<EOF
+$ride_rows
+EOF
+    ride_since_fix
+}
+ride_doctor_filter() {
+    ride_enabled && [ -s "$housekeeping_file" ] && grep -q '^doctor ' "$housekeeping_file" || return 0
+    ride_buffer_set "$ride_doctor_awk" -v df="${doctor_file:-$inbox.wait.doctor}" || return 0
+    ride_since_fix
+}
 housekeeping_flush() {
-    local since kinds payload
-    [ -s "$housekeeping_file" ] || return 1
-    since="$(cat "$housekeeping_file.since" 2>/dev/null)"  # swallow-ok: a torn first write restarts the window
-    case "$since" in ''|*[!0-9]*) date +%s > "$housekeeping_file.since"; return 1 ;; esac
-    [ $(( $(date +%s) - since )) -ge "$housekeeping_secs" ] || return 1
+    local since kinds payload at="" due=""
+    if ride_enabled; then
+        ride_drop_cleared; ride_doctor_filter
+        [ -s "$housekeeping_file" ] || return 1
+        if [ -f "$housekeeping_file.since" ]; then
+            since="$(cat "$housekeeping_file.since" 2>/dev/null)"  # swallow-ok: a torn first write restarts the window
+            case "$since" in
+                ''|*[!0-9]*) if ride_only; then rm -f "$housekeeping_file.since"; else date +%s > "$housekeeping_file.since"; fi ;;
+                *) [ $(( $(date +%s) - since )) -lt "$housekeeping_secs" ] || due=1 ;;
+            esac
+        fi
+        if [ -z "$due" ]; then
+            [ $(( $(date +%s) - arm_start )) -ge $((arm_sec - 600)) ] || return 1
+            at=" at=arm-end"
+        fi
+    else
+        [ -s "$housekeeping_file" ] || return 1
+        since="$(cat "$housekeeping_file.since" 2>/dev/null)"  # swallow-ok: a torn first write restarts the window
+        case "$since" in ''|*[!0-9]*) date +%s > "$housekeeping_file.since"; return 1 ;; esac
+        [ $(( $(date +%s) - since )) -ge "$housekeeping_secs" ] || return 1
+    fi
     payload="$(cat "$housekeeping_file")" || return 1
     kinds="$(printf '%s\n' "$payload" | cut -d' ' -f1 | LC_ALL=C sort -u | paste -sd, -)"
-    printf 'WAKE housekeeping kinds=%s\n' "$kinds" || return 1
+    printf 'WAKE housekeeping%s kinds=%s\n' "$at" "$kinds" || return 1
     printf '%s\n' "$payload" || return 1
     rm -f "$housekeeping_file" "$housekeeping_file.since"
     return 0
@@ -793,6 +912,15 @@ housekeeping_flush() {
 lookonly_carry() {
     local carried keep
     case "$exit_reason" in wake-housekeeping) return 0 ;; wake-*) ;; *) return 0 ;; esac
+    if ride_enabled; then
+        ride_drop_cleared; ride_doctor_filter
+        [ -s "$housekeeping_file" ] || return 0
+        carried="$(sed 's/ TICK .*//' "$housekeeping_file" | awk '!seen[$0]++')"
+        [ -n "$carried" ] || return 0
+        printf 'look-only since last wake:\n%s\n' "$carried" || return 1
+        rm -f "$housekeeping_file" "$housekeeping_file.since"
+        return 0
+    fi
     [ -s "$housekeeping_file" ] || return 0
     carried="$(grep -E '^(tick|tick-fail|unowned-prs) ' "$housekeeping_file" | sed 's/ TICK .*//' | awk '!seen[$0]++')"  # swallow-ok: no match reads empty, nothing to carry
     [ -n "$carried" ] || return 0
@@ -895,8 +1023,9 @@ duty_carry() {
     [ -n "$duty_cmd" ] || return 0
     if [ -z "$console_doc" ]; then printf 'chief-duty off: no --doc\n'; return 0; fi
     if [ -z "$legs_from" ]; then printf 'chief-duty off: no --workers-from\n'; return 0; fi
-    local state="$duty_state" at stale="" body marked rc since
+    local state="$duty_state" at stale="" body marked rc since seen="$duty_seen" sorted hdr new unchanged sum="" rows=""
     [ -f "$state" ] || state=/dev/null
+    [ -f "$seen" ] || seen=/dev/null
     if [ -f "$duty_file" ] && awk '
         FILENAME == ARGV[1] { if ($1 == "?" && $5 - $4 >= 900) old[$2] = 1; next }
         $1 == "DUTY" || $1 == "DUTY-RAN" { found = 1 }
@@ -911,8 +1040,21 @@ duty_carry() {
                 if (slot) out[slot] = "DUTY owed-stale x" n " (not listed; run the sweep by hand)"
                 for (i = 1; i <= m; i++) print out[i]
             }' "$duty_file")" || return 1
-        printf 'chief-duty %s as of %sZ%s:\n%s\n' "$(grep -c '^DUTY ' "$duty_file")" \
-            "$(date -u -d "@$at" +%Y-%m-%dT%H:%M:%S)" "$stale" "$body" || return 1  # gnu-ok: Linux-only kit
+        sorted="$(printf '%s\n' "$body" | LC_ALL=C awk "$duty_id_awk"'
+            function key() { if ($1 == "DUTY" && $2 == "owed-stale") return "DUTY owed-stale"; if ($1 == "DUTY") return "DUTY " $2 " " duty_id(); if ($1 == "DUTY-RAN") return $1 " " $2 " " $3; return $0 }
+            function sig(   i, s) { for (i = 1; i <= NF; i++) s = s " " ($i ~ /^[0-9]+[smhd]$/ ? "~" : $i); return s }
+            FILENAME == ARGV[1] { c = index($0, "\t"); if (c) was[substr($0, 1, c - 1)] = substr($0, c + 1); next }
+            { k = key(); s = sig(); print "S\t" k "\t" s; print ((k in was) && was[k] == s ? "U" : "N") "\t" $0 }' "$seen" -)" || return 1
+        new="$(printf '%s\n' "$sorted" | sed -n 's/^N\t//p')"
+        unchanged="$(printf '%s\n' "$sorted" | sed -n '/^U\t/p' | grep -c .)"  # swallow-ok: grep -c prints 0 and exits 1 when no line is unchanged
+        [ "$unchanged" = 0 ] || sum="chief-duty: $unchanged duty rows unchanged, see $duty_file"
+        hdr="$(printf 'chief-duty %s as of %sZ%s:' "$(grep -c '^DUTY ' "$duty_file")" \
+            "$(date -u -d "@$at" +%Y-%m-%dT%H:%M:%S)" "$stale")" || return 1  # gnu-ok: Linux-only kit
+        carry_spent "$hdr"; [ -z "$sum" ] || carry_spent "$sum"
+        [ -z "$new" ] || rows="$(printf '%s\n' "$new" | cap_lines "$carry_left" 'chief-duty: ' " more duty rows over the $wake_cap-byte wake cap, see $duty_file")" || return 1
+        [ -z "$rows" ] || carry_spent "$rows"
+        printf '%s\n' "$hdr" ${rows:+"$rows"} ${sum:+"$sum"} || return 1
+        printf '%s\n' "$sorted" | sed -n 's/^S\t//p' | atomic_write "$duty_seen" || return 1
         if [ -f "$duty_state" ]; then
             marked="$(awk "$duty_id_awk"'
                 FILENAME == ARGV[1] { if ($1 == "DUTY" && $2 != "owed-stale") printed[$2 " " duty_id()] = 1; next }
@@ -920,13 +1062,106 @@ duty_carry() {
             printf '%s' "${marked:+$marked
 }" | atomic_write "$duty_state"
         fi
+    else
+        rm -f "$duty_seen"
     fi
     [ -f "$duty_fail" ] || return 0
     read -r rc since < "$duty_fail" || return 0
     printf 'chief-duty sweep failing rc=%s since %sZ\n' "$rc" "$(date -u -d "@$since" +%Y-%m-%dT%H:%M:%S)"  # gnu-ok: Linux-only kit
 }
+tick_shown_f="$inbox.wait.tick-shown"; tick_full_f="$inbox.wait.tick"
+tick_cap=$((wake_cap * 2 / 3))
+tick_out=""; tick_cut=0; tick_rendered=0; tick_shown_next=""
+tick_render() {
+    local rendered
+    tick_out="$1"; tick_cut=0; tick_shown_next=""; tick_rendered=0
+    case "$1" in 'TICK '*) ;; *) return 0 ;; esac
+    rendered="$(printf '%s\n' "$1" | TICK_PTR="$tick_full_f" TICK_SHOWN="$tick_shown_f" LC_ALL=C awk -v cap="$tick_cap" '
+        function drop_rows(all,   f, j, ne, e, c, lab, out, kept, any) {
+            for (f = 1; f <= nf; f++) {
+                nv[f] = val[f]; rm[f] = 0
+                if (name[f] != "workers" && name[f] != "tails" && name[f] != "acts") continue
+                ne = split(val[f], e, ","); out = ""; kept = 0; any = 0
+                for (j = 1; j <= ne; j++) {
+                    c = index(e[j], ":"); lab = c ? substr(e[j], 1, c - 1) : e[j]
+                    if ((lab in closed) && (all || (lab in was))) { any = 1; continue }
+                    out = out (kept++ ? "," : "") e[j]
+                }
+                if (!any) continue
+                if (kept) nv[f] = out
+                else if (name[f] == "acts") rm[f] = 1
+                else nv[f] = "none"
+            }
+        }
+        function size(   f, s) {
+            s = length(head)
+            for (f = 1; f <= nf; f++) if (!rm[f] && !cut[f]) s += 2 + length(name[f]) + length(nv[f])
+            return s
+        }
+        BEGIN {
+            while ((getline l < ENVIRON["TICK_SHOWN"]) > 0) was[l] = 1
+            close(ENVIRON["TICK_SHOWN"])
+        }
+        NR == 1 {
+            nt = split($0, p, " "); head = p[1] " " p[2]
+            for (i = 3; i <= nt; i++) {
+                if (p[i] ~ /^[A-Za-z][A-Za-z0-9_-]*=/) { nf++; c = index(p[i], "="); name[nf] = substr(p[i], 1, c - 1); val[nf] = substr(p[i], c + 1) }
+                else if (nf) val[nf] = val[nf] " " p[i]
+            }
+            for (f = 1; f <= nf; f++) {
+                if (name[f] != "workers") continue
+                ne = split(val[f], e, ",")
+                for (j = 1; j <= ne; j++) { c = index(e[j], ":"); if (c && substr(e[j], c + 1) == "WRAPPED") closed[substr(e[j], 1, c - 1)] = 1 }
+            }
+            for (l in closed) print "S\t" l
+            drop_rows(0); unseen = 0
+            if (size() > cap) {
+                drop_rows(1)
+                for (l in closed) if (!(l in was)) unseen++
+            }
+            while (size() > cap) {
+                big = 0; bl = -1
+                for (f = 1; f <= nf; f++) if (!rm[f] && !cut[f] && length(nv[f]) > bl) { big = f; bl = length(nv[f]) }
+                if (!big) break
+                cut[big] = 1; ncut++; cutnames = cutnames (ncut > 1 ? "," : "") name[big]
+            }
+            changed = 0
+            for (f = 1; f <= nf; f++) if (rm[f] || cut[f] || nv[f] != val[f]) changed = 1
+            if (!changed) { print "O\t" $0; print "C\t0"; exit }
+            line = head
+            for (f = 1; f <= nf; f++) if (!rm[f] && !cut[f]) line = line " " name[f] "=" nv[f]
+            print "O\t" line
+            if (unseen || ncut) {
+                msg = "tick: over the " cap "-byte TICK cap, left out"
+                if (unseen) msg = msg " " unseen " closed workers"
+                if (unseen && ncut) msg = msg ","
+                if (ncut) msg = msg " fields " cutnames
+                print "O\t" msg "; full line in " ENVIRON["TICK_PTR"]
+                print "C\t1"
+            } else print "C\t0"
+        }')" || return 0
+    tick_shown_next="$(printf '%s\n' "$rendered" | sed -n 's/^S\t//p')"
+    tick_cut="$(printf '%s\n' "$rendered" | sed -n 's/^C\t//p')"
+    tick_out="$(printf '%s\n' "$rendered" | sed -n 's/^O\t//p')"
+    [ -n "$tick_out" ] || { tick_out="$1"; tick_cut=0; return 0; }
+    tick_rendered=1
+}
+tick_flag="$hb_file.tickshown"
+tick_emit() { : > "$tick_flag"; printf '%s' "$tick_out"; }
+tick_hk() {
+    local out="${tick_out//$'\n'/ | }"
+    printf '%s' "${out%%; full line in *}"
+}
+tick_commit() {
+    case "$exit_reason" in wake-*) ;; *) return 0 ;; esac
+    [ "$tick_rendered" = 1 ] && [ -e "$tick_flag" ] || return 0
+    rm -f "$tick_flag"
+    if [ "$tick_cut" = 1 ] && ! printf '%s\n' "$tick_line" | atomic_write "$tick_full_f" 2>/dev/null; then return 0; fi
+    printf '%s' "${tick_shown_next:+$tick_shown_next
+}" | atomic_write "$tick_shown_f" 2>/dev/null || true
+}
 child_stop() { [ -z "$child_pid" ] || kill "$child_pid" 2>/dev/null; return 0; }  # swallow-ok: a child that already ended needs no kill
-trap '[ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
+trap '[ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; tick_commit; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
 trap "exit_reason='signal-TERM'; child_stop; exit 143" TERM
 trap "exit_reason='signal-INT'; child_stop; exit 130" INT
 trap "exit_reason='signal-HUP'; child_stop; exit 129" HUP
@@ -1021,6 +1256,23 @@ table_wake_read() {
     fi
     printf '%s\n' "$tick_line" | python3 -I "$HERE/wake-rules.py" --inbox "$inbox" --doc "$console_doc" --release-root "$root" 9>&-
 }
+table_wake_loop() {
+    local out first reason detail n=0 max
+    if ! ride_enabled; then table_wake_read; return; fi
+    max="$(awk -F'\t' '$5 ~ /^(station|repair|rmqueue|mon)$/ { n++ } END { print n + 1 }' "$HERE/wake-rules.tsv")"
+    while out="$(table_wake_read)"; do
+        first="${out%%$'\n'*}"
+        reason="${first#WAKE }"; reason="${reason%% *}"
+        case "$first" in 'WAKE '*) ;; *) printf '%s\n' "$out"; return 0 ;; esac
+        ride_on "$reason" || { printf '%s\n' "$out"; return 0; }
+        detail="${first#WAKE }"; detail="${detail#* }"
+        ! ride_queue "$reason" "$detail" || return 0
+        n=$((n + 1))
+        [ "$n" -le "$max" ] || break
+    done
+    ride_drop_cleared
+    return 1
+}
 
 old_key_names() {
     printf '%s\n' "$1" | sed -E 's/(^|\|)cap=/\1residual-cap=/'
@@ -1045,7 +1297,7 @@ sample() {
     local f v raw bank rc owed_n t0 t1 extract
     key=""; cap_val=""; fail_step=""
     tick_stamp; t0="$ts"
-    stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" ${cw_tick_repo:+env "REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
+    stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" env TICK_BOARD_RENDER=1 ${cw_tick_repo:+"REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
     raw="$(<"$hb_file.tickout")"
     tick_stamp; t1="$ts"
     tick_log_add "$rc" "$t0" "$t1"
@@ -1060,6 +1312,14 @@ sample() {
     bank_word || { fail_step=usage-read; tick_state=fail; return; }
     bank="$bank_val"
     tick_state=ok
+    if [ -n "$budget_fill" ]; then
+        case "$tick_line" in
+            *" fill="*) tick_render "$(printf '%s\n' "$tick_line" | sed "s/ fill=[^ ]*/ fill=$budget_fill/")" ;;
+            *) tick_render "$tick_line fill=$budget_fill" ;;
+        esac
+    else
+        tick_render "$tick_line"
+    fi
     cap_val="$(field capacity "$tick_line")"
     # shellcheck disable=SC2013  # table field names are single words, never paths or free text
     for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
@@ -1140,7 +1400,7 @@ worker_changes_routine() {
 tick_housekeeping() {
     local f
     for f in $(printf '%s' "$1" | tr ',' ' '); do
-        case "$f" in board|tails|acts|prs) ;; *) return 1 ;; esac
+        case "$f" in tails|acts|prs) ;; *) return 1 ;; esac
     done
     worker_changes_routine "$2" "$3"
 }
@@ -1149,7 +1409,7 @@ key_field() {
     printf '%s\n' "$2" | tr '|' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
 
-drop_board_ok() {
+drop_class_ok() {
     local extract targets value
     printf '%s\n' "$1" | tr ',' '\n' | while IFS= read -r f; do
         extract="$(awk -F'\t' -v f="$f" '$1 == f {print $2}' "$HERE/wake-rules.tsv")"
@@ -1521,6 +1781,7 @@ pool_probe() {
     pool_dispatch="$(printf '%s\n' "$pool_summary" | sed -n 's/^# pool-dispatchable //p')"
     pool_left="$(printf '%s\n' "$pool_summary" | sed -n '/^# pool-left-out /p')"
     [ -z "$pool_out" ] || [ -n "$pool_unresolved" ] || rm -f "$pool_sig_file"
+    ride_drop_cleared
     return 0
 }
 pool_view() {
@@ -1560,13 +1821,21 @@ ghpaused_wake() {
     [ -n "$keys" ] || return 1
     set_wake "$keys" "$ghpaused_seen_file" 10080 || return 1
     head="$(sed -n 2p "$ghpaused_rows_file")"
-    printf 'WAKE underfilled capacity=%s stale-gh rows=%s prs=%s keys=%s\n%s\n' "$cap_val" "$(printf '%s\n' "$head" | sed -n 's/^# stale-gh rows=\([0-9]*\).*/\1/p')" "${head##* prs=}" "$(printf '%s\n' "$keys" | paste -sd, -)" "$tick_line"
+    printf 'WAKE underfilled capacity=%s stale-gh rows=%s prs=%s keys=%s\n%s\n' "$cap_val" "$(printf '%s\n' "$head" | sed -n 's/^# stale-gh rows=\([0-9]*\).*/\1/p')" "${head##* prs=}" "$(printf '%s\n' "$keys" | paste -sd, -)" "$(tick_emit)"
     cat "$ghpaused_rows_file"
     printf '# stale-gh rows are read from the Jira mirror while GitHub is paused: a hint, not a launch order; with prs=none no open PR was checked\n'
 }
 pool_sig_file="$inbox.wait.poolhk"
 underfill_wake() {
     local blk sum line
+    if [ "$cap_val" = ok ] && [ -n "$pool_unresolved" ] && ride_on pool-unresolved; then
+        sum="$(printf '%s|%s|%s\n' "$cap_val" "$pool_sig" "$pool_unresolved" | cksum)"
+        [ "$sum" = "$(cat "$pool_sig_file" 2>/dev/null)" ] || printf '%s\n' "$sum" > "$pool_sig_file" 2>/dev/null  # swallow-ok: no marker reads empty; a lost marker only queues the line once more
+        line="capacity=$cap_val${pool_counts:+ pool=$pool_counts} $(printf '%s' "$pool_unresolved" | tr '\n' ';')"
+        rm -f "$tick_flag"
+        ride_queue pool-unresolved "$line" || return 1
+        return 0
+    fi
     blk="$(underfill_block)" || return 1
     if [ -n "$pool_unresolved" ] && [ "$housekeeping_secs" -gt 0 ]; then
         sum="$(printf '%s|%s|%s\n' "$cap_val" "$pool_sig" "$pool_unresolved" | cksum)"
@@ -1578,7 +1847,29 @@ underfill_wake() {
         fi
         printf '%s\n' "$sum" > "$pool_sig_file" 2>/dev/null
     fi
-    printf '%s\n' "$blk"
+    if ride_enabled && [ -n "$pool_unresolved" ] && [ -f "$housekeeping_file" ]; then ride_buffer_set "$ride_kind_awk" -v k=pool-unresolved && ride_since_fix; fi
+    pool_block_print "$blk"
+}
+pool_shown_file="$inbox.wait.pool-shown"; pool_block_file="$inbox.wait.pool-block"
+pool_block_print() {
+    local rest sig out
+    printf '%s\n' "$1" | sed -n '1,2p' || return 1
+    rest="$(printf '%s\n' "$1" | sed '1,2d')"
+    [ -n "$rest" ] || return 0
+    printf '%s\n' "$rest" | atomic_write "$pool_block_file" || {
+        out="$(printf '%s\n' "$rest" | cap_lines "$((carry_left / 2))" '# dispatch candidates: ' " more lines over the $wake_cap-byte wake cap, block file unwritable")" || return 1
+        printf '%s\n' "$out"; carry_spent "$out"; return
+    }
+    sig="$({ printf '%s\n' "$rest" | grep -v '^#'; printf '%s\n' "$pool_unresolved"; } | cksum)"
+    if [ "$sig" = "$(cat "$pool_shown_file" 2>/dev/null)" ]; then  # swallow-ok: no marker reads empty, so the first wake prints the list
+        out="# dispatch candidates unchanged since the last wake that showed them, see $pool_block_file"
+    else
+        [ "$(printf '%s\n' "$rest" | wc -c)" -le "$((carry_left / 2))" ] || rest="$(printf '%s\n' "$rest" | grep '^# pool-unresolved '; printf '%s\n' "$rest" | grep -v '^# pool-unresolved ')"  # swallow-ok: a grep with no match adds nothing
+        out="$(printf '%s\n' "$rest" | cap_lines "$((carry_left / 2))" '# dispatch candidates: ' " more lines over the $wake_cap-byte wake cap, see $pool_block_file")" || return 1
+        printf '%s\n' "$sig" > "$pool_shown_file" 2>/dev/null  # swallow-ok: a lost marker only prints the list once more
+    fi
+    printf '%s\n' "$out" || return 1
+    carry_spent "$out"
 }
 underfill_block() {
     local back="" back_keys="" back_dispatch="" back_summary="" extra="" count="" dkeys="" intake_ver="" wake=underfilled short="" listed="" back_failed="" tail="" declared="" left="" ready_held="" ready_ver=""
@@ -1618,9 +1909,9 @@ underfill_block() {
     fi
     tail="${count:+ dispatchable=$count}${dkeys:+ keys=$dkeys}${back_failed:+ backlog=unread}"
     if [ "$wake" = pool-unresolved ]; then
-        printf 'WAKE pool-unresolved capacity=%s%s%s\n%s\n' "$cap_val" "${pool_counts:+ pool=$pool_counts}" "$tail" "$tick_line"
+        printf 'WAKE pool-unresolved capacity=%s%s%s\n%s\n' "$cap_val" "${pool_counts:+ pool=$pool_counts}" "$tail" "$(tick_emit)"
     else
-        printf 'WAKE underfilled capacity=%s%s%s\n%s\n' "$cap_val" "${pool_counts:+ pool=$pool_counts}" "$tail" "$tick_line"
+        printf 'WAKE underfilled capacity=%s%s%s\n%s\n' "$cap_val" "${pool_counts:+ pool=$pool_counts}" "$tail" "$(tick_emit)"
     fi
     [ -z "$pool_out" ] || printf '%s\n' "$pool_out" | pool_view
     [ -z "$pool_unresolved" ] || printf '%s\n' "$pool_unresolved"
@@ -2127,7 +2418,7 @@ orphan_wake() {
     nums="$(printf '%s\n' "$out" | sed -n 's/^UNMAPPED \([0-9][0-9]*\) .*/\1/p')"
     [ -n "$nums" ] || return 1
     set_wake "$nums" "$orphan_file" "${CHIEF_WAIT_ORPHAN_REWAKE_MIN:-$(rule_rewake orphan-pr)}" || return 1
-    printf 'WAKE orphan-pr %s\n%s\n%s\n' "$(printf '%s\n' "$nums" | paste -sd, -)" "$out" "$tick_line"
+    printf 'WAKE orphan-pr %s\n%s\n%s\n' "$(printf '%s\n' "$nums" | paste -sd, -)" "$out" "$(tick_emit)"
 }
 
 stale_file="$inbox.wait.stale"
@@ -2218,6 +2509,19 @@ if not lines:
     sys.exit(1)
 print("\n".join(lines))
 ' "$sdir/rm-refused-$stem.tsv" "$seen" "$(date -u +%Y-%m-%d)" "$bucket" 2>/dev/null
+}
+
+refused_ride() {
+    local l
+    while IFS= read -r l; do
+        case "$l" in
+            'WAKE rm-refused-digest '*)
+                if ride_on rm-refused-digest; then ride_queue rm-refused-digest "${l#WAKE rm-refused-digest }" || true; else printf '%s\n' "$l"; fi ;;
+            *) printf '%s\n' "$l" ;;
+        esac
+    done <<EOF
+$1
+EOF
 }
 
 lists_file="$inbox.wait.lists"
@@ -2357,8 +2661,6 @@ drift_wake() {
 }
 tracker_stale_file="$inbox.wait.trackerstale"
 tracker_stale_wake() { stale_streak_wake "$1" "$tracker_stale_file" "${CHIEF_WAIT_TRACKER_STALE_MIN:-$(rule_rewake tracker)}" "$(rule_rewake tracker)"; }
-board_stale_file="$inbox.wait.boardstale"
-board_stale_wake() { stale_streak_wake "$1" "$board_stale_file" "${CHIEF_WAIT_BOARD_STALE_MIN:-$(rule_rewake board)}" "$(rule_rewake board)"; }
 stale_streak_wake() {
     local since stale_min
     case "$1" in
@@ -2383,9 +2685,10 @@ budget_timeout="${CHIEF_WAIT_BUDGET_TIMEOUT:-30}"
 budget_repeat_min="${CHIEF_WAIT_BUDGET_REPEAT_MIN:-30}"
 case "$budget_repeat_min" in ''|*[!0-9]*|???????*) budget_repeat_min=30 ;; *) budget_repeat_min=$((10#$budget_repeat_min)) ;; esac
 [ "$budget_repeat_min" -gt 0 ] || budget_repeat_min=30
-budget_transcript=""; budget_resolved=""
+budget_transcript=""; budget_resolved=""; budget_fill=""
 budget_wake() {
     local out rc title kind=""
+    budget_fill=""
     [ -n "$console_doc" ] || return 1
     title="$(basename "$console_doc" .md)"
     if [ -z "$budget_resolved" ]; then
@@ -2394,7 +2697,9 @@ budget_wake() {
         [ -n "$budget_transcript" ] || echo "chief-wait: budget not measured: cannot resolve the transcript of $title (no recent session carries that customTitle)" >&2
     fi
     [ -n "$budget_transcript" ] || return 1
-    out="$(CONTEXT_FILL_TRANSCRIPT="$budget_transcript" timeout -k 2 "$budget_timeout" bash "$budget_cmd" --title "$title" 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code below decides, only exit 3 reads the output
+    out="$(CONTEXT_FILL_TRANSCRIPT="$budget_transcript" timeout -k 2 "$budget_timeout" bash "$budget_cmd" --title "$title" 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code below decides; exit 0 and 3 read the fill, only exit 3 wakes
+    case "$rc:$out" in [03]:*" fill="[0-9]*%*) budget_fill="${out#* fill=}"; budget_fill="${budget_fill%%%*}" ;; esac
+    case "$budget_fill" in *[!0-9]*) budget_fill="" ;; esac
     if [ "$rc" -ne 3 ]; then
         case "$out" in *" fill="*) [ "$rc" -ne 0 ] || rm -f "$budget_file" ;; esac
         return 1
@@ -3206,6 +3511,59 @@ t3w_seen="$inbox.wait.t3waiting.seen"
 t3w_pending="$inbox.wait.t3waiting.pending"
 t3w_fail="$inbox.wait.t3waiting.fail"
 t3w_off="$inbox.wait.t3waiting.off"
+t3_context_step() {
+    local out rc now tmo repeat last state fail tk id pth model role used limit reread old_id old_pth
+    local next="" wakes="" previous
+    [ -n "$console_doc" ] || return 1
+    [ -z "${CHIEF_WAIT_TICK:-}" ] || [ -n "${CHIEF_WAIT_T3_CTX:-}" ] || return 1
+    context_defaults_off && return 1
+    local ctx_args=(--doc "$console_doc" --over-limit)
+    [ -z "$legs_from" ] || ctx_args+=(--manifest "$legs_from")
+    state="$inbox.wait.t3ctx.state"
+    fail="$inbox.wait.t3ctx.fail"
+    now="$(stuck_now)"
+    tmo="${CHIEF_WAIT_T3_CTX_TIMEOUT:-5}"
+    case "$tmo" in ''|*[!0-9]*) tmo=5 ;; esac
+    [ "$tmo" -gt 0 ] || tmo=5
+    repeat="${CHIEF_WAIT_T3_CTX_REPEAT_SEC:-900}"
+    case "$repeat" in ''|*[!0-9]*) repeat=900 ;; esac
+    if [ -f "$fail" ]; then
+        read -r last < "$fail" || last=0
+        case "$last" in ''|*[!0-9]*) last=0 ;; esac
+        [ "$((now - last))" -ge 900 ] || return 1
+    fi
+    out="$(timeout -k 2 "$tmo" bash "${CHIEF_WAIT_T3_CTX:-$REPO/scripts/t3/thread-context-table.sh}" "${ctx_args[@]}" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code is handled below
+    case "$rc" in
+        0) rm -f "$fail" ;;
+        3|4) return 1 ;;
+        *)
+            printf '%s\n' "$now" > "$fail" || return 1
+            case "$rc" in 124|137) previous=timeout ;; *) previous=error ;; esac
+            printf 'WAKE t3-ctx skipped=%s timeout_s=%s rc=%s\n' "$previous" "$tmo" "$rc"
+            return 0
+            ;;
+    esac
+    while IFS=$'\t' read -r tk id pth model role used limit reread; do
+        [[ "$tk" =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ && "$id" =~ ^[A-Za-z0-9:._-]+$ && "$pth" =~ ^[A-Za-z0-9:._-]+$ ]] || continue
+        [[ "$model" =~ ^[A-Za-z0-9:/._+@%-]+$ && "$role" =~ ^[a-z_]+$ ]] || continue
+        [[ "$used" =~ ^[0-9]+$ && "$limit" =~ ^[0-9]+$ && "$reread" =~ ^([0-9]+|unavailable)$ ]] || continue
+        previous=""
+        [ ! -f "$state" ] || previous="$(awk -v id="$id" '$1 == id {print; exit}' "$state")"
+        read -r old_id old_pth last <<< "$previous"
+        case "$last" in ''|*[!0-9]*) last=0 ;; esac
+        if [ -n "$old_id" ] && [ "$old_pth" != "$pth" ]; then
+            last="$now"
+        elif [ -z "$old_id" ] || [ "$((now - last))" -ge "$((10#$repeat))" ]; then
+            wakes="${wakes}WAKE t3-ctx $tk $id pth=$pth model=$model role=$role used=$used limit=$limit reread=$reread"$'\n'
+            last="$now"
+        fi
+        next="${next}$id $pth $last"$'\n'
+    done <<< "$out"
+    printf '%s' "$next" | atomic_write "$state" || return 1
+    [ -n "$wakes" ] || return 1
+    printf '%s' "$wakes"
+}
+
 t3_waiting_step() {
     local out rc tmo floor now n line tk id run upd first misses base ue pair
     local listed=$'\n' wakes="" newseen="" newpend=""
@@ -3645,7 +4003,7 @@ r0_fold_key() {
         nk = split(k, kp, "|"); out = ""
         for (i = 1; i <= nk; i++) {
             f = kp[i]; sub(/=.*/, "", f); v = substr(kp[i], length(f) + 2); seen[f] = 1
-            if (f == "closable" ? num(v) <= num(sv[f]) : f ~ /^(livestate|workerset|board)$/ || strip(v) == ((f in sv) ? strip(sv[f]) : "")) out = out "|" f "=" v
+            if (f == "closable" ? num(v) <= num(sv[f]) : f ~ /^(livestate|workerset)$/ || strip(v) == ((f in sv) ? strip(sv[f]) : "")) out = out "|" f "=" v
             else if (f in sv) out = out "|" f "=" sv[f]
         }
         for (i = 1; i <= ns; i++) { f = sp[i]; sub(/=.*/, "", f); if (!(f in seen) && f != "closable" && strip(sv[f]) != "") out = out "|" sp[i] }
@@ -3790,7 +4148,7 @@ if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ]; then
     next_tick="$(cat "$inbox.wait.next-tick" 2>/dev/null)" || next_tick=0  # swallow-ok: no persisted deadline schedules an immediate full sample
     case "$next_tick" in ''|*[!0-9]*) next_tick=0 ;; esac
 fi
-tick_line=""; key=""; owed_notifications=""
+tick_line=""; tick_out=""; key=""; owed_notifications=""; rm -f "$tick_flag"
 heartbeat sampling
 if [ ! -e "$inbox.announced" ] && command -v bun >/dev/null 2>&1; then
     : >> "$inbox"
@@ -3839,7 +4197,7 @@ while :; do
             bash "${CHIEF_WAIT_LOCK_STATUS:-$HERE/../queue-lock.sh}" status "$rol_doc" </dev/null >/dev/null 2>&1 9>&-; rol_rc=$?
             if [ "$rol_rc" -eq 11 ]; then
                 rol_out="$(timeout -k 2 60 bash "${CHIEF_WAIT_RELAY:-$HERE/relay-batch.sh}" "$console_doc" --successor "$rol_succ" </dev/null 2>&1 9>&-)"; rol_brc=$?  # gnu-ok: Linux-only kit
-                rol_tail="AFTER RELAYED: re-arm this waiter once with no --succession (handover mode keeps it silent; it resumes after CHIEF_WAIT_HANDOVER_MIN minutes if the successor never goes live), read nothing and end your turn; on the successor's LIVE relay any worker it names as not relayed, then run chief.sh wrap <your doc> <release-token> '<one line>', then stop"
+                rol_tail="AFTER RELAYED: send each SENDMESSAGE line, then RELAYED to the successor, then run chief.sh wrap <your doc> <release-token> '<one line>', then stop"
                 if [ "$rol_brc" -eq 0 ]; then
                     printf 'WAKE relay-on-live successor=%s\n%s\n%s\n' "$rol_succ" "$rol_tail" "$rol_out"
                 else
@@ -3875,6 +4233,11 @@ while :; do
         fi
     fi
     if [ -z "$handover_live" ] && [ "$(date +%s)" -ge "$next_tick" ]; then
+        if budget_wake; then exit_reason='wake-handover-budget'; exit 0; fi
+        if t3ctx_out="$(t3_context_step)"; then
+            printf '%s\n' "$t3ctx_out"
+            exit_reason='wake-t3-ctx'; exit 0
+        fi
         stream_tick_turn=""
         idle_passes=0
         next_tick=$(( $(date +%s) + interval ))
@@ -3907,19 +4270,19 @@ while :; do
             if record_usage_word_and_detect_recovery; then
                 printf 'WAKE budget-recovered from=%s usage=PROCEED\n' "$recovered_from"
                 [ -z "$legs_from" ] || timeout -k 5 60 bash "${CHIEF_WAIT_NUDGE:-$HERE/budget-nudge.sh}" "$legs_from" 2>&1 9>&- || true  # gnu-ok: Linux-only kit (timeout); swallow-ok: a failed or hung nudge never suppresses the wake
-                printf '%s\n' "$tick_line"
+                printf '%s\n' "$(tick_emit)"
                 [ -z "$saved" ] || { saved="${saved%usage=*}usage=PROCEED"; save_key "$saved"; }
                 exit_reason='wake-budget-recovered'; exit 0
             fi
             intake_clock "$(field INTAKE "$tick_line")" || true  # swallow-ok: rc 1 only says INTAKE is zero (the clock was cleared)
-            if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && r0_relay; then printf '%s\n' "$tick_line"; save_key "$key"; exit_reason='wake-worker-event'; exit 0; fi
-            if resolve_wake; then printf '%s\n' "$tick_line"; save_key "$key"; exit_reason='wake-resolve'; exit 0; fi
-            if ask_out="$(ask_row_wake)"; then printf '%s\n%s\n' "$ask_out" "$tick_line"; save_key "$key"; exit_reason='wake-t3-relay'; exit 0; fi
-            if ready_wake; then printf '%s\n' "$tick_line"; save_key "$key"; exit_reason='wake-ready'; exit 0; fi
-            if silent_go_wake; then printf '%s\n' "$tick_line"; save_key "$key"; exit_reason='wake-silent-go'; exit 0; fi
-            if size_wake; then printf '%s\n' "$tick_line"; save_key "$key"; exit_reason='wake-size'; exit 0; fi
-            if pr_watch_wake_out="$(pr_watch_wake)"; then printf '%s\n%s\n' "$pr_watch_wake_out" "$tick_line"; save_key "$key"; exit_reason='wake-pr-watch'; exit 0; fi
-            if t3_relay_out="$(t3_relay_step)"; then printf '%s\n%s\n' "$t3_relay_out" "$tick_line"; exit_reason='wake-t3-relay'; exit 0; fi
+            if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && r0_relay; then printf '%s\n' "$(tick_emit)"; save_key "$key"; exit_reason='wake-worker-event'; exit 0; fi
+            if resolve_wake; then printf '%s\n' "$(tick_emit)"; save_key "$key"; exit_reason='wake-resolve'; exit 0; fi
+            if ask_out="$(ask_row_wake)"; then printf '%s\n%s\n' "$ask_out" "$(tick_emit)"; save_key "$key"; exit_reason='wake-t3-relay'; exit 0; fi
+            if ready_wake; then printf '%s\n' "$(tick_emit)"; save_key "$key"; exit_reason='wake-ready'; exit 0; fi
+            if silent_go_wake; then printf '%s\n' "$(tick_emit)"; save_key "$key"; exit_reason='wake-silent-go'; exit 0; fi
+            if size_wake; then printf '%s\n' "$(tick_emit)"; save_key "$key"; exit_reason='wake-size'; exit 0; fi
+            if pr_watch_wake_out="$(pr_watch_wake)"; then printf '%s\n%s\n' "$pr_watch_wake_out" "$(tick_emit)"; save_key "$key"; exit_reason='wake-pr-watch'; exit 0; fi
+            if t3_relay_out="$(t3_relay_step)"; then printf '%s\n%s\n' "$t3_relay_out" "$(tick_emit)"; exit_reason='wake-t3-relay'; exit 0; fi
             if [ -n "$ready_fold" ] && [ -n "$saved" ]; then
                 ready_new="$(ready_fold_key "$saved" "$key" "$ready_fold")"
                 [ "$ready_new" = "$saved" ] || { saved="$ready_new"; save_key "$saved"; }
@@ -3930,23 +4293,23 @@ while :; do
             r0_refold=""
             hold_out=""
             case "$(field hreg "$tick_line")" in ''|'?'|*/*/0) ;; *) hold_out="$(page_hold_asks)" || hold_out="" ;; esac
-            if [ -n "$hold_out" ]; then printf '%s\n%s\n' "$hold_out" "$tick_line"; exit_reason='wake-hold-ask'; exit 0; fi
-            if denial_out="$(page_denials_stuck)"; then printf '%s\n%s\n' "$denial_out" "$tick_line"; exit_reason='wake-denial-stuck'; exit 0; fi
+            if [ -n "$hold_out" ]; then printf '%s\n%s\n' "$hold_out" "$(tick_emit)"; exit_reason='wake-hold-ask'; exit 0; fi
+            if denial_out="$(page_denials_stuck)"; then printf '%s\n%s\n' "$denial_out" "$(tick_emit)"; exit_reason='wake-denial-stuck'; exit 0; fi
             if silent_out="$(silent_wake)"; then
-                printf '%s\n%s\n' "$silent_out" "$tick_line"
+                printf '%s\n%s\n' "$silent_out" "$(tick_emit)"
                 exit_reason='wake-worker-silent'; exit 0
             fi
             if relaunch_out="$(relaunch_wake "$(field relaunch "$tick_line")")"; then
-                printf '%s\n%s\n' "$relaunch_out" "$tick_line"
+                printf '%s\n%s\n' "$relaunch_out" "$(tick_emit)"
                 exit_reason='wake-relaunch-owed'; exit 0
             fi
             if close_cand_note "$(field close-cand "$tick_line")"; then exit_reason='wake-close-candidate'; exit 0; fi
             if held_hi_out="$(held_hi_wake "$(field held-hi "$tick_line")")"; then
-                printf '%s\n%s\n' "$held_hi_out" "$tick_line"
+                printf '%s\n%s\n' "$held_hi_out" "$(tick_emit)"
                 exit_reason='wake-held-priority'; exit 0
             fi
             if heldblk_out="$(held_blocker_wake)"; then
-                printf '%s\n%s\n' "$heldblk_out" "$tick_line"
+                printf '%s\n%s\n' "$heldblk_out" "$(tick_emit)"
                 exit_reason='wake-held-blocker'; exit 0
             fi
             resume_stale_read="" resume_stale_keys="" pool_paused=""
@@ -3963,7 +4326,7 @@ while :; do
                     fi
                     if ghpaused_wake; then exit_reason='wake-pool-ghpaused'; exit 0; fi
                     if resume_stale_out="$(resume_stale_wake)"; then
-                        printf 'WAKE resume-stale %s\n%s\n' "$resume_stale_out" "$tick_line"
+                        printf 'WAKE resume-stale %s\n%s\n' "$resume_stale_out" "$(tick_emit)"
                         exit_reason='wake-resume-stale'; exit 0
                     fi ;;
                 *)
@@ -3985,15 +4348,15 @@ while :; do
                 *)
                     unowned_none_streak=0
                     if [ "$housekeeping_secs" -ne 0 ] && unowned_aged="$(unowned_aged_wake "$unowned_val")"; then
-                        printf 'WAKE unowned-pr %s\n%s\n' "$unowned_aged" "$tick_line"
+                        printf 'WAKE unowned-pr %s\n%s\n' "$unowned_aged" "$(tick_emit)"
                         exit_reason='wake-unowned-pr'; exit 0
                     fi
                     if unowned_wake "$unowned_val"; then
                         if [ "$housekeeping_secs" -eq 0 ]; then
-                            printf 'WAKE unowned-prs %s\n%s\n' "$unowned_val" "$tick_line"
+                            printf 'WAKE unowned-prs %s\n%s\n' "$unowned_val" "$(tick_emit)"
                             exit_reason='wake-unowned-prs'; exit 0
                         fi
-                        if housekeeping_add unowned-prs "$unowned_val" "$tick_line"; then
+                        if housekeeping_add unowned-prs "$unowned_val" "$(tick_hk)"; then
                             exit_reason='wake-unowned-prs'; exit 0
                         fi
                     fi ;;
@@ -4002,34 +4365,34 @@ while :; do
             if [ -z "$unwatched_val" ]; then
                 case "$tick_line" in *" procs=unknown"*) ;; *) rm -f "$unwatched_file" ;; esac
             elif unwatched_wake "$unwatched_val"; then
-                printf 'WAKE unwatched %s\n%s\n' "$unwatched_val" "$tick_line"
+                printf 'WAKE unwatched %s\n%s\n' "$unwatched_val" "$(tick_emit)"
                 exit_reason='wake-unwatched'; exit 0
             fi
             unclosed_val="$(field unclosed "$tick_line")"
             if [ -z "$unclosed_val" ]; then
                 rm -f "$unclosed_file"
             elif unclosed_new="$(unclosed_wake "$unclosed_val")"; then
-                printf 'WAKE unclosed %s\n%s\n' "$unclosed_new" "$tick_line"
+                printf 'WAKE unclosed %s\n%s\n' "$unclosed_new" "$(tick_emit)"
                 exit_reason='wake-unclosed'; exit 0
             fi
             if owed_new="$(owed_wake)"; then
-                printf 'WAKE owed-undelivered %s\n%s\n' "$owed_new" "$tick_line"
+                printf 'WAKE owed-undelivered %s\n%s\n' "$owed_new" "$(tick_emit)"
                 exit_reason='wake-owed-undelivered'; exit 0
             fi
-            if table_wake="$(table_wake_read)"; then
-                printf '%s\n%s\n' "$table_wake" "$tick_line"
+            if table_wake="$(table_wake_loop)"; then
+                printf '%s\n%s\n' "$table_wake" "$(tick_emit)"
                 exit_reason='wake-table'; exit 0
             fi
             if [ -n "$console_doc" ] && [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && notification_wake; then
-                printf 'WAKE owed-actions %s\n%s\n' "$owed_notifications" "$tick_line"
+                printf 'WAKE owed-actions %s\n%s\n' "$owed_notifications" "$(tick_emit)"
                 exit_reason='wake-owed-actions'; exit 0
             fi
             if rmlease_new="$(rmlease_wake)"; then
-                printf '%s\n%s\n' "$rmlease_new" "$tick_line"
+                printf '%s\n%s\n' "$rmlease_new" "$(tick_emit)"
                 exit_reason='wake-rm-lease-stale'; exit 0
             fi
             if intake_new="$(intake_wake "$(field INTAKE "$tick_line")")"; then
-                printf '%s\n%s\n' "$intake_new" "$tick_line"
+                printf '%s\n%s\n' "$intake_new" "$(tick_emit)"
                 exit_reason='wake-rm-intake'; exit 0
             fi
             doctor_val="$(field doctor "$tick_line")"
@@ -4038,8 +4401,14 @@ while :; do
                 '?') ;;
                 *)
                     if doctor_new="$(doctor_wake "$doctor_val")"; then
-                        printf 'WAKE doctor %s\n%s\n' "$doctor_new" "$tick_line"
-                        exit_reason='wake-doctor'; exit 0
+                        if ! ride_on doctor; then
+                            printf 'WAKE doctor %s\n%s\n' "$doctor_new" "$(tick_emit)"
+                            exit_reason='wake-doctor'; exit 0
+                        fi
+                        if ride_queue doctor "$doctor_new"; then
+                            printf '%s\n' "$(tick_emit)"
+                            exit_reason='wake-doctor'; exit 0
+                        fi
                     fi ;;
             esac
             cadence_val="$(field cadence "$tick_line")"
@@ -4047,7 +4416,7 @@ while :; do
                 ''|'?') ;;
                 *)
                     if cadence_out="$(cadence_wake "$cadence_val")"; then
-                        printf '%s\n%s\n' "$(printf '%s\n' "$cadence_out" | sed '1s/^/WAKE cadence /')" "$tick_line"
+                        printf '%s\n%s\n' "$(printf '%s\n' "$cadence_out" | sed '1s/^/WAKE cadence /')" "$(tick_emit)"
                         exit_reason='wake-cadence'; exit 0
                     fi ;;
             esac
@@ -4056,12 +4425,12 @@ while :; do
                 ''|none|'?') ;;
                 *)
                     if review_out="$(review_wake "$review_val")"; then
-                        printf 'WAKE %s\n%s\n' "$review_out" "$tick_line"
+                        printf 'WAKE %s\n%s\n' "$review_out" "$(tick_emit)"
                         exit_reason='wake-review'; exit 0
                     fi ;;
             esac
             if drift_out="$(drift_wake "$(field drift "$tick_line")")"; then
-                printf 'WAKE %s\n%s\n' "$drift_out" "$tick_line"
+                printf 'WAKE %s\n%s\n' "$drift_out" "$(tick_emit)"
                 exit_reason='wake-drift'; exit 0
             fi
             stale_val="$(field pool-stale "$tick_line")"
@@ -4070,33 +4439,25 @@ while :; do
                 ''|skip|'?') ;;
                 *)
                     if stale_new="$(stale_wake "$stale_val")"; then
-                        printf 'WAKE pool-stale %s\n%s\n' "$stale_new" "$tick_line"
+                        printf 'WAKE pool-stale %s\n%s\n' "$stale_new" "$(tick_emit)"
                         exit_reason='wake-pool-stale'; exit 0
                     fi ;;
             esac
             if [ -n "$(field rm-refused "$tick_line")" ] && refused_out="$(refused_wake)"; then
-                printf '%s\n%s\n' "$refused_out" "$tick_line"
-                exit_reason='wake-rm-refused'; exit 0
+                refused_out="$(refused_ride "$refused_out")"
+                if [ -n "$refused_out" ]; then
+                    printf '%s\n%s\n' "$refused_out" "$(tick_emit)"
+                    exit_reason='wake-rm-refused'; exit 0
+                fi
             fi
             if { [ -n "$(field chief-placed "$tick_line")" ] || [ -n "$(field ask-apart "$tick_line")" ]; } && lists_out="$(lists_wake)"; then
-                printf '%s\n%s\n' "$lists_out" "$tick_line"
+                printf '%s\n%s\n' "$lists_out" "$(tick_emit)"
                 exit_reason='wake-rm-lists'; exit 0
             fi
             if tracker_stale_wake "$(field tracker "$tick_line")"; then
-                printf 'WAKE tracker-stale tracker=%s\n%s\n' "$(field tracker "$tick_line")" "$tick_line"
+                printf 'WAKE tracker-stale tracker=%s\n%s\n' "$(field tracker "$tick_line")" "$(tick_emit)"
                 exit_reason='wake-tracker-stale'; exit 0
             fi
-            if board_stale_wake "$(field board "$tick_line")"; then
-                if [ "$housekeeping_secs" -eq 0 ]; then
-                    printf 'WAKE board-stale board=%s\n%s\n' "$(field board "$tick_line")" "$tick_line"
-                    exit_reason='wake-board-stale'; exit 0
-                fi
-                if housekeeping_add board-stale "board=$(field board "$tick_line")"; then
-                    printf '%s\n' "$tick_line"
-                    exit_reason='wake-board-stale'; exit 0
-                fi
-            fi
-            if budget_wake; then exit_reason='wake-handover-budget'; exit 0; fi
             if sweep_out="$(sweep_wake)"; then
                 printf '%s\n' "$sweep_out"
                 case "$sweep_out" in
@@ -4111,7 +4472,7 @@ while :; do
             elif [ "$key" = "$saved" ]; then
                 pending=""
             elif [ -n "$pending" ] || ! worker_changes_routine "$saved" "$key"; then
-                real_changed="$(drop_board_ok "$(changed_fields "$saved" "$key")" "$key")"
+                real_changed="$(drop_class_ok "$(changed_fields "$saved" "$key")" "$key")"
                 real_changed="$(drop_denials_expiry "$real_changed" "$saved" "$key")"
                 real_changed="$(drop_holds_left "$real_changed" "$saved" "$key")"
                 real_changed="$(drop_owed_fall "$real_changed" "$saved" "$key")"
@@ -4120,13 +4481,14 @@ while :; do
                 if [ -z "$real_changed" ]; then
                     saved="$key"; save_key "$key"; pending=""
                 elif [ "$housekeeping_secs" -gt 0 ] && tick_housekeeping "$real_changed" "$saved" "$key"; then
-                    if housekeeping_add tick "changed=$real_changed usage=${key##*|usage=}" "$tick_line"; then
+                    if ride_on tick; then tick_add=ride_queue; else tick_add=housekeeping_add; fi
+                    if "$tick_add" tick "changed=$real_changed usage=${key##*|usage=}" "$(tick_hk)"; then
                         exit_reason='wake-tick'; exit 0
                     fi
                     saved="$key"; save_key "$key"; pending=""
                 else
                     page_denials "$saved" "$key"
-                    printf 'WAKE tick changed=%s usage=%s\n%s\n' "$real_changed" "${key##*|usage=}" "$tick_line"
+                    printf 'WAKE tick changed=%s usage=%s\n%s\n' "$real_changed" "${key##*|usage=}" "$(tick_emit)"
                     [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] || marker_note "$(moved_labels "$saved" "$key")"
                     case ",$real_changed," in *,vault,*)
                         vault_dir="$(bash "$HERE/vault-status.sh" --path 2>/dev/null)" || vault_dir=""
@@ -4139,21 +4501,22 @@ while :; do
                 pending=1
             fi
             if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && worker_marker_wake; then
-                printf '%s\n' "$tick_line"
+                printf '%s\n' "$(tick_emit)"
                 exit_reason='wake-worker-marker'; exit 0
             fi
             if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && rmm_out="$(ready_mismatch_wake "$(field ready-mismatch "$tick_line")")"; then
-                printf '%s\n%s\n' "$rmm_out" "$tick_line"
+                printf '%s\n%s\n' "$rmm_out" "$(tick_emit)"
                 exit_reason='wake-ready-mismatch'; exit 0
             fi
             if duty_out="$(duty_wake)"; then
-                printf '%s\n%s\n' "$duty_out" "$tick_line"
+                printf '%s\n%s\n' "$duty_out" "$(tick_emit)"
                 exit_reason='wake-chief-duty'; exit 0
             fi
+            ride_drop_cleared
         else
             pending=""
             fail_streak=$((fail_streak + 1))
-            cap_val='?'; tick_line="tick-fail samples=$fail_streak step=$fail_step"
+            cap_val='?'; tick_line="tick-fail samples=$fail_streak step=$fail_step"; tick_out="$tick_line"; tick_rendered=0
             if pool_watch_wake; then exit_reason='wake-pool-unresolved'; exit 0; fi
             if [ "$fail_streak" -ge "$fail_wake" ] && ! fail_woke; then
                 printf '%s\n%s\nfailwoke\n' "$args_hash" "$saved" | atomic_write "$key_file" 2>/dev/null  # swallow-ok: a key file that cannot be written only repeats the wake once
@@ -4170,7 +4533,7 @@ while :; do
             rn_out="$(renudge_step)"; rn_rc=$?
             [ "$rn_rc" != 137 ] || kill -KILL $$
             if [ "$rn_rc" = 0 ]; then
-                printf '%s\n%s\n' "$rn_out" "$tick_line"
+                printf '%s\n%s\n' "$rn_out" "$(tick_emit)"
                 exit_reason='wake-worker-renudge'; exit 0
             fi
         fi
@@ -4179,7 +4542,7 @@ while :; do
         exit_reason='wake-housekeeping'; exit 0
     fi
     if [ -z "$handover_live" ] && [ -n "$renudge_sampled" ] && t3w_out="$(t3_waiting_step)"; then
-        printf '%s\n%s\n' "$t3w_out" "$tick_line"
+        printf '%s\n%s\n' "$t3w_out" "$(tick_emit)"
         exit_reason='wake-t3-waiting'; exit 0
     fi
     heartbeat waiting

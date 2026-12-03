@@ -108,7 +108,7 @@ exec "$HEADED_ARM" "\$@"
 SHIM_EOF
 chmod 755 "$d29/headed-arm-leak.sh"
 rc=0
-HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' HIMMEL_API_TOKEN=abc HIMMEL_MQTT_PASS=p1 HIMMEL_GITHUB_PAT=p2 \
+HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' WORKER_SESSION_EFFORT=medium HIMMEL_API_TOKEN=abc HIMMEL_MQTT_PASS=p1 HIMMEL_GITHUB_PAT=p2 \
   HIMMEL_PAT_RO=p3 HIMMEL_X_AUTH=p4 HIMMEL_SSH_KEY=p5 HIMMEL_DB_URL=p6 HIMMEL_EXAMPLE_BYPASS_OK=1 JIRA_PROJECT_KEY=HIMMEL \
   HEADED_ARM="$d29/headed-arm-leak.sh" \
   run_headless "$d29" "$tmp/repo29" "PROJ-3403-hl" --headless --profile worker-impl >/dev/null 2>&1 || rc=$?
@@ -121,6 +121,8 @@ contains "29c --headless: argv declares --permission-mode auto" "$rec29" "--perm
 contains "29d --headless: autocompact pin kept (worker-impl on Sonnet is 850000)" "$rec29" "--autocompact 850000"
 contains "29e --headless: session name kept" "$rec29" "-n PROJ-3403-hl"
 contains "29f --headless: profile settings still injected" "$rec29" "--settings $set29"
+contains "29f2 --headless: the asked effort rides the argv as --effort medium" "$rec29" "--effort medium"
+check "29f3 --headless: the leg settings file holds the empty effort key" "$(jq -r '(.env | has("CLAUDE_CODE_EFFORT_LEVEL")) and .env.CLAUDE_CODE_EFFORT_LEVEL == ""' "$set29" 2>/dev/null)" "true"
 check "29g --headless: konsole never called" "$([ -e "$d29/konsole-called" ] && echo called || echo none)" "none"
 child29="$(cat "$d29/child-env" 2>/dev/null || true)"
 contains "29g2 --headless: child env capture exists" "$child29" "FORCE_SESSION_PERSISTENCE=1"
@@ -156,7 +158,7 @@ check "29y settings file: profile keys preserved" "$(jq -r 'keys | length > 1' "
 
 d29z="$tmp/c29z"; mk_headless_stubs "$d29z" "PROJ-3403-hlz"; mkdir -p "$tmp/repo29z"
 rc=0
-HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 run_headless "$d29z" "$tmp/repo29z" "PROJ-3403-hlz" --headless --profile worker-impl >/dev/null 2>&1 || rc=$?
+HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION='' run_headless "$d29z" "$tmp/repo29z" "PROJ-3403-hlz" --headless --profile worker-impl >/dev/null 2>&1 || rc=$?
 check "29z bypass-launched headless: exit 0" "$rc" "0"
 check "29z bypass-launched headless: bypass written as 1" "$(jq -r '.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK' "$tmp/c29z/PROJ-3403-hlz.leg-settings.json" 2>/dev/null)" "1"
 
@@ -303,6 +305,7 @@ err29c="$(HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --profile worker-impl
 check "31c a space-carrying worker-process value is carried, not refused" "$rc" "0"
 contains "31c the value rides the line channel" "$err29c" "launcher-env-line: WORKER_SESSION_PROFILE_SETTINGS=$tmp/space dir/"
 
+mkdir -p "$tmp/preset-hd-32a"
 out32a="$(HANDOVER_DIR="$tmp/preset-hd-32a" bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-32a some/doc.md /tmp/nosig 99999999999 "$tmp/leg32a.log" claude-sonnet-5 2>&1)"
 lenv30a="$(printf '%s\n' "$out32a" | grep '^headed-arm-worker: lane=')"
 contains "32a a caller-preset HANDOVER_DIR reaches launcher-env=" "$lenv30a" "HANDOVER_DIR=$tmp/preset-hd-32a"
@@ -346,10 +349,10 @@ check "31f a preset line channel does not break the launch" "$rc" "0"
 if grep -Fxq "HIMMEL_HOLD_DOC=$doc31d" "$tmp/out31f" 2>/dev/null; then check "31f the wrapper's own line is still written" ok ok
 else check "31f the wrapper's own line is still written" "$(cat "$tmp/out31f" 2>/dev/null)" "HIMMEL_HOLD_DOC=$doc31d"; fi
 not_contains "31f the preset BOGUS=1 line is cleared" "$(cat "$tmp/out31f" 2>/dev/null)" "BOGUS=1"
-rc=0
-out31g="$(HEADED_ARM_LAUNCHER_ENV='HANDOVER_DIR=/preset' HANDOVER_DIR="$tmp/space hd" HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-31g some/doc.md /tmp/nosig 99999999999 "$tmp/leg31g.log" claude-sonnet-5 2>&1)" || rc=$?
+rc=0; mkdir -p "$tmp/preset-31g"
+out31g="$(HEADED_ARM_LAUNCHER_ENV="HANDOVER_DIR=$tmp/preset-31g" HANDOVER_DIR="$tmp/space hd" HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-31g some/doc.md "$tmp/nosig" 99999999999 "$tmp/leg31g.log" claude-sonnet-5 2>&1)" || rc=$?
 check "31g token-preset HANDOVER_DIR with a spaced env value launches" "$rc" "0"
-contains "31g the caller token is kept" "$(printf '%s\n' "$out31g" | grep 'launcher-env=')" "HANDOVER_DIR=/preset"
+contains "31g the caller token is kept" "$(printf '%s\n' "$out31g" | grep 'launcher-env=')" "HANDOVER_DIR=$tmp/preset-31g"
 not_contains "31g no line is written for that name" "$out31g" "launcher-env-line: HANDOVER_DIR"
 for _c31h in tab cr lf vt ff sp_tab; do
   case "$_c31h" in tab) _ch=$'\t';; cr) _ch=$'\r';; lf) _ch=$'\n';; vt) _ch=$'\v';; ff) _ch=$'\f';; sp_tab) _ch=$' \t';; esac
@@ -396,16 +399,16 @@ LANES_JSON_EOF
 
 out34a="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34a some/doc.md /tmp/nosig 99999999999 "$tmp/leg34a.log" claude-sonnet-5 2>&1)"
 lenv34a="$(printf '%s\n' "$out34a" | grep '^headed-arm-worker: lane=')"
-contains "34a a model with a tier row exports CLAUDE_CODE_EFFORT_LEVEL=medium" "$lenv34a" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "34a a model with a tier row exports WORKER_SESSION_EFFORT_FLAG=medium" "$lenv34a" "WORKER_SESSION_EFFORT_FLAG=medium"
 
 out34b="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34b some/doc.md /tmp/nosig 99999999999 "$tmp/leg34b.log" gpt-6.1-sol 2>&1)"
 lenv34b="$(printf '%s\n' "$out34b" | grep '^headed-arm-worker: lane=')"
-not_contains "34b a model with no tier row leaves CLAUDE_CODE_EFFORT_LEVEL unset" "$lenv34b" "CLAUDE_CODE_EFFORT_LEVEL"
+not_contains "34b a model with no tier row leaves the effort flag unset" "$lenv34b" "WORKER_SESSION_EFFORT_FLAG"
 
 out34c="$(env -u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME WORKER_SESSION_REPO="$guarded_repo" HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL=xhigh bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34c some/doc.md /tmp/nosig 99999999999 "$tmp/leg34c.log" claude-sonnet-5 2>&1)"
 lenv34c="$(printf '%s\n' "$out34c" | grep '^headed-arm-worker: lane=')"
-contains "34c an ambient CLAUDE_CODE_EFFORT_LEVEL=xhigh survives the registry lookup" "$lenv34c" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
-not_contains "34c the registry's medium never overwrites the ambient value" "$lenv34c" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "34c an inherited CLAUDE_CODE_EFFORT_LEVEL=xhigh is ignored; the registry's medium propagates" "$lenv34c" "WORKER_SESSION_EFFORT_FLAG=medium"
+not_contains "34c the inherited xhigh is not what propagates" "$lenv34c" "WORKER_SESSION_EFFORT_FLAG=xhigh"
 
 out34d="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-worker-34d some/doc.md /tmp/nosig 99999999999 "$tmp/leg34d.log" 2>&1)"
 lenv34d="$(printf '%s\n' "$out34d" | grep '^headed-arm-worker: lane=')"
@@ -420,26 +423,26 @@ rc34e=0
 out34e="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" WORKER_SESSION_EFFORT=high CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34e "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34e.log" claude-opus-5-5 2>&1)" || rc34e=$?
 lenv34e="$(printf '%s\n' "$out34e" | grep '^headed-arm-worker: lane=')"
 check "34e dry run exits 0" "$rc34e" "0"
-contains "34e native WORKER_SESSION_EFFORT=high beats the registry's medium" "$lenv34e" "CLAUDE_CODE_EFFORT_LEVEL=high"
-not_contains "34e the registry's medium is not what propagates" "$lenv34e" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "34e native WORKER_SESSION_EFFORT=high beats the registry's medium" "$lenv34e" "WORKER_SESSION_EFFORT_FLAG=high"
+not_contains "34e the registry's medium is not what propagates" "$lenv34e" "WORKER_SESSION_EFFORT_FLAG=medium"
 
 rc34f=0
 out34f="$(env -u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME WORKER_SESSION_REPO="$guarded_repo" HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" WORKER_SESSION_EFFORT=high CLAUDE_CODE_EFFORT_LEVEL=xhigh bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34f "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34f.log" claude-opus-5-5 2>&1)" || rc34f=$?
 lenv34f="$(printf '%s\n' "$out34f" | grep '^headed-arm-worker: lane=')"
 check "34f dry run exits 0" "$rc34f" "0"
-contains "34f an explicit CLAUDE_CODE_EFFORT_LEVEL=xhigh beats WORKER_SESSION_EFFORT=high" "$lenv34f" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
-not_contains "34f WORKER_SESSION_EFFORT does not displace the explicit value" "$lenv34f" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "34f an inherited CLAUDE_CODE_EFFORT_LEVEL=xhigh with WORKER_SESSION_EFFORT=high launches high" "$lenv34f" "WORKER_SESSION_EFFORT_FLAG=high"
+not_contains "34f the inherited xhigh does not displace WORKER_SESSION_EFFORT" "$lenv34f" "WORKER_SESSION_EFFORT_FLAG=xhigh"
 
 rc34g=0
 out34g="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" WORKER_SESSION_EFFORT=bogus CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34g "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34g.log" claude-opus-5-5 2>&1)" || rc34g=$?
 lenv34g="$(printf '%s\n' "$out34g" | grep '^headed-arm-worker: lane=')"
 check "34g dry run exits 0" "$rc34g" "0"
-contains "34g an unrecognised WORKER_SESSION_EFFORT falls through to the registry" "$lenv34g" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "34g an unrecognised WORKER_SESSION_EFFORT falls through to the registry" "$lenv34g" "WORKER_SESSION_EFFORT_FLAG=medium"
 
-lanes_fixture_opus_high="$tmp/lanes-fixture-opus-high.json"
-printf '%s\n' '{"lanes":[{"id":"opus","class":"claude-tier","effort":"high"}]}' > "$lanes_fixture_opus_high"
+lanes_fixture_default_high="$tmp/lanes-fixture-default-high.json"
+printf '%s\n' '{"lanes":[{"id":"sonnet","class":"claude-tier","effort":"high"}]}' > "$lanes_fixture_default_high"
 rc34g1=0
-out34g1="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_opus_high" CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34g1 "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34g1.log" 2>&1)" || rc34g1=$?
+out34g1="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_default_high" CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34g1 "$doc_tier_opus" "$tmp/nosig" 99999999999 "$tmp/leg34g1.log" 2>&1)" || rc34g1=$?
 check "34g1 dry run exits 0" "$rc34g1" "0"
 contains "34g1 an omitted model takes the default model's registry effort" "$out34g1" "headed-arm-worker: effort=high source=lanes.json"
 
@@ -450,7 +453,7 @@ contains "34g2 the effort line reports the launcher token's value and source" "$
 not_contains "34g2 the effort line does not claim WORKER_SESSION_EFFORT won" "$out34g2" "source=WORKER_SESSION_EFFORT"
 
 contains "34h the launch states the effective effort and its source" "$out34e" "headed-arm-worker: effort=high source=WORKER_SESSION_EFFORT"
-contains "34h an explicit value is reported as its own source" "$out34f" "headed-arm-worker: effort=xhigh source=CLAUDE_CODE_EFFORT_LEVEL"
+contains "34h an inherited value does not displace WORKER_SESSION_EFFORT as the source" "$out34f" "headed-arm-worker: effort=high source=WORKER_SESSION_EFFORT"
 contains "34h a registry value is reported as the lane default" "$out34a" "headed-arm-worker: effort=medium source=lanes.json"
 check "34h the effort line is the first line of the launch output" "$(printf '%s\n' "$out34e" | grep -v 'chief check skipped' | head -1)" "headed-arm-worker: effort=high source=WORKER_SESSION_EFFORT"
 
@@ -460,7 +463,9 @@ WORKER_SESSION_EFFORT=high run_worker "$d34i" "$tmp/repo34i" "PROJ-9999-worker-3
 wait_record "$d34i" || true
 env34i="$(cat "$d34i/env-record" 2>/dev/null || true)"
 check "34i full native launch, WORKER_SESSION_EFFORT=high: exit 0" "$rc" "0"
-contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed process env carries high" "$env34i" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed argv carries --effort high" "$(cat "$d34i/record" 2>/dev/null || true)" "--effort high"
+contains "34i full native launch, WORKER_SESSION_EFFORT=high: the env capture exists" "$env34i" "HIMMEL_CONSOLE_LEG=1"
+not_contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed process env no longer carries the effort token" "$env34i" "CLAUDE_CODE_EFFORT_LEVEL="
 contains "launch identity: native prompt carries resolved effort and model" \
   "$(cat "$d34i/PROJ-9999-worker-34i.worker-preface.md" 2>/dev/null || true)" \
   "Worker launch: effort=high model=claude-sonnet-5"
@@ -486,7 +491,7 @@ mutate_launcher() {
 
 mut6507="$tmp/revert-6507"; mk_launcher_tree "$mut6507"
 # shellcheck disable=SC2016  # the sed patterns hold a literal $.
-mutate_launcher "$mut6507" -e 's|^\( *\)EFFORT_SOURCE="WORKER_SESSION_EFFORT"$|\1:|' -e 's|^\( *\)worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "\$WORKER_SESSION_EFFORT"$|\1:|'
+mutate_launcher "$mut6507" -e 's|^\( *\)EFFORT_SOURCE="WORKER_SESSION_EFFORT"$|\1:|' -e 's|^\( *\)NATIVE_EFFORT_FLAG="\$WORKER_SESSION_EFFORT"$|\1:|'
 mut6507_script="$mut6507/scripts/handover/chief-kit/headed-arm-worker.sh"
 check "34k control: the reverted launcher differs from the real one in exactly the two resolver lines" "$(diff "$SCRIPT" "$mut6507_script" | grep -c '^>')" "2"
 rc34k=0
@@ -495,7 +500,55 @@ check "34k a WORKER_SESSION_EFFORT=high launch that would resolve to medium is r
 contains "34k the refusal names the asked effort" "$out34k" "asked effort=high"
 contains "34k the refusal names the effective effort" "$out34k" "would run effort=medium"
 
-contains "34l an explicit CLAUDE_CODE_EFFORT_LEVEL over WORKER_SESSION_EFFORT still launches (34f)" "$out34f" "headed-arm-worker: effort=xhigh source=CLAUDE_CODE_EFFORT_LEVEL"
+dry_inherited() { env -u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME WORKER_SESSION_REPO="$guarded_repo" "$@" 2>&1; }
+rc=0; out34q="$(dry_inherited HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" CLAUDE_CODE_EFFORT_LEVEL=high bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34q1 "$doc_tier_opus" "$tmp/nosig" 99999999999 "$tmp/leg34q1.log" claude-opus-5-5)" || rc=$?
+check "34q R1 inherited high, lane opus medium: dry run exits 0" "$rc" "0"
+contains "34q R1 inherited high, lane opus medium: the flag is the lane's medium" "$(printf '%s\n' "$out34q" | grep '^headed-arm-worker: lane=')" "WORKER_SESSION_EFFORT_FLAG=medium"
+contains "34q R1 inherited high, lane opus medium: the source is the lane row" "$out34q" "headed-arm-worker: effort=medium source=lanes.json"
+contains "34q R1 inherited high: the dropped value is reported" "$out34q" "headed-arm-worker: ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value high); effort=medium source=lanes.json"
+rc=0; out34q="$(dry_inherited HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" CLAUDE_CODE_EFFORT_LEVEL=medium WORKER_SESSION_EFFORT=high bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34q2 "$doc_tier_opus" "$tmp/nosig" 99999999999 "$tmp/leg34q2.log" claude-opus-5-5)" || rc=$?
+check "34q R1b inherited medium, WORKER_SESSION_EFFORT=high: dry run exits 0" "$rc" "0"
+contains "34q R1b inherited medium, WORKER_SESSION_EFFORT=high: the flag is high" "$(printf '%s\n' "$out34q" | grep '^headed-arm-worker: lane=')" "WORKER_SESSION_EFFORT_FLAG=high"
+contains "34q R1b ... and the effort line names WORKER_SESSION_EFFORT" "$out34q" "headed-arm-worker: effort=high source=WORKER_SESSION_EFFORT"
+for role34q in judge consult rm; do
+  case "$role34q" in
+    judge) flags34q=(--judge); doc34q="$doc_tier_judge"; repo34q="$guarded_repo"; script34q="$SCRIPT"; pre34q=(-u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME); env34q=(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture"); over34q="HIMMEL_CONSOLE_JUDGE_EFFORT=high"; want34q=high; src34q=judge ;;
+    consult) flags34q=(--consult --profile design-motion --chief PROJ-4014-chief); doc34q="$some_doc"; repo34q="$tmp/repo41c"; script34q="$LAUNCH_TREE/scripts/handover/chief-kit/headed-arm-worker.sh"; pre34q=(-u HIMMEL_POLICY_FOLLOWS_HOME); env34q=(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CONSULT_BWRAP_BIN=true CONSULT_SOCAT_BIN=true CONSULT_SETTINGS_HOME="$tmp/home34q" CONSULT_MANAGED_SETTINGS="$tmp/home34q/managed-none.json" CLAUDE_CONFIG_DIR="$tmp/home34q/config"); over34q="HIMMEL_CONSOLE_JUDGE_EFFORT=high"; want34q=high; src34q=consult ;;
+    rm) flags34q=(--profile release-manager --rm-release v1.1.3); doc34q="$doc_tier_rm"; repo34q="$guarded_repo"; script34q="$SCRIPT"; pre34q=(-u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME); env34q=(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture"); over34q="HIMMEL_RM_EFFORT=max"; want34q=max; src34q=release-manager ;;
+  esac
+  mkdir -p "$tmp/repo41c" "$tmp/home34q"
+  rc=0
+  out34q="$(env "${pre34q[@]}" -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT -u HIMMEL_RM_EFFORT WORKER_SESSION_REPO="$repo34q" "${env34q[@]}" CLAUDE_CODE_EFFORT_LEVEL=low bash "$script34q" --dry-run "${flags34q[@]}" PROJ-9999-leg "$doc34q" "$tmp/nosig" 99999999999 "$tmp/leg34q-$role34q.log" 2>&1)" || rc=$?
+  check "34q R1c --$role34q, inherited low: dry run exits 0" "$rc" "0"
+  contains "34q R1c --$role34q, inherited low: the role default medium wins" "$(printf '%s\n' "$out34q" | grep '^headed-arm-worker: lane=')" "WORKER_SESSION_EFFORT_FLAG=medium"
+  contains "34q R1c --$role34q, inherited low: the source is the role" "$out34q" "headed-arm-worker: effort=medium source=$src34q"
+  not_contains "34q R1c --$role34q, inherited low: a role launch reports no dropped value" "$out34q" "ignored an inherited effort"
+  rc=0
+  out34q="$(env "${pre34q[@]}" -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT -u HIMMEL_RM_EFFORT WORKER_SESSION_REPO="$repo34q" "${env34q[@]}" CLAUDE_CODE_EFFORT_LEVEL=low "$over34q" bash "$script34q" --dry-run "${flags34q[@]}" PROJ-9999-leg "$doc34q" "$tmp/nosig" 99999999999 "$tmp/leg34q-$role34q.log" 2>&1)" || rc=$?
+  check "34q R1c --$role34q, inherited low, $over34q: dry run exits 0" "$rc" "0"
+  contains "34q R1c --$role34q, $over34q: the role override wins over the lane row" "$out34q" "headed-arm-worker: effort=$want34q source=$src34q"
+  rc=0
+  out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT -u HIMMEL_RM_EFFORT WORKER_SESSION_REPO="$repo34q" "${env34q[@]}" CLAUDE_CODE_EFFORT_LEVEL='' WORKER_SESSION_EFFORT=high bash "$script34q" --dry-run "${flags34q[@]}" PROJ-9999-leg "$doc34q" "$tmp/nosig" 99999999999 "$tmp/leg34q-$role34q.log" 2>&1)" || rc=$?
+  check "34q R1e --$role34q, WORKER_SESSION_EFFORT=high: not refused (exit 0)" "$rc" "0"
+  contains "34q R1e --$role34q, WORKER_SESSION_EFFORT=high: runs at the role effort" "$out34q" "headed-arm-worker: effort=medium"
+done
+rc=0; out34q="$(dry_inherited HEADED_ARM_LAUNCHER_ENV=CLAUDE_CODE_EFFORT_LEVEL=high HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" CLAUDE_CODE_EFFORT_LEVEL=low bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34q4 "$doc_tier_opus" "$tmp/nosig" 99999999999 "$tmp/leg34q4.log" claude-opus-5-5)" || rc=$?
+rc34q4="$rc"; out34q4="$out34q"
+check "34q R1d launcher token high, inherited low: dry run exits 0" "$rc34q4" "0"
+contains "34q R1d launcher token high, inherited low: the token wins" "$out34q4" "headed-arm-worker: effort=high source=HEADED_ARM_LAUNCHER_ENV"
+mutrole="$tmp/mutate-role"; mk_launcher_tree "$mutrole"
+# shellcheck disable=SC2016  # the sed pattern holds a literal $.
+mutate_launcher "$mutrole" -e 's/ && \[ "\$EFFORT_SOURCE" != "consult" \] && \[ "\$EFFORT_SOURCE" != "judge" \] && \[ "\$EFFORT_SOURCE" != "release-manager" \]//'
+mutrole_script="$mutrole/scripts/handover/chief-kit/headed-arm-worker.sh"
+check "34q R1e control: the mutant drops the role exemption in exactly one line" "$(diff "$SCRIPT" "$mutrole_script" | grep -c '^>')" "1"
+rc=0; out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' WORKER_SESSION_EFFORT=high bash "$mutrole_script" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/leg34q-mut.log" 2>&1)" || rc=$?
+check "34q R1e control: without the role exemption a --judge launch with WORKER_SESSION_EFFORT=high is refused (exit 2)" "$rc" "2"
+contains "34q R1e control: the refusal is the asked-versus-effective one" "$out34q" "refusing launch: asked effort=high (WORKER_SESSION_EFFORT) but the worker would run effort=medium (source=judge)"
+rc=0; out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HEADED_ARM_LAUNCHER_ENV=CLAUDE_CODE_EFFORT_LEVEL= HIMMEL_CONSOLE_JUDGE_EFFORT=banana CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/leg34q-badrole.log" 2>&1)" || rc=$?
+check "34q an invalid role override with an empty launcher token: dry run exits 0" "$rc" "0"
+contains "34q an invalid role override keeps the caller-preset empty token for the worker" "$(printf '%s\n' "$out34q" | grep '^headed-arm-worker: lane=')" "CLAUDE_CODE_EFFORT_LEVEL= "
+
+contains "34l a launcher token over an inherited value and the lane row still launches (R1d)" "$out34q4" "headed-arm-worker: effort=high source=HEADED_ARM_LAUNCHER_ENV"
 check "34l a preset launcher token over WORKER_SESSION_EFFORT still launches (34g2)" "$rc34g2" "0"
 
 mutmodel="$tmp/mutate-model"; mk_launcher_tree "$mutmodel"
@@ -549,7 +602,7 @@ e2e_seen() {
   done
   echo "<no launch: $(tr '\n' ' ' < "$1/worker-out" 2>/dev/null | cut -c1-400)>"
 }
-e2e_effort() { e2e_seen "$1" claude-env "${2:-300}" | sed -n -e 's/^CLAUDE_CODE_EFFORT_LEVEL=//p' -e '/^<no launch/p'; }
+e2e_effort() { e2e_seen "$1" claude-argv "${2:-300}" | sed -n -e 's/.* --effort \([^ ]*\).*/\1/p' -e '/^<no launch/p'; }
 
 d34n="$tmp/c34n-worker"; mk_exec_stubs "$d34n" "PROJ-9999-worker-34n-worker"
 rc34n=0
@@ -565,8 +618,17 @@ rm "$tree34n/scripts/lib/chokepoint-seam-guard.sh"; cp "$HERE/../../lib/chokepoi
 d34n="$tmp/c34n-explicit"; mk_exec_stubs "$d34n" "PROJ-9999-worker-34n-explicit"
 rc34n=0
 CLAUDE_CODE_EFFORT_LEVEL=xhigh WORKER_SESSION_EFFORT=high HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" e2e_worker "$tree34n/scripts/handover/chief-kit/headed-arm-worker.sh" "$d34n" "PROJ-9999-worker-34n-explicit" >/dev/null 2>&1 || rc34n=$?
-check "34n explicit CLAUDE_CODE_EFFORT_LEVEL=xhigh: the launcher exits 0" "$rc34n" "0"
-check "34n explicit CLAUDE_CODE_EFFORT_LEVEL=xhigh: the claude process gets xhigh" "$(e2e_effort "$d34n")" "xhigh"
+check "34n inherited CLAUDE_CODE_EFFORT_LEVEL=xhigh, WORKER_SESSION_EFFORT=high: the launcher exits 0" "$rc34n" "0"
+check "34n inherited CLAUDE_CODE_EFFORT_LEVEL=xhigh, WORKER_SESSION_EFFORT=high: the claude process gets high" "$(e2e_effort "$d34n")" "high"
+check "34n inherited CLAUDE_CODE_EFFORT_LEVEL=xhigh, WORKER_SESSION_EFFORT=high: the claude process has no effort variable" "$(e2e_seen "$d34n" claude-env)" "CLAUDE_CODE_EFFORT_LEVEL=<unset>"
+
+nolanes34n="$tmp/nolanes34n.json"; printf '{"lanes":[]}\n' > "$nolanes34n"
+d34n="$tmp/c34n-unknown"; mk_exec_stubs "$d34n" "PROJ-9999-worker-34n-unknown"
+rc34n=0
+CLAUDE_CODE_EFFORT_LEVEL=banana HEADED_ARM_WORKER_LANES_JSON="$nolanes34n" e2e_worker "$tree34n/scripts/handover/chief-kit/headed-arm-worker.sh" "$d34n" "PROJ-9999-worker-34n-unknown" >/dev/null 2>&1 || rc34n=$?
+check "34n unknown explicit effort, no fallback: the launcher exits 0" "$rc34n" "0"
+check "34n unknown explicit effort, no fallback: the claude process has no effort variable" "$(e2e_seen "$d34n" claude-env)" "CLAUDE_CODE_EFFORT_LEVEL=<unset>"
+check "34n unknown explicit effort, no fallback: claude gets no --effort flag" "$(e2e_effort "$d34n")" ""
 
 d34n="$tmp/c34n-token"; mk_exec_stubs "$d34n" "PROJ-9999-worker-34n-token"
 rc34n=0
@@ -591,6 +653,21 @@ rc34o=0
 WORKER_SESSION_EFFORT=high HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" e2e_worker "$mut6507_script" "$d34o" "PROJ-9999-worker-34o" >/dev/null 2>&1 || rc34o=$?
 check "34o RED control: with the 6507 fix reverted the 34n WORKER_SESSION_EFFORT=high assertion no longer holds" "$([ "$(e2e_effort "$d34o" 40)" = high ] && echo holds || echo broken)" "broken"
 check "34o RED control: the reverted launcher refuses instead of running at medium (exit 2)" "$rc34o" "2"
+
+d34q="$tmp/c34q-r1"; mk_exec_stubs "$d34q" "PROJ-9999-worker-34q-r1"
+rc=0
+some_doc="$doc_tier_opus" CLAUDE_CODE_EFFORT_LEVEL=high HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" e2e_worker "$tree34n/scripts/handover/chief-kit/headed-arm-worker.sh" "$d34q" "PROJ-9999-worker-34q-r1" claude-opus-5-5 >/dev/null 2>&1 || rc=$?
+check "34q R1 end to end, inherited high: the launcher exits 0" "$rc" "0"
+check "34q R1 end to end, inherited high: the claude process gets the lane's medium" "$(e2e_effort "$d34q")" "medium"
+check "34q R1 end to end, inherited high: the claude process has no effort variable" "$(e2e_seen "$d34q" claude-env)" "CLAUDE_CODE_EFFORT_LEVEL=<unset>"
+contains "34q R1 end to end: the launch output reports the dropped value" "$(cat "$d34q/worker-out" 2>/dev/null || true)" "ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value high); effort=medium source=lanes.json"
+d34q="$tmp/c34q-r1f"; mk_exec_stubs "$d34q" "PROJ-9999-worker-34q-r1f"
+rc=0
+CLAUDE_CODE_EFFORT_LEVEL=high HEADED_ARM_WORKER_LANES_JSON="$nolanes34n" e2e_worker "$tree34n/scripts/handover/chief-kit/headed-arm-worker.sh" "$d34q" "PROJ-9999-worker-34q-r1f" >/dev/null 2>&1 || rc=$?
+check "34q R1f end to end, inherited high, no lane row: the launcher exits 0" "$rc" "0"
+check "34q R1f end to end, inherited high, no lane row: claude gets no --effort flag" "$(e2e_effort "$d34q")" ""
+check "34q R1f end to end, inherited high, no lane row: the claude process has no effort variable" "$(e2e_seen "$d34q" claude-env)" "CLAUDE_CODE_EFFORT_LEVEL=<unset>"
+contains "34q R1f end to end: the launch output says the worker runs at its settings" "$(cat "$d34q/worker-out" 2>/dev/null || true)" "ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value high); effort=settings source=none"
 
 mk_lt_stubs() {
   mk_exec_stubs "$1" "$2"

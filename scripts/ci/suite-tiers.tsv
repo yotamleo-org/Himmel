@@ -99,7 +99,7 @@ marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	local	beh
 packaging/aur/test-pkgbuild.sh	local	new since the audit, behaviour suite
 scripts/agents-md/test-generate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/agents-md/test-pointers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/api-lane/test-claude-api.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/api-lane/test-claude-api.sh	pr	trust-path
 scripts/ci/test-apt-install.sh	pr	trust-path
 scripts/ci/test-cancel-superseded-runs.sh	pr	trust-path
 scripts/ci/test-check-actions-pinned.sh	pr	static-gate
@@ -517,7 +517,7 @@ scripts/handover/test-auto-commit.sh	local	behaviour suite, 0 catches in the 400
 scripts/handover/test-breadcrumb.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bug.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bugs-dashboard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-bus-idle-waker.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/test-bus-idle-waker.sh	pr	trust-path
 scripts/handover/test-cache-health-line.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-cap-reset-time.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-compound-distill.sh	local	behaviour suite, new
@@ -1144,7 +1144,6 @@ scripts/test-himmel-update-plugin-update.sh	local	behaviour suite, 0 catches in 
 scripts/test-himmel-update-toolchain.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-himmel-update-tools.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-himmel-update-versions.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/test-himmel-update.sh	local	new since the audit, behaviour suite
 scripts/test-install-symmetry-vm.sh	local	new since the audit, behaviour suite
 scripts/test-keyring-isolation.sh	pr	guard
 scripts/test-lane-mirror-seed.sh	local	behaviour suite, 0 catches in the 400-PR audit window

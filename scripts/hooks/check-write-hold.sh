@@ -38,6 +38,7 @@ case "$DOC" in /*) ;; *) exit 0 ;; esac
 LC_ALL=C
 [[ "$KEY" =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] || exit 0
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-write-hold.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 payload=$(jq -r '(.tool_input.file_path // .tool_input.notebook_path // "") as $p
     | if ($p | type) != "string" or ($p | test("\n")) then "" else $p end, (.cwd // "")' 2>/dev/null) || exit 0
