@@ -1,0 +1,7 @@
+{
+  "primary_evidence": ["stage1-run6 raw accept logs", "exact historical base and reference fix commit", "mine-tasks.py run_hidden and run.sh", "test-mine-tasks.sh"],
+  "methods": ["Replay identical hidden tests on the untouched base and reference fix", "Capture bounded stdout and stderr and actual exit status", "Compare system TMPDIR with the disk temp root, keeping other inputs fixed"],
+  "proof": ["Historical base fails the hidden acceptance test (RED)", "The real reference fix passes the same test (GREEN)", "An invalid reference is rejected before any paid model call"],
+  "prompt": "Diagnose why all 11 completed tasks failed using the original accept logs and exact historical base and reference fix. Re-run the same hidden tests on both, recording bounded stdout and stderr and exit status. Test whether TMPDIR accounts for failure before changing it. Preserve test output, use the disk temp root if supported by evidence, and require RED on base and GREEN on the reference fix before a paid run can start. Prove the runner refuses invalid reference acceptance without an API call.",
+  "excluded": ["No new model comparison or model selection", "No paid rerun until the reference validation passes"]
+}

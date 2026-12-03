@@ -20,7 +20,7 @@ const ID = 'pstack@himmel';
 const PIN = '0b46ec399d55f2829e88822998f53b84944837d3';
 const SKILLS = ['correct', 'blast-radius', 'create-verification-skill', 'maintain-verification-skill',
   'benchmark-checklist', 'principle-explain-the-number', 'in-your-own-words',
-  'statechart', 'create-formal-verification-skill', 'maintain-formal-verification-skill'];
+  'statechart', 'create-formal-verification-skill', 'maintain-formal-verification-skill', 'sharpen'];
 
 test('pstack@himmel is in the catalog, so every profile that does not enable it denies it', () => {
   assert.ok(REG.catalog.includes(ID), `${ID} missing from catalog`);
@@ -54,7 +54,7 @@ test('marketplace entry is a local plugin whose files name the pinned upstream c
   assert.ok(!JSON.stringify(e).includes('pstack-claude'), 'never sourced from the michael-denyer fork');
 });
 
-test('the plugin carries exactly the ten chosen skills, each opt-in and headed with source, sha and deviations', () => {
+test('the plugin carries exactly the chosen skills, each opt-in and headed with source, sha and deviations', () => {
   const have = readdirSync(join(PLUGIN, 'skills')).sort();
   assert.deepEqual(have, [...SKILLS].sort());
   for (const s of SKILLS) {
@@ -197,6 +197,6 @@ if (['statechart.ts', 'worker.ts', 'java.ts'].includes(basename(process.argv[1] 
   }
 });
 
-test('plugin.json keeps the release-managed version 0.1.10', () => {
-  assert.equal(JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version, '0.1.10');
+test('plugin.json keeps the release-managed version 0.1.11', () => {
+  assert.equal(JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version, '0.1.11');
 });

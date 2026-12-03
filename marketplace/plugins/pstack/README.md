@@ -1,6 +1,6 @@
 # pstack@himmel
 
-Ten opt-in skills vendored from [`cursor/plugins`](https://github.com/cursor/plugins)
+Eleven opt-in skills vendored from [`cursor/plugins`](https://github.com/cursor/plugins)
 `pstack/` at `0b46ec399d55f2829e88822998f53b84944837d3` (0.15.46, MIT,
 (c) 2026 Lauren Tan). Inventory and deviations: [`VENDORED.md`](VENDORED.md).
 The formal skills are vendored after a VM pilot found `/statechart` catches a
@@ -9,6 +9,7 @@ planted lock bug at about the cost of our hand-written state search.
 | Skill | Use |
 |---|---|
 | `/correct` | find the mistakes agents repeat in a repo and make each impossible |
+| `/sharpen` | deepen an underspecified task without enlarging it; rewrite the prompt |
 | `/blast-radius` | find what a change could break outside the diff, proven by running code |
 | `/create-verification-skill` | generate a project-local skill that drives the app like a user |
 | `/maintain-verification-skill` | periodic pass keeping that skill and its feature map honest |

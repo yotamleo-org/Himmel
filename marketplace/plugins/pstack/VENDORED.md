@@ -8,7 +8,7 @@ for pstack only by operator decision 1083). Source: `cursor/plugins`, path
 fork or as the whole `cursor-plugins` pstack plugin.
 
 Every `SKILL.md` adds one HTML-comment line below its frontmatter naming source,
-sha and deviations. All ten retain upstream's `disable-model-invocation: true`.
+sha and deviations. All eleven retain upstream's `disable-model-invocation: true`.
 The new statechart tree is included in full, including scripts, references,
 upstream tests and fixtures. Java/TLC are optional prerequisites: once the
 runtime revision is validated, routine trusted checks may run on the station host
@@ -26,6 +26,7 @@ Paths below are relative to this directory; upstream paths are relative to
 | path | upstream path | deviation beyond the header |
 |---|---|---|
 | `skills/correct/SKILL.md` | `pstack/skills/correct/SKILL.md` | none |
+| `skills/sharpen/SKILL.md` | `pstack/skills/sharpen/SKILL.md` | added paragraph preserving approved scope, proposing rather than running experiments during refinement, keeping product choices with the operator and stopping once the draft has methods and proof |
 | `skills/blast-radius/SKILL.md` | `pstack/skills/blast-radius/SKILL.md` | references to unshipped how, why, arena and unslop replaced by standalone sentences; the arena alternative names himmel-ops:fanout (HIMMEL-5815) |
 | `skills/create-verification-skill/SKILL.md` | `pstack/skills/create-verification-skill/SKILL.md` | `.cursor/skills/` paths are `.claude/skills/` |
 | `skills/create-verification-skill/references/**` | `pstack/skills/create-verification-skill/references/**` | `feature-map-example/search.md` Proof bullet reruns the title-match query before capturing (HIMMEL-5815); every other reference file verbatim |
@@ -47,15 +48,15 @@ Paths below are relative to this directory; upstream paths are relative to
 | `docs/harness/claude-code.md` | `pstack/docs/harness/claude-code.md` | one himmel paragraph above `## Tools`: the `ROUTE:` line and the model and effort rules of a himmel session (HIMMEL-11703); otherwise verbatim (reference only; no setup-pstack, HOME write, model-rule installation or authority override) |
 | `LICENSE` | `pstack/LICENSE` | none (verbatim) |
 
-`vendor-hashes.json` is the complete per-file inventory: **424 upstream-derived
+`vendor-hashes.json` is the complete per-file inventory: **425 upstream-derived
 files**, each with its upstream and vendored SHA-256 and executable bits, plus
 **one himmel-generated lockfile** with its local hash, `origin: himmel-generated`
-and null upstream fields (425 entries total). Byte comparison at the pin found
-**375 verbatim files** and **49 byte differences**: the ten provenance-bearing
+and null upstream fields (426 entries total). Byte comparison at the pin found
+**375 verbatim files** and **50 byte differences**: the eleven provenance-bearing
 skill files (including the disposable-copy mutation clarification), the six
 additional deviating reference/runtime/test files, and 33 final newlines.
 There is one additional mode-only difference (`statechart.ts`). Existing body
-adaptations are included in those ten skill-file differences.
+adaptations are included in those eleven skill-file differences.
 
 The newline-only corpus cases (each path ends in `/graph.dot`) are:
 `Counter`, `CounterAction`, `CounterDeadlock`, `CounterFan`, `CounterGuard`,
@@ -69,7 +70,8 @@ seven were compared before re-copying: only `principle-explain-the-number` has
 new upstream content; its change is not mislabeled as a local deviation.
 
 The manifest, README, plugin manifest, drift/prerequisite test and this document
-are himmel-owned. The plugin version is 0.1.9: the re-pin to 0b46ec39 (0.15.46) raised it to 0.1.8 and the full-scan re-sync step to 0.1.9, as the plugin-version gate requires for any plugin change. The plugin remains a local subset, with no upstream hooks,
+are himmel-owned. The plugin version is 0.1.11; the version increases with each
+plugin change. The plugin remains a local subset, with no upstream hooks,
 agents, autonomous skills, runtime npm packages or whole-plugin install. The
 upstream harness map is informational: himmel's chief, lane, model and tool
 contracts always win.
