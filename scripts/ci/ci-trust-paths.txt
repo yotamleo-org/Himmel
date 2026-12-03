@@ -31,8 +31,8 @@
 
 # The suite selector and its libraries.
 ^scripts/cr/impacted-
-^scripts/lib/(afk-run|afk-sudo-request|himmel-secrets|resolve-secrets\.d\.mts|test-run-guard|fixtures/keyring-stub\.sh)$
-^scripts/lib/(afk-sudo|shims)/
+^scripts/lib/(afk-run|afk-sudo-request|himmel-secrets|resolve-secrets\.d\.mts|test-run-guard)$
+^scripts/lib/(afk-sudo|fixtures|shims)/
 ^scripts/lib/([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|cjs|py|json|tsv|txt)$
 ^scripts/hooks/lib/
 ^scripts/harnesses/(harness\.schema\.json$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(json|jq|sh|mjs)$)
