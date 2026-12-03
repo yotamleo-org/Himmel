@@ -118,16 +118,14 @@ trust_re=$(grep -vE '^[[:space:]]*(#|$)' "$tools/scripts/ci/ci-trust-paths.txt" 
 grep -z -E -f <(printf '%s\n' "$trust_re") "$tools/changed.z" > "$tools/hits.z"; grc=$?
 hits=$(tr '\0' '\n' < "$tools/hits.z")
 case $grc in
-  0) case "${SUITE_TIER_MODE:-}" in
-       pr|impacted) ;;
-       *) verdict_full "trust-path: ${hits%%$'\n'*}" "$base_sha" "$selector_blob" ;;
-     esac ;;
+  0) [ "${SUITE_TIER_MODE:-}" = pr ] \
+       || verdict_full "trust-path: ${hits%%$'\n'*}" "$base_sha" "$selector_blob" ;;
   1) ;;
   *) verdict_full "trust-match-failed" "$base_sha" "$selector_blob" ;;
 esac
 
-# Under SUITE_TIER_MODE=pr|impacted only a change to what decides or applies
-# the selection forces `full`. Matched against every changed path.
+# Only pr mode's tier floor runs every trust-owned suite; impacted has none, so a
+# trust path is full above. A selector change is full in both. Every changed path.
 case "${SUITE_TIER_MODE:-}" in
   pr|impacted)
     selector_re='^\.github/workflows/ci\.yml$

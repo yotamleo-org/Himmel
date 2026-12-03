@@ -502,7 +502,7 @@ tsel() { # <tier-mode|-> <branch>
   fi
 }
 
-for m in - fast all; do
+for m in - fast all impacted; do
   out=$(tsel "$m" hook); rc=$?
   if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full' \
      && grepq "$out" -x "reason trust-path: $HOOK"; then
@@ -515,12 +515,6 @@ if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode impacted' \
    && grepq "$out" -x "suite $HOOK_T" && grepq "$out" -x "changed $HOOK"; then
   pass "IS24: a hooks-only PR under SUITE_TIER_MODE=pr is impacted and selects its suite"
 else fail "IS24: rc=$rc out: $out"; fi
-
-out=$(tsel impacted hook); rc=$?
-if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode impacted' \
-   && grepq "$out" -x "suite $HOOK_T" && grepq "$out" -x "changed $HOOK"; then
-  pass "IS24b: a hooks-only PR under SUITE_TIER_MODE=impacted is impacted and selects its suite"
-else fail "IS24b: rc=$rc out: $out"; fi
 
 for m in - fast pr impacted; do
   out=$(tsel "$m" runner); rc=$?

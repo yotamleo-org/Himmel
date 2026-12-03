@@ -421,11 +421,11 @@ out=$(SUITE_TIER_MODE=impacted bash "$IMPRUN" --scan-repo-of-script --impacted "
 ran=$(cat "$IMP_LOG")
 : > "$IMP_LOG"
 out_ext=$(SUITE_TIER_MODE=impacted SUITE_TIER="scripts/test-uninstall.sh  extended" \
-  bash "$IMPRUN" --scan-repo-of-script --list --impacted "$CODE_RANGE" 2>&1); rc_ext=$?
+  bash "$IMPRUN" --scan-repo-of-script --impacted "$CODE_RANGE" 2>&1); rc_ext=$?
 ran_ext=$(cat "$IMP_LOG")
 if [ "$rc" -eq 0 ] && [ "$ran" = "uninstall" ] && grepq "$out" '\[SKIP\].*test-unrelated\.sh.*impacted:' \
-   && [ "$rc_ext" -eq 0 ] && [ -z "$ran_ext" ] && grepq "$out_ext" '\[SKIP\].*test-uninstall\.sh.*tier: extended (SUITE_TIER_MODE=impacted)'; then
-  pass "24z: SUITE_TIER_MODE=impacted runs impacted non-extended suites only and skips un-impacted floor and extended suites"
+   && [ "$rc_ext" -eq 0 ] && [ "$ran_ext" = "uninstall" ] && ! grepq "$out_ext" 'tier: extended'; then
+  pass "24z: SUITE_TIER_MODE=impacted runs every impacted suite, extended-tier included, and skips the un-impacted floor"
 else
   fail "24z: rc=$rc ran='$ran' rc_ext=$rc_ext ran_ext='$ran_ext' output: $out / $out_ext"
 fi

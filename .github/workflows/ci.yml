@@ -121,7 +121,6 @@ jobs:
       run_bun_suites: ${{ steps.plan.outputs.run_bun_suites }}
       run_claude_startup: ${{ steps.plan.outputs.run_claude_startup }}
       run_lanes_and_trust_suites: ${{ steps.plan.outputs.run_lanes_and_trust_suites }}
-      run_lint: ${{ steps.plan.outputs.run_lint }}
       run_node_suites: ${{ steps.plan.outputs.run_node_suites }}
       run_jira_cli_smoke: ${{ steps.plan.outputs.run_jira_cli_smoke }}
       run_guardrail_matrices: ${{ steps.plan.outputs.run_guardrail_matrices }}
@@ -1142,8 +1141,9 @@ jobs:
 
   lint:
     name: lint
-    needs: plan
-    if: ${{ !cancelled() }}
+    # Ungated (trust judge j2543g): main's --all-files shellcheck sweep reaches
+    # executable files (scripts/eval/.../*.sh.ref) no gate line can enumerate, so it
+    # runs on every PR like main.
     runs-on: ubuntu-24.04
     # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork or
     # dependabot[bot] run cannot pull the private package, so it gets '' (no
@@ -1170,11 +1170,10 @@ jobs:
     steps:
       # fetch-depth: 0 so the PR base sha is reachable for the shellcheck range.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         with:
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: ${{ !job.container.id }}
         with:
           node-version: '26.13.1'
       # Run the SAME pre-commit shellcheck hook the local gate runs
@@ -1182,12 +1181,11 @@ jobs:
       # hook's own vendored/fixture excludes), so nothing the hook refuses can
       # reach main. The old `shellcheck --severity=warning` over a hand-kept
       # file list let info-level findings (SC2119) through CI and fail locally.
-      - if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+      - if: ${{ !job.container.id }}
         run: |
           python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt
       - id: precommit-cache
         name: Cache pre-commit environments
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
@@ -1195,7 +1193,7 @@ jobs:
       # shellcheck resolves `source` across the files of ONE invocation, so its
       # SC2034 verdicts depend on the input set: a split by file count changes them.
       - name: shellcheck (PR range)
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         # The narrowing decision comes from the BASE copy of the script, never the
         # PR's own edited one (a PR could otherwise weaken the check that gates it).
         # Absent or unreadable at base -> the full sweep, never the head copy.
@@ -1222,14 +1220,13 @@ jobs:
       # A bypass flag a hook reads but the config UI's display
       # registry lacks is a flag the UI silently cannot show.
       - run: node scripts/install/flag-registry-lint.mjs
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
       # The history-comment gate also runs as a pre-commit hook, which a session
       # without hooks installed never hits. Run it on the PR range, from the BASE
       # copies of the gate, the classifier and the rule list (a PR cannot widen the
       # rules that judge it); a missing base sha or base copy is a red job, never a
       # silent pass; so is a base without the rule list.
       - name: history-comment gate (PR range)
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1251,7 +1248,7 @@ jobs:
           done
           bash "$gate/check-history-comments.sh" --range "$BASE_SHA"
       - name: new-comment gate (PR range)
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         run: |
           if ! git rev-parse -q --verify HEAD^2 > /dev/null || ! base="$(git rev-parse -q --verify 'HEAD^1^{commit}')"; then
             echo "new-comment gate: checkout is not a merge commit, cannot evaluate" >&2
@@ -1275,7 +1272,7 @@ jobs:
       # judges it), then the whole tree at the tip from this checkout on every
       # event. A missing base sha or base copy is a red job, never a silent pass.
       - name: hardcoded-env-values lint (PR range)
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1293,7 +1290,6 @@ jobs:
           done
           bash "$gate/check-hardcoded-env-values.sh" "$BASE_SHA"
       - name: hardcoded-env-values lint (whole tree)
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: bash scripts/ci/check-hardcoded-env-values.sh --tree
       # REPORT MODE: --warn prints a retired name on an added line,
       # or a documented flag the CLI refuses, and exits 0 so no PR fails yet.
@@ -1302,13 +1298,12 @@ jobs:
       # The checkout is the PR merge ref, so HEAD^1 is the current base tip; the event
       # base.sha can lag it and would count lines main gained as this PR's.
       - name: rename diff gate (PR range, report mode)
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         run: bash scripts/ci/check-rename-diff.sh --warn HEAD^1
       - name: doc literals check (report mode)
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: bash scripts/ci/check-doc-literals.sh --warn
       - name: platform-dropped lint (PR range)
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1341,7 +1336,7 @@ jobs:
       # judges it (as do the himmelctl lib and hook launcher it imports); a missing
       # base sha or base copy is a red job, never a silent pass.
       - name: tree-only pre-commit gates (PR range)
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1391,11 +1386,10 @@ jobs:
       # its config or this workflow, runs everything; OXLINT_FAIL_CLOSED=1 turns the
       # gates' own missing-runner fail-open into a red job.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
       - name: skill size + oxlint complexity/hardening
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -1450,7 +1444,7 @@ jobs:
       # above runs, so a PR could pass every local gate and fail here. Install that same rev,
       # read from the pre-commit config, first on PATH.
       - name: pinned shellcheck for shell-lint
-        if: ${{ github.event_name == 'pull_request' && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request' && !job.container.id
         run: |
           rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
           [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
@@ -1459,13 +1453,13 @@ jobs:
           echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
       # The image bakes the same shellcheck-py rev; the next step checks it.
       - name: pinned shellcheck for shell-lint (CI image)
-        if: ${{ github.event_name == 'pull_request' && job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request' && job.container.id
         run: |
           rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
           [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
           echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
       - name: shell-lint changed files
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         run: |
           sc_ver="$(shellcheck --version)"
           echo "$sc_ver"
@@ -1473,10 +1467,10 @@ jobs:
           bash scripts/lint/shell-lint.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/shell-lint-baseline.tsv
       # Flag parity: a doc naming a --flag the script it cites lacks; same merge-ref range as above.
       - name: flag-parity changed files
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         run: bash scripts/lint/flag-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/flag-parity-baseline.tsv
       - name: no literal tmp path lint (PR range)
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1501,7 +1495,7 @@ jobs:
           fi
           bash "$gate/scripts/lint/check-no-tmp-literal.sh" --range HEAD^1
       - name: no npx vitest or npx tsc lint (PR range)
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1529,7 +1523,7 @@ jobs:
       # the rules table's shape. The review itself is the judge's skill run (no model
       # here). A PR diffs its merge ref against HEAD^1; a dispatch against the default branch.
       - name: docs-review scope (advisory)
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
+        if: ${{ !cancelled() }}
         continue-on-error: true
         env:
           EVENT: ${{ github.event_name }}

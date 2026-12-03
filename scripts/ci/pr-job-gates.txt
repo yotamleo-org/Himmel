@@ -72,7 +72,9 @@ jira_cli_smoke  (^|/)package(-lock)?\.json$
 claude_startup  ^scripts/(testing|hooks|lib|guardrails|handover|lanes|codex|cr|git|machine-setup|observability|trust|himmelctl|install)/
 claude_startup  ^scripts/[^/]+\.(sh|bash|mjs|js|ts|py|json)$
 claude_startup  ^scripts/claude-[^/]+$
-claude_startup  ^marketplace/plugins/[^/]+/(hooks|scripts|\.claude-plugin)/
+claude_startup  ^(marketplace/)?plugins/
+claude_startup  ^CLAUDE\.md$
+claude_startup  (^|/)\.mcp\.json$
 claude_startup  ^marketplace/\.claude-plugin/marketplace\.json$
 claude_startup  ^docs/setup/settings-template\.json$
 claude_startup  ^\.(claude|agents|codex)/
@@ -111,20 +113,13 @@ bwk_gate        unchecked-mktemp
 bwk_gate        ^scripts/lib/
 bwk_gate        \.(sh|bash)$
 
-lint            \.(sh|bash|bats|ksh|zsh|dash|ash|csh|tcsh|mjs|cjs|js|jsx|ts|tsx|py|awk|yml|yaml)$
-lint            \.sh\.ref$
-lint            (^|/)\.?shellcheckrc$
-lint            ^\.pre-commit-config\.yaml$
-lint            (^|/)requirements[^/]*\.txt$
-lint            (^|/)package\.json$
-lint            ^scripts/(lint|hooks|install|himmelctl|guardrails|lanes|graphify|handover)/
-lint            ^docs/setup/settings-template\.json$
-lint            ^\.(claude|agents)/(commands|skills)/
-lint            ^marketplace/plugins/[^/]+/(commands|skills)/
-lint            ^CLAUDE\.md$
-# extensionless shebang scripts (scripts/claude-codex, */bin/*, lean-skills task-*)
+benign          \.(sh|bash)$
+benign          ^\.shellcheckrc$
+benign          ^\.pre-commit-config\.yaml$
+benign          ^scripts/(hooks|install|himmelctl)/
+# extensionless shebang scripts (scripts/claude-glm, */bin/*, lean-skills task-*)
 # are shellchecked by file type, not by a .sh suffix.
-lint            (^|/)[^/.]+$
+benign          (^|/)[^/.]+$
 
 
 plugin_version_bump ^(marketplace/plugins|plugins)/

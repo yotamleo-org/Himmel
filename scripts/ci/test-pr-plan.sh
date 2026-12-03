@@ -255,16 +255,6 @@ printf '%s\n' scripts/hooks/check-lockfile-integrity.sh scripts/hooks/check-uv-l
 audit_case A5 deps_audit "$EF"
 printf '%s\n' scripts/check-plugin-drift.sh scripts/lib/vm-mode.sh > "$EF"
 audit_case A6 plugin_version_bump "$EF"
-printf '%s\n' scripts/install/flag-registry-lint.mjs scripts/lint/check-history-comments.sh \
-  scripts/lint/check-new-comments.sh scripts/ci/check-hardcoded-env-values.sh \
-  scripts/lint/check-platform-dropped.sh scripts/lint/check-mcp-sdk-v1.sh \
-  scripts/hooks/check-fail-open-lint.sh scripts/install/bundle-registry-lint.mjs \
-  scripts/hooks/check-pip-hashes.sh scripts/lint/skill-lint.sh \
-  scripts/hooks/check-oxlint-complexity.sh scripts/hooks/check-oxlint-hardening.sh \
-  scripts/lint/check-test-honesty.sh scripts/lint/shell-lint.sh scripts/lint/flag-parity.sh \
-  scripts/lint/check-no-tmp-literal.sh scripts/lint/check-no-npx-test-tools.sh \
-  scripts/ci/shellcheck-pr-range.sh > "$EF"
-audit_case A7 lint "$EF"
 {
   tests_under 'scripts/lanes|scripts/trust|scripts/where-are-we|scripts/lessons|scripts/observability|scripts/himmelctl|scripts/hooks|scripts/lib' | grep -vE '\.test\.ts$' || true
   printf '%s\n' scripts/op-env-parity.test.mjs scripts/hooks/check-hook-lib-suites.sh
@@ -285,7 +275,11 @@ plan_gated() { grep -qE 'needs:[[:space:]]*(\[[^]]*)?plan|needs\.plan'; }
 if printf '    needs: plan\n' | plan_gated && printf "    if: \${{ needs.plan.outputs.run_x == 'false' }}\n" | plan_gated; then
   pass "A12 control: the matcher detects a plan dependency"
 else fail "A12 control: the matcher missed a plan dependency (vacuous pin)"; fi
-for pair in lanes-and-trust-suites:lanes_and_trust_suites lint:lint ci-quick:claude_startup bun-suites:bun_suites; do
+blk=$(job_block lint)
+if [ -z "$blk" ]; then fail "A12 job lint not found in ci.yml"
+elif plan_gated <<< "$blk" || grep -qE '^lint[[:space:]]' "$INPUTS_SRC" || grep -q 'run_lint' "$CI_YML"; then fail "A12 lint is plan-gated again (its text gates read every changed path)"
+else pass "A12 lint is ungated"; fi
+for pair in lanes-and-trust-suites:lanes_and_trust_suites ci-quick:claude_startup bun-suites:bun_suites; do
   job=${pair%%:*}; grp=${pair##*:}
   blk=$(job_block "$job")
   if [ -z "$blk" ]; then fail "A12 job $job not found in ci.yml"
@@ -313,9 +307,9 @@ out_cc=$(plan "$BASE2" "$H_CC")
 out_ref=$(plan "$BASE2" "$H_REF")
 out_man=$(plan "$BASE2" "$H_MAN")
 out_hk=$(plan "$BASE2" "$H_HK")
-if [ "$(val "$out_cc" mode)" = impacted ] && [ "$(val "$out_cc" run_bun_suites)" = true ] && [ "$(val "$out_cc" run_lint)" = true ] && [ "$(val "$out_cc" run_node_suites)" = false ] \
-   && [ "$(val "$out_ref" mode)" = impacted ] && [ "$(val "$out_ref" run_lint)" = true ] && [ "$(val "$out_ref" run_node_suites)" = false ] \
-   && [ "$(val "$out_man" mode)" = impacted ] && [ "$(val "$out_man" run_lanes_and_trust_suites)" = true ] && [ "$(val "$out_man" run_lint)" = true ] && [ "$(val "$out_man" run_node_suites)" = false ] \
+if [ "$(val "$out_cc" mode)" = impacted ] && [ "$(val "$out_cc" run_bun_suites)" = true ] && [ "$(val "$out_cc" run_node_suites)" = false ] \
+   && [ "$(val "$out_ref" mode)" = impacted ] && [ "$(val "$out_ref" run_node_suites)" = false ] \
+   && [ "$(val "$out_man" mode)" = impacted ] && [ "$(val "$out_man" run_lanes_and_trust_suites)" = true ] && [ "$(val "$out_man" run_node_suites)" = false ] \
    && [ "$(val "$out_hk" mode)" = impacted ] && [ "$(val "$out_hk" run_lanes_and_trust_suites)" = true ] && [ "$(val "$out_hk" run_claude_startup)" = true ] && [ "$(val "$out_hk" run_node_suites)" = false ]; then
   pass "P11 explicit reader rows cover claude-codex, .sh.ref, install/manifest.json, and plugin hooks.json"
 else
