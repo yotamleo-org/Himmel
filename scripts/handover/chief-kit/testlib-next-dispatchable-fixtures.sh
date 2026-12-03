@@ -2,6 +2,8 @@
 
 # shellcheck source=scripts/lib/result.sh
 . "$HERE/../../lib/result.sh" || return 1
+# shellcheck source=scripts/handover/chief-kit/tests/next-dispatchable-mirror.sh
+. "$HERE/tests/next-dispatchable-mirror.sh" || return 1
 
 grep_matches() {
     local rc=0
@@ -50,26 +52,10 @@ seed() {
     case "$d" in "$WORK"/*) printf '> **Writes:** %s\n' "$*" >> "$d" ;; esac
 }
 
-mk() {
-    local tail='\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n'
-    [ "${MK_BARE:-0}" = 1 ] && tail=''
-    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "x"\npriority: "%s"\nlabels: %s\nfixVersions: %s\nparent: null\nlinks:\n  blocks: []\n  blocked_by: %s\n  relates: []\n---\n\n# %s: %s\n\n## Description\n\n%s'"$tail"'\n' \
-        "$1" "$2" "$3" "$4" "$5" "$6" "$1" "$7" "$8" > "$M/$1.md"
-}
-
-retype() {
-    sed "s/^type: \"Task\"/type: \"$2\"/" "$1" > "$1.tmp" && mv "$1.tmp" "$1"
-}
-
 ago() {
     python3 -I -c 'import os, sys, time
 t = time.time() - float(sys.argv[2]) * 3600
 os.utime(sys.argv[1], (t, t))' "$1" "$2" || fail "could not backdate $1"
-}
-
-newmir() {
-    M="$WORK/s-$1/HIMMEL"; mkdir -p "$M"
-    printf 'v1.0.1\tfalse\t\nv1.0.2\tfalse\t\n' > "$WORK/s-$1/HIMMEL.versions.tsv"
 }
 
 runs() {
@@ -95,8 +81,6 @@ mkfleet() {
     for p in "$@"; do [ "$first" = 1 ] || printf ',' >> "$f"; first=0; printf '{"doc":"%s","label":"%s"}' "${p#*:}" "${p%%:*}" >> "$f"; done
     printf ']}\n' >> "$f"
 }
-
-reparent() { sed "s/^parent: null/parent: \"$2\"/" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 
 runcg() {
     runcg_with_cli "$WORK/cg-stub/index.js" "$@"

@@ -132,18 +132,36 @@ q6_paused "gql-out --resume-only" quota-pause
 check "T6 gql-out --resume-only: stdout is one line" 1 "$(printf '%s\n' "$Q6_OUT" | grep -c .)"
 q6run files-out -- --priority-pool-only
 q6_paused "a refused PR files read with nine open PRs" quota-pause
-q6_after="$(awk '
-    $0 == "api -i user" || $0 == "api -i graphql -f query={rateLimit{remaining}}" { next }
-    /\/files([[:space:]]|$)/ {
-        pr = $0; sub(/^.*\/pulls\//, "", pr); sub(/\/files.*$/, "", pr)
-        if (pr !~ /^460[1-8]$/ || seen[pr]++) print
-        refused = 1
-        next
+q6_after_refusal() {
+    awk -v last="$1" '
+        $0 == "api -i user" || $0 == "api -i graphql -f query={rateLimit{remaining}}" { next }
+        /\/files([[:space:]]|$)/ {
+            pr = $0; sub(/^.*\/pulls\//, "", pr); sub(/\/files.*$/, "", pr)
+            if (pr !~ /^460[1-8]$/ || pr + 0 > last || seen[pr]++) print
+            refused = 1
+            next
+        }
+        refused { print }
+        END { if (!refused) print "no PR files request reached the refusing stub" }
+    ' "$Q6/log"
+}
+q6_after=$(q6_after_refusal 4608) || exit 1
+q6_original_sut=$SUT
+awk '
+    /^HERE=/ && sub(/\$\{BASH_SOURCE\[0\]\}/, "${Q6_ORIGINAL_SUT:?}") { here++ }
+    $0 == "        with ThreadPoolExecutor(max_workers=min(8, len(pr_nums))) as pool:" {
+        sub(/min\(8, len\(pr_nums\)\)/, "1"); pool++
     }
-    refused { print }
-    END { if (!refused) print "no PR files request reached the refusing stub" }
-' "$Q6/log")" || exit 1
-[ -z "$q6_after" ] && pass "T6 fail-fast: no other gh read follows a refused PR files read" || fail "T6 fail-fast: no other gh read follows a refused PR files read (got: $q6_after)"
+    { print }
+    END { if (here != 1 || pool != 1) exit 1 }
+' "$SUT" > "$Q6/serial-dispatch.sh" || { fail "could not isolate the PR files pool"; exit 1; }
+SUT="$Q6/serial-dispatch.sh" q6run files-out Q6_ORIGINAL_SUT="$q6_original_sut" -- --priority-pool-only || exit 1
+q6_serial_after=$(q6_after_refusal 4601) || exit 1
+if [ "$Q6_RC" = 0 ] && [[ "$Q6_OUT" == '# quota-pause QUOTA-PAUSE '* ]] && [ ! -e "$Q6/real-gh-reached" ] && [ -z "$q6_after$q6_serial_after" ]; then
+    pass "T6 fail-fast: no other gh read follows a refused PR files read"
+else
+    fail "T6 fail-fast: no other gh read follows a refused PR files read (parallel: $q6_after; serial: $q6_serial_after; rc=$Q6_RC)"
+fi
 mkdir -p "$Q6/state/workers"
 printf '{"ts":"t","event":"merge","key":"HIMMEL-9802","pr":"4700","contract":"no","result":"noop"}\n' > "$Q6/state/status-events.jsonl"
 q6run view-out -- --priority-pool-only --workers-dir "$Q6/state/workers"
