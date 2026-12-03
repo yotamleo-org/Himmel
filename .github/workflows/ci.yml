@@ -118,9 +118,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 13 # p95 ~15s (checkout + plan); headroom for slow runners
     outputs:
-      run_bun_suites: ${{ steps.plan.outputs.run_bun_suites }}
-      run_claude_startup: ${{ steps.plan.outputs.run_claude_startup }}
-      run_lanes_and_trust_suites: ${{ steps.plan.outputs.run_lanes_and_trust_suites }}
       run_node_suites: ${{ steps.plan.outputs.run_node_suites }}
       run_jira_cli_smoke: ${{ steps.plan.outputs.run_jira_cli_smoke }}
       run_guardrail_matrices: ${{ steps.plan.outputs.run_guardrail_matrices }}
@@ -566,7 +563,6 @@ jobs:
       packages: read
     timeout-minutes: 30 # p95 sum of the folded jobs ~250s plus one setup; 30 bounds a hung group
     outputs:
-      claude-startup-skipped: ${{ needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false' && steps.finished.outcome == 'success' && 'true' || 'false' }}
       secret-scan: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan.outcome) && 'pass' || 'fail' }}
       bwk-awk-mktemp-gate: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.bwk-awk-mktemp-gate.outcome) && 'pass' || 'fail' }}
       unchecked-mktemp-range: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__read-sinks.outcome) && 'pass' || 'fail' }}
@@ -677,22 +673,24 @@ jobs:
         if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_guardrail_matrices == 'false') }}
         timeout-minutes: 10
         run: bash scripts/hooks/check-guardrail-matrices.sh
+      # claude-startup is ungated (trust judge j2543g): the hook chain it starts
+      # executes scripts outside any gate group, so it runs on every PR like main.
       # The project's SessionStart/Subagent hooks run `bun`; a runner
       # without it makes them exit 127 and the hook smoke correctly reports a failing hook.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         id: claude-startup__bun
-        if: ${{ !cancelled() && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() && !job.container.id }}
         with:
           bun-version-file: .bun-version
       # The mock sandbox runs claude under a scrubbed PATH (claude, node, /usr/local/bin,
       # /usr/bin, /bin), so setup-bun's ~/.bun/bin must be linked into one of those.
       - id: claude-startup__bun-path
         name: Put bun on the scrubbed PATH
-        if: ${{ !cancelled() && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() && !job.container.id }}
         run: sudo ln -sf "$(command -v bun)" /usr/local/bin/bun
       - id: claude-startup__cli
         name: Install the pinned claude CLI
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         # Installs the native binary at the version and sha256 pinned in
         # scripts/machine-setup/installer-pins.sh (the checksum from the release's
@@ -707,17 +705,17 @@ jobs:
       # the suite needs `unshare -rn` and fails closed without it.
       - id: claude-startup__userns
         name: Allow unprivileged user namespaces
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() }}
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - id: claude-startup
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-fakekey-claude-startup.sh
       # A full scripted turn (text, Bash tool_use, tool_result) against
       # scripts/testing/mock-anthropic. The suite also asserts the installed CLI
       # equals CLAUDE_CLI_VERSION, so a version drift fails loudly here.
       - id: claude-startup__mock-turn
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__mock-turn -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-claude-mock-turn.sh
       # Two "a hook that fails open" smokes on the same mock. MOCK-BACKED:
@@ -726,26 +724,26 @@ jobs:
       # The consult sandbox needs bubblewrap and socat on the runner.
       - id: claude-startup__apt-image
         name: Record runner image (apt cache key)
-        if: ${{ !cancelled() && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() && !job.container.id }}
         run: echo "APT_IMAGE=${ImageVersion:-unknown}" >> "$GITHUB_ENV"
       - id: claude-startup__apt-cache
         name: Cache apt debs (consult)
-        if: ${{ !cancelled() && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() && !job.container.id }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/apt-archives
           key: apt-${{ runner.os }}-${{ env.APT_IMAGE }}-consult-${{ hashFiles('.github/scripts/apt-install.sh') }}
       - id: claude-startup__apt
         name: Install the consult sandbox prerequisites
-        if: ${{ !cancelled() && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() && !job.container.id }}
         timeout-minutes: 10
         run: bash .github/scripts/apt-install.sh bubblewrap socat
       - id: claude-startup__consult
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__consult -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-mock-consult-sandbox.sh
       - id: claude-startup__hook-smoke
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__hook-smoke -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-mock-hook-smoke.sh
       # The live turn denies `git stash drop` through block-git-stash.sh, which reads
@@ -755,7 +753,7 @@ jobs:
       # (fakekey-claude.sh), so the binary goes to /usr/local/bin, not GITHUB_PATH.
       - id: claude-startup__shfmt
         name: Install pinned shfmt (live-turn deny text)
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() }}
         run: |
           shfmt_ver=3.14.1
           shfmt_sha=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
@@ -763,12 +761,12 @@ jobs:
           echo "${shfmt_sha}  $RUNNER_TEMP/shfmt" | sha256sum -c -
           sudo install -m 0755 "$RUNNER_TEMP/shfmt" /usr/local/bin/shfmt
       - id: claude-startup__live-turn
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__live-turn -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-mock-hook-live-turn.sh
       - id: claude-startup__raw
         name: Upload the raw claude-startup rows
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: claude-startup-raw
@@ -778,7 +776,7 @@ jobs:
           overwrite: true
       - id: claude-startup__raw-clean
         name: Remove the raw claude-startup rows from the workspace
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
+        if: ${{ !cancelled() }}
         run: rm -rf claude-startup-raw
       # doc-invariants goes LAST: it touches .himmel-dev and its staging step
       # leaves HEAD on an unborn orphan branch.
@@ -1652,7 +1650,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - id: claude-startup__checkout
-        if: ${{ !cancelled() && needs.ci-quick.outputs.claude-startup-skipped != 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -1686,8 +1684,8 @@ jobs:
 
   lanes-and-trust-suites:
     name: lanes-and-trust-suites
-    needs: plan
-    if: ${{ !cancelled() }}
+    # Ungated (trust judge j2543e): its suites glob-read files no gate group can
+    # enumerate, so it runs on every PR like main.
     # scripts/lanes is a zero-dependency ESM test package — no
     # package.json (a committed one under scripts/ trips the npm-audit gates for a
     # package with nothing to install). Run its node:test suites directly.
@@ -1716,7 +1714,6 @@ jobs:
         shell: bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
         with:
           # The trust suite's skew regression reads the REAL
           # historical recorder out of git (`git show c49716d5:…`) rather than a
@@ -1729,7 +1726,7 @@ jobs:
           # evidence it exists to provide.
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
+        if: ${{ !job.container.id }}
         with:
           node-version: '26.13.1'
       # The bench-run-batch dispatch-luna tests shell out to
@@ -1740,14 +1737,12 @@ jobs:
       # keeps the retry-cap / resume / mid-batch-abort contract under a runner
       # check; SKIP-guarding them instead would exit 0 with nothing exercised.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
+        if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
       - name: JS suite report dir
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
         run: mkdir -p "$RUNNER_TEMP/js-suite-report"
       - run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/lanes -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-lanes.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/lanes/tests/**/*.test.mjs"
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       # Same shape — a zero-dependency node:test suite outside any
       # package.json. Listed explicitly because nothing globs for it; an
       # unlisted suite is a suite nobody runs.
@@ -1756,31 +1751,25 @@ jobs:
       # glob matches nothing: a renamed or deleted suite would go green with
       # nothing executed. `ls` on an unexpanded pattern fails, so the step does.
       - run: ls scripts/trust/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/trust -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-trust.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/trust/tests/*.test.mjs"
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       # Zero-dependency node:test suites no runner executed. `ls`
       # first for the same vacuous-glob reason as the trust step above.
       - run: ls scripts/where-are-we/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/where-are-we -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/where-are-we/tests/*.test.mjs"
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       - run: ls scripts/lessons/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/lessons -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/lessons/tests/*.test.mjs"
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       # A glob, not a file list, so a NEW observability .test.mjs
       # runs without a ci.yml edit; `ls` fails on an unexpanded pattern.
       - run: ls scripts/op-env-parity.test.mjs scripts/observability/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/observability -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-observability.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/op-env-parity.test.mjs "scripts/observability/*.test.mjs"
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       # The himmelctl node:test suites (bot-role disjointness, the macOS bridge LaunchAgent). A glob so a
       # NEW one runs without a ci.yml edit; `ls` fails on an unexpanded pattern.
       - run: ls scripts/himmelctl/test/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/himmelctl -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/himmelctl/test/*.test.js"
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       # The scripts/hooks + scripts/lib node:test suites (the security gates'
       # own suites). Pre-commit runs them as the fast local gate; this is the
       # authoritative check a bypassed or skipped local hook cannot dodge.
       - run: HOOK_LIB_TEST_REPORT_DIR="$RUNNER_TEMP/js-suite-report/hook-lib" bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/hook-lib-suites -- bash scripts/hooks/check-hook-lib-suites.sh
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       - name: JS suite manifest
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
+        if: ${{ !cancelled() }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-lanes-and-trust-suites.txt --report node "$RUNNER_TEMP/js-suite-report/node-lanes.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-trust.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-observability.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/hook-lib/hooks.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/hook-lib/lib.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-suite-manifest-lanes-and-trust-suites
@@ -1809,8 +1798,8 @@ jobs:
   #
   # `shell: bash` because the run lines below chain with `&&`.
   bun-suites:
-    needs: plan
-    if: ${{ !cancelled() }}
+    # Ungated (trust judge j2543g): `bun test scripts/telegram` globs suites that
+    # run extensionless scripts (scripts/claude-codex), so it runs on every PR like main.
     permissions:
       contents: read
       packages: read
@@ -1851,67 +1840,64 @@ jobs:
       # This job holds issues:write; the issue steps use gh with
       # GH_TOKEN env and never git, so the persisted checkout token is not needed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
       - name: JS suite report dir
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         run: mkdir -p "$RUNNER_TEMP/js-suite-report"
       # The root bunfig.toml preload keeps every bun test below off the real HOME; this guard
       # proves it, and with the require flag a missing bun is a FAIL, never a vacuous SKIP.
       - run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label bun-suites/root-vitest-sandbox -- bash scripts/ci/test-root-vitest-sandbox.sh
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         env:
           HIMMEL_REQUIRE_BUN_TEST: "1"
       - run: cd scripts/luna-vitals && bun install --frozen-lockfile --ignore-scripts && bash ../ci/run-bun-tests.sh scripts/luna-vitals --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-luna-vitals.xml"
-        if: ${{ matrix.pkg == 'config-ui' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ matrix.pkg == 'config-ui' }}
       # Must run from the repo root, not scripts/telegram/ — these suites pin
       # their fixtures repo-root-relative, so running them from their own
       # directory fails every wired case (docs/internals/environment-gotchas.md,
       # "The bun test cwd is per-suite"). No `bun install` needed: scripts/telegram
       # has no package.json of its own and the suites run against the repo tree.
       - run: bash scripts/ci/run-bun-tests.sh scripts/telegram scripts/telegram --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram.xml"
-        if: ${{ matrix.pkg == 'telegram' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ matrix.pkg == 'telegram' }}
       # The peer-bridge channel suites. Repo-root cwd like the telegram suite
       # above: the suites import ../telegram and the root bunfig preloads.
       - run: bash scripts/ci/run-bun-tests.sh scripts/peer-bridge scripts/peer-bridge --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-peer-bridge.xml"
-        if: ${{ matrix.pkg == 'telegram' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ matrix.pkg == 'telegram' }}
       # The luna source-identity suites (source-identity + backfill) gate
       # scripts/vault/**. Runs from the repo root like the
       # telegram suite (fixtures are repo-relative). Hermetic: a stub `gh` and a
       # preloaded fetch stub, no network, no live vault.
       # Both parts feed the already-required aggregate context.
       - name: Vault tests (ubuntu only)
-        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: bash scripts/ci/run-bun-tests.sh scripts/vault/tests scripts/vault/tests --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-vault.xml"
       # The read-only config UI (auth/Host/redaction, idle exit,
       # render, the real `himmelctl ui` verb). Repo-root cwd like the suites
       # above; hermetic (stub feed via CONFIG_UI_HIMMELCTL, loopback only).
       # Ubuntu only: it spawns node/bun children with POSIX signal semantics.
       - name: Config UI tests (ubuntu only)
-        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: bash scripts/ci/run-bun-tests.sh scripts/config-ui scripts/config-ui --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-config-ui.xml"
       # --frozen-lockfile fails if bun.lock has drifted from package.json. Catches
       # the class of bug where a dep range is bumped in package.json but the
       # lockfile is never regenerated.
       - run: cd marketplace/plugins/luna-correlate && bun install --frozen-lockfile --ignore-scripts && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/luna-correlate --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-luna-correlate.xml"
-        if: ${{ matrix.pkg == 'config-ui' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ matrix.pkg == 'config-ui' }}
       # telegram-himmel's own suite (tests/poller-gate-shape.test.ts)
       # had no CI step. Ubuntu only, like the vault step: its fixtures are
       # POSIX-shaped, so a Windows run would be red and file a spurious issue.
       - name: telegram-himmel plugin tests (ubuntu only)
-        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: cd marketplace/plugins/telegram-himmel && bun install --frozen-lockfile --ignore-scripts && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/telegram-himmel --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml"
       # Repo-root cwd; ubuntu only (POSIX fixtures, spawned servers).
       - name: observability tests (ubuntu only)
-        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: ls scripts/observability/*.test.ts && bash scripts/ci/run-bun-tests.sh scripts/observability scripts/observability --path-ignore-patterns='scripts/observability/*.test.mjs' --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-observability.xml"
       - name: JS suite manifest
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ !cancelled() }}
         run: |
           if [ '${{ matrix.pkg }}' = telegram ]; then
             reports=(--report bun "$RUNNER_TEMP/js-suite-report/bun-telegram.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-peer-bridge.xml" .)
@@ -1920,7 +1906,7 @@ jobs:
           fi
           bun scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-bun-suites-${{ matrix.pkg }}.txt "${reports[@]}" || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-suite-manifest-bun-suites-${{ matrix.pkg }}
@@ -1929,7 +1915,7 @@ jobs:
           retention-days: 14
           overwrite: true
       - name: Upload bun flake ledger
-        if: ${{ always() && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bun-suite-flakes-${{ matrix.pkg }}-${{ matrix.os }}-attempt${{ github.run_attempt }}

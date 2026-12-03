@@ -104,7 +104,7 @@ if [ "$mode_catches" -eq 1 ]; then
       fi
     fi
     case "$job" in
-      lanes-and-trust-suites|node-suites|plugin-version-bump|bun-suites)
+      node-suites|plugin-version-bump)
         n_gated=$((n_gated + 1))
         grp=$(printf '%s' "$job" | tr '-' '_')
         awk -v g="$grp" '!/^[[:space:]]*(#|$)/ && $1 == g { sub(/^[^[:space:]]+[[:space:]]+/, ""); print }' "$gates" > "$tmp/re"
