@@ -331,10 +331,11 @@ holds_set_body_line() { # replace the body's outside-writes: line, or add it aft
     body=$(printf '%s\n' "$body" | OW="$OW_LINE" awk '/^outside-writes:/ { if (!done) { print ENVIRON["OW"]; done = 1 } next } { print } END { if (!done) print ENVIRON["OW"] }')
 }
 holds_narrow_apply() { # <PR number>: the PR's files become the worker's rows; it never fails the PR
-    local key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo
+    local pr="$1" key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo
+    shift
     if [ -z "$key" ] || [ -z "$doc" ] || ! command -v python3 >/dev/null 2>&1 || [ ! -r "$holds_py" ]; then return 0; fi
     repo=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0 # swallow-ok: no repo identity means no rows, and narrowing never fails a PR
-    python3 -I "$holds_py" narrow --apply --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" --repo "${repo%/.git}" --pr "$1" --base "$BASE" >/dev/null || true # swallow-ok: narrowing never fails a PR
+    python3 -I "$holds_py" narrow --apply --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" --repo "${repo%/.git}" --pr "$pr" --base "$BASE" "$@" >/dev/null || true # swallow-ok: narrowing never fails a PR
 }
 
 park_head_matches() {
@@ -497,7 +498,11 @@ if [ "$PR_PARK" -eq 1 ]; then
     park_rc=0
     holds_narrow_park "$number" || park_rc=$?
     if [ "$park_rc" -ne 0 ]; then
-        if [ "$park_rc" -eq 1 ]; then holds_narrow_apply "$number"; fi
+        if [ "$park_rc" -eq 1 ]; then
+            holds_narrow_apply "$number"
+        else
+            holds_narrow_apply "$number" --register-only
+        fi
         echo "WARN worker-pr-open: PR published but parking was not confirmed; keep the worker active" >&2
     fi
 else

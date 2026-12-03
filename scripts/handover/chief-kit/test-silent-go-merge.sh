@@ -251,7 +251,13 @@ reset yes "- 00:45 LIVE — PR-OPEN-PARKED — slot released"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 run
-check "(p1) LIVE — PR-OPEN-PARKED after READY merges inside 45m (2m >= default 1m)" "1" "$(n "$STUB/merges")"
+check "(p1) free-form park after READY cannot take the short bound" "0/1" "$(n "$STUB/merges")/$rc"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p1) exact LIVE park after READY merges inside 45m" "1" "$(n "$STUB/merges")"
 check "(p1) parked merge uses merge-on-green --jira-transition --go" \
     "scripts/handover/merge-on-green.sh 77 --jira-transition --worker-doc $WD --go $GOF" "$(cat "$STUB/merges" 2>/dev/null)"
 check "(p1) parked merge emits SILENT-WORKER-MERGE alert" "1" "$(n "$STUB/pages" "^SILENT-WORKER-MERGE N9 pr=77 head=$SHA ")"
@@ -260,7 +266,7 @@ check "(p1) parked merge exits 0" "0" "$rc"
 reset no
 {
     printf '# worker N9\n\n> **completes-ticket: no**\n\n## Results (newest at the bottom)\n'
-    printf -- '- 00:10 LIVE — started\n- 00:20 LIVE — PR-OPEN-PARKED pr=77 head=%s\n- 00:21 WRAPPED — PR-OPEN-PARKED slot released\n' "$SHA"
+    printf -- '- 00:10 LIVE — started\n- 00:20 LIVE — PR-OPEN-PARKED pr=77 head=%s\n- 00:21 WRAPPED — PR-OPEN-PARKED pr=77 head=%s\n' "$SHA" "$SHA"
 } > "$WD"
 touch "$WD"
 go_file "$SHA"; touch "$GOF"
@@ -277,7 +283,7 @@ reset yes
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 run
-check "(p2b) PR-OPEN-PARKED #pr sha positional form merges at 2m" "1" "$(n "$STUB/merges")"
+check "(p2b) noncanonical park does not take the short bound" "0/1" "$(n "$STUB/merges")/$rc"
 
 reset yes
 touch -d '2 minutes ago' "$WD"
@@ -311,21 +317,27 @@ reset yes "- 00:45 WRAPPED — PR-OPEN-PARKED pr=77 head=$SHA — not merged yet
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 run
+check "(p2c) lone WRAPPED cannot establish parking" "0/1" "$(n "$STUB/merges")/$rc"
+
+reset yes "- 00:44 LIVE — PR-OPEN-PARKED pr=77 head=$SHA" "- 00:45 WRAPPED — PR-OPEN-PARKED pr=77 head=$SHA — not merged yet"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
 check "(p2c) the parked marker itself mentioning merged does not veto parking" "1/0" "$(n "$STUB/merges")/$rc"
 
-reset yes "- 00:45 LIVE — PR-OPEN-PARKED" "- 00:50 HALTED — chief halt"
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA" "- 00:50 HALTED — chief halt"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 run
 check "(p5a) HALTED after PR-OPEN-PARKED: no merge" "0" "$(n "$STUB/merges")"
 
-reset yes "- 00:45 LIVE — PR-OPEN-PARKED" "- 00:50 FINDING — issue spotted"
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA" "- 00:50 FINDING — issue spotted"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 run
 check "(p5b) FINDING after PR-OPEN-PARKED: no merge" "0" "$(n "$STUB/merges")"
 
-reset yes "- 00:45 LIVE — PR-OPEN-PARKED" "- 00:50 LIVE — resumed working on feedback"
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA" "- 00:50 LIVE — resumed working on feedback"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 run
@@ -338,13 +350,13 @@ echo 1 > "$STUB/rc.rc"
 run
 check "(p5d) normal post-merge WRAPPED does not re-trigger merge or false ready-check alert" "0" "$(n "$STUB/pages")"
 
-reset yes "- 00:45 LIVE — PR-OPEN-PARKED" "- 00:50 WRAPPED — abandoned, closing the PR"
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA" "- 00:50 WRAPPED — abandoned, closing the PR"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 run
 check "(p5g) plain WRAPPED after PR-OPEN-PARKED: no merge" "0" "$(n "$STUB/merges")"
 
-reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
@@ -376,13 +388,13 @@ bash "$REAL_QL" release "$WD" "$REL_TOK3" >/dev/null 2>&1
 run
 check "(p5e) after both liveness checks clear, the parked worker merges" "1" "$(n "$STUB/merges")"
 
-reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 (cd "$CO" && CHIEF_SILENT_GO_QUEUE_LOCK="$WORK/no-queue-lock.sh" CHIEF_WAIT_WORKER_SILENT_MIN=45 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err"); rc=$?
 check "(p7b) parked worker with no matching process, queue-lock helper unreadable at 2m: no merge" "0/1" "$(n "$STUB/merges")/$rc"
 
-reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 (cd "$CO" && CHIEF_WAIT_WORKER_SILENT_MIN=45 CHIEF_WAIT_PARKED_SILENT_MIN=5 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err")
@@ -395,7 +407,7 @@ printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
 run
 check "(p6) hand-off worker still alive with no queue lock at 2m (<45m): no merge" "0" "$(n "$STUB/merges")"
 
-reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
@@ -420,15 +432,17 @@ reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 run
-check "(p8) PR-OPEN-PARKED pr=77 without head still inherits matching READY 77" "1/0" "$(n "$STUB/merges")/$rc"
+check "(p8) PR-OPEN-PARKED pr=77 without head cannot inherit matching READY 77" "0/1" "$(n "$STUB/merges")/$rc"
 
-mkdir -p "$WORK/badbin"
-printf '#!/usr/bin/env bash\nif [ "${1:-}" = "-n" ] && [[ "${2:-}" == *,* ]]; then exit 2; fi\nexec "%s" "$@"\n' "$(command -v sed)" > "$WORK/badbin/sed"
-chmod +x "$WORK/badbin/sed"
-reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=88" "- 00:46 WRAPPED — PR-OPEN-PARKED"
+reset yes "- 00:44 LIVE — PR-OPEN-PARKED pr=77 head=0000000000000000000000000000000000000000" "- 00:45 WRAPPED — PR-OPEN-PARKED pr=77 head=$SHA"
 touch -d '2 minutes ago' "$WD"; go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
-(cd "$CO" && PATH="$WORK/badbin:$PATH" CHIEF_WAIT_WORKER_SILENT_MIN=45 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err"); rc=$?
-check "(p8b) failed span read in park_span_conflicts refuses READY fallback" "0/1" "$(n "$STUB/merges")/$rc"
+run
+check "(p8) WRAPPED with different head cannot qualify for short bound" "0/1" "$(n "$STUB/merges")/$rc"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA" "- 00:46 FINDING — still working" "- 00:47 WRAPPED — PR-OPEN-PARKED pr=77 head=$SHA"
+touch -d '2 minutes ago' "$WD"; go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p8b) intervening FINDING invalidates matching WRAPPED park" "0/1" "$(n "$STUB/merges")/$rc"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "test-silent-go-merge: all passed"; exit 0; fi

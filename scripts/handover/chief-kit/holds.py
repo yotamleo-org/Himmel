@@ -2285,7 +2285,7 @@ def op_narrow(a):
                 faulted = True
     if park_mode and not park_rows:
         return 0
-    if not faulted and not any(l.startswith(SERIES_LEAD) for l in text.splitlines()):
+    if not a.register_only and not faulted and not any(l.startswith(SERIES_LEAD) for l in text.splitlines()):
         if free_unchanged(repo, a.key, keep, pr, a.doc) and park_mode:
             print('PR-PARK-NARROWED %s' % pr)
     return 0
@@ -2367,6 +2367,7 @@ def build_parser():
     sp = add('narrow', op_narrow, help='a PR open or park: --check names the files outside Writes and refuses a rival\'s file; --apply/--pr-park/--to-branch-diff makes the PR\'s files the key\'s rows')
     sp.add_argument('--check', action='store_true', help='print the outside-writes line; exit 1 on a file a live rival holds; change nothing')
     sp.add_argument('--apply', action='store_true', help='the PR\'s files become the key\'s rows, the rest of its unnumbered or same-PR rows are freed')
+    sp.add_argument('--register-only', action='store_true', help='with --apply, register the PR files without freeing unchanged holds')
     sp.add_argument('--pr-park', action='store_true', help='narrow holds to origin/<base>...HEAD; acknowledge successful PR narrowing for parking')
     sp.add_argument('--to-branch-diff', action='store_true', help='narrow holds to origin/<base>...HEAD')
     for o in ('--key', '--repo', '--doc'):

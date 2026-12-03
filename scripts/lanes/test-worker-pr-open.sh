@@ -1097,6 +1097,7 @@ git -C "$H_BARE" update-ref refs/heads/main "$base_before_park"
 assert_eq "stale base: PR update still succeeds" "0" "$rc_park"
 not_contains "stale base: no parked marker" "$(cat "$D1")" "PR-OPEN-PARKED"
 assert_eq "stale base: broad hold is retained" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
+assert_eq "stale base: changed file still gets ordinary PR registration" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
 
 echo "TEST: PR claim — no row of this run reached the real register"
 real_hits=$(grep -rl -- "$TMP_ROOT" "$REAL_HOME/.himmel/state/holds" 2>/dev/null || true)
