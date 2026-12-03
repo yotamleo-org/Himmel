@@ -173,6 +173,9 @@ contains "argv contains pr create" "$argv_a" "pr create"
 contains "argv contains --base main" "$argv_a" "--base main"
 contains "argv contains --title with the title text" "$argv_a" "--title feat(lanes): [ACME-3031]"
 contains "the body text reaches gh as the --body value" "$argv_a" "$BODY_MARKER"
+assert_eq "the published body has one burn footer across both spellings" "1" \
+    "$(grep -Ec '^(leg|worker)-burn:' "${ARGV_LOG}.body")"
+contains "the published body uses the current burn footer" "$(cat "${ARGV_LOG}.body")" "worker-burn:"
 not_contains "no pr edit is called on the create path" "$argv_a" "pr edit"
 
 inv_args=("$TITLE_FILE" "$BODY_FILE")

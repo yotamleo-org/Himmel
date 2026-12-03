@@ -156,14 +156,15 @@ compute_worker_burn_line() {
 }
 
 burn_line=$(compute_worker_burn_line)
-# pipefail-ok: no -q here on purpose (known-findings
-existing_burn_line=$(printf '%s\n' "$body" | grep '^worker-burn:' || true)
-if [ -n "$existing_burn_line" ]; then
-    body=$(printf '%s\n' "$body" | awk -v repl="$burn_line" '{ if ($0 ~ /^worker-burn:/) print repl; else print }')
-else
-    body="${body}
-${burn_line}"
-fi
+body=$(printf '%s\n' "$body" | awk -v footer="$burn_line" '
+    /^(leg|worker)-burn:/ {
+        if (!written) print footer
+        written = 1
+        next
+    }
+    { print }
+    END { if (!written) print footer }
+')
 
 branch=$(git rev-parse --abbrev-ref HEAD)
 if [ "$branch" = "main" ]; then

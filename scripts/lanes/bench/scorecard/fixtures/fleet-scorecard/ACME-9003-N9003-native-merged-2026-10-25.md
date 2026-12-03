@@ -11,7 +11,7 @@ template_version: 3
 - 16:30 FINDING — the suite registry is a trust path; request permission for one row each.
 - 16:45 RESOLVED — ruling received, see console message
 
-## Console Rulings (newest at the bottom)
+## Chief Rulings (newest at the bottom)
 - 16:32 [FT-N9003-0000cccc] from=FT-roadmap-chief ruling: one row each, go.
 - 17:10 [FT-N9003-0000cccc] from=FT-roadmap-chief nudge: the judge is waiting on your READY.
 - 17:30 READY 9103 ffff000000000000000000000000000000000006 GREEN — check-ci exit 0

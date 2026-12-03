@@ -60,8 +60,8 @@ check "cohort: --cohort leg-impl counts 1 of 3 (excludes no-log and worker-impl-
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/cohort-substring"
 export SCORECARD_LAUNCH_LOG_DIR="$HERE/fixtures/cohort-substring/launch-logs"
 
-SUBSTRING_COHORT=$("$POSTPIN" --since 2026-01-01T00:00:00Z --role worker --cohort leg-impl 2>/dev/null)
-check "cohort-substring: other-profile=leg-impl does not false-positive match --cohort leg-impl" \
+SUBSTRING_COHORT=$("$POSTPIN" --since 2026-01-01T00:00:00Z --role worker --cohort worker-impl 2>/dev/null)
+check "cohort-substring: other-profile=worker-impl does not false-positive match --cohort worker-impl" \
     "$(session_count "$SUBSTRING_COHORT" worker)" "0"
 
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/cohort-nscheme/projects"
@@ -72,7 +72,7 @@ NS_ALL=$("$POSTPIN" --since 2026-01-01T00:00:00Z --role worker 2>/dev/null)
 check "cohort-nscheme: --role worker counts the N-scheme titles (was 0: role_of matched only legN)" \
     "$(session_count "$NS_ALL" worker)" "5"
 
-NS_COHORT=$("$POSTPIN" --since 2026-01-01T00:00:00Z --role worker --cohort leg-impl 2>/dev/null)
+NS_COHORT=$("$POSTPIN" --since 2026-01-01T00:00:00Z --role worker --cohort worker-impl 2>/dev/null)
 check "cohort-nscheme: join is by session title on a UUID-named transcript, default dir via HIMMELCTL_CACHE_DIR" \
     "$(session_count "$NS_COHORT" worker)" "2"
 check "cohort-nscheme: coverage triple names every exclusion (ambiguous, unlogged, other profile)" \
@@ -80,11 +80,11 @@ check "cohort-nscheme: coverage triple names every exclusion (ambiguous, unlogge
     "coverage: roots=1 discovered=5 parsed=2 skipped=3 (ambiguous-profile=1 no-launch-record=1 other-cohort=1)"
 
 NS_EXPLICIT=$(HIMMELCTL_CACHE_DIR=/nonexistent SCORECARD_LAUNCH_LOG_DIR="$HERE/fixtures/cohort-nscheme/cache/launch-logs" \
-    "$POSTPIN" --since 2026-01-01T00:00:00Z --role worker --cohort leg-impl 2>/dev/null)
+    "$POSTPIN" --since 2026-01-01T00:00:00Z --role worker --cohort worker-impl 2>/dev/null)
 check "cohort-nscheme: explicit SCORECARD_LAUNCH_LOG_DIR overrides the cache-dir default" \
     "$(session_count "$NS_EXPLICIT" worker)" "2"
 
-COH_OUT_NOLOG=$(HIMMELCTL_CACHE_DIR=/nonexistent "$POSTPIN" --since 2026-01-01T00:00:00Z --role worker --cohort leg-impl 2>/dev/null)
+COH_OUT_NOLOG=$(HIMMELCTL_CACHE_DIR=/nonexistent "$POSTPIN" --since 2026-01-01T00:00:00Z --role worker --cohort worker-impl 2>/dev/null)
 check "cohort-nscheme: a missing launch-log dir excludes everything (no profile on record)" \
     "$(printf '%s\n' "$COH_OUT_NOLOG" | grep '^coverage:')" \
     "coverage: roots=1 discovered=5 parsed=0 skipped=5 (no-launch-record=5)"

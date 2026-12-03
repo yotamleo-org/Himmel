@@ -11,7 +11,7 @@ template_version: 3
 - 16:30 pushed head dddd000000000000000000000000000000000004 once
 - 17:00 READY 9102 dddd000000000000000000000000000000000004 GREEN — check-ci exit 0
 
-## Console Rulings (newest at the bottom)
+## Chief Rulings (newest at the bottom)
 - 17:05 [FT-N9002-0000bbbb] from=FT-roadmap-chief SUCCESSION relay from FT-roadmap-chief: your console is now FU-roadmap-chief.
 - 17:06 bus-adopt: adopted: ACME-9002-N9002-clean-claudex-2026-10-25 console FT-roadmap-chief → FU-roadmap-chief [via anchor]
 - 17:06 SUCCESSION accepted: FU-roadmap-chief replaces FT-roadmap-chief

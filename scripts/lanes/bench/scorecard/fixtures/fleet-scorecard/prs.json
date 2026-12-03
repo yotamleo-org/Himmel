@@ -1,6 +1,6 @@
 [
   {"number": 9101, "title": "feat(lib): [ACME-9001] planted claudex leg", "state": "MERGED", "mergedAt": "2026-10-25T18:30:00Z", "headRefName": "feat/acme-9001-planted-nogo", "headRefOid": "bbbb000000000000000000000000000000000002", "mergeCommit": {"oid": "cccc000000000000000000000000000000000003"},
-   "body": "## Summary\n\nfixture\n\nleg-burn: calls=80 avg-ctx=90.0k first-turn=30.0k compactions=0 cost-eq=1200.0k profile=leg-impl\n"},
+   "body": "## Summary\n\nfixture\n\nworker-burn: calls=80 avg-ctx=90.0k first-turn=30.0k compactions=0 cost-eq=1200.0k profile=worker-impl\n"},
   {"number": 9102, "title": "fix(lib): [ACME-9002] clean claudex leg", "state": "MERGED", "mergedAt": "2026-10-25T17:15:00Z", "headRefName": "fix/acme-9002-clean-claudex", "headRefOid": "dddd000000000000000000000000000000000004", "mergeCommit": {"oid": "eeee000000000000000000000000000000000005"},
    "body": "## Summary\n\nfixture\n\nleg-burn: calls=50 avg-ctx=70.0k first-turn=30.0k compactions=0 cost-eq=800.0k profile=leg-impl\n"},
   {"number": 9107, "title": "fix(lib): [ACME-9002] clean claudex leg, second slice", "state": "MERGED", "mergedAt": "2026-10-25T17:18:00Z", "headRefName": "fix/acme-9002-clean-claudex", "headRefOid": "dddd00000000000000000000000000000000000c", "mergeCommit": {"oid": "eeee00000000000000000000000000000000000d"},
