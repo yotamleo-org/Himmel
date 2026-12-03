@@ -527,6 +527,19 @@ stage; want "a renamed incoming-only file retains its parent's baseline" 0
 printf '%s new prose\n' "$HASH" >> "$R/src/resolution.sh"
 stage; want "an inherited allowance does not buy an extra comment" 1
 mkrepo
+git -C "$R" checkout -qb topic
+git -C "$R" commit --allow-empty -qm topic
+git -C "$R" checkout -q main
+git -C "$R" mv src/a.sh src/inherited.sh
+rows src/inherited.sh 2 > "$R/$BL"
+git -C "$R" add -A && git -C "$R" commit -qm rename || exit 2
+git -C "$R" checkout -q topic
+git -C "$R" merge -q --no-ff --no-commit main || exit 2
+cp "$R/src/inherited.sh" "$R/src/extra.sh"
+printf 'true\n' >> "$R/src/extra.sh"
+rows src/inherited.sh 2 src/extra.sh 2 > "$R/$BL"
+stage; want "an inherited rename keeps its source away from a merge-only copy" 1
+mkrepo
 git -C "$R" checkout -q -b topic
 git -C "$R" mv src/a.sh src/b.sh
 printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\n%s first old note, reworded\necho ok  %s second old note\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/b.sh"

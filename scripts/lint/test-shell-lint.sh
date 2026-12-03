@@ -1333,6 +1333,15 @@ if [ "$HAVE_SHELLCHECK" = 1 ]; then
     src_rc=0
     src_out=$(cd "$GATE" && HOME="$TMP_ROOT/sc-home" env -u SHELLCHECK_OPTS bash "$LINT" --staged 2>&1) || src_rc=$?
     if [ "$src_rc" = 1 ] && grepq "$src_out" -F 'SC1094'; then pass "user ShellCheck configuration follows indexed sources"; else fail "user source configuration" "$src_out"; fi
+    mkdir "$TMP_ROOT/sc-thin-bin" "$TMP_ROOT/sc-empty-home"
+    printf '#!/bin/sh\ntest -f nested/reader.sh && test -f .shellcheckrc && test ! -e nested/include\n' > "$TMP_ROOT/sc-thin-bin/shellcheck"
+    chmod +x "$TMP_ROOT/sc-thin-bin/shellcheck"
+    printf 'external-sources=false\n# external-sources=true\n' > "$GATE/.shellcheckrc"
+    if (cd "$GATE" && git add .shellcheckrc && HOME="$TMP_ROOT/sc-empty-home" PATH="$TMP_ROOT/sc-thin-bin:$PATH" env -u SHELLCHECK_OPTS -u XDG_CONFIG_HOME -u APPDATA bash "$LINT" --staged) > "$TMP_ROOT/thin.out" 2>&1; then
+        pass "disabled and commented source settings keep the snapshot scoped"
+    else
+        fail "disabled source settings expanded the snapshot" "$(cat "$TMP_ROOT/thin.out")"
+    fi
     (cd "$GATE" && git reset -q nested/reader.sh) || exit 2
 fi
 

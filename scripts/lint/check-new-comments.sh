@@ -131,7 +131,6 @@ if [ "$mode" = "write" ]; then
 fi
 
 parents=()
-paths=()
 case "$mode" in
     staged) base=HEAD
             merge_file=$(git rev-parse --git-path MERGE_HEAD) || die "cannot locate MERGE_HEAD"
@@ -139,7 +138,6 @@ case "$mode" in
                 . "$here/../lib/staged-net-diff.sh" || die "cannot load staged-net-diff"
                 staged_merge_paths "$merge_file" || die "cannot scope the merge"
                 [ "${#STAGED_NET_PATHS[@]}" -gt 0 ] || exit 0
-                paths=("${STAGED_NET_PATHS[@]}")
                 parents=("${STAGED_MERGE_PARENTS[@]}")
             fi
             tipspec=":" tiprev=""
@@ -149,16 +147,22 @@ case "$mode" in
             set -- "$base" "$tip" ;;
 esac
 
-git --literal-pathspecs -c core.quotePath=false diff "$@" --name-status --find-renames --diff-filter=ACMRT -- ${paths[@]+"${paths[@]}"} > "$W/status" || die "git diff failed"
-git --literal-pathspecs -c core.quotePath=false diff "$@" -U0 --text --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --find-renames --diff-filter=ACMRT -- ${paths[@]+"${paths[@]}"} > "$W/diff" || die "git diff failed"
-
-grep -q "$(printf '\t')\"" "$W/status"
-case $? in
-    0) die "git quotes a changed path (a double quote, backslash or control character in its name)" ;;
-    1) ;;
-    *) die "grep failed on the changed paths" ;;
-esac
-awk -F'\t' '{ print $NF }' "$W/status" > "$W/touched"
+if [ "${#parents[@]}" -gt 0 ]; then
+    for p in "${STAGED_NET_PATHS[@]}"; do
+        case "$p" in *[[:cntrl:]]*|*\"*|*\\*) die "git quotes a changed path" ;; esac
+        printf '%s\n' "$p" || die "cannot write changed paths"
+    done > "$W/touched"
+else
+    git -c core.quotePath=false diff "$@" --name-status --find-renames --diff-filter=ACMRT > "$W/status" || die "git diff failed"
+    git -c core.quotePath=false diff "$@" -U0 --text --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --find-renames --diff-filter=ACMRT > "$W/diff" || die "git diff failed"
+    grep -q "$(printf '\t')\"" "$W/status"
+    case $? in
+        0) die "git quotes a changed path (a double quote, backslash or control character in its name)" ;;
+        1) ;;
+        *) die "grep failed on the changed paths" ;;
+    esac
+    awk -F'\t' '{ print $NF }' "$W/status" > "$W/touched" || die "cannot list changed paths"
+fi
 cp "$W/touched" "$W/indiff" || die "cp failed"
 recount=0
 if listed "scripts/lint/comment-count.awk" "$W/indiff"; then
@@ -170,11 +174,13 @@ if [ "${#parents[@]}" -eq 0 ]; then
 else
     : > "$W/renames"
     for parent in "$base" "${parents[@]}"; do
-        git diff --cached --no-renames --name-only -z --diff-filter=D "$parent" -- > "$W/deleted" || die "cannot list rename sources at $parent"
-        [ -s "$W/deleted" ] || continue
-        candidates=("${paths[@]}")
-        while IFS= read -r -d '' source; do candidates+=("$source"); done < "$W/deleted"
-        git --literal-pathspecs -c core.quotePath=false diff --cached --find-renames -l0 --diff-filter=R --name-status "$parent" -- "${candidates[@]}" > "$W/parent.renames" || die "cannot list renames against $parent"
+        git -c core.quotePath=false diff --cached --no-renames --diff-filter=AD --name-status "$parent" -- > "$W/changes" || die "cannot list rename candidates at $parent"
+        possible=$(awk -F'\t' 'FILENAME == ARGV[1] { net[$0] = 1; next }
+            $1 == "D" { source = 1 } $1 == "A" && $2 in net { dest = 1 }
+            END { print (source && dest) ? 1 : 0 }
+        ' "$W/touched" "$W/changes") || die "cannot check rename candidates"
+        [ "$possible" = 1 ] || continue
+        git -c core.quotePath=false diff --cached --find-renames -l0 --diff-filter=R --name-status "$parent" -- > "$W/parent.renames" || die "cannot list renames against $parent"
         awk -F'\t' -v parent="$parent" 'FILENAME == ARGV[1] { net[$0] = 1; next }
             $3 in net { if ($2 ~ /^"/) exit 2; print $3 "\t" $2 "\t" parent }
         ' "$W/touched" "$W/parent.renames" >> "$W/renames" || die "cannot read a rename source at $parent"
@@ -294,6 +300,9 @@ done < "$W/raw"
 [ -s "$W/findings" ] || exit 0
 
 added_ranges() {
+    if [ "${#parents[@]}" -gt 0 ]; then
+        git --literal-pathspecs -c core.quotePath=false diff --cached "$base" -U0 --text --no-color --no-ext-diff --dst-prefix=b/ -- "$1" > "$W/diff" || return 2
+    fi
     awk -v want="$1" '
         /^\+\+\+ / { on = (substr($0, 7) == want); next }
         on && /^@@ / {
@@ -316,7 +325,7 @@ while IFS="$(printf '\t')" read -r kind p n lim; do
     else
         echo "$p: $n comment lines outside the keep list, baseline $lim"
     fi
-    r="$(added_ranges "$p")"
+    r="$(added_ranges "$p")" || die "cannot read added lines"
     git show "$tipspec$p" > "$W/blob" 2>/dev/null || die "cannot read $p at the tip"
     if [ -n "$r" ]; then
         awk -f "$classifier" -v mode=list -v ranges="$r" -v path="$p" "$W/blob" | sed 's/^/  /'
