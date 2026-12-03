@@ -283,7 +283,10 @@ reset yes
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 run
-check "(p3) exited READY worker (no ps process, no held queue lock) merges at 2m" "1" "$(n "$STUB/merges")"
+check "(p3) exited READY worker without explicit park retains 45m bound" "0/1" "$(n "$STUB/merges")/$rc"
+touch -d '46 minutes ago' "$WD" "$GOF"
+run
+check "(p3) the same unparked READY worker merges after the normal bound" "1/0" "$(n "$STUB/merges")/$rc"
 
 reset yes
 touch -d '2 minutes ago' "$WD"
@@ -302,7 +305,13 @@ check "(p4b) unparked worker holding fresh queue lock at 2m (<45m): no merge" "0
 check "(p4b) unparked worker holding fresh queue lock at 2m (<45m): no alert" "0" "$(n "$STUB/pages")"
 bash "$REAL_QL" release "$WD" "$REL_TOK" >/dev/null 2>&1
 run
-check "(p4b) once queue lock is released, exited READY worker merges at 2m" "1" "$(n "$STUB/merges")"
+check "(p4b) releasing the lock alone does not fast-merge unparked READY" "0/1" "$(n "$STUB/merges")/$rc"
+
+reset yes "- 00:45 WRAPPED — PR-OPEN-PARKED pr=77 head=$SHA — not merged yet"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p2c) the parked marker itself mentioning merged does not veto parking" "1/0" "$(n "$STUB/merges")/$rc"
 
 reset yes "- 00:45 LIVE — PR-OPEN-PARKED" "- 00:50 HALTED — chief halt"
 touch -d '2 minutes ago' "$WD"
@@ -352,6 +361,20 @@ check "(p5e) PR-OPEN-PARKED with queue lock released while process still alive a
 rm -f "$STUB/ps"
 run
 check "(p5e) PR-OPEN-PARKED once both process exited and queue lock released at 2m: merges" "1" "$(n "$STUB/merges")"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77 head=$SHA"
+touch -d '46 minutes ago' "$WD"
+go_file "$SHA"; touch -d '46 minutes ago' "$GOF"
+printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
+run
+check "(p5e) explicit park cannot waive a live process even after the normal bound" "0" "$(n "$STUB/merges")"
+rm -f "$STUB/ps"
+REL_TOK3="$(bash "$REAL_QL" acquire "$WD" "sess-p5e-long-$$" | sed -n 's/^release-token: `\([^`]*\)`$/\1/p')"
+run
+check "(p5e) explicit park with held queue lock cannot merge even after the normal bound" "0" "$(n "$STUB/merges")"
+bash "$REAL_QL" release "$WD" "$REL_TOK3" >/dev/null 2>&1
+run
+check "(p5e) after both liveness checks clear, the parked worker merges" "1" "$(n "$STUB/merges")"
 
 reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
 touch -d '2 minutes ago' "$WD"

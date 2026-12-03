@@ -2167,29 +2167,36 @@ def retag_row(repo, rel, key, label, doc, pr):
 
 
 def free_unchanged(repo, key, keep, pr='', doc=''):
-    """Remove the key's rows for doc with no PR number (or for this same PR) whose file the PR does not change (under the directory lock)."""
+    """Remove unchanged rows for this doc; return False if their removal cannot be confirmed."""
     d = slug_dir(repo)
     want = os.path.abspath(doc) if doc else ''
     try:
         names = sorted(os.listdir(d))
     except FileNotFoundError:
-        return
+        return True
     except OSError as e:
         fault('register directory: %s' % (e.strerror or e), '', key)
-        return
+        return False
+    complete = True
     for n in names:
         if n.startswith(TMP_PREFIX) or GRANT_RE.search(n) or n in keep:
             continue
         full = os.path.join(d, n)
         st, f = read_row(full)
+        if st in ('err', 'bad'):
+            complete = False
         if st != 'ok' or f[0] != key or f[4] not in ('', pr) or (want and f[2] not in ('', want)):
             continue
         try:
             mtime = os.path.getmtime(full)
         except OSError:
+            complete = False
             continue
         if remove_dead(d, n, f, mtime):
             log_event('narrow', unescape(n), key, 'freed')
+        else:
+            complete = False
+    return complete
 
 
 def op_narrow(a):
@@ -2197,8 +2204,10 @@ def op_narrow(a):
     is held by a live rival with no grant. It makes no row. --apply/--pr-park/--to-branch-diff: the PR's files become the key's
     rows (source pr, a claim stays claim, each with the doc, label and PR number); the key's other unnumbered or same-PR rows are
     freed, except for a doc with a Series line or after a fault. Every fault exits 0 and never fails the PR; a fault on one file
-    stops the freeing but can leave the rows already made for the other files."""
-    apply_mode = bool(a.apply or getattr(a, 'pr_park', False) or getattr(a, 'to_branch_diff', False))
+    stops the freeing but can leave the rows already made for the other files. Only --pr-park emits a positive
+    PR-PARK-NARROWED acknowledgement, once all non-exempt diff paths have this doc's PR rows and the narrowing succeeded."""
+    park_mode = getattr(a, 'pr_park', False)
+    apply_mode = bool(a.apply or park_mode or getattr(a, 'to_branch_diff', False))
     if bool(a.check) == apply_mode:
         sys.stderr.write('holds: narrow requires either --check or --apply/--pr-park/--to-branch-diff\n')
         return 2
@@ -2250,9 +2259,12 @@ def op_narrow(a):
     judge = Judge(repo, time.time() + CHECK_BUDGET)
     keep = set()
     faulted = False  # a file the PR changes that could not be registered: nothing is freed, so no hold is lost to a fault
+    park_rows = 0
+    exempt = exempt_set() if park_mode else set()
     for f in files:
         norm = normalize(repo, f)
         if norm is None or norm[0] == '_abs':
+            faulted = faulted or park_mode
             continue
         rel = norm[1]
         keep.add(escape(rel))
@@ -2261,8 +2273,17 @@ def op_narrow(a):
             faulted = not retag_row(repo, rel, a.key, a.label, a.doc, pr) or faulted
         else:
             faulted = claim_one(repo, judge, rel, a.key, a.label, a.doc, 'pr', pr) == 'fault' or faulted
+        if park_mode and rel not in exempt:
+            st, row = read_row(os.path.join(slug_dir(repo), escape(rel)))
+            if st == 'ok' and row[0] == a.key and row[2] == a.doc and row[3] in ('pr', 'claim') and row[4] == pr:
+                park_rows += 1
+            else:
+                faulted = True
+    if park_mode and not park_rows:
+        return 0
     if not faulted and not any(l.startswith(SERIES_LEAD) for l in text.splitlines()):
-        free_unchanged(repo, a.key, keep, pr, a.doc)
+        if free_unchanged(repo, a.key, keep, pr, a.doc) and park_mode:
+            print('PR-PARK-NARROWED %s' % pr)
     return 0
 
 
@@ -2342,7 +2363,7 @@ def build_parser():
     sp = add('narrow', op_narrow, help='a PR open or park: --check names the files outside Writes and refuses a rival\'s file; --apply/--pr-park/--to-branch-diff makes the PR\'s files the key\'s rows')
     sp.add_argument('--check', action='store_true', help='print the outside-writes line; exit 1 on a file a live rival holds; change nothing')
     sp.add_argument('--apply', action='store_true', help='the PR\'s files become the key\'s rows, the rest of its unnumbered or same-PR rows are freed')
-    sp.add_argument('--pr-park', action='store_true', help='narrow holds to origin/<base>...HEAD and retain them on the open PR after slot release')
+    sp.add_argument('--pr-park', action='store_true', help='narrow holds to origin/<base>...HEAD; acknowledge successful PR narrowing for parking')
     sp.add_argument('--to-branch-diff', action='store_true', help='narrow holds to origin/<base>...HEAD')
     for o in ('--key', '--repo', '--doc'):
         sp.add_argument(o, required=True, type=abs_doc if o == '--doc' else str)

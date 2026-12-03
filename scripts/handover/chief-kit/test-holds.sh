@@ -2037,8 +2037,10 @@ git -C "$RP4W" commit -q -m c1
 run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow --pr-park --key PROJ-9901 --label N1 --doc "$3" --repo "$4"' _ "$RP4" "$(command -v false)" "$SUT" "$DP4A" "$RP4W"
 same "P4: narrow --pr-park whose PR lookup fails exits 0 and frees nothing" \
     "$RC/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/row"
+same "P4: failed lookup has no positive park acknowledgement" "$OUT" ""
 run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow --pr-park --key PROJ-9901 --label N1 --doc "$3" --repo "$4"' _ "$RP4" "$W/bin/gh-p4" "$SUT" "$DP4A" "$RP4W"
 same "P4: narrow --pr-park from primary with --repo <worktree> and default --base main exits 0" "$RC" 0
+same "P4: successful narrowing acknowledges the exact PR" "$OUT" "PR-PARK-NARROWED 441"
 same "P4: untouched Writes file and uncommitted claim are freed at PR park" \
     "$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")/$(gone_or_row "$(rowf scripts/reverted.sh "$RP4")")" "none/none"
 same "P4: sync-prs PR-N row on the same PR is upgraded to the worker key's doc-bearing row" \
@@ -2091,7 +2093,7 @@ rm -f "$(rowf scripts/broad2.sh "$RP4")"
 run env HOLDS_GH="$W/bin/gh-p4" P4_STATE=MERGED python3 -I "$SUT" backfill --manifest "$W/fleet-p4-sib.json" --repo "$RP4"
 same "P4: backfill seeds worker when its prior narrowed PR row is already MERGED" \
     "$RC/$(cut -f1,2 "$(rowf scripts/broad1.sh "$RP4")" 2>/dev/null | tr '\t' ' ')" "0/PROJ-9910 N1"
-rm -f "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/broad1.sh "$RP4")" "$(rowf scripts/broad2.sh "$RP4")"
+rm -f "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/synced.sh "$RP4")" "$(rowf scripts/broad1.sh "$RP4")" "$(rowf scripts/broad2.sh "$RP4")"
 
 DP4RACE="$(mkdoc PROJ-9911-N1-race.md '> **Writes:** scripts/touched.sh scripts/broad1.sh scripts/broad2.sh')"
 lock_hold "$DP4RACE" "sess-p4-9911-$$"
@@ -2110,7 +2112,8 @@ def hooked_parse(text, r=None):
     if not fired[0]:
         fired[0] = True
         env = dict(__import__("os").environ, HOLDS_GH=gh)
-        subprocess.run([sys.executable, "-I", sut, "narrow", "--pr-park", "--key", "PROJ-9911", "--label", "N1", "--doc", doc, "--repo", wt, "--pr", "441"], check=True, env=env)
+        result = subprocess.run([sys.executable, "-I", sut, "narrow", "--pr-park", "--key", "PROJ-9911", "--label", "N1", "--doc", doc, "--repo", wt, "--pr", "441"], check=True, env=env, capture_output=True, text=True)
+        assert result.stdout.strip() == "PR-PARK-NARROWED 441", result
     return res
 h.parse_text = hooked_parse
 sys.exit(h.main(["backfill", "--manifest", manifest, "--repo", repo]))
@@ -2124,7 +2127,10 @@ touch "$W/p4-unr.md"; DP4UNR="$(mkdoc PROJ-9913-N1-unr.md "> **Writes:** $W/p4-u
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$DP4UNR" > "$W/fleet-p4-unr.json"
 python3 -I -c 'import importlib.util,os,subprocess,sys; s,m,r,w,d,g=sys.argv[1:7]; sp=importlib.util.spec_from_file_location("h",s); h=importlib.util.module_from_spec(sp); sp.loader.exec_module(h); o,f=h.dir_lock,[0]
 def lk(p):
-    if not f[0]: f[0]=1; subprocess.run([sys.executable,"-I",s,"narrow","--pr-park","--key","PROJ-9913","--label","N1","--doc",d,"--repo",w,"--pr","441"],check=True,env=dict(os.environ,HOLDS_GH=g))
+    if not f[0]:
+        f[0]=1
+        result=subprocess.run([sys.executable,"-I",s,"narrow","--pr-park","--key","PROJ-9913","--label","N1","--doc",d,"--repo",w,"--pr","441"],check=True,env=dict(os.environ,HOLDS_GH=g),capture_output=True,text=True)
+        assert result.stdout.strip()=="PR-PARK-NARROWED 441",result
     return o(p)
 h.dir_lock=lk; sys.exit(h.main(["backfill","--manifest",m,"--repo",r]))' "$SUT" "$W/fleet-p4-unr.json" "$RP4" "$RP4W" "$DP4UNR" "$W/bin/gh-p4" > "$W/out-ar"
 same "P4: concurrent narrow before _abs dir_lock skips _abs seed" "$(cat "$W/out-ar")/$(gone_or_row "$(rowf "$W/p4-unr.md" _abs)")" "backfill: N1 narrowed/none"

@@ -7,6 +7,13 @@
 3. Push after review clears. Clear the review marker after the first push, then open the PR with
    `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`.
    Include all fixes found while CI runs in one push.
+   To explicitly park the worker at PR-open, add `--pr-park`. On GitHub this records
+   `LIVE — PR-OPEN-PARKED pr=<number> head=<sha>` only after confirming the open PR's
+   head and narrowing the holds register to its files. If parking is not confirmed,
+   keep the worker active. The marker does not release the queue lock or authorize a
+   merge. When the chief authorizes stopping on the still-open PR, follow the normal
+   handoff, queue-lock release and subtree checks; use `WRAPPED — PR-OPEN-PARKED
+   pr=<number> head=<sha>` for that confirmed park, not a claim that the PR merged.
 4. After the PR opens and after each later push, run
    `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` and fix
    any coverage issues it reports.

@@ -14,12 +14,12 @@
 #     newer, and the marker or newest READY gives pr and head;
 #   - the GO file <GO root>/.locks/go/<pr>.<head> exists and carries head=<head>;
 #   - neither the worker doc nor the GO file has been written for
-#     CHIEF_WAIT_WORKER_SILENT_MIN minutes (default 45) while a live or lock-holding
-#     worker still owns the doc, or CHIEF_WAIT_PARKED_SILENT_MIN minutes (default 1, 0
-#     allowed) once the worker exited with no matching process and no held queue lock;
-#   - no process carries the doc's stem in its argv, unless the worker handed off (or
-#     parked at PR-open with its queue lock released past the full bound). Alive and only
-#     quiet: one alert, no merge.
+#     CHIEF_WAIT_WORKER_SILENT_MIN minutes (default 45), or CHIEF_WAIT_PARKED_SILENT_MIN
+#     minutes (default 1, 0 allowed) only for an explicitly parked worker whose
+#     matching process has exited and whose queue lock is no longer held;
+#   - no process carries the doc's stem in its argv, unless the worker handed off.
+#     A parked worker with a live process or held queue lock is never merged.
+#     Alive and only quiet: one alert, no merge.
 # Then ready-check.sh <pr> <head> must PASS, and either print `TRUST-PATH: no` or,
 # with `TRUST-PATH: yes`, find a trust-reviewed= line in the GO file.
 # If all of that holds, it runs, from the root of the himmel checkout this helper
@@ -170,7 +170,7 @@ while IFS=$'\t' read -r label wdoc; do
     park_ln="$(grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|WRAPPED)([[:space:]]+(—|--|-))?[[:space:]]+PR-OPEN-PARKED([^A-Za-z0-9_-]|$)' "$wdoc" | tail -n 1 | cut -d: -f1)"
     if [ -n "$park_ln" ]; then
         after_other="$(tail -n +"$((park_ln + 1))" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9_]|$)')"
-        after_merged="$(tail -n +"$park_ln" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?WRAPPED([^A-Za-z0-9_]|$)' | grep -iE '(^|[^A-Za-z0-9_])merged([^A-Za-z0-9_]|$)')"
+        after_merged="$(tail -n +"$((park_ln + 1))" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?WRAPPED([^A-Za-z0-9_]|$)' | grep -iE '(^|[^A-Za-z0-9_])merged([^A-Za-z0-9_]|$)')"
         if [ -z "$after_other" ] && [ -z "$after_merged" ]; then
             parked=1
             park_hit="$(head -n "$park_ln" "$wdoc" | grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|WRAPPED)([[:space:]]+(—|--|-))?[[:space:]]+PR-OPEN-PARKED[[:space:]]+(pr=)?#?[0-9]+[[:space:]]+(head=)?[0-9a-f]{40}([^A-Za-z0-9_]|$)' | tail -n 1)"
@@ -221,16 +221,17 @@ while IFS=$'\t' read -r label wdoc; do
     if alive "$wdoc"; then is_alive=1; fi
     use_parked=0
     waive_alive="$handoff"
-    if [ "$parked" -eq 1 ] && ! lock_held "$wdoc"; then
-        waive_alive=1
-    fi
-    if [ "$is_alive" -eq 0 ] && ! lock_held "$wdoc"; then
+    if [ "$parked" -eq 1 ] && [ "$is_alive" -eq 0 ] && ! lock_held "$wdoc"; then
         use_parked=1
     fi
     eff_bound="$bound_min"
     if [ "$use_parked" -eq 1 ]; then eff_bound="$parked_bound_min"; fi
     [ "$silent" -ge "$eff_bound" ] || continue
     id="SILENT-WORKER-HELD $label pr=$pr head=$head"
+    if [ "$parked" -eq 1 ] && [ "$use_parked" -eq 0 ]; then
+        once "$label $pr $head alive" && { alert "$id reason=alive: parked worker's process or queue lock is still live, not merged"; acted=1; }
+        continue
+    fi
     if [ "$waive_alive" -eq 0 ] && [ "$is_alive" -eq 1 ]; then
         once "$label $pr $head alive" && { alert "$id reason=alive: silent ${silent}m after its GO but its process is alive, not merged"; acted=1; }
         continue

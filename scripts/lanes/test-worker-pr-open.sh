@@ -112,6 +112,10 @@ case "$* " in
         # — reproduce that here, not just the bare URL.
         echo "posted @coderabbitai review on PR #9 (owner/repo) for head $HEAD_SHA_STUB"
         ;;
+    *"pr view"*"--json number,headRefOid,baseRefName,title,state"*)
+        [ -z "${STUB_PARK_VIEW_FAIL:-}" ] || exit 1
+        printf '{"id":"%s","state":"%s","head":"%s","base":"main"}\n' "${STUB_PARK_ID:-9}" "${STUB_PARK_STATE:-OPEN}" "${STUB_PARK_HEAD:-$HEAD_SHA_STUB}"
+        ;;
     *"pr view"*)   printf '%s\n' "${STUB_PR_TITLE:-feat(lanes): [HIMMEL-3031] existing title}" ;;
     *"pr edit"*)   exit 0 ;;
     *"repo view"*) echo "owner/repo" ;;
@@ -762,7 +766,7 @@ run_h() {  # the SUT from H_DIR at its current head; the body is H_BODY or the s
     (
         cd "$H_DIR" || exit 99
         FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" HEAD_SHA_STUB="$head" JIRA_PROJECT_KEY=HIMMEL \
-            HOLDS_GH="$TMP_ROOT/bin/gh-fail" bash "$SUT" "$TITLE_FILE" "${H_BODY:-$BODY_FILE}"
+            HOLDS_GH="$TMP_ROOT/bin/gh-fail" bash "$SUT" "$TITLE_FILE" "${H_BODY:-$BODY_FILE}" "$@"
     )
 }
 ow_line() { grep '^outside-writes:' "${ARGV_LOG}.body" || true; }
@@ -1027,6 +1031,58 @@ run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h15=$?
 rm -f "$H_REG"
 assert_eq "unreadable register: the PR opens (rc=0)" "0" "$rc_h15"
 contains "unreadable register: the line is unavailable" "$(ow_line)" "outside-writes: unavailable ("
+
+echo "TEST: explicit PR park records the exact open PR/head only after its holds are narrowed"
+hreset
+D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
+put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+hbranch feat/himmel-3031-park scripts/a.sh
+phead=$(git -C "$H_REPO" rev-parse HEAD)
+WORKER_SESSION_JIRA_STATUS=0 run_h >/dev/null 2>"$TMP_ROOT/h.err"
+not_contains "normal PR open does not park" "$(cat "$D1")" "PR-OPEN-PARKED"
+bash "$QL" acquire "$D1" sess-self >/dev/null 2>&1
+put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+WORKER_SESSION_JIRA_STATUS=0 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+assert_eq "park: new PR opens" "0" "$rc_park"
+contains "park: doc records the exact PR and head" "$(cat "$D1")" "LIVE — PR-OPEN-PARKED pr=9 head=$phead"
+assert_eq "park: changed file remains held at the PR" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
+assert_eq "park: unrelated seed is freed" "" "$(hrow scripts/c.sh)"
+bash "$QL" status "$D1" >/dev/null 2>&1; rc_lock=$?
+assert_eq "park: does not release the worker's active lock" "11" "$rc_lock"
+
+D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+assert_eq "park: update exits 0" "0" "$rc_park"
+contains "park: update also records the exact PR/head" "$(cat "$D1")" "LIVE — PR-OPEN-PARKED pr=9 head=$phead"
+
+D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+WORKER_SESSION_JIRA_STATUS=0 STUB_CREATE_FAIL=1 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+assert_eq "park: failed publication still fails" "1" "$rc_park"
+not_contains "park: failed publication does not park" "$(cat "$D1")" "PR-OPEN-PARKED"
+
+for scenario in fault series mismatch wrong-pr lookup bypass rival closed missing-doc; do
+    hreset
+    D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+    put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+    case "$scenario" in
+        fault) printf 'garbage\n' > "$(hfile scripts/a.sh)" ;;
+        series) printf '\n> **Series:** s1 %s/ledger.md - read it\n' "$TMP_ROOT" >> "$D1" ;;
+        rival) put_rival scripts/a.sh ;;
+    esac
+    park_args=()
+    case "$scenario" in
+        mismatch) park_args+=(STUB_PARK_HEAD=0000000000000000000000000000000000000000) ;;
+        wrong-pr) park_args+=(STUB_PARK_ID=10) ;;
+        lookup) park_args+=(STUB_PARK_VIEW_FAIL=1) ;;
+        bypass) park_args+=(WRITE_HOLD_OK=1) ;;
+        closed) park_args+=(STUB_PARK_STATE=CLOSED) ;;
+        missing-doc) park_args+=(HIMMEL_HOLD_DOC=) ;;
+    esac
+    ([ "${#park_args[@]}" -eq 0 ] || export "${park_args[@]}"; WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"); rc_park=$?
+    assert_eq "$scenario: PR update still succeeds" "0" "$rc_park"
+    not_contains "$scenario: no parked marker on unsuccessful or unproven narrow" "$(cat "$D1")" "PR-OPEN-PARKED"
+done
 
 echo "TEST: PR claim — no row of this run reached the real register"
 real_hits=$(grep -rl -- "$TMP_ROOT" "$REAL_HOME/.himmel/state/holds" 2>/dev/null || true)

@@ -14,7 +14,7 @@
 # of a CHILD process this script execs (via the forge seam below); it never
 # appears in the command the classifier reads.
 #
-# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>]
+# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park]
 #
 # Idempotent: finds an open PR for the current branch (forge_pr_find_open)
 # and updates its body instead of opening a second one.
@@ -48,7 +48,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/forge.sh"
 
 usage() {
-    echo "Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>]" >&2
+    echo "Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park]" >&2
 }
 
 if [ "$#" -lt 2 ]; then
@@ -60,10 +60,12 @@ TITLE_FILE="$1"; shift
 BODY_FILE="$1"; shift
 HUMANIZED_BODY=""
 BASE="main"
+PR_PARK=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --base) BASE="${2:-main}"; shift 2 ;;
         --humanized-body) [ "$#" -ge 2 ] || { usage; exit 1; }; HUMANIZED_BODY="$2"; shift 2 ;;
+        --pr-park) PR_PARK=1; shift ;;
         *) echo "ERR worker-pr-open: unknown arg: $1" >&2; usage; exit 1 ;;
     esac
 done
@@ -335,6 +337,26 @@ holds_narrow_apply() { # <PR number>: the PR's files become the worker's rows; i
     python3 -I "$holds_py" narrow --apply --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" --repo "${repo%/.git}" --pr "$1" --base "$BASE" >/dev/null || true # swallow-ok: narrowing never fails a PR
 }
 
+park_head_matches() {
+    local observed
+    [ "$(git rev-parse HEAD)" = "$head_sha" ] || return 1
+    observed=$(forge_change_view "$1") || return 1
+    printf '%s\n' "$observed" | jq -e --arg pr "$1" --arg head "$head_sha" --arg base "$BASE" \
+        '.id == $pr and .state == "OPEN" and .head == $head and .base == $base' >/dev/null
+}
+holds_narrow_park() {
+    local key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo result
+    [ -n "$key" ] && [ -n "$doc" ] && command -v python3 >/dev/null 2>&1 && [ -r "$holds_py" ] || return 1
+    [[ $1 =~ ^[1-9][0-9]*$ ]] && [ "$(forge_detect)" = github ] || return 1
+    repo=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
+    park_head_matches "$1" || return 1
+    result=$(python3 -I "$holds_py" narrow --pr-park --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" \
+        --repo "${repo%/.git}" --pr "$1" --base "$BASE") || return 1
+    [ "$result" = "PR-PARK-NARROWED $1" ] && park_head_matches "$1" || return 1
+    WORKER_SESSION_JIRA_STATUS=0 bash "$HERE/../handover/chief-kit/append-results.sh" "$doc" \
+        "LIVE — PR-OPEN-PARKED pr=$1 head=$head_sha" >&2
+}
+
 existing_pr=""
 # Same separation as the create path below: a `gh`/`bb` warning on stdin's
 # stderr (even on a SUCCESSFUL lookup, rc=0) must never leak into the value
@@ -461,7 +483,13 @@ else
     esac
 fi
 
-holds_narrow_apply "$number"
+if [ "$PR_PARK" -eq 1 ]; then
+    if ! holds_narrow_park "$number"; then
+        echo "WARN worker-pr-open: PR published but parking was not confirmed; keep the worker active" >&2
+    fi
+else
+    holds_narrow_apply "$number"
+fi
 
 # An open PR asks the status funnel to re-derive the title's first [KEY].
 # Best-effort: the funnel warns and exits 0 on any Jira failure;
