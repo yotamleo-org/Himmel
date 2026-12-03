@@ -1393,4 +1393,22 @@ on="$(runn --priority-pool-only --owners "$KP-999" --top 7)"
 has "(8336) with no open version the intake line names the keys and no version" "$on" "# intake 2: HIMMEL-901 HIMMEL-902"
 lacks "(8336) with no open version the intake line never reads 'for no open version'" "$on" "no open version"
 
+check_fill_order_override() {
+    local mirror=$1 record=$2 rp inv plain overridden
+    local -a args
+    if [ -f "$HERE/priority.sh" ]; then
+        require_ok rp env -u HIMMEL_FILL_ORDER USER_SLUG=tester bash "$HERE/priority.sh" path || return 1
+        rp=$RESULT_OUT
+        if [ -n "$rp" ]; then
+            mkdir -p "$(dirname "$rp")" && cp "$record" "$rp" || return 1
+        fi
+    fi
+    for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
+        read -r -a args <<< "$inv" || return 1
+        plain=$(unset HIMMEL_FILL_ORDER && fo_run "$mirror" "${args[@]}") || return 1
+        overridden=$(HIMMEL_FILL_ORDER="$record" fo_run "$mirror" "${args[@]}") || return 1
+        check "12097 fill-order-absent: a valid record at the resolved path and HIMMEL_FILL_ORDER, with no line or flag, changes nothing ($inv)" "$plain" "$overridden"
+    done
+}
+export -f check_fill_order_override
 bash "$HERE/testlib-next-dispatchable-series.sh" "$WORK" "$REAL_HOME" "$fails" "$M" "$M5" "$WORKER"

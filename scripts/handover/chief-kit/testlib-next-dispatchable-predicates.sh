@@ -3317,16 +3317,7 @@ done
 base_in="$(fo_run "$FO" --top 20 --owners "$KP-999" | fo_keys | fo_only)"
 [ "$base_in" != "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" | fo_keys | fo_only)" ] && pass "12097 fill-order-outside-unchanged: the record keys lead (the red half)" || fail "12097 fill-order-outside-unchanged: the record keys lead (the red half)"
 
-rp=""
-if [ -f "$HERE/priority.sh" ]; then
-    require_ok rp env -u HIMMEL_FILL_ORDER USER_SLUG=tester bash "$HERE/priority.sh" path || exit 1
-    rp=$RESULT_OUT
-fi
-if [ -n "$rp" ]; then mkdir -p "$(dirname "$rp")"; cp "$FOD/rec2.jsonl" "$rp"; fi
-for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
-    # shellcheck disable=SC2086
-    check "12097 fill-order-absent: a valid record at the resolved path and HIMMEL_FILL_ORDER, with no line or flag, changes nothing ($inv)" "$(fo_run "$FO" $inv)" "$(HIMMEL_FILL_ORDER="$FOD/rec2.jsonl" fo_run "$FO" $inv)"
-done
+check_fill_order_override "$FO" "$FOD/rec2.jsonl" || exit 1
 fo_run "$FO" --top 20 --owners "$KP-999" > "$FOD/golden-plain.txt"
 check "12097 fill-order-absent: the plain output with no line has no fill-order header" "0" "$(grep -c 'fill-order' "$FOD/golden-plain.txt")"
 fo_doc "$FOD/doc-missing.md" "$FOD/no-such-record.jsonl"
