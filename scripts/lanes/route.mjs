@@ -821,11 +821,12 @@ function parseBrief(path) {
 function laneOfInstance(instance) {
   if (!present(instance)) return null;
   const v = String(instance).toLowerCase();
-  if (v === 'codex' || v.startsWith('codex_')) return 'codex-t3';
-  if (v === 'antigravity_design') return 'antigravity-t3-design';
-  if (v === 'antigravity_creative') return 'antigravity-t3-creative';
-  if (v === 'agy' || v === 'antigravity' || v.startsWith('antigravity_')) return 'antigravity-t3';
-  if (v === 'claude' || v === 'claudeagent' || v.startsWith('claudeagent_')) return 'native';
+  if (v === 'claudex' || v.startsWith('claudex_') || v.startsWith('claudex-')) return 'claudex';
+  if (v === 'codex' || v.startsWith('codex_') || v.startsWith('codex-') || v === 'openai-codex' || v === 'openai_codex' || v === 'openai') return 'codex-t3';
+  if (v === 'antigravity_design' || v.startsWith('antigravity_design_') || v === 'antigravity-t3-design') return 'antigravity-t3-design';
+  if (v === 'antigravity_creative' || v.startsWith('antigravity_creative_') || v === 'antigravity-t3-creative') return 'antigravity-t3-creative';
+  if (v === 'agy' || v.startsWith('agy_') || v.startsWith('agy-') || v === 'antigravity' || v.startsWith('antigravity_') || v.startsWith('antigravity-') || v === 'google-antigravity' || v === 'google_antigravity') return 'antigravity-t3';
+  if (v === 'claude' || v.startsWith('claude_') || v.startsWith('claude-') || v === 'claudeagent' || v.startsWith('claudeagent_') || v.startsWith('claudeagent-') || v === 'anthropic' || v === 'native') return 'native';
   return null;
 }
 

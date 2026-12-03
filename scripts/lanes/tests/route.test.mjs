@@ -1622,11 +1622,19 @@ test('chief verification uses the active floor, admits top escalation and return
 test('explicit instance profiles verify against their driver catalog', () => {
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-profile-')) };
   const verify = (instance, model) => out(helperCli(['--route-line', 'ROUTE: design', '--model', model, '--effort', 'high', '--instance', instance], env));
-  for (const instance of ['CODEX_relay', 'antigravity_worker', 'grok', 'unmapped']) {
+  for (const instance of ['CODEX_relay', 'claudex', 'antigravity_worker', 'grok', 'xai', 'cursor', 'unmapped']) {
     assert.equal(verify(instance, 'claude-opus-5-5').ok, false, instance);
   }
   assert.equal(verify('grok', 'gemini-4-carbon').ok, false);
   assert.equal(verify('claudeAgent', 'gemini-4-carbon').ok, false);
-  const carbon = verify('AGY', 'gemini-4-carbon');
-  assert.deepEqual([carbon.ok, carbon.route.lane], [true, 'antigravity-t3']);
+  for (const instance of ['AGY', 'google-antigravity']) {
+    const carbon = verify(instance, 'gemini-4-carbon');
+    assert.deepEqual([carbon.ok, carbon.route.lane], [true, 'antigravity-t3'], instance);
+  }
+  const claudex = verify('claudex', 'gpt-6.2-sol');
+  assert.deepEqual([claudex.ok, claudex.route.lane, claudex.route.provider], [true, 'claudex', 'openai-codex']);
+  assert.equal(verify('openai-codex', 'gpt-6.2-sol').route.lane, 'codex-t3');
+  assert.equal(verify('anthropic', 'claude-opus-5-5').ok, true);
+  assert.equal(verify('claude_worker', 'claude-opus-5-5').ok, true);
+  assert.equal(verify('anthropic', 'gemini-4-carbon').ok, false);
 });
