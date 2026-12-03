@@ -74,6 +74,9 @@ else
   tail -n 15 "$tmp/out"
 fi
 
+row "TR7: historical shard catches are all selected under impacted + tree-invariant-suites.txt" 0 \
+  "tier-replay --impacted-catches: PASS" --impacted-catches
+
 echo
 if [ "$failures" -gt 0 ]; then
   echo "test-tier-replay: $failures failure(s)"

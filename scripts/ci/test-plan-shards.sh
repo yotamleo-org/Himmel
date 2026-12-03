@@ -15,8 +15,6 @@
 #   PS8  ci.yml feeds the shard matrix and the shard total from the plan output
 #   PS9  sizing off the real ledger: a few short suites take 1 shard, every
 #        ledger suite keeps all n
-#   PS10 sizing off a hand ledger: the smallest N whose longest shard fits 600 s
-#        (or the longest shard at n) wins; a suite absent from it costs the median
 #   PS11 a --list with nothing selected -> shards=[] , total 1
 #   PS12 a --list that fails or lacks its footer -> the probes at n (fail closed)
 #   PS13 the --list gets the runner args after -- and the root
@@ -26,7 +24,6 @@
 #   PS20 n above the 64 cap is clamped to 64 with a message naming CI_MAX_SHARDS,
 #        at the planner and through ci.yml's own plan step
 #   PS22 ci.yml's plan step with an empty CI_MAX_SHARDS plans a full real-ledger sweep at 20
-#   PS23 ci.yml's plan step asks its --list under SUITE_TIER_MODE=pr, the shards' PR tier
 #   PS24 ci.yml's plan step asks its --list with a SUITE_MANIFEST, as the shards do
 #   PS21 n of 0 or a negative value is a usage error naming CI_MAX_SHARDS, and
 #        ci.yml's plan step then falls back to its empty output (8 workers)
@@ -174,21 +171,21 @@ t=$(printf '%s\n' "$out" | sed -n 's/^shard_total=//p')
 case "$t" in 6|7|8) want=$(printf 'shards=[%s]\nabsent_shards=\nshard_total=%s' "$(seq 1 "$t" | paste -sd, -)" "$t") ;; *) want=x ;; esac
 if [ "$out" = "$want" ]; then pass "PS9 every real ledger suite keeps 6-8 of 8 shards"; else fail "PS9 all: got [$out]"; fi
 
-# PS10: costs 500 400 300 200 100 (sum 1500). LPT spans: N=1 1500, N=2 800,
-# N=3 500 -> N=3 is the first within 600 s.
 printf 'a\t500\nb\t400\nc\t300\nd\t200\ne\t100\n' > "$PS/hand.tsv"
 printf 'a\nb\nc\nd\ne\n' > "$PS/hand.list"
 want=$(printf 'shards=[1,2,3]\nabsent_shards=\nshard_total=3')
 out=$(size "$PS/hand.list" "$PS/hand.tsv" 8)
-if [ "$out" = "$want" ]; then pass "PS10 the smallest N within 600 s wins"; else fail "PS10 600 s: got [$out]"; fi
-# n=2: the span at n (800) is over 600, so N=2 is the floor.
+if [ "$out" = "$want" ]; then pass "PS10 the smallest N at the longest-shard floor wins"; else fail "PS10 floor: got [$out]"; fi
 want=$(printf 'shards=[1,2]\nabsent_shards=\nshard_total=2')
 out=$(size "$PS/hand.list" "$PS/hand.tsv" 2)
-if [ "$out" = "$want" ]; then pass "PS10 a span over 600 s at n keeps n"; else fail "PS10 n=2: got [$out]"; fi
-# x and y are not in the ledger and cost its median (300): spans N=1 700, N=2 400.
+if [ "$out" = "$want" ]; then pass "PS10 a span over target at n keeps n"; else fail "PS10 n=2: got [$out]"; fi
+printf 'a\t80\nb\t70\nc\t60\nd\t50\ne\t40\n' > "$PS/ninety.tsv"
+want=$(printf 'shards=[1,2,3,4]\nabsent_shards=\nshard_total=4')
+out=$(size "$PS/hand.list" "$PS/ninety.tsv" 8)
+if [ "$out" = "$want" ]; then pass "PS10 the smallest N within 90 s wins (N=4 at 90s)"; else fail "PS10 90 s: got [$out]"; fi
 printf 'a\t500\nb\t300\nc\t100\n' > "$PS/med.tsv"
 printf 'x\ny\nc\n' > "$PS/med.list"
-want=$(printf 'shards=[1,2]\nabsent_shards=\nshard_total=2')
+want=$(printf 'shards=[1,2,3]\nabsent_shards=\nshard_total=3')
 out=$(size "$PS/med.list" "$PS/med.tsv" 8)
 if [ "$out" = "$want" ]; then pass "PS10 a suite absent from the ledger costs the median"; else fail "PS10 median: got [$out]"; fi
 
@@ -306,10 +303,9 @@ if got=$(run_real_step 500) && [ "$got" = 64 ]; then pass "PS20 ci.yml's plan st
 # shard is the longest single suite.
 if got=$(STUB_LIST="$PS/all.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger.tsv" run_real_step "") && [ "$got" = 20 ]; then pass "PS22 an empty CI_MAX_SHARDS plans a full real-ledger sweep at 20"; else fail "PS22 empty full sweep: got [$got]"; fi
 
-# PS23: the plan sizes the selection the shards run, so its --list carries their PR tier.
 : > "$PS/tier.log"
 if STUB_LIST="$PS/small.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger.tsv" RST_TIER_LOG="$PS/tier.log" run_real_step "" >/dev/null \
-   && [ "$(sort -u "$PS/tier.log")" = pr ]; then pass "PS23 the plan step lists under SUITE_TIER_MODE=pr"; else fail "PS23 plan step failed or tier: got [$(cat "$PS/tier.log")] rc $(cat "$real_dir/step.rc")"; fi
+   && [ "$(sort -u "$PS/tier.log")" = impacted ]; then pass "PS23 the plan step lists under SUITE_TIER_MODE=impacted"; else fail "PS23 plan step failed or tier: got [$(cat "$PS/tier.log")] rc $(cat "$real_dir/step.rc")"; fi
 
 # PS24: a shard with SUITE_MANIFEST decides its selection even off a default-branch base
 # (no base -> mode full, every tier), so the plan's --list must carry one too.

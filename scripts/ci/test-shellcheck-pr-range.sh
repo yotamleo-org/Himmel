@@ -87,6 +87,23 @@ verdict() {
   ok "$name -> $want"
 }
 
+verdict_exact() {
+  local name="$1" out got want=""
+  shift
+  out=$(bash "$SPR" --dry-run "$BASE" 2>/dev/null) || { bad "$name: dry-run failed"; return; }
+  if [ "${out%%$'\n'*}" != "FILES" ]; then
+    bad "$name: want FILES, got: $(printf '%s' "$out" | head -3 | tr '\n' '|')"
+    return
+  fi
+  got=$(printf '%s\n' "$out" | sed '1d' | LC_ALL=C sort)
+  if [ -n "${1+x}" ]; then want=$(printf '%s\n' "$@" | LC_ALL=C sort); fi
+  if [ "$got" != "$want" ]; then
+    bad "$name: want exact FILES [$(printf '%s' "$want" | tr '\n' ' ')], got [$(printf '%s' "$got" | tr '\n' ' ')]"
+    return
+  fi
+  ok "$name -> FILES (exact)"
+}
+
 # rename_lib: a renamed lib is a delete + add, so its consumers are found
 reset; git mv scripts/lib/gh-ci-cache.sh scripts/lib/gh-ci-cache-v2.sh; commit_case rename_lib
 verdict rename_lib FILES scripts/lib/check-ci-watch.sh scripts/lib/gh-ci-cache-v2.sh
@@ -129,6 +146,75 @@ reset; w scripts/ci/shellcheck-pr-range.sh '#!/usr/bin/env bash
 exit 0
 '; commit_case selfedit
 verdict selfedit ALL
+
+reset; w .github/workflows/ci.yml 'name: CI
+'; w scripts/zzok.sh '#!/usr/bin/env bash
+echo ok
+'; commit_case ci_yml_scoped
+verdict_exact ci_yml_scoped .github/workflows/ci.yml scripts/zzok.sh
+
+reset && w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck
+  - repo: local
+    hooks:
+      - id: alpha
+' && git add -A && git commit -q -m pc_base || { bad "pc_base: commit failed"; exit 1; }
+PCBASE=$(git rev-parse HEAD)
+w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck
+  - repo: local
+    hooks:
+      - id: beta
+'; w scripts/zzok.sh '#!/usr/bin/env bash
+echo ok
+'; commit_case pc_other_hook
+BASE=$PCBASE verdict_exact pc_other_hook .pre-commit-config.yaml scripts/zzok.sh
+
+git checkout -q -f "$PCBASE" && git clean -fdxq
+w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+  - repo: local
+    hooks:
+      - id: alpha
+'; commit_case pc_shellcheck_rev
+BASE=$PCBASE verdict pc_shellcheck_rev ALL
+
+git checkout -q -f "$PCBASE" && git clean -fdxq
+w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck
+  - repo: local
+    hooks:
+      - id: alpha
+exclude: ^vendor/
+'; commit_case pc_toplevel_exclude
+BASE=$PCBASE verdict pc_toplevel_exclude ALL
+
+reset && w .pre-commit-config.yaml 'repos:
+  - repo: local
+    hooks:
+      - id: shellcheck
+        args: [-S, warning]
+' && git add -A && git commit -q -m pc_local_base || { bad "pc_local_base: commit failed"; exit 1; }
+PCLOCAL=$(git rev-parse HEAD)
+w .pre-commit-config.yaml 'repos:
+  - repo: local
+    hooks:
+      - id: shellcheck
+        args: [-S, error]
+'; commit_case pc_local_hook
+BASE=$PCLOCAL verdict pc_local_hook ALL
 
 # noop: a comment-only touch of a lib still pulls in its consumer
 reset; printf '# touched\n' >> scripts/lib/gh-ci-cache.sh; commit_case noop

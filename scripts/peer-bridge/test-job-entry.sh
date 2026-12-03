@@ -12,6 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 real_mv="$(command -v mv)"
 real_date="$(command -v date)"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset SUITE_TIER_MODE SUITE_IMPACTED_FROM_BASE SUITE_CHANGED_SINCE SUITE_MANIFEST SUITE_STOP_ON_FAIL
 
 ok() { printf 'ok   %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fail=1; }
