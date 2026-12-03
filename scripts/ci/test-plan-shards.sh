@@ -15,8 +15,6 @@
 #   PS8  ci.yml feeds the shard matrix and the shard total from the plan output
 #   PS9  sizing off the real ledger: a few short suites take 1 shard, every
 #        ledger suite keeps all n
-#   PS10 sizing off a hand ledger: the smallest N whose longest shard fits 90 s
-#        (or the longest shard at n) wins; a suite absent from it costs the median
 #   PS11 a --list with nothing selected -> shards=[] , total 1
 #   PS12 a --list that fails or lacks its footer -> the probes at n (fail closed)
 #   PS13 the --list gets the runner args after -- and the root
@@ -26,7 +24,6 @@
 #   PS20 n above the 64 cap is clamped to 64 with a message naming CI_MAX_SHARDS,
 #        at the planner and through ci.yml's own plan step
 #   PS22 ci.yml's plan step with an empty CI_MAX_SHARDS plans a full real-ledger sweep at 20
-#   PS23 ci.yml's plan step asks its --list under SUITE_TIER_MODE=impacted, the shards' PR tier
 #   PS24 ci.yml's plan step asks its --list with a SUITE_MANIFEST, as the shards do
 #   PS21 n of 0 or a negative value is a usage error naming CI_MAX_SHARDS, and
 #        ci.yml's plan step then falls back to its empty output (8 workers)
