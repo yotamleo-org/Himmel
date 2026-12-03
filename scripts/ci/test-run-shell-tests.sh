@@ -2005,7 +2005,9 @@ rm -rf "$sb25" "$fakebin25"
 fi
 
 echo "== Case 26: a SKIP_LIST reason is read from SUITE_REASONS_TSV =="
-sb26=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26.XXXXXX") || { fail "26: mktemp failed"; sb26=""; }
+_sb26_base="${TMPDIR:-${HOME:-.}/himmel_tmp}"
+mkdir -p "$_sb26_base" 2>/dev/null || _sb26_base="."
+sb26=$(mktemp -d "${_sb26_base%/}/rst-case26.XXXXXX") || { fail "26: mktemp failed"; sb26=""; }
 if [ -n "$sb26" ]; then
 mkdir -p "$sb26/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb26/scripts/test-plugin-test.sh"

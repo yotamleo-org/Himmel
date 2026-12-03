@@ -12,7 +12,9 @@ unset HANDOVER_DIR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RPT="$HERE/graph-use-report.sh"
 FX="$HERE/fixtures/graph-use"
-QS="$(mktemp -d "${TMPDIR:-/tmp}/graph-use-qmd.XXXXXX")" || exit 1
+QS_BASE="${TMPDIR:-${HOME:-.}/himmel_tmp}"
+mkdir -p "$QS_BASE" || exit 1
+QS="$(mktemp -d "${QS_BASE%/}/graph-use-qmd.XXXXXX")" || exit 1
 trap 'rm -rf "$QS"' EXIT
 source "$HERE/../lib/testlib-kp-stage.sh"
 kp_stage "$HERE/fixtures/graph-use-qmd" "$QS" HIMMEL || exit 1

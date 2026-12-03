@@ -17,7 +17,7 @@ FAIL=0
 _pass() { printf 'PASS  %s\n' "$1"; PASS=$(( PASS + 1 )); }
 _fail() { printf 'FAIL  %s\n  -> %s\n' "$1" "$2"; FAIL=$(( FAIL + 1 )); }
 
-T="${TMPDIR:-/tmp}"; T="${T%/}/test-dpi-$$"
+T="${TMPDIR:-${HOME:-.}/himmel_tmp}"; mkdir -p "$T"; T="${T%/}/test-dpi-$$"
 mkdir -p "$T/wt-a" "$T/wt-b"
 # shellcheck disable=SC2064
 trap "rm -rf '$T'" EXIT

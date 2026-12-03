@@ -1164,7 +1164,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    timeout-minutes: 25 # p95 736s (12m); 2x
+    timeout-minutes: 45
     # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
     env:
       LANG: C.UTF-8

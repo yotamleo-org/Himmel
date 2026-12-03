@@ -403,6 +403,7 @@ fi
 CHECKED=0
 MISSING=0
 ISSUE_FILES=0
+TARGETS=()
 
 while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -415,8 +416,15 @@ while IFS= read -r f; do
         continue
     fi
     CHECKED=$((CHECKED + 1))
-    file_issues=0
-    file_report=""
+    TARGETS+=("$f")
+done <<EOF
+$FILES
+EOF
+
+_lint_one_file() {
+    local f="$1" out_path="$2" wb_path="$3"
+    local file_issues=0 file_report="" ee eline hpc_out sc_out _skip_advisory
+    local _rc _mt _b32 _echo _oa _ka _gf _gf_report _gln _grest _key
 
     if _is_shell_file "$f"; then
 
@@ -520,19 +528,88 @@ EOF
     if [ "$file_issues" -gt 0 ] && [ -n "$BASELINE" ]; then
         _key="${f#"$_root"/}"
         _key="${_key#./}"
-        [ "$WRITE_BASELINE" -eq 1 ] && WB_OUT="$WB_OUT$(printf '%s' "$file_report" | _baseline_counts "$_key")"$'\n'
+        if [ "$WRITE_BASELINE" -eq 1 ]; then
+            if [ -n "$wb_path" ]; then
+                printf '%s' "$file_report" | _baseline_counts "$_key" > "$wb_path"
+            else
+                WB_OUT="$WB_OUT$(printf '%s' "$file_report" | _baseline_counts "$_key")"$'\n'
+            fi
+        fi
         file_report="$(printf '%s' "$file_report" | _baseline_filter "$_key")"
         if [ -n "$file_report" ]; then file_report="$file_report"$'\n'; else file_issues=0; fi
     fi
 
     if [ "$file_issues" -gt 0 ]; then
-        ISSUE_FILES=$((ISSUE_FILES + 1))
-        printf '%s:\n' "$f"
-        printf '%s' "$file_report"
+        if [ -n "$out_path" ]; then
+            {
+                printf '%s:\n' "$f"
+                printf '%s' "$file_report"
+            } > "$out_path"
+        else
+            ISSUE_FILES=$((ISSUE_FILES + 1))
+            printf '%s:\n' "$f"
+            printf '%s' "$file_report"
+        fi
     fi
-done <<EOF
-$FILES
-EOF
+}
+
+SL_JOBS="${SHELL_LINT_JOBS:-}"
+if [ -z "$SL_JOBS" ]; then
+    if command -v nproc >/dev/null 2>&1; then
+        SL_JOBS="$(nproc 2>/dev/null || echo 1)"
+    elif command -v sysctl >/dev/null 2>&1; then
+        SL_JOBS="$(sysctl -n hw.ncpu 2>/dev/null || echo 1)"
+    else
+        SL_JOBS=1
+    fi
+fi
+case "$SL_JOBS" in
+    ''|*[!0-9]*|0) SL_JOBS=1 ;;
+esac
+
+_ntargets="${#TARGETS[@]}"
+if [ "$_ntargets" -gt 4 ] && [ "$SL_JOBS" -gt 1 ]; then
+    [ "$SL_JOBS" -gt "$_ntargets" ] && SL_JOBS="$_ntargets"
+    _sl_base="${TMPDIR:-${HOME:-.}/himmel_tmp}"
+    mkdir -p "$_sl_base" 2>/dev/null || _sl_base="."
+    SL_TMP="$(mktemp -d "${_sl_base%/}/shell-lint.XXXXXX")" || { printf 'shell-lint: mktemp failed\n' >&2; exit 2; }
+    trap 'rm -rf "$SL_TMP"' EXIT
+    _w=0
+    _pids=()
+    while [ "$_w" -lt "$SL_JOBS" ]; do
+        (
+            _idx="$_w"
+            while [ "$_idx" -lt "$_ntargets" ]; do
+                _lint_one_file "${TARGETS[$_idx]}" "$SL_TMP/$_idx.out" "$SL_TMP/$_idx.wb"
+                _idx=$((_idx + SL_JOBS))
+            done
+        ) &
+        _pids+=("$!")
+        _w=$((_w + 1))
+    done
+    for _pid in "${_pids[@]}"; do
+        wait "$_pid" || true
+    done
+    _idx=0
+    while [ "$_idx" -lt "$_ntargets" ]; do
+        if [ -s "$SL_TMP/$_idx.out" ]; then
+            ISSUE_FILES=$((ISSUE_FILES + 1))
+            cat "$SL_TMP/$_idx.out"
+        fi
+        if [ "$WRITE_BASELINE" -eq 1 ] && [ -s "$SL_TMP/$_idx.wb" ]; then
+            WB_OUT="$WB_OUT$(cat "$SL_TMP/$_idx.wb")"$'\n'
+        fi
+        _idx=$((_idx + 1))
+    done
+    rm -rf "$SL_TMP"
+    trap - EXIT
+else
+    if [ "$_ntargets" -gt 0 ]; then
+        for f in "${TARGETS[@]}"; do
+            _lint_one_file "$f" "" ""
+        done
+    fi
+fi
 
 if [ "$EXPLICIT" -eq 1 ] && [ "$CHECKED" -eq 0 ] && [ "$MISSING" -gt 0 ]; then
     printf 'shell-lint: none of the named files exist (%d missing) — checked nothing\n' "$MISSING" >&2

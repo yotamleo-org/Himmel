@@ -149,7 +149,7 @@ has "a 5002-file range prints the real rows" "$out" "C-0001 a.sh [do_a] ceiling:
 lacks "a 5002-file range is never reported as none" "$out" "none for"
 out=$(under claude CLAUDECODE=1 -- --ids --range main...bigfeature); rc=$?
 eq "a 5002-file range with --ids: exit 0" "$rc" 0
-has "a 5002-file range with --ids prints the real rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+has "a 5002-file range with --ids prints the real rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 mkdir -p "$work/noawk"
 printf '#!/bin/sh\nfor a in "$@"; do case "$a" in *past*) cat >/dev/null; exit 1 ;; esac; done\nexec "$REAL_AWK" "$@"\n' > "$work/noawk/awk"
 chmod +x "$work/noawk/awk"

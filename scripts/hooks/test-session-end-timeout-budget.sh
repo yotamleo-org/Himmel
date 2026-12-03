@@ -106,7 +106,9 @@ assert_declared_within_clamp ".codex/hooks.json" "$CODEX_HOOKS"
 if [ -z "$_TIMEOUT_BIN" ]; then
     echo "SKIP session-end-command-budget (no GNU coreutils timeout on this runner)"
 else
-    T="$(mktemp -d "${TMPDIR:-/tmp}/acme-2492-budget.XXXXXX" 2>/dev/null)"  # mktemp-unchecked-ok: validated by the case below
+    _T_BASE="${TMPDIR:-${HOME:-.}/himmel_tmp}"
+    mkdir -p "$_T_BASE" 2>/dev/null || true
+    T="$(mktemp -d "${_T_BASE%/}/acme-2492-budget.XXXXXX" 2>/dev/null)"  # mktemp-unchecked-ok: validated by the case below
     mktemp_rc=$?
     case "$T" in
         /*) : ;;

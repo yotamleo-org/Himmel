@@ -81,5 +81,7 @@ winpath() {
   fi
   printf '%s' "$_out"
 }
+_HPROV_BASE="${TMPDIR:-${HOME:-.}/himmel_tmp}"
+mkdir -p "$_HPROV_BASE" || { echo "hermetic-home: FATAL — no scratch root for HIMMEL_PROVENANCE_DIR" >&2; exit 1; }
 # prim-ok: tmp-reap.sh FAMILIES reaps himmel-prov.*; a prim.* name would leak (nothing reaps it)
-HIMMEL_PROVENANCE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/himmel-prov.XXXXXX")" || { echo "hermetic-home: FATAL — no scratch dir for HIMMEL_PROVENANCE_DIR" >&2; exit 1; }; export HIMMEL_PROVENANCE_DIR
+HIMMEL_PROVENANCE_DIR="$(mktemp -d "${_HPROV_BASE%/}/himmel-prov.XXXXXX")" || { echo "hermetic-home: FATAL — no scratch dir for HIMMEL_PROVENANCE_DIR" >&2; exit 1; }; export HIMMEL_PROVENANCE_DIR
