@@ -53,9 +53,10 @@ AUTHOR=null expect 3 'unknown author' '1 unresolved review thread' --coderabbit-
 DECISION=CHANGES_REQUESTED expect 3 'requested changes' 'a review requests changes' --coderabbit-advisory
 
 patterns=$(grep -Ev '^(#|$)' "$root/scripts/ci/ci-trust-paths.txt") || exit 1
-entries=$(git grep -h -oE '((bash|sh|node|python3|run:)[[:space:]]+|[.]/)scripts/ci/[[:alnum:]_./-]+' -- '.github/workflows/*.yml' '.github/workflows/*.yaml' |
-    sed 's@^.*scripts/ci/@scripts/ci/@' | sort -u) || exit 1
+entries=$(git grep -h 'scripts/ci/' -- '.github/workflows/*.yml' '.github/workflows/*.yaml' |
+    sed '/^[[:space:]]*#/d' | grep -oE 'scripts/ci/[[:alnum:]_./-]*[[:alnum:]_-]' | sort -u) || exit 1
 while IFS= read -r path; do
+    [ -f "$path" ] || continue
     if ! grep -Eq "$patterns" <<<"$path"; then echo "FAIL workflow entry outside trust list $path"; fails=$((fails + 1)); fi
 done <<<"$entries"
 for path in CLAUDE.md AGENTS.md CODEOWNERS scripts/ci/ci-trust-paths.txt scripts/trust/wire-trust-hooks.mjs scripts/jira/src/release/engine-core.ts; do
