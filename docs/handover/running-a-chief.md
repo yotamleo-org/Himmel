@@ -1776,15 +1776,18 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
 This holds for every chief, on any harness and any model: a Claude console, a Codex or Gemini thread in
 T3 Code, or a chief of one provider's lane. A chief starts workers and helpers, runs the gates and merges
 through them. Its job is operations, not judgement, so it runs on a cheap model at the minimum bar for the
-chief role. Critics, signing, judging and hold review go to helper threads, each on the model its role maps
+chief role (the routing table and main-chief launch profile migrate separately while this operating contract
+applies). Critics, signing, judging and hold review go to helper threads, each on the model its role maps
 to, with critics and judges from another model family than the author. A chief sends up only what is the
 operator's alone, and owns the delegation of its own workers and helpers. To launch a chief as a T3 thread,
-use [`t3-lane-chief-brief-template.md`](t3-lane-chief-brief-template.md). The coordinator below is a
-different role: it only routes.
+use [`t3-lane-chief-brief-template.md`](t3-lane-chief-brief-template.md), name the `model` explicitly (and
+`instanceId` on `t3_thread_launch`), and when agent-launched pick a title not ending in `-chief` or `-console`
+(those suffixes are reserved for operator-created threads in the T3 UI). The coordinator below is a different
+role: it only routes.
 
 ### A T3 coordinator runs as fresh short sessions
 
-A coordinator is a T3 thread that routes events and status for a chief (a sub-chief). It keeps its state in a
+A coordinator is a T3 thread that routes events and status for a chief. It keeps its state in a
 file and runs as short fresh sessions. A long thread woken on a timer resends its whole context on every wake
 and compacts in place. The tool forms are in
 [`t3-tool-call-rules.md`](../internals/t3-tool-call-rules.md#coordinator-schedules-and-wakes).
@@ -1876,6 +1879,7 @@ disposable project with no schedule or peers:
 ## See also
 
 - [`chief-template.md`](chief-template.md): the chief's operating contract
+- [`t3-lane-chief-brief-template.md`](t3-lane-chief-brief-template.md): launching a chief in a T3 thread
 - [`chief-handoff-template.md`](chief-handoff-template.md): the handover skeleton
 - [`worker-brief-template.md`](worker-brief-template.md): what a dispatched worker gets
 - [`afk-mode.md`](afk-mode.md): the unattended-pipeline alternative
