@@ -906,7 +906,7 @@ mk_json_from_file "$RESP_DIR/afl-unknown-badge-prior.json" "$UID_OK" "oldsha1" "
 sed 's/alt="Minor"/alt="Blocker"/' "$TMP/afl-nit-nested.body.txt" > "$TMP/afl-unknown-beside-nit.body.txt" || exit 1
 mk_json_from_file "$RESP_DIR/afl-unknown-beside-nit.json" "$UID_OK" "$HEAD" "$TMP/afl-unknown-beside-nit.body.txt"
 
-mk_json_from_str "$RESP_DIR/afl-empty-sections.json" "$UID_OK" "$HEAD" "<!-- actionable-findings-layout:v1 -->"
+mk_json_from_str "$RESP_DIR/afl-layout-marker-only.json" "$UID_OK" "$HEAD" "<!-- actionable-findings-layout:v1 -->"
 
 sed '/cr-comment:v1:0d7150b46f17b8be9bf64bcc/r '"$TMP/add-unv-extra-marker.txt" "$TMP/afl-minor-body.body.txt" > "$TMP/afl-extra-marker.body.txt" || exit 1
 mk_json_from_file "$RESP_DIR/afl-extra-marker.json" "$UID_OK" "$HEAD" "$TMP/afl-extra-marker.body.txt"
@@ -1122,8 +1122,8 @@ t  afl-unknown-badge-blocks                 afl-unknown-badge          2
 to od-afl-unknown-badge-drifts              afl-unknown-badge          2 ""
 t  afl-unknown-badge-beside-nitpick-blocks  afl-unknown-beside-nit     2
 to od-afl-unknown-badge-beside-nitpick      afl-unknown-beside-nit     2 ""
-t  afl-zero-sections-blocks                 afl-empty-sections         2
-to od-afl-zero-sections-drifts              afl-empty-sections         2 ""
+t  afl-zero-sections-blocks                 afl-layout-marker-only     2
+to od-afl-zero-sections-drifts              afl-layout-marker-only     2 ""
 t  afl-extra-marker-blocks                  afl-extra-marker           2
 to od-afl-extra-marker-drifts               afl-extra-marker           2 ""
 t  afl-missing-location-line-blocks         afl-missing-loc            2
