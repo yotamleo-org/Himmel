@@ -21,8 +21,7 @@ the rule.
 - **Cost** (no model call): bytes and tokens (UTF-8 bytes / 4) of the always-on text, baseline
   vs every row cut, per row and per file. The repo file is counted without its `## graphify`
   section, which the graphify installer owns. The `MEMORY.md` index and `RTK.md` are constants.
-  `AGENTS.md` is regenerated from both repo files with `scripts/agents-md/generate.mjs` and is
-  reported apart, since codex reads it. A saved token is priced on the newest 50 session JSONLs
+  The independently authored `AGENTS.md` is reported separately at its current size in both arms. A saved token is priced on the newest 50 session JSONLs
   (`--sessions`, `--last`): one cache write (1.25) plus a cache read (0.1) per later turn, at the
   median turn count, and as a share of the median per-turn cache read.
 - **Behaviour** (`run.sh`, billed): each probe runs as a fresh `claude -p` with no tools under

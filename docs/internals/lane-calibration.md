@@ -4,10 +4,9 @@
 > The model names below (Haiku, Sonnet, Opus, Fable) name LANES this operator can
 > dispatch work to — they do not describe you, and a Claude-family fact stated
 > here (effort equivalences, quota posture) is not a fact about your own model.
-> Route only to what `/lanes` lists on this machine. `AGENTS.md` is debranded for
-> non-Claude harnesses (`scripts/agents-md/debrand.json`); this file is reference
-> detail linked from it and is deliberately NOT rewritten, so the orientation is
-> stated here instead.
+> Route only to what `/lanes` lists on this machine.
+
+When the Claude bank reads spent, a spec, design, audit or docs T3 thread may move to the Antigravity T3 lane on the Gemini model of its class whose own bank reads open; builds stay on Claude (decision 1618).
 
 Reference detail for the delegation policy. The **directives** (name an explicit
 model, raise effort before tier, the env-capped spawn depth + concurrency,

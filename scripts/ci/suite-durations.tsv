@@ -165,7 +165,6 @@ marketplace/plugins/obsidian-triage/tests/test-x-scrapling.sh	5
 marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	33
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	1
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	11
-scripts/agents-md/test-generate.sh	2
 scripts/agents-md/test-pointers.sh	0
 scripts/api-lane/test-claude-api.sh	79
 scripts/ci/test-apt-install.sh	7
@@ -738,7 +737,6 @@ scripts/hooks/test-check-cr-before-push-precommit.sh	3
 scripts/hooks/test-check-cr-before-push.sh	16
 scripts/hooks/test-check-cr-best-effort.sh	0
 scripts/hooks/test-check-cr-marker-on-pr-create.sh	3
-scripts/hooks/test-check-debrand-coverage.sh	1
 scripts/hooks/test-check-doctor-check-ids.sh	1
 scripts/hooks/test-check-gh-json-fields.sh	1
 scripts/hooks/test-check-graph-artifact-branch.sh	0

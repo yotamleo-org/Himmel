@@ -20,13 +20,11 @@ ship-flow -- so workers are interchangeable and their outputs land in
 compatible shapes. "Workers run the full setup" is asserted in prose today;
 this index makes it drift loudly instead of silently.
 
-**One ruleset, N adapted projections.** Root `CLAUDE.md` is the single source.
-Each runtime reads an ADAPTED projection: Claude Code reads `CLAUDE.md` native;
-Codex / Grok Build / Copilot read the generated
-`AGENTS.md` (freshness-gated by `agents-md-fresh`); hermes reads `SOUL.md`
-(identity) plus a per-context `AGENTS.md` / `CLAUDE.md`. The projections are
-not all kept in lockstep today; the two tested columns (rule-projection
-freshness, guard-firing pointers) are where the drift becomes visible.
+Claude Code reads the root `CLAUDE.md`. Codex, Grok Build, Copilot and
+Antigravity use the independently authored `AGENTS.md`. Trusted Grok also
+loads `CLAUDE.md`. Hermes reads `SOUL.md` for identity and per-context
+instruction files. The [startup probes](harness-compat.md#turn-0-load-probed-2026-12-01)
+record which files the tested harnesses actually loaded.
 
 **The index shows the lane verdict; it is NOT the trust gate.** The lane
 verdict, which is not merge trust (the chief's GO is), is given by the lane gate in
@@ -121,8 +119,8 @@ sub-table below is `tested:<path>` -- no `GAP`, no `pending:`.
 | Lane | Rule projection | Guardrail firing | Skills/cmds | Vault/memory | Lane verdict |
 |---|---|---|---|---|---|
 | main-claude | `native` (CLAUDE.md) | `native` (hooks + classifier) | `native` | `native` | `native` (baseline) |
-| codex-direct | `tested:scripts/agents-md/generate.mjs` (AGENTS.md gen + gated) | `tested:scripts/hooks/test-codex-run-hook.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
-| antigravity-t3 | `tested:scripts/agents-md/generate.mjs` (AGENTS.md gen + gated) | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
+| codex-direct | `tested:scripts/hooks/test-check-agents-md-fresh.sh` (independently authored root files) | `tested:scripts/hooks/test-codex-run-hook.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
+| antigravity-t3 | `tested:scripts/hooks/test-check-agents-md-fresh.sh` (independently authored root files) | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
 | hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed) | `AGENTS.md (loaded)` (`tested:scripts/hermes/test-agents-reach.sh`) | `tested:scripts/hermes/test-parity-guard.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
 | copilot / cursor | `deferred` | `deferred` | `deferred` | `deferred` | `deferred` |
 
@@ -341,7 +339,7 @@ record never taints them.
 |---|---|---|---|
 | launcher | has: scripts/lanes/worker-claude-launcher.sh under headed-arm | has: the codex CLI with the himmel plugin set from scripts/codex/install-himmel-codex.sh; headless through scripts/codex/dispatch-codex-exec.sh | has: agy in a guarded T3 thread (lane antigravity-t3 in scripts/lanes/lanes.json); a headless agy call needs a headless-gemini-ok reason |
 | role profile | has: scripts/lanes/plugin-profiles.json resolved to --settings and an MCP allowlist | gap-ticketed: no Codex consumer reads scripts/lanes/plugin-profiles.json: a launcher edit under scripts/codex/ owes a role profile | gap-ticketed: no Antigravity consumer reads scripts/lanes/plugin-profiles.json: one always-on rule in .agents/rules/himmel-lane.md serves every role |
-| instruction projection | has: CLAUDE.md read natively | has: generated AGENTS.md, freshness-gated by agents-md-fresh | has: generated AGENTS.md plus .agents/rules/himmel-lane.md |
+| instruction projection | has: CLAUDE.md read natively | has: authored AGENTS.md | has: AGENTS.md plus .agents/rules/himmel-lane.md |
 | hook wiring | has: .claude/settings.json and the himmel-ops plugin hooks.json | has: .codex/hooks.json through .codex/run-hook.sh | has: .agents/hooks.json through scripts/hooks/antigravity-hook-adapter.sh |
 | deny bridge | has: a guard exits 2 to block | has: codex-hook-adapter.sh turns exit 2 into a JSON deny | has: the adapter emits a JSON deny and fails closed on error, timeout or a missing tool name |
 | tool: shell | has: Bash | has: Bash matcher | has: run_command, with a self-protect check over .agents, the gemini config and the T3 provider home |

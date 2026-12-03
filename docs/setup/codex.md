@@ -24,11 +24,7 @@ This guide is the operational checklist; that doc is the reference.
 
 ## 2. Instruction file — `AGENTS.md` (not `CLAUDE.md`)
 
-Codex does not read `CLAUDE.md`; it reads **`AGENTS.md`**. himmel generates a real
-repo `AGENTS.md` from `CLAUDE.md`, adapted to GPT anatomy. It's
-tracked and kept fresh by the `agents-md-fresh` pre-commit gate. Nothing to do at
-setup: it's already in the repo. (If you edit `CLAUDE.md`, regenerate with
-`node scripts/agents-md/generate.mjs`.)
+Codex loads the repository’s `AGENTS.md`. Edit that file directly when changing portable instructions. Claude Code has its own `CLAUDE.md`.
 
 ## 3. Plugins / marketplace — `~/.codex/config.toml`
 

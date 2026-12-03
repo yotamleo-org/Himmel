@@ -6,7 +6,7 @@
       "hooks": [
         "scripts/hooks/check-agents-md-fresh.sh"
       ],
-      "bypasses": "Skips the \"check agents md fresh\" guard (scripts/hooks/check-agents-md-fresh.sh).",
+      "bypasses": "Skips the root AGENTS.md byte budget (scripts/hooks/check-agents-md-fresh.sh).",
       "remedy": "AGENTS_MD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
