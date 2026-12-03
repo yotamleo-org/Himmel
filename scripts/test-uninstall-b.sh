@@ -586,17 +586,17 @@ case "$(cat "$U_HOME/.claude/CLAUDE.md")" in
 esac
 
 u_residue_fixture linked-rules
-mv "$U_HOME/.codex/AGENTS.md" "$TMP/owned-codex-rules"
-ln -s "$TMP/owned-codex-rules" "$U_HOME/.codex/AGENTS.md"
+mv "$U_HOME/.codex/AGENTS.md" "$U_HOME/owned-codex-rules"
+ln -s "$U_HOME/owned-codex-rules" "$U_HOME/.codex/AGENTS.md"
 link_before=$(readlink "$U_HOME/.codex/AGENTS.md") || exit 1
-cp "$TMP/owned-codex-rules" "$TMP/owned-codex-before"
+cp "$U_HOME/owned-codex-rules" "$TMP/owned-codex-before"
 u_run_fx
 assert_rc 'uninstall with dotfile-manager rules completes' 0 "$rc"
 assert_has 'uninstall keeps linked Codex rules' "kept (symlink): $U_HOME/.codex/AGENTS.md" "$out"
 if [ ! -L "$U_HOME/.codex/AGENTS.md" ] || [ "$(readlink "$U_HOME/.codex/AGENTS.md")" != "$link_before" ]; then
     echo "FAIL uninstall removed or redirected the rules symlink"; FAILED=$((FAILED + 1))
 fi
-u_same 'uninstall preserves the linked target' "$TMP/owned-codex-rules" "$TMP/owned-codex-before"
+u_same 'uninstall preserves the linked target' "$U_HOME/owned-codex-rules" "$TMP/owned-codex-before"
 
 # U19 — operator text on BOTH sides of the block survives byte-identical.
 u_residue_fixture u19
