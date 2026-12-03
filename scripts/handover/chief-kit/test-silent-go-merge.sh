@@ -329,6 +329,12 @@ echo 1 > "$STUB/rc.rc"
 run
 check "(p5d) normal post-merge WRAPPED does not re-trigger merge or false ready-check alert" "0" "$(n "$STUB/pages")"
 
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED" "- 00:50 WRAPPED — abandoned, closing the PR"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p5g) plain WRAPPED after PR-OPEN-PARKED: no merge" "0" "$(n "$STUB/merges")"
+
 reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"

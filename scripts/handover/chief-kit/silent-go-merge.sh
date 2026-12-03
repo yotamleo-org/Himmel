@@ -142,7 +142,7 @@ while IFS=$'\t' read -r label wdoc; do
     fi
     park_ln="$(grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|WRAPPED)([[:space:]]+(—|--|-))?[[:space:]]+PR-OPEN-PARKED([^A-Za-z0-9_-]|$)' "$wdoc" | tail -n 1 | cut -d: -f1)"
     if [ -n "$park_ln" ]; then
-        after_other="$(tail -n +"$((park_ln + 1))" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9_]|$)')"
+        after_other="$(tail -n +"$((park_ln + 1))" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9_]|$)')"
         after_merged="$(tail -n +"$park_ln" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?WRAPPED([^A-Za-z0-9_]|$)' | grep -iE '(^|[^A-Za-z0-9_])merged([^A-Za-z0-9_]|$)')"
         if [ -z "$after_other" ] && [ -z "$after_merged" ]; then
             parked=1

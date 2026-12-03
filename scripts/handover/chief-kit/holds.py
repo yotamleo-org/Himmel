@@ -1994,7 +1994,7 @@ def narrow_worktree(a, repo):
     if getattr(a, 'worktree', ''):
         return os.path.abspath(a.worktree)
     given = os.path.abspath(a.repo)
-    return given if given != repo else os.getcwd()
+    return given if os.path.realpath(given) != os.path.realpath(repo) else os.getcwd()
 
 
 def narrow_context(a):
