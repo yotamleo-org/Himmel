@@ -107,13 +107,16 @@ count_cmd() {
 # External-write fence (port of parity_guard.terminal_external_write_reason).
 # FAIL-CLOSED unless the operator opts in.
 if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
+    grant_libs=0
     deny_ext() {
         {
-            echo "⛔ block-terminal-write-fence: $1"
-            echo "    The codex-direct lane has no auto-mode classifier, so external-write"
-            echo "    shapes are hard-blocked. Commit locally and deliver a"
-            echo "    branch diff; the operator / trusted lane pushes and opens PRs."
-            echo "    Opt-in: set CODEX_EXTERNAL_WRITES_OK=1 in the launching shell."
+            echo "⛔ block-terminal-write-fence: $2"
+            if [ "$grant_libs" != 1 ] || ! lane_deny_guidance "$1" "$input" "$cmd_lc"; then
+                echo "    This lane has no auto-mode classifier, so external-write"
+                echo "    shapes are hard-blocked. Commit locally and report to your"
+                echo "    chief or the operator."
+                echo "    Opt-in: set CODEX_EXTERNAL_WRITES_OK=1 in the launching shell."
+            fi
         } >&2
         exit 2
     }
@@ -182,9 +185,10 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
             grant=$(lane_grant_shape "$input") || grant=''
         fi
     fi
+    [ -z "$grant" ] || exit 0
 
-    if [ "$grant" != git-push-branch ] && [ "$(count_either "$gp_shape")" -gt 0 ]; then
-        deny_ext "git push is refused (external-write class)."
+    if [ "$(count_either "$gp_shape")" -gt 0 ]; then
+        deny_ext push "git push is refused (external-write class)."
     fi
     # Flat decode: ONE position-free pass over the whole command, no quote
     # state. Drop every dollar-quote opener and decode every backslash escape (bash's ANSI-C set)
@@ -333,13 +337,13 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
     gu_dq=0; _s=$cmd_lc; cmd_lc=$cmd_dq; gu_dq=$(count_cmd "$gu_shape"); cmd_lc=$_s
     if [ "$gu_blunt" -gt 0 ] || [ "$gu_dq" -gt 0 ] ||
        [ "$(count_either "$gu_shape")" -gt 0 ]; then
-        deny_ext "rewriting a git remote / push URL is refused (external-write class)."
+        deny_ext rewrite "rewriting a git remote / push URL is refused (external-write class)."
     fi
-    if [ "$grant" != gh-pr-create ] && gh_over; then
-        deny_ext "gh is limited (external-write class): issue ops + pr/run reads only; PR mutations belong to the operator / trusted lane."
+    if gh_over; then
+        deny_ext gh "gh is limited (external-write class): issue ops + pr/run reads only; PR mutations belong to the operator / trusted lane."
     fi
-    if [ "$grant" != net-read ] && [ "$(count_either "$net_shape")" -gt 0 ]; then
-        deny_ext "network CLIs are refused (external-write class); chores are repo-local."
+    if [ "$(count_either "$net_shape")" -gt 0 ]; then
+        deny_ext net "network CLIs are refused (external-write class); chores are repo-local."
     fi
 fi
 

@@ -399,5 +399,29 @@ else
     echo "  SKIP both FIFO rows: no timeout on this host"
 fi
 
+echo "== multiline PR body and deny guidance =="
+all_on
+accept 'pr multiline single-quoted body' gh-pr-create $'gh pr create -H feat/x -t \'fix: title\' -b \'## What\n\nLine two\n\' --base main'
+accept 'pr multiline double-quoted body' gh-pr-create $'gh pr create -H feat/x -t "fix: title" -b "line 1\nline 2" -d'
+refuse 'pr multiline title refused' $'gh pr create -H feat/x -t \'line 1\nline 2\' -b body'
+refuse 'pr multiline head refused' $'gh pr create -H \'feat/x\ny\' -t a -b b'
+refuse 'pr multiline base refused' $'gh pr create -H feat/x -t a -b b -B \'main\nx\''
+refuse 'pr unquoted newline refused' $'gh pr create -H feat/x\n-t a -b b'
+refuse 'pr CR inside body refused' $'gh pr create -H feat/x -t a -b \'line 1\r\nline 2\''
+refuse 'push quoted newline refused' $'git push origin \'feat/x\ny\''
+refuse 'curl quoted newline refused' $'curl -q -g \'https://example.com/a\nb\''
+
+hint_push=$(lane_deny_guidance push "$(payload 'git push')" 'git push')
+case "$hint_push" in *'git push -u origin feat/x'*) ok ;; *) bad "push guidance names branch ($hint_push)" ;; esac
+hint_main=$(lane_deny_guidance push "$(payload 'git push' "$PRIMARY")" 'git push')
+case "$hint_main" in *'git push -u origin'*) bad "push guidance on main must not suggest push ($hint_main)" ;; *'no push is granted'*) ok ;; *) bad "push guidance on main ($hint_main)" ;; esac
+hint_pr=$(lane_deny_guidance gh "$(payload 'gh pr create --fill')" 'gh pr create --fill')
+case "$hint_pr" in *'worker-pr-open.sh'*'gh pr create -H feat/x'*) ok ;; *) bad "pr guidance names helper and shape ($hint_pr)" ;; esac
+hint_merge=$(lane_deny_guidance gh "$(payload 'gh pr merge 1')" 'gh pr merge 1')
+case "$hint_merge" in *'gh pr create -H'*) bad "merge guidance must not suggest create ($hint_merge)" ;; *'report READY'*) ok ;; *) bad "merge guidance ($hint_merge)" ;; esac
+write_cfg "{\"lane_grants\":{\"codex\":$ALL},\"lane_grants_origin\":\"$PIN\"}"
+hint_agy=$(lane_deny_guidance push "$(payload 'git push origin feat/x' "$WT" antigravity)" 'git push origin feat/x')
+case "$hint_agy" in *'CODEX_EXTERNAL_WRITES_OK'*) bad "agy guidance must not name *_OK ($hint_agy)" ;; *'lane_grants.antigravity'*) ok ;; *) bad "agy guidance ($hint_agy)" ;; esac
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

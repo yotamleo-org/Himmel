@@ -56,6 +56,12 @@ else bad "scope rules appear before CLAUDE.md body (scope=$prec_pos body=$body_p
 if grep -q "Your chief is the chief or sub-chief your brief names" "$TGT"; then
   ok "scope names the brief's chief or sub-chief as the chief"
 else bad "scope names the brief's chief or sub-chief as the chief"; fi
+if grep -q "your brief or the user's instructions win" "$TGT"; then
+  ok "scope puts the brief alongside the user's instructions at tier 1"
+else bad "scope puts the brief alongside the user's instructions at tier 1"; fi
+if grep -q "Without a brief, get user authorization before external writes" "$TGT"; then
+  ok "scope preserves user authorization for unbriefed external writes"
+else bad "scope preserves user authorization for unbriefed external writes"; fi
 if grep -q "blast radius outside the worktree" "$TGT"; then
   bad "scope does not stop agents on every write outside the worktree"
 else ok "scope does not stop agents on every write outside the worktree"; fi
@@ -278,7 +284,7 @@ astra_has "read-what-the-task-needs scoping reaches AGENTS.md" \
 astra_has "standing test-suite permission reaches AGENTS.md" \
   "bash scripts/quiet-run.sh suite -- bash <suite>"
 astra_has "the approval carve-out survives beside that permission" \
-  "Stop only on a hook or gate denial, and send up what is the operator's alone"
+  "Follow a hook's named replacement; otherwise stop on a hook or gate denial"
 astra_has "testing calibration reaches AGENTS.md" \
   "Do not repeat checks whose inputs are unchanged"
 
@@ -350,6 +356,9 @@ REAL_AGENTS="$SCRIPT_DIR/../../AGENTS.md"
 real_bytes="$(wc -c < "$REAL_AGENTS" | tr -d ' ')"
 if [ "$real_bytes" -lt 5800 ]; then ok "AGENTS.md is under 5800 bytes ($real_bytes)"
 else bad "AGENTS.md is under 5800 bytes ($real_bytes)"; fi
+if grep -q "edit handover records only through the handover skill" "$REAL_AGENTS"; then
+  ok "AGENTS.md distinguishes handover records from brief-named state-repo files"
+else bad "AGENTS.md distinguishes handover records from brief-named state-repo files"; fi
 for forbidden in 'run-shell-tests.sh' 'Send each search as its own tool call' 'spawns a top-model child' 'claude -p'; do
   if grep -qF -- "$forbidden" "$REAL_AGENTS"; then bad "AGENTS.md holds no: $forbidden"
   else ok "AGENTS.md holds no: $forbidden"; fi

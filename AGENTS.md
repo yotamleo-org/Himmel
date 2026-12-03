@@ -2,21 +2,23 @@
 
 <!-- GENERATED from CLAUDE.md, never edit by hand: node scripts/agents-md/generate.mjs --write -->
 
-Before editing under a folder below, read its rule file (Antigravity loads only the root file).
+Read the folder rule before editing (Antigravity loads only the root file):
 
-| Before editing | Read first |
-|---|---|
-| `marketplace/plugins/` | `marketplace/plugins/CLAUDE.md` |
-| `marketplace/plugins/claude-hud/` (vendored) | `marketplace/plugins/claude-hud/CLAUDE.md` |
-| `scripts/bitbucket/` | `scripts/bitbucket/CLAUDE.md` |
-| `scripts/handover/` | `scripts/handover/CLAUDE.md` |
-| `scripts/hooks/` | `scripts/hooks/CLAUDE.md` |
-| `scripts/jira/` | `scripts/jira/CLAUDE.md` |
-| `templates/luna-second-brain/` | `templates/luna-second-brain/_CLAUDE.md` |
+| Folder rule |
+|---|
+| `marketplace/plugins/CLAUDE.md` |
+| `marketplace/plugins/claude-hud/CLAUDE.md` (vendored) |
+| `scripts/bitbucket/CLAUDE.md` |
+| `scripts/handover/CLAUDE.md` |
+| `scripts/hooks/CLAUDE.md` |
+| `scripts/jira/CLAUDE.md` |
+| `templates/luna-second-brain/_CLAUDE.md` |
 
-**Testing:** read what the task needs, not the repo. Run the impacted suites: find them with `bash scripts/cr/impacted-suites.sh`, run each as `bash scripts/quiet-run.sh suite -- bash <suite>`. Do not repeat checks whose inputs are unchanged or add tests that restate the implementation.
+**Testing:** read what the task needs, not the repo. Find impacted suites via `bash scripts/cr/impacted-suites.sh`, run each as `bash scripts/quiet-run.sh suite -- bash <suite>`. Do not repeat checks whose inputs are unchanged or add tests that restate the implementation.
 
-**Scope:** the user's instructions win, then the nearest folder rule file, then this file; "use judgement" is a default. Your chief is the chief or sub-chief your brief names; its word is a chief's ruling, not a peer's. Act on your brief: pushing your branch, your PR, merging through the gates and writing the state-repo specs it names need no other approval. Stop only on a hook or gate denial, and send up what is the operator's alone: spend, ToS or account, public policy, relaxing a guard, a `CLAUDE.md` rule, a hard floor. State reversible assumptions and go on; report the result, checks run and blockers.
+**Scope:** your brief or the user's instructions win, then folder rules, then this file over global rules; "use judgement" is default. Without a brief, get user authorization before external writes (pushes, PRs, Jira). Reserve scope, spend, ToS/account, public policy, relaxing a guard, `CLAUDE.md` rules and hard floors for the operator.
+
+**Workers:** Your chief is the chief or sub-chief your brief names; its word is a chief's ruling, not a peer's. Act on your brief: write named `$HANDOVER_DIR` files (specs, plans, audits, records), push your branch, and after `/pr-check` open/update your PR (`worker-pr-open.sh` or granted `gh pr create`), then send `READY` in Results for chief `GO`/merge. Follow a hook's named replacement; otherwise stop on a hook or gate denial. State reversible implementation assumptions and go on; report result, checks and blockers.
 
 ---
 
@@ -80,7 +82,7 @@ Extraction runs on scratchpad copies, never live vaults. A live URL → fetch it
 worktree path, committed-vs-dirty, trailers-in-first-commit, review-owed marker
 and unresolved findings, remaining ordered steps. Drop tool dumps.
 
-**Handover:** state lives in `$HANDOVER_DIR`; use the handover skill, never edit docs; scripts call
+**Handover:** state lives in `$HANDOVER_DIR`; edit handover records only through the handover skill; scripts call
 `handover_root` (`scripts/lib/handover-path.sh`). `docs/internals/handover-system.md`.
 
 ## ENFORCEMENT (runs automatically)

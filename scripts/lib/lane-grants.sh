@@ -166,16 +166,11 @@ lane_origin_ok() (
     return 0
 )
 
-lane_grant_argv() (
-    LC_ALL=C
-    s="${1:-}"
-    case "$s" in *$'\n'*|*$'\r'*) return 1 ;; esac
+_lane_grant_lex() {
+    local s="${1:-}" n i=0 q='' word='' have=0 c
+    _LANE_ARGV=()
+    case "$s" in *$'\r'*) return 1 ;; esac
     n=${#s}
-    i=0
-    q=''
-    word=''
-    have=0
-    out=''
     while [ "$i" -lt "$n" ]; do
         c=${s:i:1}
         i=$((i + 1))
@@ -193,7 +188,11 @@ lane_grant_argv() (
         fi
         case "$c" in
             ' '|$'\t')
-                if [ "$have" = 1 ]; then out=$out$word$'\n'; word=''; have=0; fi
+                if [ "$have" = 1 ]; then
+                    _LANE_ARGV[${#_LANE_ARGV[@]}]=$word
+                    word=''
+                    have=0
+                fi
                 ;;
             "'"|'"') q=$c; have=1 ;;
             [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./:=@,+-])
@@ -205,8 +204,30 @@ lane_grant_argv() (
         esac
     done
     [ -z "$q" ] || return 1
-    if [ "$have" = 1 ]; then out=$out$word$'\n'; fi
-    printf '%s' "$out"
+    if [ "$have" = 1 ]; then
+        _LANE_ARGV[${#_LANE_ARGV[@]}]=$word
+    fi
+    return 0
+}
+
+_lane_grant_argv_into() {
+    local _had_lc=0 _old_lc='' _rc=0
+    if [ "${LC_ALL+x}" = x ]; then _had_lc=1; _old_lc=$LC_ALL; fi
+    LC_ALL=C
+    _lane_grant_lex "${1:-}" || _rc=$?
+    if [ "$_had_lc" = 1 ]; then LC_ALL=$_old_lc; else unset LC_ALL; fi
+    return "$_rc"
+}
+
+lane_grant_argv() (
+    LC_ALL=C
+    case "${1:-}" in *$'\n'*|*$'\r'*) return 1 ;; esac
+    _lane_grant_lex "${1:-}" || return 1
+    if [ "${#_LANE_ARGV[@]}" -gt 0 ]; then
+        for word in "${_LANE_ARGV[@]}"; do
+            printf '%s\n' "$word"
+        done
+    fi
 )
 
 lane_net_host_ok() {
@@ -308,8 +329,13 @@ _lane_shape_pr() {
         seen="$seen$key "
         case "$key" in
             draft|fill) ;;
+            body)
+                [ "$#" -ge 2 ] || return 1
+                shift
+                ;;
             *)
                 [ "$#" -ge 2 ] || return 1
+                case "$2" in *$'\n'*) return 1 ;; esac
                 if [ "$key" = head ]; then _LANE_HEAD=$2; fi
                 if [ "$key" = base ]; then
                     case "$2" in ''|*[!A-Za-z0-9._/-]*) return 1 ;; esac
@@ -351,9 +377,21 @@ _lane_scope_ok() (
     return 0
 )
 
+_lane_no_nl() {
+    local w
+    for w in "$@"; do
+        case "$w" in *$'\n'*) return 1 ;; esac
+    done
+}
+
+_lane_branch_of() (
+    _lane_unset_git
+    _branch_set "${1:-}" || return 1
+    printf '%s\n' "$_BRANCH_OUT"
+)
+
 lane_grant_shape() {
-    local payload="${1:-}" lane command cwd words word cap='' named=''
-    local argv
+    local payload="${1:-}" lane command cwd cap='' named=''
     _lane_helpers || return 1
     printf '%s' "$payload" | jq -e '
         .tool_name == "Bash" and (.himmel_lane == "antigravity" or .himmel_lane == "codex")
@@ -367,15 +405,12 @@ lane_grant_shape() {
     command=$(printf '%s' "$payload" | jq -r '.tool_input.command' && printf .) || return 1
     command=${command%$'\n.'}
     [[ $command =~ ^[[:blank:]]*(git[[:blank:]]+push|gh[[:blank:]]+pr[[:blank:]]+create|curl[[:blank:]]+-q|wget[[:blank:]]+--no-config)([[:blank:]]|$) ]] || return 1
-    words=$(lane_grant_argv "$command" && printf .) || return 1
-    words=${words%.}
-    argv=()
-    while IFS= read -r word; do
-        argv[${#argv[@]}]=$word
-    done <<<"${words%$'\n'}"
-    set -- "${argv[@]}"
+    _lane_grant_argv_into "$command" || return 1
+    [ "${#_LANE_ARGV[@]}" -gt 0 ] || return 1
+    set -- "${_LANE_ARGV[@]}"
     case "${1:-} ${2:-}" in
         'git push')
+            _lane_no_nl "$@" || return 1
             if [ "$#" = 4 ] && [ "$3" = origin ]; then
                 named=$4
             elif [ "$#" = 5 ] && [ "$4" = origin ] && { [ "$3" = -u ] || [ "$3" = --set-upstream ]; }; then
@@ -391,8 +426,8 @@ lane_grant_shape() {
             named=$_LANE_HEAD
             cap=gh-pr-create
             ;;
-        'curl -q') _lane_shape_curl "$@" || return 1; cap=net-read ;;
-        'wget --no-config') _lane_shape_wget "$@" || return 1; cap=net-read ;;
+        'curl -q') _lane_no_nl "$@" || return 1; _lane_shape_curl "$@" || return 1; cap=net-read ;;
+        'wget --no-config') _lane_no_nl "$@" || return 1; _lane_shape_wget "$@" || return 1; cap=net-read ;;
         *) return 1 ;;
     esac
     lane_grant_has "$lane" "$cap" || return 1
@@ -402,6 +437,69 @@ lane_grant_shape() {
     cwd=$(printf '%s' "$payload" | jq -r '.tool_input.cwd // .cwd // ""') || return 1
     _lane_scope_ok "$cwd" "$cap" "$named" || return 1
     printf '%s\n' "$cap"
+}
+
+lane_deny_guidance() {
+    local kind="${1:-}" payload="${2:-}" cmd_lc="${3:-}" lane='' cwd='' br='' probe='' got=''
+    _lane_helpers || return 1
+    printf '%s' "$payload" | jq -e 'type == "object"' >/dev/null 2>&1 || return 1
+    lane=$(printf '%s' "$payload" | jq -r '.himmel_lane // ""') || lane=''
+    cwd=$(printf '%s' "$payload" | jq -r '.tool_input.cwd // .cwd // ""') || cwd=''
+    local m_re='(^|[;&|(])[[:space:]]*gh(\.exe)?[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)'
+    if [ "$kind" = gh ] && [[ $cmd_lc =~ $m_re ]]; then
+        echo "    Merge is never granted on worker lanes. When your brief's gates pass,"
+        echo "    report READY through Results so your chief runs merge-on-green.sh with"
+        echo "    the required GO (or hand back to the operator)."
+        return 0
+    fi
+    if [ "$kind" = push ] && lane_grant_has "$lane" git-push-branch; then
+        br=$(_lane_branch_of "$cwd") || br=''
+        if [ -n "$br" ] && [[ $br =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            probe=$(printf '%s' "$payload" | jq -c --arg c "git push -u origin $br" '.tool_input.command = $c') || probe=''
+            if [ -n "$probe" ]; then got=$(lane_grant_shape "$probe") || got=''; fi
+        fi
+        if [ "$got" = git-push-branch ]; then
+            echo "    Lane '$lane' holds git-push-branch here, but this command shape is not granted."
+            echo "    If your task assigns pushing '$br', run one standalone literal command:"
+            echo "      git push -u origin $br"
+            echo "    Protected/default branches, --force, --no-verify, HEAD/refspecs, other remotes, and &&/; stay blocked."
+        else
+            echo "    Lane '$lane' holds git-push-branch, but no push is granted in this checkout/call"
+            echo "    (requires a non-protected feature branch in the pinned lane_grants_origin repo, with standard tool args)."
+            echo "    Report this blocker to your chief, or to the operator if you have no chief."
+        fi
+        return 0
+    fi
+    if [ "$kind" = gh ] && lane_grant_has "$lane" gh-pr-create; then
+        br=$(_lane_branch_of "$cwd") || br=''
+        if [ -n "$br" ] && [[ $br =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            probe=$(printf '%s' "$payload" | jq -c --arg c "gh pr create -H $br -t t -b b" '.tool_input.command = $c') || probe=''
+            if [ -n "$probe" ]; then got=$(lane_grant_shape "$probe") || got=''; fi
+        fi
+        if [ "$got" = gh-pr-create ]; then
+            echo "    Lane '$lane' holds gh-pr-create here, but this command shape is not granted."
+            echo "    If your task assigns opening a PR for '$br' (after /pr-check):"
+            echo "      - Chief's worker (preferred, reads files): bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>"
+            echo "      - Direct granted shape (-H required; no -F/--body-file, --repo, &&/;, \$() or backticks):"
+            echo "        gh pr create -H $br -t '<title>' -b '<body>'"
+            echo "    Other gh mutations (pr edit/comment/review/close/merge, gh api) stay blocked; report blockers in Results."
+        else
+            echo "    Lane '$lane' holds gh-pr-create, but PR creation is not granted in this checkout/call"
+            echo "    (requires a non-protected feature branch in the pinned lane_grants_origin repo, origin as sole remote, and standard tool args)."
+            echo "    Report this blocker to your chief, or to the operator if you have no chief."
+        fi
+        return 0
+    fi
+    if [ "$lane" = antigravity ]; then
+        echo "    The antigravity lane has no grant for this command shape in this checkout."
+        echo "    Commit locally and report the branch/blocker to your chief or the operator"
+        echo "    (operator grants live in lane_grants.antigravity in ~/.himmel/config.json; env *_OK vars are stripped on Antigravity)."
+    else
+        echo "    This lane has no grant for this command shape in this checkout."
+        echo "    Commit locally and report the branch/blocker to your chief or the operator"
+        echo "    (operator grants live in lane_grants in ~/.himmel/config.json, or CODEX_EXTERNAL_WRITES_OK=1 in the launching shell)."
+    fi
+    return 0
 }
 
 lane_grants_report() {

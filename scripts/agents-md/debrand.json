@@ -6,8 +6,8 @@
   },
   {
     "from": "use `/handover`, never edit docs",
-    "to": "use the handover skill, never edit docs",
-    "note": "Claude Code slash command -> skill, which every harness here loads under its own mechanism. LIVE."
+    "to": "edit handover records only through the handover skill",
+    "note": "Claude Code slash command -> skill; distinguishes skill-managed handover records from separately authored specs, plans and audits under specs/. LIVE."
   },
   {
     "from": "(e.g. `EDIT_ON_MAIN_OK=1 claude`)",

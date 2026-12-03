@@ -1490,6 +1490,10 @@ assert_pass "LG4 a payload that already holds himmel_lane codex ends up antigrav
     "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
 assert_pass "LG11 the recorded args keys WaitMsBeforeAsync and toolSummary keep the grant" \
     "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, toolSummary:"x"}')" "${LGENV[@]}"
+assert_pass "LG11 NotificationTimeoutSeconds and IsDaemon false keep the grant" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, NotificationTimeoutSeconds:30, IsDaemon:false, toolSummary:"x"}')" "${LGENV[@]}"
+assert_deny "LG11 IsDaemon true leaves the lane unnamed: push denied" "git push is refused" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {IsDaemon:true}')" "${LGENV[@]}"
 for extra in workdir cwd himmel_lane; do
     assert_deny "LG11 an extra args key $extra leaves the lane unnamed: push denied" "git push is refused" \
         "$(lg_cmd "$LG_PUSH" | jq -c --arg k "$extra" '.toolCall.args[$k] = "/elsewhere"')" "${LGENV[@]}"

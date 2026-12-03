@@ -391,6 +391,27 @@ for c in 'git push origin main' 'git push -f origin feat/x' 'git push origin fea
     'gh pr create --head feat/x --title T --web'; do
     lg "A3 grants on, floor: $c" block "$c" "$LGW" antigravity
 done
+lg_cfg '{"lane_grants":{"codex":["git-push-branch","gh-pr-create"]},"lane_grants_origin":"github.com/acme/fixture"}'
+lg "M1 multiline PR body with fence keywords inside quotes allowed" allow \
+    $'gh pr create -H feat/x -t \'fix: title\' -b \'## Summary\ngit push origin main\ngit config url.x.insteadOf y\ncurl https://evil.example/x\n> markdown quote\''
+lg "M2 multiline PR title still denied" block \
+    $'gh pr create -H feat/x -t \'bad\ntitle\' -b ok'
+lg_err() {
+    local json err rc
+    json=$(jq -cn --arg c "$1" --arg d "${2:-$LGW}" --arg l "${3:-codex}" \
+        '{tool_name:"Bash",tool_input:{command:$c},cwd:$d,himmel_lane:$l}')
+    err=$(printf '%s' "$json" | env HOME="$LGH" XDG_CONFIG_HOME="$LGH/.config" CLAUDE_PROJECT_DIR="$LGP" bash "$GUARD" 2>&1 >/dev/null); rc=$?
+    if [ "$rc" = 2 ]; then ok "$4 (exit 2)"; else bad "$4 — expected exit 2 got $rc"; fi
+    printf '%s' "$err"
+}
+e_push=$(lg_err 'git push' "$LGW" codex "D1 bare git push denied")
+case "$e_push" in *'git push -u origin feat/x'*) ok "D1 bare push names exact granted push" ;; *) bad "D1 bare push message ($e_push)" ;; esac
+e_pr=$(lg_err 'gh pr create --fill' "$LGW" codex "D2 pr create without -H denied")
+case "$e_pr" in *'gh pr create -H feat/x'* ) ok "D2 pr create names exact granted shape" ;; *) bad "D2 pr create message ($e_pr)" ;; esac
+e_merge=$(lg_err 'gh pr merge 1' "$LGW" codex "D3 pr merge denied")
+case "$e_merge" in *'gh pr create -H'*) bad "D3 merge must not suggest pr create ($e_merge)" ;; *'report READY'*) ok "D3 merge directs worker to report READY" ;; *) bad "D3 merge message ($e_merge)" ;; esac
+e_agy=$(lg_err 'git push origin feat/x' "$LGW" antigravity "D4 ungranted antigravity push denied")
+case "$e_agy" in *'CODEX_EXTERNAL_WRITES_OK'*) bad "D4 antigravity message must not advertise *_OK ($e_agy)" ;; *'lane_grants.antigravity'*) ok "D4 antigravity message names lane_grants.antigravity" ;; *) bad "D4 antigravity message ($e_agy)" ;; esac
 rm -f "$LGC"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

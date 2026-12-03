@@ -4624,8 +4624,9 @@ types. `git-push-branch` and `gh-pr-create` also need `lane_grants_origin`.
 `scripts/hooks/antigravity-hook-adapter.sh` writes `himmel_lane: "antigravity"`
 into its `run_command` payload and denies the call if it cannot. It names the
 lane only when the call's arguments are within `CommandLine`,
-`WaitMsBeforeAsync` and `toolSummary`; any other argument (a per-call directory
-would be one) leaves the lane unnamed, so no grant applies. No environment
+`WaitMsBeforeAsync`, `NotificationTimeoutSeconds`, `IsDaemon` (`false` or `null`
+only) and `toolSummary`; any other argument (a per-call directory or `IsDaemon:
+true` would be one) leaves the lane unnamed, so no grant applies. No environment
 variable names a lane, and a Claude payload never carries the key. The
 Antigravity chain also runs `check-cr-marker-on-pr-create.sh` and
 `block-fork-sync-pr.sh`, so a granted `gh pr create` meets the same review marker
@@ -4645,7 +4646,7 @@ operator whether Codex gets the fetch grant.
 | Grant | The one shape |
 |---|---|
 | `git-push-branch` | `git push origin B`, `git push -u origin B` or `git push --set-upstream origin B`; `B` is the cwd's current branch and not protected |
-| `gh-pr-create` | `gh pr create` with `--head B`, and at most once each: `--title`, `--body`, `--base`, `--draft`, `--fill` (or their short forms); `origin` is the only remote |
+| `gh-pr-create` | `gh pr create` with `--head B`, and at most once each: `--title`, `--body` (quoted LF allowed in `--body` only; no CR), `--base`, `--draft`, `--fill` (or their short forms); `origin` is the only remote |
 | `net-read` | one `https://` URL to stdout: `curl -q -g` plus only `-sSfg`, `--silent`, `--show-error`, `--fail`, `--compressed`, `-m N`; or `wget --no-config --max-redirect=0` with `-O -` (or its joined forms), optionally `-q`. No `-L`. Hosts: see Fetch host lists below |
 
 The command must be one simple command of literal words: no expansion,
@@ -4696,11 +4697,11 @@ flowchart LR
   A[lane tool call] --> B[adapter writes himmel_lane]
   B --> C{one literal simple command, one of the three fence shapes?}
   C -->|yes| D{trusted config grants it; scope, branch, origin pin hold?}
-  D -->|yes| E[skip only that arm; the rewrite arm still runs]
+  D -->|yes| E[allow: one verified literal command; later hooks still run]
   B -->|jq fails: no lane| Z[today's deny arms decide]
   C -->|no| Z
   D -->|no| Z
-  E -->|any other arm or hook matches| Z
+  E -->|a later hook in the chain matches| Z
 ```
 
 **What no grant lifts:** a push to main, master or the default branch; a force
