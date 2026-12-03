@@ -165,6 +165,22 @@ case "$out" in
   *permissionDecision*) bad "R8 control: wired MCP chain allows a Codex-spelled benign T3 read (rc=$rc out=$out)";;
   *) if [ "$rc" -eq 0 ]; then ok "R8 control: wired MCP chain allows a Codex-spelled benign T3 read"; else bad "R8 control: wired MCP chain allows a Codex-spelled benign T3 read (rc=$rc)"; fi;;
 esac
+SPAWN_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Agent|spawn_agent") | .hooks[0].command' "$REPO/.codex/hooks.json" | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
+out="$(HOME="$TMP/home" run "$SPAWN_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6-luna","tool_name":"spawn_agent","tool_input":{"message":"subtask"}}')"; rc=$?
+case "$out" in
+  *'"permissionDecision":"deny"'*'leaf helpers never delegate'*) ok "R9: wired Agent|spawn_agent chain denies spawn_agent from gpt-6-luna";;
+  *) bad "R9: wired Agent|spawn_agent chain denies spawn_agent from gpt-6-luna (rc=$rc out=$out)";;
+esac
+out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6-luna","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}}')"
+case "$out" in
+  *'"permissionDecision":"deny"'*'leaf helpers never delegate'*) ok "R9: wired MCP chain denies T3 launch from gpt-6-luna";;
+  *) bad "R9: wired MCP chain denies T3 launch from gpt-6-luna ($out)";;
+esac
+out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6.2-sol","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}}')"
+case "$out" in
+  *'"permissionDecision":"deny"'*'Grok provider uses Grok models (grok-*) only'*) ok "R9: wired MCP chain denies Carbon on Grok";;
+  *) bad "R9: wired MCP chain denies Carbon on Grok ($out)";;
+esac
 
 echo "== (g) lane grants through the adapter (HIMMEL-11204) =="
 FIX="$(cd "$TMP" && pwd -P)/fix"; FIXWT="$FIX-wt"

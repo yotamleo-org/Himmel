@@ -101,6 +101,83 @@ run "antigravity orchestrator: gemini-pro-orchestrator-argon is refused" 2 "inel
 run "antigravity retired: gemini-4-argon is refused" 2 "gemini-4-neon" "$(launch 'ROUTE: design' gemini-4-argon high antigravity thought_level)"
 run "unranked external harness: grok with known ROUTE passes" 0 - "$(launch 'ROUTE: research' grok-custom '' grok)"
 run "unranked external harness: grok with unknown ROUTE is refused" 2 "which the routing table does not have" "$(launch 'ROUTE: nonsense' grok-custom '' grok)"
+run "operator Grok rule: gemini-4-carbon on grok is refused at provider boundary" 2 "Grok provider uses Grok models (grok-*) only, and gemini-4-carbon belongs on Antigravity" \
+    "$(launch 'ROUTE: design' gemini-4-carbon high grok thought_level)"
+run "operator Grok rule: composer-2.5 on grok is refused at provider boundary" 2 "Grok provider uses Grok models (grok-*) only" \
+    "$(launch 'ROUTE: research' composer-2.5 '' grok)"
+run "operator Grok rule: default model on grok is refused at provider boundary" 2 "Grok provider uses Grok models (grok-*) only" \
+    "$(launch 'ROUTE: research' default '' grok)"
+run "operator Grok rule: claude-opus-5-5 on grok is refused at provider boundary" 2 "Grok provider uses Grok models (grok-*) only" \
+    "$(launch 'ROUTE: design' claude-opus-5-5 high grok effort)"
+run "operator Carbon rule: gemini-4-carbon on cursor is refused" 2 "Antigravity" \
+    "$(launch 'ROUTE: design' gemini-4-carbon high cursor thought_level)"
+run "operator Carbon rule: gemini-4-carbon on codex is refused" 2 "Antigravity" \
+    "$(launch 'ROUTE: design' gemini-4-carbon high codex thought_level)"
+run "operator Carbon rule: gemini-4-carbon on antigravity passes" 0 - \
+    "$(launch 'ROUTE: design' gemini-4-carbon high antigravity thought_level)"
+run "operator Carbon rule: gemini-4-carbon via modelSelection.provider agy passes" 0 - \
+    '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: design","modelSelection":{"provider":"agy","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}}'
+run "provider conflict: instanceId grok with provider antigravity is refused" 2 "conflicting target instance" \
+    '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: design","modelSelection":{"instanceId":"grok","provider":"antigravity","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}}'
+run "CR2: modelSelection.provider antigravity with unranked claude-opus-5-5 is refused" 2 "gemini-4-neon" \
+    '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: design","modelSelection":{"provider":"antigravity","model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}}'
+run "CR2: delegate_task driverKind antigravity with unranked claude-opus-5-5 is refused" 2 "gemini-4-neon" \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design","role":"design","target":{"driverKind":"antigravity","model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}}'
+run "CR2: inherited Antigravity caller omitting providerInstanceId refuses claude-opus-5-5" 2 "gemini-4-neon" \
+    '{"caller_harness":"antigravity","caller_instance":"antigravity","tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}}'
+run "CR2: inherited Codex caller omitting providerInstanceId refuses claude-sonnet-5-5" 2 "Claude models run on Claude" \
+    '{"himmel_lane":"codex","tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"implementation","target":{"model":"claude-sonnet-5-5","options":[{"id":"effort","value":"high"}]}}}'
+mkdir -p "$TMP/t3cfg/userdata"
+printf '{"providerInstances":{"teamAgy":{"driver":"antigravity"},"teamGrok":{"driver":"grok"},"teamCodex":{"driver":"codex"}}}\n' >"$TMP/t3cfg/userdata/settings.json"
+run "CR2: custom providerInstances driver antigravity refuses unranked claude-opus-5-5" 2 "gemini-4-neon" \
+    "$(launch 'ROUTE: design' claude-opus-5-5 high teamAgy thought_level)" T3CODE_HOME="$TMP/t3cfg"
+run "CR2: custom providerInstances driver antigravity admits Carbon on design" 0 - \
+    "$(launch 'ROUTE: design' gemini-4-carbon high teamAgy thought_level)" T3CODE_HOME="$TMP/t3cfg"
+run "CR2: custom providerInstances driver grok refuses Carbon" 2 "Grok provider uses Grok models (grok-*) only" \
+    "$(launch 'ROUTE: design' gemini-4-carbon high teamGrok thought_level)" T3CODE_HOME="$TMP/t3cfg"
+run "CR2: custom providerInstances driver codex admits gpt-6.2-sol on build" 0 - \
+    "$(launch 'ROUTE: build' gpt-6.2-sol high teamCodex reasoningEffort)" T3CODE_HOME="$TMP/t3cfg"
+
+run "CR4: HIMMEL_ROUTE_TRUST=yes refuses leaf Hydrogen on extract" 2 "leaf" \
+    "$(launch 'ROUTE: extract' gemini-4-hydrogen medium antigravity thought_level)" HIMMEL_ROUTE_TRUST=yes
+run "CR4: HIMMEL_ROUTE_CLASS=salus refuses leaf Luna on extract" 2 "leaf" \
+    "$(launch 'ROUTE: extract' gpt-6-luna medium codex reasoningEffort)" HIMMEL_ROUTE_CLASS=salus
+mkdir -p "$TMP/vault-fx/.obsidian" "$TMP/vault-fx/notes"
+run "CR4: payload cwd under .obsidian vault refuses leaf Hydrogen on extract" 2 "leaf" \
+    '{"cwd":"'"$TMP"'/vault-fx/notes","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: extract","modelSelection":{"instanceId":"antigravity","model":"gemini-4-hydrogen","options":[{"id":"thought_level","value":"medium"}]}}}'
+STEP_EV="$TMP/failed-check.log"
+printf 'ticket: PROJ-77\nleg: N1\nFAIL check\n' >"$STEP_EV"
+run "CR4: +1 step-up succeeds when HIMMEL_ROUTE_TICKET and HIMMEL_ROUTE_LEG are forwarded" 0 - \
+    "$(launch "ROUTE: research +1 evidence:$STEP_EV" claude-sonnet-5-5 high)" HIMMEL_ROUTE_TICKET=PROJ-77 HIMMEL_ROUTE_LEG=N1
+run "CR4: +1 step-up fails without HIMMEL_ROUTE_TICKET and HIMMEL_ROUTE_LEG" 2 "no-authority" \
+    "$(launch "ROUTE: research +1 evidence:$STEP_EV" claude-sonnet-5-5 high)"
+
+AGY_TP_LEAF="$TMP/agy-leaf.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: ticket-audit\\ncheck tickets</USER_REQUEST>"}\n' >"$AGY_TP_LEAF"
+AGY_TP_STD="$TMP/agy-std.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey repo</USER_REQUEST>"}\n' >"$AGY_TP_STD"
+AGY_TP_STEP="$TMP/agy-step.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: extract +1 evidence:/x\\nstepped</USER_REQUEST>"}\n' >"$AGY_TP_STEP"
+run "CR6: medium Hydrogen on leaf ROUTE ticket-audit in transcript_path is refused" 2 "leaf helpers never delegate" \
+    '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$AGY_TP_LEAF"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "CR6: medium Hydrogen on standard ROUTE research in transcript_path passes" 0 - \
+    '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$AGY_TP_STD"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "CR6: medium Hydrogen on stepped +1 ROUTE in transcript_path passes" 0 - \
+    '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$AGY_TP_STEP"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "CR6: medium Hydrogen with no ROUTE in transcript_path is not inferred as leaf" 0 - \
+    '{"caller_model":"gemini-4-hydrogen-tiered-medium","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+CX_TP_LUNA="$TMP/cx-luna.jsonl"
+printf '{"timestamp":"2026-12-03T00:00:00Z","type":"session_meta","payload":{"id":"cx-1"}}\n{"timestamp":"2026-12-03T00:00:01Z","type":"turn_context","payload":{"turn_id":"t1","model":"gpt-6-luna","effort":"medium"}}\n' >"$CX_TP_LUNA"
+run "CR6: Codex turn_context gpt-6-luna in transcript_path is refused on T3 launch" 2 "leaf helpers never delegate" \
+    '{"transcript_path":"'"$CX_TP_LUNA"'","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}}'
+run "CR6: Codex pre-tool-use top-level model gpt-6-luna is refused on spawn_agent" 2 "leaf helpers never delegate" \
+    '{"model":"gpt-6-luna","tool_name":"spawn_agent","tool_input":{"message":"do subtask"}}'
+run "CR6: Codex pre-tool-use top-level model gpt-6.2-sol passes on spawn_agent" 0 - \
+    '{"model":"gpt-6.2-sol","tool_name":"spawn_agent","tool_input":{"message":"do subtask"}}'
+CL_TP_HAIKU="$TMP/cl-haiku.jsonl"
+printf '{"type":"assistant","message":{"role":"assistant","model":"claude-haiku-5-5-20251001","content":[{"type":"text","text":"hi"}]}}\n' >"$CL_TP_HAIKU"
+run "CR6: Claude assistant model claude-haiku-5-5 in transcript_path is refused on Agent" 2 "leaf helpers never delegate" \
+    '{"transcript_path":"'"$CL_TP_HAIKU"'","tool_name":"Agent","tool_input":{"prompt":"ROUTE: research\nx","model":"sonnet"}}'
 run "a chief-shaped kind the table does not have is refused, not exempted" 2 "unknown-kind" "$(launch 'ROUTE: chief-anything' claude-fable-5-2 high)"
 run "1802: a chief thread on Fable passes" 0 - "$(launch 'ROUTE: chief' claude-fable-5-2 high)"
 run "1802: a chief thread on codex gpt-6.2-sol at high passes" 0 - "$(launch 'ROUTE: chief' gpt-6.2-sol high codex reasoningEffort)"

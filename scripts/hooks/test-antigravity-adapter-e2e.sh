@@ -585,9 +585,23 @@ assert_deny "t3_thread_launch with Hydrogen on build is refused by guard-t3-rout
 assert_deny "t3_thread_launch from a gemini-4-hydrogen-tiered-low leaf caller is refused" "leaf helpers never delegate" \
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' | jq -c '.modelName = "gemini-4-hydrogen-tiered-low"')"
 assert_deny "invoke_subagent from a gemini-4-hydrogen-low leaf caller is refused" "leaf helpers never delegate" \
-    "$(jq -c '.modelName = "gemini-4-hydrogen-low"' "$FIX/pre-invoke-subagent.json")"
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen-low"')"
+assert_deny "invoke_subagent from bare gemini-4-hydrogen with HIMMEL_SESSION_EFFORT=low is refused" "leaf helpers never delegate" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen"')" HIMMEL_SESSION_EFFORT=low
+AGY_MED_LEAF_TP="$TMP/agy-med-leaf.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: edit-list\\napply edits</USER_REQUEST>"}\n' >"$AGY_MED_LEAF_TP"
+AGY_MED_STD_TP="$TMP/agy-med-std.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey files</USER_REQUEST>"}\n' >"$AGY_MED_STD_TP"
+assert_deny "invoke_subagent from medium Hydrogen on leaf ROUTE edit-list is refused" "leaf helpers never delegate" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_LEAF_TP" '.modelName = "gemini-4-hydrogen-tiered-medium" | .transcriptPath = $tp')"
+assert_pass "invoke_subagent from medium Hydrogen on standard ROUTE research passes" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_STD_TP" '.modelName = "gemini-4-hydrogen-tiered-medium" | .transcriptPath = $tp')"
+assert_deny "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and refuses third-party claude-opus-5-5" "gemini-4-neon" \
+    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "t3_thread_launch selecting gemini-4-carbon on Grok is refused" "Grok provider uses Grok models (grok-*) only" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_pass "invoke_subagent from a gemini-4-hydrogen-tiered-high standard caller passes" \
-    "$(jq -c '.modelName = "gemini-4-hydrogen-tiered-high"' "$FIX/pre-invoke-subagent.json")"
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen-tiered-high"')"
 assert_deny "T3 tool mcp_t3-code_pull_request_merge is refused by guard-t3-thread-tools rule t3-pr-route" "t3-pr-route" \
     "$(make_pre mcp_t3-code_pull_request_merge '{"number":7,"expectedHeadSha":"0123456789abcdef0123456789abcdef01234567"}')"
 assert_deny "T3 tool mcp_t3-code_pull_request_create is refused by guard-t3-thread-tools rule t3-pr-route" "t3-pr-route" \

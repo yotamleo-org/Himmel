@@ -459,5 +459,7 @@ mcp_chain_deny "Codex MCP chain denies a direct-server bypass delegate_task (gua
 mcp_chain_deny "Codex MCP chain denies an off-route codex launch (guard-t3-route)" "mcp__t3_code__t3_thread_launch" '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"codex","model":"gpt-6.2-astra","options":[{"id":"reasoningEffort","value":"high"}]}}' "gpt-6.2-sol"
 mcp_chain_deny "Codex MCP chain denies an unrouted delegate_task (guard-t3-route)" "mcp__t3-code__delegate_task" '{"task":"do work","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}' "has no route"
 
+mcp_chain_deny "Codex MCP chain denies Carbon on Grok (guard-t3-route)" "mcp__t3_code__t3_thread_launch" '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}' "Grok provider uses Grok models (grok-*) only"
+
 if [ "$fails" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $fails case(s) failed"; exit 1
