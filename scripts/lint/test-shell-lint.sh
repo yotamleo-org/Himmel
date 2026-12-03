@@ -1271,12 +1271,21 @@ assert_contains "20g --help documents [octal-arith]" "[octal-arith]" "$OUT20H"
 printf '\nCase 21: pre-commit hook + baseline + CI changed-files step\n'
 
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+mkdir -p "$TMP_ROOT/batch-bin"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nprintf "called\\n" >> "$SC_CALLS"\n' > "$TMP_ROOT/batch-bin/shellcheck"
+chmod +x "$TMP_ROOT/batch-bin/shellcheck"
+cp "$CLEAN" "$TMP_ROOT/batch-second.sh"
+SC_CALLS="$TMP_ROOT/batch-calls" PATH="$TMP_ROOT/batch-bin:$PATH" bash "$LINT" "$CLEAN" "$TMP_ROOT/batch-second.sh" >/dev/null
+if [ "$(wc -l < "$TMP_ROOT/batch-calls")" -eq 1 ]; then pass "shellcheck starts once per batch"; else fail "shellcheck started more than once"; fi
 HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/.pre-commit-config.yaml")"
 if [ -n "$HOOK_ENTRY" ]; then pass "21a shell-lint hook is registered in .pre-commit-config.yaml"; else fail "21a no shell-lint hook in .pre-commit-config.yaml"; fi
 
 GATE="$TMP_ROOT/gate"
 mkdir -p "$GATE/scripts/lint"
-cp "$LINT" "$SCRIPT_DIR/hook-parse-check.sh" "$GATE/scripts/lint/"
+mkdir -p "$GATE/scripts/lib"
+cp "$SCRIPT_DIR/../lib/staged-index-files.py" "$GATE/scripts/lib/"
+cp "$LINT" "$SCRIPT_DIR/hook-parse-check.sh" "$SCRIPT_DIR/shell-lint-batch.awk" "$SCRIPT_DIR/shell-lint-batch.py" "$GATE/scripts/lint/"
 printf '' > "$GATE/scripts/lint/shell-lint-baseline.tsv"
 (
     cd "$GATE" || exit 1
@@ -1516,7 +1525,9 @@ printf '\nCase 24: baseline growth needs a reason\n'
 
 GR="$TMP_ROOT/growth"
 mkdir -p "$GR/scripts/lint"
-cp "$LINT" "$SCRIPT_DIR/hook-parse-check.sh" "$GR/scripts/lint/"
+mkdir -p "$GR/scripts/lib"
+cp "$SCRIPT_DIR/../lib/staged-index-files.py" "$GR/scripts/lib/"
+cp "$LINT" "$SCRIPT_DIR/hook-parse-check.sh" "$SCRIPT_DIR/shell-lint-batch.awk" "$SCRIPT_DIR/shell-lint-batch.py" "$GR/scripts/lint/"
 GRB=scripts/lint/shell-lint-baseline.tsv
 (
     cd "$GR" || exit 1
@@ -1596,7 +1607,9 @@ if [ "$EC24J" -eq 1 ]; then pass "24j --staged filters findings against the inde
 
 GR3="$TMP_ROOT/untracked"
 mkdir -p "$GR3/scripts/lint"
-cp "$LINT" "$SCRIPT_DIR/hook-parse-check.sh" "$GR3/scripts/lint/"
+mkdir -p "$GR3/scripts/lib"
+cp "$SCRIPT_DIR/../lib/staged-index-files.py" "$GR3/scripts/lib/"
+cp "$LINT" "$SCRIPT_DIR/hook-parse-check.sh" "$SCRIPT_DIR/shell-lint-batch.awk" "$SCRIPT_DIR/shell-lint-batch.py" "$GR3/scripts/lint/"
 (
     cd "$GR3" || exit 1
     git init -q
@@ -1619,7 +1632,9 @@ if [ "$EC24K" -eq 1 ]; then pass "24k --staged ignores a baseline that is not in
 
 GR4="$TMP_ROOT/threedot"
 mkdir -p "$GR4/scripts/lint"
-cp "$LINT" "$SCRIPT_DIR/hook-parse-check.sh" "$GR4/scripts/lint/"
+mkdir -p "$GR4/scripts/lib"
+cp "$SCRIPT_DIR/../lib/staged-index-files.py" "$GR4/scripts/lib/"
+cp "$LINT" "$SCRIPT_DIR/hook-parse-check.sh" "$SCRIPT_DIR/shell-lint-batch.awk" "$SCRIPT_DIR/shell-lint-batch.py" "$GR4/scripts/lint/"
 (
     cd "$GR4" || exit 1
     git init -q
@@ -1648,7 +1663,9 @@ if [ "$EC24L" -eq 1 ]; then pass "24l --changed A...B compares against the merge
 
 GR5="$TMP_ROOT/reuse"
 mkdir -p "$GR5/scripts/lint"
-cp "$LINT" "$SCRIPT_DIR/hook-parse-check.sh" "$GR5/scripts/lint/"
+mkdir -p "$GR5/scripts/lib"
+cp "$SCRIPT_DIR/../lib/staged-index-files.py" "$GR5/scripts/lib/"
+cp "$LINT" "$SCRIPT_DIR/hook-parse-check.sh" "$SCRIPT_DIR/shell-lint-batch.awk" "$SCRIPT_DIR/shell-lint-batch.py" "$GR5/scripts/lint/"
 (
     cd "$GR5" || exit 1
     git init -q

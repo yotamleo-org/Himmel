@@ -130,18 +130,27 @@ if [ "$mode" = "write" ]; then
     exit 0
 fi
 
+parents=()
+paths=()
 case "$mode" in
-    staged) base=HEAD other=""
-            git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 && { base=MERGE_HEAD; other=HEAD; }
+    staged) base=HEAD
+            merge_file=$(git rev-parse --git-path MERGE_HEAD) || die "cannot locate MERGE_HEAD"
+            if [ -f "$merge_file" ]; then
+                . "$here/../lib/staged-net-diff.sh" || die "cannot load staged-net-diff"
+                staged_merge_paths "$merge_file" || die "cannot scope the merge"
+                [ "${#STAGED_NET_PATHS[@]}" -gt 0 ] || exit 0
+                paths=("${STAGED_NET_PATHS[@]}")
+                parents=("${STAGED_MERGE_PARENTS[@]}")
+            fi
             tipspec=":" tiprev=""
             set -- --cached "$base" ;;
-    range)  base="$arg" other=""
+    range)  base="$arg"
             tipspec="$tip:" tiprev="$tip"
             set -- "$base" "$tip" ;;
 esac
 
-git -c core.quotePath=false diff "$@" --name-status --find-renames --diff-filter=ACMRT > "$W/status" || die "git diff failed"
-git -c core.quotePath=false diff "$@" -U0 --text --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --find-renames --diff-filter=ACMRT > "$W/diff" || die "git diff failed"
+git --literal-pathspecs -c core.quotePath=false diff "$@" --name-status --find-renames --diff-filter=ACMRT -- ${paths[@]+"${paths[@]}"} > "$W/status" || die "git diff failed"
+git --literal-pathspecs -c core.quotePath=false diff "$@" -U0 --text --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --find-renames --diff-filter=ACMRT -- ${paths[@]+"${paths[@]}"} > "$W/diff" || die "git diff failed"
 
 grep -q "$(printf '\t')\"" "$W/status"
 case $? in
@@ -166,14 +175,15 @@ if has_at "$base" "$BL"; then
     git show "$base:$BL" > "$W/base.tsv" || die "cannot read $BL at the base"
     has_base=1
 fi
-if [ -n "$other" ] && has_at "$other" "$BL"; then
+for other in ${parents[@]+"${parents[@]}"}; do
+    has_at "$other" "$BL" || continue
     git show "$other:$BL" >> "$W/base.tsv" || die "cannot read $BL at $other"
     has_base=1
-fi
+done
 for f in tip base; do
     awk -F'\t' '$2 !~ /^[0-9]+$/ || length($2) > 9 { bad = 1 } END { exit bad }' "$W/$f.tsv" || die "a row of $BL at the $f carries no count of at most 9 digits"
 done
-if [ -n "$other" ]; then
+if [ "${#parents[@]}" -gt 0 ]; then
     awk -F'\t' '!($1 in m) || $2 + 0 > m[$1] + 0 { m[$1] = $2 } END { for (k in m) print k "\t" m[k] }' "$W/base.tsv" > "$W/base.max" || die "awk failed"
     mv "$W/base.max" "$W/base.tsv" || die "mv failed"
 fi
@@ -243,7 +253,7 @@ while IFS="$(printf '\t')" read -r kind p n lim; do
     if [ "$kind" != "B" ] && ! listed "$p" "$W/indiff"; then continue; fi
     was="$(awk -F'\t' -v p="$p" '$1 == p { print $2; exit }' "$W/renames")"
     m=0
-    for parent in "$base" ${other:+"$other"}; do
+    for parent in "$base" ${parents[@]+"${parents[@]}"}; do
         src="${was:-$p}"
         if ! has_at "$parent" "$src"; then
             src="$p"

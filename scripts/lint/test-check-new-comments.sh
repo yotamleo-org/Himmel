@@ -32,6 +32,8 @@ N=0
 mkrepo() {
     N=$((N + 1)); R="$T/r$N"
     mkdir -p "$R/scripts/lint" "$R/src"
+    mkdir -p "$R/scripts/lib"
+    cp "$SELF_DIR/../lib/staged-net-diff.sh" "$R/scripts/lib/"
     cp "$GATE" "$SELF_DIR/comment-count.awk" "$SELF_DIR/ticket-refs.awk" "$SELF_DIR/ticket-ref-allow.tsv" "$R/scripts/lint/"
     git -C "$R" init -q -b main
     git -C "$R" config user.email t@example.invalid

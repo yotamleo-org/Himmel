@@ -217,18 +217,22 @@ mode == "tree" {
     next
 }
 
-/^\+\+\+ / {
+/^diff --git / { remaining = 0; next }
+/^\+\+\+ / && remaining <= 0 {
     path = substr($0, 7)
     if ($0 == "+++ /dev/null" || (path in bin)) path = ""
     blk = 0; doc = ""
     next
 }
 /^@@ / {
-    n = $0; sub(/^@@ -[0-9,]+ \+/, "", n); sub(/[ ,].*/, "", n); ln = n + 0
+    n = $0; sub(/^@@ -[0-9,]+ \+/, "", n); sub(/ .*/, "", n)
+    remaining = split(n, span, ",") == 2 ? span[2] + 0 : 1
+    ln = span[1] + 0
     blk = 0; doc = ""
     next
 }
 /^\+/ {
+    remaining--
     if (path != "") {
         t = substr($0, 2)
         if (mode == "count") {
@@ -244,6 +248,7 @@ mode == "tree" {
     ln++
     next
 }
+/^ / && remaining > 0 { remaining--; ln++ }
 
 END {
     if (failed) exit failed

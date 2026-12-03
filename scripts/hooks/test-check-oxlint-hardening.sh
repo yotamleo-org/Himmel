@@ -251,6 +251,11 @@ rc=0
 out=$(cd "$FILESFX" && PATH="$FILESFX/bin:$PATH" "$BASH_ABS" "$GATE" scripts/lanes/input.mjs 2>&1) || rc=$?
 assert_eq "a bare path argument (no --files) → usage exit 2" "2" "$rc"
 rc=0
+out=$(cd "$FILESFX" && PATH="$FILESFX/bin:$PATH" OXLINT_STUB_MODE=finding OXLINT_STUB_RECORD="$FILESFX/record.txt" \
+  "$BASH_ABS" "$GATE" --files .pre-commit-config.yaml 2>&1) || rc=$?
+assert_eq "a config change still blocks a finding" 1 "$rc"
+assert_says "a config change checks every target" "arg=scripts/jira/src" "$(cat "$FILESFX/record.txt")"
+rc=0
 out=$(cd "$FILESFX" && OXLINT_FAIL_CLOSED=1 PATH="$EMPTY_PATH" "$BASH_ABS" "$GATE" --files scripts/lanes/input.mjs 2>&1) || rc=$?
 assert_eq "OXLINT_FAIL_CLOSED=1 with no bunx → exit 1 (not fail-open)" "1" "$rc"
 rc=0

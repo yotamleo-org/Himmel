@@ -212,6 +212,8 @@ function selected(root, paths) {
   const files = surfaceFiles(root);
   if (!paths.length) return files;
   const want = new Set(paths.map((p) => relative(root, resolve(p)).split(sep).join('/')));
+  const fullScan = new RegExp(`^${triggers()}$`);
+  if ([...want].some((path) => fullScan.test(path))) return files;
   return files.filter((f) => want.has(f));
 }
 

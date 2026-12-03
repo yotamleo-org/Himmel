@@ -169,6 +169,10 @@ else
 fi
 assert_eq "--files with a function below the default ratchet (58) → exit 0" "0" "$rc"
 rc=0
+out=$(cd "$FILES_FX" && OXLINT_COMPLEXITY_MAX=22 PATH="$FILES_BIN" "$BASH_ABS" "$GATE" --files .oxlintrc.json 2>&1) || rc=$?
+assert_eq "config change still blocks a regression" 1 "$rc"
+assert_says "config changes lint every target" "arg=scripts/jira/src" "$(cat "$FILES_FX/record.txt")"
+rc=0
 out=$(cd "$FILES_FX" && OXLINT_COMPLEXITY_MAX=22 PATH="$FILES_BIN" "$BASH_ABS" "$GATE" --files scripts/lanes/clean.mjs 2>&1) || rc=$?
 assert_eq "--files with a function above the ratchet → exit 1" "1" "$rc"
 rc=0

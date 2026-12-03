@@ -333,6 +333,12 @@ case_i6_surface() {
     done
     hs "$REPO" --list a/x.test.ts src/fleet.ts nope.test.ts
     assert_eq "i6-surface --list PATH intersects" "a/x.test.ts" "$HS_OUT"
+    hs "$REPO" --list
+    local all_files="$HS_OUT"
+    hs "$REPO" --list .pre-commit-config.yaml a/x.test.ts
+    assert_eq "hook config change selects the whole surface" "$all_files" "$HS_OUT"
+    hs "$REPO" --list scripts/lint/landmines/.oxlintrc.json
+    assert_eq "rule config change selects the whole surface" "$all_files" "$HS_OUT"
 }
 
 case_surface_row_missing() {

@@ -1973,6 +1973,18 @@ else
 fi
 
 echo
+r=$(new_repo)
+printf 'clean\n%s\n' 'literal[marker]' > "$r/late.txt"
+printf '%s\n' 'literal[marker]' > "$WS/literal-deny"
+git -C "$r" add late.txt || exit 2
+SCAN_OUT=$(cd "$r" && HIMMEL_LEAK_DENYLIST="$WS/literal-deny" bash "$SCRIPT" --tree 2>&1)
+SCAN_RC=$?
+if [ "$SCAN_RC" = 1 ] && grepq "$SCAN_OUT" -F 'hostname late.txt:2:'; then
+    pass "tree candidate scan retains literal denylist punctuation and line numbers"
+else
+    fail "tree candidate scan missed the literal denylist token"
+fi
+
 echo "== summary =="
 if [ "$failures" -eq 0 ]; then
     if [ "$skips" -gt 0 ]; then
