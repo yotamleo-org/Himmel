@@ -49,6 +49,7 @@ if [ "${1:-}" = "--files" ]; then
     files_mode=1
     shift
     for f in "$@"; do
+        case "$f" in .pre-commit-config.yaml|.oxlintrc.json|scripts/hooks/check-oxlint-complexity.sh) files_mode=0; break ;; esac
         [[ "$f" =~ $SURFACE_RE ]] || continue
         [[ "$f" =~ $EXCLUDE_RE ]] && continue
         case "$f" in *.js|*.mjs|*.cjs|*.jsx|*.ts|*.mts|*.cts|*.tsx) ;; *) continue ;; esac

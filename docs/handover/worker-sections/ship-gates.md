@@ -10,11 +10,13 @@
 4. After the PR opens and after each later push, run
    `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` and fix
    any coverage issues it reports.
-5. Confirm `/pr-check` cleared for the READY head, then send
-   `JUDGE-REQUEST <pr> <head>` as the PR enters final CI. Use the
-   [lane instructions](judge-request.md). Arm
-   `scripts/check-ci.sh <pr> --max-wait 3000` with `run_in_background`.
-   Its exit code decides whether to post READY.
+5. Confirm `/pr-check` cleared for this head. As final CI starts, send
+   `JUDGE-REQUEST <pr> <head>` per the [lane instructions](judge-request.md)
+   if the PR changes a path in the default branch’s `scripts/ci/ci-trust-paths.txt`
+   (check both names of a rename) or the lane requires a signed verdict.
+   If the diff or trust list cannot be verified, request the judge.
+   Run `scripts/check-ci.sh <pr> --max-wait 3000` with `run_in_background`.
+   On exit 0 for the same head, post READY directly if no judge is required.
 
 A finding from any gate (a CodeRabbit thread, a judge NO-GO, a red job, a failed
 `ready-check.sh --only 7`) is fixed at once. Do not wait for CI to finish: run the

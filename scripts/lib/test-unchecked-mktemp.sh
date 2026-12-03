@@ -1118,6 +1118,9 @@ must git -C "$R" merge -q --no-commit --no-ff main
 must_merge_head G28
 run_gate
 assert_rc "G28 staged merge inheriting main's unchecked capture -> gate ok" 0 "$?"
+printf 'invalid-parent\n' >> "$R/.git/MERGE_HEAD"
+run_gate
+assert_rc "an unreadable additional merge parent refuses the scope" 1 "$?"
 
 # G29 -- a merge's OWN conflict resolution that adds an unchecked capture is
 # still refused: the resolved line is in neither parent.

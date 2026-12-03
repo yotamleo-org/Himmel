@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-commit hook: enforce lockfile integrity (npm + bun).
+# Pre-commit hook: enforce lockfile integrity (npm + bun). Use --all to check every package manually.
 #
 # For every package.json under scripts/ and site/ (scripts/ is the same scoping
 # as check-npm-audit.sh):
@@ -128,6 +128,17 @@ bun_is_release() {
 bun_ok=0
 if resolve_bun; then bun_ok=1; fi
 
+anything_rc=0
+case "$#:${1:-}" in
+    0:) anything_staged || anything_rc=$? ;;
+    1:--all) anything_rc=1 ;;
+    *) echo "usage: check-lockfile-integrity.sh [--all]" >&2; exit 2 ;;
+esac
+if [ "$anything_rc" -gt 1 ]; then
+    echo "ERROR: package skip cannot be justified: $STAGED_UNDER_ERR" >&2
+    exit 1
+fi
+
 fail=0
 for pkg in "${pkgs[@]}"; do
     dir=$(dirname "$pkg")
@@ -160,6 +171,18 @@ for pkg in "${pkgs[@]}"; do
         continue
     fi
 
+    if [ "$anything_rc" -eq 0 ]; then
+        staged_rc=0
+        staged_under "$dir" || staged_rc=$?
+        case "$staged_rc" in
+            0) ;;
+            1) echo "→ lockfile-integrity: skipping $dir (nothing staged under it; bun looked in: $BUN_LOOKED_IN)"
+               continue ;;
+            *) echo "ERROR: package skip cannot be justified: $STAGED_UNDER_ERR" >&2
+               exit 1 ;;
+        esac
+    fi
+
     if [ "$pm" = "npm" ]; then
         echo "→ lockfile-integrity: npm ci --dry-run in $dir"
         if ! (cd "$dir" && npm ci --dry-run --ignore-scripts); then
@@ -174,47 +197,16 @@ for pkg in "${pkgs[@]}"; do
         # analogue of `npm ci --dry-run` — same drift-detection guarantee.
         if [ "$bun_ok" -eq 0 ]; then
             msg="no usable bun found — looked in: $BUN_LOOKED_IN"
-            staged_rc=0
-            staged_under "$dir" || staged_rc=$?
-            if [ "$staged_rc" -eq 2 ]; then
-                echo "ERROR: $msg" >&2
-                echo "       git could not report what this commit stages under $dir, so $lock cannot" >&2
-                echo "       be verified — and that also means the skip below cannot be justified." >&2
-                echo "       Refusing fail-closed rather than treating an unreadable index as evidence" >&2
-                echo "       the commit is safe. git said: $STAGED_UNDER_ERR" >&2
-                fail=1
-            elif [ "$staged_rc" -eq 0 ]; then
-                echo "ERROR: $msg" >&2
-                echo "       This commit stages changes under $dir, so $lock cannot be verified without it." >&2
-                echo "       bun's installer exports ~/.bun/bin from ~/.bashrc, which non-interactive" >&2
-                echo "       shells (hooks, SSH, CI, agents) never source. Put bun on a layer they do see:" >&2
-                echo "         ln -sf ~/.bun/bin/bun ~/.local/bin/bun   # ~/.profile exports ~/.local/bin" >&2
-                echo "       or export BUN_INSTALL=\"\$HOME/.bun\" in the context that runs git." >&2
-                echo "       On Windows: install stable bun (winget Oven-sh.Bun)." >&2
-                fail=1
+            echo "ERROR: $msg" >&2
+            if [ "${1:-}" = --all ]; then
+                echo "       The full check requires bun to verify $lock." >&2
+            elif [ "$anything_rc" -eq 1 ]; then
+                echo "       The git index is empty, so this is not a pre-commit run; cannot verify $lock." >&2
             else
-                # staged_rc == 1: nothing staged under $dir. That alone does
-                # not license the skip — an empty index overall means this
-                # isn't a pre-commit run at all (see anything_staged above).
-                anything_rc=0
-                anything_staged || anything_rc=$?
-                if [ "$anything_rc" -eq 2 ]; then
-                    echo "ERROR: $msg" >&2
-                    echo "       git could not report whether this commit stages anything at all, so" >&2
-                    echo "       whether this is even a pre-commit run cannot be determined either." >&2
-                    echo "       Refusing fail-closed rather than treating an unreadable index as" >&2
-                    echo "       evidence the commit is safe. git said: $STAGED_UNDER_ERR" >&2
-                    fail=1
-                elif [ "$anything_rc" -eq 0 ]; then
-                    echo "→ lockfile-integrity: skipping $dir — $msg (this commit stages nothing under $dir)"
-                else
-                    echo "ERROR: $msg" >&2
-                    echo "       The git index is empty, so this is not a pre-commit run (CI, a manual" >&2
-                    echo "       invocation, or \`pre-commit run --all-files\`) — refusing to skip a check" >&2
-                    echo "       it cannot perform for $lock." >&2
-                    fail=1
-                fi
+                echo "       This commit stages changes under $dir, so $lock cannot be verified without bun." >&2
+                echo "       Add a stable bun to PATH: ln -sf ~/.bun/bin/bun ~/.local/bin/bun" >&2
             fi
+            fail=1
             continue
         fi
         if ! bun_is_release; then fail=1; continue; fi

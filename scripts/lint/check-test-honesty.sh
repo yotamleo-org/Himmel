@@ -105,7 +105,12 @@ if ! keys_out=$(node "$SURFACE" --check-keys 2>&1); then
 fi
 
 list_out=""
-if [ "$files_mode" = 0 ]; then
+deleted_staged=$(git -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=D) || refuse "cannot inspect staged deletions"
+case $'\n'"$deleted_staged"$'\n' in
+    *$'\nVENDORED.md\n'*|*/$'VENDORED.md\n'*) vendored_deleted=1 ;;
+    *) vendored_deleted=0 ;;
+esac
+if [ "$files_mode" = 0 ] || [ "$vendored_deleted" = 1 ]; then
     list_out=$(node "$SURFACE" --list) || refuse "cannot list the test surface"
 elif [ "${#paths[@]}" -gt 0 ]; then
     list_out=$(node "$SURFACE" --list "${paths[@]}") || refuse "cannot list the test surface"
