@@ -77,7 +77,7 @@ _ucm_publish_block() (
     [ ! -L "$dir" ] && ln "$staged" "$dir/" || return 1
   else
     [ -f "$target" ] && [ ! -L "$target" ] && [ ! -L "${target%/*}" ] || return 1
-    live_sum=$(cksum < "$target") && [ "$live_sum" = "$original_sum" ] || return 1
+    live_sum=$(cksum < "$target") && [ "$live_sum" = "$original_sum" ] || return 1 # read-sink-ok: fixed opt-in Claude/Codex/Gemini rule file; compare local checksums to preserve personal edits
     mv -f -- "$staged" "$dir/" || return 1
   fi
 )
@@ -114,7 +114,7 @@ wire_user_claude_md() {
   fi
   if [ -f "$target" ]; then
     local original_sum
-    original_sum=$(cksum < "$target") || return 1
+    original_sum=$(cksum < "$target") || return 1 # read-sink-ok: fixed opt-in Claude/Codex/Gemini rule file; compare local checksums to preserve personal edits
     # Which lines are himmel's block is decided by the SAME scan the uninstall
     # side runs (unwire-user-claude-md.sh --extract / _ucm_scan): exact marker
     # lines outside code fences, one BEGIN above one END, no CRLF. Anything it

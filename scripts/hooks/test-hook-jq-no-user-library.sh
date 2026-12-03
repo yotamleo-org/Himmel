@@ -186,6 +186,7 @@ scripts/lib/go-gate.sh	pending	-	-
 scripts/lib/guard-empty-expansion.sh	pending	-	-
 scripts/lib/lane-grants.sh	pending	-	-
 scripts/lib/merge-block-alert.sh	pending	-	-
+scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
 scripts/lib/provenance-identity.sh	pending	-	-
 scripts/lib/provenance.sh	pending	-	-
 scripts/lib/qmd-bin.sh	pending	-	-
@@ -774,7 +775,16 @@ done
     printf '#!%s\n' "$BASH_BIN"
     printf '%s\n' 'lib=$1 fn=$2'
     printf 'cmd=$(HOME=/dev/null "%s" -r ".tool_input.command // \\"\\"")\n' "$REAL_JQ"
-    printf '%s\n' '. "$lib"' '"$fn" "$cmd"'
+    printf '%s\n' '. "$lib"'
+    cat <<'DRIVER'
+if [ "$fn" = pr_head_reviewed ]; then
+    head=$(git rev-parse HEAD) || exit 1
+    printf '{"kind":"avail","status":"ok","head":"%s"}\n' "$head" > .git/cr-critic-scores.jsonl || exit 1
+    pr_head_reviewed "$PWD" "$PWD/.git" "$head" && printf "%s\n" reviewed
+else
+    "$fn" "$cmd"
+fi
+DRIVER
 } > "$T/fx/driver.sh"
 for tool in bash cat grep sed; do
     ln -s "$(type -P "$tool")" "$T/nojq/$tool"

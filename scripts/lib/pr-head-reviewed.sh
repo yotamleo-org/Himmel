@@ -1,8 +1,11 @@
 # shellcheck shell=bash
 
+# shellcheck disable=SC1091
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-head-reviewed.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+
 pr_head_reviewed() {
     local cwd="$1" common_dir="$2" head_sha="$3" harness_common origin_url
-    if [ -f "$common_dir/cr-critic-scores.jsonl" ] && jq -ne --arg h "$head_sha" \
+    if [ -f "$common_dir/cr-critic-scores.jsonl" ] && HOME=/dev/null jq -ne --arg h "$head_sha" \
         'any(inputs; .kind == "avail" and .status == "ok" and .head == $h)' "$common_dir/cr-critic-scores.jsonl" >/dev/null; then
         return 0
     fi
