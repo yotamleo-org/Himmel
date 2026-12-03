@@ -35,10 +35,10 @@ run() {
 }
 
 launch() {
-    local ms
+    local ms knob="${5:-effort}"
     if [ -n "$2" ]; then
         ms=',"modelSelection":{"instanceId":"'"${4:-claudeAgent}"'","model":"'"$2"'"'
-        [ -z "$3" ] || ms="$ms"',"options":[{"id":"effort","value":"'"$3"'"}]'
+        [ -z "$3" ] || ms="$ms"',"options":[{"id":"'"$knob"'","value":"'"$3"'"}]'
         ms="$ms}"
     else
         ms=""
@@ -81,14 +81,36 @@ expect "an allowed launch is recorded with its kind, model and launching session
 expect "allowed launches leave no blank line in the ledger" [ "$(grep -c '^$' "$HIMMEL_ROUTE_LEDGER")" = 0 ]
 if grep -q '"prompt\|body' "$HIMMEL_ROUTE_LEDGER"; then fail "the ledger holds no prompt text"; else pass "the ledger holds no prompt text"; fi
 
-run "named lane: a codex thread passes on the model it names" 0 - "$(launch 'ROUTE: build' gpt-6-astra high codex)"
-run "named lane: a codex thread with no ROUTE line is still refused" 2 "has no route" "$(launch 'Do the work' gpt-6-astra high codex)"
-run "named lane: a codex thread with no model is refused" 2 "names no model" \
+run "codex routed: a build thread on gpt-6.2-sol at high passes" 0 - "$(launch 'ROUTE: build' gpt-6.2-sol high codex reasoningEffort)"
+run "codex over-tiered: a build thread on gpt-6.2-astra is refused" 2 "gpt-6.2-sol" "$(launch 'ROUTE: build' gpt-6.2-astra high codex reasoningEffort)"
+run "codex kind-bounded: gpt-6.1-terra on build is refused" 2 "ui-implement, browser-check" "$(launch 'ROUTE: build' gpt-6.1-terra high codex reasoningEffort)"
+run "codex kind-bounded: gpt-6.1-terra on ui-implement passes" 0 - "$(launch 'ROUTE: ui-implement' gpt-6.1-terra medium codex reasoningEffort)"
+run "codex no effort: a codex thread with no reasoningEffort is refused" 2 "with no effort" "$(launch 'ROUTE: build' gpt-6.2-sol '' codex reasoningEffort)"
+run "codex no route: a codex thread with no ROUTE line is refused" 2 "has no route" "$(launch 'Do the work' gpt-6.2-sol high codex reasoningEffort)"
+run "codex no model: a codex thread with no model is refused" 2 "names no model" \
     '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"instanceId":"codex"}}}'
-run "named lane: a codex thread naming a kind the table does not have is refused" 2 "which the routing table does not have" "$(launch 'ROUTE: nonsense' gpt-6-astra high codex)"
+run "codex unknown kind: a codex thread naming an unknown kind is refused" 2 "unknown-kind" "$(launch 'ROUTE: nonsense' gpt-6.2-sol high codex reasoningEffort)"
+run "antigravity routed: design on gemini-4-neon at high passes" 0 - "$(launch 'ROUTE: design' gemini-4-neon high antigravity thought_level)"
+run "antigravity floor: design on gemini-4-neon at medium is refused" 2 "effort medium" "$(launch 'ROUTE: design' gemini-4-neon medium antigravity thought_level)"
+run "antigravity bounded: gemini-4-hydrogen on build is refused" 2 "excluded from kind build" "$(launch 'ROUTE: build' gemini-4-hydrogen high antigravity thought_level)"
+run "antigravity leaf: gemini-4-hydrogen on extract at medium passes" 0 - "$(launch 'ROUTE: extract' gemini-4-hydrogen medium antigravity thought_level)"
+run "antigravity orchestrator: gemini-pro-orchestrator-argon is refused" 2 "ineligible for routed roles" "$(launch 'ROUTE: design' gemini-pro-orchestrator-argon high antigravity thought_level)"
+run "antigravity retired: gemini-4-argon is refused" 2 "gemini-4-neon" "$(launch 'ROUTE: design' gemini-4-argon high antigravity thought_level)"
+run "unranked external harness: grok with known ROUTE passes" 0 - "$(launch 'ROUTE: research' grok-custom '' grok)"
+run "unranked external harness: grok with unknown ROUTE is refused" 2 "which the routing table does not have" "$(launch 'ROUTE: nonsense' grok-custom '' grok)"
 run "a chief-shaped kind the table does not have is refused, not exempted" 2 "unknown-kind" "$(launch 'ROUTE: chief-anything' claude-fable-5-2 high)"
 run "1802: a chief thread on Fable passes" 0 - "$(launch 'ROUTE: chief' claude-fable-5-2 high)"
-run "1802: a chief thread on codex passes" 0 - "$(launch 'ROUTE: chief' gpt-6.2-sol high codex)"
+run "1802: a chief thread on codex gpt-6.2-sol at high passes" 0 - "$(launch 'ROUTE: chief' gpt-6.2-sol high codex reasoningEffort)"
+run "1802: a chief thread on codex gpt-6.2-sol at medium is refused" 2 "effort medium" "$(launch 'ROUTE: chief' gpt-6.2-sol medium codex reasoningEffort)"
+run "1802: a chief thread on antigravity gemini-4-carbon at medium passes" 0 - "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity thought_level)"
+run "1802: a chief thread on antigravity gemini-4-carbon at low is refused" 2 "effort low" "$(launch 'ROUTE: chief' gemini-4-carbon low antigravity thought_level)"
+run "1802: a chief thread on claude-sonnet-5-5 is refused" 2 "opus" "$(launch 'ROUTE: chief' claude-sonnet-5-5 high)"
+run "leaf caller: HIMMEL_SESSION_CLASS=leaf is refused from delegating" 2 "leaf helpers never delegate" \
+    "$(launch 'ROUTE: research' claude-sonnet-5-5 medium)" HIMMEL_SESSION_CLASS=leaf
+run "leaf caller: Antigravity gemini-4-hydrogen-tiered-low caller is refused" 2 "leaf helpers never delegate" \
+    '{"caller_model":"gemini-4-hydrogen-tiered-low","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "standard caller: Antigravity gemini-4-hydrogen-tiered-high caller passes" 0 - \
+    '{"caller_model":"gemini-4-hydrogen-tiered-high","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 
 run "delegate_task routed: Sonnet at high for a build with role implementation passes" 0 - \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build\ngo","role":"implementation","target":{"providerInstanceId":"claudeAgent","model":"claude-sonnet-5-5","options":{"effort":"high"}}}}'
@@ -135,9 +157,9 @@ if bash "$TMP/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR" && grep -
 else
     fail "I8: a hook copy with no router beside it allows (stderr: $(head -c 300 "$ERR"))"
 fi
-printf '%s' "$(launch 'ROUTE: build' gpt-6-astra high codex)" >"$TMP/payload.json"
+printf '%s' "$(launch 'ROUTE: build' gpt-6.2-sol high codex reasoningEffort)" >"$TMP/payload.json"
 : >"$HIMMEL_ROUTE_LEDGER"
-if bash "$TMP/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR" && grep -qF "could not tell" "$ERR"; then
+if bash "$TMP/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR" && grep -qF "could not run" "$ERR"; then
     pass "I8: with no router a codex launch is allowed, not refused as an unknown kind"
 else
     fail "I8: with no router a codex launch is allowed, not refused as an unknown kind (stderr: $(head -c 300 "$ERR"))"

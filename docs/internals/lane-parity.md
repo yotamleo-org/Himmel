@@ -409,8 +409,8 @@ record never taints them.
 | `guard:guard-relay-writes.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:guard-retask-channel.sh` | has | gap-ticketed: .codex/hooks.json: add guard-retask-channel.sh to the T3 delegate chains (the follow-up ticket for the other dispatch paths) | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-retask-channel.sh to the T3 delegate chains (the follow-up ticket for the other dispatch paths) |
 | `guard:guard-rm-writes.sh` | has | gap-ticketed: .codex/hooks.json: add guard-rm-writes.sh to the Bash chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-rm-writes.sh to the run_command chain |
-| `guard:guard-subagent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm does not enforce a named model (a missing or inherited Model is admitted) and enforces a one-writer rule in its own code (a TypeName other than research or image-generator needs Workspace branch); this hook's Haiku-leaf rule is not enforced there: add it with the per-model tier policy (the open Antigravity model-tier ticket) |
-| `guard:guard-t3-route.sh` | has | gap-ticketed: .codex/hooks.json: add guard-t3-route.sh to the T3 launch chains (t3_thread_launch, create_threads, delegate_task) (the T3 route check's lane-wiring follow-up ticket) | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-t3-route.sh to the T3 launch chains (the T3 route check's lane-wiring follow-up ticket) |
+| `guard:guard-subagent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm blocks leaf-session callers (Hydrogen low, Haiku, Luna, or HIMMEL_SESSION_CLASS=leaf) and enforces a one-writer rule in its own code (a TypeName other than research or image-generator needs Workspace branch), while admitting an inherited target Model (the open Antigravity subagent-target ticket) |
+| `guard:guard-t3-route.sh` | has | has | has |
 | `guard:guard-t3-thread-tools.sh` | has | has | has |
 | `guard:guard-worker-context-handoff.sh` | has | has | structural: keys on the headed-arm --autocompact ceiling, which an Antigravity T3 thread does not carry |
 | `guard:guard-worker-wakeup.sh` | has | structural: ScheduleWakeup is a Claude tool the other lanes do not have | structural: ScheduleWakeup is a Claude tool; the adapter denies an unlisted tool |
@@ -435,10 +435,7 @@ Reading the gaps:
   `block-write-into-main-checkout`, `guard-bus-store`, `guard-merge-compound`), and
   six that only Claude Code carries. The fix is one edit to the Bash chain in
   `.codex/hooks.json`.
-- **Antigravity** lacks the blocked-model and tier rule of `guard-agent-model` and
-  the Haiku-leaf rule of `guard-subagent-model`: its `invoke_subagent` arm admits a missing or inherited model
-  and gates a write-capable subagent on Workspace branch in its own code; the open
-  Antigravity model-tier ticket owns the rest.
+- **Antigravity** enforces cross-lane T3 route checks (`guard-t3-route`) and blocks leaf-caller delegation across both `invoke_subagent` and T3 launch tools; its `invoke_subagent` arm still admits an inherited target `Model` (its enum is `inherit`/`flash_lite`/`flash`/`pro`) while gating write-capable subagents on `Workspace: branch`.
 - **Both** lack `block-busy-loop`, `block-unresolved-cr-merge`,
   `block-worker-write-fence`, `check-write-hold` and `guard-rm-writes`, which only
   Claude Code wires today.

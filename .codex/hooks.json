@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox mcp-policy.sh+block-backend-tier.sh+guard-t3-thread-tools.sh+block-t3code-unwatch-open-pr.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox mcp-policy.sh+block-backend-tier.sh+guard-t3-thread-tools.sh+guard-t3-route.sh+block-t3code-unwatch-open-pr.sh",
             "timeout": 60
           }
         ]

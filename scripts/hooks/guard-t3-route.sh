@@ -13,19 +13,16 @@
 # .target.model) and the effort (an options entry with id effort,
 # reasoningEffort or thought_level, as an array of {id, value} or an object).
 # It refuses:
-#   - a launch that names no model, or that names no ROUTE line;
-#   - a Claude model (haiku, sonnet, opus or fable) with no effort, or whose
-#     model or effort differs from the route `route.mjs verify --helper` gives
-#     the ROUTE line;
+#   - a launch from a leaf helper session (leaf helpers never delegate);
+#   - a launch that names no model, names an Antigravity orchestrator pair, or
+#     names no ROUTE line;
+#   - a Claude, Codex or Antigravity/Gemini model with no effort, or whose model
+#     or effort fails `route.mjs verify --helper` for the ROUTE line;
 #   - a delegate_task whose role does not match the stated kind: design, spec,
-#     audit, docs and docs-leg take role design or review; build takes role
-#     implementation.
-# A launch on a model that is not Claude runs on the lane the caller named
-# (the T3 instance), with the model the caller named, so its model and effort
-# are not compared; it is recorded. A chief kind (chief, chief-coordination,
-# chief-judgement, chief-operator) is not compared either: a chief may run on
-# Fable, or under T3 on codex or agy. Both still need a kind the
-# routing table has (route.mjs explain).
+#     audit, docs and docs-leg take role design or review; build and ui-implement
+#     take role implementation.
+# A launch onto an unranked external harness (e.g. grok or cursor) still needs a
+# kind the routing table has (route.mjs explain).
 #
 # It never rewrites a call. A refusal exits 2 with a JSON deny, names the exact
 # replacement and the bypass. It allows the call when the check itself cannot
@@ -64,13 +61,14 @@ esac
 
 session_id=$(printf '%s' "$input" | jq -r '.session_id | strings' 2>/dev/null)  # swallow-ok: an unreadable id is an empty id; the row only loses a key
 tool_use_id=$(printf '%s' "$input" | jq -r '.tool_use_id | strings' 2>/dev/null)  # swallow-ok: an unreadable id is an empty id; the row only loses a key
+payload_caller=$(printf '%s' "$input" | jq -r '.caller_model | strings' 2>/dev/null)  # swallow-ok: absent on non-Antigravity callers
 
 launches=$(printf '%s' "$input" | jq -r '
     def clean: if type == "string" then gsub("[[:cntrl:]]"; " ") else "" end;
     def first_line: if type == "string" then (split("\n")[0] | sub("\r$"; "")) else "" end;
     def effort_of:
-        if type == "array" then (map(select(type == "object" and (.id == "effort" or .id == "reasoningEffort" or .id == "thought_level")) | .value) | first // "")
-        elif type == "object" then (.effort // .reasoningEffort // .thought_level // "")
+        if type == "array" then (map(select(type == "object" and (.id == "effort" or .id == "reasoningEffort" or .id == "reasoning_effort" or .id == "thought_level")) | .value) | first // "")
+        elif type == "object" then (.effort // .reasoningEffort // .reasoning_effort // .thought_level // "")
         else "" end;
     def sel: (.modelSelection // .target // {}) | if type == "object" then . else {} end;
     def one($msg):
@@ -141,10 +139,43 @@ is_claude_model() {
     return 1
 }
 
+is_routed_target() {
+    local m i
+    m=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    i=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+    is_claude_model "$m" && return 0
+    case "$m" in gpt-* | gemini-*) return 0 ;; esac
+    case "$i" in claude* | codex | antigravity | antigravity_*) return 0 ;; esac
+    return 1
+}
+
+effort_knob_for() {
+    local m i
+    m=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    i=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+    case "$i:$m" in
+        antigravity*:* | *:gemini-*) printf 'thought_level' ;;
+        codex:* | *:gpt-*) printf 'reasoningEffort' ;;
+        *) printf 'effort' ;;
+    esac
+}
+
+is_leaf_caller() {
+    local cm ce
+    [ "${HIMMEL_SESSION_CLASS:-}" = "leaf" ] && return 0
+    cm=$(printf '%s' "${payload_caller:-${HIMMEL_SESSION_MODEL:-${CLAUDE_MODEL:-}}}" | tr '[:upper:]' '[:lower:]')
+    ce=$(printf '%s' "${HIMMEL_SESSION_EFFORT:-}" | tr '[:upper:]' '[:lower:]')
+    case "$cm" in
+        claude-haiku-* | haiku | haiku[!a-z0-9]* | gpt-6-luna* | gemini-4-hydrogen-low | gemini-4-hydrogen-tiered-low) return 0 ;;
+        gemini-4-hydrogen) [ "$ce" = "low" ] && return 0 ;;
+    esac
+    return 1
+}
+
 roles_for_kind() {
     case "$1" in
         design | spec | audit | docs | docs-leg) printf 'design review' ;;
-        build) printf 'implementation' ;;
+        build | ui-implement) printf 'implementation' ;;
     esac
 }
 
@@ -168,11 +199,23 @@ while IFS=$'\037' read -r route_line model effort instance role; do
         continue
     fi
 
+    if is_leaf_caller; then
+        denials="$denials- $label: leaf helpers never delegate (caller ${payload_caller:-${HIMMEL_SESSION_MODEL:-${CLAUDE_MODEL:-leaf}}}). Return the gap to the parent session."$'\n'
+        record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" leaf-caller
+        continue
+    fi
     if [ -z "$model" ]; then
         denials="$denials- $label names no model: a hook cannot see the model a thread would inherit. Name modelSelection.model (or target.model) and its effort option, as the route gives them (node scripts/lanes/route.mjs routes)."$'\n'
         record_launch refused "$key" "$kind" "" "$effort" "$instance" "$role" no-model
         continue
     fi
+    case "$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')" in
+        gemini-pro-orchestrator*)
+            denials="$denials- $label names $model: Antigravity orchestrator pairs have fixed effort and are ineligible for routed roles. Name gemini-4-neon, gemini-4-carbon or gemini-4-hydrogen with its thought_level option."$'\n'
+            record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" orchestrator-pair
+            continue
+            ;;
+    esac
     if [ -z "$route_line" ] || [ -z "$kind" ]; then
         denials="$denials- $label has no route: open the thread's first message with a line ROUTE: <kind> (node scripts/lanes/route.mjs routes lists the kinds)."$'\n'
         record_launch refused "$key" "" "$model" "$effort" "$instance" "$role" no-route
@@ -186,16 +229,11 @@ while IFS=$'\037' read -r route_line model effort instance role; do
         record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" role-mismatch
         continue
     fi
-    unrouted=""
-    case "$kind" in
-        chief | chief-coordination | chief-judgement | chief-operator) unrouted=chief-kind ;;
-        *) is_claude_model "$model" || unrouted=named-lane ;;
-    esac
-    if [ -n "$unrouted" ]; then
+    if ! is_routed_target "$model" "$instance"; then
         known=0
         kind_known "$kind" || known=$?
         case "$known" in
-            0) record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role" "$unrouted" ;;
+            0) record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role" unranked-harness ;;
             1)
                 denials="$denials- $label states kind $kind, which the routing table does not have: open the first message with ROUTE: <kind> (node scripts/lanes/route.mjs routes lists the kinds)."$'\n'
                 record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" unknown-kind ;;
@@ -206,16 +244,19 @@ while IFS=$'\037' read -r route_line model effort instance role; do
         continue
     fi
     if [ -z "$effort" ]; then
-        denials="$denials- $label names model $model with no effort: name its effort option ({\"id\":\"effort\",\"value\":\"<effort>\"}) as the route for kind $kind gives it (node scripts/lanes/route.mjs routes)."$'\n'
+        knob=$(effort_knob_for "$model" "$instance")
+        denials="$denials- $label names model $model with no effort: name its effort option ({\"id\":\"$knob\",\"value\":\"<effort>\"}) as the route for kind $kind gives it (node scripts/lanes/route.mjs routes)."$'\n'
         record_launch refused "$key" "$kind" "$model" "" "$instance" "$role" no-effort
         continue
     fi
-    if ! command -v node >/dev/null 2>&1; then
-        warn "route check could not run (node is not on PATH); allowed"
-        record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "node is not on PATH"
+    if ! command -v node >/dev/null 2>&1 || [ ! -f "$route_js" ]; then
+        warn "route check could not run (node or router missing); allowed"
+        record_launch unchecked "$key" "$kind" "$model" "$effort" "$instance" "$role" "router unavailable"
         continue
     fi
     args=(verify --helper --route-line "$route_line" --model "$model" --effort "$effort" --tool-use-id "$key")
+    [ -z "$instance" ] || args+=(--instance "$instance")
+    case "${tool##*__}" in t3_thread_launch | create_threads) args+=(--role t3) ;; esac
     [ -z "$session_id" ] || args+=(--session "$session_id")
     run_router "${args[@]}"
     if ! printf '%s' "$route_out" | jq -e 'type == "object"' >/dev/null 2>&1; then
@@ -235,7 +276,12 @@ while IFS=$'\037' read -r route_line model effort instance role; do
     base=""
     if printf '%s' "$route_out" | jq -e '.route.refusal == "no-authority"' >/dev/null 2>&1; then
         verdict_out=$route_out
-        run_router ask --kind "$kind" --no-lanes
+        ask_args=(ask --kind "$kind" --no-lanes)
+        case "$instance:$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')" in
+            codex:* | *:gpt-*) ask_args+=(--lane codex-t3) ;;
+            antigravity*:* | *:gemini-*) ask_args+=(--lane antigravity-t3) ;;
+        esac
+        run_router "${ask_args[@]}"
         [ "$route_rc" != 0 ] || base=$(printf '%s' "$route_out" | jq -r '"\(.model // .alias) and the effort option \(.effort)"' 2>/dev/null)  # swallow-ok: with no base route the refusal names the router's own next step only
         route_out=$verdict_out
     fi

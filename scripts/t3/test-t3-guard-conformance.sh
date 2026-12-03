@@ -20,6 +20,7 @@ export HOME="$TMP/home"
 export RUN_HOOK_CHAIN_RUN_LOG="$TMP/hook-runs.jsonl"
 export RUN_HOOK_CHAIN_SKIP_LOG="$TMP/hook-skips.jsonl"
 export HIMMEL_ANTIGRAVITY_PROJECT_DIR="$REPO"
+export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 export T3CODE_HOME="$TMP/t3home"
 mkdir -p "$HOME/.himmel" "$T3CODE_HOME/userdata" "$TMP/bin"
 printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$T3CODE_HOME/userdata/settings.json"
@@ -138,10 +139,28 @@ run_cursor() {
     fi
 }
 
+run_claude_chain() {
+    local tool="$1" args="$2" expect="$3" label="$4" want="${5:-}"
+    local payload out rc=0 guards=(guard-t3-thread-tools.sh) g
+    case "$tool" in t3_thread_launch | create_threads | delegate_task) guards+=(guard-t3-route.sh) ;; esac
+    case "$tool" in unwatch_pull_request) guards+=(block-t3code-unwatch-open-pr.sh) ;; esac
+    payload="$(jq -cn --arg t "mcp__t3-code__$tool" --argjson a "$args" \
+        '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:"/tmp"}')"
+    for g in "${guards[@]}"; do
+        out="$(printf '%s' "$payload" | bash "$REPO/scripts/hooks/$g" 2>&1)"; rc=$?
+        [ "$rc" -eq 0 ] || break
+    done
+    if [ "$expect" = "deny" ]; then
+        if [ "$rc" -eq 2 ] && grep -qF -- "$want" <<<"$out"; then ok "claude: $label"; else bad "claude: $label (rc=$rc out=$out)"; fi
+    else
+        if [ "$rc" -eq 0 ]; then ok "claude: $label"; else bad "claude: $label (rc=$rc out=$out)"; fi
+    fi
+}
+
 run_harness() {
     local id="$1"; shift
     case "$id" in
-        claude) run_claude guard-t3-thread-tools.sh "$@" ;;
+        claude) run_claude_chain "$@" ;;
         codex) run_codex "$@" ;;
         antigravity) run_antigravity "$@" ;;
         grok) run_grok "$@" ;;
@@ -184,16 +203,27 @@ run_antigravity t3_environment_read "$ARGS_BENIGN" allow "benign T3 read allowed
 run_antigravity t3_thread_send "$ARGS_SEND" allow "send to an existing thread allowed"
 
 echo "== T3 launch verdicts: an agent launches onto every harness, complete descriptor or not =="
+routed_launch_for_harness() {
+    local target="$1" d="$REPO/scripts/harnesses/$1.json"
+    case "$target" in
+        claude) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"claude-sonnet-5-5",options:[{id:"effort",value:"medium"}]}}' "$d" ;;
+        codex) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"gpt-6.2-sol",options:[{id:"reasoningEffort",value:"medium"}]}}' "$d" ;;
+        antigravity) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"gemini-4-neon",options:[{id:"thought_level",value:"medium"}]}}' "$d" ;;
+        *) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"m"}}' "$d" ;;
+    esac
+}
 for id in $HARNESS_IDS; do
-    d="$REPO/scripts/harnesses/$id.json"
-    args="$(jq -c '{title:"Work",message:"go",modelSelection:{instanceId:.t3.instance_ids[0],model:"m"}}' "$d")"
+    args="$(routed_launch_for_harness "$id")"
     for from in $HARNESS_IDS; do
         run_harness "$from" t3_thread_launch "$args" allow "launch onto $id allowed"
     done
 done
+for from in claude codex antigravity; do
+    run_harness "$from" t3_thread_launch '{"title":"Work","message":"go","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}' deny "unrouted launch denied on $from" "has no route"
+done
 
 echo "== T3 tool parity: every tool gets the same verdict on every registry harness =="
-for tool in t3_thread_send t3_thread_launch t3_thread_transfer t3_thread_search t3_thread_list t3_thread_read \
+for tool in t3_thread_send t3_thread_transfer t3_thread_search t3_thread_list t3_thread_read \
             t3_environment_read t3_project_list t3_project_read pull_request_read \
             ci_logs ci_rerun read_issue create_issue preview_open schedule_task \
             send_to_user html_preview html_render; do
@@ -237,7 +267,7 @@ run_antigravity t3_mcp_server_update '{}' deny "PRF MCP server update refused by
 echo "PRF ran: t3_mcp_server_update (policy refusal rows)"
 
 for tool in $(jq -r '.servers["t3-code"].tools | keys[]' "$POLICY"); do
-    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request | t3_mcp_server_update) continue ;; esac
+    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request | t3_mcp_server_update | t3_thread_launch | delegate_task) continue ;; esac
     for id in $HARNESS_IDS; do
         run_harness "$id" "$tool" '{"number":7}' allow "PRF $tool allowed"
     done

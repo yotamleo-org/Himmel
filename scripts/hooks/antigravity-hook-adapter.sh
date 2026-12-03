@@ -709,6 +709,7 @@ build_claude_payload() {
             tool_name: $mt,
             tool_input: $ti,
             cwd: ($in.cwd // ""),
+            caller_model: ($in.modelName // ""),
             workspace_paths: (if $in | has("workspacePaths") then $in.workspacePaths else [] end),
             transcript_path: ($in.transcriptPath // "")
           }'
@@ -793,6 +794,9 @@ run_mcp_gate() {
     payload="$(build_claude_payload "mcp__${srv}__${tool}" "$mode")" || emit_deny "antigravity-hook-adapter: failed to translate MCP payload"
     if [ "$srv" = "t3-code" ]; then
         chain+=(guard-t3-thread-tools.sh)
+        case "$tool" in
+            t3_thread_launch|create_threads|delegate_task) chain+=(guard-t3-route.sh) ;;
+        esac
         [ "$tool" != "unwatch_pull_request" ] || chain+=(block-t3code-unwatch-open-pr.sh)
     fi
     run_chain_with_payload gate "$payload" "${chain[@]}" peer-taint-gate.sh
@@ -910,14 +914,20 @@ case "$RAW_TOOL" in
     invoke_subagent)
         # shellcheck disable=SC2016
         SUB_META="$(printf '%s' "$INPUT" | jq -r '
-            .toolCall.args as $a
+            (.modelName // "" | ascii_downcase) as $cm
+            | .toolCall.args as $a
             | if ($a | type) != "object" then error("shape") else . end
             | ($a.TypeName | if . == "research" or . == "image-generator" then . else "other" end) as $t
             | ($a.Workspace | if . == null or . == "" then "default" elif type == "string" and IN("share", "branch", "inherit") then . else "unknown" end) as $w
-            | @sh "SUB_TYPE=\($t) SUB_WS=\($w)"
+            | @sh "SUB_TYPE=\($t) SUB_WS=\($w) SUB_CALLER=\($cm)"
         ' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: malformed invoke_subagent args (want an object) — fail closed"
-        SUB_TYPE="" SUB_WS=""
+        SUB_TYPE="" SUB_WS="" SUB_CALLER=""
         eval "$SUB_META"
+        case "${HIMMEL_SESSION_CLASS:-}:$SUB_CALLER" in
+            leaf:*|*:claude-haiku*|*:haiku|*:gpt-6-luna*|*:gemini-4-hydrogen-low|*:gemini-4-hydrogen-tiered-low)
+                emit_deny "antigravity-hook-adapter: invoke_subagent blocked: leaf helpers never delegate"
+                ;;
+        esac
         [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
         if [ "$SUB_WS" = branch ]; then
             case "$AGENT_CWD" in
