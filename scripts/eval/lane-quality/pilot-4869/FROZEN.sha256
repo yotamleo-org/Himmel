@@ -8,7 +8,7 @@ b104173d915f3f84580adcb54b381792b3db9a4bd93f3de0590a96ac88fc8f1d  tasks/doc-plus
 8353adde0333f31d277ab9ed1272c893f360ae164a5fa991ca0faa7b25cac2f5  tasks/doc-plus-code/prompt.md
 944eb554675e3ea16c52f45b70b42b8dad2339879b7ddd9b29db2b2c92ea8786  tasks/doc-plus-code/reference/lq-work/README.md
 72d2ce54748208fbc757bd97e1c62b709292cbaf0cb66f7518e6eab6ed753a0e  tasks/doc-plus-code/reference/lq-work/log-tail.sh
-c2b41b9e2026138ccc15831eaae474ac1da35ed2a5dc6ebac935277182cf735e  tasks/doc-plus-code/reference/lq-work/test-log-tail.sh.ref
+7a551e1c091bc3c1bb7948abb0f05dd95a7432ce229de8e986d5976d19507fb3  tasks/doc-plus-code/reference/lq-work/test-log-tail.sh.ref
 d62da5b62e9654faef58e96f276ed65885040c14bd60d11c7fd921eb38779924  tasks/accept-common.sh
 e800c7a55e51bf10d5cf191c52080d257ea160f8a5f41c49322d07b35b7dc577  judge-rubric.md
 c6aabf70cf2a70e75f13cefa4f7c416496d3858f030416b97761bddd1e9e1806  judge-schema.json
