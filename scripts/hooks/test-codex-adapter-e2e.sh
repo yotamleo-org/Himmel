@@ -222,6 +222,10 @@ denied_by "T11d remote tip must equal the reviewed local head" "$out" 'Cannot co
 git -C "$FIXWT" push -q "$PR_FIXTURE_REMOTE" refs/heads/feat/x || exit 1
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"; rc=$?
 allowed "T11d full chain: reviewed head -> granted pr create allowed" "$out" "$rc"
+out="$(GH_REPO=acme/other run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
+denied_by "T11e foreign inherited repository refuses the direct PR" "$out" 'gh is limited'
+out="$(HIMMEL_HOLD_KEY=TASK-1 HIMMEL_HOLD_DOC=brief.md run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
+denied_by "T11f hold-tracked session is directed to the wrapper" "$out" 'worker-pr-open.sh'
 rm -f "$GRANT_CFG"
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
 denied_by "T11 no config: the full chain refuses pr create" "$out" 'external-write'

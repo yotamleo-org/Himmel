@@ -4657,7 +4657,7 @@ flowchart LR
   E -->|a later hook in the chain matches| Z
 ```
 
-A direct PR grant checks the branch named by the parsed arguments. It requires a cleared review marker and a successful review record for the current commit. Registered adopter repositories use the same record exception as `worker-pr-open.sh`; their pending markers still apply. Both PR-opening routes query the live origin ref before creation and refuse a missing, unreadable or different tip. The forge accepts a branch name; it can still move between that lookup and creation or later. The chief’s GO and merge checks remain bound to the exact PR head.
+A direct PR grant requires GitHub CLI’s effective repository to match the pinned origin. Workers with an assigned holds key and document open through `worker-pr-open.sh` for the pre-open conflict check and post-open file registration. A direct PR grant checks the branch named by the parsed arguments. It requires a cleared review marker and a successful review record for the current commit. Registered adopter repositories use the same record exception as `worker-pr-open.sh`; their pending markers still apply. Both PR-opening routes query the live origin ref before creation and refuse a missing, unreadable or different tip. The forge accepts a branch name; it can still move between that lookup and creation or later. The chief’s GO and merge checks remain bound to the exact PR head.
 
 **What no grant lifts:** a push to main, master or the default branch; a force
 push or a refspec; another remote or a URL; `--no-verify`; `gh pr merge` or any

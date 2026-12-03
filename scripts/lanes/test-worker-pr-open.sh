@@ -504,7 +504,12 @@ export PR_FIXTURE_REMOTE="$BARE"
 export PATH="$HERE/../tests/pr-origin-bin:$PATH"
 orig_url=$(git -C "$REPO" remote get-url origin)
 git -C "$REPO" remote set-url origin https://github.com/yotamleo-org/himmel-voice.git
-REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_ad=$?
+err_target=$(GH_REPO=someone/else REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_target=$?
+assert_eq "a foreign inherited repository refuses publication" 1 "$rc_target"
+contains "the refusal explains the repository selection" "$err_target" 'GH_REPO/GH_HOST'
+not_contains "a foreign target is refused before PR creation" "$(cat "$ARGV_LOG")" 'pr create'
+
+GH_REPO=yotamleo-org/himmel-voice REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_ad=$?
 assert_eq "adopter repo, no record: opens (rc=0)" "0" "$rc_ad"
 contains "adopter repo, no record: pr create ran" "$(cat "$ARGV_LOG")" "pr create"
 : > "$ARGV_LOG"

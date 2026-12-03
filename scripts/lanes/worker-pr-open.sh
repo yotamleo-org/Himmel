@@ -222,6 +222,15 @@ fi
 
 # Report chain edge upgrades without flag-wrapping any publication safety gate.
 if [ "$(forge_detect)" = github ]; then
+    if [ -n "${GH_REPO:-}${GH_HOST:-}" ]; then
+        # shellcheck disable=SC1091
+        . "$HERE/../lib/nwo.sh"
+        origin_url=$(git remote get-url origin)
+        if ! origin_nwo=$(_cmg_url_nwo "$origin_url") || ! _cmg_canon_nwo "$origin_nwo" || ! _cmg_gh_env_matches_origin "$_CMG_CANON"; then
+            echo "ERR worker-pr-open: GitHub CLI repository selection (GH_REPO/GH_HOST) must match this checkout's origin." >&2
+            exit 1
+        fi
+    fi
     if ! bash "$HERE/../handover/chief-kit/chain-push-check.sh" --base "origin/$BASE" >&2; then
         echo "WARN worker-pr-open: chain push check needs chief attention (advisory; publication gates unchanged)" >&2
     fi

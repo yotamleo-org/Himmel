@@ -27,8 +27,9 @@ command in `scripts/graphify/worker-graph.sh`. Run extraction on scratch copies.
 The chief, lane chief or sub-chief named in your brief directs the work. Act within the
 brief's Writes scope and your granted permissions. You can write the named
 state-repo specs, plans, audits and records, push your branch and open or update its PR
-after `/pr-check`. Chief workers open PRs with `scripts/lanes/worker-pr-open.sh`. Other
-granted sessions use their lane's PR command. Use the handover skill to edit handover records.
+after `/pr-check`. Chief workers and sessions with tracked file holds use `scripts/lanes/worker-pr-open.sh`
+to check for conflicts before opening a PR and record its files afterward. Other granted
+sessions use their lane's PR command. Use the handover skill to edit handover records.
 
 Report `READY` in Results and hold for the chief's fresh `GO <pr> <head>`
 quoting your token. Follow your lane's merge procedure. If a hook names a

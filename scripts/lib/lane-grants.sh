@@ -39,7 +39,7 @@
 
 _lane_helpers() {
     local f
-    for f in _himmel_policy_dir _cmg_url_nwo _cmg_canon_nwo _cmg_nwo_eq \
+    for f in _himmel_policy_dir _cmg_url_nwo _cmg_canon_nwo _cmg_nwo_eq _cmg_gh_env_matches_origin \
         primary_checkout_root default_branch is_main_ref _branch_set; do
         declare -f "$f" >/dev/null 2>&1 || return 1
     done
@@ -143,6 +143,10 @@ lane_origin_ok() (
     dir="${1:-}"
     [ -n "$dir" ] || return 1
     want=$(lane_grant_origin) || return 1
+    if [ "${2:-}" = gh-pr-create ]; then
+        _cmg_gh_env_matches_origin "$want" || return 1
+        [ -z "${HIMMEL_HOLD_KEY:-}" ] || [ -z "${HIMMEL_HOLD_DOC:-}" ] || return 1
+    fi
     _lane_unset_git
     for mode in fetch push; do
         if [ "$mode" = push ]; then
@@ -384,7 +388,7 @@ _lane_scope_ok() (
     if is_main_ref "refs/heads/$branch"; then return 1; fi
     default=$(default_branch "$cwd" 2>/dev/null) || return 1
     [ "$branch" != "$default" ] || return 1
-    lane_origin_ok "$cwd" || return 1
+    lane_origin_ok "$cwd" "$cap" || return 1
     if [ "$cap" = gh-pr-create ]; then
         remotes=$(git -C "$cwd" remote 2>/dev/null) || return 1
         [ "$remotes" = origin ] || return 1
@@ -486,6 +490,10 @@ lane_deny_guidance() {
         return 0
     fi
     if [ "$kind" = gh ] && lane_grant_has "$lane" gh-pr-create; then
+        if [ -n "${HIMMEL_HOLD_KEY:-}" ] && [ -n "${HIMMEL_HOLD_DOC:-}" ]; then
+            echo "    This session tracks file holds. Use bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>."
+            return 0
+        fi
         br=$(_lane_branch_of "$cwd") || br=''
         if [ -n "$br" ] && [[ $br =~ ^[A-Za-z0-9._/-]+$ ]]; then
             probe=$(printf '%s' "$payload" | jq -c --arg c "gh pr create -H $br -t t -b b" '.tool_input.command = $c') || probe=''
@@ -500,7 +508,7 @@ lane_deny_guidance() {
             echo "    Other gh mutations (pr edit/comment/review/close/merge, gh api) stay blocked; report blockers in Results."
         else
             echo "    Lane '$lane' holds gh-pr-create, but PR creation is not granted in this checkout/call"
-            echo "    (requires a non-protected feature branch in the pinned lane_grants_origin repo, origin as sole remote, and standard tool args)."
+            echo "    (requires a non-protected feature branch in the pinned lane_grants_origin repo, origin as sole remote, matching GH_REPO/GH_HOST, and standard tool args)."
             echo "    Report this blocker to your chief, or to the operator if you have no chief."
         fi
         return 0

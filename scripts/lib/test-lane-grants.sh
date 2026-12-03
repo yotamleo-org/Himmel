@@ -177,6 +177,12 @@ accept 'pr long flags' gh-pr-create 'gh pr create --head feat/x --title a --body
 accept 'pr joined pieces' gh-pr-create "gh pr create -H feat/x -t 'a b'c"
 accept 'pr single-quoted dollar and backtick' gh-pr-create "gh pr create -H feat/x -t 'x: y' -b 'a \` and \$HOME !'"
 accept 'pr empty body' gh-pr-create "gh pr create -H feat/x -t a -b ''"
+GH_REPO=other/project refuse 'a foreign inherited repository blocks the PR grant' 'gh pr create -H feat/x'
+GH_REPO=foreign.example/acme/fixture refuse 'a different host with the same repository name is foreign' 'gh pr create -H feat/x'
+GH_HOST=foreign.example GH_REPO=acme/fixture refuse 'an unqualified override uses the inherited host' 'gh pr create -H feat/x'
+GH_REPO=Acme/Fixture accept 'matching inherited repository' gh-pr-create 'gh pr create -H feat/x'
+GH_REPO=github.com/acme/fixture accept 'matching qualified repository' gh-pr-create 'gh pr create -H feat/x'
+HIMMEL_HOLD_KEY=TASK-1 HIMMEL_HOLD_DOC=brief.md refuse 'hold-tracked sessions use the PR wrapper' 'gh pr create -H feat/x'
 for f in -g --globoff; do
     accept "curl $f" net-read "curl -q $f https://example.com/a"
 done
