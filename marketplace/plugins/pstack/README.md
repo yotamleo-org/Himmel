@@ -5,8 +5,6 @@ Twelve opt-in skills vendored from [`cursor/plugins`](https://github.com/cursor/
 (c) 2026 Lauren Tan); reframe is pinned separately at
 `ee0b0d82edfc0b352f78943a4703b7866d0f98e6`.
 Inventory and deviations: [`VENDORED.md`](VENDORED.md).
-The formal skills are vendored after a VM pilot found `/statechart` catches a
-planted lock bug at about the cost of our hand-written state search.
 
 | Skill | Use |
 |---|---|
