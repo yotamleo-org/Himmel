@@ -112,20 +112,24 @@ case "$* " in
         # — reproduce that here, not just the bare URL.
         echo "posted @coderabbitai review on PR #9 (owner/repo) for head $HEAD_SHA_STUB"
         ;;
-    *"pr view"*"--json number,headRefOid,baseRefName,title,state"*)
+    *"api --hostname github.com repos/owner/repo/pulls/"*|*"pr view"*"--json number,headRefOid,baseRefName,title,state"*)
         [ -z "${STUB_PARK_VIEW_FAIL:-}" ] || exit 1
         park_head="${STUB_PARK_HEAD:-$HEAD_SHA_STUB}"
-        if [ "$(grep -c 'pr view.*--json number,headRefOid,baseRefName,title,state' "$ARGV_LOG")" -gt 1 ]; then
+        park_base="${STUB_PARK_BASE_SHA:-$(git rev-parse origin/main)}"
+        park_repo="${STUB_PARK_BASE_REPO:-owner/repo}"
+        park_head_repo="${STUB_PARK_HEAD_REPO:-owner/repo}"
+        if [ "$(grep -Ec 'api --hostname github.com repos/owner/repo/pulls/|pr view.*--json number,headRefOid,baseRefName,title,state' "$ARGV_LOG")" -gt 1 ]; then
             [ -z "${STUB_PARK_POST_VIEW_FAIL:-}" ] || exit 1
             park_head="${STUB_PARK_POST_HEAD:-$park_head}"
+            park_repo="${STUB_PARK_POST_BASE_REPO:-$park_repo}"
         elif [ -n "${STUB_PARK_ADVANCE_BASE:-}" ]; then
             git -C "$STUB_PARK_ADVANCE_BASE" update-ref refs/heads/main "$HEAD_SHA_STUB" || exit 1
         fi
-        printf '{"id":"%s","state":"%s","head":"%s","base":"main"}\n' "${STUB_PARK_ID:-9}" "${STUB_PARK_STATE:-OPEN}" "$park_head"
+        printf '{"id":"%s","state":"%s","head":"%s","base":"main","base_sha":"%s","base_repo":"%s","head_repo":"%s"}\n' "${STUB_PARK_ID:-9}" "${STUB_PARK_STATE:-OPEN}" "$park_head" "$park_base" "$park_repo" "$park_head_repo"
         ;;
     *"pr view"*)   printf '%s\n' "${STUB_PR_TITLE:-feat(lanes): [HIMMEL-3031] existing title}" ;;
     *"pr edit"*)   exit 0 ;;
-    *"repo view"*) echo "owner/repo" ;;
+    *"repo view"*) echo "${STUB_REPO_NWO:-owner/repo}" ;;
     *) echo "stub: unhandled gh args: $*" >&2; exit 99 ;;
 esac
 STUB
@@ -1040,6 +1044,8 @@ assert_eq "unreadable register: the PR opens (rc=0)" "0" "$rc_h15"
 contains "unreadable register: the line is unavailable" "$(ow_line)" "outside-writes: unavailable ("
 
 echo "TEST: explicit PR park records the exact open PR/head only after all changed files are registered"
+git -C "$H_REPO" config --local "url.file://$H_BARE.insteadOf" https://github.com/owner/repo.git || exit 1
+git -C "$H_REPO" remote set-url origin https://github.com/owner/repo.git || exit 1
 hreset
 D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
 put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
@@ -1080,7 +1086,7 @@ assert_eq "park: failed publication still fails" "1" "$rc_park"
 not_contains "park: failed publication does not park" "$(cat "$D1")" "PR-OPEN-PARKED"
 
 base_before_park=$(git -C "$H_REPO" rev-parse origin/main)
-for scenario in fault series mismatch wrong-pr lookup bypass rival closed missing-doc post-mismatch post-lookup post-base; do
+for scenario in fault series mismatch wrong-pr lookup bypass rival closed missing-doc wrong-base-repo wrong-head-repo wrong-base-sha wrong-url-repo post-repo post-mismatch post-lookup post-base; do
     hreset
     D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
     put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
@@ -1097,6 +1103,11 @@ for scenario in fault series mismatch wrong-pr lookup bypass rival closed missin
         bypass) park_args+=(WRITE_HOLD_OK=1) ;;
         closed) park_args+=(STUB_PARK_STATE=CLOSED) ;;
         missing-doc) park_args+=(HIMMEL_HOLD_DOC=) ;;
+        wrong-base-repo) park_args+=(STUB_PARK_BASE_REPO=other/repo) ;;
+        wrong-head-repo) park_args+=(STUB_PARK_HEAD_REPO=other/repo) ;;
+        wrong-base-sha) park_args+=(STUB_PARK_BASE_SHA=0000000000000000000000000000000000000000) ;;
+        wrong-url-repo) park_args+=(STUB_REPO_NWO=other/repo) ;;
+        post-repo) park_args+=(STUB_PARK_POST_BASE_REPO=other/repo) ;;
         post-mismatch) park_args+=(STUB_PARK_POST_HEAD=0000000000000000000000000000000000000000) ;;
         post-lookup) park_args+=(STUB_PARK_POST_VIEW_FAIL=1) ;;
         post-base) park_args+=(STUB_PARK_ADVANCE_BASE="$H_BARE") ;;
@@ -1107,9 +1118,9 @@ for scenario in fault series mismatch wrong-pr lookup bypass rival closed missin
     not_contains "$scenario: no parked marker on unsuccessful or unproven registration" "$(cat "$D1")" "PR-OPEN-PARKED"
     assert_eq "$scenario: broader hold is unchanged" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
     case "$scenario" in
-        mismatch|wrong-pr|lookup|closed)
+        mismatch|wrong-pr|lookup|closed|wrong-base-repo|wrong-head-repo|wrong-base-sha|wrong-url-repo)
             assert_eq "$scenario: no registration for unverified initial PR" "" "$(hrow scripts/a.sh)" ;;
-        post-mismatch|post-lookup|post-base)
+        post-mismatch|post-lookup|post-base|post-repo)
             assert_eq "$scenario: changed-file reservation remains after revalidation failure" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)" ;;
     esac
 done

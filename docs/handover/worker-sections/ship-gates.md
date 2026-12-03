@@ -8,7 +8,7 @@
    `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`.
    Include all fixes found while CI runs in one push.
    To explicitly park the worker at PR-open, add `--pr-park`. On GitHub this records
-   `LIVE — PR-OPEN-PARKED pr=<number> head=<sha>` only after confirming the open PR's
+   `LIVE — PR-OPEN-PARKED pr=<number> head=<sha>` only for a verified same-repository GitHub PR, after confirming the open PR's
    head and current base before and after registering all of its non-exempt
    changed files. Parking retains broader holds rather than narrowing them. A PR
    containing only hold-exempt files cannot be parked. If parking is not confirmed,

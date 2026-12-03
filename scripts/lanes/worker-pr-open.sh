@@ -342,12 +342,26 @@ holds_narrow_apply() { # <PR number>: the PR's files become the worker's rows; i
     python3 -I "$holds_py" narrow --apply --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" --repo "${repo%/.git}" --pr "$pr" --base "$BASE" >/dev/null || true # swallow-ok: narrowing never fails a PR
 }
 
+park_repo_nwo() {
+    local origin_nwo pr_nwo
+    # shellcheck source=../lib/nwo.sh
+    . "$HERE/../lib/nwo.sh"
+    origin_nwo=$(_cmg_local_nwo) || return 1
+    _cmg_canon_nwo "$origin_nwo" || return 1
+    origin_nwo=$_CMG_CANON
+    case "$origin_nwo" in github.com/*) ;; *) return 1 ;; esac
+    case "$2" in https://github.com/*/pull/"$1") ;; *) return 1 ;; esac
+    pr_nwo=$(_cmg_url_nwo "${2%/pull/"$1"}") || return 1
+    _cmg_canon_nwo "$pr_nwo" && _cmg_nwo_eq "$origin_nwo" "$_CMG_CANON" || return 1
+    printf '%s\n' "${origin_nwo#github.com/}"
+}
+
 park_head_matches() {
     local observed
     [ "$(git rev-parse HEAD)" = "$head_sha" ] || return 1
-    observed=$(forge_change_view "$1") || return 1
-    printf '%s\n' "$observed" | jq -e --arg pr "$1" --arg head "$head_sha" --arg base "$BASE" \
-        '.id == $pr and .state == "OPEN" and .head == $head and .base == $base' >/dev/null
+    observed=$(forge_change_view "$1" "$2") || return 1
+    printf '%s\n' "$observed" | jq -e --arg pr "$1" --arg repo "$2" --arg sha "$3" --arg head "$head_sha" --arg base "$BASE" \
+        '.id == $pr and .state == "OPEN" and .head == $head and .base == $base and .base_sha == $sha and (.base_repo | ascii_downcase) == ($repo | ascii_downcase) and (.head_repo | ascii_downcase) == ($repo | ascii_downcase)' >/dev/null
 }
 park_base_sha() {
     local base_sha observed
@@ -357,17 +371,18 @@ park_base_sha() {
     printf '%s\n' "$base_sha"
 }
 holds_register_park() {
-    local key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo result base_sha rc=0
+    local key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo result nwo base_sha rc=0
     [ -n "$key" ] && [ -n "$doc" ] && command -v python3 >/dev/null 2>&1 && [ -r "$holds_py" ] || return 1
     [[ $1 =~ ^[1-9][0-9]*$ ]] && [ "$(forge_detect)" = github ] || return 1
     repo=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
+    nwo=$(park_repo_nwo "$1" "$2") || return 1
     base_sha=$(park_base_sha) || return 1
-    park_head_matches "$1" || return 1
+    park_head_matches "$1" "$nwo" "$base_sha" || return 1
     result=$(python3 -I "$holds_py" narrow --pr-park --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" \
         --repo "${repo%/.git}" --pr "$1" --base "$BASE" --expected-base "$base_sha" --expected-head "$head_sha") || rc=$?
-    [ "$(park_base_sha)" = "$base_sha" ] || return 1
+    [ "$(park_repo_nwo "$1" "$2")" = "$nwo" ] && [ "$(park_base_sha)" = "$base_sha" ] || return 1
     [ "$rc" -eq 0 ] || return 1
-    [ "$result" = "PR-PARK-REGISTERED $1" ] && park_head_matches "$1" || return 1
+    [ "$result" = "PR-PARK-REGISTERED $1" ] && park_head_matches "$1" "$nwo" "$base_sha" || return 1
     WORKER_SESSION_JIRA_STATUS=0 bash "$HERE/../handover/chief-kit/append-results.sh" "$doc" \
         "LIVE — PR-OPEN-PARKED pr=$1 head=$head_sha" >&2
 }
@@ -499,7 +514,7 @@ else
 fi
 
 if [ "$PR_PARK" -eq 1 ]; then
-    if ! holds_register_park "$number"; then
+    if ! holds_register_park "$number" "$url"; then
         echo "WARN worker-pr-open: PR published but parking was not confirmed; keep the worker active" >&2
     fi
 else

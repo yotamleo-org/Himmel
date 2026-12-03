@@ -268,6 +268,12 @@ gh_forge_change_id() {
 
 # echo one compact JSON object {id, head, base, title, state, merged} for PR ID.
 gh_forge_change_view() {
+    if [ "$#" -eq 2 ]; then
+        [[ $1 =~ ^[1-9][0-9]*$ && $2 =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || return 1
+        _gh api --hostname github.com "repos/$2/pulls/$1" \
+            --jq '{id: (.number | tostring), head: .head.sha, base: .base.ref, base_sha: .base.sha, base_repo: .base.repo.full_name, head_repo: .head.repo.full_name, title: .title, state: (.state | ascii_upcase), merged: .merged} | tojson'
+        return $?
+    fi
     _gh pr view "$1" --json number,headRefOid,baseRefName,title,state \
         --jq '{id: (.number | tostring), head: .headRefOid, base: .baseRefName, title: .title, state: .state, merged: (.state == "MERGED")} | tojson'
 }
