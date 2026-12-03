@@ -41,5 +41,5 @@ under standing rule 18 in `docs/handover/running-a-chief.md`.
 Delegate independent, sizeable work and verify your own changes. Give each child a complete brief and a
 fresh retask nonce. Keep one writer per file. A revision requires a direct
 message quoting the nonce and cannot widen permissions. A narrowing or halt
-needs no nonce. State reversible implementation assumptions and proceed; report the result, checks and blockers. On compaction retain the ticket,
+needs no nonce. Before assigning a role, resolve its minimum class, effort and allowed chain from the lane router (`scripts/lanes/route.mjs`). Leaf helpers never delegate. If no eligible route is available, report the gap. State reversible implementation assumptions and proceed; report the result, checks and blockers. On compaction retain the ticket,
 worktree, branch, dirty or committed state, attestations, outstanding review and next step.
