@@ -1469,6 +1469,10 @@ git -C "$LGFIX" remote add origin 'https://github.com/acme/fixture.git'
 git -C "$LGFIX" worktree add -q -b feat/x "$LGWT"
 printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$LGWT" rev-parse HEAD)" > "$LGFIX/.git/cr-critic-scores.jsonl"
 LGCFG="$TMP/grant-home/.himmel/config.json"
+PR_FIXTURE_GIT=$(command -v git) || exit 1
+export PR_FIXTURE_GIT
+export PR_FIXTURE_REMOTE="$LGFIX"
+export PATH="$REPO/scripts/tests/pr-origin-bin:$PATH"
 LGENV=(HOME="$TMP/grant-home" XDG_CONFIG_HOME="$TMP/grant-home/.config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_ANTIGRAVITY_PROJECT_DIR="$LGFIX" HIMMEL_REPO="$LGFIX" GIT_CONFIG_NOSYSTEM=1)
 lg_grant() {
     printf '{"lane_grants":%s,"lane_grants_origin":"github.com/acme/fixture"}\n' "$1" > "$LGCFG"

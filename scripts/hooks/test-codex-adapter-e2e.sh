@@ -175,6 +175,11 @@ git -C "$FIX" add -A >/dev/null 2>&1
 git -C "$FIX" -c user.name=t -c user.email=t@example.invalid commit -q --no-verify -m fixture
 git -C "$FIX" remote add origin 'https://github.com/acme/fixture.git'
 git -C "$FIX" worktree add -q -b feat/x "$FIXWT"
+PR_FIXTURE_GIT=$(command -v git) || exit 1
+export PR_FIXTURE_GIT
+export PR_FIXTURE_REMOTE="$TMP/published.git"
+export PATH="$REPO/scripts/tests/pr-origin-bin:$PATH"
+git clone -q --bare "$FIX" "$PR_FIXTURE_REMOTE" || exit 1
 GRANT_CFG="$TMP/home/.himmel/config.json"
 grant() {
     printf '{"lane_grants":{"%s":["%s"]},"lane_grants_origin":"github.com/acme/fixture"}\n' "$1" "$2" > "$GRANT_CFG"
@@ -212,6 +217,9 @@ git -C "$FIXWT" -c user.name=t -c user.email=t@example.invalid commit -q --allow
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
 denied_by "T11d an earlier head's review does not authorize the new head" "$out" 'completed /pr-check'
 printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$FIXWT" rev-parse HEAD)" > "$FIX/.git/cr-critic-scores.jsonl"
+out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
+denied_by "T11d remote tip must equal the reviewed local head" "$out" 'Cannot confirm origin'
+git -C "$FIXWT" push -q "$PR_FIXTURE_REMOTE" refs/heads/feat/x || exit 1
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"; rc=$?
 allowed "T11d full chain: reviewed head -> granted pr create allowed" "$out" "$rc"
 rm -f "$GRANT_CFG"

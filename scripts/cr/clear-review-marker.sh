@@ -2108,6 +2108,15 @@ if [ "${pr_count:-0}" -eq 1 ]; then
     pr_num="${pr_lookup%% *}"
     pr_head="${pr_lookup##* }"
 fi
+record_carry_row() {
+    if ! bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
+        --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)"; then
+        echo "clear-cr-marker: could not record the carried review for $tip; keeping the marker. Repair the ledger and retry." >&2
+        audit "REFUSED reason=carry-row-write-failed branch=$branch sha=$tip"
+        return 1
+    fi
+    carry_row_written=1
+}
 if [ -n "$pr_num" ]; then
     # The certified SHA must be the code the PR actually proposes. check-ci.sh
     # reads the PR head, so a mismatch here means its verdict would certify a
@@ -2123,12 +2132,7 @@ if [ -n "$pr_num" ]; then
         exit 16
     fi
     if [ "$carry_merge_forward" -eq 1 ] && [ "$DRY_RUN" -ne 1 ]; then
-        if bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
-            --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)" >/dev/null 2>&1; then
-            carry_row_written=1
-        else
-            echo "clear-cr-marker: WARNING: could not record the carry row for ${tip:0:8} before check-ci; its CR-FIRST check may hold." >&2
-        fi
+        record_carry_row || exit 14
     fi
     ci_rc=0
     ci_capture=$(mktemp 2>/dev/null || true)
@@ -2400,6 +2404,9 @@ fi
 # The window the claim opens — the canonical path is empty between the rename
 # and the delete-or-restore — is closed on the way out by restore_marker_claim
 # above, on every exit path AND on INT/TERM/HUP.
+if [ "$review_head" != "$tip" ] && [ "$carry_row_written" -ne 1 ]; then
+    record_carry_row || exit 14
+fi
 _pending_claim="$marker.clearing.$$"
 rm -f "$_pending_claim"
 if ! mv "$marker" "$_pending_claim" 2>/dev/null; then
@@ -2427,11 +2434,6 @@ if ! rm -f "$marker_claim"; then
 fi
 # Deleted for real — disarm the restore.
 marker_claim=""
-if [ "$review_head" != "$tip" ] && [ "$carry_row_written" -ne 1 ]; then
-    bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
-        --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)" >/dev/null 2>&1 \
-        || echo "clear-cr-marker: WARNING: could not record the status=ok ledger row for ${tip:0:8}; ready-check item 4 will read it as missing." >&2
-fi
 if [ "$stale_marker" -eq 1 ]; then
     echo "clear-cr-marker: WARNING: stale marker ${marker_sha:0:8} cleared only because the ledger gates certified the current tip ${tip:0:8}." >&2
     audit "CLEARED reason=stale-marker-superseded-by-ledger-at-tip branch=$branch marker_sha=$marker_sha tip=$tip responders=$responders${pr_num:+ pr=#$pr_num}${carry_audit:-}${clear_basis:-}"

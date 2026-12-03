@@ -165,7 +165,8 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
             branch=$(git -C "$cwd" symbolic-ref --quiet --short HEAD) || exit 1
             common=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir) || exit 1
             head=$(git -C "$cwd" rev-parse --verify HEAD) || exit 1
-            [ ! -e "$common/cr-pending/$branch" ] && pr_head_reviewed "$cwd" "$common" "$head"
+            [ ! -e "$common/cr-pending/$branch" ] && pr_head_reviewed "$cwd" "$common" "$head" \
+                && pr_origin_at_reviewed_head "$cwd" "$branch" "$head"
         ); then
             echo "PR creation requires completed /pr-check for the current branch head; finish the review first." >&2
             exit 2

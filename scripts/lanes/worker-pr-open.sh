@@ -406,6 +406,7 @@ if [ -z "$existing_pr" ]; then
     # merging them with `2>&1` let a stderr line race the URL for "first
     # line" on some hosts/gh versions. On failure, diagnostics come from the
     # captured stderr file; on success it is discarded.
+    pr_origin_at_reviewed_head "$toplevel" "$branch" "$head_sha" || exit 1
     create_err=$(mktemp "${TMPDIR:-/tmp}/worker-pr-open-create-err.XXXXXX") || { echo "ERR worker-pr-open: mktemp failed" >&2; exit 1; }
     if ! out=$(forge_pr_create "$title" "$body" "$BASE" "$branch" 2>"$create_err"); then
         echo "ERR worker-pr-open: PR create failed:" >&2

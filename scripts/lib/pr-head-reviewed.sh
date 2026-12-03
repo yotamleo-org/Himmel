@@ -16,3 +16,14 @@ pr_head_reviewed() {
             const reg = JSON.parse(require("fs").readFileSync(process.env.WT_REG, "utf8"));
             process.exit(Array.isArray(reg) && reg.some((e) => String(e.nwo).toLowerCase() === want) ? 0 : 1);' 2>/dev/null
 }
+
+pr_origin_at_reviewed_head() {
+    local cwd="$1" branch="$2" head_sha="$3" ref="refs/heads/$2" advertised
+    # shellcheck disable=SC1091
+    . "${BASH_SOURCE[0]%/*}/timeout-bin.sh" || return 1
+    if ! advertised=$(GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 20} git -C "$cwd" ls-remote --exit-code --refs -- origin "$ref") \
+        || [ "$advertised" != "$head_sha"$'\t'"$ref" ]; then
+        echo "Cannot confirm origin branch '$branch' at reviewed head $head_sha. Check the published tip and retry." >&2
+        return 1
+    fi
+}

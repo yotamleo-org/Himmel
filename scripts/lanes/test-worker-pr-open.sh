@@ -181,6 +181,13 @@ fi
 echo "TEST: create path (no existing PR)"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
+git --git-dir="$BARE" update-ref -d refs/heads/feat/himmel-3031-x || exit 1
+drift_err=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); drift_rc=$?
+assert_eq "a deleted remote head is refused despite an unchanged upstream cache" 1 "$drift_rc"
+contains "the refusal names the live origin check" "$drift_err" 'Cannot confirm origin'
+not_contains "a missing published branch never reaches forge create" "$(cat "$ARGV_LOG")" 'pr create'
+git --git-dir="$BARE" update-ref refs/heads/feat/himmel-3031-x "$HEAD_SHA" || exit 1
+: > "$ARGV_LOG"
 out_a=$(run_sut "$TITLE_FILE" "$BODY_FILE"); rc_a=$?
 assert_eq "create path exits 0" "0" "$rc_a"
 assert_eq "create path prints exactly the success line" \
@@ -491,6 +498,10 @@ contains "update path edits the PR" "$(cat "$ARGV_LOG")" "pr edit 42"
 echo "TEST: an open on a registered adopter repo needs no /pr-check record; any other repo still does"
 : > "$ARGV_LOG"
 reset_ledger
+PR_FIXTURE_GIT=$(command -v git) || exit 1
+export PR_FIXTURE_GIT
+export PR_FIXTURE_REMOTE="$BARE"
+export PATH="$HERE/../tests/pr-origin-bin:$PATH"
 orig_url=$(git -C "$REPO" remote get-url origin)
 git -C "$REPO" remote set-url origin https://github.com/yotamleo-org/himmel-voice.git
 REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_ad=$?
