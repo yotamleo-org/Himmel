@@ -1047,7 +1047,7 @@ else
                 cf_ok=0
                 while IFS= read -r cf_src; do
                     [ -n "$cf_src" ] || continue
-                    cf_sup=""
+                    cf_sup="" cf_valid=0
                     case "$cf_src" in
                         judge:*/*)
                             cf_ref=${cf_src#judge:}
@@ -1063,28 +1063,33 @@ else
                                 cf_vf="$cf_vdir/$cf_qid/$cf_vname.md"
                                 if [ -f "$cf_vf" ] && [ ! -L "$cf_vf" ] && go_verdict_snapshot "$cf_vf"; then
                                     cf_snap=$GO_VERDICT_SNAP
-                                    cf_vl=$(printf '%s' "$cf_snap" | go_verdict_line /dev/stdin 2>/dev/null) || cf_vl=""  # swallow-ok: unreadable verdict line grants no supersession
+                                    cf_vl=$(printf '%s' "$cf_snap" | go_verdict_line /dev/stdin 2>/dev/null) || cf_vl=""  # swallow-ok: unreadable verdict line fails this row closed
                                     # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
                                     case "$cf_vl" in
                                         '**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.')
-                                            cf_wsess=$(printf '%s' "$cf_snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')
-                                            case "$cf_wsess" in
-                                                t3:*)
-                                                    if go_verdict_mac_ok_text "$cf_snap" "$cf_sc" "$cf_qid" "$cf_vname" \
-                                                            && ! printf '%s' "$cf_snap" | grep -qE '^delta-(scope|from): '; then
-                                                        cf_hdr=$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin 2>/dev/null) || cf_hdr=""  # swallow-ok: unreadable header grants no supersession
+                                            if go_verdict_mac_ok_text "$cf_snap" "$cf_sc" "$cf_qid" "$cf_vname" \
+                                                    && ! printf '%s' "$cf_snap" | grep -qE '^delta-(scope|from): '; then
+                                                cf_hdr=$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin 2>/dev/null) || cf_hdr=""  # swallow-ok: unreadable header fails this row closed
+                                                cf_wsess=$(printf '%s' "$cf_snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')
+                                                if printf '%s\n' "$cf_hdr" | grep -q '^bound-from: '; then
+                                                    cf_wsess=$(printf '%s\n' "$cf_hdr" | sed -n 's/^route-session: //p' | head -n 1)
+                                                fi
+                                                case "$cf_wsess" in
+                                                    t3:*)
                                                         cf_vpr=$(printf '%s\n' "$cf_hdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
                                                         cf_vbr=$(printf '%s\n' "$cf_hdr" | sed -n 's/^branch: //p' | head -n 1)
                                                         cf_vrepo=$(printf '%s\n' "$cf_hdr" | sed -n 's/^repo: //p' | head -n 1)
                                                         if [ "$cf_vpr" = "$PR" ] && [ "$cf_vbr" = "$ledger_branch" ] && [ -z "$cf_vrepo" ]; then
                                                             cf_sup=$(go_supersede_from_snap "$cf_snap" "$cf_vf" 2>/dev/null) || continue  # swallow-ok: malformed supersession metadata fails this row closed
-                                                        fi
-                                                    fi ;;
-                                            esac ;;
+                                                            cf_valid=1
+                                                        fi ;;
+                                                esac
+                                            fi ;;
                                     esac
                                 fi
                             fi ;;
                     esac
+                    [ "$cf_valid" -eq 1 ] || continue
                     if go_nogo_after "$cf_vdir" "$PR" "$PWD" "$SHA" "$cf_sup" "$cf_sc" >/dev/null 2>&1; then
                         cf_ok=1
                         break
