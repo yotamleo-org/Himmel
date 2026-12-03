@@ -12,7 +12,10 @@
    head and current base before and after registering all of its non-exempt
    changed files. Parking retains broader holds rather than narrowing them. A PR
    containing only hold-exempt files cannot be parked. If parking is not confirmed,
-   keep the worker active; no ordinary narrowing fallback runs.
+   keep the worker active; no ordinary narrowing fallback runs. A park attempt
+   with a hold doc records `LIVE — PR-OPEN-PARK-PENDING` first to supersede any
+   earlier park; if this status cannot be written, the attempt stops before opening
+   or updating the PR. Without a hold doc, parking cannot be confirmed.
    The marker does not release the queue lock or authorize a
    merge. When the chief authorizes stopping on the still-open PR, follow the normal
    handoff, queue-lock release and subtree checks; use `WRAPPED — PR-OPEN-PARKED

@@ -1048,6 +1048,8 @@ hbranch feat/himmel-3031-park scripts/a.sh
 phead=$(git -C "$H_REPO" rev-parse HEAD)
 WORKER_SESSION_JIRA_STATUS=0 run_h >/dev/null 2>"$TMP_ROOT/h.err"
 not_contains "normal PR open does not park" "$(cat "$D1")" "PR-OPEN-PARKED"
+hreset
+put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
 bash "$QL" acquire "$D1" sess-self >/dev/null 2>&1
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
 D2=$(hdoc HIMMEL-8801-sibling.md "scripts/b.sh")
@@ -1067,6 +1069,10 @@ D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
 WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
 assert_eq "park: update exits 0" "0" "$rc_park"
 contains "park: update also records the exact PR/head" "$(cat "$D1")" "LIVE — PR-OPEN-PARKED pr=9 head=$phead"
+
+WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 STUB_PARK_VIEW_FAIL=1 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+assert_eq "park: failed repeat update still exits 0" "0" "$rc_park"
+contains "park: failed repeat supersedes the preceding park marker" "$(grep '^- ' "$D1" | tail -n 1)" "LIVE — PR-OPEN-PARK-PENDING"
 
 D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
 WORKER_SESSION_JIRA_STATUS=0 STUB_CREATE_FAIL=1 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
@@ -1119,6 +1125,15 @@ assert_eq "stale base: PR update still succeeds" "0" "$rc_park"
 not_contains "stale base: no parked marker" "$(cat "$D1")" "PR-OPEN-PARKED"
 assert_eq "stale base: broad hold is retained" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
 assert_eq "stale base: no registration for unverified initial base" "" "$(hrow scripts/a.sh)"
+
+hreset
+D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+put_rival scripts/a.sh
+put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+assert_eq "ordinary update with refused PR-file registration still succeeds" "0" "$rc_park"
+assert_eq "ordinary update: registration refusal retains broader hold" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
+assert_eq "ordinary update: registration refusal retains rival hold" "$(trow "$H_RIVAL" rival "$DR" brief '')" "$(hrow scripts/a.sh)"
 
 echo "TEST: PR claim — no row of this run reached the real register"
 real_hits=$(grep -rl -- "$TMP_ROOT" "$REAL_HOME/.himmel/state/holds" 2>/dev/null || true)

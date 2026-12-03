@@ -109,14 +109,15 @@ alive() { # <doc>: a process carries the doc's stem in its argv; an unreadable t
 }
 lock_held() {
     local ql="${CHIEF_SILENT_GO_QUEUE_LOCK:-}" out rc=0
+    local stale_dead_re='^status: STALE-DEAD \(age [0-9]+s >= ttl [0-9]+s; owner pid gone, no live claude session names this doc\)$'
     if [ -z "$ql" ]; then
         ql="$REPO/scripts/handover/queue-lock.sh"
         [ -f "$ql" ] || ql="$HERE_REAL/../queue-lock.sh"
     fi
     [ -f "$ql" ] || return 0
     out="$(timeout -k 2 15 bash "$ql" status "$1" </dev/null 2>&1)" || rc=$?  # gnu-ok: Linux-only kit
-    if [ "$rc" -eq 0 ]; then return 1; fi
-    case "$rc:$out" in 12:*STALE-DEAD*) return 1 ;; esac
+    if [ "$rc" -eq 0 ] && [ "$out" = free ]; then return 1; fi
+    if [ "$rc" -eq 12 ] && [[ ${out##*$'\n'} =~ $stale_dead_re ]]; then return 1; fi
     return 0
 }
 
@@ -125,8 +126,10 @@ acted=0
 now="$(date +%s)"
 while IFS=$'\t' read -r label wdoc; do
     [ -n "$label" ] && [ -f "$wdoc" ] || continue
-    marker="$(grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|PARKED-USAGE|RESUMED|MERGED)([^A-Za-z0-9_]|$)' "$wdoc" | tail -n 1)"
-    last="$(grep -E '^- ' "$wdoc" | tail -n 1)"
+    worker_text="$(cat "$wdoc")" || continue
+    park_status="$(printf '%s\n' "$worker_text" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9_]|$)' | tail -n 2)"
+    marker="$(printf '%s\n' "$park_status" | tail -n 1)"
+    last="$(printf '%s\n' "$worker_text" | grep -E '^- ' | tail -n 1)"
     handoff=0
     parked=0
     pr=""
@@ -135,15 +138,14 @@ while IFS=$'\t' read -r label wdoc; do
     printf '%s\n' "$last" | grep -qE 'RESUME written:[[:space:]]*`?[^[:space:]`"<>():,;]+-RESUME\.md' && handoff=1
     if [ "$handoff" -eq 1 ]; then
         # The waiver holds only when no stop marker is newer than the newest READY.
-        ready_ln="$(grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?READY[[:space:]]' "$wdoc" | tail -n 1 | cut -d: -f1)"
-        stop_ln="$(grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(FINDING|HALTED|BLOCKED|PARKED-[A-Z]+|WRAPPED|MERGED)([^A-Za-z0-9_]|$)' "$wdoc" | tail -n 1 | cut -d: -f1)"
+        ready_ln="$(printf '%s\n' "$worker_text" | grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?READY[[:space:]]' | tail -n 1 | cut -d: -f1)"
+        stop_ln="$(printf '%s\n' "$worker_text" | grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(FINDING|HALTED|BLOCKED|PARKED-[A-Z]+|WRAPPED|MERGED|LIVE[[:space:]]+—[[:space:]]+PR-OPEN-PARK-PENDING)([^A-Za-z0-9_]|$)' | tail -n 1 | cut -d: -f1)"
         if [ -n "$ready_ln" ] && [ "${stop_ln:-0}" -lt "$ready_ln" ]; then
-            marker="$(sed -n "${ready_ln}p" "$wdoc")"
+            marker="$(printf '%s\n' "$worker_text" | sed -n "${ready_ln}p")"
         else
             handoff=0
         fi
     fi
-    park_status="$(grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9_]|$)' "$wdoc" | tail -n 2)"
     park_latest="$(printf '%s\n' "$park_status" | tail -n 1 | sed -E 's/^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?//')"
     park_re='^(LIVE|WRAPPED)[[:space:]]+—[[:space:]]+PR-OPEN-PARKED[[:space:]]+pr=([1-9][0-9]*)[[:space:]]+head=([0-9a-f]{40})([[:space:]]|$)'
     if [[ $park_latest =~ $park_re ]]; then

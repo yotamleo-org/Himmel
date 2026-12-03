@@ -674,8 +674,8 @@ def free_route_of(rel):
     return grant_route(rel, rel, trust) if trust is not None else 'any'
 
 
-def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen=None, free_route=False, skip_if_narrowed=False):
-    """-> 'claimed' | 'own' | 'granted' | 'skipped' | 'narrowed' | 'fault' | 'refused:<message>' | 'free:<chief|operator>'."""
+def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen=None, free_route=False):
+    """-> 'claimed' | 'own' | 'granted' | 'skipped' | 'fault' | 'refused:<message>' | 'free:<chief|operator>'."""
     norm = normalize(repo, path)
     if norm is None:
         return 'skipped'  # a tree is noted, not held
@@ -700,42 +700,17 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
     mine = '\t'.join(clean(x) for x in (key, label, doc, source, pr)) + '\n'
     target = os.path.join(d, name)
     for _ in range(6):
-        locks = []
-        if skip_if_narrowed and slug == '_abs':
-            try:
-                os.makedirs(slug_dir(repo), exist_ok=True)
-            except OSError:
-                pass
-            locks.append(dir_lock(slug_dir(repo)))
-        locks.append(dir_lock(d))
-        if None in locks:
-            for lk in [x for x in locks if x is not None]:
-                dir_unlock(lk)
+        lock = dir_lock(d)
+        if lock is None:
             fault('register lock not free', rel, key)
             return 'fault'
-        unprobed = []
         try:
-            if skip_if_narrowed:
-                cand = narrowed_pr_candidates(repo, key, doc)
-                if cand is None:
-                    return 'fault'
-                for pr_num in cand:
-                    if pr_num not in judge.pr_cache:
-                        unprobed.append(pr_num)
-                    elif judge.pr_cache[pr_num] != 'done':
-                        return 'narrowed'
-            if not unprobed:
-                res = publish(d, name, mine)
+            res = publish(d, name, mine)
         except OSError as e:
             fault('register write: %s' % (e.strerror or e), rel, key)
             return 'fault'
         finally:
-            for lk in reversed(locks):
-                dir_unlock(lk)
-        if unprobed:
-            if any(judge.pr_state(pr_num) != 'done' for pr_num in unprobed):
-                return 'narrowed'
-            continue
+            dir_unlock(lock)
         if res == 'ok':
             if created is not None:
                 created.append((target, mine))
@@ -861,9 +836,9 @@ def seed_budget(a):
     return a.deadline if getattr(a, 'deadline', None) else time.time() + SEED_BUDGET
 
 
-def seed_rows(repo, judge, key, label, doc, text, deadline, skip_if_narrowed=False):
-    """-> (0 | 1 refused | 3 fault | 4 narrowed, refusal message). Refused: no row of this seed stays. A claim fault or a
-    deadline passed: the rows made stay and the answer is 3."""
+def seed_rows(repo, judge, key, label, doc, text, deadline):
+    """-> (0 | 1 refused | 3 fault, refusal message). Refused: roll back only rows of this seed, reporting incomplete cleanup.
+    A claim fault or a deadline passed: the rows made stay and the answer is 3."""
     if not has_writes(text) and 'RESUME' in os.path.basename(doc):
         text = fallback_text(judge, doc, key) or text  # a RESUME doc with no Writes line: the predecessor's
     created = []
@@ -875,16 +850,23 @@ def seed_rows(repo, judge, key, label, doc, text, deadline, skip_if_narrowed=Fal
         if deadline is not None and time.time() >= deadline:
             fault('seed deadline passed', p, key)
             return 3, 'holds: the seed deadline passed before %s' % p
-        r = claim_one(repo, judge, p, key, label, doc, 'brief', '', created, skip_if_narrowed=skip_if_narrowed)
-        if r == 'narrowed' or r.startswith('refused:'):
+        r = claim_one(repo, judge, p, key, label, doc, 'brief', '', created)
+        if r.startswith('refused:'):
+            incomplete = False
             for target, mine in created:  # all or nothing: remove only the rows this seed made
                 st, f = read_row(target)
+                cleanup_failed = st in ('err', 'bad')
                 if st == 'ok' and '\t'.join(f) + '\n' == mine:
                     try:
-                        remove_dead(os.path.dirname(target), os.path.basename(target), f, os.path.getmtime(target))
-                    except OSError:
+                        cleanup_failed = not remove_dead(os.path.dirname(target), os.path.basename(target), f, os.path.getmtime(target))
+                    except FileNotFoundError:
                         pass  # swallow-ok: a row that vanished needs no removal
-            return (4, '') if r == 'narrowed' else (1, r[len('refused:'):])
+                    except OSError:
+                        cleanup_failed = True
+                if cleanup_failed:
+                    incomplete = True
+                    fault('seed rollback incomplete', unescape(os.path.basename(target)), key)
+            return 1, r[len('refused:'):] + ('\nholds: seed rollback incomplete; see events.log' if incomplete else '')
         faulted = faulted or r == 'fault'
         claimed = True
     if claimed and deadline is not None and time.time() >= deadline:
@@ -997,31 +979,6 @@ def op_repoint(a):
     return rc
 
 
-def narrowed_pr_candidates(repo, key, doc):
-    d = slug_dir(repo)
-    want = os.path.abspath(doc) if doc else ''
-    out = []
-    try:
-        names = os.listdir(d)
-    except FileNotFoundError:
-        return out
-    except OSError as e:
-        fault('register directory: %s' % (e.strerror or e), '', key)
-        return None
-    for n in names:
-        if n.startswith(TMP_PREFIX) or GRANT_RE.search(n):
-            continue
-        st, f = read_row(os.path.join(d, n))
-        if st == 'ok' and f[0] == key and f[2] == want and f[4] and f[4] not in out:
-            out.append(f[4])
-    return out
-
-
-def has_narrowed_pr_rows(repo, judge, key, doc):
-    cand = narrowed_pr_candidates(repo, key, doc)
-    return 'fault' if cand is None else ('narrowed' if any(judge.pr_state(pr) != 'done' for pr in cand) else '')
-
-
 def op_backfill(a):
     """Seed rows for every manifest worker not WRAPPED, with that worker's doc and label. One line per worker."""
     repo = primary_of(a.repo)
@@ -1036,7 +993,6 @@ def op_backfill(a):
     rc = 0
     for w in workers:
         doc, label = w.get('doc') or '', w.get('label') or ''
-        doc = os.path.abspath(doc) if doc else ''
         km = re.search(r'[A-Z][A-Z0-9]*-[0-9]+', os.path.basename(doc))
         try:
             text = open(doc, encoding='utf-8', errors='replace').read()
@@ -1050,13 +1006,8 @@ def op_backfill(a):
         if not km:
             print('backfill: %s nokey' % label)
             continue
-        nar = has_narrowed_pr_rows(repo, judge, km.group(0), doc)
-        if nar:
-            print('backfill: %s %s' % (label, nar))
-            rc = 3 if nar == 'fault' else rc
-            continue
-        r, msg = seed_rows(repo, judge, km.group(0), label, doc, text, None, skip_if_narrowed=True)
-        print('backfill: %s %s' % (label, 'seeded' if r == 0 else 'overlap' if r == 1 else 'narrowed' if r == 4 else 'fault'))
+        r, msg = seed_rows(repo, judge, km.group(0), label, doc, text, None)
+        print('backfill: %s %s' % (label, 'seeded' if r == 0 else 'overlap' if r == 1 else 'fault'))
         if msg:
             sys.stderr.write(msg + '\n')
         if r == 3:
@@ -2028,32 +1979,21 @@ class Unavailable(Exception):
     """The PR's files, its doc or its Writes cannot be read: narrow prints `unavailable (<reason>)` and changes nothing."""
 
 
-def narrow_worktree(a, repo):
-    if getattr(a, 'worktree', ''):
-        wt = os.path.abspath(a.worktree)
-        try:
-            wt_repo = primary_of(wt)
-        except RepoFault as e:
-            raise Unavailable(str(e))
-        if os.path.realpath(wt_repo) != os.path.realpath(repo):
-            raise Unavailable('worktree %s does not belong to %s' % (wt, repo))
-        return wt
-    given = os.path.abspath(a.repo)
-    return given if os.path.realpath(given) != os.path.realpath(repo) else os.getcwd()
-
-
 def narrow_context(a):
-    """-> (repo, files, pairs, text, branch, cwd): the primary checkout, the files this worktree's branch adds over origin/<base>
-    (the three-dot diff, so a merge-forward adds none of main's), the doc's Writes pairs, its text, branch and worktree cwd."""
+    """-> (repo, files, pairs, text, branch): the primary checkout, the files this worktree's branch adds over origin/<base>
+    (the three-dot diff, so a merge-forward adds none of main's), the doc's Writes pairs and its text."""
     if not KEY_RE.fullmatch(a.key) or not os.path.isabs(a.doc):
         raise Unavailable('no hold key')
     if not BASE_RE.match(a.base):
         raise Unavailable('bad base %r' % a.base)
     try:
         repo = primary_of(a.repo)
+        given = os.path.abspath(a.repo)
+        cwd = given if os.path.realpath(given) != os.path.realpath(repo) else os.getcwd()
+        if os.path.realpath(primary_of(cwd)) != os.path.realpath(repo):
+            raise Unavailable('worktree %s does not belong to %s' % (cwd, repo))
     except RepoFault as e:
         raise Unavailable(str(e))
-    cwd = narrow_worktree(a, repo)
     base = (git_text(['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + a.base], cwd) or '').strip()
     if not base:
         raise Unavailable('origin/%s is not fetched' % a.base)
@@ -2073,7 +2013,7 @@ def narrow_context(a):
         text = fallback_text(Judge(repo), a.doc, a.key) or text  # a RESUME doc with no Writes line: the predecessor's
     pairs = parse_text(text, repo)  # may be empty: the rival check and --apply still run, only the outside-writes line is lost
     branch = (git_text(['rev-parse', '--abbrev-ref', 'HEAD'], cwd) or '').strip()
-    return repo, files, pairs, text, branch, cwd
+    return repo, files, pairs, text, branch
 
 
 def outside_of(files, pairs, repo):
@@ -2170,53 +2110,64 @@ def retag_row(repo, rel, key, label, doc, pr):
         dir_unlock(lock)
 
 
-def free_unchanged(repo, key, keep, pr='', doc=''):
-    """Remove unchanged rows for this doc; return False if their removal cannot be confirmed."""
+def registered_rows(repo, names, key, doc, pr):
+    """Verify the complete non-exempt changed-row set in one register lock, without network calls."""
+    if not names:
+        return True
+    d = slug_dir(repo)
+    lock = dir_lock(d)
+    if lock is None:
+        fault('register lock not free', '', key)
+        return False
+    try:
+        for n in sorted(names):
+            st, row = read_row(os.path.join(d, n))
+            if st != 'ok' or row[0] != key or row[2] != doc or row[3] not in ('pr', 'claim') or row[4] != pr:
+                fault('incomplete PR registration', unescape(n), key)
+                return False
+        return True
+    finally:
+        dir_unlock(lock)
+
+
+def free_unchanged(repo, key, keep, doc):
+    """Remove unchanged unnumbered rows for this doc, never another worker's or PR's rows."""
     d = slug_dir(repo)
     want = os.path.abspath(doc) if doc else ''
     try:
         names = sorted(os.listdir(d))
     except FileNotFoundError:
-        return False
+        return
     except OSError as e:
         fault('register directory: %s' % (e.strerror or e), '', key)
-        return False
-    complete = True
+        return
     for n in names:
         if n.startswith(TMP_PREFIX) or GRANT_RE.search(n) or n in keep:
             continue
         full = os.path.join(d, n)
         st, f = read_row(full)
-        if st in ('err', 'bad'):
-            complete = False
-        if st != 'ok' or f[0] != key or f[4] not in ('', pr) or (want and f[2] not in ('', want)):
+        if st != 'ok' or f[0] != key or f[4] != '' or (want and f[2] not in ('', want)):
             continue
         try:
             mtime = os.path.getmtime(full)
         except OSError:
-            complete = False
             continue
         if remove_dead(d, n, f, mtime):
             log_event('narrow', unescape(n), key, 'freed')
-        else:
-            complete = False
-    return complete
 
 
 def op_narrow(a):
     """--check: print `outside-writes: <files>`, `none` or `unavailable (<reason>)`; exit 1 (the holder on stderr) when a PR file
-    is held by a live rival with no grant. It makes no row. --apply/--pr-park/--to-branch-diff: the PR's files become the key's
-    rows (source pr, a claim stays claim, each with the doc, label and PR number); the key's other unnumbered or same-PR rows are
-    freed only in narrowing modes, except for a doc with a Series line or after a fault. Every fault exits 0 and never fails the PR;
-    a fault on one file stops the freeing but can leave the rows already made for the other files. --pr-park retains broader holds
-    and emits PR-PARK-REGISTERED only once all non-exempt diff paths have this doc's PR rows."""
-    park_mode = getattr(a, 'pr_park', False)
-    apply_mode = bool(a.apply or park_mode or getattr(a, 'to_branch_diff', False))
-    if bool(a.check) == apply_mode:
-        sys.stderr.write('holds: narrow requires either --check or --apply/--pr-park/--to-branch-diff\n')
+    is held by a live rival with no grant. It makes no row. --apply/--pr-park: the PR's files become the key's rows (source pr,
+    a claim stays claim, each with the doc, label and PR number). --apply frees other unnumbered rows for this doc only after
+    complete registration, except for a Series doc. --pr-park retains broader holds and emits PR-PARK-REGISTERED only once
+    all non-exempt diff paths have this doc's PR rows. A registration fault may leave the rows already made but frees nothing."""
+    park_mode = a.pr_park
+    if park_mode and (not re.fullmatch(r'[1-9][0-9]*', a.pr) or not a.expected_base or not a.expected_head):
+        sys.stderr.write('holds: narrow --pr-park needs --pr N, --expected-base and --expected-head\n')
         return 2
     try:
-        repo, files, pairs, text, branch, cwd = narrow_context(a)
+        repo, files, pairs, text, branch = narrow_context(a)
     except Unavailable as e:
         if str(e) != 'no hold key':
             fault(str(e), '', a.key)
@@ -2251,45 +2202,36 @@ def op_narrow(a):
     if bypass:
         return 0
     pr = a.pr
-    if not pr and (getattr(a, 'pr_park', False) or getattr(a, 'to_branch_diff', False)):
-        res = run_bounded(gh_read_argv() + ['pr', 'view', '--json', 'number', '-q', '.number'], GH_TIMEOUT, cwd=cwd, env=quiet_gh_env())
-        pr = res[1].strip() if res and res[0] == 0 else ''
-        if not pr.isdigit():
-            fault('no open PR found for the branch', '', a.key)
-            return 0
     if not pr.isdigit():
         sys.stderr.write('holds: narrow --apply needs --pr N\n')
         return 2
     judge = Judge(repo, time.time() + CHECK_BUDGET)
     keep = set()
+    required = set()
     faulted = False  # a file the PR changes that could not be registered: nothing is freed, so no hold is lost to a fault
-    park_rows = 0
-    exempt = exempt_set() if park_mode else set()
+    exempt = exempt_set()
     for f in files:
         norm = normalize(repo, f)
         if norm is None or norm[0] == '_abs':
-            faulted = faulted or park_mode
+            faulted = True
             continue
         rel = norm[1]
         keep.add(escape(rel))
+        if rel in exempt:
+            continue
+        required.add(escape(rel))
         st, row = read_row(os.path.join(slug_dir(repo), escape(rel)))
         if st == 'ok' and (row[0] == a.key or (row[3] == 'pr' and row[2] == '' and row[4] == pr and row[0] == 'PR-' + pr)):
             faulted = not retag_row(repo, rel, a.key, a.label, a.doc, pr) or faulted
         else:
-            faulted = claim_one(repo, judge, rel, a.key, a.label, a.doc, 'pr', pr) == 'fault' or faulted
-        if park_mode and rel not in exempt:
-            st, row = read_row(os.path.join(slug_dir(repo), escape(rel)))
-            if st == 'ok' and row[0] == a.key and row[2] == a.doc and row[3] in ('pr', 'claim') and row[4] == pr:
-                park_rows += 1
-            else:
-                faulted = True
-    series = any(l.startswith(SERIES_LEAD) for l in text.splitlines())
-    if park_mode:
-        if park_rows and not a.register_only and not faulted and not series:
-            print('PR-PARK-REGISTERED %s' % pr)
+            faulted = claim_one(repo, judge, rel, a.key, a.label, a.doc, 'pr', pr) not in ('claimed', 'own') or faulted
+    if faulted or any(l.startswith(SERIES_LEAD) for l in text.splitlines()) or not registered_rows(repo, required, a.key, a.doc, pr):
         return 0
-    if not a.register_only and not faulted and not series:
-        free_unchanged(repo, a.key, keep, pr, a.doc)
+    if park_mode:
+        if required:
+            print('PR-PARK-REGISTERED %s' % pr)
+    else:
+        free_unchanged(repo, a.key, keep, a.doc)
     return 0
 
 
@@ -2366,18 +2308,15 @@ def build_parser():
     g = sp.add_mutually_exclusive_group(required=True)
     g.add_argument('--staged', action='store_true', help='the staged files (the commit hook)')
     g.add_argument('--push', action='store_true', help='the files the branch adds over its base (the push hook)')
-    sp = add('narrow', op_narrow, help='a PR open or park: --check names the files outside Writes and refuses a rival\'s file; --apply/--pr-park/--to-branch-diff makes the PR\'s files the key\'s rows')
-    sp.add_argument('--check', action='store_true', help='print the outside-writes line; exit 1 on a file a live rival holds; change nothing')
-    sp.add_argument('--apply', action='store_true', help='the PR\'s files become the key\'s rows, the rest of its unnumbered or same-PR rows are freed')
-    sp.add_argument('--register-only', action='store_true', help='with --apply, register the PR files without freeing unchanged holds')
-    sp.add_argument('--pr-park', action='store_true', help='register holds for origin/<base>...HEAD without freeing broader holds; acknowledge complete registration for parking')
-    sp.add_argument('--to-branch-diff', action='store_true', help='narrow holds to origin/<base>...HEAD')
-    for o in ('--key', '--repo', '--doc'):
+    sp = add('narrow', op_narrow, help='a PR open or park: --check names the files outside Writes and refuses a rival\'s file; --apply/--pr-park makes the PR\'s files the key\'s rows')
+    g = sp.add_mutually_exclusive_group(required=True)
+    g.add_argument('--check', action='store_true', help='print the outside-writes line; exit 1 on a file a live rival holds; change nothing')
+    g.add_argument('--apply', action='store_true', help='the PR\'s files become the key\'s rows, the rest of this doc\'s unnumbered rows are freed')
+    g.add_argument('--pr-park', action='store_true', help='register holds for origin/<base>...HEAD without freeing broader holds; acknowledge complete registration for parking')
+    for o in ('--key', '--repo', '--doc', '--base'):
         sp.add_argument(o, required=True, type=abs_doc if o == '--doc' else str)
-    sp.add_argument('--base', default='main')
     sp.add_argument('--expected-base', default='', help='refuse narrowing if the resolved base differs from this commit')
     sp.add_argument('--expected-head', default='', help='refuse narrowing if the resolved head differs from this commit')
-    sp.add_argument('--worktree', default='')
     sp.add_argument('--label', default='')
     sp.add_argument('--pr', default='', help='the PR number (--apply)')
     sp = add('asks', op_asks, help='TSV key path holder command: pending trust-path asks with the paste-ready grant')

@@ -70,6 +70,11 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+if [ "$PR_PARK" -eq 1 ] && [ -n "${HIMMEL_HOLD_DOC:-}" ]; then
+    WORKER_SESSION_JIRA_STATUS=0 bash "$HERE/../handover/chief-kit/append-results.sh" "$HIMMEL_HOLD_DOC" \
+        "LIVE — PR-OPEN-PARK-PENDING" >&2 || exit 1
+fi
+
 if [ ! -f "$TITLE_FILE" ]; then
     echo "ERR worker-pr-open: no such title file: $TITLE_FILE" >&2
     exit 1
@@ -332,10 +337,9 @@ holds_set_body_line() { # replace the body's outside-writes: line, or add it aft
 }
 holds_narrow_apply() { # <PR number>: the PR's files become the worker's rows; it never fails the PR
     local pr="$1" key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo
-    shift
     if [ -z "$key" ] || [ -z "$doc" ] || ! command -v python3 >/dev/null 2>&1 || [ ! -r "$holds_py" ]; then return 0; fi
     repo=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0 # swallow-ok: no repo identity means no rows, and narrowing never fails a PR
-    python3 -I "$holds_py" narrow --apply --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" --repo "${repo%/.git}" --pr "$pr" --base "$BASE" "$@" >/dev/null || true # swallow-ok: narrowing never fails a PR
+    python3 -I "$holds_py" narrow --apply --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" --repo "${repo%/.git}" --pr "$pr" --base "$BASE" >/dev/null || true # swallow-ok: narrowing never fails a PR
 }
 
 park_head_matches() {
