@@ -14,12 +14,12 @@
 #     newer, and the marker or newest READY gives pr and head;
 #   - the GO file <GO root>/.locks/go/<pr>.<head> exists and carries head=<head>;
 #   - neither the worker doc nor the GO file has been written for
-#     CHIEF_WAIT_WORKER_SILENT_MIN minutes (default 45) while a live, unparked worker
-#     still runs on the doc, or CHIEF_WAIT_PARKED_SILENT_MIN minutes (default 1, 0
-#     allowed) when the worker parked at PR-open or exited with no held queue lock;
-#   - no process carries the doc's stem in its argv, unless the worker handed off or
-#     parked at PR-open after releasing its queue lock. Alive and only quiet: one
-#     alert, no merge.
+#     CHIEF_WAIT_WORKER_SILENT_MIN minutes (default 45) while a live or lock-holding
+#     worker still owns the doc, or CHIEF_WAIT_PARKED_SILENT_MIN minutes (default 1, 0
+#     allowed) once the worker exited with no matching process and no held queue lock;
+#   - no process carries the doc's stem in its argv, unless the worker handed off (or
+#     parked at PR-open with its queue lock released past the full bound). Alive and only
+#     quiet: one alert, no merge.
 # Then ready-check.sh <pr> <head> must PASS, and either print `TRUST-PATH: no` or,
 # with `TRUST-PATH: yes`, find a trust-reviewed= line in the GO file.
 # If all of that holds, it runs, from the root of the himmel checkout this helper
@@ -120,6 +120,27 @@ lock_held() {
     return 0
 }
 
+park_line_pr() {
+    local tail
+    tail="$(printf '%s\n' "$1" | sed -E 's/^.*PR-OPEN-PARKED//')"
+    if [[ $tail =~ (^|[^A-Za-z0-9_])pr=[#]?([0-9]+)([^0-9]|$) ]]; then
+        printf '%s\n' "${BASH_REMATCH[2]}"
+    elif [[ $tail =~ (^|[^A-Za-z0-9_])([Pp][Rr][[:space:]]+)?[#]([0-9]+)([^0-9]|$) ]]; then
+        printf '%s\n' "${BASH_REMATCH[3]}"
+    elif [[ $tail =~ ^[[:space:]]+([0-9]+)([[:space:]]|$) ]]; then
+        printf '%s\n' "${BASH_REMATCH[1]}"
+    fi
+}
+park_span_conflicts() {
+    local span line lpr IFS=$'\n'
+    span="$(sed -n "$1,$2p" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|WRAPPED)([[:space:]]+(—|--|-))?[[:space:]]+PR-OPEN-PARKED([^A-Za-z0-9_-]|$)')"
+    for line in $span; do
+        lpr="$(park_line_pr "$line")"
+        if [ -n "$lpr" ] && [ "$lpr" != "$3" ]; then return 0; fi
+    done
+    return 1
+}
+
 workers="$(jq -r '(.workers // [])[]? | [.label, .doc] | @tsv' "$from" 2>/dev/null)" || exit 1  # swallow-ok: rc is checked, an unreadable manifest merges nothing
 acted=0
 now="$(date +%s)"
@@ -156,7 +177,8 @@ while IFS=$'\t' read -r label wdoc; do
                 stop_between="$(sed -n "${park_src_ln},${park_ln}p" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9_]|$)' | grep -vE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|WRAPPED)([[:space:]]+(—|--|-))?[[:space:]]+PR-OPEN-PARKED([^A-Za-z0-9_-]|$)')"
                 if [ -z "$stop_between" ]; then
                     ptail="$(printf '%s\n' "$park_src" | sed -E 's/^.*PR-OPEN-PARKED[[:space:]]+//')"
-                    if [[ $ptail =~ ^(pr=)?#?([0-9]+)[[:space:]]+(head=)?([0-9a-f]{40})([^A-Za-z0-9_]|$) ]]; then
+                    if [[ $ptail =~ ^(pr=)?[#]?([0-9]+)[[:space:]]+(head=)?([0-9a-f]{40})([^A-Za-z0-9_]|$) ]] \
+                        && ! park_span_conflicts "$park_src_ln" "$park_ln" "${BASH_REMATCH[2]}"; then
                         pr="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[4]}"
                     fi
                 fi
@@ -165,7 +187,14 @@ while IFS=$'\t' read -r label wdoc; do
                 ready_ln="$(head -n "$park_ln" "$wdoc" | grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?READY[[:space:]]' | tail -n 1 | cut -d: -f1)"
                 stop_ln="$(head -n "$park_ln" "$wdoc" | grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(FINDING|HALTED|BLOCKED|PARKED-[A-Z]+|WRAPPED|MERGED)([^A-Za-z0-9_]|$)' | grep -vE 'PR-OPEN-PARKED([^A-Za-z0-9_-]|$)' | tail -n 1 | cut -d: -f1)"
                 if [ -n "$ready_ln" ] && [ "${stop_ln:-0}" -lt "$ready_ln" ]; then
-                    marker="$(sed -n "${ready_ln}p" "$wdoc")"
+                    ready_rest="$(sed -n "${ready_ln}p" "$wdoc" | sed -E 's/^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?//')"
+                    if [[ $ready_rest =~ ^READY[[:space:]]+[#]?([0-9]+)[[:space:]]+([0-9a-f]{40})[[:space:]]+GREEN([^A-Za-z0-9_]|$) ]] \
+                        && ! park_span_conflicts "$ready_ln" "$park_ln" "${BASH_REMATCH[1]}"; then
+                        pr="${BASH_REMATCH[1]}"; head="${BASH_REMATCH[2]}"
+                    else
+                        parked=0
+                        marker=""
+                    fi
                 else
                     parked=0
                 fi
@@ -189,12 +218,10 @@ while IFS=$'\t' read -r label wdoc; do
     if alive "$wdoc"; then is_alive=1; fi
     use_parked=0
     waive_alive="$handoff"
-    if [ "$parked" -eq 1 ]; then
-        if [ "$is_alive" -eq 0 ] || ! lock_held "$wdoc"; then
-            use_parked=1
-            waive_alive=1
-        fi
-    elif [ "$is_alive" -eq 0 ] && ! lock_held "$wdoc"; then
+    if [ "$parked" -eq 1 ] && ! lock_held "$wdoc"; then
+        waive_alive=1
+    fi
+    if [ "$is_alive" -eq 0 ] && ! lock_held "$wdoc"; then
         use_parked=1
     fi
     eff_bound="$bound_min"

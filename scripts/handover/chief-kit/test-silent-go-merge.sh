@@ -342,9 +342,22 @@ printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
 REL_TOK2="$(bash "$REAL_QL" acquire "$WD" "sess-p5e-$$" | sed -n 's/^release-token: `\([^`]*\)`$/\1/p')"
 run
 check "(p5e) PR-OPEN-PARKED while still alive AND holding queue lock at 2m: no race merge" "0" "$(n "$STUB/merges")"
+rm -f "$STUB/ps"
+run
+check "(p5e) PR-OPEN-PARKED with no matching process while queue lock remains held at 2m: no merge" "0" "$(n "$STUB/merges")"
+printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
 bash "$REAL_QL" release "$WD" "$REL_TOK2" >/dev/null 2>&1
 run
-check "(p5e) PR-OPEN-PARKED once queue lock released merges even while window process closes" "1" "$(n "$STUB/merges")"
+check "(p5e) PR-OPEN-PARKED with queue lock released while process still alive at 2m: no merge" "0" "$(n "$STUB/merges")"
+rm -f "$STUB/ps"
+run
+check "(p5e) PR-OPEN-PARKED once both process exited and queue lock released at 2m: merges" "1" "$(n "$STUB/merges")"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+(cd "$CO" && CHIEF_SILENT_GO_QUEUE_LOCK="$WORK/no-queue-lock.sh" CHIEF_WAIT_WORKER_SILENT_MIN=45 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err"); rc=$?
+check "(p7b) parked worker with no matching process, queue-lock helper unreadable at 2m: no merge" "0/1" "$(n "$STUB/merges")/$rc"
 
 reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
 touch -d '2 minutes ago' "$WD"
@@ -363,8 +376,28 @@ reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
-(cd "$CO" && CHIEF_SILENT_GO_QUEUE_LOCK="$WORK/no-queue-lock.sh" CHIEF_WAIT_WORKER_SILENT_MIN=45 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err")
-check "(p7) parked worker still alive, queue-lock helper unreadable at 2m: no merge" "0" "$(n "$STUB/merges")"
+(cd "$CO" && CHIEF_SILENT_GO_QUEUE_LOCK="$WORK/no-queue-lock.sh" CHIEF_WAIT_WORKER_SILENT_MIN=45 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err"); rc=$?
+check "(p7) parked worker still alive, queue-lock helper unreadable at 2m: no merge" "0/1" "$(n "$STUB/merges")/$rc"
+
+for p8_line in "- 00:45 LIVE — PR-OPEN-PARKED pr=88" "- 00:45 LIVE — PR-OPEN-PARKED #88" "- 00:45 LIVE — PR-OPEN-PARKED 88"; do
+    reset yes "$p8_line"
+    touch -d '2 minutes ago' "$WD"
+    go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+    run
+    check "(p8) '$p8_line' without head does not fall back to earlier READY 77" "0/1" "$(n "$STUB/merges")/$rc"
+done
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=88" "- 00:46 WRAPPED — PR-OPEN-PARKED slot released"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p8) PR-OPEN-PARKED pr=88 followed by WRAPPED — PR-OPEN-PARKED does not fall back to READY 77" "0/1" "$(n "$STUB/merges")/$rc"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=77"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p8) PR-OPEN-PARKED pr=77 without head still inherits matching READY 77" "1/0" "$(n "$STUB/merges")/$rc"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "test-silent-go-merge: all passed"; exit 0; fi

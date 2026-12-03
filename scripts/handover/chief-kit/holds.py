@@ -674,8 +674,8 @@ def free_route_of(rel):
     return grant_route(rel, rel, trust) if trust is not None else 'any'
 
 
-def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen=None, free_route=False):
-    """-> 'claimed' | 'own' | 'granted' | 'skipped' | 'fault' | 'refused:<message>' | 'free:<chief|operator>'."""
+def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen=None, free_route=False, skip_if_narrowed=False):
+    """-> 'claimed' | 'own' | 'granted' | 'skipped' | 'narrowed' | 'fault' | 'refused:<message>' | 'free:<chief|operator>'."""
     norm = normalize(repo, path)
     if norm is None:
         return 'skipped'  # a tree is noted, not held
@@ -700,17 +700,31 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
     mine = '\t'.join(clean(x) for x in (key, label, doc, source, pr)) + '\n'
     target = os.path.join(d, name)
     for _ in range(6):
+        if skip_if_narrowed and slug == '_abs' and has_narrowed_pr_rows(repo, judge, key, doc):
+            return 'narrowed'
         lock = dir_lock(d)
         if lock is None:
             fault('register lock not free', rel, key)
             return 'fault'
+        unprobed = []
         try:
-            res = publish(d, name, mine)
+            if skip_if_narrowed and slug != '_abs':
+                for pr_num in narrowed_pr_candidates(repo, key, doc):
+                    if pr_num not in judge.pr_cache:
+                        unprobed.append(pr_num)
+                    elif judge.pr_cache[pr_num] != 'done':
+                        return 'narrowed'
+            if not unprobed:
+                res = publish(d, name, mine)
         except OSError as e:
             fault('register write: %s' % (e.strerror or e), rel, key)
             return 'fault'
         finally:
             dir_unlock(lock)
+        if unprobed:
+            if any(judge.pr_state(pr_num) != 'done' for pr_num in unprobed):
+                return 'narrowed'
+            continue
         if res == 'ok':
             if created is not None:
                 created.append((target, mine))
@@ -836,8 +850,8 @@ def seed_budget(a):
     return a.deadline if getattr(a, 'deadline', None) else time.time() + SEED_BUDGET
 
 
-def seed_rows(repo, judge, key, label, doc, text, deadline):
-    """-> (0 | 1 refused | 3 fault, refusal message). Refused: no row of this seed stays. A claim fault or a
+def seed_rows(repo, judge, key, label, doc, text, deadline, skip_if_narrowed=False):
+    """-> (0 | 1 refused | 3 fault | 4 narrowed, refusal message). Refused: no row of this seed stays. A claim fault or a
     deadline passed: the rows made stay and the answer is 3."""
     if not has_writes(text) and 'RESUME' in os.path.basename(doc):
         text = fallback_text(judge, doc, key) or text  # a RESUME doc with no Writes line: the predecessor's
@@ -850,16 +864,16 @@ def seed_rows(repo, judge, key, label, doc, text, deadline):
         if deadline is not None and time.time() >= deadline:
             fault('seed deadline passed', p, key)
             return 3, 'holds: the seed deadline passed before %s' % p
-        r = claim_one(repo, judge, p, key, label, doc, 'brief', '', created)
-        if r.startswith('refused:'):
+        r = claim_one(repo, judge, p, key, label, doc, 'brief', '', created, skip_if_narrowed=skip_if_narrowed)
+        if r == 'narrowed' or r.startswith('refused:'):
             for target, mine in created:  # all or nothing: remove only the rows this seed made
                 st, f = read_row(target)
                 if st == 'ok' and '\t'.join(f) + '\n' == mine:
                     try:
-                        os.unlink(target)
+                        remove_dead(os.path.dirname(target), os.path.basename(target), f, os.path.getmtime(target))
                     except OSError:
                         pass  # swallow-ok: a row that vanished needs no removal
-            return 1, r[len('refused:'):]
+            return (4, '') if r == 'narrowed' else (1, r[len('refused:'):])
         faulted = faulted or r == 'fault'
         claimed = True
     if claimed and deadline is not None and time.time() >= deadline:
@@ -972,19 +986,25 @@ def op_repoint(a):
     return rc
 
 
-def has_narrowed_pr_rows(repo, key):
+def narrowed_pr_candidates(repo, key, doc):
     d = slug_dir(repo)
+    want = os.path.abspath(doc) if doc else ''
+    out = []
     try:
         names = os.listdir(d)
     except OSError:
-        return False
+        return out
     for n in names:
         if n.startswith(TMP_PREFIX) or GRANT_RE.search(n):
             continue
         st, f = read_row(os.path.join(d, n))
-        if st == 'ok' and f[0] == key and f[2] and f[4]:
-            return True
-    return False
+        if st == 'ok' and f[0] == key and f[2] == want and f[4] and f[4] not in out:
+            out.append(f[4])
+    return out
+
+
+def has_narrowed_pr_rows(repo, judge, key, doc):
+    return any(judge.pr_state(pr) != 'done' for pr in narrowed_pr_candidates(repo, key, doc))
 
 
 def op_backfill(a):
@@ -1001,6 +1021,7 @@ def op_backfill(a):
     rc = 0
     for w in workers:
         doc, label = w.get('doc') or '', w.get('label') or ''
+        doc = os.path.abspath(doc) if doc else ''
         km = re.search(r'[A-Z][A-Z0-9]*-[0-9]+', os.path.basename(doc))
         try:
             text = open(doc, encoding='utf-8', errors='replace').read()
@@ -1014,11 +1035,11 @@ def op_backfill(a):
         if not km:
             print('backfill: %s nokey' % label)
             continue
-        if has_narrowed_pr_rows(repo, km.group(0)):
+        if has_narrowed_pr_rows(repo, judge, km.group(0), doc):
             print('backfill: %s narrowed' % label)
             continue
-        r, msg = seed_rows(repo, judge, km.group(0), label, doc, text, None)
-        print('backfill: %s %s' % (label, 'seeded' if r == 0 else 'overlap' if r == 1 else 'fault'))
+        r, msg = seed_rows(repo, judge, km.group(0), label, doc, text, None, skip_if_narrowed=True)
+        print('backfill: %s %s' % (label, 'seeded' if r == 0 else 'overlap' if r == 1 else 'narrowed' if r == 4 else 'fault'))
         if msg:
             sys.stderr.write(msg + '\n')
         if r == 3:
@@ -1992,7 +2013,14 @@ class Unavailable(Exception):
 
 def narrow_worktree(a, repo):
     if getattr(a, 'worktree', ''):
-        return os.path.abspath(a.worktree)
+        wt = os.path.abspath(a.worktree)
+        try:
+            wt_repo = primary_of(wt)
+        except RepoFault as e:
+            raise Unavailable(str(e))
+        if os.path.realpath(wt_repo) != os.path.realpath(repo):
+            raise Unavailable('worktree %s does not belong to %s' % (wt, repo))
+        return wt
     given = os.path.abspath(a.repo)
     return given if os.path.realpath(given) != os.path.realpath(repo) else os.getcwd()
 

@@ -2073,6 +2073,71 @@ run env HOLDS_GH="$W/bin/gh-p4" P4_STATE=MERGED python3 -I "$SUT" claim --key PR
 same "P4: once PR merges, concurrent worker immediately claims the touched file" "$RC:$(cut -f1 "$(rowf scripts/touched.sh "$RP4")")" "0:PROJ-9902"
 run env HOLDS_GH="$W/bin/gh-p4" P4_STATE=MERGED python3 -I "$SUT" gc --repo "$RP4"
 same "P4: once PR merges, gc removes the remaining merged-PR row" "$(gone_or_row "$(rowf scripts/synced.sh "$RP4")")" "none"
+rm -f "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/broad1.sh "$RP4")" "$(rowf scripts/broad2.sh "$RP4")" "$(rowf scripts/reverted.sh "$RP4")" "$(rowf scripts/otherpr.sh "$RP4")"
+
+DP4S1="$(mkdoc PROJ-9910-N1-slice1.md '> **Writes:** scripts/touched.sh scripts/broad1.sh')"
+DP4S2="$(mkdoc PROJ-9910-N2-slice2.md '> **Writes:** scripts/broad2.sh')"
+lock_hold "$DP4S1" "sess-p4-9910a-$$"
+lock_hold "$DP4S2" "sess-p4-9910b-$$"
+put_row scripts/touched.sh PROJ-9910 N1 "$DP4S1" pr 441 "$RP4"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"},{"doc":"%s","label":"N2"}]}\n' "$DP4S1" "$DP4S2" > "$W/fleet-p4-sib.json"
+run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" backfill --manifest "$W/fleet-p4-sib.json" --repo "$RP4"
+same "P4: backfill skips narrowed slice N1 while seeding sibling slice N2 on the same ticket key" \
+    "$RC/$(gone_or_row "$(rowf scripts/broad1.sh "$RP4")")/$(cut -f1,2 "$(rowf scripts/broad2.sh "$RP4")" 2>/dev/null | tr '\t' ' ')" "0/none/PROJ-9910 N2"
+rm -f "$(rowf scripts/broad2.sh "$RP4")"
+run env HOLDS_GH="$W/bin/gh-p4" P4_STATE=MERGED python3 -I "$SUT" backfill --manifest "$W/fleet-p4-sib.json" --repo "$RP4"
+same "P4: backfill seeds worker when its prior narrowed PR row is already MERGED" \
+    "$RC/$(cut -f1,2 "$(rowf scripts/broad1.sh "$RP4")" 2>/dev/null | tr '\t' ' ')" "0/PROJ-9910 N1"
+rm -f "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/broad1.sh "$RP4")" "$(rowf scripts/broad2.sh "$RP4")"
+
+DP4RACE="$(mkdoc PROJ-9911-N1-race.md '> **Writes:** scripts/touched.sh scripts/broad1.sh scripts/broad2.sh')"
+lock_hold "$DP4RACE" "sess-p4-9911-$$"
+run hp seed --key PROJ-9911 --label N1 --doc "$DP4RACE" --repo "$RP4"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$DP4RACE" > "$W/fleet-p4-race.json"
+cat > "$W/backfillrace.py" <<'PY'
+import importlib.util, subprocess, sys
+sut, manifest, repo, wt, doc, gh = sys.argv[1:7]
+spec = importlib.util.spec_from_file_location("holds", sut)
+h = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(h)
+orig_parse = h.parse_text
+fired = [False]
+def hooked_parse(text, r=None):
+    res = orig_parse(text, r)
+    if not fired[0]:
+        fired[0] = True
+        env = dict(__import__("os").environ, HOLDS_GH=gh)
+        subprocess.run([sys.executable, "-I", sut, "narrow", "--pr-park", "--key", "PROJ-9911", "--label", "N1", "--doc", doc, "--repo", wt, "--pr", "441"], check=True, env=env)
+    return res
+h.parse_text = hooked_parse
+sys.exit(h.main(["backfill", "--manifest", manifest, "--repo", repo]))
+PY
+run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$W/backfillrace.py" "$SUT" "$W/fleet-p4-race.json" "$RP4" "$RP4W" "$DP4RACE" "$W/bin/gh-p4"
+same "P4: concurrent narrow during backfill seed_rows is not undone by broad brief rows" \
+    "$RC/$OUT/$(gone_or_row "$(rowf scripts/broad1.sh "$RP4")")/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/backfill: N1 narrowed/none/none"
+rm -f "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/synced.sh "$RP4")" "$(rowf scripts/broad1.sh "$RP4")" "$(rowf scripts/broad2.sh "$RP4")"
+
+RP4U="$W/repo-p4-unrel" RP4UO="$W/repo-p4-unrel-origin.git"
+git init -q --bare "$RP4UO"
+git init -q -b main "$RP4U"
+git -C "$RP4U" remote add origin "$RP4UO"
+mkdir -p "$RP4U/scripts"
+echo base > "$RP4U/scripts/touched.sh"
+git -C "$RP4U" add -A
+git -C "$RP4U" commit -q -m base
+git -C "$RP4U" push -q origin main
+git -C "$RP4U" checkout -q -b feat/unrel
+echo unrel >> "$RP4U/scripts/touched.sh"
+git -C "$RP4U" commit -q -a -m unrel-edit
+DP4WT="$(mkdoc PROJ-9912-N1-wt.md '> **Writes:** scripts/touched.sh scripts/broad2.sh')"
+lock_hold "$DP4WT" "sess-p4-9912-$$"
+run hp seed --key PROJ-9912 --label N1 --doc "$DP4WT" --repo "$RP4"
+run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" narrow --to-branch-diff --key PROJ-9912 --label N1 --doc "$DP4WT" --repo "$RP4" --worktree "$RP4U" --pr 441
+same "P4: narrow rejects --worktree from an unrelated repository without freeing target holds" \
+    "$RC/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/row"
+run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" narrow --to-branch-diff --key PROJ-9912 --label N1 --doc "$DP4WT" --repo "$RP4" --worktree "$RP4W" --pr 441
+same "P4: narrow accepts --worktree belonging to target repository and frees untouched hold" \
+    "$RC/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/none"
 
 # ---- the real register was never touched
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
