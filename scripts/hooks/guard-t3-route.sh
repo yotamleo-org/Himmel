@@ -182,15 +182,16 @@ is_leaf_caller() {
     local cm_raw cm ce rline rkind
     case "${HIMMEL_SESSION_CLASS:-}" in
         leaf) leaf_caller_label="${HIMMEL_SESSION_MODEL:-${payload_caller:-leaf}}"; return 0 ;;
-        standard | deep | top) return 1 ;;
     esac
-    cm_raw="${HIMMEL_SESSION_MODEL:-${CLAUDE_MODEL:-$payload_caller}}"
-    ce="${HIMMEL_SESSION_EFFORT:-$payload_effort}"
+    cm_raw="$payload_caller"
+    ce="$payload_effort"
     if [ -z "$cm_raw" ]; then
         load_transcript_facts
         cm_raw="$tp_model"
         [ -n "$ce" ] || ce="$tp_effort"
     fi
+    [ -n "$cm_raw" ] || cm_raw="${HIMMEL_SESSION_MODEL:-${CLAUDE_MODEL:-}}"
+    [ -n "$ce" ] || ce="${HIMMEL_SESSION_EFFORT:-}"
     cm=$(printf '%s' "$cm_raw" | tr '[:upper:]' '[:lower:]')
     ce=$(printf '%s' "$ce" | tr '[:upper:]' '[:lower:]')
     case "$cm" in
@@ -270,6 +271,11 @@ if [ -z "$inherited_raw" ]; then
     case "$transcript_path" in
         */.grok/*) inherited_raw="grok" ;;
         */.cursor/*) inherited_raw="cursor" ;;
+    esac
+fi
+if [ -z "$inherited_raw" ]; then
+    case "$payload_caller" in
+        gpt-*) inherited_raw="codex" ;;
     esac
 fi
 

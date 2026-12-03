@@ -172,23 +172,6 @@ for (const b of h.PreToolUse || []) {
   }
 }
 ' >"$cache" || return 1
-    elif ! git -C "$REPO" ls-files --error-unmatch "$CLAUDE_HOOKS_REL" >/dev/null 2>&1; then
-        {
-            case "$full_tool" in
-                mcp__t3-code__*)
-                    printf 'bash "%s/scripts/hooks/guard-t3-thread-tools.sh"\n' "$REPO"
-                    case "${full_tool#mcp__t3-code__}" in
-                        t3_thread_launch | create_threads | delegate_task) printf 'bash "%s/scripts/hooks/guard-t3-route.sh"\n' "$REPO" ;;
-                        unwatch_pull_request) printf 'bash "%s/scripts/hooks/block-t3code-unwatch-open-pr.sh"\n' "$REPO" ;;
-                    esac
-                    printf 'bash "%s/scripts/hooks/mcp-policy.sh"\n' "$REPO"
-                    ;;
-                Agent)
-                    printf 'bash "%s/scripts/hooks/guard-agent-model.sh"\n' "$REPO"
-                    printf 'bash "%s/scripts/hooks/guard-t3-route.sh"\n' "$REPO"
-                    ;;
-            esac
-        } >"$cache"
     else
         return 1
     fi
