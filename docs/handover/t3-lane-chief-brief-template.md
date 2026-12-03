@@ -1,4 +1,4 @@
-ROUTE: coordinator {{BUDGET_KIND}}
+ROUTE: chief-coordination
 
 # T3 lane chief {{N}} ({{PROVIDER}}), under chief {{CHIEF}}
 
@@ -50,7 +50,8 @@ was about its shape (a compound command), never about what it does.
 {{PICKS}}
 
 Then fill: To Do, High or Highest, the current version, no live worker, no open PR. Check
-`gh pr list --state all --search "<KEY> in:title"` first: merged work is proof-only, not a new build.
+`pull_request_list` (`state: "all"`, `query: "<KEY>"`) — or `gh pr list --state all --search "<KEY> in:title"`
+when `pull_request_*` tools are absent — first: merged work is proof-only, not a new build.
 
 ## Reporting
 
