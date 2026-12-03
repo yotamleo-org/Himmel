@@ -57,7 +57,7 @@ for task in shell-red-green doc-plus-code hook-refusal finding-verify cr-fix cla
     ok "$task: accept passes on the reference"
   else bad "$task: accept fails on the reference: $(grep FAIL "$TMP/acc-$task.green" | tr '\n' ';')"; fi
   if [ "$task" = pstack-sharpen-12030 ]; then
-    if ! jq '.methods |= map(.detail="look at it")' "$wt/lq-work/refinement.json" > "$TMP/shallow.json" ||
+    if ! jq '.methods |= map(.inputs=["unspecified"] | .outputs=["look at it"])' "$wt/lq-work/refinement.json" > "$TMP/shallow.json" ||
        ! cp "$TMP/shallow.json" "$wt/lq-work/refinement.json"; then
       bad "$task: shallow control setup failed"; continue
     fi
