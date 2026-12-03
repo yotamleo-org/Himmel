@@ -818,7 +818,7 @@ cmd_table() {
   [ $# -ge 1 ] || die "table needs at least one run directory"
   local d files=()
   for d in "$@"; do [ -r "$d/runs.jsonl" ] || die "no runs.jsonl in $d"; files+=("$d/runs.jsonl"); done
-  echo '| lane | model | task | accept | judge C/S/T/H | wall s | tool calls | compactions | cost USD | 5h bank | metered USD | denials perm/hook | peeked |'
+  echo '| lane | model | task | accept | judge C/S/T/H | wall s | tool calls | compactions | cost USD | 5h usage | metered USD | denials perm/hook | peeked |'
   echo '|---|---|---|---|---|---|---|---|---|---|---|---|---|'
   jq -r '
     def n: if . == null then "?" else tostring end;

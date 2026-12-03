@@ -93,9 +93,12 @@ cmp -s "$d6" "$before_d6" && echo "ok - 6: doc unchanged" || { echo "FAIL - 6: d
 
 d7="$tmp/d7.md"
 printf '# worker\n\nYour RETASK token is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE working\n' > "$d7"
-rc=0; bash "$SCRIPT" "$d7" "PARKED-BANK committed and pushed, waiting for RESUME" >/dev/null 2>&1 || rc=$?
-check "7: PARKED-BANK append rc 0" "$rc" 0
-check "7: worker_tail_status reads PARKED-BANK, not the earlier LIVE" "$(worker_tail_status "$d7")" "PARKED-BANK"
+printf '%s\n' '- 10:01 PARKED-BANK historical row' >> "$d7"
+check "7: the saved legacy marker is readable" "$(worker_tail_status "$d7")" "PARKED-BANK"
+rc=0; bash "$SCRIPT" "$d7" "PARKED-BANK waiting; earlier marker was PARKED-BANK" >/dev/null 2>&1 || rc=$?
+check "7: legacy input appends" "$rc" 0
+check "7: new row uses the current marker and preserves the message" \
+    "$(tail -1 "$d7" | cut -d' ' -f3-)" "PARKED-USAGE waiting; earlier marker was PARKED-BANK"
 bash "$SCRIPT" "$d7" "RESUMED bank lifted" >/dev/null 2>&1
 check "7: worker_tail_status reads RESUMED" "$(worker_tail_status "$d7")" "RESUMED"
 rc=0; bash "$SCRIPT" "$d7" "PARKED-USAGE committed and pushed, waiting for RESUME" >/dev/null 2>&1 || rc=$?

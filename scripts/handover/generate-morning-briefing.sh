@@ -475,7 +475,7 @@ if [ -n "$waiting_dir" ] && [ -d "$waiting_dir" ]; then
         _epoch=$(stat -c %Y "$_doc" 2>/dev/null || stat -f %m "$_doc" 2>/dev/null) || continue # gnu-ok: BSD stat -f is the fallback
         # swallow-ok: a doc whose day cannot be formed is skipped, as above
         _day=$(date -d "@$_epoch" +%F 2>/dev/null || date -r "$_epoch" +%F 2>/dev/null) || continue # gnu-ok: BSD date -r is the fallback
-        awk -v day="$_day" '/^- [0-9][0-9]:[0-9][0-9] (LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|RESUMED)/ { m = $3; sub(/[^A-Z-].*/, "", m); t = $2 }
+        awk -v day="$_day" '/^- [0-9][0-9]:[0-9][0-9] (LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-(BANK|USAGE)|RESUMED)/ { m = $3; sub(/[^A-Z-].*/, "", m); t = $2 }
              END { if (m != "") printf "%s\t%s %s\n", m, day, t }' "$_doc" 2>/dev/null
     done)
 fi
@@ -877,7 +877,7 @@ EOF
     if [ "$spend_ok" -eq 1 ]; then
         spend_parts=""
         if [ -n "$spend_bank" ]; then
-            spend_parts="weekly bank **+$spend_bank** points${spend_bank_reset:+ (a reset inside the shift: an estimate)}"
+            spend_parts="weekly usage **+$spend_bank** points${spend_bank_reset:+ (a reset inside the shift: an estimate)}"
         fi
         if [ -n "$spend_api" ]; then
             spend_parts="${spend_parts:+$spend_parts · }API lane **${spend_api_floor:+at least }\$$spend_api**"
@@ -916,7 +916,7 @@ EOF
     fi
     printf '## 💸 Spend per shift\n\n'
     if [ "$shifts_n" -gt 0 ]; then
-        printf '| Shift | Span | PRs merged | Chiefs | Claude bank | Codex tokens | Codex bank | API $ | OpenRouter $ |\n|---|---|---|---|---|---|---|---|---|\n%s\n' "$shift_rows"
+        printf '| Shift | Span | PRs merged | Chiefs | Claude usage | Codex tokens | Codex usage | API $ | OpenRouter $ |\n|---|---|---|---|---|---|---|---|---|\n%s\n' "$shift_rows"
         printf 'Each cell names its source in brackets and no column is a sum of another. A source that gave no figure reads not available.\n'
         if [ -n "$waiting_snap_at" ]; then
             printf '\nWaiting at the %s cut (the Shift page rows, snapshotted then):\n%s\n' "$waiting_snap_at" "${waiting_snap:-  - nothing}"

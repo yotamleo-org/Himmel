@@ -287,7 +287,7 @@ function accountRows(d) {
     const key = typeof r.key === "string" ? `<code>${esc(r.key)}</code>` : "—";
     return `<tr data-account-row="${esc(r.account)}"><th scope="row">${esc(r.account)}</th><td>${r.configured == null ? "unknown" : r.configured ? "configured" : "not configured"}</td><td>${cap}</td><td>${key}</td><td>${tag}</td><td>${roles}</td></tr>`;
   }).join("");
-  return `<div class="scroll"><table class="roles-table"><thead><tr><th>Account</th><th>Configured</th><th>Cap</th><th>Key</th><th>Bank</th><th>Roles</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  return `<div class="scroll"><table class="roles-table"><thead><tr><th>Account</th><th>Configured</th><th>Cap</th><th>Key</th><th>Usage status</th><th>Roles</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 function roleEditor(d, ar) {

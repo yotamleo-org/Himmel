@@ -620,16 +620,16 @@ lead=$(lead_of "$(cat "$OUT_SP")")
 assert_contains "spend: absent input still says not available" "Claude usage of the shift: not available" "$lead"
 MORNING_SHIFT_SPEND_CMD="$FAKE_SPEND" run_script --since "$MARKER" --out "$OUT_SP" >/dev/null
 lead=$(lead_of "$(cat "$OUT_SP")")
-assert_contains "spend: weekly bank burn shown"  "weekly bank **+48** points" "$lead"
+assert_contains "spend: weekly usage burn shown"  "weekly usage **+48** points" "$lead"
 assert_contains "spend: API lane dollars shown, a floor marked" "API lane **at least \$13.04**" "$lead"
 if grepq "$lead" -F -- "Claude usage of the shift: not available"; then fail "spend: computed line replaces the gap"; else pass "spend: computed line replaces the gap"; fi
-assert_contains "spend: a reset inside the shift marks the bank figure an estimate" "weekly bank **+48** points (a reset inside the shift: an estimate)" "$lead"
+assert_contains "spend: a reset inside the shift marks the bank figure an estimate" "weekly usage **+48** points (a reset inside the shift: an estimate)" "$lead"
 FAKE_SPEND_Z="$TMP_ROOT/shift-spend-noreset.sh"
 sed 's/"resets":1/"resets":0/' "$FAKE_SPEND" > "$FAKE_SPEND_Z"
 chmod +x "$FAKE_SPEND_Z"
 MORNING_SHIFT_SPEND_CMD="$FAKE_SPEND_Z" run_script --since "$MARKER" --out "$OUT_SP" >/dev/null
 lead=$(lead_of "$(cat "$OUT_SP")")
-assert_contains "spend: zero resets still shows the bank figure" "weekly bank **+48** points" "$lead"
+assert_contains "spend: zero resets still shows the bank figure" "weekly usage **+48** points" "$lead"
 if grepq "$lead" -F -- "a reset inside the shift"; then fail "spend: zero resets is not called a reset"; else pass "spend: zero resets is not called a reset"; fi
 MORNING_SHIFT_SPEND_CMD="$FAKE_SPEND_NA" run_script --since "$MARKER" --out "$OUT_SP" >/dev/null
 assert_contains "spend: every field unavailable reads not available" "Claude usage of the shift: not available" "$(lead_of "$(cat "$OUT_SP")")"
@@ -643,6 +643,8 @@ printf '## Results\n- 13:00 LIVE — x\n- 14:05 READY 77 abc GREEN\n' > "$WAITD/
 printf '## Results\n- 08:00 LIVE — y\n- 09:30 BLOCKED — push refused\n' > "$WAITD/u/repo/b.md"
 printf '## Results\n- 08:00 FINDING — z\n- 09:00 RESOLVED — z\n- 10:00 WRAPPED — done\n' > "$WAITD/u/repo/c.md"
 printf '## Results\n- 09:10 LIVE — w\n- 09:15 READY 78 def GREEN\n' > "$WAITD/u/repo/d.md"
+printf '## Results\n- 07:00 READY 79 abc GREEN\n- 08:00 PARKED-USAGE waiting for capacity\n' > "$WAITD/u/repo/parked.md"
+printf '## Results\n- 07:00 BLOCKED pending\n- 08:00 PARKED-BANK waiting for capacity\n' > "$WAITD/u/repo/legacy-parked.md"
 TODAY_D=$(date +%F)
 YDAY_STAMP=$(date -d '1 day ago' +%Y%m%d%H%M 2>/dev/null || date -v-1d +%Y%m%d%H%M) # gnu-ok: paired with the BSD date -v form
 YDAY_D=$(date -d '1 day ago' +%F 2>/dev/null || date -v-1d +%F) # gnu-ok: paired with the BSD date -v form
@@ -907,7 +909,7 @@ chmod +x "$FAKE_SPEND_SH"
 MORNING_SHIFT_SPEND_CMD="$FAKE_SPEND_SH" SHIFTS_FILE="$SH_FILE2" MORNING_TODAY=2026-10-29 run_script --since "$MARKER" --out "$SH_DIR/spend.md" >/dev/null
 sp=$(cat "$SH_DIR/spend.md")
 dayrow=$(shift_row "2026-10-28T08:00:00\\+01:00" "$sp")
-assert_contains "spend table: header names the spend columns" "| Claude bank | Codex tokens | Codex bank | API \$ | OpenRouter \$ |" "$sp"
+assert_contains "spend table: header names the spend columns" "| Claude usage | Codex tokens | Codex usage | API \$ | OpenRouter \$ |" "$sp"
 assert_contains "spend table: the Claude bank cell carries its source mark" "41% (cadence log)" "$dayrow"
 assert_contains "spend table: the Codex tokens cell carries its source mark" "3400 tokens (codex rollouts)" "$dayrow"
 assert_contains "spend table: the API cell carries its source mark" "\$2.50 (local-priced)" "$dayrow"

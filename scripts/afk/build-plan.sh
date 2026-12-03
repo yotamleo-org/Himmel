@@ -8,7 +8,7 @@
 # (subagent Task tool); this script only emits the plan.
 #
 # Output shape:
-#   # Overnight shift plan — <timestamp>
+#   # AFK shift plan — <timestamp>
 #
 #   Filter:
 #     project=<KEY> status=<status> limit=<N> priority=<order>
@@ -138,7 +138,7 @@ fi
 
 if [ -z "$tickets_raw" ]; then
     {
-        echo "# Overnight shift plan — $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "# AFK shift plan — $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo
         echo "_No tickets matched filter: project=$PROJECT status='$STATUS' limit=${LIMIT}_"
         echo
@@ -166,7 +166,7 @@ choose_type() {
 
 plan=$(
     {
-        echo "# Overnight shift plan — $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "# AFK shift plan — $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo
         echo "## Filter"
         echo

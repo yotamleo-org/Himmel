@@ -60,7 +60,7 @@ Map of the `docs/` tree. New here? Start at **[getting-started.md](getting-start
 - [internals/handover-system.md](internals/handover-system.md) — the full cross-session handover system + user-slug resolution.
 - [internals/jira-plugin.md](internals/jira-plugin.md) — the local Jira CLI ↔ Atlassian MCP op mapping.
 - [internals/stuck-playbook.md](internals/stuck-playbook.md) — guardrail-recovery escape hatches.
-- [handover/afk-mode.md](handover/afk-mode.md) — the unattended overnight pipeline (11 phases, attestation, block criteria).
+- [handover/afk-mode.md](handover/afk-mode.md) — the unattended AFK shift (11 phases, attestation, block criteria).
 - [handover/running-a-chief.md](handover/running-a-chief.md) — starting and handing over a chief with `/chief new|next`; the chief + worker-brief templates.
 - [team.md](team.md) — Meet the team: one card per role (chief, workers, reviewers, judge, release manager), generated from the role definitions.
 - [internals/context-architecture.md](internals/context-architecture.md) — the lean-surface doctrine: where knowledge lives (layering model, the nesting trap, memory-as-map).
@@ -75,7 +75,7 @@ Map of the `docs/` tree. New here? Start at **[getting-started.md](getting-start
 
 ## Orchestration & lanes
 
-- [orchestration-patterns.md](orchestration-patterns.md) — coordination doctrine for fan-outs, verify loops, and overnight shifts.
+- [orchestration-patterns.md](orchestration-patterns.md) — coordination doctrine for fan-outs, verify loops, and AFK shifts.
 - [internals/ci-orchestrator.md](internals/ci-orchestrator.md) — the queue/scheduling layer over himmel's scarce CI compute.
 - [internals/ci-image.md](internals/ci-image.md) — the prebuilt GHCR CI tooling image: contents, build, how ci.yml uses it.
 - [internals/ci-merge-flow.md](internals/ci-merge-flow.md) — the CI and merge flow: no update-branch, a red main, quarantine, when a branch merges main in.

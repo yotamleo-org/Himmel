@@ -175,7 +175,7 @@ const GEN = [
   "> Day starts: local midnight on the station · change on Configure.", "> ⚠️ Jira: not available (jira unavailable)", "",
   "## ✅ What shipped", "", "**3** PRs merged to main · **5** commits · not available (jira unavailable) Done", "",
   "## ⏳ What waits on you", "", "- **2** open PR(s) to review/merge", "- **1** worker(s) awaiting your GO", "- **0** worker question(s)", "",
-  "## 💸 What it spent", "", "- Claude usage of the shift (last 24h): weekly bank **+4.5** points", "",
+  "## 💸 What it spent", "", "- Claude usage of the shift (last 24h): weekly usage **+4.5** points", "",
   "## ▶️ What runs next", "", "- **2** In-Progress ticket(s) in flight.", "",
   "## 💸 Spend per shift", "", "| Shift | Span | PRs merged | Claude bank | Codex tokens |", "|---|---|---|---|---|", "| night | 20:00 to 08:00 | 2 | 41% (cadence log) | not available |", "",
 ].join("\n");

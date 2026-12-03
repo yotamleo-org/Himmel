@@ -351,7 +351,7 @@ test("health: every source absent leaves No data cards that name the source; ver
   await expect(page.locator("#verdict")).toContainText("alerts not checked");
   expect(await page.locator("main h2").allTextContents()).toEqual([...SECTIONS_CALM, "Inventory"]);
   await openTile(page, "usage");
-  await expect(page.locator("#bank .nodata")).toContainText("bank-preflight ledger");
+  await expect(page.locator("#bank .nodata")).toContainText("usage-preflight ledger");
   await expect(page.locator("#usage")).toContainText("open Fleet");
   await expect(page.locator("#verdict .nodata")).toContainText("monitoring tier not running");
 });

@@ -200,8 +200,8 @@ function bankHtml(health) {
   else if (b.state === "ok") {
     const r = b.row;
     body = `<div class="kv"><b>${esc(r.verdict)}</b> · five_hour ${esc(r.five_hour)} % · seven_day ${esc(r.seven_day)} %${r.degraded ? " · degraded" : ""}</div>
-      <div class="ro">${esc(r.ts)}${r.age !== "" && r.age != null ? ` · ${esc(r.age)} min old` : ""} · read from the bank-preflight ledger, never re-measured here</div>`;
-  } else body = nodata(b.reason || "no bank-preflight ledger");
+      <div class="ro">${esc(r.ts)}${r.age !== "" && r.age != null ? ` · ${esc(r.age)} min old` : ""} · read from the usage-preflight ledger, never re-measured here</div>`;
+  } else body = nodata(b.reason || "no usage-preflight ledger");
   return `<div class="card" id="bank"><h3>Last subscription usage budget preflight</h3>${body}</div>`;
 }
 
@@ -222,7 +222,7 @@ function quotaHtml(health) {
   else body = [
     quotaRow("claude", "5h", q.claude.five_hour), quotaRow("claude", "weekly", q.claude.seven_day),
     quotaRow("codex", "5h", q.codex.five_hour), quotaRow("codex", "weekly", q.codex.weekly),
-  ].join("") + `<div class="ro">read from the caches bank-preflight reads, never re-measured here</div>`;
+  ].join("") + `<div class="ro">read from the caches usage-preflight reads, never re-measured here</div>`;
   return `<div class="card" id="quota"><h3>Subscription usage budget windows</h3>${body}</div>`;
 }
 
@@ -272,7 +272,7 @@ export function renderHealth(feed, health, view = {}) {
   const sharedTag = `<span class="scope">shared</span>`;
   const panel = {
     checks: () => section("broken", "Checks", "Worst first. Each row has one fix action; shared rows are the machine's, not this project's.", tabsHtml(feed, own, view), "p g-chk"),
-    usage: () => section("usage", "Usage", "Read-only: the newest bank-preflight ledger row and the subscription usage budget windows.", sharedTag + bankHtml(health) + quotaHtml(health) + fleetLink(view), "p g-use"),
+    usage: () => section("usage", "Usage", "Read-only: the newest usage-preflight ledger row and the subscription usage budget windows.", sharedTag + bankHtml(health) + quotaHtml(health) + fleetLink(view), "p g-use"),
     jobs: () => section("jobs", "Scheduled jobs", "Cadence jobs as the doctor reports them.", sharedTag + jobsHtml(feed), "p g-job"),
     search: () => section("search", "Search & graph", "From the doctor's search rows.", searchHtml(feed), "p g-srch"),
   }[open];

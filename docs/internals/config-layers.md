@@ -420,7 +420,7 @@ works, remove its legacy `.env` line to clear C74's warning.
 Agent writes to `himmel.conf`, `.local`, and station profiles are guarded by
 `block-himmel-config-writes.sh`: direct file tools, patches and
 Bash mutations naming these paths are refused. Plain reads and supported
-`himmelctl config set` operations remain allowed. This is a speed bump, not a
+`himmelctl config set` operations remain allowed. This is a soft block, not a
 sandbox: Bash path assembly and symlink aliases retain the guard's documented
 text-matching ceiling. Only trust operator-controlled station config.
 `FIRECRAWL_BASE_URL` and `WHISPER_MODEL` remain env-only: their readers do not

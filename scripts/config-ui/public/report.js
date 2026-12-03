@@ -60,7 +60,7 @@ function tiles(sections) {
     t("g-ship", "✓", "What shipped", num(/(\d+)\*{0,2} PRs merged/, text(shipped)) || "?", "PRs merged to main"),
     t("g-wait", "!", "Waits on you", waitN, `${gos || 0} GO · ${qs || 0} question`),
     t("g-wait", "⇄", "Open PRs", num(/\*\*(\d+)\*\* open PR/, openLine) || "?", "to review or merge"),
-    t("g-carry", "$", "What it spent", bank || "n/a", bank ? "weekly bank points" : "no figure in this report"),
+    t("g-carry", "$", "What it spent", bank || "n/a", bank ? "weekly usage points" : "no figure in this report"),
     t("g-run", "▶", "What runs next", num(/\*\*(\d+)\*\* In-Progress/, items(next).join("\n")) || "n/a", "tickets in flight"),
   ].join("")}</div>`;
 }

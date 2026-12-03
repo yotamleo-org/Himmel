@@ -1004,7 +1004,7 @@ bun scripts/telegram/spawn-claudex.ts "<prompt>" [--cwd <dir>] [--name <slug>] [
 5h) — fail-**OPEN** on any read error (a cold/absent log never bricks a
 dispatch). WARNs to stderr at `CLAUDEX_USAGE_WARN_PCT` (default `80`);
 **REFUSES (exit 2) BEFORE any worktree side-effect** at `CLAUDEX_USAGE_REFUSE_PCT`
-(default `90`; the same shared threshold `bank-status` uses via `LANE_FUNDED_MAX_PCT`, which takes precedence) unless overridden (`CLAUDEX_USAGE_OK=1` or `--force`) — a
+(default `90`; the same shared threshold `usage-status` uses via `LANE_FUNDED_MAX_PCT`, which takes precedence) unless overridden (`CLAUDEX_USAGE_OK=1` or `--force`) — a
 capped worker dies mid-run, so the tree survives but the work is lost.
 
 **Effort:** `--effort` is optional; unset lets the launcher's
@@ -1058,7 +1058,7 @@ this lane, and an `await-claudex-worker.sh` waiter (until then, poll `meta.json`
 def).
 
 **Acceptance:** `scripts/telegram/spawn-claudex.test.ts` (plan-function
-refusal branches for both modes, bank-preflight parsing incl. warn/refuse/
+refusal branches for both modes, usage-preflight parsing incl. warn/refuse/
 override/fail-open, `--effort` refusal branches, dispatch-command
 construction against `claude-codex` with no `ANTHROPIC_*` var, shared-branch
 lock lifecycle against a real temp repo + the real lock script).
@@ -1455,7 +1455,7 @@ view into the vault — the bridge between the derived graph and the KB.
   the same `graphify-out` (both sides resolve `GRAPHIFY_OUT` identically —
   `refresh-graph-map.sh` honours the relative form and refuses an
   absolute one, which its scratch-then-promote model cannot express): no LLM,
-  no subscription usage budget, no `bank-preflight`, never shells
+  no subscription usage budget, no `usage-preflight`, never shells
   `claude` — and is **free**. crontab (POSIX); dedup-guarded; hermetic test `test-graphmap-cadence.sh`. Arming is
   an operator flip (the himmel semantic row spends the station's API key on the lane, the Luna row
   draws the subscription usage budget — the AST pair costs nothing), not auto-armed. `arm

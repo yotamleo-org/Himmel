@@ -65,7 +65,7 @@ echo "TEST: default plan shape with 3 tickets"
 plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-101\tTask\tTo Do\tWidget A
 ACME-102\tStory\tIn Progress\tWidget B
 ACME-103\tBug\tTo Do\tBroken X' bash "$SCRIPT" --project HIMMEL --limit 3)
-assert_contains "header present"      "# Overnight shift plan"  "$plan"
+assert_contains "header present"      "# AFK shift plan"  "$plan"
 assert_contains "filter section"      "## Filter"               "$plan"
 assert_contains "tickets section"     "## Tickets"              "$plan"
 assert_contains "dispatch tree"       "## Dispatch tree"        "$plan"
@@ -93,7 +93,7 @@ case "$rc" in
     3) pass "exit 3 on empty match" ;;
     *) fail "expected rc=3, got $rc" "out=$out" ;;
 esac
-assert_contains "empty result has heading" "Overnight shift plan" "$out"
+assert_contains "empty result has heading" "AFK shift plan" "$out"
 assert_contains "empty result hint"        "No tickets matched"   "$out"
 
 echo "TEST: --out writes file in addition to stdout"

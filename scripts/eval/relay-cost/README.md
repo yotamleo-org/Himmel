@@ -51,7 +51,7 @@ HIMMEL_BILLED_OK=1 bash scripts/eval/relay-cost/run.sh --out ~/.himmel/eval/rela
 python3 scripts/eval/relay-cost/relay_cost.py report --runs ~/.himmel/eval/relay-cost/<date> --fixtures scripts/eval/relay-cost/fixtures/messages.json
 ```
 
-The model arms are billed: `HIMMEL_BILLED_OK=1`, `bank-preflight` must print `PROCEED` before each call, and
+The model arms are billed: `HIMMEL_BILLED_OK=1`, `usage-preflight` must print `PROCEED` before each call, and
 `--max-calls` (default 20) caps the run.
 
 ## Result

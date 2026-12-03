@@ -1,7 +1,7 @@
 // health-sources.ts — the read-only sources behind GET /api/health.
 // Each section is {state: ok|absent|error, reason?, ...data} and degrades alone (I3).
 // Nothing here computes a verdict or runs a probe: the bank row is read from the
-// ledger bank-preflight already wrote (I2), the workers from workers.sh, monitoring over loopback (I7).
+// ledger usage-preflight already wrote (I2), the workers from workers.sh, monitoring over loopback (I7).
 import { spawn } from "node:child_process";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { homedir } from "node:os";
@@ -34,7 +34,7 @@ export function readBank(env: Env): Section {
       text = buf.toString("utf8");
       if (start > 0) text = text.slice(text.indexOf("\n") + 1);
     } finally { closeSync(fd); }
-  } catch { return { state: "absent", reason: "no bank-preflight ledger" }; }
+  } catch { return { state: "absent", reason: "no usage-preflight ledger" }; }
   const lines = text.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
     let r: Record<string, unknown>;
@@ -43,7 +43,7 @@ export function readBank(env: Env): Section {
     const { ts, verdict, five_hour, seven_day, age, degraded } = r;
     return { state: "ok", row: { ts, verdict, five_hour, seven_day, age, degraded } };
   }
-  return { state: "absent", reason: "no bank-preflight ledger row with bank numbers" };
+  return { state: "absent", reason: "no usage-preflight ledger row with usage figures" };
 }
 
 export function readMode(cwd: string, env: Env): Section {

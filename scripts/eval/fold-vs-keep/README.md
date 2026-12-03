@@ -24,7 +24,7 @@ fold only when no task does worse in the fold arm.
 ## Running
 
 `run.sh` makes real, billed model calls, so it needs `HIMMEL_BILLED_OK=1`. Before
-each task `bank-preflight` must print `PROCEED`, and `--ceiling <cost-eq>` stops the
+each task `usage-preflight` must print `PROCEED`, and `--ceiling <cost-eq>` stops the
 sweep before the call that would pass it.
 
 ```bash

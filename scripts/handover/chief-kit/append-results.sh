@@ -64,6 +64,9 @@ if [ "$#" -ne 2 ]; then
 fi
 DOC="$1"
 TEXT="$2"
+if [[ $TEXT =~ ^(\*\*)?PARKED-BANK([^[:alnum:]_-]|$) ]]; then
+    TEXT=${TEXT/PARKED-BANK/PARKED-USAGE}
+fi
 
 
 if [ ! -f "$DOC" ] || [ ! -r "$DOC" ] || [ ! -w "$DOC" ]; then
@@ -85,9 +88,9 @@ esac
 case "$is_worker:$lead" in
     1:??*)
         case "$lead" in
-            LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|PARKED-USAGE|RESUMED|CONSULT|CONSULT-ANSWER|ANSWER|SUCCESSION|MAIN-RED|PARK-BANK) ;;
+            LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-USAGE|RESUMED|CONSULT|CONSULT-ANSWER|ANSWER|SUCCESSION|MAIN-RED|PARK-BANK) ;;
             *)
-                echo "append-results: '$lead' is not in the marker vocabulary (LIVE FINDING RESOLVED READY BLOCKED HALTED WRAPPED PARKED-USAGE PARKED-BANK RESUMED) - refusing" >&2
+                echo "append-results: '$lead' is not in the marker vocabulary (LIVE FINDING RESOLVED READY BLOCKED HALTED WRAPPED PARKED-USAGE RESUMED) - refusing" >&2
                 exit 6 ;;
         esac ;;
 esac
@@ -175,7 +178,7 @@ if [ "$is_worker" -eq 1 ] && [ -n "${HIMMEL_BUS_NAME:-}" ]; then
         adopt_to="${BASH_REMATCH[1]}"
     else
         case "$lead" in
-            LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|PARKED-USAGE|RESUMED)
+            LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-USAGE|RESUMED)
                 accepted="$(sed -n 's/^- [0-9][0-9]:[0-9][0-9] //p' "$DOC" | grep -E "$succ_re" | tail -n 1)"
                 [[ $accepted =~ $succ_re ]] && { adopt_to="${BASH_REMATCH[1]}"; readopt=1; } ;;
         esac
