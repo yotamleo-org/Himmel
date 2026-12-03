@@ -23,7 +23,14 @@ measured POC. Verdicts live in [`registry.md`](registry.md) once the POC has run
 | `create-formal-verification-skill` | Generate a code-grounded, bounded check for a high-cost property | ADOPT narrow after E12 found a real queue-lock defect | Generates the verification procedure; statechart explains its TLC results | E12: 1 defect, 9,368 states; broader target value remains unmeasured |
 | `maintain-formal-verification-skill` | Keep generated checks aligned with changing code | Distinguish verification drift from real bugs | Useful only after a verification skill exists | KEEP OPT-IN; independent effect unmeasured |
 
-## Formal verification boundary
+## Historical evaluation and adoption evidence
+
+The operator waived the full SkillSpector Stage 2 scan for this pinned
+markdown-only skill; the isolated wrapper refused both provider routes
+because neither key was exported. This is an explicit waiver, not a scan
+pass, and does not change the re-vendor scan rule for other skills.
+The deterministic lane-quality acceptance controls pass; the live A/B
+runner stopped before inference because the subscription bank was stale.
 
 The historical intake case for reframe is
 `scripts/eval/lane-quality/tasks/pstack-reframe-10944`: an operator's original
@@ -31,6 +38,8 @@ description of tickets being left to dry became a precise write-scope and
 dispatchability problem. Compare the normal lane-quality task with a steering
 variant that applies the skill before planning; judge whether the precise terms
 and goal preserve the ask, alongside hidden acceptance results.
+
+## Formal verification boundary
 
 All eleven remain `disable-model-invocation: true`, off in worker/lane/chief
 profiles. No whole-plugin install or autonomous behavior is adopted. The fork
