@@ -27,7 +27,7 @@
 # Platform guard: bash 3.2+; Linux CI is the only caller.
 set -uo pipefail
 
-TARGET_S=600
+TARGET_S=90
 LANES=4
 
 n="${1:-}"

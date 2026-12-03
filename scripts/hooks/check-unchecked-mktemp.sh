@@ -142,8 +142,14 @@ if [ "$MODE" = range ]; then
     DIFF_REV=("$range_old" HEAD)
     OLD_REV="$range_old"
 else
-    merge_head_file="$(git rev-parse --git-path MERGE_HEAD)" || merge_head_file=""
+    merge_head_file="$(git rev-parse --git-path MERGE_HEAD)" || exit 1
     if [ -n "$merge_head_file" ] && [ -f "$merge_head_file" ]; then
+        . "$SCRIPT_DIR/../lib/staged-net-diff.sh" || exit 1
+        staged_merge_paths "$merge_head_file" || exit 1
+        if [ "${#STAGED_NET_PATHS[@]}" -eq 0 ]; then
+            echo "OK: check-unchecked-mktemp: no merge resolutions to scan."
+            exit 0
+        fi
         MERGE_PARENTS="$(cat "$merge_head_file")" || MERGE_PARENTS=""
         if [ -z "$MERGE_PARENTS" ]; then
             echo "FAIL: check-unchecked-mktemp: cannot read $merge_head_file (merge in progress, fail-closed)" >&2
@@ -204,6 +210,20 @@ while IFS= read -r -d '' status_field; do
             ;;
     esac
 done < "$diff_status_file"
+
+if [ -n "$MERGE_PARENTS" ]; then
+    printf '%s\0' "${STAGED_NET_PATHS[@]}" > "$scratch_dir/net" || exit 1
+    perl -0 -e '
+        open my $net, "<", shift or die $!;
+        my %keep = map { $_ => 1 } <$net>;
+        while (defined(my $dst = <>)) {
+            my $src = <>;
+            defined $src or die "missing rename source";
+            print $dst, $src if $keep{$dst};
+        }
+    ' "$scratch_dir/net" "$diff_names_file" > "$scratch_dir/resolutions" || exit 1
+    diff_names_file="$scratch_dir/resolutions"
+fi
 
 hunk_linenos() {
     awk '

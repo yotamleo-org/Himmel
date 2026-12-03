@@ -129,20 +129,15 @@ fi
 
 plan_job="$(awk '/^  plan:/ {f=1; print; next} f && /^  [a-z0-9-]+:/ {f=0} f' "$CI_YML" | sed 's/[[:space:]][[:space:]]*#.*$//')"
 first_step="$(awk '/^    steps:/ {f=1; next} f && /^      - / {n++} f && n==1 {print} f && n==2 {exit}' <<< "$plan_job")"
-secs="$(sed -n 's/^[[:space:]]*\(-[[:space:]]\{1,\}\)\{0,1\}run:[[:space:]]*sleep[[:space:]]\{1,\}\([0-9]\{1,\}\)[[:space:]]*$/\2/p' <<< "$first_step")"
-if [ -n "$secs" ] && [ "$secs" -ge 45 ] && [ "$secs" -le 90 ]; then
-  ok "plan's first step is a ${secs}s debounce sleep (45-90 s)"
+if grep -qE 'run:[[:space:]]*sleep([[:space:]]|$)' <<< "$plan_job"; then
+  bad "plan job still carries a debounce sleep step"
+elif grep -q 'actions/checkout@' <<< "$first_step"; then
+  ok "plan's first step is actions/checkout with zero debounce sleep"
 else
-  bad "plan's first step is not a 45-90 s 'run: sleep N' debounce; first step: $(tr '\n' ' ' <<< "$first_step")"
-fi
-sleep_if="$(sed -n 's/^[[:space:]]*\(-[[:space:]]\{1,\}\)\{0,1\}if:[[:space:]]*//p' <<< "$first_step")"
-if [ "$sleep_if" = "github.event.action != 'opened'" ]; then
-  ok "debounce sleep is skipped on the opened action only"
-else
-  bad "debounce sleep is not guarded by \"github.event.action != 'opened'\"; if='$sleep_if'"
+  bad "plan's first step is not actions/checkout; first step: $(tr '\n' ' ' <<< "$first_step")"
 fi
 case "$plan_job" in
-  *"if: \${{ github.event_name == 'pull_request' }}"*) ok "plan job stays PR-only, so cron and dispatch runs never sleep" ;;
+  *"if: \${{ github.event_name == 'pull_request' }}"*) ok "plan job stays PR-only, so cron and dispatch runs never run it" ;;
   *) bad "plan job lost its pull_request-only guard" ;;
 esac
 

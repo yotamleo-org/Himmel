@@ -110,20 +110,21 @@ case $grc in
   *) verdict_full "trust-match-failed" "$base_sha" "$selector_blob" ;;
 esac
 
-if [ "${SUITE_TIER_MODE:-}" = pr ]; then
-  selector_re='^\.github/workflows/ci\.yml$
+case "${SUITE_TIER_MODE:-}" in
+  pr|impacted)
+    selector_re='^\.github/workflows/ci\.yml$
 ^scripts/ci/(run-shell-tests\.sh|impacted-selection\.sh|ci-trust-paths\.txt|suite-tiers\.tsv)$
 ^scripts/cr/impacted-
 ^scripts/cr/anchor-handoff\.sh$'
-  : > "$tools/selector-hits.z" || verdict_full "selector-match-failed" "$base_sha" "$selector_blob"
-  grep -z -E -f <(printf '%s\n' "$selector_re") "$tools/changed.z" > "$tools/selector-hits.z"; grc=$?
-  hits=$(tr '\0' '\n' < "$tools/selector-hits.z")
-  case $grc in
-    0) verdict_full "selector-path: ${hits%%$'\n'*}" "$base_sha" "$selector_blob" ;;
-    1) ;;
-    *) verdict_full "selector-match-failed" "$base_sha" "$selector_blob" ;;
-  esac
-fi
+    : > "$tools/selector-hits.z" || verdict_full "selector-match-failed" "$base_sha" "$selector_blob"
+    grep -z -E -f <(printf '%s\n' "$selector_re") "$tools/changed.z" > "$tools/selector-hits.z"; grc=$?
+    hits=$(tr '\0' '\n' < "$tools/selector-hits.z")
+    case $grc in
+      0) verdict_full "selector-path: ${hits%%$'\n'*}" "$base_sha" "$selector_blob" ;;
+      1) ;;
+      *) verdict_full "selector-match-failed" "$base_sha" "$selector_blob" ;;
+    esac ;;
+esac
 
 if ! suites=$(bash "$tools/scripts/cr/impacted-suites.sh" "${base_sha}..${head_sha}" --shell); then
   verdict_full "selector-error" "$base_sha" "$selector_blob"

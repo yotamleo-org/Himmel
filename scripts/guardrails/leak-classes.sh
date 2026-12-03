@@ -201,6 +201,7 @@ case "${1:-}" in
 esac
 
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "leak-classes: not inside a git repo" >&2; exit 2; }
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$REPO_ROOT"
 
 if [ "$FILES_MODE" -eq 1 ]; then
@@ -239,6 +240,13 @@ home_name_allowed() {
 IGNORE_FILE="$REPO_ROOT/.leak-classes-ignore"
 IGNORE_PATTERNS=()
 if [ "$MODE" = staged ]; then
+    merge_file=$(git rev-parse --git-path MERGE_HEAD) || exit 2
+    STAGED_NET_PATHS=()
+    STAGED_MERGE_PARENTS=()
+    if [ -f "$merge_file" ]; then
+        . "$SCRIPT_DIR/../lib/staged-net-diff.sh" || exit 2
+        staged_merge_paths "$merge_file" || exit 2
+    fi
     if ignore_staged="$(git show ':.leak-classes-ignore' 2>/dev/null)"; then
         while IFS= read -r pat || [ -n "$pat" ]; do
             pat="${pat%$'\r'}"
@@ -247,15 +255,15 @@ if [ "$MODE" = staged ]; then
         done <<< "$ignore_staged"
     fi
     PREV_IGNORE_PATTERNS=()
-    if git rev-parse --verify -q HEAD > /dev/null; then
-        if ignore_head="$(git show 'HEAD:.leak-classes-ignore' 2>/dev/null)"; then
+    for parent in HEAD ${STAGED_MERGE_PARENTS[@]+"${STAGED_MERGE_PARENTS[@]}"}; do
+        if ignore_head="$(git show "$parent:.leak-classes-ignore" 2>/dev/null)"; then
             while IFS= read -r pat || [ -n "$pat" ]; do
                 pat="${pat%$'\r'}"
                 case "$pat" in ""|"#"*) continue ;; esac
                 PREV_IGNORE_PATTERNS+=("$pat")
             done <<< "$ignore_head"
         fi
-    fi
+    done
     REMOVED_IGNORE_PATTERNS=()
     if [ "${#PREV_IGNORE_PATTERNS[@]}" -gt 0 ]; then
         for pat in "${PREV_IGNORE_PATTERNS[@]}"; do
@@ -562,6 +570,15 @@ check_app_connector() {
 
 scan_line() {
     local file="$1" lineno="$2" content="$3"
+    case "$content" in
+        *home/*|*[Uu][Ss][Ee][Rr][Ss]*|*:*|*-*-*-*-*-*|*10.*|*172.*|*192.*|*mcp__codex_apps__*|*app-*|*user-*) ;;
+        *)
+            local possible=0 token
+            for token in ${DENYLIST_TOKENS[@]+"${DENYLIST_TOKENS[@]}"}; do
+                case "$content" in *"$token"*) possible=1; break ;; esac
+            done
+            [ "$possible" = 1 ] || return 0 ;;
+    esac
     local -a hit_classes=() hit_matches=()
     local m connector_hit=0
 
@@ -640,13 +657,25 @@ scan_new_staged_paths() {
     while IFS= read -r -d '' f; do
         skip_path "$f" && continue
         scan_path "$f"
-    done < <(git diff --cached --no-renames --diff-filter=A --name-only -z --)
+    done < <(git --literal-pathspecs diff --cached --no-renames --diff-filter=A --name-only -z -- ${paths[@]+"${paths[@]}"})
 }
 
 run_staged() {
     local diff_line current_file="" skip_current=0 newline=0 in_hunk=0
     local diff_output
-    if ! diff_output="$(git -c core.quotePath=false -c diff.mnemonicPrefix=false -c diff.noprefix=false -c diff.outputIndicatorNew=+ -c diff.outputIndicatorOld=- -c diff.outputIndicatorContext=' ' diff --no-color --no-ext-diff --no-textconv --no-renames --cached --text -U0 --)"; then
+    local paths=()
+    if [ -f "$merge_file" ]; then
+        if [ "${#STAGED_NET_PATHS[@]}" -eq 0 ]; then
+            scan_unignored_full
+            return 0
+        fi
+        paths=("${STAGED_NET_PATHS[@]}")
+    fi
+    if [ "${#paths[@]}" -gt 0 ]; then
+        diff_output=$(for path in "${paths[@]}"; do
+            staged_merge_added_diff "$path" HEAD "${STAGED_MERGE_PARENTS[@]}" || exit 2
+        done) || exit 2
+    elif ! diff_output="$(git -c core.quotePath=false -c diff.mnemonicPrefix=false -c diff.noprefix=false -c diff.outputIndicatorNew=+ -c diff.outputIndicatorOld=- -c diff.outputIndicatorContext=' ' diff --no-color --no-ext-diff --no-textconv --no-renames --cached --text -U0 --)"; then
         echo "leak-classes: git diff --cached failed" >&2
         exit 2
     fi
@@ -718,40 +747,78 @@ scan_unignored_full() {
     done < <(git ls-files -z --cached --)
 }
 
+tree_candidates() {
+    perl -e '
+        use strict;
+        use warnings;
+        my $n = shift;
+        my @ignore = splice @ARGV, 0, $n;
+        my @tokens = map { quotemeta } @ARGV;
+        my $pattern = join "|", "home/|(?i:users)[/\\\\]|(?:[[:xdigit:]]{2}[:-]){5}|10\\.|172\\.|192\\.|[0-9]{8}:|mcp__codex_apps__|app-|user-", @tokens;
+        my $candidate = qr/$pattern/;
+        local $/ = "\0";
+        while (defined(my $path = <STDIN>)) {
+            chomp $path;
+            next if index($path, "graphify-out/") == 0;
+            next if grep { m{/\z} ? index($path, $_) == 0 : $path eq $_ } @ignore;
+            print "$path\0" . "0\0$path\0" if $path =~ $candidate;
+            if (-l $path) {
+                my $link = readlink $path;
+                die "cannot read tracked symlink" unless defined $link;
+                print "$path\0-1\0$link\0" if $link =~ $candidate;
+                next;
+            }
+            next if -d $path;
+            open my $fh, "<:raw", $path or do { print "$path\0-2\0\0"; next; };
+            local $/ = "\n";
+            my ($line, $text) = (0, 0);
+            while (defined(my $content = <$fh>)) {
+                ++$line;
+                chomp $content;
+                $content =~ tr/\0//d;
+                next unless $content =~ $candidate;
+                if (!$text) {
+                    my $rc = system "grep", "-Iq", "", "--", $path;
+                    if ($rc == 256) { $text = -1; last; }
+                    die "cannot classify tracked file" if $rc != 0;
+                    $text = 1;
+                }
+                print "$path\0$line\0$content\0";
+            }
+            $text == -1 || eof($fh) or die "error reading tracked file";
+            close $fh or die "cannot close tracked file";
+        }
+    ' "$@"
+}
+
 run_tree() {
-    local paths=("$@") f lineno content link_target
-    if [ "${#paths[@]}" -gt 0 ]; then
-        git ls-files -z -- "${paths[@]}" > /dev/null || { echo "leak-classes: git ls-files failed" >&2; exit 2; }
-    else
-        git ls-files -z > /dev/null || { echo "leak-classes: git ls-files failed" >&2; exit 2; }
+    local -a status
+    git ls-files -z -- "$@" |
+        tree_candidates "${#IGNORE_PATTERNS[@]}" ${IGNORE_PATTERNS[@]+"${IGNORE_PATTERNS[@]}"} ${DENYLIST_TOKENS[@]+"${DENYLIST_TOKENS[@]}"} | (
+        last_file=""
+        while IFS= read -r -d '' f && IFS= read -r -d '' lineno && IFS= read -r -d '' content; do
+            case "$lineno" in
+                -2) diagnostic_path "$f"
+                    echo "leak-classes: $DIAGNOSTIC_PATH: tracked but missing or unreadable on disk -- cannot verify it, failing closed" >&2
+                    exit 2 ;;
+                -1) set_server_id_scope "$f" content "$content"; scan_line "$f" 1 "$content" ;;
+                0) scan_path "$f" ;;
+                *)
+                    if [ "$f" != "$last_file" ]; then
+                        set_server_id_scope "$f" tree
+                        last_file="$f"
+                    fi
+                    scan_line "$f" "$lineno" "$content" ;;
+            esac
+        done
+        exit "$HITS"
+    ) && return 0
+    status=("${PIPESTATUS[@]}")
+    if [ "${status[0]}" -ne 0 ] || [ "${status[1]}" -ne 0 ]; then
+        echo "leak-classes: cannot read tracked tree; failing closed" >&2
+        return 2
     fi
-    while IFS= read -r -d '' f; do
-        skip_path "$f" && continue
-        scan_path "$f"
-        if [ -L "$f" ]; then
-            if ! link_target="$(readlink -- "$f" 2>/dev/null)"; then
-                diagnostic_path "$f"
-                echo "leak-classes: $DIAGNOSTIC_PATH: cannot read symlink target -- failing closed" >&2
-                exit 2
-            fi
-            set_server_id_scope "$f" content "$link_target"
-            scan_line "$f" 1 "$link_target"
-            continue
-        fi
-        if [ ! -e "$f" ] || [ ! -r "$f" ]; then
-            diagnostic_path "$f"
-            echo "leak-classes: $DIAGNOSTIC_PATH: tracked but missing or unreadable on disk -- cannot verify it, failing closed" >&2
-            exit 2
-        fi
-        grep -Iq '' -- "$f" 2>/dev/null || continue
-        set_server_id_scope "$f" tree
-        lineno=0
-        # shellcheck disable=SC2094 # $f is only read as a string value here (the
-        while IFS= read -r content || [ -n "$content" ]; do
-            lineno=$((lineno + 1))
-            scan_line "$f" "$lineno" "$content"
-        done < "$f"
-    done < <(if [ "${#paths[@]}" -gt 0 ]; then git ls-files -z -- "${paths[@]}"; else git ls-files -z; fi)
+    return "${status[2]}"
 }
 
 if [ "$MODE" = staged ]; then

@@ -100,5 +100,15 @@ want="lex: chief run claude \"-p\"${nl}lex: console run claude \"-p\"|lex: chief
 if [ "$got" = "$want" ]; then pass "V17 a dash word is quoted in every lex line, the vec line and a search that does not expand"
 else fail "V17 got='$got'"; fi
 
+got="$(python3 -I "$VX" doc --lex-only query "how does the chief start a worker")|$(python3 -I "$VX" doc --lex-only query "prompt cache")|$(python3 -I "$VX" doc --lex-only query "lex: chief worker${nl}vec: how does the chief start a worker")|$(python3 -I "$VX" doc --lex-only query "vec: how does the prompt cache work")|$(argv --lex-only query -c himmel "prompt cache")$(argv --lex-only query -c himmel "the chief")"
+want="lex: chief start worker${nl}lex: console start leg|lex: prompt cache|lex: chief worker|lex: prompt cache work|query|-c|himmel|--no-rerank|--|lex: prompt cache|query|-c|himmel|--no-rerank|--|lex: chief${nl}lex: console|"
+if [ "$got" = "$want" ]; then pass "V18 --lex-only formats query and explicit docs as lex-only with --no-rerank"
+else fail "V18 got='$got'"; fi
+
+got="$(python3 -I "$VX" doc --lex-only query 'vec: 5" disk')|$(argv --lex-only query -c luna '5" disk')"
+want='lex: 5 disk|query|-c|luna|--no-rerank|--|lex: 5 disk|'
+if [ "$got" = "$want" ]; then pass "V19 --lex-only drops an unmatched quote instead of returning a semantic query"
+else fail "V19 got='$got'"; fi
+
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"

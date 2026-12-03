@@ -109,8 +109,10 @@ assert_eq "bun without bunx → a regression still blocks (exit 1)" "1" "$rc"
 rm -rf "$BUN_ONLY" "$BUN_ONLY_BIN"
 
 FILES_FX=$(fixture_mktemp_dir) || exit 1
-mkdir -p "$FILES_FX/scripts/lanes" "$FILES_FX/docs" "$FILES_FX/scripts/lanes/fixtures"
+mkdir -p "$FILES_FX/scripts/lanes" "$FILES_FX/docs" "$FILES_FX/scripts/lanes/fixtures" "$FILES_FX/scripts/hooks" "$FILES_FX/scripts/observability"
 printf '%s\n' 'export function add(a, b) { return a + b; }' > "$FILES_FX/scripts/lanes/clean.mjs"
+printf '%s\n' 'export const h = 1;' > "$FILES_FX/scripts/hooks/g.mjs"
+printf '%s\n' 'export const o = 1;' > "$FILES_FX/scripts/observability/o.mjs"
 printf '%s\n' '# notes' > "$FILES_FX/docs/notes.md"
 printf '%s\n' 'x' > "$FILES_FX/scripts/lanes/fixtures/skip.mjs"
 FILES_BIN=$(fixture_mktemp_dir) || exit 1
@@ -143,6 +145,13 @@ else
     echo "PASS --files drops a path outside the surface"
 fi
 assert_eq "--files with a function below the default ratchet (58) → exit 0" "0" "$rc"
+rc=0
+out=$(cd "$FILES_FX" && OXLINT_COMPLEXITY_MAX=22 PATH="$FILES_BIN" "$BASH_ABS" "$GATE" --files .oxlintrc.json 2>&1) || rc=$?
+assert_eq "config change still blocks a regression" 1 "$rc"
+rec=$(cat "$FILES_FX/record.txt" 2>/dev/null || true)
+for target in scripts/lanes scripts/jira/src scripts/telegram scripts/luna-vitals scripts/himmel-run scripts/hooks/g.mjs scripts/observability/o.mjs; do
+    assert_says "config changes lint $target" "arg=$target" "$rec"
+done
 rc=0
 out=$(cd "$FILES_FX" && OXLINT_COMPLEXITY_MAX=22 PATH="$FILES_BIN" "$BASH_ABS" "$GATE" --files scripts/lanes/clean.mjs 2>&1) || rc=$?
 assert_eq "--files with a function above the ratchet → exit 1" "1" "$rc"

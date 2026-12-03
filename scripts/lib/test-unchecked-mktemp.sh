@@ -817,6 +817,9 @@ must git -C "$R" merge -q --no-commit --no-ff main
 must_merge_head G28
 run_gate
 assert_rc "G28 staged merge inheriting main's unchecked capture -> gate ok" 0 "$?"
+printf 'invalid-parent\n' >> "$R/.git/MERGE_HEAD"
+run_gate
+assert_rc "an unreadable additional merge parent refuses the scope" 1 "$?"
 
 range_repo || { echo "FAIL: G29 setup: range_repo failed -- aborting suite" >&2; exit 1; }
 printf '#!/usr/bin/env bash\necho "a"\necho "shared"\necho "z"\n' > "$R/conf.sh"

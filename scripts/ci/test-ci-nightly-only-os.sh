@@ -67,9 +67,9 @@ done
 tier="$(job_block shell-unit-shard | sed -n 's/^[[:space:]]*SUITE_TIER_MODE:[[:space:]]*//p')"
 agg_tier="$(job_block shell-unit | sed -n 's/^[[:space:]]*SUITE_TIER_MODE:[[:space:]]*//p')"
 case "$tier" in
-  "\${{ github.event_name == 'pull_request' && 'pr' || 'all' }}")
-    ok "SUITE_TIER_MODE is 'pr' on a pull_request, 'all' on every other run" ;;
-  *) bad "SUITE_TIER_MODE expression is not 'pr' on a PR and 'all' elsewhere; got '$tier'" ;;
+  "\${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}")
+    ok "SUITE_TIER_MODE is 'impacted' on a pull_request, 'all' on every other run" ;;
+  *) bad "SUITE_TIER_MODE expression is not 'impacted' on a PR and 'all' elsewhere; got '$tier'" ;;
 esac
 if [ "$agg_tier" = "$tier" ]; then ok "the aggregator's SUITE_TIER_MODE matches the shards'"
 else bad "the aggregator's SUITE_TIER_MODE '$agg_tier' differs from the shards' '$tier'"; fi
@@ -171,10 +171,10 @@ else
 fi
 
 plan_tm="$(awk '$0 == "  plan:" {f=1; next} f && /^  [a-zA-Z_-]+:/ {f=0} f && /^    timeout-minutes:/ {print; exit}' "$CI_YML")"
-if [[ "$plan_tm" =~ ^"    timeout-minutes: 13 # p95 " ]]; then
-  ok "plan: timeout-minutes is 13 with a p95 comment"
+if [ "$plan_tm" = "    timeout-minutes: 13" ]; then
+  ok "plan: timeout-minutes is 13"
 else
-  bad "plan: timeout-minutes is not '13 # p95 ...': $plan_tm"
+  bad "plan: timeout-minutes is not 13: $plan_tm"
 fi
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }

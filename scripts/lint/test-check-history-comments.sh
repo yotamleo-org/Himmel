@@ -191,6 +191,10 @@ printf '# %s-1 old history\necho a\n# CR fix: added\n# round 2 of ours\n' "$H" >
 git -C "$R" add -A
 OUT="$(cd "$R" && bash "$GATE" --staged 2>&1)"; RC=$?
 if [ "$RC" -eq 1 ] && has "scripts/a.sh:4"; then pass "--staged in a merge: a history line our side adds is still blocked"; else fail "merge own line -> rc=$RC: $OUT"; fi
+printf '\n++ /dev/null\n%s-%s\n' "$H" 123 > "$R/evil.txt"
+git -C "$R" add evil.txt
+OUT="$(cd "$R" && bash "$GATE" --staged 2>&1)"; RC=$?
+if [ "$RC" = 1 ] && has 'evil.txt:3:'; then pass "header-like content keeps its path"; else fail "header-like content hid a key: $OUT"; fi
 
 echo "== 13. ci.yml lint step (extracted from the real workflow) =="
 CI_YML="$SELF_DIR/../../.github/workflows/ci.yml"

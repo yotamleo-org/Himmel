@@ -60,6 +60,17 @@ scan() {
     SCAN_RC=$?
 }
 
+compare_scan() {
+    local result rc=0 denylist=$1
+    shift
+    result=$(cd "$r" && HIMMEL_LEAK_DENYLIST="$denylist" bash "$SCRIPT" "$@" 2>&1) || rc=$?
+    if [ "$rc" = "$SCAN_RC" ] && [ "$result" = "$SCAN_OUT" ]; then
+        pass "index and tree diagnostics agree for $*"
+    else
+        fail "index and tree diagnostics differ for $*: original rc=$SCAN_RC, output=$SCAN_OUT; comparison rc=$rc, output=$result"
+    fi
+}
+
 strip_hostname_skip() {
     grep -v '^leak-classes: hostname class skipped' <<< "$1"
 }
@@ -91,6 +102,7 @@ r=$(new_repo)
 printf 'See /home/alexphantom/data for details.\n' > "$r/home.txt"  # leak-allow: home-path test fixture
 git -C "$r" add home.txt
 scan "$r" --tree
+compare_scan "$WS/no-such-denylist.txt" --staged
 if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F "home-path" && grepq "$SCAN_OUT" -F "home.txt:1"; then
     pass "T1 home-path: /home/alexphantom/ flagged"  # leak-allow: home-path test fixture
 else
@@ -101,6 +113,7 @@ r=$(new_repo)
 printf 'Device MAC 3a:9f:2c:1e:88:04 registered.\n' > "$r/mac.txt"  # leak-allow: mac-address test fixture
 git -C "$r" add mac.txt
 scan "$r" --tree
+compare_scan "$WS/no-such-denylist.txt" --staged
 if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F "mac-address" && grepq "$SCAN_OUT" -F "mac.txt:1"; then
     pass "T2 mac-address: 3a:9f:2c:1e:88:04 flagged"  # leak-allow: mac-address test fixture
 else
@@ -121,6 +134,7 @@ r=$(new_repo)
 printf 'Server at 10.55.23.7 is down.\n' > "$r/lan.txt"  # leak-allow: private-lan-ip test fixture
 git -C "$r" add lan.txt
 scan "$r" --tree
+compare_scan "$WS/no-such-denylist.txt" --staged
 if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F "private-lan-ip" && grepq "$SCAN_OUT" -F "lan.txt:1"; then
     pass "T3 private-lan-ip: 10.55.23.7 flagged"  # leak-allow: private-lan-ip test fixture
 else
@@ -131,6 +145,7 @@ r=$(new_repo)
 printf 'token=123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi end\n' > "$r/tg.txt"  # leak-allow: telegram-bot-token test fixture, gitleaks:allow
 git -C "$r" add tg.txt
 scan "$r" --tree
+compare_scan "$WS/no-such-denylist.txt" --staged
 if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F "telegram-bot-token" && grepq "$SCAN_OUT" -F "tg.txt:1"; then
     pass "T4 telegram-bot-token flagged"
 else
@@ -143,6 +158,7 @@ printf 'leaktest-host-xyz123\n' > "$dl"
 printf 'connecting to leaktest-host-xyz123 now\n' > "$r/host.txt"
 git -C "$r" add host.txt
 SCAN_OUT="$(cd "$r" && HIMMEL_LEAK_DENYLIST="$dl" bash "$SCRIPT" --tree 2>&1)"; SCAN_RC=$?
+compare_scan "$dl" --staged
 if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F "hostname" && grepq "$SCAN_OUT" -F "host.txt:1"; then
     pass "T5 hostname: denylisted token flagged"
 else
@@ -1365,6 +1381,7 @@ printf '%s\n' \
     'app-fedcba9876543210fedcba9876543210:invented-moon-ledger' > "$r/mcp-inventory.txt"
 git -C "$r" add mcp-inventory.txt
 scan "$r" --staged
+compare_scan "$WS/no-such-denylist.txt" --tree mcp-inventory.txt
 if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector mcp-inventory.txt:1:'; then
     pass "connector inventory is rejected in the index"
 else
@@ -1535,6 +1552,18 @@ else
 fi
 
 echo
+r=$(new_repo)
+printf 'clean\n%s\n' 'literal[marker]' > "$r/late.txt"
+printf '%s\n' 'literal[marker]' > "$WS/literal-deny"
+git -C "$r" add late.txt || exit 2
+SCAN_OUT=$(cd "$r" && HIMMEL_LEAK_DENYLIST="$WS/literal-deny" bash "$SCRIPT" --tree 2>&1)
+SCAN_RC=$?
+if [ "$SCAN_RC" = 1 ] && grepq "$SCAN_OUT" -F 'hostname late.txt:2:'; then
+    pass "tree candidate scan retains literal denylist punctuation and line numbers"
+else
+    fail "tree candidate scan missed the literal denylist token"
+fi
+
 echo "== summary =="
 if [ "$failures" -eq 0 ]; then
     if [ "$skips" -gt 0 ]; then
