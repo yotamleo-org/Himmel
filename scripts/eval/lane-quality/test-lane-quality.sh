@@ -77,7 +77,7 @@ for task in shell-red-green doc-plus-code hook-refusal finding-verify cr-fix cla
       ok "$task: rejects reversed outcomes"
     else bad "$task: reversed control did not exercise the proof check"; fi
     if ! bash "$RUN" materialize "$task" "$wt" --reference >/dev/null ||
-       ! jq '.proof.evidence=["unproduced artifact"]' "$wt/lq-work/refinement.json" > "$TMP/unproven.json" ||
+       ! jq '.proof.evidence[1]="unproduced artifact"' "$wt/lq-work/refinement.json" > "$TMP/unproven.json" ||
        ! cp "$TMP/unproven.json" "$wt/lq-work/refinement.json"; then
       bad "$task: unproduced artifact control setup failed"; continue
     fi
