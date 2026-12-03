@@ -85,8 +85,8 @@ if [ -z "$body" ]; then
     exit 1
 fi
 
-if ! printf '%s\n' "$body" | grep -Eq '(^|[^A-Za-z0-9])RED([^A-Za-z0-9].*[^A-Za-z0-9]|[^A-Za-z0-9])GREEN([^A-Za-z0-9]|$)'; then
-    if git diff --name-only "origin/$BASE...HEAD" 2>/dev/null | bash "$HERE/../lib/attest-trailers.sh" needs 2>/dev/null | grep -qx security; then
+if ! grep -Eq '(^|[^A-Za-z0-9])RED([^A-Za-z0-9].*[^A-Za-z0-9]|[^A-Za-z0-9])GREEN([^A-Za-z0-9]|$)' <<< "$body"; then
+    if git diff --name-only "origin/$BASE...HEAD" 2>/dev/null | bash "$HERE/../lib/attest-trailers.sh" needs 2>/dev/null | grep -x security >/dev/null; then
         echo "WARN worker-pr-open: PR body has no RED-then-GREEN line (ready-check item 13 requires one for code PRs, e.g. 'RED -> GREEN: test-x.sh failed before the change, passes after it')" >&2
     fi
 fi

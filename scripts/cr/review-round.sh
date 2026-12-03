@@ -143,6 +143,7 @@ usage() {
     echo "       review-round.sh defer --branch <name> --head <sha> [--defer-to <ticket>] [--fu-why <code>] [--fu-override <id>]   (includes earlier polish, exits 4 for unresolved earlier findings when no eligible work remains, and propagates clearance after writing)" >&2
     echo "       review-round.sh promote [--check] --branch <name> --head <sha>   (--check: the same verdict, read only, nothing written)" >&2
     echo "       review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]   (after the cap: a signed judge GO at <sha> stands in for the review; refused while the PR has an unresolved review thread unless the chief names the override)" >&2
+    echo "       review-round.sh judge-go --cross-family --pr <n> --branch <name> --head <sha> --verdict <path>   (a validated independent signed T3 judge GO for the exact open PR; zero unresolved review threads required)" >&2
     echo "       review-round.sh evidence --branch <name> --head <sha>   (ledger ok row for a tests-only head after a reviewed head; spends no round)" >&2
     echo "       review-round.sh abort --branch <name> --head <sha>   (give back the round started at <sha> when its panel reviewed nothing)" >&2
     echo "       review-round.sh abort --unanswered --branch <name> --head <sha> [--evidence <slug>:<reason>]...   (give back the round started at <sha> when no external critic answered there and one failed in this round; branch path only)" >&2
@@ -2308,14 +2309,14 @@ delta_refuse() {
     fi
 }
 
-# judge-go: after the round cap, a signed judge GO at --head stands in for the
-# panel review of the delta since the last critic-reviewed head.
+# Legacy judge-go replaces the capped panel's delta review; --cross-family
+# admits an independently routed signed GO for an exact live PR.
 # Exit 0 = accepted: prints <qid>/<name> and records one ledger row with
-# source=judge:<qid>/<name>. The row is audit-only: its kind is not one
-# ledger-append.sh writes, and every gate reader keys on kind and ignores it.
-# 1 = no GO record, or a round is still available;
-# 8 = refused (NO-GO at the head, head not a descendant of a reviewed head, or an
-# unresolved review thread on the branch's open PR).
+# source=judge:<qid>/<name>. The legacy row audits the delta; a cross-family
+# row also binds the open PR, branch, head and independent signed verdict.
+# 1 = no legacy GO record or a legacy round remains; 2 = invalid arguments;
+# 5 = state or ledger write failed; 8 = refused (NO-GO, invalid reviewed head,
+# unresolved review threads, or failed cross-family PR/verdict/route validation).
 if [ "$verb" = "judge-go" ]; then
     # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! jg_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$jg_head" ]; then
@@ -2404,7 +2405,7 @@ if [ "$verb" = "judge-go" ]; then
             echo "review-round: selected verdict $verdict_arg carries no valid mac - cross-family judge-go refused" >&2
             exit 8
         fi
-        if printf '%s' "$cf_snap" | grep -qE '^delta-(scope|from): '; then
+        if grep -qE '^delta-(scope|from): ' <<< "$cf_snap"; then
             echo "review-round: selected verdict $verdict_arg is a delta-scope record - cross-family judge-go refused" >&2
             exit 8
         fi
@@ -2420,7 +2421,7 @@ if [ "$verb" = "judge-go" ]; then
             exit 8
         fi
         cf_sess="$(printf '%s' "$cf_snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')"
-        if printf '%s\n' "$cf_hdr" | grep -q '^bound-from: '; then
+        if grep -q '^bound-from: ' <<< "$cf_hdr"; then
             cf_sess="$(printf '%s\n' "$cf_hdr" | sed -n 's/^route-session: //p' | head -n 1)"
         fi
         case "$cf_sess" in

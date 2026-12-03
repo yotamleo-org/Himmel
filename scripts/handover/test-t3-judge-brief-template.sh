@@ -11,7 +11,7 @@ if [ -r "$TPL" ]; then ok "template exists"; else bad "template exists"; echo "F
 
 check_forbidden() {
   local text="$1" phrase="$2" rc=0
-  printf '%s\n' "$text" | tr '\r\n\t' '   ' | tr -s ' ' | grep -qiF "$phrase" || rc=$?
+  printf '%s\n' "$text" | tr '\r\n\t' '   ' | tr -s ' ' | grep -iF "$phrase" >/dev/null || rc=$?
   [ "$rc" -eq 1 ]
 }
 

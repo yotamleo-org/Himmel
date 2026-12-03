@@ -1068,10 +1068,10 @@ else
                                     case "$cf_vl" in
                                         '**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.')
                                             if go_verdict_mac_ok_text "$cf_snap" "$cf_sc" "$cf_qid" "$cf_vname" \
-                                                    && ! printf '%s' "$cf_snap" | grep -qE '^delta-(scope|from): '; then
+                                                    && ! grep -qE '^delta-(scope|from): ' <<< "$cf_snap"; then
                                                 cf_hdr=$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin 2>/dev/null) || cf_hdr=""  # swallow-ok: unreadable header fails this row closed
                                                 cf_wsess=$(printf '%s' "$cf_snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')
-                                                if printf '%s\n' "$cf_hdr" | grep -q '^bound-from: '; then
+                                                if grep -q '^bound-from: ' <<< "$cf_hdr"; then
                                                     cf_wsess=$(printf '%s\n' "$cf_hdr" | sed -n 's/^route-session: //p' | head -n 1)
                                                 fi
                                                 case "$cf_wsess" in
