@@ -48,7 +48,6 @@ check() {
 seed() {
     local d="$3"; shift 3
     case "$d" in "$WORK"/*) printf '> **Writes:** %s\n' "$*" >> "$d" ;; esac
-    SEEDED=$((SEEDED + $#))
 }
 
 mk() {
@@ -100,6 +99,10 @@ mkfleet() {
 reparent() { sed "s/^parent: null/parent: \"$2\"/" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 
 runcg() {
-    local mir="$1"; shift
-    NEXT_DISPATCH_JIRA_CLI="${CG_CLI:-$WORK/cg-stub/index.js}" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" "$@" 2>/dev/null
+    runcg_with_cli "$WORK/cg-stub/index.js" "$@"
+}
+
+runcg_with_cli() {
+    local cli="$1" mir="$2"; shift 2
+    NEXT_DISPATCH_JIRA_CLI="$cli" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" "$@" 2>/dev/null
 }

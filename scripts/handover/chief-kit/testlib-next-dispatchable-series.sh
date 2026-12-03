@@ -9,13 +9,23 @@ HOLDS_PY="$HERE/holds.py"
 . "$HERE/../../lib/git-clean.sh" || exit 1
 git_env_scrub
 WORK=$1
+if [[ "$HOME" != "$WORK/home" || "${HANDOVER_DIR:-}" != "$WORK/h" || ! -O "$WORK" || -L "$WORK" ]]; then
+    echo "expected the private next-dispatchable suite directory" >&2
+    exit 1
+fi
+export PRS_TSV="$WORK/prs.tsv" MERGED_TSV="$WORK/merged.tsv"
+for fixture_tsv in "$PRS_TSV" "$MERGED_TSV"; do
+    if [[ ! -f "$fixture_tsv" || ! -O "$fixture_tsv" || -L "$fixture_tsv" ]]; then
+        echo "expected a regular TSV owned by the suite user: $fixture_tsv" >&2
+        exit 1
+    fi
+done
 fixture_mirror="$WORK/jira-mirror/$KP"
 REAL_HOME=$2
 fails=$3
 M=$4
 M5=$5
-SEEDED=$6
-WORKER=$7
+WORKER=$6
 # shellcheck source=scripts/handover/chief-kit/testlib-next-dispatchable-fixtures.sh
 . "$HERE/testlib-next-dispatchable-fixtures.sh" || exit 1
 
@@ -53,7 +63,7 @@ has "(8349) the drop line counts the series members as listed" "$on" "# dropped 
 has "(8349) --dispositions says listed SERIES for a member" "$on" "# disposition HIMMEL-803 listed SERIES HIMMEL-801"
 [ "$(printf '%s\n' "$on" | grep -c "^SERIES")" = 1 ] && pass "(8349) exactly one SERIES row" || fail "(8349) SERIES row count is not 1"
 
-off="$(runs "$UI" 0 --dispositions --why)"
+off="$(runs "$UI" 0 --dispositions --why)" || exit 1
 NEXT_DISPATCH_MIRROR="$UI" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" require_ok dflt bash "$SUT" --dispositions --why || exit 1
 dflt=$RESULT_OUT
 [ "$off" = "$dflt" ] && pass "(8349) flag off equals the default output" || fail "(8349) flag 0 differs from the default"
@@ -216,13 +226,18 @@ export GHL_DIR="$WORK/ghl"; mkdir -p "$GHL_DIR"
 cat > "$WORK/gh-l" <<'EOF'
 #!/usr/bin/env bash
 # no open PRs; `pr list --head <branch> --state all` answers from $GHL_DIR/<branch with / as _>: one PR state per line
-prev=""; lim=30; br=""   # gh pr list shows 30 results unless --limit says more
+prev=""; lim=30; br=""; state=""   # gh pr list shows 30 results unless --limit says more
 for a in "$@"; do
     [ "$prev" = --limit ] && lim="$a"
     [ "$prev" = --head ] && br="$a"
+    [ "$prev" = --state ] && state="$a"
     prev="$a"
 done
-if [ -n "$br" ]; then f="$GHL_DIR/${br//\//_}"; [ -f "$f" ] && head -n "$lim" "$f"; fi
+if [ -n "$br" ]; then
+    [ "$1 ${2:-}" = "pr list" ] && [ "$state" = all ] || exit 2
+    f="$GHL_DIR/${br//\//_}"
+    if [ -f "$f" ]; then head -n "$lim" "$f" || exit 1; fi
+fi
 exit 0
 EOF
 chmod +x "$WORK/gh-l"
@@ -282,10 +297,15 @@ has "(8349 S1b) an abandoned item holds nothing" "$lg1" "LOCAL${TAB}HIMMEL-876${
 has "(8349 S1b) a published item whose PR gh reports closed holds nothing" "$lg1" "LOCAL${TAB}HIMMEL-877${TAB}"
 has "(8349 S1b) a PR beyond gh's default 30 results still overlaps the file" "$lg1" "# overlap HIMMEL-878 scripts/lib/many-l.sh with series s1"
 lacks "(8349 S1b) a fresh pass is no orphan" "$lg1" "SERIES-ORPHAN"
-off1="$(runl 0 "$LM" "$B/fleet.json" --why | grep -v '^# source mirror_age_min=')"
-mv "$B/series" "$B/series.off"
-off2="$(runl 0 "$LM" "$B/fleet.json" --why | grep -v '^# source mirror_age_min=')"
-mv "$B/series.off" "$B/series"
+flag_off_rows() {
+    local listing
+    listing=$(runl 0 "$LM" "$B/fleet.json" --why) || return 1
+    sed '/^# source mirror_age_min=/d' <<< "$listing"
+}
+off1=$(flag_off_rows) || exit 1
+mv "$B/series" "$B/series.off" || exit 1
+off2=$(flag_off_rows) || exit 1
+mv "$B/series.off" "$B/series" || exit 1
 [ "$off1" = "$off2" ] && pass "(8349 S1b) flag off: a ledger present gives output byte-identical to no ledger" || fail "(8349 S1b) flag off output differs with a ledger present"
 has "(8349 S1b) flag off lists the ledger-held ticket as before" "$off1" "LOCAL${TAB}HIMMEL-871${TAB}"
 
@@ -369,9 +389,12 @@ led set --ledger "$SL" --key HIMMEL-9204 state=abandoned
 s85d="$(runl 1 "$S85" "$B/fleet.json" --why)"
 has "(8529) an abandoned item frees a seat" "$s85d" "STACKABLE HIMMEL-851 $SW"
 M="$S85"; mk HIMMEL-855 "To Do" High '[]' '["v1.0.1"]' '[]' "wants a file only the stale ledger holds" "Edit scripts/lib/stale-85.sh."
-led create --ledger "$B/series/stale.json" --sid stale --completes-ticket no --writer "$SW"
-led add-item --ledger "$B/series/stale.json" --key HIMMEL-9206 --writes scripts/lib/stale-85.sh --state committed
-s85g="$(runl 1 "$S85" "$B/fleet.json" --why)"
+led create --ledger "$B/series/stale.json" --sid stale --completes-ticket no --writer "$SW" || exit 1
+led add-item --ledger "$B/series/stale.json" --key HIMMEL-9206 --writes scripts/lib/stale-85.sh --state committed || exit 1
+mkdoc "$B/HIMMEL-9230-N4-plain.md" 0 "" || exit 1
+mkfleet "$B/fleet-two.json" "N1:$SW" "N4:$B/HIMMEL-9230-N4-plain.md" || exit 1
+s85g="$(runl 1 "$S85" "$B/fleet.json" --why)" || exit 1
+s85f="$(runl 1 "$S85" "$B/fleet-two.json" --why)" || exit 1
 has "(8529) the named ledger still gives STACKABLE with a stale ledger beside it" "$s85g" "STACKABLE HIMMEL-851 $SW"
 lacks "(8529) a file only a stale ledger with the same writer holds is not STACKABLE on the worker" "$s85g" "STACKABLE HIMMEL-855"
 led add-item --ledger "$SL" --key HIMMEL-9205 --writes scripts/lib/e85.sh --state planned
@@ -388,9 +411,6 @@ printf '# live\n> **Series:** gone %s/gone.json — read docs/handover/worker-se
 mkfleet "$B/fleet-nl.json" "N3:$B/HIMMEL-9220-N3-noledger.md"
 s85e="$(runl 1 "$S85" "$B/fleet-nl.json" --why)"
 lacks "(8529) a Series line with no ledger offers no STACKABLE room" "$s85e" "STACKABLE"
-mkdoc "$B/HIMMEL-9230-N4-plain.md" 0 ""
-mkfleet "$B/fleet-two.json" "N1:$SW" "N4:$B/HIMMEL-9230-N4-plain.md"
-s85f="$(runl 1 "$S85" "$B/fleet-two.json" --why)"
 lacks "(8529) a series worker plus a second worker on the file is not STACKABLE" "$s85f" "STACKABLE HIMMEL-851"
 
 newbucket old85
@@ -808,30 +828,27 @@ rm -f "$CGM/HIMMEL-9477.md" "$CG/core/HIMMEL-9477" "$CG/spec/HIMMEL-9477"
 
 for how in missing exit3 junk spec3; do
     : > "$CG/calls.log"; rm -f "$CG/mode"
-    CG_CLI=""
+    cg_cli="$WORK/cg-stub/index.js"
     case "$how" in
-        missing) CG_CLI="$WORK/no-such-cli.js" ;;
+        missing) cg_cli="$WORK/no-such-cli.js" ;;
         *) printf '%s\n' "$how" > "$CG/mode" ;;
     esac
-    cgf="$(runcg "$CGM")"
+    cgf="$(runcg_with_cli "$cg_cli" "$CGM")" || exit 1
     has "(8591) a CLI that cannot run ($how) prints CORE-CHECK-FAILED" "$cgf" "# WARN CORE-CHECK-FAILED"
     [ "$(printf '%s\n' "$cgf" | grep -c "CORE-CHECK-FAILED")" = 1 ] && pass "(8591) ($how) exactly one CORE-CHECK-FAILED header" || fail "(8591) ($how) CORE-CHECK-FAILED header count is not 1"
     lacks "(8591) a CLI that cannot run ($how) lists no To Do row" "$cgf" "LOCAL${TAB}HIMMEL-905"
     lacks "(8591) a CLI that cannot run ($how) prints no DESIGN row" "$cgf" "DESIGN${TAB}"
     lacks "(8591) a CLI that cannot run ($how) lists no normal row at all" "$cgf" "LOCAL${TAB}"
 done
-CG_CLI=""; rm -f "$CG/mode"
+rm -f "$CG/mode"
 
 : > "$CG/calls.log"
 runcg "$CGM" --resume-only > /dev/null
 [ ! -s "$CG/calls.log" ] && pass "(8591) --resume-only never calls the CLI" || fail "(8591) --resume-only called the CLI: $(cat "$CG/calls.log")"
 
-: > "$CG/calls.log"
-cgnoflag="$(runcg "$CGM")"
-cgold="$(HIMMEL_FLAG_CORE_GATE=0 runcg "$CGM")"
-has "(8592) no flag set: a core ticket with no signed spec is a DESIGN row" "$cgnoflag" "DESIGN${TAB}HIMMEL-901${TAB}NO-SPEC${TAB}"
-[ "$cgnoflag" = "$cgold" ] && pass "(8592) the old flag variable set to 0 changes nothing (the gate is permanent)" || fail "(8592) HIMMEL_FLAG_CORE_GATE=0 changed the output"
-[ -s "$CG/calls.log" ] && pass "(8592) the CLI is asked with no flag set" || fail "(8592) the CLI was never asked with no flag set"
+# shellcheck source=scripts/handover/chief-kit/tests/permanent-core-gate.sh
+. "$HERE/tests/permanent-core-gate.sh" || exit 1
+check_permanent_core_gate "$CGM" || exit 1
 
 RG_DOC="$WORK/HIMMEL-9500-N9500-resume-RESUME.md"
 printf '# resume doc\n\n## Results\n- 10:00 LIVE - go\n' > "$RG_DOC"
@@ -979,10 +996,13 @@ lacks "and is no RESUME row" "$r91" "RESUME	HIMMEL-9618	"
 has "a newer hand-off supersedes an older remainder" "$r91" "HANDED-OFF HIMMEL-9619: remainder on HIMMEL-9998"
 lacks "and the older remainder holds no file" "$r91" "RESUME-HELD HIMMEL-9619"
 has "--resume-only still counts it as an orphan, dispatching nothing" "$(run91 --resume-only)" "RESUME	HIMMEL-9618	"
-r91top="$(run91 --top 1)"
+r91top="$(run91 --top 1)" || exit 1
 has "the question rows stop at --top and count the rest" "$r91top" "# no readable scope: 2 more ticket(s) not shown, --why names them"
-has "and only that many are printed" "$(printf '%s\n' "$r91top" | grep -c 'no readable scope: its description')" "1"
-has "--why names every one" "$(run91 --top 1 --why | grep -c 'no readable scope: its description')" "3"
+require_ok "scope-note count" grep_matches -cF 'no readable scope: its description' <<< "$r91top" || exit 1
+check "and only that many are printed" 1 "$RESULT_OUT"
+r91why="$(run91 --top 1 --why)" || exit 1
+require_ok "scope-note count with --why" grep_matches -cF 'no readable scope: its description' <<< "$r91why" || exit 1
+check "--why names every one" 3 "$RESULT_OUT"
 has "a partly merged ticket whose remainder needs no code is not dropped on a path only its finished slice names" "$r91" "RESUME	HIMMEL-9611	"
 lacks "and it is no RESUME-HELD row" "$r91" "RESUME-HELD HIMMEL-9611"
 has "and its row names no file" "$(row91 RESUME 9611)" "files=-"
@@ -1031,7 +1051,8 @@ for k in "$@"; do
 done
 EOF
 chmod +x "$WORK/classify-p"
-P_PRS="$(cat "$PRS_TSV")"; P_MERGED="$(cat "$MERGED_TSV")"
+P_PRS="$(cat "$PRS_TSV")" || exit 1
+P_MERGED="$(cat "$MERGED_TSV")" || exit 1
 : > "$PRS_TSV"
 printf '4358\tfix(x): [HIMMEL-9858] merged\tfix/himmel-9858-m\n' > "$MERGED_TSV"
 runp() { NEXT_DISPATCH_MIRROR="$MP" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-p" bash "$SUT" --top 20 --workers-dir "$WORK/s9848/workers" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null; }
@@ -1273,9 +1294,15 @@ gh9="$(run9 "$WORK/no-such-git" main "$WORK/merged9.tsv")"
 printf '%s\n' "$loc9" > "$WORK/loc9.out"; printf '%s\n' "$gh9" > "$WORK/gh9.out"
 cmp -s "$WORK/loc9.out" "$WORK/gh9.out" && pass "9438: output with local git is byte-identical to the GitHub-only output" || fail "9438: output with local git is byte-identical to the GitHub-only output"
 printf '4300\tfix(x): [HIMMEL-9602] altered\tfix/himmel-9602-m\n' > "$WORK/merged9-alt.tsv"
-alt9="$(run9 "$WORK/no-such-git" main "$WORK/merged9-alt.tsv")"
-printf '%s\n' "$alt9" > "$WORK/alt9.out"
-cmp -s "$WORK/loc9.out" "$WORK/alt9.out" && fail "9438: RED control: one altered line must make the compare fail" || pass "9438: RED control: one altered line makes the compare fail"
+alt9="$(run9 "$WORK/no-such-git" main "$WORK/merged9-alt.tsv")" || exit 1
+printf '%s\n' "$alt9" > "$WORK/alt9.out" || exit 1
+cmp_rc=0
+cmp -s "$WORK/loc9.out" "$WORK/alt9.out" || cmp_rc=$?
+case "$cmp_rc" in
+    1) pass "9438: RED control: one altered line makes the compare fail" ;;
+    0) fail "9438: RED control: one altered line must make the compare fail" ;;
+    *) fail "9438: RED control: cmp could not compare the two files (rc=$cmp_rc)" ;;
+esac
 : > "$MERGED_FAIL"
 unk9="$(run9 "$G9" no-such-ref "$WORK/merged9.tsv")"
 rm -f "$MERGED_FAIL"
@@ -1298,19 +1325,24 @@ run9b() {
     local c="$1"; shift
     env "$@" NEXT_DISPATCH_BODY_CACHE="$c" NEXT_DISPATCH_MIRROR="$M9B" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --resume-only --workers-dir "$PM9/workers" --workers-from "$WORK/fleet5.json" 2>/dev/null
 }
-views() { grep -c -e "pr view $1 " "$GH_ARGS"; }
+check_views() {
+    require_ok "cache read log" grep_matches -cF "pr view $2 " "$GH_ARGS" || exit 1
+    check "$1" "$3" "$RESULT_OUT"
+}
 CACHE9="$WORK/body-cache9438.json"; rm -f "$CACHE9"; : > "$GH_ARGS"
-b1="$(run9b "$CACHE9" X=1)"; b2="$(run9b "$CACHE9" X=1)"
+b1="$(run9b "$CACHE9" X=1)" || exit 1
+b2="$(run9b "$CACHE9" X=1)" || exit 1
 has "9438: a partial merge with a remainder is a RESUME row" "$b1" "RESUME	HIMMEL-9611"
 printf '%s\n' "$b1" > "$WORK/b1.out"; printf '%s\n' "$b2" > "$WORK/b2.out"
 cmp -s "$WORK/b1.out" "$WORK/b2.out" && pass "9438: the second run's output is byte-identical to the first" || fail "9438: the second run's output is byte-identical to the first"
-[ "$(views 9611)" = 1 ] && pass "9438: a merged PR body with a remainder is read once over two runs" || fail "9438: a merged PR body with a remainder is read once over two runs (got $(views 9611))"
-[ "$(views 9612)" = 2 ] && pass "9438: a body with no remainder is never cached (read on both runs)" || fail "9438: a body with no remainder is never cached (got $(views 9612))"
-run9b "$CACHE9" NEXT_DISPATCH_BODY_TTL=0 > /dev/null
-[ "$(views 9611)" = 2 ] && pass "9438: a cached body older than the TTL is read again" || fail "9438: a cached body older than the TTL is read again (got $(views 9611))"
+check_views "9438: a merged PR body with a remainder is read once over two runs" 9611 1
+check_views "9438: a body with no remainder is never cached (read on both runs)" 9612 2
+run9b "$CACHE9" NEXT_DISPATCH_BODY_TTL=0 > /dev/null || exit 1
+check_views "9438: a cached body older than the TTL is read again" 9611 2
 : > "$GH_ARGS"; rm -f "$CACHE9"
-run9b off X=1 > /dev/null; run9b off X=1 > /dev/null
-[ "$(views 9611)" = 2 ] && pass "9438: with the cache off each run reads the body" || fail "9438: with the cache off each run reads the body (got $(views 9611))"
+run9b off X=1 > /dev/null || exit 1
+run9b off X=1 > /dev/null || exit 1
+check_views "9438: with the cache off each run reads the body" 9611 2
 rm -f "$CACHE9"; : > "$GH_ARGS"; mv "$PR_BODY_DIR/9611" "$PR_BODY_DIR/9611.away"
 bf="$(run9b "$CACHE9" X=1)"
 mv "$PR_BODY_DIR/9611.away" "$PR_BODY_DIR/9611"

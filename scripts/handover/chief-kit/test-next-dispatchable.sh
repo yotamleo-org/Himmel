@@ -27,7 +27,6 @@ trap 'rm -rf "$WORK"' EXIT
 # no row of the real register is read or written; the last row asserts the real one is unchanged
 export HOME="$WORK/home" HANDOVER_DIR="$WORK/h"
 mkdir -p "$HOME" "$HANDOVER_DIR"
-SEEDED=0
 # the default worker records live under the status state dir: keep it in the fixture
 export TICKET_STATUS_STATE_DIR="$WORK/ts-none"
 # and the admissions ledger: the real one must never admit a fixture key
@@ -1394,4 +1393,4 @@ on="$(runn --priority-pool-only --owners "$KP-999" --top 7)"
 has "(8336) with no open version the intake line names the keys and no version" "$on" "# intake 2: HIMMEL-901 HIMMEL-902"
 lacks "(8336) with no open version the intake line never reads 'for no open version'" "$on" "no open version"
 
-bash "$HERE/testlib-next-dispatchable-series.sh" "$WORK" "$REAL_HOME" "$fails" "$M" "$M5" "$SEEDED" "$WORKER"
+bash "$HERE/testlib-next-dispatchable-series.sh" "$WORK" "$REAL_HOME" "$fails" "$M" "$M5" "$WORKER"

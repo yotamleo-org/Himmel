@@ -19,7 +19,6 @@ CGM=$5
 WORKER=$6
 sf1=$7
 TAB=$'\t'
-CG_CLI=''
 # shellcheck source=scripts/handover/chief-kit/testlib-next-dispatchable-fixtures.sh
 . "$HERE/testlib-next-dispatchable-fixtures.sh" || exit 1
 
@@ -60,7 +59,9 @@ case "$1 $2" in
     "pr list") case "$*" in
         *merged*) case "$*" in *"--search ${Q_MERGED:-none} "*) printf 'fix(x): [%s] done\tfix/done\n' "$Q_MERGED" ;; esac ;;
         *headRefName*) printf '4601\tfix(x): an open change\tfix/q6-open\n4602\tfix(x): another open change\tfix/q6-other\n' ;;
-        *) printf '4601\n4602\n' ;;
+        *) if [ "$mode" = files-out ]; then
+               printf '%s\n' 4601 4602 4603 4604 4605 4606 4607 4608 4609
+           else printf '4601\n4602\n'; fi ;;
     esac ;;
     "api "*) echo scripts/q6/pr-file.sh ;;
 esac
@@ -73,7 +74,7 @@ if [ "${Q_CLASSIFY:-ok}" = refuse ]; then echo 'GraphQL: API rate limit already 
 [ "${Q_CLASSIFY:-ok}" != hang ] || exec sleep 60
 for k in "$@"; do printf '%s\tLOCAL-NATIVE\tstub\n' "$k"; done
 EOF
-chmod +x "$WORK/gh-q" "$WORK/classify-q"
+chmod +x "$WORK/gh-q" "$WORK/classify-q" "$Q6/realbin/gh" || exit 1
 Q6M="$WORK/q6m/HIMMEL"; mkdir -p "$Q6M"
 M_SAVE="$M"; M="$Q6M"
 mk HIMMEL-9801 "To Do" High '[]' '["v1.0.1"]' '[]' "a free pool ticket" "Edit scripts/q6/free-a.sh only."
@@ -102,7 +103,8 @@ q6_paused() {
 q6run rest-out -- --priority-pool-only
 q6_paused "rest-out (core probe at 0)" quota-pause
 has "T6 rest-out: the line names the core bucket" "$Q6_OUT" "QUOTA-PAUSE github core token=main"
-lacks "T6 I2 rest-out: a paused run makes no call but the probes" "$(grep -v -e rateLimit -e 'api -i user' "$Q6/log")" "pr "
+require_ok "core pause log" grep_matches -vxF -e 'api -i user' -e 'api -i graphql -f query={rateLimit{remaining}}' "$Q6/log" || exit 1
+check "T6 I2 rest-out: a paused run makes no call but the probes" "" "$RESULT_OUT"
 q6run gql-out -- --priority-pool-only
 q6_paused "gql-out (graphql probe at 0)" quota-pause
 has "T6 gql-out: the line names the graphql bucket" "$Q6_OUT" "QUOTA-PAUSE github graphql token=main"
@@ -129,8 +131,18 @@ q6run gql-out -- --resume-only
 q6_paused "gql-out --resume-only" quota-pause
 check "T6 gql-out --resume-only: stdout is one line" 1 "$(printf '%s\n' "$Q6_OUT" | grep -c .)"
 q6run files-out -- --priority-pool-only
-q6_paused "a refused PR files read with two open PRs" quota-pause
-q6_after="$(awk '/\/files/ { seen = 1; next } seen && !/rateLimit|api -i user/' "$Q6/log")"
+q6_paused "a refused PR files read with nine open PRs" quota-pause
+q6_after="$(awk '
+    $0 == "api -i user" || $0 == "api -i graphql -f query={rateLimit{remaining}}" { next }
+    /\/files([[:space:]]|$)/ {
+        pr = $0; sub(/^.*\/pulls\//, "", pr); sub(/\/files.*$/, "", pr)
+        if (pr !~ /^460[1-8]$/ || seen[pr]++) print
+        refused = 1
+        next
+    }
+    refused { print }
+    END { if (!refused) print "no PR files request reached the refusing stub" }
+' "$Q6/log")" || exit 1
 [ -z "$q6_after" ] && pass "T6 fail-fast: no other gh read follows a refused PR files read" || fail "T6 fail-fast: no other gh read follows a refused PR files read (got: $q6_after)"
 mkdir -p "$Q6/state/workers"
 printf '{"ts":"t","event":"merge","key":"HIMMEL-9802","pr":"4700","contract":"no","result":"noop"}\n' > "$Q6/state/status-events.jsonl"
@@ -157,8 +169,8 @@ for q6k in $q6_kids; do kill -0 "$q6k" 2> /dev/null && q6_alive="$q6_alive $q6k"
 for q6k in $q6_alive; do kill "$q6k" 2> /dev/null; done
 pkill -f "q6-sleep-$Q6T" 2> /dev/null
 Q6H="$WORK/q6home"; mkdir -p "$Q6H"
-env -u HIMMEL_QUOTA_DIR -u himmel_github_token_vm2 HOME="$Q6H" GH_READ_ENV_ROOT="$Q6/envroot" Q_LOG="$Q6/log" NEXT_DISPATCH_MIRROR="$Q6M" \
-    NEXT_DISPATCH_GH_CMD="$WORK/gh-q" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-q" bash "$SUT" --top 4 --workers-from "$Q6/fleet.json" > /dev/null 2>&1
+env -u HIMMEL_QUOTA_DIR -u himmel_github_token_vm2 PATH="$Q6/realbin:$PATH" HOME="$Q6H" GH_READ_ENV_ROOT="$Q6/envroot" Q_LOG="$Q6/log" NEXT_DISPATCH_MIRROR="$Q6M" \
+    NEXT_DISPATCH_GH_CMD="$WORK/gh-q" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-q" bash "$SUT" --top 4 --workers-from "$Q6/fleet.json" > /dev/null || { fail "T6: substitute gh run exited $?"; exit 1; }
 [ ! -e "$Q6H/.himmel/state/quota" ] && pass "T6 a run on a substitute gh writes no quota state under HOME" || fail "T6 a run on a substitute gh writes no quota state under HOME ($(find "$Q6H/.himmel/state/quota" 2>&1 | head -3))"
 q6run healthy NEXT_DISPATCH_GH_TIMEOUT=abc -- --priority-pool-only
 has "T6 a non-integer NEXT_DISPATCH_GH_TIMEOUT keeps each read's own bound" "$Q6_OUT" "LOCAL	HIMMEL-9801"
@@ -422,6 +434,7 @@ for q7case in old future corrupt repo noprs; do
 done
 Q7H="$WORK/q7home"; mkdir -p "$Q7H"
 q7run healthy HOME="$Q7H" -- --priority-pool-only
+[ "$Q6_RC" = 0 ] || { fail "10222 snap-home: substitute gh run exited $Q6_RC"; exit 1; }
 [ ! -e "$Q7H/.himmel/state/next-dispatchable/open-prs.json" ] && pass "10222 snap-home: a substitute gh writes no snapshot under HOME" || fail "10222 snap-home: a substitute gh writes no snapshot under HOME"
 
 
@@ -800,7 +813,8 @@ mkdir -p "$P/temp"
 P_JIRA="$P/slow-jira"; P_LIMIT=3; P_LIVE=1
 TMPDIR="$P/temp" p_run --why-ticket HIMMEL-11001 --body-file "$P/deadline-body"
 p_unknown 'P8/P15 body deadline cleanup'
-if find "$P/temp" -name 'prim.*' | grep -q .; then fail 'P8/P15 deadline leaked temp mirror'; else pass 'P8/P15 deadline removes temp mirror'; fi
+require_ok "deadline temp scan" find "$P/temp" -name 'prim.*' -print || exit 1
+if [ -n "$RESULT_OUT" ]; then fail 'P8/P15 deadline leaked temp mirror'; else pass 'P8/P15 deadline removes temp mirror'; fi
 p_reset
 mk HIMMEL-11001 'To Do' Medium '[]' '[]' '["HIMMEL-11002"]' fixture 'Writes: scripts/lib/alpha.sh'
 p_mk HIMMEL-11002 Done; P_JIRA="$P/live-jira"
@@ -1050,7 +1064,8 @@ EOF
     P_PATH="$P/failing-temp-bin:$PATH"
     TMPDIR="$P/temp-$P_TMP_PHASE" HIMMEL_QUOTA_DIR='' p_run --why-ticket HIMMEL-11001
     p_unknown "review F1 $P_TMP_PHASE allocation"
-    if find "$P/temp-$P_TMP_PHASE" -mindepth 1 | grep -q .; then
+    require_ok "allocation failure temp scan" find "$P/temp-$P_TMP_PHASE" -mindepth 1 -print || exit 1
+    if [ -n "$RESULT_OUT" ]; then
         fail "review F1 $P_TMP_PHASE leaked scratch"
     else pass "review F1 $P_TMP_PHASE removed scratch"; fi
 done
@@ -1226,12 +1241,13 @@ M="$M_SAVE"
 printf 'v1.0.1\tfalse\t\n' > "$U8/mirror/HIMMEL.versions.tsv"
 U8OWN="$U8B/HIMMEL-nextleg-2026-11-18A-roadmap-chief.fleet.json"
 u8_nd() {
-    local label="$1" nobatch="$2"; shift 2
+    local label="$1" nobatch="$2" rc=0; shift 2
     : > "$U8/count.$label"
     env HOME="$U8H" TICKET_STATUS_QUEUE_LOCK="$U8/lock.sh" TICKET_STATUS_STATE_DIR="$U8/state" FR_REAL_SOURCE="$u8_root/scripts/lib/fleet_runtime.py" \
         FR_COUNT_LOG="$U8/count.$label" ${nobatch:+FR_NO_BATCH=1} NEXT_DISPATCH_MIRROR="$U8M" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
-        bash "$U8T/scripts/handover/chief-kit/next-dispatchable.sh" --no-classify --workers-from "$U8OWN" "$@" > "$U8/out.$label" 2> "$U8/err.$label"
-    printf '%s\n' "$?" > "$U8/rc.$label"
+        bash "$U8T/scripts/handover/chief-kit/next-dispatchable.sh" --no-classify --workers-from "$U8OWN" "$@" > "$U8/out.$label" 2> "$U8/err.$label" || rc=$?
+    printf '%s\n' "$rc" > "$U8/rc.$label" || exit 1
+    if [ "$rc" -ne 0 ]; then fail "(U8) $label: dispatcher exited $rc"; exit 1; fi
 }
 u8_modes=("list|--top 40" "resume|--resume-only --top 40" "why|--why --top 40" "dispositions|--dispositions --top 40")
 for mode in "${u8_modes[@]}"; do
