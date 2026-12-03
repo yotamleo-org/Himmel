@@ -17,7 +17,11 @@ coverage='## Ticket coverage
 - Check local body: done'
 printf '%s\n' "$coverage" > body || exit 1
 check() { bash "$here/check-pr-body-local.sh" title body "$@"; }
-reject() { if check "$@"; then echo "unexpected pass: $(cat body)" >&2; exit 1; fi; }
+reject() {
+    local rc=0
+    check "$@" || rc=$?
+    [ "$rc" -eq 1 ] || { echo "expected body/title rejection, got $rc: $(cat body)" >&2; exit 1; }
+}
 touch README.md || exit 1
 git add README.md || exit 1
 git commit -qm docs || exit 1
@@ -41,8 +45,14 @@ printf '%s\n\n%s\n{{SUMMARY}}\n' "$coverage" "$proof" > body || exit 1
 reject
 printf '~~~markdown\n%s\n~~~\n%s\n' "$coverage" "$proof" > body || exit 1
 reject
+printf '    ## Ticket coverage\n    - Verify: done\n    %s\n' "$proof" > body || exit 1
+reject
+printf '%s\n- Check local body: deferred -> %s-2\n\n%s\n' "$coverage" "$JIRA_PROJECT_KEY" "$proof" > body || exit 1
+reject
 printf '%s\n\n## RED → GREEN\n%s\n' "$coverage" 'The fixture failed before the fix and passed afterward.' > body || exit 1
 check || exit 1
+printf '\n' >> title || exit 1
+reject
 printf 'bad title\n' > title || exit 1
 reject
 echo 'offline body checks passed'

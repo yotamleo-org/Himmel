@@ -5,7 +5,7 @@
 # Only a confirmed unpublished branch can lose its unbound marker before push.
 #
 # Gates (ALL must hold):
-#   1. A marker exists for the branch (absent => nothing to do, exit 0).
+#   1. A marker exists, or --pre-push requests certification of the local tip without one.
 #   2. The marker binds a pushed remote, destination ref, push ENDPOINT URL and
 #      diff-base SHA; the endpoint ref's ACTUAL head (resolved via the endpoint,
 #      never the mutable alias) must equal the branch tip the ledger certifies.

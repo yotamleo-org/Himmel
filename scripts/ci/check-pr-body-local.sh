@@ -7,7 +7,7 @@ if ! { [ "$#" -eq 2 ] || { [ "$#" -eq 4 ] && [ "$3" = --ticket-file ]; }; }; the
 fi
 here=$(cd "$(dirname "$0")" && pwd) || exit 2
 title=$(cat < "$1") || exit 2
-if [[ "$title" == *$'\n'* || ! "$title" =~ [^[:space:]] ]]; then
+if [ "$(awk 'END { print NR }' < "$1")" != 1 ] || [[ ! "$title" =~ [^[:space:]] ]]; then
     echo 'Expected a single nonempty PR title' >&2
     exit 1
 fi
@@ -30,6 +30,8 @@ asks = set()
 section = fence = ""
 proof = False
 for raw in body.splitlines():
+    if raw.expandtabs(4).startswith("    "):
+        continue
     line = raw.strip()
     delimiter = re.match(r"^(`{3,}|~{3,})", line)
     if fence:
@@ -47,7 +49,10 @@ for raw in body.splitlines():
         row = re.fullmatch(r"-\s+(\S(?:.*\S)?):\s*(?:done|deferred\s*(?:->|→)\s*[A-Z][A-Z0-9]*-[1-9][0-9]*)", line)
         if not row:
             sys.exit(f"Invalid Ticket coverage line: {line}")
-        asks.add(row[1].casefold())
+        ask = row[1].casefold()
+        if ask in asks:
+            sys.exit(f"Duplicate Ticket coverage item: {row[1]}")
+        asks.add(ask)
     inline = re.match(r"\bRED\s*(?:->|→)\s*GREEN\b\s*[:–—-]?\s*(.*)", line)
     if inline:
         proof |= bool(re.search(r"\w", inline[1]))

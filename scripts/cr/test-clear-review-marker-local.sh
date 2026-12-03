@@ -13,8 +13,9 @@ git init -q --bare "$repo/.git/origin" || exit 1
 git remote add origin "$repo/.git/origin" || exit 1
 git push -q origin main || exit 1
 git checkout -qb topic || exit 1
-printf 'true\n' > code.sh || exit 1
-git add code.sh || exit 1
+mkdir -p scripts/hooks || exit 1
+printf 'true\n' > scripts/hooks/fixture-guard.sh || exit 1
+git add scripts/hooks/fixture-guard.sh || exit 1
 git commit -qm change || exit 1
 mkdir -p scripts/ci scripts/cr scripts/lib scripts/hooks scripts/guardrails bin || exit 1
 cp "$src/cr/"{clear-review-marker.sh,anchor-handoff.sh,review-round.sh,ledger-amend-auth.js,blast-scope.cjs} scripts/cr/ || exit 1
@@ -42,11 +43,13 @@ review() {
 blocking() {
     printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"r1","severity":"imp","verdict":"agreed"}\n' "$tip" >> "$ledger"
 }
+blast() { printf '{"kind":"blast","branch":"topic","head":"%s","status":"ran"}\n' "$tip" >> "$ledger"; }
 push_hook() {
     bash "$repo/scripts/hooks/check-cr-before-push.sh" origin "$repo/.git/origin" <<< "refs/heads/topic $tip refs/heads/topic 0000000000000000000000000000000000000000"
 }
 if [ "${1:-}" = --first-push ]; then
     review "$tip" || exit 1
+    blast || exit 1
     push_hook || exit 1
     [ ! -e "$marker" ] || { echo "Reviewed first push minted a pending marker" >&2; exit 1; }
     blocking || exit 1
@@ -68,6 +71,16 @@ clear_marker --pre-push || status=$?
 [ "$status" -eq 15 ] || exit 1
 [ -f "$marker" ] || exit 1
 review "$tip" || exit 1
+status=0
+clear_marker --pre-push > blast-result || status=$?
+[ "$status" -eq 14 ] || exit 1
+grep -q 'reason=missing-blast-radius' blast-result || exit 1
+[ -f "$marker" ] || exit 1
+status=0
+clear_marker --pre-push --tip "$tip" > blast-result || status=$?
+[ "$status" -eq 14 ] || exit 1
+grep -q 'reason=missing-blast-radius' blast-result || exit 1
+blast || exit 1
 status=0
 clear_marker --pre-push --dry-run || status=$?
 [ "$status" -eq 10 ] || exit 1
