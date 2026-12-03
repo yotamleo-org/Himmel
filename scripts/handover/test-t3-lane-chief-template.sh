@@ -46,6 +46,7 @@ for needle in \
   "merge-on-green.sh" \
   "chief-kit/go.sh" \
   "pull_request_list" \
+  "as the worker's lane chief" \
   "{{STATE_DIR}}" \
   "LANE-IDLE"; do
   if grep -qF "$needle" "$TPL"; then ok "template carries '$needle'"; else bad "template carries '$needle'"; fi

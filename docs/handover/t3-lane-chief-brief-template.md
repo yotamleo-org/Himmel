@@ -19,8 +19,10 @@ and from the deterministic tools, not from your own reasoning. So:
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`,
   `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh`) and keep your Results lines current. Keep your own
   turns short.
-- Every `delegate_task` opens with a valid `ROUTE: <kind>` first line and names an explicit `model` (and
-  matching `role`: `implementation` for `build`; `design` or `review` for `design`, `spec`, `audit`, `docs`).
+- Every `delegate_task` opens with a valid `ROUTE: <kind>` first line, names an explicit `model` (and
+  matching `role`: `implementation` for `build`; `design` or `review` for `design`, `spec`, `audit`, `docs`),
+  and names you (`T3 lane chief {{N}} ({{PROVIDER}})`) as the worker's lane chief so its brief-level chief
+  ruling rule binds cleanly.
 - You do not judge. Each judgement goes to a helper thread with its own role and model:
 
   | role | what it does | model |
