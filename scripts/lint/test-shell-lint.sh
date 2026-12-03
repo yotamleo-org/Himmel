@@ -1327,6 +1327,12 @@ if [ "$HAVE_SHELLCHECK" = 1 ]; then
     src_rc=0
     src_out=$(cd "$GATE" && bash "$LINT" --staged 2>&1) || src_rc=$?
     if [ "$src_rc" = 1 ] && grepq "$src_out" -F 'SC1094'; then pass "staged ShellCheck follows indexed relative sources"; else fail "staged relative source diagnostics" "$src_out"; fi
+    mkdir "$TMP_ROOT/sc-home"
+    cp "$GATE/.shellcheckrc" "$TMP_ROOT/sc-home/.shellcheckrc"
+    (cd "$GATE" && git rm -q .shellcheckrc) || exit 2
+    src_rc=0
+    src_out=$(cd "$GATE" && HOME="$TMP_ROOT/sc-home" bash "$LINT" --staged 2>&1) || src_rc=$?
+    if [ "$src_rc" = 1 ] && grepq "$src_out" -F 'SC1094'; then pass "user ShellCheck configuration follows indexed sources"; else fail "user source configuration" "$src_out"; fi
     (cd "$GATE" && git reset -q nested/reader.sh) || exit 2
 fi
 

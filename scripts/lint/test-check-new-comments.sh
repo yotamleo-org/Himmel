@@ -508,6 +508,21 @@ stage; want "a merge-only rename inherits the source comment budget" 0
 printf '%s new prose\n' "$HASH" >> "$R/src/resolution.sh"
 stage; want "a merge-only rename still rejects a higher count" 1
 mkrepo
+git -C "$R" checkout -qb topic
+git -C "$R" commit --allow-empty -qm topic
+git -C "$R" checkout -q main
+cp "$R/src/a.sh" "$R/src/incoming.sh"
+rows src/a.sh 2 src/incoming.sh 3 > "$R/$BL"
+git -C "$R" add -A && git -C "$R" commit -qm incoming || exit 2
+git -C "$R" checkout -q topic
+git -C "$R" merge -q --no-ff --no-commit main || exit 2
+git -C "$R" mv src/incoming.sh src/resolution.sh
+printf 'true\n' >> "$R/src/resolution.sh"
+rows src/a.sh 2 src/resolution.sh 3 > "$R/$BL"
+stage; want "a renamed incoming-only file retains its parent's baseline" 0
+printf '%s new prose\n' "$HASH" >> "$R/src/resolution.sh"
+stage; want "an inherited allowance does not buy an extra comment" 1
+mkrepo
 git -C "$R" checkout -q -b topic
 git -C "$R" mv src/a.sh src/b.sh
 printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\n%s first old note, reworded\necho ok  %s second old note\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/b.sh"

@@ -62,6 +62,18 @@ def snapshot(root, destination, names):
                    input=names, cwd=root, check=True)
 
 
+def shellcheck_reads_sources(scratch, configs):
+    if os.environ.get("SHELLCHECK_OPTS"):
+        return True
+    home = Path.home()
+    candidates = [scratch / os.fsdecode(name) for name in configs]
+    candidates.extend([home / ".shellcheckrc",
+                       Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "shellcheckrc"])
+    if os.environ.get("APPDATA"):
+        candidates.append(Path(os.environ["APPDATA"]) / "shellcheckrc")
+    return any(rc.is_file() and b"external-sources" in rc.read_bytes() for rc in candidates)
+
+
 def lint(scratch):
     root, baseline, write, shellcheck, explicit = sys.argv[1:]
     limits = {}
@@ -81,8 +93,7 @@ def lint(scratch):
             configs = [p for p in tracked.split(b"\0") if os.path.basename(p) in (b".shellcheckrc", b"shellcheckrc")]
             names += b"".join(p + b"\0" for p in configs)
         snapshot(root, scratch, names)
-        if shellcheck == "1" and (os.environ.get("SHELLCHECK_OPTS") or any(
-                b"external-sources=true" in (scratch / os.fsdecode(p)).read_bytes() for p in configs)):
+        if shellcheck == "1" and shellcheck_reads_sources(scratch, configs):
             snapshot(root, scratch, tracked)
         for rel in staged:
             path = scratch / rel

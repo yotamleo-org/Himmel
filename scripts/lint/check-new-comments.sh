@@ -140,8 +140,6 @@ case "$mode" in
                 staged_merge_paths "$merge_file" || die "cannot scope the merge"
                 [ "${#STAGED_NET_PATHS[@]}" -gt 0 ] || exit 0
                 paths=("${STAGED_NET_PATHS[@]}")
-                git diff --cached --no-renames --name-only -z --diff-filter=D HEAD -- > "$W/deleted" || die "cannot list rename sources"
-                while IFS= read -r -d '' source; do paths+=("$source"); done < "$W/deleted"
                 parents=("${STAGED_MERGE_PARENTS[@]}")
             fi
             tipspec=":" tiprev=""
@@ -167,7 +165,17 @@ if listed "scripts/lint/comment-count.awk" "$W/indiff"; then
     git show "${tipspec}scripts/lint/comment-count.awk" > "$W/tip.awk" || die "cannot read the classifier at the tip"
     recount=1
 fi
-awk -F'\t' '$1 ~ /^R/ { print $3 "\t" $2 }' "$W/status" > "$W/renames"
+if [ "${#parents[@]}" -eq 0 ]; then
+    awk -F'\t' -v parent="$base" '$1 ~ /^R/ { print $3 "\t" $2 "\t" parent }' "$W/status" > "$W/renames" || die "cannot list renames"
+else
+    : > "$W/renames"
+    for parent in "$base" "${parents[@]}"; do
+        git -c core.quotePath=false diff --cached --find-renames --diff-filter=R --name-status "$parent" -- > "$W/parent.renames" || die "cannot list renames against $parent"
+        awk -F'\t' -v parent="$parent" 'FILENAME == ARGV[1] { net[$0] = 1; next }
+            $3 in net { if ($2 ~ /^"/) exit 2; print $3 "\t" $2 "\t" parent }
+        ' "$W/touched" "$W/parent.renames" >> "$W/renames" || die "cannot read a rename source at $parent"
+    done
+fi
 
 git show "$tipspec$BL" > "$W/tip.tsv" 2>/dev/null || die "$BL is absent at the tip"
 git rev-parse -q --verify "$base^{commit}" >/dev/null || die "cannot read the base $base"
@@ -233,8 +241,8 @@ while IFS= read -r p; do
     printf '%s\t%s\n' "$p" "$n" >> "$W/counts"
 done < "$W/paths"
 
-awk -F'\t' -v has_base="$has_base" '
-    FILENAME == ARGV[1] { from[$1] = $2; next }
+awk -F'\t' -v has_base="$has_base" -v merge="${#parents[@]}" '
+    FILENAME == ARGV[1] { if (!merge) from[$1] = $2; next }
     FILENAME == ARGV[2] { base[$1] = $2 + 0; next }
     FILENAME == ARGV[3] {
         tip[$1] = $2 + 0
@@ -253,10 +261,15 @@ awk -F'\t' '{ printf "B\trow %s, which names no file at the tip or the base,\t%d
 : > "$W/findings"
 while IFS="$(printf '\t')" read -r kind p n lim; do
     if [ "$kind" != "B" ] && ! listed "$p" "$W/indiff"; then continue; fi
-    was="$(awk -F'\t' -v p="$p" '$1 == p { print $2; exit }' "$W/renames")"
     m=0
     for parent in "$base" ${parents[@]+"${parents[@]}"}; do
+        was="$(awk -F'\t' -v p="$p" -v parent="$parent" '$1 == p && $3 == parent { print $2; exit }' "$W/renames")" || die "cannot look up rename source"
         src="${was:-$p}"
+        if [ "${#parents[@]}" -gt 0 ] && [ -n "$was" ] && [ "$kind" = B ] && has_at "$parent" "$BL"; then
+            src_key=$(printf '%s' "$was" | git hash-object --stdin) || die "cannot hash $was"
+            budget=$(git show "$parent:$BL" | awk -F'\t' -v key="$src_key" '$1 == key { n = $2 } END { print n + 0 }') || die "cannot read rename allowance at $parent"
+            if gt "$budget" "$m"; then m=$budget; fi
+        fi
         if ! has_at "$parent" "$src"; then
             src="$p"
             has_at "$parent" "$src" || continue

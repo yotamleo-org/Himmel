@@ -83,7 +83,7 @@ compare_scan() {
     if [ "$rc" = "$SCAN_RC" ] && [ "$result" = "$SCAN_OUT" ]; then
         pass "index and tree diagnostics agree for $*"
     else
-        fail "index and tree diagnostics differ for $*"
+        fail "index and tree diagnostics differ for $*: original rc=$SCAN_RC, output=$SCAN_OUT; comparison rc=$rc, output=$result"
     fi
 }
 
