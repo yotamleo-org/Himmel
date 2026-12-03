@@ -372,32 +372,34 @@ echo "== Case 16: CRLF marker lines are refused =="
 refuse_row "CRLF markers" 'top\r\n<!-- BEGIN %s -->\r\nold\r\n<!-- END %s -->\r\nbottom\r\n' "$MARKER" "$MARKER"
 
 # ── Case 17: a closed fence quoting both markers BEFORE the real block: the quote
-#             is text, only the real block is refreshed ──
+#             and the personal block are both kept ──
 echo "== Case 17: closed fenced quote before the personal block =="
 home17="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home17/.claude"
 target17="$home17/.claude/CLAUDE.md"
 # shellcheck disable=SC2016 # the backticks are literal fence characters
 printf 'how to wire it:\n```\n<!-- BEGIN %s -->\nquoted\n<!-- END %s -->\n```\n<!-- BEGIN %s -->\nold\n<!-- END %s -->\nbottom\n' "$MARKER" "$MARKER" "$MARKER" "$MARKER" > "$target17"
+cp "$target17" "$home17/before" || exit 1
 DRY_RUN=0 wire_user_claude_md "$TEMPLATE" "$target17" >/dev/null 2>&1
-if grep -q '^quoted$' "$target17" && grep -q '^old$' "$target17" && [ "$(tail -n 1 "$target17")" = bottom ]; then
+if cmp -s "$home17/before" "$target17"; then
   pass "fenced quote kept, personal block kept, text below kept"
 else
   fail "fenced-quote target not handled as expected"
 fi
 rm -rf "$home17"
 
-# ── Case 18: the refresh keeps the target's mode and a symlink to it ──
+# ── Case 18: opt-in keeps the target's mode and a symlink to it ──
 echo "== Case 18: mode and symlink survive opt-in =="
 home18="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home18/.claude" "$home18/dotfiles"
 real18="$home18/dotfiles/CLAUDE.md"
 link18="$home18/.claude/CLAUDE.md"
-printf 'head\n<!-- BEGIN %s -->\nold\n<!-- END %s -->\ntail\n' "$MARKER" "$MARKER" > "$real18"
+printf 'My private dotfile rules.\n' > "$real18"
 chmod 640 "$real18"
 ln -s "$real18" "$link18"
+cp "$real18" "$home18/before" || exit 1
 DRY_RUN=0 wire_user_claude_md "$TEMPLATE" "$link18" >/dev/null 2>&1
-if [ -L "$link18" ] && grep -q '^old$' "$real18"; then pass "symlink kept, the file it points at is unchanged"; else fail "symlink or original text changed"; fi
+if [ "$(readlink "$link18")" = "$real18" ] && cmp -s "$home18/before" "$real18"; then pass "symlink kept, the file it points at is unchanged"; else fail "symlink or original text changed"; fi
 if [ -n "$(find "$real18" -prune -perm 640)" ]; then pass "mode 640 preserved"; else fail "mode changed"; fi
 rm -rf "$home18"
 
@@ -407,9 +409,10 @@ home19="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home19/.claude"
 target19="$home19/.claude/CLAUDE.md"
 printf '<!-- BEGIN %s -->\nold\n<!-- END %s -->\ntail\n' "$MARKER" "$MARKER" > "$target19"
+cp "$target19" "$home19/before" || exit 1
 DRY_RUN=0 wire_user_claude_md "$TEMPLATE" "$target19" >/dev/null 2>&1
 rc19=$?
-if [ "$rc19" -eq 0 ] && grep -q '^old$' "$target19" && [ "$(head -n 1 "$target19")" = "<!-- BEGIN $MARKER -->" ] && [ "$(tail -n 1 "$target19")" = tail ]; then
+if [ "$rc19" -eq 0 ] && cmp -s "$home19/before" "$target19"; then
   pass "line-1 block kept, text below kept"
 else
   fail "line-1 block changed (rc $rc19)"
