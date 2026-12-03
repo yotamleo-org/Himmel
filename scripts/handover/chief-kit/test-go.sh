@@ -35,7 +35,6 @@ NOWHERE32="$tmp/nowhere32"; DECOY32="$tmp/decoy32"; ROOT32="$tmp/root32"; D33="$
 # the operator's real key.
 export HOME="$tmp/home"; mkdir -p "$HOME"
 export HIMMELCTL_CACHE_DIR="$tmp/launch-cache"
-export HIMMEL_LEGACY_CLAUDE_FIXTURE=1
 
 # go.sh now resolves this repo's nwo via `gh repo view` to bind
 # the GO mac. A gh stub on PATH keeps every call below hermetic (no real
@@ -934,7 +933,7 @@ averdict() {
   local vf="$ROOT23/$1/verdicts/$2/judge.md" vmac
   mkdir -p "$ROOT23/$1/verdicts/$2"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT %s - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\n%smodel: m\neffort: e\n\nreason\n' "$2" "$SHA" "${3:+$3
+  printf '# VERDICT %s - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\n%smodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$SHA" "${3:+$3
 }" > "$vf"
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" judge' _ "$HERE/../../lib/go-gate.sh" "$1" "$2" < "$vf")" || { echo "FAIL - cannot sign $vf"; fails=$((fails+1)); return 1; }
   printf 'mac: %s\n' "$vmac" >> "$vf"
@@ -1093,7 +1092,7 @@ a28rec() {  # <name> <head> <extra header lines> - a signed acme/widget GO recor
   local vf="$ROOT23/u/acme--widget/verdicts/W6/$1.md" vmac
   mkdir -p "$ROOT23/u/acme--widget/verdicts/W6"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT W6 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\nrepo: acme/widget\n%smodel: m\neffort: e\n\nreason\n' "$2" "$3" > "$vf"
+  printf '# VERDICT W6 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\nrepo: acme/widget\n%smodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$3" > "$vf"
   # read-sink-ok: test fixture; $vf is a record this helper just wrote under the suite's own temp root
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" u/acme--widget W6 "$1" < "$vf")" || { echo "FAIL - cannot sign $vf"; fails=$((fails+1)); return 1; }
   printf 'mac: %s\n' "$vmac" >> "$vf"

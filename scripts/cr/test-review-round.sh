@@ -2031,6 +2031,8 @@ assert_has "$cf_out" "unresolved review thread" "CF.4 refusal names unresolved r
 cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
 assert_eq "$cf_rc" 0 "CF.5 --cross-family admits verified cross-family T3 judge GO (err: $cf_out)"
 assert_eq "$(jq -r 'select(.kind=="judge-go" and .cross_family==true) | "\(.pr):\(.repo):\(.judge_family)"' "$cf_led" | tail -n 1)" "777:acme/himmel:google" "CF.6 ledger records cross_family row with pr, repo, judge_family"
+cf_source_sha="$(HOME="$cf_tmp/home" bash -c '. "$1"; go_record_sha256' _ "$cf_root/scripts/lib/go-gate.sh" < "$cf_vfile")" || exit 1
+assert_eq "$(jq -r 'select(.kind=="judge-go" and .cross_family==true) | .source_sha256' "$cf_led" | tail -n 1)" "$cf_source_sha" "CF.6 ledger records the exact signed verdict digest"
 cf_out="$(CF_PR_BR=feat/other-branch cf_run judge-go --cross-family --pr 777 --branch feat/other-branch --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
 assert_eq "$cf_rc" 8 "CF.7 --cross-family refuses verdict signed for different branch (rc 8)"
 assert_has "$cf_out" "does not match PR branch" "CF.7 refusal names branch mismatch"

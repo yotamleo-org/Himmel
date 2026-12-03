@@ -1025,8 +1025,10 @@ else
             fromjson? | select(.head == $h and .status == "ok" and .kind == "judge-go" and .cross_family == true
                 and $b != "" and .branch == $b
                 and (.pr | type) == "number" and (.pr | tostring) == $p
-                and ((.repo // "") | ascii_downcase) == $r) |
-            (if (.source | type) == "string" and .source != "" then .source else "-" end)' "$ledger" 2>/dev/null)
+                and ((.repo // "") | ascii_downcase) == $r
+                and (.source | type) == "string" and .source != ""
+                and (.source_sha256 | type) == "string" and (.source_sha256 | test("^[0-9a-f]{64}$"))) |
+            [.source, .source_sha256] | @tsv' "$ledger" 2>/dev/null)
         n_cf=0
         if [ -n "$cf_sources" ]; then
             n_cf=$(printf '%s\n' "$cf_sources" | wc -l | tr -d ' ')
@@ -1045,7 +1047,7 @@ else
                 cf_sc=$(go_verdict_scope "$cf_anc" "" 2>/dev/null) || exit 1  # swallow-ok: unresolvable scope fails closed
                 cf_vdir="$cf_rt/$cf_sc/verdicts"
                 cf_ok=0
-                while IFS= read -r cf_src; do
+                while IFS=$'\t' read -r cf_src cf_digest; do
                     [ -n "$cf_src" ] || continue
                     cf_sup="" cf_valid=0
                     case "$cf_src" in
@@ -1063,6 +1065,10 @@ else
                                 cf_vf="$cf_vdir/$cf_qid/$cf_vname.md"
                                 if [ -f "$cf_vf" ] && [ ! -L "$cf_vf" ] && go_verdict_snapshot "$cf_vf"; then
                                     cf_snap=$GO_VERDICT_SNAP
+                                    cf_actual_digest=$(printf '%s' "$cf_snap" | go_record_sha256) || continue
+                                    [ "$cf_actual_digest" = "$cf_digest" ] || continue
+                                    cf_route=$(go_verdict_route_id "$cf_snap") || continue
+                                    [ "$cf_route" != none ] || continue
                                     cf_vl=$(printf '%s' "$cf_snap" | go_verdict_line /dev/stdin 2>/dev/null) || cf_vl=""  # swallow-ok: unreadable verdict line fails this row closed
                                     # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
                                     case "$cf_vl" in
@@ -3511,8 +3517,18 @@ c22_verdict() (
         if grep -q '^delta:' <<< "$hdr"; then printf 'FAIL\tthe record is a no-op carry\n'; exit 0; fi
         if ! grep -qx 'lane-rubric: R1-R4' <<< "$hdr"; then printf 'FAIL\tthe record has no lane-rubric line\n'; exit 0; fi
         m=$(printf '%s\n' "$hdr" | sed -n 's/^model: //p' | head -n 1)
+        c22_sess=$(printf '%s' "$GO_VERDICT_SNAP" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
+        if grep -q '^bound-from: ' <<< "$hdr"; then
+            c22_sess=$(printf '%s\n' "$hdr" | sed -n 's/^route-session: //p' | head -n 1)
+        fi
+        c22_prov=$(printf '%s\n' "$hdr" | sed -n 's/^provider: //p' | head -n 1)
+        c22_needs_route=1
         case "$m" in
-            claude-*) ;;
+            claude-*)
+                case "$c22_sess" in
+                    t3:*) ;;
+                    *) [ -n "$c22_prov" ] || c22_needs_route=0 ;;
+                esac ;;
             *)
                 c22_bank_closed=0
                 if [ -n "${HIMMEL_BANK_STATUS_FILE:-}" ] && [ -r "${HIMMEL_BANK_STATUS_FILE}" ]; then
@@ -3532,34 +3548,32 @@ c22_verdict() (
                 if [ "$c22_bank_closed" != "1" ]; then
                     printf 'FAIL\tthe lane verdict for %s declares model %s, not a Claude model\n' "$4" "${m:-<none>}"
                     exit 0
-                fi
-                c22_route=$(go_verdict_route_id "$GO_VERDICT_SNAP" 2>/dev/null) || c22_route="none"  # swallow-ok: malformed route reads as none and fails below
-                if [ "$c22_route" = "none" ] || [ -z "$c22_route" ]; then
-                    printf 'FAIL\tnon-Claude lane verdict for %s requires a valid route_id\n' "$4"
-                    exit 0
-                fi
-                c22_sess=$(printf '%s' "$GO_VERDICT_SNAP" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
-                if grep -q '^bound-from: ' <<< "$hdr"; then
-                    c22_sess=$(printf '%s\n' "$hdr" | sed -n 's/^route-session: //p' | head -n 1)
-                fi
-                case "$c22_sess" in
-                    t3:*) ;;
-                    *)
-                        printf 'FAIL\tnon-Claude lane verdict for %s requires a T3 cross-family session (got %s)\n' "$4" "${c22_sess:-<none>}"
-                        exit 0 ;;
-                esac
-                c22_prov=$(printf '%s\n' "$hdr" | sed -n 's/^provider: //p' | head -n 1)
-                c22_eff=$(printf '%s\n' "$hdr" | sed -n 's/^effort: //p' | head -n 1)
-                c22_vargs=("$c22_route" "$4" "$c22_sess")
-                [ -z "${5:-}" ] || c22_vargs+=(--branch "$5")
-                [ -z "$m" ] || c22_vargs+=(--model "$m")
-                [ -z "$c22_prov" ] || c22_vargs+=(--provider "$c22_prov")
-                [ -z "$c22_eff" ] || c22_vargs+=(--effort "$c22_eff")
-                if ! c22_rerr=$(node "$1/verify-judge-route.mjs" "${c22_vargs[@]}" 2>&1); then
-                    printf 'FAIL\tnon-Claude lane verdict route check failed: %s\n' "$(printf '%s' "$c22_rerr" | tr '\n' ' ' | sed 's/ *$//; s/\.$//')"
-                    exit 0
                 fi ;;
         esac
+        if [ "$c22_needs_route" -eq 1 ]; then
+            c22_route=$(go_verdict_route_id "$GO_VERDICT_SNAP" 2>/dev/null) || c22_route="none"  # swallow-ok: malformed route reads as none and fails below
+            if [ "$c22_route" = "none" ] || [ -z "$c22_route" ]; then
+                printf 'FAIL\trouted lane verdict for %s requires a valid route_id\n' "$4"
+                exit 0
+            fi
+            case "$c22_sess" in
+                t3:*) ;;
+                *)
+                    printf 'FAIL\trouted lane verdict for %s requires a T3 cross-family session (got %s)\n' "$4" "${c22_sess:-<none>}"
+                    exit 0 ;;
+            esac
+            c22_eff=$(printf '%s\n' "$hdr" | sed -n 's/^effort: //p' | head -n 1)
+            if [ -z "$m" ] || [ -z "$c22_prov" ] || [ -z "$c22_eff" ]; then
+                printf 'FAIL\trouted lane verdict requires signed model, provider and effort fields\n'
+                exit 0
+            fi
+            c22_vargs=("$c22_route" "$4" "$c22_sess" --pr "$3" --require-cross-family true --model "$m" --provider "$c22_prov" --effort "$c22_eff")
+            [ -z "${5:-}" ] || c22_vargs+=(--branch "$5")
+            if ! c22_rerr=$(node "$1/verify-judge-route.mjs" "${c22_vargs[@]}" 2>&1); then
+                printf 'FAIL\trouted lane verdict route check failed: %s\n' "$(printf '%s' "$c22_rerr" | tr '\n' ' ' | sed 's/ *$//; s/\.$//')"
+                exit 0
+            fi
+        fi
         [ -n "$first" ] || { first=$f; fm=$m; }
     done
     [ -n "$first" ] || { printf 'FAIL\tno signed lane GO for %s remains under %s\n' "$4" "$root/lane/$scope/verdicts/lane-pr$3"; exit 0; }
@@ -3608,21 +3622,28 @@ check_lane_gate() {
     local c22_lin_status="" c22_lin_fams="" c22_common_dir="" c22_ledger=""
     c22_common_dir=$(git rev-parse --git-common-dir 2>/dev/null) || c22_common_dir=""  # swallow-ok: missing git-common-dir skips lineage lookup
     c22_ledger="${CR_LEDGER:-${c22_common_dir:+$c22_common_dir/cr-critic-scores.jsonl}}"
-    if [ -n "$c22_ledger" ] && [ -f "$c22_ledger" ] && [ -f "$lib/model-family.cjs" ]; then
+    if [ -n "${CR_LEDGER:-}" ] || [ -e "$c22_ledger" ] || [ -L "$c22_ledger" ]; then
         c22_lin_status=$(node -e '
             const fs = require("fs");
             const mf = require(process.argv[1]);
             const rows = [];
             for (const ln of fs.readFileSync(process.argv[2], "utf8").split("\n")) {
                 if (!ln.trim()) continue;
-                try { rows.push(JSON.parse(ln)); } catch {}
+                rows.push(JSON.parse(ln));
             }
             const info = mf.authors(rows, process.argv[3]);
             if (info.unverified) { console.log("UNVERIFIED"); process.exit(0); }
             if (info.unknown.length > 0) { console.log("UNKNOWN\t" + info.unknown.join(",")); process.exit(0); }
+            if (rows.some(row => row?.kind === "lineage" && row.branch === process.argv[3]) && (!info.ready || !info.families.length)) {
+                console.log("INCOMPLETE"); process.exit(0);
+            }
             if (info.families.length > 0) { console.log("FAMILIES\t" + info.families.join(",")); process.exit(0); }
             console.log("NONE");
-        ' "$lib/model-family.cjs" "$c22_ledger" "$b" 2>/dev/null) || c22_lin_status=""  # swallow-ok: unreadable lineage stays empty
+        ' "$lib/model-family.cjs" "$c22_ledger" "$b" 2>/dev/null) || {
+            echo "[FAIL] 22. lane gate: cannot read signed author lineage for branch $b"
+            mark_fail
+            return 0
+        }
     fi
     case "$c22_lin_status" in
         UNVERIFIED)
@@ -3631,6 +3652,10 @@ check_lane_gate() {
             return 0 ;;
         UNKNOWN*)
             echo "[FAIL] 22. lane gate: signed author lineage for branch $b names unmapped model(s) ${c22_lin_status#UNKNOWN	}"
+            mark_fail
+            return 0 ;;
+        INCOMPLETE)
+            echo "[FAIL] 22. lane gate: signed author lineage for branch $b is incomplete"
             mark_fail
             return 0 ;;
         FAMILIES*)

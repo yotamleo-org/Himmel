@@ -24,7 +24,7 @@ if [ "${1:-}" = "--t3" ]; then
     [ "$#" -eq 2 ] || die "usage: judge-dir.sh --t3 <thread-id>" 2
     T3_THREAD="$2"
     case "$T3_THREAD" in
-        ''|*[!A-Za-z0-9._:-]*|*..*) die "T3 thread id must be 1-128 chars of [A-Za-z0-9._:-] with no '..', got [$T3_THREAD]" 2 ;;
+        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:-]*|*..*) die "T3 thread id must start with an alphanumeric character, be 1-128 chars of [A-Za-z0-9._:-] and contain no '..', got [$T3_THREAD]" 2 ;;
     esac
     [ "${#T3_THREAD}" -le 128 ] || die "T3 thread id exceeds 128 chars" 2
     PR="" SUF=""

@@ -2433,7 +2433,7 @@ if [ "$verb" = "judge-go" ]; then
             echo "review-round: cross-family judge-go requires a non-none route_id" >&2
             exit 8
         fi
-        if ! cf_why="$(go_check_verdict_route "$cf_snap" "$HIMMEL_ROOT" "$jg_head" "$cf_qid")"; then
+        if ! cf_why="$(go_check_verdict_route "$cf_snap" "$HIMMEL_ROOT" "$jg_head" "$cf_qid" cross-family)"; then
             printf 'review-round: cross-family judge-go route check refused: %s\n' "$cf_why" >&2
             exit 8
         fi
@@ -2460,12 +2460,13 @@ if [ "$verb" = "judge-go" ]; then
         [ -n "$cf_provider" ] || { echo "review-round: cross-family verdict missing signed provider: header" >&2; exit 8; }
         cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model" 2>/dev/null)" || cf_family=""  # swallow-ok: empty family fails closed below
         [ -n "$cf_family" ] || { echo "review-round: verdict model $cf_model has no recognized model family - cross-family judge-go refused" >&2; exit 8; }
+        cf_source_sha=$(printf '%s' "$cf_snap" | go_record_sha256) || { echo "review-round: cannot digest the signed verdict snapshot" >&2; exit 5; }
         jg_hit="$cf_qid/$cf_name"
         jg_ledger="$git_dir/cr-critic-scores.jsonl"
         cf_row="$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg repo "$cf_repo" --argjson pr "$pr" \
-            --arg branch "$branch" --arg head "$jg_head" --arg source "judge:$jg_hit" \
+            --arg branch "$branch" --arg head "$jg_head" --arg source "judge:$jg_hit" --arg source_sha "$cf_source_sha" \
             --arg jp "$cf_provider" --arg jm "$cf_model" --arg jf "$cf_family" \
-            '{kind:"judge-go",cross_family:true,ts:$ts,repo:$repo,pr:$pr,branch:$branch,head:$head,status:"ok",source:$source,judge_provider:$jp,judge_model:$jm,judge_family:$jf}')" || exit 5
+            '{kind:"judge-go",cross_family:true,ts:$ts,repo:$repo,pr:$pr,branch:$branch,head:$head,status:"ok",source:$source,source_sha256:$source_sha,judge_provider:$jp,judge_model:$jm,judge_family:$jf}')" || exit 5
         printf '%s\n' "$cf_row" >> "$jg_ledger" || exit 5
         printf '%s\n' "$jg_hit"
         exit 0

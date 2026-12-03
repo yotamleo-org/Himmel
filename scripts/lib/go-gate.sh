@@ -525,7 +525,7 @@ go_verdict_route_id() {
 }
 
 go_check_verdict_route() {
-    local route header session vmodel vprovider veffort vbranch is_legacy_claude=0
+    local route header session vmodel vprovider veffort vbranch vpr is_legacy_claude=0
     local -a vargs
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
     if [[ $4 =~ ^lane-pr[1-9][0-9]*$ ]] && grep -qx 'lane-rubric: R1-R4' <<< "$header"; then
@@ -543,13 +543,18 @@ go_check_verdict_route() {
     vprovider=$(printf '%s\n' "$header" | sed -n 's/^provider: //p' | head -n 1)
     veffort=$(printf '%s\n' "$header" | sed -n 's/^effort: //p' | head -n 1)
     vbranch=$(printf '%s\n' "$header" | sed -n 's/^branch: //p' | head -n 1)
+    vpr=$(printf '%s\n' "$header" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
     case "$session" in
-        t3:*) ;;
+        t3:*)
+            if [ -z "$vmodel" ] || [ -z "$vprovider" ] || [ -z "$veffort" ]; then
+                printf 'judge route refused: a T3 verdict requires signed model, provider and effort fields.\n'
+                return 2
+            fi ;;
         *)
             if [ -z "$vprovider" ]; then
                 case "$(printf '%s' "$vmodel" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in
                     ''|claude-*|unknown) is_legacy_claude=1 ;;
-                    *) [ "${HIMMEL_LEGACY_CLAUDE_FIXTURE:-0}" = 1 ] && is_legacy_claude=1 ;;
+                    *) ;;
                 esac
             fi ;;
     esac
@@ -565,6 +570,8 @@ go_check_verdict_route() {
     [ -z "$vmodel" ] || vargs+=(--model "$vmodel")
     [ -z "$vprovider" ] || vargs+=(--provider "$vprovider")
     [ -z "$veffort" ] || vargs+=(--effort "$veffort")
+    [ -z "$vpr" ] || vargs+=(--pr "$vpr")
+    [ "${5:-}" != cross-family ] || vargs+=(--require-cross-family true)
     node "$2/scripts/lib/verify-judge-route.mjs" "${vargs[@]}" 2>&1 || return 2
 }
 

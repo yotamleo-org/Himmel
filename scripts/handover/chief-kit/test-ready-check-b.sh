@@ -789,8 +789,13 @@ l_run
 check "B-C4 9000 launch logs with long names, one Codex line: exit 1" "$rc" "1"
 contains "B-C4 ...the Codex FAIL, not a read error" "$out" "$L_FAIL"
 l_reset
+printf '{invalid-json\n' >> "$LEDGER" || exit 1
+l_run
+check "B-Q4a malformed lineage data refuses readiness (exit 1)" "$rc" "1"
+contains "B-Q4a ...refusal names unreadable lineage" "$out" "cannot read signed author lineage"
+l_reset
 git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
-HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null
+HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 l_run
 check "B-Q4a signed openai lineage without worker log triggers Codex lane gate (exit 1)" "$rc" "1"
 contains "B-Q4a ...identifies Codex-built via lineage=openai" "$out" "[FAIL] 22. lane gate: Codex-built (lineage=openai)"
@@ -821,7 +826,7 @@ EOF
 chmod +x "$tmp/c22-t3bin/t3"
 l_reset
 git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
-HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null
+HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 mkdir -p "$L_DIR"
 {
     # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -833,6 +838,17 @@ HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handov
 HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" HIMMEL_BANK_STATUS_FILE="$c22_bank" l_run
 check "B-Q4d independently routed cross-family Gemini lane verdict passes check 22 when Claude bank closed" "$rc" "0"
 contains "B-Q4d ...PASS line names gemini-4-carbon" "$out" "[PASS] 22. lane gate: Codex-built (lineage=openai); lane verdict GO for $SHA, model gemini-4-carbon"
+c22_crid="$(HIMMEL_ROUTE_LEDGER="$c22_rled" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind judge --phase re-judge --delta-class trust --head "$SHA" --no-lanes --record | jq -er .route_id)" || exit 1
+[ "$c22_crid" != "$c22_rid" ] || exit 1
+printf '{"thread":{"threadId":"lane-claude-22","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"effort","value":"high"}]}}\n' > "$c22_t3dir/lane-claude-22.json" || exit 1
+HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handover/launch-record.sh" lane-c22 bare claude-t3 judge "t3:lane-claude-22" claude-opus-5-5 "$c22_crid" high --provider claudeAgent --head "$SHA" --branch "$L_BR" --pr "$PR" || exit 1
+# shellcheck disable=SC2016
+printf '# VERDICT lane-pr%s - lane\n\nwriter-session: t3:lane-claude-22\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\nprovider: claudeAgent\nroute_id: %s\nlane-rubric: R1-R4\n\nR1-R4 read\n' "$PR" "$SHA" "$PR" "$c22_crid" > "$L_DIR/lane.md" || exit 1
+c22_cmac=$(HOME="$DISP_HOME" bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" "$L_SCOPE" "lane-pr$PR" lane < "$L_DIR/lane.md") || exit 1
+printf 'mac: %s\n' "$c22_cmac" >> "$L_DIR/lane.md" || exit 1
+HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" l_run
+check "B-Q4d independently routed T3 Claude lane verdict passes check 22" "$rc" "0"
+contains "B-Q4d ...PASS line names claude-opus-5-5" "$out" "[PASS] 22. lane gate: Codex-built (lineage=openai); lane verdict GO for $SHA, model claude-opus-5-5"
 c22_nat_sid="33333333-3333-4333-8333-333333333333"
 mkdir -p "$DISP_HOME/.claude/projects/c22-nat" || exit 1
 printf '{"type":"assistant","message":{"model":"gpt-5.4"}}\n' > "$DISP_HOME/.claude/projects/c22-nat/$c22_nat_sid.jsonl" || exit 1

@@ -523,18 +523,24 @@ cf_hd="$tmp/cf-handover"; cf_home="$tmp/cf-home"; cf_sup_go="$cf_hd/tester/tp-an
 mkdir -p "$cf_hd" "$cf_home" "$cf_sup_go" || exit 1
 HOME="$cf_home" bash -c '. "$1"; go_key_ensure' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" || exit 1
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-printf '# VERDICT q1 - judge\n\nwriter-session: t3:cf-go-1\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nbranch: feat/himmel-100-thing\nmodel: gemini-4-carbon\neffort: high\nprovider: antigravity\n\nverified green\n' "$SHA" "$PR" > "$cf_sup_go/judge.md" || exit 1
+printf '# VERDICT q1 - judge\n\nwriter-session: t3:cf-go-1\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nbranch: feat/himmel-100-thing\nmodel: gemini-4-carbon\neffort: high\nprovider: antigravity\nroute_id: 0123456789ab\n\nverified green\n' "$SHA" "$PR" > "$cf_sup_go/judge.md" || exit 1
 cf_plain_mac="$(HOME="$cf_home" bash -c '. "$1"; go_verdict_mac "tester/tp-anchor" "q1" "judge"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" < "$cf_sup_go/judge.md")" || exit 1
 printf 'mac: %s\n' "$cf_plain_mac" >> "$cf_sup_go/judge.md" || exit 1
-printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":%s,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge","judge_provider":"antigravity","judge_model":"gemini-4-carbon","judge_family":"google"}\n' "$PR" "$SHA" > "$LEDGER" || exit 1
+cf_ledger_admit() {
+    local digest
+    digest="$(HOME="$cf_home" bash -c '. "$1"; go_record_sha256' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" < "$cf_sup_go/judge.md")" || return 1
+    jq -cn --argjson pr "$1" --arg repo "$2" --arg source "$3" --arg head "$SHA" --arg digest "$digest" \
+        '{kind:"judge-go",cross_family:true,ts:"2026-01-01T00:00:00Z",repo:$repo,pr:$pr,branch:"feat/himmel-100-thing",head:$head,status:"ok",source:$source,source_sha256:$digest,judge_provider:"antigravity",judge_model:"gemini-4-carbon",judge_family:"google"}' > "$LEDGER"
+}
+cf_ledger_admit "$PR" acme/repo judge:q1/judge || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go exact match: exit 0" "$rc" "0"
 contains "cross-family-judge-go exact match: check 4 passes" "$out" "[PASS] 4."
-printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":%s,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:missing/judge","judge_provider":"antigravity","judge_model":"gemini-4-carbon","judge_family":"google"}\n' "$PR" "$SHA" > "$LEDGER" || exit 1
+cf_ledger_admit "$PR" acme/repo judge:missing/judge || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go missing source verdict fails closed: exit 1" "$rc" "1"
 contains "cross-family-judge-go missing source verdict: check 4 fails" "$out" "[FAIL] 4."
-printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":%s,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge","judge_provider":"antigravity","judge_model":"gemini-4-carbon","judge_family":"google"}\n' "$PR" "$SHA" > "$LEDGER" || exit 1
+cf_ledger_admit "$PR" acme/repo judge:q1/judge || exit 1
 cp "$cf_sup_go/judge.md" "$tmp/cf-q1-valid.md" || exit 1
 sed 's/^mac: .*/mac: 0000000000000000000000000000000000000000000000000000000000000000/' "$tmp/cf-q1-valid.md" > "$cf_sup_go/judge.md" || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
@@ -561,9 +567,10 @@ cf_nogo_mac="$(HOME="$cf_home" bash -c '. "$1"; go_verdict_mac "tester/tp-anchor
 printf 'mac: %s\n' "$cf_nogo_mac" >> "$cf_sup_nogo/judge.md" || exit 1
 cf_nogo_sha="$(HOME="$cf_home" bash -c '. "$1"; go_record_sha256' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" < "$cf_sup_nogo/judge.md")" || exit 1
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-printf '# VERDICT q1 - judge\n\nwriter-session: t3:cf-go-1\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nbranch: feat/himmel-100-thing\nmodel: gemini-4-carbon\neffort: high\nprovider: antigravity\nsupersedes: q-ci-nogo/judge:%s\n\nverified green\n' "$SHA" "$PR" "$cf_nogo_sha" > "$cf_sup_go/judge.md" || exit 1
+printf '# VERDICT q1 - judge\n\nwriter-session: t3:cf-go-1\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nbranch: feat/himmel-100-thing\nmodel: gemini-4-carbon\neffort: high\nprovider: antigravity\nroute_id: 0123456789ab\nsupersedes: q-ci-nogo/judge:%s\n\nverified green\n' "$SHA" "$PR" "$cf_nogo_sha" > "$cf_sup_go/judge.md" || exit 1
 cf_go_mac="$(HOME="$cf_home" bash -c '. "$1"; go_verdict_mac "tester/tp-anchor" "q1" "judge"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" < "$cf_sup_go/judge.md")" || exit 1
 printf 'mac: %s\n' "$cf_go_mac" >> "$cf_sup_go/judge.md" || exit 1
+cf_ledger_admit "$PR" acme/repo judge:q1/judge || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go validly superseding CI-only NO-GO passes check 4: exit 0" "$rc" "0"
 contains "cross-family-judge-go validly superseding CI-only NO-GO: check 4 passes" "$out" "[PASS] 4."
@@ -576,11 +583,11 @@ check "cross-family-judge-go with unrelated defect NO-GO still vetoes check 4: e
 contains "cross-family-judge-go with unrelated defect NO-GO: check 4 fails" "$out" "[FAIL] 4."
 rm -rf "$cf_sup_nogo" "$cf_sup_def" || exit 1
 cp "$tmp/cf-q1-valid.md" "$cf_sup_go/judge.md" || exit 1
-printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":999999,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$SHA" > "$LEDGER" || exit 1
+cf_ledger_admit 999999 acme/repo judge:q1/judge || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go wrong pr: exit 1" "$rc" "1"
 contains "cross-family-judge-go wrong pr: check 4 fails" "$out" "[FAIL] 4."
-printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"other/repo","pr":%s,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$PR" "$SHA" > "$LEDGER" || exit 1
+cf_ledger_admit "$PR" other/repo judge:q1/judge || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go wrong repo: exit 1" "$rc" "1"
 contains "cross-family-judge-go wrong repo: check 4 fails" "$out" "[FAIL] 4."

@@ -30,13 +30,18 @@ function lines(path) {
 function parseCli(argv) {
   const [route, head, writer, ...rest] = argv;
   const opts = {};
+  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--require-cross-family']);
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i];
     const value = rest[i + 1];
-    if (!flag?.startsWith('--') || value === undefined) {
+    if (!allowed.has(flag) || !value || Object.hasOwn(opts, flag.slice(2))) {
       throw new RouteRefusal('malformed verifier option');
     }
     opts[flag.slice(2)] = value;
+  }
+  if (opts.pr && !/^[1-9][0-9]*$/.test(opts.pr)) throw new RouteRefusal('invalid verifier PR number');
+  if (opts['require-cross-family'] && opts['require-cross-family'] !== 'true') {
+    throw new RouteRefusal('invalid cross-family verifier option');
   }
   return { route, head, writer, opts };
 }
@@ -73,7 +78,7 @@ function nativeJudgeSessions(route) {
   return sessions;
 }
 
-function t3JudgeLaunches(route, head, branchOpt) {
+function t3JudgeLaunches(route, head, branchOpt, prOpt) {
   const launches = new Map();
   for (const log of readdirSync(launchLogs).filter(name => name.endsWith('.log'))) {
     for (const line of lines(join(launchLogs, log))) {
@@ -87,6 +92,7 @@ function t3JudgeLaunches(route, head, branchOpt) {
       const provider = fieldValue(fields, 'provider=');
       const launchHead = fieldValue(fields, 'head=');
       const launchBranch = fieldValue(fields, 'branch=');
+      const launchPr = fieldValue(fields, 'pr=');
       const m = sid && !sid.includes('..') ? sid.match(t3SessionId) : null;
       if (!m || !lane || !T3_LANES.has(lane) || role !== 'judge' ||
           !model || model === 'default' || !effort || !provider || !launchHead || !launchBranch) {
@@ -98,9 +104,12 @@ function t3JudgeLaunches(route, head, branchOpt) {
       if (branchOpt && launchBranch !== branchOpt) {
         throw new RouteRefusal(`launch binding branch ${launchBranch} does not match verdict branch ${branchOpt}`);
       }
+      if (launchPr !== null && (!/^[1-9][0-9]*$/.test(launchPr) || (prOpt && launchPr !== prOpt))) {
+        throw new RouteRefusal('launch binding PR does not match verdict PR');
+      }
       const existing = launches.get(sid);
       if (existing && (existing.model !== model || existing.effort !== effort ||
-          existing.provider !== provider || existing.branch !== launchBranch)) {
+          existing.provider !== provider || existing.branch !== launchBranch || existing.pr !== launchPr)) {
         throw new RouteRefusal(`conflicting T3 launch bindings for ${sid}`);
       }
       launches.set(sid, {
@@ -112,6 +121,7 @@ function t3JudgeLaunches(route, head, branchOpt) {
         provider,
         head: launchHead,
         branch: launchBranch,
+        pr: launchPr,
       });
     }
   }
@@ -316,7 +326,7 @@ function verifyNative(table, registry, rank, required, asks, route, writer, opts
 }
 
 function verifyT3(table, registry, rank, required, deep, asks, route, head, writer, threadId, opts) {
-  const launches = t3JudgeLaunches(route, head, opts.branch);
+  const launches = t3JudgeLaunches(route, head, opts.branch, opts.pr);
   if (launches.size === 0) {
     throw new RouteRefusal('the route has no authoritative T3 launch binding for this judge thread');
   }
@@ -366,8 +376,11 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
   if (!judgeFamily) {
     throw new RouteRefusal(`T3 judge model ${thread.model} has no recognized model family`);
   }
-  if (authorInfo.families.has(judgeFamily) && otherFamilyMayBeOpen(judgeFamily)) {
-    throw new RouteRefusal(`judge family ${judgeFamily} matches author family while another family is open`);
+  if (authorInfo.families.has(judgeFamily)) {
+    if (opts['require-cross-family'] === 'true') throw new RouteRefusal('strict cross-family verification requires a different judge family');
+    if (otherFamilyMayBeOpen(judgeFamily)) {
+      throw new RouteRefusal(`judge family ${judgeFamily} matches author family while another family is open`);
+    }
   }
   const effClass = effectiveJudgeClass(thread.providerInstanceId, thread.model, effectiveEffort, registry);
   const effective = rank(effClass);
@@ -402,6 +415,7 @@ function verify(argv) {
   if (deep < 0 || ranks.includes(-1) || ranks[0] < deep) throw new RouteRefusal('the required route class is unreadable');
   const required = Math.max(...ranks);
   if (isNative) {
+    if (opts['require-cross-family'] === 'true') throw new RouteRefusal('strict cross-family verification requires a T3 judge session');
     verifyNative(table, registry, rank, required, asks, route, writer, opts);
   } else {
     verifyT3(table, registry, rank, required, deep, asks, route, head, writer, t3Match[1], opts);

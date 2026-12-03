@@ -128,6 +128,14 @@ bash "$LAUNCH_RECORD" j1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-car
 write_t3_verdict j1 GO "$SHA_CODEX" 101 feat/codex-work "judge-gem-1" antigravity gemini-4-carbon high "$R1"
 out="$(check_trust j1 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "1. Codex author + Gemini Carbon T3 judge GO passes" "$rc" 0
+out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --pr 101 --require-cross-family true 2>&1)"; rc=$?
+check "1b. exact PR-bound cross-family verification passes" "$rc" 0
+out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --unsupported-option value 2>&1)"; rc=$?
+check "1c. unknown verifier option is refused" "$rc" 2
+out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --branch feat/codex-work 2>&1)"; rc=$?
+check "1d. duplicate verifier option is refused" "$rc" 2
+out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --pr 404 2>&1)"; rc=$?
+check "1e. verifier checks the optional recorded PR number" "$rc" 2
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j1.log"
 
 R2="$(mk_route "$SHA_GEMINI")"
@@ -171,6 +179,8 @@ check "7a. bare HIMMEL_OPEN_FAMILIES without bank file or fixture flag stays ref
 printf '{"open_families":["openai"]}\n' > "$TMP/bank-openai-only.json"
 out="$(HIMMEL_BANK_STATUS_FILE="$TMP/bank-openai-only.json" check_trust j6 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "7b. same-family distinct thread passes when authoritative bank status proves only openai open" "$rc" 0
+out="$(cd "$FX" && HIMMEL_BANK_STATUS_FILE="$TMP/bank-openai-only.json" node "$REPO/scripts/lib/verify-judge-route.mjs" "$R6" "$SHA_CODEX" t3:judge-codex-same --branch feat/codex-work --pr 101 --require-cross-family true 2>&1)"; rc=$?
+check "7c. an explicitly cross-family route requires a different family" "$rc" 2
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j6.log"
 
 R8="$(mk_route "$SHA_NOPROV")"

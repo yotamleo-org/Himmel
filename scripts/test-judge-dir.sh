@@ -75,6 +75,8 @@ check "8. --t3 writes a non-empty .holder file" "$([ -s "$d1/.holder" ] && echo 
 check "8. --t3 is collision-resistant between a:b and a-b" "$([ "$rc2" = 0 ] && [ "$d1" != "$d2" ] && echo yes || echo no)" "yes"
 jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "bad..id" >/dev/null 2>&1; rc_bad=$?
 check "8. --t3 refuses '..' in thread id" "$rc_bad" "2"
+jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 ":bad-id" >/dev/null 2>&1; rc_bad=$?
+check "8. --t3 requires an alphanumeric first thread-id character" "$rc_bad" "2"
 check "8. --t3 dir itself is mode 0700" "$(stat -c %a "$d1" 2>/dev/null || stat -f %Lp "$d1")" "700"
 d3="$(umask 022; jd HIMMEL_TMP_ROOT="$T/t3perm" bash "$JDS" --t3 "mcp:launch:permcheck" 2>/dev/null)" || { echo "FAIL setup permcheck"; exit 1; }
 if [ ! -d "$d3" ] || ! chmod 755 "$d3"; then echo "FAIL chmod permcheck"; exit 1; fi
