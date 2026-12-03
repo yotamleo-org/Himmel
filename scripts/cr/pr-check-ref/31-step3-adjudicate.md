@@ -1,5 +1,14 @@
 # /pr-check reference: step 3.2: adjudicate panel candidates
 
+After persisting adjudication, when a real agreed finding matches an existing
+known-findings class and its previous agreed or fixed case, read
+`marketplace/plugins/pstack/skills/correct/SKILL.md` in the Himmel checkout.
+Apply the correction ladder to that class only. Fix within the ticket's
+authorized scope; otherwise nominate it for the existing restructure ticket
+or standards cadence. Never route disproved, conflicting or unaddressed
+findings to structural correction. A class is retired only in the approved
+implementation PR after historical RED and correct-control GREEN proof.
+
    **Step 3.2 — Adjudicate the panel candidates (decimal substep, runs after the panel).** ONE phase since the CodeRabbit CLI pass was retired. Adjudicate the panel (3.0) candidates NOW and persist the verdicts, so step 4's exclusion rule and `orphan-check.sh` read an adjudicated set rather than raw candidates. There is no longer a CodeRabbit phase here: **CodeRabbit is the GitHub App only** (operator ruling 2026-09-07), and the App reviews the PR AFTER `gh pr create` — nothing local to run or conserve. See step 7 for the App's post-PR contract. (The label **phase A** is kept below and in step 4 for the verdict-persisting write — it is the name those steps already cross-reference. There is no phase B to look for.)
 
    **Why adjudication happens HERE and not later (a round-3 fix, kept after the CodeRabbit CLI pass was retired).** Rounds 1–2 let the raw *candidate* count drive decisions that were made BEFORE adjudication, so a round whose candidates were all later DISPROVED still behaved as if the diff were dirty. The fix was to adjudicate first and let only candidates that SURVIVE adjudication count. Retiring the CodeRabbit CLI pass removed what was the original consumer of that count, but the ordering stays: step 4's cross-check, `clear-review-marker.sh` gate 4 and `orphan-check.sh` all read the persisted verdicts, and each of them is wrong if it reads candidates nobody adjudicated.

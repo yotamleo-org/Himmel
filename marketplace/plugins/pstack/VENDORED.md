@@ -25,7 +25,7 @@ Paths below are relative to this directory; upstream paths are relative to
 
 | path | upstream path | deviation beyond the header |
 |---|---|---|
-| `skills/correct/SKILL.md` | `pstack/skills/correct/SKILL.md` | none |
+| `skills/correct/SKILL.md` | `pstack/skills/correct/SKILL.md` | description narrowed to explicit or adjudicated use; existing known-findings class and prior real evidence for review routing; ticket/worktree scope; proof on historical ordinary mistake and valid control (benign defensive invariant for security); exceptions use approved ceilings ledger; retire catalog entry only after structural CI/local proof, no direct agent instruction table edits |
 | `skills/blast-radius/SKILL.md` | `pstack/skills/blast-radius/SKILL.md` | references to unshipped how, why, arena and unslop replaced by standalone sentences; the arena alternative names himmel-ops:fanout (HIMMEL-5815) |
 | `skills/create-verification-skill/SKILL.md` | `pstack/skills/create-verification-skill/SKILL.md` | `.cursor/skills/` paths are `.claude/skills/` |
 | `skills/create-verification-skill/references/**` | `pstack/skills/create-verification-skill/references/**` | `feature-map-example/search.md` Proof bullet reruns the title-match query before capturing (HIMMEL-5815); every other reference file verbatim |
@@ -69,7 +69,8 @@ seven were compared before re-copying: only `principle-explain-the-number` has
 new upstream content; its change is not mislabeled as a local deviation.
 
 The manifest, README, plugin manifest, drift/prerequisite test and this document
-are himmel-owned. The plugin version is 0.1.9: the re-pin to 0b46ec39 (0.15.46) raised it to 0.1.8 and the full-scan re-sync step to 0.1.9, as the plugin-version gate requires for any plugin change. The plugin remains a local subset, with no upstream hooks,
+are himmel-owned. The plugin version is 0.1.11; the version increases with each
+plugin change. The plugin remains a local subset, with no upstream hooks,
 agents, autonomous skills, runtime npm packages or whole-plugin install. The
 upstream harness map is informational: himmel's chief, lane, model and tool
 contracts always win.

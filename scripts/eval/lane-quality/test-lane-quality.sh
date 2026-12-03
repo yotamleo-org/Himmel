@@ -43,7 +43,7 @@ git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm base
 BASE="$(git -C "$TMP/repo" rev-parse HEAD)"
 
 echo "1. acceptance tests discriminate (fixture RED, reference GREEN)"
-for task in shell-red-green doc-plus-code hook-refusal finding-verify cr-fix class-sweep guard-cmd dispatch-chores; do
+for task in shell-red-green doc-plus-code hook-refusal finding-verify cr-fix class-sweep guard-cmd dispatch-chores pstack-correct-12190; do
   wt="$TMP/acc-$task"
   git -C "$TMP/repo" worktree add -q --detach "$wt" "$BASE"
   fix="$(bash "$RUN" materialize "$task" "$wt")"

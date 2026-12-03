@@ -8,7 +8,7 @@ planted lock bug at about the cost of our hand-written state search.
 
 | Skill | Use |
 |---|---|
-| `/correct` | find the mistakes agents repeat in a repo and make each impossible |
+| `/correct` | prevent repeated adjudicated mistakes; feeds the known-findings promotion loop |
 | `/blast-radius` | find what a change could break outside the diff, proven by running code |
 | `/create-verification-skill` | generate a project-local skill that drives the app like a user |
 | `/maintain-verification-skill` | periodic pass keeping that skill and its feature map honest |

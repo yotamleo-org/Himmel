@@ -105,7 +105,8 @@ for (const id of Object.keys(proposed)) {
   if (!inWin) continue;                       // not recurring in the window
   const p = proposed[id], t = targetOf(c, p);
   lines.push(`- [${id}] target: ${t} · move: ${p.retire ? "retire" : p.from + " -> " + p.to} · window_recurrences=${inWin}` +
-    (p.rec ? ` · recurrences=${p.rec} · branches=${p.br}` : "") + (p.host ? ` · host=${p.host}` : "") + ` · approval: ${approvalOf(t)}`);
+    (p.rec ? ` · recurrences=${p.rec} · branches=${p.br}` : "") + (p.host ? ` · host=${p.host}` : "") + ` · approval: ${approvalOf(t)}` +
+    (t === "lint or check" && c.kind !== "rebuttal" ? " · skill: correct" : ""));
   p.listed = true;
 }
 

@@ -12,7 +12,7 @@ measured POC. Verdicts live in [`registry.md`](registry.md) once the POC has run
 | Skill | Target flow | Value hypothesis | Overlap | POC? |
 |---|---|---|---|---|
 | `blast-radius` | `/pr-check` step 3.5 (reviewer stage); default for guard and gate diffs, opt-in elsewhere | Surfaces breakage outside the diff by running real code; the CR panel reads the diff, so cross-file breakage is its blind spot | CR panel and `pr-review-toolkit` `code-reviewer` (diff-scoped); `impacted-suites.sh` finds suites by text reference, not by behaviour | **Yes** |
-| `correct` | Review-fix round; repeated-mistake classes become gates | Turns a class of repeated review findings into a lint or test instead of prose | CR learnings refresh (`cr-learnings-refresh`), the "second drift escalates to a hook" rule in `CLAUDE.md` | No: process skill, no single flow to wire |
+| `correct` | Confirmed recurring class at adjudication or CodeRabbit refresh; structural proposals in standards cadence | Architecture, types, lint or test prove the class preventable before catalog retirement | Extend the existing known-findings correction ladder, not a parallel catalog or unconditional review | Selective route; effect eval owed |
 | `create-verification-skill` | RED-first worker contract; `docs/internals/testing.md` | A project-local skill that drives the harness like a user gives workers a scripted way to prove behaviour | `scripts/ci/run-shell-tests.sh`, `quiet-run` | No: needs a target app; himmel has no single target app |
 | `maintain-verification-skill` | Periodic upkeep of the above | Keeps the feature map honest | Only meaningful once `create-verification-skill` has a target | No: depends on the row above |
 | `benchmark-checklist` | Eval scorecards, cost reports, worker-digest | Stops an unvetted number reaching a report | Rubric measurement protocol (`rubric.md` §4), `docs/tool-adoption/telemetry.md` | No: candidate for a later wiring into the A/B scorecard |
@@ -21,6 +21,22 @@ measured POC. Verdicts live in [`registry.md`](registry.md) once the POC has run
 | `statechart` | Explicit TLA+ checks of concurrent protocols (a VM for an unvalidated runtime or destructive replay) | Shortest counterexamples in readable statecharts; ADAPT after the operator accepted readability | Evidence for the judge, never a substitute for tests, replay or GO | Completed: 8 VM runs; the late-release queue-lock bug's path 2/2 RED, 0/2 GREEN, no false bugs; median USD 0.98× Python, wall 0.59×; one target only |
 | `create-formal-verification-skill` | Generate a code-grounded, bounded check for a high-cost property | ADOPT narrow after E12 found a real queue-lock defect | Generates the verification procedure; statechart explains its TLC results | E12: 1 defect, 9,368 states; broader target value remains unmeasured |
 | `maintain-formal-verification-skill` | Keep generated checks aligned with changing code | Distinguish verification drift from real bugs | Useful only after a verification skill exists | KEEP OPT-IN; independent effect unmeasured |
+
+## Historical evaluation and adoption evidence
+
+The operator waived the full SkillSpector Stage 2 scan for this pinned
+markdown-only skill; the isolated wrapper refused both provider routes
+because neither key was exported. This is an explicit waiver, not a scan
+pass, and does not change the re-vendor scan rule for other skills.
+The deterministic lane-quality acceptance controls pass; the live A/B
+runner stopped before inference because the subscription bank was stale.
+
+The historical correction case is
+`scripts/eval/lane-quality/tasks/pstack-correct-12190`: the shared classifier
+missed Python and Node test names. The regression check must fail on
+the original expression and pass on the corrected one, with source-file
+and own-suite controls. The general coverage checklist is intentionally
+not retired on the strength of a naming fix alone.
 
 ## Formal verification boundary
 
