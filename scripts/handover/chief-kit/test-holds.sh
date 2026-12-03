@@ -2038,6 +2038,12 @@ run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow -
 same "P4: narrow --pr-park whose PR lookup fails exits 0 and frees nothing" \
     "$RC/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/row"
 same "P4: failed lookup has no positive park acknowledgement" "$OUT" ""
+run hp narrow --pr-park --key PROJ-9901 --label N1 --doc "$DP4A" --repo "$RP4W" --pr 441 --expected-base 0000000000000000000000000000000000000000
+same "P4: mismatched expected base keeps broad hold and cannot acknowledge park" \
+    "$RC/$OUT/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0//row"
+run hp narrow --pr-park --key PROJ-9901 --label N1 --doc "$DP4A" --repo "$RP4W" --pr 441 --expected-head 0000000000000000000000000000000000000000
+same "P4: mismatched expected head keeps broad hold and cannot acknowledge park" \
+    "$RC/$OUT/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0//row"
 run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow --pr-park --key PROJ-9901 --label N1 --doc "$3" --repo "$4"' _ "$RP4" "$W/bin/gh-p4" "$SUT" "$DP4A" "$RP4W"
 same "P4: narrow --pr-park from primary with --repo <worktree> and default --base main exits 0" "$RC" 0
 same "P4: successful narrowing acknowledges the exact PR" "$OUT" "PR-PARK-NARROWED 441"

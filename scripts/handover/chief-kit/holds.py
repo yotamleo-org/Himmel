@@ -2054,9 +2054,13 @@ def narrow_context(a):
     except RepoFault as e:
         raise Unavailable(str(e))
     cwd = narrow_worktree(a, repo)
-    if git_text(['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + a.base], cwd) is None:
+    base = (git_text(['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + a.base], cwd) or '').strip()
+    if not base:
         raise Unavailable('origin/%s is not fetched' % a.base)
-    files = git_names(['diff', 'origin/%s...HEAD' % a.base, '--name-only', '--no-renames', '-z'], cwd)
+    head = (git_text(['rev-parse', '--verify', '-q', 'HEAD'], cwd) or '').strip()
+    if not head or (a.expected_base and a.expected_base != base) or (a.expected_head and a.expected_head != head):
+        raise Unavailable('the branch base or head moved before narrowing')
+    files = git_names(['diff', '%s...%s' % (base, head), '--name-only', '--no-renames', '-z'], cwd)
     if files is None:
         raise Unavailable('the diff against origin/%s failed' % a.base)
     if not files:
@@ -2173,7 +2177,7 @@ def free_unchanged(repo, key, keep, pr='', doc=''):
     try:
         names = sorted(os.listdir(d))
     except FileNotFoundError:
-        return True
+        return False
     except OSError as e:
         fault('register directory: %s' % (e.strerror or e), '', key)
         return False
@@ -2368,6 +2372,8 @@ def build_parser():
     for o in ('--key', '--repo', '--doc'):
         sp.add_argument(o, required=True, type=abs_doc if o == '--doc' else str)
     sp.add_argument('--base', default='main')
+    sp.add_argument('--expected-base', default='', help='refuse narrowing if the resolved base differs from this commit')
+    sp.add_argument('--expected-head', default='', help='refuse narrowing if the resolved head differs from this commit')
     sp.add_argument('--worktree', default='')
     sp.add_argument('--label', default='')
     sp.add_argument('--pr', default='', help='the PR number (--apply)')

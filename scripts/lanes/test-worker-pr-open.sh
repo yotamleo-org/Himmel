@@ -1082,7 +1082,21 @@ for scenario in fault series mismatch wrong-pr lookup bypass rival closed missin
     ([ "${#park_args[@]}" -eq 0 ] || export "${park_args[@]}"; WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"); rc_park=$?
     assert_eq "$scenario: PR update still succeeds" "0" "$rc_park"
     not_contains "$scenario: no parked marker on unsuccessful or unproven narrow" "$(cat "$D1")" "PR-OPEN-PARKED"
+    if [ "$scenario" = mismatch ]; then
+        assert_eq "failed park: normal PR hold registration still runs" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
+    fi
 done
+
+hreset
+D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+base_before_park=$(git -C "$H_REPO" rev-parse origin/main)
+git -C "$H_BARE" update-ref refs/heads/main "$phead"
+WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+git -C "$H_BARE" update-ref refs/heads/main "$base_before_park"
+assert_eq "stale base: PR update still succeeds" "0" "$rc_park"
+not_contains "stale base: no parked marker" "$(cat "$D1")" "PR-OPEN-PARKED"
+assert_eq "stale base: broad hold is retained" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
 
 echo "TEST: PR claim — no row of this run reached the real register"
 real_hits=$(grep -rl -- "$TMP_ROOT" "$REAL_HOME/.himmel/state/holds" 2>/dev/null || true)
