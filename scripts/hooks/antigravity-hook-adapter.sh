@@ -798,7 +798,9 @@ run_mcp_gate() {
     if [ "$srv" = "t3-code" ]; then
         chain+=(guard-t3-thread-tools.sh)
         case "$tool" in
-            t3_thread_launch|create_threads|delegate_task) chain+=(guard-t3-route.sh) ;;
+            t3_thread_launch|create_threads|delegate_task)
+                chain+=(guard-t3-route.sh)
+                ;;
         esac
         [ "$tool" != "unwatch_pull_request" ] || chain+=(block-t3code-unwatch-open-pr.sh)
     fi
