@@ -53,6 +53,12 @@ body_pos=$(grep -n "^# Fixture Rules" "$TGT" | head -1 | cut -d: -f1)
 if [ -n "$prec_pos" ] && [ -n "$body_pos" ] && [ "$prec_pos" -lt "$body_pos" ]; then
   ok "scope rules appear before CLAUDE.md body"
 else bad "scope rules appear before CLAUDE.md body (scope=$prec_pos body=$body_pos)"; fi
+if grep -q "Your chief is the chief or sub-chief your brief names" "$TGT"; then
+  ok "scope names the brief's chief or sub-chief as the chief"
+else bad "scope names the brief's chief or sub-chief as the chief"; fi
+if grep -q "blast radius outside the worktree" "$TGT"; then
+  bad "scope does not stop agents on every write outside the worktree"
+else ok "scope does not stop agents on every write outside the worktree"; fi
 if has_cr "$TGT"; then bad "output is LF-only (found CR)"; else ok "output is LF-only"; fi
 if grep -q "your web-fetch tool" "$TGT" && ! grep -q "WebFetch" "$TGT"; then
   ok "debrand substitution applied"
@@ -272,7 +278,7 @@ astra_has "read-what-the-task-needs scoping reaches AGENTS.md" \
 astra_has "standing test-suite permission reaches AGENTS.md" \
   "bash scripts/quiet-run.sh suite -- bash <suite>"
 astra_has "the approval carve-out survives beside that permission" \
-  "blast radius outside the worktree"
+  "Stop only on a hook or gate denial, and send up what is the operator's alone"
 astra_has "testing calibration reaches AGENTS.md" \
   "Do not repeat checks whose inputs are unchanged"
 

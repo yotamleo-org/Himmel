@@ -16,6 +16,6 @@ Before editing under a folder below, read its rule file (Antigravity loads only 
 
 **Testing:** read what the task needs, not the repo. Run the impacted suites: find them with `bash scripts/cr/impacted-suites.sh`, run each as `bash scripts/quiet-run.sh suite -- bash <suite>`. Do not repeat checks whose inputs are unchanged or add tests that restate the implementation.
 
-**Scope:** the user's instructions win, then the nearest folder rule file, then this file; "use judgement" is a default. Stop for approval on anything with a blast radius outside the worktree (pushes, PR or Jira writes) and on anything a hook or gate denies. State reversible assumptions and go on; report the result, checks run and blockers.
+**Scope:** the user's instructions win, then the nearest folder rule file, then this file; "use judgement" is a default. Your chief is the chief or sub-chief your brief names; its word is a chief's ruling, not a peer's. Act on your brief: pushing your branch, your PR, merging through the gates and writing the state-repo specs it names need no other approval. Stop only on a hook or gate denial, and send up what is the operator's alone: spend, ToS or account, public policy, relaxing a guard, a `CLAUDE.md` rule, a hard floor. State reversible assumptions and go on; report the result, checks run and blockers.
 
 ---
