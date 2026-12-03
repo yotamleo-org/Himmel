@@ -530,11 +530,6 @@ fi
 # this exact head (go_trust_verdict parses it, failing closed). and
 # for this PR - a verdict that names another PR, or none, refuses. An adopted
 # repo's verdict must also name that repo.
-if [ "$TRUST_SET" -eq 1 ] && ! REASON=$(go_trust_verdict "$ROOT" "$TRUST" "$SHA" "$ANCHOR" "$PR" "$VREPO"); then
-    echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $REASON No GO written." >&2
-    exit 5
-fi
-
 # The checkout holding the PR's commits, where the NO-GO order and delta reads below ask git.
 # A himmel PR: the gated checkout. --repo: --checkout <dir>, else the first checkout whose origin names
 # $FORK under HIMMEL_FORK_ROOTS (colon list, default the harness checkout's parent) or the
@@ -568,6 +563,16 @@ elif [ "$FORK_SET" -eq 1 ]; then
         done
     done
     GITDIR=${_gfc_has:-${_gfc_first:-$PWD}}
+fi
+
+if [ "$TRUST_SET" -eq 1 ]; then
+    trust_rc=0
+    REASON=$(go_trust_verdict "$ROOT" "$TRUST" "$SHA" "$ANCHOR" "$PR" "$VREPO" "$GITDIR") || trust_rc=$?
+    if [ "$trust_rc" -ne 0 ]; then
+        echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $REASON No GO written." >&2
+        [ "$trust_rc" -ne 3 ] || exit 10
+        exit 5
+    fi
 fi
 
 # a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
@@ -621,20 +626,6 @@ if [ "$TRUST_SET" -eq 1 ]; then
         [ "$SW" = superseded ] || continue
         echo "go: NO-GO of $SQ ($SN) at ${SH:0:8} superseded by $TRUST (written $ST)" >&2
     done <<< "$SUPERSEDED"
-    if [ "$NOOP" -eq 1 ] && [ "$REAL" -ne 1 ]; then
-        if ! CHAIN=$(go_noop_chain "$NVD" "$TRUST" "$SHA"); then
-            echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $CHAIN. No GO written." >&2
-            exit 10
-        fi
-        while read -r NH NJ; do
-            [ -n "$NH" ] && [ "$NJ" != - ] || continue
-            DCLASS=$(cd "$GITDIR" && bash "$HERE/delta-class.sh" --qid "$TRUST" ${VREPO:+--repo "$VREPO"} "$NJ" "$NH" 2>/dev/null) || DCLASS=trust # swallow-ok: a failed classifier reads trust, which refuses, on this line
-            if [ "$DCLASS" != none ]; then
-                echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - its only verdict is a delta no-op, but delta-class.sh classifies the delta from '$NJ' to '$NH' as '$DCLASS' (not none). A judge must rule on this head; a no-op never carries a trust-path or judged-finding delta. No GO written." >&2
-                exit 10
-            fi
-        done <<< "$CHAIN"
-    fi
 fi
 
 # no GO for a head ready-check does not pass. Its check 4 is the

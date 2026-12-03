@@ -229,7 +229,7 @@ go_verdict_scope() (
     printf '%s/%s' "$slug" "$bucket"
 )
 
-# go_trust_verdict <go-root> <qid> <head-sha> <anchor> <pr> [<owner/name>]. Before
+# go_trust_verdict <go-root> <qid> <head-sha> <anchor> <pr> [<owner/name> [<checkout>]]. Before
 # go.sh signs a trust-reviewed GO, the judge it names must have ruled GO on that
 # exact head. The verdict line is the first non-blank line under the `## Verdict`
 # heading (docs/handover/verdict-template.md), and it parses only as exactly
@@ -243,7 +243,7 @@ go_verdict_scope() (
 # NUL-bearing record refuses, never skips), none is NO-GO for <head-sha>, and at least one is GO for
 # <head-sha>. A verdict for another head is ignored (an earlier round). Fail
 # closed: a GO naming no head, trailing text, or no verdict line refuses. rc 2 =
-# refused, the reason on stdout. Read-only.
+# refused; rc 3 = a scoped carry refused with an explicit checkout. Reason on stdout. Read-only.
 # A GO for <head-sha> also names its PR. write-verdict.sh writes
 # `pr: <n>` as the second line after the verdict line (the line review-round.sh
 # does not read), and the GO counts only when <n> equals <pr>: two PRs on one
@@ -263,7 +263,7 @@ go_trust_verdict() {
         allow_audit=1
         shift
     fi
-    local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" f line word head go=0 scope vpr vrepo name snap
+    local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" checkout="${7:-}" f line word head go=0 carry=0 scope vpr vrepo name snap header
     local route_result
     case "$qid" in
         [A-Za-z0-9]*) ;;
@@ -345,6 +345,15 @@ go_trust_verdict() {
             printf 'the verdict in %s is for repo '"'"'%s'"'"', not '"'"'%s'"'"' (empty: the harness repo itself) - the judge writes it with write-verdict.sh --repo <owner/name> for an adopted repo, without it otherwise.\n' "$f" "$vrepo" "$nwo"
             return 2
         fi
+        header=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || return 2
+        if grep -qx 'delta: no-op' <<< "$header"; then
+            case "$qid" in
+                lane-pr*) printf 'the record is a no-op carry\n'; return 2 ;;
+                go-pr-*) printf 'a derivative verdict is not an audit ruling.\n'; return 2 ;;
+            esac
+            carry=1
+            continue
+        fi
         if ! route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha" "$qid"); then
             printf '%s\n' "$route_result"
             return 2
@@ -352,6 +361,14 @@ go_trust_verdict() {
         go=1
     done
     [ "$go" -ne 1 ] || return 0
+    if [ "$carry" -eq 1 ]; then
+        if [ -z "$checkout" ]; then
+            printf 'a derivative carry requires an authoritative checkout.\n'
+            return 2
+        fi
+        go_noop_carry "$root/$scope/verdicts" "$qid" "$pr" "$checkout" "$sha" "$root" "$anchor" "$nwo" || return 3
+        return 0
+    fi
     printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
     return 2
 }
@@ -524,11 +541,21 @@ go_verdict_route_id() {
     esac
 }
 
+go_legacy_native_claude_declared() {
+    case "$1" in t3:*) return 1 ;; esac
+    case "$(printf '%s' "$2" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in claude-?*) ;; *) return 1 ;; esac
+    ! grep -q '^provider:' <<< "$3"
+}
+
 go_check_verdict_route() {
-    local route header session vmodel vprovider veffort vbranch vpr is_legacy_claude=0
+    local route header session vmodel vprovider veffort vbranch vpr
     local -a vargs
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
-    if [[ $4 =~ ^lane-pr[1-9][0-9]*$ ]] && grep -qx 'lane-rubric: R1-R4' <<< "$header"; then
+    if grep -qE '^delta: no-op[[:space:]]*$' <<< "$1"; then
+        printf 'a derivative verdict is not independent judge-route evidence.\n'
+        return 2
+    fi
+    if [ "${5:-}" != cross-family ] && [[ $4 =~ ^lane-pr[1-9][0-9]*$ ]] && grep -qx 'lane-rubric: R1-R4' <<< "$header"; then
         return 0
     fi
     if ! route=$(go_verdict_route_id "$1"); then
@@ -550,16 +577,9 @@ go_check_verdict_route() {
                 printf 'judge route refused: a T3 verdict requires signed model, provider and effort fields.\n'
                 return 2
             fi ;;
-        *)
-            if [ -z "$vprovider" ]; then
-                case "$(printf '%s' "$vmodel" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in
-                    ''|claude-*|unknown) is_legacy_claude=1 ;;
-                    *) ;;
-                esac
-            fi ;;
     esac
     if [ "$route" = none ]; then
-        if [ "$is_legacy_claude" -ne 1 ]; then
+        if [ "${5:-}" = cross-family ] || ! go_legacy_native_claude_declared "$session" "$vmodel" "$header"; then
             printf 'judge route refused: a T3 or non-Claude merge-trust verdict requires a valid route_id (got none).\n'
             return 2
         fi
@@ -805,13 +825,48 @@ go_nogo_after() {
 #   <anchor> is the checkout holding the PR's commits (they differ for go.sh
 #   run from an adopted repo's checkout).
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-go_noop_carry() {
-    local chain line why rc root="" rf rl drc real=0 cr=$'\r' cscope sset sup=""
+go_noop_carry() (
+    local chain line why rc root="" rf rl drc real=0 cr=$'\r' cscope sset sup="" judged name hdr carry_repo expected lib origin dc
+    local -a root_files=()
+    lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 2
+    # shellcheck source=scripts/lib/git-clean.sh
+    . "$lib/git-clean.sh" || return 2
+    if [ -z "$4" ] || ! git_clean -C "$4" rev-parse --show-toplevel >/dev/null 2>&1 || ! git_clean -C "$4" cat-file -e "$5^{commit}" 2>/dev/null; then
+        printf 'the derivative carry has no authoritative checkout for this head\n'
+        return 2
+    fi
+    if [ -n "${8:-}" ]; then
+        origin=$(git_clean -C "$4" remote get-url origin 2>/dev/null) || return 2
+        carry_repo=$(printf '%s' "$origin" | sed -E 's#^(https?://[^/]+/|git@[^:]+:)##; s#\.git/?$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        expected=$(printf '%s' "$8" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        if [ "$carry_repo" != "$expected" ]; then
+            printf 'the derivative carry checkout does not match the repo scope\n'
+            return 2
+        fi
+    fi
     chain=$(go_noop_chain "$1" "$2" "$5") || { printf '%s\n' "$chain"; return 2; }
-    cscope=$(go_verdict_scope "$7" "${8:-}") || cscope=""
+    cscope=$(go_verdict_scope "$7" "${8:-}") || return 2
+    [ "$1" = "$6/$cscope/verdicts" ] || { printf 'the derivative carry verdict scope does not match\n'; return 2; }
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         root=${line%% *}
+        judged=${line#* }
+        if [ "$judged" != - ]; then
+            name="delta-noop-$root"
+            if ! go_verdict_snapshot "$1/$2/$name.md" || ! go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$cscope" "$2" "$name"; then
+                printf 'the derivative hop %s has no valid mac\n' "$root"
+                return 2
+            fi
+            hdr=$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin) || return 2
+            rl=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin) || return 2
+            case "$rl" in '**GO** for head `'"$root"'`'|'**GO** for head `'"$root"'`.') ;; *) printf 'the derivative hop has a mismatched head\n'; return 2 ;; esac
+            if [ "$(sed -n '/^pr:/p' <<< "$hdr")" != "pr: $3" ] || [ "$(sed -n '/^repo:/p' <<< "$hdr")" != "${8:+repo: $8}" ] \
+                || [ "$(sed -n '/^delta:/p' <<< "$hdr")" != 'delta: no-op' ] || [ "$(sed -n '/^delta-judged:/p' <<< "$hdr")" != "delta-judged: $judged" ] \
+                || [ "$(sed -n '/^delta-class:/p' <<< "$hdr")" != 'delta-class: none' ]; then
+                printf 'the derivative hop %s has mismatched scope or delta evidence\n' "$root"
+                return 2
+            fi
+        fi
         sset=""
         if [ -n "$cscope" ]; then
             sset=$(go_supersede_of "$1/$2" "$root" "$cscope" "$3") || { printf '%s\n' "$sset"; return 2; }
@@ -830,7 +885,7 @@ go_noop_carry() {
         drc=0; grep -qxE "delta: no-op${cr}?" "$rf" 2>/dev/null || drc=$?
         case "$drc" in
             0) ;;
-            1) real=1; break ;;
+            1) real=1; root_files+=(--verdict-file "$rf") ;;
             *) printf 'cannot read the verdict %s\n' "$rf"; return 2 ;;
         esac
     done
@@ -842,8 +897,20 @@ go_noop_carry() {
         printf 'the GO of %s at %s rests on %s, where the verdicts of %s do not hold a valid GO\n' "$2" "${5:0:8}" "${root:0:8}" "$2"
         return 1
     fi
+    while IFS=' ' read -r rf judged; do
+        [ -n "$rf" ] && [ "$judged" != - ] || continue
+        if ! git_clean -C "$4" merge-base --is-ancestor "$judged" "$rf" 2>/dev/null; then
+            printf 'the derivative hop %s is not descended from its judged head\n' "$rf"
+            return 1
+        fi
+        dc=$(cd "$4" && bash "$lib/../handover/chief-kit/delta-class.sh" "${root_files[@]}" "$root" "$rf" 2>/dev/null) || dc=trust
+        if [ "$dc" != none ]; then
+            printf 'the derivative delta from %s to %s classifies %s, not none\n' "$root" "$rf" "$dc"
+            return 1
+        fi
+    done <<< "$chain"
     [ -z "$sup" ] || printf '%s' "$sup"
-}
+)
 
 # trust_path_check <nwo> <pr-num> <head-sha> <default-branch> <anchor> —
 # Does PR <pr-num> touch a CI trust path? Moved out of

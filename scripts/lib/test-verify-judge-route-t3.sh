@@ -298,6 +298,24 @@ CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
 out="$(check_trust j20 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "20. legacy native Claude verdict with route_id: none stays accepted" "$rc" 0
 
+legacy_route_check() {
+    local model="$1" mode="${2:-}"
+    (
+        cd "$FX" || exit 2
+        # shellcheck source=scripts/lib/go-gate.sh
+        . "$GO_GATE"
+        local snap
+        snap=$(printf "writer-session: 11111111-2222-3333-4444-555555555555\n\n## Verdict\n\n**GO** for head \`%s\`.\n\npr: 101\n%sroute_id: none\n\nreview\n" "$SHA_CODEX" "${model:+model: $model$'\n'}")
+        go_check_verdict_route "$snap" "$REPO" "$SHA_CODEX" j20 "$mode"
+    )
+}
+out="$(legacy_route_check '')"; rc=$?
+check "20a. missing legacy declared model is refused" "$rc" 2
+out="$(legacy_route_check unknown)"; rc=$?
+check "20b. unknown legacy declared model is refused" "$rc" 2
+out="$(legacy_route_check claude-opus-5-5 cross-family)"; rc=$?
+check "20c. legacy declared Claude verdict is not strict cross-family evidence" "$rc" 2
+
 j21_dir="$(bash "$JUDGE_DIR" 101 b)" || { bad "21. judge-dir setup failed"; exit 1; }
 printf 'non-claude unknown model at %s\n' "$SHA_CODEX" > "$j21_dir/ev.md" || exit 1
 CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \

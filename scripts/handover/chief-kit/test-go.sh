@@ -85,10 +85,11 @@ contains() { grepq "$2" -F -e "$3" && echo "ok - $1" || { echo "FAIL - $1: outpu
 # verdict <root> <qid> <verdict line> [<file name>] - a judge's verdict file,
 # as docs/handover/verdict-template.md lays it out.
 verdict() {
-  local vf="$1/$VSCOPE/verdicts/$2/${4:-HIMMEL-1-judge-$2}.md" vmac
+  local vf="$1/$VSCOPE/verdicts/$2/${4:-HIMMEL-1-judge-$2}.md" vmac extra="${VEXTRA:-}" dh=""
+  case "$extra" in 'delta: no-op'$'\n'*) dh=$extra; extra="" ;; esac
   mkdir -p "$1/$VSCOPE/verdicts/$2"
-  printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n\nreason\n\n## Evidence checked\n\ne\n%s' \
-    "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "${VEXTRA:-}" > "$vf"
+  printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n%s\nreason\n\n## Evidence checked\n\ne\n%s' \
+    "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "$dh" "$extra" > "$vf"
   # a record counts only with write-verdict.sh's mac (VSIGN=0 models a hand-written one).
   [ "${VSIGN:-1}" = 1 ] || return 0
   vsign "$2" "$vf"
@@ -629,7 +630,7 @@ check    "3832: an earlier round's NO-GO on another head is ignored -> exit 0" "
 rm -f "$ROOT15/$VSCOPE/verdicts/J12/round1.md"  # a NO-GO at R1 cannot be placed against the fake $SHA below
 mkdir -p "$ROOT15/$VSCOPE/verdicts/J13"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n\r\npr: 83\r\n\r\nreason\r\n' "$SHA" \
+printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n\r\npr: 83\r\nmodel: claude-opus-5-5\r\neffort: high\r\n\r\nreason\r\n' "$SHA" \
   > "$ROOT15/$VSCOPE/verdicts/J13/HIMMEL-1-judge-J13.md"
 vsign J13 "$ROOT15/$VSCOPE/verdicts/J13/HIMMEL-1-judge-J13.md"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed J13 83 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -1099,6 +1100,7 @@ a28rec() {  # <name> <head> <extra header lines> - a signed acme/widget GO recor
 }
 a28rec judge "$J27" ""
 a28rec "delta-noop-$N27d" "$N27d" $'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n'
+git -C "$fx27" remote set-url origin https://github.com/acme/widget.git
 rc=0; (cd "$fx27" && A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" --repo acme/widget --trust-reviewed W6 88 "$N27d" >/dev/null 2>&1) || rc=$?
 check "adopter delta no-op over a none delta is accepted (exit 0)" "$rc" "0"
 check "...and its GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "yes"

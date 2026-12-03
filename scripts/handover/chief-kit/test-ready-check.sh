@@ -536,6 +536,15 @@ cf_ledger_admit "$PR" acme/repo judge:q1/judge || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go exact match: exit 0" "$rc" "0"
 contains "cross-family-judge-go exact match: check 4 passes" "$out" "[PASS] 4."
+cp "$cf_sup_go/judge.md" "$tmp/cf-ordinary.md" || exit 1
+awk '/^mac: / { next } { print } /^route_id: / { print "delta: no-op" }' "$tmp/cf-ordinary.md" > "$cf_sup_go/judge.md" || exit 1
+cf_derivative_mac="$(HOME="$cf_home" bash -c '. "$1"; go_verdict_mac "tester/tp-anchor" "q1" "judge"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" < "$cf_sup_go/judge.md")" || exit 1
+printf 'mac: %s\n' "$cf_derivative_mac" >> "$cf_sup_go/judge.md" || exit 1
+cf_ledger_admit "$PR" acme/repo judge:q1/judge || exit 1
+rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
+check "cross-family-judge-go derivative is not independent proof: exit 1" "$rc" "1"
+contains "cross-family-judge-go derivative: check 4 fails" "$out" "[FAIL] 4."
+cp "$tmp/cf-ordinary.md" "$cf_sup_go/judge.md" || exit 1
 cf_ledger_admit "$PR" acme/repo judge:missing/judge || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go missing source verdict fails closed: exit 1" "$rc" "1"

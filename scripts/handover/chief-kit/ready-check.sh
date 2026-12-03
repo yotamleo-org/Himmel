@@ -1074,7 +1074,7 @@ else
                                     case "$cf_vl" in
                                         '**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.')
                                             if go_verdict_mac_ok_text "$cf_snap" "$cf_sc" "$cf_qid" "$cf_vname" \
-                                                    && ! grep -qE '^delta-(scope|from): ' <<< "$cf_snap"; then
+                                                    && ! grep -qE '^delta-(scope|from): |^delta: no-op[[:space:]]*$' <<< "$cf_snap"; then
                                                 cf_hdr=$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin 2>/dev/null) || cf_hdr=""  # swallow-ok: unreadable header fails this row closed
                                                 cf_wsess=$(printf '%s' "$cf_snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')
                                                 if grep -q '^bound-from: ' <<< "$cf_hdr"; then
@@ -3489,7 +3489,7 @@ c22_verdict() (
     . "$1/handover-path.sh" 2>/dev/null || exit 3  # swallow-ok: rc 3 is the caller's cannot-load FAIL
     # shellcheck source=/dev/null
     . "$1/go-gate.sh" 2>/dev/null || exit 3  # swallow-ok: rc 3 is the caller's cannot-load FAIL
-    { declare -F go_resolve_root && declare -F go_trust_verdict && declare -F go_verdict_scope && declare -F go_verdict_snapshot && declare -F go_verdict_mac_ok_text; } >/dev/null || exit 3
+    { declare -F go_resolve_root && declare -F go_trust_verdict && declare -F go_verdict_scope && declare -F go_verdict_snapshot && declare -F go_verdict_mac_ok_text && declare -F go_legacy_native_claude_declared; } >/dev/null || exit 3
     local root why scope f name hdr m first="" fm=""
     if ! root=$(go_resolve_root "$2" 2>/dev/null); then  # swallow-ok: a failure FAILs item 22, its reason read on the next line
         why=$(go_resolve_root "$2" 2>&1 >/dev/null | tr '\n' ' ')  # swallow-ok: the reason is only quoted in the FAIL line
@@ -3524,11 +3524,8 @@ c22_verdict() (
         c22_prov=$(printf '%s\n' "$hdr" | sed -n 's/^provider: //p' | head -n 1)
         c22_needs_route=1
         case "$m" in
-            claude-*)
-                case "$c22_sess" in
-                    t3:*) ;;
-                    *) [ -n "$c22_prov" ] || c22_needs_route=0 ;;
-                esac ;;
+            claude-?*)
+                if go_legacy_native_claude_declared "$c22_sess" "$m" "$hdr"; then c22_needs_route=0; fi ;;
             *)
                 printf 'FAIL\tthe lane verdict for %s declares model %s, not a Claude model; no verified bank closure is available\n' "$4" "${m:-<none>}"
                 exit 0 ;;
