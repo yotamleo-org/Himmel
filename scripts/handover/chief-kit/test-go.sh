@@ -1011,7 +1011,7 @@ check "I6 unrouted: a header no-op GO on an unrouted real GO carries" \
 check "I6 unrouted: a header no-op GO on an unrouted real GO still carries on and after 2026-12-15" \
   "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" go29 "$B29")" "0:go"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
-VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." ${KP}-1-judge-K
+VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." "${KP}-1-judge-K"
 check "8732-a: a no-op GO at B after K's NO-GO at A is refused (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/K/$KP-1-judge-K.md"
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$S29\`." "$KP"-1-judge-K

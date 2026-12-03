@@ -10078,7 +10078,7 @@ test("an owed chief-ask already queued to the DM stays there when a needs-you gr
 
 test("an owed chief-ask whose expanded ticket title names salus stays in the DM", async () => {
   const mirror = mkdtempSync(join(tmpdir(), "kg-mirror-")); mkdirSync(join(mirror, KP));
-  writeFileSync(join(mirror, "HIMMEL", `${KP}-9990.md`), `---\nkey: "${KP}-9990"\n---\n\n# ${KP}-9990: Salus export: the record bundle\n`);
+  writeFileSync(join(mirror, KP, `${KP}-9990.md`), `---\nkey: "${KP}-9990"\n---\n\n# ${KP}-9990: Salus export: the record bundle\n`);
   await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, KP) } }, async (r) => {
     const res = await routeReply(r, KG_DM, `Needs you: approve ${KP}-9990. Blocks: the cut.`, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc s" });
     expect(chatRows(r, "__chat__").map((x) => x.text).join(" ")).toMatch(/salus export/i);
@@ -10628,10 +10628,10 @@ test("a retry of an owed ask whose title gained a salus marker stays in the chat
   const ask = `Needs you: approve ${KP}-9991. Blocks: the cut.`;
   let r = "";
   await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, KP) } }, async (first) => {
-    r = first; writeFileSync(join(mirror, "HIMMEL", `${KP}-9991.md`), `---\nkey: "${KP}-9991"\n---\n\n# ${KP}-9991: Export the bundle\n`);
+    r = first; writeFileSync(join(mirror, KP, `${KP}-9991.md`), `---\nkey: "${KP}-9991"\n---\n\n# ${KP}-9991: Export the bundle\n`);
     await askOnce(r, ask);
   });
-  writeFileSync(join(mirror, "HIMMEL", `${KP}-9991.md`), `---\nkey: "${KP}-9991"\n---\n\n# ${KP}-9991: Salus export: the record bundle\n`);
+  writeFileSync(join(mirror, KP, `${KP}-9991.md`), `---\nkey: "${KP}-9991"\n---\n\n# ${KP}-9991: Salus export: the record bundle\n`);
   await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, KP) } }, async () => {
     const res = await askOnce(r, ask);
     expect(res.owedChat).toBe(KG_STATUS);

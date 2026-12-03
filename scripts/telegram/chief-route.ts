@@ -11,7 +11,7 @@ import type { SignerState } from "../jira/src/release/signer.ts";
 import { join, dirname, basename, resolve, isAbsolute } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
 import { hostname, homedir } from "node:os";
-import { briefTextCounted, protectedRanges } from "./key-brief";
+import { briefTextCounted, knownProject, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
 import { constants } from "node:fs";
@@ -2842,7 +2842,11 @@ function singleCode(line: string, afterBlank: boolean): string | null {
   const span = SPAN_RE.exec(line);
   if (span) return span[1].trim();
   const t = line.trim();
-  return afterBlank && BARE_RE.test(t) && !/^HIMMEL-\d+$/.test(t) && (/\d/.test(t) || /^[A-Z]+(?:-[A-Z]+)+$/.test(t)) ? t : null;
+  if (KEY_FOLDER.test(t)) {
+    const project = t.slice(0, t.lastIndexOf("-"));
+    if (project === "HIMMEL" || knownProject(mirrorRoot(), project)) return null;
+  }
+  return afterBlank && BARE_RE.test(t) && (/\d/.test(t) || /^[A-Z]+(?:-[A-Z]+)+$/.test(t)) ? t : null;
 }
 function asFence(code: string): string {
   const longest = Math.max(0, ...(code.match(/`+/g) ?? []).map((m) => m.length));
