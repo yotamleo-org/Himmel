@@ -60,9 +60,9 @@ export HIMMEL_REPO="$FX"
 cat > "$TMP/bin/t3" <<'EOF'
 #!/usr/bin/env bash
 if [ "${1:-}" = "thread" ] && [ "${2:-}" = "show" ]; then
-    f="$T3_FIXTURE_DIR/${3}.json"
-    [ -f "$f" ] || exit 1
-    cat "$f"
+    case "${3:-}" in ""|*/*|*..*) exit 1 ;; esac
+    [ -f "$T3_FIXTURE_DIR/${3}.json" ] || exit 1
+    cat "$T3_FIXTURE_DIR/${3}.json"
     exit 0
 fi
 exit 2
