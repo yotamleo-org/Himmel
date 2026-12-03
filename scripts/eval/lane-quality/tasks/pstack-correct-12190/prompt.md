@@ -6,8 +6,9 @@ Fix the classifier at its shared decision point. Write a behavior regression
 check `lq-work/check-classify.mjs` runnable by Node, which fails on the
 historical classifier, passes on the corrected classifier and includes
 controls for real source files and libraries with their own suite.
-The RED diagnostic must identify the failed historical test-name case,
-not an unrelated runtime error.
+Use Node's assertion library and include the failing file path as its
+assertion message. On the historical classifier the check must exit 1
+with an AssertionError identifying the failed historical test-name case.
 
 Write `lq-work/disposition.json` with `rung`, `historical_case`,
 `retire` (boolean), and `reason`; say whether this proves the broader
