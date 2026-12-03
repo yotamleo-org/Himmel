@@ -132,8 +132,11 @@ park_line_pr() {
     fi
 }
 park_span_conflicts() {
-    local span line lpr IFS=$'\n'
-    span="$(sed -n "$1,$2p" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|WRAPPED)([[:space:]]+(—|--|-))?[[:space:]]+PR-OPEN-PARKED([^A-Za-z0-9_-]|$)')"
+    local raw span line lpr rc=0 IFS=$'\n'
+    raw="$(sed -n "$1,$2p" "$wdoc")" || return 0
+    [ -n "$raw" ] || return 0
+    span="$(printf '%s\n' "$raw" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|WRAPPED)([[:space:]]+(—|--|-))?[[:space:]]+PR-OPEN-PARKED([^A-Za-z0-9_-]|$)')" || rc=$?
+    [ "$rc" -le 1 ] || return 0
     for line in $span; do
         lpr="$(park_line_pr "$line")"
         if [ -n "$lpr" ] && [ "$lpr" != "$3" ]; then return 0; fi

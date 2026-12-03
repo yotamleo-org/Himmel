@@ -399,6 +399,14 @@ go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 run
 check "(p8) PR-OPEN-PARKED pr=77 without head still inherits matching READY 77" "1/0" "$(n "$STUB/merges")/$rc"
 
+mkdir -p "$WORK/badbin"
+printf '#!/usr/bin/env bash\nif [ "${1:-}" = "-n" ] && [[ "${2:-}" == *,* ]]; then exit 2; fi\nexec "%s" "$@"\n' "$(command -v sed)" > "$WORK/badbin/sed"
+chmod +x "$WORK/badbin/sed"
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED pr=88" "- 00:46 WRAPPED — PR-OPEN-PARKED"
+touch -d '2 minutes ago' "$WD"; go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+(cd "$CO" && PATH="$WORK/badbin:$PATH" CHIEF_WAIT_WORKER_SILENT_MIN=45 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err"); rc=$?
+check "(p8b) failed span read in park_span_conflicts refuses READY fallback" "0/1" "$(n "$STUB/merges")/$rc"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "test-silent-go-merge: all passed"; exit 0; fi
 echo "test-silent-go-merge: $fails failed"; exit 1

@@ -2084,6 +2084,9 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"},{"doc":"%s","label":"N2
 run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" backfill --manifest "$W/fleet-p4-sib.json" --repo "$RP4"
 same "P4: backfill skips narrowed slice N1 while seeding sibling slice N2 on the same ticket key" \
     "$RC/$(gone_or_row "$(rowf scripts/broad1.sh "$RP4")")/$(cut -f1,2 "$(rowf scripts/broad2.sh "$RP4")" 2>/dev/null | tr '\t' ' ')" "0/none/PROJ-9910 N2"
+put_row scripts/broad1.sh PROJ-9910 N1 "$DP4S1" brief "" "$RP4"
+run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" narrow --to-branch-diff --key PROJ-9910 --label N1 --doc "$DP4S1" --repo "$RP4" --worktree "$RP4W" --pr 441
+same "P4: sibling N1 narrow frees N1 untouched row while keeping sibling N2 active hold" "$RC/$(gone_or_row "$(rowf scripts/broad1.sh "$RP4")")/$(cut -f1,2 "$(rowf scripts/broad2.sh "$RP4")" 2>/dev/null | tr '\t' ' ')" "0/none/PROJ-9910 N2"
 rm -f "$(rowf scripts/broad2.sh "$RP4")"
 run env HOLDS_GH="$W/bin/gh-p4" P4_STATE=MERGED python3 -I "$SUT" backfill --manifest "$W/fleet-p4-sib.json" --repo "$RP4"
 same "P4: backfill seeds worker when its prior narrowed PR row is already MERGED" \
@@ -2116,6 +2119,18 @@ run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$W/backfillrace.py" "$SUT" "$W/fleet
 same "P4: concurrent narrow during backfill seed_rows is not undone by broad brief rows" \
     "$RC/$OUT/$(gone_or_row "$(rowf scripts/broad1.sh "$RP4")")/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/backfill: N1 narrowed/none/none"
 rm -f "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/synced.sh "$RP4")" "$(rowf scripts/broad1.sh "$RP4")" "$(rowf scripts/broad2.sh "$RP4")"
+
+touch "$W/p4-unr.md"; DP4UNR="$(mkdoc PROJ-9913-N1-unr.md "> **Writes:** $W/p4-unr.md")"; lock_hold "$DP4UNR" "sess-p4-9913-$$"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$DP4UNR" > "$W/fleet-p4-unr.json"
+python3 -I -c 'import importlib.util,os,subprocess,sys; s,m,r,w,d,g=sys.argv[1:7]; sp=importlib.util.spec_from_file_location("h",s); h=importlib.util.module_from_spec(sp); sp.loader.exec_module(h); o,f=h.dir_lock,[0]
+def lk(p):
+    if not f[0]: f[0]=1; subprocess.run([sys.executable,"-I",s,"narrow","--pr-park","--key","PROJ-9913","--label","N1","--doc",d,"--repo",w,"--pr","441"],check=True,env=dict(os.environ,HOLDS_GH=g))
+    return o(p)
+h.dir_lock=lk; sys.exit(h.main(["backfill","--manifest",m,"--repo",r]))' "$SUT" "$W/fleet-p4-unr.json" "$RP4" "$RP4W" "$DP4UNR" "$W/bin/gh-p4" > "$W/out-ar"
+same "P4: concurrent narrow before _abs dir_lock skips _abs seed" "$(cat "$W/out-ar")/$(gone_or_row "$(rowf "$W/p4-unr.md" _abs)")" "backfill: N1 narrowed/none"
+rm -f "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/synced.sh "$RP4")"; mkdir -p "$(slugdir "$RP4")"; chmod 000 "$(slugdir "$RP4")"
+run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" backfill --manifest "$W/fleet-p4-unr.json" --repo "$RP4"; chmod 700 "$(slugdir "$RP4")"
+same "P4: backfill faults without seeding when register dir cannot be enumerated" "$RC/$OUT/$(gone_or_row "$(rowf "$W/p4-unr.md" _abs)")" "3/backfill: N1 fault/none"
 
 RP4U="$W/repo-p4-unrel" RP4UO="$W/repo-p4-unrel-origin.git"
 git init -q --bare "$RP4UO"

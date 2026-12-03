@@ -700,16 +700,26 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
     mine = '\t'.join(clean(x) for x in (key, label, doc, source, pr)) + '\n'
     target = os.path.join(d, name)
     for _ in range(6):
-        if skip_if_narrowed and slug == '_abs' and has_narrowed_pr_rows(repo, judge, key, doc):
-            return 'narrowed'
-        lock = dir_lock(d)
-        if lock is None:
+        locks = []
+        if skip_if_narrowed and slug == '_abs':
+            try:
+                os.makedirs(slug_dir(repo), exist_ok=True)
+            except OSError:
+                pass
+            locks.append(dir_lock(slug_dir(repo)))
+        locks.append(dir_lock(d))
+        if None in locks:
+            for lk in [x for x in locks if x is not None]:
+                dir_unlock(lk)
             fault('register lock not free', rel, key)
             return 'fault'
         unprobed = []
         try:
-            if skip_if_narrowed and slug != '_abs':
-                for pr_num in narrowed_pr_candidates(repo, key, doc):
+            if skip_if_narrowed:
+                cand = narrowed_pr_candidates(repo, key, doc)
+                if cand is None:
+                    return 'fault'
+                for pr_num in cand:
                     if pr_num not in judge.pr_cache:
                         unprobed.append(pr_num)
                     elif judge.pr_cache[pr_num] != 'done':
@@ -720,7 +730,8 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
             fault('register write: %s' % (e.strerror or e), rel, key)
             return 'fault'
         finally:
-            dir_unlock(lock)
+            for lk in reversed(locks):
+                dir_unlock(lk)
         if unprobed:
             if any(judge.pr_state(pr_num) != 'done' for pr_num in unprobed):
                 return 'narrowed'
@@ -992,8 +1003,11 @@ def narrowed_pr_candidates(repo, key, doc):
     out = []
     try:
         names = os.listdir(d)
-    except OSError:
+    except FileNotFoundError:
         return out
+    except OSError as e:
+        fault('register directory: %s' % (e.strerror or e), '', key)
+        return None
     for n in names:
         if n.startswith(TMP_PREFIX) or GRANT_RE.search(n):
             continue
@@ -1004,7 +1018,8 @@ def narrowed_pr_candidates(repo, key, doc):
 
 
 def has_narrowed_pr_rows(repo, judge, key, doc):
-    return any(judge.pr_state(pr) != 'done' for pr in narrowed_pr_candidates(repo, key, doc))
+    cand = narrowed_pr_candidates(repo, key, doc)
+    return 'fault' if cand is None else ('narrowed' if any(judge.pr_state(pr) != 'done' for pr in cand) else '')
 
 
 def op_backfill(a):
@@ -1035,8 +1050,10 @@ def op_backfill(a):
         if not km:
             print('backfill: %s nokey' % label)
             continue
-        if has_narrowed_pr_rows(repo, judge, km.group(0), doc):
-            print('backfill: %s narrowed' % label)
+        nar = has_narrowed_pr_rows(repo, judge, km.group(0), doc)
+        if nar:
+            print('backfill: %s %s' % (label, nar))
+            rc = 3 if nar == 'fault' else rc
             continue
         r, msg = seed_rows(repo, judge, km.group(0), label, doc, text, None, skip_if_narrowed=True)
         print('backfill: %s %s' % (label, 'seeded' if r == 0 else 'overlap' if r == 1 else 'narrowed' if r == 4 else 'fault'))
@@ -2126,7 +2143,7 @@ def retag_row(repo, rel, key, label, doc, pr):
             fault('row unreadable: %s' % (getattr(f, 'strerror', None) or f), rel, key)
             return False
         same_sync_pr = (st == 'ok' and f[3] == 'pr' and f[2] == '' and f[4] == pr and f[0] in (key, 'PR-' + pr))
-        if st != 'ok' or (not same_sync_pr and (f[0] != key or f[4] not in ('', pr))):
+        if st != 'ok' or (not same_sync_pr and (f[0] != key or f[4] not in ('', pr) or (doc and f[2] not in ('', os.path.abspath(doc))))):
             return True
         new = [key, label, doc, 'claim' if f[3] == 'claim' else 'pr', pr]
         if f == new:
@@ -2149,9 +2166,10 @@ def retag_row(repo, rel, key, label, doc, pr):
         dir_unlock(lock)
 
 
-def free_unchanged(repo, key, keep, pr=''):
-    """Remove the key's rows with no PR number (or for this same PR) whose file the PR does not change (under the directory lock)."""
+def free_unchanged(repo, key, keep, pr='', doc=''):
+    """Remove the key's rows for doc with no PR number (or for this same PR) whose file the PR does not change (under the directory lock)."""
     d = slug_dir(repo)
+    want = os.path.abspath(doc) if doc else ''
     try:
         names = sorted(os.listdir(d))
     except FileNotFoundError:
@@ -2164,7 +2182,7 @@ def free_unchanged(repo, key, keep, pr=''):
             continue
         full = os.path.join(d, n)
         st, f = read_row(full)
-        if st != 'ok' or f[0] != key or f[4] not in ('', pr):
+        if st != 'ok' or f[0] != key or f[4] not in ('', pr) or (want and f[2] not in ('', want)):
             continue
         try:
             mtime = os.path.getmtime(full)
@@ -2244,7 +2262,7 @@ def op_narrow(a):
         else:
             faulted = claim_one(repo, judge, rel, a.key, a.label, a.doc, 'pr', pr) == 'fault' or faulted
     if not faulted and not any(l.startswith(SERIES_LEAD) for l in text.splitlines()):
-        free_unchanged(repo, a.key, keep, pr)
+        free_unchanged(repo, a.key, keep, pr, a.doc)
     return 0
 
 
