@@ -1653,6 +1653,13 @@ case "${RETRY_STUB_MODE:-}" in
         fi
         echo "PIPELINE-WORKER-DONE"
         ;;
+    eintr-once)
+        if [ "$_n" = 1 ]; then
+            echo "Can't read the current directory (EINTR). Start Claude Code from a different directory."
+            exit 1
+        fi
+        echo "PIPELINE-WORKER-DONE"
+        ;;
     transient-always)
         echo "API Error: 529 {\"type\":\"overloaded_error\"}"
         exit 1
@@ -1711,6 +1718,16 @@ else
     assert_contains "attempt 1 is in the ledger" '"note":"attempt=1/3"' "$ledger"
     assert_contains "attempt 2 is in the ledger" '"note":"attempt=2/3"' "$ledger"
     assert_contains "attempt 3 is in the ledger" '"note":"attempt=3/3"' "$ledger"
+
+    : > "$RETRY_COUNT"; : > "$HIMMEL_FLOW_RUNS_LEDGER"
+    rc=0
+    env RETRY_STUB_MODE=eintr-once PIPELINE_CADENCE_SLEEP_CMD=: \
+        sh "$FIRE_DIR/pipeline-synthesize.sh" || rc=$?
+    attempts=$(wc -l < "$RETRY_COUNT" | tr -d '[:space:]')
+    log=$(cat "$FIRE_DIR/pipeline-synthesize.log" 2>/dev/null || echo MISSING)
+    assert_rc "an EINTR start-up failure then success exits clean" 0 "$rc"
+    assert_rc "an EINTR start-up failure is re-invoked exactly once" 2 "$attempts"
+    assert_contains "the EINTR retry is logged with its backoff" "[retry 1/2 after transient upstream API error" "$log"
 fi
 
 out=$(env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" \
