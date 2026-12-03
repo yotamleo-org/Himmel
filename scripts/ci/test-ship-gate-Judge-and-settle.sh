@@ -56,7 +56,7 @@ patterns=$(grep -Ev '^(#|$)' "$root/scripts/ci/ci-trust-paths.txt") || exit 1
 entries=$(git grep -h 'scripts/ci/' -- '.github/workflows/*.yml' '.github/workflows/*.yaml' |
     sed '/^[[:space:]]*#/d' | grep -oE 'scripts/ci/[[:alnum:]_./-]*[[:alnum:]_-]' | sort -u) || exit 1
 while IFS= read -r path; do
-    [ -f "$path" ] || continue
+    [ -f "$path" ] || { echo "FAIL missing workflow entry $path"; exit 1; }
     if ! grep -Eq "$patterns" <<<"$path"; then echo "FAIL workflow entry outside trust list $path"; fails=$((fails + 1)); fi
 done <<<"$entries"
 for path in CLAUDE.md AGENTS.md CODEOWNERS scripts/ci/ci-trust-paths.txt scripts/trust/wire-trust-hooks.mjs scripts/jira/src/release/engine-core.ts; do
