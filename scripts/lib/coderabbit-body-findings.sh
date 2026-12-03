@@ -177,8 +177,157 @@ def fu_badge_re: "<summary><sub><picture>";
 def fu_od_re: "<summary><sub><picture>(?:(?!</picture>)[^\n])*alt=\"Outside diff\"";
 def fu_nit_re: "<summary><sub><picture>(?:(?!</picture>)[^\n])*alt=\"Nitpick\"";
 def fu_known_n: count_matches(fu_od_re) + count_matches(fu_nit_re);
+def sev_of($t): if ($t|test("Critical")) then "crit" elif ($t|test("Major")) then "imp" elif ($t|test("Minor|Trivial")) then "sug" else "imp" end;
+def afl_tag_re: "<!-- actionable-findings-layout:";
+def afl_v1_re: "<!-- actionable-findings-layout:v1 -->";
+def afl_hdr_line_re: "(?m)^[#]+[ ]+Actionable comments[ ]*$";
+def afl_hdr_any_re: "(?m)^[#]+[ ]+Actionable comments(?:[^A-Za-z]|$)";
+def is_afl: test(afl_tag_re) or test(afl_hdr_any_re);
+def afl_sec_re: "^[ ]*(?:<details>[ ]*)?<summary><sub><picture>(?:(?!</picture>)[^\n])*alt=\"(?<sev>Critical|Major|Minor|Trivial|Nitpick)\"(?:(?!</picture>)[^\n])*</picture></sub>[ ]+(?<n>[0-9]+)</summary>[ ]*$";
+def afl_footer_re: "^[ ]*(?:---+[ ]*$|<h6>)|Prompt to fix all issues";
+def afl_inline_re: "^[ ]*<li><!-- actionable-inline:[0-9a-f]+ -->";
+def afl_arch_start_re: "^[ ]*<li><!-- actionable-architecture-row:start -->";
+def afl_arch_end_re: "<!-- actionable-architecture-row:end -->[ ]*</li>[ ]*$";
+def afl_body_start_re: "^[ ]*<li>[ ]*<div>[ ]*<strong>(?<t>.*?)</strong>[ ]*</div>";
+def afl_loc_re: "<div><code>(?<f>[^<]+)</code>,[ ]*lines?[ ]*<code>(?<l>[0-9]+(?:(?:[-\u2013]|&ndash;|&#8211;|&#[xX]2013;)[0-9]+)?)</code>";
+def afl_item_marker_re: "<!-- cr-comment:v1:[A-Za-z0-9]+ -->";
+def afl_unesc:
+  gsub("&apos;|&#0*39;|&#[xX]0*27;"; "\u0027")
+  | gsub("&quot;|&#0*34;|&#[xX]0*22;"; "\"")
+  | gsub("&gt;|&#0*62;|&#[xX]0*3[eE];"; ">")
+  | gsub("&lt;|&#0*60;|&#[xX]0*3[cC];"; "<")
+  | gsub("&amp;|&#0*38;|&#[xX]0*26;"; "&");
+def afl_clean_title:
+  gsub("<[^>]+>"; "") | afl_unesc | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+def afl_parse:
+  if (is_afl | not) then {active: false, outside: 0, nitpick: 0, hdr: 0, items: [], drift: false}
+  else
+    def close_sec:
+      if .sec != null then
+        (if (.sec.saw_ol | not) or (.sec.got != .sec.want) or .in_ol or (.item != null) then .drift = true else . end)
+        | .sec = null | .in_ol = false | .item = null
+      elif .in_ol or (.item != null) then
+        .drift = true | .in_ol = false | .item = null
+      else . end;
+    def finish_body:
+      .sec.got += 1
+      | (if .sec.sev == "Nitpick" then
+           if (.item.title | length) > 0 then .nitpick += 1 else .drift = true end
+         else
+           .outside += 1
+           | if (.item.title | length) > 0 and .item.file != null and (.item.file | test("\\S")) and .item.line != null and (.item.line | length) > 0 then
+               .items += [{file: .item.file, line: .item.line, sev: sev_of(.sec.sev), title: .item.title}]
+             else
+               .drift = true
+             end
+         end)
+      | .item = null;
+    def step_body($l; $opening):
+      (if .item.pre then
+         if ($l | test("</pre>")) then .item.pre = false else . end
+       elif ($l | test("^[ ]*```[^`]*$")) then
+         .item.fence = (.item.fence | not)
+       elif .item.fence then .
+       else
+         (if ($l | test("<summary><sub><picture>")) then .drift = true else . end)
+         | (if .item.file == null and ($l | test(afl_loc_re)) then
+              ($l | capture(afl_loc_re)) as $m
+              | .item.file = ($m.f | afl_unesc)
+              | .item.line = ($m.l | gsub("\u2013|&ndash;|&#8211;|&#[xX]2013;"; "-"))
+            else . end)
+         | if .item.depth == 0 and .item.det == 0 and ($l | test("^[ ]*</ol>")) then
+             .drift = true | .item = null | .in_ol = false
+           else
+             (.item.depth + ($l | count_matches("<(?:ul|ol)(?:[ >]|$)")) - ($l | count_matches("</(?:ul|ol)>"))) as $d
+             | (.item.det + ($l | count_matches("<details(?:[ >]|$)")) - ($l | count_matches("</details>"))) as $dt
+             | (if $d < 0 then .drift = true | .item.depth = 0 else .item.depth = $d end)
+             | (if $dt < 0 then .drift = true | .item.det = 0 | .item = null | .in_ol = false else .item.det = $dt end)
+             | if .item != null then
+                 (if ($l | test("<pre[ >]")) and (($l | test("</pre>")) | not) then .item.pre = true else . end)
+                 | (if .item.depth == 0 and .item.det == 0 and ($l | test(afl_item_marker_re)) then .item.marked = true else . end)
+                 | if .item.depth == 0 and .item.det == 0 then
+                     if .item.marked and ($l | test("</li>[ ]*$")) then finish_body
+                     elif ($l | test("</li>[ ]*$")) or (($opening | not) and ($l | test("^[ ]*<li>"))) then .drift = true | .item = null
+                     else . end
+                   elif .item.depth == 0 and ($l | test("<!-- cr-comment:v1:[A-Za-z0-9]+ -->[ ]*</li>[ ]*$")) then
+                     .drift = true | .item = null
+                   else . end
+               else . end
+           end
+       end);
+    count_matches(marker_re) as $markers
+    | (reduce (split("\n")[]) as $l (
+        {
+          done: false,
+          drift: ((test(afl_tag_re) and (test(afl_v1_re) | not)) or (test(afl_hdr_any_re) and (test(afl_hdr_line_re) | not))),
+          secs: 0,
+          sec: null,
+          in_ol: false,
+          item: null,
+          outside: 0,
+          nitpick: 0,
+          items: []
+        };
+        if .done then .
+        elif .item != null then
+          if .item.kind == "inline" then
+            (if ($l | test("<summary><sub><picture>")) then .drift = true else . end)
+            | if ($l | test("</li>[ ]*$")) then .sec.got += 1 | .item = null
+              elif ($l | test("^[ ]*(?:<li>|</ol>|</details>)")) then .drift = true | .item = null
+              else . end
+          elif .item.kind == "arch" then
+            (if ($l | test("<summary><sub><picture>")) then .drift = true else . end)
+            | if ($l | test(afl_arch_end_re)) then .sec.got += 1 | .item = null
+              elif ($l | test("</li>[ ]*$|^[ ]*(?:<li>|</ol>|</details>)")) then .drift = true | .item = null
+              else . end
+          else
+            step_body($l; false)
+          end
+        elif ($l | test(afl_footer_re)) then
+          close_sec | .done = true
+        elif ($l | test("<summary>")) then
+          close_sec
+          | if ($l | test(afl_sec_re)) then
+              ($l | capture(afl_sec_re)) as $m
+              | .secs += 1 | .sec = {sev: $m.sev, want: ($m.n | tonumber), got: 0, saw_ol: false}
+            else
+              .drift = true
+            end
+        elif ($l | test("^[ ]*</details>[ ]*$")) then
+          close_sec
+        elif .sec != null and (.in_ol | not) and ($l | test("^[ ]*(?:<dl>[ ]*<dd>[ ]*)?<ol>[ ]*$")) then
+          if .sec.saw_ol then .drift = true else .in_ol = true | .sec.saw_ol = true end
+        elif .in_ol and ($l | test("^[ ]*</ol>(?:[ ]*</dd>[ ]*</dl>)?[ ]*$")) then
+          .in_ol = false
+        elif .in_ol and ($l | test(afl_inline_re)) then
+          if ($l | test("</li>[ ]*$")) then .sec.got += 1 else .item = {kind: "inline"} end
+        elif .in_ol and ($l | test(afl_arch_start_re)) then
+          if ($l | test(afl_arch_end_re)) then .sec.got += 1 else .item = {kind: "arch"} end
+        elif .in_ol and ($l | test("^[ ]*<li>[ ]*<div>[ ]*<strong>")) then
+          if ($l | test(afl_body_start_re)) then
+            .item = {kind: "body", title: ($l | capture(afl_body_start_re).t | afl_clean_title), file: null, line: null, depth: 0, det: 0, marked: false, fence: false, pre: false}
+            | step_body($l; true)
+          else
+            .drift = true
+          end
+        elif .in_ol and ($l | test("\\S")) then
+          .drift = true
+        elif (.in_ol | not) and ($l | test("^[ ]*<li>")) then
+          .drift = true
+        else . end
+      ) | close_sec) as $r
+    | {
+        active: true,
+        outside: $r.outside,
+        nitpick: $r.nitpick,
+        hdr: $r.outside,
+        items: $r.items,
+        drift: ($r.drift or ($r.secs == 0) or ($markers != ($r.outside + $r.nitpick)) or ($r.outside != ($r.items | length)))
+      }
+  end;
+def afl_drift: is_afl and afl_parse.drift;
 def fu_drift:
-  test(fu_hdr_re) and (
+  (is_afl | not) and test(fu_hdr_re) and (
     fu_known_n == 0
     or count_matches(fu_badge_re) != fu_known_n
     or count_matches(marker_re) != fu_known_n
@@ -205,24 +354,27 @@ def sev_ents:
     else . end ) | flush | .m;
 def sev_n: sev_hdrs | add // 0;
 def outside_n: sum_matches(outside_re) + count_matches(fu_od_re);
-def nitpick_n: sum_matches(nitpick_re) + ( if test(fu_hdr_re) then count_matches(fu_nit_re) else 0 end );
-def outside_all: outside_n + sev_n;
+def nitpick_n: if is_afl then afl_parse.nitpick else sum_matches(nitpick_re) + ( if test(fu_hdr_re) then count_matches(fu_nit_re) else 0 end ) end;
+def outside_all: if is_afl then afl_parse.outside else outside_n + sev_n end;
 def sev_drift:
-  (sev_hdrs | length) > 0 and (
+  (is_afl | not) and (sev_hdrs | length) > 0 and (
     sev_hdrs != sev_ents
     or count_matches(marker_re) != (outside_all + nitpick_n + sum_matches(additional_re))
   );
 # A prior review that reads as drift counts as one finding, so its head stays in
 # the prior-head gate and the per-head reader returns rc 2.
-def prior_n: outside_all as $n | if $n == 0 and (fu_drift or sev_drift) then 1 else $n end;
+def prior_n: outside_all as $n | if $n == 0 and (fu_drift or sev_drift or afl_drift) then 1 else $n end;
 def has_content: test("\\S");
 # CodeRabbit now writes counts as "comments: N" and
 # "<summary>path: N</summary>" beside the old "(N)". Rewrite the colon form to
 # the paren form so every regex below sees ONE shape; a non-numeric count stays
 # unmatched, so the drift canaries still return rc 2.
 def norm:
-  gsub("(?<h>comments?): (?<n>[0-9]+)(?![0-9A-Za-z.])";"\(.h) (\(.n))")
-  | gsub("<summary>(?<f>[^<\\n]+): (?<n>[0-9]+)</summary>"; "<summary>\(.f) (\(.n))</summary>");
+  if is_afl then .
+  else
+    gsub("(?<h>comments?): (?<n>[0-9]+)(?![0-9A-Za-z.])";"\(.h) (\(.n))")
+    | gsub("<summary>(?<f>[^<\\n]+): (?<n>[0-9]+)</summary>"; "<summary>\(.f) (\(.n))</summary>")
+  end;
 '
 
 # The review SELECTOR, shared by the count program and the per-finding
@@ -243,15 +395,16 @@ _CBF_JQ_SELECT='
 # shellcheck disable=SC2016  # this is a jq program, not a shell variable
 _CBF_JQ_COUNTS='
 | ( [ $priorr[] | (.body // "" | norm) ] ) as $pb
+| ( $chosen | afl_parse ) as $afl
 | {
-    outside:       ( $chosen | outside_all ),
-    nitpick:       ( $chosen | nitpick_n ),
-    additional:    ( $chosen | sum_matches(additional_re) ),
+    outside:       ( if $afl.active then $afl.outside else ($chosen | outside_all) end ),
+    nitpick:       ( if $afl.active then $afl.nitpick else ($chosen | nitpick_n) end ),
+    additional:    ( if $afl.active then 0 else ($chosen | sum_matches(additional_re)) end ),
     prior_outside: ( [ $pb[] | prior_n ]      | add // 0 ),
     markers:       ( $chosen | count_matches(marker_re) ),
-    outside_drift:    ( $chosen | fu_drift or ((test(loose_outside_re) and (test(outside_re)|not)) and (count_matches(fu_od_re) == 0)) or sev_drift ),
-    nitpick_drift:    ( $chosen | (test(loose_nitpick_re)    and (test(nitpick_re)|not)) ),
-    additional_drift: ( $chosen | (test(loose_additional_re) and (test(additional_re)|not)) ),
+    outside_drift:    ( if $afl.active then $afl.drift else ($chosen | fu_drift or ((test(loose_outside_re) and (test(outside_re)|not)) and (count_matches(fu_od_re) == 0)) or sev_drift) end ),
+    nitpick_drift:    ( if $afl.active then false else ($chosen | (test(loose_nitpick_re)    and (test(nitpick_re)|not))) end ),
+    additional_drift: ( if $afl.active then false else ($chosen | (test(loose_additional_re) and (test(additional_re)|not))) end ),
     head_count:  ($headr | length),
     substantive: ($sub | length)
   }
@@ -270,74 +423,77 @@ _CBF_JQ_PROGRAM="$_CBF_JQ_DEFS$_CBF_JQ_SELECT$_CBF_JQ_COUNTS"
 # closed instead of silently dropping or inventing a finding.
 # shellcheck disable=SC2016  # this is a jq program, not a shell variable
 _CBF_JQ_OUTSIDE='
-| def stripq: sub("^(?:>[ ]?)+"; "") | sub("^[ ]+"; "");
-def hdr_re: "Outside (?:diff range comments?|the diff) [(](?<n>[0-9]+)[)]";
-def sev_of($t): if ($t|test("Critical")) then "crit" elif ($t|test("Major")) then "imp" elif ($t|test("Minor|Trivial")) then "sug" else "imp" end;
-( $chosen | split("\n") | map(stripq) ) as $L
-| reduce $L[] as $l ({on:false, hdr:0, file:null, cur:null, items:[]};
-    if ($l | test(hdr_re)) then
-        .on = true | .hdr += ($l | capture(hdr_re).n | tonumber) | .file = null | .cur = null
-    elif (.on and ( ($l | test("comments? [(][0-9]+[)]")) or ($l | test("Prompt (?:for all|to fix) review comments")) or ($l | test("^---+[ ]*$")) )) then
-        .on = false | .cur = null
-    elif (.on | not) then .
-    elif ($l | test("^<summary>[^<]*comments")) then .
-    elif ($l | test("^<summary>[^<]+ [(][0-9]+[)]</summary>")) then
-        .file = ($l | capture("^<summary>(?<f>[^<]+) [(][0-9]+[)]</summary>").f)
-    elif ($l | test("^`[^`]+:[0-9]+(?:-[0-9]+)?`[ ]*$")) then
-        ($l | capture("^`(?<f>[^`]+):(?<l>[0-9]+(?:-[0-9]+)?)`[ ]*$")) as $m
-        | .cur = {file: $m.f, line: $m.l, sev: null}
-    elif ($l | test("^`[0-9]+(?:-[0-9]+)?`:[ ]*_")) then
-        ($l | capture("^`(?<l>[0-9]+(?:-[0-9]+)?)`:[ ]*(?<rest>.*)$")) as $m
-        | .cur = {file: .file, line: $m.l, sev: (($m.rest | capture("[|][ ]*_(?<s>[^_]+)_") // {s: ""}).s)}
-    elif (.cur != null and .cur.sev == null and ($l | test("^_[^|]*_[ ]*[|][ ]*_[^_]+_"))) then
-        .cur.sev = ($l | capture("^_[^|]*_[ ]*[|][ ]*_(?<s>[^_]+)_").s)
-    elif (.cur != null and ($l | test("^\\*\\*.+\\*\\*[ ]*$"))) then
-        .items += [ .cur + {title: ($l | capture("^\\*\\*(?<t>.+)\\*\\*[ ]*$").t | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; ""))} ] | .cur = null
-    else . end )
-| { hdr: .hdr, items: [ .items[] | select(.file != null) | {file, line, sev: sev_of(.sev // ""), title} ] } as $old
+| if ($chosen | is_afl) then
+    ( $chosen | afl_parse | { hdr: .hdr, items: .items, drift: .drift } )
+  else
+    def stripq: sub("^(?:>[ ]?)+"; "") | sub("^[ ]+"; "");
+    def hdr_re: "Outside (?:diff range comments?|the diff) [(](?<n>[0-9]+)[)]";
+    ( $chosen | split("\n") | map(stripq) ) as $L
+    | reduce $L[] as $l ({on:false, hdr:0, file:null, cur:null, items:[]};
+        if ($l | test(hdr_re)) then
+            .on = true | .hdr += ($l | capture(hdr_re).n | tonumber) | .file = null | .cur = null
+        elif (.on and ( ($l | test("comments? [(][0-9]+[)]")) or ($l | test("Prompt (?:for all|to fix) review comments")) or ($l | test("^---+[ ]*$")) )) then
+            .on = false | .cur = null
+        elif (.on | not) then .
+        elif ($l | test("^<summary>[^<]*comments")) then .
+        elif ($l | test("^<summary>[^<]+ [(][0-9]+[)]</summary>")) then
+            .file = ($l | capture("^<summary>(?<f>[^<]+) [(][0-9]+[)]</summary>").f)
+        elif ($l | test("^`[^`]+:[0-9]+(?:-[0-9]+)?`[ ]*$")) then
+            ($l | capture("^`(?<f>[^`]+):(?<l>[0-9]+(?:-[0-9]+)?)`[ ]*$")) as $m
+            | .cur = {file: $m.f, line: $m.l, sev: null}
+        elif ($l | test("^`[0-9]+(?:-[0-9]+)?`:[ ]*_")) then
+            ($l | capture("^`(?<l>[0-9]+(?:-[0-9]+)?)`:[ ]*(?<rest>.*)$")) as $m
+            | .cur = {file: .file, line: $m.l, sev: (($m.rest | capture("[|][ ]*_(?<s>[^_]+)_") // {s: ""}).s)}
+        elif (.cur != null and .cur.sev == null and ($l | test("^_[^|]*_[ ]*[|][ ]*_[^_]+_"))) then
+            .cur.sev = ($l | capture("^_[^|]*_[ ]*[|][ ]*_(?<s>[^_]+)_").s)
+        elif (.cur != null and ($l | test("^\\*\\*.+\\*\\*[ ]*$"))) then
+            .items += [ .cur + {title: ($l | capture("^\\*\\*(?<t>.+)\\*\\*[ ]*$").t | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; ""))} ] | .cur = null
+        else . end )
+    | { hdr: .hdr, items: [ .items[] | select(.file != null) | {file, line, sev: sev_of(.sev // ""), title} ] } as $old
 # "## Follow-up Comments": one finding per Outside-diff badge, then a
 # `<lines>`: severity line, a **bold title**, and an "Open the source location"
 # link whose blob URL carries the path. A finding lacking any of them is not
 # recorded, so the header count (the badges) then differs from the items.
-| ( reduce $L[] as $l ({hdr:0, cur:null, items:[]};
-    if ($l | test(fu_od_re)) then
-        .hdr += 1 | .cur = {file: null, line: null, sev: null, title: null}
-    elif ($l | test(fu_nit_re)) then
-        .cur = null
-    elif (.cur != null and .cur.line == null and ($l | test("^`[0-9]+(?:-[0-9]+)?`:"))) then
-        .cur.line = ($l | capture("^`(?<l>[0-9]+(?:-[0-9]+)?)`:").l)
-        | .cur.sev = (($l | capture("(?<s>Critical|Major|Minor|Trivial)\\*\\*") // {s: ""}).s)
-    elif (.cur != null and .cur.line != null and .cur.title == null and ($l | test("^\\*\\*[^*<].*\\*\\*[ ]*$"))) then
-        .cur.title = ($l | capture("^\\*\\*(?<t>.+)\\*\\*[ ]*$").t | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; ""))
-    elif (.cur != null and .cur.title != null and ($l | test("\\]\\(https://[^)/]+/[^)/]+/[^)/]+/blob/[^)/]+/[^)#]+#L"))) then
-        .items += [ .cur + {file: ($l | capture("/blob/[^/)]+/(?<f>[^)#]+)#L").f)} ] | .cur = null
-    elif (.cur != null and ($l | test("cr-comment:v1:[A-Za-z0-9]+|^---+[ ]*$"))) then
-        .cur = null
-    else . end ) ) as $fu
-| ( reduce range(($L | length) - 1; -1; -1) as $i ({st:false, out:[]};
-    .out[$i] = .st
-    | if ($L[$i] | test("comments? [(][0-9]+[)]|Prompt (?:for all|to fix) review comments")) then .st = false
-      elif ($L[$i] | test("^<summary>[^<]+ [(][0-9]+[)]</summary>") or test(sev_ent_re)) then .st = true
-      else . end ) | .out ) as $more
-| ( reduce ($L | to_entries[]) as {key: $i, value: $l} ({on:false, hdr:0, file:null, cur:null, items:[]};
-    if ($l | test(sev_hdr_re)) then
-        .on = true | .hdr += ($l | [ scan(sev_hdr_re) ] | .[0][1] | tonumber) | .file = null | .cur = null
-    elif (.on and ($l | test(other_sec_re))) then
-        .on = false | .cur = null
-    elif (.on and ($l | test("^---+[ ]*$")) and ($more[$i] | not)) then
-        .on = false | .cur = null
-    elif (.on | not) then .
-    elif ($l | test("^<summary>[^<]+ [(][0-9]+[)]</summary>")) then
-        .file = ($l | capture("^<summary>(?<f>[^<]+) [(][0-9]+[)]</summary>").f)
-    elif ($l | test(sev_ent_re)) then
-        ($l | capture(sev_ent_re)) as $m
-        | .cur = {file: .file, line: $m.l, sev: $m.s}
-    elif (.cur != null and ($l | test("^\\*\\*[^*<].*\\*\\*[ ]*$"))) then
-        .items += [ .cur + {title: ($l | capture("^\\*\\*(?<t>.+)\\*\\*[ ]*$").t | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; ""))} ] | .cur = null
-    else . end ) ) as $sv
-| { hdr: ($old.hdr + $fu.hdr + $sv.hdr),
-    items: ($old.items + [ ($fu.items + $sv.items)[] | {file, line, sev: sev_of(.sev // ""), title} ]),
-    drift: ($chosen | fu_drift or sev_drift) }
+    | ( reduce $L[] as $l ({hdr:0, cur:null, items:[]};
+        if ($l | test(fu_od_re)) then
+            .hdr += 1 | .cur = {file: null, line: null, sev: null, title: null}
+        elif ($l | test(fu_nit_re)) then
+            .cur = null
+        elif (.cur != null and .cur.line == null and ($l | test("^`[0-9]+(?:-[0-9]+)?`:"))) then
+            .cur.line = ($l | capture("^`(?<l>[0-9]+(?:-[0-9]+)?)`:").l)
+            | .cur.sev = (($l | capture("(?<s>Critical|Major|Minor|Trivial)\\*\\*") // {s: ""}).s)
+        elif (.cur != null and .cur.line != null and .cur.title == null and ($l | test("^\\*\\*[^*<].*\\*\\*[ ]*$"))) then
+            .cur.title = ($l | capture("^\\*\\*(?<t>.+)\\*\\*[ ]*$").t | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; ""))
+        elif (.cur != null and .cur.title != null and ($l | test("\\]\\(https://[^)/]+/[^)/]+/[^)/]+/blob/[^)/]+/[^)#]+#L"))) then
+            .items += [ .cur + {file: ($l | capture("/blob/[^/)]+/(?<f>[^)#]+)#L").f)} ] | .cur = null
+        elif (.cur != null and ($l | test("cr-comment:v1:[A-Za-z0-9]+|^---+[ ]*$"))) then
+            .cur = null
+        else . end ) ) as $fu
+    | ( reduce range(($L | length) - 1; -1; -1) as $i ({st:false, out:[]};
+        .out[$i] = .st
+        | if ($L[$i] | test("comments? [(][0-9]+[)]|Prompt (?:for all|to fix) review comments")) then .st = false
+          elif ($L[$i] | test("^<summary>[^<]+ [(][0-9]+[)]</summary>") or test(sev_ent_re)) then .st = true
+          else . end ) | .out ) as $more
+    | ( reduce ($L | to_entries[]) as {key: $i, value: $l} ({on:false, hdr:0, file:null, cur:null, items:[]};
+        if ($l | test(sev_hdr_re)) then
+            .on = true | .hdr += ($l | [ scan(sev_hdr_re) ] | .[0][1] | tonumber) | .file = null | .cur = null
+        elif (.on and ($l | test(other_sec_re))) then
+            .on = false | .cur = null
+        elif (.on and ($l | test("^---+[ ]*$")) and ($more[$i] | not)) then
+            .on = false | .cur = null
+        elif (.on | not) then .
+        elif ($l | test("^<summary>[^<]+ [(][0-9]+[)]</summary>")) then
+            .file = ($l | capture("^<summary>(?<f>[^<]+) [(][0-9]+[)]</summary>").f)
+        elif ($l | test(sev_ent_re)) then
+            ($l | capture(sev_ent_re)) as $m
+            | .cur = {file: .file, line: $m.l, sev: $m.s}
+        elif (.cur != null and ($l | test("^\\*\\*[^*<].*\\*\\*[ ]*$"))) then
+            .items += [ .cur + {title: ($l | capture("^\\*\\*(?<t>.+)\\*\\*[ ]*$").t | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; ""))} ] | .cur = null
+        else . end ) ) as $sv
+    | { hdr: ($old.hdr + $fu.hdr + $sv.hdr),
+        items: ($old.items + [ ($fu.items + $sv.items)[] | {file, line, sev: sev_of(.sev // ""), title} ]),
+        drift: ($chosen | fu_drift or sev_drift) }
+  end
 '
 
 # the prior heads that still carry outside-diff findings. Groups the
