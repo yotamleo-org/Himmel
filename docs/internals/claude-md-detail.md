@@ -164,6 +164,15 @@ Claude: an unknown bank is never chosen automatically.
 
 **RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
 
+### Project engineering defaults
+
+Prove a new Himmel mechanism end to end and check its value and cost before
+building further. Reserve the highest-capability tier for the hard judgment call.
+Use a suitable lower tier to coordinate routine operations, ingests and bulk triage.
+
+<!-- mem:e9c0126c43f0 -->
+<!-- mem:6dcc4aece8c1 -->
+
 ### Adding a rule — pick the cheapest layer
 **Default to lean-invoke** (a slash command run on demand). Escalate to
 always-on only on a trigger: safety-critical → hook/gate; frame-shaping → this

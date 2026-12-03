@@ -436,7 +436,7 @@ gemini_home_cases() (
   trap 'rm -rf "$fixture"' EXIT
   export HOME="$fixture/home" T3CODE_HOME="$fixture/t3" PATH="$fixture/bin:/usr/bin:/bin"
   mkdir -p "$HOME" "$fixture/bin" || exit 1
-  gemini_tpl="$REPO_ROOT/docs/setup/global-gemini-md.md"
+  gemini_tpl="$TEMPLATE"
   target="$HOME/.gemini/GEMINI.md"
   wire_user_gemini_md "$gemini_tpl" && [ ! -e "$HOME/.gemini" ] || exit 1
   printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/gemini" && chmod +x "$fixture/bin/gemini" || exit 1

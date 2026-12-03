@@ -3411,7 +3411,6 @@ EOF
         fi
         if [ "$_ext_rc" -eq 0 ]; then
           _tpl_file="$REPO_ROOT/docs/setup/user-scope-claude-md-template.md"
-          if [ "$_ix" = "$_ix_ugm" ]; then _tpl_file="$REPO_ROOT/docs/setup/global-gemini-md.md"; fi
           _tpl_text=""
           [ -f "$_tpl_file" ] && _tpl_text="$(sed -n '/<!-- BEGIN HIMMEL:working-principles -->/,/<!-- END HIMMEL:working-principles -->/p' "$_tpl_file")"
           if [ -z "$_tpl_text" ] || [ "$_ext_text" != "$_tpl_text" ]; then

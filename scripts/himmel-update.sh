@@ -4439,30 +4439,6 @@ report_dependency_readiness() {
     return 0
 }
 
-# ─── working-principles backfill ──────────────────────────────
-# An adopter who installed himmel before himmel demoted the "working
-# principles" block out of the always-on project CLAUDE.md loses it silently
-# on the next pull unless they manually re-run adopt.sh. Best-effort mirror of
-# adopt.sh's own wire_user_claude_md calls (both user-scope targets) so a
-# routine himmel-update backfills it too. Never fails the update.
-backfill_user_claude_md() {
-    local lib="$ROOT/scripts/lib/user-claude-md.sh"
-    local template="$ROOT/docs/setup/user-scope-claude-md-template.md"
-
-    echo ""
-    echo "==> working-principles backfill"
-    if [ ! -f "$lib" ]; then echo "    skip: user-claude-md.sh not found."; return 0; fi
-    if [ ! -f "$template" ]; then echo "    skip: user-scope-claude-md-template.md not found."; return 0; fi
-    # shellcheck source=scripts/lib/user-claude-md.sh
-    # shellcheck disable=SC1091
-    . "$lib"
-    wire_user_claude_md "$template" "$HOME/.claude/CLAUDE.md" || true
-    wire_user_claude_md "$template" "$HOME/.codex/AGENTS.md" || true
-    wire_user_gemini_md "$ROOT/docs/setup/global-gemini-md.md" || true
-    echo "    checked working principles for Claude, Codex and any active Gemini installation."
-    return 0
-}
-
 # ─── bus state directories ────────────────────────────────────
 # himmel-bus's store.busRoot() creates $XDG_STATE_HOME/himmel and himmel/bus on
 # first use; this is the belt-and-braces so a station has the
@@ -4519,7 +4495,6 @@ report_toolchain apply
 sync_probe_tools apply || true
 report_guardrail_block
 report_dependency_readiness
-backfill_user_claude_md
 ensure_bus_state_dirs
 report_qmd_daemon_restart
 report_drift apply

@@ -435,7 +435,7 @@ HOME="$base_home" bash "$adopt" --profile core --scope project --target "$proj2"
 echo "ok: merge preserves existing keys + hooks"
 
 # ── 3. core/user (fake HOME) ─────────────────────────────────────────────────
-home="$work/home"; mkdir -p "$home"
+home="$work/home"; mkdir -p "$home/.gemini"
 HOME="$home" bash "$adopt" --profile core --scope user --target "$work/ignored" >/dev/null
 us="$home/.claude/settings.json"
 [ -f "$us" ] || fail "core/user did not write ~/.claude/settings.json"
@@ -450,10 +450,10 @@ esac
 [ ! -d "$work/ignored/scripts" ] || fail "core/user must NOT copy scripts into a repo"
 echo "ok: core/user wires ~/.claude to himmel abs path, copies no scripts"
 
-# ── 3b. control: --scope user still writes the home rule files ──
-# Negative control for 1c: the same wire_user_claude_md calls must still fire
-# under --scope user, or a guard that over-skips (e.g. unconditionally
-# disabled) would also pass 1c.
+for rules in "$home/.claude/CLAUDE.md" "$home/.codex/AGENTS.md" "$home/.gemini/GEMINI.md"; do
+  [ ! -e "$rules" ] || fail "default user-scope adopt wrote $rules"
+done
+HOME="$home" bash "$adopt" --profile core --scope user --with-user-rules --target "$work/ignored" >/dev/null
 MARKER="HIMMEL:working-principles"
 [ -f "$home/.claude/CLAUDE.md" ] || fail "HIMMEL-3309 control: --scope user did not write ~/.claude/CLAUDE.md"
 grep -q -- "<!-- BEGIN $MARKER -->" "$home/.claude/CLAUDE.md" \
@@ -461,7 +461,9 @@ grep -q -- "<!-- BEGIN $MARKER -->" "$home/.claude/CLAUDE.md" \
 [ -f "$home/.codex/AGENTS.md" ] || fail "HIMMEL-3309 control: --scope user did not write ~/.codex/AGENTS.md"
 grep -q -- "<!-- BEGIN $MARKER -->" "$home/.codex/AGENTS.md" \
   || fail "HIMMEL-3309 control: ~/.codex/AGENTS.md missing the working-principles marker"
-echo "ok: core/user still writes ~/.claude/CLAUDE.md + ~/.codex/AGENTS.md (control)"
+cmp -s "$home/.claude/CLAUDE.md" "$home/.codex/AGENTS.md" || fail "Codex working principles differ"
+cmp -s "$home/.claude/CLAUDE.md" "$home/.gemini/GEMINI.md" || fail "Gemini working principles differ"
+echo "ok: personal instructions are opt-in and share four generic principles"
 
 # ── 4. luna scaffold ─────────────────────────────────────────────────────────
 vault="$work/vault"
@@ -596,7 +598,11 @@ jq -e '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-session-wiki"))]
 echo "ok: all routes core→--target, vault→--luna-target (no leak); no station key in the shared file, SessionEnd hook local"
 
 # ── 7. core/user idempotency (re-run into populated ~/.claude keeps 3) ────────
+sed 's/Use judgement on trivial tasks./My personal default./' "$home/.gemini/GEMINI.md" > "$work/personal-gemini"
+cp "$work/personal-gemini" "$home/.gemini/GEMINI.md"
 HOME="$home" bash "$adopt" --profile core --scope user --target "$work/ignored" >/dev/null
+cmp -s "$work/personal-gemini" "$home/.gemini/GEMINI.md" || fail "ordinary re-adoption refreshed personal instructions"
+
 [ "$(jq '.hooks.PreToolUse | length' "$us")" = "3" ] || fail "core/user not idempotent on re-run"
 echo "ok: core/user idempotent on re-run"
 

@@ -9,10 +9,8 @@
 # instead of paying for them in every himmel session.
 #
 # One TARGET per call, by design: the function is agent-agnostic, so the
-# caller invokes it once per harness whose user-scope rule file it wants
-# populated -- adopt.sh's do_core() call it twice, once for Claude
-# Code's ~/.claude/CLAUDE.md and once for Codex's ~/.codex/AGENTS.md. Hermes
-# is not a target: its himmel_agent profile SOUL already states the same four.
+# caller supplies the target for each harness selected by --with-user-rules.
+# Gemini uses the same block after checking its home and existing instructions.
 #
 # The payload is extracted at RUN TIME from the marker range in
 # docs/setup/user-scope-claude-md-template.md (the single source of truth),

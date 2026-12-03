@@ -576,42 +576,23 @@ behaviour of both levers (which model ids accept the suffix, what a plain launch
 actually reports, and why `--autocompact` is the half that does the work) is in
 [`docs/internals/lane-calibration.md`](../internals/lane-calibration.md#context-mode--an-arming-time-choice-not-a-station-default).
 
-### Two variants of the working principles, activated by profile
+### Optional personal working principles
 
-The general engineering defaults (think before coding / simplicity first /
-surgical changes / goal-driven execution) are **not** in himmel's project
-`CLAUDE.md`; that file is held to a byte budget and carries himmel invariants
-only (gate `scripts/ci/check-claude-md-budget.sh`). They ship at
-**user scope** instead, in one of two ways:
+Claude, Codex and Gemini user rule files belong to the user. Ordinary adoption
+(including user-scope adoption) and updates leave them alone. Himmel’s workflow,
+model routing, and integration rules live in the repository.
 
-| Variant | Who gets it | How |
-|---|---|---|
-| **Operator** | this machine and any other operator station | the manual `cp` above — `global-claude-md.md` is the full personal file, including `@RTK.md` |
-| **Adopter** | `bash scripts/adopt.sh --profile core --scope user`, **user scope only** | `wire_user_claude_md` appends the fenced block from [`user-scope-claude-md-template.md`](user-scope-claude-md-template.md) to **both** `~/.claude/CLAUDE.md` (Claude Code) and `~/.codex/AGENTS.md` (Codex), creating each file if absent |
+To install or refresh the working-principles block as part of a core install,
+use `bash scripts/adopt.sh --profile core --scope user --with-user-rules`.
+The [shared template](user-scope-claude-md-template.md) covers four general
+habits: understand the task, keep changes simple, edit surgically, and verify
+the result. The installer preserves personal text outside its markers and skips
+unmarked files that already express the principles. Existing managed blocks
+are refreshed only on an explicit opt-in run.
 
-The adopter path is idempotent and never destructive: when the target holds
-both `HIMMEL:working-principles` marker lines it replaces only the text
-between them with the template's block (a no-op when equal), so a new
-principle reaches an existing user; with no markers it appends (never
-overwrites), and it skips on a heuristic phrase match so a hand-written target
-that already states the principles is left alone. It runs
-against **both** targets, but **only under `--scope user`**: a `--scope
-project` install must not touch anything under `$HOME`, so a
-project-scope adopter who also wants the principles runs `adopt.sh --scope
-user` separately. A Claude-only install would otherwise leave a Codex adopter
-with the principles nowhere. Hermes is not a
-target because it already carries the same four principles in its
-`himmel_agent` profile SOUL (`scripts/hermes/assets/himmel-agent.SOUL.md`,
-§ How you work), installed by `install-himmel-profile.sh`. Re-running
-adopt is also the migration path for an install that predates this, and adds
-nothing otherwise.
-
-Existing installs also get a best-effort backfill on the harness self-update
-path: `scripts/himmel-update.sh`'s advisory steps run the same two-target
-`wire_user_claude_md` install unconditionally on every `himmel-update` (not
-under `--check`), so an adopter who already ran `adopt.sh` before the block shipped
-picks the block up on their next update without re-running adopt by hand. Like
-the other advisory steps, it never fails the update.
+The [operator Claude file](global-claude-md.md) and
+[Gemini example](global-gemini-md.md) are plain personal configurations.
+The Claude file includes the operator's RTK import.
 
 ---
 

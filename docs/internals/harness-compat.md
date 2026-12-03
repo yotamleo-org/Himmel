@@ -46,7 +46,7 @@ to **other coding harnesses** — Codex first — so an operator can decide what
   for personal rules. Grok supports `~/.grok/AGENTS.md`.
 - Antigravity loads `AGENTS.md` plus the short root `GEMINI.md`. In standalone
   Gemini CLI, the latter directs the agent to read the shared rules if they
-  were absent at startup. Adopters receive one managed user block in
+  were absent at startup. With `--scope user --with-user-rules` adopters receive one managed user block in
   `~/.gemini/GEMINI.md`.
 
 | Surface | Claude Code | Codex | Antigravity (T3 Code) | Grok Build | Copilot CLI |

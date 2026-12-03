@@ -197,7 +197,6 @@ cp "$(dirname "$CLI")/../docs/setup/settings-template.json" "$U_REPO/docs/setup/
 # S2d: the unrecorded-block fallback compares against this template,
 # which uninstall.sh reads from $REPO_ROOT (the override), so the fixture ships it.
 cp "$(dirname "$CLI")/../docs/setup/user-scope-claude-md-template.md" "$U_REPO/docs/setup/"
-cp "$(dirname "$CLI")/../docs/setup/global-gemini-md.md" "$U_REPO/docs/setup/"
 printf '# pre-commit sample only\n' > "$U_REPO/.git/hooks/pre-commit.sample"
 export CLAUDE_CALL_LOG="$TMP/u-claude.log"
 export STUB_PLUGINS_JSON="$TMP/u-plugins.json"

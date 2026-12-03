@@ -1,20 +1,28 @@
-# Gemini user instructions
+# GEMINI.md
 
-Himmel installs the marked block in `~/.gemini/GEMINI.md` when you use Gemini
-or Antigravity. Put personal instructions outside the markers.
+Use judgement on trivial tasks.
 
-<!-- BEGIN HIMMEL:working-principles -->
-## Working principles
+## 1. Understand, then act
 
-- Read the code a change touches. Ground conclusions in the files or output you
-  inspected, and cite the relevant line when it matters.
-- State reversible assumptions and proceed. Ask when different readings change
-  the work or when an action is difficult to reverse.
-- Choose the smallest change that satisfies the request and follows local style.
-  Preserve adjacent work. For a multi-step task, state the steps and how you
-  will verify them.
-- Prove a new mechanism end to end before building on it. Run the relevant
-  checks and report what passed and what remains unverified.
-- Reserve the highest-capability tier for work that requires its judgment. Use
-  a suitable lower tier for routine coordination and bulk work.
-<!-- END HIMMEL:working-principles -->
+- The smallest change in the wrong place is a second bug.
+- State your assumptions in a line and proceed. Ask only when different
+  readings of the request would lead to materially different work, or when
+  the action is destructive or hard to reverse.
+
+## 2. Simplicity first
+
+The minimum code that solves the problem. Nothing speculative: no unrequested
+features, abstractions, configurability, or error handling for cases that
+cannot happen. If a senior engineer would call it overcomplicated, simplify.
+
+## 3. Surgical changes
+
+Mention unrelated dead code rather than deleting it. Every changed line traces to
+the request.
+
+## 4. Verify before you claim
+
+Turn the task into a check that fails if the work is wrong: a test that
+reproduces the bug, a command with an expected output, a diff you have read.
+Make it pass, then report the actual result. Say plainly what was not
+verified.
