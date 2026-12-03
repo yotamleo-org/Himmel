@@ -108,9 +108,12 @@ alive() { # <doc>: a process carries the doc's stem in its argv; an unreadable t
     printf '%s\n' "$table" | awk -v me="$$" -v s="$stem" '$1 != me && index($0, s) { f = 1 } END { exit !f }'
 }
 lock_held() {
-    local ql="${CHIEF_SILENT_GO_QUEUE_LOCK:-$REPO/scripts/handover/queue-lock.sh}" out rc=0
-    [ -f "$ql" ] || ql="$HERE_REAL/../queue-lock.sh"
-    [ -f "$ql" ] || return 1
+    local ql="${CHIEF_SILENT_GO_QUEUE_LOCK:-}" out rc=0
+    if [ -z "$ql" ]; then
+        ql="$REPO/scripts/handover/queue-lock.sh"
+        [ -f "$ql" ] || ql="$HERE_REAL/../queue-lock.sh"
+    fi
+    [ -f "$ql" ] || return 0
     out="$(timeout -k 2 15 bash "$ql" status "$1" </dev/null 2>&1)" || rc=$?  # gnu-ok: Linux-only kit
     if [ "$rc" -eq 0 ]; then return 1; fi
     case "$rc:$out" in 12:*STALE-DEAD*) return 1 ;; esac

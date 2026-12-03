@@ -2034,6 +2034,9 @@ echo edit1 >> "$RP4W/scripts/broad1.sh"
 echo edit1 >> "$RP4W/scripts/synced.sh"
 git -C "$RP4W" add -A
 git -C "$RP4W" commit -q -m c1
+run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow --pr-park --key PROJ-9901 --label N1 --doc "$3" --repo "$4"' _ "$RP4" "$(command -v false)" "$SUT" "$DP4A" "$RP4W"
+same "P4: narrow --pr-park whose PR lookup fails exits 0 and frees nothing" \
+    "$RC/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/row"
 run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow --pr-park --key PROJ-9901 --label N1 --doc "$3" --repo "$4"' _ "$RP4" "$W/bin/gh-p4" "$SUT" "$DP4A" "$RP4W"
 same "P4: narrow --pr-park from primary with --repo <worktree> and default --base main exits 0" "$RC" 0
 same "P4: untouched Writes file and uncommitted claim are freed at PR park" \

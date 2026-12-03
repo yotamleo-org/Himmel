@@ -2195,6 +2195,9 @@ def op_narrow(a):
     if not pr and (getattr(a, 'pr_park', False) or getattr(a, 'to_branch_diff', False)):
         res = run_bounded(gh_read_argv() + ['pr', 'view', '--json', 'number', '-q', '.number'], GH_TIMEOUT, cwd=cwd, env=quiet_gh_env())
         pr = res[1].strip() if res and res[0] == 0 else ''
+        if not pr.isdigit():
+            fault('no open PR found for the branch', '', a.key)
+            return 0
     if not pr.isdigit():
         sys.stderr.write('holds: narrow --apply needs --pr N\n')
         return 2
