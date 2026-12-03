@@ -110,7 +110,7 @@ sr_setup() {
     local a="$1" b0 f
     mkdir -p "$a/docs/handover" "$a/scripts/hooks" "$a/scripts/testing" "$a/scripts/observability" "$a/scripts/ci" "$a/scripts/lint" "$a/.claude/commands" || return 1
     for f in scripts/testing/check-unwired-hooks.sh scripts/testing/test-unwired-hooks.sh scripts/ci/check-host-file-read-sinks.sh \
-             scripts/lint/shell-lint.sh scripts/lint/hook-parse-check.sh \
+             scripts/lint/shell-lint.sh scripts/lint/shell-lint-batch.py scripts/lint/shell-lint-batch.awk scripts/lint/hook-parse-check.sh \
              scripts/ci/check-doc-byte-budgets.sh scripts/ci/check-claude-md-budget.sh; do
         cp "$SR_ROOT/$f" "$a/$f" || return 1
     done

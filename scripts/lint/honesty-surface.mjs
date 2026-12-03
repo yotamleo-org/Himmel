@@ -208,10 +208,21 @@ function precommitFiles() {
   return `^(${triggers()}|.*\\.(${exts}))$`;
 }
 
+function stagedDeletedTrigger(root, fullScan) {
+  const deleted = execFileSync(
+    'git',
+    ['-C', root, '-c', 'core.quotePath=false', 'diff', '--cached', '--no-renames', '--name-only', '--diff-filter=D', '-z'],
+    { encoding: 'utf8' },
+  );
+  return deleted.split('\0').some((path) => path && fullScan.test(path));
+}
+
 function selected(root, paths) {
   const files = surfaceFiles(root);
   if (!paths.length) return files;
   const want = new Set(paths.map((p) => relative(root, resolve(p)).split(sep).join('/')));
+  const fullScan = new RegExp(`^${triggers()}$`);
+  if ([...want].some((path) => fullScan.test(path)) || stagedDeletedTrigger(root, fullScan)) return files;
   return files.filter((f) => want.has(f));
 }
 

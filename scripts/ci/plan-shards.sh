@@ -27,9 +27,7 @@
 # Platform guard: bash 3.2+; Linux CI is the only caller.
 set -uo pipefail
 
-# The lint and leak-classes jobs take ~11-12 min on a PR, so a shard finishing
-# inside 10 min does not lengthen the run.
-TARGET_S=600
+TARGET_S=90
 LANES=4
 
 n="${1:-}"

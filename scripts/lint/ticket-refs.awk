@@ -80,6 +80,28 @@ function comment_start(p, s, which,   i, c, q, n, prev, js) {
 }
 
 function ltrim(s) { sub(/^[ \t]+/, "", s); return s }
+function unquote_c(s,   out, i, c, n, oct) {
+    if (s !~ /^".*"$/) return s
+    s = substr(s, 2, length(s) - 2)
+    out = ""; n = length(s)
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c != "\\") { out = out c; continue }
+        c = substr(s, ++i, 1)
+        if (c == "t") out = out "\t"
+        else if (c == "n") out = out "\n"
+        else if (c == "r") out = out "\r"
+        else if (c == "a") out = out "\a"
+        else if (c == "b") out = out "\b"
+        else if (c == "v") out = out "\v"
+        else if (c == "f") out = out "\f"
+        else if (substr(s, i, 3) ~ /^[0-7][0-7][0-7]$/) {
+            oct = (c + 0) * 64 + (substr(s, i + 1, 1) + 0) * 8 + (substr(s, i + 2, 1) + 0)
+            out = out sprintf("%c", oct); i += 2
+        } else out = out c
+    }
+    return out
+}
 function whole_line_comment(s) {
     s = ltrim(s)
     return (s ~ /^#/ && s !~ /^#!/) || s ~ /^\/\//
@@ -197,7 +219,7 @@ BEGIN {
     if (keyre == "") fatal("the rule list has no key row")
     if (testre == "") fatal("the rule list has no test row")
     if (binlist != "") {
-        while ((getline bp < binlist) > 0) bin[bp] = 1
+        while ((getline bp < binlist) > 0) bin[unquote_c(bp)] = 1
         close(binlist)
     }
     if (mode != "diff" && mode != "count" && mode != "tree" && mode != "exempt") fatal("mode must be diff, count, tree or exempt")
@@ -217,18 +239,28 @@ mode == "tree" {
     next
 }
 
-/^\+\+\+ / {
-    path = substr($0, 7)
-    if ($0 == "+++ /dev/null" || (path in bin)) path = ""
+/^diff --git / { remaining = 0; next }
+/^\+\+\+ / && remaining <= 0 {
+    raw = substr($0, 5)
+    if (raw == "/dev/null") path = ""
+    else {
+        if (raw !~ /^".*"$/) sub(/\t$/, "", raw)
+        else raw = unquote_c(raw)
+        sub(/^b\//, "", raw)
+        path = (raw in bin) ? "" : raw
+    }
     blk = 0; doc = ""
     next
 }
 /^@@ / {
-    n = $0; sub(/^@@ -[0-9,]+ \+/, "", n); sub(/[ ,].*/, "", n); ln = n + 0
+    n = $0; sub(/^@@ -[0-9,]+ \+/, "", n); sub(/ .*/, "", n)
+    remaining = split(n, span, ",") == 2 ? span[2] + 0 : 1
+    ln = span[1] + 0
     blk = 0; doc = ""
     next
 }
 /^\+/ {
+    remaining--
     if (path != "") {
         t = substr($0, 2)
         if (mode == "count") {
@@ -244,6 +276,7 @@ mode == "tree" {
     ln++
     next
 }
+/^ / && remaining > 0 { remaining--; ln++ }
 
 END {
     if (failed) exit failed
