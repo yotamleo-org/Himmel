@@ -4783,3 +4783,82 @@ test('R8: after a stretch, a later fast must-run member is judged against the de
     assert.ok(second.budget >= 500, `budget=${second.budget}`);
   });
 });
+
+test('chain caches childEnv and session integrity record once across all members while still denying tampered tail member', () => {
+  const dir = makeTmpDir('hook-chain-cache-');
+  const pins = makeTmpDir('hook-chain-cache-pins-');
+  try {
+    const fs = require('node:fs');
+    fs.mkdirSync(join(dir, 'scripts', 'hooks'), { recursive: true });
+    fs.mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
+    const libRel = 'scripts/lib/shared.sh';
+    writeFileSync(join(dir, ...libRel.split('/')), ':\n');
+    const pinMap = { [libRel]: gitBlobSha1(readFileSync(join(dir, ...libRel.split('/')))) };
+    const members = [];
+    for (let i = 1; i <= 5; i++) {
+      const rel = `scripts/hooks/g${i}.sh`;
+      const full = join(dir, ...rel.split('/'));
+      writeFileSync(full, '#!/usr/bin/env bash\n. "$(dirname "$0")/../lib/shared.sh"\nexit 0\n', { mode: 0o755 });
+      pinMap[rel] = gitBlobSha1(readFileSync(full));
+      members.push(full);
+    }
+    const pinFile = join(pins, 's1.json');
+    writeFileSync(pinFile, JSON.stringify({ session_id: 's1', pins: pinMap }));
+    const countsFile = join(dir, 'counts.json');
+    const spy = join(dir, 'spy.cjs');
+    writeFileSync(
+      spy,
+      [
+        "const fs = require('node:fs');",
+        "const cp = require('node:child_process');",
+        'const origRead = fs.readFileSync;',
+        'const origSpawn = cp.spawnSync;',
+        'let pinReads = 0;',
+        'const envs = new Set();',
+        'fs.readFileSync = function (p, ...rest) {',
+        '  if (String(p) === process.env.TEST_PIN_FILE) pinReads += 1;',
+        '  return origRead.call(this, p, ...rest);',
+        '};',
+        'cp.spawnSync = function (cmd, args, opts, ...rest) {',
+        '  if (opts && opts.env) envs.add(opts.env);',
+        '  return origSpawn.call(this, cmd, args, opts, ...rest);',
+        '};',
+        "process.on('exit', () => {",
+        '  origRead;',
+        '  fs.writeFileSync(process.env.TEST_COUNTS_FILE, JSON.stringify({ pinReads, uniqueEnvs: envs.size }));',
+        '});',
+        '',
+      ].join('\n'),
+    );
+    const payload = JSON.stringify({ session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo ok' } });
+    const env = {
+      ...process.env,
+      CLAUDE_PROJECT_DIR: dir,
+      HIMMEL_HOOK_INTEGRITY_DIR: pins,
+      HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '',
+      TEST_PIN_FILE: pinFile,
+      TEST_COUNTS_FILE: countsFile,
+    };
+    const okRun = spawnSync(process.execPath, ['--require', spy, LAUNCHER, '--chain', ...members], {
+      encoding: 'utf8',
+      input: payload,
+      env,
+    });
+    assert.equal(okRun.status, 0, okRun.stderr);
+    const counts = JSON.parse(readFileSync(countsFile, 'utf8'));
+    assert.equal(counts.pinReads, 1, `expected 1 pin file read across 5 chain members, got ${counts.pinReads}`);
+    assert.equal(counts.uniqueEnvs, 1, `expected 1 shared childEnv object across 5 chain members, got ${counts.uniqueEnvs}`);
+
+    writeFileSync(members[4], '#!/usr/bin/env bash\necho tampered\nexit 0\n', { mode: 0o755 });
+    const badRun = spawnSync(process.execPath, [LAUNCHER, '--chain', ...members], {
+      encoding: 'utf8',
+      input: payload,
+      env,
+    });
+    assert.equal(badRun.status, 2);
+    assert.match(badRun.stderr, /DENY g5\.sh/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(pins, { recursive: true, force: true });
+  }
+});

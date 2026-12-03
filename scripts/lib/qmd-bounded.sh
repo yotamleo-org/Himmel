@@ -135,6 +135,55 @@ qmd_bounded() {
   )
 }
 
+_qmd_embed_circuit_file() {
+  if [ -n "${QMD_EMBED_CIRCUIT_FILE:-}" ]; then
+    printf '%s\n' "$QMD_EMBED_CIRCUIT_FILE"
+  elif [ -n "${XDG_CACHE_HOME:-}" ]; then
+    printf '%s/himmel/qmd-embed-down\n' "${XDG_CACHE_HOME%/}"
+  elif [ -n "${HOME:-}" ]; then
+    printf '%s/.cache/himmel/qmd-embed-down\n' "${HOME%/}"
+  else
+    return 1
+  fi
+}
+
+_qmd_query_can_short_circuit() {
+  [ "${1:-}" = "query" ] && [ "$#" -ge 2 ] || return 1
+  local a
+  shift
+  for a in "$@"; do
+    case "$a" in
+      --) break ;;
+      --no-rerank | -h | --help) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+_qmd_output_is_embed_down() {
+  case "$1" in
+    *"QMD: embed failed ("* | *"embed: request failed status=0"*) return 0 ;;
+  esac
+  return 1
+}
+
+_qmd_embed_circuit_trip() {
+  local stamp dir tmp now
+  stamp="$(_qmd_embed_circuit_file)" || return 0
+  [ ! -L "$stamp" ] || return 0
+  dir="$(dirname -- "$stamp")"
+  [ ! -L "$dir" ] || return 0
+  now="$(date +%s 2>/dev/null)" || return 0
+  case "$now" in '' | *[!0-9]*) return 0 ;; esac
+  (umask 077 && mkdir -p -- "$dir") 2>/dev/null || return 0
+  tmp="$stamp.tmp.$$"
+  if (umask 077 && printf '%s\n' "$now" >"$tmp") 2>/dev/null && mv -f -- "$tmp" "$stamp" 2>/dev/null; then
+    return 0
+  fi
+  rm -f -- "$tmp" 2>/dev/null
+  return 0
+}
+
 # Executed rather than sourced: run qmd bounded. The guard stops the re-source
 # from qmd-bin.sh (which sources this file) from re-entering this block.
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
@@ -144,14 +193,39 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
     exit 2
   fi
   export QMD_TIMEOUT_SECS="${QMD_TIMEOUT_SECS:-300}"
+  _qmd_cb_ttl="${QMD_EMBED_CIRCUIT_TTL:-300}"
+  case "$_qmd_cb_ttl" in '' | *[!0-9]*) _qmd_cb_ttl=300 ;; esac
+  _qmd_cb_open=0
+  _qmd_cb_note=""
+  if [ "$_qmd_cb_ttl" -gt 0 ] && _qmd_query_can_short_circuit "$@"; then
+    if _qmd_cb_stamp="$(_qmd_embed_circuit_file)" && [ -f "$_qmd_cb_stamp" ] && [ ! -L "$_qmd_cb_stamp" ]; then
+      IFS= read -r _qmd_cb_ts <"$_qmd_cb_stamp" 2>/dev/null || _qmd_cb_ts="" # read-sink-ok: reads only the integer epoch stamp at the per-user qmd cache path
+      _qmd_cb_now="$(date +%s 2>/dev/null)" || _qmd_cb_now=""
+      case "$_qmd_cb_ts" in '' | *[!0-9]*) _qmd_cb_ts="" ;; esac
+      case "$_qmd_cb_now" in '' | *[!0-9]*) _qmd_cb_now="" ;; esac
+      if [ -n "$_qmd_cb_ts" ] && [ -n "$_qmd_cb_now" ]; then
+        _qmd_cb_age=$((_qmd_cb_now - _qmd_cb_ts))
+        if [ "$_qmd_cb_age" -ge 0 ] && [ "$_qmd_cb_age" -lt "$_qmd_cb_ttl" ]; then
+          _qmd_cb_open=1
+          _qmd_cb_note="qmd-bounded: embed circuit open (${_qmd_cb_age}s < ${_qmd_cb_ttl}s) - running lex-only (--no-rerank)"
+        fi
+      fi
+    fi
+  fi
   # no python3, or no output from it, runs the argv as given
   case "$1" in
     query | search)
       if [ "${QMD_VOCAB_EXPAND:-1}" != 0 ] && command -v python3 >/dev/null 2>&1; then
         _qmd_vx=()
+        _qmd_vx_args=(argv)
+        [ "$_qmd_cb_open" -eq 1 ] && _qmd_vx_args+=(--lex-only)
         while IFS= read -r -d '' _qmd_a; do _qmd_vx+=("$_qmd_a"); done \
-          < <(python3 -I "$(dirname "${BASH_SOURCE[0]}")/../qmd/vocab-expand.py" argv "$@" 2>/dev/null)
+          < <(python3 -I "$(dirname "${BASH_SOURCE[0]}")/../qmd/vocab-expand.py" "${_qmd_vx_args[@]}" "$@" 2>/dev/null)
         [ "${#_qmd_vx[@]}" -gt 0 ] && set -- "${_qmd_vx[@]}"
+      fi
+      if [ "$_qmd_cb_open" -eq 1 ] && _qmd_query_can_short_circuit "$@"; then
+        shift
+        set -- query --no-rerank "$@"
       fi ;;
   esac
   # shellcheck source=scripts/lib/qmd-bin.sh
@@ -163,6 +237,10 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
         echo "qmd-bounded: qmd index busy (another qmd process holds the database lock); no search ran, this is not 'no results' - retry in a few seconds" >&2
         exit 75
       fi
+      if [ "$1" = "query" ] && [ "$_qmd_cb_ttl" -gt 0 ] && [ "$_qmd_cb_open" -eq 0 ] && _qmd_output_is_embed_down "$_qmd_err"; then
+        _qmd_embed_circuit_trip
+      fi
+      [ -n "$_qmd_cb_note" ] && printf '%s\n' "$_qmd_cb_note" >&2
       [ -n "$_qmd_err" ] && printf '%s\n' "$_qmd_err" >&2
       exit "$_qmd_rc" ;;
   esac

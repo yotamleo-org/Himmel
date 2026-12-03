@@ -111,5 +111,10 @@ want="lex: chief run claude \"-p\"${nl}lex: console run claude \"-p\"|lex: chief
 if [ "$got" = "$want" ]; then pass "V17 a dash word is quoted in every lex line, the vec line and a search that does not expand"
 else fail "V17 got='$got'"; fi
 
+got="$(python3 -I "$VX" doc --lex-only query "how does the chief start a worker")|$(python3 -I "$VX" doc --lex-only query "prompt cache")|$(argv --lex-only query -c himmel "prompt cache")$(argv --lex-only query -c himmel "the chief")"
+want="lex: chief start worker${nl}lex: console start leg|lex: prompt cache|query|-c|himmel|--no-rerank|--|lex: prompt cache|query|-c|himmel|--no-rerank|--|lex: chief${nl}lex: console|"
+if [ "$got" = "$want" ]; then pass "V18 --lex-only formats query as lex-only with --no-rerank whether or not registry words match"
+else fail "V18 got='$got'"; fi
+
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"

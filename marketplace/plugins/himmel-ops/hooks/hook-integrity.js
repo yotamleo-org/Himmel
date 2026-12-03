@@ -1105,8 +1105,8 @@ function honourBypass(scriptPath, sessionId) {
   }
 }
 
-function verifyProjectHookIntegrity(scriptPath, sessionId) {
-  const result = verifyIntegrityUnbypassed(scriptPath, sessionId);
+function verifyProjectHookIntegrity(scriptPath, sessionId, cache) {
+  const result = verifyIntegrityUnbypassed(scriptPath, sessionId, cache);
   if (result.ok || process.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK !== '1') return result;
   return honourBypass(scriptPath, sessionId) ? { ok: true } : result;
 }
@@ -1473,15 +1473,28 @@ function sourcedClosure(file, root) {
 
 const RUNNER_LIBS = ['lib/harness-tool-translate.js', 'lib/harness-tool-map.json'];
 
-function verifyRunnerLibs(runnerDir, sessionId) {
+function loadCachedRecord(sessionId, cache) {
+  const recordPath = integrityRecordPath(sessionId);
+  if (cache && recordPath && cache.has(recordPath)) {
+    return { record: cache.get(recordPath) };
+  }
+  const loaded = loadRecordAcrossPublish(sessionId);
+  if (cache && recordPath && loaded.record && !loaded.denyReason) {
+    cache.set(recordPath, loaded.record);
+  }
+  return loaded;
+}
+
+function verifyRunnerLibs(runnerDir, sessionId, cache) {
   const projectDir = process.env.CLAUDE_PROJECT_DIR;
   if (!projectDir) return { ok: true };
   const runnerForeign = pathLocality(runnerDir, projectDir) === 'foreign';
   const realRunnerDir = normalize(resolveReal(runnerDir));
+  const activeCache = cache || new Map();
   for (const rel of RUNNER_LIBS) {
     const file = path.join(runnerDir, rel);
     if (runnerForeign && pathLocality(file, projectDir) === 'foreign') continue;
-    let verdict = verifyOneFile(file, sessionId, true);
+    let verdict = verifyOneFile(file, sessionId, true, activeCache);
     const resolved = normalize(resolveReal(file));
     if (verdict.ok && resolved !== normalize(path.join(realRunnerDir, rel))) {
       verdict = { ok: false, relPath: normalize(path.relative(resolveReal(projectDir), file)), reason: `${SOURCED_DENY}it resolves through a link to ${resolved}, not to its place beside the runner` };
@@ -1496,10 +1509,10 @@ const GUARD_DATA = /^scripts\/(?:harnesses\/(?:[^/]+\.json|registry\.jq)|himmelc
 const GUARD_DATA_DIRS = ['scripts/harnesses', 'scripts/himmelctl/lib'];
 const guardDataVerdicts = new Map();
 
-function verifyGuardData(sessionId) {
+function verifyGuardData(sessionId, cache) {
   if (guardDataVerdicts.has(sessionId)) return guardDataVerdicts.get(sessionId);
   const projectDir = process.env.CLAUDE_PROJECT_DIR;
-  const pins = recordPins(loadIntegrityRecord(sessionId)) || {};
+  const pins = recordPins(loadCachedRecord(sessionId, cache).record) || {};
   const rels = new Set(Object.keys(pins).filter((rel) => GUARD_DATA.test(rel)));
   for (const dir of GUARD_DATA_DIRS) {
     let names = [];
@@ -1512,15 +1525,16 @@ function verifyGuardData(sessionId) {
   }
   let verdict = { ok: true };
   for (const rel of [...rels].sort()) {
-    verdict = verifyOneFile(path.join(projectDir, rel), sessionId, true);
+    verdict = verifyOneFile(path.join(projectDir, rel), sessionId, true, cache);
     if (!verdict.ok) break;
   }
   guardDataVerdicts.set(sessionId, verdict);
   return verdict;
 }
 
-function verifyIntegrityUnbypassed(scriptPath, sessionId) {
-  const member = verifyOneFile(scriptPath, sessionId, false);
+function verifyIntegrityUnbypassed(scriptPath, sessionId, cache) {
+  const activeCache = cache || new Map();
+  const member = verifyOneFile(scriptPath, sessionId, false, activeCache);
   if (!member.ok || !member.walk) return member;
   const root = normalize(resolveReal(process.env.CLAUDE_PROJECT_DIR));
   const seen = new Set([normalize(resolveReal(scriptPath))]);
@@ -1549,12 +1563,12 @@ function verifyIntegrityUnbypassed(scriptPath, sessionId) {
       if (seen.size > MAX_CLOSURE_FILES) {
         return { ok: false, relPath: path.relative(root, lib), reason: `${SOURCED_DENY}the closure exceeds ${MAX_CLOSURE_FILES} files` };
       }
-      const verdict = verifyOneFile(lib, sessionId, true);
+      const verdict = verifyOneFile(lib, sessionId, true, activeCache);
       if (!verdict.ok) return verdict;
       queue.push(lib);
     }
   }
-  return verifyGuardData(sessionId);
+  return verifyGuardData(sessionId, activeCache);
 }
 
 function pathLocality(scriptPath, projectDir) {
@@ -1567,7 +1581,7 @@ function pathLocality(scriptPath, projectDir) {
 // One file's check. `walk` on the result says a pin record exists and the file
 // is project-local, i.e. there is something to verify its closure against.
 // `strict` (a sourced lib): no pin for any of its identities denies.
-function verifyOneFile(scriptPath, sessionId, strict) {
+function verifyOneFile(scriptPath, sessionId, strict, cache) {
   // ---- FAST PATH: strictly git-free, no child process, on every hook call ----
   const projectDir = process.env.CLAUDE_PROJECT_DIR;
   if (!projectDir) return { ok: true };
@@ -1587,7 +1601,7 @@ function verifyOneFile(scriptPath, sessionId, strict) {
       break;
   }
   const relPath = resolvedScript.slice(resolvedProject.length + 1);
-  const loaded = loadRecordAcrossPublish(sessionId);
+  const loaded = loadCachedRecord(sessionId, cache);
   if (loaded.denyReason) return { ok: false, relPath, reason: loaded.denyReason };
   let { record } = loaded;
   let pins = recordPins(record);
@@ -1632,6 +1646,7 @@ function verifyOneFile(scriptPath, sessionId, strict) {
     }
     if (actual === expected) continue;
     // -------------------------------- MISMATCH: re-pin or deny ---
+    if (cache) cache.delete(integrityRecordPath(sessionId));
     try {
       const verdict = resolveMismatch({ projectDir, relPath: key, actual, record, sessionId });
       if (!verdict.ok) return verdict;
@@ -1643,6 +1658,7 @@ function verifyOneFile(scriptPath, sessionId, strict) {
     }
   }
   if (strict && !pinned) {
+    if (cache) cache.delete(integrityRecordPath(sessionId));
     try {
       return adoptUnpinnedLib({ projectDir, relPath, record, sessionId, scriptPath });
     } catch (_e) {
