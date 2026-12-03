@@ -298,10 +298,14 @@ CLAUDE_LEAF_TP="$TMP/claude-leaf-transcript.jsonl"
 printf '{"type":"user","message":{"role":"user","content":"ROUTE: extract\\nextract items"}}\n{"type":"assistant","message":{"role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"working"}]}}\n' >"$CLAUDE_LEAF_TP"
 run_claude_chain t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}' deny "Haiku transcript caller denied on T3 launch via wired settings" "leaf helpers never delegate" ".transcript_path = \"$CLAUDE_LEAF_TP\""
 run_claude_chain Agent '{"description":"sub","prompt":"ROUTE: research\nx","subagent_type":"Explore","model":"sonnet"}' deny "Haiku transcript caller denied on native Agent via wired settings" "leaf helpers never delegate" ".transcript_path = \"$CLAUDE_LEAF_TP\""
-if grep -qE '^disallowedTools:.*mcp__t3-code__t3_thread_launch.*mcp__t3-code__create_threads.*mcp__t3-code__delegate_task' "$REPO/.claude/agents/haiku-worker.md"; then
+HW_MISSING=""
+for t in Agent mcp__t3-code__t3_thread_launch mcp__t3-code__create_threads mcp__t3-code__delegate_task; do
+    grep -E '^disallowedTools:' "$REPO/.claude/agents/haiku-worker.md" | grep -qE "(^|[ ,:])$t([ ,]|$)" || HW_MISSING="$HW_MISSING $t"
+done
+if [ -z "$HW_MISSING" ]; then
     ok "claude: haiku-worker.md disallows Agent and all three T3 launch tools"
 else
-    bad "claude: haiku-worker.md missing T3 launch tools in disallowedTools"
+    bad "claude: haiku-worker.md disallowedTools is missing:$HW_MISSING"
 fi
 
 CODEX_LUNA_LAUNCH='{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}'

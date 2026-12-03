@@ -1638,3 +1638,47 @@ test('explicit instance profiles verify against their driver catalog', () => {
   assert.equal(verify('claude_worker', 'claude-opus-5-5').ok, true);
   assert.equal(verify('anthropic', 'gemini-4-carbon').ok, false);
 });
+
+test('named-lane selection and cross-lane verification preserve provider pins and family exclusions', () => {
+  const table = loadTable();
+  const liveSnap = snap({
+    lanes: {
+      ...snap().lanes,
+      'codex-t3': lane({ models: { 'gpt-6.2-sol': { bank: 'open' } } }),
+      'antigravity-t3': lane({ models: { 'gemini-4-neon': { bank: 'open' } } }),
+    },
+  });
+  assert.equal(decideWith(table, liveSnap, { kind: 'build', named_lane: 'codex-t3', provider: 'anthropic' }, REGISTRY).refusal, 'no-lane');
+  assert.equal(decideWith(table, { lanes: null }, { kind: 'build', named_lane: 'codex-t3', provider: 'anthropic' }, REGISTRY).refusal, 'no-lane');
+  assert.equal(decideWith(table, liveSnap, { kind: 'build', named_lane: 'codex-t3', provider: 'openai-codex' }, REGISTRY).provider, 'openai-codex');
+  assert.equal(decideWith(table, liveSnap, { kind: 'build', named_lane: 'native', provider: 'anthropic' }, REGISTRY).provider, 'anthropic');
+
+  const dir = makeTmpDir('route-pin-verify-');
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
+  const brief = join(dir, 'brief.md');
+  writeFileSync(brief, '> **Writes:** src/a.js\n> **Route:** v1 build standard high native sonnet\n');
+
+  const pinnedHelper = out(helperCli(['--route-line', 'ROUTE: build', '--provider', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
+  assert.equal(pinnedHelper.ok, false);
+  assert.equal(pinnedHelper.route.refusal, 'no-lane');
+
+  const pinnedBrief = out(rcli(['verify', '--brief', brief, '--kind', 'build', '--provider', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
+  assert.equal(pinnedBrief.ok, false);
+  assert.equal(pinnedBrief.route.refusal, 'no-lane');
+
+  const matchingCrossHelper = out(helperCli(['--route-line', 'ROUTE: build', '--provider', 'openai-codex', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
+  assert.equal(matchingCrossHelper.ok, true);
+  assert.equal(matchingCrossHelper.route.provider, 'openai-codex');
+
+  const excludedJudgeBad = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'openai-codex', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
+  assert.equal(excludedJudgeBad.ok, false);
+  assert.equal(excludedJudgeBad.route.refusal, 'no-lane');
+
+  const excludedJudgeCodex = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
+  assert.equal(excludedJudgeCodex.ok, true);
+  assert.equal(excludedJudgeCodex.route.provider, 'openai-codex');
+
+  const excludedJudgeAgy = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'antigravity', '--model', 'gemini-4-neon', '--effort', 'high'], env));
+  assert.equal(excludedJudgeAgy.ok, true);
+  assert.equal(excludedJudgeAgy.route.provider, 'google-antigravity');
+});

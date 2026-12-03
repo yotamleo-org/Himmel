@@ -49,13 +49,13 @@ _HIMMEL_USER_CLAUDE_MD_HEURISTIC="simplicity first"
 # other recorders: the block is in place whether or not the row lands, and a
 # standalone source (this file's own test) without provenance.sh records nothing.
 _ucm_record_block() {
-  local target="$1" payload="$2" created="$3" row=user-claude-md
+  local target="$1" payload="$2" created="$3" row=user-claude-md fallback="uninstall falls back to the template check"
   command -v prov_record >/dev/null 2>&1 || return 0
-  case "${target##*/}" in AGENTS.md) row=user-agents-md ;; GEMINI.md) row=user-gemini-md ;; esac
+  case "${target##*/}" in AGENTS.md) row=user-agents-md ;; GEMINI.md) row=user-gemini-md; fallback="uninstall will keep it" ;; esac
   prov_record insert block "$target" --unit himmel-working-principles --scope user --class code \
     --row "$row" --writer adopt.sh --field "marker=\"${_HIMMEL_USER_CLAUDE_MD_MARKER}\"" \
     --field "file_created=$created" --post-text "$payload" \
-    || echo "  warning: provenance record failed for $target (uninstall falls back to the template check)" >&2
+    || echo "  warning: provenance record failed for $target ($fallback)" >&2
   return 0
 }
 

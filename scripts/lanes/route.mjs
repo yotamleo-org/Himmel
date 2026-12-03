@@ -343,7 +343,9 @@ function isLegacyNamedOnly(registry, chain, named, callerModel) {
 function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
   const named = ask.named_lane;
   const entry = baseChainEntryForLane(named);
-  const L = snapshot.lanes[named];
+  const L = named === 'native'
+    ? { up: claudeLanes(registry).some((l) => snapshot.lanes[l.id]?.up), bank: 'open', egress: 'allow' }
+    : snapshot.lanes[named];
   if (isLegacyNamedOnly(registry, chain, named, ask.caller_model)) {
     if (!present(ask.caller_model)) return { refuse: `lane ${named} is used by name with the model the caller names; none was named` };
     if (!L?.up) return { refuse: `lane ${named} is down` };
@@ -354,7 +356,7 @@ function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
   if (!onThisChain) return { refuse: `lane ${named} is not on the ${chainName} chain by name` };
   if (!L?.up) return { refuse: `lane ${named} is down` };
   if (!NATIVE_ENTRIES.includes(named) && L.egress !== 'allow') return { refuse: `lane ${named} may not see this content` };
-  const bankOfModel = (id) => named === 'parent'
+  const bankOfModel = (id) => named === 'parent' || named === 'native'
     ? snapshot.lanes[aliasOfModel(table, id)]?.bank ?? 'unknown'
     : L.models?.[id]?.bank ?? snapshot.lanes[entry]?.models?.[id]?.bank ?? L.bank ?? snapshot.lanes[entry]?.bank ?? 'unknown';
   if (present(ask.caller_model)) {
@@ -489,6 +491,22 @@ function checkPinFlags(ask, base, refuse) {
   return null;
 }
 
+function providerConstraintError(ask, provider, laneLabel) {
+  if (present(ask.provider) && provider !== ask.provider) {
+    return `lane ${laneLabel || 'selected'} resolves to provider ${provider || 'unknown'}, not pinned provider ${ask.provider}`;
+  }
+  if (present(ask.exclude_family) && (!provider || provider === ask.exclude_family)) {
+    return `cannot select this lane outside excluded family ${ask.exclude_family}`;
+  }
+  return null;
+}
+
+function checkResolvedLane(ask, lane, resolved, baseId, refuse) {
+  if (resolved.refusal) return refuse(resolved.refusal, resolved.next, baseId);
+  const err = providerConstraintError(ask, resolved.provider, lane.lane ?? lane.laneId);
+  return err ? refuse('no-lane', err, baseId) : null;
+}
+
 export function decide(table, snapshot, ask, registry = loadRegistry()) {
   const tv = table.version;
   const refuse = (refusal, next, rule = null, extra = {}) => ({ refusal, next, rule: rule ?? refusal, table_version: tv, ...extra });
@@ -555,10 +573,8 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
   const resolved = lane.laneId
     ? resolveModel(registry, { lane: lane.laneId, modelClass: cls, chain: chainName, effort, model: lane.model, named: Boolean(lane.named), kind: ask.kind, liftFloor: true })
     : { provider: null, effort_resolved: effort ?? null, effort_sent: effort ?? null, clamped: false, floor_raised: false, ranked: false, evidence: null };
-  if (resolved.refusal) return refuse(resolved.refusal, resolved.next, base.id);
-  if (ask.exclude_family && (!resolved.provider || resolved.provider === ask.exclude_family)) {
-    return refuse('no-lane', `cannot select this lane outside excluded family ${ask.exclude_family}`, base.id);
-  }
+  const resolvedErr = checkResolvedLane(ask, lane, resolved, base.id, refuse);
+  if (resolvedErr) return resolvedErr;
 
   const review = matched.map((r) => fieldOf(r, 'review')).find(Boolean) ?? false;
   const answer = {
@@ -836,7 +852,7 @@ function findModelLaneId(registry, model) {
   return nonClaude?.id ?? null;
 }
 
-function compareNative(route, given, claudeAlias, isChief, add) {
+function compareNative(route, given, claudeAlias, isChief, instLane, add) {
   if (given.model) {
     const gotAlias = claudeAlias ?? given.model;
     if (gotAlias !== route.alias) add('model', route.alias, given.model);
@@ -846,6 +862,7 @@ function compareNative(route, given, claudeAlias, isChief, add) {
     if (!chiefEffortOk && given.effort !== route.effort) add('effort', route.effort, given.effort);
   }
   if (given.lane && route.lane !== null && given.lane !== route.lane) add('lane', route.lane, given.lane);
+  if (instLane === 'native' && present(route.provider) && route.provider !== 'anthropic') add('lane', route.lane ?? route.provider, given.instance);
 }
 
 function compareCrossLane(table, registry, route, ask, given, baseRow, instLane, isChief, differences, add) {
@@ -856,6 +873,10 @@ function compareCrossLane(table, registry, route, ask, given, baseRow, instLane,
   const recModel = rec && !rec.refusal ? rec.model : (route.model ?? route.alias);
   const recEffort = rec && !rec.refusal ? (rec.effort_resolved ?? route.effort) : route.effort;
   const laneObj = baseLaneId ? effectiveLane(registry, (registry.lanes ?? []).find((l) => l.id === baseLaneId)) : null;
+  if (laneObj) {
+    const err = providerConstraintError(ask, laneObj.provider ?? 'anthropic', targetLaneId);
+    if (err) return { kindRefusal: refused(table, 'no-lane', err, route.rule) };
+  }
   const m = laneObj?.models?.find((x) => x.id === String(given.model ?? '').toLowerCase());
   if (!m || !rankedClass(m) || !onChain(m, chainName)) {
     add('model', recModel, given.model);
@@ -898,7 +919,7 @@ function compare(table, route, ask, given, registry = loadRegistry()) {
   const isChief = baseRow?.family === 'chief';
   const claudeAlias = aliasOfModel(table, given.model);
   if (!((instLane && instLane !== 'native') || (present(given.model) && !claudeAlias))) {
-    compareNative(route, given, claudeAlias, isChief, add);
+    compareNative(route, given, claudeAlias, isChief, instLane, add);
     return { differences, recEffort: isChief && !differences.length ? given.effort : undefined };
   }
   return compareCrossLane(table, registry, route, ask, given, baseRow, instLane, isChief, differences, add);
@@ -915,6 +936,8 @@ function outcome(table, snapshot, ask, given, registry = loadRegistry()) {
   if (!cmp.differences.length && cmp.effective) {
     const { effective, targetLaneId } = cmp;
     if (effective.refusal) return refused(table, effective.refusal, effective.next, route.rule);
+    const err = providerConstraintError(ask, effective.provider, targetLaneId);
+    if (err) return refused(table, 'no-lane', err, route.rule);
     const effectiveRoute = { ...route, class: cmp.matchedCls, lane: targetLaneId, alias: aliasOfModel(table, effective.model) ?? effective.model,
       model: effective.model, provider: effective.provider, effort: effective.effort_resolved, effort_sent: effective.effort_sent,
       clamped: effective.clamped, ranked: effective.ranked, evidence: effective.evidence };
@@ -1097,7 +1120,8 @@ function verifyHelper(table, flags, deps) {
     const next = `no ROUTE line and no agent type that names a kind: open the prompt with ROUTE: <kind>; the kinds are ${helperKinds(table).join(', ')}`;
     return { ask, result: refused(table, 'no-route', next) };
   }
-  for (const key of ['ticket', 'leg', 'pr', 'repo', 'session', 'role']) if (present(flags[key])) ask[key] = flags[key];
+  for (const key of ['ticket', 'leg', 'pr', 'repo', 'session', 'role', 'provider']) if (present(flags[key])) ask[key] = flags[key];
+  if (present(flags['exclude-family'])) ask.exclude_family = flags['exclude-family'];
   if (flags.files) ask.files = flags.files.split(',').filter(Boolean);
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
