@@ -860,7 +860,8 @@ const INVARIANTS = {
       const base = decide(t, snap0, ask);
       if (row.pending.class) {
         const onSonnet = decide(t, snap0, { ...ask, caller_model: 'sonnet' });
-        assert.equal(onSonnet.alias, 'sonnet', `${row.id} must pass a caller on Sonnet`);
+        if (row.family === 'chief') assert.equal(onSonnet.class, row.today.class, `${row.id} keeps the active chief floor`);
+        else assert.equal(onSonnet.alias, 'sonnet', `${row.id} must pass a caller on Sonnet`);
         const onOpus = decide(t, snap0, { ...ask, caller_model: 'opus', step: { authority: 'tier-line', pointer: 'design: a multi-step design' } });
         const noTier = decide(t, snap0, { ...ask, caller_model: 'opus' });
         if (row.today.class === 'deep') assert.equal(noTier.alias, 'opus', `${row.id} today is Opus`);
@@ -1596,4 +1597,34 @@ test('judge family constraints hold without lane discovery and conflicting pins 
   const noAlternative = decideWith(loadTable(), { lanes: null }, { kind: 'judge', phase: 'first', delta_class: 'trust', head: 'abc1234', exclude_family: 'anthropic' }, nativeOnly);
   assert.equal(noAlternative.refusal, 'no-model-for-class');
 
+});
+
+test('chief verification uses the active floor, admits top escalation and returns a usable correction', () => {
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-chief-')) };
+  const verify = (kind, model, effort, instance) => out(helperCli(['--route-line', `ROUTE: ${kind}`, '--model', model, '--effort', effort, '--instance', instance], env));
+  for (const kind of ['chief', 'chief-coordination', 'chief-judgement', 'chief-operator']) {
+    for (const [model, instance] of [['claude-fable-5-2', 'claudeAgent'], ['gpt-6.2-astra', 'codex_relay']]) {
+      const { ok, route } = verify(kind, model, 'high', instance);
+      assert.deepEqual([ok, route.class, route.model, route.effort], [true, 'top', model, 'high'], kind);
+    }
+    assert.equal(verify(kind, 'sonnet', 'medium', 'claudeAgent').ok, false);
+    for (const [model, instance] of [['gpt-6.2-sol', 'codex_relay'], ['gemini-4-neon', 'antigravity_worker']]) {
+      const denied = verify(kind, model, 'medium', instance);
+      assert.equal(denied.ok, false, kind);
+      assert.equal(verify(kind, denied.route.model, denied.route.effort, instance).ok, true, kind);
+      assert.equal(verify(kind, model, 'high', instance).ok, true, kind);
+    }
+  }
+});
+
+test('explicit instance profiles verify against their driver catalog', () => {
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-profile-')) };
+  const verify = (instance, model) => out(helperCli(['--route-line', 'ROUTE: design', '--model', model, '--effort', 'high', '--instance', instance], env));
+  for (const instance of ['CODEX_relay', 'antigravity_worker', 'grok', 'unmapped']) {
+    assert.equal(verify(instance, 'claude-opus-5-5').ok, false, instance);
+  }
+  assert.equal(verify('grok', 'gemini-4-carbon').ok, false);
+  assert.equal(verify('claudeAgent', 'gemini-4-carbon').ok, false);
+  const carbon = verify('AGY', 'gemini-4-carbon');
+  assert.deepEqual([carbon.ok, carbon.route.lane], [true, 'antigravity-t3']);
 });

@@ -523,7 +523,7 @@ export function classTable(registry, classes) {
     }
   }
   const unranked = held.filter(({ m }) => !classes.some((cls) => Boolean(effortsIn(m, cls))));
-  out.push('', 'Unranked models run only when a caller names their lane, and the route records them as unranked:', '',
+  out.push('', 'Models awaiting qualification are listed below. An unranked model is eligible only when the chain lists its lane in `named_only` and the caller names both lane and model.', '',
     '| Lane | Model | Measured by |', '|---|---|---|');
   for (const { lane, m } of unranked) out.push(`| ${lane.id} | ${m.id} | ${m.measured_by ?? ''} |`);
   return out.join('\n') + '\n';

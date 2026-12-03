@@ -129,6 +129,30 @@ test('I5 a judge of a trust path resolves on the anthropic provider whichever la
   }
 });
 
+test('judge selection uses the actual parent model bank and prefers an unknown eligible bank over a spent one', () => {
+  const snapshot = snapshotOf(REG, { bank: { opus: 'spent' } });
+  const judge = (pins) => decide(REAL, snapshot, { kind: 'judge', phase: 'first', delta_class: 'trust', ...pins }, REG);
+  assert.equal(judge({ provider: 'anthropic' }).refusal, 'bank-spent');
+  assert.equal(judge({ named_lane: 'parent' }).refusal, 'bank-spent');
+  assert.equal(judge({ exclude_family: 'openai-codex' }).provider, 'google-antigravity');
+  const banks = snapshot.lanes['antigravity-t3'].models;
+  banks['gemini-4-neon'].bank = 'unknown';
+  banks['gemini-4-carbon'].bank = 'spent';
+  const pick = judge({ provider: 'google-antigravity' });
+  assert.deepEqual([pick.model, pick.bank], ['gemini-4-neon', 'unknown']);
+});
+
+test('route effort reflects both a provider ceiling and an inferred class floor', () => {
+  for (const wanted of ['xhigh', null]) {
+    const table = clone(REAL);
+    const chief = table.rows.find((row) => row.id === 'C1');
+    chief.proposed.class = 'top';
+    chief.proposed.effort = wanted;
+    const route = decide(table, snapshotOf(REG), { kind: 'chief', provider: 'google-antigravity' }, REG);
+    assert.deepEqual([route.effort, route.effort_sent, route.clamped], ['high', 'high', wanted === 'xhigh']);
+  }
+});
+
 test('I6 an unranked model resolves only when its lane is named, and is marked unranked', () => {
   const loose = resolveModel(REG, { lane: 'claudex', modelClass: 'standard', chain: 'impl', model: 'gpt-6.1-sol' });
   assert.equal(loose.refusal, 'no-model-for-class');

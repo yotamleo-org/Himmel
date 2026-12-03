@@ -162,7 +162,7 @@ export function resolveModel(registry, { lane, modelClass, chain, effort = null,
   }
   const isRanked = Boolean(effortsForClass(hit.model, modelClass)) && onChain(hit.model, chain) && kindAllowedForModel(hit.model, kind);
   const anyRanked = Boolean(rankedClass(hit.model));
-  if (!isRanked && (!named || anyRanked)) return refusal(`model ${hit.model.id} is not ranked for ${modelClass} on the ${chain} chain${anyRanked ? '' : ', so it runs only when its lane is named'}`);
+  if (!isRanked && (!named || anyRanked)) return refusal(`model ${hit.model.id} is not ranked for ${modelClass} on the ${chain} chain of lane ${lane}`);
   const adj = isRanked
     ? clampEffortForClass(hit.model, modelClass, effort, liftFloor)
     : (() => {
@@ -274,7 +274,7 @@ function openAuthority(table, snapshot, row, step, ask, rung) {
   }
 }
 
-function candidates(registry, snapshot, chainName, chain, cls, { effort = null, kind = null } = {}) {
+function candidates(registry, snapshot, chainName, chain, cls, { effort = null, kind = null, provider } = {}) {
   const out = [];
   for (const entry of chain.lanes) {
     const ranked = rankedModels(registry, entry, cls, chainName, { effort, kind });
@@ -282,13 +282,15 @@ function candidates(registry, snapshot, chainName, chain, cls, { effort = null, 
     if (NATIVE_ENTRIES.includes(entry)) {
       const alias = ranked[0].lane.id;
       const L = entry === 'native' ? snapshot.lanes[alias] : snapshot.lanes[entry];
-      out.push({ entry, lane: entry === 'native' ? alias : entry, laneId: alias, alias, model: ranked[0].model.id, provider: ranked[0].lane.provider ?? 'anthropic', up: Boolean(L?.up), bank: L?.bank ?? (entry === 'native' ? 'unknown' : 'open'), egress: 'allow' });
+      const bank = entry === 'parent' ? snapshot.lanes[alias]?.bank : L?.bank;
+      out.push({ entry, lane: entry === 'native' ? alias : entry, laneId: alias, alias, model: ranked[0].model.id, provider: ranked[0].lane.provider ?? 'anthropic', up: Boolean(L?.up), bank: bank ?? 'unknown', egress: 'allow' });
       continue;
     }
     const models = ranked.map((r) => r.model.id);
     const L = snapshot.lanes[entry];
     const bankOfModel = (id) => L?.models?.[id]?.bank ?? L?.bank ?? 'unknown';
-    const model = models.find((id) => bankOfModel(id) === 'open') ?? models.find((id) => bankOfModel(id) === 'spent') ?? models[0];
+    const fallbackBank = provider ? 'unknown' : 'spent';
+    const model = models.find((id) => bankOfModel(id) === 'open') ?? models.find((id) => bankOfModel(id) === fallbackBank) ?? models[0];
     out.push({ entry, lane: entry, laneId: entry, alias: model, model, provider: ranked[0].lane.provider ?? null, up: Boolean(L?.up), bank: bankOfModel(model), egress: L?.egress ?? 'deny' });
   }
   return out;
@@ -352,7 +354,9 @@ function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
   if (!onThisChain) return { refuse: `lane ${named} is not on the ${chainName} chain by name` };
   if (!L?.up) return { refuse: `lane ${named} is down` };
   if (!NATIVE_ENTRIES.includes(named) && L.egress !== 'allow') return { refuse: `lane ${named} may not see this content` };
-  const bankOfModel = (id) => L.models?.[id]?.bank ?? snapshot.lanes[entry]?.models?.[id]?.bank ?? L.bank ?? snapshot.lanes[entry]?.bank ?? 'unknown';
+  const bankOfModel = (id) => named === 'parent'
+    ? snapshot.lanes[aliasOfModel(table, id)]?.bank ?? 'unknown'
+    : L.models?.[id]?.bank ?? snapshot.lanes[entry]?.models?.[id]?.bank ?? L.bank ?? snapshot.lanes[entry]?.bank ?? 'unknown';
   if (present(ask.caller_model)) {
     const mBank = bankOfModel(ask.caller_model);
     if (mBank === 'spent') return { bank_refuse: `bank spent on lane ${named} for model ${ask.caller_model}; refusing rather than downgrading` };
@@ -378,7 +382,7 @@ function pickPinnedProvider(cands, chainName, cls, ask) {
 }
 
 function pickExcludedFamily(cands, chainName, cls, ask) {
-  const cross = cands.filter((c) => c.provider !== ask.exclude_family && c.up && (NATIVE_ENTRIES.includes(c.entry) || (c.egress === 'allow' && c.bank === 'open')));
+  const cross = cands.filter((c) => c.provider !== ask.exclude_family && c.up && c.egress === 'allow' && c.bank === 'open');
   if (!cross[0]) return { refuse: `no open lane outside family ${ask.exclude_family} on the ${chainName} chain may see this content and fills ${cls}` };
   return withBankNote(cross[0]);
 }
@@ -387,7 +391,7 @@ function pickLane(table, registry, snapshot, chainName, cls, ask) {
   const chain = table.chains[chainName];
   if (!snapshot?.lanes) return pickLaneless(table, registry, chain, chainName, cls, ask);
   if (present(ask.named_lane)) return pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask);
-  const cands = candidates(registry, snapshot, chainName, chain, cls, { effort: ask._target_effort ?? null, kind: ask.kind ?? null });
+  const cands = candidates(registry, snapshot, chainName, chain, cls, { effort: ask._target_effort ?? null, kind: ask.kind, provider: ask.provider });
   if (present(ask.provider)) return pickPinnedProvider(cands, chainName, cls, ask);
   if (present(ask.exclude_family)) return pickExcludedFamily(cands, chainName, cls, ask);
   const nativeCand = cands.find((c) => c.entry === 'native');
@@ -515,7 +519,10 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
   const authErr = checkRowAuthority(table, snapshot, base, step, ask, refuse) ?? checkPinFlags(ask, base, refuse);
   if (authErr) return authErr;
 
-  if (pending.class && present(ask.caller_model)) {
+  if (base.family === 'chief' && present(ask.caller_model)) {
+    const classes = callerQualifiedClasses(table, registry, ask.caller_model, ask.caller_effort);
+    if (!classes.includes(cls) && classes.includes('top')) cls = 'top';
+  } else if (pending.class && present(ask.caller_model)) {
     const p = resolvePendingClass(table, snapshot, registry, base, ask, step, cls, refuse);
     if (p.err) return p.err;
     cls = p.cls;
@@ -550,7 +557,6 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
   if (ask.exclude_family && (!resolved.provider || resolved.provider === ask.exclude_family)) {
     return refuse('no-lane', `cannot select this lane outside excluded family ${ask.exclude_family}`, base.id);
   }
-  const finalEffort = resolved.floor_raised && present(resolved.effort_resolved) ? resolved.effort_resolved : effort;
 
   const review = matched.map((r) => fieldOf(r, 'review')).find(Boolean) ?? false;
   const answer = {
@@ -561,7 +567,7 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
     lane: lane.lane,
     model: lane.model,
     alias: lane.alias,
-    effort: finalEffort,
+    effort: resolved.effort_resolved,
     agent_type: fieldOf(base, 'agent_type') ?? null,
     review,
     top_rung: fieldOf(base, 'top_rung'),
@@ -812,12 +818,12 @@ function parseBrief(path) {
 
 function laneOfInstance(instance) {
   if (!present(instance)) return null;
-  const v = String(instance);
-  if (v === 'codex') return 'codex-t3';
-  if (v === 'antigravity') return 'antigravity-t3';
+  const v = String(instance).toLowerCase();
+  if (v === 'codex' || v.startsWith('codex_')) return 'codex-t3';
   if (v === 'antigravity_design') return 'antigravity-t3-design';
   if (v === 'antigravity_creative') return 'antigravity-t3-creative';
-  if (v.startsWith('claude')) return 'native';
+  if (v === 'agy' || v === 'antigravity' || v.startsWith('antigravity_')) return 'antigravity-t3';
+  if (v === 'claude' || v === 'claudeagent' || v.startsWith('claudeagent_')) return 'native';
   return null;
 }
 
@@ -830,8 +836,7 @@ function findModelLaneId(registry, model) {
 function compareNative(route, given, claudeAlias, isChief, add) {
   if (given.model) {
     const gotAlias = claudeAlias ?? given.model;
-    const chiefTopOk = isChief && (gotAlias === 'opus' || gotAlias === 'fable');
-    if (!chiefTopOk && gotAlias !== route.alias) add('model', route.alias, given.model);
+    if (gotAlias !== route.alias) add('model', route.alias, given.model);
   }
   if (given.effort) {
     const chiefEffortOk = isChief && present(route.effort) && EFFORT_ORDER.indexOf(given.effort) >= EFFORT_ORDER.indexOf(route.effort);
@@ -857,12 +862,14 @@ function compareCrossLane(table, registry, route, ask, given, baseRow, instLane,
     const bound = Array.isArray(m.allowed_kinds) ? `runs only on kinds ${m.allowed_kinds.join(', ')}` : `is excluded from kind ${ask.kind}`;
     return { kindRefusal: refused(table, 'kind-mismatch', `model ${m.id} ${bound}; use ${recModel} at effort ${recEffort}`, route.rule) };
   }
-  const allowedClasses = isChief ? new Set(['deep', 'top']) : new Set([route.class]);
+  const allowedClasses = isChief ? new Set([route.class, 'top']) : new Set([route.class]);
   const matchedCls = classesAtEffort(m, given.effort).find((c) => allowedClasses.has(c));
   if (!matchedCls) {
     const anyCls = [...allowedClasses].find((c) => Boolean(effortsForClass(m, c)));
     if (anyCls && present(given.effort)) {
-      add('effort', clampEffortForClass(m, anyCls, route.effort, true)?.effort ?? effortsForClass(m, anyCls)[0], given.effort);
+      const needed = clampEffortForClass(m, anyCls, route.effort, true)?.effort ?? effortsForClass(m, anyCls)[0];
+      add('effort', needed, given.effort);
+      return { differences, recModel: m.id, recEffort: needed };
     } else {
       add('model', recModel, given.model);
     }
@@ -881,12 +888,15 @@ function compare(table, route, ask, given, registry = loadRegistry()) {
   const add = (field, wanted, got) => differences.push({ field, route: wanted, given: got });
   if (given.kind && given.kind !== ask.kind) add('kind', ask.kind, given.kind);
   const instLane = laneOfInstance(given.instance);
+  if (present(given.instance) && !instLane) {
+    return { kindRefusal: refused(table, 'no-lane', `no ranked driver lane for instance ${given.instance}`, route.rule) };
+  }
   const baseRow = table.rows.find((r) => r.id === route.rule);
   const isChief = baseRow?.family === 'chief';
   const claudeAlias = aliasOfModel(table, given.model);
   if (!((instLane && instLane !== 'native') || (present(given.model) && !claudeAlias))) {
     compareNative(route, given, claudeAlias, isChief, add);
-    return { differences };
+    return { differences, recEffort: isChief && !differences.length ? given.effort : undefined };
   }
   return compareCrossLane(table, registry, route, ask, given, baseRow, instLane, isChief, differences, add);
 }
@@ -896,6 +906,9 @@ function outcome(table, snapshot, ask, given, registry = loadRegistry()) {
   if (route.refusal) return { ok: false, route, differences: [{ field: 'refusal', route: route.refusal, given: route.next }] };
   const cmp = compare(table, route, ask, given, registry);
   if (cmp.kindRefusal) return cmp.kindRefusal;
+  if (!cmp.differences.length && !cmp.effective && present(cmp.recEffort)) {
+    return { ok: true, route: { ...route, effort: cmp.recEffort, effort_sent: cmp.recEffort }, differences: [] };
+  }
   if (!cmp.differences.length && cmp.effective) {
     const { effective, targetLaneId } = cmp;
     if (effective.refusal) return refused(table, effective.refusal, effective.next, route.rule);
