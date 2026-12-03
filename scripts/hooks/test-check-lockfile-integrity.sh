@@ -363,6 +363,10 @@ assert_says "no bun + staged lockfile → names the ~/.local/bin remedy" \
 # line about what was looked for.
 stage_docs_change
 rc=0
+out=$(run_gate 1.2.3) || rc=$?
+assert_eq "installed bun skips docs-only commit" 0 "$rc"
+assert_says "docs-only change skips the installed package manager" 'skipping scripts/vitals' "$out"
+rc=0
 out=$(run_gate_no_path_bun) || rc=$?
 unstage_docs_change
 assert_eq "no bun + docs-only commit → gate passes (exit 0)" "0" "$rc"
@@ -457,6 +461,40 @@ out=$(cd "$SITE_REPO" && "$BASH_ABS" "$GATE" 2>&1) || rc=$?
 assert_eq "untracked site/package-lock.json → gate blocks (exit 1)" "1" "$rc"
 assert_says "untracked site/package-lock.json → says it is not tracked" \
     "lockfile not tracked in git: site/package-lock.json" "$out"
+
+git -C "$SITE_REPO" add site/package-lock.json && git -C "$SITE_REPO" -c commit.gpgsign=false commit -qm lock || exit 1
+cat > "$STUB/npm" <<'EOF'
+#!/bin/sh
+if [ "$*" = "ci --dry-run --ignore-scripts" ]; then
+    printf '%s\n' "$*" > "$NPM_RECORD"
+    exit 1
+fi
+exit 0
+EOF
+chmod +x "$STUB/npm"
+printf 'docs\n' > "$SITE_REPO/notes.md"
+git -C "$SITE_REPO" add notes.md || exit 1
+rc=0
+out=$(cd "$SITE_REPO" && NPM_RECORD="$SITE_REPO/npm-record.txt" PATH="$STUB:$PATH" "$BASH_ABS" "$GATE" 2>&1) || rc=$?
+assert_eq "installed npm skips unrelated staged docs" 0 "$rc"
+if [ -e "$SITE_REPO/npm-record.txt" ]; then
+    echo "FAIL installed npm must not run on unrelated staged docs"
+    FAILED=$((FAILED + 1))
+else
+    echo "PASS installed npm not invoked on unrelated staged docs"
+fi
+rc=0
+out=$(cd "$SITE_REPO" && NPM_RECORD="$SITE_REPO/npm-record.txt" PATH="$STUB:$PATH" "$BASH_ABS" "$GATE" --all 2>&1) || rc=$?
+assert_eq "explicit full check runs npm even with staged docs" 1 "$rc"
+assert_says "explicit full check passes ci --dry-run --ignore-scripts" "ci --dry-run --ignore-scripts" "$(cat "$SITE_REPO/npm-record.txt" 2>/dev/null || true)"
+assert_says "explicit full check reports the npm failure" "lockfile drift detected in site" "$out"
+rm -f "$SITE_REPO/npm-record.txt"
+git -C "$SITE_REPO" -c commit.gpgsign=false commit -qm docs || exit 1
+rc=0
+out=$(cd "$SITE_REPO" && NPM_RECORD="$SITE_REPO/npm-record.txt" PATH="$STUB:$PATH" "$BASH_ABS" "$GATE" 2>&1) || rc=$?
+assert_eq "empty index still runs the failing npm check" 1 "$rc"
+assert_says "empty index passes ci --dry-run --ignore-scripts" "ci --dry-run --ignore-scripts" "$(cat "$SITE_REPO/npm-record.txt" 2>/dev/null || true)"
+assert_says "manual npm failure identifies package" "lockfile drift detected in site" "$out"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

@@ -28,6 +28,7 @@ assert_eq() {
 }
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/qmd-bounded.XXXXXX") || { echo "FAIL could not create temp dir"; exit 1; }
+export QMD_EMBED_CIRCUIT_FILE="$TMP/embed-circuit"
 # Every grandchild this suite starts writes its pid here; reap them on exit so
 # a failing case never leaves the orphan it was testing for.
 cleanup() {
@@ -370,6 +371,49 @@ if command -v qmd >/dev/null 2>&1; then
 else
     echo "SKIP T9: no qmd on PATH"
 fi
+
+mkdir -p "$TMP/t11bin" "$TMP/t11cfg"
+printf '%s\n' '#!/bin/sh' \
+    'has_nr=0' \
+    'for a in "$@"; do [ "$a" = "--no-rerank" ] && has_nr=1; done' \
+    'if [ "$has_nr" -eq 0 ] && [ "${T11_FAIL_EMBED:-}" = "timeout" ]; then' \
+    '  echo "QMD: embed failed (TimeoutError: request timed out)" >&2' \
+    'elif [ "$has_nr" -eq 0 ] && [ "${T11_FAIL_EMBED:-}" = "status0" ]; then' \
+    '  echo "embed: request failed status=0" >&2' \
+    'fi' \
+    'printf "%s|" "$@"' >"$TMP/t11bin/qmd"
+chmod +x "$TMP/t11bin/qmd"
+T11_CB="$TMP/t11-circuit"
+rm -f "$T11_CB"
+t11() {
+    env -u QMD_EMBED_MODEL -u QMD_RERANK_MODEL -u QMD_GENERATE_MODEL \
+        PATH="$TMP/t11bin:$PATH" BUN_INSTALL="$TMP/bun" QMD_CONFIG_DIR="$TMP/t11cfg" QMD_EMBED_CIRCUIT_FILE="$T11_CB" \
+        QMD_VOCAB_EXPAND="${QMD_VOCAB_EXPAND:-1}" \
+        bash "$LIB_DIR/qmd-bounded.sh" "$@" </dev/null
+}
+t11a_out=$(T11_FAIL_EMBED=timeout QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna "prompt cache" 2>"$TMP/t11a.err")
+assert_eq "T11a first embed failure runs full query and stamps circuit file" "query|-c|luna|prompt cache||yes" "$t11a_out|$([ -s "$T11_CB" ] && echo yes || echo no)"
+t11b_out=$(T11_FAIL_EMBED=timeout QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna "prompt cache" 2>"$TMP/t11b.err")
+case "$(cat "$TMP/t11b.err")" in
+    *"qmd-bounded: embed circuit open ("*"s < 300s) - running lex-only (--no-rerank)"*) t11b_note=yes ;;
+    *) t11b_note="no:$(cat "$TMP/t11b.err")" ;;
+esac
+assert_eq "T11b open circuit skips embed with --no-rerank lex-only doc and stderr note" "query|-c|luna|--no-rerank|--|lex: prompt cache||yes" "$t11b_out|$t11b_note"
+t11c_out=$(QMD_EMBED_CIRCUIT_TTL=300 t11 query -c himmel "the chief" 2>/dev/null)
+assert_eq "T11c open circuit expands fleet aliases as lex-only without vec leg" "query|-c|himmel|--no-rerank|--|lex: chief
+lex: console|" "$t11c_out"
+t11f_out=$(QMD_VOCAB_EXPAND=0 QMD_EMBED_CIRCUIT_TTL=0300 t11 query -c luna "claude -p mode" 2>"$TMP/t11f.err")
+assert_eq "T11f open circuit with QMD_VOCAB_EXPAND=0 and leading-zero TTL still emits lex-only doc" 'query|-c|luna|--no-rerank|--|lex: claude "-p" mode|' "$t11f_out"
+t11g_out=$(QMD_VOCAB_EXPAND=0 QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna 'claude "print mode" -p -"term"' 2>/dev/null)
+assert_eq "T11g open circuit without python quotes a dash word outside a phrase, keeps the phrase and a -\"term\" exclusion" 'query|-c|luna|--no-rerank|--|lex: claude "print mode" "-p" -"term"|' "$t11g_out"
+t11h_out="$(QMD_VOCAB_EXPAND=0 QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna 'vec: 5" disk' 2>/dev/null)$(QMD_VOCAB_EXPAND=0 QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna '5" disk' 2>/dev/null)$(QMD_VOCAB_EXPAND=1 QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna 'vec: 5" disk' 2>/dev/null)"
+assert_eq "T11h open circuit drops an unmatched quote into a lex doc, never a semantic query" 'query|-c|luna|--no-rerank|--|lex: 5 disk|query|-c|luna|--no-rerank|--|lex: 5 disk|query|-c|luna|--no-rerank|--|lex: 5 disk|' "$t11h_out"
+t11d_out=$(QMD_EMBED_CIRCUIT_TTL=0 t11 query -c luna "prompt cache" 2>"$TMP/t11d.err")
+assert_eq "T11d TTL=0 disables circuit breaker" "query|-c|luna|prompt cache||" "$t11d_out|$(cat "$TMP/t11d.err")"
+printf '000%s\n' "$(( $(date +%s) - 400 ))" >"$T11_CB"
+t11e_out=$(T11_FAIL_EMBED=status0 QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna "prompt cache" 2>"$TMP/t11e.err")
+t11e_age=$(( $(date +%s) - 10#$(cat "$T11_CB") ))
+assert_eq "T11e expired TTL probes full embed again and status=0 re-trips stamp" "query|-c|luna|prompt cache||yes" "$t11e_out|$([ "$t11e_age" -lt 10 ] && echo yes || echo "no:$t11e_age")"
 
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL PASS"

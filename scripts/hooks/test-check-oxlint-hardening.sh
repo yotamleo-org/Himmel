@@ -221,9 +221,11 @@ assert_says "bunx absent → loud WARN" "WARN check-oxlint-hardening: bunx not f
 # The stub's findings envelope is the real `--format json` shape this gate's
 # jq check already pins ({diagnostics, number_of_files, number_of_rules}).
 FILESFX=$(make_fixture) || exit 1; track_cleanup "$FILESFX"
-mkdir -p "$FILESFX/docs" "$FILESFX/scripts/lanes/fixtures"
+mkdir -p "$FILESFX/docs" "$FILESFX/scripts/lanes/fixtures" "$FILESFX/scripts/hooks" "$FILESFX/scripts/observability"
 printf '%s\n' '# notes' > "$FILESFX/docs/notes.md"
 printf '%s\n' 'x' > "$FILESFX/scripts/lanes/fixtures/skip.mjs"
+printf '%s\n' 'export const h = 1;' > "$FILESFX/scripts/hooks/g.mjs"
+printf '%s\n' 'export const o = 1;' > "$FILESFX/scripts/observability/o.mjs"
 rc=0
 out=$(cd "$FILESFX" && PATH="$FILESFX/bin:$PATH" OXLINT_STUB_MODE=clean OXLINT_STUB_RECORD="$FILESFX/record.txt" \
   "$BASH_ABS" "$GATE" --files docs/notes.md scripts/lanes/fixtures/skip.mjs scripts/lanes/gone.mjs 2>&1) || rc=$?
@@ -250,6 +252,14 @@ fi
 rc=0
 out=$(cd "$FILESFX" && PATH="$FILESFX/bin:$PATH" "$BASH_ABS" "$GATE" scripts/lanes/input.mjs 2>&1) || rc=$?
 assert_eq "a bare path argument (no --files) → usage exit 2" "2" "$rc"
+rc=0
+out=$(cd "$FILESFX" && PATH="$FILESFX/bin:$PATH" OXLINT_STUB_MODE=finding OXLINT_STUB_RECORD="$FILESFX/record.txt" \
+  "$BASH_ABS" "$GATE" --files .pre-commit-config.yaml 2>&1) || rc=$?
+assert_eq "a config change still blocks a finding" 1 "$rc"
+rec=$(cat "$FILESFX/record.txt" 2>/dev/null || true)
+for target in scripts/lanes scripts/jira/src scripts/telegram scripts/luna-vitals scripts/himmel-run scripts/hooks/g.mjs scripts/observability/o.mjs; do
+    assert_says "a config change checks $target" "arg=$target" "$rec"
+done
 rc=0
 out=$(cd "$FILESFX" && OXLINT_FAIL_CLOSED=1 PATH="$EMPTY_PATH" "$BASH_ABS" "$GATE" --files scripts/lanes/input.mjs 2>&1) || rc=$?
 assert_eq "OXLINT_FAIL_CLOSED=1 with no bunx → exit 1 (not fail-open)" "1" "$rc"

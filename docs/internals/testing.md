@@ -292,11 +292,13 @@ for the PR's diff (`SUITE_IMPACTED_FROM_BASE`). The script decides on the
 **full** sweep in any of these cases:
 
 - the PR changes a path listed in `scripts/ci/ci-trust-paths.txt` (ci.yml,
-  the runner, the selector, the trust list itself). Under
-  `SUITE_TIER_MODE=pr` only the selector-integrity paths count: ci.yml,
-  `run-shell-tests.sh`, `impacted-selection.sh`, `ci-trust-paths.txt`,
-  `suite-tiers.tsv`, `scripts/cr/impacted-*` and `anchor-handoff.sh`. Any other
-  trust path gets the impacted suites plus the PR tier;
+  the runner, the selector, the trust list itself). PR shards run
+  `SUITE_TIER_MODE=impacted`, which has no tier floor, so every trust path
+  counts. Under `SUITE_TIER_MODE=pr`, the rollback mode, only the
+  selector-integrity paths count: ci.yml, `run-shell-tests.sh`,
+  `impacted-selection.sh`, `ci-trust-paths.txt`, `suite-tiers.tsv`,
+  `scripts/cr/impacted-*` and `anchor-handoff.sh`. Any other trust path gets
+  the impacted suites plus the PR tier;
 - the base is not on `origin/main`;
 - the base predates the script;
 - the selector errors.
@@ -359,7 +361,7 @@ On a pull request the plan also sizes the matrix.
 `scripts/ci/plan-shards.sh` costs each selected suite from
 `scripts/ci/suite-durations.tsv`. A suite missing from the ledger costs the
 median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most 8) whose
-slowest shard stays under max(600 s, the 8-shard makespan). The shard total
+slowest shard stays under max(90 s, the 8-shard makespan). The shard total
 reaches the run step's `--shard i/N` and the aggregator's `--shards`. Push and
 nightly have no plan and keep 8 shards. If the `--list` fails, the plan falls
 back to the per-shard `shard-has-work.sh` probes at 8. Each shard runs through

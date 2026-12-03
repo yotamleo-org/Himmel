@@ -62,7 +62,6 @@ on:
     # Nightly, UTC: the only run with guard-corpus-full. Every nightly-only gate
     # below keys on THIS string via github.event.schedule, because the
     # main-sweep cron is also a `schedule` event and must stay ubuntu-only.
-    # SUITE_TIER_MODE=all runs on every non-pull_request run (a PR runs the pr tier).
     - cron: '17 7 * * *'
     # Main sweep, UTC, ubuntu-only, SUITE_TIER_MODE=all, the shape the
     # per-merge push run had. Nominal cadence: 01:43, 08:43, 15:43 and 22:43,
@@ -116,7 +115,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && 'plan' || 'plan (deferred)' }}
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 13 # p95 ~70s (the 60 s debounce sleep + checkout + plan); kept 13 for sleep + slow-runner headroom
+    timeout-minutes: 13
     outputs:
       run_node_suites: ${{ steps.plan.outputs.run_node_suites }}
       run_jira_cli_smoke: ${{ steps.plan.outputs.run_jira_cli_smoke }}
@@ -129,14 +128,6 @@ jobs:
       absent_shards: ${{ steps.shards.outputs.absent_shards }}
       shard_total: ${{ steps.shards.outputs.shard_total }}
     steps:
-      # Debounce. Every shell-unit shard needs this job, and a follow-up push
-      # within ~1 min of the last one cancels a run whose shards already took
-      # runners. A newer push cancels this run while it sleeps here, so no shard
-      # starts. A PR's first run (opened) has no earlier push to absorb, so it
-      # does not sleep. Cost: 1 runner-minute and 1 minute of latency per later push.
-      # test-ci-push-concurrency.sh holds the 45-90 s window and the opened skip.
-      - if: github.event.action != 'opened'
-        run: sleep 60
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -177,10 +168,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
         run: |
-          # A pull_request is never the nightly: tier is always pr here. The
-          # shards' SUITE_MANIFEST makes their runner decide the selection even
-          # with no base (mode full runs every tier), so the list asks with one.
-          export SUITE_TIER_MODE=pr GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
+          export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
           if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
           bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-20}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
@@ -542,9 +530,6 @@ jobs:
   # still fails them. test-ci-quick.sh holds the shape.
   #
   # Not changed, on purpose:
-  # - ci-quick waits behind the plan job (and its debounce sleep) because its
-  #   steps gate on plan's run_* outputs. Taking it out from behind plan drops
-  #   that gating, to save latency only.
   # - The groups share one workspace, so a group that edits the tree could turn
   #   a later one red (a false red, never a false green). The one destructive
   #   group, doc-invariants, runs last (test-ci-quick.sh Q5); a separate
@@ -2418,11 +2403,6 @@ jobs:
       # FAIL_LOG_DIR: full failed-suite logs land there and upload as an
       # artifact below — the inline tail is bounded, so without this the
       # failing assertion can be unrecoverable from Actions logs.
-      # SUITE_TIER_MODE: pr on a pull_request (the
-      # suite-tiers.tsv floor plus the impacted suites), all on every other run
-      # (the nightly, the main-sweep cron, a workflow_dispatch). Rollback is this
-      # 'pr' back to 'fast' here, in the aggregator and in the plan step.
-      # The aggregator below carries the same expression.
       # SUITE_CHANGED_SINCE: only on pull_request, where a base SHA exists —
       # a docs-only PR then skips the whole corpus (run-shell-tests.sh's own
       # docs-only fast lane); push/schedule/dispatch have no PR base to diff.
@@ -2449,7 +2429,7 @@ jobs:
           HOME_CANARY_TIMEOUT: "3300"
           HIMMEL_REQUIRE_UV: "1"
           FAIL_LOG_DIR: failed-suite-logs
-          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'all' }}
+          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_STOP_ON_FAIL: ${{ github.event_name == 'pull_request' && '1' || '' }}
           # The shards (60 min) always run the fast guard-corpus
           # subset; the full replay runs in the schedule-only guard-corpus-full job.
@@ -2529,11 +2509,6 @@ jobs:
   # 5. issues:write (beyond the workflow-level contents:read) is needed only
   #    by the shell-extended-nightly-issue.sh steps below — scoped to this
   #    job alone.
-  #    SUITE_TIER_DEFAULT `extended` suites only run under
-  #    SUITE_TIER_MODE=all (every non-PR run, set above at
-  #    shell-unit-shard), so a red extended suite can redden THIS job on any
-  #    non-PR run. The steps below report only the nightly, the one scheduled
-  #    tier-all run main-sweep-red skips; without them that red is silent.
   shell-unit:
     needs: [shell-unit-shard, plan]
     if: ${{ always() }}
@@ -2604,7 +2579,7 @@ jobs:
       - name: Every shard ran exactly the selection
         env:
           IMPACTED_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch && github.event.pull_request.base.sha || '' }}
-          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'all' }}
+          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_CHANGED_SINCE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           # Shards the plan left out because they had no suite. Empty
           # off a pull_request (every shard runs), where the plan job is skipped.
