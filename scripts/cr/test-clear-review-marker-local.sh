@@ -16,11 +16,13 @@ git checkout -qb topic || exit 1
 printf 'true\n' > code.sh || exit 1
 git add code.sh || exit 1
 git commit -qm change || exit 1
-mkdir -p scripts/cr scripts/lib scripts/hooks scripts/guardrails bin || exit 1
+mkdir -p scripts/ci scripts/cr scripts/lib scripts/hooks scripts/guardrails bin || exit 1
 cp "$src/cr/"{clear-review-marker.sh,anchor-handoff.sh,review-round.sh,ledger-amend-auth.js,blast-scope.cjs} scripts/cr/ || exit 1
 cp "$src/lib/"{chokepoint-seam-guard.sh,env-alias.sh,legacy-names.sh,shared-branch-lock.sh,review-default-base.sh,timeout-bin.sh} scripts/lib/ || exit 1
 cp "$src/guardrails/lib.sh" scripts/guardrails/ || exit 1
-cp "$src/hooks/check-cr-before-push.sh" scripts/hooks/ || exit 1
+cp "$src/hooks/"{check-cr-before-push.sh,check-commit-msg.sh} scripts/hooks/ || exit 1
+cp "$src/ci/check-pr-body-local.sh" scripts/ci/ || exit 1
+cp "$src/lib/"{attest-trailers.sh,check-pr-title.sh,ticket-id-internal.sh,project-mode.sh} scripts/lib/ || exit 1
 cat > bin/gh <<'SH'
 #!/bin/sh
 test "$1 $2" = "pr list"
@@ -66,7 +68,21 @@ clear_marker --pre-push || status=$?
 [ "$status" -eq 15 ] || exit 1
 [ -f "$marker" ] || exit 1
 review "$tip" || exit 1
-clear_marker --pre-push || exit 1
+status=0
+clear_marker --pre-push --dry-run || status=$?
+[ "$status" -eq 10 ] || exit 1
+status=0
+clear_marker --pre-push --tip "$base" || status=$?
+[ "$status" -eq 12 ] || exit 1
+export JIRA_PROJECT_KEY=TESTPROJ TRACKER=jira
+printf 'feat(ci): [%s-1] verify code\n' "$JIRA_PROJECT_KEY" > title || exit 1
+printf '## What\nNo coverage yet\n' > body || exit 1
+status=0
+clear_marker --pre-push --pr-files title body || status=$?
+[ "$status" -eq 10 ] || exit 1
+[ -f "$marker" ] || exit 1
+printf '## Ticket coverage\n- Verify code: done\n\nRED -> GREEN: marker suite failed then passed.\n' > body || exit 1
+clear_marker --pre-push --pr-files title body || exit 1
 [ ! -e "$marker" ] || exit 1
 git push -q origin main:topic || exit 1
 printf '2026-12-01 | %s | full | origin | refs/heads/topic | %s/.git/origin | %s\n' "$base" "$repo" "$base" > "$marker" || exit 1

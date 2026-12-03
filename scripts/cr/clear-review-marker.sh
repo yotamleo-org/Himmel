@@ -129,8 +129,8 @@
 #
 # Exit codes (--check-findings reads, never clears: 0, 10, 12, 14 and 15 mean what
 # its Usage entry above says, and 11 is the same missing tool as below):
-#   0   marker cleared (or --dry-run passed, or no marker — nothing to do)
-#   10  usage error
+#   0   marker cleared, local tip certified (a published branch may retain its marker), dry run passed, or no marker
+#   10  usage error or invalid title/body supplied with --pr-files
 #   11  required tool or component missing (git / node / the branch-lock lib)
 #   12  cannot resolve the branch, its tip, or the marker path, or the branch
 #       is not the one checked out in cwd — refused
@@ -264,7 +264,7 @@ if [ "$pre_push" -eq 1 ]; then
         exit 10
     fi
     if [ "${pr_files[0]+set}" ]; then
-        bash "$SCRIPT_DIR/../ci/check-pr-body-local.sh" "${pr_files[@]}" || exit $?
+        bash "$SCRIPT_DIR/../ci/check-pr-body-local.sh" "${pr_files[@]}" || exit 10
     fi
 elif [ "${pr_files[0]+set}" ]; then
     echo 'clear-cr-marker: --pr-files requires --pre-push' >&2; exit 10
