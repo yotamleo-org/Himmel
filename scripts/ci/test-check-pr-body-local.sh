@@ -51,6 +51,15 @@ printf '%s\n- Check local body: deferred -> %s-2\n\n%s\n' "$coverage" "$JIRA_PRO
 reject
 printf '%s\n\n## RED → GREEN\n%s\n' "$coverage" 'The fixture failed before the fix and passed afterward.' > body || exit 1
 check || exit 1
+{ printf '%s\n\n' "$coverage" && cat <<'EOF'; } > body || exit 1
+## RED -> GREEN
+> ```text
+> Example failure and pass output
+> ```
+EOF
+reject
+printf '%s\n' 'The fixture failed before the fix and passed afterward.' >> body || exit 1
+check || exit 1
 printf '\n' >> title || exit 1
 reject
 printf 'bad title\n' > title || exit 1

@@ -6,12 +6,15 @@ if ! { [ "$#" -eq 2 ] || { [ "$#" -eq 4 ] && [ "$3" = --ticket-file ]; }; }; the
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd) || exit 2
-title=$(cat < "$1") || exit 2
-if [ "$(awk 'END { print NR }' < "$1")" != 1 ] || [[ ! "$title" =~ [^[:space:]] ]]; then
+title=$(cat -- "$1" && printf x) || exit 2 # read-sink-ok: caller PR title file for local lint
+title=${title%x}
+title=${title%$'\n'}
+title=${title%$'\r'}
+if [[ "$title" == *$'\n'* || "$title" == *$'\r'* || ! "$title" =~ [^[:space:]] ]]; then
     echo 'Expected a single nonempty PR title' >&2
     exit 1
 fi
-bash "$here/../lib/check-pr-title.sh" "${title%$'\r'}" || exit $?
+bash "$here/../lib/check-pr-title.sh" "$title" || exit $?
 . "$here/../lib/review-default-base.sh" || exit 2
 base=$(cr_default_base_ref) || { echo 'Cannot resolve the local origin default branch' >&2; exit 2; }
 needs=$(git diff --no-renames --name-only "$base...HEAD" | bash "$here/../lib/attest-trailers.sh" needs) || exit 2
@@ -40,6 +43,8 @@ for raw in body.splitlines():
         continue
     if delimiter:
         fence = delimiter[1]
+        continue
+    if line.startswith(">"):
         continue
     heading = re.fullmatch(r"#{1,6}\s+(.+)", line)
     if heading:
