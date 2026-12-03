@@ -929,10 +929,10 @@ function hookChildEnv() {
 
 // On POSIX each member leads its own process group, so a member killed for
 // its bound takes its children (a jq it waits on) with it.
-function spawnMember(bash, member, input, bound) {
+function spawnMember(bash, member, input, bound, env = hookChildEnv()) {
   const result = spawnSync(bash, [member], {
     input,
-    env: hookChildEnv(),
+    env,
     encoding: 'utf8',
     timeout: bound,
     killSignal: 'SIGKILL',
@@ -990,7 +990,7 @@ function skipLifecycleMember(result, member, bound, memberStart, sessionId, hook
 // closed, so a stale checkout is loud rather than silently degraded.
 // No JSON merging: a member emitting a hookSpecificOutput envelope would be
 // concatenated as text like any other body (none does today).
-function runLifecycleChain(members, bash, input, sessionId, hookInput) {
+function runLifecycleChain(members, bash, input, sessionId, hookInput, childEnv = hookChildEnv(), integrityCache = new Map()) {
   // Same per-member clamp and buffer ceiling the PreToolUse chain carries: an
   // advisory that hangs would otherwise burn the ENTRY's timeout and have
   // Claude Code kill the whole chain, silently losing every later notice.
@@ -1004,14 +1004,14 @@ function runLifecycleChain(members, bash, input, sessionId, hookInput) {
     // must-run lane — a tampered lifecycle member is skipped (not
     // fatal, matching this loop's existing advisory contract) rather than
     // silently run.
-    const integrity = verifyProjectHookIntegrity(member, sessionId);
+    const integrity = verifyProjectHookIntegrity(member, sessionId, integrityCache);
     if (!integrity.ok) {
       denyIntegrityMismatch(member, integrity.relPath, integrity.reason);
       continue;
     }
     const bound = Math.max(MIN_MEMBER_TIMEOUT_MS, Math.min(memberTimeoutMs(), lifecycleDeadline - Date.now()));
     const memberStart = Date.now();
-    const result = spawnMember(bash, member, input, bound);
+    const result = spawnMember(bash, member, input, bound, childEnv);
     if (result.error && !isRecoverableEpipe(result)) {
       skipLifecycleMember(result, member, bound, memberStart, sessionId, hookInput, rowIdentity(hookInput, invocation, occurrence));
       continue;
@@ -1037,7 +1037,7 @@ const NEXT_MEMBER = Symbol('next-member');
 // since a security-fence member reachable via --chain is exactly as
 // rewrite-able as one reachable via --optional.
 function gateMemberIntegrity(member, ctx, st) {
-  const integrity = verifyProjectHookIntegrity(member, ctx.sessionId);
+  const integrity = verifyProjectHookIntegrity(member, ctx.sessionId, ctx.integrityCache);
   if (!integrity.ok) {
     denyIntegrityMismatch(member, integrity.relPath, integrity.reason);
     // on a non-gating event the failing member is skipped ALONE.
@@ -1320,7 +1320,7 @@ function runChainMember(member, ctx, st) {
   const fields = mustRun ? windowFields(win) : {};
   if (mustRun && bound < MIN_MEMBER_TIMEOUT_MS) return denyIfEntryExhausted(basename, bound, ctx, st, fields);
   const memberStart = Date.now();
-  const result = spawnMember(ctx.bash, member, ctx.input, bound);
+  const result = spawnMember(ctx.bash, member, ctx.input, bound, ctx.childEnv);
   const elapsed = Date.now() - memberStart;
   if (result.error && !isRecoverableEpipe(result)) {
     const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun, fields }, ctx, st);
@@ -1645,10 +1645,10 @@ function guardPayload(input, hookInput) {
   return JSON.stringify({ ...hookInput, tool_input: { ...toolInput, command: unrolled } });
 }
 
-function translatedInput(input, sessionId) {
+function translatedInput(input, sessionId, integrityCache) {
   let libs;
   try {
-    libs = verifyRunnerLibs(__dirname, sessionId);
+    libs = verifyRunnerLibs(__dirname, sessionId, integrityCache);
   } catch (error) {
     libs = { ok: false, relPath: RUNNER_LIBS.join(', '), reason: `the integrity check threw: ${error.message}` };
   }
@@ -1692,12 +1692,14 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
   // chain decisions, which stay per-member exactly as before.
   const hookInput = parseJsonObject(input);
   const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
-  const translated = translatedInput(input, sessionId);
+  const integrityCache = new Map();
+  const translated = translatedInput(input, sessionId, integrityCache);
   if (translated.refuse) return 2;
   const memberInput = translated.text;
   const memberCall = memberInput === input ? hookInput : parseJsonObject(memberInput);
+  const childEnv = hookChildEnv();
 
-  if (lifecycle) return runLifecycleChain(members, bash, memberInput, sessionId, hookInput);
+  if (lifecycle) return runLifecycleChain(members, bash, memberInput, sessionId, hookInput, childEnv, integrityCache);
 
   const chainStartedAt = Date.now();
   const fastDeadline = chainStartedAt + entryTimeoutMs() - entrySafetyMarginMs();
@@ -1705,6 +1707,8 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
   const declaredDeadline = declared ? Math.floor(performance.timeOrigin + entryTimeoutS * 1000 - declaredMarginMs(entryTimeoutS)) : null;
   const ctx = {
     bash,
+    childEnv,
+    integrityCache,
     input: guardPayload(memberInput, memberCall),
     hookInput,
     sessionId,
