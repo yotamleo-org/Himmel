@@ -8,8 +8,9 @@
 #                                         thread's output and mark the group empty
 #                                         until the reset
 #
-# All Gemini models (Neon, Carbon, Hydrogen, Orchestrators, and Argon / 3.8 Flash
-# where offered) share ONE group with a weekly and a 5-hour bucket, so this keys
+# All Gemini models on Antigravity (Neon, Carbon, Hydrogen, and legacy
+# Orchestrators; Argon and 3.8 Flash were retired from consumer Antigravity on
+# 2026-12-01) share ONE group with a weekly and a 5-hour bucket, so this keys
 # on the group. The Claude and GPT models of the plan (Opus 5.5, Sonnet 5.5) are a
 # second group with its own two buckets: GEMINI_QUOTA_GROUP="Claude and GPT models"
 # probes it, prints THIRD-PARTY-* in place of GEMINI-*, and its backstop line is

@@ -215,8 +215,6 @@ Unranked models run only when a caller names their lane, and the route records t
 | claudex | gpt-6-sol | ticket 4940 |
 | claudex | gpt-6-astra | ticket 4940 |
 | claudex | gpt-6-luna | ticket 4940 |
-| antigravity-t3 | gemini-4-argon | ticket 11231 |
-| antigravity-t3 | gemini-3.8-flash | ticket 11231 |
 | antigravity-t3 | claude-opus-5-5 | ticket 11231 |
 | antigravity-t3 | claude-sonnet-5-5 | ticket 11231 |
 | codex-t3 | gpt-6.2-sol | ticket 4940 |
