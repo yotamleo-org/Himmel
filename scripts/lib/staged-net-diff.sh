@@ -48,6 +48,7 @@ my (%count, %text);
 for my $parent (@parents) {
     open my $diff, '-|', 'git', '--literal-pathspecs', '-c', 'diff.outputIndicatorNew=+',
         'diff', '--cached', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color',
+        '--output-indicator-new=+', '--output-indicator-old=-', '--output-indicator-context= ',
         '--text', '--inter-hunk-context=0', '-U0', $parent, '--', $path or die $!;
     my $line;
     while (<$diff>) {

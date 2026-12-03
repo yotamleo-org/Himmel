@@ -140,6 +140,8 @@ case "$mode" in
                 staged_merge_paths "$merge_file" || die "cannot scope the merge"
                 [ "${#STAGED_NET_PATHS[@]}" -gt 0 ] || exit 0
                 paths=("${STAGED_NET_PATHS[@]}")
+                git diff --cached --no-renames --name-only -z --diff-filter=D HEAD -- > "$W/deleted" || die "cannot list rename sources"
+                while IFS= read -r -d '' source; do paths+=("$source"); done < "$W/deleted"
                 parents=("${STAGED_MERGE_PARENTS[@]}")
             fi
             tipspec=":" tiprev=""

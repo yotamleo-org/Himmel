@@ -495,6 +495,19 @@ printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
 rows src/a.sh 3 > "$R/$BL"
 stage; want "a merge that adds a comment neither parent has" 1
 mkrepo
+git -C "$R" checkout -qb topic
+git -C "$R" commit --allow-empty -qm topic
+git -C "$R" checkout -q main
+git -C "$R" commit --allow-empty -qm main
+git -C "$R" checkout -q topic
+git -C "$R" merge -q --no-ff --no-commit main || exit 2
+git -C "$R" mv src/a.sh src/resolution.sh
+printf 'true\n' >> "$R/src/resolution.sh"
+rows src/resolution.sh 2 > "$R/$BL"
+stage; want "a merge-only rename inherits the source comment budget" 0
+printf '%s new prose\n' "$HASH" >> "$R/src/resolution.sh"
+stage; want "a merge-only rename still rejects a higher count" 1
+mkrepo
 git -C "$R" checkout -q -b topic
 git -C "$R" mv src/a.sh src/b.sh
 printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\n%s first old note, reworded\necho ok  %s second old note\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/b.sh"

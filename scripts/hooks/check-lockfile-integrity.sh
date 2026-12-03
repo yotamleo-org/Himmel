@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-commit hook: enforce lockfile integrity (npm + bun).
+# Pre-commit hook: enforce lockfile integrity (npm + bun). Use --all to check every package manually.
 #
 # For every package.json under scripts/ and site/ (scripts/ is the same scoping
 # as check-npm-audit.sh):
@@ -129,7 +129,11 @@ bun_ok=0
 if resolve_bun; then bun_ok=1; fi
 
 anything_rc=0
-anything_staged || anything_rc=$?
+case "$#:${1:-}" in
+    0:) anything_staged || anything_rc=$? ;;
+    1:--all) anything_rc=1 ;;
+    *) echo "usage: check-lockfile-integrity.sh [--all]" >&2; exit 2 ;;
+esac
 if [ "$anything_rc" -gt 1 ]; then
     echo "ERROR: package skip cannot be justified: $STAGED_UNDER_ERR" >&2
     exit 1
@@ -194,7 +198,9 @@ for pkg in "${pkgs[@]}"; do
         if [ "$bun_ok" -eq 0 ]; then
             msg="no usable bun found — looked in: $BUN_LOOKED_IN"
             echo "ERROR: $msg" >&2
-            if [ "$anything_rc" -eq 1 ]; then
+            if [ "${1:-}" = --all ]; then
+                echo "       The full check requires bun to verify $lock." >&2
+            elif [ "$anything_rc" -eq 1 ]; then
                 echo "       The git index is empty, so this is not a pre-commit run; cannot verify $lock." >&2
             else
                 echo "       This commit stages changes under $dir, so $lock cannot be verified without bun." >&2

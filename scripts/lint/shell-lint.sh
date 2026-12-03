@@ -33,7 +33,7 @@
 #                 program.
 #   [errexit]     `set -e` / `-eu` / `-euo` / `-o errexit` — errexit leaks into a
 #                 sourcing shell; himmel convention is `set -uo pipefail`.
-#   [shellcheck]  the same linter the pre-commit gate runs (when installed).
+#   [shellcheck]  batched locally, or run by the dedicated ShellCheck hook when SHELL_LINT_SKIP_SHELLCHECK=1.
 #   [regex-class] \s / \d / \w in a grep -E / egrep / sed -E / sed -e pattern —
 #                 POSIX ERE has no such classes (they match a literal letter).
 #   [mktemp]      `mktemp` / `mktemp -d` with no template arg (BSD/macOS needs one).

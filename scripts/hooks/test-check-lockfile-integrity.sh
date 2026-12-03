@@ -470,6 +470,10 @@ git -C "$SITE_REPO" add notes.md || exit 1
 rc=0
 out=$(cd "$SITE_REPO" && PATH="$STUB:$PATH" "$BASH_ABS" "$GATE" 2>&1) || rc=$?
 assert_eq "installed npm skips unrelated staged docs" 0 "$rc"
+rc=0
+out=$(cd "$SITE_REPO" && PATH="$STUB:$PATH" "$BASH_ABS" "$GATE" --all 2>&1) || rc=$?
+assert_eq "explicit full check runs npm even with staged docs" 1 "$rc"
+assert_says "explicit full check reports the npm failure" "lockfile drift detected in site" "$out"
 git -C "$SITE_REPO" commit -qm docs || exit 1
 rc=0
 out=$(cd "$SITE_REPO" && PATH="$STUB:$PATH" "$BASH_ABS" "$GATE" 2>&1) || rc=$?

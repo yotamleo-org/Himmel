@@ -50,6 +50,7 @@ for gate in lint/shell-lint hooks/check-unchecked-mktemp lint/flag-parity lint/c
 done
 printf 'resolution\n' >> mixed.txt
 git add mixed.txt || exit 2
+git config diff.outputIndicatorOld + && git config diff.outputIndicatorContext + || exit 2
 expect 0 lint/check-history-comments
 printf '#!/bin/bash\nset -%s\n%s new prose\nd=%s(%s -d)\n' e '#' '$' mktemp > evil.sh
 printf '++ /dev/null\n%s-%s\n' "$key" 456 > new.txt

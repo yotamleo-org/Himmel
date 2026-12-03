@@ -27,7 +27,7 @@ def parse_file(path):
     return [("parse", message or "shell syntax check failed")]
 
 
-def scan(batch, shellcheck):
+def scan(batch, shellcheck, shellcheck_dir):
     findings = collections.defaultdict(list)
     files = list(batch)
     result = subprocess.check_output(["awk", "-f", HERE / "shell-lint-batch.awk", *files])
@@ -39,7 +39,7 @@ def scan(batch, shellcheck):
         for path, issues in zip(files, pool.map(parse_file, files)):
             findings[path].extend(issues)
     if shellcheck:
-        result = subprocess.run(["shellcheck", "--format=json", "--", *files], stdout=subprocess.PIPE)
+        result = subprocess.run(["shellcheck", "--format=json", "--", *files], cwd=shellcheck_dir, stdout=subprocess.PIPE)
         if result.returncode:
             if result.returncode != 1:
                 raise RuntimeError(f"shellcheck exited {result.returncode}")
@@ -57,6 +57,11 @@ def lines(fd):
     return [os.fsdecode(s) for s in fd.read().split(b"\n") if s]
 
 
+def snapshot(root, destination, names):
+    subprocess.run([sys.executable, HERE.parent / "lib" / "staged-index-files.py", destination],
+                   input=names, cwd=root, check=True)
+
+
 def lint(scratch):
     root, baseline, write, shellcheck, explicit = sys.argv[1:]
     limits = {}
@@ -69,8 +74,16 @@ def lint(scratch):
     with os.fdopen(4, "rb") as source:
         staged = lines(source)
     if staged:
-        subprocess.run([sys.executable, HERE.parent / "lib" / "staged-index-files.py", scratch],
-                       input=b"".join(os.fsencode(p) + b"\0" for p in staged), cwd=root, check=True)
+        names = b"".join(os.fsencode(p) + b"\0" for p in staged)
+        configs = []
+        if shellcheck == "1":
+            tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
+            configs = [p for p in tracked.split(b"\0") if os.path.basename(p) in (b".shellcheckrc", b"shellcheckrc")]
+            names += b"".join(p + b"\0" for p in configs)
+        snapshot(root, scratch, names)
+        if shellcheck == "1" and (os.environ.get("SHELLCHECK_OPTS") or any(
+                b"external-sources=true" in (scratch / os.fsdecode(p)).read_bytes() for p in configs)):
+            snapshot(root, scratch, tracked)
         for rel in staged:
             path = scratch / rel
             if path.is_file():
@@ -93,7 +106,7 @@ def lint(scratch):
             checked += 1
     files = list(shell_files)
     for start in range(0, len(files), 128):
-        issues = scan(files[start:start + 128], shellcheck == "1")
+        issues = scan(files[start:start + 128], shellcheck == "1", scratch if staged else None)
         for path, findings in issues.items():
             name = shell_files[path]
             key = name

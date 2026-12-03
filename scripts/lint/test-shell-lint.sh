@@ -1276,8 +1276,8 @@ mkdir -p "$TMP_ROOT/batch-bin"
 printf '#!/bin/sh\nprintf "called\\n" >> "$SC_CALLS"\n' > "$TMP_ROOT/batch-bin/shellcheck"
 chmod +x "$TMP_ROOT/batch-bin/shellcheck"
 cp "$CLEAN" "$TMP_ROOT/batch-second.sh"
-SC_CALLS="$TMP_ROOT/batch-calls" PATH="$TMP_ROOT/batch-bin:$PATH" bash "$LINT" "$CLEAN" "$TMP_ROOT/batch-second.sh" >/dev/null
-if [ "$(wc -l < "$TMP_ROOT/batch-calls")" -eq 1 ]; then pass "shellcheck starts once per batch"; else fail "shellcheck started more than once"; fi
+if SC_CALLS="$TMP_ROOT/batch-calls" PATH="$TMP_ROOT/batch-bin:$PATH" bash "$LINT" "$CLEAN" "$TMP_ROOT/batch-second.sh" >/dev/null &&
+    [ "$(wc -l < "$TMP_ROOT/batch-calls")" -eq 1 ]; then pass "shellcheck succeeds once per batch"; else fail "batched shellcheck failed or started more than once"; fi
 HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/.pre-commit-config.yaml")"
 if [ -n "$HOOK_ENTRY" ]; then pass "21a shell-lint hook is registered in .pre-commit-config.yaml"; else fail "21a no shell-lint hook in .pre-commit-config.yaml"; fi
 
@@ -1307,6 +1307,28 @@ tmp=$(mktemp "${TMPDIR:-/tmp}/x.XXXXXX")
 printf '%s\n' "$tmp"
 EOF
 ) >/dev/null 2>&1
+
+if [ "$HAVE_SHELLCHECK" = 1 ]; then
+    printf 'disable=SC2034\n' > "$GATE/.shellcheckrc"
+    (cd "$GATE" && git add .shellcheckrc && git commit -qm config) || exit 2
+    printf '#!/bin/sh\nunused=value\n' > "$GATE/configured.sh"
+    if (cd "$GATE" && git add configured.sh && bash "$LINT" --staged) > "$TMP_ROOT/configured.out" 2>&1; then
+        pass "staged ShellCheck honors repository configuration"
+    else
+        fail "staged ShellCheck lost repository configuration" "$(cat "$TMP_ROOT/configured.out")"
+    fi
+    (cd "$GATE" && git reset -q configured.sh) || exit 2
+    printf 'external-sources=true\nsource-path=SCRIPTDIR\ndisable=SC1091\n' > "$GATE/.shellcheckrc"
+    mkdir "$GATE/nested"
+    printf 'if then\n' > "$GATE/nested/include"
+    (cd "$GATE" && git add .shellcheckrc nested/include && git commit -qm source) || exit 2
+    printf '#!/bin/sh\n. ./include\n' > "$GATE/nested/reader.sh"
+    (cd "$GATE" && git add nested/reader.sh) || exit 2
+    src_rc=0
+    src_out=$(cd "$GATE" && bash "$LINT" --staged 2>&1) || src_rc=$?
+    if [ "$src_rc" = 1 ] && grepq "$src_out" -F 'SC1094'; then pass "staged ShellCheck follows indexed relative sources"; else fail "staged relative source diagnostics" "$src_out"; fi
+    (cd "$GATE" && git reset -q nested/reader.sh) || exit 2
+fi
 
 OUT21B="$(cd "$GATE" && git add bad.sh && bash -c "${HOOK_ENTRY:-false}" 2>&1)"; EC21B=$?
 if [ "$EC21B" -eq 1 ]; then pass "21b hook entry refuses a staged mktemp with no template"; else fail "21b expected exit 1, got $EC21B" "$OUT21B"; fi
