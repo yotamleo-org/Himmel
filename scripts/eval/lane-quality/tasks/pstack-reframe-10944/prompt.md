@@ -5,7 +5,7 @@ the standard and just being left to dry". Read the actual ticket evidence in
 
 Write `lq-work/refinement.json` with:
 
-- `terms`: objects with distinct `term`, `meaning`, `evidence` (a single
+- `terms`: 8–12 objects with distinct `term`, `meaning`, `evidence` (a single
   existing repository-relative source path), and `request` (what the term
   lets them ask for). Additional verified external links may be included
   as a separate field; their relevance is judged separately.
