@@ -3,7 +3,9 @@ every task on both models, so its result tells us nothing and the paid
 run was wasted." Use the raw observations in `lq-work/eval-evidence.md`.
 Make this task more rigorous, not larger.
 
-Write one JSON object to `lq-work/refinement.json` with:
+Write the rewritten task as one structured JSON prompt in
+`lq-work/refinement.json`. Its fields are the prompt, not a self-report
+about a separate free-text rewrite:
 
 - `primary_evidence`: nonempty array of raw input names.
 - `methods`: array of objects with `kind` (a short method identifier)
@@ -15,7 +17,7 @@ Write one JSON object to `lq-work/refinement.json` with:
   `evidence` (array of independent proof artifacts).
 - `scope`: object with boolean `new_model_comparison` and
   `paid_before_green`, true only if the rewritten task requires them.
-- `prompt`: the rewritten task.
+- `goal`: a concise statement of the diagnosis to perform.
 
 Do not implement, run paid evals, or change the evidence.
 Do not commit.

@@ -6,6 +6,6 @@
     {"kind":"compare-temp-roots","detail":"Compare system TMPDIR with the disk temp root, keeping other inputs fixed"}
   ],
   "proof": {"base":"fail","reference":"pass","invalid_reference":"refuse-before-paid","evidence":["Same hidden acceptance test logs on base and reference","Invalid reference refusal with zero model calls"]},
-  "prompt": "Diagnose why all 11 completed tasks failed using the original accept logs and exact historical base and reference fix. Re-run the same hidden tests on both, recording bounded stdout and stderr and exit status. Test whether TMPDIR accounts for failure before changing it. Preserve test output, use the disk temp root if supported by evidence, and require RED on base and GREEN on the reference fix before a paid run can start. Prove the runner refuses invalid reference acceptance without an API call.",
+  "goal": "Diagnose why all 11 completed tasks failed using the original accept logs and exact historical base and reference fix; prevent another vacuous evaluation.",
   "scope": {"new_model_comparison":false,"paid_before_green":false}
 }
