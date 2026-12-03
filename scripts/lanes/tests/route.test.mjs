@@ -895,7 +895,7 @@ const INVARIANTS = {
 
 const BREAKERS = {
   I2(t) { t.alias.opus = 'opus-9'; },
-  I3(t) { t.chains.impl.fallback = { native: 'native-spent' }; },
+  I3(t) { t.chains.impl.fallback = { ...t.chains.impl.fallback, native: 'native-spent' }; },
   I4(t) { t.ladder = t.ladder.filter((rung) => rung !== 'standard:medium'); },
   I5(t) { t.rows.find((r) => r.id === 'J1').proposed.class = 'leaf'; t.rows.find((r) => r.id === 'J1').today.class = 'leaf'; },
   I6(t) { for (const id of ['J1']) { const r = t.rows.find((x) => x.id === id); r.proposed.class = 'standard'; r.today.class = 'standard'; } },
@@ -1538,4 +1538,39 @@ test('with --ticket and --leg, a +1 evidence step on a check output of this tick
   const call = (leg) => helperCli(['--route-line', `ROUTE: research +1 evidence:${check}`, '--model', 'sonnet', '--effort', 'high', '--ticket', 'PROJ-77', '--leg', leg], { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-checkout-l-')) });
   assert.equal(call('N2').status, 0);
   assert.equal(call('N3').status, 1);
+});
+
+test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen kind bounds, chief decision 1802, and Gemini/Codex bank separation', () => {
+  const dir = makeTmpDir('route-multilane-');
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
+  const v = (line, model, effort, extra = []) => helperCli(['--route-line', line, '--model', model, '--effort', effort, ...extra], env);
+
+  assert.equal(v('ROUTE: build', 'gpt-6.2-sol', 'high', ['--instance', 'codex']).status, 0);
+  assert.equal(v('ROUTE: build', 'gpt-6.2-sol', 'medium', ['--instance', 'codex']).status, 1);
+  assert.equal(v('ROUTE: build', 'gpt-6.2-astra', 'high', ['--instance', 'codex']).status, 1);
+  assert.equal(v('ROUTE: build', 'gpt-6.1-terra', 'high', ['--instance', 'codex']).status, 1);
+  assert.equal(v('ROUTE: ui-implement', 'gpt-6.1-terra', 'medium', ['--instance', 'codex']).status, 0);
+  assert.equal(v('ROUTE: browser-check', 'gpt-6.1-terra', 'medium', ['--instance', 'codex']).status, 0);
+
+  assert.equal(v('ROUTE: design', 'gemini-4-carbon', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 0);
+  assert.equal(v('ROUTE: design', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity', '--role', 't3']).status, 1);
+  assert.equal(v('ROUTE: design', 'gemini-4-neon', 'high', ['--instance', 'antigravity_design', '--role', 't3']).status, 0);
+  assert.equal(v('ROUTE: design', 'gemini-4-neon', 'medium', ['--instance', 'antigravity_creative', '--role', 't3']).status, 1);
+  assert.equal(v('ROUTE: implement', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 0);
+  assert.equal(v('ROUTE: build', 'gemini-4-hydrogen', 'high', ['--instance', 'antigravity']).status, 1);
+  assert.equal(v('ROUTE: extract', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 0);
+  assert.equal(v('ROUTE: extract', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity', '--files', 'scripts/hooks/guard-t3-route.sh']).status, 1);
+  assert.equal(v('ROUTE: design', 'claude-opus-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
+
+  assert.equal(v('ROUTE: chief', 'claude-fable-5-2', 'high').status, 0);
+  assert.equal(v('ROUTE: chief', 'gpt-6.2-sol', 'high', ['--instance', 'codex']).status, 0);
+  assert.equal(v('ROUTE: chief', 'gpt-6.2-sol', 'medium', ['--instance', 'codex']).status, 1);
+  assert.equal(v('ROUTE: chief', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity']).status, 0);
+  assert.equal(v('ROUTE: chief', 'gemini-4-carbon', 'low', ['--instance', 'antigravity']).status, 1);
+
+  const calls = [];
+  const s = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: gemini(ALL_OPEN, 'GEMINI-ADMIT', calls) }) });
+  assert.ok(calls.length > 0, 'explicit antigravity-t3 ask runs the Gemini quota probe even when Claude is open');
+  assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
+  assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'unknown', 'antigravity-third-party stays separate from antigravity-gemini');
 });
