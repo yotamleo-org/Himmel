@@ -123,7 +123,9 @@ def rewrite_manifest(text):
         return text, 0
     out = {}
     for k, v in data.items():
-        if k != OLD_ROWS_KEY:
+        if k == "workers" and (v is None or v is False):
+            out[k] = data[OLD_ROWS_KEY]
+        elif k != OLD_ROWS_KEY:
             out[k] = v
         elif "workers" not in data:
             out["workers"] = v

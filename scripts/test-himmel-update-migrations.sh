@@ -140,6 +140,21 @@ if [ "$(jq -c '[keys_unsorted, [.workers[].doc]]' "$manifest_copy")" = '[["schem
 else
     assert_fail "renamed-names: a manifest with both arrays migrated wrong ($(cat "$manifest_copy"))"
 fi
+for missing_workers in null false; do
+    printf '{"schema":1,"workers":%s,"%s":[{"doc":"/w/old.md","label":"N1"}]}\n' "$missing_workers" "$old_rows_key" > "$manifest_copy"
+    if python3 -I "$migrator" --apply "$manifest_copy" &&
+        jq -e --arg old "$old_rows_key" 'has($old) == false and .workers == [{"doc":"/w/old.md","label":"N1"}]' "$manifest_copy" > /dev/null; then
+        assert_pass "renamed-names: workers=$missing_workers preserves the legacy rows"
+    else
+        assert_fail "renamed-names: workers=$missing_workers lost the legacy rows"
+    fi
+done
+printf '{"schema":1,"%s":[{"doc":"/w/old.md"}],"workers":[]}\n' "$old_rows_key" > "$manifest_copy"
+if python3 -I "$migrator" --apply "$manifest_copy" && jq -e '.workers == []' "$manifest_copy" > /dev/null; then
+    assert_pass 'renamed-names: an explicitly empty workers array stays empty'
+else
+    assert_fail 'renamed-names: an explicitly empty workers array was repopulated'
+fi
 printf '{"schema":1,"%s":[]}\n' "$old_rows_key" > "$manifest_copy"
 ln -sf "$TMP/elsewhere.lock" "$manifest_copy.lock"
 link_out="$(python3 -I "$migrator" --apply "$manifest_copy" 2>&1)"
