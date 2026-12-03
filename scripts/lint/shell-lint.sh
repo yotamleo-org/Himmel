@@ -224,7 +224,7 @@ _baseline_growth() {
     fi
     [ -n "$ref" ] || ref=HEAD
     [ -n "$BASE_REL" ] || return 0
-    growth_dir="$(mktemp -d "${TMPDIR:-/tmp}/shell-lint-growth.XXXXXX")" || exit 2
+    growth_dir="$(mktemp -d -t shell-lint-growth.XXXXXX)" || exit 2
     : > "$growth_dir/old"
     if git show "$ref:$BASE_REL" >> "$growth_dir/old" 2>/dev/null; then
         printf '\n' >> "$growth_dir/old"

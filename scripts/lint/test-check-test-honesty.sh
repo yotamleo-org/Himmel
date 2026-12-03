@@ -345,12 +345,16 @@ case_i6_surface() {
     assert_eq "rule config change selects the whole surface" "$all_files" "$HS_OUT"
     git -C "$REPO" commit -qm "seed vendored" || { fail "seed vendored commit"; return; }
     git -C "$REPO" rm -q v/VENDORED.md || { fail "rm vendored marker"; return; }
+    hs "$REPO" --list
+    assert_eq "deleted VENDORED.md unfiltered --list exits 0" 0 "$HS_RC"
+    local unvendored_all="$HS_OUT"
     hs "$REPO" --list a/x.test.ts
     assert_eq "deleted VENDORED.md --list exits 0" 0 "$HS_RC"
-    if in_lines "v/x.test.ts" "$HS_OUT" && in_lines "a/tests/y.mjs" "$HS_OUT"; then
-        pass "deleted VENDORED.md selects the whole surface including newly unvendored tests"
+    assert_eq "deleted VENDORED.md selects the complete surface" "$unvendored_all" "$HS_OUT"
+    if in_lines "v/x.test.ts" "$HS_OUT"; then
+        pass "deleted VENDORED.md includes newly unvendored tests"
     else
-        fail "deleted VENDORED.md selects the whole surface including newly unvendored tests"
+        fail "deleted VENDORED.md includes newly unvendored tests"
     fi
 }
 
