@@ -1,18 +1,8 @@
 #!/usr/bin/env bash
 # cr/clear-review-marker.sh — sanctioned review-marker clearing chokepoint.
 #
-# /pr-check step 5 used to clear its own marker with a bare `rm -f "$marker"`.
-# The auto-mode classifier reliably DENIES that as [CI Bypass]: a raw `rm` of
-# cr-pending/<branch> is byte-identical to the self-declare-clean pattern the
-# operator's gotcha flags, and the classifier cannot see that /pr-check really
-# ran. Structural, not a one-off — EVERY clean run hits it, and the marker then
-# blocks `gh pr create` on a branch whose CR was actually clean.
-#
-# This is the narrow, self-gating clear path — the same shape as the
-# merge-on-green.sh chokepoint. It does NOT take the session's
-# word that the review was clean: it re-derives that verdict from evidence
-# /pr-check recorded mechanically, and clears only on its OWN reading. That is
-# strictly STRONGER than the `rm` it replaces, which asserted nothing.
+# Local certification evaluates the full ledger gates at the checked-out SHA.
+# Only a confirmed unpublished branch can lose its unbound marker before push.
 #
 # Gates (ALL must hold):
 #   1. A marker exists for the branch (absent => nothing to do, exit 0).
@@ -110,9 +100,9 @@
 #      deleted; without the lane check a marker reminted docs-audit mid-gate
 #      cleared under the stale-marker fallback with no docs-audit refusal.
 #
-# Usage: clear-review-marker.sh [<branch>] [--dry-run]
+# Usage: clear-review-marker.sh [<branch>] [--dry-run | --pre-push [--pr-files <title-file> <body-file>]]
 #        clear-review-marker.sh --check-findings --tip <full-sha> [--assume-go] <branch>
-#   branch     optional; defaults to the current branch
+#   --pre-push verifies the checked-out tip. An older published head keeps its marker until a successful push and normal clear.
 #   --dry-run  run every gate that can be checked without writing, report the
 #              verdict, then STOP (never clears). Skips the
 #              branch-wide still-open check specifically: that check's own
@@ -227,6 +217,8 @@ fi
 
 branch=""
 DRY_RUN=0
+pre_push=0
+pr_files=()
 check_sweeps=""
 check_findings=0
 check_tip=""
@@ -234,6 +226,10 @@ assume_go=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
+        --pre-push) pre_push=1; shift ;;
+        --pr-files)
+            [ "$#" -ge 3 ] || { echo 'clear-cr-marker: --pr-files requires title and body files' >&2; exit 10; }
+            pr_files=("$2" "$3"); shift 3 ;;
         --check-sweeps)
             if [ $# -lt 2 ] || [ -z "$2" ]; then
                 echo "clear-cr-marker: --check-sweeps needs a file" >&2; exit 10
@@ -262,7 +258,17 @@ while [ $# -gt 0 ]; do
 done
 
 family_key=""
-if [ "$check_findings" -eq 1 ]; then
+if [ "$pre_push" -eq 1 ]; then
+    if [ "$DRY_RUN" -eq 1 ] || [ "$check_findings" -eq 1 ] || [ -n "$check_sweeps" ] || [ "$assume_go" -eq 1 ]; then
+        echo 'clear-cr-marker: --pre-push cannot be combined with another review mode' >&2
+        exit 10
+    fi
+    if [ "${pr_files[0]+set}" ]; then
+        bash "$SCRIPT_DIR/../ci/check-pr-body-local.sh" "${pr_files[@]}" || exit $?
+    fi
+elif [ "${pr_files[0]+set}" ]; then
+    echo 'clear-cr-marker: --pr-files requires --pre-push' >&2; exit 10
+elif [ "$check_findings" -eq 1 ]; then
     if [ -z "$check_tip" ] || [ "$DRY_RUN" -eq 1 ] || [ -n "$check_sweeps" ]; then
         echo "clear-cr-marker: --check-findings needs --tip <full commit sha> and cannot be combined with --dry-run or --check-sweeps" >&2
         exit 10
@@ -406,7 +412,7 @@ if [ -z "$tip" ]; then
 fi
 else
 marker="$git_dir/cr-pending/$branch"
-if [ ! -f "$marker" ]; then
+if [ "$pre_push" -eq 0 ] && [ ! -f "$marker" ]; then
     echo "clear-cr-marker: no pending CR marker for $branch — nothing to do."
     exit 0
 fi
@@ -425,7 +431,7 @@ fi
 
 # The branch's OWN tip, read by its ref.
 tip=$(git rev-parse --verify "refs/heads/$branch" 2>/dev/null || true)
-if [ -z "$tip" ]; then
+if [ -z "$tip" ] || { [ -n "$check_tip" ] && [ "$tip" != "$check_tip" ]; }; then
     echo "clear-cr-marker: cannot resolve the tip of '$branch' — refusing." >&2
     audit "REFUSED reason=no-branch-tip branch=$branch"
     exit 12
@@ -449,6 +455,7 @@ tip_short=$(git rev-parse --short "$tip" 2>/dev/null || true)
 # claimed. The parsed fields below drive the specific
 # refusal reasons; this string is what makes the deletion provably the marker
 # this run certified.
+if [ -f "$marker" ]; then
 marker_content=$(cat "$marker" 2>/dev/null || true)
 marker_sha=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$2); print $2; exit}' "$marker" 2>/dev/null)
 marker_lane=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$3); print $3; exit}' "$marker" 2>/dev/null)
@@ -461,12 +468,16 @@ if [ -z "$marker_sha" ]; then
     audit "REFUSED reason=unreadable-marker branch=$branch"
     exit 12
 fi
-if [ -z "$marker_remote" ] || [ "$marker_remote_ref" != "refs/heads/$branch" ]; then
+else
+    marker_content="" marker_sha="" marker_lane="" marker_remote="" marker_remote_ref="" marker_endpoint="" marker_base=""
+fi
+if [ "$pre_push" -eq 0 ] && { [ -z "$marker_remote" ] || [ "$marker_remote_ref" != "refs/heads/$branch" ]; }; then
+    echo "clear-cr-marker: before pushing a reviewed local tip, run clear-review-marker.sh --pre-push." >&2
     echo "clear-cr-marker: marker has no valid pushed remote binding for '$branch' — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, force a real ref update instead — every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push', then re-run /pr-check." >&2
     audit "REFUSED reason=unbound-marker-remote branch=$branch marker_remote=${marker_remote:-none} marker_ref=${marker_remote_ref:-none}"
     exit 16
 fi
-if [ -z "$marker_endpoint" ] || [ -z "$marker_base" ]; then
+if [ "$pre_push" -eq 0 ] && { [ -z "$marker_endpoint" ] || [ -z "$marker_base" ]; }; then
     echo "clear-cr-marker: marker for '$branch' predates the endpoint+base binding (no pushed endpoint URL / diff-base SHA recorded) — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, force a real ref update instead — every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push', then re-run /pr-check." >&2
     audit "REFUSED reason=unbound-marker-endpoint branch=$branch marker_endpoint=${marker_endpoint:-none} marker_base=${marker_base:-none}"
     exit 16
@@ -491,6 +502,12 @@ resolve_marker_remote_head() {
     # without the separator a value crafted to start with `-` would be parsed as
     # an ls-remote OPTION instead of the repository argument.
     # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
+    if [ "$pre_push" -eq 1 ]; then
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$lsr_timeout"} git ls-remote --exit-code --heads -- "$unpublished_endpoint" "refs/heads/$branch" >/dev/null 2>&1 || rc=$?
+        [ "$rc" -eq 2 ] || return 1
+        git rev-parse --verify "refs/heads/$branch"
+        return
+    fi
     lookup=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$lsr_timeout"} git ls-remote --heads -- "$marker_endpoint" "$marker_remote_ref" 2>/dev/null) || rc=$?
     if [ "$rc" -eq 124 ]; then
         return 2
@@ -507,6 +524,24 @@ resolve_marker_remote_head() {
     printf '%s\n' "$remote_head"
 }
 
+if [ "$pre_push" -eq 1 ]; then
+    . "$SCRIPT_DIR/../lib/review-default-base.sh" || exit 16
+    if ! local_base_ref=$(cr_default_base_ref) || ! local_base=$(git rev-parse --verify "$local_base_ref^{commit}"); then
+        echo 'clear-cr-marker: cannot resolve the local origin default branch' >&2; exit 16
+    fi
+    pending_lane=$marker_lane pending_base=$marker_base
+    local_check_only=1
+    if [ -n "$marker_content" ] && [ -z "$check_tip$marker_remote$marker_remote_ref$marker_endpoint" ] &&
+       [ "$(git remote)" = origin ] &&
+       unpublished_endpoint=$(git remote get-url --push --all origin) && [ -n "$unpublished_endpoint" ] &&
+       [[ "$unpublished_endpoint" != *$'\n'* ]] && [ "$(git remote get-url --all origin)" = "$unpublished_endpoint" ] &&
+       remote_head=$(resolve_marker_remote_head) && [ "$remote_head" = "$tip" ]; then
+        local_check_only=0
+    fi
+    marker_lane=full marker_base=$local_base stale_marker=0
+    review_marker_ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+else
+review_marker_ts=$(awk -F' [|] ' '{print $1; exit}' "$marker")
 remote_head=$(resolve_marker_remote_head); rmh_rc=$?
 if [ "$rmh_rc" -eq 2 ]; then
     echo "clear-cr-marker: timed out resolving the actual head of push endpoint '$marker_endpoint' ('$marker_remote') '$marker_remote_ref' — refusing. An unresponsive remote must not certify PR code; retry once it answers." >&2
@@ -544,6 +579,8 @@ if [ "$marker_sha" != "$tip" ]; then
         audit "REFUSED reason=stale-docs-lane-untrusted branch=$branch marker_sha=$marker_sha tip=$tip"
         exit 14
     fi
+fi
+
 fi
 
 # Resolve the opt-in cross-model floor flag. Default unset => the
@@ -653,7 +690,7 @@ carry_row_written=0
 # is the delta the signed GO at the tip rules on, so gate 4 does not block on it.
 jg_fixed_ok=0
 _rr_head_file="$git_dir/cr-review-rounds/$branch.head"
-if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
+if [ "$pre_push" -eq 0 ] && [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     _rr_head=$(sed -n '1p' "$_rr_head_file" 2>/dev/null || true)
     case "$_rr_head" in
         *[!0-9a-f]*|'') _rr_head="" ;;
@@ -1397,6 +1434,8 @@ fi
 # Exits 14 on a still-open finding or a promote error, returns on a pass.
 gate_4c_promote() {
     local _promote_out _promote_rc _stillopen_count _pline _needs_decision
+    local mode=$1
+    if [ "$pre_push" -eq 1 ]; then mode=--check; fi
     # --check only: a tip this repository does not hold cannot be compared with the branch's rounds; it is
     # read in the ledger by name, as gates 4 and 4b do, and promote has no commit to resolve.
     if [ -n "$1" ] && ! git cat-file -e "$tip^{commit}" 2>/dev/null; then
@@ -1404,7 +1443,7 @@ gate_4c_promote() {
     fi
     _promote_out="$(mktemp 2>/dev/null || true)"
     if [ -n "$_promote_out" ]; then
-        bash "$SCRIPT_DIR/review-round.sh" promote ${1:+"$1"} --branch "$branch" --head "$tip" >"$_promote_out" 2>&1
+        bash "$SCRIPT_DIR/review-round.sh" promote ${mode:+"$mode"} --branch "$branch" --head "$tip" >"$_promote_out" 2>&1
         _promote_rc=$?
     else
         _promote_rc=1
@@ -1446,6 +1485,17 @@ gate_4c_promote() {
         exit 14
     fi
     rm -f "$_promote_out"
+    if [ "$pre_push" -eq 1 ]; then
+        if [ "$(git rev-parse --verify "refs/heads/$branch")" != "$tip" ]; then
+            echo 'clear-cr-marker: branch moved during local review certification' >&2
+            exit 13
+        fi
+        if [ "$local_check_only" -eq 1 ]; then
+            echo "clear-cr-marker: certified local $branch at $tip. Clear any pending marker after a successful push."
+            exit 0
+        fi
+        marker_lane=$pending_lane marker_base=$pending_base
+    fi
 }
 if [ "$check_findings" -eq 1 ]; then
     # The GO-time read of gates 4 and 4b, in the merge's own order: a malformed ledger, a blocking
@@ -1875,8 +1925,7 @@ if [ "$marker_lane" = "full" ]; then
     blast_verdict="error"
     _blastdiff="$(mktemp "${TMPDIR:-/tmp}/blast-diff.XXXXXX" 2>/dev/null || true)" # swallow-ok: an empty path keeps blast_verdict=error and gate 4f refuses (fail-closed)
     if [ -n "$_blastdiff" ] && git diff --no-renames --name-only -z --end-of-options "$marker_base...$tip" > "$_blastdiff" 2>/dev/null; then
-        _marker_ts=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$1); print $1; exit}' "$marker" 2>/dev/null || true) # swallow-ok: an empty ts parses as NaN and earns no exemption (fail-closed)
-        blast_verdict=$(LEDGER="$ledger" BRANCH="$branch" DIFF="$_blastdiff" MARKER_TS="$_marker_ts" BLAST_GATE_SINCE="2026-10-26T00:00:00Z" BLAST_SCOPE="$SCRIPT_DIR/blast-scope.cjs" node -e '
+        blast_verdict=$(LEDGER="$ledger" BRANCH="$branch" DIFF="$_blastdiff" MARKER_TS="$review_marker_ts" BLAST_GATE_SINCE="2026-10-26T00:00:00Z" BLAST_SCOPE="$SCRIPT_DIR/blast-scope.cjs" node -e '
           const fs = require("fs"), e = process.env;
           // A missing or broken scope module throws, so the verdict is "error" and the gate refuses closed.
           const { inScope } = require(e.BLAST_SCOPE);
@@ -1929,7 +1978,7 @@ cmt_count_past_base() {
 }
 if [ "$marker_lane" = "full" ]; then
     comments_verdict="error"
-    cmt_rows=$(LEDGER="$ledger" BRANCH="$branch" MARKER_TS="$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$1); print $1; exit}' "$marker")" COMMENTS_GATE_SINCE="2026-11-07T00:00:00Z" node -e '
+    cmt_rows=$(LEDGER="$ledger" BRANCH="$branch" MARKER_TS="$review_marker_ts" COMMENTS_GATE_SINCE="2026-11-07T00:00:00Z" node -e '
       const fs = require("fs"), e = process.env;
       if (Date.parse(e.MARKER_TS) < Date.parse(e.COMMENTS_GATE_SINCE)) { console.log("exempt"); process.exit(0); }
       console.log("gate");
