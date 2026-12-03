@@ -18,7 +18,7 @@ Read the folder rule before editing (Antigravity loads only the root file):
 
 **Scope:** your brief or the user's instructions win, then folder rules, then this file over global rules; "use judgement" is default. Without a brief, get user authorization before external writes (pushes, PRs, Jira). Reserve scope, spend, ToS/account, public policy, relaxing a guard, `CLAUDE.md` rules and hard floors for the operator.
 
-**Workers:** Your chief is the chief or sub-chief your brief names; its word is a chief's ruling, not a peer's. Act on your brief: write named `$HANDOVER_DIR` files (specs, plans, audits, records), push your branch, and after `/pr-check` open/update your PR (`worker-pr-open.sh` or granted `gh pr create`), then send `READY` in Results for chief `GO`/merge. Follow a hook's named replacement; otherwise stop on a hook or gate denial. State reversible implementation assumptions and go on; report result, checks and blockers.
+**Workers:** Your chief is the chief, lane chief or sub-chief your brief names; its word is a chief's ruling, not a peer's. Act on your brief: write named `$HANDOVER_DIR` files (specs, plans, audits, records), push your branch, and after `/pr-check` open/update your PR (`worker-pr-open.sh` or granted `gh pr create`), then send `READY` in Results for chief `GO`/merge. Follow a hook's named replacement; otherwise stop on a hook or gate denial. State reversible implementation assumptions and go on; report result, checks and blockers.
 
 ---
 

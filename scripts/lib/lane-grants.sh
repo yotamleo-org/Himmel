@@ -445,7 +445,7 @@ lane_deny_guidance() {
     printf '%s' "$payload" | jq -e 'type == "object"' >/dev/null 2>&1 || return 1
     lane=$(printf '%s' "$payload" | jq -r '.himmel_lane // ""') || lane=''
     cwd=$(printf '%s' "$payload" | jq -r '.tool_input.cwd // .cwd // ""') || cwd=''
-    local m_re='(^|[;&|(])[[:space:]]*gh(\.exe)?[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)'
+    local m_re='(^|[;&|(])[[:space:]]*gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)'
     if [ "$kind" = gh ] && [[ $cmd_lc =~ $m_re ]]; then
         echo "    Merge is never granted on worker lanes. When your brief's gates pass,"
         echo "    report READY through Results so your chief runs merge-on-green.sh with"

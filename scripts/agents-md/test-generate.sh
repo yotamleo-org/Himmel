@@ -53,9 +53,9 @@ body_pos=$(grep -n "^# Fixture Rules" "$TGT" | head -1 | cut -d: -f1)
 if [ -n "$prec_pos" ] && [ -n "$body_pos" ] && [ "$prec_pos" -lt "$body_pos" ]; then
   ok "scope rules appear before CLAUDE.md body"
 else bad "scope rules appear before CLAUDE.md body (scope=$prec_pos body=$body_pos)"; fi
-if grep -q "Your chief is the chief or sub-chief your brief names" "$TGT"; then
-  ok "scope names the brief's chief or sub-chief as the chief"
-else bad "scope names the brief's chief or sub-chief as the chief"; fi
+if grep -q "Your chief is the chief, lane chief or sub-chief your brief names" "$TGT"; then
+  ok "scope names the brief's chief, lane chief or sub-chief as the chief"
+else bad "scope names the brief's chief, lane chief or sub-chief as the chief"; fi
 if grep -q "your brief or the user's instructions win" "$TGT"; then
   ok "scope puts the brief alongside the user's instructions at tier 1"
 else bad "scope puts the brief alongside the user's instructions at tier 1"; fi
