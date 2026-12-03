@@ -32,6 +32,8 @@ N=0
 mkrepo() {
     N=$((N + 1)); R="$T/r$N"
     mkdir -p "$R/scripts/lint" "$R/src"
+    mkdir -p "$R/scripts/lib"
+    cp "$SELF_DIR/../lib/staged-net-diff.sh" "$R/scripts/lib/"
     cp "$GATE" "$SELF_DIR/comment-count.awk" "$SELF_DIR/ticket-refs.awk" "$SELF_DIR/ticket-ref-allow.tsv" "$R/scripts/lint/"
     git -C "$R" init -q -b main
     git -C "$R" config user.email t@example.invalid
@@ -492,6 +494,51 @@ merge_setup
 printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
 rows src/a.sh 3 > "$R/$BL"
 stage; want "a merge that adds a comment neither parent has" 1
+mkrepo
+git -C "$R" checkout -qb topic
+git -C "$R" commit --allow-empty -qm topic
+git -C "$R" checkout -q main
+git -C "$R" commit --allow-empty -qm main
+git -C "$R" checkout -q topic
+git -C "$R" merge -q --no-ff --no-commit main || exit 2
+git -C "$R" mv src/a.sh src/resolution.sh
+printf 'true\n' >> "$R/src/resolution.sh"
+rows src/resolution.sh 2 > "$R/$BL"
+stage; want "a merge-only rename inherits the source comment budget" 0
+printf '%s new prose\n' "$HASH" >> "$R/src/resolution.sh"
+stage; want "a merge-only rename still rejects a higher count" 1
+mkrepo
+git -C "$R" checkout -qb topic
+git -C "$R" commit --allow-empty -qm topic
+git -C "$R" checkout -q main
+cp "$R/src/a.sh" "$R/src/incoming.sh" || exit 2
+printf 'echo first\necho next\necho last\n' > "$R/src/second.sh"
+git -C "$R" config diff.renameLimit 1
+rows src/a.sh 2 src/incoming.sh 3 > "$R/$BL"
+git -C "$R" add -A && git -C "$R" commit -qm incoming || exit 2
+git -C "$R" checkout -q topic
+git -C "$R" merge -q --no-ff --no-commit main || exit 2
+git -C "$R" mv src/incoming.sh src/resolution.sh || exit 2
+git -C "$R" mv src/second.sh src/second-resolution.sh || exit 2
+printf 'true\n' >> "$R/src/second-resolution.sh"
+printf 'true\n' >> "$R/src/resolution.sh"
+rows src/a.sh 2 src/resolution.sh 3 > "$R/$BL"
+stage; want "a renamed incoming-only file retains its parent's baseline" 0
+printf '%s new prose\n' "$HASH" >> "$R/src/resolution.sh"
+stage; want "an inherited allowance does not buy an extra comment" 1
+mkrepo
+git -C "$R" checkout -qb topic
+git -C "$R" commit --allow-empty -qm topic
+git -C "$R" checkout -q main
+git -C "$R" mv src/a.sh src/inherited.sh || exit 2
+rows src/inherited.sh 2 > "$R/$BL"
+git -C "$R" add -A && git -C "$R" commit -qm rename || exit 2
+git -C "$R" checkout -q topic
+git -C "$R" merge -q --no-ff --no-commit main || exit 2
+cp "$R/src/inherited.sh" "$R/src/extra.sh" || exit 2
+printf 'true\n' >> "$R/src/extra.sh" || exit 2
+rows src/inherited.sh 2 src/extra.sh 2 > "$R/$BL"
+stage; want "an inherited rename keeps its source away from a merge-only copy" 1
 mkrepo
 git -C "$R" checkout -q -b topic
 git -C "$R" mv src/a.sh src/b.sh
