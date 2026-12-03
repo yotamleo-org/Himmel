@@ -462,7 +462,8 @@ partial_write_cases() (
   if wire_user_claude_md "$TEMPLATE" "$target"; then exit 1; fi
   cmp -s "$target" "$work/before" || exit 1
   unset -f printf
-  wire_user_claude_md "$TEMPLATE" "$target" && grep -Fxq "<!-- END $MARKER -->" "$target"
+  { cat "$work/before" && printf '\n' && sed -n "/<!-- BEGIN $MARKER -->/,/<!-- END $MARKER -->/p" "$TEMPLATE"; } > "$work/expected" || exit 1
+  wire_user_claude_md "$TEMPLATE" "$target" && cmp -s "$work/expected" "$target"
 )
 if partial_write_cases; then pass "a failed write leaves creation and append retryable"; else fail "partial user-rule write reached the destination"; fi
 

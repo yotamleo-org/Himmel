@@ -66,18 +66,29 @@ payload_caller=$(printf '%s' "$input" | jq -r '.caller_model | strings' 2>/dev/n
 launches=$(printf '%s' "$input" | jq -r '
     def clean: if type == "string" then gsub("[[:cntrl:]]"; " ") else "" end;
     def first_line: if type == "string" then (split("\n")[0] | sub("\r$"; "")) else "" end;
-    def effort_of:
-        if type == "array" then (map(select(type == "object" and (.id == "effort" or .id == "reasoningEffort" or .id == "reasoning_effort" or .id == "thought_level")) | .value) | first // "")
-        elif type == "object" then (.effort // .reasoningEffort // .reasoning_effort // .thought_level // "")
+    def knob($model; $instance):
+        ($instance | ascii_downcase) as $i | ($model | ascii_downcase) as $m
+        | if ($i | startswith("antigravity")) then "thought_level"
+          elif $i == "codex" or $i == "claudex" then "reasoningEffort"
+          elif ($m | startswith("gemini-")) then "thought_level"
+          elif ($m | startswith("gpt-")) then "reasoningEffort"
+          elif ($i | startswith("claude")) or ($m | test("^(claude-|sonnet|haiku|opus|fable)")) then "effort"
+          else "" end;
+    def effort_of($key):
+        if type == "array" then
+          (map(select(type == "object" and (if $key != "" then .id == $key else
+             (.id == "effort" or .id == "reasoningEffort" or .id == "reasoning_effort" or .id == "thought_level") end)) | .value) | first // "")
+        elif type == "object" then
+          (if $key != "" then .[$key] else (.effort // .reasoningEffort // .reasoning_effort // .thought_level) end) // ""
         else "" end;
     def sel: (.modelSelection // .target // {}) | if type == "object" then . else {} end;
     def one($msg):
         sel as $s
+        | ($s.model | clean) as $model
+        | (($s.instanceId // $s.providerInstanceId) | clean) as $instance
+        | knob($model; $instance) as $key
         | [($msg | first_line | clean),
-           ($s.model | clean),
-           ($s.options | effort_of | clean),
-           (($s.instanceId // $s.providerInstanceId) | clean),
-           (.role | clean)] | join("\u001f");
+           $model, ($s.options | effort_of($key) | clean), $instance, (.role | clean), $key] | join("\u001f");
     .tool_name as $t | .tool_input // {}
     | if ($t | endswith("__create_threads")) then (.threads // [] | .[] | select(type == "object") | one(.message // .task // .prompt))
       elif ($t | endswith("__delegate_task")) then one(.task)
@@ -149,17 +160,6 @@ is_routed_target() {
     return 1
 }
 
-effort_knob_for() {
-    local m i
-    m=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-    i=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
-    case "$i:$m" in
-        antigravity*:* | *:gemini-*) printf 'thought_level' ;;
-        codex:* | *:gpt-*) printf 'reasoningEffort' ;;
-        *) printf 'effort' ;;
-    esac
-}
-
 is_leaf_caller() {
     local cm ce
     [ "${HIMMEL_SESSION_CLASS:-}" = "leaf" ] && return 0
@@ -180,7 +180,7 @@ roles_for_kind() {
 }
 
 denials="" n=0 over='Deliberate override: ROUTE_GUARD_OK=1 in the launching shell.'
-while IFS=$'\037' read -r route_line model effort instance role; do
+while IFS=$'\037' read -r route_line model effort instance role knob; do
     n=$((n + 1))
     key="${tool_use_id:-none}:$n"
     kind=""
@@ -244,7 +244,6 @@ while IFS=$'\037' read -r route_line model effort instance role; do
         continue
     fi
     if [ -z "$effort" ]; then
-        knob=$(effort_knob_for "$model" "$instance")
         denials="$denials- $label names model $model with no effort: name its effort option ({\"id\":\"$knob\",\"value\":\"<effort>\"}) as the route for kind $kind gives it (node scripts/lanes/route.mjs routes)."$'\n'
         record_launch refused "$key" "$kind" "$model" "" "$instance" "$role" no-effort
         continue

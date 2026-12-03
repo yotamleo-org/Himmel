@@ -1545,7 +1545,15 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen k
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
   const v = (line, model, effort, extra = []) => helperCli(['--route-line', line, '--model', model, '--effort', effort, ...extra], env);
 
-  assert.equal(v('ROUTE: build', 'gpt-6.2-sol', 'high', ['--instance', 'codex']).status, 0);
+  const accepted = v('ROUTE: build', 'gpt-6.2-sol', 'high', ['--instance', 'codex']);
+  assert.equal(accepted.status, 0);
+  const target = JSON.parse(accepted.stdout).route;
+  assert.equal(target.provider, 'openai-codex');
+  assert.equal(target.lane, 'codex-t3');
+  assert.equal(target.alias, target.model);
+  assert.equal(target.effort_sent, 'high');
+  assert.match(target.evidence, /gpt-62-sol-and-astra/);
+
   assert.equal(v('ROUTE: build', 'gpt-6.2-sol', 'medium', ['--instance', 'codex']).status, 1);
   assert.equal(v('ROUTE: build', 'gpt-6.2-astra', 'high', ['--instance', 'codex']).status, 1);
   assert.equal(v('ROUTE: build', 'gpt-6.1-terra', 'high', ['--instance', 'codex']).status, 1);
@@ -1573,4 +1581,19 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen k
   assert.ok(calls.length > 0, 'explicit antigravity-t3 ask runs the Gemini quota probe even when Claude is open');
   assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
   assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'unknown', 'antigravity-third-party stays separate from antigravity-gemini');
+});
+
+test('judge family constraints hold without lane discovery and conflicting pins are refused', () => {
+  const args = ['ask', '--no-lanes', '--kind', 'judge', '--phase', 'first', '--delta-class', 'trust', '--head', 'abc1234'];
+  const judge = (...extra) => JSON.parse(rcli([...args, ...extra]).stdout);
+  assert.equal(judge().provider, 'anthropic');
+  const excluded = judge('--exclude-family', 'anthropic');
+  assert.ok(excluded.model);
+  assert.notEqual(excluded.provider, 'anthropic');
+  assert.equal(judge('--provider', 'anthropic', '--exclude-family', 'anthropic').refusal, 'kind-mismatch');
+  assert.equal(judge('--provider', 'openai-codex', '--exclude-family', 'anthropic').provider, 'openai-codex');
+  const nativeOnly = { ...REGISTRY, lanes: REGISTRY.lanes.filter(lane => lane.class === 'claude-tier') };
+  const noAlternative = decideWith(loadTable(), { lanes: null }, { kind: 'judge', phase: 'first', delta_class: 'trust', head: 'abc1234', exclude_family: 'anthropic' }, nativeOnly);
+  assert.equal(noAlternative.refusal, 'no-model-for-class');
+
 });

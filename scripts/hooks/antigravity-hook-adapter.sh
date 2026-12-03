@@ -828,7 +828,7 @@ case "$RAW_TOOL" in
         CMD_LINE="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty')" || emit_deny "antigravity-hook-adapter: failed to parse CommandLine — fail closed"
         check_self_protect_cmd "$CMD_LINE"
         PAYLOAD="$(build_claude_payload Bash bash)" || emit_deny "antigravity-hook-adapter: failed to translate run_command payload"
-        if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "IsDaemon", "toolSummary"] == []) and (.IsDaemon == null or .IsDaemon == false)' >/dev/null 2>&1; then
+        if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "IsDaemon", "toolSummary"] == []) and (.IsDaemon == null or .IsDaemon == false)' >/dev/null 2>&1; then # t13b-ok: reads the tool flag to accept foreground calls only
             PAYLOAD="$(printf '%s' "$PAYLOAD" | jq -c '. + {himmel_lane: "antigravity"}')" && [ -n "$PAYLOAD" ] || emit_deny "antigravity-hook-adapter: failed to name the lane on the run_command payload — fail closed"
         fi
         run_chain_with_payload gate "$PAYLOAD" \

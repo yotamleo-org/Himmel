@@ -3391,6 +3391,12 @@ EOF
         fi
         continue
       fi
+      if [ "$_ix" = "$_ix_ugm" ]; then
+        if [ -f "$_p" ]; then
+          echo "  kept (no Gemini install record): $_p"
+        fi
+        continue
+      fi
       # No install record for this block (an install from before S2d, a
       # Windows install, a ledger-less box): Q5 -- strip it ONLY when
       # its text is byte-identical to the block the current himmel would write;

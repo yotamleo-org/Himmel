@@ -85,6 +85,9 @@ run "codex routed: a build thread on gpt-6.2-sol at high passes" 0 - "$(launch '
 run "codex over-tiered: a build thread on gpt-6.2-astra is refused" 2 "gpt-6.2-sol" "$(launch 'ROUTE: build' gpt-6.2-astra high codex reasoningEffort)"
 run "codex kind-bounded: gpt-6.1-terra on build is refused" 2 "ui-implement, browser-check" "$(launch 'ROUTE: build' gpt-6.1-terra high codex reasoningEffort)"
 run "codex kind-bounded: gpt-6.1-terra on ui-implement passes" 0 - "$(launch 'ROUTE: ui-implement' gpt-6.1-terra medium codex reasoningEffort)"
+run "Codex requires its own option even if another knob names high" 2 "reasoningEffort" "$(launch 'ROUTE: build' gpt-6.2-sol high codex thought_level)"
+run "Gemini objects require the Antigravity knob" 2 "thought_level" \
+    '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: design","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":{"reasoningEffort":"high"}}}}'
 run "codex no effort: a codex thread with no reasoningEffort is refused" 2 "with no effort" "$(launch 'ROUTE: build' gpt-6.2-sol '' codex reasoningEffort)"
 run "codex no route: a codex thread with no ROUTE line is refused" 2 "has no route" "$(launch 'Do the work' gpt-6.2-sol high codex reasoningEffort)"
 run "codex no model: a codex thread with no model is refused" 2 "names no model" \

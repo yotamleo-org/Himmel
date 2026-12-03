@@ -316,8 +316,12 @@ function pickLaneless(table, registry, chain, chainName, cls, ask) {
     const first = rankedModels(registry, baseChainEntryForLane(ask.named_lane), cls, chainName, opts)[0];
     return { lane: ask.named_lane, laneId: ask.named_lane, alias: first?.model.id ?? null, model: first?.model.id ?? null };
   }
-  if (present(ask.provider)) {
-    const first = chain.lanes.flatMap((e) => rankedModels(registry, e, cls, chainName, opts)).find((r) => (r.lane.provider ?? 'anthropic') === ask.provider);
+  if (present(ask.provider) || present(ask.exclude_family)) {
+    const first = chain.lanes.flatMap((e) => rankedModels(registry, e, cls, chainName, opts)).find((r) => {
+      const provider = r.lane.provider ?? 'anthropic';
+      return (!ask.provider || ask.provider === provider) && provider !== ask.exclude_family;
+    });
+    if (!first) return { no_model: `no eligible ${cls} model for the requested family constraints on the ${chainName} chain` };
     return { lane: null, laneId: first?.lane.id ?? null, alias: aliasOfModel(table, first?.model.id) ?? first?.model.id ?? null, model: first?.model.id ?? null };
   }
   const first = rankedModels(registry, 'native', cls, chainName, opts)[0];
@@ -474,6 +478,7 @@ function checkPinFlags(ask, base, refuse) {
     return refuse('unknown-provider', `unknown provider ${JSON.stringify(ask.provider)}; the providers are ${KNOWN_PROVIDERS.join(', ')}`);
   }
   if (present(ask.exclude_family)) {
+    if (ask.provider === ask.exclude_family) return refuse('kind-mismatch', `provider ${ask.provider} is also the excluded family`, base.id);
     if (!KNOWN_PROVIDERS.includes(ask.exclude_family)) return refuse('unknown-provider', `unknown family ${JSON.stringify(ask.exclude_family)}; the families are ${KNOWN_PROVIDERS.join(', ')}`);
     if (ask.kind !== 'judge') return refuse('kind-mismatch', `--exclude-family applies only to kind judge, not ${ask.kind}`, base.id);
   }
@@ -542,6 +547,9 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
     ? resolveModel(registry, { lane: lane.laneId, modelClass: cls, chain: chainName, effort, model: lane.model, named: Boolean(lane.named), kind: ask.kind, liftFloor: true })
     : { provider: null, effort_resolved: effort ?? null, effort_sent: effort ?? null, clamped: false, floor_raised: false, ranked: false, evidence: null };
   if (resolved.refusal) return refuse(resolved.refusal, resolved.next, base.id);
+  if (ask.exclude_family && (!resolved.provider || resolved.provider === ask.exclude_family)) {
+    return refuse('no-lane', `cannot select this lane outside excluded family ${ask.exclude_family}`, base.id);
+  }
   const finalEffort = resolved.floor_raised && present(resolved.effort_resolved) ? resolved.effort_resolved : effort;
 
   const review = matched.map((r) => fieldOf(r, 'review')).find(Boolean) ?? false;
@@ -863,7 +871,9 @@ function compareCrossLane(table, registry, route, ask, given, baseRow, instLane,
   const floor = clampEffortForClass(m, matchedCls, route.effort, true)?.effort ?? route.effort;
   if (present(given.effort) && present(floor) && EFFORT_ORDER.indexOf(given.effort) < EFFORT_ORDER.indexOf(floor)) add('effort', floor, given.effort);
   if (given.lane && route.lane !== null && given.lane !== targetLaneId && given.lane !== route.lane) add('lane', targetLaneId ?? route.lane, given.lane);
-  return { differences, recModel: m.id, recEffort: floor };
+  const selectedEffort = present(given.effort) && !differences.length ? given.effort : floor;
+  const effective = resolveModel(registry, { lane: baseLaneId, model: m.id, modelClass: matchedCls, chain: chainName, effort: selectedEffort, kind: ask.kind });
+  return { differences, recModel: m.id, recEffort: floor, effective, matchedCls, targetLaneId };
 }
 
 function compare(table, route, ask, given, registry = loadRegistry()) {
@@ -886,6 +896,20 @@ function outcome(table, snapshot, ask, given, registry = loadRegistry()) {
   if (route.refusal) return { ok: false, route, differences: [{ field: 'refusal', route: route.refusal, given: route.next }] };
   const cmp = compare(table, route, ask, given, registry);
   if (cmp.kindRefusal) return cmp.kindRefusal;
+  if (!cmp.differences.length && cmp.effective) {
+    const { effective, targetLaneId } = cmp;
+    if (effective.refusal) return refused(table, effective.refusal, effective.next, route.rule);
+    const effectiveRoute = { ...route, class: cmp.matchedCls, lane: targetLaneId, alias: aliasOfModel(table, effective.model) ?? effective.model,
+      model: effective.model, provider: effective.provider, effort: effective.effort_resolved, effort_sent: effective.effort_sent,
+      clamped: effective.clamped, ranked: effective.ranked, evidence: effective.evidence };
+    delete effectiveRoute.bank;
+    delete effectiveRoute.bank_note;
+    const laneInfo = snapshot?.lanes?.[targetLaneId] ?? snapshot?.lanes?.[effective.laneId];
+    const bank = laneInfo?.models?.[effective.model]?.bank ?? laneInfo?.bank;
+    if (bank) effectiveRoute.bank = bank;
+    if (BANK_NOTE[bank]) effectiveRoute.bank_note = BANK_NOTE[bank];
+    return { ok: true, route: effectiveRoute, differences: [] };
+  }
   const effectiveRoute = cmp.recModel ? { ...route, model: cmp.recModel, effort: cmp.recEffort ?? route.effort } : route;
   return { ok: cmp.differences.length === 0, route: effectiveRoute, differences: cmp.differences };
 }

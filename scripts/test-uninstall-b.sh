@@ -568,11 +568,12 @@ u_same 'U17 dry-run left the trust entry alone' "$U_HOME/.claude.json" "$TMP/u-u
 # lacking a ledger unit, is kept with a hand command;
 # the keep rows stay and the footer names them.
 u_residue_fixture u18
+cp "$U_HOME/.gemini/GEMINI.md" "$TMP/u18-personal-gemini" || exit 1
 cp "$U_HOME/.claude/claude-hud.json" "$TMP/u-u18-hud-before"
 u_run_fx
 assert_rc 'U18 wet run completes' 0 "$rc"
 u_same 'U18 CLAUDE.md is the operator text again, byte-identical' "$U_HOME/.claude/CLAUDE.md" "$TMP/u-u18-claude-md-before"
-u_absent 'U18 install-created Gemini block removed' "$U_HOME/.gemini/GEMINI.md"
+u_same 'U18 unrecorded matching Gemini block stays byte-identical' "$U_HOME/.gemini/GEMINI.md" "$TMP/u18-personal-gemini"
 u_absent 'U18 install-created AGENTS.md removed' "$U_HOME/.codex/AGENTS.md"
 u_same 'U18 hud config kept (not in ledger), byte-identical' "$U_HOME/.claude/claude-hud.json" "$TMP/u-u18-hud-before"
 assert_has 'U18 footer names the hud config kept (not in ledger)' "kept (not in ledger): $U_HOME/.claude/claude-hud.json" "$out"
