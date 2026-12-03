@@ -582,13 +582,13 @@ Claude, Codex and Gemini user rule files belong to the user. Ordinary adoption
 (including user-scope adoption) and updates leave them alone. Himmel’s workflow,
 model routing, and integration rules live in the repository.
 
-To install or refresh the working-principles block as part of a core install,
+To install the working-principles block as part of a core install,
 use `bash scripts/adopt.sh --profile core --scope user --with-user-rules`.
 The [shared template](user-scope-claude-md-template.md) covers four general
 habits: understand the task, keep changes simple, edit surgically, and verify
 the result. The installer preserves personal text outside its markers and skips
-unmarked files that already express the principles. Existing managed blocks
-are refreshed only on an explicit opt-in run.
+unmarked files that already express the principles. Existing marked blocks and symlinked rule files are preserved even on repeat
+opt-in runs. Compare the template and merge any updates you want.
 
 The [operator Claude file](global-claude-md.md) and
 [Gemini example](global-gemini-md.md) are plain personal configurations.

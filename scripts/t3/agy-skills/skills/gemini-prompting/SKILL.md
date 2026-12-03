@@ -32,6 +32,9 @@ Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydro
   himmel maps `thought_level` low, medium and high to the same effort names.
 - A failed check is a finding, not something to rephrase: say what failed, then fix it.
 
+For model-specific effort choices, repeated prompt prefixes, and a worked example,
+read [Gemini 4 prompt design](references/gemini-4.md).
+
 ## Skills and rules
 
 - Skills are small and single-purpose. A thread lists only a limited number of skills, so a

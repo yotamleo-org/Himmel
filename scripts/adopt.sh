@@ -33,7 +33,7 @@
 #   --dry-run           Print actions instead of doing them.
 #   --fill-env          Interactively fill the himmel clone's .env (creates it
 #                       from .env.example if absent). Enter to skip a var.
-#   --with-user-rules   Install or refresh generic working principles (core/all, user scope).
+#   --with-user-rules   Install generic working principles (core/all, user scope).
 #   --with-graphify     Opt in to installing the graphify knowledge-graph CLI
 #                       (himmel fork) during a `core`/`all` adopt. Off by
 #                       default — the adoption verdict stays open;

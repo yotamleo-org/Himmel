@@ -17,10 +17,8 @@
 # never duplicated into this file.
 #
 # Idempotent / never destructive:
-#   - target holds the BEGIN and END marker lines -> the text between them is
-#     replaced with the template's block (a no-op when already equal), so a
-#     new template line reaches an existing user; text outside is untouched.
-#   - target holds a BEGIN marker but no END -> unchanged.
+#   - existing marked, malformed or linked files are kept. When a block differs,
+#     show the template path so the user can choose what to merge.
 #   - target exists, no marker, but looks like it already states the
 #     principles by hand (heuristic phrase match) -> skip, unchanged, with one
 #     advisory naming the template path.
@@ -51,14 +49,12 @@ _HIMMEL_USER_CLAUDE_MD_HEURISTIC="simplicity first"
 # other recorders: the block is in place whether or not the row lands, and a
 # standalone source (this file's own test) without provenance.sh records nothing.
 _ucm_record_block() {
-  local target="$1" payload="$2" created="$3" op="${4:-insert}" old="${5:-}" row=user-claude-md
-  local -a pre=()
+  local target="$1" payload="$2" created="$3" row=user-claude-md
   command -v prov_record >/dev/null 2>&1 || return 0
   case "${target##*/}" in AGENTS.md) row=user-agents-md ;; GEMINI.md) row=user-gemini-md ;; esac
-  [ "$op" = replace ] && pre=(--pre-text "$old")
-  prov_record "$op" block "$target" --unit himmel-working-principles --scope user --class code \
+  prov_record insert block "$target" --unit himmel-working-principles --scope user --class code \
     --row "$row" --writer adopt.sh --field "marker=\"${_HIMMEL_USER_CLAUDE_MD_MARKER}\"" \
-    --field "file_created=$created" ${pre[@]+"${pre[@]}"} --post-text "$payload" \
+    --field "file_created=$created" --post-text "$payload" \
     || echo "  warning: provenance record failed for $target (uninstall falls back to the template check)" >&2
   return 0
 }
@@ -89,6 +85,10 @@ wire_user_claude_md() {
       ;;
   esac
 
+  if [ -L "$target" ] || [ -L "${target%/*}" ] || { [ -e "$target" ] && [ ! -f "$target" ]; }; then
+    echo "  user rules: kept $target; install into a regular file or compare $template manually." >&2
+    return 0
+  fi
   if [ -f "$target" ]; then
     # Which lines are himmel's block is decided by the SAME scan the uninstall
     # side runs (unwire-user-claude-md.sh --extract / _ucm_scan): exact marker
@@ -96,7 +96,7 @@ wire_user_claude_md() {
     # refuses (duplicate or open-fence markers, CRLF, BEGIN without END) is left
     # byte-identical with one advisory; rc 3 = no marker line, so the heuristic
     # and append paths below apply as before.
-    local unwire="$_UCM_LIB_DIR/unwire-user-claude-md.sh" ext ext_rc=0 scan begin_ln end_ln
+    local unwire="$_UCM_LIB_DIR/unwire-user-claude-md.sh" ext ext_rc=0
     if [ ! -f "$unwire" ]; then
       echo "  user CLAUDE.md: $unwire not found — leaving $target unchanged" >&2
       return 0
@@ -104,45 +104,11 @@ wire_user_claude_md() {
     ext="$(bash "$unwire" --extract "$target" 2>/dev/null)" || ext_rc=$?
     case "$ext_rc" in
       0)
-        scan="$(bash -c '. "$1"; _ucm_scan "$2"' _ "$unwire" "$target" 2>/dev/null)" || scan=""
-        read -r _ _ begin_ln end_ln _ <<< "$scan"
-        case "${begin_ln:-x}${end_ln:-x}" in
-          *[!0-9]*)
-            echo "  user CLAUDE.md: could not locate the himmel block in $target — leaving it unchanged" >&2
-            return 0
-            ;;
-        esac
         if [ "$ext" = "$payload" ]; then
-          echo "  user CLAUDE.md: working-principles block already present — skipping ($target)"
-          return 0
+          echo "  user rules: working-principles block already present — skipping ($target)"
+        else
+          echo "  user rules: kept the existing block in $target. Compare $template to merge any updates."
         fi
-        if [ "${DRY_RUN:-0}" = "1" ]; then
-          echo "DRY: refresh working-principles block → $target"
-          return 0
-        fi
-        # Write the finished text next to the file the target resolves to, with
-        # that file's mode, then rename it over: a failure at any point leaves the
-        # target exactly as it was, and a symlinked target keeps its link.
-        local real tmp
-        real="$(readlink -f -- "$target" 2>/dev/null)" || real="$target" # gnu-ok: falls back to the unresolved path where readlink -f is absent # prim-ok: canon_path resolves directories, not a file symlink
-        if [ ! -w "$real" ]; then
-          echo "  user CLAUDE.md: $real is read-only — leaving it unchanged" >&2
-          return 1
-        fi
-        tmp="$(mktemp "$(dirname "$real")/.ucm.XXXXXX")" || {
-          echo "  user CLAUDE.md: cannot create a temp file next to $real — leaving it unchanged" >&2
-          return 1
-        }
-        # BSD head rejects a count of 0, so the lines above the block are copied only when there are any.
-        if ! cp -p -- "$real" "$tmp" \
-          || ! { { [ "$begin_ln" -le 1 ] || head -n "$((begin_ln - 1))" "$real"; } && printf '%s\n' "$payload" && tail -n "+$((end_ln + 1))" "$real"; } > "$tmp" \
-          || ! mv -f -- "$tmp" "$real"; then
-          rm -f "$tmp"
-          echo "  user CLAUDE.md: could not write $real — leaving it unchanged" >&2
-          return 1
-        fi
-        _ucm_record_block "$target" "$payload" false replace "$ext"
-        echo "  user CLAUDE.md: refreshed working-principles block in place → $target"
         return 0
         ;;
       3) ;;
@@ -170,7 +136,7 @@ wire_user_claude_md() {
     return 0
   fi
   mkdir -p "$(dirname "$target")" || return 1
-  printf '%s\n' "$payload" > "$target" || return 1
+  (set -C; printf '%s\n' "$payload" > "$target") || return 1
   _ucm_record_block "$target" "$payload" true
   echo "  user CLAUDE.md: created $target with working-principles block"
 }
