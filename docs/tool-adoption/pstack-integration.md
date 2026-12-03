@@ -13,6 +13,7 @@ measured POC. Verdicts live in [`registry.md`](registry.md) once the POC has run
 |---|---|---|---|---|
 | `blast-radius` | `/pr-check` step 3.5 (reviewer stage); default for guard and gate diffs, opt-in elsewhere | Surfaces breakage outside the diff by running real code; the CR panel reads the diff, so cross-file breakage is its blind spot | CR panel and `pr-review-toolkit` `code-reviewer` (diff-scoped); `impacted-suites.sh` finds suites by text reference, not by behaviour | **Yes** |
 | `correct` | Review-fix round; repeated-mistake classes become gates | Turns a class of repeated review findings into a lint or test instead of prose | CR learnings refresh (`cr-learnings-refresh`), the "second drift escalates to a hook" rule in `CLAUDE.md` | No: process skill, no single flow to wire |
+| `reframe` | Intake or parked ticket refinement, only when vague terms could change the goal | Expert terminology grounded in original evidence; rewritten goal | Domain-modeling owns canonical project terms and glossary edits; reframe teaches terms without modifying them | Selective route in ticket-standard; effect eval owed |
 | `create-verification-skill` | RED-first worker contract; `docs/internals/testing.md` | A project-local skill that drives the harness like a user gives workers a scripted way to prove behaviour | `scripts/ci/run-shell-tests.sh`, `quiet-run` | No: needs a target app; himmel has no single target app |
 | `maintain-verification-skill` | Periodic upkeep of the above | Keeps the feature map honest | Only meaningful once `create-verification-skill` has a target | No: depends on the row above |
 | `benchmark-checklist` | Eval scorecards, cost reports, worker-digest | Stops an unvetted number reaching a report | Rubric measurement protocol (`rubric.md` §4), `docs/tool-adoption/telemetry.md` | No: candidate for a later wiring into the A/B scorecard |
@@ -22,9 +23,25 @@ measured POC. Verdicts live in [`registry.md`](registry.md) once the POC has run
 | `create-formal-verification-skill` | Generate a code-grounded, bounded check for a high-cost property | ADOPT narrow after E12 found a real queue-lock defect | Generates the verification procedure; statechart explains its TLC results | E12: 1 defect, 9,368 states; broader target value remains unmeasured |
 | `maintain-formal-verification-skill` | Keep generated checks aligned with changing code | Distinguish verification drift from real bugs | Useful only after a verification skill exists | KEEP OPT-IN; independent effect unmeasured |
 
+## Historical evaluation and adoption evidence
+
+The operator waived the full SkillSpector Stage 2 scan for this pinned
+markdown-only skill; the isolated wrapper refused both provider routes
+because neither key was exported. This is an explicit waiver, not a scan
+pass, and does not change the re-vendor scan rule for other skills.
+The deterministic lane-quality acceptance controls pass; the live A/B
+runner stopped before inference because the subscription bank was stale.
+
+The historical intake case for reframe is
+`scripts/eval/lane-quality/tasks/pstack-reframe-10944`: an operator's original
+description of tickets being left to dry became a precise write-scope and
+dispatchability problem. Compare the normal lane-quality task with a steering
+variant that applies the skill before planning; judge whether the precise terms
+and goal preserve the ask, alongside hidden acceptance results.
+
 ## Formal verification boundary
 
-All ten remain `disable-model-invocation: true`, off in worker/lane/chief
+All eleven remain `disable-model-invocation: true`, off in worker/lane/chief
 profiles. No whole-plugin install or autonomous behavior is adopted. The fork
 choice is unchanged: vendor the pinned `cursor/plugins` subset in himmel,
 never install `michael-denyer/pstack-claude`.
