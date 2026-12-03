@@ -3657,7 +3657,7 @@ quota_step() {
     return 1
 }
 # silent_go_wake: with --doc and --workers-from, silent-go-merge.sh merges a GO'd READY PR
-# whose worker went silent past CHIEF_WAIT_WORKER_SILENT_MIN (or alerts why not), once per
+# whose worker went silent past its WORKER or PARKED _SILENT_MIN bound (or alerts why not), once per
 # (worker, PR, head, outcome); its lines follow `WAKE silent-go`. Seam: CHIEF_WAIT_SILENT_GO.
 silent_go_wake() {
     local out
