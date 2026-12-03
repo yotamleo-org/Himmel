@@ -183,6 +183,20 @@ exclude: ^vendor/
 '; commit_case pc_toplevel_exclude
 BASE=$PCBASE verdict pc_toplevel_exclude ALL
 
+reset; w .pre-commit-config.yaml 'repos:
+  - repo: local
+    hooks:
+      - id: shellcheck
+        args: [-S, warning]
+'; git add -A && git commit -q -m pc_local_base; PCLOCAL=$(git rev-parse HEAD)
+w .pre-commit-config.yaml 'repos:
+  - repo: local
+    hooks:
+      - id: shellcheck
+        args: [-S, error]
+'; commit_case pc_local_hook
+BASE=$PCLOCAL verdict pc_local_hook ALL
+
 # noop: a comment-only touch of a lib still pulls in its consumer
 reset; printf '# touched\n' >> scripts/lib/gh-ci-cache.sh; commit_case noop
 verdict noop FILES scripts/lib/gh-ci-cache.sh scripts/lib/check-ci-watch.sh

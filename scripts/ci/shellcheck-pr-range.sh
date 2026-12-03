@@ -326,6 +326,7 @@ scripts/ci/shellcheck-pr-range.sh
     sc_blk() { awk '/^[^[:space:]#]/ { top = ($0 !~ /^repos:/); on = 0 } /^  - repo:/ { on = /shellcheck-py/ } top || on { print }'; }
     [ -f .pre-commit-config.yaml ] || run_all "head .pre-commit-config.yaml removed"
     git show "${rng%%...*}:.pre-commit-config.yaml" > "$dz.b" 2>/dev/null || run_all "base .pre-commit-config.yaml unreadable"
+    case "$(sc_blk < "$dz.b")" in *"- repo: "*shellcheck-py*) ;; *) run_all "no shellcheck-py hook block at base" ;; esac
     [ "$(sc_blk < "$dz.b")" = "$(sc_blk < .pre-commit-config.yaml)" ] || run_all "shellcheck hook or top-level config changed in .pre-commit-config.yaml"
     rm -f "$dz.b"
     ;;
