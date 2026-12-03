@@ -352,6 +352,13 @@ go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 (cd "$CO" && CHIEF_WAIT_WORKER_SILENT_MIN=45 CHIEF_WAIT_PARKED_SILENT_MIN=5 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err")
 check "(p5f) PR-OPEN-PARKED inside CHIEF_WAIT_PARKED_SILENT_MIN=5 (2m < 5m): no merge" "0" "$(n "$STUB/merges")"
 
+reset yes "- 01:00 LIVE — handoff: context full, RESUME written: HIMMEL-1-N9b-thing-2026-11-05-RESUME.md, stopping"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
+run
+check "(p6) hand-off worker still alive with no queue lock at 2m (<45m): no merge" "0" "$(n "$STUB/merges")"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "test-silent-go-merge: all passed"; exit 0; fi
 echo "test-silent-go-merge: $fails failed"; exit 1

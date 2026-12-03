@@ -191,10 +191,6 @@ while IFS=$'\t' read -r label wdoc; do
             use_parked=1
             waive_alive=1
         fi
-    elif [ "$handoff" -eq 1 ]; then
-        if [ "$is_alive" -eq 0 ] || ! lock_held "$wdoc"; then
-            use_parked=1
-        fi
     elif [ "$is_alive" -eq 0 ] && ! lock_held "$wdoc"; then
         use_parked=1
     fi
