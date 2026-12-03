@@ -1262,6 +1262,20 @@ EOF
 OUT20O="$(bash "$LINT" "$OA_SAMELINE" 2>&1)"
 assert_contains "20o assignment then arithmetic on one line is flagged" "[octal-arith] line 3" "$OUT20O"
 
+OA_BOUND="$TMP_ROOT/oa_bound.sh"
+cat > "$OA_BOUND" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+month=$(date +%m)
+monthmonth=8
+printf '%s %d\n' "$month" "$((monthmonth + 1))"
+EOF
+if bash "$LINT" "$OA_BOUND" >/dev/null 2>&1; then
+    pass "20p repeated identifier monthmonth is not flagged as month"
+else
+    fail "20p repeated identifier monthmonth falsely flagged"
+fi
+
 OUT20H="$(bash "$LINT" --help 2>&1)"
 assert_contains "20g --help documents [octal-arith]" "[octal-arith]" "$OUT20H"
 
@@ -1272,12 +1286,51 @@ printf '\nCase 21: pre-commit hook + baseline + CI changed-files step\n'
 
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 mkdir -p "$TMP_ROOT/batch-bin"
-# shellcheck disable=SC2016
-printf '#!/bin/sh\nprintf "called\\n" >> "$SC_CALLS"\n' > "$TMP_ROOT/batch-bin/shellcheck"
+cat > "$TMP_ROOT/batch-bin/shellcheck" <<'EOF'
+#!/bin/sh
+seen1=0
+seen2=0
+for arg in "$@"; do
+    [ "$arg" = "$SC_FIRST" ] && seen1=1
+    [ "$arg" = "$SC_SECOND" ] && seen2=1
+done
+[ "$seen1" -eq 1 ] && [ "$seen2" -eq 1 ] || exit 2
+printf 'called\n' >> "$SC_CALLS"
+EOF
 chmod +x "$TMP_ROOT/batch-bin/shellcheck"
-cp "$CLEAN" "$TMP_ROOT/batch-second.sh"
-if SC_CALLS="$TMP_ROOT/batch-calls" PATH="$TMP_ROOT/batch-bin:$PATH" bash "$LINT" "$CLEAN" "$TMP_ROOT/batch-second.sh" >/dev/null &&
+cp "$CLEAN" "$TMP_ROOT/batch-second.sh" || exit 1
+if SC_CALLS="$TMP_ROOT/batch-calls" SC_FIRST="$CLEAN" SC_SECOND="$TMP_ROOT/batch-second.sh" PATH="$TMP_ROOT/batch-bin:$PATH" bash "$LINT" "$CLEAN" "$TMP_ROOT/batch-second.sh" >/dev/null &&
     [ "$(wc -l < "$TMP_ROOT/batch-calls")" -eq 1 ]; then pass "shellcheck succeeds once per batch"; else fail "batched shellcheck failed or started more than once"; fi
+if command -v shellcheck >/dev/null 2>&1; then
+    SC_FMT_DIR="$TMP_ROOT/sc-fmt"
+    mkdir -p "$SC_FMT_DIR"
+    printf '#!/usr/bin/env bash\nunused_var=1\n' > "$SC_FMT_DIR/warn.sh"
+    printf '%s/warn.sh\tshellcheck\t1\tseed\n' "$SC_FMT_DIR" > "$SC_FMT_DIR/base.tsv"
+    if SHELLCHECK_OPTS="--format=gcc" bash "$LINT" --baseline "$SC_FMT_DIR/base.tsv" "$SC_FMT_DIR/warn.sh" >/dev/null 2>&1; then
+        pass "SHELLCHECK_OPTS format override does not break JSON parsing"
+    else
+        fail "SHELLCHECK_OPTS format override broke shell-lint JSON parsing"
+    fi
+    SC_SRC_DIR="$TMP_ROOT/sc-src-batch"
+    mkdir -p "$SC_SRC_DIR"
+    printf '#!/usr/bin/env bash\nexport SHARED_VAL=1\n' > "$SC_SRC_DIR/lib.sh"
+    cat > "$SC_SRC_DIR/reader.sh" <<'EOF'
+#!/usr/bin/env bash
+. ./lib.sh
+printf '%s\n' "$SHARED_VAL"
+EOF
+    SRC_ARGS=("$SC_SRC_DIR/reader.sh")
+    for ((idx=1; idx<=130; idx++)); do
+        printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s"\n' "$idx" > "$SC_SRC_DIR/pad-$idx.sh"
+        SRC_ARGS+=("$SC_SRC_DIR/pad-$idx.sh")
+    done
+    SRC_ARGS+=("$SC_SRC_DIR/lib.sh")
+    if (cd "$SC_SRC_DIR" && bash "$LINT" "${SRC_ARGS[@]}" >/dev/null 2>&1); then
+        pass "cross-batch source dependency resolves deterministically past 128 files"
+    else
+        fail "cross-batch source dependency failed across 128-file boundary"
+    fi
+fi
 HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/.pre-commit-config.yaml")"
 if [ -n "$HOOK_ENTRY" ]; then pass "21a shell-lint hook is registered in .pre-commit-config.yaml"; else fail "21a no shell-lint hook in .pre-commit-config.yaml"; fi
 
@@ -1722,6 +1775,43 @@ printf 'a.sh\tmktemp\t20\ta new reason for this raise\n' > "$GR5/$GRB"
 (cd "$GR5" && git add "$GRB") >/dev/null 2>&1
 OUT24N="$(cd "$GR5" && bash scripts/lint/shell-lint.sh --staged --baseline "$GRB" 2>&1)"; EC24N=$?
 if [ "$EC24N" -eq 0 ]; then pass "24n a raised count with a changed reason passes"; else fail "24n expected exit 0, got $EC24N" "$OUT24N"; fi
+
+cp "$SCRIPT_DIR/../lib/staged-net-diff.sh" "$GR5/scripts/lib/" || exit 1
+(
+    cd "$GR5" || exit 1
+    git commit -qm commit-n || exit 1
+    awk 'BEGIN { for (i = 1; i <= 1600; i++) printf "scripts/p1-%04d.sh\tshellcheck\t1\treason-%04d\n", i, i }' > "$GRB"
+    git commit -qam head-big || exit 1
+    git checkout -qb oct1 HEAD~1 || exit 1
+    awk 'BEGIN { for (i = 1; i <= 1600; i++) printf "scripts/p2-%04d.sh\tshellcheck\t1\treason-%04d\n", i, i }' > "$GRB"
+    git commit -qam oct1-big || exit 1
+    git checkout -qb oct2 HEAD~1 || exit 1
+    awk 'BEGIN { for (i = 1; i <= 1600; i++) printf "scripts/p3-%04d.sh\tshellcheck\t1\treason-%04d\n", i, i }' > "$GRB"
+    git commit -qam oct2-big || exit 1
+    git checkout -q -B main oct1~1 || exit 1
+    awk 'BEGIN { for (i = 1; i <= 1600; i++) printf "scripts/p0-%04d.sh\tshellcheck\t1\treason-%04d\n", i, i }' > "$GRB"
+    git commit -qam main-big || exit 1
+    git merge -q --no-commit -s ours oct1 oct2 || exit 1
+    printf 'scripts/extra.sh\tshellcheck\t1\toctopus-merge-reason\n' >> "$GRB"
+    git add "$GRB" || exit 1
+) >/dev/null 2>&1 || exit 1
+OUT24O="$(cd "$GR5" && SHELL_LINT_SKIP_SHELLCHECK=1 bash scripts/lint/shell-lint.sh --staged --baseline "$GRB" 2>&1)"; EC24O=$?
+if [ "$EC24O" -eq 0 ]; then pass "24o octopus merge baseline (>128 KiB across parents) passes without env overflow"; else fail "24o expected exit 0, got $EC24O" "$OUT24O"; fi
+
+SNAP_OUT="$TMP_ROOT/snap-shell-only"
+mkdir -p "$SNAP_OUT"
+(
+    cd "$GR5" || exit 1
+    printf '\000\001\002binary-payload\n' > asset.bin
+    printf '#!/usr/bin/env bash\nprintf ok\n' > extless-tool
+    git add asset.bin extless-tool a.sh || exit 1
+    printf 'asset.bin\0extless-tool\0a.sh\0' | python3 scripts/lib/staged-index-files.py --shell-only "$SNAP_OUT"
+) || exit 1
+if [ ! -e "$SNAP_OUT/asset.bin" ] && [ -f "$SNAP_OUT/extless-tool" ] && [ -f "$SNAP_OUT/a.sh" ]; then
+    pass "24p --shell-only skips non-shell blobs while keeping .sh and shebang scripts"
+else
+    fail "24p --shell-only failed to filter non-shell blobs or dropped shell scripts"
+fi
 
 # 25. The migrated prim-canon callers carry no prim-canon baseline row and lint
 # clean against the real baseline.

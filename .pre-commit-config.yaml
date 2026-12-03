@@ -242,7 +242,7 @@ repos:
         # guardrail-matrices above: the guard must cover every file it guards.
         files: ^(scripts/(guardrails|hooks|lanes)/|scripts/graphify/refresh-graph-map\.sh$|scripts/claude-(codex|glm|routed)$|\.pre-commit-config\.yaml$)
         pass_filenames: false
-        stages: [manual]
+        stages: [pre-commit]
 
       - id: hook-lib-node-suites
         name: scripts/hooks + scripts/lib node suites

@@ -332,13 +332,26 @@ case_i6_surface() {
         if in_lines "$p" "$HS_OUT"; then fail "i6-surface off: $p"; else pass "i6-surface off: $p"; fi
     done
     hs "$REPO" --list a/x.test.ts src/fleet.ts nope.test.ts
+    assert_eq "i6-surface --list PATH exits 0" 0 "$HS_RC"
     assert_eq "i6-surface --list PATH intersects" "a/x.test.ts" "$HS_OUT"
     hs "$REPO" --list
+    assert_eq "i6-surface full --list exits 0" 0 "$HS_RC"
     local all_files="$HS_OUT"
     hs "$REPO" --list .pre-commit-config.yaml a/x.test.ts
+    assert_eq "hook config change exits 0" 0 "$HS_RC"
     assert_eq "hook config change selects the whole surface" "$all_files" "$HS_OUT"
     hs "$REPO" --list scripts/lint/landmines/.oxlintrc.json
+    assert_eq "rule config change exits 0" 0 "$HS_RC"
     assert_eq "rule config change selects the whole surface" "$all_files" "$HS_OUT"
+    git -C "$REPO" commit -qm "seed vendored" || { fail "seed vendored commit"; return; }
+    git -C "$REPO" rm -q v/VENDORED.md || { fail "rm vendored marker"; return; }
+    hs "$REPO" --list a/x.test.ts
+    assert_eq "deleted VENDORED.md --list exits 0" 0 "$HS_RC"
+    if in_lines "v/x.test.ts" "$HS_OUT" && in_lines "a/tests/y.mjs" "$HS_OUT"; then
+        pass "deleted VENDORED.md selects the whole surface including newly unvendored tests"
+    else
+        fail "deleted VENDORED.md selects the whole surface including newly unvendored tests"
+    fi
 }
 
 case_surface_row_missing() {

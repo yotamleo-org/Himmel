@@ -211,7 +211,7 @@ fi
 # _baseline_growth — print each baseline row that grew past the base ref's version
 # without a reason (stdout); returns 1 if any did. [prim-*] growth prints a warning only.
 _baseline_growth() {
-    local ref old renames lhs rhs parent parent_rows
+    local ref lhs rhs parent growth_dir rc=0
     if [ "$STAGED" -eq 1 ]; then
         ref=HEAD
     else
@@ -224,47 +224,55 @@ _baseline_growth() {
     fi
     [ -n "$ref" ] || ref=HEAD
     [ -n "$BASE_REL" ] || return 0
-    old="$(git show "$ref:$BASE_REL" 2>/dev/null)" || old=""
+    growth_dir="$(mktemp -d "${TMPDIR:-/tmp}/shell-lint-growth.XXXXXX")" || exit 2
+    : > "$growth_dir/old"
+    if git show "$ref:$BASE_REL" >> "$growth_dir/old" 2>/dev/null; then
+        printf '\n' >> "$growth_dir/old"
+    fi
     if [ "$STAGED" -eq 1 ] && [ -f "$merge_file/MERGE_HEAD" ]; then
         while IFS= read -r parent || [ -n "$parent" ]; do
-            if parent_rows=$(git show "$parent:$BASE_REL" 2>/dev/null); then
-                old="$old"$'\n'"$parent_rows"
+            if git show "$parent:$BASE_REL" >> "$growth_dir/old" 2>/dev/null; then
+                printf '\n' >> "$growth_dir/old"
             fi
         done < "$merge_file/MERGE_HEAD"
     fi
     if [ "$STAGED" -eq 1 ]; then
-        renames="$(git -c core.quotePath=false diff --cached --name-status -M --diff-filter=R)"
+        git -c core.quotePath=false diff --cached --name-status -M --diff-filter=R > "$growth_dir/ren"
     else
-        renames="$(git -c core.quotePath=false diff --name-status -M --diff-filter=R "$CHANGED" --)"
+        git -c core.quotePath=false diff --name-status -M --diff-filter=R "$CHANGED" -- > "$growth_dir/ren"
     fi
-    # ENVIRON, not `-v`: BSD awk (macOS) refuses a newline in a -v value.
-    SL_OLD="$old" SL_REN="$renames" SL_NEW="$BASE_TEXT" awk '
-    BEGIN {
-        n = split(ENVIRON["SL_OLD"], o, "\n")
-        for (i = 1; i <= n; i++) {
-            m = split(o[i], p, "\t"); k = p[1] SUBSEP p[2]
-            if (m < 3) continue
+    printf '%s\n' "$BASE_TEXT" > "$growth_dir/new"
+    awk '
+    FILENAME == ARGV[1] {
+        m = split($0, p, "\t"); k = p[1] SUBSEP p[2]
+        if (m >= 3) {
             if (!(k in before) || p[3] + 0 > before[k]) before[k] = p[3] + 0
             if (m >= 4) breason[k SUBSEP p[4]] = 1
         }
-        n = split(ENVIRON["SL_REN"], r, "\n")
-        for (i = 1; i <= n; i++) { m = split(r[i], p, "\t"); if (m == 3) from[p[3]] = p[2] }
-        n = split(ENVIRON["SL_NEW"], w, "\n")
-        for (i = 1; i <= n; i++) {
-            m = split(w[i], p, "\t")
-            if (m < 3) continue
-            k = p[1] SUBSEP p[2]
-            if (!(k in before) && (p[1] in from) && ((from[p[1]] SUBSEP p[2]) in before)) bk = from[p[1]] SUBSEP p[2]
-            else bk = k
-            prev = (bk in before) ? before[bk] : 0
-            if (p[3] + 0 <= prev) continue
-            if (p[2] ~ /^prim-/) { printf "shell-lint: warn: prim baseline grew: %s\t%s\t%d -> %d\n", p[1], p[2], prev, p[3]; continue }
-            if (m >= 4 && p[4] ~ /[^[:space:]]/ && !((bk SUBSEP p[4]) in breason)) continue
-            printf "shell-lint: baseline grew without a new reason: %s\t%s\t%d -> %d (add a 4th column reason that differs from the base row'"'"'s, or fix the finding)\n", p[1], p[2], prev, p[3]
-            bad = 1
-        }
-        exit bad
-    }'
+        next
+    }
+    FILENAME == ARGV[2] {
+        m = split($0, p, "\t")
+        if (m == 3) from[p[3]] = p[2]
+        next
+    }
+    {
+        m = split($0, p, "\t")
+        if (m < 3) next
+        k = p[1] SUBSEP p[2]
+        if (!(k in before) && (p[1] in from) && ((from[p[1]] SUBSEP p[2]) in before)) bk = from[p[1]] SUBSEP p[2]
+        else bk = k
+        prev = (bk in before) ? before[bk] : 0
+        if (p[3] + 0 <= prev) next
+        if (p[2] ~ /^prim-/) { printf "shell-lint: warn: prim baseline grew: %s\t%s\t%d -> %d\n", p[1], p[2], prev, p[3]; next }
+        if (m >= 4 && p[4] ~ /[^[:space:]]/ && !((bk SUBSEP p[4]) in breason)) next
+        printf "shell-lint: baseline grew without a new reason: %s\t%s\t%d -> %d (add a 4th column reason that differs from the base row'"'"'s, or fix the finding)\n", p[1], p[2], prev, p[3]
+        bad = 1
+    }
+    END { exit bad + 0 }
+    ' "$growth_dir/old" "$growth_dir/ren" "$growth_dir/new" || rc=$?
+    rm -rf "$growth_dir"
+    return "$rc"
 }
 
 GROWTH_FAIL=0

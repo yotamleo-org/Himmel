@@ -134,8 +134,10 @@ rm -rf "$BUN_ONLY" "$BUN_ONLY_BIN"
 #   -> scripts/lanes/b.mjs:1:8: warning eslint(complexity): function `b` has a complexity of 26. Maximum allowed is 20.
 # and real oxlint exits 0 on a warning-only run, which the stub copies.
 FILES_FX=$(fixture_mktemp_dir) || exit 1
-mkdir -p "$FILES_FX/scripts/lanes" "$FILES_FX/docs" "$FILES_FX/scripts/lanes/fixtures"
+mkdir -p "$FILES_FX/scripts/lanes" "$FILES_FX/docs" "$FILES_FX/scripts/lanes/fixtures" "$FILES_FX/scripts/hooks" "$FILES_FX/scripts/observability"
 printf '%s\n' 'export function add(a, b) { return a + b; }' > "$FILES_FX/scripts/lanes/clean.mjs"
+printf '%s\n' 'export const h = 1;' > "$FILES_FX/scripts/hooks/g.mjs"
+printf '%s\n' 'export const o = 1;' > "$FILES_FX/scripts/observability/o.mjs"
 printf '%s\n' '# notes' > "$FILES_FX/docs/notes.md"
 printf '%s\n' 'x' > "$FILES_FX/scripts/lanes/fixtures/skip.mjs"
 FILES_BIN=$(fixture_mktemp_dir) || exit 1
@@ -171,7 +173,10 @@ assert_eq "--files with a function below the default ratchet (58) → exit 0" "0
 rc=0
 out=$(cd "$FILES_FX" && OXLINT_COMPLEXITY_MAX=22 PATH="$FILES_BIN" "$BASH_ABS" "$GATE" --files .oxlintrc.json 2>&1) || rc=$?
 assert_eq "config change still blocks a regression" 1 "$rc"
-assert_says "config changes lint every target" "arg=scripts/jira/src" "$(cat "$FILES_FX/record.txt")"
+rec=$(cat "$FILES_FX/record.txt" 2>/dev/null || true)
+for target in scripts/lanes scripts/jira/src scripts/telegram scripts/luna-vitals scripts/himmel-run scripts/hooks/g.mjs scripts/observability/o.mjs; do
+    assert_says "config changes lint $target" "arg=$target" "$rec"
+done
 rc=0
 out=$(cd "$FILES_FX" && OXLINT_COMPLEXITY_MAX=22 PATH="$FILES_BIN" "$BASH_ABS" "$GATE" --files scripts/lanes/clean.mjs 2>&1) || rc=$?
 assert_eq "--files with a function above the ratchet → exit 1" "1" "$rc"

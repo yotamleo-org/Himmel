@@ -511,15 +511,15 @@ mkrepo
 git -C "$R" checkout -qb topic
 git -C "$R" commit --allow-empty -qm topic
 git -C "$R" checkout -q main
-cp "$R/src/a.sh" "$R/src/incoming.sh"
+cp "$R/src/a.sh" "$R/src/incoming.sh" || exit 2
 printf 'echo first\necho next\necho last\n' > "$R/src/second.sh"
 git -C "$R" config diff.renameLimit 1
 rows src/a.sh 2 src/incoming.sh 3 > "$R/$BL"
 git -C "$R" add -A && git -C "$R" commit -qm incoming || exit 2
 git -C "$R" checkout -q topic
 git -C "$R" merge -q --no-ff --no-commit main || exit 2
-git -C "$R" mv src/incoming.sh src/resolution.sh
-git -C "$R" mv src/second.sh src/second-resolution.sh
+git -C "$R" mv src/incoming.sh src/resolution.sh || exit 2
+git -C "$R" mv src/second.sh src/second-resolution.sh || exit 2
 printf 'true\n' >> "$R/src/second-resolution.sh"
 printf 'true\n' >> "$R/src/resolution.sh"
 rows src/a.sh 2 src/resolution.sh 3 > "$R/$BL"
@@ -530,13 +530,13 @@ mkrepo
 git -C "$R" checkout -qb topic
 git -C "$R" commit --allow-empty -qm topic
 git -C "$R" checkout -q main
-git -C "$R" mv src/a.sh src/inherited.sh
+git -C "$R" mv src/a.sh src/inherited.sh || exit 2
 rows src/inherited.sh 2 > "$R/$BL"
 git -C "$R" add -A && git -C "$R" commit -qm rename || exit 2
 git -C "$R" checkout -q topic
 git -C "$R" merge -q --no-ff --no-commit main || exit 2
-cp "$R/src/inherited.sh" "$R/src/extra.sh"
-printf 'true\n' >> "$R/src/extra.sh"
+cp "$R/src/inherited.sh" "$R/src/extra.sh" || exit 2
+printf 'true\n' >> "$R/src/extra.sh" || exit 2
 rows src/inherited.sh 2 src/extra.sh 2 > "$R/$BL"
 stage; want "an inherited rename keeps its source away from a merge-only copy" 1
 mkrepo

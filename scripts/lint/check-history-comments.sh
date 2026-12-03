@@ -70,7 +70,7 @@ case "$mode" in
                 fi
                 paths=("${STAGED_NET_PATHS[@]}")
                 for path in "${paths[@]}"; do
-                    staged_merge_added_diff "$path" HEAD "${STAGED_MERGE_PARENTS[@]}" || exit 2
+                    staged_merge_added_diff --find-renames "$path" HEAD "${STAGED_MERGE_PARENTS[@]}" || exit 2
                 done > "$DIFF"
             else
                 git diff --cached HEAD -U0 --text --no-color --no-ext-diff --find-renames --diff-filter=ACMRT > "$DIFF" || exit 2
@@ -81,7 +81,7 @@ esac
 
 # Binary by content, not by attribute: the index blob git reports as -text.
 if [ "$mode" != "diff" ]; then
-    git --literal-pathspecs -c core.quotePath=false ls-files --eol -- ${paths[@]+"${paths[@]}"} 2>/dev/null | awk -F'\t' 'index($1, "i/-text") == 1 { print $2 }' > "$BIN" \
+    git --literal-pathspecs -c core.quotePath=false ls-files --eol -- ${paths[@]+"${paths[@]}"} 2>/dev/null | awk 'index($0, "i/-text") == 1 { sub(/^[^\t]+\t/, ""); print }' > "$BIN" \
         || { echo "check-history-comments: git ls-files failed" >&2; exit 2; }
 fi
 

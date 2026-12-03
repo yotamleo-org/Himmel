@@ -5,16 +5,17 @@ BEGIN {
 function finding(tag, number, value) { print file[FILENAME], tag, number, value }
 
 function isname(c) { return c ~ /[A-Za-z0-9_]/ }
-function uses(s, v,   rest, p, pre, post, skip) {
-    rest = s
-    while ((p = index(rest, v)) > 0) {
-        pre = (p > 1) ? substr(rest, p - 1, 1) : ""
-        post = substr(rest, p + length(v), 1)
+function uses(s, v,   off, p, pos, pre, post, skip) {
+    off = 0
+    while ((p = index(substr(s, off + 1), v)) > 0) {
+        pos = off + p
+        pre = (pos > 1) ? substr(s, pos - 1, 1) : ""
+        post = substr(s, pos + length(v), 1)
         if (!isname(pre) && !isname(post)) {
-            skip = substr(rest, 1, p - 1)
+            skip = substr(s, 1, pos - 1)
             if (skip !~ /10#[$]?[{]?$/) return 1
         }
-        rest = substr(rest, p + length(v))
+        off = pos
     }
     return 0
 }

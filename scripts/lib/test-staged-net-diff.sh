@@ -52,6 +52,23 @@ printf 'resolution\n' >> mixed.txt
 git add mixed.txt || exit 2
 git config diff.outputIndicatorOld + && git config diff.outputIndicatorContext + || exit 2
 expect 0 lint/check-history-comments
+git mv topic.txt renamed-topic.txt || exit 2
+expect 0 lint/check-history-comments
+cp renamed-topic.txt copied-topic.txt && git add copied-topic.txt || exit 2
+expect 1 lint/check-history-comments ':1: ticket id:'
+git rm -qf copied-topic.txt && git mv renamed-topic.txt topic.txt || exit 2
+cp topic.txt copied-topic.txt && git add copied-topic.txt || exit 2
+expect 1 lint/check-history-comments 'copied-topic.txt:1:'
+git rm -qf copied-topic.txt || exit 2
+tab_path=$'notes\tmerge.txt'
+printf 'safe text\n' > "$tab_path"
+git add "$tab_path" || exit 2
+expect 0 guardrails/leak-classes
+expect 0 lint/check-history-comments
+printf '/%s/%s/work\n' home fictiveidentity > "$tab_path"
+git add "$tab_path" || exit 2
+expect 1 guardrails/leak-classes 'home-path'
+git rm -qf "$tab_path" || exit 2
 printf '#!/bin/bash\nset -%s\n%s new prose\nd=%s(%s -d)\n' e '#' '$' mktemp > evil.sh
 printf '++ /dev/null\n%s-%s\n' "$key" 456 > new.txt
 printf '/%s/%s/work\n' home fictiveidentity > new-leak.txt
@@ -70,7 +87,11 @@ if ! grep -Fxq 'default_stages: [pre-commit]' "$root/.pre-commit-config.yaml"; t
     echo 'missing default pre-commit stage'
     fail=1
 fi
-for id in fail-open-lint hook-lib-node-suites profile-manifest-diff trust-node-suites; do
+if ! awk '$1=="-" && $2=="id:" { on=($3=="fail-open-lint") } on && $1=="stages:" && $2=="[pre-commit]" { found=1 } END { exit !found }' "$root/.pre-commit-config.yaml"; then
+    echo "fail-open-lint left the pre-commit stage"
+    fail=1
+fi
+for id in hook-lib-node-suites profile-manifest-diff trust-node-suites; do
     if ! awk -v id="$id" '$1=="-" && $2=="id:" { on=($3==id) } on && $1=="stages:" && $2=="[manual]" { found=1 } END { exit !found }' "$root/.pre-commit-config.yaml"; then
         echo "$id runs outside the manual stage"
         fail=1

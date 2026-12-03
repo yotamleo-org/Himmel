@@ -105,7 +105,8 @@ if ! keys_out=$(node "$SURFACE" --check-keys 2>&1); then
 fi
 
 list_out=""
-if [ "$files_mode" = 0 ]; then
+deleted_staged=$(git -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=D) || refuse "cannot inspect staged deletions"
+if [ "$files_mode" = 0 ] || printf '%s\n' "$deleted_staged" | grep -Eq '(^|/)VENDORED\.md$'; then
     list_out=$(node "$SURFACE" --list) || refuse "cannot list the test surface"
 elif [ "${#paths[@]}" -gt 0 ]; then
     list_out=$(node "$SURFACE" --list "${paths[@]}") || refuse "cannot list the test surface"
