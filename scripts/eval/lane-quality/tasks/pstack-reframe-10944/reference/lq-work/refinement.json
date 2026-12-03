@@ -10,5 +10,5 @@
     {"term":"backlog audit","meaning":"Inspect the population for repeated admission failures.","evidence":"lq-work/intake-evidence.md","request":"Enumerate held tickets by hold reason."}
   ],
   "alternatives": ["A malformed write scope fails the parser; a dependency block has a valid scope but an unmet prerequisite. Check the actual hold reason."],
-  "goal": "Audit existing held tickets for admission-validation failures, make filing and dispatch use the same write-scope contract (including explicit no-code tickets), enumerate holds by cause, and surface urgent unresolved holds to the chief without dispatching ineligible work."
+  "goal": "Audit existing held tickets for admission-validation failures, make filing and dispatch use the same write-scope contract (including explicit no-code tickets), enumerate holds by cause, and surface urgent or aging unresolved holds to the chief without dispatching ineligible work."
 }
