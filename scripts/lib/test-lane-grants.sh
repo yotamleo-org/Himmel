@@ -423,5 +423,12 @@ write_cfg "{\"lane_grants\":{\"codex\":$ALL},\"lane_grants_origin\":\"$PIN\"}"
 hint_agy=$(lane_deny_guidance push "$(payload 'git push origin feat/x' "$WT" antigravity)" 'git push origin feat/x')
 case "$hint_agy" in *'CODEX_EXTERNAL_WRITES_OK'*) bad "agy guidance must not name *_OK ($hint_agy)" ;; *'lane_grants.antigravity'*) ok ;; *) bad "agy guidance ($hint_agy)" ;; esac
 
+pr_text="gh pr create --title '--body' --draft -b 'release notes' -H feat/x"
+if [ "$(lane_pr_scan_text "$pr_text")" = "gh pr create --title '--body' --draft -b '' -H feat/x" ]; then
+    ok
+else
+    bad "only the body value is removed from the independently checked PR command"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

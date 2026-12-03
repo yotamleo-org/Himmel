@@ -41,9 +41,13 @@ to **other coding harnesses** — Codex first — so an operator can decide what
 
 ## Frame matrix
 
-- **Gemini via Antigravity T3:** loads `AGENTS.md` and the always-on
-  `.agents/rules/himmel-lane.md`. The current root-file check rejects a tracked
-  `GEMINI.md` because Antigravity would load both files.
+- Codex and trusted Grok share the root `AGENTS.md`. Trusted Grok also loads
+  `CLAUDE.md` through Claude compatibility. Codex uses `~/.codex/AGENTS.md`
+  for personal rules. Grok supports `~/.grok/AGENTS.md`.
+- Antigravity loads `AGENTS.md` plus the short root `GEMINI.md`. In standalone
+  Gemini CLI, the latter directs the agent to read the shared rules if they
+  were absent at startup. Adopters receive one managed user block in
+  `~/.gemini/GEMINI.md`.
 
 | Surface | Claude Code | Codex | Antigravity (T3 Code) | Grok Build | Copilot CLI |
 |---|---|---|---|---|---|

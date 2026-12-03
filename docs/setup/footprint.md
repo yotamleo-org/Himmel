@@ -41,6 +41,7 @@ moves it, for tests and non-default installs.
 | himmel's hooks, status line and `env` keys (user scope) | `~/.claude/settings.json` | user | himmel | Removed; a status line or `HANDOVER_DIR` the install record does not list is kept, with the command to remove it by hand | `user-settings` |
 | A working-principles block appended to Claude Code's user rules (user scope) | `~/.claude/CLAUDE.md` | user | himmel | Stripped; the rest of the file is untouched and a copy as found is kept beside it | `user-claude-md` |
 | The same block in Codex's user rules (user scope) | `~/.codex/AGENTS.md` | user | himmel | Stripped the same way | `user-agents-md` |
+| Gemini working principles for Gemini CLI or Antigravity | `~/.gemini/GEMINI.md` | user | himmel | Strip the managed block and preserve personal text | `user-gemini-md` |
 | The status-line config | `~/.claude/claude-hud.json` | user | himmel | Removed while it is still himmel's | `hud-config` |
 | A trust entry for the project, so Claude Code does not ask again | `~/.claude.json` | user | himmel | Removed while it is still himmel's own; an entry you had before is kept | `workspace-trust` |
 | The installer's cache: your install answers, update-check stamps and launch records | `~/.claude/himmel/` | user | himmel | Removed | `himmelctl-cache` |

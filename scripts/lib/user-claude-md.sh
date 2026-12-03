@@ -56,7 +56,7 @@ _ucm_record_block() {
   local target="$1" payload="$2" created="$3" op="${4:-insert}" old="${5:-}" row=user-claude-md
   local -a pre=()
   command -v prov_record >/dev/null 2>&1 || return 0
-  case "${target##*/}" in AGENTS.md) row=user-agents-md ;; esac
+  case "${target##*/}" in AGENTS.md) row=user-agents-md ;; GEMINI.md) row=user-gemini-md ;; esac
   [ "$op" = replace ] && pre=(--pre-text "$old")
   prov_record "$op" block "$target" --unit himmel-working-principles --scope user --class code \
     --row "$row" --writer adopt.sh --field "marker=\"${_HIMMEL_USER_CLAUDE_MD_MARKER}\"" \
@@ -175,4 +175,21 @@ wire_user_claude_md() {
   printf '%s\n' "$payload" > "$target" || return 1
   _ucm_record_block "$target" "$payload" true
   echo "  user CLAUDE.md: created $target with working-principles block"
+}
+
+wire_user_gemini_md() {
+  local template="$1" dir="$HOME/.gemini"
+  if ! command -v gemini >/dev/null 2>&1 && ! command -v agy >/dev/null 2>&1 \
+      && [ ! -d "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity" ] && [ ! -d "$dir" ]; then
+    return 0
+  fi
+  if [ -L "$dir" ] || [ -L "$dir/GEMINI.md" ] || { [ -e "$dir/GEMINI.md" ] && [ ! -f "$dir/GEMINI.md" ]; }; then
+    echo "  Gemini user rules: keep $dir/GEMINI.md as a regular file; left unchanged." >&2
+    return 0
+  fi
+  if [ -f "$dir/AGENTS.md" ] && grep -Fq "<!-- BEGIN $_HIMMEL_USER_CLAUDE_MD_MARKER -->" "$dir/AGENTS.md"; then
+    echo "  Gemini user rules: a working-principles block already exists in $dir/AGENTS.md. Move it to GEMINI.md to share it with standalone Gemini CLI." >&2
+    return 0
+  fi
+  wire_user_claude_md "$template" "$dir/GEMINI.md"
 }

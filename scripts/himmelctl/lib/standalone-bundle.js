@@ -46,6 +46,7 @@ const BUNDLE_FILES_POSIX = [
   'docs/setup/settings-template.json',
   // uninstall.sh compares an unrecorded block to this template (Q5).
   'docs/setup/user-scope-claude-md-template.md',
+  'docs/setup/global-gemini-md.md',
   'scripts/himmelctl/standalone.js',
   'scripts/himmelctl/lib/uninstall-wrapper.js',
   'scripts/himmelctl/lib/launcher.js',

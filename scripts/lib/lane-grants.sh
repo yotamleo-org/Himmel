@@ -169,10 +169,14 @@ lane_origin_ok() (
 _lane_grant_lex() {
     local s="${1:-}" n i=0 q='' word='' have=0 c
     _LANE_ARGV=()
+    _LANE_START=()
     case "$s" in *$'\r'*) return 1 ;; esac
     n=${#s}
     while [ "$i" -lt "$n" ]; do
         c=${s:i:1}
+        if [ "$have" = 0 ] && [[ "$c" != ' ' && "$c" != $'\t' ]]; then
+            _LANE_START[${#_LANE_ARGV[@]}]=$i
+        fi
         i=$((i + 1))
         if [ "$q" = "'" ]; then
             if [ "$c" = "'" ]; then q=''; else word=$word$c; fi
@@ -312,7 +316,8 @@ _lane_shape_wget() {
 }
 
 _lane_shape_pr() {
-    local seen=' ' key
+    local seen=' ' key argc=$#
+    _LANE_BODY_INDEX=-1
     _LANE_HEAD=''
     shift 3
     while [ "$#" -gt 0 ]; do
@@ -331,6 +336,7 @@ _lane_shape_pr() {
             draft|fill) ;;
             body)
                 [ "$#" -ge 2 ] || return 1
+                _LANE_BODY_INDEX=$((argc - $# + 1))
                 shift
                 ;;
             *)
@@ -347,6 +353,15 @@ _lane_shape_pr() {
     done
     [ -n "$_LANE_HEAD" ] || return 1
 }
+
+lane_pr_scan_text() (
+    local LC_ALL=C raw=$1 start end
+    _lane_grant_argv_into "$raw" && _lane_shape_pr "${_LANE_ARGV[@]}" || return 1
+    if [ "$_LANE_BODY_INDEX" -lt 0 ]; then printf '%s' "$raw"; return; fi
+    start=${_LANE_START[_LANE_BODY_INDEX]}
+    end=${_LANE_START[_LANE_BODY_INDEX+1]:-${#raw}}
+    printf "%s'' %s" "${raw:0:start}" "${raw:end}"
+)
 
 _lane_scope_ok() (
     cwd=$1 cap=$2 named=$3

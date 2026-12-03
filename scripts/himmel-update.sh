@@ -4458,7 +4458,8 @@ backfill_user_claude_md() {
     . "$lib"
     wire_user_claude_md "$template" "$HOME/.claude/CLAUDE.md" || true
     wire_user_claude_md "$template" "$HOME/.codex/AGENTS.md" || true
-    echo "    checked ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md (idempotent: appends the himmel block when absent, refreshes it in place when present)."
+    wire_user_gemini_md "$ROOT/docs/setup/global-gemini-md.md" || true
+    echo "    checked working principles for Claude, Codex and any active Gemini installation."
     return 0
 }
 

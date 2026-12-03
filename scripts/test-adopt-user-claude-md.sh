@@ -430,6 +430,30 @@ else
 fi
 rm -rf "$home19"
 
+gemini_home_cases() (
+  local fixture gemini_tpl target
+  fixture=$(mktemp -d "${TMPDIR:-/tmp}/user-gemini-md.XXXXXX") || exit 1
+  trap 'rm -rf "$fixture"' EXIT
+  export HOME="$fixture/home" T3CODE_HOME="$fixture/t3" PATH="$fixture/bin:/usr/bin:/bin"
+  mkdir -p "$HOME" "$fixture/bin" || exit 1
+  gemini_tpl="$REPO_ROOT/docs/setup/global-gemini-md.md"
+  target="$HOME/.gemini/GEMINI.md"
+  wire_user_gemini_md "$gemini_tpl" && [ ! -e "$HOME/.gemini" ] || exit 1
+  printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/gemini" && chmod +x "$fixture/bin/gemini" || exit 1
+  DRY_RUN=1 wire_user_gemini_md "$gemini_tpl" && [ ! -e "$target" ] || exit 1
+  mkdir "$HOME/.gemini" && echo 'personal preference' > "$target" || exit 1
+  DRY_RUN=0 wire_user_gemini_md "$gemini_tpl" && cp "$target" "$fixture/installed" || exit 1
+  DRY_RUN=0 wire_user_gemini_md "$gemini_tpl" && cmp -s "$target" "$fixture/installed" || exit 1
+  [ "$(grep -c "<!-- BEGIN $MARKER -->" "$target")" = 1 ] && grep -Fxq 'personal preference' "$target" || exit 1
+  . "$REPO_ROOT/scripts/t3/harness-setup.sh"
+  if harness_setup antigravity; then exit 1; fi
+  mkdir -p "$T3CODE_HOME/userdata/providers/antigravity" && harness_setup antigravity || exit 1
+  mv "$target" "$HOME/.gemini/AGENTS.md" && wire_user_gemini_md "$gemini_tpl" && [ ! -e "$target" ] || exit 1
+  rm "$HOME/.gemini/AGENTS.md" && ln -s "$fixture/missing" "$target" || exit 1
+  wire_user_gemini_md "$gemini_tpl" && [ ! -e "$fixture/missing" ] && [ -L "$target" ]
+)
+if gemini_home_cases; then pass "Gemini user install detects its host and preserves personal files"; else fail "Gemini user install"; fi
+
 # Final tally
 if [ "$failures" -eq 0 ]; then
   echo "OK: all cases passed"

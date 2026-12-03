@@ -515,6 +515,7 @@ u_residue_fixture() {
     printf 'my own rules\n' > "$TMP/u-$1-claude-md-before"
     wire_user_claude_md "$U17_TEMPLATE" "$U_HOME/.claude/CLAUDE.md" >/dev/null
     wire_user_claude_md "$U17_TEMPLATE" "$U_HOME/.codex/AGENTS.md" >/dev/null
+    wire_user_claude_md "$U17_SCRIPTS/../docs/setup/global-gemini-md.md" "$U_HOME/.gemini/GEMINI.md" >/dev/null
     sed 's#<himmel-path>#/fixture/himmel#g' "$U17_HUD_TEMPLATE" > "$U_HOME/.claude/claude-hud.json"
     printf '{"projects":{"/x":{"hasTrustDialogAccepted":true}}}\n' > "$U_HOME/.claude.json"
     cp "$U_HOME/.claude.json" "$TMP/u-$1-trust-before"
@@ -570,6 +571,7 @@ cp "$U_HOME/.claude/claude-hud.json" "$TMP/u-u18-hud-before"
 u_run_fx
 assert_rc 'U18 wet run completes' 0 "$rc"
 u_same 'U18 CLAUDE.md is the operator text again, byte-identical' "$U_HOME/.claude/CLAUDE.md" "$TMP/u-u18-claude-md-before"
+u_absent 'U18 install-created Gemini block removed' "$U_HOME/.gemini/GEMINI.md"
 u_absent 'U18 install-created AGENTS.md removed' "$U_HOME/.codex/AGENTS.md"
 u_same 'U18 hud config kept (not in ledger), byte-identical' "$U_HOME/.claude/claude-hud.json" "$TMP/u-u18-hud-before"
 assert_has 'U18 footer names the hud config kept (not in ledger)' "kept (not in ledger): $U_HOME/.claude/claude-hud.json" "$out"

@@ -1907,6 +1907,7 @@ do_core() {
   if [[ "$SCOPE" == "user" ]]; then
     wire_user_claude_md "$HIMMEL_ROOT/docs/setup/user-scope-claude-md-template.md" "$HOME/.claude/CLAUDE.md" || true
     wire_user_claude_md "$HIMMEL_ROOT/docs/setup/user-scope-claude-md-template.md" "$HOME/.codex/AGENTS.md" || true
+    wire_user_gemini_md "$HIMMEL_ROOT/docs/setup/global-gemini-md.md" || true
   fi
   # Place git gates first: a fatal plugin install must not leave the repo ungated.
   install_precommit_hooks || exit $?

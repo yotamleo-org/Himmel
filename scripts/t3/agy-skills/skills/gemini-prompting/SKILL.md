@@ -36,8 +36,7 @@ Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydro
 
 - Skills are small and single-purpose. A thread lists only a limited number of skills, so a
   profile carries the ones its role needs; do not ask for a skill that is not listed.
-- The always-on himmel rule is `.agents/rules/himmel-lane.md`. Read `AGENTS.md` for repository
-  policy; there is no `GEMINI.md`.
+- The always-on himmel rule is `GEMINI.md`. Read `AGENTS.md` for shared repository policy if absent from startup context.
 
 ## Video for a web page (Higgsfield)
 

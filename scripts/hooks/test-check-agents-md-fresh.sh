@@ -13,7 +13,8 @@ git init -q || exit 1
 touch .himmel-dev
 echo '# Portable rules' > AGENTS.md
 echo '# Claude rules' > CLAUDE.md
-git add AGENTS.md CLAUDE.md || exit 1
+echo '# Gemini project rules' > GEMINI.md
+git add AGENTS.md CLAUDE.md GEMINI.md || exit 1
 check() {
     local expected="$1" description="$2" rc=0
     bash "$gate" || rc=$?
@@ -42,11 +43,21 @@ AGENTS_MD_OK=1 check 0 'the budget override applies to size'
 git rm -q -f AGENTS.md || exit 1
 check 1 'missing portable instructions'
 git restore --source=HEAD --staged --worktree AGENTS.md || exit 1
-echo '# Gemini rules' > GEMINI.md
-check 0 'an untracked Gemini file has no effect'
+printf '@AGENTS.md\n' > GEMINI.md
 git add GEMINI.md || exit 1
-check 1 'the existing tracked Gemini restriction still applies'
-git restore --staged GEMINI.md || exit 1
+echo 'unstaged repair' > GEMINI.md
+check 1 'a staged Gemini import would load shared rules twice'
+head -c 2048 /dev/zero | tr '\0' x > GEMINI.md
+git add GEMINI.md || exit 1
+check 1 'the staged Gemini file stays under 2048 bytes'
+git rm -q -f GEMINI.md || exit 1
+check 1 'missing Gemini instructions'
+git restore --source=HEAD --staged --worktree GEMINI.md || exit 1
+mkdir -p .agents/rules || exit 1
+echo 'duplicate Gemini rules' > .agents/rules/himmel-lane.md
+git add .agents/rules/himmel-lane.md || exit 1
+check 1 'the retired always-on lane file cannot reintroduce duplicate instructions'
+git rm -q -f .agents/rules/himmel-lane.md || exit 1
 git rm -q -f CLAUDE.md || exit 1
 check 1 'missing Claude instructions'
 rm .himmel-dev || exit 1

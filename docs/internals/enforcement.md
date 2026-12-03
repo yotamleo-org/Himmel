@@ -204,7 +204,7 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   are never affected — see `check-doc-guard.sh` below).
 - **Root instruction files (himmel-dev only):** `agents-md-fresh` checks the staged
   `AGENTS.md` and `CLAUDE.md` exist and contain content. The portable file has
-  a 5,800-byte ceiling (exclusive). A tracked root `GEMINI.md` is refused.
+  a 5,800-byte ceiling (exclusive). The additive root `GEMINI.md` must stay under 2,048 bytes and contain no context imports.
 - **Template versioning (pre-commit + pre-push, himmel-dev only):**
   template-version / template-version-push (`check-template-version.sh`,
   `--pre-push` for the push-time twin) — template content change requires a
