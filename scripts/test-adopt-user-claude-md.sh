@@ -443,6 +443,29 @@ gemini_home_cases() (
 )
 if gemini_home_cases; then pass "Gemini user install detects its host and preserves personal files"; else fail "Gemini user install"; fi
 
+partial_write_cases() (
+  local work target
+  work=$(. "$SCRIPT_DIR/lib/himmel-tmp.sh" && himmel_tmp_mkdir user-rule-write) || exit 1
+  trap 'rm -rf "$work"' EXIT
+  target="$work/GEMINI.md"
+  # shellcheck disable=SC2329,SC2059  # the writer invokes this short-write stub; other calls forward to the builtin
+  printf() {
+    if [[ "${2:-}" == "<!-- BEGIN $MARKER -->"* ]]; then
+      builtin printf 'partial block'
+      return 1
+    fi
+    builtin printf "$@"
+  }
+  if wire_user_claude_md "$TEMPLATE" "$target" || [ -e "$target" ]; then exit 1; fi
+  echo 'personal preference' > "$target"
+  cp "$target" "$work/before" || exit 1
+  if wire_user_claude_md "$TEMPLATE" "$target"; then exit 1; fi
+  cmp -s "$target" "$work/before" || exit 1
+  unset -f printf
+  wire_user_claude_md "$TEMPLATE" "$target" && grep -Fxq "<!-- END $MARKER -->" "$target"
+)
+if partial_write_cases; then pass "a failed write leaves creation and append retryable"; else fail "partial user-rule write reached the destination"; fi
+
 # Final tally
 if [ "$failures" -eq 0 ]; then
   echo "OK: all cases passed"

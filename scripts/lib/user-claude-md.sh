@@ -59,6 +59,29 @@ _ucm_record_block() {
   return 0
 }
 
+_ucm_publish_block() (
+  local target="$1" payload="$2" original_sum="$3" dir work staged copied_sum live_sum
+  dir=$(dirname "$target") || return 1
+  work=$(mktemp -d "$dir/.himmel-user-rules.XXXXXX") || return 1 # prim-ok: link and rename need the destination filesystem
+  staged="$work/${target##*/}"
+  trap 'rm -f -- "$staged"; rmdir -- "$work"' EXIT
+  umask 077
+  trap 'exit 1' HUP INT TERM
+  if [ -n "$original_sum" ]; then
+    cp -p -- "$target" "$staged" || return 1
+    copied_sum=$(cksum < "$staged") && [ "$copied_sum" = "$original_sum" ] || return 1
+    printf '\n' >> "$staged" || return 1
+  fi
+  printf '%s\n' "$payload" >> "$staged" || return 1
+  if [ -z "$original_sum" ]; then
+    [ ! -L "$dir" ] && ln "$staged" "$dir/" || return 1
+  else
+    [ -f "$target" ] && [ ! -L "$target" ] && [ ! -L "${target%/*}" ] || return 1
+    live_sum=$(cksum < "$target") && [ "$live_sum" = "$original_sum" ] || return 1
+    mv -f -- "$staged" "$dir/" || return 1
+  fi
+)
+
 wire_user_claude_md() {
   local template="$1" target="$2"
 
@@ -90,6 +113,8 @@ wire_user_claude_md() {
     return 0
   fi
   if [ -f "$target" ]; then
+    local original_sum
+    original_sum=$(cksum < "$target") || return 1
     # Which lines are himmel's block is decided by the SAME scan the uninstall
     # side runs (unwire-user-claude-md.sh --extract / _ucm_scan): exact marker
     # lines outside code fences, one BEGIN above one END, no CRLF. Anything it
@@ -129,7 +154,7 @@ wire_user_claude_md() {
       echo "DRY: append working-principles block → $target"
       return 0
     fi
-    { printf '\n'; printf '%s\n' "$payload"; } >> "$target" || return 1
+    _ucm_publish_block "$target" "$payload" "$original_sum" || return 1
     _ucm_record_block "$target" "$payload" false
     echo "  user CLAUDE.md: appended working-principles block → $target"
     return 0
@@ -140,7 +165,7 @@ wire_user_claude_md() {
     return 0
   fi
   mkdir -p "$(dirname "$target")" || return 1
-  (set -C; printf '%s\n' "$payload" > "$target") || return 1
+  _ucm_publish_block "$target" "$payload" "" || return 1
   _ucm_record_block "$target" "$payload" true
   echo "  user CLAUDE.md: created $target with working-principles block"
 }

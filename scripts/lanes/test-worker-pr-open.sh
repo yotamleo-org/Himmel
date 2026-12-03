@@ -7,6 +7,7 @@
 #
 # Platform guard: Bash plus git (same requirements as the SUT it exercises).
 set -uo pipefail
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/worker-pr-open.sh"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2329
 set -uo pipefail
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 LIBDIR="$(cd "$(dirname "$0")" && pwd)"
 LIB="$LIBDIR/lane-grants.sh"

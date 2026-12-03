@@ -8,6 +8,7 @@
 # own process cwd (the #975 lesson). No network — the external-write cases are
 # classified by command text alone.
 set -uo pipefail
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 GUARD="$HOOKS/block-terminal-write-fence.sh"
