@@ -363,7 +363,7 @@ reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
 touch -d '2 minutes ago' "$WD"
 go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
 printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
-(cd "$CO" && CHIEF_SILENT_GO_QUEUE_LOCK="$WORK/no-queue-lock.sh"CHIEF_WAIT_WORKER_SILENT_MIN=45 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err")
+(cd "$CO" && CHIEF_SILENT_GO_QUEUE_LOCK="$WORK/no-queue-lock.sh" CHIEF_WAIT_WORKER_SILENT_MIN=45 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err")
 check "(p7) parked worker still alive, queue-lock helper unreadable at 2m: no merge" "0" "$(n "$STUB/merges")"
 
 echo
