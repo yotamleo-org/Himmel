@@ -139,6 +139,13 @@ def swap(text, direction, prs=None):
     return rx.sub(sub, text)
 
 
+def _balance_quotes(text):
+    if text.count('"') % 2 == 0:
+        return text
+    i = text.rindex('"')
+    return " ".join((text[:i] + text[i + 1:]).split())
+
+
 def _doc_to_lex_only(question):
     lex_lines = []
     converted = []
@@ -146,17 +153,19 @@ def _doc_to_lex_only(question):
         s = raw.lstrip()
         low = s.lower()
         if low.startswith("lex:"):
-            lex_lines.append(s)
+            s = _balance_quotes(s)
+            if s[4:].strip():
+                lex_lines.append(s)
         elif low.startswith(("vec:", "hyde:", "expand:")):
-            body = s.split(":", 1)[1].strip()
-            if body and body.count('"') % 2 == 0:
+            body = _balance_quotes(s.split(":", 1)[1].strip())
+            if body:
                 converted.append(f"lex: {shape_lex(body, quote_flags=True)}")
     if lex_lines:
         return "\n".join(lex_lines)
     if converted:
         return "\n".join(converted)
-    flat = " ".join(question.split())
-    if not flat or flat.count('"') % 2:
+    flat = _balance_quotes(" ".join(question.split()))
+    if not flat:
         return question
     return f"lex: {shape_lex(flat, quote_flags=True)}"
 
@@ -168,7 +177,9 @@ def document(verb, question, prs=None, lex_only=False):
             return _doc_to_lex_only(question)
         return question
     if question.count('"') % 2:
-        return question
+        if not (lex_only and verb == "query") or not _balance_quotes(question):
+            return question
+        question = _balance_quotes(question)
     question = quote_dash(question)
     if verb == "query" and not lex_only and NEGATION.search(question):
         return question

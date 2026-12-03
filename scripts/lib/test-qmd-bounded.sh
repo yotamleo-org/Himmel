@@ -404,6 +404,10 @@ assert_eq "T11c open circuit expands fleet aliases as lex-only without vec leg" 
 lex: console|" "$t11c_out"
 t11f_out=$(QMD_VOCAB_EXPAND=0 QMD_EMBED_CIRCUIT_TTL=0300 t11 query -c luna "claude -p mode" 2>"$TMP/t11f.err")
 assert_eq "T11f open circuit with QMD_VOCAB_EXPAND=0 and leading-zero TTL still emits lex-only doc" 'query|-c|luna|--no-rerank|--|lex: claude "-p" mode|' "$t11f_out"
+t11g_out=$(QMD_VOCAB_EXPAND=0 QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna 'claude "print mode" -p -"term"' 2>/dev/null)
+assert_eq "T11g open circuit without python quotes a dash word outside a phrase, keeps the phrase and a -\"term\" exclusion" 'query|-c|luna|--no-rerank|--|lex: claude "print mode" "-p" -"term"|' "$t11g_out"
+t11h_out="$(QMD_VOCAB_EXPAND=0 QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna 'vec: 5" disk' 2>/dev/null)$(QMD_VOCAB_EXPAND=0 QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna '5" disk' 2>/dev/null)$(QMD_VOCAB_EXPAND=1 QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna 'vec: 5" disk' 2>/dev/null)"
+assert_eq "T11h open circuit drops an unmatched quote into a lex doc, never a semantic query" 'query|-c|luna|--no-rerank|--|lex: 5 disk|query|-c|luna|--no-rerank|--|lex: 5 disk|query|-c|luna|--no-rerank|--|lex: 5 disk|' "$t11h_out"
 t11d_out=$(QMD_EMBED_CIRCUIT_TTL=0 t11 query -c luna "prompt cache" 2>"$TMP/t11d.err")
 assert_eq "T11d TTL=0 disables circuit breaker" "query|-c|luna|prompt cache||" "$t11d_out|$(cat "$TMP/t11d.err")"
 printf '000%s\n' "$(( $(date +%s) - 400 ))" >"$T11_CB"

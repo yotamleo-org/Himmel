@@ -185,9 +185,34 @@ _qmd_embed_circuit_trip() {
   return 0
 }
 
+_qmd_lex_text() {
+  local _t="$1" _qs _ws _w _n _o="" _in=0
+  _ws=()
+  _qs="${_t//[^\"]/}"
+  if [ $(( ${#_qs} % 2 )) -ne 0 ]; then
+    _t=${_t%\"*}${_t##*\"}
+  fi
+  IFS=' ' read -r -a _ws <<EOF
+$_t
+EOF
+  for _w in "${_ws[@]}"; do
+    _n="${_w//[^\"]/}"
+    if [ "$_in" -eq 0 ] && [ -z "$_n" ]; then
+      case "$_w" in
+        -?*) _w="\"$_w\"" ;;
+      esac
+    fi
+    if [ $(( ${#_n} % 2 )) -ne 0 ]; then
+      _in=$((1 - _in))
+    fi
+    _o="${_o:+$_o }$_w"
+  done
+  _QMD_LEX_TEXT="$_o"
+}
+
 _qmd_lex_only_fallback() {
   shift
-  local _fa _pa _ll _cl _wa _tk=0 _dd=0 _a _i _q _qs _ln _s _body _doc="" _w _out=""
+  local _fa _pa _ll _cl _tk=0 _dd=0 _a _i _q _qs _ln _s _body _doc="" _QMD_LEX_TEXT=""
   _fa=()
   _pa=()
   _ll=()
@@ -228,21 +253,26 @@ _qmd_lex_only_fallback() {
   fi
   local IFS=' '
   _q="${_pa[*]}"
-  _qs="${_q//[^\"]/}"
-  if [ $(( ${#_qs} % 2 )) -ne 0 ]; then
-    _QMD_LEX_ARGV=(query "${_fa[@]}" --no-rerank -- "$_q")
-    return 0
-  fi
   case "$_q" in
     *$'\n'* | [[:space:]]*[lL][eE][xX]:* | [lL][eE][xX]:* | [[:space:]]*[vV][eE][cC]:* | [vV][eE][cC]:* | [[:space:]]*[hH][yY][dD][eE]:* | [hH][yY][dD][eE]:* | [[:space:]]*[iI][nN][tT][eE][nN][tT]:* | [iI][nN][tT][eE][nN][tT]:* | [[:space:]]*[eE][xX][pP][aA][nN][dD]:* | [eE][xX][pP][aA][nN][dD]:*)
       while IFS= read -r _ln || [ -n "$_ln" ]; do
         _s="${_ln#"${_ln%%[![:space:]]*}"}"
         case "$_s" in
-          [lL][eE][xX]:*) _ll+=("$_s") ;;
+          [lL][eE][xX]:*)
+            _qs="${_s//[^\"]/}"
+            if [ $(( ${#_qs} % 2 )) -ne 0 ]; then
+              _s="${_s%\"*}${_s##*\"}"
+            fi
+            _ll+=("$_s") ;;
           [vV][eE][cC]:* | [hH][yY][dD][eE]:* | [eE][xX][pP][aA][nN][dD]:*)
             _body="${_s#*:}"
             _body="${_body#"${_body%%[![:space:]]*}"}"
-            [ -n "$_body" ] && _cl+=("lex: $_body") ;;
+            if [ -n "$_body" ]; then
+              _qmd_lex_text "$_body"
+              if [ -n "$_QMD_LEX_TEXT" ]; then
+                _cl+=("lex: $_QMD_LEX_TEXT")
+              fi
+            fi ;;
         esac
       done <<EOF
 $_q
@@ -253,23 +283,12 @@ EOF
       elif [ "${#_cl[@]}" -gt 0 ]; then
         _doc="${_cl[*]}"
       else
-        _doc="lex: ${_q//$'\n'/ }"
+        _qmd_lex_text "${_q//$'\n'/ }"
+        _doc="lex: $_QMD_LEX_TEXT"
       fi ;;
     *)
-      if [ -z "$_qs" ]; then
-        _wa=()
-        IFS=' ' read -r -a _wa <<EOF
-$_q
-EOF
-        for _w in "${_wa[@]}"; do
-          case "$_w" in
-            -?*) _w="\"$_w\"" ;;
-          esac
-          _out="${_out:+$_out }$_w"
-        done
-        [ -n "$_out" ] && _q="$_out"
-      fi
-      _doc="lex: $_q" ;;
+      _qmd_lex_text "$_q"
+      _doc="lex: $_QMD_LEX_TEXT" ;;
   esac
   _QMD_LEX_ARGV=(query "${_fa[@]}" --no-rerank -- "$_doc")
 }
