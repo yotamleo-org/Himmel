@@ -583,6 +583,15 @@ case "$(cat "$U_HOME/.claude/CLAUDE.md")" in
     *) echo 'PASS U18 no marker left in CLAUDE.md' ;;
 esac
 
+u_residue_fixture linked-rules
+mv "$U_HOME/.codex/AGENTS.md" "$TMP/owned-codex-rules"
+ln -s "$TMP/owned-codex-rules" "$U_HOME/.codex/AGENTS.md"
+cp "$TMP/owned-codex-rules" "$TMP/owned-codex-before"
+u_run_fx
+assert_rc 'uninstall with dotfile-manager rules completes' 0 "$rc"
+assert_has 'uninstall keeps linked Codex rules' "kept (symlink): $U_HOME/.codex/AGENTS.md" "$out"
+u_same 'uninstall preserves the linked target' "$TMP/owned-codex-rules" "$TMP/owned-codex-before"
+
 # U19 — operator text on BOTH sides of the block survives byte-identical.
 u_residue_fixture u19
 printf 'top\n' > "$U_HOME/.claude/CLAUDE.md"

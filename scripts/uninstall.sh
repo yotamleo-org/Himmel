@@ -3194,10 +3194,13 @@ unwire_user_files() {
     # A failure on one file halts the step: never edit the next file after it.
     [ "$HALTED" -eq 0 ] || return 0
     _p="$(m_path "$_ix")"
-    if [ "$_ix" = "$_ix_ugm" ] && { [ -L "$_p" ] || [ -L "${_p%/*}" ]; }; then
-      echo "  kept (symlink): $_p"
-      continue
-    fi
+    case "$_ix" in
+      "$_ix_ucm"|"$_ix_uam"|"$_ix_ugm")
+        if [ -L "$_p" ] || [ -L "${_p%/*}" ]; then
+          echo "  kept (symlink): $_p"
+          continue
+        fi ;;
+    esac
     if ! class_removes "$_ix"; then
       echo "  kept (manifest class ${M_CLASS[$_ix]}): $_p"
       continue
