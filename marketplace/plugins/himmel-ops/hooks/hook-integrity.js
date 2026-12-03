@@ -1492,10 +1492,10 @@ function loadCachedRecord(sessionId, cache) {
     cache.delete(recordPath);
     guardDataVerdicts.delete(sessionId);
   }
+  const before = cache && recordPath ? statKey(recordPath) : null;
   const loaded = loadRecordAcrossPublish(sessionId);
-  if (cache && recordPath && loaded.record && !loaded.denyReason) {
-    const key = statKey(recordPath);
-    if (key) cache.set(recordPath, { key, record: loaded.record });
+  if (before && loaded.record && !loaded.denyReason && statKey(recordPath) === before) {
+    cache.set(recordPath, { key: before, record: loaded.record });
   }
   return loaded;
 }

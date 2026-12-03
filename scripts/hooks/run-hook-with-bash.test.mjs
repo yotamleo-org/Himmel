@@ -4862,6 +4862,35 @@ test('chain caches childEnv and session integrity record once across all members
     assert.match(rotRun.stderr, /DENY g2\.sh/);
     writeFileSync(pinFile, JSON.stringify({ session_id: 's1', pins: pinMap }));
 
+    const racePin = join(pins, 's1.race.json');
+    writeFileSync(racePin, JSON.stringify({ session_id: 's1', pins: { ...pinMap, 'scripts/hooks/g2.sh': '0'.repeat(40) } }));
+    const raceSpy = join(dir, 'race-spy.cjs');
+    writeFileSync(
+      raceSpy,
+      [
+        "const fs = require('node:fs');",
+        'const origRead = fs.readFileSync;',
+        'let raced = false;',
+        'fs.readFileSync = function (p, ...rest) {',
+        '  const out = origRead.call(this, p, ...rest);',
+        '  if (!raced && String(p) === process.env.TEST_PIN_FILE) {',
+        '    raced = true;',
+        '    fs.renameSync(process.env.TEST_RACE_SRC, process.env.TEST_PIN_FILE);',
+        '  }',
+        '  return out;',
+        '};',
+        '',
+      ].join('\n'),
+    );
+    const raceRun = spawnSync(process.execPath, ['--require', raceSpy, LAUNCHER, '--chain', ...members], {
+      encoding: 'utf8',
+      input: payload,
+      env: { ...env, TEST_RACE_SRC: racePin },
+    });
+    assert.equal(raceRun.status, 2, raceRun.stderr);
+    assert.match(raceRun.stderr, /DENY g2\.sh/);
+    writeFileSync(pinFile, JSON.stringify({ session_id: 's1', pins: pinMap }));
+
     writeFileSync(members[4], '#!/usr/bin/env bash\necho tampered\nexit 0\n', { mode: 0o755 });
     const badRun = spawnSync(process.execPath, [LAUNCHER, '--chain', ...members], {
       encoding: 'utf8',
