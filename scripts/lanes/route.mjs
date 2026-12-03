@@ -521,7 +521,9 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
 
   if (base.family === 'chief' && present(ask.caller_model)) {
     const classes = callerQualifiedClasses(table, registry, ask.caller_model, ask.caller_effort);
-    if (!classes.includes(cls) && classes.includes('top')) cls = 'top';
+    const permitted = [cls, 'top'];
+    if (pending.class) permitted.push(base.proposed.class);
+    cls = permitted.find((candidate) => classes.includes(candidate)) ?? cls;
   } else if (pending.class && present(ask.caller_model)) {
     const p = resolvePendingClass(table, snapshot, registry, base, ask, step, cls, refuse);
     if (p.err) return p.err;

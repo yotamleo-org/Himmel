@@ -860,7 +860,7 @@ const INVARIANTS = {
       const base = decide(t, snap0, ask);
       if (row.pending.class) {
         const onSonnet = decide(t, snap0, { ...ask, caller_model: 'sonnet' });
-        if (row.family === 'chief') assert.equal(onSonnet.class, row.today.class, `${row.id} keeps the active chief floor`);
+        if (row.family === 'chief') assert.equal(onSonnet.class, row.proposed.class, `${row.id} allows its coordination or judgement class`);
         else assert.equal(onSonnet.alias, 'sonnet', `${row.id} must pass a caller on Sonnet`);
         const onOpus = decide(t, snap0, { ...ask, caller_model: 'opus', step: { authority: 'tier-line', pointer: 'design: a multi-step design' } });
         const noTier = decide(t, snap0, { ...ask, caller_model: 'opus' });
@@ -1607,11 +1607,13 @@ test('chief verification uses the active floor, admits top escalation and return
       const { ok, route } = verify(kind, model, 'high', instance);
       assert.deepEqual([ok, route.class, route.model, route.effort], [true, 'top', model, 'high'], kind);
     }
-    assert.equal(verify(kind, 'sonnet', 'medium', 'claudeAgent').ok, false);
+    const coordination = kind === 'chief-coordination';
+    assert.equal(verify(kind, 'sonnet', 'medium', 'claudeAgent').ok, coordination);
     for (const [model, instance] of [['gpt-6.2-sol', 'codex_relay'], ['gemini-4-neon', 'antigravity_worker']]) {
-      const denied = verify(kind, model, 'medium', instance);
-      assert.equal(denied.ok, false, kind);
-      assert.equal(verify(kind, denied.route.model, denied.route.effort, instance).ok, true, kind);
+      const medium = verify(kind, model, 'medium', instance);
+      assert.equal(medium.ok, coordination, kind);
+      if (coordination) assert.equal(medium.route.class, 'standard');
+      else assert.equal(verify(kind, medium.route.model, medium.route.effort, instance).ok, true, kind);
       assert.equal(verify(kind, model, 'high', instance).ok, true, kind);
     }
   }
