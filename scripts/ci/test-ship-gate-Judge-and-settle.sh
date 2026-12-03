@@ -2,11 +2,12 @@
 set -uo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
 . "$root/scripts/lib/fixture-tempdir.sh" || exit 1
 tmp=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export PATH="$tmp:$PATH" HOME="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" CR_APP=0 GH_BUDGET_PREFLIGHT=0
-unset CHECK_CI_SETTLE CHECK_CI_CODERABBIT_ADVISORY
+unset AUTHOR PAGED DECISION CHECK_CI_MAX_WAIT CHECK_CI_SETTLE CHECK_CI_CODERABBIT_ADVISORY
 
 cat > "$tmp/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -51,7 +52,12 @@ AUTHOR='{"__typename":"Bot","databaseId":999}' expect 3 'unrelated bot' '1 unres
 AUTHOR=null expect 3 'unknown author' '1 unresolved review thread' --coderabbit-advisory
 DECISION=CHANGES_REQUESTED expect 3 'requested changes' 'a review requests changes' --coderabbit-advisory
 
-patterns=$(grep -Ev '^(#|$)' "$root/scripts/ci/ci-trust-paths.txt")
+patterns=$(grep -Ev '^(#|$)' "$root/scripts/ci/ci-trust-paths.txt") || exit 1
+entries=$(git grep -h -oE '((bash|sh|node|python3|run:)[[:space:]]+|[.]/)scripts/ci/[[:alnum:]_./-]+' -- '.github/workflows/*.yml' '.github/workflows/*.yaml' |
+    sed 's@^.*scripts/ci/@scripts/ci/@' | sort -u) || exit 1
+while IFS= read -r path; do
+    if ! grep -Eq "$patterns" <<<"$path"; then echo "FAIL workflow entry outside trust list $path"; fails=$((fails + 1)); fi
+done <<<"$entries"
 for path in CLAUDE.md AGENTS.md CODEOWNERS scripts/ci/ci-trust-paths.txt scripts/trust/wire-trust-hooks.mjs scripts/jira/src/release/engine-core.ts; do
     if ! grep -Eq "$patterns" <<<"$path"; then echo "FAIL missing trust path $path"; fails=$((fails + 1)); fi
 done
