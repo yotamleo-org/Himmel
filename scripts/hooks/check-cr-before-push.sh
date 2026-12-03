@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-push hook: marker-only CR gate trigger.
+# Without ref input, run this hook locally before /pr-check to mint the initial marker.
 #
 # REDESIGN: this hook used to spawn a print-mode
 # claude subprocess to run the multi-agent review inline. That was architecturally
@@ -14,7 +14,7 @@
 # - The gate fires at `gh pr create` time via a Claude Code PreToolUse hook
 #   (scripts/hooks/check-cr-marker-on-pr-create.sh), which blocks PR creation
 #   while a marker exists for the current branch + HEAD.
-# - /pr-check deletes the marker when the review is clean.
+# - Before a first push, clear-review-marker.sh --pre-push certifies the reviewed local tip.
 #
 # Bypass:
 #   - SKIP_CR=1 git push ...    (env-var skip; logs WARNING)
@@ -328,6 +328,7 @@ write_marker_for_branch() {
     local branch="$1"
     local local_sha="$2"
     local remote_ref="${3:-}"
+    local prior_sha="${4:-}"
     local changed audit_kind
     local git_dir marker_path short_sha now_ts
     local endpoint="" base_sha=""
@@ -440,6 +441,15 @@ write_marker_for_branch() {
 
     git_dir=$(git rev-parse --git-common-dir)
     marker_path="${git_dir}/cr-pending/${branch}"
+    if [ "$push_remote_name" = origin ] && [ -n "$prior_sha" ] && [ -z "${prior_sha//0/}" ] &&
+       [ "${#prior_sha}" -eq "${#local_sha}" ] && [ ! -e "$marker_path" ] &&
+       [ "$push_remote_url" = "$(git remote get-url origin)" ] &&
+       [ -f "$git_dir/cr-critic-scores.jsonl" ] &&
+       grep -Fiq "${local_sha:0:7}" "$git_dir/cr-critic-scores.jsonl" &&
+       bash "$SCRIPT_DIR/../cr/clear-review-marker.sh" --pre-push --tip "$local_sha" "$branch"; then
+        echo "→ code-review: first push of ledger-certified $branch at ${local_sha:0:8}." >&2
+        return 0
+    fi
     mkdir -p "$(dirname "${marker_path}")"
     short_sha=$(git rev-parse --short "$local_sha")
     now_ts=$(date -Iseconds)
@@ -553,7 +563,7 @@ certify_pushed_ref() {
         return 2
     fi
 
-    write_marker_for_branch "$branch" "$local_sha" "$remote_ref" || return $?
+    write_marker_for_branch "$branch" "$local_sha" "$remote_ref" "${3:-}" || return $?
     return 0
 }
 
@@ -571,7 +581,7 @@ if [ -n "$push_ref_lines" ]; then
             continue
         fi
         saw_pushed_ref=1
-        certify_pushed_ref "$remote_ref" "$local_sha" || exit $?
+        certify_pushed_ref "$remote_ref" "$local_sha" "$remote_sha" || exit $?
     done <<REF_LINES
 $push_ref_lines
 REF_LINES

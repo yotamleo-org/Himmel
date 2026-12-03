@@ -503,5 +503,504 @@ tp ph-followup-plain-title-legacy-kept      fu-plain-title-legacy-prior 0 "oldsh
 tp ph-infra-error-rc1                     error                      1 ""
 tp ph-additional-unverified-prior-head-listed add-unv-prior            0 "oldsha1"
 
+afl_head() { printf '%s\n' '<!-- coderabbit-ai-generated:v1 -->' '' '<!-- actionable-findings-layout:v1 -->' '' '## Actionable comments' ''; }
+
+{ afl_head; cat <<'AFL_INLINE_EOF'; } > "$TMP/afl-inline-arch.body.txt" || exit 1
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor.svg" /><img width="72" height="16" alt="Minor" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor.svg" /></picture></sub> 2</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:e1129aedb10bf5de0a0623ec44ffe02fe8f88d34a593f4538bc17189b90b11ba --><a href="https://github.com/example-org/repo/blob/ede8a9e99ea8f1ae870ff82c3623faa84855bbce/scripts/lib/staged-net-diff.sh#L46-L46">Preserve valid Git pathnames in merge diffs.</a></li>
+<li><!-- actionable-architecture-row:start --><div>The local leak gate no longer checks all content newly introduced relative to HEAD in a merge.</div><!-- actionable-architecture-row:end --></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/trivial-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/trivial.svg" /><img width="72" height="16" alt="Trivial" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/trivial.svg" /></picture></sub> 2</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:c1b297c47664711a33f9bd60013d1fb0d728c1f0d4703e0fcda9e2187767ae65 --><a href="https://github.com/example-org/repo/blob/ede8a9e99ea8f1ae870ff82c3623faa84855bbce/scripts/hooks/test-check-lockfile-integrity.sh#L466-L466">Make the npm stub validate the required command.</a></li>
+<li><!-- actionable-architecture-row:start --><div>The npm audit now runs on manifest or lockfile changes during local pre-push.</div><!-- actionable-architecture-row:end --></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix all issues</summary>
+<dl>
+<dd>
+
+```
+Inline comments:
+Review comments at @scripts/lib/staged-net-diff.sh:
+- Line 46: Preserve valid Git pathnames in merge diffs.
+```
+
+</dd>
+</dl>
+</details>
+
+<h6>
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/info.svg" width="12" height="12" align="absmiddle" alt=""></picture> Review info</summary>
+<dl><dd>Repository: example-org/repo · Branch: refactor/proj-101-sample</dd></dl>
+</details>
+</h6>
+AFL_INLINE_EOF
+
+{ afl_head; cat <<'AFL_NIT_EOF'; } > "$TMP/afl-nit-nested.body.txt" || exit 1
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor.svg" /><img width="72" height="16" alt="Minor" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor.svg" /></picture></sub> 3</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:915f630ce8c39a98d23013dddc9d615e55ccd9194b17a91edb58a4cb7d89fe91 --><a href="https://github.com/example-org/repo/blob/48ff6211b6681bad5d8b868dbce686b9ffb62c0a/scripts/lint/test-check-test-honesty.sh#L350-L350">Compare the complete surface after marker deletion.</a></li>
+<li><!-- actionable-architecture-row:start --><div>The local leak gate omits staged paths identical to a merge parent.</div><!-- actionable-architecture-row:end --></li>
+<li><!-- actionable-architecture-row:start --><div>The npm audit, license, and signature hooks move to manifest and lockfile triggers.</div><!-- actionable-architecture-row:end --></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/nitpick-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/nitpick.svg" /><img width="72" height="16" alt="Nitpick" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/nitpick.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><div><strong>Test 24o cannot detect loss of the parent-baseline check.</strong></div>
+<div><code>scripts/lint/test-shell-lint.sh</code>, lines <code>1798–1799</code> · <strong>Maintainability &amp; Code Quality</strong> · <strong>Quick win</strong></div>
+<div>Test 24o asserts only exit 0. These mutations would still pass it:</div>
+<ul>
+<li>Remove the <code>MERGE_HEAD</code> parent loop in <code>_baseline_growth</code>.</li>
+<li>Skip <code>_baseline_growth</code> for staged merges.</li>
+</ul>
+<div>The parent-baseline path that this PR adds has no failing case.</div>
+<details>
+<summary>Proposed addition after line 1799</summary><pre><code class="language-diff">+(cd &quot;$GR5&quot; &amp;&amp; printf &apos;scripts/p2-0001.sh\tshellcheck\t2\treason-0001\n&apos; &gt;&gt; &quot;$GRB&quot; &amp;&amp; git add &quot;$GRB&quot;) &gt;/dev/null 2&gt;&amp;1 || exit 1
+</code></pre>
+</details>
+
+<!-- ai-agent-prompt:start -->
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix issue</summary>
+<dl>
+<dd>
+
+```
+Review comment at @scripts/lint/test-shell-lint.sh around lines 1798 - 1799:
+Add a staged baseline row for scripts/p2-0001.sh at count 2 reusing reason-0001.
+```
+
+</dd>
+</dl>
+</details>
+
+<!-- ai-agent-prompt:end -->
+
+<!-- cr-comment:v1:b4f916ec61629a6435000318 --></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix all issues</summary>
+<dl>
+<dd>
+
+```
+Nitpick comments:
+Review comments at @scripts/lint/test-shell-lint.sh:
+- Around line 1798-1799: Add a staged baseline row for scripts/p2-0001.sh.
+```
+
+</dd>
+</dl>
+</details>
+
+<h6>
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/info.svg" width="12" height="12" align="absmiddle" alt=""></picture> Review info</summary>
+<dl><dd>Repository: example-org/repo · Branch: refactor/proj-101-sample</dd></dl>
+</details>
+</h6>
+AFL_NIT_EOF
+
+{ afl_head; cat <<'AFL_MINOR_EOF'; } > "$TMP/afl-minor-body.body.txt" || exit 1
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor.svg" /><img width="72" height="16" alt="Minor" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><div><strong>Inherited baseline counts from a renamed merge-parent path are flagged as growth.</strong></div>
+<div><code>scripts/lint/shell-lint.sh</code>, lines <code>240</code> · <strong>Functional Correctness</strong> · <strong>Poor tradeoff</strong></div>
+<div>In a merge, a destination path that already exists in HEAD&apos;s baseline keeps HEAD&apos;s count as its prior value.</div>
+<div>The correction must treat a parent&apos;s count under the renamed-from path as a valid prior count for the destination.</div>
+
+<!-- ai-agent-prompt:start -->
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix issue</summary>
+<dl>
+<dd>
+
+```
+Review comment at @scripts/lint/shell-lint.sh at line 240:
+Update the staged merge baseline comparison in shell-lint.sh.
+```
+
+</dd>
+</dl>
+</details>
+
+<!-- ai-agent-prompt:end -->
+
+<!-- cr-comment:v1:0d7150b46f17b8be9bf64bcc --></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix all issues</summary>
+<dl>
+<dd>
+
+```
+Minor comments:
+Review comments at @scripts/lint/shell-lint.sh:
+- Line 240: Update the staged merge baseline comparison in shell-lint.sh.
+```
+
+</dd>
+</dl>
+</details>
+
+<h6>
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/info.svg" width="12" height="12" align="absmiddle" alt=""></picture> Review info</summary>
+<dl><dd>Repository: example-org/repo · Branch: refactor/proj-101-sample</dd></dl>
+</details>
+</h6>
+AFL_MINOR_EOF
+
+{ afl_head; cat <<'AFL_CMT_EOF'; } > "$TMP/afl-crit-major-triv.body.txt" || exit 1
+<details>
+<summary><sub><picture><img width="72" height="16" alt="Critical" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/critical.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><div><strong>Don&apos;t skip parent&#39;s RED -&gt; GREEN &amp; merge checks.</strong></div>
+<div><code>scripts/lint/test-shell-lint.sh</code>, lines <code>1798–1799</code> · <strong>Security</strong></div>
+<div>Ensure both bounds run.</div>
+<!-- cr-comment:v1:aa11bb22cc33dd44ee55ff66 --></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub><picture><img width="72" height="16" alt="Major" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/major.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><div><strong>Add <code>scripts/lib/worktree-inuse.sh</code> to the trust-path list.</strong></div>
+<div><code>scripts/ci/ci-trust-paths.txt</code>, line <code>37</code> · <strong>Security</strong></div>
+<div>Add the trust-path pattern.</div>
+<!-- cr-comment:v1:11223344556677889900aabb --></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub><picture><img width="72" height="16" alt="Trivial" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/trivial.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><div><strong>Make the npm stub validate &quot;ci --dry-run&quot; &lt;args&gt;.</strong></div>
+<div><code>scripts/hooks/test-check-lockfile-integrity.sh</code>, lines <code>466</code> · <strong>Maintainability</strong></div>
+<div>Check arguments before exiting.</div>
+<!-- cr-comment:v1:ccddeeff0011223344556677 --></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+AFL_CMT_EOF
+
+mk_json_from_file "$RESP_DIR/afl-inline-arch.json"      "$UID_OK" "$HEAD" "$TMP/afl-inline-arch.body.txt"
+mk_json_from_file "$RESP_DIR/afl-nit-nested.json"       "$UID_OK" "$HEAD" "$TMP/afl-nit-nested.body.txt"
+mk_json_from_file "$RESP_DIR/afl-nit-nested-prior.json" "$UID_OK" "oldsha1" "$TMP/afl-nit-nested.body.txt"
+mk_json_from_file "$RESP_DIR/afl-minor-body.json"       "$UID_OK" "$HEAD" "$TMP/afl-minor-body.body.txt"
+mk_json_from_file "$RESP_DIR/afl-minor-body-prior.json" "$UID_OK" "oldsha1" "$TMP/afl-minor-body.body.txt"
+mk_json_from_file "$RESP_DIR/afl-crit-major-triv.json"  "$UID_OK" "$HEAD" "$TMP/afl-crit-major-triv.body.txt"
+
+sed 's/<\/picture><\/sub> 2<\/summary>/<\/picture><\/sub> 3<\/summary>/' "$TMP/afl-inline-arch.body.txt" > "$TMP/afl-hdr-mismatch.body.txt" || exit 1
+mk_json_from_file "$RESP_DIR/afl-hdr-mismatch.json" "$UID_OK" "$HEAD" "$TMP/afl-hdr-mismatch.body.txt"
+
+sed -e '/alt="Minor"/s/<\/picture><\/sub> 2<\/summary>/<\/picture><\/sub> 3<\/summary>/' \
+    -e '/alt="Trivial"/s/<\/picture><\/sub> 2<\/summary>/<\/picture><\/sub> 1<\/summary>/' \
+    "$TMP/afl-inline-arch.body.txt" > "$TMP/afl-hdr-cross-cancel.body.txt" || exit 1
+mk_json_from_file "$RESP_DIR/afl-hdr-cross-cancel.json" "$UID_OK" "$HEAD" "$TMP/afl-hdr-cross-cancel.body.txt"
+
+sed 's/alt="Minor"/alt="Blocker"/' "$TMP/afl-inline-arch.body.txt" > "$TMP/afl-unknown-badge.body.txt" || exit 1
+mk_json_from_file "$RESP_DIR/afl-unknown-badge.json"       "$UID_OK" "$HEAD" "$TMP/afl-unknown-badge.body.txt"
+mk_json_from_file "$RESP_DIR/afl-unknown-badge-prior.json" "$UID_OK" "oldsha1" "$TMP/afl-unknown-badge.body.txt"
+
+sed 's/alt="Minor"/alt="Blocker"/' "$TMP/afl-nit-nested.body.txt" > "$TMP/afl-unknown-beside-nit.body.txt" || exit 1
+mk_json_from_file "$RESP_DIR/afl-unknown-beside-nit.json" "$UID_OK" "$HEAD" "$TMP/afl-unknown-beside-nit.body.txt"
+
+mk_json_from_str "$RESP_DIR/afl-empty-sections.json" "$UID_OK" "$HEAD" "<!-- actionable-findings-layout:v1 -->"
+
+sed '/cr-comment:v1:0d7150b46f17b8be9bf64bcc/r '"$TMP/add-unv-extra-marker.txt" "$TMP/afl-minor-body.body.txt" > "$TMP/afl-extra-marker.body.txt" || exit 1
+mk_json_from_file "$RESP_DIR/afl-extra-marker.json" "$UID_OK" "$HEAD" "$TMP/afl-extra-marker.body.txt"
+
+grep -v 'scripts/lint/shell-lint.sh.*lines.*240' "$TMP/afl-minor-body.body.txt" > "$TMP/afl-missing-loc.body.txt" || exit 1
+mk_json_from_file "$RESP_DIR/afl-missing-loc.json" "$UID_OK" "$HEAD" "$TMP/afl-missing-loc.body.txt"
+
+grep -v 'actionable-findings-layout:v1' "$TMP/afl-minor-body.body.txt" > "$TMP/afl-heading-only.body.txt" || exit 1
+mk_json_from_file "$RESP_DIR/afl-heading-only.json" "$UID_OK" "$HEAD" "$TMP/afl-heading-only.body.txt"
+
+{ afl_head; cat <<'AFL_OD_EOF'; } > "$TMP/afl-outside-diff.body.txt" || exit 1
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/major-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/major.svg" /><img width="72" height="16" alt="Major" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/major.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:ee4f09976c2f765a0aea1ce5d654ed737d7150905e82dde8632a50f6bd5a5f6a --><a href="https://github.com/acme-org/Demo/blob/2523ea2ab6f1b16303853f5ba8a8ba60709c9a13/scripts/foo.sh#L50-L54">Verify the signed verdict against the target branch.</a></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor.svg" /><img width="72" height="16" alt="Minor" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor.svg" /></picture></sub> 2</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:31e89d7e9b7b3e82c323347b816a3e602a2454386190b6e34737ad8b73a98aaf --><a href="https://github.com/acme-org/Demo/blob/2523ea2ab6f1b16303853f5ba8a8ba60709c9a13/scripts/bar.sh#L24-L26">Validate the complete first-line route.</a></li>
+<li><!-- actionable-architecture-row:start --><div>The readiness consumer can accept a verdict without consulting the head-level veto.</div><!-- actionable-architecture-row:end --></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/trivial-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/trivial.svg" /><img width="72" height="16" alt="Trivial" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/trivial.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-architecture-row:start --><div>A reaper running during transition can remove the working copy before completion.</div><!-- actionable-architecture-row:end --></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff.svg" /><img width="107" height="16" alt="Outside diff" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff.svg" /></picture></sub> 2</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><div><strong>Show the recovery path when primary lane is closed.</strong></div>
+<div><code>scripts/foo.sh</code>, lines <code>3624</code> · <strong>Functional Correctness</strong> · <strong>Quick win</strong></div>
+<div>Keep the normal instructions and point to the fallback procedure when bank status permits it.</div>
+
+<!-- ai-agent-prompt:start -->
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix issue</summary>
+<dl>
+<dd>
+
+```
+Review comment at @scripts/foo.sh at line 3624:
+Update the operator guidance in the recovery message.
+```
+
+</dd>
+</dl>
+</details>
+
+<!-- ai-agent-prompt:end -->
+
+<!-- cr-comment:v1:6c870dfed90c38c18e017227 --></li>
+<li><div><strong>Show the cross-family invocation in usage.</strong></div>
+<div><code>scripts/bar.sh</code>, lines <code>145–150</code> · <strong>Functional Correctness</strong> · <strong>Quick win</strong></div>
+<div>Add the cross-family form with its required arguments.</div>
+
+<!-- ai-agent-prompt:start -->
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix issue</summary>
+<dl>
+<dd>
+
+```
+Review comment at @scripts/bar.sh around lines 145-150:
+Update the usage output in bar.sh.
+```
+
+</dd>
+</dl>
+</details>
+
+<!-- ai-agent-prompt:end -->
+
+<!-- cr-comment:v1:5faf0a7fb4587df2c8be73ee --></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix all issues</summary>
+<dl>
+<dd>
+
+```
+Outside diff comments:
+Review comments at @scripts/bar.sh:
+- Lines 145-150: Show the cross-family invocation in usage.
+```
+
+</dd>
+</dl>
+</details>
+
+<h6>
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/info.svg" width="12" height="12" align="absmiddle" alt=""></picture> Review info</summary>
+<dl><dd>Repository: acme-org/Demo · Branch: feat/sample-branch</dd></dl>
+</details>
+</h6>
+AFL_OD_EOF
+
+{ afl_head; cat <<'AFL_OD_INLINE_EOF'; } > "$TMP/afl-od-inline.body.txt" || exit 1
+<details>
+<summary><sub><picture><img width="107" height="16" alt="Outside diff" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:ee4f09976c2f765a0aea1ce5d654ed737d7150905e82dde8632a50f6bd5a5f6a --><a href="https://github.com/acme-org/Demo/blob/2523ea2ab6f1b16303853f5ba8a8ba60709c9a13/scripts/foo.sh#L50-L54">Unexpected inline item inside Outside diff section.</a></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+AFL_OD_INLINE_EOF
+
+{ afl_head; cat <<'AFL_OD_ARCH_EOF'; } > "$TMP/afl-od-arch.body.txt" || exit 1
+<details>
+<summary><sub><picture><img width="107" height="16" alt="Outside diff" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-architecture-row:start --><div>Unexpected architecture row inside Outside diff section.</div><!-- actionable-architecture-row:end --></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+AFL_OD_ARCH_EOF
+
+{ afl_head; cat <<'AFL_OD_MIXED_INLINE_EOF'; } > "$TMP/afl-od-mixed-inline.body.txt" || exit 1
+<details>
+<summary><sub><picture><img width="107" height="16" alt="Outside diff" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff.svg" /></picture></sub> 2</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><div><strong>Show the recovery path when primary lane is closed.</strong></div>
+<div><code>scripts/foo.sh</code>, lines <code>3624</code> · <strong>Functional Correctness</strong></div>
+<div>Keep the normal instructions.</div>
+<!-- cr-comment:v1:6c870dfed90c38c18e017227 --></li>
+<li><!-- actionable-inline:ee4f09976c2f765a0aea1ce5d654ed737d7150905e82dde8632a50f6bd5a5f6a --><a href="https://github.com/acme-org/Demo/blob/2523ea2ab6f1b16303853f5ba8a8ba60709c9a13/scripts/foo.sh#L50-L54">Unexpected inline item beside body item.</a></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+AFL_OD_MIXED_INLINE_EOF
+
+mk_json_from_file "$RESP_DIR/afl-outside-diff.json"       "$UID_OK" "$HEAD" "$TMP/afl-outside-diff.body.txt"
+mk_json_from_file "$RESP_DIR/afl-outside-diff-prior.json" "$UID_OK" "oldsha1" "$TMP/afl-outside-diff.body.txt"
+mk_json_from_file "$RESP_DIR/afl-od-inline.json"          "$UID_OK" "$HEAD" "$TMP/afl-od-inline.body.txt"
+mk_json_from_file "$RESP_DIR/afl-od-inline-prior.json"    "$UID_OK" "oldsha1" "$TMP/afl-od-inline.body.txt"
+mk_json_from_file "$RESP_DIR/afl-od-arch.json"            "$UID_OK" "$HEAD" "$TMP/afl-od-arch.body.txt"
+mk_json_from_file "$RESP_DIR/afl-od-mixed-inline.json"    "$UID_OK" "$HEAD" "$TMP/afl-od-mixed-inline.body.txt"
+
+AFL_MINOR_ROW="cr-od-64e21ae93398${TAB}sug${TAB}scripts/lint/shell-lint.sh${TAB}240${TAB}Inherited baseline counts from a renamed merge-parent path are flagged as growth."
+AFL_CMT_ROWS="cr-od-353e4cde6afd${TAB}crit${TAB}scripts/lint/test-shell-lint.sh${TAB}1798-1799${TAB}Don't skip parent's RED -> GREEN & merge checks.
+cr-od-48c6b2255624${TAB}imp${TAB}scripts/ci/ci-trust-paths.txt${TAB}37${TAB}Add scripts/lib/worktree-inuse.sh to the trust-path list.
+cr-od-d8cd2f24811e${TAB}sug${TAB}scripts/hooks/test-check-lockfile-integrity.sh${TAB}466${TAB}Make the npm stub validate \"ci --dry-run\" <args>."
+AFL_OD_ROWS="cr-od-f325b0fb4761${TAB}imp${TAB}scripts/foo.sh${TAB}3624${TAB}Show the recovery path when primary lane is closed.
+cr-od-06b0945b2ec3${TAB}imp${TAB}scripts/bar.sh${TAB}145-150${TAB}Show the cross-family invocation in usage."
+
+t  afl-inline-and-arch-only-all-zero        afl-inline-arch            0 "outside=0 nitpick=0 additional=0 prior_outside=0 markers=0 head_reviews=1 substantive=1"
+to od-afl-inline-and-arch-only-no-rows      afl-inline-arch            0 ""
+t  afl-nitpick-with-nested-ul-counted       afl-nit-nested             0 "outside=0 nitpick=1 additional=0 prior_outside=0 markers=1 head_reviews=1 substantive=1"
+to od-afl-nitpick-with-nested-ul-no-rows    afl-nit-nested             0 ""
+t  afl-minor-body-finding-counted           afl-minor-body             0 "outside=1 nitpick=0 additional=0 prior_outside=0 markers=1 head_reviews=1 substantive=1"
+to od-afl-minor-body-finding-row            afl-minor-body             0 "$AFL_MINOR_ROW"
+t  afl-heading-only-detection-counted       afl-heading-only           0 "outside=1 nitpick=0 additional=0 prior_outside=0 markers=1 head_reviews=1 substantive=1"
+to od-afl-heading-only-detection-row        afl-heading-only           0 "$AFL_MINOR_ROW"
+t  afl-crit-major-trivial-and-endash-counts afl-crit-major-triv        0 "outside=3 nitpick=0 additional=0 prior_outside=0 markers=3 head_reviews=1 substantive=1"
+to od-afl-crit-major-trivial-and-endash     afl-crit-major-triv        0 "$AFL_CMT_ROWS"
+t  afl-outside-diff-badge-counted           afl-outside-diff           0 "outside=2 nitpick=0 additional=0 prior_outside=0 markers=2 head_reviews=1 substantive=1"
+to od-afl-outside-diff-badge-rows           afl-outside-diff           0 "$AFL_OD_ROWS"
+t  afl-outside-diff-inline-item-blocks      afl-od-inline              2
+to od-afl-outside-diff-inline-item-drifts   afl-od-inline              2 ""
+t  afl-outside-diff-arch-item-blocks        afl-od-arch                2
+to od-afl-outside-diff-arch-item-drifts     afl-od-arch                2 ""
+t  afl-outside-diff-mixed-inline-blocks     afl-od-mixed-inline        2
+to od-afl-outside-diff-mixed-inline-drifts  afl-od-mixed-inline        2 ""
+t  afl-section-header-count-mismatch-blocks afl-hdr-mismatch           2
+to od-afl-section-header-count-mismatch     afl-hdr-mismatch           2 ""
+t  afl-cross-section-count-offset-blocks    afl-hdr-cross-cancel       2
+to od-afl-cross-section-count-offset        afl-hdr-cross-cancel       2 ""
+t  afl-unknown-badge-blocks                 afl-unknown-badge          2
+to od-afl-unknown-badge-drifts              afl-unknown-badge          2 ""
+t  afl-unknown-badge-beside-nitpick-blocks  afl-unknown-beside-nit     2
+to od-afl-unknown-badge-beside-nitpick      afl-unknown-beside-nit     2 ""
+t  afl-zero-sections-blocks                 afl-empty-sections         2
+to od-afl-zero-sections-drifts              afl-empty-sections         2 ""
+t  afl-extra-marker-blocks                  afl-extra-marker           2
+to od-afl-extra-marker-drifts               afl-extra-marker           2 ""
+t  afl-missing-location-line-blocks         afl-missing-loc            2
+to od-afl-missing-location-line-drifts      afl-missing-loc            2 ""
+t  afl-prior-head-outside-counted           afl-minor-body-prior       0 "outside=0 nitpick=0 additional=0 prior_outside=1 markers=0 head_reviews=0 substantive=0"
+tp ph-afl-prior-head-outside-listed         afl-minor-body-prior       0 "oldsha1"
+top od-prior-afl-minor-body-row             afl-minor-body-prior       0 "$AFL_MINOR_ROW"
+t  afl-prior-head-outside-diff-counted      afl-outside-diff-prior     0 "outside=0 nitpick=0 additional=0 prior_outside=2 markers=0 head_reviews=0 substantive=0"
+tp ph-afl-prior-head-outside-diff-listed    afl-outside-diff-prior     0 "oldsha1"
+top od-prior-afl-outside-diff-rows          afl-outside-diff-prior     0 "$AFL_OD_ROWS"
+t  afl-prior-head-od-inline-drift-counted   afl-od-inline-prior        0 "outside=0 nitpick=0 additional=0 prior_outside=1 markers=0 head_reviews=0 substantive=0"
+tp ph-afl-prior-head-od-inline-drift-listed afl-od-inline-prior        0 "oldsha1"
+top od-prior-afl-od-inline-drifts           afl-od-inline-prior        2 ""
+t  afl-prior-head-nitpick-not-outside       afl-nit-nested-prior       0 "outside=0 nitpick=0 additional=0 prior_outside=0 markers=0 head_reviews=0 substantive=0"
+tp ph-afl-prior-head-nitpick-omitted        afl-nit-nested-prior       0 ""
+top od-prior-afl-nitpick-no-rows            afl-nit-nested-prior       0 ""
+t  afl-prior-head-drift-counted             afl-unknown-badge-prior    0 "outside=0 nitpick=0 additional=0 prior_outside=1 markers=0 head_reviews=0 substantive=0"
+tp ph-afl-prior-head-drift-listed           afl-unknown-badge-prior    0 "oldsha1"
+top od-prior-afl-unknown-badge-drifts       afl-unknown-badge-prior    2 ""
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

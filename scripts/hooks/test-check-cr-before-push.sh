@@ -2007,6 +2007,11 @@ else
     fail "backup: gitleaks must keep scanning backup pushes" "block: $gl_block"
 fi
 
+if bash "$SCRIPT_DIR/../cr/test-clear-review-marker-local.sh" --first-push; then
+    pass "first push accepts the reviewed head and marks a head with an open finding"
+else
+    fail "first push did not honor the local review verdict"
+fi
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"
