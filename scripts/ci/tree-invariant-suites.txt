@@ -13,3 +13,4 @@ scripts/parity/test-ws5-invariants.sh	^(CLAUDE\.md|\.claude/settings\.json|\.git
 scripts/lint/test-check-rule-tags.sh	^(CLAUDE\.md|docs/handover/(worker-preface|chief-template)\.md|\.pre-commit-config\.yaml|scripts/lint/list-enforced-rules\.sh)$
 scripts/lint/test-check-swallowed-errors.sh	^(scripts/(hooks|cr|handover|ci)/.*\.sh|scripts/lint/swallowed-errors-baseline\.txt)$
 scripts/handover/chief-kit/test-gen-briefs.sh	^(docs/handover/|scripts/handover/chief-kit/)
+scripts/handover/chief-kit/test-next-dispatchable.sh	^scripts/handover/chief-kit/fixtures/queue-lines/
