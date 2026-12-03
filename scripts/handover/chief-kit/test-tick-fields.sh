@@ -18,6 +18,15 @@ if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
 fi
+# shellcheck source=../../lib/proc-tree.sh
+. "$HERE/../../lib/proc-tree.sh"
+hs_dir="$W/runner-sem"
+mkdir -p "$hs_dir/slot-1"
+printf 'pid=%s\nidentity=%s\nlabel=run-shell-tests\nstarted=%s\ndetail=worker=Himmel range=all suites=176\n' \
+    "$$" "$(proc_tree_process_identity "$$")" "$(($(date +%s) - 3600))" > "$hs_dir/slot-1/owner"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$hs_dir" HIMMEL_SUITE_SLOT_CAP=1200
+contains 'the canary held slot is one the tick reports' "$(bash "$SUT" 2>/dev/null)" ' slotage=Himmel:all:176suites:60m'
+export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-sem"
 # --- fails=<n>/<workers>[@<top-class>*<k>][!<recur>] -----------------
 # This shift = worker-failures rows with ts >= the chief lock's `started`. The stub
 # queue-lock prints an owner.json for a *chief-fails* doc (started 03:00Z) and
@@ -71,6 +80,37 @@ same 'fails= ignores the retired HIMMEL_LEG_FAILURES_LEDGER when the new name is
 f4670="$(TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'fails= remains visible when OpenRouter is skipped' "$f4670" ' fails=1/1@error/Edit*1'
 contains 'vmrun= follows fails=' "$f4670" ' fails=1/1@error/Edit*1 vmrun=off'
+fc_dir="$W/fc-shim"
+mkdir -p "$fc_dir"
+printf '#!/bin/sh\ncase "$*" in *fromjson*) echo x >> "%s/calls" ;; esac\nexec "%s" "$@"\n' "$fc_dir" "$(command -v jq)" > "$fc_dir/jq"
+chmod +x "$fc_dir/jq"
+fc_run() { : > "$fc_dir/calls"; PATH="$fc_dir:$PATH" fails_of "$d4670"; }
+fc_calls() { wc -l < "$fc_dir/calls" | tr -d ' '; }
+frow 2026-10-07T03:06:00Z N8 error/Bash 1 >> "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
+fc_one="$(fc_run)"; fc_n1="$(fc_calls)"
+fc_two="$(fc_run)"; fc_n2="$(fc_calls)"
+same 'an appended ledger row is read at once: fails= follows it' "$fc_one" '2/2@error/Bash*1'
+[ "$fc_n1" -gt 0 ] && pass 'control: a tick over a changed ledger reads the ledgers with jq' || fail "control: the first tick read no ledger (calls=$fc_n1)"
+same 'fails= reads the same on a second tick over unchanged ledgers' "$fc_two" "$fc_one"
+same 'a second tick over unchanged ledgers runs no jq read of them' "$fc_n2" 0
+frow 2026-10-07T03:05:00Z N7 error/Edit 1 > "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
+same 'a rewritten ledger is read at once: fails= follows it back' "$(fc_run)" '1/1@error/Edit*1'
+mv "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER" "$W/fl-real.jsonl"
+ln -s "$W/fl-real.jsonl" "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
+same 'a symlinked ledger reads like the file it names' "$(fc_run)" '1/1@error/Edit*1'
+frow 2026-10-07T03:06:00Z N8 error/Bash 1 >> "$W/fl-real.jsonl"
+same 'an append to the file behind a ledger symlink is read at once' "$(fc_run)" '2/2@error/Bash*1'
+rm -f "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER" "$W/fl-real.jsonl"
+frow 2026-10-07T03:05:00Z N7 error/Edit 1 > "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
+cp "$HIMMEL_EVAL_RUNS_LEDGER" "$HIMMEL_EVAL_RUNS_LEDGER.keep"
+printf '%s\n' '{"ts":"2026-10-07T03:20:00Z","eval":"leg-trajectory","status":"inconclusive","meta":{"digest_error":"timeout"}}' > "$HIMMEL_EVAL_RUNS_LEDGER"
+fc_four="$(fc_run)"
+fc_five="$(fc_run)"; fc_n5="$(fc_calls)"
+same 'a failed wrap digest reads fails=?' "$fc_four" '?'
+same 'fails=? from a failed wrap digest reads the same on a second tick' "$fc_five" '?'
+same 'a second tick over an unchanged failed digest runs no jq read of the ledgers' "$fc_n5" 0
+mv "$HIMMEL_EVAL_RUNS_LEDGER.keep" "$HIMMEL_EVAL_RUNS_LEDGER"
+same 'a repaired digest is read at once: fails= follows it' "$(fc_run)" '1/1@error/Edit*1'
 case "$f4670" in *' vmrun='*' '*) fail "vmrun= is the last field when spare= is absent (out='$f4670')" ;; *) pass 'vmrun= is the last field when spare= is absent' ;; esac
 printf '#!/bin/sh\necho "garbage not a token"\n' > "$W/vmrun-probe-garbage.sh"
 vmrun_garbage="$(HIMMEL_VMRUN_PROBE="$W/vmrun-probe-garbage.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
@@ -363,7 +403,7 @@ cp_contract="$(NEXT_DISPATCH_MIRROR="$cp_parity" TICK_LEAKS_PROBE="$W/lk-probe-0
 cp_is 'shared terminal parity: unknown and whole-name negative controls stay open' "$(cp_f "$cp_contract" open)" ' open=v1.1.3:19'
 cp_is 'shared terminal parity: only the same open residuals occupy cap slots' "$(cp_f "$cp_contract" residual-cap)" ' residual-cap=v1.1.3:19'
 # Both brief templates file every follow-up with `jira create --follow-up-of <KEY>`.
-for cp_tpl in worker-brief-template chief-template; do
+for cp_tpl in worker-brief-template chief-sections/dispatch; do
     if grep -q -- 'jira create --follow-up-of <KEY>' "$HERE/../../../docs/handover/$cp_tpl.md"; then pass "docs/handover/$cp_tpl.md names jira create --follow-up-of <KEY>"; else fail "docs/handover/$cp_tpl.md names jira create --follow-up-of <KEY>"; fi
 done
 case "$vd_zero" in *wt-orphans*|*wt-ceiling*) fail "no worktree.sh under REPO reads no wt-orphans field (out='$vd_zero')" ;; *) pass 'no worktree.sh under REPO reads no wt-orphans field' ;; esac
@@ -389,21 +429,56 @@ wto_zero="$(TICK_WT_ORPHANS_TTL=0 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-0.sh
 case "$wto_zero" in *wt-orphans*|*wt-ceiling*) fail "a clean fleet hides wt-orphans and wt-ceiling (out='$wto_zero')" ;; *) pass 'a clean fleet hides wt-orphans and wt-ceiling' ;; esac
 wto_err="$(TICK_WT_ORPHANS_TTL=0 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-err.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'an unavailable open-PR list reads wt-orphans=unknown, not an all-clear' "$wto_err" ' wt-orphans=unknown'
-rm -f "$wto_cache_f"
+rm -f "$wto_cache_f.fail"
 wto_crash="$(TICK_WT_ORPHANS_TTL=0 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-crash.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'a failed probe reads wt-orphans=unknown' "$wto_crash" ' wt-orphans=unknown'
-wto_after="$(TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-2.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
-contains 'a failed probe is not cached, so the next tick reads afresh' "$wto_after" ' wt-orphans=2'
 rm -f "$wto_cache_f"
+wto_after="$(TICK_WT_ORPHANS_FAIL_TTL=0 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-2.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
+contains 'a failed probe is not cached, so the next tick reads afresh' "$wto_after" ' wt-orphans=2'
+printf '# clean\n' > "$wto_cache_f"
+rm -f "$wto_cache_f.fail"
 wto_silent="$(TICK_WT_ORPHANS_TTL=0 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-silent1.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'a probe exiting 1 with no alarm line reads wt-orphans=unknown' "$wto_silent" ' wt-orphans=unknown'
-wto_after="$(TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-2.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
+rm -f "$wto_cache_f"
+wto_after="$(TICK_WT_ORPHANS_FAIL_TTL=0 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-2.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'a silent exit 1 is not cached as an all-clear' "$wto_after" ' wt-orphans=2'
 : > "$wto_cache_f"
-wto_empty="$(TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-2.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
+wto_empty="$(TICK_WT_ORPHANS_FAIL_TTL=0 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-2.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'an empty cache is not an all-clear, so the tick reads afresh' "$wto_empty" ' wt-orphans=2'
-case "$(find "$TICK_STATE_DIR" -name 'tick-wt-orphans-*.*' 2>/dev/null)" in '') pass 'the cache write leaves no temp file behind' ;; *) fail 'the cache write leaves no temp file behind' ;; esac
+case "$(find "$TICK_STATE_DIR" -name 'tick-wt-orphans-*.[0-9]*' 2>/dev/null)" in '') pass 'the cache write leaves no temp file behind' ;; *) fail 'the cache write leaves no temp file behind' ;; esac
 rm -f "$wto_cache_f"
+printf '#!/bin/sh\necho $$ > "%s"\nexec sleep 100\n' "$W/wto-slow.pid" > "$W/wto-probe-slow.sh"
+printf '#!/bin/sh\necho x >> "%s"\nexit 3\n' "$W/wto-runs" > "$W/wto-probe-count.sh"
+printf 'ORPHAN /w/a branch=x dirty=0 ahead=1 idle=2d\nORPHAN /w/b branch=y dirty=0 ahead=0 idle=3d\n' > "$wto_cache_f"
+touch -d '2 hours ago' "$wto_cache_f"
+rm -f "$W/wto-slow.pid"
+wto_t0=$SECONDS
+wto_slow="$(TICK_DEADLINE_SEC=30 TICK_SECTION_WAIT=2 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-slow.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
+wto_slow_secs=$((SECONDS - wto_t0))
+if [ "$wto_slow_secs" -lt 20 ]; then pass 'a 100 s sweep does not stall the tick'; else fail "a 100 s sweep stalled the tick for ${wto_slow_secs}s"; fi
+contains 'a slow sweep serves the last good reading with its age' "$wto_slow" ' wt-orphans=2@2h'
+if [ -s "$W/wto-slow.pid" ]; then kill "$(cat "$W/wto-slow.pid")" 2>/dev/null || true; fi  # swallow-ok: the stub may already be gone
+for _ in $(seq 1 40); do [ -e "$wto_cache_f.fail" ] && break; sleep 0.25; done
+rm -f "$wto_cache_f" "$wto_cache_f.fail" "$W/wto-runs"
+TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-count.sh" TOKEN='' bash "$SUT" --doc "$d4670" >/dev/null 2>&1
+TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-count.sh" TOKEN='' bash "$SUT" --doc "$d4670" >/dev/null 2>&1
+same 'a failed sweep is not re-run inside its negative TTL' "$(wc -l < "$W/wto-runs" 2>/dev/null | tr -d ' ')" '1'
+TICK_WT_ORPHANS_FAIL_TTL=0 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-count.sh" TOKEN='' bash "$SUT" --doc "$d4670" >/dev/null 2>&1
+same 'a failed sweep is re-run once its negative TTL has passed' "$(wc -l < "$W/wto-runs" 2>/dev/null | tr -d ' ')" '2'
+rm -f "$wto_cache_f" "$wto_cache_f.fail" "$W/wto-slow.pid"
+printf '# clean\n' > "$wto_cache_f"
+touch -d '2 hours ago' "$wto_cache_f"
+wto_slow0="$(TICK_DEADLINE_SEC=30 TICK_SECTION_WAIT=2 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-slow.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
+contains 'a stale clean reading shows its age, never a current all-clear' "$wto_slow0" ' wt-orphans=0@2h'
+if [ -s "$W/wto-slow.pid" ]; then kill "$(cat "$W/wto-slow.pid")" 2>/dev/null || true; fi  # swallow-ok: the stub may already be gone
+for _ in $(seq 1 40); do [ -e "$wto_cache_f.fail" ] && break; sleep 0.25; done
+rm -f "$wto_cache_f" "$wto_cache_f.fail" "$W/wto-slow.pid"
+wto_fast="$(TICK_FAST=1 TICK_WT_ORPHANS_TTL=0 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-2.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
+case "$wto_fast" in *wt-orphans*) fail "a fast tick skips the worktree sweep (out='$wto_fast')" ;; *) pass 'a fast tick skips the worktree sweep' ;; esac
+fp_full="$(TOKEN='' bash "$SUT" --doc "$d4670" --emit-fp 2>/dev/null | sed -n 's/^board-fp=//p')"
+fp_fast="$(TICK_FAST=1 TOKEN='' bash "$SUT" --doc "$d4670" --emit-fp 2>/dev/null | sed -n 's/^board-fp=//p')"
+if [ -n "$fp_full" ] && [ "$fp_full" = "$fp_fast" ]; then pass 'board-fp is equal under the fast and the full tick'; else fail "board-fp differs (full '$fp_full', fast '$fp_fast')"; fi
+rm -f "$wto_cache_f" "$wto_cache_f.fail"
 contains 'verbose labels worker failures' "$(TOKEN='' bash "$SUT" --doc "$d4670" --verbose 2>/dev/null)" 'worker-session failures: 1/1@error/Edit*1'
 printf '%s\n' '{"v":1,"ts":"2026-10-07T03:05:00Z","leg":"N8","class":"denied/a b\tc","failure":"denied","count":1}' > "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
 same 'whitespace in the top class cannot split the TICK line' "$(fails_of "$d4670")" '1/1@denied/a_b_c*1'
@@ -835,6 +910,11 @@ case "${QSTUB_MODE:-}" in
         fi ;;
     pr-hang)
         if [ "${1:-}" = pr ] && [ "${2:-}" = list ]; then exec sleep 600; fi ;;
+    pr-resolve-read)
+        if [ "${1:-}" = pr ] && [ "${2:-}" = list ] && [ "${GH_TOKEN:-}" = "${QSTUB_READ_TOKEN:-none}" ]; then
+            echo "GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)" >&2
+            exit 1
+        fi ;;
     pr-limit-read)
         if [ "${1:-}" = pr ] && [ "${2:-}" = list ] && [ "${GH_TOKEN:-}" = "${QSTUB_READ_TOKEN:-none}" ]; then
             echo 'GraphQL: API rate limit already exceeded for user ID 1. (HTTP 403)' >&2
@@ -878,6 +958,17 @@ mkdir -p "$W/qenv" && printf 'himmel_github_token_vm2=readfixture0123\n' > "$W/q
 q_reads="$(reads_of "$(q_tick "$W/q-rd" GH_READ_ENV_ROOT="$W/qenv" GH_READ_USED_FILE="$W/outer-used")")"
 if grep -qE '^main:core0\+gql0,read:core[0-9]+\+gql[1-9][0-9]*$' <<< "$q_reads"; then pass 'the tick prints its own per-token read count (read token: on read)'; else fail "reads= with a read token (got '$q_reads')"; fi
 same "a caller's own GH_READ_USED_FILE gets none of the tick's rows" "$(cat "$W/outer-used" 2>/dev/null)" ''
+q_rt_default="$(q_tick "$W/q-rt" GH_READ_ENV_ROOT="$W/qenv" QSTUB_MODE=pr-resolve-read QSTUB_READ_TOKEN=readfixture0123)"
+q_rt_reads="$(reads_of "$q_rt_default")"
+if grep -qE '^main:core0\+gql1,read:core[0-9]+\+gql[1-9][0-9]*$' <<< "$q_rt_reads"; then pass 'a read retried on main counts once on main in reads='; else fail "reads= with one retried read (got '$q_rt_reads')"; fi
+not_contains 'the default line names no retried read' "$q_rt_default" 'retried'
+q_rt_verbose="$(env W_GH="$W/bin/gh" PATH="$W/qbin:$PATH" GH_READ_ENV_ROOT="$W/qenv" HIMMEL_QUOTA_DIR="$W/q-rt" QSTUB_LOG="$W/qstub.log" QSTUB_MODE=pr-resolve-read QSTUB_READ_TOKEN=readfixture0123 \
+    timeout 100 bash "$SUT" --workers 'HIMMEL-333-legN70' --verbose 2>/dev/null)"  # gnu-ok: chief kit is Linux-only (PLATFORM GUARD)
+contains 'verbose prints each read retried on main with its reason and what it read' "$q_rt_verbose" 'reads retried on main: notfound pr list --limit 200'
+contains 'verbose prints the per-token read count' "$q_rt_verbose" 'reads: main:core0+gql1,read:core'
+q_ok_verbose="$(env W_GH="$W/bin/gh" PATH="$W/qbin:$PATH" GH_READ_ENV_ROOT="$W/qenv" HIMMEL_QUOTA_DIR="$W/q-rt" QSTUB_LOG="$W/qstub.log" \
+    timeout 100 bash "$SUT" --workers 'HIMMEL-333-legN70' --verbose 2>/dev/null)"  # gnu-ok: chief kit is Linux-only (PLATFORM GUARD)
+not_contains 'RED control: a tick with no retried read prints no retried line' "$q_ok_verbose" 'reads retried on main:'
 : > "$W/qstub.log"
 q_t0=$SECONDS
 q_hung="$(q_tick "$W/q-hung" QSTUB_MODE=hung GHQ_PROBE_TIMEOUT=2)"
@@ -974,6 +1065,52 @@ not_contains 'a paused pr-stall makes no PR list call' "$(cat "$W/qstub.log")" '
 st_tick 4000 > /dev/null
 contains 'RED control: a healthy pr-stall reads its PR list' "$(cat "$W/qstub.log")" 'mergeStateStatus,statusCheckRollup'
 
+AR_DOC="$W/ar-doc/HIMMEL-ar-chief.md"; mkdir -p "${AR_DOC%/*}"; printf '# chief\n' > "$AR_DOC"
+ar_ev() { printf '{"ts":"%sT10:00:00.000Z","kind":"ruled","key":"%s","from":null,"to":"v9.9.9","ruling":"R-v9.9.9-%s","readback":"ok"}\n' "$1" "$2" "$3"; }
+ar_rq() { printf '{"verb":"INTAKE","key":"%s","from_v":null,"to_v":"v9.9.9","why":"%s","evidence":%s,"from":"console","req":"Q-%s","ts":"2026-11-24T10:00:00.000Z","state":"ruled:R-v9.9.9-%s"}\n' "$1" "$2" "$3" "$4" "$4"; }
+ar_build() {
+    local d="$1" n=0 day i p r o
+    rm -rf "$d"; mkdir -p "$d/v9.9.9"; : > "$d/v9.9.9/events.jsonl"; : > "$d/v9.9.9/requests.jsonl"
+    for day in 2026-11-19:2 2026-11-20:3 2026-11-21:2 2026-11-22:3 2026-11-23:2; do
+        for ((i = 0; i < ${day#*:}; i++)); do n=$((n + 1)); ar_ev "${day%:*}" "HIMMEL-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; done
+    done
+    IFS=: read -r p r o <<< "$2"
+    for ((i = 0; i < p; i++)); do n=$((n + 1)); ar_ev 2026-11-24 "HIMMEL-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; ar_rq "HIMMEL-9$n" 'follow-up of HIMMEL-1 (To Do)' '{"follow_up_of":"HIMMEL-1"}' "$n" >> "$d/v9.9.9/requests.jsonl"; done
+    for ((i = 0; i < r; i++)); do n=$((n + 1)); ar_ev 2026-11-24 "HIMMEL-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; ar_rq "HIMMEL-9$n" 'filed by the daily failure review' '{}' "$n" >> "$d/v9.9.9/requests.jsonl"; done
+    for ((i = 0; i < o; i++)); do n=$((n + 1)); ar_ev 2026-11-24 "HIMMEL-9$n" "$n" >> "$d/v9.9.9/events.jsonl"; ar_rq "HIMMEL-9$n" 'operator decision 1' '{"authority":"operator","ref":"O-1"}' "$n" >> "$d/v9.9.9/requests.jsonl"; done
+}
+ar_tick() {
+    TOKEN='' TICK_ARRIVALS_DIR="$1/v9.9.9" TICK_ARRIVALS_NOW=2026-11-24 TICK_STATE_DIR="$2" bash "$SUT" --doc "$AR_DOC" 2>/dev/null
+}
+ar_build "$W/ar-jump" 6:4:2
+ar_jump="$(ar_tick "$W/ar-jump" "$W/ar-state-jump")"
+same 'a jump in arrivals prints exactly one WAKE arrivals-jump line' "$(printf '%s\n' "$ar_jump" | grep -c '^WAKE arrivals-jump ')" '1'
+contains 'the jump wake names the version and each source group with its count' "$ar_jump" 'WAKE arrivals-jump v9.9.9 12 vs 2.4/day over 5d: parent=6 review=4 operator=2'
+contains 'the jump marks the arrivals= field with !' "$ar_jump" ' arrivals=12/2.4!'
+same 'the same UTC day wakes once: a second tick prints no second wake' "$(ar_tick "$W/ar-jump" "$W/ar-state-jump" | grep -c '^WAKE arrivals-jump ')" '0'
+ar_build "$W/ar-jump2" 6:4:2
+same 'a jump in another release directory the same day still wakes: the claim is per release' "$(ar_tick "$W/ar-jump2" "$W/ar-state-jump" | grep -c '^WAKE arrivals-jump ')" '1'
+ar_build "$W/ar-steady" 3:0:0
+ar_steady="$(ar_tick "$W/ar-steady" "$W/ar-state-steady")"
+not_contains 'steady days print no arrivals wake' "$ar_steady" 'WAKE arrivals-jump'
+contains 'steady days print arrivals=<n>/<mean>' "$ar_steady" ' arrivals=3/2.4'
+not_contains 'steady days leave the arrivals= field unmarked' "$ar_steady" ' arrivals=3/2.4!'
+mkdir -p "$W/ar-new/v9.9.9"; : > "$W/ar-new/v9.9.9/events.jsonl"
+for ar_i in $(seq 1 10); do ar_ev 2026-11-24 "HIMMEL-8$ar_i" "$ar_i" >> "$W/ar-new/v9.9.9/events.jsonl"; done
+ar_new="$(ar_tick "$W/ar-new" "$W/ar-state-new")"
+not_contains 'a version with no earlier days has no baseline and wakes nothing' "$ar_new" 'WAKE arrivals-jump'
+contains 'a version with no earlier days reads arrivals=<n>/?' "$ar_new" ' arrivals=10/?'
+mkdir -p "$W/ar-big/v9.9.9"; : > "$W/ar-big/v9.9.9/events.jsonl"
+for ar_d in 2026-11-19 2026-11-20 2026-11-21 2026-11-22 2026-11-23; do for ar_i in $(seq 1 30); do ar_ev "$ar_d" "HIMMEL-5${ar_d#2026-11-}-$ar_i" "5$ar_i" >> "$W/ar-big/v9.9.9/events.jsonl"; done; done
+for ar_i in $(seq 1 40); do ar_ev 2026-11-24 "HIMMEL-4$ar_i" "4$ar_i" >> "$W/ar-big/v9.9.9/events.jsonl"; done
+not_contains 'RED control: 40 against a version that files 30 a day is no jump (the bar is relative, not a count)' "$(ar_tick "$W/ar-big" "$W/ar-state-big")" 'WAKE arrivals-jump'
+for ar_i in $(seq 41 100); do ar_ev 2026-11-24 "HIMMEL-4$ar_i" "4$ar_i" >> "$W/ar-big/v9.9.9/events.jsonl"; done
+contains 'the same version at 100 a day against 30 is a jump' "$(ar_tick "$W/ar-big" "$W/ar-state-big2")" 'WAKE arrivals-jump v9.9.9 100 vs 30/day over 5d'
+ar_before="$(cksum "$W/ar-jump/v9.9.9/"* | tr -d '\n')"
+ar_tick "$W/ar-jump" "$W/ar-state-jump2" > /dev/null
+same 'a tick with the jump wake active writes nothing under the release records' "$(cksum "$W/ar-jump/v9.9.9/"* | tr -d '\n')" "$ar_before"
+same 'no jira create path reads the arrivals wake, so a filing is never refused or slowed by it' "$(git -C "$HERE" grep -l -e 'arrivals-jump' -e 'tick-arrivals' -- ../../jira/src ../../jira/package.json | wc -l | tr -d ' ')" '0'
+
 # The waiter's wake key is the key rows of the table that its loop selects. The loop line must be this
 # one exactly, so an edit anywhere in it (a condition inside the awk, a filter after it) leaves the list empty.
 IFS= read -r q_loop <<'LOOP'
@@ -992,6 +1129,159 @@ for q_field in workers livestate prs tails acts vmrun; do
     contains "chief-wait's key field list holds $q_field" "$q_key_line" " $q_field "
 done
 not_contains "chief-wait's key field list gains no quota" "$q_key_line" 'quota'
+
+fr_build="$W/fr-build.py"
+cat > "$fr_build" <<'PY'
+import json, socket, sys
+bucket, target, mode = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+host = socket.gethostname()
+boot = open('/proc/sys/kernel/random/boot_id').read().strip()
+def ident(pid, dead):
+    if dead:
+        return {'host': host, 'boot': boot, 'pid': pid, 'start': '1'}
+    start = open('/proc/%d/stat' % pid).read().rsplit(')', 1)[1].split()[19]
+    return {'host': host, 'boot': boot, 'pid': pid, 'start': start}
+attempts = {}
+for spec in sys.argv[4:]:
+    aid, kind, pid = spec.split(':')
+    pid = int(pid)
+    attempts[aid] = {'attempt_id': aid, 'phase': 'unknown' if kind == 'unknown' else 'launched', 'doc': bucket + '/' + aid + '.md', 'name': 'HIMMEL-' + aid,
+                     'keys': [], 'manifest': bucket + '/chief.fleet.json', 'family': 'fam', 'control_generation': 1,
+                     'owner': ident(pid, True), 'session': ident(pid, kind != 'live'), 'began_ticks': 0, 'initial_marker': '',
+                     'receipt': {'v': 2, 'kind': 'launch-attempt', 'attempt_id': aid}}
+json.dump({'schema': 1, 'family': 'fam', 'mode': mode, 'generation': 1, 'target': target,
+           'updated': '2026-11-26T00:00:00Z', 'reason': 'test', 'attempts': attempts}, open(bucket + '/fleet-control.json', 'w'))
+json.dump({'schema': 1, 'workers': [], 'control': {'family': 'fam', 'anchor': bucket + '/fleet-control.json'}}, open(bucket + '/chief.fleet.json', 'w'))
+PY
+sleep 300 & fr_live=$!
+{ true & fr_dead=$!; wait "$fr_dead"; } 2>/dev/null
+fr_root="$(cd "$W" && pwd -P)"
+fr_tick() {
+    if [ "$2" = - ]; then
+        STUB_FLEET_LINE="$1" TICK_LAUNCH_DIR="$W/no-launch-dir-fr" bash "$SUT" 2>/dev/null
+    else
+        STUB_FLEET_LINE="$1" TICK_LAUNCH_DIR="$W/no-launch-dir-fr" bash "$SUT" --workers-from "$2" 2>/dev/null
+    fi
+}
+fr_census='bank-preflight: FLEET native=31 claudex=0 openrouter=0 reserved=0 total=31/50'
+mkdir -p "$fr_root/fr-low" "$fr_root/fr-eq" "$fr_root/fr-high"
+python3 -I "$fr_build" "$fr_root/fr-low" 35 active "live1:live:$fr_live"
+python3 -I "$fr_build" "$fr_root/fr-eq" 50 active "live1:live:$fr_live"
+python3 -I "$fr_build" "$fr_root/fr-high" 60 active "live1:live:$fr_live"
+fr_low="$(fr_tick "$fr_census" "$fr_root/fr-low/chief.fleet.json")"
+contains 'a family target of 35 under a policy cap of 50 reads fleet=<live>/35' "$fr_low" ' fleet=31/35'
+contains 'the line names the policy cap beside the family target' "$fr_low" 'policy-cap=50'
+contains 'capacity= is held to the family target too: 35 minus 31 live' "$fr_low" 'capacity=UNDERFILLED:4'
+fr_eq="$(fr_tick "$fr_census" "$fr_root/fr-eq/chief.fleet.json")"
+contains 'control: a target equal to the policy cap keeps fleet=<live>/<cap>' "$fr_eq" ' fleet=31/50 '
+not_contains 'control: no policy-cap note when the target equals the cap' "$fr_eq" 'policy-cap'
+contains 'control: capacity= still reads against the cap' "$fr_eq" 'capacity=UNDERFILLED:19'
+fr_high="$(fr_tick "$fr_census" "$fr_root/fr-high/chief.fleet.json")"
+contains 'a target above the policy cap leaves the policy cap the effective cap' "$fr_high" ' fleet=31/50 '
+fr_none="$(fr_tick "$fr_census" -)"
+contains 'no manifest: fleet= reads the census cap unchanged' "$fr_none" ' fleet=31/50 '
+not_contains 'no manifest: no stale-attempts field' "$fr_none" 'stale-attempts'
+printf '%s\n' '{"schema":1,"workers":[]}' > "$fr_root/fr-unbound.fleet.json"
+fr_unbound="$(fr_tick "$fr_census" "$fr_root/fr-unbound.fleet.json")"
+contains 'an unmanaged manifest (no control reference): fleet= reads the census cap unchanged' "$fr_unbound" ' fleet=31/50 '
+not_contains 'an unmanaged manifest: no stale-attempts field' "$fr_unbound" 'stale-attempts'
+contains 'only live records: stale-attempts=0' "$fr_low" 'stale-attempts=0'
+not_contains 'only live records: no stale-attempts wake line' "$fr_low" 'ACTION stale-attempts'
+mkdir -p "$fr_root/fr-stale"
+python3 -I "$fr_build" "$fr_root/fr-stale" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+fr_before="$(cksum "$fr_root/fr-stale/fleet-control.json" "$fr_root/fr-stale/chief.fleet.json" | tr -d '\n')"
+fr_stale="$(fr_tick "$fr_census" "$fr_root/fr-stale/chief.fleet.json")"
+contains 'one launched record whose session is gone: stale-attempts=1' "$fr_stale" 'stale-attempts=1'
+contains 'a wake line names fleet-manifest.sh runtime ack' "$fr_stale" 'ACTION stale-attempts=1:'
+contains 'the wake line points at the read-only ack listing' "$fr_stale" 'fleet-manifest.sh runtime ack --read-only --manifest'
+mkdir -p "$fr_root/fr-unk"
+python3 -I "$fr_build" "$fr_root/fr-unk" 35 active "live1:live:$fr_live" "lost1:unknown:$fr_dead"
+contains 'an unknown attempt whose session is gone counts too: stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-unk/chief.fleet.json")" 'stale-attempts=1'
+same 'a tick settles and edits no record: fleet-control.json and the manifest are byte-identical' "$(cksum "$fr_root/fr-stale/fleet-control.json" "$fr_root/fr-stale/chief.fleet.json" | tr -d '\n')" "$fr_before"
+unset TICK_FLEET_RT_TTL
+mkdir -p "$fr_root/fr-cache" "$fr_root/fr-nocache"
+python3 -I "$fr_build" "$fr_root/fr-cache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+contains 'cache: the first read finds the one gone session' "$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")" 'stale-attempts=1'
+python3 -I "$fr_build" "$fr_root/fr-cache" 40 active "live1:live:$fr_live"
+fr_moved="$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")"
+contains 'cache: a control rewrite inside the window is read at once, stale-attempts=0' "$fr_moved" 'stale-attempts=0'
+contains 'cache: the rewritten family target is read at once' "$fr_moved" ' fleet=31/40(policy-cap=50)'
+mkdir -p "$fr_root/fr-live"
+sleep 300 & fr_ended=$!
+python3 -I "$fr_build" "$fr_root/fr-live" 35 active "live1:live:$fr_live" "wait1:live:$fr_ended"
+contains 'cache: a session that is still running is not stale' "$(fr_tick "$fr_census" "$fr_root/fr-live/chief.fleet.json")" 'stale-attempts=0'
+kill "$fr_ended" 2>/dev/null
+wait "$fr_ended" 2>/dev/null
+contains 'cache: a session that ended inside the window keeps the cached stale-attempts=0' "$(fr_tick "$fr_census" "$fr_root/fr-live/chief.fleet.json")" 'stale-attempts=0'
+export TICK_FLEET_RT_TTL=0
+contains 'control: a zero window finds the ended session, stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-live/chief.fleet.json")" 'stale-attempts=1'
+unset TICK_FLEET_RT_TTL
+python3 -I "$fr_build" "$fr_root/fr-nocache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+mv "$fr_root/fr-nocache/fleet-control.json" "$fr_root/fr-nocache/fleet-control.json.away"
+contains 'cache control: an unreadable control record reads stale-attempts=?' "$(fr_tick "$fr_census" "$fr_root/fr-nocache/chief.fleet.json")" 'stale-attempts=?'
+mv "$fr_root/fr-nocache/fleet-control.json.away" "$fr_root/fr-nocache/fleet-control.json"
+contains 'cache: a failed read is never cached, the next tick reads stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-nocache/chief.fleet.json")" 'stale-attempts=1'
+kill "$fr_live" 2>/dev/null
+
+rs_dir="$W/rs-forks"
+rs_head=0123456789abcdef0123456789abcdef01234567
+mkdir -p "$rs_dir/docs" "$rs_dir/shim" "$W/repo/scripts/ci"
+printf '# trust paths\n^scripts/ci/\n' > "$W/repo/scripts/ci/ci-trust-paths.txt"
+for rs_i in 1 2 3; do
+    printf '# w%s (claude-sonnet-5-5, native)\n- 10:00 READY 70%s %s GREEN\n- 10:10 READY 71%s %s GREEN, docs-only\n' "$rs_i" "$rs_i" "$rs_head" "$rs_i" "$rs_head" > "$rs_dir/docs/w$rs_i.md"
+done
+ln -s "$rs_dir/no-such-doc.md" "$rs_dir/docs/w0.md"
+printf '#!/bin/sh\ncase "$*" in *READY*) echo x >> "%s/calls" ;; esac\nexec "%s" "$@"\n' "$rs_dir" "$(command -v sed)" > "$rs_dir/shim/sed"
+chmod +x "$rs_dir/shim/sed"
+: > "$rs_dir/calls"
+rs_out="$(PATH="$rs_dir/shim:$PATH" TICK_GH_CMD=false bash "$SUT" --ready-mismatch --ready-dir "$rs_dir/docs" 2>/dev/null)"
+contains 'the READY scan reads all six READY lines of three docs' "$rs_out" "$(printf 'COUNT\t6\t0\t0\t0\t6')"
+contains 'the READY scan reads the model of each doc' "$rs_out" "$(printf 'MODEL\tclaude-sonnet-5-5\t0\t0')"
+same 'the READY scan runs no sed over a READY line' "$(wc -l < "$rs_dir/calls" | tr -d ' ')" 0
+
+un_dir="$W/un11376"
+mkdir -p "$un_dir"
+un_tick() { TOKEN='' bash "$SUT" --doc "$un_dir/chief.md" 2>/dev/null; }
+printf '# chief\n\nfocus-version: v9.9.9\nqueue: HIMMEL-9103 after the merge\n' > "$un_dir/chief.md"
+printf 'status=ok\ngen=1\ndirty=\nstale=4:HIMMEL-9101,HIMMEL-9102,HIMMEL-9103,HIMMEL-91040\n' > "$un_dir/focus-state"
+bash "$HERE/owe.sh" add --bucket "$un_dir" --chief chief --kind step --key HIMMEL-9101 --text 'sign the design' --metadata '{"due":"2099-01-01"}' > /dev/null
+bash "$HERE/owe.sh" add --bucket "$un_dir" --chief chief --kind ticket --text 'unrelated row naming HIMMEL-9104' > /dev/null
+contains '11376 a started ticket with no owed row and no queue entry is named in unowned=' "$(un_tick)" ' unowned=2:HIMMEL-9102,HIMMEL-91040'
+printf 'status=ok\ngen=1\ndirty=\nstale=2:HIMMEL-9101,HIMMEL-9103\n' > "$un_dir/focus-state"
+not_contains '11376 control: every stale key queued: no unowned= field' "$(un_tick)" ' unowned='
+printf 'status=ok\ngen=1\ndirty=\nstale=unknown\n' > "$un_dir/focus-state"
+contains '11376 an unreadable stale feed reads unowned=?' "$(un_tick)" ' unowned=?'
+printf 'status=ok\ngen=1\ndirty=\nstale=1:HIMMEL-9102\n' > "$un_dir/focus-state"
+printf 'not json\n' > "$un_dir/owed.jsonl"
+contains '11376 an unreadable owed ledger reads unowned=?, never a wake on a guess' "$(un_tick)" ' unowned=?'
+rm -f "$un_dir/owed.jsonl"
+printf 'status=ok\ngen=1\ndirty=\nstale=2:HIMMEL-9101\n' > "$un_dir/focus-state"
+contains '11376 a stale line whose count disagrees with its keys reads unowned=?' "$(un_tick)" ' unowned=?'
+printf '# chief\n\nfocus-version: v9.9.9\nqueue: wake=done:HIMMEL-9102-S1 and HIMMEL-9101x\n' > "$un_dir/chief.md"
+printf 'status=ok\ngen=1\ndirty=\nstale=2:HIMMEL-9101,HIMMEL-9102\n' > "$un_dir/focus-state"
+contains '11376 a longer token that starts with the key does not queue it' "$(un_tick)" ' unowned=2:HIMMEL-9101,HIMMEL-9102'
+touch -d '-1 hour' "$un_dir/focus-state"
+printf 'sdrift=unknown\n' > "$un_dir/focus-drift.txt"
+un_partial="$(un_tick)"
+contains '11376 control: the newer drift file is the stale feed' "$un_partial" ' stale=partial:0:'
+contains '11376 a partial drift with no keys reads unowned=?, never a made-up key' "$un_partial" ' unowned=?'
+not_contains '11376 and names no key from the summary itself' "$un_partial" 'unowned=1:'
+grep -q "^unowned	whole-retain-unknown	change	0	key	" "$HERE/wake-rules.tsv" && pass "11376 unowned is in the waiter's action key" || fail "11376 unowned is not in the waiter's action key"
+
+wo_doc="HIMMEL-10572-N5801-wrapped-open-2026-11-26-RESUME"
+printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$wo_doc.md"
+mkcmdline 5801 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-10572-N5801-wrapped-open-2026-11-26 work
+mk_pgrep_x "$W/bin-wo-live" 5801
+mk_pgrep_x "$W/bin-wo-gone"
+wo_live="$(PATH="$W/bin-wo-live:$PATH" bash "$SUT" --workers "$W/handover/$wo_doc.md")"
+contains 'a WRAPPED worker whose session is alive is named in wrapped-open=' "$wo_live" ' wrapped-open=N5801'
+wo_gone="$(PATH="$W/bin-wo-gone:$PATH" bash "$SUT" --workers "$W/handover/$wo_doc.md")"
+not_contains 'a WRAPPED worker whose session is gone leaves wrapped-open= absent' "$wo_gone" 'wrapped-open='
+wo_held="HIMMEL-10572-N61-held-2026-11-26-RESUME"
+printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$wo_held.md"
+mkcmdline 5802 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-10572-N61-held-2026-11-26 work
+mk_pgrep_x "$W/bin-wo-held" 5802
+not_contains 'a live worker that has not wrapped leaves wrapped-open= absent' "$(PATH="$W/bin-wo-held:$PATH" bash "$SUT" --workers "$W/handover/$wo_held.md")" 'wrapped-open='
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-fields.sh'

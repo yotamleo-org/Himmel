@@ -36,23 +36,39 @@
 # whether to wait for WRAPPED, say) is never retroactively promoted -- only
 # the truly last bullet in the doc is checked this way.
 #
-# Source this file; it defines one function, runs nothing. Bash 3.2-compatible.
+# worker_terminal_tail <tail marker> <lock state: free|held> is the ONE rule for "this worker is finished"
+# (exit 0): a WRAPPED tail, or a HALTED tail while the queue lock is free (the chief halted the worker and
+# it stopped without a WRAPPED line). A HALTED tail with the lock held is a worker still winding down, and
+# every other marker (a LIVE after the halt too) is a worker still going.
+#
+# Source this file; it defines functions, runs nothing. Bash 3.2-compatible.
 worker_tail_status() {  # worker_tail_status <worker doc> -- prints the marker, or nothing
     local marker_re='^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_].*)?$'
-    local final
-    final=$(sed -nE '/^- /p' "$1" 2>/dev/null | tail -n 1)
-    if [ -z "$final" ]; then
-        return
+    local wrap_re='(^|[^A-Za-z0-9_])WRAPPED([^A-Za-z0-9_]|$)'
+    local line final='' final_marker='' marker=''
+    [ -f "$1" ] && [ -r "$1" ] || return 0
+    {
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in '- '*) ;; *) continue ;; esac
+            final="$line"
+            final_marker=''
+            if [[ $line =~ $marker_re ]]; then
+                final_marker="${BASH_REMATCH[3]}"
+                marker="$final_marker"
+            fi
+        done
+    } 2>/dev/null < "$1" || return 0  # read-sink-ok: caller-supplied worker document, read-only
+    if [ -z "$final_marker" ] && [[ $final =~ $wrap_re ]]; then
+        marker=WRAPPED
     fi
-    if printf '%s\n' "$final" | grep -qE "$marker_re"; then  # pipefail-ok: $final is one already-extracted line, far under the pipe buffer size
-        printf '%s' "$final" | sed -nE "s/$marker_re/\\3/p" | tr -d '\n'
-        return
-    fi
-    if printf '%s' "$final" | grep -qE '(^|[^A-Za-z0-9_])WRAPPED([^A-Za-z0-9_]|$)'; then  # pipefail-ok: same $final, same reasoning
-        printf 'WRAPPED'
-        return
-    fi
-    sed -nE "s/$marker_re/\\3/p" "$1" 2>/dev/null | tail -n 1 | tr -d '\n'
+    printf '%s' "$marker"
+}
+
+worker_terminal_tail() {
+    case "$1:$2" in
+        WRAPPED:free|WRAPPED:held|HALTED:free) return 0 ;;
+    esac
+    return 1
 }
 
 # worker_actionable_status <worker doc> -- prints `<MARKER>#<n>`, or nothing: the marker of the

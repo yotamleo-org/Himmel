@@ -9,12 +9,12 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXPECTED_COUNTS = Object.freeze({
-  PreToolUse: 21,
+  PreToolUse: 24,
   SessionStart: 7,
   SessionEnd: 4,
   Notification: 1,
-  PostToolUse: 1,
-  PostToolUseFailure: 1,
+  PostToolUse: 3,
+  PostToolUseFailure: 3,
 });
 const EXPECTED_HOOKS = Object.freeze([
   { event: 'PreToolUse', script: 'inject-minerva-critic.sh', source: 'plugin' },
@@ -41,6 +41,7 @@ const EXPECTED_HOOKS = Object.freeze([
   { event: 'PreToolUse', script: 'guard-implementor-dispatch.sh' },
   { event: 'PreToolUse', script: 'guard-chief-dispatch.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' },
   { event: 'PreToolUse', script: 'guard-subagent-model.sh' },
+  { event: 'PreToolUse', script: 'guard-retask-channel.sh' },
   { event: 'PreToolUse', script: 'guard-chief-foreground.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' },
   // plugin-shipped so it fires in a salus session too, where
   // $CLAUDE_PROJECT_DIR/scripts/hooks/ does not exist.
@@ -60,6 +61,8 @@ const EXPECTED_HOOKS = Object.freeze([
   // plugin-shipped so an adopter repo gets the walled-host WebFetch redirect
   // too; it names the himmel fetcher only when the checkout has one.
   { event: 'PreToolUse', script: 'redirect-webfetch-walled-hosts.sh', source: 'plugin' },
+  { event: 'PreToolUse', script: 'steer-t3-tool-calls.sh', source: 'plugin' },
+  { event: 'PreToolUse', script: 'block-token-shaped-web-query.sh', source: 'plugin' },
   // the readiness role's exact-tool allow-list. HIMMEL_READINESS=1 is the role marker (set only by the trusted readiness
   // launcher, headed-arm-worker.sh): with it a missing script fails CLOSED, without it this hook is absent or silent. It is
   // the project-delivered copy (scripts/hooks/) behind the runner's lone `--optional --fail-closed-when HIMMEL_READINESS=1`
@@ -100,7 +103,11 @@ const EXPECTED_HOOKS = Object.freeze([
   { event: 'Notification', script: 'telegram-notification.sh' },
   // a tool result carrying a verified peer fence taints the session, success or failure.
   { event: 'PostToolUse', script: 'peer-taint-mark.sh', source: 'plugin' },
+  { event: 'PostToolUse', script: 'phi-read-mark.sh', source: 'plugin' },
+  { event: 'PostToolUse', script: 'guard-retask-channel.sh' },
   { event: 'PostToolUseFailure', script: 'peer-taint-mark.sh', source: 'plugin' },
+  { event: 'PostToolUseFailure', script: 'phi-read-mark.sh', source: 'plugin' },
+  { event: 'PostToolUseFailure', script: 'suggest-missing-path.sh', source: 'plugin' },
 ]);
 const COMMAND_FIELD = /("command")(\s*:\s*)("(?:\\.|[^"\\])*")/g;
 const COMMAND_SENTINEL = '__WIRE_PLUGIN_HOOK_BASH_COMMAND__';

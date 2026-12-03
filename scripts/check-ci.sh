@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2031  # pre-commit lints this with gh-quota.sh and gh-graphql-budget.sh in one run, and charges their subshell assignments (repo) to the uses here; each file alone is clean
 # check-ci.sh — token-free PR merge-gate watcher.
 #
 # Friction this prevents: merge-on-green sessions burn tokens re-running
@@ -58,7 +59,7 @@
 # use the existing reset wait bounded by --max-wait. Knobs (env):
 #   CHECK_CI_CACHE=0            legacy path: gh's own --watch, no cache
 #   CHECK_CI_CACHE_DIR          default $HOME/.himmel/state/ci-cache
-#   CHECK_CI_CACHE_TTL          poll-read TTL, default 60
+#   CHECK_CI_CACHE_TTL          poll-read TTL, default 120
 #   CHECK_CI_DECIDE_TTL         terminal/decide-read TTL, default 5
 #   CHECK_CI_WATCH_INTERVAL     adaptive-interval floor, default 30
 #   CHECK_CI_WATCH_INTERVAL_MAX adaptive-interval ceiling, default 120
@@ -102,7 +103,9 @@
 #       within --grace / gh error on the probe or the watch / thread-state
 #       query failed or returned a malformed page / PR head moved during the run
 #       / the review-body-findings reader could not evaluate (infra failure
-#       or an anti-drift canary — both fail closed here, see coderabbit-body-findings.sh)
+#       or an anti-drift canary — both fail closed here, see coderabbit-body-findings.sh;
+#       a drifted body at a PRIOR head passes only on the chief's signed
+#       cr-disposition.sh drift record at this exact head)
 #       (CodeRabbit's own commit status never lands here: unreadable, paged,
 #       absent and every other non-success state are advisory)
 #   3 — checks green but the review state blocks the merge: unresolved review
@@ -120,7 +123,7 @@
 #       check the base branch REQUIRES (rulesets via rules/branches, unioned
 #       with classic protection contexts) never reported within --grace, or the
 #       required set itself could not be read ("required-set unreadable" — read
-#       failure fails CLOSED, never as an empty set). A required entry carrying a
+#       failure fails CLOSED, never as an empty set; a transient one: rate limit/5xx/network, retried within --grace, no DM). A required entry carrying a
 #       producer id (ruleset integration_id / classic app_id) is met
 #       only by a check run from THAT app — a same-named check from another app
 #       reads as never reported — and an unreadable check-runs read ("producers
@@ -129,10 +132,11 @@
 #       reported too (a status carries no app id to verify); the
 #       refusal names that "status-only producer" cause. A
 #       required check that is FAILED exits 1, as any red does. Each of these prints one MERGE-BLOCKED
-#       line naming the rule and sends ONE operator DM per (repo, PR, head)
+#       line naming the rule and sends ONE operator DM per (repo, PR, head),
+#       except a worker's own pre-GO red
 #       (scripts/lib/merge-block-alert.sh); a delivery failure never changes the
 #       exit code. Sits ABOVE 3 in severity: 3 is "fix the review state and
-#       re-run", 5 is "a rule GitHub enforces will refuse this until it changes".
+#       re-run", 5 is "a rule GitHub enforces blocks this until it changes".
 #   6 — every gate above passed but GitHub's own mergeStateStatus refuses the
 #       merge: BLOCKED, BEHIND, DIRTY or DRAFT at the watched head,
 #       still so after polling through --grace. GitHub's answer IS the verdict —
@@ -223,8 +227,9 @@ exit codes: 0 = checks green + all review threads resolved
                 disposition never carries to a new head),
             4 = retired — no longer emitted,
             5 = GitHub will block this merge: a required check never reported within --grace, or the
-                required-check set could not be read (fails closed). One MERGE-BLOCKED line + one operator DM.
-            6 = every gate passed but GitHub's mergeStateStatus refuses the merge (BLOCKED/BEHIND/DIRTY/DRAFT
+                required-check set could not be read (fails closed). One MERGE-BLOCKED line + one operator DM,
+                except a transient read failure (rate limit, 5xx, network) past --grace: stderr only, no DM.
+            6 = every gate passed but GitHub's mergeStateStatus blocks the merge (BLOCKED/BEHIND/DIRTY/DRAFT
                 through --grace). CLEAN/HAS_HOOKS/UNSTABLE pass; UNKNOWN or unreadable = 2.
             7 = only under CHECK_CI_DISTINCT_DEADLINE=1: checks still pending at the --max-wait
                 deadline (the DEADLINE-PENDING verdict that is otherwise 2). Never a red.
@@ -287,12 +292,12 @@ esac
 # the helper re-read the same env names.
 CACHE_ON=1
 [ "${CHECK_CI_CACHE:-1}" = 0 ] && CACHE_ON=0
-CACHE_TTL="${CHECK_CI_CACHE_TTL:-60}"
+CACHE_TTL="${CHECK_CI_CACHE_TTL:-120}"
 DECIDE_TTL="${CHECK_CI_DECIDE_TTL:-5}"
 WATCH_INTERVAL_MAX="${CHECK_CI_WATCH_INTERVAL_MAX:-120}"
 case "$CACHE_TTL" in
-    ''|*[!0-9]*|0) echo "check-ci: CHECK_CI_CACHE_TTL='$CACHE_TTL' is not a positive integer — using 60" >&2
-        CACHE_TTL=60 ;;
+    ''|*[!0-9]*|0) echo "check-ci: CHECK_CI_CACHE_TTL='$CACHE_TTL' is not a positive integer — using 120" >&2
+        CACHE_TTL=120 ;;
 esac
 case "$DECIDE_TTL" in
     ''|*[!0-9]*|0) echo "check-ci: CHECK_CI_DECIDE_TTL='$DECIDE_TTL' is not a positive integer — using 5" >&2
@@ -522,6 +527,18 @@ fi
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/gh-read.sh"
 gh_read_init
+_load_quota() {
+    # shellcheck source=/dev/null
+    . "$(cd "$(dirname "$0")" && pwd)/lib/gh-quota.sh"
+}
+_load_quota
+_poll_secs() { _every_secs "$POLL"; }
+_every_secs() {
+    local n="$1" f="${CHECK_CI_LOW_CORE_FACTOR:-6}"
+    case "$f" in ''|*[!0-9]*|0) f=6 ;; esac
+    if [ "$n" -gt 0 ] && ghq_core_low; then n=$((n * f)); fi
+    printf '%s' "$n"
+}
 # shellcheck source=scripts/lib/open-review-threads.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/open-review-threads.sh"
@@ -532,11 +549,17 @@ RL_RECOVERIES=0
 # preflight saw a healthy budget so waiting would not help): the caller keeps
 # its original fail-closed exit.
 _rl_recover() {
-    local bound
+    local bound waited
+    GHQ_CORE_WAITED=0; GHQ_CORE_EXHAUSTED=0
     [ "$RL_RECOVERIES" -ge 3 ] && return 1
     bound=$(_rl_bound) || return 1
     ghb_wait_for_budget "$bound" "$CHECK_CI_SLEEP_CMD" || return 1
-    [ "$GHB_WAITED" -eq 1 ] || return 1
+    waited="$GHB_WAITED"
+    if [ "${1:-}" = core ]; then
+        bound=$(_rl_bound) || return 1
+        ghq_wait_core "$bound" "$CHECK_CI_SLEEP_CMD" main || return 1
+    fi
+    [ "$waited" -eq 1 ] || [ "$GHQ_CORE_WAITED" -eq 1 ] || return 1
     RL_RECOVERIES=$((RL_RECOVERIES + 1))
     _refused_clear
     return 0
@@ -544,6 +567,12 @@ _rl_recover() {
 if ! rl_bound=$(_rl_bound) || ! ghb_wait_for_budget "$rl_bound" "$CHECK_CI_SLEEP_CMD"; then
     echo "check-ci: GitHub GraphQL budget exhausted and the reset is beyond --max-wait (${MAX_WAIT}s) — cannot evaluate the gate; re-run after the reset" >&2
     _refused_note graphql
+    exit 2
+fi
+_refused_clear
+if ! rl_bound=$(_rl_bound) || ! ghq_wait_core "$rl_bound" "$CHECK_CI_SLEEP_CMD"; then
+    echo "check-ci: GitHub REST core budget exhausted on every token and the reset is beyond --max-wait (${MAX_WAIT}s) — cannot evaluate the gate; re-run after the reset" >&2
+    _refused_note core
     exit 2
 fi
 _refused_clear
@@ -568,7 +597,7 @@ CR_ARMED=0
 CR_STATE=$(cr_app_state "$PWD")
 [ "$CR_STATE" = armed ] && CR_ARMED=1
 
-# The ONE merge-block alert: a MERGE-BLOCKED line + one operator DM.
+# The ONE merge-block alert: a MERGE-BLOCKED line + one operator DM, except a worker's own pre-GO red (merge-block-alert.sh).
 # shellcheck source=scripts/lib/merge-block-alert.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/merge-block-alert.sh"
@@ -734,7 +763,8 @@ _fail_count() {
 # either, so neither is waited on past --grace. `gh pr checks --watch` knows
 # nothing about the required set, which is why a required check that never
 # registers used to read as green (or wait out --max-wait twice).
-_alert() { merge_watch_alert "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}" "$@"; }
+_alert() { local f=(); [ "${1:-}" = --red ] && { f=(--red); shift; }; merge_watch_alert ${f[@]+"${f[@]}"} "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}" "$@"; }
+_transient() { merge_block_transient "$1" "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}"; }
 
 # The pure classifier (_required_normalize, _has_producer_ids, _required_status,
 # _join_by_status) is shared with the Jira status derive.
@@ -742,24 +772,43 @@ _alert() { merge_watch_alert "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}" "
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "$0")" && pwd)/lib/required-checks.sh"
 
+_req_transient() {
+    ghb_is_rate_limited "${1:-}" && return 0
+    printf '%s' "${1:-}" | grep -i -E 'QUOTA-PAUSE github|HTTP 5[0-9][0-9]|timed? ?out|connection (reset|refused)|no such host|could not resolve|unexpected EOF|TLS handshake|network is unreachable' >/dev/null 2>&1
+}
+
+_read_paused() {
+    ghb_is_rate_limited "${1:-}" && return 0
+    case "${1:-}" in *"QUOTA-PAUSE github"*) return 0 ;; esac
+    return 1
+}
+
 # required_set — one required check context per line. The EFFECTIVE set is the
 # union of rulesets (rules/branches/<base>, which covers protect-main's ruleset
 # checks) and classic branch protection. A failed read returns 1: the caller
 # fails CLOSED — an unreadable set must never be mistaken for an empty one. Only
 # a 404 on the classic endpoint ("Branch not protected" / "Required status
-# checks not enabled") means "no classic rule". A classic read that fails as rate
-# limited returns 3 (not 1) so the pre-watch gate can defer it; it is still unread.
-#
+# checks not enabled") means "no classic rule".
 required_set() {
     local base rules classic
-    base=$(pr_view --json baseRefName --jq .baseRefName 2>/dev/null) || return 1
+    local base_err
+    base_err=$(mktemp "${TMPDIR:-/tmp}/check-ci-base.XXXXXX") || return 1
+    if ! base=$(pr_view --json baseRefName --jq .baseRefName 2>"$base_err"); then
+        rules=$(cat "$base_err"); rm -f "$base_err"
+        _req_transient "$rules" && return 3
+        return 1
+    fi
+    rm -f "$base_err"
     [ -n "$base" ] || return 1
     # these two captures merge stderr into the data, so the helper's fallback warning stays off them
-    rules=$(GH_READ_QUIET=1 gh_read api "repos/$owner/$repo/rules/branches/$base" \
-        --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]? | "\(.context)\t\(.integration_id // "")"' 2>&1) || return 1
+    if ! rules=$(GH_READ_QUIET=1 gh_read api "repos/$owner/$repo/rules/branches/$base" \
+        --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]? | "\(.context)\t\(.integration_id // "")"' 2>&1); then
+        _req_transient "$rules" && return 3
+        return 1
+    fi
     if ! classic=$(GH_READ_QUIET=1 gh_read api "repos/$owner/$repo/branches/$base/protection/required_status_checks" \
         --jq '((.contexts // [])[] | "\(.)\t"), ((.checks // [])[]? | "\(.context)\t\(.app_id // "")")' 2>&1); then
-        case "$classic" in *"(HTTP 404)"*) classic="" ;; *) ghb_is_rate_limited "$classic" && return 3; return 1 ;; esac
+        case "$classic" in *"(HTTP 404)"*) classic="" ;; *) _req_transient "$classic" && return 3; return 1 ;; esac
     fi
     printf '%s\n%s\n' "$rules" "$classic" | sed '/^$/d' | sort -u | _required_normalize | awk -F'\t' -v x="$EXCEPT_CTX" 'x == "" || $1 != x'
 }
@@ -769,18 +818,32 @@ _required_rows() {
     pr_rows "$DECIDE_TTL"
 }
 
+# _ci_ran_jobs <reqs> <rows> — rc 0 when a required check's row passed; a red with none is billing-shaped, sent without --red.
+_ci_ran_jobs() {
+    awk -F'\t' 'NR == FNR { if ($1 != "") req[$1] = 1; next } $1 == "pass" && ($2 in req) { f = 1 } END { exit !f }' \
+        <(printf '%s\n' "$1") <(printf '%s\n' "$2")
+}
+
 # _producer_rows — "<bucket>\t<name>\t<app id>\t<started_at>\t<id>" for every
 # check run on the head. `gh pr checks --json` exposes no app id, so a
 # producer-pinned requirement is read from the check-runs API instead.
 # --paginate: a busy head has more than one page of runs, and an
 # unread page would read as "missing". `id` lets the caller judge only the
-# LATEST run of a name: this REST list returns EVERY run ever
-# created for the sha, including ones a re-run or a close/reopen superseded.
+# LATEST run of a name (what this list returns: above `_required_status` in scripts/lib/required-checks.sh).
 # started_at is carried for diagnostics only — ordering uses `id` alone (see
 # `_required_status`).
 _producer_rows() {
-    gh_read api "repos/$owner/$repo/commits/$head0/check-runs?per_page=100" --paginate \
-        --jq '.check_runs[] | if .id == null then error("check-run with no id") else "\(if .status != "completed" then "pending" elif (.conclusion == "success" or .conclusion == "neutral" or .conclusion == "skipped") then "pass" elif .conclusion == "cancelled" then "cancel" else "fail" end)\t\(.name)\t\(.app.id // "")\t\(.started_at // "")\t\(.id)" end' 2>/dev/null
+    local errf out rc
+    errf=$(mktemp "${TMPDIR:-/tmp}/check-ci-prod.XXXXXX") || return 1
+    out=$(gh_read api "repos/$owner/$repo/commits/$head0/check-runs?per_page=100" --paginate \
+        --jq '.check_runs[] | if .id == null then error("check-run with no id") else "\(if .status != "completed" then "pending" elif (.conclusion == "success" or .conclusion == "neutral" or .conclusion == "skipped") then "pass" elif .conclusion == "cancelled" then "cancel" else "fail" end)\t\(.name)\t\(.app.id // "")\t\(.started_at // "")\t\(.id)" end' 2>"$errf") && rc=0 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        if _read_paused "$(cat "$errf")"; then rc=3; else rc=1; fi  # read-sink-ok: our own mktemp buffer
+        rm -f "$errf"
+        return "$rc"
+    fi
+    rm -f "$errf"
+    [ -z "$out" ] || printf '%s\n' "$out"
 }
 
 # _status_only <required status rows> — of the MISSING producer-pinned
@@ -824,9 +887,9 @@ _job_log_hint() {
         || echo "check-ci: the CI failure ledger write failed (advisory; the verdict stands)" >&2
 }
 
-# _cr_first_event — one CI-release event. With the CI_GO_GATE repository
-# variable on, the heavy jobs wait for the `ci:go` label that scripts/lib/cr-first-release.sh
-# adds once the reviewer gate passes at the head; this runs that lib's CLI at the head and
+# _cr_first_event — one CI-release event. ci.yml ignores CI_GO_GATE (keep it off), so with
+# the variable off or unset this is silent, and with it on the lib is quiet once a heavy job
+# runs at the head. It runs scripts/lib/cr-first-release.sh's CLI at the head and
 # prints its CR-FIRST lines on stderr. Switch off or unset, a fork, a head already released,
 # a missing lib or a failed read: silent, rc 0. rc 1 = the head is HELD (CR-FIRST HOLD
 # printed); rc 2 = it was released just now. Best effort: it never fails check-ci.
@@ -849,18 +912,31 @@ _cr_first_event() {
 # the settle round.
 required_gate() {
     local wait_ok="$1" reqs rows prows="" st missing pending status_only failed req_start tries=0 max_tries
-    local cf_at=-100000 cf_held=0 cf_rc=0
+    local cf_at=-100000 cf_held=0 cf_rc=0 pr_rc
     # Backstop beside the SECONDS bound: a no-op sleep seam (CHECK_CI_SLEEP_CMD=:)
     # or a POLL of 0 must not turn the bounded wait into a spin.
     max_tries=$(( GRACE / (POLL > 0 ? POLL : 1) + 1 ))
-    local rs_rc=0
+    local rs_rc=0 rt_start rt_tries=0 rt_nap rt_poll
+    _transient clear
     reqs=$(required_set) || rs_rc=$?
     if [ "$rs_rc" -eq 3 ] && [ "$wait_ok" -eq 1 ]; then
-        # The classic protection read is admin-only: the read token is refused and the router retries it on
-        # the main token, which is rate limited. Not a verdict: leave it to the post-settle call (wait 0),
-        # which re-reads and stays fail-closed.
-        echo "check-ci: the branch-protection read was rate limited; deferring the required-check gate until after the watch (it refuses then if still unreadable)" >&2
+        echo "check-ci: the required-check list read failed transiently (rate limit, 5xx or network); deferring the required-check gate until after the watch (it retries then and refuses if still unreadable)" >&2
         return 0
+    fi
+    rt_start=$SECONDS
+    while [ "$rs_rc" -eq 3 ] && [ $((SECONDS - rt_start)) -lt "$GRACE" ] && [ "$rt_tries" -lt "$max_tries" ]; do
+        rt_tries=$((rt_tries + 1))
+        rt_nap=$((GRACE - (SECONDS - rt_start)))
+        rt_poll=$(_poll_secs); [ "$rt_nap" -le "$rt_poll" ] || rt_nap=$rt_poll
+        _rl_recover core || { [ "$GHQ_CORE_EXHAUSTED" -eq 1 ] && break; "$CHECK_CI_SLEEP_CMD" "$rt_nap"; }
+        rs_rc=0
+        reqs=$(required_set) || rs_rc=$?
+    done
+    if [ "$rs_rc" -eq 3 ]; then
+        echo "check-ci: BLOCKED — required-set unreadable (transient): the read of the checks GitHub requires on this PR's base branch kept failing with a rate limit, 5xx or network error for ${GRACE}s. Refusing rather than treating it as an empty set; no operator alert, re-run once GitHub answers (exit 5)" >&2
+        _transient set
+        _threads_at_exit 5
+        exit 5
     fi
     if [ "$rs_rc" -ne 0 ]; then
         echo "check-ci: BLOCKED — required-set unreadable: could not list the checks GitHub requires on this PR's base branch (rules/branches or branch-protection read failed). Refusing rather than treating it as an empty set; re-run once gh/API access recovers (exit 5)" >&2
@@ -877,31 +953,45 @@ required_gate() {
         fi
         # An unreadable producer read fails CLOSED like the set itself —
         # falling back to the name-only rows would certify the wrong producer.
-        if _has_producer_ids "$reqs" && ! prows=$(_producer_rows); then
-            echo "check-ci: BLOCKED — required-check producers unreadable: could not read which app reported each check on this PR's head, so a required check pinned to an app cannot be verified. Refusing rather than matching by name alone; re-run once gh/API access recovers (exit 5)" >&2
-            _alert "required-check producers unreadable — a required check pinned to an app could not be verified; nothing was assumed"
-            _threads_at_exit 5
-            exit 5
+        if _has_producer_ids "$reqs"; then
+            pr_rc=0
+            prows=$(_producer_rows) || pr_rc=$?
+            if [ "$pr_rc" -eq 3 ] && _rl_recover core; then
+                pr_rc=0
+                prows=$(_producer_rows) || pr_rc=$?
+            fi
+            if [ "$pr_rc" -eq 3 ]; then
+                echo "check-ci: BLOCKED — required-check producers unreadable (transient): the read of which app reported each check kept failing with a rate limit or a quota pause. Refusing rather than matching by name alone; no operator alert, re-run once GitHub answers (exit 5)" >&2
+                _transient set
+                _threads_at_exit 5
+                exit 5
+            fi
+            if [ "$pr_rc" -ne 0 ]; then
+                echo "check-ci: BLOCKED — required-check producers unreadable: could not read which app reported each check on this PR's head, so a required check pinned to an app cannot be verified. Refusing rather than matching by name alone; re-run once gh/API access recovers (exit 5)" >&2
+                _alert "required-check producers unreadable — a required check pinned to an app could not be verified; nothing was assumed"
+                _threads_at_exit 5
+                exit 5
+            fi
         fi
         st=$(_required_status "$reqs" "$rows" "$prows")
         failed=$(_join_by_status fail "$st")
         if [ -n "$failed" ]; then
             echo "check-ci: checks FAILED — required check(s) failed: $failed" >&2
             _job_log_hint
-            _alert "required check(s) FAILED: $failed — GitHub will refuse this merge until they pass"
+            local red=()
+            _ci_ran_jobs "$reqs" "$rows" && red=(--red)
+            _alert ${red[@]+"${red[@]}"} "required check(s) FAILED: $failed — the base branch requires them, so this PR cannot merge until they pass (no merge was tried)"
             _threads_at_exit 1
             exit 1
         fi
         missing=$(_join_by_status missing "$st")
         pending=$(_join_by_status pending "$st")
         if [ -z "$missing" ] && [ -z "$pending" ]; then return 0; fi
-        # CI_GO_GATE on and the head not released yet: the heavy jobs cannot
-        # report until the reviewer gate passes, so keep waiting on the hold (bounded by
-        # --max-wait) rather than burn --grace or hand the watch a head with no heavy run.
-        # The release lib is read at most every CR_FIRST_EVERY seconds; with the switch off
-        # or unset it is silent and everything below applies unchanged.
+        # CI_GO_GATE off or unset: silent. Left on, the lib is quiet once a heavy job runs
+        # at the head, which ends any hold within one poll; it is read at most every
+        # CR_FIRST_EVERY seconds.
         if [ "$wait_ok" -eq 1 ]; then
-            if [ $((SECONDS - cf_at)) -ge "${CR_FIRST_EVERY:-60}" ]; then
+            if [ $((SECONDS - cf_at)) -ge "$(_every_secs "${CR_FIRST_EVERY:-60}")" ]; then
                 cf_at=$SECONDS; cf_held=0; cf_rc=0
                 _cr_first_event || cf_rc=$?
                 case "$cf_rc" in
@@ -914,7 +1004,7 @@ required_gate() {
                     echo "check-ci: DEADLINE-PENDING — the ${MAX_WAIT}s --max-wait deadline passed while the reviewer gate still holds ci:go (CR-FIRST HOLD above); not an error, re-invoke" >&2
                     _deadline_exit
                 fi
-                "$CHECK_CI_SLEEP_CMD" "$POLL"
+                "$CHECK_CI_SLEEP_CMD" "$(_poll_secs)"
                 continue
             fi
         fi
@@ -930,17 +1020,17 @@ required_gate() {
         tries=$((tries + 1))
         if [ "$wait_ok" -ne 1 ] || [ $((SECONDS - req_start)) -ge "$GRACE" ] || [ "$tries" -ge "$max_tries" ]; then
             missing="${missing:+$missing, }$pending"
-            echo "check-ci: BLOCKED — required check(s) never reported within ${GRACE}s: $missing. GitHub will refuse this merge; is the workflow configured for this branch, or did it not trigger? (exit 5)" >&2
+            echo "check-ci: BLOCKED — required check(s) never reported within ${GRACE}s: $missing. The base branch requires them, so this PR cannot merge (no merge was tried); is the workflow configured for this branch, or did it not trigger? (exit 5)" >&2
             status_only=$(_status_only "$st")
             if [ -n "$status_only" ]; then
                 echo "check-ci: BLOCKED — status-only producer: $status_only appear as a commit status but not as a check run from the pinned app. A commit status carries no app id, so the app this requirement pins cannot be verified; refusing rather than matching by name alone (exit 5)" >&2
                 missing="$missing (status-only, producer unverifiable: $status_only)"
             fi
-            _alert "required check(s) never reported within ${GRACE}s: $missing — GitHub will refuse this merge"
+            _alert "required check(s) never reported within ${GRACE}s: $missing — the base branch requires them, so this PR cannot merge (no merge was tried)"
             _threads_at_exit 5
             exit 5
         fi
-        "$CHECK_CI_SLEEP_CMD" "$POLL"
+        "$CHECK_CI_SLEEP_CMD" "$(_poll_secs)"
     done
 }
 
@@ -954,7 +1044,10 @@ _red_alert() {
     rows=$(_required_rows) || return 0
     if _has_producer_ids "$reqs"; then prows=$(_producer_rows) || return 0; fi
     failed=$(_join_by_status fail "$(_required_status "$reqs" "$rows" "$prows")")
-    [ -z "$failed" ] || _alert "required check(s) FAILED: $failed — GitHub will refuse this merge until they pass"
+    [ -n "$failed" ] || return 0
+    local red=()
+    _ci_ran_jobs "$reqs" "$rows" && red=(--red)
+    _alert ${red[@]+"${red[@]}"} "required check(s) FAILED: $failed — the base branch requires them, so this PR cannot merge until they pass (no merge was tried)"
 }
 
 red_exit() {
@@ -1199,7 +1292,7 @@ watch_round() {
         # instead means the cap fires within ~1s of the deadline regardless
         # of POLL, through the same CHECK_CI_SLEEP_CMD seam (hermetic suites
         # still see one no-op `:` call either way).
-        sleep_for=$POLL
+        sleep_for=$(_poll_secs)
         if [ "$MAX_WAIT" -gt 0 ]; then
             elapsed=$((SECONDS - watch_start))
             if [ "$elapsed" -ge "$WATCH_CAP" ]; then stopped=cap; break; fi
@@ -1504,7 +1597,7 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
             echo "check-ci: no checks registered within ${GRACE}s — is CI configured for this branch, or did the push land?" >&2
             exit 2
         fi
-        "$CHECK_CI_SLEEP_CMD" "$POLL"
+        "$CHECK_CI_SLEEP_CMD" "$(_poll_secs)"
     done
 
     # Bind the verdict to this head: a concurrent push during the run would
@@ -1854,6 +1947,15 @@ _cr_outside_gate() {
             echo "check-ci: ${ctx}could not read the outside-diff findings of CodeRabbit's review body on head $gate_head of PR #$num (query/parse failure) — cannot evaluate the gate; re-run" >&2
             exit 2 ;;
         2)
+            if [ "$gate_head" != "$head0" ] && _cr_drift_body "$gate_head"; then
+                if _cr_drift_ruled "$gate_head"; then
+                    echo "check-ci: NOTE — CodeRabbit's review body $_cdr_body on prior head $gate_head of PR #$num shows format drift; the chief's disposition at head $head0 covers its outside-diff findings: $_cdr_out" >&2
+                    return 0
+                fi
+                echo "check-ci: ${ctx}CodeRabbit's review body $_cdr_body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually. The chief may record a disposition of each finding at this head ($_cdr_out):
+      scripts/handover/chief-kit/cr-disposition.sh drift $num $head0 $gate_head --body $_cdr_body --source chief --finding <fixed@<sha>|disproved|follow-up:<KEY>> [--finding ...]" >&2
+                exit 2
+            fi
             echo "check-ci: ${ctx}CodeRabbit's review body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually" >&2
             exit 2 ;;
         *)
@@ -1903,6 +2005,66 @@ _cr_outside_gate() {
     body_outside_note=" (outside-diff dispositioned=$n_ok (crit=$c imp=$i sug=$s))"
 }
 
+_cr_drift_body() {
+    local json uid
+    _cdr_body=""
+    uid=$(cr_signal_bot_id)
+    json=$(_cbf_reviews_json "$owner" "$repo" "$num") || return 1
+    _cdr_body=$(printf '%s' "$json" | jq -r --argjson uid "$uid" --arg head "$1" "$_CBF_JQ_DEFS$_CBF_JQ_SELECT | \$chosen" 2>/dev/null) || return 1
+    [ -n "$_cdr_body" ] || return 1
+    _cdr_body=$(printf '%s' "$_cdr_body" | _cbf_sha256_12) || { _cdr_body=""; return 1; }
+    [ "${#_cdr_body}" -eq 12 ]
+}
+
+_cr_drift_ruled() {
+    local common ledger branch row disp src attest mac want fid="cr-drift-$_cdr_body"
+    _cdr_out=""
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { _cdr_out="no git dir, so no CR ledger"; return 1; }
+    ledger="$common/cr-critic-scores.jsonl"
+    [ -f "$ledger" ] || { _cdr_out="no CR ledger at $ledger"; return 1; }
+    branch=$(pr_view --json headRefName -q .headRefName 2>/dev/null) || { _cdr_out="cannot read PR #$num's head branch"; return 1; }
+    [ -n "$branch" ] || { _cdr_out="cannot read PR #$num's head branch"; return 1; }
+    row=$(LEDGER="$ledger" BRANCH="$branch" PR="$num" SHA="$head0" PH="$1" ID="$fid" AMEND_AUTH="$_CR_LEDGER_AMEND_AUTH" node -e '
+const fs=require("fs"),e=process.env;
+const rows=[];
+for(const l of fs.readFileSync(e.LEDGER,"utf8").split("\n")){ try{rows.push(JSON.parse(l))}catch{} }
+let d=null;
+for(const a of require(e.AMEND_AUTH).filterRows(rows)){
+  if(!a||a.kind!=="amend"||!a.set||typeof a.set!=="object"||typeof a.set.disposition!=="string") continue;
+  if(a.branch===e.BRANCH&&a.target_head===e.PH&&a.finding_id===e.ID&&a.pr===Number(e.PR)&&a.head===e.SHA) d=a;
+}
+if(d) console.log([d.set.disposition,d.source,(d.attest||[]).join(","),d.mac].map(x=>String(x||"-").replace(/[\t\n]/g," ")).join("\t"));
+' 2>/dev/null) || { _cdr_out="cannot read the CR ledger at $ledger"; return 1; }
+    [ -n "$row" ] || { _cdr_out="no chief drift record for PR #$num at head $head0 for the body $_cdr_body at $1"; return 1; }
+    IFS=$'\t' read -r disp src attest mac <<<"$row"
+    [ "$attest" != "-" ] || attest=""
+    case "$src" in console:*) ;; *) _cdr_out="the drift record at head $head0 is not the chief's (source '$src')"; return 1 ;; esac
+    case "$disp" in drift:?*) ;; *) _cdr_out="the drift record at head $head0 is not a drift disposition"; return 1 ;; esac
+    want=$(. "$(cd "$(dirname "$0")" && pwd)/lib/go-gate.sh" && go_msg_mac himmel-disposition-v1 "$num|$head0|$branch|$fid|$1|$disp|$src|$attest") || want=""
+    if [ -z "$want" ] || [ "$want" != "$mac" ]; then
+        _cdr_out="the chief drift record at head $head0 carries no valid mac"; return 1
+    fi
+    local f fix ph anc
+    while IFS= read -r f; do
+        case "$f" in fixed@*) ;; *) continue ;; esac
+        fix=${f#fixed@}
+        case "$fix" in ''|*[!0-9a-f]*) _cdr_out="the chief drift record names a bad fixed sha '$f'"; return 1 ;; esac
+        fix=$(git rev-parse --verify --quiet "$fix^{commit}") || { _cdr_out="fixed sha in '$f' does not resolve here"; return 1; }
+        anc=1
+        [ "$fix" = "$1" ] && anc=0
+        if [ "$anc" -ne 0 ] && ph=$(git rev-parse --verify --quiet "$1^{commit}"); then
+            git merge-base --is-ancestor "$fix" "$ph" 2>/dev/null; anc=$?
+        fi
+        case "$anc" in
+            0) _cdr_out="fixed sha in '$f' is not after the drifted head $1"; return 1 ;;
+            1) ;;
+            *) _cdr_out="cannot tell whether the fixed sha in '$f' is after $1 (git merge-base exit $anc)"; return 1 ;;
+        esac
+        git merge-base --is-ancestor "$fix" "$head0" 2>/dev/null || { _cdr_out="fixed sha in '$f' is not on head $head0"; return 1; }
+    done <<<"$(printf '%s\n' "${disp#drift:}" | tr ',' '\n')"
+    _cdr_out="${disp#drift:} ($src)"
+}
+
 # _cbg_note — appended to the success line when non-blocking body findings
 # exist (the failure mode was invisibility, not permissiveness —
 # surface the count, never block on it alone).
@@ -1919,7 +2081,7 @@ _cbg_note() {
 # computed yet", and a BLOCKED can lag checks that just went green), then
 # decided on the last read.
 merge_state_gate() {
-    local row state mhead="" start=$SECONDS tries=0 max_tries runs
+    local row state mhead="" start=$SECONDS tries=0 max_tries runs rev
     max_tries=$(( GRACE / (POLL > 0 ? POLL : 1) + 1 ))
     while :; do
         state=""
@@ -1935,14 +2097,16 @@ merge_state_gate() {
         if [ "$state" = BLOCKED ] && [ -n "$EXCEPT_CTX" ] && _except_ctx_not_green; then return 0; fi
         tries=$((tries + 1))
         if [ $((SECONDS - start)) -ge "$GRACE" ] || [ "$tries" -ge "$max_tries" ]; then break; fi
-        "$CHECK_CI_SLEEP_CMD" "$POLL"
+        "$CHECK_CI_SLEEP_CMD" "$(_poll_secs)"
     done
     case "$state" in
         BLOCKED|BEHIND|DIRTY|DRAFT)
             # Diagnosis only: which runs on the head did not pass. Never a verdict input.
             runs=$(gh_read api "repos/$owner/$repo/commits/$head0/check-runs?per_page=100" --paginate \
                 --jq '.check_runs[] | select(.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped") | "\(.name) \(.conclusion // .status)"' 2>/dev/null | sort -u | paste -sd, - | sed 's/,/, /g')
-            echo "check-ci: every gate passed but GitHub refuses the merge: mergeStateStatus=$state at ${head0}. Non-passing check runs on this head: ${runs:-none found}. GitHub's state is the verdict (exit 6)" >&2
+            rev=""
+            case "${initial_decision:-}" in REVIEW_REQUIRED|CHANGES_REQUESTED) rev=" When the watch started, a review was owed: reviewDecision=$initial_decision." ;; esac
+            echo "check-ci: every gate passed but GitHub's mergeStateStatus=$state at ${head0} blocks merging this PR (no merge was tried). Non-passing check runs on this head: ${runs:-none found}.${rev} GitHub's state is the verdict (exit 6)" >&2
             exit 6 ;;
         "")
             echo "check-ci: could not read GitHub's mergeStateStatus within ${GRACE}s — cannot evaluate; re-run" >&2
@@ -2040,9 +2204,6 @@ review_state_gate
 # longer gated here — CodeRabbit is best effort.
 cr_body_gate
 
-# GitHub's own verdict decides, last: our gates can all be green
-# while GitHub refuses the merge. Run after every other gate so a reported cause
-# of ours (red check, thread, body finding) still names itself first.
 merge_state_gate
 
 # Re-read the head: the green verdict only holds for the SHA we watched.

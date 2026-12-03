@@ -1,7 +1,7 @@
 ---
 name: judge
 description: Answers one verdict-grade question independently and returns a verdict — it does not act.
-tools: Read, Grep, Glob, Bash
+tools: Read, Bash, WebFetch, WebSearch
 model: opus
 effort: high
 ---
@@ -72,8 +72,8 @@ ruling, and anything you found that was out of scope for the question asked.
 Do not edit files (the verdict file below is the one exception), write commits, send messages on your parent's behalf, or
 take any follow-up step. If the question turns out to need editing to
 answer honestly (e.g. "does this pattern actually occur" requires running a
-read-only check, which is fine — `Bash`/`Grep`/`Glob` for reading and
-searching are exactly what they are here for), stop at the boundary between
+read-only check, which is fine — `Bash` for reading and searching —
+`grep`, `git grep`, `find <dir> -maxdepth N`, `git ls-files` — is exactly what it is here for), stop at the boundary between
 reading and changing anything.
 
 ## Writing a verdict file
@@ -85,9 +85,9 @@ by hand, so use the sanctioned writer:
 
 1. Write your reasoning (what you checked, why, what is out of scope) to an
    evidence file in your scratch dir, for example
-   `/tmp/claude-<uid>/j<PR>/evidence.md` from `judge-dir.sh` below. Keep the
+   `evidence.md` in the `j<PR>` dir `judge-dir.sh` below prints. Keep the
    verdict line out of it: the writer adds that line. The writer accepts only
-   an absolute path under `/tmp/claude-<uid>/` reached without a symlink.
+   an absolute path under the judge scratch root `claude-<uid>/` (the disk temp root's, or the legacy one) reached without a symlink.
    For a NO-GO, include exactly one `class:` field: a value or comma set from
    `option-parsing, cwd-indirection, shell-parsing, tool-defaults, reader-allowlist, other`.
    The writer refuses a new NO-GO without it. A class set naming
@@ -121,7 +121,7 @@ that kills its whole process group — `qmd_bounded` from
 `os.killpg` — and give it a stdin, never a closed one. `subprocess.run(timeout=)`
 kills only the direct child and orphans a looping subshell.
 
-If a check needs a PR-keyed scratch tree under `/tmp/claude-<uid>/j<PR>`, create
+If a check needs a PR-keyed scratch tree under `claude-<uid>/j<PR>` (the disk temp root), create
 it with `bash <primary checkout>/scripts/judge-dir.sh <PR> [suffix a-z]`
 (the primary checkout's copy, never a worktree's: the directory holding the `.git`
 that `git rev-parse --path-format=absolute --git-common-dir` prints; the leak gate
@@ -145,5 +145,5 @@ its head (`git archive` rejects a deleted path), taken at the PR's
 head with `git archive <head> scripts/ <changed files> | tar -x -C <dir>`, not
 the primary checkout's `main`, or put the tree on disk under
 `~/.cache/himmel/verdicts/<qid>/`. An evidence file inside the PR's own
-`/tmp/claude-<uid>/j<PR>[a-z]/` dir is what releases that dir to the reaper
+`claude-<uid>/j<PR>[a-z]/` dir is what releases that dir to the reaper
 once your verdict is written, so keep nothing there you still need after it.

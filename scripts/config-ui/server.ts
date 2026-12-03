@@ -11,9 +11,9 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
 // redact.js is the shared CommonJS redactor (P2); imported, not copied.
-import { redactDeep, envValues } from "../himmelctl/lib/redact.js";
+import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
 import { parseDotEnv } from "../himmelctl/lib/probes.js";
-import { resolveSecrets } from "../lib/resolve-secrets.mjs";
+import { resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import secretsManifest from "../himmelctl/lib/secrets-manifest.json";
 import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved } from "./actions";
 // @ts-ignore plain browser ES module, no types
@@ -28,10 +28,11 @@ import { busRootOf, journalStream, resolveJournal } from "./agui/sse";
 import { readFleet } from "./agui/fleet";
 import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
-import { readCost } from "./cost";
+import { readCostAsync } from "./cost";
 import { fileReader, liveBoards, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
 import { eligibleFromInventory, readToolInventory } from "./tool-inventory";
+import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { readOrCreateToken } from "./token-file";
 import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, readOwed, refreshDrift, type DriftRefresh } from "./board";
@@ -63,10 +64,9 @@ const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
 const FEED_CACHE_MS = 30_000;
 const LITERALS_TTL_MS = 5_000;
+const LITERALS_WAIT_MS = 1_500;
 // every credential the manifest names: the wizard's and the station scripts' (the redactor keeps the secret-named ones)
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
-// with backgroundFeed the report starts at boot and is refreshed every FEED_REFRESH_MS, but only
-// while the chief is in use (an authenticated request within the last FEED_REFRESH_MS), so a closed UI idles out.
 const FEED_REFRESH_MS = 10 * 60 * 1000;
 // The progress line probe-progress.cjs writes; anything else on the report's stderr is ignored.
 const PROBE_LINE = "himmel-probe ";
@@ -93,6 +93,7 @@ const STATIC: Record<string, [string, string]> = {
   "/render.js": ["render.js", "application/javascript; charset=utf-8"],
   "/health.js": ["health.js", "application/javascript; charset=utf-8"],
   "/tool-health.js": ["tool-health.js", "application/javascript; charset=utf-8"],
+  "/agent-setup.js": ["agent-setup.js", "application/javascript; charset=utf-8"],
   "/roadmap.js": ["roadmap.js", "application/javascript; charset=utf-8"],
   "/workflow.js": ["workflow.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
@@ -342,25 +343,50 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   }
 
   // The redaction literals: the secrets resolver's values for the manifest's names (environment, credentials directory,
-  // keyring), the checkout's .env values as the last fallback, and the server env's secret values. The resolver spawns a
-  // child, so a read is reused for 5 s (a response, a poll). Never logged, never on argv.
-  // The list only grows: a locked keyring, a timeout or a partial read adds nothing and drops nothing, so a value masked
-  // once stays masked. A value no read ever saw (the keyring was locked throughout) cannot be masked.
+  // keyring), the checkout's .env values as the last fallback, and the server env's secret values. Never logged, never on argv.
+  // The list only grows: a locked keyring, a timeout or a partial read adds nothing and drops nothing; a value no read saw cannot be masked.
   const seen = new Set<string>();
-  let literalsAt = -Infinity, literalsMemo: string[] = [];
+  let literalsAt = -Infinity, literalsMemo: string[] = [], literalsEpoch = 0, literalsDirty = false;
+  let storing = 0;
+  let literalsRun: { done: Promise<void>; slow: boolean; epoch: number } | null = null;
   // These two match the secret-name pattern but hold a mode ("off") and a directory, not a credential. Any other name stays.
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
   const envForLiterals = () => Object.fromEntries(Object.entries(env).filter(([k]) => !NOT_SECRET_ENV.has(k)));
-  const secretLiterals = (): string[] => {
-    if (now() - literalsAt < LITERALS_TTL_MS) return literalsMemo;
-    let raw = "";
-    try { raw = readFileSync(join(root, ".env"), "utf8"); } catch { /* no .env */ }
-    for (const v of [...envValues(raw, parseDotEnv, envForLiterals()), ...envValues("", parseDotEnv, resolveSecrets(root, SECRET_NAMES, env))]) {
+  const absorb = (values: string[]): void => {
+    for (const v of values) {
       seen.add(v);
       seen.add(JSON.stringify(v).slice(1, -1)); // the form it takes inside a JSON string or key: a quote, a backslash, a control character escaped
     }
     literalsMemo = [...seen];
-    literalsAt = now();
+  };
+  const readLiterals = async (): Promise<void> => {
+    const epoch = literalsEpoch;
+    let raw = "";
+    try { raw = readFileSync(join(root, ".env"), "utf8"); } catch { /* no .env */ }
+    absorb(envValues(raw, parseDotEnv, envForLiterals()));
+    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env)));
+    if (epoch === literalsEpoch) { literalsAt = now(); literalsDirty = false; }
+  };
+  const startLiteralsRead = (): { done: Promise<void>; slow: boolean; epoch: number } => {
+    if (literalsRun && literalsRun.epoch === literalsEpoch) return literalsRun;
+    const run = { slow: false, epoch: literalsEpoch, done: readLiterals().catch(() => {}).finally(() => { if (literalsRun === run) literalsRun = null; }) };
+    return literalsRun = run;
+  };
+  const invalidateLiterals = (): void => { literalsEpoch++; literalsAt = -Infinity; literalsDirty = true; };
+  const freshLiterals = async (): Promise<void> => {
+    for (let round = 0; round < 2 && now() - literalsAt >= LITERALS_TTL_MS; round++) {
+      const run = startLiteralsRead();
+      if (literalsDirty) { await run.done; continue; }
+      if (run.slow) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = await Promise.race([run.done.then(() => false), new Promise<boolean>((r) => { timer = setTimeout(() => r(true), LITERALS_WAIT_MS); })]);
+      clearTimeout(timer);
+      if (late) { run.slow = true; return; }
+    }
+  };
+  const readLiteralsNow = async (): Promise<void> => { literalsRun = null; literalsAt = -Infinity; await freshLiterals(); };
+  const secretLiterals = (): string[] => {
+    if (now() - literalsAt >= LITERALS_TTL_MS) void startLiteralsRead();
     return literalsMemo;
   };
   // Every child output passes the same redactor as the feed, with those literals.
@@ -410,20 +436,22 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const lock = acquireLock(lockPath);
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     previews.delete(id); // single-use from here on
-    let before, r, after, failed = false;
+    let before, r, after, failed = false, counted = false;
     try {
       before = await reprobe(p.rowIds);
       onStart(); // the station is about to change; a request rejected earlier leaves the feed alone
+      storing++; counted = true;
       r = await runChild(p.argv, childOpts(p, lock));
       after = await reprobe(p.rowIds);
-    } catch { failed = true; } finally { lock.release(); }
+    } catch { failed = true; } finally { if (counted) storing--; lock.release(); }
     // The action has already run (or was started): a failed append must not hide that behind a 500.
     let audit = "ok";
     try { appendAudit(auditPath, { time: new Date(now()).toISOString(), action: p.action, target: p.target, value: p.value, argv: p.argv, rc: r?.rc ?? null, before: healthOf(before?.probe ?? null), after: healthOf(after?.probe ?? null), ...(failed ? { outcome: "error" as const } : {}) }); }
     catch { audit = "failed"; }
-    if (failed || !r || !before || !after) return json({ error: "internal error", audit }, 500);
+    if (failed || !r || !before || !after) { invalidateLiterals(); return json({ error: "internal error", audit }, 500); }
     const reprobeState = before.state !== "ok" ? before.state : after.state;
-    literalsAt = -Infinity; // the action may have stored a secret: its output is masked with a fresh read
+    invalidateLiterals();
+    await freshLiterals();
     return json(redactOut({ rc: r.rc, timedOut: r.timedOut, command: shellLine(p.argv), output: r.stdout + r.stderr, before: before.probe, after: after.probe, reprobe: reprobeState, audit }));
   }
 
@@ -555,7 +583,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           before: null, after: null, ...(r.audit.ok ? {} : { outcome: "error" as const }) });
       } catch { /* the answer below still carries the outcome */ }
     }
-    if (r.status === 200) { feedRun = null; feedLast = null; feedEpoch++; literalsAt = -Infinity; } // a stored secret is masked from the next response
+    if (r.status === 200) { feedRun = null; feedLast = null; feedEpoch++; invalidateLiterals(); }
     return json(r.body, r.status);
   }
 
@@ -630,6 +658,43 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     try { return JSON.stringify(redactDeep(JSON.parse(body), { literals })); } catch { return String(redactDeep(body, { literals })); }
   };
   const feedBody = (body: string) => new Response(maskFeed(body), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  const maskLiterals = (body: string, stream = false): string => {
+    const o = { literals: secretLiterals(), idKey: true };
+    const deep = (v: unknown): unknown => typeof v === "string" ? redact(v, o) : Array.isArray(v) ? v.map(deep) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
+    const one = (s: string): string => { try { return JSON.stringify(deep(JSON.parse(s))); } catch { return redact(s, o); } };
+    return stream && /^(data: |: )/.test(body) ? body.split("\n").map((l) => l.startsWith("data: ") ? `data: ${one(l.slice(6))}` : l).join("\n") : one(body);
+  };
+  const maskAgain = async (res: Response, epoch: number): Promise<Response> => {
+    if ((epoch === literalsEpoch && storing === 0) || res.body === null || !/^(application\/json|text\/plain)/.test(res.headers.get("content-type") ?? "")) return res;
+    let text = await res.text();
+    for (let round = 0; round < 3 && (round === 0 || epoch !== literalsEpoch); round++) {
+      epoch = literalsEpoch;
+      await (storing > 0 ? readLiteralsNow() : freshLiterals());
+      text = maskLiterals(text);
+    }
+    if (epoch !== literalsEpoch) return json({ error: "internal error" }, 500);
+    const headers = new Headers(res.headers);
+    headers.delete("content-length");
+    return new Response(text, { status: res.status, statusText: res.statusText, headers });
+  };
+  const guardStream = (inner: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
+    const openedAt = literalsDirty ? -1 : literalsEpoch;
+    const reader = inner.getReader();
+    const dec = new TextDecoder(), enc = new TextEncoder();
+    return new ReadableStream<Uint8Array>({
+      async pull(c) {
+        const next = await reader.read();
+        if (next.done) return c.close();
+        let chunk = next.value;
+        if (openedAt !== literalsEpoch || storing > 0) {
+          await (storing > 0 ? readLiteralsNow() : freshLiterals());
+          chunk = enc.encode(maskLiterals(dec.decode(chunk), true));
+        }
+        c.enqueue(chunk);
+      },
+      cancel: (why) => reader.cancel(why),
+    });
+  };
   async function feedRoute(): Promise<Response> {
     const last = feedLast;
     const run = feedStart(); // an expired cache starts a refresh here
@@ -652,7 +717,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     async (locks: Lock[], spans: Span[]): Promise<Live> => ({ ...(await liveBoards(handover, locks, spans, fileReader)), from: "file" });
   let fleetRun: ReturnType<typeof readFleet> | null = null;
   // The page polls every 5 s and every navigation asks too: requests that arrive during a read share it (never a cached body).
-  const warmSecretLiterals = (): void => { secretLiterals(); };
+  const warmSecretLiterals = (): void => { void freshLiterals(); };
   function fleetOnce(): ReturnType<typeof readFleet> {
     if (fleetRun) return fleetRun;
     fleetRun = readFleet({
@@ -675,7 +740,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const from = req.headers.get("origin");
       if (from !== null && from !== origin) return new Response("bad origin", { status: 403 });
       bump();
-      lastSeen = now();
       return new Response(JSON.stringify({ token }), { headers: { "content-type": "application/json", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     }
     if (path.startsWith("/api/")) {
@@ -683,7 +747,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const session = auth.session(req.headers.get("cookie")) !== null;
       if (!session && !sameToken(req.headers.get("x-himmel-token"), token)) return new Response("unauthorized", { status: 401 });
       bump(); // only an authenticated request keeps the server alive
-      lastSeen = now(); // and only one keeps the background refresh going
+      await freshLiterals();
       if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } }); // the page's banner and disabled write controls; the header says whether this caller holds a login session
       if (req.method === "GET" && path === "/api/projects") { // never runs a doctor: each project's own cached feed, or "not checked"
         const { current, list } = projectsNow();
@@ -695,6 +759,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return c ? feedBody(c.body) : json({ state: "not-checked", project: other }, 404);
       }
       if (req.method === "GET" && path === "/api/feed") {
+        lastSeen = now();
         if (new URL(req.url).searchParams.get("refresh") === "1") { feedRun = null; feedLast = null; feedEpoch++; } // the refresh button waits for a probe it started: never the cached report, never a run already in flight
         return feedRoute();
       }
@@ -702,6 +767,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
         return json(redactOut(readToolHealth(env, new URL(req.url).searchParams, now(), { eligible: eligibleFromInventory(readToolInventory(scanEnv, now())), repoRoot: scanEnv.HIMMEL_REPO })));
+      }
+      if (path === "/api/agent-setup") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
+        return json(redactOut(scanAgentSetup(scanEnv, now())));
       }
       if (path === "/api/rag-eval") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -783,7 +853,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/cost") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(readCost(env)));
+        const day = new URL(req.url).searchParams.get("day") || undefined;
+        if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return new Response("bad day", { status: 400 });
+        return json(redactOut(await readCostAsync(env, day)));
       }
       if (path === "/api/reviewers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -878,12 +950,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if ("status" in found) return new Response(found.status === 400 ? "bad run id" : found.status === 404 ? "no such run" : "run id is ambiguous", { status: found.status });
         // Secrets in the transcript pass the same redactor as every other output, with the list as it is now (the stream is long-lived).
         active++; // an open stream keeps the idle timer from shutting the server down
-        const body = journalStream(found.path, {
+        const body = guardStream(journalStream(found.path, {
           threadId: run, pollMs: opts.aguiPollMs ?? AGUI_POLL_MS, idleMs: opts.aguiIdleMs ?? AGUI_IDLE_MS, maxMs: opts.aguiMaxMs ?? AGUI_MAX_MS,
           redact: (v) => redactOut(v),
           busRoot: busRootOf(env, env.HOME || homedir()),
           onClose: () => { active--; if (deferred && active === 0) { deferred = false; bump(); } },
-        });
+        }));
         return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
       }
       // which secrets are set (presence only) and the commit rules in effect, for the Setup page.
@@ -949,14 +1021,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     async fetch(req) {
       let res: Response;
       active++;
-      try { res = await route(req); } catch { res = json({ error: "internal error" }, 500); }
+      const epoch = literalsEpoch;
+      try { res = await maskAgain(await route(req), epoch); } catch { res = json({ error: "internal error" }, 500); }
       finally { active--; if (deferred && active === 0) { deferred = false; bump(); } }
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
       return res;
     },
   });
   bump();
-  if (opts.backgroundFeed) feedStart(true); // prewarm, so the report is there when the console opens
+  if (opts.backgroundFeed && !opts.noIdle) feedStart(true); // prewarm, so the report is there when the console opens
   return { server, port: server.port, token, stop: () => { clearTimeout(idle); clearInterval(refresher); server.stop(true); } };
 }
 

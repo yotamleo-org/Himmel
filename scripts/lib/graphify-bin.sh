@@ -1296,7 +1296,7 @@ graphify_update() {
   # session. So holders > 0 SKIPs on every platform, naming the holders.
   #
   # This is the NORMAL case on a busy workstation, not an edge case: every live
-  # Claude Code session spawns a graphify-mcp, and /himmel-update is routinely
+  # Claude Code session spawns a graphify-mcp, and /himmel-ops:himmel-update is routinely
   # run from inside one. Only with no holders (or GRAPHIFY_UNPROBED_OK=1) does
   # the swap run, and on POSIX the same spec is first staged and proven in a
   # scratch tool dir, so a network/resolution failure returns before `--force`

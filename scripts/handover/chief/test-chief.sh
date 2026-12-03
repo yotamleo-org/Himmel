@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015
+# shellcheck disable=SC2015,SC2154,SC2034
 # scripts/handover/chief/test-chief.sh — RED/GREEN suite for chief.sh
 #
 # Every case runs against a TEMP handover root AND a throwaway fixture
@@ -18,137 +18,14 @@
 # launches through konsole (Linux/KDE) or the konsole-macos.sh shim on
 # macOS (see chief.sh's own header) — same platform scope.
 set -uo pipefail
-KP=HIMMEL
-
-# `next` leaves the relay-on-live marker by default; unsetting the bus name keeps 6e the one bus-identity row
-unset HIMMEL_BUS_NAME
-# a session launched on a set context window exports it; the context rows set their own
-unset CHIEF_CONTEXT
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO_REAL="$(cd "$HERE/../../.." && pwd)"
-QL="$REPO_REAL/scripts/handover/queue-lock.sh"
-# shellcheck source=../../lib/permission-test.sh
-. "$HERE/../../lib/permission-test.sh"
-# shellcheck source=../../lib/host-caps.sh
-. "$HERE/../../lib/host-caps.sh"
-# shellcheck source=../../lib/timeout-bin.sh
-. "$HERE/../../lib/timeout-bin.sh"
-# Cases 27/29/30/40 need a real symlink, 31/32/33/36/39/41/42 a
-# chmod / `mkdir -m` that sticks -- neither holds on Git Bash / NTFS, so those
-# cases SKIP there (measured, not keyed off uname) rather than fail.
-HOST_SYMLINKS_REAL=0; host_symlinks_real && HOST_SYMLINKS_REAL=1
-HOST_MODES_STICK=0; host_modes_stick && HOST_MODES_STICK=1
-
-# Templated (BSD/macOS mktemp requires one); refuse loudly on failure BEFORE
-# the EXIT trap is registered — an empty $tmp would otherwise make the trap
-# clean up the wrong thing.
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/chief-test.XXXXXX")" || { echo "test-chief: mktemp -d failed" >&2; exit 1; }
-tmp="$(cd "$tmp" && pwd -P)"
-trap 'rm -rf "$tmp"' EXIT
-
-# Root/slug fallback cases must not read the operator's config, and a worker's
-# launch repo must not contaminate the --arm fixture. Release discovery is fixture-only.
-export HIMMEL_CONFIG_DIR="$tmp/config" HIMMEL_RELEASE_STATE_DIR="$tmp/releases"
-unset HEADED_ARM_REPO
-export UNGUARDED_LAUNCH_OK=1  # scratch --project fixtures; the guard rows drop it
-
-# chief.sh records the launch context of the chief it prints a
-# launch line for, under ${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs.
-# Pin that dir under $tmp for the WHOLE suite so no case can leave a fixture row
-# (session DEMO-nextleg-...) in the operator's real launch-record directory.
-export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache"
-
-# registry_lookup_for_project() falls back
-# to $HOME/.claude/handover/registry.json when HANDOVER_REGISTRY is unset. Pin
-# it to a path that never exists for the WHOLE suite, so every --project case
-# that doesn't set its own scratch registry stays hermetic -- never reads the
-# operator's real registry (Do-Not: tests use scratch copies only).
-export HANDOVER_REGISTRY="$tmp/no-registry-for-this-suite.json"
-
-# chief.sh renders the resolved inbox path into every doc. Pin
-# BRIDGE_ROOT under $tmp for the WHOLE suite so no doc embeds the operator's
-# real home directory (case 8 scans the temp root for private strings).
-export BRIDGE_ROOT="$tmp/bridge"
-
-# `next` pre-fills the HANDOFF through handoff-facts.sh, which reads
-# the bank and open PRs. Stub both for the WHOLE suite so no case reads the real
-# bank or calls gh.
-printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 seven_day=91.0 extra_usage=n/a"\necho PROCEED\n' > "$tmp/facts-bank.sh"
-printf '#!/usr/bin/env bash\necho "#5 [DEMO-1] stub pr (feat/x)"\n' > "$tmp/facts-prs.sh"
-export HANDOFF_FACTS_BANK="$tmp/facts-bank.sh" HANDOFF_FACTS_PRS="$tmp/facts-prs.sh"
-# `next` refuses on an open PR with no live worker or queue hold (orphan-pr-check.sh):
-# an empty PR list for the whole suite keeps every case off the real gh; the orph8501 case sets its own.
-printf '[]\n' > "$tmp/orphan-prs-none.json"
-export ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-none.json" TICKET_STATUS_STATE_DIR="$tmp/ticket-status-state"
-# `next` pre-computes ACTION ZERO through action-zero.sh. A stub keeps every case
-# fast and keeps the lock sweep's host names out of case 8's leak scan; case 90
-# runs the real script.
-printf '#!/usr/bin/env bash\necho "== STUB action-zero"\n' > "$tmp/az-stub.sh"
-export ACTION_ZERO_SCRIPT="$tmp/az-stub.sh"
-
-fails=0
-check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
-
-# A hand-made outgoing doc: `next` refuses one with no real `## Current direction` block.
-stub_doc() { printf '%s\n' "$1" '' '## Current direction' '' 'In work: the fixture.'; }
-
-fixture_repo="$tmp/repo"
-mkdir -p "$fixture_repo"
-git init -q "$fixture_repo"
-mkdir -p "$fixture_repo/scripts" "$fixture_repo/docs"
-for _e in "$REPO_REAL"/scripts/* "$REPO_REAL"/docs/*; do
-    case "$_e" in
-        "$REPO_REAL/scripts/handover"|"$REPO_REAL/scripts/lib") cp -R "$_e" "$fixture_repo/scripts/" ;;
-        "$REPO_REAL/docs/handover") cp -R "$_e" "$fixture_repo/docs/" ;;
-        "$REPO_REAL"/scripts/*) ln -s "$_e" "$fixture_repo/scripts/${_e##*/}" ;;
-        *) ln -s "$_e" "$fixture_repo/docs/${_e##*/}" ;;
-    esac
-done
-C="$fixture_repo/scripts/handover/chief/chief.sh"
-# A failed bus register refuses a chief launch, so the fixture
-# carries an always-OK bus at the default CLI path; the bus rows bring their own.
-mkdir -p "$fixture_repo/marketplace/plugins/himmel-bus/bin"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture_repo/marketplace/plugins/himmel-bus/bin/bus"
-chmod +x "$fixture_repo/marketplace/plugins/himmel-bus/bin/bus"
-
-root="$tmp/handovers"
-mkdir -p "$root"
-today="$(date +%F)"
-
-# root_digest_of <canonical-root> -- mirrors chief.sh's _chief_sha256_8:
-# first 8 hex chars of the sha256 of the resolved, canonicalized handover
-# root. $root is already canonical here (built via `pwd -P`
-# above), so no realpath step is needed for fixture roots.
-root_digest_of() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        printf '%s' "$1" | sha256sum | cut -d' ' -f1 | cut -c1-8
-    else
-        printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1 | cut -c1-8
-    fi
-}
-root_digest="$(root_digest_of "$root")"
-
-chief_root() {  # chief_root <root> <args...> -- invoke chief.sh with
-                  # cwd pinned to the fixture repo, against an ARBITRARY
-                  # handover root (used by cases exercising a non-default
-                  # root, e.g. one containing a space). CHIEF_WORK_DIR is
-                  # pinned to an isolated fixture dir so the eager work-dir
-                  # hardening never touches, and every case
-                  # here never collides on, the REAL live
-                  # /tmp/himmel-chief-<uid> tree other running chiefs use.
-    local r="$1"; shift
-    ( cd "$fixture_repo" && HANDOVER_DIR="$r" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/defaultwork" bash "$C" "$@" )
-}
-
-chief() { chief_root "$root" "$@"; }
+# shellcheck source=testlib-chief.sh
+. "$HERE/testlib-chief.sh"
 
 # --- 0: the date pin. chief.sh re-reads `date +%F` on every call while $today
 # is read once above, so a suite that crosses UTC midnight (run
 # 40604087236 shard 2: docs named 2026-10-28, expected 2026-10-27) fails every
 # later row that names a doc. $flip0 is a clock already past midnight.
-datepin="$tmp/datepin"; mkdir -p "$datepin"
-printf '#!/bin/sh\nif [ "$*" = "+%%F" ]; then echo %s; else exec %s "$@"; fi\n' "$today" "$(command -v date)" > "$datepin/date"; chmod +x "$datepin/date"
-PATH="$datepin:$PATH"; export PATH
 flip0="$tmp/flipdate"; mkdir -p "$flip0"
 printf '#!/bin/sh\nif [ "$*" = "+%%F" ]; then echo 2099-01-01; else exec %s "$@"; fi\n' "$(command -v date)" > "$flip0/date"; chmod +x "$flip0/date"
 check "0 the date pin leads the PATH every child process of the suite inherits" "$(bash -c 'printf %s "${PATH%%:*}"')" "$datepin"
@@ -159,16 +36,6 @@ PATH="${datepin:-/nonexistent}:$flip0:$PATH" chief_root "$root0" new --bucket mi
 check "0 chief new succeeds" "$rc0" "0"
 check "0 chief new names its doc for the suite's day against a clock past midnight" "$([ -f "$root0/tester/midnight/DEMO-nextleg-${today}A-chief.md" ] && echo yes)" "yes"
 
-# Acquire prints the token backticked
-# ("release-token: `<token>`"); strip a matched pair so callers get the bare
-# token either way -- a no-op on the pre-2910 bare form.
-token_of() {
-    local t
-    t="$(printf '%s\n' "$1" | sed -n 's/^release-token: //p')"
-    t="${t#\`}"
-    t="${t%\`}"
-    printf '%s' "$t"
-}
 
 # --- 1/2/3/4: new, placeholder cleanliness, lock lifecycle, idempotent bump
 docA="$root/tester/demorepo/DEMO-nextleg-${today}A-chief.md"
@@ -183,13 +50,13 @@ check "2 doc has no surviving placeholder" "$(grep -c '{{' "$docA" 2>/dev/null)"
 check "2b doc has no BRIDGE_ROOT expansion" "$(grep -c 'BRIDGE_ROOT' "$docA" 2>/dev/null)" "0"
 # shellcheck disable=SC2016  # literal, unexpanded on purpose
 check "2b step-10/11 commands carry no \${ expansion" "$(grep -E 'chief-wait.sh|`: >> ' "$docA" 2>/dev/null | grep -cF '${')" "0"
-check "2b doc names the BRIDGE_ROOT override inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md" "$docA" 2>/dev/null)" "3"
+check "2b doc names the BRIDGE_ROOT override inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md" "$docA" 2>/dev/null)" "2"
 docInboxDefault="$root/tester/inboxdefault/DEMO-nextleg-${today}A-chief.md"
 outInbox="$( unset BRIDGE_ROOT; HOME="$tmp/inboxhome" chief new --bucket inboxdefault 2>&1 )"
 tokenInbox="$(token_of "$outInbox")"
 # Release now: a held lock's owner files carry the host name (case 8 leak scan).
 HANDOVER_DIR="$root" bash "$QL" release "$docInboxDefault" "$tokenInbox" >/dev/null 2>&1
-check "2c unset BRIDGE_ROOT renders the HOME default inbox literally" "$(grep -cF "$tmp/inboxhome/.claude/handover/bridge/consoles/DEMO-nextleg-${today}A-chief.md" "$docInboxDefault" 2>/dev/null)" "3"
+check "2c unset BRIDGE_ROOT renders the HOME default inbox literally" "$(grep -cF "$tmp/inboxhome/.claude/handover/bridge/consoles/DEMO-nextleg-${today}A-chief.md" "$docInboxDefault" 2>/dev/null)" "2"
 
 check "3 new prints release-token" "$(printf '%s\n' "$out1" | grep -c '^release-token: ')" "1"
 token1="$(token_of "$out1")"
@@ -355,7 +222,7 @@ check "5d launch line forces session persistence" \
 # The env prefix must precede the binary, not trail it -- `claude ... env -u X`
 # would pass the flags to claude as arguments instead of scrubbing anything.
 check "5d env prefix precedes the claude binary" \
-    "$(printf '%s\n' "$out5b" | grep -c -E '^(would-)?launch: cd [^;]* && \{ bash [^;]*record-launch.sh [^;]*; (if \[ -f [^;]*chief-bus-exec.sh \]; then bash [^;]*chief-bus-exec.sh [^;]* -- )?env( -u [A-Z_]+)+ CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude ')" "1"
+    "$(printf '%s\n' "$out5b" | grep -c -E '^(would-)?launch: cd [^;]* && \{ bash [^;]*record-launch.sh [^;]*; (if \[ -f [^;]*chief-bus-exec.sh \]; then bash [^;]*chief-bus-exec.sh [^;]* -- )?env( -u [A-Z_]+)+ CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=[0-9]+ CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=[0-9]+ CLAUDE_CODE_SUBAGENT_MODEL=[a-z]+ CLAUDE_CODE_SUBAGENT_EFFORT=[a-z]+( TMPDIR=[^ ]+ CLAUDE_CODE_TMPDIR=[^ ]+)? CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude ')" "1"
 
 # --- 6: next writes the successor stub + predecessor HANDOFF ----------
 doc6A="$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.md"
@@ -368,10 +235,10 @@ token6a="$(token_of "$out6a")"
 # (the stub PR set above is just #5); a WRAPPED worker naming a closed PR is not.
 printf '%s\n' '# worker' '## Results' '- 10:00 READY 5 aaaa GREEN' '- 10:05 WRAPPED — done' > "$root/tester/nextrepo/DEMO-1-N9-wrapped.md"
 printf '%s\n' '# worker' '## Results' '- 10:00 READY 77 bbbb GREEN' '- 10:05 WRAPPED — done' > "$root/tester/nextrepo/DEMO-2-N8-closed.md"
-printf '{"legs":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/nextrepo/DEMO-1-N9-wrapped.md" "$root/tester/nextrepo/DEMO-2-N8-closed.md" > "$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
+printf '{"schema":1,"legs":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/nextrepo/DEMO-1-N9-wrapped.md" "$root/tester/nextrepo/DEMO-2-N8-closed.md" > "$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
 out6next="$(chief next --bucket nextrepo)"
 check "6 next writes successor stub" "$([ -f "$doc6B" ] && echo yes)" "yes"
-# The outgoing chief is told, once, what its tail is: relay, wait for LIVE with no waiter, wrap, stop.
+# The outgoing chief is told, once, what its tail is: relay, send RELAYED, wrap, stop.
 check "6 next without --arm prints no after-next line: an unarmed successor never reports LIVE" \
     "$(printf '%s\n' "$out6next" | grep -c '^after-next:')" "0"
 check "6 next still arms the relay and the handover mode (control)" \
@@ -381,7 +248,7 @@ check "6 next writes predecessor HANDOFF" "$([ -f "$handoff6A" ] && echo yes)" "
 check "6 successor stub names the predecessor" "$(grep -c "DEMO-nextleg-${today}A-chief.md" "$doc6B")" "1"
 check "6 successor has no surviving placeholder" "$(grep -c '{{' "$doc6B" 2>/dev/null)" "0"
 check "6 successor has no BRIDGE_ROOT expansion" "$(grep -c 'BRIDGE_ROOT' "$doc6B" 2>/dev/null)" "0"
-check "6 successor names its inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-chief.md" "$doc6B" 2>/dev/null)" "3"
+check "6 successor names its inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-chief.md" "$doc6B" 2>/dev/null)" "2"
 check "6 handoff has no surviving placeholder" "$(grep -c '{{' "$handoff6A" 2>/dev/null)" "0"
 # The mechanical fields are pre-filled by handoff-facts.sh (the
 # bank and PR commands are stubbed above), so the chief writes only judgement
@@ -508,8 +375,10 @@ check "7 arm log carries armed/signal/deadline/session" \
     "$(grep -cE "armed: name=${session7B} doc=.* signal=.*sig-${session7B} deadline=[0-9]+" "$log7B" 2>/dev/null)" "1"
 check "7945 next --arm exports the predecessor's session name to the arm" \
     "$(grep -c "^predecessor=DEMO-nextleg-${today}A-chief\$" "$log7B")" "1"
-check "7 next --arm tells the outgoing chief to relay, re-arm the muted waiter once, read nothing, wrap on LIVE and stop" \
-    "$(printf '%s\n' "$out7b" | grep -c '^after-next: .*re-arm the muted waiter once.*read nothing.*chief.sh wrap.*stop')" "1"
+check "7 next --arm tells the outgoing chief to relay, send RELAYED, then wrap and stop" \
+    "$(printf '%s\n' "$out7b" | grep -c '^after-next: .*relay.*send RELAYED naming any worker not relayed, then run chief\.sh wrap and stop$')" "1"
+check "7 next --arm's after-next line has no re-arm and no wait for LIVE" \
+    "$(printf '%s\n' "$out7b" | grep '^after-next:' | grep -c 're-arm\|LIVE')" "0"
 check "7 next --arm prints the after-next line once, after the armed: line" \
     "$(printf '%s\n' "$out7b" | grep -n '^\(armed\|after-next\):' | cut -d: -f2 | tr '\n' ' ')" "armed after-next "
 HANDOVER_DIR="$root" bash "$QL" release "$doc7A" "$token7a" >/dev/null 2>&1
@@ -527,17 +396,66 @@ out7f="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PRO
 check "7 a failed arm prints no after-next line" "$(printf '%s\n' "$out7f" | grep -c '^after-next:')" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armfail/DEMO-nextleg-${today}A-chief.md" "$token7fa" >/dev/null 2>&1
 
-# --- 8: no private-string leak -----------------------------------------
-# leak-pattern-allow: this line and the next NAME the banned words in order
-# to detect them; excluded below (by the same marker) when scanning THIS
-# file, so the detector's own pattern is never mistaken for a leak.
-BANNED='overlord|yotamleo|luna|cachyos' # leak-pattern-allow
-# the exact collection flag "-c luna" (after the line start or a space, before a space or the line end) is a search command, not a leak # leak-pattern-allow
-COLLECTION_FLAG_SED='s/(^| )-c luna( |$)/\1\2/g' # leak-pattern-allow
-# leak_scan [FILE] — print the lines of FILE, or of stdin, naming a banned word once the flag is stripped.
-leak_scan() {
-    sed -E "$COLLECTION_FLAG_SED" "$@" 2>/dev/null | grep -iE "$BANNED"
+cat > "$tmp/stub-arm-wait.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = --role ] && shift 2
+end=$(( $(date +%s) + 20 ))
+while [ ! -e "$3" ]; do
+    [ "$(date +%s)" -lt "$end" ] || { echo "never-started" >> "$5"; exit 0; }
+    sleep 1
+done
+echo "started" >> "$5"
+STUB
+chmod +x "$tmp/stub-arm-wait.sh"
+arm_11889() {
+    ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
+        CHIEF_HEADED_ARM="$tmp/stub-arm-wait.sh" CHIEF_WORK_DIR="$tmp/work" CHIEF_CONTEXT=1m \
+        CHIEF_SIGNAL_GRACE_SEC="$2" bash "$C" next --bucket "$1" --arm --deadline-min 60 --context standard ) >/dev/null 2>&1
 }
+wait_11889() {
+    local i
+    for i in $(seq 1 25); do
+        grep -qE '^(never-)?started$' "$1" 2>/dev/null && break
+        sleep 1
+    done
+    grep -E '^(never-)?started$' "$1" 2>/dev/null | tail -n 1
+}
+session11889="DEMO-nextleg-${today}B-chief"
+out11889a="$(chief new --bucket armwait)"
+token11889a="$(token_of "$out11889a")"
+check "11889 next --arm exits 0 on the grace row" "$(arm_11889 armwait 2; echo "$?")" "0"
+check "11889 e2e: the successor starts on the grace with no hand touch and no turn end" \
+    "$(wait_11889 "$tmp/work/tester-armwait-${root_digest}/launch-${session11889}.log")" "started"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armwait/DEMO-nextleg-${today}A-chief.md" "$token11889a" >/dev/null 2>&1
+out11889b="$(chief new --bucket armfill)"
+token11889b="$(token_of "$out11889b")"
+check "11889 next --arm exits 0 on the HANDOFF-fill row" "$(arm_11889 armfill 600; echo "$?")" "0"
+handoff11889b="$root/tester/armfill/DEMO-nextleg-${today}A-chief-HANDOFF.md"
+sig11889b="$tmp/work/tester-armfill-${root_digest}/sig-${session11889}"
+for _w in $(seq 1 20); do pgrep -f "signal-fire $handoff11889b" >/dev/null && break; sleep 0.5; done
+sleep 3
+check "11889 a long grace holds the signal while the HANDOFF keeps its placeholders" \
+    "$(pgrep -f "signal-fire $handoff11889b" >/dev/null && [ ! -e "$sig11889b" ] && echo held || echo fired)" "held"
+# shellcheck disable=SC2016
+sed 's/`<[^`]*>`/`filled`/g' "$handoff11889b" > "$handoff11889b.tmp" && mv "$handoff11889b.tmp" "$handoff11889b"
+check "11889 e2e: filling the HANDOFF starts the successor with no hand touch and no turn end" \
+    "$(wait_11889 "$tmp/work/tester-armfill-${root_digest}/launch-${session11889}.log")" "started"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armfill/DEMO-nextleg-${today}A-chief.md" "$token11889b" >/dev/null 2>&1
+out11889c="$(chief new --bucket armgone)"
+token11889c="$(token_of "$out11889c")"
+check "11889 next --arm exits 0 on the removed-HANDOFF row" "$(arm_11889 armgone 10; echo "$?")" "0"
+handoff11889c="$root/tester/armgone/DEMO-nextleg-${today}A-chief-HANDOFF.md"
+sig11889c="$tmp/work/tester-armgone-${root_digest}/sig-${session11889}"
+check "11889 the removed-HANDOFF row removes a real HANDOFF before the signal fires" \
+    "$([ -f "$handoff11889c" ] && [ ! -e "$sig11889c" ] && rm "$handoff11889c" && echo removed-unfired)" "removed-unfired"
+sleep 3
+check "11889 a removed HANDOFF does not fire the signal before the grace" \
+    "$(pgrep -f "signal-fire $handoff11889c" >/dev/null && [ ! -e "$sig11889c" ] && echo held || echo fired)" "held"
+check "11889 e2e: a HANDOFF removed mid-wait still starts the successor at the grace" \
+    "$(wait_11889 "$tmp/work/tester-armgone-${root_digest}/launch-${session11889}.log")" "started"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armgone/DEMO-nextleg-${today}A-chief.md" "$token11889c" >/dev/null 2>&1
+
+# --- 8: no private-string leak -----------------------------------------
 leak_free() {
     local matches
     matches="$(leak_scan "$1" | grep -vc 'leak-pattern-allow')"
@@ -560,7 +478,7 @@ leak_free() {
 # every such line must carry a token this run actually saw `new` print — an
 # unrelated
 # leak, or a line that merely LOOKS token-shaped, still fails loudly.
-known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$token7fa" "$tokenInbox" "$tokenOB")
+known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$token7fa" "$token11889a" "$token11889b" "$token11889c" "$tokenInbox" "$tokenOB")
 token_residual() {
     local token
     for token in "$@"; do
@@ -573,7 +491,13 @@ token_residual() {
 token_rc=0
 token_residual "${known_tokens[@]}" </dev/null || token_rc=$?
 check "8 every known release token was actually captured" "$token_rc" "0"
-leak_lines="$(grep -rhEi "$BANNED" "$root" 2>/dev/null | leak_scan)"
+temp_root_leaks() {
+    local prefix_re
+    prefix_re="$(printf '%s' "$1" | sed 's/[][\.*^$|(){}+?/#]/\\&/g')"
+    local strip="s#(^|[[:space:]\"'\`*(])$prefix_re(/|\$|[[:space:]\"'\`*)])#\1\2#g"
+    sed -E -e "$strip" -e "$strip" | leak_scan
+}
+leak_lines="$(grep -rhEi "$BANNED" "$root" 2>/dev/null | temp_root_leaks "$tmp")"
 leak_residual="$(printf '%s\n' "$leak_lines" | token_residual "${known_tokens[@]}")"
 check "8 no leak under the temp handover root (excluding exact release-token lines)" \
     "$(printf '%s\n' "$leak_residual" | grep -c .)" "0"
@@ -586,8 +510,42 @@ check "8 negative control: a known token plus a banned value remains a leak" \
 empty_rc=0
 printf '%s\n' "$mixed_line" | token_residual "$token1" "" >/dev/null 2>&1 || empty_rc=$?
 check "8 negative control: an empty token capture is rejected" "$empty_rc" "2"
+pfx8='/srv/over''lord/himmel_tmp/x'
+check "8 control: the temp-root prefix alone is not a leak" \
+    "$(printf '%s/doc.md note\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+check "8 control: a banned word beside the temp-root prefix on the same line still fails" \
+    "$(printf '%s/doc.md and over''lord\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: a path beside the temp root still fails" \
+    "$(printf '/srv/over''lord/other/doc.md\n' | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: a sibling directory that only starts with the temp-root path still fails" \
+    "$(printf '%s-other/doc.md\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: a sibling directory that adds a plus to the temp-root path still fails" \
+    "$(printf '%s+other/doc.md\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: the temp-root path inside a longer absolute path still fails" \
+    "$(printf '/mnt/mirror%s/doc.md\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: the temp-root path inside quotes is not a leak" \
+    "$(printf '"path":"%s/doc.md"\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+check "8 control: a sibling that adds an at sign or a colon to the temp-root path still fails" \
+    "$(printf '%s@x/doc.md\n%s:x/doc.md\n/mnt/mirror@%s/doc.md\n' "$pfx8" "$pfx8" "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "3"
+check "8 control: three temp-root paths one space apart are not a leak" \
+    "$(printf '%s %s %s\n' "$pfx8" "$pfx8" "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+check "8 control: the temp-root path in markdown bold is not a leak" \
+    "$(printf '**%s/doc.md** and **%s**\n' "$pfx8" "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+check "8 control: the temp-root path in parentheses is not a leak" \
+    "$(printf '(%s/doc.md) and (%s)\n' "$pfx8" "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+check "8 control: an equals sign before or a bracket after the temp-root path still fails" \
+    "$(printf '/mnt/mirror=%s/doc.md\n%s]other/doc.md\n' "$pfx8" "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "2"
+check "8 control: the temp-root path as the whole line is not a leak" \
+    "$(printf '%s\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+seed8="$tmp/leakseed8"; mkdir -p "$seed8"
+printf 'doc under %s says over''lord\n' "$tmp" > "$seed8/doc.md"
+check "8 control: a banned word seeded in a fixture doc under the suite temp root still fails" \
+    "$(grep -rhEi "$BANNED" "$seed8" | temp_root_leaks "$tmp" | grep -c .)" "1"
 check "8 no leak in chief.sh" "$(leak_free "$C")" "yes"
 check "8 no leak in test-chief.sh" "$(leak_free "$HERE/test-chief.sh")" "yes"
+check "8 no leak in test-chief-b.sh" "$(leak_free "$HERE/test-chief-b.sh")" "yes"
+check "8 no leak in test-chief-c.sh" "$(leak_free "$HERE/test-chief-c.sh")" "yes"
+check "8 no leak in testlib-chief.sh" "$(leak_free "$HERE/testlib-chief.sh")" "yes"
 check "8 no leak in chief-template.md" "$(leak_free "$REPO_REAL/docs/handover/chief-template.md")" "yes"
 check "8 no leak in chief-handoff-template.md" "$(leak_free "$REPO_REAL/docs/handover/chief-handoff-template.md")" "yes"
 check "8 no leak in worker-brief-template.md" "$(leak_free "$REPO_REAL/docs/handover/worker-brief-template.md")" "yes"
@@ -1699,7 +1657,7 @@ awk -v workers_line="$fixture60_workers" -v marker="$marker60" '
 
 leg60="$root/tester/livestatesrc/DEMO-leg60-N9.md"
 printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' > "$leg60"
-printf '{"workers":[{"label":"N9","doc":"%s"}]}\n' "$leg60" > "${doc60A%.md}.fleet.json"
+printf '{"schema":1,"workers":[{"label":"N9","doc":"%s"}]}\n' "$leg60" > "${doc60A%.md}.fleet.json"
 leg60tok="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$leg60" 2>/dev/null)")"
 
 rc60=0
@@ -1744,7 +1702,7 @@ awk -v workers_line="$fixture60w" '
     skip { next }
     { print }
 ' "$doc60wA" > "$doc60wA.new" && mv "$doc60wA.new" "$doc60wA"
-printf '{"workers":[{"label":"N9","doc":"%s"}]}\n' "$leg60" > "${doc60wA%.md}.fleet.json"
+printf '{"schema":1,"workers":[{"label":"N9","doc":"%s"}]}\n' "$leg60" > "${doc60wA%.md}.fleet.json"
 rc60w=0
 chief next --bucket wlivedst --doc "$doc60wA" >/dev/null 2>&1 || rc60w=$?
 check "60w next succeeds against a doc with a workers: Live state line" "$rc60w" "0"
@@ -1771,7 +1729,7 @@ awk -v workers_line="$fixture60l" -v workers_line2="$fixture60l2" '
     skip { next }
     { print }
 ' "$doc60lA" > "$doc60lA.new" && mv "$doc60lA.new" "$doc60lA"
-printf '{"legs":[{"label":"N9","doc":"%s"}]}\n' "$leg60" > "${doc60lA%.md}.fleet.json"
+printf '{"schema":1,"legs":[{"label":"N9","doc":"%s"}]}\n' "$leg60" > "${doc60lA%.md}.fleet.json"
 rc60l=0
 chief next --bucket llivedst --doc "$doc60lA" >/dev/null 2>&1 || rc60l=$?
 check "60l next succeeds against a doc with a legs: Live state line" "$rc60l" "0"
@@ -1790,7 +1748,7 @@ token6w="$(token_of "$out6w")"
 handoff6wA="$root/tester/wnextrepo/DEMO-nextleg-${today}A-chief-HANDOFF.md"
 printf '%s\n' '# worker' '## Results' '- 10:00 READY 5 aaaa GREEN' '- 10:05 WRAPPED — done' > "$root/tester/wnextrepo/DEMO-1-N9-wrapped.md"
 printf '%s\n' '# worker' '## Results' '- 10:00 READY 77 bbbb GREEN' '- 10:05 WRAPPED — done' > "$root/tester/wnextrepo/DEMO-2-N8-closed.md"
-printf '{"workers":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/wnextrepo/DEMO-1-N9-wrapped.md" "$root/tester/wnextrepo/DEMO-2-N8-closed.md" > "$root/tester/wnextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
+printf '{"schema":1,"workers":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/wnextrepo/DEMO-1-N9-wrapped.md" "$root/tester/wnextrepo/DEMO-2-N8-closed.md" > "$root/tester/wnextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
 chief next --bucket wnextrepo >/dev/null
 check "60w handoff carries a WRAPPED worker with an open PR from a workers manifest" "$(grep -c '^- PR #5 (N9), orphan since .*DEMO-1-N9-wrapped.md' "$handoff6wA")" "1"
 check "60w handoff omits a WRAPPED worker whose PR is closed, from a workers manifest" "$(grep -c '^- PR #77' "$handoff6wA")" "0"
@@ -1879,6 +1837,19 @@ out61d="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USE
     CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm --model gpt-5.6-sol ) )"
 check "61 a non-Anthropic model never gets [1m]" \
     "$(printf '%s\n' "$out61d" | grep -cF -- '--model gpt-5.6-sol ')" "1"
+noroute61="$tmp/noroute61"; mkdir -p "$noroute61"
+printf '#!/usr/bin/env bash\ncase "$*" in *route.mjs*) exit 127 ;; esac\nexec %q "$@"\n' "$(command -v node)" > "$noroute61/node"; chmod +x "$noroute61/node"
+out61r="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO HIMMEL_ROUTE_LEDGER="$tmp/route-ledger-61.jsonl" \
+    PATH="$noroute61:$PATH" CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modelnoroute --dry-run --arm ) 2>&1; echo "rc=$?" )"
+check "61r the chief model comes from the router: with no route an unpinned chief is refused" \
+    "$(printf '%s\n' "$out61r" | grep -c '^rc=2$')" "1"
+check "61r the refusal names --model" "$(printf '%s\n' "$out61r" | grep -c 'pass --model')" "1"
+out61s="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO HIMMEL_ROUTE_LEDGER="$tmp/route-ledger-61.jsonl" \
+    PATH="$noroute61:$PATH" CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modelnoroutefable --dry-run --arm --model claude-fable-5-2 ) 2>&1; echo "rc=$?" )"
+check "61r a chief pinned to Fable launches without asking the router" \
+    "$(printf '%s\n' "$out61s" | grep -c '^rc=0$')" "1"
+check "61r and carries the pinned Fable" "$(printf '%s\n' "$out61s" | grep -cF -- '--model claude-fable-5-2')" "1"
+check "61r no ledger row is written by a chief launch" "$( [ -s "$tmp/route-ledger-61.jsonl" ] && echo written || echo none)" "none"
 
 # --- 61f: a Claude Code below the version floor refuses an
 # armed launch (rc=2, names the version and `claude update`); a dry run only
@@ -1980,7 +1951,6 @@ case "$row63a" in
 esac
 check "63a running the pasted line writes one chief row: context, source, autocompact, launched" "$r63a" "match"
 argv63a="$(cat "$tmp/claude-argv-63" 2>/dev/null || true)"
-contains() { case "$1" in *"$2"*) echo "ok - $3" ;; *) echo "FAIL - $3: [$1] lacks [$2]"; fails=$((fails+1)) ;; esac; }
 contains "$argv63a" "--autocompact auto -n $S63" "63a the row's autocompact is the value claude was launched with"
 contains "$argv63a" "row-existed" "63a the row was already there when claude started"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/rec63a/$S63.md" "$token63a" >/dev/null 2>&1
@@ -2039,6 +2009,8 @@ mkdir -p "$own65/scripts"
 cp -r "$REPO_REAL/scripts/lanes" "$own65/scripts/lanes"  # launch_cmd refusals propagate, so the fixture needs the profile resolver
 cp -r "$REPO_REAL/scripts/lib" "$own65/scripts/lib"
 cp -r "$REPO_REAL/scripts/handover" "$own65/scripts/handover"
+ln -s "$REPO_REAL/scripts/guardrails" "$own65/scripts/guardrails"
+ln -s "$REPO_REAL/scripts/hooks" "$own65/scripts/hooks"
 ln -s "$REPO_REAL/docs" "$own65/docs"
 ln -s "$REPO_REAL/marketplace" "$own65/marketplace"  # launch_cmd resolves the chief MCP allowlist from the marketplace manifests
 mkdir -p "$own65/state-fixture-65/ownslug"
@@ -2600,10 +2572,26 @@ check "77 no predecessor manifest: step 10 names the successor's own manifest pa
     "$(manifest_lines77 "$man77C" "$doc77C")" "1/1/2"
 printf '{"schema":1,"workers":["/x/worker.md"]}\n' > "$man77A"
 chief next --bucket fleet77dst --doc "$doc77A" >/dev/null 2>&1
-check "77 manifest is copied to the successor's stem" "$(cat "$man77B" 2>/dev/null)" '{"schema":1,"workers":["/x/worker.md"]}'
+check "77 manifest is copied to the successor's stem" "$(jq -c 'del(.carried_from, .carried_at)' "$man77B" 2>/dev/null)" '{"schema":1,"workers":["/x/worker.md"]}'
 check "77 the predecessor's manifest is left in place (copy, not rename)" "$([ -f "$man77A" ] && echo yes)" "yes"
 check "77 successor step 10 names the carried manifest path (arm command and Your manifest line)" "$(manifest_lines77 "$man77B" "$doc77B")" "1/1/2"
 check "77 no unrendered {{FLEET_MANIFEST}} left in the successor doc" "$(grep -Fc '{{FLEET_MANIFEST' "$doc77B" 2>/dev/null)" "0"
+w77="$tmp/w77"; mkdir -p "$w77"
+orig77="$w77/HIMMEL-10257-BL1a-owed-2026-11-23.md"; res77="${orig77%.md}-RESUME.md"
+own77="$w77/HIMMEL-10464-N5-own-2026-11-23.md"; ownres77="${own77%.md}-RESUME.md"
+printf '# RESUME brief\n' > "$res77"; printf '# brief\n\n## Results\n- 10:00 LIVE — started\n' > "$own77"
+touch -d '1 hour ago' "$res77" "$own77"  # gnu-ok: Linux-only kit
+printf '# brief\n\n## Results\n- 10:00 LIVE — started\n- 19:31 READY 5793 %s GREEN\n' "$(printf 'a%.0s' $(seq 40))" > "$orig77"
+printf '# RESUME brief\n\n## Results\n- 11:00 LIVE — resumed\n' > "$ownres77"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"HIMMEL-10257-BL1a-owed-2026-11-23-RESUME","lane":"native"},{"doc":"%s","label":"N5","lane":"native"}]}\n' "$res77" "$ownres77" > "$man77A"
+doc77D="$root/tester/fleet77dst3/DEMO-nextleg-${today}B-chief.md"
+tok77own="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$ownres77" 2>/dev/null)")"
+chief next --bucket fleet77dst3 --doc "$doc77A" >/dev/null 2>&1
+HANDOVER_DIR="$root" bash "$QL" release "$ownres77" "$tok77own" >/dev/null 2>&1
+check "77 (10901) a markerless RESUME row is carried naming the original doc the worker writes" \
+    "$(jq -r '.workers[0] | "\(.doc) \(.label) \(.lane)"' "${doc77D%.md}.fleet.json" 2>/dev/null)" "$orig77 HIMMEL-10257-BL1a-owed-2026-11-23 native"
+check "77 (10901) a RESUME row whose doc carries its own marker is carried unchanged" \
+    "$(jq -r '.workers[1].doc' "${doc77D%.md}.fleet.json" 2>/dev/null)" "$ownres77"
 HANDOVER_DIR="$root" bash "$QL" release "$doc77A" "$token77" >/dev/null 2>&1
 
 # --- 78: a name without the -chief suffix is refused, nothing armed
@@ -2618,1436 +2606,153 @@ rc78ok=0; out78ok="$(chief new --bucket nosuffix78 --name roadmap-chief 2>&1)" |
 check "78 new --name roadmap-chief is accepted" "$rc78ok" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/nosuffix78/DEMO-nextleg-${today}A-roadmap-chief.md" "$(token_of "$out78ok")" >/dev/null 2>&1
 
-# --- 79: the chief profile's himmel-bus opt-in registers the
-# armed chief (--predecessor on next), exports only HIMMEL_BUS_NAME plus the
-# bind flag, and drops a predecessor's own HIMMEL_BUS_*; opted-out registers
-# and exports nothing; a failed register warns and refuses to arm.
-bus79="$tmp/bus79"; mkdir -p "$bus79"
-cat > "$bus79/arm.sh" <<'STUB'
-#!/usr/bin/env bash
-[ "$1" = --role ] && shift 2
-printf 'bus_name=%s extra=%s bind=%s\n' "${HIMMEL_BUS_NAME:-<unset>}" "${HIMMEL_BUS_EXTRA:-<unset>}" "${HEADED_ARM_BUS:-<unset>}" >> "$5"
-printf 'override=%s\n' "${HIMMEL_LAUNCH_UNBOUND_OK:-<unset>}" >> "$5"
-STUB
-cat > "$bus79/bus" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$(dirname "$0")/calls"
-[ -n "${BUS79_HANG:-}" ] && exec sleep 120
-if [ -n "${BUS79_HELD:-}" ]; then
-  echo "name already registered: $2 (live holder pid 4242)" >&2
-  exit 1
-fi
-if [ -n "${BUS79_FAIL:-}" ] && { [ -z "${BUS79_FAIL_VERB:-}" ] || [ "$1" = "$BUS79_FAIL_VERB" ]; }; then
-  echo "stub bus: $1 refused" >&2
-  exit 1
-fi
-exit 0
-STUB
-for v79 in in out; do
-  if [ "$v79" = in ]; then n79='["qmd","himmel-bus"]'; else n79='["qmd"]'; fi
-  printf "console.log('%s');\n" "$n79" > "$bus79/profiles-$v79.mjs"
+fx120="$tmp/fx11658"; mkdir -p "$fx120"
+sid120="0a1b2c3d-4e5f-4a6b-8c7d-000000011658"
+FIXB="$REPO_REAL/scripts/handover/chief/fixtures/doc-budget/build-fixture.py"
+next120() {
+    # shellcheck disable=SC2016
+    env HIMMEL_TEST_FIXTURE=1 CHIEF_OPEN_NOTES="$fx120/open-notes.sh" CHIEF_MUST_RESUME_ROWS="$fx120/resume-rows.sh" NEXT_DISPATCH_MIRROR="$fx120/mirror" \
+        ORPHAN_PR_CHECK_PRS="$fx120/prs.json" ORPHAN_PR_CHECK_PRS_ALL="$fx120/prs.json" HANDOFF_FACTS_PRS="$fx120/facts-prs.sh" \
+        ACTION_ZERO_SCRIPT="$fx120/az-stub.sh" CLAUDE_CONFIG_DIR="$fx120/cfg" CLAUDE_CODE_SESSION_ID="$sid120" \
+        bash -c 'cd "$1" && HANDOVER_DIR="$2" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$3" bash "$4" next --bucket "$5" ${6:+--doc "$6"}' _ "$fixture_repo" "$root" "$tmp/work120" "$C" "$1" "${2:-}"
+}
+doc_outside() { LC_ALL=C awk '{ b = length($0) + 1; w += b } $0 == "## Current direction" { d = 1; db += b; next } d && /^## / { d = 0 } d { db += b } END { print w - db }' "$1"; }
+doc_whole() { wc -c "$1" | awk '{ print $1 }'; }
+section_of() { awk -v h="## $2" '$0 == h { f = 1; next } f && /^## / { exit } f' "$1"; }
+seg_of() { printf '%s\n' "$1" | sed -n 's/^queue: //p' | tr '|' '\n' | grep -F -- "$2" | head -n 1 | sed 's/^ *//; s/ *$//'; }
+
+out120="$(chief new --bucket b120)"
+docA120="$root/tester/b120/DEMO-nextleg-${today}A-chief.md"
+docB120="$root/tester/b120/DEMO-nextleg-${today}B-chief.md"
+docC120="$root/tester/b120/DEMO-nextleg-${today}C-chief.md"
+python3 -I "$FIXB" "$docA120" "$fx120" "$root" "$sid120"
+predq120="$(grep '^queue:' "$docA120")"
+rc120=0; next120 b120 >"$tmp/next120.out" 2>"$tmp/next120.err" || rc120=$?
+check "120 next on the 28 November shape writes the successor" "$rc120" "0"
+outside120="$(doc_outside "$docB120")"; whole120="$(doc_whole "$docB120")"
+echo "# 120 measure: predecessor=$(doc_whole "$docA120") successor=$whole120 outside-direction=$outside120"
+check "120 T1 the bytes outside ## Current direction are at most 26000" "$([ "$outside120" -le 26000 ] && echo yes)" "yes"
+check "120 T1 the block names the full ACTION ZERO output file beside the doc" "$(grep -cF "DEMO-nextleg-${today}B-chief.action-zero.txt" "$docB120")" "1"
+check "120 T1 the full output file holds the raw lock rows the doc leaves out" "$(grep -c '^slug=sl' "${docB120%.md}.action-zero.txt")" "26"
+check "120 T1 no raw lock or process row is in the doc" "$(grep -c -e '^slug=' -e '^[0-9]* claude N' "$docB120")" "0"
+
+check "120 T2 doc_budget_check is a function of chief.sh" "$(grep -c '^doc_budget_check() {' "$C")" "1"
+check "120 T2 26000 outside and 30720 whole pass" "$( eval "$(sed -n '/^doc_budget_check() {/,/^}/p' "$C")"; doc_budget_check 30720 26000 && echo pass || echo fail )" "pass"
+check "120 T2 26001 outside fails" "$( eval "$(sed -n '/^doc_budget_check() {/,/^}/p' "$C")"; doc_budget_check 30000 26001 && echo pass || echo fail )" "fail"
+check "120 T2 30721 whole fails" "$( eval "$(sed -n '/^doc_budget_check() {/,/^}/p' "$C")"; doc_budget_check 30721 20000 && echo pass || echo fail )" "fail"
+check "120 T2 CHIEF_DOC_OUTSIDE_BYTES moves the outside bound" "$( eval "$(sed -n '/^doc_budget_check() {/,/^}/p' "$C")"; CHIEF_DOC_OUTSIDE_BYTES=100 doc_budget_check 200 101 && echo pass || echo fail )" "fail"
+
+out120n="$(chief new --bucket b120n)"
+mkdir -p "$tmp/fresh-mirror120"; echo '{"lastSync":"x"}' > "$tmp/fresh-mirror120/.cursor.json"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/no-prs120.sh"
+rc120n=0; CHIEF_DOC_BUDGET_BYTES=1000 CHIEF_DOC_OUTSIDE_BYTES=1000 NEXT_DISPATCH_MIRROR="$tmp/fresh-mirror120" HANDOFF_FACTS_PRS="$tmp/no-prs120.sh" chief next --bucket b120n >/dev/null 2>"$tmp/t3.err" || rc120n=$?
+docN120="$root/tester/b120n/DEMO-nextleg-${today}B-chief.md"
+check "120 T3 over budget, next still exits 0 and writes the doc" "$rc120n:$([ -f "$docN120" ] && echo yes)" "0:yes"
+check "120 T3 the stderr line names both bounds and three parts" "$(grep -cE '^chief.sh: doc-over-budget [0-9]+/1000 outside-direction [0-9]+/1000: .+ [0-9]+, .+ [0-9]+, .+ [0-9]+$' "$tmp/t3.err")" "1"
+check "120 T3 with no other Must row the section is created, with the row" "$(section_of "$docN120" 'Must disposition' | grep -c '^- doc over budget: ')" "1"
+rep120="$(sed -n 's#^chief.sh: doc-over-budget \([0-9]*\)/1000 .*#\1#p' "$tmp/t3.err")"
+check "120 T3 the reported size is the doc's size after the row is inserted" "$rep120" "$(doc_whole "$docN120")"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/b120n/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out120n")" >/dev/null 2>&1
+
+hist120="$(find "$root/tester/b120/specs/decisions" -name 'chief-history-*.md' | head -n 1)"
+q120="$(grep '^queue:' "$docB120")"
+ovf120="$(chief overflow --doc "$docB120")"
+nshort="$(grep -c '^shortened: ' "$hist120")"; nmoved="$(grep -c '^moved: ' "$hist120")"
+check "120 T4 the line carries one overflow pointer with the counts the history file holds" "$(printf '%s' "$q120" | grep -c "chief.sh next queue overflow: older 0, shortened $nshort, moved $nmoved; list: chief.sh overflow --doc $docB120\$")" "1"
+check "120 T4 something was shortened and something moved" "$([ "$nshort" -gt 0 ] && [ "$nmoved" -gt 0 ] && echo yes)" "yes"
+check "120 T4 every shortened or moved segment is byte for byte in chief.sh overflow" \
+    "$(diff <(grep -E '^(shortened|moved): ' "$hist120" | sort -u) <(printf '%s\n' "$ovf120" | grep -E '^(shortened|moved): ' | sort -u) >/dev/null && echo same)" "same"
+for k120 in DEMO-7500 DEMO-7501 DEMO-7502 DEMO-7503; do
+    s120="$(seg_of "$predq120" "$k120")"
+    check "120 T4 the $k120 segment (owed, unbalanced or already short) is on the line unchanged" "$(printf '%s' "$q120" | grep -cF -- "$s120")" "1"
 done
-printf "process.exit(3);\n" > "$bus79/profiles-broken.mjs"
-chmod +x "$bus79/arm.sh" "$bus79/bus"
-run79() { # <variant> <cmd> <bucket> [extra env...]
-  local variant="$1" cmd="$2" bucket="$3"; shift 3
-  ( cd "$fixture_repo" && env HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-      HIMMEL_BUS_NAME=old-chief HIMMEL_BUS_EXTRA=1 "$@" \
-      CHIEF_BUS_CLI="$bus79/bus" CHIEF_BUS_PROFILES_MJS="$bus79/profiles-$variant.mjs" \
-      CHIEF_HEADED_ARM="$bus79/arm.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work79" \
-      bash "$C" "$cmd" --bucket "$bucket" --name bus79-chief --arm --deadline-min 0 ) 2>&1
+check "120 T4 the printed overflow names the older history file section" "$(printf '%s\n' "$ovf120" | grep -c '^## queue: segments shortened or moved by chief.sh next from ')" "1"
+rc120c=0; next120 b120 "$docB120" >"$tmp/next120c.out" 2>"$tmp/next120c.err" || rc120c=$?
+check "120 T4 a second next on the successor exits 0" "$rc120c" "0"
+qc120="$(grep '^queue:' "$docC120")"
+check "120 T4 the second successor has exactly one overflow pointer" "$(printf '%s' "$qc120" | grep -o 'chief.sh next queue overflow:' | wc -l | tr -d ' ')" "1"
+check "120 T4 the second next re-shortens nothing" "$(printf '%s' "$qc120" | grep -o 'shortened [0-9]*, moved [0-9]*')" "shortened $nshort, moved $nmoved"
+check "120 T4 a pointer written for another bucket is kept as earlier:" "$( eval "$(sed -n '/^capq_awk() {/,/^CAPQ_AWK_END$/p' "$C"; echo '}')"; printf '%s\n' 'a HELD x || chief.sh next queue overflow: older 0, shortened 2, moved 1; list: chief.sh overflow --doc /old/bucket/DOC.md' | QSEG=160 QOTH=400 QOLDER=0 QDOC=/new/bucket/DOC2.md QHIST=/dev/null QCNT=/dev/null awk -f <(capq_awk) | grep -o 'earlier: chief.sh overflow --doc [^ ;]*' )" "earlier: chief.sh overflow --doc /old/bucket/DOC.md"
+check "120 T4 a second move keeps both earlier buckets" "$( eval "$(sed -n '/^capq_awk() {/,/^CAPQ_AWK_END$/p' "$C"; echo '}')"; printf '%s\n' 'a HELD x || chief.sh next queue overflow: older 0, shortened 2, moved 1; list: chief.sh overflow --doc /b/DOC.md; earlier: chief.sh overflow --doc /a/DOC.md' | QSEG=160 QOTH=400 QOLDER=0 QDOC=/c/DOC2.md QHIST=/dev/null QCNT=/dev/null awk -f <(capq_awk) | grep -o 'earlier: chief.sh overflow --doc [^ ;]*' | tr '\n' ' ' )" "earlier: chief.sh overflow --doc /a/DOC.md earlier: chief.sh overflow --doc /b/DOC.md "
+check "120 T4 a pointer written for this bucket gets no earlier:" "$( eval "$(sed -n '/^capq_awk() {/,/^CAPQ_AWK_END$/p' "$C"; echo '}')"; printf '%s\n' 'a HELD x || chief.sh next queue overflow: older 0, shortened 2, moved 1; list: chief.sh overflow --doc /new/bucket/DOC.md' | QSEG=160 QOTH=400 QOLDER=0 QDOC=/new/bucket/DOC2.md QHIST=/dev/null QCNT=/dev/null awk -f <(capq_awk) | grep -c 'earlier:' )" "0"
+HANDOVER_DIR="$root" bash "$QL" release "$docA120" "$(token_of "$out120")" >/dev/null 2>&1
+
+held_cols() { bash "$fixture_repo/scripts/handover/chief-kit/orphan-pr-check.sh" --held --doc "$1" | awk -F'\t' '{ print $1 "\t" $2 "\t" $3 "\t" $4 }'; }
+check "120 T6 the held segments of the successor read the same subject, trigger, resume and names as the predecessor's" "$(diff <(held_cols "$docA120") <(held_cols "$docB120") >/dev/null && echo same)" "same"
+check "120 T6 the three PR-owning held segments are on the successor's head" "$(held_cols "$docB120" | grep -cE '^(#4101|FIX-4102|4103)	')" "3"
+
+check "120 T7a every never-capped Live-state field is byte for byte the predecessor's" "$(while IFS= read -r l; do grep -Fxq -- "$l" "$docB120" || echo "missing: $l"; done < "$fx120/expected-live.txt" | wc -l | tr -d ' ')" "0"
+mut120="$tmp/mut120.md"; grep -v '^epics:' "$docB120" > "$mut120"
+check "120 T7a control: a doc that lost epics: fails the same check" "$(while IFS= read -r l; do grep -Fxq -- "$l" "$mut120" || echo "missing: $l"; done < "$fx120/expected-live.txt" | wc -l | tr -d ' ')" "1"
+prio120="$(grep '^priority:' "$docB120")"
+check "120 T7b a key named only past the Must cap is not added to priority:" "$(printf '%s' "$prio120" | grep -cw 'DEMO-20300')" "0"
+check "120 T7b a key created after the predecessor's date is added" "$(printf '%s' "$prio120" | grep -cw 'DEMO-29999')" "1"
+check "120 T7b the keys of the operator-directed rows next prints are added" "$(printf '%s' "$prio120" | grep -cw 'DEMO-20000')" "1"
+check "120 T7c the closed-priority Must row reads 120/400" "$(section_of "$docB120" 'Must disposition' | grep -c '^- priority: 120/400 keys closed; prune with an operator OK: bash .*priority-prune.sh --doc "<this file>" --apply$')" "1"
+
+must120="${docB120%.md}.must.txt"
+cp "$must120" "$tmp/must120.first"; cp "$docB120" "$tmp/docB120.first"
+rm -f "$docB120" "${docB120%.md}".must.txt "${docB120%.md}".action-zero.txt "${docB120%.md}".fleet.json "$root/tester/b120/specs/decisions/"chief-history-*.md
+rc120s=0; CHIEF_MUST_CAP=100000 CHIEF_MUST_CUT=0 next120 b120 "$docA120" >/dev/null 2>"$tmp/next120s.err" || rc120s=$?
+check "120 T5 the second run with the cap and the cut off exits 0" "$rc120s" "0"
+trimblank() { awk 'NF { for (i = 0; i < n; i++) print ""; n = 0; print; started = 1; next } started { n++ }'; }
+check "120 T5 <stem>.must.txt is byte for byte the section of a run with the cap and the cut off" \
+    "$(diff <(section_of "$docB120" 'Must disposition' | grep -v -e '^- doc over budget: ' -e '^- priority: ' | trimblank) <(sed '1d' "$tmp/must120.first" | trimblank) >/dev/null && echo same || echo differs)" "same"
+check "120 T5 the second run wrote the same .must.txt" "$(cmp -s "$tmp/must120.first" "${docB120%.md}.must.txt" && echo same || echo differs)" "same"
+check "120 T5 the lead line says where every row is" "$(grep -c '^Rule on each row (relaunch, GO, park or close) before dispatching. Every row, uncut, beside this doc: DEMO-nextleg-.*-chief.must.txt$' "$tmp/must120.first")" "1"
+cut120=0; bad120=0
+while IFS= read -r l; do
+    case "$l" in *" …") cut120=$((cut120 + 1)); pre="${l% …}"; grep -qF -- "$pre" "$tmp/must120.first" || bad120=$((bad120 + 1)) ;; esac
+done < <(section_of "$tmp/docB120.first" 'Must disposition')
+check "120 T5 rows were cut, and each cut row's prefix starts a .must.txt row" "$([ "$cut120" -gt 0 ] && [ "$bad120" -eq 0 ] && echo yes)" "yes"
+check "120 T5 the unavailable row is never cut" "$(section_of "$tmp/docB120.first" 'Must disposition' | grep -c 'DEMO-9200 In Progress, no worker, unavailable: re-run: bash next-dispatchable.sh --resume-only check it: .*[a-z]$')" "1"
+check "120 T5 a row past the cap is one +n more line per kind" "$(section_of "$tmp/docB120.first" 'Must disposition' | grep -c '^- +[0-9]* more .* rows (.must.txt)$')" "3"
+
+cp "$tmp/docB120.first" "$docB120"; cp "$tmp/must120.first" "${docB120%.md}.must.txt"
+
+na_check() {
+    local doc="$1" repo="$2" line id rest kind val when
+    while IFS= read -r line; do
+        id="${line%% | *}"; rest="${line#* | }"; kind="${rest%% | *}"; val="${rest#* | }"; when=""
+        case "$val" in *" | when: "*) when="${val##* | when: }"; val="${val%% | when: *}" ;; esac
+        case "$when" in
+            moved) grep -q 'chief.sh overflow --doc ' "$doc" || continue ;;
+            over) grep -q '^- doc over budget: ' "$doc" || continue ;;
+            closed) grep -q '^- priority: ' "$doc" || continue ;;
+        esac
+        case "$kind" in
+            doc-fixed) grep -qF -- "$val" "$doc" || echo "$id" ;;
+            doc-pattern) grep -qE -- "$val" "$doc" || echo "$id" ;;
+            section) { [ -f "$repo/$val" ] && grep -qF -- "${val#docs/handover/}" "$doc"; } || echo "$id" ;;
+            doc-file) { [ -f "${doc%.md}$val" ] && grep -qF -- "$val" "$doc"; } || echo "$id" ;;
+        esac
+    done < <(sed -n '/^<!-- needed-to-act$/,/^-->$/p' "$REPO_REAL/docs/handover/chief-template.md" | sed '1d;$d')
 }
-out79a="$(run79 in new bus79in)"
-session79a="DEMO-nextleg-${today}A-bus79-chief"
-check "79 opted-in new: register --role console, no predecessor" "$(cat "$bus79/calls" 2>/dev/null)" "register $session79a --role console"
-check "79 opted-in new: armed env carries only the registered name + the bind flag" \
-    "$(cat "$tmp/work79"/*/launch-"$session79a".log 2>/dev/null | grep -c "^bus_name=$session79a extra=<unset> bind=1\$")" "1"
-check "79 opted-in new: the launch log records the registration" \
-    "$(cat "$tmp/work79"/*/launch-"$session79a".log 2>/dev/null | grep -c "bus: registered $session79a as chief\$")" "1"
-rm -f "$bus79/calls"
-out79b="$(run79 in next bus79in)"
-session79b="DEMO-nextleg-${today}B-bus79-chief"
-check "79 opted-in next: register carries --predecessor <outgoing session>" "$(cat "$bus79/calls" 2>/dev/null)" "register $session79b --role console --predecessor $session79a
-succeed $session79b"
-check "79 opted-in next: the launch log records the registration and the stamp" \
-    "$(cat "$tmp/work79"/*/launch-"$session79b".log 2>/dev/null | grep -c "bus: registered $session79b as chief, stamped successor of $session79a\$")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79in/$session79b.md" "$(token_of "$out79b")" >/dev/null 2>&1
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79in/$session79a.md" "$(token_of "$out79a")" >/dev/null 2>&1
-rm -f "$bus79/calls"
-out79c="$(run79 out new bus79out)"
-session79c="DEMO-nextleg-${today}A-bus79-chief"
-check "79 opted-out: bus never called" "$([ -e "$bus79/calls" ] && echo called || echo none)" "none"
-check "79 opted-out: armed env carries no HIMMEL_BUS_* and no bind flag" \
-    "$(cat "$tmp/work79"/*/launch-"$session79c".log 2>/dev/null | grep -c "^bus_name=<unset> extra=<unset> bind=<unset>\$")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79out/$session79c.md" "$(token_of "$out79c")" >/dev/null 2>&1
-rm -f "$bus79/calls"
-out79d="$(run79 in new bus79fail BUS79_FAIL=1)"
-check "79 failed register: the chief is not armed" "$(printf '%s\n' "$out79d" | grep -c '^armed: ')" "0"
-check "79 failed register: warned" "$(printf '%s\n' "$out79d" | grep -c 'WARN bus register failed')" "1"
-check "79 failed register: the refusal lands in the launch log" \
-    "$(cat "$tmp/work79"/*/launch-"DEMO-nextleg-${today}A-bus79-chief".log 2>/dev/null | grep -c 'WARN: bus register failed for .* refusing to launch')" "1"
-check "79 failed register: the refusal names the broken-bus override" \
-    "$(printf '%s\n' "$out79d" | grep -c 'set HIMMEL_LAUNCH_UNBOUND_OK=1 in the launching shell')" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79fail/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79d")" >/dev/null 2>&1
-# the operator override for a broken bus arms the chief unbound; a hung bus
-# is bounded and refused.
-unbound79() { cat "$tmp/work79"/*/launch-"DEMO-nextleg-${today}A-bus79-chief".log 2>/dev/null | grep -c '^bus_name=<unset> extra=<unset> bind=<unset>$'; }
-before79o="$(unbound79)"
-out79o="$(run79 in new bus79override BUS79_FAIL=1 HIMMEL_LAUNCH_UNBOUND_OK=1)"
-check "79 override: the chief arms" "$(printf '%s\n' "$out79o" | grep -c '^armed: ')" "1"
-check "79 override: armed unbound, with no bind flag" "$(( $(unbound79) - before79o ))" "1"
-check "79 override: the launch log says it launched unbound" \
-    "$(cat "$tmp/work79"/*/launch-"DEMO-nextleg-${today}A-bus79-chief".log 2>/dev/null | grep -c 'launching unbound (HIMMEL_LAUNCH_UNBOUND_OK=1)')" "1"
-check "79 override: the armed chief does not inherit the override" \
-    "$(cat "$tmp/work79"/*/launch-"DEMO-nextleg-${today}A-bus79-chief".log 2>/dev/null | grep -c '^override=1$')" "0"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79override/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79o")" >/dev/null 2>&1
-out79held="$(run79 in new bus79held BUS79_HELD=1 HIMMEL_LAUNCH_UNBOUND_OK=1)"
-check "79 override: a held name is never overridden, nothing armed" "$(printf '%s\n' "$out79held" | grep -c '^armed: ')" "0"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79held/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79held")" >/dev/null 2>&1
-mkdir -p "$bus79/nomktemp"
-# shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
-printf '#!/usr/bin/env bash\ncase "$*" in *chief-bus*) exit 1 ;; esac\nPATH="${PATH#*:}" exec mktemp "$@"\n' > "$bus79/nomktemp/mktemp"
-chmod +x "$bus79/nomktemp/mktemp"
-out79lost="$(run79 in new bus79lost BUS79_FAIL=1 HIMMEL_LAUNCH_UNBOUND_OK=1 PATH="$bus79/nomktemp:$PATH")"
-check "79 override: lost bus output is never overridden, nothing armed" "$(printf '%s\n' "$out79lost" | grep -c '^armed: ')" "0"
-check "79 lost bus output: the refusal says so" "$(printf '%s\n' "$out79lost" | grep -c 'output lost (mktemp failed)')" "1"
-check "79 lost bus output: the refusal does not advise the override" "$(printf '%s\n' "$out79lost" | grep -c 'set HIMMEL_LAUNCH_UNBOUND_OK=1')" "0"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79lost/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79lost")" >/dev/null 2>&1
-t79=$SECONDS
-out79h="$(run79 in new bus79hang BUS79_HANG=1 BUS_EXEC_SECS=08)"
-# the stub sleeps 120s and the bus times out after 8s; a macOS runner adds far more overhead than Linux does, so the bound sits
-# well under the stub's sleep (an unbounded wait would take all 120s) rather than just above the 8s timeout
-t79_secs=$((SECONDS - t79))
-check "79 hung bus: refused within the bound" \
-    "$(printf '%s\n' "$out79h" | grep -c '^armed: '):$([ "$t79_secs" -lt 60 ] && echo bounded || echo "slow:${t79_secs}s")" "0:bounded"
-check "79 hung bus: the refusal says it timed out" "$(printf '%s\n' "$out79h" | grep -c 'timed out after 8s')" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79hang/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79h")" >/dev/null 2>&1
-# Chief-path twin, on the REAL bus CLI: a chief name already bound
-# refuses the launch whether its holder is dead (a chief name is never re-bound)
-# or live, exits non-zero, launches nothing and names the holder pid.
-if [ -r /proc/self/stat ]; then
-  bus9071="$tmp/bus9071"; mkdir -p "$bus9071/state" && chmod 700 "$bus9071/state"
-  bus9071_cli="$HERE/../../../marketplace/plugins/himmel-bus/bin/bus"
-  session9071="DEMO-nextleg-${today}A-bus79-chief"
-  for case9071 in dead live; do
-    XDG_STATE_HOME="$bus9071/state" "$bus9071_cli" register "$session9071" --role chief >/dev/null 2>&1
-    sleep 30 & pid9071=$!
-    XDG_STATE_HOME="$bus9071/state" "$bus9071_cli" bind "$session9071" "$pid9071" >/dev/null 2>&1
-    if [ "$case9071" = dead ]; then kill "$pid9071" 2>/dev/null; wait "$pid9071" 2>/dev/null || true; fi
-    rc9071=0
-    out9071="$( ( cd "$fixture_repo" && env HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-        XDG_STATE_HOME="$bus9071/state" CHIEF_BUS_CLI="$bus9071_cli" CHIEF_BUS_PROFILES_MJS="$bus79/profiles-in.mjs" \
-        CHIEF_HEADED_ARM="$bus79/arm.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work9071-$case9071" \
-        bash "$C" new --bucket "bus9071$case9071" --name bus79-chief --arm --deadline-min 0 ) 2>&1)" || rc9071=$?
-    check "9071 chief path, $case9071 holder: launch refused (non-zero)" "$([ "$rc9071" -ne 0 ] && echo refused || echo "rc=$rc9071")" "refused"
-    check "9071 chief path, $case9071 holder: nothing armed" \
-        "$(cat "$tmp/work9071-$case9071"/*/launch-"$session9071".log 2>/dev/null | grep -c '^bus_name=')" "0"
-    contains "$out9071" "$session9071" "9071 chief path, $case9071 holder: refusal names the chief"
-    contains "$out9071" "pid $pid9071" "9071 chief path, $case9071 holder: refusal names the holder pid"
-    HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus9071$case9071/$session9071.md" "$(token_of "$out9071")" >/dev/null 2>&1
-    kill "$pid9071" 2>/dev/null; wait "$pid9071" 2>/dev/null || true
-    rm -rf "$bus9071/state/himmel"
-  done
-fi
-# a successor whose register works but whose stamp fails still arms, bound, and says so in the launch log
-rm -f "$bus79/calls"
-out79e="$(run79 in new bus79stamp)"
-out79f="$(run79 in next bus79stamp BUS79_FAIL=1 BUS79_FAIL_VERB=succeed)"
-session79f="DEMO-nextleg-${today}B-bus79-chief"
-check "79 failed succeed: chief still arms" "$(printf '%s\n' "$out79f" | grep -c '^armed: ')" "1"
-check "79 failed succeed: warned on stderr" "$(printf '%s\n' "$out79f" | grep -c 'WARN bus succeed failed')" "1"
-check "79 failed succeed: the warning lands in the launch log" \
-    "$(cat "$tmp/work79"/*/launch-"$session79f".log 2>/dev/null | grep -c 'WARN: bus succeed failed for .* workers adopt only once')" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79stamp/$session79f.md" "$(token_of "$out79f")" >/dev/null 2>&1
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79stamp/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79e")" >/dev/null 2>&1
-# a profile probe that errors is not "opted out": the chief arms unbound and the launch log says why
-rm -f "$bus79/calls"
-out79g="$(run79 broken new bus79probe)"
-check "79 broken profile probe: chief still arms" "$(printf '%s\n' "$out79g" | grep -c '^armed: ')" "1"
-check "79 broken profile probe: bus never called" "$([ -e "$bus79/calls" ] && echo called || echo none)" "none"
-check "79 broken profile probe: warned on stderr" "$(printf '%s\n' "$out79g" | grep -c 'WARN bus profile probe failed')" "1"
-check "79 broken profile probe: the warning lands in the launch log" \
-    "$(cat "$tmp/work79"/*/launch-"DEMO-nextleg-${today}A-bus79-chief".log 2>/dev/null | grep -c 'WARN: bus profile probe failed')" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79probe/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79g")" >/dev/null 2>&1
+na_ids="$(sed -n '/^<!-- needed-to-act$/,/^-->$/p' "$REPO_REAL/docs/handover/chief-template.md" | sed '1d;$d' | sed 's/ |.*//' | tr '\n' ' ')"
+check "120 T9 the list has exactly the 32 act ids, 1 to 11 and 13 to 33" "$na_ids" "$(seq 1 33 | grep -vx 12 | tr '\n' ' ')"
+check "120 T9 every row holds on the successor doc" "$(na_check "$docB120" "$REPO_REAL" | tr '\n' ' ')" ""
+check "120 T9 the block itself is not in the doc" "$(grep -c 'needed-to-act' "$docB120")" "0"
+cp "$docB120" "$tmp/mut-fixed.md"; cp "${docB120%.md}.must.txt" "${tmp}/mut-fixed.must.txt"; cp "${docB120%.md}.action-zero.txt" "${tmp}/mut-fixed.action-zero.txt"
+grep -vF '**No board step.**' "$docB120" > "$tmp/mut-fixed.md"
+check "120 T9 a doc without one doc-fixed string fails its row" "$(na_check "$tmp/mut-fixed.md" "$REPO_REAL")" "19"
+mkdir -p "$tmp/mut-repo/docs/handover/chief-sections"; cp "$REPO_REAL"/docs/handover/chief-sections/*.md "$tmp/mut-repo/docs/handover/chief-sections/"; rm "$tmp/mut-repo/docs/handover/chief-sections/dispatch.md"
+check "120 T9 a missing section file fails its row" "$(na_check "$docB120" "$tmp/mut-repo")" "29"
+mv "${docB120%.md}.must.txt" "${docB120%.md}.must.txt.gone"
+check "120 T9 a missing .must.txt fails its row" "$(na_check "$docB120" "$REPO_REAL")" "23"
+mv "${docB120%.md}.must.txt.gone" "${docB120%.md}.must.txt"
 
-# --- 80. wrap refuses while a non-harness process is alive -------------------
-# wrap-subtree-check.sh and live-subagents.sh are stubbed through their seams;
-# the stub subtree check reports WITHHELD rows from $w80/rows until the file is
-# emptied, and the chief-wait waiter case uses a REAL process so the TERM is
-# observed, not logged.
-w80="$tmp/wrap80"; mkdir -p "$w80"
-printf '#!/usr/bin/env bash\necho live-subagents=0\n' > "$w80/lsa.sh"
-cat > "$w80/subtree.sh" <<'STUB'
-#!/usr/bin/env bash
-rows="$W80/rows"
-if [ -n "${W80_RC2:-}" ]; then echo "WITHHELD: cannot read the process table"; exit 2; fi
-n=0; out=""
-while read -r l; do
-    [ -n "$l" ] || continue
-    pid="${l#pid=}"; pid="${pid%% *}"
-    kill -0 "$pid" 2>/dev/null || continue
-    # an orphan reparented to init is no longer under the session
-    pp="${l#*ppid=}"; pp="${pp%% *}"
-    [ "$pp" = 1 ] || kill -0 "$pp" 2>/dev/null || continue
-    n=$((n+1)); out="$out  $l
-"
-done < "$rows" 2>/dev/null
-if [ "$n" -eq 0 ]; then echo "CLOSABLE: no non-harness process under claude pid 1"; exit 0; fi
-printf 'WITHHELD: %s process(es) still alive under claude pid 1\n%s' "$n" "$out"
-exit 1
-STUB
-chmod +x "$w80/lsa.sh" "$w80/subtree.sh"
-wrap80() { # wrap80 <doc> <token>
-    ( cd "$fixture_repo" && W80="$w80" HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-        CHIEF_WORK_DIR="$tmp/defaultwork" LIVE_SUBAGENTS_BIN="$w80/lsa.sh" WRAP_SUBTREE_CHECK_BIN="$w80/subtree.sh" \
-        W80_RC2="${W80_RC2:-}" bash "$C" wrap "$1" "$2" ) 2>&1
-}
-mk80() { # mk80 <name> -> sets doc80 and tok80 (a live chief doc with the lock held)
-    doc80="$w80/$1.md"
-    printf '%s\n' '# chief' '## Results' '- 10:00 LIVE — up' > "$doc80"
-    tok80="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$doc80" 2>&1)")"
-}
-lock80() { HANDOVER_DIR="$root" bash "$QL" status "$doc80" >/dev/null 2>&1 && echo free || echo held; }
-
-mk80 sleeper
-sleep 300 & sleeper80=$!
-printf 'pid=%s ppid=1 etime=00:05 cmd=sleep 300\n' "$sleeper80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 live sleep child: wrap refused (rc 5)" "$rc" "5"
-check "80 live sleep child: refusal names the process" "$(printf '%s\n' "$out" | grep -c "pid=$sleeper80 .*cmd=sleep 300")" "1"
-check "80 live sleep child: names the reason" "$(printf '%s\n' "$out" | grep -c 'wrap refused: .*non-harness process')" "1"
-check "80 live sleep child: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-check "80 live sleep child: lock still held" "$(lock80)" "held"
-check "80 live sleep child: the process is untouched" "$(kill -0 "$sleeper80" 2>/dev/null && echo alive || echo dead)" "alive"
-kill "$sleeper80" 2>/dev/null; wait "$sleeper80" 2>/dev/null
-
-rc=0; out="$(W80_RC2=1 wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 unprovable subtree: wrap refused (rc 5)" "$rc" "5"
-check "80 unprovable subtree: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-
-: > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 idle session: wrap succeeds" "$rc" "0"
-check "80 idle session: WRAPPED written" "$(grep -c '^- .*WRAPPED' "$doc80")" "1"
-check "80 idle session: lock released" "$(lock80)" "free"
-
-# the chief's own waiter (a real chief-wait.sh process and its sleep child) is
-# exempt, and the wrap stops it
-mk80 waiter
-printf '#!/usr/bin/env bash\nsleep 300\n' > "$w80/chief-wait.sh"
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 0.3
-child80="$(pgrep -P "$waiter80" | head -n 1)"
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=%s etime=00:05 cmd=sleep 300\n' "$waiter80" "$w80" "$child80" "$waiter80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 chief-wait waiter: wrap succeeds" "$rc" "0"
-check "80 chief-wait waiter: WRAPPED written" "$(grep -c '^- .*WRAPPED' "$doc80")" "1"
-check "80 chief-wait waiter: stopped by the wrap" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "dead"
-check "80 chief-wait waiter: its child is stopped too" "$(kill -0 "$child80" 2>/dev/null && echo alive || echo dead)" "dead"
-kill "$waiter80" "$child80" 2>/dev/null; wait "$waiter80" 2>/dev/null
-
-# a grandchild of the waiter (waiter -> bash child -> sleep) dies too, not only the direct child
-mk80 grandchild
-# shellcheck disable=SC2016  # the fixture script body must keep $0 literal
-printf '#!/usr/bin/env bash\nbash "$(dirname "$0")/mid.sh" &\nwait\n' > "$w80/chief-wait.sh"
-printf '#!/usr/bin/env bash\nsleep 300\ntrue\n' > "$w80/mid.sh"
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 0.5
-mid80="$(pgrep -P "$waiter80" | head -n 1)"
-grand80="$(pgrep -P "$mid80" | head -n 1)"
-check "80 waiter grandchild: fixture pids found" "$([ -n "$mid80" ] && [ -n "$grand80" ] && echo yes || echo no)" "yes"
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=%s etime=00:05 cmd=bash %s/mid.sh\npid=%s ppid=%s etime=00:05 cmd=sleep 300\n' "$waiter80" "$w80" "$mid80" "$waiter80" "$w80" "$grand80" "$mid80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 waiter grandchild: wrap succeeds" "$rc" "0"
-check "80 waiter grandchild: waiter stopped" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "dead"
-check "80 waiter grandchild: direct child stopped" "$(kill -0 "$mid80" 2>/dev/null && echo alive || echo dead)" "dead"
-check "80 waiter grandchild: grandchild stopped" "$(kill -0 "$grand80" 2>/dev/null && echo alive || echo dead)" "dead"
-kill "$waiter80" "$mid80" "$grand80" 2>/dev/null; wait "$waiter80" 2>/dev/null
-
-# a descendant that ignores TERM is KILLed, so it never outlives the waiter
-mk80 stubborn
-printf '#!/usr/bin/env bash\ntrap "" TERM\nsleep 300\ntrue\n' > "$w80/mid.sh"
-# shellcheck disable=SC2016  # the fixture script body must keep $0 literal
-printf '#!/usr/bin/env bash\nbash "$(dirname "$0")/mid.sh" &\nwait\n' > "$w80/chief-wait.sh"
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 0.5
-mid80="$(pgrep -P "$waiter80" | head -n 1)"
-grand80="$(pgrep -P "$mid80" | head -n 1)"
-check "80 TERM-ignoring descendant: fixture pids found" "$([ -n "$mid80" ] && [ -n "$grand80" ] && echo yes || echo no)" "yes"
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=%s etime=00:05 cmd=bash %s/mid.sh\npid=%s ppid=%s etime=00:05 cmd=sleep 300\n' "$waiter80" "$w80" "$mid80" "$waiter80" "$w80" "$grand80" "$mid80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 TERM-ignoring descendant: wrap succeeds" "$rc" "0"
-check "80 TERM-ignoring descendant: stopped" "$(kill -0 "$mid80" 2>/dev/null && echo alive || echo dead)" "dead"
-kill -KILL "$waiter80" "$mid80" "$grand80" 2>/dev/null; wait "$waiter80" 2>/dev/null
-
-# a descendant whose live argv no longer matches its snapshot row (a reused or exec'd pid)
-# is never signalled: the wrap is refused and the waiter is left running
-mk80 argvchanged
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 300 & foreign80=$!
-sleep 0.3
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=%s etime=00:05 cmd=bash %s/other.sh\n' "$waiter80" "$w80" "$foreign80" "$waiter80" "$w80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 changed descendant argv: wrap refused (rc 5)" "$rc" "5"
-check "80 changed descendant argv: names the reason" "$(printf '%s\n' "$out" | grep -c 'descendant .* changed since the check')" "1"
-check "80 changed descendant argv: descendant left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 changed descendant argv: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 changed descendant argv: lock still held" "$(lock80)" "held"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
-
-# an empty snapshot cmd would match any live process at that pid: refused the same way
-mk80 emptycmd
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 300 & foreign80=$!
-sleep 0.3
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=%s etime=00:05 cmd=\n' "$waiter80" "$w80" "$foreign80" "$waiter80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 empty descendant cmd: wrap refused (rc 5)" "$rc" "5"
-check "80 empty descendant cmd: descendant left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 empty descendant cmd: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 empty descendant cmd: lock still held" "$(lock80)" "held"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
-
-# the waiter does NOT hide a second, foreign process, and is left running on a refusal
-mk80 mixed
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 300 & foreign80=$!
-sleep 0.3
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=1 etime=00:05 cmd=sleep 300\n' "$waiter80" "$w80" "$foreign80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 waiter plus foreign process: wrap refused (rc 5)" "$rc" "5"
-check "80 waiter plus foreign process: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 waiter plus foreign process: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
-
-# a wrong token changes nothing: the waiter is not stopped for a wrap that is refused
-mk80 badtoken
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 0.3
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\n' "$waiter80" "$w80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "wrong-token")" || rc=$?
-check "80 wrong token: wrap refused" "$([ "$rc" -ne 0 ] && echo refused || echo ran)" "refused"
-check "80 wrong token: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 wrong token: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-kill "$waiter80" 2>/dev/null; wait "$waiter80" 2>/dev/null
-
-# a foreign process that merely names chief-wait.sh is not the waiter: refused, never TERMed
-mk80 lookalike
-sleep 300 & foreign80=$!
-sleep 0.3
-printf 'pid=%s ppid=1 etime=00:05 cmd=tail -f %s/chief-wait.sh.log\n' "$foreign80" "$w80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 lookalike argv: wrap refused (rc 5)" "$rc" "5"
-check "80 lookalike argv: process left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
-kill "$foreign80" 2>/dev/null; wait "$foreign80" 2>/dev/null
-HANDOVER_DIR="$root" bash "$QL" release "$doc80" "$tok80" >/dev/null 2>&1
-
-# --- 81. next refuses a HANDOFF that drops the predecessor's decisions line --
-# The outgoing chief (letter B) succeeded A. `next` compares B's `decisions:`
-# Live-state line with A's and refuses a missing, placeholder or shorter one
-# unless B's Results carry a `DECISIONS-DROP: <reason>` bullet.
-# mk81 <bucket> <pred-decisions|-> <out-decisions|-> [extra-bullet]; "-" = no line.
-mk81() {
-    local d="$root/tester/$1" pd="$2" od="$3" extra="${4:-}"
-    mkdir -p "$d"
-    {
-        printf '# A — CHIEF — successor to none (fill signal 70 %%)\n\n## Live state\n'
-        [ "$pd" = "-" ] || printf 'decisions: %s\n' "$pd"
-    } > "$d/DEMO-nextleg-${today}A-chief.md"
-    {
-        printf '# B — CHIEF — successor to DEMO-nextleg-%sA-chief.md (fill signal 70 %%)\n\n## Live state\n' "$today"
-        [ "$od" = "-" ] || printf 'decisions: %s\n' "$od"
-        printf '\n## Current direction\n\nIn work: the fixture.\n\n## Results\n'
-        [ -z "$extra" ] || printf '%s\n' "$extra"
-    } > "$d/DEMO-nextleg-${today}B-chief.md"
-}
-run81() { rc81=0; out81="$(chief next --bucket "$1" --doc "$root/tester/$1/DEMO-nextleg-${today}B-chief.md" 2>&1)" || rc81=$?; }
-mk81 dec81a "rename ruling 00:05; keep N2" "rename ruling 00:05; keep N2"; run81 dec81a
-check "81 equal decisions line passes" "$rc81" "0"
-mk81 dec81b "rename ruling 00:05" "rename ruling 00:05; keep N2"; run81 dec81b
-check "81 longer decisions line passes" "$rc81" "0"
-mk81 dec81c "rename ruling 00:05; keep N2" "keep N2"; run81 dec81c
-check "81 shorter decisions line refuses" "$rc81" "1"
-check "81 refusal quotes the predecessor's line" "$(printf '%s\n' "$out81" | grep -cF 'rename ruling 00:05; keep N2')" "1"
-check "81 refusal writes no HANDOFF" "$([ -f "$root/tester/dec81c/DEMO-nextleg-${today}B-chief-HANDOFF.md" ] && echo yes || echo no)" "no"
-mk81 dec81d "rename ruling 00:05; keep N2" "keep N2" "- 10:00 FINDING — DECISIONS-DROP: rename ruling superseded by the 10:00 ruling"; run81 dec81d
-check "81 shorter line plus DECISIONS-DROP bullet passes" "$rc81" "0"
-mk81 dec81d2 "rename ruling 00:05; keep N2" "keep N2"; printf -- '- DECISIONS-DROP: not in Results\n' >> "$root/tester/dec81d2/DEMO-nextleg-${today}B-chief.md"
-sed 's/^## Results$/## Other/' "$root/tester/dec81d2/DEMO-nextleg-${today}B-chief.md" > "$root/tester/dec81d2.n" && mv "$root/tester/dec81d2.n" "$root/tester/dec81d2/DEMO-nextleg-${today}B-chief.md" || { echo "FAIL: 81 fixture rewrite dec81d2"; exit 1; }; run81 dec81d2
-check "81 DECISIONS-DROP bullet outside Results does not exempt" "$rc81" "1"
-mk81 dec81d3 "rename ruling 00:05; keep N2" "keep N2" "- 10:00 FINDING — DECISIONS-DROP: <reason>"; run81 dec81d3
-check "81 DECISIONS-DROP with a placeholder reason does not exempt" "$rc81" "1"
-mk81 dec81e "rename ruling 00:05" "-"; run81 dec81e
-check "81 missing line when predecessor had one refuses" "$rc81" "1"
-mk81 dec81f "rename ruling 00:05" "none"; run81 dec81f
-check "81 placeholder none refuses" "$rc81" "1"
-mk81 dec81g "rename ruling 00:05" "<fill in>"; run81 dec81g
-check "81 angle-bracket placeholder refuses" "$rc81" "1"
-mk81 dec81h "none" "-"; run81 dec81h
-check "81 predecessor with placeholder decisions passes" "$rc81" "0"
-mk81 dec81i "-" "-"; run81 dec81i
-check "81 predecessor without a decisions line passes" "$rc81" "0"
-mk81 dec81j "rename ruling 00:05" "-"; sed '1s/successor to .*/successor to none (fill signal 70 %)/' "$root/tester/dec81j/DEMO-nextleg-${today}B-chief.md" > "$root/tester/dec81j.n" && mv "$root/tester/dec81j.n" "$root/tester/dec81j/DEMO-nextleg-${today}B-chief.md" || { echo "FAIL: 81 fixture rewrite dec81j"; exit 1; }; run81 dec81j
-check "81 doc with no predecessor passes" "$rc81" "0"
-mk81 dec81k "rename ruling 00:05" "-"; rm "$root/tester/dec81k/DEMO-nextleg-${today}A-chief.md"; run81 dec81k
-check "81 predecessor doc absent passes" "$rc81" "0"
-
-# --- 82: the rendered HANDOFF stays under the ~1.5k-token budget:
-# a large open-PR set, many workers and a full Results tail become pointers; the
-# Live state (rulings, tokens) is seeded into the successor doc whole.
-out82="$(chief new --bucket cap82)"
-token82="$(token_of "$out82")"
-doc82A="$root/tester/cap82/DEMO-nextleg-${today}A-chief.md"
-handoff82A="$root/tester/cap82/DEMO-nextleg-${today}A-chief-HANDOFF.md"
-# shellcheck disable=SC2016  # the loop is expanded by the generated stub
-printf '#!/usr/bin/env bash\nfor i in $(seq 1 300); do echo "#$i [DEMO-$i] a fixture pull request title long enough to bulk (feat/branch-$i)"; done\n' > "$tmp/facts-prs82.sh"
-legs82=""
-for i in $(seq 1 30); do
-    printf '%s\n' '# worker' '## Results' "- 10:00 LIVE — $(printf 'x%.0s' $(seq 1 180))" > "$root/tester/cap82/DEMO-leg82-N$i.md"
-    legs82="$legs82${legs82:+,}{\"label\":\"N$i\",\"doc\":\"$root/tester/cap82/DEMO-leg82-N$i.md\"}"
-done
-printf '{"legs":[%s]}\n' "$legs82" > "$root/tester/cap82/DEMO-nextleg-${today}A-chief.fleet.json"
-for i in $(seq 1 20); do printf '%s\n' "- 11:$i LIVE — $(printf 'y%.0s' $(seq 1 200))" >> "$doc82A"; done
-go82="last GO: \`82:abc\` KEEP-82-GO$(printf ', prior 8:abcdef12%.0s' $(seq 1 150))"
-awk -v go="$go82" '/^last GO:/ { print go; next } /^queue:/ { print "queue: KEEP-82-MARKER"; next } /^decisions:/ { print "decisions: KEEP-82-DEC"; print "priority: KEEP-82-PRI"; next } { print }' "$doc82A" > "$doc82A.new" && mv "$doc82A.new" "$doc82A"
-HANDOFF_FACTS_PRS="$tmp/facts-prs82.sh" chief next --bucket cap82dst --doc "$doc82A" >/dev/null 2>&1
-doc82B="$root/tester/cap82dst/DEMO-nextleg-${today}B-chief.md"
-check "82 HANDOFF is at most 6000 bytes" "$([ "$(wc -c < "$handoff82A")" -le 6000 ] && echo yes || echo no)" "yes"
-check "82 over budget: open PRs become a pointer" "$(grep -c 'over the HANDOFF size budget — run: gh pr list' "$handoff82A")" "1"
-check "82 the Live state content survives the fallback" "$(grep -c "^queue: KEEP-82-MARKER" "$doc82B")" "1"
-check "82 the decisions line survives the fallback" "$(grep -c '^decisions: KEEP-82-DEC' "$doc82B")" "1"
-check "82 the priority line survives the fallback" "$(grep -c '^priority: KEEP-82-PRI' "$doc82B")" "1"
-check "82 over budget: last GO becomes a pointer to the successor's Live state" "$(grep -c "^\*\*Last GO:\*\* over the HANDOFF size budget — read \`last GO:\` in the Live state of \`[^\`]*DEMO-nextleg-${today}B-chief.md\`$" "$handoff82A")" "1"
-# shellcheck disable=SC2016  # literal fixture text
-check "82 the last GO survives the fallback, without the prior-GO chain" "$(grep -c '^last GO: `82:abc` KEEP-82-GO$' "$doc82B")" "1"
-check "82 the prior-GO chain is kept verbatim in the history file" "$(grep -cF "$go82" "$root/tester/cap82dst/specs/history/chief-live-state-DEMO-nextleg-${today}A-chief.md")" "1"
-check "82 the rulings section stays" "$(grep -c '^## Rulings and judgement notes' "$handoff82A")" "1"
-check "82 the open-PR pointer names the repo" "$(grep -c 'gh pr list -R example/himmel --state open' "$handoff82A")" "1"
-check "82 under budget: no over-budget note" "$(grep -c '^> HANDOFF over budget' "$handoff82A")" "0"
-HANDOVER_DIR="$root" bash "$QL" release "$doc82A" "$token82" >/dev/null 2>&1
-
-# --- 83: still over budget after the pointer pass: a stderr warning with the
-# byte count and a one-line note in the HANDOFF; the rulings are not trimmed.
-out83="$(chief new --bucket cap83)"
-token83="$(token_of "$out83")"
-doc83A="$root/tester/cap83/DEMO-nextleg-${today}A-chief.md"
-handoff83A="$root/tester/cap83/DEMO-nextleg-${today}A-chief-HANDOFF.md"
-HANDOFF_BUDGET_BYTES=1000 chief next --bucket cap83dst --doc "$doc83A" >/dev/null 2>"$tmp/err83"
-check "83 stderr warns with the byte count" "$(grep -cE 'warning: HANDOFF over budget: [0-9]+ bytes \(limit 1000\)' "$tmp/err83")" "1"
-check "83 the HANDOFF carries the over-budget note" "$(grep -cE '^> HANDOFF over budget: [0-9]+ bytes \(limit 1000\); wrapped-PR list [0-9]+ bytes' "$handoff83A")" "1"
-check "83 the rulings section stays" "$(grep -c '^## Rulings and judgement notes' "$handoff83A")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$doc83A" "$token83" >/dev/null 2>&1
-
-# --- orph8501: `next` refuses (exit 8, naming the PR, no HANDOFF) while an open PR maps to
-# no live worker record and no queue: hold; naming the PR on the queue: line lets it through.
-outo="$(chief new --bucket orph8501)"
-tokeno="$(token_of "$outo")"
-doco="$root/tester/orph8501/DEMO-nextleg-${today}A-chief.md"
-printf '[{"number":4325,"headRefName":"fix/demo-88-orphan"}]\n' > "$tmp/orphan-prs-one.json"
-rco=0
-ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-one.json" chief next --bucket orph8501dst --doc "$doco" >"$tmp/outo" 2>&1 || rco=$?
-check "orph8501 an unmapped open PR refuses next (exit 8)" "8" "$rco"
-check "orph8501 the refusal names the PR" "1" "$(grep -cF 'UNMAPPED 4325 fix/demo-88-orphan' "$tmp/outo")"
-check "orph8501 the refusal writes no HANDOFF" "no" "$([ -f "$root/tester/orph8501/DEMO-nextleg-${today}A-chief-HANDOFF.md" ] && echo yes || echo no)"
-sed 's/^queue:.*/queue: 4325 88 relaunch after 4951 merges | 4660 HELD until 9032/' "$doco" > "$doco.new" && mv "$doco.new" "$doco" || { echo "FAIL: 9599 fixture rewrite"; exit 1; }
-rco=0
-ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-one.json" chief next --bucket orph8501dst --doc "$doco" >"$tmp/outo9599" 2>&1 || rco=$?
-check "9599 a PR named in a queue: segment with no hold refuses next (exit 8)" "8" "$rco"
-check "9599 the narrative refusal names the PR" "1" "$(grep -cF 'UNMAPPED 4325 fix/demo-88-orphan' "$tmp/outo9599")"
-sed 's/^queue:.*/queue: #4325 (held for the adapter merge)/' "$doco" > "$doco.new" && mv "$doco.new" "$doco" || { echo "FAIL: orph8501 fixture rewrite"; exit 1; }
-rco=0
-ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-one.json" chief next --bucket orph8501dst --doc "$doco" >"$tmp/outo10716" 2>&1 || rco=$?
-check "10716 a HELD entry with no trigger refuses next (exit 8)" "8" "$rco"
-sed 's|^queue:.*|queue: #4325 HELD for the adapter merge wake=pr:4951 resume=/h/r.md \| #4400 HELD wake=pr:4951 resume=/h/s.md \| 4951 merging|' "$doco" > "$doco.new" && mv "$doco.new" "$doco" || { echo "FAIL: orph8501 fixture rewrite"; exit 1; }
-rco=0
-ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-one.json" chief next --bucket orph8501dst --doc "$doco" >/dev/null 2>&1 || rco=$?
-check "orph8501 a PR held on the queue: line passes" "0" "$rco"
-check "10716 next drops the HELD entry of a merged or closed PR and keeps the open one's" \
-    "#4325 HELD for the adapter merge wake=pr:4951 resume=/h/r.md | 4951 merging" \
-    "$(sed -n 's/^queue: //p' "$root/tester/orph8501dst/DEMO-nextleg-${today}B-chief.md")"
-HANDOVER_DIR="$root" bash "$QL" release "$doco" "$tokeno" >/dev/null 2>&1
-# an unreadable PR list is neither an orphan nor a refusal
-outu="$(chief new --bucket orph8501u)"
-tokenu="$(token_of "$outu")"
-docu="$root/tester/orph8501u/DEMO-nextleg-${today}A-chief.md"
-rcu=0
-ORPHAN_PR_CHECK_PRS="$tmp/no-such-orphan-prs.json" chief next --bucket orph8501udst --doc "$docu" >"$tmp/outu" 2>&1 || rcu=$?
-check "orph8501 an unreadable PR list does not refuse next" "0" "$rcu"
-check "orph8501 an unreadable PR list says the handover was not gated" "1" "$(grep -cF 'orphan-pr check unavailable (rc=3): handover not gated' "$tmp/outu")"
-check "orph8501 the check's own stderr is kept" "1" "$(grep -cF 'orphan-pr-check: unavailable (the open-PR list could not be read)' "$tmp/outu")"
-check "orph8501 the HANDOFF carries the not-gated line" "1" "$(grep -cF 'orphan-pr check unavailable (rc=3)' "$root/tester/orph8501u/DEMO-nextleg-${today}A-chief-HANDOFF.md")"
-HANDOVER_DIR="$root" bash "$QL" release "$docu" "$tokenu" >/dev/null 2>&1
-
-# --- 84: a repo with no origin remote must not abort `next` mid-render: the
-# pointer falls back to a placeholder and the wrapped-PR section is still written.
-out84="$(chief new --bucket cap84)"
-token84="$(token_of "$out84")"
-doc84A="$root/tester/cap84/DEMO-nextleg-${today}A-chief.md"
-handoff84A="$root/tester/cap84/DEMO-nextleg-${today}A-chief-HANDOFF.md"
-origin84="$(git -C "$fixture_repo" remote get-url origin)"
-git -C "$fixture_repo" remote remove origin
-rc84=0
-HANDOFF_BUDGET_BYTES=1000 chief next --bucket cap84dst --doc "$doc84A" >/dev/null 2>&1 || rc84=$?
-git -C "$fixture_repo" remote add origin "$origin84"
-check "84 next with no origin exits 0" "$rc84" "0"
-check "84 the pointer falls back to the placeholder repo" "$(grep -cF 'gh pr list -R <owner/repo> --state open' "$handoff84A")" "1"
-check "84 the wrapped-PR section is still written" "$(grep -c '^## Wrapped with open PR' "$handoff84A")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$doc84A" "$token84" >/dev/null 2>&1
-
-# --- 85: the wrapped-PR list counts toward the budget decision. Two identical
-# fixtures (same-length bucket names); the second runs with a budget one byte
-# under the first's final size, so only the wrapped bytes tip it over.
-mk85() { # <bucket>
-    local b="$1" d="$root/tester/$1"
-    chief new --bucket "$b" >"$tmp/out85-$b"
-    printf '%s\n' '# worker' '## Results' '- 10:00 READY 5 aaaa GREEN' '- 10:05 WRAPPED — done' > "$d/DEMO-85-N1.md"
-    printf '{"legs":[{"label":"N1","doc":"%s"}]}\n' "$d/DEMO-85-N1.md" > "$d/DEMO-nextleg-${today}A-chief.fleet.json"
-}
-mk85 cap85x
-mk85 cap85y
-chief next --bucket cap85xdst --doc "$root/tester/cap85x/DEMO-nextleg-${today}A-chief.md" >/dev/null 2>&1
-size85="$(wc -c < "$root/tester/cap85x/DEMO-nextleg-${today}A-chief-HANDOFF.md")"
-HANDOFF_BUDGET_BYTES=$((size85 - 1)) chief next --bucket cap85ydst --doc "$root/tester/cap85y/DEMO-nextleg-${today}A-chief.md" >/dev/null 2>&1
-handoff85y="$root/tester/cap85y/DEMO-nextleg-${today}A-chief-HANDOFF.md"
-check "85 under budget: the first fixture keeps its open-PR facts inline" "$(grep -c 'over the HANDOFF size budget — run: gh pr list' "$root/tester/cap85x/DEMO-nextleg-${today}A-chief-HANDOFF.md")" "0"
-check "85 the wrapped-PR bytes tip the second fixture into the pointer pass" "$(grep -c 'over the HANDOFF size budget — run: gh pr list' "$handoff85y")" "1"
-check "85 the wrapped-PR entry is still listed" "$(grep -c '^- PR #5 (N1)' "$handoff85y")" "1"
-
-# --- 86. next carries every shift-spanning Live-state line into the successor --
-# `priority:`, `decisions:`, `epics:`, `versions:` and `tracker-plan:` reach the
-# successor doc verbatim, not only the HANDOFF; workers/queue/last GO/acked stay
-# per-shift. Then the guard: an outgoing doc that lost its predecessor's
-# `priority:` line is refused like a lost `decisions:` line.
-out86="$(chief new --bucket carrysrc)"
-doc86A="$root/tester/carrysrc/DEMO-nextleg-${today}A-chief.md"
-doc86B="$root/tester/carrydst/DEMO-nextleg-${today}B-chief.md"
-pri86='priority: 6127 | 6137(K1) 6143(K7) | 6123 6125'
-dec86='decisions: OPERATOR 10-17 (BINDING): free slots fill only from the priority pool'
-epi86='epics: HIMMEL-6169=12'
-ver86='versions: v1.1.3'
-tpl86='tracker-plan: /fixture/plan'
-rel86='release: v1.1.3-4'
-rm86='rm: HIMMEL-rm-fixture /fixture/rm/doc.md epoch=2'
-awk -v p="$pri86" -v d="$dec86" -v e="$epi86" -v v="$ver86" -v t="$tpl86" -v r="$rel86" -v m="$rm86" '
-    /^epics: none$/ { print e; next }
-    /^decisions: none$/ { print d; print p; print v; print t; print r; print m; next }
-    { print }' "$doc86A" > "$doc86A.new" && mv "$doc86A.new" "$doc86A"
-rc86=0
-chief next --bucket carrydst --doc "$doc86A" >/dev/null 2>&1 || rc86=$?
-check "86 next succeeds against a doc carrying priority/decisions/epics" "$rc86" "0"
-for line86 in "$pri86" "$dec86" "$epi86" "$ver86" "$tpl86" "$rel86" "$rm86"; do
-    check "86 successor doc carries '${line86%%:*}:' verbatim" \
-        "$(grep -Fxc "$line86" "$doc86B" 2>/dev/null)" "1"
-done
-check "86 successor doc has no placeholder decisions: none" \
-    "$(grep -Fxc 'decisions: none' "$doc86B" 2>/dev/null)" "0"
-check "86 successor doc has no unrendered {{...}} slot" \
-    "$(grep -c '{{[A-Z_]*}}' "$doc86B" 2>/dev/null)" "0"
-# Guard: A had priority:, outgoing B dropped it.
-mkdir -p "$root/tester/pri86"
-printf '# A — CHIEF — successor to none (fill signal 70 %%)\n\n## Live state\n%s\n' "$pri86" \
-    > "$root/tester/pri86/DEMO-nextleg-${today}A-chief.md"
-printf '# B — CHIEF — successor to DEMO-nextleg-%sA-chief.md (fill signal 70 %%)\n\n## Live state\nepics: none\n\n## Current direction\n\nIn work: the fixture.\n\n## Results\n' "$today" \
-    > "$root/tester/pri86/DEMO-nextleg-${today}B-chief.md"
-rc86=0; out86="$(chief next --bucket pri86 --doc "$root/tester/pri86/DEMO-nextleg-${today}B-chief.md" 2>&1)" || rc86=$?
-check "86 outgoing doc that lost the predecessor's priority: line refuses" "$rc86" "1"
-check "86 refusal quotes the predecessor's priority line" \
-    "$(printf '%s\n' "$out86" | grep -cF '6137(K1) 6143(K7)')" "1"
-# A prune that closed every key leaves `priority: none`; a PRIORITY-PRUNE bullet accepts it.
-printf '# B — CHIEF — successor to DEMO-nextleg-%sA-chief.md (fill signal 70 %%)\n\n## Live state\npriority: none\n\n## Current direction\n\nIn work: the fixture.\n\n## Results\n- 10:00 LIVE — PRIORITY-PRUNE: dropped 6127 6137 6143 6123 6125, all Done (operator OK)\n' "$today" \
-    > "$root/tester/pri86/DEMO-nextleg-${today}B-chief.md"
-rc86=0; chief next --bucket pri86 --doc "$root/tester/pri86/DEMO-nextleg-${today}B-chief.md" >/dev/null 2>&1 || rc86=$?
-check "86 a PRIORITY-PRUNE bullet accepts an emptied priority: line" "$rc86" "0"
-
-# --- 86b. next carries the predecessor's residual-must rulings -----------------
-# next-dispatchable.sh admits a depth-1 residual only while --doc holds its
-# `residual-must <KEY>` line, bare or as an append-results bullet; the successor
-# doc starts without the predecessor's Results, so the lines are copied across,
-# once each, without the bullet's `- HH:MM` prefix.
-chief new --bucket rmsrc >/dev/null
-doc86bA="$root/tester/rmsrc/DEMO-nextleg-${today}A-chief.md"
-doc86bB="$root/tester/rmdst/DEMO-nextleg-${today}B-chief.md"
-printf '%s\n' '- 07:12 residual-must HIMMEL-302 (security)' 'residual-must HIMMEL-303 (data loss)' \
-    '- 07:40 residual-must HIMMEL-302 (security)' '- 08:01 LIVE — said residual-must HIMMEL-304 in prose' \
-    'docs name a residual-must <KEY> line' >> "$doc86bA"
-rc86b=0
-chief next --bucket rmdst --doc "$doc86bA" >/dev/null 2>&1 || rc86b=$?
-check "86b next succeeds against a doc carrying residual-must lines" "$rc86b" "0"
-check "86b the timestamped residual-must bullet reaches the successor as a bare line" \
-    "$(grep -Fxc 'residual-must HIMMEL-302 (security)' "$doc86bB" 2>/dev/null)" "1"
-check "86b the bare residual-must line reaches the successor" \
-    "$(grep -Fxc 'residual-must HIMMEL-303 (data loss)' "$doc86bB" 2>/dev/null)" "1"
-check "86b a prose mention of residual-must is not carried" \
-    "$(grep -c "$KP-304" "$doc86bB" 2>/dev/null)" "0"
-check "86b the successor lines are read by next-dispatchable's regex" \
-    "$(grep -cE '^[[:space:]]*([-*][[:space:]]+)?([0-9]{1,2}:[0-9]{2}[[:space:]]+)?residual-must[[:space:]]+(HIMMEL-)?[0-9]{3,5}\b' "$doc86bB" 2>/dev/null)" "2"
-
-# --- 87. a shorter decisions: line that points at a bucket decisions file ----
-# It passes only when the file exists and every numbered "(N) " entry of the
-# predecessor's line (and of any decisions file that line names) is found
-# verbatim in the outgoing line or the file(s) it names; else DECISIONS-DROP.
-# The entries are copied from a live chief's decisions: line.
-p87='OPERATOR 10-17 afternoon (BINDING, carry verbatim to every successor): (3) Residuals 6102-6108, 6110 deferred (out of v1.1.3). Windows/WSL support work is NEVER dispatched. (4) qmd fork: version with tags + main (bump main too, tag releases). (6) Use more fleet + Claude API + claudex budget; WORKER_SESSION_EFFORT high on claudex workers.'
-e87_3='(3) Residuals 6102-6108, 6110 deferred (out of v1.1.3). Windows/WSL support work is NEVER dispatched.'
-e87_4='(4) qmd fork: version with tags + main (bump main too, tag releases).'
-e87_5='(6) Use more fleet + Claude API + claudex budget; WORKER_SESSION_EFFORT high on claudex workers.'
-f87='specs/decisions/chief-decisions-2026-10-20.md'
-o87="$f87 holds #3-#4; active: $e87_5"
-# mk87 <bucket> <file body|-> [pred-line]; "-" = no decisions file.
-mk87() {
-    mk81 "$1" "${3:-$p87}" "$o87"
-    [ "$2" = "-" ] || { mkdir -p "$root/tester/$1/specs/decisions"; printf '%s\n' "$2" > "$root/tester/$1/$f87"; }
-}
-mk87 dec87a "$(printf '%s\n%s' "$e87_3" "$e87_4")"; run81 dec87a
-check "87 pointer line whose file holds the moved entries verbatim passes" "$rc81" "0"
-mk87 dec87b -; run81 dec87b
-check "87 pointer line whose file is missing refuses" "$rc81" "1"
-mk87 dec87c "$e87_3"; run81 dec87c
-check "87 pointer line whose file lacks an entry refuses" "$rc81" "1"
-check "87 refusal names the entry not found verbatim" "$(printf '%s\n' "$out81" | grep -cF 'not found verbatim: (4) qmd fork')" "1"
-mk87 dec87d "$(printf '%s\n%s' "$e87_3" "${e87_4/tag releases/tag release}")"; run81 dec87d
-check "87 pointer line whose file reworded an entry refuses" "$rc81" "1"
-mk81 dec87e "$p87" "$e87_3 $e87_4 $e87_5"; run81 dec87e
-check "87 shorter line with every entry but no decisions file refuses" "$rc81" "1"
-mk87 dec87f "$(printf '%s\n%s' "$e87_3" "$e87_4")" "specs/decisions/chief-decisions-2026-10-19.md holds #1; active: $e87_3 $e87_4 $e87_5"
-mkdir -p "$root/tester/dec87f/specs/decisions"; printf '%s\n' '(1) TOP of v1.1.3 = the audit items as tickets.' > "$root/tester/dec87f/specs/decisions/chief-decisions-2026-10-19.md"
-run81 dec87f
-check "87 pointer line dropping its predecessor's decisions file entries refuses" "$rc81" "1"
-mk87 dec87g "$(printf '%s\n%s\n%s' '(1) TOP of v1.1.3 = the audit items as tickets.' "$e87_3" "$e87_4")" "specs/decisions/chief-decisions-2026-10-19.md holds #1; active: $e87_3 $e87_4 $e87_5"
-printf '%s\n' '(1) TOP of v1.1.3 = the audit items as tickets.' > "$root/tester/dec87g/specs/decisions/chief-decisions-2026-10-19.md"
-run81 dec87g
-check "87 pointer line carrying its predecessor's file entries forward passes" "$rc81" "0"
-mk87 dec87h "$(printf '%s\n%s\n%s' '(1) TOP of v1.1.3 = the audit items as tickets.' "$e87_3" "$e87_4")" "specs/decisions/chief-decisions-2026-10-19.md holds #1; active: $e87_3 $e87_4 $e87_5"
-printf '%s\n%s\n' '# Chief decisions 2026-10-19' '(1) TOP of v1.1.3 = the audit items as tickets.' > "$root/tester/dec87h/specs/decisions/chief-decisions-2026-10-19.md"
-run81 dec87h
-check "87 a heading in the predecessor's decisions file is not part of an entry" "$rc81" "0"
-mk81 dec87i "specs/decisions/chief-decisions-2026-10-19.md holds #1; active: $e87_3 $e87_4 $e87_5" "$e87_3 $e87_4 $e87_5 (7) Fleet cap 50; fill free slots from the FOCUS v1.1.3 To Do pool after draining owner-less In Progress."
-mkdir -p "$root/tester/dec87i/specs/decisions"; printf '%s\n' '(1) TOP of v1.1.3 = the audit items as tickets.' > "$root/tester/dec87i/specs/decisions/chief-decisions-2026-10-19.md"
-run81 dec87i
-check "87 a longer line that drops its predecessor's decisions file refuses" "$rc81" "1"
-mk87 dec87j "$(printf '%s\n%s' "$e87_3" "$e87_4 Only on Sundays.")"; run81 dec87j
-check "87 pointer line whose file extended an entry refuses" "$rc81" "1"
-
-# --- 87b. next spills an oversize decisions: line to a bucket decisions file ----
-# The successor doc carries a one-line pointer instead; the file holds the line
-# byte for byte, and the successor's own handover still finds every ruling.
-big87='decisions: OPERATOR 10-17 (BINDING, carry verbatim to every successor) —'
-for i87 in $(seq 1 60); do big87="$big87 ($i87) ruling $i87 keeps the fleet at its cap and fills free slots from the priority pool."; done
-mk81 dec87s "${big87#decisions: }" "${big87#decisions: }"; run81 dec87s
-check "87b next with an oversize decisions: line succeeds" "$rc81" "0"
-spill87="$(ls "$root/tester/dec87s/specs/decisions/"chief-decisions-*.md 2>/dev/null)"
-check "87b the oversize line is spilled to one bucket decisions file" "$(printf '%s\n' "$spill87" | grep -c 'chief-decisions-[0-9-]*\.md$')" "1"
-check "87b the spill file holds the line byte for byte" "$(printf '%s\n' "$big87" | cmp - "$spill87" >/dev/null 2>&1 && echo same || echo differs)" "same"
-ptr87="$(grep -m 1 '^decisions:' "$root/tester/dec87s/DEMO-nextleg-${today}C-chief.md" 2>/dev/null)"
-check "87b the successor doc carries a pointer naming the spill file" "$(printf '%s\n' "$ptr87" | grep -cF "specs/decisions/$(basename "$spill87")")" "1"
-check "87b the pointer is one short line" "$([ -n "$ptr87" ] && [ "${#ptr87}" -lt 400 ] && echo short || echo long)" "short"
-mk81 dec87t "${big87#decisions: }" "${ptr87#decisions: }"
-mkdir -p "$root/tester/dec87t/specs/decisions"; cp "$spill87" "$root/tester/dec87t/specs/decisions/"; run81 dec87t
-check "87b the successor's handover keeps every ruling through the pointer" "$rc81" "0"
-# An unnumbered oversize line is kept the same way: through the pointer, then with the pointer carried unchanged.
-big87u='decisions: OPERATOR 10-17 (BINDING) —'
-for i87 in $(seq 1 60); do big87u="$big87u ruling $i87 keeps the fleet at its cap and fills free slots from the priority pool;"; done
-mk81 dec87u "${big87u#decisions: }" "${big87u#decisions: }"; run81 dec87u
-check "87b next with an unnumbered oversize decisions: line succeeds" "$rc81" "0"
-spill87u="$(ls "$root/tester/dec87u/specs/decisions/"chief-decisions-*.md 2>/dev/null)"
-ptr87u="$(grep -m 1 '^decisions:' "$root/tester/dec87u/DEMO-nextleg-${today}C-chief.md" 2>/dev/null)"
-mk81 dec87v "${big87u#decisions: }" "${ptr87u#decisions: }"
-mkdir -p "$root/tester/dec87v/specs/decisions"; cp "$spill87u" "$root/tester/dec87v/specs/decisions/"; run81 dec87v
-check "87b an unnumbered spilled line is kept through the pointer" "$rc81" "0"
-mk81 dec87w "${ptr87u#decisions: }" "${ptr87u#decisions: }"
-mkdir -p "$root/tester/dec87w/specs/decisions"; cp "$spill87u" "$root/tester/dec87w/specs/decisions/"; run81 dec87w
-check "87b a pointer carried unchanged keeps an unnumbered spilled line" "$rc81" "0"
-# The match is found while far more decisions text still follows it.
-mk81 dec87x "${big87u#decisions: }" "${ptr87u#decisions: }"
-mkdir -p "$root/tester/dec87x/specs/decisions"; cp "$spill87u" "$root/tester/dec87x/specs/decisions/"
-seq 1 40000 | sed 's/^/decisions: filler line /' >> "$root/tester/dec87x/specs/decisions/$(basename "$spill87u")"; run81 dec87x
-check "87b a spilled line found before more decisions text is kept" "$rc81" "0"
-
-# --- 88: the pasted launch line binds the chief on the bus, as the armed
-# path does: the chief profile's opt-in registers the session as a chief
-# (--predecessor on next) and binds the pid claude then runs as, and claude
-# gets HIMMEL_BUS_NAME and none of the pasting shell's HIMMEL_BUS_*; opted-out
-# calls nothing; a failed register still starts claude, unbound.
-b88="$tmp/bus88"; mkdir -p "$b88/bin"
-cat > "$b88/bin/claude" <<'STUB'
-#!/usr/bin/env bash
-printf 'pid=%s bus_name=%s extra=%s\n' "$$" "${HIMMEL_BUS_NAME:-<unset>}" "${HIMMEL_BUS_EXTRA:-<unset>}" >> "$B88_SEEN"
-STUB
-cat > "$b88/bus" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$(dirname "$0")/calls"
-[ -z "${BUS88_HANG:-}" ] || exec sleep 30
-[ -z "${BUS88_FAIL:-}" ]
-STUB
-chmod +x "$b88/bin/claude" "$b88/bus"
-print88() { # <in|out> <new|next> <bucket>
-  ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/work88" \
-      CHIEF_BUS_PROFILES_MJS="$bus79/profiles-$1.mjs" bash "$C" "$2" --bucket "$3" --name bus88-chief ) 2>&1
-}
-paste88() { # <printed output> [extra env...]
-  local line; line="$(printf '%s\n' "$1" | sed -n 's/^launch: //p')"; shift
-  rm -f "$b88/calls" "$b88/seen"
-  ( cd "$tmp" && env PATH="$b88/bin:$PATH" B88_SEEN="$b88/seen" CHIEF_BUS_CLI="$b88/bus" \
-      HIMMEL_BUS_NAME=old-chief HIMMEL_BUS_EXTRA=1 "$@" bash -c "$line" ) >/dev/null 2>&1
-}
-pid88() { sed -n 's/^pid=\([0-9]*\) .*/\1/p' "$b88/seen" 2>/dev/null; }
-s88a="DEMO-nextleg-${today}A-bus88-chief"
-out88a="$(print88 in new bus88in)"
-paste88 "$out88a"
-check "88 opted-in new: the pasted line registers the chief, then binds the pid claude runs as" \
-    "$(cat "$b88/calls" 2>/dev/null)" "register $s88a --role console
-bind $s88a $(pid88)"
-check "88 opted-in new: claude gets HIMMEL_BUS_NAME and no other HIMMEL_BUS_*" \
-    "$(sed 's/^pid=[0-9]* //' "$b88/seen" 2>/dev/null)" "bus_name=$s88a extra=<unset>"
-s88b="DEMO-nextleg-${today}B-bus88-chief"
-out88b="$(print88 in next bus88in)"
-paste88 "$out88b"
-check "88 opted-in next: register carries --predecessor <outgoing session>" \
-    "$(sed -n 1p "$b88/calls" 2>/dev/null)" "register $s88b --role console --predecessor $s88a"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus88in/$s88b.md" "$(token_of "$out88b")" >/dev/null 2>&1
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus88in/$s88a.md" "$(token_of "$out88a")" >/dev/null 2>&1
-out88c="$(print88 out new bus88out)"
-paste88 "$out88c"
-check "88 opted-out: bus never called" "$([ -e "$b88/calls" ] && echo called || echo none)" "none"
-check "88 opted-out: claude still starts" "$([ -s "$b88/seen" ] && echo started || echo not-started)" "started"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus88out/$s88a.md" "$(token_of "$out88c")" >/dev/null 2>&1
-out88d="$(print88 in new bus88fail)"
-paste88 "$out88d" BUS88_FAIL=1
-check "88 failed register: no bind, claude starts unbound" \
-    "$(cat "$b88/calls" 2>/dev/null)|$(sed 's/^pid=[0-9]* //' "$b88/seen" 2>/dev/null)" "register $s88a --role console|bus_name=<unset> extra=<unset>"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus88fail/$s88a.md" "$(token_of "$out88d")" >/dev/null 2>&1
-# a broken profile probe is not an opt-out: the printed line runs claude unbound and chief.sh says so
-out88e="$(print88 broken new bus88probe)"
-paste88 "$out88e"
-check "88 broken profile probe: chief.sh warns the printed line runs unbound" \
-    "$(printf '%s\n' "$out88e" | grep -c 'the printed console line runs claude unbound')" "1"
-check "88 broken profile probe: bus never called, claude still starts" \
-    "$([ -e "$b88/calls" ] && echo called || echo none)|$([ -s "$b88/seen" ] && echo started || echo not-started)" "none|started"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus88probe/$s88a.md" "$(token_of "$out88e")" >/dev/null 2>&1
-
-# --- 89: the pasted line never hangs on the bus: a bus call stuck past
-# BUS_EXEC_SECS is killed and claude starts unbound; and a line whose
-# chief-bus-exec.sh is gone runs claude directly.
-out89a="$(print88 in new bus89hang)"
-if [ -n "$_TIMEOUT_BIN" ]; then
-    rc89=0
-    paste88 "$out89a" BUS88_HANG=1 BUS_EXEC_SECS=1 "$_TIMEOUT_BIN" 20 || rc89=$?
-    check "89 stuck bus: the pasted line does not hang" "$rc89" "0"
-    check "89 stuck bus: claude starts unbound" \
-        "$(sed 's/^pid=[0-9]* //' "$b88/seen" 2>/dev/null)" "bus_name=<unset> extra=<unset>"
-else
-    echo "ok - SKIPPED: 89 stuck bus: no timeout or gtimeout on this host"
-fi
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus89hang/$s88a.md" "$(token_of "$out89a")" >/dev/null 2>&1
-out89b="$(print88 in new bus89gone)"
-paste88 "$(printf '%s\n' "$out89b" | sed 's/chief-bus-exec\.sh/chief-bus-exec-gone.sh/g')"
-check "89 wrapper missing: claude still starts" "$([ -s "$b88/seen" ] && echo started || echo not-started)" "started"
-check "89 wrapper missing: bus never called" "$([ -e "$b88/calls" ] && echo called || echo none)" "none"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus89gone/$s88a.md" "$(token_of "$out89b")" >/dev/null 2>&1
-
-# --- 90: next pre-computes ACTION ZERO into the successor doc: the probes run
-# with the successor's lock left free, the block leads with the verify-only
-# instruction, and the DOC digest (the doc's own Live state) is not repeated.
-printf '#!/usr/bin/env bash\necho "bank ok 9%%"\necho PROCEED\n' > "$tmp/az-bank.sh"
-printf '#!/usr/bin/env bash\necho "OK   C29-child-session: none"\n' > "$tmp/az-doctor.sh"
-printf '#!/usr/bin/env bash\necho partial\nexit 3\n' > "$tmp/az-fail.sh"
-out90a="$(chief new --bucket az90)"
-token90a="$(token_of "$out90a")"
-doc90A="$root/tester/az90/DEMO-nextleg-${today}A-chief.md"
-doc90B="$root/tester/az90/DEMO-nextleg-${today}B-chief.md"
-ACTION_ZERO_SCRIPT="$fixture_repo/scripts/handover/chief-kit/action-zero.sh" ACTION_ZERO_BANK="$tmp/az-bank.sh" ACTION_ZERO_DOCTOR="$tmp/az-doctor.sh" \
-    chief next --bucket az90 >/dev/null
-block90="$(awk '/^### Pre-computed by chief.sh next/ {s = 1} s && /^## / {exit} s' "$doc90B")"
-check "90 next writes the pre-computed block" "$(printf '%s\n' "$block90" | grep -c '^### Pre-computed by chief.sh next at ')" "1"
-check "90 the block tells the successor to verify, not re-run" "$(printf '%s\n' "$block90" | grep -c 'verify these results, do not re-run them')" "1"
-check "90 the block carries every probe but C29" "$(printf '%s\n' "$block90" | grep -cE '^== (LOCKS|HEAD|BANK|PROCS|LOAD|LOCK)( |$)')" "6"
-check "90 the block omits C29 (the successor runs it)" "$(printf '%s\n' "$block90" | grep -c '^== C29')" "0"
-check "90 the block names the successor's C29 call" "$(printf '%s\n' "$block90" | grep -c 'himmel-doctor.sh\" --only C29')" "1"
-check "90 the block carries the bank result" "$(printf '%s\n' "$block90" | grep -c '^bank ok 9%$')" "1"
-check "90 the block reads the successor's lock as free" "$(printf '%s\n' "$block90" | sed -n '/^== LOCK (this document)/,$p' | grep -cx 'free')" "1"
-check "90 the block omits the DOC digest" "$(printf '%s\n' "$block90" | grep -c '^== DOC')" "0"
-check "90 next leaves the successor's lock free" "$(HANDOVER_DIR="$root" bash "$QL" status "$doc90B" 2>&1 | head -1)" "free"
-check "90 the block sits inside ACTION ZERO, before the Live state" \
-    "$(awk '/^## ACTION ZERO/ {a = NR} /^### Pre-computed by chief.sh next/ {b = NR} $0 == "## Live state" {c = NR} END {print (a && a < b && b < c) ? "yes" : "no"}' "$doc90B")" "yes"
-HANDOVER_DIR="$root" bash "$QL" release "$doc90A" "$token90a" >/dev/null 2>&1
-out90c="$(chief new --bucket az90fail)"
-token90c="$(token_of "$out90c")"
-rc90=0
-ACTION_ZERO_SCRIPT="$tmp/az-fail.sh" chief next --bucket az90fail >/dev/null 2>&1 || rc90=$?
-check "90 a failing action-zero does not stop next" "$rc90" "0"
-check "90 a failing action-zero marks the block unavailable" \
-    "$(grep -c '^unavailable (action-zero.sh exited 3): run it yourself$' "$root/tester/az90fail/DEMO-nextleg-${today}B-chief.md")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/az90fail/DEMO-nextleg-${today}A-chief.md" "$token90c" >/dev/null 2>&1
-if [ -n "$_TIMEOUT_BIN" ]; then
-    printf '#!/usr/bin/env bash\necho partial\nsleep 10\n' > "$tmp/az-hang.sh"
-    out90d="$(chief new --bucket az90hang)"
-    rc90=0
-    ACTION_ZERO_SCRIPT="$tmp/az-hang.sh" ACTION_ZERO_SECS=1 chief next --bucket az90hang >/dev/null 2>&1 || rc90=$?
-    check "90 a hung action-zero does not stop next" "$rc90" "0"
-    check "90 a hung action-zero is cut at ACTION_ZERO_SECS and marked unavailable" \
-        "$(grep -c '^unavailable (action-zero.sh exited 124): run it yourself$' "$root/tester/az90hang/DEMO-nextleg-${today}B-chief.md")" "1"
-    HANDOVER_DIR="$root" bash "$QL" release "$root/tester/az90hang/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out90d")" >/dev/null 2>&1
-else
-    echo "ok - SKIPPED: 90 hung action-zero: no timeout or gtimeout on this host"
-fi
-
-# --- 91. next refuses a succession that drops an operator ruling or the direction
-# A Results bullet `OPERATOR ... (verbatim): "<quote>"` must have its quote on the
-# outgoing `decisions:` line or in a decisions file that line names (exit 6); the
-# doc's `## Current direction` block must be real (exit 7). A placeholder left in
-# the HANDOFF facts header is reported. The bullet is shaped like a real one from
-# the AB chief doc; the header lines are the DF HANDOFF's own.
-q91='move the 1.1.4 in progress to todo, as versions that aren'"'"'t released are never not in todo.'
-b91="- 23:37 AB 00:5x: DECISION (46) OPERATOR 10-19 AB (verbatim): '$q91' Apply: only the active version holds started."
-dir91='Chain order: 0 CI blocker, then 1 audit tickets. In work: N3296. Waits on the operator: the v1.1.3 tag.'
-# mk91 <bucket> <decisions line> <Results bullet|-> <direction body|ABSENT>
-mk91() {
-    local d="$root/tester/$1"
-    mkdir -p "$d"
-    {
-        printf '# B — CHIEF — successor to none (fill signal 70 %%)\n\n## Live state\ndecisions: %s\n\n' "$2"
-        [ "$4" = ABSENT ] || printf '## Current direction\n\n%s\n\n' "$4"
-        printf '## Results\n'
-        [ "$3" = "-" ] || printf '%s\n' "$3"
-    } > "$d/DEMO-nextleg-${today}B-chief.md"
-}
-run91() { rc91=0; out91="$(chief next --bucket "$1" --doc "$root/tester/$1/DEMO-nextleg-${today}B-chief.md" 2>&1)" || rc91=$?; }
-mk91 rul91a "(46) other ruling" "$b91" "$dir91"; run91 rul91a
-check "91 a verbatim OPERATOR quote missing from decisions: refuses (exit 6)" "$rc91" "6"
-check "91 refusal names the missing ruling" "$(printf '%s\n' "$out91" | grep -cF "$q91")" "1"
-check "91 refusal writes no HANDOFF" "$([ -f "$root/tester/rul91a/DEMO-nextleg-${today}B-chief-HANDOFF.md" ] && echo yes || echo no)" "no"
-mk91 rul91b "(46) $q91" "$b91" "$dir91"; run91 rul91b
-check "91 the quote on the decisions: line passes" "$rc91" "0"
-mk91 rul91c "specs/decisions/chief-decisions-2026-10-19.md holds #46" "$b91" "$dir91"
-mkdir -p "$root/tester/rul91c/specs/decisions"; printf '(46) %s\n' "$q91" > "$root/tester/rul91c/specs/decisions/chief-decisions-2026-10-19.md"; run91 rul91c
-check "91 the quote in a named decisions file passes" "$rc91" "0"
-mk91 rul91d "(46) other ruling" "- 10:00 OPERATOR ran the post-3203 steps: himmel-update (no quoted ruling)" "$dir91"; run91 rul91d
-check "91 a bullet with no (verbatim) quote is not a ruling" "$rc91" "0"
-mk91 dir91a "(46) other ruling" "-" ""; run91 dir91a
-check "91 an empty Current direction block refuses (exit 7)" "$rc91" "7"
-check "91 refusal names the block" "$(printf '%s\n' "$out91" | grep -cF 'Current direction')" "1"
-mk91 dir91b "(46) other ruling" "-" "<chain order; what is in work; what waits on the operator>"; run91 dir91b
-check "91 a placeholder Current direction block refuses (exit 7)" "$rc91" "7"
-mk91 dir91c "(46) other ruling" "-" ABSENT; run91 dir91c
-check "91 a doc with no Current direction block refuses (exit 7)" "$rc91" "7"
-mk91 dir91d "(46) other ruling" "-" "$dir91"; printf '[{"name":"0 — CI blocker","steps":[]},{"name":"1 — audit tickets","steps":[]}]\n' > "$root/tester/dir91d/focus-chains.json"; run91 dir91d
-h91="$root/tester/dir91d/DEMO-nextleg-${today}B-chief-HANDOFF.md"
-check "91 a real block passes" "$rc91" "0"
-check "91 the HANDOFF points at the successor doc's direction block, not a second copy" "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$h91" | grep -cF "$dir91")" "0"
-check "91 the HANDOFF direction pointer names the successor doc" "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$h91" | grep -cF "carried verbatim in \`DEMO-nextleg-${today}C-chief.md\` ## Current direction")" "1"
-check "91 the HANDOFF direction block lists the chain order from focus-chains.json" "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$h91" | grep -cF 'Chain order (focus-chains.json): 0 — CI blocker; 1 — audit tickets')" "1"
-check "91 the successor doc carries the direction block" "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$root/tester/dir91d/DEMO-nextleg-${today}C-chief.md" | grep -cF "$dir91")" "1"
-check "91 a fresh HANDOFF reports its facts-header placeholders" "$(printf '%s\n' "$out91" | grep -c 'HANDOFF still has template placeholders')" "1"
-sl92='OPERATOR 11-05 AB, decision 5 (carry): the reading of the ruling.'
-rel92='specs/decisions/chief-direction-2026-11-07-p1.md'
-ptr92="Full original text of every ruling below, byte for byte, is in 1 file under the bucket ($rel92). READ ALL OF THEM in your first turn."
-comp92() { mkdir -p "$root/tester/$1/specs/decisions"; printf '%s\n\n%s\n' '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next' 'OPERATOR 11-05 AB (BINDING, decision 5): the full text of the ruling.' > "$root/tester/$1/$rel92"; }
-mk91 cmp92a "(46) other ruling" "-" "$ptr92"$'\n\n'"$sl92"; comp92 cmp92a; run91 cmp92a
-check "9502 a shortened direction with its pointer and a readable companion passes" "$rc91" "0"
-mk91 cmp92b "(46) other ruling" "-" "$sl92"; run91 cmp92b
-check "9502 a shortened direction whose pointer line was deleted refuses (exit 7)" "$rc91" "7"
-check "9502 the pointer refusal names the pointer line and says how to repair it" "$(printf '%s\n' "$out91" | grep -c "Full original text.*repair\|repair.*Full original text")" "1"
-check "9502 the pointer refusal writes no successor doc" "$([ -f "$root/tester/cmp92b/DEMO-nextleg-${today}C-chief.md" ] && echo yes || echo no)" "no"
-mk91 cmp92c "(46) other ruling" "-" "$ptr92"$'\n\n'"$sl92"; comp92 cmp92c; : > "$root/tester/cmp92c/$rel92"; run91 cmp92c
-check "9502 a companion emptied in place refuses (exit 7)" "$rc91" "7"
-check "9502 the empty-companion refusal names the file" "$(printf '%s\n' "$out91" | grep -cF "$rel92 (empty)")" "2"
-mk91 cmp92d "(46) other ruling" "-" "$ptr92"$'\n\n'"$sl92"; comp92 cmp92d; printf '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next\n\n' > "$root/tester/cmp92d/$rel92"; run91 cmp92d
-check "9502 a companion holding only its header line refuses (exit 7)" "$rc91" "7"
-mk91 cmp92e "(46) other ruling" "-" "$ptr92"$'\n\n'"$sl92"; run91 cmp92e
-check "9502 a missing companion refuses (exit 7)" "$rc91" "7"
-check "9502 the missing-companion refusal prints a repair line naming the file" "$(printf '%s\n' "$out91" | grep -c "repair:.*$rel92")" "1"
-mk91 cmp92f "(46) other ruling" "- 10:00 LIVE — DIRECTION-COMPANION-LOST: $rel92 deleted by hand, the readings stay" "$ptr92"$'\n\n'"$sl92"; run91 cmp92f
-check "9502 a recorded DIRECTION-COMPANION-LOST bullet lets a missing companion pass" "$rc91" "0"
-old92=40000
-new92=48000
-w92="$(printf 'ruling text %.0s' $(seq 1 48))"
-dirn92() { local i=0 sz=0 u; while [ "$sz" -le "$1" ]; do i=$((i + 1)); u="$(printf 'OPERATOR 11-05 AB (BINDING, carry to every successor; decision %d): %s' "$((900 + i))" "$w92")"; printf '%s\n\n' "$u"; sz=$((sz + ${#u} + 2)); done; }
-parts92() { find "$root/tester/$1/specs/decisions" -name 'chief-direction-*-p*.md' 2>/dev/null | wc -l | tr -d ' '; }
-mk91 big92a "(46) other ruling" "-" "$(dirn92 "$old92")"; run91 big92a
-check "9502 bound: a direction just above the old 40,000-byte part bound passes" "$rc91" "0"
-check "9502 bound: a direction just above the old 40,000-byte part bound is one companion" "$(parts92 big92a)" "1"
-mk91 big92b "(46) other ruling" "-" "$(dirn92 "$new92")"; run91 big92b
-check "9502 bound: a direction just above the new 48,000-byte part bound is two companions" "$(parts92 big92b)" "2"
-check "9502 bound: no companion is over 48,000 bytes" "$(find "$root/tester/big92b/specs/decisions" -name 'chief-direction-*-p*.md' -size +"$new92"c | wc -l | tr -d ' ')" "0"
-xrun92() { rc92x=0; out92x="$(chief next --bucket "$2" --doc "$root/tester/$1/DEMO-nextleg-${today}B-chief.md" 2>&1)" || rc92x=$?; doc92x="$root/tester/$2/DEMO-nextleg-${today}C-chief.md"; }
-xptr92() { grep -m 1 '^Full original text' "$doc92x" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'; }
-xmiss92() { local n=0 r; for r in $(xptr92); do [ -r "$root/tester/$1/$r" ] || n=$((n + 1)); done; echo "$n"; }
-xnamed92() { xptr92 | wc -l | tr -d ' '; }
-mk91 xsrc92a "(46) other ruling" "-" "$ptr92"$'\n\n'"$sl92"$'\n\n'"$(dirn92 12100)"; comp92 xsrc92a; xrun92 xsrc92a xdst92a
-check "9502 f: a cross-bucket next of an oversize shortened direction exits 0" "$rc92x" "0"
-check "9502 f: that next prints no companion read warning" "$(printf '%s\n' "$out92x" | grep -c 'could not read')" "0"
-check "9502 f: the successor pointer names a companion" "$([ "$(xnamed92)" -ge 1 ] && echo yes || echo no)" "yes"
-check "9502 f: every companion the successor pointer names is readable in the successor bucket" "$(xmiss92 xdst92a)" "0"
-mk91 xsrc92b "(46) other ruling" "-" "$ptr92"$'\n\n'"$sl92"; comp92 xsrc92b; xrun92 xsrc92b xdst92b
-check "9502 f: a cross-bucket next of a short shortened direction exits 0" "$rc92x" "0"
-check "9502 f: the short successor pointer names a companion" "$([ "$(xnamed92)" -ge 1 ] && echo yes || echo no)" "yes"
-check "9502 f: every companion a short successor pointer names is readable in the successor bucket" "$(xmiss92 xdst92b)" "0"
-mk91 xsrc92c "(46) other ruling" "-" "$ptr92"$'\n\n'"$sl92"; comp92 xsrc92c; comp92 xdst92c; echo different >> "$root/tester/xdst92c/$rel92"; xrun92 xsrc92c xdst92c
-check "9502 f: a successor bucket holding a different companion of that name refuses (exit 1)" "$rc92x" "1"
-check "9502 f: that refusal writes no successor doc" "$([ -f "$doc92x" ] && echo yes || echo no)" "no"
-mk91 hdr91 "(46) other ruling" "-" "$dir91"
-cat > "$root/tester/hdr91/DEMO-nextleg-${today}B-chief-HANDOFF.md" <<'HDR'
-# DF → DG handoff state
-
-> **This file wins over the DF Results tail**; use that tail
-> only where a section here is empty.
-
-**Head:** `e40b42b195b58c7ec4c0c06a676ed29e0115f7cb` on `main` at `/example/himmel`, remote `https://github.com/example/himmel.git`.
-**Bank at write:** unavailable — run usage-preflight.sh
-**Operator:** `<at the station / away / asleep>`.
-
-## How DG starts
-
-Run ACTION ZERO from `HIMMEL-nextleg-2026-10-22DG-roadmap-chief.md` unchanged; expect at the root sweep
-`<the locks the successor should find>`. Kit: `/example/himmel/scripts/handover/chief-kit`.
-HDR
-run91 hdr91
-check "91 an existing HANDOFF with a placeholder Operator line is reported" "$(printf '%s\n' "$out91" | grep -cF '**Operator:** `<at the station')" "1"
-# shellcheck disable=SC2016  # the backticks are literal markdown code spans
-check "91 an existing HANDOFF with a placeholder root-sweep line is reported" "$(printf '%s\n' "$out91" | grep -cF '`<the locks the successor should find>`')" "1"
-mk91 hdr91b "(46) other ruling" "-" "$dir91"
-printf '%s\n' '**Operator:** at the station.' > "$root/tester/hdr91b/DEMO-nextleg-${today}B-chief-HANDOFF.md"; run91 hdr91b
-check "91 a filled existing HANDOFF is not reported" "$(printf '%s\n' "$out91" | grep -c 'template placeholders')" "0"
-
-# --- 9838: next seeds only the newest queue: segment. Earlier chiefs' segments open with
-# ` || (<LL> <time>; ...)` or ` || prior <LL> queue: (...)` (the live shapes; the words are
-# synthetic); the older ones go to the dated history file byte for byte.
-# mkq <bucket> <queue value>: an outgoing doc whose Live state carries that queue: line.
-mkq() {
-    mkdir -p "$root/tester/$1"
-    printf '# B — CHIEF — successor to none (fill signal 70 %%)\n\n## Live state\nqueue: %s\ndecisions: (46) other ruling\n\n## Current direction\n\n%s\n\n## Results\n' "$2" "$dir91" > "$root/tester/$1/DEMO-nextleg-${today}B-chief.md"
-}
-q_new='(ZB 08:1xZ; MERGED this shift none) | 5101 alpha bravo HELD until 9001 | 5102 READY charlie'
-q_seg() { if [ $(($1 % 2)) -eq 0 ]; then printf ' || (X%s %02d:1xZ; MERGED %d) %d delta echo foxtrot' "$2" "$1" "$((5000 + $1))" "$((5050 + $1))"; else printf ' || prior V%s queue: (V%s %02d:5xZ; READY %d) %d golf hotel' "$2" "$2" "$1" "$((5000 + $1))" "$((5050 + $1))"; fi; }
-q_old3="$(q_seg 0 S)$(q_seg 1 X)"
-q_old24=""
-for _i in $(seq 0 21); do q_old24="$q_old24$(q_seg "$_i" "$(printf '%s' ABCDEFGHIJKLMNOPQRSTUVW | cut -c$((_i + 1)))")"; done
-q_old24="$q_old24 || (WH 07:1xZ) 5053 9689 india at ee673e94"
-for _q in q3:"$q_old3" q24:"$q_old24"; do
-    _b="${_q%%:*}"; _old="${_q#*:}"
-    mkq "$_b" "$q_new$_old"; run91 "$_b"
-    check "9838 $_b: next over the queue line exits 0" "$rc91" "0"
-    _seeded="$(sed -n 's/^queue: //p' "$root/tester/$_b/DEMO-nextleg-${today}C-chief.md")"
-    check "9838 $_b: the seeded queue: line is the newest segment and a pointer to the history file" "$_seeded" "$q_new || older segments of this line: specs/decisions/chief-history-$today.md"
-    printf '## queue: older segments, trimmed by chief.sh next from DEMO-nextleg-%sB-chief\n\n%s\n\n' "$today" "$_old" > "$tmp/$_b.want-hist"
-    check "9838 $_b: the history file holds every older segment byte for byte" "$(cmp -s "$tmp/$_b.want-hist" "$root/tester/$_b/specs/decisions/chief-history-$today.md" && echo same || echo differs)" "same"
-    check "9838 $_b: the HANDOFF's held queue is the seeded line, without the older segments" \
-        "$(grep -cxF "**Held queue:** queue: $_seeded" "$root/tester/$_b/DEMO-nextleg-${today}B-chief-HANDOFF.md")/$(grep -cF -- "$_old" "$root/tester/$_b/DEMO-nextleg-${today}B-chief-HANDOFF.md")" "1/0"
-done
-mkq q1 "$q_new"; run91 q1
-check "9838 q1: a one-segment queue: line is seeded whole" "$(sed -n 's/^queue: //p' "$root/tester/q1/DEMO-nextleg-${today}C-chief.md")" "$q_new"
-
-# --- 9846: with a rulings ledger, next renders only the rulings in force into the
-# successor's Current direction; a ruling the ledger lacks is carried as today, and the
-# full text of every ruling stays in the companion files. Synthetic rulings.
-dir9846='OPERATOR 11-11 ZA (BINDING, decision 901): alpha, the full text of 901.
-
-OPERATOR 11-11 ZA (BINDING, decision 902): bravo, the full text of 902.
-
-OPERATOR 11-10 YZ (BINDING, decision 904): charlie, the full text of 904.
-
-OPERATOR 11-10 YZ (BINDING, decision 905): delta, the full text of 905, which no ledger row holds.'
-rif="$fixture_repo/scripts/handover/chief-kit/rulings-in-force.sh"
-for _b in rif9846 noledger9846; do
-    mk91 "$_b" "(46) other ruling" "-" "$dir9846"
-    mkdir -p "$root/tester/$_b/specs/decisions"
-    for _n in 901 902 904; do printf 'OPERATOR words of %s.\n' "$_n" > "$root/tester/$_b/specs/decisions/verbatim-decision-$_n-x.txt"; done
-done
-bash "$rif" record --bucket "$root/tester/rif9846" --id 901 --status in-force --date 2026-11-11 --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
-bash "$rif" record --bucket "$root/tester/rif9846" --id 902 --status 'superseded-by 903' --date 2026-11-11 --line 'bravo superseded' --path specs/decisions/verbatim-decision-902-x.txt >/dev/null
-bash "$rif" record --bucket "$root/tester/rif9846" --id 904 --status "done" --date 2026-11-10 --line 'charlie done' --path specs/decisions/verbatim-decision-904-x.txt >/dev/null
-run91 rif9846
-d9846="$(sed -n '/^## Current direction$/,/^## [^C]/p' "$root/tester/rif9846/DEMO-nextleg-${today}C-chief.md")"
-check "9846 next with a ledger exits 0" "$rc91" "0"
-check "9846 the in-force ruling is indexed from the ledger" "$(printf '%s\n' "$d9846" | grep -cxF '901 2026-11-11 alpha in force (verbatim 901-x)')" "1"
-check "9846 the superseded and done rulings leave the block" "$(printf '%s\n' "$d9846" | grep -cE 'decision 90[24]|^90[24] ')" "0"
-check "9846 a ruling with no ledger row is carried" "$(printf '%s\n' "$d9846" | grep -c '^OPERATOR 11-10 YZ, decision 905: delta')" "1"
-c9846=0; for _r in $(printf '%s\n' "$d9846" | grep -m 1 '^Full original text' | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'); do c9846=$((c9846 + $(grep -cxF -e 'OPERATOR 11-11 ZA (BINDING, decision 902): bravo, the full text of 902.' -e 'OPERATOR 11-10 YZ (BINDING, decision 904): charlie, the full text of 904.' "$root/tester/rif9846/$_r"))); done
-check "9846 the companions keep the full text of the rulings that left, byte for byte" "$c9846" "2"
-body9846() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f' "$root/tester/$1/DEMO-nextleg-${today}C-chief.md"; }
-mk91 rif9846b "(46) other ruling" "-" "$(body9846 rif9846)"
-cp -R "$root/tester/rif9846/specs" "$root/tester/rif9846b/"
-run91 rif9846b
-check "9846 a second next over the successor doc renders the same index paragraph" \
-    "$(body9846 rif9846b | sed -n '/^Rulings in force (/,/^$/p')" "$(body9846 rif9846 | sed -n '/^Rulings in force (/,/^$/p')"
-mk91 f2x9846 "(46) other ruling" "-" "Full original text of every ruling, byte for byte, is in 0 files under the bucket ().
-
-Rulings in force (1; left out: 0 done, 0 superseded; year 2026 unless a head shows one):
-Other verbatim paths:
-OPERATOR 11-12 ZQ (BINDING): a raw ruling typed inside the index paragraph.
-901 2026-11-11 alpha in force (verbatim 901-x)
-777 2026-11-01 a row whose id the ledger lacks (verbatim 777-x)"
-mkdir -p "$root/tester/f2x9846/specs/decisions"
-printf 'OPERATOR words of 901.\n' > "$root/tester/f2x9846/specs/decisions/verbatim-decision-901-x.txt"
-bash "$rif" record --bucket "$root/tester/f2x9846" --id 901 --status in-force --date 2026-11-11 --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
-run91 f2x9846
-check "9846 F2 current behaviour: a raw OPERATOR line inside the index paragraph absorbs the rows below it, and the ledger still indexes 901" \
-    "$(body9846 f2x9846 | grep -c '^OPERATOR 11-12 ZQ.* / 777 2026-11-01 a row whose id the ledger lacks')/$(body9846 f2x9846 | grep -c '^777 ')/$(body9846 f2x9846 | grep -cxF '901 2026-11-11 alpha in force (verbatim 901-x)')" "1/0/1"
-if [ "$HOST_MODES_STICK" -eq 1 ]; then
-    mk91 rc2x9846 "(46) other ruling" "-" "$dir9846"
-    mkdir -p "$root/tester/rc2x9846/specs/decisions"
-    printf 'OPERATOR words of 902.\n' > "$root/tester/rc2x9846/specs/decisions/verbatim-decision-902-x.txt"
-    bash "$rif" record --bucket "$root/tester/rc2x9846" --id 902 --status "done" --date 2026-11-11 --line 'bravo done' --path specs/decisions/verbatim-decision-902-x.txt >/dev/null
-    chmod 555 "$root/tester/rc2x9846/specs/decisions"
-    run91 rc2x9846
-    chmod 755 "$root/tester/rc2x9846/specs/decisions"
-    check "9846 a failed companion write with a ledger present exits 0" "$rc91" "0"
-    check "9846 a failed companion write with a ledger present carries the block whole" \
-        "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$root/tester/rc2x9846/DEMO-nextleg-${today}C-chief.md" | grep -cxF -e 'OPERATOR 11-11 ZA (BINDING, decision 901): alpha, the full text of 901.' -e 'OPERATOR 11-11 ZA (BINDING, decision 902): bravo, the full text of 902.' -e 'OPERATOR 11-10 YZ (BINDING, decision 904): charlie, the full text of 904.' -e 'OPERATOR 11-10 YZ (BINDING, decision 905): delta, the full text of 905, which no ledger row holds.')/$(grep -c '^Rulings in force (' "$root/tester/rc2x9846/DEMO-nextleg-${today}C-chief.md")" "4/0"
-else
-    echo "ok - SKIPPED: 9846 failed companion write: chmod does not stick on this host"
-fi
-mk91 cite9846 "(46) other ruling" "-" "OPERATOR 11-11 ZB (BINDING): replaces decision 901 with the golf rule.
-
-$dir9846"
-mkdir -p "$root/tester/cite9846/specs/decisions"
-printf 'OPERATOR words of 901.\n' > "$root/tester/cite9846/specs/decisions/verbatim-decision-901-x.txt"
-bash "$rif" record --bucket "$root/tester/cite9846" --id 901 --status "done" --date 2026-11-11 --line 'alpha done' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
-run91 cite9846
-d9846c="$(sed -n '/^## Current direction$/,/^## [^C]/p' "$root/tester/cite9846/DEMO-nextleg-${today}C-chief.md")"
-check "9846 an unnumbered ruling that only cites a ledgered number is carried" "$(printf '%s\n' "$d9846c" | grep -c '^OPERATOR 11-11 ZB, decision 901: replaces decision 901')" "1"
-check "9846 the ruling numbered 901 itself leaves" "$(printf '%s\n' "$d9846c" | grep -c '^OPERATOR 11-11 ZA, decision 901:')" "0"
-check "9846 the read-all-companions duty stays with the unnumbered ruling" "$(printf '%s\n' "$d9846c" | grep '^Full original text' | grep -c 'READ ALL OF those files')" "1"
-run91 noledger9846
-check "9846 with no ledger the block is carried as today" "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$root/tester/noledger9846/DEMO-nextleg-${today}C-chief.md" | grep -cxF -e 'OPERATOR 11-11 ZA (BINDING, decision 902): bravo, the full text of 902.' -e 'OPERATOR 11-10 YZ (BINDING, decision 904): charlie, the full text of 904.')" "2"
-
-# --- 92: a chief is named *-chief; a live *-console predecessor still resolves
-out92="$(chief new --bucket chief92)"
-token92="$(token_of "$out92")"
-doc92A="$root/tester/chief92/DEMO-nextleg-${today}A-chief.md"
-check "92 new names the chief doc *-chief" "$([ -f "$doc92A" ] && echo yes)" "yes"
-HANDOVER_DIR="$root" bash "$QL" release "$doc92A" "$token92" >/dev/null 2>&1
-mkdir -p "$root/tester/chief92b"
-stub_doc predecessor > "$root/tester/chief92b/DEMO-nextleg-${today}A-roadmap-console.md"
-chief next --bucket chief92b --name roadmap-console >/dev/null 2>&1
-doc92bB="$root/tester/chief92b/DEMO-nextleg-${today}B-roadmap-chief.md"
-check "92 next from a console-named predecessor arms a chief-named successor" "$([ -f "$doc92bB" ] && echo yes)" "yes"
-check "92 the successor's inbox carries the chief name" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-roadmap-chief.md" "$doc92bB" 2>/dev/null)" "3"
-check "92 the console-named predecessor's inbox still gets the handover marker" "$(cat "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-roadmap-console.md.handover" 2>/dev/null)" "DEMO-nextleg-${today}B-roadmap-chief"
-mkdir -p "$root/tester/chief92c"
-stub_doc predecessor > "$root/tester/chief92c/DEMO-nextleg-${today}A-console.md"
-chief next --bucket chief92c >/dev/null 2>&1
-check "92 next with the default name finds a console-named predecessor" "$([ -f "$root/tester/chief92c/DEMO-nextleg-${today}B-chief.md" ] && echo yes)" "yes"
-mkdir -p "$root/tester/chief92d"
-stub_doc predecessor > "$root/tester/chief92d/DEMO-nextleg-${today}A-roadmap-console.md"
-chief next --bucket chief92d --doc "$root/tester/chief92d/DEMO-nextleg-${today}A-roadmap-console.md" >/dev/null 2>&1
-check "92 next --doc on a console-named doc names the successor *-chief" "$([ -f "$root/tester/chief92d/DEMO-nextleg-${today}B-roadmap-chief.md" ] && echo yes)" "yes"
-mkdir -p "$root/tester/chief92e"
-: > "$root/tester/chief92e/DEMO-nextleg-${today}A-console.md"
-out92e="$(chief new --bucket chief92e)"
-token92e="$(token_of "$out92e")"
-check "92 new skips a letter a console-named doc already holds" "$([ -f "$root/tester/chief92e/DEMO-nextleg-${today}B-chief.md" ] && echo yes)" "yes"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/chief92e/DEMO-nextleg-${today}B-chief.md" "$token92e" >/dev/null 2>&1
-mkdir -p "$root/tester/chief92f"
-stub_doc predecessor > "$root/tester/chief92f/DEMO-nextleg-${today}A-console.md"
-: > "$root/tester/chief92f/DEMO-nextleg-${today}B-console.md"
-rc92f=0
-chief next --bucket chief92f --doc "$root/tester/chief92f/DEMO-nextleg-${today}A-console.md" >/dev/null 2>&1 || rc92f=$?
-check "92 next refuses a successor letter a console-named doc already holds" "$rc92f:$([ -e "$root/tester/chief92f/DEMO-nextleg-${today}B-chief.md" ] && echo dup || echo none)" "1:none"
-
-# --- 93: a bare `next` (no --name/--doc/CHIEF_DOC/--bucket/--prefix) never
-# resolves an older doc of the default name when the bucket holds a NEWER
-# nextleg doc of another name: the live chain is named roadmap-chief, the
-# default name chief matches only the weeks-old bare -chief doc.
-root93="$tmp/root93"; mkdir -p "$root93/tester/b93"
-stub_doc old > "$root93/tester/b93/ACME-nextleg-2026-10-01AG-chief.md"
-stub_doc live > "$root93/tester/b93/ACME-nextleg-2026-10-25FY-roadmap-chief.md"
-rc93=0; out93="$(chief_root "$root93" next --dry-run 2>&1)" || rc93=$?
-check "93 a bare next refuses when a newer doc of another name exists (rc 1)" "$rc93" "1"
-check "93 and never names the weeks-old doc as the predecessor" "$(printf '%s\n' "$out93" | grep -c '^would-doc:')" "0"
-check "93 the refusal lists the newer candidate" "$(printf '%s\n' "$out93" | grep -c 'ACME-nextleg-2026-10-25FY-roadmap-chief.md')" "1"
-check "93 the refusal says to pass --name or --doc" "$(printf '%s\n' "$out93" | grep -c 'pass --name or --doc')" "1"
-rc93n=0; out93n="$(chief_root "$root93" next --name roadmap-chief --dry-run 2>&1)" || rc93n=$?
-check "93 --name roadmap-chief still resolves the live doc (rc 0)" "$rc93n" "0"
-check "93 --name names a roadmap-chief successor" "$(printf '%s\n' "$out93n" | grep -c '^would-doc: .*-nextleg-.*-roadmap-chief\.md$')" "1"
-rc93d=0; chief_root "$root93" next --doc "$root93/tester/b93/ACME-nextleg-2026-10-01AG-chief.md" --dry-run >/dev/null 2>&1 || rc93d=$?
-check "93 --doc keeps resolving exactly the doc it names (rc 0)" "$rc93d" "0"
-# positive control: the newest doc IS the default name, so a bare next resolves it
-root93p="$tmp/root93p"; mkdir -p "$root93p/tester/b93"
-stub_doc pred > "$root93p/tester/b93/ACME-nextleg-${today}B-chief.md"
-rc93p=0; out93p="$(chief_root "$root93p" next --dry-run 2>&1)" || rc93p=$?
-check "93 positive control: a bare next over the default-named newest doc resolves (rc 0)" "$rc93p" "0"
-check "93 and names the successor letter C" "$(printf '%s\n' "$out93p" | grep -c "^would-doc: .*-nextleg-${today}C-chief\.md$")" "1"
-# letter wrap: AA is later than Z (a raw name sort puts AA first), so the newest is AA and the successor AB
-root93w="$tmp/root93w"; mkdir -p "$root93w/tester/b93"
-stub_doc old > "$root93w/tester/b93/ACME-nextleg-${today}Z-chief.md"
-stub_doc new > "$root93w/tester/b93/ACME-nextleg-${today}AA-chief.md"
-rc93w=0; out93w="$(chief_root "$root93w" next --dry-run 2>&1)" || rc93w=$?
-check "93 letter wrap: Z then AA resolves the AA doc, successor AB (rc 0)" "$rc93w:$(printf '%s\n' "$out93w" | grep -c "^would-doc: .*-nextleg-${today}AB-chief\.md$")" "0:1"
-# fork budget: the discovery loops add no basename exec per doc in the tree
-stub93="$tmp/stub93"; mkdir -p "$stub93"
-printf '#!/usr/bin/env bash\necho x >> "%s/basename.calls"\nexec /usr/bin/basename "$@"\n' "$stub93" > "$stub93/basename"; chmod +x "$stub93/basename"
-root93f2="$tmp/root93f2"; mkdir -p "$root93f2/tester/b93"
-stub_doc pred > "$root93f2/tester/b93/ACME-nextleg-${today}B-chief.md"
-root93f40="$tmp/root93f40"; mkdir -p "$root93f40/tester/b93"
-stub_doc pred > "$root93f40/tester/b93/ACME-nextleg-${today}B-chief.md"
-for _n in $(seq 10 49); do : > "$root93f40/tester/b93/ACME-nextleg-2026-09-${_n}A-other.md"; done
-rc93fa=0; : > "$stub93/basename.calls"; PATH="$stub93:$PATH" chief_root "$root93f2" next --dry-run >/dev/null 2>&1 || rc93fa=$?; calls93a="$(wc -l < "$stub93/basename.calls")"
-rc93fb=0; : > "$stub93/basename.calls"; PATH="$stub93:$PATH" chief_root "$root93f40" next --dry-run >/dev/null 2>&1 || rc93fb=$?; calls93b="$(wc -l < "$stub93/basename.calls")"
-check "93 the bare-next discovery forks no basename per doc (2 docs vs 42 docs, both runs rc 0)" "$rc93fa:$rc93fb:$calls93a" "0:0:$calls93b"
-
-# --- 94: `next` seeds the successor Live state with only the OPEN workers (the
-# labels the fleet manifest still lists) and the LAST GO. Closed workers' spans, the shift
-# prose and the prior-GO chain go verbatim to a history file the HANDOFF names;
-# a pool-disposition: line (read by the tick) stays.
-out94="$(chief new --bucket trim94)"
-token94="$(token_of "$out94")"
-doc94A="$root/tester/trim94/DEMO-nextleg-${today}A-chief.md"
-doc94B="$root/tester/trim94dst/DEMO-nextleg-${today}B-chief.md"
-handoff94A="$root/tester/trim94/DEMO-nextleg-${today}A-chief-HANDOFF.md"
-hist94="$root/tester/trim94dst/specs/history/chief-live-state-DEMO-nextleg-${today}A-chief.md"
-# shellcheck disable=SC2016  # backtick worker spans are literal fixture text
-legs94='workers: `N1:n-one:lock-one:11` `N2:n-two:lock-two:22`'
-for i in $(seq 1 20); do legs94="$legs94 \`C$i:nonce-closed-$i:lock-closed-$i:$i\`"; done
-legs94="$legs94 (KA 01:4x: SHIFT-NOTE-94 closed workers wrapped and pruned)"
-# shellcheck disable=SC2016  # literal fixture text
-go94='last GO: `94:aaaa1111` (ordinary), prior `93:bbbb2222` (PRIOR-GO-94) (prior `92:cccc3333` (older))'
-awk -v workers="$legs94" -v go="$go94" '
-    /^workers:/ { print workers; print "pool-disposition: DEMO-94 question POOL-LINE-94"; next }
-    /^last GO:/ { print go; next }
-    { print }' "$doc94A" > "$doc94A.new" && mv "$doc94A.new" "$doc94A"
-printf '{"workers":[{"label":"N1","doc":"%s/x/N1.md"},{"label":"N2","doc":"%s/x/N2.md"}]}\n' "$root" "$root" > "${doc94A%.md}.fleet.json"
-rc94=0
-chief next --bucket trim94dst --doc "$doc94A" >/dev/null 2>&1 || rc94=$?
-live94="$(awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f' "$doc94B" 2>/dev/null)"
-check "94 next succeeds with 20 closed workers on the workers line" "$rc94" "0"
-check "94 the successor Live state carries 0 closed workers" "$(printf '%s\n' "$live94" | grep -c 'C[0-9]*:nonce-closed')" "0"
-check "94 the successor Live state keeps open worker N1" "$(printf '%s\n' "$live94" | grep -cF 'N1:n-one:lock-one:11')" "1"
-check "94 the successor Live state keeps open worker N2" "$(printf '%s\n' "$live94" | grep -cF 'N2:n-two:lock-two:22')" "1"
-check "94 the shift prose is not carried" "$(printf '%s\n' "$live94" | grep -c 'SHIFT-NOTE-94')" "0"
-check "94 the pool-disposition: line is still carried" "$(printf '%s\n' "$live94" | grep -c '^pool-disposition: DEMO-94 question POOL-LINE-94$')" "1"
-# shellcheck disable=SC2016  # literal fixture text
-check "94 the successor keeps the last GO" "$(printf '%s\n' "$live94" | grep -c '^last GO: `94:aaaa1111` (ordinary)$')" "1"
-check "94 the prior-GO chain is not carried" "$(printf '%s\n' "$live94" | grep -c 'PRIOR-GO-94')" "0"
-check "94 the history file holds a closed span and the shift prose verbatim" "$(grep -F 'C20:nonce-closed-20:lock-closed-20:20' "$hist94" 2>/dev/null | grep -cF 'SHIFT-NOTE-94')" "1"
-check "94 the history file holds the prior GOs verbatim" "$(grep -cF "$go94" "$hist94" 2>/dev/null)" "1"
-check "94 the HANDOFF names the history file" "$(grep -cF "specs/history/chief-live-state-DEMO-nextleg-${today}A-chief.md" "$handoff94A" 2>/dev/null)" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$doc94A" "$token94" >/dev/null 2>&1
-
-# 94b: with no fleet manifest the open set is unknown: the workers block is seeded whole and nothing is spilled.
-out94b="$(chief new --bucket trim94b)"
-token94b="$(token_of "$out94b")"
-doc94bA="$root/tester/trim94b/DEMO-nextleg-${today}A-chief.md"
-doc94bB="$root/tester/trim94bdst/DEMO-nextleg-${today}B-chief.md"
-awk -v workers="$legs94" '/^workers:/ { print workers; next } { print }' "$doc94bA" > "$doc94bA.new" && mv "$doc94bA.new" "$doc94bA"
-rm -f "${doc94bA%.md}.fleet.json"
-chief next --bucket trim94bdst --doc "$doc94bA" >/dev/null 2>&1
-check "94b with no manifest every worker span is seeded" "$(grep -c 'C20:nonce-closed-20' "$doc94bB" 2>/dev/null)" "1"
-check "94b with no manifest no history file is written" "$([ -e "$root/tester/trim94bdst/specs/history" ] && echo yes || echo no)" "no"
-HANDOVER_DIR="$root" bash "$QL" release "$doc94bA" "$token94b" >/dev/null 2>&1
-
-# 94c-94e: seed94 <bucket> <workers line> <manifest json, or - for none> [<existing history text>] runs next on a fresh chief doc.
-seed94() {
-    local b="$1" workers="$2" man="$3" pre="${4:-}" out tok A h
-    out="$(chief new --bucket "$b")"; tok="$(token_of "$out")"
-    A="$root/tester/$b/DEMO-nextleg-${today}A-chief.md"
-    h="$root/tester/${b}dst/specs/history/chief-live-state-DEMO-nextleg-${today}A-chief.md"
-    awk -v workers="$workers" '/^workers:/ { print workers; next } { print }' "$A" > "$A.new" && mv "$A.new" "$A"
-    if [ "$man" = - ]; then rm -f "${A%.md}.fleet.json"; else printf '%s\n' "$man" > "${A%.md}.fleet.json"; fi
-    if [ -n "$pre" ]; then mkdir -p "${h%/*}"; printf '%s\n' "$pre" > "$h"; fi
-    if ! chief next --bucket "${b}dst" --doc "$A" >/dev/null 2>&1; then echo "FAIL - seed94 $b: chief next failed"; fails=$((fails+1)); fi
-    HANDOVER_DIR="$root" bash "$QL" release "$A" "$tok" >/dev/null 2>&1
-}
-man94="{\"workers\":[{\"label\":\"N1\",\"doc\":\"$root/x/N1.md\"},{\"label\":\"N2\",\"doc\":\"$root/x/N2.md\"}]}"
-
-# 94c: a manifest jq cannot read leaves the block whole and spills nothing.
-seed94 trim94c "$legs94" '{not json'
-doc94cB="$root/tester/trim94cdst/DEMO-nextleg-${today}B-chief.md"
-check "94c a malformed manifest seeds the complete workers block" "$(grep -Fxc "$legs94" "$doc94cB" 2>/dev/null)" "1"
-check "94c a malformed manifest writes no history file" "$([ -e "$root/tester/trim94cdst/specs/history" ] && echo yes || echo no)" "no"
-
-# 94f: a manifest row with no label cannot be matched to its span, so the block stays whole.
-seed94 trim94f "$legs94" "{\"workers\":[{\"doc\":\"$root/x/DEMO-1-N1-worker.md\"},{\"label\":\"N2\",\"doc\":\"$root/x/N2.md\"}]}"
-doc94fB="$root/tester/trim94fdst/DEMO-nextleg-${today}B-chief.md"
-check "94f a manifest row with no label seeds the complete workers block" "$(grep -Fxc "$legs94" "$doc94fB" 2>/dev/null)" "1"
-
-# 94d: a malformed span of an open worker is kept (the tick reads MALFORMED), a closed worker's is dropped.
-# shellcheck disable=SC2016  # literal fixture text
-seed94 trim94d 'workers: `N1:n-one:lock-one:11` `N2:n-two:lock-two` `C1:nonce-closed-1:lock-closed-1:1` (prose) `procs:2`' "$man94"
-doc94dB="$root/tester/trim94ddst/DEMO-nextleg-${today}B-chief.md"
-# shellcheck disable=SC2016  # literal fixture text
-check "94d the malformed span of an open worker is kept" "$(grep -cF '`N2:n-two:lock-two`' "$doc94dB" 2>/dev/null)" "1"
-check "94d the well-formed open span is kept" "$(grep -cF 'N1:n-one:lock-one:11' "$doc94dB" 2>/dev/null)" "1"
-check "94d the closed worker's span is dropped" "$(grep -c 'C1:nonce-closed-1' "$doc94dB" 2>/dev/null)" "0"
-
-# 94e: a history file that already exists (the tick tells a chief to move shift history there) survives next.
-seed94 trim94e "$legs94" "$man94" 'EARLIER-HISTORY-94'
-hist94e="$root/tester/trim94edst/specs/history/chief-live-state-DEMO-nextleg-${today}A-chief.md"
-check "94e the earlier history survives next" "$(grep -c '^EARLIER-HISTORY-94$' "$hist94e" 2>/dev/null)" "1"
-check "94e next appends the trimmed Live state after it" "$(grep -cF 'C20:nonce-closed-20:lock-closed-20:20' "$hist94e" 2>/dev/null)" "1"
-
-# --- 94g: `next` refuses to seed `workers: none` while the fleet
-# manifest holds open workers with a held queue lock; it names each worker and the
-# live-state.sh command. Nothing is seeded and the predecessor doc is untouched.
-# Control rows: an empty or absent manifest, rows without a held lock, lockless
-# rows, a `<...>` placeholder and a line that already lists spans seed as before.
-# mk94g <bucket> <workers line> <none|empty|locked|unlocked|lockless>: a fresh chief doc
-# whose workers: line and fleet manifest are set, then `next` run; rc/stderr in rc94g/err94g.
-mk94g() {
-    local b="$1" workers="$2" kind="$3" tok A w1 w2 t1="" t2="" rows
-    tok="$(token_of "$(chief new --bucket "$b")")"
-    A="$root/tester/$b/DEMO-nextleg-${today}A-chief.md"
-    w1="$root/tester/$b/DEMO-g94-N1-worker.md"; w2="$root/tester/$b/DEMO-g94-N2-worker.md"
-    printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' | tee "$w1" > "$w2"
-    awk -v workers="$workers" '/^workers:/ { print workers; next } { print }' "$A" > "$A.new" && mv "$A.new" "$A"
-    rows="{\"label\":\"N1\",\"doc\":\"$w1\"},{\"label\":\"N2\",\"doc\":\"$w2\"}"
-    case "$kind" in
-        none) rm -f "${A%.md}.fleet.json" ;;
-        empty) printf '{"workers":[]}\n' > "${A%.md}.fleet.json" ;;
-        lockless) printf '{"workers":[{"label":"N1","doc":"%s","lockless":true},{"label":"N2","doc":"%s","lockless":true}]}\n' "$w1" "$w2" > "${A%.md}.fleet.json" ;;
-        *) printf '{"workers":[%s]}\n' "$rows" > "${A%.md}.fleet.json" ;;
-    esac
-    case "$kind" in locked|lockless)
-        t1="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$w1" 2>/dev/null)")"
-        t2="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$w2" 2>/dev/null)")" ;;
-    esac
-    sum94g="$(cksum < "$A")"
-    rc94g=0
-    err94g="$(chief next --bucket "${b}dst" --doc "$A" 2>&1 >/dev/null)" || rc94g=$?
-    sumafter94g="$(cksum < "$A")"
-    [ -z "$t1" ] || HANDOVER_DIR="$root" bash "$QL" release "$w1" "$t1" >/dev/null 2>&1
-    [ -z "$t2" ] || HANDOVER_DIR="$root" bash "$QL" release "$w2" "$t2" >/dev/null 2>&1
-    HANDOVER_DIR="$root" bash "$QL" release "$A" "$tok" >/dev/null 2>&1
-}
-# shellcheck disable=SC2016  # literal fixture text
-mk94g refuse94g 'workers: none' locked
-doc94gB="$root/tester/refuse94gdst/DEMO-nextleg-${today}B-chief.md"
-check "94g next refuses (non-zero) a workers: none line over two open locked workers" "$([ "$rc94g" -ne 0 ] && echo refused || echo "rc=$rc94g")" "refused"
-check "94g the refusal names worker N1 and its doc stem" "$(printf '%s\n' "$err94g" | grep -c 'N1.*DEMO-g94-N1-worker')" "1"
-check "94g the refusal names worker N2 and its doc stem" "$(printf '%s\n' "$err94g" | grep -c 'N2.*DEMO-g94-N2-worker')" "1"
-check "94g the refusal names the live-state.sh command with --nonce per worker" "$(printf '%s\n' "$err94g" | grep -cE 'live-state\.sh .*--nonce N1=<nonce> --nonce N2=<nonce>')" "1"
-check "94g no successor doc is seeded" "$([ -e "$doc94gB" ] && echo yes || echo no)" "no"
-check "94g no successor manifest is copied" "$([ -e "${doc94gB%.md}.fleet.json" ] && echo yes || echo no)" "no"
-check "94g the predecessor doc is untouched" "$sumafter94g" "$sum94g"
-check "94g no HANDOFF is written" "$([ -e "$root/tester/refuse94g/DEMO-nextleg-${today}A-chief-HANDOFF.md" ] && echo yes || echo no)" "no"
-
-# shellcheck disable=SC2016  # literal fixture text
-mk94g ctl94gnone 'workers: none' none
-check "94g control: no manifest seeds as today" "$rc94g" "0"
-# shellcheck disable=SC2016  # literal fixture text
-mk94g ctl94gempty 'workers: none' empty
-check "94g control: an empty manifest seeds as today" "$rc94g" "0"
-# shellcheck disable=SC2016  # literal fixture text
-mk94g ctl94gunl 'workers: none' unlocked
-check "94g control: open rows holding no lock seed as today" "$rc94g" "0"
-# shellcheck disable=SC2016  # literal fixture text
-mk94g ctl94gll 'workers: none' lockless
-check "94g control: lockless rows seed as today" "$rc94g" "0"
-# shellcheck disable=SC2016  # literal fixture text
-mk94g ctl94gph 'workers: <none yet — filled by live-state.sh>' locked
-check "94g control: the <...> placeholder line seeds as today" "$rc94g" "0"
-# shellcheck disable=SC2016  # literal fixture text
-mk94g ctl94gpop 'workers: `N1:nonce-g1:lock-g1:11` `N2:nonce-g2:lock-g2:22`' locked
-check "94g control: a line that already lists spans seeds as today" "$rc94g" "0"
-# a partial entry (label only) is not a worker span: the open workers are still missing
-# shellcheck disable=SC2016  # literal fixture text
-mk94g refuse94gpart 'workers: `N1:`' locked
-check "94g next refuses a line whose only entry is a partial span" "$([ "$rc94g" -ne 0 ] && echo refused || echo "rc=$rc94g")" "refused"
-check "94g the partial-span refusal names worker N2" "$(printf '%s\n' "$err94g" | grep -c 'N2.*DEMO-g94-N2-worker')" "1"
-
-# --- 95: the HANDOFF's in-flight section: one pointer line per item from the
-# file names under specs/, capped, absent when empty, never a body, fail-open.
-hours_ago95() { date -d "$1 hours ago" '+%Y%m%d%H%M' 2>/dev/null || date -v-"$1"H '+%Y%m%d%H%M'; }  # gnu-ok: GNU date -d is paired with BSD date -v on this line
-item95() { # <bucket> <path under specs/> [hours old]
-    local f="$root/tester/$1/specs/$2"
-    mkdir -p "$(dirname "$f")"
-    printf '# MARKER95 heading\n\nMARKER95 body\n' > "$f"
-    [ -z "${3:-}" ] || touch -t "$(hours_ago95 "$3")" "$f"
-}
-next95() { chief next --bucket "${1}dst" --doc "$root/tester/$1/DEMO-nextleg-${today}A-chief.md" >/dev/null 2>&1; }
-handoff95() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}A-chief-HANDOFF.md"; }
-heading95='^## Start, plan and design in flight$'
-stamp95='changed [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$'
-
-# 95a: two items give two pointer lines, each with its path and status, newest first.
-chief new --bucket inf95a >/dev/null
-item95 inf95a designs/DEMO-951-alpha-design.md 3
-item95 inf95a plan/2026-01-01-beta-plan.md
-next95 inf95a
-h95="$(handoff95 inf95a)"
-check "95a one section heading" "$(grep -c "$heading95" "$h95")" "1"
-check "95a two pointer lines" "$(grep -c '^- specs/' "$h95")" "2"
-check "95a a design line carries its path, kind and key" "$(grep -cE "^- specs/designs/DEMO-951-alpha-design\.md — design, DEMO-951, $stamp95" "$h95")" "1"
-check "95a a name with no key says so" "$(grep -cE "^- specs/plan/2026-01-01-beta-plan\.md — plan, no ticket key, $stamp95" "$h95")" "1"
-check "95a the newest item comes first" "$(grep -m 1 '^- specs/' "$h95" | grep -c 'beta-plan')" "1"
-check "95a no count line under the cap" "$(grep -c '^+[0-9]* more$' "$h95")" "0"
-check "95a the note tells the successor to open an item only when it acts" "$(grep -c 'open an item only when you act on it' "$h95")" "1"
-
-# 95b: an item past the cap is a count, not a line; the oldest is the one dropped.
-chief new --bucket inf95b >/dev/null
-item95 inf95b proposals/DEMO-952-oldest-grill.md 5
-item95 inf95b designs/DEMO-953-middle-design.md 3
-item95 inf95b plans/DEMO-954-newest-plan.md
-CHIEF_INFLIGHT_CAP=2 next95 inf95b
-h95="$(handoff95 inf95b)"
-check "95b two pointer lines at a cap of two" "$(grep -c '^- specs/' "$h95")" "2"
-check "95b the third item is one count line" "$(grep -c '^+1 more$' "$h95")" "1"
-check "95b the third item has no line of its own" "$(grep -c 'DEMO-952-oldest-grill' "$h95")" "0"
-
-# 95c: no items, no section: no specs at all, then only what is not an item.
-chief new --bucket inf95c >/dev/null
-next95 inf95c
-check "95c no specs directory writes no heading" "$(grep -c "$heading95" "$(handoff95 inf95c)")" "0"
-chief new --bucket inf95d >/dev/null
-item95 inf95d designs/DEMO-955-side.md.critic-plan-r1.md
-item95 inf95d designs/DEMO-955-side.estimate.json
-item95 inf95d plan/DEMO-956/nested.md
-item95 inf95d specs-other/DEMO-957-elsewhere.md
-item95 inf95d decisions/DEMO-958-ruling.md
-item95 inf95d designs/DEMO-959-stale.md
-touch -t 202001010000 "$root/tester/inf95d/specs/designs/DEMO-959-stale.md"
-next95 inf95d
-h95="$(handoff95 inf95d)"
-check "95c sidecars, nested files, other directories and stale items write no heading" "$(grep -c "$heading95" "$h95")" "0"
-check "95c and no pointer line" "$(grep -c '^- specs/' "$h95")" "0"
-check "95c and no count line" "$(grep -c '^+[0-9]* more$' "$h95")" "0"
-
-# 95d: an item's heading and body never reach the HANDOFF or the successor doc.
-h95="$(handoff95 inf95a)"
-check "95d the item is listed" "$(grep -c 'DEMO-951-alpha-design' "$h95")" "1"
-check "95d no item body or heading in the HANDOFF" "$(grep -c 'MARKER95' "$h95")" "0"
-check "95d no item body or heading in the successor doc" "$(grep -c 'MARKER95' "$root/tester/inf95adst/DEMO-nextleg-${today}B-chief.md")" "0"
-
-# 95e: an unreadable source writes nothing and never stops the hand-over.
-chief new --bucket inf95e >/dev/null
-printf 'not a directory\n' > "$root/tester/inf95e/specs"
-rc95=0; next95 inf95e || rc95=$?
-check "95e a source that cannot be read: next exits 0" "$rc95" "0"
-check "95e and writes no heading" "$(grep -c "$heading95" "$(handoff95 inf95e)")" "0"
-chief new --bucket inf95f >/dev/null
-item95 inf95f plans/DEMO-960-readable.md
-mkdir -p "$root/tester/inf95f/specs/designs"
-chmod 000 "$root/tester/inf95f/specs/designs"
-rc95=0; next95 inf95f || rc95=$?
-chmod 755 "$root/tester/inf95f/specs/designs"
-check "95e one unreadable directory: next exits 0" "$rc95" "0"
-check "95e and the readable directories are still listed" "$(grep -c 'DEMO-960-readable' "$(handoff95 inf95f)")" "1"
-
-# 95f: the pointer bytes count toward the budget. Same-length buckets; the budget is
-# the empty fixture's final size, so only the pointers tip the second one over.
-chief new --bucket inf95x >/dev/null
-chief new --bucket inf95y >/dev/null
-item95 inf95y designs/DEMO-961-budget.md
-next95 inf95x
-HANDOFF_BUDGET_BYTES="$(wc -c < "$(handoff95 inf95x)")" next95 inf95y
-h95="$(handoff95 inf95y)"
-check "95f the pointer bytes tip the note into the pointer pass" "$(grep -c 'over the HANDOFF size budget — run: gh pr list' "$h95")" "1"
-check "95f the pointer is still listed" "$(grep -c 'DEMO-961-budget' "$h95")" "1"
-check "95f the over-budget note names the pointer bytes" "$(grep -cE '^> HANDOFF over budget: .*in-flight pointers [0-9]+ bytes' "$h95")" "1"
-
-# --- 96. no HANDOFF or chief doc names a script path that does not exist ----
-# The predecessor's hand-filled HANDOFF told the operator to run chief-kit/merge-fork-pr.sh;
-# the script is scripts/handover/merge-fork-pr.sh. No file in the repo names the wrong path
-# (it came from the chief's own prose), so 96a/96b build the fixture from the HANDOFF
-# template plus the line a predecessor wrote; 96c scans the real HANDOFF the writer renders
-# and the chief docs.
-missing_script_paths() {  # <file>... - each script path they name (scripts/..., or a dir/name.sh under scripts/ or scripts/handover/) that is not in this checkout
-    local f t
-    for f in "$@"; do
-        [ -r "$f" ] || { printf 'unreadable: %s\n' "$f"; continue; }  # a missing doc must fail the assertion, not pass it empty
-        # shellcheck disable=SC2016  # a literal ERE: the $ { } are characters to match, not expansions
-        grep -oE '[A-Za-z0-9_./${}<>-]+\.(sh|mjs)' "$f" 2>/dev/null | sort -u | while IFS= read -r t; do
-            t=${t#*>/}  # a <placeholder>/ prefix (<anchor>/scripts/...) is the checkout root
-            case "$t" in *[\$\{\<]*|/*|.*|*..*|*/X.sh) continue ;; esac  # a variable, a placeholder, an absolute or dotted path, the X.sh example
-            case "$t" in */*) ;; *) continue ;; esac
-            [ -e "$REPO_REAL/$t" ] || [ -e "$REPO_REAL/scripts/$t" ] || [ -e "$REPO_REAL/scripts/handover/$t" ] || printf '%s\n' "$t"
-        done
-    done
-}
-fix96="$tmp/fix96"; mkdir -p "$fix96"
-# shellcheck disable=SC2016  # the backticks are literal HANDOFF text
-{ cat "$REPO_REAL/docs/handover/chief-handoff-template.md"
-  printf '\n**Fork PR merge:** `bash <anchor>/scripts/handover/chief-kit/merge-fork-pr.sh acme-org/qmd 52 <head>`\n'; } > "$fix96/handoff-wrong.md"
-# shellcheck disable=SC2016  # the backticks are literal HANDOFF text
-{ cat "$REPO_REAL/docs/handover/chief-handoff-template.md"
-  printf '\n**Fork PR merge:** `bash <anchor>/scripts/handover/merge-fork-pr.sh acme-org/qmd 52 <head>`\n'; } > "$fix96/handoff-right.md"
-check "96a a HANDOFF that names chief-kit/merge-fork-pr.sh is caught" "$(missing_script_paths "$fix96/handoff-wrong.md")" "scripts/handover/chief-kit/merge-fork-pr.sh"
-check "96b the same HANDOFF naming scripts/handover/merge-fork-pr.sh is clean" "$(missing_script_paths "$fix96/handoff-right.md")" ""
-check "96b2 an unreadable document fails the scan instead of passing it empty" "$(missing_script_paths "$fix96/no-such.md")" "unreadable: $fix96/no-such.md"
-chief new --bucket p96 >/dev/null
-next95 p96
-check "96c the HANDOFF the writer renders names no missing script path" "$(missing_script_paths "$(handoff95 p96)")" ""
-check "96c the chief docs name no missing script path" "$(missing_script_paths "$REPO_REAL/docs/handover/chief-handoff-template.md" "$REPO_REAL/docs/handover/chief-template.md" "$REPO_REAL/docs/handover/running-a-chief.md" "$REPO_REAL/docs/handover/worker-preface.md" "$REPO_REAL/docs/handover/worker-brief-template.md" "$REPO_REAL"/docs/handover/chief-sections/*.md "$HERE/chief.sh")" ""
-
-cfg97="$tmp/cfg97"; sid97="0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
-reg97="$cfg97/projects/-fixture/$sid97/subagents"
-mkdir -p "$reg97"
-: > "$cfg97/projects/-fixture/$sid97.jsonl"
-printf '{"agentType":"judge-ro","description":"Judge j9844a on DEMO-9844","toolUseId":"toolu_a"}\n' > "$reg97/agent-a97a.meta.json"
-printf '{"agentType":"judge-ro","description":"Judge j9844b on DEMO-9844","toolUseId":"toolu_b"}\n' > "$reg97/agent-a97b.meta.json"
-printf '{"agentType":"judge-ro","description":"Delta judge PR 3579","toolUseId":"toolu_c"}\n' > "$reg97/agent-a97c.meta.json"
-printf '{"agentType":"Explore","description":"Judge j9844d on DEMO-9844","toolUseId":"toolu_d"}\n' > "$reg97/agent-a97d.meta.json"
-printf '{"agentType":"judge-ro","description":"Judge j9844e on DEMO-9844","toolUseId":"toolu_e"}\n' > "$reg97/agent-a97e.meta.json"
-mkdir -p "$root/tester/repo/verdicts/j9844b" "$root/tester/repo/verdicts/j9844e"
-printf '# VERDICT j9844b - judge\n' > "$root/tester/repo/verdicts/j9844b/judge.md"
-printf '# VERDICT j9844e - judge\n' > "$root/tester/repo/verdicts/j9844e/judge.md"
-touch -t 202001010000 "$root/tester/repo/verdicts/j9844e/judge.md"
-out97="$(chief new --bucket p97)"
-CLAUDE_CONFIG_DIR="$cfg97" CLAUDE_CODE_SESSION_ID="$sid97" chief next --bucket p97 >/dev/null 2>&1
-doc97B="$root/tester/p97/DEMO-nextleg-${today}B-chief.md"
-check "97 a judge qid dispatched with no verdict file is listed JUDGE-OWED" "$(grep -c '^JUDGE-OWED j9844a — Judge j9844a on DEMO-9844 — brief: ' "$doc97B")" "1"
-check "97 control: a judge qid with a verdict file is not listed" "$(grep -c 'JUDGE-OWED j9844b' "$doc97B")" "0"
-check "97 a reused qid whose only verdict predates the dispatch is still owed" "$(grep -c '^JUDGE-OWED j9844e — ' "$doc97B")" "1"
-check "97 a judge-ro child with no qid is listed unknown" "$(grep -c '^JUDGE-OWED unknown (a97c: Delta judge PR 3579)' "$doc97B")" "1"
-check "97 a child that is not judge-ro is not listed" "$(grep -c 'j9844d' "$doc97B")" "0"
-check "97 the owed list sits inside the pre-computed ACTION ZERO block" \
-    "$(awk '/^### Pre-computed by chief.sh next/ {b = NR} /^JUDGE-OWED j9844a / {o = NR} $0 == "## Live state" {c = NR} END {print (b && b < o && o < c) ? "yes" : "no"}' "$doc97B")" "yes"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/p97/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out97")" >/dev/null 2>&1
-out97n="$(chief new --bucket p97none)"
-mkdir -p "$cfg97/projects/-fixture/0a1b2c3d-4e5f-4a6b-8c7d-000000000000"
-: > "$cfg97/projects/-fixture/0a1b2c3d-4e5f-4a6b-8c7d-000000000000.jsonl"
-CLAUDE_CONFIG_DIR="$cfg97" CLAUDE_CODE_SESSION_ID="0a1b2c3d-4e5f-4a6b-8c7d-000000000000" chief next --bucket p97none >/dev/null 2>&1
-check "97 a session with no judge child says none owed" "$(grep -c '^JUDGE-OWED: none$' "$root/tester/p97none/DEMO-nextleg-${today}B-chief.md")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/p97none/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out97n")" >/dev/null 2>&1
-
-owe="$fixture_repo/scripts/handover/chief-kit/owe.sh"
-export OWED_SHIFT_SECS=21600
-ow_add() { OWE_NOW_EPOCH="$(( $(date +%s) - $2 ))" bash "$owe" add --bucket "$root/tester/$1" --chief ZZ --kind "$3" --text "$4" >/dev/null; }
-ow_handoff() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}B-chief-HANDOFF.md"; }
-ow_plain1=' || (XA 02:1xZ; MERGED 5001) 5051 echo foxtrot'
-ow_owed=' || (XB 03:1xZ; MERGED 5002) 5052 the lost proof ticket is owed'
-ow_hold=' || (XC 04:1xZ; MERGED 5003) 5053 charlie HOLD until 9001'
-ow_plain2=' || (XD 05:1xZ; MERGED 5004) 5054 golf hotel'
-ow_file=' || prior XE queue: (XE 06:5xZ; READY 5005) 5055 delta to file after the merge'
-mkq own10006a "$q_new$ow_plain1$ow_owed$ow_hold$ow_plain2$ow_file"; run91 own10006a
-check "10006 a queue with owed, HOLD and to-file segments: next exits 0" "$rc91" "0"
-check "10006 the owed, HOLD and to-file segments stay on the live queue: line, the plain ones move" \
-    "$(sed -n 's/^queue: //p' "$root/tester/own10006a/DEMO-nextleg-${today}C-chief.md")" "$q_new$ow_owed$ow_hold$ow_file || older segments of this line: specs/decisions/chief-history-$today.md"
-printf '## queue: older segments, trimmed by chief.sh next from DEMO-nextleg-%sB-chief\n\n%s\n\n' "$today" "$ow_plain1$ow_plain2" > "$tmp/own10006a.want-hist"
-check "10006 the history file holds the plain segments, byte for byte, and no owed one" "$(cmp -s "$tmp/own10006a.want-hist" "$root/tester/own10006a/specs/decisions/chief-history-$today.md" && echo same || echo differs)" "same"
-mkq own10006b "$q_new$ow_owed$ow_hold"; run91 own10006b
-check "10006 a queue whose older segments are all owed is seeded whole" "$(sed -n 's/^queue: //p' "$root/tester/own10006b/DEMO-nextleg-${today}C-chief.md")" "$q_new$ow_owed$ow_hold"
-check "10006 and no history file is written for it" "$([ -f "$root/tester/own10006b/specs/decisions/chief-history-$today.md" ] && echo yes || echo no)" "no"
-
-mkq own10006c "$q_new"
-ow_add own10006c 25200 ticket 'file the fold bug'
-ow_add own10006c 3600 ticket 'file the young bug'
-ow_add own10006c 36000 proof 'run the live succession'
-run91 own10006c
-check "10006 a ticket row with no key past one shift refuses next (exit 9)" "$rc91" "9"
-check "10006 the refusal names the stale row and its text" "$(printf '%s\n' "$out91" | grep -c 'o1 (chief ZZ, 7 h): file the fold bug')" "1"
-check "10006 the refusal does not name the young ticket row or the old proof row" "$(printf '%s\n' "$out91" | grep -cE 'young bug|live succession')" "0"
-check "10006 the refusal names the close command" "$(printf '%s\n' "$out91" | grep -c 'owe.sh close --bucket .* --id <id> --key <KEY>')" "1"
-check "10006 the refusal writes no HANDOFF" "$([ -f "$(ow_handoff own10006c)" ] && echo yes || echo no)" "no"
-bash "$owe" close --bucket "$root/tester/own10006c" --id o1 --key DEMO-77 >/dev/null
-run91 own10006c
-check "10006 closing the stale ticket row with a key lets next through" "$rc91" "0"
-check "10006 the HANDOFF has one Owed section" "$(grep -c '^## Owed$' "$(ow_handoff own10006c)")" "1"
-check "10006 the HANDOFF lists the open ticket row" "$(grep -c '^- o2 ticket, owed since .* by ZZ: file the young bug$' "$(ow_handoff own10006c)")" "1"
-check "10006 the HANDOFF lists the open proof row" "$(grep -c '^- o3 proof, owed since .* by ZZ: run the live succession$' "$(ow_handoff own10006c)")" "1"
-check "10006 the HANDOFF does not list the closed row" "$(grep -c 'file the fold bug' "$(ow_handoff own10006c)")" "0"
-mkq own10006d "$q_new"
-ow_add own10006d 3600 ticket 'file the young bug'
-OWED_SHIFT_SECS=60 run91 own10006d
-check "10006 OWED_SHIFT_SECS sets the shift: a one-hour row is past a one-minute shift (exit 9)" "$rc91" "9"
-OWED_SHIFT_SECS=0090 run91 own10006d
-check "10006 a zero-padded OWED_SHIFT_SECS reads as decimal, not octal (exit 9, not an arithmetic error)" "$rc91/$(printf '%s\n' "$out91" | grep -c 'no key after 0 h:')" "9/1"
-mkq own10006e "$q_new"; run91 own10006e
-check "10006 a bucket with no ledger hands over and has no Owed section" "$rc91/$(grep -c '^## Owed' "$(ow_handoff own10006e)")" "0/0"
-mkq own10006f "$q_new"
-printf '%s\n' 'not json' > "$root/tester/own10006f/owed.jsonl"; run91 own10006f
-check "10006 an unreadable ledger does not refuse next" "$rc91" "0"
-check "10006 an unreadable ledger is said on stderr" "$(printf '%s\n' "$out91" | grep -c 'owed ledger .* is unreadable')" "1"
-check "10006 an unreadable ledger is said in the HANDOFF" "$(grep -c 'owed.jsonl could not be read' "$(ow_handoff own10006f)")" "1"
+sect120="$REPO_REAL/docs/handover/chief-sections"
+check "120 T10 the rule-tag lint is clean on the template and the new section files" "$(bash "$REPO_REAL/scripts/lint/check-rule-tags.sh" "$REPO_REAL/docs/handover/chief-template.md" "$sect120/action-zero.md" "$sect120/dispatch.md" "$sect120/merge-go.md" "$sect120/handing-over.md" >/dev/null 2>&1; echo $?)" "0"
+check "120 T11 the doc's headings are in the order the readers parse" "$(grep '^## ' "$docB120" | tr '\n' '|')" "## ACTION ZERO — before anything else|## Live state|## Must disposition|## Current direction|## Compact instructions|## On demand|## Rulings — the RETASK channel|## Standing rules|## Results (newest at the bottom)|"
+check "120 T11 the card keeps the step numbers the readers parse, in order" "$(grep -oE '^(1|2|8|9|10|11|12|13)\. \*\*' "$docB120" | tr '\n' ' ')" "1. ** 2. ** 8. ** 9. ** 10. ** 11. ** 12. ** 13. ** "
+out120c="$(chief new --bucket b120card)"
+check "120 T11b a new doc's step-1 call carries --acquire --render-workers --summary" "$(grep -c 'action-zero.sh" --doc "<this document>" .* --acquire --render-workers --summary ".*chief.action-zero.txt"' "$root/tester/b120card/DEMO-nextleg-${today}A-chief.md")" "1"
+check "120 T11b a next doc's step-1 call carries --acquire --lock-only" "$(grep -c 'action-zero.sh" --doc "<this document>" .* --acquire --lock-only' "$docB120")" "1"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/b120card/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out120c")" >/dev/null 2>&1
+dir120="$(section_of "$docB120" 'Current direction' | sed '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
+check "120 T13 the Current direction is byte for byte the predecessor's" "$(printf '%s\n' "$dir120" | cmp -s - "$fx120/expected-direction.txt" && echo same || echo differs)" "same"
+prose120="$(LC_ALL=C awk 'NR == FNR { if ($0 != "" && index($0, "{{") == 0) s[$0] = 1; next } $0 != "" && ($0 in s) { n += length($0) + 1 } END { print n + 0 }' "$REPO_REAL/docs/handover/chief-template.md" "$docB120")"
+echo "# 120 T14 measure: template prose $prose120 of $(doc_whole "$docB120") bytes; line share against the predecessor: $(comm -12 <(sort -u "$tmp/docB120.first") <(sort -u "$docA120") | grep -c .) of $(grep -c . "$tmp/docB120.first") non-blank lines"
+check "120 T14 template prose is within its bound" "$([ "$prose120" -le 7200 ] && [ $((prose120 * 100 / $(doc_whole "$docB120"))) -le 20 ] && echo yes)" "yes"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

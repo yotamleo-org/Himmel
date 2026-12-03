@@ -21,13 +21,15 @@ ARM="$SCRIPT_DIR/arm-resume.sh"
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/arm-resume-seam-scrub.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
+mkdir "$TMP/session.suite" || exit 1
+export HIMMEL_TMP_ROOT="$TMP" TMPDIR="$TMP/session.suite"
 . "$SCRIPT_DIR/../lib/fleet-slots-shield.sh"
 fleet_slots_shield "$TMP" || exit 1
 export ARM_RESUME_LOG_DIR="$TMP/arm-logs"
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
 export SKILL_TELEMETRY_DIR="$TMP/telemetry"
 export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
-export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
+export HIMMEL_FLOW_RUNS_LEDGER="$TMPDIR/flow-runs.jsonl"
 unset HIMMEL_HEADROOM_PROXY HEADROOM_BIN ARMAUTOMERGE 2>/dev/null || true
 mkdir -p "$TMP/dotenv-empty"
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-empty"
@@ -141,7 +143,7 @@ chmod +x "$SCHED_STUB/crontab" "$SCHED_STUB/headroom"
 mkdir -p "$TMP/apps/Terminal.app" "$TMP/runners"
 dry_body() {
     local mark="$1" kind="$2" plat=linux-gnu term=none proxy=
-    case "$kind" in runner) plat=darwin23 ;; command) plat=darwin23 term=Terminal ;; at-proxied) proxy=1 ;; esac
+    case "$kind" in runner) plat=darwin23 ;; command) plat=darwin23 term=Terminal ;; at-proxied) proxy=1 ;; runner-proxied) plat=darwin23 proxy=1 ;; esac
     local -a envs=(env -u HIMMEL_BRIDGE_SESSION PATH="$STUB_BIN:$SCHED_STUB:$PATH" OSTYPE="$plat"
                    ARM_TERMINAL_APP="$term" ARM_APP_DIRS="$TMP/apps" ARM_RUNNER_DIR="$TMP/runners")
     [ "$mark" = 1 ] && envs+=(HIMMEL_BRIDGE_SESSION=1)
@@ -150,7 +152,7 @@ dry_body() {
     "${envs[@]}" bash "$ARM" --time "$(future_time)" --handover "$HANDOVER" --dry-run 2>/dev/null \
       | case "$kind" in
           at|at-proxied) awk '/^DRY arm-resume: would at -t/{on=1; next} /^    CMD$/{on=0} on{sub(/^    /,""); print}' ;;
-          runner)  awk '/^DRY arm-resume: runner \(/{on=1; next} /^DRY arm-resume:/{on=0} on{sub(/^    /,""); print}' ;;
+          runner|runner-proxied)  awk '/^DRY arm-resume: runner \(/{on=1; next} /^DRY arm-resume:/{on=0} on{sub(/^    /,""); print}' ;;
           command) awk '/^DRY arm-resume: command file \(/{on=1; next} /^DRY arm-resume:/{on=0} on{sub(/^    /,""); print}' ;;
         esac
 }
@@ -172,6 +174,14 @@ for kind in at at-proxied runner command; do
     B0=$(dry_body 0 "$kind")
     case "$B0" in *HIMMEL_BRIDGE_SESSION*) echo "FAIL T18 $kind body names the marker with none in the caller's env"; FAILED=$((FAILED + 1)) ;;
         *) echo "PASS T18 $kind body names no marker without one" ;; esac
+done
+for kind in at at-proxied runner runner-proxied; do
+    BT=$(dry_body 0 "$kind")
+    case "$kind" in *-proxied) want=proxied ;; *) want=bare ;; esac
+    case "$BT" in *"mode=proxied"*) got=proxied ;; *) got=bare ;; esac
+    assert_eq "S6 $kind yields the $want body" "$want" "$got"
+    if grep -q -E 'unset ARMAUTOMERGE [A-Z_ ]*[ ]PROMPT_TARGET_OK([ ;]|$)' <<<"$BT"; then echo "PASS S6 the $kind body clears PROMPT_TARGET_OK"
+    else echo "FAIL S6 the $kind body keeps PROMPT_TARGET_OK"; FAILED=$((FAILED + 1)); fi
 done
 wrapped_body() {
     HIMMEL_BRIDGE_SESSION=1 PATH="$STUB_BIN:$SCHED_STUB:$PATH" OSTYPE=linux-gnu ARM_TERMINAL_APP=none \
@@ -238,8 +248,25 @@ fi
 B_RUN=$(dry_body 1 runner)
 mkdir -p "$TMP/arm-logs"
 env -i PATH="$STUB_BIN:$SCHED_STUB:/usr/bin:/bin" HOME="$TMP" CLAUDE_REC="$TMP/rec-runner" WATCH=HIMMEL_BRIDGE_SESSION \
-    ARM_RESUME_LOG_DIR="$TMP/arm-logs" HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl" sh -c "$B_RUN" </dev/null >/dev/null 2>&1
+    ARM_RESUME_LOG_DIR="$TMP/arm-logs" HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" sh -c "$B_RUN" </dev/null >/dev/null 2>&1
 assert_eq "T18 the stub claude run from the crontab runner sees the marker" "HIMMEL_BRIDGE_SESSION=set" "$(cat "$TMP/rec-runner" 2>/dev/null)"
+
+maint_run() {
+    local body
+    body=$(env "$@" PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$ARM" --time "$(future_time)" \
+            --handover "$HANDOVER" --dry-run 2>&1 \
+          | awk '/^DRY arm-resume: would at -t/{on=1; next} /^    CMD$/{on=0} on{sub(/^    /,""); print}')
+    rm -f "$TMP/rec-maint"
+    env "$@" PATH="$STUB_BIN:$PATH" CLAUDE_REC="$TMP/rec-maint" WATCH="HIMMEL_HOOK_INTEGRITY_BYPASS_OK HIMMEL_MAINTAINER_ACTION" \
+        HIMMEL_PTY_SCRIPT_CMD="$TMP/no-such-script" sh -c "$body" </dev/null >/dev/null 2>&1
+    tr '\n' ' ' < "$TMP/rec-maint" 2>/dev/null || echo MISSING
+}
+assert_eq "S5 a resume armed from a maintainer session inherits neither the bypass nor the marker" \
+    "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=gone HIMMEL_MAINTAINER_ACTION=gone " \
+    "$(maint_run HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION=hook-edit)"
+assert_eq "S5 control: a resume armed from the operator's bypass shell keeps the bypass" \
+    "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=set HIMMEL_MAINTAINER_ACTION=gone " \
+    "$(maint_run -u HIMMEL_MAINTAINER_ACTION HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)"
 
 echo "---"
 if [ "$FAILED" -gt 0 ]; then echo "FAILED: $FAILED case(s)"; exit 1; fi

@@ -107,7 +107,7 @@ test('the shipped registry sets 850k per profile: impl and eval compact, docs st
 test('decision 751: every worker profile carries the Opus numbers, and no other profile does', () => {
   const real = PP.loadRegistry();
   const carrying = Object.entries(real.profiles).filter(([, spec]) => spec?.opusAutocompact !== undefined).map(([name]) => name).sort();
-  assert.deepEqual(carrying, ['worker-bus', 'worker-docs', 'worker-e2e', 'worker-eval', 'worker-impl', 'worker-vm']);
+  assert.deepEqual(carrying, ['maintainer-hooks', 'worker-bus','worker-docs', 'worker-e2e', 'worker-eval', 'worker-impl', 'worker-vm']);
   for (const name of carrying) {
     assert.equal(real.profiles[name].opusAutocompact, 850000, name);
     assert.equal(real.profiles[name].opusContextShare, 87, name);
@@ -179,8 +179,14 @@ for (const extra of [
     assert.match(baseline.stdout, /context=1m \(default\)/);
     assert.match(baseline.stdout, /--autocompact auto/);
     assert.equal(result.status, baseline.status, result.stdout + result.stderr);
-    assert.equal(result.stdout, baseline.stdout);
-    assert.equal(result.stderr, baseline.stderr);
+    const sessionDir = /(TMPDIR=[^\s]*\/himmel_tmp\/(?:[^\s/]+\/)*)session\.[A-Za-z0-9]+(?=[\s'"]|$)/g;
+    const norm = (s) => s.replace(sessionDir, '$1session.<id>');
+    assert.match(norm(baseline.stdout), /TMPDIR=\S*\/himmel_tmp\/\S*session\.<id>/);
+    const changed = baseline.stdout.replace('CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1', 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=0');
+    assert.notEqual(changed, baseline.stdout);
+    assert.notEqual(norm(changed), norm(baseline.stdout));
+    assert.equal(norm(result.stdout), norm(baseline.stdout));
+    assert.equal(norm(result.stderr), norm(baseline.stderr));
   });
 }
 

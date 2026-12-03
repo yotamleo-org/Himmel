@@ -26,8 +26,8 @@ run_lines() { grep -F '[RUN ] ' <<< "$1" | sed 's/^\[RUN \] //'; }
 # fixture below is copied from the real CI logs of green main run 41928036090
 # (head 11b19d623ec945b58496257457804e390f5cecaa, the first full run after the
 # run-shell-tests and uninstall-provenance split, shell-unit-shard 1..8): every suite
-# that ran >= 10s, with its measured seconds, except test-chief-wait-b.sh: its 392s
-# is its passing attempt in run 44304233310 (its CI attempts run 374-430s).
+# that ran >= 10s, with its measured seconds, except test-chief-wait-b.sh (392s, its passing attempt in run 44304233310; its CI attempts run 374-430s)
+# and test-chief-wait-pool.sh (379s, its passing attempt in run 45534820819).
 # The sandbox holds a stub for each, the runner packs them with the
 # committed ledger, and the measured seconds of each shard are summed.
 echo "== Case 22-fresh (HIMMEL-4075): the committed ledger balances measured shard time =="
@@ -112,12 +112,12 @@ scripts/guardrails/test-graphify-fence.sh	53
 scripts/guardrails/test-hook-probe.sh	10
 scripts/guardrails/test-lesson-write-fence.sh	191
 scripts/handover/chief-kit/test-append-results.sh	52
-scripts/handover/chief-kit/test-auto-go.sh	219
+scripts/handover/chief-kit/test-auto-go.sh	546
 scripts/handover/chief-kit/test-board.sh	90
 scripts/handover/chief-kit/test-brief-lint.sh	52
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	45
 scripts/handover/chief-kit/test-chief-wait-b.sh	392
-scripts/handover/chief-kit/test-chief-wait-pool.sh	168
+scripts/handover/chief-kit/test-chief-wait-pool.sh	379
 scripts/handover/chief-kit/test-chief-wait-r0.sh	201
 scripts/handover/chief-kit/test-chief-wait.sh	353
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	51
@@ -156,7 +156,9 @@ scripts/handover/chief-kit/test-worker-pretrust.sh	90
 scripts/handover/chief-kit/test-wrap-merged.sh	67
 scripts/handover/chief-kit/test-write-verdict.sh	43
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	11
-scripts/handover/chief/test-chief.sh	249
+scripts/handover/chief/test-chief-b.sh	80
+scripts/handover/chief/test-chief-c.sh	125
+scripts/handover/chief/test-chief.sh	44
 scripts/handover/test-arm-resume-1879.sh	388
 scripts/handover/test-arm-resume-bus-rebind.sh	19
 scripts/handover/test-arm-resume-context.sh	27

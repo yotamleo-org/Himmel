@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2086,SC2010  # A && B || C reporters; positional split of /proc stat; ls /proc/<pid>/fd probe
+# shellcheck disable=SC2015,SC2086,SC2010,SC2016  # stub scripts expand their own $1; A && B || C reporters; positional split of /proc stat; ls /proc/<pid>/fd probe
 # scripts/test-tmp-reap.sh - suite for tmp-reap.sh, the /tmp
 # preserve-then-reap reaper. Hermetic: every root is a scratch dir reached
 # through TMP_REAP_TMP_ROOT / TMP_REAP_ARCHIVE_ROOT / TMP_REAP_SESSIONS_DIR;
@@ -35,9 +35,11 @@ SCRIPT="$HERE/tmp-reap.sh"
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/tmp-reap-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 HOLD_PID=""
-cleanup() { [ -n "$HOLD_PID" ] && kill "$HOLD_PID" 2>/dev/null; rm -rf "$T"; }
+cleanup() { [ -n "$HOLD_PID" ] && kill "$HOLD_PID" 2>/dev/null; for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
-T="$(cd "$T" && pwd)"
+T="$(cd "$T" && pwd -P)"
+export HIMMEL_TMP_ROOT="$T/disk"
+D_PIDS=""
 fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) ;; esac; }
@@ -364,6 +366,7 @@ echo "== 14. judge-dir.sh =="
 JDS="$HERE/judge-dir.sh"
 jd() { TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_SESSIONS_DIR="$SESS" bash "$JDS" "$@"; }
 build_tree
+chmod 700 "$JD"
 d="$(jd 9201)"; rc=$?
 check "14. creates and prints the dir" "$d" "$JD/j9201"
 check "14. rc 0" "$rc" 0
@@ -387,7 +390,7 @@ d="$(jd 9a 2>/dev/null)"; rc=$?; check "14. non-numeric PR refused" "$rc" 2; che
 d="$(jd 9201 B 2>/dev/null)"; rc=$?; check "14. suffix outside [a-z] refused" "$rc" 2; check "14. ... and prints no dir" "$d" ""
 d="$(jd 9201 ab 2>/dev/null)"; rc=$?; check "14. multi-char suffix refused" "$rc" 2
 d="$(jd 2>/dev/null)"; rc=$?; check "14. no PR refused" "$rc" 2
-rm -rf "$JD"; build_tree
+rm -rf "$JD"; build_tree; chmod 700 "$JD"
 sleep 300 & OTHER=$!
 mkdir -p "$JD/j9301"; echo "$OTHER $(pstart "$OTHER")" > "$JD/j9301/.holder"
 d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 1; check "14. ... and prints no dir" "$d" ""
@@ -403,7 +406,7 @@ out="$(reap --apply --judge 9303)"; exists "14. ... and tmp-reap keeps the fresh
 # two judges (distinct session wrappers) starting at the same instant with the
 # check-to-write gap forced open: exactly one may win a shared PR+suffix
 conc() { # <judge-dir.sh> <PR> <sufA> <sufB> [PATH for the judge]: rc per worker lands in $ROOT/cc/rc{A,B}
-    rm -rf "$JD" "$ROOT/cc"; build_tree; mkdir -p "$ROOT/cc"
+    rm -rf "$JD" "$ROOT/cc"; build_tree; chmod 700 "$JD"; mkdir -p "$ROOT/cc"
     local w suf pids=""
     for w in A B; do
         [ "$w" = A ] && suf="$3" || suf="$4"
@@ -427,7 +430,7 @@ conc "$JDS" 9602 a b
 check "14. simultaneous, different suffixes: both win (negative control)" "$(cat "$ROOT/cc/rcA" 2>/dev/null)$(cat "$ROOT/cc/rcB" 2>/dev/null)" 00
 # no flock on PATH (macOS): the mkdir lock must give the same one-winner result
 NOFLOCK="$T/noflock-bin"; mkdir -p "$NOFLOCK"
-for t in bash cat id mkdir rmdir sleep; do ln -sf "$(command -v "$t")" "$NOFLOCK/$t"; done
+for t in bash cat id mkdir rmdir sleep stat; do ln -sf "$(command -v "$t")" "$NOFLOCK/$t"; done
 conc "$JDS" 9603 "" "" "$NOFLOCK"
 check "14. no flock, simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 1 "
 check "14. ... via the mkdir lock (no .lock file), released on exit" "$([ ! -e "$JD/j9603/.lock" ] && [ ! -e "$JD/j9603/.lock.d" ] && echo clean)" clean
@@ -442,6 +445,101 @@ if [ -w "$ROOT" ]; then echo "ok - 14. (writable despite chmod, e.g. root: unwri
     d="$(jd 9202 2>/dev/null)"; rc=$?; check "14. mkdir failure fails loudly" "$([ "$rc" -ne 0 ] && echo nonzero)" nonzero; check "14. ... and prints no dir" "$d" ""
 fi
 chmod 755 "$ROOT"
+
+echo "== 16. the disk temp root (HIMMEL_TMP_ROOT) =="
+DK="$HIMMEL_TMP_ROOT"; rm -rf "$DK" "$ROOT"; mkdir -p "$ROOT" "$DK"
+for d in run.old run.new run.held run.argv other-old session.live session.idle session.cron session.at; do mkdir -p "$DK/$d"; done
+printf 'x\n' > "$DK/run.old/f"; printf 'x\n' > "$DK/run.new/f"; printf 'x\n' > "$DK/run.held/f"; printf 'x\n' > "$DK/run.argv/f"
+printf 'x\n' > "$DK/other-old/f"; printf 'log\n' > "$DK/quiet-run-suite-1.log"
+mkdir -p "$DK/locks/himmel-shell-suite-x.lock" "$DK/locks/himmel-shell-suite-x.lock.q"; printf '4242\n' > "$DK/locks/himmel-shell-suite-x.lock/owner"
+mkdir -p "$DK/session.live/fix-old" "$DK/session.live/fix-new" "$DK/session.idle/fix"
+printf 'x\n' > "$DK/session.live/fix-old/f"; printf 'x\n' > "$DK/session.live/fix-new/f"
+find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
+touch "$DK/run.new/f" "$DK/session.live/fix-new/f"
+( exec 3< "$DK/run.held/f"; exec sleep 120 ) & HELD_D=$!; D_PIDS="$D_PIDS $HELD_D"
+bash -c 'sleep 120; :' _ "$DK/run.argv" & ARGV_D=$!; D_PIDS="$D_PIDS $ARGV_D"
+i=0; while [ "$i" -lt 50 ]; do case "$(tr '\0' '\n' < "/proc/$ARGV_D/cmdline" 2>/dev/null)" in *"$DK/run.argv"*) break ;; esac; sleep 0.1; i=$((i+1)); done
+i=0; while [ "$i" -lt 50 ]; do fds="$(ls -l "/proc/$HELD_D/fd" 2>/dev/null)"; case "$fds" in *"$DK/run.held/f"*) break ;; esac; sleep 0.1; i=$((i+1)); done
+DBIN="$T/disk-bin"; mkdir -p "$DBIN"
+printf '#!/bin/sh\n[ "$1" = -l ] && echo "0 4 * * * TMPDIR=%s/session.cron runner"\n' "$DK" > "$DBIN/crontab"
+printf '#!/bin/sh\nprintf "7\\tSat Nov 28 21:00:00 2026 a me\\n"\n' > "$DBIN/atq"
+printf '#!/bin/sh\n[ "$1" = -c ] && [ "$2" = 7 ] && echo "export TMPDIR=%s/session.at"\n' "$DK" > "$DBIN/at"
+chmod +x "$DBIN"/*
+dreap() { TMP_REAP_CRONTAB="$DBIN/crontab" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" reap "$@"; }
+before="$(find "$DK" | sort)"
+out="$(dreap)"
+check "16. dry-run leaves the disk root identical" "$(find "$DK" | sort)" "$before"
+contains "16. dry-run lists an unused old run dir" "$out" "REAP temp-root $DK/run.old ("
+contains "16. dry-run lists an unused old quiet-run log" "$out" "REAP temp-root $DK/quiet-run-suite-1.log ("
+contains "16. dry-run lists an idle session dir whole" "$out" "REAP temp-root $DK/session.idle ("
+contains "16. dry-run keeps a run dir a live process holds open" "$out" "KEEP temp-root $DK/run.held (process"
+contains "16. dry-run keeps a run dir a live process names in its argv" "$out" "KEEP temp-root $DK/run.argv (process"
+ln -s "$DK" "$T/disklink"
+aout="$(HIMMEL_TMP_ROOT="$T/disklink" dreap)"
+contains "16. a root given through a symlink still keeps a run dir a live process holds open" "$aout" "KEEP temp-root $DK/run.held (process"
+mkdir -p "$DK/run.aliasarg" "$DK/session.aliascron"; old "$DK/run.aliasarg" "$DK/session.aliascron"
+bash -c 'sleep 120; :' _ "$T/disklink/run.aliasarg" & ALIAS_D=$!; D_PIDS="$D_PIDS $ALIAS_D"
+printf '#!/bin/sh\n[ "$1" = -l ] && echo "0 4 * * * TMPDIR=%s/session.aliascron runner"\n' "$T/disklink" > "$DBIN/crontab.alias"; chmod +x "$DBIN/crontab.alias"
+i=0; while [ "$i" -lt 50 ]; do case "$(tr '\0' '\n' < "/proc/$ALIAS_D/cmdline" 2>/dev/null)" in *"$T/disklink/run.aliasarg"*) break ;; esac; sleep 0.1; i=$((i+1)); done
+aout="$(HIMMEL_TMP_ROOT="$T/disklink" TMP_REAP_CRONTAB="$DBIN/crontab.alias" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" reap)"
+contains "16. a run dir a live process names through the root alias is kept" "$aout" "KEEP temp-root $DK/run.aliasarg (process"
+check "16. a session dir a crontab names through the root alias is not listed whole" "$(printf '%s\n' "$aout" | grep -c "^REAP temp-root $DK/session.aliascron (")" 0
+contains "16. ... while with no crontab line the same dir is listed whole (control)" "$(HIMMEL_TMP_ROOT="$T/disklink" TMP_REAP_CRONTAB="$DBIN/no-crontab" TMP_REAP_ATQ="$DBIN/no-atq" reap)" "REAP temp-root $DK/session.aliascron ("
+rm -rf "$DK/run.aliasarg" "$DK/session.aliascron"
+bad="$(printf '%s\n' "$out" | grep -F -e "REAP temp-root $DK/run.held (" -e "REAP temp-root $DK/run.argv (" -e "REAP temp-root $DK/run.new (" -e "REAP temp-root $DK/other-old (" -e "REAP temp-root $DK/session.live (" -e "REAP temp-root $DK/session.cron (" -e "REAP temp-root $DK/session.at (")"; brc=$?
+check "16. dry-run lists no held, argv-named, young or foreign entry" "$brc:$bad" "1:"
+check "16. dry-run lists nothing under the suite lock dir, however old" "$(printf '%s\n' "$out" | grep -c "$DK/locks")" 0
+out="$(dreap --apply)"; rc=$?
+check "16. apply rc 0" "$rc" 0
+exists "16. an old suite lock under locks/ survives the reaper" "$DK/locks/himmel-shell-suite-x.lock/owner"
+exists "16. its waiter queue dir survives too" "$DK/locks/himmel-shell-suite-x.lock.q"
+absent "16. unused old run dir reaped" "$DK/run.old"
+absent "16. unused old quiet-run log reaped" "$DK/quiet-run-suite-1.log"
+absent "16. idle session dir reaped whole" "$DK/session.idle"
+absent "16. a live session's stale entry reaped" "$DK/session.live/fix-old"
+exists "16. a live session's young entry kept" "$DK/session.live/fix-new"
+exists "16. a run dir a live process holds open kept" "$DK/run.held"
+exists "16. a run dir a live process names in its argv kept" "$DK/run.argv"
+exists "16. a young run dir kept" "$DK/run.new"
+exists "16. an entry himmel did not make never touched" "$DK/other-old"
+exists "16. a session dir a crontab line names kept" "$DK/session.cron"
+exists "16. a session dir a queued at job names kept" "$DK/session.at"
+mkdir -p "$DK/session.free"; old "$DK/session.free"
+mv "$DBIN/atq" "$DBIN/atq.ok"; printf '#!/bin/sh\nexit 1\n' > "$DBIN/atq"; chmod +x "$DBIN/atq"
+out="$(dreap)"
+check "16. an unreadable at queue lists no idle session dir whole" "$(printf '%s\n' "$out" | grep -c "^REAP temp-root $DK/session\.[a-z]* (")" 0
+mv "$DBIN/atq.ok" "$DBIN/atq"
+contains "16. ... while a readable queue lists the unnamed one (control)" "$(dreap)" "REAP temp-root $DK/session.free ("
+out="$(TMP_REAP_CRONTAB="$DBIN/crontab" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID=99998 bash "$SCRIPT" --session "$LIVE" 2>&1)"
+check "16. a scoped run never touches the disk root" "$(printf '%s\n' "$out" | grep -c 'temp-root')" 0
+printf '#!/bin/sh\necho "crontab: cannot read the spool" >&2\nexit 1\n' > "$DBIN/crontab"
+check "16. an unreadable crontab lists no idle session dir whole" "$(dreap | grep -c "^REAP temp-root $DK/session\.[a-z]* (")" 0
+printf '#!/bin/sh\necho "no crontab for me" >&2\nexit 1\n' > "$DBIN/crontab"
+contains "16. ... while no crontab at all is no reference (control)" "$(dreap)" "REAP temp-root $DK/session.free ("
+mkdir -p "$DK/session.free/locked"; old "$DK/session.free/locked" "$DK/session.free"; chmod 000 "$DK/session.free/locked"
+if [ -r "$DK/session.free/locked" ]; then echo "ok - 16. (unreadable dir still readable, e.g. root: walk-failure case skipped)"; else
+    contains "16. a session dir whose age walk fails is kept, never reaped whole" "$(dreap)" "KEEP temp-root $DK/session.free/locked"
+fi
+chmod 755 "$DK/session.free/locked"
+DJ="$DK/claude-$(id -u)"; mkdir -p "$DJ/j9701" "$DJ/j9702" "$DJ/j9703"
+: > "$DJ/j9701/f"; printf '%s\n' "999999 5" > "$DJ/j9701/.holder"
+: > "$DJ/j9702/f"; sleep 300 & JH_D=$!; D_PIDS="$D_PIDS $JH_D"; [ "$(pstart "$JH_D")" -gt 0 ] 2>/dev/null || { echo "FATAL: the live holder has no start time"; exit 1; }; printf '%s\n' "$JH_D $(pstart "$JH_D")" > "$DJ/j9702/.holder"
+: > "$DJ/j9703/f"; printf '%s\n' "999999 5" > "$DJ/j9703/.holder"
+old "$DJ/j9701" "$DJ/j9702"
+out="$(dreap --apply)"
+absent "16. an old judge dir under the disk root whose holder is dead is reaped" "$DJ/j9701"
+exists "16. a judge dir under the disk root whose holder is live is kept" "$DJ/j9702"
+absent "16. a fresh judge dir under the disk root with a dead holder is reaped at once" "$DJ/j9703"
+mkdir -p "$ROOT/claude-$(id -u)/j9704"; : > "$ROOT/claude-$(id -u)/j9704/f"; printf '%s\n' "999999 5" > "$ROOT/claude-$(id -u)/j9704/.holder"
+dreap --apply >/dev/null
+absent "16. a legacy judge dir under the old /tmp root is still reaped (control)" "$ROOT/claude-$(id -u)/j9704"
+mkdir -p "$T/disk2" "$T/linkroot/j9705"; : > "$T/linkroot/j9705/f"; printf '%s\n' "999999 5" > "$T/linkroot/j9705/.holder"
+ln -s "$T/linkroot" "$T/disk2/claude-$(id -u)" || { echo "FATAL: cannot link the symlinked root fixture"; exit 1; }
+[ -d "$T/disk2/claude-$(id -u)/j9705" ] || { echo "FATAL: the symlinked root fixture does not reach j9705"; exit 1; }
+HIMMEL_TMP_ROOT="$T/disk2" dreap --apply >/dev/null; rc=$?
+check "16. the run over a symlinked claude-<uid> root exits 0" "$rc" 0
+exists "16. a judge dir behind a symlinked claude-<uid> under the disk root is never reaped" "$T/linkroot/j9705"
+for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }

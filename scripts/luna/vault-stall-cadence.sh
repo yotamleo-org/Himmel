@@ -2,11 +2,13 @@
 # vault-stall-cadence.sh — detect a luna vault auto-commit STALL and remediate
 # the known-benign pre-commit refusals; alert on everything else.
 #
-# WHY: the vault auto-commits every ~10 min (Obsidian github-sync, through the
-# vault's no-stash pre-commit wrapper). When a hook refuses, the commit just
-# stops: the paths stay STAGED and nothing alerts. Five stalls of one class so
-# far (session artefacts under handovers/ tripping shellcheck, check-json or a
-# gitleaks entropy rule), each fixed by hand hours later.
+# WHY: the vault is committed every ~10 min by the sweeper
+# (scripts/luna/vault-sweep-cadence.sh, through the vault's no-stash pre-commit
+# wrapper) with Obsidian closed; github-sync is the legacy alternative committer.
+# When a hook refuses, the commit just stops: the paths stay STAGED and nothing
+# alerts. Five stalls of one class so far (session artefacts under handovers/
+# tripping shellcheck, check-json or a gitleaks entropy rule), each fixed by hand
+# hours later.
 #
 #   vault-stall-cadence.sh run [--vault PATH] [--dry-run]   one pass (cron fires this)
 #   vault-stall-cadence.sh arm [--vault PATH] [--force] [--dry-run]
@@ -19,7 +21,6 @@
 # and nothing staged, a vault that has no git remote and no sync plugin gets its
 # notes untouched for VAULT_STALL_MIN minutes committed locally, so a single-writer
 # vault with nothing else to commit it stops showing as dirty (doctor C3). Never
-# pushes; the vault's hooks run.
 #
 # DETECT: staged paths exist AND the newest commit is older than
 # VAULT_STALL_MIN minutes (default 25, two missed syncs). The refusal is
@@ -55,20 +56,25 @@
 # rc 0 ONLY the edited config files are committed (`git commit --only`, through
 # pre-commit, never --no-verify), and the next sync flushes the staged backlog,
 # which this script never touches. It never runs `pre-commit install` (that
-# clobbers the no-stash wrapper).
+# clobbers the no-stash wrapper). A repair is reported in one line (hook, files,
+# what changed) to the live chief's inbox, Telegram when none is live
+# (scripts/luna/vault-stall-chief.sh, kind cadence:vault-stall-repair).
 #
-# ALERT (scripts/luna/cadence-alert.sh: Telegram once + cadence-alerts.log),
+# ALERT (scripts/luna/cadence-alert.sh through vault-stall-chief.sh: the live chief
+# first, else Telegram once; plus cadence-alerts.log),
 # no commit: any other hook, rule or shape; any file outside handovers/; a
 # remediation already present; a class that stalls again within 24 h of its
 # own remediation (the fix did not hold, e.g. a luna-upgrade clobbered it); or
 # a hook still failing after the edit (the edit is then rolled back). An alert
 # names hook, rule, file and line, never the secret. A healthy pass clears it.
 #
-# Concurrency: github-sync is the vault's other writer. A run skips (`busy`,
-# exit 0) while .git/index.lock exists, and a flock keeps runs from overlapping.
+# Concurrency: the vault's one committer is the sweeper (or, instead of it, github-sync;
+# never both). A run skips (`busy`, exit 0) while .git/index.lock exists or the sweeper
+# holds <git-dir>/vault-writer.lock, and a flock keeps runs from overlapping.
 #
 # Seams (tests): VAULT_STALL_STATE_DIR, VAULT_STALL_MIN, VAULT_STALL_GITLEAKS,
-# VAULT_STALL_CRONTAB, VAULT_STALL_RUNNER_DIR, plus cadence-alert.sh's own.
+# VAULT_STALL_CRONTAB, VAULT_STALL_RUNNER_DIR, plus cadence-alert.sh's and
+# vault-stall-chief.sh's own.
 # Platform: cron (Linux/macOS). Windows development is parked.
 set -uo pipefail
 
@@ -311,7 +317,7 @@ alert() {
     reason="${reason:0:160}"
     if [ "$dry" -eq 1 ]; then echo "vault-stall: would alert: $reason"; return 0; fi
     echo "vault-stall: ALERT $reason"
-    bash "$ALERT" fail "$WORKER" "$reason" "$STATE_DIR/last-run.log"
+    CADENCE_ALERT_SEND_CMD="${CADENCE_ALERT_SEND_CMD:-$SCRIPT_DIR/vault-stall-chief.sh}" bash "$ALERT" fail "$WORKER" "$reason" "$STATE_DIR/last-run.log"
 }
 
 # A remediation runs as four phases that share cmd_run's vault, dry, now, classes,
@@ -421,6 +427,21 @@ commit_edits() {
     for c in $classes; do printf '%s\t%s\t%s\n' "$now" "$c" "$vault" >> "$STATE_DIR/remediated.tsv"; done
     echo "vault-stall: REMEDIATED $classes - committed $files; the next sync flushes the backlog"
     bash "$ALERT" clear "$WORKER"
+    report_repair
+}
+
+report_repair() {
+    local c what="" w line more=""
+    for c in $classes; do
+        case "$c" in
+            gitleaks:*) w="allowlisted the canonical ${c#gitleaks:} shape in .gitleaks.toml" ;;
+            *) w="added $CANON_EXCLUDE to the $c exclude in .pre-commit-config.yaml" ;;
+        esac
+        what="${what:+$what; }$w"
+    done
+    [ "$nbenign" -le 3 ] || more=" (+$((nbenign - 3)) more)"
+    line="vault-stall REPAIRED: ${benign%, }$more - $what and committed; the next sweep flushes the backlog."
+    HIMMEL_ALERT_KIND=cadence:vault-stall-repair bash "$SCRIPT_DIR/vault-stall-chief.sh" "${line:0:300}" || true
 }
 
 run_phases() {
@@ -482,15 +503,63 @@ retry_refused_commit() {
     fi
 }
 
+lane_patterns() {
+    local vault="$1" hook="$1/scripts/hooks/check-pr-lane-staged.sh" lane churn
+    LANE_RE="" CHURN_RE=""
+    [ "$(git -C "$vault" symbolic-ref -q HEAD)" = refs/heads/main ] || return 0
+    [ -f "$hook" ] && grep -q 'id: pr-lane-isolation' "$vault/.pre-commit-config.yaml" 2>/dev/null || return 0
+    lane="$(sed -n "s/^lane='\(.*\)'\$/\1/p" "$hook")"
+    churn="$(sed -n "s/^churn='\(.*\)'\$/\1/p" "$hook")"
+    [ -n "$lane" ] && [ -n "$churn" ] || return 0
+    LANE_RE="$lane" CHURN_RE="$churn"
+}
+
+is_lane() { [ -n "$LANE_RE" ] && [[ "$1" =~ $LANE_RE ]] && ! [[ "$1" =~ $CHURN_RE ]]; }
+
+lane_moves() {
+    local vault="$1" gitdir="$2" out="$3" idx st p q rc=0
+    idx="$out.idx"
+    : >"$out"
+    cp "$gitdir/index" "$idx" || return 1
+    { GIT_INDEX_FILE="$idx" git -C "$vault" add -A >/dev/null 2>&1 \
+        && GIT_INDEX_FILE="$idx" git -C "$vault" diff --cached --name-status -M -z >"$idx.diff"; } || rc=1
+    if [ "$rc" -eq 0 ]; then
+        while IFS= read -r -d '' st && IFS= read -r -d '' p; do
+            case "$st" in R*) IFS= read -r -d '' q ;; *) continue ;; esac
+            if is_lane "$p" || is_lane "$q"; then printf '%s\0%s\0' "$p" "$q" >>"$out"; fi
+        done <"$idx.diff"
+    fi
+    rm -f "$idx" "$idx.diff"
+    return "$rc"
+}
+in_list() {
+    local x
+    while IFS= read -r -d '' x; do [ "$x" != "$1" ] || return 0; done
+    return 1
+}
+
 autocommit_vault() {
     local vault="$1" gitdir="$2" dry="$3" thr="$4" now="$5" last="$6"
-    local paths mtimes p m n=0 changed
+    local paths mtimes p m n=0 changed held="" shown
+    lane_patterns "$vault"
     paths="$(mktemp "${TMPDIR:-/tmp}/vault-ac.XXXXXX")" || return 0
     mtimes="$paths.m"; changed="$paths.c"
     : >"$mtimes"; : >"$changed"
+    local moves="$paths.mv"
+    : >"$moves"
+    if [ -n "$LANE_RE" ] && ! lane_moves "$vault" "$gitdir" "$moves"; then
+        echo "vault-stall: cannot check for moves into or out of the PR lane; auto-commit skipped"
+        rm -f "$paths" "$mtimes" "$changed" "$moves"; return 0
+    fi
     while IFS= read -r -d '' p; do
         case "$p" in handovers/*) continue ;; esac
         [[ "$p" =~ $FOCUS_STAGE_RE ]] && continue
+        if is_lane "$p" || in_list "$p" <"$moves"; then
+            shown="$p"
+            case "$p" in *[[:cntrl:]]*) shown="$(printf '%q' "$p")" ;; esac
+            held="${held:+$held, }$shown"
+            continue
+        fi
         if [ -e "$vault/$p" ] || [ -L "$vault/$p" ]; then
             m="$(file_mtime "$vault/$p")"
             case "$m" in '' | *[!0-9]*) continue ;; esac
@@ -502,6 +571,8 @@ autocommit_vault() {
         printf '%s\0' "$p" >>"$paths"; printf '%s\n' "$m" >>"$mtimes"
         n=$((n + 1))
     done < <(git -C "$vault" ls-files -m -o --exclude-standard -z)
+    rm -f "$moves"
+    [ -z "$held" ] || echo "vault-stall: left unstaged on main (PR lane, commit these on a branch): $held"
     if [ "$n" -eq 0 ]; then rm -f "$paths" "$mtimes" "$changed"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "vault-stall: would auto-commit $n note(s)"; rm -f "$paths" "$mtimes" "$changed"; return 0; fi
     if git --literal-pathspecs -C "$vault" add --pathspec-from-file="$paths" --pathspec-file-nul >/dev/null 2>&1; then
@@ -558,6 +629,9 @@ cmd_run() {
         exec 9>"$STATE_DIR/run.lock"
         # prim-ok: busy runs must skip immediately with exit 0; with_lock waits instead.
         flock -n 9 || { echo "vault-stall: busy (another run holds $STATE_DIR/run.lock)"; return 0; }
+        exec 8>"$gitdir/vault-writer.lock" || return 2
+        # prim-ok: busy runs must skip immediately with exit 0; with_lock waits instead.
+        flock -n 8 || { echo "vault-stall: busy (the vault sweeper holds vault-writer.lock)"; return 0; }
     fi
     if [ -e "$gitdir/index.lock" ]; then echo "vault-stall: busy (index.lock held - the sync is mid-commit)"; return 0; fi
 
@@ -608,13 +682,15 @@ cmd_run() {
     classify "$REPLAY_DIR" "$out"
     local cause; cause="$(refusal_cause "$out" "$hook_rc")"
     out=""; rm -rf "$REPLAY_DIR"
-    local bad="" classes="" nbad=0 r
+    local bad="" classes="" nbad=0 r benign="" nbenign=0
     while IFS= read -r r; do
         [ -n "$r" ] || continue
         IFS="$US" read -r v c _ <<<"$r"
         echo "  $v $c $(describe "$r")"
         [ "$dry" -eq 1 ] || echo "$v $c $(describe "$r")" >> "$STATE_DIR/last-run.log"
         if [ "$v" = benign ]; then
+            nbenign=$((nbenign + 1))
+            [ "$nbenign" -le 3 ] && benign="$benign$(describe "$r"), "
             case " $classes " in *" $c "*) ;; *) classes="${classes:+$classes }$c" ;; esac
         else
             nbad=$((nbad + 1))

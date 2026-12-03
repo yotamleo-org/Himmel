@@ -5,10 +5,11 @@
 # WHY: himmel-doctor flagged the missing pre-commit/commit-msg hooks (C16) for
 # nine days and nobody saw it, because nothing ran the doctor on a
 # schedule. This is the visibility half; repair is `himmel-update`'s drift pass.
-# The one thing a run does besides look: it prunes the holds registers with
+# A run does two things besides look: it prunes the holds registers with
 # `holds.py gc` before the doctor reads them (holds_maintenance below: holds-gc.log
 # holds the run's passes and ends with its summary, which `status` shows;
-# holds-gc.next names the register to serve first). Nothing else here fixes anything.
+# holds-gc.next names the register to serve first), and it calls
+# scripts/proof/run.sh. Nothing else here fixes anything.
 #
 #   doctor-cadence.sh run                  one pass (what cron fires)
 #   doctor-cadence.sh arm [--time HH:MM] [--force] [--dry-run]
@@ -136,7 +137,7 @@ holds_gc_note() { printf '%s %s\n' "$(date +%FT%T)" "$*" >> "$STATE_DIR/holds-gc
 holds_maintenance() { # <primary root>
     local root="$1" py="$1/scripts/handover/chief-kit/holds.py" holds="${HOME:-}/.himmel/state/holds"
     local nextf="$STATE_DIR/holds-gc.next" passes="${DOCTORCAD_HOLDS_GC_PASSES:-12}" budget="${DOCTORCAD_HOLDS_GC_BUDGET:-120}"
-    local reg repo i k n end out rc tmo want w waited="" start=0 total=0 served=0 starved=0 partial=0 failed=0 waiting=0 progress stop_at=""
+    local reg repo i k n end out rc tmo want w left waited="" start=0 total=0 served=0 starved=0 partial=0 failed=0 waiting=0 progress stop_at=""
     local -a repos=() count=() state=()
     [[ "$passes" =~ ^[0-9]+$ ]] || passes=12
     [[ "$budget" =~ ^[0-9]+$ ]] || budget=120
@@ -145,10 +146,12 @@ holds_maintenance() { # <primary root>
     [ -d "$holds" ] || { holds_gc_note "skipped: no holds register on this station"; return 0; }
     command -v python3 >/dev/null 2>&1 || { holds_gc_note "skipped: python3 not on PATH"; return 0; }
     tmo="$(command -v timeout || command -v gtimeout || true)"
+    end=$((SECONDS + 10#$budget))
     for reg in "$holds"/%2F*; do
         [ -d "$reg" ] || continue
         repo="$(printf '%s' "${reg##*/}" | sed -e 's/%2F/\//g' -e 's/%25/%/g')"
-        if ${tmo:+"$tmo" -k 1 10} python3 -I "$py" repo-gone --repo "$repo" </dev/null >/dev/null 2>&1; then
+        left=$((end - SECONDS))
+        if [ "$left" -ge 1 ] && ${tmo:+"$tmo" -k 1 "$((left < 10 ? left : 10))"} python3 -I "$py" repo-gone --repo "$repo" </dev/null >/dev/null 2>&1; then
             holds_gc_note "skip $repo: the repo is gone"
             continue
         fi
@@ -159,7 +162,6 @@ holds_maintenance() { # <primary root>
     for ((i = 0; i < n; i++)); do
         if [ "${repos[i]}" = "$want" ] || { [ -z "$want" ] && [ "${repos[i]}" = "$root" ]; }; then start=$i; break; fi
     done
-    end=$((SECONDS + 10#$budget))
     progress=1
     while [ "$progress" -eq 1 ] && [ "$n" -gt 0 ]; do
         progress=0
@@ -208,7 +210,7 @@ holds_maintenance() { # <primary root>
 # cmd_run is a plain pass; cmd_arm/cmd_status/cmd_disarm are the contract
 # test-wizard-cadence-registry.sh lints every registry row for.
 cmd_run() (
-    local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 knock_on=0 todo="" cause="" graph_alerts="" delivered=1
+    local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 knock_on=0 todo="" cause="" graph_alerts="" delivered=1 want kind failed_sevs=""
     local sent_dir="${CADENCE_ALERT_DEDUPE_DIR:-${HOME:-}/.himmel/state/cadence-alert-sent}"
     root="$(resolve_primary)" || { echo "doctor-cadence: cannot resolve the primary checkout" >&2; return 2; }
     mkdir -p "$STATE_DIR" || return 2
@@ -229,6 +231,7 @@ cmd_run() (
     [ "$lock_rc" -eq 1 ] && return 0
     [ "$lock_rc" -eq 0 ] || { echo "doctor-cadence: cannot acquire the run lock" >&2; return 2; }
     holds_maintenance "$root"
+    [ ! -f "$root/scripts/proof/run.sh" ] || bash "$root/scripts/proof/run.sh" </dev/null 9>&- || true
     out="$STATE_DIR/last-run.log"
     (cd "$root" && bash "$root/scripts/himmel-doctor.sh" --no-color </dev/null) > "$out" 2>&1
     if ! grep -q '^Summary: ' "$out"; then
@@ -245,10 +248,13 @@ cmd_run() (
     printf '%s\n' "$keys" | sed '/^$/d' > "$kf"
     doctor_state_publish "$STATE_DIR" "$kf" \
         "$(grep -c '^FAIL ' "$kf")" "$(grep -c '^WARN ' "$kf")" || true
+    for want in FAIL WARN; do
+    new="" detail="" new_n=0 shown=0 todo="" cause="" knock_on=0
     while IFS= read -r k; do
         [ -n "$k" ] || continue
         [ "$first" -eq 0 ] && grep -qxF "$k" "$STATE_DIR/alerted.tsv" && continue
         sev="${k%% *}"
+        [ "$sev" = "$want" ] || continue
         [ "$first" -eq 1 ] && [ "$sev" != FAIL ] && continue
         new="${new:+$new, }$k"
         new_n=$((new_n + 1))
@@ -273,16 +279,31 @@ cmd_run() (
         # went away and came back; THIS script's prev-diff is the dedupe.
         bash "$root/scripts/luna/cadence-alert.sh" clear himmel-doctor
         [ "$shown" -lt "$new_n" ] && detail="$detail; +$((new_n - shown)) more, see $out"
-        CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$root/scripts/luna/cadence-alert.sh" fail himmel-doctor "$new_n new finding$([ "$new_n" -eq 1 ] || echo s): $detail" "$out" \
+        kind=""; [ "$want" = FAIL ] && kind=doctor-fail
+        CADENCE_ALERT_KIND="$kind" CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$root/scripts/luna/cadence-alert.sh" fail himmel-doctor "$new_n new finding$([ "$new_n" -eq 1 ] || echo s): $detail" "$out" \
             "${cause:-a doctor check reports a problem it did not at the previous run}" \
-            "${todo:-run bash scripts/himmel-doctor.sh and read the lines for the ids above}" || delivered=0
+            "${todo:-run bash scripts/himmel-doctor.sh and read the lines for the ids above}" || { delivered=0; failed_sevs="$failed_sevs $want"; }
     fi
+    done
     # alerted.tsv is still the PREVIOUS run here: a WARN in both is persisting.
     [ "$first" -eq 0 ] && file_persisting_warns "$root" "$keys" "$out"
     # advance the baseline only after a delivered alert; a disappeared finding
     # leaves it, so one that comes back alerts again.
-    if [ "$delivered" -eq 0 ]; then rm -f "$kf"; return 1; fi
-    mv -f "$kf" "$STATE_DIR/alerted.tsv"
+    if [ "$delivered" -eq 0 ]; then
+        local merged src grep_rc
+        merged="$(mktemp "$STATE_DIR/.keys.XXXXXX")" || { rm -f "$kf"; return 1; }
+        for want in FAIL WARN; do
+            src="$kf"
+            case "$failed_sevs" in *" $want"*) src="$STATE_DIR/alerted.tsv" ;; esac
+            [ -f "$src" ] || continue
+            grep "^$want " "$src" >> "$merged"; grep_rc=$?
+            [ "$grep_rc" -le 1 ] || { rm -f "$merged" "$kf"; return 1; }
+        done
+        mv -f "$merged" "$STATE_DIR/alerted.tsv" || rm -f "$merged"
+        rm -f "$kf"
+        return 1
+    fi
+    mv -f "$kf" "$STATE_DIR/alerted.tsv" || { rm -f "$kf"; return 1; }
     return 0
 )
 

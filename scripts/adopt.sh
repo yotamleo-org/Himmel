@@ -175,6 +175,14 @@ PORTABLE_FILES=(
   scripts/hooks/lib/shell-tokenize.sh
   scripts/lib/guard-empty-expansion.sh
   scripts/lib/bash-ast.sh
+  scripts/hooks/lib/hook-jq.sh
+  scripts/harnesses/registry.jq
+  scripts/harnesses/harness.schema.json
+  scripts/harnesses/claude.json
+  scripts/harnesses/codex.json
+  scripts/harnesses/antigravity.json
+  scripts/harnesses/grok.json
+  scripts/harnesses/cursor.json
   scripts/hooks/check-commit-msg.sh
   scripts/lib/project-mode.sh
   scripts/lib/load-dotenv.sh
@@ -206,6 +214,8 @@ PORTABLE_FILES=(
   scripts/lib/coderabbit-signal.sh
   scripts/lib/gh-ci-cache.sh
   scripts/lib/gh-graphql-budget.sh
+  scripts/lib/gh-quota.sh
+  scripts/lib/open-review-threads.sh
   scripts/lib/gh-read.sh
   scripts/lib/merge-block-alert.sh
   scripts/lib/required-checks.sh
@@ -259,6 +269,8 @@ PORTABLE_FILES=(
   scripts/worktree.sh
   scripts/clean.sh
   scripts/_new-worktree.sh
+  scripts/lib/station-env.sh
+  scripts/lib/seed-worktree-local.sh
   scripts/handover/resume.sh
   scripts/handover/resume-context.sh
   scripts/handover/bug.sh
@@ -287,6 +299,36 @@ seed_merge_trust_paths() {
     echo "  error: cannot seed $dest" >&2
     return 1
   }
+  prov_record create file "$dest" --scope project --class code --row adopter-scripts \
+    --writer adopt.sh --pre-absent --post-file "$dest" \
+    || echo "  warning: provenance record failed for $dest (uninstall will keep it)" >&2
+}
+
+CLAUDE_ONLY_CRITICS_MARKER='"_generated": "adopt.sh found no codex CLI'
+seed_claude_only_critics() {
+  local dest="$TARGET/scripts/cr/critics.local.json"
+  [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  [[ -e "$dest" || -L "$dest" ]] && return 0
+  command -v codex >/dev/null 2>&1 && return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: seed the Claude-only reviewer overlay in $dest (no codex CLI on PATH, only if absent)"
+    return 0
+  fi
+  mkdir -p "$(dirname "$dest")"
+  (set -C; cat > "$dest" <<'JSON'
+{
+  "_generated": "adopt.sh found no codex CLI, so this project reviews with Claude alone. Delete this file once codex is installed to make codex a hard, required reviewer again.",
+  "panel": [
+    { "slug": "codex", "mode": "best-effort", "required": false },
+    { "slug": "claude", "model": "claude-opus-5-5", "provider": "claude-subscription", "effort": "medium", "mode": "hard" }
+  ]
+}
+JSON
+  ) || {
+    echo "  error: cannot seed $dest" >&2
+    return 1
+  }
+  echo "  scripts/cr/critics.local.json: Claude-only reviewer overlay (no codex CLI found)"
   prov_record create file "$dest" --scope project --class code --row adopter-scripts \
     --writer adopt.sh --pre-absent --post-file "$dest" \
     || echo "  warning: provenance record failed for $dest (uninstall will keep it)" >&2
@@ -390,6 +432,7 @@ require_tools() {
 # never left overwritten: it is skipped (restored from the snapshot), added to
 # COPY_REFUSED, and the run exits non-zero at the end.
 COPY_REFUSED=()
+COPY_SRC=""
 copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
@@ -408,7 +451,7 @@ copy_recorded() {
     fi
     pre=(--pre-file "$snap" --backup)
   fi
-  if ! run cp "$HIMMEL_ROOT/$f" "$dest"; then
+  if ! run cp "${COPY_SRC:-$HIMMEL_ROOT/$f}" "$dest"; then
     # a failed cp may have truncated the destination: put the user's file back, keep the snapshot if that fails too
     if [ "$op" = replace ] && [ -n "$tmp" ]; then
       if cp -p "$tmp" "$dest"; then
@@ -445,7 +488,7 @@ copy_recorded() {
     fi
   elif [ "$op" = replace ]; then
     if [[ $DRY_RUN -eq 1 ]]; then
-      cmp -s "$HIMMEL_ROOT/$f" "$dest" || echo "  would replace $f (backed up to $(prov_dir)/provenance-backups/)"
+      copy_matches "$f" "$dest" || echo "  would replace $f (backed up to $(prov_dir)/provenance-backups/)"
     else
       # the ledger stores the canonical path (/private/var on macOS), $dest the logical one: match the canonical path
       phys="$(_prov_abs_path "$dest" 2>/dev/null || printf '%s' "$dest")"
@@ -484,11 +527,72 @@ copy_portable() {
   local f
   for f in "${PORTABLE_FILES[@]}"; do
     case "$f" in
+      scripts/lib/seed-worktree-local.sh) copy_seed_script "$f" ;;
       *.sh) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
     echo "  $f"
   done
+}
+
+render_seed_script() {
+  local set
+  set=$(bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --print-hook-set) || return 1
+  SEED_SET="$set" awk '/^SEED_HOOK_SET_JSON=/ { print "SEED_HOOK_SET_JSON=\047" ENVIRON["SEED_SET"] "\047"; next } { print }' \
+    "$HIMMEL_ROOT/$1"
+}
+
+copy_matches() {
+  case "$1" in
+    scripts/lib/seed-worktree-local.sh) render_seed_script "$1" | cmp -s - "$2" ;;
+    *) cmp -s "$HIMMEL_ROOT/$1" "$2" ;;
+  esac
+}
+
+copy_seed_script() {
+  local f="$1" built rc=0
+  if [[ $DRY_RUN -eq 1 ]]; then copy_recorded "$f" exec; return; fi
+  built=$(mktemp -t adopt-seed.XXXXXX) || return 1
+  if render_seed_script "$f" > "$built" && grep -q "^SEED_HOOK_SET_JSON='\[" "$built" && chmod +x "$built"; then
+    COPY_SRC="$built" copy_recorded "$f" exec || rc=$?
+  else
+    echo "ERROR: cannot write the hook-set list into $f (no SEED_HOOK_SET_JSON line was rewritten)" >&2
+    rc=1
+  fi
+  rm -f "$built"
+  return "$rc"
+}
+
+git_common_dir() {
+  ( CDPATH=''; cd "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P )
+}
+
+reseed_worktrees() {
+  [[ -e "$TARGET/.git" ]] || return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: seed the local keys into each worktree of $TARGET"
+    return 0
+  fi
+  if [[ "${NODE_AVAILABLE:-1}" -eq 0 ]]; then
+    echo "  WARNING: node not found -- existing worktrees of $TARGET were not re-seeded; re-run adopt once node is installed" >&2
+    return 0
+  fi
+  local list wt common
+  common=$(git_common_dir "$TARGET") || return 0
+  list=$(node "$HIMMEL_ROOT/scripts/himmelctl/lib/repo-facts.js" worktrees "$TARGET") || {
+    echo "  WARNING: existing worktrees of $TARGET were not re-seeded" >&2
+    return 0
+  }
+  local main_checkout="${list%%$'\n'*}"
+  while IFS= read -r wt; do
+    [[ -d "$wt" && ! "$wt" -ef "$TARGET" && ! "$wt" -ef "$main_checkout" ]] || continue
+    if ! { [[ "$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)" -ef "$wt" ]] && [[ "$(git_common_dir "$wt")" -ef "$common" ]]; }; then
+      echo "  WARNING: $wt is listed but is not a worktree of $TARGET -- not seeded (git worktree prune)" >&2
+      continue
+    fi
+    bash "$HIMMEL_ROOT/scripts/lib/seed-worktree-local.sh" "$TARGET" "$wt" \
+      || echo "  WARNING: worktree $wt was not seeded (see above)" >&2
+  done <<< "$list"
 }
 
 wire_local_trio() {
@@ -629,6 +733,8 @@ commit_install() {
   for f in "${PORTABLE_FILES[@]}" .claude/settings.json .gitignore .worktreeinclude scripts/ci/ci-trust-paths.txt; do
     [[ -e "$TARGET/$f" ]] && paths+=("$f")
   done
+  grep -qF "$CLAUDE_ONLY_CRITICS_MARKER" "$TARGET/scripts/cr/critics.local.json" 2>/dev/null \
+    && paths+=(scripts/cr/critics.local.json)
   if [[ -z "$(git -C "$TARGET" status --porcelain -- "${paths[@]}")" ]]; then
     return 0
   fi
@@ -666,8 +772,8 @@ install_plugins() {
   local args=(--scope "$SCOPE")
   [[ $DRY_RUN -eq 1 ]] && args+=(--dry-run)
   if [[ "$SCOPE" == "project" ]]; then
-    # project scope writes to the CWD's .claude/settings.json — run from $TARGET
-    # so plugins land in the adopted repo, not wherever adopt was invoked.
+    args+=(--strip-user-enable)
+    [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--settings "$TARGET/.claude/settings.local.json")
     ( cd "$TARGET" && bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}" )
   else
     bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}"
@@ -681,7 +787,7 @@ install_plugins() {
 wire_statusline_core() {
   local settings
   if [[ "$SCOPE" == "project" ]]; then
-    settings="$TARGET/.claude/settings.json"
+    settings="$TARGET/.claude/settings.local.json"
   else
     settings="$HOME/.claude/settings.json"
   fi
@@ -698,7 +804,8 @@ wire_statusline_core() {
 wire_himmel_repo_core() {
   local settings
   if [[ "$SCOPE" == "project" ]]; then
-    settings="$TARGET/.claude/settings.json"
+    echo "  env.HIMMEL_REPO: not written to the shared file at project scope"
+    return
   else
     settings="$HOME/.claude/settings.json"
   fi
@@ -716,10 +823,14 @@ wire_himmel_repo_core() {
 wire_luna_vault_path() {
   local dest="$1" settings
   if [[ "$SCOPE" == "project" ]]; then
-    settings="$TARGET/.claude/settings.json"
-  else
-    settings="$HOME/.claude/settings.json"
+    settings="$TARGET/.claude/settings.local.json"
+    echo "  env.LUNA_VAULT_PATH: not written at project scope; station-env copies it from himmel.conf (to record this vault there: himmelctl config set luna.vaultPath $(printf '%q' "$dest"))"
+    bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionend "$settings" "$HIMMEL_ROOT" "$DRY_RUN" \
+      || echo "  WARNING: the SessionEnd hook was not wired into $settings; re-run adopt" >&2
+    move_sessionend_to_local || echo "  WARNING: the SessionEnd hook was not moved to the local file; re-run adopt" >&2
+    return
   fi
+  settings="$HOME/.claude/settings.json"
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: wire env.LUNA_VAULT_PATH and the SessionEnd hook → $settings (vault: $dest)"
     return
@@ -747,10 +858,10 @@ wire_handover_dir_luna() {
   fi
   hdir="$dest/handovers"
   if [[ "$SCOPE" == "project" ]]; then
-    settings="$TARGET/.claude/settings.json"
-  else
-    settings="$HOME/.claude/settings.json"
+    echo "  env.HANDOVER_DIR: not written at project scope (station-env copies it from himmel.conf)"
+    return
   fi
+  settings="$HOME/.claude/settings.json"
   # PRESERVE an operator-selected HANDOVER_DIR: a
   # routine re-adopt must reproduce state, never silently reset it.
   # /handover-setup is documented as "the only place the state-root location
@@ -783,13 +894,7 @@ wire_handover_dir_luna() {
       return
     fi
   done
-  # set-handover-dir.sh writes the .env of the repo it runs in: the project's
-  # own for a project install, the himmel clone's for a user-scope install.
-  if [[ "$SCOPE" == "project" ]]; then
-    envfile="$TARGET/.env"
-  else
-    envfile="$HIMMEL_ROOT/.env"
-  fi
+  envfile="$HIMMEL_ROOT/.env"
   if [[ -f "$envfile" ]] && grep -qE '^[[:space:]]*HANDOVER_DIR=' "$envfile"; then
     echo "  HANDOVER_DIR already set in $envfile (via /handover-setup) — leaving it, not wiring env.HANDOVER_DIR into $settings"
     return
@@ -925,7 +1030,7 @@ wire_graphify_core() {
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: graphify_install"
     if [[ "$SCOPE" == "project" ]]; then
-      echo "DRY: claude mcp add -s project graphify -- graphify-mcp"
+      echo "DRY: register graphify MCP on demand (graph mcp-profile), not in $TARGET/.mcp.json"
     else
       echo "DRY: register graphify MCP on demand (graph mcp-profile), not in ~/.claude.json"
     fi
@@ -933,19 +1038,9 @@ wire_graphify_core() {
     return 0
   fi
   # Install the CLI first; a failed install returns before we try to register
-  # the MCP server (there'd be no graphify-mcp entrypoint to register). MCP
-  # registration is the shared graphify-bin.sh impl — adopt's SCOPE (project|
-  # user) is a valid `claude mcp add -s` scope.
+  # the MCP server (there'd be no graphify-mcp entrypoint to register).
   graphify_install || { echo "  WARNING: graphify install failed — continuing without graphify." >&2; return 0; }
-  if [[ "$SCOPE" == "project" ]]; then
-    # project scope writes the committed .mcp.json relative to CWD (mirrors
-    # install_plugins) — run from $TARGET so it lands in the adopted repo.
-    ( cd "$TARGET" && graphify_register_mcp "$SCOPE" )
-  else
-    # user/local: a personal config, so register on demand (the `graph`
-    # mcp-profile) instead of loading the server into every session.
-    graphify_register_mcp_on_demand
-  fi
+  graphify_register_mcp_on_demand
   # price the hooks in the ADOPTED repo, not himmel's own — adopt
   # targets $TARGET, so the root must be passed explicitly.
   graphify_price_hooks "$TARGET"
@@ -1607,6 +1702,131 @@ if (bundleOk) {
 ' "$HIMMEL_ROOT/scripts/himmelctl/lib/standalone-bundle.js" "$HIMMEL_ROOT/scripts/himmelctl/lib/helpers.js" "$HIMMEL_ROOT" "$TARGET"
 }
 
+move_sessionend_to_local() {
+  local shared="$TARGET/.claude/settings.json" local_f="$TARGET/.claude/settings.local.json"
+  [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: move the SessionEnd hook from $shared to $local_f"
+    return 0
+  fi
+  [[ -s "$shared" ]] || return 0
+  jq -e '[(.hooks.SessionEnd // [])[]?.hooks[]?.command // empty | select(test("scripts/hooks/end-session-wiki[.]sh"))] | length > 0' "$shared" >/dev/null 2>&1 || return 0
+  bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionend "$local_f" "$HIMMEL_ROOT" 0 || return 1
+  bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionend "$shared" 0
+}
+
+strip_shared_station_items() {
+  local shared="$TARGET/.claude/settings.json" local_f="$TARGET/.claude/settings.local.json" tmp
+  [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: strip the statusLine, HUD key, clone-path hooks and himmel marketplace entry from $shared"
+    return 0
+  fi
+  [[ -s "$shared" ]] || return 0
+  if ! jq -e 'type == "object"' "$shared" >/dev/null 2>&1; then
+    echo "  WARNING: $shared is not a JSON object -- leaving it as it is" >&2
+    return 0
+  fi
+  bash "$HIMMEL_ROOT/scripts/lib/unwire-statusline.sh" "$shared" || return 1
+  bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionstart "$shared" 0 || return 1
+  local moved=0
+  move_sessionend_to_local || moved=1
+  tmp="$(mktemp "$shared.stripstation.XXXXXX")" || return 1
+  cp -p "$shared" "$tmp" || { rm -f "$tmp"; return 1; }
+  # shellcheck disable=SC2016  # $loc is a jq variable
+  if jq --slurpfile loc <(cat "$local_f" 2>/dev/null || echo '{}') '
+      (if (.env | type) == "object" then del(.env.CLAUDE_HUD_ALLOW_EXTRA_CMD) | if (.env | length) == 0 then del(.env) else . end else . end)
+      | if (($loc[0].extraKnownMarketplaces.himmel // null) != null)
+           and ((.extraKnownMarketplaces | type) == "object")
+           and (.extraKnownMarketplaces.himmel.source.source? == "directory")
+        then del(.extraKnownMarketplaces.himmel)
+             | if (.extraKnownMarketplaces | length) == 0 then del(.extraKnownMarketplaces) else . end
+        else . end
+    ' "$shared" > "$tmp" && [[ -s "$tmp" ]]; then
+    if cmp -s "$tmp" "$shared"; then
+      rm -f "$tmp"
+    # prim-ok: the temp is a cp -p copy of the target in the same directory, so the rename is atomic and keeps its mode
+    elif ! mv "$tmp" "$shared"; then
+      rm -f "$tmp"
+      echo "  WARNING: could not replace $shared" >&2
+      return 1
+    fi
+  else
+    rm -f "$tmp"
+    echo "  WARNING: could not strip the HUD key / marketplace entry from $shared" >&2
+    return 1
+  fi
+  [[ $moved -eq 0 ]] || return 1
+  echo "  shared settings: station items stripped (replacements are in $local_f)"
+}
+
+strip_mcp_json_graphify() {
+  local f="$TARGET/.mcp.json" out tmp
+  [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: strip himmel's graphify server from $f"
+    return 0
+  fi
+  [[ -s "$f" ]] || return 0
+  jq -e '(.mcpServers.graphify.command? // "") | test("(^|/)graphify-mcp$")' "$f" >/dev/null 2>&1 || return 0
+  out="$(jq 'del(.mcpServers.graphify) | if (.mcpServers | length) == 0 then del(.mcpServers) else . end' "$f")" || return 1
+  if [[ "$out" == "{}" ]]; then
+    rm -f "$f" || return 1
+    echo "  .mcp.json: removed (it held only himmel's graphify server)"
+  else
+    tmp="$(mktemp "$f.stripmcp.XXXXXX")" || return 1
+    # prim-ok: the temp is a cp -p copy of the target in the same directory, so the rename is atomic and keeps its mode
+    if ! { cp -p "$f" "$tmp" && printf '%s\n' "$out" > "$tmp" && mv "$tmp" "$f"; }; then
+      rm -f "$tmp"
+      return 1
+    fi
+    echo "  .mcp.json: removed himmel's graphify server"
+  fi
+}
+
+station_env_step() {
+  local shared="$TARGET/.claude/settings.json" local_f="$TARGET/.claude/settings.local.json" key val tmp base
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: copy the himmel.conf station keys into $local_f, then strip them from $shared"
+    return 0
+  fi
+  local except=()
+  if [[ "$HANDOVER_MODE" == "inline" ]] || { [[ -f "$TARGET/.env" ]] && grep -qE '^[[:space:]]*HANDOVER_DIR=' "$TARGET/.env"; }; then
+    except=(--except HANDOVER_DIR)
+  fi
+  bash "$HIMMEL_ROOT/scripts/lib/station-env.sh" write ${except[@]+"${except[@]}"} "$local_f" || return 1
+  [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  [[ -s "$shared" ]] || return 0
+  for key in $(bash "$HIMMEL_ROOT/scripts/lib/station-env.sh" keys); do
+    jq -e --arg k "$key" '(.env | type) == "object" and (.env | has($k))' "$shared" >/dev/null 2>&1 || continue
+    val=$(jq -r --arg k "$key" '.env[$k] // empty | strings' "$shared") || return 1
+    if [[ -n "$val" ]] && [[ " ${except[*]+${except[*]}} " != *" $key "* ]] \
+      && ! jq -e --arg k "$key" '(.env | type) == "object" and (.env | has($k))' "$local_f" >/dev/null 2>&1; then
+      tmp=$(mktemp "$local_f.stationenv.XXXXXX") || return 1
+      if [[ -f "$local_f" ]]; then cp -p "$local_f" "$tmp" || { rm -f "$tmp"; return 1; }; fi
+      base='{}'
+      if [[ -s "$local_f" ]]; then base=$(jq -ce 'select(type == "object")' "$local_f") || { rm -f "$tmp"; return 1; }; fi
+      jq -n --argjson b "$base" --arg k "$key" --arg v "$val" '$b | .env[$k] = $v' > "$tmp" || { rm -f "$tmp"; return 1; }
+      if [[ "$( { [[ -s "$local_f" ]] && jq -cS . "$local_f"; } || echo '{}')" != "$(printf '%s' "$base" | jq -cS .)" ]]; then
+        rm -f "$tmp"
+        echo "  WARNING: $local_f changed while moving env.$key -- re-run adopt" >&2
+        return 1
+      fi
+      # prim-ok: the temp is a cp -p copy of the target in the same directory, so the rename is atomic and keeps its mode
+      if ! mv "$tmp" "$local_f"; then
+        rm -f "$tmp"
+        return 1
+      fi
+      echo "  moved env.$key from $shared to $local_f (himmel.conf does not set it)"
+    fi
+    case "$key" in
+      HIMMEL_REPO) bash "$HIMMEL_ROOT/scripts/lib/unwire-himmel-repo.sh" "$shared" ;;
+      LUNA_VAULT_PATH) bash "$HIMMEL_ROOT/scripts/lib/unwire-luna-vault.sh" "$shared" ;;
+      HANDOVER_DIR) bash "$HIMMEL_ROOT/scripts/lib/unwire-handover-dir.sh" "$shared" ;;
+    esac || return 1
+  done
+}
+
 GIVEN_ITEMS=()
 
 record_given_project() {
@@ -1632,20 +1852,33 @@ do_core() {
     snapshot_user_edits
     copy_portable
     seed_merge_trust_paths
+    seed_claude_only_critics
     local merge_container_created=true
     if [[ -s "$TARGET/.claude/settings.json" ]]; then
       merge_container_created=$(jq '.hooks.PreToolUse == null' "$TARGET/.claude/settings.json")
     fi
-    # Literal $CLAUDE_PROJECT_DIR — Claude Code expands it at hook-fire time.
-    # shellcheck disable=SC2016
-    wire_pretooluse_hooks "$TARGET/.claude/settings.json" '$CLAUDE_PROJECT_DIR' "$DRY_RUN"
-    GIVEN_ITEMS+=(wiring-pretooluse)
-    wire_merge_gate "$merge_container_created"
+    if [[ "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
+      echo "  himmel tree: its shared .claude/settings.json is left as it is (A25)"
+      GIVEN_ITEMS+=(wiring-pretooluse)
+    else
+      # Literal $CLAUDE_PROJECT_DIR — Claude Code expands it at hook-fire time.
+      # shellcheck disable=SC2016
+      wire_pretooluse_hooks "$TARGET/.claude/settings.json" '$CLAUDE_PROJECT_DIR' "$DRY_RUN"
+      GIVEN_ITEMS+=(wiring-pretooluse)
+      wire_merge_gate "$merge_container_created"
+    fi
+    local local_absent=0
+    [[ -e "$TARGET/.claude/settings.local.json" || -L "$TARGET/.claude/settings.local.json" ]] || local_absent=1
     wire_local_trio
     # The initiative SessionStart hook is not a portable file: it reads THIS
     # clone's .env, which is where `himmelctl config set initiative.*` writes, so
     # it is referenced by the clone's path (like the statusline), not copied.
-    wire_sessionstart_hook "$TARGET/.claude/settings.json" "$HIMMEL_ROOT" "inject-initiative.sh" "$DRY_RUN"
+    wire_sessionstart_hook "$TARGET/.claude/settings.local.json" "$HIMMEL_ROOT" "inject-initiative.sh" "$DRY_RUN"
+    if [[ $local_absent -eq 1 && $DRY_RUN -eq 0 && -f "$TARGET/.claude/settings.local.json" ]]; then
+      prov_record create file "$TARGET/.claude/settings.local.json" --scope project --class code \
+        --row project-settings --writer adopt.sh --pre-absent --post-file "$TARGET/.claude/settings.local.json" \
+        || echo "  warning: provenance record failed for $TARGET/.claude/settings.local.json" >&2
+    fi
     echo "  worktree commands: bash $TARGET/scripts/worktree.sh feat/slug"
   else
     # user scope: reference this himmel clone, don't copy per-repo. Wire the full
@@ -1690,6 +1923,8 @@ do_core() {
   if [[ "$SCOPE" == "project" ]]; then
     ensure_worktrees_ignored
     ensure_worktreeinclude
+    strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
+    strip_mcp_json_graphify || echo "  WARNING: the .mcp.json graphify strip did not complete; re-run adopt" >&2
     commit_install
     given_items_from_files
     record_given_project
@@ -1703,8 +1938,9 @@ given_items_from_files() {
     jq -e '(.enabledPlugins // {}) | length > 0' "$settings" >/dev/null 2>&1 && GIVEN_ITEMS+=(claude-plugins-pluginSet)
     jq -e '.enabledPlugins["himmel-ops@himmel"] == true' "$settings" >/dev/null 2>&1 && GIVEN_ITEMS+=(himmel-ops-plugin)
   fi
-  if [[ $WITH_GRAPHIFY -eq 1 && -s "$TARGET/.mcp.json" ]]; then
-    jq -e '.mcpServers.graphify' "$TARGET/.mcp.json" >/dev/null 2>&1 && GIVEN_ITEMS+=(graphify-mcp)
+  local ondemand="${HIMMEL_MCP_ONDEMAND_FILE:-$HOME/.config/himmel/mcp-on-demand.json}"
+  if [[ $WITH_GRAPHIFY -eq 1 && -s "$ondemand" ]]; then
+    jq -e '.mcpServers.graphify' "$ondemand" >/dev/null 2>&1 && GIVEN_ITEMS+=(graphify-mcp)
   fi
   return 0
 }
@@ -1760,5 +1996,9 @@ case "$PROFILE" in
   luna) if [[ $LUNA_TARGET_SET -eq 1 ]]; then do_luna "$LUNA_TARGET"; else do_luna "$TARGET"; fi ;;
   all)  do_core; do_luna "$LUNA_TARGET" ;;
 esac
+if [[ "$SCOPE" == project ]]; then
+  station_env_step || echo "  WARNING: the station keys were not copied from himmel.conf; re-run adopt" >&2
+  reseed_worktrees
+fi
 copy_refused_exit
 echo "──── Done ────"

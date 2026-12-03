@@ -91,13 +91,13 @@ def main():
         if not isinstance(row.get('lines'), list) or not row['lines'] or not all(isinstance(s, str) and s for s in row['lines']):
             raise ValueError('allowlist entry needs exact lines: ' + path)
     if args[0] == '--diff':
-        diff = pathlib.Path(args[1]).read_text(errors='surrogateescape')
+        diff = pathlib.Path(args[1]).read_bytes().decode('utf-8', 'surrogateescape')
     else:
         base = subprocess.check_output(['git', 'rev-parse', '--verify', args[1] + '^{commit}'], text=True).strip()
         diff = subprocess.check_output(['git', 'diff', '--patch', '-U0', '--text', '--no-textconv',
                                         '--no-ext-diff', '--no-color', '--no-renames',
-                                        '--src-prefix=a/', '--dst-prefix=b/', base, 'HEAD', '--'],
-                                       text=True, errors='surrogateescape')
+                                        '--src-prefix=a/', '--dst-prefix=b/', base, 'HEAD', '--']
+                                       ).decode('utf-8', 'surrogateescape')
     findings = 0
     for path, number, text in added_lines(diff):
         if (detector.search(text) or re.search(r'\.(ps1|exe)$', path, re.I)) and text not in allow.get(path, {}).get('lines', []):

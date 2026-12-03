@@ -316,7 +316,7 @@ assert_rc "x-judge-ro does not match the judge-ro exemption" 2 "$RC1JX"
 JRW_ROOT="$TMP/judge-ro-write-repo"
 mkdir -p "$JRW_ROOT/scripts/hooks" "$JRW_ROOT/scripts/lib" "$JRW_ROOT/.claude/agents"
 cp "$HOOK" "$JRW_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
-cp "$REPO_ROOT/scripts/lib/py-armor.sh" "$REPO_ROOT/scripts/lib/usage-lift.sh" "$REPO_ROOT/scripts/lib/usage-cache-identity.sh" "$REPO_ROOT/scripts/lib/env-alias.sh" "$REPO_ROOT/scripts/lib/legacy-names.sh" "$JRW_ROOT/scripts/lib/"
+cp "$REPO_ROOT/scripts/lib/py-armor.sh" "$REPO_ROOT/scripts/lib/usage-lift.sh" "$REPO_ROOT/scripts/lib/usage-cache-identity.sh" "$JRW_ROOT/scripts/lib/"
 printf -- '---\nname: judge-ro\ntools: Read, Grep, Glob, Bash, Write\nmodel: opus\n---\n' > "$JRW_ROOT/.claude/agents/judge-ro.md"
 REAL_HOOK="$HOOK"
 HOOK="$JRW_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
@@ -329,6 +329,37 @@ HOOK="$JRW_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
 RC1JE=$(run_hook impl-judge-ro-edit "$REG_CLAUDEX" "$(payload judge-ro sonnet 'Judge PR 1513' 'Fix the failing test, commit the changes and write the verdict.')")
 HOOK="$REAL_HOOK"
 assert_rc "judge-ro whose agent file also declares Edit is not lane-exempt" 2 "$RC1JE"
+
+printf -- '---\nname: judge-ro\ntools: Read, Grep, Glob, Bash, Write, WebFetch, WebSearch\nmodel: opus\n---\n' > "$JRW_ROOT/.claude/agents/judge-ro.md"
+HOOK="$JRW_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
+RC1JF=$(run_hook impl-judge-ro-web "$REG_CLAUDEX" "$(payload judge-ro sonnet 'Judge PR 1513' 'Fix the failing test, commit the changes and write the verdict.')")
+HOOK="$REAL_HOOK"
+assert_rc "judge-ro whose agent file pins Read/Grep/Glob/Bash/Write/WebFetch/WebSearch is lane-exempt" 0 "$RC1JF"
+
+printf -- '---\nname: judge-ro\ntools: Read, Grep, Glob, Bash, Write, WebFetch, WebSearch, Edit\nmodel: opus\n---\n' > "$JRW_ROOT/.claude/agents/judge-ro.md"
+HOOK="$JRW_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
+RC1JG=$(run_hook impl-judge-ro-web-edit "$REG_CLAUDEX" "$(payload judge-ro sonnet 'Judge PR 1513' 'Fix the failing test, commit the changes and write the verdict.')")
+HOOK="$REAL_HOOK"
+assert_rc "judge-ro with the fetch tools plus Edit is not lane-exempt" 2 "$RC1JG"
+
+for narrow in 'Read, Bash' 'Read, Bash, Write' 'Read, Bash, Write, WebFetch, WebSearch'; do
+    printf -- '---\nname: judge-ro\ntools: %s\nmodel: opus\n---\n' "$narrow" > "$JRW_ROOT/.claude/agents/judge-ro.md"
+    HOOK="$JRW_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
+    RC1JNW=$(run_hook impl-judge-ro-narrow "$REG_CLAUDEX" "$(payload judge-ro sonnet 'Judge PR 1513' 'Fix the failing test, commit the changes and write the verdict.')")
+    HOOK="$REAL_HOOK"
+    assert_rc "judge-ro whose agent file pins $narrow is lane-exempt" 0 "$RC1JNW"
+done
+
+for narrow_edit in 'Read, Bash, Edit' 'Read, Bash, Write, WebFetch, WebSearch, Edit'; do
+    printf -- '---\nname: judge-ro\ntools: %s\nmodel: opus\n---\n' "$narrow_edit" > "$JRW_ROOT/.claude/agents/judge-ro.md"
+    HOOK="$JRW_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
+    RC1JNE=$(run_hook impl-judge-ro-narrow-edit "$REG_CLAUDEX" "$(payload judge-ro sonnet 'Judge PR 1513' 'Fix the failing test, commit the changes and write the verdict.')")
+    HOOK="$REAL_HOOK"
+    assert_rc "judge-ro whose agent file pins $narrow_edit is not lane-exempt" 2 "$RC1JNE"
+done
+
+RC1JR=$(run_hook impl-judge-ro-real "$REG_CLAUDEX" "$(payload judge-ro sonnet 'Judge PR 1513' 'Fix the failing test, commit the changes and write the verdict.')")
+assert_rc "the real judge-ro.md is lane-exempt" 0 "$RC1JR"
 
 # The retired console-judge-ro id is not lane-exempt, even beside a read-only agent file.
 printf -- '---\nname: console-judge-ro\ntools: Read, Grep, Glob, Bash\nmodel: opus\n---\n' > "$JRW_ROOT/.claude/agents/console-judge-ro.md"
@@ -774,7 +805,9 @@ CACHE_HARD="$TMP/cache-hard.json"; mkcache "$CACHE_HARD" 85
 RC17=$(run_hook bank-hard "$REG_NONE" "$(payload general-purpose sonnet 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_HARD")
 assert_rc "no lane + live HARD bank refuses" 2 "$RC17"
 assert_contains "bank refusal keeps HIMMEL-920 message" "5-hour bank at 85%" "$(cat "$TMP/err-bank-hard")"
-assert_contains "bank refusal names cheaper-lane choices" "native subagents on a cheaper Claude tier" "$(cat "$TMP/err-bank-hard")"
+assert_not_contains "the bank refusal names no cheaper tier" "cheaper Claude tier" "$(cat "$TMP/err-bank-hard")"
+assert_contains "the bank refusal still names /lanes" "/lanes" "$(cat "$TMP/err-bank-hard")"
+assert_contains "the bank refusal names the Codex lane" "codex:codex-rescue" "$(cat "$TMP/err-bank-hard")"
 RC17B=$(run_hook bank-hard-brief-drafter "$REG_NONE" "$(payload brief-drafter sonnet 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_HARD")
 assert_rc "no lane + live HARD bank refuses a write-capable brief-drafter" 2 "$RC17B"
 RC17E=$(run_hook bank-hard-edit-runner "$REG_NONE" "$(payload_no_model edit-runner 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_HARD")
@@ -849,6 +882,40 @@ assert_contains "Plan research-then-edit bank refusal names Plan shape" "Plan/so
 RC86=$(run_hook plan-research-then-edit-low "$REG_CLAUDEX" "$(payload Plan sonnet 'Plan worker' 'Research the parser, then edit the config.')" IMPL_GUARD_CACHE_PATH="$CACHE_LOW")
 assert_rc "Plan 'research, then edit' at low bank remains allowed" 0 "$RC86"
 assert_empty "Plan 'research, then edit' at low bank is silent" "$(combined_output plan-research-then-edit-low)"
+
+CLOSURE_BRIEF='Fix the findings in the spec, commit the changes and write the return.'
+for ct in closure-writer closure-critic; do
+    RCCL=$(run_hook "closure-lane-$ct" "$REG_CLAUDEX" "$(payload "$ct" sonnet 'Closure round' "$CLOSURE_BRIEF")" IMPL_GUARD_CACHE_PATH="$CACHE_LOW")
+    assert_rc "$ct (pinned tools line) is lane-exempt with claudex available" 0 "$RCCL"
+    assert_empty "$ct lane exemption is silent at low bank" "$(combined_output "closure-lane-$ct")"
+    RCCH=$(run_hook "closure-hard-$ct" "$REG_CLAUDEX" "$(payload "$ct" sonnet 'Closure round' "$CLOSURE_BRIEF")" IMPL_GUARD_CACHE_PATH="$CACHE_HARD")
+    assert_rc "$ct under a HARD bank refusal is still refused" 2 "$RCCH"
+    assert_contains "$ct bank refusal names its shape" "$ct/sonnet" "$(combined_output "closure-hard-$ct")"
+    RCCO=$(run_hook "closure-hard-opus-$ct" "$REG_NONE" "$(payload "$ct" opus 'Closure round' "$CLOSURE_BRIEF")" IMPL_GUARD_CACHE_PATH="$CACHE_HARD")
+    assert_rc "$ct on opus with no lane and a HARD bank is refused" 2 "$RCCO"
+done
+
+CLT_ROOT="$TMP/closure-tools-repo"
+mkdir -p "$CLT_ROOT/scripts/hooks" "$CLT_ROOT/scripts/lib" "$CLT_ROOT/.claude/agents"
+cp "$HOOK" "$CLT_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
+cp "$REPO_ROOT/scripts/lib/py-armor.sh" "$REPO_ROOT/scripts/lib/usage-lift.sh" "$REPO_ROOT/scripts/lib/usage-cache-identity.sh" "$CLT_ROOT/scripts/lib/"
+REAL_HOOK="$HOOK"
+closure_exempt_rc() {
+    rm -f "$CLT_ROOT/.claude/agents/$2.md"
+    [ "$3" = "-" ] || printf -- '---\nname: %s\ntools: %s\nmodel: sonnet\n---\n' "$2" "$3" > "$CLT_ROOT/.claude/agents/$2.md"
+    HOOK="$CLT_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
+    run_hook "$1" "$REG_CLAUDEX" "$(payload "$2" sonnet 'Closure round' "$CLOSURE_BRIEF")" IMPL_GUARD_CACHE_PATH="$CACHE_LOW"
+    HOOK="$REAL_HOOK"
+}
+assert_rc "closure-writer pinned to Read, Edit is lane-exempt" 0 "$(closure_exempt_rc clw-ok closure-writer 'Read, Edit')"
+assert_rc "closure-writer that also grants Write is not exempt" 2 "$(closure_exempt_rc clw-write closure-writer 'Read, Edit, Write')"
+assert_rc "closure-writer that also grants Bash is not exempt" 2 "$(closure_exempt_rc clw-bash closure-writer 'Read, Edit, Bash')"
+assert_rc "closure-writer with the critic's tools line is not exempt" 2 "$(closure_exempt_rc clw-critic-tools closure-writer 'Read, Bash, Write')"
+assert_rc "closure-writer with no agent file is not exempt" 2 "$(closure_exempt_rc clw-missing closure-writer -)"
+assert_rc "closure-critic pinned to Read, Bash, Write is lane-exempt" 0 "$(closure_exempt_rc ccr-ok closure-critic 'Read, Bash, Write')"
+assert_rc "closure-critic that also grants Edit is not exempt" 2 "$(closure_exempt_rc ccr-edit closure-critic 'Read, Bash, Write, Edit')"
+assert_rc "closure-critic with the writer's tools line is not exempt" 2 "$(closure_exempt_rc ccr-writer-tools closure-critic 'Read, Edit')"
+assert_rc "closure-critic with no agent file is not exempt" 2 "$(closure_exempt_rc ccr-missing closure-critic -)"
 
 RC29=$(run_hook haiku "$REG_CLAUDEX" "$(payload general-purpose HaIkU 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_HARD")
 assert_rc "Haiku always allows despite lane and HARD bank" 0 "$RC29"
@@ -987,7 +1054,8 @@ CACHE_WEEKLY_HARD="$TMP/cache-weekly-hard.json"; mkcache_both "$CACHE_WEEKLY_HAR
 RC71=$(run_hook weekly-hard "$REG_NONE" "$(payload general-purpose sonnet 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_WEEKLY_HARD")
 assert_rc "weekly HARD (90) with quiet five-hour (10) denies" 2 "$RC71"
 assert_contains "weekly HARD refusal names the 7-day window" "7-day bank at 90% (>= HARD 85%)" "$(cat "$TMP/err-weekly-hard")"
-assert_contains "weekly HARD refusal keeps lane-routing advice" "native subagents on a cheaper Claude tier" "$(cat "$TMP/err-weekly-hard")"
+assert_not_contains "the weekly hard refusal names no cheaper tier" "cheaper Claude tier" "$(cat "$TMP/err-weekly-hard")"
+assert_contains "the weekly hard refusal still names /lanes" "/lanes" "$(cat "$TMP/err-weekly-hard")"
 
 # The exact case the live gate missed all day: 74% weekly (>= WARN 70%) with a
 # quiet 45% five-hour reading must WARN, not stay silent.

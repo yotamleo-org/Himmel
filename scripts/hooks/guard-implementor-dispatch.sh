@@ -144,7 +144,7 @@ esac
 # Known read-only helpers and external-lane wrappers are not in-process
 # implementation workers. Plan is lane-exempt, but the bank guard still applies if
 # a Plan prompt is genuinely implementation-shaped. A judge-ro id is exempt only
-# while its agent file pins the tool list to Read, Grep, Glob and Bash, or that
+# while its agent file pins the tool list to Read and Bash (Grep, Glob optional), or that
 # list plus Write, which guard-judge-write-scope.sh confines to a judge dir
 # judge-dir.sh made.
 ro_judge_pinned() {
@@ -152,7 +152,17 @@ ro_judge_pinned() {
     f="$(dirname "${BASH_SOURCE[0]}")/../../.claude/agents/$1.md"
     [ -f "$f" ] && [ -r "$f" ] || return 1
     t="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^tools:/ { n++; t = $0 } END { if (n == 1) print t }' "$f")"
-    [ "$t" = "tools: Read, Grep, Glob, Bash" ] || [ "$t" = "tools: Read, Grep, Glob, Bash, Write" ]
+    [ "$t" = "tools: Read, Grep, Glob, Bash" ] || [ "$t" = "tools: Read, Grep, Glob, Bash, Write" ] \
+        || [ "$t" = "tools: Read, Grep, Glob, Bash, Write, WebFetch, WebSearch" ] \
+        || [ "$t" = "tools: Read, Bash" ] || [ "$t" = "tools: Read, Bash, Write" ] \
+        || [ "$t" = "tools: Read, Bash, Write, WebFetch, WebSearch" ]
+}
+closure_pinned() {
+    local f t
+    f="$(dirname "${BASH_SOURCE[0]}")/../../.claude/agents/$1.md"
+    [ -f "$f" ] && [ -r "$f" ] || return 1
+    t="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^tools:/ { n++; t = $0 } END { if (n == 1) print t }' "$f")"
+    [ "$t" = "tools: $2" ]
 }
 lane_exempt=0
 case "$subagent_type" in
@@ -164,6 +174,12 @@ case "$subagent_type" in
         ;;
     Plan)
         lane_exempt=1
+        ;;
+    closure-writer)
+        closure_pinned closure-writer 'Read, Edit' && lane_exempt=1
+        ;;
+    closure-critic)
+        closure_pinned closure-critic 'Read, Bash, Write' && lane_exempt=1
         ;;
 esac
 
@@ -665,7 +681,7 @@ fi
 # --- independently protect a nearly exhausted parent bank. ---
 subagent_in_set=0
 case "$subagent_type" in
-    general-purpose|claude|Plan|brief-drafter|edit-runner) subagent_in_set=1 ;;
+    general-purpose|claude|Plan|brief-drafter|edit-runner|closure-writer|closure-critic) subagent_in_set=1 ;;
 esac
 model_in_set=0
 case "$model_lc" in
@@ -915,9 +931,8 @@ detected).
 At this utilization, route implementation / CR-fix work through a cheaper
 lane instead of burning the scarce Sonnet/Opus/Fable weekly quota:
 
-    native subagents on a cheaper Claude tier — shared-branch mode (CR-fix rounds)
-    codex:codex-rescue                        — Codex lane
-    /lanes                                    — live lane inventory for this machine
+    codex:codex-rescue — Codex lane
+    /lanes             — live lane inventory for this machine
 
 Deliberate override: relaunch with IMPL_GUARD_OK=1 in the launching shell.
 EOF
@@ -943,7 +958,7 @@ if [ -n "$warn_window" ]; then
     else
         win_label="5-hour"; win_disp="$FIVE_DISP"; win_thresh="$WARN_T"
     fi
-    reason=$(printf '%s' "guard-implementor-dispatch: ${win_label} bank at ${win_disp}% (>= WARN ${win_thresh}%) — this $shape implementor dispatch is costly; consider native subagents on a cheaper Claude tier / codex:codex-rescue / /lanes instead. (IMPL_GUARD_OK=1 to silence)" | jq -Rs . 2>/dev/null) \
+    reason=$(printf '%s' "guard-implementor-dispatch: ${win_label} bank at ${win_disp}% (>= WARN ${win_thresh}%) — this $shape implementor dispatch is costly; consider codex:codex-rescue or /lanes instead. (IMPL_GUARD_OK=1 to silence)" | jq -Rs . 2>/dev/null) \
         || reason='"guard-implementor-dispatch: costly implementor dispatch — consider a cheaper lane"'
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":%s}}\n' "$reason"
 fi

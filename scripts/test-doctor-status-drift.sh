@@ -67,6 +67,12 @@ sdrift=1:abcd1234
 out="$(doctor)"
 has 'known rows only is INFO and names the checker ticket' "$out" "INFO C80-status-drift: 0 real rows, file $HM (1 known-bug $ckey)"
 
+plant 600 'UNOWNED HIMMEL-7600 In Progress with no open PR and no live owner; a date never makes it wait: awaiting the chief since=2026-11-08T11:00:00Z due=2099-01-01T00:00:00Z what=x source=d6n | writer=w | fix=f
+sdrift=1:abcd1234
+'
+out="$(doctor)"
+has '10786 a stuck ticket with a future due date is one real row, WARN' "$out" "WARN C80-status-drift: 1 real row"
+
 # no rows at all
 plant 600 'sdrift=0:00000000
 '
@@ -78,7 +84,20 @@ plant 600 'HEALTH - jira: x | writer=- | fix=-
 sdrift=unknown
 '
 out="$(doctor)"
-has 'sdrift=unknown is WARN' "$out" 'WARN C80-status-drift: sdrift=unknown: the check could not read Jira or the PRs'
+has 'sdrift=unknown is WARN and names the HEALTH reason' "$out" 'WARN C80-status-drift: sdrift=unknown: the drift pass did not finish: jira: x'
+remedy() { bash "$DOC" --only C80 --json 2>/dev/null | jq -r 'select(.id == "C80-status-drift") | .remedy'; }
+has 'a HEALTH row with no fix keeps the focus refresh remedy' "$(remedy)" 'focus-refresh.sh'
+plant 600 'HEALTH - drift: the pass was cut off after 90s | writer=- | fix=bash scripts/handover/chief-kit/status-drift.sh
+sdrift=unknown
+'
+out="$(doctor)"
+has 'a drift pass cut off by its budget is named, not called a Jira read failure' "$out" 'WARN C80-status-drift: sdrift=unknown: the drift pass did not finish: drift: the pass was cut off after 90s'
+lacks 'a budget cut-off never claims Jira or the PRs were unreadable' "$out" 'could not read Jira or the PRs'
+has 'a budget cut-off names the HEALTH row fix as the remedy' "$(remedy)" 'bash scripts/handover/chief-kit/status-drift.sh'
+plant 600 'sdrift=unknown
+'
+out="$(doctor)"
+has 'sdrift=unknown with no HEALTH row keeps the read-failure wording' "$out" 'WARN C80-status-drift: sdrift=unknown: the check could not read Jira or the PRs'
 plant 40000 'sdrift=0:00000000
 '
 out="$(doctor)"

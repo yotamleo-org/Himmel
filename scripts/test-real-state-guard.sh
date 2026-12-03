@@ -15,8 +15,9 @@ set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 GUARD="$root/scripts/lib/test-run-guard"
-# Pinned to /tmp, not $TMPDIR: a TMPDIR under the home would make every hermetic target here count as real.
-TMP="$(mktemp -d /tmp/real-state-guard.XXXXXX)" || exit 1
+# shellcheck source=lib/himmel-tmp.sh
+. "$root/scripts/lib/himmel-tmp.sh" || exit 1
+TMP="$(himmel_tmp_mkdir run)" || { echo "FAIL - no usable disk temp root"; exit 1; }
 TMP="$(realpath "$TMP")"
 SRV=""
 trap '[ -z "$SRV" ] || kill "$SRV" 2>/dev/null; rm -rf "$TMP"' EXIT
@@ -104,6 +105,41 @@ ln -s "$(command -v bash)" "$TMP/stubs/linked-bash"
 eq "G9 a symlink to a system tool is the system tool" "$(PATH="$TMP/stubs:$PATH" check --tool linked-bash g9)" 77
 eq "G10 a bad call is a usage error, never a refusal" "$(check)" 2
 
+echo "== test scratch runs only from <passwd home>/himmel_tmp/run.* and session.*"
+eq "G11 a target in this suite's run dir is scratch" "$(check g11 "$TMP/scratch/x")" 0
+eq "G11 a target in a session dir is scratch" "$(check g11 "$real_home/himmel_tmp/session.g11/x")" 0
+eq "G12 the rest of the home stays real" "$(check g12 "$real_home/.himmel/state/x")" 77
+eq "G12 another dir in the temp root stays real" "$(check g12 "$real_home/himmel_tmp/other/x")" 77
+eq "G12 a bare run. name holds no scratch" "$(check g12 "$real_home/himmel_tmp/run./x")" 77
+eq "G13 HIMMEL_TMP_ROOT cannot move the scratch dirs" "$(HIMMEL_TMP_ROOT="$real_home/.himmel" check g13 "$real_home/.himmel/run.g13/x")" 77
+eq "G14 with an unreadable filesystem type a target under /tmp is real" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 check g14 /tmp/g14-probe/x)" 77
+g14_mnt=""
+for c in "/run/user/$(id -u)" /tmp; do
+  [ "$(stat -f -c %T "$c" 2>/dev/null)" = tmpfs ] && { g14_mnt="$c"; break; }
+done
+if [ -n "$g14_mnt" ]; then
+  eq "G14 a target on a tmpfs mount ($g14_mnt) is real" "$(check g14 "$g14_mnt/g14-probe/x")" 77
+  eq "G14 the unknown-type seam cannot hide a tmpfs mount ($g14_mnt)" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 check g14 "$g14_mnt/g14-probe/x")" 77
+else
+  echo "SKIP - G14 tmpfs-mount rows: no tmpfs mount besides /dev/shm on this host"
+fi
+g14_home="/dev/shm/himmel-g14-home.$$"
+g14_run="$g14_home/himmel_tmp/run.g14"
+if mkdir -p "$g14_run" "$TMP/g14-bin" 2>/dev/null; then
+  printf '#!/usr/bin/env bash\necho "tester:x:1000:1000::%s:/bin/bash"\n' "$g14_home" > "$TMP/g14-bin/getent"
+  chmod +x "$TMP/g14-bin/getent"
+  eq "G14 a passwd-home run dir that sits on tmpfs is not scratch" "$(TMPDIR="$g14_run" PATH="$TMP/g14-bin:$PATH" check g14)" 77
+  rm -rf "$g14_home"
+else
+  echo "SKIP - G14 existing-tmpfs-run-dir row: cannot make $g14_run on this host"
+fi
+eq "G14 a target under /dev/shm is real" "$(check g14 /dev/shm/g14-probe/x)" 77
+eq "G15 a /tmp TMPDIR is refused, even for a scratch target" "$(TMPDIR=/tmp check g15 "$TMP/scratch/x")" 77
+has "G15 the refusal names the scratch rule" "$TMP/g.out" "runs its scratch outside"
+eq "G15 an unset TMPDIR is /tmp: refused" "$(env -u TMPDIR bash "$GUARD" check g15 "$TMP/scratch/x" >"$TMP/g.out" 2>&1; echo $?)" 77
+eq "G15 a TMPDIR elsewhere in the home is refused" "$(TMPDIR="$real_home/himmel_tmp" check g15)" 77
+eq "G15 a real session with a /tmp TMPDIR still writes" "$(TMPDIR=/tmp session_check s15 "$TMP/scratch/x")" 0
+
 echo "== real work is not refused"
 eq "S1 a real session descended from this test shell may write" "$(session_check s1 "$FAKE_REAL/x")" 0
 eq "S2 a real session may use the real tool" "$(session_check --tool secret-tool s2)" 0
@@ -171,8 +207,14 @@ EOF
 chmod +x "$GE/getent"
 eq "H1 a path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h1 "$TMP/homelink/.himmel/x")" 77
 eq "H2 the resolved path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h2 "$TMP/realhome-target/.himmel/x")" 77
-eq "H3 negative control: a fixture home outside the symlinked passwd home is allowed" "$(PATH="$GE:$PATH" check h3 "$TMP/scratch/x")" 0
-
+mkdir -p "$TMP/outhome/himmel_tmp/run.h5" "$TMP/realhome-target/fx/himmel_tmp/run.h6" "$TMP/homelink/himmel_tmp/run.h3" "$TMP/realhome-target/himmel_tmp/run.h7"
+eq "H5 a TMPDIR that does not exist is not scratch" "$(TMPDIR="$TMP/outhome/himmel_tmp/run.missing" PATH="$GE:$PATH" check h5)" 77
+eq "H7 an unreadable filesystem type refuses even the passwd-home scratch" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 TMPDIR="$TMP/realhome-target/himmel_tmp/run.h7" PATH="$GE:$PATH" check h7 "$TMP/realhome-target/himmel_tmp/run.h7/f")" 77
+eq "H7 control: the same passwd-home scratch passes with a readable type" "$(TMPDIR="$TMP/realhome-target/himmel_tmp/run.h7" PATH="$GE:$PATH" check h7 "$TMP/realhome-target/himmel_tmp/run.h7/f")" 0
+eq "H5 a disk himmel_tmp run dir outside the passwd home is not scratch (decision 1672)" "$(TMPDIR="$TMP/outhome/himmel_tmp/run.h5" PATH="$GE:$PATH" check h5 "$TMP/outhome/himmel_tmp/run.h5/f")" 77
+eq "H5 nor is a /var/tmp himmel_tmp run dir" "$(TMPDIR=/var/tmp/himmel_tmp/run.h5 check h5)" 77
+eq "H6 a himmel_tmp run dir elsewhere in the passwd home is not scratch" "$(TMPDIR="$TMP/realhome-target/fx/himmel_tmp/run.h6" PATH="$GE:$PATH" check h6 "$TMP/realhome-target/fx/himmel_tmp/run.h6/f")" 77
+eq "H3 negative control: a fixture home outside the symlinked passwd home is allowed" "$(TMPDIR="$TMP/homelink/himmel_tmp/run.h3" PATH="$GE:$PATH" check h3 "$TMP/scratch/x")" 0
 # A runner the list did not name: the process name or argv is the only fact the guard reads.
 cp "$TMP/real-tool.sh" "$TMP/pkg.test"
 eq "U1 mocha is a runner" "$(as_session bash -c "exec -a mocha bash '$TMP/real-tool.sh'" >/dev/null 2>&1; echo $?)" 77
@@ -376,7 +418,31 @@ if [ -n "$REAL_BUN" ] && [ -d "$root/scripts/jira/node_modules/commander" ]; the
   J="$root/scripts/jira/src/index.ts"
   printf 'R = v1\n' >"$TMP/verbatim.txt"
   DECLARE=("$REAL_BUN" "$J" release operator declare R8752 --versions v1 --decision 1 --verbatim-file "$TMP/verbatim.txt")
-  DECLARE_DOOR=("$REAL_BUN" --preload "$root/scripts/jira/src/release/fixtures/fence-env-only-preload.mjs" "$J" release operator declare R8752 --versions v1 --decision 1 --verbatim-file "$TMP/verbatim.txt")
+  fence_tree() {
+    local d="$1" u
+    u="$(id -u)"
+    mkdir -p "$d/300/ns" "$d/200" "$d/1"
+    printf 'Name:\tx\nPPid:\t200\nUid:\t%s\t%s\t%s\t%s\nNSpid:\t300\n' "$u" "$u" "$u" "$u" >"$d/300/status"
+    printf 'Name:\tx\nPPid:\t1\nUid:\t%s\t%s\t%s\t%s\nNSpid:\t200\n' "$u" "$u" "$u" "$u" >"$d/200/status"
+    printf 'Name:\tinit\nPPid:\t0\nUid:\t0\t0\t0\t0\nNSpid:\t1\n' >"$d/1/status"
+    printf 'PATH=/usr/bin\0' >"$d/300/environ"
+    printf 'PATH=/usr/bin\0' >"$d/200/environ"
+    printf 'bun\0driver.ts\0' >"$d/300/cmdline"
+    ln -s 'pid:[4026531836]' "$d/300/ns/pid"
+    ln -s 'user:[4026531837]' "$d/300/ns/user"
+    ln -s 300 "$d/self"
+    printf 'pid:[4026531836] user:[4026531837]\n' >"$d/host-ns"
+  }
+  fence_tree "$TMP/door-proc"
+  cat >"$TMP/door-driver.ts" <<'EOF'
+const [ck, procRoot, hostNsPath, ...args] = process.argv.slice(2);
+const F = await import(`${ck}/scripts/jira/src/release/fence-ancestry.ts`);
+F.setWalkDefaultsForTests({ procRoot, hostNsPath, execArgv: [], env: {} });
+process.argv = [process.argv[0], `${ck}/scripts/jira/src/index.ts`, ...args];
+await import(`${ck}/scripts/jira/src/index.ts`);
+EOF
+  DOOR=("$REAL_BUN" "$TMP/door-driver.ts" "$root" "$TMP/door-proc" "$TMP/door-proc/host-ns")
+  DECLARE_DOOR=("${DOOR[@]}" release operator declare R8752 --versions v1 --decision 1 --verbatim-file "$TMP/verbatim.txt")
   rc=0; "${DECLARE[@]}" >"$TMP/j.out" 2>&1 || rc=$?
   if [ -e "$HIMMEL_RELEASE_STATE_DIR/R8752" ]; then fail "J1 a test's release write reached the queue"; else pass "J1 a test's release write reached nothing"; fi
   has "J1 the refusal names the VM command" "$TMP/j.out" "scripts/vm/"
@@ -389,6 +455,29 @@ if [ -n "$REAL_BUN" ] && [ -d "$root/scripts/jira/node_modules/commander" ]; the
   if [ "$rc" != 0 ]; then pass "JF the fence refuses a chief verb under a marked parent"; else fail "JF the fence refuses a chief verb under a marked parent"; fi
   has "JF the refusal names the marked ancestor" "$TMP/j.out" "refused inside a chief-spawned worker: HIMMEL_CONSOLE_LEG=1 in the start-up env of ancestor"
   if [ -e "$TMP/fence-state/R8752/release.json" ]; then fail "JF the refused verb wrote release.json"; else pass "JF the refused verb wrote nothing"; fi
+  JR_STATE="$TMP/jr-state"
+  JR_ATTEMPT=(repair-state R8752 --repo o/r --attempt)
+  rc=0; as_session env HIMMEL_CONSOLE_LEG=1 HIMMEL_RELEASE_STATE_DIR="$JR_STATE" HIMMEL_RELEASE_KEY_DIR="$TMP/jr-keys" bash -c 'env -u HIMMEL_CONSOLE_LEG "$@"; exit $?' _ "$REAL_BUN" --preload "$root/scripts/jira/src/release/fixtures/fence-env-only-preload.mjs" "$J" release "${JR_ATTEMPT[@]}" >"$TMP/j.out" 2>&1 || rc=$?
+  eq "JR a marked ancestor plus a /proc-hiding preload is refused with rc 2" "$rc" 2
+  has "JR the refusal carries the walk's reason" "$TMP/j.out" "refused (fenced: "
+  has "JR the reason names the preload" "$TMP/j.out" "preload"
+  if [ -e "$JR_STATE/R8752/repair-state.json" ]; then fail "JR the refused attempt wrote repair-state.json"; else pass "JR the refused attempt wrote nothing"; fi
+  if [ -n "$TITLE_NODE" ] && [ -f "$root/scripts/jira/dist/index.js" ]; then
+    printf "import fs from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\nconst realExists = fs.existsSync;\nfs.existsSync = (p) => (p === '/proc' ? false : realExists(p));\nsyncBuiltinESMExports();\n" >"$TMP/jr2-preload.mjs"
+    rc=0; as_session env HIMMEL_CONSOLE_LEG=1 NODE_OPTIONS="--import=file://$TMP/jr2-preload.mjs" HIMMEL_RELEASE_STATE_DIR="$TMP/jr2-state" HIMMEL_RELEASE_KEY_DIR="$TMP/jr-keys" bash -c 'env -u HIMMEL_CONSOLE_LEG "$@"; exit $?' _ "$TITLE_NODE" "$root/scripts/jira/dist/index.js" release "${JR_ATTEMPT[@]}" --json >"$TMP/j.out" 2>"$TMP/j.err" || rc=$?
+    eq "JR2 the same through NODE_OPTIONS and the built dist is refused with rc 2" "$rc" 2
+    has "JR2 the --json form's stderr carries the reason" "$TMP/j.err" "refused (fenced: "
+    if [ -e "$TMP/jr2-state/R8752/repair-state.json" ]; then fail "JR2 the refused attempt wrote repair-state.json"; else pass "JR2 the refused attempt wrote nothing"; fi
+  elif [ -z "$TITLE_NODE" ]; then
+    fail "JR2 needs node"
+  else
+    echo "SKIP - JR2: no scripts/jira/dist (run npm run build in scripts/jira)"
+  fi
+  rc=0; as_session env HIMMEL_CONSOLE_LEG=1 HIMMEL_RELEASE_STATE_DIR="$TMP/jr3-state" HIMMEL_RELEASE_KEY_DIR="$TMP/jr-keys" bash -c 'env -u HIMMEL_CONSOLE_LEG "$@"; exit $?' _ "$REAL_BUN" "$J" release repair-state R8752 --repo o/r >"$TMP/j.out" 2>&1 || rc=$?
+  if [ -e "$TMP/jr3-state/R8752/repair-state.json" ]; then fail "JR3 a plain repair-state read under a marked ancestor wrote the record"; else pass "JR3 a plain repair-state read under a marked ancestor writes nothing"; fi
+  rc=0; as_session env HIMMEL_RELEASE_STATE_DIR="$TMP/jc-state" HIMMEL_RELEASE_KEY_DIR="$TMP/jr-keys" "${DOOR[@]}" release "${JR_ATTEMPT[@]}" >"$TMP/j.out" 2>&1 || rc=$?
+  eq "JC an unfenced operator attempt with no preload records, rc 0" "$rc" 0
+  has "JC the attempt is recorded" "$TMP/j.out" "attempt recorded"
   # The mint has its own door: a temp ledger passes J1's, and homedir() follows a fixture HOME, so the default key path looks temp.
   KEY_HOME="$TMP/key-home"
   mkdir -p "$KEY_HOME"
@@ -444,7 +533,7 @@ PY
     printf -- '---\nkey: "%s"\nstatus: "In Progress"\ntype: "Task"\npriority: "Medium"\nfixVersions: ["v1.1.3"]\n---\n' "$k" >"$TMP/mirror-leak/$k.md"
   done
   cp "$TMP/mirror-leak/K-1.md" "$TMP/mirror-none/K-1.md"
-  JIRA_ENV=(env JIRA_BASE_URL="http://127.0.0.1:$(cat "$TMP/port" 2>/dev/null)" JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl")
+  JIRA_ENV=(env JIRA_BASE_URL="http://127.0.0.1:$(cat "$TMP/port" 2>/dev/null)" JIRA_ALLOW_HOST="127.0.0.1:$(cat "$TMP/port" 2>/dev/null)" JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl")
   LEAKS=("${JIRA_ENV[@]}" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak")
   rc=0; "${LEAKS[@]}" --comment >"$TMP/j.out" 2>&1 || rc=$?
   has "J4 a test's leaks --comment is refused" "$TMP/j.out" "REFUSED"
@@ -452,6 +541,10 @@ PY
   rc=0; "${JIRA_ENV[@]}" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-none" >"$TMP/j.out" 2>&1 || rc=$?
   if grep -q 'REFUSED' "$TMP/j.out"; then fail "J5 leaks without --comment was refused"; else pass "J5 leaks without --comment is not refused"; fi
   if grep -q '^GET ' "$HTTPLOG" && ! grep -qv '^GET ' "$HTTPLOG"; then pass "J5 leaks without --comment reaches the recorder with reads only"; else fail "J5 leaks without --comment reaches the recorder with reads only ($(head -c 200 "$HTTPLOG"))"; fi
+  : >"$HTTPLOG"
+  as_session "${JIRA_ENV[@]}" JIRA_ALLOW_HOST= "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-none" >"$TMP/j.out" 2>&1 || true
+  has "J5c a plain http base URL with no allowed host is refused" "$TMP/j.out" "is not an https URL"
+  eq "J5c a refused plain http base URL reaches no Jira" "$(wc -l <"$HTTPLOG" | tr -d ' ')" 0
   : >"$HTTPLOG"
   as_session "${LEAKS[@]}" --comment >"$TMP/j.out" 2>&1
   if grep -q 'REFUSED' "$TMP/j.out"; then fail "J6 a real session's leaks --comment was refused"; else pass "J6 a real session's leaks --comment is not refused"; fi
@@ -473,7 +566,8 @@ PY
   J8=(env -u USER_SLUG -u HIMMEL_RELEASE_STATE_DIR JIRA_BASE_URL=http://jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak" --comment)
   j_post_refused "J8 a test's leaks --comment with no release root at all" "${J8[@]}"
   # J9: the production path. A real session posting to a non-loopback Jira is not refused and reaches the host lookup.
-  as_session "${J7[@]}" >"$TMP/j.out" 2>&1
+  J9=(env HIMMEL_RELEASE_STATE_DIR="$TMP/j7-queue" JIRA_BASE_URL=https://jira.invalid JIRA_ALLOW_HOST=jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak" --comment)
+  as_session "${J9[@]}" >"$TMP/j.out" 2>&1
   if grep -q 'nothing was posted' "$TMP/j.out"; then fail "J9 a real session's leaks --comment to a non-loopback Jira was refused"; else pass "J9 a real session's leaks --comment to a non-loopback Jira is not refused"; fi
   has "J9 a real session's leaks --comment reaches the Jira host lookup" "$TMP/j.out" "ENOTFOUND"
 else
@@ -504,7 +598,7 @@ eq "M1 a test's alert never reaches the real sender" "$(calls bun)" 0
 reset
 alert_env "$CLAUDE_STUB" bash "$TMP/alert-run.sh" "$MBA"
 eq "M2 a real alert reaches the sender" "$(calls bun)" 1
-has "M2 the sender is told the operator and the alert" "$REC" "reply 555 MERGE-BLOCKED o/r#1"
+has "M2 the sender is told the operator and the alert" "$REC" "reply --kind merge-blocked 555 MERGE-BLOCKED o/r#1 @abc123def"
 reset
 alert_env MERGE_BLOCK_ALERT_CMD="$TMP/send-stub" bash "$TMP/alert-run.sh" "$MBA"
 eq "M3 a stub sender keeps working for a hermetic test" "$(calls seam)" 1
@@ -532,7 +626,7 @@ EOF
 reset
 alert_env "$CLAUDE_STUB" bash "$TMP/mog-run.sh" "$root" "$TMP/mog-alert.lib"
 eq "MOG1 merge-on-green's block alert in a real session still sends" "$(calls bun)" 1
-has "MOG1 the sender is told the operator and the merge" "$REC" "reply 555 MERGE-BLOCKED o/r#3"
+has "MOG1 the sender is told the operator and the merge" "$REC" "reply --kind merge-blocked 555 MERGE-BLOCKED o/r#3 @cafe01234567"
 reset
 alert_env bash "$TMP/mog-run.sh" "$root" "$TMP/mog-alert.lib"
 eq "MOG2 the same alert from a test sends nothing" "$(calls bun)" 0
@@ -541,10 +635,26 @@ mkdir -p "$BR/consoles"
 CHIEF_INBOX="$BR/consoles/chiefx.md"
 # The inbox append needs a real node, so these rows leave the recorder bin off PATH.
 NODEPATH="${PATH#"$BIN":}"
-watch_env() { alert_env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@"; }
+printf 'hb=%s pid=1 key=- tick=ok state=waiting\n' "$(date +%s)" >"$BR/consoles/chiefx.md.wait"
+mkdir -p "$TMP/cproc/41001"
+printf 'claude\0-n\0chiefx\0' >"$TMP/cproc/41001/cmdline"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho x >> "%s/census.calls"\n[ "${1:-}" = -x ] && echo 41001\nexit 0\n' "$TMP" >"$TMP/cpgrep"
+chmod +x "$TMP/cpgrep"
+watch_env() { alert_env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" CLAUDE_SESSIONS_PROC="$TMP/cproc" CLAUDE_SESSIONS_PGREP="$TMP/cpgrep" PATH="$NODEPATH" "$@"; }
+cat >"$TMP/route-run.sh" <<'EOF'
+#!/usr/bin/env bash
+# read-sink-ok: $1 is the lib under test, named by this suite and never outside input
+. "$1"
+_mba_route_chief o/r 2 chiefx "x"
+EOF
 : >"$CHIEF_INBOX"
+: >"$TMP/census.calls"
 watch_env bash "$TMP/watch-run.sh" "$MBA"
 eq "M6 a test's route to a real bridge appends nothing" "$(wc -c <"$CHIEF_INBOX" | tr -d ' ')" 0
+eq "M6 the test guard runs before the census" "$(wc -l <"$TMP/census.calls" | tr -d ' ')" 0
+watch_env bash "$TMP/route-run.sh" "$MBA"
+eq "M6b a test's direct route to a real bridge appends nothing" "$(wc -c <"$CHIEF_INBOX" | tr -d ' ')" 0
 watch_env "$CLAUDE_STUB" bash "$TMP/watch-run.sh" "$MBA"
 has "M7 a real route to the bridge appends" "$CHIEF_INBOX" "[merge-watch o/r#2]"
 # M8: a refused send is not a delivered one. The test's refusal leaves no sentinel, so a real alert for the same head still goes.
@@ -725,7 +835,8 @@ if [ -n "$REAL_BUN" ] && [ -d "$root/scripts/jira/node_modules/commander" ]; the
   v_refused "JP2 a test's release rm-run" "${VENV[@]}" "$REAL_BUN" "$J" release rm-run R8818
   v_open "JP3 a real session's release apply" "is UNKNOWN" as_session "${VENV[@]}" "$REAL_BUN" "$J" release apply R8818 RU-1
   v_refused "JP4 a test's jira create" "${VENV[@]}" "${V_CREATE[@]}"
-  v_open "JP5 a real session's jira create" "no release is declared" as_session "${VENV[@]}" "${V_CREATE[@]}"
+  VENV5=(env HIMMEL_RELEASE_STATE_DIR="$TMP/v-queue" JIRA_BASE_URL=https://jira.invalid JIRA_ALLOW_HOST=jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token JIRA_PROJECT_KEY=HIMMEL)
+  v_open "JP5 a real session's jira create" "ENOTFOUND" as_session "${VENV5[@]}" "${V_CREATE[@]}"
 else
   echo "SKIP - JP rows: no bun or no scripts/jira/node_modules here; the node-suites vitest rows in release.test.ts and create.test.ts (post door from a test on the station) gate the same doors"
 fi

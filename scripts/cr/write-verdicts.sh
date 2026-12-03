@@ -16,6 +16,11 @@
 #
 # Usage:
 #   bash scripts/cr/write-verdicts.sh <prior-blocking|aggregate|sweep> [--branch <branch>] [--from-file <path>]
+#   bash scripts/cr/write-verdicts.sh batch [--branch <branch>] [--from-file <path>] [--check]
+#     The input is the same lines under @prior-blocking, @aggregate and @sweep
+#     header lines. Each section is written as its single call writes it, in
+#     file order, after every section passed the check; --check validates
+#     without writing.
 #   Verdict lines come from STDIN by default, or from --from-file <path> when
 #   given (the guard's regex-matched inline heredoc/`<`
 #   redirect shapes were cut after repeated real bypasses — see
@@ -91,13 +96,15 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 
 mode="${1:-}"; shift || true
 case "$mode" in
-  prior-blocking|aggregate|sweep) ;;
-  *) echo "write-verdicts.sh: first arg must be prior-blocking|aggregate|sweep (got '$mode')" >&2; exit 2 ;;
+  prior-blocking|aggregate|sweep|batch) ;;
+  *) echo "write-verdicts.sh: first arg must be prior-blocking|aggregate|sweep|batch (got '$mode')" >&2; exit 2 ;;
 esac
 
 branch=""
 from_file=""
+check_only=0
 while [ $# -gt 0 ]; do case "$1" in
+  --check) check_only=1; shift ;;
   # Check $# BEFORE consuming "$2" — a trailing
   # `--branch` with nothing after it must hit this rc=2 usage error, not a
   # `set -u` crash on "$2" NOR (the ${2:-}-only fix's own bug) a `shift 2`
@@ -131,6 +138,41 @@ if [ -n "$from_file" ]; then
     echo "write-verdicts.sh: --from-file path is not readable: $from_file" >&2; exit 2
   fi
   exec < "$from_file"
+fi
+
+if [ "$mode" = batch ]; then
+  case "${BASH_SOURCE[0]}" in */*) _bt_dir="${BASH_SOURCE[0]%/*}" ;; *) _bt_dir=. ;; esac
+  _bt_self=$(cd "$_bt_dir" && pwd) || exit 2
+  _bt_self="$_bt_self/${BASH_SOURCE[0]##*/}"
+  _n=0; nr=0; _modes=(); _secs=()
+  while IFS= read -r line || [ -n "$line" ]; do
+    nr=$((nr + 1))
+    case "$line" in
+      @prior-blocking|@aggregate|@sweep)
+        _n=$((_n + 1)); _modes[_n]="${line#@}"; _secs[_n]=""
+        _k=1; while [ "$_k" -le "$nr" ]; do _secs[_n]="${_secs[_n]}"$'\n'; _k=$((_k + 1)); done
+        continue ;;
+      @*) echo "write-verdicts.sh: unknown section header at line $nr (want @prior-blocking, @aggregate or @sweep) — refusing the whole write" >&2; exit 2 ;;
+    esac
+    case "$line" in *[![:space:]]*) ;; *) [ "$_n" -eq 0 ] || _secs[_n]="${_secs[_n]}"$'\n'; continue ;; esac
+    [ "$_n" -gt 0 ] || { echo "write-verdicts.sh: batch line $nr comes before any @prior-blocking, @aggregate or @sweep header — refusing the whole write" >&2; exit 2; }
+    _secs[_n]="${_secs[_n]}$line"$'\n'
+  done
+  [ "$_n" -gt 0 ] || { echo "write-verdicts.sh: batch input holds no @prior-blocking, @aggregate or @sweep section — nothing written" >&2; exit 2; }
+  [ -n "$branch" ] || branch=$(git branch --show-current) || branch=""
+  [ -n "$branch" ] || { echo "write-verdicts.sh: cannot resolve the branch (detached HEAD?) — pass --branch explicitly." >&2; exit 2; }
+  _bt_i=1
+  while [ "$_bt_i" -le "$_n" ]; do
+    bash "$_bt_self" "${_modes[_bt_i]}" ${branch:+--branch "$branch"} --check <<< "${_secs[_bt_i]}" || exit $?
+    _bt_i=$((_bt_i + 1))
+  done
+  [ "$check_only" -eq 0 ] || exit 0
+  _bt_i=1
+  while [ "$_bt_i" -le "$_n" ]; do
+    bash "$_bt_self" "${_modes[_bt_i]}" ${branch:+--branch "$branch"} <<< "${_secs[_bt_i]}" || exit $?
+    _bt_i=$((_bt_i + 1))
+  done
+  exit 0
 fi
 
 # Derived EXACTLY like the runbook fences: $(git rev-parse --git-common-dir)
@@ -257,11 +299,38 @@ if [ "$mode" = sweep ] && [ -n "$lines" ] && [ -n "$_sw_dir" ] && [ -f "$_sw_dir
   fi
 fi
 
+[ "$check_only" -eq 0 ] || exit 0
+
 mkdir -p "$(dirname "$target")"
 if [ "$mode" = sweep ]; then
   printf '%s' "$lines" >> "$target"
 else
   printf '%s' "$lines" > "$target"
+fi
+
+if [ "$mode" = aggregate ] && [ -n "$lines" ]; then
+  _agreed_ids=$(printf '%s' "$lines" | sed -n 's/^VERDICT \[\([^]]*\)\] = agreed$/\1/p')
+  if [ -n "$_agreed_ids" ]; then
+    _owed=$(LEDGER="$git_dir/cr-critic-scores.jsonl" SWEEPS="$git_dir/cr-class-sweeps/$branch" BRANCH="$branch" IDS="$_agreed_ids" node -e '
+      const fs = require("fs"), e = process.env;
+      const read = (p) => { try { return fs.readFileSync(p, "utf8").split("\n").filter(Boolean); } catch (_) { return []; } };
+      const ids = new Set(e.IDS.split("\n").filter((i) => i !== "" && !i.includes("@")));
+      const latest = new Map();
+      for (const l of read(e.LEDGER)) {
+        let r; try { r = JSON.parse(l); } catch (_) { continue; }
+        if (r && r.kind === "finding" && r.branch === e.BRANCH && ids.has(r.finding_id) && /^[0-9a-f]{7,64}$/.test(String(r.head || ""))) latest.set(r.finding_id, r);
+      }
+      const swept = read(e.SWEEPS).map((l) => /^SWEEP \[([^\]@]+)@([0-9a-f]{7,64})\]/.exec(l)).filter(Boolean);
+      for (const [id, r] of latest) {
+        if (swept.some((s) => s[1] === id && (s[2].startsWith(r.head) || r.head.startsWith(s[2])))) continue;
+        console.log("  SWEEP [" + id + "@" + r.head + "] class=<the class> :: sites=" + (r.file ? r.file + (r.line ? ":" + r.line : "") : "<path>") + ", <path>");
+      }' 2>/dev/null) || _owed=""
+    if [ -n "$_owed" ]; then
+      echo "write-verdicts.sh: agreed finding(s) still owe a variant-sweep record, and clear-review-marker.sh gate 4d refuses the clear without one. Sweep each finding's whole class across the tree, then record it at the finding's own head (the first site is the finding's own file; add the others you checked):" >&2
+      printf '%s\n' "$_owed" >&2
+      echo "  Write those lines to a file, then: bash scripts/cr/write-verdicts.sh sweep --branch '$branch' --from-file <path>" >&2
+    fi
+  fi
 fi
 
 # Event point 2 of the ci:go release: a disposition just landed, so the reviewer

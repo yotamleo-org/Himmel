@@ -13,10 +13,14 @@
 #     REFUSED, fail-closed: no review emitted, no ledger rows appended.
 # (exit 4 also covers stdin mode: an empty piped/null diff.)
 # 7 = --head / --base-sha / --pin-ref pin mismatch: the checkout
-#     or the base branch moved since the caller captured its review inputs, or
-#     the --pin-ref ref is missing or is not at --head — run
+#     moved since the caller captured its review inputs, the --base-sha pin is not
+#     on the base's history (with --pin-ref: is not the base's merge base with
+#     the ref), or the --pin-ref ref is missing or is not at --head — run
 #     REFUSED, no review emitted, no ledger rows appended, so a stamp can never
 #     certify a SHA nobody reviewed, nor a diff nobody computed.
+# 9 = review-family mode (CR_IMPL_FAMILY_SINCE set): no cross-family critic was
+#     accepted and the Claude floor did not answer, or the mode or the author
+#     lineage is not ready (nothing dispatched, the reason on stderr).
 # Bash 3.2-safe.
 # Env: CR_PROFILE — the operator's opt-in critic profile (from repo-root .env,
 #      exported by /pr-check). AUTHORITATIVE when set: the panel
@@ -115,9 +119,9 @@ usage: critic-panel.sh [--worktree <path>] [--head <sha>] [--branch <name>] [--p
                            CR_BASE_BRANCH and the auto-resolution, so --base-sha
                            is verified against the base the caller actually used
   --base-sha <sha>         pin the DIFF BASE to the caller's captured base SHA
-                           (7-64 hex chars): exit 7 unless <base> still resolves
-                           to it, so a base branch that moved between capture and
-                           review cannot change the reviewed diff
+                           (7-64 hex chars): exit 7 unless it is on <base>'s
+                           history, so a <base> that only advanced passes; with
+                           --pin-ref it must be <base>'s merge base with the ref
   --check [--all-tiers]    probe registry health without reviewing a diff
   --context-file <f>       code beyond the diff, forwarded to every member's
                            critic-first-pass.sh --context-file ("" = none)
@@ -126,9 +130,12 @@ exit 3: --worktree path is not a git worktree
 exit 4: --worktree <base>...HEAD diff is empty, or stdin mode got no piped diff (review refused)
 exit 5: git metadata, diff computation, or CR-ledger persistence failed
 exit 6: citation-guard id not computable (SHA-256 unavailable or failing) - run refused
-exit 7: --head/--branch/--base-sha/--pin-ref pin mismatch - the checkout or the base
-        branch moved since capture, or the --pin-ref ref is missing or not at --head
-        (review refused)
+exit 7: --head/--branch/--base-sha/--pin-ref pin mismatch - the checkout moved
+        since capture, the --base-sha pin is not on the base's history (--pin-ref:
+        not its merge base with the ref), or the --pin-ref ref is missing or not
+        at --head (review refused)
+exit 9: review-family mode: no cross-family critic answered for the branch's
+        author, or its lineage is not ready (family-review spec D6)
 USAGE
 }
 
@@ -253,7 +260,7 @@ else
 fi
 
 ANCHOR_SLUG="codex"
-ANCHOR_MODEL="gpt-6.1-sol"
+ANCHOR_MODEL="gpt-6.2-sol"
 # codex routes via the openai-codex provider (the hermes OAuth chokepoint), not
 # OpenRouter — the fallback rows carry it as the panel's --provider so a
 # registry-missing recovery routes the anchor to the right backend. (The free
@@ -702,14 +709,6 @@ _resolve_base_ref() {
     cr_resolve_base_ref "$1" "$_rb"
 }
 
-# --base-sha input pinning, the other end of the reviewed range.
-# --head froze the tip, but the BASE was still resolved live here: the caller
-# captured one base commit and this run could review against another. The check
-# is on the base REF resolving to the captured commit, not on the diff bytes —
-# that is the input the caller controls and the one both lanes of a /pr-check
-# run must agree on. Same refusal semantics and exit code as --head: BEFORE the diff
-# and before any critic runs, so a stale-input run costs nothing and stamps
-# nothing. $1 = resolved repository root ("" when there is none).
 _verify_base_pin() {
     [ -n "$BASE_PIN" ] || return 0
     if [ -z "$1" ]; then
@@ -722,15 +721,15 @@ _verify_base_pin() {
         exit 7
     fi
     _base_ref="$(_resolve_base_ref "$1")"
-    _bwhat="base $_base_ref"
     if [ -n "$PIN_REF" ]; then
         _blive="$(git -C "$1" merge-base "$_base_ref" "$PIN_REF")" || _blive=""
-        _bwhat="the merge base of $_base_ref with $PIN_REF"
-    else
+        if [ "$_blive" != "$_bpin" ]; then
+            echo "critic-panel.sh: REFUSING — the merge base of $_base_ref with $PIN_REF is at ${_blive:-<unresolvable>} but the review was pinned to base $_bpin; the base branch moved since the caller captured its inputs, so the reviewed diff is not the one the caller computed. Re-run /pr-check from step 1." >&2
+            exit 7
+        fi
+    elif ! git -C "$1" merge-base --is-ancestor "$_bpin" "$_base_ref" 2>/dev/null; then
         _blive="$(git -C "$1" rev-parse --verify --quiet "$_base_ref^{commit}" 2>/dev/null)" || _blive=""
-    fi
-    if [ "$_blive" != "$_bpin" ]; then
-        echo "critic-panel.sh: REFUSING — $_bwhat is at ${_blive:-<unresolvable>} but the review was pinned to base $_bpin; the base branch moved since the caller captured its inputs, so the reviewed diff is not the one the caller computed. Re-run /pr-check from step 1." >&2
+        echo "critic-panel.sh: REFUSING — the review was pinned to base $_bpin, which is not on the history of $_base_ref (at ${_blive:-<unresolvable>}). Re-run /pr-check from step 1." >&2
         exit 7
     fi
 }
@@ -847,11 +846,6 @@ else
     # /pr-check, the fact that the caller computed that diff against this same
     # SHA. A pin with no worktree to verify against refuses.
     _verify_head_pin "$REVIEW_ROOT" "$_head"
-    # The stdin diff is already frozen, so a moved base cannot change what THIS
-    # lane reviews — but it means the caller's captured base is stale, and the
-    # sibling lanes of the same /pr-check run (CodeRabbit, the rtk retry) would
-    # review a different range. Refuse here too, at the first lane, rather than
-    # letting the run reach a later one.
     _verify_base_pin "$REVIEW_ROOT"
     if [ -z "$REVIEW_ROOT" ]; then
         # Back-compat: the stdin path used to work anywhere; it
@@ -1098,6 +1092,107 @@ if [ -z "${rows:-}" ]; then
             ;;
     esac
     rows="${ANCHOR_SLUG}	${ANCHOR_MODEL}	-	-	${ANCHOR_PROVIDER}	-	-	-"
+fi
+
+_FM=0
+_fm_plan=""
+_fm_slot_rows=""
+_fm_families=""
+if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
+    _fm_key="$(
+        exec 2>/dev/null
+        . "$SCRIPT_DIR/../lib/load-dotenv.sh" || exit 3
+        declare -F load_policy >/dev/null 2>&1 || exit 3
+        load_policy --root "$(_load_dotenv_primary_for "$SCRIPT_DIR/../..")" CR_IMPL_FAMILY_SINCE 2>/dev/null || exit 4
+        if [ "${CR_IMPL_FAMILY_SINCE+set}" = set ]; then printf '%s.' "$CR_IMPL_FAMILY_SINCE"; fi
+    )"
+    case "$?" in
+        0) ;;
+        4) echo "critic-panel.sh: could not load CR_IMPL_FAMILY_SINCE (~/.himmel/config.json or .env unreadable) - dispatching nothing (exit 9)" >&2; exit 9 ;;
+        *) _fm_key="" ;;
+    esac
+    if [ -n "$_fm_key" ]; then
+        _fm_default="$(BASH_ENV='' bash -c '. "$1" && default_branch "$2"' _ "$SCRIPT_DIR/../guardrails/lib.sh" "$REVIEW_ROOT")" || _fm_default=""
+        _fm_state="$(cd "$REVIEW_ROOT" && FM_LIB="$SCRIPT_DIR/../lib/model-family.cjs" FM_KEY="$_fm_key" FM_DEFAULT="$_fm_default" \
+            FM_TIP="$REVIEW_HEAD" FM_BRANCH="$REVIEW_BRANCH" FM_LEDGER="$PANEL_LEDGER" \
+            FM_RECORD="$(git -C "$REVIEW_ROOT" rev-parse --path-format=absolute --git-common-dir)/cr-impl-family/$REVIEW_BRANCH" node -e '
+          const fs = require("fs"), e = process.env;
+          try {
+            const mf = require(e.FM_LIB);
+            let txt = "";
+            try { txt = fs.readFileSync(e.FM_LEDGER, "utf8"); } catch (err) { if (err.code !== "ENOENT") throw err; }
+            const rows = txt.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
+            const cut = mf.mode({ key: e.FM_KEY.slice(0, -1), defaultBranch: e.FM_DEFAULT, tip: e.FM_TIP, branch: e.FM_BRANCH, rows });
+            if (cut.mode === "legacy") { console.log("legacy"); process.exit(0); }
+            if (cut.mode !== "family") { console.log("refuse\t" + cut.reason); process.exit(0); }
+            const a = mf.authors(rows, e.FM_BRANCH, e.FM_RECORD);
+            if (a.unverified) console.log("refuse\timpl-family-unverified");
+            else if (a.unknown.length) console.log("refuse\timpl-family-unknown source=" + a.unknown[0]);
+            else if (!a.ready) console.log("refuse\tno-impl-family");
+            else console.log("family\t" + a.families.join(","));
+          } catch (err) { console.log("refuse\tfamily-module"); }' 2>/dev/null)" || _fm_state="refuse	family-module"
+        case "$_fm_state" in
+            legacy) ;;
+            family*)
+                _fm_families="${_fm_state#family	}"
+                declare -F critics_config_slot >/dev/null 2>&1 || . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null
+                if ! _fm_slot="$(critics_config_slot "$SCRIPT_DIR")"; then
+                    echo "critic-panel.sh: review-family mode for $REVIEW_BRANCH: reason=slot-unreadable (critics_config_slot failed) - dispatching nothing (exit 9)" >&2
+                    exit 9
+                fi
+                _fm_plan="$(FM_LIB="$SCRIPT_DIR/../lib/model-family.cjs" FM_REG="$REG" FM_SLOT="$_fm_slot" FM_LEDGER="$PANEL_LEDGER" \
+                    FM_BRANCH="$REVIEW_BRANCH" FM_FAMILIES="$_fm_families" node -e '
+                  const fs = require("fs"), e = process.env, mf = require(e.FM_LIB);
+                  const reg = JSON.parse(fs.readFileSync(e.FM_REG, "utf8"));
+                  const list = (k) => (Array.isArray(reg[k]) ? reg[k] : []);
+                  const fams = e.FM_FAMILIES.split(",").filter(Boolean);
+                  const slot = e.FM_SLOT.split("\n").filter(Boolean).map((l) => l.split("\t"));
+                  const slugs = slot.map((s) => s[0]);
+                  let sticky = "";
+                  try {
+                    for (const l of fs.readFileSync(e.FM_LEDGER, "utf8").split("\n")) {
+                      let r; try { r = JSON.parse(l); } catch { continue; }
+                      if (r && r.branch === e.FM_BRANCH && mf.accepted(r, fams, slugs)) sticky = r.model;
+                    }
+                  } catch (err) { if (err.code !== "ENOENT") throw err; }
+                  const d = (v) => (v === undefined || v === null || v === "" ? "-" : String(v));
+                  const out = [];
+                  for (const tier of ["hard", "standby"]) {
+                    const names = slot.filter((s) => s[1] === tier).map((s) => s[0]);
+                    const order = names.includes(sticky) ? [sticky].concat(names.filter((n) => n !== sticky)) : names;
+                    for (const slug of order) {
+                      const r = list(tier === "hard" ? "panel" : "standby").find((x) => x && x.slug === slug) || {};
+                      const chain = (Array.isArray(r.fallback_models) ? r.fallback_models : (r.fallback_model ? [r.fallback_model] : []))
+                        .filter((m) => typeof m === "string" && m.length);
+                      const fam = mf.familyOf(r.model);
+                      out.push([slug, tier, d(r.model), d(r.perspective), chain.length ? chain.join(",") : "-", d(r.route_provider),
+                        d(r.fallback_trigger), d(r.fallback_provider), d(r.timeout_secs), d(r.origin_nwo),
+                        fam !== null && fams.includes(fam) ? fam : "-"].join("\t"));
+                    }
+                  }
+                  process.stdout.write(out.join("\n"));' 2>/dev/null)" || {
+                    echo "critic-panel.sh: review-family mode for $REVIEW_BRANCH: reason=slot-unreadable (the slot rows could not be read from $REG) - dispatching nothing (exit 9)" >&2
+                    exit 9
+                }
+                _FM=1
+                _fm_slugs="$(printf '%s\n' "$_fm_plan" | cut -f1)"
+                _fm_slot_rows="$(printf '%s\n' "$_fm_plan" | awk -F '\t' 'NF { print $1 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" $7 "\t" $8 "\t" $9 }')"
+                _fm_strip() {
+                    while IFS= read -r _fs_l; do
+                        [ -n "$_fs_l" ] || continue
+                        grep -qxF -- "${_fs_l%%	*}" <<< "$_fm_slugs" || printf '%s\n' "$_fs_l"
+                    done
+                }
+                rows="$(printf '%s\n' "$rows" | _fm_strip)"
+                _tier_excluded_raw="$(printf '%s\n' "$_tier_excluded_raw" | _fm_strip)"
+                echo "critic-panel.sh: review-family mode for $REVIEW_BRANCH: author $_fm_families; slot $(printf '%s\n' "$_fm_plan" | awk -F '\t' 'NF { printf "%s%s(%s)", (n++ ? " " : ""), $1, $2 }')" >&2
+                ;;
+            *)
+                echo "critic-panel.sh: no cross-family review for $REVIEW_BRANCH: reason=${_fm_state#refuse	} - dispatching nothing (exit 9)" >&2
+                exit 9
+                ;;
+        esac
+    fi
 fi
 
 # "keep exactly ONE external critic" is enforced HERE, on the
@@ -1729,6 +1824,8 @@ process_member() {
                 # carries actual elapsed time, not just the configured budget.
                 _pm_exhausted_detail="fallback-chain exhausted"
                 [ -n "$_fb_last_duration" ] && _pm_exhausted_detail="$_pm_exhausted_detail (last attempt ${_fb_last_duration}s)"
+                _pm_exhausted_snip="$(_pm_redact_detail "$(_pm_err_line "$_pm_err_file")")"
+                [ -n "$_pm_exhausted_snip" ] && _pm_exhausted_detail="$_pm_exhausted_detail: $_pm_exhausted_snip"
                 if [ "$_pm_is_timeout" -eq 1 ]; then
                     echo "panel-availability: $_pm_slug unavailable (timeout ${_pm_timeout}s) reason=$_pm_reason detail=$_pm_exhausted_detail" >&2
                 else
@@ -1969,6 +2066,128 @@ fi
 # ---------------------------------------------------------------------------
 # Sequential path (CRITIC_PARALLEL=0, default)
 # ---------------------------------------------------------------------------
+_avail_reason_class() {
+    case "$1" in
+        keep-one-skipped|tier-excluded|same-family-skipped|standby-skipped|not-accepted) echo skip ;;
+        timeout|rate-limit|panel-deadline) echo transient ;;
+        *) echo lasting ;;
+    esac
+}
+
+_fm_origin_ok() {
+    local _fo_url _fo_nwo
+    _fo_url="$(git -C "${WORKTREE:-.}" config --get remote.origin.url)" || return 1
+    _fo_nwo="$(FO_URL="$_fo_url" node -e '
+      const m = /^(?:https:\/\/(?:[^\/@]+@)?|ssh:\/\/git@|git@)github\.com[:\/]([^\/]+\/[^\/]+?)(?:\.git)?\/?$/.exec(process.env.FO_URL || "");
+      if (!m) process.exit(1);
+      process.stdout.write(m[1].toLowerCase());' 2>/dev/null)" || return 1
+    [ -n "$_fo_nwo" ] && [ "$_fo_nwo" = "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" ]
+}
+
+_fm_skip() {
+    echo "panel-availability: $1 unavailable (not started) reason=$2${3:+ detail=$3}" >&2
+    _queue_avail "$1" unavailable "" "$2" "${3:-}"
+}
+
+_fm_accepted=""
+_fm_transient=""
+_fm_origin_refused=0
+_fm_total=0
+SLOT_MIN_SECS=30
+if [ "$_FM" = 1 ]; then
+    _fm_out="$(mktemp -t critic-panel-slot.XXXXXX)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
+    _fm_err="$(mktemp -t critic-panel-slot-err.XXXXXX)" || { rm -f "$_fm_out"; echo "critic-panel: mktemp failed" >&2; exit 2; }
+    _fm_left_hard="$(printf '%s\n' "$_fm_plan" | awk -F '\t' '$2 == "hard" && $11 == "-"' | grep -c .)"
+    _fm_left_standby="$(printf '%s\n' "$_fm_plan" | awk -F '\t' '$2 == "standby" && $11 == "-"' | grep -c .)"
+    _fm_hard_transient=0
+    while IFS="	" read -r slug tier model perspective fallback_chain row_provider fallback_trigger fb_provider row_timeout origin_nwo same_fam; do
+        [ -n "$slug" ] || continue
+        if [ -n "$_fm_accepted" ]; then
+            _fm_skip "$slug" standby-skipped
+            continue
+        fi
+        if [ "$same_fam" != "-" ]; then
+            _fm_skip "$slug" same-family-skipped "model $model is $same_fam, in the author set"
+            continue
+        fi
+        if [ "$tier" = hard ]; then _fm_n="$_fm_left_hard"; _fm_left_hard=$((_fm_left_hard - 1))
+        else _fm_n="$_fm_left_standby"; _fm_left_standby=$((_fm_left_standby - 1)); fi
+        if [ "$tier" = standby ] && [ "$_fm_hard_transient" = 1 ]; then
+            _fm_skip "$slug" standby-skipped
+            continue
+        fi
+        if [ "$tier" = standby ] && [ "$origin_nwo" != "-" ] && ! _fm_origin_ok "$origin_nwo"; then
+            _fm_skip "$slug" standby-skipped origin
+            _fm_origin_refused=1
+            continue
+        fi
+        [ "$model" = "-" ] && model=""
+        [ "$perspective" = "-" ] && perspective=""
+        [ "$fallback_chain" = "-" ] && fallback_chain=""
+        [ "$row_provider" = "-" ] && row_provider=""
+        [ "$fallback_trigger" = "-" ] && fallback_trigger=""
+        [ "$fb_provider" = "-" ] && fb_provider=""
+        [ "$row_timeout" = "-" ] && row_timeout=""
+        member_timeout="$(_resolve_member_timeout "$slug" "$row_timeout")"
+        [ "$_fm_n" -ge 1 ] || _fm_n=1
+        _fm_secs=$(( $(_clamp_to_panel_budget "$((member_timeout * _fm_n))") / _fm_n ))
+        if _panel_deadline_passed || { [ "$_fm_secs" -lt "$member_timeout" ] && [ "$_fm_secs" -lt "$SLOT_MIN_SECS" ]; }; then
+            _fm_skip "$slug" standby-skipped deadline
+            _fm_transient="${_fm_transient:+$_fm_transient, }$slug deadline"
+            [ "$tier" = hard ] && _fm_hard_transient=1
+            continue
+        fi
+        _fm_total=$((_fm_total + 1))
+        _fm_start="$(date +%s)"
+        if [ -n "$perspective" ]; then
+            if [ -n "$_TIMEOUT_BIN" ]; then
+                "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                rc=$?
+            else
+                bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                rc=$?
+            fi
+        else
+            if [ -n "$_TIMEOUT_BIN" ]; then
+                "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                rc=$?
+            else
+                bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                rc=$?
+            fi
+        fi
+        process_member "$slug" "$_fm_out" "$rc" "$_fm_err" "$fallback_chain" "$perspective" "$model" "$fb_provider" "$fallback_trigger" "$_fm_secs" "$(( $(date +%s) - _fm_start ))"
+        _fm_spool="$PANEL_SPOOL_DIR/avail.${slug//\//_}"
+        _fm_row="$(tail -n 1 "$_fm_spool")"
+        _fm_status="$(printf '%s' "$_fm_row" | awk -F '\034' '{print $2}')"
+        _fm_reason="$(printf '%s' "$_fm_row" | awk -F '\034' '{print $4}')"
+        if [ "$_fm_status" = ok ]; then
+            _fm_resp="$(printf '%s' "$_fm_row" | awk -F '\034' '{print $3}')"
+            _fm_resp_fam="$(node "$SCRIPT_DIR/../lib/model-family.cjs" family "$_fm_resp")" || _fm_resp_fam=""
+            if [ -n "$_fm_resp_fam" ] && ! grep -qxF -- "$_fm_resp_fam" <<< "$(printf '%s\n' "$_fm_families" | tr ',' '\n')"; then
+                _fm_accepted="$slug"
+                continue
+            fi
+            _fm_detail="responding model ${_fm_resp:-unknown} is ${_fm_resp_fam:-of no known family}"
+            [ -z "$_fm_resp_fam" ] || _fm_detail="$_fm_detail, in the author set"
+            echo "panel-availability: $slug unavailable reason=not-accepted ($_fm_detail)" >&2
+            grep -vF -- "$_fm_row" "$_fm_spool" > "$_fm_spool.tmp" 2>/dev/null
+            mv -f "$_fm_spool.tmp" "$_fm_spool"
+            _queue_avail "$slug" unavailable "" not-accepted "$_fm_detail"
+            responded=$((responded - 1))
+            _fm_total=$((_fm_total - 1))
+            continue
+        fi
+        if [ "$(_avail_reason_class "$_fm_reason")" = transient ]; then
+            _fm_transient="${_fm_transient:+$_fm_transient, }$slug $_fm_reason"
+            [ "$tier" = hard ] && _fm_hard_transient=1
+        fi
+    done << FMPLANEOF
+$_fm_plan
+FMPLANEOF
+    rm -f "$_fm_out" "$_fm_err"
+fi
+
 if [ "$CRITIC_PARALLEL" = "0" ]; then
     # Use a temp file per member so process_member can read from a path.
     # _seq_err captures each member's stderr so the quota-exhaustion signature
@@ -2183,6 +2402,7 @@ ROWSEOF
         i=$((i + 1))
     done
 fi
+total=$((total + _fm_total))
 
 # The Claude floor (decisions 1084 and 1085): the registry's top-level
 # claude_floor field, never a panel member, runs ONE Claude critic only when a
@@ -2226,16 +2446,14 @@ if [ -n "$_floor" ]; then
         _cx_reason="$(printf '%s' "$_cx_row" | awk -F '\034' '{print $4}')"
         _cx_line="$_cx_slug reason=${_cx_reason:-none}: $(printf '%s' "$_cx_row" | awk -F '\034' '{print $5}')"
         _nc_out="${_nc_out:+$_nc_out; }$_cx_line"
-        case "$_cx_reason" in
-            timeout|rate-limit|panel-deadline|keep-one-skipped|tier-excluded) ;;
-            *) _nc_hard=1 ;;
-        esac
+        [ "$(_avail_reason_class "$_cx_reason")" != lasting ] || _nc_hard=1
         { [ "$_cx_slug" = codex ] || [ "$_cx_route" = openai-codex ]; } || continue
         case "$_cx_reason" in
             quota-5h|quota-long) [ -n "$_codex_out" ] || _codex_out="$_cx_line" ;;
         esac
     done << FLOORROWSEOF
 $rows
+$_fm_slot_rows
 FLOORROWSEOF
 fi
 # A codex quota run-out fires the floor; so does a run where no non-Claude
@@ -2248,6 +2466,9 @@ if [ -n "$_codex_out" ]; then
 elif [ -n "$_floor" ] && [ "$_nc_ok" -eq 0 ] && { [ "$_nc_hard" -eq 1 ] || [ -z "$_nc_out" ]; }; then
     _fl_why="no non-Claude critic answered"
     _fl_detail="${_nc_out:-no non-Claude member in the panel}"
+fi
+if [ "$_FM" = 1 ] && { [ -n "$_fm_accepted" ] || [ "$_fm_families" != anthropic ]; }; then
+    _fl_why=""
 fi
 if [ -n "$_fl_why" ]; then
     _fl_slug="${_floor%%	*}"; _fl_rest="${_floor#*	}"
@@ -2274,10 +2495,50 @@ if [ -n "$_fl_why" ]; then
         _fl_result="ran rc=$_fl_rc"
     fi
     [ -r "$SCRIPT_DIR/critic-alert.sh" ] && . "$SCRIPT_DIR/critic-alert.sh"
-    if command -v critic_loud_alert >/dev/null 2>&1; then
-        critic_loud_alert codex-exhausted "$_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_model on $_fl_provider $_fl_result"
-    else
+    _fl_key="$(printf '%s' "${REVIEW_BRANCH:-}" | grep -oiE '[a-z][a-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]')"
+    _fl_subject="${CR_TARGET_PR:+PR $CR_TARGET_PR}"
+    _fl_subject="${_fl_subject:-the branch ${REVIEW_BRANCH:-?}}"
+    _fl_line="$_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_model on $_fl_provider $_fl_result${_fl_key:+
+$_fl_key}"
+    if ! command -v critic_loud_alert >/dev/null 2>&1; then
         echo "CRITIC-ALERT (codex-exhausted): critic-alert.sh unreadable — $_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_result" >&2
+    elif [ "$_fl_result" = "ran rc=0" ]; then
+        critic_loud_alert codex-exhausted critic-floor-only "$_fl_subject reviewed by Claude only: $_fl_line"
+    else
+        critic_loud_alert codex-exhausted critic-no-review "$_fl_subject got no review: $_fl_line
+Blocks: the merge of $_fl_subject. Do: rerun the critic panel once a non-Claude critic answers, or review it by hand"
+    fi
+fi
+
+_fm_exit9=0
+if [ "$_FM" = 1 ] && [ -z "$_fm_accepted" ]; then
+    _fm_floor_ok=0
+    if [ -n "$_fl_why" ] && [ -f "$PANEL_SPOOL_DIR/avail.${_fl_slug//\//_}" ] \
+        && [ "$(tail -n 1 "$PANEL_SPOOL_DIR/avail.${_fl_slug//\//_}" | awk -F '\034' '{print $2}')" = ok ]; then
+        _fm_floor_ok=1
+    fi
+    if [ "$_fm_floor_ok" = 0 ]; then
+        _fm_exit9=1
+        if [ -n "$_fm_transient" ]; then
+            _fm_text="no cross-family critic answered (transient: $_fm_transient); retry"
+        elif [ "$_fm_origin_refused" = 1 ]; then
+            _fm_text="no cross-family critic for author $_fm_families: the Gemini standby reviews only the himmel repo"
+        else
+            _fm_text="no cross-family critic for author $_fm_families: add a standby row of another family"
+        fi
+        echo "critic-panel.sh: $_fm_text (exit 9)" >&2
+        if [ -z "$_fl_why" ]; then
+            [ -r "$SCRIPT_DIR/critic-alert.sh" ] && . "$SCRIPT_DIR/critic-alert.sh"
+            _fm_subject="${CR_TARGET_PR:+PR $CR_TARGET_PR}"
+            _fm_subject="${_fm_subject:-the branch ${REVIEW_BRANCH:-?}}"
+            _fm_where="${REVIEW_BRANCH:-?}@${REVIEW_HEAD:0:12}"
+            if command -v critic_loud_alert >/dev/null 2>&1; then
+                critic_loud_alert no-cross-family critic-no-review "$_fm_subject got no cross-family review on $_fm_where: $_fm_text
+Blocks: the merge of $_fm_subject."
+            else
+                echo "CRITIC-ALERT (no-cross-family): critic-alert.sh unreadable — $_fm_subject on $_fm_where: $_fm_text" >&2
+            fi
+        fi
     fi
 fi
 
@@ -2511,5 +2772,6 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
     fi
 fi
 
+[ "$_fm_exit9" = 0 ] || exit 9
 [ "$responded" -ge 1 ] || exit 1
 exit 0

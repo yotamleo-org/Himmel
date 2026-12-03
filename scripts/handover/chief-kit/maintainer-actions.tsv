@@ -1,0 +1,8 @@
+# action	grants	decision	covers	ceiling_usd	profile
+# action: the name a brief's `> **Maintainer:** <action> — <reason>` line carries.
+# grants: space-separated env names, each a `grant` row of scripts/station-ops/bypass-flag-tiers.tsv, or - for none.
+# decision: the operator decision that authorises the row.
+# covers: space-separated repo paths the action reaches (- for none), then ` — ` and the prose of what it relaxes.
+# ceiling_usd: the largest spend cap the action may carry, or - for no spend.
+# profile: the plugin profile a launch of this action runs on.
+hook-edit	HIMMEL_HOOK_INTEGRITY_BYPASS_OK	1465	- — hook-integrity's pinned-hook check for hooks inside the session's own linked worktree, and the worker write fence's pin-directory and default-branch (anchor) fences for a session in a linked worktree; each use is audited	-	maintainer-hooks

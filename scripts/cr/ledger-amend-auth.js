@@ -12,8 +12,7 @@
 //
 // Cutover: rows ABOVE the first row carrying an amend_mac predate signing and
 // are honoured unsigned. File position, not the row ts, decides: an appended
-// row cannot backdate itself. A station with no readable GO key has nothing to
-// verify against, so every row is honoured, as before.
+// row cannot backdate itself.
 //
 // Readers: filterLines(lines) / filterRows(rows) before collecting amends.
 // Writer: sign(rec) just before the row is appended.
@@ -28,13 +27,18 @@ const SRC = "ledger-append";
 function readKey() {
   const home = process.env.HOME;
   if (!home) return null;
+  const file = path.join(home, ".config", "himmel", "go-hmac.key");
   let first;
   try {
-    first = fs.readFileSync(path.join(home, ".config", "himmel", "go-hmac.key"), "utf8").split("\n")[0];
-  } catch {
-    return null;
+    first = fs.readFileSync(file, "utf8").split("\n")[0];
+  } catch (err) {
+    if (err.code === "ENOENT" && !fs.lstatSync(file, { throwIfNoEntry: false })) return null;
+    throw new Error("amend key " + file + " exists but cannot be read (" + err.code + "): refusing to honour amends");
   }
-  return /^[0-9a-f]{64}$/.test(first) ? Buffer.from(first, "hex") : null;
+  if (!/^[0-9a-f]{64}$/.test(first)) {
+    throw new Error("amend key " + file + " exists but is not a 64-hex key: refusing to honour amends");
+  }
+  return Buffer.from(first, "hex");
 }
 
 function mac(o, key) {
@@ -49,7 +53,8 @@ function lowers(set) {
   if ("severity" in set && !["crit", "critical"].includes(String(set.severity).trim().toLowerCase())) return true;
   if ("verdict" in set && ["disproved", "fixed", "deferred"].includes(String(set.verdict).trim().toLowerCase())) return true;
   // pre_existing=true is what `review-round.sh defer` reads to defer an Important.
-  return Boolean(set.deferred_to) || "head" in set || set.pre_existing === true;
+  return Boolean(set.deferred_to) || "head" in set || set.pre_existing === true
+    || set.rekey === true || "file" in set || "line" in set;
 }
 
 function verified(o, key) {
@@ -84,4 +89,26 @@ function sign(rec) {
   return rec;
 }
 
-module.exports = { filterLines, filterRows, sign };
+function lineageMac(row, key) {
+  const fields = Object.keys(row).filter(name => name !== "lineage_mac").sort();
+  const message = "himmel-lineage-v1|" + JSON.stringify(fields.map(name => [name, row[name]]));
+  return crypto.createHmac("sha256", key).update(message).digest("hex");
+}
+
+function signLineage(row) {
+  const key = readKey();
+  if (!key) return null;
+  row.lineage_id = crypto.randomBytes(16).toString("hex");
+  row.lineage_mac = lineageMac(row, key);
+  return row;
+}
+
+function verifyLineage(row) {
+  if (row?.kind !== "lineage" || typeof row.lineage_mac !== "string" ||
+      !/^[0-9a-f]{64}$/.test(row.lineage_mac)) return false;
+  const key = readKey();
+  return key !== null && crypto.timingSafeEqual(
+    Buffer.from(row.lineage_mac, "hex"), Buffer.from(lineageMac(row, key), "hex"));
+}
+
+module.exports = { filterLines, filterRows, sign, signLineage, verifyLineage };

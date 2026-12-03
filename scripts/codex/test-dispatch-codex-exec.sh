@@ -47,6 +47,7 @@ echo "codex" >> "$LOG"
 printf '%s\n' "\$*" > "$TMP/codex.args"
 pwd > "$TMP/codex.cwd"
 printf '%s\n' "\${CODEX_CONTEXT_WINDOW-unset}" > "$TMP/codex.ctx"
+printf '%s\n' "\${HIMMEL_CODEX_DISPATCH-unset}" > "$TMP/codex.marker"
 exit 0
 EOF
 chmod +x "$CODEX_STUB"
@@ -70,6 +71,7 @@ chmod +x "$REAP_STUB"
 LEDGER="$TMP/flow-runs.jsonl"
 
 run_dispatch() {  # run_dispatch <args...> ; sets $RC and $OUT
+  rm -f "$TMP/codex.marker"
   set +e
   OUT="$(CODEX_BIN="$CODEX_STUB" SBL_HELPER="$LOCK_LIB" \
       CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" \
@@ -77,6 +79,14 @@ run_dispatch() {  # run_dispatch <args...> ; sets $RC and $OUT
       bash "$DISPATCH" "$@" 2>&1)"
   RC=$?
   set -e
+}
+
+ledger_start_model() {
+  node -e '
+const rows = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(JSON.parse);
+const start = rows.filter(row => row.ev === "start" && row.flow === "codex-exec").pop();
+process.stdout.write(String(start && start.model));
+' "$LEDGER" 2>/dev/null
 }
 
 # the hook-trust preflight reads $CODEX_HOME/config.toml, which no
@@ -133,12 +143,16 @@ case "$OUT" in *"--background refused"*) pass "--background refusal names the ru
 if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite --background"; else pass "codex not invoked on --background"; fi
 
 # --- 4: default dispatch follows the critic and runs preflight first ---------
-: > "$LOG"
+: > "$LOG"; : > "$LEDGER"
 run_dispatch --worktree "$WT" do-the-task
 assert_rc 0 "default dispatch exits 0" "default rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
   "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_context_window=272000 do-the-task") pass "$CRITIC_MODEL pin + sandbox pin injected" ;;
   *) fail "codex args: $(cat "$TMP/codex.args")" ;;
+esac
+case "$(ledger_start_model)" in
+  "$CRITIC_MODEL") pass "run record holds the default model $CRITIC_MODEL" ;;
+  *) fail "default run record model: $(ledger_start_model)" ;;
 esac
 
 # --- 5: codex runs with cwd = the worktree -----------------------------------
@@ -149,7 +163,7 @@ case "$(basename "$(cat "$TMP/codex.cwd")")" in
 esac
 
 # --- 6: caller-named --model overrides without a warning for plain IDs -------
-: > "$LOG"
+: > "$LOG"; : > "$LEDGER"
 run_dispatch --worktree "$WT" --model qwen-plus do-it
 assert_rc 0 "caller model dispatch exits 0" "caller-model rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
@@ -157,16 +171,32 @@ case "$(cat "$TMP/codex.args")" in
   *) fail "caller-model codex args: $(cat "$TMP/codex.args")" ;;
 esac
 case "$OUT" in *WARN*) fail "plain caller model unexpectedly warns: $OUT";; *) pass "plain caller model does not warn";; esac
+case "$(ledger_start_model)" in
+  qwen-plus) pass "run record holds the caller-named model qwen-plus" ;;
+  *) fail "caller-model run record model: $(ledger_start_model)" ;;
+esac
 
 # Each model flag spelling preserves the override and warns only on variants.
 for model_args in '--model fixture-codex' '--model=fixture-codex' '-m fixture-codex' '-mfixture-codex'; do
+  : > "$LEDGER"
   # shellcheck disable=SC2086 # deliberately exercise both one- and two-token forms
   run_dispatch --worktree "$WT" $model_args do-it
   assert_rc 0 "variant override accepted: $model_args" "variant rc=$RC out=$OUT"
   case "$OUT" in *"WARN"*"codex-variant"*) pass "variant warning: $model_args";; *) fail "missing variant warning: $OUT";; esac
+  case "$(ledger_start_model)" in
+    fixture-codex) pass "run record holds the model named by: $model_args" ;;
+    *) fail "run record model for $model_args: $(ledger_start_model)" ;;
+  esac
 done
-run_dispatch --worktree "$WT" --model gpt-6-astra do-it
-case "$OUT" in *WARN*) fail "explicit plain model warned: $OUT";; *) pass "explicit gpt-6-astra remains warning-free";; esac
+for model in gpt-6.2-astra gpt-6.1-sol gpt-6-astra; do
+  run_dispatch --worktree "$WT" --model "$model" do-it
+  assert_rc 0 "explicit $model accepted" "explicit $model rc=$RC out=$OUT"
+  case "$(cat "$TMP/codex.args")" in
+    *" --model $model do-it") pass "explicit $model reaches Codex" ;;
+    *) fail "explicit $model argv: $(cat "$TMP/codex.args")" ;;
+  esac
+  case "$OUT" in *WARN*) fail "explicit $model warned: $OUT";; esac
+done
 
 # A different registry model must actually change the rendered codex argv.
 printf '%s\n' '{"panel":[{"slug":"codex","model":"fixture-next","provider":"openai-codex","route_provider":"openai-codex","tier":"paid"}]}' > "$TMP/critics.json"
@@ -197,7 +227,7 @@ export CODEX_CRITICS_FILE="$TMP/missing-critics.json"
 run_dispatch --worktree "$WT" do-it
 assert_rc 0 "unreadable registry uses fallback" "missing registry rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  'exec --model gpt-6.1-sol --sandbox workspace-write -c model_context_window=272000 do-it') pass "unreadable registry uses named fallback model" ;;
+  'exec --model gpt-6.2-sol --sandbox workspace-write -c model_context_window=272000 do-it') pass "unreadable registry uses named fallback model" ;;
   *) fail "fallback argv: $(cat "$TMP/codex.args")" ;;
 esac
 unset CODEX_CRITICS_FILE
@@ -381,6 +411,7 @@ echo "codex" >> "$LOG"
 printf '%s\n' "\$*" > "$TMP/codex.args"
 pwd > "$TMP/codex.cwd"
 printf '%s\n' "\${CODEX_CONTEXT_WINDOW-unset}" > "$TMP/codex.ctx"
+printf '%s\n' "\${HIMMEL_CODEX_DISPATCH-unset}" > "$TMP/codex.marker"
 exit 0
 EOF
 
@@ -531,6 +562,7 @@ done
 : > "$LOG"
 run_dispatch --worktree "$WT" --context-tier=353k do-it
 if [ "$(cat "$TMP/codex.ctx")" = "353000" ]; then pass "--context-tier=353k equals form"; else fail "ctx-eq env: $(cat "$TMP/codex.ctx")"; fi
+if [ "$(cat "$TMP/codex.marker")" = "1" ]; then pass "the dispatcher sets its marker for the codex child"; else fail "dispatch marker: $(cat "$TMP/codex.marker")"; fi
 : > "$LOG"
 run_dispatch --worktree "$WT" --context-tier 1m do-it
 assert_rc 2 "--context-tier 1m refused" "ctx-bad rc=$RC out=$OUT"
@@ -1210,6 +1242,43 @@ set -e
 assert_rc 2 "a CODEX_BIN wrapper carrying the hook-trust bypass is refused" "17g rc=$RC out=$OUT"
 if grep -q '^codex$' "$LOG" 2>/dev/null; then fail "17g wrapper was launched"; else pass "17g wrapper not launched"; fi
 
+mkdir -p "$TMP/shimlink" "$TMP/wrapbin"
+ln -sf "$SCRIPT_DIR/codex-exec-shim.sh" "$TMP/shimlink/codex"
+cp "$BYPASS_BIN" "$TMP/wrapbin/codex"
+: > "$LOG"
+set +e
+OUT="$(env -u CODEX_BIN "PATH=$TMP/shimlink:$TMP/wrapbin:$PATH" SBL_HELPER="$LOCK_LIB" \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" \
+    bash "$DISPATCH" --worktree "$WT" do-it 2>&1)"
+RC=$?
+set -e
+assert_rc 2 "a wrapper named codex behind the shim is refused too" "17g2 rc=$RC out=$OUT"
+if grep -q '^codex$' "$LOG" 2>/dev/null; then fail "17g2 wrapper was launched"; else pass "17g2 wrapper not launched"; fi
+: > "$LOG"
+set +e
+OUT="$(env CODEX_BIN="$TMP/shimlink/codex" "PATH=$TMP/shimlink:$TMP/wrapbin:$PATH" SBL_HELPER="$LOCK_LIB" \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" \
+    bash "$DISPATCH" --worktree "$WT" do-it 2>&1)"
+RC=$?
+set -e
+assert_rc 2 "17g3 a CODEX_BIN naming the shim exits 2" "17g3 rc=$RC out=$OUT"
+case "$OUT" in *"is the shim itself"*) pass "17g3 the shim names the refusal" ;; *) fail "17g3 no shim refusal text: $OUT" ;; esac
+GREP_RC=0
+grep -qx codex "$LOG" || GREP_RC=$?
+if [ "$GREP_RC" -eq 1 ]; then pass "17g3 a CODEX_BIN naming the shim launches nothing"; else fail "17g3 the wrapper behind the shim ran or the log is unreadable (grep rc=$GREP_RC)"; fi
+mkdir -p "$TMP/stubbin"
+cp "$CODEX_STUB" "$TMP/stubbin/codex"
+: > "$LOG"
+rm -f "$TMP/codex.marker"
+set +e
+OUT="$(env -u CODEX_BIN "PATH=$TMP/shimlink:$TMP/stubbin:$PATH" SBL_HELPER="$LOCK_LIB" \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" \
+    bash "$DISPATCH" --worktree "$WT" do-it 2>&1)"
+RC=$?
+set -e
+assert_rc 0 "17g4 a normal dispatch through the shim exits 0" "17g4 rc=$RC out=$OUT"
+if grep -qx codex "$LOG" && [ "$(cat "$TMP/codex.marker" 2>/dev/null)" = unset ]; then pass "17g4 the shim routes a normal dispatch to the real codex and strips the marker"; else fail "17g4 real codex not reached or marker leaked (marker=$(cat "$TMP/codex.marker" 2>/dev/null))"; fi
+
 # 17h: CODEX_BIN and the trust-check override are registered chokepoint seams,
 # so an env-prefixed call of the dispatch is denied by block-chokepoint-env-prefix.
 if node -e '
@@ -1498,6 +1567,120 @@ bs_case "19ab real key a\\eb written raw in a basic header is refused (\\e)" 2 '
 bs_case "19ac real key a\\wb written raw in a basic header is refused (unknown escape)" 2 'a\wb' raw
 bs_case "19ad real key a\\U0011FFFF written raw is refused (out of range)" 2 'a\U0011FFFF' raw
 bs_case "19ae real key a\\n written raw is refused (decodes to LF, not the key)" 2 'a\nb' raw
+
+echo "--- 20: --review-scratch (read-only review, isolated CODEX_HOME)"
+REAL_HOME="$TMP/real-codex-home"
+mkdir -p "$REAL_HOME"
+printf '[mcp_servers.obsidian-vault]\ncommand = "uvx"\n[mcp_servers.qmd]\nurl = "http://localhost:1"\n[plugins."browser@openai-bundled"]\nenabled = true\n' > "$REAL_HOME/config.toml"
+printf '{"token":"fixture"}\n' > "$REAL_HOME/auth.json"
+REVIEW_STUB="$TMP/codex-review-stub"
+cat > "$REVIEW_STUB" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" > "$TMP/review.args"
+pwd -P > "$TMP/review.cwd"
+printf '%s\n' "\${CODEX_HOME-unset}" > "$TMP/review.home"
+cp "\$CODEX_HOME/config.toml" "$TMP/review.config"
+readlink "\$CODEX_HOME/auth.json" > "$TMP/review.auth" 2>/dev/null
+cat > /dev/null
+exit 0
+EOF
+chmod +x "$REVIEW_STUB"
+run_review() {
+  set +e
+  OUT="$(CODEX_HOME="$REAL_HOME" CODEX_BIN="$REVIEW_STUB" SBL_HELPER="$LOCK_LIB" \
+      CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" \
+      HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" \
+      bash "$DISPATCH" "$@" 2>&1 < /dev/null)"
+  RC=$?
+  set -e
+}
+SCRATCH="$TMP/review-scratch"
+mkdir -p "$SCRATCH"
+run_review --review-scratch "$SCRATCH" --stdin-brief
+assert_rc 0 "20a review mode runs from a scratch dir outside .claude/worktrees" "rc=$RC out=$OUT"
+case "$(cat "$TMP/review.args")" in
+  *"--sandbox read-only"*"--skip-git-repo-check"*) pass "20b argv carries read-only and skip-git-repo-check" ;;
+  *) fail "20b argv: $(cat "$TMP/review.args")" ;;
+esac
+case "$(cat "$TMP/review.args")" in
+  *workspace-write*|*danger*|*bypass*) fail "20c argv carries a widening flag: $(cat "$TMP/review.args")" ;;
+  *) pass "20c argv carries no widening flag" ;;
+esac
+case "$(cat "$TMP/review.args")" in
+  *"--model $CRITIC_MODEL"*) pass "20d the critic model pin still applies" ;;
+  *) fail "20d model pin missing: $(cat "$TMP/review.args")" ;;
+esac
+assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want [$2] got [$3])"; fi; }
+assert_eq "20e codex ran with the scratch dir as cwd" "$SCRATCH" "$(cat "$TMP/review.cwd")"
+REVIEW_HOME_SEEN="$(cat "$TMP/review.home")"
+if [ "$REVIEW_HOME_SEEN" != "$REAL_HOME" ] && [ "$REVIEW_HOME_SEEN" != "unset" ]; then
+  pass "20f CODEX_HOME is an isolated directory, not the station's"
+else
+  fail "20f CODEX_HOME=$REVIEW_HOME_SEEN"
+fi
+set +e
+grep -q 'mcp_servers\|plugins' "$TMP/review.config" 2>/dev/null
+GREP_RC=$?
+set -e
+if [ -r "$TMP/review.config" ] && [ "$GREP_RC" -eq 1 ]; then
+  pass "20g the station's MCP servers and browser plugin are not loaded"
+else
+  fail "20g the station's MCP servers or browser plugin are loaded, or the captured config is unreadable (grep rc=$GREP_RC): $(cat "$TMP/review.config" 2>&1)"
+fi
+assert_eq "20h auth.json is linked from the station's home" "$REAL_HOME/auth.json" "$(cat "$TMP/review.auth")"
+if [ -e "$REVIEW_HOME_SEEN" ]; then fail "20i the isolated home was not removed: $REVIEW_HOME_SEEN"; else pass "20i the isolated home is removed after the run"; fi
+assert_eq "20j the scratch dir is left empty" "" "$(ls -A "$SCRATCH")"
+
+echo "x" > "$SCRATCH/leftover"
+run_review --review-scratch "$SCRATCH" --stdin-brief
+assert_rc 2 "20k a non-empty scratch dir is refused" "rc=$RC out=$OUT"
+rm -f "$SCRATCH/leftover"
+run_review --review-scratch "$SCRATCH" -s workspace-write
+assert_rc 2 "20l a caller-named sandbox is refused in review mode" "rc=$RC out=$OUT"
+run_review --review-scratch "$SCRATCH" --shared-branch some-branch
+assert_rc 2 "20m review mode and --shared-branch are exclusive" "rc=$RC out=$OUT"
+run_review --review-scratch "$TMP/does-not-exist"
+assert_rc 2 "20n a missing scratch dir is refused" "rc=$RC out=$OUT"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/trust-fail"
+set +e
+OUT="$(CODEX_HOME="$REAL_HOME" CODEX_BIN="$REVIEW_STUB" SBL_HELPER="$LOCK_LIB" CODEX_HOOK_TRUST_CHECK="$TMP/trust-fail" \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" \
+    bash "$DISPATCH" --review-scratch "$SCRATCH" --stdin-brief 2>&1 < /dev/null)"
+RC=$?
+set -e
+assert_rc 0 "20o review mode needs no hook trust (its isolated config declares no hooks)" "rc=$RC out=$OUT"
+
+rm -f "$TMP/ignore-term.marker"
+IGNORE_STUB="$TMP/codex-ignore-term-stub"
+cat > "$IGNORE_STUB" <<EOF
+#!/usr/bin/env bash
+trap '' TERM
+sleep 6 &
+echo \$! > "$TMP/ignore-term.child"
+( trap '' TERM; sleep 6; : > "$TMP/ignore-term.marker" ) &
+sleep 6
+: > "$TMP/ignore-term.marker"
+EOF
+chmod +x "$IGNORE_STUB"
+set +e
+OUT="$(CODEX_HOME="$REAL_HOME" CODEX_BIN="$IGNORE_STUB" SBL_HELPER="$LOCK_LIB" \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" CODEX_EXEC_TIMEOUT=1 \
+    bash "$DISPATCH" --review-scratch "$SCRATCH" --stdin-brief 2>&1 < /dev/null)"
+RC=$?
+set -e
+assert_rc 124 "20p a review that ignores TERM is killed at the timeout" "rc=$RC out=$OUT"
+sleep 8
+IGNORE_CHILD="$(cat "$TMP/ignore-term.child" 2>/dev/null)"
+if [ -z "$IGNORE_CHILD" ]; then
+  fail "20q the stub never recorded its descendant pid, so nothing was observed"
+elif kill -0 "$IGNORE_CHILD" 2>/dev/null; then
+  fail "20q a descendant of the tree (pid $IGNORE_CHILD) survived the timeout"
+  kill -9 "$IGNORE_CHILD" 2>/dev/null
+elif [ -e "$TMP/ignore-term.marker" ]; then
+  fail "20q the whole tree survived the timeout: a marker was written after it"
+else
+  pass "20q no process of the tree outlives the timeout (descendant gone, no marker written)"
+fi
 
 echo
 if [ "$fails" -ne 0 ]; then

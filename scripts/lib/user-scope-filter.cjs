@@ -1,0 +1,119 @@
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const cp = require("child_process");
+
+const LIST = JSON.parse(fs.readFileSync(path.join(__dirname, "approved-user-scope.json"), "utf8"));
+
+function checkoutRoots(repoRoot) {
+  repoRoot = path.resolve(repoRoot);
+  const roots = [repoRoot];
+  try {
+    const common = cp.execFileSync("git", ["-C", repoRoot, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (common.endsWith("/.git") && !roots.includes(common.slice(0, -5))) roots.push(common.slice(0, -5));
+  } catch (e) { return roots; }
+  return roots;
+}
+
+function handoverRootFromHandoverDir(primary) {
+  const script = '. "$1/load-dotenv.sh" && . "$1/handover-path.sh" || exit 2; load_dotenv --root "$2" HANDOVER_DIR; [ -n "${HANDOVER_DIR:-}" ] || exit 3; handover_root';
+  try {
+    const out = cp.execFileSync("bash", ["-c", script, "user-scope-filter", __dirname, primary], { cwd: primary, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return path.isAbsolute(out) && !out.includes("\n") ? out : "";
+  } catch (e) { return ""; }
+}
+
+function approvedAllow(repoRoot) {
+  const ok = new Set();
+  const roots = checkoutRoots(repoRoot);
+  const ho = LIST.allowRules.some((r) => r.includes("<handover-root>")) ? handoverRootFromHandoverDir(roots[roots.length - 1]) : "";
+  for (const rule of LIST.allowRules) {
+    if (rule.includes("<handover-root>") && !ho) continue;
+    const r = rule.split("<handover-root>").join(ho);
+    for (const root of roots) ok.add(r.split("<himmel-path>").join(root));
+  }
+  return ok;
+}
+
+function hookCommands(settings) {
+  const out = [];
+  const hooks = settings && settings.hooks && typeof settings.hooks === "object" ? settings.hooks : {};
+  for (const groups of Object.values(hooks)) {
+    if (!Array.isArray(groups)) continue;
+    for (const group of groups) for (const h of (group && Array.isArray(group.hooks) ? group.hooks : [])) if (h) out.push((h.type === undefined || h.type === "command") && typeof h.command === "string" ? { command: h.command } : { label: "non-command hook of type " + (typeof h.type === "string" ? h.type : "unknown") });
+  }
+  return out;
+}
+
+const INTERPRETERS = new Set(["bash", "sh", "zsh", "node", "env", "python", "python3", "bun"]);
+
+const SYSTEM_BIN = new Set(["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"]);
+
+function invokesApproved(command, repoRoot) {
+  if (/[;&|<>`\n\r]|\$\(/.test(command)) return false;
+  const roots = checkoutRoots(repoRoot);
+  const words = (command.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^["']|["']$/g, ""));
+  let scripts = 0;
+  for (const w of words) {
+    if (w.startsWith("-")) {
+      if (!/^(--[a-z][a-z0-9-]*|-[A-Za-z]{1,3})$/.test(w)) return false;
+      continue;
+    }
+    if (/^[A-Za-z_]\w*=/.test(w)) continue;
+    if (INTERPRETERS.has(path.basename(w)) && (!w.includes("/") || SYSTEM_BIN.has(path.dirname(w)))) continue;
+    const underRoot = path.isAbsolute(w) && !w.split("/").includes("..") && roots.some((r) => w.startsWith(r + "/"));
+    if (!underRoot || !LIST.hookScripts.includes(path.basename(w))) return false;
+    scripts++;
+  }
+  return scripts > 0;
+}
+
+function redact(text) {
+  return String(text)
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1***@")
+    .replace(/\b(Bearer|Basic)\s+[^\s"')]+/gi, "$1 ***")
+    .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*[=:]\s*)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')]+)/gi, "$1***")
+    .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]*\s+)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s-]\S*)/gi, "$1***")
+    .replace(/\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}/g, "***");
+}
+
+function scan(settings, repoRoot, opts) {
+  const o = opts || {};
+  const items = [];
+  const ok = approvedAllow(repoRoot);
+  const allow = settings && settings.permissions && Array.isArray(settings.permissions.allow) ? settings.permissions.allow : [];
+  for (const rule of allow) items.push(["allow", String(rule), ok.has(rule)]);
+  const env = settings && settings.env && typeof settings.env === "object" ? settings.env : {};
+  for (const key of Object.keys(env)) items.push(["env", key, !LIST.forbiddenEnv.includes(key.toUpperCase())]);
+  if (!o.noHooks) for (const h of hookCommands(settings)) items.push(h.label ? ["hook", h.label, false] : ["hook", h.command, invokesApproved(h.command, repoRoot)]);
+  if (o.skillsDir && fs.existsSync(o.skillsDir)) for (const name of fs.readdirSync(o.skillsDir).sort()) items.push(["skill", name, LIST.skills.includes(name)]);
+  return items;
+}
+
+function findings(settings, repoRoot, opts) {
+  return scan(settings, repoRoot, opts).filter((i) => !i[2]).map((i) => [i[0], i[1]]);
+}
+
+function sanitize(settings, repoRoot, opts) {
+  const o = opts || {};
+  if (settings.permissions && Array.isArray(settings.permissions.allow)) {
+    const ok = approvedAllow(repoRoot);
+    settings.permissions.allow = o.dropAllAllow ? [] : settings.permissions.allow.filter((rule) => ok.has(rule));
+  }
+  if (settings.env) for (const key of Object.keys(settings.env)) if (LIST.forbiddenEnv.includes(key.toUpperCase())) delete settings.env[key];
+  return settings;
+}
+
+module.exports = { findings, scan, sanitize, redact };
+
+if (require.main === module) {
+  const [mode, file, repoRoot, ...rest] = process.argv.slice(2);
+  if (mode !== "check" || !file || !repoRoot) { console.error("usage: user-scope-filter.cjs check <settings.json> <repoRoot> [--no-hooks] [--skills <dir>]"); process.exit(2); }
+  let settings = {};
+  if (fs.existsSync(file)) {
+    try { settings = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { console.error("not valid JSON: " + file); process.exit(3); }
+  }
+  const i = rest.indexOf("--skills");
+  for (const [kind, item] of findings(settings, repoRoot, { noHooks: rest.includes("--no-hooks"), skillsDir: i >= 0 ? rest[i + 1] : "" })) console.log(kind + "\t" + redact(item));
+}

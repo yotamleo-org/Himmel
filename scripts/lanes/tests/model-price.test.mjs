@@ -45,11 +45,65 @@ test('(c) a codex-lane sol call is not costed at the Opus figure; an unknown mod
   assert.notEqual(unknown.usd, asOpus.usd);
 });
 
+const LISTED = [
+  ['gpt-6.1-terra', 1, 5, 0.05, 1.25, 2.50],
+  ['gpt-6-sol', 2, 10, 0.20, 2.50, 5],
+  ['gpt-6-astra', 10, 50, 1, 12.50, 25],
+  ['gpt-6-luna', 0.10, 0.50, 0.01, 0.125, 0.25],
+  ['gpt-5.6-sol', 4, 20, 0.40, 5, 10],
+  ['gpt-5.6-terra', 2, 12, 0.20, 2.50, 5],
+  ['gpt-5.6-luna', 0.20, 1.20, 0.02, 0.25, 0.50],
+  ['gemini-4-neon', 3, 15, 0.15, 3, 3],
+  ['gemini-4-carbon', 4, 20, 0.20, 4, 4],
+  ['gemini-4-argon', 4, 20, 0.20, 4, 4],
+  ['gemini-4-hydrogen', 1.50, 7.50, 0.075, 1.50, 1.50],
+  ['gemini-3.8-flash', 0.75, 3.75, 0.075, 0.75, 0.75],
+];
+
+for (const [model, input, output, read, w5, w1h] of LISTED) {
+  test(`${model} has a row with the rates its provider page lists, and a call costs them`, () => {
+    const row = priceFor(model, rows);
+    assert.deepEqual([row.input, row.output, row.cacheRead, row.cacheWrite5m, row.cacheWrite1h], [input, output, read, w5, w1h]);
+    const usage = { input_tokens: M, output_tokens: 100_000, cache_read_input_tokens: 200_000 };
+    const r = priceCall({ model, usage }, rows);
+    assert.ok(Math.abs(r.usd - (input + output * 0.1 + read * 0.2)) < 1e-9, `${model} ${r.usd}`);
+  });
+}
+
+test('every model the codex and Antigravity lanes name has a price row', () => {
+  const registry = JSON.parse(readFileSync(fileURLToPath(new URL('../lanes.json', import.meta.url)), 'utf8'));
+  const named = registry.lanes.filter((l) => ['openai-codex', 'google-antigravity'].includes(l.provider)).flatMap((l) => (l.models ?? []).map((m) => m.id));
+  assert.ok(named.length >= 15, `only ${named.length} models named`);
+  assert.deepEqual(named.filter((id) => !priceFor(id, rows)), []);
+});
+
 test('(d) control: an Opus call still costs the Opus rate to the cent', () => {
   const r = priceCall({ model: 'claude-opus-5-5', usage: FIXTURE_USAGE }, rows);
   assert.equal(r.usd.toFixed(2), '6.00');
   assert.equal(opus.input, 4);
   assert.equal(opus.output, 20);
+});
+
+test('a Haiku 5.5 turn of 100k prompt tokens or fewer is priced at the low tier, a larger one at the over-100k rates', () => {
+  const small = priceCall({ model: 'claude-haiku-5-5', usage: { input_tokens: 25_000, output_tokens: 10_000 } }, rows);
+  assert.ok(Math.abs(small.usd - (25_000 * 0.10 + 10_000 * 0.50) / M) < 1e-12, `small ${small.usd}`);
+  const big = priceCall({ model: 'claude-haiku-5-5', usage: { input_tokens: 120_000, output_tokens: 10_000 } }, rows);
+  assert.ok(Math.abs(big.usd - (120_000 * 0.50 + 10_000 * 2.50) / M) < 1e-12, `big ${big.usd}`);
+  const cached = priceCall({ model: 'claude-haiku-5-5', usage: { input_tokens: 1_000, output_tokens: 0, cache_read_input_tokens: 98_000, cache_creation_input_tokens: 1_000 } }, rows);
+  assert.ok(Math.abs(cached.usd - (1_000 * 0.10 + 98_000 * 0.01 + 1_000 * 0.125) / M) < 1e-12, `cached ${cached.usd}`);
+  const over = priceCall({ model: 'claude-haiku-5-5', usage: { input_tokens: 1_000, cache_read_input_tokens: 99_000, cache_creation_input_tokens: 1_001 } }, rows);
+  assert.ok(Math.abs(over.usd - (1_000 * 0.50 + 99_000 * 0.05 + 1_001 * 0.625) / M) < 1e-12, `over ${over.usd}`);
+});
+
+test('transcripts mode prices a small Haiku 5.5 turn at the low tier', () => {
+  const root = mkdtempSync(join(tmpdir(), 'model-price-'));
+  try {
+    writeTranscript(join(root, 'proj'), 's1.jsonl', [rec(1, 'claude-haiku-5-5', { input_tokens: 25_000, output_tokens: 10_000 })]);
+    const res = priceTranscripts(root, rows);
+    assert.ok(Math.abs(res.perModel['claude-haiku-5-5'].usd - (25_000 * 0.10 + 10_000 * 0.50) / M) < 1e-12);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('(e) a Fable 5.2 call is priced at its own row, not unpriced and not at the Fable 5.1 rate', () => {
@@ -90,7 +144,7 @@ test('transcripts mode sums per model, counts a repeated message once and report
     writeTranscript(join(root, 'proj'), 's1.jsonl', [
       rec(1, 'gpt-6.1-sol', FIXTURE_USAGE),
       rec(1, 'gpt-6.1-sol', FIXTURE_USAGE),
-      rec(2, 'gpt-6.1-terra', FIXTURE_USAGE),
+      rec(2, 'gpt-9-imaginary', FIXTURE_USAGE),
       rec(3, 'claude-opus-5-5', FIXTURE_USAGE),
       rec(4, 'gpt-6.1-sol', FIXTURE_USAGE, '2026-10-01T10:00:00.000Z'),
       { type: 'user', message: { content: 'hi' } },
@@ -99,11 +153,11 @@ test('transcripts mode sums per model, counts a repeated message once and report
     assert.equal(res.perModel['gpt-6.1-sol'].calls, 1);
     assert.ok(Math.abs(res.perModel['gpt-6.1-sol'].usd - priceCall({ model: 'gpt-6.1-sol', usage: FIXTURE_USAGE }, rows).usd) < 1e-9);
     assert.equal(res.perModel['claude-opus-5-5'].usd.toFixed(2), '6.00');
-    assert.deepEqual(res.unpriced, { 'gpt-6.1-terra': 1 });
+    assert.deepEqual(res.unpriced, { 'gpt-9-imaginary': 1 });
 
     const cli = spawnSync('node', [CLI, 'transcripts', root, '--since', '2026-11-01'], { encoding: 'utf8' });
     assert.equal(cli.status, 0, cli.stderr);
-    assert.match(cli.stdout, /^unpriced model=gpt-6\.1-terra calls=1$/m);
+    assert.match(cli.stdout, /^unpriced model=gpt-9-imaginary calls=1$/m);
     assert.match(cli.stdout, /^gpt-6\.1-sol calls=1 /m);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -954,3 +1008,80 @@ test('validate-no-source-reread: neither validation path touches the projection 
   assert.equal(cli.status, 0, 'the CLI validates with the transcript sources gone');
   assert.equal(cli.v.state, 'complete');
 }));
+
+const ACTIVE = [
+  ['claude-opus-5', 5, 25, 0.50, 6.25, 10],
+  ['claude-sonnet-5', 2, 10, 0.20, 2.50, 4],
+  ['claude-fable-5', 10, 50, 1, 12.50, 20],
+  ['claude-mythos-5-2', 8, 40, 0.20, 10, 16],
+  ['claude-mythos-5-1', 10, 50, 0.25, 12.50, 20],
+  ['claude-opus-4-8', 5, 25, 0.50, 6.25, 10],
+  ['claude-opus-4-7', 5, 25, 0.50, 6.25, 10],
+  ['claude-sonnet-4-6', 3, 15, 0.30, 3.75, 6],
+  ['claude-haiku-4-5', 1, 5, 0.10, 1.25, 2],
+  ['gpt-daybreak-blue-latest', 4, 20, 0.40, 5, 10],
+  ['gpt-5.4-mini', 0.75, 4.50, 0.075, 0.75, 0.75],
+  ['gpt-5.4-nano', 0.20, 1.25, 0.02, 0.20, 0.20],
+  ['gpt-5-mini', 0.25, 2, 0.025, 0.25, 0.25],
+  ['gpt-5-nano', 0.05, 0.40, 0.005, 0.05, 0.05],
+  ['gemini-3.5-flash-lite', 0.30, 2.50, 0.03, 0.30, 0.30],
+  ['gemini-3.5-flash', 1.50, 9, 0.15, 1.50, 1.50],
+  ['grok-4.6', 4, 12, 1, 4, 4],
+  ['grok-4.5', 4, 12, 0.60, 4, 4],
+  ['composer-2.5', 0.50, 2.50, 0.20, 0.50, 0.50],
+  ['composer-2.5-fast', 3, 15, 0.50, 3, 3],
+];
+
+for (const [model, input, output, read, w5, w1h] of ACTIVE) {
+  test(`${model} is priced at its listed rates`, () => {
+    const row = priceFor(model, rows);
+    assert.ok(row, `${model} is unpriced`);
+    assert.deepEqual([row.input, row.output, row.cacheRead, row.cacheWrite5m, row.cacheWrite1h], [input, output, read, w5, w1h]);
+  });
+}
+
+const rateOf = (model, promptTokens) => {
+  const r = priceFor(model, rows, promptTokens);
+  return r && [r.input, r.output, r.cacheRead];
+};
+
+test('a longer, more specific model id wins over its shorter prefix', () => {
+  assert.deepEqual(rateOf('claude-fable-5-1'), [10, 50, 0.25]);
+  assert.deepEqual(rateOf('claude-fable-5-2'), [8, 40, 0.20]);
+  assert.deepEqual(rateOf('claude-fable-5'), [10, 50, 1]);
+  assert.deepEqual(rateOf('claude-opus-5-5'), [4, 20, 0.20]);
+  assert.deepEqual(rateOf('claude-sonnet-5-5'), [2, 10, 0.10]);
+  assert.deepEqual(rateOf('grok-4.7-build-fast'), [6, 18, 1.50]);
+  assert.deepEqual(rateOf('grok-4.7'), [4, 12, 1]);
+  assert.deepEqual(rateOf('gemini-3.5-flash-lite'), [0.30, 2.50, 0.03]);
+  assert.deepEqual(rateOf('gemini-3.5-flash'), [1.50, 9, 0.15]);
+  assert.deepEqual(rateOf('composer-2.5-fast-xhigh'), [3, 15, 0.50]);
+  assert.deepEqual(rateOf('composer-2.5'), [0.50, 2.50, 0.20]);
+});
+
+test('an Antigravity orchestrator pair has no list price and stays unpriced', () => {
+  for (const id of ['gemini-pro-orchestrator', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-argon']) {
+    assert.ok(!priceFor(id, rows), `${id} is priced`);
+  }
+});
+
+test('xAI and Gemini 3.1 Pro tiers switch at 200,000 prompt tokens', () => {
+  assert.deepEqual(rateOf('grok-4.7', 199_999), [2, 6, 0.50]);
+  assert.deepEqual(rateOf('grok-4.7', 200_000), [4, 12, 1]);
+  assert.deepEqual(rateOf('grok-4.7-build-fast', 199_999), [4, 12, 1]);
+  assert.deepEqual(rateOf('grok-4.7-build-fast', 200_000), [6, 18, 1.50]);
+  assert.deepEqual(rateOf('grok-4.6', 199_999), [2, 6, 0.50]);
+  assert.deepEqual(rateOf('grok-4.5', 199_999), [2, 6, 0.30]);
+  assert.deepEqual(rateOf('gemini-3.1-pro', 200_000), [2, 12, 0.20]);
+  assert.deepEqual(rateOf('gemini-3.1-pro', 200_001), [4, 18, 0.40]);
+});
+
+test('every model in the OpenAI API price file is priced by the table', () => {
+  const file = JSON.parse(readFileSync(fileURLToPath(new URL('../../api-lane/openai-prices.json', import.meta.url)), 'utf8'));
+  for (const [id, p] of Object.entries(file.models)) {
+    const row = priceFor(id, rows);
+    assert.ok(row, `${id} is unpriced`);
+    assert.deepEqual([row.input, row.cacheRead, row.output], [p.input, p.cached_input, p.output], id);
+  }
+  assert.ok('gpt-daybreak-blue-latest' in file.models);
+});

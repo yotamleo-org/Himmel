@@ -21,7 +21,8 @@ file (a repo file is agent-writable). Off by default: the station config ships
                               the notice bot. --with-nonce, that nonce on stdin: sets enabled: false and denies every
                               pending request. Takes nothing that turns anything on)
   afk-sudo run-result ID [--stream stdout|stderr]
-  afk-sudo grant-request      --session S --cwd DIR [--ticket T] [--why W]   (the command's bytes on stdin)
+  afk-sudo grant-request      --session S --cwd DIR [--ticket T] [--why W] [--desc D]   (the command's bytes on stdin; D is
+                              the Bash call's own description, shown on the notice as the agent's claim)
   afk-sudo grant-spend        --session S --sha256 H --cwd DIR
   afk-sudo mode [-- ARGV...]   (with ARGV it adds `admits=true|false`: whether run-request's mode would take that argv)
 
@@ -612,6 +613,127 @@ def cmd_words(cmd):
         return cmd.split()
 
 
+R1_FLAGS = ("--chief", "--satellite", "--kind", "--owed", "--doc")
+GATE_PLAIN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./:=@%+,-")
+ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+OPERATOR_WORD = re.compile(r"[;&|<>()]+")
+OLD_RECORD = "no plain reading (filed before this helper); read the command"
+KILL_GLOSS = {"TERM": "(asks it to end) ", "KILL": "(ends it at once, no cleanup) "}
+
+
+def gate(cmd):
+    quote, prev = None, "\n"
+    for ch in cmd:
+        if quote == "'":
+            quote = None if ch == "'" else quote
+        elif quote == '"':
+            if ch in '$`\\':
+                return f'uses "{ch}" outside quotes'
+            quote = None if ch == '"' else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch in " \t":
+            pass
+        elif ch not in GATE_PLAIN or (ch == "=" and prev in "\n \t"):
+            return f'uses "{ch}" outside quotes'
+        prev = ch
+    if quote:
+        return "ends inside an open quote"
+    if ASSIGN_RE.match(cmd.lstrip(" \t")):
+        return "starts with a variable assignment"
+    return None
+
+
+def read_reply(words, operator_id):
+    if len(words) < 4 or os.path.basename(words[0]) != "bun" or os.path.basename(words[1]) != "chief-route.ts" or words[2] != "reply":
+        return None
+    rest, flags = words[3:], {}
+    while len(rest) >= 2 and rest[0] in R1_FLAGS:
+        flags[rest[0][2:]] = rest[1]
+        rest = rest[2:]
+    if len(rest) < 2:
+        return None
+    chat = rest[0]
+    if chat == "operator" or (chat.isdecimal() and chat.isascii() and int(chat) > 0):
+        who = "you" if chat == "operator" or int(chat) == operator_id else f"Telegram chat {chat}"
+    else:
+        return None
+    suffix = "".join(t.format(flags[k]) for k, t in (("chief", " as chief {}"), ("satellite", ", spoken on {}"),
+                                                     ("owed", ", marking owed {} delivered")) if k in flags)
+    text, kind = " ".join(rest[1:]), flags.get("kind")
+    if kind is None or kind == "chief-reply":
+        return f'asks chief-route.ts to send {who}{suffix}: "{text}"'
+    return f'asks chief-route.ts to route a {kind} message (its class picks Telegram, outbox or nobody){suffix}: "{text}"'
+
+
+def kill_target(operand):
+    n = int(operand)
+    if n == 0:
+        return "every process in the calling shell's group"
+    if n == -1:
+        return "every process this user can signal"
+    if n < -1:
+        return f"process group {-n}"
+    try:
+        with open(f"/proc/{n}/comm") as f:
+            comm = f.read().strip()
+        uid = os.stat(f"/proc/{n}").st_uid
+    except OSError:
+        return f"process {n} (no such process now)"
+    try:
+        user = pwd.getpwuid(uid).pw_name
+    except KeyError:
+        user = f"uid {uid}"
+    return f"process {n} ({comm}, user {user})"
+
+
+def read_kill(words):
+    if os.path.basename(words[0]) != "kill":
+        return None
+    args, sig = words[1:], "TERM"
+
+    def named(name):
+        full = name if name.startswith("SIG") else "SIG" + name
+        return full[3:] if full in signal.Signals.__members__ else None
+
+    def numbered(n):
+        return "0" if n == 0 else next((m.name[3:] for m in signal.Signals if m.value == n), None)
+    if len(args) >= 2 and args[0] in ("-s", "-n"):
+        sig = named(args[1]) if args[0] == "-s" else (numbered(int(args[1])) if re.fullmatch(r"[0-9]+", args[1]) else None)
+        args = args[2:]
+    elif args and re.fullmatch(r"-[0-9]+", args[0]):
+        sig, args = numbered(int(args[0][1:])), args[1:]
+    elif args and re.fullmatch(r"-[A-Za-z0-9]+", args[0]):
+        sig, args = named(args[0][1:]), args[1:]
+    if sig is None:
+        return None
+    if args[:1] == ["--"]:
+        args = args[1:]
+    if not args or not all(re.fullmatch(r"-?[0-9]+", a) for a in args):
+        return None
+    shown = [kill_target(a) for a in args[:2]]
+    targets = ", ".join(shown) + (f" and {len(args) - 2} more" if len(args) > 2 else "")
+    if sig == "0":
+        return f"checks that {targets} exist; sends nothing"
+    return f"sends {sig} {KILL_GLOSS.get(sig, '')}to {targets}"
+
+
+def fallback(words):
+    return f"runs {os.path.basename(words[0])} with {len(words) - 1} arguments; no plain reading for it"
+
+
+def describe(cmd, words, operator_id):
+    stop = gate(cmd)
+    if stop:
+        return f"no plain reading ({stop}); read the command", ""
+    if not words or any(OPERATOR_WORD.fullmatch(w) for w in words):
+        return "no plain reading (the words do not split plainly); read the command", ""
+    try:
+        return read_reply(words, operator_id) or read_kill(words) or fallback(words), ""
+    except Exception as e:
+        return fallback(words), clean(type(e).__name__, 60)
+
+
 def category(why):
     """The classifier's bracketed category (`[Code from External]`), the only part of its reason a ledger row keeps."""
     m = re.match(r"\[[^\]\n]{1,60}\]", why)
@@ -624,7 +746,7 @@ def make_grant_builder(spec):
         rec = {"v": 1, "id": rid, "kind": "grant", "cmd": spec["cmd"], "cmd_sha256": spec["sha"], "words": spec["words"],
                "files": [e for e, _ in spec["files"]], "targets": spec["targets"], "cwd": spec["cwd"],
                "cwd_dev_ino": spec["cwd_dev_ino"], "session": spec["session"], "ticket": spec["ticket"],
-               "blocked_by": spec["why"], "created": created, "expires": expires}
+               "blocked_by": spec["why"], "desc": spec["desc"], "does": spec["does"], "created": created, "expires": expires}
         digest = rec_hash(rec)
         for d in (RECORDS, FILES, os.path.join(FILES, rid)):
             private_dir(d)
@@ -718,6 +840,8 @@ MSG_CAP = 3500
 EL_CAP, EL_KEEP = 120, 100
 ARGS_SHOWN = 10
 SCRIPT_LINES, LINE_KEEP = 10, 100
+HEAD_DESC, HEAD_REASON, HEAD_CMD = 75, 56, 85
+HEAD_DOES = 100
 
 
 def notice_token():
@@ -824,6 +948,19 @@ def esc(s, keep=None):
         else:
             out.append(ch)
     return html.escape("".join(out), quote=False), cut, wide
+
+
+def esc_fit(s, n):
+    parts = [esc(ch)[0] for ch in str(s)]
+    if sum(map(len, parts)) <= n:
+        return "".join(parts)
+    out, used = [], 0
+    for p in parts:
+        if used + len(p) > n - 1:
+            break
+        out.append(p)
+        used += len(p)
+    return "".join(out) + "…"
 
 
 def elem(s, cap, keep):
@@ -936,23 +1073,61 @@ def facts(rec, nonce, mode, cls, digest, bodies, stdin_text):
     return text, cut
 
 
-def grant_facts(rec, nonce, ttl, digest, bodies):
+def word_cut(s, n):
+    """(s, False) when it fits n characters, else (its leading whole words, True); the caller appends the …."""
+    if len(s) <= n:
+        return s, False
+    c = s[:n]
+    if " " in c:
+        c = c[:c.rindex(" ")]
+    return c.rstrip(), True
+
+
+def plain_reason(why):
+    """The classifier's reason in plain words, one short line: `[Code from External] runs a fetched package` reads
+    `Code from External — runs a fetched package`; ("" when there is none)."""
+    m = re.match(r"\s*\[([^\]\n]{1,60})\]\s*(.*)", why or "", re.S)
+    cat, rest = (m.group(1), " ".join(m.group(2).split())) if m else ("", " ".join((why or "").split()))
+    room = HEAD_REASON - len(cat) - 3 if cat else HEAD_REASON
+    out = esc(cat)[0] if cat else ""
+    if rest and room >= 10:
+        t, c = word_cut(rest, room)
+        return out + (" — " if cat else "") + esc(t)[0] + ("…" if c else "")
+    return out + ("…" if rest else "")
+
+
+def grant_facts(rec, nonce, ttl, digest):
     """The grant notice (HTML, at most MSG_CAP) and whether anything was cut (the full request is then attached).
-    Built from root's frozen record only, never from the classifier-denial log."""
+    Built from root's frozen record only, never from the classifier-denial log. The head is six lines, seven when the
+    command has more than one: the exact reply, what the command does (root's reading of its bytes), what the agent says the command does (its claim), the refusal reason
+    in plain words, the first line of the raw command (unverified: the agent's text), `…(+n lines)` for the rest of
+    it, and the chief's view. A file the command runs shows its path and
+    sha256 only, never its text."""
     rid, cmd = rec["id"], rec["cmd"]
     left = max(1, round((rec["expires"] - now()) / 60))
     cwd, cut = elem(rec["cwd"], EL_CAP, EL_KEEP)
-    head = [f"🔓 AFK grant {rid} · expires {time.strftime('%H:%MZ', time.gmtime(rec['expires']))} ({left} min) · nonce <b>{nonce}</b>",
-            f"Session: {esc(rec['session'])[0]} · {esc(rec['ticket'])[0]}",
-            f"cwd: {cwd}",
-            f"Approving lets this exact command skip the permission classifier once, in this session and cwd, within "
-            f"{max(1, ttl // 60)} min of the code. Guards still run."]
     lines = cmd.splitlines() or [""]
+    desc, dcut = word_cut(rec.get("desc") or "", HEAD_DESC)
+    first, fcut = word_cut(lines[0], HEAD_CMD)
+    reason = plain_reason(rec.get("blocked_by"))
+    head = [f"approve {rid} <b>{nonce}</b> &lt;code&gt; → run once · deny {rid} {nonce} → refuse",
+            "Does: " + esc_fit(rec.get("does") or OLD_RECORD, HEAD_DOES),
+            "The agent says: " + (esc(desc)[0] + ("…" if dcut else "") if desc else "(not stated by the session)"),
+            "The classifier says: " + (reason or "(no reason given)"),
+            f"Command (unverified): $ {esc(first)[0]}" + ("…" if fcut else "")]
+    if len(lines) > 1:
+        head.append(f"…(+{len(lines) - 1} lines)")
+    head.append("Chief: no view")
+    facts_lines = [f"Session: {esc(rec['session'])[0]} · {esc(rec['ticket'])[0]} · expires "
+                   f"{time.strftime('%H:%MZ', time.gmtime(rec['expires']))} ({left} min)",
+                   f"cwd: {cwd}",
+                   f"Approving lets this exact command skip the permission classifier once, in this session and cwd, within "
+                   f"{max(1, ttl // 60)} min of the code. Guards still run."]
     body = [f"command ({len(cmd.encode())} bytes, sha256 {rec['cmd_sha256'][:8]}):"]
     for line in lines[:SCRIPT_LINES]:
-        t, c = elem(line, 300, 300)
+        t, c = word_cut(line, 300)
         cut |= c
-        body.append(t)
+        body.append(f"⟦{esc(t)[0]}⟧" + ("…" if c else ""))
     if len(lines) > SCRIPT_LINES:
         body.append(f"…(+{len(lines) - SCRIPT_LINES} lines)")
         cut = True
@@ -961,26 +1136,12 @@ def grant_facts(rec, nonce, ttl, digest, bodies):
         t, c = elem(f["path"], EL_CAP, EL_KEEP)
         cut |= c
         body.append(f"file {t} sha256 {f['sha256'][:8]}" + (f" ⚠️ <b>{', '.join(marks)}</b>" if marks else ""))
-    room = SCRIPT_LINES
-    for path, text in bodies:
-        flines = text.splitlines() or [""]
-        body.append(f"{esc('file ' + path, EL_KEEP)[0]}:")
-        for line in flines[:room]:
-            t, c = elem(line, LINE_KEEP, LINE_KEEP)
-            cut |= c
-            body.append(t)
-        if len(flines) > room:
-            body.append(f"…(+{len(flines) - room} lines)")
-            cut = True
-        room = max(0, room - len(flines))
-    if rec.get("blocked_by"):
-        body.append(f"Refused by (claim): {esc(rec['blocked_by'], 300)[0]}")
     tail = [f"hash {digest[:8]} {digest[8:16]}…"]
-    text = "\n".join(head + body + tail)
+    mark = ["TRUNCATED, full request attached"]
+    text = "\n".join(head + (mark if cut else []) + facts_lines + body + tail)
     if len(text) > MSG_CAP - 40:
-        text, cut = "\n".join(head + ["command and files: see the attached request"] + tail), True
-    if cut:
-        text = "TRUNCATED, full request attached\n" + text
+        cut = True
+        text = "\n".join(head + mark + facts_lines + ["command and files: see the attached request"] + tail)
     return text, cut
 
 
@@ -991,7 +1152,7 @@ def send_notice(broker, config, token, rec, nonce, mode, cls, digest=None, bodie
     `built` is a (text, cut) another kind made instead of facts()."""
     rid = rec["id"]
     text, cut = built or facts(rec, nonce, mode, cls, digest, bodies, stdin_text)
-    op = int(config["operator_id"])
+    op = notice_chat(config)
     ok = True
     if cut:
         doc = os.path.join(FILES, rid, "request.json")
@@ -1083,13 +1244,53 @@ def send_result(config, rid, res, secs):
                 err = ""
             text += "".join("\n" + elem(line, LINE_KEEP, LINE_KEEP)[0]
                             for line in [x for x in redact(err).split("\n") if x.strip()][-3:])
-    tg_send(config, token, "sendMessage", [("chat_id", int(config["operator_id"])), ("parse_mode", "HTML"), ("text", text)])
+    tg_send(config, token, "sendMessage", [("chat_id", notice_chat(config)), ("parse_mode", "HTML"), ("text", text)])
+
+
+def notice_chat(config):
+    v = ab.valid_notice_chat(config.get("notice_chat_id"))
+    return v if v is not None else int(config["operator_id"])
+
+
+def notice_chat_members(config):
+    """`notice-chat-members`: how many members the sudo chat has, read by the notice bot as root, so the doctor
+    can tell that nobody but the operator and the sudo bot can read a nonce there. Prints the count only."""
+    chat = notice_chat(config)
+    if chat > 0:
+        print("result=unset")
+        return 0
+    token = notice_token()
+    if not token:
+        print("result=no-notice-bot")
+        return 5
+    curl = curl_path()
+    if not curl:
+        print("result=count-failed reason=no-curl")
+        return 5
+    cfg = f"url = {curl_q(api_base(config) + '/bot' + token + '/getChatMemberCount')}\ndata-urlencode = {curl_q('chat_id=' + str(chat))}\n"
+    try:
+        p = subprocess.run([curl, "-q", "-sS", "-m", "10", "-K", "-"], input=cfg, capture_output=True, text=True,
+                           env={"PATH": FIXED_PATH, "LANG": "C.UTF-8"}, cwd="/", timeout=30)
+        reply = json.loads(p.stdout or "{}")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print("result=count-failed reason=bad-response")
+        return 5
+    n = reply.get("result") if isinstance(reply, dict) and reply.get("ok") is True else None
+    if not isinstance(n, int) or isinstance(n, bool):
+        print("result=count-failed reason=api-not-ok")
+        return 5
+    print(f"result=members chat={chat} count={n}")
+    return 0
 
 
 def blocked_by(v):
     if not BLOCKED_BY.fullmatch(v):
         raise argparse.ArgumentTypeError("classifier, hook:<guard>, prompt or operator-step")
     return v
+
+
+def meta_ts():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now()))
 
 
 def refuse_row(meta, result, **extra):
@@ -1254,9 +1455,14 @@ def grant_request(broker, config, args):
     if not token:
         print("result=no-notice-bot")
         return 5
+    does, derr = describe(cmd, words, int(config["operator_id"]))
+    if derr:
+        ab.append_row(LEDGER, {"ts": meta_ts(), "event": "describe-error", "session": meta["session"], "cmd_sha256": sha,
+                               "error": derr}, OWNER)
     st = os.stat(cwd)
     spec = {"cmd": cmd, "raw": raw, "sha": sha, "words": words, "files": files, "targets": targets, "cwd": cwd,
-            "cwd_dev_ino": [st.st_dev, st.st_ino], "session": meta["session"], "ticket": meta["ticket"], "why": clean(args.why, 300)}
+            "cwd_dev_ino": [st.st_dev, st.st_ino], "session": meta["session"], "ticket": meta["ticket"], "why": clean(args.why, 300),
+            "does": does, "desc": clean(redact((args.desc.strip().splitlines() or [""])[0]), 200)}
     ttl = grant_ttl(config)
     broker.retain = prune
     rid, expires, nonce = broker.request("grant", f"grant {sha[:12]}", make_grant_builder(spec),
@@ -1265,7 +1471,7 @@ def grant_request(broker, config, args):
         rec = load_record(rid)
         bodies = [(f["path"], read_copy(rid, f"f{i}")) for i, f in enumerate(rec["files"]) if f["shown"]]
         ok = send_notice(broker, config, token, rec, nonce, None, None, bodies=bodies,
-                         built=grant_facts(rec, nonce, ttl, rec_hash(rec), bodies))
+                         built=grant_facts(rec, nonce, ttl, rec_hash(rec)))
     except BaseException as e:
         broker.withdraw(rid, "notice-failed", reason=exc_reason(e))
         raise
@@ -1725,6 +1931,7 @@ def main(argv):
     gr.add_argument("--ticket", default="")
     gr.add_argument("--cwd", required=True)
     gr.add_argument("--why", default="")
+    gr.add_argument("--desc", default="")
     o = sub.add_parser("op-request")
     o.add_argument("--session", required=True)
     o.add_argument("--ticket", required=True)
@@ -1753,6 +1960,7 @@ def main(argv):
     g.add_argument("id")
     g.add_argument("--stream", choices=("stdout", "stderr"))
     sub.add_parser("mode").add_argument("cmd", nargs=argparse.REMAINDER)
+    sub.add_parser("notice-chat-members")
     args = p.parse_args(argv)
 
     # These kinds execute by descriptor (O_PATH, /proc/self/fd, setpriv), which macOS lacks; refuse them
@@ -1777,6 +1985,8 @@ def main(argv):
                   f"grant_enabled={str(grant_enabled(config)).lower()}"
                   + (f" admits={str(mode_of(config) == 'all' or bool(match_class(config, cmd))).lower()}" if cmd else ""))
             return 0
+        if args.verb == "notice-chat-members":
+            return notice_chat_members(config)
         if args.verb == "lockdown":
             return lockdown(config, args)
         # status and run-status only read an outcome, so they still answer on a station that was locked down.
@@ -1803,7 +2013,8 @@ def main(argv):
                       f"stderr_bytes={res['stderr_bytes']} duration_ms={res['duration_ms']}")
             return 0
         broker = ab.Broker(STATE, LEDGER, SEED, config["operator_id"], config.get("window_s", 120), OWNER, now,
-                           max_per_hour=cfg_int(config, "max_per_hour", ab.MAX_PER_HOUR, 1, 30))
+                           max_per_hour=cfg_int(config, "max_per_hour", ab.MAX_PER_HOUR, 1, 30),
+                           notice_chat=config.get("notice_chat_id"))
         if args.verb == "request":
             cmd = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
             meta = {"session": clean(args.session), "ticket": clean(args.ticket), "cwd": clean(args.cwd, 500)}

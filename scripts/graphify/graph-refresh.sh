@@ -116,9 +116,10 @@ resolve_user_home() {
     fi
 }
 
-# Default vault resolution (mirrors graphmap-cadence's default_vault). Honors
-# LUNA_VAULT_PATH first, else <home>/Documents/luna. Explicit --vault overrides.
 default_vault() {
+    if [ -z "${LUNA_VAULT_PATH:-}" ] && . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then
+        load_dotenv --no-env LUNA_VAULT_PATH || true
+    fi
     if [ -n "${LUNA_VAULT_PATH:-}" ]; then
         printf '%s' "$LUNA_VAULT_PATH"
         return

@@ -15,6 +15,7 @@ import unittest
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
+HANG_GUARD_SECS = 60
 
 
 class ProofRecord(unittest.TestCase):
@@ -39,7 +40,7 @@ class ProofRecord(unittest.TestCase):
         self.doc.write_text('# proof worker\n> **Live test:** none — proof leg\n' + frozen + '## Results\n- 10:00 WRAPPED — proof ' + keys + ' verdict=CLOSE evidence=' + str(self.evidence) + tail + '\n' + results_extra)
 
     def run_record(self, *args, ok=True, env=None):
-        r = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--doc', str(self.doc), '--mirror', str(self.mirror), *args], capture_output=True, text=True, env={**os.environ, **(env or {})}, timeout=3)
+        r = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--doc', str(self.doc), '--mirror', str(self.mirror), *args], capture_output=True, text=True, env={**os.environ, **(env or {})}, timeout=HANG_GUARD_SECS)
         if ok:
             self.assertEqual(r.returncode, 0, r.stderr)
         return r
@@ -67,6 +68,19 @@ class ProofRecord(unittest.TestCase):
         self.assertIn('positive-controls-unvalidated', row['issues'])
         self.assertIn('requirements-unbound', row['issues'])
         self.assertEqual(len(row['identity']), 64)
+
+    def test_only_a_close_recommendation_writes_a_row(self):
+        for verdict, declared in (('VERDICT KEEP\n', 'KEEP'), ('no verdict line\n', None)):
+            with self.subTest(declared=declared):
+                self.write(verdict)
+                text = self.doc.read_text()
+                self.doc.write_text(text.replace(' verdict=CLOSE', ' verdict=' + declared if declared else ''))
+                result = self.run_record()
+                self.assertFalse((self.b / 'owed.jsonl').exists())
+                self.assertIn('PROOF-NOT-RECORDED HIMMEL-9848 recommendation=' + (declared or 'unknown'), result.stdout)
+        self.write()
+        self.assertIn('PROOF-RECORDED HIMMEL-9848 o1', self.run_record().stdout)
+        self.assertEqual([r['recommendation'] for r in self.rows()], ['CLOSE'])
 
     def test_concurrent_replay_closed_and_lost_response(self):
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
@@ -110,12 +124,12 @@ class ProofRecord(unittest.TestCase):
         self.run_record()
         self.assertEqual(len(self.rows()), 3)
 
-    def test_keep_errors_and_malformed_preserve_peers(self):
-        self.write('| row | Result | Sha | Evidence |\n|---|---|---|---|\n| good | MET | station=' + 'b'*40 + ' | PASS |\n| bad | NOT MET | main=abc1234 | skipped error OWED |\n| malformed |\nVERDICT KEEP next slice\n', keys='HIMMEL-9848 HIMMEL-10220')
+    def test_errors_and_malformed_preserve_peers(self):
+        self.write('| row | Result | Sha | Evidence |\n|---|---|---|---|\n| good | MET | station=' + 'b'*40 + ' | PASS |\n| bad | NOT MET | main=abc1234 | skipped error OWED |\n| malformed |\nVERDICT CLOSE next slice\n', keys='HIMMEL-9848 HIMMEL-10220')
         self.run_record()
         self.assertEqual(len(self.rows()), 2)
         for row in self.rows():
-            self.assertEqual(row['recommendation'], 'KEEP')
+            self.assertEqual(row['recommendation'], 'CLOSE')
             self.assertEqual(row['validation'], 'pending')
             self.assertTrue(any('malformed' in x for x in row['issues']))
             self.assertTrue(any('NOT MET' in x for x in row['proof_rows']))
@@ -152,8 +166,8 @@ class ProofRecord(unittest.TestCase):
         self.run_record()
         self.assertEqual(len(self.rows()), 1)
         self.doc.write_text(self.doc.read_text().replace('verdict=CLOSE', 'verdict=KEEP'))
-        self.run_record()
-        self.assertEqual(len(self.rows()), 2)
+        self.assertIn('recommendation=KEEP', self.run_record().stdout)
+        self.assertEqual(len(self.rows()), 1)
 
     def test_requirement_line_endings_and_mismatch(self):
         self.run_record()
@@ -197,7 +211,7 @@ class ProofRecord(unittest.TestCase):
         self.assertTrue(any(r['evidence_path'] == str(other) and 'proof-rows-unreadable' in r['issues'] for r in rows))
 
     def test_generated_proof_header_keeps_all_keys_without_tail_metadata(self):
-        self.doc.write_text('# proof\n> **Proof leg:** HIMMEL-9848, HIMMEL-10220\n## Results\n- 10:00 WRAPPED done\n')
+        self.doc.write_text('# proof\n> **Proof leg:** HIMMEL-9848, HIMMEL-10220\n## Results\n- 10:00 WRAPPED done verdict=CLOSE\n')
         self.run_record()
         self.assertEqual({r['key'] for r in self.rows()}, {'HIMMEL-9848', 'HIMMEL-10220'})
         self.assertTrue(all('evidence-unreadable' in r['issues'] for r in self.rows()))
@@ -220,20 +234,24 @@ class ProofRecord(unittest.TestCase):
     def test_multiple_artifacts_are_one_action_per_key(self):
         extra = self.b / 'second.md'
         extra.write_text('| malformed |\nVERDICT KEEP\n')
+        single = self.doc.read_text()
         self.doc.write_text(self.doc.read_text().rstrip() + ' evidence=' + str(extra) + '\n')
+        self.assertIn('recommendation=unknown', self.run_record().stdout)
+        self.assertFalse((self.b / 'owed.jsonl').exists())
+        extra.write_text('| malformed |\nVERDICT CLOSE\n')
+        self.assertNotEqual(single, self.doc.read_text())
         self.run_record()
         self.assertEqual(len(self.rows()), 1)
         row = self.rows()[0]
         self.assertEqual(len(row['evidence_records']), 2)
-        self.assertEqual(row['recommendation'], 'unknown')
-        self.assertIn('recommendation-conflict', row['issues'])
+        self.assertEqual(row['recommendation'], 'CLOSE')
         self.assertTrue(any('PASS yes' in s for s in row['proof_rows']))
         self.run_record()
         self.assertEqual(len(self.rows()), 1)
 
     def test_every_declared_artifact_of_a_single_ticket_is_kept_whatever_its_name(self):
         named, other = self.b / 'HIMMEL-9848-proof.md', self.b / 'station-control.md'
-        other.write_text('| row | Result | Sha | Evidence |\n|---|---|---|---|\n| station check | NOT MET | main=' + 'a'*40 + ' | timed out |\nVERDICT KEEP\n')
+        other.write_text('| row | Result | Sha | Evidence |\n|---|---|---|---|\n| station check | NOT MET | main=' + 'a'*40 + ' | timed out |\nVERDICT CLOSE\n')
         self.evidence = named
         for order in ('named first', 'named last'):
             with self.subTest(order=order):
@@ -245,8 +263,7 @@ class ProofRecord(unittest.TestCase):
                 self.assertEqual(len(self.rows()), 1)
                 row = self.rows()[0]
                 self.assertEqual(sorted(r['path'] for r in row.get('evidence_records', [])), sorted([str(named), str(other)]))
-                self.assertEqual(row['recommendation'], 'unknown')
-                self.assertIn('recommendation-conflict', row['issues'])
+                self.assertEqual(row['recommendation'], 'CLOSE')
                 self.assertTrue(any(str(other) in s and 'NOT MET' in s for s in row['proof_rows']))
                 self.assertTrue(any(str(named) in s and 'PASS yes' in s for s in row['proof_rows']))
                 # the declaration of one ticket is the attribution of every artifact it names
@@ -257,12 +274,12 @@ class ProofRecord(unittest.TestCase):
         audits.mkdir(parents=True)
         named, other = audits / 'HIMMEL-9848-proof.md', audits / 'station-control.md'
         named.write_text(self.evidence.read_text())
-        other.write_text('| row | Result | Sha | Evidence |\n|---|---|---|---|\n| station check | NOT MET | main=' + 'a'*40 + ' | timed out |\nVERDICT KEEP\n')
+        other.write_text('| row | Result | Sha | Evidence |\n|---|---|---|---|\n| station check | NOT MET | main=' + 'a'*40 + ' | timed out |\nVERDICT CLOSE\n')
         self.doc.write_text('# proof\n> **Proof leg:** HIMMEL-9848\n> **Writes:** `' + str(named) + '`, `' + str(other) + '`\n## Results\n- 10:00 WRAPPED done\n')
         self.run_record()
         row = self.rows()[0]
         self.assertEqual(sorted(r['path'] for r in row.get('evidence_records', [])), sorted([str(named), str(other)]))
-        self.assertEqual(row['recommendation'], 'unknown')
+        self.assertEqual(row['recommendation'], 'CLOSE')
 
     def test_an_unnamed_artifact_beside_a_ticket_named_one_is_an_issue_when_several_tickets_are_declared(self):
         named, other = self.b / 'HIMMEL-9848-proof.md', self.b / 'summary.md'
@@ -382,12 +399,12 @@ class ProofRecord(unittest.TestCase):
 
     def test_large_artifact_bounds_observations_without_argv_failure(self):
         self.evidence.write_text(('| row | MET | ' + 'x' * 120 + ' |\n') * 3000 +
-                                 ('| malformed ' + 'Ω' * 2000 + '\n') * 100 + 'VERDICT KEEP\n')
+                                 ('| malformed ' + 'Ω' * 2000 + '\n') * 100 + 'VERDICT CLOSE\n')
         expected = hashlib.sha256(self.evidence.read_bytes()).hexdigest()
         self.run_record()
         row = self.rows()[0]
         self.assertEqual(row['evidence_hash'], expected)
-        self.assertEqual(row['recommendation'], 'KEEP')
+        self.assertEqual(row['recommendation'], 'CLOSE')
         self.assertLessEqual(len(row['proof_rows']), 64)
         self.assertLessEqual(len(row['issues']), 32)
         self.assertLessEqual(max(map(len, row['proof_rows'])), 512)
@@ -453,7 +470,7 @@ class ProofRecord(unittest.TestCase):
             self.assertIn('evidence-unreadable', self.rows()[0]['issues'])
 
     def test_exact_size_boundary_is_accepted_then_oversize_reconciles(self):
-        raw = b'#' * (8 * 1024 * 1024 - 14) + b'\nVERDICT KEEP\n'
+        raw = b'#' * (8 * 1024 * 1024 - 15) + b'\nVERDICT CLOSE\n'
         self.evidence.write_bytes(raw)
         self.run_record()
         self.assertEqual(self.rows()[0]['evidence_hash'], hashlib.sha256(raw).hexdigest())
@@ -464,7 +481,7 @@ class ProofRecord(unittest.TestCase):
 
     def test_text_and_sha_observations_expose_exact_omission_counts(self):
         self.write(''.join('| row | MET | main=' + format(n, '040x') + ' |\nrequired-sha main=' + format(n, '040x') + '\n' for n in range(70)) +
-                   'next-action: ' + 'x' * 5000 + '\nwake: ' + 'y' * 5000 + '\nVERDICT KEEP\n')
+                   'next-action: ' + 'x' * 5000 + '\nwake: ' + 'y' * 5000 + '\nVERDICT CLOSE\n')
         self.run_record()
         row = self.rows()[0]
         for field in ('executed_shas', 'required_shas'):
@@ -479,12 +496,12 @@ class ProofRecord(unittest.TestCase):
         self.doc.write_text('# ordinary worker\n## Results\n- 10:00 WRAPPED implementation done\n')
         result = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--doc', str(self.doc),
                                  '--mirror', str(self.mirror), '--message-stdin'],
-                                input='Discussed WRAPPED proof HIMMEL-9848 as an example.', capture_output=True, text=True, timeout=3)
+                                input='Discussed WRAPPED proof HIMMEL-9848 as an example.', capture_output=True, text=True, timeout=HANG_GUARD_SECS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.b / 'owed.jsonl').exists())
         result = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--doc', str(self.doc),
                                  '--mirror', str(self.mirror), '--message-stdin'],
-                                input='N42 HIMMEL-9848 WRAPPED — proof HIMMEL-9848 verdict=KEEP evidence=' + str(self.evidence), capture_output=True, text=True, timeout=3)
+                                input='N42 HIMMEL-9848 WRAPPED — proof HIMMEL-9848 verdict=KEEP evidence=' + str(self.evidence), capture_output=True, text=True, timeout=HANG_GUARD_SECS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.rows()[0]['recommendation'], 'CLOSE')
 

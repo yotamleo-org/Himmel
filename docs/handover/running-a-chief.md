@@ -70,7 +70,7 @@ The chief renders its board, one static page, from its own state and
 re-renders it locally as it changes: the fleet against its cap, each worker's stage,
 and what needs a decision. The same board shows on the Fleet page of
 `himmelctl ui` when you start it with `HANDOVER_DIR` set. Both are in
-[The local dashboard](../ui.md#the-chiefs-board-and-roadmap-tracker).
+[The local dashboard](../ui.md#the-chief-board-and-roadmap-tracker).
 
 For a fixed list of well-scoped tickets you want done unattended in one
 session, an AFK shift is simpler: [AFK (unattended) runs](afk-mode.md).
@@ -194,7 +194,7 @@ When the `console` profile opts into the bus, the `claude` call runs through
 and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
 at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
 newer: an armed launch on an older CLI refuses and names `claude update`
-(`/himmel-update` brings it current).
+(`bash scripts/himmel-update.sh` brings it current).
 
 Chiefs default to 1m context with `--autocompact auto`
 (a chief exemption). Both `chief new` and `next`
@@ -224,7 +224,7 @@ bucket sweep reports a false "no held locks"), the primary's head and remote,
 `usage-preflight.sh`, the live worker processes, host load, and the kit path. Then
 it records the lock token `new` printed (confirming with `queue-lock.sh
 status` that the lock is held, and acquiring one only if it reports `free`)
-and tells its predecessor it is live.
+and writes its own `LIVE` bullet (the predecessor is sent no LIVE).
 
 It also opens a **Telegram inbox**: it creates
 `<bridge root>/consoles/<session>.md` and watches it with its one event waiter,
@@ -235,7 +235,14 @@ the operator's `/chief <session> <text>` from
 Telegram reaches the running chief with the operator's authority (rulings,
 halts, new work) but never a permission or settings change and never a
 skipped GO verification. The chief replies with
-`bun scripts/telegram/chief-route.ts reply --kind chief-reply <chat_id> <text>`. A line tagged
+`bun scripts/telegram/chief-route.ts reply --kind chief-reply <chat_id> <text>`. A
+status summary or a merge report that needs no answer is sent with
+`bun scripts/telegram/chief-route.ts reply --kind chief-status operator <text>`, which goes
+to the status group when one is set; an ask, a question or anything that needs an
+answer keeps `chief-reply`. A `Needs you:` ask in your console reply is posted for you by the
+Stop hook with kind `chief-ask` (never post it yourself): it goes to the needs-you group when
+one is set, else to the group `TELEGRAM_STATUS_CHAT_ID` names, else to the DM, and an answer
+typed in either chat binds to it. A line tagged
 `[voice satellite=<id> UNVERIFIED-SPEAKER]` carries no operator authority: the
 chief acts directly only on status asks and narrowings, and turns anything
 wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
@@ -243,12 +250,23 @@ wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
 it never changes a permission or setting either. Operator-side
 usage: [`../telegram-bridge.md`](../telegram-bridge.md#messaging-a-running-chief).
 
-The same waiter **pages the operator** when a worker's classifier
-denials reach `SHIP-STEP` or `PAUSE-RISK`: one Telegram message with the worker
-label, count and class, and nothing else. A paged worker is then **refused** on
-re-dispatch (`headed-arm-worker.sh` exits 14) until someone has looked and run
+The same waiter records a **denial page** when a worker's classifier denials
+reach `SHIP-STEP` or `PAUSE-RISK`. The page carries the worker label, count and
+class, and nothing else. A "Classifier unavailable" denial is the classifier
+failing under load, so it never counts toward a class.
+
+A page still un-acked after 30 minutes, whose worker has made no doc write or
+commit since, wakes you with `WAKE denial-stuck <worker> <class> …`. The
+operator is paged only if it is still parked 30 minutes after that wake. If the
+waiter cannot write the wake record at all, it pages the operator at once instead.
+
+A paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14)
+until someone has looked and run
 `bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`;
-`--ignore-denials` overrides. Detail:
+`--ignore-denials` overrides. The one exception is a page whose denials were
+all "Classifier unavailable": the waiter acks it itself once the worker commits
+after it. It does this only when the denial log it read reaches back 5 minutes or
+more past the page's classing window. Detail:
 [`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
 
 ## Dispatching workers
@@ -284,7 +302,7 @@ pointers with their source, never your conclusion; nothing found is
 search under Dispatching a worker. Name the same route in the brief of any
 subagent you send looking for knowledge (for example
 bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "worker brief Prior art"): a subagent inherits no
-search step and has hit a missing tool error on the connected route. A salus-marked repo searches
+search step and has hit a missing tool error on the connected route. Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun. A salus-marked repo searches
 nothing: no route in its brief, and no search on its ticket's words.
 
 The chief writes a brief from
@@ -297,6 +315,9 @@ setsid nohup bash scripts/handover/chief-kit/headed-arm-worker.sh --profile work
   >>"<log>.launcher.out" 2>&1 &
 bash scripts/handover/chief-kit/launch-confirm.sh --since "$since" <session-name> <log>
 ```
+
+Run the `launch-confirm.sh` call with a Bash tool timeout of at least 250000 ms: its window is 240 s, and the tool's
+default 120 s would end it first.
 
 The launcher writes the signal file itself once the launch passes its checks; a launch that cannot write it is refused with a `LAUNCH-REFUSED` line.
 
@@ -316,7 +337,8 @@ the real launch passes them too. The launcher opens each attempt with a `LAUNCH-
 and closes an exit-0 attempt with `LAUNCH-OK`. `launch-confirm.sh` reads only
 the attempt that started at or after `--since`, the epoch taken just before
 the launch, so an earlier attempt or session never decides it. It waits up to
-60 s for that attempt to end `LAUNCH-OK` with a claude session named
+240 s by default (`--secs` sets it; the waiter's relaunch of a silent worker passes 60), since a managed launch
+runs two fleet admissions and each can wait its turn for the admission lock, for that attempt to end `LAUNCH-OK` with a claude session named
 `<session-name>` running. It prints `LAUNCH-CONFIRMED <session> pid=<pid>`, or exits 1
 with a `LAUNCH-UNCONFIRMED` line on stderr, in the log and in your inbox. Never
 report a worker as running until it confirms.
@@ -337,22 +359,38 @@ explicit model**: an unnamed one draws on the scarcer parent quota. Tier and
 effort guidance, including the chief's own wake-up budget, is in
 [`../internals/lane-calibration.md`](../internals/lane-calibration.md).
 
+**What is not ready to launch.** When you need to see why open tickets cannot be
+launched, run `chief-kit/not-ready.sh --doc <chief doc> --keys <file with one
+ticket key per line> --version <version>`. It prints one reason per ticket from
+the dispatcher pass your tick keeps and the other launch checks. It is
+read-only and runs no dispatcher pass; with no usable pass it prints one banner
+line and no per-ticket reason.
+
 **A core ticket builds only after a signed minerva spec.**
 
 - **What core means.** The operator's definition: the ship loop, the chain a
   ticket travels from filing to merge. That is the chief, how versions are
   kept, how work is split, and the workers. Core is not "everything
-  important". The files are listed in `scripts/ci/core-paths.txt` (minerva is
-  on it). A ticket is core when its brief's Writes match that list, or when it
-  carries the Jira label `core`.
+  important". The files are listed in `scripts/ci/core-paths.txt`: the dispatch
+  and launch gates (`gen-briefs`, `next-dispatchable`, `headed-arm-worker`,
+  `brief-lint`), merge and GO (`merge-on-green.sh`, `go`, `auto-go`,
+  `ready-check`, `verdict-go`, the `pr-check-*` and `review-round` scripts), the
+  release engine under `scripts/jira/src/release/` with `core-paths.txt` itself,
+  the bus plugin and the handover libraries (`handover-path`, `flags`), the hook
+  library and `.claude/settings.json`, `queue-lock.sh`, and minerva (its skill,
+  command, spec-gate and trace-lint scripts and critic hook). A ticket is core
+  when its brief's Writes match that list, or when it carries the Jira label
+  `core`.
 - **Renames and bulk changes.** A rename or bulk-mechanical change that
   touches a core path is neither core nor not-core by default. It reads
   `REVIEW`, and you or a judge rule it case by case, per slice.
 - **Where a signed spec lives.** The spec lives in the state repo bucket,
-  `specs/designs/<KEY>-<slug>-<date>.md`. It counts as signed once you record
-  the operator's approval with `jira release operator spec <release> --keys
-  <K,…> --spec <file> --verdict <file> --verdict <file> --decision <n>
-  --verbatim-file <f>`. The two `--verdict` files are the last-round critic
+  `specs/designs/<KEY>-<slug>-<date>.md`. You, the chief, sign it after the
+  critic rounds, unless the operator marked it as his (see "Who signs a spec"
+  below): `jira release operator spec <release> --keys <K,…> --spec <file>
+  --verdict <file> --verdict <file> --decision <n> --verbatim-file <f>`. The
+  operator signs his own with `--signer operator --words "<his exact words>"`
+  in place of `--verbatim-file`. The two `--verdict` files are the last-round critic
   returns minerva saved beside the spec, `<spec>.critic-spec-r<n>.md` and
   `<spec>.critic-plan-r<n>.md`. Pass the spec's plan as `--plan <file>` (in
   `specs/designs/` or `specs/plans/`): the trace lint reads each invariant's
@@ -385,7 +423,9 @@ effort guidance, including the chief's own wake-up budget, is in
   shipped verifier refuses, is the separate v2 route: see "Ledger-bound capped carry (proof v2)" below, and do not use
   it for a real signing yet.
 - **The two checks.** `jira release spec-check <KEY…>` prints `SPEC ok`,
-  `SPEC-STALE` (the file changed since signing) or `NO-SPEC` per key. `jira
+  `SPEC-STALE` (the file changed since signing), `NO-SPEC`,
+  `SPEC-NEEDS-OPERATOR <K> <spec> <row> <record>` or
+  `SPEC-SIGNER-UNKNOWN <K> <row> <why>` per key. `jira
   release core-check --paths <p,…> --key <K…> [--change-class rename|bulk]
   [--docs-only] [--mirror <dir>]` prints one line per key: `CORE`, `REVIEW`,
   `BYPASS <K> <kind> <reason>`, `UNKNOWN` (no mirror file for the key) or
@@ -402,7 +442,116 @@ effort guidance, including the chief's own wake-up budget, is in
   --decision <n> --verbatim-file <f>`), and a key in the in-flight snapshot
   (`jira release operator core-snapshot <R> --keys-file <f>`, written once,
   when the gate became permanent). Both records are read from every declared
-  release. There is no free-text bypass.
+  release. There is no free-text bypass. An operator `core-bypass` does not
+  count for a key whose signer was the operator at the time of the bypass record (see
+  "Who signs a spec" below), and none counts while the signer records cannot be
+  read. The newest bypass that is left counts. The emergency, Bug and snapshot
+  bypasses hold whoever signs.
+- **Who signs a spec.** `spec-signer` records in every declared release say
+  whether the chief's signature counts. A record with keys marks those keys as
+  the operator's (`signer: operator`) or lifts the mark (`signer: chief`). A
+  record without keys sets the station default from its time on. For a key, its
+  own newest record decides. A sub-task with no record of its own takes its
+  parent's mark from the Jira mirror. Otherwise the station default in force when
+  the row was signed decides, and with none the chief signs. A mark also counts
+  for rows signed before it. With no `spec-signer` record, every answer is as
+  before.
+  - **`SPEC-NEEDS-OPERATOR`.** A fresh `spec` row the operator did not sign
+    reads this line when the key's signer is the operator. A row found through
+    a sub-task's parent is judged by the parent's signature. The last field is
+    the governing record.
+  - **The covered-tickets rule.** A row covers its own keys and the tickets
+    its spec's header names: the front matter's `tickets:` line, and the
+    `- Ticket(s):` and `Key(s):` lines before the first `## ` heading. When a
+    covered ticket is marked, the chief's row reads `SPEC-NEEDS-OPERATOR` for
+    every key it signs. It still counts if that ticket's own newest fresh row
+    is the operator's signature over the same spec bytes.
+  - **`SPEC-SIGNER-UNKNOWN`.** A chief row reads this when the records cannot
+    be read. That happens when a declared release's key does not load, when its
+    `operator.jsonl` does not verify, or when a parent step is needed for a key
+    missing from the mirror. A `spec-review` row is never checked for a
+    signer.
+  - **Recording who signs.** Only the operator's words set a record:
+    `jira release operator spec-signer <release> --signer chief|operator
+    [--keys <K,…>] --decision <n> --words "<his exact words>" [--mirror-root
+    <dir>]`. The words must sit in the decision's verbatim file outside a chief
+    gloss and name every key (the full key or its bare number; a PR number, a
+    decision number, a version or a path does not count). With `--keys` and
+    `--signer operator` it marks the keys; with `--signer chief` it lifts the
+    mark. Without `--keys` it sets the station default; a station default of
+    `chief` needs words holding both "chief" and "sign". A lift needs a decision
+    newer than every record of the key and its parent, and a station `chief`
+    record one newer than the newest station record. A mark is never refused
+    for its decision. Running the same record again prints the existing row.
+    A worker cannot write a record: the operator fence refuses it.
+  - **What a mark tells the operator.** Before the row is written the
+    operator gets a Telegram line with his words. For a mark it names every
+    live, fresh spec row the mark voids, with the keys you signed in each
+    (`K mark voids O-<id> for <keys>`, or `K mark voids no signature`), and an
+    emergency bypass the key holds (`K bypassed (<kind>): the mark does not
+    bind while it is`); the same lines print on stdout. A lift or a station
+    `chief` record whose alert fails is not written; a mark, or a station
+    `operator` record, is written with a `WARN`.
+  - **The refusals when you sign.** `operator spec` refuses your signature
+    while a ticket the row covers (its `--keys` and its spec's header tickets)
+    is at `operator` and the operator does not sign it in that row. A marked
+    key, a header ticket that is marked and the station default each get their
+    own message, with the operator's signing command and the lift or station
+    command. So a mark binds the whole spec: your signature for slice keys
+    alone, on a spec whose header names a marked ticket, is refused. The
+    keep-every-key and held-key rules (`scripts/jira/src/release/spec-sign.ts:396-407`)
+    run first, then the signer state; an unreadable state refuses every
+    signature, yours and his.
+  - **The operator's signature.** `operator spec ... --signer operator
+    --decision <n> --words "<his words>"` signs as the operator the keys his
+    words name (the row's `operator_keys`); any other key in the row is yours.
+    For a key at `operator` the decision must be newer than every record of the
+    key, its parent and the station default in force. He gets a Telegram line
+    naming his keys and the ones you signed; if it fails, no row is written.
+  - **The alert seams.** The alert runs `scripts/handover/chief-kit/spec-signer-alert.sh`
+    for 30 seconds at most. It is refused, and nothing is written where it
+    must succeed, while `MERGE_BLOCK_ALERT_CMD`, `TELEGRAM_ACCESS_PATH` or
+    `BRIDGE_ROOT` is set and `HIMMEL_TEST_FIXTURE` is not `1`.
+  - **The copy to the operator.** After your signature row is written and the
+    lock is released, `operator spec` runs `scripts/handover/chief-kit/spec-cc.sh`
+    for 60 seconds at most, and the operator gets a copy of the spec. It sends
+    the minerva page (`<spec without .md>.html`) only when the row's SPEC critic
+    return seals it with a `CONTENT-SHA256` line and the page on disk still
+    hashes to it; the page goes to the spec-copy group beside its text line, or
+    to his direct chat when no spec-copy group is set, and the line says which.
+    Without a sealed page one text line names the spec path, its hash and why
+    no page went. His own signature sends no copy. A failed or hung copy never
+    blocks or undoes the signature: the command prints `WARN spec copy not sent`
+    with the resend command and exits 0. Run that line to resend.
+  - **`signer-check`.** `jira release signer-check <K…> [--spec <file>]
+    [--mirror <dir>]` prints, per key, `SIGNER <K> chief|operator <record
+    id|default>`, `SIGNER <K> operator <record id> via <V>` (the key's chief
+    row covers a marked V, or with `--spec` the spec's header names V at
+    `operator`), or `UNKNOWN <K> <why>`. It is read-only and exits 0.
+  - **The tracker.** `tracker.py` asks `signer-check --spec <spec>` once for
+    each unsigned critic-ready spec that carries no operator-critical marker.
+    A key at `operator`, a `via` line included, is listed under Waiting on
+    you, not Chief owes; an `UNKNOWN` key stays where it was, its reason in
+    the row. For the open keys with a `spec` row it asks `spec-check` once: a
+    `SPEC-NEEDS-OPERATOR` line is listed under Waiting on you, naming your
+    signature that does not count; a `SPEC-SIGNER-UNKNOWN` line is listed
+    under Chief owes with its why. A call that exits other than 0 (or 1 for
+    `spec-check`, which exits 1 whenever a key is not `SPEC ok`) or prints no
+    line for a key is named `release signer-check unread` or `release spec-check
+    unread` in the Waiting on you header, and its rows stay where they were.
+  - **What a mark does not stop.** A worker already launched on your
+    signature, and that worker's merge. `spec-check` is read at dispatch and
+    launch only (`gen-briefs.py`, `brief-lint.sh`, `next-dispatchable.sh`; no
+    merge gate reads it), so halt such a worker yourself when the operator
+    asks.
+  - **Standing rule 18, whole.** The chief signs specs after the critic
+    rounds; send the operator only a spend grant, a ToS or account change,
+    public policy, a reversal of his own ruling, a change to a `CLAUDE.md`
+    rule, relaxing a guard, or a spec he marked as his to sign. The mark is one
+    of seven; the other six still go to him.
+  - The core paths are the dispatch and launch gates
+    (`scripts/ci/core-paths.txt:15`) and the release engine
+    (`scripts/ci/core-paths.txt:21`) among the others listed above.
 - **The gate is enforced, with no flag.** `gen-briefs.py` refuses a core
   worker with no `SPEC ok`, `next-dispatchable.sh` lists such a ticket as a
   `DESIGN` row, and `brief-lint.sh` (run at every launch, even one that skips
@@ -416,14 +565,25 @@ effort guidance, including the chief's own wake-up budget, is in
   path, never as a core path. A judge brief launched with `--judge` skips the rule
   (it writes nothing); a judge brief without the flag is gated like any keyed
   brief. A line written into
-  the brief itself passes nothing, and a Results bullet exempts nothing: an
-  in-flight key passes only through the `core-snapshot` record. A `BYPASS` key
+  the brief itself passes nothing, and a Results bullet alone exempts nothing: an
+  in-flight key passes only through the `core-snapshot` record, with one
+  exception. A relaunch of a brief that has run (its own Results bullet or, for a
+  `-RESUME.md` successor, the one predecessor's) passes a `BYPASS-NEEDS-SPEC` key
+  when an open pull request on the repository's GitHub origin names the key in
+  its title. `brief-lint.sh` makes one bounded `gh pr list` read for it, prints
+  `relaunch-exempt` and logs it to `core-gate.jsonl`; the spec is still owed. A
+  fresh brief for the key stays refused. When that read fails the refusal says so;
+  `arm-resume.sh --tier worker` skips this gate, so use it only after confirming
+  by hand that the doc has run and an open PR names the key, never for a fresh
+  brief. A `gen-briefs.py` orphan resume of such a key stays refused, so relaunch
+  the worker's own ran doc with `headed-arm-worker.sh` instead. A `BYPASS` key
   is printed as `bypass=<class>` and logged to `core-gate.jsonl` beside the
   brief. Run a minerva worker for each `CORE` key without `SPEC ok`.
-- **The minerva design leg launches on a key with no spec.** The
+- **The minerva design worker launches on a key with no spec.** The
   brief for that minerva worker carries the line `> **Design leg:** minerva`,
-  spelled exactly so, and a `Writes:` line that names only `.md` files in the
-  state repo's `specs/` folder. Each file is either relative to the bucket,
+  spelled exactly so, and a `Writes:` line that names the `.md` files of the
+  state repo's `specs/` folder (and, beside an absolute spec, that spec's own
+  minerva files, below). Each file is either relative to the bucket,
   such as `specs/designs/<KEY>-<slug>.md` or `specs/plans/<KEY>-<slug>.md`,
   or an absolute path under the handover root. `brief-lint.sh` then reads the
   brief as a design worker. A key that is core only because of its label gets
@@ -432,6 +592,20 @@ effort guidance, including the chief's own wake-up budget, is in
   file or a word of prose, the marker brief is refused outright. A build brief
   never carries the marker, so it still needs `SPEC ok`. Without the marker, a
   `specs/` token is not a path, and the ticket's own paths decide.
+- **A design leg's `Writes:` line also names its spec's minerva files.**
+  `gen-briefs.py` adds them itself, after the core gate, for every absolute spec
+  under `specs/design`, `specs/designs` or `specs/spec` on a design leg: the
+  `<stem>.estimate.json`, the `<stem>.html` page, the plan in `specs/plans/`, and
+  the spec and plan critic returns r1 to r6 beside the spec. So a design leg's
+  `scope` text need not list them and should not say "spec and plan only": a
+  `> **Minerva files:**` line right after the `Writes:` line tells the worker they
+  are part of its Writes. `brief-lint.sh` and `gen-briefs.py` fold those exact names
+  out of the docs-only test, so a ticket may name them too and the leg stays a
+  design leg; any other `.json` or `.html` still makes it a build leg. Siblings fold
+  only beside an absolute spec path under the handover root: next to a
+  bucket-relative spec, a sibling still refuses the `Design leg: minerva` brief.
+  A spec that keeps its estimate under another name, the `specs/<KEY>/` layout and a
+  round past r6 are not added; those still cost one ask to the chief.
 
 The chief's own helper subagents (`Agent` dispatches inside the chief session)
 follow the same policy: raise *effort* before tier, and name the model per
@@ -440,11 +614,14 @@ helper kind.
 | Helper kind | Agent | Model | Effort |
 |---|---|---|---|
 | Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
-| Ticket audit (still open, fixed or partial) | `ticket-auditor` | `sonnet` | `medium` |
+| Ticket audit (still open, fixed or partial) | `ticket-auditor` | `haiku` | `medium` |
 | Per-page docs review | `page-reviewer` | `sonnet` | `medium` |
 | A specified edit list ending in a machine check | `edit-runner` | `haiku` | `medium` |
-| A verdict-grade judge call | `judge`, `judge-ro` | `opus` | `high` |
+| Other bulk or mechanical Haiku work (a Haiku child never spawns) | `haiku-worker` | `haiku` | `medium` |
+| A verdict-grade judge call (never a spec or plan critic round or a closure check) | `judge`, `judge-ro` | `opus` | `high` |
 | Comment cleanup (`/no-comments`) | `comment-sicko` | `sonnet` | `medium` |
+| A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
+| A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |
 | The one hard call | `general-purpose` | `fable` | `high` |
 
 Dispatch a helper by its agent name (`subagent_type`) and still pass its
@@ -452,24 +629,47 @@ Dispatch a helper by its agent name (`subagent_type`) and still pass its
 `edit-runner` without `model: haiku` loses the Haiku exemption in
 `guard-implementor-dispatch.sh`. A named agent's row matches the `model:` and `effort:` lines in its
 `.claude/agents/<name>.md` frontmatter (`test-guard-agent-model.sh` checks it).
-Only the hard-call row stays on `general-purpose`. The Fable deny in
+Only the hard-call row of this table stays on `general-purpose`. A spec or plan critic round or a closure check is not a judge call: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (minerva Stage 2 and Stage 4); `guard-agent-model.sh` denies one sent as `judge` or `judge-ro` on any model. The Fable deny in
 `guard-agent-model.sh` reads the dispatch's `model`, so a `model: fable` agent
 definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 `ESCALATION:` line on each such dispatch.
-A dispatch that sets effort to `high`, `xhigh` or `max` with no
-`EFFORT: <reason>` line in its prompt draws a warning from
-`guard-agent-model.sh` (warn only, same reason test as `TIER:`). An effort equal
-to the named agent's own `effort:` frontmatter, such as `judge` at `high`, draws
-no warning.
 
-Any helper other than a judge (general-purpose or a named agent) dispatched on an Opus model with no `TIER: <reason>`
-line in its prompt draws a warning from `guard-agent-model.sh` (warn only, never
-a deny; the reason must pass the same length and placeholder test as
-`ESCALATION:`). Opus is for the one hard call: put the reason on that line.
+**The route line (decision 1618).** An untyped or `general-purpose` helper's prompt
+opens, on its first line, `ROUTE: <kind>`, and the call carries that kind's model and
+effort (pass the effort on the call where the Agent tool offers it): `research` and
+`draft` on `sonnet` at medium, `implement` on `sonnet` at medium, `review` on `sonnet`
+at high, `audit` on `opus` at high, `docs`, `critic-spec` and `critic-plan` on `sonnet`
+at high (while the spec critic's class is open, a `critic-spec` call on `opus` under the
+class ruling below also passes). A hard call's first line is `ROUTE: hard-call tier-line:operator-ruling:
+<reason>`, with its `ESCALATION:` line below. A named agent needs no ROUTE line. The
+`TIER:`, `EFFORT:` and `ESCALATION:` lines described here go below the ROUTE line.
+A non-judge dispatch on an Opus model that sets effort to `high`, `xhigh` or `max` with no
+`EFFORT: <reason>` (or `ESCALATION: <reason>`) line in its prompt is denied by
+`guard-agent-model.sh` (same reason test as `TIER:`); a `TIER:` line alone does not rescue it.
+A dispatch on any other model at those efforts with no `EFFORT:` line draws a warning only,
+and so does an Opus dispatch with no effort set at all (it inherits the session's effort): set
+`effort: medium` on the call. An effort equal to the named agent's own `effort:` frontmatter,
+such as `judge` at `high`, draws no warning.
+
+A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.5). Dispatched
+on an Opus model with no escalation line (`TIER: <reason>` or `ESCALATION: <reason>`
+in its prompt), `guard-agent-model.sh` denies it and names `model: sonnet`; the
+reason must pass the same length and placeholder test as `ESCALATION:`. The types
+under this default are the `default_sonnet_agent_types` list in
+`scripts/guardrails/agent-model-policy.json`; it names the helpers `brief-drafter`,
+`ticket-auditor`, `page-reviewer`, `comment-sicko`, `edit-runner` and `haiku-worker`
+too, so an Opus dispatch of any of them with no `TIER:` or `ESCALATION:` line is
+denied. The operator's audit and docs rulings below keep those classes on Opus
+through a usable `TIER:` line, not through a default.
+
+Any other helper type (`Explore`, `Plan` and the like) dispatched on an Opus model with no
+`TIER: <reason>` line draws a warning from `guard-agent-model.sh` (warn only, never a deny).
+Opus is for the one hard call: put the reason on that line.
 
 **Operator-ruled Opus classes.** The table is not the whole rule.
 Standing operator rulings keep four helper classes on Opus at high effort, and
-a chief that follows the table over them is wrong: audits (backlog, version,
+a chief that follows the table over them is wrong (decision 1618 item 3 has since
+moved docs work, mockups and HTML renders to Sonnet at high): audits (backlog, version,
 done, collision or drift audits, decision explainers, spend measurement),
 docs work, mockups and HTML renders, and spec critics. Over 2026-11-01 and
 2026-11-02 these classes were about 87 % of the chief `general-purpose` Opus
@@ -485,21 +685,25 @@ The rules:
    (`ticket-auditor`, `page-reviewer`, `brief-drafter`, `edit-runner`) passed
    `model: opus`, which contradicts its own row. Put `TIER: operator-ruling
    <decision or ruling> (<class>)` and `EFFORT: operator-ruling, <class> runs at
-   high` in the prompt so both warnings pass with a real reason.
+   high` in the prompt so both warnings pass with a real reason. The first line is
+   `ROUTE: audit` for an audit or decision explainer and `ROUTE: critic-spec` for a
+   spec critic. Docs work, mockups and HTML renders open `ROUTE: docs` and run on
+   `sonnet` at high with one Opus review pass (decision 1618 item 3).
 2. **One audit per question per window.** Before dispatching an audit, list
    the state repo's `specs/audits/` and query it for the same question and
    window. If another chief already has a report, read it and do not dispatch a
    second. On 2026-11-02 two chiefs each paid for a spend audit of overlapping
    windows (7.14 and 6.73 $-eq).
 3. **A research read that is not an audit, docs work, a mockup or a spec
-   critic goes to `general-purpose` on `sonnet` at high.** Reading a Slack
+   critic goes to `general-purpose` on `sonnet` at medium and opens
+   `ROUTE: research`.** Reading a Slack
    thread and an upstream repo to judge a proposal cost 7.70 $-eq on Opus with
-   no `TIER:` line (2026-11-04). Add `EFFORT: high, a research read needs depth`
-   (or a better reason) because high effort draws its own warning. Opus stays
-   for the one hard call.
+   no `TIER:` line (2026-11-04). Opus stays for the one hard call.
 
-A native worker launched with no model runs `claude-opus-5-5`, so
-`headed-arm-worker.sh` holds it to the same Tier line as a named Opus launch.
+A native worker launched with no model runs `claude-sonnet-5-5`; a named Opus launch needs its Tier line, and a
+release manager runs at `medium` (`HIMMEL_RM_EFFORT` overrides) and a `--judge` launch at `medium` unless its brief
+carries an Effort exception line (`HIMMEL_CONSOLE_JUDGE_EFFORT` overrides). A judge brief generated before 2026-11-30
+has no such line: launch a trust-path or hooks judge from one with `HIMMEL_CONSOLE_JUDGE_EFFORT=high`.
 
 Four pre-launch checks that each cost a chief a dead worker when skipped:
 
@@ -695,29 +899,54 @@ whose launcher refuses on its usage (exit 11, for example OpenRouter credit unde
 `OPENROUTER_MIN_CREDIT_USD`) reports FAIL, not SKIP: read the detail column
 before treating it as a lane defect.
 
-**Worker tabs** (off by default): launch the chief with `HIMMEL_WORKER_SESSION_TABS=1`
-in its environment, for example `HIMMEL_WORKER_SESSION_TABS=1 claude`, and every worker
-session it dispatches opens as a tab in one Konsole window per chief instead
-of a separate window each. The switch passes to successor chiefs through the
-environment. Unset, every launch is unchanged.
+**Worker tabs** (on by default): every worker session a chief dispatches, judges
+and resumes included, opens as a tab in one Konsole host window per chief instead
+of a separate window each. To turn tabs off for the whole station, add the line
+`worker_tabs=off` to `~/.himmel/himmel.conf.local` (or `~/.himmel/himmel.conf`).
+It wins over an exported `HIMMEL_WORKER_SESSION_TABS=1`. To turn them off for one
+chief's launches, start that chief with `HIMMEL_WORKER_SESSION_TABS=0` in its
+environment; the switch passes to successor chiefs through the environment.
 
-- The first worker opens the window. `headed-arm.sh` records that window's pid
-  in its lock directory as `tabs-<chief name>.window`. Each later
-  worker opens as a new tab in it over Konsole's D-Bus (`qdbus6`
-  `/Windows/1 newSession`), titled with the worker's session name.
+- The first launch opens an empty host window titled `HIMMEL-tabs-<chief name>`.
+  Its first tab runs only a short `sleep`, so the window belongs to no worker.
+  `headed-arm.sh` records the host's pid in its lock directory as
+  `tabs-<chief name>.window`. Every worker, the first one included, opens as a
+  new tab in it over Konsole's D-Bus (`qdbus6` `newSession` on the window), titled
+  with the worker's session name. Its launch log line reads
+  `konsole launched pid=<host> for <name> tab=/Sessions/<n>`.
+- A successor chief adopts its predecessor's (or its chain's) live host window.
+  A recorded pid is adopted only when it is a live konsole titled
+  `HIMMEL-tabs-`, so an older worker's own window is never adopted. The next
+  launch opens a host window instead, and its record replaces the old pid.
+- Two launches with no host take turns through a claim,
+  `tabs-<chief name>.host.lock`, with the same stale rule as a launch's own claim.
+  One opens the host; the other waits for it and tabs into it.
 - The tab's process is the worker itself, so closing a worker
   (`close-wrapped-worker.sh` stops its claude process) closes only its tab. A
   crashed worker leaves only its own tab dead. The window and the other tabs
-  stay up either way.
-- A worker falls back to a window of its own, never lost, when the recorded
-  window is gone (that new window becomes the chief's window), when D-Bus
-  fails (a `WARN: tab launch` line in its launch log), on macOS, for chief
-  arms, and when `HIMMEL_CONSOLE_NAME` is unset.
-- The window keeps the first worker's `HIMMEL-` tab title, so the KWin rule
-  that places new `HIMMEL-` windows still matches it.
-- Limits: two workers dispatched at the same instant before any window exists
-  can open two windows. The tick's dead-window sweep closes a window only when
-  nothing runs in it, so a dead tab beside live ones stays until you close it.
+  stay up either way. The window closes by itself once its last worker and its
+  placeholder `sleep` (60 seconds) have both ended.
+- A window is reaped only with `close-wrapped-worker.sh --reap-window <pid>`,
+  which refuses while anything still runs in it. A bare `kill` of a window pid
+  ends every worker tab in it.
+- A worker falls back to a window of its own, never lost and never recorded,
+  when the host window does not come up (`WARN: tab host window ... did not come
+  up`), when another launch holds the host claim past the wait
+  (`WARN: tab host for <chief> busy`), when D-Bus cannot open its tab
+  (`WARN: tab launch`), on
+  macOS, for chief arms, and when `HIMMEL_CONSOLE_NAME` is unset.
+- A bypass-granted launch from the bypass launch service (or its hand-started
+  daemon) joins an existing host window as a tab, with the granted
+  flags only in that tab's command (`HIMMEL_WORKER_SESSION_TABS=join`). It never
+  creates the host window: with none open it opens a window of its own, which
+  is never recorded and never adopted by a later launch or chief.
+  `himmelctl bypass on` records tabs for the service by default; run it with
+  `HIMMEL_WORKER_SESSION_TABS=0` to record none, and the service's launches then
+  open windows of their own.
+- The host's `HIMMEL-tabs-` title keeps the KWin rule that places new
+  `HIMMEL-` windows matching it.
+- Limits: the tick's dead-window sweep does not close a host window. A host
+  left holding only dead tabs is reaped with `--reap-window`.
 
 ## Claudex workers: the inbox is the only channel
 
@@ -733,13 +962,13 @@ while the operator is away; every claudex brief must say so and give the worker
 the chief's exact session name.
 
 Inbox delivery is **tool-call-gated**. Before ending a turn at BLOCKED,
-READY, PR-READY, or a blocking question/PROBE ask, the worker arms ONE bounded
+READY or FINDING, the worker arms ONE bounded
 Monitor on `bash scripts/handover/chief-kit/inbox-follow.sh --wake
 <handover-root>/inbox/<session>.md`, with `timeout_ms: 1800000`. Resolve the
 root through `handover_root()` and use only the worker's own exact session name.
-The supported API has no persistent flag. The worker re-arms on expiry for at
-most eight windows/four hours per unresolved hold; unrelated wakes do not
-reset the wall-clock cap. Full lifecycle, failure recovery and wrap rules:
+The supported API has no persistent flag. The worker re-arms on expiry until a
+resolving ruling arrives; the chief's waiter re-nudges the chief every 30
+minutes while the hold stands. Full lifecycle, failure recovery and wrap rules:
 [`worker-preface-claudex.md`](worker-preface-claudex.md).
 
 The fixed wake envelope is data only: the worker makes a benign tool call to
@@ -796,40 +1025,33 @@ comment-only commit is written with
 keeps naming the judged head and carries a signed `reviewed-head:` line, and any
 other delta is refused with nothing written.
 
-**An oversized PR is split by default; keeping it whole is a recorded ruling.**
-A PR over the soft size band (`scripts/ci/pr-size-bands.tsv`) that
-stops at `/pr-check` exit 8 is split into smaller PRs, not given another round.
-With `pr_size_gate` on, `gen-briefs.py` also refuses a brief whose Writes project
-past the hard file max, and every such refusal and every `"bulk": "mechanical"` use
-writes a `SIZE-ESCALATE` row to `<handover root>/.locks/size-escalate.tsv` and wakes
-you as `WAKE size rows=<n>` with the new rows. Read each row and rule: **split** the
-ticket (the default), **keep it whole** by signing the reason, or **escalate**. To
-keep it whole, run the `size-override.sh record <KEY> <label> --files <n> --reason "<why a
-split is worse>"` line the refusal prints; gen-briefs then accepts that worker's brief
-for that exact file count, however often you re-run it; a change to the Writes list
-that moves the count needs a new record. Only the chief signs it: a worker or relay is refused (exit 3),
-and an unsigned or hand-written row is not read. **Escalate to the operator, never
-override alone,** a trust-path brief over the soft band, a brief past the 300-file
-CodeRabbit cap, and one past the 1500-line max: `size-override.sh` refuses to record
-these (exit 4). `gen-briefs.py` refuses the first two whatever rows exist, and
-`"bulk": "mechanical"` does not lift them; it skips only the bands you can rule. The
-line limit binds only when a line count is declared (`record --lines`): a brief has no
-line count before the code exists, so `gen-briefs.py` never computes one. For a
-trust-path brief of 21 to 300 files, send the operator the lines the refusal prints:
-the Telegram line (`/op size-approval …`) inside a code span, so a tap copies it, and
-the terminal line (`size-override.sh operator …`) for a plain terminal. The operator
-copies the Telegram line into a new message; a forwarded one is refused with no reply.
-Never run either line yourself: the approval needs the operator's nonce and code, and
-root writes it (`docs/internals/afk-sudo.md`, the `size-approval` op). It binds that
-worker's file count and file-list digest for 7 days. When the refusal says an approval
-covers another list, re-run at the base the approval was given for, or send the new
-lines. Past the 300-file cap there is no approval: split the ticket.
+**An oversized brief or PR is yours to rule; no count refuses work.** `/pr-check` exit 8 is the
+round cap, not a size check: take it to a judge, and split the PR only when you or the judge decide to.
+`gen-briefs.py` writes every brief. One whose Writes project past the hard file band
+(`scripts/ci/pr-size-bands.tsv`), past the soft band on a trust path, that cannot be projected, or that
+carries `"bulk": "mechanical"` also writes an `estimate` or `bulk` `SIZE-ESCALATE` row to
+`<handover root>/.locks/size-escalate.tsv`. `worker-pr-open.sh` measures the real diff on every run,
+puts one `pr-size:` line in the PR body, and past the hard or CodeRabbit band writes a `real` row,
+whatever the brief projected. Each new row wakes you as `WAKE size rows=<n>`, once per kind, key, worker,
+band and branch. Read each row and rule: **split** the ticket or PR (the default), or **keep it whole**
+by signing the reason with `size-override.sh record <KEY> <label> --files <n> --reason "<why a split is
+worse>"`; gen-briefs then accepts that worker's brief for that exact file count, however often you re-run
+it, and writes no row for it; a change to the Writes list that moves the count needs a new record. Only
+the chief signs it: a worker or relay is refused (exit 3), and an unsigned or hand-written row is not
+read. Every case is yours, a trust-path brief, one past 300 files and one past 1500 declared lines
+(`record --lines`) included; nothing goes to the operator. A PR past 300 files opens and CodeRabbit skips
+it, and `gh pr diff` fails on it with HTTP 406, so a judge of one that stays whole reads its files through
+the paginated files API.
 
 ### A denied write: HOLD-ASK and the write barrier
 
 `check-write-hold.sh` denies a worker's write onto a file another live worker or an
 open PR holds. A write onto a free file outside the worker's `Writes` passes: it is
-claimed, recorded, and named on the PR's `outside-writes:` line for review. The
+claimed, recorded, and named on the PR's `outside-writes:` line for review. In a
+repo that carries `scripts/ci/ci-trust-paths.txt`, a free trust path is the
+exception: its first write is denied until a grant. The deny prints your grant
+command for a trust path, and says only the operator grants a settings file or CI
+workflow. The
 register is `holds.py`, under `~/.himmel/state/holds`.
 
 **`HOLD-ASK <path> <key>`** is a worker telling you the deny stopped it: `<key>` wants
@@ -974,8 +1196,8 @@ back when it lands.
 
 A PR on a fork we own merges only when the repo is listed with `merge_allowed`
 true in `scripts/guardrails/himmel-adapters.json` (read from the default branch,
-so a worktree edit cannot widen it) and the PR targets that entry's
-`himmel_branch`. Run the judge, then, from the primary checkout:
+so a worktree edit cannot widen it) and the PR targets the adapter's GO base
+(`pin_branch` when set, else `himmel_branch`). Run the judge, then, from the primary checkout:
 
 1. `bash scripts/handover/chief-kit/go.sh --repo <owner/repo> --trust-reviewed <judge-qid> <pr> <head>`
    (exit 6 not allowlisted or the harness repo itself, 7 PR not OPEN, CLEAN and on the adapter branch at that head
@@ -1037,25 +1259,55 @@ successor's `WAKE succession partial` is the backstop for one that never quotes 
 session's quote-back is the `SUCCESSION accepted` Results bullet in its own doc (the successor's
 waiter tallies it); it sends a `SendMessage` only on a timeout or a decline. That run is the
 relay: never re-run it (a retry resends the claudex inbox relays). Unless you pass
-`--fresh <label>=<token>`, it never carries a fresh token, and a relay with none is
+`--fresh <label>`, it never carries a fresh token, and a relay with none is
 complete (the worker keeps its own): native and claudex workers are not rotated on a
-bus succession, and `WAKE relay-on-live` passes no `--fresh`. A successor that issued fresh
+bus succession, and `WAKE relay-on-live` passes no `--fresh`. A successor that wants fresh
 tokens before any batch ran has the outgoing chief run `relay-batch.sh <this doc> --successor <it>`
-once with one `--fresh <label>=<token>` per worker (that run disarms the waiter). After the
-waiter has relayed, each fresh token goes to its worker by direct message, never a second
-batch. In the `--fresh` run the `SENDMESSAGE` line and the claudex inbox
-relay quote the held token and the fresh one, and a native worker owed a fresh token gets
+once with one `--fresh <label>` per worker (that run disarms the waiter). A fresh token comes
+only from `--fresh` or from a chain through `worker-token.sh rotate`; never mint one by hand for
+a worker the record covers.
+Each token the run quotes is the record's current one (`worker-token.sh current <doc>`), the
+`## Live state` span only when the record has none; `UNRESOLVED <label> (token record
+unreadable)` or `(no usable token)` sent nothing. `--fresh` rotates that worker's record at
+the send, and a rotation already pending to the successor is offered again without the flag;
+`FRESH-REFUSED <label> (<reason>)` relays the worker as with no `--fresh`. With a fresh
+token, the `SENDMESSAGE` line and the claudex inbox
+relay quote the current token and the fresh one, and a native worker owed a fresh token gets
 that `SENDMESSAGE` rather than a bus record (a bus record is token-free). A claudex worker's
 bus record is sent right after its inbox relay. `FRESH-UNUSED <label>` means no relayed
-worker took that token: hand it over. It prints `RELAYED <n> of <m>` last, and n
+worker carries that label: relay it by hand. It prints `RELAYED <n> of <m>` last, and n
 counts its `SENDMESSAGE` lines: send those relays first, then that line to the successor,
 naming every worker still unrelayed (n alone does not say which). A batch that fails or
 times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
 `RELAYED` line. On `relay-failed`, relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line,
-then send `RELAYED <n> of <m>` yourself, n the delivered lines.
+then send `RELAYED <n> of <m>` yourself, n the delivered lines. When the batch lists idle T3 threads
+that no manifest watches, its `RELAYED` line ends ` t3-waiting=<TICKET>@<threadId>[,…]`, a snapshot at the hand-over
+(n and m never count threads); copy that suffix onto a hand-sent line. A `T3-WAITING-UNREAD rc=<n>` line is sent with `RELAYED` as it stands:
+the successor's own wake covers the threads.
 The quote-backs are the successor's to tally; you do not wait for them.
+
+**Before any hand relay, run `worker-token.sh gen <doc>`.** With a rotation pending to the
+successor, relay by SendMessage or inbox quoting `current` and the pending token
+(`worker-token.sh rotate <doc> --to <successor>` prints it again), never by bus record.
+Take the current token from `worker-token.sh current <doc>`, never from the span (the
+span only when `current` exits 1: no usable record).
+
+**A refused quote.** The chief learns of it from the worker's silence after a quoted
+message; for a GO that is `WAKE silent-go` with its `SILENT-WORKER-MERGE`,
+`SILENT-WORKER-MERGE-FAILED` or `SILENT-WORKER-MERGE-HELD` line. Run
+`worker-token.sh tokens <doc>`, send one direct message per listed generation, each
+quoting one token and carrying no revision, asking for a `LIVE — PROBE <g> ok` bullet
+(`PROBE <g>` in the message), then run `worker-token.sh set <doc> <g>` for the
+generation answered. If that worker has a `FINDING` open, each message also asks
+for a fresh `FINDING` bullet after the probe bullet, so the probe does not hide it.
+
 A successor that arrives after you have left can prove itself only with the
-two-token chain form; a worker that cannot verify that is stranded (it keeps
+two-token chain form (the current token from `worker-token.sh current <doc>`, the fresh
+one from `worker-token.sh rotate <doc> --to <itself>`). A worker with no record
+(`worker-token.sh gen <doc>` reads `state=none`) is outside it: take the current token from
+its span or brief and mint the fresh one by hand. `state=keymismatch` (the GO key changed
+or is missing: check it first) is chained the same way, but the span or brief can be stale for a rotated worker. A worker
+that cannot verify the chain is stranded (it keeps
 working and can still be merged, but cannot be re-scoped). The successor's
 tick reads `nonces=UNCONFIRMED:<worker>` until each worker's own `SUCCESSION
 accepted` bullet names the successor (`RELAYED:<worker>`, a relay that kept the
@@ -1063,12 +1315,13 @@ worker's token, is valid) or the worker has rotated.
 
 Relay cost eval (`scripts/eval/relay-cost/README.md`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end, and the real bus send is not yet exercised. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
 
-**Release your lock only after the successor reports `LIVE`.** It sends that
-once your `RELAYED` line arrives (naming the workers you could not relay, and
-why: ACTION ZERO step 9), and it is the only evidence the arm actually fired
-and the successor completed ACTION ZERO; releasing on the `touch` alone leaves
-an unattended fleet if the launch failed. Relay each worker it names as not relayed by
-hand before you wrap. A relay delivered is enough: a worker
+**Release your lock right after you send `RELAYED`.** The waiter's `AFTER RELAYED`
+line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the successor
+(naming the workers you could not relay, and why: ACTION ZERO step 9), then run
+`chief.sh wrap`. The relay wake fires only once the successor's lock is held fresh, so
+the arm has fired. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
+successor sends a worker you named as not relayed the token-chain form itself, and the
+himmel-bus redirect delivers a late record to the live successor. A relay delivered is enough: a worker
 drains it at its next tool round whether you are live or gone (S1), so you wrap
 without waiting for the quote-backs; workers that did not quote back are named
 on the successor's informational `WAKE succession partial`.
@@ -1093,17 +1346,47 @@ line from the outside: exit 7 means the predecessor still has a live subagent;
 retry once it finishes. Every judge subagent persists its verdict with
 `write-verdict.sh` under `verdicts/<qid>/`, trust path or not, and the HANDOFF
 lists the open judge subagents (`next` fills in the children still running), so a
-successor reads a verdict instead of re-running the judge.
+successor reads a verdict instead of re-running the judge. A child that ended
+without a stop record clears when the session's turn ends; end the turn, then
+re-run the wrap. No hook may block SubagentStop: a blocked stop keeps the child
+running after its record says it stopped.
 
-How a live subagent is detected from outside its session: Claude Code writes
-`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json` when it launches a
-child, and appends a `queue-operation` enqueue of the child's
-`<task-notification>` (carrying `<task-id><id></task-id>`) to the parent
-transcript the moment the child stops, whether or not the parent ever reads it.
-A child with a registry entry and no later completion record is running. A
-foreground child completes with its `tool_result` instead. The process tree
-cannot see a subagent (it is not a process), and the `tasks/<id>.output` links
-outlive the child.
+How a live subagent is detected from outside its session: the hook
+`scripts/hooks/record-subagent-state.sh` writes the session's own record,
+`~/.himmel/state/subagent-state/<session-id>.jsonl`, from Claude Code's
+documented hook events.
+
+- A child opens on SubagentStart and on the Agent tool's launch.
+- It closes on SubagentStop and on the Agent tool's return or failure.
+- Each turn's Stop closes that process's calls. It closes everything of that
+  process once its background tasks hold nothing agent-like.
+- A process that is gone has its children closed by the next such sweep.
+
+`live-subagents.sh` reads that record and never the transcript, and prints
+`live-subagents-source=record`.
+
+While a task that is not a shell or monitor stays listed, the hold lasts until
+that task ends, and the refusal names its type.
+
+A session whose record does not start at its own startup, or whose checkout no
+longer wires the hook, falls back to the transcript reader. That covers a
+session started before the hooks were wired, a session outside a himmel
+checkout, and one whose worktree moved to a branch without the hook. The reader
+answers only on the Claude Code versions it was probed on and otherwise says
+unknown, and unknown refuses the wrap. Such a session on a newer Claude Code is
+closed by hand by the operator, once `/tasks` in it shows nothing running.
+
+A record line that cannot be read makes the answer unknown. Move the record
+aside, and the session is read as having none.
+
+A failed or late launch line leaves a marker named for the session, in
+`/run/user/<uid>/himmel-subagent-poison/` and in
+`/tmp/himmel-subagent-poison-<uid>/`. While it exists the answer is unknown.
+Remove it from both once `/tasks` in the session shows nothing running. A record
+also stops counting when the session's checkout edits the recorder script under
+it, or stops wiring it.
+
+The process tree cannot see a subagent: it is not a process.
 
 The HANDOFF is the successor's only required read. Written properly, the succession
 does not need the predecessor's transcript at all.
@@ -1204,6 +1487,16 @@ so no launch starts on extra usage. Plain `set` replaces it with a one-window we
 The Done-when for this change needs the operator to walk this once at a real
 switch and record the result (and the cache-probe verdict from step 1) in the PR.
 
+## Docker on the station
+
+Docker is off on the station by default (the operator keeps it out of the boot).
+A chief that needs it for a suite files
+`afk-sudo op-request --session <S> --ticket <T> docker action=start`, which the
+operator approves with a Telegram code, and stops it again with `action=stop`
+when the suite is done. The op only starts and stops it for the current boot and
+never changes whether it starts at boot (`docs/internals/afk-sudo.md`, the
+`docker` op).
+
 ## Controlling the VM CI runner
 
 Two VirtualBox VMs (`himmel-ci-1`, `himmel-ci-2`, cloned from the
@@ -1260,8 +1553,9 @@ with only minor or medium findings. It is built and tested only in hermetic fixt
 each flag once. Both together, an empty, repeated or trailing-comma key, or a missing flag exits 1 with a
 `capped-fold:` message. It is read-only, prints one JSON line and grants no authority. A signing is
 `jira release operator spec <release> --keys <K,...> --spec <file> --plan <file> --verdict <file> --verdict <file>
---decision <n> --verbatim-file <f>`, and `--source-root <path>` names where the spec's citations are read: the primary
-or a registered live linked worktree of this repository (default: the primary).
+--decision <n> --verbatim-file <f>` for the chief, or with `--signer operator --words "<his exact words>"` in place of
+`--verbatim-file` for a spec the operator marked as his, and `--source-root <path>` names where the spec's citations
+are read: the primary or a registered live linked worktree of this repository (default: the primary).
 
 **2. The producer route and its order.** Only `jira release operator spec` takes it, and only after the normal
 residual-disposition check has refused. One key runs the shipped `--key` verifier first; only when that verifier exits
@@ -1350,7 +1644,7 @@ is not seen. No ledger is deleted to recover signability, and no automatic recov
 
 ## Chief threads in T3 Code
 
-T3 Code closes a thread's claude process 30 minutes after its last turn ended,
+T3 Code closes a thread's claude process 120 s after its last turn ended,
 unless the thread has background work running (a background Bash or Monitor, a
 scheduled wakeup, a running subagent). That hold lasts at most 4 hours; a new
 turn resets it. **Settling a thread closes its process at once**, and T3 settles
@@ -1361,13 +1655,13 @@ its subagent children too.
   `HIMMEL_T3_CHIEF_TITLES` (newline-separated; default `Manage T3 Code Sync`).
   This binds the operator's own T3 UI as well. A released or settled thread is
   not lost: it is woken from outside (below).
-- **The co-chief arms keepalive.** As its one background task
-  (`run_in_background`) it runs `bash scripts/t3/keepalive.sh`. That keeps its
-  session pinned so it stays on the bus. It ends (exit 0) when the wake file
-  `${XDG_RUNTIME_DIR:-/tmp}/himmel-t3/cochief.wake` appears (`WOKEN`, with the
-  file's contents) or after 3.5 hours (`KEEPALIVE-EXPIRED`). Either way the
-  co-chief gets a turn and re-arms it. `--wake-file` and `--max-seconds`
-  override the defaults.
+- **A relay is launched on demand and runs no keepalive.** When you need one, or the
+  last one has gone silent, run `bash scripts/t3/relay-launch.sh`: it refuses a second
+  live relay and prints the launch block (provider `claudeAgent_t3-relay`, model, title,
+  brief) that you send through the guarded `mcp__t3-code__` launch tool. The relay
+  holds no background task, so T3 closes it 120 s after its last turn and you
+  launch a fresh one. [`docs/internals/t3-relay.md`](../internals/t3-relay.md).
+  `scripts/t3/keepalive.sh` is no longer part of any relay contract.
 - **A chief wakes a released thread** with
   `bash scripts/t3/t3-send.sh <title|threadId> <msg-file>` (`-` reads stdin). It
   starts a turn with full context, queued if the thread is busy, and unsettles
@@ -1390,11 +1684,202 @@ its subagent children too.
   It also prints `LINKED-PR <id> <title> linked=<n> open=<m>` for an unsettled
   chief-role thread holding any linked PR, open or merged (report only, never
   woken).
-  `keepalive.sh` runs it with `--wake` every 15 polls (about 5 minutes).
+  Run it by hand or from a chief duty; the retired `keepalive.sh` ran it with `--wake`
+  every 15 polls (about 5 minutes) while it was armed.
+
+### Checkpoint a T3 worker over its context limit
+
+For an Antigravity worker, prepare the artifact on Linux with Python's
+`os.memfd_create` and `/proc/self/fd` available. Check the host before asking
+the worker to pause.
+
+On `WAKE t3-ctx <ticket> <threadId> ...`, ask the worker to commit its
+work, leave the worktree clean, and write `CHECKPOINT <40-hex-HEAD> pushed`
+or `CHECKPOINT <40-hex-HEAD> clean` on its own line in the worker handover
+doc. Send the request with `scripts/t3/t3-send.sh` or
+`mcp__t3-code__t3_thread_send`. That costs one large-context turn. Ask the
+worker to append the line for this request and pause work until you have used
+the artifact.
+
+Wait one interval of at most 300 seconds. Confirm the worker added a checkpoint
+line in response to that request, then run
+`bash scripts/t3/prepare-t3-resume.sh --doc <chief-doc> --thread <threadId>`.
+For Antigravity, add `--t3-items <json>` with the complete activity view from
+`t3_thread_read`. The artifact records the export's SHA-256 and byte count.
+Verification refuses publication if those bytes change during preparation.
+Add `--upto <row> --chiefs <csv>` when preparing a pack.
+Use the artifact path printed on the `RESUME` line after verification.
+The script exits 12 if it cannot confirm the recorded Git worktree root, a clean
+tree, a checkpoint for the current HEAD, and a stable worker generation.
+The shared `<handover-root>/.context-defaults-off` switch mutes
+the wake and makes the script exit 10.
+
+### A worker in a T3 thread reaches the chief: no relay thread
+
+A worker in a T3 thread reaches the chief through the channel every non-native worker
+already uses: marker bullets written with `append-results.sh` into a handover doc listed
+in the chief's fleet manifest. The waiter wakes the chief on READY, BLOCKED, FINDING and
+request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
+`worker-request`). **No relay thread or relay session is needed**: the hand-briefed
+"T3 relay (light)" threads are not part of this path.
+
+- **Turning it on is one field, off by default.** The operator lists base instance ids
+  in `~/.himmel/config.json`, beside `.t3.instance_allowlist`:
+  `{"t3": {"relay_instances": ["claudeAgent_worker-impl", "antigravity"]}}`. Run
+  `himmel-update` (it runs `provider-instances.sh --apply`) and T3 offers a
+  "<name> + chief relay" copy of each listed instance
+  ([`t3-provider-instances.md`](../internals/t3-provider-instances.md)). Starting a thread
+  on that copy is the one click. With the field absent or `[]` nothing is generated, the
+  binder exits before any T3 call, and nothing is bound. Turning the field off stops new
+  binds only: a bound thread stays until `relay-bind.sh unbind` or it ages out.
+- **Path A, a thread you launch for a ticket: prepare, launch, attach.**
+  1. `bash scripts/t3/relay-bind.sh prepare --manifest <chief>.fleet.json --ticket <KEY-n>
+     --label N<k> --slug <slug> --writes <file>...` writes the thread's doc beside the
+     manifest (`<KEY>-N<k>-t3-<slug>-<date>.md`), adds its `t3` lane row, and prints the
+     command block for the brief.
+  2. Launch the thread on its `_relay` instance through the guarded `mcp__t3-code__`
+     launch tool (the chief session must have it), with the brief and that command
+     block as its first message. Never use Bash `t3 thread start`.
+  3. `bash scripts/t3/relay-bind.sh attach --manifest <m> --doc <doc> --thread <threadId>`
+     records the threadId the launch returned.
+  The row then wakes like any worker's: `WAKE worker-ready <label> pr=<n> head=<head>`,
+  `worker-blocked`, `worker-finding`, `worker-request`.
+- **Path B, a thread the operator opens on a "+ chief relay" instance.** The waiter runs
+  `relay-bind.sh scan` once per `CHIEF_WAIT_T3_RELAY_SEC` (default 120) and binds an idle
+  thread: it writes a `T3ASK-<id>-<date>.md` doc, adds an `ask` row and sends the thread
+  the doc path. A bound thread is for asks; ticket work goes through path A. `BOUND` and
+  `UNBOUND` join the housekeeping digest as kind `t3-relay`. These wake once as
+  `WAKE t3-relay <kind> <threadId|list|stem>`: `ask-thread-pr` (an ask thread now has a
+  linked PR), `bind-gave-up`, `bind-refused`, `owner-taken`, and `list-failed` (three
+  `t3 thread list` failures in a row).
+- **An ask row takes no READY or resolve action.** A `READY` or `BLOCKED resolve` bullet
+  on an `ask` row prints `WAKE t3-relay ask-ready <label>` or `ask-resolve <label>` and
+  nothing runs: no ready-check, no worker-event, no auto-go, with auto_go on or off. A
+  question (`LIVE QUESTION`), BLOCKED or FINDING still wakes you as usual.
+- **Reply with `t3-send.sh`.** Answer a thread with
+  `bash scripts/t3/t3-send.sh <threadId> <msg-file>`, by threadId. It is information
+  only: never a GO, a RETASK or a token. A halt or a narrowing needs no token and may go
+  this way. You merge a T3 worker's PR yourself, so no GO has to reach the thread (a
+  `t3` READY is escalated by auto-go, never merged).
+- **Ownership follows the live chief.** One chief binds path B at a time. The owner is
+  the chief whose queue lock is held; when it is released or gone, the next chief to run
+  a scan takes over by itself and prints `OWNER-TAKEN`. A manifest that descends from the
+  old owner inherits its bindings; a sibling chief takes binding rights only, with no
+  rows. A chief that is not the owner gets no bind (the waiter stays silent). Path A
+  needs no ownership.
+- **Act only on the stem ticket's PR.** A path A thread may open a PR only for the ticket
+  key in its doc stem. Merge or review only a PR whose title carries that key; any other
+  PR a T3 thread opens is not yours to act on.
+
+### Every chief runs operations on a cheap model
+
+This holds for every chief, on any harness and any model: a Claude console, a Codex or Gemini thread in
+T3 Code, or a chief of one provider's lane. A chief starts workers and helpers, runs the gates and merges
+through them. Its job is operations, not judgement, so it runs on a cheap model at the minimum bar for the
+chief role (the routing table and main-chief launch profile migrate separately while this operating contract
+applies). Critics, signing, judging and hold review go to helper threads, each on the model its role maps
+to, with critics and judges from another model family than the author. A chief sends up only what is the
+operator's alone, and owns the delegation of its own workers and helpers. To launch a chief as a T3 thread,
+use [`t3-lane-chief-brief-template.md`](t3-lane-chief-brief-template.md), name the `model` explicitly (and
+`instanceId` on `t3_thread_launch`), and when agent-launched pick a title not ending in `-chief` or `-console`
+(those suffixes are reserved for operator-created threads in the T3 UI). The coordinator below is a different
+role: it only routes.
+
+### A T3 coordinator runs as fresh short sessions
+
+A coordinator is a T3 thread that routes events and status for a chief. It keeps its state in a
+file and runs as short fresh sessions. A long thread woken on a timer resends its whole context on every wake
+and compacts in place. The tool forms are in
+[`t3-tool-call-rules.md`](../internals/t3-tool-call-rules.md#coordinator-schedules-and-wakes).
+
+- **One address, one state file, one writer.** A coordinator has one current T3 address and one short Markdown
+  state file in the state bucket. The file holds owners and routing, ticket and child handles, pending actions
+  with their action keys, the consumed event ids, the last completed sweep and the current **owner
+  generation**. Only the coordinator thread writes it. The one exception is the chief, which assigns the
+  generation between owners.
+- **Every turn reads, acts once, checkpoints and ends.** A turn reads the file before it acts. A missing or
+  unreadable file, or a brief whose generation is retired, stale or missing, sends the supervising chief a
+  blocker and ends before acting or writing. A brief whose event id is already among the consumed ids ends
+  without acting: it is a duplicate delivery. Otherwise the turn does one bounded unit: one event and at most
+  four lookups, with one latest item per lookup and at most 3,000 characters per item. A scheduled run's one
+  activity sweep takes one of those four slots. Use metadata projections; larger or unbounded reads go to the
+  work's owner. The checkpoint replaces the file atomically:
+  write a temp file in the same directory, then rename it over the state file.
+- **Pending actions.** Before an external action, checkpoint a pending action key derived from the event and
+  the target. Record the resulting handle once the action is confirmed. Where a T3 operation takes a
+  `clientRequestId`, derive it from that key; T3 deduplicates only within one caller scope, and a fresh
+  session can change the scope. Before retrying an uncertain outcome, reconcile it against the identifiable
+  target. An outcome that cannot be resolved keeps its key and goes to the chief as a blocker.
+- **Wakes are fresh.** A schedule uses `freshSession: true`; the thread-tools guard refuses a bound interval
+  without it (rule `non-fresh-bound-interval`). Prefer an event wherever one exists. Peers and the owners of
+  delegated workers relay a terminal result or status change with `t3_thread_send`, `mode: "queue"` and
+  `freshContext: true`. The brief starts with a stable event id, then gives the absolute state-file path and
+  the current generation. Operator and recovery requests reach the coordinator the same way, through you.
+  The full-context `scripts/t3/t3-send.sh` wake above is for the other chief roles.
+- **The chief owns delegation.** The coordinator creates no T3 delegate or PR watch and carries no background
+  work across turns. You own any durable T3 delegation and its automatic completion notice. You relay the
+  result to the coordinator as a queued fresh send, with the child task id as the event id. Automatic parent
+  notifications then land on your address, never the coordinator's.
+- **Hand off by context, never compact.** At a work boundary the handoff trigger is 100,000 resident input
+  tokens, or the lane's documented pre-compaction threshold if that is lower. Read it with
+  `bash scripts/context-fill.sh --warn-at <threshold>`. At the trigger, checkpoint, verify the checkpoint, and
+  queue a fresh continuation on the same address carrying the state-file path, the generation and the pending
+  handle; then end. A T3 Claude session with no HUD snapshot gets exit 4 and no fresh count: finish at most
+  one bounded unit and end. Queue a continuation then only if the unit made progress or has a specific next
+  action. After one continuation without progress on a handle, stop and report the blocker. If the
+  continuation cannot be queued, send the chief a blocker with the pending handle and checkpoint path through
+  the usual chief route, then end.
+- **Cutover to a new address.** Pause the legacy schedule in T3 and stop routing to the old address. The
+  current parent collects outstanding child returns or hands their delivery to an authorized owner. Queue one
+  retirement turn on the old address with the current generation: in that turn the old writer checkpoints its
+  work and marks its generation retired. Confirm the turn completed and the marker is written, then publish
+  the new generation and address to the authorized senders and the schedule owner. A late turn on the old
+  address carries the old generation, which was fixed at enqueue, and exits before acting. Reconcile the old
+  address's T3 activity and its routed child results against the consumed ids. Replay only the missing ids at
+  the new address. The first fresh run there reads the state back and confirms it owns the write.
+- **Replay by id.** The checkpointed consumed-id list is the acknowledgement; queue acceptance alone is not.
+  On a coordinator blocker, an ordinary relay or an explicit recovery request, compare the accepted inbound
+  events in the coordinator's T3 activity with the consumed ids. Match each brief's event id to its delivery
+  run id and status, including direct peer sends and runs that ended successfully without a consumed id. A
+  missing id with no queued or running delivery is replayed once, with the same event id and the current
+  generation. A second terminal delivery that is still unconsumed is a blocker. The coordinator may drop
+  consumed ids only after you have reconciled them and no retry or cutover delivery is pending.
+
+#### Event-only coordinator recovery
+
+A coordinator with a fresh schedule finds a lost event itself. Each scheduled run makes one bounded sweep of its
+own inbound activity and sends you the missing event ids (the sweep is in
+[`t3-tool-call-rules.md`](../internals/t3-tool-call-rules.md#coordinator-schedules-and-wakes)). A coordinator
+with no fresh schedule (event-only) has no automatic recovery during a quiet period: an inbound event whose
+wake ends before its checkpoint stays unconsumed until the next relay or your explicit recovery request runs
+the replay comparison above.
+
+#### A finished top-level T3 thread does not wake its launcher
+
+A worker that a chief or coordinator opens with a top-level T3 launch can end its turn without waking the
+launcher. T3's completion wake goes to the parent of a real `delegate_task` child. A top-level launch is not a
+child, so its turn end wakes no one, and the result waits until someone looks. Baseline on T3 server 0.1.13, 2026-11-28, in a
+disposable project with no schedule or peers:
+
+| Row | Setup | Seen | Result |
+|---|---|---|---|
+| `test-launch-turn-end-wake` | An idle launcher opens a top-level worker that answers one marker line and ends without sending | 0 launcher runs in the 120 s after the worker's turn end | RED |
+| `test-delegate-completion-control` | A chief-role parent runs `delegate_task` with a child that answers one marker line | 1 parent run, quoting the child's line, within 120 s | pass |
+
+- **Until T3 ships the wake, keep the fallback.** Every brief and relay to a top-level worker ends with "report
+  to the launching thread with `t3_thread_send`, never end silently". The coordinator checks each live worker
+  thread on every wake, and its capped `freshSession: true` sweep stays on. A threadless tracking row, such as
+  a pending adoption row, counts for neither the empty-work test nor the thread checks.
+- **T3 owns the fix.** The requirement goes to T3 in
+  [discussion #15148](https://github.com/pingdotgg/t3code/discussions/15148): an enrolled launcher gets a
+  queued, fresh wake carrying the run's final line on every turn boundary, with replay and a blocker when it is
+  not acknowledged. Adopting it on a supported pin, and retiring the fallback for proven routes, waits on that
+  pin and its live proof; recording this baseline removes no fallback.
 
 ## See also
 
 - [`chief-template.md`](chief-template.md): the chief's operating contract
+- [`t3-lane-chief-brief-template.md`](t3-lane-chief-brief-template.md): launching a chief in a T3 thread
 - [`chief-handoff-template.md`](chief-handoff-template.md): the handover skeleton
 - [`worker-brief-template.md`](worker-brief-template.md): what a dispatched worker gets
 - [`afk-mode.md`](afk-mode.md): the unattended-pipeline alternative

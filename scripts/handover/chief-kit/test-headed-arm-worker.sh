@@ -12,7 +12,7 @@
 #                                profiles, tiers, MCP allowlist, the launch record)
 #   test-headed-arm-worker-b.sh  sections 29 to 41 (--headless, launcher-env, effort, re-dispatch refusal, resume_cwd
 #                                inside the handover root, the consult mode)
-#   test-headed-arm-worker-c.sh  sections 42 to 51 and 17r (worktree resume_cwd, pre-trust, bus, waker, memory cap, registered
+#   test-headed-arm-worker-c.sh  sections 42 to 53 and 17r (worktree resume_cwd, pre-trust, bus, waker, memory cap, registered
 #                                repos, Remote Control, single-writer, hook-loading guard, the launch-refusal ledger,
 #                                the readiness launcher render)
 #   test-headed-arm-worker-d.sh  section 17s (the readiness launch)
@@ -91,6 +91,7 @@
 # Platform guard: POSIX bash 3.2+, same as headed-arm.sh
 # itself (konsole is Linux/KDE-only).
 set -uo pipefail
+unset WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/testlib-headed-arm-worker.sh
@@ -105,8 +106,11 @@ fleet_manifest="$tmp/fleet-fixture/fleet.json"
 fx_brief '# fleet fixture' > "$fleet_doc"
 # FLEET_TEST_LIB names the tree's lib: the stub target runs the real usage-preflight.sh, a chokepoint, with the markers this
 # launcher exports and this suite's seams, which the guard refuses on a primary checkout.
+fleet_empty_census="$tmp/fleet-fixture/empty-census"
+printf '%s\n' '#!/bin/bash' 'exit 0' > "$fleet_empty_census"
+chmod 755 "$fleet_empty_census"
 fleet_launch() {
-  FLEET_TEST_MANIFEST="$fleet_manifest" FLEET_TEST_LIB="$LAUNCH_TREE/scripts/lib" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$tmp/no-native-cache" HEADED_ARM_WORKER_TARGET="$fleet_target" \
+  FLEET_PS_CMD="$fleet_empty_census" FLEET_TEST_MANIFEST="$fleet_manifest" FLEET_TEST_LIB="$LAUNCH_TREE/scripts/lib" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$tmp/no-native-cache" HEADED_ARM_WORKER_TARGET="$fleet_target" \
     HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" bash "$SCRIPT" \
     --no-profile --fleet "$fleet_manifest" "$@" \
     PROJ-3748-N7-fleet "$fleet_doc" "$tmp/fleet-signal" "$PAST" "$tmp/fleet-log" claude-sonnet-5-5
@@ -193,6 +197,10 @@ if command -v flock >/dev/null 2>&1; then
   fx_brief '# fleet fixture' > "$fleet_doc"
 else
   echo "SKIP - fleet: A/B arm rows (fleet-manifest.sh needs util-linux flock, absent here)"
+fi
+if [ "${1:-}" = --fleet-rows-only ]; then
+  [ "$fails" -eq 0 ] && { echo "PASS - fleet rows"; exit 0; }
+  echo "FAIL - fleet rows ($fails failure(s))"; exit 1
 fi
 
 # The launch preflight reads CADENCE_USAGE_* first, so an inherited new-name
@@ -572,12 +580,22 @@ contains "dry-run --relay, explicit opus model: refusal is the tier gate" "$out"
 # existing tier gate, so this uses a fixture doc carrying a Tier line rather
 # than some/doc.md.
 
-rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "dry-run --judge: exit 0" "$rc" "0"
 contains "dry-run --judge: reports HIMMEL_CONSOLE_LEG=1" "$out" "HIMMEL_CONSOLE_LEG=1"
 contains "dry-run --judge: forces profile=console-judge" "$out" "profile=console-judge"
 contains "dry-run --judge: defaults the model to claude-opus-5-5" "$out" "claude-opus-5-5"
-contains "dry-run --judge: defaults the effort to high" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "dry-run --judge: defaults the effort to medium" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
+contains "dry-run --judge: the verdict effort reaches the judge" "$out" "HIMMEL_VERDICT_EFFORT=medium"
+not_contains "dry-run --judge: no Effort exception line, so no high" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
+doc_judge_exc="$tmp/tier-doc-judge-exc.md"
+fx_brief '# fixture brief' '> **Tier:** opus — design: judge adjudication' '> **Effort exception:** high — trust-path judge' > "$doc_judge_exc"
+rc=0; out_jx="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_judge_exc" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
+check "dry-run --judge, Effort exception line: exit 0" "$rc" "0"
+contains "dry-run --judge, Effort exception line: effort high" "$out_jx" "WORKER_SESSION_EFFORT_FLAG=high"
+rc=0; out_jh="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_CONSOLE_JUDGE_EFFORT=high bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
+check "dry-run --judge, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: exit 0" "$rc" "0"
+contains "dry-run --judge, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: the explicit high wins" "$out_jh" "WORKER_SESSION_EFFORT_FLAG=high"
 contains "dry-run --judge: withholds IMPL_GUARD_OK" "$out" "IMPL_GUARD_OK=<unset>"
 contains "dry-run --judge: withholds INLINE_IMPL_OK" "$out" "INLINE_IMPL_OK=<unset>"
 contains "dry-run --judge: raises the read-clamp line limit" "$out" "read-clamp-lines=4000"
@@ -660,7 +678,9 @@ contains "dry-run release-manager: READONLY_ROLE=1" "$out" "readonly-role=1"
 contains "dry-run release-manager: withholds IMPL_GUARD_OK" "$out" "IMPL_GUARD_OK=<unset>"
 contains "dry-run release-manager: withholds INLINE_IMPL_OK" "$out" "INLINE_IMPL_OK=<unset>"
 contains "dry-run release-manager: defaults the model to claude-opus-5-5" "$out" "claude-opus-5-5"
-contains "dry-run release-manager: defaults the effort to high" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "dry-run release-manager: defaults the effort to medium" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
+contains "dry-run release-manager: the verdict effort reaches the release manager" "$out" "HIMMEL_VERDICT_EFFORT=medium"
+not_contains "dry-run release-manager: no default high" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
 contains "dry-run release-manager: raises the read-clamp line limit" "$out" "read-clamp-lines=4000"
 contains "dry-run release-manager: preface source is rm-preface.md" "$out" "docs/handover/rm-preface.md"
 contains "dry-run release-manager: profile=release-manager" "$out" "profile=release-manager"
@@ -668,12 +688,17 @@ contains "dry-run release-manager: the marker rides the launcher env" "$out" "HI
 
 rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_RM_EFFORT=max bash "$SCRIPT" --dry-run --profile release-manager --rm-release v1.1.3 PROJ-9999-rm "$doc_tier_rm" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "dry-run release-manager, HIMMEL_RM_EFFORT=max: exit 0" "$rc" "0"
-contains "dry-run release-manager, HIMMEL_RM_EFFORT=max: overrides the effort" "$out" "CLAUDE_CODE_EFFORT_LEVEL=max"
+contains "dry-run release-manager, HIMMEL_RM_EFFORT=max: overrides the effort" "$out" "WORKER_SESSION_EFFORT_FLAG=max"
+rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_RM_EFFORT=high bash "$SCRIPT" --dry-run --profile release-manager --rm-release v1.1.3 PROJ-9999-rm "$doc_tier_rm" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
+check "dry-run release-manager, HIMMEL_RM_EFFORT=high: exit 0" "$rc" "0"
+contains "dry-run release-manager, HIMMEL_RM_EFFORT=high: the explicit high wins" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
 
 # An ambient marker from a launching shell is never inherited by an ordinary worker.
 rc=0; out="$(HIMMEL_RELEASE_MANAGER=1 HIMMEL_RM_RELEASE=v1.1.3 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "dry-run ordinary worker, ambient RM marker: exit 0" "$rc" "0"
 not_contains "dry-run ordinary worker, ambient RM marker: never reaches the worker" "$out" "HIMMEL_RELEASE_MANAGER=1"
+contains "dry-run ordinary worker: the launch carries an effort flag" "$out" "WORKER_SESSION_EFFORT_FLAG="
+not_contains "dry-run ordinary worker: no verdict effort" "$out" "HIMMEL_VERDICT_EFFORT="
 
 rm_refuses() {  # <label> <want-substring> <args...>
     local label="$1" want="$2"; shift 2
@@ -904,11 +929,11 @@ contains "opus ceiling: Sonnet on the same profile keeps 850000" "$sa_rec" "--au
 check "opus ceiling: Sonnet on the same profile keeps share 73" "$(printf '%s\n' "$sa_env" | grep '^HIMMEL_WORKER_SESSION_CONTEXT_SHARE=')" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=73"
 for ol in "or-opus:claude-opus-5-5:--lane openrouter" \
           "ds-opus:claude-opus-5-5:--lane deepseek" \
-          "o4-opus:claude-opus-4-8:" \
+          "o4-opus:claude-opus-4-8::1" \
           "bare-opus:opus:" \
           "fable-opus:claude-fable-5-1:"; do
-  IFS=: read -r ol_tag ol_model ol_args <<< "$ol"
-  sonnet_launch "$ol_tag" worker-impl "$ol_model" "$ol_args"
+  IFS=: read -r ol_tag ol_model ol_args ol_ok <<< "$ol"
+  PROMPT_TARGET_OK="$ol_ok" sonnet_launch "$ol_tag" worker-impl "$ol_model" "$ol_args"
   check "opus ceiling: $ol_tag launches (exit 0)" "$sa_rc" "0"
   contains "opus ceiling: $ol_tag keeps --autocompact 200000" "$sa_rec" "--autocompact 200000"
   not_contains "opus ceiling: $ol_tag has no 850000" "$sa_rec" "850000"
@@ -940,6 +965,60 @@ check "opus ceiling: A/B control arm on Opus: exit 0" "$rc" "0"
 contains "opus ceiling: A/B control arm keeps 200000" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
 contains "opus ceiling: A/B control arm sets no guard" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>"
 contains "opus ceiling: A/B control arm sets no share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
+
+pt_dry() {
+  local pt_model="$1" pt_doc="$2"
+  shift 2
+  rc=0
+  out="$(WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run "$@" pt-dry-leg "$pt_doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" "$pt_model" 2>&1)" || rc=$?
+}
+pt_dry claude-opus-5 "$sa_opus_doc" --profile worker-impl
+check "prompt target: a profiled worker on claude-opus-5 is refused" "$rc" "2"
+contains "prompt target: the refusal names Opus 5.5 and Opus 5" "$out" "prompt-target: refused: docs/handover/worker-preface.md is written for Opus 5.5 and this launch runs claude-opus-5 (Opus 5)."
+PROMPT_TARGET_OK=1 pt_dry claude-opus-5 "$sa_opus_doc" --profile worker-impl
+check "prompt target: the same with PROMPT_TARGET_OK=1 launches" "$rc" "0"
+contains "prompt target: the same with PROMPT_TARGET_OK=1 says off" "$out" "prompt-target: off (PROMPT_TARGET_OK=1):"
+pt_dry claude-opus-5-5 "$sa_opus_doc" --profile worker-impl
+check "prompt target: claude-opus-5-5 launches" "$rc" "0"
+not_contains "prompt target: claude-opus-5-5 prints nothing" "$out" "prompt-target:"
+pt_dry claude-sonnet-5 "$some_doc" --profile worker-impl
+check "prompt target: claude-sonnet-5 with the worker preface launches" "$rc" "0"
+not_contains "prompt target: claude-sonnet-5 prints nothing" "$out" "prompt-target:"
+pt_dry claude-fable-5-1 "$sa_fable_doc" --profile worker-impl
+check "prompt target: claude-fable-5-1 with the worker preface launches" "$rc" "0"
+not_contains "prompt target: claude-fable-5-1 prints nothing" "$out" "prompt-target:"
+pt_dry claude-opus-4-8 "$doc_tier_judge" --judge
+check "prompt target: a judge on claude-opus-4-8 launches" "$rc" "0"
+not_contains "prompt target: the judge preface has no row" "$out" "prompt-target:"
+pt_dry gpt-6.1-sol "$some_doc" --profile worker-impl --lane claudex
+check "prompt target: a claudex launch on gpt-6.1-sol launches" "$rc" "0"
+not_contains "prompt target: a claudex launch prints nothing" "$out" "prompt-target:"
+printf '%s\n' '{"alias":{"opus":"claude-opus-5"}}' > "$tmp/pt-aliases.json"
+PROMPT_TARGETS_ALIASES="$tmp/pt-aliases.json" pt_dry claude-opus-5-5 "$sa_opus_doc" --profile worker-impl --lane openrouter
+check "prompt target: openrouter compares OR_MODEL, not the alias" "$rc" "0"
+not_contains "prompt target: openrouter prints nothing" "$out" "prompt-target:"
+PROMPT_TARGETS_ALIASES="$tmp/pt-aliases.json" pt_dry opus "$sa_opus_doc" --profile worker-impl
+check "prompt target: a native alias is compared as the table's id" "$rc" "2"
+pt_dry claude-sonnet-5-5 "$some_doc" --profile worker-impl --lane deepseek
+check "prompt target: a deepseek launch launches" "$rc" "0"
+contains "prompt target: a deepseek launch says nothing was compared" "$out" "nothing was compared: deepseek names no model version."
+PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry claude-opus-5 "$sa_opus_doc" --no-profile
+check "prompt target: --no-profile native compares nothing" "$rc" "0"
+not_contains "prompt target: --no-profile native prints nothing" "$out" "prompt-target:"
+PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry claude-opus-5-5 "$sa_opus_doc" --profile worker-impl
+check "prompt target: a record that cannot be read refuses the launch" "$rc" "2"
+contains "prompt target: the refusal says the record cannot be read" "$out" "pt-absent.json cannot be read"
+PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry gpt-6.2-sol "$some_doc" --no-profile --lane claudex
+check "prompt target: --no-profile on a file-channel lane checks the lane preface" "$rc" "2"
+sa_reg="$opus_reg"
+sonnet_launch pt-opus6 worker-impl claude-opus-6
+check "prompt target: claude-opus-6 launches" "$sa_rc" "0"
+contains "prompt target: claude-opus-6 leaves a note in the log" "$(cat "$tmp/c-sa-pt-opus6/log" 2>/dev/null || true)" "prompt-target: note: docs/handover/worker-preface.md was checked up to Opus 5.5 and this launch runs claude-opus-6 (Opus 6)."
+sonnet_launch pt-alias worker-impl opus
+check "prompt target: the alias opus launches" "$sa_rc" "0"
+contains "prompt target: the alias opus is carried" "$sa_rec" "--model opus "
+contains "prompt target: the alias opus keeps the 200000 ceiling" "$sa_rec" "--autocompact 200000"
+sa_reg=""
 
 # The guard denies at its threshold: the env the launch above delivered, fed to the real
 # hook. The HUD fixture is a real claude-hud snapshot from the station (2026-11-07), with
@@ -1130,6 +1209,134 @@ else
 fi
 contains "SKIPPED-BANK: log names the bank exhaustion" \
   "$(cat "$d13b/log" 2>/dev/null || true)" "bank exhausted"
+
+BO_NAMES="HOME PATH TMPDIR HANDOVER_DIR HIMMEL_FLEET_SLOTS XDG_RUNTIME_DIR HIMMELCTL_CACHE_DIR HIMMEL_CONFIG_DIR JIRA_PROJECTS HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_DENIAL_ACK_DIR WORKER_SESSION_PRETRUST_HOME BRIEF_LINT_JIRA_CLI HEADED_ARM_UNAME UNGUARDED_LAUNCH_OK HEADED_ARM_WORKER_WAKER HEADED_ARM_WORKER_PROFILES PLUGIN_PROFILES_ADAPTERS"
+bo_env() {
+  local -a kv=()
+  local n
+  for n in $BO_NAMES; do [ -z "${!n+x}" ] || kv+=("$n=${!n}"); done
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+  shift
+  env -i "${kv[@]}" "$@"
+}
+BO_LIB="$(cd "$HERE/../../lib" && pwd)"
+bo="$tmp/bo"; mkdir -p "$bo"
+BO_BANK="$bo/bank-preflight.sh"
+# shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
+printf '%s\n' '#!/usr/bin/env bash' ': > "$BO_STATE/bank-ran"' \
+  'if [ "${CADENCE_USAGE_BURST_CAP-}" = off ]; then echo PROCEED; else echo SKIPPED-BANK; fi' > "$BO_BANK"
+BO_REC="$bo/rec-preflight.sh"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' '. "$BO_LIB_DIR/chokepoint-seam-guard.sh"' \
+  'printf "cap=%s\n" "${CADENCE_USAGE_BURST_CAP-<unset>}" > "$BO_STATE/rec"' \
+  'if _csg_has_marker "/proc/$$/environ"; then echo marker=yes; else echo marker=no; fi >> "$BO_STATE/rec"' \
+  'echo PROCEED' > "$BO_REC"
+BO_96="$bo/deny-preflight.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "usage-preflight.sh: seam(s) CADENCE_USAGE_BURST_CAP differ - refusing" >&2' 'exit 96' > "$BO_96"
+BO_TARGET="$bo/target.sh"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' \
+  '{ printf "brake=%s\n" "${HEADED_ARM_BRAKE_OFF-<unset>}"; printf "cap=%s\n" "${CADENCE_USAGE_BURST_CAP-<unset>}"' \
+  '  printf "launcher-env=%s\n" "${HEADED_ARM_LAUNCHER_ENV-}"' \
+  '  if (. "$BO_LIB_DIR/chokepoint-seam-guard.sh" && . "$BO_LIB_DIR/fleet-launch.sh" && fleet_brake_hop_clean "/proc/$$/environ") 2>/dev/null; then echo hop=keep; else echo hop=drop; fi' \
+  '} > "$BO_STATE/target"' \
+  '[ -z "${HEADED_ARM_OUTCOME_FILE:-}" ] || echo launched > "$HEADED_ARM_OUTCOME_FILE"' 'exit 0' > "$BO_TARGET"
+chmod 755 "$BO_BANK" "$BO_REC" "$BO_96" "$BO_TARGET"
+bo_launch() {
+  local row="$1" pf="$2"
+  local -a kv=()
+  shift 2
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+  shift
+  bo_d="$bo/$row"; rm -rf "$bo_d"; mkdir -p "$bo_d"
+  bo_rc=0
+  bo_out="$(bo_env BO_STATE="$bo_d" BO_LIB_DIR="$BO_LIB" WORKER_SESSION_EFFORT=high \
+    HEADED_ARM_WORKER_TARGET="$BO_TARGET" HEADED_ARM_WORKER_PREFLIGHT="$pf" HIMMEL_FLEET_SLOTS="$bo_d/slots" \
+    ${kv[@]+"${kv[@]}"} -- bash "${BO_TREE:-$HERE}/headed-arm-worker.sh" --profile worker-impl --chief bo-chief "$@" \
+    "PROJ-12223-N1-$row" "$doc_tier_opus" "$bo_d/sig" "$PAST" "$bo_d/log" claude-opus-5-5 2>&1)" || bo_rc=$?
+}
+bo_file() { cat "$bo_d/$1" 2>/dev/null || true; }
+
+if [ -r /proc/self/environ ]; then
+  bo_launch bo1 "$BO_BANK" -- --brake-off
+  [ "$bo_rc" -eq 0 ] || printf 'BO1 diagnostic: %s\n' "$(printf '%s' "$bo_out" | tail -5)"
+  check "BO1 --brake-off: a launch the hourly brake would block exits 0" "$bo_rc" 0
+  check "BO1 --brake-off: ... and reaches headed-arm.sh" "$(bo_file target | grep -c '^brake=')" 1
+  contains "BO1 --brake-off: the launcher's log names the lift" "$(bo_file log)" "hourly spending brake off for this launch (PROJ-12223-N1-bo1, go-code route)"
+  bo_launch bo3 "$BO_BANK" --
+  check "BO3 no --brake-off: the brake refuses the launch with 11" "$bo_rc" 11
+  check "BO3 no --brake-off: the brake stub really ran" "$([ -e "$bo_d/bank-ran" ] && echo yes)" yes
+  check "BO3 no --brake-off: headed-arm.sh never ran" "$(bo_file target)" ""
+  bo_launch bo2 "$BO_REC" -- --brake-off
+  check "BO2 the go-code launch with --brake-off exits 0" "$bo_rc" 0
+  check "BO2 the preflight call sees CADENCE_USAGE_BURST_CAP=off and no Claude Code marker" "$(bo_file rec)" "$(printf '%s\n' cap=off marker=no)"
+  contains "BO2 headed-arm.sh sees HEADED_ARM_BRAKE_OFF=1" "$(bo_file target)" "brake=1"
+  contains "BO2 headed-arm.sh never sees the off value" "$(bo_file target)" "cap=<unset>"
+  contains "BO2 the hop's own predicate on its environ keeps the lift" "$(bo_file target)" "hop=keep"
+  not_contains "BO2 HEADED_ARM_LAUNCHER_ENV carries no HEADED_ARM_BRAKE_OFF" "$(bo_file target | grep '^launcher-env=')" "HEADED_ARM_BRAKE_OFF"
+  not_contains "BO2 HEADED_ARM_LAUNCHER_ENV carries no CADENCE_USAGE_BURST_CAP" "$(bo_file target | grep '^launcher-env=')" "CADENCE_USAGE_BURST_CAP"
+  bo_refused() {
+    local label="$1" cause="$2"
+    shift 2
+    bo_launch "$@"
+    check "BO4 $label: --brake-off exits 2" "$bo_rc" 2
+    contains "BO4 $label: stderr names the refusal and its cause" "$bo_out" "brake-off refused: $cause"
+    check "BO4 $label: the preflight never ran" "$(bo_file rec)" ""
+  }
+  for bo_m in HIMMEL_CONSOLE_LEG=1 CLAUDECODE=1 CLAUDE_CODE_ENTRYPOINT=cli; do
+    BO_TREE="$LAUNCH_TREE/scripts/handover/chief-kit" bo_refused "marker ${bo_m%%=*}" "the launching environment carries a Claude Code marker" \
+      "bo4-${bo_m%%=*}" "$BO_REC" "$bo_m" -- --brake-off
+  done
+  bo_refused "--headless" "--headless" bo4-headless "$BO_REC" -- --brake-off --headless
+  bo_refused "--lane claudex" "the lane is claudex, not native" bo4-lane "$BO_REC" -- --brake-off --lane claudex
+  bo_refused "--judge" "--judge" bo4-judge "$BO_REC" -- --brake-off --judge
+  bo_refused "--consult" "--consult" bo4-consult "$BO_REC" -- --brake-off --consult
+  bo_refused "--relay" "--relay" bo4-relay "$BO_REC" -- --brake-off --relay
+  bo_refused "release manager" "the profile is release-manager, not worker-impl" bo4-rm "$BO_REC" -- --brake-off --rm-release R1 --profile release-manager
+  bo_refused "--profile chief" "the profile is chief, not worker-impl" bo4-chief "$BO_REC" -- --brake-off --profile chief
+  for bo_f in '' --brake-off; do
+    bo_launch "bo5${bo_f}" "$BO_96" -- $bo_f
+    check "BO5 ${bo_f:-no flag}: a preflight exit 96 refuses the launch with 96" "$bo_rc" 96
+    check "BO5 ${bo_f:-no flag}: headed-arm.sh never ran" "$(bo_file target)" ""
+    contains "BO5 ${bo_f:-no flag}: the guard's line is in the log" "$(bo_file log)" "usage-preflight.sh: seam(s) CADENCE_USAGE_BURST_CAP differ - refusing"
+    contains "BO5 ${bo_f:-no flag}: the refusal line carries it" "$(bo_file log | grep LAUNCH-REFUSED)" "CADENCE_USAGE_BURST_CAP differ"
+    check "BO5 ${bo_f:-no flag}: the launch record names seam-guard in the usage-preflight phase" "seam-guard usage-preflight" \
+      "$(jq -rs --arg n "PROJ-12223-N1-bo5${bo_f}" '[.[] | select(.name == $n and .outcome == "refused")] | last | "\(.cause) \(.phase)"' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
+  done
+  bo_launch bo6 "$BO_REC" HEADED_ARM_BRAKE_OFF=1 HEADED_ARM_LAUNCHER_ENV=HEADED_ARM_BRAKE_OFF=1 --
+  contains "BO6 an inherited HEADED_ARM_BRAKE_OFF does not reach headed-arm.sh" "$(bo_file target)" "brake=<unset>"
+  not_contains "BO6 ... nor its HEADED_ARM_LAUNCHER_ENV token" "$(bo_file target | grep '^launcher-env=')" "HEADED_ARM_BRAKE_OFF"
+  bo_launch bo6b "$BO_BANK" HEADED_ARM_BRAKE_OFF=1 HEADED_ARM_LAUNCHER_ENV=HEADED_ARM_BRAKE_OFF=1 --
+  check "BO6 (regression guard) ... and the brake still refuses that launch with 11" "$bo_rc" 11
+  bo_launch bo7 "$BO_REC" -- --dry-run --brake-off
+  check "BO7 --dry-run --brake-off exits 0" "$bo_rc" 0
+  contains "BO7 --dry-run --brake-off reports brake=off" "$bo_out" "headed-arm-worker: brake=off"
+  check "BO7 --dry-run --brake-off runs no preflight" "$(bo_file rec)" ""
+  bo_launch bo7b "$BO_REC" -- --dry-run
+  check "BO7 (regression guard) a plain --dry-run exits 0" "$bo_rc" 0
+  not_contains "BO7 (regression guard) a plain --dry-run reports no brake line" "$bo_out" "brake=off"
+  mk_guard_probe "$bo/probe8/probe.sh" "$bo/probe8" "$BO_LIB/chokepoint-seam-guard.sh" "$HERE/../../chokepoints.json"
+  bo_launch bo8 "$bo/probe8/probe.sh" -- --brake-off
+  check "BO8 the real guard allows the --brake-off preflight call" "$(cat "$bo/probe8/verdict" 2>/dev/null)" 0
+  check "BO8 ... and the launch exits 0" "$bo_rc" 0
+  check "BO8 ... the probe's own environ held CADENCE_USAGE_BURST_CAP=off" "$(tr '\0' '\n' < "$bo/probe8/environ" 2>/dev/null | grep -cx 'CADENCE_USAGE_BURST_CAP=off')" 1
+  check "BO8 ... and the control verdict (plus HIMMEL_CONSOLE_LEG) is 96" "$(cat "$bo/probe8/control" 2>/dev/null)" 96
+  mk_guard_probe "$bo/probe9/probe.sh" "$bo/probe9" "$BO_LIB/chokepoint-seam-guard.sh" "$HERE/../../chokepoints.json"
+  bo_launch bo9 "$bo/probe9/probe.sh" FLEET_CAP_OK=1 --
+  check "BO9 the real guard refuses a go-granted FLEET_CAP_OK" "$(cat "$bo/probe9/verdict" 2>/dev/null)" 96
+  check "BO9 ... and the launch exits 96" "$bo_rc" 96
+  contains "BO9 ... with a seam-guard refusal" "$(bo_file log | grep LAUNCH-REFUSED)" "FLEET_CAP_OK"
+  check "BO9 ... headed-arm.sh never ran" "$(bo_file target)" ""
+else
+  bo_launch bo-noproc "$BO_REC" -- --brake-off
+  check "BO no /proc: --brake-off fails closed with exit 2" "$bo_rc" 2
+  contains "BO no /proc: the refusal names the unreadable environ" "$bo_out" "brake-off refused: cannot read /proc/"
+  echo "SKIP - BO1 to BO9 lift rows: this host has no /proc, where the hourly-brake lift is refused by design"
+fi
+d13c="$tmp/c13c"; mk_launch_stubs "$d13c" "PROJ-6667-worker"; mkdir -p "$tmp/repo13c"
+run_worker "$d13c" "$tmp/repo13c" "PROJ-6667-worker" "claude-sonnet-5" "$SKIPPED_FLEET_PREFLIGHT" >/dev/null 2>&1 || true
+not_contains "BO9 the fleet-cap refusal drops the bare launching-shell bypass" "$(cat "$d13c/log" 2>/dev/null)" "FLEET_CAP_OK=1 in the LAUNCHING shell"
+contains "BO9 the fleet-cap refusal names the route that still works" "$(cat "$d13c/log" 2>/dev/null)" "start the chief's claude session with FLEET_CAP_OK=1"
 
 # --- 14. unknown --lane -> usage error, exit 2 ---------------
 rc=0; out="$(bash "$SCRIPT" --lane bogus HIMMEL-x some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
@@ -1598,10 +1805,21 @@ not_contains "himmel-subdirectory preface: no bare relative 'bash scripts/cr/'" 
 # hook wired into the generated <name>.leg-settings.json - not ridden on every
 # API call inside the system-prompt preface. Same fixture brief and stub shape
 # as 17b.
-d17b3="$tmp/c17b3"; mk_launch_stubs "$d17b3" "PROJ-9999-hook"; mkdir -p "$tmp/repo17b3"
+restore_konsole() {
+  cat > "$1/konsole" <<'KONSOLE_EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$(dirname "$0")/record"
+env | grep -E '^HIMMEL_WORKER_(CONTRACT|CONTRACT_SHA256|RESTORE_DIR|RESTORE_GATE|COMPACT_DIR)=' > "$(dirname "$0")/env-restore"
+: > "$(dirname "$0")/confirmable"
+sleep 5
+KONSOLE_EOF
+}
+xdg17b="$tmp/xdg17b"; mkdir -p "$xdg17b"; chmod 700 "$xdg17b"
+d17b3="$tmp/c17b3"; mk_launch_stubs "$d17b3" "PROJ-9999-hook"; restore_konsole "$d17b3"; mkdir -p "$tmp/repo17b3"
 rc=0
 HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
 HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+XDG_RUNTIME_DIR="$xdg17b" HIMMEL_WORKER_RESTORE_DIR=/preset/by/caller HEADED_ARM_LAUNCHER_ENV="HIMMEL_WORKER_CONTRACT_SHA256=preset" \
 KONSOLE_CMD="$d17b3/konsole" PGREP_CMD="$d17b3/pgrep" \
 WORKER_SESSION_REPO="$tmp/repo17b3" HEADED_ARM_LOCK_DIR="$d17b3/locks" HEADED_ARM_PROC="$d17b3/proc" \
   bash "$SCRIPT" --profile worker-impl "PROJ-9999-hook" "$fixture17b" "$d17b3/signal-never" "$PAST" "$d17b3/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
@@ -1623,18 +1841,19 @@ prefacecontent17b3="$(cat "$d17b3/PROJ-9999-hook.worker-preface.md" 2>/dev/null 
 not_contains "compact-hook: the preface does NOT carry the contract" "$prefacecontent17b3" "**Contract:**"
 
 rc=0
-node --input-type=module - "$d17b3/PROJ-9999-hook.leg-settings.json" "$contract17b3" <<'NODE' || rc=$?
+node --input-type=module - "$d17b3/PROJ-9999-hook.leg-settings.json" <<'NODE' || rc=$?
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const settings = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-const contractPath = process.argv[3];
 const starts = settings.hooks?.SessionStart ?? [];
 const hit = starts.find((e) => e.matcher === 'compact');
 assert.ok(hit, 'no SessionStart entry with matcher "compact"');
 const cmd = hit.hooks?.[0]?.command ?? '';
-assert.ok(cmd.includes(contractPath), `command does not name the contract file: ${cmd}`);
+assert.ok(/^python3 -I \S*scripts\/handover\/compact-restore\.py --doc \S+$/.test(cmd), `command is not the restore: ${cmd}`);
+assert.ok(!cmd.startsWith('cat '), `command still cats the contract: ${cmd}`);
+assert.equal(hit.hooks[0].timeout, 60);
 NODE
-check "compact-hook: settings JSON carries a SessionStart compact hook naming the contract file" "$rc" "0"
+check "compact-hook: settings JSON carries a SessionStart compact hook running compact-restore.py --doc, timeout 60" "$rc" "0"
 
 rc=0
 node --input-type=module - "$d17b3/PROJ-9999-hook.leg-settings.json" <<'NODE' || rc=$?
@@ -1656,13 +1875,19 @@ check "cache-ttl: settings JSON carries a Stop hook running guard-worker-cache-t
 # `cat "$PROFILE_CONTRACT"` double-quoting (a single quote does NOT: double
 # quotes tolerate an embedded single quote) - so executing the generated
 # command with an unescaped path would misparse rather than `cat` the file.
-d17b4="$tmp/c17b4\"q"; mk_launch_stubs "$d17b4" "PROJ-9999-hookq"; mkdir -p "$tmp/repo17b4"
+fixture12k="$tmp/fixture-brief-12k.md"
+{ printf -- '---\ndescription: "fixture worker brief over 10 KB"\n---\n\n'; sed '/^## Results/,$d' "$fixture17b"; i=2; while [ "$i" -le 140 ]; do
+    printf '%d. Contract clause %d: keep the head at the pinned sha, carry every ruling whole, run the named suites.\n' "$i" "$i"; i=$((i+1)); done
+  printf '\n## Results (newest at the bottom)\n'; } > "$fixture12k"
+check "compact-hook exec: the brief's contract is over 10 KB" "$([ "$(sed '/^## Results/,$d' "$fixture12k" | wc -c)" -gt 10240 ] && echo yes)" "yes"
+check "compact-hook control: 17b-3's brief is under 10 KB" "$([ "$(wc -c < "$fixture17b")" -lt 10240 ] && echo yes)" "yes"
+d17b4="$tmp/c17b4\"q"; mk_launch_stubs "$d17b4" "PROJ-9999-hookq"; restore_konsole "$d17b4"; mkdir -p "$tmp/repo17b4"
 rc=0
 HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" XDG_RUNTIME_DIR="$xdg17b" \
 KONSOLE_CMD="$d17b4/konsole" PGREP_CMD="$d17b4/pgrep" \
 WORKER_SESSION_REPO="$tmp/repo17b4" HEADED_ARM_LOCK_DIR="$d17b4/locks" HEADED_ARM_PROC="$d17b4/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-9999-hookq" "$fixture17b" "$d17b4/signal-never" "$PAST" "$d17b4/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+  bash "$SCRIPT" --profile worker-impl "PROJ-9999-hookq" "$fixture12k" "$d17b4/signal-never" "$PAST" "$d17b4/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d17b4" || true
 check "compact-hook exec: full launch exit 0 (log dir has a shell-special quote)" "$rc" "0"
 
@@ -1677,8 +1902,123 @@ const settings = JSON.parse(readFileSync(process.argv[1], "utf8"));
 const hit = (settings.hooks?.SessionStart ?? []).find((e) => e.matcher === "compact");
 process.stdout.write(hit?.hooks?.[0]?.command ?? "");
 ' "$settings17b4")"
-exec17b4="$(bash -c "$cmd17b4" 2>/dev/null || true)"
-check "compact-hook exec: executing the generated command outputs the real contract content" "$exec17b4" "$contractcontent17b4"
+wait_record "$d17b4" || true
+: > "$d17b4/transcript.jsonl"
+envr17b4=()
+while IFS= read -r l17b4; do envr17b4+=("$l17b4"); done < "$d17b4/env-restore"
+exec17b4="$(env ${envr17b4[@]+"${envr17b4[@]}"} HIMMEL_CONSOLE_NAME=CHIEF-17B4 bash -c "$cmd17b4" \
+  <<<"{\"transcript_path\": \"${d17b4//\"/\\\"}/transcript.jsonl\"}" 2>/dev/null || true)"
+contains "compact-hook exec: executing the generated command prints the restore header" "$(printf '%s\n' "$exec17b4" | head -1)" "HIMMEL-RESTORE v1 n=1"
+copy17b4="$(sed -n 's/^HIMMEL_WORKER_RESTORE_DIR=//p' "$d17b4/env-restore" 2>/dev/null)/contract-1.md"
+contains "compact-hook exec: the contract copy holds the brief's title" "$(cat "$copy17b4" 2>/dev/null)" "# PROJ-9999 - fixture brief"
+contains "compact-hook exec: the contract copy holds the brief's last clause" "$(cat "$copy17b4" 2>/dev/null)" \
+  "140. Contract clause 140: keep the head at the pinned sha, carry every ruling whole, run the named suites."
+
+restore17b3="$(cd "$xdg17b" && pwd -P)/himmel-restore/PROJ-9999-hook"
+env17b3="$(cat "$d17b3/env-restore" 2>/dev/null || true)"
+contains "restore vars: HIMMEL_WORKER_CONTRACT is the written contract" "$env17b3" "HIMMEL_WORKER_CONTRACT=$contract17b3"
+contains "restore vars: HIMMEL_WORKER_CONTRACT_SHA256 is the contract's hash" "$env17b3" \
+  "HIMMEL_WORKER_CONTRACT_SHA256=$( (sha256sum "$contract17b3" 2>/dev/null || shasum -a 256 "$contract17b3") | awk '{print $1}')"
+contains "restore vars: HIMMEL_WORKER_RESTORE_DIR is under the resolved XDG base" "$env17b3" "HIMMEL_WORKER_RESTORE_DIR=$restore17b3"
+not_contains "restore vars: the caller-preset values do not win" "$env17b3" "preset"
+not_contains "restore vars: no gate flag without the gate" "$env17b3" "HIMMEL_WORKER_RESTORE_GATE"
+check "restore dir: created with mode 700" "$(stat -c %a "$restore17b3" 2>/dev/null || stat -f %Lp "$restore17b3" 2>/dev/null)" "700"
+rc=0
+node --input-type=module - "$d17b3/PROJ-9999-hook.leg-settings.json" "$restore17b3" <<'NODE' || rc=$?
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const settings = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const rule = `Read(/${process.argv[3]}/**)`;
+assert.ok((settings.permissions?.allow ?? []).includes(rule), `no ${rule} in ${JSON.stringify(settings.permissions?.allow)}`);
+NODE
+check "restore rule: the generated settings allow Read(//<restore dir>/**)" "$rc" "0"
+
+d17b4c="$tmp/c17b4c"; mk_launch_stubs "$d17b4c" "PROJ-9999-wide"; mkdir -p "$tmp/repo17b4c"
+mkdir -p "$xdg17b/himmel-restore/PROJ-9999-wide"; chmod 700 "$xdg17b/himmel-restore"; chmod 755 "$xdg17b/himmel-restore/PROJ-9999-wide"
+rc=0
+out17b4c="$(HEADED_ARM_WORKER_TARGET="$HEADED_ARM" HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" XDG_RUNTIME_DIR="$xdg17b" \
+  KONSOLE_CMD="$d17b4c/konsole" PGREP_CMD="$d17b4c/pgrep" \
+  WORKER_SESSION_REPO="$tmp/repo17b4c" HEADED_ARM_LOCK_DIR="$d17b4c/locks" HEADED_ARM_PROC="$d17b4c/proc" \
+  bash "$SCRIPT" --profile worker-impl "PROJ-9999-wide" "$fixture17b" "$d17b4c/signal-never" "$PAST" "$d17b4c/log" "claude-sonnet-5" 2>&1)" || rc=$?
+check "restore dir: a mode-755 restore directory refuses the launch (exit 2)" "$rc" "2"
+contains "restore dir: the refusal names the directory" "$out17b4c" "refusing the restore directory"
+
+himmel17g="$(cd "$HERE/../../.." && pwd)"
+role_launch() {
+  local d="$1" name="$2" repo="$3" model="$4"; shift 4
+  mk_launch_stubs "$d" "$name"; restore_konsole "$d"
+  rc=0
+  HIMMEL_REPO="$anchor7795" HEADED_ARM_WORKER_TARGET="$HEADED_ARM" HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+  XDG_RUNTIME_DIR="$xdg17b" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" \
+  WORKER_SESSION_REPO="$repo" HEADED_ARM_LOCK_DIR="$d/locks" HEADED_ARM_PROC="$d/proc" \
+    env -u HIMMEL_CONSOLE_NAME ${ROLE_PRESET:+"HIMMEL_WORKER_RESTORE_GATE=1"} bash "$SCRIPT" "$@" "$name" "${ROLE_DOC:-$fixture12k}" "$d/signal-never" "$PAST" "$d/log" ${model:+"$model"} >"$d/launch.out" 2>&1 || rc=$?
+  wait_record "$d" || true
+}
+role_hook() {
+  node --input-type=module -e '
+import { readFileSync } from "node:fs";
+const s = JSON.parse(readFileSync(process.argv[1], "utf8"));
+const hit = (s.hooks?.SessionStart ?? []).find((e) => e.matcher === "compact");
+process.stdout.write(/compact-restore\.py --doc /.test(hit?.hooks?.[0]?.command ?? "") ? "restore" : "none");
+' "$1" 2>/dev/null || printf 'unreadable'
+}
+d17g1="$tmp/c17g1"; role_launch "$d17g1" "PROJ-9999-gate" "$himmel17g" claude-sonnet-5 --chief gate-chief --profile worker-impl
+check "restore roles: a brief worker in this checkout with a chief name: full launch exit 0" "$rc" "0"
+check "restore roles: ... gets the restore hook" "$(role_hook "$d17g1/PROJ-9999-gate.leg-settings.json")" "restore"
+contains "restore roles: ... and the gate flag" "$(cat "$d17g1/env-restore" 2>/dev/null)" "HIMMEL_WORKER_RESTORE_GATE=1"
+d17g2="$tmp/c17g2"; mkdir -p "$tmp/repo17g2"; ROLE_PRESET=1 role_launch "$d17g2" "PROJ-9999-adopt" "$tmp/repo17g2" claude-sonnet-5 --chief gate-chief --profile worker-impl
+check "restore roles: a brief worker on an adopted repository: full launch exit 0" "$rc" "0"
+check "restore roles: ... gets the restore hook" "$(role_hook "$d17g2/PROJ-9999-adopt.leg-settings.json")" "restore"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g2/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
+d17g3="$tmp/c17g3"; ROLE_PRESET=1 role_launch "$d17g3" "PROJ-9999-nochief" "$himmel17g" claude-sonnet-5 --profile worker-impl
+check "restore roles: a brief worker with no chief name to propagate: full launch exit 0" "$rc" "0"
+check "restore roles: ... gets the restore hook" "$(role_hook "$d17g3/PROJ-9999-nochief.leg-settings.json")" "restore"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g3/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
+d17g4="$tmp/c17g4"; ROLE_PRESET=1 ROLE_DOC="$doc_tier_judge" role_launch "$d17g4" "PROJ-9999-judge" "$himmel17g" "" --chief gate-chief --judge
+check "restore roles: a judge launch: full launch exit 0" "$rc" "0"
+check "restore roles: ... gets the restore hook" "$(role_hook "$d17g4/PROJ-9999-judge.leg-settings.json")" "restore"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g4/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
+d17g5="$tmp/c17g5"; ROLE_PRESET=1 role_launch "$d17g5" "PROJ-9999-relayg" "$himmel17g" "" --chief gate-chief --relay
+check "restore roles: a --relay launch: full launch exit 0" "$rc" "0"
+check "restore roles: ... gets the restore hook" "$(role_hook "$d17g5/PROJ-9999-relayg.leg-settings.json")" "restore"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g5/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
+
+compact_root="$tmp/compact-root"
+mkdir -p "$compact_root"
+for compact_case in on off; do
+  compact_launch="$tmp/compact-$compact_case"
+  compact_name="PROJ-9999-compact-$compact_case"
+  [ "$compact_case" != off ] || touch "$compact_root/.context-defaults-off"
+  HANDOVER_DIR="$compact_root" HIMMEL_WORKER_COMPACT_DIR=/stale-hook HEADED_ARM_COMPACT_DIR=/stale-arm \
+    HEADED_ARM_LAUNCHER_ENV=HIMMEL_WORKER_COMPACT_DIR=/stale-token \
+    role_launch "$compact_launch" "$compact_name" "$himmel17g" claude-sonnet-5 \
+    --chief gate-chief --profile worker-impl --context-guard compact
+  check "checkpoint $compact_case: worker launches" "$rc" "0"
+  if [ "$rc" -ne 0 ]; then
+    cat "$compact_launch/launch.out"
+    continue
+  fi
+  compact_settings="$compact_launch/$compact_name.leg-settings.json"
+  compact_hook="$(jq -r '[.hooks.PostToolUse[]? | select(.matcher == "Bash") | .hooks[]?.command | select(contains("guard-worker-context-handoff.sh"))] | length' "$compact_settings")"
+  if ! compact_env="$(cat "$compact_launch/env-restore")" ||
+    ! grep -Fxq 'HIMMEL_WORKER_RESTORE_GATE=1' <<< "$compact_env"; then
+    check "checkpoint $compact_case: worker environment captured with restore gate" "missing" "present"
+    continue
+  fi
+  not_contains "checkpoint $compact_case: caller's binding is scrubbed" "$compact_env" "/stale-"
+  contains "checkpoint $compact_case: ceiling remains 850000" "$(cat "$compact_launch/record")" "--autocompact 850000"
+  case "$compact_case" in
+    on)
+      check "checkpoint on: one Bash PostToolUse hook" "$compact_hook" "1"
+      compact_path="$(sed -n 's/^HIMMEL_WORKER_COMPACT_DIR=//p' "$compact_launch/env-restore")"
+      check "checkpoint on: private runtime directory" "$(stat -c %a "$compact_path" 2>/dev/null || stat -f %Lp "$compact_path" 2>/dev/null)" "700"
+      ;;
+    off)
+      check "checkpoint off: no PostToolUse hook" "$compact_hook" "0"
+      not_contains "checkpoint off: no request binding" "$compact_env" "HIMMEL_WORKER_COMPACT_DIR="
+      ;;
+  esac
+done
 
 # --- 17b-5. WORKER_SESSION_REPO_MAP=1 puts the repo map at the HEAD of the per-worker
 # preface (the turn-ending section stays last), built from the worker repo's
@@ -1927,11 +2267,14 @@ HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
 HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
 KONSOLE_CMD="$d17root/konsole" PGREP_CMD="$d17root/pgrep" \
 WORKER_SESSION_REPO="$tmp/repo17root" HEADED_ARM_LOCK_DIR="$d17root/locks" HEADED_ARM_PROC="$d17root/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-3333-atroot" "$root_doc" "$d17root/signal-never" "$PAST" "$d17root/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+  bash "$SCRIPT" --profile worker-impl "PROJ-3333-atroot" "$root_doc" "$d17root/signal-never" "$PAST" "$d17root/log" "claude-sonnet-5" >/dev/null 2>"$d17root/stderr" || rc=$?
 wait_record "$d17root" || true
 check "full launch --profile (doc directly at handover root): exit 0, no longer refused" "$rc" "0"
 check "full launch --profile (doc directly at handover root): additionalDirectories not granted" \
   "$(jq -c '.permissions.additionalDirectories // "none"' "$d17root/PROJ-3333-atroot.leg-settings.json" 2>/dev/null)" '"none"'
+err17root="$(cat "$d17root/stderr" 2>/dev/null)"
+contains "full launch --profile (doc directly at handover root): the skip line is printed" "$err17root" "skipping additionalDirectories grant"
+not_contains "full launch --profile (doc directly at handover root): the skip line quotes no HANDOVER_DIR value" "$err17root" "HANDOVER_DIR='"
 
 # a doc directory that is a
 # strict ANCESTOR of the handover root (not merely equal to it) must also
@@ -2052,6 +2395,48 @@ check "full launch --profile (HANDOVER_DIR unset): exit 0, launch still succeeds
 check "full launch --profile (HANDOVER_DIR unset): additionalDirectories not granted" \
   "$(jq -c '.permissions.additionalDirectories // "none"' "$d17nohandover/PROJ-3333-nohandover.leg-settings.json" 2>/dev/null)" '"none"'
 
+ph17="PLACEHOLDER-NOT-A-DIR"
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-ph17a some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17a.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--profile, HANDOVER_DIR not a directory: exit 2" "$rc" "2"
+contains "--profile, HANDOVER_DIR not a directory: names the key" "$out17ph" "HANDOVER_DIR is set but is not a directory"
+not_contains "--profile, HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17" bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17c some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17c.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run, HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "--dry-run, HANDOVER_DIR not a directory: the env line shows the stand-in" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: env ')" "HANDOVER_DIR=<not-a-directory>"
+contains "--dry-run, HANDOVER_DIR not a directory: launcher-env= shows the stand-in" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=<not-a-directory>"
+not_contains "--dry-run, HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17 x" HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17d some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17d.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run Darwin, spaced HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "--dry-run Darwin, spaced HANDOVER_DIR not a directory: launcher-env-line shows the stand-in" "$out17ph" "launcher-env-line: HANDOVER_DIR=<not-a-directory>"
+not_contains "--dry-run Darwin, spaced HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(HEADED_ARM_LAUNCHER_ENV="HANDOVER_DIR=$tmp/$ph17" bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17e some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17e.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run, caller token HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "--dry-run, caller token HANDOVER_DIR not a directory: launcher-env= shows the stand-in" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=<not-a-directory>"
+not_contains "--dry-run, caller token HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+stub17e="$tmp/stub17e.sh"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "${HEADED_ARM_LAUNCHER_ENV-UNSET}" > "$STUB17E_OUT"' 'exit 0' > "$stub17e"
+chmod 755 "$stub17e"
+rc=0
+HEADED_ARM_LAUNCHER_ENV="HANDOVER_DIR=$tmp/$ph17" STUB17E_OUT="$tmp/out17e" HEADED_ARM_WORKER_TARGET="$stub17e" \
+HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+  bash "$SCRIPT" --no-profile PROJ-9999-ph17e "$some_doc" "$tmp/sig17e" 99999999999 "$tmp/ph17e.log" claude-sonnet-5 >/dev/null 2>&1 || rc=$?
+check "launch, caller token HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "launch, caller token HANDOVER_DIR not a directory: the exported list keeps the token" "$(cat "$tmp/out17e" 2>/dev/null)" "HANDOVER_DIR=$tmp/$ph17"
+
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17"$'\t'x HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17f some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17f.log" claude-sonnet-5 2>&1)" || rc=$?
+check "Darwin, HANDOVER_DIR with a tab: exit 12" "$rc" "12"
+contains "Darwin, HANDOVER_DIR with a tab: names the key" "$out17ph" "refusing to propagate HANDOVER_DIR"
+not_contains "Darwin, HANDOVER_DIR with a tab: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17g some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17g.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run, good HANDOVER_DIR: exit 0" "$rc" "0"
+contains "--dry-run, good HANDOVER_DIR: the env line shows the root" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: env ')" "HANDOVER_DIR=$HANDOVER_DIR "
+contains "--dry-run, good HANDOVER_DIR: launcher-env= shows the root" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=$HANDOVER_DIR"
+
 # The relay half of a split chief is not a worker that works in a worktree:
 # its settings get no deny.
 d17r="$tmp/c17r"; mk_launch_stubs "$d17r" "PROJ-9999-relay"; mkdir -p "$tmp/repo17r"
@@ -2152,6 +2537,8 @@ HEADED_ARM_WORKER_PROFILES="$composed/profiles.mjs" HEADED_ARM_WORKER_PREFLIGHT=
   bash "$SCRIPT" --lane claudex --profile worker-impl HIMMEL-composed "some/doc.md" "$composed/signal" "$PAST" "$composed/log" >/dev/null 2>&1 || rc=$?
 check "composition: real wrapper + shim reaches claudex" "$rc" "0"
 check "composition: lane env reaches the backend" "$(cat "$composed/lane-env" 2>/dev/null || true)" "$(printf '1\nhigh')"
+check "restore roles: a claudex launch gets no compact hook (control)" \
+  "$(jq -c '[(.hooks.SessionStart // [])[] | select(.matcher == "compact")] | length' "$composed/HIMMEL-composed.leg-settings.json" 2>/dev/null || echo unreadable)" "0"
 contains "launch identity: claudex prompt carries resolved effort and model" \
   "$(cat "$composed/HIMMEL-composed.worker-preface.md" 2>/dev/null || true)" \
   "Worker launch: effort=high model=gpt-6.1-sol"
@@ -2404,7 +2791,7 @@ rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_
 check "tier gate: fable without a Tier line is refused with exit 2" "$rc" "2"
 contains "tier gate: fable refusal names the CLAUDE.md sentence" "$out" "raise effort before tier"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate: opus with a design: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate: dry-run report carries tier-category=design for opus" "$out" "tier-category=design"
 contains "tier gate: dry-run report carries tier-reason= for opus" "$out" "tier-reason=multi-step design"
@@ -2441,13 +2828,13 @@ contains "tier gate (a): refusal names the three category tags" "$out" "design|u
 
 doc_tier_opus_finding="$tmp/tier-doc-opus-finding.md"
 fx_brief '# fixture brief' '> **Tier:** opus — unverified-finding: a memory leak the chief could not repro at Sonnet' > "$doc_tier_opus_finding"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_finding" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_finding" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate (c): unverified-finding: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate (c): dry-run report carries tier-category=unverified-finding" "$out" "tier-category=unverified-finding"
 
 doc_tier_opus_return="$tmp/tier-doc-opus-return.md"
 fx_brief '# fixture brief' '> **Tier:** opus — tier-return: a Sonnet worker returned the work as above its tier' > "$doc_tier_opus_return"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_return" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_return" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate (d): tier-return: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate (d): dry-run report carries tier-category=tier-return" "$out" "tier-category=tier-return"
 
@@ -2499,14 +2886,13 @@ check "tier gate (k): opus-5-5 without a Tier line is still refused with exit 2"
 contains "tier gate (k): missing-line refusal lists the four category tags" "$out" "design|unverified-finding|tier-return|operator-ruling"
 contains "tier gate (k): missing-line refusal names the operator-ruling reason" "$out" "a standing operator ruling on model choice"
 
-# A native launch that names no model runs the claude-opus-5-5
-# default, so the gate must see the resolved model, not the empty argument.
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "tier gate (l): a native launch with no model and no Tier line is refused with exit 2" "$rc" "2"
-contains "tier gate (l): no-model refusal names the CLAUDE.md sentence" "$out" "raise effort before tier"
+check "tier gate (l): a native launch with no model and no Tier line runs Sonnet (dry-run exit 0)" "$rc" "0"
+contains "tier gate (l): the no-model launch names claude-sonnet-5-5" "$out" "claude-sonnet-5-5"
+not_contains "tier gate (l): the no-model launch is not Opus" "$out" "claude-opus-5-5"
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "tier gate (l): a native launch with no model and an opus Tier line proceeds (dry-run exit 0)" "$rc" "0"
-contains "tier gate (l): no-model dry-run report carries tier-category=design" "$out" "tier-category=design"
+not_contains "tier gate (l): a no-model launch with a Tier line is still not Opus" "$out" "claude-opus-5-5"
 
 # --- 24. FLEET_RESERVE_TTL is exported, derived from DEADLINE -
 # TTL_RECORD_PREFLIGHT stands in for usage-preflight.sh and records the TTL it
@@ -2685,13 +3071,14 @@ ready_pass_bin "$tmp/ready26"
 # check 19 fetches origin/main and reads origin/main..<head>: a real head
 sha26=$(ready_pass_repo "$primary26") || sha26=""
 ready_pass_ledger "$primary26" "$sha26"
+check "ready-check's owner-review line over the ready-pass fixture" "$(PATH="$tmp/ready26:$PATH" READY_STUB_HEAD="$sha26" ready_pass_owner_review)" "$READY_PASS_OWNER_LINE"
 go_root26="$(cd "$primary26" && HANDOVER_DIR="$primary26/handovers" bash -c '. "$1/../../lib/handover-path.sh" && . "$1/../../lib/go-gate.sh" && go_resolve_root "$1/../../.."' _ "$HERE" 2>/dev/null)" || go_root26=""
 case "$go_root26" in
   "$tmp"/?*) echo "ok - HANDOVER_DIR e2e: resolved GO root [$go_root26] is inside the suite's temp dir"; go_root26_ok=1 ;;
   *) echo "FAIL - HANDOVER_DIR e2e: resolved GO root [$go_root26] is not inside the suite's temp dir [$tmp] - refusing to write a GO"; fails=$((fails+1)); go_root26_ok=0 ;;
 esac
 if [ "$go_root26_ok" -eq 1 ]; then
-  go_out26="$(cd "$primary26" && HIMMEL_REPO="$primary26" HOME="$home26" READY_STUB_HEAD="$sha26" PATH="$tmp/ready26:$bin26:$PATH" HIMMEL_CONSOLE_LEG='' HIMMEL_CONSOLE_RELAY='' HANDOVER_DIR="$primary26/handovers" bash "$HERE/go.sh" 26260 "$sha26" 2>/dev/null)"
+  go_out26="$(cd "$primary26" && HIMMEL_REPO="$primary26" HOME="$home26" USER_SLUG=u READY_STUB_HEAD="$sha26" PATH="$tmp/ready26:$bin26:$PATH" HIMMEL_CONSOLE_LEG='' HIMMEL_CONSOLE_RELAY='' HANDOVER_DIR="$primary26/handovers" bash "$HERE/go.sh" --contract yes 26260 "$sha26" 2>/dev/null)"
 else
   go_out26="SKIPPED: unsafe GO root"
 fi
@@ -2709,7 +3096,7 @@ EOF
 chmod 755 "$gate_script26"
 rc2=0
 ( cd "$worktree26" && HOME="$home26" HANDOVER_DIR="$worker_handover_dir26" bash "$gate_script26" ) >/dev/null 2>&1 || rc2=$?
-check "HANDOVER_DIR e2e: go.sh wrote the GO from the chief cwd" "$go_out26" "$primary26/handovers/.locks/go/26260.$sha26"
+check "HANDOVER_DIR e2e: go.sh wrote the GO from the chief cwd" "${go_out26##*$'\n'}" "$primary26/handovers/.locks/go/26260.$sha26"
 check "HANDOVER_DIR e2e: go_gate resolved from a linked worktree (HANDOVER_DIR only) finds the GO" "$rc2" "0"
 
 # --- 27. An unprofiled launch is REFUSED, not silently launched
@@ -2824,6 +3211,35 @@ not_contains "28c record holds no env value (canary secret)" "$rec28" "hunter2-c
 not_contains "28c record holds no env value (canary key)" "$rec28" "sk-canary-not-real"
 check "28c record carries only the fixed launch-metadata keys" "$(printf '%s\n' "$rec28" | tr ' ' '\n' | sed 1d | cut -d= -f1 | paste -sd, -)" "profile,lane,model,role,session,session_id,launched"
 
+r28w="$tmp/Repo28W"; mkdir -p "$r28w"; git -C "$r28w" init -q
+git -C "$r28w" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+git -C "$r28w" worktree add -q "$tmp/repo28w-x" -b feat/x 2>/dev/null
+git -C "$r28w" worktree add -q "$tmp/repo28w-plus" -b 'feat/x+y' 2>/dev/null
+git -C "$r28w" worktree add -q --detach "$tmp/repo28w-det" 2>/dev/null
+d28w="$tmp/c28w"; mk_launch_stubs "$d28w" "PROJ-3270-N8-wt"
+rc=0; run_worker "$d28w" "$tmp/repo28w-x" "PROJ-3270-N8-wt" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+wait_record "$d28w" || true
+check "28c-wt real launch from a linked worktree on feat/x: exit 0" "$rc" "0"
+rec28w="$(ll_line PROJ-3270-N8-wt)"
+contains "28c-wt record names the branch and the repo before launched=" "$rec28w" " branch=feat/x repo=repo28w launched="
+check "28c-wt record's key set gains branch and repo" "$(printf '%s\n' "$rec28w" | tr ' ' '\n' | sed 1d | cut -d= -f1 | paste -sd, -)" "profile,lane,model,role,session,session_id,branch,repo,launched"
+nb28() {
+  local rc=0 rec
+  mk_launch_stubs "$2" "$4"
+  ( cd "$tmp" && run_worker "$2" "$3" "$4" "claude-sonnet-5" >/dev/null 2>&1 ) || rc=$?
+  wait_record "$2" || true
+  rec="$(ll_line "$4")"
+  check "28c-nb $1: exit 0" "$rc" "0"
+  contains "28c-nb $1: the launch is still recorded" "$rec" " session=$4 "
+  not_contains "28c-nb $1: no branch= field" "$rec" " branch="
+  not_contains "28c-nb $1: no repo= field" "$rec" " repo="
+  contains "28c-nb $1: the arm log WARNs" "$(cat "$2/log" 2>/dev/null || true)" "WARN launch record has no branch"
+}
+nb28 "detached HEAD" "$tmp/c28nd" "$tmp/repo28w-det" "PROJ-3270-N9-det"
+nb28 "feat/x+y is outside the pattern" "$tmp/c28np" "$tmp/repo28w-plus" "PROJ-3270-N10-plus"
+HEADED_ARM_REPO='' RUN_WORKER_ARGS='--lane claudex --no-profile' RUN_WORKER_WRAP="env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" \
+  nb28 "--lane claudex from the primary checkout (the canary's shape)" "$tmp/c28nc" "" "PROJ-3270-N11-canary"
+
 d28b="$tmp/c28b"; mk_launch_stubs "$d28b" "PROJ-3270-N3-noprof"; mkdir -p "$tmp/repo28b"
 RUN_WORKER_ARGS='--no-profile' run_worker "$d28b" "$tmp/repo28b" "PROJ-3270-N3-noprof" "claude-sonnet-5" >/dev/null 2>&1 || true
 wait_record "$d28b" || true
@@ -2865,7 +3281,7 @@ WORKER_SESSION_CLAUDE_BIN=/tmp/stale-claude-codex-bin \
 wait_record "$d28e" || true
 env28e="$(cat "$d28e/env-record" 2>/dev/null || true)"
 check "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: exit 0" "$rc" "0"
-contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: env-record was actually produced (judge still gets its high default)" "$env28e" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: env-record was actually produced (judge still gets its medium default)" "$(cat "$d28e/record" 2>/dev/null || true)" "--effort medium"
 not_contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: does not reach the armed process env" "$env28e" "WORKER_SESSION_CLAUDE_BIN=/tmp/stale-claude-codex-bin"
 contains "full --judge launch exports HIMMEL_CONSOLE_JUDGE=1 (guard-judge-writes.sh marker)" "$env28e" "HIMMEL_CONSOLE_JUDGE=1"
 # the judge guard is bound to THIS judge's doc and qid. A doc
@@ -2914,7 +3330,7 @@ CLAUDE_CODE_EFFORT_LEVEL=low HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
 wait_record "$d28g" || true
 env28g="$(cat "$d28g/env-record" 2>/dev/null || true)"
 check "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: exit 0" "$rc" "0"
-contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: judge still gets high" "$env28g" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: judge still gets medium" "$(cat "$d28g/record" 2>/dev/null || true)" "--effort medium"
 not_contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: ambient low never reaches the armed process" "$env28g" "CLAUDE_CODE_EFFORT_LEVEL=low"
 
 # Control: a chief's DELIBERATE override (HIMMEL_CONSOLE_JUDGE_EFFORT) still
@@ -2922,13 +3338,19 @@ not_contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: ambient
 # impossible, only the ambient/inherited kind.
 d28h="$tmp/c28h"; mk_launch_stubs "$d28h" "PROJ-3795-N4-effortoverride"; mkdir -p "$tmp/repo28h"
 rc=0
-HIMMEL_CONSOLE_JUDGE_EFFORT=medium \
+HIMMEL_CONSOLE_JUDGE_EFFORT=low \
   RUN_WORKER_ARGS='--judge' run_worker "$d28h" "$tmp/repo28h" "PROJ-3795-N4-effortoverride" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d28h" || true
-env28h="$(cat "$d28h/env-record" 2>/dev/null || true)"
 check "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: exit 0" "$rc" "0"
-contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the override wins" "$env28h" "CLAUDE_CODE_EFFORT_LEVEL=medium"
-not_contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the high default is not also present" "$env28h" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the override wins" "$(cat "$d28h/record" 2>/dev/null || true)" "--effort low"
+not_contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the medium default is not also present" "$(cat "$d28h/record" 2>/dev/null || true)" "--effort medium"
+d28hi="$tmp/c28hi"; mk_launch_stubs "$d28hi" "PROJ-3795-N4-effortoverridehigh"; mkdir -p "$tmp/repo28hi"
+rc=0
+HIMMEL_CONSOLE_JUDGE_EFFORT=high \
+  RUN_WORKER_ARGS='--judge' run_worker "$d28hi" "$tmp/repo28hi" "PROJ-3795-N4-effortoverridehigh" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+wait_record "$d28hi" || true
+check "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: exit 0" "$rc" "0"
+contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: the explicit high wins" "$(cat "$d28hi/record" 2>/dev/null || true)" "--effort high"
 
 # The chief marker a chief session carries must never reach a worker it arms;
 # admission authority is the chief's alone.
@@ -2956,7 +3378,7 @@ wait_record "$d28i" || true
 env28i="$(cat "$d28i/env-record" 2>/dev/null || true)"
 check "full --judge launch, both seams set: exit 0" "$rc" "0"
 contains "full --judge launch, both seams set: WORKER_SESSION_CLAUDE_BIN takes the seam's value" "$env28i" "WORKER_SESSION_CLAUDE_BIN=/tmp/test-claude-stub"
-contains "full --judge launch, both seams set: effort override applied" "$env28i" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "full --judge launch, both seams set: effort override applied" "$(cat "$d28i/record" 2>/dev/null || true)" "--effort medium"
 not_contains "full --judge launch, both seams set: HEADED_ARM_WORKER_CLAUDE_BIN itself never reaches the armed process (cannot leak into a nested arm)" "$env28i" "HEADED_ARM_WORKER_CLAUDE_BIN="
 not_contains "full --judge launch, both seams set: HIMMEL_CONSOLE_JUDGE_EFFORT itself never reaches the armed process (cannot leak into a nested arm)" "$env28i" "HIMMEL_CONSOLE_JUDGE_EFFORT="
 
@@ -3063,10 +3485,22 @@ check "29c ... and no inbox line" "$(wc -l < "$lr_inbox")" "$lr_before"
 lr_rc=0; HIMMEL_CONSOLE_NAME=lr-chief bash "$SCRIPT" --profile worker-impl PROJ-29-N3-short "$lr_doc" >/dev/null 2>&1 || lr_rc=$?
 check "29d a usage refusal exits 2" "$lr_rc" "2"
 contains "29d ... and the chief inbox names the session" "$(cat "$lr_inbox")" "LAUNCH-REFUSED PROJ-29-N3-short"
+lr_other_inbox="${lr_inbox%/*}/inherited-chief.md"; : > "$lr_other_inbox"
+lr_inh_log="$tmp/inherited-29h.log"
+lr_rc=0; HIMMEL_CONSOLE_NAME=lr-chief LOG="$lr_inh_log" NAME=inherited-session CHIEF_NAME=inherited-chief bash "$SCRIPT" --profile worker-impl PROJ-29-N8-inherit "$lr_doc" >/dev/null 2>&1 || lr_rc=$?
+check "29h a usage refusal with LOG, NAME and CHIEF_NAME exported exits 2" "$lr_rc" "2"
+check "29h ... never writes the inherited LOG" "$([ -e "$lr_inh_log" ] && echo wrote || echo none)" "none"
+check "29h ... never routes to the inherited CHIEF_NAME" "$(wc -c < "$lr_other_inbox" | tr -d ' ')" "0"
+not_contains "29h ... never names the inherited NAME" "$(cat "$lr_inbox")" "inherited-session"
+contains "29h ... names the scanned session to the scanned chief" "$(cat "$lr_inbox")" "LAUNCH-REFUSED PROJ-29-N8-inherit"
 lr_form="$(sed -n '/^setsid nohup bash scripts\/handover\/chief-kit\/headed-arm-worker.sh/,/&$/p' "$HERE/../../../docs/handover/running-a-chief.md")"
 contains "29e the documented launch form passes --fleet" "$lr_form" "--fleet"
 not_contains "29e the documented launch form no longer sends stderr to /dev/null" "$lr_form" ">/dev/null 2>&1"
 contains "29e the documented launch form logs stderr" "$lr_form" "2>&1 &"
+lr_tpl="$(sed -n '/^4\. Launch:/,/^5\. /p' "$HERE/../../../docs/handover/chief-sections/dispatch.md")"
+contains "29e the chief template's launch line passes --fleet" "$lr_tpl" "--fleet"
+contains "29e the chief template's launch line runs launch-confirm.sh" "$lr_tpl" "launch-confirm.sh"
+not_contains "29e the chief template's launch line no longer sends stderr to /dev/null" "$lr_tpl" ">/dev/null 2>&1"
 d29f="$tmp/c29f"; mk_launch_stubs "$d29f" "PROJ-29-N6-ok"; mkdir -p "$tmp/repo29f"
 lr_since=$(date +%s); lr_rc=0; run_worker "$d29f" "$tmp/repo29f" "PROJ-29-N6-ok" "claude-sonnet-5" >/dev/null 2>&1 || lr_rc=$?
 check "29f a launch that starts its session exits 0" "$lr_rc" "0"
@@ -3081,6 +3515,144 @@ contains "29g ... and closes it with LAUNCH-REFUSED" "$(cat "$tmp/c29g/log" 2>/d
 contains "29g ... and the chief inbox carries it" "$(cat "$lr_inbox")" "LAUNCH-REFUSED PROJ-29-N7-noguard cannot load"
 
 
+l1_launch() {
+  local tree="$tmp/tree-l1-$1" name="PROJ-9631-N1-l1$1" doc
+  mk_anchorless_tree "$tree"
+  rm "$tree/scripts/lib/fleet-reservation-key.sh"
+  # shellcheck disable=SC2016
+  printf '. %q\nif [ %q = every ] || [ ! -e %q ]; then echo x >> %q; rm -rf "$SLOTS/.admit"; fi\n' \
+    "$(cd "$HERE/../../lib" && pwd)/fleet-reservation-key.sh" "$2" "$tree/fired" "$tree/fired" > "$tree/scripts/lib/fleet-reservation-key.sh"
+  printf '%s\n' '#!/usr/bin/env bash' "touch '$tree/target-ran'" 'exit 0' > "$tree/target.sh"
+  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$tree/ps"
+  chmod 755 "$tree/target.sh" "$tree/ps"; mkdir -p "$tree/proc"
+  mkdir -p "$tmp/l1-$1"; doc="$tmp/l1-$1/$name.md"; fx_brief "# $name" > "$doc"
+  l1_manifest="$tmp/l1-$1/fleet.json"
+  bash "$HERE/fleet-manifest.sh" control init "$l1_manifest" --target 4 >/dev/null || return 1
+  bash "$HERE/fleet-manifest.sh" control set "$l1_manifest" --mode active --expect-gen 1 >/dev/null || return 1
+  bash "$HERE/fleet-manifest.sh" add "$l1_manifest" "$doc" --lane native --pending >/dev/null || return 1
+  l1_tree="$tree" l1_log="$tmp/log-l1-$1" l1_rc=0
+  FLEET_ADMIT_LAUNCH_WAIT_SECS=10 FLEET_PS_CMD="$tree/ps" FLEET_PROC="$tree/proc" CADENCE_USAGE_SKIP_REFRESH=1 \
+    CADENCE_USAGE_CACHE="$tmp/no-native-cache" HEADED_ARM_WORKER_TARGET="$tree/target.sh" \
+    HEADED_ARM_WORKER_PREFLIGHT="$tree/scripts/lib/usage-preflight.sh" \
+    bash "$SCRIPT" --no-profile --fleet "$l1_manifest" "$name" "$doc" "$tmp/sig-l1-$1" "$PAST" "$l1_log" claude-sonnet-5-5 >/dev/null 2>&1 || l1_rc=$?
+  l1_cause="$(jq -rs --arg n "$name" '[.[] | select(.name == $n)] | last | .cause' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
+  [ -e "$tree/fired" ] || grep -E 'bank-preflight|fleet-runtime|refusing' "$l1_log" 2>/dev/null | tail -4
+}
+if ! command -v flock >/dev/null 2>&1; then
+  echo "SKIP - L1/L1c: fleet-manifest.sh needs util-linux flock, absent here"
+else
+l1_launch every every
+check "L1 the whole-lock loss trigger fired" yes "$([ -e "$l1_tree/fired" ] && echo yes || echo no)"
+check "L1 a lock lost on every pass: exit 10" 10 "$l1_rc"
+check "L1 ... recorded as an admission refusal, not a pause" fleet-admission "$l1_cause"
+check "L1 ... the log holds the preflight's lost-lock refusal" yes "$(grep -qF 'was lost during admission (pre-reserve) and the re-admissions did not keep it' "$l1_log" && echo yes || echo no)"
+check "L1 ... and never the fleet cap" no "$(grep -qE 'fleet-size cap reached|FLEET_CAP_OK' "$l1_log" && echo yes || echo no)"
+l1_launch once once
+check "L1c the whole-lock loss trigger fired once" 1 "$(grep -c x "$l1_tree/fired" 2>/dev/null)"
+check "L1c a lock lost once: the launch passes the preflight" no "$(grep -q 'fleet admission refused' "$l1_log" && echo yes || echo no)"
+check "L1c ... after one re-admission" yes "$(grep -qF 'admission lock lost (pre-reserve) — re-running admission (1 of 2)' "$l1_log" && echo yes || echo no)"
+check "L1c ... and the launch reaches its target" yes "$([ -e "$l1_tree/target-ran" ] && echo yes || echo no)"
+check "L1 control: a launch refused on every pass never reaches its target" no "$([ -e "$tmp/tree-l1-every/target-ran" ] && echo yes || echo no)"
+fi
+
+mt_dry() {
+  local doc="$1" mt_envs=(); shift
+  read -r -a mt_envs <<< "${MT_ENV-HIMMEL_CONSOLE=1}"
+  env -u HIMMEL_CONSOLE -u HIMMEL_CONSOLE_LEG -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u HIMMEL_MAINTAINER_ACTION -u WORKER_SESSION_PROFILE ${mt_envs[@]+"${mt_envs[@]}"} \
+    bash "${MT_SCRIPT:-$SCRIPT}" --dry-run "$@" PROJ-9999-leg "$doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 2>&1
+}
+mt_hooks_doc="$tmp/mt-hooks.md";   fx_brief '# fixture brief' '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' > "$mt_hooks_doc"
+mt_noline_doc="$tmp/mt-noline.md"; fx_brief '# fixture brief' '> profile: maintainer-hooks' > "$mt_noline_doc"
+mt_other_doc="$tmp/mt-other.md";   fx_brief '# fixture brief' '> profile: maintainer-hooks' '> **Maintainer:** upkeep-vm — fixture vm upkeep' > "$mt_other_doc"
+mt_noreason_doc="$tmp/mt-noreason.md"; fx_brief '# fixture brief' '> profile: maintainer-hooks' '> **Maintainer:** hook-edit —' > "$mt_noreason_doc"
+mt_wrongprof_doc="$tmp/mt-wrongprof.md"; fx_brief '# fixture brief' '> profile: worker-impl' '> **Maintainer:** hook-edit — fixture hook fix' > "$mt_wrongprof_doc"
+mt_plain_doc="$tmp/mt-plain.md";   fx_brief '# fixture brief' '> profile: worker-impl' > "$mt_plain_doc"
+
+rc=0; out="$(mt_dry "$mt_hooks_doc")" || rc=$?
+check "54a chief + brief naming hook-edit on maintainer-hooks: exit 0" "$rc" "0"
+contains "54a the launch prints the maintainer line (action, profile, decision, grants)" "$out" "maintainer: action=hook-edit profile=maintainer-hooks decision=1465 grants=HIMMEL_HOOK_INTEGRITY_BYPASS_OK"
+d54="$tmp/c54"; mk_launch_stubs "$d54" "PROJ-3545-N1-maint"; mkdir -p "$tmp/repo54"
+some_doc_54="$some_doc"; some_doc="$mt_hooks_doc"
+rc=0; RUN_WORKER_ARGS='' RUN_WORKER_WRAP="env -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u HIMMEL_MAINTAINER_ACTION HIMMEL_CONSOLE=1" \
+  run_worker "$d54" "$tmp/repo54" "PROJ-3545-N1-maint" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+some_doc="$some_doc_54"
+wait_record "$d54" || true
+check "54a real launch from the chief's shell, no bypass in it: exit 0" "$rc" "0"
+contains "54a the launch log carries the maintainer line" "$(cat "$d54/log" 2>/dev/null || true)" "maintainer: action=hook-edit profile=maintainer-hooks decision=1465 grants=HIMMEL_HOOK_INTEGRITY_BYPASS_OK"
+not_contains "54a the cost cohort's launch record stays one line without it" "$(ll_line PROJ-3545-N1-maint)" "maintainer:"
+set54="$(sed -n 's/^WORKER_SESSION_PROFILE_SETTINGS=//p' "$d54/env-record" 2>/dev/null | head -n 1)"
+check "54a the grant rides the profile's settings file, not the launching shell" "$(jq -r '.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK // "none"' "$set54" 2>/dev/null)" "1"
+
+rc=0; out="$(mt_dry "$mt_other_doc")" || rc=$?
+check "54b an action absent from the list: exit 2" "$rc" "2"
+contains "54b ... naming the list" "$out" "maintainer-actions.tsv"
+rc=0; out="$(mt_dry "$mt_noline_doc")" || rc=$?
+check "54b no Maintainer line: exit 2" "$rc" "2"
+contains "54b ... naming the missing line" "$out" "> **Maintainer:**"
+rc=0; out="$(mt_dry "$mt_noreason_doc")" || rc=$?
+check "54b an empty reason: exit 2" "$rc" "2"
+rc=0; out="$(MT_ENV='' mt_dry "$mt_hooks_doc")" || rc=$?
+check "54b a shell without the chief marker: exit 2" "$rc" "2"
+contains "54b ... saying only the chief launches it" "$out" "chief"
+rc=0; out="$(MT_ENV='HIMMEL_CONSOLE=1 HIMMEL_CONSOLE_LEG=1' MT_SCRIPT="$LAUNCH_TREE/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
+check "54b a worker's shell (worker marker set): exit 2" "$rc" "2"
+rc=0; out="$(mt_dry "$mt_hooks_doc" --headless)" || rc=$?
+check "54b --headless: exit 2" "$rc" "2"
+rc=0; out="$(mt_dry "$mt_hooks_doc" --lane claudex)" || rc=$?
+check "54b a non-native lane: exit 2" "$rc" "2"
+rc=0; out="$(mt_dry "$mt_hooks_doc" --profile maintainer-hooks,worker-docs)" || rc=$?
+check "54b the maintainer profile in a comma list: exit 2" "$rc" "2"
+rc=0; out="$(mt_dry "$mt_hooks_doc" --judge)" || rc=$?
+check "54b --judge with the maintainer profile: exit 2" "$rc" "2"
+rc=0; out="$(mt_dry "$mt_wrongprof_doc")" || rc=$?
+check "54b a Maintainer line on worker-impl: exit 2" "$rc" "2"
+contains "54b ... naming the profile to pick" "$out" "maintainer-hooks"
+
+rc=0; out="$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_MAINTAINER_ACTION HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 bash "$SCRIPT" --dry-run PROJ-9999-leg "$mt_hooks_doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 2>&1)" || rc=$?
+check "54c the bypass-queue shell + a maintainer brief: exit 0" "$rc" "0"
+contains "54c ... launches on worker-impl" "$out" "profile=worker-impl"
+not_contains "54c ... with no maintainer line" "$out" "maintainer: action="
+rc=0; out="$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_MAINTAINER_ACTION HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 bash "$SCRIPT" --dry-run PROJ-9999-leg "$mt_wrongprof_doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 2>&1)" || rc=$?
+check "54c the bypass-queue shell + a Maintainer line on worker-impl: exit 0" "$rc" "0"
+
+mt_tree="$tmp/mt-tree"; mk_anchorless_tree "$mt_tree"
+rm "$mt_tree/scripts/handover/chief-kit/maintainer-actions.tsv"
+awk -F'\t' 'BEGIN { OFS = "\t" } /^#/ { print; next } { $2 = "-"; print }' "$HERE/maintainer-actions.tsv" > "$mt_tree/scripts/handover/chief-kit/maintainer-actions.tsv"
+rc=0; out="$(MT_SCRIPT="$mt_tree/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
+check "54e a list whose grants differ from the profile's settings env: exit 2" "$rc" "2"
+contains "54e ... naming the mismatch" "$out" "settings env"
+mt_repo_root="$(cd "$HERE/../../.." && pwd)"
+mt_hookw_doc="$tmp/mt-hookw.md"
+printf '%s\n' '---' "resume_cwd: $mt_repo_root" 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' \
+  '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' '> **Writes:** scripts/hooks/block-worker-write-fence.sh' > "$mt_hookw_doc"
+mt_hookw_plain_doc="$tmp/mt-hookw-plain.md"
+printf '%s\n' '---' "resume_cwd: $mt_repo_root" 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' \
+  '> profile: worker-impl' '> **Writes:** scripts/hooks/block-worker-write-fence.sh' > "$mt_hookw_plain_doc"
+rc=0; out="$(mt_dry "$mt_hookw_doc")" || rc=$?
+check "54f a hook-editing brief on maintainer-hooks launches from the chief's shell with no bypass in it: exit 0" "$rc" "0"
+contains "54f ... and the launch is the maintainer one" "$out" "maintainer: action=hook-edit"
+rc=0; out="$(mt_dry "$mt_hookw_plain_doc")" || rc=$?
+check "54f control: the same Writes on worker-impl with no grant is refused: exit 2" "$rc" "2"
+contains "54f ... and the refusal names profile maintainer-hooks" "$out" "maintainer-hooks"
+rc=0; out="$(mt_dry "$mt_plain_doc")" || rc=$?
+check "54d a plain worker-impl brief: exit 0" "$rc" "0"
+not_contains "54d ... prints no maintainer line" "$out" "maintainer: action="
+
+if command -v flock >/dev/null 2>&1; then
+  live_census="$tmp/live-worker-census"
+  printf '%s\n' '#!/bin/bash' > "$live_census"
+  for n in 1 2 3 4 5 6; do printf 'echo "%s claude -n HIMMEL-sim-N%s --autocompact 200000"\n' "$((4194290 + n))" "$n" >> "$live_census"; done
+  chmod 755 "$live_census"
+  rc=0; out="$(WORKER_SESSION_REMOTE_CONTROL=HIMMEL-sim-N1 WORKER_SESSION_DOC="$tmp/live-worker-doc.md" \
+    WORKER_SESSION_ATTEMPT_ID=20261130T000000Z-1-1 HIMMEL_CONSOLE_LEG=1 FLEET_PS_CMD="$live_census" bash "$HERE/test-headed-arm-worker.sh" --fleet-rows-only 2>&1)" || rc=$?
+  check 'live worker: the fleet rows pass under a simulated worker session environment' 0 "$rc"
+  not_contains 'live worker: no fleet row fails under a simulated worker session environment' "$out" 'FAIL - fleet'
+fi
+prefacecontent55="$(cat "$preface17b" 2>/dev/null || true)"
+contains "55 R3 the composed preface says to search with Grep/Glob when the tools list them" "$prefacecontent55" \
+  "when your tools list them, else \`git grep\`/\`git ls-files\`"
+not_contains "55 R3 the composed preface no longer bans Grep/Glob" "$prefacecontent55" "no Grep/Glob"
+not_contains "55 R4 the composed preface no longer says to probe context fill" "$prefacecontent55" "Probe context fill"
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-headed-arm-worker.sh"

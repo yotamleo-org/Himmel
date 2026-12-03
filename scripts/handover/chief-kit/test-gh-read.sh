@@ -42,6 +42,9 @@ lacks() { # <name> <needle> <haystack>
 READTOK=ghp_READTOKEN0123456789
 mkdir -p "$W/bin" "$W/home" "$W/root" "$W/emptyroot"
 printf 'himmel_github_token_vm2=%s\n' "$READTOK" > "$W/root/.env"
+READTOK2=ghp_READTOKEN2_0123456789
+mkdir -p "$W/root2" "$W/quota"
+printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' "$READTOK" "$READTOK2" > "$W/root2/.env"
 : > "$W/emptyroot/.env"
 cat > "$W/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -61,6 +64,14 @@ if [ "${GH_TOKEN:-}" = "ghp_READTOKEN0123456789" ] && [ -n "${GH_STUB_READFAIL:-
         scope) echo "gh: Resource not accessible by personal access token" >&2 ;;
         auth) echo "gh: HTTP 401: Bad credentials" >&2 ;;
         notfound) echo "gh: HTTP 404: Not Found" >&2 ;;
+        resolve) echo "GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)" >&2 ;;
+        *) echo "gh: HTTP 403: API rate limit exceeded for user" >&2 ;;
+    esac
+    exit 1
+fi
+if [ "${GH_TOKEN:-}" = "ghp_READTOKEN2_0123456789" ] && [ -n "${GH_STUB_READ2FAIL:-}" ]; then
+    case "$GH_STUB_READ2FAIL" in
+        notfound) echo "gh: HTTP 404: Not Found" >&2 ;;
         *) echo "gh: HTTP 403: API rate limit exceeded for user" >&2 ;;
     esac
     exit 1
@@ -76,7 +87,8 @@ mkdir -p "$W/ghcfg" "$W/xdg/config" "$W/xdg/data" "$W/xdg/cache" "$W/himmelcfg" 
 export GHLOG="$W/gh.log" HOME="$W/home" PATH="$W/bin:$PATH" GH_CONFIG_DIR="$W/ghcfg" HIMMEL_SECRETS_KEYRING=off \
     XDG_CONFIG_HOME="$W/xdg/config" XDG_DATA_HOME="$W/xdg/data" XDG_CACHE_HOME="$W/xdg/cache" HIMMEL_CONFIG_DIR="$W/himmelcfg"
 # only fixture tokens may be visible: the ambient token, the keyring and a systemd credential dir are all closed
-unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY \
+    WALLET_LOCKED WALLET_BUS_LOG WALLET_TOK_vm2 WALLET_TOK_vm GH_READ_ENV_KEYRING BASH_ENV
 # control: a forced mismatch must print the token shortened, never whole (a passing run never reaches redact otherwise)
 redaction_probe="$( (check "redaction probe" "$READTOK" "not-the-token") 2>&1)"
 has "A0 a failing assertion prints a token shortened" "<ghp…(" "$redaction_probe"
@@ -310,7 +322,31 @@ GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/emptyroot" bash "$HELPER" run v
 check "G1b no read token: the read is counted on main in its REST bucket" "main core" "$(cat "$W/used")"
 : > "$W/used"
 GH_STUB_READFAIL=1 GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" pr view 12 >/dev/null 2>&1
-check "G2 a read retried on main counts both attempts" "read graphql|main graphql" "$(tr '\n' '|' < "$W/used" | sed 's/|$//')"
+check "G2 a read retried on main counts both attempts" "read graphql|main graphql rl pr view 12" "$(tr '\n' '|' < "$W/used" | sed 's/|$//')"
+for g6 in "auth|auth" "notfound|http404" "resolve|notfound" "scope|auth"; do
+    : > "$W/used"
+    GH_STUB_READFAIL="${g6%%|*}" GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" pr view 5765 -R yotamleo-org/Himmel --json headRefOid --jq .headRefOid >/dev/null 2>&1
+    check "G6 a read refused on the read token (${g6%%|*}) is retried on main with its reason and what it read" \
+        "read graphql|main graphql ${g6#*|} pr view 5765 -R yotamleo-org/Himmel" "$(tr '\n' '|' < "$W/used" | sed 's/|$//')"
+done
+: > "$W/used"
+GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "repos/o/r/actions/runs?access_token=0123456789abcdef0123456789abcdef01234567&per_page=100" --jq '.x' >/dev/null 2>&1
+check "G6b an api read names its path without its query string" \
+    "main core http404 api repos/o/r/actions/runs" "$(sed -n 2p "$W/used")"
+lacks "G6c no row carries a 40-hex token from the query" "0123456789abcdef0123456789abcdef01234567" "$(cat "$W/used")"
+: > "$W/used"
+GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "search/issues?q=private terms" --jq '.x' >/dev/null 2>&1
+check "G6h a query value with a space is dropped whole" "main core http404 api search/issues" "$(sed -n 2p "$W/used")"
+: > "$W/used"
+GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "repos/o/r/contents/ghp_SECRETDUMMY0123456789" >/dev/null 2>&1
+check "G6g a prefixed token in the path is masked" "main core http404 api repos/o/r/contents/<redacted>" "$(sed -n 2p "$W/used")"
+: > "$W/used"
+GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "repos/o/r/contents/$(printf 'a%.0s' $(seq 1 200))" >/dev/null 2>&1
+check "G6d the summary is cut at 120 characters" "120" "$(sed -n 2p "$W/used" | cut -d' ' -f4- | tr -d '\n' | wc -c | tr -d ' ')"
+: > "$W/used"
+GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api graphql -f query='query { viewer { login } }' >/dev/null 2>&1
+check "G6e a graphql read names only api graphql, never its query" "main graphql http404 api graphql" "$(sed -n 2p "$W/used")"
+check "G6f the read token's own row stays two columns" "read graphql" "$(sed -n 1p "$W/used")"
 : > "$W/used"
 GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" pr comment 12 --body x >/dev/null 2>&1
 GH_READ_OFF=1 GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" pr view 12 >/dev/null 2>&1
@@ -668,6 +704,285 @@ check "F0 control: chief-wait.sh with its PR watch seam default back on gh is a 
 f0_tracked="$(git -C "$REPO" ls-files scripts/handover)"
 check "F0 reads the tracked files (chief-wait.sh is among them, so the empty result below is not vacuous)" "yes" "$(case "$f0_tracked" in (*chief-kit/chief-wait.sh*) echo yes ;; esac)"
 check "F0 no read-shaped gh call under scripts/handover is unjustified" "" "$(printf '%s\n' "$f0_tracked" | python3 -I "$W/f0.py" "$REPO" 2>&1)"
+
+export HIMMEL_QUOTA_DIR="$W/quota"
+now=$(date +%s)
+qrows() {
+    : > "$W/quota/quota.tsv"
+    local r name rem off
+    for r in "$@"; do
+        IFS=: read -r name rem off <<< "$r"
+        printf '%s\tcore\t%s\t5000\t%s\t%s\tok\n' "$name" "$rem" "$((now + off))" "$now" >> "$W/quota/quota.tsv"
+    done
+}
+hrun() {
+    : > "$GHLOG"
+    GH_READ_ENV_ROOT="$1" bash "$HELPER" "${@:2}" >"$W/out" 2>"$W/err"
+    HRC=$?
+}
+glog() { tr '\n' '|' < "$GHLOG" | sed 's/|$//'; }
+qrows main:100:600
+GH_STUB_READFAIL=1 hrun "$W/root" run view 5
+check "H1 a rate-limited read token with main under the floor makes no main call" "tok=$READTOK argv=run view 5" "$(glog)"
+check "H1a the paused read exits 75" "75" "$HRC"
+has "H1b the pause names the core bucket and the main token" "QUOTA-PAUSE github core token=main" "$(cat "$W/err")"
+: > "$W/refused"
+GH_STUB_READFAIL=1 GH_READ_REFUSED_FILE="$W/refused" hrun "$W/root" run view 5
+check "H1c the pause writes one main core rate-limit row" "main core rate-limit" "$(cat "$W/refused")"
+qrows main:4000:600
+GH_STUB_READFAIL=1 hrun "$W/root" run view 5
+check "H1d control: main above the floor still takes the fallback" "tok=$READTOK argv=run view 5|tok=main argv=run view 5" "$(glog)"
+qrows main:100:600
+GH_STUB_READFAIL=1 hrun "$W/root" pr view 12
+check "H1e a GraphQL read is not gated by a core row" "tok=$READTOK argv=pr view 12|tok=main argv=pr view 12" "$(glog)"
+rm -f "$W/quota/quota.tsv"
+GH_STUB_READFAIL=1 hrun "$W/root" run view 5
+check "H1f no quota table: the fallback runs as before" "tok=$READTOK argv=run view 5|tok=main argv=run view 5" "$(glog)"
+
+qrows main:4000:600
+GH_STUB_READFAIL=1 hrun "$W/root2" run view 5
+check "H2 a refused first read token passes the read to the second, not to main" "tok=$READTOK argv=run view 5|tok=$READTOK2 argv=run view 5" "$(glog)"
+check "H2a the second token's answer returns rc 0" "0" "$HRC"
+GH_STUB_READFAIL=1 GH_STUB_READ2FAIL=1 hrun "$W/root2" run view 5
+check "H2b both read tokens refused: main is the last resort" "tok=$READTOK argv=run view 5|tok=$READTOK2 argv=run view 5|tok=main argv=run view 5" "$(glog)"
+GH_STUB_READFAIL=1 GH_STUB_READ2FAIL=1 GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root2" run view 5
+check "H2c no-fallback: both read tokens are tried and main never" "tok=$READTOK argv=run view 5|tok=$READTOK2 argv=run view 5" "$(glog)"
+check "H2d no-fallback: the refused read keeps its non-zero exit" "1" "$HRC"
+
+qrows read:100:600 main:4000:600
+hrun "$W/root2" run view 5
+check "H3 a read token under the floor with its reset ahead is parked: the second serves" "tok=$READTOK2 argv=run view 5" "$(glog)"
+qrows read:100:-10 main:4000:600
+hrun "$W/root2" run view 5
+check "H3a a parked row whose reset has passed is served again" "tok=$READTOK argv=run view 5" "$(glog)"
+qrows read:100:600 main:4000:600
+GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root" run view 5
+check "H3c no-fallback with the only read token parked: no call, not even on main" "" "$(glog)"
+check "H3d no-fallback with the only read token parked: exit 75" "75" "$HRC"
+has "H3e no-fallback pause names the parked read token" "token=read" "$(cat "$W/err")"
+qrows main:4000:600
+GH_STUB_READFAIL=1 GH_STUB_READ2FAIL=notfound GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root2" run view 5
+check "H3f no-fallback: a rate-limited first token and a 404 on the second never reach main" "tok=$READTOK argv=run view 5|tok=$READTOK2 argv=run view 5" "$(glog)"
+check "H3g no-fallback: that refusal keeps its non-zero exit" "1" "$HRC"
+qrows read:100:600 main:4000:600
+GH_STUB_READ2FAIL=notfound GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root2" run view 5
+check "H3h no-fallback: a parked first token and a 404 on the second never reach main" "tok=$READTOK2 argv=run view 5" "$(glog)"
+qrows read:100:600 read2:100:600 main:4000:600
+hrun "$W/root2" run view 5
+check "H3b both read tokens parked with main healthy: the read goes to main" "tok=main argv=run view 5" "$(glog)"
+qrows read:100:600 read2:100:600 main:100:600
+hrun "$W/root2" run view 5
+check "H4 every token under the floor: no call at all" "" "$(glog)"
+check "H4a every token under the floor: exit 75" "75" "$HRC"
+has "H4b every token under the floor: the line names the reset" "reset=" "$(cat "$W/err")"
+qrows main:100:600
+hrun "$W/emptyroot" run view 5
+check "H5 no read token configured: main is called even under the floor (nothing was refused, so nothing falls back)" "tok=main argv=run view 5" "$(glog)"
+rm -f "$W/quota/quota.tsv"
+
+mkdir -p "$W/g0root"
+printf 'touch "%s/g0marker"\n' "$W" > "$W/g0evil.sh"
+rm -f "$W/g0marker"
+_GHR_LOAD_DOTENV="$W/g0evil.sh" run_gh_read "$W/g0root" pr view 12
+check "G0 the environment never chooses the file gh-read.sh sources (_GHR_LOAD_DOTENV is ignored)" "" "$(ls "$W/g0marker" 2>/dev/null)"
+
+SCAN_LOOP='for _n in $(compgen -e); do
+    case "$_n" in WALLET_TOK_vm2|WALLET_TOK_vm) continue ;; esac
+    case "${!_n}" in *"${WALLET_TOK_vm2:-@no-input@}"*|*"${WALLET_TOK_vm:-@no-input@}"*) printf "%s\n" "$_n" >> "$SCAN_SINK" ;; esac
+done'
+mkdir -p "$W/wallet" "$W/wallet-root"
+git init -q "$W/wallet-root" || fail "PH0 the wallet root is a git checkout"
+{ printf '%s\n' '#!/usr/bin/env bash' "$(printf 'SCAN_SINK=%q' "$W/wallet/wallet.leak")" "$SCAN_LOOP"; cat <<'STUB'
+printf 'busctl %s\n' "$*" >> "$WALLET_LOG"
+[ -z "${WALLET_BUS_LOG:-}" ] || printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS-unset}" >> "$WALLET_BUS_LOG"
+if [ "${WALLET_LOCKED:-}" = 1 ]; then echo "b true"; else echo "b false"; fi
+STUB
+} > "$W/wallet/busctl"
+{ printf '%s\n' '#!/usr/bin/env bash' "$(printf 'SCAN_SINK=%q' "$W/wallet/wallet.leak")" "$SCAN_LOOP"; cat <<'STUB'
+printf 'secret-tool %s\n' "$*" >> "$WALLET_LOG"
+[ -z "${WALLET_BUS_LOG:-}" ] || printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS-unset}" >> "$WALLET_BUS_LOG"
+v=""
+case "$*" in
+    "lookup service himmel key himmel_github_token_vm2 scope user") v="${WALLET_TOK_vm2:-}" ;;
+    "lookup service himmel key himmel_github_token_vm scope user") v="${WALLET_TOK_vm:-}" ;;
+esac
+[ -n "$v" ] || exit 1
+printf '%s' "$v"
+STUB
+} > "$W/wallet/secret-tool"
+{ printf '%s\n' '#!/usr/bin/env bash' "$(printf 'SCAN_SINK=%q' "$W/wallet/later.leak")" ': > "$SCAN_SINK"' "$SCAN_LOOP"; cat <<'STUB'
+printf '%s|%s|%s\n' "${_GHR_TOK+set}" "${_GHR_TOK2+set}" "$(sort -u "$SCAN_SINK" | tr '\n' ' ' | sed 's/ $//')"
+STUB
+} > "$W/wallet/later-child"
+mkdir -p "$W/wallet-dn"
+{ printf '%s\n' '#!/usr/bin/env bash' "$(printf 'SCAN_SINK=%q' "$W/wallet-dn/first.leak")" 'if [ ! -e "$SCAN_SINK" ]; then : > "$SCAN_SINK"' "$SCAN_LOOP" 'fi' "$(printf 'exec %q "$@"' "$(command -v dirname)")"; } > "$W/wallet-dn/dirname"
+cat > "$W/wallet/gh" <<STUB
+#!/usr/bin/env bash
+compgen -e >> "$W/wallet/gh.env"
+for n in \$(compgen -e); do
+    case "\$n" in GH_TOKEN|WALLET_TOK_vm2|WALLET_TOK_vm) continue ;; esac
+    case "\${!n}" in *"$READTOK"*|*"$READTOK2"*) printf '%s\n' "\$n" >> "$W/wallet/gh.leak" ;; esac
+done
+echo checked >> "$W/wallet/gh.checked"
+exec "$W/bin/gh" "\$@"
+STUB
+chmod +x "$W/wallet/busctl" "$W/wallet/secret-tool" "$W/wallet/gh" "$W/wallet/later-child" "$W/wallet-dn/dirname"
+WGHLOG="$W/wallet-gh.log"
+in_wallet() {
+    : > "$W/wallet.log"; : > "$WGHLOG"; : > "$W/wallet/gh.env"; : > "$W/wallet/gh.leak"; : > "$W/wallet/wallet.leak"; : > "$W/wallet/gh.checked"; : > "$W/bus.log"
+    GHLOG="$WGHLOG" WALLET_LOG="$W/wallet.log" DBUS_SESSION_BUS_ADDRESS="unix:path=$W/no-bus" \
+        GH_READ_ENV_ROOT="$W/wallet-root" GH_READ_ENV_KEYRING=on PATH="$W/wallet:$PATH" "$@" >"$W/out" 2>"$W/err"
+    WRC=$?
+}
+run_wallet() { in_wallet bash "$HELPER" "$@"; }
+wstarts() { printf '%s %s %s' "$(grep -c . "$W/wallet.log")" "$(grep -c '^busctl ' "$W/wallet.log")" "$(grep -c '^secret-tool ' "$W/wallet.log")"; }
+wglog() { tr '\n' '|' < "$WGHLOG" | sed 's/|$//'; }
+MAIN_MISSING="gh-read: read token missing or unreadable; using the main token for reads"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH1 first token usable: 3 wallet starts (lines, busctl, secret-tool)" "3 1 2" "$(wstarts)"
+check "PH1a the read used the first token" "tok=$READTOK argv=run view 5" "$(wglog)"
+has "PH12 the gh child gets GH_TOKEN" "GH_TOKEN" "$(cat "$W/wallet/gh.env")"
+lacks "PH12a the gh child's environment names no read-token variable" "himmel_github_token_" "$(cat "$W/wallet/gh.env")"
+check "PH12b no file under the fixture root and no stderr holds a fixture token" "" \
+    "$(grep -rlF -e "$READTOK" -e "$READTOK2" "$W/wallet-root" "$W/err")"
+check "PH12c neither wallet.log nor an argv= field holds a fixture token" "" \
+    "$(sed 's/^tok=[^ ]* //' "$WGHLOG" | cat "$W/wallet.log" - | grep -F -e "$READTOK" -e "$READTOK2")"
+check "PH12d the gh child's environment holds no fixture token value but GH_TOKEN and the stub wallet's own inputs; the stub checked its one call" "0 1" \
+    "$(grep -c . "$W/wallet/gh.leak") $(grep -c . "$W/wallet/gh.checked")"
+
+WALLET_TOK_vm2="" WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH2 first missing: the read used the second token" "tok=$READTOK2 argv=run view 5" "$(wglog)"
+check "PH2a first missing: stderr as on main (empty), rc 0" "|0" "$(cat "$W/err")|$WRC"
+
+WALLET_TOK_vm2="ghp_bad token" WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH3 first malformed: the read used the second token" "tok=$READTOK2 argv=run view 5" "$(wglog)"
+check "PH3a first malformed: stderr as on main (empty), rc 0" "|0" "$(cat "$W/err")|$WRC"
+
+GH_STUB_READFAIL=auth WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK run_wallet run view 5
+check "PH4 one token under both names, refused: one read-token attempt, then main" "tok=$READTOK argv=run view 5|tok=main argv=run view 5" "$(wglog)"
+check "PH4a stderr as on main, rc 0" "gh-read: read token refused; using the main token for reads|0" "$(cat "$W/err")|$WRC"
+
+qrows read:100:600 main:4000:600
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH5 first token under the floor: the read used the second token" "tok=$READTOK2 argv=run view 5" "$(wglog)"
+check "PH5a stderr as on main (empty), rc 0" "|0" "$(cat "$W/err")|$WRC"
+rm -f "$W/quota/quota.tsv"
+
+GH_STUB_READFAIL=auth WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH6 first refused: the read rode the second token" "tok=$READTOK argv=run view 5|tok=$READTOK2 argv=run view 5" "$(wglog)"
+check "PH6a first refused: 6 wallet starts (lines, busctl, secret-tool)" "6 2 4" "$(wstarts)"
+check "PH6b stderr as on main (empty), rc 0" "|0" "$(cat "$W/err")|$WRC"
+check "PH6c with both tokens loaded, neither gh child's environment holds a fixture token value but GH_TOKEN and the stub wallet's own inputs; the stub checked both calls" "0 2" \
+    "$(grep -c . "$W/wallet/gh.leak") $(grep -c . "$W/wallet/gh.checked")"
+
+qrows read:100:600 read2:100:600 main:4000:600
+GH_READ_NO_MAIN_FALLBACK=1 WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH7 both read tokens under the floor, no-fallback: no gh call, exit 75" "|75" "$(wglog)|$WRC"
+has "PH7a the QUOTA-PAUSE line names the first read token, as on main" "QUOTA-PAUSE github core token=read remaining=100 floor=500" "$(cat "$W/err")"
+check "PH7b one stderr line, as on main" "1" "$(grep -c . "$W/err")"
+rm -f "$W/quota/quota.tsv"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet pr comment 12 --body x
+check "PH8 a write shape as a program: no wallet start, the main token" "0|tok=main argv=pr comment 12 --body x" "$(grep -c . "$W/wallet.log")|$(wglog)"
+
+WALLET_TOK_vm2="" WALLET_TOK_vm="" run_wallet run view 5
+check "PH9 both missing: the main token" "tok=main argv=run view 5" "$(wglog)"
+check "PH9a both missing: the warning once, stderr as on main, rc 0" "$MAIN_MISSING|0" "$(cat "$W/err")|$WRC"
+
+WALLET_TOK_vm2="ghp_bad token" WALLET_TOK_vm="ghp_bad token" run_wallet run view 5
+check "PH10 both malformed: the main token" "tok=main argv=run view 5" "$(wglog)"
+check "PH10a both malformed: the warning once, stderr as on main, rc 0" "gh-read: read token malformed; using the main token for reads|0" "$(cat "$W/err")|$WRC"
+
+WALLET_LOCKED=1 WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 run_wallet run view 5
+check "PH11 locked wallet: the main token" "tok=main argv=run view 5" "$(wglog)"
+check "PH11a locked wallet: stderr as on main, rc 0" "$MAIN_MISSING|0" "$(cat "$W/err")|$WRC"
+check "PH11b locked wallet: busctl lines only, 2 of them (one per load: the first name, then the second)" "0 2" \
+    "$(grep -vc '^busctl ' "$W/wallet.log") $(grep -c '^busctl ' "$W/wallet.log")"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"; gh_read_init; printf "%s %s" "${_GHR_TOK:+set}" "${_GHR_TOK2:+set}"' _ "$HELPER"
+check "PH13 sourced gh_read_init: both tokens set, 5 wallet starts, as on main" "set set|5 1 4" "$(cat "$W/out")|$(wstarts)"
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"; gh_read run view 5' _ "$HELPER"
+check "PH13b sourced gh_read: the first token, 5 wallet starts, as on main" "tok=$READTOK argv=run view 5|5 1 4" "$(wglog)|$(wstarts)"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"
+    declare -F _ghr_load_first >/dev/null && printf "defined " || printf "undefined "
+    _ghr_load_first; _ghr_load
+    printf "%s %s %s " "${_GHR_TOK2:+set}" "$_GHR_LOADED" "$(grep -c . "$WALLET_LOG")"
+    _ghr_load
+    grep -c . "$WALLET_LOG"' _ "$HELPER"
+check "PH14 half then whole: defined, second token set, state 2, 6 starts, a second _ghr_load adds none" "defined set 2 6 6" "$(cat "$W/out")"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env DBUS_SESSION_BUS_ADDRESS="unix:path=$W/live-bus" \
+    WALLET_BUS_LOG="$W/bus.log" bash "$HELPER" run view 5
+check "PH15 a fixture root with the keyring on: all 3 stub wallet starts saw the dead bus under the root, never the caller's bus" \
+    "3 unix:path=$W/wallet-root/no-bus" "$(grep -c . "$W/bus.log") $(sort -u "$W/bus.log" | tr '\n' ' ' | sed 's/ $//')"
+
+WALLET_TOK_vm2="" WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"; _ghr_load_first; _ghr_load; printf "%s [%s]" "${_GHR_TOK:+set}" "$_GHR_WHY"' _ "$HELPER"
+check "PH16 first missing, second usable: once the load finishes no stale reason is left" "set []" "$(cat "$W/out")"
+
+WALLET_TOK_vm2="ghp_bad token" WALLET_TOK_vm="" run_wallet run view 5
+check "PH17 first malformed, second missing: the main token" "tok=main argv=run view 5" "$(wglog)"
+check "PH17a first malformed, second missing: the warning says malformed, once, rc 0" \
+    "gh-read: read token malformed; using the main token for reads|0" "$(cat "$W/err")|$WRC"
+
+mkdir -p "$W/copy/scripts/lib"
+for f in gh-read.sh timeout-bin.sh load-dotenv.sh himmel-secrets gh-quota.sh gh-graphql-budget.sh; do
+    cp -p "$REPO/scripts/lib/$f" "$W/copy/scripts/lib/" || fail "PH18 copy $f"
+done
+printf 'UNRELATED_FIXTURE_KEY=1\n' > "$W/copy/.env"
+: > "$W/wallet.log"; : > "$WGHLOG"
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 GHLOG="$WGHLOG" WALLET_LOG="$W/wallet.log" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=$W/no-bus" GH_READ_ENV_KEYRING=on HIMMEL_SECRETS_KEYRING=off PATH="$W/wallet:$PATH" \
+    env -u GH_READ_ENV_ROOT -u CREDENTIALS_DIRECTORY -u himmel_github_token_vm2 -u himmel_github_token_vm \
+    bash "$W/copy/scripts/lib/gh-read.sh" run view 5 >"$W/out" 2>"$W/err"
+check "PH18 no fixture root, GH_READ_ENV_KEYRING=on, the keyring off: 0 wallet starts, the main token" \
+    "0|tok=main argv=run view 5" "$(grep -c . "$W/wallet.log")|$(wglog)"
+
+leaks() { sort -u "$1" | tr '\n' ' ' | sed 's/ $//'; }
+outl() { tr '\n' ';' < "$W/out"; }
+LATER="$W/wallet/later-child"
+LOGBOTH="tok=$READTOK argv=run view 5|tok=$READTOK2 argv=run view 5"
+
+LEAK_PROBE=$READTOK WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"; "$2"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"
+check "X0 control: an exported LEAK_PROBE is named by the gh child's scan" "LEAK_PROBE" "$(leaks "$W/wallet/gh.leak")"
+check "X0a control: and by the loader's busctl and secret-tool scan" "LEAK_PROBE" "$(leaks "$W/wallet/wallet.leak")"
+check "X0b control: and by the later child, before and after the read" "||LEAK_PROBE;||LEAK_PROBE;" "$(outl)"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env _GHR_TOK= _GHR_TOK2= bash "$HELPER" run view 5
+check "X1 executed, both names exported empty on entry: the gh child's environment names no token copy" "" "$(leaks "$W/wallet/gh.leak")"
+check "X1a the read still ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env _GHR_TOK= _GHR_TOK2= bash -c '. "$1"; "$2"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"
+check "X2 sourced, both names exported empty on entry: a later child sees neither, before the first read and after it" "||;||;" "$(outl)"
+check "X2a the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
+check "X2b the gh child's environment names no token copy" "" "$(leaks "$W/wallet/gh.leak")"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -a -c '. "$1"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"
+check "X3 set -a before the source: the gh child's environment names no token copy" "" "$(leaks "$W/wallet/gh.leak")"
+check "X3a a later child sees none" "||;" "$(outl)"
+check "X3b the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
+
+GH_STUB_READFAIL=auth WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -a -c '. "$1"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"
+check "X4 set -a, first token refused: neither gh child's environment names a token copy" "" "$(leaks "$W/wallet/gh.leak")"
+check "X4a a later child sees none" "||;" "$(outl)"
+check "X4b the read went to the first token, then the second" "$LOGBOTH" "$(wglog)"
+
+GH_STUB_READFAIL=auth WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env SHELLOPTS=allexport bash "$HELPER" run view 5
+check "X5 allexport inherited, first token refused: neither gh child's environment names a token copy" "" "$(leaks "$W/wallet/gh.leak")"
+check "X5a the second load's own children (busctl, secret-tool) see no token copy" "" "$(leaks "$W/wallet/wallet.leak")"
+check "X5b the read went to the first token, then the second" "$LOGBOTH" "$(wglog)"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -a -c '. "$1"; gh_read_rates; "$2"' _ "$HELPER" "$LATER"
+check "X6 set -a, gh_read_rates: no gh child's environment names a token copy" "" "$(leaks "$W/wallet/gh.leak")"
+check "X6a a later child sees none" "||" "$(tail -n 1 "$W/out")"
+has "X6b the rate_limit call rode the read token" "tok=$READTOK argv=api rate_limit" "$(cat "$WGHLOG")"
+has "X6c the read line shows the read token's count" "read: 4990/5000" "$(cat "$W/out")"
+
+rm -f "$W/wallet-dn/first.leak"
+LEAK_PROBE=$READTOK WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env _GHR_TOK=$READTOK _GHR_TOK2=$READTOK2 PATH="$W/wallet-dn:$W/wallet:$PATH" bash "$HELPER" run view 5
+check "X7 both names exported with fixture tokens on entry: the first child gh-read starts names neither (only the LEAK_PROBE control)" "LEAK_PROBE" "$(leaks "$W/wallet-dn/first.leak")"
+check "X7a and the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
 
 printf '%s fail\n' "$fails"
 [ "$fails" -eq 0 ]

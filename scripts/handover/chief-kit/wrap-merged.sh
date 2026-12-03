@@ -22,14 +22,21 @@
 #                 the window is gone, so the entry is retired with
 #                 `fleet-manifest.sh remove` (rc 1 if that fails) and the run
 #                 goes on. <worker doc> is resolved to its absolute physical path.
-#   3. pull       git -C <primary> pull --ff-only (rc 5).
+#   3. pull       git -C <primary> fetch origin main into refs/remotes/origin/main, then merge --ff-only that ref (rc 5).
 #   4. log        one chief-doc bullet, skipped when `MERGED #<n> → <sha8>`
 #                 is already in the doc (rc 6):
 #                 MERGED #<n> → <sha8> (<label>, <ticket> <status>). <label> WRAPPED, window closed.
 #                 <status> is read with the Jira CLI `get`; this script never
 #                 transitions a ticket. An unreadable status is `?`.
+#   4b. worktree  best effort, never fails the wrap: the worker doc's resume_cwd, when it is a
+#                 `<repo>/.claude/worktrees/<name>` path, goes through `worktree.sh prune --only`
+#                 (run from <repo>; a dirty, unmerged, locked or in-use tree and the primary
+#                 checkout are refused there; an `in use` refusal is retried 3 times, WM_PRUNE_WAIT
+#                 2 s apart). Prints worktree=pruned|gone|kept:<reason> <path>|skip:<why>.
+#                 Seam: WM_WORKTREE (one executable, else worktree.sh beside this kit).
 #   5. board      board.mjs --doc <chief doc> --changed (rc 7); its output is
-#                 passed through.
+#                 passed through. board.mjs rc 3 (its tick stalled) is a warning,
+#                 not a failure: the chief's board timer re-renders the board.
 #   5. tracker    best effort, never fails the wrap: when the chief doc has a
 #                 `tracker:` line, jira mirror + jira versions (snapshot next to the
 #                 mirror) + tracker.py render, each under WM_TRACKER_TIMEOUT (120 s).
@@ -41,7 +48,7 @@
 #                 grouped by the plan's priority line, to <doc dir>/roadmap-remaining-<version>.md from the
 #                 mirror step 5 just refreshed. Prints remaining=CHANGED|UNCHANGED|failed:<why>|skip[:<why>].
 #   5c. focus     best effort, never fails the wrap: the chief doc's `focus-version:` line (a version, `auto`,
-#                 or no line beside `release: <R>`; `none` skips) runs focus-refresh.sh under WM_FOCUS_TIMEOUT (300 s) and prints focus=ok|busy|DIRTY:<age>|
+#                 or no line beside `release: <R>`; `none` skips) runs focus-refresh.sh under WM_FOCUS_TIMEOUT (default FOCUS_REFRESH_BUDGET + 30 s) and prints focus=ok|busy|DIRTY:<age>|
 #                 FAILED:<stage>|skip. Seam: WM_FOCUS. After focus=ok each line of
 #                 <doc dir>/focus-drift.txt is printed as `drift: <line>`.
 #   6. board      (as above)
@@ -65,6 +72,7 @@ if [ -n "${WM_CLOSE:-}" ]; then CLOSE=("$WM_CLOSE"); else CLOSE=(bash "$HERE/clo
 if [ -n "${WM_BOARD:-}" ]; then BOARD=("$WM_BOARD"); else BOARD=(node "$HERE/board.mjs"); fi
 if [ -n "${WM_TRACKER_PY:-}" ]; then TRACKER=("$WM_TRACKER_PY"); else TRACKER=(python3 "$HERE/tracker.py"); fi
 if [ -n "${WM_FOCUS:-}" ]; then FOCUS=("$WM_FOCUS"); else FOCUS=(bash "$HERE/focus-refresh.sh"); fi
+if [ -n "${WM_WORKTREE:-}" ]; then WORKTREE=("$WM_WORKTREE"); else WORKTREE=(bash "$HERE/../../worktree.sh"); fi
 
 usage() { echo "usage: wrap-merged.sh --doc <chief doc> --fleet <manifest> <worker doc> [--pr <n>]" >&2; exit 2; }
 BOARD_ON_FAIL=""
@@ -138,7 +146,8 @@ else
 fi
 
 # 3. pull
-"$GIT" -C "$PRIMARY" pull --ff-only || fail pull "git -C $PRIMARY pull --ff-only" 5
+{ "$GIT" -C "$PRIMARY" fetch origin +refs/heads/main:refs/remotes/origin/main && "$GIT" -C "$PRIMARY" merge --ff-only refs/remotes/origin/main; } \
+    || fail pull "git -C $PRIMARY fetch origin +refs/heads/main:refs/remotes/origin/main, then merge --ff-only refs/remotes/origin/main" 5
 
 # 4. log
 if grep -Fq "MERGED #$PR → $sha8" "$DOC"; then
@@ -151,6 +160,34 @@ else
     text="MERGED #$PR → $sha8 ($label, ${ticket:-no-ticket} $status). $label WRAPPED, window closed."
     bash "$HERE/append-results.sh" "$DOC" "$text" || fail log "append-results.sh" 6
 fi
+
+worktree_prune() {
+    local wt repo out rc try=0 reason
+    wt="$(awk '/^---[[:space:]]*$/ { n++; next } n == 1 && /^resume_cwd:/ { sub(/^resume_cwd:[[:space:]]*/, ""); print; exit } n >= 2 { exit }' "$WORKER")"
+    wt="${wt%\"}"; wt="${wt#\"}"
+    [ -n "$wt" ] || { echo "worktree=skip:no-resume_cwd"; return 0; }
+    case "$wt" in
+        */.claude/worktrees/?*) ;;
+        *) echo "worktree=skip:not-a-worktree-path $wt"; return 0 ;;
+    esac
+    case "${wt#*/.claude/worktrees/}" in */*) echo "worktree=skip:not-a-worktree-path $wt"; return 0 ;; esac
+    [ -d "$wt" ] || { echo "worktree=gone"; return 0; }
+    repo="${wt%/.claude/worktrees/*}"
+    while :; do
+        out="$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; cd "$repo" && timeout -k 5 "${WM_PRUNE_TIMEOUT:-120}" "${WORKTREE[@]}" prune --only "$wt" 2>&1 </dev/null)"; rc=$?  # gnu-ok: Linux-only kit
+        [ "$rc" -ne 0 ] || break
+        case "$out" in *'in use'*) ;; *) break ;; esac
+        [ "$try" -lt 3 ] || break
+        try=$((try + 1)); sleep "${WM_PRUNE_WAIT:-2}"
+    done
+    if [ "$rc" -eq 0 ]; then echo "worktree=pruned"; return 0; fi
+    if [ ! -d "$wt" ]; then echo "worktree=gone"; return 0; fi
+    reason="$(printf '%s\n' "$out" | sed -n -e '/uncommitted\|in use\|is locked\|PR not merged\|not a prune candidate/{p;q;}')"
+    [ -n "$reason" ] || reason="$(printf '%s\n' "$out" | tail -n 1)"
+    echo "worktree=kept:${reason:-worktree.sh exited $rc} $wt"
+    return 0
+}
+worktree_prune
 
 # 5. tracker - best effort, never fails the wrap. The chief doc's `tracker:` line
 # opts in (the same line, plan dir and paths tick.sh's tracker= reads). Mirror Jira,
@@ -183,7 +220,21 @@ tracker_refresh() {
     [ "$rc" -eq 0 ] || { echo "tracker=failed:mirror-rc$rc"; return 0; }
     JIRA_PROJECT_KEY="$pk" timeout -k 5 "$tmo" "${jira[@]}" versions > "$mir.versions.tsv.tmp.$$" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
     if [ "$rc" -ne 0 ]; then rm -f "$mir.versions.tsv.tmp.$$"; echo "tracker=failed:versions-rc$rc"; return 0; fi
-    mv -f "$mir.versions.tsv.tmp.$$" "$mir.versions.tsv" || { echo "tracker=failed:versions-write"; return 0; }
+    (
+        flock -w "$tmo" 9 || exit 3  # prim-ok: the wait is bounded by WM_TRACKER_TIMEOUT; with_lock waits without limit
+        if [ -f "$mir.versions.tsv" ]; then
+            old="$(wc -l < "$mir.versions.tsv")" && new="$(wc -l < "$mir.versions.tsv.tmp.$$")" || exit 4
+            [ $((new * 2)) -ge "$old" ] || exit 5
+        fi
+        mv -f "$mir.versions.tsv.tmp.$$" "$mir.versions.tsv" || exit 6
+    ) 9> "$mir.versions.lock"; rc=$?
+    case "$rc" in
+        0) ;;
+        3) rm -f "$mir.versions.tsv.tmp.$$"; echo "tracker=failed:versions-lock"; return 0 ;;
+        4) rm -f "$mir.versions.tsv.tmp.$$"; echo "tracker=failed:versions-read"; return 0 ;;
+        5) rm -f "$mir.versions.tsv.tmp.$$"; echo "tracker=failed:versions-shrunk"; return 0 ;;
+        *) rm -f "$mir.versions.tsv.tmp.$$"; echo "tracker=failed:versions-write"; return 0 ;;
+    esac
     MIRROR_FRESH="$mir"
     # one writer per page: a focus-version chief's page is focus-refresh's
     ! focus_owned || { echo "tracker=skip:focus"; return 0; }
@@ -236,9 +287,11 @@ remaining_refresh
 # refresh (focus-refresh.sh, bounded) reuses the mirror step 5 just refreshed.
 # Prints focus=ok|busy|DIRTY:<age>|FAILED:<stage>|skip.
 focus_refresh() {
-    local tmo got rc
+    local tmo got rc budget
     focus_owned || { echo "focus=skip"; return 0; }
-    tmo="${WM_FOCUS_TIMEOUT:-300}"
+    budget="${FOCUS_REFRESH_BUDGET:-420}"
+    case "$budget" in '' | *[!0-9]*) budget=420 ;; esac
+    tmo="${WM_FOCUS_TIMEOUT:-$((10#$budget + 30))}"
     # swallow-ok: only the focus= line and the exit code decide; a missing line prints FAILED:rc<n>
     got="$(timeout -k 5 "$tmo" "${FOCUS[@]}" --doc "$DOC" ${MIRROR_FRESH:+--mirror-fresh "$MIRROR_FRESH"} 2>/dev/null)"; rc=$?  # gnu-ok: Linux-only kit
     case "$rc" in 124|137) echo "focus=FAILED:timeout"; return 0 ;; esac
@@ -252,4 +305,10 @@ focus_refresh
 
 # 6. board
 BOARD_ON_FAIL=""
-"${BOARD[@]}" --doc "$DOC" --changed || fail board "board.mjs --doc $DOC --changed" 7
+board_rc=0
+"${BOARD[@]}" --doc "$DOC" --changed || board_rc=$?
+case "$board_rc" in
+    0) ;;
+    3) echo "wrap-merged: WARN step board stalled (board.mjs rc 3): the board was not refreshed, the board timer will repair it" >&2 ;;
+    *) fail board "board.mjs --doc $DOC --changed" 7 ;;
+esac

@@ -179,6 +179,12 @@ repos:
         files: (package\.json|package-lock\.json|npm-shrinkwrap\.json|bun\.lock|yarn\.lock|pnpm-lock\.yaml|\.(ts|tsx|js|jsx|mjs|cjs|mts|cts))$
         pass_filenames: false
 
+      - id: skillspector-source
+        name: no SkillSpector install or pin from the PyPI name (malicious clone; use the NVIDIA GitHub source)
+        entry: bash scripts/lint/check-skillspector-source.sh
+        language: system
+        pass_filenames: false
+
       - id: operator-voice
         name: no time estimate in an operator-bound template or message source
         entry: bash scripts/lint/check-operator-voice.sh
@@ -198,6 +204,7 @@ repos:
         entry: bash scripts/lint/check-new-comments.sh --staged
         language: system
         pass_filenames: false
+        stages: [pre-commit]
 
       - id: no-new-swallowed-errors
         name: no new swallowed error in gate/hook scripts (baseline-first; swallow-ok exempts) (himmel-dev only)
@@ -648,6 +655,14 @@ repos:
         # suite case holds the two equal. Lints the working tree, not the index.
         files: ^(((.*/)?VENDORED\.md|scripts/lint/(test-)?check-test-honesty\.sh|scripts/lint/honesty-surface\.mjs|scripts/lanes/skill-cost\.mjs|scripts/lint/ticket-ref-allow\.tsv|scripts/lint/landmines/(\.oxlintrc\.json|package\.json|bun\.lock|bunfig\.toml)|\.github/workflows/ci\.yml|\.pre-commit-config\.yaml|(.*/)?oxlint-suppressions\.json)|.*\.(js|mjs|cjs|jsx|ts|mts|cts|tsx))$
         pass_filenames: false
+        stages: [pre-commit]
+
+      - id: check-rule-tags
+        name: rule tags - every rule line is tagged and every enforced tag names a table row
+        entry: bash scripts/lint/check-rule-tags.sh
+        language: system
+        pass_filenames: false
+        always_run: true
         stages: [pre-commit]
 
       - id: commands-catalog-drift

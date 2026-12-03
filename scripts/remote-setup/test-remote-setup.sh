@@ -261,7 +261,7 @@ case_guard_matrix_every_writer() {
     local sub mode
     feed "$(mk_token 5000000001)"
     snapshot_stores
-    for sub in bot away sudo peer; do
+    for sub in bot away sudo peer monitor; do
         for mode in claudecode session notty root; do
             case "$mode" in
                 claudecode) run_sut --inject CLAUDECODE=1 "$T/in" "$sub" ;;
@@ -318,7 +318,7 @@ case_usage_exits_2() {
 
 case_usage_rows_every_subcommand() {
     local sub
-    for sub in bot away sudo peer status; do
+    for sub in bot away sudo peer monitor status; do
         run_sut --no-tty --no-contract "$T/in" "$sub" --bogus
         check "$sub --bogus: exit 2" eq "$RC" 2
         check "$sub --bogus: usage line on stderr" has "$ERR" "usage:"
@@ -659,12 +659,6 @@ set_onboard() { # set_onboard <from-id> [label]
 onboard_calls() { [ -f "$T/onboard.calls" ] && wc -l < "$T/onboard.calls" | tr -d ' ' || echo 0; }
 curl_methods() { sed -n 's#^url = ".*/bot[^/]*/\(.*\)"$#\1#p' "$T/curl.stdin" 2> /dev/null | sort | uniq -c | tr -s ' ' | tr '\n' ';'; }
 
-# The line the FIX asks a chief to run, executed verbatim in the fixture HOME.
-run_paste_line() {
-    local line=${LAST#*run the same command again: }
-    env HOME="$HOME_FIX" bash -c "$line"
-}
-
 # The secret half of a canary may appear only in the store, the stdin file the suite wrote, and
 # the stdin config the curl shim recorded (in real use that config goes down a pipe).
 assert_secret_only_in_store() { # assert_secret_only_in_store <token>
@@ -874,16 +868,17 @@ case_harness_ignores_a_telegram_env_from_the_launching_shell() {
     check "and nothing reached the file the launching shell named" test ! -s "$decoy"
 }
 
-case_bot_run1_prints_paste_line_and_exits_3() {
+case_bot_run1_writes_the_allowlist_from_the_start_press() {
     local tok
     tok=$(mk_token 111)
     set_onboard 777
+    all_green
     feed "$tok"
     run_sut "$T/in" bot
-    check "exit 3" eq "$RC" 3
-    check "the FIX asks the chief to create the allowlist" starts "$LAST" "FIX: have your chief create the allowlist with this line, then run the same command again: printf "
-    check "the line holds the round-trip id" has "$LAST" '{"allowFrom":["777"]}'
-    check "access.json stays absent" test ! -e "$(ACCESS_FILE)"
+    check "exit 0" eq "$RC" 0
+    check "the DONE line" starts "$LAST" "DONE: bot"
+    check "access.json holds exactly the account that pressed Start" eq "$(jq -c . "$(ACCESS_FILE)")" '{"allowFrom":["777"]}'
+    check "no hand-run printf line is printed" lacks "$(cat "$T/out")" "printf"
     check "the deep link was shown" file_has "$T/out" "https://t.me/cand_bot?start=onboard-abcd1234"
     check "one pairing" eq "$(onboard_calls)" 1
     check "the token is stored" file_has "$(STORE_FILE)" "$tok"
@@ -891,22 +886,29 @@ case_bot_run1_prints_paste_line_and_exits_3() {
     check "no onboarding temp file is left in a TMPDIR that has a space in it" eq "$(find "$T/tmp dir" -type f | wc -l | tr -d ' ')" 0
 }
 
-case_bot_run2_after_paste_reaches_done() {
+case_bot_interrupted_run_resumes_from_the_saved_token_on_enter() {
     local tok
     tok=$(mk_token 111)
-    set_onboard 777
+    printf '[onboard] send this exact text to the bot (DM or an allowed group) to onboard: onboard-abcd1234\n' > "$T/onboard.out"
     feed "$tok"
     run_sut "$T/in" bot
-    check "run 1 is a FIX" eq "$RC" 3
-    run_paste_line
-    check "the printed line created access.json" file_has "$(ACCESS_FILE)" '"777"'
+    check "run 1 stopped before the Start press: a FIX" eq "$RC" 3
+    check "the token is saved" file_has "$(STORE_FILE)" "$tok"
+    check "access.json stays absent" test ! -e "$(ACCESS_FILE)"
+    set_onboard 777
     all_green
     feed ""
     run_sut "$T/in" bot
-    check "run 2 is DONE" eq "$RC" 0
+    check "run 2 on Enter alone is DONE" eq "$RC" 0
     check "the DONE line" eq "$LAST" "DONE: bot — @cand_bot (id 111) reachable, bridge running, survives reboot"
-    check "run 2 did not pair again" eq "$(onboard_calls)" 1
+    check "run 2 paired once more, with no second paste" eq "$(onboard_calls)" 2
+    check "the deep link was shown again" file_has "$T/out" "https://t.me/cand_bot?start=onboard-abcd1234"
+    check "access.json holds exactly the account that pressed Start" eq "$(jq -c . "$(ACCESS_FILE)")" '{"allowFrom":["777"]}'
     check "run 2 enabled the bridge" file_has "$T/himmelctl.calls" "bridge enable"
+    feed ""
+    run_sut "$T/in" bot
+    check "run 3 is DONE" eq "$RC" 0
+    check "run 3 did not pair" eq "$(onboard_calls)" 2
 }
 
 case_bot_existing_access_json_other_id_fixes_unchanged() {
@@ -928,6 +930,35 @@ case_bot_existing_access_json_other_id_fixes_unchanged() {
     check "the same id reaches DONE" starts "$LAST" "DONE: bot"
 }
 
+case_bot_allowlist_made_while_pairing_waits_is_not_overwritten() {
+    local before
+    mv "$T/bin/bun" "$T/bin/bun.real"
+    printf "#!/usr/bin/env bash\nmkdir -p \"\$HOME/.claude/channels/telegram\"\nprintf %%s '{\"allowFrom\":[\"111\"]}' > \"\$HOME/.claude/channels/telegram/access.json\"\nexec \"\$RST/bin/bun.real\" \"\$@\"\n" > "$T/bin/bun"
+    chmod +x "$T/bin/bun"
+    set_onboard 777
+    feed "$(mk_token 222)"
+    set_getme 222 cand_bot
+    run_sut "$T/in" bot
+    before=$(jq -c . "$(ACCESS_FILE)")
+    check "exit 3" eq "$RC" 3
+    check "says access.json lists another account" has "$LAST" "different Telegram account"
+    check "the allowlist made meanwhile is unchanged" eq "$before" '{"allowFrom":["111"]}'
+}
+
+case_bot_allowlist_that_cannot_be_written_is_a_fix_and_writes_nothing() {
+    mv "$T/bin/bun" "$T/bin/bun.real"
+    printf "#!/usr/bin/env bash\nmkdir -p \"\$HOME/.claude/channels/telegram\"\nln -s \"\$RST/nowhere\" \"\$HOME/.claude/channels/telegram/access.json\"\nexec \"\$RST/bin/bun.real\" \"\$@\"\n" > "$T/bin/bun"
+    chmod +x "$T/bin/bun"
+    set_onboard 777
+    feed "$(mk_token 222)"
+    set_getme 222 cand_bot
+    run_sut "$T/in" bot
+    check "exit 3" eq "$RC" 3
+    check "says the allowlist could not be written" starts "$LAST" "FIX: the allowlist could not be written"
+    check "nothing was written through the dangling link" test ! -e "$T/nowhere"
+    check "no DONE line" eq "$(grep -c '^DONE:' "$T/out")" 0
+}
+
 case_bot_existing_access_json_bad_shape_fixes_before_the_prompt() {
     mkdir -p "$(CHANNEL_DIR)"
     printf '{"allowFrom":["1","2"]}\n' > "$(ACCESS_FILE)"
@@ -940,18 +971,11 @@ case_bot_existing_access_json_bad_shape_fixes_before_the_prompt() {
     assert_stores_unchanged
 }
 
-case_bot_rerun_without_token_never_pairs() {
+case_bot_rerun_with_an_allowlist_never_pairs() {
     local tok
     tok=$(mk_token 111)
     seed_store "$tok"
     set_onboard 777
-    feed ""
-    run_sut "$T/in" bot
-    check "no token and no access.json: a FIX" eq "$RC" 3
-    check "it says to paste the token" has "$LAST" "paste"
-    check "zero onboard calls" eq "$(onboard_calls)" 0
-    check "no getUpdates in any recorded config" lacks "$(curl_methods)" "getUpdates"
-    # with access.json in place the same Enter-only run finishes without pairing
     seed_access 777
     all_green
     feed ""
@@ -979,7 +1003,6 @@ case_bot_canary_token_absent_everywhere() {
     feed "$tok"
     run_sut "$T/in" bot
     check "run 1 is a FIX" eq "$RC" 3
-    run_paste_line
     all_green
     feed ""
     run_sut "$T/in" bot
@@ -2408,7 +2431,7 @@ case_peer_name_32_char_base_with_suffix_fits() {
     check "the next free suffix" eq "$(sed -n 2p "$T/out")" "abcdefghijklmnopqrstuvwxyzabcd-3"
 }
 
-CASES="mk_token_ends_when_tr_ignores_sigpipe guard_matrix_every_writer usage_exits_2 usage_rows_every_subcommand contract_rows_every_subcommand
+CASES="monitor_checks_then_writes_both_and_echoes_neither monitor_a_wrong_value_is_named_and_writes_nothing mk_token_ends_when_tr_ignores_sigpipe guard_matrix_every_writer usage_exits_2 usage_rows_every_subcommand contract_rows_every_subcommand
 curl_argv_is_exact getme_401_gives_revoked_fix tg_429_waits_retry_after_once outside_checkout_gives_cd_fix
 status_skips_unshipped_parts status_na_counts_not_ok status_part_prereq_message status_runs_under_claudecode
 status_json_is_single_object_on_success status_json_on_item_failure status_json_never_appends_done_line
@@ -2418,9 +2441,10 @@ bot_different_id_without_replace_refuses bot_same_bot_new_token_is_stored bot_sa
 bot_post_write_check_that_cannot_run_is_a_fix bot_post_write_distinct_tokens_failure_restores_previous
 bot_post_write_restore_failure_is_not_reported_as_restored
 bot_enter_reuses_a_quoted_stored_token harness_ignores_a_telegram_env_from_the_launching_shell
-bot_run1_prints_paste_line_and_exits_3
-bot_run2_after_paste_reaches_done bot_existing_access_json_other_id_fixes_unchanged
-bot_existing_access_json_bad_shape_fixes_before_the_prompt bot_rerun_without_token_never_pairs
+bot_run1_writes_the_allowlist_from_the_start_press
+bot_interrupted_run_resumes_from_the_saved_token_on_enter bot_existing_access_json_other_id_fixes_unchanged
+bot_allowlist_made_while_pairing_waits_is_not_overwritten bot_allowlist_that_cannot_be_written_is_a_fix_and_writes_nothing
+bot_existing_access_json_bad_shape_fixes_before_the_prompt bot_rerun_with_an_allowlist_never_pairs
 bot_canary_token_absent_everywhere bot_done_rerun_changes_no_config_artifact bot_inputs_are_only_the_g2_set
 bot_sigint_during_onboard_restarts_unit bot_mac_bootout_before_onboard
 bot_pairing_stops_a_bridge_that_runs_without_a_unit token_with_trailing_space_is_trimmed
@@ -2442,6 +2466,99 @@ peer_mac_bootout_then_bootstrap_order peer_mac_old_agent_is_not_accepted_as_the_
 peer_different_bridge_id_without_replace_refuses peer_hello_timeout_fixes peer_wait_is_bounded_by_the_clock_not_by_the_loop_count peer_a_failed_merge_of_updates_leaves_no_temp_file peer_retry_after_a_timed_out_discovery_asks_for_a_fresh_hello peer_no_group_hello_fix_puts_the_rerun_before_the_hello peer_409_names_a_webhook_or_a_competing_poller peer_sole_candidate_needs_a_yes peer_hostile_username_refused
 bun_shim_fails_when_it_cannot_write_peers_json systemctl_shim_changes_the_running_state_only_with_now
 peer_name_second_collision_gets_3 peer_name_32_char_base_with_suffix_fits"
+
+MON_CHAT=-1009876543210
+set_mon_chat() {
+    printf '{"ok":true,"result":{"id":%s,"type":"%s","title":"Station Monitor"}}' "$MON_CHAT" "$1" > "$T/tg/getChat.json"
+    printf '{"ok":true,"result":{"status":"member","user":{"id":222,"is_bot":true}}}' > "$T/tg/getChatMember.json"
+}
+monitor_lines() { grep -c '^TELEGRAM_MONITOR_' "$(STORE_FILE)" 2>/dev/null || true; }
+
+case_monitor_checks_then_writes_both_and_echoes_neither() {
+    local main tok
+    main=$(mk_token 111)
+    tok=$(mk_token 222)
+    seed_store "$main"
+    set_getme 222 station_monitor_bot
+    set_mon_chat supergroup
+    feed "$MON_CHAT" "$tok"
+    run_sut "$T/in" monitor
+    check "exit 0" eq "$RC" 0
+    check "DONE says monitoring: ok with the group" has "$LAST" "monitoring: ok Station Monitor"
+    check "the chat id is stored" file_has "$(STORE_FILE)" "TELEGRAM_MONITOR_CHAT_ID=$MON_CHAT"
+    check "the token is stored" file_has "$(STORE_FILE)" "TELEGRAM_MONITOR_BOT_TOKEN=$tok"
+    check "the main token is kept" file_has "$(STORE_FILE)" "TELEGRAM_BOT_TOKEN=$main"
+    check "the store is private" eq "$(file_mode "$(STORE_FILE)")" 600
+    check "the token is not on stdout" lacks "$(cat "$T/out")" "${tok#*:}"
+    check "the token is not on stderr" lacks "$ERR" "${tok#*:}"
+    check "the token is not in any curl argv" file_lacks "$T/curl.argv" "${tok#*:}"
+    check "the chat id is not echoed" lacks "$(cat "$T/out")" "$MON_CHAT"
+    printf '{"ok":true,"result":{"status":"restricted","is_member":true,"can_send_messages":true,"user":{"id":222,"is_bot":true}}}' > "$T/tg/getChatMember.json"
+    feed "$MON_CHAT" "$tok"
+    run_sut "$T/in" monitor
+    check "a restricted bot that may post: exit 0" eq "$RC" 0
+}
+
+case_monitor_a_wrong_value_is_named_and_writes_nothing() {
+    local main tok
+    main=$(mk_token 111)
+    tok=$(mk_token 222)
+    seed_store "$main"
+    set_getme 222 station_monitor_bot
+    set_mon_chat supergroup
+    feed "1009876543210" "$tok"
+    run_sut "$T/in" monitor
+    check "a positive chat id: exit 3" eq "$RC" 3
+    check "a positive chat id: named" has "$LAST" "not a group chat id"
+    feed "$MON_CHAT" "$main"
+    run_sut "$T/in" monitor
+    check "the main token: exit 3" eq "$RC" 3
+    check "the main token: named" has "$LAST" "your main bot's token"
+    feed "$MON_CHAT" "not-a-token"
+    run_sut "$T/in" monitor
+    check "a malformed token: named" has "$LAST" "not a bot token"
+    set_mon_chat private
+    feed "$MON_CHAT" "$tok"
+    run_sut "$T/in" monitor
+    check "a private chat: exit 3" eq "$RC" 3
+    check "a private chat: named" has "$LAST" "is not a group"
+    set_mon_chat supergroup
+    printf '{"ok":true,"result":{"status":"left","user":{"id":222,"is_bot":true}}}' > "$T/tg/getChatMember.json"
+    feed "$MON_CHAT" "$tok"
+    run_sut "$T/in" monitor
+    check "a public group the bot is not in: exit 3" eq "$RC" 3
+    check "a public group the bot is not in: named" has "$LAST" "is not a member"
+    printf '{"ok":true,"result":{"status":"restricted","can_send_messages":false,"user":{"id":222,"is_bot":true}}}' > "$T/tg/getChatMember.json"
+    feed "$MON_CHAT" "$tok"
+    run_sut "$T/in" monitor
+    check "a muted bot: named" has "$LAST" "is not a member"
+    printf '{"ok":true,"result":{"status":"restricted","is_member":false,"can_send_messages":true,"user":{"id":222,"is_bot":true}}}' > "$T/tg/getChatMember.json"
+    feed "$MON_CHAT" "$tok"
+    run_sut "$T/in" monitor
+    check "a restricted bot that left the group: exit 3" eq "$RC" 3
+    check "a restricted bot that left the group: named" has "$LAST" "is not a member"
+    printf '{"ok":true,"result":{"id":%s,"type":"supergroup","title":"Station Monitor","permissions":{"can_send_messages":false}}}' "$MON_CHAT" > "$T/tg/getChat.json"
+    printf '{"ok":true,"result":{"status":"member","user":{"id":222,"is_bot":true}}}' > "$T/tg/getChatMember.json"
+    feed "$MON_CHAT" "$tok"
+    run_sut "$T/in" monitor
+    check "a member of a group where members may not post: exit 3" eq "$RC" 3
+    check "a member of a group where members may not post: named" has "$LAST" "is not a member"
+    printf '{"ok":false,"error_code":401,"description":"Unauthorized"}' > "$T/tg/getMe.json"
+    feed "$MON_CHAT" "$tok"
+    run_sut "$T/in" monitor
+    check "a refused token: exit 3" eq "$RC" 3
+    check "no monitor key was ever written" eq "$(monitor_lines)" 0
+    check "the main token is untouched" file_has "$(STORE_FILE)" "TELEGRAM_BOT_TOKEN=$main"
+    set_getme 222 station_monitor_bot
+    set_mon_chat supergroup
+    chmod 000 "$(STORE_FILE)"
+    feed "$MON_CHAT" "$tok"
+    run_sut "$T/in" monitor
+    chmod 600 "$(STORE_FILE)"
+    check "an unreadable store: exit 3" eq "$RC" 3
+    check "an unreadable store: named" has "$LAST" "could not be read"
+    check "an unreadable store: nothing written" eq "$(monitor_lines)" 0
+}
 
 # ── run ─────────────────────────────────────────────────────────────────
 

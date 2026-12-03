@@ -11,8 +11,16 @@
 # the predecessor's session names is not exempted.
 # It never kills a pid it cannot independently prove belongs to that worker.
 #
-# Usage: close-wrapped-worker.sh [--check] [--chief | --fleet <manifest>] <worker-doc>
+# Usage: close-wrapped-worker.sh [--check] [--finished] [--chief | --fleet <manifest>] <worker-doc>
 #        close-wrapped-worker.sh [--check] --sweep --fleet <manifest>
+#        close-wrapped-worker.sh [--check] --reap-window <pid>
+# --reap-window TERMs one himmel konsole window (comm konsole, an argument starting `tabtitle=HIMMEL-`)
+# and nothing else, and only while its two scans find no live process in it. It takes no doc and refuses beside
+# --finished, --sweep, --chief and --fleet (exit 2). It reads the pid's start time and its live descendants
+# (scripts/lib/proc-descendants.sh; a live claude is named from claude_sessions), prints each one it
+# found and exits 12 if any lives; --check stops there and prints SAFE-TO-REAP <pid>. It then reads
+# again, and a changed start time (a recycled pid) is exit 13, a new descendant exit 12, before the
+# one TERM and `REAPED <pid>`. No close record, no manifest change, no sweep.
 # --sweep runs this script on every doc in the fleet manifest and closes each one
 # that is finished (lock free, tail WRAPPED or a BLOCKED hand-off naming its successor);
 # an unfinished doc is skipped, a
@@ -28,6 +36,12 @@
 # --chief closes a wrapped PREDECESSOR chief's window: the
 # same lock/WRAPPED/one-session checks and subtree check, then TERM - no close
 # record and no sweep. Run it right after your own LIVE.
+# --finished closes a worker that is still live but whose work is done (orphan-scan.sh prints it as
+# `# orphan finished`): no WRAPPED and a held queue lock are fine, and in their place the doc's newest
+# `READY <n>` / `PR <n>` bullet must name a MERGED PR and every worktree the doc names that still exists
+# must be clean (`git status --porcelain` empty) with HEAD at the PR's head. At least one such worktree
+# must exist to prove it. Every session, subtree, subagent and scratchpad-clone check below runs unchanged,
+# and the proof-handoff record is skipped (that worker never wrapped). Not with --chief or --sweep.
 # --fleet removes the doc after a successful close.
 # A manifest update failure returns 1 after the session has already closed.
 #
@@ -35,7 +49,9 @@
 #   - `queue-lock.sh status <worker-doc>` reports free (rc=0);
 #   - the doc's last `## Results` marker-bullet (one of LIVE/FINDING/
 #     RESOLVED/READY/BLOCKED/HALTED/WRAPPED, leading token of the newest
-#     such bullet) is WRAPPED (or a BLOCKED that is itself the hand-off naming its successor),
+#     such bullet) is WRAPPED, or HALTED (a worker the chief halted: worker_terminal_tail reads it as
+#     finished because the lock is free; not for a doc that names a hand-off successor, nor for --chief),
+#     (or a BLOCKED that is itself the hand-off naming its successor),
 #     read from the Results section and the `## Chief Rulings` / `## Console Rulings` sections the
 #     writers add below it (a bullet in any other later section, a `## Notes` line naming WRAPPED or
 #     starting with LIVE, is no tail); a -RESUME doc with no marker-bullet of its own reads the original's
@@ -93,9 +109,12 @@
 #      find the original session) - nothing to signal; the manifest entry is retired.
 #      Not for --chief: a predecessor chief with 0 sessions still exits 5.
 #   1  a plumbing failure (census, library load, doc listing, fleet manifest), or the
-#      TERM signal itself failed; never the housekeeping, which the sweep reports
-#   2  usage (missing/unreadable doc)
-#   3  refused - the queue lock is not free: on the doc, or on a sibling other
+#      TERM signal itself failed; never the housekeeping, which the sweep reports.
+#      With --reap-window: the process table or the claude census cannot be read, a library
+#      fails to load, or the window TERM fails; nothing was signalled in the first cases
+#   2  usage (missing/unreadable doc). With --reap-window: no pid, a pid that is not decimal or is
+#      0 or 1, or the mode combined with --finished, --sweep, --chief or --fleet
+#   3  refused - the queue lock is not free (with --finished: held while no live session matched): on the doc, or on a sibling other
 #      than its explicitly named hand-off successor. A legacy resumed-window
 #      fallback still requires the successor's lock to be free.
 #   4  refused - the last marker-bullet is not WRAPPED: the doc's own (a -RESUME doc with no
@@ -116,7 +135,7 @@
 #      (wrap-subtree-check.sh reported WITHHELD, or could not prove CLOSABLE)
 #   7  refused - the matched session still has a live in-process subagent (an
 #      Agent-tool child, e.g. a chief's judge call), or live-subagents.sh
-#      could not prove it has none; retry once they finish
+#      could not prove it has none; an unprobed transcript version is exit 11
 #   8  refused - the doc names a session-scratchpad clone (/tmp/claude-<uid>/
 #      <project>/<session>/scratchpad/<clone>) holding commits on no remote
 #      (that clone dies with the session), or the check could not run: the doc
@@ -126,6 +145,14 @@
 #      bounded git fetch --prune of each remote; CLOSE_WRAPPED_WORKER_FETCH_TIMEOUT,
 #      default 30s; a value that is not a positive integer is refused too)
 #   9  refused - proof handoff could not be persisted; no TERM or retirement
+#  10  refused (--finished) - the doc names no PR, the PR is not MERGED or cannot be read, no named
+#      worktree exists, or a named worktree is dirty or not at the PR's head
+#  11  refused - the transcript version needs a live probe; chief-wait wakes
+#      once with the named cause instead of silently retrying exit 7
+#  12  refused (--reap-window) - the window still holds a live process: a live claude (named with its
+#      session) or any other, each printed; claude lines first
+#  13  refused (--reap-window) - the pid is not a himmel konsole window, is gone, or was recycled
+#      between the two reads (exit 0 there is `REAPED <pid>`, or SAFE-TO-REAP with --check)
 #
 # Platform guard: Linux bash 3.2+ (depends on /proc via claude-sessions.sh;
 # konsole workers are Linux/KDE-only, same guard as
@@ -136,27 +163,146 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
 # shellcheck source=../../lib/legacy-names.sh
 . "$HERE/../../lib/legacy-names.sh"
+# shellcheck source=../../lib/git-clean.sh
+. "$HERE/../../lib/git-clean.sh"
+# shellcheck source=session-pid.sh
+. "$HERE/session-pid.sh"
 if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
 KILL="${KILL_BIN:-kill}"
 WRAP_SUBTREE_CHECK="${WRAP_SUBTREE_CHECK_BIN:-$HERE/../wrap-subtree-check.sh}"
 LIVE_SUBAGENTS="${LIVE_SUBAGENTS_BIN:-$HERE/live-subagents.sh}"
 CLOSE_SWEEP="${CLOSE_SWEEP_BIN:-$HERE/close-sweep.sh}"
 CLOSE_SWEEP_STATE="${CLOSE_SWEEP_STATE_DIR:-$HOME/.himmel/state/close-sweep}"
+GH_READ_BIN="$HERE/../../lib/gh-read.sh"
+FINISHED_GH="${CLOSE_WRAPPED_WORKER_GH:-$GH_READ_BIN}"
 
 usage() {
-    echo "usage: close-wrapped-worker.sh [--check] [--chief | --fleet <manifest>] <doc> | [--check] --sweep --fleet <manifest>" >&2
+    echo "usage: close-wrapped-worker.sh [--check] [--finished] [--chief | --fleet <manifest>] <doc> | [--check] --sweep --fleet <manifest> | [--check] --reap-window <pid>" >&2
 }
 
 FLEET_MANIFEST=""
 CHIEF_MODE=0
 CHECK_MODE=0
 SWEEP_MODE=0
-if [ "${1:-}" = --check ]; then
-    CHECK_MODE=1; shift
+FINISHED_MODE=0
+while [ "${1:-}" = --check ] || [ "${1:-}" = --finished ]; do
+    if [ "$1" = --check ]; then CHECK_MODE=1; else FINISHED_MODE=1; fi
+    shift
+done
+
+if [ "${1:-}" = --reap-window ]; then
+    if [ "$FINISHED_MODE" -eq 1 ] || [ "$#" -ne 2 ]; then usage; exit 2; fi
+    REAP_PID="$2"
+    case "$REAP_PID" in [1-9]*) ;; *) usage; exit 2 ;; esac
+    case "$REAP_PID" in *[!0-9]*) usage; exit 2 ;; esac
+    if [ "${#REAP_PID}" -gt 10 ] || [ "$REAP_PID" -le 1 ]; then usage; exit 2; fi
+    # shellcheck source=scripts/lanes/lib/claude-sessions.sh
+    # shellcheck disable=SC1091
+    if ! . "$HERE/../../lanes/lib/claude-sessions.sh"; then
+        echo "close-wrapped-worker: cannot load scripts/lanes/lib/claude-sessions.sh" >&2
+        exit 1
+    fi
+    # shellcheck source=scripts/lib/proc-descendants.sh
+    # shellcheck disable=SC1091
+    if ! . "$HERE/../../lib/proc-descendants.sh"; then
+        echo "close-wrapped-worker: cannot load scripts/lib/proc-descendants.sh" >&2
+        exit 1
+    fi
+    REAP_PROC="${CLAUDE_SESSIONS_PROC:-/proc}"
+    REAP_HOOK="${CLOSE_WRAPPED_WORKER_REAP_HOOK:-}"
+    REAP_START=""
+
+    reap_argv() {
+        local a out=""
+        while IFS= read -r -d '' a; do out="$out${out:+ }$a"; done 2>/dev/null < "$REAP_PROC/$1/cmdline"
+        printf '%s' "${out:0:100}"
+    }
+
+    reap_read() {
+        local stat="$REAP_PROC/$REAP_PID/stat" line rest comm a hit=0 desc sessions rc list pid cname name cmd cline claude_lines="" other_lines=""
+        if ! IFS= read -r line 2>/dev/null < "$stat"; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID is gone" >&2
+            return 13
+        fi
+        case "$line" in
+            *"("*")"*) ;;
+            *) echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID has no readable stat" >&2; return 13 ;;
+        esac
+        rest="${line#*\(}"
+        comm="${rest%\)*}"
+        REAP_START=$(proc_start_time "$stat")
+        if [ -z "$REAP_START" ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID has no readable start time" >&2
+            return 13
+        fi
+        if [ -n "${1:-}" ] && [ "$REAP_START" != "$1" ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID was recycled (start time changed between the reads)" >&2
+            return 13
+        fi
+        while IFS= read -r -d '' a; do
+            case "$a" in tabtitle=HIMMEL-*) hit=1 ;; esac
+        done 2>/dev/null < "$REAP_PROC/$REAP_PID/cmdline"
+        if [ "$comm" != konsole ] || [ "$hit" -ne 1 ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID is not a himmel konsole window" >&2
+            return 13
+        fi
+        sessions=$(claude_sessions); rc=$?
+        if [ "$rc" -ne 0 ]; then
+            echo "close-wrapped-worker: cannot read the live claude sessions (rc=$rc) - nothing signalled" >&2
+            return 1
+        fi
+        desc=$(proc_descendants_live "$REAP_PID"); rc=$?
+        if [ "$rc" -ne 0 ] && [ ! -e "$stat" ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID is gone" >&2
+            return 13
+        fi
+        if [ "$rc" -ne 0 ]; then
+            echo "close-wrapped-worker: cannot read the process table under $REAP_PROC (rc=$rc) - nothing signalled" >&2
+            return 1
+        fi
+        list=$(printf '%s\t%s\n' "$REAP_PID" "$comm"; printf '%s\n' "$desc")
+        while IFS=$'\t' read -r pid cname; do
+            [ -n "$pid" ] || continue
+            if name=$(printf '%s\n' "$sessions" | awk -F'\t' -v p="$pid" '$1 == p { print $2; found = 1; exit } END { exit !found }'); then
+                cline="claude pid=$pid session=$name"
+                claude_lines="$claude_lines$cline"$'\n'
+                continue
+            fi
+            [ "$pid" = "$REAP_PID" ] && continue
+            cmd=$(reap_argv "$pid")
+            other_lines="${other_lines}pid=$pid cmd=${cmd:-$cname}"$'\n'
+        done <<< "$list"
+        if [ -n "$claude_lines$other_lines" ]; then
+            echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID still holds live processes:" >&2
+            printf '%s%s' "$claude_lines" "$other_lines" >&2
+            return 12
+        fi
+        return 0
+    }
+
+    reap_rc=0
+    reap_read || reap_rc=$?
+    [ "$reap_rc" -eq 0 ] || exit "$reap_rc"
+    reap_first_start="$REAP_START"
+    if [ "$CHECK_MODE" -eq 1 ]; then
+        echo "SAFE-TO-REAP $REAP_PID"
+        exit 0
+    fi
+    [ -z "$REAP_HOOK" ] || "$REAP_HOOK"
+    reap_read "$reap_first_start" || reap_rc=$?
+    [ "$reap_rc" -eq 0 ] || exit "$reap_rc"
+    if ! "$KILL" -TERM "$REAP_PID"; then
+        echo "close-wrapped-worker: TERM to window pid $REAP_PID failed" >&2
+        exit 1
+    fi
+    echo "REAPED $REAP_PID"
+    exit 0
 fi
+
 if [ "${1:-}" = --sweep ]; then
     SWEEP_MODE=1; shift
 fi
+if [ "$FINISHED_MODE" -eq 1 ] && { [ "$SWEEP_MODE" -eq 1 ] || [ "${1:-}" = --chief ]; }; then usage; exit 2; fi
 if [ "${1:-}" = --fleet ]; then
     if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then usage; exit 2; fi
     FLEET_MANIFEST="$2"; shift 2
@@ -212,7 +358,58 @@ if [ ! -f "$DOC" ] || [ ! -r "$DOC" ]; then
     exit 2
 fi
 
-if ! bash "$HERE/../queue-lock.sh" status "$DOC" >/dev/null 2>&1; then
+finished_gate() {
+    local pr wts wt view state fhead first="" wt_head wt_dirty
+    pr=$(grep -E '^- .*(READY|PR) #?[0-9]+' "$DOC" | tail -n 1 | grep -oE '(READY|PR) #?[0-9]+' | tail -n 1 | grep -oE '[0-9]+') || pr=""
+    if [ -z "$pr" ]; then
+        echo "close-wrapped-worker: refusing --finished - $DOC names no PR (a READY <n> or PR <n> bullet)" >&2
+        exit 10
+    fi
+    wts=$(grep -oE "/[^\` ]*/\.claude/worktrees/[^\` )]+" "$DOC" | sort -u) || wts=""
+    while IFS= read -r wt; do
+        wt="${wt%[.,;:]}"
+        if [ -n "$wt" ] && [ -d "$wt" ] && [ -z "$first" ]; then first="$wt"; fi
+    done <<EOF
+$wts
+EOF
+    if [ -z "$first" ]; then
+        echo "close-wrapped-worker: refusing --finished - no worktree named in $DOC exists, so none can be proven clean" >&2
+        exit 10
+    fi
+    if ! view=$(cd "$first" && GH_READ_QUIET=1 "$FINISHED_GH" pr view "$pr" --json state,headRefOid,mergeCommit 2>&1); then
+        echo "close-wrapped-worker: refusing --finished - cannot read PR #$pr: $view" >&2
+        exit 10
+    fi
+    state=$(printf '%s' "$view" | jq -r '.state // empty')
+    fhead=$(printf '%s' "$view" | jq -r '.headRefOid // empty')
+    if [ "$state" != MERGED ] || [ -z "$fhead" ]; then
+        echo "close-wrapped-worker: refusing --finished - PR #$pr is '${state:-unreadable}', not MERGED" >&2
+        exit 10
+    fi
+    while IFS= read -r wt; do
+        wt="${wt%[.,;:]}"
+        [ -n "$wt" ] && [ -d "$wt" ] || continue
+        if ! wt_head=$(git_clean -C "$wt" rev-parse HEAD 2>&1) \
+            || ! wt_dirty=$(git_clean -C "$wt" status --porcelain 2>&1); then
+            echo "close-wrapped-worker: refusing --finished - git cannot read the worktree $wt" >&2
+            exit 10
+        fi
+        if [ -n "$wt_dirty" ]; then
+            echo "close-wrapped-worker: refusing --finished - the worktree $wt is not clean (git status --porcelain lists changes)" >&2
+            exit 10
+        fi
+        if [ "$wt_head" != "$fhead" ]; then
+            echo "close-wrapped-worker: refusing --finished - the worktree $wt is at $wt_head, not PR #$pr's merged head $fhead" >&2
+            exit 10
+        fi
+    done <<EOF
+$wts
+EOF
+    echo "close-wrapped-worker: --finished - PR #$pr is MERGED and every named worktree is clean at $fhead"
+}
+if [ "$FINISHED_MODE" -eq 1 ]; then
+    finished_gate
+elif ! bash "$HERE/../queue-lock.sh" status "$DOC" >/dev/null 2>&1; then
     echo "close-wrapped-worker: refusing - the queue lock on $DOC is not free" >&2
     exit 3
 fi
@@ -283,6 +480,7 @@ else
         SIB_DOC="$sib_found"
     fi
 fi
+if [ "$FINISHED_MODE" -eq 1 ]; then SIB_DOC=""; NAMED_SUCCESSOR=""; fi
 if [ -n "$SIB_DOC" ] && [ "$SIB_DOC" != "$NAMED_SUCCESSOR" ] && ! bash "$HERE/../queue-lock.sh" status "$SIB_DOC" >/dev/null 2>&1; then
     echo "close-wrapped-worker: refusing - the queue lock on its sibling doc $SIB_DOC is not free" >&2
     exit 3
@@ -388,6 +586,8 @@ if ! last_marker=$(doc_tail_status "$DOC"); then
     echo "close-wrapped-worker: refusing - cannot read the ## Results section of $DOC" >&2
     exit 4
 fi
+[ "$FINISHED_MODE" -eq 0 ] || last_marker=WRAPPED
+if [ -z "$NAMED_SUCCESSOR" ] && [ "$CHIEF_MODE" -eq 0 ] && worker_terminal_tail "$last_marker" free; then last_marker=WRAPPED; fi
 tail_doc="$DOC"   # the doc last_marker is read from
 PREDECESSOR=0
 ORPHAN_RESUME=0
@@ -451,7 +651,7 @@ fi
 # Proof evidence debt survives both TERM and CLOSED-ALREADY manifest retirement.
 # --check reads the contract without writing, and predecessor chiefs are outside
 # the proof-worker contract. One shared recorder owns normal-event and sweep data.
-if [ "$CHIEF_MODE" -eq 0 ]; then
+if [ "$CHIEF_MODE" -eq 0 ] && [ "$FINISHED_MODE" -eq 0 ]; then
     proof_args=(--bucket "$(dirname "${FLEET_MANIFEST:-$DOC}")" --doc "$tail_doc" --label "$(worker_label "$tail_doc")")
     [ "$CHECK_MODE" -eq 0 ] || proof_args+=(--dry-run)
     if ! python3 "$HERE/proof-validate.py" "${proof_args[@]}"; then
@@ -632,35 +832,25 @@ fi
 claim_ids=""
 own_claim_ids=""; sib_claim_ids=""
 set_claim_ids() {
-    local d first d_ids
+    local d d_ids
     claim_ids=""; own_claim_ids=""; sib_claim_ids=""
     [ "$CHIEF_MODE" -eq 0 ] || return 0
     for d in "$@"; do
-        IFS= read -r first < "$d" || continue
-        [ "$first" = "---" ] || continue
-        d_ids="$(awk 'NR == 1 { next } /^---$/ { exit } { print }' "$d" | sed -n 's/^session_ids: *//p' | tr ',' '\n' | tr -d ' ' | grep -E '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$')"$'\n'
+        d_ids="$(doc_session_ids "$d")" || continue
+        d_ids="$d_ids"$'\n'
         claim_ids="$claim_ids$d_ids"
         if [ "$d" = "$1" ]; then own_claim_ids="$own_claim_ids$d_ids"; else sib_claim_ids="$sib_claim_ids$d_ids"; fi
     done
 }
 if [ "$PREDECESSOR" -eq 0 ] && [ -n "$SIB_DOC" ]; then set_claim_ids "$DOC" "$SIB_DOC"; else set_claim_ids "$DOC"; fi
 
-proc_start_time() { sed -E 's/^.*\) //' "$1" | awk '{print $20}'; }
-
 pid_proven_by_id() {
-    local pid="$1" ids="${2-$claim_ids}" proc="${CLAUDE_SESSIONS_PROC:-/proc}" cfg="" f rec sid ps st
+    local pid="$1" ids="${2-$claim_ids}" proc="${CLAUDE_SESSIONS_PROC:-/proc}" cfg=""
     [ -n "$ids" ] || return 1
     if [ -r "$proc/$pid/environ" ]; then
         cfg=$(tr '\0' '\n' < "$proc/$pid/environ" | sed -n 's/^CLAUDE_CONFIG_DIR=//p' | head -n 1)
     fi
-    f="${CLOSE_WRAPPED_WORKER_SESSIONS_DIR:-${cfg:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}/sessions}/$pid.json"
-    [ -r "$f" ] || return 1
-    rec=$(jq -r '[.sessionId // "", (.procStart // "" | tostring)] | join(" ")' "$f") || return 1
-    sid="${rec%% *}"; ps="${rec#* }"
-    [ -n "$sid" ] && [ -n "$ps" ] && [ -r "$proc/$pid/stat" ] || return 1
-    grep -qxF -- "$sid" <<< "$ids" || return 1
-    st=$(proc_start_time "$proc/$pid/stat")
-    [ "$st" = "$ps" ]
+    (. "$HERE/session-pid.sh"; pid_proven_by_id "$pid" "$ids" "${cfg:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}" "${CLOSE_WRAPPED_WORKER_SESSIONS_DIR:-}")
 }
 
 pid_is_siblings_window() {
@@ -747,9 +937,17 @@ fi
 # runs under any of the worker's names: the window already exited. That is a close, not a
 # refusal. A predecessor chief keeps the refusal (chief-wait.sh reads its rc 5).
 if [ "$match_count" -eq 0 ] && [ "$CHIEF_MODE" -eq 0 ]; then
+    if [ "$FINISHED_MODE" -eq 1 ] && ! bash "$HERE/../queue-lock.sh" status "$DOC" >/dev/null 2>&1; then
+        echo "close-wrapped-worker: refusing --finished - no live session matched the worker's names but the queue lock on $DOC is held, so the worker may run under a name this doc does not derive" >&2
+        exit 3
+    fi
     names_shown="$(printf '%s' "$names" | tr -s ',' | sed -E 's/^,//; s/,$//')"
     echo "CLOSED-ALREADY: $(worker_label "$DOC") has no live session under [$names_shown]; nothing to signal"
     [ "$CHECK_MODE" -eq 1 ] && exit 0
+    settled_json=$(python3 -I "$HERE/../../lib/fleet_runtime.py" ended-attempts --doc "$DOC" ${FLEET_MANIFEST:+--manifest "$FLEET_MANIFEST"}) || settled_json=""
+    for settled_id in $(printf '%s' "$settled_json" | jq -r '.settled[]?'); do
+        echo "close-wrapped-worker: settled attempt $settled_id"
+    done
     close_success
 fi
 
@@ -824,13 +1022,17 @@ esac
 # it: TERMing its parent kills it and loses its result (a chief's judge
 # verdict). live-subagents.sh reads the session's subagent registry against its
 # transcript; anything but "none running" (a live child, or no way to tell)
-# refuses - retry once the children finish, like exit 6.
+# refuses. An unprobed version needs a live probe before a retry can help.
 subagents_out=$(bash "$LIVE_SUBAGENTS" --session "$digest_sid" --projects "$PROJECTS_DIR" 2>&1)
 subagents_rc=$?
 if [ "$subagents_rc" -ne 0 ]; then
     echo "$subagents_out"
+    unprobed_version=$(printf '%s\n' "$subagents_out" | sed -n 's/^live-subagents-unprobed-version=//p')
     if [ "$subagents_rc" -eq 1 ]; then
         echo "close-wrapped-worker: refusing to signal pid $matched - session $digest_sid has live subagents (above); retry once they finish" >&2
+    elif [ "$subagents_rc" -eq 2 ] && [ -n "$unprobed_version" ]; then
+        echo "close-wrapped-worker: refusing to signal pid $matched - unprobed-version=$unprobed_version; a live transcript probe is required before retrying" >&2
+        exit 11
     else
         echo "close-wrapped-worker: refusing to signal pid $matched - cannot prove session '$digest_sid' has no live subagents (above); retry shortly" >&2
     fi

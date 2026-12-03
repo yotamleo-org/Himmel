@@ -46,9 +46,15 @@ try {
   if(fs.existsSync(marker)&&fs.statSync(marker).isDirectory())fail("vault corpus");
   if(path.dirname(p)===p)break;
  }
+ let phiListPaths;
+ // Anchored at the module: a plain require reads package.json from an unsearchable cwd and fails.
+ const lib=path.join(process.argv[2],"scripts/guardrails/phi-list-paths.cjs");
+ try { ({phiListPaths}=require("module").createRequire(lib)(lib)); }
+ catch(_) { fail("invalid guard config"); }
  for(const name of ["phi-roots","egress-denylist"]) {
-  const p=path.join(process.env.HOME,".config/claude-glm",name);
-  if(fs.existsSync(p)) {
+  const list=phiListPaths(name,process.env);
+  if(list.rc===2)fail("invalid guard config (unprovable: "+list.unprovable+")");
+  for(const p of list.paths) {
    if(!fs.statSync(p).isFile())fail("invalid guard config");
    for(const r of fs.readFileSync(p,"utf8").split(/\r?\n/).filter(Boolean))if(under(r))fail("guarded workspace");
   }
@@ -105,8 +111,9 @@ const fs=require("fs");
 const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
 delete j.model;
 if (j.env) for (const k of Object.keys(j.env)) if (k.indexOf("ANTHROPIC_")===0 || k.toUpperCase()==="CLAUDE_CODE_AUTO_MODE_SERVER") delete j.env[k];
+require(process.argv[3]).sanitize(j, process.argv[4]);
 fs.writeFileSync(process.argv[2], JSON.stringify(j,null,2));
-' "$1" "$2"
+' "$1" "$2" "$HERE/lib/user-scope-filter.cjs" "$REPO_ROOT"
 }
 # shellcheck source=lane-mirror-seed.sh
 [ -r "$HERE/lane-mirror-seed.sh" ] || seed_fail 'load shared mirror seed'

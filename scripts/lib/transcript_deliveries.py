@@ -24,6 +24,11 @@ BUS_READ_TOOL = "mcp__himmel-bus__read"
 WAKE_LINE = "You have unread himmel messages: call mcp__himmel-bus__read now."
 CROSS_SESSION_STARTS = ("Another Claude session sent a message:", "<cross-session-message")
 MONITOR_STARTS = ("<task-notification>", "[SYSTEM NOTIFICATION", "[Cross-session idle notice]")
+T3_RELAY_HEAD = '[T3 Code: the agent in T3 thread "{thread}" sent this message, not the user.]'
+T3_TOOLS_HEAD = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
+T3_RELAY_START = '[T3 Code: the agent in T3 thread "'
+T3_TOOLS_START = "[T3 Code: this message came through T3 Code's tools"
+T3_RELAY_RE = re.compile(r'^\[T3 Code: the agent in T3 thread "([^"\n]+)" sent this message')
 CS_TAG = re.compile(r"<cross-session-message\b[^>]*>")
 FROM_NAME = re.compile(r'\sfrom-name="([^"]*)"')
 CHIEF_CLAUSE = "your chief is **`{chief}`**"
@@ -90,7 +95,7 @@ class Item:
         return self.delivery(chiefs) and self.kind != "bus-read"
 
 
-def sort_user_text(text, meta):
+def sort_user_text(text, meta, sender_known=True):
     if text == WAKE_LINE:
         return "wake", None
     if text.startswith(CROSS_SESSION_STARTS):
@@ -102,6 +107,11 @@ def sort_user_text(text, meta):
             return "unreadable-sender", None
     if meta:
         return "meta", None
+    if text.startswith(T3_RELAY_START):
+        m = T3_RELAY_RE.match(text)
+        return ("cross-session", m.group(1)) if m else ("unreadable-sender", None)
+    if text.startswith(T3_TOOLS_START):
+        return "unreadable-sender", None
     if text.startswith(MONITOR_STARTS):
         return "monitor", None
     trig = classify_trigger(text)
@@ -111,7 +121,7 @@ def sort_user_text(text, meta):
         return "hand-back", None
     if trig == "local-command":
         return "local-command", None
-    return "operator", None
+    return ("operator", None) if sender_known else ("unreadable-sender", None)
 
 
 def _result_text(content):
@@ -184,7 +194,7 @@ def classify_rows(rows):
             if not text:
                 items.append(Item(n, "other", ""))
                 continue
-            kind, sender = sort_user_text(text, meta)
+            kind, sender = sort_user_text(text, meta, not d.get("senderUnknown"))
             items.append(Item(n, kind, text, sender))
         elif t == "attachment" and att.get("type") == "queued_command":
             text = att.get("prompt") if isinstance(att.get("prompt"), str) else ""
@@ -236,6 +246,112 @@ def chief_names(doc_text):
             if old in chain:
                 chain.append(new)
     return chain
+
+
+RELAY_SENTENCE = re.compile(r"SUCCESSION relay from ([A-Za-z0-9][A-Za-z0-9._-]*): your chief is now ([A-Za-z0-9][A-Za-z0-9._-]*)\.")
+FRESH_TOKEN = re.compile(r"Your fresh token `([^`\s]+)`")
+BRIEF_TOKEN = re.compile(r"(?:\*\*RETASK:\*\* [Yy]our nonce is|[Yy]our RETASK token is) `([^`\s]+)`")
+
+
+def is_boundary(row):
+    return (isinstance(row, dict) and row.get("type") == "system" and row.get("subtype") == "compact_boundary"
+            and row.get("isSidechain") is False)
+
+
+def split_bus_records(text):
+    """-> [(trusted, sender, body lines)] for each `bus #N [data ]from <X>:` record of bus hook context;
+    a body line is one of the record's own `| ` lines, without the prefix."""
+    records = []
+    for line in text.split("\n"):
+        m = BUS_HEAD.match(line)
+        if m:
+            records.append((not m.group(1), m.group(2), []))
+        elif records and line.startswith("| "):
+            records[-1][2].append(line[2:])
+    return records
+
+
+def start_parse(contract_text):
+    """-> (chief clause or None, token or None): the clause as chief_names reads it, and the brief's one
+    RETASK token; none or two different values give None (could not be read)."""
+    chain = chief_names(contract_text)
+    tokens = set(BRIEF_TOKEN.findall(contract_text))
+    return (chain[0] if chain else None), (tokens.pop() if len(tokens) == 1 else None)
+
+
+def _cross_session(d):
+    if d.get("type") == "user":
+        content = (d.get("message") or {}).get("content")
+        text, origin = (content if isinstance(content, str) else ""), d.get("origin")
+    elif d.get("type") == "attachment" and isinstance(d.get("attachment"), dict) and d["attachment"].get("type") == "queued_command":
+        text, origin = d["attachment"].get("prompt"), d["attachment"].get("origin")
+        text = text if isinstance(text, str) else ""
+    else:
+        return None
+    if not text.startswith(CROSS_SESSION_STARTS) or not CS_TAG.search(text):
+        return None
+    return text, origin
+
+
+def succession_walk(rows, launch_chief, contract_text):
+    """-> (chief, token, generation, chain, unresolved) as the session's own transcript proves them.
+
+    Starts at the launching chief (else the brief's clause) and the brief's token, generation 1. Only a relay
+    sentence whose proven sender is the sentence's sender and the current chief moves the chief: a trusted bus
+    record, or a cross-session row whose origin is a verified local peer named as its tag names it. A cross-session
+    message from a sender outside the chain that quotes the current token, or a tag row with no origin, counts as
+    unresolved; a later proven relay naming that sender as the chief clears its rows."""
+    clause, token = start_parse(contract_text)
+    chief = launch_chief or clause
+    gen, chain, pending, no_origin = 1, ([chief] if chief else []), [], 0
+
+    def relay(sender, body):
+        """-> None with no relay sentence, True when followed or a consistent repeat, else False."""
+        nonlocal chief, token, gen
+        m = RELAY_SENTENCE.search(body)
+        if not m:
+            return None
+        s, new = m.groups()
+        if sender == s == chief and new != chief:
+            chief = new
+            chain.append(new)
+            f = FRESH_TOKEN.search(body)
+            if f:
+                token, gen = f.group(1), gen + 1
+            pending[:] = [p for p in pending if p != new]
+            return True
+        return s in chain and new in chain
+
+    for _, d in rows:
+        if not isinstance(d, dict) or d.get("isSidechain"):
+            continue
+        att = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
+        if d.get("type") == "attachment" and att.get("type") == "hook_additional_context":
+            content = att.get("content")
+            text = "\n".join(str(x) for x in content) if isinstance(content, list) else str(content or "")
+            for trusted, sender, body in split_bus_records(text):
+                if trusted:
+                    relay(sender, "\n".join(body))
+            continue
+        cs = _cross_session(d)
+        if cs is None:
+            continue
+        text, origin = cs
+        if not isinstance(origin, dict):
+            no_origin += 1
+            continue
+        if origin.get("kind") == "human":
+            continue
+        tag = FROM_NAME.search(CS_TAG.search(text).group(0))
+        proven = (origin.get("kind") == "peer" and origin.get("verifiedLocal") is True and tag is not None
+                  and origin.get("name") == tag.group(1))
+        sender = origin.get("name") if proven else None
+        moved = relay(sender, text) if proven else None
+        if moved:
+            continue
+        if sender != chief and (sender not in chain or moved is False) and token and token in text:
+            pending.append(sender)
+    return chief, token, gen, chain, len(pending) + no_origin
 
 
 def count(paths):

@@ -1,8 +1,65 @@
 import { writeFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { splitParts } from "./chief-route";
 
 const API = (t: string, m: string) => `https://api.telegram.org/bot${t}/${m}`;
 type F = typeof fetch;
+
+const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function isCodeAlone(s: string): boolean {
+  if (/\n/.test(s) || /[.!?]$/.test(s)) return false;
+  if (!/\s/.test(s)) return /\d/.test(s);
+  return /^[a-z.\/~$]/.test(s) && !/,\s/.test(s) && !/\*\*[^*]+\*\*/.test(s) && /[*_`$|&;<>=\\]/.test(s);
+}
+
+function code(s: string): string {
+  return s.split(/(`[^`\n]+`)/).map((seg, i) => i % 2 === 1 ? `<code>${esc(seg.slice(1, -1))}</code>` : esc(seg)).join("");
+}
+
+function inline(line: string): string {
+  let out = "";
+  let last = 0;
+  for (const m of line.matchAll(/`[^`\n]+`|\*\*(?:[^*\n`]|`[^`\n]*`)+\*\*/g)) {
+    const t = m[0];
+    out += esc(line.slice(last, m.index)) + (t[0] === "`" ? `<code>${esc(t.slice(1, -1))}</code>` : `<b>${code(t.slice(2, -2))}</b>`);
+    last = m.index + t.length;
+  }
+  return out + esc(line.slice(last));
+}
+
+export function toTelegramHtml(text: string): string {
+  const trimmed = text.trim();
+  if (isCodeAlone(trimmed)) return `<code>${esc(trimmed)}</code>`;
+  const lines = text.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const oneLine = /^```(.+?)```\s*$/.exec(lines[i]);
+    if (oneLine) {
+      out.push(`<pre>${esc(oneLine[1])}</pre>`);
+      continue;
+    }
+    const fence = /^(`{3,})(.*)$/.exec(lines[i]);
+    if (fence) {
+      const rest = fence[2];
+      const closer = new RegExp(`^\`{${fence[1].length},}\\s*$`);
+      let j = i + 1;
+      const closeAt = lines.findIndex((l, k) => k > i && closer.test(l));
+      const body: string[] = rest && !(closeAt > 0 && /^[A-Za-z0-9_+#.-]+$/.test(rest)) ? [rest] : [];
+      while (j < lines.length && !closer.test(lines[j])) body.push(lines[j++]);
+      out.push(`<pre>${esc(body.join("\n"))}</pre>`);
+      i = j;
+      continue;
+    }
+    const bullet = /^(\s*)[-*] (.*)$/.exec(lines[i]);
+    out.push(bullet ? `${bullet[1]}• ${inline(bullet[2])}` : inline(lines[i]));
+  }
+  const first = lines[0];
+  const next = lines[1];
+  if (lines.length > 1 && first.trim() && first.length <= 100 && !/\*\*|`|^\s*[-*] /.test(first)
+      && (next.trim() === "" || /^\s*([-*]|\d+\.) /.test(next))) out[0] = `<b>${out[0]}</b>`;
+  return out.join("\n");
+}
 // A non-ok response (e.g. a Telegram-API-side Bad Gateway storm)
 // THROWS instead of returning []. poller.ts's main loop already wraps getUpdates
 // in a try/catch for network errors; folding the API-level failure into that same
@@ -25,11 +82,14 @@ type F = typeof fetch;
 // body stream, so this one signal covers res.json() too, the same pattern
 // getFile/downloadFile below already use for FILE_FETCH_TIMEOUT_MS.
 const GETUPDATES_ABORT_MARGIN_MS = 10_000;
+export class TelegramApiError extends Error {
+  constructor(message: string, readonly code: number) { super(message); this.name = "TelegramApiError"; }
+}
 export async function getUpdates(token: string, offset: number, timeout = 30, f: F = fetch, abortMarginMs = GETUPDATES_ABORT_MARGIN_MS): Promise<any[]> {
   const res = await f(API(token, "getUpdates") + `?offset=${offset}&timeout=${timeout}`,
     { signal: AbortSignal.timeout(timeout * 1000 + abortMarginMs) });
   const j: any = await res.json();
-  if (!j.ok) throw new Error(`getUpdates not ok: ${j.description ?? res.status}`);
+  if (!j.ok) throw new TelegramApiError(`getUpdates not ok: ${j.description ?? res.status}`, Number.isSafeInteger(j.error_code) ? j.error_code : res.status);
   return j.result ?? [];   // tolerate a malformed ok:true with no result array (never throw downstream)
 }
 // Resolve the bridge's own bot username: the require-mention gate
@@ -79,26 +139,57 @@ export const redactChatId = (chat_id: number): string => {
 // than throwing, so best-effort callers can ignore it while a caller that must
 // know delivery happened (e.g. luna-sync-alert's cooldown state) can gate on it.
 
+export type SendOpts = { replyToMessageId?: number; replyMarkup?: object; noPreview?: boolean; timeoutMs?: number };
+export type SendResult = { ok: true; messageId: number } | { ok: false; code: number | null; kind: "permanent" | "transient" | "not-sent" | "maybe-sent" };
+type Attempt = SendResult & { retryAfter?: number; description?: string };
+const NOT_SENT_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
+
+async function sendOnce(token: string, chat_id: number, text: string, o: SendOpts, f: F, signal?: AbortSignal, html = false): Promise<Attempt> {
+  let res: Response;
+  try {
+    res = await f(API(token, "sendMessage"), { method: "POST", ...(signal ? { signal } : {}),
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id, text, ...(html ? { parse_mode: "HTML" } : {}), ...(Number.isSafeInteger(o.replyToMessageId) && o.replyToMessageId! > 0 ? { reply_parameters: { message_id: o.replyToMessageId, allow_sending_without_reply: true } } : {}), ...(o.replyMarkup ? { reply_markup: o.replyMarkup } : {}), ...(o.noPreview ? { link_preview_options: { is_disabled: true } } : {}) }) });
+  } catch (e: any) {
+    const code = e?.code ?? e?.cause?.code;
+    return { ok: false, code: null, kind: typeof code === "string" && NOT_SENT_CODES.has(code) ? "not-sent" : "maybe-sent" };
+  }
+  const j: any = await res.json().catch(() => ({}));
+  if (res.ok && j?.ok === true) return { ok: true, messageId: Number.isSafeInteger(j.result?.message_id) && j.result.message_id > 0 ? j.result.message_id : 0 };
+  const permanent = res.status >= 400 && res.status < 500 && res.status !== 429;
+  return { ok: false, code: res.status, kind: permanent ? "permanent" : "transient", retryAfter: j?.parameters?.retry_after, description: j?.description };
+}
+
+export async function sendMessageResult(token: string, chat_id: number, text: string, opts: SendOpts, f: F = fetch): Promise<SendResult> {
+  const r = await sendOnce(token, chat_id, text, opts, f, AbortSignal.timeout(opts.timeoutMs ?? 15_000));
+  return r.ok ? { ok: true, messageId: r.messageId } : { ok: false, code: r.code, kind: r.kind };
+}
+
+const TELEGRAM_MESSAGE_LIMIT = 4096;
 export async function sendMessage(token: string, chat_id: number, text: string,
-    f: F = fetch, sleep: (ms:number)=>Promise<void> = (ms)=>Bun.sleep(ms), receipt?: (messageId: number) => void, replyToMessageId?: number, replyMarkup?: object): Promise<boolean> {
+    f: F = fetch, sleep: (ms:number)=>Promise<void> = (ms)=>Bun.sleep(ms), receipt?: (messageId: number) => void, replyToMessageId?: number, replyMarkup?: object, format?: boolean): Promise<boolean> {
+  if (text.length <= TELEGRAM_MESSAGE_LIMIT) return sendOneMessage(token, chat_id, text, f, sleep, receipt, replyToMessageId, replyMarkup, format);
+  const parts = splitParts(text);
+  for (let i = 0; i < parts.length; i++) {
+    if (!await sendOneMessage(token, chat_id, parts[i], f, sleep, receipt, i === 0 ? replyToMessageId : undefined, i === parts.length - 1 ? replyMarkup : undefined, format)) return false;
+  }
+  return true;
+}
+
+async function sendOneMessage(token: string, chat_id: number, text: string,
+    f: F, sleep: (ms:number)=>Promise<void>, receipt?: (messageId: number) => void, replyToMessageId?: number, replyMarkup?: object, format?: boolean): Promise<boolean> {
+  let html = format ? toTelegramHtml(text) : null;
   for (let attempt = 0; attempt < 5; attempt++) {
-    let res: Response;
-    try {
-      res = await f(API(token, "sendMessage"), { method: "POST",
-        headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id, text, ...(Number.isSafeInteger(replyToMessageId) && replyToMessageId! > 0 ? { reply_parameters: { message_id: replyToMessageId, allow_sending_without_reply: true } } : {}), ...(replyMarkup ? { reply_markup: replyMarkup } : {}) }) });
-    } catch {
+    const r = await sendOnce(token, chat_id, html ?? text, { replyToMessageId, replyMarkup }, f, undefined, html !== null);
+    if (r.ok) { if (r.messageId > 0) receipt?.(r.messageId); return true; }
+    if (r.code === null) {
       // A lost response is indistinguishable from a failed send; retrying can duplicate alerts.
       console.error(`[telegram] sendMessage transport failure chat=${redactChatId(chat_id)}`);
       return false;
     }
-    const j: any = await res.json().catch(() => ({}));
-    if (res.ok && j?.ok === true) {
-      if (Number.isSafeInteger(j.result?.message_id) && j.result.message_id > 0) receipt?.(j.result.message_id);
-      return true;
-    }
-    if (res.status === 429) { if (attempt < 4) await sleep((j?.parameters?.retry_after ?? 1) * 1000); continue; }
-    if (res.status >= 400 && res.status < 500) {           // permanent client error → log + drop (never loop)
-      console.error(`[telegram] sendMessage ${res.status} chat=${redactChatId(chat_id)}: ${j?.description ?? ""}`);
+    if (r.code === 429) { if (attempt < 4) await sleep((r.retryAfter ?? 1) * 1000); continue; }
+    if (html !== null && r.code === 400 && /can't parse entities/i.test(String(r.description ?? ""))) { html = null; continue; }
+    if (r.kind === "permanent") {
+      console.error(`[telegram] sendMessage ${r.code} chat=${redactChatId(chat_id)}: ${r.description ?? ""}`);
       return false;
     }
     if (attempt < 4) await sleep(1000);                      // transient 5xx (or 2xx ok:false) → bounded retry (skip on last attempt, no retry follows)
@@ -111,6 +202,14 @@ export async function sendMessage(token: string, chat_id: number, text: string,
 // Same contract as sendMessage: true only on a Bot API ok:true, a permanent 4xx or
 // retry exhaustion returns false, a lost response is NOT retried (it would duplicate).
 const DOC_UPLOAD_TIMEOUT_MS = 120_000;
+const CAPTION_LIMIT = 1024;
+export function captionParts(caption: string | undefined): [string | undefined, string] {
+  if (!caption || caption.length <= CAPTION_LIMIT) return [caption, ""];
+  const head = caption.slice(0, CAPTION_LIMIT);
+  const ws = head.search(/\s\S*$/);
+  const end = ws > 0 ? ws : /[\uD800-\uDBFF]/.test(head[CAPTION_LIMIT - 1]) ? CAPTION_LIMIT - 1 : CAPTION_LIMIT;
+  return [caption.slice(0, end), caption.slice(end).trimStart()];
+}
 export type DocSource = string | { name: string; bytes: ArrayBuffer };
 export async function sendDocument(token: string, chat_id: number, source: DocSource, caption?: string,
     f: F = fetch, sleep: (ms:number)=>Promise<void> = (ms)=>Bun.sleep(ms), receipt?: (messageId: number) => void): Promise<boolean> {
@@ -121,10 +220,11 @@ export async function sendDocument(token: string, chat_id: number, source: DocSo
     try { bytes = await Bun.file(source).arrayBuffer(); }   // a file gone or unreadable since the caller's check is a refusal, never a throw
     catch { console.error(`[telegram] sendDocument cannot read the file chat=${redactChatId(chat_id)}`); return false; }
   } else ({ name, bytes } = source);   // bytes the caller already validated: no second open of a path that could be swapped
+  const [head, rest] = captionParts(caption);
   for (let attempt = 0; attempt < 5; attempt++) {
     const form = new FormData();
     form.set("chat_id", String(chat_id));
-    if (caption) form.set("caption", caption.slice(0, 1024));   // Bot API caption limit
+    if (head) form.set("caption", head);
     form.set("document", new File([bytes], name));   // BunFile ignores the filename arg
     let res: Response;
     try {
@@ -136,6 +236,7 @@ export async function sendDocument(token: string, chat_id: number, source: DocSo
     const j: any = await res.json().catch(() => ({}));
     if (res.ok && j?.ok === true) {
       if (Number.isSafeInteger(j.result?.message_id) && j.result.message_id > 0) receipt?.(j.result.message_id);
+      if (rest && !(await sendMessage(token, chat_id, rest, f, sleep))) console.error(`[telegram] sendDocument caption overflow not delivered chat=${redactChatId(chat_id)}`);
       return true;
     }
     if (res.status === 429) { if (attempt < 4) await sleep((j?.parameters?.retry_after ?? 1) * 1000); continue; }

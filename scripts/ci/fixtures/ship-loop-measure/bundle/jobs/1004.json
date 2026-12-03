@@ -1,0 +1,22 @@
+{
+ "jobs": [
+  {
+   "name": "lint",
+   "conclusion": "success",
+   "startedAt": "2026-11-26T09:05:00Z",
+   "completedAt": "2026-11-26T09:07:00Z"
+  },
+  {
+   "name": "shell-unit-shard (1)",
+   "conclusion": "success",
+   "startedAt": "2026-11-26T09:06:00Z",
+   "completedAt": "2026-11-26T09:16:00Z"
+  },
+  {
+   "name": "bun-suites",
+   "conclusion": "success",
+   "startedAt": "2026-11-26T09:06:00Z",
+   "completedAt": "2026-11-26T09:12:00Z"
+  }
+ ]
+}

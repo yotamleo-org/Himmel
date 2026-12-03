@@ -17,13 +17,19 @@ _fixture_root_temp_shaped() {
     esac
 }
 
+_fixture_root_disk_tmp() {
+    [ -n "$2" ] || return 1
+    case "$1/" in "${2%/}"/himmel_tmp/*) return 0 ;; esac
+    return 1
+}
+
 fixture_root() {
-    local root="${HOME:-}" user
-    if [ -z "$root" ] || _fixture_root_temp_shaped "$root"; then
-        user="$(id -un 2>/dev/null)" || user=""  # swallow-ok: empty user reaches the fail-closed abort below
-        root=""
-        [ -n "$user" ] && root="$(getent passwd "$user" 2>/dev/null | cut -d: -f6)"  # swallow-ok: empty root falls through to the abort
-        [ -z "$root" ] && [ -n "$user" ] && root="$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | sed 's/^NFSHomeDirectory: //')"  # swallow-ok: empty root falls through to the abort
+    local root="${HOME:-}" user pw=""
+    user="$(id -un 2>/dev/null)" || user=""  # swallow-ok: empty user reaches the fail-closed abort below
+    [ -n "$user" ] && pw="$(getent passwd "$user" 2>/dev/null | cut -d: -f6)"  # swallow-ok: empty root falls through to the abort
+    [ -z "$pw" ] && [ -n "$user" ] && pw="$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | sed 's/^NFSHomeDirectory: //')"  # swallow-ok: empty root falls through to the abort
+    if [ -z "$root" ] || _fixture_root_temp_shaped "$root" || _fixture_root_disk_tmp "$root" "$pw"; then
+        root="$pw"
     fi
     if [ -z "$root" ] || [ ! -d "$root" ] || _fixture_root_temp_shaped "$root"; then
         echo "FIXTURE ROOT: no non-temp home for fixtures (HOME=${HOME:-}) — aborting rather than run vacuous rows" >&2

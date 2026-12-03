@@ -156,6 +156,8 @@ build_repo_template() {
 # ~/.himmel/cr-floor-key (the gate reads CR_FLOOR_KEY_DIR).
 FLOOR_KEYS=$(fixture_mktemp_dir) || { echo "FAIL: mktemp for the floor key dir failed" >&2; exit 1; }
 export CR_FLOOR_KEY_DIR="$FLOOR_KEYS/keys"
+export HOME="$FLOOR_KEYS/home"
+mkdir -p "$HOME"
 trap '[ -n "$REPO_TEMPLATE" ] && rm -rf "$REPO_TEMPLATE"; rm -rf "$FLOOR_KEYS"' EXIT
 node "$FLOOR_MJS" init-key >/dev/null || { echo "FAIL: floor key init failed" >&2; exit 1; }
 # The Claude-only-clear operator alert must never reach a real
@@ -3049,6 +3051,8 @@ write_marker "$tmp" "$_tip"
 write_ledger "$tmp" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-imp","severity":"imp","file":"a.sh","line":1,"verdict":""}' "$_r1")" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-sug","severity":"sug","file":"a.sh","line":2,"verdict":""}' "$_r1")" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-crit","severity":"crit","verdict":""}' "$_r1")" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-escape","severity":"sug","fu_class":"escape","verdict":""}' "$_r1")" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r2-fixed","severity":"sug","file":"a.sh","line":3,"verdict":"fixed"}' "${_tip:0:8}")" \
     "$(avail_ok "${_tip:0:8}")"
 # r2-fixed carries its variant-sweep record, so gate 4d passes and
@@ -3062,7 +3066,48 @@ if grepq "$LAST_CLEAR_OUT" -F 'r1-imp'; then pass; else
     fail "the refusal must name round-1 finding r1-imp: $LAST_CLEAR_OUT"; fi
 if grepq "$LAST_CLEAR_OUT" -F 'r1-sug'; then pass; else
     fail "the refusal must name round-1 finding r1-sug: $LAST_CLEAR_OUT"; fi
+if grepq "$LAST_CLEAR_OUT" -F "scripts/cr/review-round.sh defer --head $_tip --branch feat/x"; then pass; else
+    fail "11392 earlier-round suggestion refusal must give the tip defer command"; fi
+if [ "$(grep -cF 'scripts/cr/review-round.sh defer --head' <<< "$LAST_CLEAR_OUT")" -eq 1 ]; then pass; else
+    fail "11392 Important, Critical and escape rows must get no defer command"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'ledger-append.sh amend --head' && ! grepq "$LAST_CLEAR_OUT" -F '<agreed-or-disproved>'; then pass; else
+    fail "11392 excluded rows must get guidance to record the actual verdict"; fi
 if marker_exists "$tmp"; then pass; else fail "earlier-round unadjudicated: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+_r1="$sha"
+(cd "$tmp" && echo x >> f.txt && git commit -qam "round 2" && git push -q origin feat/x) >/dev/null 2>&1 || exit 1
+_tip=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+write_marker "$tmp" "$_tip"
+write_ledger "$tmp" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"sug"}' "$_r1")" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"codex-2","severity":"sug"}' "$_r1")" \
+    "$(avail_ok "${_tip:0:8}")"
+mkdir -p "$tmp/.git/cr-review-rounds/feat"
+printf '2\n' > "$tmp/.git/cr-review-rounds/feat/x.round"
+cp "$SCRIPT_DIR/../lib/"{go-gate,load-dotenv,project-mode}.sh "$tmp/scripts/lib/" || exit 1
+cp "$SCRIPT_DIR/"{known-findings.json,write-verdicts.sh} "$tmp/scripts/cr/" || exit 1
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+    'pr list') case "$*" in *'number,headRefOid'*) printf '6158 %s\n' "$(git rev-parse HEAD)";; *) echo 6158;; esac ;;
+    'repo view') echo 'example/replay main' ;;
+    'api repos/example/replay/contents/scripts/ci/ci-trust-paths.txt?ref=main') echo '^scripts/' ;;
+    'api repos/example/replay/pulls/6158') printf '%s|1\n' "$(git rev-parse HEAD)" ;;
+    'api repos/example/replay/pulls/6158/files') printf 'f.txt\t\n' ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh"
+stub_check_ci "$tmp" 0
+_defer_rc=0
+_defer_out=$(cd "$tmp" && PATH="$tmp/bin:$PATH" GH="$tmp/bin/gh" TRACKER=local CR_DEFER_TO='' \
+    bash "$tmp/scripts/cr/review-round.sh" defer --branch feat/x --head "$_tip" 2>&1) || _defer_rc=$?
+if [ "$_defer_rc" -eq 0 ] && ! marker_exists "$tmp"; then pass; else
+    fail "11392 PR 6158 replay must defer at the tip and clear the marker (rc=$_defer_rc): $_defer_out"; fi
+write_marker "$tmp" "$_tip"
+run_clear "$tmp" 0 "11392 PR 6158 replay clears again without a manual amend"
 rm -rf "$tmp"
 
 # 8f. --dry-run must NEVER mutate the shared ledger via the branch-wide gate
@@ -3410,6 +3455,38 @@ write_ledger "$tmp" \
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "8aa-agreed agreed spec and plan rows at non-commit heads clear the sweep gate and gate 4c -> exit 0"
 if marker_exists "$tmp"; then fail "8aa-agreed: marker should be GONE"; else pass; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"coderabbit-outside","finding_id":"cr-drift-0123456789ab","severity":"sug","file":"(review body)","line":0,"verdict":"fixed"}' "$sha")" \
+    "$(avail_ok "${sha:0:8}")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "8ae a cr-drift row on (review body) needs no variant-sweep record -> exit 0"
+if marker_exists "$tmp"; then fail "8ae: marker should be GONE"; else pass; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"d9","severity":"sug","file":"(review body)","line":0,"verdict":"fixed"}' "$sha")" \
+    "$(avail_ok "${sha:0:8}")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 14 "8ae-control a non-drift (review body) row with no sweep is still refused -> exit 14"
+if grepq "$LAST_CLEAR_OUT" -F 'REFUSED reason=missing-variant-sweep'; then pass; else
+    fail "8ae-control must refuse missing-variant-sweep: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"coderabbit-outside","finding_id":"cr-drift-0123456789ab","severity":"sug","file":"a.sh","line":1,"verdict":"fixed"}' "$sha")" \
+    "$(avail_ok "${sha:0:8}")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 14 "8ae-control-id a cr-drift id on a real file with no sweep is still refused -> exit 14"
+if grepq "$LAST_CLEAR_OUT" -F 'REFUSED reason=missing-variant-sweep'; then pass; else
+    fail "8ae-control-id must refuse missing-variant-sweep: $LAST_CLEAR_OUT"; fi
 rm -rf "$tmp"
 
 # 8aa-diff. Control: an agreed diff finding at a superseded head on that same
@@ -4283,8 +4360,7 @@ rm -rf "$tmp"
 
 # 10d. the certify-refused extraction fails CLOSED. A node
 # failure in that one step used to leave the flag empty, and `${…:-0}` read it
-# as "no refusal". Shim node: the extraction (and only it) dies; the rest of the
-# verdict reads are real, so the clean ledger below WOULD clear without the fix.
+# as "no refusal".
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
@@ -4495,6 +4571,14 @@ run_clear "$tmp" 0 "12f judge-go at a tip past the fix commit clears a fixed Imp
 if marker_exists "$tmp"; then fail "12f: marker must be cleared"; else pass; fi
 rm -rf "$tmp"
 
+make_repo || exit 1
+review_b "$tmp" scripts/cr/test-x.sh "echo renamed"
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"judge-go","ts":"2026-11-29T00:00:00Z","branch":"feat/x","head":"%s","status":"ok","source":"judge:jTEST/GO"}' "$B")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "12g a judge-go row at the tip recorded first does not stop the trivial-descendant clear -> exit 0"
+if marker_exists "$tmp"; then fail "12g: marker must be cleared"; else pass; fi
+rm -rf "$tmp"
+
 # 13a-13j. --check-findings --tip <sha> [--assume-go] <branch> is the GO-time read of
 # gates 4 and 4b. It runs the merge's own ledger verdict at the head the merge would gate on, and writes
 # nothing (no marker, no ledger row, no audit line). --assume-go reads the head the merge gates on once
@@ -4622,6 +4706,73 @@ run_clear "$tmp" 0 "13i5 and under the assumed GO -> exit 0" --check-findings --
 if [ "$(cksum < "$tmp/.git/cr-critic-scores.jsonl")" = "$before" ]; then pass; else fail "13i4: the check must leave the ledger byte-identical"; fi
 rm -rf "$tmp"
 
+make_repo || exit 1
+write_ledger "$tmp" "$(avail_ok "$sha")"
+_real_node="$(command -v node)"
+printf '#!/usr/bin/env bash\nprintf "start\\n" >> "%s/node.count"\nexec "%s" "$@"\n' "$tmp" "$_real_node" > "$tmp/bin/node"
+chmod +x "$tmp/bin/node"
+: > "$tmp/node.count"
+run_clear "$tmp" 0 "13k --check-findings on a tip this repository does not hold exits 0" --check-findings --tip 0000000000000000000000000000000000000001 feat/x
+_k_starts=$(wc -l < "$tmp/node.count")
+if [ "$((_k_starts + 0))" -eq 3 ]; then pass; else fail "13k: --check-findings must start node 3 times (panel read, ledger reader, one field read), got $_k_starts"; fi
+rm -rf "$tmp"
+
+_ref_verdict_js() {
+    case "$1" in
+        responders) _js='()=>console.log(String(JSON.parse(s).responders))' ;;
+        non_claude_responders) _js='()=>console.log(String(JSON.parse(s).nonClaudeResponders))' ;;
+        other_family_responders) _js='()=>console.log(String(JSON.parse(s).otherFamilyResponders))' ;;
+        blocking) _js='()=>console.log(JSON.parse(s).blocking.join(" "))' ;;
+        malformed) _js='()=>console.log(String(JSON.parse(s).malformed))' ;;
+        deferred) _js='()=>console.log((JSON.parse(s).deferred||[]).join(" "))' ;;
+        fixed_under_go) _js='()=>console.log((JSON.parse(s).fixedUnderGo||[]).join(" "))' ;;
+        applied_amends) _js='()=>console.log((JSON.parse(s).applied||[]).join(" "))' ;;
+        unadjudicated_count) _js='()=>console.log(String((JSON.parse(s).unadjudicated||[]).length))' ;;
+        missing_sweep) _js='()=>{const m=JSON.parse(s).missingSweep;if(Array.isArray(m))console.log("ok "+m.join(" "));}' ;;
+        certify_refused) _js='()=>{const c=JSON.parse(s).certifyRefused;if(typeof c==="boolean")console.log(c?"1":"0");}' ;;
+        floor_fallback_eligible) _js='()=>console.log(String(JSON.parse(s).floorFallbackEligible?1:0))' ;;
+        exhausted_lanes) _js='()=>console.log((JSON.parse(s).exhaustedLanes||[]).join(" "))' ;;
+    esac
+}
+_ref_field() {
+    { _ref_val="$(printf '%s' "$2" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",'"$1"')' 2>/dev/null)"; } 2>/dev/null
+}
+_13l_names="responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes"
+_13l_docs=(
+    '{"responders":0,"nonClaudeResponders":false,"otherFamilyResponders":"a=b","malformed":"-n","deferred":["x\ny","z\n\n"],"fixedUnderGo":["a\u0000b"],"applied":[" lead","trail "],"unadjudicated":[1,2],"missingSweep":"str","certifyRefused":5,"floorFallbackEligible":false,"exhaustedLanes":["--flag","a=b"]}'
+    '{"responders":" 3 ","nonClaudeResponders":"\n","otherFamilyResponders":2,"blocking":["-x","a=b"],"malformed":0,"deferred":[],"fixedUnderGo":["f\n"],"applied":[],"unadjudicated":[],"missingSweep":["m1\n","m2"],"certifyRefused":true,"floorFallbackEligible":1,"exhaustedLanes":[]}'
+    '{"blocking":[],"missingSweep":[],"certifyRefused":false,"floorFallbackEligible":null,"malformed":"  ","responders":"\n\n"}'
+    '{"blocking":"str","deferred":"str","unadjudicated":"str"}'
+    '{}'
+    'null'
+    'not json'
+)
+make_repo || exit 1
+unset -f _cr_fields_verdict
+sed -n '/^_cr_fields_verdict() {$/,/^}$/p' "$CLEAR" > "$tmp/cr-fields.sh"
+# shellcheck disable=SC1091
+. "$tmp/cr-fields.sh"
+if ! declare -F _cr_fields_verdict >/dev/null; then
+    fail "13l: no _cr_fields_verdict function in clear-review-marker.sh (nothing to extract)"
+else
+    _13l_i=0
+    for _13l_doc in "${_13l_docs[@]}"; do
+        _13l_i=$((_13l_i + 1))
+        _cr_fields_verdict <<<"$_13l_doc"
+        _13l_bad=""
+        for _13l_n in $_13l_names; do
+            _ref_verdict_js "$_13l_n"
+            _ref_field "$_js" "$_13l_doc"
+            _13l_v="F_$_13l_n"; _13l_got="${!_13l_v}"
+            if [ "$_13l_got" != "$_ref_val" ]; then
+                _13l_bad="$_13l_bad $_13l_n(got '$_13l_got', want '$_ref_val')"
+            fi
+        done
+        if [ -z "$_13l_bad" ]; then pass; else fail "13l document $_13l_i: variables differ from the per-field snippets:$_13l_bad"; fi
+    done
+fi
+rm -rf "$tmp"
+
 mf_case() {
     make_repo || exit 1
     git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1
@@ -4671,6 +4822,38 @@ _14d_rc=0; grep -qF "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl" || _14d
 if [ "$_14d_rc" -eq 1 ]; then pass; else fail "14d: a refused tip must get no ledger row (grep rc=$_14d_rc)"; fi
 rm -rf "$tmp"
 
+_disp_row() { printf '{"kind":"amend","ts":"2026-12-01T10:31:00Z","branch":"feat/x","target_head":"%s","finding_id":"cr-drift-0123456789ab","artifact":"diff","perspective":"off","set":{"disposition":"%s"},"reason":"disposition recorded by chief","source":"chief","attest":[],"pr":1,"head":"%s","mac":"00"}' "$1" "$2" "$3"; }
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" "$(_disp_row "$sha" "drift:disproved" "$B")"
+run_clear "$tmp" 0 "14e a chief drift ruling at a clean merge-forward tip keeps the carry -> exit 0"
+_14e_rows=$(grep -F "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl")
+if grep -qF "trivial-descendant of reviewed head $sha" <<<"$_14e_rows"; then pass; else fail "14e: the cleared tip must carry a row naming the reviewed head"; fi
+rm -rf "$tmp"
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" "$(_disp_row "$sha" "fix-here" "$B")"
+run_clear "$tmp" 0 "14f a chief fix-here record at a clean merge-forward tip keeps the carry -> exit 0"
+rm -rf "$tmp"
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"f1","severity":"imp","file":"a.sh","line":1,"verdict":"agreed"}' "$B")"
+run_clear "$tmp" 14 "14g-control a finding row at a merge-forward tip is its own review and blocks the carry -> exit 14"
+rm -rf "$tmp"
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" \
+    "$(printf '{"kind":"amend","ts":"2026-12-01T10:31:00Z","branch":"feat/x","target_head":"%s","finding_id":"f1","set":{"verdict":"fixed"},"reason":"x","head":"%s"}' "$sha" "$B")"
+run_clear "$tmp" 14 "14h-control a verdict amend at a merge-forward tip is not a disposition row and blocks the carry -> exit 14"
+rm -rf "$tmp"
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" \
+    "$(printf '{"kind":"amend","ts":"2026-12-01T10:31:00Z","branch":"feat/x","target_head":"%s","finding_id":"f1","set":{"disposition":"fix-here","verdict":"fixed"},"reason":"x","head":"%s"}' "$sha" "$B")"
+run_clear "$tmp" 14 "14i-control an amend setting a disposition and a verdict is not a pure disposition row and blocks the carry -> exit 14"
+rm -rf "$tmp"
+
 mfc_case() {
     make_repo || exit 1
     git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1
@@ -4712,6 +4895,350 @@ for mfc_kind in next own rename pick keep; do
     rm -rf "$tmp"
 done
 CM_ANCHOR_SELF=
+
+legacy_gate_text() {
+    printf '%s\n' "$1" | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:?[0-9]{2})/<TS>/g'
+}
+for legacy_slot in codex coderabbit; do
+    make_repo || exit 1
+    write_marker "$tmp" "$sha"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+    write_ledger "$tmp" "$(avail_reason "$sha" "$legacy_slot" ok)"
+    legacy_home="$tmp/legacy-home"
+    mkdir -p "$legacy_home/.config/himmel"
+    printf '%064d\n' 1 > "$legacy_home/.config/himmel/go-hmac.key"
+    HOME="$legacy_home" run_clear "$tmp" 0 "C4 legacy $legacy_slot, before lineage" --dry-run
+    legacy_clear=$(legacy_gate_text "$LAST_CLEAR_OUT")
+    HOME="$legacy_home" CR_LEDGER="$tmp/.git/cr-critic-scores.jsonl" bash "$LEDGER_APPEND" lineage \
+        --branch feat/x --kind-of model --family google --model gemini-4-neon --source t3:fixture --actor launcher >/dev/null || exit 1
+    HOME="$legacy_home" run_clear "$tmp" 0 "C4 legacy $legacy_slot, with lineage" --dry-run
+    stamped_clear=$(legacy_gate_text "$LAST_CLEAR_OUT")
+    if [ "$stamped_clear" = "$legacy_clear" ]; then
+        pass
+    else
+        fail "C4 changed the key-unset gate output for $legacy_slot"
+        printf 'before:\n%s\nafter:\n%s\n' "$legacy_clear" "$stamped_clear" >&2
+    fi
+    rm -rf "$tmp"
+done
+
+family_repo() {
+    make_repo || return 1
+    local lib="$SCRIPT_DIR/../lib" policy=""
+    mkdir -p "$tmp/scripts/guardrails" "$tmp/home/.himmel" "$tmp/home/.config/himmel" || return 1
+    cp "$lib/model-family.cjs" "$lib/critics-config.sh" "$lib/resolve-node.sh" "$lib/load-dotenv.sh" "$tmp/scripts/lib/" || return 1
+    cp "$SCRIPT_DIR/../guardrails/lib.sh" "$tmp/scripts/guardrails/lib.sh" || return 1
+    printf '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"hard"}],"standby":[{"slug":"gemini","provider":"google"}]}\n' \
+        > "$tmp/scripts/cr/critics.json"
+    printf '%064d\n' 1 > "$tmp/home/.config/himmel/go-hmac.key"
+    [ -z "${1:-}" ] || policy="\"CR_IMPL_FAMILY_SINCE\":\"$1\""
+    [ -z "${2:-}" ] || policy="$policy${policy:+,}\"CR_REQUIRE_CROSS_MODEL\":\"$2\""
+    [ -z "${3:-}" ] || policy="$policy${policy:+,}\"CR_FLOOR_FALLBACK\":\"$3\""
+    printf '{"policy":{%s}}\n' "$policy" > "$tmp/home/.himmel/config.json"
+    write_marker "$tmp" "$sha"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+}
+family_row() {
+    local fam
+    fam=$(node "$tmp/scripts/lib/model-family.cjs" family "$4" 2>/dev/null) || fam=unknown
+    HOME="$tmp/home" CR_LEDGER="$tmp/.git/cr-critic-scores.jsonl" bash "$tmp/scripts/cr/ledger-append.sh" lineage \
+        --branch feat/x --kind-of "$1" --family "$fam" --model "$4" --source "$2" --actor "$3" >/dev/null \
+        || fail "family_row $1 $2 $4 did not append"
+}
+family_stamp() { family_row model "$1" launcher "$2"; }
+family_void() { family_row void "$1" chief "$2"; }
+family_slot() { printf '{"kind":"avail","head":"%s","model":"%s","status":"ok","responding_model":"%s"}' "$sha" "$1" "$2"; }
+family_clear() { local t="$1"; shift; HOME="$t/home" run_clear "$t" "$@"; }
+family_refuses() {
+    family_clear "$1" 14 "$2"
+    if marker_exists "$1" && grepq "$LAST_CLEAR_OUT" -F "$3"; then pass; else fail "$2: marker must remain with [$3]"; fi
+}
+family_clears() {
+    family_clear "$1" 0 "$2"
+    if marker_exists "$1"; then fail "$2: marker should be gone"; elif grepq "$LAST_CLEAR_OUT" -F "$3"; then pass; else fail "$2: output lacks [$3]"; fi
+}
+gate_text() {
+    printf '%s\n' "$1" | sed -E "s/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:?[0-9]{2})/<TS>/g; s#$tmp#<TMP>#g; s/$sha/<SHA>/g; s/${sha:0:8}/<SHA8>/g"
+}
+golden_check() {
+    local name="$1" want="$2" got
+    got=$(gate_text "$LAST_CLEAR_OUT")
+    if [ "$got" = "$want" ]; then pass; else fail "$name differs from the base text"; printf 'want:\n%s\ngot:\n%s\n' "$want" "$got" >&2; fi
+}
+golden_for() {
+    local cleared='<TS> clear-cr-marker CLEARED branch=feat/x sha=<SHA> responders=1
+clear-cr-marker: CR clean — marker cleared for feat/x (<SHA8>). Safe to gh pr create.'
+    case "$1" in
+        codex|coderabbit) printf '%s' "$cleared" ;;
+        hermes-refused) printf '%s' "clear-cr-marker: implementer family 'hermes' is recorded for feat/x but no 'avail ... ok' responder of another family exists at <SHA8> — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run.
+<TS> clear-cr-marker REFUSED reason=no-cross-family branch=feat/x sha=<SHA> impl_family=hermes responders=1" ;;
+        hermes-codex) printf '%s' '<TS> clear-cr-marker CLEARED branch=feat/x sha=<SHA> responders=1
+clear-cr-marker: CR clean — marker cleared for feat/x (<SHA8>). Safe to gh pr create.' ;;
+    esac
+}
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gemini-4-carbon)"
+family_stamp t3:fixture gemini-4-neon
+family_refuses "$tmp" "C1 google author, google responder" "reason=no-cross-model author=google"
+rm -rf "$tmp"
+
+for flag in 1 ""; do
+    family_repo 2020-01-01 "$flag" || exit 1
+    write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+    family_stamp t3:fixture gpt-6.2-sol
+    family_clears "$tmp" "C2 openai author, gemini slot responder (flag=${flag:-unset})" "responder=google"
+    rm -rf "$tmp"
+done
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:fixture gpt-6.2-sol
+family_refuses "$tmp" "C3 openai author, openai responder" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+for slot in codex coderabbit; do
+    family_repo "" || exit 1
+    write_ledger "$tmp" "$(avail_reason "$sha" "$slot" ok)"
+    family_stamp t3:fixture gemini-4-neon
+    family_clear "$tmp" 0 "C4 key unset, google lineage, $slot-only head"
+    if marker_exists "$tmp"; then fail "C4 $slot-only head: marker should be gone"; else pass; fi
+    golden_check "C4 $slot-only head" "$(golden_for "$slot")"
+    rm -rf "$tmp"
+done
+
+family_set() { HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$@" --worktree "$tmp" >/dev/null 2>&1; }
+family_positional() { (cd "$tmp" && HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$1" feat/x); }
+forge_last() {
+    sed -E "\$ s/\"actor\":\"[a-z]+\"/\"actor\":\"$1\"/" "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/forged.jsonl" \
+        && mv "$tmp/forged.jsonl" "$tmp/.git/cr-critic-scores.jsonl"
+}
+
+family_repo 2020-01-01 || exit 1
+git -C "$tmp" push -q origin main
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_refuses "$tmp" "C5 key before the merge-base, no lineage" "reason=no-impl-family"
+if grepq "$LAST_CLEAR_OUT" -F -- "--author none"; then pass; else fail "C5 refusal must name the chief act"; fi
+rm -rf "$tmp"
+
+family_repo 2099-12-31 || exit 1
+git -C "$tmp" push -q origin main
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_positional hermes || fail "C5 old unstamped branch must accept an unmapped positional family"
+if [ -f "$tmp/.git/cr-impl-family/feat/x" ] && grep -Fxq hermes "$tmp/.git/cr-impl-family/feat/x"; then
+    pass
+else
+    fail "C5 old unstamped branch must retain the legacy family record"
+fi
+family_clear "$tmp" 0 "C5 key after the merge-base, no lineage"
+if grepq "$LAST_CLEAR_OUT" -F "mode=family"; then fail "C5 a legacy branch must not clear in family mode"; else pass; fi
+rm -rf "$tmp"
+
+family_repo 2020-01-01 || exit 1
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_refuses "$tmp" "C5 no origin default branch" "reason=cut-date-unknown"
+rm -rf "$tmp"
+
+family_repo 2026-12-1 || exit 1
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_refuses "$tmp" "C5 malformed key" "reason=cutover-key-invalid"
+rm -rf "$tmp"
+
+family_repo 2030-01-01 || exit 1
+git -C "$tmp" push -q origin main
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_clear "$tmp" 0 "C5c legacy branch before the merge-forward" --dry-run
+git -C "$tmp" checkout -q main
+GIT_AUTHOR_DATE=2031-01-01T00:00:00Z GIT_COMMITTER_DATE=2031-01-01T00:00:00Z git -C "$tmp" commit -q --allow-empty -m later
+git -C "$tmp" push -q origin main
+git -C "$tmp" checkout -q feat/x
+git -C "$tmp" merge -q --no-edit main
+git -C "$tmp" push -q origin feat/x
+sha=$(git -C "$tmp" rev-parse HEAD)
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_refuses "$tmp" "C5c merged-forward past the key" "reason=no-impl-family"
+rm -rf "$tmp"
+
+for c6 in codex floor gemini; do
+    family_repo 2020-01-01 1 || exit 1
+    case "$c6" in
+        codex) write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)" ;;
+        floor) write_ledger "$tmp" "$(avail_ok_floor "$sha")" ;;
+        gemini) write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)" ;;
+    esac
+    family_stamp t3:a claude-opus-5-5
+    family_stamp t3:b gpt-6.2-sol
+    if [ "$c6" = gemini ]; then
+        family_clears "$tmp" "C6 anthropic and openai authors, gemini slot" "responder=google"
+    else
+        family_refuses "$tmp" "C6 anthropic and openai authors, $c6 only" "reason=no-cross-model author=anthropic,openai"
+    fi
+    rm -rf "$tmp"
+done
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:good gpt-6.2-sol
+family_stamp t3:forged claude-opus-5-5
+forge_last chief2
+family_refuses "$tmp" "C7 forged row beside a valid one" "reason=impl-family-unverified"
+family_void t3:forged claude-opus-5-5
+family_clears "$tmp" "C7 a void of the forged source and model releases the branch" "responder=google"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:forged gpt-6.2-sol
+forge_last chief2
+family_refuses "$tmp" "C7 a forged row alone holds the branch" "reason=impl-family-unverified"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:good gpt-6.2-sol
+family_stamp t3:forged claude-opus-5-5
+forge_last chief2
+family_void t3:forged claude-opus-5-5
+forge_last sweep
+family_refuses "$tmp" "C7b a void whose mac fails retires nothing" "reason=impl-family-unverified"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+rc=0; family_set --model auto --source t3:x --actor launcher || rc=$?
+if [ "$rc" -eq 10 ]; then pass; else fail "C8 --model auto must exit 10, got $rc"; fi
+family_refuses "$tmp" "C8 an unknown author model" "reason=impl-family-unknown"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+ledger_file="$tmp/.git/cr-critic-scores.jsonl"
+family_set --model gemini-4-neon --source t3:x --actor launcher || fail "C8 initial writer call must succeed"
+rc=0; family_set --model auto --source t3:x --actor launcher || rc=$?
+[ "$rc" -eq 10 ] || fail "C8 intervening unknown model must exit 10, got $rc"
+earlier_rows=$(grep '"kind":"lineage"' "$ledger_file")
+family_set --model gemini-4-neon --source t3:x --actor launcher || fail "C8 replacement writer call must succeed"
+family_set --model gemini-4-neon --source t3:x --actor launcher || fail "C8 repeated writer call must succeed"
+if [ "$(grep -c '"kind":"lineage"' "$ledger_file")" -eq 3 ]; then pass; else fail "C8 Y, auto, Y must leave three rows and a repeat none"; fi
+if [ "$(grep '"kind":"lineage"' "$ledger_file" | head -n 2)" = "$earlier_rows" ]; then pass; else fail "C8 earlier rows must stay byte-identical"; fi
+family_clears "$tmp" "C8 Y, auto, Y clears" "responder=openai"
+rm -rf "$tmp"
+
+for author in claude-opus-5-5 gpt-6.2-sol; do
+    family_repo 2020-01-01 1 claude-only || exit 1
+    write_floor_artifact "$tmp" "$sha"
+    write_ledger "$tmp" "$(avail_ok_floor "${sha:0:8}")" "$(avail_reason "${sha:0:8}" codex unavailable quota-5h)"
+    family_stamp t3:x "$author"
+    if [ "$author" = claude-opus-5-5 ]; then
+        family_clears "$tmp" "C9 anthropic author, codex quota, valid floor" "responder=floor"
+    else
+        family_refuses "$tmp" "C9 openai author, same fixture" "reason=no-cross-family"
+    fi
+    rm -rf "$tmp"
+done
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" \
+    '{"kind":"avail","head":"'"$sha"'","model":"claude","status":"ok","responding_model":"claude-opus-5-5"}' \
+    '{"kind":"avail","head":"'"$sha"'","model":"claude","status":"ok","responding_model":"claude-opus-5-5","detail":"trivial-descendant of reviewed head '"$sha"' (carried by clear-cr-marker)"}'
+family_stamp t3:x gpt-6.2-sol
+family_refuses "$tmp" "C10 openai author, worker claude ok and a carry row" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+family_repo "" || exit 1
+family_positional hermes || fail "C11 key unset must accept the legacy positional family"
+write_ledger "$tmp" "$(avail_reason "$sha" hermes-x ok)"
+family_clear "$tmp" 14 "C11 key unset, hermes record, hermes-x responder"
+golden_check "C11 hermes-x refusal" "$(golden_for hermes-refused)"
+rm -rf "$tmp"
+
+family_repo "" || exit 1
+write_impl_family "$tmp" hermes
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_clear "$tmp" 0 "C11 key unset, hermes record, codex responder"
+golden_check "C11 codex clear" "$(golden_for hermes-codex)"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 claude-only || exit 1
+write_floor_artifact "$tmp" "$sha" "" unsigned
+write_ledger "$tmp" "$(avail_ok_floor "${sha:0:8}")" "$(avail_reason "${sha:0:8}" codex unavailable quota-5h)"
+family_stamp t3:x claude-opus-5-5
+family_refuses "$tmp" "C12a anthropic author, floor without provenance" "no valid provenance"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 claude-only || exit 1
+write_floor_artifact "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok_floor "${sha:0:8}")" "$(avail_reason "${sha:0:8}" codex unavailable quota-5h)"
+family_stamp t3:x gpt-6.2-sol
+family_refuses "$tmp" "C12b openai author, floor with provenance" "reason=no-cross-family"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_set --author none --source t3:x --actor chief || fail "C13 author-none writer call must succeed"
+family_clears "$tmp" "C13 --author none and a codex slot row" "author=none"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:x gpt-6.2-sol
+family_stamp t3:x gemini-4-neon
+family_void t3:x gemini-4-neon
+family_refuses "$tmp" "C13 a void of the google model leaves openai" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:x gpt-6.2-sol
+family_void t3:x gpt-6.2-sol
+family_refuses "$tmp" "C13b a void alone leaves no author" "reason=no-impl-family"
+family_stamp t3:x gpt-6.2-sol
+family_refuses "$tmp" "C13b a re-stamp after the void counts" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gemini-4-neon)" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:x gpt-6.2-sol
+family_refuses "$tmp" "the latest slot response replaces earlier acceptance" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+family_positional codex || fail "C14 key set must accept a mapped positional family"
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:x claude-opus-5-5
+family_refuses "$tmp" "C14 record codex plus lineage anthropic" "reason=no-cross-model author=anthropic,openai"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+family_stamp t3:x claude-opus-5-5
+rc=0
+family_positional hermes || rc=$?
+if [ "$rc" -eq 10 ] && [ ! -e "$tmp/.git/cr-impl-family/feat/x" ]; then
+    pass
+else
+    fail "an unmapped positional family must exit 10 without writing after cutover, got $rc"
+fi
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+rm "$tmp/scripts/lib/model-family.cjs"
+family_refuses "$tmp" "C15 key set, module missing" "reason=family-module"
+rm -rf "$tmp"
+
+family_repo "" || exit 1
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+rm "$tmp/scripts/lib/model-family.cjs"
+family_clear "$tmp" 0 "C15 key unset, module missing"
+golden_check "C15 key unset" "$(golden_for codex)"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini-advisory gemini-4-carbon)"
+family_stamp t3:x gpt-6.2-sol
+family_refuses "$tmp" "C16 cross-family responder from a non-slot row" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
 
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"

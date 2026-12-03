@@ -77,6 +77,11 @@ hook), 11, 12 and 13 need the clone and get it back for their row only; row 1
 stub, so a live authenticated verdict is not proven. `--expect-red` deletes the adopted
 no-force-push gate and passes only when row 3 alone fails. The VM is restored and powered
 off afterwards.
+**Adopt-plugins stage (opt-in).** `bash scripts/vm/adopt-plugins-e2e.sh --billed <vm>`
+takes the vm-lock, restores `suite-ready-v4`, stages this tree on the clone, adopts a
+sandbox repo with `adopt.sh --scope project`, checks the shared, local and user settings
+files, and runs the one `claude -p` init-message probe for himmel-ops. The VM is restored
+and powered off afterwards.
 **Record-once model check (opt-in).** `scripts/vm/replay-poc-check.sh` runs the
 trivial headless `claude -p` dispatch through `scripts/vm/lib/model-replay.sh`:
 the first run records the model's artifact (one call), later runs with the same
@@ -460,7 +465,7 @@ bash scripts/vm/vm-maintain.sh run <vm>
 bash scripts/vm/vm-maintain.sh probe <vm>
 ```
 
-`run` takes the vm-lock, boots the VM from its current state (no restore), runs `apt update` and `apt upgrade`, brings claude and the CLIProxyAPI binary to the pins in `scripts/machine-setup/installer-pins.sh` and `scripts/setup/cli-proxy-lane.sh`, brings codex to npm latest, powers off, snapshots in place as `maint-YYYYMMDD-HHMM`, records it, and deletes `maint-*` snapshots beyond the last 3. A failed step prints `FAILED <step>`, takes no snapshot and leaves the record alone; the VM is powered off either way. Set `HIMMEL_VM_LOCK_WAIT=<seconds>` to wait behind another leg.
+`run` takes the vm-lock, boots the VM from its current state (no restore), runs `apt update` and `apt upgrade`, brings claude and the CLIProxyAPI binary to the pins in `scripts/machine-setup/installer-pins.sh` and `scripts/setup/cli-proxy-lane.sh`, brings codex to npm latest, powers off, snapshots in place as `maint-YYYYMMDD-HHMM`, records it, and deletes `maint-*` snapshots beyond the last 3. A failed step prints `FAILED <step>`, takes no snapshot and leaves the record alone; the VM is powered off either way. Set `HIMMEL_VM_LOCK_WAIT=<seconds>` to wait behind another worker.
 
 `vmsdk` cannot scan a powered-off VM for host `.env` files, so the plain `run` uses the `vmsdk` verb `scan-down-snapshot <name>`: it scans the running guest, powers it off and then snapshots. A secret-bearing file stops the run with `FAILED secret-scan <files>` before power off and before any snapshot. `run <vm> --no-secret-scan` powers off and snapshots with no scan: use it only by hand, after checking the VM holds no host copy (the run itself copies nothing from the host), never as a standing command and never in a schedule.
 
@@ -479,7 +484,7 @@ bash scripts/vm/vm-maintain-cadence.sh status
 bash scripts/vm/vm-maintain-cadence.sh disarm
 ```
 
-`run` takes the VMs one at a time (default `ubuntu_new`, or the comma list in `VM_MAINTAIN_VMS`). For each it runs `vm-maintain.sh run`, which scans for host secrets before power off and never takes `--no-secret-scan` here, then `vm-maintain.sh probe`, which prints the exact login command of each expired CLI and pages the operator once per CLI. A VM another leg holds past `VMCAD_LOCK_WAIT` seconds (default 1800) is skipped with a line and retried on the next pass. A failed step stops the pass with `CADENCE FAILED vm-maintain <vm> <step>` and one page; the station update does not run. After the VMs it runs `scripts/himmel-update.sh`, whose VM-proof gate still applies, and a package that needs `sudo` prints its command instead of running it. While any worker session is live it does nothing and logs `DEFERRED station-update`; a held chief lock and a provably dead lock do not count, and a failed census counts as live. A failed update is `CADENCE FAILED station-update`.
+`run` takes the VMs one at a time (default `ubuntu_new`, or the comma list in `VM_MAINTAIN_VMS`). For each it runs `vm-maintain.sh run`, which scans for host secrets before power off and never takes `--no-secret-scan` here, then `vm-maintain.sh probe`, which prints the exact login command of each expired CLI and pages the operator once per CLI. A VM another worker holds past `VMCAD_LOCK_WAIT` seconds (default 1800) is skipped with a line and retried on the next pass. A failed step stops the pass with `CADENCE FAILED vm-maintain <vm> <step>` and one page; the station update does not run. After the VMs it runs `scripts/himmel-update.sh`, whose VM-proof gate still applies, and a package that needs `sudo` prints its command instead of running it. While any worker session is live it does nothing and logs `DEFERRED station-update`; a held chief lock and a provably dead lock do not count, and a failed census counts as live. A failed update is `CADENCE FAILED station-update`.
 
 `arm` installs one crontab entry (default Sunday 03:30) and a runner that carries `PATH` and the handover root; nothing runs until you arm it. `status` shows whether it is armed and when it last ran; `disarm` removes only this entry. The last pass is in `~/.himmel/state/vm-maintain/cadence-last-run.log`.
 
@@ -508,20 +513,22 @@ this lands `docs/setup/settings-template.json` at
 `/tmp/<name>/docs/setup/settings-template.json` for `uninstall-plugins.sh` to
 find.
 
-A rebuilt or snapshot-restored guest has a new host key, so the next ssh to
-port 2222 fails with `REMOTE HOST IDENTIFICATION HAS CHANGED`. known_hosts keys
-the entry by the name you connected with, so remove only that entry:
-`ssh-keygen -R "[127.0.0.1]:2222"` for the examples above, `"[localhost]:2222"`
-for the vm.mode default. `vmsdk.py sync_repo` is not affected: it keeps one
-known_hosts file per VM at `~/.himmel/vm/known_hosts/<vm name>` (host-key
-checking stays on, `accept-new`), and `vmsdk.py restore` deletes that VM's file
-after the snapshot readback succeeds. A restore done outside vmsdk (raw
-`VBoxManage snapshot restore`) leaves the stale file, so the next `sync_repo`
-fails loud with `REMOTE HOST IDENTIFICATION HAS CHANGED`; delete that one file.
-The host's own `~/.ssh/known_hosts` is never read or written for it.
-`scripts/test-install-symmetry-vm.sh` needs the user spelled out
-(`himmel@localhost 2222 ~/.ssh/id_ed25519`): its default host is a bare
-`localhost`, so ssh logs in as your local user, which the guest does not have.
+A rebuilt or snapshot-restored guest has a new host key. The VM tooling and the
+host-driven VM suites (`test-install-symmetry-vm.sh`, `test-luna-upgrade-vm.sh`,
+`test-tarball-install-vm.sh`, `vm/upgrade-path-e2e.sh`, `vm/over-install-e2e.sh`)
+keep one known_hosts file per VM at `~/.himmel/vm/known_hosts/<vm name>`
+(host-key checking stays on, `accept-new`), and `vmsdk.py restore` deletes that
+VM's file after the snapshot readback succeeds, so a restore needs no
+`ssh-keygen -R`. A restore done outside vmsdk (raw `VBoxManage snapshot restore`)
+leaves the stale file, so the next run fails loud with `host key changed` and
+names that one file; delete it. For the local VM (`localhost` or `127.0.0.1` on a
+port `scripts/lib/vms.json` assigns) the host's own `~/.ssh/known_hosts` is not
+read or written; a remote target, or a run where python3 or `vms.json` cannot be
+read, falls back to it with `accept-new`. A suite whose probe cannot connect prints one of three
+classes with ssh's own text: `host key changed`, `key refused` (the guest
+rejected the key) or `no route or timeout` (the VM is off or the port is wrong).
+The vm.mode default target is `himmel@localhost` (the guest user from
+`scripts/lib/vms.json`), so a no-argument suite run needs no spelled-out user.
 Wrap a scripted run in `trap '<power off>' EXIT` so the guest always powers
 off.
 
@@ -543,6 +550,65 @@ Drive the guest with `~/.himmel/vm-venv/bin/python` (any script that imports
 
 Destructive suites (`uninstall`, install/uninstall symmetry) run **WET only
 inside this guest**: restore the `clean` snapshot first, never on a station.
+
+## Leases and orphaned VMs
+
+A test VM left running after its worker is gone holds gigabytes of station memory
+and nothing stops it. Every running test VM is therefore either **owned** or an
+**orphan**, and `scripts/vm/vm-lease.sh` tells which.
+
+A running VM is owned when one of these holds it:
+
+- an active CI runner unit (`himmel-ci-<i>`);
+- a live `vm-lock.sh` holder;
+- a lease: a live, unexpired holder file under `~/.himmel/vm/leases/<vm>/` from the
+  VM's current boot. A holder from an earlier boot never counts.
+
+**What takes a lease.** `vmsdk.py` takes one on `up` and on the first SSH
+connection to a VM, and `down` drops it. `launch-guest.sh` takes one before it starts the run (a failed take warns and
+the launch goes on). The holder is the calling session or process. The lease lasts
+240 minutes from its last renewal and dies with its holder. A VM in its first 5 minutes
+with no holder reads `booting`, not orphan.
+
+**Holding a VM by hand.** To keep a VM up with no worker on it:
+
+```bash
+bash scripts/vm/vm-lease.sh take <vm> --operator --ttl <minutes>   # 1 to 10080
+```
+
+The hold ends at its TTL. `drop` removes only the calling session's own holder, never
+an operator hold: to end one early, take it again with `--ttl 1`.
+
+**Reading it.** `bash scripts/vm/vm-lease.sh status` prints one line per running VM
+and changes nothing:
+
+```text
+<vm> owned <ci|vmlock|lease|booting> <who> <age>m
+<vm> orphan <nolease|dead|expired|ssh-only> <age>m
+<vm> unknown <why>
+```
+
+`ssh-only` is an orphan with an open connection on its SSH forward. A VM that could
+not be read is `unknown`, never an orphan. It exits 4 when the VMs cannot be read
+and 5 on a host with no VirtualBox. Station VMs, peer-job clones and non-`himmel-*`
+VMs outside the registry are out of scope.
+
+**The chief tick.** Every 120 seconds (never under `TICK_FAST=1`) the tick starts
+`vm-lease.sh tick` detached. That run writes `~/.himmel/vm/leases/.tick.last`, and the
+tick reads it into two compact fields:
+
+- `vms=<vm>:<who>:<age>m[,...]` lists the owned VMs.
+- `vmorphan=<vm>:<reason>:<age>m|<vm>:unknown[,...]` lists the orphans.
+
+Each field is absent when empty. A cache over 10 minutes old, missing or unreadable
+reads `vmorphan=?`. A host with no VirtualBox reads `vmorphan=skip`, which the compact
+line drops. `chief-wait.sh` wakes the chief when a VM enters `vmorphan=`. An orphan
+growing older does not wake it, and neither does `vms=`.
+
+**The doctor.** `himmel-doctor.sh` check C124 runs `vm-lease.sh status` under a
+75-second bound. It WARNs on an orphan or an unknown VM and names the `take
+--operator` fix. It WARNs when the VMs cannot be read and reports INFO on a host
+with no VirtualBox. It changes no VM.
 
 ---
 

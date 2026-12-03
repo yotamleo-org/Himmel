@@ -149,6 +149,7 @@ beforeEach(async () => {
   vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
   vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
   vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
+  vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
   writeFileSync(join(root, 'verbatim.txt'), 'R1 = v1.1.3\n');
   const r = await cli(['release', 'operator', 'declare', 'R1', '--versions', 'v1.1.3', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
   if (r.code !== 0) throw new Error(`declare failed: ${r.stderr}`);
@@ -212,9 +213,11 @@ describe.each(cases)('corpus $id', (c) => {
 const VALID = bodyOf({});
 
 describe('MCP bridge (7412 1, 6281, F3, F6)', () => {
-  it('mcp-no-placement: a bare Task with a valid body and home is refused like the CLI, with no write', async () => {
-    await expect(tool('create').handler({ type: 'Task', title: 'Planning & tracking: x', desc: VALID, labels: 'standalone' }, mcpDeps())).rejects.toThrow(/placement/);
-    expect(writes()).toEqual([]);
+  it('mcp-no-placement-flag: a bare Task with a valid body and home is placed by the rules like the CLI (the backlog), in one write', async () => {
+    const out = await tool('create').handler({ type: 'Task', title: 'Planning & tracking: x', desc: VALID, labels: 'standalone' }, mcpDeps());
+    expect(out).toMatch(/Created HIMMEL-1/);
+    expect(writes()).toEqual(['POST /issue']);
+    expect(jira.issues.get('HIMMEL-1')?.fields.labels).toEqual(['standalone', 'backlog']);
   });
 
   it('6281: an explicit sector with sectors not configured comes back as a warning in the MCP reply', async () => {
@@ -345,11 +348,12 @@ describe('CLI create effects (I4, I8)', () => {
     expect(writes()).toEqual([]);
   });
 
-  it('created-intake-failed: a created ticket whose INTAKE fails reports PARTIAL with its key and the unfinished INTAKE', async () => {
+  it('created-intake-failed: a created proposal whose INTAKE fails reports PARTIAL with its key and the unfinished INTAKE', async () => {
+    issue('HIMMEL-5', VALID, { fixVersions: [{ name: 'v1.1.3' }] });
     jira.onCreate = () => rmSync(join(root, 'state'), { recursive: true, force: true });
     const f = join(root, 'ok.md');
     writeFileSync(f, VALID);
-    const r = await cli(['create', '--type', 'Task', '--title', 'Planning & tracking: partial', '--desc-file', f, '--labels', 'standalone', ...placement('Task')]);
+    const r = await cli(['create', '--type', 'Task', '--title', 'Planning & tracking: partial', '--desc-file', f, '--labels', 'standalone', '--follow-up-of', 'HIMMEL-5']);
     expect(r.code).not.toBe(0);
     expect(r.stdout).toMatch(/Created HIMMEL-1/);
     expect(r.stderr).toMatch(/PARTIAL.*HIMMEL-1.*INTAKE/s);

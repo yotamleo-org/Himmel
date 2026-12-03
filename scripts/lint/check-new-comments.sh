@@ -7,7 +7,10 @@
 # the path, so the baseline carries no file name); a file with no
 # row is allowed none. Only the code files a change touches are judged, so a change that
 # touches no commented file can never fail:
-#   a touched file's count of comment lines outside the keep list may not exceed its row
+#   a touched file's count of comment lines outside the keep list may not exceed its row,
+#   nor the count of the base's version of the file (the path it was renamed from, for a
+#   rename), so a sweep that deletes comments and leaves the baseline alone still lowers
+#   the file's limit
 #   a row may not rise above the base's row for that path (or for the path it was renamed
 #   from in this change), and a new row may not be above zero
 #   a count or a row above that limit still passes when it is no higher than the count of
@@ -114,10 +117,10 @@ if [ "$mode" = "write" ]; then
     judged "$W/all" "$W/paths"
     : > "$W/rows"
     while IFS= read -r p; do
-        if [ -f "$p" ] && [ ! -L "$p" ]; then printf '%s\0' "$p"; fi
+        if [ -f "$p" ] && [ ! -L "$p" ]; then printf './%s\0' "$p"; fi
     done < "$W/paths" > "$W/paths0"
     if [ -s "$W/paths0" ]; then
-        xargs -0 awk -f "$classifier" -v mode=tree < "$W/paths0" > "$W/rows" || die "the classifier failed"
+        xargs -0 awk -f "$classifier" -v mode=tree < "$W/paths0" | sed 's|^\./||' > "$W/rows" || die "the classifier failed"
     fi
     awk -F'\t' '{ print $1 }' "$W/rows" > "$W/named" || die "awk failed"
     keys "$W/named" "$W/map"
@@ -128,17 +131,17 @@ if [ "$mode" = "write" ]; then
 fi
 
 case "$mode" in
-    staged) base=HEAD
-            git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 && base=MERGE_HEAD
+    staged) base=HEAD other=""
+            git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 && { base=MERGE_HEAD; other=HEAD; }
             tipspec=":" tiprev=""
             set -- --cached "$base" ;;
-    range)  base="$arg"
+    range)  base="$arg" other=""
             tipspec="$tip:" tiprev="$tip"
             set -- "$base" "$tip" ;;
 esac
 
 git -c core.quotePath=false diff "$@" --name-status --find-renames --diff-filter=ACMRT > "$W/status" || die "git diff failed"
-git -c core.quotePath=false diff "$@" -U0 --text --no-color --no-ext-diff --find-renames --diff-filter=ACMRT > "$W/diff" || die "git diff failed"
+git -c core.quotePath=false diff "$@" -U0 --text --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --find-renames --diff-filter=ACMRT > "$W/diff" || die "git diff failed"
 
 grep -q "$(printf '\t')\"" "$W/status"
 case $? in
@@ -163,9 +166,17 @@ if has_at "$base" "$BL"; then
     git show "$base:$BL" > "$W/base.tsv" || die "cannot read $BL at the base"
     has_base=1
 fi
+if [ -n "$other" ] && has_at "$other" "$BL"; then
+    git show "$other:$BL" >> "$W/base.tsv" || die "cannot read $BL at $other"
+    has_base=1
+fi
 for f in tip base; do
     awk -F'\t' '$2 !~ /^[0-9]+$/ || length($2) > 9 { bad = 1 } END { exit bad }' "$W/$f.tsv" || die "a row of $BL at the $f carries no count of at most 9 digits"
 done
+if [ -n "$other" ]; then
+    awk -F'\t' '!($1 in m) || $2 + 0 > m[$1] + 0 { m[$1] = $2 } END { for (k in m) print k "\t" m[k] }' "$W/base.tsv" > "$W/base.max" || die "awk failed"
+    mv "$W/base.max" "$W/base.tsv" || die "mv failed"
+fi
 awk -F'\t' '{ print $2 }' "$W/renames" > "$W/named" || die "awk failed"
 sort -u "$W/named" "$W/touched" > "$W/named.u" || die "sort failed"
 keys "$W/named.u" "$W/map"
@@ -220,24 +231,34 @@ awk -F'\t' -v has_base="$has_base" '
         if ($2 + 0 > lim) printf "B\t%s\t%d\t%d\n", $1, $2, lim
         next
     }
-    { if ($2 + 0 > tip[$1] + 0) printf "A\t%s\t%d\t%d\n", $1, $2, tip[$1] + 0 }
+    {
+        if ($2 + 0 > tip[$1] + 0) printf "A\t%s\t%d\t%d\n", $1, $2, tip[$1] + 0
+        else if (has_base && $2 + 0 > 0) printf "T\t%s\t%d\t%d\n", $1, $2, tip[$1] + 0
+    }
 ' "$W/renames" "$W/base.p" "$W/tip.p" "$W/counts" > "$W/raw" || die "awk failed"
 awk -F'\t' '{ printf "B\trow %s, which names no file at the tip or the base,\t%d\t%d\n", $1, $2, $3 }' "$W/loose" >> "$W/raw" || die "awk failed"
 
 : > "$W/findings"
 while IFS="$(printf '\t')" read -r kind p n lim; do
-    if [ "$kind" = "A" ] && ! listed "$p" "$W/indiff"; then continue; fi
+    if [ "$kind" != "B" ] && ! listed "$p" "$W/indiff"; then continue; fi
     was="$(awk -F'\t' -v p="$p" '$1 == p { print $2; exit }' "$W/renames")"
     m=0
-    if has_at "$base" "${was:-$p}"; then
-        git show "$base:${was:-$p}" > "$W/blob" || die "cannot read ${was:-$p} at the base"
+    for parent in "$base" ${other:+"$other"}; do
+        src="${was:-$p}"
+        if ! has_at "$parent" "$src"; then
+            src="$p"
+            has_at "$parent" "$src" || continue
+        fi
+        git show "$parent:$src" > "$W/blob" || die "cannot read $src at the base"
         capper="$classifier"
         if [ "$recount" -eq 1 ] && ! listed "$p" "$W/indiff"; then capper="$W/tip.awk"; fi
-        m="$(awk -f "$capper" -v mode=count -v path="$p" "$W/blob")" || die "the classifier failed on $p"
-        count_ok "$m" || die "the classifier printed no count for $p"
-    fi
+        pm="$(awk -f "$capper" -v mode=count -v path="$p" "$W/blob")" || die "the classifier failed on $p"
+        count_ok "$pm" || die "the classifier printed no count for $p"
+        if gt "$pm" "$m"; then m="$pm"; fi
+    done
     gt "$n" "$m" || continue
     if [ "$kind" = "B" ] && gt "$m" "$lim"; then lim="$m"; fi
+    if [ "$kind" = "T" ]; then lim="$m"; fi
     printf '%s\t%s\t%s\t%s\n' "$kind" "$p" "$n" "$lim" >> "$W/findings"
 done < "$W/raw"
 
@@ -261,7 +282,11 @@ while IFS="$(printf '\t')" read -r kind p n lim; do
         echo "$BL: $p raised to $n, the base allows $lim"
         continue
     fi
-    echo "$p: $n comment lines outside the keep list, baseline $lim"
+    if [ "$kind" = "T" ]; then
+        echo "$p: $n comment lines outside the keep list, the base's version of the file holds $lim"
+    else
+        echo "$p: $n comment lines outside the keep list, baseline $lim"
+    fi
     r="$(added_ranges "$p")"
     git show "$tipspec$p" > "$W/blob" 2>/dev/null || die "cannot read $p at the tip"
     if [ -n "$r" ]; then
@@ -274,7 +299,7 @@ echo "check-new-comments: a new code comment outside the keep list is refused." 
 echo "  Delete it and let a name, a type or a test say it. A constraint forced by an external" >&2
 echo "  dependency, platform or protocol stays when the comment carries its link." >&2
 if [ "$moved" -eq 1 ]; then
-    echo "  A renamed file's baseline row moves with it: run bash scripts/lint/check-new-comments.sh --write-baseline." >&2
+    echo "  A renamed file's baseline row moves with it, in the PR that renames the file (never in a sweep PR): run bash scripts/lint/check-new-comments.sh --write-baseline." >&2
 fi
 echo "  The baseline only goes down. Policy: docs/internals/code-comments.md." >&2
 exit 1

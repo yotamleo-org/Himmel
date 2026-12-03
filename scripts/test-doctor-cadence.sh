@@ -183,6 +183,21 @@ case "$plain" in *"WARN C15-plugins: 3 plugin(s) enabled beyond the lean floor"*
 case "$plain" in *"Cause: C33-graph-stale follows from the failing graph cadence"*) pass "doctor alert names the knock-on cause" ;; *) fail "doctor alert names the knock-on cause (got: $plain)" ;; esac
 case "$plain" in *". Do: trim enabledPlugins to the lean set. Log: $STATE/last-run.log") pass "doctor alert ends in the next step and the log" ;; *) fail "doctor alert ends in the next step and the log (got: $plain)" ;; esac
 rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
+
+rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+doctor_out "" "C99-base"; run_cad_ok "the split baseline run"
+cat > "$W/send-kind.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >> "$SENT"
+SH
+chmod +x "$W/send-kind.sh"
+: > "$SENT"
+doctor_out "C1-new" "C99-base C2-new"
+CADENCE_ALERT_SEND_CMD="$W/send-kind.sh" run_cad; check "the split run exits 0" 0 "$?"
+check "a FAIL and a WARN send two lines" 2 "$(sent_n)"
+case "$(grep '^doctor-fail|' "$SENT")" in *"FAIL C1-new: broken"*) pass "the new FAIL goes out as doctor-fail" ;; *) fail "the new FAIL goes out as doctor-fail (got: $(cat "$SENT"))" ;; esac
+case "$(grep '^cadence:himmel-doctor|' "$SENT")" in *"WARN C2-new: iffy"*) pass "the new WARN goes out as cadence:himmel-doctor" ;; *) fail "the new WARN goes out as cadence:himmel-doctor (got: $(cat "$SENT"))" ;; esac
+case "$(grep '^doctor-fail|' "$SENT")" in *"C2-new"*) fail "the FAIL line carries no WARN" ;; *) pass "the FAIL line carries no WARN" ;; esac
 # a standing backoff alert alone does not explain a stale graph, so C33 keeps its own message.
 rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the backoff baseline run"
@@ -262,6 +277,52 @@ run_cad_ok "the retry run"
 check "the next run retries the undelivered alert" 1 "$(sent_n)"
 case "$(tail -1 "$SENT")" in *C55-new*) pass "the retried alert names the finding" ;; *) fail "the retried alert names the finding" ;; esac
 case "$(cat "$STATE/alerted.tsv")" in *C55-new*) pass "a delivered send advances the baseline" ;; *) fail "a delivered send advances the baseline" ;; esac
+cat > "$W/send-warn-down.sh" <<'SH'
+#!/usr/bin/env bash
+[ "$HIMMEL_ALERT_KIND" = cadence:himmel-doctor ] && [ -e "$WARN_DOWN" ] && exit 1
+printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >> "$SENT"
+SH
+chmod +x "$W/send-warn-down.sh"
+rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+doctor_out "" "C99-base"; run_cad_ok "the per-kind baseline run"
+doctor_out "C1-new" "C99-base C2-new"
+export WARN_DOWN="$W/warn-down"; : > "$WARN_DOWN"
+CADENCE_ALERT_SEND_CMD="$W/send-warn-down.sh" run_cad
+check "a WARN send that fails makes the run exit 1" 1 "$?"
+check "the FAIL went out in that run" 1 "$(grep -c '^doctor-fail|' "$SENT")"
+rm -f "$WARN_DOWN"; : > "$SENT"
+CADENCE_ALERT_SEND_CMD="$W/send-warn-down.sh" run_cad_ok "the run after the WARN sender recovers"
+check "the next run re-sends only the WARN" 1 "$(sent_n)"
+case "$(cat "$SENT")" in "cadence:himmel-doctor|"*"C2-new"*) pass "the re-sent line is the WARN" ;; *) fail "the re-sent line is the WARN (got: $(cat "$SENT"))" ;; esac
+if [ "$(id -u)" -ne 0 ]; then
+    rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+    doctor_out "" "C99-base"; run_cad_ok "the unreadable-baseline run's baseline"
+    before="$(cat "$STATE/alerted.tsv")"
+    doctor_out "C1-new" "C99-base C2-new"
+    : > "$WARN_DOWN"; chmod 000 "$STATE/alerted.tsv"
+    CADENCE_ALERT_SEND_CMD="$W/send-warn-down.sh" run_cad
+    check "a baseline that cannot be read makes the run exit 1" 1 "$?"
+    chmod 600 "$STATE/alerted.tsv"; rm -f "$WARN_DOWN"
+    check "a baseline read error publishes nothing: the old baseline stays" "$before" "$(cat "$STATE/alerted.tsv")"
+fi
+mkdir -p "$W/mvfail"
+cat > "$W/mvfail/mv" <<'SH'
+#!/bin/sh
+for last; do :; done
+case "$last" in */alerted.tsv) exit 1 ;; esac
+exec /bin/mv "$@"
+SH
+chmod +x "$W/mvfail/mv"
+rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+doctor_out "" "C99-base"; run_cad_ok "the publish-failure baseline run"
+before="$(cat "$STATE/alerted.tsv")"
+doctor_out "C1-new" "C99-base"
+PATH="$W/mvfail:$PATH" run_cad
+check "a baseline that cannot be published makes the run exit 1" 1 "$?"
+check "and the old baseline stays" "$before" "$(cat "$STATE/alerted.tsv")"
+check "the failed-publish run did send the alert" 1 "$(sent_n)"
+: > "$SENT"; run_cad_ok "the run after the publish recovers"
+check "the next run re-sends the alert whose baseline was not published" 1 "$(sent_n)"
 # the sender exits 0 on a failed send unless the caller opts in to the delivery status.
 CADENCE_ALERT_SEND_CMD="$W/send-fail.sh" CADENCE_ALERT_DEDUPE_DIR="$W/sent-rc" CADENCE_ALERT_FILE="$W/a-rc.log" bash "$P/scripts/luna/cadence-alert.sh" fail legy why /x.log 2>/dev/null
 check "a failed send exits 0 by default" 0 "$?"
@@ -518,6 +579,9 @@ cat > "$HOLDS_PY" <<'PY'
 import os, sys, time
 repo = sys.argv[sys.argv.index('--repo') + 1]
 if sys.argv[1] == 'repo-gone':
+    if os.environ.get('GC_STUB_PROBE_LOG'):
+        open(os.environ['GC_STUB_PROBE_LOG'], 'a').write('probe %s\n' % repo)
+    time.sleep(float(os.environ.get('GC_STUB_PROBE_SLEEP', '0')))
     sys.exit(1 if os.path.lexists(repo) else 0)
 log = os.environ['GC_STUB_LOG']
 open(log, 'a').write('gc %s\n' % repo)
@@ -539,6 +603,15 @@ GC_LOG="$W/gc.log"; export GC_STUB_LOG="$GC_LOG"
 gc_reset() { rm -rf "$HREG" "$STATE"; : > "$GC_LOG"; mkdir -p "$HREG"; }
 gc_reg() { local r; for r in "$@"; do mkdir -p "$r" "$HREG/$(esc_w "$r")"; done; }
 gc_calls() { grep -c '^gc ' "$GC_LOG" || true; }
+age_files() {
+    local s="$1"; shift
+    python3 -I -c 'import os, sys, time
+t = time.time() - int(sys.argv[1])
+for f in sys.argv[2:]:
+    os.utime(f, (t, t))
+    if os.path.getmtime(f) > t + 60:
+        sys.exit("back-dating did not take: " + f)' "$s" "$@" || fail "back-dating $* by $s s took"
+}
 doctor_out "" ""
 
 gc_reset; gc_reg "$W/hr-live" "$W/hr-live2" "$P"; mkdir -p "$HREG/$(esc_w "$W/hr-gone")"
@@ -619,6 +692,12 @@ gc_reset; gc_reg "$P"
 GC_STUB_MODE=partial DOCTORCAD_HOLDS_GC_PASSES=2 DOCTORCAD_HOLDS_GC_BUDGET=08 run_cad_ok "a run whose budget is 08"
 check "a budget of 08 does not abort the pass: the register gets its passes" 2 "$(gc_calls)"
 case "$(tail -n 1 "$STATE/holds-gc.log")" in *"run registers=1 served=1 starved=0 partial=1 failed=0 passes=2") pass "a budget of 08 still ends in the run summary" ;; *) fail "a budget of 08 still ends in the run summary ($(tail -n 1 "$STATE/holds-gc.log"))" ;; esac
+gc_reset; gc_reg "$W/hr-live" "$W/hr-live2" "$W/hr-live3" "$P"
+PROBE_LOG="$W/probe.log"; : > "$PROBE_LOG"
+GC_STUB_PROBE_LOG="$PROBE_LOG" GC_STUB_PROBE_SLEEP=1.2 DOCTORCAD_HOLDS_GC_BUDGET=1 run_cad_ok "a run whose repo-gone probes outlast the budget"
+check "no repo-gone probe starts once the budget is spent (the first probe used it)" 1 "$(grep -c '^probe ' "$PROBE_LOG" || true)"
+check "the first pass still runs when the probes used the budget" 1 "$(gc_calls)"
+check "a register the budget left unprobed is not called gone" 0 "$(grep -c 'the repo is gone' "$STATE/holds-gc.log" || true)"
 gc_reset; gc_reg "$P"
 GC_STUB_MODE=fail run_cad_ok "a run whose gc fails"
 check "a failing gc never fails the run: the doctor still ran" "gc $P
@@ -676,7 +755,7 @@ PY
     gc_reset; HPROG="$W/hr-prog"; gc_reg "$HPROG"; git -C "$HPROG" init -q
     for i in 1 2 3 4 5 6; do printf 'PROJ-970%s\tlab\t\tpr\t700%s\n' "$i" "$i" > "$HREG/$(esc_w "$HPROG")/scripts%2Fa$i.sh"; done
     for i in 1 2; do printf 'PROJ-979%s\tlab\t\tpr\t800%s\n' "$i" "$i" > "$HREG/$(esc_w "$HPROG")/scripts%2Fz$i.sh"; done
-    find "$HREG/$(esc_w "$HPROG")" -type f -exec touch -d '2 hours ago' {} +
+    age_files 7200 "$HREG/$(esc_w "$HPROG")"/*
     runs=0
     while [ "$runs" -lt 8 ] && [ -e "$HREG/$(esc_w "$HPROG")/scripts%2Fz2.sh" ]; do
         HOLDS_GH="$W/gh-prog" DOCTORCAD_HOLDS_GC_PASSES=1 run_cad; runs=$((runs + 1))
@@ -708,10 +787,10 @@ PY
     printf '# resume\n- 10:00 WRAPPED — done\n' > "$HAGEH/u/r/PROJ-9812-N1-RESUME.md"
     printf '# resume\n- 10:00 PARKED-BANK stopped for takeover\n' > "$HAGEH/u/r/PROJ-9813-N1-RESUME.md"
     printf '# resume\n- 10:00 PARKED-BANK stopped for takeover\n' > "$HAGEH/u/r/PROJ-9814-N1-RESUME.md"
-    touch -d '30 hours ago' "$HAGEH/u/r/PROJ-9811-N1-RESUME.md" "$HAGEH/u/r/PROJ-9812-N1-RESUME.md" "$HAGEH/u/r/PROJ-9814-N1-RESUME.md"
+    age_files 108000 "$HAGEH/u/r/PROJ-9811-N1-RESUME.md" "$HAGEH/u/r/PROJ-9812-N1-RESUME.md" "$HAGEH/u/r/PROJ-9814-N1-RESUME.md"
     for i in 1 2 3; do printf 'PROJ-981%s\tlab\t%s\tbrief\t\n' "$i" "$HAGEH/u/r/PROJ-981$i-N1-RESUME.md" > "$HREG/$(esc_w "$HAGE")/scripts%2Fag$i.sh"; done
     printf 'PROJ-9814\tlab\t%s\tbrief\t\n' "$HAGEH/u/r/PROJ-9814-N1-RESUME.md" > "$HREG/$(esc_w "$HAGE2")/scripts%2Fag4.sh"
-    find "$HREG" -type f -exec touch -d '2 hours ago' {} +
+    age_files 7200 "$HREG"/*/*
     agr() { [ -e "$HREG/$(esc_w "$1")/scripts%2F$2.sh" ] && echo row || echo none; }
     HANDOVER_DIR="$HAGEH" HOLDS_QUEUE_LOCK="$W/ql-none" run_cad_ok "a run over registers with parked workers"
     check "a scheduled pass keeps a row whose only sign of death is an unwrapped RESUME doc past 24 hours" row "$(agr "$HAGE" ag1)"
@@ -724,6 +803,17 @@ PY
     case "$st" in *"holds gc"*"passes=2 waiting=2"*) pass "status shows the count of rows that wait" ;; *) fail "status shows the count of rows that wait ($st)" ;; esac
 fi
 unset GC_STUB_LOG
+
+mkdir -p "$P/scripts/proof"
+export PROOF_CALLS="$W/proof.calls"
+: > "$PROOF_CALLS"
+cat > "$P/scripts/proof/run.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$0" >> "$PROOF_CALLS"
+exit 1
+SH
+run_cad_ok "a run whose proof runner exits 1"
+check "a run calls the primary checkout's proof runner once" "$P/scripts/proof/run.sh" "$(cat "$PROOF_CALLS")"
 
 if [ "${DOCTORCAD_TEST_GREP_ERROR:-0}" = 0 ]; then
     REAL_GREP="$(command -v grep)"

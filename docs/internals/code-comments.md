@@ -31,6 +31,11 @@ file name for a tree-wide name scan to count:
 - Only the code files a change touches are judged, so a change that touches no
   commented file can never fail. A touched file's count may not exceed its row; a file
   with no row is allowed none, so a new file starts at zero.
+- A touched file's limit is the lower of its row and the count of the base's version of
+  the file (the path it was renamed from, for a rename). A sweep that deletes comments
+  therefore never has to write the baseline: it lowers the file's limit by itself, a
+  later change that adds one back is refused, and a separate PR rewrites the rows
+  afterwards. The refusal then names the base's count instead of the row.
 - The baseline only goes down. A row may not rise above the base's row for that path,
   or for the path the file was renamed from in the same change; a new row above zero
   is refused. CI reads the base's baseline, so a change cannot raise the rows that
@@ -40,6 +45,9 @@ file name for a tree-wide name scan to count:
   row that fell behind the tree bills nobody. A change to `comment-count.awk` recounts
   the tree, so for a file that change does not touch the changed classifier takes that
   count; a file it does touch is counted by the classifier the gate runs.
+- A merge in progress (`--staged` with `MERGE_HEAD`) is judged against both parents: a
+  path's row limit is the higher of the two parents' rows, and a file may keep as many
+  comments as either parent's version holds. A count above both parents' is refused.
 - Rewording a comment in place, or editing a code line that carries one, leaves the
   count unchanged and passes. The refusal names the file by its path, its count and its
   row, then the added comment lines as `path:line: text`. A raised row whose key matches
@@ -62,8 +70,9 @@ whole-file rows of `scripts/lint/ticket-ref-allow.tsv` (fixtures, archives, gene
 and vendored trees).
 
 `bash scripts/lint/check-new-comments.sh --write-baseline` rewrites the baseline from
-the working tree. Run it after a sweep deletes comments, and after a rename so the row
-moves with the file. The sweep itself is the `/no-comments` skill
+the working tree, and handles a root file named like an awk assignment (`a=b.sh`) as a
+file. A sweep PR leaves the baseline alone; run it in its own PR after sweeps
+merge, and in the PR that renames a file so the row moves with the file. The sweep itself is the `/no-comments` skill
 (`.claude/skills/no-comments/SKILL.md`).
 
 To read a baseline diff, hash the paths the change touches and match the keys:
@@ -72,10 +81,12 @@ To read a baseline diff, hash the paths the change touches and match the keys:
 git diff --name-only origin/main... | while IFS= read -r p; do printf '%s\t%s\n' "$(printf '%s' "$p" | git hash-object --stdin)" "$p"; done
 ```
 
-The counts by path, highest first:
+The counts by path, highest first. This is a repo-wide look, not the baseline's file set:
+it does not leave out the whole-file rows of `scripts/lint/ticket-ref-allow.tsv` as
+`--write-baseline` does:
 
 ```bash
-git ls-files -z '*.sh' '*.py' '*.mjs' '*.js' '*.ts' | xargs -0 awk -f scripts/lint/comment-count.awk -v mode=tree | sort -t "$(printf '\t')" -k2,2nr
+git ls-files -z --format='./%(path)' '*.sh' '*.bash' '*.zsh' '*.py' '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts' | xargs -0 awk -f scripts/lint/comment-count.awk -v mode=tree | sort -t "$(printf '\t')" -k2,2nr
 ```
 
 ### The history-comment gate
@@ -106,6 +117,18 @@ already in the tree is a separate piece of work, checked by hand with
 or CI. A missing or unreadable classifier or rule list makes the gate exit 2 (cannot
 evaluate), at pre-commit and in CI.
 
+### The strict ticket-key lint
+
+`scripts/lint/check-new-ticket-ids.sh` is the rule the history-comment gate cannot be:
+a change that adds a ticket key to any tracked file, or adds a file name that carries
+one, is refused, with no allow list (a test file, a fixture, a changelog and a data file
+are judged like any other text). It judges added lines only and skips binary files.
+Run it by hand with `--staged` (the index against HEAD) or `--range <base> [--tip <ref>]`;
+it exits 0 clean, 1 on findings, 2 when it cannot evaluate. It is not yet a pre-commit
+entry or a CI step: that waits until the test files stop carrying keys, because about three
+in ten merged changes today add a key to a test file. Its suite is
+`scripts/lint/test-check-new-ticket-ids.sh`.
+
 ## Ceilings
 
 A ceiling is a known, deliberate limit of the code: what it does not do or
@@ -124,8 +147,9 @@ limitation notes and review still sees them.
 - **Reading it in review.** `/pr-check` prints a `CEILINGS:` header on stderr with
   the open rows for the files a diff touches, and the judge agents and the API
   judge read the same lookup, `scripts/ledger/ceiling-lookup.sh --range
-  <base>...<head>`. Row text is shown only in a Claude session; any other session
-  sees `CEILINGS: withheld`. A verdict record carries row ids only.
+  <base>...<head>`. Row text is shown only in a Claude session. A Codex build
+  worker gets each row's id, file, anchor and ticket, the `--ids` lines; any
+  other session sees `CEILINGS: withheld`. A verdict record carries row ids only.
 - **Citing a row.** A review finding that restates an open row at its anchor is
   answered with the row id. A ceiling never excuses a defect the change
   introduces, and a row that no longer matches the code is itself a finding.

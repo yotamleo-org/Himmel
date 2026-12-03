@@ -1,0 +1,21 @@
+id	cwd	state	command	source	owner	denier	note
+A1	PRIMARY	pass	echo hooks; jq -r '.hooks | to_entries[] | .value | length' .claude/settings.json | wc -l; echo done	audit-row-1	this-ticket	-
+A1k	PRIMARY	pass	echo hooks; jq -r '.hooks | to_entries[] | .key' .claude/settings.json | wc -l; echo done	design-leg	this-ticket	-
+A2	PRIMARY	pass	cd {SCRATCH}/memory && cat MEMORY.md a.md b.md | cut -c1-1500; ls {SCRATCH}/specs/designs | tail; ls -d {SCRATCH}/specs/*/	audit-row-2	this-ticket	-
+A3	PRIMARY	pending	wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs wc -l	audit-row-3	guard-internal	guard-pr-check-literal.sh
+A4	PRIMARY	pass	J="node scripts/jira/dist/index.js list --limit 6 --jql"; for q in 'status = "To Do"' 'labels = core'; do $J "project = HIMMEL AND $q"; done	audit-row-4	this-ticket	-
+A5	PRIMARY	pass	cd {SCRATCH}/audit && sed -i "s#a#b#" data.py && grep -c x data.py	audit-row-5	this-ticket	-
+A6	PRIMARY	pending	python3 -c "v={'title': 'x'*99}\nif len(v['title'])>90: print(v['title'][:20])"	audit-row-6	sandbox-residual	block-write-into-main-checkout.sh
+A7	PRIMARY	pending	cd {SCRATCH}/audit && cat > fix.py <<'EOF'\nprint(1)\nEOF\npython3 fix.py	audit-row-7	sandbox-residual	block-write-into-main-checkout.sh
+A8	PRIMARY	pending	sed -n '/settings.json/p' {SCRATCH}/docs/permissions.md | grep -c 'settings.json'	audit-row-8	sandbox-residual	block-edit-live-settings.sh
+D9	WORKTREE	pending	claude --version 2>/dev/null; for f in guard-identical-denied-retry read-clamp; do echo "=== $f"; awk 'NR>1 && /^#/ {print; n++} n>=22 {exit} NR>60 {exit}' scripts/hooks/$f.sh | cut -c1-200; done	design-leg	guard-internal	block-chokepoint-env-prefix.sh
+D10	WORKTREE	pending	git grep -n -- "--settings\b\|--settings \"" scripts/handover/*.sh scripts/lanes/*.sh scripts/lib/*.sh 2>/dev/null | grep -v "^.*test-" | head -8; git grep -n "bus_root\|BUS_ROOT=" scripts/hooks/guard-bus-store.sh | head -3; git grep -n "INBOX\|rundir\|RUNDIR" scripts/hooks/guard-relay-writes.sh | head -4	design-leg	guard-internal	guard-pr-check-literal.sh
+D11	WORKTREE	pending	cd {WORKTREE}; grep -n 'settings.json' scripts/hooks/CLAUDE.md | head -5	design-leg	sandbox-residual	block-edit-live-settings.sh
+D12	WORKTREE	pending	W={WORKTREE}; git -C $W grep -ln 'MUST_RUN_CHAIN_MEMBERS' -- scripts/hooks	design-leg	guard-internal	guard-pr-check-literal.sh
+R9024	WORKTREE	pending	cd {SCRATCH}/d; ls launch-N1*.sh 2>/dev/null; cat $(ls -t launch-N1*.sh | head -1) | head -25; ls {SCRATCH}/repo/scripts/hooks/ | grep -i 'pr-check-literal'	tokenizer-repro	guard-internal	guard-pr-check-literal.sh
+E13	WORKTREE	pass	cat > {SCRATCH}/x.py <<'EOF'\nP='{PRIMARY}/.claude/logs/hook-runs.jsonl'\nprint(P)\nEOF	design-leg	this-ticket	-
+E14	WORKTREE	pass	cd scripts/hooks && for g in block-git-stash block-read-secrets; do grep -c jq $g.sh; done	design-leg	this-ticket	-
+C-jira	WORKTREE	pass	node scripts/jira/dist/index.js create --type Task --summary probe --description-file /dev/stdin <<'EOF'\nbody\nEOF	design-leg	this-ticket	block-jira-compound-write.sh
+C-quiet	WORKTREE	pass	sh scripts/hooks/test-read-clamp.sh	design-leg	this-ticket	require-quiet-run.sh
+C-jira-var	WORKTREE	pass	J=scripts/jira/dist/index.js; for s in a b; do node $J create --type Task --summary "$s"; done	design-leg	this-ticket	block-jira-compound-write.sh
+C-jira-z	WORKTREE	pass	X=$(node scripts/ji${Z}ra/dist/index.js create --type Task --summary probe)	design-leg	this-ticket	block-jira-compound-write.sh

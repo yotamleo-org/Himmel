@@ -1,20 +1,33 @@
 {
   "schema_version": 1,
-  "updated": "2026-09-29",
-  "doc": "Which Agent-tool model overrides scripts/hooks/guard-agent-model.sh denies unless the dispatch prompt carries an `ESCALATION: <reason>` line. Documented in docs/internals/enforcement.md.",
+  "updated": "2026-11-30",
+  "doc": "Model restrictions and ESCALATION reason rules used by scripts/hooks/guard-agent-model.sh. Helper model and effort selection is checked by scripts/hooks/guard-subagent-model.sh against the route from scripts/lanes/route.mjs and scripts/lanes/routing-table.json. Documented in docs/internals/enforcement.md.",
   "why": [
     "Opus 5.5 high is the judge default: about $8.23 vs $21.94 per verdict with no missed finding. An in-process Agent call passing `model: fable` silently overrides the judge agent's `model: opus` frontmatter (judge.md; old ids console-judge*), so the policy is structural rather than prose.",
     "Today there is no standing case for Fable. A newer Fable model is expected: this file is the ONE place the block lives, so unblocking or re-targeting a model is a one-line reviewed change here, not a hook rewrite."
   ],
   "semantics": {
     "blocked_model_patterns": "case-insensitive (input is lowercased) regexes, tested against the Agent call's `model`. A match is denied unless the prompt has an acceptable ESCALATION line. Remove an entry to unblock that model; an empty list blocks nothing.",
-    "warn_model_patterns": "case-insensitive regexes tested against the `model` of any Agent dispatch whose subagent_type is not a judge (untyped, general-purpose or a named helper agent). A match WARNS (additionalContext, exit 0, never a deny) unless the prompt has a `TIER: <reason>` line that passes the same min_reason_chars / placeholder_reasons test as ESCALATION (chief Opus helpers cost $41-eq/day). A policy without the key warns on nothing.",
+    "warn_model_patterns": "Retained case-insensitive model regexes; guard-agent-model.sh does not use them to warn or deny helpers. scripts/hooks/guard-subagent-model.sh checks the helper's model against the route selected from its ROUTE line or agent type by scripts/lanes/route.mjs using scripts/lanes/routing-table.json.",
+    "default_sonnet_agent_types": "Retained lowercased subagent_type values (the empty string is an untyped dispatch); this list does not set helper defaults or denials. scripts/lanes/routing-table.json defines the routes, and scripts/hooks/guard-subagent-model.sh checks the call against the route selected from its ROUTE line or agent type.",
+    "opus_high_effort": "Helper effort is checked by scripts/hooks/guard-subagent-model.sh against the route from scripts/lanes/route.mjs and scripts/lanes/routing-table.json where the Agent tool offers effort. This policy does not impose a separate Opus high-effort denial.",
     "min_reason_chars": "an ESCALATION reason shorter than this (after trimming) is treated as no reason.",
     "placeholder_reasons": "reasons rejected outright. The reason is lowercased, every run of non-alphanumerics becomes one space, then compared, so `N/A.` matches `n a`.",
     "not_covered": "a judge dispatch (old ids console-judge*) whose model is not opus stays denied by the hook itself (its frontmatter tier, not a model name); the same ESCALATION rule applies."
   },
   "blocked_model_patterns": [
     "^(claude-)?fable([^a-z0-9]|$)"
+  ],
+  "default_sonnet_agent_types": [
+    "",
+    "general-purpose",
+    "claude",
+    "brief-drafter",
+    "ticket-auditor",
+    "page-reviewer",
+    "comment-sicko",
+    "edit-runner",
+    "haiku-worker"
   ],
   "warn_model_patterns": [
     "^(claude-)?opus(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$"

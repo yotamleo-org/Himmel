@@ -88,6 +88,7 @@ unset HIMMEL_SESSION_LANE
 fx="$tmp/fx"
 mkdir -p "$fx/scripts/cr" "$fx/scripts/guardrails" "$fx/scripts/lib"
 cp "$HERE/panel-first-pass.sh" "$fx/scripts/cr/panel-first-pass.sh"
+[ ! -f "$HERE/pr-check-step0-head.sh" ] || cp "$HERE/pr-check-step0-head.sh" "$fx/scripts/cr/pr-check-step0-head.sh"
 cp "$HERE/anchor-handoff.sh" "$fx/scripts/cr/anchor-handoff.sh"
 cp "$HERE/base-resolver.sh" "$fx/scripts/cr/base-resolver.sh"
 cp "$HERE/review-round.sh" "$fx/scripts/cr/review-round.sh"
@@ -128,6 +129,24 @@ if [ -n "${CTX_COPY:-}" ]; then
 fi
 if [ -n "${PROBE_LEDGER:-}" ]; then
     if grep -qF '"kind":"preflight"' "$PROBE_LEDGER" 2>/dev/null; then echo yes; else echo no; fi > "$PROBE_OUT"
+fi
+if [ -n "${STUB_ROWS:-}" ]; then
+    _sb="" _sh="" _p=""
+    for _a in "$@"; do
+        case "$_p" in --branch) _sb="$_a" ;; --head) _sh="$_a" ;; esac
+        _p="$_a"
+    done
+    for _row in $STUB_ROWS; do
+        _m="${_row%%:*}" _rest="${_row#*:}"
+        _st="${_rest%%:*}" _rs=""
+        [ "$_rest" = "$_st" ] || _rs="${_rest#*:}"
+        CR_LEDGER="$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl" bash "$(dirname "$0")/ledger-append.sh" avail \
+            --branch "$_sb" --head "$_sh" --model "$_m" --status "$_st" ${_rs:+--reason "$_rs"} >/dev/null 2>&1
+        if [ -n "${STUB_QUIET:-}" ]; then :
+        elif [ "$_st" = ok ]; then echo "panel-availability: $_m ok" >&2
+        else echo "panel-availability: $_m unavailable (rc=1) reason=$_rs" >&2
+        fi
+    done
 fi
 [ -n "${FAKE_OUT:-}" ] && printf '%s\n' "$FAKE_OUT"
 [ -n "${FAKE_ERR:-}" ] && printf '%s\n' "$FAKE_ERR" >&2
@@ -201,14 +220,15 @@ empty_sha="$(git -C "$repo" rev-parse feature-empty)"
 _pre_tmp="$(_list_panel_avail_tmp)"
 
 # =============================================================================
-# T1: missing --head -> exit 2, no panel call.
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && bash "$SCRIPT" --branch feature) 2>"$tmp/err" )"; rc=$?
 err="$(cat "$tmp/err")"
 if [ "$rc" -eq 2 ]; then ok "T1 missing --head exits 2"; else bad "T1 missing --head exit (got $rc)"; fi
-assert_has "$err" "--head is required" "T1 diagnostic on stderr"
+assert_has "$err" "no step 0 head record for 'feature'" "T1 H6 diagnostic names the missing record"
+assert_has "$err" "pr-check-step0.sh" "T1 H6 diagnostic names the step 0 command"
 assert_no_ceilings "$err" "T1 exit 2"
 if [ -f "$CALL_LOG" ]; then bad "T1 panel invoked on a usage error"; else ok "T1 panel never invoked"; fi
+if grep -qF '"kind":"preflight"' "$repo/.git/cr-critic-scores.jsonl" 2>/dev/null; then bad "T1 H6 a preflight row was written"; else ok "T1 H6 no preflight row"; fi
 
 # T2: missing --branch -> exit 2, no panel call.
 rm -f "$CALL_LOG" "$tmp/err"
@@ -364,6 +384,8 @@ out="$( (cd "$repo" && FAKE_RC=0 FAKE_OUT='MUST-NOT-REVIEW' \
 err="$(cat "$tmp/err")"
 if [ "$rc" -eq 7 ]; then ok "T8 unresolvable --head exits 7"; else bad "T8 unresolvable --head exit (got $rc, want 7)"; fi
 assert_has "$err" "--head $BOGUS_SHA does not resolve to a commit in this repo" "T8 ABORT names the argument, not the panel"
+assert_has "$err" "pr-check-step0.sh" "T8 H6 the remedy names step 0"
+assert_lacks "$err" "never expand a short hash by hand" "T8 H6 the old remedy text is gone"
 assert_lacks "$err" "critic panel unavailable" "T8 must NOT report a critic outage for a caller error"
 assert_no_ceilings "$err" "T8 a pre-round exit 7"
 assert_lacks "$out" "MUST-NOT-REVIEW" "T8 no findings from a run that never reviewed"
@@ -972,6 +994,214 @@ rfs_h3="$(r5_commit "$rfs" g.txt third)"
 rfs_out="$(cd "$rfs" && bash "$fx/scripts/cr/review-round.sh" start --branch feature --head "$rfs_h3" 2>&1)"; rfs_rc=$?
 if [ "$rfs_rc" -eq 0 ]; then ok "10578 fallback-settles: a start at a new head is admitted at once"; else bad "10578 fallback-settles: the next start (rc $rfs_rc: $rfs_out)"; fi
 
+pfx="$tmp/fx-11854"
+cp -R "$fx" "$pfx"
+mv "$pfx/scripts/cr/review-round.sh" "$pfx/scripts/cr/review-round.real.sh"
+cat > "$pfx/scripts/cr/review-round.sh" <<'RRWRAP'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${RR_CALL_LOG:-/dev/null}"
+case " $* " in
+    *" --unanswered "*)
+        [ -z "${RR_LEDGER_COPY:-}" ] || cp "$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl" "$RR_LEDGER_COPY"
+        exec bash "$(dirname "$0")/review-round.real.sh" "$@" 2>>"${RR_ERR_LOG:-/dev/null}" ;;
+esac
+exec bash "$(dirname "$0")/review-round.real.sh" "$@"
+RRWRAP
+p_real_node="$(command -v node)"
+p_shim="$tmp/p-shim"
+mkdir -p "$p_shim"
+cat > "$p_shim/hook.js" <<'HOOKEOF'
+const fs = require("fs"), e = process.env;
+if (e.P_FAULT_RENAME) {
+  const orig = fs.renameSync;
+  fs.renameSync = function (a, b) {
+    if (String(b).endsWith(e.P_FAULT_RENAME) && (e.P_FAULT_ALWAYS || !fs.existsSync(e.P_FIRED))) {
+      fs.writeFileSync(e.P_FIRED, "fired\n");
+      throw new Error("injected rename fault");
+    }
+    return orig.apply(this, arguments);
+  };
+}
+HOOKEOF
+cat > "$p_shim/node" <<NODEEOF
+#!/usr/bin/env bash
+exec "$p_real_node" --require "$p_shim/hook.js" "\$@"
+NODEEOF
+chmod +x "$p_shim/node"
+P_ENV=()
+p_eq() { if [ "$1" = "$2" ]; then ok "$3"; else bad "$3 (got '$1', want '$2')"; fi; }
+p_run() {
+    rm -f "$tmp/p.err" "$CALL_LOG"
+    rm -f "$tmp/p-abort.err"
+    (cd "$1" && env ${P_ENV[@]+"${P_ENV[@]}"} RR_CALL_LOG="$tmp/p-calls.log" RR_ERR_LOG="$tmp/p-abort.err" bash "$pfx/scripts/cr/panel-first-pass.sh" --head "$2" --branch feature) >/dev/null 2>"$tmp/p.err"; p_rc=$?
+    p_err="$(cat "$tmp/p.err")"
+}
+p_f() { cat "$1/.git/cr-review-rounds/feature.$2" 2>/dev/null; }
+p_lines() { if [ -f "$1/.git/cr-review-rounds/feature.outage" ]; then awk 'NF { n++ } END { print n + 0 }' "$1/.git/cr-review-rounds/feature.outage"; else echo 0; fi; }
+p_files() { local s; for s in round free scope head.prev delta cired verdicts; do printf '%s %s\n' "$s" "$(cksum < "$1/.git/cr-review-rounds/feature.$s" 2>/dev/null || echo absent)"; done; }
+p_calls() { grep -c "^$1" "$tmp/p-calls.log" 2>/dev/null | tr -d ' '; }
+P_ANS="codex:ok"
+P_MISS="codex:unavailable:generic-rc-1 claude:ok"
+P_DOWN="codex:unavailable:generic-rc-1"
+p_seed() {
+    r5_new "$1"
+    p_h0="$(git -C "$1" rev-parse HEAD)"
+    P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$1" "$p_h0"
+    p_h1="$(r5_commit "$1" g.txt one)"; p_run "$1" "$p_h1"
+    p_eq "$(p_f "$1" round)" 2 "11854 fixture: two answered rounds on $(basename "$1")"
+    p_h2="$(r5_commit "$1" g.txt two)"
+    p_pre="$(p_files "$1")"
+    rm -f "$tmp/p-calls.log"
+}
+
+pa="$tmp/p-floor-rc0"; p_seed "$pa"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); p_run "$pa" "$p_h2"
+p_eq "$p_rc" 0 "P.floor-rc0: the run exits 0"
+p_eq "$(p_f "$pa" round)" 2 "P.floor-rc0: .round stays 2 (abort: $(cat "$tmp/p-abort.err" 2>/dev/null))"
+p_eq "$(p_f "$pa" head)" "$p_h1" "P.floor-rc0: .head stays on the answered head"
+p_eq "$(p_lines "$pa")" 1 "P.floor-rc0: one .outage line"
+assert_has "$p_err" "no external critic answered at $p_h2 - the round was given back" "P.floor-rc0: stderr says the round was given back"
+
+pa="$tmp/p-answered"; p_seed "$pa"
+P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "P.answered: .round 3"
+p_eq "$(p_f "$pa" head)" "$p_h2" "P.answered: .head on the answered head"
+p_eq "$(p_lines "$pa")" 0 "P.answered: no .outage"
+
+pa="$tmp/p-rc1"; p_seed "$pa"
+P_ENV=(STUB_ROWS="$P_DOWN" FAKE_RC=1); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "P.rc1: .round stays 2"
+p_eq "$(p_files "$pa")" "$p_pre" "P.rc1: every round file but .head is at its pre-start bytes"
+if [ ! -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "P.rc1: no snapshot left"; else bad "P.rc1: a snapshot is left"; fi
+p_eq "$(p_calls settle)" 0 "P.rc1: settle is not called"
+
+pa="$tmp/p-floor-row"; p_seed "$pa"
+rm -f "$tmp/p-ledger-copy"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0 RR_LEDGER_COPY="$tmp/p-ledger-copy"); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "P.floor-row: the round was given back"
+if [ -f "$tmp/p-ledger-copy" ] && cmp -s "$tmp/p-ledger-copy" "$pa/.git/cr-critic-scores.jsonl"; then ok "P.floor-row: the ledger after the give-back equals the copy taken right before it"; else bad "P.floor-row: no copy, or the ledger changed across the give-back"; fi
+assert_has "$(cat "$pa/.git/cr-critic-scores.jsonl")" '"head":"'"$p_h2"'","model":"claude","status":"ok"' "P.floor-row: the floor's avail claude ok row stays"
+
+pa="$tmp/p-certify"; p_seed "$pa"
+P_ENV=(STUB_ROWS="critic-panel:unavailable:certify-refused" FAKE_RC=6); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "P.certify: .round 3"
+
+pa="$tmp/p-rc1-norow"; p_seed "$pa"
+P_ENV=(FAKE_RC=1); p_run "$pa" "$p_h2"
+p_eq "$(p_calls settle)" 1 "P.rc1-norow: settle is called"
+p_eq "$(p_f "$pa" round)" 3 "P.rc1-norow: .round 3"
+if [ ! -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "P.rc1-norow: no snapshot left"; else bad "P.rc1-norow: a snapshot is left"; fi
+
+pa="$tmp/p-f1-nodispatch"; p_seed "$pa"
+P_ENV=(STUB_ROWS="codex:unavailable:same-family-skipped" FAKE_RC=9 PATH="$tmp/rtkbin:$PATH"); p_run "$pa" "$p_h2"
+p_eq "$p_rc" 0 "F1 no-dispatch: the run exits 0 (claude-only)"
+p_eq "$(wc -l < "$CALL_LOG" | tr -d ' ')" 1 "F1 no-dispatch: the panel is called once (no rtk re-run)"
+assert_has "$p_err" "critic panel found no cross-family critic (exit 9" "F1 no-dispatch: stderr names exit 9"
+assert_lacks "$p_err" "all critics failed" "F1 no-dispatch: not described as all critics failed"
+p_eq "$(p_calls "abort --branch feature --head $p_h2")" 1 "F1 no-dispatch: the give-back is requested (review-round.sh abort)"
+p_eq "$(p_calls 'abort --unanswered')" 0 "F1 no-dispatch: not through the unanswered give-back"
+pa="$tmp/p-f1-failed"; p_seed "$pa"
+P_ENV=(STUB_ROWS="codex:unavailable:timeout" FAKE_RC=9); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "F1 none answered: the round is given back"
+pa="$tmp/p-f1-answered"; p_seed "$pa"
+P_ENV=(STUB_ROWS="codex:unavailable:not-accepted" FAKE_RC=9); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "F1 answered, not accepted: the round counts"
+assert_lacks "$p_err" "given back" "F1 answered, not accepted: no given-back line"
+if [ ! -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "F1 answered, not accepted: no snapshot left"; else bad "F1 answered, not accepted: a snapshot is left"; fi
+
+pa="$tmp/p-rc5"; r5_new "$pa"
+p_h0="$(git -C "$pa" rev-parse HEAD)"
+P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_h0"
+p_h1="$(r5_commit "$pa" g.txt one)"
+P_ENV=(FAKE_RC=5); p_run "$pa" "$p_h1"
+p_eq "$(p_f "$pa" round)" 2 "P.head-after-rc5: the exit-5 round is settled counted"
+p_h2="$(r5_commit "$pa" g.txt two)"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "P.head-after-rc5: .round stays 2"
+p_eq "$(p_f "$pa" head)" "$p_h0" "P.head-after-rc5: .head goes to the answered head, never the unanswered one"
+
+pa="$tmp/p-rerun"; p_seed "$pa"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "P.same-head-rerun: the first run gave the round back"
+p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "P.same-head-rerun: the re-run counts"
+p_eq "$(p_lines "$pa")" 1 "P.same-head-rerun: .outage keeps one line"
+assert_lacks "$p_err" "given back" "P.same-head-rerun: the re-run does not say given back"
+
+for p_mode in floor rc1; do
+    pa="$tmp/p-x4-$p_mode"; p_seed "$pa"
+    if [ "$p_mode" = floor ]; then P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); else P_ENV=(STUB_ROWS="$P_DOWN" FAKE_RC=1); fi
+    for n in 1 2 3; do
+        p_hn="$(r5_commit "$pa" g.txt "x4-$n")"; p_run "$pa" "$p_hn"
+        p_eq "$(p_f "$pa" round)" 2 "P.$p_mode-x4: run $n gives its round back"
+    done
+    p_eq "$(p_lines "$pa")" 3 "P.$p_mode-x4: three .outage lines"
+    p_hn="$(r5_commit "$pa" g.txt x4-4)"; p_run "$pa" "$p_hn"
+    p_eq "$(p_f "$pa" round)" 3 "P.$p_mode-x4: run 4 counts"
+    if [ "$p_mode" = floor ]; then
+        assert_has "$(cat "$pa/.git/cr-critic-scores.jsonl")" '"head":"'"$p_hn"'","model":"claude","status":"ok"' "P.floor-x4: the counted run's floor row stays"
+    else
+        p_eq "$(p_calls settle)" 1 "P.rc1-x4: the fourth settles"
+    fi
+done
+
+pa="$tmp/p-reset"; r5_new "$pa"
+p_h0="$(git -C "$pa" rev-parse HEAD)"
+P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_h0"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0)
+for n in 1 2 3; do p_hn="$(r5_commit "$pa" g.txt "rs-$n")"; p_run "$pa" "$p_hn"; done
+p_eq "$(p_lines "$pa")" 3 "P.outage-reset: three give-backs in the first outage"
+p_hn="$(r5_commit "$pa" g.txt rs-ok)"
+P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_hn"
+p_eq "$(p_f "$pa" round)" 2 "P.outage-reset: the answered run counts"
+p_hn="$(r5_commit "$pa" g.txt rs-4)"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); p_run "$pa" "$p_hn"
+p_eq "$(p_f "$pa" round)" 2 "P.outage-reset: the next non-answer run is given back"
+assert_has "$p_err" "the round was given back" "P.outage-reset: it says so"
+
+for p_mode in 0 1; do
+    pa="$tmp/p-free-$p_mode"; p_seed "$pa"
+    p_ht="$(cd "$pa" && git reset -q --hard "$p_h1" && mkdir -p tests && echo t > tests/t.sh && git add tests/t.sh && git commit -q -m tests && git rev-parse HEAD)"
+    if [ "$p_mode" = 0 ]; then P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); else P_ENV=(STUB_ROWS="$P_DOWN" FAKE_RC=1); fi
+    p_run "$pa" "$p_ht"
+    p_eq "$(p_f "$pa" round)" 2 "P.free-rc$p_mode: .round 2 as before"
+    assert_lacks "$p_err" "given back" "P.free-rc$p_mode: no given-back line"
+    p_eq "$(p_lines "$pa")" 0 "P.free-rc$p_mode: no .outage"
+    [ "$p_mode" = 0 ] || p_eq "$(p_calls settle)" 1 "P.free-rc1: it still settles"
+done
+pa="$tmp/p-free-ans"; p_seed "$pa"
+p_ht="$(cd "$pa" && git reset -q --hard "$p_h1" && mkdir -p tests && echo t > tests/t.sh && git add tests/t.sh && git commit -q -m tests && git rev-parse HEAD)"
+P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_ht"
+p_eq "$(p_f "$pa" round)" 2 "P.free-answered: .round 2, the free attempt stays free"
+p_eq "$(p_lines "$pa")" 0 "P.free-answered: no .outage"
+assert_lacks "$p_err" "given back" "P.free-answered: no given-back line"
+
+pa="$tmp/p-unfinished"; p_seed "$pa"
+rm -f "$tmp/p-unf.fired"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0 PATH="$p_shim:$PATH" P_FAULT_RENAME=feature.round P_FIRED="$tmp/p-unf.fired"); p_run "$pa" "$p_h2"
+if [ -e "$tmp/p-unf.fired" ]; then ok "P.unfinished: the node shim fired"; else bad "P.unfinished: the node shim never fired"; fi
+p_eq "$(p_calls 'abort --unanswered')" 2 "P.unfinished: exactly two abort --unanswered calls"
+p_eq "$(p_calls settle)" 0 "P.unfinished: no settle"
+p_eq "$(p_f "$pa" round)" 2 "P.unfinished: .round 2"
+p_eq "$(p_lines "$pa")" 1 "P.unfinished: one .outage line"
+
+pa="$tmp/p-unfinished-p"; p_seed "$pa"
+rm -f "$tmp/p-unfp.fired"
+P_ENV=(STUB_ROWS="$P_DOWN" FAKE_RC=1 PATH="$p_shim:$PATH" P_FAULT_RENAME=feature.round P_FAULT_ALWAYS=1 P_FIRED="$tmp/p-unfp.fired"); p_run "$pa" "$p_h2"
+p_eq "$(p_calls 'abort --unanswered')" 2 "P.unfinished-persistent: exactly two abort --unanswered calls"
+p_eq "$(p_calls settle)" 0 "P.unfinished-persistent: no settle"
+p_eq "$(p_lines "$pa")" 1 "P.unfinished-persistent: one .outage line"
+assert_has "$p_err" "the give-back at $p_h2 is unfinished" "P.unfinished-persistent: stderr names the unfinished give-back"
+if [ -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "P.unfinished-persistent: the snapshot is kept"; else bad "P.unfinished-persistent: the snapshot is gone"; fi
+
+pa="$tmp/p-skipped"; p_seed "$pa"
+P_ENV=(STUB_ROWS="$P_MISS" STUB_QUIET=1 FAKE_RC=0 FAKE_ERR="panel-availability: codex unavailable (trivial-diff keep-one cap) reason=keep-one-skipped
+panel-availability: claude ok"); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "P.skipped-beside-direct: the round counts"
+p_eq "$(p_lines "$pa")" 0 "P.skipped-beside-direct: no .outage"
+assert_lacks "$p_err" "given back" "P.skipped-beside-direct: no given-back line"
+P_ENV=()
+
 # T27: rounds 2 and 3 tag an Important finding on code older than the PR and
 # set the ledger field `review-round.sh defer` reads; the first round tags nothing.
 r6="$tmp/repo5g"; r5_new "$r6"
@@ -1136,6 +1366,162 @@ rs_empty="$(rs_rows "$repo" | grep -F '"branch":"feature-empty"')"
 if [ -n "$rs_empty" ]; then bad "T1.38 an empty diff wrote a row"; else ok "T1.38 an empty diff writes no row"; fi
 out="$( (cd "$rs7" && bash "$SCRIPT" --head 0000000000000000000000000000000000000000 --branch feature --full) 2>/dev/null )"
 if [ "$(rs_count "$rs7")" = 0 ]; then ok "T1.38 an early refusal writes no row"; else bad "T1.38 an early refusal wrote a row"; fi
+
+rec_common() { (cd "$1" && cd -P -- "$(git rev-parse --git-common-dir)" && pwd -P); }
+rec_path() { printf '%s/cr-step0-head/%s\n' "$(rec_common "$1")" "$(printf '%s' "$2" | git hash-object --stdin)"; }
+seed_record() {
+    local p
+    p="$(rec_path "$1" "$2")"
+    mkdir -p "${p%/*}"
+    printf 'branch=%s\nhead=%s\ntoplevel=%s\n' "$2" "$3" "$4" > "$p"
+    [ -z "${5:-}" ] || printf '%s\n' "$5" >> "$p"
+}
+clear_record() { rm -rf "$(rec_path "$1" "$2")"; }
+h_ledger="$repo/.git/cr-critic-scores.jsonl"
+[ ! -f "$h_ledger" ] || mv "$h_ledger" "$tmp/h-ledger.keep"
+h_top="$(git -C "$repo" rev-parse --show-toplevel)"
+h_rec="$(rec_path "$repo" feature)"
+h_common="$(rec_common "$repo")"
+h_run() {
+    rm -f "$CALL_LOG" "$ARGS_LOG" "$tmp/err"
+    out="$( (cd "$repo" && FAKE_RC=0 bash "$SCRIPT" "$@") 2>"$tmp/err" )"; rc=$?
+    err="$(cat "$tmp/err")"
+}
+h_pf() { if [ -f "$h_ledger" ]; then grep -cF '"kind":"preflight"' "$h_ledger" | tr -d ' '; else echo 0; fi; }
+h_round() { cksum 2>/dev/null < "$repo/.git/cr-review-rounds/feature.round" || echo absent; }
+h_refused() {
+    if [ "$rc" -eq 7 ]; then ok "$1 exits 7"; else bad "$1 exit (got $rc, want 7; err: $err)"; fi
+    if [ -f "$CALL_LOG" ]; then bad "$1: the panel ran"; else ok "$1: the panel never ran"; fi
+    if [ "$(h_pf)" = 0 ]; then ok "$1: no preflight row"; else bad "$1: a preflight row was written"; fi
+    if [ "$(h_round)" = "$h_round_before" ]; then ok "$1: the round counter is unchanged"; else bad "$1: the round counter changed ($h_round_before to $(h_round))"; fi
+}
+
+rm -rf "$repo/.git/cr-review-rounds"
+seed_record "$repo" feature "$feature_sha" "$h_top"
+h_run --branch feature
+if [ "$rc" -eq 0 ]; then ok "H1 a record and no --head exits 0"; else bad "H1 exit (got $rc; err: $err)"; fi
+assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--head $feature_sha --branch feature" "H1 the panel receives --branch feature and the record's full head"
+assert_has "$(grep -F '"kind":"preflight"' "$h_ledger" 2>/dev/null)" "\"head\":\"$feature_sha\"" "H1 the preflight row carries the full head"
+assert_has "$(grep -F '"kind":"round-scope"' "$h_ledger" 2>/dev/null)" "\"head\":\"$feature_sha\"" "H1 the round-scope row carries the full head"
+if [ "$(cat "$repo/.git/cr-review-rounds/feature.head" 2>/dev/null)" = "$feature_sha" ]; then ok "H1 review-round.sh's .head holds the full head"; else bad "H1 .head (got '$(cat "$repo/.git/cr-review-rounds/feature.head" 2>/dev/null)')"; fi
+
+h_round_before="$(h_round)"
+rm -f "$h_ledger"
+h_bogus="${feature_sha:0:8}deadbeefdeadbeefdeadbeefdeadbeef"
+if git -C "$repo" cat-file -e "$h_bogus" 2>/dev/null; then bad "H2 fixture: the invented sha names an object"; fi
+h_run --branch feature --head "$h_bogus"
+h_refused "H2 an invented tail"
+assert_has "$err" "$feature_sha" "H2 the refusal prints the real full head"
+
+for h_try in "$main_sha" "${main_sha:0:8}"; do
+    h_run --branch feature --head "$h_try"
+    h_refused "H5 --head $h_try"
+    assert_has "$err" "is not the step 0 head. Step 0 recorded $feature_sha" "H5 --head $h_try: the refusal prints the step 0 head"
+done
+
+seed_record "$repo" feature "$main_sha" "$h_top"
+h_run --branch feature
+h_refused "H4 head"
+assert_has "$err" "the checkout moved since step 0" "H4 head: the message names the moved checkout"
+assert_has "$err" "do not pass it as --head; re-run step 0" "H4 head: both heads are diagnostics, not a --head"
+seed_record "$repo" feature "$feature_sha" "/nonexistent/elsewhere"
+h_run --branch feature
+h_refused "H4 toplevel"
+assert_has "$err" "was written in /nonexistent/elsewhere, not this worktree ($h_top)" "H4 toplevel: the message names both trees"
+seed_record "$repo" feature "$feature_sha" "$h_top"
+sed 's/^branch=feature$/branch=other/' "$h_rec" > "$tmp/h-rec" && cat "$tmp/h-rec" > "$h_rec"
+h_run --branch feature
+h_refused "H4 branch"
+assert_has "$err" "names branch other, not feature" "H4 branch: the message names both branches"
+h_malformed() {
+    h_refused "$1"
+    assert_has "$err" "is malformed, not a plain file, or in a format this copy does not read" "$1: the message names the unreadable record"
+    assert_has "$err" "remove $h_rec and re-run step 0" "$1: the message names the path to remove"
+    assert_has "$err" "pass --head $feature_sha" "$1: the message names the full live HEAD"
+}
+seed_record "$repo" feature "$feature_sha" "$h_top" "future=1"
+h_run --branch feature
+h_malformed "H4 a fourth key"
+seed_record "$repo" feature "$feature_sha" ""
+h_run --branch feature
+h_malformed "H4 an empty toplevel="
+seed_record "$repo" feature "${feature_sha:0:8}" "$h_top"
+h_run --branch feature
+h_malformed "H4 a short all-hex head="
+seed_record "$repo" feature "${feature_sha%?}g" "$h_top"
+h_run --branch feature
+h_malformed "H4 a full-length head= with a non-hex character"
+seed_record "$repo" feature "${feature_sha}${feature_sha:0:24}" "$h_top"
+h_run --branch feature
+h_malformed "H4 a 64-hex head= in a repository of 40-hex ids"
+h_tree="$(git -C "$repo" rev-parse --verify --quiet "$feature_sha^{tree}")" || h_tree=""
+if [ "${#h_tree}" -eq "${#feature_sha}" ]; then ok "H4 fixture: the tree id is a full id"; else bad "H4 fixture: no tree id for $feature_sha (got '$h_tree')"; fi
+seed_record "$repo" feature "$h_tree" "$h_top"
+h_run --branch feature
+h_malformed "H4 a head= naming a tree, not a commit"
+clear_record "$repo" feature
+printf 'branch=feature\nhead=%s\ntoplevel=%s\n' "$feature_sha" "$h_top" > "$tmp/h-valid-rec"
+ln -s "$tmp/h-valid-rec" "$h_rec"
+h_run --branch feature
+h_malformed "H4 a symlink at the record path"
+rm -f "$h_rec"
+mkdir -p "$h_rec"
+h_run --branch feature
+h_malformed "H4 a directory at the record path"
+rm -rf "$h_common/cr-step0-head"
+mkdir -p "$tmp/h-linked"
+cp "$tmp/h-valid-rec" "$tmp/h-linked/${h_rec##*/}"
+h_linked_state() { find "$tmp/h-linked" -print | sort | cksum; cksum < "$tmp/h-linked/${h_rec##*/}"; }
+h_linked_before="$(h_linked_state)"
+ln -s "$tmp/h-linked" "$h_common/cr-step0-head"
+h_run --branch feature
+h_refused "H4 cr-step0-head a symlink"
+assert_has "$err" "remove $h_common/cr-step0-head and re-run step 0" "H4 cr-step0-head a symlink: the message names the directory to remove"
+assert_has "$err" "pass --head $feature_sha" "H4 cr-step0-head a symlink: the message names the full live HEAD"
+if [ "$(h_linked_state)" = "$h_linked_before" ]; then ok "H4 cr-step0-head a symlink: the link's target is unchanged"; else bad "H4 cr-step0-head a symlink: the link's target changed"; fi
+rm -f "$h_common/cr-step0-head"
+
+seed_record "$repo" feature "$feature_sha" "$h_top" "future=1"
+for h_try in "$main_sha" "$BOGUS_SHA"; do
+    h_run --branch feature --head "$h_try"
+    h_malformed "H8c --head $h_try"
+done
+
+seed_record "$repo" feature "$feature_sha" "$h_top"
+rm -rf "$repo/.git/cr-review-rounds"
+h_run --branch feature --head "$feature_sha"
+if [ "$rc" -eq 0 ]; then ok "H3a a full --head with a record exits 0"; else bad "H3a exit (got $rc; err: $err)"; fi
+assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--head $feature_sha " "H3a the panel receives the full head"
+rm -rf "$repo/.git/cr-review-rounds"
+h_run --branch feature --head "${feature_sha:0:8}"
+if [ "$rc" -eq 0 ]; then ok "H3b a short --head with a record exits 0"; else bad "H3b exit (got $rc; err: $err)"; fi
+assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--head $feature_sha " "H3b the panel receives the record's full head"
+clear_record "$repo" feature
+rm -rf "$repo/.git/cr-review-rounds"
+h_run --branch feature --head "${feature_sha:0:8}"
+if [ "$rc" -eq 0 ]; then ok "H3c a short --head with no record exits 0"; else bad "H3c exit (got $rc; err: $err)"; fi
+assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--head ${feature_sha:0:8} " "H3c the panel receives the short head as typed"
+
+seed_record "$repo" feature "$feature_sha" "$h_top" "future=1"
+rm -rf "$repo/.git/cr-review-rounds"
+h_run --branch feature --head "$feature_sha"
+if [ "$rc" -eq 0 ]; then ok "H8a an unreadable record and a full --head exits 0"; else bad "H8a exit (got $rc; err: $err)"; fi
+assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--head $feature_sha " "H8a the panel receives the full head"
+assert_has "$err" "is unreadable by this copy of panel-first-pass.sh; using the typed --head" "H8b the run warns about the unreadable record"
+rm -rf "$repo/.git/cr-review-rounds"
+h_run --branch feature --head "${feature_sha:0:8}"
+if [ "$rc" -eq 0 ]; then ok "H8b an unreadable record and a short --head exits 0"; else bad "H8b exit (got $rc; err: $err)"; fi
+assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--head $feature_sha " "H8b the panel receives the full head"
+clear_record "$repo" feature
+rm -rf "$repo/.git/cr-review-rounds"
+
+fxnl="$tmp/fx-nolib"; cp -R "$fx" "$fxnl"; rm -f "$fxnl/scripts/cr/pr-check-step0-head.sh"
+rm -f "$tmp/err"
+(cd "$repo" && CR_PROFILE=none bash "$fxnl/scripts/cr/panel-first-pass.sh" --head "$feature_sha" --branch feature) >/dev/null 2>"$tmp/err"; rc=$?
+if [ "$rc" -eq 2 ]; then ok "H6 a copy without the library exits 2"; else bad "H6 a copy without the library exit (got $rc)"; fi
+assert_has "$(cat "$tmp/err")" "cannot load scripts/cr/pr-check-step0-head.sh" "H6 the refusal names the library"
+rm -f "$h_ledger"
+[ ! -f "$tmp/h-ledger.keep" ] || mv "$tmp/h-ledger.keep" "$h_ledger"
 
 # --- --pr <n>: an outside PR reviewed from its fetched ref, its branch never checked out ---------------
 # The fixture repo sits on another branch; refs/himmel/outside/7 holds the PR commit, whose tree plants
@@ -1460,6 +1846,19 @@ kf_unstub
 rm -rf "$repo/.git/cr-review-rounds"
 mv "$tmp/repo-ledger.keep" "$ledger"
 if [ ! -f "$tmp/kf-pr-args" ] && [ "$rc" -eq 0 ]; then ok "control: a run without --pr finds a preflight row by branch alone"; else bad "control: a run without --pr by branch alone (rc $rc; err: $(cat "$tmp/err"))"; fi
+
+git -C "$prrepo" update-ref refs/himmel/outside/27 "$pr_oid"
+seed_record "$prrepo" feat/outside-thing "$pr_base" "$prrepo"
+h7_rec="$(rec_path "$prrepo" feat/outside-thing)"
+h7_before="$(cksum < "$h7_rec")"
+h7_lib=""
+if [ -f "$fx/scripts/cr/pr-check-step0-head.sh" ]; then h7_lib="$tmp/h7-lib"; mv "$fx/scripts/cr/pr-check-step0-head.sh" "$h7_lib"; fi
+pr_run --pr 27 --head "$pr_oid" --branch feat/outside-thing
+[ -z "$h7_lib" ] || mv "$h7_lib" "$fx/scripts/cr/pr-check-step0-head.sh"
+if [ "$pr_rc" -eq 0 ]; then ok "H7 --pr with a stray record and no library exits 0"; else bad "H7 --pr exit (got $pr_rc; err: $pr_err)"; fi
+assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--head $pr_oid " "H7 --pr passes the PR head to the panel"
+if [ "$(cksum < "$h7_rec")" = "$h7_before" ]; then ok "H7 --pr leaves the stray record's bytes unchanged"; else bad "H7 --pr changed the stray record"; fi
+clear_record "$prrepo" feat/outside-thing
 
 ceil_secret="the f.txt reader never handles a CRLF line"
 ceil_ledger="$tmp/ceilings.tsv"

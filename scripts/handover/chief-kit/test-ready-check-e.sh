@@ -99,7 +99,12 @@ path_without() {
     printf '%s' "$d"
 }
 
+printf "console.log('codeowner-review-gate: PASS — yotamleo has admin permission — not an outside PR');\n" > "$tmp/or-gate-owner.mjs"
+export STUB_OR_GATE_FILE="$tmp/or-gate-owner.mjs"
+
 # T1.3/T1.3b: the base ready-check's output on this fixture, captured before item 16 existed
+mkdir -p "$tmp/no-handovers"
+export HANDOVER_DIR="$tmp/no-handovers"
 GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 2. statusCheckRollup: 2/2 checks completed SUCCESS/SKIPPED/NEUTRAL
 [PASS] 3. unresolved review threads = 0
@@ -107,6 +112,7 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 5. branch: Platforms tested (needed=1), Security reviewed (needed=1) — attested where needed
 [PASS] 6. every commit subject carries a ticket ID
 [PASS] 7. ticket coverage: every ask is done or deferred to an open ticket
+[PASS] 23. core: NOT-CORE
 [PASS] 9. no plugin files touched — version bump not applicable
 [PASS] 10. no workflow files touched — workflow_dispatch run not applicable
 [PASS] 11. the PR adds no files — added-but-unwired not applicable
@@ -115,10 +121,14 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [WARN] 14. bug-origin not checked: type
 [WARN] 17. partial-merge remainder not checked: no --contract given for HIMMEL-100 (a GO writer names it)
 [PASS] 18. no blocking or undecided finding at the head the merge gates on (read as the merge reads it, with and without the GO)
+       note: the recorded impacted list is not used (no impacted row); reading it live
 [PASS] 19. suite evidence: 0 impacted, nothing to prove
 [PASS] 20. conflicts resolved: no hand-resolved merge conflict in origin/main..${SHA:0:7}
+[WARN] 21. ticket comments of HIMMEL-100 not checked: no worker handover doc named HIMMEL-100-N*.md under $tmp/no-handovers
+[PASS] 22. lane gate: not owed — no worker launch record names branch feat/himmel-100-thing, so it reads as Claude-built
 ---
 The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it.
+owner-review: not-required (rule-a: yotamleo has admin permission; check at head: none)
 TRUST-PATH: no
 READY-CHECK PASS
 rc=0"
@@ -321,27 +331,33 @@ notcontains "T1.39 a missing jq prints no PASS" "$out" "READY-CHECK PASS"
 # 7g: 16h, an unlisted author's CodeRabbit status
 out_reset; out_unlist
 out="$(run_out)"
-contains "T1.46 an unlisted author with no CodeRabbit status FAILs 16h" "$out" "[FAIL] 16h."
-contains "T1.46 the 16h line names @coderabbitai review" "$out" "@coderabbitai review"
+contains "T1.46 an unlisted author with an unreadable CodeRabbit status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is unreadable"
+notcontains "T1.46 an unreadable CodeRabbit status never FAILs 16h" "$out" "[FAIL] 16h."
+out="$(STUB_CR_STATUSES='[]' run_out)"
+contains "T1.46 an unlisted author with no CodeRabbit status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is absent"
+notcontains "T1.46 a missing CodeRabbit status never FAILs 16h" "$out" "[FAIL] 16h."
 out="$(STUB_CR_DESC="$OUT_CR_OK" STUB_CR_STATE=failure run_out)"; contains "T1.47 a CodeRabbit failure FAILs 16h" "$out" "[FAIL] 16h. CodeRabbit at ${SHA:0:7} is failure"
-out="$(STUB_CR_DESC='Review skipped: automatic reviews are disabled' run_out)"; contains "T1.47 a Review skipped status FAILs 16h" "$out" "[FAIL] 16h. CodeRabbit at ${SHA:0:7} is skipped"
+out="$(STUB_CR_DESC="$OUT_CR_OK" STUB_CR_STATE=error run_out)"; contains "T1.47 a CodeRabbit error FAILs 16h" "$out" "[FAIL] 16h. CodeRabbit at ${SHA:0:7} is error"
+out="$(STUB_CR_DESC='Review skipped: automatic reviews are disabled' run_out)"; contains "T1.47 a Review skipped status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is skipped"
+out="$(STUB_CR_DESC='Review rate limited' run_out)"; contains "T1.47 a rate-limited status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is skipped"
+out="$(STUB_CR_DESC='Review in progress' STUB_CR_STATE=pending run_out)"; contains "T1.47 a running CodeRabbit review passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is pending"
 out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)"; contains "T1.47 control: a completed CodeRabbit review passes 16h" "$out" "[PASS] 16h."
 t0=$(date +%s)
 out="$(STUB_CR_DESC="$OUT_CR_OK" STUB_CR_SLEEP=1 run_out)"
 t1=$(date +%s)
-contains "T1.55 a CodeRabbit read past the bound FAILs 16h" "$out" "[FAIL] 16h. CodeRabbit at ${SHA:0:7} is unreadable"
+contains "T1.55 a CodeRabbit read past the bound passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is unreadable"
 check "T1.55 a hung CodeRabbit read is cut off within the bound" "$([ $((t1 - t0)) -lt 80 ] && echo yes || echo no)" "yes"
 cr_row() {  # cr_row <id> <context> <state> <description>
     printf '{"context":"%s","state":"%s","description":"%s","created_at":"2026-11-04T00:00:00Z","creator":{"id":%s,"login":"x[bot]","type":"Bot"}}' "$2" "$3" "$4" "$1"
 }
 out="$(CR_OK_DESC_RE=. STUB_CR_STATUSES="[$(cr_row 136622811 CodeRabbit success 'Review in progress')]" run_out)"
-contains "T1.59 an exported CR_OK_DESC_RE does not widen 16h" "$out" "[FAIL] 16h."
+contains "T1.59 an exported CR_OK_DESC_RE does not widen 16h to success" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is skipped"
 out="$(CR_BOT_USER_ID=4242 STUB_CR_STATUSES="[$(cr_row 136622811 CodeRabbit pending 'Review in progress'),$(cr_row 4242 CodeRabbit success "$OUT_CR_OK")]" run_out)"
-contains "T1.59 an exported CR_BOT_USER_ID does not pick a decoy status" "$out" "[FAIL] 16h. CodeRabbit at ${SHA:0:7} is pending"
+contains "T1.59 an exported CR_BOT_USER_ID does not pick a decoy status" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is pending"
 out="$(CR_STATUS_CONTEXT=Decoy STUB_CR_STATUSES="[$(cr_row 136622811 CodeRabbit pending 'Review in progress'),$(cr_row 136622811 Decoy success "$OUT_CR_OK")]" run_out)"
-contains "T1.59 an exported CR_STATUS_CONTEXT does not pick a decoy context" "$out" "[FAIL] 16h. CodeRabbit at ${SHA:0:7} is pending"
+contains "T1.59 an exported CR_STATUS_CONTEXT does not pick a decoy context" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is pending"
 out="$(CR_OK_DESC_RE=. CR_SKIP_DESC_RE=nomatch STUB_CR_STATUSES="[$(cr_row 136622811 CodeRabbit success 'Review skipped: automatic reviews are disabled')]" run_out)"
-contains "T1.59 exported CR_OK_DESC_RE and CR_SKIP_DESC_RE do not pass a skip" "$out" "[FAIL] 16h. CodeRabbit at ${SHA:0:7} is skipped"
+contains "T1.59 exported CR_OK_DESC_RE and CR_SKIP_DESC_RE do not turn a skip into success" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is skipped"
 out="$(STUB_CHECKCI_RC=1 CR_APP=0 run_out)"; contains "T1.63 an exported CR_APP=0 does not skip 16e's findings read" "$out" "--threads-only exited 1"
 out="$(STUB_CHECKCI_RC=1 CR_PROFILE=none CR_BOT_USER_ID=4242 run_out)"; contains "T1.63 an exported CR_PROFILE=none does not skip 16e's findings read" "$out" "--threads-only exited 1"
 contains "T1.63 check-ci saw CR_APP, CR_PROFILE and CR_BOT_USER_ID unset" "$(tail -n 1 "$OUT_CHECKCI_LOG")" "CR_APP=unset CR_PROFILE=unset CR_BOT_USER_ID=unset"
@@ -371,11 +387,11 @@ contains "T1.52 a listed author prints the 16h/16i SKIP line" "$out" "[SKIP] 16h
 notcontains "T1.52 a listed author needs no CodeRabbit status" "$out" "16h. CodeRabbit"
 check "T1.52 a listed author without either record: exit 0" "$rc" "0"
 out_reset; printf '[{"login":"Goomal","id":"U_other"}]\n' > "$OUT_HOME/.himmel/outside-contributors.json"
-out="$(run_out)"; contains "T1.53 a listed login with another id is unlisted" "$out" "[FAIL] 16h."
+out="$(run_out)"; contains "T1.53 a listed login with another id is unlisted" "$out" "16h. CodeRabbit at"
 out_reset; printf 'not json\n' > "$OUT_HOME/.himmel/outside-contributors.json"
 out="$(run_out)"; contains "T1.54 an unreadable allowlist makes 16h/16i required" "$out" "[FAIL] 16i."
 out_reset
-out="$(STUB_AUTHOR_ID='' run_out)"; contains "T1.54 a null authorId makes 16h/16i required" "$out" "[FAIL] 16h."
+out="$(STUB_AUTHOR_ID='' run_out)"; contains "T1.54 a null authorId makes 16h/16i required" "$out" "16h. CodeRabbit at"
 out_reset; out_unlist; row_audit fail; row_audit pass
 out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)"; contains "T1.58 a fail row then a newer pass row FAILs 16i" "$out" "[FAIL] 16i. the outside security audit FAILED"
 out_reset; out_unlist; row_audit pass; rm -f "$OUT_REPORT"
@@ -403,11 +419,12 @@ check "17c contract yes needs no remainder: exit 0" "$R17_RC" "0"
 contains "17c: item 17 passes" "$R17_OUT" "[PASS] 17."
 RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='chore: no ticket key in this title' run)" || R17_RC=$?
-check "17d a title with no key is not a partial merge: exit 0" "$R17_RC" "0"
+check "17d a title with no key is not a partial merge: item 23 alone fails it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])"
 contains "17d: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 # the merge's key reader, not a grep of the title: a bare KEY-n without brackets is no key
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='feat(x): HIMMEL-100 thing without brackets' run)" || R17_RC=$?
-check "17e an unbracketed key is no key to the merge, so no remainder is read: exit 0" "$R17_RC" "0"
+check "17e an unbracketed key is no key to the merge, so no remainder is read: item 23 alone fails it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+contains "17e: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_HANDED='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 HIMMEL-2\n'
 R17_RC=0; R17_OUT="$(STUB_BODY="$R17_HANDED" run)" || R17_RC=$?
 check "17j contract no with a wholly handed-off remainder: exit 1" "$R17_RC" "1"

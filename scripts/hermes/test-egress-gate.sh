@@ -74,7 +74,7 @@ check_contains "no-provider refusal tells the caller what to do" "--provider" "$
 # ── sanctioned providers pass, and the dispatch is ledgered ─────────────────
 : > "$HIMMEL_HERMES_EGRESS_LEDGER"
 gate "$BRIEF" openai-codex
-check "handover brief x openai-codex allowed (brief-scoped conditional)" 0 "$rc"
+check "handover brief x openai-codex allowed (matrix allow)" 0 "$rc"
 gate "$BRIEF" anthropic
 check "handover brief x anthropic allowed" 0 "$rc"
 gate "$BRIEF" ollama
@@ -100,10 +100,21 @@ check "salus x deepseek refused" 4 "$rc"
 # Operator ruling 2026-10-08: codex inference is allowed on luna and salus.
 gate "$TMP/salusproj/p.md" openai-codex
 check "salus x openai-codex allowed (ruling)" 0 "$rc"
+gate "$TMP/salusproj/p.md" grok
+check "salus x grok (a hermes alias for xai) refused" 4 "$rc"
 gate "$TMP/luna/journal/n.md" openai-codex
 check "luna-personal x openai-codex allowed (ruling)" 0 "$rc"
 gate "$TMP/salusproj/p.md" ollama
 check "salus x ollama (conditional opt-in) refused — gate cannot verify the opt-in" 4 "$rc"
+GOOD_GOOGLE_HOME="$TMP/good-google-home"
+mkdir -p "$GOOD_GOOGLE_HOME/.himmel"
+printf '{"egress":{"google_private_corpora_ok":true}}\n' > "$GOOD_GOOGLE_HOME/.himmel/config.json"
+check "control: GOOD_GOOGLE_HOME holds a regular config with google_private_corpora_ok=true" "true" "$(node -e 'const fs=require("fs"),p=process.argv[1];const st=fs.lstatSync(p);process.stdout.write(String(st.isFile()&&!st.isSymbolicLink()&&JSON.parse(fs.readFileSync(p,"utf8"))?.egress?.google_private_corpora_ok===true));' "$GOOD_GOOGLE_HOME/.himmel/config.json")"
+: > "$HIMMEL_HERMES_EGRESS_LEDGER"
+err="$(HOME="$GOOD_GOOGLE_HOME" HIMMEL_CONFIG_DIR="$GOOD_GOOGLE_HOME/.himmel" bash "$GATE" --prompt-file "$TMP/salusproj/p.md" --provider google-gemini-api 2>&1)"; rc=$?
+check "salus x google-gemini-api with good HOME refused rc 4" 4 "$rc"
+check_contains "salus x google-gemini-api refusal names conditional" "conditional" "$err"
+check "salus x google-gemini-api refusal writes no ledger line" 0 "$(wc -c < "$HIMMEL_HERMES_EGRESS_LEDGER" | tr -d ' ')"
 
 # ── classification cannot be dodged ─────────────────────────────────────────
 gate "$TMP/code/disguised.md" deepseek
@@ -162,8 +173,6 @@ check "control-char path x anthropic allowed" 0 "$rc"
 check "control-char path yields a parseable ledger line" ok "$(node -e 'const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n");JSON.parse(l[l.length-1]);process.stdout.write("ok")' "$HIMMEL_HERMES_EGRESS_LEDGER" 2>/dev/null || echo bad)"
 
 # ── brief-scoped: exactly ONE regular file per dispatch, visible in the audit ──
-# (matrix handover-state x openai-codex is "brief-scoped ... never bulk corpus
-# runs"; the chokepoint audit is the ledger)
 gate "$HO/u/himmel" openai-codex
 check "a directory as the prompt refused (one regular file only)" 4 "$rc"
 check_contains "directory refusal names the regular-file rule" "regular file" "$err"

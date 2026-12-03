@@ -756,7 +756,14 @@ const JIRA_VERIFY_SCRIPT = `
 let raw = '';
 process.stdin.on('data', (d) => { raw += d; });
 process.stdin.on('end', async () => {
-  const { url, email, token } = JSON.parse(raw);
+  const { base, url, email, token, allow } = JSON.parse(raw);
+  try {
+    const { pathToFileURL } = require('url');
+    (await import(pathToFileURL(process.argv[1]).href)).checkJiraDestination(base, 'JIRA_BASE_URL', allow);
+  } catch (_e) {
+    process.stdout.write('refused');
+    return;
+  }
   try {
     const r = await fetch(url, {
       headers: { Authorization: 'Basic ' + Buffer.from(email + ':' + token).toString('base64'), Accept: 'application/json' },
@@ -790,18 +797,31 @@ function resolveJiraChain(ctx) {
   }
 }
 
+function jiraAllowHost(ctx) {
+  const fromEnv = String((ctx.env && ctx.env.JIRA_ALLOW_HOST) || '').trim();
+  if (fromEnv) return fromEnv;
+  const conf = {};
+  overlayHimmelConf(conf, ctx, ['JIRA_ALLOW_HOST']);
+  return String(conf.JIRA_ALLOW_HOST || '').trim();
+}
+
+const JIRA_DESTINATION_MODULE = path.resolve(__dirname, '..', '..', 'jira', 'src', 'jira-destination.mjs');
+
 function jiraWhoAmI(baseUrl, email, token, ctx) {
-  const url = `${String(baseUrl).replace(/\/+$/, '')}/rest/api/3/myself`;
-  const r = spawnProbeSync(process.execPath, ['-e', JIRA_VERIFY_SCRIPT], {
-    encoding: 'utf8', env: ctx.env || process.env, input: JSON.stringify({ url, email, token }),
+  const base = String(baseUrl);
+  const url = `${base.replace(/\/+$/, '')}/rest/api/3/myself`;
+  const r = spawnProbeSync(process.execPath, ['-e', JIRA_VERIFY_SCRIPT, JIRA_DESTINATION_MODULE], {
+    encoding: 'utf8', env: ctx.env || process.env,
+    input: JSON.stringify({ base, url, email, token, allow: jiraAllowHost(ctx) }),
     timeout: JIRA_VERIFY_TIMEOUT_MS + 2000, stdio: ['pipe', 'pipe', 'ignore'],
   });
   const out = String((r && r.stdout) || '').trim();
+  if (out === 'refused') return -2;
   if (out === 'nobody') return -1;
   return /^\d{3}$/.test(out) ? Number(out) : 0;
 }
 
-function overlayHimmelConf(data, ctx) {
+function overlayHimmelConf(data, ctx, keys = HIMMEL_CONF_KEYS) {
   const home = (ctx.env && ctx.env.HOME) || os.homedir();
   for (const name of ['himmel.conf.local', 'himmel.conf']) {
     let conf;
@@ -810,27 +830,36 @@ function overlayHimmelConf(data, ctx) {
     } catch (_e) {
       continue;
     }
-    for (const k of HIMMEL_CONF_KEYS) {
+    for (const k of keys) {
       if (nonEmpty(conf[k]) && !nonEmpty(data[k])) data[k] = conf[k];
     }
   }
 }
 
+function writesProjectLocalFile(item) {
+  const install = (item && item.install) || {};
+  return install.type === 'wire' && install.target === 'statusline';
+}
+
 // Claude Code applies local over project over user settings, so a project
 // scope probe of a .claude/settings.json key reads all three: an item wired
 // at user scope is not reported missing.
-function settingsLayerFiles(file, ctx) {
-  const scopeFile = resolveConfigFile(file, ctx);
+function settingsLayerFiles(file, ctx, item) {
+  let scopeFile = resolveConfigFile(file, ctx);
+  const localFile = path.join(ctx.targetPath || '', '.claude', 'settings.local.json');
+  const localItem = Boolean(writesProjectLocalFile(item) && ctx.scope === 'project' && file === '.claude/settings.json');
+  if (localItem) scopeFile = localFile;
   if (file !== '.claude/settings.json' || ctx.scopeFileOnly) return { primary: scopeFile, files: [scopeFile] };
   const env = ctx.env || {};
   const userFile = path.join(env.CLAUDE_CONFIG_DIR || path.join(env.HOME || os.homedir(), '.claude'), 'settings.json');
   if (ctx.scope === 'user') return { primary: userFile, files: [userFile] };
-  return { primary: scopeFile, files: [path.join(ctx.targetPath, '.claude', 'settings.local.json'), scopeFile, userFile] };
+  const shared = resolveConfigFile(file, ctx);
+  return { primary: scopeFile, files: [localFile, ...(shared === localFile ? [] : [shared]), userFile] };
 }
 
 function probeSettingsKey(item, ctx) {
   const isEnv = item.probe.file === '.env';
-  const { primary: filePath, files } = settingsLayerFiles(item.probe.file, ctx);
+  const { primary: filePath, files } = settingsLayerFiles(item.probe.file, ctx, item);
   const layers = [];
   const chainOn = isEnv && Boolean(ctx.jiraChain);
   const chain = chainOn ? resolveJiraChain(ctx) : {};
@@ -945,6 +974,9 @@ function verifyJiraToken(getVal, layerFor, ctx) {
   if (status === 200) return { actual: 'present', detail: `JIRA_API_TOKEN from ${source} verified: Jira answered 200` };
   if (status === 401 || status === 403) {
     return { actual: 'absent', detail: `Jira rejected JIRA_API_TOKEN from ${source} (HTTP ${status}): replace it, in the keyring if that is where it lives` };
+  }
+  if (status === -2) {
+    return { actual: 'degraded', unverified: true, detail: `could not verify JIRA_API_TOKEN from ${source}: JIRA_BASE_URL is refused (it must be https://<tenant>.atlassian.net, or a host you name in JIRA_ALLOW_HOST in the shell environment or ~/.himmel/himmel.conf); no request was sent` };
   }
   const why = status === 0 ? 'no answer within 10s or a network error' : (status === -1 ? 'Jira answered 200 without an account' : `unexpected HTTP ${status}`);
   return { actual: 'degraded', unverified: true, detail: `could not verify JIRA_API_TOKEN from ${source}: ${why}` };
@@ -1132,6 +1164,8 @@ function probeSettingsHooks(item, ctx) {
     return ownedByProject(`no markers in ${filePath}`) || { actual: 'absent', detail: `no himmel PreToolUse markers found in ${filePath}` };
   }
   const missing = PRETOOLUSE_MARKERS.filter((m) => found.indexOf(m) === -1);
+  const owned = ownedByProject(`${found.length}/${PRETOOLUSE_MARKERS.length} markers in ${filePath}`);
+  if (owned) return owned;
   return { actual: 'degraded', detail: `${found.length}/${PRETOOLUSE_MARKERS.length} himmel PreToolUse markers found in ${filePath} (missing: ${missing.join(', ')})` };
 }
 
@@ -1368,10 +1402,15 @@ function qmdTokenFile(env) {
   return path.join(env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config'), 'qmd', 'http-token');
 }
 
-function qmdBearerToken(env, ctx) {
+function qmdBearerToken(env, ctx, url) {
   const helper = path.resolve(ctx.repoRoot, 'marketplace/plugins/qmd/scripts/qmd-auth-headers.sh');
-  const r = spawnBashProbe([helper, '--token'], { env, encoding: 'utf8' });
-  return r.error || r.status !== 0 ? '' : String(r.stdout || '').trim();
+  const read = (args) => {
+    const r = spawnBashProbe([helper, ...args], { env, encoding: 'utf8' });
+    return r.error || r.status !== 0 ? '' : String(r.stdout || '').trim();
+  };
+  const token = read(['--token-for', url]);
+  if (token) return { token, unsafe: false };
+  return { token: '', unsafe: /["\\\x00-\x1f\x7f]/.test(read(['--token'])) };
 }
 
 // describeQmdListener(url, env) -> ", listener: pid N (executable)" or "". Names
@@ -1403,6 +1442,16 @@ function describeQmdListener(url, env) {
   return '';
 }
 
+const QMD_START_GRACE_SECS = 90;
+function qmdStartingFor(env) {
+  const file = env.HIMMEL_DOCTOR_QMD_START_MARKER
+    || path.join(env.XDG_CACHE_HOME || path.join(env.HOME || os.homedir(), '.cache'), 'qmd', 'starting');
+  let at;
+  try { at = Number(fs.readFileSync(file, 'utf8').trim()); } catch (e) { return null; }
+  const age = Math.floor(Date.now() / 1000) - at;
+  return Number.isInteger(at) && age >= 0 && age < QMD_START_GRACE_SECS ? age : null;
+}
+
 function probeQmdDaemon(item, ctx) {
   const env = ctx.env || process.env;
   const url = env.HIMMEL_DOCTOR_QMD_URL || 'http://localhost:8181/mcp';
@@ -1410,11 +1459,12 @@ function probeQmdDaemon(item, ctx) {
   const override = env.HIMMEL_DOCTOR_QMD_INIT_TIMEOUT;
   const budget = override !== undefined && /^[1-9][0-9]*$/.test(override) ? Number(override) : QMD_DAEMON_INIT_TIMEOUT_SECS;
   const payload = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"himmelctl-status","version":"1"}}}';
-  const token = qmdBearerToken(env, ctx);
+  const { token, unsafe } = qmdBearerToken(env, ctx, url);
   const tokenFile = qmdTokenFile(env);
+  if (unsafe) return { actual: 'degraded', detail: `the bearer token in ${tokenFile} has a quote, backslash or control character, so the qmd probe did not send it — use a plain token` };
   const started = Date.now();
-  const r = spawnProbeSync(curl, ['-s', '-m', String(budget), '-w', '%{http_code}', '-X', 'POST',
-    ...(token ? ['-K', '-'] : []),
+  const r = spawnProbeSync(curl, [...(token ? ['-q', '--noproxy', '*'] : []), '-s', '-m', String(budget), '-w', '%{http_code}', '-X', 'POST',
+    ...(token ? ['-g', '-K', '-'] : []),
     '-H', 'Content-Type: application/json', '-H', 'Accept: application/json, text/event-stream', '-d', payload, url],
   { env, encoding: 'utf8', timeout: (budget + 5) * 1000, ...(token ? { input: `header = "Authorization: Bearer ${token}"\n` } : {}) });
   const elapsed = (Date.now() - started) / 1000;
@@ -1423,7 +1473,14 @@ function probeQmdDaemon(item, ctx) {
   let body = r.stdout || '';
   let code = '';
   if (/[0-9]{3}$/.test(body)) { code = body.slice(-3); body = body.slice(0, -3); }
-  if (!body && r.status === 7) return { actual: 'absent', detail: `no qmd daemon answering on ${url} (qmd is optional)` };
+  if (!body && r.status === 7) {
+    const starting = qmdStartingFor(env);
+    if (starting !== null) return { actual: 'starting', detail: `the qmd daemon is starting on ${url} (start marker ${starting}s old, grace ${QMD_START_GRACE_SECS}s) — connection refused until it finishes loading; not a fault yet` }; // t13b-ok: probe detail text only, starts nothing
+    const setUp = probeCmdHasQmd({ probe: { resolver: 'scripts/lib/qmd-bin.sh' } }, ctx).actual === 'present';
+    return setUp
+      ? { actual: 'degraded', detail: `the qmd daemon is not answering on ${url} (connection refused) although qmd is set up on this station — every qmd content search fails until it is back; check the log ~/.cache/qmd/mcp.log, then start it: bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh` } // t13b-ok: probe detail text naming the existing start script, starts nothing
+      : { actual: 'absent', detail: `no qmd daemon answering on ${url} (qmd is optional)` }; // t13b-ok: probe detail text, starts nothing
+  }
   // a 401/403 is checked before the empty-body fault so a body-less rejection is named too
   if (code === '401' || code === '403') {
     return { actual: 'degraded', detail: token
@@ -1491,7 +1548,8 @@ function onDemandRegistryPath(ctx) {
 
 function probeMcpRegistered(item, ctx) {
   const primary = probeMcpConfigFile(item, ctx, mcpConfigPath(ctx));
-  if (ctx.scope === 'project' || primary.actual !== 'absent' || primary.configError) return primary;
+  const registryHolds = ctx.scope !== 'project' || item.probe.server === 'graphify';
+  if (!registryHolds || primary.actual !== 'absent' || primary.configError) return primary;
   const registryPath = onDemandRegistryPath(ctx);
   if (!fs.existsSync(registryPath)) return primary;
   const fromRegistry = probeMcpConfigFile(item, ctx, registryPath);
@@ -1783,7 +1841,7 @@ function probeCmdIsHimmelDev(item, ctx) {
 
 // codex CLI + companion: a "fully automated subsystem" per
 // himmel-update.sh's update_codex() (re-syncs plugins + sanitizes hooks.json
-// on EVERY /himmel-update) had ZERO manifest presence at all. Pure JS, no
+// on EVERY /himmel-ops:himmel-update) had ZERO manifest presence at all. Pure JS, no
 // spawn: mirrors update_codex()'s/install-himmel-codex.sh's own resolve_codex()
 // precedence EXACTLY: CODEX_BIN override (hard error if set-but-unusable, no
 // silent PATH fallback) else bare `codex` on PATH, reusing
@@ -2368,6 +2426,7 @@ function probeGuardrailBlockStatus(item, ctx) {
       && typeof parsed.anchorMatchesAudit === 'boolean';
     const v2PerHookComplete = parsed.hooks.every((h) => h && (
       h.wrapperIntegrity !== undefined
+      && Array.isArray(h.wrapperLibIntegrity) && h.wrapperLibIntegrity.length > 0
       && h.scriptIntegrity !== undefined
       && h.wrapperMatchesAuditAnchor !== undefined
       && h.scriptMatchesAuditAnchor !== undefined));
@@ -2384,7 +2443,8 @@ function probeGuardrailBlockStatus(item, ctx) {
     // (the same "self-contradictory, not trusted" stance as the v1 recompute
     // above: a CONSUMER recomputes; it does not rubber-stamp the producer).
     const healthyIntegrity = (i) => i && typeof i === 'object' && i.verdict === 'healthy';
-    const recomputedContentIntegrity = parsed.hooks.every((h) => healthyIntegrity(h.wrapperIntegrity) && healthyIntegrity(h.scriptIntegrity));
+    const recomputedContentIntegrity = parsed.hooks.every((h) => healthyIntegrity(h.wrapperIntegrity) && healthyIntegrity(h.scriptIntegrity)
+      && h.wrapperLibIntegrity.every(healthyIntegrity));
     const recomputedAuditAnchor = parsed.anchorMatchesAudit === true
       && parsed.hooks.every((h) => h.wrapperMatchesAuditAnchor === true && h.scriptMatchesAuditAnchor === true);
     const recomputedAttestation = recomputedComplete && recomputedContentIntegrity && recomputedAuditAnchor;
@@ -2405,6 +2465,9 @@ function probeGuardrailBlockStatus(item, ctx) {
     for (const h of parsed.hooks) {
       const name = (h && h.basename) ? h.basename : '?';
       if (!healthyIntegrity(h && h.wrapperIntegrity)) v2Problems.push(`${name}: content integrity not verified — wrapper (${(h && h.wrapperIntegrity && h.wrapperIntegrity.reason) || 'unknown'})`);
+      for (const lib of h.wrapperLibIntegrity) {
+        if (!healthyIntegrity(lib)) v2Problems.push(`${name}: content integrity not verified — wrapper lib ${(lib && lib.relativePath) || '?'} (${(lib && lib.reason) || 'unknown'})`);
+      }
       if (!healthyIntegrity(h && h.scriptIntegrity)) v2Problems.push(`${name}: content integrity not verified — script (${(h && h.scriptIntegrity && h.scriptIntegrity.reason) || 'unknown'})`);
       if (h && h.wrapperMatchesAuditAnchor === false) v2Problems.push(`${name}: does not match audit anchor — wrapper (expected ${h.auditWrapperPath})`);
       if (h && h.scriptMatchesAuditAnchor === false) v2Problems.push(`${name}: does not match audit anchor — script (expected ${h.auditScriptPath})`);
@@ -4230,9 +4293,6 @@ function probeBridgePersistence(item, ctx) {
 
 // ── remote-peer (status item) ────────────────────────────────────────
 
-// Sessions run this probe and may not open the peer-bridge state or key dirs, so it reads only the record
-// `remote-setup.sh peer` keeps (peers-confirmed.json) and the poller unit's state. The one value it shows from
-// the record is a peer name that passes setup.ts's PEER_NAME_RE; any other field, or a bad entry, is never echoed.
 const REMOTE_PEER_NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const REMOTE_PEER_UNIT = 'himmel-peer-bridge.service';
 const REMOTE_PEER_LABEL = 'com.himmel.peer-bridge';
@@ -4260,6 +4320,39 @@ function remotePeerRead(home) {
   return { state: 'ok', names };
 }
 
+const REMOTE_PEER_STEPS = [
+  ['ourStationName', 'our station name'],
+  ['ourStationKey', 'our station key'],
+  ['groupChat', 'the group chat'],
+  ['operatorChat', 'your chat with the peer bridge bot'],
+  ['theirKey', 'their key'],
+];
+
+function remotePairingRead(home) {
+  const file = path.join(home, '.himmel', 'remote-setup', 'pairing.json');
+  let raw;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    return e && e.code === 'ENOENT' ? { state: 'none' } : { state: 'bad' };
+  }
+  let doc;
+  try { doc = JSON.parse(raw); } catch (_e) { return { state: 'bad' }; }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || Object.keys(doc).join() !== 'peers' || !Array.isArray(doc.peers)) return { state: 'bad' };
+  const wanted = ['name'].concat(REMOTE_PEER_STEPS.map((s) => s[0])).sort().join();
+  const next = new Map();
+  for (const row of doc.peers) {
+    const okRow = row && typeof row === 'object' && !Array.isArray(row)
+      && Object.keys(row).sort().join() === wanted
+      && typeof row.name === 'string' && REMOTE_PEER_NAME_RE.test(row.name)
+      && REMOTE_PEER_STEPS.every((s) => typeof row[s[0]] === 'boolean');
+    if (!okRow) return { state: 'bad' };
+    const missing = REMOTE_PEER_STEPS.find((s) => !row[s[0]]);
+    next.set(row.name, missing ? `next pairing step: ${missing[1]}` : 'every pairing step done');
+  }
+  return { state: 'ok', next };
+}
+
 function probeRemotePeer(item, ctx) {
   const env = ctx.env || process.env;
   const home = env.HOME || os.homedir();
@@ -4282,6 +4375,11 @@ function probeRemotePeer(item, ctx) {
   if (names.length === 0) {
     return { actual: 'degraded', detail: 'the peer poller is installed, but no peer is recorded as set up — run: bash scripts/remote-setup/remote-setup.sh peer' };
   }
+  const pairing = remotePairingRead(home);
+  if (pairing.state === 'bad') {
+    return { actual: 'degraded', detail: 'the pairing steps record could not be read — the next setup.ts pairing step rewrites it' };
+  }
+  const pairingNote = (n) => (pairing.state === 'ok' && pairing.next.has(n) ? `, ${pairing.next.get(n)}` : '');
   const probeArgs = platform === 'darwin'
     ? ['launchctl', ['print', `gui/${process.getuid()}/${REMOTE_PEER_LABEL}`]]
     : ['systemctl', ['--user', 'is-active', REMOTE_PEER_UNIT]];
@@ -4292,9 +4390,9 @@ function probeRemotePeer(item, ctx) {
   // launchctl print exits 0 for a job that is loaded, running or not; only a running one lists a pid.
   const running = platform === 'darwin' ? /^\s*pid = [0-9]+\s*$/m.test(String(r.stdout || '')) : true;
   if (r.status === 0 && running) {
-    return { actual: 'present', detail: names.map((n) => `${n}: set up, poller running`).join('; ') };
+    return { actual: 'present', detail: names.map((n) => `${n}: set up, poller running${pairingNote(n)}`).join('; ') };
   }
-  return { actual: 'degraded', detail: names.map((n) => `${n}: poller stopped`).join('; ') };
+  return { actual: 'degraded', detail: names.map((n) => `${n}: poller stopped${pairingNote(n)}`).join('; ') };
 }
 
 // ── observability-stack ───────────────────────────────────

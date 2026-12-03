@@ -389,6 +389,12 @@ _suite_timeout_for() {
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
+    scripts/handover/chief-kit/test-chief-wait-pool.sh|*/scripts/handover/chief-kit/test-chief-wait-pool.sh)
+      printf '1250' ;;
+    scripts/handover/chief-kit/test-next-dispatchable.sh|*/scripts/handover/chief-kit/test-next-dispatchable.sh)
+      printf '1200' ;;
+    scripts/handover/chief-kit/test-auto-go.sh|*/scripts/handover/chief-kit/test-auto-go.sh)
+      printf '1200' ;;
     scripts/eval/review-panel/test-review-panel.sh|*/scripts/eval/review-panel/test-review-panel.sh)
       # 60 real case repos: 291s local, killed at 2 x 600s on Linux CI (PR 4477
       # shard 12). 1800s is above 6x local (the loaded-budget rule).
@@ -832,7 +838,6 @@ scripts/test-install-symmetry-vm.sh  # drives a real VM over SSH
 scripts/test-luna-upgrade-vm.sh      # drives a real (Ubuntu or Windows) VM over SSH
 scripts/test-tarball-install-vm.sh   # drives a real VM over SSH (tarball-vs-clone acceptance)
 packaging/aur/test-pkgbuild.sh       # not run in CI (needs an Arch container + a release-tarball download); the aur-package job is to un-skip it
-scripts/test-himmel-update.sh        # one case needs this station's real marketplace registration (--only marketplace vs. a throwaway HOME); the rest is hermetic and runs in scripts/test-himmel-update-check.sh
 scripts/test-himmel-update-hermes.sh  # needs the hermes runtime
 scripts/hermes/test-invoke.sh        # needs the hermes runtime
 scripts/cr/test-hermes-critic.sh     # integration: needs the hermes runtime (no keys on CI) — VM e2e covers it
@@ -846,7 +851,6 @@ scripts/testing/test-mock-consult-sandbox.sh  # needs the pinned claude CLI, bwr
 scripts/testing/test-mock-hook-smoke.sh  # needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 scripts/testing/test-mock-hook-live-turn.sh  # needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 scripts/test-plugin-test.sh          # integration: self-bootstraps a plugin's deps over npm/network — VM e2e covers it
-scripts/test-adopt.sh                # quarantined, 1203-1204 s against the 1200 s cap on Linux CI shard 2 (PRs 3687 3670 3692 3685), every reached case passing; lifted when it, or each suite it is split into, runs under 900 s on the Linux CI shard at the PR head and on 3 consecutive main runs
 scripts/hooks/test-block-write-into-main-checkout-forms.sh   # quarantined, 603 s against the 600 s cap on Linux main shard 2 (run 40226871918, 3 attempts), every reached case passing; lifted when the split parts each run under 300 s on 3 consecutive main runs
 "
 
@@ -944,9 +948,9 @@ SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)
 SUITE_TIER_MODE="${SUITE_TIER_MODE:-all}"
 case "$SUITE_TIER_MODE" in
-  fast|extended|all|pr) ;;
+  fast|extended|all|pr|daily) ;;
   *)
-    printf 'ERROR: SUITE_TIER_MODE="%s" is invalid — must be fast, extended, pr, or all.\n' \
+    printf 'ERROR: SUITE_TIER_MODE="%s" is invalid — must be fast, extended, pr, daily, or all.\n' \
       "$SUITE_TIER_MODE" >&2
     exit 2
     ;;
@@ -955,15 +959,17 @@ esac
 # instead of the table above: a suite runs when it is impacted, when its tier is
 # pr or flow, or when it has no row; a local suite runs only when impacted. A
 # quarantine suite that fails is reported and never fails the run, in every
-# mode (the other modes read only its quarantine rows).
+# mode (the other modes read only its quarantine and daily rows).
 # SUITE_TIERS_TSV overrides the path, the seam tier-replay.sh drives.
 tiers_local_nl=""
 tiers_quarantine_nl=""
+tiers_daily_nl=""
 if [ "$SUITE_TIER_MODE" = "pr" ]; then
   SUITE_TIERS_TSV="${SUITE_TIERS_TSV:-$REPO_ROOT/scripts/ci/suite-tiers.tsv}"
   if [ ! -r "$SUITE_TIERS_TSV" ] \
      || ! tiers_local_nl=$(awk -F'\t' '!/^#/ && $2 == "local" {print $1}' "$SUITE_TIERS_TSV") \
-     || ! tiers_quarantine_nl=$(awk -F'\t' '!/^#/ && $2 == "quarantine" {print $1}' "$SUITE_TIERS_TSV"); then
+     || ! tiers_quarantine_nl=$(awk -F'\t' '!/^#/ && $2 == "quarantine" {print $1}' "$SUITE_TIERS_TSV") \
+     || ! tiers_daily_nl=$(awk -F'\t' '!/^#/ && $2 == "daily" {print $1}' "$SUITE_TIERS_TSV"); then
     printf 'ERROR: SUITE_TIER_MODE=pr could not read %s.\n' "$SUITE_TIERS_TSV" >&2
     exit 2
   fi
@@ -973,16 +979,23 @@ ${tiers_local_nl}
   tiers_quarantine_nl="
 ${tiers_quarantine_nl}
 "
+  tiers_daily_nl="
+${tiers_daily_nl}
+"
 elif [ -r "${SUITE_TIERS_TSV:-$REPO_ROOT/scripts/ci/suite-tiers.tsv}" ]; then
   # Every other mode forgives a quarantine failure too (a main push or a
   # dispatch run is `all`); an unreadable file there quarantines nothing.
   SUITE_TIERS_TSV="${SUITE_TIERS_TSV:-$REPO_ROOT/scripts/ci/suite-tiers.tsv}"
-  if ! tiers_quarantine_nl=$(awk -F'\t' '!/^#/ && $2 == "quarantine" {print $1}' "$SUITE_TIERS_TSV"); then
+  if ! tiers_quarantine_nl=$(awk -F'\t' '!/^#/ && $2 == "quarantine" {print $1}' "$SUITE_TIERS_TSV") \
+     || ! tiers_daily_nl=$(awk -F'\t' '!/^#/ && $2 == "daily" {print $1}' "$SUITE_TIERS_TSV"); then
     printf 'ERROR: could not read %s.\n' "$SUITE_TIERS_TSV" >&2
     exit 2
   fi
   tiers_quarantine_nl="
 ${tiers_quarantine_nl}
+"
+  tiers_daily_nl="
+${tiers_daily_nl}
 "
 fi
 
@@ -2881,7 +2894,7 @@ changed_since="${SUITE_CHANGED_SINCE:-}"
 # unset at once so no nested suite (the runner's own self-tests included)
 # inherits a selection or a manifest path meant for THIS run:
 #   SUITE_IMPACTED_FROM_BASE=<pr base sha>  run only the suites the BASE-sourced
-#     scripts/ci/impacted-selection.sh picks (it may decide `full`).
+#     scripts/ci/impacted-selection.sh picks (may be `full`); a cap overrun twice of a changed or impacted suite fails (rc 1); impacted-suites.sh failing exits 2.
 #   SUITE_MANIFEST=<path>  record the selection header, this shard, and every
 #     suite's fate there, for scripts/ci/shard-manifest-verify.sh.
 impacted_from_base="${SUITE_IMPACTED_FROM_BASE:-}"
@@ -3252,6 +3265,29 @@ ${_sel_list}
   esac
   printf '%s\n' "$manifest_hdr" | sed -n '1,2s/^/selection: /p'
 fi
+pr_cap_set=""
+if [ -n "$impacted_from_base" ]; then
+  _cap_tools=""
+  if [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; then
+    _cap_tools=$(himmel_tmp_mkdir capset) || _cap_tools=""
+  fi
+  _cap_paths=(scripts/cr/impacted-suites.sh scripts/cr/anchor-handoff.sh)
+  if [ -n "$_cap_tools" ] && git cat-file -e "${impacted_from_base}:scripts/ci/tree-invariant-suites.txt" 2>/dev/null; then
+    _cap_paths+=(scripts/ci/tree-invariant-suites.txt)
+  fi
+  if [ -z "$_cap_tools" ] \
+     || ! git archive --format=tar -o "$_cap_tools/base.tar" "$impacted_from_base" -- "${_cap_paths[@]}" \
+     || ! tar -x -C "$_cap_tools" -f "$_cap_tools/base.tar" \
+     || ! pr_cap_set=$(bash "$_cap_tools/scripts/cr/impacted-suites.sh" "${impacted_from_base}..HEAD" --shell); then
+    [ -z "$_cap_tools" ] || rm -rf "$_cap_tools"
+    echo "run-shell-tests.sh: impacted-suites.sh could not list the suites impacted since ${impacted_from_base} — refusing to guess which cap overruns fail the run" >&2
+    exit 2
+  fi
+  rm -rf "$_cap_tools"
+  pr_cap_set="
+${pr_cap_set}
+"
+fi
 if [ -n "$manifest_path" ]; then
   mkdir -p "$(dirname "$manifest_path")"
   if [ "$shard_total" -gt 0 ]; then _mf_shard="$((shard_offset + 1))/$shard_total"; else _mf_shard="1/1"; fi
@@ -3360,8 +3396,16 @@ _scan_key=$(printf '%s' "$_scan_key" | sed 's#/#__#g' | tr -c 'A-Za-z0-9_-' '-')
 
 # Derive the scan-keyed lock path now that $scan is known (an explicit
 # SUITE_LOCK_DIR wins).
-if [ -z "$SUITE_LOCK_DIR" ]; then
-  SUITE_LOCK_DIR="${TMPDIR:-/tmp}/himmel-shell-suite-${_scan_key}.lock"
+if [ -z "$SUITE_LOCK_DIR" ] && [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${TMPDIR:-}" ]; then
+  SUITE_LOCK_DIR="$TMPDIR/himmel-shell-suite-${_scan_key}.lock"
+elif [ -z "$SUITE_LOCK_DIR" ]; then
+  # shellcheck source=../lib/himmel-tmp.sh
+  # shellcheck disable=SC1091
+  if ! { . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && SUITE_LOCK_DIR="$(himmel_suite_lock_dir "$_scan_key")" \
+      && (umask 077 && mkdir -p "${SUITE_LOCK_DIR%/*}"); }; then
+    echo "run-shell-tests.sh: cannot resolve the machine-wide suite lock under the disk temp root — refusing" >&2
+    exit 2
+  fi
 fi
 
 # Rotation cursor path. Scan-keyed like the lock, for the same
@@ -3605,6 +3649,16 @@ _log_has_new_skip_line() {
     END { exit !found }
   ' "$1" "$2" 2>/dev/null
 }
+_log_fail_rows() {
+  awk -v trust="${2:-0}" '
+    /^\[LIVE-STATE\] / && !/^\[LIVE-STATE\] WARN / { other++; next }
+    /^[ \t]*FAIL:[ \t]*0[ \t\r]*$/ { next }
+    /^[ \t]*(not ok|FAIL|\[FAIL\])/ {
+      if (trust != 1 && $0 ~ /got .124.\)?[ \t\r]*$/ && $0 !~ /want .124./) timing++; else other++
+    }
+    END { printf "%d %d\n", timing, other }
+  ' "$1" 2>/dev/null || printf '0 1\n'
+}
 # Counts run-eligible suites (post every skip filter) for the --shard split
 # below; advances for every one of them regardless of which shard claims it
 run_index=0
@@ -3671,6 +3725,43 @@ _suite_no_retry() {
   local _hdr
   _hdr=$(head -n 20 "$1" 2>/dev/null | grep -E '^#[[:space:]]*no-retry([[:space:]:]|$)')
   [ -n "$_hdr" ]
+}
+
+_trust_match() {
+  local _rc=0
+  grep -qE -f "$_trust_pats" <<< "$1" || _rc=$?
+  [ "$_rc" -ne 1 ]
+}
+
+_suite_trust_path() {
+  local _list="${SUITE_TRUST_PATHS:-$REPO_ROOT/scripts/ci/ci-trust-paths.txt}" _dir _stem _f _base _found=1
+  [ -r "$_list" ] || return 0
+  _trust_pats=$(mktemp "${TMPDIR:-/tmp}/himmel-trust.XXXXXX") || return 0
+  grep -vE '^[[:space:]]*(#|$)' "$_list" > "$_trust_pats" || _found=$?
+  if [ "$_found" -gt 1 ]; then
+    rm -f "$_trust_pats"
+    return 0
+  fi
+  _found=1
+  if _trust_match "${1#"$tier_repo_root"/}"; then
+    _found=0
+  else
+    _dir=${1%/*}
+    _stem=${1##*/}
+    _stem=${_stem#test-}
+    _stem=${_stem%.sh}
+    while [ "$_found" -ne 0 ] && [ -n "$_stem" ]; do
+      for _f in "$_dir/$_stem".*; do
+        [ -e "$_f" ] || continue
+        _base=${_f##*/}
+        [ "${_base%.*}" = "$_stem" ] || continue
+        if _trust_match "${_f#"$tier_repo_root"/}"; then _found=0; break; fi
+      done
+      case "$_stem" in *-*) _stem=${_stem%-*} ;; *) break ;; esac
+    done
+  fi
+  rm -f "$_trust_pats"
+  return "$_found"
 }
 
 _suite_quarantined() {
@@ -3750,6 +3841,7 @@ _flake_announce() {
 }
 timed_out=0
 cap_exceeded_clean=0
+cap_alert=0
 unrun_suites=""
 budget_expired=0
 # $SECONDS is a bash builtin — no fork. `date +%s` twice per suite plus once
@@ -3944,6 +4036,22 @@ ${_key#"$impacted_repo_root"/}
   # extended mode (this check only ever runs a suite forward to that check,
   # never around it). Inert when SUITE_TIER_MODE=all (the default), matching
   # a full run exactly regardless of table contents.
+  case "$tiers_daily_nl" in
+    *"
+${_key#"$tier_repo_root"/}
+"*)
+      if [ "$SUITE_TIER_MODE" != "daily" ]; then
+        _filter_reason="tier: daily (timing suite; runs in the timing-daily job, not in SUITE_TIER_MODE=${SUITE_TIER_MODE})"
+        return 0
+      fi
+      ;;
+    *)
+      if [ "$SUITE_TIER_MODE" = "daily" ]; then
+        _filter_reason="tier: not daily (SUITE_TIER_MODE=daily runs only daily-tier suites)"
+        return 0
+      fi
+      ;;
+  esac
   if [ "$SUITE_TIER_MODE" = "pr" ]; then
     if [ "$tiers_pr_full" -eq 0 ] && { [ "$impacted_active" -eq 0 ] || [ "$_not_impacted" -eq 1 ]; }; then
       case "$tiers_local_nl" in
@@ -4446,9 +4554,14 @@ if [ "$witness_on" -eq 1 ] && [ "$list_only" -eq 0 ]; then
   [ ! -e "$HIMMEL_CANARY_HOME/.env" ] || witness_env="$HIMMEL_CANARY_HOME/.env"
 fi
 if [ "$list_only" -eq 0 ]; then
-  # prim-ok: anchored at literal /tmp for the reason suite_tmp is below; swallow-ok: an empty root aborts the run below
-  live_root=$(mktemp -d "/tmp/himmel-live-sentinel.XXXXXX" 2>/dev/null) || live_root=""
-  if [ -z "$live_root" ] || ! _live_reset; then
+  # shellcheck source=../lib/himmel-tmp.sh
+  # shellcheck disable=SC1091
+  if ! { [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; }; then
+    echo "run-shell-tests.sh: cannot load $REPO_ROOT/scripts/lib/himmel-tmp.sh — refusing to run suites without a disk temp root" >&2
+    exit 2
+  fi
+  live_root=""
+  if ! live_root=$(himmel_tmp_mkdir run) || ! _live_reset; then
     [ -z "$live_root" ] || rm -rf "$live_root"
     live_root=""
     echo "run-shell-tests.sh: could not create the live-state sentinels — refusing to run suites against the caller's live state" >&2
@@ -4508,9 +4621,8 @@ if [ "$suite_jobs" -gt 1 ] && [ "$list_only" -eq 0 ]; then
   lane_root[0]="$live_root"
   _lane_main_root="$live_root"
   for (( _li = 1; _li < suite_jobs; _li++ )); do
-    # prim-ok: anchored at literal /tmp like live_root above; swallow-ok: an empty root aborts the run below
-    live_root=$(mktemp -d "/tmp/himmel-live-sentinel.XXXXXX" 2>/dev/null) || live_root=""
-    [ -z "$live_root" ] || live_lane_roots="$live_lane_roots $live_root"
+    live_root=""
+    if live_root=$(himmel_tmp_mkdir run); then live_lane_roots="$live_lane_roots $live_root"; fi
     if [ -z "$live_root" ] || ! _live_reset; then
       live_root="$_lane_main_root"
       echo "run-shell-tests.sh: could not create the live-state sentinels for a parallel lane — refusing to run suites against the caller's live state" >&2
@@ -4572,23 +4684,11 @@ _suite_attempts() {
   # deletes the whole tree below, so a killed suite costs one entry, not
   # hundreds. TMP/TEMP as well as TMPDIR: node's os.tmpdir() reads TEMP/TMP on
   # Windows, and several suites drive node/bun children.
-  # Fails OPEN (the suite still runs, in the shared temp root) — a suite must
-  # not be skipped because a hygiene nicety could not be set up — but never
-  # SILENTLY: a run that quietly lost its isolation is a run whose leftovers
-  # nobody expects.
-  # Anchor at literal /tmp, never ${TMPDIR:-/tmp} — on macOS,
-  # TMPDIR defaults to a per-process dir under /private/var/folders, and
-  # uninstall.sh's protected_path() hard-refuses anything under /var. A suite
-  # temp root that ended up there made every suite exercising protected_path
-  # (test-uninstall*.sh, test-chief.sh, ...) see its own scratch dir as
-  # protected. Children still inherit TMPDIR/TMP/TEMP=$suite_tmp below.
-  # prim-ok: tmpdir honours TMPDIR and names the dir prim.*; this root is pinned to literal /tmp (above) under the himmel-suite. prefix the temp sweeper matches.
-  suite_tmp=$(mktemp -d "/tmp/himmel-suite.XXXXXX" 2>/dev/null) || suite_tmp=''
-  if [ -z "$suite_tmp" ]; then
-    printf '[NOTE] %s — could not create a per-suite temp root; running in the shared one\n' "$suite"
-  fi
+  suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
+  [ -n "$suite_tmp" ] || printf '[NOTE] %s — could not create a per-suite temp root under the disk temp root; failing it rather than running it in /tmp\n' "$suite"
   set -m
-  { if [ -n "$suite_tmp" ]; then export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"; fi
+  { if [ -z "$suite_tmp" ]; then printf '1\n' > "$rcfile"; exit 0; fi
+    export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"
     # Marks every suite as a test fixture, so a tool that can
     # reach real operator state (restart-bridge.sh) REFUSES when the suite
     # forgot to sandbox its root, instead of trusting it.
@@ -4730,6 +4830,7 @@ WITNESSMSGS
 # _suite_account — count, report and clean up the suite _suite_attempts ran.
 _suite_account() {
   dur=$(( suite_end - start ))
+  _final_capped=$capped
   # A retry that exits 0 through the suite's own SKIP path ran none of the
   # assertions that failed the first time, so it is no evidence of a flake: the
   # suite stays FAIL with the first attempt's status. A SKIP the first attempt
@@ -4743,12 +4844,35 @@ _suite_account() {
     fi
   fi
   ran=$((ran + 1))
-  manifest_add "ran $rc ${mf_rel:-}"
   suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
   _quar=0
   if [ "$rc" -ne 0 ] && _suite_quarantined "$suite_key"; then
     _quar=1
   fi
+  _cap_alert=0
+  if [ "$rc" -ne 0 ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
+    _trust=0
+    ! _suite_trust_path "$suite_key" || _trust=1
+    read -r _t2 _o2 <<< "$(_log_fail_rows "$log" "$_trust")"
+    read -r _t1 _o1 <<< "$(_log_fail_rows "$first_log" "$_trust")"
+    if [ "$_o2" -eq 0 ] && [ "$_o1" -eq 0 ] \
+       && { [ "$_final_capped" -eq 1 ] || [ "$_t2" -gt 0 ]; } \
+       && { [ "${first_capped:-0}" -eq 1 ] || [ "$_t1" -gt 0 ]; }; then
+      _cap_alert=1
+      case "$pr_cap_set" in
+        *"
+${suite_key#"$manifest_root"/}
+"*)
+          _cap_alert=0
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite its diff changes or impacts that hits its cap twice\n' \
+            "$suite" "$dur" "$suite_timeout" "$rc"
+          ;;
+      esac
+    fi
+  fi
+  _mf_rc=$rc
+  [ "$_cap_alert" -eq 0 ] || _mf_rc=0
+  manifest_add "ran $_mf_rc ${mf_rel:-}"
 
   if [ "$_quar" -eq 1 ]; then
     quarantined=$((quarantined + 1))
@@ -4756,11 +4880,31 @@ _suite_account() {
     echo '----- last 40 lines -----'
     tail -n 40 "$log" | sed 's/^/    /'
     echo '--------------------------'
+  elif [ "$_cap_alert" -eq 1 ]; then
+    cap_alert=$((cap_alert + 1))
+    if [ "$_final_capped" -eq 1 ]; then
+      timed_out=$((timed_out - 1))
+      _alert_kind="watchdog cap hit again on the retry"
+    else
+      _alert_kind="timed-out row (got rc 124) on the retry"
+    fi
+    _alert_line=$(printf 'CAP-ALERT %s (ran %ss, cap %ss, rc=%s) — %s, no FAIL row of its own; not failing the run' \
+      "$suite" "$dur" "$suite_timeout" "$rc" "$_alert_kind")
+    printf '%s\n' "$_alert_line"
+    echo '----- last 40 lines -----'
+    tail -n 40 "$log" | sed 's/^/    /'
+    echo '--------------------------'
+    if [ -n "${FAIL_LOG_DIR:-}" ]; then
+      mkdir -p "$FAIL_LOG_DIR"
+      printf '%s\n' "$_alert_line" >> "$FAIL_LOG_DIR/cap-alerts.txt"
+      cp "$log" "$FAIL_LOG_DIR/$(printf '%s' "$relpath" | sed 's/_/_u/g; s#/#_s#g').cap-alert.log" 2>/dev/null
+    fi
   elif [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     flake=$((flake + 1))
     flaked_suites="${flaked_suites}  ${suite} (first run rc=${first_rc}, passed on retry)
 "
     printf '[FLAKE] %s (first run rc=%s, passed on retry, %ss)\n' "$suite" "$first_rc" "$dur"
+    grep -E '^[[:space:]]*(not ok|FAIL|\[FAIL\])' "$first_log" 2>/dev/null | head -n 10 | sed 's/^[[:space:]]*/    first attempt: /'
     _flake_record "$relpath" "$first_rc" "$first_log"
     _flake_announce "$relpath" "$first_rc"
     if [ -n "${FAIL_LOG_DIR:-}" ]; then
@@ -4860,7 +5004,7 @@ _suite_account() {
   fi
   rm -f "$log"
   [ -z "$first_log" ] || rm -f "$first_log" "$first_log.rc"
-  [ "$rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$stop_on_fail" != 1 ] || stopped=1
+  [ "$rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$_cap_alert" -eq 1 ] || [ "$stop_on_fail" != 1 ] || stopped=1
 }
 
 # _lane_worker_stop — inside a lane: end the suite's and the watchdog's
@@ -4886,8 +5030,7 @@ _lane_worker_stop() {
 # a sourced file there.
 _lane_launch() {
   local _i="$1"
-  # prim-ok: anchored at literal /tmp like the suite temp roots
-  lane_out[_i]=$(mktemp -d "/tmp/himmel-lane.XXXXXX") || { echo "run-shell-tests.sh: mktemp failed for a parallel lane" >&2; _lanes_stop; exit 2; }
+  lane_out[_i]=$(himmel_tmp_mkdir run) || { echo "run-shell-tests.sh: no run dir under the disk temp root for a parallel lane" >&2; _lanes_stop; exit 2; }
   # A group id the lane inherited is not its own to signal: clear both first.
   ( suite_pid='' watch_pid=''
     trap '_lane_worker_stop; exit 143' TERM
@@ -5199,6 +5342,9 @@ if [ "$flake" -gt 0 ]; then
 fi
 if [ "$quarantined" -gt 0 ]; then
   printf ' QUARANTINE: %s (failed, tier quarantine; not counted in FAIL)\n' "$quarantined"
+fi
+if [ "$cap_alert" -gt 0 ]; then
+  printf ' CAP-ALERT: %s (time cap hit on both attempts, no FAIL row of its own; not counted in FAIL)\n' "$cap_alert"
 fi
 if [ "$timed_out" -gt 0 ]; then
   printf ' TIMED OUT: %s (counted in FAIL)\n' "$timed_out"

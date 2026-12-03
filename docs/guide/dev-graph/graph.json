@@ -192,7 +192,7 @@
       "id": "s.cost",
       "source": {
         "file": "scripts/lanes/worker-pr-open.sh",
-        "line": 145,
+        "line": 146,
         "text": "if ! raw=$(\"$HERE/worker-burn.sh\" --profile \"$profile\""
       },
       "lane": "console",
@@ -293,7 +293,7 @@
       "id": "p.design",
       "source": {
         "file": "scripts/lanes/plugin-profiles.json",
-        "line": 274,
+        "line": 310,
         "text": "\"design\": {"
       },
       "lane": "leg",
@@ -2760,8 +2760,8 @@
       "id": "m.s.minerva.again",
       "source": {
         "file": "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md",
-        "line": 256,
-        "text": "fix → re-critic until it returns clean, **cap 3 rounds per spec**"
+        "line": 291,
+        "text": "fix → re-critic until it returns clean, **cap 5 rounds per spec**"
       },
       "from": "s.minerva",
       "to": "s.minerva",
@@ -2858,8 +2858,8 @@
       "id": "m.p.plan.again",
       "source": {
         "file": "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md",
-        "line": 541,
-        "text": "fix → re-critic until clean, **cap 3 rounds**"
+        "line": 604,
+        "text": "fix → re-critic until clean, **cap 5 rounds**"
       },
       "from": "p.plan",
       "to": "p.plan",
@@ -2926,7 +2926,7 @@
       "id": "m.p.estimate.c.brief",
       "source": {
         "file": "scripts/lanes/effort-route.mjs",
-        "line": 48,
+        "line": 31,
         "text": "advisory: describe(r)"
       },
       "from": "p.estimate",
@@ -3568,7 +3568,10 @@
         "17": "e.verify.fail",
         "18": "e.verify.fail",
         "19": "e.verify.fail",
-        "20": "e.verify.fail"
+        "20": "e.verify.fail",
+        "21": "e.verify.fail",
+        "22": "e.verify.fail",
+        "23": "e.verify.fail"
       },
       "unmapped": {
         "14": "warn only: a Bug-ticket PR with no bug-origin line, never a FAIL, so no workflow decision",
@@ -3591,8 +3594,8 @@
         "tick": "generic action-key change: shown as the tick node",
         "tick-fail": "monitor health: operational",
         "tick-usage": "the status check refused a flag the arm line carries: the chief fixes the arm line and re-arms, operational",
+        "budget-recovered": "the usage verdict came back to PROCEED and live workers on the manifest were nudged: the chief confirms they resumed, operational",
         "tracker-stale": "tracker housekeeping: operational",
-        "board-stale": "board housekeeping: operational, immediate in zero-batching mode",
         "housekeeping": "due digest of buffered board, status-sweep and informational marker changes: operational",
         "predecessor-open": "succession housekeeping: operational",
         "succession partial": "succession progress report: operational",
@@ -3609,6 +3612,7 @@
         "resolve": "a worker's BLOCKED resolve marker: the chief resolves the thread itself, not a workflow decision",
         "worker-silent": "a worker gone quiet: the chief relaunches it or takes over its one blocked step, operational triage",
         "hold-ask": "a worker's denied trust-path write the chief may grant: the chief runs the printed grant or rules the ask out, operational triage",
+        "denial-stuck": "a classifier-denial page still un-acked and unprogressed 30 minutes on: the chief reviews the worker and acks it with ack-denial.sh before the operator is paged, operational triage",
         "silent-go": "a GO'd PR whose worker went silent: the waiter merged it through merge-on-green.sh --go, or held it and paged, operational triage",
         "unclosed": "a worker window left open on two ticks with no disposition bullet: the chief closes it, parks it with a named wake or gives it up with a reason, operational triage",
         "owed-undelivered": "an operator-owed item with no Telegram delivery receipt after 5 minutes: the chief sends it with the receipt command or tells the operator another way, operational triage",
@@ -3618,7 +3622,12 @@
         "pr-watch": "a watched outside PR whose head, comments, reviews or state moved: the chief reads it and relaunches the closed worker or acts, operational triage",
         "owed-actions": "chief notification rows of the owed ledger (a step past its due date, a step whose due date is missing or invalid, a readiness 24-hour reminder): after receipt the chief acknowledges them with owe.sh close (stream mode: chief-wait.sh --ack with --receipt), and proof and source step debt stays open for the chief, operational triage",
         "waiter-error": "a fault of the waiter itself (an acknowledgement stuck, a supervisor failure, a hung child, an unread worker document, a pending-events timeout or manifest/cursor failure): the chief inspects the named diagnostic without arming a second waiter while its supervisor is live, repairs the named document or state, and never closes proof or source debt to silence it, operational triage",
-        "ready-mismatch": "a READY whose judge or trust-path claim the diff contradicts went ALERT: the chief reads the tick.sh --ready-mismatch rows and re-rules the PR, operational triage"
+        "ready-mismatch": "a READY whose judge or trust-path claim the diff contradicts went ALERT: the chief reads the tick.sh --ready-mismatch rows and re-rules the PR, operational triage",
+        "t3-relay": "a T3 thread binding event (an ask thread with a linked PR, a bind given up or refused, a relay owner takeover, a failed thread list) or a READY or resolve bullet on a T3 ask row that nothing acts on: the chief reads it and answers the thread, operational triage",
+        "t3-waiting": "an idle T3 work thread that names a ticket and sits outside the fleet manifests, or the third failed read of that list in a row: the chief reads the thread and its siblings, answers it or retires its run, operational triage",
+        "t3-ctx": "an active fleet thread crossed its context limit or the bounded read failed: the chief checks the named thread or investigates the failed read, operational triage",
+        "chief-duty": "the chief-duty sweep lists an owed chief action the chief has not been shown: the chief runs the line's printed next command, operational triage",
+        "held-priority": "a High, operator-directed or old versioned ticket the dispatcher holds: the chief applies the printed fix line or closes it, operational triage"
       }
     },
     "docs/handover/worker-preface.md": {

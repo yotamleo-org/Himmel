@@ -117,6 +117,7 @@ make_mock_clone() {
     cp "$src_scripts/lib/resolve-bun.sh"        "$clone/scripts/lib/resolve-bun.sh"
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
     cp "$src_scripts/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
+    cp "$src_scripts/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
     # Commit the scaffolding — a clean tree is the precondition every case
     # below actually wants to test, not test-harness noise.
     git -C "$clone" add -A
@@ -476,6 +477,164 @@ run_9 --check
 assert_contains "config_ui --check owing a retry: row says what apply would do" "config_ui  *skipped  *check mode" "$out_9"
 assert_eq "config_ui --check: runs nothing" "" "$calls_9"
 assert_eq "config_ui --check: keeps the marker" "yes" "$([ -f "$marker_9" ] && echo yes || echo no)"
+
+echo "Test 10: bypass_daemon wiring — --only bypass_daemon, a full update, --check, the status row"
+make_mock_clone
+mkdir -p "$CHECKOUT_DIR/scripts/station-ops"
+cat > "$CHECKOUT_DIR/scripts/station-ops/bypass-service.sh" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >> "$BS10_CALLS"
+cat "$BS10_OUT" # read-sink-ok: a test stub reads the fixture file its suite names
+exit "$(cat "$BS10_RC")" # read-sink-ok: a test stub reads the fixture file its suite names
+STUB
+git -C "$CHECKOUT_DIR" add -A
+git -C "$CHECKOUT_DIR" commit --quiet -m "bypass-service stub"
+git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
+fake_home_10="$TMP/fake-home-test10"; mkdir -p "$fake_home_10/.himmel/state" "$TMP/bs10"
+claude_ok_10="$TMP/claude-ok-test10"; make_claude_stub "$claude_ok_10" 0
+run_10() {
+    printf '%s\n' "$1" > "$TMP/bs10/out"; printf '%s\n' "$2" > "$TMP/bs10/rc"; shift 2
+    : > "$TMP/bs10/calls"; rc_10=0
+    out_10=$(USERPROFILE='' HOME="$fake_home_10" BS10_CALLS="$TMP/bs10/calls" BS10_OUT="$TMP/bs10/out" BS10_RC="$TMP/bs10/rc" \
+            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_10" HERMES_HOME="$TMP/no-hermes" \
+            CLAUDE_USER_SETTINGS="$fake_home_10/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_10/.claude" \
+            bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_10=$?
+    calls_10=$(cat "$TMP/bs10/calls")
+}
+
+run_10 "restarted" 0 --only bypass_daemon
+assert_eq "bypass_daemon --only: rc 0" "0" "$rc_10"
+assert_eq "bypass_daemon --only: the service script is called with exactly restart-if-changed" "restart-if-changed" "$calls_10"
+assert_contains "bypass_daemon --only: the status row says updated" "bypass_daemon  *updated" "$out_10"
+assert_not_contains "bypass_daemon --only: is not an unknown item" "unknown item" "$out_10"
+
+run_10 "not-enabled: bypass daemon is off, turn it on from your shell: himmelctl bypass on" 0 --only bypass_daemon
+assert_eq "bypass_daemon off: the update exits 0" "0" "$rc_10"
+assert_contains "bypass_daemon off: the row is skipped" "bypass_daemon  *skipped" "$out_10"
+assert_contains "bypass_daemon off: names the one command" "himmelctl bypass on" "$out_10"
+
+run_10 "current" 0 --only bypass_daemon
+assert_eq "bypass_daemon current: the update exits 0" "0" "$rc_10"
+assert_not_contains "bypass_daemon current: no row" "bypass_daemon  " "$out_10"
+
+run_10 "failed: restart did not load the new code" 1 --only bypass_daemon
+assert_eq "bypass_daemon failed: --only exits 1" "1" "$rc_10"
+assert_contains "bypass_daemon failed: the row says failed" "bypass_daemon  *failed" "$out_10"
+
+run_10 "restarted" 1 --only bypass_daemon
+assert_eq "bypass_daemon: a success word with a non-zero exit exits 1" "1" "$rc_10"
+assert_contains "bypass_daemon: a success word with a non-zero exit is a failure" "bypass_daemon  *failed" "$out_10"
+
+run_10 "restarted" 0
+assert_eq "bypass_daemon full update: the update exits 0" "0" "$rc_10"
+assert_eq "bypass_daemon full update: the service script is called with exactly restart-if-changed" "restart-if-changed" "$calls_10"
+assert_contains "bypass_daemon full update: the row is in the table" "bypass_daemon  *updated" "$out_10"
+
+run_10 "would restart" 0 --check
+assert_eq "bypass_daemon --check: the check exits 0" "0" "$rc_10"
+assert_eq "bypass_daemon --check: the service script is called with exactly restart-if-changed --check" "restart-if-changed --check" "$calls_10"
+assert_contains "bypass_daemon --check: the row says what apply would do" "bypass_daemon  *skipped  *check mode" "$out_10"
+
+echo "Test 11: luna_mcp — rebuild + try-restart on a luna-mcp change, nothing otherwise, no-unit skip, failed build never restarts"
+make_mock_clone
+mkdir -p "$CHECKOUT_DIR/marketplace/plugins/luna-mcp/src"
+printf '{}\n' > "$CHECKOUT_DIR/marketplace/plugins/luna-mcp/package.json"
+printf 'export {};\n' > "$CHECKOUT_DIR/marketplace/plugins/luna-mcp/src/server.ts"
+git -C "$CHECKOUT_DIR" add -A
+git -C "$CHECKOUT_DIR" commit --quiet -m "luna-mcp"
+defbranch11=$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)
+git -C "$CHECKOUT_DIR" push --quiet origin "HEAD:$defbranch11"
+pusher11="$TMP/pusher11"
+git clone --quiet "$(dirname "$CHECKOUT_DIR")/upstream.git" "$pusher11"
+git -C "$pusher11" config user.email "test@test.test"; git -C "$pusher11" config user.name "Test"
+push_change_11() {
+    mkdir -p "$pusher11/$(dirname "$1")"
+    printf '%s\n' "$RANDOM" >> "$pusher11/$1"
+    git -C "$pusher11" add "$1"
+    git -C "$pusher11" commit --quiet -m "change $1"
+    git -C "$pusher11" push --quiet origin "HEAD:$defbranch11"
+}
+fake_home_11="$TMP/fake-home-test11"; mkdir -p "$fake_home_11/.himmel/state" "$TMP/lm11"
+mkdir -p "$fake_home_11/.local/share/himmel"
+ln -s "$CHECKOUT_DIR/marketplace/plugins/luna-mcp" "$fake_home_11/.local/share/himmel/luna-mcp"
+claude_ok_11="$TMP/claude-ok-test11"; make_claude_stub "$claude_ok_11" 0
+bin_11="$TMP/bin-test11"; mkdir -p "$bin_11"
+cat > "$bin_11/npm" <<'STUB'
+#!/bin/sh
+printf 'npm %s|%s\n' "$(pwd)" "$*" >> "$LM11_CALLS"
+case "$(pwd)|$*" in */luna-mcp\|run\ build*) exit "$LM11_NPM_RC" ;; esac
+exit 0
+STUB
+cat > "$bin_11/systemctl" <<'STUB'
+#!/bin/sh
+printf 'systemctl %s\n' "$*" >> "$LM11_CALLS"
+case "$*" in *"cat luna-mcp.service"*) [ "$LM11_UNIT" = yes ] && exit 0; exit 1 ;; esac
+case "$*" in *is-active*) echo inactive; exit 3 ;; esac
+exit 0
+STUB
+chmod +x "$bin_11/npm" "$bin_11/systemctl"
+run_11() {
+    : > "$TMP/lm11/calls"; rc_11=0
+    out_11=$(USERPROFILE='' HOME="$fake_home_11" PATH="$bin_11:$PATH" LM11_CALLS="$TMP/lm11/calls" \
+            LM11_UNIT="$1" LM11_NPM_RC="$2" \
+            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_11" HERMES_HOME="$TMP/no-hermes" \
+            CLAUDE_USER_SETTINGS="$fake_home_11/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_11/.claude" \
+            bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_11=$?
+    calls_11=$(grep 'luna-mcp' "$TMP/lm11/calls" || true)
+}
+
+push_change_11 marketplace/plugins/luna-mcp/src/server.ts
+run_11 yes 0
+assert_eq "luna_mcp src change: rc 0" "0" "$rc_11"
+assert_contains "luna_mcp src change: builds in luna-mcp" "luna-mcp|run build" "$calls_11"
+assert_contains "luna_mcp src change: try-restarts the unit" "systemctl --user try-restart luna-mcp.service" "$calls_11"
+assert_not_contains "luna_mcp src change: never a plain restart" "systemctl --user restart luna-mcp" "$calls_11"
+assert_not_contains "luna_mcp src change: never a plain start" "systemctl --user start luna-mcp" "$calls_11"
+assert_contains "luna_mcp src change: the status row says updated" "luna_mcp  *updated" "$out_11"
+
+push_change_11 marketplace/plugins/luna-mcp/package-lock.json
+run_11 yes 0
+assert_contains "luna_mcp lockfile change: builds" "luna-mcp|run build" "$calls_11"
+assert_contains "luna_mcp lockfile change: try-restarts" "try-restart luna-mcp.service" "$calls_11"
+
+push_change_11 marketplace/plugins/luna-mcp/tsconfig.json
+run_11 yes 0
+assert_contains "luna_mcp tsconfig change: builds" "luna-mcp|run build" "$calls_11"
+
+push_change_11 marketplace/plugins/luna-mcp/README.md
+run_11 yes 0
+assert_eq "luna_mcp README-only change: runs neither build nor restart" "" "$calls_11"
+assert_contains "luna_mcp README-only change: the pull landed" "pull  *updated" "$out_11"
+assert_not_contains "luna_mcp README-only change: no row" "luna_mcp  " "$out_11"
+
+push_change_11 docs/unrelated.md
+run_11 yes 0
+assert_eq "luna_mcp negative control (no luna-mcp change): runs neither build nor restart" "" "$calls_11"
+assert_contains "luna_mcp negative control: the pull landed" "pull  *updated" "$out_11"
+assert_not_contains "luna_mcp negative control: no row" "luna_mcp  " "$out_11"
+
+push_change_11 marketplace/plugins/luna-mcp/src/server.ts
+run_11 no 0
+assert_eq "luna_mcp no unit: rc 0" "0" "$rc_11"
+assert_contains "luna_mcp no unit: prints a skip line" "luna_mcp  *skipped  *luna-mcp.service is not installed" "$out_11"
+assert_not_contains "luna_mcp no unit: does not build" "run build" "$calls_11"
+assert_not_contains "luna_mcp no unit: does not restart" "try-restart" "$calls_11"
+
+push_change_11 marketplace/plugins/luna-mcp/src/server.ts
+run_11 yes 1
+assert_eq "luna_mcp failed build: the update still exits 0 (advisory step)" "0" "$rc_11"
+assert_contains "luna_mcp failed build: the build ran" "luna-mcp|run build" "$calls_11"
+assert_not_contains "luna_mcp failed build: never restarts" "try-restart" "$calls_11"
+assert_contains "luna_mcp failed build: the row says failed" "luna_mcp  *failed  *build failed" "$out_11"
+
+rm "$fake_home_11/.local/share/himmel/luna-mcp"
+mkdir -p "$TMP/elsewhere-11" && ln -s "$TMP/elsewhere-11" "$fake_home_11/.local/share/himmel/luna-mcp"
+push_change_11 marketplace/plugins/luna-mcp/src/server.ts
+run_11 yes 0
+assert_eq "luna_mcp unit serves another checkout: rc 0" "0" "$rc_11"
+assert_contains "luna_mcp unit serves another checkout: skip row" "luna_mcp  *skipped  .*not this checkout" "$out_11"
+assert_not_contains "luna_mcp unit serves another checkout: does not build" "run build" "$calls_11"
+assert_not_contains "luna_mcp unit serves another checkout: does not restart" "try-restart" "$calls_11"
 
 # ─── Summary ─────────────────────────────────────────────────────────────────
 echo

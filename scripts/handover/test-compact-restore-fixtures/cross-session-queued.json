@@ -1,0 +1,42 @@
+{
+ "attachment": {
+  "commandMode": "prompt",
+  "delivery_id": "d1",
+  "isMeta": true,
+  "origin": {
+   "body": "",
+   "from": "uds:/run/user/1000/cc-socks/42.sock",
+   "fromMode": "prompting",
+   "kind": "peer",
+   "msg_id": "00000000-0000-4000-8000-0000000000m1",
+   "name": "TEST-GEN1-chief",
+   "verifiedLocal": true,
+   "verifiedPeerPid": 4242,
+   "verifiedPeerProcStart": "1"
+  },
+  "prompt": "",
+  "reminderId": "r1",
+  "source_uuid": "00000000-0000-4000-8000-0000000000a8",
+  "timestamp": "2026-11-28T10:00:00.000Z",
+  "type": "queued_command"
+ },
+ "cwd": "/work/fixture",
+ "dataFlowOn": true,
+ "entrypoint": "cli",
+ "gitBranch": "main",
+ "isSidechain": false,
+ "parentUuid": "00000000-0000-4000-8000-0000000000a9",
+ "rendered": [
+  {
+   "content": ""
+  }
+ ],
+ "renderedRole": "user",
+ "sessionId": "00000000-0000-4000-8000-000000000001",
+ "session_id": "00000000-0000-4000-8000-000000000001",
+ "timestamp": "2026-11-28T10:00:00.000Z",
+ "type": "attachment",
+ "userType": "external",
+ "uuid": "00000000-0000-4000-8000-0000000000aa",
+ "version": "2.1.332"
+}

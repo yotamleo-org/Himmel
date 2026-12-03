@@ -4,10 +4,6 @@
 # himmelctl status (one owner per fact) instead of doctor C40.
 # The probe runs against a stubbed curl through the doctor's own seams
 # (HIMMEL_DOCTOR_QMD_CURL / _URL / _INIT_TIMEOUT), read from ctx.env.
-#
-# Covers: ok (present), slow-but-alive (present, detail says slow), wedged
-# (curl rc 28 -> degraded), foreign listener (degraded), refused (absent),
-# not wanted (qmd items desired=false under profile core), and manifest-lint.
 
 set -euo pipefail
 
@@ -27,6 +23,7 @@ trap 'rm -rf "$work"' EXIT
 cat > "$work/curl" <<'STUB'
 #!/usr/bin/env bash
 w=""; cfg=""
+[ -z "${QD_ARGLOG:-}" ] || printf '%s\n' "$*" > "$QD_ARGLOG"
 while [ $# -gt 0 ]; do case "$1" in -w) w="$2"; shift ;; -K) cfg=$(cat) ;; esac; shift; done
 finish() { [ -n "$w" ] && printf '%s' "$1"; exit "${2:-0}"; }
 case "${QD_MODE:-ok}" in
@@ -50,7 +47,7 @@ const { runProbe } = require('$(winpath "$probes_lib")');
 const manifest = JSON.parse(require('fs').readFileSync('$(winpath "$manifest_path")', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'qmd-daemon');
 if (!item) { console.log(JSON.stringify({ actual: 'NO-ITEM' })); process.exit(0); }
-const env = { ...process.env, QD_MODE: '$1', HIMMEL_DOCTOR_QMD_CURL: '$(winpath "$work/curl")', HIMMEL_DOCTOR_QMD_URL: 'http://localhost:1/mcp' };
+const env = { ...process.env, QD_MODE: '$1', HIMMEL_DOCTOR_QMD_CURL: '$(winpath "$work/curl")', HIMMEL_DOCTOR_QMD_URL: process.env.QD_URL || 'http://localhost:1/mcp' };
 console.log(JSON.stringify(runProbe(item, { repoRoot: '$(winpath "$repo_root")', targetPath: '$(winpath "$repo_root")', scope: 'user', env })));
 "
 }
@@ -59,8 +56,15 @@ out=$(probe ok);      echo "$out" | jq -e '.actual == "present"' >/dev/null || f
 out=$(probe slow);    echo "$out" | jq -e '.actual == "present" and (.detail | test("slow"))' >/dev/null || fail "slow-but-alive -> present, detail says slow (got: $out)"
 out=$(probe hang);    echo "$out" | jq -e '.actual == "degraded" and (.detail | test("did not answer"))' >/dev/null || fail "wedged (rc 28) -> degraded (got: $out)"
 out=$(probe foreign); echo "$out" | jq -e '.actual == "degraded" and (.detail | test("NOT qmd"))' >/dev/null || fail "foreign listener -> degraded (got: $out)"
-out=$(probe down);    echo "$out" | jq -e '.actual == "absent"' >/dev/null || fail "refused (rc 7) -> absent (got: $out)"
-echo "ok: qmd-daemon present / slow / wedged / foreign / not-running"
+mkdir -p "$work/qmdbin"; printf '#!/usr/bin/env bash\nexit 0\n' > "$work/qmdbin/qmd"; chmod +x "$work/qmdbin/qmd"
+nq_path=""
+IFS=: read -ra path_dirs <<< "$PATH"
+for d in "${path_dirs[@]}"; do [ -x "$d/qmd" ] || nq_path="${nq_path:+$nq_path:}$d"; done
+out=$(BUN_INSTALL="$work/nobun" PATH="$work/qmdbin:$nq_path" probe down)
+echo "$out" | jq -e '.actual == "degraded" and (.detail | test("not answering")) and (.detail | test("optional") | not)' >/dev/null || fail "refused (rc 7), qmd set up -> degraded, never optional (got: $out)"
+out=$(BUN_INSTALL="$work/nobun" PATH="$nq_path" probe down)
+echo "$out" | jq -e '.actual == "absent" and (.detail | test("qmd is optional"))' >/dev/null || fail "refused (rc 7), no qmd setup -> absent, optional (got: $out)"
+echo "ok: qmd probe present / slow / wedged / foreign / refused (set up vs not)"
 
 # a daemon that requires the bearer token must not
 # read as "NOT qmd". With the token file the probe authenticates (present);
@@ -75,6 +79,36 @@ out=$(probe_auth auth "$work/no-such-token")
 echo "$out" | jq -e '.actual == "degraded" and (.detail | test("401")) and (.detail | test("token")) and (.detail | test("NOT qmd") | not)' >/dev/null || fail "401 with no token -> degraded, names the token, not NOT-qmd (got: $out)"
 echo "ok: qmd-daemon authenticates with the bearer token; a 401 names the token"
 
+rm -f "$work/argv.log"
+brace_url='http://{a@localhost:8181/,evil.example/}/mcp'
+out=$(QD_ARGLOG="$work/argv.log" QD_URL="$brace_url" probe_auth auth "$work/http-token")
+echo "$out" | jq -e '.actual == "present"' >/dev/null || fail "brace URL with a token still probes (got: $out)"
+grep -q -e '^-q ' "$work/argv.log" || fail "token-bearing probe lacks -q as its first argument (argv: $(cat "$work/argv.log"))"
+grep -q -e ' -g ' "$work/argv.log" || fail "token-bearing probe lacks -g, so a brace in the URL would be expanded (argv: $(cat "$work/argv.log"))"
+grep -q -F "$brace_url" "$work/argv.log" || fail "the brace URL was not passed whole"
+rm -f "$work/argv.log"
+QD_ARGLOG="$work/argv.log" probe_auth auth "$work/http-token" >/dev/null
+grep -q -F 'http://localhost:1/mcp' "$work/argv.log" || fail "control: an ordinary URL was changed (argv: $(cat "$work/argv.log"))"
+echo "ok: the token-bearing qmd-daemon probe turns off curl URL globbing"
+
+rm -f "$work/argv.log"
+out=$(QD_ARGLOG="$work/argv.log" QD_URL='http://qmd.example.invalid:8181/mcp' probe_auth auth "$work/http-token")
+echo "$out" | jq -e '.actual == "degraded" and (.detail | test("401"))' >/dev/null || fail "non-loopback URL must get no bearer token, so the stub answers 401 (got: $out)"
+if grep -q -e ' -K ' "$work/argv.log"; then fail "non-loopback URL: curl was handed a -K config with the token (argv: $(cat "$work/argv.log"))"; fi
+rm -f "$work/argv.log"
+out=$(QD_ARGLOG="$work/argv.log" probe_auth auth "$work/http-token")
+echo "$out" | jq -e '.actual == "present"' >/dev/null || fail "control: loopback URL with a plain token -> present (got: $out)"
+grep -q -F -e '-q --noproxy * -s ' "$work/argv.log" || fail "token-bearing probe lacks --noproxy '*' right after -q (argv: $(cat "$work/argv.log"))"
+grep -q -F -e ' -g -K - ' "$work/argv.log" || fail "control: loopback plain token no longer sent as -g -K - (argv: $(cat "$work/argv.log"))"
+for bad in 'tok"quote' 'tok\back' $'tok\001ctl'; do
+  printf '%s\n' "$bad" > "$work/bad-token"; chmod 600 "$work/bad-token"
+  rm -f "$work/argv.log"
+  out=$(QD_ARGLOG="$work/argv.log" probe_auth auth "$work/bad-token")
+  echo "$out" | jq -e --arg f "$work/bad-token" --arg t "$bad" '.actual == "degraded" and (.detail | contains($f)) and (.detail | contains($t) | not)' >/dev/null || fail "unsafe token must be refused naming its file, never echoed (got: $out)"
+  [ ! -e "$work/argv.log" ] || fail "unsafe token reached curl (argv: $(cat "$work/argv.log"))"
+done
+echo "ok: the qmd status probe sends the token only to loopback, without a proxy, and refuses an unsafe token"
+
 # A non-qmd listener is named by pid and command, from ss + /proc (read only).
 cat > "$work/ss" <<'SSSTUB'
 #!/usr/bin/env bash
@@ -86,6 +120,22 @@ out=$(FAKE_LISTENER_PID="$fake_pid" probe_auth foreign "$work/http-token" "$(win
 kill "$fake_pid" 2>/dev/null || true
 echo "$out" | jq -e --arg p "pid $fake_pid" '.actual == "degraded" and (.detail | test("NOT qmd")) and (.detail | contains($p)) and (.detail | test("sleep|fake-listener")) and (.detail | contains("sleep 31") | not)' >/dev/null || fail "foreign listener is named by pid and executable only, no arguments (got: $out)"
 echo "ok: a non-qmd listener is named by pid and executable only, never its arguments"
+
+marker_probe() {
+  local m="$work/starting"
+  rm -f "$m"
+  [ "$1" = none ] || printf '%s\n' "$1" > "$m"
+  BUN_INSTALL="$work/nobun" PATH="$work/qmdbin:$nq_path" HIMMEL_DOCTOR_QMD_START_MARKER="$m" probe down
+}
+out=$(marker_probe "$(date +%s)")
+echo "$out" | jq -e '.actual == "starting" and (.detail | test("starting"))' >/dev/null || fail "refused inside the grace after a start marker -> starting (got: $out)"
+out=$(marker_probe "$(( $(date +%s) - 3600 ))")
+echo "$out" | jq -e '.actual == "degraded" and (.detail | test("not answering"))' >/dev/null || fail "refused past the grace -> still degraded not answering (got: $out)"
+out=$(marker_probe none)
+echo "$out" | jq -e '.actual == "degraded" and (.detail | test("not answering"))' >/dev/null || fail "refused with no marker -> still degraded not answering (got: $out)"
+out=$(marker_probe "$(( $(date +%s) + 3600 ))")
+echo "$out" | jq -e '.actual == "degraded"' >/dev/null || fail "a marker dated in the future is not a start signal (got: $out)"
+echo "ok: refused inside the start grace reads starting; past the grace, no marker, or a future marker reads degraded"
 
 # not wanted: desired follows the qmd items' profiles (luna, all). Core wants none of them.
 want=$("$node_bin" -e "

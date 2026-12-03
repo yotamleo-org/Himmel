@@ -8,22 +8,27 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { performance } = require('node:perf_hooks');
 const { spawnSync } = require('node:child_process');
 // Directory-relative on purpose: the canonical launcher gets
 // scripts/hooks/hook-integrity.js and the vendored plugin copy gets
 // marketplace/plugins/himmel-ops/hooks/hook-integrity.js. Both copies of that
 // module are byte-identical (test-plugin-hook-bash-wiring.sh proves it).
 const {
+  RUNNER_LIBS,
   denyIntegrityMismatch,
   gitBlobSha1,
   hookIntegrityDir,
   isPinDrift,
+  isProjectMember,
   isWatchdogMember,
   loadIntegrityRecord,
   takeUnvouchedNotice,
   takeWatchdogSkipNotice,
   verifyProjectHookIntegrity,
+  verifyRunnerLibs,
 } = require('./hook-integrity.js');
 
 // On these events exit 2 does not deny a single action, it keeps
@@ -64,6 +69,133 @@ function watchdogNotice(integrity) {
   return `himmel hook-integrity: auto-arm-on-cap.sh was NOT run (${integrity.relPath}: ${integrity.reason || DRIFT_FALLBACK}). `
     + 'It is a fail-open watchdog, so the tool call goes ahead. If its pin drifted, the usage-cap auto-arm stays off '
     + 'for the rest of this session: start a new session to restore it.';
+}
+
+const CONTEXT_GUARD_REL = 'scripts/hooks/guard-worker-context-handoff.sh';
+const REPORT_PROJECT_DIR = /^\/[A-Za-z0-9._+/-]+$/;
+const REPORT_APPEND = /^[ \t\n]*bash[ \t]+([A-Za-z0-9._+/-]+)[ \t]+(?:([A-Za-z0-9._+/-]+)|'([^'\n]*)')[ \t]+(?:'BLOCKED — [^'\n]*'|"BLOCKED — [^"$`\\\n]*")[ \t\n]*$/;
+const REPORT_TRANSCRIPT_BYTES = 1024 * 1024;
+const REPORT_TRANSCRIPT_LINES = 400;
+const REPORT_SUCCESSION = /^- (?:[0-9][0-9]:[0-9][0-9] )?(?:LIVE — )?SUCCESSION accepted: (`[A-Za-z0-9_.-]+`|[A-Za-z0-9_.-]+) replaces (`[A-Za-z0-9_.-]+`|[A-Za-z0-9_.-]+)[ \t\r]*$/;
+
+function isReadableFile(file) {
+  try {
+    if (!fs.statSync(file).isFile()) return false;
+    fs.accessSync(file, fs.constants.R_OK);
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+function firstUserText(transcript) {
+  if (typeof transcript !== 'string' || !isReadableFile(transcript)) return '';
+  const buffer = Buffer.alloc(REPORT_TRANSCRIPT_BYTES);
+  const fd = fs.openSync(transcript, 'r');
+  let length = 0;
+  try {
+    let read = 1;
+    while (read > 0 && length < buffer.length) {
+      read = fs.readSync(fd, buffer, length, buffer.length - length, null);
+      length += read;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  for (const line of buffer.toString('utf8', 0, length).split('\n').slice(0, REPORT_TRANSCRIPT_LINES)) {
+    if (!line.trim()) continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch (_e) {
+      return '';
+    }
+    if (!entry || entry.type !== 'user' || entry.isMeta) continue;
+    const content = entry.message ? entry.message.content : null;
+    if (typeof content === 'string') return content;
+    return Array.isArray(content) ? content.map((part) => (part && part.text) || '').join(' ') : '';
+  }
+  return '';
+}
+
+function reportContext(hookInput) {
+  const ctx = { doc: null, chief: process.env.HIMMEL_CONSOLE_NAME };
+  try {
+    const text = firstUserText(hookInput.transcript_path);
+    let doc = (/\/[^\s"'`]+\.md/.exec(text) || [])[0];
+    if (!doc || !isReadableFile(doc)) doc = (/^load (\/.*\.md) and continue/.exec(text) || [])[1];
+    if (!doc || !isReadableFile(doc)) return ctx;
+    ctx.doc = doc;
+    const accepted = new Set([ctx.chief]);
+    let results = false;
+    for (const line of fs.readFileSync(doc, 'utf8').split('\n')) {
+      if (/^## Results(\s|$)/.test(line)) {
+        results = true;
+        continue;
+      }
+      const found = results ? REPORT_SUCCESSION.exec(line) : null;
+      if (found && accepted.has(found[2].replace(/`/g, ''))) {
+        ctx.chief = found[1].replace(/`/g, '');
+        accepted.add(ctx.chief);
+      }
+    }
+  } catch (_e) {
+    return ctx;
+  }
+  return ctx;
+}
+
+function reportAppendScript() {
+  const dir = normalize(process.env.CLAUDE_PROJECT_DIR);
+  return REPORT_PROJECT_DIR.test(dir) ? `${dir}/scripts/handover/chief-kit/append-results.sh` : null;
+}
+
+function reportCallKind(hookInput, ctx) {
+  const tool = hookInput.tool_name;
+  if (tool === 'ListAgents') return tool;
+  const input = hookInput.tool_input || {};
+  if (tool === 'ToolSearch' && typeof input.query === 'string') {
+    const query = input.query.trim();
+    const names = query.startsWith('select:') ? query.slice('select:'.length).split(',') : [];
+    return names.some((name) => name.trim() === 'SendMessage') ? tool : null;
+  }
+  if (tool === 'SendMessage') {
+    return input.to === process.env.HIMMEL_CONSOLE_NAME || input.to === ctx.chief ? tool : null;
+  }
+  if (tool === 'Bash' && typeof input.command === 'string') {
+    const found = REPORT_APPEND.exec(input.command);
+    const script = reportAppendScript();
+    return found && script && found[1] === script && ctx.doc && (found[2] || found[3]) === ctx.doc
+      ? 'append-results' : null;
+  }
+  return null;
+}
+
+function reportPass(member, integrity, hookInput) {
+  try {
+    if (!hookInput || hookInput.hook_event_name !== 'PreToolUse') return null;
+    if (!isProjectMember(member, CONTEXT_GUARD_REL) || !isPinDrift(integrity.reason)) return null;
+    if (process.env.HIMMEL_CONSOLE_LEG !== '1' || !process.env.HIMMEL_CONSOLE_NAME) return null;
+    const ctx = reportContext(hookInput);
+    return { kind: reportCallKind(hookInput, ctx), ctx };
+  } catch (_e) {
+    return null;
+  }
+}
+
+function reportNotice(kind, integrity) {
+  return `himmel hook-integrity: guard-worker-context-handoff.sh was NOT run on this ${kind} report call `
+    + `(${integrity.relPath}: ${integrity.reason || DRIFT_FALLBACK}); every other call stays refused.`;
+}
+
+function reportDenyLine(ctx) {
+  const script = reportAppendScript();
+  let append = `bash ${script} '${ctx.doc}' 'BLOCKED — <why, with no single quote>'`;
+  if (!script) append = 'no append report: CLAUDE_PROJECT_DIR holds a character outside A-Za-z0-9._+/-';
+  else if (!ctx.doc || ctx.doc.includes("'")) append = 'no append report: no usable handover doc was found for this session';
+  return 'run-hook-with-bash: this session can still report while it is refused: ToolSearch select:SendMessage; '
+    + `ListAgents; SendMessage to ${ctx.chief}; ${append}. Every other call stays refused: ask your chief to `
+    + 'relaunch you through the bypass queue (docs/internals/bypass-launch-route.md).';
 }
 
 // Returns true when the integrity failure was reported as a skipped hook on a
@@ -119,16 +251,41 @@ function resolveBash(options = {}) {
 // Hook-integrity verification (rewrite fence and re-pin)
 // lives in ./hook-integrity.js, required above — see that file's header for the
 // full mechanism, the fail-open cases, and the honest residuals.
+const ENTRY_TIMEOUT_OPTION = '--entry-timeout-s';
+const ENTRY_TIMEOUT_DIGITS = /^[1-9][0-9]*$/;
+const MIN_DECLARED_ENTRY_S = 61;
+const MAX_DECLARED_ENTRY_S = 600;
+
+function declaredEntryTimeout(argv, index, current) {
+  const word = argv[index];
+  const prefix = `${ENTRY_TIMEOUT_OPTION}=`;
+  if (!word.startsWith(prefix)) throw new Error(`${ENTRY_TIMEOUT_OPTION} takes its value after '=' in the same word: ${word}`);
+  if (current !== null) throw new Error(`${ENTRY_TIMEOUT_OPTION} given twice`);
+  if (index === 0 || argv[index - 1] !== '--chain') throw new Error(`${word} must come right after --chain`);
+  const text = word.slice(prefix.length);
+  const seconds = ENTRY_TIMEOUT_DIGITS.test(text) ? Number(text) : NaN;
+  if (!(seconds >= MIN_DECLARED_ENTRY_S && seconds <= MAX_DECLARED_ENTRY_S)) {
+    throw new Error(`${word}: the value must be whole seconds from ${MIN_DECLARED_ENTRY_S} to ${MAX_DECLARED_ENTRY_S}`);
+  }
+  return seconds;
+}
+
 function parseHookArgs(argv) {
   let optional = false;
   let failClosedWhen = null;
   let chain = false;
   let lifecycle = false;
+  let entryTimeoutS = null;
   let index = 0;
 
   while (index < argv.length && argv[index].startsWith('--')) {
     if (argv[index] === '--chain') {
       chain = true;
+      index += 1;
+      continue;
+    }
+    if (argv[index].startsWith(ENTRY_TIMEOUT_OPTION)) {
+      entryTimeoutS = declaredEntryTimeout(argv, index, entryTimeoutS);
       index += 1;
       continue;
     }
@@ -166,7 +323,11 @@ function parseHookArgs(argv) {
   // --lifecycle only changes how a CHAIN combines its members' output; on a lone
   // hook the launcher already passes stdout/stderr straight through.
   if (lifecycle && !chain) throw new Error('--lifecycle requires --chain');
-  return { hookArgs, optional, failClosedWhen, chain, lifecycle };
+  if (entryTimeoutS !== null && lifecycle) throw new Error(`${ENTRY_TIMEOUT_OPTION} cannot be combined with --lifecycle`);
+  if (chain && hookArgs.some((arg) => arg.startsWith(ENTRY_TIMEOUT_OPTION))) {
+    throw new Error(`${ENTRY_TIMEOUT_OPTION} must come right after --chain, before the members`);
+  }
+  return { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS };
 }
 
 // ---------------------------------------------------------------- chain mode
@@ -201,38 +362,11 @@ const MERGEABLE_HOOK_KEYS = new Set(['hookEventName', 'permissionDecision', 'per
 // the suite, which cannot afford to wait out the real bound.
 const DEFAULT_MEMBER_TIMEOUT_MS = 15_000;
 
-// ...but N members at the full per-member bound can outlast the ENTRY's own
-// timeout (ten × 15 s against a 60 s entry), and blowing that budget is the very
-// thing the per-member bound exists to prevent: Claude Code kills the entry and
-// the untried tail is skipped SILENTLY. So the chain also carries a whole-run
-// budget and hands each member the smaller of its own bound and what is left —
-// the same clamp critic-panel.sh applies to its members. Every
-// skip is then reported by US, and the launcher still reaches its merge/emit
-// path. Set just inside the 60 s entry timeout the multi-member chains carry.
 const DEFAULT_CHAIN_BUDGET_MS = 50_000;
 
-// The whole-chain budget above bounds ADVISORY
-// members, but a must-run SECURITY member below is deliberately let run past
-// a spent shared budget so a slow upstream neighbour cannot deny a guard that
-// never got to decide. Left uncapped, several such members can still
-// collectively outrun the settings.json entry's own `timeout` (60s on every
-// chain that carries a must-run member) — Claude Code kills the entry, and a
-// killed PreToolUse hook fails OPEN, silently skipping every guard that had
-// not run yet. So a must-run member's window is ALSO capped, by an
-// entry-safe deadline derived from this timeout minus a safety margin
-// (start-up overhead before the chain's own clock starts, plus the time this
-// launcher needs to merge/write/exit after the last member) — never by the
-// raw 60s figure itself. Env override for slow boxes and the suite.
 const DEFAULT_ENTRY_TIMEOUT_MS = 60_000;
 const DEFAULT_ENTRY_SAFETY_MARGIN_MS = 5_000;
 
-// ...and a member is never clamped below this, even by a fully spent budget. A
-// clamp with no floor kills the tail after ~0ms — technically "reported", but
-// no guard ever gets to decide, which is the starvation the clamp exists to
-// bound rather than to cause. The floor is affordable BY CONSTRUCTION: the
-// worst case is budget + members x floor, so the 10-member Bash chain tops out
-// at 50s + 10x0.5s = 55s, still inside its 60s entry timeout. 500ms is also
-// past the ~210ms per-member p95, so a floored member usually still finishes.
 const MIN_MEMBER_TIMEOUT_MS = 500;
 
 // A chained member's output is BUFFERED (we parse it as a decision), where a
@@ -315,6 +449,9 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   // Fails CLOSED; a starved run let a subagent write an operator-chain row.
   'block-subagent-release-operator.sh',
   'guard-judge-write-scope.sh',
+  'guard-decision-number.sh',
+  'block-agy-salus-egress.sh',
+  'block-unexpanded-file-path.sh',
   // The readiness tool allow-list: a crash, signal, overrun or exhausted entry
   // deadline denies instead of being carried or skipped.
   READINESS_GUARD,
@@ -323,6 +460,22 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
 function envMs(name, fallback) {
   const raw = Number(process.env[name]);
   return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+}
+
+const DEFAULT_LONE_GUARD_TIMEOUT_MS = 12_000;
+
+function killProcessGroup(pid) {
+  if (!pid) return false;
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch (_e) {
+    return false;
+  }
+  return true;
+}
+
+function loneGuardTimeoutMs() {
+  return Math.max(1, Math.min(DEFAULT_LONE_GUARD_TIMEOUT_MS, Math.floor(envMs('RUN_HOOK_LONE_GUARD_TIMEOUT_MS', DEFAULT_LONE_GUARD_TIMEOUT_MS))));
 }
 
 // A member's cost grows with the hook payload (the chokepoint
@@ -356,6 +509,59 @@ function entryTimeoutMs() {
 
 function entrySafetyMarginMs() {
   return envMs('RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS', DEFAULT_ENTRY_SAFETY_MARGIN_MS);
+}
+
+const SLOW_PACE_MS = 500;
+const SLOW_LOAD_RATIO = 2.0;
+const SLOW_HOST_STRETCH = 4;
+
+function envRatio(name, fallback) {
+  const text = process.env[name];
+  if (typeof text !== 'string' || text.trim() === '') return fallback;
+  const raw = Number(text);
+  return Number.isFinite(raw) && raw >= 0 ? raw : fallback;
+}
+
+function slowPaceMs() {
+  return envMs('RUN_HOOK_CHAIN_SLOW_PACE_MS', SLOW_PACE_MS);
+}
+
+function slowLoadRatio() {
+  return envRatio('RUN_HOOK_CHAIN_SLOW_LOAD_RATIO', SLOW_LOAD_RATIO);
+}
+
+function declaredMarginMs(declaredS) {
+  const pinned = Number(process.env.RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS);
+  if (Number.isFinite(pinned) && pinned > 0) return pinned;
+  return Math.max(DEFAULT_ENTRY_SAFETY_MARGIN_MS, Math.ceil((declaredS * 1000) / 12));
+}
+
+function readLoadRatio(osApi = os) {
+  try {
+    const load = osApi.loadavg()[0];
+    if (typeof load !== 'number' || !Number.isFinite(load)) return null;
+    let cpus = 1;
+    if (typeof osApi.availableParallelism === 'function') cpus = osApi.availableParallelism();
+    else if (typeof osApi.cpus === 'function') cpus = osApi.cpus().length;
+    return load / (cpus >= 1 ? cpus : 1);
+  } catch (_e) {
+    return null;
+  }
+}
+
+function hostSlow(ctx, st) {
+  try {
+    const samples = st.paceSamples;
+    if (samples.length >= 2) {
+      const sorted = [...samples].sort((a, b) => a - b);
+      st.pace = sorted[Math.floor((sorted.length - 1) / 2)];
+      return st.pace >= slowPaceMs();
+    }
+    st.pace = null;
+    return typeof ctx.loadRatio === 'number' && ctx.loadRatio >= slowLoadRatio();
+  } catch (_e) {
+    return false;
+  }
 }
 
 // Durable record of every starved member — the stderr line
@@ -561,6 +767,13 @@ function logChainRun(ctx, st, code) {
       invocation: ctx.invocation,
       exit: code,
       elapsed: Date.now() - ctx.startedAt,
+      host: {
+        declaredS: ctx.declaredS,
+        loadRatio: typeof ctx.loadRatio === 'number' ? Math.round(ctx.loadRatio * 100) / 100 : null,
+        pace: st.pace,
+        stretched: st.stretched,
+        preClockMs: ctx.preClockMs,
+      },
       members: st.runs,
     };
     fs.appendFileSync(file, `${JSON.stringify(row)}\n`);
@@ -654,10 +867,10 @@ function readAllStdin() {
 // child exits before draining it (a guard that returns on its first line, or
 // the write racing the child's exit under load — 2d687f9c, main red
 // 2026-09-12). The child still ran to completion, so its own status/stdout/
-// stderr are the real verdict; only a numeric status proves it actually
-// exited — EPIPE with a null status stays fail-closed like any other error.
+// stderr are the real verdict.
 function isRecoverableEpipe(result) {
-  return Boolean(result.error) && result.error.code === 'EPIPE' && typeof result.status === 'number';
+  if (!result.error || result.error.code !== 'EPIPE') return false;
+  return typeof result.status === 'number' || typeof result.signal === 'string';
 }
 
 // Which prior chain member actually ate the SHARED chain budget,
@@ -842,7 +1055,7 @@ function gateMemberIntegrity(member, ctx, st) {
 
 // The window one member gets: `bound` is what it actually runs under; `starved` whether the shared clock
 // alone clamped a must-run member below its own full window (diagnostics only).
-function memberTimeBounds(mustRun, input, ctx) {
+function memberTimeBounds(mustRun, input, ctx, st) {
   // Clamped to what is left of the chain budget, but never below the floor:
   // a spent budget must not reduce the remaining guards to a 0ms execution
   // slice — each still gets a real, if small, chance to decide.
@@ -875,7 +1088,23 @@ function memberTimeBounds(mustRun, input, ctx) {
   // Capping by entryDeadline afterward is unchanged, so a genuinely
   // exhausted entry deadline still denies exactly as before.
   const mustRunWindow = Math.min(Math.max(memberWindow, MIN_MEMBER_TIMEOUT_MS), ctx.entryDeadline - Date.now());
-  return { bound: mustRun ? mustRunWindow : sharedBound, starved };
+  if (mustRun && ctx.declaredS !== null && hostSlow(ctx, st)) {
+    const now = Date.now();
+    const floored = Math.max(memberWindow, MIN_MEMBER_TIMEOUT_MS);
+    ctx.entryDeadline = ctx.declaredDeadline;
+    st.stretched += 1;
+    return {
+      bound: Math.min(floored * SLOW_HOST_STRETCH, ctx.declaredDeadline - now),
+      starved,
+      stretched: true,
+      baseBudget: Math.min(floored, ctx.fastDeadline - now),
+    };
+  }
+  return { bound: mustRun ? mustRunWindow : sharedBound, starved, stretched: false };
+}
+
+function windowFields(win) {
+  return { budget: win.bound, ...(win.stretched ? { stretched: true, baseBudget: win.baseBudget } : {}) };
 }
 
 // even the floor cannot fit before the entry
@@ -884,7 +1113,7 @@ function memberTimeBounds(mustRun, input, ctx) {
 // too small to mean anything. Deny WITHOUT spawning, naming whoever
 // actually spent the budget, the same as the ETIMEDOUT path does
 // for a member that DID get to run.
-function denyIfEntryExhausted(basename, bound, ctx, st) {
+function denyIfEntryExhausted(basename, bound, ctx, st, fields) {
   recordIncident(ctx, st, basename, {
     action: 'deny',
     reason: 'ENTRY_DEADLINE',
@@ -892,6 +1121,7 @@ function denyIfEntryExhausted(basename, bound, ctx, st) {
     elapsed: 0,
     starved: true,
     message: 'must-run guard was left no safe window before the entry deadline; failing closed',
+    fields,
   });
   const consumer = budgetConsumer(st.memberTimings, ctx.chainDeadline);
   const consumerNote = consumer
@@ -905,7 +1135,7 @@ function denyIfEntryExhausted(basename, bound, ctx, st) {
 // about, and the matching entry in this invocation's run record. A deny also
 // keeps its redacted first line; a skip is not a refusal and keeps none.
 function recordIncident(ctx, st, basename, incident) {
-  const { action, reason, budget, elapsed, starved, message } = incident;
+  const { action, reason, budget, elapsed, starved, message, fields = {} } = incident;
   const deny = action === 'deny' ? { denyLine: denyLine(message) } : {};
   logChainSkip({
     ts: new Date().toISOString(),
@@ -920,7 +1150,7 @@ function recordIncident(ctx, st, basename, incident) {
     ...rowIdentity(ctx.hookInput, ctx.invocation, st.occurrence),
     ...deny,
   });
-  st.runs.push({ member: basename, occurrence: st.occurrence, outcome: action, reason, elapsed, budget, ...deny });
+  st.runs.push({ member: basename, occurrence: st.occurrence, outcome: action, reason, elapsed, budget, ...fields, ...deny });
 }
 
 // A member that outran a LIMIT of ours is not a launcher failure. Two
@@ -935,7 +1165,7 @@ function recordIncident(ctx, st, basename, incident) {
 // guard that never got to deny — the window only changes what window
 // it got, not what happens when even that window runs out.
 function handleMemberRunError(result, basename, memberStart, elapsed, win, ctx, st) {
-  const { bound, starved, mustRun } = win;
+  const { bound, starved, mustRun, fields } = win;
   const overran = { ETIMEDOUT: true, ENOBUFS: true };
   if (!overran[result.error.code]) {
     st.runs.push({
@@ -944,6 +1174,7 @@ function handleMemberRunError(result, basename, memberStart, elapsed, win, ctx, 
       outcome: 'deny',
       reason: 'SPAWN',
       elapsed,
+      ...fields,
       denyLine: denyLine('the hook interpreter failed to start; failing closed'),
     });
     process.stderr.write(`run-hook-with-bash: failed to start ${ctx.bash}: ${result.error.message}\n`);
@@ -956,6 +1187,7 @@ function handleMemberRunError(result, basename, memberStart, elapsed, win, ctx, 
     elapsed,
     starved: mustRun && starved,
     message: `must-run guard did not evaluate this call within its ${bound}ms window; failing closed`,
+    fields,
   });
   if (mustRun) {
     const consumer = starved ? budgetConsumer(st.memberTimings, ctx.chainDeadline) : null;
@@ -1083,19 +1315,22 @@ function runChainMember(member, ctx, st) {
     return gated === NEXT_MEMBER ? undefined : gated;
   }
   const mustRun = MUST_RUN_CHAIN_MEMBERS.has(basename);
-  const { bound, starved } = memberTimeBounds(mustRun, ctx.input, ctx);
-  if (mustRun && bound < MIN_MEMBER_TIMEOUT_MS) return denyIfEntryExhausted(basename, bound, ctx, st);
+  const win = memberTimeBounds(mustRun, ctx.input, ctx, st);
+  const { bound, starved } = win;
+  const fields = mustRun ? windowFields(win) : {};
+  if (mustRun && bound < MIN_MEMBER_TIMEOUT_MS) return denyIfEntryExhausted(basename, bound, ctx, st, fields);
   const memberStart = Date.now();
   const result = spawnMember(ctx.bash, member, ctx.input, bound);
   const elapsed = Date.now() - memberStart;
   if (result.error && !isRecoverableEpipe(result)) {
-    const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun }, ctx, st);
+    const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun, fields }, ctx, st);
     return handled === NEXT_MEMBER ? undefined : handled;
   }
   st.memberTimings.push({ basename, elapsedMs: elapsed, startedAt: memberStart });
+  st.paceSamples.push(elapsed);
   const stdout = result.stdout || '';
   const stderr = result.stderr || '';
-  const run = { member: basename, occurrence: st.occurrence, outcome: 'allow', elapsed };
+  const run = { member: basename, occurrence: st.occurrence, outcome: 'allow', elapsed, ...fields };
   st.runs.push(run);
   if (mustRun) {
     const crashed = denyCrashedMustRun(result, basename, stderr);
@@ -1410,11 +1645,37 @@ function guardPayload(input, hookInput) {
   return JSON.stringify({ ...hookInput, tool_input: { ...toolInput, command: unrolled } });
 }
 
+function translatedInput(input, sessionId) {
+  let libs;
+  try {
+    libs = verifyRunnerLibs(__dirname, sessionId);
+  } catch (error) {
+    libs = { ok: false, relPath: RUNNER_LIBS.join(', '), reason: `the integrity check threw: ${error.message}` };
+  }
+  if (!libs.ok) {
+    const call = parseJsonObject(input);
+    if (!(call && typeof call.tool_name === 'string')) return { text: input };
+    denyIntegrityMismatch(__filename, libs.relPath, libs.reason);
+    return { refuse: `harness tool translation files failed their integrity check (${libs.relPath})` };
+  }
+  let result;
+  try {
+    result = require('./lib/harness-tool-translate.js').translateToolCall(input);
+  } catch (error) {
+    const call = parseJsonObject(input);
+    result = call && typeof call.tool_name === 'string'
+      ? { refuse: `harness tool translation failed to load: ${error.message}` }
+      : { text: input };
+  }
+  if (result.refuse) process.stderr.write(`run-hook-with-bash: ${result.refuse}\n`);
+  return result;
+}
+
 // Returns the exit code rather than calling process.exit(): on Windows a pipe
 // stdout is ASYNC, so exiting immediately after a write can truncate the very
 // JSON decision this exists to deliver. The caller sets process.exitCode and
 // lets node drain and exit on its own.
-function runChain(members, lifecycle = false) {
+function runChain(members, lifecycle = false, entryTimeoutS = null) {
   const refusal = chainRefusal(members);
   if (refusal !== null) return refusal;
 
@@ -1431,13 +1692,20 @@ function runChain(members, lifecycle = false) {
   // chain decisions, which stay per-member exactly as before.
   const hookInput = parseJsonObject(input);
   const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
+  const translated = translatedInput(input, sessionId);
+  if (translated.refuse) return 2;
+  const memberInput = translated.text;
+  const memberCall = memberInput === input ? hookInput : parseJsonObject(memberInput);
 
-  if (lifecycle) return runLifecycleChain(members, bash, input, sessionId, hookInput);
+  if (lifecycle) return runLifecycleChain(members, bash, memberInput, sessionId, hookInput);
 
   const chainStartedAt = Date.now();
+  const fastDeadline = chainStartedAt + entryTimeoutMs() - entrySafetyMarginMs();
+  const declared = entryTimeoutS !== null;
+  const declaredDeadline = declared ? Math.floor(performance.timeOrigin + entryTimeoutS * 1000 - declaredMarginMs(entryTimeoutS)) : null;
   const ctx = {
     bash,
-    input: guardPayload(input, hookInput),
+    input: guardPayload(memberInput, memberCall),
     hookInput,
     sessionId,
     startedAt: chainStartedAt,
@@ -1446,7 +1714,12 @@ function runChain(members, lifecycle = false) {
     // the hard ceiling a must-run member's window is
     // capped against, derived from the settings.json entry timeout so the whole
     // chain always decides safely inside it, regardless of the shared budget.
-    entryDeadline: chainStartedAt + entryTimeoutMs() - entrySafetyMarginMs(),
+    entryDeadline: declared ? Math.min(fastDeadline, declaredDeadline) : fastDeadline,
+    fastDeadline,
+    declaredS: entryTimeoutS,
+    declaredDeadline,
+    loadRatio: declared ? readLoadRatio() : null,
+    preClockMs: Math.max(0, Math.round(chainStartedAt - performance.timeOrigin)),
   };
   const st = {
     emitters: [],
@@ -1464,6 +1737,9 @@ function runChain(members, lifecycle = false) {
     // starvation-adjacent denial can name the member that ate the budget, not
     // merely the one that was starved by it.
     memberTimings: [],
+    paceSamples: [],
+    pace: null,
+    stretched: 0,
     // what each member did, in order, for the run log; `occurrence` is the
     // ordinal of the member now running, so a member listed twice stays two
     // distinct entries.
@@ -1491,9 +1767,9 @@ function main() {
     process.exit(2);
   }
 
-  const { hookArgs, optional, failClosedWhen, chain, lifecycle } = parsed;
+  const { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS } = parsed;
   if (chain) {
-    process.exitCode = runChain(hookArgs, lifecycle);
+    process.exitCode = runChain(hookArgs, lifecycle, entryTimeoutS);
     return;
   }
 
@@ -1516,6 +1792,8 @@ function main() {
   const input = readAllStdin();
   const hookInput = parseJsonObject(input);
   const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
+  const translated = translatedInput(input, sessionId);
+  if (translated.refuse) process.exit(2);
   const integrity = verifyProjectHookIntegrity(hookScript, sessionId);
   if (!integrity.ok) {
     if (watchdogSkip(hookScript, integrity)) {
@@ -1526,8 +1804,21 @@ function main() {
       process.exitCode = 0;
       return;
     }
+    const report = reportPass(hookScript, integrity, hookInput);
+    if (report && report.kind) {
+      process.stderr.write(`${reportNotice(report.kind, integrity)}\n`);
+      process.exitCode = 0;
+      return;
+    }
     denyIntegrityMismatch(hookScript, integrity.relPath, integrity.reason);
     process.exitCode = skipOnNonGatingEvent(hookInput, hookScript, integrity) ? 0 : 2;
+    if (report) {
+      try {
+        process.stderr.write(`${reportDenyLine(report.ctx)}\n`);
+      } catch (_e) {
+        return;
+      }
+    }
     return;
   }
 
@@ -1547,12 +1838,18 @@ function main() {
   // its protocol, so it is captured like an unvouched session's.
   const readinessGuard = failClosedActive && path.basename(hookScript) === READINESS_GUARD;
   const capture = integrity.unvouched === true || readinessGuard;
+  const loneDeadlineMs = readinessGuard ? loneGuardTimeoutMs() : 0;
   const result = spawnSync(bash, hookArgs, {
-    input,
+    input: translated.text,
     stdio: ['pipe', capture ? 'pipe' : 'inherit', 'inherit'],
     env: hookChildEnv(),
     ...(capture ? { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 } : {}),
+    ...(readinessGuard ? { timeout: loneDeadlineMs, killSignal: 'SIGKILL', detached: true } : {}),
   });
+  if (readinessGuard && result.error && result.error.code === 'ETIMEDOUT') {
+    killProcessGroup(result.pid);
+    process.exit(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`));
+  }
   if (result.error && !isRecoverableEpipe(result)) {
     if (capture && typeof result.stdout === 'string') process.stdout.write(result.stdout);
     process.stderr.write(`run-hook-with-bash: failed to start ${bash}: ${result.error.message}\n`);
@@ -1583,6 +1880,11 @@ function main() {
 
 module.exports = {
   DEFAULT_CHAIN_BUDGET_MS,
+  DEFAULT_ENTRY_TIMEOUT_MS,
+  readLoadRatio,
+  hostSlow,
+  DEFAULT_LONE_GUARD_TIMEOUT_MS,
+  loneGuardTimeoutMs,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
   memberTimeoutMs,

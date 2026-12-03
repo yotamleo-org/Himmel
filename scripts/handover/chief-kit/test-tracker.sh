@@ -370,7 +370,7 @@ contains 'trail versions sit in train order' "$thtml" '"v1.0.1","v1.0.1a","v1.0.
 contains 'the whole-train ledger counts trail tickets' "$tstdout" 'Plan rows placed in the whole v1.0.x train (not Jira progress): 1 of 8 done'
 contains 'the JS train test accepts a trail suffix' "$thtml" '\d+[a-z]?$/.test(V[i])'
 
-# --- the v1.1.x line (ex v1.0.2b..h) is train, sorted right after v1.0.2 and before v1.0.3.
+# --- the v1.1.x line (ex v1.0.2b..h) is train, sorted between v1.0.2 and v1.0.3.
 cp "$plan/stage3/versions.tsv" "$W/versions.tsv.keep"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.1 0.1 0 0 0 0 0.1 1 v1.0.1a 0 0 0 0 0 0 0 v1.0.1b 0.01 0 0 0 0 0.01 1 v1.0.2 0 0 0 0 0 0 0 v1.0.3 0 0 0 0 0 0 0 v1.1.0 0 0 0 0 0 0 0 v2/v3 0 0 0 0 0 0 0 > "$plan/stage3/versions.tsv"
@@ -382,14 +382,14 @@ contains 'v1.1.x sits between v1.0.2 and v1.0.3' "$thtml" '"v1.0.2","v1.1.0","v1
 contains 'the whole-train ledger counts v1.1.x' "$tstdout" 'Plan rows placed in the whole v1.0.x train (not Jira progress): 1 of 8 done'
 cp "$W/versions.tsv.keep" "$plan/stage3/versions.tsv"; rm -f "$mdir/HIMMEL-14.md"
 
-# --- the milestone minors v1.2.0..v1.7.0 are train too, in numeric order after the v1.1.x line.
+# --- the milestone minors v1.2.0..v1.7.0 are train too, in numeric order, past the v1.1.x line.
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.1 0.1 0 0 0 0 0.1 1 v1.0.1a 0 0 0 0 0 0 0 v1.0.1b 0.01 0 0 0 0 0.01 1 v1.0.2b 0 0 0 0 0 0 0 v1.1.0 0 0 0 0 0 0 0 v1.7.0 0 0 0 0 0 0 0 v1.2.0 0 0 0 0 0 0 0 v1.2.0a 0 0 0 0 0 0 0 v1.2.1000000 0 0 0 0 0 0 0 v1.2.999999 0 0 0 0 0 0 0 v1.10.0 0 0 0 0 0 0 0 v2/v3 0 0 0 0 0 0 0 > "$plan/stage3/versions.tsv"
 mk 15 'To Do' '["v1.2.0"]' 'milestone minor ticket'
 tstdout="$(render)"
 thtml="$(cat "$out" 2>/dev/null)"
 contains 'a v1.2.0 ticket renders' "$thtml" '"milestone minor ticket"'
-contains 'minors sort numerically after the v1.1.x line' "$thtml" '"v1.1.0","v1.2.0","v1.2.0a","v1.2.999999","v1.2.1000000","v1.7.0","v1.10.0"'
+contains 'minors sort numerically, past the v1.1.x line' "$thtml" '"v1.1.0","v1.2.0","v1.2.0a","v1.2.999999","v1.2.1000000","v1.7.0","v1.10.0"'
 contains 'the whole-train ledger counts a minor' "$tstdout" 'Plan rows placed in the whole v1.0.x train (not Jira progress): 1 of 9 done'
 contains 'the JS train test accepts every v1.N.x' "$thtml" '/^v1\.\d+\.\d+[a-z]?$/'
 cp "$W/versions.tsv.keep" "$plan/stage3/versions.tsv"; rm -f "$mdir/HIMMEL-15.md"
@@ -1457,13 +1457,13 @@ printf '%s\n' '{"kind":"spec","keys":["HIMMEL-437"],"spec_path":"'"$bk"'/specs/d
 printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/HIMMEL-439-nomd.critic-spec-r1.md"
 : > "$bk/specs/designs/HIMMEL-440-empty.md.critic-spec-r1.md"
 printf '\377\376 not utf-8\n' > "$bk/specs/designs/HIMMEL-441-binary.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'SPEC FINDINGS 2' > "$bk/specs/designs/HIMMEL-434-capped.md.critic-spec-r3.md"
-printf '%s\n' '# critic' 'SPEC FINDINGS 9' > "$bk/specs/designs/HIMMEL-434-capped.md.critic-spec-r2.md"
+printf '%s\n' '# critic' 'SPEC FINDINGS 2' > "$bk/specs/designs/HIMMEL-434-capped.md.critic-spec-r5.md"
+printf '%s\n' '# critic' 'SPEC FINDINGS 9' > "$bk/specs/designs/HIMMEL-434-capped.md.critic-spec-r4.md"
 printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/HIMMEL-435-clean.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'SPEC FINDINGS 3' > "$bk/specs/designs/HIMMEL-436-underway.md.critic-spec-r1.md"
+printf '%s\n' '# critic' 'SPEC FINDINGS 3' > "$bk/specs/designs/HIMMEL-436-underway.md.critic-spec-r4.md"
 printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/HIMMEL-437-signed.md.critic-spec-r1.md"
 printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/HIMMEL-999-notopen.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'a closing note that is not a verdict line' > "$bk/specs/designs/HIMMEL-438-noverdict.md.critic-spec-r3.md"
+printf '%s\n' '# critic' 'a closing note that is not a verdict line' > "$bk/specs/designs/HIMMEL-438-noverdict.md.critic-spec-r5.md"
 seed "$bk"
 printf '%s\n' '# handoff' '## Open operator items' '' 'Answer the paid-step ask' '## Wrapped' 'none' > "$bk/HIMMEL-nextleg-x-chief-HANDOFF.md"
 printf '%s\n' '# chief' '## Live state' 'queue: first | HIMMEL-435 waits for operator sign-off of the spend grant | third || prior shift queue: HIMMEL-438 operator sign-off long finished | HIMMEL-434 operator words old ask' \
@@ -1475,9 +1475,9 @@ c9611="$(grep -F 'data-section="chief-owes"' "$v9611out")"
 a9611="$w9611$c9611"
 contains 'Waiting on you counts only the handoff item and the chief lines' "$w9611" 'data-count="3"'
 contains 'the Chief owes group counts the three unsigned specs' "$c9611" 'data-count="3"'
-contains 'a spec past the round cap with no spec row is chief-owed' "$c9611" 'HIMMEL-434-capped.md: latest critic round 3'
+contains 'a spec past the round cap with no spec row is chief-owed' "$c9611" 'HIMMEL-434-capped.md: latest critic round 5'
 contains 'a spec whose latest critic reads SPEC CLEAN with no spec row is chief-owed' "$c9611" 'HIMMEL-435-clean.md: latest critic round 1 reads SPEC CLEAN'
-contains 'a past-cap spec whose last line is no verdict says so, never prints that line' "$c9611" 'HIMMEL-438-noverdict.md: latest critic round 3 reads no verdict line'
+contains 'a past-cap spec whose last line is no verdict says so, never prints that line' "$c9611" 'HIMMEL-438-noverdict.md: latest critic round 5 reads no verdict line'
 not_contains 'an unsigned non-critical spec is not under Waiting on you' "$w9611" 'HIMMEL-435-clean.md'
 not_contains 'a spec with a spec row is not owed' "$a9611" 'HIMMEL-437-signed'
 not_contains 'a spec under the cap with findings is not owed' "$a9611" 'HIMMEL-436-underway'
@@ -1506,13 +1506,14 @@ gd_doc 'question one more round authority=O-v1.1.3-0001'
 v9611render --owed-dir "$bk" --chief-doc "$bk/$gd_stem.md"
 wgd="$(grep -F 'data-section="waiting"' "$v9611out")"
 cgd="$(grep -F 'data-section="chief-owes"' "$v9611out")"
-contains 'a no-authority hold is chief-visible with its generation age' "$cgd" 'park since 3 chief generations, with no operator words and no wake'
+contains 'a no-authority hold is chief-visible with its generation age' "$cgd" 'park since 3 chief generations, with no operator words and no live holder'
 not_contains 'a no-authority hold is not operator work' "$wgd" 'park since 3 chief generations'
-contains 'and its action' "$cgd" 'action: record the operator&#x27;s words (O- record) or a near wake=, or dispatch it'
+contains 'and its action' "$cgd" 'action: record the operator&#x27;s words (O- record) or a live wake (pr:, done: with a live owner), or dispatch it'
 contains 'an authority row of verb question shows the cited words (I9)' "$wgd" 'question on the operator&#x27;s words: &quot;Approved one more round&quot;'
 contains 'a pr: wake held for 7 days asks the chief to re-decide' "$cgd" 'hold on wake=pr:4999 for 7 days'
 not_contains 'a pr: wake held for 6 days is not shown' "$wgd" 'wake=pr:4998'
 not_contains 'a date: wake is never shown' "$wgd" 'wake=date:'
+contains 'a date-only line holds nothing: it is chief work like any no-authority hold (decisions 1281, 1282)' "$cgd" 'park since 1 chief generations, with no operator words and no live holder'
 equals 'the holds row replaces the chief doc line of the same key' "$(grep -F -e 'data-section="waiting"' -e 'data-section="chief-owes"' "$v9611out" | grep -o 'hold it' | wc -l | tr -d ' ')" 0
 contains 'a pool-disposition line naming the operator and absent from the file is still an item' "$wgd$(grep -F 'data-section="chief-owes"' "$v9611out")" 'still asked'
 not_contains 'a read holds file is not named as unread' "$wgd" 'pool holds unread'
@@ -1616,9 +1617,9 @@ printf '%s\n' '# spec' 'OPERATOR-CRITICAL: spend-grant' > "$bk/specs/designs/HIM
 printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/HIMMEL-452-grant.md.critic-spec-r1.md"
 printf '%s\n' '# critic' '- **o1** (minor; operator-critical: spend-grant) the step buys a paid seat' '' 'SPEC FINDINGS 1' > "$bk/specs/designs/HIMMEL-453-seat.md.critic-spec-r2.md"
 printf '%s\n' '# critic' 'SPEC FINDINGS 4' > "$bk/specs/designs/HIMMEL-454-moved.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'SPEC FINDINGS 2' > "$bk/specs/designs/HIMMEL-454-moved.md.critic-spec-r3.md"
+printf '%s\n' '# critic' 'SPEC FINDINGS 2' > "$bk/specs/designs/HIMMEL-454-moved.md.critic-spec-r5.md"
 seed "$bk"
-rm "$bk/specs/designs/HIMMEL-454-moved.md.critic-spec-r3.md"
+rm "$bk/specs/designs/HIMMEL-454-moved.md.critic-spec-r5.md"
 v9611render --owed-dir "$bk"
 w9687="$(grep -F 'data-section="waiting"' "$v9611out")"
 c9687="$(grep -F 'data-section="chief-owes"' "$v9611out")"
@@ -1627,7 +1628,7 @@ contains 'R7-tracker: a marker naming no operator-critical class is chief-owed' 
 contains 'R7-tracker: control: a marker naming spend-grant is under Waiting on you' "$w9687" 'HIMMEL-452-grant.md: latest critic round 1'
 contains 'R19-tracker: an open operator-critical finding under the cap is under Waiting on you, naming its id and class' "$w9687" 'o1 (spend-grant)'
 not_contains 'R19-tracker: a spec under the cap with findings is not an unsigned spec' "$w9687$c9687" 'HIMMEL-453-seat.md: latest critic'
-contains 'a key at ledger round 3 is owed though no round-3 critic file is on disk' "$c9687" 'HIMMEL-454-moved.md: latest critic round 3 reads SPEC FINDINGS 4'
+contains 'a key at ledger round 5 is owed though no round-5 critic file is on disk' "$c9687" 'HIMMEL-454-moved.md: latest critic round 5 reads SPEC FINDINGS 4'
 t=453
 printf '%s\n' "Operator, on HIMMEL-$t: sign it as it stands, the paid seat is approved." > "$bk/specs/decisions/verbatim-decision-901-seat.txt"
 o="$(HIMMEL_CONSOLE=1 bun "$ROUTE" round-critical "HIMMEL-$t" --finding o1 --decision 901 --quote 'sign it as it stands, the paid seat is approved' --no-round --specs "$bk/specs" 2>&1)" \
@@ -1688,6 +1689,85 @@ tok="$(bun "$ROUTE" round-status HIMMEL-$kr --specs "$bkr/specs" | sed -n 's/^RE
 r10628seal "$bkr" "$kr" 3 'SPEC CLEAN' "RESTORE-BREAKS r1 decision 1096 $tok"
 v9611render --owed-dir "$bkr"
 contains 'R10628-tracker: after RESTORE-BREAKS the finding is back under Waiting on you' "$(r10628waiting)" 'r1 (reverses-ruling)'
+
+for t in 457 458 459 460 461 462 463; do
+    printf '%s\n' '---' "key: \"HIMMEL-$t\"" 'updated: "2026-09-30T10:00:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Task"' \
+        '---' "# HIMMEL-$t: signer ticket $t" > "$vp/HIMMEL-$t.md"
+done
+bk="$W/bk10644"
+mkdir -p "$bk/release/v1.1.3" "$bk/specs/designs"
+for s in 457-marked 458-slice 459-plain 460-unknown; do
+    printf '%s\n' '---' "tickets: HIMMEL-${s%%-*}" '---' '# spec' > "$bk/specs/designs/HIMMEL-$s.md"
+    printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/HIMMEL-$s.md.critic-spec-r1.md"
+done
+printf '%s\n' '---' 'tickets: HIMMEL-458, HIMMEL-457' '---' '# slice spec' > "$bk/specs/designs/HIMMEL-458-slice.md"
+for t in 461 462 463; do
+    printf '{"kind":"spec","keys":["HIMMEL-%s"],"spec_path":"%s/specs/designs/HIMMEL-%s-signed.md"}\n' "$t" "$bk" "$t"
+done > "$bk/release/v1.1.3/operator.jsonl"
+seed "$bk"
+cat > "$W/s5jira" <<S5JIRA
+#!/bin/sh
+printf '%s\n' "\$*" >> "$W/s5-args"
+mode="\$(cat "$W/s5-mode")"
+[ "\$1" = release ] || exit 1
+verb="\$2"; shift 2
+spec=''; keys=''
+while [ \$# -gt 0 ]; do
+    case "\$1" in --spec) spec="\$2"; shift 2 ;; --mirror) shift 2 ;; *) keys="\$keys \$1"; shift ;; esac
+done
+for k in \$keys; do
+    [ "\$mode" = noline ] && { [ "\$k" = HIMMEL-457 ] || [ "\$k" = HIMMEL-461 ]; } && continue
+    if [ "\$verb" = signer-check ]; then
+        case "\$k" in
+            HIMMEL-457) echo "SIGNER \$k operator O-v1.1.3-0900" ;;
+            HIMMEL-458) case "\$spec" in *HIMMEL-458-slice.md) echo "SIGNER \$k operator O-v1.1.3-0900 via HIMMEL-457" ;; *) echo "SIGNER \$k chief default" ;; esac ;;
+            HIMMEL-460) echo "UNKNOWN \$k release v1.1.3 chain unreadable" ;;
+            *) echo "SIGNER \$k chief default" ;;
+        esac
+    else
+        case "\$k" in
+            HIMMEL-461) echo "SPEC-NEEDS-OPERATOR \$k $bk/specs/designs/HIMMEL-461-signed.md C-v1.1.3-0901 O-v1.1.3-0900" ;;
+            HIMMEL-462) echo "SPEC-SIGNER-UNKNOWN \$k C-v1.1.3-0902 release v1.1.3 chain unreadable" ;;
+            *) echo "SPEC ok \$k $bk/specs/designs/HIMMEL-\${k#HIMMEL-}-signed.md C-v1.1.3-0903" ;;
+        esac
+    fi
+done
+[ "\$mode" = exit2 ] && exit 2
+[ "\$verb" = spec-check ] && exit 1
+exit 0
+S5JIRA
+chmod +x "$W/s5jira"
+s5render() {
+    local o
+    : > "$W/s5-args"
+    printf '%s\n' "$1" > "$W/s5-mode"
+    o="$(TRACKER_JIRA="$W/s5jira" python3 "$HERE/tracker.py" --version v1.1.3 --repo example-org/example-repo --mirror-dir "$vp" \
+        --prs-file "$W/vp-prs7.json" --chains-file "$W/vp-chains9611.json" --workers-dir "$W/wk9611" --owed-dir "$bk" \
+        --jira-base-url https://jira.example.test --out "$v9611out" 2>&1)" || fail "S5-tracker: the render failed: $o" >&2
+    w10644="$(grep -F 'data-section="waiting"' "$v9611out")"
+    c10644="$(grep -F 'data-section="chief-owes"' "$v9611out")"
+}
+s5render ok
+contains 'S5-tracker: an unsigned critic-clean spec of a marked key is an operator item, not chief-owed' "$w10644" 'HIMMEL-457-marked.md: latest critic round 1 reads SPEC CLEAN'
+not_contains 'S5-tracker: the marked key is not chief-owed' "$c10644" 'HIMMEL-457-marked.md'
+contains 'S5-tracker: the marked key names the governing record' "$w10644" 'signer-check: SIGNER HIMMEL-457 operator O-v1.1.3-0900'
+contains 'S5-tracker: signer-check is asked with the spec file' "$(cat "$W/s5-args")" "--spec $bk/specs/designs/HIMMEL-458-slice.md"
+contains 'S5-tracker: an unsigned slice spec whose header names a marked ticket is an operator item through its via line' "$w10644" 'SIGNER HIMMEL-458 operator O-v1.1.3-0900 via HIMMEL-457'
+not_contains 'S5-tracker: the via slice key is not chief-owed' "$c10644" 'HIMMEL-458-slice.md'
+contains 'S5-tracker: control: a spec signer-check gives the chief stays chief-owed' "$c10644" 'HIMMEL-459-plain.md: latest critic round 1'
+contains 'S5-tracker: an UNKNOWN signer stays with the chief naming why' "$c10644" 'signer unread: release v1.1.3 chain unreadable'
+contains 'S5-tracker: a SPEC-NEEDS-OPERATOR line is an operator item naming the chief signature' "$w10644" "needs the operator&#x27;s own signature: chief signature C-v1.1.3-0901 does not count (O-v1.1.3-0900)"
+contains 'S5-tracker: a SPEC-SIGNER-UNKNOWN line stays with the chief naming why' "$c10644" 'chief signature C-v1.1.3-0902 cannot be checked: signer records unreadable: release v1.1.3 chain unreadable'
+not_contains 'S5-tracker: a chief row from before a station flip (SPEC ok) stays signed' "$w10644$c10644" 'HIMMEL-463'
+equals 'S5-tracker: spec-check is asked once, for the keys with a spec row' "$(grep -c '^release spec-check' "$W/s5-args")" 1
+not_contains 'S5-tracker: a read release check is not named unread' "$w10644" 'unread, rows unchanged'
+for mode in exit2 noline; do
+    s5render "$mode"
+    contains "S5-tracker: a signer-check that fails ($mode) is listed as unread" "$w10644" 'release signer-check unread, rows unchanged'
+    contains "S5-tracker: a spec-check that fails ($mode) is listed as unread" "$w10644" 'release spec-check unread, rows unchanged'
+    contains "S5-tracker: an unread signer leaves the marked key where it was ($mode)" "$c10644" 'HIMMEL-457-marked.md: latest critic round 1'
+    not_contains "S5-tracker: an unread spec-check lists no signed key ($mode)" "$w10644$c10644" 'C-v1.1.3-090'
+done
 
 s4="$W/s4"
 mkdir -p "$s4/mirror" "$s4/wk"
@@ -1932,6 +2012,115 @@ assert ' ok 1/0/0/1' in parity, parity
 print('PASS shared T1 ownership and status fixtures')
 PYTEST
 then pass 'T1 shared responsibility and status parity'; else fail 'T1 shared responsibility and status parity'; fi
+
+QF="$HERE/fixtures/queue-lines"
+TAB=$'\t'
+qm="$W/q-mirror"; mkdir -p "$qm"; cp "$QF"/mirror/HIMMEL/*.md "$qm/"
+for k in 108 102; do sed 's/^labels: \[\(.*\)\]$/labels: [\1, "operator-decision"]/; s/^labels: \[, /labels: [/' "$QF/mirror/HIMMEL/HIMMEL-$k.md" > "$qm/HIMMEL-$k.md"; done
+printf '%s\n' 'priority: 110, 109 | 106, 101 | rest of v9 | 9999' > "$W/q-plan.md"
+printf '[]\n' > "$W/q-prs.json"
+qrender() {
+    local out="$1"; shift
+    python3 "$HERE/tracker.py" --version v9 --repo example-org/example-repo --mirror-dir "$qm" --priority-file "$W/q-plan.md" \
+        --prs-file "$W/q-prs.json" --out "$out" "$@" >/dev/null 2>&1
+    local rc=$?
+    { [ "$rc" -eq 0 ] && [ -s "$out" ] && grep -qE '^[0-9a-f]{16}$' "$out.vfp"; } || fail "tracker.py did not render $out (rc=$rc)"
+    return "$rc"
+}
+qorder() {
+    python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"<section class=\"col\" data-col=\"%s\">(.*?)</section>" % re.escape(sys.argv[2]), html, re.S)
+print(",".join(re.findall(r"data-key=\"(HIMMEL-\d+)\"", m.group(1)) if m else []))' "$1" "$2"
+}
+qwait() { python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"data-section=\"waiting\".*?</section>", html, re.S)
+print(",".join(re.findall(r"(HIMMEL-\d+)</", m.group(0)) if m else []))' "$1"; }
+qtriples() {
+    python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+rows = re.findall(r"data-key=\"(HIMMEL-\d+)\".*?<span class=\"qn\">#(\d+) · ([^<]*)</span>", html)
+for k, n, p in sorted(rows, key=lambda r: int(r[1])):
+    print("%s\t%s\t%s" % (n, k, p))' "$1"
+}
+qvariant() { sed "$2" "$QF/expected.txt" > "$W/$1.queue"; }
+qvfp() { qrender "$W/qv-$1.html" --queue-file "$2" && cat "$W/qv-$1.html.vfp" 2>/dev/null; }
+q_todo='HIMMEL-103,HIMMEL-104,HIMMEL-101,HIMMEL-102,HIMMEL-106,HIMMEL-108,HIMMEL-107,HIMMEL-109,HIMMEL-110,HIMMEL-111,HIMMEL-112'
+qrender "$W/q1.html" --queue-file "$QF/expected.txt"
+equals 'R1 RED: the To Do column runs in queue order, the Epic and the Sub-task after' "$(qorder "$W/q1.html" 'To Do')" "$q_todo"
+equals 'R1: the In Progress column holds its numbered card' "$(qorder "$W/q1.html" 'In Progress')" 'HIMMEL-105'
+equals 'R1: Waiting on you runs in queue order' "$(qwait "$W/q1.html")" 'HIMMEL-102,HIMMEL-108'
+mkdir -p "$W/q-bucket"
+printf '%s\n' '{"op":"add","id":"o1","actor":"operator","key":"HIMMEL-103","kind":"proof","text":"q owed proof"}' \
+    '{"op":"add","id":"o2","actor":"operator","kind":"proof","text":"q keyless owed"}' > "$W/q-bucket/owed.jsonl"
+qrender "$W/q1-owed.html" --queue-file "$QF/expected.txt" --owed-dir "$W/q-bucket"
+equals 'R1: an owed row joins Waiting on you in queue order' "$(qwait "$W/q1-owed.html")" "$KP-103,$KP-102,$KP-108"
+equals 'R1: a keyless owed row sorts after every keyed row' "$(python3 -I -c 'import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"<ol class=\"needs-you\">(.*?)</ol>", html, re.S)
+print(re.findall(r"<li", m.group(1)).__len__(), "keyless last" if m and m.group(1).rstrip().endswith("</li>") and "q keyless owed" in m.group(1).split("<li")[-1] else "keyless not last")' "$W/q1-owed.html")" '4 keyless last'
+equals 'R1: every (n, key, priority) on the page equals the queue lines' "$(qtriples "$W/q1.html")" "$(grep "^# queue${TAB}" "$QF/expected.txt" | cut -f2-4)"
+contains 'R1: a numbered card shows its number and priority' "$(grep -F "data-key=\"$KP-104\"" "$W/q1.html")" '<span class="qn">#2 · Highest</span>'
+contains 'R1: the plan group stays as a label, not an order' "$(grep -F "data-key=\"$KP-110\"" "$W/q1.html")" '<span class="grp">plan: '
+contains 'R1: the page names the doc the order came from' "$(cat "$W/q1.html")" 'queue: order of chief-doc'
+qvariant other 's/doc=chief-doc/doc=other-chief/'
+qrender "$W/q1o.html" --queue-file "$W/other.queue"
+contains 'R1: another chief doc names itself' "$(cat "$W/q1o.html")" 'queue: order of other-chief'
+qvariant markup 's/doc=chief-doc/doc=<i>x<\/i>/'
+qrender "$W/q1m.html" --queue-file "$W/markup.queue"
+contains 'R1: a doc stem is escaped on the page' "$(cat "$W/q1m.html")" 'queue: order of &lt;i&gt;x&lt;/i&gt;'
+qrender "$W/q1r.html" --queue-unavailable '<b>r</b>'
+contains 'R3: an unavailable reason is escaped on the page' "$(cat "$W/q1r.html")" 'queue unavailable — &lt;b&gt;r&lt;/b&gt;'
+contains 'R2: a ticket with no Jira priority reads no priority' "$(grep -F "data-key=\"$KP-109\"" "$W/q1.html")" '<span class="qn">#9 · no priority</span>'
+qrender "$W/q3-none.html"
+q_plain="$(qorder "$W/q3-none.html" 'To Do')"
+r3() {
+    contains "R3: $1 says the queue is unavailable" "$(cat "$W/$2")" "queue unavailable — $3"
+    not_contains "R3: $1 numbers no card" "$(cat "$W/$2")" 'class="qn"'
+    equals "R3: $1 keeps today's order" "$(qorder "$W/$2" 'To Do')" "$q_plain"
+}
+r3 'no --queue-file' q3-none.html 'no queue file'
+if [ "$q_plain" != "$q_todo" ]; then pass 'R3 control: the plan order differs from the queue order'; else fail 'R3 control: the plan order differs from the queue order'; fi
+qrender "$W/q3-rf.html" --queue-unavailable read-failed
+r3 'a failed read' q3-rf.html 'read-failed'
+printf '# gh-stall GH-STALL main graphql next-dispatchable stall 2026-12-02T00:00:00Z\n' > "$W/stall.queue"
+qrender "$W/q3-p.html" --queue-file "$W/stall.queue"
+r3 'a paused read' q3-p.html 'paused'
+qvariant v8 "s/^# queue-head${TAB}v9${TAB}/# queue-head${TAB}v8${TAB}/"
+qrender "$W/q3-v8.html" --queue-file "$W/v8.queue"
+r3 'another version' q3-v8.html 'queue is for v8'
+qvariant short "\$d"
+qrender "$W/q3-s.html" --queue-file "$W/short.queue"
+r3 'nine lines under a head of 10' q3-s.html 'incomplete'
+qvariant dup "s/${TAB}HIMMEL-110${TAB}/${TAB}HIMMEL-109${TAB}/"
+qrender "$W/q3-d.html" --queue-file "$W/dup.queue"
+r3 'a duplicate key' q3-d.html 'incomplete'
+qvariant gap "s/^# queue${TAB}10${TAB}/# queue${TAB}11${TAB}/"
+qrender "$W/q3-g.html" --queue-file "$W/gap.queue"
+r3 'an n gap' q3-g.html 'incomplete'
+: > "$W/empty.queue"
+qrender "$W/q3-e.html" --queue-file "$W/empty.queue"
+r3 'a file with no head' q3-e.html 'no head'
+printf '# queue-head\tv9\t0\tdoc=chief-doc\tpline=none\towners=known\n' > "$W/zero.queue"
+qrender "$W/q3-z.html" --queue-file "$W/zero.queue"
+not_contains 'R3: a head with N 0 is valid' "$(cat "$W/q3-z.html")" 'queue unavailable'
+vfp0="$(qvfp base "$QF/expected.txt")"
+equals 'R4 control: the base render wrote a 16-hex .vfp' "$(printf '%s' "$vfp0" | grep -cE '^[0-9a-f]{16}$')" 1
+qvariant prio "s/${TAB}HIMMEL-104${TAB}Highest${TAB}/${TAB}HIMMEL-104${TAB}Low${TAB}/"
+awk -F '\t' -v OFS='\t' 'NR == 2 { held = $0; next } NR == 3 { $2 = 1; print; split(held, f, "\t"); f[2] = 2; print f[1], f[2], f[3], f[4], f[5], f[6]; next } { print }' "$QF/expected.txt" > "$W/swap.queue"
+qrender "$W/q4-swap.html" --queue-file "$W/swap.queue"
+equals 'R4 control: the swapped queue is valid and runs in its new order' "$(qorder "$W/q4-swap.html" 'To Do' | cut -d, -f1-2)" "$KP-104,$KP-103"
+qvariant pline 's/pline=59e73a8a/pline=00000000/'
+qvariant title "s/${TAB}q highest\$/${TAB}q highest renamed/"
+for v in prio swap pline other; do
+    r4_got="$(qvfp "$v" "$W/$v.queue")"
+    if printf '%s' "$r4_got" | grep -qE '^[0-9a-f]{16}$' && [ "$r4_got" != "$vfp0" ]; then pass "R4: a changed $v moves .vfp"; else fail "R4: a changed $v moves .vfp (got '$r4_got')"; fi
+done
+equals 'R4: a queue line title alone leaves .vfp' "$(qvfp title "$W/title.queue")" "$vfp0"
+sed "s/owners=known/owners=unknown/; s/${TAB}incoming${TAB}/${TAB}owner-unknown${TAB}/" "$QF/expected.txt" > "$W/prod.queue"
+qrender "$W/q5.html" --queue-file "$W/prod.queue"
+equals 'R5: the production head (owners=unknown) numbers every card as R1 does' "$(qtriples "$W/q5.html")" "$(qtriples "$W/q1.html")"
 
 printf '%s\n' "$fails failure(s)"
 [ "$fails" -eq 0 ]

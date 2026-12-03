@@ -12,7 +12,11 @@
 # Refused means all three: a real target, a test signal, and not a VM or container.
 #
 # A real target: a path under the passwd home ($HOME is not trusted, a fixture sets it) outside any
-# worktree; --real (no path, e.g. the live notifier); or --tool NAME resolving to a system dir or under the home.
+# worktree and outside the test scratch; a RAM-backed path (/dev/shm, a tmpfs or ramfs mount, or
+# any path whose filesystem type cannot be read: himmel_tmp_ram in himmel-tmp.sh);
+# --real (no path, e.g. the live notifier); or --tool NAME resolving to a system dir or under the
+# home. Test scratch is only run.* and session.* under <passwd home>/himmel_tmp that is not
+# RAM-backed. A TMPDIR outside that scratch (unset is /tmp) refuses as well.
 # A tool found anywhere else is a stub. A tool found nowhere has nothing to reach.
 # A test signal: HIMMEL_TEST_FIXTURE=1, NODE_ENV=test, a test runner among this process's ancestors,
 # or --temp-source DIR under a temp root (a real target fed from a temp dir is a test, even detached).
@@ -25,7 +29,9 @@
 #
 # Seams only ever add what counts as real, so none of them can open the guard:
 # HIMMEL_REAL_STATE_EXTRA_ROOTS, HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS (colon lists) and
-# HIMMEL_REAL_STATE_ASSUME_STATION=1 (skip the VM check).
+# HIMMEL_REAL_STATE_ASSUME_STATION=1 (skip the VM check), and HIMMEL_TMP_FSTYPE_UNKNOWN=1 (treat
+# the filesystem type as unreadable). Scratch is decided by path alone, never by HOME or
+# HIMMEL_TMP_ROOT, so no setting can make a path in the real home count as scratch.
 set -uo pipefail
 set -f
 
@@ -75,9 +81,29 @@ real_path() {
     p="$(realpath -m -- "$1" 2>/dev/null)" || return 0
     [ -n "$p" ] || return 0
     in_list "$p" "${HIMMEL_REAL_STATE_EXTRA_ROOTS:-}" && return 0
+    himmel_tmp_ram "$p" && return 0
     [ -n "$home" ] || return 0
     case "$p" in */.claude/worktrees/*) return 1 ;; esac
+    scratch_path "$p" && return 1
     under "$p" "$home"
+}
+
+# shellcheck source=himmel-tmp.sh
+# shellcheck disable=SC1091
+. "${BASH_SOURCE[0]%/*}/himmel-tmp.sh" 2>/dev/null \
+    || himmel_tmp_ram() { case "$1" in /tmp|/tmp/*|/var/tmp|/var/tmp/*|/dev/shm|/dev/shm/*) return 0 ;; esac; return 1; }
+scratch_path() {
+    [ -n "$home" ] || return 1
+    himmel_tmp_ram "$1" && return 1
+    case "$1" in "$home"/himmel_tmp/run.[!/]*|"$home"/himmel_tmp/session.[!/]*) return 0 ;; esac
+    return 1
+}
+
+scratch_outside() {
+    local t
+    t="$(realpath -m -- "${TMPDIR:-/tmp}" 2>/dev/null)" || return 0
+    [ -d "$t" ] || return 0
+    ! scratch_path "$t"
 }
 
 real_tool() {
@@ -101,7 +127,11 @@ any_real() {
 }
 
 targets=("$@")
-any_real || exit 0
+why=real
+if ! any_real; then
+    scratch_outside || exit 0
+    why=scratch
+fi
 
 is_test_name() { case "${1##*/}" in test-*|test_*|*.test.*|*.test|*_test.*) return 0 ;; esac; return 1; }
 is_runner_name() { case "${1##*/}" in vitest*|pytest*|py.test|jest*|bats|mocha*|playwright|playwright-test|ava|ctest|phpunit*|rspec*) return 0 ;; esac; return 1; }
@@ -223,8 +253,14 @@ if [ "$quiet" != 1 ]; then
     branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || branch=""
     [ "$branch" = HEAD ] && branch=""
     {
-        printf 'REFUSED %s: a test on the station cannot write real station state (%s). Test signal: %s. Nothing was written.\n' \
-            "$label" "${*:-${tool:-the live service}}" "$signal"
+        if [ "$why" = scratch ]; then
+            printf 'REFUSED %s: a test on the station runs its scratch outside %s/himmel_tmp/run.* and session.* (TMPDIR=%s). Test signal: %s. Nothing was written.\n' \
+                "$label" "${home:-<home>}" "${TMPDIR:-/tmp}" "$signal"
+            printf 'Run it through the suite wrapper, which gives it a run dir there: bash scripts/quiet-run.sh suite -- <command>\n'
+        else
+            printf 'REFUSED %s: a test on the station cannot write real station state (%s). Test signal: %s. Nothing was written.\n' \
+                "$label" "${*:-${tool:-the live service}}" "$signal"
+        fi
         if [ -n "$suite" ]; then
             printf 'Run this suite on a test VM: bash scripts/vm/guest-exec.sh himmel-ar-1 -- env -C himmel bash %s\n' "$suite"
             printf 'The VM must be on and its checkout must hold this branch first: uv run scripts/lib/vmsdk.py himmel-ar-1 up, then uv run scripts/lib/vmsdk.py himmel-ar-1 clone %s\n' "${branch:-<branch>}"

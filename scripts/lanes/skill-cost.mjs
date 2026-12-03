@@ -106,17 +106,21 @@ function decodeScalar(value) {
   return trimmed;
 }
 
-// This intentionally reads only the three routing fields. It is not a YAML
+// This intentionally reads only the routing fields. It is not a YAML
 // parser, but it does join indented continuation/folded lines so wrapped skill
 // descriptions are measured as one scalar instead of being silently truncated
 // at the first physical line.
 export function readSkillFrontmatter(markdown) {
   const frontmatter = markdown.match(/^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)?.[1];
-  const fields = { name: '', description: '', whenToUse: '' };
+  const fields = { name: '', description: '', whenToUse: '', disableModelInvocation: false };
   if (frontmatter === undefined) return fields;
 
   const lines = frontmatter.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
+    if (/^disable-model-invocation\s*:\s*["']?true["']?\s*$/.test(lines[i])) {
+      fields.disableModelInvocation = true;
+      continue;
+    }
     const match = lines[i].match(/^(name|description|when_to_use)\s*:\s*(.*)$/);
     if (!match) continue;
 
@@ -175,6 +179,7 @@ export function makeEntry(scope, markdownPath, fallbackName, symlinked, skipped)
     name,
     description: frontmatter.description,
     whenToUse: frontmatter.whenToUse,
+    modelInvocable: !frontmatter.disableModelInvocation,
     chars: name.length + 2 + routingText.length,
     routingChars: routingText.length,
     countedRoutingChars,
@@ -362,21 +367,31 @@ export function vendoredRoot(filePath, repoRoot = resolve(process.cwd())) {
   }
 }
 
+export const WHEN_TAG = /(^|[.;:!?)—–]\s+)Use (when|for|to|before|after|if|on|whenever)( [^ .;:!?]+){2}/;
+
+const isCodexMirror = (file) => resolve(file).split(sep).join('/').includes('/.agents/skills/');
+const isCommandFile = (file) => basename(dirname(resolve(file))) === 'commands';
+
 // the listing pays for every description byte on every session
 // start, so a cap needs a gate. Takes explicit paths (pre-commit passes staged
 // filenames; CI passes the tracked globs) rather than re-scanning a whole tree.
-export function lintDescriptions(files, maxDesc) {
-  return files
-    .map((file) => ({ file, length: readSkillFrontmatter(readFileSync(file, 'utf8')).description.length }))
-    .filter((entry) => {
-      if (entry.length <= maxDesc) return false;
-      const root = vendoredRoot(entry.file);
-      if (root) {
-        process.stderr.write(`skill-cost: skipping ${entry.file}: vendored per ${join(root, 'VENDORED.md')}\n`);
-        return false;
-      }
-      return true;
-    });
+export function lintDescriptions(files, { manualMax, modelMax = 250 }) {
+  const offenders = [];
+  for (const file of files) {
+    const fm = readSkillFrontmatter(readFileSync(file, 'utf8'));
+    const flat = fm.disableModelInvocation || isCodexMirror(file) || isCommandFile(file);
+    const cap = flat ? manualMax : modelMax;
+    const length = fm.description.length;
+    const untagged = !flat && !WHEN_TAG.test(fm.description);
+    if (length <= cap && !untagged) continue;
+    const root = vendoredRoot(file);
+    if (root) {
+      process.stderr.write(`skill-cost: skipping ${file}: vendored per ${join(root, 'VENDORED.md')}\n`);
+      continue;
+    }
+    offenders.push({ file, length, cap, overCap: length > cap, untagged });
+  }
+  return offenders;
 }
 
 // Claude Code substitutes $ARGUMENTS/$<digit> for the caller's
@@ -487,6 +502,8 @@ function emptyScope(scope) {
     scope,
     entries: 0,
     chars: 0,
+    listedEntries: 0,
+    listedChars: 0,
     estimatedTokens: 0,
     bodyBytes: 0,
     bodyKB: 0,
@@ -506,6 +523,10 @@ export function summarizeSkillCosts(entries, skipped = []) {
     for (const summary of [scope, total]) {
       summary.entries++;
       summary.chars += entry.chars;
+      if (entry.modelInvocable) {
+        summary.listedEntries++;
+        summary.listedChars += entry.chars;
+      }
       summary.bodyBytes += entry.bodyBytes;
       summary.symlinked += entry.symlinked ? 1 : 0;
       summary.truncated += entry.truncated ? 1 : 0;
@@ -534,11 +555,12 @@ export function summarizeSkillCosts(entries, skipped = []) {
 
 function formatTable(summary) {
   const rows = [...summary.scopes, summary.total];
-  const headers = ['scope', 'entries', 'uncapped chars', 'est. tokens (chars/4)', 'body KB', 'symlinked', 'truncated', 'skipped'];
+  const headers = ['scope', 'entries', 'uncapped chars', 'listed chars', 'est. tokens (chars/4)', 'body KB', 'symlinked', 'truncated', 'skipped'];
   const values = rows.map((row) => [
     row.scope,
     String(row.entries),
     String(row.chars),
+    String(row.listedChars),
     Number.isInteger(row.estimatedTokens) ? String(row.estimatedTokens) : row.estimatedTokens.toFixed(1),
     row.bodyKB.toFixed(1),
     String(row.symlinked),
@@ -567,6 +589,7 @@ function parseCliArgs(argv) {
   const files = [];
   let mode = 'table';
   let maxDesc;
+  let modelMaxDesc = 250;
   let checkPositionalArgs = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -587,6 +610,12 @@ function parseCliArgs(argv) {
       if (!Number.isInteger(maxDesc) || maxDesc <= 0) throw new Error('--max-desc requires a positive integer');
       continue;
     }
+    if (arg === '--model-max-desc') {
+      if (argv[i + 1] === undefined) throw new Error('--model-max-desc requires a value');
+      modelMaxDesc = Number(argv[++i]);
+      if (!Number.isInteger(modelMaxDesc) || modelMaxDesc <= 0) throw new Error('--model-max-desc requires a positive integer');
+      continue;
+    }
     if (arg === '--check-positional-args') {
       checkPositionalArgs = true;
       continue;
@@ -598,17 +627,18 @@ function parseCliArgs(argv) {
   if (maxDesc !== undefined && mode !== 'table') throw new Error(`--max-desc cannot be combined with --${mode}`);
   if (checkPositionalArgs && mode !== 'table') throw new Error(`--check-positional-args cannot be combined with --${mode}`);
   if (checkPositionalArgs && maxDesc !== undefined) throw new Error('--check-positional-args cannot be combined with --max-desc');
-  return { mode, options, maxDesc, checkPositionalArgs, files };
+  return { mode, options, maxDesc, modelMaxDesc, checkPositionalArgs, files };
 }
 
 function runCli(argv) {
-  const { mode, options, maxDesc, checkPositionalArgs, files } = parseCliArgs(argv);
+  const { mode, options, maxDesc, modelMaxDesc, checkPositionalArgs, files } = parseCliArgs(argv);
   if (maxDesc !== undefined) {
     if (files.length === 0) throw new Error('--max-desc requires at least one file path');
-    const offenders = lintDescriptions(files, maxDesc);
+    const offenders = lintDescriptions(files, { manualMax: maxDesc, modelMax: modelMaxDesc });
     if (offenders.length === 0) return;
-    for (const { file, length } of offenders) {
-      process.stderr.write(`skill-cost: ${file}: description is ${length} chars (cap ${maxDesc})\n`);
+    for (const { file, length, cap, overCap, untagged } of offenders) {
+      if (overCap) process.stderr.write(`skill-cost: ${file}: description is ${length} chars (cap ${cap})\n`);
+      if (untagged) process.stderr.write(`skill-cost: ${file}: no when clause: add a sentence starting "Use when", "Use for" or "Use to"\n`);
     }
     process.exit(1);
   }
@@ -626,7 +656,7 @@ function runCli(argv) {
   if (mode === 'json') {
     process.stdout.write(JSON.stringify({ entries, skipped, summary }, null, 2) + '\n');
   } else if (mode === 'estimate') {
-    process.stdout.write(`UNCAPPED total: ${summary.total.chars} chars (${summary.total.estimatedTokens} estimated tokens at chars/4)\n${summary.caveat}\n`);
+    process.stdout.write(`UNCAPPED total: ${summary.total.chars} chars (${summary.total.estimatedTokens} estimated tokens at chars/4); listed: ${summary.total.listedChars} chars over ${summary.total.listedEntries} model-invocable entries\n${summary.caveat}\n`);
     if (skipped.length > 0) {
       const skippedList = skipped.map((skip) => `  ${skip.path} (${skip.code})`).join('\n');
       process.stderr.write(`skill-cost: WARNING - ${skipped.length} path(s) skipped due to filesystem errors; this total is UNDERSTATED.\n${skippedList}\n`);

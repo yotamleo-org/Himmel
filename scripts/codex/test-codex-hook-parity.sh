@@ -160,7 +160,7 @@ CODEX_ONLY="block-terminal-write-fence.sh end-session-wiki.sh"
 # Claude-side guards that MUST also be wired on Codex. The checks above run only
 # from Codex to Claude, so a guard never ported to Codex would pass them silently.
 #   peer-taint-*.sh : a session that read peer text is restricted on either harness.
-CODEX_PORTED="peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh guard-t3-thread-tools.sh block-t3code-unwatch-open-pr.sh"
+CODEX_PORTED="peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh guard-t3-thread-tools.sh block-t3code-unwatch-open-pr.sh"
 
 # Claude Stop/SessionEnd hooks deliberately not mirrored to Codex Stop/SessionEnd.
 CLAUDE_END_ONLY=(
@@ -180,6 +180,8 @@ CLAUDE_END_ONLY=(
                              # enforce is itself Claude-only (chief-kit/tick.sh's
                              # own header: "Linux-only... Bash 3.2-compatible" with
                              # no Codex wiring). Not ported.
+  stop-chief-ask-mirror.sh
+  stop-chief-telegram-reply.sh
   readiness-session.sh     # deliberate: the readiness role is a native-lane (Claude Code)
                              # launch only -- headed-arm-worker.sh refuses --profile readiness
                              # on every other lane and the startup config it writes must say
@@ -188,6 +190,7 @@ CLAUDE_END_ONLY=(
                              # attempt directory for it to act on. The Codex wrapper forwards
                              # only the script name (no verb operand such as `cleanup`) to the
                              # adapter, so a mirror would also need a wrapper change. Not ported.
+  record-subagent-state.sh
 )
 
 echo "== codex hook inventory parity =="
@@ -427,7 +430,8 @@ chain_deny "Codex PowerShell chain denies a live settings write (block-edit-live
 
 TMP_T3_STUB="$(mktemp -d "${TMPDIR:-/tmp}/codex-parity-t3.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP_T3_STUB"' EXIT
-mkdir -p "$TMP_T3_STUB/home/.himmel" "$TMP_T3_STUB/bin"
+mkdir -p "$TMP_T3_STUB/home/.himmel" "$TMP_T3_STUB/home/.t3/userdata" "$TMP_T3_STUB/bin"
+printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$TMP_T3_STUB/home/.t3/userdata/settings.json"
 cat > "$TMP_T3_STUB/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '{"state":"OPEN","mergeStateStatus":"BLOCKED","reviewDecision":""}\n'
@@ -435,20 +439,23 @@ EOF
 chmod +x "$TMP_T3_STUB/bin/gh"
 
 mcp_chain_deny() {
-  local label="$1" tool="$2" args="$3" chain payload out
+  local label="$1" tool="$2" args="$3" want="${4:-}" chain payload out
   chain="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "mcp__.*") | .hooks[0].command' .codex/hooks.json \
     | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
   payload="$(jq -cn --arg t "$tool" --argjson a "$args" --arg d "$PWD" \
     '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:$d}')"
-  out="$(printf '%s' "$payload" | HOME="$TMP_T3_STUB/home" PATH="$TMP_T3_STUB/bin:$PATH" CLAUDE_PROJECT_DIR="$PWD" bash .codex/codex-hook-adapter.sh "$chain" 2>&1 || true)"
+  out="$(printf '%s' "$payload" | HOME="$TMP_T3_STUB/home" T3CODE_HOME="$TMP_T3_STUB/home/.t3" PATH="$TMP_T3_STUB/bin:$PATH" CLAUDE_PROJECT_DIR="$PWD" bash .codex/codex-hook-adapter.sh "$chain" 2>&1 || true)"
   case "$out" in
-    *'"permissionDecision":"deny"'*) echo "  ok   $label";;
+    *'"permissionDecision":"deny"'*"$want"*) echo "  ok   $label";;
     *) echo "  FAIL $label: no deny ($out)"; fails=$((fails + 1));;
   esac
 }
-mcp_chain_deny "Codex MCP chain denies off-allowlist T3 instance (guard-t3-thread-tools)" "mcp__t3-code__t3_thread_launch" '{"title":"Work","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon"}}'
+mcp_chain_deny "Codex MCP chain denies a bypass T3 instance (guard-t3-thread-tools)" "mcp__t3-code__t3_thread_launch" '{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}' "carries a himmel bypass flag"
 mcp_chain_deny "Codex MCP chain denies -chief T3 thread title (guard-t3-thread-tools)" "mcp__t3-code__t3_thread_update" '{"action":"rename","title":"ops-chief"}'
 mcp_chain_deny "Codex MCP chain denies unwatch on OPEN PR (block-t3code-unwatch-open-pr)" "mcp__t3-code__unwatch_pull_request" '{"url":"https://github.com/o/r/pull/123"}'
+mcp_chain_deny "Codex MCP chain denies a Codex-spelled bypass launch (guard-t3-thread-tools)" "mcp__t3_code__t3_thread_launch" '{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}' "carries a himmel bypass flag"
+mcp_chain_deny "Codex MCP chain denies a Codex-spelled -chief title (guard-t3-thread-tools)" "mcp__t3_code__t3_thread_update" '{"action":"rename","title":"ops-chief"}' "chief-shaped"
+mcp_chain_deny "Codex MCP chain denies a direct-server bypass delegate_task (guard-t3-thread-tools)" "mcp__t3_code_direct__delegate_task" '{"task":"x","target":{"providerInstanceId":"claudeBypass"}}' "carries a himmel bypass flag"
 
 if [ "$fails" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $fails case(s) failed"; exit 1

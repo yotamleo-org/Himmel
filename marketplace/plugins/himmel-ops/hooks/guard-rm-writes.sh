@@ -2,7 +2,7 @@
 # guard-rm-writes.sh — PreToolUse hook (matcher
 # "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*").
 #
-# Two fences around the release engine's authority files (design §5.1/§11.3).
+# Three fences around the release engine's authority files (design §5.1/§11.3).
 #
 # Mode 1, EVERY session: the authority files of a release state directory
 # <any>/release/<R>/ — release.json, lease.json, rulings.jsonl, operator.jsonl,
@@ -14,6 +14,12 @@
 # release-manager exports HIMMEL_RELEASE_MANAGER=1, HIMMEL_RM_DOC and
 # HIMMEL_RM_RELEASE; this guard then holds the session to its Jira, file and
 # MCP allowlists.
+#
+# Mode 3, the signer session (the chief-split signing addendum): headed-arm.sh
+# --role signer exports HIMMEL_SIGNER=1 and the HIMMEL_SIGN_KEY, _RELEASE, _SPEC,
+# _PLAN, _SPEC_RETURN and _PLAN_RETURN values, plus HIMMEL_SIGNER_DOC; this guard
+# then holds the session to the one sign command, its own doc, one new decision
+# file and its own scratchpad. It runs ahead of the mode 1 "release" prefilter.
 #
 # Delivered by the himmel-ops PLUGIN lane so mode 1 fires in every session,
 # inside a checkout or not. The plugin copy is byte-identical to this file and
@@ -55,9 +61,32 @@
 #     proposals/** of release/$HIMMEL_RM_RELEASE beside the doc or at
 #     $HANDOVER_DIR/<user>/<repo>/; /tmp/claude-<uid>/ (the session scratchpad).
 #
+# TRIP CONDITION, mode 3 (HIMMEL_SIGNER truthy, i.e. not empty, 0, false, off or
+#   no, case-insensitive: the same rule as chief_worker() in go-gate.sh; mode 3
+#   replaces mode 2 when both markers are set; every deny reason starts
+#   "signer write-deny: "):
+#   any tool — HIMMEL_SIGN_KEY, _RELEASE, _SPEC, _PLAN, _SPEC_RETURN, _PLAN_RETURN
+#     or HIMMEL_SIGNER_DOC is unset or empty.
+#   Bash — mode 2's text, git and gh lists (the same list data), plus headed-arm,
+#     chief.sh, owe.sh, fleet-manifest.sh, merge-fork-pr, holds.py,
+#     stop-worker-processes, chief-route.ts, go-batch, auto-go, write-verdict, and any
+#     text naming HIMMEL_SIGNER; or a Jira CLI invocation outside:
+#       get; release sign-check; release spec-check;
+#       release signer-check <HIMMEL_SIGN_KEY> --spec <HIMMEL_SIGN_SPEC>;
+#       release operator spec <HIMMEL_SIGN_RELEASE> --keys <KEY> --spec <S> --plan <P>
+#         --verdict <SR> --verdict <PR> --decision <digits> --verbatim-file
+#         <doc dir>/specs/decisions/verbatim-decision-<digits>-<name>.txt, in that
+#         order and with no other flag (key and paths equal their HIMMEL_SIGN_* values).
+#   mcp__* — any tool but qmd.
+#   Write|Edit|MultiEdit|NotebookEdit — the path is relative, has a ".." segment,
+#     does not resolve, or resolves outside: $HIMMEL_SIGNER_DOC; one decision
+#     file <doc dir>/specs/decisions/verbatim-decision-<digits>-<name>.txt that does
+#     not exist yet; <the uid's claude scratch root>/<project dir>/<session_id>/scratchpad/**
+#     (the mode 2 scratch root), with session_id read from the payload.
+#
 # DEFAULT ACTION: mode 1 fails OPEN on its own infrastructure (no jq, an
-# unparseable payload) so it can never brick an ordinary session. Mode 2 is a
-# SECURITY FENCE and fails CLOSED: missing jq, an unparseable payload or a
+# unparseable payload) so it can never brick an ordinary session. Modes 2 and 3
+# are SECURITY FENCES and fail CLOSED: missing jq, an unparseable payload or a
 # field of the wrong type all DENY.
 #
 # RESIDUAL (deliberate): the Bash checks are textual, not a shell parser —
@@ -72,7 +101,8 @@
 #
 # BYPASS: mode 1 has no in-session bypass — the release CLI is the writer, and
 # an operator's own terminal is not hooked. Mode 2: launch the session without
-# --profile release-manager (the marker is then unset).
+# --profile release-manager (the marker is then unset). Mode 3: launch the
+# session without --role signer (HIMMEL_SIGNER is then unset).
 #
 # Bash 3.2-compatible. Exit codes: 0 allow (no output); 2 deny (JSON
 # hookSpecificOutput with permissionDecision "deny" on stdout,
@@ -83,31 +113,54 @@ set -uo pipefail
 RM=0
 [ "${HIMMEL_RELEASE_MANAGER:-}" = "1" ] && RM=1
 
+SG=0
+case "${HIMMEL_SIGNER:-}" in
+    "") ;;
+    *)
+        sg_val="${HIMMEL_SIGNER//[[:space:]]/}"
+        shopt -s nocasematch
+        case "$sg_val" in
+            "" | 0 | false | off | no) ;;
+            *) SG=1; RM=0 ;;
+        esac
+        shopt -u nocasematch
+        ;;
+esac
+PFX="release write-deny: "
+[ "$SG" -eq 1 ] && PFX="signer write-deny: "
+
 deny() {
     # deny <rule> <fragment>
     local reason hint
     hint="authority files are written only by node <repo>/scripts/jira/dist/index.js release <sub>"
     [ "$RM" -eq 1 ] && hint="a release manager rules through the release CLI and writes only its doc, reports and scratch"
+    [ "$SG" -eq 1 ] && hint="a signer reads, runs its one sign command and writes only its doc, one new decision file and its scratchpad"
     # swallow-ok: a jq failure falls back to a fixed deny reason; the call is still denied.
-    reason=$(printf '%s' "release write-deny: $1 ($2) — $hint" | jq -Rs . 2>/dev/null) \
-        || reason='"release write-deny: denied"'
+    reason=$(printf '%s' "$PFX$1 ($2) — $hint" | jq -Rs . 2>/dev/null) \
+        || reason="\"${PFX}denied\""
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
     exit 2
 }
 
-# fail <rule> <fragment> — an infrastructure failure: deny in mode 2, allow otherwise.
 fail() {
-    [ "$RM" -eq 1 ] && deny "$1" "$2"
+    { [ "$RM" -eq 1 ] || [ "$SG" -eq 1 ]; } && deny "$1" "$2"
     exit 0
 }
 
-# swallow-ok: an unreadable stdin reads as empty, and an empty payload fails closed in mode 2 below.
+# swallow-ok: an unreadable stdin reads as empty, and an empty payload fails closed in modes 2 and 3 below.
 input=$(cat 2>/dev/null || true)
-if [ "$RM" -eq 0 ]; then
+if [ "$RM" -eq 0 ] && [ "$SG" -eq 0 ]; then
     case "$input" in
         *release*) ;;
         *) exit 0 ;;
     esac
+fi
+
+if [ "$SG" -eq 1 ]; then
+    for sg_name in HIMMEL_SIGN_KEY HIMMEL_SIGN_RELEASE HIMMEL_SIGN_SPEC HIMMEL_SIGN_PLAN \
+        HIMMEL_SIGN_SPEC_RETURN HIMMEL_SIGN_PLAN_RETURN HIMMEL_SIGNER_DOC; do
+        [ -n "${!sg_name:-}" ] || deny "signer-env" "$sg_name unset or empty"
+    done
 fi
 
 command -v jq >/dev/null 2>&1 || fail "unparseable-payload" "jq not on PATH"
@@ -267,6 +320,50 @@ jira_ok() {
     esac
 }
 
+sg_sign_ok() {
+    local dec file prefix name doc_dir
+    doc_dir=$(resolve "$HIMMEL_SIGNER_DOC") || return 1
+    doc_dir="${doc_dir%/*}"
+    [ "$#" -eq 17 ] || return 1
+    [ "$1" = operator ] && [ "$2" = spec ] && [ "$3" = "$HIMMEL_SIGN_RELEASE" ] || return 1
+    [ "$4" = --keys ] && [ "$5" = "$HIMMEL_SIGN_KEY" ] || return 1
+    [ "$6" = --spec ] && [ "$7" = "$HIMMEL_SIGN_SPEC" ] || return 1
+    [ "$8" = --plan ] && [ "$9" = "$HIMMEL_SIGN_PLAN" ] || return 1
+    [ "${10}" = --verdict ] && [ "${11}" = "$HIMMEL_SIGN_SPEC_RETURN" ] || return 1
+    [ "${12}" = --verdict ] && [ "${13}" = "$HIMMEL_SIGN_PLAN_RETURN" ] || return 1
+    [ "${14}" = --decision ] && [ "${16}" = --verbatim-file ] || return 1
+    dec="${15}"; file="${17}"
+    case "$dec" in "" | *[!0-9]*) return 1 ;; esac
+    case "$file" in /*) ;; *) return 1 ;; esac
+    prefix="verbatim-decision-$dec-"
+    case "${file##*/}" in "$prefix"?*.txt) ;; *) return 1 ;; esac
+    name="${file##*/}"; name="${name#"$prefix"}"; name="${name%.txt}"
+    case "$name" in "" | *[!A-Za-z0-9-]*) return 1 ;; esac
+    [ ! -L "$file" ] || return 1
+    [ "$(resolve "${file%/*}")" = "$doc_dir/specs/decisions" ] || return 1
+    return 0
+}
+
+sg_jira_ok() {
+    local op="${1:-}"
+    shift || true
+    case "$op" in
+        get) return 0 ;;
+        release)
+            case "${1:-}" in
+                sign-check | spec-check) return 0 ;;
+                signer-check)
+                    [ "$#" -eq 4 ] && [ "$2" = "$HIMMEL_SIGN_KEY" ] && [ "$3" = "--spec" ] && [ "$4" = "$HIMMEL_SIGN_SPEC" ] ;;
+                operator) sg_sign_ok "$@" ;;
+                *) return 1 ;;
+            esac ;;
+        *) return 1 ;;
+    esac
+}
+
+MODE2_TEXT_DENY="worker-pr-open:pr-open merge-on-green:merge chief-kit/go.sh:go inbox-send:inbox-send worker-jira-status:jira-write"
+MODE3_TEXT_DENY="HIMMEL_SIGNER:marker-override headed-arm:headed-arm chief.sh:chief-only owe.sh:chief-only fleet-manifest.sh:chief-only merge-fork-pr:merge holds.py:chief-only stop-worker-processes:chief-only chief-route.ts:chief-only go-batch:go auto-go:go write-verdict:chief-only"
+
 case "$tool" in
     Bash)
         # swallow-ok: a jq failure takes the fail branch.
@@ -378,16 +475,18 @@ EOF
 $segments
 EOF
 
-        [ "$RM" -eq 1 ] || exit 0
+        [ "$RM" -eq 1 ] || [ "$SG" -eq 1 ] || exit 0
 
         case "$bare" in
-            *HIMMEL_RELEASE_MANAGER*) deny "marker-override" "command names HIMMEL_RELEASE_MANAGER" ;;
-            *leg-pr-open* | *worker-pr-open*) deny "pr-open" "worker-pr-open" ;;
-            *merge-on-green*) deny "merge" "merge-on-green" ;;
-            *console-kit/go.sh* | *chief-kit/go.sh*) deny "go" "chief-kit/go.sh" ;;
-            *inbox-send*) deny "inbox-send" "inbox-send" ;;
-            *worker-jira-status*) deny "jira-write" "worker-jira-status" ;;
+            *HIMMEL_RELEASE_MANAGER*) [ "$RM" -eq 1 ] && deny "marker-override" "command names HIMMEL_RELEASE_MANAGER" ;;
         esac
+        lists="$MODE2_TEXT_DENY"
+        [ "$SG" -eq 1 ] && lists="$MODE3_TEXT_DENY $MODE2_TEXT_DENY"
+        for entry in $lists; do
+            case "$bare" in
+                *"${entry%%:*}"*) deny "${entry#*:}" "${entry%%:*}" ;;
+            esac
+        done
 
         words=$(printf '%s' "$bare" | tr ';|&()<>`\n\t\r' '          ')
         if has_word git && has_word push commit merge rebase reset cherry-pick revert; then
@@ -420,7 +519,11 @@ EOF
             while [ "$#" -gt 0 ]; do
                 t="$1"; shift
                 is_jira_word "$t" || continue
-                jira_ok "$@" || deny "jira-write" "jira ${1:-<no op>} is outside the release-manager allowlist"
+                if [ "$SG" -eq 1 ]; then
+                    sg_jira_ok "$@" || deny "jira-write" "jira ${1:-<no op>} is outside the signer allowlist"
+                else
+                    jira_ok "$@" || deny "jira-write" "jira ${1:-<no op>} is outside the release-manager allowlist"
+                fi
             done
         done <<EOF
 $jsegs
@@ -428,10 +531,11 @@ EOF
         exit 0
         ;;
     mcp__*)
-        [ "$RM" -eq 1 ] || exit 0
+        [ "$RM" -eq 1 ] || [ "$SG" -eq 1 ] || exit 0
         case "$tool" in
             mcp__qmd__* | mcp__plugin_qmd_qmd__*) exit 0 ;;
         esac
+        [ "$SG" -eq 1 ] && deny "mcp" "$tool"
         lower=$(printf '%s' "$tool" | tr '[:upper:]' '[:lower:]')
         case "$lower" in
             *create* | *edit* | *update* | *transition* | *delete* | *add* | *remove* | *set*)
@@ -457,7 +561,7 @@ EOF
         esac
         [ -n "$resolved" ] && is_authority "$resolved" && deny "authority-write" "$resolved"
 
-        [ "$RM" -eq 1 ] || exit 0
+        [ "$RM" -eq 1 ] || [ "$SG" -eq 1 ] || exit 0
 
         case "$path" in
             /*) ;;
@@ -468,8 +572,49 @@ EOF
         esac
         [ -n "$resolved" ] || deny "write-outside" "path does not resolve"
 
+        if [ "$SG" -eq 1 ]; then
+            sg_doc=""
+            case "$HIMMEL_SIGNER_DOC" in
+                /*.md) sg_doc=$(resolve "$HIMMEL_SIGNER_DOC") || sg_doc="" ;;
+            esac
+            [ -n "$sg_doc" ] || deny "write-outside" "HIMMEL_SIGNER_DOC is not an absolute .md path"
+            [ "$resolved" = "$sg_doc" ] && exit 0
+            sg_dir="${sg_doc%/*}/specs/decisions"
+            if [ "${resolved%/*}" = "$sg_dir" ]; then
+                sg_leaf="${resolved##*/}"
+                case "$sg_leaf" in
+                    verbatim-decision-*-?*.txt)
+                        sg_core="${sg_leaf#verbatim-decision-}"; sg_core="${sg_core%.txt}"
+                        sg_dig="${sg_core%%-*}"; sg_nm="${sg_core#*-}"
+                        case "$sg_dig" in "" | *[!0-9]*) deny "write-outside" "$resolved" ;; esac
+                        case "$sg_nm" in "" | *[!A-Za-z0-9-]*) deny "write-outside" "$resolved" ;; esac
+                        { [ -e "$resolved" ] || [ -L "$path" ]; } && deny "decision-exists" "$resolved"
+                        exit 0
+                        ;;
+                esac
+            fi
+        fi
+
         # swallow-ok: no scratch dir means no scratch allowance.
         tmpscratch=$(resolve "/tmp/claude-$(id -u 2>/dev/null)") || tmpscratch=""
+        if [ "$SG" -eq 1 ]; then
+            # swallow-ok: a payload without a string session_id gets no scratchpad allowance.
+            sg_sid=$(printf '%s' "$input" | jq -r '.session_id | select(type == "string") // empty' 2>/dev/null) || sg_sid=""
+            case "$sg_sid" in "" | . | .. | *[!A-Za-z0-9._-]*) sg_sid="" ;; esac
+            id -u >/dev/null 2>&1 || tmpscratch=""
+            if [ -n "$sg_sid" ] && [ -n "$tmpscratch" ]; then
+                case "$resolved" in
+                    "$tmpscratch"/*)
+                        sg_rest="${resolved#"$tmpscratch"/}"
+                        sg_rest="${sg_rest#*/}"
+                        case "$sg_rest" in
+                            "$sg_sid"/scratchpad/?*) exit 0 ;;
+                        esac
+                        ;;
+                esac
+            fi
+            deny "write-outside" "$resolved"
+        fi
         if [ -n "$tmpscratch" ]; then
             case "$resolved" in
                 "$tmpscratch"/*) exit 0 ;;

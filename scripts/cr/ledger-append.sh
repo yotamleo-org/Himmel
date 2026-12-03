@@ -74,18 +74,21 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/anchor-handoff.sh" || exit 2
 _kf_default="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/known-findings.json"
 kind="${1:-}"; shift || true
-case "$kind" in
-  finding|avail|usage|amend|attempt|delegation|score|ci-red-unlock|preflight|blast|comments|disposition|dependabot-go|round-scope|impacted|security-audit) ;;
-  *) echo "ledger-append.sh: kind must be finding|avail|usage|amend|attempt|delegation|score|ci-red-unlock|preflight|blast|comments|disposition|dependabot-go|round-scope|impacted|security-audit" >&2; exit 2;;
+la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage"
+case "$kind" in *[!a-z-]*) _kind_chk="" ;; *) _kind_chk="$kind" ;; esac
+case " $la_kinds batch " in
+  *" $_kind_chk "*) ;;
+  *) echo "ledger-append.sh: kind must be ${la_kinds// /|}|batch" >&2; exit 2;;
 esac
 
 branch="" caller_branch="" head="" model="" responding_model="" id="" severity="" file="" line="" verdict="" status="" artifact="diff" perspective="off"
 prompt_chars="" response_chars="" reason="" detail="" deferred_to="" fu_class="" fu_why="" set_pairs="" attempt_num="" duration_secs="" batch_file="" text=""
 round="" disposition_round="" hit_pairs=""
-crit_n="" imp_n="" sug_n="" dropped_n="" raw_path=""
+crit_n="" imp_n="" sug_n="" dropped_n="" raw_path="" effort=""
 target_head="" disposition="" source="" attest="" pr="" mac=""
 scope="" base_sha="" from_sha="" impacted_n="" unverdicted_n="" skip_n="" rc_n="" hard="-" critic_exit="" persp_sha="" report="" report_sha=""
-local_pass_file="" ruled_skip_file="" count_n=""
+local_pass_file="" ruled_skip_file="" count_n="" rekey_mode=0
+suites_blob="" list_mb="" lister_id="" ops_file="" lineage_kind="" family="" actor=""
 while [ $# -gt 0 ]; do case "$1" in
   --branch) branch="$2"; shift 2;; --head) head="$2"; shift 2;;
   --model) model="$2"; shift 2;; --responding-model) responding_model="$2"; shift 2;;
@@ -105,17 +108,28 @@ while [ $# -gt 0 ]; do case "$1" in
   --critical) crit_n="$2"; shift 2;; --important) imp_n="$2"; shift 2;;
   --suggestions) sug_n="$2"; shift 2;; --dropped) dropped_n="$2"; shift 2;;
   --raw-path) raw_path="$2"; shift 2;;
+  --effort) effort="$2"; shift 2;;
   --set) set_pairs="$set_pairs$2"$'\n'; shift 2;;
   --hit) hit_pairs="$hit_pairs$2"$'\n'; shift 2;;
   --attempt) attempt_num="$2"; shift 2;; --duration-secs) duration_secs="$2"; shift 2;;
   --batch-file) batch_file="$2"; shift 2;;
+  --ops-file) [ -n "${2:-}" ] || { echo "ledger-append.sh: --ops-file requires a path" >&2; exit 2; }
+    ops_file="$2"; shift 2;;
   --target-head) target_head="$2"; shift 2;; --disposition) disposition="$2"; shift 2;;
   --source) source="$2"; shift 2;; --attest) attest="$2"; shift 2;;
+  --kind-of|--family|--actor)
+    if [ "$kind" != lineage ] || [ "$#" -lt 2 ]; then
+      echo "ledger-append.sh: $1 requires a value and the lineage kind" >&2
+      exit 2
+    fi
+    case "$1" in --kind-of) lineage_kind="$2" ;; --family) family="$2" ;; --actor) actor="$2" ;; esac
+    shift 2;;
   --pr) pr="$2"; shift 2;; --mac) mac="$2"; shift 2;;
   --scope) scope="$2"; shift 2;; --base-sha) base_sha="$2"; shift 2;; --from) from_sha="$2"; shift 2;;
   --impacted) impacted_n="$2"; shift 2;; --unverdicted) unverdicted_n="$2"; shift 2;;
   --skip) skip_n="$2"; shift 2;; --rc) rc_n="$2"; shift 2;;
   --local-pass-file) local_pass_file="$2"; shift 2;; --ruled-skip-file) ruled_skip_file="$2"; shift 2;;
+  --suites-blob) suites_blob="$2"; shift 2;; --mb) list_mb="$2"; shift 2;; --lister) lister_id="$2"; shift 2;;
   --hard) hard="$2"; shift 2;; --critical-n) crit_n="$2"; shift 2;;
   --important-n) imp_n="$2"; shift 2;; --dropped-n) dropped_n="$2"; shift 2;;
   --critic-exit) critic_exit="$2"; shift 2;; --perspective-sha256) persp_sha="$2"; shift 2;;
@@ -123,6 +137,99 @@ while [ $# -gt 0 ]; do case "$1" in
   --count) count_n="$2"; shift 2;;
   *) echo "ledger-append.sh: unknown $1" >&2; exit 2;;
 esac; done
+
+if [ "$kind" = lineage ]; then
+  git check-ref-format "refs/heads/$branch" >/dev/null &&
+    [ -n "$source" ] && [[ "$source" != *[[:cntrl:]]* ]] || {
+    echo "ledger-append.sh: lineage requires a valid --branch and --source" >&2
+    exit 2
+  }
+  case "$lineage_kind:$actor:$model" in
+    model:launcher:?*|model:sweep:?*|model:chief:?*|void:chief:?*|none:chief:) ;;
+    *) echo "ledger-append.sh: invalid lineage kind, actor or model" >&2; exit 2 ;;
+  esac
+  common=""
+  if [ -z "${CR_LEDGER:-}" ]; then
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
+  fi
+  LEDGER="${CR_LEDGER:-$common/cr-critic-scores.jsonl}" \
+    FAMILY_MODULE="${_kf_default%/*}/../lib/model-family.cjs" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" \
+    BRANCH="$branch" KIND_OF="$lineage_kind" FAMILY="$family" MODEL="$model" SOURCE="$source" ACTOR="$actor" node -e '
+    const fs = require("node:fs"), e = process.env;
+    const { signLineage } = require(e.AMEND_AUTH);
+    const { familyOf } = require(e.FAMILY_MODULE);
+    const want = familyOf(e.MODEL) || "unknown";
+    if (e.FAMILY !== want) {
+      console.error("ledger-append.sh: lineage --family must match the model");
+      process.exit(2);
+    }
+    const row = signLineage({ kind: "lineage", branch: e.BRANCH, kind_of: e.KIND_OF,
+      family: e.FAMILY, model: e.MODEL, source: e.SOURCE, actor: e.ACTOR });
+    if (!row) {
+      console.error("ledger-append.sh: lineage cannot be signed (no readable GO key)");
+      process.exit(14);
+    }
+    fs.appendFileSync(e.LEDGER, JSON.stringify(row) + "\n");
+    process.stdout.write(JSON.stringify(row) + "\n");
+  '
+  exit $?
+fi
+
+if [ "$kind" = "batch" ]; then
+  [ -n "$ops_file" ] || { echo "ledger-append.sh: batch requires --ops-file <path> (one JSON array of argv strings per line)" >&2; exit 2; }
+  [ -f "$ops_file" ] && [ ! -L "$ops_file" ] || { echo "ledger-append.sh: --ops-file '$ops_file' is not a regular file" >&2; exit 2; }
+  OPS_KINDS="$la_kinds" OPS_FILE="$ops_file" SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" node - <<'JS'
+const fs = require("fs"), cp = require("child_process"), e = process.env;
+let text;
+try { text = fs.readFileSync(e.OPS_FILE, "utf8"); } catch (_) {
+  console.error("ledger-append.sh: --ops-file '" + e.OPS_FILE + "' is not readable"); process.exit(2);
+}
+const rows = [];
+const kinds = new Set(e.OPS_KINDS.split(" "));
+text.split("\n").forEach((ln, i) => {
+  if (!ln.trim()) return;
+  let a = null;
+  try { a = JSON.parse(ln); } catch (_) { a = null; }
+  if (!Array.isArray(a) || a.length < 1 || !a.every((x) => typeof x === "string" && !x.includes("\0")) || !kinds.has(a[0])) {
+    console.error("ledger-append.sh: malformed batch row at line " + (i + 1) + " (want a JSON array of strings that starts with a ledger kind other than batch) - NOTHING was written");
+    process.exit(2);
+  }
+  rows.push({ n: i + 1, a });
+});
+if (!rows.length) { console.error("ledger-append.sh: --ops-file holds no rows - NOTHING was written"); process.exit(2); }
+let first = 0, failed = 0;
+for (const r of rows) {
+  const p = cp.spawnSync("bash", [e.SELF, ...r.a], { stdio: "inherit" });
+  const rc = p.status === null ? 1 : p.status;
+  if (rc !== 0) {
+    failed++; if (!first) first = rc;
+    console.error("ledger-append.sh: batch row " + r.n + " (" + r.a[0] + ") exited rc=" + rc);
+  }
+}
+console.log("ledger-append.sh: batch ran " + rows.length + " row(s), " + failed + " failed");
+process.exit(first);
+JS
+  exit $?
+fi
+
+[ -z "$ops_file" ] || { echo "ledger-append.sh: --ops-file is only supported for the batch kind" >&2; exit 2; }
+
+if [ "$kind" = "rekey" ]; then
+  rekey_usage="usage: ledger-append.sh rekey --head <sha> --id <finding-id> --line <token> [--file <path>] --reason <text> [--branch <b>]"
+  [ -n "$head" ] || { echo "ledger-append.sh: rekey requires --head (the head the finding row is recorded at). $rekey_usage" >&2; exit 2; }
+  [ -n "$id" ]   || { echo "ledger-append.sh: rekey requires --id. $rekey_usage" >&2; exit 2; }
+  [ -n "$reason" ] || { echo "ledger-append.sh: rekey requires --reason (why the original token was wrong). $rekey_usage" >&2; exit 2; }
+  [ -z "$set_pairs" ] || { echo "ledger-append.sh: rekey takes no --set. $rekey_usage" >&2; exit 2; }
+  case "$line" in ""|*[!0-9-]*|-*|*-|*-*-*) _line_ok=0;; *) _line_ok=1;; esac
+  [ "$_line_ok" = 1 ] || { echo "ledger-append.sh: rekey --line must be a line or range token like 1331 or 1331-1340 (got '$line'). $rekey_usage" >&2; exit 2; }
+  case "$file" in
+    *[[:cntrl:]]*) echo "ledger-append.sh: rekey --file holds a control character - NOTHING was written" >&2; exit 2;;
+  esac
+  set_pairs="rekey=true"$'\n'"line=$line"$'\n'
+  [ -z "$file" ] || set_pairs="${set_pairs}file=$file"$'\n'
+  rekey_mode=1
+  kind=amend
+fi
 
 # --batch-file: one node process + one ledger read/dedup-scan for
 # N finding rows instead of N. The single-row-per-invocation shape above is
@@ -342,6 +449,7 @@ if [ "$kind" = "amend" ]; then
       # path clear-cr-marker itself recommends is a dead end for any finding
       # originally recorded without a reason, which is most of them.
       severity=*|head=*|verdict=*|deferred_to=*|fu_class=*|fu_why=*|class=*|reason=*|file=*|line=*|pre_existing=*) ;;
+      rekey=true) [ "$rekey_mode" = 1 ] || { echo "ledger-append.sh: amend cannot set 'rekey' (use the rekey verb)" >&2; exit 2; } ;;
       *=*) echo "ledger-append.sh: amend cannot set '${_pair%%=*}' (allowed: severity, head, verdict, deferred_to, fu_class, fu_why, class, reason, file, line, pre_existing)" >&2; exit 2;;
       *)   echo "ledger-append.sh: --set expects <key>=<value> (got '$_pair')" >&2; exit 2;;
     esac
@@ -548,6 +656,11 @@ if [ "$kind" = "impacted" ]; then
       done < "$_f"
     done
   fi
+  if [ -n "$suites_blob$list_mb$lister_id" ]; then
+    for _v in "$suites_blob" "$list_mb" "$lister_id"; do
+      _la9050_hex 40 "$_v" || _la9050_hex 64 "$_v" || _la9050_die "--suites-blob, --mb and --lister go together, each 40 or 64 lowercase hex (got '$_v')"
+    done
+  fi
 fi
 if [ "$kind" = "security-audit" ]; then
   LC_ALL=C expr "$pr" : '^[1-9][0-9]*$' >/dev/null 2>&1 || _la9050_die "--pr must be a positive integer (got '$pr')"
@@ -616,6 +729,17 @@ if [ "$kind" = "attempt" ]; then
   if [ -n "$duration_secs" ] && ! expr "$duration_secs" : '^[0-9][0-9]*$' > /dev/null 2>&1; then
     echo "ledger-append.sh: attempt --duration-secs must be a non-negative integer (got '$duration_secs')" >&2; exit 2
   fi
+fi
+
+if [ -n "$effort" ]; then
+  case "$kind" in
+    score|avail)
+      case "$effort" in
+        none|minimal|low|medium|high|xhigh|max|ultra) ;;
+        *) echo "ledger-append.sh: --effort '$effort' is not one of none|minimal|low|medium|high|xhigh|max|ultra" >&2; exit 2 ;;
+      esac ;;
+    *) echo "ledger-append.sh: --effort applies to score and avail rows only" >&2; exit 2 ;;
+  esac
 fi
 
 # score: a row with no head cannot be joined to a run, one with no
@@ -730,8 +854,8 @@ KIND="$kind" BRANCH="$branch" CALLER_BRANCH="$caller_branch" HEAD_="$head" RAW_H
 FILE="$file" LINE="$line" VERDICT="$verdict" STATUS="$status" BATCH_FILE="$batch_file" \
 PROMPT_CHARS="$prompt_chars" RESPONSE_CHARS="$response_chars" TS="$ts" LEDGER="$ledger" ARTIFACT="$artifact" PERSPECTIVE="$perspective" \
 ATTEMPT_NUM="$attempt_num" DURATION_SECS="$duration_secs" ROUND="$round" DISPOSITION_ROUND="$disposition_round" \
-CRIT_N="$crit_n" IMP_N="$imp_n" SUG_N="$sug_n" DROPPED_N="$dropped_n" RAW_PATH="$raw_path" \
-REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
+CRIT_N="$crit_n" IMP_N="$imp_n" SUG_N="$sug_n" DROPPED_N="$dropped_n" RAW_PATH="$raw_path" EFFORT="$effort" \
+REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
   const fs=require("fs"), cp=require("child_process"), crypto=require("crypto"), e=process.env;
   // The disproved-verdict bar's text test (see DISPROVAL_JS above).
   const {measured,scan}=new Function(e.DISPROVAL_JS+"; return {measured,scan};")();
@@ -829,6 +953,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
   // be resolved together in ONE `git cat-file --batch-check` process instead
   // of one spawn each.
   const FULL_SHA_RE=/^[0-9a-f]{40}$/i;
+  const showHead=(h)=>{ const s=String(h); return FULL_SHA_RE.test(s)?s.slice(0,8):s; };
   const resolveCache=new Map();
   {
     const candidates=new Set();
@@ -1201,8 +1326,8 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
       const i=p.indexOf("=");
       let v=p.slice(i+1);
       const k=p.slice(0,i);
-      if(k==="line") v=Number(v)||v;
-      if(k==="pre_existing") v=(v==="true");
+      if(k==="line"&&e.REKEY!=="1") v=Number(v)||v;
+      if(k==="pre_existing"||k==="rekey") v=(v==="true");
       if(k==="reason") v=cleanFree(v);
       set[k]=v;
     }
@@ -1274,7 +1399,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
     // sets a verdict is an adjudication; a bookkeeping amend carries no round.
     if(e.DISPOSITION_ROUND&&set.verdict) rec.disposition_round=Number(e.DISPOSITION_ROUND);
     fs.appendFileSync(led, JSON.stringify(signAmend(rec))+"\n");
-    process.stderr.write("ledger-append.sh: amended "+e.ID+" at "+e.HEAD_.slice(0,8)+" -> "
+    process.stderr.write("ledger-append.sh: "+(e.REKEY==="1"?"rekeyed ":"amended ")+e.ID+" at "+e.HEAD_.slice(0,8)+" -> "
       +JSON.stringify(set)+"\n");
     process.exit(0);
   }
@@ -1418,6 +1543,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
          raw_path:e.RAW_PATH};
     if(e.DROPPED_N!=="") rec.dropped=Number(e.DROPPED_N);
     if(e.RESPONDING_MODEL) rec.responding_model=e.RESPONDING_MODEL;
+    if(e.EFFORT) rec.effort=e.EFFORT;
     dup=false;
   } else if(e.KIND==="ci-red-unlock"){
     // One row per CI-red post-cap unlock. Never deduped.
@@ -1459,6 +1585,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
     // the path lists, validated by the shell above: sorted, no duplicates
     const lst=f=>[...new Set(fs.readFileSync(f,"utf8").split("\n").filter(Boolean))].sort();
     if(e.LOCAL_PASS_FILE){ rec.local_pass=lst(e.LOCAL_PASS_FILE); rec.ruled_skip=lst(e.RULED_SKIP_FILE); }
+    if(e.SUITES_BLOB){ rec.suites_blob=e.SUITES_BLOB; rec.mb=e.LIST_MB; rec.lister=e.LISTER_ID; }
     dup=false;
   } else if(e.KIND==="security-audit"){
     rec={kind:"security-audit",ts:e.TS,pr:Number(e.PR),branch:e.BRANCH,head:e.HEAD_,base_sha:e.BASE_SHA,
@@ -1497,6 +1624,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
   } else {
     rec={kind:"avail",ts:e.TS,branch:e.BRANCH,head:e.HEAD_,model:e.MODEL,status:e.STATUS,artifact:e.ARTIFACT,perspective:e.PERSPECTIVE};
     if(e.RESPONDING_MODEL) rec.responding_model=e.RESPONDING_MODEL;
+    if(e.EFFORT) rec.effort=e.EFFORT;
     if(e.REASON) rec.reason=e.REASON;
     if(e.DETAIL) rec.detail=e.DETAIL;
     // Monotone supersede. The supersession identity is
@@ -1545,7 +1673,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
       dup=false;
     } else {
       process.stderr.write("ledger-append.sh: avail record for "+e.MODEL+" at head "
-        +String(e.HEAD_).slice(0,8)+" would DOWNGRADE status "+priorAvail.status+"->"+e.STATUS
+        +showHead(e.HEAD_)+" would DOWNGRADE status "+priorAvail.status+"->"+e.STATUS
         +" - refusing (an avail record may only improve unavailable->ok, never regress). Nothing written.\n");
       process.exit(0);
     }
@@ -1558,11 +1686,11 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
   // conflicting rewrite, above.
   if(dup){
     process.stderr.write("ledger-append.sh: "+e.KIND+" record for "+(e.MODEL||e.SOURCE)+" at head "
-      +String(e.HEAD_).slice(0,8)+" already exists - nothing written (dedup on head+model).\n");
+      +showHead(e.HEAD_)+" already exists - nothing written (dedup on head+model).\n");
     process.exit(0);
   }
   fs.appendFileSync(led, JSON.stringify(rec)+"\n");
   // A finding append confirms itself (the batch loop above prints the same line).
-  if(e.KIND==="finding") process.stderr.write("ledger-append.sh: appended finding "+e.ID+" at "+e.HEAD_.slice(0,8)
+  if(e.KIND==="finding") process.stderr.write("ledger-append.sh: appended finding "+e.ID+" at "+showHead(e.HEAD_)
     +(rec.verdict?" -> "+JSON.stringify({verdict:rec.verdict}):"")+"\n");
 JS

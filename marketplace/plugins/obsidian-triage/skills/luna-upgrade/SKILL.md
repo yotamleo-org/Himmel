@@ -1,6 +1,7 @@
 ---
 name: luna-upgrade
 description: Use when checking or upgrading one luna-second-brain vault to the current himmel template.
+argument-hint: "[--check] [--vault <path>] [--template-dir <path>]"
 ---
 
 # luna-upgrade — content-preserving vault/template upgrade
@@ -17,8 +18,7 @@ and surfaces the engine's output. Do NOT reimplement any merge logic here.
 ## Invocation surfaces
 
 - **User prompt:** `/luna-upgrade [--vault <path>] [--template-dir <path>]` —
-  handled by the thin wrapper at `.claude/commands/luna-upgrade.md` which
-  delegates here.
+  the skill answers to its own name.
 - **Programmatic Skill-tool dispatch (no headless
   claude):** `Skill { skill: "obsidian-triage:luna-upgrade", args: "<flags...>" }`.
 
@@ -155,11 +155,34 @@ that gap:
 [ -f "$VAULT/.single-writer" ] && [ -n "$(git -C "$VAULT" status --porcelain)" ] && echo offer
 ```
 
-If both hold, OFFER to commit (operator confirms — do not auto-commit):
+If both hold, OFFER to commit (operator confirms — do not auto-commit). The
+upgrade writes PR-lane files (`CLAUDE.md`, `_CLAUDE.md`, `docs/`, `.gitignore`,
+`.obsidian/`), which the vault's `pr-lane-isolation` hook refuses on `main`, so
+commit on a branch. Stage only the paths the plan wrote or merged, plus
+`.vault-template.json`, each named: never the whole tree, so unsaved notes stay
+on `main`.
 
 ```bash
-git -C "$VAULT" add -A && git -C "$VAULT" commit -m "chore: luna vault upgrade → template vX.Y.Z"
+git -C "$VAULT" diff --cached --quiet \
+  && git -C "$VAULT" switch -c chore/luna-upgrade-vX.Y.Z \
+  && git -C "$VAULT" add -- .vault-template.json <each path the plan wrote or merged> \
+  && git -C "$VAULT" commit -m "chore: luna vault upgrade → template vX.Y.Z" \
+  && git -C "$VAULT" switch main
 ```
+
+A non-zero first command means something is already staged and would join this
+commit: stop and tell the operator. If a later command fails, switch back to
+`main` before anything else.
+
+Run it in one go: the autosync commits whatever branch is checked out, so the
+vault returns to `main` in the same command. On Linux with the sweeper armed,
+run it under
+`flock "$(git -C "$VAULT" rev-parse --absolute-git-dir)/vault-writer.lock"`.
+
+`main` shows the old files until the branch is merged, so finish now:
+- **No remote:** `git -C "$VAULT" merge --no-ff chore/luna-upgrade-vX.Y.Z`
+- **With a remote:** `git -C "$VAULT" push -u origin chore/luna-upgrade-vX.Y.Z`,
+  open a PR, and pull `main` once it merges.
 
 If the vault is not single-writer (no `.single-writer`), do NOT offer — those
 vaults gate vault writes through a PR lane; just tell the operator the upgrade

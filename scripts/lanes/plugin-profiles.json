@@ -50,6 +50,23 @@
   "vmLaunchAllow": [
     "Bash(bash scripts/vm/launch-guest.sh:*)"
   ],
+  "_comment_previewBrowserTools": "The T3 preview-browser tools (served by the t3-code MCP server) a worker-shaped profile is allowed when it sets previewBrowser: true; every shipped profile leaves it off. No lane guard denies these tools (the Claude, Codex and Antigravity T3 guards allow them, pinned in scripts/t3/test-t3-guard-conformance.sh), so the option only adds an allow rule mcp__t3-code__<tool> for each name, which the Claude lane's permission check honours without a prompt. The 14 names were read from T3's provider event log (the server's own tool listing), not from a registration file.",
+  "previewBrowserTools": [
+    "preview_act",
+    "preview_close",
+    "preview_dialog",
+    "preview_evaluate",
+    "preview_list",
+    "preview_navigate",
+    "preview_open",
+    "preview_recording_start",
+    "preview_recording_stop",
+    "preview_resize",
+    "preview_set_appearance",
+    "preview_snapshot",
+    "preview_status",
+    "preview_wait_for"
+  ],
   "_comment_chiefAllow": "The chief's own go and merge rules, rendered into the chief profile (profile field chiefAllow) the way gateAllow is rendered into a worker's. Relative form only: the chief types `bash scripts/...` from the himmel checkout root, with no cd, timeout, VAR= prefix or absolute path, and a rule matches that text. Each rule is the script path plus `:*`: the script is the gate (the GO writer validates its own argv and refuses a worker, merge-on-green and merge-fork-pr check the GO file and the head), so nothing here is wider than the script path. The chief-only relative merge-on-green rule is NOT a worker rule: a worker's merge is the anchor-absolute twin, and the relative worker rule stays retired. The project file .claude/settings.json holds the go and ready-check rules too; this list is the registry's own copy of the chief's set.",
   "chiefAllow": [
     "Bash(bash scripts/handover/chief-kit/go.sh:*)",
@@ -135,6 +152,7 @@
     "Bash(bash scripts/handover/chief-kit/series-next.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/series-publish.sh:*)": "fleet",
     "Bash(bash scripts/lib/usage-preflight.sh:*)": "fleet",
+    "Bash(bash scripts/hermes/dispatch-trusted.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/cut-tag.sh:*)": "release",
     "Bash(bash scripts/vm/launch-guest.sh:*)": "infra",
     "Bash(bash scripts/vm/guest-exec.sh:*)": "infra",
@@ -155,7 +173,14 @@
     "Bash(bash scripts/lib/clean-sandbox.sh:*)": "housekeeping",
     "Bash(bash scripts/git/restore-to-head.sh:*)": "housekeeping",
     "Bash(bash scripts/ci/run-shell-tests.sh:*)": "housekeeping",
-    "Bash(bash scripts/lint/shell-lint.sh:*)": "housekeeping"
+    "Bash(bash scripts/lint/shell-lint.sh:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh query:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh search:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh vsearch:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh get:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh multi-get:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh ls:*)": "housekeeping",
+    "Bash(bash scripts/lib/qmd-bounded.sh status:*)": "housekeeping"
   },
   "floor": [
     "handover@himmel",
@@ -168,7 +193,7 @@
     "qmd@himmel",
     "lean-skills@himmel"
   ],
-  "_comment_himmel_bus": "himmel-bus ships no plugin .mcp.json (a plugin-root token cannot be copied into a standalone --mcp-config, refuseIfPluginRootRef), so its stdio server is defined in mcpCatalog. The `${HIMMEL_REPO}` placeholder is resolved by collectMcpServerDefs to the primary checkout's absolute path (a launch with no resolvable checkout refuses), so the server starts from any cwd; mcpAllow names the tools allowed, in both the standalone and plugin-prefixed name forms, for a profile that lists the server. `npm --prefix` runs the plugin's own `start` script, which installs the locked deps once and then execs the server, the self-installing start-script pattern telegram-himmel and luna-correlate use.",
+  "_comment_himmel_bus": "himmel-bus ships no plugin .mcp.json (a plugin-root token cannot be copied into a standalone --mcp-config, refuseIfPluginRootRef), so its stdio server is defined in mcpCatalog. The `${HIMMEL_REPO}` placeholder is resolved by collectMcpServerDefs to the primary checkout's absolute path (a launch with no resolvable checkout refuses), so the server starts from any cwd; mcpAllow names the tools allowed, in both the standalone and plugin-prefixed name forms, for a profile that lists the server. `npm --prefix` runs the plugin's own `start` script, which installs or reinstalls the locked deps when the installed runtime deps differ from the lockfile and then execs the server, the self-installing start-script pattern telegram-himmel and luna-correlate use.",
   "mcpCatalog": {
     "himmel-bus": {
       "command": "npm",
@@ -254,6 +279,17 @@
     "domain-modeling@himmel"
   ],
   "_comment_contextBudget": "Calibration audit 2026-10-02: 813 merged PR bodies searched; 738 bodies contain numeric worker-burn (739 worker records, including two explicitly separate workers in #1113), none names its author's profile unambiguously. Every profile has n=0 attributable merged workers and retains contextBudget under the n<3 rule; user/design/design-* /lane-* /bare/chief-relay/console-judge/chief have no additional profile-specific observation here. worker-impl has one historical 70500 first-turn observation (#777); telegram has one 32541 observation (#680). These probes are not three measured workers. Sources/date range, aggregation and exclusions: docs/internals/lane-calibration.md, calibration audit. Operator stays null and resolves standard/200000 by default. No child autocompact inheritance measurement was made: UNMEASURED. 2026-10-25: the launcher now records session_id beside profile and lane, and scripts/eval/profile-openings.py joins that to each transcript's first request (14 days to 2026-10-25, native lane, single-profile launches). Set from the median at n of 3 or more: worker-impl n=1745, worker-bus n=7, console-judge n=13 (per-profile comments). Keep, with n: release-manager n=1 (median 45888); n=0 for user, design, design-motion, design-3d, design-imagegen, design-a11y, design-diagram, design-slides, design-reference, design-trial, code, code-ui, lane-impl, lane-review, lane-content, worker-vm, worker-e2e, telegram, bare, chief-relay and chief (none was launched through headed-arm-worker.sh in the window, or its launches carry no profile of their own). Re-run the reader once they have n of 3 or more.",
+  "t3RoleLimits": {
+    "chief": 450000,
+    "coordinator": 300000,
+    "design": 1000000,
+    "claude_worker": 400000,
+    "claude_standard": 200000,
+    "codex_worker": 250000,
+    "antigravity_worker": 250000,
+    "grok_worker": 180000,
+    "default": 200000
+  },
   "profiles": {
     "operator": null,
     "user": {
@@ -445,6 +481,24 @@
       "_comment_sonnet": "Operator ruling 2026-10-30 (option 1, Sonnet workers only): impl runs a ceiling plus a compaction guard. Fable keeps autocompact 200000 with no guard; Opus has its own ceiling and guard above (_comment_opus).",
       "_comment_share": "(chief ruling 2026-11-02): sonnetContextShare sets where the context guard denies: the hook rounds share percent of the ceiling up to a whole percent of the 1M window. The share was chosen at the old 450000 ceiling to leave room for a commit, push and CHECKPOINT before the earliest compaction seen; it has not been re-measured at the current ceiling. In compact mode a pushed CHECKPOINT bullet unlocks it and the session carries on to the ceiling."
     },
+    "maintainer-hooks": {
+      "gateAllow": true,
+      "nativeDrop": ["lean-skills@himmel"],
+      "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
+      "disableWorkflows": true,
+      "_comment": "worker-impl for a hook-fixing worker. Same fields as worker-impl; the one difference is the settings env the resolver writes for this name on the native lane only (MAINTAINER_ENV in plugin-profiles.mjs): the hook-edit marker and the hook-integrity bypass, so the session running on that file needs no bypass-queue request. The env is never written by hand here, and the name cannot be composed in a profile list. profile-settings.sh refuses it, so a doc's profile line cannot relaunch it and T3 gets no instance of it. Any process that can run the resolver on this name or start claude on its settings file still gets the grant.",
+      "enable": [],
+      "mcpServers": ["qmd", "himmel-bus"],
+      "contextBudget": 55000,
+      "contextMode": "standard",
+      "autocompact": 200000,
+      "opusAutocompact": 850000,
+      "opusContextGuard": "compact",
+      "opusContextShare": 87,
+      "sonnetAutocompact": 850000,
+      "sonnetContextGuard": "compact",
+      "sonnetContextShare": 73
+    },
     "worker-eval": {
       "gateAllow": true,
       "nativeDrop": ["lean-skills@himmel"],
@@ -467,7 +521,7 @@
       "gateAllow": true,
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
-      "_comment": "worker-impl for docs workers, so the operator's per-profile context ruling (2026-10-30) has a name to attach to: docs stays at the 200000 loop on every model. Same plugins, drops and MCP servers as worker-impl except nativeDrop: worker-docs keeps lean-skills on every lane, because spec and design-leg workers launch on it; see worker-impl's _comment.",
+      "_comment": "worker-impl for docs workers, so the operator's per-profile context ruling (2026-10-30) has a name to attach to: docs stays at the 200000 loop on every model. Same plugins, drops and MCP servers as worker-impl except nativeDrop: worker-docs keeps lean-skills on every lane, because spec and design workers launch on it; see worker-impl's _comment.",
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,
@@ -582,6 +636,16 @@
       "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
+    "t3-relay": {
+      "_comment": "The on-demand T3 relay (operator decision 1219): a T3 thread on the claudeAgent_t3-relay provider instance that scripts/t3/provider-instances.sh generates from this entry. Allow-list: the floor plugins and the himmel-bus MCP server (its send and read tools via mcpAllow) and nothing else; T3 serves its own t3-code tools to every thread. drop removes lean-skills, the one non-floor id registry.base carries. No gateAllow (a relay has no gate-shaped calls), no keepalive, no background waits: docs/internals/t3-relay.md. Launched through scripts/t3/relay-launch.sh.",
+      "enable": [],
+      "drop": ["lean-skills@himmel"],
+      "mcpServers": ["himmel-bus"],
+      "denyTools": ["Agent", "Task"],
+      "contextBudget": 45000,
+      "contextMode": "standard",
+      "autocompact": 200000
+    },
     "console-judge": {
       "_comment": "Design §3.2: a judge session, launched via headed-arm-worker.sh --judge (\"the judge is a worker\"). drop removes the non-floor id chief-relay drops above (lean-skills@himmel) -- a judge reads and writes a verdict, it does not implement or ship. Deliberately no gateAllow, unlike chief-relay: a judge's few gate-shaped calls (inbox-send.sh, queue-lock.sh, write-verdicts.sh) take the ordinary classifier path rather than being pre-approved wholesale -- its custody rule is \"transport is the disk\" (a verdict file), not a permission grant, so this name does NOT belong in plugin-profiles.mjs's WORKER_SESSION_PROFILES set (:29, its only reader) and that file is not touched for this profile. mcpServers names only qmd, same reasoning as worker-impl/telegram above: the one MCP tool a judge's evidence-gathering actually needs; graphify/obsidian-vault/context7 are USER-level servers a judge never touches.",
       "enable": [],
@@ -626,6 +690,17 @@
       "contextMode": "standard",
       "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
+    },
+    "signer": {
+      "_comment": "a slim signer session (headed-arm.sh --role signer): signs one spec. Floor plugins only, no MCP server, no gateAllow and no chiefAllow. Edit and Agent are in TOOL_TRIM_PROTECTED, so headed-arm.sh passes --disallowedTools Edit Agent on the argv itself. Not a worker profile.",
+      "enable": [],
+      "drop": ["lean-skills@himmel"],
+      "mcpServers": [],
+      "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback", "WebFetch", "WebSearch"],
+      "disableWorkflows": true,
+      "contextBudget": 45000,
+      "contextMode": "standard",
+      "autocompact": 200000
     }
   }
 }

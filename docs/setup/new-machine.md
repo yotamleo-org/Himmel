@@ -45,6 +45,7 @@ value that isn't backed by one of these links.
 | `npm` | 11+ (needs node `^20.17.0 \|\| >=22.9.0`) | Lockfile audit hooks + plugin install. NOT bundled on Debian/Ubuntu, and apt's own `npm` is 9.2 — old enough that its expired registry key fails `npm audit signatures` on every push. See the Linux table. |
 | `bun` | 1.0+ | Runs the handover armed-resume resolver, the qmd search index, the Telegram bridge, and the obsidian-triage tools. Install: `curl -fsSL https://bun.sh/install \| bash` |
 | `python3` | 3.10+ | `realpath -m` fallback (macOS) + JSON helpers in 28 scripts. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
+| `python3` (scrapling venv) | 3.11.5+ | The optional `~/.himmel/scrapling-venv` (`requirements-scrapling.txt`, the `local-headless` scrape backend) needs a higher floor than the 3.10+ above: its hashed lock does not install on 3.10 (`cssselect` 1.6.0 needs 3.11+, `soupsieve` 4.0 needs 3.11.5). Build that venv with a 3.11.5+ python (e.g. `python3.12 -m venv --clear ~/.himmel/scrapling-venv`; `--clear` matters over an old 3.10 venv, whose `bin/python` would otherwise keep pointing at 3.10); on a 3.10 box the backend falls through to jina. |
 | `jq` | 1.6+ | Hook input parsing (13 scripts incl. all Claude PreToolUse hooks) |
 | `gh` | 2.x | Issue + PR + CR workflows (12 scripts) |
 | `mktemp` | BSD or GNU (both fine) | 19 scripts |
@@ -534,7 +535,7 @@ carries its own inline guidance.
 
 ## 2. Global Claude Config
 
-These files live at `~/.claude/` and must be copied on every new machine.
+`~/.claude/CLAUDE.md` must be copied from this repo on every new machine.
 
 ```bash
 # Create dir if missing
@@ -542,12 +543,14 @@ mkdir -p ~/.claude
 
 # Copy from this repo
 cp docs/setup/global-claude-md.md ~/.claude/CLAUDE.md
-cp docs/setup/rtk-md.md ~/.claude/RTK.md
 ```
 
-Source of truth: [`docs/setup/global-claude-md.md`](global-claude-md.md) and [`docs/setup/rtk-md.md`](rtk-md.md).
+Source of truth: [`docs/setup/global-claude-md.md`](global-claude-md.md).
 
-> `CLAUDE.md` uses `@RTK.md`; both files must be present in `~/.claude/`.
+> `CLAUDE.md` imports `@RTK.md`. `~/.claude/RTK.md` belongs to the upstream
+> rtk tool: `rtk init -g` writes it, and himmel's
+> `scripts/lib/reconcile-rtk-hook.sh` then routes rtk's hook through the guard
+> ([§3](#3-rtk-rust-token-killer)). Never copy or hand-edit it.
 
 ### The `model` key carries no `[1m]` suffix
 
@@ -625,7 +628,8 @@ rtk --version
 rtk gain
 ```
 
-⚠️ Name collision risk: see [`docs/setup/rtk-md.md`](rtk-md.md).
+⚠️ Name collision: if `rtk gain` fails, you may have reachingforthejack/rtk
+(Rust Type Kit) installed instead.
 
 ### 3a. Expected post-setup state: "No hook installed" banner
 
@@ -823,7 +827,7 @@ of `adopt.sh`, and never asked as a question.
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 
-To **update** an existing checkout later, run `/himmel-update` (or `bash scripts/himmel-update.sh`):
+To **update** an existing checkout later, run `bash scripts/himmel-update.sh` (inside Claude Code, once `himmel-ops` is installed, `/himmel-ops:himmel-update` runs the same engine):
 `git pull` is what delivers himmel updates; marketplace `autoUpdate` does not.
 See [`updating.md`](updating.md).
 
@@ -1035,7 +1039,7 @@ bash scripts/setup-hooks.sh --guardrail-mode project
 ```
 
 A bare `bash scripts/setup-hooks.sh` installs the git hooks and only *prints* the
-current mode. `/himmel-update` reports if a global block's baked node path drifts.
+current mode. `/himmel-ops:himmel-update` reports if a global block's baked node path drifts.
 
 After setup, fill in your `.env` values; see the per-variable walkthrough in
 [§1 Required `.env` values](#required-env-values-per-variable-walkthrough), or
@@ -1434,7 +1438,7 @@ profiles in `scripts/lanes/plugin-profiles.json`), `himmel-bus`, `humanizer`
 and `i-have-adhd`; `plugin-profile.sh list` prints the whole tier.
 
 An on-demand enable is a LIVE toggle only: an opt-in reconcile
-(`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-update`) writes the
+(`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`) writes the
 template's `enabledPlugins` map verbatim and turns it back off; see the
 floor-reapply note below, which now applies to this tier too. To keep one on
 permanently on **this** machine, record `"<spec>": true` in
@@ -1509,7 +1513,7 @@ Turn any of these back on with one command
 > pre-lean 31-plugin default. Use the per-plugin commands above to opt any of
 > those NOT INSTALLED plugins back in.
 
-> **Note:** the floor is re-applied on every `/himmel-update` by
+> **Note:** the floor is re-applied on every `/himmel-ops:himmel-update` by
 > `scripts/machine-setup/reconcile-enabled-plugins.sh`, a **whitelist**
 > reconciler, not the additive-only installer above: anything `true` in your
 > live `enabledPlugins` that isn't `true` in the template is forced back to

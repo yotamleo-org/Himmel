@@ -18,7 +18,8 @@ GEN="$HERE/gen"
 DIFF="$HERE/diff"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/guard-corpus-test.XXXXXX")" || {
   echo "mktemp -d failed" >&2; exit 1; }
-trap 'rm -rf "$TMP"' EXIT
+OFFROOT=""
+trap 'rm -rf "$TMP" ${OFFROOT:+"$OFFROOT"}' EXIT
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"   # never the live ledger
 # a loaded CI shard starved a sandbox launch past diff's 15s default (TIMEOUT => ODD-RC, exit 3)
 export GUARD_CORPUS_TIMEOUT_RUN=120
@@ -521,8 +522,8 @@ ROWS
   has "primary-write: a write outside the primary stays allowed on both sides" "$OUT6E" \
     "allow-expected rows: 1 (denied by base 0; by head 0)"
   case "$(cd "$HOME" && pwd -P | tr '[:upper:]' '[:lower:]')/" in
-    */tmp/*|*/temp/*)
-      echo "SKIP primary-write deny rows (HOME is under a tmp-named path, as in the CI runner)"
+    /tmp/*|/var/tmp/*|/private/tmp/*|/private/var/tmp/*)
+      echo "SKIP primary-write deny rows (HOME is under a temp root, which the guard exempts)"
       has "primary-write: an unguarded primary is named" "$OUT6E" "WARNING scratch primary"
       if [ "$RC6E" = "4" ]; then pass "primary-write: an unguarded primary exits 4 VACUOUS"
       else fail "primary-write: expected exit 4 with an unguarded primary, got $RC6E"; fi ;;
@@ -535,15 +536,18 @@ ROWS
       if [ "$RC6E" = "0" ]; then pass "primary-write: exit 0"
       else fail "primary-write: expected exit 0, got $RC6E"; fi ;;
   esac
-  mkdir -p "$TMP/tmp/home"
-  OUT6F=$(HOME="$TMP/tmp/home" python3 "$DIFF" \
-      --base "sha:HEAD:scripts/hooks/block-write-into-main-checkout.sh" \
-      --head "sha:HEAD:scripts/hooks/block-write-into-main-checkout.sh" \
-      --corpus "$TMP/primary-write.jsonl" --repo "$REPO_ROOT" --jobs 2 2>&1); RC6F=$?
-  has "primary-write: a tmp-named HOME is named as unguarded" "$OUT6F" "WARNING scratch primary"
-  has "primary-write: a tmp-named HOME still reads VACUOUS" "$OUT6F" "VACUOUS: "
-  if [ "$RC6F" = "4" ]; then pass "primary-write: a tmp-named HOME exits 4"
-  else fail "primary-write: expected exit 4 with a tmp-named HOME, got $RC6F"; fi
+  . "$HERE/../../lib/himmel-tmp.sh"
+  if OFFROOT="$(himmel_tmp_mkdir run)"; then
+    mkdir -p "$OFFROOT/tmp/home"
+    OUT6F=$(HOME="$OFFROOT/tmp/home" python3 "$DIFF" \
+        --base "sha:HEAD:scripts/hooks/block-write-into-main-checkout.sh" \
+        --head "sha:HEAD:scripts/hooks/block-write-into-main-checkout.sh" \
+        --corpus "$TMP/primary-write.jsonl" --repo "$REPO_ROOT" --jobs 2 2>&1); RC6F=$?
+    hasnt "primary-write: a tmp-named HOME off the temp roots is not named as unguarded" "$OUT6F" "WARNING scratch primary"
+    hasnt "primary-write: a tmp-named HOME off the temp roots is not vacuous" "$OUT6F" "VACUOUS: "
+    if [ "$RC6F" = "0" ]; then pass "primary-write: a tmp-named HOME off the temp roots exits 0"
+    else fail "primary-write: expected exit 0 with a tmp-named HOME off the temp roots, got $RC6F"; fi
+  else fail "primary-write: no disk temp root for a tmp-named HOME off the temp roots"; fi
 else
   echo "SKIP primary-write (hook not in HEAD or jq missing)"
 fi

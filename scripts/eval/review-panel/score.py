@@ -57,6 +57,13 @@ the key by default) and an --adjudications JSONL of bound finding labels give ad
 verified recall bounds, adjudicated precision with coverage and the verified false-block rate, under "verified",
 never merged into the proxy metrics. gold_revision is the sidecar's sha256, outside the stamp's confighash.
 
+  score.py misses --outputs DIR [--outputs DIR ...] [--critics a,b] [--fixtures DIR] [--key FILE] [--window N]
+                 [--validation FILE] [--adjudications FILE] [--ledger PATH] [--json OUT]
+
+misses bins every labelled defect per critic and bundle (key-hit, location-only, no-location, unscored) with score's
+parser, matcher and window, beside a null-window control (README "Miss bins"). Open defects are listed one by one;
+the sealed half is printed as whole-half totals only. Its verified row is read from the eval-runs ledger.
+
 compare-paired --baseline-scores FILE --candidate-scores FILE [--key FILE] compares two arms of execution score
 objects over the same twin pairs (repeats averaged per case, then a stratified 2,000-resample seed-0 bootstrap); it
 names the omitted cases and exits 1 when the cohort is not complete. replay.py (this directory) rescores retained
@@ -72,6 +79,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -101,6 +109,11 @@ CRITICS_REL = "scripts/cr/critics.json"
 ROSTER_TIER = "paid"  # run.sh's default --tiers: the roster a gate sweep runs
 PANEL_REL = "scripts/cr/critic-panel.sh"
 LEAK_MIN = 12  # a fix line shorter than this (fi, done, a brace) is too common to prove a leak
+NULL_SEED = 11085
+NULL_MIN_GAP = 10
+BINS = ("key-hit", "location-only", "no-location", "unscored")
+HALVES = ("open", "sealed")
+JUDGED_EVAL = "review-panel-judged"
 
 # Class keyword patterns, matched case-insensitively against a finding's text.
 # Deliberately broad: location already pins the finding to the seeded lines, so
@@ -152,7 +165,7 @@ HEADER = re.compile(r"^# Critic Panel Review \((\d+)/(\d+) critics responded\)\s
 AVAIL = re.compile(r"^panel-availability: ([A-Za-z0-9._-]+) (.*)$")
 AVAIL_OK = re.compile(r"^(?:ok(?: responding-model\(([^)]*)\))?|fallback\(([^)]*)\))\s*$")
 REASON = re.compile(r"\breason=([A-Za-z0-9._-]+)")
-SKIP_OUTSIDE_HEADER = ("tier-excluded", "keep-one-skipped")
+SKIP_OUTSIDE_HEADER = ("tier-excluded", "keep-one-skipped", "same-family-skipped", "standby-skipped", "not-accepted")
 SKIP_IN_HEADER = ("critic-skipped",)
 PRE_LAUNCH = "panel-deadline"
 CATEGORIES = ("answer", "protocol-skip", "failure", "inconsistent", "unknown")
@@ -162,13 +175,17 @@ PROXY_ALIASES = {"key_match_recall": "recall", "key_match_recall_gating": "recal
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 MANIFEST = "run-manifest.json"
 RECORDED_OVERRIDES = ("CRITIC_TIMEOUT_SECS", "CRITIC_PANEL_TOTAL_TIMEOUT_SECS", "CRITIC_KILL_GRACE_SECS",
-                      "CRITIC_PARALLEL", "CRITIC_FIRST_PASS_CAP_BYTES")
+                      "CRITIC_PARALLEL", "CRITIC_FIRST_PASS_CAP_BYTES", "REVIEW_PANEL_JOBS",
+                      "REVIEW_PANEL_ADMIT_BACKOFF_SECS")
+FLEET_GATE_REFUSAL = re.compile(r"api bank gate said SKIPPED-FLEET(?![A-Za-z0-9_-])")
 MANIFEST_CASE = re.compile(r"^(case|real|delta)-[A-Za-z0-9._-]+$")  # a case id is a file stem inside the outputs dir
 UNRECORDABLE_SETTING = re.compile(r"^(CRITIC_[A-Z0-9_]+|CR_TRIVIALITY_[A-Z0-9_]+"
-                                  r"|HIMMEL_CRITIC_[A-Z0-9_]+|CR_CLAUDE_CRITIC_(EFFORT|MAX_USD)|CFP_CLAUDE_API_LAUNCHER"
+                                  r"|HIMMEL_CRITIC_[A-Z0-9_]+|CR_CLAUDE_CRITIC_(EFFORT|MAX_USD)|CR_CRITIC_PROFILE"
+                                  r"|CFP_CLAUDE_API_LAUNCHER"
                                   r"|HIMMEL_API_(CALL_TIMEOUT_S|FALLBACK|KEY_ID|CACHE_TTL|CLAUDE_BIN))$")
 API_ACCOUNT_NAME = re.compile(r"([ABCD]|auto)")
-RUN_SH_OWNED = ("CRITIC_PANEL_TIERS", "CR_TRIVIALITY_OVERRIDE", "CRITIC_FIRST_PASS", "CRITIC_INVOKE")
+RUN_SH_OWNED = ("CRITIC_PANEL_TIERS", "CR_TRIVIALITY_OVERRIDE", "CRITIC_FIRST_PASS", "CRITIC_INVOKE",
+                "CRITIC_LAUNCH_RECEIPTS")
 ANOMALY = re.compile(r"unbound variable|command not found|Traceback \(most recent call last\)|syntax error")
 
 
@@ -554,15 +571,8 @@ def ratio(k, n):
     return (k / n) if n else None
 
 
-def score(outputs, fixtures, key_path, critics, only=None, window=DEFAULT_WINDOW, validation=None, adjudications=None):
-    key = load_key(key_path)
-    cases = key["cases"]
-    ids = sorted(cases) if not only else [c for c in only if c in cases]
-    if only and len(ids) != len(only):
-        raise ValueError("--only names cases the key lacks: %s" % sorted(set(only) - set(cases)))
-    leak_markers = (key["canary"],) + KEY_MARKERS
-
-    roster = sorted(set(critics))
+def read_cases(outputs, ids, roster, leak_markers):
+    """({scored case: (findings, participation)}, leaked ids, unscored ids, case evidence) of one outputs dir."""
     per_case, leaks, unscored, case_evidence = {}, [], [], {}
     for cid in ids:
         md = os.path.join(outputs, cid + ".md")
@@ -582,6 +592,19 @@ def score(outputs, fixtures, key_path, critics, only=None, window=DEFAULT_WINDOW
             unscored.append(cid)
             continue
         per_case[cid] = (findings, part)
+    return per_case, leaks, unscored, case_evidence
+
+
+def score(outputs, fixtures, key_path, critics, only=None, window=DEFAULT_WINDOW, validation=None, adjudications=None):
+    key = load_key(key_path)
+    cases = key["cases"]
+    ids = sorted(cases) if not only else [c for c in only if c in cases]
+    if only and len(ids) != len(only):
+        raise ValueError("--only names cases the key lacks: %s" % sorted(set(only) - set(cases)))
+    leak_markers = (key["canary"],) + KEY_MARKERS
+
+    roster = sorted(set(critics))
+    per_case, leaks, unscored, case_evidence = read_cases(outputs, ids, roster, leak_markers)
     members = roster + ["panel"]
 
     metrics, ci, case_rows = {}, {}, {}
@@ -856,13 +879,18 @@ def read_manifest(outputs):
             m = json.load(fh)
     except (OSError, ValueError):
         raise ValueError("%s is unreadable" % path)
-    if not isinstance(m, dict) or m.get("v") != 1:
-        raise ValueError("%s is not a v1 run manifest" % path)
+    if not isinstance(m, dict) or isinstance(m.get("v"), bool) or m.get("v") not in (1, 2):
+        raise ValueError("%s is not a v1 or v2 run manifest" % path)
     for k, kind in (("protocol", dict), ("provenance", dict), ("cases", dict), ("inputs", dict), ("critics", list)):
         if not isinstance(m.get(k), kind):
             raise ValueError("%s has a missing or malformed %s" % (path, k))
     if not all(isinstance(c, dict) for c in m.get("critics", [])):
         raise ValueError("%s has a malformed critics entry" % path)
+    if m["v"] == 2:
+        if not all(isinstance(c.get("slug"), str) and isinstance(c.get("requested", {}), dict) for c in m["critics"]):
+            raise ValueError("%s has a malformed critics entry" % path)
+        if not all(isinstance(c, dict) and _launches_ok(c.get("launches", [])) for c in m["cases"].values()):
+            raise ValueError("%s has a malformed launches block" % path)
     for sect in ("inputs", "cases"):
         bad = [c for c in m[sect] if not MANIFEST_CASE.match(str(c))]
         if bad:
@@ -895,6 +923,7 @@ def provenance_reasons(outputs):
         reasons.append("roster-reconstructed")
     if any(case_anomalies(outputs, cid) for cid in m.get("inputs", {})):
         reasons.append("execution-anomaly")
+    reasons.extend(run_config(m)["reasons"])
     return reasons
 
 
@@ -914,10 +943,258 @@ def _file_sha(path):
         return _sha(fh.read())
 
 
-def execution_manifest(outputs, repo, fixtures, key, roster, protocol):
-    """The v1 run manifest of a sweep about to start: the code under test, corpus, requested and effective roster,
-    per-critic configuration, protocol and per-case input digests. roster is the requested slug list; the effective
-    rows are critics.run.json's. finished_at, the per-case receipts and anomalies are filled by complete_manifest."""
+LAUNCH_KINDS = ((".begin", "begin"), (".launch.json", "launch"), (".json", "receipt"))
+LAUNCH_KEYS = {"begin": ("v", "slug", "attempt", "path", "handed_provider", "asked"),
+               "launch": ("v", "tool_version", "tool_version_source", "passed"),
+               "receipt": ("v", "slug", "attempt", "path", "spawned", "tool_version", "tool_version_source",
+                           "handed_provider", "asked", "passed", "reported", "usage", "lane_job_id", "rc")}
+LAUNCH_SECOND = ("spawned", "reported", "usage")
+USAGE_METRICS = ("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "total_tokens",
+                 "total_including_auxiliary", "cost_usd")
+ATTEMPT_NAME = re.compile(r"(.+)\.([0-9]+)\.([0-9]+)")
+
+
+def _launch_ok(rec, kind, slug, attempt):
+    if not isinstance(rec, dict) or type(rec.get("v")) is not int or rec["v"] != 1:
+        return False
+    if any(k not in rec for k in LAUNCH_KEYS[kind]):
+        return False
+    if kind == "launch" and sum(k in rec for k in LAUNCH_SECOND) not in (0, len(LAUNCH_SECOND)):
+        return False
+    if kind != "launch" and (rec["slug"] != slug or rec["attempt"] != attempt):
+        return False
+    if rec.get("spawned") is not None and not isinstance(rec["spawned"], bool):
+        return False
+    if any(rec.get(k) is not None and not isinstance(rec[k], dict) for k in ("asked", "passed", "reported", "usage")):
+        return False
+    if rec.get("spawned") is True and rec.get("passed") is None:
+        return False
+    for k in USAGE_METRICS:
+        v = (rec.get("usage") or {}).get(k)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
+                              or (isinstance(v, float) and not math.isfinite(v))):
+            return False
+    return True
+
+
+def _launch_file(path, kind, slug, attempt):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            rec = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return rec if _launch_ok(rec, kind, slug, attempt) else None
+
+
+def _launches_ok(calls):
+    if not isinstance(calls, list):
+        return False
+    for call in calls:
+        if not isinstance(call, dict) or type(call.get("call")) is not int \
+                or not isinstance(call.get("unreadable"), list) or not isinstance(call.get("attempts"), list):
+            return False
+        if not all(isinstance(u, dict) and isinstance(u.get("name"), str) for u in call["unreadable"]):
+            return False
+        for a in call["attempts"]:
+            name = a.get("attempt") if isinstance(a, dict) else None
+            named = ATTEMPT_NAME.fullmatch(name) if isinstance(name, str) else None
+            if not named or any(k not in a for k in ("state", "begin", "launch", "receipt")):
+                return False
+            if any(a[k] is not None and not _launch_ok(a[k], k, named.group(1), name)
+                   for k in ("begin", "launch", "receipt")):
+                return False
+            if a["state"] != ("finished" if a["receipt"] else "started" if a["launch"] else "begun"):
+                return False
+    return True
+
+
+def fold_launches(outputs, case):
+    """One entry per call directory of <outputs>/<case>.launches, in numeric order: {call, attempts, unreadable}.
+    An attempt is the files that share <slug>.<pid>.<n>, read from the right (the kind suffix, then <n>, then
+    <pid>; what is left is the slug); its state is finished with a receipt, started with a launch file and none,
+    begun otherwise. A file that is not valid version 1 JSON of its kind is listed in unreadable by name and
+    sha256; a leftover .tmp is ignored."""
+    root = os.path.join(outputs, case + ".launches")
+    calls = [n for n in os.listdir(root) if re.fullmatch("[0-9]+", n) and os.path.isdir(os.path.join(root, n))] \
+        if os.path.isdir(root) else []
+    folded = []
+    for n in sorted(calls, key=lambda c: (int(c), c)):
+        attempts, unreadable = {}, []
+        for name in sorted(os.listdir(os.path.join(root, n))):
+            if name.endswith(".tmp"):
+                continue
+            path = os.path.join(root, n, name)
+            kind, stem = next(((k, name[:-len(sfx)]) for sfx, k in LAUNCH_KINDS if name.endswith(sfx)), (None, name))
+            named = ATTEMPT_NAME.fullmatch(stem) if kind else None
+            rec = _launch_file(path, kind, named.group(1), stem) if named else None
+            if rec is None:
+                unreadable.append({"name": name, "sha256": _file_sha(path)})
+                continue
+            attempts.setdefault(stem, {"attempt": stem, "state": "begun", "begin": None, "launch": None,
+                                       "receipt": None})[kind] = rec
+        for a in attempts.values():
+            a["state"] = "finished" if a["receipt"] else "started" if a["launch"] else "begun"
+        folded.append({"call": int(n), "attempts": [attempts[k] for k in sorted(attempts)], "unreadable": unreadable})
+    return folded
+
+
+def same_model(requested, seen):
+    return requested == seen
+
+
+def _distinct(values):
+    return [json.loads(k) for k in sorted({json.dumps(v, sort_keys=True) for v in values if v is not None})]
+
+
+def usage_sums(receipts):
+    """{metric: {sum, launches}} over the receipts that carry that count, and the distinct cost_status values."""
+    sums = {}
+    for k in USAGE_METRICS:
+        vals = [r["usage"][k] for r in receipts if (r.get("usage") or {}).get(k) is not None]
+        sums[k] = {"sum": sum(vals) if vals else None, "launches": len(vals)}
+    sums["cost_status"] = _distinct((r.get("usage") or {}).get("cost_status") for r in receipts)
+    return sums
+
+
+def _critic_config(slug, req, attempts):
+    reasons = set()
+    effort = req.get("effort")
+    if attempts and effort is None:
+        reasons.add("effort-unrequested:" + slug)
+    passed_seen, reported_seen, paths = [], [], []
+
+    def differs(field):
+        reasons.add("config-mismatch:%s:%s" % (slug, field))
+
+    for a in attempts:
+        head = a["receipt"] or a["begin"] or {}
+        asked = head.get("asked") or {}
+        passed = (a["receipt"] or a["launch"] or {}).get("passed")
+        reported = (a["receipt"] or {}).get("reported")
+        if head:
+            paths.append(head.get("path"))
+            if head.get("handed_provider") != req.get("handed_provider") or asked.get("provider") != req.get("provider"):
+                differs("provider")
+            if not same_model(req.get("model"), asked.get("model")):
+                differs("model")
+            if req.get("path") is not None and head.get("path") != req["path"]:
+                differs("path")
+        if passed is not None:
+            passed_seen.append(passed)
+            if not same_model(req.get("model"), passed.get("model")):
+                differs("model")
+            if passed.get("provider") != req.get("provider"):
+                differs("provider")
+            if effort is not None and passed.get("effort") != effort:
+                differs("effort")
+            if head and passed.get("profile") != asked.get("profile"):
+                differs("profile")
+        if reported is not None:
+            reported_seen.append(reported)
+            if reported.get("model") is not None and not same_model(req.get("model"), reported["model"]):
+                differs("model")
+            if reported.get("provider") is not None and reported["provider"] != req.get("provider"):
+                differs("provider")
+            if effort is not None and reported.get("effort") is not None and reported["effort"] != effort:
+                differs("effort")
+    finished = [a["receipt"] for a in attempts if a["state"] == "finished"]
+    spawned = [r for r in finished if r.get("spawned") is True]
+    versions = _distinct(r.get("tool_version") for r in spawned)
+    if len(versions) > 1:
+        reasons.add("tool-version-mixed:" + slug)
+    if any(r.get("tool_version") is None for r in spawned):
+        reasons.add("tool-version-unknown:" + slug)
+
+    def grade(k):
+        if not spawned:
+            return "unobserved"
+        return "reported" if all((r.get("reported") or {}).get(k) is not None for r in spawned) else "passed"
+
+    usage = [r.get("usage") or {} for r in spawned]
+    block = {"settings": {"passed": {k: _distinct(p.get(k) for p in passed_seen)
+                                     for k in ("model", "provider", "effort", "profile")},
+                          "path": _distinct(paths),
+                          "reported": {k: _distinct(r.get(k) for r in reported_seen)
+                                       for k in ("model", "provider", "effort")},
+                          "tool_version": versions, "grade": {"model": grade("model"), "effort": grade("effort")}},
+             "facts": {"finished": len(finished), "started": sum(a["state"] == "started" for a in attempts),
+                       "begun": sum(a["state"] == "begun" for a in attempts), "spawned": len(spawned),
+                       "spawn_unknown": sum(r.get("spawned") is None for r in finished),
+                       "zero_reasoning": sum(u.get("reasoning_tokens") == 0 for u in usage),
+                       "model_usage_keys": _distinct(r.get("model_usage_keys") for r in reported_seen),
+                       "usage": usage_sums(spawned)}}
+    return block, reasons
+
+
+def run_config(manifest):
+    """The recorded configuration of a version 2 run and the reasons it differs from its request: a pure function
+    of the manifest, never stored in it. {status: recorded, critics: {slug: {settings, facts}}, reasons}; a
+    version 1 or absent manifest gives {status: unrecorded, reasons: []}."""
+    if not isinstance(manifest, dict) or manifest.get("v") != 2:
+        return {"status": "unrecorded", "reasons": []}
+    rows = {c["slug"]: c.get("requested") or {} for c in manifest.get("critics", [])}
+    seen = {slug: [] for slug in rows}
+    reasons = set()
+    for cid in sorted(manifest.get("cases") or {}):
+        case = manifest["cases"][cid]
+        calls = case.get("launches") or []
+        if any(call["unreadable"] for call in calls):
+            reasons.add("launch-receipt-unreadable")
+        last = [a["receipt"] for a in calls[-1]["attempts"] if a["receipt"]] if calls else []
+        for slug in case.get("responding_models") or {}:
+            if not any(ATTEMPT_NAME.fullmatch(r["attempt"]).group(1) == slug and r.get("spawned") is True
+                       and r.get("rc") == 0 and not isinstance(r["rc"], bool) for r in last):
+                reasons.add("launch-receipt-missing:" + slug)
+        for call in calls:
+            for a in call["attempts"]:
+                slug = ATTEMPT_NAME.fullmatch(a["attempt"]).group(1)
+                if slug in seen:
+                    seen[slug].append(a)
+                else:
+                    reasons.add("launch-unrequested:" + slug)
+    critics = {}
+    for slug in sorted(rows):
+        critics[slug], why = _critic_config(slug, rows[slug], seen[slug])
+        reasons |= why
+    return {"status": "recorded", "critics": critics, "reasons": sorted(reasons)}
+
+
+def bundle_manifest(outputs):
+    try:
+        return read_manifest(outputs)
+    except ValueError:
+        return None
+
+
+def row_config(manifest):
+    """run_config without its reasons: what a row and the score output carry, derived at each call."""
+    return {k: v for k, v in run_config(manifest).items() if k != "reasons"}
+
+
+def usage_by_case(manifest):
+    """{case: {slug: usage_sums}} of a version 2 manifest's rostered critics, each over that case's finished
+    receipts with spawned true; {} for a version 1 or absent manifest."""
+    if not isinstance(manifest, dict) or manifest.get("v") != 2:
+        return {}
+    slugs = sorted(c["slug"] for c in manifest.get("critics", []))
+    by_case = {}
+    for cid in sorted(manifest.get("cases") or {}):
+        got = {s: [] for s in slugs}
+        for call in manifest["cases"][cid].get("launches") or []:
+            for a in call["attempts"]:
+                slug = ATTEMPT_NAME.fullmatch(a["attempt"]).group(1)
+                if a["receipt"] and a["receipt"].get("spawned") is True and slug in got:
+                    got[slug].append(a["receipt"])
+        by_case[cid] = {s: usage_sums(got[s]) for s in slugs}
+    return by_case
+
+
+def execution_manifest(outputs, repo, fixtures, key, roster, protocol, requests=None):
+    """The v2 run manifest of a sweep about to start: the code under test, corpus, requested and effective roster,
+    per-critic request, protocol and per-case input digests. roster is the requested slug list; the effective
+    rows are critics.run.json's. requests is run.sh's pre-flight record, {slug: {handed_provider, provider, path}};
+    a critic it does not name has those three as None. finished_at, the per-case receipts and anomalies are filled
+    by complete_manifest."""
     rows = run_roster_rows(outputs, protocol.get("tiers"))
     with open(key, encoding="utf-8") as fh:
         cases = json.load(fh)["cases"]
@@ -930,11 +1207,14 @@ def execution_manifest(outputs, repo, fixtures, key, roster, protocol):
         h.update(cid.encode() + b"\0" + json.dumps(inputs[cid], sort_keys=True).encode() + b"\0")
     h.update(_sha(open(key, "rb").read()).encode())
     runner = tree_blob(repo, "HEAD", REL + "/run.sh")
-    critics = [{"slug": r["slug"], "provider": r.get("provider"), "requested_model": r.get("model"),
-                "resolved_model": r.get("model"), "requested_effort": r.get("effort"),
-                "resolved_effort": r.get("effort"), "responding_models": [], "cli_version": None}
+    asked = requests or {}
+    critics = [{"slug": r["slug"], "tier": r.get("tier"), "responding_models": [],
+                "requested": {"model": r.get("model"), "effort": r.get("effort"),
+                              "provider": asked.get(r["slug"], {}).get("provider"),
+                              "handed_provider": asked.get(r["slug"], {}).get("handed_provider"),
+                              "path": asked.get(r["slug"], {}).get("path")}}
                for r in (rows or [])]
-    return {"v": 1, "execution_id": uuid.uuid4().hex, "started_at": _now(), "finished_at": None,
+    return {"v": 2,"execution_id": uuid.uuid4().hex, "started_at": _now(), "finished_at": None,
             "code_under_test_sha": _git(repo, "rev-parse", "HEAD").decode().strip(),
             "cbs_hash": cbs_hash(repo, "HEAD"), "corpus_sha256": h.hexdigest(),
             "requested_roster": sorted(roster) if roster else None,
@@ -979,6 +1259,8 @@ def complete_manifest(outputs, manifest):
             seen.setdefault(s, set()).add(mdl)
         rc = _read(os.path.join(outputs, cid + ".rc")).strip()
         cases[cid] = {"responding_models": models, "anomalies": case_anomalies(outputs, cid), "rc": rc or None}
+        if manifest.get("v") == 2:
+            cases[cid]["launches"] = fold_launches(outputs, cid)
     for c in manifest.get("critics", []):
         c["responding_models"] = sorted(seen.get(c["slug"], ()))
     return dict(manifest, finished_at=_now(), cases=cases)
@@ -999,10 +1281,24 @@ def bundle_sha256_v2(outputs):
     for n in sorted(os.listdir(outputs)):
         if not os.path.isfile(os.path.join(outputs, n)):
             continue
-        if re.match(r"^(case|real|delta)-.+\.(md|err|rc)$", n) or n in ("critics.run.json", MANIFEST):
+        if re.match(r"^(case|real|delta)-.+\.(md|err|rc)$", n) or n in ("critics.run.json", MANIFEST,
+                                                                          "admission-reruns.log"):
             h.update(n.encode() + b"\0")
             h.update(_file_sha(os.path.join(outputs, n)).encode())
     return h.hexdigest()
+
+
+def cap_refused(path):
+    """The slug of the first critic a case's stderr says the API lane's fleet admission gate refused (any
+    SKIPPED-FLEET verdict, none of which makes a call), else None. Only a panel-availability line whose reason
+    token is exactly critic-skipped and whose detail holds the gate's exact refusal text counts."""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh.read().splitlines():
+            m = AVAIL.match(line)
+            r = REASON.search(m.group(2)) if m else None
+            if r and r.group(1) == "critic-skipped" and FLEET_GATE_REFUSAL.search(m.group(2)[r.end():]):
+                return m.group(1)
+    return None
 
 
 def model_conflict(outputs, model, tiers=None):
@@ -1109,7 +1405,7 @@ STAMP = "swept.json"
 
 
 def stamp(repo, outputs, fixtures, key, panel=None, tiers=ROSTER_TIER, only="", recheck=False, critics=None,
-          model=None):
+          model=None, requests=None):
     """Write <outputs>/swept.json: the hashes of the tree run.sh sweeps (HEAD). `clean` is false when the
     working tree differs from HEAD on any gate input (a CBS path, critics.json, or any file of this eval but
     results.jsonl, which export-row writes between sweeps), or the sweep reads other fixtures or another key, runs
@@ -1155,7 +1451,8 @@ def stamp(repo, outputs, fixtures, key, panel=None, tiers=ROSTER_TIER, only="", 
     else:
         manifest = execution_manifest(outputs, repo, fixtures, key, [c for c in (critics or "").split(",") if c],
                                       {"tiers": tiers, "only": only or None, "model_label": model or None,
-                                       "panel": "tree" if panel is None or same(panel, PANEL_REL) else "other"})
+                                       "panel": "tree" if panel is None or same(panel, PANEL_REL) else "other"},
+                                      requests)
     if manifest is not None:
         with open(os.path.join(outputs, MANIFEST), "w", encoding="utf-8") as fh:
             json.dump(manifest, fh, sort_keys=True, indent=1)
@@ -1209,7 +1506,7 @@ def score_row(repo, rev, outputs, roster_rev=None, only=None):
                 "scorer_sha256": ident["scorer_sha256"] if known_identity(ident) else None,
                 "scorer_gitsha": ident["scorer_gitsha"], "scorer_reason": ident["reason"] or None,
                 "scored_at": _now(), "decision_eligible": not reasons, "ineligibility_reasons": reasons,
-                "gold_revision": running_gold_revision()}, **prov)
+                "gold_revision": running_gold_revision(), "config": row_config(bundle_manifest(outputs))}, **prov)
     return row, res
 
 
@@ -1316,6 +1613,242 @@ def compare_paired(base_runs, cand_runs, key_path):
     return out
 
 
+def null_draws(fixtures, cases, window=DEFAULT_WINDOW):
+    """{seeded case id: (file, line)}: one added line of the seeded diff at least NULL_MIN_GAP lines from every defect
+    line of its file, and further than that defect's window plus the case's widest, so no finding is within both (a
+    line of another file qualifies), drawn with random.Random(NULL_SEED) over the key in id order. A diff with no such
+    line draws none, so it leaves the control's denominator."""
+    rng, out = random.Random(NULL_SEED), {}
+    for cid, c in sorted(cases.items()):
+        if c["kind"] != "seeded":
+            continue
+        name = cid + (DELTA_SUFFIX if c.get("delta") is True else ".patch")
+        with open(os.path.join(fixtures, name), encoding="utf-8") as fh:
+            files = patch_files(fh.read())
+        wide = max(d.get("window", window) for d in c["defects"])
+        pool = sorted((f, n) for f, lines in files.items() for n in lines
+                      if all(f != norm_path(d["file"])
+                             or abs(n - d["line"]) >= max(NULL_MIN_GAP, d.get("window", window) + wide + 1)
+                             for d in c["defects"]))
+        if pool:
+            out[cid] = rng.choice(pool)
+    return out
+
+
+def bound_labels(outputs, fixtures, cases, per_case, gold, path):
+    """({(case, finding sha): label}, number of scored cases no label can bind to) of one bundle. A label binds only
+    where the bundle's manifest records the case inputs the fixtures hold now."""
+    recorded = (read_manifest(outputs) or {}).get("inputs") or {}
+    inputs = case_inputs(fixtures, cases, sorted(per_case))
+    usable = {c: adjudication.case_input_sha256(v) for c, v in inputs.items() if recorded.get(c) == v}
+    shas = {c: {adjudication.finding_sha256(f) for f in per_case[c][0]} for c in usable}
+    labels, diags = adjudication.load_adjudications(path, usable, gold, shas)
+    clash = ["%s %s" % (d["case"], d["identity"]) for d in diags if d["reason"] == "conflict"]
+    if clash:
+        raise ValueError("conflicting adjudication labels refuse the grades: %s" % ", ".join(clash))
+    return labels["findings"], len(per_case) - len(usable)
+
+
+def miss_grade(cid, defect, near, labels):
+    got = [(f, labels.get((cid, adjudication.finding_sha256(f)))) for f in near]
+    right = [f for f, lab in got if lab and lab["correctness"] == "correct" and defect["id"] in lab["target_ids"]]
+    if right:
+        return "proxy-false-miss", any(f["sev"] in GATING for f in right)
+    if all(lab and lab["correctness"] in ("correct", "incorrect") for _, lab in got):
+        return "genuine-located", False
+    return "undecided", False
+
+
+def _tally():
+    return {"bins": dict.fromkeys(BINS, 0), "gating_hits": 0, "null_window": [0, 0], "clean_twin": [0, 0],
+            "grades": dict.fromkeys(("proxy-false-miss", "blocking", "genuine-located", "undecided"), 0)}
+
+
+def miss_bundle(per_case, cases, critics, members, window, draws, labels):
+    """(totals, {(case, defect id, member): (bin, cell)}) of one bundle; totals is {half: {member: tally}}."""
+    totals = {h: {w: _tally() for w in members} for h in HALVES}
+    cells = {}
+    seeded = {c.get("pair"): c for c in cases.values() if c["kind"] == "seeded"}
+    for cid, c in sorted(cases.items()):
+        for who in members:
+            t = totals[c["split"]][who]
+            mine = None
+            if cid in per_case:
+                findings, part = per_case[cid]
+                slugs = critics if who == "panel" else [who]
+                if any(part[s]["state"] == "answered" for s in slugs):
+                    mine = [f for f in findings if f["critic"] in slugs]
+            if c["kind"] == "clean":
+                twin = seeded.get(c.get("pair"))
+                if mine is not None and twin:
+                    t["clean_twin"][1] += 1
+                    t["clean_twin"][0] += any(loc_hit(f, d, window) for f in mine for d in twin["defects"])
+                continue
+            if mine is not None and cid in draws:
+                path, line = draws[cid]
+                wide = max(d.get("window", window) for d in c["defects"])
+                t["null_window"][1] += 1
+                t["null_window"][0] += any(f["file"] == path and abs(f["line"] - line) <= wide for f in mine)
+            for d in c["defects"]:
+                note = ""
+                if mine is None:
+                    got = "unscored"
+                else:
+                    near = [f for f in mine if loc_hit(f, d, window)]
+                    hits = [f for f in near if class_hit(f, d)]
+                    got = "key-hit" if hits else ("location-only" if near else "no-location")
+                    t["gating_hits"] += any(f["sev"] in GATING for f in hits)
+                    if got == "location-only" and labels is not None:
+                        grade, blocking = miss_grade(cid, d, near, labels)
+                        t["grades"][grade] += 1
+                        t["grades"]["blocking"] += blocking
+                        note = "(%s%s)" % (grade, ", blocking" if blocking else "")
+                t["bins"][got] += 1
+                cells[(cid, d["id"], who)] = (got, got + note)
+    return totals, cells
+
+
+def judged_row(ledger):
+    rows = [r for r in eval_runs.read_rows(ledger) if r["eval"] == JUDGED_EVAL and r["status"] == "ok"]
+    return {k: rows[-1][k] for k in ("run_id", "model", "metrics", "ci")} if rows else None
+
+
+def misses(bundles, fixtures, key_path, critics, window=DEFAULT_WINDOW, validation=None, adjudications=None,
+           ledger=None):
+    """The miss report of one or more bundles. Everything it returns about the sealed half is a whole-half total."""
+    cases, canary = (lambda k: (k["cases"], k["canary"]))(load_key(key_path))
+    if any(c.get("split") not in HALVES for c in cases.values()):
+        raise ValueError("every case of the key needs split open or sealed")
+    halves = [h for h in HALVES if any(c["split"] == h for c in cases.values())]
+    critics = sorted(set(critics))
+    members = critics + (["panel"] if len(critics) > 1 else [])
+    if "panel" in critics:
+        raise ValueError("panel is a reserved name: two or more critics add the panel row")
+    draws = null_draws(fixtures, cases, window)
+    gold = None
+    if adjudications:
+        if not validation:
+            raise ValueError("--adjudications needs a validation sidecar (--validation, or validation.json beside "
+                             "the key)")
+        _, problems, gold = adjudication.load_validation(validation, cases)
+        if problems:
+            raise ValueError("the validation sidecar fails lint: %s" % "; ".join(problems[:3]))
+    out_bundles, seen = [], {}
+    for outputs in bundles:
+        if not os.path.isdir(outputs):
+            raise ValueError("no outputs dir: %s" % outputs)
+        ran = {r["slug"] for r in run_roster_rows(outputs) or []}
+        roster = sorted(set(critics) | ran)
+        per_case, leaked, _, _ = read_cases(outputs, sorted(cases), roster, (canary,) + KEY_MARKERS)
+        per_case = {c: v for c, v in per_case.items() if c not in leaked}
+        labels, unbound = None, 0
+        if adjudications:
+            labels, unbound = bound_labels(outputs, fixtures, cases, per_case, gold, adjudications)
+        totals, cells = miss_bundle(per_case, cases, critics, members, window, draws, labels)
+        for k, v in cells.items():
+            seen.setdefault(k, []).append(v)
+        out_bundles.append({"name": redact_ids(os.path.basename(os.path.abspath(outputs)), cases),
+                            "unbound_cases": unbound, "totals": {h: totals[h] for h in halves}})
+    stability = {h: {w: {"stable": 0, "flaky": 0} for w in members} for h in halves}
+    open_defects = []
+    classes = {(cid, d["id"]): d["class"] for cid, c in cases.items() for d in c["defects"]}
+    for (cid, did, who), got in sorted(seen.items()):
+        state = "stable" if len({b for b, _ in got}) == 1 else "flaky"
+        stability[cases[cid]["split"]][who][state] += 1
+        if cases[cid]["split"] == "open":
+            open_defects.append({"case": cid, "defect": did, "class": classes[(cid, did)], "critic": who,
+                                 "bins": [cell for _, cell in got], "stability": state})
+    verified = judged_row(ledger)
+    if verified:
+        verified["run_id"] = redact_ids(verified["run_id"], cases)
+    return {"critics": critics, "members": members, "window": window, "graded": bool(adjudications),
+            "bundles": out_bundles, "open_defects": open_defects, "stability": stability, "verified": verified,
+            "null_window": {"seed": NULL_SEED, "min_gap": NULL_MIN_GAP,
+                            "draws": {c: list(v) for c, v in sorted(draws.items()) if cases[c]["split"] == "open"}}}
+
+
+def _scored(tally):
+    return sum(tally["bins"].values()) - tally["bins"]["unscored"]
+
+
+def _proxy_cell(k, n):
+    b = wilson(k, n)
+    return "%d/%d%s" % (k, n, " [%.2f,%.2f]" % (b["lo"], b["hi"]) if b else "")
+
+
+def report_judged(row):
+    if row is None:
+        return "verified: unavailable (no ok %s row in the eval-runs ledger; the judged eval computes it)" % JUDGED_EVAL
+
+    def cell(name):
+        k, n, b = row["metrics"].get(name + ".k"), row["metrics"].get(name + ".n"), row["ci"].get(name)
+        if k is None or n is None:
+            return "unavailable"
+        return "%g/%g%s" % (k, n, " [%.2f,%.2f]" % (b["lo"], b["hi"]) if b else "")
+    return "verified (judged run %s): catch rate gating %s, any-severity %s; clean pass %s" % (
+        row["run_id"], cell("catch_rate"), cell("catch_rate_any_severity"), cell("clean_pass_rate"))
+
+
+def report_misses(res):
+    out = ["review-panel misses: bundles %s; critics %s; window %d; null-window seed %d"
+           % (",".join(b["name"] for b in res["bundles"]), ",".join(res["critics"]), res["window"], NULL_SEED),
+           "automated proxies, not verified accuracy; open defects one by one (bins in bundle order), the sealed half "
+           "as totals only"]
+    for d in res["open_defects"]:
+        out.append("%s %s [%s] %s: %s %s" % (d["case"], d["defect"], d["class"], d["critic"], ",".join(d["bins"]),
+                                             d["stability"]))
+    for b in res["bundles"]:
+        out.append("bundle %s" % b["name"])
+        if b["unbound_cases"]:
+            out.append("grades: %d scored case(s) have unrecorded or changed inputs, so no label binds there"
+                       % b["unbound_cases"])
+        for half, members in b["totals"].items():
+            for who in res["members"]:
+                t, head = members[who], "%-6s %s" % (half, who)
+                out.append("%s bins: %s" % (head, ", ".join("%s %d" % (x, t["bins"][x]) for x in BINS)))
+                out.append("%s location-only share %d/%d defects; null window %d/%d cases; clean twin at the seed line "
+                           "(secondary) %d/%d" %((head, t["bins"]["location-only"], _scored(t)) + tuple(t["null_window"])
+                                      + tuple(t["clean_twin"])))
+                if res["graded"]:
+                    g = t["grades"]
+                    out.append("%s location-only grades: proxy-false-miss %d (blocking %d), genuine-located %d, "
+                               "undecided %d" % (head, g["proxy-false-miss"], g["blocking"], g["genuine-located"],
+                                                 g["undecided"]))
+    out.append("across %d bundle(s):" % len(res["bundles"]))
+    for half, members in res["stability"].items():
+        for who in res["members"]:
+            out.append("%-6s %s stable %d, flaky %d" % (half, who, members[who]["stable"], members[who]["flaky"]))
+    for cid, (path, line) in res["null_window"]["draws"].items():
+        out.append("null-window draw %s %s:%d" % (cid, path, line))
+    for b in res["bundles"]:
+        for who in res["members"]:
+            tallies = [m[who] for m in b["totals"].values()]
+            n = sum(_scored(t) for t in tallies)
+            out.append("proxy %s %s: key-match any-severity %s, gating %s"
+                       % (b["name"], who, _proxy_cell(sum(t["bins"]["key-hit"] for t in tallies), n),
+                          _proxy_cell(sum(t["gating_hits"] for t in tallies), n)))
+    out.append(report_judged(res["verified"]))
+    return "\n".join(out)
+
+
+def redact_ids(text, cases):
+    names = {}
+    for cid, c in cases.items():
+        if c.get("split") != "open":
+            names[cid] = "<sealed case>"
+            names.update({d["id"]: "<sealed defect>" for d in c.get("defects", [])})
+    for name in sorted(names, key=len, reverse=True):
+        text = text.replace(name, names[name])
+    return text
+
+
+def redact_sealed(text, key_path):
+    try:
+        return redact_ids(text, load_key(key_path)["cases"])
+    except (OSError, ValueError):
+        return text
+
+
 def report(res):
     m = res["metrics"]
     out = ["review-panel: %d cases, %d defects, unscored=%d, leaked=%d, status=%s"
@@ -1381,14 +1914,23 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     pl = sub.add_parser("lint")
     ps = sub.add_parser("score")
-    for p in (pl, ps):
+    pm = sub.add_parser("misses")
+    pm.add_argument("--outputs", action="append", required=True, help="a sweep's outputs dir; repeat for stability")
+    pm.add_argument("--critics", default="codex")
+    pm.add_argument("--window", type=int, default=DEFAULT_WINDOW)
+    pm.add_argument("--ledger", help="the eval-runs ledger the verified row is read from")
+    pm.add_argument("--json")
+    pcr = sub.add_parser("cap-refused")
+    pcr.add_argument("errfile", help="a case's stderr file")
+    for p in (pl, ps, pm):
         p.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
         p.add_argument("--key", default=os.path.join(HERE, "key", "seeds.json"))
     pl.add_argument("--min-real", type=int, default=0)
     pl.add_argument("--src", help="the repo real cases' base and fix commits live in (default this checkout)")
-    for p in (pl, ps):
+    for p in (pl, ps, pm):
         p.add_argument("--validation", help="the gold sidecar (default validation.json beside --key, when present)")
     ps.add_argument("--adjudications", help="a JSONL of bound finding labels: adds the verified family")
+    pm.add_argument("--adjudications", help="a JSONL of bound finding labels: grades each location-only defect")
     tree_cmds = {}
     for name in ("cbs-paths", "cbs-hash", "confighash"):
         tree_cmds[name] = sub.add_parser(name)
@@ -1403,9 +1945,13 @@ def main(argv=None):
     pst.add_argument("--recheck", action="store_true")
     pst.add_argument("--critics", default="", help="the requested roster, recorded in the run manifest")
     pst.add_argument("--model", default=None, help="the critic model label; refused unless the roster runs it")
+    pst.add_argument("--requests", default=None, type=json.loads,
+                     help="run.sh's pre-flight record as JSON: {slug: {handed_provider, provider, path}}")
     pe = sub.add_parser("export-row")
     pe.add_argument("outputs")
     pe.add_argument("--results", default=os.path.join(HERE, "results.jsonl"))
+    pe.add_argument("--snapshot", help="the pinned main commit of a paired sweep, recorded on the row")
+    pe.add_argument("--side", choices=("base", "head"), help="which side of the paired sweep this row is")
     pv = sub.add_parser("verify-row")
     pv.add_argument("row")
     pv.add_argument("outputs")
@@ -1441,12 +1987,36 @@ def main(argv=None):
             print("lint: %s" % p, file=sys.stderr)
         print("review-panel lint: %d seeded, %d clean, %d problem(s)" % (n_seeded, n_clean, len(problems)))
         return 1 if problems else 0
+    if a.cmd == "cap-refused":
+        try:
+            slug = cap_refused(a.errfile)
+        except OSError as e:
+            print("score.py cap-refused: %s" % e, file=sys.stderr)
+            return 2
+        if slug is None:
+            return 1
+        print(slug)
+        return 0
     if a.cmd == "scorer-identity":
         ident = running_scorer_identity()
         if a.json:
             print(json.dumps(ident, sort_keys=True))
         else:
             print(ident["scorer_sha256"] or "null (%s)" % ident["reason"])
+        return 0
+    if a.cmd == "misses":
+        try:
+            critics = [c for c in a.critics.split(",") if c]
+            if not critics:
+                raise ValueError("--critics names no critic")
+            res = misses(a.outputs, a.fixtures, a.key, critics, a.window, sidecar(a), a.adjudications, a.ledger)
+            if a.json:
+                with open(a.json, "w", encoding="utf-8") as fh:
+                    json.dump(res, fh, indent=2, sort_keys=True)
+        except (OSError, ValueError, KeyError) as e:
+            print("score.py misses: %s" % redact_sealed(str(e), a.key), file=sys.stderr)
+            return 2
+        print(report_misses(res))
         return 0
     if a.cmd == "compare-paired":
         try:
@@ -1488,6 +2058,8 @@ def main(argv=None):
     scorer = {"scorer_sha256": ident["scorer_sha256"] if known_identity(ident) else None,
               "scorer_gitsha": ident["scorer_gitsha"], "scorer_reason": ident["reason"] or None}
     res.update(scorer)
+    recorded = bundle_manifest(a.outputs)
+    res.update(config=row_config(recorded), usage_by_case=usage_by_case(recorded))
     print(report(res))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
@@ -1502,7 +2074,7 @@ def main(argv=None):
             meta = dict(meta, verified={k: res["verified"][k] for k in ("metrics", "counts", "coverage", "reasons",
                                                                          "cohort")})
         meta = dict(meta, leaks=res["leaks"], unscored=res["unscored"], coverage=res["coverage"],
-                    gold_revision=res["gold_revision"],
+                    gold_revision=res["gold_revision"], config=res["config"],
                     decision_eligible=not reasons, ineligibility_reasons=reasons, cli_version=None, effort=None,
                     **dict(scorer, **execution_fields(a.outputs)))
         row = eval_runs.make_row(EVAL_ID, SOURCE, config, res["metrics"], n=res["metrics"]["cases"], model=a.model,
@@ -1515,9 +2087,9 @@ def main(argv=None):
 
 ROW_FIELDS = ("status", "metrics", "class_recall", "cbs_hash", "confighash", "outputs_sha256", "responded",
               "scorer_sha256", "bundle_sha256_v2", "execution_id", "code_under_test_sha", "provenance_status",
-              "decision_eligible", "ineligibility_reasons", "gold_revision")
+              "decision_eligible", "ineligibility_reasons", "gold_revision", "config")
 LEGACY_OPTIONAL_FIELDS = ("responded", "bundle_sha256_v2", "execution_id", "code_under_test_sha",
-                          "provenance_status", "decision_eligible", "ineligibility_reasons", "gold_revision")
+                          "provenance_status", "decision_eligible", "ineligibility_reasons", "gold_revision", "config")
 
 
 def sidecar(a):
@@ -1536,12 +2108,18 @@ def tree_main(a):
     elif a.cmd == "confighash":
         print(confighash(repo, a.rev))
     elif a.cmd == "stamp":
-        rec = stamp(repo, a.outputs, a.fixtures, a.key, a.panel, a.tiers, a.only, a.recheck, a.critics, a.model)
+        rec = stamp(repo, a.outputs, a.fixtures, a.key, a.panel, a.tiers, a.only, a.recheck, a.critics, a.model,
+                    a.requests)
         if not rec["clean"]:
             print("score.py stamp: the working tree differs from HEAD on a gate input, or the sweep reads other "
                   "fixtures, panel or tiers, or a subset: export-row will refuse this sweep", file=sys.stderr)
     elif a.cmd == "export-row":
+        if bool(a.snapshot) != bool(a.side):
+            raise ValueError("--snapshot and --side go together: a paired row names both")
         row = gate_row(repo, "HEAD", a.outputs)
+        if a.snapshot:
+            row["snapshot"] = _git(repo, "rev-parse", "--verify", a.snapshot + "^{commit}").decode().strip()
+            row["side"] = a.side
         if row["status"] == "inconclusive":
             raise ValueError("%s is inconclusive (a leak, or no case scored): no row" % a.outputs)
         silent = [r.split(":", 1)[1] for r in row["ineligibility_reasons"] if r.startswith("critic-silent:")]
@@ -1568,7 +2146,9 @@ def tree_main(a):
         if legacy:
             got = dict(got, metrics={k: v for k, v in got["metrics"].items() if k in (claimed.get("metrics") or {})})
             print("verify-row: scorer identity unverified: the row names no scorer_sha256")
-        bad = [f for f in ROW_FIELDS if claimed.get(f) != got[f] and (f not in LEGACY_OPTIONAL_FIELDS or f in claimed)
+        recorded = got["config"]["status"] != "unrecorded"
+        bad = [f for f in ROW_FIELDS if claimed.get(f) != got[f]
+               and (f not in LEGACY_OPTIONAL_FIELDS or f in claimed or (f == "config" and recorded))
                and not (legacy and f == "scorer_sha256") and not (f == "gold_revision" and not claimed.get(f))]
         if not legacy:
             need = ("bundle_sha256_v2",) + (("execution_id",) if claimed.get("decision_eligible") else ())

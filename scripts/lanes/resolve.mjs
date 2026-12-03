@@ -98,6 +98,8 @@ export function unknownOverlayKeys(base, local) {
   return unknown;
 }
 
+const RANKING_KEYS = ['model_class', 'chains', 'evidence'];
+
 // mergeLocalOverlay(base, local) -> merged registry object. A
 // TRUE per-lane overlay, not a wholesale replace: each entry in
 // `local.lanes` is merged onto the base lane sharing its `id` (local fields
@@ -118,6 +120,14 @@ export function mergeLocalOverlay(base, local) {
     // set or clear it (a local `false` would un-constrain a wizard lane).
     const { profileManaged: _ignored, ...patch } = rawPatch;
     const existing = byId.get(patch.id);
+    if (Array.isArray(patch.models)) {
+      const shared = new Map((existing?.models ?? []).map((m) => [m.id, m]));
+      patch.models = patch.models.map((m) => {
+        const own = Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => !RANKING_KEYS.includes(k)));
+        const base = shared.get(m?.id);
+        return base ? { ...(base.efforts ? { efforts: base.efforts } : {}), ...own, ...Object.fromEntries(RANKING_KEYS.filter((k) => k in base).map((k) => [k, base[k]])) } : own;
+      });
+    }
     if (existing && existing.dispatch && patch.dispatch) {
       const dispatch = {
         ...existing.dispatch,
@@ -263,7 +273,7 @@ export function buildCtx(repoRoot, procEnv) {
   return { env, pathHas, installed: { hermes: hermesInstalled(env) } };
 }
 
-function loadRegistry() {
+export function loadRegistry() {
   if (!existsSync(REGISTRY)) die(2, `lanes: cannot evaluate — missing registry: ${REGISTRY}`);
   let base;
   try { base = JSON.parse(readFileSync(REGISTRY, 'utf8')); }
@@ -402,7 +412,8 @@ function renderText(lanes, suppressed, bankStatuses = new Map()) {
     const quota = formatQuotaAnnotation(l.quota, status);
     const bank = l.quota?.bank ? ` ${formatBankAnnotation(status)}` : '';
     const dormant = l.dormant ? ` [DORMANT: ${l.dormant.reason} — opt in: ${l.dormant.optInEnv}=1]` : '';
-    return `- ${l.label} — ${l.bestFor} (${l.effort})` + (context ? ` ${context}` : '') + (quota ? ` ${quota}` : '') + bank + dormant;
+    const t3Instance = l.t3Instance ? ` [t3 instance: ${l.t3Instance}]` : '';
+    return `- ${l.label} — ${l.bestFor} (${l.effort})` + (context ? ` ${context}` : '') + (quota ? ` ${quota}` : '') + bank + dormant + t3Instance;
   });
   let out = `Available delegation lanes on this machine (${lanes.length}):\n` + rows.join('\n');
   if (suppressed.length > 0) {
@@ -445,16 +456,38 @@ function runCodexHealth(repoRoot) {
   }
 }
 
-function runBankStatus(repoRoot, env, registry) {
+const GEMINI_VERDICT = { 'GEMINI-ADMIT': 'funded', 'GEMINI-EMPTY': 'spent' };
+
+function geminiBanks(repoRoot, env, registry, run) {
+  let out = '';
+  try {
+    out = run('bash', [join(repoRoot, 'scripts', 'lib', 'gemini-quota-probe.sh')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 25000, env });
+  } catch (e) {
+    out = e?.stdout ? String(e.stdout) : '';
+  }
+  const verdict = String(out).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0]).filter((w) => w.startsWith('GEMINI-')).at(-1);
+  const guardState = GEMINI_VERDICT[verdict] ?? 'unknown';
+  const banks = new Map();
+  for (const lane of registry.lanes ?? []) {
+    if (lane.provider !== 'google-antigravity') continue;
+    for (const m of lane.models ?? []) banks.set(m.id, { guardState, detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` });
+  }
+  return banks;
+}
+
+export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
   const statuses = new Map();
   try {
-    const out = execFileSync('bun', [join(repoRoot, 'scripts', 'lanes', 'usage-status.ts')], {
+    const out = run('bun', [join(repoRoot, 'scripts', 'lanes', 'usage-status.ts')], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 10000,
       env,
     });
-    return parseBankStatusOutput(out);
+    const parsed = parseBankStatusOutput(out);
+    const claudeSpent = (registry.lanes ?? []).some((l) => l.class === 'claude-tier' && parsed.get(l.id)?.guardState === 'spent');
+    if (claudeSpent) for (const [id, status] of geminiBanks(repoRoot, env, registry, run)) parsed.set(id, status);
+    return parsed;
   } catch (e) {
     const reason = e?.code === 'ETIMEDOUT'
       ? 'bank probe timed out'
@@ -466,9 +499,35 @@ function runBankStatus(repoRoot, env, registry) {
   }
 }
 
+export function classTable(registry, classes) {
+  const held = (registry.lanes ?? []).flatMap((lane) => (lane.models ?? []).map((m) => ({ lane, m })));
+  const ranked = held.filter(({ m }) => classes.includes(m.model_class));
+  const out = ['| Class | Provider | Lane | Model | Chains | Efforts | Evidence |', '|---|---|---|---|---|---|---|'];
+  for (const cls of classes) {
+    for (const { lane, m } of ranked.filter((r) => r.m.model_class === cls)) {
+      out.push(`| ${cls} | ${lane.provider ?? ''} | ${lane.id} | ${m.id} | ${(Array.isArray(m.chains) ? m.chains : []).join(', ')} | ${(m.efforts ?? []).join(', ')} | ${m.evidence ?? ''} |`);
+    }
+  }
+  const unranked = held.filter((r) => !classes.includes(r.m.model_class));
+  out.push('', 'Unranked models run only when a caller names their lane, and the route records them as unranked:', '',
+    '| Lane | Model | Measured by |', '|---|---|---|');
+  for (const { lane, m } of unranked) out.push(`| ${lane.id} | ${m.id} | ${m.measured_by ?? ''} |`);
+  return out.join('\n') + '\n';
+}
+
 // --- CLI (no --check here; the drift guard is Task 6's check.mjs + bash hook) ---
 const mode = process.argv[2];
 if (process.argv[1]?.endsWith('resolve.mjs')) {
+  const routes = () => execFileSync(process.execPath, [join(SCRIPT_DIR, 'route.mjs'), 'routes'], { encoding: 'utf8' });
+  if (mode === '--routes') {
+    process.stdout.write(routes());
+    process.exit(0);
+  }
+  if (mode === '--class-table') {
+    const { classes } = JSON.parse(readFileSync(join(SCRIPT_DIR, 'routing-table.json'), 'utf8'));
+    process.stdout.write(classTable(loadRegistry(), classes));
+    process.exit(0);
+  }
   const registry = loadRegistry();
   const inventory = resolveLaneInventory(registry, buildCtx(REPO_ROOT, process.env));
   const lanes = inventory.filter((row) => !row.suppressedByProfile).map((row) => {
@@ -481,7 +540,7 @@ if (process.argv[1]?.endsWith('resolve.mjs')) {
   else {
     const bankStatuses = runBankStatus(REPO_ROOT, process.env, registry);
     const { rc, out } = runCodexHealth(REPO_ROOT);
-    process.stdout.write(renderText(lanes, suppressed, bankStatuses) + formatCodexHealth(rc, out));
+    process.stdout.write(renderText(lanes, suppressed, bankStatuses) + formatCodexHealth(rc, out) + '\n' + routes());
   }
   process.exit(0);
 }

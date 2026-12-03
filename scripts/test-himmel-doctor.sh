@@ -26,10 +26,28 @@ if [ -n "$want" ] && [ "$(cat "$t/full/counts" 2>/dev/null)" = "$want" ]; then p
 # last.tsv is written with the counts from the same run, and a run
 # from a linked worktree judges the station (primary) checkout, so it publishes
 # the same state; a --root run judges another checkout and publishes nothing.
+tsv_agrees_with_run() {
+    local d="$1" run="$2" nl nd ne wl rows ids
+    rows="$(grep '^FAIL \|^WARN ' "$d/last.tsv" | sort)"; nl="$(printf '%s\n' "$rows" | grep -c .)"
+    ids="$(printf '%s\n' "$run" | sed -n -E 's/^(FAIL|WARN) +([^ :]+):.*/\1 \2/p' | sort -u)"; nd="$(printf '%s\n' "$ids" | grep -c .)"
+    ne="$(printf '%s\n' "$run" | grep -c -E '^(FAIL|WARN) ')"
+    wl="$(sed -n -E 's/^fail=([0-9]+) warn=([0-9]+)$/\1 \2/p' "$d/counts" | awk '{print $1+$2}')"
+    [ "$rows" = "$ids" ] && [ "$wl" = "$ne" ] && { AGREE="$nl rows = $nd distinct ids, counts $wl = $ne emits"; return 0; }
+    AGREE="last.tsv has $nl rows, run has $nd distinct ids; counts say $wl, run emitted $ne"; return 1
+}
 if [ -e "$t/full/last.tsv" ]; then
-    nl="$(grep -c '^FAIL \|^WARN ' "$t/full/last.tsv")"; wl="$(sed -n -E 's/^fail=([0-9]+) warn=([0-9]+)$/\1 \2/p' "$t/full/counts" | awk '{print $1+$2}')"
-    if [ "$nl" = "$wl" ]; then pass "full run writes last.tsv matching the counts ($nl findings)"; else fail "last.tsv has $nl findings but counts say $wl"; fi
+    if tsv_agrees_with_run "$t/full" "$out"; then pass "full run writes last.tsv matching the counts ($AGREE)"; else fail "last.tsv vs counts: $AGREE"; fi
 else fail "full run did not write last.tsv"; fi
+ctl="$t/ctl"; mkdir -p "$ctl"; ctl_out="$(printf 'WARN C1-a: x\nWARN C1-a: y\nFAIL C2-b: z\n')"
+printf 'WARN C1-a\nWARN C1-a\nFAIL C2-b\n' > "$ctl/keys"
+( . "$REPO_ROOT/scripts/doctor-counts.sh" && doctor_state_publish "$ctl" "$ctl/keys" 1 2 )
+if tsv_agrees_with_run "$ctl" "$ctl_out"; then pass "control: a doubled id publishes one row and counts twice ($AGREE)"; else fail "control: a doubled id disagrees: $AGREE"; fi
+printf 'fail=1 warn=1\n' > "$ctl/counts"
+if tsv_agrees_with_run "$ctl" "$ctl_out"; then fail "control: counts from another run still agree"; else pass "control: counts from another run disagree"; fi
+printf 'fail=1 warn=2\n' > "$ctl/counts"; printf 'FAIL C2-b\n' > "$ctl/last.tsv"
+if tsv_agrees_with_run "$ctl" "$ctl_out"; then fail "control: a last.tsv from another run still agrees"; else pass "control: a last.tsv from another run disagrees"; fi
+printf 'FAIL C9-z\nWARN C1-a\n' > "$ctl/last.tsv"
+if tsv_agrees_with_run "$ctl" "$ctl_out"; then fail "control: a same-sized last.tsv with another id still agrees"; else pass "control: a same-sized last.tsv with another id disagrees"; fi
 WTD="$t/wt"
 if git -C "$REPO_ROOT" worktree add -q --detach "$WTD" HEAD 2>/dev/null; then
     # the fixture checks out HEAD; overlay the doctor under test so an
@@ -165,6 +183,12 @@ echo "== C3: stale dirty path in a LOCAL-ONLY vault (no remote, no sync plugin) 
 t="$(mktemp -d)" || exit 1; c3_vault "$t"; echo dirty > "$v/note.md"
 out="$(HIMMEL_DOCTOR_C3_NOW=$(( $(date +%s) + 7200 )) c3_run "$t")"
 if grepq "$out" 'WARN C3-luna' && grepq "$out" -F 'commit it' && ! grepq "$out" -F 'do not hand-commit' && ! grepq "$out" -F 'sync is stuck'; then pass "C3 local-only -> commit it"; else fail "C3 local-only -> $(printf '%s' "$out" | grep -A2 C3)"; fi
+rm -rf "$t"
+
+echo "== C3: the local-only remedy sends a PR-lane path to a branch, never add -A =="
+t="$(mktemp -d -t doctor-c3.XXXXXX)" || exit 1; c3_vault "$t"; echo dirty > "$v/note.md"
+out="$(HIMMEL_DOCTOR_C3_NOW=$(( $(date +%s) + 7200 )) c3_run "$t")"
+if grepq "$out" -F 'PR-lane' && grepq "$out" -F 'git switch -c' && ! grepq "$out" -F 'git add -A'; then pass "C3 local-only remedy -> branch for PR-lane paths"; else fail "C3 local-only branch remedy -> $(printf '%s' "$out" | grep -A2 C3)"; fi
 rm -rf "$t"
 
 echo "== C3: the local-only remedy names the opt-in key and the real arm command =="
@@ -2125,6 +2149,100 @@ else
 fi
 rm -rf "$t"
 
+echo "== C103 (HIMMEL-11369): the doctor shows the bypass launcher's state, one row per state, running only 'status' =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c103.XXXXXX")" || { fail "C103: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/home"; write_settings "$t/claude" "$WRAPPER"
+cat > "$t/status" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$t/argv"
+[ -f "$t/nap" ] && sleep 3
+cat "$t/block"
+exit "\$(cat "$t/rc")"
+STUB
+chmod +x "$t/status"
+cat > "$t/systemctl" <<STUB
+#!/usr/bin/env bash
+[ -f "$t/hang" ] && sleep 3
+cat "$t/sctl"
+exit 1
+STUB
+cat > "$t/launchctl" <<STUB
+#!/usr/bin/env bash
+[ -f "$t/hang" ] && sleep 3
+exit "\$(cat "$t/lrc")"
+STUB
+chmod +x "$t/systemctl" "$t/launchctl"
+printf 'disabled\n' > "$t/sctl"; printf '0' > "$t/lrc"
+: > "$t/argv"; : > "$t/all"
+c103_block() {
+    printf '%s' "$1" > "$t/rc"; shift
+    local line kv
+    for line in 'bucket: /b' 'enabled: yes' 'active: yes' 'pid: 4242' 'since: Fri 2026-11-27 10:00:00 UTC' 'linger: yes' 'unit: current' 'code: current' 'stop file: no' 'heartbeat: 7s ago'; do
+        for kv in "$@"; do [ "${line%%:*}" = "${kv%%=*}" ] && line="${kv%%=*}: ${kv#*=}"; done
+        printf '%s\n' "$line"
+    done > "$t/block"
+}
+c103_run() {
+    out="$(env BYPASSD_SERVICE_OS=Linux HIMMEL_DOCTOR_BYPASS_STATUS="$t/status" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" HIMMEL_DOCTOR_LAUNCHCTL="$t/launchctl" CLAUDE_DIR="$t/claude" HOME="$t/home" "$@" bash "$DOC" --no-color --only C103 2>&1)"
+    c103="$(printf '%s' "$out" | grep -A1 'C103-bypass-launcher')"
+    printf '%s\n' "$c103" >> "$t/all"
+}
+c103_expect() {
+    if grepq "$c103" "^$(printf '%-4s' "$2") C103-bypass-launcher" && grepq "$c103" -F -- "$3"; then pass "C103 $1 -> $2"; else fail "C103 $1: wanted $2 naming '$3', got: ${c103:-no C103 line}"; fi
+}
+
+c103_block 0; c103_run HIMMEL_DOCTOR_TIMEOUT_BINS=none-such
+c103_expect "(0) no timeout binary" INFO 'launcher state not read: no timeout or gtimeout to bound the call'
+if [ ! -s "$t/argv" ]; then pass "C103 (0) status is not run unbounded"; else fail "C103 (0) status ran: $(cat "$t/argv")"; fi
+: > "$t/nap"; c103_run HIMMEL_DOCTOR_BYPASS_TIMEOUT=1; rm -f "$t/nap"
+c103_expect "(1) status hangs" INFO 'launcher state unreadable: timeout'
+printf '2' > "$t/rc"; printf 'bypass-service: boom\n' > "$t/block"; c103_run
+c103_expect "(1) rc 2 and no enabled: line" INFO 'launcher state unreadable: rc 2: bypass-service: boom'
+printf '0' > "$t/rc"; : > "$t/block"; c103_run
+c103_expect "(1) empty output" INFO 'launcher state unreadable: rc 0'
+c103_block 3; c103_run
+c103_expect "(1) an unknown rc is not parsed" INFO 'launcher state unreadable: rc 3'
+c103_block 1 bucket=none enabled=no active=no; c103_run
+c103_expect "(2) not installed" INFO 'not installed as a service (optional)'
+if ! grepq "$c103" -F 'himmelctl bypass'; then pass "C103 (2) names no command"; else fail "C103 (2) recommends a command: $c103"; fi
+c103_block 1 enabled=no active=no 'stop file=yes'; c103_run
+c103_expect "(3) turned off" INFO 'off; from your own shell: himmelctl bypass on'
+printf 'Failed to connect to user scope bus via local transport: No such file or directory\n' > "$t/sctl"; c103_run
+c103_expect "(3b) enabled: no with the user bus unreachable" WARN 'launcher state unreadable: systemd user bus unreachable'
+printf 'disabled\n' > "$t/sctl"; c103_run BYPASSD_SERVICE_OS=Darwin
+c103_expect "(3c) macOS turned off in a GUI session" INFO 'off; from your own shell: himmelctl bypass on'
+printf '1' > "$t/lrc"; c103_run BYPASSD_SERVICE_OS=Darwin; printf '0' > "$t/lrc"
+c103_expect "(3d) macOS enabled: no with no GUI session" WARN 'launcher state unreadable: no answer from the launchd GUI session'
+: > "$t/hang"; c103_run HIMMEL_DOCTOR_BYPASS_TIMEOUT=1
+c103_expect "(3e) a hanging user bus probe is bounded" WARN 'launcher state unreadable'
+c103_run BYPASSD_SERVICE_OS=Darwin HIMMEL_DOCTOR_BYPASS_TIMEOUT=1; rm -f "$t/hang"
+c103_expect "(3f) a hanging launchctl probe is bounded" WARN 'launcher state unreadable'
+c103_block 0 'stop file=yes'; c103_run
+c103_expect "(3) enabled with a stop file, ahead of every later row" WARN 'himmelctl bypass on'
+c103_block 1 active=no; c103_run
+c103_expect "(4) enabled but not running, rc 1" WARN 'enabled but not running (failed or stopped); from your own shell: himmelctl bypass restart'
+c103_block 1 'unit=STALE (run: himmelctl bypass on)' code=STALE; c103_run
+c103_expect "(5) stale unit file, ahead of stale code" WARN 'STALE (run: himmelctl bypass on)'
+c103_block 1 code=STALE; c103_run
+c103_expect "(6) older code" WARN '/scripts/himmel-update.sh --only bypass_daemon; on a Linux chief station'
+c103_block 0 linger=no; c103_run
+c103_expect "(7) lingering off" WARN 'loginctl enable-linger'
+c103_block 0 linger=no; c103_run BYPASSD_SERVICE_OS=Darwin
+c103_expect "(7b) macOS has no lingering" OK 'pid 4242'
+c103_block 0; c103_run
+c103_expect "(8) healthy" OK 'pid 4242, since Fri 2026-11-27 10:00:00 UTC, heartbeat 7s ago'
+if ! grepq "$c103" '^WARN'; then pass "C103 (8) no WARN on a healthy launcher"; else fail "C103 (8) WARNs: $c103"; fi
+if [ -s "$t/argv" ] && ! grep -qv '^status$' "$t/argv"; then pass "C103 (9) the only argv ever passed is 'status'"; else fail "C103 (9) argv: $(sort "$t/argv" | uniq -c)"; fi
+c103_verbs="$(grep -o 'himmelctl bypass [a-z]*' "$t/all" | sort -u)"
+c103_missing=""
+while IFS= read -r v; do [ -z "$v" ] || grep -qF -- "$v" "$REPO_ROOT/scripts/station-ops/bypass-service.sh" || c103_missing="$c103_missing [$v]"; done <<< "$c103_verbs"
+if grepq "$c103_verbs" -x 'himmelctl bypass on' && grepq "$c103_verbs" -x 'himmelctl bypass restart' && [ -z "$c103_missing" ]; then
+    pass "C103 (10) every himmelctl bypass verb the doctor names is one bypass-service.sh names"
+else
+    fail "C103 (10) verbs '$c103_verbs', unknown to bypass-service.sh: $c103_missing"
+fi
+rm -rf "$t"
+
 echo "== C24 (HIMMEL-2515, CR round 1 finding 3): systemd bus unreachable AND no crontab row -> INDETERMINATE, never a false expected-but-absent WARN, never silently dropped =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-sysd.XXXXXX")" || { fail "C24 finding-3: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
@@ -2617,6 +2735,298 @@ out="$(USER_SLUG='' HIMMEL_RELEASE_STATE_DIR='' HANDOVER_DIR="$t/handover" CLAUD
 if [ "$(grep -c 'INFO C84-release-queue: neither USER_SLUG nor HIMMEL_RELEASE_STATE_DIR' <<< "$out")" = 1 ]; then pass "C84 -> one note line naming USER_SLUG when neither variable is set"; else fail "C84 neither -> $(printf '%s' "$out" | grep C84)"; fi
 out="$(USER_SLUG=someone HIMMEL_RELEASE_STATE_DIR='' HANDOVER_DIR="$t/handover" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C84 --root "$t/repo" 2>&1)"
 if ! grepq "$out" 'neither USER_SLUG nor HIMMEL_RELEASE_STATE_DIR'; then pass "C84 -> no note when USER_SLUG is set"; else fail "C84 USER_SLUG set -> $(printf '%s' "$out" | grep C84)"; fi
+rm -rf "$t"
+
+echo "== C84: the new-only unplaced WARN (S4): new tickets warn; legacy, pending and serious-later alone stay quiet =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-unp.XXXXXX")" || { fail "C84 unplaced: mktemp -d failed"; exit 1; }
+mkdir -p "$t/home" "$t/claude" "$t/h/release/R1" "$t/mirror/ACME" "$t/git/scripts/jira/src/release"
+printf '{"name":"R1"}\n' > "$t/h/release/R1/release.json"
+printf '# chief\n## Live state\nrelease: R1\n' > "$t/h/X-chief.md"
+printf 'v1.1.3\tfalse\t\tfalse\n' > "$t/mirror/ACME.versions.tsv"
+unp_ticket() {
+    printf -- '---\nkey: "ACME-%s"\ntype: "Task"\nstatus: "x"\nstatusCategory: "To Do"\npriority: "%s"\nlabels: []\nfixVersions: %s\nparent: null\ncreated: "%sT10:00:00.000+0100"\nsector: "S"\n---\n\n# ACME-%s: t\n' "$1" "$2" "$3" "$4" "$1" > "$t/mirror/ACME/ACME-$1.md"
+}
+cat > "$t/probe" <<'EOF'
+#!/usr/bin/env bash
+printf '{"status":"OK","current":"v1.1.3","versions":["v1.1.3","v1.1.4"],"requests":{"open":[],"claimed":[],"oldest_open":null,"pending_keys":%s}}\n' "${UNP_PENDING:-[]}"
+EOF
+git -C "$t/git" init -q . && git -C "$t/git" config user.email t@t && git -C "$t/git" config user.name t
+: > "$t/git/scripts/jira/src/release/door.ts"; git -C "$t/git" add -A
+GIT_AUTHOR_DATE="2026-11-23T12:00:00" GIT_COMMITTER_DATE="2026-11-23T12:00:00" git -C "$t/git" commit -q -m door
+unp_run() { HIMMEL_DOOR_REPO="$t/git" NEXT_DISPATCH_MIRROR="$t/mirror/ACME" JIRA_PROJECT_KEY=ACME HIMMEL_DOCTOR_RM_STATE_PROBE="$t/probe" HIMMEL_RELEASE_STATE_DIR="$t/h/release" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C84 --no-color 2>&1; }
+rm -f "$t/mirror/ACME/"*.md
+unp_ticket 1 Medium '[]' 2026-11-24
+out="$(unp_run)"
+if grepq "$out" 'WARN C84-release-queue: 1 open ticket(s) filed since the door shipped'; then pass "C84 one new unplaced ticket -> WARN"; else fail "C84 new unplaced -> $(printf '%s' "$out" | grep C84)"; fi
+rm -f "$t/mirror/ACME/"*.md
+unp_ticket 2 Medium '[]' 2026-11-01
+out="$(unp_run)"
+if ! grepq "$out" 'filed since the door shipped'; then pass "C84 a legacy unplaced ticket alone -> no unplaced WARN"; else fail "C84 legacy only -> $(printf '%s' "$out" | grep C84)"; fi
+rm -f "$t/mirror/ACME/"*.md
+unp_ticket 3 Medium '[]' 2026-11-24
+out="$(UNP_PENDING='["ACME-3"]' unp_run)"
+if ! grepq "$out" 'filed since the door shipped'; then pass "C84 a pending unplaced ticket alone -> no unplaced WARN"; else fail "C84 pending only -> $(printf '%s' "$out" | grep C84)"; fi
+rm -f "$t/mirror/ACME/"*.md
+unp_ticket 4 High '["v1.1.4"]' 2026-11-24
+out="$(unp_run)"
+if ! grepq "$out" 'filed since the door shipped'; then pass "C84 a serious-later ticket alone -> no unplaced WARN"; else fail "C84 serious-later only -> $(printf '%s' "$out" | grep C84)"; fi
+if [ "$(sed -n '/^_c84_unplaced()/,/^}/p' "$DOC" | grep -c 'git ')" = 0 ]; then pass "C84 the doctor runs no git read of its own for the date"; else fail "C84 the doctor reads git itself"; fi
+rm -rf "$t"
+
+echo "== C95: the repo-gone probes run inside the holds read budget =="
+# shellcheck disable=SC1091
+{ . "$REPO_ROOT/scripts/lib/timeout-bin.sh"; } 2>/dev/null || _TIMEOUT_BIN=""
+if [ -n "${_TIMEOUT_BIN:-}" ]; then
+    t="$(mktemp -d "${TMPDIR:-/tmp}/c95-probe.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+    mkdir -p "$t/root/scripts/handover/chief-kit" "$t/claude" "$t/r1" "$t/r2"
+    ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
+    cat > "$t/root/scripts/handover/chief-kit/holds.py" <<'EOF'
+import os, sys, time
+if sys.argv[1] == 'repo-gone':
+    repo = sys.argv[sys.argv.index('--repo') + 1]
+    open(os.environ['C95_STUB_LOG'], 'a').write(repo + '\n')
+    time.sleep(12)
+    sys.exit(1 if os.path.lexists(repo) else 0)
+sys.exit(0)
+EOF
+    for r in "$t/r1" "$t/r2" "$t/r3"; do e="${r//%/%25}"; mkdir -p "$t/home/.himmel/state/holds/${e//\//%2F}"; done
+    : > "$t/probes.log"
+    SECONDS=0
+    out="$(env CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_HOLDS_T=4 C95_STUB_LOG="$t/probes.log" "$_TIMEOUT_BIN" -k 2 40 bash "$DOC" --root "$t/root" --only C95 --no-color 2>&1 < /dev/null)"
+    if grep -Fxq -- "$t/r1" "$t/probes.log" && ! grep -Fxq -- "$t/r3" "$t/probes.log"; then pass "C95 no repo-gone probe starts once the budget is spent"; else fail "C95 a probe started after the budget ($(tr '\n' ' ' < "$t/probes.log"))"; fi
+    if grepq "$out" -E "WARN C95-barrier-off.*NOT ATTEMPTED for $t/r3"; then pass "C95 the register no probe had time for is reported NOT ATTEMPTED, not skipped as gone"; else fail "C95 unprobed register -> $(printf '%s' "$out" | head -4)"; fi
+    if [ "$SECONDS" -lt 8 ]; then pass "C95 a probe sleeping past the budget is cut by what is left of it (${SECONDS}s)"; else fail "C95 probes ran past the budget (${SECONDS}s)"; fi
+    rm -rf "$t"
+else
+    echo "  SKIP: C95 probe budget — no timeout binary"
+fi
+
+echo "== C101: a guard refusal class with no owning open ticket -> WARN =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/c101.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/mirror" "$t/home/.himmel/state"
+c101_row() {
+    jq -cn --arg rule "$1" --arg instance "$2" --arg title "${3:-}" \
+        '{v:1, ts:"2026-11-25T10:00:00Z", host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$t/rows.jsonl"
+}
+c101_ticket() {
+    printf -- '---\nkey: "HIMMEL-%s"\nstatusCategory: "%s"\n---\n\n%s\n' "$1" "$2" "$3" > "$t/mirror/HIMMEL-$1.md"
+}
+c101_run() {
+    env CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_JIRA_MIRROR="$t/mirror" HIMMEL_GUARD_REFUSALS_LOG="${1-$t/rows.jsonl}" bash "$DOC" --only C101 --no-color 2>&1
+}
+out="$(c101_run)"
+if grepq "$out" 'OK   C101-guard-refusals'; then pass "C101 a missing row file passes"; else fail "C101 missing file -> $out"; fi
+: > "$t/rows.jsonl"
+out="$(c101_run)"
+if grepq "$out" 'OK   C101-guard-refusals'; then pass "C101 an empty row file passes"; else fail "C101 empty file -> $out"; fi
+c101_row off-narrow antigravity "Orchestrator (Neon) sk-SETTINGSVALUE"
+c101_row off-narrow antigravity "Orchestrator (Carbon)"
+c101_ticket 1 "To Do" 'guard-t3-thread-tools refuses something else (rule off-narrow-extra)'
+c101_ticket 2 "Done" 'guard-t3-thread-tools rule off-narrow, fixed'
+c101_ticket 4 "To Do" 'guard-t3-thread-tools rules off-narrow.extra and off-narrow:v2 and x.off-narrow'
+out="$(c101_run)"
+if grepq "$out" -F 'WARN C101-guard-refusals: guard refusal class with no owning open ticket: guard=guard-t3-thread-tools rule=off-narrow instance=antigravity count=2'; then pass "C101 an unowned class WARNs with guard, rule, instance and count (a Done ticket and a longer rule name do not own it)"; else fail "C101 unowned -> $out"; fi
+if ! grepq "$out" -E 'Orchestrator|SETTINGSVALUE'; then pass "C101 no thread title or row text is printed"; else fail "C101 leaked row text -> $out"; fi
+c101_ticket 3 "In Progress" 'The guard guard-t3-thread-tools refuses with rule off-narrow.'
+out="$(c101_run)"
+if grepq "$out" 'OK   C101-guard-refusals' && ! grepq "$out" 'WARN C101'; then pass "C101 a class an open ticket names does not WARN"; else fail "C101 owned -> $out"; fi
+chmod 000 "$t/mirror/HIMMEL-1.md"
+if [ -r "$t/mirror/HIMMEL-1.md" ]; then
+    echo "  SKIP: C101 unreadable mirror file — this user can read a mode-000 file"
+else
+    out="$(c101_run)"
+    if grepq "$out" 'INFO C101-guard-refusals: the Jira mirror' && ! grepq "$out" 'OK   C101'; then pass "C101 a mirror that cannot be fully read -> INFO, not judged"; else fail "C101 partial mirror -> $out"; fi
+fi
+chmod 644 "$t/mirror/HIMMEL-1.md"
+out="$(HIMMEL_LEDGERS_JSON="$t/no-ledgers.json" c101_run "")"
+if grepq "$out" 'INFO C101-guard-refusals: ledger registry unreadable' && ! grepq "$out" 'OK   C101'; then pass "C101 an unreadable ledger registry -> INFO, not OK"; else fail "C101 no registry -> $out"; fi
+c101_row bypass-instance,off-narrow codex
+out="$(c101_run)"
+if grepq "$out" -F 'rule=bypass-instance,off-narrow instance=codex count=1' && ! grepq "$out" -F 'instance=antigravity'; then pass "C101 a joined rule list needs every rule named; the owned class stays quiet"; else fail "C101 joined rules -> $out"; fi
+rm -f "$t/rows.jsonl"; c101_row non-string-instance '{"apiKey": "hunter2 value"}'
+out="$(c101_run)"
+if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1' && ! grepq "$out" hunter2; then pass "C101 a field that is not a plain token prints as non-token"; else fail "C101 non-token -> $out"; fi
+cp "$t/rows.jsonl" "$t/home/.himmel/state/guard-refusals.jsonl"
+out="$(c101_run "")"
+if grepq "$out" -F 'instance=non-token count=1'; then pass "C101 with no override the path comes from the ledger registry"; else fail "C101 default path -> $out"; fi
+mv "$t/mirror" "$t/mirror.gone"
+out="$(c101_run)"
+if grepq "$out" 'INFO C101-guard-refusals' && ! grepq "$out" 'WARN C101'; then pass "C101 no ticket mirror -> INFO, ownership not judged"; else fail "C101 no mirror -> $out"; fi
+mkdir "$t/rows.dir"
+out="$(c101_run "$t/rows.dir")"
+if grepq "$out" 'INFO C101-guard-refusals'; then pass "C101 a path that is no readable file is not judged"; else fail "C101 unreadable -> $out"; fi
+rm -rf "$t"
+
+echo "== C105 (HIMMEL-11656): the doctor counts memory notes that point at dead paths or closed work =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c105.XXXXXX")" || { fail "C105: mktemp -d failed"; exit 1; }
+mkdir -p "$t/mem" "$t/mirror/HIMMEL"
+c105_run() { env MEMDIR="${1-$t/mem}" MEMORY_TRUTH_REPO= MEMORY_TRUTH_REF=HEAD MEMORY_TRUTH_MIRROR="$t/mirror" JIRA_PROJECT_KEY=HIMMEL CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C105 --no-color 2>&1; }
+printf -- '---\nname: live\n---\n\nRun scripts/himmel-doctor.sh now.\n' > "$t/mem/live.md"
+out="$(c105_run)"
+if grepq "$out" 'OK   C105-memory-truth' && ! grepq "$out" 'WARN C105'; then pass "C105 a note naming a path on main -> OK"; else fail "C105 live path -> $out"; fi
+printf -- '---\nname: dead\n---\n\nRun scripts/no-such-dir-c105/gone.sh now.\nWork waits on HIMMEL-9.\n' > "$t/mem/dead.md"
+printf -- '---\nkey: "HIMMEL-9"\nstatusCategory: "Done"\n---\n' > "$t/mirror/HIMMEL/HIMMEL-9.md"
+out="$(c105_run)"
+if grepq "$out" -F 'WARN C105-memory-truth: 2 memory note finding(s)' && grepq "$out" -F 'check-memory-truth.sh lists them'; then pass "C105 a dead path and a closed wait -> WARN counting 2"; else fail "C105 dead path -> $out"; fi
+mv "$t/mirror" "$t/mirror.gone"
+out="$(c105_run)"
+if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)' && grepq "$out" -F 'the waited-on tickets were not checked'; then pass "C105 a dead path with no mirror -> WARN that names the unchecked tickets"; else fail "C105 no mirror -> $out"; fi
+mv "$t/mirror.gone" "$t/mirror"
+mkdir -p "$t/mem-model"
+printf -- '---\nname: model\n---\n\nUse claude-fable-5-1 for this.\n' > "$t/mem-model/model.md"
+out="$(c105_run "$t/mem-model")"
+if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)' && ! grepq "$out" -F 'WARN C105-memory-truth: 0 '; then pass "C105 a stale model name -> WARN counting 1, never 0"; else fail "C105 stale model -> $out"; fi
+out="$(c105_run "$t/no-store")"
+if grepq "$out" 'INFO C105-memory-truth: check not run' && ! grepq "$out" 'OK   C105'; then pass "C105 no memory store -> INFO, not OK"; else fail "C105 no store -> $out"; fi
+rm -rf "$t"
+
+echo "== C106 (HIMMEL-11561): the doctor lists untracked files in the Codex and Antigravity discovery folders =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c106.XXXXXX")" || { fail "C106: mktemp -d failed"; exit 1; }
+mkdir -p "$t/repo" "$t/home" "$t/claude" "$t/plain"
+ln -s "$REPO_ROOT/scripts" "$t/repo/scripts"
+ln -s "$REPO_ROOT/scripts" "$t/plain/scripts"
+git -C "$t/repo" init -q
+c106_run() { env CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "${1-$t/repo}" --only C106 --no-color 2>&1; }
+mkdir -p "$t/repo/.agents/skills/kept"
+printf -- '---\nname: kept\n---\n' > "$t/repo/.agents/skills/kept/SKILL.md"
+git -C "$t/repo" add .agents/skills/kept/SKILL.md
+out="$(c106_run)"
+if grepq "$out" 'OK   C106-untracked-agent-files' && ! grepq "$out" 'WARN C106'; then pass "C106 only a tracked skill -> OK"; else fail "C106 tracked skill -> $out"; fi
+mkdir -p "$t/repo/.agents/skills/source-command-planted"
+printf -- '---\nname: planted\n---\n' > "$t/repo/.agents/skills/source-command-planted/SKILL.md"
+out="$(c106_run)"
+if grepq "$out" 'WARN C106-untracked-agent-files: 1 untracked file' && grepq "$out" -F '.agents/skills/source-command-planted/SKILL.md'; then pass "C106 a planted untracked skill folder -> WARN naming the file"; else fail "C106 planted skill -> $out"; fi
+if [ -f "$t/repo/.agents/skills/source-command-planted/SKILL.md" ]; then pass "C106 leaves the planted file in place"; else fail "C106 removed the planted file"; fi
+printf '%s\n' '.agents/skills/source-command-*/' '.codex/*' > "$t/repo/.gitignore"
+mkdir -p "$t/repo/.codex/agents" "$t/repo/.agents/workflows" "$t/repo/.agents/rules" "$t/repo/.codex/skills/graphify"
+printf 'x\n' > "$t/repo/.codex/agents/gemini-subagent.toml"
+printf 'x\n' > "$t/repo/.agents/workflows/graphify.md"
+printf 'x\n' > "$t/repo/.agents/rules/graphify.md"
+printf 'x\n' > "$t/repo/.codex/skills/graphify/SKILL.md"
+out="$(c106_run)"
+if grepq "$out" 'WARN C106-untracked-agent-files: 5 untracked file' && grepq "$out" -F '.codex/agents/gemini-subagent.toml' && grepq "$out" -F '.agents/workflows/graphify.md' && grepq "$out" -F '.agents/rules/graphify.md' && grepq "$out" -F '.codex/skills/graphify/SKILL.md'; then pass "C106 gitignored files in all five folders are listed too"; else fail "C106 five folders -> $out"; fi
+rm -rf "$t/repo/.agents/skills/source-command-planted" "$t/repo/.codex" "$t/repo/.agents/workflows" "$t/repo/.agents/rules"
+out="$(c106_run)"
+if grepq "$out" 'OK   C106-untracked-agent-files' && ! grepq "$out" 'WARN C106'; then pass "C106 planted files removed -> OK"; else fail "C106 after removal -> $out"; fi
+out="$(c106_run "$t/plain")"
+if grepq "$out" 'INFO C106-untracked-agent-files: check not run' && ! grepq "$out" 'OK   C106'; then pass "C106 a root that is no git checkout -> INFO, not OK"; else fail "C106 no checkout -> $out"; fi
+mkdir -p "$t/repo/sub"
+ln -s "$REPO_ROOT/scripts" "$t/repo/sub/scripts"
+out="$(c106_run "$t/repo/sub")"
+if grepq "$out" -F 'INFO C106-untracked-agent-files: check not run: ' && grepq "$out" -F 'is not the top of a git checkout' && ! grepq "$out" 'OK   C106'; then pass "C106 a root inside a checkout, not at its top -> INFO, not OK"; else fail "C106 nested root -> $out"; fi
+printf 'x\n' > "$t/repo/.agents/skills/kept/stray.md"
+printf 'not an index' > "$t/repo/.git/index"
+out="$(c106_run)"
+if grepq "$out" -F 'INFO C106-untracked-agent-files: check not run: ' && grepq "$out" -F 'git could not list the untracked files' && ! grepq "$out" 'OK   C106'; then pass "C106 a git that cannot list files -> INFO, not OK"; else fail "C106 corrupt index -> $out"; fi
+rm -rf "$t"
+
+c11819_wrap() {
+    local wd="$1" lg="$2" prog real; shift 2
+    mkdir -p "$wd"; : > "$lg"
+    for prog in "$@"; do
+        real="$(command -v "$prog" 2>/dev/null)" || continue
+        printf '#!%s\nprintf "%%s\\n" %s >> "%s"\nexec %s "$@"\n' "$BASH" "$prog" "$lg" "$real" > "$wd/$prog"
+        chmod +x "$wd/$prog"
+    done
+}
+c11819_n() { grep -c "^$2\$" "$1" || true; }
+c11819_proc() {
+    local root="$1" i
+    mkdir -p "$root/self"; ln -sfn "$root" "$root/self/cwd"
+    for i in $(seq 1 "$2"); do
+        mkdir -p "$root/$((8000 + i))"
+        printf 'bash\n' > "$root/$((8000 + i))/comm"
+        printf '%s (bash) S 1 1 1 0 -1\n' "$((8000 + i))" > "$root/$((8000 + i))/stat"
+        printf 'bash\0' > "$root/$((8000 + i))/cmdline"
+        : > "$root/$((8000 + i))/environ"
+    done
+}
+
+echo "== HIMMEL-11819 site 1: the C29 process table gives the same rows =="
+t="$(mktemp -d -t himmel-doctor-c29t.XXXXXX)" || { fail "11819 site 1: mktemp -d failed"; exit 1; }
+write_settings "$t/claude" "$WRAPPER"
+c29_mkproc "$t/proc" 7001 "w9001-root" claude 'CLAUDE_CODE_CHILD_SESSION=1'
+c29_mkproc "$t/proc" 7002 "w9002-child" claude 'CLAUDE_CODE_CHILD_SESSION=1'
+c29_mkproc "$t/proc" 7003 "x" 'we) ird'
+c29_mkproc "$t/proc" 7004 "w9004-behind-odd-parent" claude 'CLAUDE_CODE_CHILD_SESSION=1'
+c29_mkproc "$t/proc" 7005 "w9005-newline-name" claude 'CLAUDE_CODE_CHILD_SESSION=1'
+printf '7001 (claude) S 1 7001 7001 0\n' > "$t/proc/7001/stat"
+printf '7002 (claude) S 7001 7001 7001 0\n' > "$t/proc/7002/stat"
+printf '7003 (we) ird) S 1 7003 7003 0\n' > "$t/proc/7003/stat"
+printf '7004 (claude) S 7003 7003 7003 0\n' > "$t/proc/7004/stat"
+printf '7005 (cl\nde) S 1 7005 7005 0\n' > "$t/proc/7005/stat"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/proc" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
+rows="$(printf '%s\n' "$out" | grep -F '· pid 700')"
+if grepq "$out" 'WARN C29-child-session: 3 running claude' && [ "$rows" = "       · pid 7001 (w9001-root)
+       · pid 7004 (w9004-behind-odd-parent)
+       · pid 7005 (w9005-newline-name)" ]; then
+    pass "11819 site 1: only the three root claudes are reported, a comm with ') ' or a newline in it parsed"
+else
+    fail "11819 site 1 rows -> $(printf '%s' "$out" | grep -A3 C29)"
+fi
+rm -rf "$t"
+
+echo "== HIMMEL-11819 site 1: a bigger process table starts no more programs =="
+t="$(mktemp -d -t himmel-doctor-c29n.XXXXXX)" || { fail "11819 site 1 count: mktemp -d failed"; exit 1; }
+write_settings "$t/claude" "$WRAPPER"
+c11819_wrap "$t/w" "$t/starts" cat readlink grep find sort
+c11819_proc "$t/p3" 3; c11819_proc "$t/p40" 40
+PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p3" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >"$t/o3" 2>&1
+c3="$(c11819_n "$t/starts" cat)"; : > "$t/starts"
+PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p40" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >"$t/o40" 2>&1
+c40="$(c11819_n "$t/starts" cat)"
+if ! grepq "$(cat "$t/o3")" -F 'C29-child-session: no claude child-session launchers' || ! grepq "$(cat "$t/o40")" -F 'C29-child-session: no claude child-session launchers'; then
+    fail "11819 site 1: the C29 check did not run to its clean line"
+elif [ "$c3" -eq "$c40" ]; then
+    pass "11819 site 1: cat starts are $c3 for 3 processes and $c40 for 40"
+else
+    fail "11819 site 1: cat starts grow with the process table: 3 processes $c3, 40 processes $c40"
+fi
+rm -rf "$t"
+
+if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
+    if [ "$(uname -s)" = Linux ]; then fail "11819 site 2: this Linux host's find has no -printf, which the C25 scan needs"; else echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"; fi
+    if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
+fi
+echo "== HIMMEL-11819 site 2: the C25 cwd add-on gives the same rows =="
+t="$(mktemp -d -t himmel-doctor-c25n.XXXXXX)" || { fail "11819 site 2: mktemp -d failed"; exit 1; }
+write_settings "$t/claude" "$WRAPPER"
+c11819_proc "$t/proc" 3
+for pid in 99 100 101 102; do mkdir -p "$t/proc/$pid"; done
+ln -s /home/x/.claude/projects/s9/work "$t/proc/99/cwd"
+ln -s /home/x/.claude-glm/projects/s1/work "$t/proc/100/cwd"
+ln -s /home/x/plain/dir "$t/proc/101/cwd"
+ln -s /home/x/.claude/projects/s2/work "$t/proc/102/cwd"
+cat > "$t/ps-table" <<'PS'
+99|9001|sleep 60
+100|9002|sleep 60
+101|9003|sleep 60
+102|1|sleep 60
+PS
+printf '#!/bin/sh\ncat "%s"\n' "$t/ps-table" > "$t/shim"; chmod +x "$t/shim"
+run25() { PATH="${1:-$PATH}" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$t/shim" \
+    HIMMEL_DOCTOR_PROC="$t/proc" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1; }
+out="$(run25)"
+want25='· pid 99 (parent pid 9001 is dead): (cwd) /home/x/.claude/projects/s9/work       · pid 102 (parent pid 1 is dead): (cwd) /home/x/.claude/projects/s2/work       · pid 100 (parent pid 9002 is dead): (cwd) /home/x/.claude-glm/projects/s1/work'
+if grepq "$out" 'WARN C25-orphans: 3 orphaned' && grepq "$out" -F "$want25"; then
+    pass "11819 site 2: the three scratchpad holders are reported in the old order"
+else
+    fail "11819 site 2 rows -> $(printf '%s' "$out" | grep -A5 C25)"
+fi
+
+echo "== HIMMEL-11819 site 2: a bigger process table starts no more programs =="
+c11819_wrap "$t/w" "$t/starts" readlink grep find sort
+run25 "$t/w:$PATH" >/dev/null
+r3="$(c11819_n "$t/starts" readlink)"; g3="$(c11819_n "$t/starts" grep)"; : > "$t/starts"
+c11819_proc "$t/proc" 60
+run25 "$t/w:$PATH" >/dev/null
+r60="$(c11819_n "$t/starts" readlink)"; g60="$(c11819_n "$t/starts" grep)"
+if [ "$r3" -eq "$r60" ] && [ "$g3" -eq "$g60" ]; then
+    pass "11819 site 2: readlink starts $r3, grep starts $g3 for 7 and for 64 processes"
+else
+    fail "11819 site 2: starts grow with the process table: readlink $r3 then $r60, grep $g3 then $g60"
+fi
 rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

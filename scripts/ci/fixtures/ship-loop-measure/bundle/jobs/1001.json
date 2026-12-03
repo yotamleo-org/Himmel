@@ -1,0 +1,12 @@
+{
+ "jobs": [
+  {
+   "name": "lint",
+   "conclusion": "success"
+  },
+  {
+   "name": "shell-unit-shard (1)",
+   "conclusion": "cancelled"
+  }
+ ]
+}

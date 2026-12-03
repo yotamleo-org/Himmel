@@ -273,16 +273,19 @@ check "(pk3) the wake names parked" "WAKE tick changed=parked usage=PROCEED" "$(
 # still wakes. RED control (chief-wait.sh before this change): the dispatch
 # below woke with changed=workers.
 reset_stub
+MX="$WORK/mx"; mkdir -p "$MX"
+printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$MX/HIMMEL-1-N1-a.md"
+printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$MX/HIMMEL-2-N2-b.md"
 I="$(new_inbox m3748)"
 M="$WORK/m3748/console.fleet.json"
-printf '{"schema":1,"workers":[{"doc":"/x/HIMMEL-1-N1-a.md","label":"N1"}]}\n' > "$M"
+printf '{"schema":1,"workers":[{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"}]}\n' "$MX" > "$M"
 start "$I" "$WORK/m3748.out" --workers-from "$M"
 wait_hb "$I" || fail "(m3748) no baseline heartbeat"
 # The stub tick ignores the manifest, so its line moves first: a sample
 # between the two writes sees a changed key under the OLD worker set (pending,
 # not yet a wake), and the next one sees the new worker set and re-baselines.
 tick_line "N1:FRESH,N2:FRESH" "ok"
-printf '{"schema":1,"workers":[{"doc":"/x/HIMMEL-1-N1-a.md","label":"N1"},{"doc":"/x/HIMMEL-2-N2-b.md","label":"N2"}]}\n' > "$M"
+printf '{"schema":1,"workers":[{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"},{"doc":"%s/HIMMEL-2-N2-b.md","label":"N2"}]}\n' "$MX" "$MX" > "$M"
 sleep 2
 wait_exit "$WPID"
 check "(m3748) a dispatch through the manifest does not wake the console" "running" "$rc"
@@ -290,7 +293,7 @@ check "(m3748) and prints nothing" "" "$(cat "$WORK/m3748.out")"
 # A remove + re-add reorders the manifest, and tick prints workers in manifest
 # order: the same set in a new order is the chief's own act too.
 tick_line "N2:FRESH,N1:FRESH" "ok"
-printf '{"schema":1,"workers":[{"doc":"/x/HIMMEL-2-N2-b.md","label":"N2"},{"doc":"/x/HIMMEL-1-N1-a.md","label":"N1"}]}\n' > "$M"
+printf '{"schema":1,"workers":[{"doc":"%s/HIMMEL-2-N2-b.md","label":"N2"},{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"}]}\n' "$MX" "$MX" > "$M"
 sleep 2
 wait_exit "$WPID"
 check "(m3748) a reorder through the manifest does not wake the console" "running" "$rc"
@@ -306,11 +309,11 @@ stop_waiter "$WPID"
 reset_stub
 I="$(new_inbox m1aw)"
 M="$WORK/m1aw/console.fleet.json"
-printf '{"schema":1,"workers":[{"doc":"/x/HIMMEL-1-N1-a.md","label":"N1"}]}\n' > "$M"
+printf '{"schema":1,"workers":[{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"}]}\n' "$MX" > "$M"
 start "$I" "$WORK/m1aw.out" --workers-from "$M"
 wait_hb "$I" || fail "(m1a) no baseline heartbeat on a workers manifest"
 tick_line "N1:FRESH,N2:FRESH" "ok"
-printf '{"schema":1,"workers":[{"doc":"/x/HIMMEL-1-N1-a.md","label":"N1"},{"doc":"/x/HIMMEL-2-N2-b.md","label":"N2"}]}\n' > "$M"
+printf '{"schema":1,"workers":[{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"},{"doc":"%s/HIMMEL-2-N2-b.md","label":"N2"}]}\n' "$MX" "$MX" > "$M"
 sleep 2
 wait_exit "$WPID"
 check "(m1a) a dispatch through a workers manifest does not wake the console" "running" "$rc"
@@ -323,11 +326,11 @@ stop_waiter "$WPID"
 reset_stub
 I="$(new_inbox m1aoff)"
 M="$WORK/m1aoff/console.fleet.json"
-printf '{"schema":1,"legs":[{"doc":"/x/HIMMEL-1-N1-a.md","label":"N1"}]}\n' > "$M"
+printf '{"schema":1,"legs":[{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"}]}\n' "$MX" > "$M"
 HIMMEL_LEGACY_NAMES=0 start "$I" "$WORK/m1aoff.out" --workers-from "$M"
 wait_hb "$I" || fail "(m1a) no baseline heartbeat with the switch off"
 tick_line "N1:FRESH,N2:FRESH" "ok"
-printf '{"schema":1,"legs":[{"doc":"/x/HIMMEL-1-N1-a.md","label":"N1"},{"doc":"/x/HIMMEL-2-N2-b.md","label":"N2"}]}\n' > "$M"
+printf '{"schema":1,"legs":[{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"},{"doc":"%s/HIMMEL-2-N2-b.md","label":"N2"}]}\n' "$MX" "$MX" > "$M"
 wait_exit "$WPID"
 check "(m1a) with HIMMEL_LEGACY_NAMES=0 an old legs manifest is not read, so the dispatch wakes (rc 0)" "0" "$rc"
 stop_waiter "$WPID"
@@ -591,27 +594,25 @@ CHIEF_WAIT_TRACKER_STALE_MIN=08 start "$I" "$WORK/ts5.out" --workers "N1.md"
 wait_exit "$WPID"
 check "(ts5) a leading-zero threshold (08) is decimal, not an octal error" "WAKE tracker-stale tracker=STALE:3h" "$(head -n1 "$WORK/ts5.out")"
 
-# --- (bs): a board that STAYS stale re-wakes once per streak, like (ts) ---
-# <inbox>.wait.boardstale holds the epoch the streak was first seen; it wakes once
-# past CHIEF_WAIT_BOARD_STALE_MIN (default 10) and clears when board leaves STALE.
 reset_stub; tick_line "N1:FRESH" "STALE:2h"
 I="$(new_inbox bs1)"
 printf '%s\n' "$(( $(date +%s) - 900 ))" > "$I.wait.boardstale"
-HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/bs1.out" --workers "N1.md"
+HOUSEKEEPING_DIGEST_SECS=0 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs1.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "(bs1) a board STALE for 15 min does not wake (rc 124)" "124" "$rc"
+check "(bs1) and prints no wake line" "" "$(cat "$WORK/bs1.out")"
+rm -f "$I.wait.boardstale"
+HOUSEKEEPING_DIGEST_SECS=0 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "(bs2) a board first seen STALE records no streak marker" "absent" "$([ -e "$I.wait.boardstale" ] && echo present || echo absent)"
+check "(bs3) and no housekeeping row names board-stale" "0" "$(cat "$I.wait.housekeeping" 2>/dev/null | grep -c 'board-stale')"
+check "(bs4) the saved key carries no board field" "0" "$(grep -c 'board=' "$I.wait.state" 2>/dev/null)"
+reset_stub; tick_line "N1:FRESH" "STALE:3m"
+I="$(new_inbox bs5)"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/bs5.out" --workers "N1.md"
+wait_hb "$I" || fail "(bs5) no baseline heartbeat"
+tick_line "N1:FRESH" "MISSING"
 wait_exit "$WPID"
-check "(bs1) a board STALE for 15 min wakes (rc 0)" "0" "$rc"
-check "(bs1) the wake names board-stale" "WAKE board-stale board=STALE:2h" "$(head -n1 "$WORK/bs1.out")"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs1b.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
-check "(bs2) the re-arm inside the same streak stays quiet" "" "$(cat "$WORK/bs1b.out")"
-check "(bs2) and is still waiting (rc 124)" "124" "$rc"
-reset_stub; tick_line "N1:FRESH" "STALE:1m"
-I="$(new_inbox bs3)"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs3.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
-check "(bs3) a board first seen STALE does not re-wake yet" "" "$(cat "$WORK/bs3.out")"
-check "(bs3) but the streak is recorded" "present" "$([ -e "$I.wait.boardstale" ] && echo present)"
-reset_stub
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs4.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
-check "(bs4) board back to ok clears the streak marker" "absent" "$([ -e "$I.wait.boardstale" ] && echo present || echo absent)"
+check "(bs5) a board move from STALE to MISSING does not end the wait" "running" "$rc"
+stop_waiter "$WPID"
 
 # --- (pc): the waiter closes a wrapped predecessor chief -------
 # The chief doc's first line names its predecessor (`successor to <doc>.md`). The
@@ -689,14 +690,14 @@ while [ "$n" -lt 300 ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)
 check "(pc8) a close that hangs every sample wakes after CHIEF_WAIT_CLOSE_HANGS in a row" "WAKE predecessor-open rc=124" "$(head -n1 "$WORK/pc8.out")"
 check "(pc8) and it is marked woke, so it wakes once" "woke:$WORK/pc8/AS.md" "$(cat "$I.wait.predecessor" 2>/dev/null)"
 stop_waiter "$WPID"
-reset_stub; tick_line "N1:FRESH" "STALE:2h"
+reset_stub; tracker_line STALE:2h
 CD="$(pc_console pc9 0)"; I="$(new_inbox pc9)"
-printf '%s\n' "$(( $(date +%s) - 900 ))" > "$I.wait.boardstale"
-HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/pc9.out" --doc "$CD" --workers "N1.md"
+printf '%s\n' "$(( $(date +%s) - 2400 ))" > "$I.wait.trackerstale"
+start "$I" "$WORK/pc9.out" --doc "$CD" --workers "N1.md"
 wait_exit "$WPID"
 stop_waiter "$WPID"
-check "(pc9) a board-stale wake and a closable predecessor in one sample: the predecessor is closed" "--chief $WORK/pc9/AS.md" "$(cat "$STUB/close.calls")"
-check "(pc9) and the board-stale wake still fires in that sample" "WAKE board-stale board=STALE:2h" "$(head -n1 "$WORK/pc9.out")"
+check "(pc9) a tracker-stale wake and a closable predecessor in one sample: the predecessor is closed" "--chief $WORK/pc9/AS.md" "$(cat "$STUB/close.calls")"
+check "(pc9) and the tracker-stale wake still fires in that sample" "WAKE tracker-stale tracker=STALE:2h" "$(head -n1 "$WORK/pc9.out")"
 check "(pc9) and the close is logged" "1" "$(tail -n +4 "$CD" | grep -c 'predecessor.*AS.*closed')"
 
 cat > "$STUB/close-doc.sh" <<'EOF'
@@ -854,6 +855,51 @@ CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT
     timeout -k 5 4 bash "$WAIT" "$I" --doc "$WORK/cs9/AT.md" --workers "N1.md" > "$WORK/cs9.out" 2>/dev/null
 check "(cs9) a dated doc under its undated session name is found and closed" "$WORK/cs9/T-9-N9-task-2026-11-20.md" "$(cat "$STUB/close.calls")"
 unset CHIEF_WAIT_CLOSE CHIEF_WAIT_SWEEP_MIN CHIEF_WAIT_SWEEP_MAX
+
+wait_hb_state() {
+    n=0
+    while [ "$n" -lt 100 ]; do
+        grep -q "state=$2" "$1.wait" 2>/dev/null && return 0
+        sleep 0.05; n=$((n + 1))
+    done
+    return 1
+}
+gone_within_1s() {
+    n=0
+    while [ "$n" -lt 20 ]; do
+        kill -0 "$1" 2>/dev/null || return 0
+        sleep 0.05; n=$((n + 1))
+    done
+    return 1
+}
+sig_case() {
+    local ticks_before
+    reset_stub
+    I="$(new_inbox "sig-$1")"
+    CHIEF_WAIT_POLL_SEC="$3" start "$I" "$WORK/sig-$1.out" --workers "N1.md"
+    wait_hb "$I" || fail "(sig $1) no baseline heartbeat"
+    if [ -n "$4" ]; then
+        ticks_before=$(wc -c < "$STUB/ticks"); printf '%s\n' "$4" > "$STUB/tick.sleep"
+        n=0
+        while [ "$n" -lt 100 ] && [ "$(wc -c < "$STUB/ticks")" -lt $((ticks_before + 2)) ]; do sleep 0.05; n=$((n + 1)); done
+        [ "$(wc -c < "$STUB/ticks")" -ge $((ticks_before + 2)) ] || fail "(sig $1) the slow ticks never started"
+    else
+        wait_hb_state "$I" waiting || fail "(sig $1) the waiter never reached state=waiting"
+    fi
+    kill "-$2" "$WPID"
+    if gone_within_1s "$WPID"; then
+        wait "$WPID"; rc=$?
+        check "(sig $1) $2 ends the waiter within a second, rc $5" "$5" "$rc"
+        check "(sig $1) and its heartbeat says exit=$6" "yes" "$(grep -q "exit=$6" "$I.wait" && echo yes || echo no)"
+    else
+        fail "(sig $1) $2 left the waiter running a second later"
+        kill -KILL "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
+    fi
+}
+sig_case idle-term TERM 3 "" 143 signal-TERM
+sig_case idle-hup HUP 3 "" 129 signal-HUP
+sig_case tick-term TERM 0.2 3 143 signal-TERM
+sig_case tick-hup HUP 0.2 3 129 signal-HUP
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

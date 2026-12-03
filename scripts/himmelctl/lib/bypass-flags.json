@@ -399,6 +399,15 @@
       "remedy": "MERGED_PR_COMMIT_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "MILESTONE_MESSAGE_OK",
+      "hooks": [
+        "scripts/hooks/guard-worker-milestone-message.sh",
+        "marketplace/plugins/himmel-bus/bin/bus"
+      ],
+      "bypasses": "Skips the worker milestone-message refusal (scripts/hooks/guard-worker-milestone-message.sh and the bus send check in marketplace/plugins/himmel-bus/bin/bus).",
+      "remedy": "MILESTONE_MESSAGE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "ORCH_GUARD_DISABLE",
       "hooks": [
         "scripts/hooks/orchestrator-inline-guard.sh"
@@ -501,8 +510,24 @@
       "hooks": [
         "scripts/hooks/guard-subagent-model.sh"
       ],
-      "bypasses": "Skips the \"guard subagent model\" guard (scripts/hooks/guard-subagent-model.sh).",
+      "bypasses": "Skips the two model denies of the \"guard subagent model\" guard (no model named; a Haiku child on a spawning type), not its route check (scripts/hooks/guard-subagent-model.sh).",
       "remedy": "SUBAGENT_MODEL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
+      "name": "RETASK_GUARD_OK",
+      "hooks": [
+        "scripts/hooks/guard-retask-channel.sh"
+      ],
+      "bypasses": "Skips the \"guard retask channel\" guard: an Agent or T3 delegate_task call with no RETASK block, or one reusing a nonce, goes through, and no record row is written (scripts/hooks/guard-retask-channel.sh).",
+      "remedy": "RETASK_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
+      "name": "ROUTE_GUARD_OK",
+      "hooks": [
+        "scripts/hooks/guard-subagent-model.sh"
+      ],
+      "bypasses": "Skips the helper route check of the \"guard subagent model\" guard and records one bypass row in the route ledger (scripts/hooks/guard-subagent-model.sh); a call that names no model is still denied.",
+      "remedy": "ROUTE_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "SUBAGENT_PARK_GUARD_DISABLE",
@@ -533,7 +558,7 @@
       "hooks": [
         "scripts/hooks/guard-t3-thread-tools.sh"
       ],
-      "bypasses": "Lets a T3 Code MCP tool call name a provider instance off .t3.instance_allowlist, or set a -chief/-console thread title (scripts/hooks/guard-t3-thread-tools.sh; the allow is printed to stderr).",
+      "bypasses": "Lets a T3 Code MCP tool call name a provider instance off .t3.instance_allowlist, set a -chief/-console thread title, or create a bound interval schedule without a fresh session (rule non-fresh-bound-interval), and lifts the refusal of T3's pull_request_create, pull_request_review and pull_request_merge tools (rule t3-pr-route), including a merge the GO and trust-path gates would refuse (scripts/hooks/guard-t3-thread-tools.sh; the allow is printed to stderr).",
       "remedy": "T3_THREAD_TOOLS_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
@@ -553,12 +578,28 @@
       "remedy": "UNCHECKED_MKTEMP_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "UNEXPANDED_FILE_PATH_OK",
+      "hooks": [
+        "scripts/hooks/block-unexpanded-file-path.sh"
+      ],
+      "bypasses": "Skips the unexpanded file path guard (scripts/hooks/block-unexpanded-file-path.sh), which also reopens the raw-path gap of every file guard behind it.",
+      "remedy": "UNEXPANDED_FILE_PATH_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "WORKER_SESSION_CONTEXT_HANDOFF_OK",
       "hooks": [
         "scripts/hooks/guard-worker-context-handoff.sh"
       ],
       "bypasses": "Lets a chief-spawned worker session launched with the context guard on keep working past its threshold (75 % of its autocompact ceiling) without a CHECKPOINT or RESUME doc first.",
       "remedy": "WORKER_SESSION_CONTEXT_HANDOFF_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
+      "name": "WORKER_RESTORE_GATE_OK",
+      "hooks": [
+        "scripts/hooks/guard-worker-context-handoff.sh"
+      ],
+      "bypasses": "Lets a worker launched with the restore gate (HIMMEL_WORKER_RESTORE_GATE=1) work after a compaction before it has read its restore files (the contract copy and the pack) whole.",
+      "remedy": "WORKER_RESTORE_GATE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "WRITE_HOLD_OK",

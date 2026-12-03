@@ -9,7 +9,7 @@ and dilutes a hit on a freshly landed note, which sank the 2026-07-16 recall
 probes. The collections that matter here are `luna` (vault notes landed from
 memory) and `himmel` (graduated `docs/internals/` pages). Query `-c luna` for a
 vault note and `-c himmel` for a himmel doc; keep the one you wrote to fresh with
-`qmd_cmd update -c <name>`. Name only collections `qmd status` lists. **⚠ The flag
+`bash <himmel>/scripts/lib/qmd-bounded.sh update -c <name>`. Name only collections `qmd status` lists. **⚠ The flag
 is `-c` / `--collection` (singular) — `--collections` (plural) is NOT a qmd flag
 and is SILENTLY IGNORED**, so a gate run with `--collections luna` searches
 *everything* while looking scoped and "confirms" a false pass. Set a minimum score of 0.5 and an intent: on the CLI pass `--min-score 0.5` and `--intent "<what you are looking for>"`; on the MCP `query` tool set the JSON fields `"minScore": 0.5` and `"intent": "<what you are looking for>"`.

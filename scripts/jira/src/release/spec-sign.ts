@@ -1,14 +1,18 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pinnedSha, pinnedRead, boundedDirectoryNames, selectDecisionNames, reviewedSpecHashes, returnSha, canonicalDirectoryNames, returnDirectories, checkLatestReturns, declaredTickets, keyOf, CRITIC_FILE, criticRounds, findingIds, parseResidualLines, type Kind, memberLedgerState, optionalReturnAgreement, parseManifest, validateCappedFoldProofShape, validateCappedProofShape, type AnyCappedProof, type CappedFoldProof, type CappedLedgerProof, type FilePin, type MemberAbsencePin } from './pinned.js';
+import { pinnedSha, pinnedRead, boundedDirectoryNames, selectDecisionNames, decisionName, latestReturnName, memberLedgerName, reviewedSpecHashes, returnSha, canonicalDirectoryNames, returnDirectories, checkLatestReturns, declaredTickets, keyOf, CRITIC_FILE, criticRounds, findingIds, parseResidualLines, type Kind, memberLedgerState, optionalReturnAgreement, parseManifest, validateCappedFoldProofShape, validateCappedProofShape, type AnyCappedProof, type CappedFoldProof, type CappedLedgerProof, type FilePin, type MemberAbsencePin } from './pinned.js';
 import { contentSha, readChain } from './ledger.js';
 import { namesKey } from './verbatim.js';
 import { KEY_IN } from './judge-input.js';
 import type { IssueSnap, OperatorKind, OperatorRow } from './types.js';
-import { type Ctx, f, operatorFence, lockedAcross, readMirror, appendOperator, type ReleaseRecord, readOperatorRecords } from './engine-core.js';
+import { type Ctx, f, operatorFence, lockedAcross, readMirror, readMirrorFilesUnverified, appendOperator, type ReleaseRecord, readOperatorRecords, readSignerState } from './engine-core.js';
+import { effectiveSigner, outranks, parentOf, signerOf, voidingTicket, type SignerState } from './signer.js';
+import { pathIndependentBypass } from './core.js';
+import { decisionWords } from './operator-acts.js';
+import { checkoutRoot, minervaScript, scriptOutput, traceLint } from './sign-lint.js';
 
 const fileSha = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex');
 
@@ -17,12 +21,6 @@ function pinRead(path: string, role: string, verb: string): { bytes: Buffer; sha
   if ('missing' in got) throw new Error(`${verb}: ${role} not found: ${path}`);
   if ('unreadable' in got) throw new Error(`${verb}: ${role} ${path} is unreadable`);
   return got;
-}
-
-function checkoutRoot(): string {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const common = execFileSync('git', ['-C', here, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim();
-  return dirname(common);
 }
 
 function sourceIdentity(raw: string): { root: string; head: string; identity: string } {
@@ -66,24 +64,16 @@ function sourceIdentity(raw: string): { root: string; head: string; identity: st
   }
 }
 
-const minervaScript = (name: string): string => join(checkoutRoot(), 'marketplace', 'plugins', 'himmel-ops', 'scripts', name);
-
-function runMinerva(name: string, args: string[], cwd: string, verb = 'release operator spec'): void {
+export function lintSpec(spec: string, plan: string, verb = 'release operator spec', sourceRoot?: string): void {
+  const refused = (name: string, why: string) => new Error(`${verb}: ${name} refused the spec:\n${why}`);
   try {
-    execFileSync('bash', [minervaScript(name), ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    execFileSync('bash', [minervaScript('minerva-spec-gate.sh'), spec], { cwd: dirname(spec), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) {
-    const err = e as { stderr?: string; stdout?: string; message: string };
-    throw new Error(`${verb}: ${name} refused the spec:\n${(err.stderr || err.stdout || err.message).trim()}`);
+    throw refused('minerva-spec-gate.sh', scriptOutput(e));
   }
-}
-
-function lintSpec(spec: string, plan: string, verb?: string, sourceRoot = checkoutRoot()): void {
-  runMinerva('minerva-spec-gate.sh', [spec], dirname(spec), verb);
-  let own: string[] = [];
-  try {
-    own = [execFileSync('git', ['-C', dirname(spec), 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()];
-  } catch { }
-  runMinerva('minerva-trace-lint.sh', [spec, plan, ...own], sourceRoot, verb);
+  const lint = traceLint(spec, plan, sourceRoot);
+  if ('unavailable' in lint) throw refused('minerva-trace-lint.sh', lint.unavailable);
+  if (!lint.ok) throw refused('minerva-trace-lint.sh', lint.lines.join('\n'));
 }
 
 const VERDICT = /^(SPEC|PLAN) (CLEAN|FINDINGS (\d+))$/;
@@ -114,6 +104,48 @@ function readVerdicts(paths: string[], verb: string, need: { required: VerdictKi
     residuals: files.reduce((n, x) => n + x.residuals, 0),
     files,
   };
+}
+
+const SERIES = /^\.critic-(spec|plan)-r(\d+)\.md$/;
+
+function checkVerdictSeries(spec: string, files: VerdictFile[]): void {
+  const verb = 'release operator spec';
+  const realSpec = realpathSync(spec);
+  const base = basename(realSpec);
+  const specDir = dirname(realSpec);
+  const seriesOf = (name: string) => {
+    const m = name.startsWith(`${base}.`) ? SERIES.exec(name.slice(base.length)) : null;
+    return m ? { kind: m[1] as 'spec' | 'plan', round: Number(m[2]) } : null;
+  };
+  const parts = realSpec.split('/');
+  const planDirs = new Set<string>();
+  parts.forEach((d, i) => { if (d === 'specs') for (const s of ['plan', 'plans']) planDirs.add([...parts.slice(0, i + 1), s].join('/')); });
+  const places = (kind: 'spec' | 'plan') => (kind === 'spec' ? [specDir] : [specDir, ...[...planDirs].filter((d) => d !== specDir)]);
+  const checked = files.map((file) => {
+    const real = realpathSync(file.path);
+    const kind = file.kind.toLowerCase() as 'spec' | 'plan';
+    const own = seriesOf(basename(real));
+    if (own?.kind !== kind || !places(kind).includes(dirname(real))) {
+      throw new Error(`${verb}: ${real} is not beside the spec as ${base}.critic-${kind}-r${own ? own.round : '<n>'}.md`);
+    }
+    return { real, kind, round: own.round };
+  });
+  for (const { real, kind, round } of checked) {
+    for (const dir of places(kind)) {
+      let names: string[];
+      try { names = readdirSync(dir).sort(); } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') continue;
+        throw new Error(`${verb}: ${dir}: cannot read the folder (${(e as Error).message})`);
+      }
+      for (const name of names) {
+        const s = seriesOf(name);
+        if (s && s.kind === kind && s.round >= round && join(dir, name) !== real) {
+          throw new Error(`${verb}: ${real} is round ${round}, but ${join(dir, name)} is round ${s.round}; sign with the latest round`);
+        }
+      }
+    }
+  }
 }
 
 type GivenReturn = { path: string; text: string };
@@ -197,7 +229,7 @@ function canonical(path: string): boolean {
 function memberAbsent(pin: MemberAbsencePin, manifest: Buffer | undefined): boolean {
   try {
     const parsed = manifest && parseManifest(manifest.toString('utf8'));
-    return !!parsed && canonical(pin.directory) && statSync(pin.directory).isDirectory() && memberLedgerState(boundedDirectoryNames(pin.directory), Object.keys(parsed.keys), pin.keys).present.length === 0;
+    return !!parsed && canonical(pin.directory) && statSync(pin.directory).isDirectory() && memberLedgerState(boundedDirectoryNames(pin.directory, memberLedgerName(pin.keys)), Object.keys(parsed.keys), pin.keys).present.length === 0;
   } catch { return false; }
 }
 
@@ -205,13 +237,13 @@ function checkCappedPins(proof: AnyCappedProof): void {
   const key = proof.schema === 2 ? proof.anchor : proof.key;
   const history = proof.schema === 2 ? new Set(proof.pins.flatMap(pin => pin.role === 'history' ? [pin.path] : [])) : undefined;
   for (const directory of returnDirectories(key, proof.spec.path, proof.plan.path, proof.returns)) {
-    checkLatestReturns(directory, canonicalDirectoryNames(directory).names, key, proof.returns, history);
+    checkLatestReturns(directory, canonicalDirectoryNames(directory, latestReturnName(directory, key)).names, key, proof.returns, history);
   }
   let members: MemberAbsencePin | undefined;
   let manifest: Buffer | undefined;
   for (const pin of proof.pins) {
     if (pin.role === 'decision-selection') {
-      if (!canonical(pin.directory) || JSON.stringify(selectDecisionNames(boundedDirectoryNames(pin.directory), pin.decision)) !== JSON.stringify(pin.names)) {
+      if (!canonical(pin.directory) || JSON.stringify(selectDecisionNames(boundedDirectoryNames(pin.directory, decisionName(pin.decision)), pin.decision)) !== JSON.stringify(pin.names)) {
         throw new Error(`capped evidence selection changed: ${pin.directory}`);
       }
     } else if (pin.role === 'member-absence') {
@@ -320,10 +352,197 @@ function appendSpec(ctx: Ctx, k: Buffer, row: Omit<OperatorRow, 'id' | 'ts'>): O
   }
 }
 
+/** The operator's Telegram line for a spec-signer record or an operator signature; `notes` carries a mark's bypass and voids clauses. */
+export interface SignerAlert {
+  kind: 'record' | 'signature';
+  scope: string;
+  signer: 'chief' | 'operator';
+  decision: string;
+  words: string;
+  notes: string[];
+  chiefSigned: string[];
+}
+
+const alertFailed = (rc: number) => `the operator alert exited ${rc}${rc === 77 ? ' (the send was refused)' : ''}`;
+
+function chiefRefusal(release: string, keys: string[], chiefKeys: string[], t: string, g: OperatorRow): string {
+  const verb = 'release operator spec';
+  const lift = (k: string) => `jira release operator spec-signer ${release} --signer chief --keys ${k} --decision <n> --words "<his words>"`;
+  if (!g.keys?.length) {
+    return `${verb}: the station default (${g.id}, decision ${g.decision}) is the operator's own signature; a chief signature is refused. `
+      + `The operator signs it: jira release operator spec ${release} --keys ${keys.join(',')} ... --signer operator --decision <n> --words "<his words naming ${keys.join(', ')}>" [--supersedes <live spec row>]; `
+      + `or he sets the default back: jira release operator spec-signer ${release} --signer chief --decision <n> --words "<his words>"`;
+  }
+  const marked = `${t} is marked for the operator's own signature (${g.id}, decision ${g.decision})`;
+  if (keys.includes(t)) {
+    return `${verb}: ${marked}; a chief signature is refused. The operator signs it: jira release operator spec ${release} --keys ${t} ... --signer operator --decision <n> --words "<his words naming ${t}>" [--supersedes <live spec row>]; or he lifts the mark: ${lift(t)}`;
+  }
+  return `${verb}: the spec names ${t} in its header, and ${marked}; a chief signature for ${chiefKeys.join(', ')} on this spec is refused. `
+    + `The operator signs it with ${t} among the keys: jira release operator spec ${release} --keys ${[t, ...keys].join(',')} ... --signer operator --decision <n> --words "<his words naming ${t}>" [--supersedes <live spec row of ${t}>]; or he lifts the mark: ${lift(t)}`;
+}
+
 export function signSpec(ctx: Ctx, o: {
-  keys: string[]; spec: string; verdicts: string[]; decision: string; verbatim: string; supersedes?: string; plan?: string; sourceRoot?: string;
+  keys: string[]; spec: string; verdicts: string[]; decision: string; verbatim?: string; supersedes?: string; plan?: string; sourceRoot?: string;
+  signer?: 'chief' | 'operator'; words?: string; alert?: (a: SignerAlert) => number;
 }): OperatorRow {
   operatorFence(ctx);
+  const signer = o.signer ?? 'chief';
+  if (signer === 'operator' && !o.alert) throw new Error('release operator spec: --signer operator needs the operator alert; no record written');
+  if (signer === 'operator' && o.words === undefined) throw new Error('release operator spec: --signer operator needs --words, the operator\'s exact words');
+  if (signer === 'chief' && o.verbatim === undefined) throw new Error('release operator spec: a chief signature needs --decision and --verbatim-file');
+  const { bytes, spec, specSha, plan, planSha, verdicts, residuals, capped, source, checkInputs, checkSource } = signBytes(o, 'spec');
+  return lockedAcross(ctx, (l) => {
+    const records = readOperatorRecords('spec', ctx.env);
+    if (o.supersedes) {
+      const old = records.find((r) => r.id === o.supersedes);
+      if (!old) throw new Error(`release operator spec: ${o.supersedes} is no verified spec record in a declared release`);
+      const dropped = (old.keys ?? []).filter((k) => !o.keys.includes(k));
+      if (dropped.length) throw new Error(`release operator spec: --keys must keep every key of ${o.supersedes}; missing ${dropped.join(', ')}`);
+    }
+    const superseded = new Set(records.flatMap((r) => r.supersedes ?? []));
+    const held = records.find((r) => !superseded.has(r.id) && r.id !== o.supersedes && r.keys?.some((k) => o.keys.includes(k)));
+    if (held) {
+      const k = held.keys?.find((x) => o.keys.includes(x));
+      throw new Error(`release operator spec: ${k} is already signed in ${held.id}; re-sign with --supersedes ${held.id}`);
+    }
+    const s = readSignerState(ctx.env, ctx.mirrorRoot);
+    if (s.unreadable) throw new Error(`release operator spec: the signer records are unreadable (${s.unreadable}); repair the chain first; no record written`);
+    const keys = [...new Set(o.keys)];
+    const operatorKeys = signer === 'operator' ? keys.filter((k) => namesKey(o.words as string, k, { bare: true })) : [];
+    const chiefKeys = keys.filter((k) => !operatorKeys.includes(k));
+    const now = ctx.now().toISOString();
+    const atOperator = new Map<string, OperatorRow>();
+    for (const t of new Set([...keys, ...headerTickets(bytes.toString('utf8'))])) {
+      const e = effectiveSigner(t, now, s);
+      if ('unreadable' in e) throw new Error(`release operator spec: the signer records are unreadable for ${t} (${e.unreadable}); no record written`);
+      if (e.signer === 'operator' && e.governing !== 'default') atOperator.set(t, e.governing);
+    }
+    const voided = chiefKeys.length ? [...atOperator.keys()].find((t) => !operatorKeys.includes(t)) : undefined;
+    if (voided) throw new Error(chiefRefusal(ctx.release, keys, chiefKeys, voided, atOperator.get(voided) as OperatorRow));
+    const words = signer === 'operator' ? decisionWords(ctx, o.decision, o.words as string) : null;
+    for (const k of signer === 'operator' ? keys.filter((x) => atOperator.has(x)) : []) {
+      if (!outranks(o.decision, 'signature', k, now, s)) {
+        throw new Error(`release operator spec: decision ${o.decision} does not outrank the signer records of ${k}; the words that set its signer cannot sign under it`);
+      }
+    }
+    checkInputs();
+    checkSource();
+    if (o.alert && signer === 'operator') {
+      const rc = o.alert({ kind: 'signature', scope: operatorKeys.join(', '), signer, decision: o.decision, words: o.words as string, notes: [], chiefSigned: chiefKeys });
+      if (rc !== 0) throw new Error(`release operator spec: ${alertFailed(rc)}; no record written`);
+    }
+    return appendSpec(ctx, l.k, {
+      kind: 'spec', decision: o.decision, keys: [...new Set(o.keys)], spec_path: spec, spec_sha256: specSha,
+      plan_path: o.plan ? plan : null, plan_sha256: planSha, verdicts,
+      ...(source ? { source_root: source.root, source_head: source.head } : {}),
+      supersedes: o.supersedes ?? null, residuals, ...(capped ? { capped_carry: capped } : {}), signer,
+      ...(words ? { operator_keys: operatorKeys, verbatim: o.words, ...words } : { verbatim: o.verbatim }),
+    });
+  });
+}
+
+const sameKeys = (a: string[], b: string[]) => a.length === b.length && a.every((k) => b.includes(k));
+
+/**
+ * `release operator spec-signer`: the operator's words set who signs, for the station (no keys) or per key:
+ * a key record with signer operator marks the key, one with signer chief lifts the mark.
+ */
+export function specSigner(ctx: Ctx, o: { signer: 'chief' | 'operator'; keys?: string[]; decision: string; words: string; alert: (a: SignerAlert) => number }):
+  { row: OperatorRow; notes: string[]; warn: string | null } {
+  const verb = 'release operator spec-signer';
+  operatorFence(ctx);
+  if (o.signer !== 'chief' && o.signer !== 'operator') throw new Error(`${verb}: --signer is chief or operator, not '${String(o.signer)}'`);
+  const keys = [...new Set(o.keys ?? [])];
+  const words = decisionWords(ctx, o.decision, o.words);
+  const unnamed = keys.find((k) => !namesKey(o.words, k, { bare: true }));
+  if (unnamed) throw new Error(`${verb}: the words do not name ${unnamed}; a key record needs the operator's words naming each key`);
+  if (!keys.length && o.signer === 'chief' && !(/chief/i.test(o.words) && /sign/i.test(o.words))) {
+    throw new Error(`${verb}: a station default of chief needs words holding both "chief" and "sign"; these words do not`);
+  }
+  return lockedAcross(ctx, (l) => {
+    const s = readSignerState(ctx.env, ctx.mirrorRoot);
+    if (s.unreadable) throw new Error(`${verb}: the signer records are unreadable (${s.unreadable}); repair the chain first; no alert sent, no record written`);
+    const newest = s.records.filter((r) => sameKeys(r.keys ?? [], keys)).at(-1);
+    if (newest && newest.signer === o.signer && newest.decision === o.decision && newest.verbatim === o.words) return { row: newest, notes: [], warn: null };
+    const now = ctx.now().toISOString();
+    if (o.signer === 'chief' && !keys.length && !outranks(o.decision, 'station', null, now, s)) {
+      throw new Error(`${verb}: decision ${o.decision} does not outrank the station records; a station default of chief needs newer words`);
+    }
+    for (const k of o.signer === 'chief' ? keys : []) {
+      if (!s.issues?.get(k) && s.records.some((r) => r.keys?.length)) throw new Error(`${verb}: ${k} is not in the Jira mirror, so its parent's records cannot be read; no record written`);
+      if (!outranks(o.decision, 'lift', k, now, s)) throw new Error(`${verb}: decision ${o.decision} does not outrank the signer records of ${k}; a lift needs newer words`);
+    }
+    const notes = o.signer === 'operator' && keys.length ? markNotes(ctx, keys, s, now) : [];
+    const rc = o.alert({ kind: 'record', scope: keys.length ? keys.join(', ') : 'the station default', signer: o.signer, decision: o.decision, words: o.words, notes, chiefSigned: [] });
+    let warn: string | null = null;
+    if (rc !== 0) {
+      if (o.signer === 'chief') throw new Error(`${verb}: ${alertFailed(rc)}; no record written`);
+      warn = `WARN ${verb}: ${alertFailed(rc)}; the ${keys.length ? 'mark' : 'record'} is written anyway`;
+    }
+    const row = appendOperator(ctx, l.k, { kind: 'spec-signer', decision: o.decision, ...(keys.length ? { keys } : {}), signer: o.signer, verbatim: o.words, ...words });
+    return { row, notes, warn };
+  });
+}
+
+function markNotes(ctx: Ctx, marked: string[], s: SignerState, now: string): string[] {
+  const snaps = readMirrorFilesUnverified(ctx.mirrorRoot).issues;
+  const snapshots = readOperatorRecords('core-snapshot', ctx.env);
+  const notes: string[] = [];
+  for (const k of marked) {
+    const snap = snaps?.get(k);
+    const by = snap ? pathIndependentBypass(k, snap, snapshots) : null;
+    if (by) notes.push(`${k} bypassed (${by}): the mark does not bind while it is`);
+  }
+  const { live, newest } = liveOf(readOperatorRecords('spec', ctx.env));
+  const withMark: SignerState = { ...s, issues: s.issues ?? snaps ?? null, records: [...s.records, { id: 'this mark', kind: 'spec-signer', ts: now, decision: null, keys: marked, signer: 'operator' }] };
+  for (const m of marked) {
+    const voids = live.filter((r) => staleReason(r) === null).flatMap((r) => {
+      const hit = (coveredBy(r) ?? []).filter((t) => t === m || parentOf(snaps?.get(t)) === m);
+      const v = hit.length ? voidingTicket(r, hit, r.ts, withMark, (t) => operatorSignedFor(r, t, newest)) : null;
+      return v && 'ticket' in v ? [`${m} mark voids ${r.id} for ${(r.keys ?? []).filter((k) => signerOf(r, k) === 'chief').join(', ')}`] : [];
+    });
+    notes.push(...(voids.length ? voids : [`${m} mark voids no signature`]));
+  }
+  return notes;
+}
+
+const KEY_LINE = /^Keys?:\s*(.+)$/gm;
+
+export function specReview(ctx: Ctx, o: { keys: string[]; spec: string; plan?: string; verdicts: string[]; supersedes?: string }): OperatorRow {
+  const verb = 'release operator spec-review';
+  operatorFence(ctx);
+  const keys = [...new Set(o.keys)];
+  const { spec, specSha, plan, planSha, verdicts, residuals, capped, reviewed } = signBytes({ keys, spec: o.spec, plan: o.plan, verdicts: o.verdicts }, 'spec-review');
+  return lockedAcross(ctx, (l) => {
+    if (o.supersedes) {
+      const rows = readOperatorRecords('spec-review', ctx.env);
+      const superseded = new Set(rows.flatMap((r) => r.supersedes ?? []));
+      if (!rows.some((r) => r.id === o.supersedes && !superseded.has(r.id))) {
+        throw new Error(`${verb}: ${o.supersedes} is no live spec-review record in a declared release`);
+      }
+    }
+    return appendSpec(ctx, l.k, {
+      kind: 'spec-review', decision: null, keys, spec_path: spec, spec_sha256: specSha,
+      plan_path: plan, plan_sha256: planSha, ...(reviewed!.clean ? {} : { reviewed_sha256: reviewed!.sha256 }), verdicts,
+      supersedes: o.supersedes ?? null, residuals, ...(capped ? { capped_carry: capped } : {}),
+    });
+  });
+}
+
+type SignRoute = 'spec' | 'spec-review';
+
+interface SignedBytes {
+  bytes: Buffer; spec: string; specSha: string; plan: string; planSha: string | null;
+  verdicts: { path: string; sha256: string }[]; residuals: number; files: VerdictFile[]; capped?: AnyCappedProof;
+  source?: { root: string; head: string; identity: string }; reviewed?: { clean: boolean; sha256: string };
+  checkInputs: () => void; checkSource: () => void;
+}
+
+function signBytes(o: { keys: string[]; spec: string; plan?: string; verdicts: string[]; sourceRoot?: string }, route: SignRoute): SignedBytes {
+  return route === 'spec' ? specBytes(o) : reviewBytes(o);
+}
+
+function specBytes(o: { keys: string[]; spec: string; plan?: string; verdicts: string[]; sourceRoot?: string }): SignedBytes {
   if (!o.keys.length) throw new Error('release operator spec: --keys names the keys the spec covers');
   const spec = resolve(o.spec);
   if (!existsSync(spec)) throw new Error(`release operator spec: spec not found: ${spec}`);
@@ -331,6 +550,7 @@ export function signSpec(ctx: Ctx, o: {
   if (!existsSync(plan)) throw new Error(`release operator spec: plan not found: ${plan}`);
   const { verdicts, residuals, files } = readVerdicts(o.verdicts, 'release operator spec', { required: ['SPEC', 'PLAN'], allowed: [] },
     'release operator spec: give exactly two --verdict files, the spec critic\'s and the plan critic\'s');
+  checkVerdictSeries(spec, files);
   const bytes = readFileSync(spec);
   const specSha = createHash('sha256').update(bytes).digest('hex');
   const planSha = o.plan ? fileSha(plan) : null;
@@ -354,36 +574,11 @@ export function signSpec(ctx: Ctx, o: {
     }
   };
   checkInputs();
-  return lockedAcross(ctx, (l) => {
-    const records = readOperatorRecords('spec', ctx.env);
-    if (o.supersedes) {
-      const old = records.find((r) => r.id === o.supersedes);
-      if (!old) throw new Error(`release operator spec: ${o.supersedes} is no verified spec record in a declared release`);
-      const dropped = (old.keys ?? []).filter((k) => !o.keys.includes(k));
-      if (dropped.length) throw new Error(`release operator spec: --keys must keep every key of ${o.supersedes}; missing ${dropped.join(', ')}`);
-    }
-    const superseded = new Set(records.flatMap((r) => r.supersedes ?? []));
-    const held = records.find((r) => !superseded.has(r.id) && r.id !== o.supersedes && r.keys?.some((k) => o.keys.includes(k)));
-    if (held) {
-      const k = held.keys?.find((x) => o.keys.includes(x));
-      throw new Error(`release operator spec: ${k} is already signed in ${held.id}; re-sign with --supersedes ${held.id}`);
-    }
-    checkInputs();
-    checkSource();
-    return appendSpec(ctx, l.k, {
-      kind: 'spec', decision: o.decision, keys: [...new Set(o.keys)], spec_path: spec, spec_sha256: specSha,
-      plan_path: o.plan ? plan : null, plan_sha256: planSha, verdicts,
-      ...(source ? { source_root: source.root, source_head: source.head } : {}),
-      supersedes: o.supersedes ?? null, residuals, verbatim: o.verbatim, ...(capped ? { capped_carry: capped } : {}),
-    });
-  });
+  return { bytes, spec, specSha, plan, planSha, verdicts, residuals, files, capped, source, checkInputs, checkSource };
 }
 
-const KEY_LINE = /^Keys?:\s*(.+)$/gm;
-
-export function specReview(ctx: Ctx, o: { keys: string[]; spec: string; plan?: string; verdicts: string[]; supersedes?: string }): OperatorRow {
+function reviewBytes(o: { keys: string[]; spec: string; plan?: string; verdicts: string[] }): SignedBytes {
   const verb = 'release operator spec-review';
-  operatorFence(ctx);
   const keys = [...new Set(o.keys)];
   if (!keys.length) throw new Error(`${verb}: --keys names the keys the spec covers`);
   if (!o.plan) throw new Error(`${verb}: --plan names the plan; a spec-review record always pins one`);
@@ -428,26 +623,44 @@ export function specReview(ctx: Ctx, o: { keys: string[]; spec: string; plan?: s
     const got = pinnedSha(p);
     return 'sha256' in got && got.sha256 === sha256;
   };
-  if (!same(spec, specPin.sha256) || !same(plan, planPin.sha256) || verdicts.some((v) => !same(v.path, v.sha256))) {
-    throw new Error(`${verb}: the spec, plan or a verdict file changed while it was checked; record again`);
-  }
-  return lockedAcross(ctx, (l) => {
-    if (o.supersedes) {
-      const rows = readOperatorRecords('spec-review', ctx.env);
-      const superseded = new Set(rows.flatMap((r) => r.supersedes ?? []));
-      if (!rows.some((r) => r.id === o.supersedes && !superseded.has(r.id))) {
-        throw new Error(`${verb}: ${o.supersedes} is no live spec-review record in a declared release`);
-      }
+  const checkInputs = () => {
+    if (!same(spec, specPin.sha256) || !same(plan, planPin.sha256) || verdicts.some((v) => !same(v.path, v.sha256))) {
+      throw new Error(`${verb}: the spec, plan or a verdict file changed while it was checked; record again`);
     }
-    return appendSpec(ctx, l.k, {
-      kind: 'spec-review', decision: null, keys, spec_path: spec, spec_sha256: specPin.sha256,
-      plan_path: plan, plan_sha256: planPin.sha256, ...(clean ? {} : { reviewed_sha256: reviewedSha }), verdicts,
-      supersedes: o.supersedes ?? null, residuals, ...(capped ? { capped_carry: capped } : {}),
-    });
-  });
+  };
+  checkInputs();
+  return {
+    bytes: specPin.bytes, spec, specSha: specPin.sha256, plan, planSha: planPin.sha256, verdicts, residuals, files, capped,
+    reviewed: { clean, sha256: reviewedSha }, checkInputs, checkSource: () => undefined,
+  };
+}
+
+export function signCheck(o: { keys: string[]; spec: string; plan?: string; verdicts: string[]; route?: SignRoute; sourceRoot?: string }):
+  { specSha: string; planSha: string | null } {
+  const { specSha, planSha } = signBytes(o, o.route ?? 'spec');
+  return { specSha, planSha };
 }
 
 export type SpecAnswer = { ok: true } | { missing: string };
+
+function liveOf(rows: ReleaseRecord[]): { live: ReleaseRecord[]; newest: (k: string) => ReleaseRecord | undefined } {
+  const superseded = new Set(rows.flatMap((r) => r.supersedes ?? []));
+  const live = rows.map((r, i) => ({ r, i })).filter(({ r }) => !superseded.has(r.id))
+    .sort((a, b) => a.r.ts.localeCompare(b.r.ts) || a.i - b.i).map(({ r }) => r);
+  return { live, newest: (k: string) => live.filter((r) => r.keys?.includes(k)).at(-1) };
+}
+
+function coveredBy(r: OperatorRow): string[] | null {
+  const pin = r.spec_path ? pinnedSha(r.spec_path) : null;
+  if (!pin || !('bytes' in pin) || pin.sha256 !== r.spec_sha256) return null;
+  return [...new Set([...(r.keys ?? []), ...headerTickets(pin.bytes.toString('utf8'))])];
+}
+
+function operatorSignedFor(r: OperatorRow, v: string, newest: ((k: string) => ReleaseRecord | undefined) | undefined): boolean {
+  if (r.keys?.includes(v) || !newest) return false;
+  const own = newest(v);
+  return !!own && own.kind === 'spec' && staleReason(own) === null && signerOf(own, v) === 'operator' && own.spec_sha256 === r.spec_sha256;
+}
 
 function staleReason(r: ReleaseRecord): string | null {
   const pins = [
@@ -478,25 +691,63 @@ function staleReason(r: ReleaseRecord): string | null {
   return null;
 }
 
+export const SPEC_CHECK_VERBS = ['SPEC ok', 'SPEC-STALE', 'NO-SPEC', 'SPEC-NEEDS-OPERATOR', 'SPEC-SIGNER-UNKNOWN'] as const;
+
+export function headerTickets(specText: string): string[] {
+  const lines = specText.split('\n');
+  const named: string[] = [];
+  let i = 0;
+  if (lines[0]?.trim() === '---') {
+    for (i = 1; i < lines.length && lines[i].trim() !== '---'; i++) {
+      if (/^tickets\s*:/i.test(lines[i])) named.push(lines[i]);
+    }
+    i++;
+  }
+  for (; i < lines.length && !lines[i].startsWith('## '); i++) {
+    if (/^\s*-\s*tickets?\s*:/i.test(lines[i]) || /^\s*(?:-\s*)?keys?\s*:/i.test(lines[i])) named.push(lines[i]);
+  }
+  const out: string[] = [];
+  for (const line of named) {
+    for (const k of line.match(KEY_IN) ?? []) if (namesKey(line, k, { bare: false }) && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
 export function specCheck(env: Record<string, string | undefined>, keys: string[], mirrorRoot: string | null, opts: {
-  kinds?: OperatorKind[]; issues?: Map<string, IssueSnap> | null; records?: ReleaseRecord[];
+  kinds?: OperatorKind[]; issues?: Map<string, IssueSnap> | null; records?: ReleaseRecord[]; signer?: SignerState;
 } = {}): { lines: string[]; ok: boolean; warnings: string[]; answer: Map<string, SpecAnswer> } {
   const kinds = opts.kinds ?? ['spec'];
   const records = (opts.records ?? readOperatorRecords(kinds, env)).filter((r) => kinds.includes(r.kind));
-  const newestOf = kinds.map((kind) => {
-    const rows = records.filter((r) => r.kind === kind);
-    const superseded = new Set(rows.flatMap((r) => r.supersedes ?? []));
-    const live = rows.map((r, i) => ({ r, i })).filter(({ r }) => !superseded.has(r.id))
-      .sort((a, b) => a.r.ts.localeCompare(b.r.ts) || a.i - b.i).map(({ r }) => r);
-    return (k: string) => live.filter((r) => r.keys?.includes(k)).at(-1);
-  });
+  const newestOf = kinds.map((kind) => liveOf(records.filter((r) => r.kind === kind)).newest);
   const issues = opts.issues !== undefined ? opts.issues : (mirrorRoot ? readMirror(mirrorRoot).issues : null);
   const warnings: string[] = [];
   const answer = new Map<string, SpecAnswer>();
+  let signerState = opts.signer;
+  const specNewest = newestOf[kinds.indexOf('spec')];
+  const signerRefusal = (k: string, r: ReleaseRecord, parent: string | null): { line: string; missing: string } | null => {
+    const signingKey = r.keys?.includes(k) || !parent ? k : parent;
+    if (signerOf(r, signingKey) === 'operator') return null;
+    const s = (signerState ??= readSignerState(env, mirrorRoot));
+    if (!s.records.length && !s.unreadable) return null;
+    const covered = coveredBy(r);
+    const mine = effectiveSigner(k, r.ts, s);
+    const voided = covered === null ? { unreadable: `${r.spec_path}: the spec bytes changed after the check` } : voidingTicket(r, covered, r.ts, s, (v) => operatorSignedFor(r, v, specNewest));
+    const why = 'unreadable' in mine ? mine.unreadable : voided && 'unreadable' in voided ? voided.unreadable : null;
+    if (why !== null) return { line: `SPEC-SIGNER-UNKNOWN ${k} ${r.id} ${why}`, missing: `signer records unreadable: ${why}` };
+    const gov = (g: OperatorRow | 'default') => (typeof g === 'string' ? g : g.id);
+    const needs = `SPEC-NEEDS-OPERATOR ${k} ${r.spec_path} ${r.id}`;
+    if (!('unreadable' in mine) && mine.signer === 'operator') {
+      return { line: `${needs} ${gov(mine.governing)}`, missing: `${k} needs the operator's own signature (${gov(mine.governing)}); the chief's signature ${r.id} does not count` };
+    }
+    if (voided && 'ticket' in voided) {
+      const g = gov(voided.governing);
+      return { line: `${needs} ${g}`, missing: `${k} needs the operator's own signature: ${voided.ticket} is marked (${g}) and ${r.id} covers it; the chief's signature ${r.id} does not count` };
+    }
+    return null;
+  };
   const lines = keys.map((k) => {
     try {
-      const snap = issues?.get(k);
-      const parent = snap && /^sub-?task$/i.test(snap.type) ? snap.parent : null;
+      const parent = parentOf(issues?.get(k));
       const candidates = newestOf.map((newest) => newest(k) ?? (parent ? newest(parent) : undefined))
         .filter((r): r is ReleaseRecord => !!r?.spec_path);
       if (!candidates.length) {
@@ -511,6 +762,11 @@ export function specCheck(env: Record<string, string | undefined>, keys: string[
       const judged = candidates.map((r) => ({ r, why: staleReason(r) }));
       const fresh = judged.find((j) => j.why === null);
       if (fresh) {
+        const refused = fresh.r.kind === 'spec' ? signerRefusal(k, fresh.r, parent) : null;
+        if (refused) {
+          answer.set(k, { missing: refused.missing });
+          return refused.line;
+        }
         answer.set(k, { ok: true });
         return `SPEC ok ${k} ${fresh.r.spec_path} ${fresh.r.id}`;
       }
@@ -523,4 +779,34 @@ export function specCheck(env: Record<string, string | undefined>, keys: string[
     }
   });
   return { lines, ok: lines.every((l) => l.startsWith('SPEC ok ')), warnings, answer };
+}
+
+/**
+ * `release signer-check`: per key, who must sign it now, and the marked ticket V that voids the chief for it,
+ * through its newest live, fresh spec row or, with specText, a ticket the spec's header names.
+ */
+export function signerCheck(env: Record<string, string | undefined>, keys: string[], mirrorRoot: string | null, o: { specText?: string; now?: Date } = {}): string[] {
+  const s = readSignerState(env, mirrorRoot);
+  const now = (o.now ?? new Date()).toISOString();
+  const { newest } = liveOf(readOperatorRecords('spec', env));
+  const header = o.specText === undefined ? [] : headerTickets(o.specText);
+  const gov = (g: OperatorRow | 'default') => (typeof g === 'string' ? g : g.id);
+  return keys.map((k) => {
+    const e = effectiveSigner(k, now, s);
+    if ('unreadable' in e) return `UNKNOWN ${k} ${e.unreadable}`;
+    if (e.signer === 'operator') return `SIGNER ${k} operator ${gov(e.governing)}`;
+    const r = newest(k);
+    if (r && staleReason(r) === null && signerOf(r, k) === 'chief') {
+      const covered = coveredBy(r);
+      const v = covered && voidingTicket(r, covered, r.ts, s, (t) => operatorSignedFor(r, t, newest));
+      if (v && 'unreadable' in v) return `UNKNOWN ${k} ${v.unreadable}`;
+      if (v) return `SIGNER ${k} operator ${gov(v.governing)} via ${v.ticket}`;
+    }
+    for (const t of header.filter((x) => x !== k)) {
+      const h = effectiveSigner(t, now, s);
+      if ('unreadable' in h) return `UNKNOWN ${k} ${h.unreadable}`;
+      if (h.signer === 'operator') return `SIGNER ${k} operator ${gov(h.governing)} via ${t}`;
+    }
+    return `SIGNER ${k} chief ${gov(e.governing)}`;
+  });
 }

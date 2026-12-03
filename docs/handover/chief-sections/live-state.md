@@ -23,7 +23,10 @@ Read on demand from `chief-template.md` `## Live state`. Moved verbatim from the
 > is seeded whole in three cases: no readable manifest, a manifest row with no label, or a block
 > holding no worker span. If the history write fails, `workers:` and `last GO:` are both seeded
 > whole (a warning names the file). `last GO:` is otherwise always cut to the last GO. A malformed span of an open
-> worker is kept, so the tick reads MALFORMED. A `pool-disposition:` line inside the block is kept. A line whose every
+> worker is kept, so the tick reads MALFORMED. Every `pool-disposition:` line of the Live state is seeded after
+`workers:`, wherever it sat, except one whose key is Done or whose `wake=pr:<n>` PR is merged or `wake=done:<KEY>`
+key is Done: `next` names each on stderr and appends it to the same history file (an unreadable Jira mirror or
+merged-PR list, or a failed history write, keeps the line). A line whose every
 > target is gone (each PR it names closed or merged, each project key Done) counts as unresolved until it is rewritten, unless the
 > ticket is owned, held or blocked, and a dated PR fact written in a line is a target. A line whose open
 > parent ticket merged a slice since the line was written (after its `@<sha>` or its newest `(<LL> <MM-DD>)`
@@ -40,7 +43,12 @@ Read on demand from `chief-template.md` `## Live state`. Moved verbatim from the
 > so a worker can stay on the predecessor's nonce for good and be fully
 > authenticated; the tick tells that apart from a worker that never accepted
 > (`nonces=RELAYED:<worker>` needs the worker's own `SUCCESSION accepted` bullet,
-> else `UNCONFIRMED:<worker>`).
+> else `UNCONFIRMED:<worker>`). `chief.sh next` gives a live worker with no span, or a well-formed
+> `NONCE-UNKNOWN` span, the nonce `@record` when `worker-token.sh gen <doc>` reads `state=ok`: its token
+> lives in the token record, and `go-batch.sh`, `auto-go.sh` and `relay-batch.sh` read it from there
+> (`worker-token.sh current <doc>`). `@record` is no token and never quoted. A worker with no usable record
+> gets its brief's RETASK token instead (only a worker whose doc records no `SUCCESSION accepted`);
+> any other span is never replaced.
 >
 > **A held PR names a trigger and a resume doc.** A HELD entry is a `|` segment of the `queue:`
 > line, before any `||`, that holds the word `HELD` or `HOLD`, its PR (`#<n>`) or ticket key, one
@@ -96,8 +104,8 @@ Read on demand from `chief-template.md` `## Live state`. Moved verbatim from the
 > **the blank line before the per-worker detail is load-bearing**: a wrapped line
 > never starts with a list marker, so a marker ends the block, but prose
 > written straight under `workers:` without one is read as part of it.
-> `board:` is the local chief board file's path (ACTION ZERO step 12);
-> `chief.sh next` carries it to your successor with the rest of this section.
+> `board:` is a legacy line no chief turn writes any more (the board is the config UI Chief board page);
+> `chief.sh next` still carries it to your successor with the rest of this section.
 > `tracker:` is the roadmap-tracker page's local path; `none` (the
 > default) turns the tick's `tracker=` field off (`skip`), and `chief.sh next`
 > carries the path too. An optional `tracker-plan: <dir>` line overrides the plan
@@ -166,19 +174,54 @@ Read on demand from `chief-template.md` `## Live state`. Moved verbatim from the
 > 3. Run `chief.sh next` as usual: the check above finds every predecessor
 >    entry in the file and passes the shorter line with no `DECISIONS-DROP`.
 >
-> **Rulings in force.** When you record a numbered ruling, and when one is superseded
-> or done, also run `bash <kit>/rulings-in-force.sh record --bucket <bucket> --id <N>
-> --status <in-force|superseded-by <M>|done>` (the first row of a ruling also takes
-> `--date`, a one-line `--line` and `--path` to its verbatim file). `next` renders the
-> in-force rows as one index at the top of the successor's `## Current direction`,
-> grouped under a `<MM-DD> <shift>:` head per verbatim shift, and drops the superseded
-> and done ones; a ruling with no row stays as it was. Every row's reading is the start
-> of its ledger line, cut at one shared cap so the block fits its 12,000-byte budget;
+> **Rulings in force.** Before you write any decision file, take its number with
+> `bash <kit>/rulings-in-force.sh next-id --bucket <bucket>`, never by hand, so two
+> sessions never take one number. When you record a numbered ruling, and when one is superseded or done, also run
+> `rulings-in-force.sh record --bucket <bucket> --id <N> --status <in-force|superseded-by <M>|done>`
+> (the first row of a ruling also takes `--date`, a one-line `--line` and `--path` to its
+> verbatim file). A ruling retires an earlier one only through its `replaces` field
+> (`record --id <M> --replaces <N>`) or a `superseded-by <M>` status, never through its wording.
+> A one-ticket approval takes no number: `rulings-in-force.sh dispose new --bucket <bucket>
+> --key <KEY> --label <label> --words-file <file>` writes its file and prints its ref, and
+> `dispose --bucket <bucket> --ref <ref> --line <one line>` records it and posts it on the
+> ticket. When a number is still owed, see the station standing rule on one-ticket approvals
+> (decision 1605, `specs/standing-rules.md`). `find --bucket <bucket> --ticket <KEY>` prints
+> what binds a ticket. `next` renders the rules in force as one index of at most 40 lines at
+> the top of the successor's `## Current direction`. Its head counts the done, the superseded,
+> the dispositions (`find --ticket`) and the `<O> rules older than <d> days or past the line cap
+> (find)`. Then come the standing rules (rules sharing a `--topic <word>`), then the rules of the
+> last 7 days under a `<MM-DD> <shift>:` head per verbatim shift. A rule counted in `<O>` is
+> named nowhere in the block: `find` it before you act on its topic. A ruling with no row stays
+> as it was. Every row's reading is the start of its ledger line, never cut below six words;
 > `rulings-in-force.sh find --bucket <bucket> <id or word>` prints the whole line, and
 > `rulings-in-force.sh check --bucket <bucket> [--before <old block>]` proves the index
-> names every ruling in force and loses no unledgered line. The index line is not the
-> ruling: read its verbatim file before you act on it.
+> names or counts every rule in force and loses no unledgered line. Just before
+> `## Current direction`, `next` writes the count and the first 10 lines of
+> `rulings-in-force.sh report --bucket <bucket>` (CLASH, UNRECORDED, UNDISPOSED, NOMINATE and
+> the rest) as a `Rulings record report:` paragraph, fresh on each handover: `record` an
+> UNRECORDED file, and record the `replaces` of a NOMINATE that is real. The index line is
+> not the ruling: read its verbatim file before you act on it.
 
 A `pool-disposition:` row tagged `proof` goes to a `kind: proof` worker: `chief-sections/proof-rows.md`.
+
+**A paused ticket's wake lives on its own `pool-disposition:` line.** One grammar, read by the tick, the
+chief board and `chief-duty-sweep.sh`: a line of `## Live state` that starts `pool-disposition: <KEY> <verb>`
+(`<verb>` one of `slice`, `close`, `question`, `hold`, `park`) and carries a token `wake=<event>[,<event>]`, an
+event being `pr:<n>` (or `pr-<n>-merge`), `done:<KEY>`, `proof:<KEY>`, `operator`, `upstream:<what>`, `chief:<what>`,
+`date:<YYYY-MM-DD>` or `file:<absolute path>`. Only a `pr:` event, or a `done:<KEY>` whose KEY has a live owner (a live
+worker or an open PR naming it), is a wake target, so a ticket cannot wake on its own key (a `wake=done:<own key>` is
+named stale in the duty, with the fix); `date:` and `file:` hold nothing (decisions 1281, 1282). Four events own a
+RESUME note whose work no worker can advance: `proof:<KEY>` (the work is finished and only the
+proof or a signature on KEY is owed; the ticket stays open, decision 1669; KEY may be the note's own ticket),
+`operator` (the operator owes the next step), `upstream:<what>` (an outside release or event, `<what>` a word with no
+space or comma) and `chief:<what>` (an action only the chief can do, `<what>` a word with no space or comma; its row's
+`next:` says the chief does it). Each clears the `resume-unowned` duty and prints its own non-blocking
+`NOTE resume-waits <KEY> <doc> <age> :: ... waits on <event> ...` row in `chief-duty-sweep.sh` output, so what waits
+stays visible; none is a wake target and none is read from Jira (shape only). Prose on the `queue:` line is never read as a wake. An open RESUME doc
+(an `open-resume-notes.sh` NOTE row) whose ticket has no live worker, no open PR and no such line is a
+`DUTY resume-unowned <KEY> <doc> <age>`, and a `wake=done:<label>` that names a worker label instead of a ticket key
+is named in that duty: stale when no fleet manifest holds the label. `chief.sh next` refuses with exit 13 while any
+such duty is open and names each key; relaunch it, or write
+`pool-disposition: <KEY> hold <what it waits on> wake=pr:<n>|done:<KEY>|proof:<KEY>|operator|upstream:<what>|chief:<what>`, then retry.
 
 A per-version ruling outlives its chief in the readiness record. Write it with `scripts/handover/chief-kit/readiness.sh append <version> <KEY> a|b|c|d --evidence <text> [--blocker <KEY or decision>]` and read it with `readiness.sh read <version>`; rows land in `release/<version>/readiness.jsonl`. `tick.sh --pool-dispositions --doc` reads the record: the tick carries `blocked=<n> chief-sign=<n>[:<age>] rows-stale=<n>` after `chief-owed=`, and a live c or d row counts its key as disposed, except an invalid line, a held key, and a key carrying a CLOSE-OR-DISPATCH drift row whose readiness row names a bare decision number: those stay unresolved.

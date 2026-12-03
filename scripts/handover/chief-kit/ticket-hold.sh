@@ -5,15 +5,23 @@
 # chain step as `held`.
 #
 # Usage: ticket-hold.sh <KEY> --reason <text> --owner <who> [--until <YYYY-MM-DD>]
-#                      [--kind chain-order|gate|file-collision|operator|date] [--on <KEY>]
+#                      [--kind chain-order|gate|file-collision|operator|date] [--on <KEY>] [--thread <id>]
 #        ticket-hold.sh <KEY> --release [--owner <who>]
+#        ticket-hold.sh <KEY> --release --cloud-session <session_id> --reason <text> --owner <who>
+#   The last form takes a cloud-owned ticket over: it writes one cloud-takeover row to status-events.jsonl and makes no
+#   Jira call; the dispatcher then stops counting that session as the key's owner.
 #   --owner is chief, operator or a lowercase name (a-z, 0-9, -; at most 32); --until must be a real date.
-#   The hold row records owner, reason and any until: status-drift.sh reads it as a wait on the
-#   owner until that date (nothing releases the hold on it; the Chains tab reads a date
-#   hold as date-gated until then); --kind date needs it.
+#   The hold row records owner, reason and any until (nothing releases the hold on it; the Chains tab reads a
+#   date hold as date-gated until then); status-drift.sh flags a started ticket that is still held as stuck
+#   whatever the date; --kind date needs it.
 #   --kind and --on (the ticket it waits on) go into the HOLD comment and the event row;
 #   with --kind, so does --until.
+#   --thread is the threadId (scripts/t3/thread-list.sh) of the T3 thread that owns the ticket; it goes into the
+#   HOLD comment and the event row, and status-drift.sh counts the thread as a live owner while it is not settled
+#   (a settled thread, one the list lacks or an unreadable list is stuck). Not with --release.
 #
+# A hold on an In Progress ticket also moves it to To Do (a held ticket is not In Progress); a failed move
+# warns and appends an `audit-gap` row (stage transition), and the hold stands.
 # Hold = `jira edit --add-labels held`, the label read back, then one HOLD
 # comment naming the reason, owner and date. Release = `--remove-labels held`,
 # the label read back absent, then a HOLD comment saying so. A label that does
@@ -29,26 +37,29 @@
 set -u
 
 usage() {
-    echo "usage: ticket-hold.sh <KEY> --reason <text> --owner <who> [--until <YYYY-MM-DD>] [--kind <kind>] [--on <KEY>]" >&2
+    echo "usage: ticket-hold.sh <KEY> --reason <text> --owner <who> [--until <YYYY-MM-DD>] [--kind <kind>] [--on <KEY>] [--thread <id>]" >&2
     echo "       kind: chain-order | gate | file-collision | operator | date" >&2
     echo "       ticket-hold.sh <KEY> --release [--owner <who>]" >&2
+    echo "       ticket-hold.sh <KEY> --release --cloud-session <session_id> --reason <text> --owner <who>" >&2
     exit 2
 }
 [ "$#" -ge 2 ] || usage
 KEY="$1"
 shift
-REASON="" OWNER="" UNTIL="" KIND="" ON="" RELEASE=0
+REASON="" OWNER="" UNTIL="" KIND="" ON="" THREAD="" RELEASE=0 CLOUD="" CLOUD_SET=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --release) RELEASE=1; shift ;;
-        --reason | --owner | --until | --kind | --on)
+        --reason | --owner | --until | --kind | --on | --thread | --cloud-session)
             [ "$#" -ge 2 ] || usage
             case "$1" in
+                --cloud-session) CLOUD="$2"; CLOUD_SET=1 ;;
                 --reason) REASON="$2" ;;
                 --owner) OWNER="$2" ;;
                 --until) UNTIL="$2" ;;
                 --kind) KIND="$2" ;;
                 --on) ON="$2" ;;
+                --thread) THREAD="$2" ;;
             esac
             shift 2 ;;
         *) usage ;;
@@ -57,12 +68,18 @@ done
 [[ "$KEY" =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] || usage
 if [ "$RELEASE" -eq 0 ]; then
     [ -n "$REASON" ] && [ -n "$OWNER" ] || usage
+elif [ "$CLOUD_SET" -eq 1 ]; then
+    [ -n "$REASON" ] && [ -n "$OWNER" ] || usage
+    [ -z "$UNTIL$KIND$ON$THREAD" ] || usage
+    [[ "$CLOUD" =~ ^session_[A-Za-z0-9]+$ ]] || usage
 else
-    [ -z "$REASON$UNTIL$KIND$ON" ] || usage
+    [ -z "$REASON$UNTIL$KIND$ON$THREAD" ] || usage
 fi
+[ "$CLOUD_SET" -eq 0 ] || [ "$RELEASE" -eq 1 ] || usage
 case "$KIND" in "" | chain-order | gate | file-collision | operator | date) ;; *) usage ;; esac
 [ "$KIND" != date ] || [ -n "$UNTIL" ] || usage
 [ -z "$ON" ] || [[ "$ON" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || usage
+[ -z "$THREAD" ] || [[ "$THREAD" =~ ^[A-Za-z0-9][A-Za-z0-9:_.-]{0,95}$ ]] || usage
 if [ -n "$OWNER" ]; then
     [[ "$OWNER" =~ ^(chief|operator|[a-z][a-z0-9-]{0,31})$ ]] || usage
 fi
@@ -78,6 +95,17 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$HERE/../../lib/ticket-status.sh"
 
+if [ "$CLOUD_SET" -eq 1 ]; then
+    takeover_err=$(status_event event=cloud-takeover key="$KEY" session="$CLOUD" owner="$OWNER" reason="$(printf '%s' "$REASON" | tr -d '|\t\r\n')" result=done 2>&1 >/dev/null)
+    case "$takeover_err" in
+        *status-log-unwritable*)
+            echo "ticket-hold: $KEY: the takeover row was not written" >&2
+            exit 1 ;;
+    esac
+    echo "ticket-hold: $KEY: cloud session $CLOUD taken over"
+    exit 0
+fi
+
 if [ "$RELEASE" -eq 1 ]; then
     EVENT=hold-release FLAG=--remove-labels
 else
@@ -85,7 +113,7 @@ else
 fi
 
 ROWREASON=$(printf '%s' "$REASON" | tr -d '|\t\r\n')
-row() { status_event event="$EVENT" key="$KEY" ${OWNER:+owner="$OWNER"} ${REASON:+reason="$ROWREASON"} ${KIND:+kind="$KIND"} ${ON:+on="$ON"} ${UNTIL:+until="$UNTIL"} "$@"; }
+row() { status_event event="$EVENT" key="$KEY" ${OWNER:+owner="$OWNER"} ${REASON:+reason="$ROWREASON"} ${KIND:+kind="$KIND"} ${ON:+on="$ON"} ${THREAD:+thread="$THREAD"} ${UNTIL:+until="$UNTIL"} "$@"; }
 
 # chain_log <k=v>... - one row in chain-log.jsonl, beside status-events.jsonl.
 chain_log() {
@@ -123,7 +151,20 @@ if [ "$(jq -r "$jqf" <<<"$json" 2>/dev/null)" != true ]; then
     exit 1
 fi
 
-row result=moved
+FROMST="" MOVEFAIL=0
+if [ "$RELEASE" -eq 0 ]; then
+    # swallow-ok: an unreadable status is not In Progress, so the ticket is left as it is
+    st=$(jq -r '.fields.status.name // ""' <<<"$json" 2>/dev/null)
+    if [ "$st" = "In Progress" ]; then
+        # swallow-ok: an unreadable status after the move is no proof it moved
+        if ts_jira transition "$KEY" "To Do" >/dev/null 2>&1 && [ "$(ts_jira get "$KEY" --json 2>/dev/null | jq -r '.fields.status.name // ""' 2>/dev/null)" = "To Do" ]; then FROMST=$st; else MOVEFAIL=1; fi
+    fi
+fi
+row result=moved ${FROMST:+from="$FROMST" to="To Do"}
+if [ "$MOVEFAIL" -eq 1 ]; then
+    status_event event=audit-gap key="$KEY" result=miss stage=transition action="$EVENT"
+    echo "ticket-hold: $KEY: the move to To Do failed; the ticket stays In Progress (the label stands)" >&2
+fi
 if [ "$RELEASE" -eq 1 ]; then
     chain_log change=release key="$KEY" ${OWNER:+who="$OWNER"}
 elif [ -n "$KIND$ON" ]; then
@@ -140,6 +181,8 @@ else
     printf 'HOLD: %s\n\nowner: %s\nuntil: %s (advisory)\n' "$REASON" "$OWNER" "${UNTIL:-none}" > "$body"
     [ -z "$KIND" ] || printf 'kind: %s\n' "$KIND" >> "$body"
     [ -z "$ON" ] || printf 'on: %s\n' "$ON" >> "$body"
+    [ -z "$THREAD" ] || printf 'thread: %s\n' "$THREAD" >> "$body"
+    [ -z "$FROMST" ] || printf 'status: moved to To Do (a held ticket is not In Progress); release the hold to restart it\n' >> "$body"
 fi
 if ! ts_jira comment "$KEY" --comment-file "$body" >/dev/null 2>&1; then
     status_event event=audit-gap key="$KEY" result=miss stage=comment action="$EVENT"

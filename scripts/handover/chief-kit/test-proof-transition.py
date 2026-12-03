@@ -89,7 +89,7 @@ class LoopbackFlow(unittest.TestCase):
 
     def cli(self, stamp=False, status='Done', proof=True):
         env = {**os.environ, 'HOME': str(self.b), 'HIMMEL_CONFIG_DIR': str(self.b),
-               'JIRA_BASE_URL': 'http://127.0.0.1:' + str(self.server.server_port), 'JIRA_EMAIL': 'fixture@example.invalid',
+               'JIRA_BASE_URL': 'http://127.0.0.1:' + str(self.server.server_port), 'JIRA_ALLOW_HOST': '127.0.0.1:' + str(self.server.server_port), 'JIRA_EMAIL': 'fixture@example.invalid',
                'JIRA_API_TOKEN': 'fixture-only', 'JIRA_PROJECT_KEY': 'HIMMEL', 'HIMMEL_ADMISSIONS_LEDGER': str(self.b / 'admissions.jsonl')}
         return subprocess.run(['node', str(HERE.parents[1] / 'jira/dist/index.js'), 'transition', 'HIMMEL-9848', status,
             *([] if stamp else ['--no-version']),
@@ -140,6 +140,17 @@ class TransitionFlow(LoopbackFlow):
         self.assertEqual(self.posts, posts)
         self.assertEqual(len([r for r in self.rows() if r.get('action') == 'requirements-reconciliation']), 1)
         self.assertFalse(any(r['op'] == 'close' for r in self.rows()))
+
+    def test_actual_cli_decision_swapped_after_the_post_is_not_settled(self):
+        keep = {'actor': 'proof', 'capability': 'read-only proof worker', 'text': 'Run the missing positive control',
+                'due': '2026-11-20', 'wake': 'after station update'}
+        self.after_post = lambda: self.change_decision(verdict='KEEP', next=keep)
+        result = self.cli(status='Done')
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('NOT settled', result.stderr)
+        self.assertIn('decision changed since the check', result.stderr)
+        self.assertEqual(self.status, 'Done')
+        self.assertEqual(len(self.rows()), 1)
 
     def test_actual_cli_exit3_retains_done_and_owned_version_debt(self):
         (self.b / 'admissions.jsonl').write_text(json.dumps(dict(ts='t', version='v1', key='HIMMEL-9848', kind='deferral', actor='fixture')) + '\n')
@@ -251,7 +262,7 @@ class RemainderPath(LoopbackFlow):
 
     def cli_with(self, env_extra, status='Done'):
         env = {**os.environ, 'HOME': str(self.b), 'HIMMEL_CONFIG_DIR': str(self.b),
-               'JIRA_BASE_URL': 'http://127.0.0.1:' + str(self.server.server_port), 'JIRA_EMAIL': 'fixture@example.invalid',
+               'JIRA_BASE_URL': 'http://127.0.0.1:' + str(self.server.server_port), 'JIRA_ALLOW_HOST': '127.0.0.1:' + str(self.server.server_port), 'JIRA_EMAIL': 'fixture@example.invalid',
                'JIRA_API_TOKEN': 'fixture-only', 'JIRA_PROJECT_KEY': 'HIMMEL', 'HIMMEL_ADMISSIONS_LEDGER': str(self.b / 'admissions.jsonl'),
                **{k: v for k, v in env_extra.items() if k != 'HOME'}}
         self.command = ['node', str(HERE.parents[1] / 'jira/dist/index.js'), 'transition', 'HIMMEL-9848', status, '--no-version',

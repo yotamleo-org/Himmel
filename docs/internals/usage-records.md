@@ -18,7 +18,13 @@ construction; see "PR/CI join" below.
 bash scripts/usage/usage-compute.sh --range PROJ-100..PROJ-120   # append changed records
 bash scripts/usage/usage-compute.sh --tickets PROJ-123 --print      # stdout only, no store
 bash scripts/usage/usage-read.sh [--ticket KEY] [--all]                # latest per ticket / every version
+bash scripts/usage/reread-report.sh --day YYYY-MM-DD [--json]          # cache re-read tokens per session, hour and role
 ```
+
+`reread-report.sh` only reads the transcripts and stores nothing: one row per
+session and local hour with cache-read tokens, turns, average context per turn
+and role, then the shares by role and the top three sources. Its other flags are
+`--projects` and `--top`.
 
 Flags: `--projects` (default `~/.claude/projects`), `--ledger` (default the
 repo's `cr-critic-scores.jsonl`), `--store` (default `~/.himmel/state/usage`,
@@ -72,7 +78,7 @@ want ticket records skip rows without one (`usage-read.sh` does).
 | `model` | the models of the row's calls, sorted, comma-joined |
 | `phase` | see below |
 | `phase_rule` | `v1`: the rule set of the cost-page audit |
-| `role_rule` | `legacy-v1`: the class comes from the existing title classification and the first prompt, as before |
+| `role_rule` | `launch-shape-v2`: the class comes from the title's launch shape and the first prompt (see "Title classes"); `legacy-v1` on a row written before it |
 | `usage_rule` | `final-v2`: each call counts once at its final usage (see "Call state, corrected usage and old states") |
 | `calls`, `in`, `out`, `cache_read`, `cc_5m`, `cc_1h` | API calls (a call is one message id, else one request id, else one line, per transcript) and their tokens at each call's final usage |
 | `usd` | the calls priced per model from `scripts/lanes/lib/model-prices.tsv`; `null` when no call was priced |
@@ -107,7 +113,16 @@ still a row; the Cost page (`scripts/config-ui/cost.ts`) drops it. With no
 **What the Cost page's dollars are.** The collector reads Claude transcripts only (by
 default `$HOME/.claude/projects`), and prices each call at list price, so every figure on
 the page is a list-price equivalent: not an invoice, not cash, and not all-provider spend.
-Native Codex and other provider stores are not collected. In every state (data, no data,
+Native Codex and other provider stores are not collected: the default root is the Claude
+projects directory only, and a `gpt-*` call counts only where it sits in a Claude transcript.
+One more thing is not read, by design: a transcript deeper than
+`<slug>/<session>/subagents/` (the workflow agents under `subagents/workflows/`; on the first
+station 85 files, 0.06 % of the bytes). And a model with no price row is not priced: an older
+model counts toward `calls` and tokens, with `mark` `unpriced` and no dollars; no rate is guessed.
+The writer only reads its `--projects` root: every file it writes is under `--store`
+(and its scratch directory), so a full-root run can point `--projects` at the live
+directory. A call that is repeated with different usage counts once, at its final usage, on
+its first day and phase (`usage-read.sh --phase-cost` takes the latest row per key). In every state (data, no data,
 no store) the page says so, with `basis` and `coverageNote` in the model, and says
 "Collection freshness and completeness unknown": it infers no health from a file's age.
 Under the build group, `phase=agent` rows split by class: `build-agent` ("Child sessions")
@@ -144,6 +159,16 @@ runs in windows rather than all at once.
 - **Ticket records** are computed and appended only in the run's last window, once every
   changed session is in. A reader never sees a ticket's partial total. When nothing
   changed, a run still recomputes them, so a new CR ledger row shows up.
+- **An unreadable transcript** (a half-written line in the middle of a file, which a
+  crashed session leaves for good) does not stop the run. `usage-attribution.sh` still prints
+  the table for every readable transcript and exits 2, naming the skipped one. The window
+  goes on: the unreadable transcript is left out of its session's ticket totals (a ticket
+  whose only transcript is unreadable gets no record, never a guessed one), the phase-cost rows
+  are kept (the Node pass skips only the bad line), the run says
+  `N session(s) with an unreadable transcript in window <day>`, and the checkpoint lists
+  them in `unreadable` with the count in `unreadable_files`. A session whose transcript is
+  whole again drops out of the list when it is read next. Any other failure of the
+  attribution still stops the run.
 - **The budget.** `--budget-seconds` (default 240, `0` = no bound) stops a run from
   starting another window once that time has passed. The window in flight always
   finishes, so every run commits at least one. `--max-windows <n>` stops after `n`
@@ -207,6 +232,27 @@ a rebuild of the corpus. If a unit's emitted rows name a transcript that is gone
 parent or a subagent was rotated away), the unit is pending: its states, rows and
 checkpoint entry stay as they were, the run goes on with every other unit, and the
 checkpoint lists it in `pending_legacy` and counts it in `pending_legacy_files`.
+
+**Title classes (`role_rule`).** A session title is classed in this order: a worker id
+(`-N<digits>[a-z]?-`) makes it `worker`; else `console` anywhere, or a `-chief` suffix (the
+chief launcher's shape, `<KEY>-nextleg-<date><letters>-<name>-chief` or `<KEY>-<n>-chief`), makes it `chief`; else a
+leading `HIMMEL-<n>` makes it `worker`; anything else, free text with "Chief" in it included, is
+`other`. The per-ticket `kind` in `usage-compute.sh` (`console`, `judge` or `leg`) tests the worker id
+first for `console`, so a `...-chief-duty-sweep` worker is a leg of its ticket, not `totals.console`
+(a title that also holds `judge` is still `judge`, as before).
+
+**A store written under `legacy-v1`.** The earlier rule classed any title holding
+`chief` or `console` as `chief`, so those rows count workers and design sessions as chief
+turns (181.82 USD, 22.2 % of the chief turns of 2026-11-24 to 2026-11-25). A state keeps the
+class word it computed (`tc_class`, `ac_class`), and a transcript is read from its saved offset only, so
+until a state is rebuilt (its file under `phase-cost-state/` removed, then the transcript is read
+from byte 0) its session keeps the `legacy-v1` class. Rows already written keep `role_rule: legacy-v1`;
+a row the collector writes after the change carries `launch-shape-v2` **whatever class the state holds**,
+because the field names the collector's rule at write time, not how the class was computed. So
+`role_rule` does not separate a rebuilt session from a resumed legacy one: only a rebuilt state is
+certain to carry the new class, and the cumulative emitter then closes the old `chief-turns` row with
+a zero row. A chief share read across the change mixes the two rules for the same days until the
+states of those days are rebuilt.
 
 **Reverting this change.** Rows written under it carry `usage_rule` and `role_rule`. The
 earlier collector keys `seen` by bare message id and reads `tc`/`ac`, which a schema 2

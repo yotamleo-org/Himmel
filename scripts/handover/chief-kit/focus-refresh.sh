@@ -26,6 +26,8 @@
 #             snapshot read it could not finish (gh, jira, ...), unknown. A GitHub out
 #             (ts_scan_gate before the sweep) is sweep:gh, its QUOTA-PAUSE or GH-STALL line on stderr
 #   prs       one `gh pr list` snapshot, staged
+#   queue     next-dispatchable.sh --dispositions --queue against --doc, bounded 60 s, staged as dispositions.txt on every
+#             run (best effort: a failed read leaves no file); the chains stage and the render both read it
 #   chains    focus-chains.json regenerated from the chain registry: chains.json at
 #             <handover_root>/<user slug>/himmel/chains.json (no such file: the stage is skipped and a
 #             hand-kept focus-chains.json stays). The registry is validated (chain-state.mjs), the graph
@@ -48,8 +50,13 @@
 #             one, else over the published focus-drift.txt, bounded 30 s. Its `unowned` keys go to <stage>/stale.tsv
 #             (line 1 `state<TAB>complete|partial|unknown`, then one key a line) and to focus-state's stale= line.
 #             partial = the summary's unknown or stale flag is true; unknown = no drift file, or the summary failed
-#             or printed nothing parseable. Never a FAILED stage and never a WARN.
-#   render    tracker.py --version --stale-file <stage>/stale.tsv, staged
+#             or printed nothing parseable. Never a FAILED stage and never a WARN. The same run writes focus-state's
+#             delivered= line from the summary's `delivered` list, in the same form (also partial when the summary says
+#             the delivered class did not check every candidate); a summary with no such list, or a run whose drift pass
+#             printed no report of its own (so the summary read an older file), reads delivered=unknown and leaves
+#             stale= alone.
+#   render    tracker.py --version --stale-file <stage>/stale.tsv, staged, with --queue-file <stage>/dispositions.txt
+#             (the ranked queue numbers the cards) or, when the read left no file, --queue-unavailable read-failed
 #   publish   the page and its fingerprint (.vfp) replace the old ones unless the page on
 #             disk already carries `<meta name="himmel-focus" content="<version> <fp>">`
 #             for this version and fingerprint, then focus-state is written
@@ -62,14 +69,16 @@
 # focus-state (<doc dir>/focus-state, key=value): status (ok|FAILED), stage, gen,
 # dirty (epoch of the first unrefreshed ship event), sha8 (page fingerprint), sdrift, stale, ver (the version the page shows)
 # (the drift line; stale = <n>:<K1,...,K8>[,+<m>] | partial:<n>:<...> | unknown, the keys of the STALE feed, at most
-# eight named), warn (chains <reason>, drift <why>, cycle <keys>, unknown <keys> of the last good run, else empty), drain-unchained (the drain line's
+# eight named; delivered = the same form for the DELIVERED rows of the drift pass, which is handed this doc's directory
+# as its --owed-bucket), warn (chains <reason>, drift <why>, cycle <keys>, unknown <keys> of the last good run, else empty), drain-unchained (the drain line's
 # unchained count; a WARN on stderr when above 0), ts. A refresh marks the state dirty when it starts and clears
 # that only on success, so a run that dies midway reads as DIRTY.
 # --status prints focus=ok | focus=DIRTY:<minutes>m | focus=FAILED:<stage> |
 # focus=WARN:<warn> (a good run whose chains or drift stage failed, or whose version holds a loop or an unreadable link); focus=skip; --mark-dirty marks a ship event the refresh
 # has not yet seen.
-# The whole run is cut off at FOCUS_REFRESH_BUDGET seconds (default 240) and reads
-# FAILED:timeout.
+# The whole run is cut off at FOCUS_REFRESH_BUDGET seconds (default 420) and reads
+# FAILED:timeout. Any FAILED run keeps the last good pass's fields and marks them `fields-stale=1`;
+# `last-good=<epoch>` is the time of the last ok pass, and an ok pass clears the marker.
 #
 #
 # Test seams (env): FR_JIRA FR_SWEEP FR_TRACKER FR_DRIFT FR_DRIFT_SUMMARY FR_KNOWN_SYNC FR_CHAIN_GRAPH FR_DISPOSITIONS (each one executable),
@@ -150,16 +159,16 @@ AGAIN="$DIR/focus-state.again"
 OUT="$DIR/roadmap-tracker.html"
 now() { date +%s; }
 
-S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_ver="" S_warn="" S_dunch=""
+S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_delivered="" S_ver="" S_warn="" S_dunch="" S_lastgood="" S_fstale=""
 load_state() {
     local k v
-    S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_ver="" S_warn="" S_dunch=""
+    S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_delivered="" S_ver="" S_warn="" S_dunch="" S_lastgood="" S_fstale=""
     if [ -f "$STATEF" ]; then
         while IFS='=' read -r k v || [ -n "$k" ]; do
             case "$k" in
                 status) S_status=$v ;; stage) S_stage=$v ;; gen) S_gen=$v ;;
-                dirty) S_dirty=$v ;; sha8) S_sha8=$v ;; sdrift) S_sdrift=$v ;; stale) S_stale=$v ;; ver) S_ver=$v ;;
-                warn) S_warn=$v ;; drain-unchained) S_dunch=$v ;;
+                dirty) S_dirty=$v ;; sha8) S_sha8=$v ;; sdrift) S_sdrift=$v ;; stale) S_stale=$v ;; delivered) S_delivered=$v ;; ver) S_ver=$v ;;
+                warn) S_warn=$v ;; drain-unchained) S_dunch=$v ;; last-good) S_lastgood=$v ;; fields-stale) S_fstale=$v ;;
             esac
         done < "$STATEF"
     fi
@@ -167,8 +176,8 @@ load_state() {
 }
 save_state() {
     local t="$STATEF.tmp.$$"
-    printf 'status=%s\nstage=%s\ngen=%s\ndirty=%s\nsha8=%s\nsdrift=%s\nstale=%s\nver=%s\nwarn=%s\ndrain-unchained=%s\nts=%s\n' \
-        "$S_status" "$S_stage" "$S_gen" "$S_dirty" "$S_sha8" "$S_sdrift" "$S_stale" "$S_ver" "$S_warn" "$S_dunch" "$(now)" > "$t" && mv -f "$t" "$STATEF"
+    printf 'status=%s\nstage=%s\ngen=%s\ndirty=%s\nsha8=%s\nsdrift=%s\nstale=%s\ndelivered=%s\nver=%s\nwarn=%s\ndrain-unchained=%s\nlast-good=%s\nfields-stale=%s\nts=%s\n' \
+        "$S_status" "$S_stage" "$S_gen" "$S_dirty" "$S_sha8" "$S_sdrift" "$S_stale" "$S_delivered" "$S_ver" "$S_warn" "$S_dunch" "$S_lastgood" "$S_fstale" "$(now)" > "$t" && mv -f "$t" "$STATEF"
 }
 load_state
 
@@ -194,13 +203,14 @@ fi
 failed() { # <stage> - the run stops here; the page and the generation stay as they were
     [ -n "$S_dirty" ] || S_dirty=$(now)
     S_status=FAILED S_stage="$1"
+    [ -z "$S_sha8" ] || S_fstale=1
     save_state
     echo "focus=FAILED:$1"
     exit 1
 }
 
-BUDGET="${FOCUS_REFRESH_BUDGET:-240}"
-case "$BUDGET" in '' | *[!0-9]*) BUDGET=240 ;; esac
+BUDGET="${FOCUS_REFRESH_BUDGET:-420}"
+case "$BUDGET" in '' | *[!0-9]*) BUDGET=420 ;; esac
 
 MIR="${TICK_TRACKER_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}"
 mkdir -p "${MIR%/*}" 2>/dev/null # swallow-ok: an unwritable mirror parent fails the mirror step by name
@@ -268,8 +278,6 @@ NEWGEN=$((S_gen + 1))
 [ -n "$S_dirty" ] || S_dirty=$(now)
 save_state
 
-# A run killed outright (SIGKILL, OOM, a closed session) cannot run its EXIT trap, and the vault sync stages whatever
-# sits in this dir: sweep what such a run left. 15 min is far past the 240 s budget, so a live run's stage is never hit.
 # swallow-ok: a failed sweep only leaves the stale folder for the next run
 find "$DIR" -maxdepth 1 -type d -name '.focus-stage.*' -mmin +15 -exec rm -rf {} + 2>/dev/null # gnu-ok: BSD find has -maxdepth and -mmin too
 stage=$(mktemp -d "$DIR/.focus-stage.XXXXXX") || failed stage  # prim-ok: the stage must share the doc dir's filesystem for the atomic mv
@@ -306,7 +314,8 @@ if [ "${moved:-0}" -gt 0 ]; then
     JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" bounded 120 "${JIRA[@]}" mirror --root "$MIR" >/dev/null 2>&1 || failed mirror
 fi
 
-GH_READ_NO_MAIN_FALLBACK=1 bounded 60 "$GH_READ_BIN" pr list --state open --limit 300 --json number,title,headRefName,headRefOid,isDraft,statusCheckRollup > "$stage/prs.json" 2>/dev/null || failed prs
+if [ "$GH_READ_BIN" != gh ]; then prs_gh=(gh_read); else prs_gh=(bounded 60 gh); fi
+GH_READ_NO_MAIN_FALLBACK=1 GH_READ_TIMEOUT=60 "${prs_gh[@]}" pr list --state open --limit 300 --json number,title,headRefName,headRefOid,isDraft,statusCheckRollup > "$stage/prs.json" 2>/dev/null || failed prs
 
 # chains: focus-chains.json regenerated from the chain registry. A registry that is absent (or a handover root or
 # user slug that does not resolve) skips the stage: nothing is configured and a hand-kept file stays. A registry
@@ -343,6 +352,8 @@ chains_skip_visible() { # a chains.json under the configured root but none under
     echo "focus-refresh: WARN: chains root: $cfg/$slug/himmel/chains.json exists but the resolved handover root is ${chains_reg:-unresolved}; focus-chains.json is as it was" >&2
 }
 if [ -z "$chains_reg" ] || [ ! -f "$chains_reg" ]; then chains_skip_visible; fi
+# swallow-ok: the dispositions are best effort; without them the drain line leaves out the dispatchable and dropped parts
+bounded 60 "${DISPO[@]}" --mirror "$MIR" --doc "$DOC" --dispositions --queue > "$stage/dispositions.txt" 2>/dev/null || rm -f "$stage/dispositions.txt"
 if [ -n "$chains_reg" ] && [ -f "$chains_reg" ]; then
     if ! bounded 30 node "$HERE/chain-state.mjs" --json --registry "$chains_reg" --mirror "$MIR" > "$stage/chain-state.json" 2> "$stage/chains.err"; then
         chains_fail registry "$stage/chains.err"
@@ -356,8 +367,6 @@ print(",".join(dict.fromkeys(k for c in json.load(open(sys.argv[1]))["chains"] f
     else
         # a registry with no chains is valid: the graph of no members is empty and the file holds the drain row alone
         [ -n "$members" ] || echo '{"nodes":[],"edges":[]}' > "$stage/chain-graph.json"
-        # swallow-ok: the dispositions are best effort; without them the drain line leaves out the dispatchable and dropped parts
-        bounded 60 "${DISPO[@]}" --mirror "$MIR" --doc "$DOC" --dispositions > "$stage/dispositions.txt" 2>/dev/null || rm -f "$stage/dispositions.txt"
         set -- --graph "$stage/chain-graph.json" --registry "$chains_reg" --mirror "$MIR" --version "$VER" --drain --out "$stage/focus-chains.json"
         [ ! -s "$stage/dispositions.txt" ] || set -- "$@" --dispositions "$stage/dispositions.txt"
         dispo_pause=$(grep -m 1 -E '^# (quota-pause|gh-stall) ' "$stage/dispositions.txt" 2>/dev/null)  # swallow-ok: no file is no pause
@@ -386,7 +395,7 @@ fi
 # published; a pass that printed none leaves the last drift file as it was. It runs before the render, so the page
 # reads the drift result of its own pass (the STALE feed below).
 rc=0 DRIFT_WARN="" DRIFT_PUBLISH=""
-bounded 120 "${DRIFT[@]}" --repo "$REPO" --snapshot "$stage/snap" > "$stage/drift.txt" 2>/dev/null || rc=$?
+bounded 120 "${DRIFT[@]}" --repo "$REPO" --snapshot "$stage/snap" --owed-bucket "$DIR" > "$stage/drift.txt" 2>/dev/null || rc=$?
 sdrift=unknown
 case "$rc" in
     0)
@@ -418,7 +427,7 @@ stale_src=""
 if [ -n "$DRIFT_PUBLISH" ]; then stale_src="$stage/drift.txt"
 elif [ -f "$DIR/focus-drift.txt" ]; then stale_src="$DIR/focus-drift.txt"; fi
 printf 'state\tunknown\n' > "$stage/stale.tsv"
-S_STALE_NEW=unknown
+S_STALE_NEW=unknown S_DELIVERED_NEW=unknown
 if [ -n "$stale_src" ]; then
     # swallow-ok: a summary that fails or prints nothing usable leaves the feed at state unknown, which the tracker and the tick both show
     if stale_json=$(bounded 30 "${DSUM[@]}" --json --drift "$stale_src" --mirror-dir "$MIR" 2>/dev/null) \
@@ -431,10 +440,18 @@ partial = d["unknown"] or d["stale"]
 with open(sys.argv[1], "w") as f:
     f.write("state\t%s\n" % ("partial" if partial else "complete") + "".join(k + "\n" for k in keys))
 body = ",".join(keys[:8]) + (",+%d" % (len(keys) - 8) if len(keys) > 8 else "")
-print(("partial:" if partial else "") + "%d:%s" % (len(keys), body))' "$stage/stale.tsv" 2>/dev/null); then
-        S_STALE_NEW=$stale_line
+print(("partial:" if partial else "") + "%d:%s" % (len(keys), body))
+dl = d.get("delivered")
+if isinstance(dl, list) and all(isinstance(k, str) and re.fullmatch(r"[A-Z][A-Z0-9]*-[0-9]+", k) for k in dl):
+    dpart = partial or d.get("deliveredPartial") is True
+    print(("partial:" if dpart else "") + "%d:%s" % (len(dl), ",".join(dl[:8]) + (",+%d" % (len(dl) - 8) if len(dl) > 8 else "")))
+else:
+    print("unknown")' "$stage/stale.tsv" 2>/dev/null); then
+        S_STALE_NEW=${stale_line%%$'\n'*}
+        S_DELIVERED_NEW=${stale_line#*$'\n'}
     fi
 fi
+[ -n "$DRIFT_PUBLISH" ] || S_DELIVERED_NEW=unknown
 
 plan=$(sed -n 's/^focus-plan:[[:space:]]*//p' "$DOC" | head -n 1)
 case "$plan" in none*) plan="" ;; esac
@@ -443,6 +460,8 @@ set -- --version "$VER" --out "$stage/page.html" --mirror-dir "$MIR" --versions-
     --prs-file "$stage/prs.json" --workers-dir "$(ts_state_dir)/workers" --repo "$REPO" --owed-dir "$DIR" --chief-doc "$DOC" \
     --stale-file "$stage/stale.tsv"
 [ -z "$plan" ] || set -- "$@" --priority-file "$plan"
+if [ -s "$stage/dispositions.txt" ]; then set -- "$@" --queue-file "$stage/dispositions.txt"
+else set -- "$@" --queue-unavailable read-failed; fi
 if [ -n "$CHAINS_NEW" ]; then set -- "$@" --chains-file "$CHAINS_NEW"
 elif [ -f "$DIR/focus-chains.json" ]; then set -- "$@" --chains-file "$DIR/focus-chains.json"; fi
 bounded 120 "${TRACKER[@]}" "$@" >/dev/null 2>&1 || failed render
@@ -464,7 +483,7 @@ if [ "$ksync_left" -ge 5 ]; then
 else
     echo "focus-refresh: WARN: known-bugs-sync skipped; too little of the refresh budget is left" >&2
 fi
-S_status=ok S_stage="" S_gen=$NEWGEN S_dirty="" S_sha8="${vfp:0:8}" S_sdrift="${sdrift#sdrift=}" S_stale="$S_STALE_NEW" S_ver="$VER" S_warn="$CHAINS_WARN" S_dunch="$DRAIN_UNCHAINED"
+S_status=ok S_stage="" S_gen=$NEWGEN S_dirty="" S_sha8="${vfp:0:8}" S_sdrift="${sdrift#sdrift=}" S_stale="$S_STALE_NEW" S_delivered="$S_DELIVERED_NEW" S_ver="$VER" S_warn="$CHAINS_WARN" S_dunch="$DRAIN_UNCHAINED" S_lastgood="$(now)" S_fstale=""
 if [ "${DRAIN_UNCHAINED:-0}" -gt 0 ]; then
     echo "focus-refresh: WARN drain-unchained=$DRAIN_UNCHAINED: open tickets of $VER that sit in no chain and are not labelled standalone" >&2
 fi

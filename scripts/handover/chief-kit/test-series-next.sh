@@ -34,6 +34,7 @@ jget() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(e
 
 # nothing of the operator's environment may leak in: scratch HOME, a local origin that stands in for github
 export HOME="$tmp/home"; mkdir -p "$HOME"
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_NOSYSTEM=1 FORGE=github
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
     GIT_ALTERNATE_OBJECT_DIRECTORIES SERIES_LEDGER_LOCK_TIMEOUT HIMMEL_FLAG_STACKED_SERIES
@@ -512,5 +513,15 @@ out="$( cd "$REPO" && GH_CMD="$tmp/bin/gh" GH_READ_ENV_ROOT="$tmp/ttroot" PATH="
 contains "11: a set GH_CMD seam still wins (the shim answers, no stub log)" "$out" "pr=#4243 MERGED"
 check "11: a set GH_CMD seam never reaches the two-token stub" "$(wc -l < "$TTLOG" | tr -d ' ')" 0
 : > "$GH_PRS"
+
+echo '.claude/settings.local.json' >> "$REPO/.git/info/exclude"
+mkdir -p "$REPO/.claude"
+jq -n '{enabledPlugins:{"p@x":true},hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"node \"/a/scripts/hooks/guardrail-skip-in-himmel.js\" \"/a/scripts/hooks/block-read-secrets.sh\""}]}]}}' > "$REPO/.claude/settings.local.json"
+L9="$tmp/ledgers/s9seed.json"; mk "$L9" "$A" K1 || { echo "FAIL: seed fixture ledger"; exit 1; }
+sn start --ledger "$L9" --doc "$A" K1
+check "seed: start rc 0" "$rc" 0
+check "seed: the item worktree carries the trio and enabledPlugins" \
+    "$(jq -r '"\(.hooks.PreToolUse[0].hooks[0].command | test("block-read-secrets")) \(.enabledPlugins["p@x"])"' "$(wtp s9seed K1)/.claude/settings.local.json" 2>&1)" "true true"
+rm -f "$REPO/.claude/settings.local.json"
 
 [ "$fails" -eq 0 ] && echo "ALL OK" || { echo "$fails FAILED"; exit 1; }

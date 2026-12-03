@@ -33,7 +33,7 @@ ln -s "$TMP/no-such-dir/x.md" "$ROOT/u/himmel/verdicts/J1/dangling"
 # The launched judge's binding (headed-arm-worker.sh --judge exports both).
 OWN_DOC="$ROOT/u/himmel/PROJ-1-judge-J1-2026-10-06.md"
 OWN_QID=J1
-# The /tmp scratch judge-dir.sh and the session scratchpad live under (T7).
+# The legacy scratch root the session scratchpad lives under (T7).
 TMP_SCRATCH="/tmp/claude-$(id -u)"
 # shellcheck disable=SC2174 # /tmp exists; -m must apply to the scratch dir itself
 mkdir -p -m 700 "$TMP_SCRATCH"
@@ -99,9 +99,7 @@ row "gh pr review" 2 "$(bash_payload 'gh pr review 12 --approve')"
 row "gh pr merge" 2 "$(bash_payload 'gh pr merge 12 --squash')"
 row "gh api POST comment" 2 "$(bash_payload 'gh api repos/o/r/issues/12/comments -f body=x')"
 row "worker-pr-open.sh" 2 "$(bash_payload 'bash scripts/lanes/worker-pr-open.sh t.txt b.md')"
-row "leg-pr-open.sh (old forwarder)" 2 "$(bash_payload 'bash scripts/lanes/leg-pr-open.sh t.txt b.md')"
 row "merge-on-green.sh" 2 "$(bash_payload 'bash /repo/scripts/handover/merge-on-green.sh')"
-row "go.sh" 2 "$(bash_payload 'bash scripts/handover/console-kit/go.sh 12 abc')"
 row "go.sh through chief-kit" 2 "$(bash_payload 'bash scripts/handover/chief-kit/go.sh 12 abc')"
 # --- Jira writes ---
 row "jira create" 2 "$(bash_payload 'node /repo/scripts/jira/dist/index.js create --type Task --summary s')"
@@ -113,6 +111,14 @@ row "foreign MCP write" 2 "$(mcp_payload 'mcp__claude_ai_Slack__slack_send_messa
 row "inbox-send.sh" 2 "$(bash_payload 'bash scripts/handover/chief-kit/inbox-send.sh --to c --file m.md')"
 # --- marker override ---
 row "marker named in command" 2 "$(bash_payload 'env -u HIMMEL_CONSOLE_JUDGE bash x.sh')"
+for pin_cmd in 'env -u HIMMEL_CONSOLE_JUDGE_NOVERDICT bash x.sh' 'unset HIMMEL_CONSOLE_JUDGE_NOVERDICT; bash x.sh'; do
+    pin_out=$(bash_payload "$pin_cmd" | env HOME="$FAKE_HOME" HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_DOC="$OWN_DOC" HIMMEL_CONSOLE_JUDGE_QID="$OWN_QID" "$BASH_ABS" "$HOOK" 2>/dev/null)
+    pin_rc=$?
+    case "$pin_rc:$pin_out" in
+        2:*'"permissionDecision":"deny"'*'marker-override'*) echo "ok   judge: desk marker dropped is denied as marker-override ($pin_cmd)"; pass=$((pass + 1)) ;;
+        *) echo "FAIL judge: desk marker dropped ($pin_cmd) — want rc 2 and a marker-override deny, got rc=$pin_rc: $pin_out"; fail=$((fail + 1)) ;;
+    esac
+done
 row "bun x oxlint" 2 "$(bash_payload 'bun x oxlint .')"
 row "bunx" 2 "$(bash_payload 'bunx oxlint@1.88.0 .')"
 row "npx" 2 "$(bash_payload 'npx prettier --check .')"
@@ -200,6 +206,35 @@ row "verdict file write" 0 "$(file_payload Write "$ROOT/u/himmel/verdicts/J1/PRO
 row "scratch write under ~/.cache" 0 "$(file_payload Write "$FAKE_HOME/.cache/himmel/verdicts/J1/scratch/notes.md")"
 row "own judge doc write" 0 "$(file_payload Edit "$ROOT/u/himmel/PROJ-1-judge-J1-2026-10-06.md")"
 row "scratch write under /tmp/claude-<uid>" 0 "$(file_payload Write "$TMP_SCRATCH/judge-guard-test-$$.md")"
+export HIMMEL_TMP_ROOT="$TMP/disk"
+mkdir -p "$TMP/disk/claude-$(id -u)/j9801" "$TMP/disk/claude-$(id -u)-x/j9801"
+ln -s "$REPO/scripts" "$TMP/disk/claude-$(id -u)/out"
+row "judge dir write under the disk temp root claude-<uid>" 0 "$(file_payload Write "$TMP/disk/claude-$(id -u)/j9801/evidence.md")"
+row "a sibling of the disk root claude-<uid> denies" 2 "$(file_payload Write "$TMP/disk/claude-$(id -u)-x/j9801/evidence.md")"
+row "the disk temp root itself denies" 2 "$(file_payload Write "$TMP/disk/evidence.md")"
+row "a symlink out of the disk root claude-<uid> denies" 2 "$(file_payload Write "$TMP/disk/claude-$(id -u)/out/x.md")"
+row "a .. segment out of the disk root denies" 2 "$(file_payload Write "$TMP/disk/claude-$(id -u)/../x.md")"
+mkdir -p "$TMP/disk2" "$TMP/linkroot/j9801"
+ln -s "$TMP/linkroot" "$TMP/disk2/claude-$(id -u)" || { echo "FATAL: cannot link the symlinked root fixture" >&2; exit 1; }
+[ -d "$TMP/disk2/claude-$(id -u)/j9801" ] || { echo "FATAL: the symlinked root fixture does not reach linkroot/j9801" >&2; exit 1; }
+HIMMEL_TMP_ROOT="$TMP/disk2" row "a symlinked claude-<uid> root under the disk root denies" 2 "$(file_payload Write "$TMP/disk2/claude-$(id -u)/j9801/evidence.md")"
+mkdir -p "$TMP/d3/new/claude-$(id -u)/j9" "$TMP/d3/sp ace/claude-$(id -u)/j9" "$TMP/d3/claude-$(id -u)/j9"
+agree() {
+    local label="$1" v="$2" unk="${3:-} " want
+    # shellcheck source=../lib/himmel-tmp.sh
+    # shellcheck disable=SC1091
+    want=$(export HIMMEL_TMP_ROOT="$v" HIMMEL_TMP_FSTYPE_UNKNOWN="${unk% }"; . "$SCRIPT_DIR/../lib/himmel-tmp.sh"; if himmel_tmp_root >/dev/null; then echo 0; else echo 2; fi)
+    HIMMEL_TMP_ROOT="$v" HIMMEL_TMP_FSTYPE_UNKNOWN="${unk% }" row "fence agrees with himmel-tmp.sh on $label" "$want" "$(file_payload Write "${v%/}/claude-$(id -u)/j9/e.md")"
+}
+agree "a plain disk root" "$TMP/d3"
+agree "a not yet created child" "$TMP/d3/new"
+agree "a double slash" "$TMP/d3//new"
+agree "a dot segment" "$TMP/d3/./new"
+agree "a space in the path" "$TMP/d3/sp ace"
+agree "a relative root" "relative/scratch"
+agree "the filesystem root" "/"
+agree "an unreadable filesystem type" "$TMP/d3" 1
+unset HIMMEL_TMP_ROOT
 row "git log read" 0 "$(bash_payload 'git log -1 --format=%H')"
 row "gh pr view read" 0 "$(bash_payload 'gh pr view 12 --json state')"
 row "gh pr diff read" 0 "$(bash_payload 'gh pr diff 12')"

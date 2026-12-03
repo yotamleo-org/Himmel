@@ -41,6 +41,22 @@ printf '%s\n' "\$1" >>"$TMP/sent.log"
 EOF
 chmod +x "$TMP/sender.sh"
 
+printf '{"allowFrom":["4242"]}\n' >"$TMP/access.json"
+printf 'slug=u__himmel__X-chief session=s host=h age=5s status=OK\n' >"$TMP/sweep.txt"
+cat >"$TMP/sweep.sh" <<EOF
+#!/usr/bin/env bash
+cat "$TMP/sweep.txt" 2>/dev/null
+EOF
+cat >"$TMP/inbox-send.sh" <<EOF
+#!/usr/bin/env bash
+printf '%s|%s\n' "\$1" "\$2" >>"$TMP/inbox.log"
+EOF
+cat >"$TMP/telegram.sh" <<EOF
+#!/usr/bin/env bash
+printf '%s|%s\n' "\$1" "\$2" >>"$TMP/telegram.log"
+EOF
+chmod +x "$TMP/sweep.sh" "$TMP/inbox-send.sh" "$TMP/telegram.sh"
+
 # The stand-in pre-commit wrapper.
 cat >"$TMP/fake-pre-commit" <<'HOOK'
 #!/usr/bin/env bash
@@ -147,7 +163,7 @@ EOF
         git -C "$V" commit -q -m seed
     mkdir -p "$V/.git/hooks"   # an init without templates (as under the CI runner) has none
     cp "$TMP/fake-pre-commit" "$V/.git/hooks/pre-commit"
-    : >"$TMP/sent.log"
+    : >"$TMP/sent.log"; : >"$TMP/inbox.log"; : >"$TMP/telegram.log"
     S="$TMP/state$N"
     rm -f "$TMP/alerts.log"; rm -rf "$TMP/dedupe"
 }
@@ -155,7 +171,9 @@ EOF
 run_sut() {
     HOME="$TMP/home" VAULT_STALL_STATE_DIR="$S" \
         CADENCE_ALERT_SEND_CMD="$TMP/sender.sh" CADENCE_ALERT_FILE="$TMP/alerts.log" \
-        CADENCE_ALERT_DEDUPE_DIR="$TMP/dedupe" \
+        CADENCE_ALERT_DEDUPE_DIR="$TMP/dedupe" VAULT_STALL_ALERT_STATE="$TMP/alert-last" \
+        FAILURE_ROUTE_SWEEP_CMD="$TMP/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$TMP/inbox-send.sh" \
+        TELEGRAM_ACCESS_PATH="$TMP/access.json" MERGE_BLOCK_ALERT_CMD="$TMP/telegram.sh" \
         bash "$SUT" run --vault "$V" "$@" 2>&1
 }
 head_sha() { git -C "$V" rev-parse HEAD; }
@@ -165,6 +183,7 @@ want_rec() { printf '%s\n' "$V"; git -C "$V" diff --cached --raw --no-abbrev --n
 have_rec() { cat "$S"/autocommit-owned* 2>/dev/null; }
 hook_rc() { (cd "$V" && SKIP=trailing-whitespace,end-of-file-fixer git hook run pre-commit >/dev/null 2>&1); echo $?; }
 sent() { cat "$TMP/sent.log" 2>/dev/null; }
+inbox() { cat "$TMP/inbox.log" 2>/dev/null; }
 
 # --- T1 shellcheck stall under handovers/ → exclude re-applied, committed ----
 mkvault
@@ -179,6 +198,12 @@ assert_has "T1 shellcheck exclude now covers handovers/" "exclude: '^handovers/|
 assert_eq "T1 the hook now passes on the backlog" "0" "$(hook_rc)"
 assert_eq "T1 no alert sent" "" "$(sent)"
 assert_eq "T1 the cadence never ran the content fixers" "no" "$([ -f "$V/.git/fixer-ran.log" ] && echo yes || echo no)"
+assert_eq "T1 the chief's inbox got exactly one line" "1" "$(inbox | grep -c .)"
+assert_has "T1 it goes to the live chief" "X-chief|" "$(inbox)"
+assert_has "T1 it says REPAIRED" "vault-stall REPAIRED" "$(inbox)"
+assert_has "T1 it names the hook and the file" "shellcheck handovers/x.sh" "$(inbox)"
+assert_has "T1 it says what was changed" "added ^handovers/ to the shellcheck exclude in .pre-commit-config.yaml" "$(inbox)"
+assert_eq "T1 Telegram was not used for the repair" "0" "$(grep -c . "$TMP/telegram.log")"
 
 # --- T2 handover-token gitleaks stall → canonical regex added, committed ---------
 mkvault
@@ -273,6 +298,16 @@ exec 8>&-
 assert_eq "T9 exits 0" "0" "$rc"
 assert_has "T9 reports busy" "busy" "$out"
 assert_eq "T9 no commit" "$before" "$(head_sha)"
+
+exec 8>"$V/.git/vault-writer.lock"
+flock 8
+out="$(run_sut)"; rc=$?
+exec 8>&-
+assert_eq "T9b exits 0" "0" "$rc"
+assert_has "T9b says the sweeper holds the lock" "busy (the vault sweeper holds vault-writer.lock)" "$out"
+assert_eq "T9b no commit" "$before" "$(head_sha)"
+assert_eq "T9b config untouched" "" "$(git -C "$V" diff -- .pre-commit-config.yaml)"
+assert_eq "T9b nothing reported to the chief" "" "$(inbox)"
 
 # --- T10 --dry-run: classification + plan printed, nothing written -----------
 out="$(run_sut --dry-run)"; rc=$?
@@ -1031,6 +1066,53 @@ before="$(head_sha)"; out="$(run_ac)"; rc2=$?
 assert_eq "T65 the run after the hook is fixed exits 0" "0" "$rc2"
 assert_eq "T65 after the hook is fixed nothing is auto-committed" "$before" "$(head_sha)"
 assert_eq "T65 the handover entry stays staged" "handovers/state.json note.md " "$(staged)"
+
+lane_vault() {
+    mkvault
+    mkdir -p "$V/scripts/hooks" "$V/docs" "$V/.obsidian"
+    cp "$ROOT/templates/luna-second-brain/scripts/hooks/check-pr-lane-staged.sh" "$V/scripts/hooks/"
+    printf '  - repo: local\n    hooks:\n      - id: pr-lane-isolation\n' >>"$V/.pre-commit-config.yaml"
+    git -C "$V" add -A
+    GIT_COMMITTER_DATE="@$(($(date +%s) - 7200)) +0000" GIT_AUTHOR_DATE="@$(($(date +%s) - 7200)) +0000" \
+        git -C "$V" commit -q -m lane
+    cat >"$V/.git/hooks/pre-commit" <<'HOOK'
+#!/usr/bin/env bash
+if git diff --cached --name-only | grep -qE '^(docs/|\.obsidian/)'; then
+    printf 'PR-lane isolation...Failed\n- hook id: pr-lane-isolation\n- exit code: 1\n'; exit 1
+fi
+exit 0
+HOOK
+    chmod +x "$V/.git/hooks/pre-commit"
+}
+lane_vault
+echo "a note" >"$V/note.md"; echo d >"$V/docs/probe new.md"; echo '[]' >"$V/.obsidian/community-plugins.json"
+backdate "$V/note.md" "$V/docs/probe new.md" "$V/.obsidian/community-plugins.json"
+out="$(run_ac)"; rc=$?
+assert_eq "T66 dirty PR-lane paths: exits 0" "0" "$rc"
+assert_eq "T66 the commit holds the note only" "note.md " "$(head_files)"
+assert_has "T66 the run names the docs path" "docs/probe new.md" "$out"
+assert_has "T66 the run names the plugins file" ".obsidian/community-plugins.json" "$out"
+assert_has "T66 the run says why" "PR lane" "$out"
+assert_eq "T66 nothing is left staged" "" "$(staged)"
+before="$(head_sha)"; out="$(run_ac)"
+assert_eq "T66b only PR-lane paths dirty: no commit" "$before" "$(head_sha)"
+assert_has "T66b they are still named" "docs/probe new.md" "$out"
+lane_vault
+printf 'one\ntwo\nthree\n' >"$V/moved.md"; git -C "$V" add moved.md
+printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/allow-hook"
+cp "$V/.git/hooks/pre-commit" "$TMP/lane-hook"; cp "$TMP/allow-hook" "$V/.git/hooks/pre-commit"
+GIT_COMMITTER_DATE="@$(($(date +%s) - 7200)) +0000" git -C "$V" commit -q -m moved
+cp "$TMP/lane-hook" "$V/.git/hooks/pre-commit"
+mv "$V/moved.md" "$V/docs/moved.md"; echo "a note" >"$V/other.md"; backdate "$V/docs/moved.md" "$V/other.md"
+run_ac >/dev/null
+assert_eq "T66d a note moved into the PR lane: only the other note is committed" "other.md " "$(head_files)"
+assert_eq "T66d the moved note is still tracked" "moved.md" "$(git -C "$V" ls-tree -r HEAD --name-only | grep '^moved\.md$')"
+lane_vault
+git -C "$V" switch -q -c side
+echo d >"$V/docs/probe.md"; backdate "$V/docs/probe.md"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$V/.git/hooks/pre-commit"
+run_ac >/dev/null
+assert_eq "T66c control: off main a PR-lane path is committed" "docs/probe.md " "$(head_files)"
 
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi

@@ -33,10 +33,14 @@ const SNAPSHOT_UNUSABLE = new Set(['missing-snapshot', 'invalid-snapshot', 'unre
 const CALL_TIMEOUT = 3600;
 // The launcher stops a call at its timeout and kills what ignored TERM this many seconds later.
 const KILL_GRACE = 5;
+const LOCK_RECLAIM_AGE = 60;
 const SOURCES = ['operator-console-snapshot', 'automatic-snapshot'];
 const LOCK_WAIT_MS = 5000;
 const holderPid = (lock) => {
   try { const pid = Number(readFileSync(`${lock}.pid`, 'utf8').trim()); return Number.isSafeInteger(pid) && pid > 0 ? pid : null; } catch { return null; }
+};
+const recordHolder = (lock) => {
+  try { writeFileSync(`${lock}.pid`, `${process.pid}\n`, { mode: 0o600 }); } catch { }
 };
 const running = (pid) => {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
@@ -47,19 +51,52 @@ function lockFacts(lock) {
   const pid = holderPid(lock);
   return { age, entries, pid, alive: pid !== null && running(pid) };
 }
-// A transaction holds the lock for milliseconds, so an empty lock older than the call timeout whose recorded holder
-// is not running is a crashed one. The check and the removal run under a second mutex: two waiters never both remove
-// it, and one that saw the old lock never removes the fresh lock a third process took meanwhile.
+function lockReclaimAge(env) {
+  const raw = env?.HIMMEL_API_LOCK_RECLAIM_S;
+  return /^[1-9][0-9]{0,5}$/.test(raw ?? '') ? Number(raw) : LOCK_RECLAIM_AGE;
+}
+function isCrashedLock(f, env) {
+  return f.age !== null && f.age > lockReclaimAge(env) && f.entries === 0 && !f.alive;
+}
+function removeLock(lock, f) {
+  try { unlinkSync(`${lock}.pid`); } catch { }
+  rmdirSync(lock);
+  console.error(`api credit-state: reclaimed a stale empty ledger lock ${lock} (age ${f.age}s, holder ${f.pid ?? 'unrecorded'} not running)`);
+  return true;
+}
+const lockId = (lock) => { const s = statSync(lock); return `${s.ino}-${Math.floor(s.mtimeMs)}`; };
+function takeGuard(stem, env) {
+  const spent = [];
+  for (let n = 0; ; n += 1) {
+    const guard = `${stem}.${n}`;
+    try { mkdirSync(guard, { mode: 0o700 }); } catch {
+      if (!isCrashedLock(lockFacts(guard), env)) return null;
+      spent.push(guard);
+      continue;
+    }
+    recordHolder(guard);
+    return { guard, spent };
+  }
+}
+function removeGuards(guards) {
+  for (const g of guards) {
+    try { unlinkSync(`${g}.pid`); } catch { }
+    try { rmdirSync(g); } catch { }
+  }
+}
 function reclaim(lock, env) {
-  const guard = `${lock}.reclaim`;
-  try { mkdirSync(guard, { mode: 0o700 }); } catch { return false; }
+  let held = null;
   try {
+    const seen = lockId(lock);
+    held = takeGuard(`${lock}.reclaim.${seen}`, env);
+    if (!held) return false;
     const f = lockFacts(lock);
-    if (f.age === null || f.age <= callTimeout(env) + KILL_GRACE || f.entries !== 0 || f.alive) return false;
-    rmdirSync(lock);
-    console.error(`api credit-state: reclaimed a stale empty ledger lock ${lock} (age ${f.age}s, holder ${f.pid ?? 'unrecorded'} not running)`);
+    if (lockId(lock) !== seen || !isCrashedLock(f, env)) return false;
+    removeLock(lock, f);
+    const unkeyed = `${lock}.reclaim`;
+    removeGuards([...held.spent, ...(isCrashedLock(lockFacts(unkeyed), env) ? [unkeyed] : [])]);
     return true;
-  } catch { return false; } finally { try { rmdirSync(guard); } catch { /* already gone */ } }
+  } catch { return false; } finally { if (held) removeGuards([held.guard]); }
 }
 function takeLock(lock, env) {
   // An empty value is unset (Number('') is 0, which would disable the retry).
@@ -79,7 +116,7 @@ function takeLock(lock, env) {
       Atomics.wait(sleeper, 0, 0, pause + Math.floor(Math.random() * pause));
       continue;
     }
-    try { writeFileSync(`${lock}.pid`, `${process.pid}\n`, { mode: 0o600 }); } catch { }
+    recordHolder(lock);
     return;
   }
 }
@@ -104,6 +141,7 @@ const resetAt = (c, account) => {
   return at === undefined ? null : instant(at);
 };
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+const OP_ID = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,255}$/;
 const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (v, k) => Object.hasOwn(v, k);
 
@@ -123,6 +161,10 @@ function read(path) {
 }
 function id(value) {
   if (typeof value !== 'string' || !ID.test(value)) refuse('invalid-identity');
+  return value;
+}
+function operationId(value) {
+  if (typeof value !== 'string' || !OP_ID.test(value) || value.includes('..')) refuse('invalid-operation-id');
   return value;
 }
 function configs(config) {
@@ -156,9 +198,23 @@ function ledgerCheck(state) {
   for (const [name, a] of Object.entries(state.accounts)) {
     if (!ACCOUNTS.includes(name) || !object(a) || !object(a.jobs) || typeof a.discrepancy !== 'boolean') refuse('invalid-ledger');
     id(a.organization_id); id(a.cycle_id);
+    if (own(a, 'prior_cycles')) {
+      if (!Array.isArray(a.prior_cycles)) refuse('invalid-ledger');
+      const closed = new Set();
+      for (const p of a.prior_cycles) {
+        if (!object(p) || !Number.isSafeInteger(p.closed_at) || p.closed_at < 0
+          || !Number.isSafeInteger(p.job_count) || p.job_count < 0) refuse('invalid-ledger');
+        id(p.cycle_id); money(p.settled_usd);
+        if (p.cycle_id === a.cycle_id || closed.has(p.cycle_id)) refuse('invalid-ledger');
+        closed.add(p.cycle_id);
+      }
+    }
     for (const [job, j] of Object.entries(a.jobs)) {
       id(job);
       if (!object(j) || !['reserved', 'unknown', 'settled'].includes(j.status) || money(j.maximum_usd) === 0n) refuse('invalid-ledger');
+      if (own(j, 'kind') && !['call', 'batch'].includes(j.kind)) refuse('invalid-ledger');
+      if (own(j, 'intent')) id(j.intent);
+      if (own(j, 'operation_id')) operationId(j.operation_id);
       if (j.status === 'settled') {
         const actual = money(j.actual_usd);
         if (actual > money(j.maximum_usd) && !a.discrepancy) refuse('unrecorded-discrepancy');
@@ -246,12 +302,12 @@ function row(config, snapshot, a, account, now, optional = false, need = 0n) {
     throw e;
   }
 }
-// Release every reservation past the call timeout (or without a timestamp, from before it was
+// Release every non-batch reservation past the call timeout (or without a timestamp, from before it was
 // recorded): the call is dead, so it settles at zero rather than holding credit for good.
 function sweep(a, now, timeout) {
   let released = false;
   for (const j of Object.values(a?.jobs ?? {})) {
-    if (j.status === 'settled') continue;
+    if (j.status === 'settled' || j.kind === 'batch') continue;
     const limit = (Number.isSafeInteger(j.timeout_s) && j.timeout_s > 0 ? j.timeout_s : timeout) + KILL_GRACE;
     if (Number.isSafeInteger(j.reserved_at) && now - j.reserved_at <= limit) continue;
     j.status = 'settled'; j.actual_usd = usd(0n); j.released = true; released = true;
@@ -294,7 +350,7 @@ export function configuredAccount(env = process.env) {
     const config = read(configPathFor(env));
     configs(config);
     if (!own(config.accounts, account)) refuse('account-not-configured');
-    return { account, ledger_path: config.ledger_path, ...config.accounts[account] };
+    return { account, ledger_path: config.ledger_path, ...config.accounts[account], enforce_budget: enforcing(config) };
   } catch (e) {
     return { verdict: e.verdict || 'BANK-UNKNOWN', reason: e.verdict ? e.message : 'state-io-failure' };
   }
@@ -307,7 +363,7 @@ export function creditState(command, options = {}, env = process.env) {
   try {
     const account = env.HIMMEL_API_ACCOUNT;
     if (!ACCOUNTS.includes(account)) refuse('account-required');
-    if (!['status', 'reserve', 'unknown', 'settle', 'exhausted', 'key-rejected', 'key-ok', 'clear-exhausted'].includes(command)) refuse('invalid-command');
+    if (!['status', 'reserve', 'unknown', 'settle', 'operation', 'rollover', 'exhausted', 'key-rejected', 'key-ok', 'clear-exhausted'].includes(command)) refuse('invalid-command');
     const optional = env.HIMMEL_API_SNAPSHOT_OPTIONAL === '1';
     const configPath = configPathFor(env);
     const config = read(configPath);
@@ -343,11 +399,36 @@ export function creditState(command, options = {}, env = process.env) {
     ledgerCheck(state);
     // Changing a configured identity cannot hide a previous cycle's obligations.
     // Rollover is explicit operator reconciliation, never a calendar reset.
-    for (const [name, a] of Object.entries(state.accounts)) {
+    for (const [name, acc] of Object.entries(state.accounts)) {
       if (!own(config.accounts, name)) refuse('unconfigured-ledger-account');
-      identity(a, config.accounts[name]);
+      if (command === 'rollover') {
+        if (acc.organization_id !== config.accounts[name].organization_id) refuse('identity-or-cycle-mismatch');
+        continue;
+      }
+      identity(acc, config.accounts[name]);
     }
     let a = state.accounts[account];
+    if (command === 'rollover') {
+      const targetCycle = id(options.cycle);
+      if (targetCycle !== c.cycle_id) refuse('cycle-mismatch');
+      if (!a) return { verdict: 'PROCEED', account, cycle_id: c.cycle_id, rollover: 'none' };
+      if (a.discrepancy) refuse('unverified-or-discrepant');
+      if (a.cycle_id === c.cycle_id) return { verdict: 'PROCEED', account, cycle_id: c.cycle_id, rollover: 'already-current' };
+      if (Array.isArray(a.prior_cycles) && a.prior_cycles.some((p) => p.cycle_id === targetCycle)) refuse('cycle-already-closed');
+      const unsettled = Object.entries(a.jobs).filter(([, j]) => j.status !== 'settled').map(([jobId]) => jobId);
+      if (unsettled.length > 0) refuse('unsettled-jobs', 'BANK-UNKNOWN', unsettled.slice(0, 5).join(','));
+      const { spent } = totals(a);
+      const prevCycle = a.cycle_id;
+      const now = Math.floor(Date.now() / 1000);
+      const history = Array.isArray(a.prior_cycles) ? [...a.prior_cycles] : [];
+      history.push({ cycle_id: prevCycle, closed_at: now, settled_usd: usd(spent), job_count: Object.keys(a.jobs).length });
+      a.prior_cycles = history;
+      a.cycle_id = c.cycle_id;
+      a.jobs = {};
+      delete a.exhausted_at;
+      save(statePath, state, lock, sentinels);
+      return { verdict: 'PROCEED', account, previous_cycle_id: prevCycle, cycle_id: c.cycle_id, prior_settled_usd: usd(spent), rollover: 'completed' };
+    }
     if (command === 'status' || command === 'reserve') {
       const now = Math.floor(Date.now() / 1000);
       if (sweep(a, now, callTimeout(env))) save(statePath, state, lock, sentinels);
@@ -365,9 +446,19 @@ export function creditState(command, options = {}, env = process.env) {
           ? { ...result, verdict: 'PROCEED', over_estimate: true, ...marks } : { ...result, ...marks };
       }
       id(options.id);
+      const kind = options.kind ?? 'call';
+      if (!['call', 'batch'].includes(kind)) refuse('invalid-job-kind');
+      const intent = options.intent !== undefined ? id(options.intent) : undefined;
       const maximum = money(options.usd);
       if (maximum === 0n) refuse('positive-maximum-required');
       if (a && own(a.jobs, options.id)) refuse('duplicate-job');
+      if (intent && a) {
+        for (const [existingId, existing] of Object.entries(a.jobs)) {
+          if (existing.status !== 'settled' && existing.intent === intent) {
+            refuse('duplicate-intent', 'BANK-UNKNOWN', existing.operation_id ? `${existingId} ${existing.operation_id}` : existingId);
+          }
+        }
+      }
       const overEstimate = maximum > money(result.available_est_usd);
       if (enforce && overEstimate && !(optional && result.snapshot_stale)) {
         if (!optional) return { ...result, verdict: 'SKIPPED-BANK', reason: 'insufficient-headroom' };
@@ -377,7 +468,11 @@ export function creditState(command, options = {}, env = process.env) {
         a = { organization_id: c.organization_id, cycle_id: c.cycle_id, discrepancy: false, jobs: {} };
         state.accounts[account] = a;
       }
-      a.jobs[options.id] = { status: 'reserved', maximum_usd: usd(maximum), reserved_at: now, timeout_s: callTimeout(env) };
+      a.jobs[options.id] = {
+        status: 'reserved', maximum_usd: usd(maximum), reserved_at: now, timeout_s: callTimeout(env),
+        ...(kind === 'batch' ? { kind: 'batch' } : {}),
+        ...(intent ? { intent } : {}),
+      };
       save(statePath, state, lock, sentinels);
       // Report the committed admission, not a second clock-dependent verdict.
       return { ...result, verdict: 'PROCEED', job_id: options.id,
@@ -422,6 +517,15 @@ export function creditState(command, options = {}, env = process.env) {
     if (command === 'unknown') {
       job.status = 'unknown'; save(statePath, state, lock, sentinels);
       return { verdict: 'PROCEED', account, job_id: options.id, reserved_usd: usd(totals(a).reserved) };
+    }
+    if (command === 'operation') {
+      const op = operationId(options.operation);
+      if (own(job, 'operation_id') && job.operation_id !== op) refuse('operation-already-set');
+      if (job.operation_id !== op) {
+        job.operation_id = op;
+        save(statePath, state, lock, sentinels);
+      }
+      return { verdict: 'PROCEED', account, job_id: options.id, operation_id: op };
     }
     if (options.completion !== 'verified') refuse('terminal-completion-required');
     const actual = money(options.usd);
@@ -715,7 +819,7 @@ function main() {
   if (command === 'accounts') { console.log(JSON.stringify(accountTags(process.env))); return; }  const options = {};
   for (let i = 0; i < args.length; i += 2) {
     const name = args[i]?.slice(2);
-    if (!['--id', '--usd', '--completion'].includes(args[i]) || !args[i + 1] || own(options, name)) {
+    if (!['--id', '--usd', '--completion', '--kind', '--intent', '--operation', '--cycle'].includes(args[i]) || !args[i + 1] || own(options, name)) {
       console.log(JSON.stringify({ verdict: 'BANK-UNKNOWN', reason: 'invalid-arguments' })); return;
     }
     options[name] = args[i + 1];

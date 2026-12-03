@@ -25,17 +25,15 @@ run() { bash "$CHECK" "$@" >/dev/null 2>&1; echo $?; }
 
 # The taught files in this repo pass.
 expect "the taught files pass" 0 "$(run)"
-# CLAUDE.md's Retrieval routing line teaches both wrapper commands. This pins it now that the steering-cull
-# suite no longer pins the old l71-qmd-graphify span (that line was rewritten on purpose).
 REPO="$(cd "$(dirname "$CHECK")/../.." && pwd)"
 expect "CLAUDE.md teaches the qmd wrapper form" 0 "$(grep -q -F 'bash scripts/lib/qmd-bounded.sh query -c' "$REPO/CLAUDE.md"; echo $?)"
-expect "CLAUDE.md teaches the graph wrapper form" 0 "$(grep -q -F 'bash scripts/graphify/worker-graph.sh query|explain|path' "$REPO/CLAUDE.md"; echo $?)"
+expect "CLAUDE.md teaches the graph wrapper form" 0 "$(grep -q -F 'bash scripts/graphify/worker-graph.sh explain|path' "$REPO/CLAUDE.md"; echo $?)"
 # The check skips CLAUDE.md's installer-owned `## graphify` section, so pin that section here: it names the wrapper,
 # not a bare graphify form (a worktree has no graph, so the bare form fails there), and has no `graphify update`.
 GSEC="$(awk '/^## graphify[[:space:]]*$/ { on = 1; next } /^## / { on = 0 } on' "$REPO/CLAUDE.md")"
 expect "CLAUDE.md graphify section was read" 0 "$(grep -q . <<<"$GSEC"; echo $?)"
 expect "CLAUDE.md graphify section names no bare graphify form" 1 "$(grep -Eq '(^|[^A-Za-z0-9_./-])graphify[[:space:]]+(query|explain|path|update)([^A-Za-z0-9_-]|$)' <<<"$GSEC"; echo $?)"
-expect "CLAUDE.md graphify section teaches the graph wrapper" 0 "$(grep -q -F 'bash scripts/graphify/worker-graph.sh query' <<<"$GSEC"; echo $?)"
+expect "CLAUDE.md graphify section teaches the graph wrapper" 0 "$(grep -q -F 'bash scripts/graphify/worker-graph.sh explain|path' <<<"$GSEC"; echo $?)"
 
 # Default mode scans the listed files, and a listed file or filter that yields no line cannot be evaluated.
 # A copy of the check sits in a fake repo root whose listed files this test writes.

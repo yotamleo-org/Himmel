@@ -5,13 +5,6 @@
 # (scripts/ci/run-shell-tests.sh SKIP_LIST'd the monolith wholesale, and a real
 # bug — — shipped straight through that gap).
 #
-# Every case here is hermetic under the CI runner: local bare-git-repo
-# fixtures under its own $TMP, PATH-independent (no real network, no station
-# marketplace/plugin registration), and HOME/CLAUDE_CONFIG_DIR/HERMES_HOME are
-# pinned to throwaway dirs below. The one case that genuinely needs the real
-# station HOME (the `--only marketplace` sub-case of Test 19) stays behind in
-# test-himmel-update.sh, which stays on SKIP_LIST for that reason alone.
-#
 # himmel-update.sh resolves its own repo root via BASH_SOURCE/.. and cd's there,
 # so we test it by COPYING it into a throwaway mock clone and running it from
 # inside that clone. This exercises the real --check logic (git fetch + behind
@@ -115,6 +108,7 @@ make_repo_behind() {
     cp "$src_scripts/lib/resolve-bun.sh"        "$clone/scripts/lib/resolve-bun.sh"
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
     cp "$src_scripts/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
+    cp "$src_scripts/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
     CHECKOUT_DIR="$clone"
 }
 # --selftest-hermetic builds one behind=2 mock clone and replays --check on
@@ -143,11 +137,11 @@ else
 fi
 
 # ─── Test 1: --check, behind=2 ───────────────────────────────────────────────
-echo "Test 1: --check behind=2 → reports count + /himmel-update"
+echo "Test 1: --check behind=2 → reports count + /himmel-ops:himmel-update"
 make_repo_behind 2
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=2: behind count reported" "behind:   2" "$out"
-assert_contains "behind=2: points at /himmel-update" "/himmel-update" "$out"
+assert_contains "behind=2: points at /himmel-ops:himmel-update" "/himmel-ops:himmel-update" "$out"
 assert_contains "behind=2: references himmel-update.sh" "scripts/himmel-update.sh" "$out"
 
 # ─── Test 2: --check, behind=0 ───────────────────────────────────────────────
@@ -694,10 +688,6 @@ printf '{"channel":false}\n' > "$PROFILE_DIR/install-profile.json"
 rc=0
 out=$(HIMMELCTL_CACHE_DIR="$PROFILE_DIR" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --plugins-check 2>&1) || rc=$?
 assert_eq "malformed channel: --plugins-check still exits 0" "0" "$rc"
-# The `--only marketplace` sub-case of this scenario
-# needs the real station HOME/marketplace registration to pass, so it is not
-# hermetic under CI and lives in test-himmel-update.sh
-# (SKIP_LIST) instead of here.
 rc=0
 out=$(HIMMELCTL_CACHE_DIR="$PROFILE_DIR" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1) || rc=$?
 assert_eq "malformed channel: --only pull (the item that DOES need it) still fails" "1" "$rc"
@@ -1306,7 +1296,14 @@ else
 fi
 rm -f "$TMP/qmd-argvlog"
 qserving "export QSTUB_ARGVLOG=$TMP/qmd-argvlog QMD_MCP_URL=http://127.0.0.1:8181/mcp QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;" >/dev/null
-assert_contains "33h: the token-bearing probe never goes through a proxy" "noproxy [*] -K" "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
+assert_contains "33h: the token-bearing probe never goes through a proxy" "noproxy [*] -g -K" "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
+rm -f "$TMP/qmd-argvlog"
+qserving "export QSTUB_ARGVLOG=$TMP/qmd-argvlog QMD_MCP_URL='http://{a@localhost:8181/,evil.example/}/mcp' QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;" >/dev/null
+assert_contains "33i: a brace URL reaches the token-bearing probe unexpanded (-g, curl config skipped)" "^-q .* -g " "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
+assert_contains "33i: the brace URL itself is passed whole" "http://{a@localhost:8181/,evil.example/}/mcp" "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
+rm -f "$TMP/qmd-argvlog"
+qserving "export QSTUB_ARGVLOG=$TMP/qmd-argvlog QMD_MCP_URL=http://127.0.0.1:8181/mcp QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;" >/dev/null
+assert_contains "33j: control: an ordinary loopback URL is passed unchanged" "http://127.0.0.1:8181/mcp" "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
 
 echo "Test 34: update_antigravity_backstop check/apply and skip-when-absent"
 AGY_HOME="$TMP/agy-home"
@@ -1335,6 +1332,11 @@ if [ -z "$agy_skip" ] && [ ! -e "$AGY_EMPTY_HOME/.gemini/config/hooks.json" ]; t
 else
     assert_fail "34e: expected clean skip when antigravity is absent (out=$agy_skip)"
 fi
+
+help_rc=0; help_out=$(bash "$SCRIPT" --help 2>&1) || help_rc=$?
+assert_eq "--help exits 0" "0" "$help_rc"
+assert_contains "--help prints the usage line" "Usage: " "$help_out"
+assert_eq "--help prints no t13b-ok marker" "0" "$(printf '%s\n' "$help_out" | grep -c 't13b-ok')"
 
 # ─── Summary ─────────────────────────────────────────────────────────────────
 echo

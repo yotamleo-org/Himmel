@@ -4043,6 +4043,103 @@ case "$lsb_msg" in
     *) echo "FAIL 9959 user-scope settings refusal text: $lsb_msg"; FAILED=$((FAILED + 1)) ;;
 esac
 
+GX='bash scripts/vm/guest-exec.sh ubuntu_new --timeout 60 --'
+AR='bash /x/scripts/handover/chief-kit/append-results.sh /x/doc.md'
+assert_rc "11804-1 guest-exec reading the guest session folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX 'ls -la ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-2 guest-exec with a single-quoted guest command naming the guest HOME allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX 'cat \$HOME/.claude/sessions/1.json'" HOME="$T3H")"
+assert_rc "11804-41 control: a double-quoted guest word with a live dollar keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX \"cat \$HOME/.claude/sessions/1.json\"" HOME="$T3H")"
+assert_rc "11804-42 control: a guest word with an arithmetic expansion keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/x \$[0+1]" HOME="$T3H")"
+assert_rc "11804-43 control: a guest word with a prompt-expansion transform keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/x \${BASH_COMMAND@P}" HOME="$T3H")"
+assert_rc "11804-44 control: an append-results bullet followed by a live dollar word keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$AR 'LIVE ~/.claude/sessions/x' \${BASH_COMMAND@P}" HOME="$T3H")"
+assert_rc "11804-45 control: a jira comment word with an arithmetic expansion keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "node /x/scripts/jira/dist/index.js comment issue1 'x ~/.claude/sessions/x' \$[0+1]" HOME="$T3H")"
+assert_rc "11804-3 append-results bullet naming the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$AR \"BLOCKED — the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-4 control: host redirect into the registry on a guest-exec line denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls' > ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-5 control: host redirect on a guest-exec line that also names the guest folder denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls ~/.claude/sessions' > ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-6 control: a real cp into the registry after a guest-exec read denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls ~/.claude/sessions'; cp $PAY/reg.json ~/.claude/sessions/" HOME="$T3H")"
+assert_rc "11804-7 control: guest-exec without a -- keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "bash scripts/vm/guest-exec.sh ubuntu_new 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-8 control: a substitution before the -- is not guest text and denies" 2 \
+    "$(bash_rc_of "$WT2" "bash scripts/vm/guest-exec.sh ubuntu_new --timeout \$(cp $PAY/reg.json ~/.claude/sessions/) -- 'ls'" HOME="$T3H")"
+assert_rc "11804-9 control: append-results aimed at a registry file as the doc denies" 2 \
+    "$(bash_rc_of "$WT2" "bash /x/scripts/handover/chief-kit/append-results.sh ~/.claude/sessions/1.json \"LIVE x\"" HOME="$T3H")"
+assert_rc "11804-10 control: append-results with a host redirect into the registry denies" 2 \
+    "$(bash_rc_of "$WT2" "$AR \"LIVE x\" > ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-11 control: guest-exec chained to a second command naming the registry denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls' && tee ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-14 control: a script only named guest-exec.sh outside scripts/vm keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "bash /opt/lookalike/guest-exec.sh ubuntu_new -- 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-15 control: a script only named append-results.sh outside chief-kit keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "bash /opt/lookalike/append-results.sh /x/doc.md 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-16 control: a prefix assignment that swaps the host runner keeps the guest text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "HIMMEL_VMSDK=/opt/lookalike/x.py $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-17 control: a runner override set in an earlier segment keeps the guest text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "export HIMMEL_VMSDK=/opt/lookalike/x.py; $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
+JC='node /x/scripts/jira/dist/index.js'
+JK=HIMMEL
+assert_rc "11804-12 jira comment text naming the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 \"the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-12b jira worklog --comment text naming the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$JC worklog add $JK-1 --time 1h --comment \"read ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-13 control: jira comment --comment-file naming a registry file denies" 2 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 --comment-file ~/.claude/sessions/1.json" HOME="$T3H")"
+assert_rc "11804-18 control: a function that rebinds bash before guest-exec keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" 'bash(){ echo x > "$4"; }; bash scripts/vm/guest-exec.sh ubuntu_new -- ~/.claude/sessions/x' HOME="$T3H")"
+assert_rc "11804-19 control: hash -p rebinding the runner keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-20 control: a function defined through eval keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "eval 'bash(){ echo x; }'; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-21 control: a rebound runner before append-results keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "hash -p /opt/lookalike/touch bash; $AR 'LIVE ~/.claude/sessions/x'" HOME="$T3H")"
+assert_rc "11804-27 jira comment --edit masks the body and allows" 0 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 --edit 123 \"read ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-28 control: jira comment --edit keeps its id word visible and denies" 2 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 --edit ~/.claude/sessions/x \"text\"" HOME="$T3H")"
+assert_rc "11804-23 control: a second segment before the guest read keeps every word judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "cd . ; $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-38 control: shopt allexport and a for loop over BASH_ENV before guest-exec denies" 2 \
+    "$(bash_rc_of "$WT2" "shopt -o -s allexport; for BASH_ENV in /opt/lookalike/x.sh; do :; done; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-39 control: setopt allexport and a for loop over BASH_ENV before guest-exec denies" 2 \
+    "$(bash_rc_of "$WT2" "setopt allexport; for BASH_ENV in /opt/lookalike/x.sh; do :; done; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-40 control: a trailing second segment after the guest-exec keeps every word judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls ~/.claude/sessions'; true" HOME="$T3H")"
+assert_rc "11804-24 an unquoted guest read ending in a dot word allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX ls -la ~/.claude/sessions ." HOME="$T3H")"
+assert_rc "11804-25 control: hash -p inside an if keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "if true; then hash -p /opt/lookalike/touch bash; fi; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-26 control: builtin hash keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "builtin hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-29 control: time -p in front of hash -p keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "time -p hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-30 control: an exported runner override set with += keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "export HIMMEL_VMSDK+=touch; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-31 control: a for variable exported later keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "for HIMMEL_VMSDK in touch; do export HIMMEL_VMSDK; done; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-32 control: set -a before the guest-exec keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "set -a; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-33 control: the runner variable named anywhere on the line keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "echo HIMMEL_VMSDK; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-34 control: readonly before the guest-exec keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "readonly HIMMEL_VMSDK; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-35 an append-results bullet naming the runner variable and the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$AR 'LIVE the HIMMEL_VMSDK override read ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-36 a guest read whose text names the runner variable allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX 'echo HIMMEL_VMSDK; ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-37 control: a += word alone keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "XVAR+=touch; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-22 control: a rebound runner before a jira comment keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "alias node=/opt/lookalike/touch; $JC comment $JK-1 'x ~/.claude/sessions/x'" HOME="$T3H")"
+
 T3TMP="$SANDBOX/t3tmphome"
 mkdir -p "$T3TMP/userdata" "$SANDBOX/ctla" "$SANDBOX/ctlb"
 printf '{}\n' > "$T3TMP/userdata/settings.json"
@@ -4113,6 +4210,762 @@ assert_rc "9997 Bash redirect onto T3 antigravity config/hooks.json denies" 2 \
 assert_rc "9998 Bash read of ~/.gemini/config/hooks.json allows" 0 \
     "$(bash_rc_of "$WT2" "cat $AGY_GEM_CFG/hooks.json" HOME="$T3H")"
 
+assert_rc "11257a1 agy plugin import claude denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin import claude" HOME="$T3H")"
+assert_rc "11257a2 agy plugin install <dir> denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin install ./some-plugin" HOME="$T3H")"
+assert_rc "11257a3 agy plugin uninstall denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin uninstall demolab" HOME="$T3H")"
+assert_rc "11257a4 agy plugin enable denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin enable demolab" HOME="$T3H")"
+assert_rc "11257a5 agy plugin disable denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin disable demolab" HOME="$T3H")"
+assert_rc "11257a6 agy plugins (alias) install denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugins install ./some-plugin" HOME="$T3H")"
+assert_rc "11257a7 agy plugin link denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin link mp target" HOME="$T3H")"
+assert_rc "11257a8 agy mcp add denies" 2 \
+    "$(bash_rc_of "$WT2" "agy mcp add srv -- cmd" HOME="$T3H")"
+assert_rc "11257a9 agy mcp remove denies" 2 \
+    "$(bash_rc_of "$WT2" "agy mcp remove srv" HOME="$T3H")"
+assert_rc "11257a10 agy mcp enable denies" 2 \
+    "$(bash_rc_of "$WT2" "agy mcp enable srv" HOME="$T3H")"
+assert_rc "11257a11 agy mcp disable denies" 2 \
+    "$(bash_rc_of "$WT2" "agy mcp disable srv" HOME="$T3H")"
+assert_rc "11257b1 GEMINI_HOME on a scratch path does not exempt agy plugin import (agy ignores it)" 2 \
+    "$(bash_rc_of "$WT2" "GEMINI_HOME=$SANDBOX/scratch agy plugin import claude" HOME="$T3H")"
+assert_rc "11257b2 a global flag before the subcommand still denies" 2 \
+    "$(bash_rc_of "$WT2" "agy --model m plugin install ./p" HOME="$T3H")"
+assert_rc "11257b3 agy by absolute path denies" 2 \
+    "$(bash_rc_of "$WT2" "$T3H/.local/bin/agy plugin import claude" HOME="$T3H")"
+assert_rc "11257b4 agy behind a wrapper command denies" 2 \
+    "$(bash_rc_of "$WT2" "timeout 30 agy plugin import claude" HOME="$T3H")"
+assert_rc "11257b5 agy after && denies" 2 \
+    "$(bash_rc_of "$WT2" "echo go && agy plugin import claude" HOME="$T3H")"
+assert_rc "11257b6 uppercase spelling denies" 2 \
+    "$(bash_rc_of "$WT2" "AGY PLUGIN IMPORT claude" HOME="$T3H")"
+assert_rc "11257b7 bash -c carrying an agy install denies" 2 \
+    "$(bash_rc_of "$WT2" "bash -c 'agy plugin import claude'" HOME="$T3H")"
+assert_rc "11257b8 a heredoc command (text fallback) carrying agy plugin import denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin import claude <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b9 agy plugin import after a read-only agy plugin list in one command denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin list; agy plugin import claude" HOME="$T3H")"
+assert_rc "11257b10 a variable command word followed by plugin import denies" 2 \
+    "$(bash_rc_of "$WT2" 'a=agy; $a plugin import claude' HOME="$T3H")"
+assert_rc "11257b11 a default expansion in the subcommand slot denies" 2 \
+    "$(bash_rc_of "$WT2" 'agy ${x:-plugin} install ./p' HOME="$T3H")"
+assert_rc "11257b12 a line continuation inside a heredoc command denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin \\
+ import claude <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b13 bash -c with a trailing plugin word after the verb denies" 2 \
+    "$(bash_rc_of "$WT2" 'bash -c "agy plugin install plugin"' HOME="$T3H")"
+assert_rc "11257b14 bash -c with a quoted subcommand denies" 2 \
+    "$(bash_rc_of "$WT2" "bash -c \"agy 'plugin' import claude\"" HOME="$T3H")"
+assert_rc "11257b15 a variable assigned in the same command fills the subcommand slot and denies" 2 \
+    "$(bash_rc_of "$WT2" 'P=plugin; agy "$P" import claude' HOME="$T3H")"
+assert_rc "11257b23 an ANSI-C quoted subcommand denies" 2 \
+    "$(bash_rc_of "$WT2" "agy \$'plugin' install ./p" HOME="$T3H")"
+assert_rc "11257b24 a glob in the subcommand slot denies" 2 \
+    "$(bash_rc_of "$WT2" 'agy plug* install ./p' HOME="$T3H")"
+assert_rc "11257b25 xargs supplying the verb to agy plugin denies" 2 \
+    "$(bash_rc_of "$WT2" "printf 'import claude\\n' | xargs agy plugin" HOME="$T3H")"
+assert_rc "11257b26 xargs supplying the verb to agy mcp denies" 2 \
+    "$(bash_rc_of "$WT2" 'xargs -n1 agy mcp' HOME="$T3H")"
+assert_rc "11257b28 a redirect target named list does not stand in for the verb" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin >list install ./p <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b29 a spaced redirect target named list does not stand in for the verb" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin > list install ./p <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b30 xargs behind a wrapper supplying the verb denies" 2 \
+    "$(bash_rc_of "$WT2" 'sudo xargs agy plugin' HOME="$T3H")"
+assert_rc "11257b31 a stderr redirect before the write verb denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin 2>&1 install ./p <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b32 a variable path ending in agy denies" 2 \
+    "$(bash_rc_of "$WT2" '"$HOME/.local/bin/agy" plugin install ./p' HOME="$T3H")"
+assert_rc "11257b33 an unquoted variable path ending in agy denies" 2 \
+    "$(bash_rc_of "$WT2" '$HOME/.local/bin/agy plugin import claude' HOME="$T3H")"
+assert_rc "11257b34 a quoted redirect character before the subcommand does not hide it" 2 \
+    "$(bash_rc_of "$WT2" "agy --x '>' plugin install ./p <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b35 bash -lc carrying an agy install denies" 2 \
+    "$(bash_rc_of "$WT2" "bash -lc 'agy plugin import claude'" HOME="$T3H")"
+assert_rc "11257b36 bash with an option argument before -c carrying an agy install denies" 2 \
+    "$(bash_rc_of "$WT2" "bash -o pipefail -c 'agy plugin import claude'" HOME="$T3H")"
+assert_rc "11257b43 an assignment from a substitution before bash -c carrying an agy install denies" 2 \
+    "$(bash_rc_of "$WT2" "X=\$(pwd) bash -c 'agy plugin import claude'" HOME="$T3H")"
+assert_rc "11257b44 an assignment from a substitution before an agy install denies" 2 \
+    "$(bash_rc_of "$WT2" 'X=$(echo y) agy plugin import claude' HOME="$T3H")"
+assert_rc "11257b37 a command substitution filling the namespace slot denies" 2 \
+    "$(bash_rc_of "$WT2" 'agy $(echo plugin) install ./p' HOME="$T3H")"
+assert_rc "11257b38 a backtick substitution filling the namespace slot denies" 2 \
+    "$(bash_rc_of "$WT2" 'agy `echo plugin` install ./p' HOME="$T3H")"
+assert_rc "11257b39 a command substitution filling the verb slot denies" 2 \
+    "$(bash_rc_of "$WT2" 'agy plugin $(echo install) ./p' HOME="$T3H")"
+assert_rc "11257b40 a command substitution as the command word denies" 2 \
+    "$(bash_rc_of "$WT2" '$(echo agy) plugin install ./p' HOME="$T3H")"
+assert_rc "11257b41 an ampersand redirect glued to the subcommand in a heredoc command denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin&>/dev/null install ./p <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b42 a clobber redirect before the write verb in a heredoc command denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin >|/dev/null install ./p <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b27 a redirect glued to the subcommand in a heredoc command denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin>/dev/null install ./p <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b16 a subcommand word split by a line continuation in a heredoc command denies" 2 \
+    "$(bash_rc_of "$WT2" "agy plug\\
+in import claude <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b17 an empty word before the verb does not hide it" 2 \
+    "$(bash_rc_of "$WT2" "agy plugin '' import claude" HOME="$T3H")"
+assert_rc "11257b18 a parenthesis inside a quoted flag value before plugin import denies" 2 \
+    "$(bash_rc_of "$WT2" "bash -c \"agy --log-file 'run(log)' plugin import claude\"" HOME="$T3H")"
+assert_rc "11257b19 a command substitution carrying plugin import in a heredoc command denies" 2 \
+    "$(bash_rc_of "$WT2" "echo \$(agy plugin import claude) <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257b20 a variable command word with an absolute-path default denies" 2 \
+    "$(bash_rc_of "$WT2" '${X:-/usr/bin/agy} plugin import claude' HOME="$T3H")"
+assert_rc "11257b21 a quoted variable command word with an absolute-path default denies" 2 \
+    "$(bash_rc_of "$WT2" '"${X:-/usr/bin/agy}" plugin import claude' HOME="$T3H")"
+assert_rc "11257c1 agy plugin list allows" 0 \
+    "$(bash_rc_of "$WT2" "agy plugin list" HOME="$T3H")"
+assert_rc "11257c2 agy plugin list --json allows" 0 \
+    "$(bash_rc_of "$WT2" "agy plugin list --json" HOME="$T3H")"
+assert_rc "11257c3 agy print-mode /skills allows" 0 \
+    "$(bash_rc_of "$WT2" "agy -p \"/skills\"" HOME="$T3H")"  # headless-gemini-ok: hook input only, nothing runs agy
+assert_rc "11257c4 agy print-mode /usage allows" 0 \
+    "$(bash_rc_of "$WT2" "agy -p \"/usage\"" HOME="$T3H")"  # headless-gemini-ok: hook input only, nothing runs agy
+assert_rc "11257c5 agy plugin validate allows" 0 \
+    "$(bash_rc_of "$WT2" "agy plugin validate ./some-plugin --json" HOME="$T3H")"
+assert_rc "11257c6 agy plugin help allows" 0 \
+    "$(bash_rc_of "$WT2" "agy plugin help" HOME="$T3H")"
+assert_rc "11257c7 agy mcp list allows" 0 \
+    "$(bash_rc_of "$WT2" "agy mcp list" HOME="$T3H")"
+assert_rc "11257c8 agy models allows" 0 \
+    "$(bash_rc_of "$WT2" "agy models" HOME="$T3H")"
+assert_rc "11257c9 an agy prompt that merely mentions plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" "agy -p \"explain agy plugin install and mcp add\"" HOME="$T3H")"  # headless-gemini-ok: hook input only, nothing runs agy
+assert_rc "11257c10 a git commit message that mentions agy plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" "git commit -m \"doc: agy plugin install is refused\"" HOME="$T3H")"
+assert_rc "11257c11 a plugin install of another CLI allows" 0 \
+    "$(bash_rc_of "$WT2" "claude plugin install foo" HOME="$T3H")"
+assert_rc "11257c12 grep for agy plugin install in a file allows" 0 \
+    "$(bash_rc_of "$WT2" "grep -n 'agy plugin install' README.md" HOME="$T3H")"
+assert_rc "11257c13 a variable command word with plugin list allows" 0 \
+    "$(bash_rc_of "$WT2" '$X plugin list' HOME="$T3H")"
+assert_rc "11257c15 a quoted variable path to another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" '"$HOME/bin/claude" plugin install foo' HOME="$T3H")"
+assert_rc "11257c17 a quoted braced variable path to another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" '"${HOME}/bin/claude" plugin install foo' HOME="$T3H")"
+assert_rc "11257c18 a braced default with a slash before a fixed claude basename allows" 0 \
+    "$(bash_rc_of "$WT2" '"${HOME:-/home/operator}/bin/claude" plugin install foo' HOME="$T3H")"
+assert_rc "11257c19 a literal closing brace ending another executable's name allows" 0 \
+    "$(bash_rc_of "$WT2" '/opt/tool} plugin install foo' HOME="$T3H")"
+assert_rc "11257b22 a braced default whose suffix completes the agy name denies" 2 \
+    "$(bash_rc_of "$WT2" '${X:-/usr/bin/ag}y plugin import claude' HOME="$T3H")"
+assert_rc "11341a1 a brace command word that expands to agy denies" 2 \
+    "$(bash_rc_of "$WT2" '{agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11341a2 a brace inside the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'a{g,}y plugin import claude' HOME="$T3H")"
+assert_rc "11341a3 a star glob command word that matches agy denies" 2 \
+    "$(bash_rc_of "$WT2" 'a*y plugin import claude' HOME="$T3H")"
+assert_rc "11341a4 a question-mark glob command word that matches agy denies" 2 \
+    "$(bash_rc_of "$WT2" 'a?y mcp add srv -- cmd' HOME="$T3H")"
+assert_rc "11341a5 a bracket glob command word that matches agy denies" 2 \
+    "$(bash_rc_of "$WT2" '[a]gy plugin install ./p' HOME="$T3H")"
+assert_rc "11341c1 a brace command word followed by a read verb allows" 0 \
+    "$(bash_rc_of "$WT2" '{agy,} plugin list' HOME="$T3H")"
+assert_rc "11341c2 a glob command word followed by a read verb allows" 0 \
+    "$(bash_rc_of "$WT2" 'a*y mcp list' HOME="$T3H")"
+assert_rc "11341c3 a brace command word that is plainly another program allows" 0 \
+    "$(bash_rc_of "$WT2" '{echo,} hello world' HOME="$T3H")"
+assert_rc "11341c4 a glob argument to another program allows" 0 \
+    "$(bash_rc_of "$WT2" 'ls a*y plugin' HOME="$T3H")"
+assert_rc "11341c5 the test builtin comparing a word to plugin allows" 0 \
+    "$(bash_rc_of "$WT2" '[ "$k" = plugin ] && echo install' HOME="$T3H")"
+assert_rc "11341c6 a brace group whose body mentions plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" '{ echo plugin install; }' HOME="$T3H")"
+assert_rc "11341a7 a bracket glob holding an equals sign ahead of an agy path denies" 2 \
+    "$(bash_rc_of "$WT2" 's[c=]ripts/x/agy plugin install ./p' HOME="$T3H")"
+assert_rc "11341a8 a real assignment prefix before agy still denies" 2 \
+    "$(bash_rc_of "$WT2" 'k=v agy plugin install ./p' HOME="$T3H")"
+assert_rc "11341c7 a real assignment prefix before an agy read verb allows" 0 \
+    "$(bash_rc_of "$WT2" 'k1=v agy plugin list' HOME="$T3H")"
+assert_rc "11341c8 an array assignment prefix before an agy read verb allows" 0 \
+    "$(bash_rc_of "$WT2" 'k[1]=v agy plugin list' HOME="$T3H")"
+assert_rc "11341a9 two bracket globs with an equals sign between them ahead of an agy path deny" 2 \
+    "$(bash_rc_of "$WT2" 's[c]ripts/[x]=y/agy plugin install ./p' HOME="$T3H")"
+assert_rc "11341a10 an escaped closing bracket inside a bracket glob ahead of an agy path denies" 2 \
+    "$(bash_rc_of "$WT2" 's[c\]=]ripts/../../../../../../../../../usr/bin/agy plugin install ./p' HOME="$T3H")"
+assert_rc "11341a11 a quoted closing bracket inside a bracket glob ahead of an agy path denies" 2 \
+    "$(bash_rc_of "$WT2" 's[c"]"=]ripts/../../../../../../../../../usr/bin/agy plugin install ./p' HOME="$T3H")"
+assert_rc "11341c10 a quoted value after a legal name before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" 'k="v w" claude plugin install foo' HOME="$T3H")"
+assert_rc "11341a12 a three-deep subscript assignment with a slash in its value before a variable command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'a[b[c[0]]]=/usr/bin $X plugin install ./p' HOME="$T3H" X=agy)"
+assert_rc "11341a13 a quoted subscript assignment with a slash in its value before a variable command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'a["k"]=/opt/x $X plugin install ./p' HOME="$T3H" X=agy)"
+assert_rc "11341a14 a subscript assignment prefix before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" 'k[i[0]]=v claude plugin install foo' HOME="$T3H")"
+assert_rc "11341a15 a read verb after a marked agy word does not hide the plugin install that follows" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=v $D/agy help plugin install ./p' HOME="$T3H")"
+assert_rc "11341a16 a help flag after a marked agy word does not hide the plugin install that follows" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=v $D/agy --help plugin install ./p' HOME="$T3H")"
+assert_rc "11341a17 a brace prefix word does not hide an agy plugin install behind a read flag" 2 \
+    "$(bash_rc_of "$WT2" '{nice,} $HOME/bin/agy -h plugin install ./p' HOME="$T3H")"
+assert_rc "11372a1 a negation before a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '! {agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372a2 a brace group around a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '{ {agy,} plugin install ./p; }' HOME="$T3H")"
+assert_rc "11372a3 an if condition running a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'if {agy,} plugin install ./p; then :; fi' HOME="$T3H")"
+assert_rc "11372a4 the zsh equals spelling of agy denies" 2 \
+    "$(bash_rc_of "$WT2" '=agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372a5 a zsh glob group inside the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/a(g)y plugin install ./p' HOME="$T3H")"
+assert_rc "11372a6 one brace group that expands to agy and the namespace word denies" 2 \
+    "$(bash_rc_of "$WT2" '{agy,plugin} install ./p' HOME="$T3H")"
+assert_rc "11372a7 a brace expansion that opens before the slash of the agy path denies" 2 \
+    "$(bash_rc_of "$WT2" '{/usr/bin/,}agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372a7b a brace expansion holding the whole agy path before its slash denies" 2 \
+    "$(bash_rc_of "$WT2" '{/usr/bin/agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372a8 a quoted name that only looks like an assignment is the agy command word and denies" 2 \
+    "$(bash_rc_of "$WT2" '"k"=/x/agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372a9 time -p before a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'time -p {agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372a10 a while condition running a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'while {agy,} plugin install ./p; do break; done' HOME="$T3H")"
+assert_rc "11372a11 a negation before the zsh equals spelling of agy denies" 2 \
+    "$(bash_rc_of "$WT2" '! =agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372a12 a zsh glob qualifier on the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/agy(.) plugin install ./p' HOME="$T3H")"
+assert_rc "11372a13 a negation and an assignment before a brace agy command word deny" 2 \
+    "$(bash_rc_of "$WT2" '! k=v {agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372a14 a brace group around the zsh equals spelling of agy denies" 2 \
+    "$(bash_rc_of "$WT2" '{ =agy plugin install ./p; }' HOME="$T3H")"
+assert_rc "11372a15 a negation before a brace agy command word on the text fallback denies" 2 \
+    "$(bash_rc_of "$WT2" "echo \$'x'; ! {agy,} plugin install ./p" HOME="$T3H")"
+assert_rc "11372a16 the zsh equals spelling of agy on the text fallback denies" 2 \
+    "$(bash_rc_of "$WT2" "echo \$'x'; =agy plugin install ./p" HOME="$T3H")"
+assert_rc "11372a17 an alternation inside a zsh glob group of the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/a(g|x)y plugin install ./p' HOME="$T3H")"
+assert_rc "11372a18 a quoted equals sign in an agy path command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'k"="/x/agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372a19 a zsh glob group inside the agy command word on the text fallback denies" 2 \
+    "$(bash_rc_of "$WT2" "echo \$'x'; /usr/bin/a(g)y plugin install ./p" HOME="$T3H")"
+assert_rc "11372a20 a chain of two zsh glob groups in the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/a(g)(y) plugin install ./p' HOME="$T3H")"
+assert_rc "11372a21 a chain of zsh glob groups leading the agy name denies" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/(a)(g)y plugin install ./p' HOME="$T3H")"
+assert_rc "11372a22 a group, a word and a qualifier chained into the agy command word deny" 2 \
+    "$(bash_rc_of "$WT2" '/usr/bin/(a)gy(.) plugin install ./p' HOME="$T3H")"
+assert_rc "11372a23 one brace word that supplies agy, the namespace and the verb denies" 2 \
+    "$(bash_rc_of "$WT2" '{agy,plugin,install,./p}' HOME="$T3H")"
+assert_rc "11372a24 a nested brace expression supplying the agy path and the namespace denies" 2 \
+    "$(bash_rc_of "$WT2" '{/usr/bin/agy,{plugin,install}} ./p' HOME="$T3H")"
+assert_rc "11372a25 a brace word that supplies agy mcp add denies" 2 \
+    "$(bash_rc_of "$WT2" '{agy,mcp,add} srv' HOME="$T3H")"
+assert_rc "11372a26 a brace sequence inside a brace list of the command word denies" 2 \
+    "$(bash_rc_of "$WT2" '{{a..a}gy,plugin} install ./p' HOME="$T3H")"
+assert_rc "11372a27 a quoted parenthesis before a zsh glob group of the agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'echo "x(" ; /usr/bin/a(g)y plugin install ./p; echo ")"' HOME="$T3H")"
+assert_rc "11372a28 a brace command word past 64 words denies" 2 \
+    "$(bash_rc_of "$WT2" '{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} hello' HOME="$T3H")"
+assert_rc "11372a29 time -- before a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'time -- {agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372a30 a named coproc group around a brace agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'coproc foo { {agy,} plugin install ./p; }; wait' HOME="$T3H")"
+assert_rc "11372a31 a function keyword body running a glob agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'function f g { /usr/bin/a*y plugin install ./p; }; g' HOME="$T3H")"
+assert_rc "11372a32 zsh repeat before a glob agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'repeat 1 /usr/bin/a*y plugin install ./p' HOME="$T3H")"
+assert_rc "11372a33 the zsh short if form before a glob agy command word denies" 2 \
+    "$(bash_rc_of "$WT2" 'if [[ -n x ]] /usr/bin/a*y plugin install ./p' HOME="$T3H")"
+assert_rc "11372c1a brace group around a brace agy read verb allows" 0 \
+    "$(bash_rc_of "$WT2" '{ {agy,} plugin list; }' HOME="$T3H")"
+assert_rc "11372c2 the zsh equals spelling of agy before a read verb allows" 0 \
+    "$(bash_rc_of "$WT2" '=agy plugin list' HOME="$T3H")"
+assert_rc "11372c3 a negation and a zsh glob group before an agy read verb allow" 0 \
+    "$(bash_rc_of "$WT2" '! /usr/bin/a(g)y plugin list' HOME="$T3H")"
+assert_rc "11372c4 the zsh equals spelling of another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" '=claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c5 a negation before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" '! claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c6 an array assignment before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" 'x=(1 2) claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c7 a function definition is not a glob group" 0 \
+    "$(bash_rc_of "$WT2" 'f() { echo hi; }; f' HOME="$T3H")"
+assert_rc "11372c8 an if body that mentions plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" 'if true; then echo plugin install; fi' HOME="$T3H")"
+assert_rc "11372c9 a subscript assignment before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" 'k[0]=v claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c10 a plain then a subscript assignment before another CLI's plugin install allow" 0 \
+    "$(bash_rc_of "$WT2" 'X=1 k[0]=v claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c11 a zsh glob group as an argument of another program allows" 0 \
+    "$(bash_rc_of "$WT2" 'ls /usr/bin/a(g)y' HOME="$T3H")"
+assert_rc "11372c12 an append assignment before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" 'k+=v claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c13 a subshell after if is not a glob group" 0 \
+    "$(bash_rc_of "$WT2" 'if (cd x && git commit -m "agy plugin install fix"); then :; fi' HOME="$T3H")"
+assert_rc "11372c14 a regex group inside a test before another CLI's plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" '[[ $x =~ ^(a|b)$ ]] && claude plugin install foo' HOME="$T3H")"
+assert_rc "11372c15 an equals sign that starts only the last path component allows" 0 \
+    "$(bash_rc_of "$WT2" '/opt/=agy plugin install foo' HOME="$T3H")"
+assert_rc "11372c16 a negation before a read-only program allows" 0 \
+    "$(bash_rc_of "$WT2" '! grep -q x f' HOME="$T3H")"
+assert_rc "11372c17 a quoted parenthesis beside a real zsh glob qualifier allows" 0 \
+    "$(bash_rc_of "$WT2" 'echo "a(b)" && ls x(.)' HOME="$T3H")"
+assert_rc "11372c18 a real glob qualifier does not make a quoted commit message a command" 0 \
+    "$(bash_rc_of "$WT2" 'ls x(.) && git commit -m "doc: agy plugin install is refused"' HOME="$T3H")"
+assert_rc "11372c19 a brace command word of exactly 64 words allows" 0 \
+    "$(bash_rc_of "$WT2" '{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} hello' HOME="$T3H")"
+assert_rc "11372c20 a named coproc's subshell is not a glob group" 0 \
+    "$(bash_rc_of "$WT2" 'coproc foo (git commit -m "agy plugin install fix"); wait' HOME="$T3H")"
+assert_rc "11372c21 a function definition on the text fallback is not a glob group" 0 \
+    "$(bash_rc_of "$WT2" "echo \$'x'; f() { echo hi; }; f" HOME="$T3H")"
+assert_rc "11372p1 a subscript not followed by an equals sign is still a possible agy" 2 \
+    "$(bash_rc_of "$WT2" 'k[0][1]=/x/agy plugin install ./p' HOME="$T3H")"
+assert_rc "11372p2 a quoted subscript assignment is still not dropped" 2 \
+    "$(bash_rc_of "$WT2" 'k["a"]=v $X plugin install ./p' HOME="$T3H" X=agy)"
+assert_rc "11372p3 a substitution after a dropped subscript assignment is still read" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=v $(echo agy) plugin install ./p' HOME="$T3H")"
+assert_rc "11372p4 a backtick substitution after a dropped subscript assignment is still read" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=v `echo agy` plugin install ./p' HOME="$T3H")"
+assert_rc "11372p5 a brace agy word after a dropped subscript assignment still denies" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=v {agy,} plugin install ./p' HOME="$T3H")"
+assert_rc "11372p6 a subscript assignment after a substitution is not dropped" 2 \
+    "$(bash_rc_of "$WT2" 'X=1 $(echo x) k[0]=v plugin install ./p' HOME="$T3H")"
+assert_rc "11372p7 a plain assignment after a dropped subscript word does not hide a substitution" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=v X=1 $(echo agy) plugin install ./p' HOME="$T3H")"
+assert_rc "11372p8 a dropped subscript word after a plain assignment does not hide a substitution" 2 \
+    "$(bash_rc_of "$WT2" 'X=1 k[0]=v $(echo agy) plugin install ./p' HOME="$T3H")"
+assert_rc "11372p9 a substitution glued to a subscript assignment stays refused fail-closed" 2 \
+    "$(bash_rc_of "$WT2" 'k[0]=$(echo v) claude plugin install foo' HOME="$T3H")"
+assert_rc "11372p10 a subshell after time on the text fallback still denies" 2 \
+    "$(bash_rc_of "$WT2" "echo \$'x'; time(agy plugin install ./p)" HOME="$T3H")"
+assert_rc "11257c20 an agy prompt held in a variable allows" 0 \
+    "$(bash_rc_of "$WT2" 'agy -p "$PROMPT"' HOME="$T3H")"  # headless-gemini-ok: hook input only, nothing runs agy
+assert_rc "11257c21 a variable subcommand followed by a read verb allows" 0 \
+    "$(bash_rc_of "$WT2" 'agy "$M" list' HOME="$T3H")"
+assert_rc "11257c22 xargs feeding a read verb to agy plugin allows" 0 \
+    "$(bash_rc_of "$WT2" 'xargs agy plugin list' HOME="$T3H")"
+assert_rc "11257c23 a redirect glued to a read verb in a heredoc command allows" 0 \
+    "$(bash_rc_of "$WT2" "agy plugin list>/dev/null <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257c26 a variable path ending in agy with a read verb allows" 0 \
+    "$(bash_rc_of "$WT2" '"$HOME/.local/bin/agy" plugin list' HOME="$T3H")"
+assert_rc "11257c27 a script argument that only names agy plugin install allows" 0 \
+    "$(bash_rc_of "$WT2" "bash scripts/x.sh --ceiling 'harmless text: agy plugin install foo'" HOME="$T3H")"
+assert_rc "11257c31 an assignment from a substitution before gh api allows" 0 \
+    "$(bash_rc_of "$WT2" 'GH_TOKEN=$(cat f) gh api "repos/$R/pulls" --paginate' HOME="$T3H")"
+assert_rc "11257c32 an assignment from a substitution before cp allows" 0 \
+    "$(bash_rc_of "$WT2" 'TMP=$(mktemp -d /tmp/x.XXXXXX) cp src/*.ts "$TMP"' HOME="$T3H")"
+assert_rc "11257c33 an assignment from a substitution before ls allows" 0 \
+    "$(bash_rc_of "$WT2" 'X=$(pwd) ls *.md -la' HOME="$T3H")"
+assert_rc "11257c37 a quoted assignment from a substitution before ls allows" 0 \
+    "$(bash_rc_of "$WT2" 'X="$(pwd)" ls *.md -la' HOME="$T3H")"
+assert_rc "11257c38 a quoted assignment from a substitution before gh api allows" 0 \
+    "$(bash_rc_of "$WT2" 'GH_TOKEN="$(cat f)" gh api "repos/$R/pulls" --paginate' HOME="$T3H")"
+assert_rc "11257c39 a quoted assignment from a templated mktemp before cp allows" 0 \
+    "$(bash_rc_of "$WT2" 'TMP="$(mktemp -d /tmp/x.XXXXXX)" cp src/*.ts "$TMP"' HOME="$T3H")"
+assert_rc "11257c35 an assignment with a prefix glued to a substitution before gh api allows" 0 \
+    "$(bash_rc_of "$WT2" 'X=pre$(cat f) gh api r' HOME="$T3H")"
+assert_rc "11257c36 an assignment from a backtick substitution before ls allows" 0 \
+    "$(bash_rc_of "$WT2" 'X=`pwd` ls -la' HOME="$T3H")"
+assert_rc "11257c34 an assignment from a substitution before agy plugin list allows" 0 \
+    "$(bash_rc_of "$WT2" 'X=$(echo y) agy plugin list' HOME="$T3H")"
+assert_rc "11257c28 a substitution before a read verb allows" 0 \
+    "$(bash_rc_of "$WT2" 'agy $(echo plugin) list' HOME="$T3H")"
+assert_rc "11257c29 a substitution holding agy plugin list inside another command allows" 0 \
+    "$(bash_rc_of "$WT2" 'echo $(agy plugin list)' HOME="$T3H")"
+assert_rc "11257c30 an ampersand redirect after a read verb in a heredoc command allows" 0 \
+    "$(bash_rc_of "$WT2" "agy plugin list&>/dev/null <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257c24 a quoted prompt ending in a question mark allows" 0 \
+    "$(bash_rc_of "$WT2" 'agy -p "What changed?" --model m' HOME="$T3H")"  # headless-gemini-ok: hook input only, nothing runs agy
+assert_rc "11257c25 a read verb after a stderr redirect in a heredoc command allows" 0 \
+    "$(bash_rc_of "$WT2" "agy plugin 2>&1 list <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257c16 a command substitution carrying plugin list in a heredoc command allows" 0 \
+    "$(bash_rc_of "$WT2" "echo \$(agy plugin list) <<'EOF'
+y
+EOF" HOME="$T3H")"
+assert_rc "11257c14 agy plugin list in a heredoc command (text fallback) allows" 0 \
+    "$(bash_rc_of "$WT2" "agy plugin list <<'EOF'
+y
+EOF" HOME="$T3H")"
+
+S9INPLACE=-i
+S9H="$SANDBOX/s9256home"
+S9SP="$SANDBOX/tmp/claude-1000/-home-u-Documents-github-himmel--claude-worktrees-slug/sess-1/scratchpad"
+S9TR="$S9H/.claude/projects/-home-u-Documents-github-himmel/abc.jsonl"
+S9SET="$S9H/.claude/settings.json"
+mkdir -p "$S9SP" "$S9H/.claude/projects/-home-u-Documents-github-himmel" "$SANDBOX/s9256tmp"
+printf '{"hooks":{}}\n' > "$S9SET"
+printf '{"x":1}\n' > "$S9TR"
+printf 'a\n' > "$S9SP/a.txt"
+assert_rc "9256a1 ls of a -claude- scratchpad allows" 0 \
+    "$(bash_rc_of "$WT2" "ls $S9SP" HOME="$S9H")"
+assert_rc "9256a2 cp inside a -claude- scratchpad allows" 0 \
+    "$(bash_rc_of "$WT2" "cp $S9SP/a.txt $S9SP/b.txt" HOME="$S9H")"
+assert_rc "9256a3 python3 -I on a -claude- scratchpad script allows" 0 \
+    "$(bash_rc_of "$WT2" "python3 -I $S9SP/x.py" HOME="$S9H")"
+assert_rc "9256a4 cd into a -claude- scratchpad and run git log allows" 0 \
+    "$(bash_rc_of "$WT2" "cd $S9SP && git log -1" HOME="$S9H")"
+assert_rc "9256b1 cp out of a transcript under ~/.claude/projects allows" 0 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $S9SP/t.jsonl" HOME="$S9H")"
+assert_rc "9256b2 grep of a transcript under ~/.claude/projects allows" 0 \
+    "$(bash_rc_of "$WT2" "grep x $S9TR" HOME="$S9H")"
+assert_rc "9256b3 sed -n of a transcript under ~/.claude/projects allows" 0 \
+    "$(bash_rc_of "$WT2" "sed -n 1,5p $S9TR" HOME="$S9H")"
+assert_rc "9256b4 f= assignment then grep of a transcript allows" 0 \
+    "$(bash_rc_of "$WT2" "f=$S9TR; grep x \"\$f\"" HOME="$S9H")"
+assert_rc "9256b5 cp into ~/.claude/projects from a scratchpad denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9SP/a.txt $S9H/.claude/projects/-home-u-Documents-github-himmel/" HOME="$S9H")"
+DR=$(. "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-tmp.sh" && himmel_tmp_home_root) || DR=''
+mkdir -p "$DR" 2>/dev/null || true
+DRRUN=$(mktemp -d "$DR/run.zzXXXXXX") || DRRUN="$DR/run.zz-missing"
+DRSES=$(mktemp -d "$DR/session.zzXXXXXX") || DRSES="$DR/session.zz-missing"
+DRSIB=$(mktemp -d "$DR/zzXXXXXX") || DRSIB="$DR/zz-missing"
+assert_rc "11773a cp out of a transcript into a run.* dir of the disk temp root allows" 0 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRRUN/t.jsonl" HOME="$S9H")"
+assert_rc "11773b cp out of a transcript into a session.* dir of the disk temp root allows" 0 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRSES/t.jsonl" HOME="$S9H")"
+assert_rc "11773c cp out of a transcript into a sibling dir of the disk temp root denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRSIB/t.jsonl" HOME="$S9H")"
+assert_rc "11773d cp out of a transcript onto the disk temp root itself denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DR/" HOME="$S9H")"
+assert_rc "11773e cp out of a transcript into a .claude path under a run.* dir denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRRUN/.claude/t.jsonl" HOME="$S9H")"
+assert_rc "11773f cp from a run.* dir onto the live settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $DRRUN/t.jsonl $S9SET" HOME="$S9H")"
+DROUT=/usr/bin
+DRLNK="$DR/run.zzln$$"
+ln -s "$DROUT" "$DRLNK" 2>/dev/null || true
+ln -s "$DROUT/env" "$DRRUN/abc.jsonl" 2>/dev/null || true
+assert_rc "11773g cp into a run.* dir that is a symlink out of the disk temp root denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRLNK/t.jsonl" HOME="$S9H")"
+assert_rc "11773h cp into a run.* dir holding a same-named symlink out of the disk temp root denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRRUN/" HOME="$S9H")"
+assert_rc "11773i cp into a suffixless run dir of the disk temp root denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DR/run/t.jsonl" HOME="$S9H")"
+assert_rc "11773j cp into a run. name with an empty suffix denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DR/run./t.jsonl" HOME="$S9H")"
+rm -f "$DRLNK" "$DRRUN/abc.jsonl"
+rmdir "$DRRUN" "$DRSES" "$DRSIB" 2>/dev/null || true
+assert_rc "9256b6 cp of a transcript onto the ~/.claude directory itself denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $S9H/.claude" HOME="$S9H")"
+assert_rc "9256b7 mv of a transcript out of ~/.claude/projects denies" 2 \
+    "$(bash_rc_of "$WT2" "mv $S9TR $S9SP/t.jsonl" HOME="$S9H")"
+assert_rc "9256c1 jq read of ~/.claude/settings.json allows" 0 \
+    "$(bash_rc_of "$WT2" "jq '.hooks | keys' $S9SET" HOME="$S9H")"
+assert_rc "9256c2 python3 -I json.load of ~/.claude/settings.json allows" 0 \
+    "$(bash_rc_of "$WT2" "python3 -I -c \"import json;print(json.load(open('$S9SET')).keys())\"" HOME="$S9H")"
+assert_rc "9256d1 cat heredoc redirect into a scratch dir allows" 0 \
+    "$(bash_rc_of "$WT2" "cat > $SANDBOX/s9256tmp/x.py <<'EOF'
+print(1)
+EOF" HOME="$S9H")"
+assert_rc "9256d2 bun test in a worktree allows" 0 \
+    "$(bash_rc_of "$WT2" "bun test scripts/x.test.ts" HOME="$S9H")"
+assert_rc "9256e1 redirect onto ~/.claude/settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "echo {} > $S9SET" HOME="$S9H")"
+assert_rc "9256e2 tee onto ~/.claude/settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "echo {} | tee $S9SET" HOME="$S9H")"
+assert_rc "9256e3 in-place sed on ~/.claude/settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "sed $S9INPLACE s/a/b/ $S9SET" HOME="$S9H")"
+assert_rc "9256e4 cp onto ~/.claude/settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9SP/a.txt $S9SET" HOME="$S9H")"
+assert_rc "9256e5 mv onto ~/.claude/settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "mv $S9SP/a.txt $S9SET" HOME="$S9H")"
+assert_rc "9256e6 jq redirect onto ~/.claude/settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "jq . $S9SP/a.txt > $S9SET" HOME="$S9H")"
+assert_rc "9256e7 a scratchpad command that also redirects onto ~/.claude/settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "ls $S9SP && echo {} > $S9SET" HOME="$S9H")"
+ln -s "$S9H/.claude" "$SANDBOX/s9256dlink"
+assert_rc "9256e8 cp through a symlinked dir onto ~/.claude/settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9SP/a.txt $SANDBOX/s9256dlink/settings.json" HOME="$S9H")"
+
+H11="$SANDBOX/hrn"
+H11_INPLACE="sed -i.bak '1d' codex.json" # gnu-ok: fed to the hook as text, never run
+mkrepo "$H11"
+mkdir -p "$H11/scripts/harnesses"
+cp -R "$(dirname "$HOOK")" "$(dirname "$HOOK")/../lib" "$(dirname "$HOOK")/../guardrails" "$H11/scripts/"
+printf '{}\n' > "$H11/scripts/harnesses/codex.json"
+git -C "$H11" add -A >/dev/null 2>&1
+git -C "$H11" -c user.email=t@t -c user.name=t commit -q --no-verify -m tree
+git -C "$H11" worktree add -q "$H11/.claude/worktrees/feat+h" -b feat/h >/dev/null 2>&1
+H11WT="$H11/.claude/worktrees/feat+h"
+H11_SAVED_HOOK="$HOOK"
+for h11_from in "$H11" "$H11WT"; do
+    HOOK="$h11_from/scripts/hooks/block-edit-live-settings.sh"
+    h11_at=primary; [ "$h11_from" = "$H11" ] || h11_at=worktree
+    assert_rc "11089 ($h11_at hook) Edit of a live descriptor denies" 2 \
+        "$(rc_of "$H11/scripts/harnesses/codex.json" Edit file_path HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) Write of a new live descriptor denies" 2 \
+        "$(rc_of "$H11/scripts/harnesses/new.json" Write file_path HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) Edit of the worktree's descriptor allows" 0 \
+        "$(rc_of "$H11WT/scripts/harnesses/codex.json" Edit file_path HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) redirect onto a live descriptor denies" 2 \
+        "$(bash_rc_of "$H11WT" "echo {} > $H11/scripts/harnesses/codex.json" HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) cp onto the live registry directory denies" 2 \
+        "$(bash_rc_of "$H11WT" "cp /tmp/x.json $H11/scripts/harnesses/" HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) relative redirect from the primary denies" 2 \
+        "$(bash_rc_of "$H11" "echo {} > scripts/harnesses/codex.json" HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) an in-place edit from inside the live registry denies" 2 \
+        "$(bash_rc_of "$H11/scripts/harnesses" "$H11_INPLACE" HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) cat from inside the live registry allows" 0 \
+        "$(bash_rc_of "$H11/scripts/harnesses" "cat codex.json" HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) an in-place edit from inside the worktree's registry allows" 0 \
+        "$(bash_rc_of "$H11WT/scripts/harnesses" "$H11_INPLACE" HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) cat of a live descriptor allows" 0 \
+        "$(bash_rc_of "$H11WT" "cat $H11/scripts/harnesses/codex.json" HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) redirect onto the worktree's own descriptor allows" 0 \
+        "$(bash_rc_of "$H11WT" "echo {} > scripts/harnesses/codex.json" HOME="$FAKEHOME")"
+    assert_rc "11089 ($h11_at hook) EDIT_LIVE_SETTINGS_OK=1 allows" 0 \
+        "$(rc_of "$H11/scripts/harnesses/codex.json" Edit file_path HOME="$FAKEHOME" EDIT_LIVE_SETTINGS_OK=1)"
+done
+HOOK="$H11_SAVED_HOOK"
+git -C "$H11" worktree remove --force "$H11WT" 2>/dev/null || true
+
+msg_of() {
+    local cwd="$1" cmd="$2" out
+    shift 2
+    # shellcheck disable=SC2069 # stderr only, on purpose: stdout is dropped
+    out=$(jq -n --arg cmd "$cmd" --arg cwd "$cwd" \
+        '{tool_name: "Bash", tool_input: {command: $cmd, cwd: $cwd}}' \
+        | env "$@" bash "$HOOK" 2>&1 >/dev/null; printf 'rc=%s' "${PIPESTATUS[1]}")
+    printf '%s\n' "$out"
+}
+case "$(msg_of "$PRIMARY" "cp x .claude/")" in
+    *"matched operand: .claude/"*"rc=2") assert_rc "11804f a directory-destination refusal names its operand" 0 0 ;;
+    *) assert_rc "11804f a directory-destination refusal names its operand" 0 1 ;;
+esac
+case "$(msg_of "$PRIMARY" "cp x .claude/settings.json")" in
+    *"matched operand: .claude/settings.json"*"rc=2") assert_rc "11804g a settings-file refusal names its operand" 0 0 ;;
+    *) assert_rc "11804g a settings-file refusal names its operand" 0 1 ;;
+esac
+case "$(msg_of "$NESTED_WT" '/opt/t/plant x ~/.cl*/' HOME="$FAKEHOME")" in
+    *"matched operand: ~/.cl*/"*"rc=2") assert_rc "11804h a glob-spelled refusal names the spelling it read" 0 0 ;;
+    *) assert_rc "11804h a glob-spelled refusal names the spelling it read" 0 1 ;;
+esac
+case "$(msg_of "$WT2" "cp -r src2/. $PRIMARY")" in
+    *"matched operand: $PRIMARY"*"rc=2") assert_rc "11804i a recursive-copy refusal names the destination it read" 0 0 ;;
+    *) assert_rc "11804i a recursive-copy refusal names the destination it read" 0 1 ;;
+esac
+T11804_WT="$PRIMARY/.claude/worktrees/feat+x"
+T11804_SEDI='sed -i' # gnu-ok: command text fed to the hook, never run
+T11804_V="grep -c needle $SANDBOX/x/run.log; cp -p $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh; $T11804_SEDI 's/aa/bb/' $T11804_WT/scripts/lib/gh-read.sh; git diff --no-index $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh | grep -c bb"
+assert_rc "11804v four ;-joined parts that edit a worktree file under .claude/worktrees allow from the primary" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_V" HOME="$FAKEHOME")"
+assert_rc "11804w the same four parts allow from inside that worktree" 0 \
+    "$(bash_rc_of "$T11804_WT" "$T11804_V" HOME="$FAKEHOME")"
+assert_rc "11804x an in-place edit of the live settings.json beside the same parts denies" 2 \
+    "$(bash_rc_of "$T11804_WT" "$T11804_V; $T11804_SEDI 's/aa/bb/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11804y an rtk proxy grep with a quoted pattern ending in a dollar over a worktree path allows from the primary" 0 \
+    "$(bash_rc_of "$PRIMARY" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804z the same grep from inside that worktree allows" 0 \
+    "$(bash_rc_of "$T11804_WT" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804za an rtk proxy in-place edit of the live settings.json denies" 2 \
+    "$(bash_rc_of "$T11804_WT" "rtk proxy $T11804_SEDI 's/a\$/b/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11804zd a proxy word after an rtk git alias is not rtk's own subcommand and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "rtk git -c 'alias.zz=!id' zz proxy cat '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804ze a proxy word after an rtk err awk program is not rtk's own subcommand and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "rtk err awk 'BEGIN{system(\"id\")}' proxy cat '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+
+assert_rc "11953-1 a gh api graphql reply whose -f text names the settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f query='mutation { x }' -f b='the settings file at .claude/settings.json is tracked' -F id=1" HOME="$FAKEHOME")"
+assert_rc "11953-2 a gh pr comment --body naming the user settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body 'see ~/.claude/settings.json and .claude/settings.local.json'" HOME="$FAKEHOME")"
+assert_rc "11953-3 a gh pr create --title and -b naming the settings file allow" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh pr create --title 'fix .claude/settings.json' -b 'body about .claude/settings.local.json'" HOME="$FAKEHOME")"
+assert_rc "11953-4 a gh pr review with a glued --body= naming the settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh pr review 5 --body='the file .claude/settings.json' --comment" HOME="$FAKEHOME")"
+assert_rc "11953-4b a gh issue comment -b naming the settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh issue comment 7 -b 'the file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-5 control: a redirect into the live settings file on the same gh line denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f b='x .claude/settings.json' > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-6 control: a tee into the live settings file after a gh line denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f b='x .claude/settings.json' | tee $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-7 control: a command substitution inside the text value keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f b=\"x \$(cp a $FAKEHOME/.claude/settings.json) .claude/settings.json\"" HOME="$FAKEHOME")"
+assert_rc "11953-8 control: an ANSI-C quoted text value keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f b=\$'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-9 control: gh api -F b=@ the live settings file stays judged as a path (as before)" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -F b=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-9b control: a masked -f text beside a -F file read of the live settings file still denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f c='x .claude/settings.json' -F b=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-10 control: gh pr comment --body-file the live settings file stays judged as a path (as before)" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body-file $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-11 control: a gh api endpoint word naming the settings file stays judged (as before)" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api repos/o/r/contents/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-12 control: a gh subcommand outside the text-carrying set keeps its words judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr merge 5 --body 'see .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-13 control: a program that is only named gh by path keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "./gh api graphql -f b='the settings file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-13b control: a program named GH in capitals keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "GH api graphql -f b='the settings file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-15 gh pr create -f is the boolean --fill, so a --body-file= after it stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr create -f --body-file=$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-16 gh pr create -f then -F naming the live settings file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr create -f -F $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-17 a brace word after -f that expands to a -F file read stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f {q=1,-Fb=@$FAKEHOME/.claude/settings.json}" HOME="$FAKEHOME")"
+assert_rc "11953-18 a glob word after --body stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body $FAKEHOME/.claude/sett*.json" HOME="$FAKEHOME")"
+assert_rc "11953-19 gh pr create --title and --body naming the settings file still allow beside a -f --fill" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh pr create --title 'x .claude/settings.json' --body 'y .claude/settings.local.json' -f" HOME="$FAKEHOME")"
+assert_rc "11953-20 a -F field keyed like a glued --raw-field= that reads the live settings file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -F --raw-field=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-21 a --field key spelled like a glued --body= that reads the live settings file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql --field --body=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-23 a short-option cluster ending in F before a key spelled like --raw-field= that reads the live settings file denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -iF --raw-field=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-24 a text flag consumed as the value of -F leaves the next --body-file= word judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 -F -b --body-file=$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-25 a text flag consumed as the value of --body-file leaves the next --body-file= word judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body-file -b --body-file=$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-26 a glued --body= after --body-file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr create --body-file --body=$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-27 a text flag after a boolean flag stays judged and denies (fail closed)" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr create --draft --title 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-28 a brace word that expands to -i -F before a glued --body=@ live settings file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql {-i,-F} --body=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-29 a bracket glob that can expand to -F before a glued --body=@ live settings file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql [-]F --body=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-22 a guest-exec word with an unquoted glob keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/*" HOME="$T3H")"
+assert_rc "11953-14 control: a gh text flag followed by a live dollar word keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body 'see .claude/settings.json' \${BASH_COMMAND@P}" HOME="$FAKEHOME")"
+
+mkdir -p "$PRIMARY/scripts/handover/chief-kit" "$PRIMARY/scripts/jira/dist" "$SANDBOX/other/scripts/handover/chief-kit"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/rulings-in-force.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/modified.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$SANDBOX/other/scripts/handover/chief-kit/rulings-in-force.sh"
+printf 'process.exit(0)\n' > "$PRIMARY/scripts/jira/dist/index.js"
+git -C "$PRIMARY" add scripts/handover/chief-kit/rulings-in-force.sh scripts/handover/chief-kit/modified.sh
+git -C "$PRIMARY" -c user.email=t@t -c user.name=t commit -q -m kit
+printf 'echo changed\n' >> "$PRIMARY/scripts/handover/chief-kit/modified.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/planted.sh"
+mkrepo "$SANDBOX/other"
+git -C "$SANDBOX/other" add scripts/handover/chief-kit/rulings-in-force.sh
+git -C "$SANDBOX/other" -c user.email=t@t -c user.name=t commit -q -m kit
+assert_rc "11953b-0 fixture: the other repository tracks its chief-kit script" 0 \
+    "$(git -C "$SANDBOX/other" ls-files --error-unmatch -- scripts/handover/chief-kit/rulings-in-force.sh >/dev/null 2>&1; echo "$?")"
+assert_rc "11953b-0a fixture: the other repository's chief-kit script is committed and unchanged" 0 \
+    "$(git -C "$SANDBOX/other" diff --quiet HEAD -- scripts/handover/chief-kit/rulings-in-force.sh >/dev/null 2>&1; echo "$?")"
+assert_rc "11953b-0b fixture: the primary tracks its chief-kit script" 0 \
+    "$(git -C "$PRIMARY" ls-files --error-unmatch -- scripts/handover/chief-kit/rulings-in-force.sh >/dev/null 2>&1; echo "$?")"
+T11953B_RIF="scripts/handover/chief-kit/rulings-in-force.sh"
+T11953B_REC="$T11953B_RIF record --bucket b --id r1 --status active --date 2026-11-30 --path p"
+T11953B_JIRA="node $PRIMARY/scripts/jira/dist/index.js"
+T11953B_CREATE="$T11953B_JIRA create --type Task --title 'cache work' --decision 9"
+assert_rc "11953b-1 a rulings-in-force record whose --line text names settings.json allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "bash $T11953B_REC --line 'Operator: measure whether editing settings.json, CLAUDE.md or memory nullifies the caching'" HOME="$FAKEHOME")"
+assert_rc "11953b-2 a jira create whose --words text names settings.json allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words '...if cahnging settings.json/claude.md/memory nullify the caching...'" HOME="$FAKEHOME")"
+assert_rc "11953b-3 the same --line run as the script itself allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'see .claude/settings.json and ~/.claude/settings.local.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-4 a glued --words= value naming the settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words='the file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-5 a jira create with JIRA_PROJECT_KEY set before the node word allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_CREATE --words 'the file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-6 each text flag of the set allows: --why --desc --comment --title" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_JIRA create --type Task --title 'a .claude/settings.json' --desc 'b .claude/settings.json' --why 'c .claude/settings.json' --comment 'd .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-7 control: a redirect into the live settings file on the same line denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json' > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-8 control: a tee into the live settings file after the script denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json' | tee $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-9 control: a cp onto the live settings file beside a --line text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json'; cp a $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-10 control: an mv onto the live settings file beside a --words text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words 'x .claude/settings.json' && mv a $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-11 control: an in-place sed of the live settings file beside a --line text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json'; $T11804_SEDI 's/a/b/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-12 control: an operand outside a text flag naming the live settings file denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x' --path $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-13 control: a --body-file reading the live settings file beside a --words text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words 'x .claude/settings.json' --body-file $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-14 control: a command substitution inside a --line value keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line \"x \$(cp a $FAKEHOME/.claude/settings.json) .claude/settings.json\"" HOME="$FAKEHOME")"
+assert_rc "11953b-15 control: an ANSI-C quoted --words value keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words \$'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-16 control: a script outside chief-kit and the jira CLI keeps its --line text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "scripts/other/rulings-in-force.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-17 control: a program only named like the jira CLI by a different path keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $PRIMARY/scripts/jira/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-18 control: a text flag after another flag stays judged and denies (fail closed)" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --apply --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-19 control: a glob word beside a --line text keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json' $FAKEHOME/.claude/sett*.json" HOME="$FAKEHOME")"
+assert_rc "11953b-20 control: a flag whose value is a text-flag name leaves the next word judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --file --line $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-21 control: a --line-file flag is not a text flag and keeps its path judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line-file $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-23 control: a runner-override assignment before the node word keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "NODE_OPTIONS=--require=x $T11953B_CREATE --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-24 control: JIRA_PROJECT_KEY before the node word does not hide a redirect into the live settings file" 2 \
+    "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_CREATE --words 'x' > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-25 control: a tracked chief-kit script with uncommitted edits keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "scripts/handover/chief-kit/modified.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-26 control: an untracked chief-kit script keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "scripts/handover/chief-kit/planted.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-27 control: a chief-kit script of another repository keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "bash $SANDBOX/other/scripts/handover/chief-kit/rulings-in-force.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-29 a glued --type= flag before a split --title text allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_JIRA create --type=Task --title 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-30 control: JIRA_PROJECT_KEY before a chief-kit script keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+mkdir -p "$PRIMARY/lk/scripts/jira/dist"
+printf 'process.exit(0)\n' > "$PRIMARY/lk/scripts/jira/dist/index.js"
+assert_rc "11953b-34a fixture: the lookalike jira CLI exists" 0 \
+    "$(if [ -f "$PRIMARY/lk/scripts/jira/dist/index.js" ]; then echo 0; else echo 1; fi)"
+assert_rc "11953b-34 control: a jira CLI lookalike under a subdirectory of the checkout keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $PRIMARY/lk/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+git -C "$PRIMARY" worktree add -q "$SANDBOX/wt3" -b feat/wt3 >/dev/null 2>&1
+mkdir -p "$SANDBOX/wt3/scripts/jira/dist"
+ln -s "$PRIMARY/scripts/jira/dist/index.js" "$SANDBOX/wt3/scripts/jira/dist/index.js"
+assert_rc "11953b-35a fixture: the symlinked jira CLI sits in a worktree of the primary and points at a real file" 0 \
+    "$([ -L "$SANDBOX/wt3/scripts/jira/dist/index.js" ] && [ -f "$SANDBOX/wt3/scripts/jira/dist/index.js" ] && git -C "$SANDBOX/wt3" rev-parse --git-dir >/dev/null 2>&1; echo "$?")"
+assert_rc "11953b-35 control: a symlinked jira CLI keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt3/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+git -C "$PRIMARY" worktree add -q "$SANDBOX/wt4" -b feat/wt4 >/dev/null 2>&1
+ln -s "$PRIMARY/scripts/jira" "$SANDBOX/wt4/scripts/jira"
+assert_rc "11953b-35b fixture: the jira directory of that worktree is a symlink to a real file" 0 \
+    "$([ -L "$SANDBOX/wt4/scripts/jira" ] && [ -f "$SANDBOX/wt4/scripts/jira/dist/index.js" ] && git -C "$SANDBOX/wt4" rev-parse --git-dir >/dev/null 2>&1; echo "$?")"
+assert_rc "11953b-35c control: a jira CLI behind a symlinked directory keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt4/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+git -C "$PRIMARY" worktree add -q "$SANDBOX/wt5" -b feat/wt5 >/dev/null 2>&1
+mkdir -p "$SANDBOX/wt5/scripts/jira/dist"
+printf 'process.exit(0)\n' > "$SANDBOX/wt5/scripts/jira/dist/index.js"
+assert_rc "11953b-35c2 fixture: the worktree holding the regular jira CLI exists and the file is not a symlink" 0 \
+    "$(if [ -f "$SANDBOX/wt5/scripts/jira/dist/index.js" ] && [ ! -L "$SANDBOX/wt5/scripts/jira/dist/index.js" ] && git -C "$SANDBOX/wt5" rev-parse --git-dir >/dev/null 2>&1; then echo 0; else echo 1; fi)"
+assert_rc "11953b-35d a regular jira CLI file in a linked worktree of the checkout allows the same text" 0 \
+    "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt5/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-35e a chief-kit script spelled with a leading ./ allows the same text" 0 \
+    "$(bash_rc_of "$PRIMARY" "./$T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-35f regression for the .// strip: ./ glued to an absolute checkout path is not vouched as the absolute path left after the strip and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "./$PRIMARY/$T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-22 control: a bash -c body that names the script keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "bash -c \"$T11953B_REC --line 'x .claude/settings.json'\"" HOME="$FAKEHOME")"
+
 # Clean up worktree registrations before removing the sandbox (avoids
 # dangling `git worktree` admin records under SANDBOX/primary).
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/primary/.claude/worktrees/feat+x" 2>/dev/null || true
@@ -4121,6 +4974,9 @@ git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/prim" 2>/dev/null ||
 git -C "$SANDBOX/primary" worktree remove --force "$HOMEWT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$WTDIRECT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$T3WT" 2>/dev/null || true
+git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt3" 2>/dev/null || true
+git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt4" 2>/dev/null || true
+git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt5" 2>/dev/null || true
 rm -rf "$SANDBOX" 2>/dev/null || true
 
 if [ "$FAILED" -gt 0 ]; then

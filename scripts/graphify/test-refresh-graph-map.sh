@@ -419,8 +419,8 @@ for mode in auth authstale seedfail capauth ratelimit trust other; do
     auth)
       printf '%s\n' "$out" | grep -q "auth probe reports, cause: .*OAuth session expired" && pass "T6c-auth names the probe's auth error" || fail "T6c-auth must name the auth cause: $out"
       printf '%s\n' "$out" | grep -q "cause: .*not been trusted" && fail "T6c-auth named the trust warning as the cause: $out" || pass "T6c-auth does not blame the trust warning"
-      [ "$(wc -l < "$WS/calls-$mode")" -eq 2 ] && pass "T6c-auth reseeded and retried exactly once" || fail "T6c-auth should run graphify twice: $(cat "$WS/calls-$mode")"
-      [ "$(tr '\n' ' ' < "$WS/state-$mode")" = "differs same " ] && pass "T6c-auth the login copy went stale, then matched the rotated login at the retry" || fail "T6c-auth copy states: $(cat "$WS/state-$mode")"
+      [ "$(wc -l < "$WS/calls-$mode")" -eq 1 ] && pass "T6c-auth does not retry: the config dir already follows the rotated login" || fail "T6c-auth should run graphify once: $(cat "$WS/calls-$mode")"
+      [ "$(tr '\n' ' ' < "$WS/state-$mode")" = "same " ] && pass "T6c-auth the login copy matched the rotated login when graphify ran" || fail "T6c-auth copy states: $(cat "$WS/state-$mode")"
       cmp -s "$HERMETIC_HOME/.claude/.credentials.json" "$WS/cause-cfg-$mode/.credentials.json" && pass "T6c-auth the copy matches the rotated login afterwards" || fail "T6c-auth the copy does not match the source" ;;
     authstale)
       printf '%s\n' "$out" | grep -q "left the login copy unchanged" && pass "T6c-authstale does not retry when the reseed changed nothing" || fail "T6c-authstale must say the copy is unchanged: $out"
@@ -2987,7 +2987,7 @@ STUB
 chmod +x "$MODELBIN/graphify"
 MODELCORPUS="$WS/modelcorpus"; MODELMAPS="$WS/modelmaps"; mkdir -p "$MODELCORPUS/notes" "$MODELMAPS"
 printf '# model\ncontent\n' > "$MODELCORPUS/notes/a.md"
-for model_case in unset empty haiku; do
+for model_case in unset empty emptyeffort haiku; do
   : > "$MODELLOG"
   # Each case also pins the EFFORT expectation: unset
   # env defaults to high (low drew thin facts), an operator
@@ -2997,6 +2997,8 @@ for model_case in unset empty haiku; do
       --backend claude-cli --name model-unset --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-unset 2>&1 ); rc=$?; expected=sonnet:high ;;
     empty) out=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_CLAUDE_CLI_MODEL='' GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
       --backend claude-cli --name model-empty --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-empty 2>&1 ); rc=$?; expected=:high ;;
+    emptyeffort) out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL CLAUDE_CODE_EFFORT_LEVEL='' GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
+      --backend claude-cli --name model-emptyeffort --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-emptyeffort 2>&1 ); rc=$?; expected=sonnet:high ;;
     haiku) out=$( GRAPHIFY_CLAUDE_CLI_MODEL=haiku CLAUDE_CODE_EFFORT_LEVEL=medium GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
       --backend claude-cli --name model-haiku --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-haiku 2>&1 ); rc=$?; expected=haiku:medium ;;
   esac
@@ -4635,6 +4637,24 @@ out=$(mg_run mgs "$MGS" --merge-into-live); rc=$?
   && pass "T-merge a genuinely shrunken merge result still trips the shrink guard" \
   || fail "T-merge shrunk expected the shrink-guard refusal with the live graph kept (rc=$rc nodes=$(mg_count "$MGS/graphify-out/graph.json")): $out"
 
+PAC="$WS/pa-corpus"; mg_corpus "$PAC" 30 2
+cp "$PAC/graphify-out/graph.json" "$PAC/graphify-out/.graph.pre-ast.json"
+cp "$PAC/graphify-out/graph.json" "$WS/pa.orig"
+out=$(mg_run pat "$PAC" --merge-into-live); rc=$?
+{ [ "$rc" -eq 2 ] && cmp -s "$WS/pa.orig" "$PAC/graphify-out/graph.json" && [ ! -e "$PAC/graphify-out/.promote.lock" ]; } \
+  && pass "T-pre-ast a leftover snapshot refuses the merge, graph.json byte-identical" \
+  || fail "T-pre-ast expected rc 2 and an unchanged graph (rc=$rc nodes=$(mg_count "$PAC/graphify-out/graph.json")): $out"
+{ grep -qF "graphify-out/.graph.pre-ast.json" <<<"$out" && grep -qF "ast-update.sh" <<<"$out"; } \
+  && pass "T-pre-ast names the snapshot and the recovery command" || fail "T-pre-ast message: $out"
+out=$(mg_run pat "$PAC"); rc=$?
+{ [ "$rc" -eq 2 ] && grep -qF ".graph.pre-ast.json" <<<"$out" && cmp -s "$WS/pa.orig" "$PAC/graphify-out/graph.json"; } \
+  && pass "T-pre-ast a plain promote is refused too" || fail "T-pre-ast plain promote (rc=$rc): $out"
+rm -f "$PAC/graphify-out/.graph.pre-ast.json"
+out=$(mg_run pat "$PAC" --merge-into-live); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(mg_has "$PAC/graphify-out/graph.json" ast-0)" = 1 ] && [ "$(mg_has "$PAC/graphify-out/graph.json" sem-tracked.md)" = 1 ]; } \
+  && pass "T-pre-ast negative control: with no snapshot the same refresh merges as before" \
+  || fail "T-pre-ast control (rc=$rc): $out"
+
 # --- T-scope: a deliberate ignore-rule change (a stamp of the effective rules, kept in the out dir)
 # lets the shrink guard count only the prior nodes still in scope, once; the same drop with no rule
 # change, or a loss inside the scope, is still refused. Vault shape: the stub emits one node per md file. ---
@@ -4921,6 +4941,11 @@ printf '%s\n' "\$*" >> "$NC/claude-calls.log"
 if [ -n "\${NC_CLAUDE_ANSWER_FILE:-}" ]; then cat "\$NC_CLAUDE_ANSWER_FILE"; else printf '{"is_error":false,"result":"ok"}\n'; fi
 STUB
 chmod +x "$NC/bin/claude"
+cat > "$NC/fake-claude" <<'STUB'
+#!/usr/bin/env bash
+exec -a claude bash -c '"$@"; exit $?' _ "$@"
+STUB
+chmod +x "$NC/fake-claude"
 cat > "$NC/claudex-funded" <<'STUB'
 #!/usr/bin/env bash
 echo "claudex funded 5h10/wk10"
@@ -4952,13 +4977,14 @@ nc_home() {
   alert_reset; rm -rf "$NC/scratch"; mkdir -p "$NC/scratch"; : > "$NC/ledger.jsonl"
 }
 NC_ENV=()
+NC_ANC=
 nc_run() {
   : > "$NC/graphify-calls.log"; : > "$NC/claude-calls.log"
   out=$( ${NC_BOUND:+"$NC_REAL_TIMEOUT" -k 5 "$NC_BOUND"} env ${NC_ENV[@]+"${NC_ENV[@]}"} HOME="$NC_HOME" PATH="${NC_PATH_PREFIX:+$NC_PATH_PREFIX:}$NC/bin:$PATH" \
     CLAUDE_ACCOUNT_CONFIG="$nc_acct_cfg" CADENCE_USAGE_CACHE="${NC_CACHE:-$NC/no-cache.json}" CADENCE_USAGE_SKIP_REFRESH=1 \
     CADENCE_USAGE_MAX_PCT=85 CADENCE_USAGE_MAX_AGE=600 CADENCE_USAGE_LEDGER="$NC/ledger.jsonl" \
     GRAPHIFY_CALL_LOG="$NC/graphify-calls.log" GRAPHIFY_MAP_BIN="${NC_GRAPHIFY:-$BIN/graphify}" \
-    bash "$SCRIPT" --name "${NC_NAME:-nc}" --corpus-root "${NC_ROOT:-$NC_CORPUS}" --backend "${NC_BACKEND:-claude-cli}" \
+    ${NC_ANC:+"$NC_ANC"} bash "$SCRIPT" --name "${NC_NAME:-nc}" --corpus-root "${NC_ROOT:-$NC_CORPUS}" --backend "${NC_BACKEND:-claude-cli}" \
     --maps-dir "$NC/maps" --title "No choice" --slug nc-map --scratch "$NC/scratch" 2>&1 ); rc=$?
 }
 nc_calls() { grep -cE -- '--update|cluster-only' "$NC/graphify-calls.log" 2>/dev/null || true; }
@@ -5033,7 +5059,7 @@ else
       pass "F5 $f5 the planted value is in no output, log line or alert"
     fi
   done
-  nc_home f5-oauth '{}'; nc_cache 10; NC_ENV=("CLAUDE_CODE_OAUTH_TOKEN=nc-oauth-token"); nc_run; NC_ENV=()
+  nc_home f5-oauth '{}'; nc_cache 10; NC_ENV=("CLAUDE_CODE_OAUTH_TOKEN=nc-oauth-token"); NC_ANC="$NC/fake-claude" nc_run; NC_ENV=()
   if [ "$rc" -eq 0 ] && [ "$(nc_calls)" -ge 1 ]; then pass "F5 the subscription's own CLAUDE_CODE_OAUTH_TOKEN passes"; else fail "F5 CLAUDE_CODE_OAUTH_TOKEN alone should run (rc=$rc): $out"; fi
 
   nc_home f6 "$NC_NONE"; nc_cache 10; nc_run

@@ -22,7 +22,7 @@ line endings). It is **idempotent** and **non-destructive**:
 1. Registers the `himmel` marketplace (`<repo>/marketplace`) if not already
    registered.
 2. Enables the himmel plugin set if not already `installed, enabled`. Default
-   set (all `@himmel`): `himmel-ops handover obsidian-triage telegram-himmel`.
+   set (all `@himmel`): `himmel-ops handover obsidian-triage`.
    `himmel-ops` is the one that delivers the minerva / stuck-playbook / vm /
    himmel-doctor / himmel-update skills + the himmel-ops hooks to Codex.
 
@@ -34,6 +34,12 @@ line endings). It is **idempotent** and **non-destructive**:
    `export QMD_HTTP_TOKEN="$(cat ~/.config/qmd/http-token)"`; without it qmd answers
    401, and the installer prints a WARN naming that line.
 
+4. **Drops `claude-obsidian-marketplace`.** The fork's marketplace file now names
+   itself `agricidaniel-claude-obsidian`, so Codex fails every upgrade of the old
+   entry; claude-obsidian is served `@himmel`. The installer runs `codex plugin
+   marketplace remove claude-obsidian-marketplace` when no Codex plugin comes from
+   it, and otherwise prints a WARN with the remove commands and changes nothing.
+
 The installer does **not** touch external plugins' `hooks.json`. A few of them
 (warp, hookify, ralph-loop, security-guidance) ship a top-level `description`
 that Codex versions **before `rust-v0.143.0`** reject ("unknown field
@@ -41,8 +47,16 @@ description"); upstream fixed that in codex PR #30229, so the fix is to upgrade
 codex. Installs pinned below it can run the manual sanitizer (see Usage).
 
 For himmel plugin enablement it only ever *adds* — it never removes or disables a
-himmel plugin (the one removal is upstream's `qmd@qmd`, step 3), and a re-run on a
-provisioned machine is a no-op.
+himmel plugin (the removals are upstream's `qmd@qmd`, step 3, and the stale
+claude-obsidian marketplace, step 4), and a re-run on a provisioned machine is a
+no-op.
+
+Codex passes the Telegram plugin's `${CLAUDE_PLUGIN_ROOT}` launcher path
+literally, which makes the MCP server fail at startup. To stop attempts on a
+machine that already has the plugin enabled, set `enabled = false` under
+`[plugins."telegram-himmel@himmel"]` in `~/.codex/config.toml` and restart
+Codex. Himmel updates preserve that setting. The standalone Telegram bridge
+uses its own service.
 
 ## Usage
 
@@ -92,7 +106,7 @@ The wrapper enforces these invariants:
 
 1. **Model follows the codex critic in `scripts/cr/critics.json`.**
    The registry is read with Node.js; only an unreadable file uses the named
-   fallback (`gpt-6.1-sol`). Readable but invalid data refuses the dispatch.
+   fallback (`gpt-6.2-sol`). Readable but invalid data refuses the dispatch.
    `CODEX_CRITICS_FILE` overrides the registry path for tests. A caller-named
    `--model` bypasses registry lookup and wins unchanged; only `-codex`-suffixed
    variant names warn about HTTP 400 under ChatGPT-plan auth.
@@ -249,7 +263,7 @@ follow-up. See `docs/internals/harness-compat.md` §4.
 
 This installer is run-on-demand (like the hermes profile installer), separate
 from the Claude `setup.sh` `[N/10]` flow. Wiring it into the broader setup /
-`/himmel-update` flow is a planned follow-up ("user-scope guardrail wiring for Codex").
+`/himmel-ops:himmel-update` flow is a planned follow-up ("user-scope guardrail wiring for Codex").
 
 ## Tests
 

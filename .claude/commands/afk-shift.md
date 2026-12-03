@@ -1,6 +1,7 @@
 ---
 description: AFK shift over Jira tickets.
-argument-hint: [--limit N] [--project KEY] [--status STATUS] [--priority ORDER]
+disable-model-invocation: true
+argument-hint: "[--limit N] [--project KEY] [--status STATUS] [--priority ORDER]"
 ---
 
 Pulls the top-N tickets from Jira matching the operator's filter, emits a
@@ -142,10 +143,13 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
      check or inventory surface is routed through `/minerva` instead. It needs
      a lint-clean Fact ownership matrix before dispatch (the
      worker-brief-template's item (g)).
-   - `model`: the `model` `fanout-plan.mjs` resolved for this ticket's item id.
+   - `model`: the `model` `fanout-plan.mjs` resolved for this ticket's item id
+     (in a himmel session, `sonnet`: the model of the route below).
    - `isolation`: `worktree` (each subagent gets its own copy of the
      repo on the target branch).
-   - `prompt`: The subagent prompt from the plan + the standard
+   - `prompt`: Opens with the line `ROUTE: implement` (that route is `sonnet` at
+     medium effort: pass `effort: medium` where the Agent tool offers it), then
+     the subagent prompt from the plan + the standard
      loop-step contract from the resume file (worktree → impl + tests
      → commit + push → PR → audit → merge → prune).
 

@@ -6,13 +6,17 @@ chief rewrites. It NEVER launches: it writes the brief and prints its path and n
   gen-judge-brief.py <spec.json> --chief <session> --bucket <dir>
                      [--date YYYY-MM-DD] [--letter Z] [--handover-root <dir>]
                      [--scratch-root <dir>] [--template <file>]
-  gen-judge-brief.py <spec.json> --chief <session> --dispatch-json [--letter Z]
+  gen-judge-brief.py <spec.json> --chief <session> --dispatch-json [--no-persist] [--letter Z]
 
 --dispatch-json prints ONE native Agent input object for an in-process judge-ro
 call instead of writing a headed-session brief: description, subagent_type judge-ro, model (the
 alias opus, sonnet or fable), the complete prompt, run_in_background false. Diagnostics go to
-stderr. It writes nothing (no bucket document, queue lock, RESUME file or scratch dir), so the
-same qid can be rerun. For a spec with pr and head the prompt names the judge's own write-verdict.sh line
+stderr. It writes no bucket document, queue lock, RESUME file or scratch dir, so the same qid can be
+rerun. For a spec with pr and head (and without --no-persist) it writes one file, the judge's pending
+marker <root>/<user>/<bucket>/judge-pending/<pr>.<head>.<qid> (go-gate.sh go_judge_pending_file),
+before it prints the object; auto-go.sh refuses that head until the judge's verdict at it answers the
+marker, and a rerun re-marks it. When that marker cannot be written it prints nothing and exits 1.
+For a spec with pr and head the prompt names the judge's own write-verdict.sh line
 (qid, head, PR, model and the effort of .claude/agents/judge-ro.md filled in), so the judge persists its
 verdict itself; with no head it says the verdict is the reply. The prompt carries a fresh RETASK nonce with the direct-parent authority
 rule and a distinct `JUDGE-BRIEF: <16 hex>` line: declared generator provenance, which
@@ -22,6 +26,11 @@ other id, a Haiku judge or a session-only setting such as opus[1m] is refused. F
 escalation_reason that passes scripts/guardrails/agent-model-policy.json (rendered as its
 ESCALATION line); an escalation_reason on any other model is refused.
 
+--no-persist (with --dispatch-json only; the judge desk's brief) drops the persist step: the prompt
+says not to run judge-dir.sh or write-verdict.sh and to write no file, since the reply is the
+verdict, and its result contract asks for a `class:` line on a NO-GO and one `finding:` line per
+finding, the shape delta-class.sh --verdict-file reads. The DELTA-JUDGE line and the model stay.
+
 spec.json keys. Required: qid (kebab/alnum, e.g. j2599a), ticket (the doc's key), question
 (one line, verbatim), reason, prior (the Prior art line; a bare none or a <placeholder> is
 refused, as brief-lint.sh refuses it), tier {category, reason} (design|unverified-finding|
@@ -29,15 +38,45 @@ tier-return|operator-ruling; the launcher refuses an opus/fable judge without th
 Optional: pr + head (a 40-hex sha; the change under review), tickets (ticket keys), author_doc
 (the worker's own handover doc), attack (list of lines of attack to try, NOT conclusions),
 evidence (list of {item, for}), completion (default: the PR merge-question shape),
-description, model (default claude-opus-5-5), do_not, delta_class (what delta-class.sh printed for
-the push being re-judged: trust or finding; absent for a first judge), escalation_reason (a
-Fable judge's one-call reason, --dispatch-json only).
+description, model (default claude-opus-5-5), do_not, delta_class (trust, finding, or none when
+the `delta: no-op` write was refused; usually left out, see below), escalation_reason (a
+Fable judge's one-call reason, --dispatch-json only), supersedes (a list of qids whose NO-GOs for
+the PR at the head this re-judge reads; --dispatch-json only, never --no-persist; pr and head
+required). Each named qid's NO-GO records are listed, hashed and their cause read through
+go-gate.sh (one bash child); the spec is refused unless every one carries a ci, outside-code or
+authority cause, and each renders as `--supersedes <qid>/<name>:<sha256>` on the judge's
+write-verdict.sh line, with the record's absolute path to read. When one has cause authority the
+spec also carries ruling (a positive whole number: the decision id of the operator ruling that settles
+it, as the rulings ledger holds it), rendered as `--ruling <id>`; ruling with no authority NO-GO is
+refused. Every rendered write line carries `--cause <ci|outside-code|authority|defect>` with the
+sentence saying when each applies.
 
-The model follows the class. A first judge and a trust delta keep Opus. A finding
-delta is a Sonnet judge: the brief names claude-sonnet-5-5 and carries the line
+A spec with pr and head is refused when the head is not the PR's live head (`gh pr view <pr> --json
+headRefOid`, run in this checkout; GEN_JUDGE_BRIEF_GH names another gh; an unreadable answer is noted on stderr and
+not a refusal), and when the verdicts folder already holds a NO-GO for that PR at that head from another qid, unless
+the spec carries a non-blank rejudge_reason (the live-head refusal has no override). The spec's own qid and the qids
+it names in supersedes do not count as another qid; the supersedes check judges those.
+
+The delta is classified here. For a spec with pr and head, the generator finds the PR's last
+real judge record on another head in the harness bucket's verdicts (no-op and chief-go records
+skipped; latest written-at wins) and runs delta-class.sh --qid <its qid> <that head> <head> in
+the current checkout. A delta after a NO-GO that prints none counts as finding: a NO-GO head
+cannot carry a no-op. With no delta_class key the printed class is used; none is refused with
+the no-op write-verdict.sh line to run instead. A delta_class of finding that the classifier
+prints as trust is refused, and so is none against trust or finding. When the records cannot be
+read the spec is used as given (a first judge keeps Opus).
+
+The model follows the class. A first judge, a trust delta and a declared none delta keep Opus. A
+finding delta is a Sonnet judge: the brief names claude-sonnet-5-5 and carries the line
 `DELTA-JUDGE: <head>` that guard-agent-model.sh requires before it allows Sonnet; it needs pr and
 head, takes no tier (the Tier gate is for opus and fable), and refuses a model other than Sonnet.
-A none delta needs no judge and is refused. The last stdout field is `model=<id>`.
+The last stdout field is `model=<id>`.
+
+Effort: with --dispatch-json, an Opus first judge (no delta_class, or a declared none) of a PR whose whole diff from its
+merge base with origin/main touches no path of origin/main's scripts/ci/ci-trust-paths.txt (the
+grep -E match delta-class.sh uses) and no file under a hooks/ directory runs at effort medium: the Agent object carries "effort":
+"medium" and the write-verdict.sh line names it. Every other judge keeps the judge-ro frontmatter
+effort (high), and any git or read error reads as a trust path.
 
 Blind, not thin (the template's first rule): the spec may carry the evidence and the attack
 list but never a conclusion, so conclusion / verdict / disposition / recommendation keys
@@ -47,9 +86,10 @@ The brief is the template's fenced block with each placeholder paragraph replace
 boilerplate stays in ONE place. A template whose placeholder paragraph this script cannot
 find exactly once is refused rather than guessed at.
 
-Exit: 0 ok; 1 invalid spec, template drift or an existing brief; 2 usage.
+Exit: 0 ok; 1 invalid spec, template drift, an existing brief or a pending marker that cannot be
+written; 2 usage.
 """
-import argparse, json, os, re, secrets, subprocess, sys
+import argparse, json, os, re, secrets, stat, subprocess, sys, time
 from datetime import date as _date
 
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
@@ -57,7 +97,8 @@ DEFAULT_MODEL = 'claude-opus-5-5'
 DELTA_MODEL = 'claude-sonnet-5-5'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
-                         'description', 'model', 'do_not', 'delta_class', 'escalation_reason'}
+                         'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'supersedes',
+                         'rejudge_reason', 'ruling'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
 AGENT_ALIASES = {'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable'}
@@ -102,8 +143,9 @@ def validate(s):
         die('unknown spec key(s): %s' % ', '.join(unknown))
     dc = s.get('delta_class')
     if dc is not None:
-        if dc not in ('trust', 'finding'):
-            die('delta_class must be trust or finding (a none delta needs no judge), got %r' % (dc,))
+        if dc not in ('trust', 'finding', 'none'):
+            die('delta_class must be trust, finding or none (none only when the delta: no-op write was refused), '
+                'got %r' % (dc,))
         if dc == 'finding':
             if not (s.get('pr') and s.get('head')):
                 die('delta_class finding needs pr and head: the DELTA-JUDGE marker names the head it judges')
@@ -133,7 +175,23 @@ def validate(s):
         die('pr must be a PR number')
     if bool(s.get('pr')) != bool(s.get('head')):
         die('pr and head go together (the judge reads the PR at that head)')
-    for k in ('description', 'completion', 'do_not', 'model'):
+    if 'supersedes' in s:
+        sup = s['supersedes']
+        if not isinstance(sup, list) or not sup:
+            die('supersedes must be a non-empty list of the qids whose same-head NO-GOs the re-judge reads')
+        if not (s.get('pr') and s.get('head')):
+            die('supersedes needs pr and head: it names NO-GOs for that PR at that head')
+        for q in sup:
+            if not isinstance(q, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', q) or q.startswith('go-pr-'):
+                die('supersedes qid %r is not a judge qid ([A-Za-z0-9][A-Za-z0-9._-]*, never go-pr-*)' % (q,))
+            if q == s['qid']:
+                die('supersedes names the spec\'s own qid %r: a re-judge meant to supersede takes a fresh qid' % q)
+    if 'ruling' in s:
+        if not isinstance(s['ruling'], int) or isinstance(s['ruling'], bool) or s['ruling'] < 1:
+            die('ruling must be a decision id (a positive whole number): the operator ruling that settles an authority NO-GO')
+        if 'supersedes' not in s:
+            die('ruling needs supersedes: it backs the authority NO-GO the re-judge replaces')
+    for k in ('description', 'completion', 'do_not', 'model', 'rejudge_reason'):
         if s.get(k) is not None and (not isinstance(s[k], str) or not s[k].strip()):
             die('%s must be non-blank text when given' % k)
     if dc != 'finding':
@@ -152,6 +210,236 @@ def validate(s):
     at = s['attack'] if s.get('attack') is not None else []
     if not isinstance(at, list) or not all(isinstance(a, str) and a.strip() for a in at):
         die('attack must be a list of non-blank lines')
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ANCHOR = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+VERDICT_HEAD = re.compile(r'^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$')
+
+
+def verdicts_dir():
+    r = subprocess.run(['bash', '-c', '. "$1/scripts/lib/go-gate.sh" && . "$1/scripts/lib/handover-path.sh" && '
+                        'r=$(go_resolve_root "$1") && s=$(go_verdict_scope "$1" "") && printf "%s/%s/verdicts" "$r" "$s"',
+                        '_', ANCHOR], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                       text=True, timeout=60)
+    return r.stdout if r.returncode == 0 and r.stdout.startswith('/') else None
+
+
+def marker_path(pr, head, qid):
+    try:
+        r = subprocess.run(['bash', '-c', '. "$1/scripts/lib/go-gate.sh" && . "$1/scripts/lib/handover-path.sh" && '
+                            'r=$(go_resolve_root "$1") && s=$(go_verdict_scope "$1" "") && '
+                            'go_judge_pending_file "$r/$s" "$2" "$3" "$4"',
+                            '_', ANCHOR, str(pr), head, qid], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    p = r.stdout[:-1] if r.stdout.endswith('\n') else r.stdout
+    ok = r.returncode == 0 and p.startswith('/') and '\n' not in p \
+        and p.endswith('/judge-pending/%s.%s.%s' % (pr, head, qid))
+    return p if ok else None
+
+
+def mark_pending(s, spec_path, marker):
+    why = ('cannot write the judge-pending marker %s (%s); fix the handover root and run this again; '
+           'never hand-build the judge call')
+    if marker is None:
+        die(why % ('for PR %s at %s' % (s['pr'], s['head']), 'the GO scope dir does not resolve'))
+    d = os.path.dirname(marker)
+    tmp = os.path.join(d, '.%s.%s' % (os.path.basename(marker), secrets.token_hex(4)))
+    try:
+        for p in (os.path.dirname(os.path.dirname(d)), os.path.dirname(d), d):
+            try:
+                if stat.S_ISLNK(os.lstat(p).st_mode):
+                    raise OSError('%s is a symlink' % p)
+            except FileNotFoundError:
+                pass
+        os.makedirs(d, exist_ok=True)
+        epoch = int(time.time())
+        body = 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %d\nspec: %s\n' % (
+            s['qid'], int(s['pr']), s['head'], time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(epoch)), epoch,
+            os.path.abspath(spec_path))
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o666)
+        with os.fdopen(fd, 'w') as f:
+            f.write(body)
+        os.replace(tmp, marker)
+    except OSError as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        die(why % (marker, e))
+
+
+# git-env-ok: pr_touches_trust runs git with an env that drops every GIT_* name
+def pr_touches_trust(head):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+
+    def git(*a):
+        r = subprocess.run(['git'] + list(a), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True, timeout=60, env=env)
+        if r.returncode != 0:
+            raise OSError('git %s failed' % a[0])
+        return r.stdout
+    try:
+        base = git('merge-base', 'origin/main', head).strip()
+        names = [n for n in git('diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-relative',
+                                base, head).split('\0') if n]
+        pats = [p for p in git('show', 'origin/main:scripts/ci/ci-trust-paths.txt').split('\n')
+                if p.strip() and not p.lstrip().startswith('#')]
+        if not pats:
+            return True
+        pats.append('(^|/)hooks/')
+        for p in pats:
+            r = subprocess.run(['grep', '-Eq', '-e', p], input='\n'.join(names) + '\n', stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, text=True, timeout=60)
+            if r.returncode != 1:
+                return True
+        return False
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return True
+
+
+def last_judged(vdir, pr, head):
+    best = None
+    for qid in os.listdir(vdir):
+        if qid.startswith('go-pr-'):
+            continue
+        d = os.path.join(vdir, qid)
+        if not os.path.isdir(d) or os.path.islink(d):
+            continue
+        for name in os.listdir(d):
+            if not name.endswith('.md') or name.startswith(('chief-go', 'delta-noop')):
+                continue
+            with open(os.path.join(d, name), encoding='utf-8', errors='replace') as f:
+                lines = f.read(8192).replace('\r', '').split('\n')
+            if 'pr: %s' % pr not in lines or 'delta: no-op' in lines or '## Verdict' not in lines:
+                continue
+            v = next((l for l in lines[lines.index('## Verdict') + 1:] if l.strip()), '')
+            m = VERDICT_HEAD.match(v)
+            if not m or m.group(2) == head:
+                continue
+            at = next((l[len('written-at: '):] for l in lines if l.startswith('written-at: ')), '')
+            if best is None or at > best[0]:
+                best = (at, qid, m.group(2), m.group(1))
+    return best
+
+
+GH_READ = os.path.join(ANCHOR, 'scripts', 'lib', 'gh-read.sh')
+GH = os.environ.get('GEN_JUDGE_BRIEF_GH') or (GH_READ if os.path.isfile(GH_READ) else 'gh')
+
+
+def live_head(pr):
+    try:
+        r = subprocess.run([GH, 'pr', 'view', str(pr), '--json', 'headRefOid', '--jq', '.headRefOid'], cwd=ANCHOR,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                           timeout=30)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    out = r.stdout.strip().lower()
+    return out if r.returncode == 0 and re.fullmatch(r'[0-9a-f]{40}', out) else None
+
+
+def nogo_at_head(vdir, pr, head, skip, unread):
+    found = []
+    for qid in sorted(os.listdir(vdir)):
+        d = os.path.join(vdir, qid)
+        if qid.startswith('go-pr-') or qid in skip or not os.path.isdir(d) or os.path.islink(d):
+            continue
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            unread.append(qid)
+            continue
+        for name in names:
+            p = os.path.join(d, name)
+            if not name.endswith('.md') or name.startswith(('chief-go', 'delta-noop')):
+                continue
+            try:
+                if not stat.S_ISREG(os.lstat(p).st_mode):
+                    continue
+                with open(p, encoding='utf-8', errors='replace') as f:
+                    lines = f.read(8192).replace('\r', '').split('\n')
+            except OSError:
+                unread.append('%s/%s' % (qid, name[:-3]))
+                continue
+            if 'pr: %s' % pr not in lines or '## Verdict' not in lines:
+                continue
+            m = VERDICT_HEAD.match(next((l for l in lines[lines.index('## Verdict') + 1:] if l.strip()), ''))
+            if m and m.group(1) == 'NO-GO' and m.group(2) == head:
+                found.append('%s/%s' % (qid, name[:-3]))
+    return found
+
+
+def head_gate(s):
+    """Refuse a PR head that is not the PR's live head, or one that another qid already ruled NO-GO
+    (a rejudge_reason overrides only the second). An unreadable gh answer or verdicts folder is not a refusal."""
+    if not (s.get('pr') and s.get('head')):
+        return
+    live = live_head(s['pr'])
+    if live is None:
+        print('gen-judge-brief: live head: PR %s could not be read through gh; the head is not checked' % s['pr'],
+              file=sys.stderr)
+    elif live != s['head']:
+        die('head %s is not the live head of PR %s: the live head is %s. A judge sent to a moved head repeats an '
+            'earlier verdict; judge the live head' % (s['head'], s['pr'], live))
+    unread = []
+    try:
+        vdir = verdicts_dir()
+        found = nogo_at_head(vdir, str(s['pr']), s['head'], {s['qid']} | set(s.get('supersedes') or []), unread) \
+            if vdir and os.path.isdir(vdir) else []
+    except (OSError, subprocess.SubprocessError, UnicodeError) as e:
+        print('gen-judge-brief: NO-GO check: verdict records unreadable (%s); not checked' % e.__class__.__name__,
+              file=sys.stderr)
+        return
+    if unread:
+        print('gen-judge-brief: NO-GO check: could not read %s; those records are not checked' % ', '.join(unread),
+              file=sys.stderr)
+    if not found:
+        return
+    if s.get('rejudge_reason'):
+        print('gen-judge-brief: rejudge: PR %s head %s already has a NO-GO (%s); judging again because: %s'
+              % (s['pr'], s['head'], ', '.join(found), ' '.join(s['rejudge_reason'].split())), file=sys.stderr)
+        return
+    die('PR %s at head %s already has a NO-GO from %s; a second judge repeats it. Judge the PR\'s live head, or add '
+        'a non-blank rejudge_reason to the spec saying why this head needs another judge'
+        % (s['pr'], s['head'], ', '.join(found)))
+
+
+def classify_delta(s):
+    if not (str(s.get('pr') or '').isdigit() and re.fullmatch(r'[0-9a-f]{40}', str(s.get('head') or ''))):
+        return
+    try:
+        vdir = verdicts_dir()
+        prior = last_judged(vdir, str(s['pr']), s['head']) if vdir and os.path.isdir(vdir) else None
+    except (OSError, subprocess.SubprocessError, UnicodeError) as e:
+        print('gen-judge-brief: delta: verdict records unreadable (%s); the spec is used as given' % e.__class__.__name__,
+              file=sys.stderr)
+        return
+    if prior is None:
+        print('gen-judge-brief: delta: no earlier judged head for PR %s; a first judge' % s['pr'], file=sys.stderr)
+        return
+    _, qid, judged, word = prior
+    try:
+        r = subprocess.run(['bash', os.path.join(HERE, 'delta-class.sh'), '--qid', qid, judged, s['head']],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=120)
+        c = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() in ('trust', 'finding', 'none') else 'trust'
+    except (OSError, subprocess.SubprocessError):
+        c = 'trust'
+    if c == 'none' and word == 'NO-GO':
+        c = 'finding'
+    print('gen-judge-brief: delta: %s against %s at %s (%s, qid %s)' % (c, s['pr'], judged, word, qid), file=sys.stderr)
+    dc = s.get('delta_class')
+    if dc is None:
+        if c == 'none':
+            die('delta none: PR %s head %s touches no trust path and no judged finding since the GO at %s, so it needs '
+                'no judge. Record the no-op instead: bash scripts/handover/chief-kit/write-verdict.sh %s GO %s --pr %s '
+                '--evidence-file <path> --delta-noop %s --model <m> --effort <e> (docs/handover/chief-sections/judge.md). '
+                'Only if that write is refused, set "delta_class": "none" to dispatch an Opus judge.'
+                % (s['pr'], s['head'], judged, qid, s['head'], s['pr'], judged))
+        s['delta_class'] = c
+    elif (dc == 'finding' and c == 'trust') or (dc == 'none' and c != 'none'):
+        die('delta_class %s refused: delta-class.sh prints %s for %s..%s' % (dc, c, judged, s['head']))
 
 
 def agent_alias(s):
@@ -195,21 +483,102 @@ def judge_effort():
     return m.group(1)
 
 
-def persist_text(s):
+NO_PERSIST = 'Do not run judge-dir.sh or write-verdict.sh, and write no file: your reply is the verdict.'
+
+SUPERSEDE_CHILD = r'''
+. "$1/scripts/lib/go-gate.sh" && . "$1/scripts/lib/handover-path.sh" || { echo "cannot load go-gate.sh" >&2; exit 3; }
+r=$(go_resolve_root "$1") && s=$(go_verdict_scope "$1" "") || { echo "cannot resolve the verdict root and scope" >&2; exit 3; }
+pr=$2 head=$3
+shift 3
+for q in "$@"; do
+    recs=$(go_nogo_records "$r/$s/verdicts/$q" "$pr") || { printf '%s\n' "$recs" >&2; exit 3; }
+    while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        f=${l% *}; nh=${l##* }
+        [ "$nh" = "$head" ] || continue
+        name=${f##*/}; name=${name%.md}
+        go_verdict_snapshot "$f" || { printf 'cannot read the verdict %s whole\n' "$f" >&2; exit 3; }
+        snap=$GO_VERDICT_SNAP
+        sha=$(printf '%s' "$snap" | go_record_sha256) || { printf 'cannot hash the verdict %s\n' "$f" >&2; exit 3; }
+        c=$(printf '%s' "$snap" | go_nogo_cause "$s" "$q" "$name")
+        printf '%s\t%s\t%s\t%s\t%s\n' "$q" "$f" "$name" "$sha" "$c"
+    done <<< "$recs"
+done
+'''
+
+
+def resolve_supersedes(s):
+    """The records the re-judge supersedes: [(qid, path, name, sha256)], refusing unless each named qid holds a
+    NO-GO for the PR at the head and every one of them carries a ci, outside-code or authority cause; an authority
+    one needs the spec's ruling (a decision id), which a spec with no authority NO-GO may not carry."""
+    try:
+        r = subprocess.run(['bash', '-c', SUPERSEDE_CHILD, '_', ANCHOR, str(s['pr']), s['head']] + list(s['supersedes']),
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                           timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        die('supersedes: the go-gate.sh child failed (%s)' % e.__class__.__name__)
+    if r.returncode != 0:
+        die('supersedes: the go-gate.sh child failed (exit %d): %s' % (r.returncode, r.stderr.strip()))
+    rows = [l.split('\t') for l in r.stdout.splitlines() if l]
+    if any(len(x) != 5 or not x[1].startswith('/') for x in rows):
+        die('supersedes: the go-gate.sh child printed a line that is not <qid> <absolute path> <name> <sha256> <cause>')
+    out = []
+    auth = False
+    for q in s['supersedes']:
+        mine = [x for x in rows if x[0] == q]
+        if not mine:
+            die('supersedes: %s holds no NO-GO for head %s on PR %s, so there is nothing to supersede'
+                % (q, s['head'], s['pr']))
+        for _, path, name, sha, cause in mine:
+            if cause not in ('ci', 'outside-code', 'authority'):
+                die('supersedes: the NO-GO of %s in %s has cause %s: only a ci, outside-code or authority NO-GO can be '
+                    'superseded, a defect (or no cause line) stands until a new head' % (q, path, cause))
+            auth = auth or cause == 'authority'
+            out.append((q, path, name, sha))
+    if auth and 'ruling' not in s:
+        die('supersedes: a named NO-GO has cause authority: the spec needs ruling (the decision id of the operator '
+            'ruling that settles it)')
+    if not auth and 'ruling' in s:
+        die('ruling: none of the named NO-GOs has cause authority, so there is no ruling to cite')
+    return out
+
+
+CAUSE_TEXT = ('On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies '
+              'outside the diff, `authority` when the only blocker is a ruling only the operator can give, else '
+              '`defect`.')
+
+
+def persist_text(s, no_persist):
+    if no_persist:
+        return NO_PERSIST
     if not (s.get('pr') and s.get('head')):
         return ('**Persist:** this question names no PR head, so no verdict file can record it: your verdict '
                 'is your reply, and your parent persists it.')
-    return ('**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and '
+    sup = s.get('_supersedes') or []
+    text = ('**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and '
             '`verdicts/%s/` is what its successor reads): make your scratch dir with '
             '`bash <primary checkout>/scripts/judge-dir.sh %s`, write your evidence to one file in it with the Write '
             'tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the '
             'verdict line left out, then run '
             '`bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh %s <GO|NO-GO> %s --pr %s '
-            '--evidence-file <your evidence file> --model %s --effort %s` and put the path it prints in your reply. '
+            '--evidence-file <your evidence file> --model %s --effort %s --cause <ci|outside-code|authority|defect>%s%s` and put '
+            'the path it prints in your reply. '
             '`<primary checkout>` is the directory holding the `.git` that '
             '`git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your '
-            'reply under your GUARD RULE, never re-spelled.'
-            % (s['qid'], s['pr'], s['qid'], s['head'], s['pr'], model_of(s), judge_effort()))
+            'reply under your GUARD RULE, never re-spelled. %s'
+            % (s['qid'], s['pr'], s['qid'], s['head'], s['pr'], model_of(s), s['_effort'],
+               ''.join(' --supersedes %s/%s:%s' % (q, name, sha) for q, _, name, sha in sup),
+               ' --ruling %d' % s['ruling'] if 'ruling' in s else '', CAUSE_TEXT))
+    for q, path, _, _ in sup:
+        text += (' Read `%s` before you rule. If you rule GO, your evidence names `%s` and says why its NO-GO no '
+                 'longer holds at this head.' % (path, q))
+    return text
+
+
+SEARCH_ALONE = ('Send each search as its own tool call, with no other call in the same response: '
+                'a call sent beside one that a hook rewrites is refused unrun. '
+                'Describe a credential shape in words and never paste one into a query: a GitHub-token-shaped string, '
+                'real or invented, leaves the station and is refused.')
 
 
 def dispatch_prompt(s, a, alias):
@@ -217,6 +586,8 @@ def dispatch_prompt(s, a, alias):
              'the contract in your agent definition.' % s['qid'],
              '',
              'JUDGE-BRIEF: %s' % s['_brief_nonce']]
+    if s.get('_route_line'):
+        lines = [s['_route_line']] + lines
     if s.get('delta_class') == 'finding':
         lines.append('DELTA-JUDGE: %s' % s['head'])
     if alias == 'fable':
@@ -232,16 +603,21 @@ def dispatch_prompt(s, a, alias):
               '',
               '**Prior art:** %s' % s['prior'],
               '',
+              '**Searching:** %s' % SEARCH_ALONE,
+              '',
               '**Evidence:**',
               evidence_text(s),
               '',
               '**Scope:** read-only. Do not: %s' % (s.get('do_not') or (
-                  DISPATCH_DO_NOT if s.get('pr') and s.get('head') else DISPATCH_DO_NOT_NO_HEAD)),
+                  DISPATCH_DO_NOT if s.get('pr') and s.get('head') and not a.no_persist else DISPATCH_DO_NOT_NO_HEAD)),
               '',
-              persist_text(s),
+              persist_text(s, a.no_persist),
               '',
               '**Result contract:** the first line of your reply is `**GO**` or `**NO-GO**` for the head named '
-              'above; then the evidence you checked. Completion condition: %s' % s['_completion']]
+              'above; %sthen the evidence you checked. Completion condition: %s' % (
+                  'for a NO-GO, one `class:` line (a comma set from option-parsing, cwd-indirection, shell-parsing, '
+                  'tool-defaults, reader-allowlist, other); one `finding: <path>[:<a>-<b>]` line per finding; '
+                  if a.no_persist else '', s['_completion'])]
     return '\n'.join(lines) + '\n'
 
 
@@ -268,6 +644,9 @@ def sub_para(paras, prefix, new):
         die('template drift: expected one paragraph starting %r, found %d' % (prefix, len(hits)))
     paras[hits[0]] = new
 
+
+CARRY_PLACEMENT = ('Carry lines go inside the `## Verdict` block, under the **GO** line, never under a heading of '
+                   'their own; write-verdict.sh refuses a GO whose carry line sits after that block ends.')
 
 CEILING_LOOKUP = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'ledger',
                                               'ceiling-lookup.sh'))
@@ -340,9 +719,16 @@ def render(s, a, template):
         tier_line = '> **Tier:** sonnet — delta re-judge: delta-class.sh printed finding for this push, so it runs on Sonnet'
     else:
         tier_line = '> **Tier:** %s — %s: %s' % (tier_gate(model), s['tier']['category'], s['tier']['reason'])
+    verified_light = s.get('pr') and s.get('head') and s.get('delta_class') in (None, 'none') and not pr_touches_trust(s['head'])
+    if s.get('delta_class') != 'finding' and not verified_light:
+        tier_line += '\n> **Effort exception:** high — trust-path, hooks or unreadable-diff judge'
     sub_para(paras, '> **You are the judge for', judge_para)
     sub_para(paras, '> **Tier:**', tier_line)
-    sub_para(paras, '> **The question (verbatim', '> **The question (verbatim, one line):** %s' % s['question'])
+    carry_at = [i for i, p in enumerate(paras) if p.startswith('> **Critical/Important disposition')]
+    if len(carry_at) != 1:
+        die('template drift: expected one paragraph starting %r, found %d' % ('> **Critical/Important disposition', len(carry_at)))
+    paras[carry_at[0]] += ('\n> ' + CARRY_PLACEMENT)
+    sub_para(paras, '> **The question (verbatim','> **The question (verbatim, one line):** %s' % s['question'])
     sub_para(paras, '> **Reason (why', '> **Reason (why this needs a judge, not the chief\'s own read):** %s' % s['reason'])
     sub_para(paras, '> **Prior art (required):**', '> **Prior art (required):** %s' % s['prior'])
     sub_para(paras, '<Every file, diff,', evidence_text(s))
@@ -365,6 +751,7 @@ def main():
     ap.add_argument('--chief')
     ap.add_argument('--bucket')
     ap.add_argument('--dispatch-json', action='store_true')
+    ap.add_argument('--no-persist', action='store_true')
     ap.add_argument('--date', default=_date.today().isoformat())
     ap.add_argument('--letter', default=None)
     ap.add_argument('--handover-root', default=os.environ.get('HANDOVER_DIR', ''))
@@ -377,6 +764,8 @@ def main():
         sys.exit(2 if e.code else 0)
     if a.chief is None:
         ap.error('the following arguments are required: --chief')
+    if a.no_persist and not a.dispatch_json:
+        ap.error('--no-persist needs --dispatch-json')
     if a.bucket is None and not a.dispatch_json:
         ap.error('the following arguments are required: --bucket (or --dispatch-json)')
     if not re.fullmatch(r'\d{4}-\d\d-\d\d', a.date):
@@ -391,9 +780,20 @@ def main():
         template = open(a.template).read()
     except OSError as e:
         die('cannot read the template: %s' % e, 2)
+    if isinstance(spec, dict):
+        classify_delta(spec)
     validate(spec)
     if spec.get('escalation_reason') is not None and not a.dispatch_json:
         die('escalation_reason is only read with --dispatch-json (a headed judge session takes no Agent model)')
+    if spec.get('supersedes') is not None:
+        if not a.dispatch_json:
+            die('supersedes is refused on the headed RESUME brief: only --dispatch-json renders the judge\'s '
+                'write-verdict.sh line that carries the pin')
+        if a.no_persist:
+            die('supersedes is refused with --no-persist (the judge desk): that judge writes no verdict, so it '
+                'cannot carry the pin')
+        spec['_supersedes'] = resolve_supersedes(spec)
+    head_gate(spec)
     alias = agent_alias(spec) if a.dispatch_json else None
     letter = a.letter
     if letter is None:
@@ -407,11 +807,23 @@ def main():
     if a.dispatch_json:
         spec['_brief_nonce'] = secrets.token_hex(8)
         spec['_completion'] = completion_of(spec)
+        spec['_effort'] = judge_effort()
+        if alias == 'opus' and spec.get('delta_class') in (None, 'none') and spec.get('pr') and not pr_touches_trust(spec['head']):
+            spec['_effort'] = 'medium'
+            spec['_route_line'] = 'ROUTE: judge first non-trust %s' % spec['head']
         desc = 'Judge %s on %s' % (spec['qid'], spec['ticket'])
         call = {'description': desc, 'subagent_type': 'judge-ro', 'model': alias,
                 'prompt': dispatch_prompt(spec, a, alias), 'run_in_background': False}
-        print('gen-judge-brief: dispatch qid=%s nonce=%s judge-brief=%s model=%s (from %s); nothing written'
-              % (spec['qid'], spec['_nonce'], spec['_brief_nonce'], alias, model_of(spec)), file=sys.stderr)
+        if spec['_effort'] != judge_effort():
+            call['effort'] = spec['_effort']
+        wrote = 'nothing written'
+        if spec.get('pr') and spec.get('head') and not a.no_persist:
+            marker = marker_path(int(spec['pr']), spec['head'], spec['qid'])
+            mark_pending(spec, a.spec, marker)
+            wrote = 'pending marker %s written' % marker
+        print('gen-judge-brief: dispatch qid=%s nonce=%s judge-brief=%s model=%s (from %s) effort=%s; %s'
+              % (spec['qid'], spec['_nonce'], spec['_brief_nonce'], alias, model_of(spec), spec['_effort'], wrote),
+              file=sys.stderr)
         print(json.dumps(call, ensure_ascii=False))
         return
     root = os.path.realpath(a.handover_root)

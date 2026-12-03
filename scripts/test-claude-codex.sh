@@ -32,7 +32,7 @@ run_launcher() {
   local name="$1"
   shift
   ( cd "$WORK" && HOME="$FAKEHOME" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
-      CODEX_MODEL="${MODEL:-gpt-5.6-sol}" CLAUDE_CODEX_DOTENV_ROOT="$WORK" \
+      CODEX_MODEL="${MODEL-gpt-5.6-sol}" CLAUDE_CODEX_DOTENV_ROOT="$WORK" \
       bash "$LAUNCHER" "$@" >"$WORK/out.txt" 2>&1 )
   local got=$?
   if [ "$got" -ne 0 ]; then
@@ -51,7 +51,8 @@ cat > "$BIN/claude" <<'MOCK'
 #!/usr/bin/env bash
 env > "$HOME/child-env.txt"
 MOCK
-CLAUDE_CODE_AUTO_MODE_SERVER=1 run_launcher "gateway forces client-side auto mode"
+MODEL="" CLAUDE_CODE_AUTO_MODE_SERVER=1 run_launcher "gateway defaults to GPT-6.2 Sol and forces client-side auto mode"
+grep -qxF 'ANTHROPIC_MODEL=gpt-6.2-sol' "$FAKEHOME/child-env.txt" || { echo "FAIL: child env missing the GPT-6.2 Sol default"; FAILS=$((FAILS + 1)); }
 grep -qxF 'CLAUDE_CODE_AUTO_MODE_SERVER=0' "$FAKEHOME/child-env.txt" || { echo "FAIL: child env missing CLAUDE_CODE_AUTO_MODE_SERVER=0"; FAILS=$((FAILS + 1)); }
 
 # a claudex session started from another Claude session's Bash tool must not
@@ -105,16 +106,15 @@ assert.ok(!Object.keys(j.env).some((k) => k.toUpperCase() === 'CLAUDE_CODE_AUTO_
 assert.equal(j.env.KEEP, 'yes');
 NODE
 
-# sanitize_settings must preserve operator-owned allow rules and operator deny entries.
 setup
 printf '%s\n' '{"model":"discard-me","permissions":{"allow":["Bash(bash scripts/check-ci.sh:*)"],"deny":["Bash(operator-own-deny *)"]}}' > "$FAKEHOME/.claude/settings.json"
-run_launcher "sanitize_settings preserves permissions.allow and operator deny entries"
+run_launcher "sanitize_settings drops unapproved permissions.allow and keeps operator deny entries"
 node - "$FAKEHOME/.claude/settings.json" "$FAKEHOME/.claude-codex/settings.json" <<'NODE' || FAILS=$((FAILS + 1))
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const source = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const seeded = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
-assert.deepStrictEqual(seeded.permissions.allow, source.permissions.allow);
+assert.deepStrictEqual(seeded.permissions.allow, []);
 assert.ok(seeded.permissions.deny.includes('Bash(operator-own-deny *)'));
 assert.ok(!Object.hasOwn(seeded, 'model'));
 NODE
@@ -165,9 +165,9 @@ for (const r of [
   'Bash(curl -d @*)', 'Bash(curl -T *)', 'Bash(curl --upload-file *)', 'Bash(wget --post-file*)',
   'Bash(* .env)', 'Bash(* */.env)',
 ]) assert.ok(deny.includes(r), 'missing deny rule ' + r);
-// over-read guard: no blanket rule that would deny benign python or a plain branch push; allow untouched
+// over-read guard: no blanket rule that would deny benign python or a plain branch push
 assert.ok(!deny.some((r) => r === 'Bash(python3 *)' || r === 'Bash(git push *)' || r === 'Bash(git push)'));
-assert.deepStrictEqual(seeded.permissions.allow, ['Bash(python3 *)']);
+assert.deepStrictEqual(seeded.permissions.allow, []);
 assert.equal(new Set(deny).size, deny.length);
 NODE
 
@@ -298,9 +298,7 @@ printf '0\n' > "$seeded_sentinel5"
 run_launcher "old SEED_VERSION forces a reseed"
 grep -qF 'Claudex lane model identity' "$seeded5" || { echo "FAIL: old SEED_VERSION did not force the stanza to land"; FAILS=$((FAILS + 1)); }
 
-# --- T5b: a machine seeded at the previous generation (v4, matching model)
-# reseeds once at v5 — the bump is what lets a pre-5792 seed pick up the
-# fail-closed deny-rule refusal.
+# --- T5b: a v4 sentinel with a matching model reseeds once
 setup
 MODEL="gpt-5.6-sol"
 printf 'operator rules\n' > "$FAKEHOME/.claude/CLAUDE.md"
@@ -309,7 +307,7 @@ printf 'operator rules\n' > "$FAKEHOME/.claude-codex/CLAUDE.md"
 printf '4|gpt-5.6-sol\n' > "$FAKEHOME/.claude-codex/.seeded"
 run_launcher "v4 sentinel reseeds once"
 grep -qF 'Claudex lane model identity' "$FAKEHOME/.claude-codex/CLAUDE.md" || { echo "FAIL: v4 sentinel did not force a reseed"; FAILS=$((FAILS + 1)); }
-grep -q '^5|' "$FAKEHOME/.claude-codex/.seeded" || { echo "FAIL: v4 reseed did not stamp v5"; FAILS=$((FAILS + 1)); }
+grep -q '^6|' "$FAKEHOME/.claude-codex/.seeded" || { echo "FAIL: v4 reseed did not stamp v6"; FAILS=$((FAILS + 1)); }
 
 # --- T6: an EMPTY/legacy sentinel — the exact shape every currently-installed
 # machine has today, written by the old `: > "$CONFIG_DIR/.seeded"` — is also
@@ -552,6 +550,10 @@ printf '%s\n' '{"permissions":{"allow":["Bash(python3 *)"]}}' > "$FAKEHOME/.clau
 run_launcher "classifier flag gateway: launch succeeds" --classifier-model gateway
 grep -qxF 'ANTHROPIC_DEFAULT_SONNET_MODEL=gpt-6.1-sol' "$FAKEHOME/child-env.txt" || { echo "FAIL: --classifier-model gateway must keep the codex classifier"; FAILS=$((FAILS + 1)); }
 cp "$FAKEHOME/.claude-codex/settings.json" "$MODELS_FIXTURE_DIR/settings-default.json"
+
+setup; write_child_mocks; MODEL="gpt-6.1-sol"
+CLAUDE_CODE_SUBAGENT_MODEL=sonnet CLAUDE_CODE_SUBAGENT_EFFORT=medium run_launcher "an ambient helper backstop: launch succeeds"
+grep -qxF 'CLAUDE_CODE_SUBAGENT_MODEL=gpt-6.1-sol' "$FAKEHOME/child-env.txt" || { echo "FAIL: an ambient CLAUDE_CODE_SUBAGENT_MODEL=sonnet replaced the lane's own helper model"; FAILS=$((FAILS + 1)); }
 
 # flag on: only the Sonnet alias moves; main, haiku, opus, subagent and the
 # auto-mode switch are unchanged, and the seeded deny rules are

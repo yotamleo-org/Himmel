@@ -24,6 +24,7 @@ set -euo pipefail
 # shellcheck source=lib/adopt-test-fixture.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/adopt-test-fixture.sh"
+unset HIMMEL_CONFIG_DIR
 
 
 # ── self-test: co-located essential + scrubbed tool ──────────────
@@ -81,8 +82,10 @@ echo "ok: core/project idempotent on re-run"
 # `himmelctl config set initiative.<step> on` writes the himmel clone's .env,
 # which only the inject-initiative hook reads -- a project-scope install that
 # never wired the hook silently ignored the setting.
-ss_cmd=$(jq -r '[.hooks.SessionStart[]?.hooks[]?.command | select(contains("inject-initiative"))] | .[0] // empty' "$s")
-[ -n "$ss_cmd" ] || fail "core/project did not wire the inject-initiative SessionStart hook"
+ss_cmd=$(jq -r '[.hooks.SessionStart[]?.hooks[]?.command | select(contains("inject-initiative"))] | .[0] // empty' "$proj/.claude/settings.local.json")
+[ -n "$ss_cmd" ] || fail "core/project did not wire the inject-initiative SessionStart hook into the local file"
+[ "$(jq '[.hooks.SessionStart[]?.hooks[]?.command | select(contains("inject-initiative"))] | length' "$s")" = "0" ] \
+  || fail "core/project wired the clone-path inject-initiative hook into the shared file"
 mkdir -p "$work/ss-clone"
 printf 'HIMMEL_INITIATIVE=pr\n' > "$work/ss-clone/.env"
 # The config layer (himmel.conf) outranks .env, so a station's own
@@ -102,7 +105,7 @@ case "$ss_out" in
 esac
 ss_idle=$(cd "$proj" && unset HIMMEL_INITIATIVE HIMMEL_AFK HIMMEL_INITIATIVE_AFK && HIMMEL_CONFIG_DIR="$work/ss-no-conf" HIMMEL_REPO="$work/no-such-clone" bash -c "$ss_cmd" </dev/null)
 [ -z "$ss_idle" ] || fail "the project-scope SessionStart hook injected with no step set: $ss_idle"
-[ "$(jq '[.hooks.SessionStart[]?.hooks[]?.command | select(contains("inject-initiative"))] | length' "$s")" = "1" ] \
+[ "$(jq '[.hooks.SessionStart[]?.hooks[]?.command | select(contains("inject-initiative"))] | length' "$proj/.claude/settings.local.json")" = "1" ] \
   || fail "idempotent re-run left more than one inject-initiative hook"
 echo "ok: HIMMEL-6956 core/project wires inject-initiative; a set step reaches the session, an unset one injects nothing"
 
@@ -464,45 +467,37 @@ echo "ok: core/user still writes ~/.claude/CLAUDE.md + ~/.codex/AGENTS.md (contr
 vault="$work/vault"
 HOME="$base_home" bash "$adopt" --profile luna --target "$vault" >/dev/null
 [ -f "$vault/README.md" ] || fail "luna profile did not scaffold the vault (README.md missing)"
-# F1: project scope wires LUNA_VAULT_PATH into $TARGET/.claude.
-lv=$(jq -r '.env.LUNA_VAULT_PATH' "$vault/.claude/settings.json" 2>/dev/null)
-[ "$lv" = "$(norm "$vault")" ] || fail "luna/project did not persist LUNA_VAULT_PATH ([$lv] != [$(norm "$vault")])"
-echo "ok: luna scaffolds the vault + persists LUNA_VAULT_PATH (project scope)"
+shared_station_keys() { jq -c '[(.env // {}) | keys[] | select(. == "HIMMEL_REPO" or . == "LUNA_VAULT_PATH" or . == "HANDOVER_DIR")]' "$1/.claude/settings.json" 2>/dev/null || echo '[]'; }
+local_key() { jq -r --arg k "$2" '.env[$k] // "ABSENT"' "$1/.claude/settings.local.json" 2>/dev/null || echo ABSENT; }
+[ "$(shared_station_keys "$vault")" = "[]" ] || fail "luna/project wrote a station key into the shared settings.json ($(shared_station_keys "$vault"))"
+[ "$(local_key "$vault" LUNA_VAULT_PATH)" = "ABSENT" ] || fail "luna/project copied a LUNA_VAULT_PATH himmel.conf does not set"
+jq -e '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-session-wiki"))] | length == 1' "$vault/.claude/settings.local.json" >/dev/null 2>&1 \
+  || fail "luna/project did not wire the SessionEnd hook into the local file"
+echo "ok: luna/project scaffolds the vault, wires the SessionEnd hook locally and writes no station key into the shared file"
 
-# luna profile also seeds HANDOVER_DIR at <vault>/handovers so a
-# fresh adopter's handover state doesn't silently default to the inline
-# <repo-root>/handovers stub.
-hd=$(jq -r '.env.HANDOVER_DIR' "$vault/.claude/settings.json" 2>/dev/null)
-[ "$hd" = "$(norm "$vault/handovers")" ] || fail "luna/project did not persist HANDOVER_DIR ([$hd] != [$(norm "$vault/handovers")])"
-[ -d "$vault/handovers" ] || fail "luna/project did not create <vault>/handovers"
-echo "ok: luna scaffolds the vault + persists HANDOVER_DIR (project scope)"
-
-# ── 4b. PRESERVE an existing settings.json HANDOVER_DIR ──
-# A routine re-adopt must reproduce state, never silently reset an
-# operator-selected root (own settings.json env.HANDOVER_DIR from a prior
-# /handover-setup or adopt run).
+# ── 4b. an existing shared env.HANDOVER_DIR moves to the local file ──
+# An older adopt left the operator's root in the shared file. A re-adopt must
+# not reset it: with himmel.conf silent, the value moves into the local file.
 preserve_vault="$work/preserve-vault"
 preserve_target="$work/preserve-target"; mkdir -p "$preserve_target/.claude"
 printf '%s' '{"env":{"HANDOVER_DIR":"/some/operator/chosen/handovers"}}' > "$preserve_target/.claude/settings.json"
-out=$(HOME="$base_home" bash "$adopt" --profile luna --target "$preserve_target" --luna-target "$preserve_vault" 2>&1)
-hd=$(jq -r '.env.HANDOVER_DIR' "$preserve_target/.claude/settings.json" 2>/dev/null)
-[ "$hd" = "/some/operator/chosen/handovers" ] || fail "HIMMEL-839 preserve: existing settings.json HANDOVER_DIR was overwritten ([$hd])"
-grepq "$out" 'leaving it' || fail "HIMMEL-839 preserve: missing the leaving-it message (got: $out)"
-echo "ok: HIMMEL-839 preserves an existing settings.json env.HANDOVER_DIR (re-adopt reproduces, not resets)"
+HOME="$base_home" bash "$adopt" --profile luna --target "$preserve_target" --luna-target "$preserve_vault" >/dev/null 2>&1
+[ "$(shared_station_keys "$preserve_target")" = "[]" ] || fail "HIMMEL-839 preserve: the shared env.HANDOVER_DIR was not stripped"
+[ "$(local_key "$preserve_target" HANDOVER_DIR)" = "/some/operator/chosen/handovers" ] \
+  || fail "HIMMEL-839 preserve: the operator's HANDOVER_DIR did not reach the local file ([$(local_key "$preserve_target" HANDOVER_DIR)])"
+echo "ok: HIMMEL-839 a re-adopt moves an existing shared env.HANDOVER_DIR to the local file (reproduces, not resets)"
 
-# ── 4c. PRESERVE an existing project .env HANDOVER_DIR ──
-# The other place HANDOVER_DIR can already live: the PROJECT's own .env
-# (set-handover-dir.sh writes <project>/.env — what /handover-setup actually
-# writes). settings.json env takes PROCESS-ENV precedence over .env, so writing
-# it here would silently shadow that choice even with the .env file untouched.
+# ── 4c. an existing project .env HANDOVER_DIR is not shadowed ──
+# set-handover-dir.sh writes <project>/.env. A settings env value would take
+# process-env precedence over it, so adopt writes none.
 preserve_vault2="$work/preserve-vault2"
 preserve_target2="$work/preserve-target2"; mkdir -p "$preserve_target2"
 printf 'HANDOVER_DIR=/some/dotenv/handovers\n' > "$preserve_target2/.env"
-out=$(HOME="$base_home" bash "$adopt" --profile luna --target "$preserve_target2" --luna-target "$preserve_vault2" 2>&1)
-hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$preserve_target2/.claude/settings.json" 2>/dev/null)
+HOME="$base_home" bash "$adopt" --profile luna --target "$preserve_target2" --luna-target "$preserve_vault2" >/dev/null 2>&1
+hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$preserve_target2/.claude/settings.json" 2>/dev/null || echo ABSENT)
 [ "$hd" = "ABSENT" ] || fail "project .env preserve: the project .env HANDOVER_DIR was shadowed by a settings.json write ([$hd])"
-grepq "$out" 'via /handover-setup' || fail "project .env preserve: missing the .env-preserve message (got: $out)"
-echo "ok: preserves an existing project .env HANDOVER_DIR (does not shadow it via settings.json)"
+[ "$(local_key "$preserve_target2" HANDOVER_DIR)" = "ABSENT" ] || fail "project .env preserve: the project .env HANDOVER_DIR was shadowed by a local settings write"
+echo "ok: preserves an existing project .env HANDOVER_DIR (no settings env shadows it)"
 
 # ── 4c1. an inline choice survives a re-run of adopt ──
 # /handover-setup records inline as an empty HANDOVER_DIR= in the project's .env
@@ -516,55 +511,36 @@ printf 'USER_SLUG=x\nHANDOVER_DIR=/stale/vault/handovers\n' > "$inline_target2/.
 bash "$inline_setdir" --inline --env-file "$inline_target2/.env" >/dev/null 2>&1 || fail "inline choice: set-handover-dir.sh --inline failed"
 bash "$inline_setdir" --inline --env-file "$inline_target2/.env" >/dev/null 2>&1 || fail "inline choice: the second --inline failed"
 HOME="$base_home" bash "$adopt" --profile luna --target "$inline_target2" --luna-target "$inline_vault2" >/dev/null 2>&1 || fail "inline choice: the first adopt failed"
-hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$inline_target2/.claude/settings.json" 2>/dev/null)
+hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$inline_target2/.claude/settings.json" 2>/dev/null || echo ABSENT)
 [ "$hd" = "ABSENT" ] || fail "inline choice: re-adopt pinned a root over the inline choice ([$hd])"
 [ "$(grep -c '^HANDOVER_DIR=' "$inline_target2/.env")" = "1" ] || fail "inline choice: .env does not hold exactly one HANDOVER_DIR line"
 [ "$(grep '^HANDOVER_DIR=' "$inline_target2/.env")" = "HANDOVER_DIR=" ] || fail "inline choice: the stale .env path was not replaced by the empty record"
 HOME="$base_home" bash "$adopt" --profile luna --target "$inline_target2" --luna-target "$inline_vault2" >/dev/null 2>&1 || fail "inline choice: the second adopt failed"
-hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$inline_target2/.claude/settings.json" 2>/dev/null)
+hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$inline_target2/.claude/settings.json" 2>/dev/null || echo ABSENT)
 [ "$hd" = "ABSENT" ] || fail "inline choice: the second re-adopt pinned a root ([$hd])"
 echo "ok: an inline choice (empty .env HANDOVER_DIR=) survives re-adopt and a repeated choice adds no line"
 
-# ── 4c1. the himmel clone's .env is NOT the project's choice ──
-# A project install reads the PROJECT's .env. A HANDOVER_DIR in the himmel
-# clone's .env (another install's choice, or --profile all run from the clone)
-# must not stop the project's own wiring.
-if [ -f "$real_env" ]; then
-  env_backup="$work/env-backup"
-  mv "$real_env" "$env_backup"
-fi
-printf 'HANDOVER_DIR=/some/himmel-clone/handovers\n' > "$real_env"
-env_mutated=1
-other_vault="$work/other-vault"
-other_target="$work/other-target"; mkdir -p "$other_target"
-out=$(HOME="$base_home" bash "$adopt" --profile luna --target "$other_target" --luna-target "$other_vault" 2>&1)
-if [ -n "$env_backup" ]; then mv "$env_backup" "$real_env"; env_backup=""; else rm -f "$real_env"; fi
-env_mutated=0
-hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$other_target/.claude/settings.json" 2>/dev/null)
-[ "$hd" = "$(norm "$other_vault/handovers")" ] || fail "clone .env scope: the himmel clone's .env HANDOVER_DIR suppressed the project's wiring ([$hd])"
-echo "ok: a HANDOVER_DIR in the himmel clone's .env does not stop a project install wiring its own"
-
-# ── 4c2. PRESERVE a HANDOVER_DIR in the tracked config file ──
-# The behaviour-config layer (~/.himmel/himmel.conf) is where HANDOVER_DIR now
-# lives; adopt must not shadow it with a settings.json write either.
+# ── 4c2. a himmel.conf HANDOVER_DIR reaches the local file ──
+# The behaviour-config layer (~/.himmel/himmel.conf) is where HANDOVER_DIR
+# lives; the station-env step copies it into the local file, never the shared one.
 confhome="$work/confhome"; mkdir -p "$confhome/.himmel"
 printf 'HANDOVER_DIR=/some/conf/handovers\n' > "$confhome/.himmel/himmel.conf"
 preserve_vault3="$work/preserve-vault3"
 preserve_target3="$work/preserve-target3"; mkdir -p "$preserve_target3"
-out=$(HOME="$confhome" bash "$adopt" --profile luna --target "$preserve_target3" --luna-target "$preserve_vault3" 2>&1)
-hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$preserve_target3/.claude/settings.json" 2>/dev/null)
-[ "$hd" = "ABSENT" ] || fail "HIMMEL-7021 preserve: himmel.conf-configured HANDOVER_DIR was shadowed by a settings.json write ([$hd])"
-grepq "$out" 'himmel.conf' || fail "HIMMEL-7021 preserve: missing the himmel.conf-preserve message (got: $out)"
-echo "ok: HIMMEL-7021 preserves a himmel.conf HANDOVER_DIR (does not shadow it via settings.json)"
+HOME="$confhome" bash "$adopt" --profile luna --target "$preserve_target3" --luna-target "$preserve_vault3" >/dev/null 2>&1
+hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$preserve_target3/.claude/settings.json" 2>/dev/null || echo ABSENT)
+[ "$hd" = "ABSENT" ] || fail "HIMMEL-7021 preserve: himmel.conf-configured HANDOVER_DIR was written into the shared settings.json ([$hd])"
+[ "$(local_key "$preserve_target3" HANDOVER_DIR)" = "/some/conf/handovers" ] \
+  || fail "HIMMEL-7021 preserve: the himmel.conf HANDOVER_DIR did not reach the local file ([$(local_key "$preserve_target3" HANDOVER_DIR)])"
+echo "ok: HIMMEL-7021 a himmel.conf HANDOVER_DIR is copied into the local file, not the shared one"
 
-# An empty HANDOVER_DIR= reads as unset, so it must not suppress the wiring.
+# An empty HANDOVER_DIR= reads as unset, so nothing is copied.
 emptyhome="$work/emptyhome"; mkdir -p "$emptyhome/.himmel"
 printf 'HANDOVER_DIR=\n' > "$emptyhome/.himmel/himmel.conf"
 empty_vault="$work/empty-vault"
 empty_target="$work/empty-target"; mkdir -p "$empty_target"
 HOME="$emptyhome" bash "$adopt" --profile luna --target "$empty_target" --luna-target "$empty_vault" >/dev/null 2>&1
-hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$empty_target/.claude/settings.json" 2>/dev/null)
-[ -n "$hd" ] && [ "$hd" != "ABSENT" ] || fail "HIMMEL-7021 empty: an empty HANDOVER_DIR= in himmel.conf suppressed the settings.json wiring"
+[ "$(local_key "$empty_target" HANDOVER_DIR)" = "ABSENT" ] || fail "HIMMEL-7021 empty: an empty HANDOVER_DIR= in himmel.conf was copied as a value"
 echo "ok: HIMMEL-7021 an empty himmel.conf HANDOVER_DIR= does not count as configured"
 
 # A quoted-empty value parses empty too.
@@ -573,16 +549,16 @@ printf 'HANDOVER_DIR=""\n' > "$qhome/.himmel/himmel.conf"
 q_vault="$work/q-vault"
 q_target="$work/q-target"; mkdir -p "$q_target"
 HOME="$qhome" bash "$adopt" --profile luna --target "$q_target" --luna-target "$q_vault" >/dev/null 2>&1
-hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$q_target/.claude/settings.json" 2>/dev/null)
-[ -n "$hd" ] && [ "$hd" != "ABSENT" ] || fail "HIMMEL-7021 quoted-empty: HANDOVER_DIR=\"\" in himmel.conf suppressed the settings.json wiring"
-echo "ok: HIMMEL-7021 a quoted-empty himmel.conf HANDOVER_DIR does not count as configured"
+[ "$(shared_station_keys "$q_target")" = "[]" ] || fail "HIMMEL-7021 quoted-empty: a station key reached the shared settings.json"
+echo "ok: HIMMEL-7021 a quoted-empty himmel.conf HANDOVER_DIR writes no shared station key"
 
 # ── 4d. canonicalize a relative --luna-target ────────
-# A relative --luna-target must not persist a CWD-dependent relative path.
+# A relative --luna-target must not persist a CWD-dependent relative path
+# (user scope: the only scope that still writes HANDOVER_DIR into settings).
 relhome="$work/relhome"; mkdir -p "$relhome"
 relbase="$work/relbase"; mkdir -p "$relbase"
-( cd "$relbase" && HOME="$relhome" bash "$adopt" --profile luna --luna-target "rel-vault" >/dev/null )
-relsettings="$relbase/.claude/settings.json"
+( cd "$relbase" && HOME="$relhome" bash "$adopt" --profile luna --scope user --luna-target "rel-vault" >/dev/null )
+relsettings="$relhome/.claude/settings.json"
 hd=$(jq -r '.env.HANDOVER_DIR' "$relsettings" 2>/dev/null)
 expected_rel="$(norm "$relbase/rel-vault/handovers")"
 [ "$hd" = "$expected_rel" ] || fail "HIMMEL-839 canonicalize: relative --luna-target persisted a wrong/non-canonical HANDOVER_DIR ([$hd] != [$expected_rel])"
@@ -595,16 +571,16 @@ echo "ok: HIMMEL-839 canonicalizes a relative --luna-target to an absolute HANDO
 inline_vault="$work/inline-vault"
 inline_target="$work/inline-target"; mkdir -p "$inline_target"
 HOME="$base_home" bash "$adopt" --profile luna --target "$inline_target" --luna-target "$inline_vault" --handover-mode inline >/dev/null
-hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$inline_target/.claude/settings.json" 2>/dev/null)
+hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$inline_target/.claude/settings.json" 2>/dev/null || echo ABSENT)
 [ "$hd" = "ABSENT" ] || fail "handover.mode=inline still wired env.HANDOVER_DIR ([$hd])"
 [ -d "$inline_vault/handovers" ] && fail "handover.mode=inline must not create <vault>/handovers"
 echo "ok: HIMMEL-2466 handover.mode=inline leaves settings.json without env.HANDOVER_DIR"
 
-# ── 4f. control: --handover-mode external is still today's behaviour ──
+# ── 4f. control: --handover-mode external still wires HANDOVER_DIR (user scope) ──
 external_vault="$work/external-vault"
-external_target="$work/external-target"; mkdir -p "$external_target"
-HOME="$base_home" bash "$adopt" --profile luna --target "$external_target" --luna-target "$external_vault" --handover-mode external >/dev/null
-hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$external_target/.claude/settings.json" 2>/dev/null)
+external_home="$work/external-home"; mkdir -p "$external_home"
+HOME="$external_home" bash "$adopt" --profile luna --scope user --luna-target "$external_vault" --handover-mode external >/dev/null
+hd=$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$external_home/.claude/settings.json" 2>/dev/null)
 [ "$hd" = "$(norm "$external_vault/handovers")" ] || fail "HIMMEL-2466 control: --handover-mode external did not persist HANDOVER_DIR ([$hd])"
 echo "ok: HIMMEL-2466 control: --handover-mode external still wires HANDOVER_DIR"
 
@@ -614,15 +590,10 @@ HOME="$base_home" bash "$adopt" --profile all --scope project --target "$allrepo
 [ -f "$allrepo/scripts/worktree.sh" ] || fail "all: core did not land in --target"
 [ -f "$allvault/README.md" ] || fail "all: vault did not land in --luna-target"
 [ ! -f "$allrepo/README.md" ] || fail "all: vault scaffold leaked into the core --target"
-# F1: project scope wires LUNA_VAULT_PATH=$allvault into $allrepo/.claude.
-lv=$(jq -r '.env.LUNA_VAULT_PATH' "$allrepo/.claude/settings.json" 2>/dev/null)
-[ "$lv" = "$(norm "$allvault")" ] || fail "all/project did not persist LUNA_VAULT_PATH ([$lv] != [$(norm "$allvault")])"
-# same for HANDOVER_DIR=$allvault/handovers — this is the exact
-# --profile all repro shape from the ticket (VM adopter needed HANDOVER_DIR
-# set manually; adopt.sh should seed it).
-hd=$(jq -r '.env.HANDOVER_DIR' "$allrepo/.claude/settings.json" 2>/dev/null)
-[ "$hd" = "$(norm "$allvault/handovers")" ] || fail "all/project did not persist HANDOVER_DIR ([$hd] != [$(norm "$allvault/handovers")])"
-echo "ok: all routes core→--target, vault→--luna-target (no leak) + persists LUNA_VAULT_PATH + HANDOVER_DIR"
+[ "$(shared_station_keys "$allrepo")" = "[]" ] || fail "all/project wrote a station key into the shared settings.json ($(shared_station_keys "$allrepo"))"
+jq -e '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-session-wiki"))] | length == 1' "$allrepo/.claude/settings.local.json" >/dev/null 2>&1 \
+  || fail "all/project did not wire the SessionEnd hook into the local file"
+echo "ok: all routes core→--target, vault→--luna-target (no leak); no station key in the shared file, SessionEnd hook local"
 
 # ── 7. core/user idempotency (re-run into populated ~/.claude keeps 3) ────────
 HOME="$home" bash "$adopt" --profile core --scope user --target "$work/ignored" >/dev/null
@@ -1327,7 +1298,7 @@ out=$(PATH="$pcbin:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" \
   || fail "adopt failed: $out"
 [ -f "$cittarget/scripts/check-ci.sh" ] \
   || fail "check-ci.sh was not copied into the project"
-for cit_lib in non-gating-contexts.sh non-gating-contexts.txt; do
+for cit_lib in non-gating-contexts.sh non-gating-contexts.txt gh-quota.sh open-review-threads.sh; do
   [ -f "$cittarget/scripts/lib/$cit_lib" ] \
     || fail "check-ci.sh sources lib/$cit_lib but it was not copied into the project"
 done
@@ -1404,10 +1375,10 @@ up_cache 10 20
 out=$(up_run usage-preflight.sh) || fail "the project's usage-preflight.sh failed: $(cat "$work/usagepf-6965.err")"
 [ "$out" = "PROCEED" ] \
   || fail "the project's usage-preflight.sh did not PROCEED on a low-usage cache: $out $(cat "$work/usagepf-6965.err")"
-up_cache 10 99
+up_cache 10 100
 out=$(up_run usage-preflight.sh) || fail "usage-preflight.sh failed on a high-usage cache"
 [ "$out" = "SKIPPED-BANK" ] \
-  || fail "the project's usage-preflight.sh did not hold on a 99% seven_day cache: $out"
+  || fail "the project's usage-preflight.sh did not hold on a 100% seven_day cache: $out"
 [ ! -e "$uptarget/scripts/lib/bank-preflight.sh" ] || fail "the retired bank-preflight.sh was copied into the project" # old-term-ok
 grep -q '"verdict":"PROCEED"' "$uphome/.himmel/cadence-ledger.jsonl" \
   || fail "the preflight did not write its ledger row under the project's HOME"

@@ -27,6 +27,7 @@ export const ROLE_REQUIRES = {
   'code-ui': ['playwright@claude-plugins-official'],
   'lane-impl': ['lean-skills@himmel'],
   'worker-impl': ['himmel-ops@himmel'],
+  'maintainer-hooks': ['himmel-ops@himmel'],
   'worker-eval': ['himmel-ops@himmel'],
   'worker-docs': ['himmel-ops@himmel'],
   'worker-bus': ['himmel-ops@himmel'],
@@ -36,7 +37,8 @@ export const ROLE_REQUIRES = {
   'lane-content': ['obsidian-triage@himmel'],
   telegram: ['obsidian-triage@himmel'],
   chief: ['himmel-ops@himmel'],
-  bare: [], 'chief-relay': ['himmel-ops@himmel'], 'console-judge': ['himmel-ops@himmel'],
+  bare: [], 'chief-relay': ['himmel-ops@himmel'], 't3-relay': ['himmel-ops@himmel'], 'console-judge': ['himmel-ops@himmel'],
   'release-manager': ['himmel-ops@himmel'],
   readiness: ['himmel-ops@himmel'],
+  signer: ['himmel-ops@himmel'],
 };

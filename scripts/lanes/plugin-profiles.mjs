@@ -75,7 +75,11 @@ const GATE_ANCHOR_LITERAL_PR_CHECK_CONTEXT = 'Bash(bash "$HIMMEL_REPO/scripts/cr
 // client-side classifier claudex runs denies it.
 const GATE_ANCHOR_LITERAL_PR_CHECK_STEP0 = 'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh")';
 const GATE_ANCHOR_LITERALS = new Set([GATE_ANCHOR_LITERAL, GATE_ANCHOR_LITERAL_PR_CHECK_CONTEXT, GATE_ANCHOR_LITERAL_PR_CHECK_STEP0]);
-const WORKER_SESSION_PROFILES = new Set(['lane-impl', 'worker-impl', 'worker-bus', 'worker-eval', 'worker-docs', 'worker-e2e', 'worker-vm', 'lane-review', 'lane-content', 'chief-relay']);
+const MAINTAINER_ENV = {
+  'maintainer-hooks': { HIMMEL_MAINTAINER_ACTION: 'hook-edit', HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1' },
+};
+const envOf = (name, lane) => ((lane ?? 'native') === 'native' && Object.hasOwn(MAINTAINER_ENV, name) ? { env: { ...MAINTAINER_ENV[name] } } : {});
+const WORKER_SESSION_PROFILES = new Set(['maintainer-hooks', 'lane-impl', 'worker-impl','worker-bus', 'worker-eval', 'worker-docs', 'worker-e2e', 'worker-vm', 'lane-review', 'lane-content', 'chief-relay']);
 
 // The readiness role. Its whole model-facing capability is these two MCP tools, served by
 // the adapter in scripts/handover/chief-kit/readiness-tools.mjs; every native tool is denied as well
@@ -85,7 +89,7 @@ export const READINESS_PROFILE = 'readiness';
 export const READINESS_GRANTS = ['mcp__readiness__inspect', 'mcp__readiness__act'];
 export const READINESS_DENY = ['Bash', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Agent', 'Artifact'];
 // Everything that could widen the role is refused by name, not trimmed afterwards.
-const READINESS_FORBIDDEN_KEYS = ['gateAllow', 'chiefAllow', 'vmLaunch', 'denyTools', 'disableWorkflows', 'nativeDrop', 'disallowedTools', 'artifact'];
+const READINESS_FORBIDDEN_KEYS = ['gateAllow', 'chiefAllow', 'vmLaunch', 'denyTools', 'disableWorkflows', 'nativeDrop', 'disallowedTools', 'artifact', 'previewBrowser'];
 function validateReadinessSpec(errors, name, spec) {
   if (spec.readiness !== undefined && typeof spec.readiness !== 'boolean') errors.push(`profile "${name}" readiness must be a boolean`);
   if (spec.readiness === true && name !== READINESS_PROFILE) errors.push(`profile "${name}" readiness is restricted to the profile named ${READINESS_PROFILE}`);
@@ -103,8 +107,10 @@ function validateReadinessSpec(errors, name, spec) {
 // A bare tool name in permissions.deny removes the tool's definition from the
 // request payload; a scoped rule (Bash(rm *)) only blocks calls. denyTools is
 // therefore bare names only, and never a tool a worker works through.
-const TOOL_TRIM_PROTECTED = new Set(['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent', 'Task']);
+const TOOL_TRIM_PROTECTED = new Set(['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent', 'Task', 'REPL']);
 const BARE_TOOL_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+const RELAY_SHAPED_PROFILES = new Set(['t3-relay']);
+const RELAY_DENIABLE = new Set(['Agent', 'Task']);
 
 // The one rule only worker-vm adds: the sanctioned guest-launch script, relative,
 // with a tail for its args. Never ssh, claude, an absolute path or another script.
@@ -285,15 +291,15 @@ function checkNoDuplicates(errors, ids, message) {
 // profile and of the chief; every other profile keeps the full tool set.
 function validateToolTrim(errors, name, spec) {
   if (spec.denyTools === undefined && spec.disableWorkflows === undefined) return;
-  if (name !== 'bare' && name !== 'chief' && !WORKER_SESSION_PROFILES.has(name)) {
-    if (spec.denyTools !== undefined) errors.push(`profile "${name}" denyTools is restricted to worker-shaped profiles and chief`);
-    if (spec.disableWorkflows !== undefined) errors.push(`profile "${name}" disableWorkflows is restricted to worker-shaped profiles and chief`);
+  if (name !== 'bare' && name !== 'chief' && name !== 'signer' && !WORKER_SESSION_PROFILES.has(name)) {
+    if (spec.denyTools !== undefined && !RELAY_SHAPED_PROFILES.has(name)) errors.push(`profile "${name}" denyTools is restricted to worker-shaped profiles, relay-shaped profiles, chief and signer`);
+    if (spec.disableWorkflows !== undefined) errors.push(`profile "${name}" disableWorkflows is restricted to worker-shaped profiles, chief and signer`);
   }
   if (spec.denyTools !== undefined) {
     if (!Array.isArray(spec.denyTools) || !spec.denyTools.every((t) => typeof t === 'string' && BARE_TOOL_RE.test(t))) {
       errors.push(`profile "${name}" denyTools must be an array of bare tool names (a scoped rule leaves the definition in the payload)`);
     } else {
-      for (const t of spec.denyTools) if (TOOL_TRIM_PROTECTED.has(t)) errors.push(`profile "${name}" denyTools names ${t}, a tool a worker works through`);
+      for (const t of spec.denyTools) if (TOOL_TRIM_PROTECTED.has(t) && !(RELAY_SHAPED_PROFILES.has(name) && RELAY_DENIABLE.has(t))) errors.push(`profile "${name}" denyTools names ${t}, a tool a worker works through`);
     }
   }
   if (spec.disableWorkflows !== undefined && typeof spec.disableWorkflows !== 'boolean') errors.push(`profile "${name}" disableWorkflows must be a boolean`);
@@ -345,12 +351,20 @@ function validateProfileSpec(errors, name, spec, catalogSet, floorSet) {
     if (spec.disallowedTools !== undefined) errors.push('profile "bare" must not declare disallowedTools — bare has no base capability to restrict');
     if (spec.denyTools !== undefined) errors.push('profile "bare" must not declare denyTools — bare has no base capability to restrict');
     if (spec.disableWorkflows !== undefined) errors.push('profile "bare" must not declare disableWorkflows — bare has no base capability to restrict');
+    if (spec.previewBrowser !== undefined) errors.push('profile "bare" must not declare previewBrowser — bare is floor-only by construction');
   }
+  if (spec.env !== undefined) errors.push(`profile "${name}" must not declare env: a settings env comes only from the resolver's maintainer table`);
   validateReadinessSpec(errors, name, spec);
   validateToolTrim(errors, name, spec);
   if (spec.artifact !== undefined && typeof spec.artifact !== 'boolean') errors.push(`profile "${name}" artifact must be a boolean`);
   if (spec.gateAllow !== undefined && typeof spec.gateAllow !== 'boolean') {
     errors.push(`profile "${name}" gateAllow must be a boolean`);
+  }
+  if (spec.previewBrowser !== undefined && typeof spec.previewBrowser !== 'boolean') {
+    errors.push(`profile "${name}" previewBrowser must be a boolean`);
+  }
+  if (spec.previewBrowser === true && !WORKER_SESSION_PROFILES.has(name)) {
+    errors.push(`profile "${name}" previewBrowser is restricted to worker-shaped profiles`);
   }
   if (spec.vmLaunch !== undefined && (typeof spec.vmLaunch !== 'boolean' || (spec.vmLaunch && (name !== 'worker-vm' || spec.gateAllow !== true)))) {
     errors.push(`profile "${name}" vmLaunch must be a boolean, true only on worker-vm with gateAllow`);
@@ -521,17 +535,33 @@ function validateProfiles(errors, registry, profiles, catalogSet, floorSet) {
     if (spec?.vmLaunch === true && registry.vmLaunchAllow === undefined) {
       errors.push(`profile "${name}" vmLaunch requires the registry vmLaunchAllow list`);
     }
+    if (spec?.previewBrowser === true && registry.previewBrowserTools === undefined) {
+      errors.push(`profile "${name}" previewBrowser requires the registry previewBrowserTools list`);
+    }
+  }
+}
+
+const PREVIEW_TOOL_RE = /^preview_[a-z_]+$/;
+const previewBrowserRules = (registry, spec) => (spec?.previewBrowser === true ? (registry.previewBrowserTools ?? []).map((tool) => `mcp__t3-code__${tool}`) : []);
+function validatePreviewBrowserTools(errors, tools) {
+  if (tools === undefined) return;
+  if (!Array.isArray(tools) || tools.length === 0 || !tools.every((t) => typeof t === 'string' && PREVIEW_TOOL_RE.test(t)) || new Set(tools).size !== tools.length) {
+    errors.push('previewBrowserTools must be a non-empty array of distinct T3 preview tool names (preview_<name>)');
   }
 }
 
 // Registry-integrity check (design follow-up: a pre-commit floor-present guard).
 // Returns an array of human-readable problems ([] === valid). Kept separate from
 // resolveProfile so a resolve stays cheap and a validator can gate the JSON.
-export function validateRegistry(registry) {
+export function validateRegistry(registry, { requireT3RoleLimits = false } = {}) {
   const errors = [];
+  if (requireT3RoleLimits || registry?.t3RoleLimits !== undefined) {
+    validateT3RoleLimits(errors, registry?.t3RoleLimits);
+  }
   validateGateAllow(errors, registry?.gateAllow);
   validateVmLaunchAllow(errors, registry?.vmLaunchAllow);
   validateChiefAllow(errors, registry?.chiefAllow);
+  validatePreviewBrowserTools(errors, registry?.previewBrowserTools);
   validateRuleCapabilities(errors, registry);
   const floor = registry?.floor;
   const catalog = registry?.catalog;
@@ -558,6 +588,22 @@ export function validateRegistry(registry) {
   validateMcpAllow(errors, registry?.mcpAllow, registry?.mcpCatalog);
   if (profilesOk) validateProfiles(errors, registry, profiles, catalogSet, floorSet);
   return errors;
+}
+
+function validateT3RoleLimits(errors, limits) {
+  if (limits === null || typeof limits !== 'object' || Array.isArray(limits)) {
+    errors.push('t3RoleLimits must be an object');
+    return;
+  }
+  const roles = [
+    'chief', 'coordinator', 'design', 'claude_worker', 'claude_standard',
+    'codex_worker', 'antigravity_worker', 'grok_worker', 'default',
+  ];
+  for (const role of new Set([...roles, ...Object.keys(limits)])) {
+    if (!Number.isSafeInteger(limits[role]) || limits[role] <= 0) {
+      errors.push(`t3RoleLimits.${role} must be a positive integer`);
+    }
+  }
 }
 
 // Resolve a profile into a settings object, or null for the operator sentinel
@@ -665,6 +711,7 @@ export function resolveProfile(registry, name, opts = {}) {
   for (const server of (Array.isArray(spec?.mcpServers) ? spec.mcpServers : [])) {
     for (const tool of (registry.mcpAllow?.[server] ?? [])) mcpAllow.push(`mcp__${server}__${tool}`, `mcp__plugin_${server}_${server}__${tool}`);
   }
+  mcpAllow.push(...previewBrowserRules(registry, spec));
   if (spec?.gateAllow === true) {
     const allow = [...registry.gateAllow];
     if (spec.vmLaunch === true) allow.push(...registry.vmLaunchAllow);
@@ -674,7 +721,7 @@ export function resolveProfile(registry, name, opts = {}) {
       }
     }
     for (const rule of mcpAllow) if (!allow.includes(rule)) allow.push(rule);
-    return { enabledPlugins, permissions: { allow, ...denyOf(spec) }, ...disableOf(spec), ...autoModeTrustSettings(opts.forkNwos, opts.anchor),...listingSettings(registry, [name], enabledPlugins, opts) };
+    return { enabledPlugins, permissions: { allow, ...denyOf(spec) }, ...disableOf(spec), ...autoModeTrustSettings(opts.forkNwos, opts.anchor),...listingSettings(registry, [name], enabledPlugins, opts), ...envOf(name, opts.lane) };
   }
   const chiefAllow = spec?.chiefAllow === true ? (registry.chiefAllow ?? []) : [];
   const allow = [...chiefAllow, ...mcpAllow];
@@ -719,7 +766,7 @@ export function contextForProfile(registry, name) {
 // Profiles that cannot be members of a `--profile a,b` list: operator
 // injects nothing, bare skips base, and the role profiles carry guard semantics, so
 // none of them is additive. Shared with the launcher's --consult refusal.
-export const NON_ADDITIVE_PROFILES = ['operator', 'bare', 'chief', 'chief-relay', 'console-judge', 'release-manager', READINESS_PROFILE];
+export const NON_ADDITIVE_PROFILES = ['operator', 'bare', 'chief', 'chief-relay', 'console-judge', 'release-manager', READINESS_PROFILE, ...Object.keys(MAINTAINER_ENV)];
 
 // A comma list resolves to the UNION of its members. enabledPlugins is
 // an OR (a member's drop never switches off another member's enable), the floor
@@ -1061,7 +1108,7 @@ if (isMain(import.meta.url)) {
     }
     if (argv[0] === '--validate') {
       if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
-      const errs = validateRegistry(loadRegistry());
+      const errs = validateRegistry(loadRegistry(), { requireT3RoleLimits: true });
       if (errs.length) die(1, 'plugin-profiles: registry invalid:\n  - ' + errs.join('\n  - '));
       process.stdout.write('plugin-profiles: registry valid\n');
       process.exit(0);

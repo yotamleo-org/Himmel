@@ -16,8 +16,15 @@
 #                                                    drop those names' lines from every backup's .env
 #                                                    copy, keeping the manifest sha256 and digest true;
 #                                                    names only (migrate-env.sh, after a keyring move)
-#   config-audit.sh restore <id> [--script NAME]     put a backup's set back (audited, backed up)
-#   config-audit.sh watch                            alert on a deleted, truncated or key-losing file;
+#   config-audit.sh restore <id> [--file NAME] [--key NAME] [--yes] [--script NAME]
+#                                                    put a backup's set back, one file of it, or one
+#                                                    key (a dotted name in JSON; --file picks one when
+#                                                    two files hold it); audited, backed up. Its output
+#                                                    lists the key names it removes and changes ahead of
+#                                                    the result, and without --yes it writes nothing when
+#                                                    it would remove any
+#   config-audit.sh watch                            alert on a deleted, truncated or key-losing file, once a
+#                                                    re-read agrees on the same loss;
 #                                                    on a healthy read keep a value backup of the config files;
 #                                                    a key whose value now sits under a new name is a rename:
 #                                                    one information line on stderr, no alert
@@ -40,7 +47,7 @@
 # load_dotenv reads, ~/.himmel/himmel.conf, himmel.conf.local and config.json
 # (plus the written file when it is none of these, e.g. a settings.json). So a
 # restore brings back every key, including keys that lived in .env before the
-# split. A restore writes back the four set files a backup holds and nothing
+# split. A whole restore writes back the four set files a backup holds and nothing
 # else: it never deletes a file the backup lacks, and a settings.json copy under
 # extra/ is for recovery by hand (restoring hook wiring remotely could unwire a
 # newer guard). When a restored .env still holds behaviour or gate keys (a pre-split
@@ -89,6 +96,7 @@
 #
 # Seams (tests): HIMMEL_CONFIG_DIR (the station dir), HIMMEL_CONFIG_AUDIT_DIR,
 # HIMMEL_CONFIG_AUDIT_ENV_FILE (the .env of the set), HIMMEL_CONFIG_BACKUPS_KEEP,
+# HIMMEL_CONFIG_AUDIT_REREAD_MS (the wait before the re-read; default 2000),
 # HIMMEL_CONFIG_ALERT_CMD (replaces both alert sinks; called as `$CMD <text>`),
 # BRIDGE_ROOT, TELEGRAM_ACCESS_PATH. Under HIMMEL_TEST_FIXTURE=1 the default
 # sinks refuse unless BRIDGE_ROOT names a sandbox.
@@ -126,6 +134,8 @@ const read = (p) => { try { return fs.readFileSync(p); } catch { return null; } 
 const opt = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : dflt; };
 const mkdir = (d) => { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); };
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+const clean = (s) => String(s).replace(/[\x00-\x1f\x7f]/g, "?");
+const say = (line) => console.log(clean(line));
 
 // Key names of one file, with a per-key value digest kept in memory only.
 // JSON: dotted leaf paths through objects (an array is a leaf). null = unparseable.
@@ -414,7 +424,7 @@ function list() {
     }
     rows.push(`${x.id} ${x.ts} ${x.script || "-"} :: ${parts.length ? parts.join("; ") : "same as live"}`);
   }
-  console.log(rows.length ? rows.join("\n") : "no config backups");
+  console.log(rows.length ? rows.map(clean).join("\n") : "no config backups");
 }
 
 // What check adds to the loss rows: BACKUP <id> <age> for the newest backup that holds a file, and
@@ -434,21 +444,92 @@ function backupRows() {
   return rows;
 }
 
-function restore(id) {
+function keyOf(line) {
+  const l = line.replace(/\r$/, "");
+  if (/^\s*#/.test(l)) return "";
+  const i = l.indexOf("=");
+  return i < 1 ? "" : l.slice(0, i).trim().replace(/^export\s+/, "");
+}
+const isObject = (v) => Boolean(v && typeof v === "object" && !Array.isArray(v));
+const parseObject = (buf) => { try { const d = JSON.parse(buf.toString("utf8")); return isObject(d) ? d : null; } catch { return null; } };
+function jsonPaths(o, name, segs = [], out = []) {
+  for (const k of Object.keys(o)) {
+    if (k === "__proto__") continue;
+    const s = segs.concat(k);
+    if (s.join(".") === name) out.push(s);
+    if (isObject(o[k])) jsonPaths(o[k], name, s, out);
+  }
+  return out;
+}
+const hasKey = (n, buf, key) => {
+  if (!n.endsWith(".json")) { const k = keys(n, buf); return k.has(key); }
+  const d = parseObject(buf);
+  return Boolean(d && jsonPaths(d, key).length);
+};
+function withKey(n, live, copy, key) {
+  if (!n.endsWith(".json")) {
+    const mine = copy.toString("latin1").split("\n").filter((l) => keyOf(l) === key);
+    const lines = (live === null ? "" : live.toString("latin1")).split("\n");
+    const at = lines.findIndex((l) => keyOf(l) === key);
+    const kept = lines.filter((l) => keyOf(l) !== key);
+    kept.splice(at >= 0 ? at : kept[kept.length - 1] === "" ? kept.length - 1 : kept.length, 0, ...mine);
+    return Buffer.from(kept.join("\n"), "latin1");
+  }
+  const doc = live === null || !live.length ? {} : parseObject(live);
+  if (!doc) return null;
+  const from = parseObject(copy), segs = jsonPaths(from, key)[0], last = segs[segs.length - 1];
+  const value = segs.reduce((o, s) => o[s], from);
+  let to = doc;
+  for (const s of segs.slice(0, -1)) {
+    if (!Object.prototype.hasOwnProperty.call(to, s) || !isObject(to[s])) to[s] = {};
+    to = to[s];
+  }
+  if (live !== null && Object.prototype.hasOwnProperty.call(to, last) && JSON.stringify(to[last]) === JSON.stringify(value)) return live;
+  to[last] = value;
+  return Buffer.from(JSON.stringify(doc, null, 2) + "\n");
+}
+
+const inexact = (v) => typeof v === "number" ? !Number.isFinite(v) || Object.is(v, -0) || (Number.isInteger(v) && !Number.isSafeInteger(v))
+  : Boolean(v && typeof v === "object" && Object.values(v).some(inexact));
+
+function restore(id, key, file, yes) {
   const x = manifests().find((m) => m.id === id);
-  if (!ID.test(id) || !x) { console.log(`result=no-backup id=${id}`); process.exit(1); }
+  const stop = (line) => { say(line); process.exit(1); };
+  if (!ID.test(id) || !x) stop(`result=no-backup id=${id}`);
   // Every member is checked before the first file is written.
-  const todo = [];
+  let todo = [];
   for (const [n, p] of Object.entries(SET)) {
+    if (file && n !== file) continue;
     if (!p || !x.files || !x.files[n] || !x.files[n].sha256) continue;
     const b = read(path.join(x.dir, n));
-    if (b === null || sha(b) !== x.files[n].sha256) { console.log(`result=corrupt id=${id} file=${n}`); process.exit(1); }
+    if (b === null || sha(b) !== x.files[n].sha256) stop(`result=corrupt id=${id} file=${n}`);
     todo.push([n, p, b]);
   }
+  if (file && !todo.length) stop(`result=no-file id=${id} file=${file}`);
+  if (key) {
+    todo = todo.filter(([n, , b]) => hasKey(n, b, key));
+    if (!todo.length) stop(`result=no-key id=${id} key=${key}`);
+    if (todo.length > 1) stop(`result=ambiguous-key id=${id} key=${key} files=${todo.map((t) => t[0]).join(",")} (nothing was written; pass --file)`);
+    const [n, p, b] = todo[0];
+    if (n.endsWith(".json") && jsonPaths(parseObject(b), key).length > 1) stop(`result=ambiguous-key id=${id} key=${key} files=${n} (nothing was written; the name matches two places; pass --file alone)`);
+    const current = read(p);
+    if (n.endsWith(".json") && [b, current].some((buf) => buf !== null && inexact(parseObject(buf))))
+      stop(`result=inexact-number id=${id} file=${n} (rewriting it for one key would round a large number; nothing was written; pass --file alone)`);
+    const merged = withKey(n, current, b, key);
+    if (merged === null) stop(`result=unparseable id=${id} file=${n} (the live file cannot be parsed, so one key cannot be put into it; nothing was written)`);
+    todo = [[n, p, merged, current]];
+  }
+  let drops = false;
+  todo = todo.map(([n, p, b, live]) => [n, p, b, live === undefined ? read(p) : live]).filter(([, , b, live]) => live === null || !live.equals(b));
+  for (const [n, , b, live] of todo) {
+    const was = keys(n, live), d = diff(was, keys(n, b));
+    if (was === null && live.length) { drops = true; say(`plan ${n} remove: unknown (the live file cannot be parsed)`); }
+    if (d.keys_removed.length) { drops = true; say(`plan ${n} remove: ${d.keys_removed.join(",")}`); }
+    if (d.keys_changed.length) say(`plan ${n} change: ${d.keys_changed.join(",")}`);
+  }
+  if (drops && !yes) stop(`result=refused-removes-keys id=${id} (nothing was written; to remove them run it again with --yes, or from Telegram send the next code followed by the word yes)`);
   const out = [];
-  for (const [n, p, b] of todo) {
-    const live = read(p);
-    if (live !== null && live.equals(b)) continue;
+  for (const [n, p, b, live] of todo) {
     let real = p;
     try { real = fs.realpathSync(p); } catch { /* absent: write at the path itself */ }
     mkdir(path.dirname(real));
@@ -457,12 +538,17 @@ function restore(id) {
     const tmp = real + ".config-restore.tmp-" + process.pid;
     writeFile600(tmp, b);
     fs.chmodSync(tmp, mode);
+    const latest = read(p);
+    if (latest === null ? live !== null : live === null || !latest.equals(live)) {
+      fs.rmSync(tmp, { force: true });
+      stop(`result=live-changed id=${id} file=${n} (it changed after the plan was made; it is left as it is, run the restore again)`);
+    }
     fs.renameSync(tmp, real);
     const d = diff(keys(n, live), keys(n, b));
     out.push(n + (d.keys_added.length ? ` +${d.keys_added.join(",")}` : "") + (d.keys_removed.length ? ` -${d.keys_removed.join(",")}` : ""));
     console.log(`restored ${n} ${p}`);
   }
-  console.log(`result=restored id=${id} ${out.length ? out.join("; ") : "nothing differed"}`);
+  say(`result=restored id=${id} ${out.length ? out.join("; ") : "nothing differed"}`);
 }
 
 // Drops the lines of the names in <drop> from the .env copy of every backup, then
@@ -472,12 +558,6 @@ function restore(id) {
 // secret-named line left. Names only.
 function scrub(dry, drop, secrets) {
   const dropSet = new Set(drop.split(/\s+/).filter(Boolean)), secSet = new Set(secrets.split(/\s+/).filter(Boolean));
-  const keyOf = (line) => {
-    const l = line.replace(/\r$/, "");
-    if (/^\s*#/.test(l)) return "";
-    const i = l.indexOf("=");
-    return i < 1 ? "" : l.slice(0, i).trim().replace(/^export\s+/, "");
-  };
   for (const x of manifests()) {
     const f = x.files && x.files[".env"];
     if (!f || !f.sha256) continue;
@@ -506,6 +586,13 @@ function scrub(dry, drop, secrets) {
   }
 }
 
+function rereadAgrees(snap, ps) {
+  const ms = /^[0-9]{1,5}$/.test(E.HIMMEL_CONFIG_AUDIT_REREAD_MS || "") ? parseInt(E.HIMMEL_CONFIG_AUDIT_REREAD_MS, 10) : 2000;
+  if (ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const sig = (l) => JSON.stringify(l.map((p) => [p.file, p.kind, p.lost]));
+  return sig(problems(snap, snapshot()).filter(isLoss)) === sig(ps);
+}
+
 function watch(readOnly) {
   const live = snapshot();
   const snap = loadWatch();
@@ -515,7 +602,7 @@ function watch(readOnly) {
   if (!ps.length) {
     saveWatch(keepEnv(live, snap)); keepHealthy(); try { fs.unlinkSync(path.join(STATE, "alerted")); } catch {}
     const rn = all.filter((p) => p.kind === "renamed");
-    if (rn.length) console.log("INFO\tℹ️ himmel station config: " + rn.map((p) => `${p.path} renamed: ${renamed(p)}`).join("; ") + " (same values, nothing lost)");
+    if (rn.length) console.log("INFO\tℹ️ himmel station config: " + clean(rn.map((p) => `${p.path} renamed: ${renamed(p)}`).join("; ")) + " (same values, nothing lost)");
     return [];
   }
   for (const p of ps) p.backup = goodBackup(p);
@@ -525,8 +612,9 @@ function watch(readOnly) {
   let was = null;
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
   if (was === fp) return [];
+  if (!rereadAgrees(snap, ps)) return [];
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
-  console.log("ALERT\t" + fp + "\t" + text);
+  console.log("ALERT\t" + fp + "\t" + clean(text));
   return ps;
 }
 
@@ -534,7 +622,7 @@ try {
   if (verb === "pre") console.log(pre(argv[0], opt("--script", "")));
   else if (verb === "post") post(argv[0], argv[1], argv[2], opt("--script", ""), opt("--pid", ""));
   else if (verb === "list") list();
-  else if (verb === "restore") restore(argv[0]);
+  else if (verb === "restore") restore(argv[0], argv[1], argv[2], argv[3] === "yes");
   else if (verb === "scrub") { const dry = argv[0] === "--dry-run", a = dry ? argv.slice(1) : argv; scrub(dry, a[0] || "", a[1] || ""); }
   else if (verb === "watch") watch(false);
   else if (verb === "denied") appendRow(path.join(STATE, "audit.jsonl"), {
@@ -560,8 +648,8 @@ try {
     saveWatch(live); keepHealthy(); try { fs.unlinkSync(path.join(STATE, "alerted")); } catch {} console.log("result=accepted"); }
   else if (verb === "check") {
     const found = watch(true);
-    for (const p of found.filter(isLoss)) { p.backup = goodBackup(p); console.log(`LOSS\t${p.file}\t${p.kind}\t${p.lost.join(",") || "-"}\t${p.backup || "-"}\t${p.path}`); }
-    for (const p of found) for (const [from, to] of p.renames || []) console.log(`RENAME\t${p.file}\t${from}\t${to}\t${p.path}`);
+    for (const p of found.filter(isLoss)) { p.backup = goodBackup(p); console.log(`LOSS\t${p.file}\t${p.kind}\t${clean(p.lost.join(",")) || "-"}\t${p.backup || "-"}\t${p.path}`); }
+    for (const p of found) for (const [from, to] of p.renames || []) console.log(`RENAME\t${p.file}\t${clean(from)}\t${clean(to)}\t${p.path}`);
     for (const p of found.filter((x) => x.kind === "unknown")) console.log(`UNKNOWN\t${p.file}\t${p.why}\t${p.path}`);
     for (const r of backupRows()) console.log(r);
   }
@@ -683,19 +771,23 @@ _ca_map_forward() {
 }
 
 _ca_restore() {
-    local id="$1" script="$2" out rc n f bid
+    local id="$1" script="$2" key="$3" file="$4" yes="$5" out rc n f bid
     case "$id" in [0-9]*T[0-9]*Z-*) ;; *) echo "result=no-backup id=$id"; return 1 ;; esac
     # The live set first, so the restore itself can be undone; no undo backup, no restore.
     bid="$(_ca_node pre "$(_himmel_config_dir)/config.json" --script "$script")" \
         || { echo "result=no-undo-backup id=$id (the live set could not be backed up; nothing was written)"; return 1; }
-    out="$(_ca_node restore "$id")"; rc=$?
+    out="$(_ca_node restore "$id" "$key" "$file" "$yes")"; rc=$?
     printf '%s\n' "$out" | grep -v '^restored '
     # A write that failed midway still audits the files it already replaced.
     while IFS= read -r n; do
         case "$n" in "restored "*) ;; *) continue ;; esac
         f="${n#restored * }"
         _ca_node post "$bid" "$f" restore --script "$script" --pid "$$" || echo "config-audit: WARN: no audit row for $f" >&2
-        case "$n" in "restored .env "*) _ca_map_forward ;; esac
+        case "$n" in "restored .env "*)
+            if [ -z "$key$file" ]; then _ca_map_forward
+            else echo "restore: migrate-env.sh was not run, because it writes other files and keys; a behaviour or gate key put back into .env stays there"
+            fi ;;
+        esac
     done <<EOF
 $out
 EOF
@@ -722,7 +814,20 @@ config_audit_main() {
         post) [ "$#" -eq 3 ] || _ca_usage; _ca_node post "$1" "$2" "$3" --script "$script" --pid "$pid" ;;
         list) _ca_node list ;;
         scrub) _ca_node scrub "$@" ;;
-        restore) [ "$#" -eq 1 ] || _ca_usage; _ca_restore "$1" "${script:-config-audit restore}" ;;
+        restore)
+            local rid="" rkey="" rfile="" ryes=""
+            while [ "$#" -gt 0 ]; do
+                case "$1" in
+                    --key) [ -z "$rkey" ] && [ -n "${2:-}" ] || _ca_usage; rkey="$2"; shift ;;
+                    --file) [ -z "$rfile" ] && [ -n "${2:-}" ] || _ca_usage; rfile="$2"; shift ;;
+                    --yes) ryes=yes ;;
+                    -*) _ca_usage ;;
+                    *) [ -z "$rid" ] || _ca_usage; rid="$1" ;;
+                esac
+                shift
+            done
+            [ -n "$rid" ] || _ca_usage
+            _ca_restore "$rid" "${script:-config-audit restore}" "$rkey" "$rfile" "$ryes" ;;
         watch) _ca_watch ;;
         accept) [ "$#" -eq 0 ] || [ "$*" = --live ] || _ca_usage; _ca_node accept "$@" ;;
         denied) [ "$#" -eq 2 ] || _ca_usage; _ca_node denied "$1" "$2" --script "$script" --pid "$pid" ;;

@@ -70,6 +70,7 @@ export XDG_RUNTIME_DIR="$tmp/pinned-xdg-runtime"
 # ~/.claude/himmel (a suite must not touch shared state).
 export HIMMELCTL_CACHE_DIR="$tmp/pinned-himmelctl-cache"
 export HIMMEL_CONFIG_DIR="$tmp/pinned-himmel-config"
+export JIRA_PROJECTS=HIMMEL,PROJ
 # the single-writer register lives under $HOME/.himmel/state/holds; pinned, so no launch here can seed the real one.
 REAL_HOME="$HOME"
 export HOME="$tmp/pinned-home"
@@ -159,7 +160,7 @@ mk_launch_stubs() {
   cat > "$dir/konsole" <<'KONSOLE_EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$(dirname "$0")/record"
-env | grep -E '^(HIMMEL_HOLD_KEY|HIMMEL_HOLD_DOC|HIMMEL_HOLD_LABEL|WRITE_HOLD_OK|IMPL_GUARD_OK|INLINE_IMPL_OK|HIMMEL_CONSOLE|HIMMEL_CONSOLE_LEG|HEADED_ARM_REQUIRED_AUTOCOMPACT|HIMMEL_LEAN_WORKER_SESSION|WORKER_SESSION_CLAUDE_BIN|WORKER_SESSION_REMOTE_CONTROL|WORKER_SESSION_PROFILE_SETTINGS|WORKER_SESSION_PROFILE_PREFACE|WORKER_SESSION_PROFILE_MCP_CONFIG|WORKER_SESSION_PROFILE_NO_SETTING_SOURCES|CHIEF_CONTEXT|HANDOVER_DIR|HIMMEL_CONSOLE_NAME|CLAUDE_CODE_EFFORT_LEVEL|HEADED_ARM_WORKER_CLAUDE_BIN|HIMMEL_CONSOLE_JUDGE_EFFORT|HIMMEL_CONSOLE_JUDGE_DOC|HIMMEL_CONSOLE_JUDGE_QID|HIMMEL_CONSOLE_JUDGE|HIMMEL_WORKER_SESSION_CONTEXT_MODE|HIMMEL_WORKER_SESSION_AUTOCOMPACT|HIMMEL_WORKER_SESSION_CONTEXT_SHARE|WORKER_SESSION_LANE|CADENCE_USAGE_LANE|CODEX_MODEL|HIMMEL_READINESS|WORKER_SESSION_READINESS_CATALOG)=' > "$(dirname "$0")/env-record"
+env | grep -E '^(HIMMEL_HOLD_KEY|HIMMEL_HOLD_DOC|HIMMEL_HOLD_LABEL|WRITE_HOLD_OK|IMPL_GUARD_OK|INLINE_IMPL_OK|HIMMEL_CONSOLE|HIMMEL_CONSOLE_LEG|HEADED_ARM_REQUIRED_AUTOCOMPACT|HIMMEL_LEAN_WORKER_SESSION|WORKER_SESSION_CLAUDE_BIN|WORKER_SESSION_REMOTE_CONTROL|WORKER_SESSION_CODE_MODE|WORKER_SESSION_PROFILE_SETTINGS|WORKER_SESSION_PROFILE_PREFACE|WORKER_SESSION_PROFILE_MCP_CONFIG|WORKER_SESSION_PROFILE_NO_SETTING_SOURCES|CHIEF_CONTEXT|HANDOVER_DIR|HIMMEL_CONSOLE_NAME|CLAUDE_CODE_EFFORT_LEVEL|HEADED_ARM_WORKER_CLAUDE_BIN|HIMMEL_CONSOLE_JUDGE_EFFORT|HIMMEL_CONSOLE_JUDGE_DOC|HIMMEL_CONSOLE_JUDGE_QID|HIMMEL_CONSOLE_JUDGE|HIMMEL_WORKER_SESSION_CONTEXT_MODE|HIMMEL_WORKER_SESSION_AUTOCOMPACT|HIMMEL_WORKER_SESSION_CONTEXT_SHARE|WORKER_SESSION_LANE|CADENCE_USAGE_LANE|CODEX_MODEL|HIMMEL_READINESS|WORKER_SESSION_READINESS_CATALOG)=' > "$(dirname "$0")/env-record"
 : > "$(dirname "$0")/confirmable"
 sleep 5
 KONSOLE_EOF
@@ -275,6 +276,27 @@ printf '%s\n' '#!/usr/bin/env bash' \
   'env | grep -E "^CADENCE_USAGE_(WORKER|LANE|LAUNCH)=" | sort > "$REC_PREFLIGHT_OUT"' \
   'echo PROCEED' > "$REC_PREFLIGHT"
 chmod 755 "$REC_PREFLIGHT"
+mk_guard_probe() {
+  local probe="$1" state="$2"
+  mkdir -p "$state/anchor/scripts/lib" "$(dirname "$probe")" || return 1
+  cp "$3" "$state/anchor/scripts/lib/chokepoint-seam-guard.sh" || return 1
+  cp "$4" "$state/anchor/scripts/chokepoints.json" || return 1
+  git -c init.defaultBranch=main init -q "$state/anchor" || return 1
+  # shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the probe runs.
+  printf '%s\n' '#!/usr/bin/env bash' "s=$(printf '%q' "$state")" 'p="$s/proc.$$"' \
+    'mkdir -p "$p/self" "$p/1" "$p/20"; : > "$p/self/stat"' \
+    'printf "1 (systemd) S 0 1 1 0\n" > "$p/1/stat"; printf "20 (bash) S 1 1 1 0\n" > "$p/20/stat"' \
+    ': > "$p/1/cmdline"; printf "bash\0" > "$p/20/cmdline"' \
+    'cat "/proc/$$/environ" > "$p/20/environ"; cp "$p/20/environ" "$s/environ"' \
+    'gate() { (. "$s/anchor/scripts/lib/chokepoint-seam-guard.sh" && _csg_gate "$p" 20 scripts/lib/usage-preflight.sh) 2>"$s/$1"; }' \
+    'rc=0; gate gate.err || rc=$?' \
+    'printf "HIMMEL_CONSOLE_LEG=1\0" >> "$p/20/environ"' \
+    'crc=0; gate control.err || crc=$?' \
+    'echo "$rc" > "$s/verdict"; echo "$crc" > "$s/control"; rm -rf "$p"' \
+    '[ "$rc" -eq 0 ] || { cat "$s/gate.err" >&2; exit 96; }' \
+    'echo PROCEED' > "$probe"
+  chmod 755 "$probe"
+}
 # RUN_WORKER_ARGS: the leading profile flags. Default is a REAL
 # profile - a launch that no longer exists unprofiled is the shape a chief
 # dispatches - and only a case whose subject IS the unprofiled path sets

@@ -228,6 +228,7 @@ for (const command of WORKER_SESSION_SANCTIONED) {
 const TRUST_DIR = /(^|\s)(\S*\/)?scripts\/(cr|guardrails|hooks)\//;
 const QUIET_SUITE = /^(SUITE_LOCK_WAIT=60 )?bash scripts\/quiet-run\.sh suite -- bash (scripts|templates\/luna-second-brain\/scripts)(\/[a-z-]+)*\/test-\*\.sh$/;
 const LITERAL_FILE = /^(bash|bun|nohup bun) [A-Za-z0-9_./-]+\.(sh|ts|mjs|js):\*$/;
+const QMD_BOUNDED = /^bash scripts\/lib\/qmd-bounded\.sh (query|search|vsearch|get|multi-get|ls|status):\*$/;
 
 // The pre-existing PROJECT-level rule in .claude/settings.json,
 // `Bash(bash scripts/cr/cr-scores.sh)` — a genuine exact literal (no `:*`
@@ -252,7 +253,7 @@ test('every path-naming Bash allow rule is a per-file literal, a step-0 literal 
     .filter((b) => /(^|\s)(\.\/)?(scripts|tests|marketplace|templates)\//.test(b));
   assert.ok(pathRules.length > 10, 'anti-vacuity: expected the per-script rules');
   for (const body of pathRules) {
-    if (STEP0.includes(body) || EXACT_LITERALS.includes(body) || PROJECT_EXACT_LITERALS.includes(body) || QUIET_SUITE.test(body)) continue;
+    if (STEP0.includes(body) || EXACT_LITERALS.includes(body) || PROJECT_EXACT_LITERALS.includes(body) || QUIET_SUITE.test(body) || QMD_BOUNDED.test(body)) continue;
     assert.match(body, LITERAL_FILE, `not a per-file literal rule: ${body}`);
     assert.ok(!body.includes('..') && !body.includes('//'), `path trick in rule: ${body}`);
     assert.ok(!TRUST_DIR.test(body), `trust-root prefix rule: ${body}`);
@@ -346,6 +347,7 @@ function readyGoNextCommands() {
     mkdirSync(lib, { recursive: true });
     copyFileSync(join(REPO_ROOT, 'scripts/handover/chief-kit/ready-go.sh'), join(kit, 'ready-go.sh'));
     copyFileSync(join(REPO_ROOT, 'scripts/lib/git-clean.sh'), join(lib, 'git-clean.sh'));
+    copyFileSync(join(REPO_ROOT, 'scripts/lib/gate-repo-resolver.sh'), join(lib, 'gate-repo-resolver.sh'));
     writeFileSync(join(kit, 'ready-check.sh'), 'echo "[PASS] 7. coverage"\necho "READY-CHECK PASS"\n');
     writeFileSync(join(lib, 'go-gate.sh'), 'trust_path_check() { printf "%s\\n" "${STUB_TRUST:-none}"; }\n');
     writeFileSync(join(dir, 'gh'), '#!/usr/bin/env bash\ncase "$*" in\n*nameWithOwner*) echo o/r;;\n*defaultBranchRef*) echo main;;\n*title*) echo "fix(x): [HIMMEL-1] t";;\nesac\n', { mode: 0o755 });
@@ -424,7 +426,6 @@ const WORKER_FACING_DOCS = ['docs/handover/worker-brief-template.md', 'docs/hand
 const MERGE_ANCHOR = '/home/u/himmel';
 const CHIEF_RENDERED_ALLOW = resolveProfile(REG, 'chief', { installed: [] }).permissions?.allow ?? [];
 const WORKER_RENDERED_ALLOW = [...ALLOW, ...resolveProfile(REG, 'worker-impl', { installed: [], anchor: MERGE_ANCHOR }).permissions.allow];
-// the worker messages auto-go.sh and verdict-go.sh print: `GO <pr> <head> - merge with: bash %q...`, the first %q being the anchor path
 function mergePrintfCommands() {
   const out = [];
   for (const f of printingShellFiles()) {
@@ -452,7 +453,7 @@ test('every printed merge-on-green and merge-fork-pr command matches one allow p
   const printfs = mergePrintfCommands();
   assert.ok(spans.some((s) => s.worker) && spans.some((s) => !s.worker), 'anti-vacuity: worker-facing and chief-facing doc spans');
   assert.ok(spans.length >= 4, `anti-vacuity: expected the doc spans, got ${spans.length}`);
-  assert.equal(printfs.length, 2, 'anti-vacuity: the auto-go and verdict-go worker messages');
+  assert.equal(printfs.length, 2, 'anti-vacuity: the worker GO message go-deliver.sh words for go.sh, auto-go, verdict-go and go-batch, with and without --go');
   const bad = [];
   for (const hit of [...spans, ...printfs]) {
     const problems = mergePrintedProblems(hit);
@@ -467,4 +468,56 @@ test('the merge printed-form check refuses the retired relative worker spelling 
   assert.notDeepEqual(mergePrintedProblems({ command: 'timeout 90 bash scripts/handover/merge-on-green.sh 1', worker: false }), []);
   assert.deepEqual(mergePrintedProblems({ command: 'bash <anchor>/scripts/handover/merge-on-green.sh --jira-transition --go f', worker: true }), []);
   assert.deepEqual(mergePrintedProblems({ command: 'bash scripts/handover/merge-fork-pr.sh o/r 1 a', worker: false }), []);
+});
+
+const DENY = SETTINGS.permissions.deny.filter((r) => r.startsWith('Bash('));
+const RTK_TWINS = ['git', 'gh', 'find', 'grep', 'ls', 'read', 'npm', 'npx', 'pip install', 'bun test', 'recall', 'gain']
+  .map((v) => `Bash(rtk ${v} *)`);
+
+test('the project file carries no blanket rtk rule and every rtk allow rule is a named twin', () => {
+  assert.ok(!SETTINGS.permissions.allow.includes('Bash(rtk *)'), 'Bash(rtk *) is as wide as bash *');
+  const rtk = ALLOW.filter((r) => r.startsWith('Bash(rtk '));
+  assert.deepEqual([...rtk].sort(), [...RTK_TWINS].sort());
+});
+
+for (const command of ['rtk proxy bash -c x', 'rtk run x', 'rtk bypass x', 'rtk err x', 'rtk test x', 'rtk summary x', 'rtk curl https://x']) {
+  test(`no project allow rule matches an rtk subcommand that runs an arbitrary command: ${command}`, () => {
+    assert.deepEqual(matching(ALLOW, command), []);
+  });
+}
+
+const GRAPHQL_HIDDEN = [
+  "api graphql -f query='mutation { mergePullRequest(input:{}) { clientMutationId } }'",
+  'api graphql -F query=@q.gql',
+  'api graphql --input q.json',
+  'api graphql -f query="$Q"',
+  "api /graphql -f query='mutation{x}'",
+  "api -X POST graphql -f query='mutation{x}'",
+  "api -f query='mutation{x}' graphql",
+  'api -F query=@q.gql graphql',
+  'api --input q.json graphql',
+  'api -f query="$Q" graphql',
+];
+for (const prefix of ['gh', 'rtk gh']) {
+  for (const tail of GRAPHQL_HIDDEN) {
+    const command = `${prefix} ${tail}`;
+    test(`a GraphQL mutation or hidden query matches a deny rule: ${command}`, () => {
+      assert.ok(matching(DENY, command).length > 0, `no deny rule matches ${command}`);
+    });
+  }
+  const read = `${prefix} api graphql -f query='query { repository(owner:"o", name:"r") { pullRequest(number:1) { state } } }'`;
+  test(`a plain inline GraphQL read matches no deny rule and is allowed: ${read}`, () => {
+    assert.deepEqual(matching(DENY, read), []);
+    assert.ok(matching(ALLOW, read).length > 0, `no allow rule matches ${read}`);
+  });
+}
+
+test('qmd runs through qmd-bounded.sh verb rules, and dispatch-trusted has a project rule', () => {
+  for (const verb of ['query', 'search', 'vsearch', 'get', 'multi-get', 'ls', 'status']) {
+    assert.ok(ALLOW.includes(`Bash(bash scripts/lib/qmd-bounded.sh ${verb}:*)`), `missing qmd-bounded ${verb}`);
+  }
+  assert.ok(matching(ALLOW, 'bash scripts/lib/qmd-bounded.sh query -c luna "x"').length > 0);
+  assert.deepEqual(matching(ALLOW, 'bash scripts/lib/qmd-bounded.sh/../../cr/x.sh'), []);
+  assert.deepEqual(matching(ALLOW, 'qmd query x'), []);
+  assert.ok(matching(ALLOW, 'bash scripts/hermes/dispatch-trusted.sh --x').length > 0);
 });

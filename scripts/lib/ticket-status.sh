@@ -58,10 +58,11 @@
 #   D4b no PR, a completes=yes merge row         no-write + miss stage=done-pending
 #   D5  no PR, an owner not provably ended       In Progress
 #   D5d as D5c, but the merged PR's remainder names its owner (a deferred -> KEY line, or a Remaining:
-#       line with `owner: KEY` or an arrow to KEY, or naming a chief step, or an `owed -> chief|operator by
-#       YYYY-MM-DD` step, read from the merge row or the PR body): To Do, the owner in TS_D5D_OWNER
-#       (`chief by 2026-11-22` for an owed step)
-#   D5c no PR, the latest merge row contract=no  In Progress (a partial: work remains)
+#       line with `owner: KEY` or an arrow to KEY, or naming a chief step, or an `owed -> chief|operator|proof by
+#       YYYY-MM-DD` step, read from the merge row or the PR body): To Do (In Progress for an owner
+#       `proof by <date>` on an In Progress ticket), the owner in TS_D5D_OWNER (`chief by 2026-11-22` for an owed step)
+#   D5c no PR, the latest merge row contract=no  To Do (a partial: work remains, nobody on it), the wrapped
+#       owner's lock released or not
 #       or, no merge row at all, a merged PR whose first [KEY] is the ticket
 #       (TS_STAGE=merged-no-row, TS_MERGED_PR); an unreadable merged list or merge-row
 #       filter is no-write + miss. D5c and D5d need a wrapped owner or no worker doc at all;
@@ -69,7 +70,7 @@
 #   D6  no PR, the owner WRAPPED or HALTED       To Do (the resume state)
 #       and no other recorded worker holds its lock
 #   D6n as D6, but the ticket is In Progress and the owner's brief says Completes ticket: no
-#       above ## Results: derived equals current, so no move
+#       above ## Results: To Do, its lock released or not
 #   D7  no PR, no worker doc, not at IN CI or no D5d/D5c   no-write
 #
 # Env: TICKET_STATUS_STATE_DIR (default ~/.himmel/state), WORKER_SESSION_JIRA_CLI (the Jira
@@ -134,6 +135,16 @@ ticket_key_from_title() {
     local re='\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\]'
     [[ "$1" =~ $re ]] || return 1
     printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+ticket_keys_from_title() {
+    local re='\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\]' rest="$1" found=1
+    while [[ "$rest" =~ $re ]]; do
+        printf '%s\n' "${BASH_REMATCH[1]}"
+        rest=${rest#*"${BASH_REMATCH[0]}"}
+        found=0
+    done
+    return "$found"
 }
 
 status_event() {
@@ -354,7 +365,12 @@ ts_marker_newest() {
     local line newest="" bullets rc dir=.
     local succession_re='^- [0-9]{1,2}:[0-9]{2} SUCCESSION([^A-Za-z0-9-]|$)'
     case "$1" in */*) dir=${1%/*}; [ -n "$dir" ] || dir=/ ;; esac
-    if [ ! -e "$1" ] && [ ! -L "$1" ] && [ -d "$dir" ] && [ -x "$dir" ]; then return 2; fi
+    if [ ! -e "$1" ] && [ ! -L "$1" ]; then
+        while [ ! -e "$dir" ] && [ ! -L "$dir" ]; do
+            case "$dir" in */?*) dir=${dir%/*}; [ -n "$dir" ] || dir=/ ;; *) dir=. ;; esac
+        done
+        if [ -d "$dir" ] && [ -x "$dir" ]; then return 2; fi
+    fi
     [ -f "$1" ] && [ -r "$1" ] || return 1
     [ "$(tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ] 2>/dev/null || return 1 # read-sink-ok: $1 is a worker handover doc path (the worker record, --doc, or status-drift's <key>-N*.md scan under --docs-dir or the handover root), only byte counts come out
     bullets=$(grep -a '^-' -- "$1" 2>/dev/null) && rc=0 || rc=$? # read-sink-ok: $1 is a worker handover doc path (the worker record, --doc, or status-drift's <key>-N*.md scan under --docs-dir or the handover root), bullet lines only, only a marker word comes out
@@ -471,6 +487,11 @@ _ts_no_live_session_on() {
     return 0
 }
 
+_ts_derive_worker_state() {
+    _ts_worker_state "$1"
+    [ "$TS_DOC_GONE" != yes ] || TS_WORKER_STATE=wrapped
+}
+
 # _ts_worker_state <doc> [<disposition>] — ts_worker_state without the subshell: sets
 # TS_WORKER_STATE and TS_LOCK_HELD (yes | no | "" when the lock was not read) and TS_LOCK_DEAD
 # (yes: the lock answered rc 12 with status STALE-DEAD; no: rc 12 with any other status; "" otherwise).
@@ -478,7 +499,7 @@ _ts_no_live_session_on() {
 # passes it as the JSON word `disposition` prints; only such a word is taken, anything else is read here.
 _ts_worker_state() {
     local marker out rc hb hb_epoch age=0 warn
-    TS_LOCK_HELD="" TS_LOCK_DEAD="" TS_OPEN_EVIDENCE="" TS_ABANDONED=""
+    TS_LOCK_HELD="" TS_LOCK_DEAD="" TS_OPEN_EVIDENCE="" TS_ABANDONED="" TS_DOC_GONE=""
     [ -n "$1" ] || { TS_WORKER_STATE=unknown; return 0; }
     local attempt_protected terminal="" marker_unread="" doc_absent=""
     case "${2-}" in
@@ -493,7 +514,7 @@ _ts_worker_state() {
     marker=$(ts_marker_newest "$1") && rc=0 || rc=$?
     case "$rc" in 0) ;; 2) doc_absent=yes ;; *) marker_unread=yes ;; esac
     case "$marker" in WRAPPED|HALTED) TS_WORKER_STATE=wrapped; return 0 ;; esac
-    [ -z "$marker$marker_unread$doc_absent" ] || TS_OPEN_EVIDENCE=yes
+    [ -z "$marker$marker_unread" ] || TS_OPEN_EVIDENCE=yes
     if [ -n "${TICKET_STATUS_QUEUE_LOCK:-}" ]; then
         out=$("$TICKET_STATUS_QUEUE_LOCK" status "$1" 2>/dev/null); rc=$?
     else
@@ -507,6 +528,7 @@ _ts_worker_state() {
     if [ "$rc" -eq 12 ]; then
         if grep -q '^status: STALE-DEAD' <<<"$out"; then TS_LOCK_DEAD=yes; else TS_LOCK_DEAD=no; fi
     fi
+    if [ -n "$doc_absent" ] && [ "$TS_LOCK_HELD" = no ] && [ "$attempt_protected" != '"launched"' ]; then TS_DOC_GONE=yes; fi
     # A terminal receipt with a free lock and no marker at all is the failed or finished launch with nothing after it.
     # A held lock, or any marker that is not an end marker (it is later than the receipt or was never wrapped), decides below.
     if [ -n "$terminal" ] && [ "$TS_LOCK_HELD" = no ] && [ -z "$marker" ] && [ -z "$marker_unread" ]; then TS_WORKER_STATE=wrapped; return 0; fi
@@ -845,14 +867,9 @@ _ts_brief_completes_no() {
     [ "$flag" = no ]
 }
 
-# _ts_derive_d6 <doc> — the wrapped worker with nothing else to hold the ticket: To Do (D6), except that
-# an In Progress ticket whose brief says Completes ticket: no stays where it is (D6n, a noop).
 _ts_derive_d6() {
-    if [ "$TS_J_STATUS" = "In Progress" ] && _ts_brief_completes_no "$1"; then
-        TS_DERIVED="In Progress"; TS_RULE=D6n
-    else
-        TS_DERIVED="To Do"; TS_RULE=D6
-    fi
+    TS_DERIVED="To Do"; TS_RULE=D6
+    if [ "$TS_J_STATUS" = "In Progress" ] && _ts_brief_completes_no "$1"; then TS_RULE=D6n; fi
 }
 
 _ts_other_worker_keeps_ownership() {
@@ -860,8 +877,18 @@ _ts_other_worker_keeps_ownership() {
     [ "$TS_LOCK_HELD" != no ] || [ "$TS_OPEN_EVIDENCE" = yes ]
 }
 
+_ts_bucket_docs() {
+    local f
+    for f in "${2%/*}/$1"-N*.md; do [ -f "$f" ] && printf '%s\n' "$f"; done
+    return 0
+}
+
+_ts_unrecorded_sibling_keeps_ownership() {
+    [ "$TS_WORKER_STATE" != wrapped ] && [ "$TS_LOCK_HELD" != no ]
+}
+
 ts_derive() {
-    local key="$1" num head base rd class latch threads s rule best=9 r doc rc other owner=""
+    local key="$1" num head base rd class latch threads s rule best=9 r doc rc other owner="" recorded=""
     TS_DERIVED=""; TS_RULE=""; TS_RESULT=""; TS_STAGE=""; TS_PR_STATE=""; TS_HEADS=""; TS_WORKER_STATE=none; TS_MERGED_PR=""; TS_D5D_OWNER=""
     TS_LOCK_HELD=""; TS_LOCK_DEAD=""; TS_LOCK_SEEN=false; TS_GONE=0; TS_OWNER_DOC=""
     ts_read_jira "$key" || { _ts_no_write miss "" get; return 0; }
@@ -873,7 +900,7 @@ ts_derive() {
     TS_GONE=$(jq -r '.lock_gone_sweeps // 0' <<<"$TS_REC")
     case "$TS_GONE" in ''|*[!0-9]*) TS_GONE=0 ;; esac
     if [ -n "$doc" ]; then
-        _ts_worker_state "$doc"
+        _ts_derive_worker_state "$doc"
         # A held lock is seen and resets the count; only a sweep counts a gone lock,
         # and only for a lock this station saw held, so a cloud worker never reaches D6.
         if [ "$TS_LOCK_HELD" = yes ]; then
@@ -884,12 +911,22 @@ ts_derive() {
         fi
     fi
     if [ "$TS_WORKER_STATE" = wrapped ]; then
+        recorded=$(jq -r '(.docs // [])[]' <<<"$TS_REC")
         while IFS= read -r other; do
             [ -n "$other" ] && [ "$other" != "$doc" ] || continue
-            _ts_worker_state "$other"
+            _ts_derive_worker_state "$other"
             _ts_other_worker_keeps_ownership || continue
             owner=$TS_WORKER_STATE; TS_OWNER_DOC=$other; break
-        done <<<"$(jq -r '(.docs // [])[]' <<<"$TS_REC")"
+        done <<<"$recorded"
+        if [ -z "$owner" ]; then
+            while IFS= read -r other; do
+                [ -n "$other" ] && [ "$other" != "$doc" ] || continue
+                grep -qxF -- "$other" <<<"$recorded" && continue
+                _ts_derive_worker_state "$other"
+                _ts_unrecorded_sibling_keeps_ownership || continue
+                owner=$TS_WORKER_STATE; TS_OWNER_DOC=$other; break
+            done <<<"$(_ts_bucket_docs "$key" "$doc")"
+        fi
         TS_WORKER_STATE=${owner:-wrapped}
     fi
     if [ -z "${TS_SNAPSHOT_DIR:-}" ] && ! ts_scan_gate ticket-status graphql core; then _ts_no_write miss "" gh; return 0; fi
@@ -930,15 +967,18 @@ ts_derive() {
     fi
 }
 
-# _ts_derive_merged <KEY> — rules D5d and D5c of a key with no open PR (an unreadable log or merged list is
-# no-write + miss). rc 1 = neither matched, nothing set.
+_ts_derive_d5d() {
+    TS_DERIVED="To Do"; TS_RULE=D5d
+    case "$TS_D5D_OWNER" in "proof by "*) [ "$TS_J_STATUS" != "In Progress" ] || TS_DERIVED="In Progress" ;; esac
+}
+
 _ts_derive_merged() {
     local rc=0
     ts_partial_merge "$1" || rc=$?
     if [ "$rc" -eq 2 ]; then _ts_no_write miss "" log
     elif [ "$rc" -eq 0 ]; then
-        if _ts_d5d "$1" "$TS_ML_PR" "$TS_ML_REPO" "$TS_ML_OWED" "$TS_ML_OWED_DUE"; then TS_DERIVED="To Do"; TS_RULE=D5d
-        else TS_DERIVED="In Progress"; TS_RULE=D5c
+        if _ts_d5d "$1" "$TS_ML_PR" "$TS_ML_REPO" "$TS_ML_OWED" "$TS_ML_OWED_DUE"; then _ts_derive_d5d
+        else TS_DERIVED="To Do"; TS_RULE=D5c
         fi
     else
         rc=0; ts_has_merge_row "$1" || rc=$?
@@ -947,8 +987,8 @@ _ts_derive_merged() {
         rc=0; ts_merged_no_row "$1" || rc=$?
         [ "$rc" -ne 2 ] || { _ts_no_write miss "" gh; return 0; }
         [ "$rc" -eq 0 ] || return 1
-        if _ts_d5d "$1" "$TS_MERGED_PR"; then TS_DERIVED="To Do"; TS_RULE=D5d; TS_STAGE=merged-no-row
-        else TS_DERIVED="In Progress"; TS_RULE=D5c; TS_STAGE=merged-no-row
+        if _ts_d5d "$1" "$TS_MERGED_PR"; then _ts_derive_d5d; TS_STAGE=merged-no-row
+        else TS_DERIVED="To Do"; TS_RULE=D5c; TS_STAGE=merged-no-row
         fi
     fi
 }

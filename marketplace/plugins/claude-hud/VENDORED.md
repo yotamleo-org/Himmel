@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork (HI
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32 (HIMMEL-8388)
 pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   2480cf735aa7441909c441696c57b30683664cc6cf56959b5da0f1dc7c510503  # sha256 over VENDORED.manifest
+vendored_tree_hash:   40d2d58866394cb10701e55610fa35757dae7c6d876a783bda3fe076aa703ddb  # sha256 over VENDORED.manifest
 vendored_at:          2026-10-31
 ```
 
@@ -63,6 +63,16 @@ protected: editing it without bumping the pin trips the guard.
 > makes the drift guard protect *more* upstream files, not fewer.
 
 ## Fork delta
+
+- **Per-worktree `git status` cache (HIMMEL-11821):** `getGitStatus` in `src/git.ts` (built
+  to `dist/git.js`) keeps the whole parsed status (branch, ahead/behind, file counts, line
+  diffs) in `${XDG_CACHE_HOME:-~/.cache}/himmel/claude-hud-git-<hash of worktree path>.json`,
+  keyed on the `HEAD` file, the commit it names, the index's mtime and size, and
+  `packed-refs`, and dropped after 5 s (`refreshMs`, for untracked files and unstaged edits).
+  A hit starts no git program; any unreadable or corrupt file runs git as before. It is
+  skipped when `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` or
+  `GIT_CEILING_DIRECTORIES` is set. Tests:
+  `tests/git-cache.test.js`.
 
 - **Display config (HIMMEL-6136):** `config/himmel-config.json` sets
   `display.showEffortLevel: true` and `display.contextValue: "both"` so the
@@ -432,7 +442,8 @@ protected: editing it without bumping the pin trips the guard.
   re-vendor): upstream `939eb66`, `d46bbd7` (v0.9.0) and `33b51db` (v0.10.0)
   still pin `brace-expansion` 5.0.6, so the HIMMEL-2138, HIMMEL-2274 and
   HIMMEL-4085 re-vendors kept the 5.0.9 floor per the re-vendor rule below rather than taking upstream's
-  lockfile. Dependabot does NOT run
+  lockfile; `cross-spawn` 7.0.6 → 7.1.2 (dev-only transitive, Dependabot
+  PR #6541, lockfile-only, `package.json` unchanged). Dependabot does NOT run
   `check-hud-drift.sh --write`, so each such bump needs a follow-up pin re-record
   commit (`--write`, then commit `VENDORED.md` + `VENDORED.manifest`) or every
   contributor commit trips the pre-commit drift gate. `pinned_commit` /

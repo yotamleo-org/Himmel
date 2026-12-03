@@ -283,7 +283,7 @@ update_hermes() {
             return 0
         fi
         if [ "$here" != "$there" ]; then
-            echo "    update available — run /himmel-update (no --check) to pull + reinstall."
+            echo "    update available — run /himmel-ops:himmel-update (no --check) to pull + reinstall."
             _ver_row hermes "${here:0:7}" "${there:0:7}" behind
         else
             echo "    hermes is current."
@@ -427,6 +427,60 @@ update_hermes() {
     return 0
 }
 
+review_panels_in_flight() {
+    local rows pid args word exact i script line proc="${HIMMEL_UPDATE_PROC_ROOT:-/proc}"
+    local -a argv
+    rows=$(ps -ww -eo pid=,args= 2>/dev/null) || return 1
+    while read -r pid args; do
+        case "$args" in *critic-panel.sh*|*panel-first-pass.sh*|*critic-first-pass.sh*) ;; *) continue ;; esac
+        argv=() exact=0
+        if [ -r "$proc/$pid/cmdline" ]; then
+            while IFS= read -r -d '' word; do argv+=("$word"); exact=1; done 2>/dev/null < "$proc/$pid/cmdline"
+        fi
+        [ "$exact" = 1 ] || read -r -a argv <<< "$args"
+        case "${argv[0]##*/}" in bash|sh) ;; *) continue ;; esac
+        i=1
+        while [[ ${argv[i]-} == [-+]* ]]; do
+            [[ ${argv[i]} =~ ^-[a-zA-Z]*c ]] && continue 2
+            [[ ${argv[i]} =~ ^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$ ]] && i=$((i + 1))
+            i=$((i + 1))
+        done
+        if [ "$exact" = 0 ]; then
+            while [ "$i" -lt "${#argv[@]}" ] && [[ ! ${argv[i]} =~ (^|/)(critic-panel|panel-first-pass|critic-first-pass)\.sh$ ]]; do i=$((i + 1)); done
+        fi
+        script=${argv[i]-}; script=${script##*/}
+        case "$script" in critic-panel.sh|panel-first-pass.sh|critic-first-pass.sh) ;; *) continue ;; esac
+        line="pid $pid $script"
+        for ((i = i + 1; i < ${#argv[@]}; i++)); do
+            case "${argv[i]}" in --branch|--head) line="$line ${argv[i]} ${argv[i + 1]-}" ;; esac
+        done
+        printf '%s\n' "$line"
+    done <<< "$rows"
+    return 0
+}
+
+wait_for_review_panels() {
+    local bound="${HIMMEL_UPDATE_GATEWAY_WAIT_SECS:-300}" waited=0 step panels
+    case "$bound" in ''|*[!0-9]*) bound=300 ;; esac
+    bound=$((10#$bound))
+    while :; do
+        if ! panels=$(review_panels_in_flight); then
+            GATEWAY_HELD_FOR="could not read the process list, so a running review cannot be ruled out"
+            return 1
+        fi
+        [ -z "$panels" ] && return 0
+        panels=${panels//$'\n'/; }
+        if [ "$waited" -ge "$bound" ]; then
+            GATEWAY_HELD_FOR="waited ${waited}s for the review panel still running: $panels"
+            return 1
+        fi
+        [ "$waited" -eq 0 ] && echo "    waiting up to ${bound}s for a running review panel before the gateway restart: $panels"
+        step=$((bound - waited)); [ "$step" -gt 10 ] && step=10
+        sleep "$step"
+        waited=$((waited + step))
+    done
+}
+
 # restart_hermes_gateways <old_head> <new_head> — a
 # running hermes-gateway unit keeps stale modules in memory until restarted.
 # Stations run either the per-profile shape (hermes-gateway-<profile>.service)
@@ -454,8 +508,14 @@ restart_hermes_gateways() {
     units=$(printf '%s\n' "$units" | awk '{print $1}')
     [ -z "$units" ] && return 0
     echo "    hermes checkout moved — restarting running hermes-gateway units..."
+    local left="${units//$'\n'/ }"
     while IFS= read -r unit; do
         [ -z "$unit" ] && continue
+        if ! wait_for_review_panels; then
+            echo "    pending: hermes-gateway restart NOT done (these units still run pre-pull code) — $GATEWAY_HELD_FOR — after that review ends, run: systemctl --user restart $left"
+            return 0
+        fi
+        left="${left#"$unit"}"; left="${left# }"
         if systemctl --user restart "$unit" >/dev/null 2>&1; then
             echo "    restarted $unit"
         else
@@ -474,7 +534,7 @@ restart_hermes_gateways() {
 # Running the INSTALLER is a first-install action, so on its own the sanitize
 # would happen once — while a later codex plugin re-sync/update re-adds
 # `description`, silently unloading the hooks again with nothing to re-clean them.
-# Hence this step: it re-runs the installer on /himmel-update, so phase 3 (and
+# Hence this step: it re-runs the installer on /himmel-ops:himmel-update, so phase 3 (and
 # therefore the sanitize) runs on UPDATES TOO, not just at first install,
 # alongside the Claude marketplace
 # re-sync. install-himmel-codex.sh is non-destructive + idempotent (re-runs are
@@ -511,7 +571,7 @@ update_codex() {
         return 0
     fi
     if [ "$mode" = "check" ]; then
-        echo "    codex provisioned — /himmel-update (no --check) will re-sync plugins."
+        echo "    codex provisioned — /himmel-ops:himmel-update (no --check) will re-sync plugins."
         return 0
     fi
     # apply: idempotent re-provision (marketplace + plugin set only).
@@ -523,12 +583,13 @@ update_codex() {
 
 update_antigravity_backstop() {
     local mode="$1"
-    local t3_home="${T3CODE_HOME:-$HOME/.t3}"
     local installer="$ROOT/scripts/antigravity/install-antigravity-backstop.sh"
-    [ -f "$installer" ] || return 0
-    if [ ! -d "$t3_home/userdata/providers/antigravity" ] && [ ! -d "$HOME/.gemini" ] && ! command -v agy >/dev/null 2>&1; then
-        return 0
-    fi
+    local setup_lib="$ROOT/scripts/t3/harness-setup.sh"
+    [ -f "$installer" ] && [ -f "$setup_lib" ] || return 0
+    # shellcheck source=scripts/t3/harness-setup.sh
+    # shellcheck disable=SC1091
+    . "$setup_lib"
+    harness_setup antigravity || return 0
     echo ""
     echo "==> antigravity user-scope hook backstop"
     if [ "$mode" = "check" ]; then
@@ -641,7 +702,7 @@ _sync_codex_cli() {
     echo "    codex $inst -> $latest available (installed via ${owner:-unknown}: $path)."
     if [ "$mode" = "check" ]; then
         _probe_tool_row codex skipped "$inst -> $latest update available — run without --check"
-        _ver_row codex "$inst" "$latest" behind "run /himmel-update to upgrade"
+        _ver_row codex "$inst" "$latest" behind "run /himmel-ops:himmel-update to upgrade"
         return 0
     fi
     local standalone_update=0 help_text=""
@@ -750,7 +811,7 @@ _sync_claude_cli() {
     fi
     if [ "$mode" = "check" ]; then
         _probe_tool_row claude skipped "$inst -> ${latest:-?} update available — run without --check"
-        _ver_row claude "$inst" "${latest:--}" behind "run /himmel-update to upgrade" # launch-profile-ok: version-table label, not a launch; launch-guard-ok: version-table label, not a launch
+        _ver_row claude "$inst" "${latest:--}" behind "run /himmel-ops:himmel-update to upgrade" # launch-profile-ok: version-table label, not a launch; launch-guard-ok: version-table label, not a launch
         return 0
     fi
     if [ "$owner" = "brew" ] || [ "$owner" = "pacman" ] || [ ! -O "$path" ] || [ ! -w "$path" ]; then
@@ -1297,7 +1358,7 @@ reconcile_plugins() {
         echo "    skip: jq not on PATH (cannot reconcile plugin set)."
         return 0
     fi
-    # Adopter-safe default: WARN-only. `/himmel-update` must never silently
+    # Adopter-safe default: WARN-only. `/himmel-ops:himmel-update` must never silently
     # disable a plugin an adopter intentionally enabled — it reports the drift
     # and stops. Enforcement (writing the floor) is OPT-IN via
     # HIMMEL_RECONCILE_PLUGINS (1/all/true) — set once per machine so the
@@ -1317,7 +1378,7 @@ reconcile_plugins() {
             || echo "    warn: plugin-set reconcile failed (non-fatal) — run bash scripts/machine-setup/reconcile-enabled-plugins.sh yourself." >&2
     fi
     if [ "$do_apply" -eq 0 ] && [ "$mode" = "apply" ]; then
-        echo "    (warn-only: set HIMMEL_RECONCILE_PLUGINS=1 to have /himmel-update enforce the lean floor;"
+        echo "    (warn-only: set HIMMEL_RECONCILE_PLUGINS=1 to have /himmel-ops:himmel-update enforce the lean floor;"
         echo "     or apply once now: bash scripts/machine-setup/reconcile-enabled-plugins.sh)"
     fi
     return 0
@@ -1481,6 +1542,66 @@ run_env_migration() {
     return 0
 }
 
+sync_agy_profiles() {
+    local file="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" script="$ROOT/scripts/t3/antigravity-profiles.sh" out rc=0 names ready sep p
+    if [ ! -f "$script" ]; then
+        echo "==> Antigravity profiles: skipped (scripts/t3/antigravity-profiles.sh is not in this checkout)"
+        STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="script missing"
+        return 0
+    fi
+    bash "$script" --flag-on >/dev/null 2>&1 || rc=$?
+    case "$rc" in
+        0) ;;
+        1)
+            echo "==> Antigravity profiles: skipped (flag agy_design_profile is off)"
+            STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="flag agy_design_profile is off"
+            return 0 ;;
+        *)
+            echo "==> Antigravity profiles: failed (flag agy_design_profile has a bad value or its reader cannot load; want 1, 0, on or off)"
+            STATUS_agy_profiles="failed"; DETAIL_agy_profiles="bad agy_design_profile value or an unreadable flag reader; see scripts/lib/flags.sh"
+            return 1 ;;
+    esac
+    rc=0
+    if [ ! -f "$file" ]; then
+        echo "==> Antigravity profiles: skipped (T3 Code not installed: no settings file)"
+        STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="T3 Code not installed"
+        return 0
+    fi
+    if ! command -v jq >/dev/null 2>&1; then
+        echo "==> Antigravity profiles: skipped (jq is not on PATH)"
+        STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="jq missing"
+        return 0
+    fi
+    echo ""
+    echo "==> Antigravity profiles"
+    out=$(bash "$script" --apply 2>&1) || rc=$?
+    printf '%s\n' "$out" | sed 's/^/    /'
+    if [ "$rc" -ne 0 ]; then
+        STATUS_agy_profiles="failed"; DETAIL_agy_profiles="see the report above; no instance is added for a home that did not pass"
+        return 1
+    fi
+    if ! names=$(bash "$script" --list 2>&1); then
+        printf '%s\n' "$names" | sed 's/^/    /'
+        STATUS_agy_profiles="failed"; DETAIL_agy_profiles="the profile list could not be read; see the report above"
+        return 1
+    fi
+    ready=""
+    for p in $names; do
+        if bash "$script" --check --profile "$p" >/dev/null 2>&1; then ready="$ready $p"; else echo "    antigravity_$p is not ready (run --check --profile $p to see why); no allowlist line for it"; fi
+    done
+    if [ -n "$ready" ]; then
+        echo "    add these ids to the .t3.instance_narrow array in ~/.himmel/config.json (himmel never writes that file):"
+        sep=""
+        for p in $ready; do printf '%s      "antigravity_%s"' "$sep" "$p"; sep=$',\n'; done
+        echo ""
+    fi
+    case "$out" in
+        *WROTE*|*LOGIN-LINKED*) STATUS_agy_profiles="updated"; DETAIL_agy_profiles="homes set up; paste the allowlist lines above" ;;
+        *) STATUS_agy_profiles="up-to-date"; DETAIL_agy_profiles="every profile home already set up" ;;
+    esac
+    return 0
+}
+
 sync_t3_providers() {
     local file="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" out rc=0
     if [ ! -f "$file" ]; then
@@ -1501,13 +1622,49 @@ sync_t3_providers() {
         0:*"(no change)"*)
             STATUS_t3_providers="up-to-date"; DETAIL_t3_providers="every profile already has an instance" ;;
         0:*)
-            STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file; add the new ids to .t3.instance_allowlist" ;;
+            STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file; add the new ids to .t3.instance_narrow" ;;
         3:*)
             STATUS_t3_providers="failed"; DETAIL_t3_providers="refused: an instance names a bypass flag; nothing written"
             return 1 ;;
         *)
             STATUS_t3_providers="failed"; DETAIL_t3_providers="settings file unchanged; see the report above"
             return 1 ;;
+    esac
+    return 0
+}
+
+sync_harness_links() {
+    local script="$ROOT/scripts/t3/harness-links.sh" out rc=0
+    if [ ! -f "$script" ]; then
+        echo "==> Harness skill links: skipped (scripts/t3/harness-links.sh is not in this checkout)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="script missing"
+        return 0
+    fi
+    if ! command -v jq >/dev/null 2>&1; then
+        echo "==> Harness skill links: skipped (jq is not on PATH)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="jq missing"
+        return 0
+    fi
+    echo ""
+    echo "==> Harness skill links"
+    out=$(bash "$script" --apply 2>&1) || rc=$?
+    printf '%s\n' "$out" | sed 's/^/    /'
+    if [ "$rc" -ne 0 ]; then
+        STATUS_harness_links="failed"; DETAIL_harness_links="see the report above"
+        return 1
+    fi
+    case "$out" in
+        *"(no change)"*)
+            STATUS_harness_links="up-to-date"
+            case "$out" in
+                *WARN*|*NEEDS-APPROVAL*)
+                    DETAIL_harness_links="no links changed; see warnings above" ;;
+                *)
+                    DETAIL_harness_links="every set-up harness home already linked" ;;
+            esac
+            ;;
+        *)
+            STATUS_harness_links="updated"; DETAIL_harness_links="reconciled skill links in set-up harness homes" ;;
     esac
     return 0
 }
@@ -1620,8 +1777,12 @@ STATUS_graph="";                      DETAIL_graph=""
 STATUS_env_migration="";              DETAIL_env_migration=""
 STATUS_cron_runner_migration="";      DETAIL_cron_runner_migration=""
 STATUS_t3_providers="";               DETAIL_t3_providers=""
+STATUS_agy_profiles="";               DETAIL_agy_profiles=""
+STATUS_harness_links="";              DETAIL_harness_links=""
 # The config UI rebuild + service restart is advisory too: its row prints only when the pulled range touched scripts/config-ui.
 STATUS_config_ui="";                  DETAIL_config_ui=""
+STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
+STATUS_bypass_daemon="";              DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
 # probe-mode station tools (rtk, ...) are advisory too.
 # Their count is registry-driven, so rows accumulate here as "name|status|detail"
 # lines (written by sync_probe_tools, read back by print_status_table) instead of
@@ -1916,6 +2077,76 @@ update_config_ui() {
     return 0
 }
 
+update_luna_mcp() {
+    local dir="$ROOT/marketplace/plugins/luna-mcp" unit="luna-mcp.service" from to changed="" log served
+    [ -f "$dir/package.json" ] || return 0
+    from="${PULL_HEAD_BEFORE:-}"
+    to=$(git rev-parse HEAD 2>/dev/null) || to=""
+    { [ -n "$from" ] && [ -n "$to" ] && [ "$from" != "$to" ]; } || return 0
+    changed=$(git diff --name-only "$from" "$to" -- marketplace/plugins/luna-mcp/src marketplace/plugins/luna-mcp/package.json marketplace/plugins/luna-mcp/package-lock.json marketplace/plugins/luna-mcp/tsconfig.json 2>/dev/null) || changed=""
+    [ -n "$changed" ] || return 0
+    echo ""
+    echo "==> luna-mcp rebuild (marketplace/plugins/luna-mcp/dist)"
+    served=$(cd "$HOME/.local/share/himmel/luna-mcp" 2>/dev/null && pwd -P) || served=""
+    if [ "$served" != "$(cd "$dir" && pwd -P)" ]; then
+        STATUS_luna_mcp="skipped"; DETAIL_luna_mcp="$unit runs ~/.local/share/himmel/luna-mcp (${served:-absent}), not this checkout — nothing rebuilt or restarted"
+        return 0
+    fi
+    if ! command -v systemctl >/dev/null 2>&1; then
+        STATUS_luna_mcp="skipped"; DETAIL_luna_mcp="systemctl not found — nothing rebuilt or restarted"
+        return 0
+    fi
+    if ! systemctl --user cat "$unit" >/dev/null 2>&1; then
+        STATUS_luna_mcp="skipped"; DETAIL_luna_mcp="$unit is not installed (or the user bus did not answer) — nothing rebuilt or restarted"
+        return 0
+    fi
+    if ! command -v npm >/dev/null 2>&1; then
+        STATUS_luna_mcp="skipped"; DETAIL_luna_mcp="npm not on PATH — $unit still runs the old build; by hand: (cd marketplace/plugins/luna-mcp && npm install && npm run build), then systemctl --user try-restart $unit"
+        return 0
+    fi
+    if ! log=$( (cd "$dir" && npm install --silent && npm run build --silent) 2>&1 ); then
+        printf '%s\n' "$log" | tail -20 | sed 's/^/    /'
+        STATUS_luna_mcp="failed"; DETAIL_luna_mcp="build failed — $unit left running on the old build; by hand: (cd marketplace/plugins/luna-mcp && npm install && npm run build), then systemctl --user try-restart $unit"
+        return 1
+    fi
+    if systemctl --user try-restart "$unit" >/dev/null 2>&1; then
+        STATUS_luna_mcp="updated"; DETAIL_luna_mcp="rebuilt, $unit try-restarted (a stopped unit stays stopped)"
+        return 0
+    fi
+    STATUS_luna_mcp="failed"; DETAIL_luna_mcp="rebuilt but systemctl --user try-restart $unit failed — restart it by hand"
+    return 1
+}
+
+update_bypass_daemon() { # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    local mode="$1" svc="$ROOT/scripts/station-ops/bypass-service.sh" out rc line arg=()
+    [ -f "$svc" ] || return 0
+    if [ "$mode" != "check" ] && [ "$(git -C "$ROOT" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
+        return 0
+    fi
+    [ "$mode" != "check" ] || arg=(--check)
+    out=$(bash "$svc" restart-if-changed ${arg[@]+"${arg[@]}"} 2>&1); rc=$?
+    line=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | head -n 1)
+    [ "$rc" -ne 0 ] || case "$line" in
+        current*) return 0 ;;
+        restarted*)
+            echo ""; echo "==> bypass launch daemon"; echo "    $line" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            STATUS_bypass_daemon="updated"; DETAIL_bypass_daemon="its script changed; the unit was restarted through the service manager" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            return 0 ;;
+        "would restart"*)
+            STATUS_bypass_daemon="skipped"; DETAIL_bypass_daemon="check mode — would restart the bypass daemon unit (its script changed)" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            return 0 ;;
+        not-enabled:*|inactive:*)
+            if [ "$mode" != "force" ] && [ ! -f "$HOME/.himmel/state/bypass-service/config" ]; then return 0; fi
+            echo ""; echo "==> bypass launch daemon"; echo "    $line" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            STATUS_bypass_daemon="skipped"; DETAIL_bypass_daemon="${line#*: }" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            return 0 ;;
+    esac
+    echo ""; echo "==> bypass launch daemon"; echo "    ${line:-no answer from bypass-service.sh}" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    STATUS_bypass_daemon="failed"; DETAIL_bypass_daemon="${line#failed: }" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    [ -n "$line" ] || DETAIL_bypass_daemon="bypass-service.sh restart-if-changed gave no answer (rc $rc)" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    return 1
+}
+
 # 4. qmd fork update. qmd ships from the himmel FORK, pinned by commit SHA
 #    (scripts/lib/qmd-bin.sh) — `git pull` of THIS checkout
 #    never touches that separate clone. qmd_install() (sourced from
@@ -2008,7 +2239,7 @@ qmd_daemon_serving() {
     command -v curl >/dev/null 2>&1 || return 1
     tok="$(bash "$hdrs" --token-for "$url" 2>/dev/null)"
     if [ -n "$tok" ]; then
-        body="$(printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -s -m 2 --noproxy '*' -K - -X POST \
+        body="$(printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -q -s -m 2 --noproxy '*' -g -K - -X POST \
             -H 'Content-Type: application/json' \
             -H 'Accept: application/json, text/event-stream' \
             -d "$payload" "$url" 2>/dev/null)" || return 1
@@ -2231,12 +2462,24 @@ update_luna_template() {
         return 0
     fi
     if [ ! -d "$vault" ]; then
-        STATUS_luna_template="skipped"; DETAIL_luna_template="vault dir not found ($vault)$note"
+        STATUS_luna_template="skipped"; DETAIL_luna_template="LUNA_VAULT_PATH is set but is not a directory$note"
         return 0
     fi
     if [ ! -f "$upgrade" ]; then
         STATUS_luna_template="skipped"; DETAIL_luna_template="upgrade.sh not found ($upgrade)"
         return 0
+    fi
+
+    local pc_note=""
+    if ! command -v pre-commit >/dev/null 2>&1; then
+        local pc_fix
+        if command -v uv >/dev/null 2>&1; then pc_fix="uv tool install pre-commit"
+        elif command -v pipx >/dev/null 2>&1; then pc_fix="pipx install pre-commit"
+        elif [ "$(uname -s)" = "Darwin" ]; then pc_fix="brew install uv, then uv tool install pre-commit"
+        else pc_fix="bash scripts/machine-setup/ubuntu.sh (installs the checksum-pinned uv), then uv tool install pre-commit"
+        fi
+        echo "    FIX: pre-commit is not on PATH — the vault's git hooks (the secret scan) need it, so the upgrade fails closed. Install: $pc_fix"
+        pc_note=" — pre-commit is not on PATH (install: $pc_fix)"
     fi
 
     local flag="--check"
@@ -2286,7 +2529,7 @@ EOF
         return 0
     fi
     STATUS_luna_template="failed"
-    if [ -f "$vault/_CLAUDE.md.template-merge" ]; then DETAIL_luna_template="upgrade.sh exited $rc — see docs/luna, resolve any _CLAUDE.md.template-merge conflict"; else DETAIL_luna_template="upgrade.sh exited $rc — ${out%%$'\n'*}"; fi
+    if [ -f "$vault/_CLAUDE.md.template-merge" ]; then DETAIL_luna_template="upgrade.sh exited $rc$pc_note — see docs/luna, resolve any _CLAUDE.md.template-merge conflict"; else DETAIL_luna_template="upgrade.sh exited $rc$pc_note — ${out%%$'\n'*}"; fi
     return 1
 }
 
@@ -2332,8 +2575,20 @@ EOF
     if [ -n "$STATUS_config_ui" ]; then
         printf '    %-14s %-14s %s\n' "config_ui" "$STATUS_config_ui" "$DETAIL_config_ui"
     fi
+    if [ -n "$STATUS_luna_mcp" ]; then
+        printf '    %-14s %-14s %s\n' "luna_mcp" "$STATUS_luna_mcp" "$DETAIL_luna_mcp"
+    fi
+    if [ -n "$STATUS_bypass_daemon" ]; then # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        printf '    %-14s %-14s %s\n' "bypass_daemon" "$STATUS_bypass_daemon" "$DETAIL_bypass_daemon" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    fi
+    if [ -n "$STATUS_agy_profiles" ]; then
+        printf '    %-14s %-14s %s\n' "agy_profiles" "$STATUS_agy_profiles" "$DETAIL_agy_profiles"
+    fi
     if [ -n "$STATUS_t3_providers" ]; then
         printf '    %-14s %-14s %s\n' "t3_providers" "$STATUS_t3_providers" "$DETAIL_t3_providers"
+    fi
+    if [ -n "$STATUS_harness_links" ]; then
+        printf '    %-14s %-14s %s\n' "harness_links" "$STATUS_harness_links" "$DETAIL_harness_links"
     fi
     local pt_name pt_status pt_detail
     while IFS='|' read -r pt_name pt_status pt_detail; do
@@ -2511,7 +2766,7 @@ check_pull() {
         case "$ahead" in 0|"?") ;; *) ahead_note="ahead $ahead" ;; esac
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" current "$ahead_note"
     elif [ "$behind" != "?" ]; then
-        echo "status:   $behind commit(s) behind — run /himmel-update (or bash scripts/himmel-update.sh) to pull."
+        echo "status:   $behind commit(s) behind — run /himmel-ops:himmel-update (or bash scripts/himmel-update.sh) to pull."
         STATUS_pull="skipped"; DETAIL_pull="$behind commit(s) behind — run without --check to pull"
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" behind "$behind commit(s) behind $upstream"
     else
@@ -2577,7 +2832,7 @@ EOF
 # Registry tag_release/probe entries that declare an `upgrade` block (rtk)
 # name a binary installed on THIS machine. Only the nightly
 # drift-fix cadence used to upgrade them, so with that cadence unarmed an
-# operator's /himmel-update said "everything current" while the drift guard
+# operator's /himmel-ops:himmel-update said "everything current" while the drift guard
 # still read them BEHIND.
 #
 # The guard is the single source of "BEHIND + latest": it runs ONCE and its
@@ -2659,7 +2914,7 @@ PY
             _ver_row "$name" "$inst" "$latest" behind "operator-gated — run: $manual"
             continue
         fi
-        _ver_row "$name" "$inst" "$latest" behind "run /himmel-update to upgrade"
+        _ver_row "$name" "$inst" "$latest" behind "run /himmel-ops:himmel-update to upgrade"
         if [ "$mode" = "check" ]; then
             _probe_tool_row "$name" skipped "$inst -> $latest update available — run without --check to upgrade"
             continue
@@ -3318,27 +3573,17 @@ EOF
 }
 
 # ─── same-version plugin cache refresh ─────────────────────────
-# Claude Code caches a plugin by version, and plugin versions change only in a
-# release cut, so a merged hooks change reaches the checkout but not the cached
-# copy of the SAME version: `marketplace update` and `plugin update` both
-# report "nothing to update". `plugin uninstall` then `plugin install` re-copies
-# the checkout bytes into that version dir. This reinstalls an enabled,
-# checkout-sourced @himmel plugin whose installed version equals its plugin.json
-# version and whose cached hooks or skills differ from the checkout (the version-lag case
-# is update_installed_plugins' job). A url-sourced or source-less plugin has no
-# checkout tree to compare, so it is never touched. Runs BEFORE reconcile_plugins
-# (a reinstall re-enables), and a failed install after the uninstall is loud and
-# fails the run: a plugin must never be left uninstalled silently.
+# Reinstalls an enabled checkout-sourced @himmel plugin whose same-version cache differs anywhere in its tree: a shipped file differing or
+# missing, or a cache file neither shipped, excluded nor ignored (scripts/lib/plugin-cache-drift.sh); an incomplete compare counts as drift.
 
-# _plugin_cache_drift <checkout plugin tree> <installPath> — prints each file
-# under hooks/, hooks.json or skills/ that differs between the two (or exists in only one).
-_plugin_cache_drift() {
-    local tree="$1" cache="$2" f
-    { ( cd "$tree" && find hooks hooks.json skills -type f 2>/dev/null ) || true
-      ( cd "$cache" && find hooks hooks.json skills -type f 2>/dev/null ) || true
-    } | sort -u | while IFS= read -r f; do
-        cmp -s "$tree/$f" "$cache/$f" 2>/dev/null || printf '%s\n' "$f"
-    done
+_remove_cache_extras() {
+    local tree="$1" cache="$2" line rel
+    while IFS= read -r line; do
+        case "$line" in "X "?*) rel="${line#X }" ;; *) continue ;; esac
+        case "/$rel/" in //*|*/../*) continue ;; esac
+        [ -f "$cache/$rel" ] && [ ! -L "$cache/$rel" ] && [ ! -e "$tree/$rel" ] || continue
+        rm -f -- "$cache/$rel" || echo "    could not remove $cache/$rel" >&2
+    done <<<"$3"
 }
 
 refresh_drifted_plugin_caches() {
@@ -3360,7 +3605,15 @@ refresh_drifted_plugin_caches() {
         echo "    skip: marketplace manifest, settings or installed-plugins state not found."
         return 0
     fi
-    local name src row have path want drift n=0
+    if [ ! -f "$ROOT/scripts/lib/plugin-cache-drift.sh" ]; then
+        echo "    ERROR: scripts/lib/plugin-cache-drift.sh is missing; same-version caches were not checked" >&2
+        chain_rc=1
+        return 0
+    fi
+    # shellcheck source=lib/plugin-cache-drift.sh
+    # shellcheck disable=SC1091
+    . "$ROOT/scripts/lib/plugin-cache-drift.sh"
+    local name src row have path want tree drift failed after n=0
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
         row="$(jq -r --arg k "$name@himmel" '[.plugins[$k][]? | select(.scope == "user")][0] | "\(.version // "") \(.installPath // "")"' "$installed" 2>/dev/null)" || row=""
@@ -3368,14 +3621,24 @@ refresh_drifted_plugin_caches() {
         [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
         want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] && [ "$want" = "$have" ] || continue
-        drift="$(_plugin_cache_drift "$ROOT/marketplace/$src" "$path")" || drift=""
-        [ -n "$drift" ] || continue
+        tree="$ROOT/marketplace/$src"
+        failed=0
+        drift="$(plugin_cache_drift "$tree" "$path")" || failed=1
+        [ "$failed" -eq 1 ] || [ -n "$drift" ] || continue
         n=$((n + 1))
         if [ "$mode" = "check" ]; then
-            echo "    would reinstall $name@himmel (cache differs: $(printf '%s' "$drift" | tr '\n' ' '))"
+            if [ "$failed" -eq 1 ]; then
+                echo "    would reinstall $name@himmel (compare failed)"
+            else
+                echo "    would reinstall $name@himmel (cache differs: $(printf '%s\n' "$drift" | cut -c3- | tr '\n' ' '))"
+            fi
             continue
         fi
-        echo "    ==> reinstall $name@himmel (cache differs from the checkout at $have)"
+        if [ "$failed" -eq 1 ]; then
+            echo "    compare failed for $name@himmel; reinstalling"
+        else
+            echo "    ==> reinstall $name@himmel (cache differs from the checkout at $have)"
+        fi
         if ! "$claude_bin" plugin uninstall --keep-data "$name@himmel" </dev/null; then
             echo "    ERROR: uninstall of $name@himmel failed; it stays installed with the stale cache." >&2
             chain_rc=1
@@ -3384,7 +3647,16 @@ refresh_drifted_plugin_caches() {
         if ! "$claude_bin" plugin install "$name@himmel" </dev/null; then
             echo "    ERROR: $name@himmel was uninstalled but the reinstall failed — run: claude plugin install $name@himmel" >&2
             chain_rc=1
-        elif [ -n "$(_plugin_cache_drift "$ROOT/marketplace/$src" "$path")" ]; then
+            continue
+        fi
+        failed=0
+        if after="$(plugin_cache_drift "$tree" "$path")"; then
+            _remove_cache_extras "$tree" "$path" "$after"
+            after="$(plugin_cache_drift "$tree" "$path")" || failed=1
+        else
+            failed=1
+        fi
+        if [ "$failed" -eq 1 ] || [ -n "$after" ]; then
             echo "    ERROR: $name@himmel still differs from the checkout after the reinstall (the marketplace clone may be older) — run: claude plugin marketplace update himmel, then re-run this step" >&2
             chain_rc=1
         fi
@@ -3741,13 +4013,19 @@ Modes:
   --versions          one row per component — installed vs available, behind
                       marked; read-only. Exit 0 all current, 1 any behind,
                       3 none behind but some could not be determined
-  --only <item>       run ONE step: pull marketplace jira_cli config_ui qmd_fork hermes
+USAGE
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
+    cat <<'USAGE'
                       luna_template graphify graph cli_proxy marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
                       plugin-refresh (reinstall a same-version plugin cache that
                       differs from the checkout; exit 1 if a reinstall fails)
                       t3_providers (one T3 Code provider instance per launch
                       profile in T3's settings file; skipped without T3)
+                      agy_profiles (Antigravity profile homes before that sync,
+                      behind the agy_design_profile flag, default off)
+                      harness_links (link shared user skills into set-up
+                      harness homes)
   --graphify-only     alias for --only graphify: clear a graphify pin-sync skip
                       from a slot with no live Claude session
   --plugins-check     just the plugin install-state report; no git, no network
@@ -3839,7 +4117,7 @@ if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" !=
         0)
             echo "latest:   $RELEASE_LATEST_TAG"
             if release_is_older "$nongit_installed" "$RELEASE_LATEST_TAG"; then
-                echo "status:   $RELEASE_LATEST_TAG is available (installed $nongit_installed). /himmel-update cannot pull this install — $NONGIT_ROUTE."
+                echo "status:   $RELEASE_LATEST_TAG is available (installed $nongit_installed). /himmel-ops:himmel-update cannot pull this install — $NONGIT_ROUTE."
             else
                 echo "status:   up to date — nothing newer than $RELEASE_LATEST_TAG has been released."
             fi ;;
@@ -3873,7 +4151,7 @@ fi
 if [ "${1:-}" = "--only" ]; then
     only_item="${2:-}"
     if [ -z "$only_item" ]; then
-        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers" >&2
+        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         exit 2
     fi
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
@@ -3894,6 +4172,7 @@ if [ "${1:-}" = "--only" ]; then
         marketplace)   update_marketplace apply || only_rc=1 ;;
         jira_cli)      update_jira_cli apply    || only_rc=1 ;;
         config_ui)     update_config_ui force   || only_rc=1 ;;
+        bypass_daemon) update_bypass_daemon force || only_rc=1 ;; # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
         hermes)        run_hermes_step apply    || only_rc=1 ;;
         luna_template) update_luna_template apply || only_rc=1 ;;
@@ -3919,8 +4198,10 @@ if [ "${1:-}" = "--only" ]; then
         drift-check)   report_drift check ;;
         env_migration) run_env_migration apply || only_rc=1 ;;
         t3_providers)  sync_t3_providers || only_rc=1 ;;
+        agy_profiles)  sync_agy_profiles || only_rc=1 ;;
+        harness_links) sync_harness_links || only_rc=1 ;;
         *)
-            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers" >&2
+            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
             exit 2 ;;
     esac
     report_qmd_daemon_restart
@@ -3994,6 +4275,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     update_marketplace check || true
     update_jira_cli check || true
     update_config_ui check || true
+    update_bypass_daemon check || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     update_qmd_fork check || true
     run_hermes_step check || true
     update_codex check || true
@@ -4214,6 +4496,8 @@ sync_graphify
 sync_graph apply || true
 # advisory: a failed UI build leaves the running service alone and shows in the status table, never aborts the update.
 update_config_ui apply || true
+update_luna_mcp || true
+update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
 # `|| true`: a failed cli-proxy roll must never abort a himmel update. The
 # function now returns non-zero so `--only cli_proxy` can report it (above);
 # here the advisory contract still applies.
@@ -4238,7 +4522,9 @@ backfill_user_claude_md
 ensure_bus_state_dirs
 report_qmd_daemon_restart
 report_drift apply
+sync_agy_profiles || true
 sync_t3_providers || true
+sync_harness_links || true
 
 print_status_table
 
@@ -4288,3 +4574,4 @@ case "$STATUS_luna_template" in
 esac
 gap_audit_offer_safe
 report_session_restart_required
+[ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true

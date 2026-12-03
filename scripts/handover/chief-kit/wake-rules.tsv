@@ -9,7 +9,6 @@ acts	whole	change	0	key	absent
 holds	names	enter	0	key	absent
 hreg	whole-retain-unknown	change	0	key	absent
 workerset	whole!	change	0	key	required
-board	class:!ok!	enter	10	key	ok;one-stale-reminder
 tracker	class:!ok	enter	30	key	ok;one-stale-reminder
 vault	class:STALL,PUSH-LAG	enter	0	key	other-class
 cloud	class:STALL	enter	0	key	other-class
@@ -19,6 +18,7 @@ vmismatch	positive-retain-unknown	positive	0	key	zero
 residual-cap	whole-retain-unknown	change	0	key	absent
 open	whole-retain-unknown	change	0	key	absent
 vmrun	class:DEAD,STUCK,DISAGREE	enter	0	key	other-class
+vmorphan	names	enter	0	key	absent
 parked	names	change	0	key	absent
 stall	conflict,no-ci	enter	0	key	resolved
 dispatch	late,idle,orphan	enter	0	key	resolved
@@ -26,6 +26,8 @@ denials	raised!	enter	0	key	expiry-silent
 closable	whole	change	0	key	absent
 deadwin	whole	change	0	key	absent
 owed	stale-count-retain-unknown	positive	0	owed	fall-silent
+chief-duty	duty-ids-two-lists-kind-age	enter	0	duty-state	absent-10m-or-phase
+unowned	whole-retain-unknown	change	0	key	absent
 usage	verdict	change	0	key	read-failure-keeps
 unowned-prs	pr-set	enter	60	unowned	two-none-samples
 orphan-pr	pr-set	enter	60	orphan	no-orphans
@@ -37,10 +39,18 @@ unclosed	label-set	enter	60	unclosed	absent
 OWED	unreceipted-doc-keys	enter	0	owed-undelivered	delivered-receipt
 rm-lease	dead-holder-aged	enter	60	rmlease	free-live-fresh-or-takeover
 INTAKE	positive-underfilled-6h	enter	360	intake	zero
+held-hi	keys	enter	60	heldhi	zero
 capacity	underfilled-successful-probe	positive	30	underfill	full-or-paused
 station	BEHIND	enter	60	station	absent-or-current
 repair	off:unreviewed,lost,unavailable,unread	enter	0	repair	absent-or-running
 rm-queue	older-than-2x-rmrun-gap	positive	60	rmqueue	zero-or-young
 rm-blocked	whole-retain-unknown	change	0	key	absent
 mon-down	down-since	enter	0	mon	confirmed-ok
+dependabot	pr-set-settled:5	enter	1440	dependabot	absent
+wake:station	replace	ride	0	ride	rule-station
+wake:rm-queue	replace	ride	0	ride	rule-rmqueue
+wake:pool-unresolved	replace	ride	0	ride	poolhk
+wake:doctor	append	ride	0	ride	next-wake-exit
+wake:tick	append	ride	0	ride	next-wake-exit
+wake:rm-refused-digest	append	ride	0	ride	next-wake-exit
 # Other tick fields are observations and never enter the action key.

@@ -164,6 +164,34 @@ run_test "advise-row add does NOT block (rc=0): new file matching only advise ro
   expect_rc 0 bash "$SCRIPT"
 '
 
+big_modified_list() {
+  mkdir -p zz; for i in $(seq 1 2500); do : > "zz/padding-file-name-to-make-the-touched-list-long-$i.txt"; done
+  git add . ; git commit -qm seed
+  for i in $(seq 1 2500); do echo x >> "zz/padding-file-name-to-make-the-touched-list-long-$i.txt"; done
+}
+
+run_test "large touched list (>100 KB) containing the catalog passes (rc=0)" '
+  setup_repo && cd "$R" || exit 1;
+  mkdir -p .claude/commands docs; : > docs/commands-catalog.md; big_modified_list;
+  echo x >> docs/commands-catalog.md; : > .claude/commands/foo.md; git add .;
+  expect_rc 0 bash "$SCRIPT"
+'
+
+run_test "large touched list (>100 KB) WITHOUT the catalog still blocks (rc=1)" '
+  setup_repo && cd "$R" || exit 1;
+  mkdir -p .claude/commands docs; : > docs/commands-catalog.md; big_modified_list;
+  : > .claude/commands/foo.md; git add .;
+  expect_rc 1 bash "$SCRIPT"
+'
+
+run_test "large ADDED list (>100 KB) without the catalog blocks (rc=1)" '
+  setup_repo && cd "$R" || exit 1;
+  mkdir -p .claude/commands docs zz; : > docs/commands-catalog.md; : > .claude/commands/foo.md;
+  for i in $(seq 1 2500); do : > "zz/padding-file-name-to-make-the-added-list-long-$i.txt"; done;
+  git add .claude zz;
+  expect_rc 1 bash "$SCRIPT"
+'
+
 # ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------

@@ -232,6 +232,7 @@ if [ "${ENV_PREFIX_GUARD_OK:-0}" = "1" ]; then
     exit 0
 fi
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-chokepoint-env-prefix.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || { warn "jq not on PATH -- allowing (fail-open, no gate)"; exit 0; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -307,7 +308,7 @@ strip_evidence_heredocs() {
     case "$text" in *"<<'"*) ;; *) return 0 ;; esac
     case "$text" in */tmp/claude-*) ;; *) return 0 ;; esac
     open_re="^cat[[:blank:]]+>[[:blank:]]*(/tmp/claude-[0-9]+/[A-Za-z0-9_./+-]+\\.(md|txt))[[:blank:]]+<<[[:blank:]]*'([A-Za-z0-9_]+)'[[:blank:]]*\$"
-    wv_re="^[[:blank:]]*(bash[[:blank:]]+)?((/\\.?[A-Za-z0-9_+-][A-Za-z0-9_.+-]*)+/)?scripts/handover/(console|chief)-kit/write-verdict\\.sh([[:blank:]]+[A-Za-z0-9_./=:+-]+)*[[:blank:]]*\$"
+    wv_re="^[[:blank:]]*(bash[[:blank:]]+)?((/\\.?[A-Za-z0-9_+-][A-Za-z0-9_.+-]*)+/)?scripts/handover/chief-kit/write-verdict\\.sh([[:blank:]]+[A-Za-z0-9_./=:+-]+)*[[:blank:]]*\$"
     while IFS= read -r line || [ -n "$line" ]; do
         lines[n]=$line; n=$((n + 1))
     done <<<"$text"

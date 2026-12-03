@@ -254,6 +254,18 @@ export async function succeed(root, name, next) {
   });
 }
 
+export async function deliveryTarget(root, peers, from, to, { proc = '/proc' } = {}) {
+  if (canonRole(peers[from]?.role) === 'chief' || canonRole(peers[to]?.role) !== 'chief') return to;
+  let target = to;
+  const seen = new Set([to]);
+  for (let at = peers[to].successor; at && !seen.has(at) && seen.size <= MAX_HOPS; at = peers[at]?.successor) {
+    seen.add(at);
+    if (canonRole(peers[at]?.role) !== 'chief') break;
+    if (await status(root, at, { proc }) === 'live') target = at;
+  }
+  return target;
+}
+
 // Console succession (spec §8.6): `name` follows `next` only if its old console
 // stamped `next` as its successor (`succeed`), is gone, or sent a record naming
 // `next`. A worker that missed a succession walks `next`'s predecessor records back

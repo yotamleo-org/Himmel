@@ -53,11 +53,11 @@
 # stamp, run, release on ANY exit (owner-tokened, so a takeover by the
 # semantic side while we're gone is never clobbered by our own release).
 #
-# --force is DELIBERATE and stays (do not "fix" this): `graphify
-# update` silently refuses to overwrite graph.json when the rebuild has fewer
-# nodes unless --force is given -- that silent refusal caused a month of
-# unnoticed graph staleness. Dropping --force here would reintroduce it on an
-# unattended hourly cadence, where nobody is watching even less.
+# INCREMENTAL BY DEFAULT, one --force run per 24 h per corpus: --force turns off
+# graphify's incremental mode (watch.py: incremental only when not force), so a
+# forced run walks the whole corpus, and graphify never AST-caches JS/TS
+# (extract.py _JS_CACHE_BYPASS_SUFFIXES), which is ~1,300 re-extractions on
+# himmel. Without it only the files that differ from the manifest are extracted.
 #
 # Usage: ast-update.sh <corpus-root>
 #
@@ -75,7 +75,13 @@
 #   structural run -- hourly for himmel, DAILY for luna, so
 #   this wrapper must not promise an hour); 5 FAILED --
 #   `graphify update` itself ran and exited non-zero (its real exit code is
-#   logged to stderr, NEVER reused as this script's own exit status). Exit 3
+#   logged to stderr, NEVER reused as this script's own exit status, and the
+#   graph it failed on is kept as graph.refused.<UTC>.json, newest three), or the
+#   graphify or `nice` executable is missing from PATH, or graph.json could not be snapshotted,
+#   have its restored semantic nodes set aside before the rebuild, or get them
+#   back after it, or the snapshot left by an interrupted rebuild could not be
+#   restored (that snapshot is kept, and every later run exits 5 until it
+#   restores). Exit 3
 #   is deliberately DISTINCT from exit 4: a real filesystem failure must
 #   never be reported as the benign "lock held, retry next run" skip -- that
 #   is the exact false-benign failure class this lock exists to eliminate.
@@ -349,8 +355,7 @@ if ! _stamp_err=$( { date -u +%s > "$PROMOTE_LOCK/acquired"; } 2>&1 1>/dev/null 
 fi
 PROMOTE_LOCK_HELD=1
 
-# Heartbeat. This run holds the lock ~18 min (graphify update
-# --force), past refresh-graph-map.sh's 600s stale floor, so without a sign of
+# Heartbeat. A forced full run can hold the lock ~18 min, past refresh-graph-map.sh's 600s stale floor, so without a sign of
 # life a refresh would judge the lock stale and take it over mid-run. A
 # background loop rewrites <lock>/heartbeat every N seconds; refresh-graph-map.sh
 # judges staleness from the newer of `acquired` and `heartbeat`. The loop ends
@@ -381,21 +386,72 @@ PROMOTE_HEARTBEAT_PID=$!
 # rewrites the user's ~/.claude / ~/.codex / ~/.hermes skill dirs on a version
 # mismatch; skill refresh stays an explicit himmel-update step.
 export GRAPHIFY_NO_AUTO_REFRESH=1
+_caller_executable() {
+  local path
+  path=$(type -P "$1") || return 1
+  case "$path" in
+    /*|[A-Za-z]:[/\\]*) printf '%s\n' "$path" ;;
+    *) printf '%s/%s\n' "$PWD" "$path" ;;
+  esac
+}
+
+if ! _graphify_bin=$(_caller_executable graphify); then
+  echo "ast-update: FAILED -- graphify executable is missing from PATH; exiting 5" >&2
+  exit 5
+fi
+if ! _nice_bin=$(_caller_executable nice); then
+  echo "ast-update: FAILED -- nice executable is missing from PATH; exiting 5" >&2
+  exit 5
+fi
+
 # Shrink guard: `graphify update` re-extracts code files and
 # replaces their nodes, dropping the `_origin: semantic` nodes attached to them
 # (245 nodes lost at the 2026-10-16 09:15 tick). Snapshot the live graph, and
 # after a successful update put back every semantic item the rebuild lost
-# (semantic-merge.py restore). The snapshot lives in OUT_DIR, which this
-# script's lock owns, and is removed on every path.
+# (semantic-merge.py restore).
 _pre_ast="$OUT_DIR/.graph.pre-ast.json"
-rm -f "$_pre_ast"
-if [ -f "$OUT_DIR/graph.json" ] && ! cp "$OUT_DIR/graph.json" "$_pre_ast" 2>/dev/null; then
-  rm -f "$_pre_ast"
+if [ -f "$_pre_ast" ] \
+   && ! python3 "$(dirname "${BASH_SOURCE[0]}")/semantic-merge.py" restore --out "$OUT_DIR" --before "$_pre_ast" --root "$CORPUS_ROOT"; then
+  echo "ast-update: FAILED -- a snapshot left by an interrupted rebuild could not be restored into $OUT_DIR/graph.json; it is kept at $_pre_ast, nothing run. Exiting 5" >&2
+  exit 5
+fi
+rm -f "$_pre_ast" "$_pre_ast.tmp"
+if [ -f "$OUT_DIR/graph.json" ] && ! { cp "$OUT_DIR/graph.json" "$_pre_ast.tmp" 2>/dev/null && mv -f "$_pre_ast.tmp" "$_pre_ast" 2>/dev/null; }; then
+  rm -f "$_pre_ast.tmp"
   echo "ast-update: FAILED -- could not snapshot $OUT_DIR/graph.json before the rebuild (unreadable or disk full), so the semantic nodes it would drop could not be restored; nothing run. Exiting 5" >&2
   exit 5
 fi
+if [ -f "$_pre_ast" ] \
+   && ! python3 "$(dirname "${BASH_SOURCE[0]}")/semantic-merge.py" unrestore --out "$OUT_DIR"; then
+  _put_back="graph.json left as it was"
+  mv -f "$_pre_ast" "$OUT_DIR/graph.json" 2>/dev/null || _put_back="the pre-rebuild graph.json could not be put back and is kept at $_pre_ast"
+  echo "ast-update: FAILED -- could not set aside the restored semantic nodes before the rebuild; $_put_back, nothing run. Exiting 5" >&2
+  exit 5
+fi
+_workers="${GRAPHIFY_MAX_WORKERS:-8}"
+case "$_workers" in *[!0-9]*) _workers=8 ;; esac
+[ "$((10#$_workers))" -ge 1 ] && [ "$((10#$_workers))" -le 8 ] || _workers=8
+export GRAPHIFY_MAX_WORKERS="$_workers"
+_nice_now=$(ps -o nice= -p $$ 2>/dev/null | tr -d ' ') || _nice_now=""
+[[ "$_nice_now" =~ ^-?[0-9]+$ ]] || _nice_now=0
+_nice_by=$((15 - _nice_now))
+[ "$_nice_by" -gt 0 ] || _nice_by=0
+_lowprio=("$_nice_bin" -n "$_nice_by")
+if _ionice_bin=$(_caller_executable ionice); then
+  _lowprio=("$_ionice_bin" -t -c 3 "${_lowprio[@]}")
+fi
+
+_forced_stamp="$OUT_DIR/.ast-forced-at"
+_now=$(date -u +%s)
+_last_forced=$(cat "$_forced_stamp" 2>/dev/null) || _last_forced=""
+case "$_last_forced" in ''|*[!0-9]*) _last_forced=0 ;; esac
+_force_args=()
+[ "$((_now - 10#$_last_forced))" -lt 86400 ] || _force_args=(--force)
 set +e
-graphify update "$CORPUS_ROOT" --force
+(
+  CDPATH='' cd -- "$CORPUS_ROOT/" &&
+    "${_lowprio[@]}" "$_graphify_bin" update "$PWD" ${_force_args[@]+"${_force_args[@]}"}
+)
 _graphify_rc=$?
 set -e
 if [ -f "$_pre_ast" ]; then
@@ -403,12 +459,21 @@ if [ -f "$_pre_ast" ]; then
   # keep it under a name the next run does not delete.
   _kept="$OUT_DIR/graph.pre-ast.kept.json"
   if [ "$_graphify_rc" -eq 0 ] && [ -f "$OUT_DIR/graph.json" ] \
-     && ! python3 "$(dirname "${BASH_SOURCE[0]}")/semantic-merge.py" restore --out "$OUT_DIR" --before "$_pre_ast" --root "$CORPUS_ROOT"; then
+     && ! python3 "$(dirname "${BASH_SOURCE[0]}")/semantic-merge.py" restore --out "$OUT_DIR" --before "$_pre_ast" --root "$CORPUS_ROOT" --rebuilt; then
     mv -f "$_pre_ast" "$_kept" 2>/dev/null || _kept="$_pre_ast"
     echo "ast-update: FAILED -- graphify update succeeded but restoring the semantic nodes it dropped failed (see above); the graph may have lost semantic nodes. The pre-rebuild graph is kept at $_kept. Exiting 5" >&2
     exit 5
   fi
   if [ "$_graphify_rc" -ne 0 ]; then
+    _refused="$OUT_DIR/graph.refused.$(date -u +%Y%m%dT%H%M%SZ).json"
+    if cp "$_pre_ast" "$_refused" 2>/dev/null; then
+      echo "ast-update: kept the graph graphify failed on at $_refused" >&2
+      _refused_all=("$OUT_DIR"/graph.refused.*.json)
+      [ "${#_refused_all[@]}" -le 3 ] || rm -f -- "${_refused_all[@]:0:${#_refused_all[@]}-3}"
+    else
+      rm -f "$_refused"
+      echo "ast-update: WARN could not keep a copy of the graph graphify failed on at $_refused" >&2
+    fi
     if mv -f "$_pre_ast" "$OUT_DIR/graph.json" 2>/dev/null; then
       echo "ast-update: graphify update failed; put the pre-rebuild graph.json back" >&2
     else
@@ -430,6 +495,9 @@ if [ "$_graphify_rc" -eq 0 ] && [ -f "$OUT_DIR/graph.json" ]; then
     || echo "ast-update: WARN harden-graph.py failed; the rebuilt graph stands, the next refresh re-hardens it" >&2
 fi
 if [ "$_graphify_rc" -eq 0 ]; then
+  if [ "${#_force_args[@]}" -gt 0 ] && [ -d "$OUT_DIR" ]; then
+    printf '%s\n' "$_now" > "$_forced_stamp" || echo "ast-update: WARN could not write $_forced_stamp; the next run forces again" >&2
+  fi
   exit 0
 fi
 echo "ast-update: FAILED -- graphify update exited $_graphify_rc -- reporting as exit 5, not $_graphify_rc, so a real graphify failure can never masquerade as this script's reserved exit 3 (fs failure) or exit 4 (benign lock-skip)" >&2

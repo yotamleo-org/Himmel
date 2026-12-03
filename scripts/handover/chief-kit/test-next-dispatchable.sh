@@ -141,7 +141,7 @@ lacks "a BLOCKED classification is dropped" "$out" "HIMMEL-10	"
 first="$(printf '%s\n' "$out" | grep -v '^#' | head -n 1 | cut -f2)"
 [ "$first" = "$KP"-9 ] && pass "ranked: earliest version, then priority first" || fail "ranked first is '$first' (want $KP-9)"
 order="$(printf '%s\n' "$out" | grep -v '^#' | cut -f2 | paste -sd, -)"
-[ "$order" = "HIMMEL-9,HIMMEL-3,HIMMEL-4,HIMMEL-2,HIMMEL-1" ] && pass "ranked: v1.0.1 before v1.0.2" || fail "order is '$order'"
+[ "$order" = "HIMMEL-9,HIMMEL-3,HIMMEL-4,HIMMEL-2,HIMMEL-1" ] && pass "ranked: the lower version first" || fail "order is '$order'"
 
 top1="$(run --top 1 --workers-from "$WORK/fleet.json" | grep -vc '^#')"
 [ "$top1" = 1 ] && pass "--top caps the list" || fail "--top 1 printed $top1 lines"
@@ -460,7 +460,7 @@ lacks "no skipped line when nothing matched" "$pw0" "# skipped"
 
 # Fail closed: with the pattern file gone the script exits 2 rather than dispatching unfiltered.
 NF="$WORK/nopat"; mkdir -p "$NF/scripts/handover/chief-kit" "$NF/scripts/lib"
-for nf_lib in env_alias.py fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-bin.sh canon-path.sh pr_remainder.py; do
+for nf_lib in env_alias.py fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-bin.sh canon-path.sh pr_remainder.py delivered.py; do
     cp "$(dirname "$SUT")/../../lib/$nf_lib" "$NF/scripts/lib/$nf_lib"
 done
 cp "$SUT" "$NF/scripts/handover/chief-kit/next-dispatchable.sh"
@@ -493,16 +493,16 @@ CDOC="$WORK/chief-doc.md"
 printf '# chief\n\n## Live state\n\nlegs: none\npriority: K1 | 112 SCORECARD | 111 113(CLOUD) | 9999\nqueue: none\n\n## Later\n\npriority: 140\n' > "$CDOC"
 run7() { NEXT_DISPATCH_MIRROR="$M7" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" "$@" 2>/dev/null; }
 o7="$(run7 --top 20 --doc "$CDOC" | grep -v '^#' | grep -v '^RESUME' | cut -f2 | paste -sd, -)"
-[ "$o7" = "HIMMEL-112,HIMMEL-111,HIMMEL-110,HIMMEL-120,HIMMEL-131,HIMMEL-130,HIMMEL-140,HIMMEL-141,HIMMEL-132,HIMMEL-170,HIMMEL-171" ] && pass "one ticket per tier on shuffled input comes out in tier order" || fail "tier order is '$o7'"
+[ "$o7" = "HIMMEL-131,HIMMEL-120,HIMMEL-130,HIMMEL-140,HIMMEL-112,HIMMEL-111,HIMMEL-110,HIMMEL-141,HIMMEL-132,HIMMEL-170,HIMMEL-171" ] && pass "one ticket per tier on shuffled input comes out in band order, tier order inside a band" || fail "tier order is '$o7'"
 lacks "a (CLOUD) entry on the priority line is excluded from local output" "$o7" "HIMMEL-113"
 o7b="$(run7 --doc "$CDOC" --priority-pool-only --owners "$KP-999" | grep -v '^#' | cut -f2 | paste -sd, -)"
-[ "$o7b" = "HIMMEL-112,HIMMEL-111,HIMMEL-110,HIMMEL-120,HIMMEL-131,HIMMEL-130,HIMMEL-140" ] && pass "--priority-pool-only lists tiers 1-4 only: the rest of the earliest version follows tier 3, a later version stays out" || fail "pool-only is '$o7b'"
+[ "$o7b" = "HIMMEL-131,HIMMEL-120,HIMMEL-130,HIMMEL-140,HIMMEL-112,HIMMEL-111,HIMMEL-110" ] && pass "--priority-pool-only lists tiers 1-4 only, the earliest version before versionless pool rows; a later version stays out" || fail "pool-only is '$o7b'"
 lacks "--priority-pool-only prints no RESUME row" "$(run7 --doc "$CDOC" --priority-pool-only)" "RESUME"$'\t'
 printf '# chief\n\n## Live state\n\n**priority:** K1 | 112 SCORECARD | 111 113 (CLOUD) | [PR 170] since 10.171\nqueue: none\n' > "$WORK/chief-doc-bold.md"
 o7d="$(run7 --doc "$WORK/chief-doc-bold.md" --priority-pool-only --owners "$KP-999" | grep -v '^#' | cut -f2 | paste -sd, -)"
-[ "$o7d" = "HIMMEL-112,HIMMEL-111,HIMMEL-110,HIMMEL-120,HIMMEL-131,HIMMEL-130,HIMMEL-140" ] && pass "a bold **priority:** line with '113 (CLOUD)' and bracketed or dotted numbers ranks as written" || fail "bold-line pool is '$o7d'"
+[ "$o7d" = "HIMMEL-131,HIMMEL-120,HIMMEL-130,HIMMEL-140,HIMMEL-112,HIMMEL-111,HIMMEL-110" ] && pass "a bold **priority:** line with '113 (CLOUD)' and bracketed or dotted numbers ranks as written" || fail "bold-line pool is '$o7d'"
 o7c="$(run7 --priority-pool-only --owners "$KP-999" |grep -v '^#' | cut -f2 | paste -sd, -)"
-[ "$o7c" = "HIMMEL-110,HIMMEL-120,HIMMEL-131,HIMMEL-130,HIMMEL-140" ] && pass "without --doc the pool is the labels, tiers 2-3 and the rest of the earliest version" || fail "no-doc pool is '$o7c'"
+[ "$o7c" = "HIMMEL-131,HIMMEL-120,HIMMEL-130,HIMMEL-140,HIMMEL-110" ] && pass "without --doc the pool is the labels, tiers 2-3 and the rest of the earliest version" || fail "no-doc pool is '$o7c'"
 # the tier-1 must label follows the current version: with v2.0.0 current, must-v2.0.0 is tier 1; must-v1.1.3 and a later version's label are not
 M31="$WORK/jira-mirror31/HIMMEL"; mkdir -p "$M31"
 M_SAVE="$M"; M="$M31"
@@ -596,7 +596,7 @@ c11="$(run11 --doc "$WORK/cl11/doc.md" --workers-from "$WORK/fleet11.json" --pri
 lacks "pool-only: a cloud-owned In Progress ticket is not offered" "$c11" "HIMMEL-401"
 printf '%s\tHIMMEL-401\tsess\n' "2020-01-01T00:00:00Z" > "$WORK/cl11/cloud-sessions.tsv"
 c11b="$(run11 --doc "$WORK/cl11/doc.md" --workers-from "$WORK/fleet11.json" --priority-pool-only | rows11)"
-has "pool-only: a cloud session past the liveness window owns nothing" "$c11b" "RESUME:HIMMEL-401"
+lacks "pool-only: a 2020 cloud row with no end event still owns its ticket" "$c11b" "RESUME:HIMMEL-401"
 # dropped-platform and residual-depth rules apply to RESUME rows as they do to To Do rows
 M13="$WORK/jira-mirror13/HIMMEL"; mkdir -p "$M13"
 M_SAVE="$M"; M="$M13"
@@ -797,6 +797,8 @@ mk HIMMEL-802 "To Do" Medium '["residual-depth-1"]' '["v1.0.1"]' '[]' "residual 
 mk HIMMEL-803 "To Do" Medium '["residual-depth-1"]' '["v1.0.1"]' '[]' "residual the RM deferred" "Edit scripts/lib/deferred.sh only."
 mk HIMMEL-808 "To Do" Medium '["residual-depth-1"]' '["v1.0.1"]' '[]' "residual with an unknown ledger kind" "Edit scripts/lib/typo.sh only."
 mk HIMMEL-809 "To Do" Medium '["residual-depth-1"]' '["v1.0.1"]' '[]' "residual with a plain admission row" "Edit scripts/lib/plain.sh only."
+mk HIMMEL-811 "To Do" High '["residual-depth-1"]' '["v1.0.1"]' '[]' "residual placed at filing by rule H" "Edit scripts/lib/filed.sh only."
+mk HIMMEL-812 "To Do" Low '["residual-depth-2","proposed-v1.0.1"]' '[]' '[]' "depth-2 residual that only proposes v1.0.1" "Edit scripts/lib/proposed.sh only."
 mk HIMMEL-810 "To Do" Medium '[]' '["v1.0.1"]' '[]' "names a new extensionless file a worker holds" "Add scripts/lib/Brewfile only."
 mk HIMMEL-804 "To Do" Medium '[]' '["v1.0.1"]' '[]' "mentions trees a worker and a PR write in" "Read scripts/handover/chief-kit/ and scripts/lib/ for context; edit scripts/lib/new-thing.sh."
 mk HIMMEL-805 "To Do" Medium '[]' '["v1.0.1"]' '[]' "first of two naming a tree" "See docs/guide/ then edit scripts/lib/d1.sh."
@@ -812,7 +814,7 @@ mk HIMMEL-52 "To Do" Medium '[]' '["v1.0.1"]' '[]' "owned by an open PR" "Edit s
 mk HIMMEL-99 "To Do" Medium '[]' '["v1.0.1"]' '[]' "owned by the live worker" "Edit scripts/lib/fresh-a.sh only."
 M="$M_SAVE"
 cp "$WORK/jira-mirror/HIMMEL.versions.tsv" "$WORK/jira-mirror30/HIMMEL.versions.tsv"
-printf '{"ts":"t","version":"v1.0.1","key":"HIMMEL-802","kind":"rm-admit","actor":"rm","by":"rm-session"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-803","kind":"rm-admit","actor":"rm"}\n{"ts":"t2","version":"v1.0.1","key":"HIMMEL-803","kind":"deferral","actor":"rm"}\n{"ts":"t","version":"v1.0.2","key":"HIMMEL-804","kind":"rm-admit","actor":"rm"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-808","kind":"rm-admitt","actor":"rm"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-809","gate":"intake","actor":"rm"}\n' > "$WORK/ledger30.jsonl"
+printf '{"ts":"t","version":"v1.0.1","key":"HIMMEL-802","kind":"rm-admit","actor":"rm","by":"rm-session"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-803","kind":"rm-admit","actor":"rm"}\n{"ts":"t2","version":"v1.0.1","key":"HIMMEL-803","kind":"deferral","actor":"rm"}\n{"ts":"t","version":"v1.0.2","key":"HIMMEL-804","kind":"rm-admit","actor":"rm"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-808","kind":"rm-admitt","actor":"rm"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-809","gate":"intake","actor":"rm"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-811","kind":"filed","actor":"create","ground":"rules:serious:High"}\n' > "$WORK/ledger30.jsonl"
 run30() { HIMMEL_ADMISSIONS_LEDGER="$WORK/ledger30.jsonl" NEXT_DISPATCH_MIRROR="$M30" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --top 20 --workers-from "$WORK/fleet.json" "$@" 2>/dev/null; }
 v1="$(run30)"
 has "version: a Story with no blocker is offered" "$v1" "HIMMEL-801	"
@@ -820,6 +822,8 @@ has "version: a residual the RM admitted (ledger row) is offered without residua
 lacks "version: a residual whose latest ledger row is a deferral is not offered" "$v1" "HIMMEL-803	"
 lacks "version: a residual whose ledger row has an unknown kind is not offered" "$v1" "HIMMEL-808	"
 lacks "version: a residual with a kindless intake row is not offered (only an rm-admit or override row admits)" "$v1" "HIMMEL-809	"
+has "(R22) a residual whose latest ledger row is a filed row (rule H at filing) is offered without residual-must" "$v1" "HIMMEL-811	"
+lacks "(R33b) a depth-2 residual that only proposes the version, with no ledger row, is not offered" "$v1" "HIMMEL-812	"
 has "collision: a directory named on the candidate side collides with nothing" "$v1" "HIMMEL-804	"
 has "collision: two candidates naming the same directory are both offered" "$v1" "HIMMEL-805	"
 has "collision: and the second is offered too" "$v1" "HIMMEL-806	"
@@ -905,7 +909,7 @@ has "replay: a ticket really held by a live worker stays held: listed, its share
 n113="$(printf '%s\n' "$rp" | grep -c "	v1.1.3	")"
 [ "$n113" -ge 5 ] && pass "replay: at least 5 v1.1.3 rows ($n113)" || fail "replay: at least 5 v1.1.3 rows (got $n113)"
 
-# --- the real version list: archived unreleased versions (v1.0.3b ...) sort before v1.1.3 but are not the first version ---
+# --- the real version list: archived unreleased versions (v1.0.3b ...) sort ahead of v1.1.3 but are not the first version ---
 M24="$WORK/jira-mirror24/HIMMEL"; mkdir -p "$M24"
 M_SAVE="$M"; M="$M24"
 mk HIMMEL-740 "To Do" Medium '["operator-directed"]' '["v1.1.3"]' '[]' "directed in the first live version" "Edit scripts/lib/t6a.sh only."
@@ -1356,8 +1360,8 @@ has "--resume-only prints the worker overlap on the RESUME row too" "$rh_only" "
 # a residual-depth backlog ticket or a plain versionless one does not ---
 MI="$WORK/jira-mirror-intake/HIMMEL"; mkdir -p "$MI"
 M_SAVE="$M"; M="$MI"
-mk HIMMEL-901 "To Do" Medium '["operator-directed","backlog"]' '[]' '[]' "operator asked for this, no version" "Edit scripts/lib/in1.sh only."
-mk HIMMEL-902 "To Do" High '["backlog"]' '[]' '[]' "a high bug, no version" "Edit scripts/lib/in2.sh only."
+mk HIMMEL-901 "To Do" Medium '["operator-directed"]' '[]' '[]' "operator asked for this, no version" "Edit scripts/lib/in1.sh only."
+mk HIMMEL-902 "To Do" High '[]' '[]' '[]' "a high bug, no version" "Edit scripts/lib/in2.sh only."
 retype "$MI/HIMMEL-902.md" Bug
 mk HIMMEL-903 "To Do" Medium '["backlog","residual-depth-1"]' '[]' '[]' "a residual-depth-1 backlog ticket" "Edit scripts/lib/in3.sh only."
 mk HIMMEL-904 "To Do" Medium '["backlog"]' '[]' '[]' "a plain backlog ticket" "Edit scripts/lib/in4.sh only."
@@ -1370,11 +1374,14 @@ mk HIMMEL-910 "To Do" Medium '[]' '["v1.0.1"]' '[]' "Remove the WSL station tria
 mk HIMMEL-911 "To Do" High '["backlog"]' '[]' '[]' "Windows installer crashes on start" "Edit scripts/lib/in11.sh only."
 retype "$MI/HIMMEL-911.md" Bug
 mk HIMMEL-912 "To Do" Medium '[]' '["v1.0.1"]' '[]' "Windows service crashes after device removal" "Edit scripts/lib/in12.sh only."
-mk HIMMEL-913 "To Do" Medium '["backlog","proposed-v1.0.1"]' '[]' '[]' "filed with a proposed version, INTAKE queued" "Edit scripts/lib/in13.sh only."
+mk HIMMEL-913 "To Do" Medium '["proposed-v1.0.1"]' '[]' '[]' "filed with a proposed version, INTAKE queued" "Edit scripts/lib/in13.sh only."
 mk HIMMEL-914 "To Do" Medium '["backlog","proposed-backlog"]' '[]' '[]' "filed to the backlog with INTAKE queued" "Edit scripts/lib/in14.sh only."
 mk HIMMEL-915 "To Do" Medium '[]' '["v1.0.1"]' '[]' "Windows installer fails after removal of a device" "Edit scripts/lib/in15.sh only."
 mk HIMMEL-916 "To Do" Medium '["backlog","proposed-v1.2.0"]' '[]' '[]' "proposed to a later version, INTAKE queued toward it" "Edit scripts/lib/in16.sh only."
 mk HIMMEL-917 "To Do" Medium '["operator-directed","backlog","proposed-v1.2.0"]' '[]' '[]' "operator work already proposed to a later version" "Edit scripts/lib/in17.sh only."
+mk HIMMEL-918 "To Do" Medium '["operator-directed","backlog"]' '[]' '[]' "operator work the operator sent to the backlog" "Edit scripts/lib/in18.sh only."
+mk HIMMEL-919 "To Do" High '["backlog"]' '[]' '[]' "a high bug the door ruled to the backlog" "Edit scripts/lib/in19.sh only."
+retype "$MI/HIMMEL-919.md" Bug
 M="$M_SAVE"
 printf 'v1.0.1\tfalse\t\n' > "$WORK/jira-mirror-intake/HIMMEL.versions.tsv"
 runi() { NEXT_DISPATCH_MIRROR="$MI" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" "$@" 2>/dev/null; }
@@ -1389,6 +1396,8 @@ lacks "(8170) a versionless High bug on the dropped platform is not an intake ca
 has "(8170) a title that opens with a removal verb is kept" "$oi" "LOCAL	HIMMEL-910"
 has "(8170) the intake line names operator-directed, High+ Bug, scope-label and proposed-version tickets with the version" "$oi" "# intake 4 for v1.0.1: HIMMEL-901 HIMMEL-902 HIMMEL-905 HIMMEL-913"
 lacks "(8170) a residual-depth-1 backlog ticket is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-903"
+lacks "(R16) a versionless operator-directed ticket labelled backlog is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-918"
+lacks "(R16) a versionless High bug labelled backlog is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-919"
 lacks "(8170) a plain versionless backlog ticket is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-904"
 lacks "(8170) a ticket proposed to the backlog is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-914"
 lacks "(8170) a ticket proposed to a version other than the earliest open one is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-916"
@@ -2339,7 +2348,7 @@ pool9="$(run9181 --priority-pool-only --top 50 | grep -E '^(LOCAL|CLOUD)' | cut 
 [ "$w9keys" = "$pool9" ] && pass "9181: --why lists the keys the waiter's pool pass counts" || fail "9181: --why '$w9keys' vs the pool pass '$pool9'"
 for k in HIMMEL-9711 HIMMEL-9712 HIMMEL-9713; do has "9181: --why gives a reason for $k" "$w9" "# why $k listed LOCAL tier 4"; done
 w9t="$(run9181 --why --top 2 | grep -E '^(LOCAL|CLOUD)' | grep -c .)"
-[ "$w9t" = 0 ] && pass "9181: an explicit --top is still the cap (two slots, both RESUME rows)" || fail "9181: --why --top 2 listed $w9t To Do rows"
+[ "$w9t" = 1 ] && pass "9181: an explicit --top is still the cap (two slots: one RESUME row, one To Do row)" || fail "9181: --why --top 2 listed $w9t To Do rows"
 
 # A ticket waits only on the files its next step writes: the latest remainder, else a Writes: or Files: line, else the
 # description without its comments. A path it only runs holds nothing, and a ticket with no readable scope is a chief question.
@@ -2900,15 +2909,176 @@ q8run() {
     NEXT_DISPATCH_NOW="$S1NOW" DD_DIR="$S1Q" NEXT_DISPATCH_MIRROR="$S1QM" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --top 20 --why 2>/dev/null
 }
 q8_8="$(q8run true 8)"
-has "Q8: an outside PR idle 8 days does not own the key it names: it is listed" "$q8_8" "LOCAL	HIMMEL-9710"
-has "Q8: and the overlap names the PR and its idle days" "$q8_8" "# overlap HIMMEL-9710 also named by outside PR 5201 (idle 8d)"
+lacks "Q8: an outside PR idle 8 days still owns the key it names: it is not listed" "$q8_8" "LOCAL	HIMMEL-9710"
+has "Q8: and the drop line names the PR and its idle days" "$q8_8" "# drop HIMMEL-9710 owned by open PR 5201 (idle 8d)"
 q8_7="$(q8run true 7)"
-has "Q8: 7 days is enough (seven or more)" "$q8_7" "# overlap HIMMEL-9710 also named by outside PR 5201 (idle 7d)"
+has "Q8: 7 days idle owns as well" "$q8_7" "# drop HIMMEL-9710 owned by open PR 5201 (idle 7d)"
 q8_3="$(q8run true 3)"
 has "Q8: control: an outside PR idle 3 days still owns the key" "$q8_3" "# drop HIMMEL-9710 owned by open PR 5201"
 lacks "Q8: control: and the key is not listed" "$q8_3" "LOCAL	HIMMEL-9710"
 q8_in="$(q8run false 30)"
 has "Q8: control: an inside PR idle 30 days still owns the key" "$q8_in" "# drop HIMMEL-9710 owned by open PR 5201"
+q8_30="$(q8run true 30)"
+has "10378 X2: an outside PR idle 30 days owns, idle printed" "$q8_30" "# drop HIMMEL-9710 owned by open PR 5201 (idle 30d)"
+lacks "10378 X2: and no outside-PR overlap line is printed" "$q8_30" "also named by outside PR"
+printf '5201\tfix(x): [HIMMEL-9710] a change from outside\tfork/q8\ttrue\tnot-a-date\n' > "$S1Q/prs.tsv"
+q8_bad="$(NEXT_DISPATCH_NOW="$S1NOW" DD_DIR="$S1Q" NEXT_DISPATCH_MIRROR="$S1QM" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --top 20 --why 2>/dev/null)"
+has "10378 X3: an outside PR whose updatedAt does not parse owns, idle unknown" "$q8_bad" "# drop HIMMEL-9710 owned by open PR 5201 (idle unknown)"
+printf '5201\tfix(x): [HIMMEL-9710] a change from outside\tfork/q8\ttrue\t%s\n' "$(q8_at 8)" > "$S1Q/prs.tsv"
+q8_dis="$(NEXT_DISPATCH_NOW="$S1NOW" DD_DIR="$S1Q" NEXT_DISPATCH_MIRROR="$S1QM" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --top 20 --dispositions 2>/dev/null)"
+has "10378 X4: the disposition line carries the idle days" "$q8_dis" "# disposition HIMMEL-9710 owned by open PR 5201 (idle 8d)"
+
+CL="$WORK/cl"; mkdir -p "$CL/state/workers"; : > "$CL/doc.md"
+printf '{"schema":1,"workers":[]}\n' > "$CL/own.fleet.json"
+CLM="$WORK/clm/HIMMEL"; mkdir -p "$CLM"; cp "$S1QM"/*.md "$CLM/"; cp "$WORK/s1qm/HIMMEL.versions.tsv" "$WORK/clm/HIMMEL.versions.tsv"
+M_SAVE="$M"; M="$CLM"
+mk HIMMEL-9712 "To Do" High '[]' '[]' '[]' "versionless, cloud-held" "Edit scripts/s1/q9.sh only."
+mk HIMMEL-9713 "Done" High '[]' '["v1.0.1"]' '[]' "done, cloud row" "Edit scripts/s1/q10.sh only."
+M="$M_SAVE"
+CL_NOW="$(date +%s)"
+cat > "$WORK/gh-cl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$CL_DIR/gh.args"
+if [ "$2" = list ]; then
+    case "$*" in
+        *'--state all'*)
+            [ -f "$CL_DIR/stall" ] && sleep 5
+            [ -f "$CL_DIR/fail" ] && exit 1
+            cat "$CL_DIR/search.json" ;;
+        *) : ;;
+    esac
+fi
+EOF
+chmod +x "$WORK/gh-cl"
+cl_at() { python3 -I -c 'import datetime, sys
+print(datetime.datetime.fromtimestamp(float(sys.argv[1]) - float(sys.argv[2]) * 3600, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$CL_NOW" "$1"; }
+cl_row() { printf '%s\t%s\t%s\tclaude --teleport %s\n' "$1" "${3:-HIMMEL-9710}" "$2" "$2"; }
+cl_pr() {
+    CL_NOW="$CL_NOW" python3 -I -c 'import json, os, sys, datetime
+n, st, h, now = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(os.environ["CL_NOW"])
+iso = lambda t: datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+c = iso(now - h * 3600)
+com = [{"body": sys.argv[4], "createdAt": iso(now - 600)}] if len(sys.argv) > 4 else []
+print(json.dumps([{"number": int(n), "title": "fix(x): [HIMMEL-9710] cloud", "body": "cloud-pilot: HIMMEL-9710", "state": st,
+  "headRefName": "claude/himmel-9710-x", "createdAt": c, "mergedAt": c if st == "MERGED" else None,
+  "closedAt": c if st != "OPEN" else None, "comments": com}]))' "$@"; }
+cl_edit() {
+    python3 -I -c 'import json, sys
+o = json.load(sys.stdin)[0]
+exec(sys.argv[1])
+print(json.dumps([o]))' "$1"; }
+cl_run() { NEXT_DISPATCH_NOW="$CL_NOW" CL_DIR="$CL" TICKET_STATUS_STATE_DIR="$CL/state" NEXT_DISPATCH_MIRROR="$CLM" NEXT_DISPATCH_GH_CMD="$WORK/gh-cl" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --top 20 --why --doc "$CL/doc.md" --workers-from "$CL/own.fleet.json" --workers-dir "$CL/state/workers" 2>/dev/null; }
+cl_run_t() { NEXT_DISPATCH_NOW="$CL_NOW" CL_DIR="$CL" TICKET_STATUS_STATE_DIR="$CL/state" NEXT_DISPATCH_MIRROR="$CLM" NEXT_DISPATCH_GH_CMD="$WORK/gh-cl" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --why-ticket HIMMEL-9710 --doc "$CL/doc.md" --workers-dir "$CL/state/workers" 2>/dev/null; }
+cl_reset() { rm -rf "$CL/fail" "$CL/stall" "$CL/state/status-events.jsonl" "$CL/gh.args"; : > "$CL/gh.args"; printf '[]\n' > "$CL/search.json"; }
+cl_take() { printf '{"event":"cloud-takeover","key":"%s","session":"%s","owner":"chief","reason":"r","result":"done"}\n' "$1" "$2" >> "$CL/state/status-events.jsonl"; }
+cl_reads() { grep -c -e '--state all' "$CL/gh.args"; }
+
+cl_reset; cl_row "$(cl_at 60)" session_p > "$CL/cloud-sessions.tsv"
+o="$(cl_run)"
+has "10378 C1: a cloud row 60 hours old with no PR still owns, idle printed" "$o" "# drop HIMMEL-9710 owned by cloud session session_p (idle 2d, no end event)"
+lacks "10378 C1: and the key is not listed" "$o" "LOCAL	HIMMEL-9710"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"
+o="$(cl_run)"
+has "10378 C2: a 10 hour old row names its session and no end event" "$o" "owned by cloud session session_p (idle 0d, no end event)"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_pr 6001 MERGED 5 > "$CL/search.json"
+o="$(cl_run)"
+has "10378 C3: an attributed MERGED PR ends the session: the key is listed" "$o" "LOCAL	HIMMEL-9710"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_pr 6001 CLOSED 5 > "$CL/search.json"
+o="$(cl_run)"
+has "10378 C4: an attributed CLOSED PR ends the session: the key is listed" "$o" "LOCAL	HIMMEL-9710"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_pr 6001 MERGED 20 > "$CL/search.json"
+o="$(cl_run)"
+has "10378 C5: a MERGED PR made before the launch does not end the session" "$o" "owned by cloud session session_p (idle 0d, no end event)"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; touch "$CL/fail"
+o="$(cl_run)"
+has "10378 C6: a failed PR read keeps the key owned, end unknown" "$o" "(idle 0d, end unknown)"
+lacks "10378 C6: and the key is not listed" "$o" "LOCAL	HIMMEL-9710"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_pr 6001 MERGED 5 | python3 -I -c 'import json, sys
+print(json.dumps(json.load(sys.stdin) * 100))' > "$CL/search.json"
+o="$(cl_run)"
+has "10378 C7: a full page of 100 PRs is unknown, so owned" "$o" "(idle 0d, end unknown)"
+
+cl_reset; cl_row garbage session_p > "$CL/cloud-sessions.tsv"
+o="$(cl_run)"
+has "10378 C8: a launch time that does not parse is unknown, so owned" "$o" "owned by cloud session session_p (idle unknown, end unknown)"
+lacks "10378 C8: and the key is not listed" "$o" "LOCAL	HIMMEL-9710"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_take himmel-9710 session_p
+o="$(cl_run)"
+has "10378 C9: a takeover row for the session lists the key (lowercase key read)" "$o" "LOCAL	HIMMEL-9710"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_take himmel-9710 session_q
+o="$(cl_run)"
+has "10378 C10: a takeover row for another session frees nothing" "$o" "owned by cloud session session_p (idle 0d, no end event)"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; mkdir "$CL/state/status-events.jsonl"
+o="$(cl_run)"
+has "10378 C11: an unreadable events log keeps the key owned" "$o" "owned by cloud session session_p"
+rmdir "$CL/state/status-events.jsonl"
+
+cl_reset; { cl_row "$(cl_at 30)" session_a; cl_row "$(cl_at 10)" session_b; } > "$CL/cloud-sessions.tsv"; cl_take HIMMEL-9710 session_a
+o="$(cl_run)"
+has "10378 C12: a takeover frees only the session it names; the other still owns" "$o" "owned by cloud session session_b (idle 0d, no end event)"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_pr 6001 OPEN 5 'CLOUD-BLOCKED need a person' > "$CL/search.json"
+o="$(cl_run)"
+has "10378 C13: a CLOUD-BLOCKED comment on the open PR reads blocked" "$o" "owned by cloud session session_p (idle 0d, blocked)"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; touch "$CL/stall"
+o="$(NEXT_DISPATCH_GH_TIMEOUT=2 cl_run)"
+has "10378 C14: a stalled cloud read keeps the key owned, end unknown" "$o" "(idle 0d, end unknown)"
+has "10378 C14: and the run still lists the rest" "$o" "# dropped from"
+lacks "10378 C14: and sets no run-wide gh-stall" "$o" "# gh-stall"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_pr 6001 MERGED 5 | cl_edit 'del o["createdAt"]' > "$CL/search.json"
+o="$(cl_run)"
+has "10378 C15: a PR with no createdAt is unknown, so owned" "$o" "(idle 0d, end unknown)"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"
+o="$(cl_run_t)"
+has "10378 C16: --why-ticket still reports the ticket" "$o" "HIMMEL-9710"
+check "10378 C16: --why-ticket makes no cloud read" "0" "$(cl_reads)"
+
+cl_reset; { cl_row "$(cl_at 10)" session_p HIMMEL-9710; cl_row "$(cl_at 10)" session_v HIMMEL-9712; cl_row "$(cl_at 10)" session_d HIMMEL-9713; } > "$CL/cloud-sessions.tsv"
+o="$(cl_run)"
+check "10378 C17: one read per open candidate key and none for the Done key" "2" "$(cl_reads)"
+has "10378 C17: the cloud-held line names every held key in key order" "$o" "# cloud-held 2: HIMMEL-9710 (session_p, idle 0d, no end event), HIMMEL-9712 (session_v, idle 0d, no end event)"
+
+cl_reset; python3 -I -c 'import os, time
+os.environ["TZ"] = "Europe/Berlin"; time.tzset()
+print(time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 60 * 3600)))' > "$CL/naive-time"
+cl_row "$(cat "$CL/naive-time")" session_p > "$CL/cloud-sessions.tsv"
+o="$(TZ=Europe/Berlin cl_run)"
+has "10378 C18: a naive local launch time reads in the station zone" "$o" "(idle 2d, no end event)"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_pr 6001 MERGED 5 > "$CL/search.json"
+o="$(cl_run)"
+lacks "10378 C19: control: an ended session prints no cloud-held line" "$o" "# cloud-held"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"
+cl_pr 6001 MERGED 5 | cl_edit 'o["body"] = "notes: the brief line cloud-pilot: HIMMEL-9710 is quoted here"; o["headRefName"] = "docs/x"; o["comments"] = []' > "$CL/search.json"
+o="$(cl_run)"
+lacks "10378 C20: a PR that only quotes the cloud-pilot line mid-line does not end the session" "$o" "LOCAL	HIMMEL-9710"
+has "10378 C20: and the session still owns" "$o" "owned by cloud session session_p (idle 0d, no end event)"
+
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_take HIMMEL-9710 session_p
+o="$(cl_run_t)"
+has "10378 C21: control: --why-ticket still reports the ticket" "$o" "HIMMEL-9710"
+lacks "10378 C21: control: --why-ticket prints no cloud owner text" "$o" "owned by cloud session"
+lacks "10378 C21: control: and no old cloud owner text" "$o" "owned by a cloud session"
+check "10378 C21: control: and makes no read" "0" "$(cl_reads)"
+
+CLM_SAVE="$CLM"; CLM="$WORK/clm22/HIMMEL"; mkdir -p "$CLM"; cp "$CLM_SAVE"/*.md "$CLM/"; printf 'v1.0.1\ttrue\t\n' > "$WORK/clm22/HIMMEL.versions.tsv"
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"
+o="$(cl_run)"
+CLM="$CLM_SAVE"
+has "10378 C22: the cloud-held line prints when the mirror has no open version" "$o" "# cloud-held 1: HIMMEL-9710 (session_p, idle 0d, no end event)"
 
 Q6="$WORK/q6"; mkdir -p "$Q6/realbin" "$Q6/envroot"
 printf '{"schema":1,"workers":[]}\n' > "$Q6/fleet.json"
@@ -2923,7 +3093,7 @@ if [ "$probe" = 1 ]; then
     [ "$mode" = hung ] && exec -a "q6-sleep-${Q_TAG:-none}" sleep 60
     rem=4000
     case "$mode:$bucket" in gql-out:graphql | rest-out:core | secondary:*) rem=0 ;; esac
-    printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Remaining: %s\r\nX-Ratelimit-Reset: %s\r\n' "$rem" "$(($(date +%s) + 1800))"
+    printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Remaining: %s\r\nX-Ratelimit-Reset: %s\r\n' "$rem" "${Q_RESET:-$(($(date +%s) + 1800))}"
     [ "$mode" != secondary ] || printf 'Retry-After: 60\r\n'
     printf '\r\n{}\n'
     [ "$rem" != 0 ] || exit 1
@@ -2937,9 +3107,18 @@ case "$mode" in
     files-out) case "$*" in */files*) echo 'gh: API rate limit exceeded for user ID 1. (HTTP 403)' >&2; exit 1 ;; esac ;;
     view-out) [ "$1 $2" = "pr view" ] && { echo 'GraphQL: API rate limit already exceeded for user ID 1.' >&2; exit 1; } ;;
     from-third) [ "$calls" -ge 3 ] && { echo 'GraphQL: API rate limit already exceeded for user ID 1.' >&2; exit 1; } ;;
+    files-one) case "$*" in
+        */pulls/4602/files*) echo 'gh: boom' >&2; exit 1 ;;
+        *merged*) ;;
+        *headRefName*) printf '4603\tfix(x): a late change\tfix/q6-late\n' ;;
+    esac ;;
 esac
 case "$1 $2" in
-    "pr list") case "$*" in *merged*) ;; *headRefName*) printf '4601\tfix(x): an open change\tfix/q6-open\n4602\tfix(x): another open change\tfix/q6-other\n' ;; *) printf '4601\n4602\n' ;; esac ;;
+    "pr list") case "$*" in
+        *merged*) case "$*" in *"--search ${Q_MERGED:-none} "*) printf 'fix(x): [%s] done\tfix/done\n' "$Q_MERGED" ;; esac ;;
+        *headRefName*) printf '4601\tfix(x): an open change\tfix/q6-open\n4602\tfix(x): another open change\tfix/q6-other\n' ;;
+        *) printf '4601\n4602\n' ;;
+    esac ;;
     "api "*) echo scripts/q6/pr-file.sh ;;
 esac
 exit 0
@@ -2970,14 +3149,11 @@ q6run() { # <mode> [extra env...] -- [dispatcher args...]: sets Q6_OUT, Q6_RC, Q
         ${envs[@]+"${envs[@]}"} timeout -k 2 40 bash "$SUT" --top 4 --workers-from "$Q6/fleet.json" "$@" 2>/dev/null)"; Q6_RC=$?  # gnu-ok: the chief kit is Linux-only
     Q6_SECS=$(( $(date +%s) - t0 ))
 }
-q6_paused() { # <row name> <want prefix: quota-pause or gh-stall>: the single pause line, rc 0, nothing else
-    local nl
-    nl="$(printf '%s\n' "$Q6_OUT" | grep -c .)"
+q6_paused() {
     [ "$Q6_RC" = 0 ] && pass "T6 $1: rc 0" || fail "T6 $1: rc 0 (got $Q6_RC after ${Q6_SECS}s)"
-    [ "$nl" = 1 ] && pass "T6 $1: stdout is one line" || fail "T6 $1: stdout is one line (got $nl: $Q6_OUT)"
-    has "T6 $1: the line is # $2" "$Q6_OUT" "# $2 "
+    has "T6 $1: line 1 is # $2" "$(printf '%s\n' "$Q6_OUT" | sed -n 1p)" "# $2 "
     lacks "T6 $1: no POOL-EMPTY" "$Q6_OUT" "POOL-EMPTY"
-    lacks "T6 $1: no row" "$Q6_OUT" "HIMMEL-98"
+    lacks "T6 $1: no RESUME row" "$Q6_OUT" "HIMMEL-9802"
     [ ! -e "$Q6/real-gh-reached" ] && pass "T6 $1: no real gh on PATH was reached" || fail "T6 $1: a gh on PATH was reached"
 }
 q6run rest-out -- --priority-pool-only
@@ -2990,6 +3166,7 @@ has "T6 gql-out: the line names the graphql bucket" "$Q6_OUT" "QUOTA-PAUSE githu
 [ "$(grep -cv -e rateLimit -e 'api -i user' "$Q6/log")" = 0 ] && pass "T6 I2 gql-out: a paused run makes no call but the probes" || fail "T6 I2 gql-out: a paused run makes no call but the probes ($(grep -v -e rateLimit -e 'api -i user' "$Q6/log" | head -3))"
 q6run secondary -- --priority-pool-only
 q6_paused "secondary (Retry-After at the probe)" quota-pause
+has "T6 secondary: the first refused gate's line is the one printed" "$(printf '%s\n' "$Q6_OUT" | sed -n 1p)" "QUOTA-PAUSE github graphql "
 q6run hung -- --priority-pool-only
 q6_paused "hung (a probe times out)" gh-stall
 [ "$Q6_SECS" -le 15 ] && pass "T6 hung: a timed-out probe pauses at once (${Q6_SECS}s)" || fail "T6 hung: a timed-out probe pauses at once (${Q6_SECS}s)"
@@ -3007,6 +3184,7 @@ q6run healthy Q_CLASSIFY=hang NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only
 q6_paused "a classification that times out" gh-stall
 q6run gql-out -- --resume-only
 q6_paused "gql-out --resume-only" quota-pause
+check "T6 gql-out --resume-only: stdout is one line" 1 "$(printf '%s\n' "$Q6_OUT" | grep -c .)"
 q6run files-out -- --priority-pool-only
 q6_paused "a refused PR files read with two open PRs" quota-pause
 q6_after="$(awk '/\/files/ { seen = 1; next } seen && !/rateLimit|api -i user/' "$Q6/log")"
@@ -3049,6 +3227,248 @@ has "T6 RED control: a healthy stub lists the RESUME row" "$Q6_OUT" "RESUME	HIMM
 q6_healthy="$Q6_OUT"
 q6run healthy -- --priority-pool-only
 [ "$Q6_OUT" = "$q6_healthy" ] && pass "T6 RED control: two healthy runs print the same bytes" || fail "T6 RED control: two healthy runs print the same bytes"
+
+Q7="$WORK/q7"; Q7M="$WORK/q7m/HIMMEL"; mkdir -p "$Q7" "$Q7M"
+M_SAVE="$M"; M="$Q7M"
+mk HIMMEL-9811 "To Do" High '[]' '["v1.0.1"]' '[]' "stale a" "Edit scripts/q7/a.sh only."
+mk HIMMEL-9812 "To Do" High '[]' '["v1.0.1"]' '[]' "stale b" "Edit scripts/q7/b.sh only."
+mk HIMMEL-9813 "To Do" High '[]' '["v1.0.1"]' '[]' "stale c" "Edit scripts/q7/c.sh only."
+mk HIMMEL-9814 "To Do" High '[]' '["v1.0.1"]' '[]' "no scope" "Do something nice."
+mk HIMMEL-9815 "In Progress" High '[]' '["v1.0.1"]' '[]' "in work" "Edit scripts/q7/d.sh only."
+mk HIMMEL-9816 "IN CI" High '[]' '["v1.0.1"]' '[]' "in ci" "Edit scripts/q7/e.sh only."
+mk HIMMEL-9817 "To Do" High '[]' '["v1.0.1"]' '["blocked by HIMMEL-9815"]' "blocked in the mirror" "Edit scripts/q7/f.sh only."
+M="$M_SAVE"
+cp "$WORK/jira-mirror/HIMMEL.versions.tsv" "$WORK/q7m/HIMMEL.versions.tsv"
+q7run() { local mode="$1"; shift; q6run "$mode" NEXT_DISPATCH_MIRROR="$Q7M" "$@"; }
+q7line() { printf '%s\n' "$Q6_OUT" | sed -n "$1p"; }
+q7rows() { printf '%s\n' "$Q6_OUT" | grep -c "$(printf '\tstale-gh$')"; }
+q7keys() { printf '%s\n' "$Q6_OUT" | grep "$(printf '\tstale-gh$')" | cut -f2 | sort | tr '\n' ' '; }
+Q7_THREE='HIMMEL-9811 HIMMEL-9812 HIMMEL-9813 '
+Q7_SKIPPED='# stale-gh rows=3 skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=none'
+q7_three() {
+    check "10222 $1: rc 0" 0 "$Q6_RC"
+    check "10222 $1: line 2 names the stale pass" "$Q7_SKIPPED" "$(q7line 2)"
+    check "10222 $1: exactly the three startable tickets" "$Q7_THREE" "$(q7keys)"
+}
+q7_one() {
+    check "10222 $1: rc 0" 0 "$Q6_RC"
+    check "10222 $1: one line" "$2" "$Q6_OUT"
+}
+q7_never() {
+    local w body
+    body="$(printf '%s\n' "$Q6_OUT" | sed 1d | grep -v '^# stale-gh ')"
+    for w in RESUME MERGED-NOT-CLOSED RESUME-HELD HANDED-OFF OWED NEEDS-CHIEF-NOTE SERIES-ORPHAN STACKABLE 'SERIES ' POOL-EMPTY NEXT-TIER '# next-dispatchable:' '# pool=' '# resume=' '# intake' '# dropped from' '# disposition' '# scope-batch' 'open PRs unknown'; do
+        lacks "10222 $1: no $w" "$body" "$w"
+    done
+}
+
+q7_stall_line='# gh-stall GH-STALL github read timed out after 2s token=main caller=next-dispatchable nothing-was-judged'
+q7_quota_line='# quota-pause QUOTA-PAUSE github graphql token=main remaining=0 floor=500 reset=unknown caller=next-dispatchable nothing-was-judged'
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_STALE_BUDGET=0 -- --priority-pool-only
+check "10222 stale-off: budget 0 prints exactly today's one line" "$q7_stall_line" "$Q6_OUT"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only
+q7_three stale-stall
+check "10222 stale-stall: line 1 keeps its bytes" "$q7_stall_line" "$(q7line 1)"
+check "10222 stale-stall: three rows end stale-gh" 3 "$(q7rows)"
+has "10222 stale-stall: a LOCAL? row" "$Q6_OUT" "LOCAL?	HIMMEL-9811	"
+check "10222 stale-noscope: no scope and a mirror blocker list nothing, the scoped tickets list" "$Q7_THREE" "$(q7keys)"
+check "10222 stale-order: line 3 is the mirror age" '# source mirror_age_min=' "$(q7line 3 | sed 's/[-0-9]*$//')"
+check "10222 stale-order: one stale-gh header line" 1 "$(printf '%s\n' "$Q6_OUT" | grep -c '^# stale-gh ')"
+check "10222 stale-nogh: no gh call after the stalled one" 1 "$(grep -cv -e rateLimit -e 'api -i user' "$Q6/log")"
+[ ! -s "$Q6/classify.log" ] && pass "10222 stale-nogh: the classifier never ran" || fail "10222 stale-nogh: the classifier never ran ($(head -2 "$Q6/classify.log"))"
+has "10222 stale-tick: the tick reads no counts from a stale output" "$(printf '%s\n' "$Q6_OUT" | bash "$HERE/tick.sh" --pool-dispositions 2>/dev/null)" "# pool-counts ?"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --dispositions
+q7_never stale-noresume
+check "10222 stale-noresume: the IN CI ticket is not listed" "$Q7_THREE" "$(q7keys)"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --queue
+q7_three "11191 QS stale-queue"
+lacks "11191 QS stale-queue: a stale pass prints no queue line" "$Q6_OUT" "# queue"
+q7run healthy Q_MERGED=HIMMEL-9816 -- --priority-pool-only
+has "10222 stale-noresume control: a healthy run calls it merged-not-closed" "$Q6_OUT" "MERGED-NOT-CLOSED	HIMMEL-9816"
+lacks "10222 stale-negative: a healthy run has no stale-gh" "$Q6_OUT" "stale-gh"
+
+q7run gql-out Q_RESET=1 NEXT_DISPATCH_STALE_BUDGET=0 -- --priority-pool-only
+check "10222 stale-off: the quota line is today's one line too" "$q7_quota_line" "$Q6_OUT"
+mkdir -p "$Q7/no-tmp"
+q7run gql-out Q_RESET=1 TMPDIR="$Q7/no-tmp/missing" -- --priority-pool-only
+q7_one stale-no-tmp "$q7_quota_line"
+q7run gql-out Q_RESET=1 -- --priority-pool-only
+q7_three stale-quota
+check "10222 stale-quota: line 1 keeps its bytes" "$q7_quota_line" "$(q7line 1)"
+check "10222 stale-quota: no gh call but the probes" 0 "$(grep -cv -e rateLimit -e 'api -i user' "$Q6/log")"
+
+q7run hung-after-probe NEXT_DISPATCH_DEADLINE=20 NEXT_DISPATCH_STALE_BUDGET=8 -- --priority-pool-only --dispositions --scope-batch "$Q7/batch-cut.txt"
+q7_three stale-cut
+[ ! -e "$Q7/batch-cut.txt" ] && pass "10222 stale-cut: a run cut at the PR read wrote no batch" || fail "10222 stale-cut: a run cut at the PR read wrote no batch"
+has "10222 stale-cut: the cut names the GitHub pass's bound" "$(q7line 1)" "after 12s"
+[ "$Q6_SECS" -le 25 ] && pass "10222 stale-cut: ends inside 25s (${Q6_SECS}s)" || fail "10222 stale-cut: ends inside 25s (${Q6_SECS}s)"
+q7run hung-after-probe NEXT_DISPATCH_DEADLINE=10 -- --priority-pool-only
+has "10222 stale-small: a 10s deadline cuts the GitHub pass at 5s" "$(q7line 1)" "after 5s"
+[ "$Q6_SECS" -le 12 ] && pass "10222 stale-small: ends inside 12s (${Q6_SECS}s)" || fail "10222 stale-small: ends inside 12s (${Q6_SECS}s)"
+q7run hung-after-probe NEXT_DISPATCH_DEADLINE=21 NEXT_DISPATCH_STALE_BUDGET=20 -- --priority-pool-only
+has "10222 stale-monotonic: a budget over half is halved" "$(q7line 1)" "after 11s"
+q7run hung-after-probe NEXT_DISPATCH_DEADLINE=09 -- --priority-pool-only
+has "10222 stale-leading-zero: a deadline of 09 is nine seconds" "$(q7line 1)" "after 5s"
+q7run hung-after-probe NEXT_DISPATCH_DEADLINE=2 -- --priority-pool-only
+has "10222 stale-floor: d=2 cuts at 1s" "$(q7line 1)" "after 1s"
+q7run hung-after-probe NEXT_DISPATCH_DEADLINE=1 -- --priority-pool-only
+has "10222 stale-floor: d=1 never cuts below 1s" "$(q7line 1)" "after 1s"
+check "10222 stale-floor: d=1 has no time for a stale pass" 1 "$(printf '%s\n' "$Q6_OUT" | grep -c .)"
+q7run gql-out Q_RESET=1 NEXT_DISPATCH_DEADLINE=0 -- --priority-pool-only
+q7_three stale-nodeadline
+q7run gql-out Q_RESET=1 -- --priority-pool-only --dispositions --scope-batch "$Q7/batch-pre.txt"
+q7_three stale-dispo-pre
+q7_never stale-dispo-pre
+[ ! -e "$Q7/batch-pre.txt" ] && pass "10222 stale-dispo-pre: the stale pass writes no batch" || fail "10222 stale-dispo-pre: the stale pass writes no batch"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --dispositions --scope-batch "$Q7/batch-mid.txt"
+q7_three stale-dispo-mid
+q7_never stale-dispo-mid
+[ -e "$Q7/batch-mid.txt" ] && pass "10222 stale-dispo-mid: the flagged GitHub pass had written its batch, as before" || fail "10222 stale-dispo-mid: the flagged GitHub pass had written its batch"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --why-ticket HIMMEL-9811
+lacks "10222 stale-why-ticket: --why-ticket has no stale pass" "$Q6_OUT" "stale-gh"
+
+Q7D="$WORK/q7d/HIMMEL"; mkdir -p "$Q7D"; cp "$WORK/q7m/HIMMEL.versions.tsv" "$WORK/q7d/HIMMEL.versions.tsv"
+M_SAVE="$M"; M="$Q7D"; mk HIMMEL-9820 "To Do" High '[]' '["v1.0.1"]' '[]' "core stale" "Edit scripts/q7/core.sh only."; M="$M_SAVE"
+printf 'CORE HIMMEL-9820 label core\n' > "$CG/core/HIMMEL-9820"; printf 'NO-SPEC HIMMEL-9820\n' > "$CG/spec/HIMMEL-9820"; rm -f "$CG/mode"
+q6run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_MIRROR="$Q7D" NEXT_DISPATCH_JIRA_CLI="$WORK/cg-stub/index.js" -- --priority-pool-only
+has "10222 stale-design: a DESIGN row" "$Q6_OUT" "DESIGN	HIMMEL-9820	NO-SPEC	"
+check "10222 stale-design: and it ends stale-gh" 1 "$(q7rows)"
+
+Q7S="$WORK/q7s/HIMMEL"; mkdir -p "$Q7S"; cp "$WORK/q7m/HIMMEL.versions.tsv" "$WORK/q7s/HIMMEL.versions.tsv"
+M_SAVE="$M"; M="$Q7S"
+for n in 9831 9832; do
+    mk "HIMMEL-$n" "To Do" High '[]' '["v1.0.1"]' '[]' "family $n" "Edit scripts/q7fam/f$n.sh only."
+    sed 's/^type: "Task"/type: "Sub-task"/; s/^parent: null/parent: "HIMMEL-9830"/' "$Q7S/HIMMEL-$n.md" > "$Q7S/HIMMEL-$n.tmp" && mv "$Q7S/HIMMEL-$n.tmp" "$Q7S/HIMMEL-$n.md"
+done
+M="$M_SAVE"
+q6run healthy HIMMEL_FLAG_STACKED_SERIES=1 NEXT_DISPATCH_MIRROR="$Q7S" -- --priority-pool-only
+has "10222 stale-series control: a healthy run offers the family" "$Q6_OUT" "SERIES FAMILY "
+q6run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 HIMMEL_FLAG_STACKED_SERIES=1 NEXT_DISPATCH_MIRROR="$Q7S" -- --priority-pool-only
+has "10222 stale-series: a stale pass ran" "$(q7line 2)" "# stale-gh rows=0 "
+lacks "10222 stale-series: and offers no series" "$Q6_OUT" "SERIES "
+
+mkdir -p "$Q7/hold" "$Q7/crash"
+cat > "$Q7/hold/index.js" <<'JSEOF'
+require('child_process').spawnSync('bash', ['-c', 'exec -a "q7-stale-' + process.env.Q7_TAG + '" sleep 60'], { stdio: 'ignore' });
+JSEOF
+printf '%s\n' "process.kill(process.ppid, 'SIGKILL');" > "$Q7/crash/index.js"
+q7run gql-out Q_RESET=1 NEXT_DISPATCH_STALE_BUDGET=2 Q7_TAG="cut$$" NEXT_DISPATCH_JIRA_CLI="$Q7/hold/index.js" -- --priority-pool-only
+q7_one stale-fail-cut "$q7_quota_line"
+[ "$Q6_SECS" -le 10 ] && pass "10222 stale-fail-cut: ends inside 10s (${Q6_SECS}s)" || fail "10222 stale-fail-cut: ends inside 10s (${Q6_SECS}s)"
+pkill -f "q7-stale-cut$$" 2> /dev/null
+q7run gql-out Q_RESET=1 NEXT_DISPATCH_JIRA_CLI="$Q7/crash/index.js" -- --priority-pool-only
+q7_one stale-fail-crash "$q7_quota_line"
+Q7T="term$$"
+Q6Q="$(mktemp -d "$Q6/quota.XXXXXX")" || fail "10222: mktemp -d failed"
+env -u himmel_github_token_vm2 PATH="$Q6/realbin:$PATH" HIMMEL_QUOTA_DIR="$Q6Q" GH_READ_ENV_ROOT="$Q6/envroot" GHQ_PROBE_TIMEOUT=2 \
+    Q_MODE=gql-out Q_RESET=1 Q7_TAG="$Q7T" Q_LOG="$Q6/log" NEXT_DISPATCH_MIRROR="$Q7M" NEXT_DISPATCH_GH_CMD="$WORK/gh-q" \
+    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-q" NEXT_DISPATCH_JIRA_CLI="$Q7/hold/index.js" NEXT_DISPATCH_DEADLINE=120 \
+    bash "$SUT" --top 4 --workers-from "$Q6/fleet.json" > /dev/null 2>&1 &
+q7pid=$!
+for _ in $(seq 50); do pgrep -f "q7-stale-$Q7T" > /dev/null && break; sleep 0.2; done
+pgrep -f "q7-stale-$Q7T" > /dev/null && pass "10222 stale-term: the stale pass is running" || fail "10222 stale-term: the stale pass is running"
+q7_kids="$(q6_tree "$q7pid")"
+kill -TERM "$q7pid" 2> /dev/null; wait "$q7pid" 2> /dev/null; q7rc=$?
+check "10222 stale-term: rc 143" 143 "$q7rc"
+for _ in $(seq 50); do pgrep -f "q7-stale-$Q7T" > /dev/null || break; sleep 0.2; done
+q7_alive=""; for q7k in $q7_kids; do kill -0 "$q7k" 2> /dev/null && q7_alive="$q7_alive $q7k"; done
+[ -z "$q7_alive" ] && ! pgrep -f "q7-stale-$Q7T" > /dev/null && pass "10222 stale-term: nothing is left behind" || fail "10222 stale-term: nothing is left behind (alive:$q7_alive)"
+pkill -f "q7-stale-$Q7T" 2> /dev/null
+
+mkdir -p "$Q7/mr/mirror" "$Q7/mr/state/workers"; cp "$Q7M"/*.md "$Q7/mr/mirror/"; cp "$WORK/q7m/HIMMEL.versions.tsv" "$Q7/mr/mirror.versions.tsv"
+M_SAVE="$M"; M="$Q7/mr/mirror"; mk HIMMEL-9818 "To Do" High '[]' '["v1.0.1"]' '[]' "pre-merge" "Edit scripts/q7/g.sh only."; M="$M_SAVE"
+printf '{"ts":"t","event":"merge","key":"HIMMEL-9818","pr":"4801","head":"abc","contract":"yes","stage":"pre-merge","result":"pending"}\n' > "$Q7/mr/state/status-events.jsonl"
+printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho "OPEN abc"\n' "$Q7/mr/calls" > "$Q7/mr/rows-gh"; chmod +x "$Q7/mr/rows-gh"
+: > "$Q7/mr/calls"
+q6run gql-out Q_RESET=1 NEXT_DISPATCH_MIRROR="$Q7/mr/mirror" MERGE_ROWS_GH="$Q7/mr/rows-gh" -- --priority-pool-only --why --workers-dir "$Q7/mr/state/workers"
+check "10222 stale-mergerows: the other startable tickets list" "$Q7_THREE" "$(q7keys)"
+has "10222 stale-mergerows: the unconfirmed key is withheld, by name" "$Q6_OUT" "# drop HIMMEL-9818 unconfirmed merge"
+check "10222 stale-mergerows: the stale pass asked the helper's gh nothing" "" "$(cat "$Q7/mr/calls")"
+q6run healthy NEXT_DISPATCH_MIRROR="$Q7/mr/mirror" MERGE_ROWS_GH="$Q7/mr/rows-gh" -- --priority-pool-only --workers-dir "$Q7/mr/state/workers"
+check "10222 stale-mergerows control: a healthy run asks once" 1 "$(grep -c . "$Q7/mr/calls")"
+
+printf '{"schema":1,"workers":[{"label":"N1","doc":"%s/no-such-doc.md"}]}\n' "$Q7" > "$Q7/fleet-bad.json"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --why --workers-from "$Q7/fleet-bad.json"
+has "10222 stale-named-unknown: a stale pass still ran" "$(q7line 2)" "# stale-gh rows=0 "
+has "10222 stale-named-unknown: it says why" "$Q6_OUT" "# drop HIMMEL-9811 "
+lacks "10222 stale-named-unknown: not as an unread PR list" "$Q6_OUT" "open PRs unknown"
+
+# shellcheck disable=SC2016  # the stub body is literal text, expanded when the stub runs
+printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nprintf "%%s\\tTask\\tDone\\tx\\n" "$2"\n' "$Q7/jira.calls" > "$Q7/jira-live"; chmod +x "$Q7/jira-live"
+: > "$Q7/jira.calls"
+q7run gql-out Q_RESET=1 NEXT_DISPATCH_JIRA_CMD="$Q7/jira-live" -- --priority-pool-only
+check "10222 stale-nojira: the mirror's blocker holds" "$Q7_THREE" "$(q7keys)"
+check "10222 stale-nojira: no live read" "" "$(cat "$Q7/jira.calls")"
+q7run healthy NEXT_DISPATCH_JIRA_CMD="$Q7/jira-live" -- --priority-pool-only
+has "10222 stale-nojira control: a healthy run reads the blocker" "$(cat "$Q7/jira.calls")" "HIMMEL-9815"
+
+Q7E="$WORK/q7e/HIMMEL"; mkdir -p "$Q7E"; cp "$WORK/q7m/HIMMEL.versions.tsv" "$WORK/q7e/HIMMEL.versions.tsv"; cp "$Q7M/HIMMEL-9814.md" "$Q7E/"
+q6run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_MIRROR="$Q7E" -- --priority-pool-only
+has "10222 stale-empty: rows=0" "$(q7line 2)" "# stale-gh rows=0 "
+q7_never stale-empty
+q6run healthy NEXT_DISPATCH_MIRROR="$Q7E" -- --priority-pool-only
+has "10222 stale-empty control: a healthy run prints POOL-EMPTY" "$Q6_OUT" "POOL-EMPTY"
+
+SNAP="$Q7/open-prs.json"
+snapget() { python3 -I -c 'import json, sys, time
+d = json.load(open(sys.argv[1]))
+print(eval(sys.argv[2], {"d": d, "p": {str(x["number"]): x for x in d["prs"]}, "time": time}))' "$SNAP" "$1" 2>/dev/null; }
+snapput() {
+    python3 -I -c 'import json, sys, time
+def pr(n, title, files):
+    return {"number": n, "title": title, "head": "fix/h%d" % n, "cross": False, "updatedAt": "2026-01-01T00:00:00Z", "files": files}
+prs = [pr(4601, "fix: [HIMMEL-9811] open", []), pr(4602, "fix: other", ["scripts/q7/b.sh"]), pr(4603, "fix: unread", None)]
+json.dump({"schema": 1, "at": time.time() - float(sys.argv[2]), "repo": sys.argv[3], "prs": prs}, open(sys.argv[1], "w"))' "$SNAP" "$1" "${2:-yotamleo-org/Himmel}"; }
+rm -f "$SNAP"
+q7run healthy NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
+check "10222 snap-write: schema and repo" "1 yotamleo-org/Himmel" "$(snapget '"%s %s" % (d["schema"], d["repo"])')"
+check "10222 snap-write: both PRs with their files" "['scripts/q6/pr-file.sh'] ['scripts/q6/pr-file.sh']" "$(snapget '"%s %s" % (p["4601"]["files"], p["4602"]["files"])')"
+check "10222 snap-write: stamped no later than now" True "$(snapget 'd["at"] <= time.time()')"
+snapput -1800; q7at="$(snapget 'd["at"]')"
+q7run healthy NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" NEXT_DISPATCH_NOW="$(($(date +%s) + 3600))" -- --priority-pool-only
+check "10222 snap-newer: a newer snapshot is left alone" "$q7at" "$(snapget 'd["at"]')"
+rm -f "$SNAP"
+q7run files-one NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
+check "10222 snap-null: an unread PR keeps its title with null files" "None fix(x): another open change" "$(snapget '"%s %s" % (p["4602"]["files"], p["4602"]["title"])')"
+check "10222 snap-null: a title-list PR the number list lacks has null files" None "$(snapget 'p["4603"]["files"]')"
+rm -f "$SNAP"
+q7run healthy Q_CLASSIFY=hang NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
+has "10222 snap-flagged: the run was flagged" "$(q7line 1)" "# gh-stall"
+check "10222 snap-flagged: and still wrote the list" "['4601', '4602']" "$(snapget 'sorted(p)')"
+snapput -3600; q7at="$(snapget 'd["at"]')"
+q7run healthy NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
+check "10222 snap-skewed: a file stamped ahead of the clock is replaced" True "$(snapget "d['at'] < $q7at")"
+snapput 60; cp "$SNAP" "$Q7/snap-before"
+Q7L="q7lock$$"
+rm -f "$Q7/locked"
+bash -c 'exec 9> "$1.lock"; flock 9; : > "$2"; exec -a "$3" sleep 60' _ "$SNAP" "$Q7/locked" "$Q7L" &
+q7lockpid=$!
+for _ in $(seq 50); do [ -e "$Q7/locked" ] && break; sleep 0.2; done
+q7run healthy NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
+check "10222 snap-locked: a held lock leaves the file byte for byte" same "$(cmp -s "$SNAP" "$Q7/snap-before" && echo same || echo changed)"
+check "10222 snap-locked: and the run still ends 0" 0 "$Q6_RC"
+kill "$q7lockpid" 2> /dev/null; wait "$q7lockpid" 2> /dev/null
+q7at="$(snapget 'd["at"]')"
+q7run healthy NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
+check "10222 snap-replace: with the lock free a newer run replaces it" True "$(snapget "d['at'] > $q7at")"
+snapput 60
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only --dispositions
+check "10222 snap-own: the key an open PR names is not listed" "HIMMEL-9812 HIMMEL-9813 " "$(q7keys)"
+check "10222 snap-own: line 2 says the snapshot's age" 1 "$(q7line 2 | grep -cE 'prs=snapshot:[0-9]+s$')"
+q7_never snap-noresume
+has "10222 snap-overlap: the snapshot's files overlap" "$Q6_OUT" "# overlap HIMMEL-9812 scripts/q7/b.sh with open PR 4602"
+has "10222 snap-overlap: a PR with unread files is named" "$Q6_OUT" "# overlap unknown for PR 4603"
+lacks "10222 snap-overlap: no blanket unknown with a fresh file" "$Q6_OUT" "# overlap unknown for open PRs"
+for q7case in old future corrupt repo noprs; do
+    case "$q7case" in old) snapput 1801 ;; future) snapput -600 ;; corrupt) printf '{nope\n' > "$SNAP" ;; repo) snapput 60 other/repo ;; noprs) printf '{"schema":1,"at":%s,"repo":"yotamleo-org/Himmel","prs":{}}\n' "$(date +%s)" > "$SNAP" ;; esac
+    q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
+    has "10222 snap-old $q7case: no snapshot is used" "$Q6_OUT" "# overlap unknown for open PRs (no PR snapshot younger than 1800s)"
+    has "10222 snap-old $q7case: prs=none" "$(q7line 2)" "prs=none"
+done
+Q7H="$WORK/q7home"; mkdir -p "$Q7H"
+q7run healthy HOME="$Q7H" -- --priority-pool-only
+[ ! -e "$Q7H/.himmel/state/next-dispatchable/open-prs.json" ] && pass "10222 snap-home: a substitute gh writes no snapshot under HOME" || fail "10222 snap-home: a substitute gh writes no snapshot under HOME"
+
 
 T11B="$WORK/t11bin"; mkdir -p "$T11B" "$WORK/t11root"
 printf 'himmel_github_token_vm2=ghp_NDREAD0123456789\n' > "$WORK/t11root/.env"
@@ -3438,10 +3858,10 @@ p_reset; p_mk HIMMEL-11001 'To Do' 'Scope needs a ruling'
 p_comment $'readiness: scoped by chief\nWrites: scripts/lib/rd.sh'
 p_run --why-ticket HIMMEL-11001; p_verdict P3 0; has 'P3 predicate readiness scope' "$P_OUT" 'readiness comment'; has 'P3 predicate path' "$P_OUT" 'scripts/lib/rd.sh'
 p_list; has 'P3 listing readiness scope' "$P_OUT" 'files=scripts/lib/rd.sh'
-for marker in $'Readiness ruling: scoped\nWrites: scripts/lib/rd.sh' $'ordinary note\nWrites: scripts/lib/rd.sh' 'readiness: scoped Writes: scripts/lib/rd.sh'; do
+for marker in $'Readiness ruling: scoped\nWrites: scripts/lib/rd.sh' $'ordinary note\nWrites: scripts/lib/rd.sh'; do
     p_reset; p_mk HIMMEL-11001 'To Do' 'Scope needs a ruling'; p_comment "$marker"
-    p_run --why-ticket HIMMEL-11001; p_verdict "P4(a/b/d) predicate $marker" 1; has 'P4(a/b/d) predicate no scope' "$P_OUT" 'no-scope:'
-    p_list; has 'P4(a/b/d) listing guard' "$P_OUT" 'NEEDS-CHIEF-NOTE HIMMEL-11001'
+    p_run --why-ticket HIMMEL-11001; p_verdict "P4(a/b) predicate $marker" 1; has 'P4(a/b) predicate no scope' "$P_OUT" 'no-scope:'
+    p_list; has 'P4(a/b) listing guard' "$P_OUT" 'NEEDS-CHIEF-NOTE HIMMEL-11001'
 done
 p_reset; p_mk HIMMEL-11001 'To Do' 'Scope needs a ruling'
 p_comment $'readiness: old\nWrites: scripts/lib/old.sh'
@@ -4770,8 +5190,8 @@ test_full_units_rejection_matrix() {
     fu_fixture; printf '## Ticket coverage\n- a\tb: owed -> chief by 2026-11-30\n' > "$P_BODIES/7001"
     p_list
     has "POS1 $id fresh: a TAB unit is accepted by owner and date" "$P_OUT" "OWED $FU_KEY: merged PR #7001 owes chief by 2026-11-30"
-    [ "$(python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]))[sys.argv[2]]["ans"]; print("\t" in a["owed_lines"][0]["text"], "\t" in a["text"])' "$P/cache.json" "7001:$FU_KEY")" = "True False" ] \
-        && pass "POS1 $id the cached row keeps the raw TAB, the answer text is normalized" || fail "POS1 $id cache: $(cat "$P/cache.json")"
+    [ "$(python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]))[sys.argv[2]]["ans"]; print("\t" in a["owed_lines"][0]["text"], "\t" in a["text"])' "$P/cache.json" "7001:$FU_KEY")" = "False False" ] \
+        && pass "POS1 $id the cached row and the answer text are both TAB-free" || fail "POS1 $id cache: $(cat "$P/cache.json")"
     : > "$P_GH_LOG"; p_list
     has "POS1 $id cache: the TAB entry is a hit" "$P_OUT" "OWED $FU_KEY: merged PR #7001 owes chief by 2026-11-30"
     [ "$(fu_views 7001)" = 0 ] && pass "POS1 $id cache: no body read" || fail "POS1 $id cache views=$(fu_views 7001)"
@@ -5070,6 +5490,1075 @@ mkfleet "$Z_DIR/HIMMEL-nextleg-2026-11-22ZA-own-chief.fleet.json"
 z8="$(z_run --workers-from "$Z_DIR/HIMMEL-nextleg-2026-11-22ZA-own-chief.fleet.json")"
 has "10557 Z8.lim: another chain's scope-less worker does not hold its Ticket-line key here" "$z8" "RESUME${TAB}HIMMEL-96"
 z_orphan Z8.lim "$z8"
+
+PD="$WORK/nd10257"; PDM="$PD/m/HIMMEL"; PDB="$PD/b"; mkdir -p "$PDM" "$PDB" "$PD/rel"
+printf 'v1.0.1\tfalse\t\n' > "$PD/m/HIMMEL.versions.tsv"
+(
+    M="$PDM"
+    mk "$KP-9701" "In Progress" Highest '[]' '["v1.0.1"]' '[]' "owed proof only" "Edit scripts/lib/pd-9701.sh."
+    mk "$KP-9702" "In Progress" Highest '[]' '["v1.0.1"]' '[]' "gated on a chief question" "Edit scripts/lib/pd-9702.sh."
+    mk "$KP-9703" "In Progress" High '[]' '["v1.0.1"]' '[]' "done on main" "Edit scripts/lib/pd-9703.sh."
+    mk "$KP-9704" "In Progress" High '[]' '["v1.0.1"]' '[]' "true remainder" "Edit scripts/lib/pd-9704.sh."
+    mk "$KP-9705" "In Progress" Medium '[]' '["v1.0.1"]' '[]' "gated by a readiness c row" "Edit scripts/lib/pd-9705.sh."
+    mk "$KP-9706" "To Do" Medium '[]' '["v1.0.1"]' '[]' "the open blocker of 9705" "Edit scripts/lib/pd-9706.sh."
+    mk "$KP-9707" "In Progress" Low '[]' '["v1.0.1"]' '[]' "owed proof plus a remainder" "Edit scripts/lib/pd-9707.sh."
+)
+printf '# chief\n\n## Live state\n\npool-disposition: %s question decision 977\n' "$KP-9702" > "$PDB/chief.md"
+mkfleet "$PDB/fleet.json"
+bash "$HERE/owe.sh" add --bucket "$PDB" --chief fixture --kind proof --key "$KP-9701" --text 'run the 11-16 replay' >/dev/null \
+    || fail "10257: could not seed the owed proof of 9701"
+bash "$HERE/owe.sh" add --bucket "$PDB" --chief fixture --kind proof --key "$KP-9707" --text 'run the reader replay' >/dev/null \
+    || fail "10257: could not seed the owed proof of 9707"
+mkdir -p "$PD/st/workers" "$PD/state"
+printf '{"ts":"t","event":"merge","key":"%s","pr":"5707","contract":"no","result":"noop"}\n' "$KP-9707" > "$PD/st/status-events.jsonl"
+printf 'Slice one.\n\nRemaining: the reader half\n' > "$PR_BODY_DIR/5707"
+HIMMEL_RELEASE_STATE_DIR="$PD/rel" bash "$HERE/readiness.sh" append v1.0.1 "$KP-9705" c --evidence fixture --blocker "$KP-9706" --by fixture --mirror "$PDM" >/dev/null 2>&1 \
+    || fail "10257: could not seed the readiness c row"
+PDG="$PD/git"; mkdir -p "$PDG"
+git -C "$PDG" init -q -b main && git -C "$PDG" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m "fix(x): [$KP-9703] the last slice" \
+    || fail "10257: could not build the fixture main"
+cat > "$PD/jira" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$PD_JIRA_LOG"
+[ "$1" = get ] && printf '%s\tTask\tTo Do\tstub\n' "$2"
+EOF
+chmod +x "$PD/jira"; export PD_JIRA_LOG="$PD/jira.log"; : > "$PD_JIRA_LOG"
+pd_run() { HIMMEL_RELEASE_STATE_DIR="${PD_REL:-$PD/rel}" TICK_STATE_DIR="$PD/state" NEXT_DISPATCH_GIT_DIR="$PDG" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$PDM" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
+    bash "$SUT" --resume-only --top 40 --doc "$PDB/chief.md" --workers-from "$PDB/fleet.json" --workers-dir "$PD/st/workers" 2>/dev/null; }
+pd_hash() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:12])' "$1"; }
+pd_live() { printf '# chief\n\n## Live state\n\n' > "$PDB/chief.md"; printf 'pool-disposition: %s\n' "$@" >> "$PDB/chief.md"; }
+pd0="$(pd_run)"
+has "10257: an owed proof on a ticket with nothing on main stays RESUME" "$pd0" "RESUME${TAB}$KP-9701${TAB}"
+git -C "$PDG" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m "fix(x): [$KP-9701] the code slice" \
+    || fail "10257: could not land the owed ticket's slice"
+pd1="$(pd_run)"
+has "10257: the true remainder is RESUME" "$pd1" "RESUME${TAB}$KP-9704${TAB}"
+has "10257: an owed proof on a ticket with a recorded remainder stays RESUME" "$pd1" "RESUME${TAB}$KP-9707${TAB}"
+lacks "10257: an owed-proof-only ticket fills no RESUME slot" "$pd1" "RESUME${TAB}$KP-9701${TAB}"
+lacks "10257: a ticket gated on a chief question fills no RESUME slot" "$pd1" "RESUME${TAB}$KP-9702${TAB}"
+lacks "10257: a done-on-main ticket fills no RESUME slot" "$pd1" "RESUME${TAB}$KP-9703${TAB}"
+lacks "10257: a ticket a live readiness c row gates fills no RESUME slot" "$pd1" "RESUME${TAB}$KP-9705${TAB}"
+check "10257: the owed-proof ticket prints as # pool-owed" "1" "$(printf '%s\n' "$pd1" | grep -c "^# pool-owed $KP-9701 open owed proof o1: run the 11-16 replay\$")"
+check "10257: the chief question prints as # pool-gated with its gate named" "1" "$(printf '%s\n' "$pd1" | grep -c "^# pool-gated $KP-9702 pool-disposition question decision 977\$")"
+check "10257: the readiness c row prints as # pool-gated with its blocker named" "1" "$(printf '%s\n' "$pd1" | grep -c "^# pool-gated $KP-9705 readiness c blocker=$KP-9706\$")"
+check "10257: the done-on-main ticket prints as # pool-done-candidate" "1" "$(printf '%s\n' "$pd1" | grep -c "^# pool-done-candidate $KP-9703 ")"
+lacks "10257: the dispatcher writes no Jira status" "$(cat "$PD/jira.log")" "transition"
+printf '# chief\n\n## Live state\n\nlegs: none\n' > "$PDB/chief.md"
+pd2="$(pd_run)"
+lacks "10257: a cleared gate leaves no # pool-gated line" "$pd2" "# pool-gated $KP-9702"
+check "10257: a cleared gate returns the ticket to RESUME at its old rank, ahead of the lower-priority remainder" \
+    "$KP-9702 $KP-9704 $KP-9707" "$(printf '%s\n' "$pd2" | awk -F'\t' '$1 == "RESUME" {printf "%s%s", s, $2; s=" "}')"
+pd_live "$KP-9702 question decision 977" "$KP-9702 slice PR 5800"
+has "10257: the newest pool-disposition line of a key replaces its older gate" "$(pd_run)" "RESUME${TAB}$KP-9702${TAB}"
+pd_live "$KP-9702 hold until the release settles"
+has "10257: a hold line naming no ticket, PR or decision gates nothing" "$(pd_run)" "RESUME${TAB}$KP-9702${TAB}"
+printf '{"rows":[{"key":"%s","line":"%s","class":"authority"}]}\n' "$KP-9702" "$(pd_hash "$KP-9702 hold until the release settles")" > "$PD/state/pool-holds-chief.json"
+check "10257: a hold line the tick's holds run grants authority gates the ticket" "1" \
+    "$(pd_run | grep -c "^# pool-gated $KP-9702 pool-disposition hold until the release settles\$")"
+printf '{"rows":[{"key":"%s","line":"%s","class":"no-authority"}]}\n' "$KP-9702" "$(pd_hash "$KP-9702 hold until the release settles")" > "$PD/state/pool-holds-chief.json"
+has "10257: a hold line the tick's holds run finds without authority gates nothing" "$(pd_run)" "RESUME${TAB}$KP-9702${TAB}"
+printf 'not json\n' > "$PD/state/pool-holds-chief.json"
+has "10257: an unreadable holds file grants no authority" "$(pd_run)" "RESUME${TAB}$KP-9702${TAB}"
+rm -f "$PD/state/pool-holds-chief.json"
+pd_live "$KP-9702 hold waits on PR 5801"
+check "10257: a hold on an open PR gates the ticket" "1" "$(pd_run | grep -c "^# pool-gated $KP-9702 pool-disposition hold waits on PR 5801\$")"
+printf '{"rows":[{"key":"%s","line":"%s","class":"no-authority"}]}\n' "$KP-9702" "$(pd_hash "$KP-9702 hold waits on PR 5801")" > "$PD/state/pool-holds-chief.json"
+has "10257: a hold on an open PR the tick's holds run finds without authority gates nothing" "$(pd_run)" "RESUME${TAB}$KP-9702${TAB}"
+rm -f "$PD/state/pool-holds-chief.json"
+pd_live "$KP-9702 question decision 977"
+printf 'CLOSE-OR-DISPATCH %s fixture drift\n' "$KP-9702" > "$PDB/focus-drift.txt"
+has "10257: a sole question decision on a key with a CLOSE-OR-DISPATCH drift row gates nothing" "$(pd_run)" "RESUME${TAB}$KP-9702${TAB}"
+rm -f "$PDB/focus-drift.txt"
+mkdir -p "$PD/rel-dec"
+HIMMEL_RELEASE_STATE_DIR="$PD/rel-dec" bash "$HERE/readiness.sh" append v1.0.1 "$KP-9705" c --evidence fixture --blocker 977 --by fixture --mirror "$PDM" >/dev/null 2>&1 \
+    || fail "10257: could not seed the decision-blocker readiness row"
+check "10257: a readiness c row naming a bare decision gates the ticket" "1" "$(PD_REL="$PD/rel-dec" pd_run | grep -c "^# pool-gated $KP-9705 readiness c blocker=977\$")"
+printf 'CLOSE-OR-DISPATCH %s fixture drift\n' "$KP-9705" > "$PDB/focus-drift.txt"
+has "10257: a readiness row naming a bare decision on a key with a CLOSE-OR-DISPATCH drift row gates nothing" "$(PD_REL="$PD/rel-dec" pd_run)" "RESUME${TAB}$KP-9705${TAB}"
+rm -f "$PDB/focus-drift.txt"
+pd_live "$KP-9702 hold waits on PR 5801"
+printf '# mirror=%s\nSTALE-DISPOSITION %s line=%s PR5801=merged\n' "$(cd "$PDM" && pwd -P)" "$KP-9702" "$(pd_hash "$KP-9702 hold waits on PR 5801")" > "$PD/state/tick-pool-stale-1.out"
+has "10257: a hold the tick reads stale (its PR merged) gates nothing" "$(pd_run)" "RESUME${TAB}$KP-9702${TAB}"
+printf '# mirror=%s/other\nSTALE-DISPOSITION %s line=%s PR5801=merged\n' "$PD" "$KP-9702" "$(pd_hash "$KP-9702 hold waits on PR 5801")" > "$PD/state/tick-pool-stale-1.out"
+check "10257: a stale file of another mirror lifts no gate" "1" "$(pd_run | grep -c "^# pool-gated $KP-9702 ")"
+pd_own="$PD/state/tick-pool-stale-$(printf '%s\n%s' "$(cd "$PDB" && pwd -P)/chief.md" "$(cd "$PDM" && pwd -P)" | cksum | cut -d' ' -f1).out"
+printf '# mirror=%s\n' "$(cd "$PDM" && pwd -P)" > "$pd_own"
+printf '# mirror=%s\nSTALE-DISPOSITION %s line=%s PR5801=merged\n' "$(cd "$PDM" && pwd -P)" "$KP-9702" "$(pd_hash "$KP-9702 hold waits on PR 5801")" > "$PD/state/tick-pool-stale-1.out"
+check "10257: the doc's own stale file wins over a newer stale file of the same mirror" "1" "$(pd_run | grep -c "^# pool-gated $KP-9702 ")"
+rm -f "$PD/state/tick-pool-stale-1.out" "$pd_own"
+pd_live "$KP-9702 hold blocked by $KP-9706"
+check "10257: a hold blocked by an open ticket gates the ticket" "1" "$(pd_run | grep -c "^# pool-gated $KP-9702 pool-disposition hold blocked by $KP-9706\$")"
+has "10257: a failed readiness read gates nothing" "$(PD_REL="$PD/no-release" pd_run)" "RESUME${TAB}$KP-9705${TAB}"
+( M="$PDM"; mk "$KP-9706" "Done" Medium '[]' '["v1.0.1"]' '[]' "the closed blocker of 9705" "Edit scripts/lib/pd-9706.sh." )
+sed 's/^statusCategory: "x"/statusCategory: "Done"/' "$PDM/$KP-9706.md" > "$PDM/$KP-9706.md.tmp" && mv "$PDM/$KP-9706.md.tmp" "$PDM/$KP-9706.md"
+pd3="$(pd_run)"
+has "10257: a hold whose blocker is Done gates nothing" "$pd3" "RESUME${TAB}$KP-9702${TAB}"
+has "10257: a readiness c row whose blocker is Done is stale and gates nothing" "$pd3" "RESUME${TAB}$KP-9705${TAB}"
+OWE_JIRA_CLI="$HERE/fixtures/jira-comments-stub.sh" OWE_STUB_DIR="$WORK" bash "$HERE/owe.sh" close --bucket "$PDB" --id o1 --key fixture-closed --proof-result PASS --proof-artifact doc:1 >/dev/null \
+    || fail "10257: could not close the owed proof of 9701"
+pd4="$(pd_run)"
+lacks "10257: a closed owed proof no longer names the ticket # pool-owed" "$pd4" "# pool-owed $KP-9701 "
+check "10257: with its proof closed and its slice on main the ticket is a # pool-done-candidate" "1" "$(printf '%s\n' "$pd4" | grep -c "^# pool-done-candidate $KP-9701 ")"
+
+M107="$WORK/m107/HIMMEL"; mkdir -p "$M107" "$WORK/s107/workers"; cp "$WORK/jira-mirror/HIMMEL.versions.tsv" "$WORK/m107/HIMMEL.versions.tsv"
+LONG107="$(printf 'z%.0s' $(seq 1 700))"
+(
+    M="$M107"
+    for n in $(seq 1 26); do mk "$KP-107$(printf '%02d' "$n")" "To Do" Medium '[]' '["v1.0.1"]' '[]' "no scope $n" "Keep the thing going $n."; done
+    mk "$KP-10700" "In Progress" High '[]' '["v1.0.1"]' '[]' "in work, no scope" "$LONG107"
+)
+run107() { NEXT_DISPATCH_MIRROR="$M107" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --top 60 --workers-dir "$WORK/s107/workers" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null; }
+B107="$WORK/b107"; mkdir -p "$B107"
+want107="$(run107 --why | grep '^NEEDS-CHIEF-NOTE ' | head -25 | cut -d: -f1 | cut -d' ' -f2)"
+b1="$(run107 --scope-batch "$B107/batch.jsonl")"; b1rc=$?
+check "10774 B1: --scope-batch exits 0" "0" "$b1rc"
+has "10774 B1: prints the written line" "$b1" "# scope-batch 25 written to $B107/batch.jsonl"
+check "10774 B1: 25 rows, the keys in the order the listing prints them" "$want107" "$(jq -r .key "$B107/batch.jsonl" 2>/dev/null)"
+check "10774 B1: ranks run 1 to 25" "$(seq 1 25)" "$(jq -r .rank "$B107/batch.jsonl" 2>/dev/null)"
+check "10774 B1: one batch id on every row, <UTC yyyymmddThhmm>-<first key>" "25 1" "$(jq -r .batch "$B107/batch.jsonl" 2>/dev/null | grep -c -E "^[0-9]{8}T[0-9]{4}-$(printf '%s' "$want107" | head -1)\$" | tr '\n' ' ')$(jq -r .batch "$B107/batch.jsonl" 2>/dev/null | sort -u | grep -c .)"
+check "10774 B1: each row carries exactly the five fields" "25" "$(jq -c 'keys' "$B107/batch.jsonl" 2>/dev/null | grep -c '^\["batch","excerpt","key","rank","title"\]$')"
+check "10774 B1: the in-work ticket is in the batch by its rank" "1" "$(jq -r .key "$B107/batch.jsonl" 2>/dev/null | grep -c -x "$KP-10700")"
+check "10774 B1: its excerpt is the first 600 characters of the description" "$(printf '\n%s' "${LONG107:0:599}")" "$(jq -r --arg k "$KP-10700" 'select(.key == $k) | .excerpt' "$B107/batch.jsonl" 2>/dev/null)"
+check "10774 B1: the title is the ticket title" "no scope 1" "$(jq -r --arg k "$KP-10701" 'select(.key == $k) | .title' "$B107/batch.jsonl" 2>/dev/null)"
+rm -f "$B107/batch.jsonl"
+b1n="$(run107 --scope-batch "$B107/n3.jsonl" --batch-size 3)"
+check "10774 B1: --batch-size 3 writes 3 rows" "3" "$(grep -c . "$B107/n3.jsonl" 2>/dev/null)"
+has "10774 B1: and says so" "$b1n" "# scope-batch 3 written to $B107/n3.jsonl"
+BASE_ND="$HERE/.nd-base-$$.sh"
+trap 'rm -rf "$WORK" "$BASE_ND"' EXIT
+if git -C "$HERE" show origin/main:scripts/handover/chief-kit/next-dispatchable.sh > "$BASE_ND" 2>/dev/null && [ -s "$BASE_ND" ]; then
+    ctl_new="$(run107 --why; echo "rc=$?")"
+    ctl_base="$(NEXT_DISPATCH_MIRROR="$M107" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$BASE_ND" --top 60 --workers-dir "$WORK/s107/workers" --workers-from "$WORK/fleet5.json" --why 2>/dev/null; echo "rc=$?")"
+    norm107() { sed -e 's/, or batch it: --scope-batch FILE (docs\/handover\/chief-sections\/scope-helper.md)//' -e 's/ (a unique file name or Writes: specs\/\.\.\. also count)//' -e's/^\(# source mirror_age_min=\).*/\1/' -e '/^# resume=[0-9]*$/d'; }
+    check "10774 B1.ctl: without the flag the listing is the base listing, the remedy suffix aside" "$(printf '%s\n' "$ctl_base" | norm107)" "$(printf '%s\n' "$ctl_new" | norm107)"
+else
+    echo "SKIP: 10774 B1.ctl: no origin/main ref to read the base script from"
+fi
+rm -f "$BASE_ND"
+find "$M107" "$WORK/s107" "$B107" | LC_ALL=C sort > "$B107.before"
+run107 --scope-batch "$B107/b6.jsonl" > /dev/null
+find "$M107" "$WORK/s107" "$B107" | LC_ALL=C sort > "$B107.after"
+check "10774 B6: the only new path is FILE" "$B107/b6.jsonl" "$(comm -13 "$B107.before" "$B107.after")"
+printf 'keep\n' > "$B107/exists.jsonl"
+run107 --scope-batch "$B107/exists.jsonl" > "$B107/b2.out"; b2rc=$?
+check "10774 B2: an existing FILE exits 2" "2" "$b2rc"
+check "10774 B2: and stays unchanged" "keep" "$(cat "$B107/exists.jsonl")"
+check "10774 B2: and nothing was listed" "0" "$(grep -c . "$B107/b2.out")"
+run107 --why-ticket "$KP-10701" --scope-batch "$B107/b3.jsonl" > /dev/null; b3rc=$?
+check "10774 B3: --why-ticket with --scope-batch exits 2" "2" "$b3rc"
+check "10774 B3: and writes no file" "no" "$([ -e "$B107/b3.jsonl" ] && echo yes || echo no)"
+has "10774 B4: the no-scope row prints the remedy suffix" "$(run107 | grep -m1 '^NEEDS-CHIEF-NOTE ')" "to clear it add a Writes: line to the ticket (a unique file name or Writes: specs/... also count), or say no code, or batch it: --scope-batch FILE (docs/handover/chief-sections/scope-helper.md)"
+for bs in 0 51 abc 007; do
+    run107 --scope-batch "$B107/b5-$bs.jsonl" --batch-size "$bs" > /dev/null; b5rc=$?
+    check "10774 B5: --batch-size $bs exits 2" "2" "$b5rc"
+done
+run107 --batch-size 5 > /dev/null; check "10774 B5: --batch-size without --scope-batch exits 2" "2" "$?"
+check "10774 B5: and no refused run wrote a file" "0" "$(find "$B107" -name 'b5-*' | grep -c .)"
+
+V69='[]'
+nm69() {
+    M="$WORK/s69-$1/HIMMEL"; mkdir -p "$M"
+    if [ "$2" = ver ]; then printf 'v1.0.1\tfalse\t\n' > "$WORK/s69-$1/HIMMEL.versions.tsv"; V69='["v1.0.1"]'; else V69='[]'; fi
+}
+ip69() { mk "HIMMEL-$1" "${3:-In Progress}" Medium "${4:-[]}" "$V69" '[]' "t$1" "Edit ${2:-scripts/lib/f69-$1.sh} only."; }
+td69() { mk "HIMMEL-$1" "To Do" Medium "${3:-[]}" "$V69" '[]' "t$1" "Edit ${2:-scripts/lib/f69-$1.sh} only."; }
+cat > "$WORK/classify69" <<'EOF'
+#!/usr/bin/env bash
+[ -n "${CLASSIFY69_LOG:-}" ] && printf 'call %s\n' "$#" >> "$CLASSIFY69_LOG"
+for k in "$@"; do
+    [ -n "${CLASSIFY69_LOG:-}" ] && printf 'key %s\n' "$k" >> "$CLASSIFY69_LOG"
+    case " ${BLOCK69:-} " in *" $k "*) printf '%s\tBLOCKED\tstub\n' "$k" ;; *) printf '%s\tLOCAL-NATIVE\tstub\n' "$k" ;; esac
+done
+EOF
+chmod +x "$WORK/classify69"
+export CLASSIFY69_LOG="$WORK/classify69.log" BLOCK69=""
+r69() {
+    local mir="$1"; shift
+    NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify69" bash "$SUT" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null
+}
+k69() { grep -v '^#' | cut -f1,2 | tr '\t' ':' | paste -sd, -; }
+pri69() { printf '# chief\n\n## Live state\n\npriority: %s\n' "$2" > "$1"; }
+: > "$MERGED_TSV"; printf '4310\tfix(x): [HIMMEL-71] open\tfix/himmel-71-o\n' > "$PRS_TSV"
+
+nm69 p nover; ip69 6901; ip69 6902; ip69 6903; td69 6904; td69 6905; td69 6906; MP69="$M"
+p1="$(r69 "$MP69" --no-classify --top 3)"
+check "10769 T-P1: top 3 over 3 RESUME and 3 To Do lists 2 RESUME then a fresh row" "RESUME:HIMMEL-6901,RESUME:HIMMEL-6902,LOCAL?:HIMMEL-6904" "$(printf '%s\n' "$p1" | k69)"
+has "10769 T-P1: and prints # resume=2" "$p1" "# resume=2"
+p2="$(r69 "$MP69" --no-classify --top 6)"
+check "10769 T-P2: top 6 lists every row, RESUME first" "RESUME:HIMMEL-6901,RESUME:HIMMEL-6902,RESUME:HIMMEL-6903,LOCAL?:HIMMEL-6904,LOCAL?:HIMMEL-6905,LOCAL?:HIMMEL-6906" "$(printf '%s\n' "$p2" | k69)"
+has "10769 T-P2: and prints # resume=3" "$p2" "# resume=3"
+
+nm69 m nover; ip69 6911; ip69 6912 scripts/lib/f69-6912.sh "IN CI"; ip69 6913; td69 6914; td69 6915; MM69="$M"
+printf '4320\tfix(x): [HIMMEL-6912] merged\tfix/himmel-6912-m\n' > "$MERGED_TSV"
+m1="$(r69 "$MM69" --no-classify --top 3)"
+check "10769 T-M1: top 3 lists RESUME, MERGED-NOT-CLOSED, then a fresh row; the second RESUME row waits" "RESUME:HIMMEL-6911,MERGED-NOT-CLOSED:HIMMEL-6912,LOCAL?:HIMMEL-6914" "$(printf '%s\n' "$m1" | k69)"
+has "10769 T-M1: # resume= counts the MERGED-NOT-CLOSED row" "$m1" "# resume=2"
+: > "$MERGED_TSV"
+
+nm69 o ver; ip69 7011; ip69 7012; ip69 7013 scripts/lib/f69-shared.sh; td69 7014 scripts/lib/f69-shared.sh; MO69="$M"
+o2="$(r69 "$MO69" --no-classify --top 3)"
+check "10769 T-O2: plain top 3 lists X, W and the fresh row" "RESUME:HIMMEL-7011,RESUME:HIMMEL-7012,LOCAL?:HIMMEL-7014" "$(printf '%s\n' "$o2" | k69)"
+lacks "10769 T-O2: and no overlap note, the sharing RESUME row is not listed" "$o2" "# overlap"
+o2b="$(r69 "$MO69" --no-classify --top 4)"
+check "10769 T-O2: plain top 4 lists the backfilled RESUME row last" "RESUME:HIMMEL-7011,RESUME:HIMMEL-7012,LOCAL?:HIMMEL-7014,RESUME:HIMMEL-7013" "$(printf '%s\n' "$o2b" | k69)"
+has "10769 T-O2: and the note is on the RESUME row, once" "$o2b" "# overlap HIMMEL-7013 scripts/lib/f69-shared.sh with listed HIMMEL-7014"
+check "10769 T-O2: exactly one overlap note" "1" "$(printf '%s\n' "$o2b" | grep -c '^# overlap')"
+DO69="$WORK/chief-o69.md"; pri69 "$DO69" "7011 7012 7013 7014"
+o1="$(r69 "$MO69" --no-classify --top 3 --doc "$DO69" --priority-pool-only)"
+check "10769 T-O1: pool top 3 lists X, W and the fresh row" "RESUME:HIMMEL-7011,RESUME:HIMMEL-7012,LOCAL?:HIMMEL-7014" "$(printf '%s\n' "$o1" | k69)"
+lacks "10769 T-O1: and no overlap note" "$o1" "# overlap"
+o1b="$(r69 "$MO69" --no-classify --top 4 --doc "$DO69" --priority-pool-only)"
+check "10769 T-O1: pool top 4 backfills the RESUME row after the fresh row" "RESUME:HIMMEL-7011,RESUME:HIMMEL-7012,LOCAL?:HIMMEL-7014,RESUME:HIMMEL-7013" "$(printf '%s\n' "$o1b" | k69)"
+has "10769 T-O1: and the note is on the RESUME row" "$o1b" "# overlap HIMMEL-7013 scripts/lib/f69-shared.sh with listed HIMMEL-7014"
+
+nm69 q1 ver; ip69 6931; ip69 6932; ip69 6933; td69 6934; td69 6935; td69 6936; MQ1="$M"
+DQ1="$WORK/chief-q1-69.md"; pri69 "$DQ1" "6931 6932 6933 6934 6935 6936"
+q1="$(r69 "$MQ1" --no-classify --top 4 --doc "$DQ1" --priority-pool-only)"
+check "10769 T-Q1: pool top 4 lists 2 RESUME then 2 fresh rows" "RESUME:HIMMEL-6931,RESUME:HIMMEL-6932,LOCAL?:HIMMEL-6934,LOCAL?:HIMMEL-6935" "$(printf '%s\n' "$q1" | k69)"
+has "10769 T-Q1: # pool=4/4" "$q1" "# pool=4/4"
+lacks "10769 T-Q1: the pool prints no # resume= line" "$q1" "# resume="
+
+nm69 q2 ver; ip69 6941; ip69 6942; ip69 6943; td69 6944; MQ2="$M"
+DQ2="$WORK/chief-q2-69.md"; pri69 "$DQ2" "6941 6942 6943 6944"
+q2="$(r69 "$MQ2" --no-classify --top 4 --doc "$DQ2" --priority-pool-only)"
+check "10769 T-Q2: R, R, F, then the skipped RESUME row" "RESUME:HIMMEL-6941,RESUME:HIMMEL-6942,LOCAL?:HIMMEL-6944,RESUME:HIMMEL-6943" "$(printf '%s\n' "$q2" | k69)"
+has "10769 T-Q2: # pool=4/4" "$q2" "# pool=4/4"
+
+nm69 q3 ver; ip69 6951; td69 6952; MQ3="$M"
+DQ3="$WORK/chief-q3-69.md"; pri69 "$DQ3" "6951 6952"
+check "10769 T-Q3: top 1 lists the RESUME row" "RESUME:HIMMEL-6951" "$(r69 "$MQ3" --no-classify --top 1 --doc "$DQ3" --priority-pool-only | k69)"
+
+nm69 q4 ver; ip69 6961; ip69 6962; MQ4="$M"
+DQ4="$WORK/chief-q4-69.md"; pri69 "$DQ4" "6961 6962"
+q4="$(r69 "$MQ4" --no-classify --top 2 --doc "$DQ4" --priority-pool-only)"
+check "10769 T-Q4: both RESUME rows" "RESUME:HIMMEL-6961,RESUME:HIMMEL-6962" "$(printf '%s\n' "$q4" | k69)"
+has "10769 T-Q4: # pool=2/2" "$q4" "# pool=2/2"
+
+nm69 q5 ver; ip69 6971; ip69 6972; td69 6973; td69 6974
+ip69 6975 "" "In Progress" '["operator-directed"]'; ip69 6976 "" "In Progress" '["operator-directed"]'; td69 6977 "" '["operator-directed"]'; td69 6978 "" '["operator-directed"]'; MQ5="$M"
+DQ5="$WORK/chief-q5-69.md"; pri69 "$DQ5" "6971 6972 6973 6974"
+check "10769 T-Q5: tier 1 R, R, F, F; tier 2 starts with 2 slots: R, F" "RESUME:HIMMEL-6971,RESUME:HIMMEL-6972,LOCAL?:HIMMEL-6973,LOCAL?:HIMMEL-6974,RESUME:HIMMEL-6975,LOCAL?:HIMMEL-6977" "$(r69 "$MQ5" --no-classify --top 6 --doc "$DQ5" --priority-pool-only | k69)"
+
+nm69 q6 ver; ip69 6981; ip69 6982; ip69 6983; ip69 6984; td69 6985; td69 6986; MQ6="$M"
+DQ6="$WORK/chief-q6-69.md"; pri69 "$DQ6" "6981 6982 6983 6984"
+check "10769 T-Q6: the tier-1 backfill precedes tier 4" "RESUME:HIMMEL-6981,RESUME:HIMMEL-6982,RESUME:HIMMEL-6983,RESUME:HIMMEL-6984" "$(r69 "$MQ6" --no-classify --top 4 --doc "$DQ6" --priority-pool-only | k69)"
+
+nm69 b1 ver; ip69 6991; td69 6992; td69 6993; MB1="$M"
+DB1="$WORK/chief-b1-69.md"; pri69 "$DB1" "6991 6992 6993"
+BLOCK69="$KP-6992"
+check "10769 T-B1: the BLOCKED row is dropped and the next fresh row takes the slot" "RESUME:HIMMEL-6991,LOCAL:HIMMEL-6993" "$(r69 "$MB1" --top 2 --doc "$DB1" --priority-pool-only | k69)"
+nm69 b2 ver; ip69 7001; ip69 7002; td69 7003; MB2="$M"
+DB2="$WORK/chief-b2-69.md"; pri69 "$DB2" "7001 7002 7003"
+BLOCK69="$KP-7003"
+b2="$(r69 "$MB2" --top 2 --doc "$DB2" --priority-pool-only)"
+BLOCK69=""
+check "10769 T-B2: BLOCKED fresh rows use up the slots: the backfill lists the second RESUME row" "RESUME:HIMMEL-7001,RESUME:HIMMEL-7002" "$(printf '%s\n' "$b2" | k69)"
+has "10769 T-B2: # pool=2/2" "$b2" "# pool=2/2"
+
+r1p="$(r69 "$MP69" --resume-only --top 3 | grep -v '^# source ')"
+r1q="$(r69 "$MQ1" --resume-only --top 3 --doc "$DQ1" --priority-pool-only | grep -v '^# source ')"
+gold69() {
+    local v="$1" n="$2" k
+    printf '# next-dispatchable: 3 To Do candidate(s), 3 collision-free, 3 RESUME (in work, no worker, no open PR)\n'
+    for k in $n $((n + 1)) $((n + 2)); do printf 'RESUME\tHIMMEL-%s\tMedium\t%s\tt%s\tfiles=scripts/lib/f69-%s.sh\tstatus=In Progress\tlast=-\n' "$k" "$v" "$k" "$k"; done
+    for k in $n $((n + 1)) $((n + 2)); do printf '# warn: HIMMEL-%s names scripts/lib/f69-%s.sh (not in the repo: a new file, or the collision check is blind)\n' "$k" "$k"; done
+}
+GOLD_R1P="$(gold69 - 6901)"
+GOLD_R1Q="$(gold69 v1.0.1 6931)"
+check "10769 T-R1: plain --resume-only is byte-identical to the base" "$GOLD_R1P" "$r1p"
+check "10769 T-R1: pool --resume-only is byte-identical to the base" "$GOLD_R1Q" "$r1q"
+
+nm69 s ver; ip69 7021; ip69 7022; ip69 7023; ip69 7024 scripts/lib/f69-s.sh; td69 7025 scripts/lib/f69-s.sh; td69 7026 scripts/lib/f69-s.sh; MS69="$M"
+DS69="$WORK/chief-s69.md"; pri69 "$DS69" "7021 7022 7023 7024 7025 7026"
+for s69 in plain pool; do
+    if [ "$s69" = plain ]; then s69args=(--no-classify --top 6); else s69args=(--no-classify --top 6 --doc "$DS69" --priority-pool-only); fi
+    ss="$(HIMMEL_FLAG_STACKED_SERIES=1 r69 "$MS69" ${s69args[@]+"${s69args[@]}"})"
+    check "10769 T-S($s69): 6 rows, none a SERIES row" "6:0" "$(printf '%s\n' "$ss" | grep -vc '^#'):$(printf '%s\n' "$ss" | grep -c '^SERIES')"
+    check "10769 T-S($s69): the fresh rows come before the held-back RESUME row" "HIMMEL-7021,HIMMEL-7022,HIMMEL-7023,HIMMEL-7025,HIMMEL-7026,HIMMEL-7024" "$(printf '%s\n' "$ss" | grep -v '^#' | cut -f2 | paste -sd, -)"
+done
+
+cl69() {
+    : > "$CLASSIFY69_LOG"; r69 "$1" --top "$2" > "$WORK/cl69.out"
+    printf '%s %s\n' "$(grep -c '^call ' "$CLASSIFY69_LOG")" "$(grep -c '^key ' "$CLASSIFY69_LOG")"
+}
+nm69 c1 nover; for n in 7031 7032 7033; do ip69 $n; done; for n in 7041 7042 7043 7044 7045 7046 7047 7048 7049 7050; do td69 $n; done; MC1="$M"
+c1="$(cl69 "$MC1" 4)"; c1keys="${c1#* }"
+[ "$c1keys" -le 4 ] && pass "10769 T-C1: top 4 over 3 RESUME and 10 To Do classifies at most 4 keys ($c1)" || fail "10769 T-C1: classified $c1 (calls keys), want at most 4 keys"
+nm69 c3 nover; for n in 7051 7052 7053 7054 7055 7056; do ip69 $n; done; for n in 7061 7062 7063 7064 7065 7066 7067 7068 7069 7070; do td69 $n; done; MC3="$M"
+c3="$(cl69 "$MC3" 4)"
+check "10769 T-C3: RESUME rows fill --top and the prefetch still runs: 2 calls, 4 keys" "2 4" "$c3"
+check "10769 T-C3: and the listing ends in 2 fresh rows" "RESUME:HIMMEL-7051,RESUME:HIMMEL-7052,LOCAL:HIMMEL-7061,LOCAL:HIMMEL-7062" "$(k69 < "$WORK/cl69.out")"
+nm69 c2 nover; for n in 7071 7072 7073; do ip69 $n; done; for n in 7081 7082 7083 7084 7085 7086; do td69 $n; done; MC2="$M"
+BLOCK69="$KP-7081 $KP-7082 $KP-7083 $KP-7084"
+c2="$(cl69 "$MC2" 4)"
+check "10769 T-C2: 4 BLOCKED fresh rows: 2 RESUME and the 2 unblocked fresh rows" "RESUME:HIMMEL-7071,RESUME:HIMMEL-7072,LOCAL:HIMMEL-7085,LOCAL:HIMMEL-7086" "$(k69 < "$WORK/cl69.out")"
+check "10769 T-C2: the classify call count is pinned" "3 6" "$c2"
+BLOCK69=""
+M="$WORK/jira-mirror/HIMMEL"
+
+nm91() {
+    M="$WORK/s91391-$1/HIMMEL"; mkdir -p "$M"
+    printf 'v1.1.3\tfalse\t\nv1.1.4\tfalse\t\n' > "$WORK/s91391-$1/HIMMEL.versions.tsv"
+}
+mk91() {
+    mk "HIMMEL-$1" "$2" "$3" "$4" "[\"$5\"]" '[]' "t$1" "Edit scripts/lib/f91-$1.sh only."
+}
+k91() { awk -F'\t' 'NF>1 {print $1 ":" $2}' | paste -sd, -; }
+proof91() {
+    local key
+    for key in "$@"; do mk91 "$key" "In Progress" Medium '[]' v1.1.3; p_part "HIMMEL-$key" "$key" owed proof; done
+}
+run91p() { p_run --workers-from "$WORK/fleet5.json" "$@"; }
+
+nm91 r1; mk91 9101 "To Do" High '[]' v1.1.3; mk91 9102 "To Do" Medium '[]' v1.1.4
+D91="$WORK/chief-r1-91.md"; pri69 "$D91" "9102"
+check "11391 R1: a High v1.1.3 row outranks a Medium v1.1.4 priority-line row at --top 1" "LOCAL?:$KP-9101" "$(r69 "$M" --no-classify --top 1 --doc "$D91" | k91)"
+
+p_reset; nm91 r2; proof91 9201 9202 9203
+for key in 9204 9205 9206; do mk91 "$key" "To Do" High '[]' v1.1.3; done
+run91p --top 3
+check "11391 R2: proof rows take no build slot" "LOCAL?:$KP-9204,LOCAL?:$KP-9205,LOCAL?:$KP-9206,RESUME:$KP-9201,RESUME:$KP-9202" "$(printf '%s\n' "$P_OUT" | k91)"
+has "11391 R2: the proof line names the budget and the cut" "$P_OUT" "# proof=2/2,cut=1"
+
+run91p --top 3 --priority-pool-only
+check "11391 R3: the pool gives proof rows no build slot" "LOCAL?:$KP-9204,LOCAL?:$KP-9205,LOCAL?:$KP-9206,RESUME:$KP-9201,RESUME:$KP-9202" "$(printf '%s\n' "$P_OUT" | k91)"
+has "11391 R3: the proof line" "$P_OUT" "# proof=2/2,cut=1"
+has "11391 R3: # pool= counts build rows" "$P_OUT" "# pool=3/3"
+
+run91p --top 3 --resume-only
+check "11391 R7: --resume-only keeps one uncapped list in rank order" "RESUME:$KP-9201,RESUME:$KP-9202,RESUME:$KP-9203" "$(printf '%s\n' "$P_OUT" | k91)"
+lacks "11391 R7: and prints no proof line" "$P_OUT" "# proof="
+
+run91p --top 3 --why --dispositions
+has "11391 R9: --why names the cut proof row" "$P_OUT" "# proof-cut $KP-9203 past the proof budget 2"
+has "11391 R9: --dispositions calls it proof-cut" "$P_OUT" "# disposition $KP-9203 proof-cut past the proof budget 2"
+
+nm91 r4; mk91 9401 "To Do" Medium '["operator-directed"]' v1.1.3; mk91 9402 "To Do" High '[]' v1.1.3
+check "11391 R4: the pool lists a tier-4 High before a tier-2 Medium" "LOCAL?:$KP-9402" "$(r69 "$M" --no-classify --top 1 --priority-pool-only | k91)"
+
+nm91 r5; mk91 9501 "In Progress" Medium '["operator-directed"]' v1.1.3; mk91 9502 "To Do" Medium '["operator-directed"]' v1.1.3; mk91 9503 "To Do" High '[]' v1.1.3
+check "11391 R5: tier 2's build RESUME row keeps its lead, the High fresh row goes before the Medium one" "RESUME:$KP-9501,LOCAL?:$KP-9503,LOCAL?:$KP-9502" "$(r69 "$M" --no-classify --top 3 --priority-pool-only | k91)"
+
+p_reset; nm91 r6; proof91 9601
+run91p --top 1 --priority-pool-only
+check "11391 R6: a lone proof row lists" "RESUME:$KP-9601" "$(printf '%s\n' "$P_OUT" | k91)"
+has "11391 R6: under the proof budget" "$P_OUT" "# proof=1/2"
+has "11391 R6: and no build slot is used" "$P_OUT" "# pool=0/1,LOW"
+lacks "11391 R6: a pool that printed a proof row is not empty" "$P_OUT" "POOL-EMPTY"
+
+p_reset; nm91 r8; mk91 9801 "In Progress" Medium '[]' v1.1.3; p_part $KP-9801 9801 owed proof
+pv="$(p_validation $KP-9801)"; p_step $KP-9801 "$pv" worker 'Fix scripts/lib/next.sh'; p_owed close --id "$pv" --key KEEP >/dev/null
+run91p --top 2 --doc "$P/bucket/chief.md"
+has "11391 R8: a proof replaced by a worker step is a build RESUME row" "$(printf '%s\n' "$P_OUT" | grep "^RESUME	$KP-9801")" "files=scripts/lib/next.sh"
+lacks "11391 R8: and no proof line counts it" "$P_OUT" "# proof="
+
+p_reset; nm91 r10; proof91 9001 9002 9003 9004
+run91p --top 4
+check "11391 R10: every proof row lists" "RESUME:$KP-9001,RESUME:$KP-9002,RESUME:$KP-9003,RESUME:$KP-9004" "$(printf '%s\n' "$P_OUT" | k91)"
+has "11391 R10: the empty build slots go to the proofs" "$P_OUT" "# proof=4/6"
+
+row91() { printf '%s\tHIMMEL-%s\tMedium\t%s\tt%s\tfiles=scripts/lib/f69-%s.sh' "$1" "$2" "$3" "$2" "$2"; [ "$1" != RESUME ] || printf '\tstatus=In Progress\tlast=-'; printf '\n'; }
+warn91() { local key; for key in "$@"; do printf '# warn: HIMMEL-%s names scripts/lib/f69-%s.sh (not in the repo: a new file, or the collision check is blind)\n' "$key" "$key"; done; }
+head91="$(printf '%s\n' '# WARN CORE-CHECK-BATCH-FALLBACK exit' '# next-dispatchable: 3 To Do candidate(s), 3 collision-free, 3 RESUME (in work, no worker, no open PR)')"
+gold91_plain="$(printf '%s\n' "$head91"; row91 RESUME 6901 -; row91 RESUME 6902 -; row91 'LOCAL?' 6904 -; printf '# resume=2\n'; warn91 6901 6902 6904)"
+gold91_pool="$(printf '%s\n' "$head91"; row91 RESUME 6931 v1.0.1; row91 RESUME 6932 v1.0.1; row91 'LOCAL?' 6934 v1.0.1; row91 'LOCAL?' 6935 v1.0.1; printf '# pool=4/4\n'; warn91 6931 6932 6934 6935; printf '# dropped from v1.0.1: 1 of 3 To Do (below 1)\n')"
+check "11391 R11: one band and no proof row: the plain output is the base output" "$gold91_plain" "$(r69 "$MP69" --no-classify --top 3 | grep -v '^# source ')"
+check "11391 R12: one band and no proof row: the pool output is the base output" "$gold91_pool" "$(r69 "$MQ1" --no-classify --top 4 --doc "$DQ1" --priority-pool-only | grep -v '^# source ')"
+
+M="$P/mirror"; p_reset; p_mk $KP-11009; p_part $KP-11009 7003 owed proof; p_list
+has "11391 R13: a partial-merge proof row is a RESUME row" "$P_OUT" "RESUME	$KP-11009"
+has "11391 R13: counted by the proof line" "$P_OUT" "# proof=1/150"
+has "11391 R13: dispositioned as listed" "$P_OUT" "# disposition $KP-11009 listed RESUME"
+lacks "11391 R13: and not dropped" "$P_OUT" "# drop $KP-11009 "
+M="$WORK/jira-mirror/HIMMEL"
+
+W69="$HERE/../../../docs/handover/chief-sections/waiter.md"
+for n in '> <file> 2>&1; echo "rc=$?"' 'rounded up' 'enforcement.md'; do
+    grep -qF -- "$n" "$W69" && pass "10769 T-D1: waiter.md holds $n" || fail "10769 T-D1: waiter.md lacks $n"
+done
+
+SG="$WORK/git10944"; mkdir -p "$SG/scripts/handover/chief-kit" "$SG/scripts/a" "$SG/scripts/b"
+for f in handover/chief-kit/zz-arm-worker.sh handover/chief-kit/tick.sh a/dup.sh b/dup.sh a/dup.c b/dup.c; do : > "$SG/scripts/$f"; done
+git -C "$SG" init -q -b main && git -C "$SG" add -A && git -C "$SG" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "init" \
+    || fail "10944: could not build the fixture tree"
+M44="$WORK/m10944/HIMMEL"; mkdir -p "$M44"
+printf 'v1.0.1\tfalse\t\n' > "$WORK/m10944/HIMMEL.versions.tsv"
+M="$M44"
+t44() { mk "$KP-$1" "To Do" Medium '[]' '["v1.0.1"]' '[]' "scope row $1" "$2"; }
+t44 4401 "The arm path is wrong in zz-arm-worker.sh."
+t44 4402 "The arm path is wrong in dup.sh."
+t44 4403 "The arm path is wrong in zz-nowhere.sh."
+t44 4404 "The arm path is wrong in ick.sh."
+t44 4405 "The arm path is wrong in chief-kit/tick.sh."
+t44 4406 "To see it, run bash tick.sh"
+t44 4407 "Follow-up of X Writes: specs/audits/x.md"
+t44 4408 "Follow-up of X files: specs/audits/x.md"
+t44 4409 "Files: specs/audits/x.md"
+t44 4410 "Writes: specs/audits/x.md"
+t44 4411 "Background is in specs/audits/x.md for the reader."
+t44 4412 "Follow-up of X Writes: none (no code)"
+t44 4413 "The reader holds this ticket."
+t44 4414 "The reader holds this ticket too."
+printf '\n## Comments\n\n### chief — 2026-11-27T10:00\n\nreadiness: ruled Writes: scripts/lib/a.sh\n' >> "$M44/$KP-4413.md"
+printf '\n## Comments\n\n### chief — 2026-11-27T11:00\n\nreadiness: ruled Writes: specs/audits/x.md\n' >> "$M44/$KP-4414.md"
+t44 4417 "Writes: specs/audits/x.md and dup.sh"
+t44 4418 "The reader holds this ticket as well."
+t44 4419 "The error names tick.sh.123456789 only."
+printf '\n## Comments\n\n### chief — 2026-11-27T12:00\n\nreadiness: ruled Writes: specs/audits/x.md and dup.sh\n' >> "$M44/$KP-4418.md"
+t44 4420 "Writes: specs/audits/x.md and new-worker.sh"
+t44 4421 $'Writes: specs/audits/x.md\n\nWrites: dup.sh'
+t44 4422 "The reader holds this ticket too, as well."
+printf '\n## Comments\n\n### chief — 2026-11-27T13:00\n\nreadiness: ruled Writes: specs/audits/x.md\nWrites: dup.sh\n' >> "$M44/$KP-4422.md"
+t44 4423 "Writes: specs/audits/x.md, e.g. the v1.1.3 audit"
+t44 4424 "Writes: specs/audits/x.md and new-tool.go"
+t44 4425 "Writes: specs/audits/x.md and dup.c"
+t44 4426 "Fix scripts/lib/a.sh; the audit Writes: specs/audits/x.md"
+t44 4427 "The reader holds this ticket also."
+printf '\n## Comments\n\n### chief — 2026-11-27T14:00\n\nreadiness: after scripts/hooks/ lands Writes: specs/audits/x.md\n' >> "$M44/$KP-4427.md"
+t44 4428 "Follow-up of X writes: specs/audits/x.md"
+t44 4429 "Background is in specs/audits/x.md. Writes: the reader"
+M="$WORK/jira-mirror/HIMMEL"
+s44() { NEXT_DISPATCH_GIT_DIR="${GD44:-$SG}" NEXT_DISPATCH_MIRROR="$M44" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" "$@" 2>/dev/null; }
+l44="$(s44 --top 100)"
+w44() { s44 --why-ticket "$KP-$1"; }
+row44() { printf '%s\n' "$l44" | grep -F "	$KP-$1	"; }
+note44() { printf '%s\n' "$2" | grep -F "NEEDS-CHIEF-NOTE $KP-$1: no readable scope"; }
+CK44=scripts/handover/chief-kit
+has "10944 N1: a basename present once on main is the ticket's file" "$(row44 4401)" "files=$CK44/zz-arm-worker.sh"
+has "10944 N1.ctl: a basename present twice stays held" "$(note44 4402 "$l44")" "$KP-4402"
+has "10944 N1.none: a basename present nowhere stays held" "$(note44 4403 "$l44")" "$KP-4403"
+has "10944 N1.bnd: a suffix off a / boundary stays held" "$(note44 4404 "$l44")" "$KP-4404"
+has "10944 N1.sub: a partial path resolves to the full path" "$(row44 4405)" "files=$CK44/tick.sh"
+has "10944 N5: a basename the text only runs is a read, not a write" "$(w44 4406)" "# scope $KP-4406 description: - reads=$CK44/tick.sh"
+l44bad="$(GD44="$WORK/no-such-git-dir" s44 --top 100)"
+check "10944 N6: a failing git prints one warn line" "1" "$(printf '%s\n' "$l44bad" | grep -cF '# warn: path-suffix resolution off (git ls-tree failed)')"
+has "10944 N6: and the basename ticket stays held" "$(note44 4401 "$l44bad")" "$KP-4401"
+has "10944 N2: a mid-line Writes: naming a specs/ path is a state-repo write" "$(w44 4407)" "# scope $KP-4407 Writes: line (state repo): - reads=-"
+has "10944 N2.ctl: a mid-line lowercase files: is no marker" "$(note44 4408 "$l44")" "$KP-4408"
+has "10944 N2.files: a Files: line with only a specs/ path stays held" "$(note44 4409 "$l44")" "$KP-4409"
+has "10944 N3: a Writes: line naming a specs/ path is a state-repo write" "$(w44 4410)" "# scope $KP-4410 Writes: line (state repo): - reads=-"
+has "10944 N3.ctl: a specs/ path in prose only stays held" "$(note44 4411 "$l44")" "$KP-4411"
+has "10944 N4: a mid-line Writes: none (no code) is the ticket's own statement" "$(w44 4412)" "# scope $KP-4412 Writes: line: - reads=-"
+has "10944 N8: a one-line readiness: ruled Writes: reads" "$(w44 4413)" "# scope $KP-4413 readiness comment 2026-11-27T10:00: scripts/lib/a.sh reads=-"
+has "10944 N8.state: a readiness comment's specs/ path is a no-write scope" "$(w44 4414)" "# scope $KP-4414 readiness comment 2026-11-27T11:00: - reads=-"
+for n in 4401 4407 4410 4412 4413 4414; do
+    lacks "10944 N7: --why-ticket $KP-$n raises no no-scope gate" "$(w44 $n)" " no-scope:"
+    has "10944 N7: the listing lists $KP-$n" "$(row44 $n)" "$KP-$n"
+done
+has "10944 N11: an ambiguous name beside a specs/ path stays held" "$(note44 4417 "$l44")" "$KP-4417"
+has "10944 N11.rd: and so does a readiness comment naming the same" "$(note44 4418 "$l44")" "$KP-4418"
+has "10944 N12: a longer extension is not cut back to a shorter file name" "$(note44 4419 "$l44")" "$KP-4419"
+has "10944 N11.new: a not-yet-existing file beside a specs/ path stays held" "$(note44 4420 "$l44")" "$KP-4420"
+has "10944 N11.split: an unresolved name on a second Writes: line stays held" "$(note44 4421 "$l44")" "$KP-4421"
+has "10944 N11.rd2: and so does one on a second readiness line" "$(note44 4422 "$l44")" "$KP-4422"
+has "10944 N11.ext: a name of any extension beside a specs/ path stays held" "$(note44 4424 "$l44")" "$KP-4424"
+has "10944 N11.amb: an ambiguous one-letter-extension name stays held" "$(note44 4425 "$l44")" "$KP-4425"
+has "10944 N13: a repo path before a mid-line Writes: keeps the ticket on that path" "$(w44 4426)" "# scope $KP-4426 description: scripts/lib/a.sh reads=-"
+has "10944 N13.rd: and a readiness line naming one before the marker is no state-repo write" "$(note44 4427 "$l44")" "$KP-4427"
+has "10944 N2.low: a mid-line lowercase writes: is no marker" "$(note44 4428 "$l44")" "$KP-4428"
+has "10944 N3.mid: a specs/ path in prose before a marker stays held" "$(note44 4429 "$l44")" "$KP-4429"
+has "10944 N11.ctl: prose dots on a specs/ line leave it a state-repo write" "$(w44 4423)" "# scope $KP-4423 Writes: line (state repo): - reads=-"
+has "10944 N11.git: with git failing, a name beside a specs/ path still holds" "$(note44 4417 "$l44bad")" "$KP-4417"
+B44="$WORK/b10944"
+mkdir -p "$B44" "$WORK/st10944/workers"
+mkfleet "$B44/fleet.json"
+M="$M44"
+mk "$KP-4415" "In Progress" Medium '[]' '["v1.0.1"]' '[]' "remainder names a basename" "Writes: scripts/lib/rem44.sh"
+mk "$KP-4416" "In Progress" Medium '[]' '["v1.0.1"]' '[]' "owed step names a basename" "Writes: scripts/lib/owed44.sh"
+M="$WORK/jira-mirror/HIMMEL"
+printf 'Slice one.\n\nRemaining: compare the numbers with zz-arm-worker.sh\n' > "$PR_BODY_DIR/5944"
+printf '{"ts":"t","event":"merge","key":"%s","pr":"5944","contract":"no","result":"noop"}\n' "$KP-4415" > "$WORK/st10944/status-events.jsonl"
+v44="$(bash "$HERE/owe.sh" add --bucket "$B44" --chief fixture --kind proof --key "$KP-4416" --text validate --metadata '{"actor":"chief","action":"validate-proof"}')" \
+    && bash "$HERE/owe.sh" add --bucket "$B44" --chief fixture --kind step --key "$KP-4416" --text 'Fix what zz-arm-worker.sh reports' --metadata "{\"actor\":\"worker\",\"action\":\"next-step\",\"source_id\":\"$v44\",\"capability\":\"code worker\",\"due\":\"2026-11-20\",\"wake\":\"worker free\"}" >/dev/null \
+    && bash "$HERE/owe.sh" close --bucket "$B44" --id "$v44" --key KEEP >/dev/null \
+    || fail "10944: could not seed the owed next step"
+r44="$(s44 --why --top 100 --workers-dir "$WORK/st10944/workers" --workers-from "$B44/fleet.json")"
+has "10944 N9: a basename in a merged PR's Remaining: text does not replace the ticket's scope" "$(printf '%s\n' "$r44" | grep -F "# scope $KP-4415 ")" "Writes: line: scripts/lib/rem44.sh"
+has "10944 N10: a basename in an owed next step is not read as its file" "$(note44 4416 "$r44")" "$KP-4416"
+
+S43="$WORK/git11430"; mkdir -p "$S43/scripts/lib" "$S43/scripts/ci"
+for f in lib/c2-cited.sh lib/c4-cited.sh lib/k1.sh lib/j1-b.sh ci/ci-trust-paths.txt; do : > "$S43/scripts/$f"; done
+git -C "$S43" init -q -b main && git -C "$S43" add -A && git -C "$S43" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "init" \
+    || fail "11430: could not build the fixture tree"
+M43="$WORK/m11430/HIMMEL"; mkdir -p "$M43"
+printf 'v1.0.1\tfalse\t\n' > "$WORK/m11430/HIMMEL.versions.tsv"
+M="$M43"
+t43() { mk "$KP-$1" "To Do" Medium '[]' '["v1.0.1"]' '[]' "scope row $1" "$2"; }
+t43 4301 $'Edit scripts/lib/c1-own.sh.\nFollow-up of HIMMEL-1 (PR 5 carries scripts/lib/c1-cited.sh).'
+t43 4302 $'Edit scripts/lib/c2-own.sh.\nFollow-up of HIMMEL-1 (PR 5 carries c2-cited.sh).'
+t43 4303 'Files: scripts/lib/c3-own.sh; scripts/lib/c3-cited.sh reads the marker (no change expected there).'
+t43 4304 $'Files: gen-briefs and its suite; c4-cited.sh reads the marker (no change expected there).\nThe field that writes the marker c4-cited.sh reads.'
+t43 4305 'Edit scripts/lib/c5-own.sh. Trust path: scripts/lib/c5-own.sh is in scripts/ci/ci-trust-paths.txt, so this needs a trust judge.'
+t43 4306 'Edit scripts/lib/c6-own.sh. It is in ci-trust-paths.txt, so this needs a trust judge.'
+t43 4307 'Follow-up of HIMMEL-1 (PR 5 carries scripts/lib/c7.sh).'
+t43 4308 'Follow-up of HIMMEL-1, which was chief-run (PR 5 carries scripts/lib/c7b.sh).'
+t43 4309 $'Files: scripts/lib/c8-cited.sh (no change expected).\nEdit scripts/lib/c8-prose.sh.'
+t43 4310 $'Files: scripts/lib/c8b-a.sh\nWrites: scripts/lib/c8b-b.sh (no change expected)'
+t43 4311 $'Writes: specs/designs/x.md (a follow-up of HIMMEL-1).\nEdit scripts/lib/c8c.sh.'
+t43 4312 $'Make k1.sh install it.\n1. scripts/lib/k1.sh: install the exporter.\n- run k1.sh install'
+t43 4313 'Design-only ticket, no code. Writes: the state repo bucket specs/designs/x.md only. Read-only inputs: scripts/lib/j1-a.sh (read through gh; never clone), j1-b.sh. Suites: none.'
+t43 4314 'Design-only ticket, no code. Writes: the state repo bucket specs/designs/HIMMEL-<this>-x.md only. Read-only inputs: scripts/lib/j1-a.sh (read through gh; never clone), j1-b.sh. Suites: none.'
+t43 4315 'Writes: scripts/lib/j2-own.sh. Read-only inputs: scripts/lib/j2-in.sh.'
+t43 4316 'Follow-up of HIMMEL-1: fix scripts/lib/c1c.sh.'
+t43 4317 'scripts/lib/c3c.sh: no change to the API; refactor the parser in scripts/lib/c3c.sh.'
+t43 4318 'Follow-up of HIMMEL-1 (PR 5 carries scripts/lib/c9-old.sh) Files: scripts/lib/c9-own.sh'
+t43 4319 $'Edit scripts/lib/c10-own.sh.\nFollow-up to HIMMEL-1 (PR 5 carries scripts/lib/c10.sh). It still fails on a joined line.'
+t43 4320 $'Read-only inputs:\n- scripts/lib/c11.sh'
+t43 4321 'Writes: scripts/lib/jc.sh. Suites: scripts/lib/test-jc.sh.'
+t43 4322 'Run scripts/lib/g3-core.sh twice; scripts/lib/g3-other.sh needs no change.'
+t43 4323 $'- scripts/lib/k3.sh:12 -- the registry\n- run scripts/lib/k3.sh'
+t43 4325 'scripts/lib/c13.sh specifies the "aborted - no changes made" check and repeats it.'
+t43 4326 'Follow-up of HIMMEL-1 (the finding is at scripts/lib/c14.sh).'
+t43 4327 'Follow-up of HIMMEL-1 (the code is at scripts/lib/c14b.sh:42).'
+t43 4324 'Writes: scripts/lib/c12-a.sh scripts/lib/c12-b.sh Follow-up of HIMMEL-11798 (PR 6371). Trust path: needs a trust-reviewed GO.'
+M="$WORK/jira-mirror/HIMMEL"
+s43() { NEXT_DISPATCH_GIT_DIR="$S43" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$M43" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" "$@" 2>/dev/null; }
+w43() { s43 --why-ticket "$KP-$1"; }
+sc43() { w43 "$1" | grep -F "# scope $KP-$1 "; }
+has "11430 C1: a path a follow-up line only cites is no write" "$(sc43 4301)" "# scope $KP-4301 description: scripts/lib/c1-own.sh reads=-"
+has "11430 C2: a bare name a follow-up line only cites is no write" "$(sc43 4302)" "# scope $KP-4302 description: scripts/lib/c2-own.sh reads=-"
+has "11430 C3: a Files: value's no-change clause is no write" "$(sc43 4303)" "# scope $KP-4303 Files: line: scripts/lib/c3-own.sh reads=-"
+has "11430 C4: a Files: line that only cites leaves the ticket no-scope" "$(w43 4304)" "GATE $KP-4304 no-scope:"
+has "11430 C5: a path named as a trust-list reason is no write" "$(sc43 4305)" "# scope $KP-4305 description: scripts/lib/c5-own.sh reads=-"
+has "11430 C6: a trust-list file by bare name is no write" "$(sc43 4306)" "# scope $KP-4306 description: scripts/lib/c6-own.sh reads=-"
+has "11430 C7: a ticket that only cites prior work is no-scope" "$(w43 4307)" "GATE $KP-4307 no-scope:"
+has "11430 C7b: a no-write phrase inside the cite does not make it a no-write ticket" "$(w43 4308)" "GATE $KP-4308 no-scope:"
+has "11430 C8: a wholly cited Files: line never falls through to a prose path" "$(w43 4309)" "GATE $KP-4309 no-scope:"
+lacks "11430 C8: and no prose path is its file" "$(sc43 4309)" "c8-prose.sh"
+has "11430 C8b: one wholly cited marker line voids no other marker line" "$(sc43 4310)" "# scope $KP-4310 Files: line: scripts/lib/c8b-a.sh reads=-"
+has "11430 C8c: a state-repo verdict lost inside a cite leaves it no-scope" "$(w43 4311)" "GATE $KP-4311 no-scope:"
+lacks "11430 C8c: and no prose path is its file" "$(sc43 4311)" "c8c.sh"
+has "11430 K1: a file a step is headed by is a write, so a later run line does not make it a read" "$(sc43 4312)" "# scope $KP-4312 description: scripts/lib/k1.sh reads=-"
+has "11430 K3: a list item that points at path:line is no headed step, so a run line keeps the path a read" "$(sc43 4323)" "# scope $KP-4323 description: - reads=scripts/lib/k3.sh"
+has "11430 C13: a quoted 'no changes made' is no no-change remark, so the file named beside it stays held" "$(sc43 4325)" "# scope $KP-4325 description: scripts/lib/c13.sh reads=-"
+has "11430 C14: a prior-work clause that names a finding stays a write" "$(sc43 4326)" "# scope $KP-4326 description: scripts/lib/c14.sh reads=-"
+has "11430 C14b: a prior-work clause that points at path:line stays a write" "$(sc43 4327)" "# scope $KP-4327 description: scripts/lib/c14b.sh reads=-"
+has "11430 C12: a follow-up cue after the paths of a Writes: value cites only what follows it" "$(sc43 4324)" "# scope $KP-4324 Writes: line: scripts/lib/c12-a.sh,scripts/lib/c12-b.sh reads=-"
+has "11430 J1: a joined Writes: line takes no read-only input as a write" "$(sc43 4313)" "# scope $KP-4313 Writes: line (state repo): - reads=-"
+has "11430 J1b: and a state-repo value with a name in it is a no-write Writes: line" "$(sc43 4314)" "# scope $KP-4314 Writes: line: - reads=-"
+has "11430 J2: a read-only clause after a Writes: path is no write" "$(sc43 4315)" "# scope $KP-4315 Writes: line: scripts/lib/j2-own.sh reads=-"
+has "11430 C1.ctl: an edit word beside the cue keeps the file" "$(sc43 4316)" "# scope $KP-4316 description: scripts/lib/c1c.sh reads=-"
+has "11430 C3.ctl: a no-change remark does not drop a file the next clause edits" "$(sc43 4317)" "# scope $KP-4317 description: scripts/lib/c3c.sh reads=-"
+has "11430 C9: a Files: marker after a follow-up cue keeps its value" "$(sc43 4318)" "# scope $KP-4318 Files: line: scripts/lib/c9-own.sh reads=-"
+has "11430 C10: an edit word in the clause after the cue keeps the cited file" "$(sc43 4319)" "# scope $KP-4319 description: scripts/lib/c10-own.sh,scripts/lib/c10.sh reads=-"
+has "11430 C11: a label alone on its line cites nothing on the next line" "$(sc43 4320)" "# scope $KP-4320 description: scripts/lib/c11.sh reads=-"
+has "11430 J1.ctl: a Suites: path after a Writes: path stays a write" "$(sc43 4321)" "# scope $KP-4321 Writes: line: scripts/lib/jc.sh,scripts/lib/test-jc.sh reads=-"
+g43() { : > "$CG/calls.log"; NEXT_DISPATCH_JIRA_CLI="$WORK/cg-stub/index.js" HIMMEL_CORE_CHECK_BATCH=off s43 --why-ticket "$KP-$1" >/dev/null; grep -F 'release core-check --paths' "$CG/calls.log"; }
+g1="$(g43 4301)"
+has "11430 G1: the core gate still gets the cited path" "$g1" "scripts/lib/c1-cited.sh"
+has "11430 G1: and the file the ticket edits" "$g1" "scripts/lib/c1-own.sh"
+has "11430 G2: a ticket that only cites still sends its cited path to the core gate" "$(g43 4307)" "scripts/lib/c7.sh"
+has "11430 G3: a path a blanked clause turned into a read still reaches the core gate" "$(g43 4322)" "scripts/lib/g3-core.sh"
+
+HO="$WORK/ho"; mkdir -p "$HO/workers" "$HO/mirror/HIMMEL"
+HOM="$HO/mirror/HIMMEL"
+holder_of() {
+    awk -v h="$2" '{ print } /^parent: /{ print "holder: \"" h "\"" }' "$M/$1.md" > "$M/$1.md.tmp" && mv "$M/$1.md.tmp" "$M/$1.md"
+}
+M_SAVE="$M"; M="$HOM"
+printf 'v1.0.1\tfalse\t\n' > "$HO/mirror/HIMMEL.versions.tsv"
+mk HIMMEL-9801 "To Do" Medium '[]' '["v1.0.1"]' '[]' "to do held by another" "Edit scripts/lib/ho1.sh."
+mk HIMMEL-9802 "To Do" Medium '[]' '["v1.0.1"]' '[]' "to do held by the fleet" "Edit scripts/lib/ho2.sh."
+mk HIMMEL-9803 "To Do" Medium '[]' '["v1.0.1"]' '[]' "to do with no holder line" "Edit scripts/lib/ho3.sh."
+mk HIMMEL-9804 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "in work held by another" "Edit scripts/lib/ho4.sh."
+mk HIMMEL-9805 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "in work held by the fleet" "Edit scripts/lib/ho5.sh."
+mk HIMMEL-9806 "To Do" Medium '[]' '["v1.0.1"]' '[]' "wrapped, held by another" "Edit scripts/lib/ho6.sh."
+mk HIMMEL-9807 "To Do" Medium '[]' '["v1.0.1"]' '[]' "wrapped, held by the fleet" "Edit scripts/lib/ho7.sh."
+mk HIMMEL-9808 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "partial merge, held by another" "Edit scripts/lib/ho8.sh."
+mk HIMMEL-9809 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "partial merge, held by the fleet" "Edit scripts/lib/ho9.sh."
+holder_of HIMMEL-9801 other; holder_of HIMMEL-9802 fleet
+holder_of HIMMEL-9804 other; holder_of HIMMEL-9805 fleet
+holder_of HIMMEL-9806 other; holder_of HIMMEL-9807 fleet
+holder_of HIMMEL-9808 other; holder_of HIMMEL-9809 fleet
+M="$M_SAVE"
+printf '{"key":"HIMMEL-9806","state":"wrapped","resume_brief":"/x/HIMMEL-9806-RESUME.md"}\n' > "$HO/workers/HIMMEL-9806.json"
+printf '{"key":"HIMMEL-9807","state":"wrapped","resume_brief":"/x/HIMMEL-9807-RESUME.md"}\n' > "$HO/workers/HIMMEL-9807.json"
+printf 'Remaining: the other half\n' > "$PR_BODY_DIR/5301"
+printf 'Remaining: the other half\n' > "$PR_BODY_DIR/5302"
+printf '{"ts":"t","event":"merge","key":"HIMMEL-9808","pr":"5301","contract":"no","result":"noop"}\n{"ts":"t","event":"merge","key":"HIMMEL-9809","pr":"5302","contract":"no","result":"noop"}\n' > "$HO/status-events.jsonl"
+ho_run() { NEXT_DISPATCH_MIRROR="$HOM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --workers-dir "$HO/workers" --workers-from "$WORK/fleet5.json" --top 20 "$@" 2>/dev/null; }
+ho_why() { NEXT_DISPATCH_MIRROR="$HOM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --workers-dir "$HO/workers" "$@" 2>/dev/null; }
+ho="$(ho_run)"
+lacks "11836: a To Do ticket another contributor holds is not listed" "$ho" "LOCAL	HIMMEL-9801"
+has "11836: it is dropped with the held-by reason" "$(ho_run --why)" "# drop HIMMEL-9801 held-by another contributor"
+has "11836: a To Do ticket the fleet holds stays listed" "$ho" "LOCAL	HIMMEL-9802"
+has "11836: a To Do ticket with no holder line stays listed" "$ho" "LOCAL	HIMMEL-9803"
+lacks "11836: an In Progress ticket another contributor holds gets no RESUME row" "$ho" "RESUME	HIMMEL-9804"
+has "11836: an In Progress ticket the fleet holds still gets its RESUME row" "$ho" "RESUME	HIMMEL-9805"
+lacks "11836: a wrapped ticket another contributor holds gets no RESUME row" "$ho" "RESUME	HIMMEL-9806"
+has "11836: a wrapped ticket the fleet holds keeps its RESUME row with the brief" "$(printf '%s\n' "$ho" | grep "$KP-9807	")" "brief=/x/HIMMEL-9807-RESUME.md"
+lacks "11836: a partial-merge ticket another contributor holds gets no RESUME row" "$ho" "RESUME	HIMMEL-9808"
+has "11836: a partial-merge ticket the fleet holds keeps its RESUME row" "$(printf '%s\n' "$ho" | grep "$KP-9809	")" "partial=PR #5302 merged"
+has "11836: --why-ticket names the held-by-person gate" "$(ho_why --why-ticket "$KP-9801")" "GATE $KP-9801 held-by-person:"
+has "11836: --why-ticket names the gate for a RESUME ticket too" "$(ho_why --why-ticket "$KP-9804")" "GATE $KP-9804 held-by-person:"
+has "11836: --why-ticket on a fleet ticket reads READY" "$(ho_why --why-ticket "$KP-9802")" "READY $KP-9802"
+
+DN="$WORK/dn"; DA="$DN/a"; mkdir -p "$DA/m/HIMMEL" "$DA/b" "$DA/st/workers" "$DA/git" "$DN/state" "$DN/rel"
+printf 'v1.0.1\tfalse\t\n' > "$DA/m/HIMMEL.versions.tsv"
+dn_git() { git -C "$1" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "${@:2}"; }
+dn_commit() {
+    local repo="$1" subject="$2" body="$3"; shift 3
+    local p
+    for p in "$@"; do mkdir -p "$(dirname "$repo/$p")"; printf 'x\n' >> "$repo/$p"; git -C "$repo" add "$p"; done
+    if [ -n "$body" ]; then dn_git "$repo" commit -q -m "$subject" -m "$body"; else dn_git "$repo" commit -q -m "$subject"; fi \
+        || fail "dn: could not commit $subject"
+}
+dn_cov() { printf '## Ticket coverage\n\n- %s\n' "$1"; }
+dn_mk() { ( M="$DA/m/HIMMEL"; mk "$@" ); }
+dn_fold() { printf '\n## Comments\n\n### Someone — 2026-11-23T10:00:00.000+0100\n\n%s\n' "$2" >> "$DA/m/HIMMEL/$1.md"; }
+dn_git "$DA/git" init -q -b main
+dn_git "$DA/git" commit -q --allow-empty -m init
+dn_mk "$KP-9890" "Done" Medium '[]' '["v1.0.1"]' '[]' "the delivering ticket" "Edit scripts/lib/dn-9890.sh."
+dn_mk "$KP-9811" "In Progress" High '[]' '["v1.0.1"]' '[]' "folded into a Done ticket" "Edit scripts/lib/dn-9811.sh."
+dn_fold "$KP-9811" "folded into $KP-9890"
+for dn_k in 9801 9808 9809 9813; do dn_mk "$KP-$dn_k" "To Do" High '[]' '["v1.0.1"]' '[]' "partial $dn_k" "Edit scripts/lib/dn-$dn_k.sh."; done
+for dn_k in 9802 9804 9805 9806 9807 9810 9812; do dn_mk "$KP-$dn_k" "In Progress" High '[]' '["v1.0.1"]' '[]' "partial $dn_k" "Edit scripts/lib/dn-$dn_k.sh and docs/y.md."; done
+dn_mk "$KP-9820" "To Do" High '[]' '["v1.0.1"]' '[]' "a merged PR names it" "Edit scripts/lib/dn-9820.sh."
+dn_mk "$KP-9821" "To Do" High '[]' '["v1.0.1"]' '[]' "no merged PR" "Edit scripts/lib/dn-9821.sh."
+dn_mk "$KP-9898" "In Progress" Low '[]' '["v1.0.1"]' '[]' "an open ticket a hold waits on" "Edit scripts/lib/dn-9898.sh."
+dn_mk "$KP-9899" "Done" Low '[]' '["v1.0.1"]' '[]' "a closed ticket a hold waited on" "Edit scripts/lib/dn-9899.sh."
+for dn_pair in 9801:7001:docs/a.md 9802:7003:docs/c.md 9804:7004:docs/d.md 9805:7005:docs/f5.md 9806:7006:docs/f6.md 9807:7007:docs/f7.md \
+            9808:7008:docs/g.md 9809:7009:docs/e.md 9810:7010:docs/h.md 9812:7012:docs/y.md 9813:7013:docs/z.md; do
+    dn_k="${dn_pair%%:*}"; dn_rest="${dn_pair#*:}"; dn_pr="${dn_rest%%:*}"; dn_path="${dn_rest#*:}"
+    dn_commit "$DA/git" "fix(x): [$KP-$dn_k] slice one (#$dn_pr)" "" "$dn_path"
+    printf '{"ts":"t","event":"merge","key":"%s","pr":"%s","contract":"no","result":"noop"}\n' "$KP-$dn_k" "$dn_pr" >> "$DA/st/status-events.jsonl"
+    printf 'Slice one.\n\nRemaining: edit %s\n' "$dn_path" > "$PR_BODY_DIR/$dn_pr"
+done
+printf 'Slice one.\n\nRemaining: finish the CLI half\n' > "$PR_BODY_DIR/7012"
+printf 'Slice one.\n\nRemaining: edit docs/e.md\n\n## Ticket coverage\n\n- run the replay: owed -> proof by 2026-12-02\n' > "$PR_BODY_DIR/7009"
+dn_mk "$KP-9814" "To Do" High '[]' '["v1.0.1"]' '[]' "partial 9814" "Edit scripts/lib/dn-9814.sh."
+dn_commit "$DA/git" "fix(x): [$KP-9814] slice one (#7014)" "" docs/m14.md
+printf '{"ts":"t","event":"merge","key":"%s","pr":"7014","contract":"no","result":"noop"}\n' "$KP-9814" >> "$DA/st/status-events.jsonl"
+printf 'Slice one.\n\nRemaining: compare the numbers with k12.md\n' > "$PR_BODY_DIR/7014"
+dn_commit "$DA/git" "fix: [OTHER-6] an unrelated edit (#7106)" "$(dn_cov "$KP-9814 paragraph of docs/k12.md: done")" docs/k12.md
+dn_mk "$KP-9815" "To Do" High '[]' '["v1.0.1"]' '[]' "partial 9815" "Edit scripts/lib/dn-9815.sh."
+dn_commit "$DA/git" "fix(x): [$KP-9815] slice one (#7015)" "" docs/a15.md docs/b15.md
+printf '{"ts":"t","event":"merge","key":"%s","pr":"7015","contract":"no","result":"noop"}\n' "$KP-9815" >> "$DA/st/status-events.jsonl"
+printf 'Slice one.\n\nRemaining: edit docs/a15.md and b15.md\n' > "$PR_BODY_DIR/7015"
+dn_commit "$DA/git" "fix: [OTHER-7] an unrelated edit (#7107)" "$(dn_cov "$KP-9815 paragraph of docs/a15.md: done")" docs/a15.md
+dn_commit "$DA/git" "fix(x): [$KP-9820] the fix (#7020)" "" docs/k20.md
+dn_commit "$DA/git" "fix: [OTHER-1] a wide change (#7002)" "$(dn_cov "$KP-9801 paragraph of docs/a.md: done"; printf -- '- %s paragraph of docs/c.md: done\n- %s paragraph of docs/g.md: done\n- %s paragraph of docs/e.md: done\n- %s paragraph of docs/h.md: done\n' "$KP-9802" "$KP-9808" "$KP-9809" "$KP-9810")" docs/a.md docs/c.md docs/g.md docs/e.md docs/h.md
+dn_commit "$DA/git" "fix: [OTHER-2] later edit (#7101)" "$(dn_cov "$KP-9805 paragraph of docs/f5.md: deferred -> $KP-9805: done")" docs/f5.md
+dn_commit "$DA/git" "fix: [OTHER-3] later edit (#7102)" "$(dn_cov "$KP-9806 the run: owed -> proof by 2026-12-01: done")" docs/f6.md
+dn_commit "$DA/git" "fix: [OTHER-4] later edit (#7103)" "$(printf '## Not in scope\n\n- %s paragraph of docs/f7.md: done\n' "$KP-9807")" docs/f7.md
+printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"
+printf '{"schema":1,"legs":[]}\n' > "$DA/b/fleet.json"
+bash "$HERE/owe.sh" add --bucket "$DA/b" --chief fixture --kind proof --key "$KP-9810" --text 'run the replay' >/dev/null || fail "dn: could not seed the owed proof of 9810"
+dn_run() { HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DA/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
+    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" NEXT_DISPATCH_GIT_DIR="${DN_GIT:-$DA/git}" bash "$SUT" ${DN_RO:+--resume-only} --top 40 --doc "$DA/b/chief.md" --workers-from "$DA/b/fleet.json" --workers-dir "$DA/st/workers" 2>/dev/null; }
+dn_line() { printf '%s\n' "$2" | grep "^# pool-done-candidate $1 delivered:" || true; }
+dn_set() { printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"; [ "$#" -gt 0 ] && printf 'pool-disposition: %s\n' "$@" >> "$DA/b/chief.md"; return 0; }
+dn0="$(dn_run)"
+has "11235 DN1: a fold comment naming a Done key prints # pool-done-candidate delivered: comment" "$(dn_line "$KP-9811" "$dn0")" "delivered: comment 2026-11-23T10:00:00.000+0100 says \"folded into $KP-9890\" and $KP-9890 is Done"
+lacks "11235 DN1: and no RESUME row" "$dn0" "RESUME${TAB}$KP-9811${TAB}"
+has "11235 DN2: a To Do partial whose file a later commit changed and marked done prints delivered: docs/a.md" "$(dn_line "$KP-9801" "$dn0")" "delivered: docs/a.md changed by "
+lacks "11235 DN2: and no RESUME row" "$dn0" "RESUME${TAB}$KP-9801${TAB}"
+has "11235 DN2b: the same for an In Progress partial" "$(dn_line "$KP-9802" "$dn0")" "delivered: docs/c.md changed by "
+lacks "11235 DN2b: and no RESUME row" "$dn0" "RESUME${TAB}$KP-9802${TAB}"
+has "11235 DN4: a partial with no later commit stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9804${TAB}"
+check "11235 DN4: and prints no delivered line" "" "$(dn_line "$KP-9804" "$dn0")"
+for dn_k in 9805 9806 9807; do has "11235 DN5: $dn_k, whose later commit's line is a deferral, an owed step or out of scope, stays a RESUME row" "$dn0" "RESUME${TAB}$KP-$dn_k${TAB}"; done
+has "11235 DN8: a pathless Remaining never reads the description's file" "$dn0" "RESUME${TAB}$KP-9812${TAB}"
+has "11235 DN9: a remainder file nothing changed stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9813${TAB}"
+has "11235 DN13: a remainder naming one changed path and one bare file name no commit changed stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9815${TAB}"
+has "11235 DN12: a bare file name in the remainder text is no write path, so the ticket stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9814${TAB}"
+has "11235 DN7: an owed proof step in the PR coverage is named in the tail" "$(dn_line "$KP-9809" "$dn0")" "a proof is still owed (2026-12-02): route it to a proof leg, then close"
+has "11235 DN7b: an open owed proof row is named by its id" "$(dn_line "$KP-9810" "$dn0")" "a proof is still owed (o1): route it to a proof leg, then close"
+has "11235 DN1b: with no proof owed the tail names the chief's two ways out" "$(dn_line "$KP-9811" "$dn0")" ": the chief closes it, or records pool-disposition: $KP-9811 slice"
+has "11235 56615: a To Do ticket a merged PR names is a pool-done-candidate, not a build row" "$(printf '%s\n' "$dn0" | grep "^# pool-done-candidate $KP-9820 " || true)" "merged"
+lacks "11235 56615: and it has no LOCAL row" "$dn0" "LOCAL${TAB}$KP-9820"
+has "11235 56615.ctl: a To Do ticket no merged PR names is still offered" "$dn0" "LOCAL${TAB}$KP-9821"
+dn_set "$KP-9801 slice PR 7002 left the CLI half" "$KP-9811 slice $KP-9890 left the CLI half"
+dn3="$(dn_run)"
+has "11235 DN3: a slice line naming a PR clears the To Do partial to a RESUME row" "$dn3" "RESUME${TAB}$KP-9801${TAB}"
+has "11235 DN3: a slice line naming a key clears the folded ticket to a RESUME row" "$dn3" "RESUME${TAB}$KP-9811${TAB}"
+dn_set "$KP-9801 slice decision 1377 left the CLI half"
+has "11235 R3-H5: a slice line naming a decision clears it too" "$(dn_run)" "RESUME${TAB}$KP-9801${TAB}"
+dn_set "$KP-9801 slice PR 7002 left the CLI half" "$KP-9801 hold $KP-9899"
+check "11235 DN3b: a later hold on a Done ticket gates nothing and the delivered line returns" "1" "$(dn_run | grep -c "^# pool-done-candidate $KP-9801 delivered:")"
+dn_set "$KP-9801 slice the CLI half"
+check "11235 DN3c: a slice line with no key or PR target clears nothing" "1" "$(dn_run | grep -c "^# pool-done-candidate $KP-9801 delivered:")"
+dn_set "$KP-9811 slice $KP-9890 left it" "$KP-9811 question $KP-9898"
+has "11235 DN3: a newer question on an open ticket prints # pool-gated" "$(dn_run)" "# pool-gated $KP-9811 pool-disposition question $KP-9898"
+dn_set "$KP-9808 hold $KP-9898"
+dn6="$(dn_run)"
+check "11235 DN6: a To Do partial a chief hold gates prints no delivered line" "" "$(dn_line "$KP-9808" "$dn6")"
+has "11235 DN6: and stays a RESUME row" "$dn6" "RESUME${TAB}$KP-9808${TAB}"
+dn_set
+HIMMEL_RELEASE_STATE_DIR="$DN/rel" bash "$HERE/readiness.sh" append v1.0.1 "$KP-9802" c --evidence fixture --blocker "$KP-9898" --by fixture --mirror "$DA/m/HIMMEL" >/dev/null 2>&1 \
+    || fail "11235: could not seed the readiness c row"
+dn6b="$(dn_run)"
+check "11235 DN6b: an In Progress partial a live readiness c row gates prints no delivered line" "" "$(dn_line "$KP-9802" "$dn6b")"
+has "11235 DN6b: and stays a RESUME row" "$dn6b" "RESUME${TAB}$KP-9802${TAB}"
+dn11="$(DN_GIT="$WORK/not-a-repo" dn_run)"; dn11rc=$?
+check "11235 DN11: an unreadable git prints no delivered line for a partial" "" "$(dn_line "$KP-9801" "$dn11")"
+has "11235 DN11: the partial lists as a RESUME row" "$dn11" "RESUME${TAB}$KP-9801${TAB}"
+check "11235 DN11: rc 0" "0" "$dn11rc"
+DNC="$DN/c"; mkdir -p "$DNC/m/HIMMEL" "$DNC/b" "$DNC/st/workers" "$DNC/git"
+printf 'v1.0.1\tfalse\t\n' > "$DNC/m/HIMMEL.versions.tsv"
+printf '# chief\n\n## Live state\n\n' > "$DNC/b/chief.md"; printf '{"schema":1,"legs":[]}\n' > "$DNC/b/fleet.json"
+dn_git "$DNC/git" init -q -b main; dn_git "$DNC/git" commit -q --allow-empty -m init
+dn_body=""
+for dn_n in $(seq 1 21); do
+    dn_k="$KP-97$(printf '%02d' "$dn_n")"; dn_pr="78$(printf '%02d' "$dn_n")"
+    ( M="$DNC/m/HIMMEL"; mk "$dn_k" "In Progress" High '[]' '["v1.0.1"]' '[]' "capped $dn_n" "Edit scripts/lib/dn-c$dn_n.sh." )
+    dn_commit "$DNC/git" "fix(x): [$dn_k] slice one (#$dn_pr)" "" "docs/c$dn_n.md"
+    printf '{"ts":"t","event":"merge","key":"%s","pr":"%s","contract":"no","result":"noop"}\n' "$dn_k" "$dn_pr" >> "$DNC/st/status-events.jsonl"
+    printf 'Slice one.\n\nRemaining: edit docs/c%s.md\n' "$dn_n" > "$PR_BODY_DIR/$dn_pr"
+    dn_body="$dn_body- $dn_k paragraph of docs/c$dn_n.md: done
+"
+done
+dn_paths=()
+for dn_n in $(seq 1 21); do dn_paths+=("docs/c$dn_n.md"); done
+dn_commit "$DNC/git" "fix: [OTHER-1] a wide change (#7900)" "## Ticket coverage
+
+$dn_body" "${dn_paths[@]}"
+dn10="$(HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DNC/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_GIT_DIR="$DNC/git" \
+    bash "$SUT" --resume-only --top 40 --doc "$DNC/b/chief.md" --workers-from "$DNC/b/fleet.json" --workers-dir "$DNC/st/workers" 2>/dev/null)"
+check "11235 DN10: the 21 rows print 20 delivered lines" "20" "$(printf '%s\n' "$dn10" | grep -c "^# pool-done-candidate .* delivered:")"
+check "11235 DN10: the 21st lists as a RESUME row" "1" "$(printf '%s\n' "$dn10" | grep -c "^RESUME${TAB}")"
+has "11235 DN10: the sole RESUME row names the 21st key" "$dn10" "RESUME${TAB}$KP-9721${TAB}"
+check "11235 DN10: the 21st key is the one the cap skipped" "0" "$(printf '%s\n' "$dn10" | grep -c "^# pool-done-candidate $KP-9721 ")"
+check "11235 DN10: one note line says the check was capped at 20 rows" "1" "$(printf '%s\n' "$dn10" | grep -c "^# note delivered check capped at 20 rows\$")"
+check "11235: delivered_elsewhere has one definition and one call site" "2" "$(grep -c "delivered_elsewhere(" "$SUT")"
+dn_commit "$DA/git" "fix(x): [$KP-9811] the slice (#7030)" "" docs/k11.md
+dn_set "$KP-9811 slice $KP-9890 left the CLI half"
+dn_sl="$(dn_run)"
+has "11235 DN3d: a slice line also clears the cited-on-main done candidate to a RESUME row" "$dn_sl" "RESUME${TAB}$KP-9811${TAB}"
+check "11235 DN3d: and prints no done candidate for it" "0" "$(printf '%s\n' "$dn_sl" | grep -c "^# pool-done-candidate $KP-9811 ")"
+( M="$DNC/m/HIMMEL"; mk "$KP-9898" "In Progress" Low '[]' '["v1.0.1"]' '[]' "an open ticket a hold waits on" "Edit scripts/lib/dn-c98.sh." )
+printf '# chief\n\n## Live state\n\n' > "$DNC/b/chief.md"
+for dn_n in $(seq 1 20); do printf 'pool-disposition: %s hold %s\n' "$KP-97$(printf '%02d' "$dn_n")" "$KP-9898" >> "$DNC/b/chief.md"; done
+dn_held="$(HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DNC/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_GIT_DIR="$DNC/git" \
+    bash "$SUT" --resume-only --top 40 --doc "$DNC/b/chief.md" --workers-from "$DNC/b/fleet.json" --workers-dir "$DNC/st/workers" 2>/dev/null)"
+check "11235 DN10b: twenty held partials spend none of the delivered-check budget" "1" "$(printf '%s\n' "$dn_held" | grep -c "^# pool-done-candidate $KP-9721 delivered:")"
+mkdir -p "$WORK/gitshim"
+cat > "$WORK/gitshim/git" <<'GITSHIM'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GIT_SHIM_LOG"
+exec "$GIT_SHIM_REAL" "$@"
+GITSHIM
+chmod +x "$WORK/gitshim/git"
+GIT_SHIM_REAL="$(command -v git)"
+export GIT_SHIM_REAL GIT_SHIM_LOG="$WORK/gitshim.log"
+: > "$GIT_SHIM_LOG"
+dn_perf="$(PATH="$WORK/gitshim:$PATH" dn_run)"
+check "11235 perf: the cited keys are read in one git log, never one grep per To Do key" "0" "$(grep -c -e "--grep=\[$KP-9820\]" -e "--grep=\[$KP-9821\]" "$GIT_SHIM_LOG")"
+check "11235 perf: one unfiltered subject read for the whole run" "1" "$(grep -c -e ' log main --format=%s$' "$GIT_SHIM_LOG")"
+has "11235 perf: the one read still demotes a To Do ticket a merged PR names" "$dn_perf" "# pool-done-candidate $KP-9820 "
+: > "$GIT_SHIM_LOG"
+dn_perf_ro="$(PATH="$WORK/gitshim:$PATH" DN_RO=1 dn_run)"
+check "11235 perf: the shimmed --resume-only run lists its RESUME rows" "1" "$(printf '%s\n' "$dn_perf_ro" | grep -c "^RESUME${TAB}$KP-9804${TAB}")"
+check "11235 perf: --resume-only reads no unfiltered subjects" "0" "$(grep -c -e ' log main --format=%s$' "$GIT_SHIM_LOG")"
+check "11235 perf: --resume-only prints no To Do done candidate" "0" "$(printf '%s\n' "$dn_perf_ro" | grep -c "^# pool-done-candidate $KP-9820 ")"
+
+FOD="$WORK/fo12097"; mkdir -p "$FOD"
+mkrec() {
+    python3 -I - "$1" "$2" <<'PYEOF'
+import hashlib, json, sys
+out, src = sys.argv[1], sys.argv[2]
+prev, lines = '', []
+for n, r in enumerate(json.load(open(src)), 1):
+    canon = json.dumps({'plan': r['plan'], 'overlay': r.get('overlay')}, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    conf = hashlib.sha256(('%d\n%s' % (n - 1, canon)).encode()).hexdigest()[:12]
+    row = {'rev': n, 'prev': prev, 'confirm': conf, 'at': '2026-12-02T00:00:00Z', 'by': 'fixture', 'decision': 1000 + n,
+           'words': 'fixture words', 'yes': 'fixture yes', 'plan': r['plan'], 'overlay': r.get('overlay')}
+    text = json.dumps(row, separators=(',', ':'), ensure_ascii=False)
+    lines.append(text)
+    prev = hashlib.sha256(text.encode()).hexdigest()
+open(out, 'w').write('\n'.join(lines) + '\n')
+PYEOF
+}
+fo_doc() { printf '# chief\n\n## Live state\n\nlegs: none\nfill-order: %s r1\n\n## Later\n\nfill-order: /nowhere/ignored r9\n' "$2" > "$1"; }
+fo_run() { local mir="$1"; shift; NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" "$@" 2>/dev/null; }
+fo_keys() { awk -F'\t' '!/^#/ && $2 ~ /^HIMMEL-90[0-9][0-9]$/ { print $2 }' | paste -sd, -; }
+fo_only() { tr ',' '\n' | grep -xFf "$FOD/reckeys.txt" | paste -sd, -; }
+fo_row() { printf '%s\n' "$1" | awk -F'\t' -v k="$2" '!/^#/ && $2 == k { print $1 }'; }
+fo_before() { python3 -I -c 'import sys
+l = sys.argv[1].split(",")
+a, b = sys.argv[2:4]
+sys.exit(0 if a in l and b in l and l.index(a) < l.index(b) else 1)' "$@"; }
+fo_last() { printf '%s\n' "$1" | tail -n 1; }
+printf 'HIMMEL-9001\nHIMMEL-9002\nHIMMEL-9006\nHIMMEL-9011\nHIMMEL-9012\n' > "$FOD/reckeys.txt"
+: > "$MERGED_TSV"; rm -f "$MERGED_FAIL" "$GH_FAIL"; : > "$PRS_TSV"
+
+newmir fo
+FO="$WORK/s-fo/HIMMEL"
+mk HIMMEL-9001 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fo record a" "Edit scripts/lib/fo-a.sh only."
+mk HIMMEL-9002 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fo record b" "Edit scripts/lib/fo-b.sh only."
+mk HIMMEL-9003 "To Do" High '[]' '["v1.0.1"]' '[]' "fo outside high bug" "Edit scripts/lib/fo-c.sh only."
+retype "$FO/HIMMEL-9003.md" Bug
+mk HIMMEL-9004 "To Do" Highest '[]' '["v1.0.1"]' '[]' "fo outside highest" "Edit scripts/lib/fo-d.sh only."
+mk HIMMEL-9005 "To Do" Low '[]' '["v1.0.1"]' '[]' "fo outside low" "Edit scripts/lib/fo-e.sh only."
+mk HIMMEL-9006 "To Do" High '[]' '["v1.0.1"]' '[]' "fo record in band 0" "Edit scripts/lib/fo-f.sh only."
+mk HIMMEL-9011 "In Progress" Low '[]' '["v1.0.1"]' '[]' "fo record resume a" "Edit scripts/lib/fo-r1.sh only."
+mk HIMMEL-9012 "In Progress" Low '[]' '["v1.0.1"]' '[]' "fo record resume b" "Edit scripts/lib/fo-r2.sh only."
+mk HIMMEL-9013 "In Progress" High '[]' '["v1.0.1"]' '[]' "fo outside resume" "Edit scripts/lib/fo-r3.sh only."
+newmir fo2
+FO2="$WORK/s-fo2/HIMMEL"
+mk HIMMEL-9003 "To Do" High '[]' '["v1.0.1"]' '[]' "fo outside high bug" "Edit scripts/lib/fo-c.sh only."
+retype "$FO2/HIMMEL-9003.md" Bug
+mk HIMMEL-9004 "To Do" Highest '[]' '["v1.0.1"]' '[]' "fo outside highest" "Edit scripts/lib/fo-d.sh only."
+mk HIMMEL-9005 "To Do" Low '[]' '["v1.0.1"]' '[]' "fo outside low" "Edit scripts/lib/fo-e.sh only."
+mk HIMMEL-9013 "In Progress" High '[]' '["v1.0.1"]' '[]' "fo outside resume" "Edit scripts/lib/fo-r3.sh only."
+cat > "$FOD/rev-ab.json" <<'JSON'
+{"plan":{"buckets":[{"id":"a","title":"A","waves":[["HIMMEL-9001","HIMMEL-9011"],["HIMMEL-9006"]]},{"id":"b","title":"B","waves":[["HIMMEL-9002","HIMMEL-9012"]]}]},"overlay":null}
+JSON
+cat > "$FOD/rev-ba.json" <<'JSON'
+{"plan":{"buckets":[{"id":"b","title":"B","waves":[["HIMMEL-9002","HIMMEL-9012"]]},{"id":"a","title":"A","waves":[["HIMMEL-9001","HIMMEL-9011"],["HIMMEL-9006"]]}]},"overlay":null}
+JSON
+cat > "$FOD/rev-ov.json" <<'JSON'
+{"plan":{"buckets":[{"id":"a","title":"A","waves":[["HIMMEL-9001","HIMMEL-9011"],["HIMMEL-9006"]]}]},"overlay":{"kind":"emergency","title":"Stop the burn","opened":"2026-12-02","buckets":[{"id":"ov","title":"Overlay","waves":[["HIMMEL-9002","HIMMEL-9012"]]}]}}
+JSON
+printf '[%s]\n' "$(cat "$FOD/rev-ab.json")" > "$FOD/revs1.json"
+printf '[%s,%s]\n' "$(cat "$FOD/rev-ab.json")" "$(cat "$FOD/rev-ba.json")" > "$FOD/revs2.json"
+printf '[%s,%s]\n' "$(cat "$FOD/rev-ba.json")" "$(cat "$FOD/rev-ov.json")" > "$FOD/revs3.json"
+mkrec "$FOD/rec1.jsonl" "$FOD/revs1.json"; mkrec "$FOD/rec2.jsonl" "$FOD/revs2.json"; mkrec "$FOD/rec3.jsonl" "$FOD/revs3.json"
+fo_doc "$FOD/doc1.md" "$FOD/rec1.jsonl"; fo_doc "$FOD/doc2.md" "$FOD/rec2.jsonl"; fo_doc "$FOD/doc3.md" "$FOD/rec3.jsonl"
+fo_inv() {
+    local mir="$1" doc="$2"; shift 2
+    printf 'plain=%s\n' "$(fo_run "$mir" --top 20 --doc "$doc" --owners "$KP-999" "$@" | fo_keys | fo_only)"
+    printf 'pool=%s\n' "$(fo_run "$mir" --top 20 --doc "$doc" --owners "$KP-999" --priority-pool-only "$@" | fo_keys | fo_only)"
+    printf 'resume=%s\n' "$(fo_run "$mir" --doc "$doc" --owners "$KP-999" --resume-only "$@" | fo_keys | fo_only)"
+    printf 'poolres=%s\n' "$(fo_run "$mir" --doc "$doc" --owners "$KP-999" --priority-pool-only --resume-only "$@" | fo_keys | fo_only)"
+}
+AB_FRESH='HIMMEL-9001,HIMMEL-9006,HIMMEL-9002'
+inv1="$(fo_inv "$FO" "$FOD/doc1.md")"
+check "12097 fill-order-reorder: r1 plain lists the record RESUME rows then the fresh rows, each in record order" "plain=HIMMEL-9011,HIMMEL-9012,$AB_FRESH" "$(printf '%s\n' "$inv1" | grep '^plain=')"
+check "12097 fill-order-reorder: r1 pool follows the record" "pool=HIMMEL-9011,HIMMEL-9012,$AB_FRESH" "$(printf '%s\n' "$inv1" | grep '^pool=')"
+check "12097 fill-order-reorder: r1 plain --resume-only follows the record" "resume=HIMMEL-9011,HIMMEL-9012" "$(printf '%s\n' "$inv1" | grep '^resume=')"
+check "12097 fill-order-reorder: r1 pool --resume-only follows the record" "poolres=HIMMEL-9011,HIMMEL-9012" "$(printf '%s\n' "$inv1" | grep '^poolres=')"
+inv2="$(fo_inv "$FO" "$FOD/doc2.md")"
+BA_FRESH='HIMMEL-9002,HIMMEL-9001,HIMMEL-9006'
+check "12097 fill-order-reorder: with the buckets swapped plain follows r2" "plain=HIMMEL-9012,HIMMEL-9011,$BA_FRESH" "$(printf '%s\n' "$inv2" | grep '^plain=')"
+check "12097 fill-order-reorder: with the buckets swapped pool follows r2" "pool=HIMMEL-9012,HIMMEL-9011,$BA_FRESH" "$(printf '%s\n' "$inv2" | grep '^pool=')"
+check "12097 fill-order-reorder: with the buckets swapped plain --resume-only follows r2" "resume=HIMMEL-9012,HIMMEL-9011" "$(printf '%s\n' "$inv2" | grep '^resume=')"
+check "12097 fill-order-reorder: with the buckets swapped pool --resume-only follows r2" "poolres=HIMMEL-9012,HIMMEL-9011" "$(printf '%s\n' "$inv2" | grep '^poolres=')"
+inv3="$(fo_inv "$FO" "$FOD/doc3.md")"
+check "12097 fill-order-reorder: an overlay key lists before every plan key" "plain=HIMMEL-9012,HIMMEL-9011,HIMMEL-9002,HIMMEL-9001,HIMMEL-9006" "$(printf '%s\n' "$inv3" | grep '^plain=')"
+inv_flag="$(fo_inv "$FO" "$FOD/doc1.md" --fill-order "$FOD/rec2.jsonl")"
+check "12097 fill-order-reorder: --fill-order wins over the doc line" "plain=HIMMEL-9012,HIMMEL-9011,$BA_FRESH" "$(printf '%s\n' "$inv_flag" | grep '^plain=')"
+inv_nodoc="$(fo_run "$FO" --top 20 --owners "$KP-999" --fill-order "$FOD/rec2.jsonl" | fo_keys | fo_only)"
+check "12097 fill-order-reorder: --fill-order alone, with no doc, ranks" "HIMMEL-9012,HIMMEL-9011,$BA_FRESH" "$inv_nodoc"
+full1="$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" | fo_keys)"
+fo_before "$full1" HIMMEL-9001 HIMMEL-9003 && pass "12097 fill-order-reorder: a Medium record key ranks above a High bug" || fail "12097 fill-order-reorder: a Medium record key ranks above a High bug (got $full1)"
+fo_before "$full1" HIMMEL-9001 HIMMEL-9004 && pass "12097 fill-order-reorder: a Medium record key ranks above a Highest outside key" || fail "12097 fill-order-reorder: a Medium record key ranks above a Highest outside key (got $full1)"
+
+fo_outside() { fo_run "$1" "${@:2}" | awk -F'\t' '!/^#/ && $2 ~ /^HIMMEL-90[0-9][0-9]$/ { print $2 }' | grep -vxFf "$FOD/reckeys.txt" | paste -sd, -; }
+for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
+    # shellcheck disable=SC2086  # the words of $inv are separate arguments by design
+    check "12097 fill-order-outside-unchanged: outside keys keep their order with the record on ($inv)" "$(fo_outside "$FO2" $inv)" "$(fo_outside "$FO" --doc "$FOD/doc1.md" $inv)"
+done
+base_in="$(fo_run "$FO" --top 20 --owners "$KP-999" | fo_keys | fo_only)"
+[ "$base_in" != "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" | fo_keys | fo_only)" ] && pass "12097 fill-order-outside-unchanged: the record keys lead (the red half)" || fail "12097 fill-order-outside-unchanged: the record keys lead (the red half)"
+
+rp=""; [ ! -f "$HERE/priority.sh" ] || rp="$(env -u HIMMEL_FILL_ORDER USER_SLUG=tester bash "$HERE/priority.sh" path 2>/dev/null)"
+if [ -n "$rp" ]; then mkdir -p "$(dirname "$rp")"; cp "$FOD/rec2.jsonl" "$rp"; fi
+for inv in "--top 20 --owners $KP-999" "--top 20 --owners $KP-999 --priority-pool-only" "--owners $KP-999 --resume-only" "--owners $KP-999 --priority-pool-only --resume-only"; do
+    # shellcheck disable=SC2086
+    check "12097 fill-order-absent: a valid record at the resolved path and HIMMEL_FILL_ORDER, with no line or flag, changes nothing ($inv)" "$(fo_run "$FO" $inv)" "$(HIMMEL_FILL_ORDER="$FOD/rec2.jsonl" fo_run "$FO" $inv)"
+done
+fo_run "$FO" --top 20 --owners "$KP-999" > "$FOD/golden-plain.txt"
+check "12097 fill-order-absent: the plain output with no line has no fill-order header" "0" "$(grep -c 'fill-order' "$FOD/golden-plain.txt")"
+fo_doc "$FOD/doc-missing.md" "$FOD/no-such-record.jsonl"
+miss="$(fo_run "$FO" --top 20 --doc "$FOD/doc-missing.md" --owners "$KP-999")"
+check "12097 fill-order-absent: a path with no file ranks nothing" "$(fo_run "$FO" --top 20 --owners "$KP-999" | fo_keys)" "$(printf '%s\n' "$miss" | fo_keys)"
+check "12097 fill-order-absent: the header says absent" "# fill-order absent $FOD/no-such-record.jsonl" "$(fo_last "$miss")"
+
+check "12097 fill-order-header-place: plain" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999")")"
+check "12097 fill-order-header-place: pool" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" --priority-pool-only)")"
+check "12097 fill-order-header-place: plain --resume-only" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --doc "$FOD/doc1.md" --owners "$KP-999" --resume-only)")"
+check "12097 fill-order-header-place: pool --resume-only" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --doc "$FOD/doc1.md" --owners "$KP-999" --priority-pool-only --resume-only)")"
+check "12097 fill-order-header-place: with --dispositions the header still ends the listing" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" --dispositions)")"
+check "12097 fill-order-header-place: the overlay kind is named" "# fill-order r2 $FOD/rec3.jsonl overlay=emergency" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc3.md" --owners "$KP-999")")"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --doc "$FOD/doc1.md"
+has "12097 fill-order-header-place control: the stale pass keeps its # stale-gh rows= line at line 2" "$(q7line 2)" "# stale-gh rows="
+lacks "12097 fill-order-header-place control: a stale pass prints no header" "$Q6_OUT" "# fill-order"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_STALE_BUDGET=0 -- --priority-pool-only --doc "$FOD/doc1.md"
+has "12097 fill-order-header-place control: a stall output is the stall line" "$Q6_OUT" "# gh-stall"
+lacks "12097 fill-order-header-place control: a stall output prints no header" "$Q6_OUT" "# fill-order"
+q7run gql-out Q_RESET=1 NEXT_DISPATCH_STALE_BUDGET=0 -- --priority-pool-only --doc "$FOD/doc1.md"
+lacks "12097 fill-order-header-place control: a pause output prints no header" "$Q6_OUT" "# fill-order"
+
+newmir fb
+FB="$WORK/s-fb/HIMMEL"
+for n in 9031 9032 9033 9034; do mk "HIMMEL-$n" "In Progress" Low '[]' '["v1.0.1"]' '[]' "fb record resume $n" "Edit scripts/lib/fb-$n.sh only."; done
+mk HIMMEL-9035 "To Do" Low '[]' '["v1.0.1"]' '[]' "fb record fresh" "Edit scripts/lib/fb-35.sh only."
+mk HIMMEL-9036 "To Do" Highest '[]' '["v1.0.1"]' '[]' "fb outside fresh" "Edit scripts/lib/fb-36.sh only."
+mk HIMMEL-9037 "In Progress" High '[]' '["v1.0.1"]' '[]' "fb outside resume" "Edit scripts/lib/fb-37.sh only."
+cat > "$FOD/revs-fb.json" <<'JSON'
+[{"plan":{"buckets":[{"id":"x","title":"X","waves":[["HIMMEL-9031","HIMMEL-9032","HIMMEL-9033","HIMMEL-9034","HIMMEL-9035"]]}]},"overlay":null}]
+JSON
+mkrec "$FOD/rec-fb.jsonl" "$FOD/revs-fb.json"; fo_doc "$FOD/doc-fb.md" "$FOD/rec-fb.jsonl"
+fb="$(fo_run "$FB" --top 4 --doc "$FOD/doc-fb.md" --owners "$KP-999" --priority-pool-only | fo_keys)"
+check "12097 fill-order-pool-budget: half_up(top) record RESUME rows, the record fresh row, then the skipped RESUME row" "HIMMEL-9031,HIMMEL-9032,HIMMEL-9035,HIMMEL-9033" "$fb"
+
+newmir fp
+FP="$WORK/s-fp/HIMMEL"
+mk HIMMEL-9101 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked resume" "Edit scripts/lib/fp-1.sh only."
+mk HIMMEL-9102 "IN CI" Medium '[]' '["v1.0.1"]' '[]' "fp parked in ci" "Edit scripts/lib/fp-2.sh only."
+mk HIMMEL-9103 "IN CI" Medium '[]' '["v1.0.1"]' '[]' "fp parked merged in ci" "Edit scripts/lib/fp-3.sh only."
+mk HIMMEL-9104 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked design" "Edit scripts/lib/fp-4.sh only."
+mk HIMMEL-9105 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked no scope" "Do something nice."
+mk HIMMEL-9106 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked stackable" "$APP"
+mk HIMMEL-9107 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked series sub-task" "Edit docs/handover/fp-7.md."
+mk HIMMEL-9108 "To Do" High '[]' '["v1.0.1"]' '[]' "fp series sub-task two" "Edit docs/handover/fp-8.md."
+mk HIMMEL-9109 "To Do" High '[]' '["v1.0.1"]' '[]' "fp series sub-task three" "Edit docs/handover/fp-9.md."
+for n in 9107 9108 9109; do retype "$FP/HIMMEL-$n.md" "Sub-task"; reparent "$FP/HIMMEL-$n.md" HIMMEL-9190; done
+mk HIMMEL-9110 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked plain to do" "Edit scripts/lib/fp-10.sh only."
+mk HIMMEL-9111 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked, owned by a worker" "Edit scripts/lib/fp-11.sh only."
+mk HIMMEL-9112 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked, owned by a PR" "Edit scripts/lib/fp-12.sh only."
+mk HIMMEL-9113 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked to do, owned by a PR" "Edit scripts/lib/fp-13.sh only."
+mk HIMMEL-9120 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp outside to do" "Edit scripts/lib/fp-20.sh only."
+mk HIMMEL-9199 "To Do" Low '[]' '["v1.0.1"]' '[]' "fp the ticket the hold waits on" "Edit scripts/lib/fp-99.sh only."
+printf 'CORE HIMMEL-9104 label core\n' > "$CG/core/HIMMEL-9104"; printf 'NO-SPEC HIMMEL-9104\n' > "$CG/spec/HIMMEL-9104"
+cat > "$FOD/revs-fp.json" <<'JSON'
+[{"plan":{"buckets":[{"id":"base","title":"Base","waves":[["HIMMEL-9199"]]},{"id":"held","title":"Held","hold":["bucket:base"],"waves":[["HIMMEL-9101","HIMMEL-9102","HIMMEL-9103","HIMMEL-9104","HIMMEL-9105","HIMMEL-9106","HIMMEL-9107","HIMMEL-9110","HIMMEL-9111","HIMMEL-9112","HIMMEL-9113"]]}]},"overlay":null}]
+JSON
+mkrec "$FOD/rec-fp.jsonl" "$FOD/revs-fp.json"; fo_doc "$FOD/doc-fp.md" "$FOD/rec-fp.jsonl"
+printf '4901\tfix(x): [HIMMEL-9112] wip\tfix/himmel-9112-x\n4903\tfix(x): [HIMMEL-9113] wip\tfix/himmel-9113-x\n' > "$PRS_TSV"
+printf '4902\tfix(x): [HIMMEL-9103] merged\tfix/himmel-9103-m\n' > "$MERGED_TSV"
+WHY1='held by fill-order r1: bucket held (waits on bucket:base)'
+fp="$(runcg "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --dispositions)"
+for n in 9101 9102 9103 9104 9105 9106 9107 9110; do
+    check "12097 fill-order-parked: parked HIMMEL-$n is listed in no row" "" "$(fo_row "$fp" "HIMMEL-$n")"
+done
+has "12097 fill-order-parked: an unowned In Progress key is # pool-gated" "$fp" "# pool-gated HIMMEL-9101 $WHY1"
+has "12097 fill-order-parked: an unowned IN CI key is # pool-gated" "$fp" "# pool-gated HIMMEL-9102 $WHY1"
+has "12097 fill-order-parked: an unowned merged IN CI key is # pool-gated" "$fp" "# pool-gated HIMMEL-9103 $WHY1"
+lacks "12097 fill-order-parked: the merged IN CI key is not MERGED-NOT-CLOSED" "$fp" "MERGED-NOT-CLOSED${TAB}HIMMEL-9103"
+lacks "12097 fill-order-parked: a parked design key prints no DESIGN row" "$fp" "DESIGN${TAB}HIMMEL-9104"
+lacks "12097 fill-order-parked: a parked no-scope key asks no NEEDS-CHIEF-NOTE question" "$fp" "NEEDS-CHIEF-NOTE HIMMEL-9105"
+for n in 9104 9105 9110; do
+    has "12097 fill-order-parked: dropped To Do HIMMEL-$n carries the parked reason" "$fp" "# disposition HIMMEL-$n $WHY1"
+done
+for n in 9101 9102 9103; do
+    has "12097 fill-order-parked: gated HIMMEL-$n carries the same reason in --dispositions" "$fp" "# disposition HIMMEL-$n $WHY1"
+done
+lacks "12097 fill-order-parked control: a key a live worker owns is not gated" "$fp" "# pool-gated HIMMEL-9111"
+lacks "12097 fill-order-parked control: a key an open PR owns is not gated" "$fp" "# pool-gated HIMMEL-9112"
+lacks "12097 fill-order-parked control: an owned key keeps its owner as the disposition" "$fp" "# disposition HIMMEL-9111 held by fill-order"
+lacks "12097 fill-order-parked control: a PR-owned key keeps its owner as the disposition" "$fp" "# disposition HIMMEL-9112 held by fill-order"
+fp_k3=HIMMEL-9113
+lacks "12097 fill-order-parked control: a parked To Do key an open PR owns keeps its owner as the disposition" "$fp" "# disposition $fp_k3 held by fill-order"
+has "12097 fill-order-parked control: the outside To Do key is listed" "$fp" "LOCAL${TAB}HIMMEL-9120${TAB}"
+fp_ro="$(fo_run "$FP" --doc "$FOD/doc-fp.md" --owners "$KP-9111" --resume-only)"
+has "12097 fill-order-parked: plain --resume-only gates the unowned In Progress key too" "$fp_ro" "# pool-gated HIMMEL-9101 $WHY1"
+fp_k1=HIMMEL-9101; fp_k2=HIMMEL-9110
+check "12097 fill-order-parked: plain --resume-only lists no parked RESUME row" "" "$(fo_row "$fp_ro" "$fp_k1")"
+fp_pool="$(fo_run "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --priority-pool-only)"
+has "12097 fill-order-parked: the pool gates the unowned IN CI key" "$fp_pool" "# pool-gated HIMMEL-9102 $WHY1"
+fp_why="$(fo_run "$FP" --why-ticket "$fp_k2" --doc "$FOD/doc-fp.md" --no-classify)"
+has "12097 fill-order-parked: --why-ticket names the gate" "$fp_why" "GATE HIMMEL-9110 fill-order-parked: $WHY1"
+fp_unk="$(NEXT_DISPATCH_MIRROR="$FP" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" --top 20 --doc "$FOD/doc-fp.md" --resume-only --workers-from "$WORK/no-such-fleet.json" 2>/dev/null)"
+lacks "12097 fill-order-parked: with the owners unknown nothing is gated" "$fp_unk" "# pool-gated"
+mkdoc "$WORK/HIMMEL-790-N5-series.md" 2 ""; mkfleet "$WORK/fleet-s.json" "N5:$WORK/HIMMEL-790-N5-series.md"
+fp_s="$(runs "$FP" 1 --top 20 --doc "$FOD/doc-fp.md" --workers-from "$WORK/fleet-s.json")"
+lacks "12097 fill-order-parked: a parked stackable key is offered no STACKABLE row" "$fp_s" "STACKABLE HIMMEL-9106"
+has "12097 fill-order-parked: a parked series sub-task leaves its family row" "$fp_s" "SERIES FAMILY docs/handover HIMMEL-9108,HIMMEL-9109"
+lacks "12097 fill-order-parked: the family row names no parked sub-task" "$fp_s" "HIMMEL-9107"
+fp_s0="$(runs "$FP" 1 --top 20 --workers-from "$WORK/fleet-s.json")"
+has "12097 fill-order-parked control: with no record the stackable key is offered" "$fp_s0" "STACKABLE HIMMEL-9106"
+has "12097 fill-order-parked control: with no record the family row has all three sub-tasks" "$fp_s0" "SERIES FAMILY docs/handover HIMMEL-9107,HIMMEL-9108,HIMMEL-9109"
+mk HIMMEL-9199 "Done" Low '[]' '["v1.0.1"]' '[]' "fp the ticket the hold waits on" "Edit scripts/lib/fp-99.sh only."
+fp_w="$(runcg "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --dispositions)"
+lacks "12097 fill-order-parked control: once the wake fires nothing is held by fill-order" "$fp_w" "held by fill-order r"
+has "12097 fill-order-parked control: once the wake fires the To Do key lists" "$fp_w" "LOCAL${TAB}HIMMEL-9110${TAB}"
+has "12097 fill-order-parked control: once the wake fires the In Progress key is a RESUME row" "$fp_w" "RESUME${TAB}HIMMEL-9101${TAB}"
+: > "$MERGED_TSV"; : > "$PRS_TSV"
+
+cat > "$FOD/revs-op.json" <<'JSON'
+[{"plan":{"buckets":[{"id":"held","title":"Held","hold":"operator","waves":[["HIMMEL-9110"]]}]},"overlay":null}]
+JSON
+mkrec "$FOD/rec-op.jsonl" "$FOD/revs-op.json"; fo_doc "$FOD/doc-op.md" "$FOD/rec-op.jsonl"
+has "12097 fill-order-parked: an operator hold names the operator as the wake" "$(fo_run "$FP" --top 20 --doc "$FOD/doc-op.md" --owners "$KP-999" --dispositions)" "# disposition HIMMEL-9110 held by fill-order r1: bucket held (waits on operator)"
+
+cp "$FOD/rec2.jsonl" "$FOD/rec-bad.jsonl"; printf '{not json\n' >> "$FOD/rec-bad.jsonl"
+fo_doc "$FOD/doc-bad.md" "$FOD/rec-bad.jsonl"
+bad="$(fo_run "$FO" --top 20 --doc "$FOD/doc-bad.md" --owners "$KP-999")"
+check "12097 fill-order-header: a stale record still ranks by the newest valid revision" "HIMMEL-9012,HIMMEL-9011,$BA_FRESH" "$(printf '%s\n' "$bad" | fo_keys | fo_only)"
+has "12097 fill-order-header: the header names the stale state and the revision in force" "$(fo_last "$bad")" "# fill-order stale r2 $FOD/rec-bad.jsonl overlay=none"
+: > "$FOD/rec-empty.jsonl"; fo_doc "$FOD/doc-empty.md" "$FOD/rec-empty.jsonl"
+has "12097 fill-order-header: a file with no valid line is unreadable" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc-empty.md" --owners "$KP-999")")" "# fill-order unreadable $FOD/rec-empty.jsonl"
+
+QF="$HERE/fixtures/queue-lines"
+QM="$QF/mirror/HIMMEL"
+QDOC="$QF/chief-doc.md"
+QOWN="$KP-103 $KP-107"
+QPRS="$WORK/q-prs.tsv" QMERGED="$WORK/q-merged.tsv"
+printf '5105\tfeat(x): [HIMMEL-105] q\tfeat/himmel-105-q\n' > "$QPRS"
+: > "$QMERGED"
+qrun() {
+    local qm="$1"; shift
+    env -u WORKERS_FROM NEXT_DISPATCH_MIRROR="$qm" NEXT_DISPATCH_GH_CMD="$WORK/gh" PRS_TSV="$QPRS" MERGED_TSV="$QMERGED" bash "$SUT" --no-classify "$@" 2>/dev/null
+}
+qlines() { printf '%s\n' "$1" | grep -E "^# queue(-head)?${TAB}"; }
+qkeys() { printf '%s\n' "$1" | grep "^# queue${TAB}" | cut -f3 | paste -sd, -; }
+qfield() {
+    printf '%s\n' "$1" | grep "^# queue${TAB}" | awk -F '\t' -v k="$2" -v f="$3" '$3 == k { print $f }'
+}
+Q_ORDER="HIMMEL-103,HIMMEL-104,HIMMEL-105,HIMMEL-101,HIMMEL-102,HIMMEL-106,HIMMEL-108,HIMMEL-107,HIMMEL-109,HIMMEL-110"
+q1="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q1: the head names the version, N, the doc, the priority-line hash and known owners" "$(head -n 1 "$QF/expected.txt")" "$(qlines "$q1" | head -n 1)"
+check "11191 Q1: the ten open v9 tickets run in ranked() order" "$Q_ORDER" "$(qkeys "$q1")"
+check "11191 Q1: the numbers run 1..10" "1,2,3,4,5,6,7,8,9,10" "$(printf '%s\n' "$q1" | grep "^# queue${TAB}" | cut -f2 | paste -sd, -)"
+check "11191 Q1: the Epic, the Sub-task, the Done and the later-version ticket carry no number" "" "$(qlines "$q1" | grep -E "${TAB}$KP-11[1-4]${TAB}")"
+check "11191 Q8: the queue lines equal expected.txt byte for byte" "$(cat "$QF/expected.txt")" "$(qlines "$q1")"
+check "11191 Q2: a null priority reads no priority" "no priority" "$(qfield "$q1" "$KP-109" 4)"
+check "11191 Q2: a missing priority line reads no priority" "no priority" "$(qfield "$q1" "$KP-110" 4)"
+q2_low="$(qfield "$q1" "$KP-107" 2)"; q2_nul="$(qfield "$q1" "$KP-109" 2)"; q2_non="$(qfield "$q1" "$KP-110" 2)"
+[ "${q2_nul:-0}" -gt "${q2_low:-99}" ] && [ "${q2_non:-0}" -gt "${q2_low:-99}" ] && pass "11191 Q2: no priority ranks after Lowest" || fail "11191 Q2: no priority ranks after Lowest (lowest=$q2_low null=$q2_nul none=$q2_non)"
+q3="$(qrun "$QM" --dispositions --queue --doc "$QDOC")"
+has "11191 Q3: no worker source makes the head say owners=unknown" "$(qlines "$q3" | head -n 1)" "${TAB}owners=unknown"
+check "11191 Q3: with no worker source an unheld ticket reads owner-unknown" "owner-unknown" "$(qfield "$q3" "$KP-104" 5)"
+check "11191 Q3: a ticket held by an open PR still reads in-flight" "in-flight" "$(qfield "$q3" "$KP-105" 5)"
+check "11191 Q3: an --owners key reads in-flight" "in-flight" "$(qfield "$q1" "$KP-107" 5)"
+check "11191 Q3: an unheld ticket with a named fleet reads incoming" "incoming" "$(qfield "$q1" "$KP-104" 5)"
+q3e="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "")"
+has "11191 Q3: an empty --owners is a named empty fleet" "$(qlines "$q3e" | head -n 1)" "${TAB}owners=known"
+q3p="$(qrun "$QM" --priority-pool-only --top 50 --queue --doc "$QDOC" --owners "")"
+has "11191 Q3: an empty --owners is a named empty fleet on the pool listing too" "$(qlines "$q3p" | head -n 1)" "${TAB}owners=known"
+q3n="$(qrun "$QM" --priority-pool-only --top 50 --queue --doc "$QDOC")"
+has "11191 Q3: the pool listing with no worker source stays owners=unknown" "$(qlines "$q3n" | head -n 1)" "${TAB}owners=unknown"
+q3w="$(WORKERS_FROM="$WORK/fleet.json" NEXT_DISPATCH_MIRROR="$QM" NEXT_DISPATCH_GH_CMD="$WORK/gh" PRS_TSV="$QPRS" MERGED_TSV="$QMERGED" bash "$SUT" --no-classify --dispositions --queue --doc "$QDOC" 2>/dev/null)"
+has "11191 Q3: the WORKERS_FROM environment names a worker source" "$(qlines "$q3w" | head -n 1)" "${TAB}owners=known"
+: > "$GH_FAIL"
+q3f="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "$QOWN")"
+rm -f "$GH_FAIL"
+has "11191 Q3: a failed open-PR list makes the head say owners=unknown" "$(qlines "$q3f" | head -n 1)" "${TAB}owners=unknown"
+QM4="$WORK/q4-mirror/HIMMEL"; mkdir -p "$QM4"; cp "$QM"/*.md "$QM4/"; cp "$QF/mirror/HIMMEL.versions.tsv" "$WORK/q4-mirror/"
+sed 's/^statusCategory: .*/statusCategory: "Done"/; s/^status: .*/status: "Done"/' "$QM/HIMMEL-104.md" > "$QM4/HIMMEL-104.md"
+q4="$(qrun "$QM4" --dispositions --queue --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q4: closing a ticket moves every later one up by one" "1:HIMMEL-103,2:HIMMEL-105,3:HIMMEL-101,4:HIMMEL-102,5:HIMMEL-106,6:HIMMEL-108,7:HIMMEL-107,8:HIMMEL-109,9:HIMMEL-110" "$(printf '%s\n' "$q4" | grep "^# queue${TAB}" | awk -F '\t' '{ print $2 ":" $3 }' | paste -sd, -)"
+q4o="$(qrun "$QM" --dispositions --queue --doc "$QDOC" --owners "$QOWN $KP-104")"
+check "11191 Q4: dispatching a ticket renumbers nothing" "$(printf '%s\n' "$q1" | grep "^# queue${TAB}" | cut -f2-3)" "$(printf '%s\n' "$q4o" | grep "^# queue${TAB}" | cut -f2-3)"
+q5="$(qrun "$QM" --dispositions --queue --owners "$QOWN")"
+has "11191 Q5: with no --doc the head says doc=none pline=none" "$(qlines "$q5" | head -n 1)" "${TAB}doc=none${TAB}pline=none${TAB}"
+check "11191 Q5: with no --doc the priority-line ticket takes its tier-4 place" "HIMMEL-103,HIMMEL-104,HIMMEL-105,HIMMEL-102,HIMMEL-101,HIMMEL-106,HIMMEL-108,HIMMEL-107,HIMMEL-109,HIMMEL-110" "$(qkeys "$q5")"
+q6="$(qrun "$QM" --dispositions --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q6: a run without --queue prints no queue line" "" "$(qlines "$q6")"
+check "11191 Q6: removing the queue lines leaves the run without --queue" "$(printf '%s\n' "$q6" | grep -v '^# source mirror_age_min=')" "$(printf '%s\n' "$q1" | grep -vE "^# queue(-head)?${TAB}|^# source mirror_age_min=")"
+bash "$SUT" --queue --resume-only >/dev/null 2>&1; rc=$?
+check "11191 Q7: --queue with --resume-only is a usage error" 2 "$rc"
+bash "$SUT" --why-ticket HIMMEL-101 --queue >/dev/null 2>&1; rc=$?
+check "11191 Q7: --queue with --why-ticket is a usage error" 2 "$rc"
+q9="$(qrun "$QM" --queue --doc "$QDOC" --owners "$QOWN")"
+check "11191 Q9: --queue on the plain listing prints the same queue lines" "$(cat "$QF/expected.txt")" "$(qlines "$q9")"
+q10_args=()
+read -r -a q10_words < "$QF/tick-args.txt"
+for a in "${q10_words[@]}"; do
+    case "$a" in '<doc>') q10_args+=("$QDOC") ;; '<keys>') q10_args+=("$QOWN") ;; *) q10_args+=("$a") ;; esac
+done
+q10t="$(qrun "$QM" "${q10_args[@]}")"
+q10f_args=()
+read -r -a q10f_words < "$QF/focus-args.txt"
+for a in "${q10f_words[@]}"; do
+    case "$a" in '<doc>') q10f_args+=("$QDOC") ;; '<mirror>') q10f_args+=("$QM") ;; *) q10f_args+=("$a") ;; esac
+done
+q10f="$(qrun "$QM" "${q10f_args[@]}")"
+check "11191 Q10: the tick's and focus-refresh's reads name the same version, doc and pline" "$(qlines "$q10t" | head -n 1 | cut -f2,4,5)" "$(qlines "$q10f" | head -n 1 | cut -f2,4,5)"
+check "11191 Q10: the tick's and focus-refresh's reads print the same (n, key, priority)" "$(printf '%s\n' "$q10t" | grep "^# queue${TAB}" | cut -f2-4)" "$(printf '%s\n' "$q10f" | grep "^# queue${TAB}" | cut -f2-4)"
+check "11191 Q10: the tick's read covers all ten numbered tickets" "$Q_ORDER" "$(qkeys "$q10t")"
 
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $WORK, a path unique to this run: none may appear in the real register.

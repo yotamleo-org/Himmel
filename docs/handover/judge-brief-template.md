@@ -76,7 +76,8 @@ template_version: 1
 > line truncates it silently), the category tag is exact-lowercase, and the
 > free text after `: ` must be non-blank.
 
-> A native `--judge` defaults to `CLAUDE_CODE_EFFORT_LEVEL=high`. To dispatch a judge at a non-high effort, set
+> A native `--judge` defaults to `CLAUDE_CODE_EFFORT_LEVEL=medium`, and to `high` only when its brief carries an
+> Effort exception line (`gen-judge-brief.py` writes it for a trust-path, hooks or unreadable-diff PR). To dispatch a judge at another effort, set
 > `HIMMEL_CONSOLE_JUDGE_EFFORT=<level>` in the LAUNCHING shell before calling
 > `headed-arm-worker.sh --judge` — the channel meant for a chief's deliberate
 > override (`HIMMEL_CONSOLE_JUDGE_EFFORT` in `headed-arm-worker.sh`; a caller-preset
@@ -102,6 +103,8 @@ template_version: 1
 > search found nothing, write `none found (<the query you ran>)`; a bare
 > `none`, an empty line or this placeholder is refused at arming by
 > `brief-lint.sh`.>
+
+> **Searching:** Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun.
 
 ## Evidence
 
@@ -133,12 +136,12 @@ gathering, per the rule below.>
 > every file regardless of `.gitignore` (843k scratch files
 > froze the vault). Not `/tmp` either — it can be tmpfs, so a full tree sits in RAM.
 > The one exception is your evidence file: write it inside the
-> `/tmp/claude-<uid>/j<PR>` dir that `bash <primary checkout>/scripts/judge-dir.sh <PR>`
+> `claude-<uid>/j<PR>` dir (under the disk temp root) that `bash <primary checkout>/scripts/judge-dir.sh <PR>`
 > makes, because `write-verdict.sh` accepts only an evidence path under
-> `/tmp/claude-<uid>/`. Only your verdict file belongs under `verdicts/<qid>/`.
+> that `claude-<uid>/` root (or the legacy scratch root). Only your verdict file belongs under `verdicts/<qid>/`.
 
-> **A PR-keyed `/tmp` dir (`j<PR>`) is made by the helper, never by `mkdir`.** If you judge a PR and need a short-lived tree under
-> `/tmp/claude-<uid>/j<PR>`, create it with
+> **A PR-keyed scratch dir (`j<PR>`) is made by the helper, never by `mkdir`.** If you judge a PR and need a short-lived tree under
+> `claude-<uid>/j<PR>` under the disk temp root, create it with
 > `bash <primary checkout>/scripts/judge-dir.sh <PR> [suffix a-z]` — the absolute path
 > from the primary checkout, never a worktree's copy — and use the dir it prints.
 > It writes the `.holder` file `scripts/tmp-reap.sh` reads, so the reaper can
@@ -325,15 +328,19 @@ gathering, per the rule below.>
 > **Critical/Important disposition (PR-review judges).** A CR finding of
 > severity Critical or Important deferred on the PR's branch blocks the GO until
 > it has a disposition at this head. Rule one per finding: (a) **fix-here** — the
-> diff fixes it and its ledger verdict reads fixed or disproved; or (b)
-> **follow-up:<KEY>** — merge now with the follow-up ticket already filed, and
-> only if all three hold, each with evidence: CI green at this head, no data
-> loss, no weakened guard. If any of the three fails, the answer is (a). Name
-> each finding on a line of its own in your GO verdict, exactly
-> `<finding id>@<finding head> fix-here|follow-up:<KEY>` (a leading `- ` is
-> allowed): the GO gate accepts the disposition only when the judge's GO for
-> that head carries that line. The chief (never the worker) records it with `cr-disposition.sh record … --source
-> judge:<qid>`. A Critical always needs this judge ruling; so does an Important
+> diff fixes it and its ledger verdict reads fixed or disproved; until it does,
+> the finding stays open; or (b) **follow-up:<KEY>** — merge now with the
+> follow-up ticket already filed, and only if all three hold, each with
+> evidence: CI green at this head, no data loss, no weakened guard. If any of
+> the three fails, the answer is (a). For each follow-up you rule, say in your
+> evidence why each of the three holds, then put this line, alone on its line,
+> among the first lines of your evidence file, above any line that starts with `## `:
+> `<fid>@<fhead> follow-up:<KEY> attest:ci-green,no-data-loss,no-weakened-guard`
+> with `<fid>@<fhead>` copied from the finding's `[OPEN]` line of
+> `cr-disposition.sh check` and `<KEY>` its deferred ticket. go.sh reads that
+> line from your signed GO; the chief writes no row for your ruling. If a
+> deferral is not safe, rule NO-GO: leaving its line out only withholds your
+> own ruling. A Critical always needs this judge ruling; so does an Important
 > on a trust-path PR.
 
 > **First step: recorded ceilings (any question about a PR or a head).** Before
@@ -405,7 +412,7 @@ gathering, per the rule below.>
 > `docs/handover/verdict-template.md` — for a merge question, through
 > `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head> --pr <the PR number> --evidence-file <your evidence file> --judge <your session name> --model <your model id> --effort <your effort level>`
 > (`--pr` is required), which emits the exact line `go.sh --trust-reviewed` parses
-> and refuses an evidence file outside `/tmp/claude-<uid>/` — release your own-doc lock, append a
+> and refuses an evidence file outside the judge scratch root `claude-<uid>/` — release your own-doc lock, append a
 > closing bullet to your own doc with
 > `bash <primary checkout>/scripts/handover/chief-kit/append-results.sh <your doc> "WRAPPED verdict written, lock released"`
 > (the chief's sweep closes only a window whose doc tail says `WRAPPED`), and **end

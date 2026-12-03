@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
 set -uo pipefail
+# shellcheck source=scripts/lib/portable-timeout.sh
+. "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
@@ -19,9 +21,10 @@ git -C "$S17R" config user.email t@example.com
 git -C "$S17R" config user.name tester
 mkdir -p "$S17R/scripts/lib"
 printf 'v1\n' > "$S17R/scripts/lib/s17-lib.sh"
+printf 'v1\n' > "$S17R/scripts/lib/s17-b-dep.sh"
 printf 'v1\n' > "$S17R/scripts/lib/s17-dep.mjs"
 printf '#!/usr/bin/env bash\n. scripts/lib/s17-lib.sh\n' > "$S17R/$S17_A"
-printf '#!/usr/bin/env bash\n. scripts/lib/s17-lib.sh\n' > "$S17R/$S17_B"
+printf '#!/usr/bin/env bash\n. scripts/lib/s17-lib.sh\n. scripts/lib/s17-b-dep.sh\n' > "$S17R/$S17_B"
 printf "import './s17-dep.mjs';\n" > "$S17R/$S17_JS"
 git -C "$S17R" add -A
 git -C "$S17R" commit -q -m "chore: base"
@@ -61,15 +64,25 @@ S17_MAN_AB="$tmp/s17-man-ab"; s17_man "$S17_MAN_AB" "ran 0 $S17_A" "ran 0 $S17_B
 S17_MAN_ASKIPB="$tmp/s17-man-askipb"; s17_man "$S17_MAN_ASKIPB" "ran 0 $S17_A" "skip $S17_B"
 S17_MAN_A="$tmp/s17-man-a"; s17_man "$S17_MAN_A" "ran 0 $S17_A"
 S17_MAN_NEAR="$tmp/s17-man-near"; s17_man "$S17_MAN_NEAR" "ran 0 $S17_A" "ran 00 $S17_B" "ran 10 $S17_B" "ran 0 $S17_B.bak"
-# s17_at <sha>: run in the check-19 repo. S17_LP / S17_RS (JSON arrays), when set,
-# write the head's impacted row; S17_ROLLUP replaces the green rollup.
+s17_row_json() {
+    local lf=""
+    [ -z "${S17_SUITES_BLOB:-}" ] || lf=$(printf ',"suites_blob":"%s","mb":"%s","lister":"%s"' "$S17_SUITES_BLOB" "${S17_MB:-}" "${S17_LISTER:-}")
+    printf '{"kind":"impacted","ts":"2026-11-05T00:00:00Z","source":"pr-check","branch":"%s","head":"%s","pr":%s,"status":"ok","impacted_n":%s,"unverdicted_n":0,"skip_n":0,"rc":0,"local_pass":%s,"ruled_skip":%s%s}\n' \
+        "${S17_ROW_BRANCH:-${STUB_PR_BRANCH:-feat/himmel-100-thing}}" "${S17_ROW_HEAD:-$SHA}" "${S17_ROW_PR:-77}" "${S17_IMPACTED_N:-2}" "${S17_LP:-[]}" "${S17_RS:-[]}" "$lf"
+}
+s17_list() {
+    S17_SUITES_BLOB=$(git hash-object --no-filters -- "$1")
+    mkdir -p "$S17R/.git/impacted-lists"
+    cp "$1" "$S17R/.git/impacted-lists/$S17_SUITES_BLOB.txt"
+    S17_IMPACTED_N=$(wc -l < "$1" | tr -d ' ')  # read-sink-ok: a test helper handed only this suite's own fixture lists
+}
 s17_at() {
     local keep_sha="$SHA" keep_repo="$REPO" keep_ledger="$LEDGER"
     SHA="$1"; REPO="$S17R"; LEDGER="$S17R/.git/cr-critic-scores.jsonl"
     seed_ledger_ok
-    if [ -n "${S17_LP:-}${S17_RS:-}" ]; then
-        printf '{"kind":"impacted","ts":"2026-11-05T00:00:00Z","source":"pr-check","branch":"%s","head":"%s","pr":%s,"status":"ok","impacted_n":2,"unverdicted_n":0,"skip_n":0,"rc":0,"local_pass":%s,"ruled_skip":%s}\n' \
-            "${S17_ROW_BRANCH:-${STUB_PR_BRANCH:-feat/himmel-100-thing}}" "$SHA" "${S17_ROW_PR:-77}" "${S17_LP:-[]}" "${S17_RS:-[]}" >> "$LEDGER"
+    [ -z "${S17_ROWS_PRE:-}" ] || printf '%s\n' "$S17_ROWS_PRE" >> "$LEDGER"
+    if [ -n "${S17_LP:-}${S17_RS:-}${S17_SUITES_BLOB:-}${S17_ROW_FORCE:-}" ]; then
+        s17_row_json >> "$LEDGER"
     fi
     # S17_RUNBOOK_CMD: the row is written by running the runbook's command in the repo, not by hand
     if [ -n "${S17_RUNBOOK_CMD:-}" ]; then
@@ -80,7 +93,16 @@ s17_at() {
     SHA="$keep_sha"; REPO="$keep_repo"; LEDGER="$keep_ledger"
 }
 line17() { printf '%s\n' "$1" | grep -F '] 19. ' || true; }
-s17_clear() { unset S17_RUNBOOK_CMD S17_LP S17_RS S17_ROW_BRANCH S17_ROW_PR S17_ROLLUP STUB_MANIFEST_DIR STUB_DL_FAIL STUB_DL_SLEEP STUB_RUN_SLEEP STUB_RUN_HEAD_SHA STUB_RUN_CONC READY_CHECK_ITEM19_BOUND STUB_JS_MANIFEST_DIR STUB_JS_DL_FAIL STUB_JOBS STUB_JOBS_FAIL; reset_stubs; }
+s17_tier() {
+    mkdir -p "$TP_ANCHOR/scripts/ci"
+    printf '%s\t%s\ttest fixture\n' "$1" "$2" > "$TP_ANCHOR/scripts/ci/suite-tiers.tsv"
+}
+s17_clear() {
+    rm -f "$TP_ANCHOR/scripts/ci/suite-tiers.tsv"; rm -rf "$S17R/.git/impacted-lists"
+    unset S17_RUNBOOK_CMD S17_LP S17_RS S17_ROW_BRANCH S17_ROW_PR S17_ROLLUP STUB_MANIFEST_DIR STUB_DL_FAIL STUB_DL_SLEEP STUB_RUN_SLEEP STUB_RUN_HEAD_SHA STUB_RUN_CONC READY_CHECK_ITEM19_BOUND STUB_JS_MANIFEST_DIR STUB_JS_DL_FAIL STUB_JOBS STUB_JOBS_FAIL
+    unset S17_IMPACTED_N S17_SUITES_BLOB S17_MB S17_LISTER S17_ROW_HEAD S17_ROW_FORCE S17_ROWS_PRE STUB_IMPACTED_SLEEP STUB_LISTER_ID STUB_LISTER_RC STUB_LISTER_LOG STUB_LISTER_SLEEP
+    reset_stubs
+}
 
 # T6 / T21: every suite has a ran-0 row in the head's run; the PR touches no plugin file
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
@@ -90,13 +112,46 @@ contains "19 T6: PASS with the CI count and run" "$out" "[PASS] 19. suite eviden
 contains "19 T21: check 9 has no plugin files" "$out" "[PASS] 9. no plugin files touched"
 contains "19 T6: the manifests of the head's run are downloaded" "$(gh_log)" "run download 555"
 notcontains "19 T6: never lists runs" "$(gh_log)" "run list"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
+S17_EXPIRED_SHARD=shell-unit-manifest-ubuntu-latest-shard0
+mkdir -p "$S17_MAN_AB/$S17_EXPIRED_SHARD"
+STUB_EXPIRED_ARTIFACT="$S17_EXPIRED_SHARD" s17_at "$S17_H1"
+contains "19 expired shard adds no requirement while a current shard proves both suites" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
+notcontains "19 expired shard is never downloaded" "$(gh_log)" "-n $S17_EXPIRED_SHARD"
+rmdir "$S17_MAN_AB/$S17_EXPIRED_SHARD"
 
-# T7 / T8: a suite CI skipped needs a local PASS
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; READY_CHECK_ITEM19_BOUND=08
+s17_at "$S17_H1"
+contains "19 a zero-padded bound is decimal: PASS" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
+
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_ASKIPB"
 s17_at "$S17_H1"
-check "19 T7 CI skipped a suite: exit 1" "$rc" "1"
-contains "19 T7: names the skipped suite" "$out" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B (CI skipped it)"
-contains "19 T7: no row prints the chief's remediation" "$out" "the chief runs pr-check step 3.6"
+check "19 T7 CI skipped a suite: exit 0" "$rc" "0"
+contains "19 T7: the CI-skipped suite is named as tier-skipped" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 1 from CI run 555, 0 local, 1 tier-skipped: $S17_B (CI skip)"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; s17_tier "$S17_B" daily
+s17_at "$S17_H1"
+check "19 T7b daily-tier suite with no CI row: exit 0" "$rc" "0"
+contains "19 T7b: the daily-tier suite is named with its tier" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 1 from CI run 555, 0 local, 1 tier-skipped: $S17_B (daily)"
+for s17_t in local quarantine; do
+    s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; s17_tier "$S17_B" "$s17_t"
+    s17_at "$S17_H1"
+    contains "19 T7b $s17_t-tier suite with no CI row: tier-skipped" "$(line17 "$out")" "1 tier-skipped: $S17_B ($s17_t)"
+done
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; s17_tier "$S17_B" pr
+s17_at "$S17_H1"
+check "19 T7c pr-tier suite with no CI row: exit 1" "$rc" "1"
+contains "19 T7c: names the suite" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B (no ran-0 row in run 555)"
+contains "19 T7c: the hint says a suite CI does not run needs no local run" "$out" "a suite CI does not run (tier daily, local or quarantine, or a CI skip) needs no local run"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; s17_tier "$S17_B" flow
+s17_at "$S17_H1"
+check "19 T7c2 flow-tier suite with no CI row: exit 1" "$rc" "1"
+contains "19 T7c2: names the suite" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B (no ran-0 row in run 555)"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; s17_tier "$S17_B" bogus
+s17_at "$S17_H1"
+check "19 T7d an unknown tier fails closed: exit 1" "$rc" "1"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; s17_tier "$S17_B" daily; STUB_FILES="$S17_B"
+s17_at "$S17_H1"
+contains "19 T7e a changed daily-tier suite with no local PASS: FAIL" "$(line17 "$out")" "$S17_B (the PR changed it: a CI line does not count, run it locally)"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_ASKIPB"; S17_LP="[\"$S17_B\"]"
 s17_at "$S17_H1"
 check "19 T8 that suite passed locally: exit 0" "$rc" "0"
@@ -116,31 +171,122 @@ s17_at "$S17_H1"
 check "19 T8b the row the runbook fence wrote: exit 0" "$rc" "0"
 contains "19 T8b: item 19 reads that row (both suites local, nothing left to CI)" "$out" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
 
+git -C "$S17R" checkout -q "$S17_H1"
+printf 'v2\n' > "$S17R/scripts/lib/s17-b-dep.sh"
+git -C "$S17R" commit -q -am "feat: change suite B's dependency"
+S17_H2=$(git -C "$S17R" rev-parse HEAD)
+printf 'docs\n' > "$S17R/README.md"
+git -C "$S17R" add README.md
+git -C "$S17R" commit -q -m "docs: add a readme"
+S17_H3=$(git -C "$S17R" rev-parse HEAD)
+printf '\n# updated suite\n' >> "$S17R/$S17_B"
+git -C "$S17R" commit -q -am "test: update suite B"
+S17_H4=$(git -C "$S17R" rev-parse HEAD)
+git -C "$S17R" checkout -q "$S17_H2"
+git -C "$S17R" commit -q --allow-empty -m "docs: another head"
+S17_SIBLING=$(git -C "$S17R" rev-parse HEAD)
+
+s17_clear; S17_ROLLUP='[]'
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json
+               S17_ROW_HEAD="$S17_H2" S17_LP="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6e: the third head carries both ancestor PASS results" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
+contains "19 B6e: suite A names its proof head" "$out" "$S17_A carried from ${S17_H1:0:8}"
+contains "19 B6e: suite B names its proof head" "$out" "$S17_B carried from ${S17_H2:0:8}"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_B\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B5: one ancestor PASS and one current PASS are enough" "$(line17 "$out")" "2 impacted, 0 from CI run -, 2 local"
+notcontains "19 B5: the current PASS does not need a carry" "$out" "$S17_B carried from"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6: a changed dependency invalidates proof" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_SIBLING" S17_LP="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6b: a sibling head cannot prove the suite" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H2" S17_LP='[]' S17_RS="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6c: a ruled SKIP cannot carry" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+S17_OMIT="$tmp/s17-omit.sh"
+S17_OMITTED="$tmp/s17-omitted"
+printf "#!/usr/bin/env bash\nif [ \"\$1\" = %q ]; then : > %q; exit 0; fi\nexec bash %q \"\$@\"\n" \
+    "$S17_H3..$S17_H4" "$S17_OMITTED" "$S17_REAL" > "$S17_OMIT"
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H3" S17_LP="[\"$S17_B\"]" s17_row_json)
+S17_REAL="$S17_OMIT" s17_at "$S17_H4"
+check "19 B6d: the delta selector returned an empty list for the expected range" "$([ -f "$S17_OMITTED" ] && printf yes)" yes
+contains "19 B6d: a changed suite cannot carry even if the delta selector omits it" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+S17_CARRY_BIN="$tmp/s17-carry-bin"
+S17_CARRY_STARTED="$tmp/s17-carry-started"
+S17_CARRY_ESCAPED="$tmp/s17-carry-escaped"
+S17_CARRY_FIFO="$tmp/s17-carry-wait"
+if ! mkdir "$S17_CARRY_BIN" || ! mkfifo "$S17_CARRY_FIFO"; then
+    echo "FAIL - 19 B6f: cannot set up the carry-scan stall"
+    exit 1
+fi
+printf "#!/usr/bin/env bash\nif [ \"\$#\" -eq 2 ] && [ \"\$1\" = -r ] && [ \"\$2\" = '.[]' ]; then\n  : > %q\n  exec 3<> %q\n  read -r -t 25 unused <&3\n  : > %q\nfi\nexec %q \"\$@\"\n" \
+    "$S17_CARRY_STARTED" "$S17_CARRY_FIFO" "$S17_CARRY_ESCAPED" "$(command -v jq)" > "$S17_CARRY_BIN/jq"
+chmod +x "$S17_CARRY_BIN/jq"
+s17_clear; READY_CHECK_ITEM19_BOUND=15; STUB_MANIFEST_DIR="$S17_MAN_AB"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json
+               S17_ROW_HEAD="$S17_H2" S17_LP="[\"$S17_B\"]" s17_row_json)
+PATH="$S17_CARRY_BIN:$PATH" s17_at "$S17_H3"
+check "19 B6f: the ancestor list subprocess started" "$([ -f "$S17_CARRY_STARTED" ] && printf yes)" yes
+check "19 B6f: the scan timed out before the subprocess could recover" "$([ -f "$S17_CARRY_ESCAPED" ] && printf yes)" ""
+contains "19 B6f: after carry times out CI proof still counts" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
+
+s17_clear; READY_CHECK_ITEM19_BOUND=08; S17_ROLLUP='[]'; S17_LP="[\"$S17_B\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6g: an item 19 bound with a leading zero permits carry" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
+git -C "$S17R" checkout -q "$S17_H1"
+
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
 if [ -z "$_TIMEOUT_BIN" ]; then
 echo "ok - 19 T8c and T8d killed-mid-read rows skipped: no GNU timeout on this host"
 else
 # T8c: a ready-check killed while item 19 reads (the chief's `timeout` TERMs it) leaves no temp dir
-S17_TMP="$tmp/s17-term-tmp"; mkdir -p "$S17_TMP"
 S17_TO_PID="$tmp/s17-term-timeout.pid"
 printf '#!/usr/bin/env bash\necho $$ > %q\nexec %q 120 bash %q "$@"\n' "$S17_TO_PID" "$_TIMEOUT_BIN" "$SCRIPT" > "$tmp/s17-term-wrap.sh"
-s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=20; STUB_DL_STARTED="$tmp/s17-term-started"
-rm -f "$STUB_DL_STARTED" "$S17_TO_PID"
-# The timeout's own expiry path (SIGALRM) fires the moment the stalled read starts, so the
-# kill never races the time the run needs to reach item 19; the 120 s is only a backstop.
-( for _ in $(seq 1 1000); do
-    [ -f "$STUB_DL_STARTED" ] && { kill -ALRM "$(cat "$S17_TO_PID")"; exit 0; }
-    sleep 0.1
-done ) &
-S17_WATCH=$!
-RUN_SCRIPT="$tmp/s17-term-wrap.sh" TMPDIR="$S17_TMP" s17_at "$S17_H1"
-unset RUN_SCRIPT
-wait "$S17_WATCH"
-check "19 T8c: the stalled item-19 read was started, so the kill had something to interrupt" "$([ -f "$STUB_DL_STARTED" ] && echo yes || echo no)" "yes"
-check "19 T8c: the outer timeout is what ended the run (exit 124)" "$rc" "124"
-unset STUB_DL_STARTED
-check "19 T8c: killed mid-read, no ready-check-19 temp dir is left" "0" "$(find "$S17_TMP" -maxdepth 1 -name 'ready-check-19.*' | wc -l | tr -d ' ')"
+S17_SLOW="$tmp/slow-rm"; mkdir -p "$S17_SLOW"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' \
+    'case "$*" in *ready-check-19.*) : > "${0%/*}/held"; sleep "$(cat "${0%/*}/hold")" ;; esac' \
+    'PATH="${PATH#"${0%/*}:"}"; exec rm "$@"' > "$S17_SLOW/rm"
+chmod +x "$S17_SLOW/rm"
+s17_term() {
+    local label="$1"
+    S17_TMP="$tmp/s17-term-tmp-$label"; mkdir -p "$S17_TMP"
+    printf '%s\n' "$2" > "$S17_SLOW/hold"; rm -f "$S17_SLOW/held"
+    s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=20; STUB_DL_STARTED="$tmp/s17-term-started"
+    rm -f "$STUB_DL_STARTED" "$S17_TO_PID"
+    ( for _ in $(seq 1 1000); do
+        [ -f "$STUB_DL_STARTED" ] && { kill -ALRM "$(cat "$S17_TO_PID")"; exit 0; }
+        sleep 0.1
+    done ) &
+    S17_WATCH=$!
+    PATH="$S17_SLOW:$PATH" RUN_SCRIPT="$tmp/s17-term-wrap.sh" TMPDIR="$S17_TMP" s17_at "$S17_H1"
+    unset RUN_SCRIPT
+    wait "$S17_WATCH"
+    check "19 $label: the stalled item-19 read was started, so the kill had something to interrupt" "$([ -f "$STUB_DL_STARTED" ] && echo yes || echo no)" "yes"
+    check "19 $label: the outer timeout is what ended the run (exit 124)" "$rc" "124"
+    unset STUB_DL_STARTED
+    check "19 $label: killed mid-read, no ready-check-19 temp dir is left" "0" "$(find "$S17_TMP" -name 'ready-check-19.*' | wc -l | tr -d ' ')"
+    check "19 $label: and no run dir is left" "0" "$(find "$S17_TMP" -name 'ready-check-run.*' | wc -l | tr -d ' ')"
+}
+s17_term T8c 0
+s17_term T8s 7
+check "19 T8s control: the seam held the item-19 cleanup" "$([ -f "$S17_SLOW/held" ] && echo yes || echo no)" "yes"
 
 S_KW="$tmp/kill-wrap"; mkdir -p "$S_KW"
 printf '#!/usr/bin/env bash\necho started > "%s/started"\nsleep 40 &\necho $! > "%s/sleep.pid"\nwait\n' "$S_KW" "$S_KW" > "$S_KW/slow-gh"; chmod +x "$S_KW/slow-gh"
@@ -221,7 +367,7 @@ check "19 T5c control: the same row on this branch and PR proves it: exit 0" "$r
 # T22: only an exact `ran 0 <path>` proves a suite
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_NEAR"
 s17_at "$S17_H1"
-contains "19 T22 ran 00, ran 10, a .bak path: not proof" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_B (no ran-0 row in run 555)"
+contains "19 T22 ran 00, ran 10, a .bak path: not proof (ran 10 is a red CI run)" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_B (CI ran it and it failed)"
 
 # T11-T14b, T16: CI evidence only from the latest SUCCESS aggregator whose run is at the head
 S17_OLDOK=$(s17_agg COMPLETED SUCCESS 2026-11-05T01:00:00Z 554)
@@ -345,7 +491,7 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_t0=$SECONDS; s17_at "$S17_H1"; s17_base=$((SECONDS - s17_t0))
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
 s17_t0=$SECONDS; s17_at "$S17_H1"; s17_dt=$((SECONDS - s17_t0))
-contains "19 T17 a stalled download: names the read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 timed out after 2s"
+contains "19 T17 a stalled download: names the read and shared budget" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (shell-unit-manifest-ubuntu-latest-shard1): 2s manifest download budget exhausted"
 check "19 T17: bounded (${s17_dt}s, an unstalled run took ${s17_base}s)" "$((s17_dt < s17_base + 6))" "1"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_RUN_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
 s17_at "$S17_H1"
@@ -356,7 +502,7 @@ check "19 a higher bound override is ignored: exit 0" "$rc" "0"
 # a zero bound would reach timeout as "no limit": it is ignored, so the 30 s default still ends a stalled read
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=40; READY_CHECK_ITEM19_BOUND=0
 s17_at "$S17_H1"
-contains "19 a zero bound override is ignored: the default bound ends a stalled read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 timed out after 30s"
+contains "19 a zero bound override is ignored: the default bound ends a stalled read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (shell-unit-manifest-ubuntu-latest-shard1): 30s manifest download budget exhausted"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 PATH="$tmp/no-timeout:$PATH" s17_at "$S17_H1"
 contains "19 T18 no timeout binary: FAIL" "$(line17 "$out")" "[FAIL] 19. suite evidence: no timeout binary"
@@ -381,6 +527,160 @@ s17_clear
 s17_at "$S17_ORPHAN"
 contains "19 T23 no merge-base: FAIL" "$(line17 "$out")" "[FAIL] 19. suite evidence: cannot read the impacted list"
 notcontains "19 T23: never a PASS" "$out" "[PASS] 19."
+s17_t23_l20=$(printf '%s\n' "$out" | grep -F '] 20. ' || true)
+s17_clear
+
+S17_LID=1111111111111111111111111111111111111111
+S17_LIST_AB="$tmp/s17-list-ab.txt"; printf '%s\n%s\n' "$S17_A" "$S17_B" > "$S17_LIST_AB"
+S17_LIST_0="$tmp/s17-list-0.txt"; : > "$S17_LIST_0"
+s17_slow() { READY_CHECK_ITEM19_BOUND=2; STUB_IMPACTED_SLEEP=5; }
+s17_good() {
+    s17_slow; s17_list "$S17_LIST_AB"; S17_MB="$S17_BASE"; S17_LISTER="$S17_LID"; STUB_LISTER_ID="$S17_LID"
+    S17_LP="[\"$S17_A\",\"$S17_B\"]"
+}
+S17_REMEDY="the chief re-records it with pr-check step 3.6's record fence"
+s17_falls_back() {
+    contains "19 $1: note $2" "$out" "$2"
+    contains "19 $1: the live read then times out" "$(line17 "$out")" "[FAIL] 19. suite evidence: cannot read the impacted list for origin/main..${S17_H1:0:7}: impacted-suites.sh timed out after 2s"
+    if [ "$3" = yes ]; then
+        contains "19 $1: the remedy line names the condition" "$out" "did not stand ($2)"
+        contains "19 $1: the remedy names the chief and the fence" "$out" "$S17_REMEDY"
+        contains "19 $1: the remedy names HIMMEL_REPO's own path" "$out" "by HIMMEL_REPO's own path"
+    else
+        notcontains "19 $1: no remedy line" "$out" "did not stand"
+    fi
+}
+
+s17_clear; READY_CHECK_ITEM19_BOUND=2; STUB_IMPACTED_SLEEP=5
+s17_at "$S17_H1"
+contains "19 R0 probe: the stub's sleep runs before the real script" "$(line17 "$out")" "impacted-suites.sh timed out after 2s"
+
+s17_clear; s17_good
+s17_at "$S17_H1"
+check "19 R1 a standing row: exit 0" "$rc" "0"
+contains "19 R1: PASS from the recorded list" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
+contains "19 R1: the ledger-row note" "$out" "impacted list from the ledger row at ${S17_H1:0:7} (2026-11-05T00:00:00Z, 2 suites)"
+notcontains "19 R1: no live read timed out" "$out" "timed out"
+
+s17_clear; s17_slow
+s17_at "$S17_H1"
+s17_falls_back R2 "no impacted row" yes
+
+s17_clear; s17_good; S17_ROW_HEAD="$S17_BASE"
+s17_at "$S17_H1"
+s17_falls_back R3a "no impacted row" yes
+s17_clear; s17_good; S17_ROW_BRANCH=feat/other
+s17_at "$S17_H1"
+s17_falls_back R3b "no impacted row" yes
+
+s17_clear; s17_good; S17_LISTER=2222222222222222222222222222222222222222
+s17_at "$S17_H1"
+s17_falls_back R4 "lister moved" yes
+
+s17_clear; s17_good; S17_MB="$S17_H1"
+s17_at "$S17_H1"
+s17_falls_back R5 "merge-base differs" yes
+
+s17_clear; s17_good; printf 'scripts/forged.sh\n' > "$S17R/.git/impacted-lists/$S17_SUITES_BLOB.txt"
+s17_at "$S17_H1"
+s17_falls_back R6a "list file missing or altered" yes
+s17_clear; s17_good; rm -f "$S17R/.git/impacted-lists/$S17_SUITES_BLOB.txt"
+s17_at "$S17_H1"
+s17_falls_back R6b "list file missing or altered" yes
+
+s17_clear; s17_good; S17_LP="[\"$S17_A\"]"
+s17_at "$S17_H1"
+contains "19 R7 the recorded list feeds the per-suite proof" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+contains "19 R7: from the ledger row" "$out" "impacted list from the ledger row at"
+
+s17_clear; s17_good; unset STUB_LISTER_ID; STUB_LISTER_RC=1
+s17_at "$S17_H1"
+s17_falls_back "R8a lister exits 1" "lister unreadable" no
+s17_clear; s17_good; STUB_LISTER_ID=not-hex
+s17_at "$S17_H1"
+s17_falls_back "R8b lister prints no hex id" "lister unreadable" no
+
+s17_clear; s17_good; S17_ROWS_PRE=$(SHA="$S17_H1" s17_row_json); unset S17_SUITES_BLOB; S17_ROW_FORCE=1
+s17_at "$S17_H1"
+s17_falls_back R9 "the row has no list" yes
+
+s17_clear; s17_good; s17_list "$S17_LIST_0"
+s17_at "$S17_H1"
+check "19 R10 a recorded empty list: exit 0" "$rc" "0"
+contains "19 R10: the 0 impacted PASS" "$(line17 "$out")" "[PASS] 19. suite evidence: 0 impacted, nothing to prove"
+contains "19 R10: the ledger-row note" "$out" "impacted list from the ledger row at ${S17_H1:0:7} (2026-11-05T00:00:00Z, 0 suites)"
+
+s17_clear; s17_good; cp "$S17_LIST_AB" "$S17R/.git/x.txt"; S17_SUITES_BLOB=../x
+s17_at "$S17_H1"
+s17_falls_back R11 "the row has no list" yes
+rm -f "$S17R/.git/x.txt"
+
+s17_clear; s17_slow; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_RUNBOOK_CMD="$S17_RUN_CMD"
+s17_at "$S17_H1"
+check "19 R12 the real recorder's row stands for the real item 19: exit 0" "$rc" "0"
+contains "19 R12: PASS from the recorded list" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
+contains "19 R12: the ledger-row note" "$out" "impacted list from the ledger row at ${S17_H1:0:7}"
+
+S17_LLOG="$tmp/s17-lister.log"
+s17_clear; s17_good; S17_MB="$S17_H1"; S17_LISTER=2222222222222222222222222222222222222222; STUB_LISTER_LOG="$S17_LLOG"; : > "$S17_LLOG"
+s17_at "$S17_H1"
+contains "19 R13a: the merge-base is checked before the lister" "$out" "merge-base differs"
+check "19 R13a: the lister is never read" "$(wc -l < "$S17_LLOG" | tr -d ' ')" "0"
+s17_clear; s17_good; S17_SUITES_BLOB=not-hex; S17_MB="$S17_H1"
+s17_at "$S17_H1"
+contains "19 R13b: the fields are checked first" "$out" "the row has no list"
+notcontains "19 R13b: never the merge-base note" "$out" "merge-base differs"
+s17_clear; s17_good; S17_LISTER=2222222222222222222222222222222222222222; printf 'x\n' > "$S17R/.git/impacted-lists/$S17_SUITES_BLOB.txt"
+s17_at "$S17_H1"
+contains "19 R13c: the lister is checked before the file" "$out" "lister moved"
+notcontains "19 R13c: never the file note" "$out" "list file missing or altered"
+
+s17_clear; s17_good; S17_IMPACTED_N=3
+s17_at "$S17_H1"
+s17_falls_back R14 "list file missing or altered" yes
+
+s17_fifo_row() {
+    local label="$1" fifo="$2" wpid
+    check "19 $label: the fixture is a FIFO" "$([ -p "$fifo" ] && echo yes)" "yes"
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 300} tee "$fifo" < /dev/null > /dev/null 2>&1 &
+    wpid=$!
+    s17_at "$S17_H1"
+    s17_falls_back "$label" "list file missing or altered" yes
+    check "19 $label: item 19 never opened the FIFO (its writer is still blocked)" "$(kill -0 "$wpid" 2>/dev/null && echo blocked)" "blocked"
+    kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
+}
+s17_clear; s17_good; rm -f "$S17R/.git/impacted-lists/$S17_SUITES_BLOB.txt"; mkfifo "$S17R/.git/impacted-lists/$S17_SUITES_BLOB.txt"
+s17_fifo_row "R18a a FIFO at the list path" "$S17R/.git/impacted-lists/$S17_SUITES_BLOB.txt"
+s17_clear; s17_good; rm -f "$S17R/.git/impacted-lists/$S17_SUITES_BLOB.txt"; mkfifo "$tmp/s17-fifo"; ln -s "$tmp/s17-fifo" "$S17R/.git/impacted-lists/$S17_SUITES_BLOB.txt"
+check "19 R18b: the fixture is a symlink" "$([ -L "$S17R/.git/impacted-lists/$S17_SUITES_BLOB.txt" ] && echo yes)" "yes"
+s17_fifo_row "R18b a symlink to a FIFO at the list path" "$tmp/s17-fifo"
+rm -f "$tmp/s17-fifo"
+
+s17_clear; S17_ROW_HEAD="$S17_ORPHAN"; s17_list "$S17_LIST_AB"; S17_MB="$S17_BASE"; S17_LISTER="$S17_LID"; STUB_LISTER_ID="$S17_LID"; S17_LP="[\"$S17_A\"]"
+s17_at "$S17_ORPHAN"
+contains "19 R15 an orphan head with a row: note" "$out" "merge-base unreadable"
+contains "19 R15: today's FAIL" "$(line17 "$out")" "[FAIL] 19. suite evidence: cannot read the impacted list"
+notcontains "19 R15: no remedy line" "$out" "did not stand"
+check "19 R15: item 20's line equals T23's" "$(printf '%s\n' "$out" | grep -F '] 20. ' || true)" "$s17_t23_l20"
+
+s17_clear; s17_good; STUB_LISTER_SLEEP=5
+s17_at "$S17_H1"
+s17_falls_back "R16 a stalled lister" "lister unreadable" no
+
+S17_WT="$tmp/s17-wt"
+git -C "$S17R" worktree add -q --detach "$S17_WT" "$S17_H1"
+mkdir -p "$S17_WT/scripts/handover/chief-kit" "$S17_WT/scripts/cr" "$S17R/scripts/cr"
+cp "$SCRIPT" "$S17_WT/scripts/handover/chief-kit/ready-check.sh"
+rm -rf "$S17_WT/scripts/lib"; cp -R "$HERE/../../lib" "$S17_WT/scripts/lib"
+cp "$TP_ANCHOR/scripts/cr/impacted-suites.sh" "$S17R/scripts/cr/impacted-suites.sh"
+cp "$TP_ANCHOR/scripts/cr/impacted-suites.sh" "$S17_WT/scripts/cr/impacted-suites.sh"
+s17_clear; s17_good; STUB_LISTER_LOG="$S17_LLOG"; : > "$S17_LLOG"
+READY_CHECK_ANCHOR="" RUN_CWD="$S17_WT" RUN_SCRIPT="$S17_WT/scripts/handover/chief-kit/ready-check.sh" s17_at "$S17_H1"
+s17_llog=$(head -n 1 "$S17_LLOG")
+s17_lprim="$(cd "$S17R/scripts/cr" && pwd -P)/impacted-suites.sh"
+check "19 R17 from a linked worktree the lister read is the primary's copy" "$( [ -n "$s17_llog" ] && cd "${s17_llog%/*}" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "${s17_llog##*/}" )" "$s17_lprim"
+rm -f "$S17R/scripts/cr/impacted-suites.sh"
+git -C "$S17R" worktree remove --force "$S17_WT"
 s17_clear
 
 # T24-T25: the CI failure ledger (spec 7a). A suite left to CI that fails there at the
@@ -422,19 +722,33 @@ s17_man_cs() {
 S17_MAN_CS_OK="$tmp/s17-man-cs-ok"; s17_man "$S17_MAN_CS_OK" "ran 0 $S17_A" "skip $S17_B"; s17_man_cs "$S17_MAN_CS_OK" "ran 0 $S17_B"
 S17_MAN_CS_ONLYA="$tmp/s17-man-cs-onlya"; s17_man "$S17_MAN_CS_ONLYA" "skip $S17_A" "skip $S17_B"; s17_man_cs "$S17_MAN_CS_ONLYA" "ran 0 $S17_A"
 S17_MAN_CS_77="$tmp/s17-man-cs-77"; s17_man "$S17_MAN_CS_77" "ran 0 $S17_A" "skip $S17_B"; s17_man_cs "$S17_MAN_CS_77" "ran 77 $S17_B"
+S17_MAN_CS_BOTH="$tmp/s17-man-cs-both"; s17_man "$S17_MAN_CS_BOTH" "ran 0 $S17_A" "ran 0 $S17_B"; s17_man_cs "$S17_MAN_CS_BOTH" "ran 77 $S17_B"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_CS_OK"
+S17_RETRY_SHARD=shell-unit-manifest-ubuntu-latest-shard1
+STUB_DL_SHARD="$S17_RETRY_SHARD" STUB_DL_ONCE="$tmp/s17-dl-once" s17_at "$S17_H1"
+contains "19 retry: a transient shard 503 recovers" "$(line17 "$out")" "[PASS] 19."
+check "19 retry: one pattern attempt" "$(grep -cF -- '-p shell-unit-manifest-ubuntu-latest-shard* ' "$GH_LOG")" "1"
+check "19 retry: only the failed shard is fetched again" "$(grep -cF -- "-n $S17_RETRY_SHARD " "$GH_LOG")" "1"
+notcontains "19 retry: the completed startup shard is never fetched by name" "$(gh_log)" "-n shell-unit-manifest-ubuntu-latest-shard-claude-startup "
+STUB_DL_SHARD="$S17_RETRY_SHARD" s17_at "$S17_H1"
+contains "19 retry: a persistent 503 fails closed" "$(line17 "$out")" "[FAIL] 19."
+contains "19 retry: a persistent 503 names the shard" "$(line17 "$out")" "$S17_RETRY_SHARD"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_CS_OK"
 s17_at "$S17_H1"
 check "19 T26 the shard skipped B, the published file ran it: exit 0" "$rc" "0"
 contains "19 T26: both suites proven from CI" "$out" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_CS_ONLYA"
 s17_at "$S17_H1"
-check "19 T26b the published file proves only A: exit 1" "$rc" "1"
-contains "19 T26b: B is the suite proven nowhere" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B (CI skipped it)"
-notcontains "19 T26b: A is not named" "$(line17 "$out")" "$S17_A ("
+check "19 T26b the published file proves only A, the shard skipped B: exit 0" "$rc" "0"
+contains "19 T26b: B is tier-skipped as a CI skip" "$(line17 "$out")" "1 tier-skipped: $S17_B (CI skip)"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_CS_77"
 s17_at "$S17_H1"
 check "19 T26c the published file says ran 77 for B: exit 1" "$rc" "1"
-contains "19 T26c: B is the suite proven nowhere" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B (CI skipped it)"
+contains "19 T26c: B is the suite proven nowhere (CI ran it and it failed)" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B (CI ran it and it failed)"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_CS_BOTH"
+s17_at "$S17_H1"
+check "19 T26d a ran 0 row and a ran 77 row for B in two shards: exit 1" "$rc" "1"
+contains "19 T26d: the green shard does not mask the red one" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B (CI ran it and it failed)"
 s17_clear
 
 s17_js_man() {
@@ -449,6 +763,13 @@ S17_JSM_556="$tmp/s17-jsm-556"; s17_js_man "$S17_JSM_556" 556 bun-suites "ran 0 
 S17_JSM_NONE="$tmp/s17-jsm-none"; s17_js_man "$S17_JSM_NONE" 555 bun-suites "ran 0 scripts/lib/other.test.mjs"
 S17_JSM_RED="$tmp/s17-jsm-red"; s17_js_man "$S17_JSM_RED" 555 bun-suites "ran 0 $S17_JS"; s17_js_man "$S17_JSM_RED" 555 lanes-and-trust-suites "ran 1 $S17_JS"
 S17_JSM_SKIP="$tmp/s17-jsm-skip"; s17_js_man "$S17_JSM_SKIP" 555 bun-suites "skip $S17_JS"
+S17_JSM_MIXEMPTY="$tmp/s17-jsm-mixempty"
+s17_js_man "$S17_JSM_MIXEMPTY" 555 bun-suites "ran 0 $S17_JS"
+s17_js_man "$S17_JSM_MIXEMPTY" 555 lanes-and-trust-suites
+: > "$S17_JSM_MIXEMPTY/555/js-suite-manifest-lanes-and-trust-suites/manifest-js-lanes-and-trust-suites.txt"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_MIXEMPTY"
+s17_at "$S17_HJS"
+contains "19 an empty JS manifest supplies no proof and the other JS proof stands" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 1 from CI run 555, 0 local"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_OK"
 s17_at "$S17_HJS"
 check "19 T-JS1 an unchanged JS suite with ran 0 in the run's JS manifest: exit 0" "$rc" "0"
@@ -480,14 +801,14 @@ s17_at "$S17_HJS"
 contains "19 T-JS6 ran 0 in one JS artifact, ran 1 in another: FAIL" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_JS (CI ran it and it failed)"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_SKIP"
 s17_at "$S17_HJS"
-contains "19 T-JS7 a JS skip line: FAIL" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_JS (CI skipped it)"
+contains "19 T-JS7 a JS skip line: tier-skipped" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 0 from CI run 555, 0 local, 1 tier-skipped: $S17_JS (CI skip)"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_OK"; STUB_RUN_HEAD_SHA="$S17_BASE"
 s17_at "$S17_HJS"
 contains "19 T-JS8 control: the run is at another head: FAIL" "$(line17 "$out")" "(no settled CI run (run 555 is not at ${S17_HJS:0:7}))"
 notcontains "19 T-JS8 control: no JS download" "$(gh_log)" "js-suite-manifest"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_OK"; STUB_JS_DL_FAIL=1
 s17_at "$S17_HJS"
-contains "19 T-JS9 a failed JS download: FAIL naming it" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (JS manifests) failed (rc 1: HTTP 502)"
+contains "19 T-JS9 a failed JS download: FAIL naming it" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (js-suite-manifest-bun-suites) failed (rc 1: HTTP 502)"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_at "$S17_HJS"
 contains "19 T-JS9 control: no JS artifact at all reads as no proof" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_JS (no ran-0 row in run 555)"
@@ -841,6 +1162,163 @@ contains "anchor: the not-a-directory refusal is the exact line" "$out" "ready-c
 unset STUB_NWO_BY_CWD
 reset_stubs
 
+OR_GATE="$REPO_ROOT/scripts/ci/codeowner-review-gate.mjs"
+OR_BASE_SHA=0123456789abcdef0123456789abcdef01234567
+OR_MOVED=fedcba9876543210fedcba9876543210fedcba98
+or_rollup() { printf '[{"name":"codeowner-review-gate","workflowName":"codeowner-review-gate","status":"COMPLETED","conclusion":"%s"}]' "$1"; }
+cat > "$tmp/gate-error.mjs" <<'GATE'
+console.log('codeowner-review-gate: ERROR — boom');
+process.exit(2);
+GATE
+cat > "$tmp/gate-fail.mjs" <<'GATE'
+console.log('codeowner-review-gate: FAIL — o is an outside contributor; code-owner approval at the current head is required from: @alice (no review)');
+process.exit(1);
+GATE
+or_reset() {
+    unset STUB_OR_RD STUB_OR_PERM STUB_OR_AUTHOR STUB_OR_AUTHOR_TYPE STUB_OR_REVIEWS STUB_OR_FILES STUB_OR_CODEOWNERS STUB_OR_NOGATE
+    unset STUB_OR_RULES_FAIL STUB_OR_RATELIMIT STUB_OR_BASE_FAIL STUB_OR_GATE_FAIL STUB_OR_MOVE_HEAD STUB_OR_MOVE_BASE STUB_OR_HANG STUB_OR_SNAP_SLEEP STUB_OR_GQL STUB_OR_GQL_RATE STUB_OR_BAD_PR OR_ARGS
+    export STUB_OR_GATE_FILE="$OR_GATE" READY_CHECK_GATE_SCRIPT="$OR_GATE"
+    rm -f "$STUB_OR_DIR"/*.count "$STUB_OR_DIR"/*.log "$tmp/quota/quota.tsv"
+    reset_stubs
+}
+or_go() { rc=0; out="$(RUN_MODE=owner run 2>/dev/null)" || rc=$?; }
+or_is() { check "$1: exit" "$rc" "$2"; contains "$1: the line" "$out" "$3"; }
+or_outside() { STUB_OR_PERM=read STUB_OR_AUTHOR=outsider; export STUB_OR_PERM STUB_OR_AUTHOR; }
+
+or_reset
+STUB_ROLLUP="$(or_rollup SKIPPED)" or_go
+or_is "OR1 an owner PR with the gate required" 0 "owner-review: not-required (rule-a: yotamleo has admin permission; check at head: SKIPPED)"
+
+or_reset; STUB_ROLLUP="$(or_rollup FAILURE)" or_go
+or_is "OR1n a rule-a PASS whose head check is FAILURE" 2 "owner-review: unknown (gate-mismatch:"
+or_reset; STUB_OR_RULES_FAIL=1 or_go
+or_is "OR1r the required-set read fails" 2 "owner-review: unknown (required-set:"
+or_reset
+mkdir -p "$tmp/quota"
+printf 'main\tcore\t10\t5000\t%s\t%s\tok\n' "$(( $(date +%s) + 3000 ))" "$(date +%s)" > "$tmp/quota/quota.tsv"
+or_go
+or_is "OR1q the fixture quota paused" 2 "owner-review: unknown (required-set: QUOTA-PAUSE"
+or_reset; STUB_SNAPSHOT_FAIL=1 or_go
+or_is "OR1s the snapshot fails" 2 "owner-review: unknown (snapshot:"
+or_reset; READY_CHECK_GATE_SCRIPT="$tmp/gate-error.mjs" STUB_ROLLUP="$(or_rollup SKIPPED)" or_go
+or_is "OR1g the gate script prints ERROR" 2 "owner-review: unknown (gate: codeowner-review-gate: ERROR"
+or_reset; READY_CHECK_GATE_SCRIPT="$tmp/gate-fail.mjs" STUB_ROLLUP="$(or_rollup SKIPPED)" or_go
+or_is "OR1x the gate script FAILs an owner whose head check is SKIPPED" 2 "owner-review: unknown (gate-mismatch:"
+or_reset; STUB_OR_MOVE_HEAD="$OR_MOVED" or_go
+or_is "OR1v the head moves between the snapshot and the re-read" 2 "owner-review: unknown (snapshot:"
+or_reset; unset READY_CHECK_GATE_SCRIPT; STUB_ROLLUP="$(or_rollup SKIPPED)" or_go
+or_is "OR1f no seam: the script is fetched through the contents API" 0 "owner-review: not-required (rule-a:"
+contains "OR1f: the fetch is pinned at base.sha" "$(cat "$STUB_OR_DIR/gate-fetch.log")" "?ref=$OR_BASE_SHA"
+or_reset; unset READY_CHECK_GATE_SCRIPT; STUB_OR_GATE_FAIL=1 or_go
+or_is "OR1fn the contents read fails" 2 "owner-review: unknown (gate: script unreadable"
+or_reset; STUB_OR_BASE_FAIL=1 or_go
+or_is "OR1b the pulls/<n> base read fails" 2 "owner-review: unknown (snapshot:"
+or_reset; STUB_OR_MOVE_BASE="$OR_MOVED" or_go
+or_is "OR1vb the base moves between the base read and the re-read" 2 "owner-review: unknown (snapshot:"
+
+or_reset; or_outside; STUB_ROLLUP="$(or_rollup FAILURE)" or_go
+or_is "OR2 an outside author with no approval" 0 "owner-review: required (owed: outsider is an outside contributor; code-owner approval at the current head is required from: @alice (no review))"
+or_reset; or_outside; STUB_OR_NOGATE=1 or_go
+or_is "OR2n the same author, gate not required" 0 "owner-review: not-required (no-rule:"
+or_reset; STUB_OR_AUTHOR='dependabot[bot]' STUB_OR_AUTHOR_TYPE=Bot STUB_AUTHOR=app/dependabot STUB_ROLLUP="$(or_rollup FAILURE)"
+export STUB_OR_AUTHOR STUB_OR_AUTHOR_TYPE
+or_go
+or_is "OR2b a Bot author" 0 "owner-review: required (owed:"
+rc=0; out="$(RUN_MODE=outside run 2>/dev/null)" || rc=$?
+contains "OR2b: --outside on the same stubs says outside-pr: no" "$out" "outside-pr: no"
+unset STUB_AUTHOR STUB_OR_AUTHOR STUB_OR_AUTHOR_TYPE
+or_reset; or_outside; STUB_OR_CODEOWNERS='docs/ @alice\n' STUB_ROLLUP="$(or_rollup FAILURE)" or_go
+or_is "OR2x no covering owner" 0 "owner-review: required (blocked:"
+
+or_reset; STUB_OR_RD=REVIEW_REQUIRED STUB_ROLLUP="$(or_rollup SKIPPED)" or_go
+or_is "OR3 REVIEW_REQUIRED" 0 "owner-review: required (owed: GitHub reviewDecision REVIEW_REQUIRED)"
+or_reset; STUB_OR_RD=CHANGES_REQUESTED or_go
+or_is "OR3c CHANGES_REQUESTED" 0 "owner-review: required (changes-requested:"
+or_reset; or_outside; STUB_OR_RD=APPROVED STUB_ROLLUP="$(or_rollup FAILURE)" or_go
+or_is "OR3a APPROVED, an outside author missing approvals" 0 "owner-review: required (owed:"
+or_reset; STUB_OR_RD=APPROVED STUB_ROLLUP="$(or_rollup SKIPPED)" or_go
+or_is "OR3a APPROVED on an owner" 0 "owner-review: required (satisfied: GitHub reviewDecision APPROVED)"
+or_reset; STUB_ROLLUP="$(or_rollup SKIPPED)" or_go
+notcontains "OR3n an empty reviewDecision is not required" "$out" "owner-review: required"
+
+or_reset; export STUB_OR_GQL=1; OR_ARGS="77 78" STUB_ROLLUP="$(or_rollup SKIPPED)" or_go
+or_is "OR4 two PRs" 0 "#77 owner-review: not-required (rule-a:"
+contains "OR4: the second PR has its own prefixed line" "$out" "#78 owner-review: not-required (rule-a:"
+check "OR4: one GraphQL snapshot query" "$(wc -l < "$STUB_OR_DIR/gql.count" | tr -d ' ')" "1"
+or_reset; export STUB_OR_GQL=1; OR_ARGS="101 102 103 104 105 106 107 108 109 110 111 112" or_go
+check "OR4c: twelve PRs, twelve lines" "$(grep -c '^#1[01][0-9] owner-review: ' <<< "$out")" "12"
+check "OR4c: two GraphQL snapshot queries (chunks of 10)" "$(wc -l < "$STUB_OR_DIR/gql.count" | tr -d ' ')" "2"
+or_reset; export STUB_OR_GQL=1 STUB_OR_BAD_PR=79; OR_ARGS="77 78 79" or_go
+or_is "OR4r the batch fails: the PR that fails alone is unknown" 2 "#79 owner-review: unknown (snapshot:"
+contains "OR4r: the others are retried alone and answer" "$out" "#77 owner-review: not-required"
+contains "OR4r: the second other too" "$out" "#78 owner-review: not-required"
+
+or_reset; STUB_OR_RATELIMIT=1 or_go
+or_is "OR5r the rules read answers a rate limit" 2 "owner-review: unknown (required-set:"
+notcontains "OR5r: no quota line replaces it" "$out" "QUOTA"
+or_reset; export STUB_OR_GQL=1 STUB_OR_GQL_RATE=1 OR_ARGS="77 78"; : > "$tmp/or5s-refused"
+GH_READ_REFUSED_FILE="$tmp/or5s-refused" or_go
+or_is "OR5s a rate-limited snapshot read" 2 "#77 owner-review: unknown (snapshot:"
+check "OR5s: the caller's refused-read file stays empty" "$(wc -c < "$tmp/or5s-refused" | tr -d ' ')" "0"
+cat > "$tmp/gate-hang.mjs" <<'GATE'
+setInterval(() => {}, 1000);
+GATE
+or_reset; READY_CHECK_GATE_SCRIPT="$tmp/gate-hang.mjs"; export READY_CHECK_GATE_SCRIPT
+t0=$(date +%s); or_go; t1=$(date +%s)
+or_is "OR5t a gate script that never ends" 2 "owner-review: unknown (gate: timeout after 30 s)"
+check "OR5t: it ends inside 45 s" "$([ $((t1 - t0)) -le 45 ] && echo yes)" "yes"
+or_reset; export STUB_OR_HANG=1; OR_ARGS="--deadline 3 77"
+t0=$(date +%s); or_go; t1=$(date +%s)
+or_is "OR5d --deadline 3 over a hung base read" 2 "owner-review: unknown (gate: deadline)"
+check "OR5d: it ends inside 8 s" "$([ $((t1 - t0)) -le 8 ] && echo yes)" "yes"
+or_reset; export STUB_OR_SNAP_SLEEP=4; OR_ARGS="--deadline 3 77"
+t0=$(date +%s); or_go; t1=$(date +%s)
+or_is "OR5e --deadline 3 over a snapshot read that outlasts it" 2 "owner-review: unknown (gate: deadline)"
+check "OR5e: it ends inside 10 s" "$([ $((t1 - t0)) -le 10 ] && echo yes)" "yes"
+
+or_reset; export STUB_OR_BASE_FAIL=1
+rc=0; out="$(run 2>/dev/null)" || rc=$?
+check "OR6 the full run exits 0 with an unknown line" "$rc" "0"
+contains "OR6: the line is printed" "$out" "owner-review: unknown (snapshot:"
+or_pos=$(grep -n '^owner-review:' <<< "$out" | cut -d: -f1)
+dd_pos=$(grep -n '^The three-dot diff read' <<< "$out" | cut -d: -f1)
+tp_pos=$(grep -n '^TRUST-PATH:' <<< "$out" | cut -d: -f1)
+vd_pos=$(grep -n '^READY-CHECK ' <<< "$out" | cut -d: -f1)
+check "OR6: after the three-dot-diff line, before TRUST-PATH and the verdict" "$((dd_pos < or_pos && or_pos < tp_pos && tp_pos < vd_pos))" "1"
+or_reset; export STUB_OR_BASE_FAIL=1; STUB_FILES="scripts/lib/fixtures/anything.txt"
+rc=0; out="$(run 2>/dev/null)" || rc=$?
+check "OR6: with TRUST-PATH yes the full run still exits 0" "$rc" "0"
+or_pos=$(grep -n '^owner-review:' <<< "$out" | cut -d: -f1)
+tp_pos=$(grep -n '^TRUST-PATH: yes' <<< "$out" | cut -d: -f1)
+check "OR6: the line sits before TRUST-PATH: yes" "$((or_pos < tp_pos))" "1"
+or_reset; export STUB_OR_BASE_FAIL=1; STUB_MSS=BLOCKED
+rc=0; out="$(run 2>/dev/null)" || rc=$?
+check "OR6n another item fails: exit 1" "$rc" "1"
+contains "OR6n: the line is unchanged" "$out" "owner-review: unknown (snapshot:"
+or_reset; export STUB_OR_RATELIMIT=1; STUB_MSS=BLOCKED
+rc=0; out="$(run 2>/dev/null)" || rc=$?
+check "OR6r another item fails and the rules read is rate limited: exit 1, not 2" "$rc" "1"
+contains "OR6r: the line is unknown (required-set:" "$out" "owner-review: unknown (required-set:"
+check "OR6r: no blocked mark in the fixture quota dir" "$(find "$tmp/quota" -type f ! -name quota.tsv 2>/dev/null | wc -l | tr -d ' ')" "0"
+
+or_reset
+t0=$(date +%s); rc=0; out="$(run 2>/dev/null)" || rc=$?; t1=$(date +%s)
+or_base_rc=$rc; or_base_s=$((t1 - t0))
+or_reset; export STUB_OR_HANG=1
+t0=$(date +%s); rc=0; out="$(run 2>/dev/null)" || rc=$?; t1=$(date +%s)
+contains "OR6t the hung owner-review reads print the deadline line" "$out" "owner-review: unknown (gate: deadline)"
+check "OR6t: the exit code equals the baseline's" "$rc" "$or_base_rc"
+check "OR6t: the run ends within baseline + 22 s" "$([ $((t1 - t0)) -le $((or_base_s + 22)) ] && echo yes)" "yes"
+
+OR7_ROOT="$tmp/or7-root"; mkdir -p "$OR7_ROOT"
+printf 'himmel_github_token_vm2=or7dummytok\n' > "$OR7_ROOT/.env"
+or_reset
+t0=$(date +%s); rc=0; out="$(GH_READ_ENV_ROOT="$OR7_ROOT" STUB_ROLLUP="$(or_rollup SKIPPED)" RUN_MODE=owner run 2>/dev/null)" || rc=$?; t1=$(date +%s)
+or_is "OR7 the real shim and gate" 0 "owner-review: not-required (rule-a:"
+check "OR7: under 5 s" "$([ $((t1 - t0)) -lt 5 ] && echo yes)" "yes"
+check "OR7: each gate call reaches the stub once" "$(wc -l < "$STUB_OR_DIR/gate-calls.log" | tr -d ' ')" "2"
+check "OR7: every gate call carries the read token" "$(grep -c '^GH_TOKEN=or7dummytok ' "$STUB_OR_DIR/gate-calls.log")" "2"
+or_reset
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

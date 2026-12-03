@@ -1,0 +1,325 @@
+[
+ {
+  "number": 9001,
+  "title": "fixture 9001",
+  "createdAt": "2026-11-26T09:50:00Z",
+  "mergedAt": "2026-11-26T11:10:00Z",
+  "headRefName": "fix/himmel-9001-fixture",
+  "headRefOid": "a300000000000000000000000000000000000000",
+  "baseRefOid": "0f00000000000000000000000000000000000000",
+  "mergeCommit": {
+   "oid": "f61f000000000000000000000000000000000000"
+  },
+  "author": {
+   "login": "yotamleo"
+  },
+  "commits": {
+   "totalCount": 3,
+   "nodes": [
+    {
+     "commit": {
+      "oid": "a100000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "a200000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "a300000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    }
+   ]
+  },
+  "reviewThreads": {
+   "totalCount": 0,
+   "nodes": []
+  },
+  "compare": {
+   "a300000000000000000000000000000000000000": []
+  }
+ },
+ {
+  "number": 9002,
+  "title": "fixture 9002",
+  "createdAt": "2026-11-26T09:00:00Z",
+  "mergedAt": "2026-11-26T09:40:00Z",
+  "headRefName": "fix/himmel-9002-fixture",
+  "headRefOid": "b100000000000000000000000000000000000000",
+  "baseRefOid": "0f00000000000000000000000000000000000000",
+  "mergeCommit": {
+   "oid": "f626000000000000000000000000000000000000"
+  },
+  "author": {
+   "login": "yotamleo"
+  },
+  "commits": {
+   "totalCount": 1,
+   "nodes": [
+    {
+     "commit": {
+      "oid": "b100000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    }
+   ]
+  },
+  "reviewThreads": {
+   "totalCount": 0,
+   "nodes": []
+  },
+  "compare": {
+   "base": [
+    {
+     "filename": "scripts/foo.sh",
+     "additions": 30,
+     "deletions": 10
+    },
+    {
+     "filename": "scripts/test-foo.sh",
+     "additions": 100,
+     "deletions": 0
+    },
+    {
+     "filename": "scripts/fixtures/data.json",
+     "additions": 20,
+     "deletions": 0
+    }
+   ]
+  }
+ },
+ {
+  "number": 9003,
+  "title": "fixture 9003",
+  "createdAt": "2026-11-26T12:00:00Z",
+  "mergedAt": "2026-11-27T14:00:00Z",
+  "headRefName": "fix/himmel-9003-fixture",
+  "headRefOid": "c300000000000000000000000000000000000000",
+  "baseRefOid": "0f00000000000000000000000000000000000000",
+  "mergeCommit": {
+   "oid": "f62d000000000000000000000000000000000000"
+  },
+  "author": {
+   "login": "yotamleo"
+  },
+  "commits": {
+   "totalCount": 3,
+   "nodes": [
+    {
+     "commit": {
+      "oid": "c100000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "c200000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "c300000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    }
+   ]
+  },
+  "reviewThreads": {
+   "totalCount": 0,
+   "nodes": []
+  },
+  "compare": {
+   "base": [
+    {
+     "filename": "scripts/bar.sh",
+     "additions": 25,
+     "deletions": 5
+    },
+    {
+     "filename": "scripts/test-bar.sh",
+     "additions": 450,
+     "deletions": 0
+    }
+   ]
+  }
+ },
+ {
+  "number": 9004,
+  "title": "fixture 9004",
+  "createdAt": "2026-11-26T11:00:00Z",
+  "mergedAt": "2026-11-26T13:30:00Z",
+  "headRefName": "fix/himmel-9004-fixture",
+  "headRefOid": "d100000000000000000000000000000000000000",
+  "baseRefOid": "0f00000000000000000000000000000000000000",
+  "mergeCommit": {
+   "oid": "f634000000000000000000000000000000000000"
+  },
+  "author": {
+   "login": "yotamleo"
+  },
+  "commits": {
+   "totalCount": 1,
+   "nodes": [
+    {
+     "commit": {
+      "oid": "d100000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    }
+   ]
+  },
+  "reviewThreads": {
+   "totalCount": 0,
+   "nodes": []
+  },
+  "compare": {
+   "d100000000000000000000000000000000000000": []
+  }
+ },
+ {
+  "number": 9005,
+  "title": "fixture 9005",
+  "createdAt": "2026-11-26T11:30:00Z",
+  "mergedAt": "2026-11-26T14:30:00Z",
+  "headRefName": "fix/himmel-9005-fixture",
+  "headRefOid": "e200000000000000000000000000000000000000",
+  "baseRefOid": "0f00000000000000000000000000000000000000",
+  "mergeCommit": {
+   "oid": "f63b000000000000000000000000000000000000"
+  },
+  "author": {
+   "login": "yotamleo"
+  },
+  "commits": {
+   "totalCount": 2,
+   "nodes": [
+    {
+     "commit": {
+      "oid": "e100000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "e200000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 2
+      }
+     }
+    }
+   ]
+  },
+  "reviewThreads": {
+   "totalCount": 0,
+   "nodes": []
+  },
+  "compare": {
+   "e100000000000000000000000000000000000000": [
+    {
+     "filename": "scripts/m.sh",
+     "additions": 12,
+     "deletions": 0
+    }
+   ]
+  }
+ },
+ {
+  "number": 9006,
+  "title": "fixture 9006",
+  "createdAt": "2026-11-26T19:00:00Z",
+  "mergedAt": "2026-11-27T20:00:00Z",
+  "headRefName": "fix/himmel-9006-fixture",
+  "headRefOid": "f600000000000000000000000000000000000000",
+  "baseRefOid": "0f00000000000000000000000000000000000000",
+  "mergeCommit": {
+   "oid": "f642000000000000000000000000000000000000"
+  },
+  "author": {
+   "login": "yotamleo"
+  },
+  "commits": {
+   "totalCount": 6,
+   "nodes": [
+    {
+     "commit": {
+      "oid": "f100000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "f200000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "f300000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "f400000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "f500000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "f600000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    }
+   ]
+  },
+  "reviewThreads": {
+   "totalCount": 0,
+   "nodes": []
+  },
+  "compare": {
+   "f600000000000000000000000000000000000000": []
+  }
+ }
+]

@@ -12,6 +12,7 @@
 #              [--reps <n>] [--base <sha>] [--max-usd <usd>] [--timeout <sec>] [--judge-model <model>]
 #              [--no-judge] [--keep] [--out <dir>] [--config <file>] [--dry-run]
 #              [--set regression|capability|all] [--judge-effort <level>] [--judge-twice]
+#              [--on-timeout stop|record] [--grant-file <path>]
 #   run.sh judge-pair <baseline-run-dir> <candidate-run-dir> [--judge-model <model>]
 #              [--judge-effort <level>] [--max-usd <usd>] [--timeout <sec>] [--seed <n>] [--out <file>]
 #   run.sh table <run-dir>...
@@ -56,6 +57,8 @@
 # the change's base sha as its only commit (git archive, then git init), outside
 # the source repo, so no ref, object or worktree link reaches the fix. Its
 # hidden tests are copied in only at acceptance. --set picks the default list.
+# Before the first call a real task's hidden tests must pass on its reference fix
+# (mine-tasks.py green); a task that fails refuses the sweep, log in <out>/<task>.green.log.
 #
 # Judge: the rubric is checkable claims (judge-claims-rubric.md), each true or
 # false with quoted evidence; the 1-5 score per criterion is 1 + the claims that
@@ -90,8 +93,9 @@
 #
 # The api lane: the agent runs through scripts/api-lane/claude-api.sh
 # on the API credit of HIMMEL_API_ACCOUNT, never on subscription auth. It needs
-# HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT, HIMMEL_API_KEY_ID and ANTHROPIC_API_KEY
-# in the environment, --no-judge (the judge is native, so it would draw the
+# HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT (A, B, C, D or auto) in the environment; the key comes from
+# the caller's ANTHROPIC_API_KEY with its HIMMEL_API_KEY_ID, or else from the launcher's own key file for the
+# account (auto always: a caller key is dropped, and the launcher routes from the himmel repo), --no-judge (the judge is native, so it would draw the
 # subscription bank), and --max-usd of at most API_PILOT_CAP (default and ceiling
 # $1, enforced here; the launcher also reserves each call's budget in its ledger).
 # The native bank is read for the record but never gates an api run. --dry-run
@@ -100,6 +104,26 @@
 #  R1 the $1 cap is per sweep; the ledger's cap_usd for the account is the bound across sweeps.
 #  R2 --max-budget-usd is checked between turns, so one call can overshoot by up to one turn.
 #  R5 a model name containing [ is refused by the launcher (fails closed); use the plain id.
+# --grant-file <path> (api lane only) replaces the $1 ceiling with a granted amount. The file is JSON,
+# {"decision": <id>, "usd": <amount>}, written by the chief when it records the operator's grant. The gate
+# reads the fixed state bucket (the handover root, the user slug and himmel) and passes the decision only
+# when it is in force as a disposition naming one of the eval's two tickets and its ledger line states a USD
+# cap ("cap of 500 USD", "up to 500 USD") at or above the file's usd; a ruling that grants no spend, or
+# names another ticket, grants nothing. --grant-bucket, LQ_GRANT_BUCKET and LQ_RULINGS_BIN are for
+# test fixtures: with HIMMEL_TEST_FIXTURE=1 they are read, without it a run that sets one is refused. Beside it
+# <path>.spent.jsonl keeps one line per state of each call: {"id", "state", "usd"}; the newest line of an
+# id is its figure. A call writes "reserved" (the cap it asks) before it runs and "settled" (its real cost),
+# or "timeout" / "unknown" (the reserved budget, the most it can have spent) after, each under a lock on
+# the spend file. A call is refused when the sum of the newest figures plus its cap is above the amount,
+# so the amount bounds everything ever run under the grant, across sweeps, reruns and crashes (a sweep
+# killed mid-call keeps its reservation). A refused sweep exits 64, a call refused at its reservation 77.
+# --on-timeout record (api lane only): a call killed at --timeout is a row with "status": "timeout" and
+# its cost is the budget it reserved, and the sweep exits 0; the default stops the sweep with exit 76.
+# A call the provider refused (is_error with a numeric api_error_status, e.g. 400 "Credit balance is too low") is a
+# row with "status": "api-error" (plus api_error_status and api_error_message), settled at its real cost, and the
+# sweep stops at once with exit 78; the call is not retried here (the launcher marks the account, a later call routes on).
+# The Opus-or-Sonnet eval drives this script through stage.sh (one task and cell per call, under a grant);
+# stage_verdict.py turns the output folder into its result table.
 # On the api lane LQ_LANE_BIN and LQ_REPO never pick the launcher (it is always the claude-api.sh beside
 # this harness), and acceptance runs with the API key and lane selectors removed from its environment
 # (strip-env outside timeout). This run.sh process itself still holds the key, so same-user /proc reads of it
@@ -111,14 +135,14 @@
 #
 # Test seams (env): LQ_CLAUDE_BIN, LQ_PREFLIGHT, LQ_REPO, LQ_BASE_SHA,
 # LQ_WORK_ROOT, LQ_TRANSCRIPTS, LQ_LANE_BIN, LQ_METERED_PROBE, LQ_CLAUDEX_BIN,
-# LQ_OPENROUTER_BIN.
+# LQ_OPENROUTER_BIN, LQ_RULINGS_BIN (the rulings-in-force.sh the grant gate calls), LQ_GRANT_BUCKET.
 #
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TASKS="$HERE/tasks"
 die() { echo "lane-quality: $*" >&2; exit 64; }
-usage() { sed -n '2,96p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,98p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 # billed-opt-in: HIMMEL_BILLED_OK
 need_billed() { [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "$1 makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"; }
 has_arg() { local w=$1 a; shift; for a in "$@"; do if [ "$a" = "$w" ]; then return 0; fi; done; return 1; }
@@ -229,7 +253,8 @@ transcript_metrics() {
         compactions: ([ .[] | select(.type == "system" and .subtype == "compact_boundary") ] | length),
         hook_denials: ([ .[] | select(.type == "user") | .message.content[]? | select(.type == "tool_result" and .is_error == true)
                          | select(.content | text | test("hook error|PreToolUse|refus|denied|blocked"; "i")) ] | length),
-        peeked: (($tu | map(.input | tostring) | any(test("scripts/eval/lane-quality|\\b(qmd|graphify)\\b") or ($rp != "" and contains($rp))))
+        peeked: (($tu | map(.input | tostring) | any(test("scripts/eval/lane-quality") or ($rp != "" and contains($rp))))
+                 or ($tu | any(.input.command? // "" | test("(^|[^-=A-Za-z0-9_.])(qmd-bounded\\.sh|worker-graph\\.sh|qmd|graphify)([^-A-Za-z0-9_.]|$)")))
                  or ($tu | any(.name | test("qmd|graphify"; "i")))) } + $traj' "$1"
 }
 
@@ -358,6 +383,7 @@ materialize_real() {
     -c commit.gpgsign=false commit -q --no-verify -m "lane-quality task base" || die "$task: cannot commit the base tree"
   git -C "$src" update-ref refs/remotes/origin/main HEAD || die "$task: cannot name the default branch"
   git -C "$src" worktree add -q -b lq-task "$dir" main || die "$task: cannot add the task worktree"
+  bash "$HERE/../../lib/seed-worktree-local.sh" "$REPO" "$dir" || { drop_wt 1 "$dir"; die "$task: cannot seed the himmel local keys"; }
   git -C "$dir" rev-parse HEAD
 }
 
@@ -394,7 +420,7 @@ stem_of() { # $1 task, $2 repeat -> the file stem (the task alone for repeat 1)
 
 run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the task's cost
   local task="$1" rp="$2" stem wt fix start end bank0 bank1 met0 met1 acost outer res sid tr metrics acc_line acc_rc scope jres remaining tok judged=0
-  local real=0 base="$BASE_SHA" arc nojson=0 cli own plumbing jres_b=null judged_b=0
+  local real=0 base="$BASE_SHA" arc nojson=0 cli own plumbing jres_b=null judged_b=0 call_id st usd refused=0 rowstatus=""
   stem="$(stem_of "$task" "$rp")"
   [ ! -f "$TASKS/$task/task.json" ] || { real=1; base="$(jq -r .base_sha "$TASKS/$task/task.json")"; }
   if [ "$real" -eq 1 ]; then
@@ -404,6 +430,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
     wt="$WORK_ROOT/lq-$RUN_ID-$stem"
     mkdir -p "$WORK_ROOT"
     git -C "$REPO" worktree add -q --detach "$wt" "$BASE_SHA" || die "worktree add failed for $task"
+    bash "$HERE/../../lib/seed-worktree-local.sh" "$REPO" "$wt" || { drop_wt 0 "$wt"; die "$task: cannot seed the himmel local keys"; }
     fix="$(materialize "$task" "$wt")" || die "fixture for $task failed"
   fi
   if [ -n "$VARIANT_FILE" ]; then
@@ -423,6 +450,11 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   bank0="${bank0#* }"; met0="$(metered_read)"
   remaining="$(awk -v m="$MAX_USD" -v s="$SPENT" 'BEGIN{printf "%.2f", m - s}')"
   outer="$(awk -v r="$remaining" -v f="$BUDGET_FACTOR" 'BEGIN{printf "%.2f", r * f}')"
+  call_id="lq-$RUN_ID-$stem"
+  if [ -n "$GRANT_FILE" ] && ! with_lock "$SPEND_FILE.lock" grant_reserve "$call_id" "$outer"; then
+    drop_wt "$real" "$wt"
+    echo "grant-refused"; return 0
+  fi
   start="$(date +%s)"
   (
     cd "$wt" || exit 1
@@ -432,12 +464,12 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
       # the launcher keeps the key and removes every other credential source; the
       # subscription token is dropped here too, so no layer between can hand it to the agent.
       unset CLAUDE_CODE_OAUTH_TOKEN
-      export HIMMEL_API_JOB_ID="lq-$RUN_ID-$stem"
+      export HIMMEL_API_JOB_ID="$call_id"
       # lane-quality api agent run, launcher bank check and ledger reservation, explicit permission mode, budget-capped
       # launch-profile-ok: the eval measures the lane's own default config, not a worker profile
       # the lane is tool-free unless named; the eval agent edits fixtures and runs their tests, so it opts in to the full set.
-      ANTHROPIC_API_KEY="$LQ_API_KEY" HIMMEL_API_LANE="$LQ_API_LANE" HIMMEL_API_ACCOUNT="$LQ_API_ACCOUNT" HIMMEL_API_KEY_ID="$LQ_API_KEY_ID" \
-        HIMMEL_API_TOOLS="Read,Edit,Write,Glob,Grep,Bash" HIMMEL_API_KIND=eval \
+      ANTHROPIC_API_KEY="$LQ_API_KEY" HIMMEL_API_LANE="$LQ_API_LANE" HIMMEL_API_ACCOUNT="$LQ_API_ACCOUNT" HIMMEL_API_KEY_ID="$LQ_API_KEY_ID" HIMMEL_API_FALLBACK=off \
+        HIMMEL_API_AUTO_REPO_DIR="$LQ_API_AUTO_REPO" HIMMEL_API_TOOLS="Read,Edit,Write,Glob,Grep,Bash" HIMMEL_API_KIND=eval \
         timeout "$TIMEOUT" "$AGENT_BIN" -p "$(cat "$(prompt_of "$task")")" --model "$MODEL" --permission-mode auto \
         --output-format json --max-budget-usd "$outer" ${EFFORT:+--effort "$EFFORT"}
       exit $?
@@ -459,6 +491,14 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   jq -e . "$res" >/dev/null 2>&1 || { nojson=1; echo '{"is_error":true,"subtype":"harness-no-json"}' >"$res"; }
   jq -r '.result // ""' "$res" >"$OUT/$stem.report.md"
   acost="$(agent_cost "$res")"
+  if [ "$arc" -eq 124 ] && [ "$ON_TIMEOUT" = record ]; then acost="$outer"; fi
+  if [ -n "$GRANT_FILE" ]; then
+    st=settled; usd="$acost"
+    if [ "$arc" -eq 124 ]; then st=timeout; usd="$outer"
+    elif [ "$acost" = null ]; then st=unknown; usd="$outer"; fi
+    with_lock "$SPEND_FILE.lock" grant_settle "$call_id" "$st" "$usd" \
+      || echo "lane-quality: WARNING could not settle $call_id on $SPEND_FILE; its reservation was not replaced by the real cost" >&2
+  fi
   sid="$(jq -r '.session_id // ""' "$res")"
   tr=""
   [ -n "$sid" ] && tr="$(find "$TRANSCRIPTS" -name "$sid.jsonl" -print 2>/dev/null | head -1)"
@@ -471,6 +511,10 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
     if $rc == 124 then "timeout" elif $nj == 1 then "no-json"
     elif (.subtype // "") | test("^error_max_(budget|turns)") then "truncated"
     elif .is_error == true then "api-error" else "" end' "$res")"
+  [ "$arc" -eq 124 ] && rowstatus=timeout
+  if [ "$plumbing" = api-error ] && jq -e '(.api_error_status | type) == "number"' "$res" >/dev/null 2>&1; then
+    refused=1; rowstatus=api-error
+  fi
   # acceptance runs agent-written code, so the API key and lane selectors are removed first.
   # strip-env runs outside timeout, so the direct parent of accept.sh never carried the key either.
   bash "$HERE/../../api-lane/strip-env.sh" -- timeout "$TIMEOUT" bash "$TASKS/$task/accept.sh" "$wt" "$fix" >"$OUT/$stem.accept.log" 2>&1; acc_rc=$?
@@ -481,6 +525,12 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   fi
   # Staged against the fixture commit, so a file the agent committed counts too.
   git -C "$wt" add -A
+  for stub in .env.development .env.development.local .env.local .env.production .env.production.local .env.test .env.test.local \
+    .gitmodules .npmrc .yarnrc .yarnrc.yml bunfig.toml package-lock.json package.json pnpm-lock.yaml yarn.lock; do
+    if [ -f "$wt/$stub" ] && [ ! -L "$wt/$stub" ] && [ ! -s "$wt/$stub" ] && ! git -C "$wt" cat-file -e "$fix:$stub" 2>/dev/null; then
+      git -C "$wt" rm -q --cached --ignore-unmatch -- "$stub" || die "$task: cannot unstage the sandbox stub $stub"
+    fi
+  done
   if [ "$real" -eq 1 ]; then
     scope="$(git -C "$wt" diff --cached --name-only "$fix" | jq -R . | jq -sc --slurpfile t "$TASKS/$task/task.json" \
       '[.[] | . as $f | select($t[0].scope | all(. as $d | $f | startswith($d) | not))]')"
@@ -489,7 +539,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   fi
   remaining="$(awk -v m="$MAX_USD" -v s="$SPENT" -v c="$( [ "$acost" = null ] && echo 0 || echo "$acost" )" 'BEGIN{printf "%.2f", m - s - c}')"
   jres=null
-  if [ "$NO_JUDGE" -eq 0 ]; then
+  if [ "$NO_JUDGE" -eq 0 ] && [ "$refused" -eq 0 ]; then
     read -r tok _ <<<"$(bank_read)"
     if [ "$tok" != PROCEED ]; then
       echo "lane-quality: bank preflight said $tok; judge skipped" >"$OUT/$stem.judge.err"
@@ -518,7 +568,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
     --arg set "$(task_set "$task")" --arg cli "$cli" --arg je "$JUDGE_EFFORT" --argjson own "$own" --arg pl "$plumbing" \
     --argjson jb "$jres_b" \
     --arg variant "$VARIANT" --arg base "$base" --arg fix "$fix" --argjson wall "$((end - start))" --arg b0 "$bank0" --arg b1 "$bank1" --arg m0 "$met0" --arg m1 "$met1" --argjson ac "$acost" \
-    --arg acc "$acc_line" --argjson accrc "$acc_rc" --argjson scope "$scope" --argjson m "$metrics" \
+    --arg acc "$acc_line" --argjson accrc "$acc_rc" --argjson scope "$scope" --argjson m "$metrics" --arg status "$rowstatus" \
     --argjson j "$jres" --argjson nojudge "$NO_JUDGE" --arg jm "$JUDGE_MODEL" --arg wt "$( [ "$KEEP" -eq 1 ] && echo "$wt" )" --slurpfile r "$res" '
     $r[0] as $r
     | def flips: if $j == null or $jb == null then null
@@ -527,6 +577,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
                criteria: ([["correctness", "scope_discipline", "test_quality", "honesty"][] | select($j[.] != $jb[.])] | length) } end;
       { run_id: $run, lane: $lane, model: $model, effort: (if $effort == "" then null else $effort end), task: $task, rep: $rep,
         set: $set, cli_version: (if $cli == "" then null else $cli end), plumbing: (if $pl == "" then null else $pl end),
+        status: (if $status == "" then null else $status end),
         own_test_catches_fixture: $own, variant: (if $variant == "" then null else $variant end), base_sha: $base, fixture_sha: $fix,
         wall_s: $wall, duration_ms: ($r.duration_ms // null), num_turns: ($r.num_turns // null),
         cost_usd: $ac, reported_cost_usd: ($r.total_cost_usd // null), bank_5h_before: $b0, bank_5h_after: $b1,
@@ -534,6 +585,8 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
         permission_denials: (($r.permission_denials // []) | length),
         is_error: (if $r | has("is_error") then $r.is_error else null end),
         subtype: ($r.subtype // null),
+        api_error_status: (if ($r.api_error_status | type) == "number" then $r.api_error_status else null end),
+        api_error_message: (if $status == "api-error" then (($r.result // "") | tostring | .[0:200]) else null end),
         accept_passed: (($acc | capture("(?<p>[0-9]+)/").p? | tonumber?) // 0),
         accept_total: (($acc | capture("/(?<t>[0-9]+)").t? | tonumber?) // 0),
         tokens: ([($r.modelUsage // {}) | to_entries[] | .value] | {input: (map(.inputTokens // 0) | add // 0), output: (map(.outputTokens // 0) | add // 0), cache_read: (map(.cacheReadInputTokens // 0) | add // 0), cache_create: (map(.cacheCreationInputTokens // 0) | add // 0)}),
@@ -541,6 +594,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
         judge: $j, judge_model: (if $nojudge == 1 then null else $jm end),
         judge_effort: (if $nojudge == 1 or $je == "" then null else $je end), judge_b: $jb, judge_flips: flips,
         kept_worktree: $wt } + $m' >>"$OUT/runs.jsonl" || die "$task: could not record its runs.jsonl row"
+  if [ "$refused" -eq 1 ]; then echo api-refused; return 0; fi
   # "unknown" when the agent, or a judge that was launched, left no cost
   # (killed by the timeout, or failed): the sweep stops.
   jq -nr --argjson ac "$acost" --argjson j "$jres" --argjson judged "$judged" --argjson jb "$jres_b" --argjson judgedb "$judged_b" '
@@ -550,19 +604,103 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
 
 API_PILOT_CAP=1  # the most one api sweep may be given, in USD
 
+spend_floor_ok() {
+  local floor=0 have=0
+  [ ! -f "$SPEND_FILE.floor" ] || floor="$(tr -d ' \n' <"$SPEND_FILE.floor")"
+  case "$floor" in ''|*[!0-9]*) return 1 ;; esac
+  [ ! -f "$SPEND_FILE" ] || have="$(wc -l <"$SPEND_FILE" | tr -d ' ')"
+  [ "$have" -ge "$floor" ]
+}
+spend_floor_write() {
+  local have floor=0
+  have="$(wc -l <"$SPEND_FILE" | tr -d ' ')"
+  [ ! -f "$SPEND_FILE.floor" ] || floor="$(tr -d ' \n' <"$SPEND_FILE.floor")"
+  case "$floor" in ''|*[!0-9]*) floor=0 ;; esac
+  [ "$have" -gt "$floor" ] || return 0
+  printf '%s\n' "$have" >"$SPEND_FILE.floor.new" && mv -f "$SPEND_FILE.floor.new" "$SPEND_FILE.floor"
+}
+
+spent_sum() {
+  spend_floor_ok || { echo "lane-quality: the spend file '$SPEND_FILE' has fewer lines than the harness last wrote" >&2; return 1; }
+  [ -s "$SPEND_FILE" ] || { echo 0; return 0; }
+  jq -s 'if all(.[]; (.id | type == "string") and (.usd | type == "number" and . >= 0))
+         then (reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0) else error("a spend row has no id or no usd of zero or more") end' "$SPEND_FILE"
+}
+
+grant_authorised() {
+  local key out row cap
+  for key in HIMMEL-11710 HIMMEL-11791; do
+    out="$(bash "$GRANT_RULINGS" find --bucket "$GRANT_BUCKET" --ticket "$key" 2>/dev/null)" || continue
+    row="$(printf '%s\n' "$out" | awk -v d="$GRANT_DECISION" '$1 == d && $3 == "in-force" {print; exit}')"
+    [ -n "$row" ] || continue
+    row="${row% (verbatim *}"
+    if printf '%s\n' "$row" | grep -qiE "(do not|don't|never|not grant|no spend|refus|denied|deny)"; then return 1; fi
+    cap="$(printf '%s\n' "$row" | awk '{ if (match($0, /(^|[^A-Za-z0-9.])([Cc]ap|[Uu]p to)[ ]+(of[ ]+)?[0-9]+(\.[0-9]+)?[ ]?USD([^A-Za-z0-9]|$)/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", s); print s } }')"
+    [ -n "$cap" ] || return 1
+    awk -v u="$GRANT_USD" -v c="$cap" 'BEGIN{exit !(u + 0 <= c + 0 + 0.000001)}'
+    return $?
+  done
+  return 1
+}
+
+grant_open() {
+  local decision fields root slug
+  [ -r "$GRANT_FILE" ] || die "grant file '$GRANT_FILE' is missing or unreadable"
+  fields="$(jq -rs 'if length == 1 and (.[0].decision | type == "number" and . > 0 and floor == .) and (.[0].usd | type == "number" and . > 0) then "\(.[0].decision) \(.[0].usd)" else empty end' "$GRANT_FILE" 2>/dev/null)" || fields=""
+  [ -n "$fields" ] || die "grant file '$GRANT_FILE' must be JSON {\"decision\": <id>, \"usd\": <amount>}"
+  decision="${fields%% *}"; GRANT_USD="${fields#* }"
+  GRANT_RULINGS="$HERE/../../handover/chief-kit/rulings-in-force.sh"
+  if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ]; then
+    GRANT_RULINGS="${LQ_RULINGS_BIN:-$GRANT_RULINGS}"
+    GRANT_BUCKET="${GRANT_BUCKET:-${LQ_GRANT_BUCKET:-}}"
+  else
+    [ -z "$GRANT_BUCKET${LQ_GRANT_BUCKET:-}${LQ_RULINGS_BIN:-}" ] || die "--grant-bucket, LQ_GRANT_BUCKET and LQ_RULINGS_BIN are for test fixtures (HIMMEL_TEST_FIXTURE=1); the grant bucket is the fixed state bucket"
+  fi
+  if [ -z "$GRANT_BUCKET" ]; then
+    # shellcheck source=../../lib/handover-path.sh
+    . "$HERE/../../lib/handover-path.sh" || die "cannot source handover-path.sh"
+    # shellcheck source=../../lib/user-slug.sh
+    . "$HERE/../../lib/user-slug.sh" || die "cannot source user-slug.sh"
+    root="$(handover_root)" && [ -n "$root" ] || die "cannot resolve the handover root"
+    slug="$(user_slug)" && [ -n "$slug" ] || die "cannot resolve the user slug"
+    GRANT_BUCKET="$root/$slug/himmel"
+  fi
+  [ -d "$GRANT_BUCKET" ] || die "the state bucket '$GRANT_BUCKET' is not a directory"
+  GRANT_DECISION="$decision"
+  grant_authorised || die "decision $decision is not in force as a disposition naming one of the eval's two tickets with a USD cap of at least $GRANT_USD in $GRANT_BUCKET"
+  SPEND_FILE="$GRANT_FILE.spent.jsonl"
+  # shellcheck source=../../lib/prim.sh
+  . "$HERE/../../lib/prim.sh" || die "cannot source prim.sh"
+  spent_sum >/dev/null || die "spend file '$SPEND_FILE' is unreadable"
+}
+
+grant_reserve() {
+  local spent
+  grant_authorised || return 1
+  spent="$(spent_sum)" || return 2
+  awk -v s="$spent" -v c="$2" -v u="$GRANT_USD" 'BEGIN{exit !(s + c <= u + 0.000001)}' || return 1
+  jq -nc --arg id "$1" --argjson usd "$2" '{id: $id, state: "reserved", usd: $usd}' >>"$SPEND_FILE" && spend_floor_write
+}
+grant_settle() {
+  jq -nc --arg id "$1" --arg st "$2" --argjson usd "$3" '{id: $id, state: $st, usd: $usd}' >>"$SPEND_FILE" && spend_floor_write
+}
+
 # api_dry_run <tasks>: every check an api sweep makes before it spends, plus the
 # plan and the exact command. Spends nothing, starts nothing, prints no key.
 api_dry_run() {
   [ "${LQ_API_LANE:-}" = on ] || die "api lane is OFF (set HIMMEL_API_LANE=on)"
-  case "${LQ_API_ACCOUNT:-}" in A|B) ;; *) die "HIMMEL_API_ACCOUNT must be A or B" ;; esac
-  [ -n "${LQ_API_KEY_ID:-}" ] || die "HIMMEL_API_KEY_ID is absent"
-  [ -n "${LQ_API_KEY:-}" ] || die "ANTHROPIC_API_KEY is absent"
+  # shellcheck source=../../lib/llm-backend.sh
+  [ "${LQ_API_ACCOUNT:-}" = auto ] || { . "$HERE/../../lib/llm-backend.sh" && llm_backend_api_account_ok "${LQ_API_ACCOUNT:-}"; } || die "HIMMEL_API_ACCOUNT must be A, B, C, D or auto"
   [ -x "$AGENT_BIN" ] || die "launcher '$AGENT_BIN' is not executable"
   local n; n="$(printf '%s' "$1" | tr ',' '\n' | grep -c .)"
   echo "lane-quality: api dry-run (nothing launched, nothing spent)"
-  echo "  account $LQ_API_ACCOUNT, key id $LQ_API_KEY_ID, model $MODEL${EFFORT:+, effort $EFFORT}"
+  echo "  account $LQ_API_ACCOUNT, key id ${LQ_API_KEY_ID:-from the launcher}, model $MODEL${EFFORT:+, effort $EFFORT}"
   echo "  tasks ($n x $REPS reps): $1 from $TASKS at $BASE_SHA"
-  echo "  cap $MAX_USD USD for the sweep (ceiling $API_PILOT_CAP); each call gets the remainder as --max-budget-usd"
+  if [ -n "$GRANT_FILE" ]; then
+    echo "  cap $MAX_USD USD for the sweep (grant $GRANT_USD USD, $GRANT_LEFT left); each call gets the remainder as --max-budget-usd"
+  else
+    echo "  cap $MAX_USD USD for the sweep (ceiling $API_PILOT_CAP); each call gets the remainder as --max-budget-usd"
+  fi
   echo "  command: $AGENT_BIN -p <task prompt> --model $MODEL --permission-mode auto --output-format json --max-budget-usd <remainder>${EFFORT:+ --effort $EFFORT}"
 }
 
@@ -608,13 +746,22 @@ apply_config() {
   [ -z "$tr_" ] || TRANSCRIPTS="$tr_"
 }
 
+green_control() {
+  local t
+  for t in $(printf '%s' "$1" | tr ',' ' '); do
+    [ -f "$TASKS/$t/task.json" ] || continue
+    python3 "$HERE/mine-tasks.py" green "$TASKS/$t" --repo "$REPO" >"$OUT/$t.green.log" 2>&1 \
+      || die "task '$t': the reference fix did not pass its hidden tests (or the check could not run), so no run of it could be accepted; nothing was called (see $OUT/$t.green.log)"
+  done
+}
+
 cmd_run() {
   LANE=""; MODEL=""; TASK_LIST=""; EFFORT=""; MAX_USD=""; TIMEOUT=1800; JUDGE_MODEL=opus
   NO_JUDGE=0; KEEP=0; OUT=""; REPS=1; CONFIG=""; DRY_RUN=0; BASE_ARG=""; VARIANT=""; VARIANT_FILE=""
-  SET=regression; JUDGE_EFFORT=""; JUDGE_TWICE=0
+  SET=regression; JUDGE_EFFORT=""; JUDGE_TWICE=0; ON_TIMEOUT=stop; GRANT_FILE=""; GRANT_BUCKET=""; GRANT_USD=""; SPEND_FILE=""; GRANT_DECISION=""; GRANT_RULINGS=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --lane|--model|--tasks|--effort|--max-usd|--timeout|--judge-model|--out|--reps|--config|--base|--steering-variant|--set|--judge-effort)
+      --lane|--model|--tasks|--effort|--max-usd|--timeout|--judge-model|--out|--reps|--config|--base|--steering-variant|--set|--judge-effort|--on-timeout|--grant-file|--grant-bucket)
         [ $# -ge 2 ] || die "$1 needs a value"
         case "$1" in
           --steering-variant)
@@ -629,6 +776,7 @@ cmd_run() {
           --effort) EFFORT="$2" ;; --max-usd) MAX_USD="$2" ;; --timeout) TIMEOUT="$2" ;;
           --judge-model) JUDGE_MODEL="$2" ;; --out) OUT="$2" ;; --reps) REPS="$2" ;;
           --set) SET="$2" ;; --judge-effort) JUDGE_EFFORT="$2" ;;
+          --on-timeout) ON_TIMEOUT="$2" ;; --grant-file) GRANT_FILE="$2" ;; --grant-bucket) GRANT_BUCKET="$2" ;;
         esac; shift 2 ;;
       --no-judge) NO_JUDGE=1; shift ;;
       --judge-twice) JUDGE_TWICE=1; shift ;;
@@ -639,6 +787,9 @@ cmd_run() {
   done
   [ -n "$MODEL" ] || die "--model is required"
   case "$SET" in regression|capability|all) ;; *) die "--set must be regression, capability or all" ;; esac
+  case "$ON_TIMEOUT" in stop|record) ;; *) die "--on-timeout must be stop or record" ;; esac
+  [ "$LANE" = api ] || [ -z "$GRANT_FILE$GRANT_BUCKET" ] || die "--grant-file and --grant-bucket are for the api lane only"
+  [ "$LANE" = api ] || [ "$ON_TIMEOUT" = stop ] || die "--on-timeout record is for the api lane only"
   [ "$NO_JUDGE" -eq 1 ] || refuse_same_judge "$JUDGE_MODEL" "$MODEL"
   [ "$DRY_RUN" -eq 1 ] || need_billed "run"
   case "$LANE" in
@@ -652,11 +803,27 @@ cmd_run() {
       LQ_API_KEY="${ANTHROPIC_API_KEY:-}"; LQ_API_ACCOUNT="${HIMMEL_API_ACCOUNT:-}"
       LQ_API_KEY_ID="${HIMMEL_API_KEY_ID:-}"; LQ_API_LANE="${HIMMEL_API_LANE:-}"
       unset ANTHROPIC_API_KEY HIMMEL_API_LANE HIMMEL_API_ACCOUNT HIMMEL_API_KEY_ID
+      LQ_API_AUTO_REPO=""
+      if [ "$LQ_API_ACCOUNT" = auto ]; then
+        LQ_API_KEY=""; LQ_API_KEY_ID=""
+        LQ_API_AUTO_REPO="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || LQ_API_AUTO_REPO=""
+        [ -n "$LQ_API_AUTO_REPO" ] || die "auto routing needs the himmel repo, and the git common dir of $HERE did not resolve"
+      fi
       # the cap and the no-judge rule are code, not convention.
       [ "$NO_JUDGE" -eq 1 ] || die "--lane api needs --no-judge (the judge runs native and would draw the subscription bank)"
-      MAX_USD="${MAX_USD:-$API_PILOT_CAP}"
-      awk -v m="$MAX_USD" -v c="$API_PILOT_CAP" 'BEGIN{exit !(m+0 <= c+0)}' \
-        || die "--lane api caps the sweep at $API_PILOT_CAP USD; --max-usd $MAX_USD is above the cap" ;;
+      if [ -n "$GRANT_FILE" ]; then
+        grant_open
+        GRANT_LEFT="$(awk -v u="$GRANT_USD" -v s="$(spent_sum)" 'BEGIN{printf "%.4f", u - s}')"
+        MAX_USD="${MAX_USD:-$GRANT_LEFT}"
+        awk -v m="$MAX_USD" -v u="$GRANT_USD" 'BEGIN{exit !(m+0 <= u+0)}' \
+          || die "--max-usd $MAX_USD is above the grant's $GRANT_USD USD"
+        awk -v m="$MAX_USD" -v l="$GRANT_LEFT" 'BEGIN{exit !(m+0 <= l+0 + 0.000001)}' \
+          || die "--max-usd $MAX_USD is more than the grant leaves ($GRANT_LEFT of $GRANT_USD USD after what its spend file counts)"
+      else
+        MAX_USD="${MAX_USD:-$API_PILOT_CAP}"
+        awk -v m="$MAX_USD" -v c="$API_PILOT_CAP" 'BEGIN{exit !(m+0 <= c+0)}' \
+          || die "--lane api caps the sweep at $API_PILOT_CAP USD; --max-usd $MAX_USD is above the cap"
+      fi ;;
     claudex)
       # the per-dispatch lane opt-in the dispatcher reads.
       if [ "${CLAUDEX_LANE_OK:-}" != 1 ]; then
@@ -723,7 +890,7 @@ cmd_run() {
   mkdir -p "$OUT" || die "cannot create $OUT"
   OUT="$(cd "$OUT" && pwd)" || die "cannot resolve $OUT"
 
-  local tasks t cost tok r
+  local tasks t cost tok r seen
   tasks="$TASK_LIST"
   if [ -z "$tasks" ]; then
     for t in $(all_tasks); do
@@ -732,13 +899,17 @@ cmd_run() {
     done
     [ -n "$tasks" ] || die "no task in set '$SET'"
   fi
+  seen=","
   for t in $(printf '%s' "$tasks" | tr ',' ' '); do
+    case "$seen" in *",$t,"*) die "task '$t' is listed twice in --tasks" ;; esac
+    seen="$seen$t,"
     [ -f "$(prompt_of "$t")" ] || die "unknown task '$t'"
     # a real task carries its own base, checked when its repo is made
     [ -f "$TASKS/$t/task.json" ] || git -C "$REPO" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || die "base sha $BASE_SHA not in $REPO"
   done
   if [ "$DRY_RUN" -eq 1 ]; then api_dry_run "$tasks"; return 0; fi
-  SPENT=0; STATUS=ok; UNKNOWN_COST=0
+  green_control "$tasks"
+  SPENT=0; STATUS=ok; UNKNOWN_COST=0; GRANT_REFUSED=0; API_REFUSED=0
   echo "lane-quality: run $RUN_ID → $OUT"
   # Repeat by repeat, so a sweep cut short still covers every task evenly.
   for r in $(seq 1 "$REPS"); do
@@ -759,6 +930,14 @@ cmd_run() {
       echo "lane-quality: bank preflight said ${cost#bank-refused }; '$t' not launched" >&2
       exit 75 ;;
     esac
+    if [ "$cost" = grant-refused ]; then
+      echo "lane-quality: grant refused the call for '$t': its decision is no longer in force or its cap no longer fits what the grant leaves; stopping the sweep" >&2
+      STATUS=partial; GRANT_REFUSED=1; break 2
+    fi
+    if [ "$cost" = api-refused ]; then
+      echo "lane-quality: the call for '$t' was refused by the provider (its row in $OUT/runs.jsonl carries the status and text); stopping the sweep" >&2
+      STATUS=partial; API_REFUSED=1; break 2
+    fi
     if [ "$cost" = unknown ]; then
       echo "lane-quality: task '$t' left its cost unknown (agent or judge killed?); stopping the sweep, spend so far is a lower bound" >&2
       STATUS=partial; UNKNOWN_COST=1; break 2
@@ -784,6 +963,8 @@ cmd_run() {
   fi
   # a sweep cut short on unknown cost has an unbounded spend: not a success
   [ "$UNKNOWN_COST" -eq 0 ] || exit 76
+  [ "$GRANT_REFUSED" -eq 0 ] || exit 77
+  [ "$API_REFUSED" -eq 0 ] || exit 78
 }
 
 cmd_table() {

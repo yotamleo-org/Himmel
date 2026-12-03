@@ -8,6 +8,58 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.137] — 2026-12-01
+
+### Fixed
+- An invalid `HANDOVER_DIR` now reports that the setting is not a directory without printing its value.
+
+## [0.4.136] — 2026-12-01
+
+### Fixed
+- A push that fails on two autosync runs in a row now alerts through `LUNA_VAULT_ALERT_CMD`, once per episode, saying to pull the remote branch and then push. Until that branch pushes, a run with nothing new to commit still retries it.
+
+## [0.4.132] — 2026-12-01
+
+### Fixed
+- On `main`, the autosync leaves the paths `pr-lane-isolation` refuses unstaged, names them in its log and commits the rest, so one of them no longer holds back every note. A note moved into or out of those paths is held on both sides, so its deletion is never committed alone.
+- The autosync stages nothing while a merge or cherry-pick is in progress.
+- `setup.sh` commits `.obsidian/` (plugin `data.json` aside) in the scaffold, so a fresh vault can autosync, and the recovery it prints after a failed scaffold commit now passes the hooks.
+- An upgrade no longer overwrites a root `CLAUDE.md` you wrote yourself: one with no template record and without the old scaffold's installer command is withheld, to be moved into `_CLAUDE.md` or kept with `--keep CLAUDE.md`.
+
+## [0.4.130] — 2026-12-01
+
+### Fixed
+- A vault's root `CLAUDE.md` is now a short pointer the template owns, so `/luna-upgrade` replaces a stale one that told agents to run the stock pre-commit installer. That installer's stash rolls back other sessions' unsaved work; the pointer names `scripts/hooks/install-nostash-hooks.sh` instead.
+- The clip pipeline (`/triage-clips`, `/archive-clips`, `/synthesize-clips`) no longer rewrites the whole of `hot.md` each run. It replaces only `## Pipeline Digest`, through the new `scripts/hot-digest.sh`; `## Active Context` and every other section stay byte-identical. `_CLAUDE.md` states the split. A `hot.md` that has no digest section gets one appended.
+- `.pre-commit-config.yaml` runs a `pr-lane-isolation` hook (`scripts/hooks/check-pr-lane-isolation.sh`). A commit on `main` that touches `_Templates/`, `_CLAUDE.md`, `CLAUDE.md`, `docs/`, `.gitignore` or `.obsidian/` config is refused even when `.single-writer` is present; vault content commits are unaffected. After an upgrade, commit the changed PR-lane files on a branch, not on `main`, or the next autosync commit is refused.
+
+## [0.4.124] — 2026-11-28
+
+### Changed
+- `docs/vault-troubleshooting.md` says how to upgrade a vault when the `obsidian-triage` plugin is off: find out why `/luna-upgrade` is missing, then run `scripts/upgrade.sh` with `--dry-run` and `--yes` by hand. The text used to sit in a himmel project command that is gone.
+
+## [0.4.122] — 2026-11-28
+
+### Changed
+- The salus egress hook and posture text stop calling Claude the only processor. A new floors addendum (`_CLAUDE.salus-floors.md`, appended once) says which egress floor loads for which harness: the vault hook for Claude sessions, himmel's `block-agy-salus-egress.sh` for Antigravity sessions through the user-scope backstop, none for any other harness. The hook's refusals, patterns and exit codes are unchanged.
+
+## [0.4.121] — 2026-11-28
+
+### Changed
+- `_CLAUDE.md` names only commands that a himmel plugin provides: `/obsidian-init`, `/obsidian-reconcile` and `/obsidian-challenge` are gone. It is under 200 lines; the graphify details, the note-template catalogue with the decision contract, and the pre-commit rollback recovery moved to `docs/retrieval-routing.md`, `docs/note-templates.md` and `docs/vault-troubleshooting.md`. It states that a branch is enough and a separate worktree is not required, and the `worktree-isolation` hook message says the same.
+- `AGENTS.md` agrees with `_CLAUDE.md` that no vault MCP is loaded, and gives the search wrapper as `$HIMMEL_DIR/scripts/lib/qmd-bounded.sh`.
+
+## [0.4.119] — 2026-11-26
+
+### Changed
+- `scripts/vault-autosync.sh`'s stall alert names the reason a commit was refused beside the hook and file: the shellcheck code, else the gitleaks rule id, else pre-commit's exit code. It never carries a source line or a match.
+
+## [0.4.118] — 2026-11-26
+
+### Changed
+- `AGENTS.md` now ships to new vaults (`setup.sh`) and upgraded vaults (`/luna-upgrade`), so Antigravity (Gemini) sessions load the vault rules. It keeps the `_CLAUDE.md` pointer and adds an Antigravity addendum: native file tools plus `scripts/lib/qmd-bounded.sh`, no `obsidian-vault` MCP.
+- The salus posture block names Antigravity (`agy`) as a trusted interactive processor beside Claude and Codex (operator decision 1259); API-key Gemini and untrusted clouds stay denied. The overlay installs no repo-local `.agents/hooks.json`. A salus vault that already carries the older posture block gets the update appended once; its other content is untouched.
+
 ## [0.4.115] — 2026-11-23
 
 ### Changed

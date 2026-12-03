@@ -40,6 +40,7 @@ assert_eq() {
 fx="$tmp/fx"
 mkdir -p "$fx/scripts/cr" "$fx/scripts/guardrails" "$fx/scripts/lib"
 cp "$HERE/panel-first-pass.sh" "$fx/scripts/cr/panel-first-pass.sh"
+cp "$HERE/pr-check-step0-head.sh" "$fx/scripts/cr/pr-check-step0-head.sh"
 cp "$HERE/anchor-handoff.sh" "$fx/scripts/cr/anchor-handoff.sh"
 cp "$HERE/base-resolver.sh" "$fx/scripts/cr/base-resolver.sh"
 cp "$HERE/review-round.sh" "$fx/scripts/cr/review-round.sh"
@@ -271,6 +272,18 @@ if (process.env.RECOVERY_JIRA_OLD === '1' && process.argv.includes('--fu-overrid
     process.exit(1);
 }
 if (process.env.RECOVERY_JIRA_FAIL === '1') process.exit(1);
+// the create.ts duplicate refusal: an open residual of the parent refuses a create with no --new-reason.
+if (process.argv[2] === 'create' && !process.argv.includes('--new-reason')) {
+    const sibling = process.env.RECOVERY_JIRA_SIBLING;
+    const parent = process.argv[process.argv.indexOf('--residual-of') + 1];
+    const earlier = fs.readFileSync(process.env.RECOVERY_JIRA_LOG, 'utf8').split('\n').filter(Boolean).slice(0, -1)
+        .map((l) => JSON.parse(l))
+        .some((a) => a[0] === 'create' && a[a.indexOf('--residual-of') + 1] === parent);
+    if (sibling === '1' || (sibling === 'log' && earlier)) {
+        console.error('Refused: HIMMEL-9499 is an open residual linked to ' + parent + ', so this create would repeat it. Nothing was filed. Pass --new-reason to file it anyway.');
+        process.exit(1);
+    }
+}
 console.log('Created HIMMEL-9500');
 STUB
 recovery_repo="$tmp/residual-repo"
@@ -483,6 +496,31 @@ for recovery_failure in create-failed no-parent; do
         no-parent) assert_eq "$(wc -c < "$recovery_log" | tr -d ' ')" 0 "missing parent never invokes Jira" ;;
     esac
 done
+: > "$recovery_log"
+printf 'pending\n' > "$recovery_git/cr-pending/recovery"
+for recovery_sib_id in critic-1 critic-2; do
+    printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"%s","severity":"imp","fu_class":"hardening","fu_why":"no-check","class":"reader-allowlist"}\n' \
+        "$recovery_head" "$recovery_sib_id"
+done > "$recovery_git/cr-critic-scores.jsonl"
+recovery_rc=0
+recovery_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] recovery' RECOVERY_JIRA_SIBLING=log \
+    RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
+    --branch recovery --head "$recovery_head" --fu-override decision-762 2>&1)" || recovery_rc=$?
+assert_eq "$recovery_rc" 0 "11016 per-finding sibling files both findings ($recovery_out)"
+assert_eq "$(grep -c '"create"' "$recovery_log" | tr -d ' ')" 2 "11016 per-finding sibling files exactly two residuals"
+assert_has "$(cat "$recovery_log")" "\"--new-reason\",\"review-round: deferred finding critic-1 on recovery at $recovery_head; one residual per finding\"" "11016 per-finding sibling reason names critic-1"
+assert_has "$(cat "$recovery_log")" "\"--new-reason\",\"review-round: deferred finding critic-2 on recovery at $recovery_head; one residual per finding\"" "11016 per-finding sibling reason names critic-2"
+assert_eq "$(grep '"verdict":"deferred"' "$recovery_git/cr-critic-scores.jsonl" | grep -c '"deferred_to":"')" 2 "11016 per-finding sibling records a deferred_to row per finding"
+if [ -e "$recovery_git/cr-pending/recovery" ]; then fail "11016 per-finding sibling clears the marker"; else pass "11016 per-finding sibling clears the marker"; fi
+recovery_lines="$(wc -l < "$recovery_git/cr-critic-scores.jsonl" | tr -d ' ')"
+printf 'pending\n' > "$recovery_git/cr-pending/recovery"
+recovery_rc=0
+recovery_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] recovery' RECOVERY_JIRA_SIBLING=log \
+    RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
+    --branch recovery --head "$recovery_head" --fu-override decision-762 2>&1)" || recovery_rc=$?
+assert_eq "$recovery_rc" 0 "11016 per-finding sibling rerun succeeds ($recovery_out)"
+assert_eq "$(grep -c '"create"' "$recovery_log" | tr -d ' ')" 2 "11016 per-finding sibling rerun files no further residual"
+assert_eq "$(wc -l < "$recovery_git/cr-critic-scores.jsonl" | tr -d ' ')" "$recovery_lines" "11016 per-finding sibling rerun writes no new amend"
 # The early close: a Suggestions-only count of 2 or 3 closes the loop on a
 # PR whose diff touches no pattern in the default branch's ci-trust-paths.txt.
 rm -f "$recovery_git/cr-review-rounds/recovery.delta"
@@ -951,6 +989,19 @@ assert_has "$rl1_out" 'rerun the same command to retry the comment' "8425 a fail
 assert_lacks "$rl1_ledger" '"verdict":"deferred"' "8425 a failed reuse comment writes no deferred row"
 assert_eq "$(rl1_marker)" kept "8425 a failed reuse comment keeps the marker"
 assert_eq "$(rl1_creates)" "$((rl1_creates_before + 1))" "8425 a failed reuse comment files no ticket"
+rm -f "$rl1_git/cr-review-rounds/feat/rl1.deferred-to"
+rl1_run feat/rl1 2 "$rl1_pre_imp$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 hardening no-check)" RECOVERY_JIRA_SIBLING=1
+assert_eq "$rl1_rc" 0 "11016 batch sibling files past an open sibling ($rl1_out)"
+assert_eq "$(rl1_marker)" cleared "11016 batch sibling clears the marker"
+assert_eq "$(rl1_key)" HIMMEL-9500 "11016 batch sibling remembers the filed key"
+assert_has "$(tail -n 1 "$rl1_log")" "\"--new-reason\",\"review-round: early-close batch residual for feat/rl1 at $rl1_head; no batch key was remembered for this branch\"" "11016 batch sibling create carries the new-reason"
+rm -f "$rl1_git/cr-review-rounds/feat/rl1.deferred-to"
+rl1_run feat/rl1 2 "$rl1_pre_imp$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 hardening no-check)" RECOVERY_JIRA_FAIL=1
+assert_eq "$rl1_rc" 6 "11016 batch create-failed fails closed ($rl1_out)"
+assert_eq "$(rl1_marker)" kept "11016 batch create-failed keeps the marker"
+assert_lacks "$rl1_ledger" '"verdict":"deferred"' "11016 batch create-failed writes no deferred row"
+assert_eq "$(rl1_key)" "" "11016 batch create-failed remembers no key"
+printf 'HIMMEL-9500\n' > "$rl1_git/cr-review-rounds/feat/rl1.deferred-to" || fail "11016 the key restore could not write the remembered key"
 # A polish Suggestion beside a hardening Important is noted; only the Important reaches the batch.
 rl1_sug13='{"kind":"finding","branch":"@BR@","head":"@HEAD@","finding_id":"critic-13","severity":"sug","class":"reader-allowlist","text":"- [critic-13]: wording"}
 '
@@ -2502,6 +2553,7 @@ fi
 # and review-round.sh resolve must agree.
 mkdir -p "$fx/scripts/handover/chief-kit"
 cp "$HERE/../handover/chief-kit/write-verdict.sh" "$fx/scripts/handover/chief-kit/write-verdict.sh"
+cp "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/delta-class.sh"
 for lib in go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh; do
     cp "$HERE/../lib/$lib" "$fx/scripts/lib/$lib"
 done
@@ -2537,6 +2589,11 @@ judge() {
 }
 start_round() {
     (cd "$repo" && PANEL_MODE="${2:-clean}" bash "$SCRIPT" --head "$1" --branch "$3" 2>&1)
+}
+judge_go() {
+    env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-4700 \
+        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" \
+        --pr "$3" --evidence-file "$jev/judge-evidence.md" >/dev/null 2>"$tmp/judge-go-$1.err" || fail "judge writes GO $1 at $2"
 }
 if _rounds_part a; then
 
@@ -2707,7 +2764,8 @@ assert_has "$cr_out" "option-parsing" "class repeat refusal names the class"
 assert_has "$cr_out" "layer-decision:" "class repeat refusal names the way out"
 # Keep the first head's history on this branch, but use a different class
 # for other positive controls so unrelated fixture qids cannot stop them.
-for class_case in different-class-allowed layer-decision-unlocks other-repeat-refused class-set-overlap-refused legacy-classless-nogo-never-matches finding-trigger-history-retained second-candidate-repeat-refused candidate-class-history-retained unsigned-nogo-still-vetoes forged-layer-decision-refused foreign-pr-layer-decision-refused unreadable-sibling-fails-closed; do
+for class_case in different-class-allowed layer-decision-unlocks other-repeat-refused class-set-overlap-refused legacy-classless-nogo-never-matches finding-trigger-history-retained second-candidate-repeat-refused candidate-class-history-retained unsigned-nogo-still-vetoes forged-layer-decision-refused foreign-pr-layer-decision-refused unreadable-sibling-fails-closed go-layer-round-head-unlocks go-layer-edited-refused go-layer-unsigned-refused go-layer-other-head-refused go-layer-foreign-pr-refused go-layer-unbound-nogo-buys-nothing go-layer-malformed-hint go-layer-scope-go-refused go-layer-delta-from-go-refused go-layer-noop-go-refused go-layer-nogo-at-round-head-refused go-layer-unsigned-nogo-at-round-head-refused go-layer-unreadable-at-round-head-refused go-layer-veto-keeps-stdout-clean; do
+    cc_L='layer-decision: os same-uid file access belongs at the OS layer'
     cc_panel=clean
     [ "$class_case" != finding-trigger-history-retained ] || cc_panel=suggestion
     three_rounds "$class_case" "$cc_panel"
@@ -2725,6 +2783,8 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
         class-set-overlap-refused) cc_first_class='shell-parsing, option-parsing'; cc_next_class='reader-allowlist, shell-parsing' ;;
         legacy-classless-nogo-never-matches) cc_want=0 ;;
         unreadable-sibling-fails-closed) cc_next_class=cwd-indirection ;;
+        go-layer-round-head-unlocks) cc_want=0 ;;
+        go-layer-veto-keeps-stdout-clean) cc_layer="$cc_L"; cc_want=0 ;;
     esac
     printf 'class: %s\nclass-reason: fixture\n\nfirst finding\n' "$cc_first_class" > "$jev/judge-evidence.md"
     judge "$class_case-first" NO-GO "$cc_first"
@@ -2744,7 +2804,13 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
     git -C "$repo" commit -q -am "$class_case next fix"
     cc_third="$(git -C "$repo" rev-parse "$class_case")"
     printf 'class: %s\nclass-reason: fixture\n%s\n\nnext finding\n' "$cc_next_class" "$cc_layer" > "$jev/judge-evidence.md"
-    judge "$class_case-next" NO-GO "$cc_second"
+    if [ "$class_case" = go-layer-unbound-nogo-buys-nothing ]; then
+        env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-4700 \
+            bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$class_case-next" NO-GO "$cc_second" \
+            --pr 2 --evidence-file "$jev/judge-evidence.md" >/dev/null 2>"$tmp/judge-$class_case-next.err" || fail "judge writes $class_case-next for another PR"
+    else
+        judge "$class_case-next" NO-GO "$cc_second"
+    fi
     if [ "$class_case" = second-candidate-repeat-refused ]; then
         printf 'class: cwd-indirection\n\nanother current candidate\n' > "$jev/judge-evidence.md"
         judge "a-$class_case-next" NO-GO "$cc_second"
@@ -2772,15 +2838,89 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
         judge "b-$class_case" NO-GO "$cc_second"
         : > "$vscope/b-$class_case/z-empty.md"
     fi
+    cc_round="$cc_third"
+    case "$class_case" in
+        go-layer-*)
+            cc_goq="$class_case-next" cc_gohead="$cc_third" cc_gopr=1 cc_goev="$cc_L" cc_gofile=""
+            case "$class_case" in
+                go-layer-edited-refused) cc_goq="a-$class_case-next"; cc_goev="" ;;
+                go-layer-unsigned-refused) cc_goq="a-$class_case-next" ;;
+                go-layer-other-head-refused) cc_gohead="$cc_first" ;;
+                go-layer-foreign-pr-refused) cc_gopr=2 ;;
+                go-layer-malformed-hint) cc_goev='layer-decision: same-uid access is OS work' ;;
+                go-layer-scope-go-refused) cc_goev="$cc_L"$'\n'"delta-scope: test-only"$'\n'"delta-from: $cc_second" ;;
+                go-layer-delta-from-go-refused) cc_goev="$cc_L"$'\n'"delta-from: $cc_second" ;;
+                go-layer-noop-go-refused) cc_goev="" ;;
+            esac
+            case "$class_case" in
+                go-layer-edited-refused|go-layer-unsigned-refused)
+                    printf 'class: option-parsing\n\nanother current candidate\n' > "$jev/judge-evidence.md"
+                    judge "$cc_goq" NO-GO "$cc_second" ;;
+            esac
+            printf '%s\n\nthe next fix holds\n' "$cc_goev" > "$jev/judge-evidence.md"
+            judge_go "$cc_goq" "$cc_gohead" "$cc_gopr"
+            cc_gofile="$vscope/$cc_goq/judge-$cc_gohead.md"
+            [ -f "$cc_gofile" ] || fail "$class_case: the writer left no GO at $cc_gofile"
+            case "$class_case" in
+                go-layer-edited-refused)
+                    awk -v l="$cc_L" '/^mac: / { print l } { print }' "$cc_gofile" > "$tmp/go-edited.md" && mv "$tmp/go-edited.md" "$cc_gofile" ;;
+                go-layer-unsigned-refused)
+                    sed -i.bak '/^mac: /d' "$cc_gofile"; rm -f "$cc_gofile.bak" ;;
+                go-layer-nogo-at-round-head-refused|go-layer-unsigned-nogo-at-round-head-refused|go-layer-veto-keeps-stdout-clean)
+                    printf 'class: option-parsing\n\na NO-GO for the round head\n' > "$jev/judge-evidence.md"
+                    judge "b-$class_case" NO-GO "$cc_third"
+                    [ "$class_case" != go-layer-unsigned-nogo-at-round-head-refused ] || sed -i.bak '/^mac: /d' "$vscope/b-$class_case/judge.md"
+                    rm -f "$vscope/b-$class_case/judge.md.bak" ;;
+                go-layer-unreadable-at-round-head-refused)
+                    mkdir -p "$vscope/_x"; : > "$vscope/_x/judge.md" ;;
+                go-layer-noop-go-refused)
+                    printf 'next fix again\n' >> "$repo/$class_case.txt"
+                    git -C "$repo" commit -q -am "$class_case no-op head"
+                    cc_fourth="$(git -C "$repo" rev-parse "$class_case")"
+                    printf '%s\n\nnothing new to judge\n' "$cc_L" > "$jev/judge-evidence.md"
+                    cc_om="$(git -C "$repo" rev-parse refs/remotes/origin/main)"
+                    cc_blob="$(printf '%s\n' '^scripts/ci/ci-trust-paths\.txt$' | git -C "$repo" hash-object -w --stdin)"
+                    GIT_INDEX_FILE="$tmp/noop-index" git -C "$repo" read-tree "$cc_om"
+                    GIT_INDEX_FILE="$tmp/noop-index" git -C "$repo" update-index --add --cacheinfo "100644,$cc_blob,scripts/ci/ci-trust-paths.txt"
+                    cc_tree="$(GIT_INDEX_FILE="$tmp/noop-index" git -C "$repo" write-tree)"
+                    cc_tc="$(git -C "$repo" commit-tree "$cc_tree" -p "$cc_om" -m "trust list")"
+                    git -C "$repo" update-ref refs/remotes/origin/main "$cc_tc"
+                    rm -f "$tmp/noop-index"
+                    (cd "$repo" && env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY HIMMEL_REPO="$repo" CLAUDE_CODE_SESSION_ID=judge-sess-4700 \
+                        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$class_case-next" GO "$cc_fourth" \
+                        --pr 1 --evidence-file "$jev/judge-evidence.md" --delta-noop "$cc_third") \
+                        >/dev/null 2>"$tmp/judge-$class_case-noop.err" || fail "judge writes the $class_case no-op GO: $(cat "$tmp/judge-$class_case-noop.err")"
+                    git -C "$repo" update-ref refs/remotes/origin/main "$cc_om"
+                    [ -f "$vscope/$class_case-next/delta-noop-$cc_fourth.md" ] || fail "$class_case: the writer left no no-op GO"
+                    cc_round="$cc_fourth" ;;
+            esac ;;
+    esac
     # An unsigned NO-GO buys no round but still feeds the class veto.
     [ "$class_case" != unsigned-nogo-still-vetoes ] || sed -i.bak '/^mac: /d' "$vscope/$class_case-next/judge.md"
-    cc_out="$(start_round "$cc_third" clean "$class_case")"; cc_rc=$?
+    cc_out="$(start_round "$cc_round" clean "$class_case")"; cc_rc=$?
     assert_eq "$cc_rc" "$cc_want" "$class_case"
     rm -f "$vscope/b-$class_case/z-empty.md"
+    rm -rf "$vscope/_x"
     if [ "$cc_want" = 8 ]; then
         assert_eq "$(cat "$git_dir/cr-review-rounds/$class_case.round")" "4" "$class_case leaves counter unchanged"
-        [ "$class_case" = unreadable-sibling-fails-closed ] || assert_has "$cc_out" "layer-decision:" "$class_case names decision remedy"
+        case "$class_case" in
+            unreadable-sibling-fails-closed|go-layer-unbound-nogo-buys-nothing) ;;
+            *) assert_has "$cc_out" "layer-decision:" "$class_case names decision remedy" ;;
+        esac
     fi
+    case "$class_case" in
+        go-layer-unbound-nogo-buys-nothing)
+            assert_has "$cc_out" "no judge NO-GO for" "$class_case: the lift happened, only the buying failed" ;;
+        go-layer-malformed-hint)
+            assert_has "$cc_out" "lacks a layer keyword" "$class_case names the missing keyword" ;;
+        go-layer-nogo-at-round-head-refused|go-layer-unsigned-nogo-at-round-head-refused)
+            assert_has "$cc_out" "b-$class_case/judge.md rules NO-GO for $cc_third - a GO layer-decision there is not honoured" "$class_case names the round-head NO-GO" ;;
+        go-layer-unreadable-at-round-head-refused)
+            assert_has "$cc_out" "_x/judge.md cannot be read whole - a GO layer-decision at $cc_third is not honoured" "$class_case names the unreadable record" ;;
+        go-layer-veto-keeps-stdout-clean)
+            assert_has "$cc_out" "b-$class_case/judge.md rules NO-GO for $cc_third - a GO layer-decision there is not honoured" "$class_case names the round-head NO-GO"
+            assert_eq "$(awk '{ print $3 }' "$git_dir/cr-review-rounds/$class_case.delta")" "verdict:$class_case-next" "$class_case keeps the delta trigger clean" ;;
+    esac
 done
 # A consumed qid cannot buy another round, but later NO-GOs in that
 # same-PR qid must still veto a fresh, different-class judge trigger.
@@ -3041,6 +3181,250 @@ scope_judge() {
     judge "$1" GO "$2"
 }
 if _rounds_part b; then
+cp "$jev/judge-evidence.md" "$tmp/js-evidence.bak"
+fill_record() {
+    mkdir -p "$vscope/$1"
+    printf '# VERDICT %s - r\n\nwriter-session: fill\nwritten-at: 2026-01-01T00:00:00Z\n\n## Verdict\n\n%s\n\npr: 1\nmac: %064d\n' \
+        "$1" "$2" 0 > "$vscope/$1/r.md"
+}
+fill_bucket() {
+    local n=1
+    while [ "$n" -le 200 ]; do
+        fill_record "fill-$n" "**GO** for head \`$(printf 'f%039d' "$n")\`."
+        n=$((n + 1))
+    done
+    printf 'evidence\n' > "$vscope/VE-x-evidence.md"
+    ln -s missing "$vscope/fill-dangling"
+    mkdir -p "$vscope/fill-1/sub"
+    printf 'out\n' > "$vscope/fill-1/a-out"
+}
+count_shim() {
+    local d="$1" t real
+    shift
+    mkdir -p "$d"
+    for t in "$@"; do
+        real="$(command -v "$t")" || { fail "count_shim: no $t"; return 1; }
+        cat > "$d/$t" <<SHIM
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$d/$t.count"
+exec "$real" "\$@"
+SHIM
+        chmod +x "$d/$t"
+    done
+}
+count_of() {
+    case "$1" in "$tmp"/*) ;; *) fail "count_of: $1 is outside the fixture"; return 1 ;; esac
+    if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else printf 0; fi
+}
+snap_count() {
+    case "$1" in "$tmp"/*) ;; *) fail "snap_count: $1 is outside the fixture"; return 1 ;; esac
+    if [ -f "$1" ]; then grep -c go-verdict-snap "$1"; else printf 0; fi
+}
+phase_shim() {
+    local d="$1" t="$2" ph="$3" rc="$4" real p pats=""
+    shift 4
+    real="$(command -v "$t")" || { fail "phase_shim: no $t"; return 1; }
+    for p in "$@"; do pats="$pats $(printf '%q' "$p")"; done
+    mkdir -p "$d"
+    cat > "$d/$t" <<SHIM
+#!/usr/bin/env bash
+cur=""
+for pf in "\${TMPDIR:-}"/review-round-start.*/phase; do
+    { IFS= read -r cur < "\$pf"; } 2>/dev/null || cur=""
+done
+if [ "\$cur" = "$ph" ]; then
+    all=1
+    for p in$pats; do
+        m=0
+        for a in "\$@"; do
+            case "\$a" in \$p) m=1; break ;; esac
+        done
+        [ "\$m" -eq 1 ] || { all=0; break; }
+    done
+    [ "\$all" -eq 0 ] || exit $rc
+fi
+exec "$real" "\$@"
+SHIM
+    chmod +x "$d/$t"
+}
+select_shim() {
+    local real
+    real="$(command -v node)" || { fail "select_shim: no node"; return 1; }
+    mkdir -p "$1"
+    cat > "$1/node" <<SHIM
+#!/usr/bin/env bash
+[ "\${VS_MODE:-}" != "$2" ] || exit 3
+exec "$real" "\$@"
+SHIM
+    chmod +x "$1/node"
+}
+jflow() {
+    three_rounds "$1" clean
+    fix_commit "$1"
+    printf 'class: option-parsing\n\nthe fix does not hold\n' > "$jev/judge-evidence.md"
+    judge "$1-1" NO-GO "$cap_r3_head"
+}
+sflow() {
+    three_rounds "$1" clean
+    fix_commit "$1"
+}
+js_rc_is() { if [ "$1" = "$2" ]; then pass "$3"; else fail "$3 (got rc $1, want $2; output: $4)"; fi; }
+js_under() { if [ "$1" -lt "$2" ]; then pass "$3"; else fail "$3 (got $1, want under $2)"; fi; }
+fill_bucket
+js_fills=0
+for js_f in "$vscope"/fill-*/r.md; do [ ! -f "$js_f" ] || js_fills=$((js_fills + 1)); done
+assert_eq "$js_fills" "200" "postcap-judge-scan: the filler bucket holds 200 records"
+
+row=postcap-judge-scan-nogo-count
+jflow jsn
+count_shim "$tmp/jsn-shim" openssl
+js_out=""; js_rc=0; js_out="$(PATH="$tmp/jsn-shim:$PATH" start_round "$cap_fix_head" clean jsn)" || js_rc=$?
+js_n="$(count_of "$tmp/jsn-shim/openssl.count")"
+rm -rf "$tmp/jsn-shim"
+js_rc_is "$js_rc" 0 "$row: the judge NO-GO still buys the round" "$js_out"
+js_under "$js_n" 20 "$row: unrelated records cost no mac check"
+
+row=postcap-judge-scan-scope-count
+sflow jss
+count_shim "$tmp/jss-shim" mktemp openssl
+js_out=""; js_rc=0; js_out="$(PATH="$tmp/jss-shim:$PATH" start_round "$cap_fix_head" clean jss)" || js_rc=$?
+js_n="$(count_of "$tmp/jss-shim/openssl.count")"
+js_s="$(snap_count "$tmp/jss-shim/mktemp.count")"
+rm -rf "$tmp/jss-shim"
+js_rc_is "$js_rc" 8 "$row: new work with no record is refused" "$js_out"
+assert_has "$js_out" "new product work after three rounds" "$row: the refusal is the new-work line"
+js_under "$js_n" 20 "$row: unrelated records cost no mac check"
+js_under "$js_s" 21 "$row: unrelated records are not snapshotted"
+
+row=postcap-judge-scan-empty-record-still-refuses
+jflow jse
+mkdir -p "$vscope/fill-empty"
+: > "$vscope/fill-empty/x.md"
+js_out=""; js_rc=0; js_out="$(start_round "$cap_fix_head" clean jse)" || js_rc=$?
+rm -rf "$vscope/fill-empty"
+js_rc_is "$js_rc" 8 "$row: an empty record anywhere still refuses" "$js_out"
+assert_has "$js_out" "cannot read class history" "$row: the refusal is the class check's"
+
+row=postcap-judge-scan-crcr-nogo-still-vetoes
+three_rounds jsc clean
+fix_commit jsc
+scope_judge jsc-1 "$cap_fix_head" lint-only "$cap_r3_head"
+fill_record fill-crcr "**NO-GO** for head \`$cap_fix_head\`.$(printf '\r\r')"
+js_out=""; js_rc=0; js_out="$(start_round "$cap_fix_head" clean jsc)" || js_rc=$?
+rm -rf "$vscope/fill-crcr"
+js_rc_is "$js_rc" 8 "$row: a NO-GO line ended by two CRs still vetoes the scope round" "$js_out"
+assert_has "$js_out" "rules NO-GO for" "$row: the refusal is the veto"
+
+row=postcap-judge-scan-dangling-verdicts-refuses
+if grep -rqsF --include='*.verdicts' -e ' jy-1/' -e ' jbr-1/' "$git_dir/cr-review-rounds"; then
+    pass "$row: a qid of the bucket is consumed"
+else
+    fail "$row: a qid of the bucket is consumed"
+fi
+jflow jsd
+ln -s missing "$git_dir/cr-review-rounds/jsd.verdicts"
+js_out=""; js_rc=0; js_out="$(start_round "$cap_fix_head" clean jsd)" || js_rc=$?
+rm -f "$git_dir/cr-review-rounds/jsd.verdicts"
+js_rc_is "$js_rc" 8 "$row: a dangling .verdicts refuses the judge record" "$js_out"
+assert_has "$js_out" "for class history - delta round refused" "$row: the refusal names the class history"
+assert_lacks "$js_out" "no judge NO-GO is honoured" "$row: the start does not fall through to the head scan"
+
+row=postcap-judge-scan-select-fails-refuses-nogo
+jflow jsfn
+select_shim "$tmp/jsfn-shim" nogo
+js_out=""; js_rc=0; js_out="$(PATH="$tmp/jsfn-shim:$PATH" start_round "$cap_fix_head" clean jsfn)" || js_rc=$?
+rm -rf "$tmp/jsfn-shim"
+js_rc_is "$js_rc" 8 "$row: a failed selection refuses" "$js_out"
+assert_has "$js_out" "verdict selection failed (rc 3) - the judge record is refused" "$row: the refusal names the selection"
+
+row=postcap-judge-scan-select-fails-refuses-scope
+sflow jsfs
+select_shim "$tmp/jsfs-shim" scope
+js_out=""; js_rc=0; js_out="$(PATH="$tmp/jsfs-shim:$PATH" start_round "$cap_fix_head" clean jsfs)" || js_rc=$?
+rm -rf "$tmp/jsfs-shim"
+js_rc_is "$js_rc" 8 "$row: a failed selection refuses" "$js_out"
+assert_has "$js_out" "verdict selection failed (rc 3) - the scope round is refused" "$row: the refusal names the selection"
+
+row=postcap-judge-scan-scope-tree-probe
+sflow jstp
+phase_shim "$tmp/jstp-shim" grep judge-scope 2 '--include=*.verdicts'
+mkdir -p "$tmp/jstp-tmp"
+js_out=""; js_rc=0; js_out="$(TMPDIR="$tmp/jstp-tmp" PATH="$tmp/jstp-shim:$PATH" start_round "$cap_fix_head" clean jstp)" || js_rc=$?
+rm -rf "$tmp/jstp-shim" "$tmp/jstp-tmp"
+js_rc_is "$js_rc" 8 "$row: a failed consumed-tree scan refuses" "$js_out"
+assert_has "$js_out" "- the scope record is refused" "$row: the scope reader names the refusal"
+assert_lacks "$js_out" "- the judge record is refused" "$row: the NO-GO reader did not refuse"
+
+row=postcap-judge-scan-names-step
+jflow jsns-twin
+js_t0="$(date +%s)"
+start_round "$cap_fix_head" clean jsns-twin >/dev/null || fail "$row: the timing start failed"
+js_t=$(( $(date +%s) - js_t0 + 1 ))
+js_b=$(( 2 * js_t + 3 ))
+[ "$js_b" -le 100 ] || js_b=100
+jflow jsns
+mkdir -p "$tmp/jsns-shim"
+cat > "$tmp/jsns-shim/openssl" <<'SHIM'
+#!/usr/bin/env bash
+sleep 300
+SHIM
+chmod +x "$tmp/jsns-shim/openssl"
+js_out=""; js_rc=0; js_out="$(CR_REVIEW_START_TIMEOUT_SECS="$js_b" PATH="$tmp/jsns-shim:$PATH" start_round "$cap_fix_head" clean jsns)" || js_rc=$?
+n=0; while pgrep -f "$tmp/jsns-shim" >/dev/null 2>&1 && [ "$n" -lt 250 ]; do n=$((n + 1)); sleep 0.1; done
+rm -rf "$tmp/jsns-shim"
+js_rc_is "$js_rc" 5 "$row: a hung mac check ends at the bound" "$js_out"
+assert_has "$js_out" "last step: judge-nogo" "$row: the refusal names the reader"
+
+row=postcap-judge-scan-catfile-fails-refuses
+js_l8=""
+for js_f in "$vscope"/jy-1/*.md; do js_l8="$(sed -n 8p "$js_f")"; done
+case "$js_l8" in
+    "**NO-GO** for head"*) pass "$row: the bucket holds a NO-GO on another head" ;;
+    *) fail "$row: the bucket holds a NO-GO on another head (line 8: $js_l8)" ;;
+esac
+jflow jscf
+phase_shim "$tmp/jscf-shim" git judge-nogo 3 cat-file --batch-check
+mkdir -p "$tmp/jscf-tmp"
+js_out=""; js_rc=0; js_out="$(TMPDIR="$tmp/jscf-tmp" PATH="$tmp/jscf-shim:$PATH" start_round "$cap_fix_head" clean jscf)" || js_rc=$?
+rm -rf "$tmp/jscf-shim" "$tmp/jscf-tmp"
+js_rc_is "$js_rc" 8 "$row: a failed cat-file refuses" "$js_out"
+assert_has "$js_out" "(cat-file rc 3) - the judge record is refused" "$row: the refusal names the cat-file"
+
+row=postcap-judge-scan-nogo-snapshot-probe
+jflow jsnp
+phase_shim "$tmp/jsnp-shim" mktemp judge-nogo 1 '*go-verdict-snap*'
+mkdir -p "$tmp/jsnp-tmp"
+js_out=""; js_rc=0; js_out="$(TMPDIR="$tmp/jsnp-tmp" PATH="$tmp/jsnp-shim:$PATH" start_round "$cap_fix_head" clean jsnp)" || js_rc=$?
+rm -rf "$tmp/jsnp-shim" "$tmp/jsnp-tmp"
+js_rc_is "$js_rc" 8 "$row: a failed snapshot refuses" "$js_out"
+assert_has "$js_out" "cannot snapshot a verdict record" "$row: the refusal names the snapshot"
+assert_has "$js_out" "- the judge record is refused" "$row: the NO-GO reader refuses"
+
+row=postcap-judge-scan-scope-snapshot-probe
+sflow jssp
+phase_shim "$tmp/jssp-shim" mktemp judge-scope 1 '*go-verdict-snap*'
+mkdir -p "$tmp/jssp-tmp"
+js_out=""; js_rc=0; js_out="$(TMPDIR="$tmp/jssp-tmp" PATH="$tmp/jssp-shim:$PATH" start_round "$cap_fix_head" clean jssp)" || js_rc=$?
+rm -rf "$tmp/jssp-shim" "$tmp/jssp-tmp"
+js_rc_is "$js_rc" 8 "$row: a failed snapshot refuses" "$js_out"
+assert_has "$js_out" "cannot be read whole" "$row: the refusal names the snapshot"
+assert_has "$js_out" "- the scope round is refused" "$row: the scope reader refuses"
+
+row=postcap-judge-scan-nogo-tree-probe
+jflow jsnt
+phase_shim "$tmp/jsnt-shim" grep judge-nogo 2 '--include=*.verdicts'
+mkdir -p "$tmp/jsnt-tmp"
+js_out=""; js_rc=0; js_out="$(TMPDIR="$tmp/jsnt-tmp" PATH="$tmp/jsnt-shim:$PATH" start_round "$cap_fix_head" clean jsnt)" || js_rc=$?
+rm -rf "$tmp/jsnt-shim" "$tmp/jsnt-tmp"
+js_rc_is "$js_rc" 8 "$row: a failed consumed-tree scan refuses" "$js_out"
+assert_has "$js_out" "cr-review-rounds (grep rc 2) - the judge record is refused" "$row: the refusal names the tree"
+assert_lacks "$js_out" "for a consumed" "$row: the refusal is the probe, not a per-qid scan"
+assert_lacks "$js_out" "- the scope record is refused" "$row: the scope reader is not reached"
+
+cp "$tmp/js-evidence.bak" "$jev/judge-evidence.md"
+rm -rf "$vscope"/fill-* "$vscope"/VE-x-evidence.md
+fi
+if _rounds_part b; then
 
 # RED: without a record a clean test-only commit after the cap gets no round.
 three_rounds scopeok clean
@@ -3138,11 +3522,24 @@ for sx_case in sx-ok sx-unsigned sx-edited sx-other-pr sx-other-branch sx-nogo-b
                 --pr 1 --evidence-file "$jev/judge-evidence.md" --bind-reviewed "$sx_r3") \
                 >/dev/null 2>"$tmp/judge-$sx_case-nogo.err" || fail "judge writes $sx_case-nogo bound" ;;
     esac
-    sx_rc=0; start_round "$sx_head" clean "$sx_case" >/dev/null || sx_rc=$?
+    sx_rc=0; sx_out="$(start_round "$sx_head" clean "$sx_case")" || sx_rc=$?
     assert_eq "$sx_rc" "$sx_want" "$sx_case"
     rm -rf "$vscope/$sx_case-other"
     [ "$sx_want" = 0 ] || assert_eq "$(cat "$git_dir/cr-review-rounds/$sx_case.round")" "3" "$sx_case leaves counter unchanged"
+    case "$sx_case" in
+        sx-nogo-beside|sx-bound-nogo-beside)
+            assert_has "$sx_out" "$sx_case-nogo/judge.md rules NO-GO for $sx_head - the scope round is refused" "$sx_case names the NO-GO that blocks the scope round" ;;
+    esac
 done
+three_rounds sx-unreadable-scan-text clean
+scope_commit sx-unreadable-scan-text tests/test-sx-unreadable-scan-text.sh
+su2_head="$scope_head"
+mkdir -p "$vscope/_x"; : > "$vscope/_x/judge.md"
+su2_rc=0; su2_out="$(start_round "$su2_head" clean sx-unreadable-scan-text)" || su2_rc=$?
+rm -rf "$vscope/_x"
+assert_eq "$su2_rc" "8" "sx-unreadable-scan-text"
+assert_has "$su2_out" "_x/judge.md cannot be read whole" "sx-unreadable-scan-text names the unreadable record"
+assert_has "$su2_out" "the scope round is refused" "sx-unreadable-scan-text refuses the scope round"
 
 # An unknown scope word is refused.
 three_rounds scopeword clean

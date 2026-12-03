@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { resolveSecrets } from '../../lib/resolve-secrets.mjs';
+import { checkJiraDestination as checkDestination } from '../src/jira-destination.mjs';
 import { envFilePath, readEnvFile, stationJiraBaseUrl, underTest } from './env-file.js';
 import { isJiraRead, jiraIsLoopback, liveTestGuard, liveTestUploadGuard, testJiraPostRefused } from './live-test-guard.js';
 import { addOnly, mechanismOf, preRead, recordVersionWrite, requestedSet, setOf, versionWriteScope, type Getter, type WriteRequest } from './release/version-writes.js';
@@ -14,7 +15,7 @@ const DOTENV_KEYS = new Set([
   'JIRA_SEVERITY_FIELD', 'JIRA_BOARD_ID', 'CONFLUENCE_EMAIL', 'CONFLUENCE_API_TOKEN',
 ]);
 
-const CONFIG_KEYS = new Set(['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_PROJECT_KEY']);
+const CONFIG_KEYS = new Set(['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_PROJECT_KEY', 'JIRA_ALLOW_HOST', 'FLEET_ASSIGNEES']);
 
 // The credentials a station secrets move takes out of .env. The one resolver is asked before
 // .env is read (environment, credentials directory, keyring, then .env), so a
@@ -57,6 +58,7 @@ export function loadEnvFile(envPath: string): void {
 export function normalizeEnv(): void {
   for (const key of [
     'JIRA_BASE_URL',
+    'JIRA_ALLOW_HOST',
     'JIRA_EMAIL',
     'JIRA_API_TOKEN',
     'JIRA_PROJECT_KEY',
@@ -87,6 +89,11 @@ function ensureEnvLoaded(): void {
 }
 if (!underTest()) ensureEnvLoaded();
 
+export function checkJiraDestination(raw: string, what: string): string {
+  ensureEnvLoaded();
+  return checkDestination(raw, what, process.env.JIRA_ALLOW_HOST);
+}
+
 export const baseUrl = (): string => {
   ensureEnvLoaded();
   // No hardcoded default. A stranger who sets a token but
@@ -99,7 +106,7 @@ export const baseUrl = (): string => {
         'and re-run. See .env.example + docs/setup/new-machine.md.',
     );
   }
-  return url;
+  return checkJiraDestination(url, 'JIRA_BASE_URL');
 };
 
 export const projectKey = (): string => {
@@ -397,6 +404,7 @@ export async function uploadMultipart(
   if (!existsSync(filePath)) {
     throw new Error(`attachment not found: ${filePath}`);
   }
+  checkJiraDestination(url, 'the upload URL');
   await liveTestUploadGuard(url, baseUrl, hookGetter(auth));
   refuseTestWrite(`POST ${url}`, url);
   const data = readFileSync(filePath);
@@ -426,12 +434,21 @@ export function uploadAttachment(issueKey: string, filePath: string): Promise<un
 }
 
 export async function downloadTo(fullUrl: string, outPath: string, auth: string = authHeader()): Promise<number> {
+  checkJiraDestination(fullUrl, 'the download URL');
   const { res, body } = await fetchWithDeadline(`GET ${fullUrl}`, fullUrl, { headers: { Authorization: auth } }, true, true);
   const buf = body as Buffer;
   assertAuthenticated(res);
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${buf.toString('utf8', 0, 500)}`);
   writeFileSync(outPath, buf);
   return buf.length;
+}
+
+export const myself = (req: typeof request = request): Promise<{ accountId: string }> =>
+  req<{ accountId: string }>('GET', '/myself');
+
+export function fleetAssignees(): string[] {
+  ensureEnvLoaded();
+  return (process.env.FLEET_ASSIGNEES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 }
 
 // Jira accountIds are 24-hex or "<provider>:<uuid>"; an '@' means it's an email.

@@ -5,13 +5,13 @@ set -u
 
 CODEX_PROXY_BASE_URL="${CODEX_PROXY_BASE_URL:-http://127.0.0.1:8317}"
 # Model names are whatever the local CLIProxyAPI /v1/models exposes for the
-# authed codex subscription (gpt-6.1-sol at ship time). All overridable per task.
-CODEX_MODEL="${CODEX_MODEL:-gpt-6.1-sol}"
+# authenticated Codex subscription. All overridable per task.
+CODEX_MODEL="${CODEX_MODEL:-gpt-6.2-sol}"
 CODEX_HAIKU="${CODEX_HAIKU:-$CODEX_MODEL}"
 CODEX_SUBAGENT_MODEL="${CODEX_SUBAGENT_MODEL:-$CODEX_MODEL}"
 # CODEX_CONTEXT_WINDOW feeds CLAUDE_CODE_AUTO_COMPACT_WINDOW (export block below)
 # so Claude Code budgets against a real number instead of its ~200k default for
-# the unrecognized gpt-6.1-sol slug — the twin of claude-glm's GLM_CONTEXT_WINDOW.
+# the unrecognized gpt-6.2-sol slug — the twin of claude-glm's GLM_CONTEXT_WINDOW.
 # gpt-5.6's actual window is ~372k (95% effective ~353k, openai/codex#32486). The
 # 272000 default is the COST-OPTIMAL compaction point, NOT a hard ceiling: input
 # past 272k bills 2x input / 1.5x output for the whole request, so compacting at
@@ -49,7 +49,7 @@ CONFIG_DIR="${HOME}/.claude-codex"
 # under ~/.claude, so the mtime-based staleness checks below never fire and an
 # already-seeded machine would silently keep the old seeded content forever. A
 # mismatch forces exactly one re-seed.
-SEED_VERSION="5"
+SEED_VERSION="6"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # CLAUDE_CODEX_SRT_PROFILE=<impl|research> runs this whole launcher
@@ -482,8 +482,9 @@ if (j.permissions.deny!==undefined && !Array.isArray(j.permissions.deny)) { cons
 const dn=j.permissions.deny||[];
 for (const r of A) if (!dn.includes(r)) dn.push(r);
 j.permissions.deny=dn;
+require(process.argv[3]).sanitize(j, process.argv[4]);
 fs.writeFileSync(process.argv[2], JSON.stringify(j,null,2));
-' "$1" "$2"
+' "$1" "$2" "$HERE/lib/user-scope-filter.cjs" "$HERE/.."
 }
 
 seed_fail() { # $1 = failing-operation detail — abort seeding, never mark it seeded
@@ -520,7 +521,7 @@ seed_after_leaves() {
     # this launcher the way ANTHROPIC_*/CLAUDE_CODE_USE_* are — so a
     # newline-bearing value must not land verbatim in agent instructions.
     # Degrade to a generic phrase outside a plain slug shape; the common case
-    # (gpt-6.1-sol) is unaffected.
+    # (gpt-6.2-sol) is unaffected.
     stanza_model="$(codex_stanza_model)"
     cat >> "$CONFIG_DIR/CLAUDE.md" <<EOF || seed_fail "append the claudex model-identity stanza to CLAUDE.md"
 
@@ -833,7 +834,7 @@ export ANTHROPIC_MODEL="$CODEX_MODEL"
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="$CODEX_HAIKU"
 export ANTHROPIC_DEFAULT_SONNET_MODEL="${CLASSIFIER_MODEL:-$CODEX_MODEL}"
 export ANTHROPIC_DEFAULT_OPUS_MODEL="$CODEX_MODEL"
-# Client-side auto classifier through the gateway: the billing notice holds the first action of an unattended leg,
+# Client-side auto classifier through the gateway: the billing notice holds the first action of an unattended worker,
 # remove this temporary switch when safeguards/safeguard_results pass through.
 # https://code.claude.com/docs/en/llm-gateway-protocol#feature-pass-through
 # The client-side classifier uses claude-sonnet-5 when the proxy serves it.
@@ -847,7 +848,7 @@ export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$CODEX_CONTEXT_WINDOW"
 # modelWindow falls back to a hardcoded 200000 — so this launcher's 272000 was
 # silently clamped to 200000 and CODEX_CONTEXT_WINDOW never took effect.
 # CLAUDE_CODE_MAX_CONTEXT_TOKENS is the documented lever that declares the
-# window (honored precisely for a non-`claude-` slug like gpt-6.1-sol), and it
+# window (honored precisely for a non-`claude-` slug like gpt-6.2-sol), and it
 # is fed the SAME value on purpose: min(o,c) with o == c is c for every value a
 # caller picks, so the clamp becomes structurally unreachable rather than merely
 # unlikely. Deliberately NOT setting
@@ -860,7 +861,7 @@ export CLAUDE_CODE_ALWAYS_ENABLE_EFFORT=1
 export CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY=3
 export ENABLE_TOOL_SEARCH=false
 # Unset effort defaults to xhigh upstream and reaches Codex verbatim; decision
-# 223 makes gpt-6.1-sol at xhigh the claudex default, so pin it explicitly.
+# 223 sets xhigh as the claudex default effort, so pin it explicitly.
 # Per-dispatch CLAUDE_CODE_EFFORT_LEVEL still wins; the env sweeps deliberately
 # leave it untouched. Avoid `max`, whose Codex juice is undocumented.
 export CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL:-xhigh}"

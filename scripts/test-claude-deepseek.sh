@@ -25,11 +25,13 @@ process.stdout.write(process.env.BALANCE_RESPONSE);
  fs.writeFileSync(path.join(bin,'claude'),`#!/usr/bin/env node
 require('fs').writeFileSync(process.env.CAPTURE_CHILD,JSON.stringify({env:process.env,argv:process.argv.slice(2)}));process.exit(Number(process.env.CHILD_EXIT||0));
 `,{mode:0o755});
- const env={...process.env,HOME:home,PATH:bin+':'+process.env.PATH,DEEPSEEK_API_KEY:'ds-hermetic-secret',HIMMEL_DEEPSEEK_INFERENCE_OK:'1',CLAUDE_DEEPSEEK_DOTENV_ROOT:work,CLAUDE_DEEPSEEK_CWD:path.dirname(scripts),CAPTURE_CURL:path.join(root,'curl.jsonl'),CAPTURE_CHILD:path.join(root,'child.json'),BALANCE_RESPONSE:JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'50.00',granted_balance:'0',topped_up_balance:'50.00'}]})};
+ const env={...process.env,HOME:home,PATH:bin+':'+process.env.PATH,DEEPSEEK_API_KEY:'ds-hermetic-secret',HIMMEL_DEEPSEEK_INFERENCE_OK:'1',CLAUDE_DEEPSEEK_DOTENV_ROOT:work,HIMMEL_SECRETS_KEYRING:'off',CLAUDE_DEEPSEEK_CWD:path.dirname(scripts),CAPTURE_CURL:path.join(root,'curl.jsonl'),CAPTURE_CHILD:path.join(root,'child.json'),BALANCE_RESPONSE:JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'50.00',granted_balance:'0',topped_up_balance:'50.00'}]})};
  return {root,home,bin,work,env};
 }
 function run(f, want=0, args=[]) {
- const r=cp.spawnSync('bash',[launcher,...args],{env:f.env,cwd:f.cwd||path.dirname(scripts),encoding:'utf8'});
+ // A mode-000 working directory cannot be spawned into: enter it first, then lock it.
+ const argv=f.lockCwd?['-c','cd "$1" && chmod 000 . && shift && exec bash "$@"','_',f.cwd,launcher,...args]:[launcher,...args];
+ const r=cp.spawnSync('bash',argv,{env:f.env,cwd:f.lockCwd?f.home:f.cwd||path.dirname(scripts),encoding:'utf8'});
  assert.strictEqual(r.status,want,'exit '+r.status+' want '+want+'; '+r.stderr);
  if(want!==0) assert(!fs.existsSync(f.env.CAPTURE_CHILD),'Claude launched after refusal');
  assert(!(r.stdout+r.stderr).includes('ds-hermetic-secret'),'secret leaked in output');
@@ -46,6 +48,7 @@ test('missing station opt-in refuses before network',()=>{const f=setup(); delet
 for(const flag of ['0','true','yes','2',' 1']) test('invalid station flag '+JSON.stringify(flag)+' refuses',()=>{const f=setup();f.env.HIMMEL_DEEPSEEK_INFERENCE_OK=flag;run(f,3);});
 test('dotenv-only opt-in refuses even when key loads',()=>{const f=setup();delete f.env.HIMMEL_DEEPSEEK_INFERENCE_OK;delete f.env.DEEPSEEK_API_KEY;fs.writeFileSync(path.join(f.work,'.env'),'DEEPSEEK_API_KEY="ds-hermetic-secret"\nHIMMEL_DEEPSEEK_INFERENCE_OK=1\n');run(f,3);assert(!fs.existsSync(f.env.CAPTURE_CURL));});
 test('documented routing, labels, auto-mode, args and balance log',()=>{const f=setup();const r=run(f,0,['--model','sonnet','hello']);const c=child(f);for(const [k,v] of Object.entries({ANTHROPIC_BASE_URL:'https://api.deepseek.com/anthropic',ANTHROPIC_AUTH_TOKEN:'ds-hermetic-secret',ANTHROPIC_API_KEY:'',ANTHROPIC_MODEL:'sonnet',ANTHROPIC_DEFAULT_OPUS_MODEL:'deepseek-flash[1m]',ANTHROPIC_DEFAULT_SONNET_MODEL:'deepseek-flash[1m]',ANTHROPIC_DEFAULT_HAIKU_MODEL:'deepseek-flash',CLAUDE_CODE_SUBAGENT_MODEL:'deepseek-flash',CLAUDE_CODE_AUTO_COMPACT_WINDOW:'786432',CLAUDE_CODE_MAX_CONTEXT_TOKENS:'786432',CLAUDE_CODE_AUTO_MODE_SERVER:'0',CLAUDE_CODE_EFFORT_LEVEL:'max'})) assert.strictEqual(c.env[k],v,k);for(const tier of ['OPUS','SONNET','HAIKU'])assert(c.env['ANTHROPIC_DEFAULT_'+tier+'_MODEL_NAME'].includes('DeepSeek'));assert.deepStrictEqual(c.argv,['--model','sonnet','hello']);assert(!JSON.stringify(c.argv).includes('ds-hermetic-secret'));assert(r.stderr.includes('lane=deepseek')&&r.stderr.includes('balance=50.00'));assert(fs.readFileSync(f.env.CAPTURE_CURL,'utf8').includes('https://api.deepseek.com/user/balance'));});
+test('an ambient helper backstop never replaces the lane own helper model',()=>{const f=setup();f.env.CLAUDE_CODE_SUBAGENT_MODEL='sonnet';f.env.CLAUDE_CODE_SUBAGENT_EFFORT='medium';run(f);assert.strictEqual(child(f).env.CLAUDE_CODE_SUBAGENT_MODEL,'deepseek-flash');});
 test('the launching session identity never reaches the child',()=>{const f=setup();f.env.CLAUDE_JOB_DIR='/leaked/job';f.env.CLAUDE_CODE_MESSAGING_SOCKET='/leaked/sock';f.env.CLAUDE_CODE_MESSAGING_TOKEN='leaked-token';run(f);const c=child(f);assert.strictEqual(c.env.ANTHROPIC_MODEL,'sonnet','env capture missing');for(const k of ['CLAUDE_JOB_DIR','CLAUDE_CODE_MESSAGING_SOCKET','CLAUDE_CODE_MESSAGING_TOKEN'])assert(!(k in c.env),k+' reached the child');});
 test('seeded settings drop env CLAUDE_CODE_AUTO_MODE_SERVER',()=>{const f=setup();run(f,0);const j=JSON.parse(fs.readFileSync(path.join(f.home,'.claude-deepseek','settings.json'),'utf8'));assert(!Object.keys(j.env).some(k=>k.toUpperCase()==='CLAUDE_CODE_AUTO_MODE_SERVER'));assert.strictEqual(j.env.KEEP,'yes');});
 test('seed pre-approves the CLAUDE.md external imports on an already-trusted config',()=>{const f=setup();const dir=path.join(f.home,'.claude-deepseek');fs.mkdirSync(dir);const config=path.join(dir,'.claude.json');fs.writeFileSync(config,JSON.stringify({hasCompletedOnboarding:true,projects:{[primary]:{hasTrustDialogAccepted:true}}}));run(f);const j=JSON.parse(fs.readFileSync(config,'utf8'));assert.strictEqual(j.projects[primary].hasClaudeMdExternalIncludesApproved,true);assert.strictEqual(j.projects[primary].hasClaudeMdExternalIncludesWarningShown,true);});
@@ -62,8 +65,29 @@ test('extraction cell cannot authorize inference',()=>{const f=setup();matrix(f,
 for(const response of [JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'2.99'}]}),JSON.stringify({is_available:false,balance_infos:[{currency:'USD',total_balance:'50'}]}),'{}','not json',JSON.stringify({is_available:true,balance_infos:[{currency:'CNY',total_balance:'50'}]}),JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:null}]}),JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'NaN'}]})]) test('unavailable, low or unknown balance refuses '+response,()=>{const f=setup();f.env.BALANCE_RESPONSE=response;run(f,5);});
 test('exact balance floor accepted',()=>{const f=setup();f.env.BALANCE_RESPONSE=JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'3.00'}]});run(f);});
 test('custom balance floor enforced',()=>{const f=setup();f.env.DEEPSEEK_MIN_BALANCE_USD='51';run(f,5);});
-test('missing key refuses',()=>{const f=setup();delete f.env.DEEPSEEK_API_KEY;run(f,2);});
+test('missing key refuses',()=>{const f=setup();delete f.env.DEEPSEEK_API_KEY;assert(run(f,2).stderr.includes('DEEPSEEK_API_KEY missing'));});
 test('malformed seed refuses',()=>{const f=setup();fs.mkdirSync(path.join(f.home,'.claude-deepseek'));fs.writeFileSync(path.join(f.home,'.claude-deepseek','.claude.json'),'{');run(f,4);});
+const phiLib=path.join(scripts,'guardrails','testlib-phi-dirs.sh');
+function phi(...args){const r=cp.spawnSync('bash',['-c','. "$1" && shift && "$@"','_',phiLib,...args],{encoding:'utf8'});assert.strictEqual(r.status,0,args.join(' ')+': '+r.stderr);return r.stdout.replace(/\n$/,'');}
+const needsChmod=['C8','C9','C12','C13','C14','C17','C22','C23'];
+for(const id of phi('phi_dirs_cases').split('\n')){
+ if(needsChmod.includes(id)&&process.getuid()===0){console.log('skip: '+id+' — chmod 000 takes nothing away from root');continue;}
+ const reader=phi('phi_dirs_expect',id,'reader'), covered=reader.startsWith('covered'), unreadable=reader==='unreadable';
+ test('PHI list row '+id+' ('+reader+')',()=>{
+  const f=setup();phi('phi_dirs_build',id,f.home);
+  try {
+   const override=phi('phi_dirs_expect',id,'override');
+   delete f.env.CLAUDE_GLM_CONFIG_DIR;
+   if(override.startsWith('home:'))f.env.CLAUDE_GLM_CONFIG_DIR=path.join(f.home,override.slice(5));
+   if(override.startsWith('rel:'))f.env.CLAUDE_GLM_CONFIG_DIR=override.slice(4);
+   const permittedUnlessListed=path.join(f.home,id==='C22'?'work':'phi-root-fixture');
+   f.cwd=permittedUnlessListed;f.env.HANDOVER_DIR=permittedUnlessListed;f.lockCwd=id==='C22';
+   const r=run(f,covered||unreadable?3:0);
+   if(covered)assert(r.stderr.includes('guarded workspace'),r.stderr);
+   if(phi('phi_dirs_expect',id,'rc_roots')==='2')assert(r.stderr.includes('unprovable: '),r.stderr);
+  } finally { phi('phi_dirs_restore',f.home); }
+ });
+}
 for(const root of roots)fs.rmSync(root,{recursive:true,force:true});
 console.log(count+' passed; '+fails+' failed');process.exit(fails?1:0);
 NODE

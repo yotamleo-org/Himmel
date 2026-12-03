@@ -16,6 +16,7 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="${MBA_SRC:-$HERE/merge-block-alert.sh}"
 PASS=0; FAIL=0
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_NAME
 pass() { PASS=$((PASS + 1)); }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
 eq()   { if [ "$2" = "$3" ]; then pass; else fail "$1 (want '$2', got '$3')"; fi; }
@@ -43,13 +44,28 @@ echo "bun $*" >> "$BUN_LOG"
 EOF
 chmod +x "$TMP/bin/bun"
 
+cat > "$TMP/bin/branch-stub" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${MBA_STUB_BRANCH:-}"
+EOF
+chmod +x "$TMP/bin/branch-stub"
+export MERGE_BLOCK_ALERT_PR_BRANCH_CMD="$TMP/bin/branch-stub"
+export MERGE_BLOCK_ALERT_HANDOVER_DIR="$TMP/no-handovers"
+unset MBA_STUB_BRANCH MBA_HANDOVER_ROOT
+
 ACCESS="$TMP/access.json"
 printf '{"allowFrom":["-100777","555","666"]}\n' > "$ACCESS"
 
 # alert <case> [env...] -- <repo> <pr> <head> <rule...>; prints stderr to $TMP/err
 new_case() {
-    CASE="$TMP/$1"; mkdir -p "$CASE"
-    : > "$CASE/alerts.log"; : > "$CASE/bun.log"
+    CASE="$TMP/$1"; mkdir -p "$CASE" "$CASE/bridge/consoles" "$CASE/proc"
+    : > "$CASE/alerts.log"; : > "$CASE/bun.log"; : > "$CASE/pgrep.pids"
+    # shellcheck disable=SC2016  # the stub expands $0 when it runs
+    printf '%s\n' '#!/usr/bin/env bash' \
+        'echo x >> "$(dirname "$0")/pgrep.calls"' \
+        '[ "${1:-}" = -x ] && [ -s "$(dirname "$0")/pgrep.pids" ] || exit 1' \
+        'cat "$(dirname "$0")/pgrep.pids"' > "$CASE/pgrep"
+    chmod +x "$CASE/pgrep"
 }
 run_alert() {
     # $1 = case dir; remaining = merge_block_alert args. Env comes from the caller.
@@ -58,7 +74,9 @@ run_alert() {
         # shellcheck disable=SC1090
         . "$LIB"
         MERGE_BLOCK_ALERT_DIR="$c/sentinels" ALERT_LOG="$c/alerts.log" BUN_LOG="$c/bun.log" \
-        TELEGRAM_ACCESS_PATH="${ACCESS_OVERRIDE:-$ACCESS}" \
+        MERGE_BLOCK_ALERT_HANDOVER_DIR="${MBA_HANDOVER_ROOT-$c/handovers}" \
+        TELEGRAM_ACCESS_PATH="${ACCESS_OVERRIDE:-$ACCESS}" MERGE_WATCH_ALERT_BRIDGE_ROOT="$c/bridge" \
+        CLAUDE_SESSIONS_PROC="$c/proc" CLAUDE_SESSIONS_PGREP="${PGREP_OVERRIDE:-$c/pgrep}" \
         merge_block_alert "$@" 2>>"$c/err"
     )
 }
@@ -154,7 +172,7 @@ new_case c7b
     MERGE_BLOCK_ALERT_DIR="$CASE/sentinels" TELEGRAM_ACCESS_PATH="$ACCESS" \
     merge_block_alert octo/demo 42 aaaaaaaaaaaa "rule" 2>>"$CASE/err"
 )
-if grep -q 'chief-route.ts reply 555 MERGE-BLOCKED octo/demo#42' "$CASE/bun.log"; then pass; else fail "7: control — with a sandbox BRIDGE_ROOT the default sender runs bun chief-route.ts reply <chat> (got: $(cat "$CASE/bun.log"))"; fi
+if grep -q 'chief-route.ts reply --kind merge-blocked 555 MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa' "$CASE/bun.log"; then pass; else fail "7: control — with a sandbox BRIDGE_ROOT the default sender runs bun chief-route.ts reply --kind merge-blocked <chat> (got: $(cat "$CASE/bun.log"))"; fi
 
 # --- 7c. a hung MERGE_BLOCK_ALERT_CMD is bounded ---------------
 # The seam runs under the same bound as the bun send, so a sender that never
@@ -186,12 +204,28 @@ run_watch_alert() {
         # shellcheck disable=SC1090
         . "$LIB"
         MERGE_BLOCK_ALERT_DIR="$c/sentinels" ALERT_LOG="$c/alerts.log" BUN_LOG="$c/bun.log" \
+        MERGE_BLOCK_ALERT_HANDOVER_DIR="$c/handovers" \
         TELEGRAM_ACCESS_PATH="${ACCESS_OVERRIDE:-$ACCESS}" MERGE_WATCH_ALERT_BRIDGE_ROOT="$c/bridge" \
+        CLAUDE_SESSIONS_PROC="$c/proc" CLAUDE_SESSIONS_PGREP="${PGREP_OVERRIDE:-$c/pgrep}" \
         merge_watch_alert "$@" 2>>"$c/err"
     )
 }
-chief_case() { mkdir -p "$1/bridge/consoles"; : > "$1/bridge/consoles/$2.md"; }
+chief_inbox() { mkdir -p "$1/bridge/consoles"; : > "$1/bridge/consoles/$2.md"; }
+chief_wait() { printf 'hb=%s pid=%s key=- tick=ok state=%s%s\n' "$(( $(date +%s) - ${3:-0} ))" "$$" "${4:-waiting}" "${5:+ exit=$5}" > "$1/bridge/consoles/$2.md.wait"; }
+chief_census() {
+    local pid=$((40000 + $(count "$1/pgrep.pids")))
+    mkdir -p "$1/proc/$pid"; printf 'claude\0-n\0%s\0' "$2" > "$1/proc/$pid/cmdline"
+    echo "$pid" >> "$1/pgrep.pids"
+}
+chief_case() { chief_inbox "$1" "$2"; chief_wait "$1" "$2"; chief_census "$1" "$2"; }
+mk_author_repo() {
+    git init --quiet "$1" &&
+    git -C "$1" -c user.email=t@t -c user.name=t commit --allow-empty -m c1 --quiet --no-verify &&
+    git -C "$1" -c user.email=t@t -c user.name=t commit --allow-empty -m c2 --quiet --no-verify &&
+    printf '%s %s\n' "$(git -C "$1" rev-parse HEAD~1)" "$(git -C "$1" rev-parse HEAD)"
+}
 
+if command -v timeout >/dev/null 2>&1; then
 # --- 8. post-GO chief-worker red (MERGE_WATCH_POST_GO=1, set by
 #        merge-on-green) -> NO operator DM, one chief-inbox line (row a) ----
 new_case c8
@@ -203,12 +237,13 @@ eq "8: no operator DM" 0 "$(count "$CASE/alerts.log")"
 eq "8: exactly one chief-inbox line" 1 "$(count "$CASE/bridge/consoles/opsdesk.md")"
 if grep -q '\[merge-watch octo/demo#42\] MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa: required check(s) FAILED: tests' "$CASE/bridge/consoles/opsdesk.md"; then pass; else fail "8: chief line carries the merge-watch tag and text (got: $(cat "$CASE/bridge/consoles/opsdesk.md" 2>/dev/null))"; fi
 
-# --- 9. merge_block_alert (a refused merge) still DMs the operator even in a
-#        chief-worker context -- merge-on-green.sh/pr-merge.sh call this
-#        directly, unchanged, so a genuine merge refusal always pages (row b)
+else
+    echo "  SKIP: case 8 needs GNU timeout"
+fi
+
 new_case c9
 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "gh pr merge refused"
-eq "9: merge_block_alert ignores chief context, DMs the operator" 1 "$(count "$CASE/alerts.log")"
+eq "9: chief worker with no live chief, DMs the operator" 1 "$(count "$CASE/alerts.log")"
 
 # --- 10. no chief resolvable -> check-ci red still DMs the operator (row c,
 #          today's behaviour) -----------------------------------------------
@@ -225,6 +260,7 @@ MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=ghost run_watch_a
 eq "10c: chief name set but its inbox was never armed -> operator DM" 1 "$(count "$CASE/alerts.log")"
 eq "10c: the never-armed inbox is NOT created" "absent" "$([ -e "$CASE/bridge/consoles/ghost.md" ] && echo present || echo absent)"
 
+if command -v timeout >/dev/null 2>&1; then
 # --- 11. dedupe holds for the watch channel, independent of the operator
 #          channel (row d) ---------------------------------------------------
 new_case c11
@@ -236,7 +272,12 @@ eq "11: still no operator DM" 0 "$(count "$CASE/alerts.log")"
 # a prior watch alert must not suppress a later genuine merge-refusal DM for
 # the SAME (repo, PR, head) -- separate sentinel domains.
 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "gh pr merge refused"
-eq "11: a later merge_block_alert for the same head still DMs (separate sentinel from .watch)" 1 "$(count "$CASE/alerts.log")"
+eq "11: a later merge_block_alert for the same head is still delivered (separate sentinel from .watch)" 2 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+eq "11: and it reaches the live chief, not the operator (no console name set)" 0 "$(count "$CASE/alerts.log")"
+
+else
+    echo "  SKIP: case 11 needs GNU timeout"
+fi
 
 # --- 12. .watch sentinel create fails for a reason OTHER than already-
 #          existing, while the plain (non-.watch) sentinel merge_block_alert's
@@ -286,16 +327,17 @@ rc2=$?
 eq "13: a missing file returns nonzero" 1 "$rc2"
 eq "13: a missing file is NOT created" "absent" "$([ -e "$f2" ] && echo present || echo absent)"
 
-# --- 14. HIMMEL_TEST_FIXTURE=1 with no bridge root named -> the chief route
-#         refuses the DEFAULT $HOME inbox (test-check-ci.sh once wrote
-#         fixture lines into the live chief inbox). Case 8 is the control.
 new_case c14
 mkdir -p "$CASE/home/.claude/handover/bridge/consoles"
 : > "$CASE/home/.claude/handover/bridge/consoles/opsdesk.md"
+chief_wait "$CASE/home/.claude/handover" "opsdesk" 0 waiting
+chief_census "$CASE" opsdesk
 (
+    unset MERGE_BLOCK_ALERT_CMD
     # shellcheck disable=SC1090
     . "$LIB"
-    HOME="$CASE/home" HIMMEL_TEST_FIXTURE=1 BRIDGE_ROOT='' MERGE_WATCH_ALERT_BRIDGE_ROOT='' \
+    PATH="$TMP/bin:$PATH" HOME="$CASE/home" HIMMEL_TEST_FIXTURE=1 BRIDGE_ROOT='' MERGE_WATCH_ALERT_BRIDGE_ROOT='' \
+    CLAUDE_SESSIONS_PROC="$CASE/proc" CLAUDE_SESSIONS_PGREP="$CASE/pgrep" \
     MERGE_BLOCK_ALERT_DIR="$CASE/sentinels" ALERT_LOG="$CASE/alerts.log" BUN_LOG="$CASE/bun.log" \
     TELEGRAM_ACCESS_PATH="$ACCESS" MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk \
     merge_watch_alert octo/demo 42 aaaaaaaaaaaa "required check(s) FAILED: tests" 2>>"$CASE/err"
@@ -303,19 +345,114 @@ mkdir -p "$CASE/home/.claude/handover/bridge/consoles"
 rc=$?
 eq "14: returns 0" 0 "$rc"
 eq "14: the default-path chief inbox gains no line" 0 "$(count "$CASE/home/.claude/handover/bridge/consoles/opsdesk.md")"
-eq "14: no operator DM" 0 "$(count "$CASE/alerts.log")"
+eq "14: no bun call" 0 "$(count "$CASE/bun.log")"
+eq "14: no sentinel file is left" 0 "$(find "$CASE/sentinels" -type f 2>/dev/null | wc -l | tr -d ' ')"
 
 # --- 15. a PRE-GO chief-worker red (no MERGE_WATCH_POST_GO) never
 #         reaches the chief inbox or the operator: the worker owns it, it has
 #         the exit code. Case 8 is the control (same call, post-GO).
 new_case c15
 chief_case "$CASE" opsdesk
-HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "required check(s) FAILED: tests"
+HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" --red octo/demo 42 aaaaaaaaaaaa "required check(s) FAILED: tests"
 rc=$?
 eq "15: returns 0" 0 "$rc"
 eq "15: no chief-inbox line pre-GO" 0 "$(count "$CASE/bridge/consoles/opsdesk.md")"
 eq "15: no operator DM pre-GO" 0 "$(count "$CASE/alerts.log")"
 if grep -q 'MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa: required check(s) FAILED: tests' "$CASE/err"; then pass; else fail "15: the MERGE-BLOCKED line still prints on stderr for the worker"; fi
+
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_NAME MERGE_WATCH_POST_GO
+AREPO="$TMP/arepo"
+AREPO_SHAS=$(mk_author_repo "$AREPO") || { echo "  FAIL: mk_author_repo"; exit 1; }
+C1=${AREPO_SHAS% *}; C2=${AREPO_SHAS#* }
+author_watch() { local c="$1"; shift; ( cd "$AREPO" && run_watch_alert "$c" "$@" ); }
+author_rec() { printf '%s/sentinels/octo_demo__42__%s.author' "$1" "$2"; }
+has_author() { [ -f "$(author_rec "$1" "$2")" ] && echo present || echo absent; }
+
+new_case a1
+author_watch "$CASE" --red octo/demo 42 "$C2" "required check(s) FAILED: x"
+eq "11274-author-watch: no DM" 0 "$(count "$CASE/alerts.log")"
+if grep -q "your own PR's watch: not sent" "$CASE/err"; then pass; else fail "11274-author-watch: stderr says not sent (got: $(cat "$CASE/err"))"; fi
+if grep -q -- '--red' "$CASE/err"; then fail "11274-author-watch: stderr carries --red"; else pass; fi
+eq "11274-author-watch: .author record" present "$(has_author "$CASE" "$C2")"
+if grep -q 'lane=unmarked' "$(author_rec "$CASE" "$C2")" 2>/dev/null; then pass; else fail "11274-author-watch: .author has lane=unmarked"; fi
+
+new_case a1b
+author_watch "$CASE" --red octo/demo 42 "$C1" "required check(s) FAILED: x"
+eq "11274-author-child: no DM" 0 "$(count "$CASE/alerts.log")"
+eq "11274-author-child: .author record" present "$(has_author "$CASE" "$C1")"
+
+new_case a1c
+chief_case "$CASE" opsdesk
+HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk author_watch "$CASE" --red octo/demo 42 "$C2" "required check(s) FAILED: x"
+eq "11274-author-leg: no DM" 0 "$(count "$CASE/alerts.log")"
+eq "11274-author-leg: no chief-inbox line" 0 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+if grep -q 'lane=leg' "$(author_rec "$CASE" "$C2")" 2>/dev/null; then pass; else fail "11274-author-leg: .author has lane=leg"; fi
+
+new_case a1d
+(
+    cd "$AREPO" || exit 1
+    # shellcheck disable=SC1090
+    . "$LIB"
+    unset MERGE_BLOCK_ALERT_DIR
+    HIMMEL_TEST_FIXTURE=1 ALERT_LOG="$CASE/alerts.log" TELEGRAM_ACCESS_PATH="$ACCESS" \
+    merge_watch_alert --red octo/demo 42 "$C2" "required check(s) FAILED: x" 2>>"$CASE/err"
+)
+if grep -q "your own PR's watch: not sent" "$CASE/err"; then pass; else fail "11274-author-fixture-no-dir: the author path ran (got: $(cat "$CASE/err"))"; fi
+eq "11274-author-fixture-no-dir: no .author under the repo's own sentinel dir" 0 \
+    "$(set -- "$AREPO"/.git/himmel-merge-block-alert/*.author; if [ -e "$1" ]; then echo $#; else echo 0; fi)"
+
+new_case a1e
+author_watch "$CASE" --red octo/demo 42 "$C2" "required check(s) FAILED: x"
+first_rec=$(cat "$(author_rec "$CASE" "$C2")" 2>/dev/null)
+HIMMEL_CONSOLE_LEG=1 author_watch "$CASE" --red octo/demo 42 "$C2" "required check(s) FAILED: y"
+eq "11274-author-first-wins: a second author call keeps the first record (and its at=)" "$first_rec" "$(cat "$(author_rec "$CASE" "$C2")" 2>/dev/null)"
+case "$first_rec" in *at=*) pass ;; *) fail "11274-author-first-wins: the first record has an at= (got: $first_rec)" ;; esac
+
+OTHER=0123456789abcdef0123456789abcdef01234567
+new_case a2
+author_watch "$CASE" --red octo/demo 42 "$OTHER" "required check(s) FAILED: x"
+eq "11274-other-head: one DM" 1 "$(count "$CASE/alerts.log")"
+case "$(cat "$CASE/alerts.log")" in "555|MERGE-BLOCKED octo/demo#42 "*) pass ;; *) fail "11274-other-head: DM text starts MERGE-BLOCKED octo/demo#42 (got: $(cat "$CASE/alerts.log"))" ;; esac
+if grep -q -- '--red' "$CASE/alerts.log"; then fail "11274-other-head: the DM carries --red"; else pass; fi
+eq "11274-other-head: no .author" absent "$(has_author "$CASE" "$OTHER")"
+
+new_case a2b
+NOREPO_PARENT=$(cd "$TMP" && pwd -P)/norepo
+mkdir -p "$NOREPO_PARENT/sub"
+( cd "$NOREPO_PARENT/sub" && GIT_CEILING_DIRECTORIES="$NOREPO_PARENT" run_watch_alert "$CASE" --red octo/demo 42 "$C2" "required check(s) FAILED: x" )
+eq "11274-no-repo: one DM" 1 "$(count "$CASE/alerts.log")"
+eq "11274-no-repo: no .author" absent "$(has_author "$CASE" "$C2")"
+
+new_case a2c
+C3=$(git -C "$AREPO" -c user.email=t@t -c user.name=t commit-tree -p "$C1" -m c3 "$C1^{tree}") && git -C "$AREPO" branch side "$C3"
+author_watch "$CASE" --red octo/demo 42 "$C3" "required check(s) FAILED: x"
+eq "11274-not-ancestor: HEAD stays at C2" "$C2" "$(git -C "$AREPO" rev-parse HEAD)"
+eq "11274-not-ancestor: one DM" 1 "$(count "$CASE/alerts.log")"
+eq "11274-not-ancestor: no .author" absent "$(has_author "$CASE" "$C3")"
+
+new_case a9
+run_alert "$CASE" octo/demo 42 ab/cd "rule"
+chief_case "$CASE" opsdesk
+MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 ab/cd "rule"
+eq "11274-slash-head: no DM" 0 "$(count "$CASE/alerts.log")"
+eq "11274-slash-head: no file created under the sentinel dir" 0 "$(find "$CASE/sentinels" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')"
+eq "11274-slash-head: no chief-inbox line" 0 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+
+new_case a3
+MERGE_WATCH_POST_GO=1 author_watch "$CASE" --red octo/demo 42 "$C2" "required check(s) FAILED: x"
+eq "11274-author-post-go: one DM" 1 "$(count "$CASE/alerts.log")"
+eq "11274-author-post-go: no .author" absent "$(has_author "$CASE" "$C2")"
+
+new_case a3b
+author_watch "$CASE" octo/demo 42 "$C2" "required check(s) never reported within 60s: x"
+eq "11274-not-red: one DM" 1 "$(count "$CASE/alerts.log")"
+eq "11274-not-red: no .author" absent "$(has_author "$CASE" "$C2")"
+
+new_case a3c
+chief_case "$CASE" opsdesk
+HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "required check(s) never reported within 60s: x"
+eq "11274-leg-pre-go-not-red: one DM" 1 "$(count "$CASE/alerts.log")"
+eq "11274-leg-pre-go-not-red: no chief-inbox line" 0 "$(count "$CASE/bridge/consoles/opsdesk.md")"
 
 cat > "$TMP/bin/argc-sender" <<'EOF'
 #!/usr/bin/env bash
@@ -343,6 +480,10 @@ eq "16: with no kind the seam gets two arguments, as before" "2|555|page two|" "
 if grep -q 'chief-route.ts reply --kind worker-silent 555 page three$' "$CASE/bun.log"; then pass; else fail "16: the default sender runs chief-route.ts reply --kind worker-silent <chat> <text> (got: $(cat "$CASE/bun.log"))"; fi
 if grep -q 'chief-route.ts reply 555 page four$' "$CASE/bun.log"; then pass; else fail "16: with no kind the default sender is unchanged (got: $(cat "$CASE/bun.log"))"; fi
 
+new_case c18
+( MERGE_BLOCK_ALERT_CMD="$TMP/bin/argc-sender" run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "required check(s) FAILED: tests" )
+eq "18: the merge-blocked DM passes its kind as the third argument" "3|555|MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa: required check(s) FAILED: tests|merge-blocked" "$(cat "$CASE/alerts.log")"
+
 if command -v bun >/dev/null 2>&1; then
     cat > "$TMP/bin/route-sender" <<'EOF'
 #!/usr/bin/env bash
@@ -363,6 +504,316 @@ EOF
 else
     echo "  SKIP: 17 needs bun"
 fi
+
+EX5="a required check never reported or the required set is unreadable (check-ci exit 5)"
+RV="a required review is outstanding on this pull request"
+NR="required check(s) never reported within 60s: x"
+H=aaaaaaaaaaaa
+marker() { printf '%s/sentinels/octo_demo__42__%s.transient' "$1" "${2:-$H}"; }
+plant() { mkdir -p "$1/sentinels"; printf 'ppid=%s at=%s\n' "$2" "$3" > "$(marker "$1" "${4:-$H}")"; }
+as_chief() { HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME="${CHIEF_NAME:-opsdesk}" "$@"; }
+via() { local v="$1"; shift; if [ "$v" = mwa ]; then MERGE_WATCH_POST_GO=1 run_watch_alert "$@"; else run_alert "$@"; fi; }
+nfiles() { find "$1/sentinels" -type f 2>/dev/null | wc -l | tr -d ' '; }
+chief_lines() { count "$1/bridge/consoles/${2:-opsdesk}.md"; }
+now=$(date +%s)
+
+new_case r1
+plant "$CASE" $$ "$now"
+chief_case "$CASE" opsdesk
+as_chief run_alert "$CASE" octo/demo 42 $H "$EX5"
+eq "R1: a bound, fresh marker sends nothing to the operator" 0 "$(count "$CASE/alerts.log")"
+eq "R1: and nothing to the chief" 0 "$(chief_lines "$CASE")"
+eq "R1: no sentinel, the marker is removed" 0 "$(nfiles "$CASE")"
+if grep -q "MERGE-BLOCKED octo/demo#42 @$H: $EX5" "$CASE/err"; then pass; else fail "R1: stderr keeps the MERGE-BLOCKED line"; fi
+
+new_case r2
+plant "$CASE" 1 "$now"
+run_alert "$CASE" octo/demo 42 $H "$EX5"
+eq "R2: a marker bound to another process does not silence" 1 "$(count "$CASE/alerts.log")"
+
+new_case r3
+plant "$CASE" $$ $((now - 601))
+run_alert "$CASE" octo/demo 42 $H "$EX5"
+eq "R3: an expired marker does not silence" 1 "$(count "$CASE/alerts.log")"
+eq "R3: and is removed" absent "$([ -e "$(marker "$CASE")" ] && echo present || echo absent)"
+
+new_case r3b1
+mkdir -p "$CASE/sentinels"; : > "$(marker "$CASE")"
+run_alert "$CASE" octo/demo 42 $H "$EX5"
+eq "R3b: an empty marker does not silence" 1 "$(count "$CASE/alerts.log")"
+new_case r3b2
+plant "$CASE" $$ $((now + 1000))
+run_alert "$CASE" octo/demo 42 $H "$EX5"
+eq "R3b: a future at= does not silence" 1 "$(count "$CASE/alerts.log")"
+new_case r3b3
+plant "$CASE" "0$$" "$now"
+run_alert "$CASE" octo/demo 42 $H "$EX5"
+eq "R3b: a ppid that only starts like \$\$ does not silence" 1 "$(count "$CASE/alerts.log")"
+
+new_case r3c
+plant "$CASE" $$ $((now - 600))
+run_alert "$CASE" octo/demo 42 $H "$EX5"
+eq "R3c: a marker 600 s old is expired" 1 "$(count "$CASE/alerts.log")"
+eq "R3c: and is removed" absent "$([ -e "$(marker "$CASE")" ] && echo present || echo absent)"
+
+new_case r4
+plant "$CASE" $$ "$now"
+run_alert "$CASE" octo/demo 42 $H "$NR"
+eq "R4: a marker never silences another rule" 1 "$(count "$CASE/alerts.log")"
+eq "R4: and is left untouched" present "$([ -e "$(marker "$CASE")" ] && echo present || echo absent)"
+
+new_case r5
+plant "$CASE" $$ "$now" bbbbbbbbbbbb
+run_alert "$CASE" octo/demo 42 $H "$EX5"
+eq "R5: a marker for another head does not silence" 1 "$(count "$CASE/alerts.log")"
+
+new_case r6
+plant "$CASE" $$ "$now"
+run_alert "$CASE" octo/demo 42 $H "$EX5"
+eq "R6: the marker call sends nothing" 0 "$(count "$CASE/alerts.log")"
+run_alert "$CASE" octo/demo 42 $H "$EX5"
+eq "R6: the same rule with no marker pages once" 1 "$(count "$CASE/alerts.log")"
+
+new_case r16
+run_alert "$CASE" octo/demo 42 $H "$RV"
+run_alert "$CASE" octo/demo 42 $H "$RV"
+eq "R16: a second call for one head is still one operator page" 1 "$(count "$CASE/alerts.log")"
+
+new_case r10
+chief_inbox "$CASE" opsdesk
+HIMMEL_CONSOLE_LEG=1 run_alert "$CASE" octo/demo 42 $H "$RV"
+eq "R10: a chief worker with no HIMMEL_CONSOLE_NAME and no live chief pages the operator" 1 "$(count "$CASE/alerts.log")"
+eq "R10: and the unarmed chief gets nothing" 0 "$(chief_lines "$CASE")"
+
+new_case r15
+chief_inbox "$CASE" opsdesk
+run_alert "$CASE" octo/demo 42 $H "$RV"
+eq "R15: not a chief worker, no live chief, one operator page" 1 "$(count "$CASE/alerts.log")"
+eq "R15: the unarmed chief is not told" 0 "$(chief_lines "$CASE")"
+
+new_case r15b
+chief_inbox "$CASE" opsdesk
+as_chief run_watch_alert "$CASE" --red octo/demo 42 $H "required check(s) FAILED: tests"
+eq "R15b: a pre-GO --red with no live chief sends nothing to the operator" 0 "$(count "$CASE/alerts.log")"
+eq "R15b: nor to the chief" 0 "$(chief_lines "$CASE")"
+
+if command -v timeout >/dev/null 2>&1; then
+    new_case r7
+    chief_case "$CASE" opsdesk
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R7: a live chief gets the block" 1 "$(chief_lines "$CASE")"
+    eq "R7: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+    eq "R7: .chief holds the chief name" opsdesk "$(cat "$CASE/sentinels/octo_demo__42__$H.chief" 2>/dev/null)"
+    if [ -s "$CASE/err" ] && ! grep -qv '^MERGE-BLOCKED' "$CASE/err"; then pass; else fail "R7: a chief with no successor prints only the MERGE-BLOCKED line"; fi
+
+    for v in mba mwa; do
+        new_case "r8$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 301 waiting; chief_census "$CASE" opsdesk
+        as_chief via $v "$CASE" octo/demo 42 $H "$RV"
+        eq "R8 $v: a stale heartbeat pages the operator" 1 "$(count "$CASE/alerts.log")"
+        eq "R8 $v: and the chief gets nothing" 0 "$(chief_lines "$CASE")"
+
+        new_case "r9$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 0 exited signal; chief_census "$CASE" opsdesk
+        as_chief via $v "$CASE" octo/demo 42 $H "$RV"
+        eq "R9 $v: an exited chief (not a wake) pages the operator" 1 "$(count "$CASE/alerts.log")"
+        eq "R9 $v: and gets nothing" 0 "$(chief_lines "$CASE")"
+
+        new_case "r9b$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 0 waiting
+        as_chief via $v "$CASE" octo/demo 42 $H "$RV"
+        eq "R9b $v: a fresh heartbeat the census does not list pages the operator" 1 "$(count "$CASE/alerts.log")"
+        eq "R9b $v: and the chief gets nothing" 0 "$(chief_lines "$CASE")"
+        eq "R9b $v: the census runs once" 1 "$(count "$CASE/pgrep.calls")"
+
+        new_case "r9c$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 0 exited wake-inbox
+        as_chief via $v "$CASE" octo/demo 42 $H "$RV"
+        eq "R9c $v: a woken chief the census does not list pages the operator" 1 "$(count "$CASE/alerts.log")"
+        eq "R9c $v: and gets nothing" 0 "$(chief_lines "$CASE")"
+
+        new_case "r9e$v"; chief_case "$CASE" opsdesk
+        printf '#!/usr/bin/env bash\nexit 3\n' > "$CASE/pgrep3"; chmod +x "$CASE/pgrep3"
+        PGREP_OVERRIDE="$CASE/pgrep3" as_chief via $v "$CASE" octo/demo 42 $H "$RV"
+        eq "R9e $v: a degraded census pages the operator" 1 "$(count "$CASE/alerts.log")"
+        eq "R9e $v: and the chief gets nothing" 0 "$(chief_lines "$CASE")"
+    done
+
+    new_case r9d
+    chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 0 exited wake-inbox; chief_census "$CASE" opsdesk
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R9d: a woken chief the census lists gets the block" 1 "$(chief_lines "$CASE")"
+    eq "R9d: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+
+    new_case r9f
+    chief_case "$CASE" opsdesk
+    printf '#!/usr/bin/env bash\nsleep 10\n' > "$CASE/pgrep-slow"; chmod +x "$CASE/pgrep-slow"
+    _t0=$(date +%s)
+    PGREP_OVERRIDE="$CASE/pgrep-slow" MERGE_BLOCK_ALERT_TIMEOUT_SECS=1 as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    _el=$(( $(date +%s) - _t0 ))
+    eq "R9f: a hung census pages the operator" 1 "$(count "$CASE/alerts.log")"
+    eq "R9f: and the chief gets nothing" 0 "$(chief_lines "$CASE")"
+    if [ "$_el" -lt 8 ]; then pass; else fail "R9f: the census was not bounded (took ${_el}s)"; fi
+
+    new_case r11
+    chief_case "$CASE" opsdesk
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    as_chief via mba "$CASE" octo/demo 42 $H "$RV"
+    eq "R11: a watch line then a refusal give the live chief two lines" 2 "$(chief_lines "$CASE")"
+    eq "R11: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+
+    new_case r11b
+    chief_inbox "$CASE" opsdesk
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    as_chief via mba "$CASE" octo/demo 42 $H "$RV"
+    eq "R11b: with no live chief the operator is paged once for both" 1 "$(count "$CASE/alerts.log")"
+    eq "R11b: the chief gets nothing" 0 "$(chief_lines "$CASE")"
+
+    new_case r11c
+    chief_case "$CASE" opsdesk
+    mkdir -p "$CASE/sentinels"; : > "$CASE/sentinels/octo_demo__42__$H.watch"
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R11c: an earlier .watch does not stop the refusal reaching the live chief" 1 "$(chief_lines "$CASE")"
+
+    new_case r11d
+    chief_case "$CASE" opsdesk
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    : > "$CASE/pgrep.pids"
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R11d: the told chief went away, so the second refusal pages the operator" 1 "$(count "$CASE/alerts.log")"
+    eq "R11d: the chief got only the first" 1 "$(chief_lines "$CASE")"
+
+    new_case r16b
+    chief_case "$CASE" opsdesk
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R16: a second call for a told, live chief tells no one" 1 "$(chief_lines "$CASE")"
+    eq "R16: nor the operator" 0 "$(count "$CASE/alerts.log")"
+
+    if [ "$(id -u)" != 0 ]; then
+        new_case r12
+        chief_case "$CASE" opsdesk; chmod 0444 "$CASE/bridge/consoles/opsdesk.md"
+        as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+        eq "R12: an inbox that cannot be appended pages the operator" 1 "$(count "$CASE/alerts.log")"
+        eq "R12: and leaves no .chief" absent "$([ -e "$CASE/sentinels/octo_demo__42__$H.chief" ] && echo present || echo absent)"
+    else
+        echo "  SKIP: R12 needs a non-root run"
+    fi
+
+    new_case r13
+    chief_inbox "$CASE" A; printf 'B\n' > "$CASE/bridge/consoles/A.md.handover"; chief_case "$CASE" B
+    CHIEF_NAME=A as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R13: the block follows .handover to the live successor" 1 "$(chief_lines "$CASE" B)"
+    eq "R13: the dead predecessor gets nothing" 0 "$(chief_lines "$CASE" A)"
+    eq "R13: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+
+    new_case r13b
+    chief_inbox "$CASE" A; printf 'B\n' > "$CASE/bridge/consoles/A.md.handover"; chief_case "$CASE" B
+    CHIEF_NAME=A as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    eq "R13b: a watch line follows .handover to the live successor" 1 "$(chief_lines "$CASE" B)"
+    eq "R13b: the dead predecessor gets nothing" 0 "$(chief_lines "$CASE" A)"
+    eq "R13b: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+
+    new_case r17
+    chief_case "$CASE" opsdesk
+    as_chief run_watch_alert "$CASE" octo/demo 42 $H "$NR"
+    eq "R17: a pre-GO call without --red pages the operator even with a live chief" 1 "$(count "$CASE/alerts.log")"
+    eq "R17: the chief gets nothing" 0 "$(chief_lines "$CASE")"
+    eq "R17: no .chief" absent "$([ -e "$CASE/sentinels/octo_demo__42__$H.chief" ] && echo present || echo absent)"
+
+    t3_owner() {
+        mkdir -p "$1/handovers"
+        printf -- '---\nresume_cwd: /x/.claude/worktrees/%s\n---\n# %s\n' "${4//\//+}" "$3" > "$1/handovers/$3.md"
+        printf '{"schema":1,"workers":[{"label":"%s","doc":"%s","lane":"native"}]}\n' "$3" "$1/handovers/$3.md" > "$1/handovers/$2.fleet.json"
+    }
+    BR=fix/himmel-11927-demo
+    age_inbox() { touch -t "$3" "$1/bridge/consoles/$2.md"; }
+
+    new_case t1
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T1: a T3 worker (no console name) block lands in its owning chief's inbox" 1 "$(chief_lines "$CASE" ownerchief)"
+    eq "T1: and not in the newer chief's" 0 "$(chief_lines "$CASE" opsdesk)"
+    eq "T1: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+    eq "T1: .chief holds the owner" ownerchief "$(cat "$CASE/sentinels/octo_demo__42__$H.chief" 2>/dev/null)"
+    if grep -q 'route=owner chief=ownerchief' "$CASE/err"; then pass; else fail "T1: stderr logs the owner route (got: $(cat "$CASE/err"))"; fi
+
+    new_case t2
+    chief_case "$CASE" opsdesk; chief_case "$CASE" newest; age_inbox "$CASE" opsdesk 202001010000
+    t3_owner "$CASE" opsdesk N19999 fix/other-branch
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T2: an unowned PR reaches the newest live chief" 1 "$(chief_lines "$CASE" newest)"
+    eq "T2: not the older one" 0 "$(chief_lines "$CASE" opsdesk)"
+    eq "T2: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+    if grep -q 'route=newest-live-chief chief=newest' "$CASE/err"; then pass; else fail "T2: stderr logs the newest-live-chief route (got: $(cat "$CASE/err"))"; fi
+
+    new_case t3
+    chief_case "$CASE" opsdesk; chief_inbox "$CASE" newest
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T3: the newest inbox is not live, so the live older chief is told" 1 "$(chief_lines "$CASE" opsdesk)"
+
+    new_case t4
+    chief_inbox "$CASE" opsdesk; chief_inbox "$CASE" ownerchief
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T4: owned PR, no live chief at all: one operator page" 1 "$(count "$CASE/alerts.log")"
+    eq "T4: nobody's inbox gets a line" 0 "$(( $(chief_lines "$CASE" opsdesk) + $(chief_lines "$CASE" ownerchief) ))"
+    if grep -q 'route=operator' "$CASE/err"; then pass; else fail "T4: stderr logs the operator route (got: $(cat "$CASE/err"))"; fi
+
+    new_case t5
+    chief_case "$CASE" opsdesk; chief_inbox "$CASE" ownerchief
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T5: the owner is not live, so the newest live chief is told" 1 "$(chief_lines "$CASE" opsdesk)"
+    eq "T5: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+
+    new_case t6
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    MBA_STUB_BRANCH='' run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T6: a PR whose branch cannot be read goes to the newest live chief" 1 "$(chief_lines "$CASE" opsdesk)"
+    eq "T6: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+
+    new_case t7
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    CHIEF_NAME=opsdesk MBA_STUB_BRANCH="$BR" as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T7: a set HIMMEL_CONSOLE_NAME still wins over the branch owner" 1 "$(chief_lines "$CASE" opsdesk)"
+    eq "T7: the branch owner is not told" 0 "$(chief_lines "$CASE" ownerchief)"
+
+    new_case t8
+    chief_case "$CASE" opsdesk
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    eq "T8: a failed required check with no chief name set reaches the live chief once" 1 "$(chief_lines "$CASE" opsdesk)"
+    eq "T8: the same block repeated tells no one" 0 "$(count "$CASE/alerts.log")"
+
+    new_case t9
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    clean_git_env() { local v vars; vars=$(git rev-parse --local-env-vars) || return 1; for v in $vars; do unset "$v"; done; }
+    if ( clean_git_env && git -C "$CASE" init -q ); then
+        ( cd "$CASE" && clean_git_env && MBA_HANDOVER_ROOT='' HANDOVER_DIR='' MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV" )
+    else
+        fail "T9: the fixture repo could not be created"
+    fi
+    eq "T9: with no seam and no HANDOVER_DIR, the manifests are read from the repo's inline handovers" 1 "$(chief_lines "$CASE" ownerchief)"
+    eq "T9: and the newer chief is not told" 0 "$(chief_lines "$CASE" opsdesk)"
+
+    new_case t10
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 'fix/team@v2%2'
+    MBA_STUB_BRANCH='fix/team@v2%2' run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T10: a branch name carrying an @ and a % still reaches its owning chief" 1 "$(chief_lines "$CASE" ownerchief)"
+else
+    echo "  SKIP: R7-R13b, R17, T1-T10 need GNU timeout"
+fi
+
+FBDIR="$TMP/fallback-lib"; mkdir -p "$FBDIR"
+cp "$HERE/merge-block-alert.sh" "$FBDIR/merge-block-alert.sh" || fail "signer fallback: the lib copy failed"
+fb_signer() { ( unset HIMMEL_CONSOLE_LEG; unset -f chief_worker; export HIMMEL_SIGNER="$1"; . "$FBDIR/merge-block-alert.sh" >/dev/null 2>&1 || { echo sourcefail; exit 0; }; chief_worker; echo $? ); }
+eq "signer fallback: no go-gate.sh beside the lib, so the inline predicate runs" "" "$([ -e "$FBDIR/go-gate.sh" ] && echo present)"
+eq "signer fallback: HIMMEL_SIGNER=1 is barred (rc 0)" 0 "$(fb_signer 1)"
+eq "signer fallback: HIMMEL_SIGNER=0 is not (rc 1)" 1 "$(fb_signer 0)"
+eq "signer fallback: HIMMEL_SIGNER empty is not (rc 1)" 1 "$(fb_signer '')"
+eq "signer fallback: HIMMEL_SIGNER=No is not (rc 1, case-insensitive)" 1 "$(fb_signer No)"
 
 echo
 echo "merge-block-alert: $PASS passed, $FAIL failed"

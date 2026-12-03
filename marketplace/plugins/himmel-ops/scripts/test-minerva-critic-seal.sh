@@ -10,6 +10,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd -P)"
 SKILL="$REPO_ROOT/marketplace/plugins/himmel-ops/skills/minerva/SKILL.md"
 CHOKE_HOOK="$REPO_ROOT/scripts/hooks/block-chokepoint-env-prefix.sh"
 LITERAL_HOOK="$REPO_ROOT/scripts/hooks/guard-pr-check-literal.sh"
+SETTINGS_HOOK="$REPO_ROOT/scripts/hooks/block-edit-live-settings.sh"
 ROUTE="$REPO_ROOT/scripts/telegram/chief-route.ts"
 GEN="$REPO_ROOT/scripts/telegram/spec-page-gen.py"
 SEALSH="$REPO_ROOT/scripts/handover/chief-kit/critic-seal.sh"
@@ -32,7 +33,12 @@ trap 'rm -rf "$T"' EXIT
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main -c commit.gpgsign=false "$@"; }
 
-BLOCK="$(awk '/# >>> himmel checkout for the critic seal/{f=1} f{print} /# <<< himmel checkout for the critic seal/{if(f)exit}' "$SKILL")"
+site_text() { awk -v n="$1" '
+  /# >>> himmel resolver/ { c++; if (c == n) f = 1 }
+  f && g { print; exit }
+  f { print }
+  f && /# <<< himmel resolver/ { g = 1 }' "$SKILL"; }
+BLOCK="$(site_text 2)"
 line_of() { grep -m1 "^[[:space:]]*$1" "$SKILL" | sed 's/^[[:space:]]*//'; }
 CORELINE="$(line_of 'node <himmel>/scripts/jira/dist/index.js release core-check')"
 GENLINE="$(line_of 'python3 -I <himmel>/scripts/telegram/spec-page-gen.py')"
@@ -84,7 +90,7 @@ sealspec() { seal1 "$SPEC.critic-spec-r$1.md" "$SPEC" "$QS_MD"; seal1 "$SPEC.cri
 sealplan() { seal1 "$SPEC.critic-plan-r$1.md" "$PLAN" "$QP_PLAN"; seal1 "$SPEC.critic-plan-r$1.md" "$SPEC" "$QP_SPEC"; }
 send() {
   seedfix
-  SOUT="$(BRIDGE_ROOT="$BR" bun "$ROUTE" send-file 1 "$1" 2>&1)"; SRC=$?
+  SOUT="$(BRIDGE_ROOT="$BR" bun "$ROUTE" send-file --sign 1 "$1" 2>&1)"; SRC=$?
   QUEUED=""; [ "$SRC" -eq 0 ] && QUEUED="${SOUT##*queued }"
 }
 accepted() { send "$2"; [ "$SRC" -eq 0 ] && pass "$1" || fail "$1" "$SOUT"; }
@@ -130,11 +136,16 @@ hook() {
 allow() { hook "$2" "$3"; [ "$HRC" -eq 0 ] && [ "$HDEC" != deny ] && pass "$1" || fail "$1" "rc=$HRC decision=$HDEC $HERR"; }
 deny() { hook "$2" "$3"; [ "$HRC" -eq 2 ] && pass "$1" || fail "$1" "rc=$HRC decision=$HDEC ${HERR%%$'\n'*}"; }
 ESEAL="$(printf '%064d' 0)"
-if [ -z "$BLOCK" ] || [ -z "$CORELINE" ] || [ -z "$GENLINE" ] || [ -z "$SEALLINE" ]; then
-  fail "e: all four texts are in SKILL.md" "block=${#BLOCK} core=${#CORELINE} gen=${#GENLINE} seal=${#SEALLINE} bytes"
+SITE1="$(site_text 1)"; SITE2="$(site_text 2)"; SITE3="$(site_text 3)"
+if [ -z "$SITE1" ] || [ -z "$SITE2" ] || [ -z "$SITE3" ] || [ -z "$CORELINE" ] || [ -z "$GENLINE" ] || [ -z "$SEALLINE" ]; then
+  fail "e: all six texts are in SKILL.md" "site1=${#SITE1} site2=${#SITE2} site3=${#SITE3} core=${#CORELINE} gen=${#GENLINE} seal=${#SEALLINE} bytes"
 else
+  for h in "$CHOKE_HOOK" "$LITERAL_HOOK" "$SETTINGS_HOOK"; do
+    allow "e: the Mode site text is allowed by $(basename "$h")" "$h" "$SITE1"
+    allow "e: the seal site text is allowed by $(basename "$h")" "$h" "$SITE2"
+    allow "e: the Terminal site text is allowed by $(basename "$h")" "$h" "$SITE3"
+  done
   for h in "$CHOKE_HOOK" "$LITERAL_HOOK"; do
-    allow "e: the checkout block is allowed by $(basename "$h")" "$h" "$BLOCK"
     allow "e: the core-check command is allowed by $(basename "$h")" "$h" "$(fill "$CORELINE" "$REPO_ROOT" "$SPEC" "" "" "")"
     allow "e: the generator line is allowed by $(basename "$h")" "$h" "$(fill "$GENLINE" "$REPO_ROOT" "$SPEC" "" "" "")"
     allow "e: the seal command is allowed by $(basename "$h")" "$h" "$(fill "$SEALLINE" "$REPO_ROOT" "$SPEC" "$SPEC.critic-spec-r1.md" "$SPEC" "$ESEAL")"
@@ -159,6 +170,26 @@ done
 for w in 'critic-seal.sh' 'minerva-trace-lint.sh'; do
   case "$STAGE4" in *"$w"*) pass "f: Stage 4 names $w" ;; *) fail "f: Stage 4 names $w" ;; esac
 done
+for w in 'sign-shape' '--lint'; do
+  case "$STAGE2" in *"$w"*) pass "f: Stage 2 holds: $w" ;; *) fail "f: Stage 2 holds: $w" ;; esac
+done
+w='sign-shape <spec> --plan <plan> --lint'
+case "$STAGE4" in *"$w"*) pass "f: Stage 4 names $w" ;; *) fail "f: Stage 4 names $w" ;; esac
+for w in 'critic writes its return to the verdict file itself' 'hands back only the verdict file path, its `READ-SHA256` lines and its verdict line' 'never copy the return into your own context to save it'; do
+  case "$STAGE2" in *"$w"*) pass "f: Stage 2 holds: $w" ;; *) fail "f: Stage 2 holds: $w" ;; esac
+done
+w="write the critic's return verbatim"
+case "$STAGE2" in *"$w"*) fail "f: Stage 2 no longer has the writer copy the return: $w" ;; *) pass "f: Stage 2 no longer has the writer copy the return" ;; esac
+w='the plan critic writes its return itself'
+case "$STAGE4" in *"$w"*) pass "f: Stage 4 holds: $w" ;; *) fail "f: Stage 4 holds: $w" ;; esac
+TERMINAL="$(awk '/^## Terminal/{f=1;next} /^## /{f=0} f' "$SKILL" | flat)"
+for w in 'sign-check' 'READY-TO-SIGN'; do
+  case "$TERMINAL" in *"$w"*) pass "f: Terminal holds: $w" ;; *) fail "f: Terminal holds: $w" ;; esac
+done
+BRIEF="$(flat < "$REPO_ROOT/docs/handover/worker-brief-template.md")"
+for w in 'sign-shape' '--lint' 'sign-check' 'READY-TO-SIGN spec='; do
+  case "$BRIEF" in *"$w"*) pass "f: the brief template holds: $w" ;; *) fail "f: the brief template holds: $w" ;; esac
+done
 
 echo "== g: a return with no quoted sha is refused and the file is unchanged =="
 newfix g; gen_page; QS_MD="$(sha "$SPEC")"; QS_HTML="$(sha "$HTML")"
@@ -179,36 +210,46 @@ accepted "h: the .md is accepted" "$SPEC"
 accepted "h: the plan is accepted" "$PLAN"
 refused "h: the .html, sealed by no critic, is refused" "$HTML" "has no seal for the bytes"
 
-echo "== i: the checkout block prints the primary checkout in every branch =="
-PRIM="$T/prim"; WT="$T/wt"; OUT="$T/outside"; HOMEFX="$T/home"; EMPTYHOME="$T/emptyhome"
-mkdir -p "$PRIM/scripts/lib" "$PRIM/scripts/ci" "$OUT" "$HOMEFX/Documents/github/himmel/scripts/lib" "$EMPTYHOME"
-: > "$PRIM/scripts/lib/initiative-workers.sh"; echo 'x' > "$PRIM/scripts/ci/core-paths.txt"; : > "$HOMEFX/Documents/github/himmel/scripts/lib/initiative-workers.sh"
+echo "== i: the checkout block prints HIMMEL_REPO's checkout, or stops with the hint, whatever the cwd or HOME =="
+PRIM="$T/prim"; WT="$T/wt"; OUT="$T/outside"; HOMEFX="$T/home"; EMPTYHOME="$T/emptyhome"; TMPCO="$T/tmpco"
+mkdir -p "$PRIM/scripts/lib" "$PRIM/scripts/ci" "$OUT" "$HOMEFX/Documents/github/himmel/scripts/lib" "$EMPTYHOME" "$TMPCO/scripts/lib"
+: > "$PRIM/scripts/lib/initiative-workers.sh"; echo 'x' > "$PRIM/scripts/ci/core-paths.txt"; : > "$HOMEFX/Documents/github/himmel/scripts/lib/initiative-workers.sh"; : > "$TMPCO/scripts/lib/initiative-workers.sh"
 g init -q "$PRIM"; g -C "$PRIM" add -A; g -C "$PRIM" commit -qm base; g -C "$PRIM" worktree add -q -b wt "$WT"
 blockrun() {
   ( cd "$1" && GIT_CEILING_DIRECTORIES="$T" HOME="$2" env -u HIMMEL_REPO ${3:+HIMMEL_REPO="$3"} bash -c "$BLOCK" 2>/dev/null )
 }
-if [ -z "$BLOCK" ]; then fail "i: the checkout block is in SKILL.md (markers # >>> / # <<< himmel checkout for the critic seal)"; else
+blockfull() {
+  ( cd "$1" && GIT_CEILING_DIRECTORIES="$T" HOME="$2" env -u HIMMEL_REPO ${3:+HIMMEL_REPO="$3"} bash -c "$BLOCK" >"$T/bout" 2>"$T/berr" ); BRC=$?
+  BOUT="$(cat "$T/bout")"; BERR="$(cat "$T/berr")"
+}
+stops() {
+  blockfull "$2" "$3"
+  if [ "$BRC" -eq 1 ] && [ -z "$BOUT" ]; then has "$1" "minerva: HIMMEL_REPO is unset" "$BERR"; else fail "$1" "rc=$BRC stdout=$BOUT"; fi
+}
+if [ -z "$BLOCK" ]; then fail "i: the checkout block is in SKILL.md (markers # >>> / # <<< himmel resolver)"; else
   [ "$(blockrun "$OUT" "$EMPTYHOME" "$PRIM")" = "$PRIM" ] && pass "i: HIMMEL_REPO set: the primary" || fail "i: HIMMEL_REPO set: the primary" "$(blockrun "$OUT" "$EMPTYHOME" "$PRIM")"
-  [ "$(blockrun "$PRIM" "$EMPTYHOME")" = "$PRIM" ] && pass "i: unset, in the primary: the primary" || fail "i: unset, in the primary: the primary" "$(blockrun "$PRIM" "$EMPTYHOME")"
-  [ "$(blockrun "$WT" "$EMPTYHOME")" = "$PRIM" ] && pass "i: unset, in a worktree: the primary, not the worktree" || fail "i: unset, in a worktree: the primary, not the worktree" "$(blockrun "$WT" "$EMPTYHOME")"
-  [ "$(blockrun "$OUT" "$HOMEFX")" = "$HOMEFX/Documents/github/himmel" ] && pass "i: unset, outside any checkout, HOME holds one: that one" || fail "i: unset, outside any checkout, HOME holds one: that one" "$(blockrun "$OUT" "$HOMEFX")"
-  [ -z "$(blockrun "$OUT" "$EMPTYHOME")" ] && pass "i: no checkout anywhere: nothing" || fail "i: no checkout anywhere: nothing" "$(blockrun "$OUT" "$EMPTYHOME")"
+  [ "$(blockrun "$OUT" "$EMPTYHOME" "$TMPCO")" = "$TMPCO" ] && pass "i: HIMMEL_REPO set to a temp checkout, cwd outside: that path" || fail "i: HIMMEL_REPO set to a temp checkout, cwd outside: that path" "$(blockrun "$OUT" "$EMPTYHOME" "$TMPCO")"
+  stops "i: unset, in the primary: rc 1, the hint, no stdout" "$PRIM" "$EMPTYHOME"
+  stops "i: unset, in a worktree: rc 1, the hint, no stdout" "$WT" "$EMPTYHOME"
+  stops "i: unset, outside any checkout, HOME holds one: rc 1, the hint, no stdout" "$OUT" "$HOMEFX"
+  stops "i: no checkout anywhere: rc 1, the hint, no stdout" "$OUT" "$EMPTYHOME"
 fi
 
 echo "== j: at the cap =="
-newfix j; gen_page; stub spec-r1 "SPEC FINDINGS 1"; stub spec-r2 "SPEC FINDINGS 1"; retspec 3 "SPEC FINDINGS 1"
+newfix j; gen_page; for r in 1 2 3 4; do stub spec-r$r "SPEC FINDINGS 1"; done; retspec 5 "SPEC FINDINGS 1"
 if [ -z "$SEALLINE" ]; then fail "j: the seal command is in SKILL.md"; else
-  sealspec 3
-  refused "j: spec r3 FINDINGS, no plan critic file: refused" "$HTML" "no plan critic file"
+  sealspec 5
+  refused "j: spec r5 FINDINGS, no plan critic file: refused" "$HTML" "no plan critic file"
   retplan 1 "PLAN FINDINGS 1"; sealplan 1
   refused "j: plan r1 FINDINGS: refused" "$HTML" "not 'PLAN CLEAN'"
   retplan 2 "PLAN CLEAN"; sealplan 2
   accepted "j: plan r2 CLEAN: accepted" "$HTML"
   has "j: it opens with the findings block" 'open-findings' "$(cat "$QUEUED" 2>/dev/null)"
-  retplan 3 "PLAN FINDINGS 1"; sealplan 3
-  accepted "j: plan r3 FINDINGS: accepted" "$HTML"
-  newfix j2; gen_page; stub spec-r1 "SPEC FINDINGS 1"; stub spec-r2 "SPEC FINDINGS 1"; retspec 3 "SPEC CLEAN"; sealspec 3; retplan 1 "PLAN CLEAN"; sealplan 1
-  accepted "j: spec r3 CLEAN: accepted" "$HTML"
+  retplan 3 "PLAN CLEAN"; sealplan 3; retplan 4 "PLAN CLEAN"; sealplan 4
+  retplan 5 "PLAN FINDINGS 1"; sealplan 5
+  accepted "j: plan r5 FINDINGS: accepted" "$HTML"
+  newfix j2; gen_page; for r in 1 2 3 4; do stub spec-r$r "SPEC FINDINGS 1"; done; retspec 5 "SPEC CLEAN"; sealspec 5; retplan 1 "PLAN CLEAN"; sealplan 1
+  accepted "j: spec r5 CLEAN: accepted" "$HTML"
   lacks "j: with no findings block" 'open-findings' "$(cat "$QUEUED" 2>/dev/null)"
 fi
 
@@ -220,7 +261,7 @@ if [ -z "$SEALLINE" ]; then fail "k: the seal command is in SKILL.md"; else
   refused "k: the spec critic re-read it, the plan critic's seal holds: refused naming the plan critic" "$HTML" "changed since the plan critic read it"
   ret "$SPEC.critic-plan-r1.md" "PLAN CLEAN" "$QP_PLAN" "$PLAN"; seal1 "$SPEC.critic-plan-r1.md" "$PLAN" "$QP_PLAN"
   accepted "k: no spec seal on the plan return: accepted (the ceiling)" "$HTML"
-  newfix k2; gen_page; stub spec-r1 "SPEC FINDINGS 1"; stub spec-r2 "SPEC FINDINGS 1"; retspec 3 "SPEC CLEAN"; sealspec 3
+  newfix k2; gen_page; for r in 1 2 3 4; do stub spec-r$r "SPEC FINDINGS 1"; done; retspec 5 "SPEC CLEAN"; sealspec 5
   stub plan-r1 "PLAN FINDINGS 1"; retplan 2 "PLAN CLEAN"; sealplan 2
   cp "$SPEC" "$T/k-spec-bytes"
   accepted "k: at the cap, unedited: accepted" "$HTML"
@@ -228,24 +269,24 @@ if [ -z "$SEALLINE" ]; then fail "k: the seal command is in SKILL.md"; else
   refused "k: at the cap, an edit: refused" "$HTML" "changed since the spec critic read it"
   cp "$T/k-spec-bytes" "$SPEC"
   accepted "k: the sealed bytes put back: accepted" "$HTML"
-  newfix k3; gen_page; for r in 1 2; do stub spec-r$r "SPEC FINDINGS 1"; stub plan-r$r "PLAN FINDINGS 1"; done
+  newfix k3; gen_page; for r in 1 2 3 4; do stub spec-r$r "SPEC FINDINGS 1"; stub plan-r$r "PLAN FINDINGS 1"; done
   seedfix
-  retspec 3 "SPEC FINDINGS 1"; sealspec 3; retplan 3 "PLAN FINDINGS 1"; sealplan 3
+  retspec 5 "SPEC FINDINGS 1"; sealspec 5; retplan 5 "PLAN FINDINGS 1"; sealplan 5
   FIXKEY="$(basename "$SPEC")"; FIXKEY="${FIXKEY%-x.md}"
-  RET_EXTRA="$(bun "$ROUTE" closure-pack "$FIXKEY" spec --specs "$S" | head -n 1)" retspec 4 "SPEC CLEAN"; sealspec 4
-  [ "$SEALRC" -eq 0 ] && pass "k: round 4 after a blocking round 3: the spec return is sealed with no record" || fail "k: round 4 after a blocking round 3: the spec return is sealed with no record" "$SEALOUT"
-  RET_EXTRA="$(bun "$ROUTE" closure-pack "$FIXKEY" plan --specs "$S" | head -n 1)" retplan 4 "PLAN CLEAN"; sealplan 4; [ "$SEALRC" -eq 0 ] && pass "k: the plan critic's round 4 is sealed too" || fail "k: the plan critic's round 4 is sealed too" "$SEALOUT"
-  accepted "k: both critics at r4: accepted" "$HTML"
-  printf 'decision 7\n' > "$SPEC.operator-round-r5.md"; printf 'verbatim\n' > "$S/decisions/verbatim-decision-7-x.txt"
-  retspec 5 "SPEC CLEAN"; sealspec 5
-  [ "$SEALRC" -ne 0 ] && has "k: round 5 with an operator-round file: the seal is refused, naming the record it needs" "HIMMEL-1 writer round 5 needs a round-override or round-critical record" "$SEALOUT" || fail "k: round 5 with an operator-round file: the seal is refused" "$SEALOUT"
+  RET_EXTRA="$(bun "$ROUTE" closure-pack "$FIXKEY" spec --specs "$S" | sed -n -e 1p -e "s/^NAMED-CHECK /NAMED-FIXED /p")" retspec 6 "SPEC CLEAN"; sealspec 6
+  [ "$SEALRC" -eq 0 ] && pass "k: round 6 after a blocking round 5: the spec return is sealed with no record" || fail "k: round 6 after a blocking round 5: the spec return is sealed with no record" "$SEALOUT"
+  RET_EXTRA="$(bun "$ROUTE" closure-pack "$FIXKEY" plan --specs "$S" | sed -n -e 1p -e "s/^NAMED-CHECK /NAMED-FIXED /p")" retplan 6 "PLAN CLEAN"; sealplan 6; [ "$SEALRC" -eq 0 ] && pass "k: the plan critic's round 6 is sealed too" || fail "k: the plan critic's round 6 is sealed too" "$SEALOUT"
+  accepted "k: both critics at r6: accepted" "$HTML"
+  printf 'decision 7\n' > "$SPEC.operator-round-r7.md"; printf 'verbatim\n' > "$S/decisions/verbatim-decision-7-x.txt"
+  retspec 7 "SPEC CLEAN"; sealspec 7
+  [ "$SEALRC" -ne 0 ] && has "k: round 7 with an operator-round file: the seal is refused, naming the record it needs" "HIMMEL-1 writer round 7 needs a round-critical record with the operator's words" "$SEALOUT" || fail "k: round 7 with an operator-round file: the seal is refused" "$SEALOUT"
 fi
 
 echo "== l: the core-check command reaches the primary's CLI from a worktree =="
 CANNED="$T/canned.txt"; mkdir -p "$PRIM/scripts/jira/dist"
 printf 'process.stdout.write(require("fs").readFileSync(%s, "utf8"));\n' "$(printf '%s' "$CANNED" | jq -Rs .)" > "$PRIM/scripts/jira/dist/index.js"
 if [ -z "$BLOCK" ] || [ -z "$CORELINE" ]; then fail "l: the checkout block and the core-check command are in SKILL.md"; else
-  lrun() { ( cd "$WT" && GIT_CEILING_DIRECTORIES="$T" HOME="$EMPTYHOME" env -u HIMMEL_REPO bash -c "$(fill "$CORELINE" "$(blockrun "$WT" "$EMPTYHOME")" "$SPEC" "" "" "")" 2>&1 ); }
+  lrun() { ( cd "$WT" && GIT_CEILING_DIRECTORIES="$T" HOME="$EMPTYHOME" env -u HIMMEL_REPO bash -c "$(fill "$CORELINE" "$(blockrun "$WT" "$EMPTYHOME" "$PRIM")" "$SPEC" "" "" "")" 2>&1 ); }
   for ans in CORE UNKNOWN REVIEW BYPASS NOT-CORE; do
     printf 'a line before the answer\n%s KEY-1 some/path\n' "$ans" > "$CANNED"
     got="$(lrun)"; [ "${got##*$'\n'}" = "$ans KEY-1 some/path" ] && pass "l: $ans is the last output line" || fail "l: $ans is the last output line" "$got"

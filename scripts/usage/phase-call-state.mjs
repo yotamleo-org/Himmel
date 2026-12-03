@@ -49,7 +49,7 @@ function lastToolPhase(content) {
   return tools.length ? toolPhase(tools.at(-1)) : null;
 }
 
-const titleClass = (t) => (/chief|console/i.test(t) ? 'chief' : /-N[0-9]+|^HIMMEL-[0-9]+/.test(t) ? 'worker' : 'other');
+const titleClass = (t) => (/-N[0-9]+[a-z]?-/.test(t) ? 'worker' : /console/i.test(t) || /-chief$/.test(t) ? 'chief' : /^HIMMEL-[0-9]+/.test(t) ? 'worker' : 'other');
 
 function dayFormatter(timezone) {
   try {
@@ -151,7 +151,8 @@ function applyChunk(state, { chunk, start, end, meta, role, prices, fmt }) {
         state.seen[folded.key] = { ...folded.next, attr: null, nano: 0, unpriced: 0 };
         continue;
       }
-      const row = priceFor(folded.next.model, prices);
+      const u = folded.next.usage;
+      const row = priceFor(folded.next.model, prices, u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h);
       const entry = { ...folded.next, nano: row ? asCount(priceNano(folded.next.usage, row)) : 0, unpriced: row ? 0 : 1, attr: old?.attr ?? `${dayOf(fmt, r.timestamp)}|${state.last}` };
       if (old?.attr && folded.changed) bump(state.agg, old.attr, contributionOf(old), -1);
       if (!old?.attr || folded.changed) bump(state.agg, entry.attr, contributionOf(entry), 1);

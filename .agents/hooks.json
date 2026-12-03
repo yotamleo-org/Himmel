@@ -1,5 +1,5 @@
 {
-  "himmel-antigravity": {
+  "himmel-antigravity-backstop": {
     "SessionStart": [
       {
         "type": "command",
@@ -21,7 +21,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "run_command",
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",

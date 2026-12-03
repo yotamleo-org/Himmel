@@ -1,0 +1,24 @@
+{
+  "id": "real-himmel-11771-6322",
+  "ticket": "HIMMEL-11771",
+  "pr": 6322,
+  "merge_sha": "051c164c7ca7a6cf25b75a0091dcb4eef16de53f",
+  "base_sha": "127e2d01e5599a2b5bfb03bf10fbc4cdd3302b7e",
+  "set": "capability",
+  "source": "bug",
+  "class": "bug-fix",
+  "why_hard": "3 code file(s), 268 changed lines; the hidden scripts/handover/chief-kit/test-inbox-follow.sh, scripts/handover/chief-kit/test-reply-readback.sh must go from failing at the base to passing, checked by 35 named check(s)",
+  "tests": [
+    "scripts/handover/chief-kit/test-inbox-follow.sh",
+    "scripts/handover/chief-kit/test-reply-readback.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/handover/chief-kit/test-inbox-follow.sh",
+    "scripts/handover/chief-kit/test-reply-readback.sh"
+  ],
+  "scope": [
+    "docs/handover/chief-sections/",
+    "scripts/handover/chief-kit/"
+  ]
+}

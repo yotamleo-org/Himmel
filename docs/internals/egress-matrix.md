@@ -16,7 +16,11 @@ Semantics.)*
 - **Evaluation:** first-match-wins over `rules`, `*` wildcards, then
   `default` (which is `deny` — fail-closed).
 - **Verdicts:** `allow` · `allow+log` (must append a ledger line) ·
-  `conditional` (allow only while the rule's `condition` holds) · `deny` ·
+  `conditional` (allow only while the rule's `condition` holds; a row carrying
+  `grant` is permitted only when the station switch it names is set, resolved
+  to `allow+log` or `deny` by `evaluateOnStation` while `evaluate()` and the
+  CLI keep returning `conditional`, and its ledger line omits the path and
+  carries no content) · `deny` ·
   `pending-operator` (**evaluates as deny**; a named operator decision flips
   the cell via a one-line PR on the JSON).
 - **Reference implementation:** the `evaluate()` function in
@@ -56,11 +60,88 @@ Semantics.)*
   - `luna-personal × zai-glm × inference` stayed **deny** — extraction only,
     and it still denies by *default* (the GLM de-listing added explicit deny rows only
     for the four cells that were open, it did not invent new rows).
-  - `salus × * × *` stays **deny, hard** — no override can flip it. The two interactive inference carve-outs ahead of it are `salus × openai-codex × inference` (operator ruling 2026-10-08) and `salus × google-antigravity × inference` (operator ruling 2026-11-23, Decision 1259; interactive Antigravity/agy via Google trusted route, distinct from hard-denied API-key `google-gemini`).
+  - `salus × * × *` stays **deny, hard**. Ahead of it sit the conditional rows (`salus × local-ollama × *`, `salus × ollama-cloud × extraction`, and the three decision 1866 station-granted Google inference rows `salus × google-gemini-api|google-gemini-batch|google-colab × inference` behind `egress.google_private_corpora_ok`) plus the six plain `allow` inference carve-outs: `salus × openai-codex × inference` (operator ruling 2026-10-08), `salus × google-antigravity × inference` (operator ruling 2026-11-23, Decision 1259; interactive Antigravity/agy via Google trusted route, distinct from hard-denied API-key `google-gemini`) and, from decision 1375 R2 (operator ruling 2026-11-26: gemini, cursor, x, copilot, anthropic, openai), `salus × anthropic × inference`, `salus × cursor × inference`, `salus × grok-harness × inference` and `salus × copilot-cli × inference`. The Grok harness id is `grok-harness`, not `grok`, because hermes resolves `--provider grok` to its xai provider; `xai-grokbot` stays hard-denied. These rows open the egress fence only.
   - **Not a default.** `refresh-graph-map.sh` keeps `BACKEND=claude-cli`
     (the claude-only adopter story). GLM is a per-run opt-in for an
     operator who has a Coding Plan; an adopter without one is never expected to
     have it.
+- **Provider policy — dedicated API and Colab routes (decision 1865,
+  2026-12-01).** `google-gemini-api`, `google-gemini-batch`, `openai-api` and
+  `google-colab` each have one explicit `himmel-code × inference` allow cell.
+  Batch and eval are ways of running inference on the same public code:
+  callers evaluate those operations with purpose `inference`. They are not
+  new purpose IDs, and the evaluator does not translate literal `batch` or
+  `eval` inputs. Those unknown purpose strings are denied. Extraction, training and
+  fine-tuning are not inference and stay closed on all four routes.
+  Each allow is followed by a same-provider, `himmel-code`-only fallback deny
+  before the existing public-code wildcard. Every other or unknown purpose
+  is therefore denied for these four IDs; the global wildcard is unchanged.
+  On `openai-api`, every other corpus stays denied, including `salus`,
+  `voice-audio`, `gmail`, `adopter-repo`, `handover-state` and both `luna-*`
+  corpora. On `google-gemini-api`, `google-gemini-batch` and `google-colab`,
+  `adopter-repo`, `handover-state` and both `luna-*` corpora stay denied, while
+  `salus` (`inference`), `gmail` (`inference`) and `voice-audio` (`stt` and
+  `inference`) are conditional on the station switch
+  `egress.google_private_corpora_ok` (decision 1866, below; shipped default
+  denied). The legacy `google-gemini` hard deny and the separate harness
+  permissions are unchanged. Colab is hosted egress even when it runs a
+  locally installed model.
+
+  This is public-code policy unless the station switch below is set. It does
+  not establish that private ledger content is public or authorize exporting
+  it. Sender checks, credit and Batch reservation handling, account limits,
+  remote-file cleanup and live receipts remain separate work; these matrix
+  cells do not provision keys, start sessions or prove that a launcher enforces
+  the policy.
+- **Provider policy — Google private corpora behind a station opt-in (decision
+  1866, 2026-12-01).** Fifteen exact triples carry `"verdict": "conditional"`
+  and `"grant": "egress.google_private_corpora_ok"`: `salus × inference` on
+  `google-gemini-api`, `google-gemini-batch` and `google-colab` (3 rows);
+  `gmail × inference` on `google-antigravity`, `google-gemini-api`,
+  `google-gemini-batch` and `google-colab` (4 rows); and `voice-audio × stt`
+  and `voice-audio × inference` on `google-antigravity`, `google-gemini-api`,
+  `google-gemini-batch` and `google-colab` (8 rows). All 15 ship **denied** by
+  default and open only when `egress.google_private_corpora_ok` is the JSON
+  literal `true` in `<passwd-home>/.himmel/config.json` (see *Google private
+  corpora station opt-in* below for trust root, ledger duty, retention and the
+  per-account Q1 check). `salus × google-antigravity × inference` stays a plain
+  `allow` (decision 1259, without the switch), and `openai-api` and
+  `google-gemini` stay denied on all three corpora with and without the switch.
+- **Provider policy — T3 provider parity (operator ruling
+  2026-11-28).** `google-antigravity`, `openai-codex`, `copilot-cli`, `cursor` (Grok Build)
+  and `grok-harness` get the **same verdict as `anthropic` on every corpus and
+  purpose**, so a worker on any of them runs a normal himmel task inside T3
+  Code. Operator ruling, verbatim: "yes everywhree, and this should be true for
+  all provides that are: agy, claude, copilot, cursor, grok, gpt", then, correcting
+  an inference-only reading: "no, i want all of the provider above to be able to
+  run full himmel inside t3code". It widens decisions 1259 and 1375 R2, which
+  had opened these providers for inference only. The new cells, each an explicit
+  `allow` over purpose `*`:
+
+  | Corpus | Providers | Before | After |
+  |---|---|---|---|
+  | `himmel-code` | `google-antigravity` | inference allow, every other purpose deny | allow |
+  | `handover-state` | `google-antigravity` | inference allow only | allow |
+  | `handover-state` | `openai-codex` | inference conditional (brief-scoped) | allow |
+  | `handover-state` | `copilot-cli`, `cursor`, `grok-harness` | default deny | allow (new row each) |
+  | `luna-clippings`, `luna-personal` | `google-antigravity`, `openai-codex` | inference allow only | allow |
+  | `luna-clippings`, `luna-personal` | `copilot-cli`, `cursor`, `grok-harness` | default deny | allow (new row each) |
+
+  Unchanged, and re-asserted by `test-egress-matrix.mjs`: `salus` stays
+  inference-only behind its hard wildcard for all six, `google-gemini` stays
+  hard-denied, and `openai-chatgpt` and `xai-grokbot` (external assistants, not
+  T3 workers) keep only their `luna-mcp-read` rows. Under decision 1866,
+  `google-antigravity` leaves parity in three cells — `gmail × inference`,
+  `voice-audio × stt` and `voice-audio × inference` — which are conditional on
+  the station switch `egress.google_private_corpora_ok` (denied by default, and
+  still seen as `conditional` by existing readers such as `route.mjs`); for the
+  other five (`anthropic`, `openai-codex`, `copilot-cli`, `cursor`,
+  `grok-harness`), `voice-audio` stays hard-denied and `gmail` stays denied.
+  `adopter-repo × extraction` is **deferred**: `anthropic` is
+  conditional there (decision 780 A1), the five stay `deny`, and the parity row in
+  the suite exempts that cell alongside Antigravity's three decision 1866 cells.
+  The parity row asserts every other corpus and purpose equal to `anthropic`'s
+  verdict. These rows open the egress fence only.
 - **Provider policy — DeepSeek + Alibaba de-listed (2026-07-22).**
   The sanctioned provider set for vault/handover egress is **GLM (zai-glm) +
   Claude (anthropic) + Codex (openai-codex)**. DeepSeek and Alibaba were dropped
@@ -322,6 +403,65 @@ Granting it is an operator call. Defense in depth around it:
   A local alias of a cloud model (made with `ollama cp`) is not detected —
   the upgrade path is asking the daemon (`ollama show`) for the remote host.
 
+## Google private corpora station opt-in (`egress.google_private_corpora_ok`)
+
+Decision 1866 (2026-12-01) adds one station opt-in switch,
+`egress.google_private_corpora_ok`, stored in the single file
+`<passwd-home>/.himmel/config.json`. Its shipped default is **denied** (absent
+or `false` denies all 15 cells):
+
+- **The 15 cells** (each `"verdict": "conditional"` with
+  `"grant": "egress.google_private_corpora_ok"`, placed directly above its
+  corpus wildcard deny):
+  - `salus × inference` on `google-gemini-api`, `google-gemini-batch`,
+    `google-colab` (3 cells; `salus × google-antigravity × inference` stays a
+    plain `allow` under decision 1259 without the switch).
+  - `gmail × inference` on `google-antigravity`, `google-gemini-api`,
+    `google-gemini-batch`, `google-colab` (4 cells).
+  - `voice-audio × stt` and `voice-audio × inference` on `google-antigravity`,
+    `google-gemini-api`, `google-gemini-batch`, `google-colab` (8 cells).
+  - `openai-api` and `google-gemini` stay denied on `salus`, `gmail` and
+    `voice-audio` with and without the switch; `extraction`, `embedding`,
+    training and unknown purpose strings (`batch`, `eval`) stay denied.
+- **Evaluator contract and trust root.** `evaluate()` and the
+  `egress-matrix-eval.mjs` CLI do not read the settings file and keep returning
+  `conditional` for the 15 cells, so existing readers (`graphify-fence.sh`,
+  `hermes/egress-gate.sh`, `lanes/route.mjs`, `qmd-jina-gate.mjs`,
+  `peer-bridge/egress.ts`, `luna-mcp`, `claude-lane.sh`) stay closed.
+  `evaluateOnStation(matrix, corpus, provider, purpose, home?)` defaults `home`
+  to the account's user-database home (`os.userInfo().homedir`), with **no**
+  `HOME` or `HIMMEL_CONFIG_DIR` environment override. The grant holds only when
+  `home` is a non-empty absolute path without NUL bytes, neither
+  `<home>/.himmel` nor `<home>/.himmel/config.json` is a symlink, `config.json`
+  is a regular readable file of at most 4 MiB (`MAX_CONFIG_BYTES`) that parses
+  as a JSON object, and `egress.google_private_corpora_ok` is the JSON literal
+  `true`; then `evaluateOnStation` returns `allow+log`, and anything else
+  returns `deny` (naming `<home>/.himmel/config.json` whenever `home` is a
+  non-empty absolute path without NUL bytes, or an invalid-home note when no
+  config path can be formed). Keeping `<passwd-home>`, `.himmel` and
+  `config.json` non-writable by other users is an OS file-permission
+  prerequisite (matching `_salus_ollama_cloud_optin`: the evaluator does not
+  inspect ownership or mode bits). Any other `grant` value
+  on a conditional row returns `deny`. `stationHome(env, baseUrl, passwdHome?)`
+  returns `env.HOME` only when `baseUrl` matches the anchored loopback test
+  seam `http://127.0.0.1:<port>` with a plain path (no userinfo, query or
+  fragment), and `passwdHome` otherwise. `scripts/himmelctl/lib/graph-choices.js`
+  includes `egress.google_private_corpora_ok` in `CONSENT_KEYS` so a backup
+  restore names the consent value it would bring back.
+- **Ledger duty.** On `allow+log`, a sender that permits on the grant must
+  append one JSONL ledger line before sending (or refuse if the append fails),
+  and that line omits file paths and carries no prompt or corpus content.
+- **Retention.** Turning `egress.google_private_corpora_ok` off makes
+  subsequent `evaluateOnStation` calls return `deny` (stopping subsequent
+  sends, without aborting a send already past evaluation); it cannot recall
+  content Google already holds, and provider retention follows each Google
+  account's own terms, which himmel does not read.
+- **Google data-use setting (decision 1907).** **Turn “Use my data to
+  improve products” off on each Google account himmel will use before you set
+  `egress.google_private_corpora_ok` to `true`.** If you leave it on, Google
+  may use the private data you send through that account to improve its
+  products.
+
 ## Consumers
 
 | Surface | What it reads |
@@ -331,9 +471,12 @@ Granting it is an operator call. Defense in depth around it:
 | `phi-egress-guard.ts` (renamed from `glm-guard.ts`) | same `salus`/denylist row |
 | `scripts/hermes/egress-gate.sh` — the Hermes dispatch sanctioned script (`invoke.sh`, which `dispatch-trusted.sh` execs) | target = the `--prompt-file` path → corpus (`salus` / `luna-personal` / `luna-clippings` / `handover-state`), `--provider` → provider (required for a gated corpus), purpose = `inference`; verdict via `egress-matrix-eval.mjs`. Refuses with rc 4 before hermes spawns; `conditional` is honored only for `handover-state × openai-codex` (brief-scoped: exactly ONE regular file per dispatch — a directory / non-regular path, or a path under the handover root that resolves outside it, is refused), every other conditional cell fails closed. Permitted gated dispatches append `~/.himmel/hermes-egress.jsonl` (resolved path + byte size + sha256 of the dispatched snapshot — the "chokepoint audit is the ledger"). `invoke.sh` dispatches an immutable private mode-0600 snapshot the gate copied into a private directory it creates itself (`mktemp -d`, mode 0700, holding a 0600 file written exclusively under umask 077; the caller passes no destination and removes the directory on every exit path, so the gated bytes never sit in a caller-chosen or umask-perm file and the prompt is never opened for writing; the file identity and the resolved path are re-checked around the copy; a change detected there, or any copy/stat error, refuses), never the gated path again — so a swap or symlink retarget after the copy cannot change what hermes reads. Residual window a shell cannot close: a same-inode in-place edit before the copy, a swap undone before the post-copy checks, or a plain-file replacement landing before the first identity read is not detected. Public-code prompts are not gated, so `qwen`/`alibaba` stays a valid `--model` for `himmel-code` work. Limit: text/stdin prompts carry no path and are not classified |
 | `marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh` | the `salus` × `builder-io` row (hard deny): refuses an `mcp__*agent-native*` call (the hosted Builder.io MCP that `builder-visual@himmel` registers) when the session cwd, its git toplevel or remotes, a `.salus` marker or a phi-roots/egress-denylist root marks salus, or the tool payload names salus. Plugin-shipped so it also fires in a salus session; it does not read the matrix at runtime, and `test-egress-matrix.mjs` pins the row |
+| `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` (plugin lane; `scripts/hooks/phi-read-mark.sh` is the byte-identical Codex-lane copy) and `scripts/peer-bridge/tell.ts` | the refusal side of the `chief-tell` row: a PostToolUse and PostToolUseFailure hook writes `~/.himmel/phi-taint/<session_id>` when a Read, NotebookRead, Grep or Glob path, or an absolute-path word in a Bash or Monitor command (the text split both as a shell reads quotes and backslashes and on every quote and punctuation character, as given and with backslash-newlines removed; a command holding `$'...'` or `$"..."` marks outright), has a `.salus` or `.salus-profile` marker at or above it (raw or canonical) or `_guard_phi_decision` calls it listed or unreadable, and `tell.ts` refuses a marked session with `refused: phi-root` before it reads its arguments or writes anything. The Read-family path is exact; the Bash and Monitor path is a command-text match, so a path built at run time (a variable, a glob, a `cd` then a relative name) still escapes it. It narrows the residual of the transcript scan and is not a boundary. Fail direction is toward the mark: a missing lib beside the hook, or more than 256 path words, marks. The plugin carries a comment-stripped copy of `scripts/guardrails/phi-egress-lib.sh` beside the hook, and `test-plugin-hook-bash-wiring.sh` pins the two to the same `declare -f` output; a human clears a mark by deleting the file |
 | embedding/rerank pilot client | the `alibaba` × `embedding`/`rerank`/`vision-embedding` cells — all now explicit `deny` (Alibaba de-listed; the pilot is not being pursued) |
 | `scripts/eval/worker-digest/failure_router.py` | the `worker-failure-metadata` × `jira` × `ticketing` row (conditional): the router files and comments only a summary and body its own closed-alphabet check (`check-body`) passes, through the Jira CLI by absolute path, and logs one decision line per send. It does not read the matrix at runtime; `test-egress-matrix.mjs` 5d pins the conditional row |
 | the peer bridge's egress gate | the `peer-desk` × `peer-telegram` × `peer-message` row (allow), evaluated in-process through the `evaluate` export of `egress-matrix-eval.mjs` (no spawn). The peer desk is a fresh session started for one peer under `~/.himmel/peer-bridge/desk/`; the taint gate lets it read nothing of ours, so the only text it holds, and the only text a reply to the peer can carry, is what the operator types into it. Every other corpus to `peer-telegram` stays default-deny, and `test-egress-matrix.mjs` pins the cell and the CLI's agreement with the import |
+| the peer bridge's reply drafts (`checkOutbound` with `OutCtx.corpus = "operator-reply"`) | the `operator-reply` × `peer-telegram` × `peer-message` row (allow), evaluated in-process like the desk's. The corpus is text the operator typed into the Telegram operator bot as a reply to a peer escalation; it becomes a draft and leaves only after the operator approves the exact stored text with a counted tap, and the poller re-derives the corpus from the draft's `source` and re-checks lockdown and the content rules at approval. No other purpose is allowed for `operator-reply` to `peer-telegram`; `test-egress-matrix.mjs` pins the cell |
+| the peer bridge's pairing card gate (`checkCardOutbound`) | the `peer-pairing` × `peer-telegram` × `peer-message` row (allow), evaluated in-process like the desk's. The corpus is our own two-line pairing card, which the poller builds from `self.stationName` and the current public station key. The gate rebuilds those exact bytes, checks the station name for a host and runs `redact_check` with no waiver, at queue time and again just before the send. No free text can pass it, the fingerprint is never in it, every other provider and purpose is denied for `peer-pairing` by its own row, and `test-egress-matrix.mjs` pins both rows |
 | the peer bridge's envelope policy (`checkEnvelopeOutbound`, slice B) | the `peer-jobs` × `peer-telegram` × `peer-message` row (allow), evaluated in-process like the desk's. The corpus is the typed envelopes `jobs.ts`, the poller and `runner.ts` build from resolved values; every field is a closed enum, a bounded integer, a resolved SHA, a hex value the receiver compares or a suite path on a public repo, so no free text can leave through it. The policy re-validates the envelope with the receiver's schema and canonical encoder, runs the slice A content rules on line 3 alone, and passes line 4 only when it verifies as our own station key's signature over lines 2 and 3. No other corpus reaches `peer-telegram` through this row and no other purpose is allowed for `peer-jobs` to it; `test-egress-matrix.mjs` pins the cell |
 | Atlassian MCP catalog capture (a one-off station script, not a shipped consumer) | the `mcp-tool-catalog` × `atlassian-mcp` × `catalog-fetch` row (allow, operator ruling 2026-10-08): an auth-only `initialize` + `tools/list` call to `https://mcp.atlassian.com/v1/mcp`, no ticket, vault or corpus content. Every `tools/call`, other purpose and other corpus stays default-deny; `test-egress-matrix.mjs` 6 pins the scope |
 
@@ -356,19 +499,31 @@ review, not a code edit.
 
 ## Invariants (enforced by the test)
 
-- `default` is `deny`; salus × any-cloud × anything is a **hard** deny with
-  no recordable override, except `salus × openai-codex × inference` (an
-  explicit allow row ahead of the wildcard, operator ruling
-  2026-10-08, which also allows `luna-personal` and `luna-clippings` for
-  codex inference only) and `salus × google-antigravity × inference` (operator
-  ruling 2026-11-23, Decisions 1246 & 1259, which allows interactive
-  Antigravity/agy inference on `himmel-code`, `handover-state`,
-  `luna-personal`, `luna-clippings`, and `salus`, while denying `voice-audio`
-  and all non-inference purposes); API-key/hermes `google-gemini` stays hard-denied everywhere (keys stay
+- `default` is `deny`; `salus` × cloud is a **hard** deny via the `salus`
+  wildcard, except the explicit `allow` inference rows for the six T3 harnesses
+  (`salus × openai-codex × inference`, operator ruling 2026-10-08;
+  `salus × google-antigravity × inference`, operator ruling 2026-11-23,
+  Decisions 1246 & 1259; and, from decision 1375 R2 on 2026-11-26,
+  `salus × anthropic|cursor|grok-harness|copilot-cli × inference`, where
+  `grok-harness` is not `grok`, which hermes resolves to xai), the configurable
+  non-hard `openrouter` row (default `deny`), `salus × ollama-cloud × extraction`
+  (conditional on `graphify.salus_ollama_cloud_ok`), and the three decision 1866
+  conditional rows (`salus × google-gemini-api|google-gemini-batch|google-colab × inference`,
+  gated by `egress.google_private_corpora_ok` and denied by default).
+  Since the operator ruling of 2026-11-28 the five non-Claude T3
+  providers match `anthropic` on every other corpus and purpose except
+  `adopter-repo × extraction` and Antigravity's three decision 1866 conditional
+  cells (`gmail × inference`, `voice-audio × stt`, `voice-audio × inference`
+  behind `egress.google_private_corpora_ok`, alongside `google-gemini-api`,
+  `google-gemini-batch` and `google-colab`); `voice-audio` stays hard-denied for
+  the other five T3 harnesses and every other non-local provider except
+  `openrouter`, which keeps its own configurable non-hard `deny` row;
+  API-key/hermes `google-gemini` stays hard-denied everywhere (keys stay
   unset); there are now **zero `pending-operator` cells** (the five
   Alibaba embedding/rerank cells were demoted to explicit `deny`); **DeepSeek +
   Alibaba are de-listed** for vault/handover egress (explicit `deny`), and stay
-  `allow` on `himmel-code` only; no bulk pipelines over handover-state.
+  `allow` on `himmel-code` only; no bulk pipelines over handover-state for any
+  provider outside the six T3 harnesses above.
 - `jina` (EU, Berlin; Elastic-owned) is allowed for `embedding` and `rerank`
   only, on `luna-personal`, `luna-clippings` and `himmel-code`, via explicit
   rows (operator ruling 2026-10-14; Jina legal 10.4: no training
@@ -413,6 +568,46 @@ review, not a code edit.
   process when the config names a remote model. A hand-typed `qmd` on PATH
   bypasses it: salus is protected by living in its own local-only index.
   Windows launchers are out of scope (Windows is dropped).
+- `openai-chatgpt` (Dots) and `xai-grokbot` (Grokbot), the operator's external
+  personal assistants, may read through the audited qmd MCP read service for the
+  purpose `luna-mcp-read`, and for nothing else. Each of the seven non-salus qmd
+  corpora (`luna-clippings`, `luna-personal`, `himmel-code`, `operator-repos`,
+  `jira-mirror`, `roadmap-plan`, `skill-index`) has its own literal `allow+log`
+  row per provider, 14 in all (the `gmail` corpus below adds a fifteenth, for Grokbot
+  only), so the service must append a ledger line per call.
+  The purpose is read only: no write purpose is declared, and a write row waits
+  for the stage that exercises it. `himmel-code × <provider> × *` is an explicit
+  deny placed right after that provider's `luna-mcp-read` allow and ahead of the
+  `himmel-code × * × *` wildcard allow, the same shape as the `jina` rows, so the
+  wildcard cannot open `inference`, `extraction` or any other purpose for them.
+  A later `himmel-code × <provider> × pa-*` allow row goes ahead of these two
+  provider-wide denies or it is shadowed. Every other corpus stays default-deny
+  for both providers, and `salus` and `voice-audio` resolve through their hard
+  wildcards. `openai-chatgpt` is a different provider from `openai-codex`: no
+  codex cell carries over, and the test pins that. Nested `handovers/`,
+  `sessions/`, `chats/` and `repo: salus` notes inside the vault classify as
+  `luna-personal`, so the matrix cannot tell them apart; they are governed by
+  the consumer's per-key collection scope, `manager` role path and
+  disk-frontmatter `salus` guards, not by this file.
+  `scripts/qmd/qmd-collection-corpus.json` also maps the optional `luna-pa`
+  clean-notes collection to `luna-personal` and `luna-clippings`, so it is mapped
+  before it joins an index; the gate refuses an unmapped collection.
+- **`gmail`** is the operator's Gmail archive as markdown (one file per email,
+  `~/Mail/gmail-md`), indexed by its own local-only qmd index (`qmd --index gmail`,
+  own daemon on loopback, own token), the same shape as salus. It is private mail,
+  not PHI. One cell is unconditionally open (`gmail × xai-grokbot × luna-mcp-read`,
+  `allow+log`, operator ruling 2026-11-27: Grokbot reads it through the audited
+  read service, full result text leaves the machine, one ledger line per call),
+  and four decision 1866 `inference` cells (`google-antigravity`,
+  `google-gemini-api`, `google-gemini-batch`, `google-colab`) are `conditional`
+  on the station switch `egress.google_private_corpora_ok` (shipped default
+  denied). `gmail × * × *` is an explicit deny placed after those rows and the
+  hard `* × google-gemini` deny and ahead of every other wildcard-corpus row, so
+  `* × ollama-cloud × extraction` cannot open it. `anthropic`, `openai-api` and
+  `openai-chatgpt` stay denied. The
+  read service never includes `gmail` in a default search and refuses a search that
+  mixes it with another collection; `scripts/qmd/qmd-collection-corpus.json` maps
+  the collection `gmail` to the corpus `gmail`.
 - **qmd enforcement.** qmd's model config is per index, not per
   collection, so salus lives in its own index (`qmd --index salus`, own
   `salus.yml`/db/daemon port, local models). `scripts/qmd/qmd-jina-gate.mjs`

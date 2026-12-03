@@ -697,6 +697,20 @@ if ! [ "$HIMMEL_ROOT" -ef "$anchor" ] && [ "$verified_delegate" = no ]; then
     hand_off_to_anchor
 fi
 
+step0_head_loaded=no
+if [ "$pr_mode" = 0 ]; then
+    # shellcheck source=scripts/cr/pr-check-step0-head.sh
+    # shellcheck disable=SC1091
+    if . "$SCRIPT_DIR/pr-check-step0-head.sh" 2>/dev/null; then
+        step0_head_loaded=yes
+        if [ -n "$branch" ] && ! step0_left="$(step0_head_clear "$branch")"; then
+            echo "pr-check-context: WARNING - could not clear the step 0 head record: $step0_left is still there; remove it" >&2
+        fi
+    else
+        echo "pr-check-context: WARNING - cannot load $SCRIPT_DIR/pr-check-step0-head.sh, so no step 0 head record was cleared or written; this checkout is incomplete and its panel-first-pass.sh cannot run either - update it" >&2
+    fi
+fi
+
 # guardrails/lib.sh gives default_branch (main OR master).
 # shellcheck source=../guardrails/lib.sh
 # shellcheck disable=SC1091
@@ -860,12 +874,13 @@ gitd() { git --no-replace-objects -c core.fsmonitor=false -c core.untrackedCache
 # which takes chief-kit/worker-doc-lock.sh and scans the bullet with
 # chief-kit/bucket-gitleaks.sh (which runs chief-kit/vault-status.sh), so all
 # four are guarded.
-# worker-pr-open.sh runs chief-kit/holds.py narrow (the PR claim), so holds.py is guarded too.
-cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/guardrails/lib.sh scripts/check-ci.sh scripts/handover/resolve-active-item.sh
+# worker-pr-open.sh runs chief-kit/holds.py narrow (the PR claim) and size-override.sh note, so both are guarded too.
+cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/peer-bridge scripts/guardrails/lib.sh scripts/check-ci.sh scripts/handover/resolve-active-item.sh
 scripts/eval/cr-ledger/cr_ledger_eval.py scripts/eval/lib/eval_runs.py
 scripts/handover/resolve-active-item-report.sh
 scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh
 scripts/handover/merge-on-green.sh scripts/handover/queue-lock.sh
+scripts/lanes/lib/claude-sessions.sh scripts/telegram/chief-census.sh
 scripts/hooks/check-commit-msg.sh scripts/hooks/block-fork-sync-pr.sh
 scripts/clean-garden.sh scripts/worktree.sh scripts/clean.sh scripts/_new-worktree.sh scripts/unlanded-work.sh
 scripts/observability/session-run-hook.ts scripts/observability/session-run-ledger.ts
@@ -877,16 +892,17 @@ scripts/lanes/resolve.mjs scripts/lanes/check.mjs scripts/lanes/probe.mjs script
 scripts/observability/quota-sources.ts
 scripts/telegram/alibaba-probe-once.ts scripts/telegram/quota-gauge.ts scripts/telegram/quota-gauge-alibaba.ts
 scripts/telegram/chief-route.ts scripts/telegram/key-brief.ts scripts/telegram/bus.ts scripts/telegram/poller.ts
+scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts
 scripts/telegram/chief-heartbeat-watch.ts
 scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/session-status.ts
-scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts
-scripts/jira/src/release/pinned.ts scripts/jira/src/release/fence-ancestry.ts scripts/jira/src/env-file.ts scripts/jira/src/handover-root.ts scripts/jira/src/release/paths.ts
+scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/routes.ts scripts/telegram/reply-chat.ts scripts/telegram/profiles.ts scripts/telegram/profiles.json
+scripts/jira/src/release/pinned.ts scripts/jira/src/release/verbatim.ts scripts/jira/src/release/fence-ancestry.ts scripts/jira/src/env-file.ts scripts/jira/src/handover-root.ts scripts/jira/src/release/paths.ts scripts/jira/src/release/sign-lint.ts scripts/jira/src/release/engine-core.ts scripts/jira/src/release/signer.ts scripts/jira/src/release/spec-sign.ts
 scripts/telegram/triage.ts scripts/telegram/transcribe.ts
 scripts/telegram/huge-diff-guard.ts
 scripts/telegram/lane-args.ts scripts/telegram/phi-egress-guard.ts scripts/telegram/round-guard.ts
 scripts/telegram/config-restore-route.ts scripts/telegram/config-restore.py
 scripts/lanes/plugin-profiles.mjs scripts/lanes/plugin-profiles.json scripts/lanes/role-requires.mjs scripts/lanes/skill-cost.mjs scripts/lanes/skill-listing.mjs scripts/lanes/profile-settings.sh scripts/lanes/worker-pr-open.sh scripts/lanes/worker-burn.sh scripts/lanes/lib/burn-weights.sh
-scripts/handover/chief-kit/worker-jira-status.sh scripts/handover/chief-kit/holds.py
+scripts/handover/chief-kit/worker-jira-status.sh scripts/handover/chief-kit/holds.py scripts/handover/chief-kit/size-override.sh
 scripts/handover/chief-kit/chain-push-check.sh
 marketplace/plugins/himmel-ops/scripts/humanizer-facts.py
 scripts/handover/chief-kit/append-results.sh scripts/handover/chief-kit/worker-doc-lock.sh scripts/handover/chief-kit/owe.sh scripts/handover/chief-kit/owed-events.py
@@ -894,11 +910,12 @@ scripts/handover/chief-kit/bucket-gitleaks.sh scripts/handover/chief-kit/vault-s
 scripts/handover/suite-coverage.sh
 scripts/luna/cadence-alert.sh scripts/luna/vault-stall-alert.sh scripts/luna/qmd-embed-model.sh scripts/luna/qmd-reindex.sh
 scripts/qmd/qmd-jina-gate.mjs scripts/qmd/vocab-expand.py"
-cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/' ':(top)scripts/ledger/' ':(top)scripts/guardrails/lib.sh' ':(top)scripts/check-ci.sh'
+cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/' ':(top)scripts/ledger/' ':(top)scripts/peer-bridge/' ':(top)scripts/guardrails/lib.sh' ':(top)scripts/check-ci.sh'
     ':(top)scripts/handover/resolve-active-item.sh'
     ':(top)scripts/handover/resolve-active-item-report.sh'
     ':(top)scripts/handover/append-cr-findings.sh' ':(top)scripts/handover/append-cr-bugs.sh' ':(top)scripts/handover/bug.sh'
     ':(top)scripts/handover/merge-on-green.sh' ':(top)scripts/handover/queue-lock.sh'
+    ':(top)scripts/lanes/lib/claude-sessions.sh' ':(top)scripts/telegram/chief-census.sh'
     ':(top)scripts/hooks/check-commit-msg.sh' ':(top)scripts/hooks/block-fork-sync-pr.sh'
     ':(top)scripts/clean-garden.sh' ':(top)scripts/worktree.sh' ':(top)scripts/clean.sh' ':(top)scripts/_new-worktree.sh' ':(top)scripts/unlanded-work.sh'
     ':(top)scripts/observability/session-run-hook.ts' ':(top)scripts/observability/session-run-ledger.ts'
@@ -914,22 +931,28 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/telegram/chief-route.ts' ':(top)scripts/telegram/key-brief.ts' ':(top)scripts/telegram/bus.ts'
     ':(top)scripts/telegram/chief-heartbeat-watch.ts'
     ':(top)scripts/telegram/poller.ts' ':(top)scripts/telegram/router.ts'
+    ':(top)scripts/telegram/lockdown.ts' ':(top)scripts/telegram/peer-notify-route.ts'
     ':(top)scripts/telegram/auto-action.ts' ':(top)scripts/telegram/telegram-api.ts'
     ':(top)scripts/telegram/session-status.ts'
     ':(top)scripts/telegram/log-timestamp.ts' ':(top)scripts/telegram/gate.ts' ':(top)scripts/telegram/afk-sudo-route.ts'
-    ':(top)scripts/telegram/run.ts' ':(top)scripts/telegram/triage.ts'
+    ':(top)scripts/telegram/run.ts' ':(top)scripts/telegram/triage.ts' ':(top)scripts/telegram/routes.ts' ':(top)scripts/telegram/reply-chat.ts' ':(top)scripts/telegram/profiles.ts' ':(top)scripts/telegram/profiles.json'
     ':(top)scripts/jira/src/release/pinned.ts'
+    ':(top)scripts/jira/src/release/verbatim.ts'
     ':(top)scripts/jira/src/release/fence-ancestry.ts'
     ':(top)scripts/jira/src/env-file.ts'
     ':(top)scripts/jira/src/handover-root.ts'
     ':(top)scripts/jira/src/release/paths.ts'
+    ':(top)scripts/jira/src/release/sign-lint.ts'
+    ':(top)scripts/jira/src/release/engine-core.ts'
+    ':(top)scripts/jira/src/release/signer.ts'
+    ':(top)scripts/jira/src/release/spec-sign.ts'
     ':(top)scripts/telegram/transcribe.ts'
     ':(top)scripts/telegram/huge-diff-guard.ts' ':(top)scripts/telegram/lane-args.ts'
     ':(top)scripts/telegram/phi-egress-guard.ts' ':(top)scripts/telegram/round-guard.ts'
     ':(top)scripts/telegram/config-restore-route.ts' ':(top)scripts/telegram/config-restore.py'
     ':(top)scripts/lanes/plugin-profiles.mjs' ':(top)scripts/lanes/plugin-profiles.json' ':(top)scripts/lanes/role-requires.mjs' ':(top)scripts/lanes/skill-cost.mjs' ':(top)scripts/lanes/skill-listing.mjs' ':(top)scripts/lanes/profile-settings.sh'
     ':(top)scripts/lanes/worker-pr-open.sh' ':(top)scripts/lanes/worker-burn.sh' ':(top)scripts/lanes/lib/burn-weights.sh'
-    ':(top)scripts/handover/chief-kit/worker-jira-status.sh' ':(top)scripts/handover/chief-kit/holds.py'
+    ':(top)scripts/handover/chief-kit/worker-jira-status.sh' ':(top)scripts/handover/chief-kit/holds.py' ':(top)scripts/handover/chief-kit/size-override.sh'
     ':(top)scripts/handover/chief-kit/chain-push-check.sh'
     ':(top)marketplace/plugins/himmel-ops/scripts/humanizer-facts.py'
     ':(top)scripts/handover/chief-kit/append-results.sh' ':(top)scripts/handover/chief-kit/worker-doc-lock.sh' ':(top)scripts/handover/chief-kit/owe.sh' ':(top)scripts/handover/chief-kit/owed-events.py'
@@ -1208,6 +1231,10 @@ fi
 no_marker_review=no
 if { [ "$anchor_lane" = adopter ] && [ ! -f "$marker" ]; } || [ "$pr_mode" = 1 ]; then
     no_marker_review=yes
+fi
+
+if [ "$step0_head_loaded" = yes ] && ! step0_head_write "$branch" "$head"; then
+    echo "pr-check-context: WARNING - could not write the step 0 head record ($(step0_head_path "$branch")); pass --head $head to panel-first-pass.sh" >&2
 fi
 
 # Repo + branch FIRST, so the reviewer sees what this run is

@@ -9,29 +9,140 @@
 # `claude plugin uninstall <id> --scope <scope> --keep-data` run from the install's projectPath,
 # because a local/project uninstall acts on the project of the cwd. An entry whose
 # projectPath no longer exists cannot be removed that way (claude answers "installed
-# in user scope, not project"), so it is reported STALE and skipped: this script never
-# creates a directory. Remove such an entry from ~/.claude/plugins/installed_plugins.json
-# by hand, after a backup. A stale entry alone does not fail the run (exit 0).
+# in user scope, not project"), so --apply deletes it from installed_plugins.json
+# itself (a dry run lists it as "would remove (gone path)"): only entries of the chosen
+# plugin with scope local/project and a missing projectPath, after a timestamped backup
+# beside the file, written atomically (prim.sh atomic_write). The same direct edit removes
+# an entry for the primary checkout (its .git is a directory), for a path where git tracks
+# .claude/settings.json or .claude/settings.local.json, or for a path inside a checkout whose
+# git cannot be read (a dry run lists them as "would remove (primary checkout)", "(tracked
+# settings)" or "(git unreadable)"): the CLI's project uninstall rewrites those files, so it
+# is never run for them. This script never creates a
+# directory. With no installed_plugins.json to edit, such an entry is reported STALE and
+# skipped (exit 0). A path counts as gone only when nothing exists there and its nearest
+# existing ancestor can be searched: an entry under a directory this user cannot enter
+# is kept.
 #
-# Test seam: HIMMEL_CLAUDE_BIN (the claude executable). Needs jq.
+#   dedupe-plugin-installs.sh --prune-gone [--list-file <path>] [--apply]
+# is the one-time cleanup for every plugin at once: it never calls claude and edits the
+# record only. Dry run (default) prints the gone-path count per plugin and, with
+# --list-file, writes one id/scope/path line per entry; --apply drops exactly those entries
+# (timestamped backup, atomic write). User-scope, live-path and primary-checkout entries stay.
+#
+# Test seams: HIMMEL_CLAUDE_BIN (the claude executable) and HIMMEL_INSTALLED_PLUGINS_JSON
+# (default ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json). Needs jq.
 # Live ~/.claude is touched only by --apply, so run that one from the operator's shell.
 
 set -uo pipefail
 
 PLUGIN='atlassian@claude-plugins-official'
 APPLY=0
+PRUNE_GONE=0
+LIST_FILE=""
+PLUGIN_GIVEN=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --apply) APPLY=1 ;;
-        --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; shift ;;
-        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        --prune-gone) PRUNE_GONE=1 ;;
+        --list-file) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --list-file needs a path" >&2; exit 2; }; LIST_FILE="$2"; shift ;;
+        --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; PLUGIN_GIVEN=1; shift ;;
+        -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
         *) echo "dedupe-plugin-installs: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift
 done
+if [ "$PRUNE_GONE" -eq 1 ] && [ "$PLUGIN_GIVEN" -eq 1 ]; then echo "dedupe-plugin-installs: --prune-gone covers every plugin; drop --plugin" >&2; exit 2; fi
+if [ "$PRUNE_GONE" -eq 0 ] && [ -n "$LIST_FILE" ]; then echo "dedupe-plugin-installs: --list-file belongs to --prune-gone" >&2; exit 2; fi
 
 command -v jq >/dev/null 2>&1 || { echo "dedupe-plugin-installs: jq is required" >&2; exit 2; }
+# shellcheck source=../lib/prim.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh" || { echo "dedupe-plugin-installs: cannot load scripts/lib/prim.sh" >&2; exit 2; }
 BIN="${HIMMEL_CLAUDE_BIN:-claude}"
+IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
+
+in_git_tree() {
+    local d
+    d="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+    while [ "$d" != "/" ] && [ "$d" != "." ]; do
+        [ ! -e "$d/.git" ] || return 0
+        d="$(dirname "$d")"
+    done
+    return 1
+}
+
+edit_reason() {
+    local tracked rc
+    if [ -d "$1/.git" ]; then echo "primary checkout"; return 0; fi
+    tracked="$(git -C "$1" ls-files -- .claude/settings.json .claude/settings.local.json 2>/dev/null)"; rc=$?
+    if [ -n "$tracked" ]; then echo "tracked settings"; return 0; fi
+    if [ "$rc" -ne 0 ] && in_git_tree "$1"; then echo "git unreadable"; return 0; fi
+    return 1
+}
+
+path_gone() {
+    local p="$1"
+    if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi
+    p="$(dirname "$p")"
+    while [ "$p" != "/" ] && [ "$p" != "." ]; do
+        if [ -d "$p" ]; then [ -x "$p" ] && return 0; return 1; fi
+        if [ -L "$p" ]; then return 1; fi
+        p="$(dirname "$p")"
+    done
+    return 0
+}
+
+if [ "$PRUNE_GONE" -eq 1 ]; then
+    if [ -n "$LIST_FILE" ] && [ "$LIST_FILE" -ef "$IPJSON" ]; then echo "dedupe-plugin-installs: --list-file is the plugin record itself" >&2; exit 2; fi
+    if [ ! -f "$IPJSON" ]; then echo "dedupe-plugin-installs: no $IPJSON: nothing to prune"; exit 0; fi
+    sum0="$(cksum < "$IPJSON")"
+    all_tsv="$(jq -r '
+        if (.plugins | type) != "object" then error("no plugins object") else . end
+        | .plugins | to_entries[] | .key as $id | .value[]
+        | select((.scope == "project" or .scope == "local") and ((.projectPath // "") != ""))
+        | [$id, .scope, .projectPath] | @tsv' "$IPJSON")" || { echo "dedupe-plugin-installs: cannot read the plugins in $IPJSON" >&2; exit 1; }
+    gone_tsv=""
+    while IFS=$'\t' read -r id scope ppath; do
+        [ -n "$id" ] || continue
+        ppath="${ppath//\\\\/\\}"
+        case "$ppath" in /*) ;; *) continue ;; esac
+        path_gone "$ppath" && gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\n'
+    done <<< "$all_tsv"
+    [ -z "$LIST_FILE" ] || printf '%s' "$gone_tsv" > "$LIST_FILE" || { echo "dedupe-plugin-installs: cannot write $LIST_FILE" >&2; exit 1; }
+    total_n=0
+    gone_n=0
+    while IFS= read -r id; do
+        [ -n "$id" ] || continue
+        m="$(printf '%s\n' "$all_tsv" | awk -F'\t' -v id="$id" '$1 == id' | wc -l | tr -d ' ')"
+        g="$(printf '%s' "$gone_tsv" | awk -F'\t' -v id="$id" '$1 == id' | wc -l | tr -d ' ')"
+        total_n=$((total_n + m)); gone_n=$((gone_n + g))
+        [ "$g" -eq 0 ] || printf '%-40s gone %s of %s project/local entries\n' "$id" "$g" "$m"
+    done <<< "$(printf '%s\n' "$all_tsv" | cut -f1 | sort -u)"
+    if [ "$gone_n" -eq 0 ]; then echo "nothing to prune: no project/local entry has a gone path ($total_n checked)"; exit 0; fi
+    if [ "$APPLY" -eq 0 ]; then
+        echo "dry-run: would prune $gone_n gone-path entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) of $total_n project/local entries; re-run with --apply (user-scope, live-path and primary-checkout entries stay)"
+        exit 0
+    fi
+    gone_file="$(mktemp "$IPJSON.gone.XXXXXX")" || { echo "dedupe-plugin-installs: cannot make a scratch file" >&2; exit 1; }
+    if ! printf '%s' "$gone_tsv" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {key: (.[0] + "\t" + .[1] + "\t" + .[2]), value: true}) | from_entries' > "$gone_file" || [ ! -s "$gone_file" ]; then
+        rm -f "$gone_file"
+        echo "dedupe-plugin-installs: could not build the deletion list; the plugin record was not changed" >&2
+        exit 1
+    fi
+    bak="$IPJSON.bak-$(date +%Y%m%d-%H%M%S)-$$"
+    if cp -p "$IPJSON" "$bak" \
+       && new_json="$(jq --slurpfile gone "$gone_file" '
+            .plugins |= with_entries(.key as $id | .value |= map(select(
+                . as $e | ($gone[0][$id + "\t" + ($e.scope // "") + "\t" + ($e.projectPath // "")] // false) | not)))' "$IPJSON")" \
+       && [ -n "$new_json" ] && [ "$(cksum < "$IPJSON")" = "$sum0" ] && printf '%s\n' "$new_json" | atomic_write "$IPJSON"; then
+        rm -f "$gone_file"
+        echo "applied: pruned $gone_n gone-path entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) from $IPJSON (backup $bak)"
+        exit 0
+    fi
+    rm -f "$gone_file"
+    echo "dedupe-plugin-installs: could not prune $IPJSON, which may have changed while it was read; nothing was written, re-run (backup $bak)" >&2
+    exit 1
+fi
+
 command -v "$BIN" >/dev/null 2>&1 || [ -x "$BIN" ] || { echo "dedupe-plugin-installs: claude not found ('$BIN')" >&2; exit 2; }
 
 list_json="$("$BIN" plugin list --json)" || { echo "dedupe-plugin-installs: 'claude plugin list --json' failed" >&2; exit 1; }
@@ -45,12 +156,27 @@ n=0
 removed=0
 failed=0
 stale=0
+pruned=0
+gone_tsv=""
 while IFS=$'\t' read -r scope ppath; do
     [ -n "$scope" ] || continue
+    ppath="${ppath//\\\\/\\}"
     n=$((n + 1))
     if [ "$APPLY" -eq 0 ]; then
-        if [ -n "$ppath" ] && [ ! -d "$ppath" ]; then
-            printf 'would skip (stale)  %-7s %s\n' "$scope" "$ppath"; stale=$((stale + 1))
+        if [ -n "$ppath" ] && path_gone "$ppath"; then
+            if [ -f "$IPJSON" ]; then
+                printf 'would remove (gone path)  %-7s %s\n' "$scope" "$ppath"
+            else
+                printf 'would skip (stale)  %-7s %s\n' "$scope" "$ppath"; stale=$((stale + 1))
+            fi
+        elif [ -n "$ppath" ] && [ ! -d "$ppath" ]; then
+            printf 'would skip (unreachable)  %-7s %s\n' "$scope" "$ppath"
+        elif [ -n "$ppath" ] && reason="$(edit_reason "$ppath")"; then
+            if [ -f "$IPJSON" ]; then
+                printf 'would remove (%s)  %-7s %s\n' "$reason" "$scope" "$ppath"
+            else
+                printf 'would skip (stale)  %-7s %s\n' "$scope" "$ppath"; stale=$((stale + 1))
+            fi
         else
             printf 'would remove  %-7s %s\n' "$scope" "${ppath:-(no projectPath)}"
         fi
@@ -59,9 +185,14 @@ while IFS=$'\t' read -r scope ppath; do
     if [ -z "$ppath" ]; then
         printf 'SKIP  %-7s no projectPath on the entry\n' "$scope"; failed=$((failed + 1)); continue
     fi
-    if [ ! -d "$ppath" ]; then
-        printf 'STALE  %-7s %s  (projectPath no longer exists; claude cannot remove it from there - delete this entry from ~/.claude/plugins/installed_plugins.json by hand, after a backup)\n' "$scope" "$ppath"
-        stale=$((stale + 1)); continue
+    if path_gone "$ppath" || edit_reason "$ppath" >/dev/null; then
+        if [ -f "$IPJSON" ]; then
+            gone_tsv="${gone_tsv}${scope}"$'\t'"${ppath}"$'\n'
+        else
+            printf 'STALE  %-7s %s  (its entry can only be removed from %s, which is absent: nothing to prune)\n' "$scope" "$ppath" "$IPJSON"
+            stale=$((stale + 1))
+        fi
+        continue
     fi
     if ( cd "$ppath" && "$BIN" plugin uninstall "$PLUGIN" --scope "$scope" --keep-data ) >/dev/null 2>&1; then
         printf 'removed  %-7s %s\n' "$scope" "$ppath"; removed=$((removed + 1))
@@ -70,10 +201,33 @@ while IFS=$'\t' read -r scope ppath; do
     fi
 done <<< "$rows"
 
+if [ "$APPLY" -eq 1 ] && [ -n "$gone_tsv" ]; then
+    gone_json="$(printf '%s' "$gone_tsv" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {scope: .[0], path: .[1]})')"
+    bak="$IPJSON.bak-$(date +%Y%m%d-%H%M%S)-$$"
+    if cp -p "$IPJSON" "$bak" \
+       && new_json="$(jq --arg id "$PLUGIN" --argjson gone "$gone_json" '
+            if (.plugins | type) != "object" then error("no plugins object") else . end
+            | .plugins[$id] |= ((. // []) | map(select(
+                . as $e | any($gone[]; .scope == $e.scope and .path == ($e.projectPath // "")) | not
+              )))' "$IPJSON")" \
+       && [ -n "$new_json" ] && printf '%s\n' "$new_json" | atomic_write "$IPJSON"; then
+        while IFS=$'\t' read -r scope ppath; do
+            [ -n "$scope" ] || continue
+            printf 'pruned  %-7s %s\n' "$scope" "$ppath"; pruned=$((pruned + 1))
+        done <<< "$gone_tsv"
+    else
+        while IFS=$'\t' read -r scope ppath; do
+            [ -n "$scope" ] || continue
+            printf 'FAIL  %-7s %s  (could not prune it from %s)\n' "$scope" "$ppath" "$IPJSON"; failed=$((failed + 1))
+        done <<< "$gone_tsv"
+    fi
+fi
+
 if [ "$APPLY" -eq 0 ]; then
     echo "dry-run: $n local/project install(s) of $PLUGIN of $total total; re-run with --apply to remove them (the user-scope entry stays)"
     [ "$stale" -eq 0 ] || echo "  $stale of them have a projectPath that no longer exists: --apply skips those and reports them STALE"
 else
     echo "applied: removed $removed, failed $failed, stale $stale of $n local/project install(s) of $PLUGIN"
+    [ "$pruned" -eq 0 ] || echo "  pruned $pruned gone-path entr$([ "$pruned" -eq 1 ] && echo y || echo ies) from $IPJSON (backup $bak)"
     [ "$failed" -eq 0 ] || exit 1
 fi

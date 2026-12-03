@@ -320,6 +320,21 @@ BANK_PREFLIGHT="$W/pf-no" python3 -I "$AB" run --repo "$R" --questions "$Q2" --o
 rc=$?
 if [ "$rc" -ne 0 ] && [ -f "$W/out-rbank/STOPPED" ] && ! ls "$W"/sess-argv-*.log > /dev/null 2>&1; then pass "a bank refusal bills no realistic session (rc $rc)"; else fail "a bank refusal bills no realistic session (rc $rc)"; fi
 
+rm -f "$W"/sess-argv-*.log
+python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-old-model" --arms "$REAL" --model claude-opus-5 --pool 3 --n 3 --no-ledger > "$W/old-model.txt" 2>&1
+eq "a session arm on claude-opus-5 stops" "2" "$?"
+if ls "$W"/sess-argv-*.log > /dev/null 2>&1; then fail "a session arm on claude-opus-5 stops before the first call"; else pass "a session arm on claude-opus-5 stops before the first call"; fi
+eq "the refusal names both versions" "1" "$(grep -c 'docs/handover/worker-preface.md is written for Opus 5.5 and this launch runs claude-opus-5 (Opus 5)' "$W/old-model.txt")"
+PROMPT_TARGET_OK=1 python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-old-ok" --arms vanilla --model claude-opus-5 --pool 3 --n 3 --no-ledger > "$W/old-ok.txt" 2>&1
+eq "PROMPT_TARGET_OK=1 runs the refused arm" "3" "$(wc -l < "$W/sess-argv-vanilla.log" | tr -d ' ')"
+eq "PROMPT_TARGET_OK=1 says off" "1" "$(grep -c 'prompt-target: off (PROMPT_TARGET_OK=1):' "$W/old-ok.txt")"
+python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-haiku" --arms vanilla --pool 3 --n 3 --no-ledger > "$W/haiku.txt" 2>&1
+eq "a haiku session arm runs" "0 0" "$? $(grep -c 'prompt-target:' "$W/haiku.txt")"
+PROMPT_TARGETS_FILE="$W/absent.json" python3 -I "$AB" run --repo "$R" --questions "$Q" --out "$W/out-old-only" --arms none --model claude-opus-5 --no-ledger > "$W/old-only.txt" 2>&1
+eq "an old-arm-only run compares nothing" "0 0" "$? $(grep -c 'prompt-target:' "$W/old-only.txt")"
+PROMPT_TARGETS_FILE="$W/absent.json" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-norecord" --arms vanilla --model claude-sonnet-5-5 --no-ledger > "$W/norecord.txt" 2>&1
+eq "a record that cannot be read stops a session arm" "2" "$?"
+
 # 16. an errored session is not a priced cost: the cap it books for the spend guard stays out of the arm's cost.
 rm -f "$W/ledger.jsonl"
 STUB_FAIL_Q="relay_batch" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-err" --arms vanilla --model claude-sonnet-5-5 --pool 3 --n 3 > "$W/err.txt" 2>&1
@@ -343,7 +358,10 @@ rm -f "$W/ledger.jsonl"
 STUB_MULTI=1 python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-multi" --arms vanilla --model claude-sonnet-5-5 --pool 3 --n 3 > "$W/multi.txt" 2>&1
 want_multi="$(python3 -I - "$HERE/../../lanes/lib/model-prices.tsv" <<'PYEOF'
 import sys
-rows = {l.split("\t")[0]: [float(x) for x in l.rstrip("\n").split("\t")[1:]] for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")}
+rows = {}
+for l in open(sys.argv[1]):
+    if l.strip() and not l.startswith("#"):
+        rows.setdefault(l.split("\t")[0], [float(x) for x in l.rstrip("\n").split("\t")[1:]])
 def cost(m, i, o, r, cc, s1h):
     p = rows[m]
     return (i * p[0] + o * p[1] + r * p[2] + cc * (1 - s1h) * p[3] + cc * s1h * p[4]) / 1e6

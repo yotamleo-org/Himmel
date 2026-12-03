@@ -17,7 +17,7 @@ def owe(bucket, *args):
 
 
 def receipt(doc, key):
-    match = re.search(r'^- (?:[0-9]{1,2}:[0-9]{2} )?DELIVERED ' + re.escape(key) +
+    match = re.search(r'^- (?:[0-9]{1,2}:[0-9]{2}Z? )?DELIVERED ' + re.escape(key) +
                       r' msg=([1-9][0-9]*) chat=-?[0-9]+(?: .*)?$', doc.read_text(), re.M)
     return match[1] if match else None
 
@@ -42,7 +42,7 @@ def run(inbox, doc, chief):
         key = 't2-' + row['id']
         delivered = receipt(doc, key)
         attempt = Path(inbox + '.wait.operator-' + row['id'])
-        opts = ['--chief', chief, '--owed', key, '--doc', str(doc), '--kind', 'chief-reply', 'operator', row['text']]
+        opts = ['--chief', chief, '--owed', key, '--doc', str(doc), '--kind', 'chief-ask', 'operator', row['text']]
         sender = os.getenv('CHIEF_WAIT_OWED_SEND')
         def helper(verb):
             if sender:

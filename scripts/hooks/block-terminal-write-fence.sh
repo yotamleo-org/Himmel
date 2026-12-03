@@ -22,7 +22,9 @@
 #       view/diff/checks/status/list, gh run view/list/watch); and network CLIs
 #       (curl/wget/iwr/irm/Invoke-WebRequest/Invoke-RestMethod). FAIL-CLOSED:
 #       denied UNLESS the named opt-in CODEX_EXTERNAL_WRITES_OK=1 is set (mirrors
-#       HERMES_EXTERNAL_WRITES_OK semantics).
+#       HERMES_EXTERNAL_WRITES_OK semantics), or the operator's config.json
+#       grants the payload's lane that one exact command shape
+#       (scripts/lib/lane-grants.sh; the rewrite arm takes no grant).
 #
 #   (b) WRITE-ON-MAIN — DESTINATION-based rather than
 #       cwd-only: a write-shaped terminal command (redirect > / >>, tee,
@@ -61,6 +63,7 @@ trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-terminal-write-fence.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-terminal-write-fence: jq not on PATH — refusing to evaluate; install jq" >&2
     exit 2
@@ -166,7 +169,21 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
         return $r
     }
 
-    if [ "$(count_either "$gp_shape")" -gt 0 ]; then
+    grant=''
+    if [ "$LIB_OK" = 1 ]; then
+        grant_libs=1
+        # shellcheck disable=SC1091
+        { [ -r "$SCRIPT_DIR/../lib/load-dotenv.sh" ] && . "$SCRIPT_DIR/../lib/load-dotenv.sh"; } 2>/dev/null || grant_libs=0
+        # shellcheck disable=SC1091
+        { [ -r "$SCRIPT_DIR/../lib/nwo.sh" ] && . "$SCRIPT_DIR/../lib/nwo.sh"; } 2>/dev/null || grant_libs=0
+        # shellcheck disable=SC1091
+        { [ -r "$SCRIPT_DIR/../lib/lane-grants.sh" ] && . "$SCRIPT_DIR/../lib/lane-grants.sh"; } 2>/dev/null || grant_libs=0
+        if [ "$grant_libs" = 1 ]; then
+            grant=$(lane_grant_shape "$input") || grant=''
+        fi
+    fi
+
+    if [ "$grant" != git-push-branch ] && [ "$(count_either "$gp_shape")" -gt 0 ]; then
         deny_ext "git push is refused (external-write class)."
     fi
     # Flat decode: ONE position-free pass over the whole command, no quote
@@ -318,10 +335,10 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
        [ "$(count_either "$gu_shape")" -gt 0 ]; then
         deny_ext "rewriting a git remote / push URL is refused (external-write class)."
     fi
-    if gh_over; then
+    if [ "$grant" != gh-pr-create ] && gh_over; then
         deny_ext "gh is limited (external-write class): issue ops + pr/run reads only; PR mutations belong to the operator / trusted lane."
     fi
-    if [ "$(count_either "$net_shape")" -gt 0 ]; then
+    if [ "$grant" != net-read ] && [ "$(count_either "$net_shape")" -gt 0 ]; then
         deny_ext "network CLIs are refused (external-write class); chores are repo-local."
     fi
 fi

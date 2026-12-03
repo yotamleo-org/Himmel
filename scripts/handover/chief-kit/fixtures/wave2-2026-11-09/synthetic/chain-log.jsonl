@@ -1,0 +1,6 @@
+{"_synthetic": "no 11-09 key had a chain-log hold; these rows give the H1, H3, H6 and R2 hold shapes in ticket-hold.sh's row format"}
+{"ts":"2026-11-09T09:00:00Z","change":"hold","key":"HIMMEL-8020","kind":"gate","on":"HIMMEL-7006","who":"chief","reason":"waits on the v1.1.3 cut"}
+{"ts":"2026-11-09T09:01:00Z","change":"hold","key":"HIMMEL-9648","kind":"gate","on":"HIMMEL-7006","who":"chief","reason":"a hold that was released"}
+{"ts":"2026-11-09T09:02:00Z","change":"hold","key":"HIMMEL-9475","kind":"gate","on":"HIMMEL-7006","who":"chief","reason":"the first of two holds"}
+{"ts":"2026-11-09T09:03:00Z","change":"hold","key":"HIMMEL-9475","kind":"gate","on":"HIMMEL-1","who":"operator","reason":"the second of two holds, on a key no mirror holds"}
+{"ts":"2026-11-09T09:30:00Z","change":"release","key":"HIMMEL-9648"}

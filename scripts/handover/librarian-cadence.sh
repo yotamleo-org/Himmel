@@ -7,7 +7,7 @@
 #   librarian-cadence.sh status
 #   librarian-cadence.sh disarm [--dry-run]
 #
-# Cadence is DAILY (04:23) unless --every-days N says otherwise. The runner is a
+# Cadence is every 15 minutes unless --every-days N says otherwise. The runner is a
 # DRY RUN (it logs the move list) unless armed with --apply: arming never makes
 # the librarian move anything by itself. Arming at all is an operator act; the
 # first live --apply needs the luna auto-committer and the Obsidian sync paused.
@@ -57,6 +57,9 @@ write_runner_body() {
     printf 'PATH=%q\nexport PATH\n' "$PATH"
     [ -z "${HANDOVER_DIR:-}" ] || printf '[ -n "${HANDOVER_DIR:-}" ] || HANDOVER_DIR=%q\nexport HANDOVER_DIR\n' "$HANDOVER_DIR"
     [ -z "${USER_SLUG:-}" ] || printf '[ -n "${USER_SLUG:-}" ] || USER_SLUG=%q\nexport USER_SLUG\n' "$USER_SLUG"
+    printf '. %q\nload_dotenv --root %q HANDOVER_DIR USER_SLUG >/dev/null 2>&1 || true\nexport HANDOVER_DIR USER_SLUG\n' \
+        "$HIMMEL_ROOT/scripts/lib/load-dotenv.sh" "$HIMMEL_ROOT"
+    printf 'unset LIBRARIAN_TEST_MODE LIBRARIAN_PRE_MOVE_HOOK LIBRARIAN_GIT LIBRARIAN_PROC_DIR LIBRARIAN_HIMMEL_DIR LIBRARIAN_BUSY_WAIT LIBRARIAN_NOW\n'
     printf 'log=%q\n' "$RUNNER_DIR/librarian.log"
     printf '[ -f "$log" ] && mv -f "$log" "$log.prev"\n'
     printf '{\n'
@@ -69,21 +72,26 @@ write_runner_body() {
 }
 
 cmd_arm() {
-    local force=0 dry=0 apply="" days=1 runner entry mode=dry-run
+    local force=0 dry=0 apply="" days="" given=0 runner entry mode=dry-run cron_min="8,23,38,53" cron_hour='*' interval=900 every="every 15 minutes"
     while [ $# -gt 0 ]; do
         case "$1" in
             --every-days) [ $# -ge 2 ] || { echo "ERR librarian-cadence: --every-days needs a number" >&2; return 1; }
-                          days="$2"; shift 2 ;;
+                          days="$2"; given=1; shift 2 ;;
             --apply) apply=1; shift ;;
             --force) force=1; shift ;;
             --dry-run) dry=1; shift ;;
             *) echo "ERR librarian-cadence: unknown arg: $1" >&2; return 1 ;;
         esac
     done
-    case "$days" in ''|*[!0-9]*) echo "ERR librarian-cadence: --every-days must be a whole number of days, 1 to 28" >&2; return 1 ;; esac
-    days=$((10#$days))
     [ -z "$apply" ] || mode=apply
-    { [ "$days" -ge 1 ] && [ "$days" -le 28 ]; } || { echo "ERR librarian-cadence: --every-days must be 1 to 28" >&2; return 1; }
+    local dom='*'
+    if [ "$given" -eq 1 ]; then
+        case "$days" in ''|*[!0-9]*) echo "ERR librarian-cadence: --every-days must be a whole number of days, 1 to 28" >&2; return 1 ;; esac
+        days=$((10#$days))
+        { [ "$days" -ge 1 ] && [ "$days" -le 28 ]; } || { echo "ERR librarian-cadence: --every-days must be 1 to 28" >&2; return 1; }
+        [ "$days" -gt 1 ] && dom="*/$days"
+        cron_min=23; cron_hour=4; interval=$((days * 86400)); every="every $days day(s) at 04:23"
+    fi
     case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "ERR librarian-cadence: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR librarian-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     cron_read || return 4
@@ -92,10 +100,9 @@ cmd_arm() {
         return 3
     fi
     runner="$RUNNER_DIR/librarian-cadence.sh"
-    local dom='*'; [ "$days" -gt 1 ] && dom="*/$days"
     local q="'" quoted pct='%'
     quoted="'${runner//"$q"/"'\\''"}'"
-    entry="23 4 $dom * * ${quoted//"$pct"/\\%} # $TASK_NAME"
+    entry="$cron_min $cron_hour $dom * * ${quoted//"$pct"/\\%} # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY librarian-cadence: would write $runner ($mode) and install: $entry"
         return 0
@@ -105,8 +112,8 @@ cmd_arm() {
     chmod +x "$runner" || { echo "ERR librarian-cadence: cannot chmod the runner $runner" >&2; return 4; }
     { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$entry"; } | "$CRONTAB_BIN" - \
         || { echo "ERR librarian-cadence: crontab install failed" >&2; return 4; }
-    observability_register_cadence "$FLOW" $((days * 86400)) "$TASK_NAME"
-    echo "librarian-cadence ARMED: every $days day(s) at 04:23, $mode - $runner"
+    observability_register_cadence "$FLOW" "$interval" "$TASK_NAME"
+    echo "librarian-cadence ARMED: $every, $mode - $runner"
 }
 
 cmd_status() {

@@ -13,10 +13,25 @@ cannot widen it. Shape and coverage are checked by
 |---|---|
 | `nwo` | `owner/name` of our fork; one row per fork, no duplicates |
 | `upstream` | the repo the fork tracks, or `null` for a first-party repo |
-| `himmel_branch` | the one branch a chief merge may land on; the fork's default branch where himmel carries no delta |
+| `himmel_branch` | the adapter's GO base (`pin_branch` when set, else `himmel_branch`): the one branch a chief merge may land on; the fork's default branch where himmel carries no delta |
+| `pin_branch` | optional: the fork branch the himmel pin rides (`himmel-main-upstream-<synced_base>`). While a row has it, it replaces `himmel_branch` as the row's one GO base, and a value that is not a usable branch name refuses the GO. The lint ties it to the fork block in `scripts/upstreams.json` |
 | `pin_site` | the himmel file that pins the fork, or `null` |
 | `role` | `runtime-dependency`, `upstream-contribution`, `vendored-source`, `dormant` or `first-party` |
 | `merge_allowed` | `true` only for a fork himmel carries a delta on and merges into itself, or a first-party repo himmel merges into |
+| `tier` | `CORE`, `LIGHT` or `PARK`: how much of the himmel flow the fork carries (below) |
+
+Tiers (operator decision 2026-11-26: light himmel on the qmd and graphify forks only):
+
+- `CORE` — himmel runs on the fork and gives it the whole flow, including a required
+  check. Only `qmd` and `graphify` are `CORE`.
+- `LIGHT` — pre-commit and review only, no required check. No row is `LIGHT` today; the
+  value is kept for a fork that earns it.
+- `PARK` — listed and marked, with no flow work and no required check. Every other row,
+  archived or not, including the first-party repo.
+
+A reader that needs "which forks are core" (the merge allowlist, the fork ruleset, the
+CI file) takes it from this field instead of carrying its own list. The registry test
+refuses a row with no tier or an unknown tier, and checks the `CORE` set.
 
 Roles: a runtime dependency is installed or loaded by himmel; an upstream
 contribution keeps the upstream PR flow (no upstream PRs where there are no
@@ -37,13 +52,14 @@ is left out of the third-party credits page.
    `fixtures/himmel-adapters/yotamleo-org-first-party.json`.
 3. Per-fork gates (commit-msg ticket check, judge gate, branch protection note)
    are the pre-commit core in `docs/internals/fork-precommit.md`; a gap is a
-   follow-up ticket, not a registry field.
+   follow-up ticket, not a registry field (the `tier` field is the one ruled exception).
+4. Give the row a `tier`; a new fork is `PARK` until the operator rules otherwise.
 
 ## Branch protection
 
 `bash scripts/upstreams/protect-forks.sh` plans (dry-run by default, GET only) one
-repository ruleset `himmel-fork-protect` per live fork: the default branch and the
-registry's `himmel_branch` take no deletion, no force push and no direct push; a PR
+repository ruleset `himmel-fork-protect` per live fork: the default branch, the
+registry's `himmel_branch` and, when the row has one, its `pin_branch` (the GO base) take no deletion, no force push and no direct push; a PR
 is required (0 approvals, squash only, threads resolved), and the repository admin
 role bypasses with mode `always`. That bypass is the operator account that runs
 `resync-fork.sh --sync` (a `--force-with-lease` push to the himmel branch and

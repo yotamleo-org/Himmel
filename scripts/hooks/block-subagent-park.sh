@@ -23,19 +23,10 @@
 # dispatched) call (code.claude.com/docs/en/hooks, "Common Input Fields":
 # "Present only when the hook fires inside a subagent call."). Present =>
 # subagent session; absent => main-thread/parent. This hook uses the SAME
-# extraction idiom as orchestrator-inline-guard.sh's WORKER EXEMPTION (see
-# that hook's header for the full derivation), at the INVERSE polarity:
+# extraction idiom as orchestrator-inline-guard.sh's worker exemption, at the
+# INVERSE polarity:
 # there, `agent_id` present EXEMPTS a worker from a parent-only gate; here,
 # `agent_id` present is the PRECONDITION for firing at all.
-#
-# DO-NOT-RETRY, on the record: an earlier attempt at a similar worker/parent
-# split used a CLAUDE_CODE_SESSION_ID-style env var and was REVERTED (see
-# orchestrator-inline-guard.sh's "A first attempt ... FALSIFIED" note). In
-# this harness an Agent-tool dispatch runs as a nested sub-invocation of the
-# SAME top-level session (same session id, same transcript file) — that env
-# var means "this CLI process was itself launched as a child of something"
-# (e.g. schtasks), not "this is a subagent call", and would silence a guard
-# for the exact parent it targets. `agent_id` or nothing.
 #
 # WHAT IS DENIED (subagent sessions only — agent_id present):
 #   1. Bash with tool_input.run_in_background == true.
@@ -61,6 +52,7 @@ warn() { echo "block-subagent-park: $*" >&2; }
 
 [ "${SUBAGENT_PARK_GUARD_DISABLE:-0}" = "1" ] && exit 0
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-subagent-park.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || { warn "jq not on PATH — allowing (fail-open, no gate)"; exit 0; }
 
 input=$(cat 2>/dev/null || true)

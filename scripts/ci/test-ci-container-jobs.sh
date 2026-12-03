@@ -81,6 +81,37 @@ print(eval(body, {"__builtins__": {}}, dict(ctx)))
 PY
 }
 
+bun="$(job_block bun-suites)"
+matrix_parts_match() {
+  python3 -c 'import collections, sys, yaml
+parts = yaml.safe_load(sys.stdin)["bun-suites"]["strategy"]["matrix"]["pkg"]
+sys.exit(collections.Counter(parts) != collections.Counter(["telegram", "config-ui"]))'
+}
+if matrix_parts_match <<< "$bun"; then ok "K8 Bun parts are telegram and config-ui exactly once"
+else bad "K8 Bun part selection differs from telegram and config-ui"; fi
+for key in pkg '"pkg"' "'pkg'"; do
+  if printf '  bun-suites:\n    strategy:\n      matrix:\n        %s: ["telegram", "config-ui"]\n' "$key" | matrix_parts_match; then
+    ok "K8 equivalent quoted values and $key key are accepted"
+  else bad "K8 equivalent quoted values and $key key are rejected"; fi
+done
+for line in "      group: bun-suites-\${{ matrix.pkg }}-\${{ matrix.os }}-\${{ github.ref }}" \
+  "          name: bun-suite-flakes-\${{ matrix.pkg }}-\${{ matrix.os }}-attempt\${{ github.run_attempt }}"; do
+  if grep -qxF "$line" <<< "$bun"; then ok "K8 Bun parts: $line"
+  else bad "K8 Bun parts missing $line"; fi
+done
+matrix_first_axis() {
+  awk '/^      matrix:/ { m = 1; next }
+       m && /^        [^[:space:]#]/ { sub(/^        /, ""); print; exit }'
+}
+first_axis="$(matrix_first_axis <<< "$bun")"
+if grep -qE "^(pkg|\"pkg\"|'pkg')[[:space:]]*:" <<< "$first_axis"; then ok "K8 pkg is the first Bun matrix axis, matching artifact consumers"
+else bad "K8 first Bun matrix axis is '$first_axis', not pkg"; fi
+for key in '"runner"' "'runner'"; do
+  quoted_axis="$(printf '      matrix:\n        %s: [linux]\n        pkg: [telegram, config-ui]\n' "$key" | matrix_first_axis)"
+  if [ "$quoted_axis" = "$key: [linux]" ]; then ok "K8 first-axis scanner reads $key before pkg"
+  else bad "K8 first-axis scanner skipped $key and read '$quoted_axis'"; fi
+done
+
 refs=""
 for j in $JOBS; do
   b="$(job_block "$j")"
@@ -133,7 +164,7 @@ if k1_shell_ok "$mut"; then bad "K1 a step-level shell: bash passes for defaults
 else ok "K1 a step-level shell: bash is not defaults.run.shell"; fi
 if [ "$(sort -u <<< "$refs" | grep -c .)" -eq 1 ]; then ok "K2 every job names the same default ref"; else bad "K2 the jobs name different default refs: $(sort -u <<< "$refs" | tr '\n' ' ')"; fi
 # K7: every job pins the rebuilt CI image.
-if [ "$(sort -u <<< "$refs" | grep .)" = "ghcr.io/yotamleo-org/himmel-ci@sha256:45109f7d530dfb15e31565ccc267514b003c35c5a9e86604d7561a09db7c65b6" ]; then ok "K7 every job pins the rebuilt CI image digest"; else bad "K7 the jobs pin $(sort -u <<< "$refs" | tr '\n' ' ') instead of the rebuilt image digest"; fi
+if [ "$(sort -u <<< "$refs" | grep .)" = "ghcr.io/yotamleo-org/himmel-ci@sha256:7b665f956e8dd18bb3b3944e04aa20d5ae3576d5e648d482e2ae91356035d404" ]; then ok "K7 every job pins the rebuilt CI image digest"; else bad "K7 the jobs pin $(sort -u <<< "$refs" | tr '\n' ' ') instead of the rebuilt image digest"; fi
 
 # K4: the evaluator is not vacuous -- the old form lets a fork into the image.
 D='ghcr.io/yotamleo-org/himmel-ci@sha256:2222222222222222222222222222222222222222222222222222222222222222'

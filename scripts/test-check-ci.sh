@@ -142,6 +142,21 @@ if [ "${GH_STUB_READFAIL:-}" = auth ] && [ "$_tok" = read ]; then
     exit 1
 fi
 if [ "${1:-}" = api ] && [ "${2:-}" = rate_limit ]; then echo "${GH_STUB_RL_REMAINING:-5000}"; exit 0; fi
+if [ "${1:-}" = api ] && [ "${2:-}" = -i ] && [ "${3:-}" = user ]; then
+    case "${GH_STUB_CORE:-}" in
+        out) if [ ! -s "$(dirname "$0")/sleepcount" ]; then
+                printf 'X-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: %s\n' "$(($(date +%s) + 6))"; exit 1
+            fi ;;
+        main-far) if [ "$_tok" = main ]; then
+                printf 'X-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: %s\n' "$(($(date +%s) + 3000))"; exit 1
+            fi ;;
+        main-out) if [ "$_tok" = main ] && [ ! -s "$(dirname "$0")/sleepcount" ]; then
+                printf 'X-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: %s\n' "$(($(date +%s) + 6))"; exit 1
+            fi ;;
+        out-far) printf 'X-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: %s\n' "$(($(date +%s) + 3000))"; exit 1 ;;
+    esac
+    printf 'X-Ratelimit-Remaining: 4000\nX-Ratelimit-Reset: %s\n' "$(($(date +%s) + 3600))"; exit 0
+fi
 # the value of the --jq flag among the args ("" if none).
 _jq_arg() { while [ $# -gt 0 ]; do if [ "$1" = "--jq" ]; then printf '%s' "${2:-}"; return; fi; shift; done; }
 # the check rows now: GH_STUB_CHECKS, or GH_STUB_CHECKS_AFTER once the except-ctx watch has run for a second
@@ -160,7 +175,7 @@ cmd="${1:-}"
 # reports it exhausted with the reset 6 s away.
 if [ -n "${GH_STUB_QUOTA:-}" ]; then
     if [ "$cmd" = "api" ] && [ "${2:-}" = "-i" ]; then
-        _qn=$(grep -c '^api -i' "$GH_STUB_ARGS" 2>/dev/null)
+        _qn=$(grep -c '^api -i graphql' "$GH_STUB_ARGS" 2>/dev/null)
         _qr=0; _qs=$(($(date +%s) + 3000))
         case "$GH_STUB_QUOTA" in
             low-far) _qr=150 ;;
@@ -242,6 +257,17 @@ if [ "$cmd" = "api" ]; then
                 # (one required context per line), not the raw ruleset JSON.
                 none) : ;;
                 fail) echo "HTTP 500: rules boom" >&2; exit 1 ;;
+                denied) echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1 ;;
+                ratelimit) echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1 ;;
+                ratelimit-core)
+                    if [ ! -s "$(dirname "$0")/sleepcount" ]; then echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1; fi
+                    echo unit-tests ;;
+                ratelimit-n:*)
+                    _rl=${GH_STUB_RULES#ratelimit-n:}
+                    _rn=$(wc -l < "$(dirname "$0")/rules-reads" | tr -d ' ')
+                    echo x >> "$(dirname "$0")/rules-reads"
+                    if [ "$_rn" -lt "${_rl%%:*}" ]; then echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1; fi
+                    printf '%s\n' "${_rl#*:}" | tr ',' '\n' ;;
                 req:*) printf '%s\n' "${GH_STUB_RULES#req:}" | tr ',' '\n' ;;
                 # a RAW ruleset payload run through the --jq expression
                 # check-ci.sh actually passed, so a producer id the script's own
@@ -261,12 +287,19 @@ if [ "$cmd" = "api" ]; then
                 json:*) printf '%s' "${GH_STUB_CLASSIC#json:}" | jq -r "$(_jq_arg "$@")" ;;
             esac
             exit 0 ;;
-        repos/octo/demo/commits/sha1/check-runs*)
+        repos/octo/demo/commits/${GH_STUB_HEAD_SHA:-sha1}/check-runs*)
             # the producer read. Raw check-runs JSON through the real
             # --jq expression; "fail" is an unreadable read; anything else keeps the
             # old empty payload every pre-3385 caller sees.
+            if [ -n "${GH_STUB_PRODUCERS_SEQ:-}" ]; then
+                _pn=$(cat "$(dirname "$0")/producers-seq-count" 2>/dev/null); _pn=$(( ${_pn:-0} + 1 ))
+                echo "$_pn" > "$(dirname "$0")/producers-seq-count"
+                while [ "$_pn" -gt 1 ] && [ ! -f "$GH_STUB_PRODUCERS_SEQ/$_pn.json" ]; do _pn=$((_pn - 1)); done
+                jq -r "$(_jq_arg "$@")" < "$GH_STUB_PRODUCERS_SEQ/$_pn.json"; exit $?
+            fi
             case "${GH_STUB_PRODUCERS:-none}" in
                 fail) echo "HTTP 500: check-runs boom" >&2; exit 1 ;;
+                ratelimit) echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1 ;;
                 # real `gh api --jq` propagates a jq error() as gh's own
                 # non-zero exit — the stub must too, or a null-id fixture can never
                 # exercise the caller's producers-unreadable path.
@@ -274,7 +307,7 @@ if [ "$cmd" = "api" ]; then
                 *) echo '{"check_runs":[]}' ;;
             esac
             exit 0 ;;
-        repos/octo/demo/commits/sha1/status\?*)
+        repos/octo/demo/commits/${GH_STUB_HEAD_SHA:-sha1}/status\?*)
             # the combined-status read that names which contexts are
             # published as commit STATUSES. Raw combined-status JSON through the real
             # --jq expression; "fail" is an unreadable read; none = no status at all.
@@ -286,7 +319,7 @@ if [ "$cmd" = "api" ]; then
         # CodeRabbit's REAL shape: a commit STATUS on the head SHA, carrying
         # creator identity. The list endpoint is newest-first.
         # 136622811 = coderabbitai[bot].
-        repos/octo/demo/commits/sha1/statuses*)
+        repos/octo/demo/commits/${GH_STUB_HEAD_SHA:-sha1}/statuses*)
             case "$GH_STUB_MODE" in
                 cr-absent)      echo '[]' ;;
                 cr-pending)     echo '[{"context":"CodeRabbit","state":"pending","created_at":"2026-07-16T19:08:46Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]' ;;
@@ -390,6 +423,8 @@ if [ "$cmd" = "api" ]; then
                 # findings while the concluded current head has no review object.
                 body-a2)
                     echo '[{"user":{"id":136622811,"login":"coderabbitai[bot]"},"commit_id":"shaOLD","body":"Outside diff range comments (2)"}]' ;;
+                body-a2-sha)
+                    jq -nc --arg c "$GH_STUB_PRIOR_SHA" --arg b "${GH_STUB_PRIOR_BODY:-Outside diff range comments (2)}" '[{user:{id:136622811,login:"coderabbitai[bot]"},commit_id:$c,body:$b}]' ;;
                 body-a2-timeout|body-a2-postfail)
                     a=$(cat "$GH_STUB_REVIEWS" 2>/dev/null)
                     a=${a:-0}
@@ -643,15 +678,19 @@ if [ "$cmd" = "pr" ] && [ "${2:-}" = "view" ]; then
             esac
             exit 0 ;;
         *"--json title"*) echo "${GH_STUB_TITLE:-}"; exit 0 ;;
+        *"--json headRefName "*) echo "feat/x"; exit 0 ;;
         *url,reviewDecision,headRefOid,baseRefName*)
-            head=sha1
+            head=${GH_STUB_HEAD_SHA:-sha1}
             if [ "${GH_STUB_HEAD:-stable}" = moving ]; then
                 h=$(cat "$GH_STUB_HEADC" 2>/dev/null); h=${h:-0}
                 echo $((h+1)) > "$GH_STUB_HEADC"; head="sha$((h+1))"
             fi
             printf 'https://github.com/octo/demo/pull/42\t%s\t%s\tmain\n' "${GH_STUB_DECISION:-null}" "$head"
             exit 0 ;;
-        *"baseRefName"*) echo "main"; exit 0 ;;
+        *"baseRefName"*)
+            if [ "${GH_STUB_RULES:-}" = baseratelimit ]; then echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1; fi
+            echo "hint: if you need to wait for this pull request, use gh event listen --timeout 30m" >&2
+            echo "main"; exit 0 ;;
         # GitHub's own merge verdict, in check-ci's parsed shape
         # "<head> <state>". GH_STUB_MERGE_STATE is a comma list consumed one
         # read at a time (the last value repeats); "fail" is an unreadable read.
@@ -670,7 +709,7 @@ if [ "$cmd" = "pr" ] && [ "${2:-}" = "view" ]; then
                 echo $((h+1)) > "$GH_STUB_HEADC"
                 echo "sha$((h+1))"
             else
-                echo "sha1"
+                echo "${GH_STUB_HEAD_SHA:-sha1}"
             fi
             exit 0 ;;
         *) echo "https://github.com/octo/demo/pull/42|${GH_STUB_DECISION:-null}"; exit 0 ;;
@@ -821,7 +860,7 @@ case "$GH_STUB_MODE" in
         # verdict must turn entirely on CodeRabbit's status.
         if [ "$is_watch" -eq 1 ]; then echo "All checks were successful"; exit 0; fi
         exit 0 ;;
-    body-outside|body-file|body-a2-file|body-a3-file|body-nitpick|body-drift|body-error|body-a2|body-empty|body-a2-escalate|body-a2-marker|body-a2-timeout|body-a2-escalate-outside|body-b2-escalate|body-b2-escalate-outside|body-b2-timeout|body-b2-head-review|body-a2-escalate-empty|body-a2-empty-persisted|body-a2-postfail|body-actionable)
+    body-outside|body-file|body-a2-file|body-a3-file|body-nitpick|body-drift|body-error|body-a2|body-a2-sha|body-empty|body-a2-escalate|body-a2-marker|body-a2-timeout|body-a2-escalate-outside|body-b2-escalate|body-b2-escalate-outside|body-b2-timeout|body-b2-head-review|body-a2-escalate-empty|body-a2-empty-persisted|body-a2-postfail|body-actionable)
         # Checks GREEN, threads clean, CodeRabbit CONCLUDED (default statuses
         # fixture) in every one of these — the verdict must turn entirely on
         # the review-BODY findings gate.
@@ -921,6 +960,11 @@ cat > "$STUBDIR/counting-sleep" <<'EOF'
 echo x >> "$(dirname "$0")/sleepcount"
 exec sleep "$1"
 EOF
+cat > "$STUBDIR/arg-sleep" <<'EOF'
+#!/usr/bin/env bash
+echo "$1" >> "$(dirname "$0")/sleepargs"
+EOF
+chmod +x "$STUBDIR/arg-sleep" || { echo "FATAL: chmod on arg-sleep stub failed"; exit 1; }
 chmod +x "$STUBDIR/counting-sleep" || { echo "FATAL: chmod on counting-sleep stub failed"; exit 1; }
 
 # the merge-block alert sender (MERGE_BLOCK_ALERT_CMD). Records
@@ -986,7 +1030,8 @@ ACCESS_OVERRIDE="$STUBDIR/access.json"
 # GitHub's mergeStateStatus sequence + the head it reports. Default
 # CLEAN at the watched head, so every pre-3473 case keeps its verdict.
 MERGE_STATE_OVERRIDE=CLEAN; MERGE_HEAD_OVERRIDE=sha1
-BUDGET_PREFLIGHT_OVERRIDE=0; RL_PROBE_OVERRIDE=""; RL_ONCE_OVERRIDE=""; QUOTA_OVERRIDE=""
+BUDGET_PREFLIGHT_OVERRIDE=0; RL_PROBE_OVERRIDE=""; RL_ONCE_OVERRIDE=""; QUOTA_OVERRIDE=""; CORE_OVERRIDE=""
+HEAD_SHA_OVERRIDE=""; PRODUCERS_SEQ_OVERRIDE=""
 
 # --- no real sleeping, and no unbounded case -------------------
 #
@@ -1038,6 +1083,7 @@ run() {
     if ! ef=$(mktemp "$STUBDIR/err.XXXXXX"); then rm -f "$of"; echo "FATAL: mktemp for stderr capture failed" >&2; exit 1; fi
     : > "$STUBDIR/args.log"
     : > "$STUBDIR/sleepcount"
+    : > "$STUBDIR/sleepargs"
     : > "$STUBDIR/count"
     : > "$STUBDIR/watch"
     : > "$STUBDIR/api"
@@ -1049,6 +1095,8 @@ run() {
     : > "$STUBDIR/claims"
     : > "$STUBDIR/reqrows-count"
     : > "$STUBDIR/msc"
+    : > "$STUBDIR/rules-reads"
+    : > "$STUBDIR/producers-seq-count"
     rm -f "$STUBDIR/watch-started" "$STUBDIR/watch-ran"
     # alert state resets per run unless a case sets KEEP_ALERT_STATE=1
     # (the dedupe case runs the SAME head twice and must see ONE alert).
@@ -1080,6 +1128,8 @@ run() {
         GH_STUB_RULES="$RULES_OVERRIDE" \
         GH_STUB_CLASSIC="$CLASSIC_OVERRIDE" \
         GH_STUB_PRODUCERS="$PRODUCERS_OVERRIDE" \
+        GH_STUB_PRODUCERS_SEQ="$PRODUCERS_SEQ_OVERRIDE" \
+        GH_STUB_HEAD_SHA="$HEAD_SHA_OVERRIDE" \
         GH_STUB_STATUSCTX="$STATUSCTX_OVERRIDE" \
         GH_STUB_CHECKS="$CHECKS_OVERRIDE" \
         GH_STUB_CHECKS_AFTER="$CHECKS_AFTER_OVERRIDE" \
@@ -1107,6 +1157,7 @@ run() {
         GH_STUB_RL_PROBE="$RL_PROBE_OVERRIDE" \
         GH_STUB_RL_ONCE="$RL_ONCE_OVERRIDE" \
         GH_STUB_QUOTA="$QUOTA_OVERRIDE" \
+        GH_STUB_CORE="$CORE_OVERRIDE" \
         HIMMEL_QUOTA_DIR="$STUBDIR/quota" \
         "$CASE_RUNNER" $CASE_RUNNER_ARGS bash "$SCRIPT" "$@" >"$of" 2>"$ef"
     RC=$?
@@ -1122,7 +1173,8 @@ run() {
     RULES_OVERRIDE=none; CLASSIC_OVERRIDE=none; PRODUCERS_OVERRIDE=none; STATUSCTX_OVERRIDE=none; CHECKS_OVERRIDE="pass:unit-tests"; CHECKS_AFTER_OVERRIDE=""
     KEEP_ALERT_STATE=0; ALERT_FAIL_OVERRIDE=""; ACCESS_OVERRIDE="$STUBDIR/access.json"
     MERGE_STATE_OVERRIDE=CLEAN; MERGE_HEAD_OVERRIDE=sha1
-    BUDGET_PREFLIGHT_OVERRIDE=0; RL_PROBE_OVERRIDE=""; RL_ONCE_OVERRIDE=""; QUOTA_OVERRIDE=""
+    BUDGET_PREFLIGHT_OVERRIDE=0; RL_PROBE_OVERRIDE=""; RL_ONCE_OVERRIDE=""; QUOTA_OVERRIDE=""; CORE_OVERRIDE=""
+    HEAD_SHA_OVERRIDE=""; PRODUCERS_SEQ_OVERRIDE=""
 }
 
 run_in_repo() {
@@ -1856,6 +1908,100 @@ run_in_repo "$LEDGER_REPO" body-a2
 assert_rc 3 "39c unresolved threads still block despite an incremental-silent body"
 assert_err_has "2 unresolved review thread(s)" "39c unresolved-thread reason is unchanged"
 THREADS_OVERRIDE=
+
+DR_HOME=$(mktemp -d "$STUBDIR/dr-home.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
+mkdir -p "$DR_HOME/.config/himmel"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$DR_HOME/.config/himmel/go-hmac.key"
+printf '#!/bin/sh\necho feat/x\n' > "$STUBDIR/gh-branch"; chmod +x "$STUBDIR/gh-branch"
+DR_DISP="$SCRIPT_DIR/handover/chief-kit/cr-disposition.sh"
+DR_AVAIL='{"kind":"avail","ts":"2026-08-03T00:00:00Z","branch":"feat/x","head":"sha1","model":"codex","status":"ok","artifact":"diff","perspective":"off","responding_model":"gpt-5.5"}'
+dr_commit() { git -C "$1" -c user.email=t@t -c user.name=t commit --allow-empty -m "$2" --quiet --no-verify && git -C "$1" rev-parse HEAD; }
+dr_repo() {
+    DR_REPO=$(mk_od_repo "$DR_AVAIL")
+    DR_P=$(dr_commit "$DR_REPO" prior); DR_F=$(dr_commit "$DR_REPO" fix); DR_H=$(dr_commit "$DR_REPO" head)
+}
+DR_LEG=""
+dr_record() {
+    local repo="$1" h="$2" ph="$3"; shift 3
+    env -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY \
+        HOME="$DR_HOME" HIMMEL_REPO="$repo" GH_CMD="$STUBDIR/gh-branch" HIMMEL_CONSOLE_LEG="${DR_LEG:-0}" \
+        bash "$DR_DISP" drift 42 "$h" "$ph" --body "$DR_BODY" "$@"
+}
+dr_check_ci() {
+    local home_save="$HOME"
+    export HOME="$DR_HOME" GH_STUB_PRIOR_SHA="$DR_P"
+    HEAD_SHA_OVERRIDE="$DR_H"; MERGE_HEAD_OVERRIDE="$DR_H"
+    run_in_repo "$1" body-a2-sha
+    export HOME="$home_save"
+}
+
+dr_repo
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734a a drifted prior-head body with no chief record cannot certify"
+assert_err_has "format drift" "11734a message names format drift"
+DR_BODY=$(printf '%s\n' "$ERR" | sed -n 's/.*--body \([0-9a-f]\{12\}\) --source.*/\1/p' | head -n 1)
+assert_err_has "cr-disposition.sh drift 42 $DR_H $DR_P --body $DR_BODY --source chief --finding" "11734a message prints the chief's record recipe for this head, the drifted head and its body"
+if [ "${#DR_BODY}" -eq 12 ]; then pass "11734a the recipe names a 12-hex body digest"; else fail "11734a the recipe names a 12-hex body digest" "got '$DR_BODY'"; fi
+
+dr_repo
+dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_F" --finding follow-up:HIMMEL-11734 2>&1); dr_rc=$?
+if [ "$dr_rc" -eq 0 ]; then pass "11734b the chief records the drift disposition"; else fail "11734b the chief records the drift disposition" "rc=$dr_rc: $dr_out"; fi
+dr_check_ci "$DR_REPO"
+assert_rc 0 "11734b the chief's record at the PR head lets the drifted body pass"
+assert_verdict 0 "11734b un-maskable exit 0 verdict line"
+assert_err_has "chief's disposition at head $DR_H" "11734b NOTE names the chief record and the head"
+
+dr_repo
+dr_record "$DR_REPO" "$DR_F" "$DR_P" --source chief --finding "fixed@$DR_F" >/dev/null 2>&1 || fail "11734c the record at another head was written" "drift record refused"
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734c a chief record at another PR head still cannot certify"
+
+dr_repo
+dr_record "$DR_REPO" "$DR_H" "$DR_F" --source chief --finding disproved >/dev/null 2>&1 || fail "11734d the record for another drifted head was written" "drift record refused"
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734d a chief record for another drifted head still cannot certify"
+
+dr_repo
+dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding disproved >/dev/null 2>&1 || fail "11734e the record to edit was written" "drift record refused"
+dr_led="$DR_REPO/.git/cr-critic-scores.jsonl"
+jq -c 'if .kind == "amend" and (.set.disposition // "" | startswith("drift:")) then .set.disposition = "drift:disproved,disproved" else . end' "$dr_led" > "$dr_led.new" || fail "11734e the record was edited" "jq failed"
+mv "$dr_led.new" "$dr_led" || fail "11734e the edited record was put in place" "mv failed"
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734e an edited chief record (its mac no longer matches) cannot certify"
+assert_err_has "carries no valid mac" "11734e the refusal names the mac"
+
+dr_repo
+dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding disproved >/dev/null 2>&1 || fail "11734h the record for the first body was written" "drift record refused"
+export GH_STUB_PRIOR_BODY="Outside diff range comments (3)"
+dr_check_ci "$DR_REPO"
+unset GH_STUB_PRIOR_BODY
+assert_rc 2 "11734h the body at the drifted head changed after the ruling: the old record cannot certify"
+assert_err_has "no chief drift record for PR #42 at head $DR_H for the body" "11734h the refusal asks for a record of the new body"
+assert_err_lacks "11734h the new body has its own digest" "11734h the new body must not reuse the ruled digest" -F -- "--body $DR_BODY "
+
+dr_repo
+dr_led="$DR_REPO/.git/cr-critic-scores.jsonl"
+dr_fid="cr-drift-$DR_BODY"
+dr_mac=$(HOME="$DR_HOME" bash -c '. "$1/lib/go-gate.sh" && go_msg_mac himmel-disposition-v1 "$2"' _ "$SCRIPT_DIR" "42|$DR_H|feat/x|$dr_fid|$DR_P|drift:fixed@$DR_P|console:t|")
+jq -nc --arg ph "$DR_P" --arg fid "$dr_fid" --arg h "$DR_H" --arg mac "$dr_mac" --arg d "drift:fixed@$DR_P" \
+    '{kind:"amend",ts:"2026-11-28T00:00:00Z",branch:"feat/x",target_head:$ph,finding_id:$fid,artifact:"diff",perspective:"off",set:{disposition:$d},source:"console:t",attest:[],pr:42,head:$h,mac:$mac}' > "$dr_led.row" || fail "11734i the signed row was built" "jq failed"
+cat "$dr_led" "$dr_led.row" > "$dr_led.new" || fail "11734i the signed row was added" "cat failed"
+mv "$dr_led.new" "$dr_led" || fail "11734i the ledger was put in place" "mv failed"
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734i a signed record whose fixed sha is the drifted head itself cannot certify"
+assert_err_has "is not after the drifted head" "11734i check-ci rechecks the fixed sha, not only the mac"
+
+dr_repo
+dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_P" 2>&1); dr_rc=$?
+if [ "$dr_rc" -eq 2 ] && grep -qF "is not after the drifted head" <<<"$dr_out"; then pass "11734f a fixed sha that is not after the drifted head is refused"; else fail "11734f a fixed sha that is not after the drifted head is refused" "rc=$dr_rc: $dr_out"; fi
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734f nothing was recorded, so the body still cannot certify"
+
+dr_repo
+dr_out=$(DR_LEG=1 dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding disproved 2>&1); dr_rc=$?
+if [ "$dr_rc" -eq 3 ]; then pass "11734g a chief-spawned worker cannot record the drift disposition"; else fail "11734g a chief-spawned worker cannot record the drift disposition" "rc=$dr_rc: $dr_out"; fi
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734g the refused record leaves the body uncertified"
 
 # 40 — --threads-only now ALSO runs the body gate (previously skipped head
 # binding entirely, S1 was invisible here too): an outside-diff finding
@@ -2682,6 +2828,11 @@ if grep -q '^555 MERGE-BLOCKED octo/demo#42 @sha1: .*codeowner-review-gate' "$ST
 else
     fail "3381-a the DM goes to the first positive allowFrom id and names repo/PR/head/rule" "$(cat "$STUBDIR/alerts.log")"
 fi
+if grep -q 'no merge was tried' "$STUBDIR/alerts.log" && [ "$(grep -c 'will refuse' "$STUBDIR/alerts.log")" = 0 ]; then
+    pass "11356-wording the never-reported DM says no merge was tried"
+else
+    fail "11356-wording the never-reported DM says no merge was tried" "$(cat "$STUBDIR/alerts.log")"
+fi
 
 # 3381-b — control: the same rule, the check IS registered and green -> exit 0, NO alert.
 RULES_OVERRIDE="req:codeowner-review-gate"; CHECKS_OVERRIDE="pass:unit-tests
@@ -2698,11 +2849,17 @@ assert_rc 5 "3381-c a classic-protection-only required check is read (union) and
 assert_err_has "legacy-required" "3381-c the refusal names the classic-protection check"
 
 # 3381-d — an unreadable ruleset endpoint FAILS CLOSED (never an empty set).
-RULES_OVERRIDE=fail
+RULES_OVERRIDE=denied
 run cr-completed --grace 0
 assert_rc 5 "3381-d an unreadable ruleset read fails closed with exit 5"
 assert_err_has "required-set unreadable" "3381-d the refusal says the required set is unreadable"
-if [ "$(alert_count)" = 1 ]; then pass "3381-d one alert for an unreadable set"; else fail "3381-d one alert for an unreadable set" "count=$(alert_count)"; fi
+if [ "$(alert_count)" = 1 ]; then pass "3381-d one alert for a permission-denied set"; else fail "3381-d one alert for a permission-denied set" "count=$(alert_count)"; fi
+
+RULES_OVERRIDE=fail
+run cr-completed --grace 0
+assert_rc 5 "3381-d a 5xx ruleset read still fails closed with exit 5"
+assert_err_has "transient" "3381-d a 5xx is named transient"
+if [ "$(alert_count)" = 0 ]; then pass "3381-d no alert for a transient (5xx) unreadable set"; else fail "3381-d no alert for a transient (5xx) unreadable set" "count=$(alert_count)"; fi
 
 # 3381-e — an unreadable classic endpoint (403) fails closed too; only a 404
 # "Branch not protected" means "no classic rule".
@@ -2710,6 +2867,32 @@ CLASSIC_OVERRIDE=fail
 run cr-completed --grace 0
 assert_rc 5 "3381-e a 403 on classic protection fails closed (only 404 means none)"
 assert_err_has "required-set unreadable" "3381-e names the unreadable set"
+if [ "$(alert_count)" = 1 ]; then pass "3381-e a permission-denied read still sends exactly one alert"; else fail "3381-e a permission-denied read still sends exactly one alert" "count=$(alert_count)"; fi
+
+RULES_OVERRIDE=ratelimit
+run cr-completed --grace 5
+assert_rc 5 "3381-g a rate-limited required-set read still refuses the merge (exit 5)"
+assert_err_has "transient" "3381-g the refusal names the read failure transient"
+if [ "$(alert_count)" = 0 ]; then pass "3381-g a rate-limited required-set read sends no alert"; else fail "3381-g a rate-limited required-set read sends no alert" "count=$(alert_count)"; fi
+_g_reads=$(grep -c 'rules/branches/main' "$STUBDIR/args.log")
+if [ "$_g_reads" -ge 3 ] && [ "$_g_reads" -le 8 ]; then pass "3381-g the read is retried within the --grace bound"; else fail "3381-g the read is retried within the --grace bound" "reads=$_g_reads"; fi
+
+RULES_OVERRIDE=baseratelimit
+run cr-completed --grace 0
+assert_rc 5 "3381-j a rate-limited base-branch lookup still refuses the merge (exit 5)"
+assert_err_has "transient" "3381-j the refusal names the base-branch read failure transient"
+if [ "$(alert_count)" = 0 ]; then pass "3381-j a rate-limited base-branch lookup sends no alert"; else fail "3381-j a rate-limited base-branch lookup sends no alert" "count=$(alert_count)"; fi
+
+RULES_OVERRIDE="ratelimit-n:2:unit-tests"
+run cr-completed --grace 5
+assert_rc 0 "3381-h a rate limit that recovers on the retry reaches the real verdict (exit 0)"
+if [ "$(alert_count)" = 0 ]; then pass "3381-h a recovered read sends no alert"; else fail "3381-h a recovered read sends no alert" "count=$(alert_count)"; fi
+
+RULES_OVERRIDE="ratelimit-n:2:codeowner-review-gate"
+run cr-completed --grace 5
+assert_rc 5 "3381-i after a recovered read a missing required check still exits 5"
+assert_err_has "never reported" "3381-i the refusal names the missing check, not the read"
+if [ "$(alert_count)" = 1 ]; then pass "3381-i the missing required check sends its one alert"; else fail "3381-i the missing required check sends its one alert" "count=$(alert_count)"; fi
 
 # 3381-f — a required check FAILED before the watch: exit 1 at once (no watch, no
 # sleep), naming the check, one alert.
@@ -2721,6 +2904,11 @@ assert_rc 1 "3381-f a FAILED required check exits 1"
 assert_err_has "codeowner-review-gate" "3381-f the refusal names the failed required check"
 if [ "$(wc -l < "$STUBDIR/sleepcount" | tr -d ' ')" = 0 ]; then pass "3381-f a failed required check is never slept on"; else fail "3381-f a failed required check is never slept on" "sleeps=$(wc -l < "$STUBDIR/sleepcount")"; fi
 if [ "$(alert_count)" = 1 ]; then pass "3381-f one alert for a failed required check"; else fail "3381-f one alert for a failed required check" "count=$(alert_count)"; fi
+if grep -q 'no merge was tried' "$STUBDIR/alerts.log" && [ "$(grep -c 'will refuse' "$STUBDIR/alerts.log")" = 0 ]; then
+    pass "11356-wording the FAILED DM says no merge was tried"
+else
+    fail "11356-wording the FAILED DM says no merge was tried" "$(cat "$STUBDIR/alerts.log")"
+fi
 
 # 4071 — the worker owns a pre-READY red, so a failed REQUIRED check names the
 # failed job's log command (job id from the check's link) at once; a failed check
@@ -2828,6 +3016,40 @@ run cr-completed --grace 1
 assert_rc 5 "3381-k a never-appearing required check is refused once --grace elapses"
 if [ "$(wc -l < "$STUBDIR/sleepcount" | tr -d ' ')" -le 3 ]; then pass "3381-k the wait stayed within the grace bound"; else fail "3381-k the wait stayed within the grace bound" "sleeps=$(wc -l < "$STUBDIR/sleepcount")"; fi
 
+core_case() {
+    RULES_OVERRIDE="ratelimit-core"; CHECKS_OVERRIDE="pass:unit-tests"; CORE_OVERRIDE="$1"; QUOTA_OVERRIDE=healthy
+    BUDGET_PREFLIGHT_OVERRIDE=1; SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"
+}
+core_case out
+run cr-completed --grace 30
+assert_rc 0 "11102-a core out, GraphQL healthy: the run waits for the reset and ends green"
+assert_err_has "REST core budget exhausted" "11102-a the wait names the REST core bucket"
+assert_err_lacks "11102-a no required-set read was refused and retried" "stderr: $ERR" -iF -- "failed transiently"
+if [ "$(wc -l < "$STUBDIR/sleepcount" | tr -d ' ')" = 2 ] || [ "$(wc -l < "$STUBDIR/sleepcount" | tr -d ' ')" = 1 ]; then pass "11102-a one wait to the reset (plus at most its jitter)"; else fail "11102-a one wait to the reset (plus at most its jitter)" "sleeps=$(wc -l < "$STUBDIR/sleepcount")"; fi
+
+core_case out-far
+run cr-completed --grace 30 --max-wait 60
+assert_rc 2 "11102-b a core reset beyond --max-wait is exit 2"
+assert_err_has "REST core budget exhausted" "11102-b the refusal names the REST core bucket"
+_core_reads=$(grep -c 'rules/branches/main' "$STUBDIR/args.log")
+if [ "$_core_reads" = 0 ]; then pass "11102-b nothing is read while core is out"; else fail "11102-b nothing is read while core is out" "reads=$_core_reads"; fi
+
+core_poll_case() {
+    RULES_OVERRIDE="req:codeowner-review-gate"; CHECKS_OVERRIDE="pass:unit-tests"
+    SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; POLL_OVERRIDE=1
+    mkdir -p "$STUBDIR/quota"
+    printf 'main\tcore\t%s\t5000\t%s\t%s\tok\n' "$1" "$(($(date +%s) + 600))" "$(date +%s)" > "$STUBDIR/quota/quota.tsv"
+}
+core_poll_case 4000
+run cr-completed --grace 5
+assert_rc 5 "11102-c healthy core rows: the missing required check is refused after --grace"
+_args=$(sort -u "$STUBDIR/sleepargs" | paste -sd, -); if [ "$_args" = 1 ]; then pass "11102-c healthy core rows keep the poll at 1s"; else fail "11102-c healthy core rows keep the poll at 1s" "sleep args=[$_args]"; fi
+core_poll_case 100
+run cr-completed --grace 5
+assert_rc 5 "11102-d low core rows: the missing required check is still refused after --grace"
+_args=$(sort -u "$STUBDIR/sleepargs" | paste -sd, -); if [ "$_args" = 6 ]; then pass "11102-d core rows under the floor stretch the poll to 6s"; else fail "11102-d core rows under the floor stretch the poll to 6s" "sleep args=[$_args]"; fi
+rm -f "$STUBDIR/quota/quota.tsv"
+
 # 3381-l — a required check that FAILS during the watch (red_exit) alerts once too.
 RULES_OVERRIDE="req:unit-tests"; CHECKS_OVERRIDE="flipfail:unit-tests"
 run red
@@ -2896,6 +3118,46 @@ assert_rc 5 "3385-e an unreadable producer read fails closed with exit 5"
 assert_err_has "producer" "3385-e the refusal says the producer read failed"
 if [ "$(alert_count)" = 1 ]; then pass "3385-e one alert for an unreadable producer read"; else fail "3385-e one alert for an unreadable producer read" "count=$(alert_count)"; fi
 
+C_MARK="$STUBDIR/alert-sentinels/octo_demo__42__sha1.transient"
+c_marker_count() { find "$STUBDIR/alert-sentinels" -name '*.transient' 2>/dev/null | wc -l | tr -d ' '; }
+RULES_OVERRIDE=fail; CHECKS_OVERRIDE="pass:unit-tests"
+run cr-completed --grace 0
+assert_rc 5 "10925-C1 a transient required-set read exits 5"
+if [ "$(alert_count)" = 0 ]; then pass "10925-C1 no alert"; else fail "10925-C1 no alert" "count=$(alert_count)"; fi
+if [ -f "$C_MARK" ] && grep -Eq '^ppid=[0-9]+ at=[0-9]+$' "$C_MARK" && [ "$(wc -l < "$C_MARK" | tr -d ' ')" = 1 ]; then pass "10925-C1 the marker is one ppid/at line named for the (repo, PR, head)"; else fail "10925-C1 the marker is one ppid/at line named for the (repo, PR, head)" "$(find "$STUBDIR/alert-sentinels" -type f 2>/dev/null | tr '\n' ' ')"; fi
+
+RULES_OVERRIDE=denied
+run cr-completed --grace 0
+assert_rc 5 "10925-C2 a permission-denied required-set read exits 5"
+if [ "$(alert_count)" = 1 ] && [ "$(c_marker_count)" = 0 ]; then pass "10925-C2 one alert and no marker"; else fail "10925-C2 one alert and no marker" "alerts=$(alert_count) markers=$(c_marker_count)"; fi
+
+mkdir -p "$STUBDIR/alert-sentinels"; : > "$STUBDIR/alerts.log"
+rm -rf "$STUBDIR/alert-sentinels"; mkdir -p "$STUBDIR/alert-sentinels"
+printf 'ppid=1 at=%s\n' "$(date +%s)" > "$C_MARK"
+KEEP_ALERT_STATE=1; RULES_OVERRIDE="req:codeowner-review-gate"; CHECKS_OVERRIDE="pass:unit-tests"
+run cr-completed --grace 0
+assert_rc 5 "10925-C3 a never-reported required check exits 5"
+if [ "$(alert_count)" = 1 ] && [ "$(c_marker_count)" = 0 ]; then pass "10925-C3 the gate cleared the planted marker; one alert"; else fail "10925-C3 the gate cleared the planted marker; one alert" "alerts=$(alert_count) markers=$(c_marker_count)"; fi
+
+RULES_OVERRIDE="json:$_rule_id"; CHECKS_OVERRIDE="$_both_checks"; PRODUCERS_OVERRIDE=ratelimit
+run cr-completed --grace 0
+assert_rc 5 "10925-C4 a transient producer read exits 5"
+if [ "$(alert_count)" = 0 ] && [ -f "$C_MARK" ]; then pass "10925-C4 no alert, marker written"; else fail "10925-C4 no alert, marker written" "alerts=$(alert_count) markers=$(c_marker_count)"; fi
+
+C5_WRAP="$STUBDIR/c5-parent.sh"
+printf '%s\n' '#!/usr/bin/env bash' \
+    "echo \$\$ > '$STUBDIR/c5.pidf'" \
+    "bash '$SCRIPT' \"\$@\" & echo \$! > '$STUBDIR/c5.ccpidf'; wait \$!; exit \$?" > "$C5_WRAP"
+RULES_OVERRIDE=fail; CHECKS_OVERRIDE="pass:unit-tests"
+_c5_real=$SCRIPT; SCRIPT=$C5_WRAP
+run cr-completed --grace 0
+SCRIPT=$_c5_real
+_c5_ppid=$(sed -n 's/^ppid=\([0-9]*\) .*/\1/p' "$C_MARK" 2>/dev/null)
+assert_rc 5 "10925-C5 the wrapped run exits 5"
+if [ -n "$_c5_ppid" ] && [ "$_c5_ppid" = "$(cat "$STUBDIR/c5.pidf")" ] && [ "$_c5_ppid" != "$(cat "$STUBDIR/c5.ccpidf")" ] && [ "$(alert_count)" = 0 ]; then pass "10925-C5 ppid is the starting process, not check-ci"; else fail "10925-C5 ppid is the starting process, not check-ci" "ppid=$_c5_ppid parent=$(cat "$STUBDIR/c5.pidf" 2>/dev/null) child=$(cat "$STUBDIR/c5.ccpidf" 2>/dev/null)"; fi
+rm -f "$C5_WRAP"
+RULES_OVERRIDE=none; PRODUCERS_OVERRIDE=none
+
 # 3385-f — classic protection carries the id as app_id; its deprecated `contexts`
 # list repeats the same name id-less and must not weaken it back to name-only.
 RULES_OVERRIDE=none; CLASSIC_OVERRIDE='json:{"contexts":["codeowner-review-gate"],"checks":[{"context":"codeowner-review-gate","app_id":15368}]}'
@@ -2948,8 +3210,8 @@ run cr-completed --grace 0
 assert_rc 0 "3391-d control: the right app's check run still satisfies the requirement"
 
 # --- 3434: only the LATEST check-run of a name is judged, not any run ---------
-# The check-runs REST list returns EVERY run ever created for the sha, including
-# ones a re-run or a close/reopen superseded. `_required_status` must judge only
+# The check-runs REST list can hold more than one run of a name (its default: see required-checks.sh).
+# `_required_status` must judge only
 # the most recent one of a (name, app id) — ordered by check-run id alone
 # (strictly creation-order monotonic; started_at is not used, see 3434-h) —
 # not "any run ever failed". PR #1079 hit this for real: three
@@ -3068,6 +3330,12 @@ assert_rc 6 "3473-a every latest run green but GitHub BLOCKED -> exit 6, never g
 assert_verdict 6 "3473-a exactly one verdict line, exit=6"
 assert_err_has "mergeStateStatus=BLOCKED" "3473-a the refusal quotes GitHub's own state"
 assert_err_has "codeowner-review-gate cancelled" "3473-a the refusal names the non-passing runs it found (diagnosis)"
+
+RULES_OVERRIDE="json:$_rule_id"; CHECKS_OVERRIDE="$_both_checks"; PRODUCERS_OVERRIDE="json:$_runs_1115"; MERGE_STATE_OVERRIDE=BLOCKED; DECISION_OVERRIDE=REVIEW_REQUIRED
+run cr-completed --grace 0
+assert_rc 6 "11356-exit6-review a BLOCKED head with a review owed -> exit 6"
+assert_err_has "a review was owed: reviewDecision=REVIEW_REQUIRED" "11356-exit6-review the refusal names the owed review"
+assert_err_has "no merge was tried" "11356-exit6-review the refusal says no merge was tried"
 
 # 3473-b — the same runs once GitHub reports CLEAN (the cancelled runs re-run):
 # check-ci follows GitHub to green. Pre- and post-#1109 semantics no longer
@@ -3203,6 +3471,35 @@ _s9_on() { : > "$STUBDIR/toklog"; export GH_STUB_TOKLOG="$STUBDIR/toklog" GH_REA
 _s9_off() { unset GH_STUB_RL_REMAINING GH_STUB_TOKLOG GH_STUB_READFAIL GH_STUB_MAIN_SPENT GH_STUB_CLASSIC_ADMIN_ONLY; export GH_READ_ENV_ROOT="$_NO_READ_TOKEN_ROOT"; }
 tok_count() { grep -c -- "$1" "$STUBDIR/toklog" | tr -d ' '; }
 tok_before() { local a b; a=$(grep -n -- "$1" "$STUBDIR/toklog" | head -1 | cut -d: -f1); b=$(grep -n -- "$2" "$STUBDIR/toklog" | head -1 | cut -d: -f1); if [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; then echo yes; else echo no; fi; }
+core_parked_case() {
+    _s9_on; export GH_STUB_CLASSIC_ADMIN_ONLY=1
+    mkdir -p "$STUBDIR/quota"
+    printf 'main\tcore\t100\t5000\t%s\t%s\tok\n' "$(($(date +%s) + 600))" "$(date +%s)" > "$STUBDIR/quota/quota.tsv"
+    RULES_OVERRIDE="req:unit-tests"; CLASSIC_OVERRIDE="ctx:unit-tests"; CHECKS_OVERRIDE="pass:unit-tests"
+}
+_s9_on
+rm -rf "$STUBDIR/quota"
+BUDGET_PREFLIGHT_OVERRIDE=1; QUOTA_OVERRIDE="after1-past"; CORE_OVERRIDE=main-far
+run cr-completed
+_s9_off
+check_eq "11102-g a GraphQL recovery never waits on main's REST core: all three recoveries still run (4 budget probes)" "4" "$(grep -c '^api -i graphql' "$STUBDIR/args.log" | tr -d ' ')"
+core_parked_case
+run cr-completed --grace 2
+_s9_off
+assert_rc 5 "11102-e main parked, the classic read ends on main: exit 5"
+assert_err_has "required-set unreadable (transient)" "11102-e the refusal is the transient one, not a permanent unreadable set"
+assert_err_lacks "11102-e never the permanent required-set refusal" "stderr: $ERR" -iF -- "could not list the checks GitHub requires"
+if [ "$(alert_count)" = 0 ]; then pass "11102-e a paused read sends no operator alert"; else fail "11102-e a paused read sends no operator alert" "count=$(alert_count)"; fi
+core_parked_case
+CORE_OVERRIDE=main-out; QUOTA_OVERRIDE=healthy; BUDGET_PREFLIGHT_OVERRIDE=1; SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"
+run cr-completed --grace 30
+_s9_off
+assert_rc 0 "11102-f main parked and the read token healthy: check-ci waits for main's reset and ends green"
+_core_probes=$(grep -c '^api -i user' "$STUBDIR/args.log")
+if [ "$_core_probes" -ge 2 ]; then pass "11102-f the pause sent check-ci to probe main's core bucket again"; else fail "11102-f the pause sent check-ci to probe main's core bucket again" "probes=$_core_probes"; fi
+assert_err_lacks "11102-f never the permanent required-set refusal" "stderr: $ERR" -iF -- "could not list the checks GitHub requires"
+rm -f "$STUBDIR/quota/quota.tsv"
+
 _s9_on; export GH_STUB_READFAIL=auth
 run red-probe --grace 30
 _s9_off
@@ -3327,7 +3624,7 @@ for t4mode in past absent; do
     BUDGET_PREFLIGHT_OVERRIDE=1; QUOTA_OVERRIDE="after1-$t4mode"
     run cr-completed
     assert_rc 2 "T4-d reset-$t4mode: the run ends in exit 2 after its recoveries"
-    check_eq "T4-d reset-$t4mode: at most 3 recoveries (4 budget probes in the stub log)" "4" "$(grep -c '^api -i' "$STUBDIR/args.log" | tr -d ' ')"
+    check_eq "T4-d reset-$t4mode: at most 3 recoveries (4 budget probes in the stub log)" "4" "$(grep -c '^api -i graphql' "$STUBDIR/args.log" | tr -d ' ')"
     assert_err_has "QUOTA-PAUSE github graphql" "T4-d reset-$t4mode: names the limit"
     case "$(blocked_names)" in 42.*\ ) pass "T4-d reset-$t4mode: a later refusal marks <pr>.<head>" ;; *) fail "T4-d reset-$t4mode: marker name" "got [$(blocked_names)]" ;; esac
 done
@@ -3448,7 +3745,101 @@ unset GH_STUB_EXC_SLEEP
 if [ "$RC" -ne 2 ] || ! grep -qF "DEADLINE-PENDING" <<<"$ERR"; then pass "T3.23-d mutation check: with --fail-fast kept, the T3.23-a pending row goes RED (rc=$RC, no DEADLINE-PENDING wait)"; else fail "T3.23-d mutation check: with --fail-fast kept, the T3.23-a pending row still passed"; fi
 if [ "$RC" -ne 0 ]; then pass "T3.23-d even with --fail-fast kept, a pending context is never certified green (rc=$RC)"; else fail "T3.23-d with --fail-fast kept, a pending context was certified green (rc 0)"; fi
 
+_11274_repo() {
+    local d
+    d=$(mktemp -d "$STUBDIR/repo11274.XXXXXX") || return 1
+    git -C "$d" init --quiet && git -C "$d" -c user.email=t@t -c user.name=t commit --allow-empty -m seed --quiet --no-verify || return 1
+    printf '%s' "$d"
+}
+_11274_author() { [ -f "$STUBDIR/alert-sentinels/octo_demo__42__$1.author" ] && echo present || echo absent; }
+_11274_set='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"lint","integration_id":15368},{"context":"shell-unit (ubuntu-latest)","integration_id":15368}]}}]'
+_11274_set_su='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"shell-unit (ubuntu-latest)","integration_id":15368}]}}]'
+_11274_lint_ok_su_red='{"check_runs":[{"name":"lint","status":"completed","conclusion":"success","app":{"id":15368},"id":1},{"name":"shell-unit (ubuntu-latest)","status":"completed","conclusion":"failure","app":{"id":15368},"id":2}]}'
+_11274_both_red='{"check_runs":[{"name":"lint","status":"completed","conclusion":"failure","app":{"id":15368},"id":1},{"name":"shell-unit (ubuntu-latest)","status":"completed","conclusion":"failure","app":{"id":15368},"id":2}]}'
+_11274_rows=$'pass:lint\nfail:shell-unit (ubuntu-latest)'
+_11274_rows_red=$'fail:lint\nfail:shell-unit (ubuntu-latest)'
+_11274_seq() {
+    { mkdir -p "$1" && printf '%s' "$2" > "$1/1.json" && printf '%s' "$3" > "$1/2.json"; } || { echo "FATAL: 11274 seq $1"; exit 1; }
+}
+
+_r=$(_11274_repo) || { echo "FATAL: 11274 repo"; exit 1; }; _h=$(git -C "$_r" rev-parse HEAD)
+HEAD_SHA_OVERRIDE="$_h"; RULES_OVERRIDE="json:$_11274_set"; CHECKS_OVERRIDE="$_11274_rows"; PRODUCERS_OVERRIDE="json:$_11274_lint_ok_su_red"
+run_in_repo "$_r" cr-completed --grace 0
+assert_rc 1 "11274-author-watch-ci exit 1"
+if [ "$(alert_count)" = 0 ]; then pass "11274-author-watch-ci no DM"; else fail "11274-author-watch-ci no DM" "count=$(alert_count)"; fi
+assert_err_has "your own PR's watch: not sent" "11274-author-watch-ci stderr says not sent"
+assert_err_lacks "11274-author-watch-ci stderr has no --red" "stderr carries --red" -F -- "--red"
+if [ "$(_11274_author "$_h")" = present ]; then pass "11274-author-watch-ci .author record"; else fail "11274-author-watch-ci .author record" "absent"; fi
+
+RULES_OVERRIDE="json:$_11274_set"; CHECKS_OVERRIDE="$_11274_rows"; PRODUCERS_OVERRIDE="json:$_11274_lint_ok_su_red"
+run cr-completed --grace 0
+assert_rc 1 "11274-author-red-other-checkout exit 1"
+if [ "$(alert_count)" = 1 ]; then pass "11274-author-red-other-checkout one DM"; else fail "11274-author-red-other-checkout one DM" "count=$(alert_count)"; fi
+if grep -qF "octo/demo#42" "$STUBDIR/alerts.log"; then pass "11274-author-red-other-checkout DM names octo/demo#42"; else fail "11274-author-red-other-checkout DM names octo/demo#42" "$(cat "$STUBDIR/alerts.log")"; fi
+if grep -qF -- "--red" "$STUBDIR/alerts.log"; then fail "11274-author-red-other-checkout DM has no --red" "$(cat "$STUBDIR/alerts.log")"; else pass "11274-author-red-other-checkout DM has no --red"; fi
+if [ "$(_11274_author sha1)" = absent ]; then pass "11274-author-red-other-checkout no .author"; else fail "11274-author-red-other-checkout no .author" "present"; fi
+
+_r=$(_11274_repo) || { echo "FATAL: 11274 repo"; exit 1; }; _h=$(git -C "$_r" rev-parse HEAD)
+HEAD_SHA_OVERRIDE="$_h"; RULES_OVERRIDE="json:$_11274_set_su"; CHECKS_OVERRIDE="$_11274_rows"; PRODUCERS_OVERRIDE="json:$_11274_lint_ok_su_red"
+run_in_repo "$_r" cr-completed --grace 0
+assert_rc 1 "11274-author-lint-not-required exit 1"
+if [ "$(alert_count)" = 1 ]; then pass "11274-author-lint-not-required one DM"; else fail "11274-author-lint-not-required one DM" "count=$(alert_count)"; fi
+if [ "$(_11274_author "$_h")" = absent ]; then pass "11274-author-lint-not-required no .author"; else fail "11274-author-lint-not-required no .author" "present"; fi
+
+_r=$(_11274_repo) || { echo "FATAL: 11274 repo"; exit 1; }; _h=$(git -C "$_r" rev-parse HEAD)
+_11274_seq "$STUBDIR/seq-t12" \
+    '{"check_runs":[{"name":"lint","status":"completed","conclusion":"success","app":{"id":15368},"id":1},{"name":"shell-unit (ubuntu-latest)","status":"in_progress","conclusion":null,"app":{"id":15368},"id":2}]}' \
+    "$_11274_lint_ok_su_red"
+HEAD_SHA_OVERRIDE="$_h"; RULES_OVERRIDE="json:$_11274_set"; CHECKS_OVERRIDE="$_11274_rows"; PRODUCERS_SEQ_OVERRIDE="$STUBDIR/seq-t12"
+run_in_repo "$_r" red-probe
+assert_rc 1 "11274-author-watch-ci-watch exit 1"
+if [ "$(alert_count)" = 0 ]; then pass "11274-author-watch-ci-watch no DM"; else fail "11274-author-watch-ci-watch no DM" "count=$(alert_count)"; fi
+if [ "$(_11274_author "$_h")" = present ]; then pass "11274-author-watch-ci-watch .author record"; else fail "11274-author-watch-ci-watch .author record" "absent"; fi
+
+_r=$(_11274_repo) || { echo "FATAL: 11274 repo"; exit 1; }; _h=$(git -C "$_r" rev-parse HEAD)
+HEAD_SHA_OVERRIDE="$_h"; RULES_OVERRIDE="json:$_11274_set"; CHECKS_OVERRIDE="pass:lint"
+PRODUCERS_OVERRIDE='json:{"check_runs":[{"name":"lint","status":"completed","conclusion":"success","app":{"id":15368},"id":1}]}'
+run_in_repo "$_r" cr-completed --grace 0
+assert_rc 5 "11274-author-never-reported-ci exit 5"
+if [ "$(alert_count)" = 1 ]; then pass "11274-author-never-reported-ci one DM"; else fail "11274-author-never-reported-ci one DM" "count=$(alert_count)"; fi
+if grep -qF "never reported" "$STUBDIR/alerts.log"; then pass "11274-author-never-reported-ci DM names never reported"; else fail "11274-author-never-reported-ci DM names never reported" "$(cat "$STUBDIR/alerts.log")"; fi
+if [ "$(_11274_author "$_h")" = absent ]; then pass "11274-author-never-reported-ci no .author"; else fail "11274-author-never-reported-ci no .author" "present"; fi
+
+_r=$(_11274_repo) || { echo "FATAL: 11274 repo"; exit 1; }; _h=$(git -C "$_r" rev-parse HEAD)
+HEAD_SHA_OVERRIDE="$_h"; RULES_OVERRIDE="json:$_11274_set"; CHECKS_OVERRIDE="$_11274_rows_red"; PRODUCERS_OVERRIDE="json:$_11274_both_red"
+run_in_repo "$_r" cr-completed --grace 0
+assert_rc 1 "11274-author-billing-shaped exit 1"
+if [ "$(alert_count)" = 1 ]; then pass "11274-author-billing-shaped one DM"; else fail "11274-author-billing-shaped one DM" "count=$(alert_count)"; fi
+if [ "$(_11274_author "$_h")" = absent ]; then pass "11274-author-billing-shaped no .author"; else fail "11274-author-billing-shaped no .author" "present"; fi
+
+_r=$(_11274_repo) || { echo "FATAL: 11274 repo"; exit 1; }; _h=$(git -C "$_r" rev-parse HEAD)
+HEAD_SHA_OVERRIDE="$_h"; RULES_OVERRIDE="json:$_11274_set"; PRODUCERS_OVERRIDE="json:$_11274_both_red"
+CHECKS_OVERRIDE="$_11274_rows_red"$'\npass:Socket Security: Project Report\npass:CodeRabbit'
+run_in_repo "$_r" cr-completed --grace 0
+assert_rc 1 "11274-author-billing-cr-pass exit 1"
+if [ "$(alert_count)" = 1 ]; then pass "11274-author-billing-cr-pass one DM"; else fail "11274-author-billing-cr-pass one DM" "count=$(alert_count)"; fi
+if [ "$(_11274_author "$_h")" = absent ]; then pass "11274-author-billing-cr-pass no .author"; else fail "11274-author-billing-cr-pass no .author" "present"; fi
+
+_r=$(_11274_repo) || { echo "FATAL: 11274 repo"; exit 1; }; _h=$(git -C "$_r" rev-parse HEAD)
+_11274_seq "$STUBDIR/seq-t13c" \
+    '{"check_runs":[{"name":"lint","status":"in_progress","conclusion":null,"app":{"id":15368},"id":1},{"name":"shell-unit (ubuntu-latest)","status":"in_progress","conclusion":null,"app":{"id":15368},"id":2}]}' \
+    "$_11274_both_red"
+HEAD_SHA_OVERRIDE="$_h"; RULES_OVERRIDE="json:$_11274_set"; CHECKS_OVERRIDE="$_11274_rows_red"; PRODUCERS_SEQ_OVERRIDE="$STUBDIR/seq-t13c"
+run_in_repo "$_r" red-probe
+assert_rc 1 "11274-author-billing-watch exit 1"
+if [ "$(alert_count)" = 1 ]; then pass "11274-author-billing-watch one DM"; else fail "11274-author-billing-watch one DM" "count=$(alert_count)"; fi
+if [ "$(_11274_author "$_h")" = absent ]; then pass "11274-author-billing-watch no .author"; else fail "11274-author-billing-watch no .author" "present"; fi
+
+_11274_seq "$STUBDIR/seq-t8" \
+    '{"check_runs":[{"name":"shell-unit (ubuntu-latest)","status":"completed","conclusion":"failure","app":{"id":15368},"id":10},{"name":"shell-unit (ubuntu-latest)","status":"in_progress","conclusion":null,"app":{"id":15368},"id":20}]}' \
+    '{"check_runs":[{"name":"shell-unit (ubuntu-latest)","status":"completed","conclusion":"failure","app":{"id":15368},"id":10},{"name":"shell-unit (ubuntu-latest)","status":"completed","conclusion":"success","app":{"id":15368},"id":20}]}'
+RULES_OVERRIDE="json:$_11274_set_su"; CHECKS_OVERRIDE="pass:shell-unit (ubuntu-latest)"; PRODUCERS_SEQ_OVERRIDE="$STUBDIR/seq-t8"
+run cr-completed
+assert_rc 0 "11274-newer-run-pending exit 0"
+if [ "$(alert_count)" = 0 ]; then pass "11274-newer-run-pending no alert"; else fail "11274-newer-run-pending no alert" "count=$(alert_count)"; fi
+if [ "$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)" = 2 ]; then pass "11274-newer-run-pending two producer reads"; else fail "11274-newer-run-pending two producer reads" "reads=$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)"; fi
+
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 261 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 261"; exit 1; fi
+if [ "$COUNT" -ne 297 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 297"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

@@ -41,6 +41,7 @@ KEY_RE = re.compile(r'^[A-Za-z][A-Za-z0-9]*-\d+$')
 GRANT_RE = re.compile(r'\.grant\.[A-Za-z][A-Za-z0-9]*-\d+$')
 TMP_PREFIX = '%00'       # escaping only ever makes %25 and %2F, so a name starting %00 is never a row
 MAX_NAME = 255
+FREE_HOLDER = 'nobody'
 LOCK_WAIT = 5.0          # seconds a row write waits for the directory lock before it faults
 SIDECARS = ('.worker-preface.md', '.worker-contract.md')  # a launch's sidecars carry the doc's name; they are not a doc of the key
 
@@ -665,8 +666,16 @@ def sync_denied_write(repo, lines):
         sys.stderr.write('holds: cannot write %s: %s\n' % (sync_denied_name(repo), e.strerror or e))
 
 
-def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen=None):
-    """-> 'claimed' | 'own' | 'granted' | 'skipped' | 'fault' | 'refused:<message>'."""
+def free_route_of(rel):
+    try:
+        trust = load_trust()
+    except (re.error, UnicodeError):
+        trust = None
+    return grant_route(rel, rel, trust) if trust is not None else 'any'
+
+
+def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen=None, free_route=False):
+    """-> 'claimed' | 'own' | 'granted' | 'skipped' | 'fault' | 'refused:<message>' | 'free:<chief|operator>'."""
     norm = normalize(repo, path)
     if norm is None:
         return 'skipped'  # a tree is noted, not held
@@ -733,6 +742,11 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
                     log_event('deny', rel, key, fields[0])
                 seen[1].add(sig)
             return 'refused:' + refusal(rel, fields, key)
+        if free_route:
+            route = free_route_of(rel)
+            if route != 'any':
+                log_event('deny', rel, key, FREE_HOLDER)
+                return 'free:' + route
         if state == 'unknown':
             fault('holder liveness unproven', rel, key)
             return 'fault'
@@ -788,9 +802,11 @@ def op_claim(a):
     judge = Judge(repo)
     refused = []
     for p in a.paths:
-        r = claim_one(repo, judge, p, a.key, a.label, a.doc, a.source, a.pr)
+        r = claim_one(repo, judge, p, a.key, a.label, a.doc, a.source, a.pr, free_route=a.free_route)
         if r.startswith('refused:'):
             refused.append(r[len('refused:'):])
+        elif r.startswith('free:'):
+            refused.append('holds-free: ' + r[len('free:'):])
     for m in refused:
         sys.stderr.write(m + '\n')
     return 1 if refused else 0
@@ -1504,7 +1520,7 @@ def gc_cursor_write(repo, pos, origin):
     return None
 
 
-def gc_judge_row(judge, key_state, d, n):
+def gc_judge_row(judge, key_state, d, n, absolute=False):
     """Judge one row and take it out when its holder is dead or its key is Done: 1 when it was removed, else 0."""
     full = os.path.join(d, n)
     st, f = read_row(full)
@@ -1521,7 +1537,7 @@ def gc_judge_row(judge, key_state, d, n):
             log_event('gc', unescape(n), f[0], 'key Done')
             return 1
         return 0
-    state = judge.row_state(f, mt)
+    state = 'unknown' if absolute and f[3] == 'pr' else judge.row_state(f, mt)
     if state == 'waiting':
         judge.waiting += 1
     rank = {'alive': 0, 'waiting': 1, 'unknown': 1, 'dead': 2}
@@ -1531,6 +1547,21 @@ def gc_judge_row(judge, key_state, d, n):
         log_event('gc', unescape(n), f[0], '')
         return 1
     return 0
+
+
+def may_hold_row(listing, key):
+    for _di, d, _names in listing:
+        try:
+            current = os.listdir(d)
+        except OSError:
+            return True
+        for n in current:
+            if n.startswith(TMP_PREFIX) or GRANT_RE.search(n):
+                continue
+            st, f = read_row(os.path.join(d, n))
+            if st == 'err' or (st == 'ok' and f[0] == key):
+                return True
+    return False
 
 
 def gc_sweep(repo, deadline, listing, keep_aged=False):
@@ -1560,7 +1591,7 @@ def gc_sweep(repo, deadline, listing, keep_aged=False):
             break
         persist_cursor(item, origin)  # the place is kept before the row is judged: a death in it costs that row's turn, never the rows behind it
         judge.cut = False
-        removed += gc_judge_row(judge, key_state, dirs[item[0]], item[1])
+        removed += gc_judge_row(judge, key_state, dirs[item[0]], item[1], item[0] == 1)
         if judge.cut:
             cut += 1
             if prev is not None:
@@ -1581,11 +1612,25 @@ def gc_sweep(repo, deadline, listing, keep_aged=False):
                 continue
             gkey = m.group(0).rsplit('.', 1)[1]
             # a grant whose row is gone goes on every pass; a dead key's grant only when this pass judged every row, so key_state is the whole register's
-            if not os.path.exists(os.path.join(d, n[:m.start()])) or (full and key_state.get(gkey) == 'dead'):
-                try:
-                    os.unlink(os.path.join(d, n))
-                except OSError:
-                    pass  # swallow-ok: already removed
+            orphan = lambda verified: not os.path.exists(os.path.join(d, n[:m.start()])) or (
+                full and key_state.get(gkey) == 'dead' and not (verified and may_hold_row(listing, gkey)))
+            if not orphan(False):
+                continue
+            held = []
+            for _di2, dd, _names2 in listing:
+                lock = dir_lock(dd)
+                if lock is None:
+                    break
+                held.append(lock)
+            try:
+                if len(held) == len(listing) and orphan(True):
+                    try:
+                        os.unlink(os.path.join(d, n))
+                    except OSError:
+                        pass  # swallow-ok: already removed
+            finally:
+                for lock in held:
+                    dir_unlock(lock)
     print('gc visited=%d removed=%d cut=%d rows=%d cycle=%s' % (visited, removed, cut, len(items), 'complete' if complete else 'partial')
           + (' waiting=%d' % judge.waiting if keep_aged else ''))
     return 0
@@ -1694,7 +1739,7 @@ def pending_asks(repo):
         if os.path.exists(os.path.join(d, '%s.grant.%s' % (name, key))):
             continue
         st, f = read_row(os.path.join(d, name))
-        if st == 'ok' and f[0] == holder:
+        if (st == 'ok' and f[0] == holder) or (holder == FREE_HOLDER and not (st == 'ok' and f[0] == key)):
             out.append((key, path, holder))
     return out
 
@@ -2159,6 +2204,7 @@ def build_parser():
         sp.add_argument(o, required=True, type=abs_doc if o == '--doc' else str)
     sp.add_argument('--source', choices=SOURCES, default='claim')
     sp.add_argument('--pr', default='')
+    sp.add_argument('--free-route', action='store_true', help='a trust path whose holder is dead or unknown is refused (holds-free: <route>), never taken over')
     sp.add_argument('paths', nargs='+', metavar='PATH')
     sp = add('seed', op_seed, help='claim every file in a doc\'s Writes lines, all or nothing')
     for o in ('--key', '--label', '--doc', '--repo'):

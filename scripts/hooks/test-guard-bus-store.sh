@@ -82,6 +82,22 @@ mkdir -p "$SCR/state/himmel/bus/peers" && ln -s "$SCR/state/himmel/bus" "$SCR/al
 deny "Write through a symlink alias with no 'bus' in the path" "$(file_json Write "$SCR/alias/peers/x.json")"
 deny "Edit through a symlink alias with no 'bus' in the path" "$(file_json Edit "$SCR/alias/peers/x.json")"
 allow "Write to a real non-bus path beside the alias" "$(file_json Write "$SCR/other.txt")"
+{ mkdir -p "$SCR/elsewhere" && ln -s "$SCR/elsewhere" "$SCR/state/himmel/L"; } || { echo "FAIL: cannot build the 7888 fixtures" >&2; exit 1; }
+deny "7888 Write himmel/L/../bus/peers (L symlinked elsewhere)" "$(file_json Write "$SCR/state/himmel/L/../bus/peers/x.json")"
+deny "7888 Edit himmel/L/../bus/peers (L symlinked elsewhere)" "$(file_json Edit "$SCR/state/himmel/L/../bus/peers/x.json")"
+allow "7888 control: himmel/L/../notes.txt" "$(file_json Write "$SCR/state/himmel/L/../notes.txt")"
+allow "7888 control: a lexical path ending outside the store" "$(file_json Write "$SCR/state/himmel/x/../../notes.txt")"
+case "${OSTYPE:-}" in darwin*) ;; *) [ -e /System/Library/CoreServices/SystemVersion.plist ] || allow "7888 control (case-sensitive host): himmel/BUS is a different directory" "$(file_json Write "$SCR/state/himmel/BUS/peers/x.json")" ;; esac
+deny "7888 Darwin: himmel/BUS/peers" "$(file_json Write "$SCR/state/himmel/BUS/peers/x.json")" HIMMEL_GUARD_FORCE_DARWIN=1
+deny "7888 Darwin: Himmel/bus/peers" "$(file_json Write "$SCR/state/Himmel/bus/peers/x.json")" HIMMEL_GUARD_FORCE_DARWIN=1
+deny "7888 Darwin: both gaps (Himmel/L/../BUS)" "$(file_json Write "$SCR/state/Himmel/L/../BUS/peers/x.json")" HIMMEL_GUARD_FORCE_DARWIN=1
+allow "7888 Darwin control: Himmel/notes.txt" "$(file_json Write "$SCR/state/Himmel/notes.txt")" HIMMEL_GUARD_FORCE_DARWIN=1
+allow "7888 Darwin control: himmel/bus.json (the sibling, not the root)" "$(file_json Write "$SCR/state/himmel/BUS.json")" HIMMEL_GUARD_FORCE_DARWIN=1
+{ ln -s "$SCR/state/Himmel/BUS" "$SCR/AlBus" && ln -s "$SCR/elsewhere" "$SCR/state/himmel/bus/L2"; } || { echo "FAIL: cannot build the 7888 round-2 fixtures" >&2; exit 1; }
+deny "7888 Darwin: a symlink alias to Himmel/BUS with no bus in its name" "$(file_json Write "$SCR/AlBus/peers/x.json")" HIMMEL_GUARD_FORCE_DARWIN=1
+case "${OSTYPE:-}" in darwin*) ;; *) [ -e /System/Library/CoreServices/SystemVersion.plist ] || allow "7888 control (case-sensitive host): the same alias without the seam" "$(file_json Write "$SCR/AlBus/peers/x.json")" ;; esac
+deny "7888 lexical form resolved: alias/L2/../peers (L2 inside the store points elsewhere)" "$(file_json Write "$SCR/alias/L2/../peers/x.json")"
+allow "7888 control: alias/L2/../../notes.txt" "$(file_json Write "$SCR/alias/L2/../../notes.txt")"
 # BSD/macOS readlink has no -m. The shim refuses it and runs the real
 # readlink otherwise; the alias must still resolve (the guard never skips it).
 mkdir -p "$SCR/bsd-bin" && printf '#!/bin/sh\ncase "$1" in -m) echo "readlink: illegal option -- m" >&2; exit 1 ;; esac\nexec %s "$@"\n' "$(command -v readlink)" > "$SCR/bsd-bin/readlink" && chmod +x "$SCR/bsd-bin/readlink" || exit 1
@@ -480,6 +496,47 @@ run ''
 if [ "$RC" = 0 ] && [ -z "$OUT" ]; then ok "empty stdin -> allow, silent"; else bad "empty stdin: rc=$RC out=$OUT"; fi
 run '{"tool_name":"Bash","tool_input":{"command":["cat","himmel/bus/log/a"]}}'
 if [ "$RC" = 2 ]; then ok "non-string command naming the root -> deny"; else bad "non-string command: rc=$RC"; fi
+
+echo "== a file path over the CLI's 4096 limit =="
+bytes_of() { printf '%s' "$1" | wc -c | tr -d ' '; }
+need_bytes() {
+    local n
+    n="$(bytes_of "$2")"
+    case "$n" in '' | *[!0-9]*) echo "FAIL: fixture $1 could not be measured" >&2; exit 1 ;; esac
+    if [ "$n" -lt "$3" ] || [ "$n" -gt "$4" ]; then echo "FAIL: fixture $1 is $n bytes, not $3 to $4" >&2; exit 1; fi
+}
+mkpath() {
+    local p="$1/" seg n
+    seg="$(printf 'a%.0s' $(seq 1 99))/"
+    n="$(bytes_of "$p")"
+    while [ $((n + 100)) -lt "$2" ]; do p="$p$seg"; n=$((n + 100)); done
+    while [ "$n" -lt "$2" ]; do p="${p}b"; n=$((n + 1)); done
+    printf '%s' "$p"
+}
+NL_PAD="$(printf '\n%.0s' $(seq 1 4100); printf x)"; NL_PAD="${NL_PAD%x}"
+P4096="$(mkpath "$SCR/long" 4096)"
+P4097="${P4096}b"
+U4="$(printf '\360\237\230\200')"
+SEG4=""; for _i in $(seq 1 50); do SEG4="$SEG4$U4"; done
+PU="$SCR/wide"; for _i in $(seq 1 22); do PU="$PU/$SEG4"; done
+P_NL="$SCR/notes.txt$NL_PAD"
+need_bytes "the 4096-byte path" "$P4096" 4096 4096
+need_bytes "the 4097-byte path" "$P4097" 4097 4097
+need_bytes "the non-ASCII path" "$PU" 4097 1000000
+P_NL_BYTES=$(($(bytes_of "$SCR/notes.txt") + 4100))
+need_bytes "the newline-padded path" "$P_NL" "$P_NL_BYTES" "$P_NL_BYTES"
+allow "control: a benign path of exactly 4096 bytes" "$(file_json Write "$P4096")"
+deny "a benign path of 4097 bytes" "$(file_json Write "$P4097")"
+deny "a benign non-ASCII path over 4096 bytes" "$(file_json Write "$PU")"
+deny "a benign short path followed by 4100 newlines" "$(file_json Write "$P_NL")"
+mkshim() {
+    mkdir -p "$1" || return 1
+    printf '#!/bin/sh\ncase "$*" in *utf8bytelength*) cat >/dev/null; [ %s = junk ] && { echo x; exit 0; }; exit 1 ;; esac\nexec "%s" "$@"\n' "$2" "$REAL_JQ" > "$1/jq" && chmod +x "$1/jq"
+}
+{ mkshim "$SCR/shim-fail" fail && mkshim "$SCR/shim-junk" junk; } || { echo "FAIL: cannot build the jq shims" >&2; exit 1; }
+deny "the path-length read fails" "$(file_json Write "$SCR/notes.txt")" "PATH=$SCR/shim-fail:$PATH"
+deny "the path-length read prints no integer" "$(file_json Write "$SCR/notes.txt")" "PATH=$SCR/shim-junk:$PATH"
+deny "NotebookEdit with a notebook_path of 4097 bytes" "$(jq -nc --arg p "$P4097" '{tool_name:"NotebookEdit",tool_input:{notebook_path:$p}}')"
 
 echo "== bypass =="
 allow "BUS_STORE_GUARD_OK=1 + bus register -> allow" "$(bash_json 'bus register x --role worker')" BUS_STORE_GUARD_OK=1

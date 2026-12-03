@@ -94,6 +94,7 @@ git -C "$REPO" worktree add --detach "$CHECKOUT" "$BASE" >/dev/null || { echo "r
 # shellcheck disable=SC2317,SC2329  # invoked by the EXIT trap
 cleanup() { git -C "$REPO" worktree remove --force "$CHECKOUT" >/dev/null 2>&1; }
 trap cleanup EXIT
+bash "${GRAPHIFY_AB_SEED:-$HERE/../../lib/seed-worktree-local.sh}" "$REPO" "$CHECKOUT" || { echo "run.sh: cannot seed the himmel local keys into $CHECKOUT" >&2; exit 1; }
 
 spent() {
   python3 -I -c '

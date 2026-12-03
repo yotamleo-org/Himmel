@@ -359,7 +359,7 @@ fi
 REPO_ROOT="$(cd "$(dirname "$HOOK")/../.." && pwd)"
 if git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
     readers=$(git -C "$REPO_ROOT" grep -l -E 'input_head|reason_tag' -- scripts ':!*.md' | sort | tr '\n' ' ')
-    want="scripts/eval/worker-digest/fixtures/classifier-denials.jsonl scripts/eval/worker-digest/test-worker-digest.sh scripts/eval/worker-digest/worker-digest.ts scripts/handover/chief-kit/denied-launch-alert.sh scripts/handover/chief-kit/test-denied-launch-alert.sh scripts/handover/chief-kit/test-tick-b.sh scripts/handover/chief-kit/tick.sh scripts/hooks/log-classifier-denial.sh scripts/hooks/test-log-classifier-denial.sh "
+    want="scripts/eval/worker-digest/fixtures/classifier-denials.jsonl scripts/eval/worker-digest/test-worker-digest.sh scripts/eval/worker-digest/worker-digest.ts scripts/handover/chief-kit/denied-launch-alert.sh scripts/handover/chief-kit/fixtures/trust-refusal/classifier-denials-extra.jsonl scripts/handover/chief-kit/fixtures/trust-refusal/classifier-denials.jsonl scripts/handover/chief-kit/test-denied-launch-alert.sh scripts/handover/chief-kit/test-tick-b.sh scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/trust-refusal-sample.sh scripts/hooks/log-classifier-denial.sh scripts/hooks/test-log-classifier-denial.sh "
     if [ "$readers" = "$want" ]; then
         pass "only the host-local files reference input_head / reason_tag"
     else
@@ -427,7 +427,12 @@ detect() {
 }
 quiet=$(detect "$0"); quiet_rc=$?
 if [ "$quiet_rc" = "0" ] && [ -z "$quiet" ]; then pass "the detector finds no token shape in this file"; else fail "the detector finds no token shape in this file"; fi
-printf 'X=%s\n' "gh""p_$(rep aB3dE5gH7jK9 3)" >"$WORKDIR/live.txt"
+body=$(rep aB3dE5gH7jK9 3); body=${body:0:30}
+read -r b0 b1 b2 b3 < <(printf '%s' "$body" | gzip -c | tail -c 8 | head -c 4 | od -An -v -tu1)
+c=$((b0 + b1 * 256 + b2 * 65536 + b3 * 16777216)); sum=""
+b62=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+for ((i = 0; i < 6; i++)); do sum="${b62:c%62:1}$sum"; c=$((c / 62)); done
+printf 'X=%s\n' "gh""p_$body$sum" >"$WORKDIR/live.txt"
 if detect "$WORKDIR/live.txt" | grep -q 'TOKEN-IN-OUTPUT' && [ -s "$WORKDIR/sent.mark" ]; then pass "a run-time built token still alerts"; else fail "a run-time built token still alerts"; fi
 
 echo "----"

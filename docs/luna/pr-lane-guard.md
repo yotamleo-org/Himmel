@@ -6,8 +6,9 @@ Worktree/branch isolation is structurally enforced only in himmel
 (`block-edit-on-main.sh`, `check-worktree-isolation.sh`). luna documents a
 **two-lane model** in its `_CLAUDE.md`: a PR lane (worktree + branch + PR)
 for structural files, and a plugin lane (direct commits to main via the
-github-sync plugin, or the `vault-autosync.sh` sweeper; the two are
-mutually exclusive opt-in/default sync mechanisms) for
+`vault-autosync.sh` sweeper cron'd by `scripts/luna/vault-sweep-cadence.sh`, or the
+legacy github-sync plugin; the two are mutually exclusive, and the sweeper needs no
+open Obsidian) for
 vault content. Nothing enforced the PR lane.
 A structural edit committed directly to luna `main` passed every luna hook
 (observed risk: luna PR #33 used a worktree voluntarily).
@@ -53,7 +54,10 @@ clones with the operator's normal git credentials):
         exclude: ^\.obsidian/(plugins/[^/]+/data\.json|app\.json|appearance\.json|workspace(-mobile)?\.json)$
 ```
 
-Then `pre-commit install` (if hooks aren't already installed) and verify:
+A vault built from `templates/luna-second-brain/` already ships this hook as a local hook
+(`scripts/hooks/check-pr-lane-isolation.sh`), and `.single-writer` does not exempt it.
+Install the hooks with `bash scripts/hooks/install-nostash-hooks.sh`, never the stock pre-commit
+installer: its pre-commit stage stashes unstaged work and rolls back other sessions' edits. Then verify:
 
 ```bash
 # on main, should BLOCK:
@@ -68,7 +72,10 @@ git restore --staged docs/probe.md && rm docs/probe.md
 ## Acceptance mapping
 
 - Commit to luna `main` touching a PR-lane path → refused, message points
-  at the two-lane rule. Met: gate blocks + prints "Two-lane rule: …".
+  at the two-lane rule. Met in a vault built from the template, which wires
+  the hook locally and ignores `.single-writer`: gate blocks + prints
+  "Two-lane rule: …" (`test-vault-git.sh` A6a-A6d). A vault with its own
+  `.pre-commit-config.yaml` gets it only through `/luna-upgrade`.
 - Vault-content commits to luna `main` (plugin lane) → still pass. Met:
   no `files:` match → hook not invoked.
 

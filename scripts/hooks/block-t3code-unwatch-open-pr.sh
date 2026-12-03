@@ -8,6 +8,7 @@ set -uo pipefail
 
 warn() { echo "block-t3code-unwatch-open-pr: WARNING: $* - allowing the unwatch (fail open)" >&2; }
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-t3code-unwatch-open-pr.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || { warn "jq missing"; exit 0; }
 
 input=""
@@ -39,10 +40,11 @@ case "$num" in
     ''|*[!0-9]*) warn "no PR number in tool_input"; exit 0 ;;
 esac
 
+gh_cmd=${GH_CMD:-gh}
 if [ -n "$repo" ]; then
-    view=$(gh pr view "$num" --repo "$repo" --json state,mergeStateStatus,reviewDecision 2>/dev/null)  # swallow-ok: rc is checked right below and warns
+    view=$("$gh_cmd" pr view "$num" --repo "$repo" --json state,mergeStateStatus,reviewDecision 2>/dev/null)  # swallow-ok: rc is checked right below and warns
 else
-    view=$(gh pr view "$num" --json state,mergeStateStatus,reviewDecision 2>/dev/null)  # swallow-ok: rc is checked right below and warns
+    view=$("$gh_cmd" pr view "$num" --json state,mergeStateStatus,reviewDecision 2>/dev/null)  # swallow-ok: rc is checked right below and warns
 fi
 rc=$?
 if [ "$rc" != 0 ]; then warn "gh pr view $num failed (rc=$rc)"; exit 0; fi

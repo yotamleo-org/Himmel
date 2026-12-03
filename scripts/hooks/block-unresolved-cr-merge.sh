@@ -60,6 +60,7 @@ gate_anchor() {
 # red/pending-CI merge through whenever a CR bypass is set (CodeRabbit, #1230).
 # The CI gate has its OWN bypass (CI_MERGE_GATE_OK=1) inside ci_green_gate. So
 # both gates are always reached; each self-bypasses its own check.
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-unresolved-cr-merge.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0   # cannot parse stdin: fail open
 
 payload=$(cat) || exit 0
@@ -108,7 +109,7 @@ _deny() { echo "block-unresolved-cr-merge: $1" >&2; exit 2; }
 # `gh api .../merge`, `gh alias set mm "pr merge"`, `bash -c`, `eval`, a prefix or
 # any other flag placement DENIES. No per-spelling grammar to drift.
 _norm() {
-    printf '%s' "$1" | sed -e ':a' -e '$!N' -e '$!ba' -e 's/\\\n//g' -e 's/\\//g' -e "s/['\"\$\`{}]//g" | tr '\n' ' '
+    printf '%s' "$1" | sed -e ':a' -e '$!N' -e '$!ba' -e 's/\\\n//g' -e 's/\\//g' -e "s/['\"\$\`{}]//g" | tr '\n' "${2:- }"
 }
 # Monotone versus main: main's own detector runs byte for byte and every rule
 # below only ADDS a deny, so nothing main denied can pass (judge r1, C1).
@@ -143,6 +144,10 @@ for _n in "$cmd_norm" "$cmd_sq"; do
             if (w == "api") api = 1; else if (w == "alias") al = 1; else g = 0 } }
         END { exit !f }' && fires=1
 done
+bb_merge_hit=$(_norm "$cmd" ';' | grep -Eo '(^|[;&|(])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|nohup|time|sudo|builtin|setsid|xargs|eval|bash|sh|zsh|-[^[:space:]]+|[0-9]*[<>]+[[:space:]]*[^[:space:];&|]+|[0-9]*>&[0-9]+)[[:space:]]+)*((node[[:space:]]+)?[^[:space:];&|]*bitbucket[^[:space:];&|]*[[:space:]]+(-[^[:space:]]+[[:space:]]+)*pr[[:space:]]+merge|forge_pr_merge([[:space:]]|$))')
+if [ -n "$bb_merge_hit" ] && { [ "${CR_MERGE_GATE_OK:-0}" != "1" ] || [ "${CI_MERGE_GATE_OK:-0}" != "1" ]; }; then
+    _deny "a direct Bitbucket merge skips the reviewer and CI gates. Run scripts/handover/pr-merge.sh instead (it merges at the vetted head). Bypass: CR_MERGE_GATE_OK=1 and CI_MERGE_GATE_OK=1 in the launching shell."
+fi
 [ "$fires" = "1" ] || exit 0
 # A head pin is one word to bash whether or not it is quoted: unquote a hex-only
 # value (`--match-head-commit "<sha>"`, `'<sha>'`, `=` form) before the plain-command
@@ -255,11 +260,17 @@ _gate4_bounded() {
         ticks=$((ticks + 1))
     done
     if kill -0 "$pid" 2>/dev/null; then
-        kill -9 "$pid" 2>/dev/null
+        _gate4_kill_tree "$pid"
         wait "$pid" 2>/dev/null
         return 124
     fi
     wait "$pid"
+}
+_gate4_kill_tree() {
+    local c
+    kill -STOP "$1" 2>/dev/null
+    for c in $(pgrep -P "$1" 2>/dev/null); do _gate4_kill_tree "$c"; done
+    kill -9 "$1" 2>/dev/null
 }
 go_tmp=$(mktemp "${TMPDIR:-/tmp}/block-unresolved-cr-merge-view.XXXXXX" 2>/dev/null) || go_tmp=""
 gh_t0=$SECONDS
@@ -281,6 +292,14 @@ trap 'rm -f "$go_tmp" "$gh_to_flag" "${trust_tmp:-}"' EXIT
 # in $gh_to_flag and the hook DENIES after each gate call (_gh_timed_out). Set in
 # the hook, not the libs: it also bounds the transitive calls, and the libs'
 # other callers (check-ci, pr-merge.sh) keep their own behaviour.
+# shellcheck disable=SC1091
+{ [ -r "$SCRIPT_DIR/../lib/gh-read.sh" ] && . "$SCRIPT_DIR/../lib/gh-read.sh"; } 2>/dev/null || true
+declare -F gh_read_init >/dev/null 2>&1 && GH_READ_QUIET=1 gh_read_init
+# shellcheck disable=SC2329 # invoked through _gate4_bounded "$@"
+_gh_bounded_read() {
+    unset -f gh
+    if declare -F gh_read >/dev/null 2>&1; then gh_read "$@"; else gh "$@"; fi
+}
 gh() {
     local out errf rc=0 cap _gate4_err
     # One timeout already means deny: skip later calls so a run of hung gh calls
@@ -303,7 +322,7 @@ gh() {
     fi
     # stderr is replayed: trust_path_check tells a 404 from an outage by it.
     _gate4_err=$errf
-    _gate4_bounded "$cap" "$out" command gh "$@" || rc=$?
+    _gate4_bounded "$cap" "$out" _gh_bounded_read "$@" || rc=$?
     if [ "$rc" = "124" ] && [ -n "$gh_to_flag" ]; then echo 1 >"$gh_to_flag"; fi
     cat "$out" 2>/dev/null
     cat "$errf" >&2 2>/dev/null
@@ -316,9 +335,9 @@ _go_view() {
     go_meta=""
     [ -n "$go_tmp" ] || return 1
     if [ -n "${2:-}" ]; then
-        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --repo "$2" --json number,headRefOid,url || return 1
+        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --repo "$2" --json number,headRefOid,url,reviewDecision || return 1
     else
-        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --json number,headRefOid,url || return 1
+        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --json number,headRefOid,url,reviewDecision || return 1
     fi
     go_meta=$(cat "$go_tmp" 2>/dev/null) || go_meta=""
 }
@@ -342,7 +361,28 @@ _nwo_key() {
     esac
     printf '%s' "$n"
 }
+_own_fork_listed() {
+    local want=$1 lib="$SCRIPT_DIR/../lib/load-dotenv.sh" pdir out entry
+    case "$want" in */*/*|*[!a-z0-9._/-]*|/*|*/|*/.|*/..) return 1 ;; */*) ;; *) return 1 ;; esac
+    # shellcheck source=/dev/null
+    { [ -r "$lib" ] && . "$lib"; } 2>/dev/null || return 1
+    declare -F _himmel_policy_dir >/dev/null 2>&1 && declare -F _himmel_policy_json >/dev/null 2>&1 || return 1
+    pdir=$(_himmel_policy_dir) || return 1
+    [ -f "$pdir/config.json" ] || return 1
+    out=$(_himmel_policy_json "$pdir/config.json" HIMMEL_MERGE_OWN_FORKS) || return 1
+    out=${out#HIMMEL_MERGE_OWN_FORKS=}
+    while IFS= read -r entry; do
+        entry=$(printf '%s' "$entry" | tr '[:upper:]' '[:lower:]')
+        entry=${entry#"${entry%%[![:space:]]*}"}
+        entry=${entry%"${entry##*[![:space:]]}"}
+        [ -n "$entry" ] && [ "$entry" = "$want" ] && return 0
+    done <<EOF
+$(printf '%s' "$out" | tr ',' '\n')
+EOF
+    return 1
+}
 proj_nwo=$(gh repo view --json url --jq .url 2>/dev/null) || proj_nwo=""
+own_fork=0
 eff_nwo=$repo
 if [ -z "$eff_nwo" ] && [ -n "$cwd" ]; then
     eff_nwo=$(cd "$cwd" 2>/dev/null && gh repo view --json url --jq .url 2>/dev/null) || eff_nwo=""
@@ -353,6 +393,9 @@ if [ -n "$eff_nwo" ]; then
     if [ "$(_nwo_key "$eff_nwo")" != "$(_nwo_key "$proj_nwo")" ]; then
         if [ "${CR_MERGE_GATE_OK:-}" = "1" ]; then
             [ -n "$repo" ] || repo=$eff_nwo
+        elif _own_fork_listed "$(_nwo_key "$eff_nwo")"; then
+            own_fork=1
+            [ -n "$repo" ] || repo=$eff_nwo
         else
             _deny "this merge targets $eff_nwo, not the project repo ($proj_nwo) — PR #$sel would be read from the wrong repo — refusing (GATE INTEGRITY). Run scripts/handover/merge-on-green.sh from that repo's own checkout, or set CR_MERGE_GATE_OK=1 in the LAUNCHING shell to merge it deliberately. (For help run: gh help pr merge)"
         fi
@@ -362,7 +405,7 @@ _gh_timed_out && _deny "a gh call binding PR #$sel to its repo timed out (10s bo
 _go_view "$sel" "$repo" || go_meta=""
 go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
 go_sha=$(printf '%s' "$go_meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
-if { [ -z "$go_num" ] || [ -z "$go_sha" ]; } && [ -n "$cwd_branch" ] && { [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; }; then
+if { [ -z "$go_num" ] || [ -z "$go_sha" ]; } && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ] && { [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; }; then
     _go_view "$cwd_branch" "" || go_meta=""
     go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
     go_sha=$(printf '%s' "$go_meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
@@ -370,6 +413,12 @@ fi
 if [ -z "$go_num" ] || [ -z "$go_sha" ]; then
     echo "block-unresolved-cr-merge: cannot resolve the PR for '$sel' (gh pr view failed or timed out) — refusing (GATE INTEGRITY: the CR, CI, worker-GO and trust-path gates need the PR number and head). Retry the merge, or use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)" >&2
     exit 2
+fi
+if [ "$own_fork" = "1" ]; then
+    go_review=$(printf '%s' "$go_meta" | jq -r '.reviewDecision // empty') \
+        || _deny "cannot read the review decision of PR #$go_num on $repo — refusing (GATE INTEGRITY). Use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
+    [ "$go_review" != "CHANGES_REQUESTED" ] \
+        || _deny "PR #$go_num on $repo has a review that requests changes — refusing (an own-fork merge needs none outstanding). Resolve it, or use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
 fi
 
 # a gate library that will not load DENIES on a real merge (it
@@ -385,7 +434,7 @@ fi
 reason=""
 rc=0
 reason=$(cr_merge_gate "$sel" "$repo") || rc=$?
-if [ "$rc" = "3" ] && [ -n "$cwd_branch" ]; then
+if [ "$rc" = "3" ] && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ]; then
     # The extracted token did not resolve to a PR (a value-taking flag's
     # argument or leftover quoting mistaken for the selector — codex-1).
     # Re-anchor to the cwd branch IN THE CWD REPO (drop the extracted repo:
@@ -418,7 +467,7 @@ fi
 ci_reason=""
 ci_rc=0
 ci_reason=$(ci_green_gate "$sel" "$repo") || ci_rc=$?
-if [ "$ci_rc" = "3" ] && [ -n "$cwd_branch" ]; then
+if [ "$ci_rc" = "3" ] && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ]; then
     # Mirror the CR gate's re-anchor: the extracted token did not resolve to a
     # PR, so retry once on the cwd branch (in the cwd repo) so ordinary CLI
     # syntax cannot dodge the gate; if this also fails, ci_green_gate fails open.

@@ -19,6 +19,8 @@
 // Usage:
 //   node scripts/guardrails/hook-probe.mjs --tool Bash --command '<cmd>' [--json] [--settings PATH]
 //   node scripts/guardrails/hook-probe.mjs --payload <json-file> [--tool NAME] [--json] [--settings PATH]
+//   --spawn-cwd DIR   spawn the hooks in DIR (default: CLAUDE_PROJECT_DIR). Members still
+//                     resolve under CLAUDE_PROJECT_DIR; the payload's cwd is its own field.
 //
 // --payload takes either a full hook payload (has tool_name) or just a
 // tool_input object (then --tool is required). Output, one line per hook:
@@ -71,14 +73,15 @@ const MEMBER_MAX_BUFFER = 16 * 1024 * 1024;
 // used to claim the pin check ran.
 const DEFAULT_SESSION = 'hook-probe';
 
-const USAGE = 'usage: hook-probe.mjs (--tool NAME --command CMD | --payload FILE [--tool NAME]) [--session ID] [--json] [--settings PATH]';
+const USAGE = 'usage: hook-probe.mjs (--tool NAME --command CMD | --payload FILE [--tool NAME]) [--session ID] [--json] [--settings PATH] [--spawn-cwd DIR]';
 
 class UsageError extends Error {}
 
 export function parseArgs(argv) {
-  const opts = { tool: null, command: null, payload: null, settings: null, session: null, json: false };
+  const opts = { tool: null, command: null, payload: null, settings: null, session: null, spawnCwd: null, json: false };
   const takesValue = {
     '--tool': 'tool', '--command': 'command', '--payload': 'payload', '--settings': 'settings', '--session': 'session',
+    '--spawn-cwd': 'spawnCwd',
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -218,7 +221,7 @@ export function integrityChecked(payload) {
   return typeof payload.session_id === 'string' && payload.session_id !== DEFAULT_SESSION;
 }
 
-export function probe({ settings, settingsPath, payload, cwd, bash, scratch }) {
+export function probe({ settings, settingsPath, payload, cwd, bash, scratch, spawnCwd = cwd }) {
   const env = { ...process.env, ...benchEnv(scratch, cwd, pluginRootFor(settingsPath)) };
   const input = JSON.stringify(payload) + '\n';
   const rows = [];
@@ -254,7 +257,7 @@ export function probe({ settings, settingsPath, payload, cwd, bash, scratch }) {
         ? Math.max(MIN_MEMBER_TIMEOUT_MS, Math.min(memberTimeoutMs(Buffer.byteLength(input)), entryMs))
         : entryMs;
       const result = spawnSync(bash, member ? [member] : ['-c', entry.command], {
-        input, cwd, env, encoding: 'utf8', killSignal: 'SIGKILL', timeout: window, maxBuffer: MEMBER_MAX_BUFFER,
+        input, cwd: spawnCwd, env, encoding: 'utf8', killSignal: 'SIGKILL', timeout: window, maxBuffer: MEMBER_MAX_BUFFER,
       });
       rows.push({ ...row, ...(member ? classifyMember(result, MUST_RUN_CHAIN_MEMBERS.has(hook)) : classify(result)) });
     }
@@ -271,6 +274,14 @@ export function formatText(rows, verdict, integrity = 'checked') {
   if (integrity !== 'checked') lines.push('integrity: not checked (no session record; pass --session ID or a --payload carrying session_id)');
   lines.push(`PROBE ${verdict}`);
   return lines.join('\n');
+}
+
+function isDirectory(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 function main(argv) {
@@ -293,6 +304,10 @@ function main(argv) {
     process.stderr.write(`hook-probe: ${e.message}\n`);
     return 2;
   }
+  if (opts.spawnCwd !== null && !isDirectory(opts.spawnCwd)) {
+    process.stderr.write(`hook-probe: --spawn-cwd ${opts.spawnCwd} is not a directory\n`);
+    return 2;
+  }
   const bash = resolveBash();
   if (!bash) {
     process.stderr.write('hook-probe: no usable bash found (same resolver the wired hooks use)\n');
@@ -300,7 +315,7 @@ function main(argv) {
   }
   const scratch = mkdtempSync(join(tmpdir(), 'hook-probe-'));
   try {
-    const rows = probe({ settings, settingsPath, payload, cwd, bash, scratch });
+    const rows = probe({ settings, settingsPath, payload, cwd, bash, scratch, spawnCwd: opts.spawnCwd || cwd });
     if (rows.length === 0) {
       process.stderr.write(`hook-probe: no PreToolUse entry in ${settingsPath} matches tool ${payload.tool_name}; nothing was probed, so no verdict\n`);
       return 2;

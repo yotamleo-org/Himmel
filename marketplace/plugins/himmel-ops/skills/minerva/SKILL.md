@@ -1,6 +1,6 @@
 ---
 name: minerva
-description: Idea to reviewed spec and plan.
+description: 'Idea to reviewed spec and plan: grill, brainstorm, critic, spec, plan. Use when asked to design, build or stress-test an idea before code.'
 ---
 
 # minerva — grill → brainstorm → critic → spec → critic → plan
@@ -26,24 +26,22 @@ it has no estimate record, so the Stage-2 gate would refuse it.
 
 Determine once, up front, whether to pause for the operator between stages.
 `CLAUDE_PLUGIN_ROOT` is set under Claude Code but **empty in a Codex skill
-shell**, so resolve the himmel-ops scripts dir with a fallback
-chain before invoking — the resolver below is reused verbatim in the Terminal
-section (keep both copies byte-identical):
+shell**, so the himmel checkout comes from `HIMMEL_REPO` and the himmel-ops
+scripts dir from `CLAUDE_PLUGIN_ROOT` or that checkout. One block sits at three
+sites (here, the critic seal and Terminal; keep the three copies byte-identical):
 
 ```bash
-# >>> himmel-ops scripts resolver (CLAUDE_PLUGIN_ROOT is empty in a Codex skill shell)
+# >>> himmel resolver (byte-identical at Mode, the critic seal and Terminal)
+R="${HIMMEL_REPO:-}"; R="${R%/}"
+[ "${R:0:1}" = / ] || R=""
+[ -n "$R" ] && [ -f "$R/scripts/lib/initiative-workers.sh" ] || { echo "minerva: HIMMEL_REPO is unset, empty, not an absolute path or not a himmel clone. Run bash <your himmel clone>/scripts/setup.sh, then start a new Claude Code session; under Codex, export HIMMEL_REPO=<absolute path of your himmel clone> in the shell that starts codex." >&2; exit 1; }
 S="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts}"
-if [ -z "${S:-}" ] || [ ! -f "$S/autonomy-mode.sh" ]; then
-  R="${HIMMEL_REPO:-}"; [ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-  [ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$HOME/Documents/github/himmel"
-  S="$R/marketplace/plugins/himmel-ops/scripts"
-  [ -f "$S/autonomy-mode.sh" ] || for d in "$HOME"/.codex/plugins/cache/himmel/himmel-ops/*/scripts; do
-    [ -f "$d/autonomy-mode.sh" ] && { S="$d"; break; }
-  done
-fi
-# <<< himmel-ops scripts resolver
+[ -n "$S" ] && [ -f "$S/autonomy-mode.sh" ] || S="$R/marketplace/plugins/himmel-ops/scripts"
+# <<< himmel resolver
 bash "$S/autonomy-mode.sh" 2>/dev/null || echo interactive
 ```
+
+A non-zero exit: stop and report the hint it printed, as the adopter pr-check skill does.
 
 - Output `interactive` → after each critic-cleaned artifact, PAUSE for the
   operator to approve or redirect before advancing.
@@ -60,6 +58,16 @@ tree, rounds and question format, with the himmel rules below taking
 precedence over it. When the stop condition below and its confirmation are
 met, go on to 1b; never end at a shared understanding.
 
+**Prior art before design.** Before the first grill round, run
+`bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"`
+(tickets and PRs), `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"`
+(specs, audits and decisions) and
+`bash <primary checkout>/scripts/graphify/worker-graph.sh explain "<symbol>"`,
+and cite what each returned in the spec, or write none found with the query
+you ran. Send each search as its own tool call, with no other call in the same
+response: a call sent beside one that a hook rewrites is refused unrun. Run the
+wrapper as the whole command: no `cd`, pipe, redirect or chained command.
+
 **Round 1 asks why.** When the request does not state the goal
 behind it, round 1 asks why, open-ended, even when you can guess; the answer
 feeds `effort-assess --goal`. Never re-ask what the request already settled.
@@ -67,7 +75,8 @@ feeds `effort-assess --goal`. Never re-ask what the request already settled.
 **Facts are your job, never the operator's.** Where `lean-skills:grilling`
 sends a sub-agent for every fact, look it up inline when a handful of tool
 calls settles it; delegate only a genuinely independent, sizeable search
-(CLAUDE.md subagent policy).
+(CLAUDE.md subagent policy). The spec's research and cite checks are such a search:
+they go to the cite-table helper of 1b.
 
 **The eight standing questions.** Besides the design tree, every
 grill asks these, each with your recommended answer. Facts (open PRs, the
@@ -145,6 +154,26 @@ It also carries, for the terminal lint:
   fence names one of those words, or when it carries a `## Fact ownership`
   section, wherever that section sits. A spec that only mentions one in passing
   pays a single `none (grep: <pattern>)` row.
+
+**Research and cite checks go to a Sonnet helper that returns a cite table.**
+Every lookup the spec rests on, meaning a cited path, line, symbol, flag, ticket
+or decision (does it exist, and does it say what the spec claims), and the grep
+behind each `## Fact ownership` row, goes to one read-only helper instead of
+growing your own context: Agent tool, `subagent_type: general-purpose`,
+`model: sonnet` at medium effort, its prompt opening `ROUTE: research`, with a
+prompt line `EFFORT: medium, a lookup returns a table`. Batch every pending lookup into one call. Its prompt lists
+the items, one per line, each with the question and where to look. It returns
+only a cite table, one row per item: `item | found, differs or missing |
+source | one quoted line`. The source is `path:line`, or for a ticket or a
+decision its key or number and the field read; a Fact ownership row also names
+the grep pattern it ran. A completed search that finds nothing returns
+`none (grep: <pattern>)` and the paths searched, which is the Fact ownership
+row's own form; a search that failed or did not finish returns `unsearched`
+and why, never `none`. No prose and no file dumps, and it writes nothing: you
+stay the one writer and copy the rows into the spec. Open a file yourself only
+for a `differs` or `missing` row, or where a design choice turns on the text.
+A row with none of these sources does not go into the spec, and an
+`unsearched` row is looked up again.
 
 **Choose the written-design size yourself.** At its brainstorming step "Size
 the Work", pick brainstorming step "A project" (the full written design) and say so;
@@ -250,11 +279,17 @@ dispositions. Never skip it, and in `autonomous`
 mode the gate still applies (the answers go to ASSUMPTIONS, the record path stays
 in the spec). The critic reads the estimate record and may challenge sigma.
 
-Dispatch a fresh subagent (Agent tool, `model: opus` at high effort) against
-the written spec file; never let it inherit the parent's tier (CLAUDE.md
+**Lint before every dispatch.** Before every spec critic dispatch run `bun
+<himmel>/scripts/telegram/chief-route.ts sign-shape <spec> --lint`, and fix what
+it refuses in the same writer round. The seal runs the same trace lint: a seal it
+refuses writes no row, so fix the bytes and run the critic again for the same
+round.
+
+Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, its prompt opening `ROUTE: critic-spec`, with a prompt line `EFFORT: high, a critic round reads the whole artifact`) against
+the written spec file; never as `judge` or `judge-ro` (a critic is not a judge: `guard-agent-model.sh` denies one, on any model, under operator decision 1606), and never let it inherit the parent's tier (CLAUDE.md
 subagent policy). Loop
-fix → re-critic until it returns clean, **cap 3 rounds per spec**, then at most
-one closure check. Rounds 1 to 3 read the whole file.
+fix → re-critic until it returns clean, **cap 5 rounds per spec**, then at most
+one closure check. Rounds 1 to 5 read the whole file.
 
 **Rounds are counted per ticket, in the round ledger.** Each seal through
 `critic-seal.sh` records the return in `specs/ledgers/spec-rounds/<KEY>.jsonl`,
@@ -266,24 +301,31 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
 
 | Round | Allowed when | What the critic reads |
 |---|---|---|
-| 1 to 3 | always | the whole file |
-| 4 | round 3 of either kind left a blocking finding (major, unrated, `reopens` or `regression`), or a `round-critical` record opens it | the closure pack only |
-| 5 and on | the chief's one `round-override`, or a `round-critical` record, opens that writer round | the closure pack only |
+| 1 to 5 | always | the whole file |
+| 6 | round 5 of either kind left a blocking finding (major, unrated, `reopens` or `regression`), or a `round-critical` record opens it | the closure pack only |
+| 7 and on | a `round-critical` record with `--decision` and `--quote` (under decision 1418 the decision file is the chief's own) | the closure pack only |
 
-- **Round 4 is a closure check.** Build the critic's input with
+- **Round 6 is a closure check.** Build the critic's input with
   `bun <himmel>/scripts/telegram/chief-route.ts closure-pack <KEY> <spec|plan> --specs <bucket>/specs`:
   a `CLOSURE-CHECK` marker line, the open blocking findings, the sha of each file
-  round 3 sealed and the diff of each since. The critic gets the pack and the
-  charter's Closure mode, never the whole file. The seal refuses a round-4 return
-  without the marker line, or one that reads a file round 3 did not seal.
+  round 5 sealed and the diff of each since, then `## findings the round must answer`:
+  every finding of the kind's latest return, each with a `NAMED-CHECK <id> <token>` line.
+  The critic gets the pack and the
+  charter's Closure mode, never the whole file. Dispatch it like a writer round: `general-purpose` on `sonnet`, never a judge agent. The seal refuses a round-6 return
+  without the marker line, one that reads a file round 5 did not seal, or one that does not answer
+  each `NAMED-CHECK` once with `NAMED-FIXED <id> <token>` or `NAMED-OPEN <id> <token> -> <new id>`.
+  This holds for every closure round past the cap, whatever opened it.
 - **Minors and mediums never buy a round.** The ledger keeps every finding, and
   the build brief gets the ones no later round answered, through `fold-list`, as
   `## Folded critic findings`. Coverage is kind-scoped: `spec:F1` and `plan:F1`
-  are separate. After a minors-only round 3, use the signing route below: do not
-  ask for round 4.
-- **The override.** Past round 4, the chief may record one
-  `round-override <KEY> --findings <id,...> --why "<line>" --chief <session> --specs <bucket>/specs` per
-  ticket, ever, naming open blocking ids.
+  are separate. After a minors-only round 5, use the signing route below: do not
+  ask for round 6.
+- **Past round 6.** Write the verbatim-decision file and
+  run `round-critical <KEY> --decision <d> --quote "<operator words>" --closure --finding <list> [--round <spec|plan>:<n>] --specs <bucket>/specs`
+  (`--round` opens a lagging critic's own round). `<list>` names every finding of the opened
+  kinds' latest returns, kind-qualified (`spec:F40,plan:P31`); the refusal prints the list to type.
+  The same record opens round 6 when a ruling ordered the bytes changed after a minors-only round 5. Under standing decision 1418 the chief asks no one: it
+  writes that decision file itself, quoting 1418 and giving its reason.
 - **Operator-critical.** A finding tagged `operator-critical: <class>`, with one
   of the four classes (`spend-grant`, `account-or-terms`, `public-policy`,
   `reverses-ruling`), goes to the operator, not to a round. It stays open until the
@@ -312,20 +354,22 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
 
 **Name what the critic reviews, before each dispatch.** Look over the spec's
 `## Fact ownership` first: a fix there later is a spec edit, which costs a round.
-Find the primary himmel checkout, never a worktree, since a worktree has no
-`scripts/jira/dist/`:
+The block takes the checkout from HIMMEL_REPO, which names the primary clone (a
+worktree has no `scripts/jira/dist/`):
 
 ```bash
-# >>> himmel checkout for the critic seal
-R="${HIMMEL_REPO:-}"; [ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"; R="${R%/.git}"
-[ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$HOME/Documents/github/himmel"
-[ -f "$R/scripts/lib/initiative-workers.sh" ] && echo "$R"
-# <<< himmel checkout for the critic seal
+# >>> himmel resolver (byte-identical at Mode, the critic seal and Terminal)
+R="${HIMMEL_REPO:-}"; R="${R%/}"
+[ "${R:0:1}" = / ] || R=""
+[ -n "$R" ] && [ -f "$R/scripts/lib/initiative-workers.sh" ] || { echo "minerva: HIMMEL_REPO is unset, empty, not an absolute path or not a himmel clone. Run bash <your himmel clone>/scripts/setup.sh, then start a new Claude Code session; under Codex, export HIMMEL_REPO=<absolute path of your himmel clone> in the shell that starts codex." >&2; exit 1; }
+S="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts}"
+[ -n "$S" ] && [ -f "$S/autonomy-mode.sh" ] || S="$R/marketplace/plugins/himmel-ops/scripts"
+# <<< himmel resolver
+echo "$R"
 ```
 
-It printing nothing means no checkout on this machine: skip the page and the
-seals, and say so with the return. send-file refuses that page, so nothing slips
-through. Otherwise `<himmel>` below is the path it printed. Ask whether the
+A non-zero exit: stop and report the hint it printed, as the adopter pr-check skill does.
+Otherwise `<himmel>` below is the path it printed. Ask whether the
 build is core with this one literal command, the build's paths comma-separated:
 
 ```bash
@@ -351,8 +395,10 @@ link out of the figure. The generator draws it on the page and refuses a spec
 with none, or with one it will not draw. A refusal names a line in the spec to
 fix; fix that first. Generate the page again every round and never edit it by
 hand: the spec is the one source of the page. The
-generator prints two shas: never pass them on or use them. The page goes unnamed
-in a design brief's Writes, as `brief-lint.sh` admits only `.md` there. The **files
+generator prints two shas: never pass them on or use them.
+The page is named on a generated design brief's Writes line beside its spec, with the
+spec's estimate record, plan and critic returns; `brief-lint.sh` folds those names out
+of its docs-only test. The **files
 under review** are the spec and its page, if it has one. Add these words after the
 charter, and give the critic no hash yourself:
 
@@ -367,12 +413,19 @@ charter, and give the critic no hash yourself:
 Anything else the critic opens as evidence (cited code, the estimate record) is
 not under review and is not sealed.
 
-**Save every critic return as a verdict file.** After each round,
-write the critic's return verbatim, in both modes, to
-`<spec-file>.critic-spec-r<n>.md` beside the spec (`<n>` = the round, from 1).
-Its last line is the verdict: `SPEC CLEAN`, or `SPEC FINDINGS <count>`. If the
-critic did not end with that line, append it yourself (`<count>` = the findings
-in the return). Never edit the critic's text. `jira release operator spec`
+**The critic saves every return as a verdict file.** Name this absolute path in
+its prompt: `<spec-file>.critic-spec-r<n>.md` beside the spec (`<n>` = the round,
+from 1), and tell it to write its whole return there itself with the Write tool,
+in both modes: the findings, the `READ-SHA256` lines and, last, the verdict line.
+The critic writes its return to the verdict file itself and hands back only the
+verdict file path, its `READ-SHA256` lines and its verdict line, so you never copy
+the return into your own context to save it. Read the file only to fix findings
+(a `CLEAN` return needs no read). Its last line is the verdict: `SPEC CLEAN`, or
+`SPEC FINDINGS <count>`. Check it with `tail -n 1 <verdict-file>`: it must equal
+the verdict line the critic handed back. A missing file, or any other last line,
+is an unreliable return: ask the same critic to write the file again and check
+again; if it cannot, run the round again. Never append to or edit the critic's
+text. `jira release operator spec`
 signs the spec with the last round's file and hashes it. It refuses a last line
 in any other form. The normal `FINDINGS` path requires the spec's
 `## Critic rounds` section to give each residual one line that names the round
@@ -385,7 +438,7 @@ on frozen capped artifacts, the frozen nonblocking carry route below may apply.
 
 **Seal each return to the bytes the critic read.** Straight after saving a return,
 before any fix and whatever its verdict, run one command per file under review,
-typed as one literal line, with the sha from that file's `READ-SHA256` line:
+typed as one literal line, with the sha from that file's `READ-SHA256` line the critic handed back:
 
 ```bash
 bash <himmel>/scripts/handover/chief-kit/critic-seal.sh <verdict-file> <file under review> <sha the critic quoted>
@@ -394,7 +447,8 @@ bash <himmel>/scripts/handover/chief-kit/critic-seal.sh <verdict-file> <file und
 It adds `CONTENT-SHA256 <sha> <relative path>` above the verdict line, and
 send-file re-hashes that file. Never hash a file yourself to fill a gap, and never
 write that line by hand. A return with no quote line for a file: ask the same
-critic for it if that run still answers, and keep its reply verbatim in the return.
+critic for it if that run still answers, and have it insert its reply verbatim
+above the verdict line in its verdict file, and hand the quote back.
 If it no longer answers, that file gets no seal and the next round reads it. At
 the cap there is no next round: the page stays refused, and a further round
 needs a record (At the cap, below).
@@ -406,13 +460,19 @@ A refused seal names its cause, and each has one next step:
   `hashes to` means `sha256sum` is missing: report it.
 - `does not quote`, `not a sha256`, `not found`: a typing slip. Read the return
   again and type it once more.
-- `last line`: append the verdict line as above, then type it once more.
+- `last line`: ask the critic to write its file again, as above, then type every
+  seal for that file once more, the earlier ones too.
 - `already seals`: that file is done; go on to the next.
-- `needs a blocking finding in round 3`: round 3 left no blockers; use the
-  frozen nonblocking carry route below if eligible.
+- `needs a blocking finding in round 5`: round 5 left no blockers; use the
+  frozen nonblocking carry route below if eligible. If a ruling ordered the
+  bytes changed after the seal, the carry no longer matches: stop for the chief,
+  who opens round 6 with the `round-critical … --closure --finding <list>` line
+  the refusal prints.
 - `is a closure check`: the return lacks the pack's marker line, or read a file
-  round 3 did not seal; dispatch the critic again with `closure-pack`.
-- `needs a round-override or round-critical record`: stop; see At the cap.
+  round 5 did not seal; dispatch the critic again with `closure-pack`.
+- `answers <id> nowhere`, `more than once` or `with token`: the return does not
+  answer the pack's `NAMED-CHECK` lines; dispatch the critic again with the pack.
+- `needs a round-critical record with the operator's words`: stop; see At the cap.
 - anything else: report it; the page stays refused.
 
 Every edit after a seal voids it: a fix, a `## Critic rounds` line, a status line,
@@ -439,6 +499,10 @@ applicable standing decision, the normal signing call is:
 node <himmel>/scripts/jira/dist/index.js release operator spec <release> --keys <KEY> --spec <canonical-spec> --plan <canonical-plan> --verdict <latest-spec-return> --verdict <latest-plan-return> --decision <approved-decision> --verbatim-file <operator-words-file>
 ```
 
+The chief signs by default. For a spec the operator marked as his, he signs it
+with `--signer operator --words "<his exact words>"` in place of
+`--verbatim-file`; `jira release signer-check <KEY…>` says who signs.
+
 Each findings-bearing kind must have reached its refused cap; an under-cap
 findings return cannot qualify even if the other kind is capped. The paired
 returns must carry the required genuine artifact seals, with only minor/medium
@@ -460,22 +524,21 @@ while signatures depend on it: file bytes, ledger, manifest, decision mtime or
 decision filename selection drift can stale them. Carry each residual into the build
 brief and give each kind-scoped id its own Ticket coverage disposition.
 
-**At the cap.** Once a critic has had round 3, whatever its verdict, the files it
-read change only to answer an open blocking finding, and only the files round 3
-sealed: round 4 checks exactly that diff. When round 3 of either kind left no
+**At the cap.** Once a critic has had round 5, whatever its verdict, the files it
+read change only to answer an open blocking finding, and only the files round 5
+sealed: round 6 checks exactly that diff. When round 5 of either kind left no
 blocking finding, they are not edited at all: use the signing route above, and the
 minors go to the build. Stages 3 and 4 still run on a frozen spec, because
-send-file refuses a page with no plan critic file, or one neither `PLAN CLEAN` nor
-at its own round 3 in the ledger. The plan alone may still be fixed while its
+`send-file --sign` refuses a page with no plan critic file, or one neither `PLAN CLEAN` nor
+at its own round 5 in the ledger. The plan alone may still be fixed while its
 critic is under the cap. send-file lists the findings in a `FINDINGS` return and
 every open operator-critical finding. Whatever else wants an edit it cannot have,
 an agreed panel finding or a Terminal lint gap, goes to the operator in a plain
 message with the page, and a lint gap also stops the hand-off. If the edit was
-made, put the sealed bytes back. A round past round 4 needs the chief's one
-`round-override` or a `round-critical` record carrying the operator's quoted
-words; the operator is asked in a plain message, since no page of the edited spec
-can be sent. A spec edit voids the plan critic's seal too; a blocking finding of
-either kind opens round 4 for both, so the plan gets its own closure check.
+made, put the sealed bytes back. A round past round 6 needs a
+`round-critical` record carrying the operator's quoted
+words (under decision 1418 the chief's own decision file). A spec edit voids the plan critic's seal too; a blocking finding of
+either kind opens round 6 for both, so the plan gets its own closure check.
 
 CHARTER — the single source is **`panel-charter.md`** in this skill dir; paste
 its contents into the subagent prompt verbatim. Do NOT inline a second copy here
@@ -486,7 +549,7 @@ copies is the instructional-not-structural drift root `CLAUDE.md` warns against)
 critic round, run the free-cloud critic panel over the SAME spec as an advisory
 second opinion — it catches the same-family popularity trap (Claude reviewing
 Claude). The Claude critic stays the GATE; the panel only feeds its next round.
-It does not run at a closure round (round 4 and on): that round reads only the
+It does not run at a closure round (round 6 and on): that round reads only the
 closure pack. Resolve paths from the himmel checkout (minerva runs inside it):
 
 ```bash
@@ -536,20 +599,24 @@ Terminal section.
 
 Optional readiness check: the marked paragraph before Stage 2 applies here with kind `plan`.
 
-Dispatch a fresh subagent (Agent tool, `model: sonnet` at high effort) against
+Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, its prompt opening `ROUTE: critic-plan`, with the same `EFFORT:` line; never `judge` or `judge-ro`) against
 the written plan file. Loop
-fix → re-critic until clean, **cap 3 rounds**, counted per ticket in the same
-round ledger and capped by the same table as Stage 2. A plan round 4 is a closure
+fix → re-critic until clean, **cap 5 rounds**, counted per ticket in the same
+round ledger and capped by the same table as Stage 2. A plan round 6 is a closure
 check too: build its input with `closure-pack <KEY> plan --specs <bucket>/specs`.
 
-Save each return as Stage 2 does, beside the **spec** (not the plan):
-`<spec-file>.critic-plan-r<n>.md`, ending in `PLAN CLEAN` or
-`PLAN FINDINGS <count>`.
+As in Stage 2, the plan critic writes its return itself, to a verdict file beside
+the **spec** (not the plan): `<spec-file>.critic-plan-r<n>.md`, ending in
+`PLAN CLEAN` or `PLAN FINDINGS <count>`, and hands back only that path, its
+`READ-SHA256` lines and its verdict line.
 
 Resolve `$S` with the resolver from the Mode section, then run
 `bash "$S/minerva-trace-lint.sh" <spec-file> <plan-file>` once before the first
 plan dispatch, so a plan-side fix spends no plan round. The lint needs the plan, so it cannot run earlier, and a
-spec-side fix it asks for is a spec edit. The files under review here are the plan
+spec-side fix it asks for is a spec edit. Then before every plan critic dispatch
+run `bun <himmel>/scripts/telegram/chief-route.ts sign-shape <spec> --plan <plan>
+--lint` and fix what it refuses in the same writer round; a seal refused on the
+lint is handled as in Stage 2. The files under review here are the plan
 and the spec, with no page. Add the Stage 2 words after the charter, without what
 they say about a page, and seal each return with `critic-seal.sh` as Stage 2 does,
 one command per file.
@@ -573,24 +640,22 @@ if `autonomous`, proceed.
 
 You now hold a critic-hardened, approved implementation plan. What happens next
 depends on the **`execute` step** of the initiative grammar. Read the
-active steps (transport wrapper → the shared resolver; fail-open). Re-resolve the
-scripts dir (this runs in a separate shell from the Mode section — same resolver,
+active steps (transport wrapper → the shared resolver). Re-resolve the
+scripts dir (this runs in a separate shell from the Mode section — the same block,
 byte-identical):
 
 ```bash
-# >>> himmel-ops scripts resolver (CLAUDE_PLUGIN_ROOT is empty in a Codex skill shell)
+# >>> himmel resolver (byte-identical at Mode, the critic seal and Terminal)
+R="${HIMMEL_REPO:-}"; R="${R%/}"
+[ "${R:0:1}" = / ] || R=""
+[ -n "$R" ] && [ -f "$R/scripts/lib/initiative-workers.sh" ] || { echo "minerva: HIMMEL_REPO is unset, empty, not an absolute path or not a himmel clone. Run bash <your himmel clone>/scripts/setup.sh, then start a new Claude Code session; under Codex, export HIMMEL_REPO=<absolute path of your himmel clone> in the shell that starts codex." >&2; exit 1; }
 S="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts}"
-if [ -z "${S:-}" ] || [ ! -f "$S/autonomy-mode.sh" ]; then
-  R="${HIMMEL_REPO:-}"; [ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-  [ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$HOME/Documents/github/himmel"
-  S="$R/marketplace/plugins/himmel-ops/scripts"
-  [ -f "$S/autonomy-mode.sh" ] || for d in "$HOME"/.codex/plugins/cache/himmel/himmel-ops/*/scripts; do
-    [ -f "$d/autonomy-mode.sh" ] && { S="$d"; break; }
-  done
-fi
-# <<< himmel-ops scripts resolver
+[ -n "$S" ] && [ -f "$S/autonomy-mode.sh" ] || S="$R/marketplace/plugins/himmel-ops/scripts"
+# <<< himmel resolver
 bash "$S/workers.sh" 2>/dev/null || true
 ```
+
+A non-zero exit: stop and report the hint it printed, as the adopter pr-check skill does.
 
 **Lint first.** Run `bash "$S/minerva-trace-lint.sh" <spec-file> <plan-file>`
 from the target repo before any hand-off. A non-zero exit names each gap:
@@ -601,6 +666,18 @@ Do not hand off until it prints `ok`, in either mode. After the last
 dispositions are written, re-run the gate on the spec too: `bash
 "$S/minerva-spec-gate.sh" <spec-file>`, so a residual line the signer cannot
 read is fixed before the signing.
+
+**Sign check before READY-TO-SIGN.** A design leg that hands its files to the
+chief for signing runs the signer's byte checks after the last round, on the files
+it will name (`JIRA_PROJECT_KEY` set; add `--route spec-review` when that verb
+records it): `node <himmel>/scripts/jira/dist/index.js release sign-check --keys
+<K[,K]> --spec <spec> --plan <plan> --verdict <spec return> --verdict <plan
+return>`. It ends with a worker-doc bullet that `append-results.sh` checks the
+same way, quoting the two shas `sign-check` printed: `LIVE — READY-TO-SIGN
+spec=<abs> plan=<abs> spec-return=<abs> plan-return=<abs> keys=<K[,K]>
+spec-sha=<64 hex> plan-sha=<64 hex>` (plus `route=spec-review` for that route).
+When `sign-check` refuses, write `BLOCKED` with its text instead, in words that
+do not contain the upper-case ready token.
 
 - If mode is `autonomous` (Stage 0) **AND** the output contains `execute`: do NOT
   stop — **invoke `lean-skills:subagent-driven-development`** on the hardened plan

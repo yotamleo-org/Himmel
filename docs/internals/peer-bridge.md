@@ -6,8 +6,10 @@ Deadlines run on both sides. Peer text is read only in a tainted peer desk, and
 every outbound message passes one egress gate. A second, typed path carries signed
 envelopes that no model reads (see "The typed path").
 
-It is user-level: no `sudo`, no system change. It writes two state dirs, one user
-unit, and one metadata-only line per wake into the operator bot's outbox.
+It is user-level: no `sudo`, no system change. It writes two state dirs and one
+user unit. What it tells the operator goes onto its own notify chain, which the
+peer poller sends to the operator's own chat with the peer bridge bot (see
+"Triage and the notify chain").
 
 | Where | Path |
 |---|---|
@@ -81,6 +83,18 @@ supergroup with a new chat id, and `confirm` refuses the old id.
    It prints the sanitized chat title, writes the chat id and submits a
    `confirm` record to the spool. The poller reloads its config when it drains
    it.
+6a. **Open the operator chat with the peer bridge bot.** Escalations, drafts and
+   their Approve and Reject buttons arrive there, never on the operator bot:
+
+   ```bash
+   bun scripts/peer-bridge/setup.ts dm
+   ```
+
+   It asks you to open a chat with the peer bridge bot in Telegram and press
+   Start, then calls `getChat` on your operator chat id with the peer bot's
+   token. It writes `operatorDmChatId` (always the operator chat id, the only
+   value `peers.json` accepts) only when that chat is private. Until then the
+   notify records wait on their chain and nothing is sent.
 7. **Run the poller.** Install the unit for your OS. Replace `@HIMMEL_ROOT@`
    (and `@HOME@` on macOS) with absolute paths.
    - Linux: `units/himmel-peer-bridge.service` goes to
@@ -169,13 +183,66 @@ Claude session, a TTY):
 
 | Command | Does |
 |---|---|
+| `pair <peer> [<station-name>] [--card '<their card>']` | the guided form, one command per side: sets our station name if it is unset, makes the station key once (later runs show the same key again), prints the fingerprint to read out of band, asks our running poller to post our pairing card in the group and prints its answer (`queued; it appears in the group within a minute`, `asked 3 times today for this key`, another refusal rule, or that the poller did not answer). It also prints the card line, for the peer's operator to paste into their own `--card` if the tap does not reach them. The card never holds the fingerprint. With `--card` and the peer's card (the bare line or the two-line Telegram copy) it then runs the `trust` check below on their name and key |
 | `station-name <name>` | sets our `self.stationName` (what `from` carries). A name `egress.ts` `badHost` would refuse (the host's name or first label, `localhost`, a `.local` name) is refused, because egress would refuse every envelope that holds it |
+| `keygen --show` | prints the current key's public part, key id and fingerprint again; never the private key |
 | `keygen` | creates `C/station.ed25519` (PKCS8, 0600, `O_CREAT\|O_EXCL`) and prints the public key (base64), its key id (8 hex of `sha256(pub)`) and its fingerprint (20 hex in groups of four) |
 | `trust <peer> <station-name> <pubkey>` | prints the key's fingerprint and asks you to **type** the one the peer's operator gave you out of band. It writes `theirs.stationName` and adds the key to `theirs.keys` (at most two) only on a match. The public key may travel over the group; the fingerprint must not |
 | `keygen --rotate`, `--activate` | `--rotate` makes a next key and prints it while we keep signing with the current one; the peer runs `trust` with it; `--activate` switches and deletes the old key file |
 | `untrust <peer> [--key <id>]` | removes one trusted key, or all. A key also ages out 30 days after its successor was added |
 | `allow-suite <peer> <alias> <path>`, `deny-suite <peer> <alias>` | the only writers of `C/<peer>.suites` (0600): the suites this station will run for that peer, by the alias you type |
 | `kill <peer>`, `unkill <peer>` | the only writers of `C/<peer>.killed` |
+
+The running poller watches `peers.json` and reloads it within a few seconds of
+any write, so a `trust`, `pair`, `dm` or station name takes effect with no
+`confirm`. A reload that fails its checks keeps the old config and logs why.
+
+A signed message dropped because pairing is not finished (no trusted key with
+its key id, our station name unset, or theirs unset) puts one `unpaired` record
+on the notify chain per peer, missing step and key id. The operator reads one
+line naming the step and the `setup.ts pair` command that finishes it. That line
+keeps its terminal wording, so it can arrive beside a pairing offer.
+
+**Every `peers.json` write takes one lock.** `peers.json.lock` is a file holding
+its writer's pid and start identity, linked into place whole; a lock whose holder
+is gone, or whose file is older than 10 s, is broken by renaming it away and
+checking it is still the file ruled stale. A writer waits up to 2 s, then reports
+`busy`. Each writer compares the file with the bytes it read before its change,
+so a `setup.ts` verb whose prompt outlasted another write refuses with
+`peers.json changed while you were at the prompt; run it again`. A hand edit of
+`peers.json` takes no lock and can drop a tapped key: edit it only with no offer
+open, and run `pair` or `trust` again if `remote-setup.sh status` then shows their
+key missing.
+
+**The one-tap pairing offer** covers a peer's first key only.
+
+- On a `card` spool record (only `pair` submits one) the poller posts
+  `/peer@<their bot>` and our card, built from our config and current key, at
+  most three requests per peer and key id per UTC day. The card gate
+  (`checkCardOutbound`) rebuilds those exact bytes, checks the station name,
+  the `peer-pairing` egress cell and `redact_check` with no waiver, when the card
+  is queued and again just before the send.
+- A card is admitted only from the peer bot's own id, in the confirmed group, as
+  a fresh two-line message that passes the admission rules above. It is chained to
+  `inbox.jsonl` as `peer-card` and never reaches the reader or the desk.
+- The poller makes an offer only when, in this order: the operator's chat is
+  recorded; the peer is not killed; the trust rules pass with no key trusted yet;
+  no offer for the peer was closed `two-cards` today; no open offer carries a
+  different key (one that does is closed `two-cards`, no offer is made, and the
+  operator is told to pair at the terminal for the rest of the day); no open offer
+  carries the same key; no offer came from this message; the key was not rejected
+  today; and fewer than five offers were made for the peer today.
+- The offer lives 30 minutes in `S/<peer>/pairing.jsonl`. The operator's chat
+  shows the station name, the full fingerprint (no key id) and Approve and Reject.
+  The offer closes `APPROVED` when its key was trusted at the terminal before it
+  expired, and `EXPIRED` when that happened later.
+- An Approve tap trusts only from the operator, on the offer's own message in the
+  operator's chat, before the expiry, with lockdown off, the peer not killed and
+  no key trusted. The poller applies it itself (there is no spool record for it)
+  through `config.ts` `addTrustedKey`, which re-checks lockdown and the kill file
+  under the lock, then reloads the config. A key rotation, a second key, a peer on
+  an older build, a station with no operator chat and an expired offer stay at the
+  terminal.
 
 ### The envelope
 
@@ -260,8 +327,8 @@ or a peer message changes neither.
 - VM minutes are charged from RUNNING entry to the terminal timestamp. `jobsPerDay`
   counts every job that reached RESOLVED and every job received today that is
   still waiting to resolve, so a burst cannot run past the day's budget.
-- **Tripwire.** Three bad signatures from one peer in an hour send one wake line
-  naming the peer and the count. It is an alert, never a kill, so a key rotation
+- **Tripwire.** Three bad signatures from one peer in an hour send one alert
+  line naming the peer and the count. It is an alert, never a kill, so a key rotation
   or a junk sender cannot cut the link. The count and the hourly cap on answers
   are kept on disk, so a poller restart does not reset either.
 - **Kill switch.** While `C/<peer>.killed` exists the peer is dropped at step 4 and
@@ -320,6 +387,59 @@ deletes job logs older than 14 days. Every 30 s it then:
    SHA-256 and byte count go into `vm-done`, with the golden image's digest and
    the VM minutes. The VM is destroyed and the work dir deleted on every path.
 
+#### A macOS peer: the Tart backend
+
+On macOS the runner unit (`units/com.himmel.peer-runner.plist`) sets
+`PEER_JOB_BACKEND=tart` and puts `/opt/homebrew/bin` on `PATH`, so `vmsdk-job.py`
+drives [Tart](https://tart.run) and runs every job in a throwaway macOS VM, never
+on the host. Each job VM is a clone of the local image `sequoia-base` named
+`himmel-peerjob-<job>`, set to 4 CPUs and 8 GB with a fresh MAC, and started with
+`tart run --no-graphics --no-audio --no-clipboard --net-host`. No `--dir` or
+`--disk` is ever passed, so the guest has no shared folder. The host reaches the
+guest by SSH at the address `tart ip` reports. A timeout kills the job's guest
+session through a small perl wrapper, because the macOS guest has no `setsid`.
+`vm-sweep` deletes only `himmel-peerjob-` VMs; `sequoia-base` and `himmel-proof`
+are never deleted. `vm-clone` refuses while any other Tart VM is running, local
+or pulled from an OCI registry, because a job guest could reach it over the
+host-only network.
+
+What the peer's operator sets up once:
+
+1. **Tart and the image.** Install Tart at `/opt/homebrew/bin/tart` and keep a
+   local macOS image named `sequoia-base` with Remote Login on and the
+   user `admin`. `job-entry.sh` runs under the guest's stock `/bin/bash` 3.2 and
+   needs `git`, `tar` and `jq` there. The suites need what `macos-cadence.yml`
+   installs (bun, shfmt, the pre-commit venv). The guest has no internet route
+   while a job runs, so everything must already be in the image.
+2. **The guest key.** Create an SSH key only for this purpose; it is never the
+   bridge key. Put its private half at `~/.config/himmel/peer-bridge/tart.guest`
+   (mode 600) and its public half in the `admin` user's `~/.ssh/authorized_keys`
+   inside the image. Boot the image once and record its host key
+   under the alias `himmel-peerjob-guest` in
+   `~/.config/himmel/peer-bridge/tart.known_hosts` (mode 600), for example
+   `ssh-keyscan <ip> | sed 's/^[^ ]*/himmel-peerjob-guest/'`. Every clone shares
+   that host key, so SSH checks it strictly. A missing file, or one not mode 600,
+   makes every job verb refuse (exit 2), so the unit does not restart. Three
+   verbs skip the check: `vm-destroy` and `golden-record` never use it, and
+   `vm-sweep` deletes leftover job VMs first and refuses only after that.
+3. **Serve and allow.** Add `run-suite` to that peer's `serves`, list the suites
+   with `setup.ts allow-suite`, and leave `approve["run-suite"]` at `tty`, so each
+   job waits for a typed `yes` from `jobs.ts approve`, unless you choose `auto`.
+   Then run `setup.ts runner` to install and start the runner unit.
+4. **Record the image.** Run `vmsdk-job.py golden-record` (with
+   `PEER_JOB_BACKEND=tart`), which hashes the image's `config.json`, `disk.img`
+   and `nvram.bin` under `~/.tart/vms/sequoia-base/` into `C/golden.digest`.
+
+Residual: `--net-host` is Tart's "host-only network". The guest has no route to
+the internet, but it can reach any service on the host that listens on the
+host-only bridge, and any other VM on that network (which is why a foreign
+running Tart VM refuses the clone). The check sees only the Tart VMs of the
+runner's user and `TART_HOME`: a VM run by another hypervisor, another user or
+another `TART_HOME` on that bridge is not checked, so the peer keeps none running
+while it serves jobs. The live check for a new peer: in a job guest,
+`curl -m 10 https://github.com` must fail. It belongs to the first live round
+trip with a macOS peer, not to the suite rows, which use a fake `tart` and `ssh`.
+
 Every `git` call runs with `core.hooksPath=/dev/null`, `GIT_CONFIG_GLOBAL=/dev/null`
 and `GIT_CONFIG_NOSYSTEM=1`, so no hook, filter (LFS included) or user config
 runs. The runner's closed list of git verbs is `init --bare`, `fetch --prune` of
@@ -333,6 +453,8 @@ Testing the runner and the VM verbs:
   against the stub backend, on any host.
 - `python3 scripts/lib/test-vmsdk-job.py` runs the verbs on the stub backend;
   with `PEER_BRIDGE_VM_TEST=1` inside a test VM it also runs the VirtualBox rows.
+  Its Tart rows run on any host against a fake `tart` and a fake `ssh` that log
+  every call.
 - `scripts/peer-bridge/e2e-linux.sh` is the end-to-end run, only inside a test VM
   that already holds the golden fixture (`vmsdk-job.py golden-build-linux`). It
   needs `PEER_BRIDGE_VM_TEST=1`, `E2E_BOTS_FILE` (a 0600 file with the two test
@@ -396,9 +518,11 @@ neither is shown. The tainted desk is still the only path for peer free text.
 ## The peer desk
 
 Peer text is never shown to a normal session. A **wake** tells you something
-arrived: one line in the operator chat, with the peer name, the thread number, a
-label, a deadline and the desk command, and never peer text. The operator bridge
-sends it with no model run.
+arrived: a message in the operator chat with the peer name, the thread number, a
+label and a deadline on line 1 and the desk command on line 2, and never peer
+text. An **escalation** carries the reader's digest instead, marked untrusted.
+The peer poller sends both to the operator's chat with the peer bridge bot, with
+no model run.
 
 Start the desk from a terminal:
 
@@ -410,6 +534,15 @@ It starts a fresh interactive `claude` session in an empty 0700 dir
 (`S/desk/<peer>/`) with `PEER_DESK=<peer>` set and no CLAUDE.md. It refuses if
 the dir holds `.claude`, `CLAUDE.md`, `CLAUDE.local.md` or `.mcp.json`.
 
+The desk starts with no MCP server, plugin, skill or user hook. `desk.sh` passes
+`--strict-mcp-config` with an empty `--mcp-config`, `--setting-sources project`
+(so the user settings never load), `--tools Bash`, `--permission-mode auto`
+and `--disable-slash-commands`. It writes `S/desk/<peer>.mcp.json` and
+`S/desk/<peer>.settings.json` (mode 0600, beside the desk dir, never in it) at
+each launch; the settings file wires only the taint gate and the read-secrets
+guard, from the himmel root's tracked scripts. The gate also denies any tool but
+Bash when `PEER_DESK` is set, so a tool the flags missed is still refused.
+
 In the desk the taint gate allows only two Bash command shapes, each a single
 line with no control byte:
 
@@ -420,8 +553,15 @@ line with no control byte:
   or `--kind answer --reply-to N --text '...'` replies.
 
 Every other tool is denied. The read shape is auto-approved so the gate's 5 s
-stamp cannot go stale while a prompt waits. The send shape is not, so you approve
-every peer-bound message. `read.ts` refuses unless `PEER_DESK` names the peer,
+stamp cannot go stale while a prompt waits. The desk runs `--permission-mode auto`
+(never `bypassPermissions`), so the auto-mode classifier judges each send and no
+per-send prompt stalls it; the gate, the egress check and your Telegram tap on the
+draft still decide what leaves. A spool file the poller refuses comes back as
+`refused: malformed: <why>`, where `<why>` is a fixed phrase naming the first bad
+field (never a value). The poller records the code version it loaded in
+`poller.pid`; when that differs from the checkout, `send.ts` warns that the poller
+is stale and must be restarted (a poller older than the stamp has none, so it
+warns too). `read.ts` refuses unless `PEER_DESK` names the peer,
 the gate stamped this session within 5 s, and it has first written the session's
 taint file. `read.ts <peer> --raw` is the human-terminal path to the unreduced
 inbox: it needs a TTY and no `CLAUDECODE`.
@@ -429,9 +569,149 @@ inbox: it needs a TTY and no `CLAUDECODE`.
 A digest is made by the reader: `claude -p --safe-mode --strict-mcp-config`
 with an empty MCP config, no tools, `--model haiku`, one turn, a 60 s timeout
 that kills the process group, and a 4 kB output cap. It runs only when
-`usage-preflight.sh` returns `PROCEED`, and within 50 runs a day (30 questions,
-10 status, 10 info). When it is skipped or fails, the digest says so and the
-wake still fires.
+`usage-preflight.sh` returns `PROCEED`, and within 50 runs a day in total, of
+which at most 30 questions, 10 status, 10 info and 15 follow-ups. When it is skipped or fails, the digest
+says so and the message escalates with that reason instead of a summary.
+
+### Triage and the notify chain
+
+Every admitted free-text message that opens a thread or belongs to one we know
+is read, and the reader also proposes a route: `escalate`, `ack` or `drop`. Its
+output must be exactly `{"route","summary","asks"}` inside one optional code
+fence; anything else is a failed run. The proposal does not decide.
+`effectiveRoute` in `threads.ts` does, from what the message did to its thread:
+
+| Message | model escalate | model ack | model drop | model failed |
+|---|---|---|---|---|
+| opens a question | escalate | escalate | drop | escalate |
+| opens a status or info | escalate | ack | drop | escalate |
+| answers our open thread | escalate | escalate | escalate | escalate |
+| anything else on a known thread | escalate | drop | drop | escalate |
+
+- **escalate** puts the digest in front of the operator, at most 20 per peer per
+  UTC day. The first one past that sends one "escalation budget reached" line,
+  and later ones fall back to a metadata wake under the wake budget.
+- **ack** closes the thread as `ACKED` and sends the peer the `closing`
+  template.
+- **drop** sends nothing. A thread it opened ends as `DROPPED`.
+
+The poller records a `job` record before it reads, then the digest record with
+its route, then an `effect` record, all in `S/<peer>/digests.jsonl`. On start it
+replays any job whose effect is missing, once. The desk shows each digest's
+route, and once a day the operator gets one triage count per peer.
+
+Wakes, escalations, drafts, results, budget lines, daily counts and pairing
+alerts are chained records in `S/notify/notify.jsonl`, written only by the peer
+poller. The same poller verifies the chain from its cursor (`S/notify/cursor`),
+renders each record with `notify.ts`, and sends it to `operatorDmChatId`, the
+operator's direct chat with the peer bridge bot, with link previews off. It
+records each sent message, with the chat it went to, in `S/notify/sent/`
+(pruned after 7 days); an entry for another chat never answers a reply. Line 1
+of every message is built from our own values only. A failed verification sends
+one alert and stops delivery until the poller restarts. A message Telegram
+refuses outright is skipped with one fallback line.
+
+A `group-hint` record is written when the operator posts in a configured peer
+group and admission drops the post at the allowed-sender rule: at most one per
+peer per 6 hours, counted from `notify.jsonl`, so a restart keeps it. The peer
+bridge bot sends it to `operatorDmChatId` as one fixed line, "this group is
+bot-only; talk to your operator bot instead". Nothing is sent to the group, and
+no byte of the post is stored in the record. A post made as an anonymous admin
+carries another sender id and gets no hint.
+
+The peer poller is the only program that polls the peer bridge bot, so it is
+the only one that ever receives the operator's replies and taps in that chat. No
+Claude session, plugin or operator-bridge process can poll it, and nothing waits
+on a poll hold. The operator bridge imports no peer-bridge module
+(`routes.test.ts` pins an empty import fence).
+
+In that chat, the poller takes only messages whose chat and sender are the
+operator. A private message from anyone else is dropped with a log line naming
+the ids, never its text, and is never chained. An operator reply to an
+escalation or wake about an inbound thread becomes a `draft` spool record
+(`source: telegram`, kind `answer`) and gets the drafting line; a reply to any
+other message gets one fixed refusal line, and lockdown answers every reply with
+the lockdown line. Nothing reaches the peer before the signed tap below.
+
+### The signed tap
+
+A peer draft is approved or rejected only by a `tap` spool record the peer
+poller writes after a real button press in the operator's chat with the peer
+bridge bot: the callback must come from the operator, in that chat, while
+lockdown is off. The poller signs the record: an HMAC-SHA256 over a fixed domain tag (`himmel-peer-tap-v1`), the draft
+id, the verdict, the operator id (`by`) and `ts`, in the record's `sig` field (64
+hex), and over the peer name so a signed tap cannot be copied into another peer's spool. The bridge's `applyTap` recomputes it, compares in constant time, and only
+then checks `by` against the operator chat id. A tap with no `sig` is refused
+`tap-unsigned`; a malformed, wrong-length or mismatched one `tap-bad-sig`. The
+refusal is written to the spool result and logged as
+`tap-refused peer=<p> draft=<id> rule=<rule>`, never the signature or the key,
+before any draft state changes: the draft stays PENDING and nothing is sent. The
+tap's age is not bounded separately: the draft's own deadline and its settled
+state (`already-*`) stop a replayed tap.
+
+A session that read a salus or PHI path carries the mark
+`~/.himmel/phi-taint/<sid>`, set by `scripts/hooks/phi-read-mark.sh`, and
+`tell.ts` refuses a marked session with `refused: phi-root`. The Bash part of
+that mark matches the command text, so it narrows what a session can pass on;
+it is not a boundary.
+
+The key is `C/tap.key` (mode 0600, owned by you, 32 random bytes as hex), a file
+of its own and not the fence key. Whichever side reads first creates it (written
+complete, then linked into place, so a race cannot leave a half key). It is opened
+`O_NOFOLLOW` and refused unless it is a regular file owned by you with mode 0600.
+On the Telegram side an unusable key means no record is written and the button
+answers `Could not record the tap.`; on the bridge side every tap is refused.
+
+### The chief's tell (`tell.ts`)
+
+A station Claude session, usually the chief, can queue a one-line message to a
+configured peer itself, with no desk and no console step:
+
+- `bun <himmel root>/scripts/peer-bridge/tell.ts <peer> --kind status|info --text '...'`
+- `bun <himmel root>/scripts/peer-bridge/tell.ts <peer> --status <draft id>`
+
+It writes the ordinary `draft` spool record with `source: "chief"` and the
+session id. The poller drafts it, and the operator bot shows the review as
+`draft <id> via tell.ts, unverified session <first 8 of the id>`. Nothing proves
+which session ran it, so the review never says "chief". It leaves only after the
+signed tap, like every draft. The script refuses, and queues nothing, when:
+
+- there is no session id (`no-session`), or the session is a desk or carries a
+  taint or pending-taint mark;
+- the session's transcript cannot be found once under `~/.claude*/projects/` (or
+  `CLAUDE_CONFIG_DIR`), or its first `cwd` does not name its project dir
+  (`launch-root-unknown`);
+- the transcript, or any `<sid>/subagents/*.jsonl`, names a path under a
+  `.salus`-marked root or a PHI-listed root, either as a record `cwd`, as a tool's
+  path argument or a Glob prefix, or as an absolute path in a Bash or Monitor
+  command, or a relative one resolved after the command's last `cd`, else
+  against the record's `cwd`; any named directory with a `.salus` or
+  `.salus-profile` marker up to six levels below it counts too, and a `find`
+  that errs or times out refuses; or a transcript cannot be read whole or is
+  over 64 MiB (`phi-root`).
+  It reads only those fields, never a tool's output, and prints nothing from it;
+- the peer is not in peers.json (`unknown-peer`);
+- the poller's `poller.pid` or `notify/bot.code` does not show a live process
+  running this checkout's peer-bridge code (`poller-stale`,
+  `operator-bot-stale`). The peer poller writes `bot.code` at start, since it
+  now shows the review; restart it after a pull;
+- the kind is not `status` or `info`, or the text is empty or not one line;
+- the egress rules refuse the text under corpus `chief-tell`.
+
+The poller checks a `chief` record again. `spoolFault` refuses one that asks for
+another kind, a `replyTo`, an `allowShape` or a malformed session. `applyDraft`
+counts chief drafts in their own bucket: one pending and five a UTC day, apart
+from the shared three and twenty of the desk and the operator's replies. Draft,
+tap, the send-time check and a resend all take the corpus from the record's
+source (`telegram` to `operator-reply`, `send.ts` to `peer-desk`, `chief` to
+`chief-tell`, anything else to `unknown-source`, which no matrix row allows).
+`--status` prints only a state word: `PENDING`, `PENDING shown` once the bot
+recorded the review message, `PENDING review-not-shown` a minute after the draft
+with no such record, or the final state.
+
+A path the transcript never names, such as one built from a variable, is not
+caught. That is the same evasion as a process writing the spool directly (see
+Accepted residuals).
 
 ### Clearing taint
 
@@ -450,8 +730,8 @@ removes the taint files and appends who cleared it and when to
 ### Why `/clear` does not weaken the gate
 
 - A tainted session cannot run `/clear` itself: the gate denies every tool except
-  Bash and Monitor, and only the two command shapes pass. A `/clear` in a tainted
-  session is the operator typing it.
+  Bash and Monitor (a desk denies Monitor too: only Bash), and only the two
+  command shapes pass. A `/clear` in a tainted session is the operator typing it.
 - `/clear` wipes the context. While tainted, the session could write no files and
   could start only the two command shapes, so nothing the peer said has been
   carried anywhere that outlives the context.
@@ -492,8 +772,9 @@ claim.
   after the Telegram call resends with the same id and the peer dedups it.
 - **The taint gate.** A tainted session or a desk may run only the two command
   shapes. The gate is a PreToolUse hook on every tool in the plugin lane, with a
-  byte-identical copy for Codex. It fails closed once a bridge dir exists, and is
-  a no-op on a station with no bridge.
+  byte-identical copy for Codex; a desk loads the tracked copy from its own
+  settings file, not through the plugin. It fails closed once a bridge dir
+  exists, and is a no-op on a station with no bridge.
 - **The fence.** Digests print inside a per-record fence whose marker carries an
   HMAC over a nonce. Only a marker whose HMAC verifies taints a session, so a
   copy of the marker in a doc, a CI log or an issue taints nothing.
@@ -503,6 +784,16 @@ claim.
   zero-width characters, `<<<` and `>>>` runs and tag shapes, then are capped.
 - **Receiver-owned limits.** Deadlines and caps come only from the receiver's
   config. A sender cannot make us wait longer than our clamp or raise our caps.
+- **Card admission.** A pairing card is read only from the peer bot's own id in
+  the confirmed group, and its fields are closed by regex, so no card text reaches
+  a model.
+- **The pair tap is applied inside the poller.** The spool has no pair-tap type, so
+  no local spool writer can cause a trust write through it.
+- **One trust writer, one lock.** The only `peers.json` write an inbound module
+  reaches is `config.ts` `addTrustedKey`, which adds a peer's first key and its
+  station name and changes nothing else; every rename goes through the one lock
+  and compare, and `policy.test.ts` pins both. The fingerprint is shown only in
+  the operator's chat, never in the group.
 
 ### Instructional: a prompt asks, nothing enforces
 
@@ -519,22 +810,51 @@ claim.
 
 These are known and accepted for this slice.
 
-- **A wake line can be lost.** The poller appends each wake to the operator
-  outbox, and the operator bridge truncates that file once it has sent
-  everything in it. A line appended in the window between its final read and the
-  truncate is cut with it (the `bus.ts` truncate race). The thread state is
-  already on disk and its deadlines still fire, so the cost is a missed
-  notification, and `read.ts` shows the thread.
+- **Pairing: compare instead of type.** The tap does not check the operator's
+  comparison. A party posting as the peer bot can cheaply grind a key whose first
+  two or three fingerprint groups match the real one, so compare all five. The
+  offer shows no key id, a second key closes the open offer and sends you to the
+  terminal, only a peer's first key can be tapped in, and the typed terminal path
+  stays.
+- **Pairing: the same OS user.** A process running as you can write `peers.json`,
+  or a `card` spool record that makes the poller post our own public card, up to
+  three times per key per day. It cannot change what the card says.
+- **Pairing: a stale lock.** A writer that dies holding `peers.json.lock` is
+  cleared when its pid is gone or reused, or when the file is older than 10 s, so
+  others can answer `busy` for at most that long. A writer stopped inside its lock
+  for more than 10 s can lose it and rename after another writer did, and three
+  contenders inside one break can leave two holders.
+- **Pairing: the peer's bot names its station.** The fingerprint compare does not
+  bind the station name, as on the terminal path.
+- **Pairing: lockdown after the last check.** Lockdown and the kill file are
+  written by processes that do not take the lock, so one that lands between the
+  check under it and the rename comes too late, a window of one rename.
+- **Pairing: a resent card.** The daily cap counts requests, so a crash after
+  Telegram accepted a card can post one request twice; the receiver makes one
+  offer from it.
+
 - **The poller runs as the same OS user.** Anything running as you can read the
   token, the key and the inbox, or kill the poller. The path deny and the
   `block-read-secrets` hook are an accidental-leak floor: a determined Bash read,
   or a relative path from a directory outside both dirs, gets around them. The
   planned upgrade runs the bridge as its own sandboxed user.
+- **The tap key is readable by the same OS user.** The signed tap stops a spool
+  writer that cannot read `C/tap.key`, such as the desk session (its Bash is
+  limited to the two command shapes and `block-read-secrets` denies any path under
+  the bridge dirs). It does not stop another process running as you that reads the
+  file. The structural fix is the separate bridge user.
 - **Spool `allowShape` is trusted from any local writer.** `send.ts` sets it
   only from a TTY outside a Claude session, but the poller trusts the field in
   any spool file, so a local process that can write a spool record can waive one
   low-precision secret-shape refusal for that message. The text still passes
   every other check.
+- **`tell.ts` binds the session that uses it, not a forger.** A session that
+  points it at another transcript (a `CLAUDE_CODE_SESSION_ID` or
+  `CLAUDE_CONFIG_DIR` prefix), rewrites its own transcript, or reaches a
+  patient-data path the transcript never names gets past the scan. Such a
+  session could as well write the spool or read the tap key, which bypasses
+  `tell.ts` and the tap today. A Codex or agy child inherits its Claude parent's
+  session id, so it is checked against the parent's transcript.
 - **A crash between the Telegram send and the `sent` record loses the root's
   message id.** On restart the poller resends the intent with its original id.
   The peer dedups the second copy and answers the first, but our thread is keyed
@@ -543,7 +863,7 @@ These are known and accepted for this slice.
 - **A harness timeout kill allows the call.** The gate is one `jq` call and string
   tests so it finishes far inside its 10 s timeout, but a kill still fails open.
 - **Admin rights are checked once, at `confirm`.** The group owner can grant a
-  right later. Our client makes only four Bot API calls, so it never uses a
+  right later. Our client makes only five Bot API calls, so it never uses a
   right, but a granted right changes what the other bot may do. Re-checking
   `getChatMember` at poller start is the planned upgrade.
 - **The setup refusals stop accidents, not a determined session.** From an
@@ -587,8 +907,9 @@ sequence number and a hash over the previous record, and `verifyChain` in
 Beside them: `S/unknown-chats.jsonl` lists supergroups our bot was added to that
 are not configured, `S/taint/cleared.log` lists each `untaint.sh` run, and each
 dropped message is one redacted line in the poller's log (journald under
-systemd, `S/poller.log` under launchd). The wake lines live in the operator
-bot's own outbox.
+systemd, `S/poller.log` under launchd). Every operator-bound record is in
+`S/notify/notify.jsonl`, and each one the poller sent has an entry in
+`S/notify/sent/` for 7 days.
 
 ## Tests
 

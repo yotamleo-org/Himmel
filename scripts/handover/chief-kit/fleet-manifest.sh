@@ -17,6 +17,26 @@
 #   fleet-manifest.sh attempt bind <manifest> <doc> --attempt-id A
 #   fleet-manifest.sh attempt settle <manifest> <doc> --attempt-id A --phase launched|refused|unknown
 #   fleet-manifest.sh runtime settle --manifest M --doc D --name N --attempt-id A --reason "<text>" --confirm-no-session
+#   fleet-manifest.sh attempt end <manifest> --attempt-id A --reason <word>
+#   fleet-manifest.sh t3 set    <manifest> <worker doc> [--thread <threadId|pending>] [--kind ask|task] [--notice pending:0..3|sent|failed]
+#   fleet-manifest.sh t3 unbind <manifest> <threadId> [--reason <word>]
+#   fleet-manifest.sh retire <manifest> [--apply]
+#
+# `retire` sweeps every *.fleet.json in the manifest's directory (the rows the fleet's doctor C100 reads) and retires
+# each row whose worker is proven gone: its doc is not an attempt in the bucket's fleet-control.json, its queue lock is
+# free, no live claude session carries it as WORKER_SESSION_DOC, and the doc is gone or ends WRAPPED or HALTED and has
+# not changed for 1 h. A doc whose newest marker is anything else (or none) is also proven gone when it has not changed for
+# FLEET_RETIRE_STALE_DAYS days (default 3) and no open PR in the bucket's registered repo has a head branch naming its ticket key (the dry run prints that
+# evidence per row; unreadable PRs keep the row). Every other row is kept, with why. It prints one line per row, <verdict>\t<manifest>\t<label>\t<doc>\t<proof
+# or why>: a dry run by default (would-retire | keep, nothing written); --apply takes each manifest's lock, re-reads each
+# candidate's proof under it and rewrites (retired | keep). A summary goes to stderr; rc 1 when a manifest is skipped.
+#
+# `t3 set` and `t3 unbind` (scripts/t3/relay-bind.sh) carry a T3 thread's binding on its fleet row: the row's
+# t3_thread / t3_kind / t3_notice fields, and a top-level t3_tombstones array of {thread, reason, at}. `t3 set` edits a listed
+# row only (rc 1 for a doc not listed); `t3 unbind` removes every row whose t3_thread is the id AND appends the tombstone in one
+# atomic rewrite (a thread with no row still gets its tombstone; one already tombstoned gets no second). Both hold the manifest
+# lock, so a copy of the manifest (chief.sh next) carries every binding. `t3 set --thread <id>` refuses (rc 1) an id that is
+# tombstoned or already held by another row.
 #
 # `attempt settle` settles the manifest row only: it sets the row's .attempt phase and, for refused, removes the row and keeps
 # .last_refused_attempt. It does NOT touch the control anchor's attempt record, the family target slot, the reservation
@@ -31,6 +51,15 @@
 # and a non-empty --reason. It then writes one typed `refused` receipt (cause settled-no-session, the reason, the
 # evidence, who settled), releases the attempt's own reservation, frees its target slot and removes its manifest row;
 # every earlier history row stays. It reads no age, timestamp or elapsed time.
+#
+# `attempt end` (fleet_runtime.py `end`) releases ONE launched attempt named by its attempt id alone, for an attempt whose doc
+# path is damaged (a NUL byte cannot be typed on argv, so `runtime settle`, which takes the doc, cannot name it). Only the chief
+# or the operator types it; nothing calls it. It refuses (rc 10, `end refused: <why>`) an id that is not found, an attempt that
+# is not launched, an id already ended, an attempt recorded under another manifest, a live worker (owner or committer not
+# proven dead, a session that may exist, a process carrying the attempt id; only the queue-lock check is skipped, as it needs
+# the doc) and a --reason that is not one word [a-z0-9:_-]{1,40}. It then writes one typed
+# `refused` receipt (cause ended-by-id, the reason), releases the attempt's own reservation, frees its target slot and removes
+# its manifest row by attempt id; no other attempt and no earlier history row changes.
 #
 # Control init creates one paused generation-1 anchor in the manifest's physical
 # bucket and stores only .control={family,anchor}. A copied successor reference
@@ -104,6 +133,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "${1:-}:${2:-}" = control:ack ] && [ "$#" -eq 3 ]; then
     exec python3 -I "$HERE/../../lib/fleet_runtime.py" ack --manifest "$3"
 fi
+if [ "${1:-}:${2:-}" = attempt:end ] && [ "$#" -ge 3 ]; then
+    manifest_arg="$3"
+    shift 3
+    exec python3 -I "$HERE/../../lib/fleet_runtime.py" end --manifest "$manifest_arg" "$@"
+fi
 if [ "${1:-}" = runtime ]; then
     shift
     exec python3 -I "$HERE/../../lib/fleet_runtime.py" "$@"
@@ -132,6 +166,12 @@ usage: fleet-manifest.sh add    <manifest> <worker doc>... --lane <lane> [--pend
        fleet-manifest.sh control set <manifest> --mode paused|shadow|active [--target N] --expect-gen G
        fleet-manifest.sh attempt bind <manifest> <doc> --attempt-id A
        fleet-manifest.sh attempt settle <manifest> <doc> --attempt-id A --phase launched|refused|unknown
+       fleet-manifest.sh attempt end <manifest> --attempt-id A --reason <word>
+       fleet-manifest.sh t3 set    <manifest> <worker doc> [--thread <threadId|pending>] [--kind ask|task] [--notice pending:0..3|sent|failed]
+       fleet-manifest.sh t3 unbind <manifest> <threadId> [--reason <word>]
+       fleet-manifest.sh retire <manifest> [--apply]
+--lane is any lowercase word: native, claudex, openrouter, deepseek, t3 (a thread bound by scripts/t3/relay-bind.sh), ...
+add writes a pending row for a doc no session ever ran on (no marker bullet, free lock, no claude on it), with or without --pending
 USAGE
 }
 
@@ -282,7 +322,272 @@ fleet_metadata() (
     printf '%s\n' "$cur" | atomic_write "$manifest" || { echo 'fleet-manifest: cannot write manifest' >&2; exit 1; }
 )
 
+fleet_t3() (
+    local sub="${2:-}" manifest="${3:-}" doc="" thread="" kind="" notice="" reason="" tid="" cur now result
+    [ "$#" -ge 3 ] || { usage >&2; exit 2; }
+    shift 3
+    case "$sub" in
+        set)
+            [ "$#" -ge 3 ] || { usage >&2; exit 2; }
+            doc="$1"; shift
+            case "$doc" in /*) ;; *) echo "fleet-manifest: worker doc must be an absolute path: $doc" >&2; exit 2 ;; esac
+            case "$doc" in *[[:space:]]*|*'*'*|*'?'*|*'['*) echo "fleet-manifest: worker doc must not contain whitespace or a glob character: $doc" >&2; exit 2 ;; esac
+            while [ "$#" -gt 0 ]; do
+                [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+                case "$1" in
+                    --thread) [ -z "$thread" ] || exit 2
+                        [[ $2 =~ ^[A-Za-z0-9:_-]{1,64}$ ]] || { echo "fleet-manifest: --thread must be pending or [A-Za-z0-9:_-]{1,64}" >&2; exit 2; }
+                        thread="$2" ;;
+                    --kind) [ -z "$kind" ] || exit 2
+                        case "$2" in ask|task) kind="$2" ;; *) echo "fleet-manifest: --kind must be ask or task: $2" >&2; exit 2 ;; esac ;;
+                    --notice) [ -z "$notice" ] || exit 2
+                        [[ $2 =~ ^(pending:[0-3]|sent|failed)$ ]] || { echo "fleet-manifest: --notice must be pending:0..3, sent or failed: $2" >&2; exit 2; }
+                        notice="$2" ;;
+                    *) usage >&2; exit 2 ;;
+                esac
+                shift 2
+            done
+            [ -n "$thread$kind$notice" ] || { usage >&2; exit 2; } ;;
+        unbind)
+            [ "$#" -ge 1 ] || { usage >&2; exit 2; }
+            tid="$1"; shift
+            { [[ $tid =~ ^[A-Za-z0-9:_-]{1,64}$ ]] && [ "$tid" != pending ]; } || { echo "fleet-manifest: unbind needs a threadId ([A-Za-z0-9:_-]{1,64}, not pending): $tid" >&2; exit 2; }
+            while [ "$#" -gt 0 ]; do
+                { [ "$#" -ge 2 ] && [ "$1" = --reason ] && [ -z "$reason" ]; } || { usage >&2; exit 2; }
+                [[ $2 =~ ^[a-z0-9:_-]{1,40}$ ]] || { echo "fleet-manifest: --reason must be [a-z0-9:_-]{1,40}: $2" >&2; exit 2; }
+                reason="$2"; shift 2
+            done
+            [ -n "$reason" ] || reason=unbound ;;
+        *) usage >&2; exit 2 ;;
+    esac
+    { [ ! -L "$manifest" ] && [ ! -L "$manifest.lock" ]; } || exit 1
+    # prim-ok: a 30 s bounded flock on fd 9, as the other manifest writers.
+    { exec 9>>"$manifest.lock" && flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $manifest.lock" >&2; exit 1; }
+    [ -e "$manifest" ] || { echo "fleet-manifest: missing manifest: $manifest" >&2; exit 1; }
+    jq -e -s "$VALID" "$manifest" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $manifest" >&2; exit 1; }
+    cur=$(jq 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end' "$manifest") || exit 1
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ) || exit 1
+    if [ "$sub" = set ]; then
+        printf '%s\n' "$cur" | jq -e --arg d "$doc" 'any(.workers[]; .doc == $d)' >/dev/null || { echo "fleet-manifest: not a listed worker doc: $doc" >&2; exit 1; }
+        if [ -n "$thread" ] && [ "$thread" != pending ]; then
+            printf '%s\n' "$cur" | jq -e --arg d "$doc" --arg th "$thread" \
+                '((.t3_tombstones // []) | any(.thread == $th)) or any(.workers[]; .t3_thread == $th and .doc != $d)' >/dev/null \
+                && { echo "fleet-manifest: thread $thread is tombstoned or already bound to another row" >&2; exit 1; }
+        fi
+        result=$(printf '%s\n' "$cur" | jq --arg d "$doc" --arg th "$thread" --arg k "$kind" --arg n "$notice" \
+            '.workers |= map(if .doc == $d then . + (if $th != "" then {t3_thread: $th} else {} end)
+                + (if $k != "" then {t3_kind: $k} else {} end) + (if $n != "" then {t3_notice: $n} else {} end) else . end)') || exit 1
+    else
+        result=$(printf '%s\n' "$cur" | jq --arg id "$tid" --arg r "$reason" --arg t "$now" \
+            '(.t3_tombstones // []) as $ts
+             | .workers |= map(select(.t3_thread != $id))
+             | .t3_tombstones = (if any($ts[]; .thread == $id) then $ts else $ts + [{thread: $id, reason: $r, at: $t}] end)') || exit 1
+    fi
+    printf '%s\n' "$result" | atomic_write "$manifest" || { echo "fleet-manifest: cannot write $manifest" >&2; exit 1; }
+)
+
+retire_verdict() {
+    local doc=$1 lrc marker mrc young rd=$1 evidence="" days=${FLEET_RETIRE_STALE_DAYS:-3}
+    case "$days" in ''|*[!0-9]*) days=3 ;; esac
+    days=$((10#$days))
+    [ "$days" -gt 0 ] || days=3
+    case "$RETIRE_MANAGED" in *$'\n'"$doc"$'\n'*) printf 'keep\tmanaged attempt\n'; return 0 ;; esac
+    [ ! -L "$doc" ] || { printf 'keep\tdoc is a symlink\n'; return 0; }
+    marker=$(ts_marker_newest "$doc"); mrc=$?
+    case "$mrc:$marker" in
+        2:*|0:WRAPPED|0:HALTED) ;;
+        0:*)
+            young=$(find "$doc" -prune -mmin -$((days * 1440))) || { printf 'keep\tdoc age unread\n'; return 0; }
+            if [ -n "$young" ]; then
+                case "$marker" in
+                    '') printf 'keep\tno marker, not wrapped\n' ;;
+                    *) printf 'keep\tnewest marker %s, not wrapped\n' "$marker" ;;
+                esac
+                return 0
+            fi
+            case "$marker" in '') evidence="no marker" ;; *) evidence="newest marker $marker" ;; esac ;;
+        *) printf 'keep\tdoc unreadable\n'; return 0 ;;
+    esac
+    if [ "$mrc" = 0 ] && [ -z "$evidence" ]; then
+        young=$(find "$doc" -prune -mmin -60) || { printf 'keep\tdoc age unread\n'; return 0; }
+        [ -z "$young" ] || { printf 'keep\tdoc changed under 1 h ago\n'; return 0; }
+    fi
+    if [ -n "${TICKET_STATUS_QUEUE_LOCK:-}" ]; then
+        "$TICKET_STATUS_QUEUE_LOCK" status "$doc" >/dev/null 2>&1; lrc=$?
+    else
+        bash "$HERE/../queue-lock.sh" status "$doc" >/dev/null 2>&1; lrc=$?
+    fi
+    case "$lrc" in
+        0) ;;
+        11|12) printf 'keep\tlock held\n'; return 0 ;;
+        *) printf 'keep\tlock unreadable (rc %s)\n' "$lrc"; return 0 ;;
+    esac
+    if [ -d "${doc%/*}" ]; then rd=$(cd -P -- "${doc%/*}" && pwd -P)/${doc##*/} || rd=$doc; fi
+    case "$RETIRE_SESSIONS" in
+        unreadable) printf 'keep\tlive session not ruled out\n'; return 0 ;;
+        *$'\n'"$doc"$'\n'*|*$'\n'"$rd"$'\n'*) printf 'keep\tlive session\n'; return 0 ;;
+    esac
+    if [ -n "$evidence" ]; then
+        local key prs pr
+        key=$(printf '%s' "${doc##*/}" | grep -o '^[A-Za-z][A-Za-z]*-[0-9][0-9]*' | tr '[:upper:]' '[:lower:]') || key=""
+        [ -n "$key" ] || { printf 'keep\tno ticket key in the doc name\n'; return 0; }
+        retire_prs_load || { printf 'keep\topen PRs not ruled out\n'; return 0; }
+        prs=$(tr '[:upper:]' '[:lower:]' < "$RETIRE_WORK/prs") || { printf 'keep\topen PRs not ruled out\n'; return 0; }
+        [ "$prs" != '!repo-unknown' ] || { printf 'keep\trepo unknown\n'; return 0; }
+        [ "$prs" != '!unreadable' ] || { printf 'keep\topen PRs not ruled out\n'; return 0; }
+        while IFS= read -r pr; do
+            case "$pr" in *"$key"|*"$key"[!0-9]*) printf 'keep\topen PR names its ticket\n'; return 0 ;; esac
+        done <<<"$prs"
+        printf 'retire\tlock free, no live session, no open PR, doc unchanged %s days, %s\n' "$days" "$evidence"
+    elif [ "$mrc" = 2 ]; then printf 'retire\tlock free, no live session, doc gone\n'
+    else printf 'retire\tlock free, no live session, newest marker %s\n' "$marker"; fi
+}
+
+retire_prs_load() {
+    local out n top here
+    [ ! -e "$RETIRE_WORK/prs" ] || return 0
+    if [ -z "$RETIRE_REPO" ]; then out='!repo-unknown'
+    else
+        top=$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$RETIRE_REPO" rev-parse --show-toplevel) || top=""
+        here=$(cd -P -- "$RETIRE_REPO" && pwd -P) || here=""
+        if [ -n "$top" ] && [ "$top" = "$here" ]; then
+            out=$(cd -P -- "$RETIRE_REPO" && . "$HERE/../../lib/git-clean.sh" && git_env_scrub && unset GH_REPO && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'
+        else out='!unreadable'; fi
+    fi
+    n=$(printf '%s\n' "$out" | grep -c .)
+    [ "$n" -lt 500 ] || out='!unreadable'
+    printf '%s\n' "$out" > "$RETIRE_WORK/prs.new" && mv -f "$RETIRE_WORK/prs.new" "$RETIRE_WORK/prs"
+}
+
+retire_sessions() {
+    local p comm st kv
+    RETIRE_SESSIONS=$'\n'
+    [ -d /proc/self ] || { RETIRE_SESSIONS=unreadable; return 0; }
+    for p in /proc/[0-9]*; do
+        IFS= read -r comm 2>/dev/null < "$p/comm" || { [ -d "$p" ] && { RETIRE_SESSIONS=unreadable; return 0; }; continue; }
+        [ "$comm" = claude ] || continue
+        IFS= read -r st 2>/dev/null < "$p/stat" || { [ -d "$p" ] && { RETIRE_SESSIONS=unreadable; return 0; }; continue; }
+        st=${st##*) }
+        case "${st%% *}" in Z|X) continue ;; esac
+        { while IFS= read -r -d '' kv; do
+            case "$kv" in WORKER_SESSION_DOC=*) RETIRE_SESSIONS="$RETIRE_SESSIONS${kv#WORKER_SESSION_DOC=}"$'\n' ;; esac
+        done; } 2>/dev/null < "$p/environ" && continue
+        IFS= read -r st 2>/dev/null < "$p/stat" || { [ -d "$p" ] || continue; RETIRE_SESSIONS=unreadable; return 0; }
+        st=${st##*) }
+        case "${st%% *}" in Z|X) continue ;; esac
+        RETIRE_SESSIONS=unreadable; return 0
+    done
+}
+
+retire_managed() {
+    RETIRE_MANAGED=$'\n'
+    [ -e "$1" ] || return 0
+    RETIRE_MANAGED=$'\n'"$(jq -r -s 'if length == 1 and (.[0] | type) == "object"
+            and ((.[0] | has("attempts") | not) or ((.[0].attempts | type) == "object" and all(.[0].attempts[]; type == "object")))
+        then (.[0].attempts // {})[] | .doc // empty
+        else error("not one JSON object with an attempts object") end' "$1")"$'\n' || return 1
+}
+
+fleet_retire() (
+    local manifest="${2:-}" apply=false dir m doc work n_ret n_keep n_m=0 rc=0
+    [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+    shift 2
+    while [ "$#" -gt 0 ]; do
+        case "$1" in --apply) apply=true; shift ;; *) usage >&2; exit 2 ;; esac
+    done
+    # shellcheck source=../../lib/ticket-status.sh
+    . "$HERE/../../lib/ticket-status.sh" || exit 1
+    dir=$(dirname -- "$manifest")
+    [ -d "$dir" ] || { echo "fleet-manifest: no directory for $manifest" >&2; exit 1; }
+    retire_managed "$dir/fleet-control.json" || { echo "fleet-manifest: cannot read $dir/fleet-control.json" >&2; exit 1; }
+    retire_sessions
+    work=$(tmpdir) || exit 1
+    trap 'rm -rf "$work"' EXIT
+    RETIRE_WORK=$work
+    RETIRE_REPO=""
+    if [ -f "$HOME/.claude/handover/registry.json" ]; then
+        bdir=$(cd -P -- "$dir" && pwd -P) || bdir=$dir
+        RETIRE_REPO=$(jq -r --arg b "${bdir##*/}" --arg u "$(basename -- "${bdir%/*}")" \
+            '[.repos | to_entries[] | select(.key == $b and .value.user == $u) | .value.path][0] // empty' "$HOME/.claude/handover/registry.json") || RETIRE_REPO=""
+        [ -d "$RETIRE_REPO" ] || RETIRE_REPO=""
+    fi
+    : > "$work/manifests"; : > "$work/docs"; : > "$work/out"
+    for m in "$dir"/*.fleet.json; do
+        [ -f "$m" ] || continue
+        if [ -L "$m" ] || [ -L "$m.lock" ] || ! jq -e -s "$VALID" "$m" >/dev/null 2>&1; then
+            echo "fleet-manifest: retire skips a manifest it cannot rewrite: $m" >&2; rc=1; continue
+        fi
+        jq -r "$JQ_W"'W[].doc' "$m" >> "$work/docs" || { echo "fleet-manifest: retire skips a manifest it cannot read: $m" >&2; rc=1; continue; }
+        printf '%s\n' "$m" >> "$work/manifests" || exit 1
+    done
+    sort -u "$work/docs" | while IFS= read -r doc; do
+        printf '%s\t%s\n' "$doc" "$(retire_verdict "$doc")"
+    done > "$work/verdicts" || exit 1
+    while IFS= read -r m; do
+        n_m=$((n_m + 1))
+        jq -r "$JQ_W"'W[] | [.doc, (if (.label // "") == "" then "-" else .label end)] | @tsv' "$m" > "$work/rows" || { rc=1; continue; }
+        : > "$work/cands"
+        RETIRE_M="$m" RETIRE_CANDS="$work/cands" awk -F'\t' -v OFS='\t' -v apply="$apply" '
+            BEGIN { m = ENVIRON["RETIRE_M"]; cands = ENVIRON["RETIRE_CANDS"] }
+            FILENAME == ARGV[1] { v[$1] = $2; why[$1] = $3; next }
+            $1 == "" { next }
+            v[$1] == "retire" && apply == "true" { print $1, $2 > cands; next }
+            v[$1] == "retire" { print "would-retire", m, $2, $1, why[$1]; next }
+            { print "keep", m, $2, $1, (($1 in why) ? why[$1] : "doc unread") }' "$work/verdicts" "$work/rows" \
+            | tee -a "$work/out" || rc=1
+        [ -s "$work/cands" ] || continue
+        (
+            # prim-ok: a 30 s bounded flock on fd 9, as the other manifest writers.
+            { exec 9>>"$m.lock" && flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $m.lock" >&2; exit 1; }
+            jq -e -s "$VALID" "$m" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $m" >&2; exit 1; }
+            retire_managed "$dir/fleet-control.json" 9>&- || { echo "fleet-manifest: cannot read $dir/fleet-control.json" >&2; exit 1; }
+            retire_sessions
+            rm -f "$work/prs" || exit 1
+            listed=$'\n'"$(jq -r "$JQ_W"'W[].doc' "$m" 9>&-)"$'\n' || exit 1
+            : > "$work/checked"
+            while IFS=$'\t' read -r doc label; do
+                [ -n "$doc" ] || continue
+                case "$listed" in *$'\n'"$doc"$'\n'*) ;; *) continue ;; esac
+                printf '%s\t%s\t%s\n' "$doc" "$label" "$(retire_verdict "$doc" 9>&-)" >> "$work/checked" || exit 1
+            done < "$work/cands"
+            retire_sessions
+            drop="" done_rows=""
+            while IFS=$'\t' read -r doc label v why; do
+                [ -n "$doc" ] || continue
+                if [ "$v" = retire ]; then
+                    rd=$doc
+                    if [ -d "${doc%/*}" ]; then rd=$(cd -P -- "${doc%/*}" && pwd -P)/${doc##*/} || rd=$doc; fi
+                    case "$RETIRE_SESSIONS" in
+                        unreadable) v=keep why='live session not ruled out' ;;
+                        *$'\n'"$doc"$'\n'*|*$'\n'"$rd"$'\n'*) v=keep why='live session' ;;
+                    esac
+                fi
+                case "$v" in
+                    retire) drop="$drop$doc"$'\n'; done_rows="$done_rows$(printf 'retired\t%s\t%s\t%s\t%s' "$m" "$label" "$doc" "$why")"$'\n' ;;
+                    *) printf 'keep\t%s\t%s\t%s\t%s\n' "$m" "$label" "$doc" "$why" ;;
+                esac
+            done < "$work/checked"
+            [ -n "$drop" ] || exit 0
+            result=$(jq --arg drop "$drop" 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end
+                | ($drop | split("\n")) as $D | .workers |= map(select(.doc as $d | any($D[]; . == $d) | not))' "$m" 9>&-) \
+                || { echo "fleet-manifest: cannot write $m" >&2; exit 1; }
+            printf '%s\n' "$result" | atomic_write "$m" || { echo "fleet-manifest: cannot write $m" >&2; exit 1; }
+            printf '%s' "$done_rows"
+        ) | tee -a "$work/out" || rc=1
+    done < "$work/manifests"
+    n_ret=$(grep -c -e '^would-retire' -e '^retired' "$work/out")
+    n_keep=$(grep -c '^keep' "$work/out")
+    if [ "$apply" = true ]; then
+        echo "fleet-manifest: retire: $n_ret row(s) retired, $n_keep kept across $n_m manifest(s) in $dir" >&2
+    else
+        echo "fleet-manifest: retire: dry run, $n_ret row(s) would be retired, $n_keep kept across $n_m manifest(s) in $dir; --apply rewrites" >&2
+    fi
+    exit "$rc"
+)
+
 case "${1:-}" in control|attempt) fleet_metadata "$@"; exit $? ;; esac
+case "${1:-}" in t3) fleet_t3 "$@"; exit $? ;; esac
+case "${1:-}" in retire) fleet_retire "$@"; exit $? ;; esac
 
 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
 verb="$1"; manifest="$2"; shift 2
@@ -391,6 +696,12 @@ EOD
                 exit 2 ;;
         esac
     done
+    fresh_docs=$'\n'
+    if [ "$pending" != true ]; then
+        for doc in "$@"; do
+            [ "$(python3 -I "$HERE/../../lib/fleet_runtime.py" unlaunched --doc "$doc")" != true ] || fresh_docs="$fresh_docs$doc"$'\n'
+        done
+    fi
 fi
 
 # prim-ok: a 30 s bounded flock held on fd 9 for the rest of the script; with_lock waits without limit and wraps one command
@@ -441,7 +752,9 @@ for arg in "$@"; do
             echo "fleet-manifest: $arg is already listed with a different lane/lockless/arm; remove it first, then add it again: $arg" >&2
             exit 1
         fi
-        cur="$(printf '%s\n' "$cur" | jq --arg wk "$wk" --arg d "$arg" --arg l "$label" --arg t "$now" --arg ln "$lane" --argjson ll "$lockless" --arg ar "$arm" --argjson pending "$pending" \
+        row_pending=$pending
+        case "$fresh_docs" in *$'\n'"$arg"$'\n'*) row_pending=true ;; esac
+        cur="$(printf '%s\n' "$cur" | jq --arg wk "$wk" --arg d "$arg" --arg l "$label" --arg t "$now" --arg ln "$lane" --argjson ll "$lockless" --arg ar "$arm" --argjson pending "$row_pending" \
             'if any(.[$wk][]; .doc == $d) then .[$wk] |= map(if .doc == $d and $ar != "" and (.arm // "") == "" then . + {arm: $ar} else . end) else .[$wk] += [{doc: $d, label: $l, added: $t, lane: $ln} + (if $ll then {lockless: true} else {} end) + (if $ar != "" then {arm: $ar} else {} end) + (if $pending then {registration:"pending"} else {} end)] end')" || exit 1
     else
         cur="$(printf '%s\n' "$cur" | jq --arg wk "$wk" --arg a "$arg" \

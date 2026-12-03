@@ -14,6 +14,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"; mkdir -p "$HOME"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+export GH_READ_ENV_ROOT="$HOME" GH_READ_QUIET=1
 
 # ── stub gh ──────────────────────────────────────────────────────────────────
 mkdir -p "$TMP/bin"
@@ -1073,6 +1075,83 @@ led "$CRIT_OK"
 if [ "${_CRG_RELEASE:-unset}" = unset ]; then pass=$((pass+1)); echo "ok   G4 a full --release call leaves no flag behind"; else fail=$((fail+1)); echo "FAIL G4 _CRG_RELEASE=$_CRG_RELEASE survives a --release call"; fi
 cr_reviewer_gate "" "" "" --release >/dev/null 2>&1 || true
 if [ "${_CRG_RELEASE:-unset}" = unset ]; then pass=$((pass+1)); echo "ok   G4b an early --release return leaves no flag behind"; else fail=$((fail+1)); echo "FAIL G4b _CRG_RELEASE=$_CRG_RELEASE survives an early --release return"; fi
+
+mkdir -p "$HOME/.himmel" "$HOME/.config/himmel"
+printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
+cfg "$TMP/g.json" '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard","required":true}],"standby":[{"slug":"std-a","model":"claude-haiku-5-5","provider":"test"},{"slug":"std-g","model":"gemini-4-carbon","provider":"test"}]}'
+g_lineage() {
+  CR_LEDGER="$LEDGER" bash "$SCRIPT_DIR/../cr/ledger-append.sh" lineage --branch feat/x --kind-of model \
+    --family "$1" --model "$2" --source t3:fixture --actor launcher >/dev/null 2>&1 \
+    || { fail=$((fail+1)); echo "FAIL g_lineage $1 $2 did not append"; }
+}
+g_ok() { printf '{"kind":"avail","branch":"feat/x","head":"abc123","model":"%s","status":"ok","responding_model":"%s"}' "$1" "$2"; }
+g_un() { av abc123 "$1" unavailable "$2" "${3:-}"; }
+g_case() {
+  local fam="$1" model="$2"; shift 2
+  led "$@"
+  g_lineage "$fam" "$model"
+}
+printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01"}}\n' > "$HOME/.himmel/config.json"
+export CRITICS_JSON="$TMP/g.json" GH_STUB_MODE=clean
+g_case openai gpt-6.2-sol "$(g_un codex same-family-skipped)" "$(g_ok std-a claude-haiku-5-5)"
+rg G1-same-family-codex-standby-accepted-go 0
+hasnt "$TMP/out-G1-same-family-codex-standby-accepted-go" '^HOLD' "G1 no hold"
+hasnt "$TMP/out-G1-same-family-codex-standby-accepted-go" 'config error' "G1 no config error"
+g_case google gemini-4-neon "$(g_un codex quota-5h)" "$(g_ok std-a claude-haiku-5-5)"
+rg G2-codex-quota-standby-accepted-go 0
+has "$TMP/err-G2-codex-quota-standby-accepted-go" 'codex hard failed-over' "G2 codex reads failed-over"
+g_case google gemini-4-neon "$(g_un codex quota-5h)"
+rg G3-codex-unavailable-no-member-holds 1
+has "$TMP/out-G3-codex-unavailable-no-member-holds" '^HOLD: codex \(hard\) is unavailable' "G3 codex holds as today"
+g_case openai gpt-6.2-sol "$(g_un codex same-family-skipped)" "$(g_un std-a standby-skipped)" "$(g_un std-g standby-skipped)"
+rg G4-every-member-skipped-holds 1
+has "$TMP/out-G4-every-member-skipped-holds" '^HOLD: no cross-family reviewer passed at head abc123 \(author openai\)' "G4 the explicit hold"
+hasnt "$TMP/out-G4-every-member-skipped-holds" 'config error' "G4 the hold comes before the config error"
+t G4-merge-blocks 2
+has "$TMP/out-G4-merge-blocks" 'no cross-family reviewer passed' "G4 merge BLOCK names the hold"
+g_case google gemini-4-neon "$(g_un codex not-accepted)" "$(g_ok std-a claude-haiku-5-5)"
+rg G5-codex-not-accepted-standby-accepted-go 0
+g_case google gemini-4-neon "$(g_un codex not-accepted)"
+rg G5-codex-not-accepted-alone-holds 1
+g_case google gemini-4-neon "$(g_ok codex gemini-4-carbon)"
+rg G5-codex-same-family-answer-holds 1
+has "$TMP/out-G5-codex-same-family-answer-holds" 'no cross-family reviewer passed' "G5 a same-family answer is not a pass"
+led "$(av abc123 codex ok)"
+rg G6-uncomputable-holds 1
+has "$TMP/out-G6-uncomputable-holds" '^HOLD: .*cut-date-unknown' "G6 the hold names the D3 reason"
+g_case unknown auto "$(av abc123 codex ok)"
+rg G6b-lineage-not-ready-holds 1
+has "$TMP/out-G6b-lineage-not-ready-holds" '^HOLD: .*impl-family-unknown source=t3:fixture' "G6b the hold names the D3 reason"
+g_find() { printf '{"kind":"finding","head":"abc123","model":"%s","finding_id":"%s-1","severity":"imp","verdict":""}' "$1" "$1"; }
+g_case google gemini-4-neon "$(g_un codex quota-5h)" "$(g_ok std-a claude-haiku-5-5)" "$(g_find std-a)"
+rg G7-accepted-standby-open-finding-holds 1
+has "$TMP/out-G7-accepted-standby-open-finding-holds" '^HOLD: std-a has open finding.*std-a-1' "G7 the standby's open finding holds"
+hasnt "$TMP/out-G7-accepted-standby-open-finding-holds" 'no cross-family reviewer passed' "G7 an accepted answer is not reported as no cross-family reviewer"
+g_case google gemini-4-neon "$(g_ok codex gpt-6.2-sol)" "$(g_find codex)"
+rg G8-accepted-codex-open-finding-holds 1
+has "$TMP/out-G8-accepted-codex-open-finding-holds" '^HOLD: codex has open finding.*codex-1' "G8 codex's open finding holds"
+hasnt "$TMP/out-G8-accepted-codex-open-finding-holds" 'no cross-family reviewer passed' "G8 an accepted answer is not reported as no cross-family reviewer"
+mkdir -p "$TMP/g9/lib" "$TMP/g9/cr" "$TMP/g9/guardrails"
+cp "$SCRIPT_DIR"/*.sh "$SCRIPT_DIR"/*.cjs "$TMP/g9/lib/"
+cp "$SCRIPT_DIR/../cr/critics.json" "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$TMP/g9/cr/"
+printf '%s\n' '_load_dotenv_primary_for() { printf .; }' > "$TMP/g9/lib/load-dotenv.sh"
+g9_rc=0
+( . "$TMP/g9/lib/review-merge-gate.sh" && GH_STUB_LOG="$TMP/calls-G9.log" cr_reviewer_gate 42 abc123 o/r ) >"$TMP/out-G9" 2>"$TMP/err-G9" || g9_rc=$?
+if [ "$g9_rc" = 1 ]; then pass=$((pass+1)); echo "ok   G9-policy-reader-missing-holds"; else fail=$((fail+1)); echo "FAIL G9-policy-reader-missing-holds (rc=$g9_rc want=1)"; fi
+has "$TMP/out-G9" '^HOLD: .*load_policy cannot be loaded' "G9 the hold names the missing policy reader"
+rm -f "$HOME/.himmel/config.json"
+g_case google gemini-4-neon "$(g_un codex quota-5h)" "$(g_ok std-a claude-haiku-5-5)"
+rg G-key-unset-legacy-holds 1
+has "$TMP/out-G-key-unset-legacy-holds" '^HOLD: codex \(hard\) is unavailable' "G key unset: codex holds as today"
+hasnt "$TMP/out-G-key-unset-legacy-holds" 'cross-family' "G key unset: no family text"
+unset CRITICS_JSON GH_STUB_MODE
+led "$CRIT_OK"
+
+for _lib in review-merge-gate.sh coderabbit-signal.sh; do
+    _bare=$(grep -vE '^[[:space:]]*#' "$SCRIPT_DIR/$_lib" | grep -cE '(\$\(|! |^[[:space:]]*)gh (api|pr|run|repo|issue)|\$\{GH_CMD:-gh\}')
+    if [ "$_bare" = 0 ]; then pass=$((pass+1)); echo "ok   gh-read-routed-$_lib no bare gh call"
+    else fail=$((fail+1)); echo "FAIL gh-read-routed-$_lib has $_bare bare gh call(s)"; fi
+done
 
 # hermeticity guard — prove the startup scrub holds. Re-run this
 # whole suite in a subprocess EXPORTING the exact armed bypass env an

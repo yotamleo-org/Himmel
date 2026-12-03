@@ -529,6 +529,7 @@ fi
 # irrelevant there and must not fail an unrelated republish (same DO_UPDATE gating as
 # GRAPHIFY_MAX_CONCURRENCY).
 _TOKEN_BUDGET_ARGS=()
+_GRAPHIFY_ENV=()
 if [ "$DO_EXTRACT" -eq 1 ]; then
   if [ "$GRAPHIFY_BACKEND" = "claude-cli" ]; then
     GRAPHIFY_API_TIMEOUT="${GRAPHIFY_API_TIMEOUT-900}"
@@ -543,20 +544,7 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
     # to the CLI default (graphify passes no --model for an empty value).
     GRAPHIFY_CLAUDE_CLI_MODEL="${GRAPHIFY_CLAUDE_CLI_MODEL-sonnet}"
     export GRAPHIFY_CLAUDE_CLI_MODEL
-    # Effort pin (same rationale as the model pin): an unpinned
-    # spawn inherits the operator's interactive effort default — which may be
-    # xhigh, pure burn for schema-constrained extraction. The CLI reads
-    # CLAUDE_CODE_EFFORT_LEVEL from the environment (the documented env channel
-    # for --effort; verified present in the installed claude binary 2026-08-12);
-    # levels: low|medium|high|xhigh|max. Effort-vs-tier research (luna
-    # 30-Resources/Concepts/"Effort-vs-Tier Tradeoff") called extraction a
-    # low-reasoning workload, but `low` drew ~1 fact per doc against 4-18 before
-    # (a 14-doc sample at high with an 8000-token chunk drew 45.6 per doc),
-    # so `high` is the default. `-high` (unset-only): an operator
-    # override wins; an explicitly-empty value falls back to the CLI's own
-    # default (the CLI ignores an empty/unknown value with a warning).
-    CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL-high}"
-    export CLAUDE_CODE_EFFORT_LEVEL
+    _GRAPHIFY_ENV=(CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL:-high}")
     # Chunk cap: graphify packs 60000 tokens of docs into one
     # call by default, and one call over a whole directory returns a few facts
     # for it. `-8000` (unset-only); an explicitly-empty value passes no
@@ -2507,14 +2495,14 @@ SHIM
     if [[ $_nc_fallback != 1 ]] || [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}${!LQ_API_*}" && $_nc_ok == 1 ]]; then
       _rem="$(_deadline_left)"
       if [ "$_rem" = unbounded ]; then
-        "$@"
+        env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$@"
         return $?
       fi
       if [ "$_rem" -eq 0 ]; then
         echo "refresh-graph-map: run deadline ${GRAPHIFY_RUN_DEADLINE_SECONDS}s exhausted before this stage" >&2
         return 124
       fi
-      "$_deadline_bin" -k 30 "$_rem" "$@"
+      "$_deadline_bin" -k 30 "$_rem" env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$@"
     else
       echo "$_NC_LAUNCH_REFUSED" >&2
       return 2
@@ -2591,11 +2579,37 @@ SHIM
   esac
   _STOP_KILL_GRACE=$((10#$_STOP_KILL_GRACE))
 
+  _probe_claude_auth() {
+    local verdict out left t
+    _AUTH_CAUSE=""
+    if [[ $_nc_fallback != 1 ]]; then
+      [ -n "$_deadline_bin" ] || return 0
+      left="$(_deadline_left)"
+      t=60
+      if [ "$left" != unbounded ]; then
+        [ "$left" -gt 31 ] || return 0
+        [ $((left - 30)) -ge 60 ] || t=$((left - 30))
+      fi
+      if [ -f "${_bank_preflight:-}" ]; then
+        verdict="$(CADENCE_USAGE_WORKER="graphmap-$NAME" "$_deadline_bin" -k 5 20 bash "$_bank_preflight" || true)"
+        [ "$verdict" != "SKIPPED-BANK" ] || return 0
+      fi
+      # launch-profile-ok: a one-word auth probe under the dedicated config dir that runs no tools
+      out="$(printf 'ok\n' | "$_deadline_bin" -k 5 "$t" claude -p --output-format json --permission-mode default 2>/dev/null || true)"
+      _AUTH_CAUSE="$(printf '%s' "$out" | python3 -I -c 'import json,sys
+try:
+    d=json.loads(sys.stdin.read())
+except Exception:
+    sys.exit(0)
+if isinstance(d,dict) and d.get("is_error"):
+    print(str(d.get("result",""))[:300].replace("\n"," "))' || true)"
+    fi
+  }
   # Reads graphify's merged output on stdin, relays it to stderr, and kills
   # graphify ($1 = its pid) at the chunk cap or after too many hollow retries,
   # recording why in $_STOP_FILE. The last chunk of the run never trips the cap.
   _extract_monitor() {
-    local gpid="$1" line done_n=0 hollow_n=0 giveup_n=0 pending_g=0 k n
+    local gpid="$1" line done_n=0 hollow_n=0 giveup_n=0 pending_g=0 k n probed=0
     while IFS= read -r line; do
       printf '%s\n' "$line" >&2
       case "$line" in
@@ -2604,6 +2618,14 @@ SHIM
       case "$line" in
         *'has not been trusted'*|*'workspace trust'*)
           [ -s "$_TRUST_FILE" ] || printf '%s\n' "$line" > "$_TRUST_FILE" ;;
+      esac
+      case "$line" in
+        '[graphify] chunk '*' failed: '*)
+          if [ "$probed" -eq 0 ] && [ "$GRAPHIFY_BACKEND" = "claude-cli" ]; then
+            probed=1
+            ( _probe_claude_auth
+              [ -z "$_AUTH_CAUSE" ] || printf 'refresh-graph-map: chunk failed: the Claude call reports: %s\n' "$_AUTH_CAUSE" >&2 ) < /dev/null &
+          fi ;;
       esac
       case "$line" in
         '[graphify] chunk of '*' still hollow after '*' giving up on this chunk'*)
@@ -2640,6 +2662,7 @@ SHIM
           fi ;;
       esac
     done
+    wait
   }
 
   # _run_bounded under the chunk monitor. graphify runs in the background so
@@ -2656,9 +2679,9 @@ SHIM
     mkfifo "$fifo" || return 1
     if [[ $_nc_fallback != 1 ]] || [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}${!LQ_API_*}" && $_nc_ok == 1 ]]; then
       if [ "$rem" = unbounded ]; then
-        "$@" > "$fifo" 2>&1 &
+        env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$@" > "$fifo" 2>&1 &
       else
-        "$_deadline_bin" -k 30 "$rem" "$@" > "$fifo" 2>&1 &
+        "$_deadline_bin" -k 30 "$rem" env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$@" > "$fifo" 2>&1 &
       fi
     else
       ( echo "$_NC_LAUNCH_REFUSED"; false ) > "$fifo" 2>&1 &
@@ -2783,32 +2806,6 @@ SHIM
     _run_extract "$GRAPHIFY_MAP" "$SCRATCH" --update --backend "$GRAPHIFY_BACKEND" ${_TOKEN_BUDGET_ARGS[@]+"${_TOKEN_BUDGET_ARGS[@]}"} --max-concurrency "$GRAPHIFY_MAX_CONCURRENCY" --api-timeout "$GRAPHIFY_API_TIMEOUT" || _rc=$?
   fi
   _AUTH_CAUSE=""
-  _probe_claude_auth() {
-    local verdict out left t
-    _AUTH_CAUSE=""
-    if [[ $_nc_fallback != 1 ]]; then
-      [ -n "$_deadline_bin" ] || return 0
-      left="$(_deadline_left)"
-      t=60
-      if [ "$left" != unbounded ]; then
-        [ "$left" -gt 31 ] || return 0
-        [ $((left - 30)) -ge 60 ] || t=$((left - 30))
-      fi
-      if [ -f "${_bank_preflight:-}" ]; then
-        verdict="$(CADENCE_USAGE_WORKER="graphmap-$NAME" "$_deadline_bin" -k 5 20 bash "$_bank_preflight" || true)"
-        [ "$verdict" != "SKIPPED-BANK" ] || return 0
-      fi
-      # launch-profile-ok: a one-word auth probe under the dedicated config dir that runs no tools
-      out="$(printf 'ok\n' | "$_deadline_bin" -k 5 "$t" claude -p --output-format json --permission-mode default 2>/dev/null || true)"
-      _AUTH_CAUSE="$(printf '%s' "$out" | python3 -I -c 'import json,sys
-try:
-    d=json.loads(sys.stdin.read())
-except Exception:
-    sys.exit(0)
-if isinstance(d,dict) and d.get("is_error"):
-    print(str(d.get("result",""))[:300].replace("\n"," "))' || true)"
-    fi
-  }
   _cred_sum() { { cksum < "$GRAPHIFY_CLAUDE_CONFIG_DIR/.credentials.json"; } 2>/dev/null || true; }
   if [ "$_SKIP_MAIN" -eq 0 ] && [ "$_rc" -ne 0 ] && [ "$GRAPHIFY_BACKEND" = "claude-cli" ] \
      && [ ! -s "$_FAILED_FILE" ] && [ ! -s "$_STOP_FILE" ] \
@@ -2876,6 +2873,7 @@ if isinstance(d,dict) and d.get("is_error"):
       else
         echo "refresh-graph-map: graphify --update failed (rc $_rc), graphify printed nothing" >&2
       fi
+      _keep_finished_chunks
     fi
     exit 2
   fi
@@ -2952,6 +2950,13 @@ fi   # DO_EXTRACT -- end of the copy + extraction region (--promote-only rejoins
   # graphify/cluster-only failure exit code above (a refuse-to-clobber is a
   # fence/tooling failure, not a usage error).
   _promote_lock_acquire || exit 2
+  if [ -e "$OUT_DIR/.graph.pre-ast.json" ]; then
+    _ast_out=""
+    if [ "$OUT_OF_CORPUS" -eq 1 ]; then _ast_out="GRAPHIFY_OUT='$OUT_DIR' "
+    elif [ "$GRAPHIFY_OUT_NAME" != graphify-out ]; then _ast_out="GRAPHIFY_OUT='$GRAPHIFY_OUT_NAME' "; fi
+    echo "refresh-graph-map: REFUSING to merge or promote: $OUT_DIR/.graph.pre-ast.json is left by a code-graph rebuild that did not finish, so graph.json may lack facts -- graph.json untouched. Recover: ${_ast_out}bash '$HERE/ast-update.sh' '$CORPUS_ROOT' (the next AST run restores it), then rerun" >&2
+    exit 2
+  fi
   # Test-only hook: hold the lock for N seconds before doing any
   # promote work, so a concurrency test can create a deterministic overlap
   # window. No-op unless set.
@@ -3229,9 +3234,9 @@ PYEOF
   if [ -n "$PROMOTE_ONLY" ]; then
     :
   elif [ -n "$_deadline_bin" ]; then
-    _graphify_version="$("$_deadline_bin" -k 2 5 "$GRAPHIFY_MAP" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -n1)" || _graphify_version=""
+    _graphify_version="$("$_deadline_bin" -k 2 5 env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$GRAPHIFY_MAP" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -n1)" || _graphify_version=""
   else
-    _graphify_version="$("$GRAPHIFY_MAP" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -n1)" || _graphify_version=""
+    _graphify_version="$(env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$GRAPHIFY_MAP" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -n1)" || _graphify_version=""
   fi
   printf '%s\n' "$_graphify_version" > "$PROMOTE_STAGE/.graphify_promoted_version"
   # Scope stamp: a hash of the effective ignore rules (the accepted

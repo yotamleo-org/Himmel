@@ -124,8 +124,9 @@
 #   0  index refreshed and verified complete
 #   1  usage / input error
 #   2  qmd executable not found or not usable
-#   3  `qmd update` failed (a SQLITE_BUSY lock is retried first, up to
-#      QMD_REINDEX_BUSY_WAIT_SECS=180 at QMD_REINDEX_BUSY_RETRY_SECS=10)
+#   3  `qmd update` failed, or the QMD_TIMEOUT_SECS deadline cut it
+#  75  BUSY — `qmd update` hit SQLITE_BUSY until QMD_REINDEX_BUSY_WAIT_SECS=180
+#      (retried every QMD_REINDEX_BUSY_RETRY_SECS=10)
 #   4  `qmd embed` failed
 #   5  embed INCOMPLETE — vectors still pending after the embed sessions. Embed
 #      sessions repeat while each embeds chunks, up to QMD_REINDEX_EMBED_MAX_SESSIONS
@@ -159,6 +160,8 @@ USAGE_TRACK=0
 USAGE_BEFORE=unknown
 CHUNKS_TOTAL=0
 NO_CLEANUP=0
+UPDATE_COLLECTION=""
+UPDATE_ARGS=(update)
 # A named qmd index (`qmd --index NAME`), e.g. salus. Empty = the default index.
 INDEX_NAME=""
 IDX_DESC=""
@@ -211,6 +214,12 @@ Flags:
                     of the default one.
   --no-cleanup      Incremental run: skip the final `qmd cleanup` (the 2-hourly
                     cadence; the nightly full run keeps it).
+  --update-collection <NAME>
+                    Merge-scoped run (the post-merge tick): `qmd update -c NAME`, then
+                    the same bare embed and completeness assert, so every pending
+                    collection is embedded. Writes no refresh stamp or reindex-state
+                    (the update covered one collection), leaves an earlier one alone,
+                    and skips cleanup.
   --dry-run         Print what would run; execute nothing.
 
 Exit: 0 ok | 1 usage | 2 qmd unusable | 3 update failed | 4 embed failed
@@ -219,6 +228,7 @@ Exit: 0 ok | 1 usage | 2 qmd unusable | 3 update failed | 4 embed failed
       7 model mismatch (index vectors from another embed model; nothing run)
       8 qmd cleanup failed (vectors complete; orphaned chunks remain)
       9 embed BUSY (another process holds the lock after one retry)
+     75 index BUSY (another qmd writer held the index past the update wait)
 EOF
 }
 
@@ -290,10 +300,22 @@ name_holders() {
     printf 'pids: %s' "$out"
 }
 
+write_lock_holder() {
+    local ino
+    [ -r /proc/locks ] || return 0
+    ino=$(stat -c %i "$QMD_INDEX_PATH-shm" 2>/dev/null) || return 0  # gnu-ok: past the /proc/locks guard, so Linux
+    [ -n "$ino" ] || return 0
+    awk -v ino="$ino" '$4 == "WRITE" && $7 == 120 && $6 ~ (":" ino "$") { print $5; exit }' /proc/locks 2>/dev/null || true
+}
+
 # Best-effort: who has the index (or its WAL side files) open right now, for
 # the busy log lines.
 index_holders() {
-    local h=""
+    local h="" w=""
+    w=$(write_lock_holder)
+    if [ -n "$w" ]; then
+        printf 'write-lock holder: pid %s (%s); open by: ' "$w" "$(ps -o args= -p "$w" 2>/dev/null | cut -c1-100 || true)"
+    fi
     if command -v fuser >/dev/null 2>&1; then
         h=$(fuser "$QMD_INDEX_PATH" "$QMD_INDEX_PATH-wal" "$QMD_INDEX_PATH-shm" 2>/dev/null | tr -s ' \n' ' ' || true)
         h="${h# }"; h="${h% }"
@@ -322,27 +344,25 @@ secs_or_default() {
 # `qmd update` dies with SQLITE_BUSY ("database is locked") while another writer
 # (an MCP daemon, a capture, a second cadence) holds the index write lock. Wait
 # it out: retry on that signature only, every QMD_REINDEX_BUSY_RETRY_SECS up to
-# QMD_REINDEX_BUSY_WAIT_SECS in total. Any other failure, and a lock held past
-# the bound, return nonzero at once so the caller still exits 3.
+# QMD_REINDEX_BUSY_WAIT_SECS in total.
 run_update() {
     local wait_max step waited out rc nap t0="$SECONDS"
     wait_max=$(secs_or_default "${QMD_REINDEX_BUSY_WAIT_SECS:-}" 180)
     step=$(secs_or_default "${QMD_REINDEX_BUSY_RETRY_SECS:-}" 10)
     while :; do
         rc=0
-        out=$(run_qmd update 2>&1) || rc=$?
+        out=$(run_qmd "${UPDATE_ARGS[@]}" 2>&1) || rc=$?
         if [ "$rc" -eq 0 ]; then
             relabel_hash_count <<<"$out"
             return 0
         fi
         relabel_hash_count <<<"$out" >&2
-        if ! qmd_output_is_busy "$out"; then
-            return "$rc"
-        fi
+        [ "$rc" -ne 124 ] || return 124
+        if [ "$rc" -gt 128 ] || ! qmd_output_is_busy "$out"; then return 1; fi
         waited=$((SECONDS - t0))
         if [ "$waited" -ge "$wait_max" ]; then
             echo "ERR qmd-reindex: index still busy after ${waited}s (SQLITE_BUSY); lock holder: $(index_holders)" >&2
-            return "$rc"
+            return 75
         fi
         nap="$step"
         [ "$nap" -ge 1 ] || nap=1
@@ -408,6 +428,21 @@ while [ $# -gt 0 ]; do
                 exit 1
             fi
             shift ;;
+        --update-collection)
+            if [ $# -lt 2 ] || [ -z "$2" ]; then
+                echo "ERR qmd-reindex: --update-collection requires a collection name operand" >&2
+                usage >&2
+                exit 1
+            fi
+            UPDATE_COLLECTION="$2"; shift 2 ;;
+        --update-collection=*)
+            UPDATE_COLLECTION="${1#--update-collection=}"
+            if [ -z "$UPDATE_COLLECTION" ]; then
+                echo "ERR qmd-reindex: --update-collection requires a collection name operand" >&2
+                usage >&2
+                exit 1
+            fi
+            shift ;;
         --no-cleanup) NO_CLEANUP=1; shift ;;
         --dry-run)   DRY_RUN=1; shift ;;
         -h|--help)   usage; exit 0 ;;
@@ -418,6 +453,16 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+
+case "$UPDATE_COLLECTION" in
+    '') ;;
+    -*|*[!A-Za-z0-9._-]*)
+        echo "ERR qmd-reindex: --update-collection takes a plain collection name ([A-Za-z0-9._-], no leading '-'), got '$UPDATE_COLLECTION'" >&2
+        exit 1 ;;
+    *)
+        UPDATE_ARGS=(update -c "$UPDATE_COLLECTION")
+        NO_CLEANUP=1 ;;
+esac
 
 # A named index lives in its own files (qmd's own layout): NAME.sqlite in the
 # cache dir, NAME.yml in the config dir. The refresh stamp is per index, so a
@@ -511,6 +556,7 @@ stamp() { date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '?'; }
 # complete reindex should now report failure over a side-channel write.
 write_refresh_stamp() {
     local dir tmp
+    [ -z "$UPDATE_COLLECTION" ] || return 0
     dir=$(dirname "$QMD_REFRESH_STAMP")
     if ! mkdir -p "$dir" 2>/dev/null; then
         echo "WARN qmd-reindex: could not create $dir for the refresh stamp; qmd-staleness.sh will fall back to its proxy." >&2
@@ -536,6 +582,7 @@ write_refresh_stamp() {
 # the run's own result. `summary=` is the one line the cadence alert quotes.
 write_reindex_state() { # <rc> <remaining> <last_error>
     local dir tmp summary
+    [ -z "$UPDATE_COLLECTION" ] || return 0
     dir=$(dirname "$QMD_REINDEX_STATE")
     mkdir -p "$dir" 2>/dev/null || return 0
     if [ "$2" = unknown ]; then summary="remaining hash count unknown"; else summary="$2 unique hashes still need vectors"; fi
@@ -555,7 +602,7 @@ write_reindex_state() { # <rc> <remaining> <last_error>
 }
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    echo "DRY qmd-reindex: would run: $(qmd_bin_desc)$IDX_DESC update"
+    echo "DRY qmd-reindex: would run: $(qmd_bin_desc)$IDX_DESC ${UPDATE_ARGS[*]}"
     echo "DRY qmd-reindex: would run: $(qmd_bin_desc)$IDX_DESC embed"
     echo "DRY qmd-reindex: would re-run: $(qmd_bin_desc)$IDX_DESC embed   (completeness assert; more sessions while each embeds chunks, up to the session bounds)"
     [ "$NO_CLEANUP" -eq 1 ] || echo "DRY qmd-reindex: would run: $(qmd_bin_desc)$IDX_DESC cleanup"
@@ -570,9 +617,10 @@ echo "qmd-reindex: start $(stamp) (qmd: $(qmd_bin_desc)$IDX_DESC)"
 # the embed or completeness steps, so a stamp certifying an EARLIER verified-complete
 # state must not survive to be read as this run's freshness. write_refresh_stamp()
 # re-installs it only once this run itself reaches verified-complete.
-rm -f "$QMD_REFRESH_STAMP" 2>/dev/null || true
-# The backlog record of an earlier run is as stale as its stamp.
-rm -f "$QMD_REINDEX_STATE" 2>/dev/null || true
+if [ -z "$UPDATE_COLLECTION" ]; then
+    rm -f "$QMD_REFRESH_STAMP" 2>/dev/null || true
+    rm -f "$QMD_REINDEX_STATE" 2>/dev/null || true
+fi
 
 # --- 0. embed-model precheck ------------------------------------
 # An embed pass with a configured model other than the index's would fail on a
@@ -672,7 +720,17 @@ fi
 
 # --- 1. re-index changed files across every configured collection -----------
 echo "qmd-reindex: [1/3] qmd update"
-if ! run_update; then
+update_rc=0
+run_update || update_rc=$?
+if [ "$update_rc" -eq 75 ]; then
+    echo "ERR qmd-reindex: index BUSY — another qmd writer held it past the wait; index NOT refreshed, the next run retries." >&2
+    exit 75
+fi
+if [ "$update_rc" -eq 124 ]; then
+    echo "ERR qmd-reindex: 'qmd update' cut by the $(qmd_timeout_secs)s deadline (QMD_TIMEOUT_SECS) — index NOT refreshed." >&2
+    exit 3
+fi
+if [ "$update_rc" -ne 0 ]; then
     echo "ERR qmd-reindex: 'qmd update' failed — index NOT refreshed." >&2
     exit 3
 fi
@@ -699,7 +757,7 @@ EMBED_MAX_SECS=$(secs_or_default "${QMD_REINDEX_EMBED_MAX_SECS:-}" 7200)
 remaining_hashes() {
     local out n
     # A recount that failed or timed out left partial output: report none of it.
-    out=$(run_qmd update 2>&1) || return 0
+    out=$(run_qmd "${UPDATE_ARGS[@]}" 2>&1) || return 0
     # No `{…;q}`: BSD sed (macOS) rejects it; keep the first match in bash.
     n=$(sed -nE 's/^(.*[^0-9])?([0-9]+) unique hashes need vectors.*/\2/p' <<<"$out")
     printf '%s' "${n%%$'\n'*}"

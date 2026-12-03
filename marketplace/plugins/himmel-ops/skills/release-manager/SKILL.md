@@ -1,6 +1,6 @@
 ---
 name: release-manager
-description: "Rule version intake, reversion, discharge; status, burn-down, READY."
+description: Rule version intake, reversion, discharge; status, burn-down, READY. Use when placing a ticket in a release or asking how a version stands.
 ---
 
 # release-manager — every placement into a release is a reasoned ruling
@@ -8,8 +8,8 @@ description: "Rule version intake, reversion, discharge; status, burn-down, READ
 > **Parked.** The model judge is parked. `jira release rm-run <R>`
 > places every request by the door's fixed rules (`scripts/jira/src/release/door.ts`),
 > with no model call. `release claim` and `release rule` refuse. The ruling
-> procedure below is the parked judge's: only `HIMMEL_RM_JUDGE=model` reaches it,
-> and nothing sets that by default. STATUS, BURN-DOWN and READY are unchanged.
+> procedure below is the removed judge's text: no code reads it, and no switch
+> brings the model judge back. STATUS, BURN-DOWN and READY are unchanged.
 >
 > An INTAKE is placed by the first rule that matches:
 >
@@ -23,7 +23,15 @@ description: "Rule version intake, reversion, discharge; status, burn-down, READ
 > | S | the required remainder of a parent | the parent's version (`door:rest-of:<P>`) |
 > | W | In Progress | current (`door:started`) |
 > | H | High or Highest | current (`door:serious:<prio>`) |
-> | M | anything else | the next version (`door:mild`), else the backlog (`door:mild-no-next`) |
+> | M | anything else | the backlog (`door:mild`) |
+>
+> A mild ticket stays in the backlog unless the promise needs it. Before it moves,
+> check it is truly below High: a High ticket is rule H and goes to current. A
+> ticket below High that the promise still needs goes to the next version only
+> when the chief places it with a written reason (`request --chief-reason`, rule
+> Ch). The operator's words (2026-11-28): "backlog unleess it is needed and than 1.
+> is it relly below high, if yes and still needed than next versison otherwise its
+> a nice to have/residual".
 >
 > A key never leaves a version it holds: only rules Ch to W move it nearer
 > current, and anything else keeps it where it is (`door:stays:<W>`). Rules R and
@@ -34,8 +42,8 @@ description: "Rule version intake, reversion, discharge; status, burn-down, READ
 > stands until a newer operator record (`door:operator-standing:<R-id>`).
 
 For the release manager only (`HIMMEL_RELEASE_MANAGER=1`). Requests are ruled
-by the on-demand batch `jira release rm-run <R>`, which reads this skill as its
-judge's instructions; STATUS, BURN-DOWN and READY run in an on-demand session
+by the on-demand batch `jira release rm-run <R>`, which places them by the door's
+rules with no model call (the parked judge's instructions are the rest of this skill); STATUS, BURN-DOWN and READY run in an on-demand session
 armed from `docs/handover/rm-brief-template.md`. Every verb is a thin procedure over
 `jira release`; the engine holds the formulas, the signatures and the checks,
 so the board, the tick and this skill count the same way. Run the CLI by its
@@ -110,13 +118,14 @@ The chief writes the request and sends `REQ <id>`. Then:
 3. `release apply <R> <R-id>` — writes Jira, reads it back, records `applied`,
    posts the receipt comment, records `receipted`, and prints the RULING line.
    Re-run it after any failure: it is idempotent and never posts twice.
+   Each phase is its own signed row of `rulings.jsonl`. A finished ruling is two or three lines: `intent` then `void`, or `intent`, `applied` and `receipted`. Count rulings by distinct `id`, and applied ones by `receipted` rows, never by lines. Never edit or de-duplicate the file: it is a hash chain, and a removed row leaves every later row unverified.
 4. Send the chief the printed line, verbatim:
    `RULING <id> <req> <verb> <key> <op> <from>→<to> <outcome> <class> sector=<s> — <ground>: <reason>`.
    Only a receipted ruling is sent.
 
 A refusal is a fact to act on, not to route around: UNKNOWN state, a pending
 intent, a missing supersedes, an uncovered authority. Report a refusal you
-cannot resolve to the chief as a `FINDING`. The `rm-run` judge reports a request it
+cannot resolve to the chief as a `FINDING`. The parked `rm-run` judge reports a request it
 cannot rule (no sector, missing input) as `{"req","outcome":"HOLD","reason"}`: no
 ruling is written and the request stays claimed for the next batch.
 
@@ -156,16 +165,30 @@ Every row is PASS, FAIL or UNKNOWN, and UNKNOWN fails:
 
 1. every baseline key of `v` is terminal or carries an effective move out;
 2. every effective `in` key of `v` is terminal;
-3. no open Critical, Blocker or Highest bug is `in` (or emergency) for `v`;
+3. `jira version-ready <v> --sha <candidate full sha>` exited 0. Your Jira
+   allowlist does not run it: the chief runs it with
+   `--out release/<R>/version-ready-<v>-<sha7>.txt`, which ends with
+   `sha=<sha>` and `exit=<code>`. A missing file, a `sha=` line naming
+   another sha, or no `exit=` line is UNKNOWN. Its rows: the
+   members done (`frozen-set`), no open Highest or High bug and none labelled
+   critical, blocker or v1-blocker (`no-blocker-bug`), no open station-adhoc
+   ticket, the newest run of every workflow and event green at the sha (`main-ci`), the
+   frozen keys folded (`done-fold`), every promise sentence shown true with
+   its proof (`promise-proof`), and no open owed step on a member
+   (`owed-steps`);
 4. no leaks, no open or claimed requests for `v`, no integrity lines;
 5. every required check succeeded on the candidate sha;
 6. the fold covers every Done key merged in the tag range;
 7. no open PR is linked to an `in` key of `v` without a deferral ruling.
 
-Sync the mirror first (`mirror`), then read the state. Write
-`release/<R>/ready-<v>-<sha7>.md` and send
-`READY <v|R> <sha> TAG-READY|NOT-READY <path>`. The operator tags and judges
-stability; a FAIL row is overridden only by an operator record naming it.
+Sync the mirror first (`mirror`), then read that file and the state.
+Write `release/<R>/ready-<v>-<sha7>.md` with the file's content and the
+state rows, and send `READY <v|R> <sha> TAG-READY|NOT-READY <path>`.
+TAG-READY only when every row passes. A FAIL row is overridden only by an
+operator record naming it; for row 3 the record names the command's row id
+and each FAIL item it exempts (a key, a sentence number or an owed-row id),
+and you list each exempted FAIL line in the file.
+The operator confirms the cut; the chief then cuts it.
 
 ## Lease and hand-off
 

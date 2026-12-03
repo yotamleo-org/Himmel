@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# scripts/usage/test-reread-report.sh -- fixture test for reread-report.sh.
+# Platform guard: pure bash 3.2-safe + jq + node.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPORT="$HERE/reread-report.sh"
+export TZ=UTC
+
+BASE="${TMPDIR:-$HOME/himmel_tmp}"
+mkdir -p "$BASE" || exit 1
+ROOT="$(mktemp -d "$BASE/test-reread-report.XXXXXX")" || exit 1
+trap 'chmod -R u+rwx "$ROOT" 2>/dev/null; rm -rf "$ROOT"' EXIT
+PROJ="$ROOT/projects"; SLUG="$PROJ/slug"; mkdir -p "$SLUG"
+FAIL=0
+check() {
+  if [ "$2" != "$3" ]; then echo "FAIL: $1 -- expected [$2] got [$3]" >&2; FAIL=1; else echo "ok: $1"; fi
+}
+
+arow() {
+  jq -nc --arg s "$1" --arg ts "$2" --arg id "$3" --argjson i "$4" --argjson cr "$5" --argjson cc "$6" \
+    '{type:"assistant",sessionId:$s,timestamp:$ts,requestId:("req_"+$id),message:{id:$id,model:"claude-opus-5-5",
+      content:[{type:"text",text:"x"}],
+      usage:({input_tokens:$i,output_tokens:5,cache_creation_input_tokens:$cc} + (if $cr == null then {} else {cache_read_input_tokens:$cr} end))}}'
+}
+
+W="aaaaaaaa-0000-0000-0000-000000000001"
+C="bbbbbbbb-0000-0000-0000-000000000002"
+U="cccccccc-0000-0000-0000-000000000003"
+Z="dddddddd-0000-0000-0000-000000000004"
+{
+  echo '{"type":"custom-title","customTitle":"HIMMEL-9001-N9001-thing","sessionId":"'$W'"}'
+  arow $W 2026-11-04T10:00:00.000Z w1 10 1000 90
+  arow $W 2026-11-04T10:00:00.000Z w1 10 1000 90
+  arow $W 2026-11-04T10:30:00.000Z w2 10 2000 90
+  echo '{"type":"assistant","sessionId":"'$W'","timestamp":"2026-11-04T10:31:00.000Z","message":{"usage":{"cache_read_input_tokens":'
+  arow $W 2026-11-04T11:15:00.000Z w3 10 4000 0
+  arow $W 2026-11-05T10:00:00.000Z w4 10 7000 0
+} > "$SLUG/$W.jsonl"
+mkdir -p "$SLUG/$W/subagents" || exit 1
+arow $W 2026-11-04T10:45:00.000Z s1 0 500 0 > "$SLUG/$W/subagents/agent-1.jsonl"
+{
+  echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief","sessionId":"'$C'"}'
+  arow $C 2026-11-04T10:20:00.000Z c1 5 900 5
+} > "$SLUG/$C.jsonl"
+arow $U 2026-11-04T10:40:00.000Z u1 1 100 0 > "$SLUG/$U.jsonl"
+{
+  echo '{"type":"custom-title","customTitle":"HIMMEL-9002-N9002-quiet","sessionId":"'$Z'"}'
+  arow $Z 2026-11-04T12:00:00.000Z z1 1 null 0
+} > "$SLUG/$Z.jsonl"
+
+P="eeeeeeee-0000-0000-0000-000000000005"
+{
+  echo '{"type":"custom-title","customTitle":"HIMMEL-9003-N9003-bg","sessionId":"'$P'"}'
+  arow $P 2026-11-01T09:00:00.000Z p0 1 10 0
+} > "$SLUG/$P.jsonl"
+touch -t 202611010900.00 "$SLUG/$P.jsonl" || exit 1
+mkdir -p "$SLUG/$P/subagents" || exit 1
+arow $P 2026-11-04T13:00:00.000Z p1 1 0 0 > "$SLUG/$P/subagents/agent-1.jsonl"
+mkdir -p "$PROJ/locked/inner" || exit 1
+chmod 000 "$PROJ/locked" || exit 1
+
+rep() { bash "$REPORT" --projects "$PROJ" "$@"; }
+
+J="$(rep --day 2026-11-04 --json)" || exit 1
+cell() { printf '%s' "$J" | jq -r --arg s "$1" --arg h "$2" ".rows[] | select(.session == \$s and .hour == \$h) | $3"; }
+
+check "the report script exists and prints JSON" "2026-11-04" "$(printf '%s' "$J" | jq -r '.day')"
+check "a duplicated message counts once: turns of the worker hour 10 include the subagent" "3" "$(cell $W '2026-11-04 10' .turns)"
+check "cache-read tokens of the worker hour 10 (duplicate dropped, subagent folded in)" "3500" "$(cell $W '2026-11-04 10' .cache_read)"
+check "average context per turn of the worker hour 10" "1233" "$(cell $W '2026-11-04 10' .avg_context)"
+check "a second hour is its own row" "4000" "$(cell $W '2026-11-04 11' .cache_read)"
+check "a worker title maps to role worker" "worker" "$(cell $W '2026-11-04 10' .role)"
+check "a chief title maps to role chief" "chief" "$(cell $C '2026-11-04 10' .role)"
+check "a session with no title prints role unknown" "unknown" "$(cell $U '2026-11-04 10' .role)"
+check "a session with no cache-read line prints zero" "0" "$(cell $Z '2026-11-04 12' .cache_read)"
+check "a session with no cache-read line still counts its turn" "1" "$(cell $Z '2026-11-04 12' .turns)"
+check "--day leaves the next day out" "0" "$(printf '%s' "$J" | jq '[.rows[] | select(.hour | startswith("2026-11-05"))] | length')"
+check "a malformed line is skipped and counted" "1" "$(printf '%s' "$J" | jq -r '.totals.skipped_malformed')"
+check "a parent file older than the day still names the role of its recent subagent turn" "worker" "$(cell $P '2026-11-04 13' .role)"
+if [ "$(id -u)" != 0 ]; then
+  check "an unreadable project directory is counted, not silently empty" "1" "$(printf '%s' "$J" | jq -r '.totals.unreadable')"
+fi
+check "the day total of cache reads" "8500" "$(printf '%s' "$J" | jq -r '.totals.cache_read')"
+check "rows run biggest cache-read first" "$W" "$(printf '%s' "$J" | jq -r '.rows[0].session')"
+check "by_role names the worker share of the day" "88.2" "$(printf '%s' "$J" | jq -r '.by_role[] | select(.role == "worker") | .share')"
+check "by_role names the chief share of the day" "10.6" "$(printf '%s' "$J" | jq -r '.by_role[] | select(.role == "chief") | .share')"
+
+ALL="$(rep --json)" || exit 1
+check "no --day reads every day" "2026-11-05 10" "$(printf '%s' "$ALL" | jq -r '.rows[] | select(.cache_read == 7000) | .hour')"
+
+TXT="$(rep --day 2026-11-04)" || exit 1
+check "the text table names the worker hour row" "1" "$(printf '%s\n' "$TXT" | grep -c "$(printf '%s' "$W" | cut -c1-8).*2026-11-04 10.*worker")"
+check "the text report names the top source line" "1" "$(printf '%s\n' "$TXT" | grep -c '^top sources')"
+check "the top sources are the worker, the chief and the untitled session" "$W,$C,$U" "$(printf '%s' "$J" | jq -r '[.top_sources[].session] | join(",")')"
+check "the top sources carry their cache-read totals" "7500,900,100" "$(printf '%s' "$J" | jq -r '[.top_sources[].cache_read] | join(",")')"
+
+check "an unknown flag is refused" "2" "$(rep --nope >/dev/null 2>&1 && echo 0 || echo $?)"
+check "a bad day is refused" "2" "$(rep --day tomorrow >/dev/null 2>&1 && echo 0 || echo $?)"
+check "an impossible calendar date is refused" "2" "$(rep --day 2026-02-31 >/dev/null 2>&1 && echo 0 || echo $?)"
+check "a leap day is accepted" "0" "$(rep --day 2028-02-29 >/dev/null 2>&1 && echo 0 || echo $?)"
+
+chmod 700 "$PROJ/locked"
+BEFORE="$(cd "$PROJ" && find . -type f -exec cksum {} + | sort)"
+rep --day 2026-11-04 --json >/dev/null || exit 1
+check "transcripts are unchanged by a run" "$BEFORE" "$(cd "$PROJ" && find . -type f -exec cksum {} + | sort)"
+
+if [ "$FAIL" -ne 0 ]; then echo "FAILED" >&2; exit 1; fi
+echo "all ok"

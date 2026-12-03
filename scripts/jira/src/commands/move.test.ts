@@ -17,6 +17,8 @@ import {
   type JiraComment,
 } from './move.js';
 import { registerRelease } from './release.js';
+import { appendChain, loadKey } from '../release/ledger.js';
+import { makeNdStub } from '../operations/testlib-readiness-stub.js';
 import { request } from '../client.js';
 import { markdownToAdf } from '../adf.js';
 import { PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
@@ -245,9 +247,11 @@ describe('jira move into a version, for operator work', () => {
     root = mkdtempSync(join(tmpdir(), 'move-gate-'));
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'state'));
     vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
+    vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'adm.jsonl'));
     vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
     vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
+    vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(process, 'exit').mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);
@@ -274,17 +278,162 @@ describe('jira move into a version, for operator work', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('a gated move --proposed-version is refused without --decision and filed with it', async () => {
-    await expect(move()).rejects.toThrow(/exit/);
-    expect(vi.mocked(process.exit).mock.calls[0]).toEqual([1]);
+  const filedRow = () => JSON.parse(readFileSync(join(root, 'adm.jsonl'), 'utf8').trim().split('\n').at(-1) ?? '{}');
+  const operatorDecisions = () => readFileSync(join(root, 'state', 'R1', 'operator.jsonl'), 'utf8').trim().split('\n')
+    .map((l) => JSON.parse(l) as { kind: string; id: string; op?: string; to_v?: string }).filter((o) => o.kind === 'decision');
+
+  it('an operator-directed move --proposed-version is filed into current by the rules with a filed row, and queues no INTAKE', async () => {
+    await move();
+    expect(posted()).toBe(true);
+    expect(filedRow()).toMatchObject({ kind: 'filed', key: 'HIMMEL-78', version: 'v1.1.3', ground: 'rules:operator-ask:label' });
+    expect(operatorDecisions()).toEqual([]);
+  });
+
+  it('10944 R7 a move whose target the dispatcher reads no scope from is refused and the source is untouched', async () => {
+    const conf = join(root, 'conf');
+    mkdirSync(conf, { recursive: true });
+    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=HIMMEL\n');
+    vi.stubEnv('HIMMEL_CONFIG_DIR', conf);
+    const stub = makeNdStub({ lines: ['GATE HIMMEL-0 no-scope: x'], exit: 1 });
+    vi.stubEnv('JIRA_READINESS_CHECK', stub.path);
+    await expect(move()).rejects.toThrow(/^exit /);
     expect(vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n'))
-      .toMatch(/the target create was refused, nothing was written: release request: NEW is operator-directed; a request that places it needs a record of the operator's words/);
-    expect(posted()).toBe(false);
+      .toMatch(/the target create was refused, nothing was written: .*Writes: none \(no code\)/);
+    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
+    expect(stub.calls()).toHaveLength(1);
+  });
+
+  it('an operator-directed move --proposed-version with --decision and --words still records them', async () => {
     mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
     writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"Approved one more round"\n');
     await move('--decision', '9', '--words', 'Approved one more round');
     expect(posted()).toBe(true);
-    const last = JSON.parse(readFileSync(join(root, 'state', 'R1', 'requests.jsonl'), 'utf8').trim().split('\n').at(-1) ?? '{}');
-    expect(last).toMatchObject({ key: 'HIMMEL-78', to_v: 'v1.1.3', evidence: { operator: expect.stringMatching(/^O-R1-\d{4}$/) } });
+    const [record] = operatorDecisions();
+    expect(record).toMatchObject({ op: 'add', to_v: 'v1.1.3', id: expect.stringMatching(/^O-R1-\d{4}$/) });
+    expect(filedRow()).toMatchObject({ kind: 'filed', key: 'HIMMEL-78', version: 'v1.1.3', ruling: record!.id });
+  });
+});
+
+describe('K9: jira move and the keep record on its source', () => {
+  let root: string;
+  let status: string;
+  const RULING = 'HIMMEL-2-2026-11-29-wontdo';
+  const KEEP = 'O-R1-0009';
+  const mockRequest = vi.mocked(request);
+  const listed = [{ id: '31', name: 'Done' }, { id: '41', name: 'wont do' }, { id: '51', name: 'Reject', to: { name: "Won't Do" } }];
+  const cliK9 = async (register: (p: Command) => void, argv: string[]) => {
+    const p = new Command();
+    p.exitOverride();
+    register(p);
+    await p.parseAsync(['node', 'jira', ...argv]);
+  };
+  const moveK9 = (...a: string[]) => cliK9(registerMove, ['move', 'HIMMEL-2', '--to-project', 'HIMMEL', '--labels', 'operator-directed',
+    '--sector', 'Ship loop', '--parent', 'HIMMEL-9', '--proposed-version', 'v1.1.3', ...a]);
+  const writes = () => mockRequest.mock.calls.filter((c) => c[0] !== 'GET');
+  const posts = (path: string) => mockRequest.mock.calls.filter((c) => c[0] === 'POST' && c[1] === path);
+  const errors = () => vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n');
+  const exits = () => vi.mocked(process.exit).mock.calls.map((c) => c[0]);
+
+  const keepRow = () => appendChain(join(root, 'release', 'R1', 'operator.jsonl'), loadKey(join(root, 'keys', 'R1.key')),
+    { id: KEEP, kind: 'decision', ts: '2026-11-29T20:00:00.000Z', decision: '435', keys: ['HIMMEL-2'], op: 'keep', from_v: 'v1.1.4', to_v: 'v1.1.4' });
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), 'move-keep-'));
+    status = 'To Do';
+    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'release'));
+    vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
+    vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'adm.jsonl'));
+    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+    vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
+    vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
+    vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);
+    writeFileSync(join(root, 'verbatim.txt'), 'R1 = v1.1.3\n');
+    await cliK9(registerRelease, ['release', 'operator', 'declare', 'R1', '--versions', 'v1.1.3', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
+    const decisions = join(root, 'specs', 'decisions');
+    mkdirSync(decisions, { recursive: true });
+    writeFileSync(join(decisions, 'dispositions.jsonl'), JSON.stringify({ ref: RULING, line: 'dropped by the operator', path: `specs/decisions/verbatim-disposition-${RULING}.txt` }) + '\n');
+    writeFileSync(join(decisions, `verbatim-disposition-${RULING}.txt`), `Disposition ${RULING}: operator, 2026-11-29, on HIMMEL-2.\n\nVerbatim:\ndrop\n`);
+    mockRequest.mockReset();
+    vi.clearAllMocks();
+    mockRequest.mockImplementation((async (method: string, path: string, body?: { transition?: { id: string } }) => {
+      if (method === 'GET' && path.startsWith('/project/') && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
+      if (method === 'GET' && path.startsWith('/project/')) return {};
+      if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
+      if (method === 'GET' && path.startsWith('/issue/HIMMEL-2?fields=summary')) {
+        return { fields: { summary: 'the console loses a worker', issuetype: { name: 'Task' }, description: markdownToAdf(PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled')) } };
+      }
+      if (method === 'GET' && path.startsWith('/issue/HIMMEL-2/comment')) return { comments: [] };
+      if (method === 'GET' && path.includes('/transitions')) return { transitions: listed };
+      if (method === 'GET' && path.includes('fields=status')) {
+        return { fields: { status: { name: status, statusCategory: { key: status === 'To Do' ? 'new' : 'done' } }, labels: [] } };
+      }
+      if (method === 'POST' && path === '/issue/HIMMEL-2/transitions') {
+        const t = listed.find((x) => x.id === body!.transition!.id)!;
+        status = t.to?.name ?? t.name;
+        return {};
+      }
+      if (method === 'POST' && path === '/issue') return { key: 'HIMMEL-78' };
+      return {};
+    }) as never);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it.each([
+    ['wont do', []],
+    ['wont do', ['--dry-run']],
+    ['Reject', []],
+  ])('refuses a kept source before the create: --target-status %s %j', async (target, extra) => {
+    keepRow();
+    await expect(moveK9('--target-status', target, ...(extra as string[]))).rejects.toThrow(/^exit /);
+    expect(exits()[0]).toBe(4);
+    expect(errors()).toContain('jira move: HIMMEL-2 carries an operator keep record, nothing was written:');
+    expect(errors()).toContain(KEEP);
+    expect(writes()).toEqual([]);
+  });
+
+  it('a ruling that resolves lets the move run', async () => {
+    keepRow();
+    await moveK9('--target-status', 'wont do', '--ruling', RULING);
+    expect(posts('/issue')).toHaveLength(1);
+    expect(posts('/issue/HIMMEL-2/transitions')).toHaveLength(1);
+    expect(vi.mocked(console.log).mock.calls.map((c) => String(c[0])).join('\n')).toContain(`HIMMEL-2: keep record ${KEEP} cleared by operator disposition ${RULING}`);
+  });
+
+  it.each(['Done', 'Nowhere'])('--ruling with --target-status %s is a usage error before the create', async (target) => {
+    keepRow();
+    await expect(moveK9('--target-status', target, '--ruling', RULING)).rejects.toThrow(/^exit /);
+    expect(exits()[0]).toBe(2);
+    expect(errors()).toContain('--ruling and --dry-run apply only to a wont do, wont fix or Closed close');
+    expect(writes()).toEqual([]);
+  });
+
+  it('--dry-run with the default Done keeps its own meaning on a kept source', async () => {
+    keepRow();
+    await moveK9('--dry-run');
+    expect(writes()).toEqual([]);
+    expect(exits()).toEqual([]);
+    expect(errors()).not.toContain('keep record');
+  });
+
+  it('--ruling on a source already done is a usage error before the create', async () => {
+    keepRow();
+    status = 'Done';
+    await expect(moveK9('--target-status', 'wont do', '--ruling', RULING)).rejects.toThrow(/^exit /);
+    expect(exits()[0]).toBe(2);
+    expect(errors()).toContain('--ruling applies only to an open ticket; HIMMEL-2 is Done');
+    expect(writes()).toEqual([]);
+  });
+
+  it('with no keep record the move runs as before', async () => {
+    await moveK9('--target-status', 'wont do');
+    expect(posts('/issue')).toHaveLength(1);
+    expect(posts('/issue/HIMMEL-2/transitions')).toHaveLength(1);
   });
 });

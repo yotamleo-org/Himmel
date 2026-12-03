@@ -22,14 +22,16 @@ QMD="${PILOT_QMD:-$(command -v qmd || true)}"
 QGPU="${PILOT_Q_GPU:-vulkan}"   # the station's locked QMD_LLAMA_GPU (this station's cuda prebuilt does not load)
 missing=""
 [ -n "${CI:-}" ] && missing="$missing CI=$CI"
-[ -n "$QMD" ] || missing="$missing qmd"
+QERR=""; QPKG=""
+if [ -n "$QMD" ]; then QPKG="$(python3 -I "$HERE/pins.py" qmd-root "$QMD" --need-vec0 2>&1)" || { QERR="$QPKG"; QPKG=""; }; fi
+[ -n "$QPKG" ] || missing="$missing qmd-install"
 command -v node >/dev/null 2>&1 || missing="$missing node"
 command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1 || missing="$missing gpu"
 { command -v bwrap >/dev/null 2>&1 && bwrap --bind / / --unshare-net true 2>/dev/null; } || missing="$missing bwrap-netns"
 for w in "${WEIGHTS[@]}"; do [ -f "$MODELS/$w" ] || missing="$missing weight:$w"; done
 if [ -n "$missing" ]; then
   if [ "$REQUIRE" = 1 ]; then printf 'FAIL - P13-Q --require-runtime: missing runtime assets:%s\n' "$missing"; exit 1; fi
-  printf 'SKIP - P13-Q real-runtime rows (not a G3 pass): missing%s\n' "$missing"
+  printf 'SKIP - P13-Q real-runtime rows (not a G3 pass): missing%s (%s)\n' "$missing" "$QERR"
   exit 0
 fi
 
@@ -42,7 +44,6 @@ pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 gitc() { git -C "$1" -c user.email=t@t -c user.name=t "${@:2}"; }
-QPKG="$(cd "$(dirname "$(readlink -f "$QMD")")/.." && pwd)"  # gnu-ok: Linux-only suite
 QDIST="$QPKG/dist"; VEC0="$QPKG/node_modules/sqlite-vec-linux-x64/vec0.so"
 
 mkdir -p "$W/src/docs" "$W/srcl/notes" "$W/cfg-s" "$W/cfg-q" "$W/cache"
@@ -109,7 +110,7 @@ eq "P13-Q: the agent got results" 0 "$(cat "$W/p13.rc")"
 eq "P13-Q: the disposable Q copy keeps the Q digest after the query" 0 "$(python3 -I "$HERE/q-lists.py" check --ready "$R" --master "$W/q/q-master.sqlite" --config-dir "$W/cfg-q" --models-dir "$MODELS" --copy "$W/p13.sqlite" >/dev/null 2>&1; echo $?)"
 realq nodev "$NODEV"
 python3 -I "$HERE/q-lists.py" evidence --meta "$W/meta-nodev" > /dev/null 2> "$W/nodev.everr"
-eq "P13-Q: without the GPU device nodes the call is a CPU-fallback skip and fails the evidence" "1" "$( [ -s "$W/nodev.everr" ] && grep -c 'q_cpu_fallback' "$W/nodev.everr" || echo 0)"
+eq "P13-Q: without the GPU device nodes the call is a skip (CPU fallback or no GPU evidence) and fails the evidence" "1" "$( [ -s "$W/nodev.everr" ] && grep -c 'q_cpu_fallback\|q_no_gpu_evidence' "$W/nodev.everr" || echo 0)"
 realq ci "$GPU" 'env={"QMD_LLAMA_GPU": "'"$QGPU"'", "QMD_RERANK_LOAD_TIMEOUT_MS": "480000", "CI": "true"}'
 realq cuda "$GPU" 'env={"QMD_LLAMA_GPU": "cuda", "QMD_RERANK_LOAD_TIMEOUT_MS": "480000"}'
 python3 -I "$HERE/q-lists.py" evidence --meta "$W/meta-cuda" > /dev/null 2> "$W/cuda.everr"

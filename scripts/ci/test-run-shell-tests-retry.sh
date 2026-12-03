@@ -129,7 +129,7 @@ if [ -n "$sb27" ]; then
 mkdir -p "$sb27/scripts/ci" "$sb27/scripts/lib" "$sb27/scripts/cr" "$sb27/docs"
 cp "$RUNNER" "$sb27/scripts/ci/run-shell-tests.sh"
 cp "$src27/scripts/cr/impacted-suites.sh" "$src27/scripts/cr/anchor-handoff.sh" "$sb27/scripts/cr/"
-for lib27 in chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh; do
+for lib27 in chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh; do
   cp "$src27/scripts/lib/$lib27" "$sb27/scripts/lib/$lib27"
 done
 T27_LOG="$sb27/ran.log"
@@ -391,6 +391,7 @@ SHEOF
 cat > "$sb29/scripts/test-capstuck.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$CAP29_DIR/stuck.runs"
+echo "FAIL: a row of its own (want 'a' got 'b')"
 sleep 30
 SHEOF
 # test-capskip.sh overruns the cap on its first attempt and exits 0 through a SKIP line on the second.
@@ -523,6 +524,7 @@ mkdir -p "$sb32/scripts"
 cat > "$sb32/scripts/test-stuck32.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$CAP32_DIR/stuck.runs"
+echo "FAIL: a row of its own (want 'a' got 'b')"
 sleep 30
 SHEOF
 chmod +x "$sb32/scripts/test-stuck32.sh"
@@ -672,6 +674,7 @@ SHEOF
 cat > "$sb35/scripts/test-plaincap35.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$CAP35_DIR/plaincap.runs"
+echo "FAIL: a row of its own (want 'a' got 'b')"
 sleep 30
 SHEOF
 cat > "$sb35/scripts/test-quarfail35.sh" <<'SHEOF'

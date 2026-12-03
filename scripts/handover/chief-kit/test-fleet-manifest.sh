@@ -410,6 +410,337 @@ check 'lost control still permits identity-matched unknown settlement' 0 "$rc"
 bash "$SCRIPT" attempt bind "$am" "$bd" --attempt-id B4 >/dev/null 2>&1; rc=$?
 check 'lost control refuses new bind' 1 "$rc"
 
+m10="$tmp/m10/chief.fleet.json"; mkdir -p "$tmp/m10"
+free="$tmp/m10/queue-lock-free"; printf '#!/bin/bash\nexit 0\n' > "$free"; chmod +x "$free"
+fresh="$tmp/m10/HIMMEL-10-N80-fresh.md"; printf '# worker\n\n## Results\n' > "$fresh"
+started="$tmp/m10/HIMMEL-11-N81-started.md"; printf '# worker\n\n## Results\n\n- 10:00 LIVE — started\n' > "$started"
+TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" add "$m10" --lane native "$fresh" "$started" >/dev/null 2>&1; rc=$?
+check '10. a plain add of a fresh and a started doc succeeds' 0 "$rc"
+check '10. the doc with no session is written as a pending row' pending "$(jq -r --arg d "$fresh" '.workers[] | select(.doc == $d) | .registration // "live"' "$m10")"
+check '10. the doc with a LIVE bullet is written as a live row' live "$(jq -r --arg d "$started" '.workers[] | select(.doc == $d) | .registration // "live"' "$m10")"
+onit="$tmp/m10/HIMMEL-12-N82-onit.md"; printf '# worker\n\n## Results\n' > "$onit"
+WORKER_SESSION_DOC="$onit" python3 -c 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(30)' & live=$!
+sleep .2
+TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" add "$m10" --lane native "$onit" >/dev/null 2>&1; rc=$?
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+check '10. a plain add of a doc a claude session is on succeeds' 0 "$rc"
+check '10. the doc a claude session is on is written as a live row' live "$(jq -r --arg d "$onit" '.workers[] | select(.doc == $d) | .registration // "live"' "$m10")"
+
+mkdir -p "$tmp/m11"
+m11="$tmp/m11/chief.fleet.json"
+t1="$tmp/m11/HIMMEL-10798-N1-t3-a-2026-11-24.md"; t2="$tmp/m11/T3ASK-abcd1234-2026-11-24.md"; t3d="$tmp/m11/T3ASK-ffff0000-2026-11-24.md"
+bash "$SCRIPT" add "$m11" --lane t3 --lockless --pending "$t1" "$t2" >/dev/null 2>&1; rc=$?
+check '11. add --lane t3 --lockless is accepted' 0 "$rc"
+check '11. the t3 lane is stored' t3 "$(jq -r --arg d "$t1" '.workers[] | select(.doc == $d) | .lane' "$m11")"
+bash "$SCRIPT" t3 set "$m11" "$t1" --thread pending >/dev/null 2>&1; rc=$?
+check '11. t3 set --thread pending succeeds' 0 "$rc"
+check '11. t3 set stores t3_thread on that row' pending "$(jq -r --arg d "$t1" '.workers[] | select(.doc == $d) | .t3_thread' "$m11")"
+check '11. t3 set leaves the other row alone' null "$(jq -r --arg d "$t2" '.workers[] | select(.doc == $d) | .t3_thread // "null"' "$m11")"
+bash "$SCRIPT" t3 set "$m11" "$t2" --thread 'thr:abc_1-2' --kind ask --notice pending:0 >/dev/null 2>&1; rc=$?
+check '11. t3 set takes thread, kind and notice in one write' 0 "$rc"
+check '11. the three fields land together' 'thr:abc_1-2 ask pending:0' "$(jq -r --arg d "$t2" '.workers[] | select(.doc == $d) | "\(.t3_thread) \(.t3_kind) \(.t3_notice)"' "$m11")"
+bash "$SCRIPT" t3 set "$m11" "$t2" --notice sent >/dev/null 2>&1; rc=$?
+check '11. a later set changes only the field named' 'thr:abc_1-2 ask sent' "$(jq -r --arg d "$t2" '.workers[] | select(.doc == $d) | "\(.t3_thread) \(.t3_kind) \(.t3_notice)"' "$m11")"
+before="$(cat "$m11")"
+bash "$SCRIPT" t3 set "$m11" "$t3d" --thread x1 >/dev/null 2>&1; rc=$?
+check '11. t3 set on an unlisted doc is refused (rc 1)' 1 "$rc"
+check '11. and writes nothing' "$before" "$(cat "$m11")"
+for badargs in "--thread bad/id" "--thread ''" "--kind other" "--notice pending:9" "--notice weird" "--bogus x" ""; do
+    eval "bash \"\$SCRIPT\" t3 set \"\$m11\" \"\$t1\" $badargs" >/dev/null 2>&1; rc=$?
+    check "11. t3 set with [$badargs] is a usage error (rc 2)" 2 "$rc"
+done
+bash "$SCRIPT" t3 set "$m11" "rel.md" --thread x1 >/dev/null 2>&1; rc=$?
+check '11. t3 set with a relative doc is a usage error (rc 2)' 2 "$rc"
+check '11. the refused sets wrote nothing' "$before" "$(cat "$m11")"
+printf 'not json\n' > "$tmp/m11/bad.fleet.json"
+bash "$SCRIPT" t3 set "$tmp/m11/bad.fleet.json" "$t1" --thread x1 >/dev/null 2>&1; rc=$?
+check '11. t3 set refuses an invalid manifest (rc 1)' 1 "$rc"
+check '11. and leaves it untouched' 'not json' "$(cat "$tmp/m11/bad.fleet.json")"
+bash "$SCRIPT" t3 set "$tmp/m11/none.fleet.json" "$t1" --thread x1 >/dev/null 2>&1; rc=$?
+check '11. t3 set on a missing manifest is refused (rc 1)' 1 "$rc"
+bash "$SCRIPT" add "$m11" --lane t3 --lockless "$t2" >/dev/null 2>&1
+check '11. a repeated add keeps the t3_* fields' 'thr:abc_1-2 ask sent' "$(jq -r --arg d "$t2" '.workers[] | select(.doc == $d) | "\(.t3_thread) \(.t3_kind) \(.t3_notice)"' "$m11")"
+mkdir -p "$tmp/shim"
+printf '#!/bin/sh\necho x >> "%s/mv.log"\nexec /bin/mv "$@"\n' "$tmp" > "$tmp/shim/mv"; chmod +x "$tmp/shim/mv"
+: > "$tmp/mv.log"
+PATH="$tmp/shim:$PATH" bash "$SCRIPT" t3 unbind "$m11" 'thr:abc_1-2' >/dev/null 2>&1; rc=$?
+check '11. t3 unbind succeeds' 0 "$rc"
+check '11. t3 unbind removes the row' 1 "$(jq '.workers | length' "$m11")"
+check '11. t3 unbind records the tombstone' 'thr:abc_1-2' "$(jq -r '.t3_tombstones[0].thread' "$m11")"
+check '11. the tombstone carries a reason and a time' 'unbound yes' "$(jq -r '.t3_tombstones[0] | "\(.reason) \(if (.at | test("^[0-9]{4}-")) then "yes" else "no" end)"' "$m11")"
+check '11. row removal and tombstone are one rewrite (one rename)' 1 "$(wc -l < "$tmp/mv.log" | tr -d ' ')"
+bash "$SCRIPT" t3 unbind "$m11" 'thr:abc_1-2' >/dev/null 2>&1; rc=$?
+check '11. a second unbind of the same thread is rc 0' 0 "$rc"
+check '11. and adds no second tombstone' 1 "$(jq '.t3_tombstones | length' "$m11")"
+bash "$SCRIPT" t3 unbind "$m11" thr-refused --reason refused:gitleaks >/dev/null 2>&1; rc=$?
+check '11. unbind of a thread with no row writes a reasoned tombstone' 'thr-refused refused:gitleaks 1' "$(jq -r '.t3_tombstones[1] | "\(.thread) \(.reason)"' "$m11") $(jq '.workers | length' "$m11")"
+for badargs in "bad/id" "x --reason 'A B'" "x --reason ''" "x extra" ""; do
+    eval "bash \"\$SCRIPT\" t3 unbind \"\$m11\" $badargs" >/dev/null 2>&1; rc=$?
+    check "11. t3 unbind with [$badargs] is a usage error (rc 2)" 2 "$rc"
+done
+check '11. the refused unbinds wrote nothing' 2 "$(jq '.t3_tombstones | length' "$m11")"
+cp "$m11" "$tmp/m11/copy.fleet.json"
+check '11. a cp of the manifest keeps the tombstones' "$(jq -c '.t3_tombstones' "$m11")" "$(jq -c '.t3_tombstones' "$tmp/m11/copy.fleet.json")"
+check '11. and a doc that lists still lists' "$t1" "$(bash "$SCRIPT" list "$m11" 2>/dev/null)"
+( flock -x 8; sleep 2 ) 8>>"$m11.lock" & holder=$!
+sleep 0.4
+bash "$SCRIPT" t3 set "$m11" "$t1" --thread held1 >/dev/null 2>&1 & setter=$!
+sleep 0.6
+check '11. t3 set waits while the manifest lock is held' pending "$(jq -r --arg d "$t1" '.workers[] | select(.doc == $d) | .t3_thread' "$m11")"
+wait "$setter"; wait "$holder"
+check '11. and lands once the lock is free' held1 "$(jq -r --arg d "$t1" '.workers[] | select(.doc == $d) | .t3_thread' "$m11")"
+m11b="$tmp/m11/race.fleet.json"
+i=1; pids=""
+while [ "$i" -le 8 ]; do bash "$SCRIPT" add "$m11b" --lane t3 --lockless "$tmp/m11/T3ASK-r$i-d.md" >/dev/null 2>&1; i=$((i + 1)); done
+i=1
+while [ "$i" -le 8 ]; do
+    bash "$SCRIPT" t3 set "$m11b" "$tmp/m11/T3ASK-r$i-d.md" --thread "t$i" >/dev/null 2>&1 &
+    pids="$pids $!"; i=$((i + 1))
+done
+for p in $pids; do wait "$p"; done
+check '11. eight concurrent t3 sets all land' 8 "$(jq '[.workers[] | select(.t3_thread != null)] | length' "$m11b")"
+m11c="$tmp/m11/guard.fleet.json"
+g1="$tmp/m11/G1-N1-a.md"; g2="$tmp/m11/G2-N2-b.md"
+bash "$SCRIPT" add "$m11c" --lane t3 --lockless "$g1" "$g2" >/dev/null 2>&1
+bash "$SCRIPT" t3 set "$m11c" "$g1" --thread uniq1 >/dev/null 2>&1; rc=$?
+check '11. a first thread binds' 0 "$rc"
+bash "$SCRIPT" t3 set "$m11c" "$g1" --thread uniq1 >/dev/null 2>&1; rc=$?
+check '11. setting the same thread on the same row again is fine (rc 0)' 0 "$rc"
+bash "$SCRIPT" t3 set "$m11c" "$g2" --thread uniq1 >/dev/null 2>&1; rc=$?
+check '11. a thread another row holds is refused under the lock (rc 1)' 1 "$rc"
+check '11. and the second row stays unbound' null "$(jq -r --arg d "$g2" '.workers[] | select(.doc == $d) | .t3_thread // "null"' "$m11c")"
+bash "$SCRIPT" t3 set "$m11c" "$g1" --thread pending >/dev/null 2>&1
+bash "$SCRIPT" t3 set "$m11c" "$g2" --thread pending >/dev/null 2>&1; rc=$?
+check '11. pending is shared by path A rows (rc 0)' 0 "$rc"
+bash "$SCRIPT" t3 unbind "$m11c" tomb9 --reason refused:gitleaks >/dev/null 2>&1
+bash "$SCRIPT" t3 set "$m11c" "$g1" --thread tomb9 >/dev/null 2>&1; rc=$?
+check '11. a tombstoned thread cannot be set again (rc 1)' 1 "$rc"
+check '11. and the row keeps its value' pending "$(jq -r --arg d "$g1" '.workers[] | select(.doc == $d) | .t3_thread' "$m11c")"
+usage_text="$(bash "$SCRIPT" 2>&1)"
+case "$usage_text" in *'lowercase word: native, claudex, openrouter, deepseek, t3'*) usage_names=yes ;; *) usage_names=no ;; esac
+check '11. the usage text names lane t3' yes "$usage_names"
+
+d12="$tmp/m12"; mkdir -p "$d12"
+m12="$d12/chief-a.fleet.json"; m12b="$d12/chief-b.fleet.json"
+gone="$d12/HIMMEL-12-N90-gone.md"
+wrapped="$d12/HIMMEL-12-N91-wrapped.md"; printf '# w\n\n## Results\n\n- 10:00 LIVE — x\n- 11:00 WRAPPED — done\n' > "$wrapped"
+held="$d12/HIMMEL-12-N92-held.md"; printf '# w\n\n## Results\n\n- 11:00 WRAPPED — done\n' > "$held"
+onproc="$d12/HIMMEL-12-N93-onproc.md"
+open="$d12/HIMMEL-12-N94-open.md"; printf '# w\n\n## Results\n\n- 10:00 LIVE — x\n' > "$open"
+race="$d12/HIMMEL-12-N95-race.md"
+touch -d '2 hours ago' "$wrapped" "$held" "$open"
+lock12="$d12/queue-lock"
+# shellcheck disable=SC2016
+printf '#!/bin/bash\ncase "$2" in\n  */HIMMEL-12-N92-*) exit 11 ;;\n  */HIMMEL-12-N95-*) n=$(cat "%s/n95" 2>/dev/null || echo 0); echo $((n + 1)) > "%s/n95"; [ "$n" -lt 1 ] || exit 11 ;;\nesac\nexit 0\n' "$d12" "$d12" > "$lock12"
+chmod +x "$lock12"
+printf '{"schema":1,"keep_me":1,"workers":[{"doc":"%s","label":"N90"},{"doc":"%s","label":"N91"},{"doc":"%s","label":"N92"}]}\n' "$gone" "$wrapped" "$held" > "$m12"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N93"},{"doc":"%s","label":"N94"},{"doc":"%s","label":"N95"}]}\n' "$onproc" "$open" "$race" > "$m12b"
+before_a="$(cat "$m12")"; before_b="$(cat "$m12b")"
+WORKER_SESSION_DOC="$onproc" python3 -c 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(60)' & live12=$!
+sleep .2
+dry="$(TICKET_STATUS_QUEUE_LOCK="$lock12" bash "$SCRIPT" retire "$m12" 2>/dev/null)"; rc=$?
+check '12. a dry run succeeds (rc 0)' 0 "$rc"
+check '12. the dry run rewrites no manifest' "$before_a|$before_b" "$(cat "$m12")|$(cat "$m12b")"
+check '12. the dry run lists a gone doc with its proof' 1 "$(grep -c "^would-retire	$m12	N90	$gone	lock free, no live session, doc gone$" <<<"$dry")"
+check '12. the dry run lists a wrapped doc with its proof' 1 "$(grep -c "^would-retire	$m12	N91	$wrapped	lock free, no live session, newest marker WRAPPED$" <<<"$dry")"
+check '12. a row whose lock is held is kept' 1 "$(grep -c "^keep	$m12	N92	$held	lock held$" <<<"$dry")"
+check '12. a row a live claude session is on is kept, though its doc is gone' 1 "$(grep -c "^keep	$m12b	N93	$onproc	live session$" <<<"$dry")"
+check '12. a row whose doc is not wrapped is kept' 1 "$(grep -c "^keep	$m12b	N94	$open	newest marker LIVE, not wrapped$" <<<"$dry")"
+check '12. the sibling manifest is swept too' 1 "$(grep -c "^would-retire	$m12b	N95	$race	" <<<"$dry")"
+check '12. the dry run names every row once' 6 "$(grep -c . <<<"$dry")"
+rm -f "$d12/n95"
+out="$(TICKET_STATUS_QUEUE_LOCK="$lock12" bash "$SCRIPT" retire "$m12" --apply 2>/dev/null)"; rc=$?
+kill "$live12" 2>/dev/null; wait "$live12" 2>/dev/null
+check '12. the apply succeeds (rc 0)' 0 "$rc"
+check '12. the apply prints each row it retired' "retired	$m12	N90	$gone	lock free, no live session, doc gone
+retired	$m12	N91	$wrapped	lock free, no live session, newest marker WRAPPED" "$(grep '^retired' <<<"$out")"
+check '12. the proven-gone rows leave the manifest and the held row stays' "$held" "$(jq -r '.workers[].doc' "$m12")"
+check '12. a key the writer does not own survives the rewrite' 1 "$(jq -r '.keep_me' "$m12")"
+check '12. the live-session and not-wrapped rows stay' "$onproc
+$open
+$race" "$(jq -r '.workers[].doc' "$m12b")"
+check '12. a row whose lock is taken before the rewrite is kept by the re-check under the lock' 1 "$(grep -c "^keep	$m12b	N95	$race	lock held$" <<<"$out")"
+TICKET_STATUS_QUEUE_LOCK="$lock12" bash "$SCRIPT" retire "$m12" --force >/dev/null 2>&1; rc=$?
+check '12. an unknown retire flag is a usage error (rc 2)' 2 "$rc"
+d12c="$tmp/m12c"; mkdir -p "$d12c"
+m12c="$d12c/chief.fleet.json"
+managed="$d12c/HIMMEL-12-N96-managed.md"; gone2="$d12c/HIMMEL-12-N97-gone.md"
+printf '{"schema":1,"attempts":{"a1":{"doc":"%s","phase":"launched"}}}\n' "$managed" > "$d12c/fleet-control.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N96"},{"doc":"%s","label":"N97"}]}\n' "$managed" "$gone2" > "$m12c"
+before_c="$(cat "$m12c")"
+out="$(TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12c" 2>/dev/null)"
+check '12. a managed attempt of the anchor is kept, though its doc is gone' 1 "$(grep -c "^keep	$m12c	N96	$managed	managed attempt$" <<<"$out")"
+PATH="$tmp/fail-bin:$PATH" TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12c" --apply >"$d12c/out" 2>"$d12c/err"; rc=$?
+check '12. a failed rewrite exits 1' 1 "$rc"
+check '12. and says the rewrite failed' 1 "$(grep -c "^fleet-manifest: cannot write $m12c$" "$d12c/err")"
+check '12. and reports no row as retired' 0 "$(grep -c '^retired' "$d12c/out")"
+check '12. and leaves the manifest as it was' "$before_c" "$(cat "$m12c")"
+: > "$d12c/fleet-control.json"
+TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12c" --apply >"$d12c/out" 2>"$d12c/err"; rc=$?
+check '12. an empty fleet-control.json refuses the retire (rc 1)' 1 "$rc"
+check '12. and names the unread anchor' 1 "$(grep -c "^fleet-manifest: cannot read $d12c/fleet-control.json$" "$d12c/err")"
+check '12. and nothing is retired' "$before_c" "$(cat "$m12c")"
+printf '{"schema":1,"attempts":false}\n' > "$d12c/fleet-control.json"
+TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12c" --apply >"$d12c/out" 2>"$d12c/err"; rc=$?
+check '12. a fleet-control.json whose attempts is not an object refuses the retire (rc 1)' 1 "$rc"
+check '12. and names the unread anchor too' 1 "$(grep -c "^fleet-manifest: cannot read $d12c/fleet-control.json$" "$d12c/err")"
+check '12. and nothing is retired either' "$before_c" "$(cat "$m12c")"
+d12d="$tmp/m12d"; mkdir -p "$d12d"
+m12d="$d12d/chief.fleet.json"; late="$d12d/HIMMEL-12-N98-late.md"
+lock12d="$d12d/queue-lock"
+# shellcheck disable=SC2016
+printf '#!/bin/bash\nn=$(cat "%s/n" 2>/dev/null || echo 0); echo $((n + 1)) > "%s/n"\n[ "$n" -ge 1 ] || exit 0\nWORKER_SESSION_DOC="$2" python3 -c "import ctypes,time; ctypes.CDLL(None).prctl(15,b\\"claude\\",0,0,0); time.sleep(60)" & echo $! > "%s/pid"\ni=0; until [ "$(cat /proc/$!/comm 2>/dev/null)" = claude ] || [ "$i" -ge 100 ]; do i=$((i + 1)); sleep .05; done\nexit 0\n' "$d12d" "$d12d" "$d12d" > "$lock12d"
+chmod +x "$lock12d"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N98"}]}\n' "$late" > "$m12d"
+out="$(TICKET_STATUS_QUEUE_LOCK="$lock12d" bash "$SCRIPT" retire "$m12d" --apply 2>/dev/null)"; rc=$?
+kill "$(cat "$d12d/pid" 2>/dev/null)" 2>/dev/null
+check '12. the apply with a late session succeeds (rc 0)' 0 "$rc"
+check '12. a session that starts on a candidate during the locked re-check keeps its row' "keep	$m12d	N98	$late	live session" "$out"
+check '12. and the row stays in the manifest' "$late" "$(jq -r '.workers[].doc' "$m12d")"
+mkdir -p "$d12d/real"; ln -s real "$d12d/link"
+m12e="$d12d/link.fleet.json"; viaLink="$d12d/link/HIMMEL-12-N99-late.md"
+rm -f "$d12d/n" "$d12d/pid"
+# shellcheck disable=SC2016
+sed -e 's|WORKER_SESSION_DOC="$2"|WORKER_SESSION_DOC="'"$(cd -P "$d12d/real" && pwd -P)"'/${2##*/}"|' "$lock12d" > "$d12d/queue-lock-phys"; chmod +x "$d12d/queue-lock-phys"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N99","lane":"native"}]}\n' "$viaLink" > "$m12e"
+rm -f "$m12d"
+out="$(TICKET_STATUS_QUEUE_LOCK="$d12d/queue-lock-phys" bash "$SCRIPT" retire "$m12e" --apply 2>/dev/null)"; rc=$?
+kill "$(cat "$d12d/pid" 2>/dev/null)" 2>/dev/null
+check '12. the apply with a late session on the physical path succeeds (rc 0)' 0 "$rc"
+check '12. a late session on the physical path of a candidate keeps its row' "keep	$m12e	N99	$viaLink	live session" "$out"
+d12f="$tmp/m12f"; mkdir -p "$d12f/bin"
+m12f="$d12f/chief.fleet.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N89"}]}\n' "$d12f/HIMMEL-12-N89-gone.md" > "$m12f"
+before_f="$(cat "$m12f")"
+printf '#!/bin/bash\ncase " $* " in *" --arg drop "*) : > "%s/hit"; "%s" "$@" | head -c 10; exit 1 ;; esac\nexec "%s" "$@"\n' "$d12f" "$(command -v jq)" "$(command -v jq)" > "$d12f/bin/jq"
+chmod +x "$d12f/bin/jq"
+PATH="$d12f/bin:$PATH" TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12f" --apply >"$d12f/out" 2>/dev/null; rc=$?
+check '12. a rewrite whose jq dies mid-output exits 1' 1 "$rc"
+check '12. and the failing jq was the rewrite' yes "$([ -e "$d12f/hit" ] && echo yes)"
+check '12. and leaves the manifest whole' "$before_f" "$(cat "$m12f")"
+check '12. and reports no row as retired' 0 "$(grep -c '^retired' "$d12f/out")"
+d12g="$tmp/m12g"; mkdir -p "$d12g"
+m12g="$d12g/chief.fleet.json"; fresh12="$d12g/HIMMEL-12-N87-fresh.md"
+printf '# w\n\n## Results\n\n- 11:00 WRAPPED — done\n' > "$fresh12"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N87"}]}\n' "$fresh12" > "$m12g"
+out="$(TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12g" --apply 2>/dev/null)"; rc=$?
+check '12. the apply over a doc that just wrapped succeeds (rc 0)' 0 "$rc"
+check '12. a doc that wrapped under 1 h ago keeps its row' "keep	$m12g	N87	$fresh12	doc changed under 1 h ago" "$out"
+check '12. and the row stays in the manifest' "$fresh12" "$(jq -r '.workers[].doc' "$m12g")"
+touch -d '2 hours ago' "$fresh12"
+out="$(TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12g" 2>/dev/null)"
+check '12. the same doc an hour older is retired' "would-retire	$m12g	N87	$fresh12	lock free, no live session, newest marker WRAPPED" "$out"
+target12="$d12g/target.md"; link12="$d12g/HIMMEL-12-N86-link.md"
+printf '# w\n\n## Results\n\n- 11:00 WRAPPED — done\n' > "$target12"; touch -d '2 hours ago' "$target12"; ln -s target.md "$link12"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N86"}]}\n' "$link12" > "$m12g"
+out="$(TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12g" 2>/dev/null)"
+check '12. a doc that is a symlink keeps its row, even to an old WRAPPED target' "keep	$m12g	N86	$link12	doc is a symlink" "$out"
+
+d13="$tmp/yotamleo/reg13"; mkdir -p "$d13" "$tmp/home13/.claude/handover" "$tmp/ghbin" "$tmp/gitrepo15/sub"
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git init -q "$tmp/gitrepo15"
+cat > "$tmp/ghbin/gh" <<'STUB'
+#!/bin/bash
+case "$*" in *"pr list"*) ;; *) exit 0 ;; esac
+d=${0%/*}
+echo "GH_REPO=${GH_REPO-unset} $(pwd -P)" >> "$d/calls"
+n=$(cat "$d/count" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/count"
+[ ! -e "$d/fail" ] || exit 1
+if [ "$n" -ge 1 ] && [ -e "$d/after" ]; then cat "$d/after"; else cat "$d/list"; fi
+STUB
+chmod +x "$tmp/ghbin/gh"
+printf '{"repos":{"reg13":{"path":"%s","user":"yotamleo"}}}\n' "$tmp/gitrepo15" > "$tmp/home13/.claude/handover/registry.json"
+real_home="$HOME"; HOME="$tmp/home13"; export HOME
+real_path="$PATH"; PATH="$tmp/ghbin:$PATH"; export PATH
+m13="$d13/chief.fleet.json"
+mk13() { printf '# w\n\n## Results\n\n%s\n' "$2" > "$d13/$1.md"; touch -d "$3" "$d13/$1.md"; }
+mk13 TKT-31-N1301-blocked '- 10:00 LIVE — x
+- 11:00 BLOCKED — waiting' '5 days ago'
+mk13 TKT-32-N1302-pr '- 11:00 BLOCKED — waiting' '5 days ago'
+mk13 TKT-33-N1303-nomarker '' '5 days ago'
+mk13 TKT-34-N1304-lock '- 11:00 BLOCKED — waiting' '5 days ago'
+mk13 TKT-35-N1305-session '- 11:00 BLOCKED — waiting' '5 days ago'
+mk13 TKT-36-N1306-succ '- 11:00 SUCCESSION accepted: a replaces b' '5 days ago'
+mk13 TKT-37-N1307-fresh '- 11:00 BLOCKED — waiting' '1 day ago'
+mk13 TKT-38-N1308-otherpr '- 11:00 LIVE — x' '9 days ago'
+lock13="$d13/queue-lock"
+# shellcheck disable=SC2016
+printf '#!/bin/bash\ncase "$2" in\n  */TKT-34-*) exit 11 ;;\nesac\nexit 0\n' > "$lock13"; chmod +x "$lock13"
+prs13="$tmp/ghbin/list"; printf 'fix/TKT-32-some-fix\nfix/tkt-381-another\nmain-x\n' > "$prs13"
+: > "$d13/workers"
+for n in blocked pr nomarker lock session succ fresh otherpr; do ls "$d13"/TKT-3?-N13??-"$n".md >> "$d13/workers"; done
+jq -R -s '{schema:1, workers: (split("\n") | map(select(. != "")) | map({doc: ., label: (split("/")[-1] | split("-")[2])}))}' "$d13/workers" > "$m13"
+WORKER_SESSION_DOC="$d13/TKT-35-N1305-session.md" python3 -c 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(60)' & live13=$!
+sleep .2
+before13="$(cat "$m13")"
+dry="$(TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"; rc=$?
+check '13. the dry run succeeds (rc 0)' 0 "$rc"
+check '13. the dry run rewrites nothing' "$before13" "$(cat "$m13")"
+why13='lock free, no live session, no open PR, doc unchanged 3 days'
+check '13. a BLOCKED doc untouched for days is retired with its evidence' 1 "$(grep -c "^would-retire	$m13	N1301	$d13/TKT-31-N1301-blocked.md	$why13, newest marker BLOCKED$" <<<"$dry")"
+check '13. a doc with no marker untouched for days is retired' 1 "$(grep -c "^would-retire	$m13	N1303	$d13/TKT-33-N1303-nomarker.md	$why13, no marker$" <<<"$dry")"
+check '13. a SUCCESSION doc untouched for days is retired' 1 "$(grep -c "^would-retire	$m13	N1306	$d13/TKT-36-N1306-succ.md	$why13, newest marker SUCCESSION$" <<<"$dry")"
+check '13. a row with an open PR on its ticket is kept' 1 "$(grep -c "^keep	$m13	N1302	$d13/TKT-32-N1302-pr.md	open PR names its ticket$" <<<"$dry")"
+check '13. a row whose lock is held is kept' 1 "$(grep -c "^keep	$m13	N1304	$d13/TKT-34-N1304-lock.md	lock held$" <<<"$dry")"
+check '13. a row a live claude session is on is kept' 1 "$(grep -c "^keep	$m13	N1305	$d13/TKT-35-N1305-session.md	live session$" <<<"$dry")"
+check '13. a BLOCKED doc changed under 3 days ago is kept' 1 "$(grep -c "^keep	$m13	N1307	$d13/TKT-37-N1307-fresh.md	newest marker BLOCKED, not wrapped$" <<<"$dry")"
+check '13. an open PR on a ticket sharing only a digit prefix does not keep the row' 1 "$(grep -c "^would-retire	$m13	N1308	" <<<"$dry")"
+dry="$(FLEET_RETIRE_STALE_DAYS=10 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+check '13. a longer FLEET_RETIRE_STALE_DAYS keeps the five-day-old rows' 0 "$(grep -c '^would-retire' <<<"$dry")"
+check '13. and names all eight rows as kept' 8 "$(grep -c '^keep' <<<"$dry")"
+dry="$(FLEET_RETIRE_STALE_DAYS=010 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+check '13. a zero-padded FLEET_RETIRE_STALE_DAYS counts as decimal, not octal' 0 "$(grep -c '^would-retire' <<<"$dry")"
+: > "$tmp/ghbin/fail"
+dry="$(TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+rm -f "$tmp/ghbin/fail"
+check '13. open PRs that cannot be read keep every evidence-only row' 5 "$(grep -c "	open PRs not ruled out$" <<<"$dry")"
+out="$(TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" --apply 2>/dev/null)"; rc=$?
+kill "$live13" 2>/dev/null; wait "$live13" 2>/dev/null
+check '13. the apply succeeds (rc 0)' 0 "$rc"
+check '13. the apply retires the four gone rows' 4 "$(grep -c '^retired' <<<"$out")"
+check '13. and only the live-evidence rows stay' "N1302
+N1304
+N1305
+N1307" "$(jq -r '.workers[].label' "$m13")"
+d14="$tmp/yotamleo/other14"; mkdir -p "$d14"
+m14="$d14/chief.fleet.json"
+printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$d14/TKT-41-N1401-pr.md"; touch -d '5 days ago' "$d14/TKT-41-N1401-pr.md"
+printf '# w\n\n## Results\n\n- 11:00 WRAPPED — done\n' > "$d14/TKT-42-N1402-wrapped.md"; touch -d '5 days ago' "$d14/TKT-42-N1402-wrapped.md"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1401"},{"doc":"%s","label":"N1402"}]}\n' "$d14/TKT-41-N1401-pr.md" "$d14/TKT-42-N1402-wrapped.md" > "$m14"
+dry="$(FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m14" 2>/dev/null)"
+check '14. a bucket with no registered repo keeps a row whose PRs cannot be checked' 1 "$(grep -c "^keep	$m14	N1401	$d14/TKT-41-N1401-pr.md	repo unknown$" <<<"$dry")"
+check '14. and a wrapped row there is still retired by its marker' 1 "$(grep -c "^would-retire	$m14	N1402	" <<<"$dry")"
+out="$(FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m14" --apply 2>/dev/null)"
+check '14. the apply leaves the unchecked row in the manifest' "$d14/TKT-41-N1401-pr.md" "$(jq -r '.workers[].doc' "$m14")"
+HOME="$real_home"; export HOME
+mkdir -p "$tmp/home15/.claude/handover" "$tmp/yotamleo/reg15a" "$tmp/yotamleo/reg15b" "$tmp/yotamleo/reg16"
+printf '{"repos":{"reg15a":{"path":"%s","user":"yotamleo"},"reg15b":{"path":"%s","user":"yotamleo"},"reg16":{"path":"%s","user":"yotamleo"}}}\n' "$tmp/gitrepo15/sub" "$tmp/gitrepo15" "$tmp/gitrepo15" > "$tmp/home15/.claude/handover/registry.json"
+printf 'fix/tkt-51-something\n' > "$tmp/ghbin/list"
+rm -f "$tmp/ghbin/calls" "$tmp/ghbin/count"
+for b in reg15a reg15b; do
+    for k in 51:pr 52:gone; do
+        printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$tmp/yotamleo/$b/TKT-${k%%:*}-N15${k%%:*}-${k##*:}.md"; touch -d '5 days ago' "$tmp/yotamleo/$b/TKT-${k%%:*}-N15${k%%:*}-${k##*:}.md"
+    done
+    printf '{"schema":1,"workers":[{"doc":"%s/TKT-51-N1551-pr.md","label":"N1551"},{"doc":"%s/TKT-52-N1552-gone.md","label":"N1552"}]}\n' "$tmp/yotamleo/$b" "$tmp/yotamleo/$b" > "$tmp/yotamleo/$b/chief.fleet.json"
+done
+dry="$(GH_REPO=other/repo HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$tmp/yotamleo/reg15a/chief.fleet.json" 2>/dev/null)"
+check '15. a registered path inside another checkout keeps its rows' 2 "$(grep -c "	open PRs not ruled out$" <<<"$dry")"
+check '15. and asks gh nothing' no "$([ -e "$tmp/ghbin/calls" ] && echo yes || echo no)"
+dry="$(GH_REPO=other/repo HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$tmp/yotamleo/reg15b/chief.fleet.json" 2>/dev/null)"
+check '15. a registered repo root is asked, and an open PR on the ticket keeps the row' 1 "$(grep -c "^keep	.*N1551.*open PR names its ticket$" <<<"$dry")"
+check '15. a ticket with no open PR there is retired' 1 "$(grep -c "^would-retire	.*N1552" <<<"$dry")"
+check '15. gh never sees the inherited GH_REPO' 0 "$(grep -c -v '^GH_REPO=unset ' "$tmp/ghbin/calls")"
+check '15. gh runs in the registered repo root' 0 "$(grep -c -v "^GH_REPO=unset $(cd -P "$tmp/gitrepo15" && pwd -P)\$" "$tmp/ghbin/calls")"
+d16="$tmp/yotamleo/reg16"; m16="$d16/chief.fleet.json"
+printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$d16/TKT-61-N1661-late.md"; touch -d '5 days ago' "$d16/TKT-61-N1661-late.md"
+printf '{"schema":1,"workers":[{"doc":"%s/TKT-61-N1661-late.md","label":"N1661"}]}\n' "$d16" > "$m16"
+printf 'main-x\n' > "$tmp/ghbin/list"; printf 'fix/tkt-61-opened-late\n' > "$tmp/ghbin/after"
+rm -f "$tmp/ghbin/count"
+out="$(HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m16" --apply 2>/dev/null)"
+check '16. a PR opened after the first read and before the rewrite keeps the row' "keep	$m16	N1661	$d16/TKT-61-N1661-late.md	open PR names its ticket" "$out"
+check '16. and the row stays in the manifest' "$d16/TKT-61-N1661-late.md" "$(jq -r '.workers[].doc' "$m16")"
+check '16. the open-PR list was read twice' 2 "$(cat "$tmp/ghbin/count")"
+PATH="$real_path"; export PATH
+
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-fleet-manifest.sh"
     exit 0

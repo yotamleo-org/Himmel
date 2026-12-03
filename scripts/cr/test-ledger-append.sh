@@ -2,7 +2,10 @@
 # shellcheck disable=SC2015  # A && B || C intentional in check() and final assert
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; LA="$HERE/ledger-append.sh"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
+tmp="$(mktemp -d -t cr-ledger-fixture.XXXXXX)" || exit 1
+trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
+export HOME="$tmp/home"
+mkdir -p "$HOME"
 fails=0; check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 
 CR_LEDGER="$L" bash "$LA" finding --branch b --head H1 --model m --id m-1 --severity critical --file f --line 3 --verdict agreed
@@ -1339,6 +1342,21 @@ CR_LEDGER="$SC" bash "$LA" score --head "$SC_HEAD" --model codex --critical x --
 check "score with a non-integer count is refused (rc 2)" "$?" "2"
 check "refused score writes nothing" "$(grep -c '"kind":"score"' "$SC")" "2"
 
+CR_LEDGER="$SC" bash "$LA" score --branch b --head "$SC_HEAD" --model codex --effort high --critical 0 --important 0 --suggestions 0 --raw-path /r/c.raw
+check "score --effort exits 0" "$?" "0"
+check "score --effort is recorded on the row" "$(L="$SC" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind==="score").pop();console.log(o.effort)')" "high"
+check "score without --effort has no effort field" "$(L="$SC" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind==="score")[0];console.log("effort" in o)')" "false"
+CR_LEDGER="$SC" bash "$LA" score --branch b --head "$SC_HEAD" --model codex --effort turbo --critical 0 --important 0 --suggestions 0 --raw-path /r/d.raw 2>/dev/null
+check "score with an unknown --effort is refused (rc 2)" "$?" "2"
+check "refused --effort writes nothing" "$(grep -c '"kind":"score"' "$SC")" "3"
+AE="$tmp/avail-effort.jsonl"
+CR_LEDGER="$AE" bash "$LA" avail --branch b --head EH1 --model codex --effort high --status ok
+check "avail --effort exits 0" "$?" "0"
+check "avail --effort is recorded on the row" "$(L="$AE" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).find(r=>r.kind==="avail");console.log(o.effort)')" "high"
+CR_LEDGER="$AE" bash "$LA" avail --branch b --head EH2 --model codex --status ok
+check "avail without --effort exits 0" "$?" "0"
+check "avail without --effort has no effort field" "$(L="$AE" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).find(r=>r.kind==="avail"&&r.head==="EH2");console.log("effort" in o)')" "false"
+
 # ── the JS program must reach node on stdin, never as argv ──────
 # The writer's ~37 KB program used to be `node -e '<program>'`: on Windows a
 # command line is capped at 32,767 chars, so every ledger write died with
@@ -1859,6 +1877,23 @@ check "T5b a missing list file is refused" "$(imp_rc --local-pass-file "$tmp/nop
 check "T5b one list flag without the other is refused" "$(imp_rc --local-pass-file "$LPF")" "2"
 check "T5b the refusals wrote nothing" "$(( $(wc -l < "$RS5" | tr -d ' ') - n_before ))" "1"
 
+L1L="$tmp/impacted-l1.jsonl"; : > "$L1L"
+printf 'scripts/a/test-a.sh\n' > "$LPF"; : > "$RSF"
+l1_rc() { CR_LEDGER="$L1L" bash "$LA" impacted --branch b --head "$A40" --impacted 3 --unverdicted 0 --skip 1 --rc 0 --local-pass-file "$LPF" --ruled-skip-file "$RSF" "$@" >/dev/null 2>&1; echo $?; }
+L1_GOLDEN='{"kind":"impacted","branch":"b","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","impacted_n":3,"unverdicted_n":0,"skip_n":1,"rc":0,"status":"ok","local_pass":["scripts/a/test-a.sh"],"ruled_skip":[]}'
+check "L1 no list flags: accepted" "$(l1_rc)" "0"
+check "L1 no list flags: the row equals main's golden row apart from ts" "$(tail -n 1 "$L1L" | jq -c 'del(.ts)')" "$L1_GOLDEN"
+D64=$(printf 'd%.0s' $(seq 64))
+check "L1 all three flags (40 and 64 hex): accepted" "$(l1_rc --suites-blob "$C40" --mb "$B40" --lister "$D64")" "0"
+check "L1 all three flags: the row carries them" "$(tail -n 1 "$L1L" | jq -c '[.suites_blob,.mb,.lister,.impacted_n,.local_pass]')" "[\"$C40\",\"$B40\",\"$D64\",3,[\"scripts/a/test-a.sh\"]]"
+l1_n=$(wc -l < "$L1L" | tr -d ' ')
+check "L1 one flag alone is refused" "$(l1_rc --suites-blob "$C40")" "2"
+check "L1 two flags without the third are refused" "$(l1_rc --suites-blob "$C40" --mb "$B40")" "2"
+check "L1 a short hex value is refused" "$(l1_rc --suites-blob "$C40" --mb "$B40" --lister abc123)" "2"
+check "L1 an upper-case hex value is refused" "$(l1_rc --suites-blob "$C40" --mb "$(printf '%s' "$B40" | tr b B)" --lister "$D64")" "2"
+check "L1 a path-shaped value is refused" "$(l1_rc --suites-blob ../x --mb "$B40" --lister "$D64")" "2"
+check "L1 the refusals wrote nothing" "$(wc -l < "$L1L" | tr -d ' ')" "$l1_n"
+
 # ── T1.45: security-audit rows (the verdict follows the counts) ──
 SA="$tmp/security-audit.jsonl"; : > "$SA"
 GCD="$(git rev-parse --path-format=absolute --git-common-dir)"
@@ -1901,5 +1936,179 @@ check "T1.45 a fail row by critical_n only is accepted" "$(sa_rc fail '' 1 0 0 0
 check "T1.45 rows stamp auditor codex, status ok and the hard list" "$(jq -c '[.verdict,.hard,.auditor,.status,.pr]' "$SA" | tr '\n' '|')" \
   '["pass",[],"codex","ok",7]|["flagged",[],"codex","ok",7]|["fail",["H1","H3"],"codex","ok",7]|["fail",["H5"],"codex","ok",7]|["fail",[],"codex","ok",7]|'
 check "T1.45 the row keeps its shas and report" "$(head -n1 "$SA" | jq -r '[.perspective_sha256==$p, .report_sha256==$r, .report==$f, .base_sha==$b, .critic_exit] | map(tostring) | join(",")' --arg p "$P64" --arg r "$R64" --arg f "$RPT" --arg b "$B40")" "true,true,true,true,0"
+
+RK="$tmp/rekey.jsonl"; : > "$RK"
+CR_LEDGER="$RK" bash "$LA" finding --branch b --head RKH1 --model coderabbit-outside --id cr-od-rk1 --severity sug --file f.sh --line 1331 --verdict agreed
+rk() { CR_LEDGER="$RK" bash "$LA" rekey --branch b "$@" 2>"$tmp/rekey.err"; }
+rk --head RKH1 --id cr-od-rk1 --line 1331-1331 --reason "wrong line token"
+check "rekey appends one row" "$(wc -l < "$RK" | tr -d ' ')" "2"
+check "rekey row is an amend at the ORIGINAL head carrying rekey+line" "$(L="$RK" node -e 'const rs=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse);const a=rs[1];console.log([a.kind,a.target_head,a.finding_id,a.set.rekey,a.set.line,a.reason].join(","))')" "amend,RKH1,cr-od-rk1,true,1331-1331,wrong line token"
+check "rekey leaves the finding row byte-identical" "$(head -n1 "$RK" | grep -c '"line":1331,')" "1"
+rk --head RKH1 --id cr-od-rk1 --line 1331-1340 --file g.sh --reason "second fix"
+check "a second rekey appends (latest wins in the reader)" "$(wc -l < "$RK" | tr -d ' ')" "3"
+check "rekey --file lands in the set" "$(L="$RK" node -e 'const rs=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse);console.log(rs[2].set.file)')" "g.sh"
+n0="$(wc -l < "$RK" | tr -d ' ')"
+rk --head RKH2 --id cr-od-rk1 --line 5 --reason x; check "rekey naming another head exits 3" "$?" "3"
+rk --head RKH1 --id cr-od-nope --line 5 --reason x; check "rekey naming an absent finding exits 3" "$?" "3"
+check "refused rekeys wrote nothing" "$(wc -l < "$RK" | tr -d ' ')" "$n0"
+rk --head RKH1 --id cr-od-rk1 --reason x; check "rekey without --line is refused" "$?" "2"
+rk --head RKH1 --id cr-od-rk1 --line 5; check "rekey without --reason is refused" "$?" "2"
+rk --head RKH1 --id cr-od-rk1 --line 'abc' --reason x; check "rekey with a non-numeric line token is refused" "$?" "2"
+rk --head RKH1 --id cr-od-rk1 --line 5 --set severity=sug --reason x; check "rekey takes no --set" "$?" "2"
+check "malformed rekeys wrote nothing" "$(wc -l < "$RK" | tr -d ' ')" "$n0"
+CR_LEDGER="$RK" bash "$LA" amend --branch b --head RKH1 --id cr-od-rk1 --set line=77 --reason "plain amend" 2>"$tmp/amend-plain.err"
+check "a plain amend stores a numeric line" "$(tail -n1 "$RK" | jq -r '.set.line|type')" "number"
+check "a plain amend does not say rekeyed" "$(grep -c rekeyed "$tmp/amend-plain.err")" "0"
+check "the usage text names the rekey verb" "$(bash "$LA" bogus 2>&1 | grep -c 'rekey')" "1"
+
+LB="$tmp/label-head.jsonl"; : > "$LB"
+CR_LEDGER="$LB" bash "$LA" finding --branch b --head HIMMEL-10772-spec-r1 --model codex --id r1-codex-1 --severity high --file f --line 3 --verdict agreed --artifact spec 2>"$tmp/label.err"
+check "a label head reads back whole from the stored row" "$(jq -r '.head' "$LB")" "HIMMEL-10772-spec-r1"
+check "a label head is named whole in the finding confirmation" "$(sed -n 's/^ledger-append.sh: appended finding r1-codex-1 at \([^ ]*\) .*/\1/p' "$tmp/label.err")" "HIMMEL-10772-spec-r1"
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head HIMMEL-11543-spec-r5 --model codex --status ok --artifact spec
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head HIMMEL-11543-spec-r5 --model codex --status ok --artifact spec 2>"$tmp/label-dup.err"
+check "a label head avail dedup exits 0" "$?" "0"
+check "a label head is named whole in the avail dedup note" "$(sed -n 's/.* at head \([^ ]*\) already exists.*/\1/p' "$tmp/label-dup.err")" "HIMMEL-11543-spec-r5"
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head HIMMEL-11543-spec-r5 --model codex --status unavailable --reason later-failure --artifact spec 2>"$tmp/label-down.err"
+check "a label head avail downgrade exits 0" "$?" "0"
+check "a label head is named whole in the avail downgrade note" "$(sed -n 's/.* at head \([^ ]*\) would DOWNGRADE.*/\1/p' "$tmp/label-down.err")" "HIMMEL-11543-spec-r5"
+SHA40="0123456789abcdef0123456789abcdef01234567"
+CR_LEDGER="$LB" bash "$LA" finding --branch b --head "$SHA40" --model codex --id r1-codex-2 --severity high --file f --line 3 --verdict agreed 2>"$tmp/sha.err"
+check "a commit head still reads back whole from the stored row" "$(jq -r 'select(.finding_id=="r1-codex-2").head' "$LB")" "$SHA40"
+check "a 40-hex head is still shortened to 8 in the confirmation" "$(sed -n 's/^ledger-append.sh: appended finding r1-codex-2 at \([^ ]*\) .*/\1/p' "$tmp/sha.err")" "01234567"
+
+mask_ts() { sed 's/"ts":"[^"]*"/"ts":"T"/' "$1"; }
+seed_review() {
+  CR_LEDGER="$1" bash "$LA" finding --branch fb --head FBH1 --model codex --id codex-1 --severity crit --file a.sh --line 3 --verdict ""
+  CR_LEDGER="$1" bash "$LA" finding --branch fb --head FBH1 --model codex --id codex-2 --severity imp --file b.sh --line 9 --verdict ""
+  CR_LEDGER="$1" bash "$LA" finding --branch fb --head FBH1 --model codex --id codex-3 --severity sug --file c.sh --line 1 --verdict ""
+}
+BA="$tmp/batch-old.jsonl"
+BB="$tmp/batch-new.jsonl"
+: > "$BA"; : > "$BB"
+seed_review "$BA" 2>/dev/null; seed_review "$BB" 2>/dev/null
+RSN='adjudicated by /pr-check step 4.5'
+CR_LEDGER="$BA" bash "$LA" amend --head FBH1 --id codex-1 --set verdict=agreed --reason "$RSN"
+CR_LEDGER="$BA" bash "$LA" amend --head FBH1 --id codex-2 --set verdict=disproved --reason "$RSN"
+CR_LEDGER="$BA" bash "$LA" amend --head FBH1 --id codex-3 --set verdict=deferred --set deferred_to=HIMMEL-1 --set fu_class=polish --set class=new:fixture-class --set "reason=it's out of scope" --reason 'deferred by /pr-check step 4.5'
+CR_LEDGER="$BA" bash "$LA" avail --branch fb --head FBH1 --model codex --status ok
+CR_LEDGER="$BA" bash "$LA" avail --branch fb --head FBH1 --model glm --status unavailable --reason quota-5h
+CR_LEDGER="$BA" bash "$LA" comments --branch fb --head FBH1 --count 2 --status ok
+OPS="$tmp/batch-ops.jsonl"
+cat > "$OPS" <<'OPSEOF'
+["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","adjudicated by /pr-check step 4.5"]
+["amend","--head","FBH1","--id","codex-2","--set","verdict=disproved","--reason","adjudicated by /pr-check step 4.5"]
+
+["amend","--head","FBH1","--id","codex-3","--set","verdict=deferred","--set","deferred_to=HIMMEL-1","--set","fu_class=polish","--set","class=new:fixture-class","--set","reason=it's out of scope","--reason","deferred by /pr-check step 4.5"]
+["avail","--branch","fb","--head","FBH1","--model","codex","--status","ok"]
+["avail","--branch","fb","--head","FBH1","--model","glm","--status","unavailable","--reason","quota-5h"]
+["comments","--branch","fb","--head","FBH1","--count","2","--status","ok"]
+OPSEOF
+CR_LEDGER="$BB" bash "$LA" batch --ops-file "$OPS" 2>"$tmp/batch.err"
+check "batch of a fixture review exits 0" "$?" "0"
+check "batch rows are byte-identical to the separate calls (ts masked)" "$(mask_ts "$BB" | sha256sum | cut -d' ' -f1)" "$(mask_ts "$BA" | sha256sum | cut -d' ' -f1)"
+check "the equivalence digests are not empty" "$([ -n "$(mask_ts "$BB" | sha256sum | cut -d' ' -f1)" ] && [ "$(wc -c < "$BB")" -gt 0 ] && echo yes)" "yes"
+check "batch left the three seeded and six appended rows" "$(wc -l < "$BB" | tr -d ' ')" "9"
+
+BM="$tmp/batch-bad.jsonl"; : > "$BM"; seed_review "$BM" 2>/dev/null
+BM_SUM="$(sha256sum < "$BM")"
+check "the seeded ledger has a digest to compare against" "$([ -n "$BM_SUM" ] && echo yes)" "yes"
+OPSB="$tmp/batch-bad-ops.jsonl"
+printf '%s\n' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' 'not json SECRET-TOKEN' > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-bad.err"
+check "a malformed batch line exits 2" "$?" "2"
+check "a malformed batch line leaves the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
+check "the malformed-line diagnostic names the line number" "$(grep -c 'line 2' "$tmp/batch-bad.err")" "1"
+check "the malformed-line diagnostic never echoes the line" "$(grep -c 'SECRET-TOKEN' "$tmp/batch-bad.err")" "0"
+printf '%s\n' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' '["amnd","--head","FBH1"]' > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-kind.err"
+check "a batch row with an unknown kind refuses the whole batch" "$?" "2"
+check "the unknown-kind refusal names the line of the bad row" "$(grep -c 'malformed batch row at line 2' "$tmp/batch-kind.err")" "1"
+check "an unknown kind leaves the ledger untouched, rows before it included" "$(sha256sum < "$BM")" "$BM_SUM"
+printf '%s\n' '["","--head","FBH1"]' > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-kind.err"
+check "a batch row with an empty kind is refused" "$?" "2"
+bash "$LA" 'amend rekey' --head FBH1 2>/dev/null
+check "a kind that joins two valid kinds is refused as a call" "$?" "2"
+bash "$LA" '' --head FBH1 2>/dev/null
+check "an empty kind is refused as a call" "$?" "2"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file 2>/dev/null
+check "--ops-file with no value is the usage error" "$?" "2"
+check "the empty-kind refusal names the line of the bad row" "$(grep -c 'malformed batch row at line 1' "$tmp/batch-kind.err")" "1"
+OPSV="$tmp/ops-valid"
+printf '%s\n' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' > "$OPSV"
+printf '["batch","--ops-file","%s"]\n' "$OPSV" > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null
+check "a batch row naming batch is refused" "$?" "2"
+check "a nested batch leaves the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
+printf '%s\n' '["amend","--head","FBH1","--id",7]' > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null
+check "a batch row with a non-string argument is refused" "$?" "2"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/no-such-ops" 2>/dev/null
+check "a missing --ops-file is refused" "$?" "2"
+ln -s "$OPSV" "$tmp/ops-link"
+check "the symlink fixture is a symlink" "$([ -L "$tmp/ops-link" ] && echo link)" "link"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/ops-link" 2>/dev/null
+check "a symlinked --ops-file is refused" "$?" "2"
+check "a symlinked --ops-file leaves the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
+: > "$tmp/ops-empty"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/ops-empty" 2>"$tmp/ops-empty.err"
+check "an --ops-file holding no rows is refused" "$?" "2"
+check "the no-rows refusal says nothing was written" "$(grep -c 'holds no rows' "$tmp/ops-empty.err")" "1"
+CR_LEDGER="$BM" bash "$LA" avail --branch fb --head FBH1 --model codex --status ok --ops-file "$OPSB" 2>/dev/null
+check "--ops-file on a kind other than batch is refused" "$?" "2"
+CR_LEDGER="$BM" bash "$LA" avail --branch fb --head FBH1 --model codex --status ok --ops-file "" 2>/dev/null
+check "an empty --ops-file on a kind other than batch is refused" "$?" "2"
+check "the refused calls left the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
+CR_LEDGER="$BM" bash "$LA" batch 2>/dev/null
+check "batch without --ops-file is refused" "$?" "2"
+
+printf '%s\n' '["amend","--head","NOSUCHHEAD","--id","codex-9","--set","verdict=agreed","--reason","r"]' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' > "$OPSB"
+batch_fail_rc=0
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-fail.err" || batch_fail_rc=$?
+check "a failing batch row makes the batch exit non-zero" "$([ "$batch_fail_rc" -ne 0 ] && echo nonzero)" "nonzero"
+check "the failing row is named by number" "$(grep -c 'batch row 1' "$tmp/batch-fail.err")" "1"
+check "a row after a failing row is still written" "$(grep -c '"finding_id":"codex-1".*"verdict":"agreed"' "$BM")" "1"
+
+lineage="$tmp/lineage.jsonl"
+mkdir -p "$HOME/.config/himmel"
+printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
+lineage_rc=0
+CR_LEDGER="$lineage" bash "$LA" lineage --branch feat/x --kind-of model --family google \
+  --model gemini-4-neon --source t3:fixture --actor launcher || lineage_rc=$?
+check 'E1 appends a signed lineage row' "$lineage_rc" 0
+if [ "$lineage_rc" -eq 0 ]; then
+  check 'E1 actor and MAC bind the whole row' "$(node -e '
+    const r = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+    const { verifyLineage } = require(process.argv[1]);
+    console.log(r.actor === "launcher" && verifyLineage(r) &&
+      Object.keys(r).every(key => !verifyLineage({ ...r, [key]: r[key] + "x" })));
+  ' "$HERE/ledger-amend-auth.js" "$lineage")" true
+fi
+
+rr_head=abcdef0123456789abcdef0123456789abcdef01
+awk '/^ledger_query\(\) \{/ { grab = 1 } grab { print } grab && /^\047$/ { print "}"; exit }' "$HERE/review-round.sh" > "$tmp/ledger-query.sh"
+mkdir -p "$tmp/rr-plain" "$tmp/rr-lineage"
+for rr_dir in rr-plain rr-lineage; do
+  if [ "$rr_dir" = rr-lineage ]; then
+    CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" lineage --branch feat/x --kind-of model --family google \
+      --model gemini-4-neon --source t3:fixture --actor launcher || exit 1
+  fi
+  CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" avail --branch feat/x --head "$rr_head" --model codex --status ok
+  CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" finding --branch feat/x --head "$rr_head" --model codex \
+    --id codex-1 --severity critical --file a.sh --line 1 --verdict agreed
+done
+rr_queries() {
+  (
+    export git_dir="$tmp/$1" branch=feat/x pr="" SCRIPT_DIR="$HERE"
+    . "$tmp/ledger-query.sh"
+    for mode in avail finding row seen findfiles allfixed open-blocking; do
+      printf '%s=%s\n' "$mode" "$(ledger_query "$mode" "$rr_head")"
+    done
+  )
+}
+rr_plain="$(rr_queries rr-plain)"
+check 'X1 the plain ledger answers the avail and finding modes' "$(printf '%s\n' "$rr_plain" | grep -cE '^(avail=ok|finding=finding)$')" 2
+check 'X1 a lineage row changes no ledger_query answer' "$(rr_queries rr-lineage)" "$rr_plain"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

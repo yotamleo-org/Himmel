@@ -16,8 +16,12 @@ check() { # <name> <expected> <actual>
 }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/relay-batch-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
-trap 'rm -rf "$WORK"' EXIT
+trap 'chmod -R u+rw "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 export BRIDGE_ROOT="$WORK/bridge"
+export HOME="$WORK/home" HANDOVER_DIR="$WORK/handover-root"
+mkdir -p "$HOME" "$HANDOVER_DIR"
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY STUB_RC STUB_WARN STUB_LOCKOUT
+WT="$HERE/worker-token.sh"
 
 DOC="$WORK/DEMO-nextleg-2026-10-08A-chief.md"
 LEG1="$WORK/DEMO-1-N7-alpha.md"
@@ -344,25 +348,251 @@ check "a relay with an empty Live state exits 0" "0" "$rc21"
 check "an empty Live state still bus-relays a manifest worker" "1" "$(grep -cx 'send DEMO-16-N61-off-2026-10-24' "$WORK/bus.log")"
 check "an empty Live state tallies the manifest worker" "1" "$(printf '%s\n' "$out21" | grep -c '^RELAYED 1 of 1$')"
 
-# --- --fresh <label>=<token> puts the successor's fresh token next to the
-# held one, in the native SendMessage line and the claudex inbox relay (never in a bus record).
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/send.log"\n' "$WORK" > "$SEND"
 printf '%s\n' "$LOGBUS" > "$BUS"
-census DEMO-1-N7-alpha DEMO-2-N8-beta
-: > "$WORK/send.log"; : > "$WORK/bus.log"; : > "$WORK/bus.body"
-outf="$(HIMMEL_BUS_NAME='' bash "$RB" "$DOC" --successor S9 --fresh N7=fresh-seven --fresh N8=fresh-eight 2>&1)"; rcf=$?
+RBC=DEMO-nextleg-2026-11-27A-chief
+SUCC=DEMO-nextleg-2026-11-27B-chief
+rbn=0
+rbfix() {
+    rbn=$((rbn + 1)); RDIR="$WORK/handover-root/u/rb$rbn"; mkdir -p "$RDIR"
+    RSTEM="DEMO-60-N1-rec$rbn"; RLEG="$RDIR/$RSTEM.md"; RDOC="$RDIR/$RBC.md"
+    # shellcheck disable=SC2016  # the backticks are literal Live state markers
+    printf '# chief\n\n## Live state\n\nworkers: `N1:%s:lock1:11`\nqueue: none\n\n## Results\n' "$2" > "$RDOC"
+    printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"%s"}]}\n' "$RLEG" "$1" > "${RDOC%.md}.fleet.json"
+    census "$RSTEM"
+    : > "$WORK/send.log"; : > "$WORK/bus.log"; : > "$WORK/bus.body"
+}
+recmint() { bash "$WT" mint "$RLEG" A-N1 2>/dev/null || echo mint-failed; printf '# worker\n\n## Results\n\n- 10:00 LIVE - x\n' > "$RLEG"; }
+rbrun() {
+    local id="$1"; shift
+    HIMMEL_BUS_NAME="$id" bash "$RB" "$RDOC" --successor "$SUCC" "$@" 2>&1
+}
+sm() { printf '%s\n' "$1" | grep '^SENDMESSAGE '; }
+cnt() { printf '%s\n' "$1" | grep -c -- "$2"; }
+# shellcheck disable=SC2016  # the backticks are literal token delimiters
+quoted() { sm "$1" | grep -o '`[^`]*`' | tr -d '`' | tr '\n' ' ' | sed 's/ $//'; }
+pending_check() {
+    check "$1: offered rotation is already recorded" "current=$2 pending=$3:$SUCC state=ok" "$(bash "$WT" gen "$RLEG" 2>/dev/null)"
+}
+otherkey() { cp "$HOME/.config/himmel/go-hmac.key" "$WORK/key.keep"; printf 'f%.0s' $(seq 1 64) > "$HOME/.config/himmel/go-hmac.key"; }
+samekey() { cp "$WORK/key.keep" "$HOME/.config/himmel/go-hmac.key"; }
+
+rbfix native NONCE-UNKNOWN; t1="$(recmint)"
+o="$(rbrun "")"
+check "RB1: with a NONCE-UNKNOWN span the SendMessage quotes the record token" "$t1" "$(quoted "$o")"
+rbfix native NONCE-UNKNOWN; : > "$RLEG"
+o="$(rbrun "$RBC")"
+check "RB1c: no record and a bus identity: bus-relayed token-free as before" "1" "$(cnt "$o" '^BUS-RELAY N1 ok$')"
+
+rbfix native @record; recmint >/dev/null; otherkey
+o="$(rbrun "")"
+check "RB5: a keymismatch with an @record span is UNRESOLVED, no usable token" "1" "$(cnt "$o" '^UNRESOLVED N1 (no usable token)')"
+check "RB5: and no SendMessage is printed" "0" "$(cnt "$o" '^SENDMESSAGE')"
+samekey
+rbfix native @record; recmint >/dev/null; otherkey
+printf '#!/usr/bin/env bash\necho "bus: down" >&2; exit 1\n' > "$BUS"
+o="$(rbrun "$RBC")"
+check "RB5b: a failed bus send with no usable token is UNRESOLVED" "1" "$(cnt "$o" '^UNRESOLVED N1 (no usable token)')"
+check "RB5b: and prints no SendMessage" "0" "$(cnt "$o" '^SENDMESSAGE')"
+samekey
+rbfix native NONCE-UNKNOWN; t1="$(recmint)"
+o="$(rbrun "$RBC")"
+check "RB5b: the bus fallback quotes the record token" "$t1" "$(quoted "$o")"
+printf '%s\n' "$LOGBUS" > "$BUS"
+rbfix claudex tok-stale; t1="$(recmint)"
+o="$(rbrun "")"
+check "RB5c: the claudex inbox relay is sent with the record token" "1" "$(grep -c -- "--token $t1 --doc $RLEG" "$WORK/send.log")"
+check "RB5c: and never quotes the stale span" "0" "$(grep -c 'tok-stale' "$WORK/send.log")"
+
+rbfix native tok-span; recmint >/dev/null; chmod 000 "$RDIR"/*.jsonl
+o="$(rbrun "")"
+check "RB4: an unreadable record is UNRESOLVED, naming the exit code and the reason" "1" "$(cnt "$o" '^UNRESOLVED N1 (token record unreadable: rc=6 worker-token: [^)]')"
+check "RB4: with nothing sent" "0" "$(cnt "$o" '^SENDMESSAGE')"
+o="$(rbrun "$RBC")"
+check "RB4: a bus identity sends no record either" "" "$(cat "$WORK/bus.log")"
+_as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
+o="$(HIMMEL_CONSOLE_LEG=1 _as_claude env HIMMEL_BUS_NAME= bash "$RB" "$RDOC" --successor "$SUCC" 2>&1)"
+check "RB4c: where the record is not consulted (a worker), the span is quoted as before" "tok-span" "$(quoted "$o")"
+chmod 600 "$RDIR"/*.jsonl
+
+rbfix native tok-span; t1="$(recmint)"
+o="$(rbrun "$RBC" --fresh N1)"; rcf=$?
 check "--fresh: the run succeeds" "0" "$rcf"
-check "--fresh: a native SENDMESSAGE line quotes the held and the fresh token" "1" "$(printf '%s\n' "$outf" | grep '^SENDMESSAGE to=DEMO-1-N7-alpha ::' | grep 'tok-seven' | grep -c 'fresh-seven')"
-check "--fresh: the claudex inbox relay quotes the held and the fresh token" "1" "$(grep -- '--token tok-eight' "$WORK/send.log" | grep -c 'fresh-eight')"
-check "--fresh: a worker given no fresh token is relayed as before" "0" "$(printf '%s\n' "$outf" | grep '^SENDMESSAGE to=DEMO-1-N7-alpha ::' | grep -c 'fresh-eight')"
-# a bus record carries no token, so a native worker owed a fresh token is sent the SendMessage instead
-outfb="$(HIMMEL_BUS_NAME=DEMO-nextleg-2026-10-08A-chief bash "$RB" "$DOC" --successor S9 --fresh N7=fresh-seven --fresh N8=fresh-eight 2>&1)"
-check "--fresh: a native worker owed a fresh token gets the SendMessage, not a bus record" "1" "$(printf '%s\n' "$outfb" | grep '^SENDMESSAGE to=DEMO-1-N7-alpha ::' | grep -c 'fresh-seven')"
-check "--fresh: that worker is sent no bus record" "0" "$(grep -cx 'send DEMO-1-N7-alpha' "$WORK/bus.log")"
-check "--fresh: the claudex bus record is still sent" "1" "$(grep -cx 'send DEMO-2-N8-beta' "$WORK/bus.log")"
-check "--fresh: no bus record carries a token" "0" "$(grep -c 'tok-\|fresh-' "$WORK/bus.body")"
-check "--fresh: a fresh token naming no relayed worker is reported" "1" "$(HIMMEL_BUS_NAME='' bash "$RB" "$DOC" --successor S9 --fresh N99=fresh-x 2>&1 | grep -c '^FRESH-UNUSED N99 ')"
-check "--fresh: a value with no label=token shape is a usage error" "2" "$(bash "$RB" "$DOC" --successor S9 --fresh nonsense >/dev/null 2>&1; echo $?)"
+pending_check RB2 1 2
+t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+check "RB2: --fresh quotes the current and the fresh token" "$t1 $t2" "$(quoted "$o")"
+check "RB2: the fresh token keeps the dispatch prefix" "1" "$(printf '%s\n' "$t2" | grep -cxE 'A-N1-[0-9a-f]{8}')"
+check "RB2: a worker owed a fresh token is sent no bus record" "" "$(cat "$WORK/bus.log")"
+printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+o="$(rbrun "")"
+check "RB2: after the quote-back the next relay quotes gen 2 alone" "$t2" "$(quoted "$o")"
+o="$(rbrun "" --fresh N1=tok-x)"; rcf=$?
+check "RB2c: the old --fresh <label>=<token> form is a usage error" "2" "$rcf"
+check "RB2c: naming the new form" "1" "$(cnt "$o" '\-\-fresh <label>')"
+check "--fresh: a repeated label is a usage error" "2" "$(bash "$RB" "$RDOC" --successor "$SUCC" --fresh N1 --fresh N1 >/dev/null 2>&1; echo $?)"
+check "--fresh: a label naming no relayed worker is reported" "1" "$(rbrun "" --fresh N99 | grep -c '^FRESH-UNUSED N99 ')"
+rbfix native tok-span; : > "$RLEG"
+o="$(rbrun "$RBC" --fresh N1)"
+check "--fresh: a worker with no record is FRESH-REFUSED" "1" "$(cnt "$o" '^FRESH-REFUSED N1 (')"
+check "--fresh: and relayed as with no --fresh" "1" "$(cnt "$o" '^BUS-RELAY N1 ok$')"
+rbfix claudex tok-stale; t1="$(recmint)"
+o="$(rbrun "$RBC" --fresh N1)"
+pending_check 'Claudex --fresh' 1 2
+t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+check "--fresh: the claudex offer has a nonempty fresh token" yes "$([ -n "$t2" ] && echo yes)"
+check "--fresh: the claudex inbox relay quotes the current and the fresh token" "1" "$(grep -- "--token $t1 " "$WORK/send.log" | grep -cF "Your fresh token \`$t2\`:")"
+check "--fresh: no bus record carries a token" "0" "$(grep -c 'A-N1-' "$WORK/bus.body")"
+check "--fresh: the claudex bus notice says the inbox relay carries a fresh token to read first" "1" "$(grep -c 'fresh token: read it before you write your quote-back' "$WORK/bus.body")"
+rbfix claudex tok-stale; recmint >/dev/null
+o="$(rbrun "$RBC")"
+check "--fresh: the plain claudex notice was delivered" "1" "$(grep -c '^SUCCESSION bus record from ' "$WORK/bus.body")"
+check "--fresh: a claudex notice with no fresh token says nothing about one" "0" "$(grep -c 'fresh token' "$WORK/bus.body")"
+rbfix native tok-span; t1="$(recmint)"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
+o="$(rbrun "$RBC" --fresh N1)"
+pending_check 'off-Live-state --fresh' 1 2
+t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+check "--fresh: an off-Live-state worker is sent current and fresh by SendMessage" "$t1 $t2" "$(quoted "$o")"
+check "--fresh: and no bus record" "" "$(cat "$WORK/bus.log")"
+check "--fresh: and the label is not reported unused" "0" "$(cnt "$o" '^FRESH-UNUSED')"
+rbfix native tok-span; : > "$RLEG"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
+o="$(rbrun "$RBC" --fresh N1)"
+check "--fresh: an off-Live-state worker with no record is refused and bus-relayed as before" "1 1" "$(cnt "$o" '^FRESH-REFUSED N1 (') $(cnt "$o" '^BUS-RELAY N1 ok$')"
+
+RACE="$WORK/race/scripts"; mkdir -p "$RACE/handover/chief-kit"
+ln -s "$HERE/../../lib" "$HERE/../../lanes" "$RACE/"
+for f in "$HERE"/../*; do [ "${f##*/}" = chief-kit ] || ln -s "$f" "$RACE/handover/"; done
+for f in "$HERE"/*; do [ "${f##*/}" = worker-token.sh ] || ln -s "$f" "$RACE/handover/chief-kit/"; done
+ln -sf "$RB" "$RACE/handover/chief-kit/relay-batch.sh"
+cat > "$RACE/handover/chief-kit/worker-token.sh" <<'EOS'
+#!/usr/bin/env bash
+case "$1:${STUB_RC:-}" in current:?* | gen:?*) echo "$STUB_ERR" >&2; exit "$STUB_RC" ;; esac
+case "$1:${STUB_WARN:-}" in current:?*) bash "$RACE_WT" "$@"; r=$?; echo "$STUB_WARN" >&2; exit "$r" ;; esac
+case "$1:${STUB_LOCKOUT:-}" in
+    gen:?*) bash "$RACE_WT" "$@"; r=$?; e="$(readlink "/proc/$$/fd/2")"; rm -f "$e"; mkdir "$e"; exit "$r" ;;
+esac
+[ "$1" != rotate ] || printf -- '%s\n' "$RACE_BULLET" >> "$2"
+exec bash "$RACE_WT" "$@"
+EOS
+export RACE_WT="$WT"
+rbfix native tok-span; recmint >/dev/null
+tmid="$(bash "$WT" rotate "$RLEG" --to DEMO-mid-chief 2>/dev/null)"
+o="$(RACE_BULLET="- 10:06 SUCCESSION accepted: DEMO-mid-chief replaces $RBC" HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" --fresh N1 2>&1)"
+pending_check RB6 2 3
+tnew="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+check "RB6: a handshake landing before the rotate is re-read: the quoted current is the confirmed one" "$tmid $tnew" "$(quoted "$o")"
+
+rbfix native @record; recmint >/dev/null
+RLEG2="$RDIR/DEMO-61-N2-rec.md"; : > "$RLEG2"; census "$RSTEM" DEMO-61-N2-rec
+# shellcheck disable=SC2016  # the backticks are literal Live state markers
+printf '# chief\n\n## Live state\n\nworkers: `N1:@record:lock1:11` `N2:@record:lock2:22`\nqueue: none\n\n## Results\n' > "$RDOC"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native"},{"doc":"%s","label":"N2","lane":"native"}]}\n' "$RLEG" "$RLEG2" > "${RDOC%.md}.fleet.json"
+for wrc in 96 6; do
+    o="$(STUB_RC=$wrc STUB_ERR="worker-token.sh: stub refusal $wrc - refusing" HIMMEL_BUS_NAME="$RBC" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
+    check "RB7: exit $wrc on a valid record: every row names rc=$wrc and worker-token's reason" "2" "$(cnt "$o" "^UNRESOLVED N[12] (token record unreadable: rc=$wrc worker-token.sh: stub refusal $wrc - refusing) — relay by hand$")"
+    check "RB7: exit $wrc: nothing is sent" "0 RELAYED 0 of 2" "$(cnt "$o" '^SENDMESSAGE\|^BUS-RELAY') $(printf '%s\n' "$o" | grep '^RELAYED')"
+done
+rbfix native NONCE-UNKNOWN; t1="$(recmint)"
+o="$(STUB_WARN="worker-token: a late warning" HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
+check "RB9: a stderr line after the token never replaces the quoted token" "$t1" "$(quoted "$o")"
+rbfix native tok-span; recmint >/dev/null
+o="$(STUB_LOCKOUT=1 HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
+check "RB9b: a record read whose stderr cannot be captured is unreadable, never a span fallback" "1 0" "$(cnt "$o" '^UNRESOLVED N1 (token record unreadable: rc=- cannot write ') $(cnt "$o" '^SENDMESSAGE')"
+
+rbfix native tok-span; t1="$(recmint)"
+# shellcheck disable=SC2016  # the backticks are literal token delimiters
+printf '> **RETASK:** your nonce is `A-N1-0badc0de`.\n' >> "$RLEG"
+census
+o="$(rbrun "")"
+# shellcheck disable=SC2016  # the backticks are literal token delimiters
+hand="$(printf '%s\n' "$o" | sed -n 's/^UNRESOLVED N1 (candidates: .*relay by hand, quoting `\([^`]*\)`$/\1/p')"
+check "RB8: an unreachable worker's hand-relay line quotes the record's current token" "$t1" "$hand"
+printf -- '- 10:07 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+check "RB8: after the hand relay the record's current token equals the token the worker quoted back" "$hand" "$(bash "$WT" current "$RLEG" 2>/dev/null)"
+census "$RSTEM"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
+o="$(rbrun "")"
+check "RB8: a worker missing from Live state is relayed by hand quoting the record's current token" "1" "$(cnt "$o" "^NOT-IN-LIVE-STATE N1 .*if it is live, quoting \`$t1\`$")"
+
+rbfix native tok-span; t1="$(recmint)"
+o="$(rbrun "$RBC")"
+check "RB3c: with nothing pending a bus identity sends the bus record as before" "1" "$(cnt "$o" '^BUS-RELAY N1 ok$')"
+t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"; : > "$WORK/bus.log"
+o="$(rbrun "$RBC")"
+check "RB3: a pending rotation is re-offered by SendMessage, current and pending" "$t1 $t2" "$(quoted "$o")"
+check "RB3: with no bus record" "" "$(cat "$WORK/bus.log")"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
+: > "$WORK/bus.log"
+o="$(rbrun "$RBC")"
+check "RB3b: the off-Live-state path re-offers it too" "$t1 $t2" "$(quoted "$o")"
+check "RB3b: with no bus record" "" "$(cat "$WORK/bus.log")"
+check "RB3b: and counts it relayed" "1" "$(cnt "$o" '^RELAYED 1 of 1$')"
+rbfix native tok-span; recmint >/dev/null; census
+o="$(rbrun "" --fresh N1)"
+check "RB3d: an unresolved worker is UNRESOLVED" "1" "$(cnt "$o" '^UNRESOLVED N1 ')"
+check "RB3d: and its token is not rotated" "current=1 pending=-:- state=ok" "$(bash "$WT" gen "$RLEG" 2>/dev/null)"
+# shellcheck disable=SC2016  # the backticks are literal token delimiters
+brief_doc() { printf '# worker\n\n> **RETASK:** your nonce is `%s`.\n\n## Results\n\n- 10:00 LIVE - x\n' "$1" > "$RLEG"; }
+HELD=B-N1-6e1025de
+rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
+o="$(rbrun "$RBC")"
+pending_check RB10 1 2
+t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+check "RB10: GA to GB, off Live state, brief token unknown to the record: the SendMessage quotes the held token and a fresh one" "$HELD $t2" "$(quoted "$o")"
+check "RB10: no token-free bus record is sent" "" "$(cat "$WORK/bus.log")"
+check "RB10: the worker counts as relayed" "1" "$(cnt "$o" '^RELAYED 1 of 1$')"
+printf -- '- 10:07 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+check "RB10: after the quote-back the record's current token is the one the worker adopted" "$t2" "$(bash "$WT" current "$RLEG" 2>/dev/null)"
+rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
+o="$(rbrun "")"
+pending_check RB10b 1 2
+t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+check "RB10b: in Live state, brief token unknown to the record: held and fresh are quoted" "$HELD $t2" "$(quoted "$o")"
+rbfix claudex tok-span; recmint >/dev/null; brief_doc "$HELD"
+o="$(rbrun "")"
+pending_check RB10c 1 2
+t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+check "RB10c: a claudex worker's inbox relay carries the held token" "1" "$(grep -c -- "--token $HELD --doc $RLEG" "$WORK/send.log")"
+check "RB10c: and the fresh token, minted for the successor" "1 A-N1" "$(grep -F -- "--token $HELD --doc $RLEG" "$WORK/send.log" | grep -cF -- "Your fresh token \`$t2\`:") $(printf '%s\n' "$t2" | cut -d- -f1,2)"
+rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
+printf -- '- 10:03 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+o="$(rbrun "$RBC")"
+check "RB10f: a refused fresh offer is printed and the relay quotes the held token alone" "$HELD|1" "$(quoted "$o")|$(cnt "$o" '^FRESH-REFUSED N1 ')"
+check "RB10f: and sends no token-free bus record" "" "$(cat "$WORK/bus.log")"
+rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
+printf -- '- 10:03 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
+o="$(rbrun "$RBC")"
+check "RB10g: off Live state, a refused fresh offer is printed and the relay quotes the held token alone" "$HELD|1" "$(quoted "$o")|$(cnt "$o" '^FRESH-REFUSED N1 ')"
+check "RB10g: and sends no token-free bus record" "" "$(cat "$WORK/bus.log")"
+rbfix claudex tok-span; recmint >/dev/null; brief_doc "$HELD"
+printf -- '- 10:03 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
+o="$(rbrun "" --fresh N1)"
+check "RB10j: a claudex worker off Live state whose --fresh offer is refused still gets the held token by inbox" "1|0|1" "$(grep -c -- "--token $HELD --doc $RLEG" "$WORK/send.log")|$(cnt "$o" '^NOT-IN-LIVE-STATE')|$(cnt "$o" '^FRESH-REFUSED N1 ')"
+rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
+o="$(rbrun "$RBC" --fresh N1)"
+pending_check RB10h 1 2
+t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+check "RB10h: off Live state with --fresh, brief token unknown to the record: held and fresh are quoted" "$HELD $t2" "$(quoted "$o")"
+rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
+t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+o="$(rbrun "$RBC")"
+check "RB10i: off Live state with a rotation already pending, brief token unknown to the record: held and pending are quoted" "$HELD $t2" "$(quoted "$o")"
+rbfix native tok-span; t1="$(recmint)"; brief_doc "$t1"
+o="$(rbrun "")"
+check "RB10d: a brief token the record minted is quoted alone, nothing rotated" "$t1|current=1 pending=-:- state=ok" "$(quoted "$o")|$(bash "$WT" gen "$RLEG" 2>/dev/null)"
+rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
+t2="$(bash "$WT" rotate "$RLEG" --to "$RBC" 2>/dev/null)"
+printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$RBC" DEMO-nextleg-2026-11-27Z-chief >> "$RLEG"
+o="$(rbrun "")"
+check "RB10e: a worker that adopted a rotation (current 2) is quoted the record token alone, nothing rotated" "$t2|current=2 pending=-:- state=ok" "$(quoted "$o")|$(bash "$WT" gen "$RLEG" 2>/dev/null)"
+printf '%s\n' "$LOGBUS" > "$BUS"
+census DEMO-1-N7-alpha DEMO-2-N8-beta
 # the claudex bus record follows its own inbox relay at once, not after the whole loop
 ORDER="$WORK/order.log"; : > "$ORDER"
 OSEND="$WORK/osend.sh"; OBUS="$WORK/obus.sh"
@@ -387,7 +617,6 @@ chmod +x "$OSLOW"
 outslow="$(INBOX_SEND="$OSEND" RELAY_BATCH_BUS="$OSLOW" RELAY_BATCH_BUS_TIMEOUT=1 HIMMEL_BUS_NAME=DEMO-nextleg-2026-10-27A-chief bash "$RB" "$DOC12" --successor S9 2>&1)"
 check "a spent bus deadline skips the later notices" "1" "$(grep -c '^bus ' "$ORDER")"
 check "a skipped notice is reported" "1" "$(printf '%s\n' "$outslow" | grep -c '^BUS-RELAY-FAIL N71 (bus deadline spent)')"
-check "--fresh: a repeated label is a usage error" "2" "$(bash "$RB" "$DOC" --successor S9 --fresh N7=fresh-a --fresh N7=fresh-b >/dev/null 2>&1; echo $?)"
 # a run disarms the chief's relay-on-live marker for its successor, so a hand or --fresh run and the waiter never relay twice
 ROL="$BRIDGE_ROOT/consoles/DEMO-nextleg-2026-10-08A-chief.md.relay-on-live"
 mkdir -p "$BRIDGE_ROOT/consoles"
@@ -499,5 +728,154 @@ check "two lettered sessions stay UNRESOLVED" "1" "$(printf '%s\n' "$outl" | gre
 census DEMO-40-N90b-lett-2026-10-28 DEMO-40-N90-lett-2026-10-28
 outl="$(: > "$WORK/bus.log"; bash "$RB" "$PDOC" --successor S10 2>&1)"
 check "an exact session match wins over a lettered one" "send DEMO-40-N90-lett-2026-10-28" "$(cat "$WORK/bus.log")"
+
+census DEMO-40-N90-lett-2026-10-28
+printf '{"schema":1,"workers":[]}\n' > "${PDOC%.md}.fleet.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N90","lane":"native"}]}\n' "$LWORK" > "${PDOC%.md}.fleet.moved.json"
+outm="$(: > "$WORK/bus.log"; bash "$RB" "$PDOC" --successor S10 2>&1)"
+check "a moved row is still relayed" "send DEMO-40-N90-lett-2026-10-28" "$(cat "$WORK/bus.log")"
+check "a moved row counts in the tally" "1" "$(printf '%s\n' "$outm" | grep -c '^RELAYED 1 of 1$')"
+rm -f "${PDOC%.md}.fleet.moved.json"
+
+KEY=HIMMEL
+unset RELAY_BATCH_T3_WAITING RELAY_BATCH_T3_BUDGET WAITING_THREADS_LIST WAITING_THREADS_PROJECT T3_SEND_BIN T3_SEND_PROJECT
+TDOC="$WORK/DEMO-nextleg-2026-10-08T-chief.md"
+# shellcheck disable=SC2016  # the backticks are literal Live state markers
+printf '# chief\n\n## Live state\n\nworkers: `N7:tok-seven:lock7:11`\nqueue: none\n\n## Results\n' > "$TDOC"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N7","lane":"native"}]}\n' "$LEG1" > "${TDOC%.md}.fleet.json"
+census DEMO-1-N7-alpha
+TW="$WORK/tw-stub.sh"
+cat > "$TW" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$WORK/tw.calls"
+[ ! -f "$WORK/tw.err" ] || cat "$WORK/tw.err" >&2
+[ ! -f "$WORK/tw.out" ] || cat "$WORK/tw.out"
+[ ! -f "$WORK/tw.sleep" ] || exec sleep "\$(cat "$WORK/tw.sleep")"
+exit "\$(cat "$WORK/tw.rc" 2>/dev/null || echo 0)"
+EOF
+tw_reset() { rm -f "$WORK/tw.calls" "$WORK/tw.err" "$WORK/tw.out" "$WORK/tw.sleep" "$WORK/tw.rc"; }
+last_line() { printf '%s\n' "$1" | tail -n 1; }
+export RELAY_BATCH_T3_TIMEOUT=3
+tw_reset
+outbase="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+BASE_LAST="$(last_line "$outbase")"
+check "a run with no waiting thread ends with the plain tally" "RELAYED 1 of 1" "$BASE_LAST"
+
+printf '%s\t%s\t%s\t%s\n' "$KEY-901" "019e:aa:1" "run:thread:019e:aa:1:ordinal:2" "2026-11-28T10:00:00Z" > "$WORK/tw.out"
+printf '%s\t%s\t%s\t%s\n' "$KEY-902" "019e:bb:2" "run:thread:019e:bb:2:ordinal:1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$WORK/tw.out"
+outr1="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R1) two rows, one of them a second old, are named in the last line" "$BASE_LAST t3-waiting=$KEY-901@019e:aa:1,$KEY-902@019e:bb:2" "$(last_line "$outr1")"
+suffix="$(last_line "$outr1" | sed 's/.* t3-waiting=//')"
+check "(R1) each pair splits at its one @" "$KEY-901 019e:aa:1|$KEY-902 019e:bb:2" "$(printf '%s\n' "$suffix" | tr ',' '\n' | sed 's/@/ /' | paste -sd'|' -)"
+check "(R1) the helper was given --doc" "--doc $TDOC" "$(head -n 1 "$WORK/tw.calls")"
+
+tw_reset
+outr2="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R2) a helper that prints nothing: the plain tally" "$BASE_LAST" "$(last_line "$outr2")"
+echo 3 > "$WORK/tw.rc"
+outr2b="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R2) exit 3: the plain tally and no unread line" "$BASE_LAST|0" "$(last_line "$outr2b")|$(printf '%s\n' "$outr2b" | grep -c '^T3-WAITING-UNREAD')"
+echo 4 > "$WORK/tw.rc"; printf 'off bucket=x project=y\n' > "$WORK/tw.out"
+outr2c="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R2) exit 4: the plain tally, no unread line and no off line" "$BASE_LAST|0|0" "$(last_line "$outr2c")|$(printf '%s\n' "$outr2c" | grep -c '^T3-WAITING-UNREAD')|$(printf '%s\n' "$outr2c" | grep -c '^off bucket')"
+
+tw_reset
+echo 2 > "$WORK/tw.rc"; printf 'SECRETTITLE on stderr\n' > "$WORK/tw.err"; printf '%s\t%s\t%s\t%s\n' "$KEY-901" a run:a:1 2026-11-28T10:00:00Z > "$WORK/tw.out"
+outr3="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R3) exit 2: the unread line comes just before the plain tally" "T3-WAITING-UNREAD rc=2|$BASE_LAST" "$(printf '%s\n' "$outr3" | tail -n 2 | paste -sd'|' -)"
+check "(R3) no title text and no discarded row in the output" "0" "$(printf '%s\n' "$outr3" | grep -c 'SECRETTITLE\|run:a:1')"
+
+tw_reset
+printf '%s\t%s\t%s\t%s\n' "$KEY-901" a run:a:1 2026-11-28T10:00:00Z > "$WORK/tw.out"; echo 6 > "$WORK/tw.sleep"
+outr4="$(RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R4) a helper that prints a row then outlasts the timeout: unread rc=124 and no suffix" "T3-WAITING-UNREAD rc=124|$BASE_LAST" "$(printf '%s\n' "$outr4" | tail -n 2 | paste -sd'|' -)"
+
+tw_reset
+outr5="$(RELAY_BATCH_T3_BUDGET=1 RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R5) a spent budget never runs the helper and reports rc=124" "no|T3-WAITING-UNREAD rc=124|$BASE_LAST" "$([ -e "$WORK/tw.calls" ] && echo yes || echo no)|$(printf '%s\n' "$outr5" | tail -n 2 | paste -sd'|' -)"
+RELAY_BATCH_T3_WAITING="$TW" bash "$RB" "$TDOC" --successor S11 >/dev/null 2>&1
+check "(R5 control) with the default budget the same helper runs" "yes" "$([ -e "$WORK/tw.calls" ] && echo yes || echo no)"
+
+mkdir -p "$WORK/sentinel" "$WORK/rb6/himmel"
+printf '#!/usr/bin/env bash\ntouch "%s/sentinel/called"\nexit 1\n' "$WORK" > "$WORK/sentinel/t3"; chmod +x "$WORK/sentinel/t3"
+outr6="$(T3_SEND_BIN="$WORK/sentinel/t3" bash "$RB" "$TDOC" --successor S11 2>&1)"
+check "(R6) the real helper, a bucket that is not the project's: the plain tally, no unread line, no T3 call" "$BASE_LAST|0|no" "$(last_line "$outr6")|$(printf '%s\n' "$outr6" | grep -c '^T3-WAITING-UNREAD')|$([ -e "$WORK/sentinel/called" ] && echo yes || echo no)"
+HDOC="$WORK/rb6/himmel/chief.md"
+cp "$TDOC" "$HDOC"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N7","lane":"native"}]}\n' "$LEG1" > "${HDOC%.md}.fleet.json"
+WAITING_THREADS_PROJECT='echo /x/himmel' T3_SEND_BIN="$WORK/sentinel/t3" bash "$RB" "$HDOC" --successor S11 >/dev/null 2>&1
+check "(R6 control) a bucket named like the project reaches the T3 call" "yes" "$([ -e "$WORK/sentinel/called" ] && echo yes || echo no)"
+unset RELAY_BATCH_T3_TIMEOUT
+
+ROOT11="$HANDOVER_DIR"
+OTHER11="$WORK/other-root"; mkdir -p "$OTHER11"
+# shellcheck source=scripts/lib/go-gate.sh
+. "$HERE/../../lib/go-gate.sh"
+v1row11() {
+    local k; k="$(go_msg_mac himmel-retask-keyid-v1 -)" || return 1
+    jq -cn --arg s "$RSTEM" --arg k "${k:0:8}" --argjson g "$1" --arg kind "$2" --arg to "$3" \
+        '{v:1,stem:$s,gen:$g,event:"mint",kind:$kind,prefix:"A-N1",to:$to,keyid:$k}'
+}
+for lane11 in native claudex; do
+    for fresh11 in no yes; do
+        rbfix "$lane11" @record; t1="$(recmint)"
+        args11=(); [ "$fresh11" = no ] || args11=(--fresh N1)
+        o="$(HANDOVER_DIR="$OTHER11" rbrun "" "${args11[@]}")"; rc=$?
+        check "RB11: $lane11 fresh=$fresh11 relay succeeds under another root" 0 "$rc"
+        expected11="$t1"; current11="$t1"
+        if [ "$fresh11" = yes ]; then
+            pending_check "RB11 $lane11" 1 2
+            current11="$(HANDOVER_DIR="$OTHER11" bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+            check "RB11: $lane11 offers a nonempty fresh token" yes "$([ -n "$current11" ] && echo yes)"
+            expected11="$t1 $current11"
+        fi
+        if [ "$lane11" = native ]; then
+            check "RB11: native fresh=$fresh11 quotes held and offered tokens" "$expected11" "$(quoted "$o")"
+        else
+            check "RB11: claudex fresh=$fresh11 authenticates with held token" 1 "$(grep -c -- "--token $t1 --doc $RLEG" "$WORK/send.log")"
+            [ "$fresh11" = no ] || check "RB11: claudex includes offered token in the authenticated send" 1 "$(grep -F -- "--token $t1 --doc $RLEG" "$WORK/send.log" | grep -cF -- "Your fresh token \`$current11\`:")"
+        fi
+        printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+        for root11 in "$ROOT11" "$OTHER11"; do check "RB11: $lane11 fresh=$fresh11 quote-back equals current under $root11" "$current11" "$(HANDOVER_DIR="$root11" bash "$WT" current "$RLEG" 2>/dev/null)"; done
+        check "RB11: $lane11 fresh=$fresh11 quote-back equals unset current" "$current11" "$(unset HANDOVER_DIR; bash "$WT" current "$RLEG" 2>/dev/null)"
+    done
+done
+for lane11 in native claudex; do
+    rbfix "$lane11" @record; recmint >/dev/null
+    v1row11 1 dispatch - > "$(find "$RDIR" -name '*.jsonl')"
+    h11="$(go_msg_mac himmel-retask-v1 "${RDIR#"$ROOT11"/}/$RSTEM|1")"; t1="A-N1-${h11:0:8}"
+    brief_doc "$t1"
+    o="$(HANDOVER_DIR="$OTHER11" rbrun "" --fresh N1)"
+    pending_check "RB11 healed $lane11" 1 2
+    t2="$(HANDOVER_DIR="$OTHER11" bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+    check "RB11: healed $lane11 offers a nonempty fresh token" yes "$([ -n "$t2" ] && echo yes)"
+    if [ "$lane11" = native ]; then check "RB11: v1 held_unknown quotes held and fresh" "$t1 $t2" "$(quoted "$o")"
+    else
+        check "RB11: v1 claudex held_unknown authenticates with held token" 1 "$(grep -c -- "--token $t1 --doc $RLEG" "$WORK/send.log")"
+        check "RB11: v1 claudex authenticated inbox send carries the fresh token" 1 "$(grep -F -- "--token $t1 --doc $RLEG" "$WORK/send.log" | grep -cF -- "Your fresh token \`$t2\`:")"
+    fi
+    printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+    for root11 in "$ROOT11" "$OTHER11"; do check "RB11: healed $lane11 current under $root11" "$t2" "$(HANDOVER_DIR="$root11" bash "$WT" current "$RLEG" 2>/dev/null)"; done
+    check "RB11: healed $lane11 unset current" "$t2" "$(unset HANDOVER_DIR; bash "$WT" current "$RLEG" 2>/dev/null)"
+done
+for console11 in "$ROOT11" "$OTHER11"; do
+    rbfix native @record; recmint >/dev/null
+    v1row11 1 dispatch - > "$(find "$RDIR" -name '*.jsonl')"
+    v1row11 2 rotate previous-chief >> "$(find "$RDIR" -name '*.jsonl')"
+    h11="$(go_msg_mac himmel-retask-v1 "${RDIR#"$ROOT11"/}/$RSTEM|2")"; held11="A-N1-${h11:0:8}"
+    brief_doc "$held11"
+    printf -- '- 10:00 SUCCESSION accepted: previous-chief replaces X\n' >> "$RLEG"
+    o="$(HANDOVER_DIR="$console11" rbrun "" --fresh N1)"
+    pending_check 'RB11 legacy generation 2' 2 3
+    quoted11="$(quoted "$o")"; auth11="${quoted11%% *}"
+    if [ "$console11" = "$ROOT11" ]; then
+        check "RB11: v1 gen2 issuing form quotes held token" "$held11" "$auth11"
+        fresh11="${quoted11##* }"
+        printf -- '- 10:05 SUCCESSION accepted: %s replaces previous-chief\n' "$SUCC" >> "$RLEG"
+        check "RB11: v1 gen2 heals after authenticated relay" "$fresh11" "$(HANDOVER_DIR="$OTHER11" bash "$WT" current "$RLEG" 2>/dev/null)"
+    else
+        check "RB11: v1 gen2 under another form still differs from held token" yes "$([ -n "$auth11" ] && [ "$auth11" != "$held11" ] && echo yes)"
+    fi
+done
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

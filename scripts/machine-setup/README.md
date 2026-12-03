@@ -82,7 +82,7 @@ See [`docs/luna/end-session-wiki.md`](../../docs/luna/end-session-wiki.md) for o
 `remove-retired-plugin.sh` offers to remove the response-compression plugin
 himmel no longer ships (`caveman@caveman` + its `caveman` marketplace). New
 installs never get it; machines provisioned before the removal still carry it.
-It is called from `scripts/himmel-update.sh` (so both `/himmel-update` and
+It is called from `scripts/himmel-update.sh` (so both `/himmel-ops:himmel-update` and
 `himmelctl update` carry it) and from the `himmelctl install` pluginSet=full
 path — one helper, three entry points.
 

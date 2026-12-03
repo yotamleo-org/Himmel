@@ -55,9 +55,10 @@ assert_empty() {
   fi
 }
 
-ANTIGRAVITY_ONLY="block-terminal-write-fence.sh block-antigravity-read-fence.sh"
-ANTIGRAVITY_REQUIRED="block-edit-on-main.sh block-read-secrets.sh block-antigravity-read-fence.sh block-graphify-egress.sh block-backend-tier.sh block-docker-privesc.sh block-rogue-claude-schedule.sh block-merged-pr-commit.sh block-terminal-write-fence.sh block-edit-live-settings.sh block-chokepoint-env-prefix.sh block-rogue-codex-exec.sh require-quiet-run.sh block-tail-pipe-on-gates.sh block-jira-compound-write.sh block-write-into-main-checkout.sh guard-t3-thread-tools.sh block-t3code-unwatch-open-pr.sh mcp-policy.sh peer-taint-gate.sh peer-taint-resume.sh record-primary-baseline.sh detect-dirty-primary.sh record-hook-integrity.sh"
-ANTIGRAVITY_POST_EXEMPT="detect-token-in-output.sh peer-taint-mark.sh"
+CLAUDE_USER_SCOPE_SESSION_END_HOOK="end-session-wiki.sh"
+ANTIGRAVITY_ONLY="block-terminal-write-fence.sh block-antigravity-read-fence.sh block-agy-salus-egress.sh $CLAUDE_USER_SCOPE_SESSION_END_HOOK"
+ANTIGRAVITY_REQUIRED="block-unexpanded-file-path.sh block-edit-on-main.sh block-read-secrets.sh block-antigravity-read-fence.sh block-graphify-egress.sh block-backend-tier.sh block-docker-privesc.sh block-rogue-claude-schedule.sh block-merged-pr-commit.sh block-terminal-write-fence.sh block-edit-live-settings.sh block-chokepoint-env-prefix.sh block-rogue-codex-exec.sh require-quiet-run.sh block-tail-pipe-on-gates.sh block-jira-compound-write.sh block-write-into-main-checkout.sh guard-t3-thread-tools.sh block-t3code-unwatch-open-pr.sh mcp-policy.sh peer-taint-gate.sh peer-taint-resume.sh record-primary-baseline.sh detect-dirty-primary.sh record-hook-integrity.sh block-agy-salus-egress.sh detect-token-in-output.sh peer-taint-mark.sh phi-read-mark.sh"
+ANTIGRAVITY_POST_EXEMPT=""
 
 echo "== antigravity hook inventory parity =="
 
@@ -72,15 +73,14 @@ const claudeBashExempt = {
   "allow-thread-resolve.sh": "Claude permission auto-approver; Antigravity forbids emitting allow",
   "approval-grant-check.sh": "Claude permission-grant helper, not a deny guard",
   "auto-arm-on-cap.sh": "Claude subscription usage-cap auto-arm (Claude-only)",
-  "check-cr-marker-on-pr-create.sh": "Subsumed by block-terminal-write-fence.sh (denies gh pr create)",
-  "block-fork-sync-pr.sh": "Subsumed by block-terminal-write-fence.sh (denies gh pr mutations)",
   "block-unresolved-cr-merge.sh": "Subsumed by block-terminal-write-fence.sh (denies gh pr merge)",
-  "guard-worker-context-handoff.sh": "Worker role only; Antigravity lane is attended-only (decision 1249)",
-  "block-worker-write-fence.sh": "Worker role only; Antigravity lane is attended-only (decision 1249)",
-  "guard-chief-foreground.sh": "Chief role only; Antigravity lane is attended-only (decision 1249)",
-  "guard-relay-writes.sh": "Chief relay role only; Antigravity lane is attended-only (decision 1249)",
-  "guard-judge-writes.sh": "Judge role only (plugin-local); Antigravity lane is attended-only (decision 1249)",
-  "guard-rm-writes.sh": "Release-manager role only (plugin-local); Antigravity lane is attended-only (decision 1249)",
+  "guard-worker-context-handoff.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
+  "block-worker-write-fence.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
+  "block-station-load-test.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
+  "guard-chief-foreground.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
+  "guard-relay-writes.sh": "Chief relay role only; no Antigravity chief relay role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
+  "guard-judge-writes.sh": "Judge role only (plugin-local); no Antigravity judge role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
+  "guard-rm-writes.sh": "Release-manager role only (plugin-local); no Antigravity release-manager role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-readiness-tools.sh": "Native Claude readiness role only",
   "block-subagent-release-operator.sh": "Relies on Claude agent_id payload field omitted by Antigravity (C-1215)",
   "block-subagent-park.sh": "Relies on Claude agent_id and Monitor/run_in_background fields omitted by Antigravity (C-1215)",
@@ -95,6 +95,8 @@ const hooksJson = read(".agents/hooks.json");
 const specNames = Object.keys(hooksJson);
 if (specNames.length !== 1) lines.push("SPEC-COUNT " + specNames.length + " (" + specNames.join(",") + ")");
 const spec = hooksJson[specNames[0]] || {};
+const installerName = (fs.readFileSync("scripts/antigravity/install-antigravity-backstop.sh", "utf8").match(/^\s*"(himmel-antigravity[a-z-]*)":\s*\{/m) || [])[1];
+if (specNames[0] !== installerName) lines.push("SPEC-NAME " + specNames[0] + " vs installer " + installerName);
 
 for (const ev of ["SessionStart", "Stop"]) {
   const arr = spec[ev] || [];
@@ -114,6 +116,7 @@ for (const ev of ["PreToolUse", "PostToolUse"]) {
       if (!String(h.command || "").includes("antigravity-hook-adapter.sh")) lines.push("BADCMD " + ev);
       if (!String(h.command || "").includes("--git-common-dir")) lines.push("NOPRIMARY " + ev);
     }
+    if (ev === "PostToolUse" && g.matcher !== "*") lines.push("POST-MATCHER " + String(g.matcher));
   }
 }
 
@@ -121,7 +124,7 @@ const adapterSrc = fs.readFileSync("scripts/hooks/antigravity-hook-adapter.sh", 
 const agyGuards = new Set();
 for (const m of adapterSrc.matchAll(/\b([a-z][a-z0-9-]*\.sh)\b/g)) {
   const s = m[1];
-  if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh") continue;
+  if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh" || s === "hook-jq.sh") continue;
   agyGuards.add(s);
 }
 const runCmdBlock = adapterSrc.match(/^\s*run_command\)([\s\S]*?)^\s*;;/m);
@@ -160,7 +163,7 @@ for (const src of sources) {
     if (!/(^|\|)Bash(\||$)|^\*$/.test(matcher)) continue;
     for (const h of g.hooks || []) {
       for (const m of String(h.command || "").matchAll(/([\w.-]+\.sh)/g)) {
-        if (m[1] === "run-node.sh") continue;
+        if (m[1] === "run-node.sh" || m[1] === "translate-tool-call.sh") continue;
         claudeBash.add(m[1]);
       }
     }
@@ -196,6 +199,7 @@ console.log(lines.join("\n"));
 field() { printf '%s\n' "$report" | sed -n "s/^$1 //p" | tr '\n' "${2:- }"; }
 
 assert_empty ".agents/hooks.json has exactly one named spec" "$(field SPEC-COUNT '|')"
+assert_empty ".agents/hooks.json spec shares the installer's backstop name, so a call runs once" "$(field SPEC-NAME '|')"
 assert_empty "all four Antigravity lifecycle events are wired" "$(field MISSING-EVENT)"
 assert_empty "every Antigravity hook handler carries an explicit timeout" "$(field NOTIMEOUT)"
 assert_empty "every Antigravity hook invokes antigravity-hook-adapter.sh" "$(field BADCMD)"
@@ -213,7 +217,8 @@ assert_empty "every Antigravity-wired guardrail exists under scripts/hooks/" "$(
 assert_empty "no Antigravity-only guardrail outside allowlist" "$(field ORPHAN)"
 assert_empty "no stale ANTIGRAVITY_ONLY allowlist entry" "$(field STALE-ALLOW)"
 assert_empty "every required invariant guardrail is wired on Antigravity" "$(field UNPORTED)"
-assert_empty "PostToolUse output-body-dependent guards stay explicitly exempt" "$(field STALE-EXEMPT)"
+assert_empty "no PostToolUse marker is left exempt while the adapter carries it" "$(field STALE-EXEMPT)"
+assert_empty "PostToolUse fires for every tool (matcher *), not only run_command" "$(field POST-MATCHER)"
 assert_empty "every Claude PreToolUse Bash guard is wired or explicitly exempted" "$(field CLAUDE-BASH-MISSING)"
 assert_empty "no stale Claude PreToolUse Bash exemption entry" "$(field STALE-CLAUDE-BASH-EXEMPT)"
 assert_empty ".agents/skills.json excludes pr-check" "$(field PRCHECK-NOT-EXCLUDED)"

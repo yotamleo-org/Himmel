@@ -1,6 +1,7 @@
 ---
 description: Publish the live graphify graph to graph-data.
-argument-hint: [--dry-run] [--base <branch>] [--no-fetch]
+disable-model-invocation: true
+argument-hint: "[--dry-run] [--base <branch>] [--no-fetch]"
 ---
 
 Publishes this station's live graph to the **graph-data** branch, where adopters

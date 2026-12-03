@@ -16,11 +16,11 @@ A relay MAY keep a worker's token (a `{{LETTER}}-<worker>-<hex>` rotation is opt
 Ask `{{PREDECESSOR}}` (minus `.md`) to re-brief each worker from its own socket,
 naming you and quoting the worker's token (and your fresh one, if issued).
 Arm `chief-wait.sh --succession <your session name>` before you wait (ACTION
-ZERO step 9); a quote-back is the worker's `SUCCESSION accepted` bullet. On
-that session's `RELAYED <n> of <m>` send it **`{{LETTER}} LIVE`**, naming each
-worker it could not relay (`LIVE` before `RELAYED` strands every worker not yet
-re-briefed). The tally is informational: on `WAKE succession partial` name each
-worker that did not quote back, and why, in a Results bullet; never resend LIVE.
+ZERO step 9); a quote-back is the worker's `SUCCESSION accepted` bullet. That
+session wraps right after its `RELAYED <n> of <m>`: send it no LIVE. The message
+names each worker it could not relay; send each the token-chain form yourself.
+The tally is informational: on `WAKE succession partial` name each
+worker that did not quote back, and why, in a Results bullet.
 Then re-arm without `--succession`.
 
 If this note has a `## Start, plan and design in flight` section, read its
@@ -62,8 +62,11 @@ pending); never re-run a written verdict.>
 
 ## Rulings and judgement notes — the only part the chief writes
 
-<Numbered, one line each: binding rulings, each worker's model, brief and
-debt, the queue's tiers and owned files. One Edit replaces this block.>
+<Standing rulings and notes as "- " bullets, one line each: binding rulings,
+each worker's model, brief and debt, the queue's tiers and owned files. Owed
+work as numbered items, each naming its owed.jsonl row (the o<N> that owe.sh
+add prints) or ending (closed): chief.sh wrap refuses any other numbered item.
+One Edit replaces this block.>
 
 ## Wrapped this shift
 
@@ -72,3 +75,46 @@ debt, the queue's tiers and owned files. One Edit replaces this block.>
 ## Open operator items
 
 <What only the operator can do: a merge, a credential, a dashboard flip.>
+
+<!-- digest-template: everything below renders the -DIGEST.md, never the HANDOFF -->
+# {{PREDECESSOR_LETTER}} → {{LETTER}} successor digest
+
+> Read this digest at startup. Budget: `DIGEST_BUDGET_BYTES` (default 8000).
+
+**Head:** {{HEAD_LINE}}
+**Usage at write:** {{BANK_LINE}}
+**Start:** run ACTION ZERO from `{{SUCCESSOR_DOC}}`; the predecessor `{{PREDECESSOR}}` relays once (relay-on-live) and wraps right after its `RELAYED <n> of <m>`; you send it no LIVE.
+**Workers** (a worker is yours only once it has quoted back):
+
+{{WORKER_SESSION_LIST}}
+
+**Open PRs:**
+
+{{OPEN_PRS}}
+
+**Held queue:** {{QUEUE_LINE}}
+**Last GO:** {{LAST_GO}}
+**Open judge subagents:**
+
+{{JUDGE_CALLS}}
+
+**Rulings:** in `{{SUCCESSOR_DOC}}` `## Current direction` (read the files it names).
+**Chain order:** {{CHAIN_ORDER}}
+
+**READ BEFORE YOUR FIRST DISPATCH.** Follow the section pointers below.
+
+Wrapped with open PR (disposition each: relaunch, GO or close):
+
+{{WRAPPED_PRS}}
+
+For current open obligations, run `python3 scripts/handover/chief-kit/successor-owed.py "{{SUCCESSOR_DOC}}"`.
+For a bare filename outside the chief session, pass the absolute path to the incoming doc.
+
+Start, plan and design in flight (open an item only when you act on it):
+
+{{INFLIGHT}}
+
+Orphan gate: {{ORPHAN_NOTE}}
+
+The predecessor fills three sections by hand in `{{HANDOFF_REF}}`: `## Rulings and judgement notes`, `## Wrapped this shift`, `## Open operator items`. Read those three before your first dispatch.
+**Predecessor doc** `{{PREDECESSOR}}`: open only for the one thing a pointer names.

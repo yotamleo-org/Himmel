@@ -269,8 +269,9 @@ const fs=require("fs");
 const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
 delete j.model;
 if (j.env) for (const k of Object.keys(j.env)) if (k.indexOf("ANTHROPIC_")===0 || k.toUpperCase()==="CLAUDE_CODE_AUTO_MODE_SERVER") delete j.env[k];
+require(process.argv[3]).sanitize(j, process.argv[4]);
 fs.writeFileSync(process.argv[2], JSON.stringify(j,null,2));
-' "$1" "$2"
+' "$1" "$2" "$HERE/lib/user-scope-filter.cjs" "$REPO_ROOT"
 }
 
 seed_fail() { # $1 = failing-operation detail — abort seeding, never mark it seeded
@@ -436,7 +437,7 @@ or_opus_label="$OPENROUTER_OPUS"
 [ "$OPENROUTER_OPUS" != "$OPENROUTER_MODEL" ] || or_opus_label="$or_label"
 export ANTHROPIC_DEFAULT_SONNET_MODEL_NAME="$or_sonnet_label"
 export ANTHROPIC_DEFAULT_OPUS_MODEL_NAME="$or_opus_label"
-# Client-side auto classifier through the gateway: the billing notice holds the first action of an unattended leg,
+# Client-side auto classifier through the gateway: the billing notice holds the first action of an unattended worker,
 # remove this temporary switch when safeguards/safeguard_results pass through.
 export CLAUDE_CODE_AUTO_MODE_SERVER=0
 # The client classifier's side query carries no reasoning, and the gateway 400s

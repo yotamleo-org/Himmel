@@ -107,6 +107,7 @@ export LC_COLLATE=C
 # already refused by the global command-substitution tripwire. Including them
 # closes the gap where a `cd`-prefixed jira write (or any safe
 # command) fell through to the auto-mode classifier and was denied.
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "auto-approve-safe-bash.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 is_safe_bin() {
     case "$1" in
         cat|tac|head|tail|nl|fold|column|less|more|most) return 0 ;;
@@ -2196,7 +2197,7 @@ case "${FIND_ROOTWALK_OK:-}" in
             seg="${seg#"${seg%%[! $'\t']*}"}"
             [ -z "$seg" ] && continue
             if segment_is_rootwalk_find "$seg"; then
-                emit_deny "a root-anchored find with no -maxdepth walks the WHOLE disk and can outlive its parent for 20+ minutes in headless/cadence sessions, where the fall-through prompt is unattended. Use the Glob tool, or scope it to a repo-rooted directory: find <dir> ... -maxdepth N. One-run bypass: set FIND_ROOTWALK_OK=1 in the LAUNCHING shell."
+                emit_deny "a root-anchored find with no -maxdepth walks the WHOLE disk and can outlive its parent for 20+ minutes in headless/cadence sessions, where the fall-through prompt is unattended. List files with git ls-files, or scope it to a repo-rooted directory: find <dir> ... -maxdepth N. One-run bypass: set FIND_ROOTWALK_OK=1 in the LAUNCHING shell."
             fi
         done <<EOF
 $SCAN_SEGS

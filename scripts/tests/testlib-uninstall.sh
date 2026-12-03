@@ -60,8 +60,8 @@ export HOME="$SUITE_HOME"
 # run from a scratch cwd too. uninstall.sh refuses a wet run whose
 # repo-rooted targets ({PWD}, the hooks dir) resolve into the real home, which
 # a checkout under it (a worktree, CI's /home/runner/work) always does.
-mkdir -p "$TMP/cwd"
-cd "$TMP/cwd" || exit 1
+mkdir -p "$SUITE_HOME/cwd"
+cd "$SUITE_HOME/cwd" || exit 1
 case "$REAL_HOME" in
     "$TMP"|"$TMP"/*)
         echo "FAIL the operator's real \$HOME resolved under this suite's \$TMP — refusing to proceed"
@@ -125,7 +125,7 @@ fi
 # Redirect the [6/8] settings-unwire target away from the operator's REAL
 # ~/.claude/settings.json for the whole suite. The dedicated SC6
 # cases re-seed this file per-test; the others simply never touch the real one.
-export HIMMEL_USER_SETTINGS="$TMP/user-settings.json"
+export HIMMEL_USER_SETTINGS="$SUITE_HOME/user-settings.json"
 printf '{}\n' > "$HIMMEL_USER_SETTINGS"
 
 # S6: seeds a completed provenance ledger session at a fixture's
@@ -170,8 +170,9 @@ seed_plugin_ledger() {
 }
 
 mk_state() {
-    CHANNEL="$TMP/channels/telegram"
-    BRIDGE="$TMP/bridge"
+    local _h="${1:-$SUITE_HOME}"
+    CHANNEL="$_h/.claude/channels/telegram"
+    BRIDGE="$_h/.claude/handover/bridge"
     rm -rf "$CHANNEL" "$BRIDGE"
     mkdir -p "$CHANNEL" "$BRIDGE/sessions/S1"
     printf 'TELEGRAM_BOT_TOKEN=123:abc\n' > "$CHANNEL/.env"
@@ -180,7 +181,13 @@ mk_state() {
 }
 
 u_suite_setup() {
-U_REPO="$TMP/u-repo"
+U_HOME="${1:-$TMP/u-home}"
+mkdir -p "$U_HOME"
+case "$(cd -P -- "$U_HOME" && pwd -P)" in
+    "$(cd -P -- "$TMP" && pwd -P)"/?*) ;;
+    *) echo "FAIL U_HOME is not a strict descendant of the suite temp dir — u_fixture empties it"; exit 1 ;;
+esac
+U_REPO="$U_HOME/u-repo"
 mkdir -p "$U_REPO/.git/hooks" "$U_REPO/scripts/machine-setup" "$U_REPO/scripts/lib" "$U_REPO/docs/setup"
 cp "$(dirname "$CLI")/machine-setup/uninstall-plugins.sh" "$U_REPO/scripts/machine-setup/"
 for helper in unwire-statusline unwire-himmel-repo unwire-luna-vault unwire-handover-dir unwire-pretooluse-hooks wire-pretooluse-hooks provenance canon-path claude-config-dir; do
@@ -238,10 +245,19 @@ STUB_EOF
 chmod 755 "$U_BIN/claude"
 }
 u_fixture() {
-    mk_state
-    U_HOME=$(mktemp -d "$TMP/u-home.XXXXXX") || exit 1
-    U_CACHE="$TMP/u-$1-cache"
+    case "$(cd -P -- "${U_HOME:-/nonexistent-u-home}" 2>/dev/null && pwd -P)" in
+        "$(cd -P -- "$TMP" && pwd -P)"/?*) ;;
+        *) echo "FAIL u_fixture: U_HOME is empty or not under the suite temp dir — it empties U_HOME"; exit 1 ;;
+    esac
+    for _e in "$U_HOME"/* "$U_HOME"/.[!.]*; do
+        [ "${_e##*/}" = u-repo ] && continue
+        { [ -e "$_e" ] || [ -L "$_e" ]; } && { rm -rf -- "$_e" || exit 1; }
+    done
+    mk_state "$U_HOME"
+    mkdir -p "$U_HOME/cwd"
+    U_CACHE="$U_HOME/.claude/himmel"
     mkdir -p "$U_HOME" "$U_CACHE"
+    export HIMMEL_USER_SETTINGS="$U_HOME/user-settings.json"
     printf '{"scope":"user"}\n' > "$U_CACHE/install-profile.json"
     printf '{"env":{"HIMMEL_REPO":"/fixture/himmel","KEEP":"yes"}}\n' > "$HIMMEL_USER_SETTINGS"
     cp "$HIMMEL_USER_SETTINGS" "$TMP/u-settings-before"
@@ -256,7 +272,7 @@ u_fixture() {
     SEED_HOME="$U_HOME" seed_plugin_ledger "handover@himmel:${2:-user}" "himmel:${2:-user}"
 }
 u_run() {
-    out=$(HOME="$U_HOME" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
+    out=$(cd "$U_HOME/cwd" && HOME="$U_HOME" PATH="$U_BIN:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$U_REPO" \
         TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" HIMMELCTL_CACHE_DIR="$U_CACHE" \
         bash "$CLI" --purge-state --yes --skip-tasks "$@" </dev/null 2>&1); rc=$?
     calls=$(cat "$CLAUDE_CALL_LOG")

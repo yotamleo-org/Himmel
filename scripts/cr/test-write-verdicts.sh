@@ -6,6 +6,7 @@ SCRIPT="$DIR/write-verdicts.sh"
 
 fail=0
 check() { [ "$1" = "$2" ] || { echo "FAIL: $3 — got '$1' want '$2'"; fail=1; }; }
+absent() { grep -q "$1" "$2"; [ "$?" -eq 1 ]; }
 
 tmp="$(mktemp -d -t write-verdicts.XXXXXX)"; trap 'rm -rf "$tmp"' EXIT
 
@@ -52,7 +53,7 @@ rc=$?
 check "$rc" "2" "T4 rc"
 check "$(cat "$git_dir/cr-prior-blocking/t4")" "SENTINEL — do not overwrite" "T4 target untouched"
 grep -q 'malformed verdict line at line 2' "$tmp/err4.txt" || { echo "FAIL: T4 missing line-numbered diagnostic"; fail=1; }
-grep -q 'not a verdict line' "$tmp/err4.txt" && { echo "FAIL: T4 diagnostic leaked the offending line's content"; fail=1; }
+absent 'not a verdict line' "$tmp/err4.txt" || { echo "FAIL: T4 diagnostic leaked the offending line's content"; fail=1; }
 
 # 4b. Path-escape refusal: '../../evil' must never resolve out of the
 # git-common-dir's cr-prior-blocking/ tree.
@@ -267,5 +268,86 @@ for ref in pr-check-ref/31-step3-adjudicate.md pr-check-ref/40-step4-crosscheck.
   # rc 1 = scanned, no match; rc 0 = stale note present; rc 2 = grep error (never a pass)
   [ "$grc" -eq 1 ] || { echo "FAIL: T21 $ref stale-note scan rc=$grc (0 = stale note present, 2 = grep error)"; fail=1; }
 done
+
+t22_head=$(git -C "$repo" rev-parse --verify refs/heads/feat/t19)
+printf '{"kind":"finding","head":"%s","branch":"feat/t22","model":"codex","finding_id":"t22-1","severity":"imp","file":"a.sh","line":1}\n{"kind":"finding","head":"%s","branch":"feat/t22","model":"codex","finding_id":"t22-2","severity":"sug","file":"b.sh","line":1}\n' "$t22_head" "$t22_head" >> "$git_dir/cr-critic-scores.jsonl"
+( cd "$repo" && printf 'VERDICT [t22-1] = agreed\nVERDICT [t22-2] = disproved\nVERDICT [t22-ghost] = agreed\n' | bash "$SCRIPT" aggregate --branch feat/t22 ) 2>"$tmp/err22.txt"
+check "$?" "0" "T22 rc (hint never refuses)"
+check "$(wc -l <"$git_dir/cr-aggregate-verdicts/feat/t22" | tr -d ' ')" "3" "T22 aggregate file written whole"
+grep -q "SWEEP \[t22-1@$t22_head\]" "$tmp/err22.txt" || { echo "FAIL: T22 the agreed finding's owed sweep is not named with its head"; fail=1; }
+grep -q 'a\.sh' "$tmp/err22.txt" || { echo "FAIL: T22 the hint does not offer the finding's own file as the first site"; fail=1; }
+grep -q 'write-verdicts.sh sweep --branch' "$tmp/err22.txt" || { echo "FAIL: T22 the hint does not name the command that records it"; fail=1; }
+absent 't22-2' "$tmp/err22.txt" || { echo "FAIL: T22 a disproved finding was named as owing a sweep"; fail=1; }
+absent 't22-ghost' "$tmp/err22.txt" || { echo "FAIL: T22 an id with no ledger row was named as owing a sweep"; fail=1; }
+( cd "$repo" && printf 'SWEEP [t22-1@%s] class=x :: sites=a.sh:1, b.sh:1\n' "${t22_head:0:12}" | bash "$SCRIPT" sweep --branch feat/t22 )
+( cd "$repo" && printf 'VERDICT [t22-1] = agreed\n' | bash "$SCRIPT" aggregate --branch feat/t22 ) 2>"$tmp/err22b.txt"
+check "$?" "0" "T22b rc"
+absent 'SWEEP \[' "$tmp/err22b.txt" || { echo "FAIL: T22b a covered finding was named again"; fail=1; }
+( cd "$repo" && printf 'VERDICT [t22-2] = agreed\n' | bash "$SCRIPT" prior-blocking --branch feat/t22 ) 2>"$tmp/err22c.txt"
+absent 'SWEEP \[' "$tmp/err22c.txt" || { echo "FAIL: T22c prior-blocking named a sweep (only the step-4 aggregate write does)"; fail=1; }
+
+vb_files() { for d in cr-prior-blocking cr-aggregate-verdicts cr-class-sweeps; do if [ -f "$git_dir/$d/$1" ]; then sha256sum < "$git_dir/$d/$1" || echo "failed $d"; else echo "missing $d"; fi; done; }
+( cd "$repo" \
+  && printf 'VERDICT [codex-1] = agreed\nVERDICT [codex-2] = disproved\n' | bash "$SCRIPT" prior-blocking --branch feat/t23a \
+  && printf 'SWEEP [codex-1@abc1234] class=x :: sites=a.sh:1, b.sh:4\nSWEEP [codex-2@abc1234] class=y :: single-site search=git grep -n y\n' | bash "$SCRIPT" sweep --branch feat/t23a \
+  && printf 'VERDICT [codex-1] = agreed\nVERDICT [codex-2] = disproved\n' | bash "$SCRIPT" aggregate --branch feat/t23a )
+cat > "$tmp/batch23.txt" <<'B23'
+@prior-blocking
+VERDICT [codex-1] = agreed
+VERDICT [codex-2] = disproved
+@sweep
+SWEEP [codex-1@abc1234] class=x :: sites=a.sh:1, b.sh:4
+
+SWEEP [codex-2@abc1234] class=y :: single-site search=git grep -n y
+@aggregate
+VERDICT [codex-1] = agreed
+VERDICT [codex-2] = disproved
+B23
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23b --from-file "$tmp/batch23.txt" ) 2>"$tmp/err23.txt"
+check "$?" "0" "T23 batch rc"
+check "$(vb_files feat/t23b)" "$(vb_files feat/t23a)" "T23 batch files are byte-identical to the separate calls"
+absent 'missing\|failed' <(vb_files feat/t23a) || { echo "FAIL: T23 the separate-call baseline is missing a file"; fail=1; }
+absent 'missing\|failed' <(vb_files feat/t23b) || { echo "FAIL: T23 the batch is missing a file"; fail=1; }
+check "$(wc -l <"$git_dir/cr-class-sweeps/feat/t23b" | tr -d ' ')" "2" "T23 both sweep lines landed"
+
+printf '@prior-blocking\n@aggregate\n' >"$tmp/batch23b.txt"
+mkdir -p "$git_dir/cr-prior-blocking/feat" && printf 'VERDICT [z-1] = agreed\n' >"$git_dir/cr-prior-blocking/feat/t23c"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23c --from-file "$tmp/batch23b.txt" )
+check "$?" "0" "T23b rc"
+[ -f "$git_dir/cr-aggregate-verdicts/feat/t23c" ] && [ ! -s "$git_dir/cr-aggregate-verdicts/feat/t23c" ] && [ -f "$git_dir/cr-prior-blocking/feat/t23c" ] && [ ! -s "$git_dir/cr-prior-blocking/feat/t23c" ] || { echo "FAIL: T23b an empty section did not write an empty file"; fail=1; }
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23g --check --from-file "$tmp/batch23.txt" )
+check "$?" "0" "T23b batch --check rc"
+[ ! -e "$git_dir/cr-prior-blocking/feat/t23g" ] && [ ! -e "$git_dir/cr-aggregate-verdicts/feat/t23g" ] && [ ! -e "$git_dir/cr-class-sweeps/feat/t23g" ] || { echo "FAIL: T23b batch --check wrote a file"; fail=1; }
+
+mkdir -p "$git_dir/cr-prior-blocking/feat" && printf 'SENTINEL' >"$git_dir/cr-prior-blocking/feat/t23d"
+printf '@prior-blocking\nVERDICT [x-1] = agreed\n@aggregate\nVERDICT SECRET-TOKEN\n' >"$tmp/batch23c.txt"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23d --from-file "$tmp/batch23c.txt" ) 2>"$tmp/err23c.txt"
+check "$?" "2" "T23c rc"
+check "$(cat "$git_dir/cr-prior-blocking/feat/t23d")" "SENTINEL" "T23c an earlier valid section was not written"
+[ ! -e "$git_dir/cr-aggregate-verdicts/feat/t23d" ] || { echo "FAIL: T23c the aggregate file was written"; fail=1; }
+grep -q 'line 4' "$tmp/err23c.txt" || { echo "FAIL: T23c the diagnostic does not name the line"; fail=1; }
+absent 'SECRET-TOKEN' "$tmp/err23c.txt" || { echo "FAIL: T23c the diagnostic leaked the line's content"; fail=1; }
+
+printf 'VERDICT [x-1] = agreed\n' >"$tmp/batch23d.txt"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23e --from-file "$tmp/batch23d.txt" ) 2>/dev/null
+check "$?" "2" "T23d a line before any section header is refused"
+printf '@elsewhere\nVERDICT [x-1] = agreed\n' >"$tmp/batch23e.txt"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23e --from-file "$tmp/batch23e.txt" ) 2>/dev/null
+check "$?" "2" "T23d an unknown section is refused"
+printf '@batch\nVERDICT [x-1] = agreed\n' >"$tmp/batch23f.txt"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23e --from-file "$tmp/batch23f.txt" ) 2>/dev/null
+check "$?" "2" "T23d a nested batch section is refused"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23e ) 2>/dev/null </dev/null
+check "$?" "2" "T23d a batch with no input and no sections is refused"
+[ ! -e "$git_dir/cr-prior-blocking/feat/t23e" ] || { echo "FAIL: T23d a refused batch wrote a file"; fail=1; }
+printf '@prior-blocking\nVERDICT [x-1] = agreed\n' >"$tmp/batch23g.txt" || { echo "FAIL: T23e fixture write"; fail=1; }
+snap_before="$(cd "$git_dir" && find cr-prior-blocking cr-aggregate-verdicts cr-class-sweeps -type f -exec sha256sum {} + | sort)" || { echo "FAIL: T23e snapshot"; fail=1; }
+[ -n "$snap_before" ] || { echo "FAIL: T23e the baseline snapshot is empty"; fail=1; }
+git -C "$repo" checkout -q --detach || { echo "FAIL: T23e could not detach HEAD"; fail=1; }
+( cd "$repo" && bash "$SCRIPT" batch --from-file "$tmp/batch23g.txt" ) 2>/dev/null
+check "$?" "2" "T23e a batch on a detached HEAD without --branch is refused"
+git -C "$repo" checkout -q main || { echo "FAIL: T23e could not return to main"; fail=1; }
+snap_after="$(cd "$git_dir" && find cr-prior-blocking cr-aggregate-verdicts cr-class-sweeps -type f -exec sha256sum {} + | sort)" || { echo "FAIL: T23e snapshot"; fail=1; }
+check "$snap_after" "$snap_before" "T23e a detached batch wrote no file"
 
 [ "$fail" -eq 0 ] && echo "PASS test-write-verdicts" || exit 1

@@ -80,6 +80,18 @@ else
     fail "expected rc=0 PROBE ALLOW without the hook; rc=$rc out=$out"
 fi
 
+echo "== a chain that declares its entry ceiling: the probe runs its real members =="
+cat > "$TMP/settings-declared.json" <<'EOF'
+{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","timeout":180,"command":"node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\""}]}]}}
+EOF
+out=$(probe --settings "$TMP/settings-declared.json" --tool Bash --command 'rm -rf /'); rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" 'block-destructive-commands.sh deny' && grepq "$out" -E '^block-git-stash.sh (allow|passthrough) rc=0' \
+    && ! grepq "$out" 'entry-timeout-s'; then
+    pass "declared-ceiling chain probes its real members and no option member"
+else
+    fail "expected rc=1, both real members probed, no --entry-timeout-s member; rc=$rc out=$out"
+fi
+
 echo "== --json is machine-parseable =="
 out=$(probe --json --tool Bash --command 'rm -rf /'); rc=$?
 verdict=$(node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(j.verdict+":"+j.hooks.some(h=>h.hook==="block-destructive-commands.sh"&&h.decision==="deny"))' <<< "$out" 2>&1)
@@ -276,6 +288,32 @@ if [ "$out" = '[null,null,["/a/b.sh"]]' ]; then
     pass "chainMembers matches the --chain token exactly"
 else
     fail "expected [null,null,[\"/a/b.sh\"]]; got $out"
+fi
+
+echo "== --spawn-cwd: hooks spawn in that directory; the default stays CLAUDE_PROJECT_DIR =="
+cat > "$TMP/settings-pwd.json" <<'EOF'
+{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","timeout":10,"command":"printf '{\"continue\":false,\"stopReason\":\"spawned-in=%s\"}' \"$(pwd -P)\""}]}]}}
+EOF
+mkdir -p "$TMP/spawn-here"
+spawn_real="$(cd "$TMP/spawn-here" && pwd -P)"
+repo_real="$(cd "$REPO_ROOT" && pwd -P)"
+out=$(probe --settings "$TMP/settings-pwd.json" --spawn-cwd "$TMP/spawn-here" --tool Bash --command 'git status'); rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F "spawned-in=$spawn_real"; then
+    pass "--spawn-cwd: the hook's working directory is the named one"
+else
+    fail "expected the hook to report spawned-in=$spawn_real; rc=$rc out=$out"
+fi
+out=$(probe --settings "$TMP/settings-pwd.json" --tool Bash --command 'git status'); rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F "spawned-in=$repo_real"; then
+    pass "no --spawn-cwd: the hook still spawns in CLAUDE_PROJECT_DIR"
+else
+    fail "expected the default spawn directory $repo_real; rc=$rc out=$out"
+fi
+out=$(probe --settings "$TMP/settings-pwd.json" --spawn-cwd "$TMP/no-such-dir" --tool Bash --command 'git status'); rc=$?
+if [ "$rc" -eq 2 ] && ! grepq "$out" '^PROBE '; then
+    pass "--spawn-cwd naming a missing directory exits 2 with no verdict"
+else
+    fail "expected rc=2 and no PROBE line for a missing --spawn-cwd; rc=$rc out=$out"
 fi
 
 echo "== usage errors exit 2 =="

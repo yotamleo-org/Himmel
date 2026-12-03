@@ -2,7 +2,9 @@
 
 `scripts/api-lane/claude-api.sh` runs one print-mode `claude` call billed to an
 API account (`HIMMEL_API_ACCOUNT=A|B|C|D|auto`; auto only from the himmel repo; any kind, by the role map or the default order) instead of the subscription. It is
-OFF unless the launching shell sets `HIMMEL_API_LANE=on`. This page covers what
+OFF unless the launching shell sets `HIMMEL_API_LANE=on`; the one exception is the routed release judge, which sets it on itself
+(`judgeApiEnv` in `scripts/jira/src/commands/release.ts`) whenever `judge` is mapped in `roles.json`, so mapping `judge` is what turns
+the lane on for it, and only the operator may write that file. This page covers what
 happens when a call on it fails. The launcher's header lists the
 full argument and environment contract.
 
@@ -15,8 +17,8 @@ feature's own switch.
 |---|---|---|
 | `scripts/api-lane/judge-call.sh` | API lane | always (a chief's verdict question) |
 | `scripts/api-lane/bulk-call.sh` | API lane | always |
-| `jira release rm-run` (release manager) | the subscription | only in the himmel repo with `judge` mapped in `roles.json` (see [The role map](#the-role-map)); there the launcher's fallback is off, and a failed lane call, a policy refusal included, makes `rm-run` rule the batch once on the subscription itself; a timed-out call ends the run |
-| `scripts/cr/critic-first-pass.sh` (claude critic) | the registry row's provider | provider `claude-api`; with the lane off, the refusal alerts (one per hour) and the critic is skipped; a critic never runs on the subscription, for any refusal or failure; a policy refusal (exit 2 with the launcher's `claude-api: policy refusal:` line) makes the critic print `claude critic BROKE` and exit 1, never a clean skip |
+| `jira release rm-run` (release manager) | none: the model judge is removed and the door places each request with no call | never: `rm-run` makes no model call |
+| `scripts/cr/critic-first-pass.sh` (claude critic) | no standing row: the panel has no claude row, and the `claude_floor` critic (codex out of quota, with a loud alert from the panel) runs on the subscription, not the API lane; a claude row an adopter adds in `critics.local.json` is the only critic route here | provider `claude-api` for that adopter row; with the lane off, the refusal sends no alert (the lane is off by design) and the critic is skipped; a critic never runs on the subscription, for any refusal or failure; a policy refusal (exit 2 with the launcher's `claude-api: policy refusal:` line) makes the critic print `claude critic BROKE` and exit 1, never a clean skip |
 | `scripts/graphify/graph-cadence.sh --semantic` | `claude-cli` when run bare; the armed `graph-publish-himmel` runner passes `claude-api` on auto | `GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api` |
 | `scripts/cleanup/steering-cull-cadence.sh` | `claude-cli` | `STEERING_CULL_BACKEND=claude-api`, or `arm --backend claude-api --api-account A\|B\|C\|D` |
 
@@ -66,13 +68,35 @@ On a credit-exhausted answer (exit 6) to an auto-routed call, the launcher marks
 and re-runs the same call on the next unmarked account the call may use, one pass over the
 accounts (`HIMMEL_API_ROTATE_TRIED` carries the tried letters to the re-run and only narrows
 the pool). Only a replayable call rotates: one with its prompt in argv or buffered from stdin
-and no `Edit`, `Write` or `Bash` grant. A named account never rotates. When no unmarked
+and no `Edit`, `Write` or `Bash` grant, unless the error envelope shows the provider refused the
+call's first request (one turn, zero tokens, zero cost: nothing ran, so no file was touched).
+A named account never rotates. When no unmarked
 account is left, the failure path below runs as usual.
 
 A crashed ledger transaction can leave the lock directory behind. A waiter reclaims it only
-when it is empty, older than the call timeout plus the kill grace, and its recorded holder
-(`<lock>.pid`, beside the lock) is not running; a lock with contents, a young lock or a
-running holder is never touched and refuses by name after the lock wait.
+when it is empty, older than the mutex reclaim age (60 seconds by default, `HIMMEL_API_LOCK_RECLAIM_S`,
+decoupled from `HIMMEL_API_CALL_TIMEOUT_S` so a 24 hour batch timeout cannot wedge a crashed lock), and no recorded holder
+(`<lock>.pid`, beside the lock) is running, whether the pid is dead or was never recorded (a
+kill between the lock's `mkdir` and the pid write, or between the pid removal and the lock's
+`rmdir`, records none). A lock with contents, a young lock or a running holder is never
+touched and refuses by name after the lock wait. Reclaiming is serialised by a guard folder
+named for that one lock (`<lock>.reclaim.<inode>-<mtime>.<n>`), which records its
+holder the same way. A reclaimer killed
+mid-way leaves its guard; once the guard meets the same rule, the next waiter takes `<n>+1`
+instead of removing it, so a slow waiter never removes a newer guard, and the spent guards go
+once the lock is gone. A crashed unnumbered `<lock>.reclaim` never blocks and is removed with
+the lock.
+
+Batch reservations (`reserve --kind batch --intent <digest>`) hold `maximum_usd` until explicitly
+reconciled and are never zero-swept past `HIMMEL_API_CALL_TIMEOUT_S`, so a 24 hour batch can settle late
+without an `already-settled` refusal. A duplicate unsettled `intent` is refused before any remote create,
+and `operation --id <job_id> --operation <op_id>` records the provider operation name beside the reservation
+immediately on create. Monthly grant-cycle rollover is explicit through `rollover --cycle <new_cycle_id>`
+after the operator updates `config.json`: rolling over to the already-active cycle is a no-op
+(`already-current`) when the account has no unresolved discrepancy, while advancing to a new cycle refuses
+any account with unsettled jobs, an unresolved discrepancy, or a target cycle ID already archived in `prior_cycles`,
+then archives the closed cycle's settled spend in `prior_cycles` and opens the new cycle cleanly; implicit
+calendar edits still refuse with `identity-or-cycle-mismatch`.
 
 For every other failure the launcher:
 
@@ -85,21 +109,43 @@ For every other failure the launcher:
    | the lane is off (`HIMMEL_API_LANE` not `on`), any kind | no fallback: the caller chose the API, not the subscription |
    | the request itself was refused (bad argument, run kind, cache TTL, job id or tool grant) | no fallback |
    | the call was granted `Edit`, `Write` or `Bash` and ran (it may have half-done its edits; a rejected account can answer on a later turn) | no fallback; only a refusal before any request (exit 2) falls back |
+   | the call is kind `judge` or `eval` with no granted chain ending in `sub`, and the station grant `api_lane.judge_subscription_fallback_ok` is not `true` (a `critic` call stays stricter: the row above refuses it even with the grant) | no fallback |
    | the native usage preflight says `PROCEED`, `BANK-STALE` or `BANK-UNKNOWN` | **runs the fallback** |
    | the preflight says `SKIPPED-BANK` or `SKIPPED-FLEET` (or nothing) | no fallback |
 
    The preflight is `scripts/lib/usage-preflight.sh` on the native lane, worker
    `sub-fallback:<kind>:<job>`, with every API-key variable removed.
 
-2. **Sends one Telegram alert** through the existing notification sender
-   (`scripts/telegram/session-status.ts notification`), type
-   `api-lane <class>`:
+2. **Sends one Telegram alert** through the bridge reply path
+   (`chief-route.ts reply --kind api-lane-alert operator`, a monitor kind the
+   router sends to the alerts chat), type `api-lane <class>`:
 
    ```text
    kind judge, account A, call-failed (exit 1): error_during_execution; fallback: off (HIMMEL_API_FALLBACK unset: default off)
    ```
 
    - The class is `refused`, `rejected` (exit 6) or `call-failed`.
+   - **Who is told.** A `call-failed` alert (a per-call budget cap such as
+     `error_max_budget_usd`, a call timeout, any other non-zero exit) is the chief's
+     to handle, so it is one line in a chief's bridge inbox
+     (`<bridge root>/consoles/<name>.md`, tagged `[api-lane call-failed]`) and no
+     Telegram message. Only a chief whose waiter heartbeat is under 30 minutes old
+     and whose waiter has not exited counts as armed (a waiter that exited on a
+     `wake-` reason still does; a chief that has stopped leaves its inbox file
+     behind, and that file takes no line once its waiter has exited on a
+     non-`wake-` reason or its heartbeat has aged out; a wait file with no
+     recognised `state=` takes none either). The inbox is `HIMMEL_CONSOLE_NAME`'s when that
+     chief is armed, else the armed chief with the freshest heartbeat across every
+     project; the launcher never creates an inbox. With no armed chief inbox it pages the
+     operator as below, so an alert is never lost. A `rejected` alert (credit gone,
+     or the key is invalid) and an eval `refused` alert need an operator act and
+     still page the operator, whatever chief is armed. The message class is
+     `api-lane-call-failed` (`silent`) in `scripts/telegram/message-classes.json`.
+   - **A refusal alerts for the eval only.** The API lane's own use is the eval
+     (`HIMMEL_API_KIND=eval`). A `refused` call of any other kind (a critic, a
+     judge, a bulk call, and a lane that is off by design) sends no alert: the
+     launcher prints `claude-api: alert: none sent` on stderr and the refusal line
+     stands. `rejected` and `call-failed` still alert for every kind.
    - The reason is one line of at most 200 characters. The key, any key the caller
      holds and anything shaped like `sk-ant-…` become `[key]`. The call's result
      text is never included.
@@ -107,12 +153,12 @@ For every other failure the launcher:
      after the sender exits 0, so a failed send does not mute the next failure.
      The stamp files live in `~/.himmel/state/api-lane-alerts/`.
    - The sender runs with every `ANTHROPIC_*`, `LQ_API_*` and
-     `CLAUDE_CODE_OAUTH_TOKEN` variable removed. It goes to
-     `TELEGRAM_GROUP_CHAT_ID`, or to the operator chat `TELEGRAM_CHAT_ID` when no
-     group id is set (both read from the environment, `himmel.conf` or `.env`).
-   - An alert is never dropped silently. With no chat id, with an explicitly empty
-     `TELEGRAM_GROUP_CHAT_ID` (a deliberate suppression of the send), without
-     `bun`, or when the sender fails (a timeout included), the launcher prints `claude-api: alert NOT delivered (<why>)` on stderr
+     `CLAUDE_CODE_OAUTH_TOKEN` variable removed. It names no chat: the
+     operator chat comes from access.json and the router picks the group. A
+     salus caller's line carries no content.
+   - An alert is never dropped silently. With no operator chat in access.json,
+     when the sender refuses the send (a test fixture or a test on the station),
+     without `bun`, or when the sender fails (a timeout included), the launcher prints `claude-api: alert NOT delivered (<why>)` on stderr
      and appends one row to `undelivered.jsonl` in the alert directory (kind,
      class, exit code, the redacted reason and why; never a key or a chat id). It
      writes no stamp, so the next failure alerts again.
@@ -146,6 +192,57 @@ still alerts and the original exit code stands; the alert says which off it was:
 `fallback: off (HIMMEL_API_FALLBACK=<value> is not on)`. No caller sets `on`.
 When a caller does, the usage preflight remains the gate on the subscription bank.
 
+## The user's chain
+
+`HIMMEL_API_CHAIN` lets one user choose, for the calls they launch, which API accounts are tried and in what order,
+and whether the subscription is the last step (not for a judge, critic or eval call: see below). Unset (the default) changes
+nothing: `HIMMEL_API_ACCOUNT` and `HIMMEL_API_FALLBACK` behave as described above, the subscription stays off, and
+every existing user keeps working. Set it in the shell or settings that launch the call, as a comma list of account
+letters, optionally ending in `sub`:
+
+| Value | What the call does |
+|---|---|
+| `B,A` | tries B; a credit-exhausted or rejected-key answer moves it to A; no subscription |
+| `A,B,sub` | tries A, then B, then runs once on the subscription |
+| `sub` | no API call at all: needs no lane, account or key, so a user with no API still gets their answer |
+
+- **Judge, critic and eval chains require the operator's grant for `sub`.** The fixed station config in the
+  account's home must set `api_lane.judge_subscription_fallback_ok` to the JSON boolean `true` (decision 1821).
+  An absent, malformed, linked or unreadable config leaves the existing refusal in effect, even with
+  `HIMMEL_API_FALLBACK=on`. The station grant and provider-refusal checks use the first executable Node at
+  `/usr/local/bin/node`, `/usr/bin/node`, or `/opt/homebrew/bin/node`, through `/usr/bin/env -i`.
+  If none is available, the grant cannot be verified and the call uses the existing refusal.
+  With the grant, `sub` alone works without an API account. A mixed chain reaches
+  `sub` only after every named account returns a provider credit or key refusal in order. A local refusal
+  such as a missing API key file ends that chain. An account skipped for budget can leave later API accounts available,
+  but a skipped account makes the subscription ineligible. The launch record identifies a subscription answer as
+  `sub-fallback`. Other kinds may still end their chains in `sub`.
+- **It owns the call's account.** `HIMMEL_API_ACCOUNT` is ignored for the call. Without `sub` the subscription never
+  runs, even with `HIMMEL_API_FALLBACK=on` (the alert says `fallback: off (HIMMEL_API_CHAIN allows no subscription
+  step)`). With `sub` it runs when `HIMMEL_API_FALLBACK` is unset or any value but `off`.
+- **An explicit `HIMMEL_API_FALLBACK=off` wins over a chain.** A caller that pins it (the graph refresh and the
+  lane-quality run do) never gets the subscription from an ambient chain: for a kind that may name `sub`, it is
+  dropped from the chain, and a chain of `sub` alone is refused. Judge, critic and eval chains without the
+  station grant are refused before this check.
+- **Order is the list's order**, not the credit grant's expiry. A granted station chain ending in `sub` attempts
+  every account with room in order, even while an exhaustion mark holds. Other chains prefer unmarked accounts
+  and only take a marked account when no unmarked account has room. Each account reads its own
+  key file: a caller's `ANTHROPIC_API_KEY` cannot follow the walk, so with a chain that names an account it is
+  refused before any request, and the subscription does not run for that refusal. A chain of `sub` alone makes no
+  API call: its subscription run has every API key variable removed, the caller's included.
+- **The walk stops at the first account that answers**, including with an error that is not about credit: the call
+  failed on its own account, not the account's credit, so the next account would fail the same way. For other
+  call kinds the end of the chain or a failed call can reach `sub`.
+- **The gates of the failure path still hold.** A critic call requires a chain and station grant to use the
+  subscription. A call granted `Edit`, `Write` or `Bash` never replays a run that started. The native usage preflight still
+  decides the `sub` step; a lane that is off refuses a chain that names an account (a chain of `sub` alone needs no
+  lane). A chain is explicit naming, so it skips the himmel-repo-only gate of auto routing and the role map.
+- **A chain of `sub` alone** raises no alert (it is the user's own choice); the launch row is the usual
+  `sub-fallback` row.
+- **A malformed chain** (an unknown or repeated letter, an empty entry, an entry after `sub`, any character but
+  letters and commas) is refused before any call, with no fallback.
+- **`judge-call.sh` reads it through `claude-api.sh`**, so one value drives every kind.
+
 ## Records
 
 The fallback appends one row to the same `launches.jsonl` as the API call:
@@ -163,7 +260,9 @@ The fallback appends one row to the same `launches.jsonl` as the API call:
 
 The API call's own row and its reservation are settled as before.
 
-### The native release judge row
+### The native release judge row (parked)
+
+The model release judge is removed: the door places requests with no model call, so nothing writes this row any more. The rest of this section describes the removed judge's row.
 
 `launches.jsonl` has a second writer: the release judge's subscription run (`liveJudge` in
 `scripts/jira/src/commands/release.ts`) appends one `kind=judge` row per run, after the call returns. It is not
@@ -328,7 +427,7 @@ secret, only role names and account letters:
   off (`HIMMEL_API_LANE` unset) the cadence refuses the whole fire (exit 1) before any call; a direct call of
   `semantic-update.sh` refuses with exit 2 and says no API semantic call is made. Either way graphify makes no API semantic call. The
   `claude-cli` backend does not read the lane: it draws the subscription.
-- **The judge opt-in.** With `judge` mapped, the release judge tries the mapped account through the launcher first
+- **The judge opt-in (parked judge only).** With `judge` mapped, the release judge tries the mapped account through the launcher first
   (fallback off, no tools, an empty working directory, a two-dollar cap) and answers from the subscription on any
   failure. With `judge` unmapped it never touches the launcher. Only the himmel project's mirror reaches this route.
 - **Tools.** `node scripts/lib/api-roles.mjs check` prints the map state, warnings and `ROLES`;
@@ -342,7 +441,7 @@ secret, only role names and account letters:
 
 Limit: auto routes only from the himmel repo even for a mapped role, upgrade path: plan P1 widens it per repo once the launcher reads the egress matrix (`scripts/guardrails/egress-matrix.json`).
 
-Limit: nothing stops an agent with Write or Bash from creating `roles.json` and widening auto to the judge; hand edits are supported and validated on read, upgrade path: plan P4's write guard on `~/.himmel/state/api-credit/` plus a sha256 attestation sidecar and a doctor WARN.
+Limit: `block-himmel-config-writes.sh` refuses an agent's Write, Edit, `apply_patch` and Bash write routes to `roles.json` (and a Bash `api-roles.mjs write`), but it is a speed bump, not a fence: Bash is a text match, so a renamed copy or an indirect spelling is not caught. Hand edits at the operator's own prompt are supported and validated on read; upgrade path: a sha256 attestation sidecar plus a doctor WARN.
 
 ### Caching recommendation for the graph pass
 
@@ -376,8 +475,11 @@ node scripts/api-lane/openai-api.mjs -p [prompt] --model M --max-budget-usd N [-
     [--effort none|low|medium|high|xhigh] [--append-system-prompt-file F]
 ```
 
-With no prompt after `-p` the prompt is read from stdin (a terminal and a prompt over 8 MiB are refused). The
-system-prompt file is sent as `instructions`. Any other flag is refused.
+With no prompt after `-p` the prompt is read from stdin (a terminal and a prompt over 8 MiB are refused).
+For GPT-6.2 Sol and Astra, the launcher sends the system-prompt file as a developer message before
+the user prompt so reusable instructions are eligible for prefix caching. It maps `--effort none`
+to `low`. Earlier models keep top-level `instructions` and receive effort as provided.
+[OpenAI GPT-6.2 migration guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#migration-quickstart)
 
 | Env | Meaning |
 |---|---|
@@ -386,6 +488,13 @@ system-prompt file is sent as `instructions`. Any other flag is refused.
 | `HIMMEL_OPENAI_CREDIT_CONFIG` | the roster, default `~/.himmel/state/api-credit-openai/config.json` |
 | `HIMMEL_OPENAI_BASE_URL` | test seam, default `https://api.openai.com/v1` |
 | `HIMMEL_API_CALL_TIMEOUT_S` | the call is aborted at this age, default 3600 |
+
+### Egress
+
+Before it reads the key or reserves credit, the launcher runs the Gemini senders' path scan as `himmel-code`
+inference, the only cell [the egress matrix](egress-matrix.md) opens to `openai-api`. The scan covers the
+prompt, the system-prompt file and the working directory. A `.salus`-marked folder, a PHI root, or a luna or
+handover path refuses with exit 2, and nothing is sent. The launcher has no `--corpus` flag.
 
 ### Setup
 
@@ -440,6 +549,92 @@ most three decimal places.
 
 There is no `auto` account routing, no role map, no subscription fallback, no Telegram alert and no launch
 record row. A caller names one account, and a failure shows only as the exit code and the stderr line.
+
+## The Gemini lane
+
+`scripts/api-lane/gemini-api.mjs` is the OpenAI launcher's twin for the Gemini Developer API
+(`generateContent`): it requires `--corpus` and `--purpose` alongside `-p`, `--model` and `--max-budget-usd`
+(`--effort` takes `minimal|low|medium|high` and is sent as the thinking level; a model the price table marks
+`effort: false` takes a thinking budget instead, and the launcher refuses an effort for it), using the same cap /
+reserve / settle ledger and exit codes on its own roster so a Google, an OpenAI and an Anthropic account never share
+a ledger. It is OFF unless the launching shell sets `HIMMEL_API_LANE=on`.
+
+```text
+node scripts/api-lane/gemini-api.mjs -p [prompt] --model M --max-budget-usd N --corpus C --purpose P \
+    [--output-format text|json] [--effort minimal|low|medium|high] [--append-system-prompt-file F]
+```
+
+| Env | Meaning |
+|---|---|
+| `HIMMEL_GEMINI_ACCOUNT=A\|B\|C\|D` | the account to bill; `auto` is refused |
+| `HIMMEL_GEMINI_CREDIT_CONFIG` | the roster, default `~/.himmel/state/api-credit-gemini/config.json` |
+| `HIMMEL_GEMINI_BASE_URL` | loopback-only test seam (`127.0.0.1`, `localhost`, `[::1]`; non-loopback hosts, credentials and query strings are refused), default `https://generativelanguage.googleapis.com/v1beta` |
+| `HIMMEL_GEMINI_POLL_MS` | the batch runner's poll interval, default 30000 |
+
+Both launchers require `--purpose inference` and at least one `--corpus`. Repeat
+`--corpus` for mixed inputs. Every declared corpus must be permitted for that
+sender. A salus-marked input file or working directory requires `--corpus salus`.
+With the station switch on, the `salus` inference cell admits salus-marked content inside the salus vault.
+The senders also scan the outbound payload for salus markers and protected paths.
+
+`himmel-code` is allowed. `salus` and `gmail` require
+`egress.google_private_corpora_ok` as described in the
+[station opt-in instructions](egress-matrix.md#google-private-corpora-station-opt-in).
+Both senders refuse `voice-audio`. An admitted private send requires the built-in
+Google endpoint or the `http://127.0.0.1:<port>` test seam with a plain path.
+The test seam uses the fixture HOME for the switch, classifier and ledger.
+On the built-in endpoint those checks use the OS account home.
+
+The sender appends a metadata-only attempt to
+`~/.himmel/google-private-egress.jsonl` before reserving credit for a private
+send. An existing ledger that another user can read or write, or that another
+user owns, is refused. The marked-input classifier is killed after 10 seconds.
+A denied corpus, a classifier failure or timeout, or a failed ledger append
+exits 2 before the sender reserves credit or contacts Google.
+
+The key lives beside the ledger in `key-<letter>.env`: one line, `GEMINI_API_KEY=<key>`, a regular file opened
+without following symlinks (`O_NOFOLLOW`, verified via `fstat` and read through the same descriptor), mode 600, owned
+by the caller. `GEMINI_API_KEY` and `GOOGLE_API_KEY` in the environment are never used. The key travels only in the
+`x-goog-api-key` header, never in a URL, and a provider error line is redacted before it is shown. The launcher
+requires the Google roster to set `"enforce_budget": true` and `cap_usd` at or under `"75.000000"` (under the AI
+Studio project spend cap; a Cloud billing budget only alerts, so the spend cap and the enforced roster cap are the
+hard stops).
+
+`maxOutputTokens` (which thinking tokens count toward) is set to what the budget buys at the output rate, at
+most 65536. The call settles at the priced usage: cached input (implicit caching, `cachedContentTokenCount`) at the
+cached rate, thinking tokens as output. A 429 settles at zero and marks nothing; a 401, a 403, or the 400 Google
+answers an unknown key with, marks the key rejected (exit 6).
+
+`scripts/api-lane/gemini-prices.json` holds the Paid-tier Standard and Batch text rates in USD per 1M tokens, copied
+from [the Gemini API pricing page](https://aistudio.google.com/docs/pricing), with `as_of`. Only text rates are
+listed (the launchers send text only); models whose text price changes on a later date or is tiered by prompt size
+are left out, and a model not listed is refused.
+
+`scripts/api-lane/gemini-batch.mjs` runs many prompts as ONE inline `batchGenerateContent` job at the batch rate, for
+non-interactive callers:
+
+```text
+node scripts/api-lane/gemini-batch.mjs --requests-file F --model M --max-budget-usd N --corpus C --purpose P
+```
+
+`F` is JSONL, one `{"key": "<id>", "prompt": "<text>"}` per line. The runner reserves under the ledger's `batch` job
+kind with a submission-intent digest before creating the batch (blocking duplicate unsettled submissions), persists
+the provider batch name (`batches/...`) beside the reservation on create, polls to completion, prints one
+`{"key", "ok", "result"|"error"}` line per request in file order, and settles the summed cost. A key rejection (401,
+403, or 400 `API_KEY_INVALID`) during polling marks the account key-rejected, keeps the reservation unknown and exits
+6. A cached input token is billed at the batch input rate, because the page states no batch cache rate. The wait is
+`HIMMEL_API_CALL_TIMEOUT_S` (default 3600); a batch still running then gets a best-effort cancel request, exits 124
+and stays unknown, and because it is a `batch` reservation the ledger holds `maximum_usd` until reconciled instead of
+zero-sweeping it. The runner stays inline-only and never uploads to the Gemini Files API; if any validated 2xx create or poll response carries an
+output `files/...` reference, it sends a best-effort `DELETE` in `finally` once the reservation is settled (reporting
+any failed delete on stderr, never silent), and keeps the file with a stderr note when the reservation remains
+unsettled so reconciliation retains its evidence. Input file references are never deleted.
+
+### Not in this lane yet
+
+There is no `auto` account routing, role map, subscription fallback or Telegram alert.
+Sender-side `--corpus` / `--purpose` enforcement on `claude-api.sh` and `openai-api.mjs`, live station Google roster
+provisioning, and the one live capped Gemini receipt remain owed on the tracking ticket.
 
 ## Test seams
 

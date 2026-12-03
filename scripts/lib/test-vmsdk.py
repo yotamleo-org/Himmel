@@ -21,6 +21,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vmsdk
 
+_REAL_LEASE = getattr(vmsdk.VM, "_lease", None)
+if _REAL_LEASE is not None:
+    vmsdk.VM._lease = lambda self, verb: None
+_LEASE_SH = str(Path(vmsdk.__file__).resolve().parent.parent / "vm" / "vm-lease.sh")
+
 # --- stub keyring: every row that reaches himmel-secrets runs over this ---
 import atexit
 import tempfile
@@ -300,6 +305,161 @@ class TestLifecycleExec(unittest.TestCase):
         self.assertTrue(rec["pty"])
         self.assertIn("sudo -S", rec["cmd"])
         self.assertIn("pw", rec["cmd"])  # password interpolated into the wrapper
+
+
+class TestVmLease(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        home = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(home, ignore_errors=True))
+        for p in (mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw", "HOME": home}, clear=False),
+                  mock.patch.object(vmsdk, "_load_dotenv_into_env"),
+                  mock.patch.object(vmsdk, "_LEASE_TAKEN", set(), create=True),
+                  mock.patch.object(vmsdk.subprocess, "run", side_effect=self._run)):
+            p.start()
+            self.addCleanup(p.stop)
+        if _REAL_LEASE is not None:
+            p = mock.patch.object(vmsdk.VM, "_lease", _REAL_LEASE)
+            p.start()
+            self.addCleanup(p.stop)
+        self.events, self.timeouts = [], []
+        self.fail_with = None
+
+    def _run(self, argv, **kw):
+        if list(argv[:2]) == ["bash", _LEASE_SH]:
+            self.events.append(f"{argv[2]} {argv[3]}")
+            self.timeouts.append(kw.get("timeout"))
+            if isinstance(self.fail_with, BaseException):
+                raise self.fail_with
+            rc = self.fail_with if isinstance(self.fail_with, int) else 0
+            return vmsdk.subprocess.CompletedProcess(argv, rc, "", "vm-lease: cannot write\n" if rc else "")
+        return vmsdk.subprocess.CompletedProcess(argv, 0, "", "")
+
+    def _vm(self, name="ubuntu_new"):
+        return vmsdk.VM(name)
+
+    def _readback(self, names):
+        def rb():
+            self.events.append("readback")
+            return names
+        return mock.patch.object(vmsdk, "_running_vms", side_effect=rb)
+
+    def _up(self, vm):
+        with mock.patch.object(vmsdk.vbox, "ensure_running"), \
+             mock.patch.object(vmsdk.vbox, "wait_for_ssh", return_value="SSH-2.0-x"), \
+             self._readback([vm.name]):
+            return vm.up()
+
+    def _down(self, vm):
+        with mock.patch.object(vmsdk.vbox, "power_off"), self._readback([]):
+            return vm.down()
+
+    def _fake_ssh(self):
+        import paramiko
+
+        class _FakeSSH:
+            def set_missing_host_key_policy(self, policy):
+                pass
+            def connect(self, **kw):
+                pass
+            def close(self):
+                pass
+        return mock.patch.object(paramiko, "SSHClient", side_effect=lambda: _FakeSSH())
+
+    def test_up_takes_after_the_readback_bounded_at_15s(self):
+        self.assertEqual(self._up(self._vm()), "SSH-2.0-x")
+        self.assertEqual(self.events, ["readback", "take ubuntu_new"])
+        self.assertEqual(self.timeouts, [15])
+
+    def test_ensure_up_takes_only_when_it_boots(self):
+        vm = self._vm()
+        with mock.patch.object(vmsdk.socket, "create_connection"):
+            vm.ensure_up()
+        self.assertEqual(self.events, [])
+        with mock.patch.object(vmsdk.socket, "create_connection", side_effect=OSError), \
+             mock.patch.object(vmsdk.vbox, "ensure_running"), \
+             mock.patch.object(vmsdk.vbox, "wait_for_ssh", return_value="SSH-2.0-x"), \
+             self._readback(["ubuntu_new"]):
+            vm.ensure_up()
+        self.assertEqual(self.events, ["readback", "take ubuntu_new"])
+
+    def test_first_ssh_per_process_takes_once(self):
+        vm = self._vm()
+        with self._fake_ssh():
+            vm.ssh()
+            vm._invalidate()
+            vm.ssh()
+            self._vm().ssh()
+        self.assertEqual(self.events, ["take ubuntu_new"])
+
+    def test_station_ssh_takes_nothing(self):
+        vm = self._vm("win2")
+        with self._fake_ssh(), \
+             mock.patch.object(vmsdk, "_read_ssh_config_text", return_value="Host win2\n  User u\n"):
+            vm.ssh()
+        self.assertEqual(self.events, [])
+
+    def test_down_drops_after_the_readback(self):
+        self._down(self._vm())
+        self.assertEqual(self.events, ["readback", "drop ubuntu_new"])
+
+    def test_restore_takes_nothing(self):
+        vm = self._vm()
+        with mock.patch.object(vmsdk.vbox, "restore_snapshot"), \
+             mock.patch.object(vmsdk.vbox, "_run", return_value=(0, _SHOWVMINFO_SNAP)):
+            vm.restore("suite-ready-v4")
+        self.assertEqual(self.events, [])
+
+    def test_a_failing_call_still_lets_each_verb_return(self):
+        for kind in (1, vmsdk.subprocess.TimeoutExpired(["bash"], 15), FileNotFoundError("bash")):
+            with self.subTest(kind=type(kind).__name__):
+                self.events, self.fail_with = [], kind
+                vmsdk._LEASE_TAKEN.clear()
+                vm = self._vm()
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(self._up(vm), "SSH-2.0-x")
+                    self.assertIsNone(self._down(vm))
+                    with self._fake_ssh():
+                        self.assertIsNotNone(vm.ssh())
+                self.assertEqual(self.events, ["readback", "take ubuntu_new", "readback", "drop ubuntu_new", "take ubuntu_new"])
+                lines = err.getvalue().splitlines()
+                self.assertEqual(len(lines), 3, lines)
+                self.assertTrue(all(l.startswith("vm-lease: ") for l in lines), lines)
+
+
+class TestLeaseScopePin(unittest.TestCase):
+    SHOWVMINFO = 'name="{n}"\nForwarding(0)="ssh,tcp,127.0.0.1,2233,,22"\n'
+
+    def test_scope_and_port_match_the_constructor(self):
+        import tempfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        stub = Path(tmp) / "VBoxManage"
+        stub.write_text('#!/usr/bin/env bash\n[ "$1" = showvminfo ] || exit 1\n'
+                        'printf \'name="%s"\\nForwarding(0)="ssh,tcp,127.0.0.1,2233,,22"\\n\' "$2"\n')
+        stub.chmod(0o755)
+        reg = json.loads((Path(vmsdk.__file__).resolve().parent / "vms.json").read_text())
+        env = {k: "x" for spec in reg.values() for k in (spec.get("user_env"), spec.get("pass_env")) if k}
+        env["HIMMEL_VM_AR_MAX"] = "2"
+        sub_env = dict(os.environ, HOME=tmp, VBOXMANAGE_PATH=str(stub), HIMMEL_VM_AR_MAX="2")
+        for name in sorted(reg) + ["himmel-ar-1", "himmel-ar-3", "himmel-x"]:
+            with self.subTest(name=name):
+                with mock.patch.dict(os.environ, env, clear=False), \
+                     mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
+                     mock.patch.object(vmsdk.vbox, "_info", return_value=self.SHOWVMINFO.format(n=name)):
+                    try:
+                        vm = vmsdk.VM(name)
+                    except vmsdk.VMError:
+                        vm = None
+                builds = vm is not None and vm.kind != "station"
+                scope = vmsdk.subprocess.run(["bash", _LEASE_SH, "scope", name], env=sub_env,
+                                             capture_output=True, text=True, timeout=30).stdout.strip()
+                self.assertEqual(scope == "save", builds, f"scope={scope!r}")
+                if builds:
+                    port = vmsdk.subprocess.run(["bash", _LEASE_SH, "port", name], env=sub_env,
+                                                capture_output=True, text=True, timeout=30).stdout.strip()
+                    self.assertEqual(port, str(vm.port))
 
 
 class TestSnapshots(unittest.TestCase):

@@ -10,7 +10,7 @@ import { join, relative } from "node:path";
 import { drainSpool } from "./chain";
 import { loadAllowlist, readPeersFile } from "./config";
 import { configDir, peerDir, peersFile, stateDir } from "./ids";
-import { SetupError, add, allowSuite, confirm, denySuite, keygenCmd, kill, remove, runner, stationName, trust, unkill, uninstall, untrust, type Deps } from "./setup";
+import { SetupError, add, allowSuite, confirm, denySuite, dm, keygenCmd, kill, pair, remove, runner, stationName, trust, unkill, uninstall, untrust, type Deps } from "./setup";
 import { NEXT_KEY, STATION_KEY, currentSigningKey, fingerprint, keyId, publicKeyOf } from "./sign";
 import { TelegramError } from "./telegram";
 
@@ -58,6 +58,7 @@ function mk(over: Over = {}): { deps: Deps; lines: string[] } {
     gitCwd: REPO,
     loadToken: () => TOKEN,
     stopUnit: () => {},
+    cardWait: { timeoutMs: 0, sleep: async () => {}, now: () => 0 },
     ...over,
   };
   return { deps, lines };
@@ -99,7 +100,7 @@ const spoolFiles = () => fs.readdirSync(join(peerDir("example"), "spool")).filte
 const PUB_X = Buffer.alloc(32, 7).toString("base64");
 const CLI: [string, string[]][] = [
   ["add", ["example", "--peer-bot-id", PEER_ID]], ["confirm", ["example", String(CHAT)]], ["remove", ["example"]], ["uninstall", []], ["runner", []],
-  ["station-name", ["yotam"]], ["keygen", []], ["keygen", ["--rotate"]], ["keygen", ["--activate"]],
+  ["station-name", ["yotam"]], ["keygen", []], ["keygen", ["--rotate"]], ["keygen", ["--activate"]], ["keygen", ["--show"]], ["dm", []], ["pair", ["example", "yotam"]],
   ["trust", ["example", "example", PUB_X]], ["untrust", ["example"]], ["untrust", ["example", "--key", "0123abcd"]],
   ["allow-suite", ["example", "ledger", "scripts/ci/test-suite-ledger.sh"]], ["deny-suite", ["example", "ledger"]], ["kill", ["example"]], ["unkill", ["example"]],
 ];
@@ -309,6 +310,60 @@ t("keygen writes a 0600 key, prints pub, id and fingerprint, never the private k
   expect(fs.readFileSync(path).equals(before)).toBe(true);
 });
 
+t("keygen --show prints the current public key, id and fingerprint again, never the private key, and refuses with no key", async () => {
+  expect(await refused(keygenCmd("show", mk().deps))).toContain("no usable station key");
+  await keygenCmd("new", mk().deps);
+  const { deps, lines } = mk();
+  await keygenCmd("show", deps);
+  const k = peerKeyFor(configDir()), shown = lines.join("\n");
+  for (const v of [k.pub, k.id, k.fp]) expect(shown).toContain(v);
+  expect(shown).not.toContain("PRIVATE KEY");
+});
+
+t("dm records the operator's private chat with the peer bot, and a chat the bot cannot see or that is not private writes nothing", async () => {
+  await addExample();
+  for (const s of [stub({ chatErr: new TelegramError("getChat not ok (400): chat not found", 400) }), stub({ chat: { id: 4242, type: "group" } }), stub({ chat: { id: 77, type: "private" } })]) {
+    const before = peersBytes();
+    await refused(dm(mk({ answers: [""], ...s }).deps));
+    expect(peersBytes().equals(before)).toBe(true);
+  }
+  const { deps, lines } = mk({ answers: [""], ...stub({ chat: { id: 4242, type: "private" } }) });
+  await dm(deps);
+  expect(readPeersFile(peersFile()).operatorDmChatId).toBe(4242);
+  expect(lines.at(-1)).toContain("picks this up by itself");
+});
+
+t("pair refuses a misspelled flag or a stray argument as a usage error and writes nothing", () => {
+  for (const args of [["example", "yotam", "--crad", "x"], ["example", "--card"], ["example", "yotam", "extra"], ["example", "--card", "x", "extra"]]) {
+    const r = spawnSync("bun", [join(DIR, "setup.ts"), "pair", ...args], { env: { ...process.env, HOME: home }, encoding: "utf8" });
+    expect([args.join(" "), r.status]).toEqual([args.join(" "), 2]);
+  }
+  expect(listing(home)).toEqual([]);
+});
+
+t("pair sets a missing station name, makes the key once, prints a card without the fingerprint, and --card trusts theirs only after the fingerprint", async () => {
+  await addExample();
+  const first = mk();
+  await pair("example", "yotam", undefined, first.deps);
+  expect(readPeersFile(peersFile()).self.stationName).toBe("yotam");
+  const k = peerKeyFor(configDir());
+  const card = first.lines.find(l => l.startsWith("pairing card"))!.split("\n")[1];
+  expect(card).toBe(`#pair station=yotam key=${k.pub}`);
+  expect(card).not.toContain(k.fp);
+  expect(first.lines.join("\n")).toContain(`fingerprint: ${k.fp}`);
+  const again = mk();
+  await pair("example", undefined, undefined, again.deps);
+  expect(peerKeyFor(configDir()).pub).toBe(k.pub);
+  expect(await refused(pair("example", "other", undefined, mk().deps))).toContain("already yotam");
+  const theirs = `#pair station=example key=${PUB_X}`;
+  expect(await refused(pair("example", undefined, theirs, mk({ answers: ["0000"] }).deps))).toContain("does not match");
+  expect(trustedKeys()).toEqual([]);
+  expect(await refused(pair("example", undefined, "#pair station=Bad key=x", mk().deps))).toContain("one line");
+  await pair("example", undefined, theirs, mk({ answers: [fingerprint(PUB_X)] }).deps);
+  expect(trustedKeys().map(x => x.pub)).toEqual([PUB_X]);
+  expect(readPeersFile(peersFile()).peers.example.theirs.stationName).toBe("example");
+});
+
 t("keygen --rotate keeps the old key signing and --activate switches and deletes the old file", async () => {
   await keygenCmd("new", mk().deps);
   const first = peerKeyFor(configDir());
@@ -452,6 +507,7 @@ t("add, remove and uninstall leave only the declared paths, then nothing", async
   const before = listing(home);
   const declaredAfterAdd = [
     ".himmel", ".himmel/peer-bridge", ".himmel/peer-bridge/example", ".himmel/peer-bridge/example/spool",
+    ".himmel/remote-setup", ".himmel/remote-setup/pairing.json",
     ...["inbox", "outbox", "threads", "digests"].map(n => `.himmel/peer-bridge/example/${n}.jsonl`),
     ".config/himmel", ".config/himmel/peer-bridge", ".config/himmel/peer-bridge/hmac.key", ".config/himmel/peer-bridge/peers.json",
   ];
@@ -470,6 +526,87 @@ t("add, remove and uninstall leave only the declared paths, then nothing", async
   expect(stopped).toBe(1);
   expect(listing(home)).toEqual(before);
 });
+const PAIRING = () => join(home, ".himmel", "remote-setup", "pairing.json");
+const PAIRING_STEPS = ["ourStationName", "ourStationKey", "groupChat", "operatorChat", "theirKey"];
+const pairingRow = (name = "example") => JSON.parse(fs.readFileSync(PAIRING(), "utf8")).peers.find((p: any) => p.name === name);
+const pairingSteps = (name = "example") => { const r = pairingRow(name); return PAIRING_STEPS.map(k => r[k]); };
+
+t("the pairing record: every pairing write moves one step, and the file is 0600 and holds no other file", async () => {
+  await addExample();
+  expect(fs.statSync(PAIRING()).mode & 0o777).toBe(0o600);
+  expect(pairingSteps()).toEqual([false, false, false, false, false]);
+  await stationName("yotam", mk().deps);
+  expect(pairingSteps()).toEqual([true, false, false, false, false]);
+  await keygenCmd("new", mk().deps);
+  expect(pairingSteps()).toEqual([true, true, false, false, false]);
+  await confirm("example", String(CHAT), mk(stub()).deps);
+  expect(pairingSteps()).toEqual([true, true, true, false, false]);
+  await dm(mk({ answers: [""], ...stub({ chat: { id: 4242, type: "private" } }) }).deps);
+  expect(pairingSteps()).toEqual([true, true, true, true, false]);
+  const k = peerKeyFor(configDir());
+  await trust("example", "example", k.pub, mk({ answers: [k.fp] }).deps);
+  expect(pairingSteps()).toEqual([true, true, true, true, true]);
+  await untrust("example", undefined, mk().deps);
+  expect(pairingSteps()).toEqual([true, true, true, true, false]);
+  expect(fs.readdirSync(join(home, ".himmel", "remote-setup"))).toEqual(["pairing.json"]);
+  await remove("example", mk({ answers: ["yes"] }).deps);
+  expect(JSON.parse(fs.readFileSync(PAIRING(), "utf8")).peers).toEqual([]);
+});
+
+t("the pairing record: pair writes our name and key, and --card their key; a second peer gets its own row", async () => {
+  await addExample();
+  await add("second", { peerBotId: "555000222", peerUsername: "second_bot" }, mk().deps);
+  await pair("example", "yotam", undefined, mk().deps);
+  expect(pairingSteps("example")).toEqual([true, true, false, false, false]);
+  expect(pairingSteps("second")).toEqual([true, true, false, false, false]);
+  await pair("example", undefined, `#pair station=example key=${PUB_X}`, mk({ answers: [fingerprint(PUB_X)] }).deps);
+  expect(pairingSteps("example")).toEqual([true, true, false, false, true]);
+  expect(pairingSteps("second")).toEqual([true, true, false, false, false]);
+});
+
+t("the pairing record: a write that fails never stops the step it follows", async () => {
+  await addExample();
+  fs.rmSync(join(home, ".himmel", "remote-setup"), { recursive: true });
+  fs.writeFileSync(join(home, ".himmel", "remote-setup"), "not a directory");
+  const { deps, lines } = mk(stub());
+  await confirm("example", String(CHAT), deps);
+  expect(readPeersFile(peersFile()).peers.example.chatId).toBe(CHAT);
+  expect(spoolFiles().length).toBe(1);
+  expect(lines.join("\n")).toContain("pairing steps record could not be updated");
+  await remove("example", mk({ answers: ["yes"] }).deps);
+  expect(Object.keys(readPeersFile(peersFile()).peers)).toEqual([]);
+});
+
+t("the pairing record: a write that fails drops the old record, so status never reads a stale one", async () => {
+  await addExample();
+  expect(fs.existsSync(PAIRING())).toBe(true);
+  fs.writeFileSync(peersFile(), "{");
+  const { deps, lines } = mk();
+  await keygenCmd("new", deps);
+  expect(fs.existsSync(PAIRING())).toBe(false);
+  expect(lines.join("\n")).toContain("old record was dropped");
+});
+
+t("the pairing record holds booleans and peer names only: no key, fingerprint, id, chat id or token", async () => {
+  await addExample();
+  await stationName("yotam", mk().deps);
+  await keygenCmd("new", mk().deps);
+  await confirm("example", String(CHAT), mk(stub()).deps);
+  await dm(mk({ answers: [""], ...stub({ chat: { id: 4242, type: "private" } }) }).deps);
+  const k = peerKeyFor(configDir());
+  await trust("example", "example", PUB_X, mk({ answers: [fingerprint(PUB_X)] }).deps);
+  const text = fs.readFileSync(PAIRING(), "utf8");
+  const doc = JSON.parse(text);
+  expect(Object.keys(doc)).toEqual(["peers"]);
+  for (const row of doc.peers) {
+    expect(Object.keys(row).sort()).toEqual(["name", ...PAIRING_STEPS].sort());
+    for (const [key, v] of Object.entries(row)) { if (key !== "name") expect(typeof v).toBe("boolean"); }
+  }
+  for (const secret of [TOKEN, OUR_ID, PEER_ID, String(CHAT), "4242", PUB_X, fingerprint(PUB_X), keyId(PUB_X), k.pub, k.id, k.fp, "yotam", fs.readFileSync(join(configDir(), "hmac.key"), "utf8")]) {
+    expect(text).not.toContain(secret);
+  }
+});
+
 const RUNNER_PATH = () => process.platform === "darwin"
   ? join(home, "Library", "LaunchAgents", "com.himmel.peer-runner.plist")
   : join(home, ".config", "systemd", "user", "himmel-peer-runner.service");

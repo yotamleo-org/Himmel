@@ -6,7 +6,8 @@
 #
 # The inherited set is the chief doc's `## Live state` `legs:` entries (the same parse
 # relay-batch.sh uses). Each worker's doc comes from the fleet manifest next to the chief doc
-# (<chief doc stem>.fleet.json). Per worker it prints one state:
+# (<chief doc stem>.fleet.json) or the rows `chief.sh next` moved out of it (<chief doc
+# stem>.fleet.moved.json). Per worker it prints one state:
 #   quoted-back  the worker's LATEST `SUCCESSION accepted:` Results bullet names --successor as
 #                the incoming chief (the worker took this chief over)
 #   relayed      no such bullet yet, but the worker is listed in --relayed (the predecessor's
@@ -20,6 +21,11 @@
 #                or the file is gone) and no held lock carries its Live-state lock token. Left out
 #                of the tally as replaced and own are. A held lock is a live session and always
 #                counts, so a live worker that has not quoted back stays missing.
+#   ambiguous    the label has two or more live sessions (rows that neither closed nor were replaced)
+#                and the tally cannot tell which one answers; it counts as pending, never accepted
+# A label on several manifest rows (a worker relaunched under the same label) is judged on its LIVE
+# session only: each row resolves to the doc its session writes to (the end of its -RESUME chain), and an
+# older session's quote-back never stands in for the relaunch's.
 # The bullet grammar is strict, one whole line:
 #   - [HH:MM ][LIVE — ]SUCCESSION accepted: [`]<incoming>[`] replaces [`]<outgoing>[`]
 # and it must be a `- ` bullet, so a prose line or a mirrored relay quoting it confirms nothing.
@@ -59,6 +65,15 @@ done
 # the successor is pasted into a quoted message in the printed command: a session name only
 case "$successor" in *[!A-Za-z0-9_.-]*) echo "succession-tracker.sh: --successor must be a session name (letters, digits, . _ -)" >&2; exit 2 ;; esac
 manifest="${doc%.md}.fleet.json"
+moved="${manifest%.json}.moved.json"
+if [ -f "$moved" ]; then
+    both="$(mktemp "${TMPDIR:-/tmp}/succession-tracker.XXXXXX")" || { echo "INCOMPLETE 0/0 (mktemp failed, cannot read $moved)"; exit 1; }
+    trap 'rm -f "$both"' EXIT
+    own="$manifest"; [ -f "$own" ] || own="$moved"
+    jq --slurpfile m "$moved" "$JQ_W"'(W // []) as $o | .workers = $o + [$m[0].workers[] | select(.doc as $x | any($o[]; .doc == $x) | not)] | del(.legs)' "$own" > "$both" \
+        || { echo "INCOMPLETE 0/0 (cannot merge $moved into $own: cannot cross-check the workers)"; exit 1; }
+    manifest="$both"
+fi
 
 # The worker block of ## Live state (the `workers:` line plus the lines wrapped under it). The
 # pre-rename `legs:` line is read only while legacy names are on; `workers:` wins when both exist.
@@ -132,6 +147,8 @@ fi
 . "$HERE/../../lib/worker-successor.sh"
 # shellcheck source=../../lib/worker-tail-status.sh
 . "$HERE/../../lib/worker-tail-status.sh"
+# shellcheck source=../../lib/succession-bullet.sh
+. "$HERE/../../lib/succession-bullet.sh"
 
 # lock_token_held <token>: success when a held, not provably dead, queue lock carries this session
 # token (the third field of a Live-state entry). Only a worker with no readable doc gets here.
@@ -177,7 +194,7 @@ unquoted_state() {
 
 # state of one worker doc: prints replaced, own, quoted-back, closed or missing
 worker_state() {
-    local ldoc="$1" token="${2:-}" line inc brief
+    local ldoc="$1" token="${2:-}" inc brief
     if [ ! -f "$ldoc" ]; then
         # no doc to read: closed only when no held lock carries the entry's lock token
         if [ -n "$token" ] && ! lock_token_held "$token"; then echo closed; else echo missing; fi
@@ -192,25 +209,53 @@ worker_state() {
     fi
     # the latest handshake bullet from the Results section on decides; the same text in the
     # brief confirms nothing
-    line="$(awk '/^## Results/ { s = 1; next } s && /^- ([0-9][0-9]:[0-9][0-9] )?(LIVE — )?SUCCESSION accepted/ { l = $0 } END { print l }' "$ldoc")"
-    [ -n "$line" ] || { unquoted_state "$ldoc"; return; }
-    # backticks come as a balanced pair or not at all
-    # shellcheck disable=SC2016
-    inc="$(printf '%s\n' "$line" | sed -nE \
-        -e 's/^- ([0-9]{2}:[0-9]{2} )?(LIVE — )?SUCCESSION accepted: `([A-Za-z0-9_.-]+)` replaces (`[A-Za-z0-9_.-]+`|[A-Za-z0-9_.-]+)[[:space:]]*$/\3/p' \
-        -e 's/^- ([0-9]{2}:[0-9]{2} )?(LIVE — )?SUCCESSION accepted: ([A-Za-z0-9_.-]+) replaces (`[A-Za-z0-9_.-]+`|[A-Za-z0-9_.-]+)[[:space:]]*$/\3/p' | head -n 1)"
+    inc="$(succession_incoming "$ldoc")"
     if [ -n "$inc" ] && [ "$inc" = "$successor" ]; then echo quoted-back; else unquoted_state "$ldoc"; fi
+}
+
+chain_tail() {
+    local d="$1" n=0
+    while [ "$n" -lt 5 ] && [ -f "${d%.md}-RESUME.md" ]; do d="${d%.md}-RESUME.md"; n=$((n + 1)); done
+    printf '%s' "$d"
+}
+
+resolve_live() {
+    local rdocs rdoc tail gone="" seen="" nl='
+'
+    live_n=0; live_doc=""
+    rdocs="$(jq -r --arg l "$1" "$JQ_W"'[W[] | select(.label == $l)][] | .doc // empty' "$manifest" 2>/dev/null)" || return 1  # swallow-ok: a failed listing returns 1, the caller reads the worker as missing
+    while IFS= read -r rdoc; do
+        [ -n "$rdoc" ] || continue
+        if [ ! -f "$rdoc" ]; then
+            if [ -z "$gone" ] && lock_token_held "$2"; then live_n=$((live_n + 1)); live_doc="$rdoc"; gone=1; fi
+            continue
+        fi
+        tail="$(chain_tail "$rdoc")"
+        case "$nl$seen" in *"$nl$tail$nl"*) continue ;; esac
+        seen="$seen$tail$nl"
+        doc_closed "$tail" && continue
+        [ -n "$(worker_named_successor "$tail")" ] && bash "$HERE/../queue-lock.sh" status "$tail" >/dev/null 2>&1 && continue
+        live_n=$((live_n + 1)); live_doc="$tail"
+    done <<< "$rdocs"
+    return 0
 }
 
 total=0; ok=0; pending=""; closed=0
 while IFS= read -r label; do
     [ -n "$label" ] || continue
-    ldoc=""; token=""
+    ldoc=""; token=""; live_n=0; live_doc=""; row_fail=0
     if [ -f "$manifest" ]; then
         # only a lookup that succeeded can prove a worker has no doc: its lock token is passed on then
-        if ldoc="$(jq -r --arg l "$label" "$JQ_W"'[W[] | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)"; then token="$(entry_token "$label")"; fi  # swallow-ok: a failed lookup passes no token, so the worker is never proven closed by it
+        if ldoc="$(jq -r --arg l "$label" "$JQ_W"'[W[] | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)"; then  # swallow-ok: a failed lookup passes no token, so the worker is never proven closed by it
+            token="$(entry_token "$label")"
+            resolve_live "$label" "$token" || row_fail=1
+        fi
     fi
-    state="$(worker_state "$ldoc" "$token")"
+    if [ "$row_fail" -eq 1 ]; then state=missing
+    elif [ "$live_n" -gt 1 ]; then state=ambiguous
+    elif [ "$live_n" -eq 1 ]; then state="$(worker_state "$live_doc" "$token")"
+    else state="$(worker_state "$ldoc" "$token")"
+    fi
     if [ "$state" = closed ] && [ -f "$manifest" ]; then
         # a label can sit on several manifest rows (a doc, then its relaunch): closed only when every row is
         # closed, so a worker still running on a later row is never left out
@@ -237,7 +282,7 @@ while IFS= read -r label; do
     if [ "$state" = missing ]; then
         case "$relayed" in *",$label,"*) state=relayed ;; esac
     fi
-    echo "$label $state"
+    if [ "$state" = ambiguous ]; then echo "$label ambiguous ($live_n live sessions under this label, cannot tell which one answers)"; else echo "$label $state"; fi
     if [ "$state" = quoted-back ]; then ok=$((ok + 1)); else pending="${pending}${pending:+,}$label"; fi
 done <<EOF
 $entries

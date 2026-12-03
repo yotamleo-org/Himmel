@@ -55,6 +55,14 @@ LOCKDOWN_NONCE_LEN = 8
 LOCKDOWN_S = 120
 
 
+def valid_notice_chat(v):
+    """The sudo chat: a JSON number with an integer value, read as JavaScript reads it (-1e3 and -7.0000000000000001 are integers), negative and at most 10**15 in magnitude; a string or anything else is unset."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or (isinstance(v, float) and not v.is_integer()):
+        return None
+    v = int(v)
+    return v if re.fullmatch(r"-[1-9][0-9]{0,15}", str(v)) and v >= -(10**15) else None
+
+
 def norm_nonce(s):
     """The nonce as typed, read the Crockford way: any case, O as 0, I and L as 1."""
     return (s or "").upper().replace("O", "0").replace("I", "1").replace("L", "1")
@@ -104,10 +112,11 @@ def append_row(path, row, owner):
 
 class Broker:
     def __init__(self, state_dir, ledger, seed_path, operator_id, window_s=120, owner=0, now=time.time,
-                 max_per_hour=MAX_PER_HOUR):
+                 max_per_hour=MAX_PER_HOUR, notice_chat=None):
         self.state_dir, self.ledger, self.seed_path = state_dir, ledger, seed_path
         self.operator_id, self.window_s, self.owner, self.now = int(operator_id), int(window_s), owner, now
         self.max_per_hour = int(max_per_hour)
+        self.notice_chat = valid_notice_chat(notice_chat)
         self.retain = None  # called under the lock with the ids still live, after a request opens
         self.state_path = os.path.join(state_dir, "state.json")
         for d in (state_dir, os.path.dirname(ledger), os.path.dirname(seed_path)):
@@ -322,7 +331,7 @@ class Broker:
         return {"via": via, "approver": str(approver) if approver else str(int(sender))}
 
     def _sender_ok(self, rid, sender, chat, meta, who):
-        if int(sender) != self.operator_id or int(chat) != self.operator_id:
+        if int(sender) != self.operator_id or int(chat) not in (self.operator_id, self.notice_chat):
             self._refuse("code-check", "not-operator", meta, id=rid, sender=int(sender), chat=int(chat), **who)
 
     def approve(self, rid, code, sender, chat, executor, nonce="", via="telegram", approver=None):

@@ -5,6 +5,7 @@ The anchor is current state; launch-refusals.jsonl remains the receipt history.
 No PID, elapsed-time, role or caller-supplied held flag proves an outcome.
 """
 import argparse
+import atexit
 from contextlib import contextmanager
 import fcntl
 import json
@@ -26,6 +27,13 @@ WRITER = LIB.parent / 'handover/chief-kit/fleet-manifest.sh'
 
 class Refused(ValueError):
     pass
+
+
+class LockLost(Refused):
+    pass
+
+
+PREFLIGHT_TIMEOUT = 360
 
 
 def read(path):
@@ -99,14 +107,108 @@ def live(owner):
 OWNER_FIELDS = {'host': str, 'boot': str, 'pid': int, 'start': str}
 
 
+_PAST_BOOTS = []
+
+BOOT_RECORD = 'station-boots.jsonl'
+BOOT_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+
+
+def station_boots():
+    found = set()
+    try:
+        with (Path.home() / '.himmel' / BOOT_RECORD).open(errors='replace') as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                    if BOOT_ID.fullmatch(row['boot']):
+                        found.add((row['host'], row['boot'].replace('-', '')))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except (OSError, ValueError):
+        pass
+    return found
+
+
+def seeded_boots(host):
+    found = {}
+    try:
+        deadline = time.monotonic() + 3
+        with (Path.home() / '.himmel/launch-refusals.jsonl').open(errors='replace') as stream:
+            while time.monotonic() < deadline:
+                line = stream.readline(1048576)
+                if not line:
+                    break
+                try:
+                    row = json.loads(line)
+                    for key in ('owner', 'session', 'committer'):
+                        who = row.get(key)
+                        if isinstance(who, dict) and who.get('host') == host and BOOT_ID.fullmatch(str(who.get('boot'))):
+                            found[who['boot']] = None
+                except (ValueError, AttributeError):
+                    continue
+    except (OSError, ValueError):
+        pass
+    return list(found)
+
+
+def note_boots():
+    try:
+        local = identity(os.getpid())
+        path = Path.home() / '.himmel' / BOOT_RECORD
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('ab+') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            stream.seek(0)
+            empty = not stream.read(1)
+            known = station_boots()
+            wanted = (seeded_boots(local['host']) if empty else []) + [local['boot']]
+            fresh = [boot for boot in dict.fromkeys(wanted) if (local['host'], boot.replace('-', '')) not in known]
+            if fresh:
+                text = ''.join(json.dumps({'host': local['host'], 'boot': boot}) + '\n' for boot in fresh)
+                if not empty:
+                    stream.seek(-1, os.SEEK_END)
+                    text = text if stream.read(1) == b'\n' else '\n' + text
+                stream.write(text.encode())
+                stream.flush()
+                os.fsync(stream.fileno())
+    except (OSError, ValueError, KeyError):
+        pass
+
+
+def past_boot_of_matched_host(boot):
+    if not _PAST_BOOTS:
+        found = set()
+        try:
+            seam = os.environ.get('FLEET_JOURNAL_BOOTS_CMD') if os.environ.get('HIMMEL_POLICY_FOLLOWS_HOME') == '1' else None
+            command = shlex.split(seam or 'journalctl --list-boots')
+            run = subprocess.run(command, capture_output=True, text=True, timeout=5)
+            if run.returncode == 0:
+                found = set(re.findall(r'(?m)^\s*-?\d+\s+([0-9a-f]{32})\b', run.stdout))
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+        _PAST_BOOTS.append(found)
+    try:
+        plain = boot.replace('-', '')
+        local = identity(os.getpid())
+        return plain != local['boot'].replace('-', '') and (plain in _PAST_BOOTS[0] or (local['host'], plain) in station_boots())
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def damaged(owner):
+    return not isinstance(owner, dict) or set(owner) != set(OWNER_FIELDS) or any(type(owner[key]) is not kind for key, kind in OWNER_FIELDS.items())
+
+
 def process_state(owner):
-    """Absence is proof only for an exact local host/boot/start identity; an owner that is not exactly those fields is unknown."""
-    if not isinstance(owner, dict) or set(owner) != set(OWNER_FIELDS) or any(type(owner[key]) is not kind for key, kind in OWNER_FIELDS.items()):
+    """Absence is proof only for an exact local host/boot/start identity, or a past boot of this machine; an owner that is not exactly those fields is unknown."""
+    if damaged(owner):
         return 'unknown'
     try:
         local = identity(os.getpid())
-        if any(owner[key] != local[key] for key in ('host', 'boot')):
+        if owner['host'] != local['host']:
             return 'unknown'
+        if owner['boot'] != local['boot']:
+            return 'dead' if past_boot_of_matched_host(owner['boot']) else 'unknown'
         try:
             found = identity(owner['pid'])
             state = Path('/proc', str(owner['pid']), 'stat').read_text().rsplit(')', 1)[1].split()[0]
@@ -150,7 +252,7 @@ def has_reservation(record, pid):
 
 def release_reservation(record):
     slots = slots_root()
-    allowed = [record['owner'], record.get('committer'), (record.get('reservation') or {}).get('owner')]
+    allowed = [record.get('owner'), record.get('committer'), (record.get('reservation') or {}).get('owner')]
     if slots.exists():
         for slot in slots.iterdir():
             path = slot / 'managed.json'
@@ -269,7 +371,7 @@ def receipt(record, outcome, **extra):
     path.parent.mkdir(parents=True, exist_ok=True)
     row = dict(v=2, kind='launch-attempt', source='fleet-runtime', ts=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
                attempt_id=record['attempt_id'], name=record['name'], doc=record['doc'],
-               family=record['family'], owner=record['owner'], session=record.get('session'), outcome=outcome,
+               family=record['family'], owner=record.get('owner'), session=record.get('session'), outcome=outcome,
                cause=record.get('cause', 'runtime'), phase='runtime',
                committer=record.get('committer'), reservation=record.get('reservation'), manifest=record.get('manifest'), **extra)
     line = (json.dumps(row) + '\n').encode()
@@ -283,6 +385,14 @@ def receipt(record, outcome, **extra):
         os.fsync(stream.fileno())
 
 
+_UNVERIFIED_SIBLINGS = set()
+
+
+def _report_unverified_siblings():
+    print('fleet-runtime: unverified sibling family reference in %d manifest(s); preserving legacy ownership, e.g. %s'
+          % (len(_UNVERIFIED_SIBLINGS), min(_UNVERIFIED_SIBLINGS)), file=sys.stderr)
+
+
 def owned_rows(manifest):
     """Include unknown ownership even after legacy manifest removal."""
     manifest = Path(manifest)
@@ -292,7 +402,9 @@ def owned_rows(manifest):
     if anchor.exists():
         control = read(anchor)
         if read(manifest).get('control') != {'family': control['family'], 'anchor': str(anchor)}:
-            print('fleet-runtime: unverified sibling family reference; preserving legacy ownership: ' + str(manifest), file=sys.stderr)
+            if not _UNVERIFIED_SIBLINGS:
+                atexit.register(_report_unverified_siblings)
+            _UNVERIFIED_SIBLINGS.add(str(manifest))
             return [dict(row, ownership='unverified') for row in rows]
         for record in control.get('attempts', {}).values():
             matching = [row for row in rows if row['doc'] == record['doc']]
@@ -504,7 +616,7 @@ def marker(doc, skip=None):
     try:
         lines = Path(doc).read_text().splitlines()
         return next((line for line in reversed(lines) if re.match(r'^- \d{1,2}:\d{2} [A-Z]', line) and not (skip and re.match(skip, line))), '')
-    except OSError:
+    except (OSError, ValueError):  # a path holding a NUL byte names no file, as a missing one names none
         return ''
 
 
@@ -532,9 +644,14 @@ def worker_keys(doc):
 
 
 def session_scan(record, deadline):
-    local = identity(os.getpid())
-    if any(record['owner'][key] != local[key] for key in ('host', 'boot')):
+    owner = record.get('owner')
+    if not isinstance(owner, dict) or not isinstance(owner.get('host'), str) or not isinstance(owner.get('boot'), str):
         return None, False
+    local = identity(os.getpid())
+    if owner['host'] != local['host']:
+        return None, False
+    if owner['boot'] != local['boot']:
+        return (None, True) if past_boot_of_matched_host(owner['boot']) else (None, False)
     absent = True
     for path in Path('/proc').iterdir():
         if time.monotonic() >= deadline:
@@ -614,15 +731,41 @@ def launch_candidates(record, deadline):
     return carrying, unreadable, True
 
 
-def settle_blockers(record, outcomes, deadline):
+def damaged_identities(record):
+    return [who for who in ('owner', 'committer') if (who == 'owner' or who in record) and damaged(record.get(who))]
+
+
+def local_pid_alive(held):
+    if not isinstance(held, dict) or type(held.get('pid')) is not int or held['pid'] <= 0:
+        return False
+    local = identity(os.getpid())
+    if held.get('host') != local['host'] or held.get('boot') != local['boot']:
+        return False
+    try:
+        return Path('/proc', str(held['pid']), 'stat').read_text().rsplit(')', 1)[1].split()[0] not in ('Z', 'X')
+    except FileNotFoundError:
+        return False
+    except (OSError, IndexError):
+        return True
+
+
+def settle_blockers(record, outcomes, deadline, owner_record_damaged=False):
     """Why a stuck attempt cannot be settled as refused with no session now; empty when every precondition holds.
     Evidence only: the committed or unknown phase, the process identity of the owner and the committer, one full readable
     session scan, and the attempt's history. It reads no age and no elapsed time; the deadline only bounds the scan."""
     blockers = []
     if record['phase'] not in ('committed', 'unknown'):
         blockers.append('phase is %s (settle takes a committed or unknown attempt)' % record['phase'])
+    broken = damaged_identities(record)
     for who in ('owner', 'committer'):
-        state = process_state(record[who]) if record.get(who) else 'dead'
+        held = record.get(who)
+        if who in broken:
+            if not owner_record_damaged:
+                blockers.append('%s is not proven dead (unknown) (the record is damaged: add --owner-record-damaged)' % who)
+            elif local_pid_alive(held):
+                blockers.append('%s pid %s is alive; the record is damaged so pid reuse cannot be ruled out' % (who, held['pid']))
+            continue
+        state = process_state(held) if held else 'dead'
         if state != 'dead':
             blockers.append('%s is not proven dead (%s)' % (who, state))
     seen = sorted(outcomes & {'launched', 'refused', 'complete'})
@@ -645,10 +788,13 @@ def settle_blockers(record, outcomes, deadline):
 def settle_hint(record, outcomes, deadline):
     """Text for the chief that reads ack. Nothing runs it."""
     blockers = settle_blockers(record, outcomes, deadline)
+    flag = ''
+    if blockers and damaged_identities(record) and not settle_blockers(record, outcomes, deadline, True):
+        blockers, flag = [], ' --owner-record-damaged'
     if blockers:
         return {'settleable': False, 'text': 'not settleable now: ' + '; '.join(blockers)}
-    command = 'fleet-manifest.sh runtime settle --manifest %s --doc %s --name %s --attempt-id %s --reason %s --confirm-no-session' % (
-        shlex.quote(record['manifest']), shlex.quote(record['doc']), shlex.quote(record['name']), shlex.quote(record['attempt_id']), shlex.quote('<why>'))
+    command = 'fleet-manifest.sh runtime settle --manifest %s --doc %s --name %s --attempt-id %s --reason %s --confirm-no-session%s' % (
+        shlex.quote(record['manifest']), shlex.quote(record['doc']), shlex.quote(record['name']), shlex.quote(record['attempt_id']), shlex.quote('<why>'), flag)
     return {'settleable': True, 'text': 'settleable now. Only after you have checked that no launch of this worker is still starting, and with <why> replaced by the reason in your own words, type: ' + command}
 
 
@@ -666,23 +812,56 @@ def settle_attempt(args, attempts, rows, doc, history):
     record = attempts.get(args.attempt_id)
     if not record:
         row = history.get(args.attempt_id, {})
-        if row.get('outcome') == 'refused' and row.get('cause') == 'settled-no-session' and row.get('doc') == doc:
-            return {'replayed': True, 'phase': 'refused', 'cause': 'settled-no-session'}
+        if row.get('outcome') == 'refused' and row.get('cause') in ('settled-no-session', 'settled-damaged-owner') and row.get('doc') == doc:
+            return {'replayed': True, 'phase': 'refused', 'cause': row['cause']}
         raise Refused('settle refused: unknown attempt')
     if record['doc'] != doc or record['name'] != args.name:
         raise Refused('settle refused: attempt locator conflict')
-    blockers = settle_blockers(record, attempt_outcomes({args.attempt_id})[args.attempt_id], time.monotonic() + 5)
+    broken = damaged_identities(record)
+    if args.owner_record_damaged and not broken:
+        raise Refused('settle refused: --owner-record-damaged given but no identity record is damaged')
+    blockers = settle_blockers(record, attempt_outcomes({args.attempt_id})[args.attempt_id], time.monotonic() + 5, args.owner_record_damaged)
     if blockers:
         raise Refused('settle refused: ' + '; '.join(blockers))
-    evidence = dict(phase=record['phase'], owner='dead', committer='dead' if record.get('committer') else None, scan='absent',
+    evidence = dict(phase=record['phase'], owner='damaged' if 'owner' in broken else 'dead',
+                    committer='damaged' if 'committer' in broken else 'dead' if record.get('committer') else None, scan='absent',
                     carriers='none', session=bool(record.get('session')))
-    record['cause'] = 'settled-no-session'
+    record['cause'] = 'settled-damaged-owner' if args.owner_record_damaged else 'settled-no-session'
     receipt(record, 'refused', reason=reason[:1000], evidence=evidence,
             settled_by=dict(host=socket.gethostname(), pid=os.getpid(), uid=os.getuid()))
     release_reservation(record)
     del attempts[args.attempt_id]
     rows[:] = [w for w in rows if not (w.get('doc') == doc and w.get('attempt', {}).get('attempt_id') == args.attempt_id)]
-    return {'phase': 'refused', 'cause': 'settled-no-session'}
+    return {'phase': 'refused', 'cause': record['cause']}
+
+
+def end_attempt(args, attempts, rows, history):
+    """End one launched attempt named by its attempt id alone, so a doc path that cannot be typed (a NUL byte) cannot strand it.
+    It refuses while the worker lives: the attempt must belong to the given manifest, its owner and committer must be proven dead,
+    no session may exist and no process may carry the attempt id (ended_blockers, minus the queue lock, which needs the doc).
+    It touches no other attempt. It writes one refused receipt (cause ended-by-id, the reason),
+    releases the attempt's own reservation and target slot and removes its manifest row, matched by attempt id, never by doc."""
+    reason = (args.reason or '').strip()
+    if not re.fullmatch(r'[a-z0-9:_-]{1,40}', reason):
+        raise Refused('end refused: --reason must be one word, [a-z0-9:_-]{1,40}')
+    record = attempts.get(args.attempt_id)
+    if not record:
+        if history.get(args.attempt_id, {}).get('cause') == 'ended-by-id':
+            raise Refused('end refused: attempt already ended')
+        raise Refused('end refused: unknown attempt')
+    if record['phase'] != 'launched':
+        raise Refused('end refused: attempt is %s, only a launched attempt is ended by id' % record['phase'])
+    if Path(record.get('manifest', '')).resolve() != Path(args.manifest).resolve():
+        raise Refused('end refused: attempt belongs to another manifest')
+    blockers = ended_blockers(record, time.monotonic() + 5, check_lock=False)
+    if blockers:
+        raise Refused('end refused: ' + '; '.join(blockers))
+    record['cause'] = 'ended-by-id'
+    receipt(record, 'refused', reason=reason, settled_by=dict(host=socket.gethostname(), pid=os.getpid(), uid=os.getuid()))
+    release_reservation(record)
+    del attempts[args.attempt_id]
+    rows[:] = [w for w in rows if w.get('attempt', {}).get('attempt_id') != args.attempt_id]
+    return {'phase': 'refused', 'cause': 'ended-by-id'}
 
 
 def reconcile(attempts, rows, history, deadline, effects=True):
@@ -698,10 +877,10 @@ def reconcile(attempts, rows, history, deadline, effects=True):
                 terminal = row['outcome']
         elif same_receipt(record, row) and row.get('outcome') == 'launched':
             record['phase'] = 'launched'
-        if not terminal and record['phase'] == 'pending' and not record.get('handoff_started') and process_state(record['owner']) == 'dead':
+        if not terminal and record['phase'] == 'pending' and not record.get('handoff_started') and process_state(record.get('owner')) == 'dead':
             record['cause'] = 'launcher-lost-precommit'
             terminal = 'refused'
-        elif not terminal and not live(record['owner']) and record['phase'] != 'launched':
+        elif not terminal and not live(record.get('owner')) and record['phase'] != 'launched':
             record['phase'] = 'unknown'
         if not terminal and record.get('phase') == 'unknown':
             session = session_evidence(record, min(deadline, time.monotonic() + 1))
@@ -729,18 +908,80 @@ def reconcile(attempts, rows, history, deadline, effects=True):
             row['attempt'] = attempts[aid].copy()
 
 
+def lock_free_without_session(doc, timeout=10, require_no_marker=True):
+    script = ('. "$1/ticket-status.sh"; if [ "$3" = 1 ]; then m=$(ts_marker_newest "$2"); rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || exit 1; '
+              '[ -z "$m" ] || exit 1; fi; if [ -n "${TICKET_STATUS_QUEUE_LOCK:-}" ]; then "$TICKET_STATUS_QUEUE_LOCK" status "$2"; '
+              'else bash "$1/../handover/queue-lock.sh" status "$2"; fi >/dev/null 2>&1 || exit 1; _ts_no_live_session_on "$2"')
+    try:
+        return subprocess.run(['bash', '-c', script, 'fleet-runtime', str(LIB), doc, '1' if require_no_marker else '0'],
+                              capture_output=True, timeout=timeout).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def unlaunched(doc, timeout=10):
+    return lock_free_without_session(doc, timeout)
+
+
+def ended_blockers(record, deadline, check_lock=True):
+    blockers = []
+    if record['phase'] != 'launched':
+        blockers.append('phase is %s' % record['phase'])
+    for who in ('owner', 'committer'):
+        state = process_state(record[who]) if record.get(who) else 'dead'
+        if state != 'dead':
+            blockers.append('%s is not proven dead (%s)' % (who, state))
+    if not session_ended(record, deadline):
+        blockers.append('a session may exist')
+    carrying, unreadable, complete = launch_candidates(record, deadline)
+    if carrying or unreadable or not complete:
+        blockers.append('a process may still carry the attempt')
+    if check_lock and not blockers and not lock_free_without_session(record['doc'], require_no_marker=False):
+        blockers.append('the doc queue lock is not free or a session is live on it')
+    return blockers
+
+
+def settle_ended(attempts, rows, doc, name, keys, effects):
+    settled = []
+    for aid, record in list(attempts.items()):
+        if not (record['doc'] == doc or record['name'] == name or set(record['keys']) & set(keys)) or record['phase'] != 'launched':
+            continue
+        if ended_blockers(record, time.monotonic() + 5):
+            continue
+        if effects:
+            record['cause'] = 'settled-ended-session'
+            receipt(record, 'refused', reason='the session of this launched attempt has ended (owner, committer and session dead, queue lock free)',
+                    evidence=dict(phase='launched', owner='dead', committer='dead' if record.get('committer') else None, scan='absent',
+                                  carriers='none', session=bool(record.get('session')), lock='free'),
+                    settled_by=dict(host=socket.gethostname(), pid=os.getpid(), uid=os.getuid()))
+            release_reservation(record)
+            rows[:] = [w for w in rows if not (w.get('doc') == record['doc'] and w.get('attempt', {}).get('attempt_id') == aid)]
+        del attempts[aid]
+        settled.append(aid)
+    return settled
+
+
 def ownership_check(attempts, manifest, doc, name, keys):
     """begin's family ownership refusals, shared with the read-only admit a dry run uses."""
     if any(r['doc'] == doc or r['name'] == name or set(r['keys']) & set(keys) for r in attempts.values()):
         raise Refused('family already owns worker or ticket')
-    legacy_deadline = time.monotonic() + 5
+    states = {}
+    own_row = False
     for sibling in manifest.parent.glob('*.fleet.json'):
         listed = read(sibling)
         for row in listed.get('workers', []) + listed.get('legs', []):
             if row.get('registration') != 'pending' and (row.get('doc') == doc or set(worker_keys(row['doc'])) & set(keys)):
-                if time.monotonic() >= legacy_deadline or worker_state(row['doc'], max(.01, legacy_deadline - time.monotonic()),
-                                                                       ownership=True) not in ('wrapped', 'abandoned'):
-                    raise Refused('unknown legacy family ownership')
+                if sibling.resolve() == manifest.resolve() and row.get('doc') == doc and not row.get('attempt') and unlaunched(doc):
+                    own_row = True
+                    continue
+                if row['doc'] not in states:
+                    states[row['doc']] = worker_state(row['doc'], 5, ownership=True)
+                if states[row['doc']] not in ('wrapped', 'abandoned'):
+                    raise Refused('unknown legacy family ownership: %s row %s; its worker state is %s, not wrapped; if that worker is dead, '
+                                  'retire the row with: bash %s remove %s %s'
+                                  % (sibling, row.get('doc'), states[row['doc']], shlex.quote(str(LIB.parent / 'handover/chief-kit/fleet-manifest.sh')),
+                                     shlex.quote(str(sibling)), shlex.quote(str(row.get('doc')))))
+    return own_row
 
 
 def joined_attempt(attempts, doc, attempt_id):
@@ -748,7 +989,7 @@ def joined_attempt(attempts, doc, attempt_id):
     if not record or record['doc'] != doc or record['phase'] not in ('committed', 'launched'):
         return None
     chain = ancestors()
-    if any(isinstance(holder, dict) and holder.get('pid') in chain and live(holder) for holder in (record['owner'], record.get('session'))):
+    if any(isinstance(holder, dict) and holder.get('pid') in chain and live(holder) for holder in (record.get('owner'), record.get('session'))):
         return record
     return None
 
@@ -763,11 +1004,57 @@ def admit_read_only(manifest, doc, name, join=''):
     doc = str(Path(doc).resolve())
     joined = joined_attempt(attempts, doc, join)
     if not joined:
+        settle_ended(attempts, [], doc, name, worker_keys(doc), effects=False)
         ownership_check(attempts, manifest, doc, name, worker_keys(doc))
     return dict(value, joined=joined['attempt_id'] if joined else None)
 
 
+def peer_rows_of(manifest, data):
+    rows = []
+    for source in {manifest, *manifest.parent.glob('*.fleet.json')}:
+        peer = read(source)
+        for row in peer.get('workers', peer.get('legs', [])):
+            rows.append(dict(row, ownership='unverified') if peer.get('control') != data.get('control') else row)
+    return rows
+
+
+def ack_listing(value, attempts, peer_rows, history, deadline):
+    inflight = [r for r in attempts.values() if r['phase'] in ('pending', 'committed')]
+    unknown = [r for r in attempts.values() if r['phase'] == 'unknown']
+    legacy = {}
+    current_docs = {record['doc'] for record in attempts.values()}
+    for row in peer_rows:
+        if row['doc'] in current_docs or (row.get('ownership') != 'unverified' and row.get('registration') == 'pending' and not row.get('attempt')):
+            continue
+        if row.get('ownership') != 'unverified' and row.get('registration') == 'pending' and history.get(row.get('attempt', {}).get('attempt_id'), {}).get('outcome') in ('refused', 'complete'):
+            continue
+        if time.monotonic() >= deadline or worker_state(row['doc'], max(.01, deadline - time.monotonic())) != 'wrapped':
+            legacy[row['doc']] = dict(doc=row['doc'], label=row.get('label'),
+                                      attempt_id=row.get('attempt', {}).get('attempt_id'), phase='legacy-unknown')
+    hint_deadline, outcomes = time.monotonic() + 3, attempt_outcomes({r['attempt_id'] for r in unknown})
+    return dict(value, in_flight=inflight,
+                unknown=[dict(r, settle_hint=settle_hint(r, outcomes[r['attempt_id']], hint_deadline)) for r in unknown],
+                legacy_unknown=list(legacy.values()), quiescent=value['mode'] != 'active' and not attempts and not legacy,
+                launched=[r for r in attempts.values() if r['phase'] == 'launched'])
+
+
+def ack_read_only(manifest):
+    value = snapshot(manifest)
+    attempts = read(manifest.parent / 'fleet-control.json').get('attempts', {})
+    data = read(manifest)
+    rows = data.get('workers', [])
+    peer_rows = peer_rows_of(manifest, data)
+    history = receipts(set(attempts) | {row.get('attempt', {}).get('attempt_id') for row in peer_rows})
+    deadline = time.monotonic() + 5
+    reconcile(attempts, rows, history, deadline, effects=False)
+    return ack_listing(value, attempts, peer_rows, history, deadline)
+
+
 def run(args):
+    if args.read_only and args.op != 'ack':
+        raise Refused('--read-only is only for ack')
+    if args.owner_record_damaged and args.op != 'settle':
+        raise Refused('--owner-record-damaged is only for settle')
     if args.op == 'disposition':
         return disposition(args.doc)
     if args.op == 'reservation':
@@ -780,6 +1067,8 @@ def run(args):
         return has_reservation(record, args.pid)
     if args.op == 'protected':
         return protected(args.doc)
+    if args.op == 'unlaunched':
+        return unlaunched(args.doc)
     if args.op == 'owners':
         return owned_rows(args.manifest)
     if args.op == 'release':
@@ -801,15 +1090,18 @@ def run(args):
         argv = Path('/proc', str(os.getppid()), 'cmdline').read_bytes().split(b'\0')
         if len(argv) < 2 or Path(os.fsdecode(argv[1])).resolve() != LIB / 'usage-preflight.sh':
             raise Refused('only the real resource preflight stamps admission')
-    manifest = Path(args.manifest).absolute() if args.op in ('ack', 'reconcile') and args.manifest else resolve(args.doc, args.manifest)
+    manifest = Path(args.manifest).absolute() if args.op in ('ack', 'reconcile', 'end') and args.manifest else resolve(args.doc, args.manifest)
     if manifest is None:
         if args.op == 'settle':
             raise Refused('settle refused: the doc is not a managed worker')
         return {'managed': False, 'administrative': bool(args.doc and (Path(args.doc).resolve().parent / 'fleet-control.json').exists())}
     anchor = manifest.parent / 'fleet-control.json'
+    if args.op == 'ack' and args.read_only:
+        return dict(ack_read_only(manifest), managed=True)
     if args.op in ('resolve', 'admit'):
         value = admit_read_only(manifest, args.doc, args.name, args.join_attempt) if args.op == 'admit' else snapshot(manifest)
         return dict(value, managed=True, manifest=str(manifest), slots=str(slots_root()))
+    note_boots()
     with lock(manifest), lock(anchor):
         value = snapshot(manifest)
         control = read(anchor)
@@ -817,13 +1109,14 @@ def run(args):
         data = read(manifest)
         rows = data.setdefault('workers', [])
         doc = str(Path(args.doc).resolve()) if args.doc else ''
-        peer_rows = []
-        if args.op in ('ack', 'reconcile'):
-            for source in {manifest, *manifest.parent.glob('*.fleet.json')}:
-                peer = read(source)
-                for row in peer.get('workers', peer.get('legs', [])):
-                    peer_rows.append(dict(row, ownership='unverified') if peer.get('control') != data.get('control') else row)
+        peer_rows = peer_rows_of(manifest, data) if args.op in ('ack', 'reconcile') else []
         history = receipts(set(attempts) | {args.attempt_id} | {row.get('attempt', {}).get('attempt_id') for row in peer_rows})
+        if args.op == 'ended-attempts':
+            settled = settle_ended(attempts, rows, doc, '', [], effects=True)
+            if settled:
+                publish(anchor, control)
+                publish(manifest, data)
+            return {'managed': True, 'settled': settled}
         if args.op in ('ack', 'reconcile', 'begin', 'check', 'commit'):
             deadline = time.monotonic() + 5
             reconcile(attempts, rows, history, deadline)
@@ -834,25 +1127,14 @@ def run(args):
                 raise Refused('fleet-paused')
             return dict(value, managed=True, manifest=str(manifest), slots=str(slots_root()))
         if args.op in ('ack', 'reconcile'):
-            inflight = [r for r in attempts.values() if r['phase'] in ('pending', 'committed')]
-            unknown = [r for r in attempts.values() if r['phase'] == 'unknown']
-            legacy = {}
-            current_docs = {record['doc'] for record in attempts.values()}
-            for row in peer_rows:
-                if row['doc'] in current_docs or (row.get('ownership') != 'unverified' and row.get('registration') == 'pending' and not row.get('attempt')):
-                    continue
-                if row.get('ownership') != 'unverified' and row.get('registration') == 'pending' and history.get(row.get('attempt', {}).get('attempt_id'), {}).get('outcome') in ('refused', 'complete'):
-                    continue
-                if time.monotonic() >= deadline or worker_state(row['doc'], max(.01, deadline - time.monotonic())) != 'wrapped':
-                    legacy[row['doc']] = dict(doc=row['doc'], label=row.get('label'),
-                                              attempt_id=row.get('attempt', {}).get('attempt_id'), phase='legacy-unknown')
-            hint_deadline, outcomes = time.monotonic() + 3, attempt_outcomes({r['attempt_id'] for r in unknown})
-            return dict(value, in_flight=inflight,
-                        unknown=[dict(r, settle_hint=settle_hint(r, outcomes[r['attempt_id']], hint_deadline)) for r in unknown],
-                        legacy_unknown=list(legacy.values()), quiescent=value['mode'] != 'active' and not attempts and not legacy,
-                        launched=[r for r in attempts.values() if r['phase'] == 'launched'])
+            return ack_listing(value, attempts, peer_rows, history, deadline)
         if not re.fullmatch(r'[A-Za-z0-9-]{1,80}', args.attempt_id):
             raise Refused('invalid attempt id')
+        if args.op == 'end':
+            result = end_attempt(args, attempts, rows, history)
+            publish(anchor, control)
+            publish(manifest, data)
+            return result
         if args.op == 'settle':
             result = settle_attempt(args, attempts, rows, doc, history)
             if not result.get('replayed'):
@@ -872,8 +1154,13 @@ def run(args):
             joined = joined_attempt(attempts, doc, args.join_attempt)
             if joined:
                 return {'joined': joined['attempt_id'], 'phase': joined['phase']}
-            ownership_check(attempts, manifest, doc, args.name, keys)
+            if settle_ended(attempts, rows, doc, args.name, keys, effects=True):
+                publish(anchor, control)
+                publish(manifest, data)
+            own_row = ownership_check(attempts, manifest, doc, args.name, keys)
             matches = [w for w in rows if w.get('doc') == doc]
+            if own_row and len(matches) == 1 and not matches[0].get('attempt'):
+                matches[0]['registration'] = 'pending'
             if not matches:
                 result = subprocess.run(['bash', '-c', '. "$1/worker-identity.sh"; worker_label "$2"',
                                          'fleet-runtime', str(LIB), doc], capture_output=True, text=True, timeout=5, check=True)
@@ -908,8 +1195,12 @@ def run(args):
                 raise Refused('reservation worker or root conflict')
             if value['mode'] != 'active' or value['generation'] != record['control_generation']:
                 raise Refused('fleet-paused or reservation generation changed')
-            if (slots_root() / '.admit/pid').read_text().strip() != str(os.getppid()):
-                raise Refused('reservation admission lock is not held by preflight')
+            try:
+                holder = (slots_root() / '.admit/pid').read_text().strip()
+            except FileNotFoundError:
+                holder = ''
+            if holder != str(os.getppid()):
+                raise LockLost('reservation admission lock is not held by preflight')
             publish(slot / 'managed.json', {'attempt_id': args.attempt_id, 'owner': owner})
             record['reservation'] = {'path': str(slot), 'owner': owner}
             publish(anchor, control)
@@ -970,8 +1261,8 @@ def run(args):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('op', choices=['resolve', 'admit', 'check', 'begin', 'handoff', 'commit', 'outcome', 'finish', 'ack', 'reconcile', 'run', 'release', 'stamp', 'protected', 'disposition', 'owners', 'reservation', 'settle'])
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument('op', choices=['resolve', 'admit', 'check', 'begin', 'handoff', 'commit', 'outcome', 'finish', 'ack', 'reconcile', 'run', 'release', 'stamp', 'protected', 'disposition', 'owners', 'reservation', 'settle', 'end', 'ended-attempts', 'unlaunched'])
     parser.add_argument('--doc', default='')
     parser.add_argument('--manifest', default='')
     parser.add_argument('--name', default='')
@@ -983,10 +1274,16 @@ def main():
     parser.add_argument('--lane', choices=['native', 'claudex', 'openrouter', 'deepseek', 'api'], default='native')
     parser.add_argument('--reason', default='')
     parser.add_argument('--confirm-no-session', action='store_true')
+    parser.add_argument('--owner-record-damaged', action='store_true')
+    parser.add_argument('--read-only', action='store_true')
     parser.set_defaults(spawn_failed=False)
     argv = sys.argv[1:]
     command = argv[argv.index('--') + 1:] if '--' in argv else []
-    args = parser.parse_args(argv[:argv.index('--')] if '--' in argv else argv)
+    options = argv[:argv.index('--')] if '--' in argv else argv
+    if sum(option == '--attempt-id' or option.startswith('--attempt-id=') for option in options) > 1:
+        print('fleet-runtime: fleet-paused: settle refused: one --attempt-id only; an attempt is ended by name, never by list or glob', file=sys.stderr)
+        return 10
+    args = parser.parse_args(options)
     try:
         if args.op == 'run':
             if not command:
@@ -1002,7 +1299,7 @@ def main():
             env = dict(os.environ, FLEET_LAUNCH_DOC=args.doc, FLEET_LAUNCH_ATTEMPT=args.attempt_id,
                        FLEET_LAUNCH_MANIFEST=str(resolve(args.doc, args.manifest)), CADENCE_USAGE_LAUNCH='1',
                        CADENCE_USAGE_WORKER=args.name, CADENCE_USAGE_CALLER_PID=str(os.getpid()))
-            preflight = subprocess.run(['bash', str(LIB / 'usage-preflight.sh')], env=env, capture_output=True, text=True, timeout=60)
+            preflight = subprocess.run(['bash', str(LIB / 'usage-preflight.sh')], env=env, capture_output=True, text=True, timeout=PREFLIGHT_TIMEOUT)
             if preflight.returncode or preflight.stdout.strip() not in ('PROCEED', 'BANK-STALE', 'BANK-UNKNOWN'):
                 args.op, args.phase = 'outcome', 'refused'
                 run(args)
@@ -1035,6 +1332,9 @@ def main():
             run(args)
             return rc
         print(json.dumps(run(args)))
+    except LockLost as error:
+        print('fleet-runtime: fleet-paused: ' + str(error), file=sys.stderr)
+        return 12
     except (Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print('fleet-runtime: fleet-paused: ' + str(error), file=sys.stderr)
         return 10

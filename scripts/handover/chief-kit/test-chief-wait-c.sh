@@ -188,8 +188,9 @@ wait_exit "$WPID"
 check "(hr) the relay wake still names the successor" "WAKE relay-on-live successor=S2" "$(head -n1 "$WORK/hr.out")"
 check "(hr) control: the relay line is sent and RELAYED stays the last line" "RELAYED 1 of 1" "$(tail -n1 "$WORK/hr.out")"
 check "(hr) control: the wake is printed once" "1" "$(grep -c '^WAKE ' "$WORK/hr.out")"
-check "(hr) the block's second line says: re-arm once, read nothing, wrap on LIVE, stop" "1" "$(sed -n 2p "$WORK/hr.out" | grep -c '^AFTER RELAYED: re-arm this waiter once.*read nothing.*LIVE.*chief.sh wrap.*stop')"
-check "(hr) and it names the bounded resume" "1" "$(sed -n 2p "$WORK/hr.out" | grep -c 'resumes after CHIEF_WAIT_HANDOVER_MIN minutes')"
+check "(hr) the block's second line says: send each SENDMESSAGE line, then RELAYED, then wrap, stop" "1" "$(sed -n 2p "$WORK/hr.out" | grep -c '^AFTER RELAYED: send each SENDMESSAGE line, then RELAYED to the successor, then run chief\.sh wrap.*stop')"
+check "(hr) the block's second line has no re-arm and no wait for LIVE" "0" "$(sed -n 2p "$WORK/hr.out" | grep -ci 're-arm\|LIVE')"
+check "(hr) the block's second line ends at chief.sh wrap, then stop" "1" "$(sed -n 2p "$WORK/hr.out" | grep -c "^AFTER RELAYED: .*RELAYED to the successor.*chief\.sh wrap <your doc> <release-token> '<one line>', then stop\$")"
 
 reset_stub
 I="$(new_inbox hr2)"
@@ -388,14 +389,14 @@ check "(8934) a prs-only tick change does not wake, it joins the digest" "0:1" "
 
 reset_stub
 I="$(new_inbox d4)"
-printf '%s\n' 'tick-fail samples=3 step=tick-timeout:120s' 'unowned-prs #2575:120m TICK 03:00 payload' 'tick changed=prs usage=PROCEED' 'board-stale board=STALE:2h' > "$I.wait.housekeeping"
+printf '%s\n' 'tick-fail samples=3 step=tick-timeout:120s' 'unowned-prs #2575:120m TICK 03:00 payload' 'tick changed=prs usage=PROCEED' 'status-sweep status-sweep moved=1 wake=1' > "$I.wait.housekeeping"
 date +%s > "$I.wait.housekeeping.since"
 start "$I" "$WORK/d4.out" --workers "N1.md"
 wait_hb "$I" || fail "(8934) no baseline heartbeat"
 printf -- '- 03:10 [telegram from=1 chat=2] hello\n' >> "$I"
 wait_exit "$WPID"
 check "(8934) the telegram wake is first and carries the three look-only lines" "WAKE telegram:1:1:1" "$(head -n1 "$WORK/d4.out"):$(grep -c 'tick-fail samples=3 step=tick-timeout:120s' "$WORK/d4.out"):$(grep -c 'unowned-prs #2575:120m' "$WORK/d4.out"):$(grep -c 'tick changed=prs' "$WORK/d4.out")"
-check "(8934) the carried lines leave the buffer, board-stale stays" "board-stale board=STALE:2h" "$(cat "$I.wait.housekeeping")"
+check "(8934) the whole buffer is carried, status-sweep too, and leaves" "1:no" "$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/d4.out"):$([ -s "$I.wait.housekeeping" ] && echo yes || echo no)"
 
 reset_stub
 I="$(new_inbox d5)"
@@ -552,7 +553,7 @@ wait_hb "$I" || fail "(t) no baseline heartbeat"
 tick_line "N1:FRESH" "ok"
 wait_exit "$WPID"
 check "(t) a board move to ok alone does not wake" "running" "$rc"
-check "(t) the saved key still moved to board=ok" "yes" "$(grep -q 'board=ok' "$I.wait.state" && echo yes)"
+check "(t) the saved key carries no board field" "0" "$(grep -c 'board=' "$I.wait.state")"
 stop_waiter "$WPID"
 
 reset_stub
@@ -561,8 +562,8 @@ HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u.out" --workers "N1.md"
 wait_hb "$I" || fail "(u) no baseline heartbeat"
 tick_line "N1:FRESH" "STALE:3m"
 wait_exit "$WPID"
-check "(u) a board move to STALE ends the wait" "0" "$rc"
-check "(u) the wake names board" "WAKE tick changed=board usage=PROCEED" "$(head -n1 "$WORK/u.out")"
+check "(u) a board move to STALE does not wake" "running" "$rc"
+stop_waiter "$WPID"
 
 reset_stub
 tick_line "N1:FRESH" "STALE:5m"
@@ -680,6 +681,63 @@ HIMMEL_DENIAL_ACK_DIR="$WORK/ro/sub" denials_rise p6c none 'N1:1:SHIP-STEP'
 check "(p6) an unwritable record dir still wakes with rc 0" "0" "$rc"
 chmod 700 "$WORK/ro"
 unset CHIEF_WAIT_PROC
+
+export CHIEF_WAIT_PAGE_TIMEOUT=30
+denials_rise p7 none 'N1:1:SHIP-STEP'
+check "(p7) control: the first SHIP-STEP pages once" "1" "$(pages_n)"
+p7_ts="$(sed -n 's/^ts=//p' "$HIMMEL_DENIAL_ACK_DIR/N1.page" 2>/dev/null)"
+sed -i 's/denials=N1:1:SHIP-STEP/denials=none/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+I="$(new_inbox p7b)"
+start "$I" "$WORK/p7b.out" --workers "N1.md"
+wait_hb "$I" || fail "(p7b) no baseline heartbeat"
+sleep 1.2
+sed -i 's/denials=none/denials=N1:1:SHIP-STEP/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+wait_exit "$WPID"
+check "(p7) the same worker back in the same unacked state still wakes" "0" "$rc"
+check "(p7) but does not page a second time" "1" "$(pages_n)"
+check "(p7) and keeps the first page record, so the 30-minute clock is not reset" "$p7_ts" "$(sed -n 's/^ts=//p' "$HIMMEL_DENIAL_ACK_DIR/N1.page" 2>/dev/null)"
+printf 'leg=N1\ncount=1\nclass=SHIP-STEP\nts=%s\n' "$(( p7_ts + 100 ))" > "$HIMMEL_DENIAL_ACK_DIR/N1.ack"
+sed -i 's/denials=N1:1:SHIP-STEP/denials=none/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+I="$(new_inbox p7c)"
+start "$I" "$WORK/p7c.out" --workers "N1.md"
+wait_hb "$I" || fail "(p7c) no baseline heartbeat"
+sleep 1.2
+sed -i 's/denials=none/denials=N1:1:SHIP-STEP/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+wait_exit "$WPID"
+check "(p7) after the operator acked, the same state pages again" "2" "$(pages_n)"
+
+rm -f "$HIMMEL_DENIAL_ACK_DIR/N1.ack"
+p7d_ts="$(sed -n 's/^ts=//p' "$HIMMEL_DENIAL_ACK_DIR/N1.page" 2>/dev/null)"
+mkdir -p "$WORK/p7d"; : > "$WORK/p7d/N1.md"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$WORK/p7d/N1.md" > "$WORK/p7d/chief.fleet.json"
+touch -d "@$(( p7d_ts + 60 ))" "$WORK/p7d/N1.md"
+sed -i 's/denials=N1:1:SHIP-STEP/denials=none/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+I="$(new_inbox p7d)"
+start "$I" "$WORK/p7d.out" --workers "N1.md" --workers-from "$WORK/p7d/chief.fleet.json"
+wait_hb "$I" || fail "(p7d) no baseline heartbeat"
+sleep 1.2
+sed -i 's/denials=none/denials=N1:1:SHIP-STEP/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+wait_exit "$WPID"
+check "(p7d) an un-acked record and a doc written since: a second park pages again" "3" "$(pages_n)"
+p7e_ts="$(sed -n 's/^ts=//p' "$HIMMEL_DENIAL_ACK_DIR/N1.page" 2>/dev/null)"
+touch -d "@$(( p7e_ts - 100 ))" "$WORK/p7d/N1.md"
+sed -i 's/denials=N1:1:SHIP-STEP/denials=none/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+I="$(new_inbox p7e)"
+start "$I" "$WORK/p7e.out" --workers "N1.md" --workers-from "$WORK/p7d/chief.fleet.json"
+wait_hb "$I" || fail "(p7e) no baseline heartbeat"
+sleep 1.2
+sed -i 's/denials=none/denials=N1:1:SHIP-STEP/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+wait_exit "$WPID"
+check "(p7e) control: a doc not written since the record keeps the park held, no new page" "3" "$(pages_n)"
+sed -i 's/denials=N1:1:SHIP-STEP/denials=none/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+I="$(new_inbox p7f)"
+HIMMEL_TEST_FIXTURE=1 CHIEF_WAIT_NOW=$(( p7e_ts + 86401 )) start "$I" "$WORK/p7f.out" --workers "N1.md"
+wait_hb "$I" || fail "(p7f) no baseline heartbeat"
+sleep 1.2
+sed -i 's/denials=none/denials=N1:1:SHIP-STEP/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
+wait_exit "$WPID"
+check "(p7f) no doc found and the record older than 24 h: a second park pages again" "4:yes" "$(pages_n):$([ "$(sed -n 's/^ts=//p' "$HIMMEL_DENIAL_ACK_DIR/N1.page" 2>/dev/null)" != "$p7e_ts" ] && echo yes)"
+export CHIEF_WAIT_PAGE_TIMEOUT=2
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

@@ -1,6 +1,7 @@
 ---
 description: Prune merged-PR worktrees only.
-argument-hint: [--only <path|branch>] [--dry-run] [--verbose]
+disable-model-invocation: true
+argument-hint: "[--only <path|branch>] [--dry-run] [--verbose]"
 ---
 
 Prune-only sibling of `/clean_garden`. Removes any non-primary worktree whose PR is merged (preferred signal: `gh pr list --state merged`; falls back to `[gone]` branch tracking when gh is unavailable).

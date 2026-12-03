@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Chain } from "./chain";
+import { CODE_VERSION, Chain, startIdentity, writeResult } from "./chain";
 import { ackToken, digestFile, parseAck, readCursor, writeCursor } from "./digests";
 import { sanitize } from "./sanitize";
 
@@ -16,7 +16,7 @@ const KEY = Buffer.from("k".repeat(32));
 const SID = "sid-1";
 
 type Home = ReturnType<typeof newHome>;
-function newHome(opts: { bare?: boolean; digests?: number; texts?: string[] } = {}) {
+function newHome(opts: { bare?: boolean; digests?: number; texts?: string[]; routes?: string[] } = {}) {
   const home = mkdtempSync(join(tmpdir(), "peer-read-"));
   const S = join(home, ".himmel/peer-bridge");
   const C = join(home, ".config/himmel/peer-bridge");
@@ -33,7 +33,7 @@ function newHome(opts: { bare?: boolean; digests?: number; texts?: string[] } = 
   const chain = new Chain();
   h.seeded = (async () => {
     for (let i = 0; i < (opts.digests ?? 0); i++) {
-      await chain.append(digestFile(peerDir), { kind: "digest", peer: "example", message_id: 200 + i, root_id: 200 + i, tag: "ask:question", from_id: "555000111", ts: 1_731_000_000 + i, summary: opts.texts?.[i] ?? `summary ${i}`, asks: [`ask ${i}`] });
+      await chain.append(digestFile(peerDir), { kind: "digest", peer: "example", message_id: 200 + i, root_id: 200 + i, tag: "ask:question", from_id: "555000111", ts: 1_731_000_000 + i, summary: opts.texts?.[i] ?? `summary ${i}`, asks: [`ask ${i}`], ...(opts.routes?.[i] ? { route: opts.routes[i] } : {}) });
     }
   })();
   return h;
@@ -222,10 +222,10 @@ test("send.ts with no result exits 4 and leaves its spool file in place", () => 
   const h = newHome();
   const r = send(h, ["example", "--kind", "info", "--text", "the build is green"]);
   expect(r.status).toBe(4);
-  expect(r.stderr).toMatch(/queued as .+; the poller will send it; do not resend/);
+  expect(r.stderr).toMatch(/queued as .+; the poller will draft it; do not resend/);
   const files = readdirSync(join(h.peerDir, "spool")).filter(n => n.endsWith(".json"));
   expect(files).toHaveLength(1);
-  expect(JSON.parse(readFileSync(join(h.peerDir, "spool", files[0]), "utf8"))).toEqual({ type: "send", kind: "info", text: "the build is green" });
+  expect(JSON.parse(readFileSync(join(h.peerDir, "spool", files[0]), "utf8"))).toEqual({ type: "draft", source: "send.ts", kind: "info", text: "the build is green" });
 });
 
 test("send.ts exits 0 on the poller's ok result, and 2 on its refusal", async () => {
@@ -244,11 +244,38 @@ test("send.ts exits 0 on the poller's ok result, and 2 on its refusal", async ()
     }, 50);
     child.on("close", code => resolve({ code, out }));
   });
-  const ok = await run(["example", "--kind", "status", "--text", "all quiet"], { ok: true, message_id: 77 });
-  expect(ok).toEqual({ code: 0, out: "sent as message 77\n" });
+  const ok = await run(["example", "--kind", "status", "--text", "all quiet"], { ok: true, draft: "0a1b2c3d", deadline: Date.now() + 1_800_000 });
+  expect(ok.code).toBe(0);
+  expect(ok.out).toMatch(/^drafted 0a1b2c3d; approve it on Telegram by [0-2][0-9]:[0-5][0-9]\n$/);
   const no = await run(["example", "--kind", "answer", "--reply-to", "9", "--text", "to nowhere"], { ok: false, rule: "unknown-thread" });
   expect(no.code).toBe(2);
   expect(no.out).toContain("refused: unknown-thread");
+});
+
+test("send.ts names why a spool file was refused, and warns only when the live poller runs other code", async () => {
+  const h = newHome();
+  const run = () => new Promise<{ code: number | null; err: string }>(resolve => {
+    const child = spawn("bun", [SEND, "example", "--kind", "info", "--text", "hello"], { cwd: tmpdir(), env: { PATH: process.env.PATH!, HOME: h.home, PEER_DESK: "example", CLAUDECODE: "1", PEER_SEND_WAIT_MS: "5000" } });
+    let err = "";
+    child.stderr.on("data", d => (err += d));
+    const poll = setInterval(() => {
+      const f = readdirSync(join(h.peerDir, "spool")).find(n => n.endsWith(".json"));
+      if (!f) return;
+      clearInterval(poll);
+      writeResult(h.peerDir, f, { ok: false, rule: "malformed", why: "unknown type" });
+    }, 50);
+    child.on("close", code => { clearInterval(poll); resolve({ code, err }); });
+  });
+  const lock = join(h.S, "poller.pid");
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, start: startIdentity(process.pid) }));
+  const stale = await run();
+  expect(stale.code).toBe(2);
+  expect(stale.err).toContain("refused: malformed: unknown type");
+  expect(stale.err).toContain("older peer-bridge code");
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, start: startIdentity(process.pid), code: CODE_VERSION }));
+  const current = await run();
+  expect(current.err).toContain("refused: malformed: unknown type");
+  expect(current.err).not.toContain("older peer-bridge code");
 });
 
 test("send.ts refuses early on the egress rules and writes nothing to the spool", () => {
@@ -286,4 +313,14 @@ test("--allow-shape never reaches the spool from a Claude session", () => {
   send(h, ["example", "--kind", "info", "--text", "Tests pass: 12 fail: 0", "--allow-shape", "pass_bare"]);
   const files = readdirSync(join(h.peerDir, "spool")).filter(n => n.endsWith(".json"));
   expect(files).toHaveLength(0);
+});
+
+test("the desk shows each digest's route", async () => {
+  const h = newHome({ digests: 3, routes: ["escalate", "drop"] }); await h.seeded;
+  stamp(h);
+  const heads = read(h, ["example"]).stdout.split("\n").filter(l => l.startsWith("peer example · T"));
+  expect(heads).toHaveLength(3);
+  expect(heads[0]).toEndWith(" · route escalate");
+  expect(heads[1]).toEndWith(" · route drop");
+  expect(heads[2]).not.toContain("route");
 });

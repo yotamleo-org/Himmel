@@ -9,8 +9,9 @@ This guide is the operational checklist; that doc is the reference.
 > **Status:** Codex is the primary non-Claude harness. The hook adapter,
 > AGENTS.md rule file, plugins, `.agents/skills` driver wrappers, and the two
 > plugin-delivered security guards are all live-verified under **codex-cli
-> 0.142.0**. Cursor/Copilot/Gemini are audited but lower-priority; see
-> harness-compat.md.
+> 0.142.0**. Grok Build/Copilot/Gemini are lower-priority; see harness-compat.md.
+> Grok Build's compatibility claims carry the 2026-06-21 audit under its former
+> name; the installed Grok Build version was not re-audited.
 
 ## 1. Prerequisites
 
@@ -81,6 +82,9 @@ wrappers that shell the same `scripts/` the Claude `.claude/commands/` use: `wor
 `handover-pr-open`, `handover-pr-merge`), and `cr-scores`, `retitle`, `quiet-run`,
 `pipeline-cadence`, `luna-backfill`, `skill-find`. Tier-A skills
 (minerva, handover, stuck-playbook, vm, himmel-update) load from the plugins.
+minerva needs `HIMMEL_REPO` set to the absolute path of your himmel clone in the
+shell that starts codex (`export HIMMEL_REPO=<path>`); without it, it stops at its
+first step with that hint.
 Claude `.claude/commands/*.md` do **not** auto-load; Codex has its own slash
 surface.
 
@@ -118,5 +122,5 @@ aren't trusted/loaded. Re-check §3/§4.
 
 ## See also
 
-- [`docs/internals/harness-compat.md`](../internals/harness-compat.md) — full compat matrix, the Codex deep-dive, and Cursor/Copilot/Gemini.
+- [`docs/internals/harness-compat.md`](../internals/harness-compat.md) — full compat matrix, the Codex deep-dive, and Grok Build/Copilot/Gemini.
 - [`docs/setup/new-machine.md`](new-machine.md) — the Claude-Code fresh-machine setup (required environment, shared with Codex).

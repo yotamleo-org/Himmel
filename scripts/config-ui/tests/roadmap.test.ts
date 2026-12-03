@@ -222,7 +222,7 @@ test("the page renders every section and escapes ticket text", () => {
 // landings resolve to it (a deliberate change of the pinned assertion, named in the PR body).
 test("the rail lists one Board entry after Configure, and Board is a console route; the old landings resolve to it", () => {
   const labels = navLinks({ here: "console", token: TOKEN, current: "board" }).map((l) => l.label);
-  expect(labels.slice(labels.indexOf("Fleet"))).toEqual(["Fleet", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"]);
+  expect(labels.slice(labels.indexOf("Chief board"))).toEqual(["Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Docs"]);
   expect(parseLanding(`#t=${TOKEN}&page=board`)).toEqual({ token: TOKEN, page: "board" });
   expect(parseLanding(`#t=${TOKEN}&page=roadmap`)).toEqual({ token: TOKEN, page: "board" });
   expect(parseLanding(`#t=${TOKEN}&page=kanban`)).toEqual({ token: TOKEN, page: "board", q: "v=all" });
@@ -1802,7 +1802,7 @@ test("readOwed: reads the unsigned specs, the newest chief doc's lines naming th
   critic("HIMMEL-1-clean-unsigned.md", 1, "SPEC CLEAN");          // owed
   critic("HIMMEL-2-signed.md", 1, "SPEC CLEAN");                  // signed below
   critic("HIMMEL-5-still-in-review", 1, "SPEC FINDINGS 2");       // the critics are not done: not yet the operator's
-  critic("HIMMEL-7-capped", 3, "SPEC FINDINGS 1");                // past the round cap: owed
+  critic("HIMMEL-7-capped", 5, "SPEC FINDINGS 1");
   critic("HIMMEL-3-shipped.md", 1, "SPEC CLEAN");                 // its ticket is Done
   critic("HIMMEL-5-signed-bare", 1, "SPEC CLEAN");                // signed below by the name with no .md
   seedSpecs(join(bucket, "specs"));
@@ -1821,7 +1821,7 @@ test("readOwed: reads the unsigned specs, the newest chief doc's lines naming th
   expect(o.unread).toEqual([]);
   expect(o.items.filter((i) => i.source === "unsigned spec").map((i) => [i.key, i.title])).toEqual([[K(1), "Roadmap in the ui"], [K(7), "Ready work"]]);
   expect(o.items.find((i) => i.key === K(1))!.ctx).toContain("latest critic round 1 reads SPEC CLEAN");
-  expect(o.items.find((i) => i.key === K(7))!.ctx).toContain("latest critic round 3 reads SPEC FINDINGS 1");
+  expect(o.items.find((i) => i.key === K(7))!.ctx).toContain("latest critic round 5 reads SPEC FINDINGS 1");
   const chief = o.items.filter((i) => i.source === "chief doc");
   expect(chief.map((i) => i.key)).toEqual([K(5), K(4)]); // the previous version's open ticket keeps its identity; text after " || " is history
   expect(chief[0].title).toBe("Resumed work");
@@ -1867,14 +1867,15 @@ test("readOwed: the tick's pool-holds file adds the Blocked-on-you rows of the g
   if (o.state !== "ok") throw new Error(o.reason);
   const held = o.items.filter((i) => i.source === "pool hold");
   const of = (n: number) => held.find((i) => i.key === K(n));
-  expect(of(2)!.ctx).toBe("park since 3 chief generations, with no operator words and no wake");
-  expect(of(2)!.act).toBe("record the operator's words (O- record) or a near wake=, or dispatch it");
+  expect(of(2)!.ctx).toBe("park since 3 chief generations, with no operator words and no live holder");
+  expect(of(2)!.act).toBe("record the operator's words (O- record) or a live wake (pr:, done: with a live owner), or dispatch it");
   expect(of(1)!.ctx).toBe('question on the operator\'s words: "Approved one more round"');
   expect(of(1)!.act).toBe("none, unless the words do not say this");
   expect(of(3)!.ctx).toBe("hold on wake=pr:4999 for 7 days");
   expect(of(3)!.act).toBe("re-decide: dispatch it, or record the operator's words");
   expect(of(4)).toBeUndefined();
-  expect(of(5)).toBeUndefined();
+  expect(of(5)!.ctx).toBe("park since 1 chief generations, with no operator words and no live holder");
+  expect(of(5)!.act).toBe("record the operator's words (O- record) or a live wake (pr:, done: with a live owner), or dispatch it");
   const chief = o.items.filter((i) => i.source === "chief doc");
   expect(chief.map((i) => i.key)).toEqual([K(6)]);
   expect(o.unread).toEqual(["handoff items"]);
@@ -1904,9 +1905,9 @@ test("readOwed: the round, the classes and the open operator-critical findings c
   critic("HIMMEL-1-seat.md", 2, "- **o1** (minor; operator-critical: spend-grant) the step buys a paid seat", "SPEC FINDINGS 1");
   critic("HIMMEL-2-sec.md", 1, "- **s1** (minor; operator-critical: security) the page names a scanner", "SPEC FINDINGS 1");
   critic("HIMMEL-5-moved.md", 1, "notes", "SPEC FINDINGS 4");
-  critic("HIMMEL-5-moved.md", 3, "notes", "SPEC FINDINGS 2");
+  critic("HIMMEL-5-moved.md", 5, "notes", "SPEC FINDINGS 2");
   seedSpecs(specs);
-  rmSync(join(designs, "HIMMEL-5-moved.md.critic-spec-r3.md"));
+  rmSync(join(designs, "HIMMEL-5-moved.md.critic-spec-r5.md"));
   const env = { PATH: process.env.PATH, HOME: s.d, HIMMEL_JIRA_MIRROR: s.mirror, HANDOVER_DIR: join(s.d, "ho"), HIMMEL_BUCKET_DIR: bucket, JIRA_PROJECT_KEY: "HIMMEL" };
   const o = readOwed(env);
   if (o.state !== "ok") throw new Error(o.reason);
@@ -1914,7 +1915,7 @@ test("readOwed: the round, the classes and the open operator-critical findings c
   expect(critical.map((i) => [i.key, i.title])).toEqual([[K(1), "Roadmap in the ui"]]);
   expect(critical[0].ctx).toContain("o1 (spend-grant)");
   expect(o.items.filter((i) => i.key === K(2))).toEqual([]);
-  expect(o.items.filter((i) => i.source === "unsigned spec").map((i) => [i.key, i.ctx])).toEqual([[K(5), "HIMMEL-5-moved.md: latest critic round 3 reads SPEC FINDINGS 4, no spec row in operator.jsonl"]]);
+  expect(o.items.filter((i) => i.source === "unsigned spec").map((i) => [i.key, i.ctx])).toEqual([[K(5), "HIMMEL-5-moved.md: latest critic round 5 reads SPEC FINDINGS 4, no spec row in operator.jsonl"]]);
   writeFileSync(join(specs, "decisions", "verbatim-decision-901-seat.txt"), `Operator, on ${K(1)}: sign it as it stands, the paid seat is approved.\n`);
   route(["round-critical", K(1), "--finding", "o1", "--decision", "901", "--quote", "sign it as it stands, the paid seat is approved", "--no-round", "--specs", specs], { HIMMEL_CONSOLE: "1" });
   const ruled = readOwed(env);
@@ -2311,4 +2312,16 @@ test("Board: unclosed workers and undelivered chief replies leave the operator c
   expect(both.match(/<section id="rm-chief-wait"[\s\S]*?<\/section>/)?.[0]).toContain("sig-9608: sign the spec");
   expect(waitingSec(both)).not.toContain("N5805");
   expect(asideOf(both)).toContain("0 tickets wait for you, any version");
+});
+
+test("8857: JIRA_PROJECT_KEY=ZED with a ZED-1.md mirror shows its ticket on /api/roadmap", async () => {
+  const d = mkdtempSync(join(tmpdir(), "roadmap-zed-"));
+  cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+  const home = join(d, "home"), root = join(home, ".himmel", "state", "jira-mirror");
+  mkdirSync(join(root, "ZED"), { recursive: true });
+  writeFileSync(join(root, "ZED", "ZED-1.md"), issueOf("ZED", 1, ["v1.1.2"], "zed work"));
+  writeFileSync(join(root, "ZED.versions.tsv"), "v1.1.2\tfalse\t\n");
+  const r = await serveBoard(home, { JIRA_PROJECT_KEY: "ZED" })();
+  expect(r.state).toBe("ok");
+  expect(r.tickets.map((t: { id: string; project: string }) => [t.id, t.project])).toEqual([["ZED-1", "ZED"]]);
 });

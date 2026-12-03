@@ -77,6 +77,7 @@ const READ_ONLY = [
   // Joined so the CI plan audit's closure does not read this list as a suite that executes the file.
   'scripts/config-ui/' + 'roadmap.ts',
   'scripts/handover/chief-kit/board.mjs',
+  'scripts/handover/chief/' + 'chief.sh',
   'scripts/handover/chief-kit/chain-add.sh',
   'scripts/handover/chief-kit/chain-render.py',
   'scripts/handover/chief-kit/chain-state.mjs',
@@ -100,9 +101,15 @@ const READ_ONLY = [
   'scripts/jira/src/commands/roadmap.ts',
   'scripts/jira/src/release/engine-core.ts',
   'scripts/jira/src/release/engine.ts',
+  'scripts/jira/src/release/go-answer.ts',
   'scripts/jira/src/release/leaks.ts',
+  'scripts/jira/src/release/operator-acts.ts',
   'scripts/jira/src/release/reducer.ts',
+  'scripts/jira/src/release/release-state.ts',
   'scripts/jira/src/release/repair-run.ts',
+  'scripts/jira/src/release/request-queue.ts',
+  'scripts/jira/src/release/rm-run.ts',
+  'scripts/jira/src/release/rule-apply.ts',
   'scripts/jira/src/release/types.ts',
   'scripts/jira/src/release/version-writes.ts',
   'scripts/lib/tracker.mjs',
@@ -152,6 +159,12 @@ describe('writer table', () => {
 
   it('a new writing file fails the enumeration', () => {
     expect(unlisted([...writingFiles(), 'scripts/jira/src/commands/new-writer.ts'])).toEqual(['scripts/jira/src/commands/new-writer.ts']);
+  });
+
+  it('create-rules is a journal writer in create.ts with machine false, so a lost record is held for the chief (I9)', () => {
+    expect(WRITER_TABLE.filter((w) => w.mechanism === 'create-rules')).toEqual([
+      { site: 'scripts/jira/src/commands/create.ts', mechanism: 'create-rules', machine: false },
+    ]);
   });
 
   it('the machine rows are exactly the ten machine mechanisms; hand rows are not machine', () => {

@@ -41,6 +41,7 @@ export HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMELCTL_CACHE_DIR="$TMP/no-cache"
 export HIMMEL_TEST_FIXTURE=1
 unset HIMMEL_CONFIG_AUDIT_DIR BRIDGE_ROOT HIMMEL_CONFIG_BACKUPS_KEEP CLAUDECODE
+export HIMMEL_CONFIG_AUDIT_REREAD_MS=0
 STATE="$HIMMEL_CONFIG_DIR/state/config-audit"
 mkdir -p "$HIMMEL_CONFIG_DIR" "$TMP/clone" "$HOME/.claude"
 
@@ -272,7 +273,7 @@ mfok=$(node -e 'const fs=require("fs"),c=require("crypto"),d=process.argv[1];
     const ok=m.files[".env"].sha256===h(fs.readFileSync(d+"/.env")) && m.digest===h(Buffer.from(JSON.stringify(Object.keys(m.files).map((n)=>[n,m.files[n].sha256]))));
     process.stdout.write(ok?"true":"false")' "$STATE/backups/$sid")
 eq "9 the manifest sha256 and digest match the scrubbed file" true "$mfok"
-out=$(bash "$CA" restore "$sid" --script test-restore)
+out=$(bash "$CA" restore "$sid" --yes --script test-restore)
 has "9 a scrubbed backup still restores" "result=restored id=$sid" "$out"
 out=$(bash "$CA" scrub " JIRA_API_TOKEN OTHER_TOKEN " " JIRA_API_TOKEN OTHER_TOKEN ONLY_COPY ")
 lacks "9 a second scrub changes nothing" "scrubbed $sid" "$out"
@@ -730,6 +731,187 @@ printf '{"allowFrom":["-100777","555"]}\n' > "$TMP/k14/access.json"
     PATH="$TMP/k14/bin:$PATH" BRIDGE_ROOT="$TMP/k14/bridge" TELEGRAM_ACCESS_PATH="$TMP/k14/access.json" _ca_alert "a key was lost"
 )
 has "14 the DM runs chief-route.ts reply --kind config-audit, text unchanged" "chief-route.ts reply --kind config-audit 555 a key was lost" "$(cat "$TMP/k14/bun.log" 2>/dev/null)"
+
+new_station; put_station "$V1"
+st watch 2>/dev/null
+whole=$(cat "$S10/.himmel/config.json")
+: > "$S10/.himmel/config.json"
+( sleep 1; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
+HIMMEL_CONFIG_AUDIT_REREAD_MS=3000 st watch 2>/dev/null; rc=$?
+wait "$wp"
+eq "15a the watch pass exits 0" 0 "$rc"
+eq "15a a config.json truncated at the first read and whole at the re-read raises no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
+out=$(st check); rc=$?
+eq "15a and the set reads healthy" 0 "$rc"
+new_station; put_station "$V1"
+st watch 2>/dev/null
+whole=$(cat "$S10/.himmel/config.json")
+printf '{"policy":' > "$S10/.himmel/config.json"
+( sleep 1; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
+HIMMEL_CONFIG_AUDIT_REREAD_MS=3000 st watch 2>/dev/null; rc=$?
+wait "$wp"
+eq "15b the watch pass exits 0" 0 "$rc"
+eq "15b a half-written config.json at the first read and whole at the re-read raises no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
+for bad in soon 9999999 000000; do
+    new_station; put_station "$V1"
+    st watch 2>/dev/null; rc=$?
+    eq "15d baseline watch ($bad) exits 0" 0 "$rc"
+    whole=$(cat "$S10/.himmel/config.json")
+    : > "$S10/.himmel/config.json"
+    ( sleep 1; printf '%s\n' "$whole" > "$S10/.himmel/config.json" ) & wp=$!
+    HIMMEL_CONFIG_AUDIT_REREAD_MS=$bad st watch 2>/dev/null; rc=$?
+    wait "$wp"; wrc=$?
+    eq "15d the repair writer ($bad) exits 0" 0 "$wrc"
+    eq "15d a delay of '$bad' keeps the default wait: the watch pass exits 0" 0 "$rc"
+    eq "15d a delay of '$bad' keeps the default wait: the repair lands inside it, no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
+done
+new_station; put_station "$V1"
+st watch 2>/dev/null
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+HIMMEL_CONFIG_AUDIT_REREAD_MS=300 st watch 2>/dev/null
+eq "15c control: a key really removed still alerts once" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+has "15c control: the alert names the lost key" "policy.HIMMEL_FLEET_CAP" "$(cat "$ALERTS")"
+has "15c control: the alert carries the restore line" "Restore: /config restore" "$(cat "$ALERTS")"
+HIMMEL_CONFIG_AUDIT_REREAD_MS=300 st watch 2>/dev/null
+eq "15c control: the same loss does not alert twice" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+rm -rf "$S10"
+
+S16="$TMP/s16"
+st16() { HIMMEL_CONFIG_DIR="$S16/.himmel" HIMMEL_CONFIG_AUDIT_ENV_FILE="$S16/clone/.env" bash "$CA" "$@"; }
+sums16() { cksum "$S16/clone/.env" "$S16/.himmel/himmel.conf" "$S16/.himmel/config.json"; }
+rows16() { cat "$S16/.himmel/state/config-audit/audit.jsonl" 2>/dev/null | grep -c '"action":"restore"'; }
+station16() {
+    rm -rf "$S16"; mkdir -p "$S16/.himmel" "$S16/clone"
+    printf 'GOOGLE_API_KEY=%s-g\nGEMINI_API_KEY=%s-old\nSHARED=env\n' "$CANARY" "$CANARY" > "$S16/clone/.env"
+    printf 'SHARED=conf\nHIMMEL_INITIATIVE=execute\n' > "$S16/.himmel/himmel.conf"
+    printf '{"version":1,"policy":{"HIMMEL_FLEET_CAP":"40"},"telegram":{"chats":{"a":"1","b":"2"}}}\n' > "$S16/.himmel/config.json"
+    b16=$(st16 pre "$S16/.himmel/config.json" --script test)
+    printf 'GEMINI_API_KEY=%s-new\nSHARED=env2\nNEWER_KEY=%s-n\n' "$CANARY" "$CANARY" > "$S16/clone/.env"
+    printf 'SHARED=conf2\nHIMMEL_INITIATIVE=newer\n' > "$S16/.himmel/himmel.conf"
+    printf '{"version":1,"policy":{"HIMMEL_FLEET_CAP":"8"},"telegram":{"default_chief":"x"}}\n' > "$S16/.himmel/config.json"
+}
+
+station16; conf16=$(cat "$S16/.himmel/himmel.conf"); cfg16=$(cat "$S16/.himmel/config.json")
+out=$(st16 restore "$b16" --key GOOGLE_API_KEY --script test-restore 2>&1); rc=$?
+eq "16a a --key restore exits 0" 0 "$rc"
+eq "16a it changes only that key in .env" "$(printf 'GEMINI_API_KEY=%s-new\nSHARED=env2\nNEWER_KEY=%s-n\nGOOGLE_API_KEY=%s-g' "$CANARY" "$CANARY" "$CANARY")" "$(cat "$S16/clone/.env")"
+eq "16a himmel.conf is untouched" "$conf16" "$(cat "$S16/.himmel/himmel.conf")"
+eq "16a config.json is untouched" "$cfg16" "$(cat "$S16/.himmel/config.json")"
+row=$(tail -n 1 "$S16/.himmel/state/config-audit/audit.jsonl")
+has "16a the audit row is a restore adding only that key" '"keys_added":["GOOGLE_API_KEY"],"keys_removed":[],"keys_changed":[]' "$row"
+has "16a the audit row says restore" '"action":"restore"' "$row"
+lacks "16a no value reaches the output" "$CANARY" "$out"
+st16 restore "$b16" --key GEMINI_API_KEY >/dev/null 2>&1
+eq "16a a changed key is replaced in its place" "GEMINI_API_KEY=$CANARY-old" "$(head -n 1 "$S16/clone/.env")" # tail-pipe-ok: a fixture file, not a gate
+st16 restore "$b16" --key telegram.chats >/dev/null 2>&1
+eq "16b a config.json key restores alone" '{"version":1,"policy":{"HIMMEL_FLEET_CAP":"8"},"telegram":{"default_chief":"x","chats":{"a":"1","b":"2"}}}' \
+    "$(node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))))' "$S16/.himmel/config.json")"
+before=$(sums16)
+out=$(st16 restore "$b16" --key NEWER_KEY 2>&1); rc=$?
+eq "16c a key the backup lacks is refused" 1 "$rc"
+has "16c and says so" "result=no-key id=$b16 key=NEWER_KEY" "$out"
+out=$(st16 restore "$b16" --key SHARED 2>&1); rc=$?
+eq "16c a key two files hold is refused without --file" 1 "$rc"
+has "16c and names the files" "result=ambiguous-key id=$b16 key=SHARED files=.env,himmel.conf" "$out"
+out=$(st16 restore "$b16" --file settings.json 2>&1); rc=$?
+eq "16c a file the backup lacks is refused" 1 "$rc"
+has "16c and names it" "result=no-file id=$b16 file=settings.json" "$out"
+eq "16c a refused restore writes no file" "$before" "$(sums16)"
+st16 restore "$b16" --key SHARED --file himmel.conf >/dev/null 2>&1
+eq "16c --key with --file changes that file's key" "$(printf 'SHARED=conf\nHIMMEL_INITIATIVE=newer')" "$(cat "$S16/.himmel/himmel.conf")"
+has "16c and leaves the other file's key" "SHARED=env2" "$(cat "$S16/clone/.env")"
+
+station16
+printf 'HIMMEL_INITIATIVE=legacy\nLUNA_VAULT_PATH=/fixture\n' >> "$S16/clone/.env"
+leg16=$(st16 pre "$S16/.himmel/config.json" --script test)
+printf 'LUNA_VAULT_PATH=/fixture\n' > "$S16/clone/.env"; conf16=$(cat "$S16/.himmel/himmel.conf")
+out=$(st16 restore "$leg16" --key HIMMEL_INITIATIVE --file .env 2>&1)
+has "16i a legacy key goes back into .env" "HIMMEL_INITIATIVE=legacy" "$(cat "$S16/clone/.env")"
+has "16i and says migrate-env.sh was not run" "migrate-env.sh was not run" "$out"
+lacks "16i and no map-forward runs" "mapping forward" "$out"
+eq "16i himmel.conf is untouched" "$conf16" "$(cat "$S16/.himmel/himmel.conf")"
+station16
+printf '{"version":1,"telegram":{"chats":{"a":"1","c":"3"}}}\n' > "$S16/.himmel/config.json"; before=$(sums16)
+out=$(st16 restore "$b16" --key telegram.chats 2>&1); rc=$?
+eq "16j a --key restore that would drop a newer sub-key is refused" 1 "$rc"
+has "16j and names it" "plan config.json remove: telegram.chats.c" "$out"
+eq "16j and writes no file" "$before" "$(sums16)"
+
+station16
+printf '{"version":1,"z\\nrestored .env %s":1}\n' "$S16/clone/.env" > "$S16/.himmel/config.json"
+out=$(st16 restore "$b16" 2>&1); rc=$?
+eq "16k a key name holding a newline: the restore is still refused" 1 "$rc"
+eq "16k it forges no restore row" 0 "$(rows16)"
+station16
+printf '{"version":1,"a?b":1}\n' > "$S16/.himmel/config.json"
+q16=$(st16 pre "$S16/.himmel/config.json" --script test)
+printf '{"version":1,"a\\nb":1}\n' > "$S16/.himmel/config.json"; before=$(sums16)
+out=$(st16 restore "$q16" 2>&1); rc=$?
+eq "16k2 two key names that differ only by a control character stay two keys" 1 "$rc"
+eq "16k2 and the live one is not deleted" "$before" "$(sums16)"
+station16
+printf '{"version":1,"neg":-0,"policy":{"HIMMEL_FLEET_CAP":"8"}}\n' > "$S16/.himmel/config.json"; before=$(sums16)
+out=$(st16 restore "$b16" --key policy.HIMMEL_FLEET_CAP 2>&1); rc=$?
+eq "16m2 a --key restore that would rewrite -0 is refused" 1 "$rc"
+eq "16m2 and writes no file" "$before" "$(sums16)"
+station16
+printf 'HIMMEL_INITIATIVE=legacy\n' >> "$S16/clone/.env"
+leg16=$(st16 pre "$S16/.himmel/config.json" --script test)
+printf 'SHARED=env2\n' > "$S16/clone/.env"
+out=$(st16 restore "$leg16" --file .env 2>&1); rc=$?
+eq "16l a --file .env restore of a legacy copy exits 0" 0 "$rc"
+lacks "16l and never maps keys into the other files" "mapping forward" "$out"
+has "16l and says migrate-env.sh was not run" "migrate-env.sh was not run" "$out"
+station16
+printf '{"version":1,"big":9007199254740993,"policy":{"HIMMEL_FLEET_CAP":"8"}}\n' > "$S16/.himmel/config.json"; before=$(sums16)
+out=$(st16 restore "$b16" --key policy.HIMMEL_FLEET_CAP 2>&1); rc=$?
+eq "16m a --key restore that would round another number is refused" 1 "$rc"
+has "16m and says why" "result=inexact-number id=$b16 file=config.json" "$out"
+eq "16m and writes no file" "$before" "$(sums16)"
+station16
+printf '{"version":1,"__proto__":"p"}\n' > "$S16/.himmel/config.json"
+pro16=$(st16 pre "$S16/.himmel/config.json" --script test)
+printf '{"version":1}\n' > "$S16/.himmel/config.json"
+out=$(st16 restore "$pro16" --key __proto__ 2>&1); rc=$?
+eq "16n a __proto__ key is never reported as restored" 1 "$rc"
+
+station16; env16=$(cat "$S16/clone/.env"); cfg16=$(cat "$S16/.himmel/config.json")
+out=$(st16 restore "$b16" --file himmel.conf 2>&1); rc=$?
+eq "16d a --file restore exits 0" 0 "$rc"
+eq "16d it puts back that file" "$(printf 'SHARED=conf\nHIMMEL_INITIATIVE=execute')" "$(cat "$S16/.himmel/himmel.conf")"
+eq "16d .env is untouched" "$env16" "$(cat "$S16/clone/.env")"
+eq "16d config.json is untouched" "$cfg16" "$(cat "$S16/.himmel/config.json")"
+
+station16; before=$(sums16)
+out=$(st16 restore "$b16" 2>&1); rc=$?
+eq "16e a whole restore that would drop keys is refused" 1 "$rc"
+has "16e it names the .env key it would remove" "plan .env remove: NEWER_KEY" "$out"
+has "16e it names the config.json key it would remove" "plan config.json remove: telegram.default_chief" "$out"
+has "16e it names the keys it would change" "plan himmel.conf change: HIMMEL_INITIATIVE,SHARED" "$out"
+has "16e it says nothing was written" "result=refused-removes-keys id=$b16" "$out"
+eq "16e the refused restore writes no file" "$before" "$(sums16)"
+eq "16e and leaves no restore row" 0 "$(rows16)"
+lacks "16e no value reaches the output" "$CANARY" "$out"
+out=$(st16 restore "$b16" --file .env 2>&1); rc=$?
+eq "16e a --file restore that would drop keys is refused too" 1 "$rc"
+eq "16e and writes no file" "$before" "$(sums16)"
+out=$(st16 restore "$b16" --yes 2>&1); rc=$?
+eq "16f with --yes the whole restore runs" 0 "$rc"
+has "16f it still prints what it removes" "plan .env remove: NEWER_KEY" "$out"
+lacks "16f the removed key is gone" "NEWER_KEY" "$(cat "$S16/clone/.env")"
+
+station16
+st16 restore "$b16" --yes >/dev/null 2>&1
+printf 'GEMINI_API_KEY=%s-newer\nSHARED=env\n' "$CANARY" > "$S16/clone/.env"
+out=$(st16 restore "$b16" 2>&1); rc=$?
+eq "16g control: a whole restore that drops no key runs without --yes" 0 "$rc"
+has "16g control: and restores" "result=restored id=$b16" "$out"
+printf '{"version":\n' > "$S16/.himmel/config.json"; before=$(sums16)
+out=$(st16 restore "$b16" 2>&1); rc=$?
+eq "16h an unparseable live config.json, whose keys cannot be named, needs --yes" 1 "$rc"
+has "16h and says why" "plan config.json remove: unknown (the live file cannot be parsed)" "$out"
+eq "16h and writes no file" "$before" "$(sums16)"
+rm -rf "$S16"
 
 real_after=$(real_marks)
 eq "8 a fixture-HOME run never touches the real backups" "$real_before" "$real_after"

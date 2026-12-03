@@ -144,6 +144,7 @@ describe('loopback: the real CLI through the bridge', () => {
     seen = [];
     const root = tmp('mcp-loopback-');
     vi.stubEnv('JIRA_BASE_URL', `http://127.0.0.1:${port}`);
+    vi.stubEnv('JIRA_ALLOW_HOST', `127.0.0.1:${port}`);
     vi.stubEnv('JIRA_PROJECT_KEY', 'HIMMEL');
     vi.stubEnv('JIRA_EMAIL', 'loopback@example.invalid');
     vi.stubEnv('JIRA_API_TOKEN', 'loopback-token');
@@ -184,11 +185,11 @@ describe('loopback: the real CLI through the bridge', () => {
     expect(sent.fields.issuetype.name).toBe('Epic');
   });
 
-  it('a Task create with a valid body and a home but no placement is refused naming placement, with no POST at all', async () => {
-    await expect(
-      tool('create').handler({ type: 'Task', title: 'Loopback task', desc: FILLED, labels: 'standalone' }, deps()),
-    ).rejects.toThrow(/placement/i);
-    expect(posts()).toEqual([]);
+  it('a Task create with a valid body and a home but no placement flag is placed by the rules (the backlog) and files once', async () => {
+    const out = await tool('create').handler({ type: 'Task', title: 'Loopback task', desc: FILLED, labels: 'standalone' }, deps());
+    expect(out).toContain('Created HIMMEL-1');
+    expect(issuePosts()).toHaveLength(1);
+    expect((JSON.parse(issuePosts()[0].body) as { fields: { labels: string[] } }).fields.labels).toEqual(['standalone', 'backlog']);
   });
 
   it('control: the same Task with a placement files through the CLI', async () => {

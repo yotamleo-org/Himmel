@@ -298,6 +298,23 @@ class Collector(stream_tests.StreamFixture):
         self.assertEqual(self.collect().stdout, '')
         self.assertEqual(self.path('ready').read_text(), 'N2\t1\n')
 
+    def test_an_ask_row_that_stops_being_ask_meets_none_of_its_old_readys_as_new(self):
+        doc = self.root / 'N1.md'
+        for later in ({'t3_kind': 'task'}, {}):
+            with self.subTest(later=later):
+                for state in ('ready', 'ready-docs'):
+                    self.path(state).unlink(missing_ok=True)
+                doc.write_text('- 10:00 READY #1 h1\n- 10:01 READY #2 h2\n')
+                row = dict(label='N1', doc=str(doc), lane='t3', lockless=True, t3_thread='thr1')
+                self.fleet.write_text(json.dumps(dict(workers=[dict(row, t3_kind='ask')])))
+                for _ in range(2):
+                    self.assertEqual(self.collect().stdout, '')
+                self.fleet.write_text(json.dumps(dict(workers=[dict(row, **later)])))
+                for _ in range(2):
+                    self.assertEqual(self.collect().stdout, '')
+                self.append('N1.md', '- 10:10 READY #3 h3')
+                self.assertEqual(self.collect().stdout.strip(), 'N1 READY 3')
+
     def test_unchanged_document_keeps_its_handled_ready_across_passes(self):
         self.workers([b'- 10:00 READY #1 h1\n'])
         self.collect()
@@ -636,7 +653,9 @@ class OperatorService(stream_tests.StreamFixture):
         bridge = self.root / 'bridge'
         (bridge / 'consoles').mkdir(parents=True)
         (bridge / 'consoles/chief.md').touch()
-        env = dict(BRIDGE_ROOT=str(bridge), TELEGRAM_ACCESS_PATH=str(access),
+        conf = self.root / 'conf'
+        conf.mkdir()
+        env = dict(BRIDGE_ROOT=str(bridge), TELEGRAM_ACCESS_PATH=str(access), HIMMEL_CONFIG_DIR=str(conf),
                    CHIEF_WAIT_OPERATOR_RETRY_SEC='1800', CHIEF_WAIT_OPERATOR_GRACE_SEC='30')
         env.update(HIMMEL_TEST_FIXTURE='0', CHIEF_WAIT_OWED_SEND='')
         def service(doc=None, chief='chief'):
@@ -691,6 +710,14 @@ class OperatorService(stream_tests.StreamFixture):
         self.assertIn('"ref":"notify"', ledger.read_text())
         self.assertEqual(outbox.read_text() if outbox.exists() else '', original, 'a successor must not enqueue a second send')
 
+    def test_receipt_reader_accepts_the_bare_and_the_utc_z_stamp(self):
+        spec = importlib.util.spec_from_file_location('owed_receipt', os.getenv('T4_SERVICE_SOURCE', str(HERE / 'owed-service.py')))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for stamp in ('09:03 ', '09:03Z ', ''):
+            self.doc.write_text('# chief\n- ' + stamp + 'DELIVERED k msg=7 chat=1\n')
+            self.assertEqual(mod.receipt(self.doc, 'k'), '7', 'stamp %r' % stamp)
+
     def test_operator_send_names_its_kind(self):
         ledger = self.root / 'owed.jsonl'
         ledger.write_text(json.dumps(dict(op='add', id='kind', ts='2026-11-17T00:00:00Z', epoch=1,
@@ -700,7 +727,7 @@ echo queued
 ''')
         subprocess.run(['python3', '-I', str(HERE / 'owed-service.py'), '--inbox', str(self.inbox),
                         '--doc', str(self.doc), '--chief', 'chief'], env=self.env, capture_output=True, timeout=3)
-        self.assertIn('--kind chief-reply', (self.root / 'send-args').read_text())
+        self.assertIn('--kind chief-ask', (self.root / 'send-args').read_text())
 
     def test_bad_operator_retry_is_visible_and_does_not_block_later_owed_row(self):
         service, _, ledger, _, retry = self.operator_fixture()

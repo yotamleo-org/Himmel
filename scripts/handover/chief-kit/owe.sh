@@ -6,6 +6,9 @@
 # Usage:
 #   owe.sh add   --bucket <dir> --chief <name> --kind ticket|proof|ruling|step --text <one line> [--key <KEY>]
 #   owe.sh close --bucket <dir> --id <oN> --key <ticket key | sha | decision id>
+#                [--proof-result PASS|FAIL --proof-artifact <path|doc:line> [--ticket <KEY>]]
+#   owe.sh correct --bucket <dir> --id <oN> --field key --value <ticket key | sha | decision id> --reason <one line>
+#   owe.sh close-confirm --bucket <dir> --id <oN>   (exit 0 once the closed row is synced under the lock; 1 if it is not closed)
 #   owe.sh list  --bucket <dir> [--all] [--json]
 # add also accepts --identity <full sha256> and --metadata <allowlisted JSON>,
 # or --metadata-stdin (one JSON value, at most 1 MiB, mutually exclusive).
@@ -14,13 +17,26 @@
 # <bucket>/owed.jsonl is append-only, one JSON object per line:
 #   add   {op:"add", id, ts, epoch, chief, kind, text, key?}
 #   close {op:"close", ref:<id>, ts, epoch, chief, key}
+#   correct {op:"correct", ref:<id>, ts, epoch, chief, field:"key", value, reason}
 # A close appends a row; no row is ever rewritten. `add` prints the new id (o1, o2, ...).
+# A key that is 7-40 hex characters is a commit id: close and correct refuse it unless it names a
+# commit object whose id starts with the key (git rev-parse --disambiguate, then cat-file -t) in the
+# checkout that holds this script; a ref or tag named like the key does not count.
+# `correct` fixes the key of an already closed row (exit 1 if the row is not closed): it appends a
+# correction row under the same lock and never touches the close row; the newest correction of a
+# row is the key `list` shows.
 # `list` prints each open row as TAB-separated id, kind, epoch, key, chief, text (a tab or
 # newline in the text becomes a space); --all adds the closed rows, the key being the closing
-# one. OWE_NOW_EPOCH replaces the clock (tests).
+# one (the newest correction's value when the row was corrected). OWE_NOW_EPOCH replaces the clock (tests).
+# A close of a proof row (kind proof, no action: a live proof the chief owes) needs --proof-result
+# and --proof-artifact, and writes the ticket comment `PROOF <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>`
+# itself (proof-comment.sh, read back before the row closes); the ticket is --ticket, else the row's
+# key. A validate-proof row and a close with outcome metadata are the chief's decision path and need none;
+# any other row takes the flags too and then writes the same comment. OWE_JIRA_CLI replaces the Jira CLI.
 #
 # Exit codes: 0 done, 1 close of an unknown or already closed id, 2 usage or a refused value,
-# 3 the bucket directory is absent, 4 the ledger is unreadable, cannot be opened for append or cannot be flocked.
+# 3 the bucket directory is absent, 4 the ledger is unreadable, cannot be opened for append or cannot be flocked,
+# 5 a proof close whose ticket comment could not be written or read back (the row stays open).
 # Without flock (macOS) the ledger is locked by with_lock (scripts/lib/prim.sh) on <bucket>/owed.jsonl.lock,
 # removed on release; a lock left by a killed run makes owe.sh exit 1 with a with_lock message until removed.
 #
@@ -29,7 +45,9 @@ set -u
 
 usage() {
     echo "usage: owe.sh add --bucket <dir> --chief <name> --kind ticket|proof|ruling|step --text <text> [--key <KEY>] [--identity <sha256>] [--metadata <JSON> | --metadata-stdin]" >&2
-    echo "       owe.sh close --bucket <dir> --id <oN> --key <key|sha|decision id>" >&2
+    echo "       owe.sh close --bucket <dir> --id <oN> --key <key|sha|decision id> [--proof-result PASS|FAIL --proof-artifact <path|doc:line> [--ticket <KEY>]]" >&2
+    echo "       owe.sh correct --bucket <dir> --id <oN> --field key --value <key|sha|decision id> --reason <text>" >&2
+    echo "       owe.sh close-confirm --bucket <dir> --id <oN>" >&2
     echo "       owe.sh list --bucket <dir> [--all] [--json]" >&2
     exit 2
 }
@@ -39,6 +57,8 @@ OWE_ARGV=("$@")
 CMD="$1"; shift
 BUCKET=""; CHIEF=""; KIND=""; TEXT=""; KEY=""; ID=""; ALL=0; HAVE_TEXT=0; HAVE_KEY=0
 IDENTITY=""; METADATA='{}'; JSON=0; METADATA_STDIN=0; HAVE_METADATA=0
+PROOF_RESULT=""; PROOF_ARTIFACT=""; TICKET=""
+FIELD=""; VALUE=""; REASON=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bucket) [ "$#" -ge 2 ] || usage; BUCKET="$2"; shift 2 ;;
@@ -47,6 +67,12 @@ while [ "$#" -gt 0 ]; do
         --text) [ "$#" -ge 2 ] || usage; TEXT="$2"; HAVE_TEXT=1; shift 2 ;;
         --key) [ "$#" -ge 2 ] || usage; KEY="$2"; HAVE_KEY=1; shift 2 ;;
         --id) [ "$#" -ge 2 ] || usage; ID="$2"; shift 2 ;;
+        --proof-result) [ "$#" -ge 2 ] || usage; PROOF_RESULT="$2"; shift 2 ;;
+        --proof-artifact) [ "$#" -ge 2 ] || usage; PROOF_ARTIFACT="$2"; shift 2 ;;
+        --ticket) [ "$#" -ge 2 ] || usage; TICKET="$2"; shift 2 ;;
+        --field) [ "$#" -ge 2 ] || usage; FIELD="$2"; shift 2 ;;
+        --value) [ "$#" -ge 2 ] || usage; VALUE="$2"; shift 2 ;;
+        --reason) [ "$#" -ge 2 ] || usage; REASON="$2"; shift 2 ;;
         --all) ALL=1; shift ;;
         --json) JSON=1; shift ;;
         --identity) [ "$#" -ge 2 ] || usage; IDENTITY="$2"; shift 2 ;;
@@ -73,6 +99,8 @@ fi
 F="$BUCKET/owed.jsonl"
 # shellcheck source=../../lib/prim.sh
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../../lib/prim.sh" || { echo "owe: cannot load primitives" >&2; exit 4; }
+# shellcheck source=../../lib/git-clean.sh
+. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../../lib/git-clean.sh" || { echo "owe: cannot load git-clean" >&2; exit 4; }
 
 NOW="${OWE_NOW_EPOCH:-}"
 case "$NOW" in ''|*[!0-9]*) NOW="$(date +%s)" ;; esac
@@ -88,7 +116,23 @@ lock_ledger() {
     exit "$?"
 }
 
-ledger_ok() { [ ! -s "$F" ] || jq -e -s 'all(.[]; type == "object" and (.op == "add" or .op == "close"))' "$F" >/dev/null 2>&1; }
+ledger_ok() { [ ! -s "$F" ] || jq -e -s 'all(.[]; type == "object" and (.op == "add" or .op == "close" or .op == "correct"))' "$F" >/dev/null 2>&1; }
+not_a_commit() {
+    [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
+    local dir key id n=0 kind=""
+    dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    key="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
+    while read -r id; do
+        n=$((n + 1))
+        kind="$(git_clean -C "$dir" cat-file -t "$id" 2>/dev/null)"  # swallow-ok: a failed lookup leaves no kind, so the key is refused
+    done < <(git_clean -C "$dir" rev-parse --disambiguate="$key" 2>/dev/null)
+    [ "$n" -eq 1 ] && [ "$kind" = commit ] && return 1
+    return 0
+}
+refuse_not_a_commit() {
+    echo "owe: '$1' looks like a commit id but is no commit in this checkout (or the prefix matches more than one object: use a longer one); pass the real sha (git log), a ticket key or a decision id" >&2
+    exit 2
+}
 # Keep the existing append/flock protocol; acknowledge only durable rows, including
 # a retry after the append succeeded but its response or sync was lost.
 persist() {
@@ -115,7 +159,7 @@ case "$CMD" in
         printf '%s' "$METADATA" | jq -e -s --arg kind "$KIND" '
               length == 1 and (.[0] | type == "object" and all(to_entries[];
                 . as $e | if (["evidence_path","source_doc","source_label","next_action","wake","capability","source_id","actual_status"] | index($e.key)) then ($e.value | type == "string")
-                elif $e.key == "event" then (["step-due","step-due-invalid","readiness-d24h","operator-digest"] | index($e.value)) != null
+                elif $e.key == "event" then (["step-due","step-due-invalid","proof-wake","readiness-d24h","operator-digest"] | index($e.value)) != null
                 elif $e.key == "due" then ($e.value | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
                 elif (["issues","proof_rows"] | index($e.key)) then ($e.value | type == "array" and all(.[]; type == "string"))
                 elif $e.key == "owed_refs" then ($e.value | type == "array" and all(.[]; type == "string" and test("^o[1-9][0-9]*$")))
@@ -134,7 +178,7 @@ case "$CMD" in
                 elif $e.key == "validation" then $e.value == "pending"
                 elif $e.key == "recommendation" then (["CLOSE","KEEP","unknown"] | index($e.value)) != null
                 elif $e.key == "binding" then (["matched","unknown","mismatch"] | index($e.value)) != null
-                elif (["evidence_hash","requirements_digest","original_requirements_digest"] | index($e.key)) then ($e.value | type == "string" and test("^[0-9a-f]{64}$"))
+                elif (["evidence_hash","requirements_digest","original_requirements_digest","decision_hash"] | index($e.key)) then ($e.value | type == "string" and test("^[0-9a-f]{64}$"))
                 else false end))' >/dev/null 2>&1 || { echo "owe: refused metadata field or value" >&2; exit 2; }
         lock_ledger
         ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
@@ -142,6 +186,51 @@ case "$CMD" in
             existing=$(jq -r -s --arg identity "$IDENTITY" --arg key "$KEY" --arg kind "$KIND" \
                 '[.[] | select(.op == "add" and .identity == $identity)] | if length == 0 then "" elif length == 1 and (.[0].key // "") == $key and .[0].kind == $kind then .[0].id else error("identity conflict") end' "$F") || exit 4
             if [ -n "$existing" ]; then persist; printf '%s\n' "$existing"; exit 0; fi
+        fi
+        route_ops=()
+        if [ "$(printf '%s' "$METADATA" | jq -r '.actor // ""')" = operator ]; then
+            read -r -a words <<< "$(printf '%s' "$TEXT" | sed 's/[][()`'"'"'",;:]/ ; /g')"
+            for ((i = 0; i < ${#words[@]}; i++)); do
+                [ "${words[i]}" = op-request ] || continue
+                k=$((i + 1))
+                while [ "$k" -lt "${#words[@]}" ]; do
+                    case "${words[k]}" in
+                        --) k=$((k + 1)); break ;;
+                        --session|--ticket) k=$((k + 2)) ;;
+                        -*) k=$((k + 1)) ;;
+                        *) break ;;
+                    esac
+                done
+                cand="${words[k]:-}"; after="${words[k+1]:-}"
+                if [[ $cand =~ ^[a-z][a-z0-9-]{0,30}$ ]] && { [ -z "$after" ] || [ "$after" = ';' ] || [[ $after == *=* ]]; }; then route_ops+=("$cand"); fi
+            done
+        fi
+        if [ "${#route_ops[@]}" -gt 0 ]; then
+            cfg="${OWE_AFKSUDO_ROOT:-}/etc/himmel/afk-sudo.json"
+            ops="${OWE_AFKSUDO_ROOT:-}/usr/local/libexec/himmel/ops"
+            enable="run sudoedit /etc/himmel/afk-sudo.json, set helper_update.repo, helper_update.checkout and helper_update.enabled (docs/internals/afk-sudo.md), then send /op helper-update commit=<sha> to install the op"
+            if ! cfgv=$(jq -c '[(.ops.enabled == true), (.helper_update.enabled == true)]' "$cfg") || [ -z "$cfgv" ]; then
+                echo "owe: afk-sudo route unknown: cannot read $cfg; the owed row for op '${route_ops[0]}' was not filed" >&2
+                exit 2
+            fi
+            if [ "$cfgv" = '[false,false]' ] || [ "$cfgv" = '[false,true]' ]; then
+                echo "owe: ops is not enabled in the config; the owed row for op '${route_ops[0]}' was not filed; to unblock: set ops.enabled to true with sudoedit /etc/himmel/afk-sudo.json" >&2
+                exit 2
+            fi
+            for op in "${route_ops[@]}"; do
+                if [ "$op" = helper-update ] && [ "$cfgv" = '[true,false]' ]; then
+                    echo "owe: helper_update is not enabled in the config; op 'helper-update' cannot run, so no approval code can reach the operator; the row was not filed; to unblock: $enable" >&2
+                    exit 2
+                fi
+                if [ ! -e "$ops/$op.sh" ]; then
+                    if [ "$cfgv" = '[true,false]' ]; then
+                        echo "owe: helper_update is not enabled in the config; op '$op' is not installed, so no approval code can reach the operator; the row was not filed; to unblock: $enable" >&2
+                    else
+                        echo "owe: op '$op' is not installed under $ops; the row was not filed; to unblock: send /op helper-update commit=<sha> for the main sha that ships it" >&2
+                    fi
+                    exit 2
+                fi
+            done
         fi
         n=1
         [ ! -s "$F" ] || n=$(( $(jq -s '[.[] | select(.op == "add")] | length' "$F") + 1 ))
@@ -152,16 +241,39 @@ case "$CMD" in
         printf 'o%s\n' "$n"
         ;;
     close)
-        printf '%s' "$METADATA" | jq -e '
-            type == "object" and (keys - ["outcome"] | length) == 0 and
+        printf '%s' "$METADATA" | jq -e -s '
+            length == 1 and (.[0] | type == "object" and (keys - ["outcome"] | length) == 0 and
             (if has("outcome") then .outcome | type == "object" and
               (keys | sort) == ["decision_hash","decision_json","identity","rationale","status","verdict","version_pending"] and
               (.identity | test("^[0-9a-f]{64}$")) and (.decision_hash | test("^[0-9a-f]{64}$")) and
               (.verdict == "CLOSE" or .verdict == "KEEP") and (.status | type == "string") and
-              (.rationale | type == "string") and (.decision_json | type == "string") and (.version_pending | type == "boolean") else true end)
+              (.rationale | type == "string") and (.decision_json | type == "string") and (.version_pending | type == "boolean") else true end))
         ' >/dev/null 2>&1 || { echo 'owe: refused close metadata' >&2; exit 2; }
         [ -n "$ID" ] || usage
         case "$KEY" in ''|*[[:space:]]*|*$'\037'*) echo "owe: close needs --key (a ticket key, sha or decision id), one word" >&2; exit 2 ;; esac
+        ! not_a_commit "$KEY" || refuse_not_a_commit "$KEY"
+        prow=""
+        if [ -s "$F" ]; then
+            ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
+            prow="$(jq -rs --arg id "$ID" '([.[] | select(.op == "close") | .ref]) as $c
+                | [.[] | select(.op == "add" and .id == $id and ($c | index($id) | not))] | .[0] // empty
+                | [.kind, (.action // ""), (.key // "")] | join("\u001f")' "$F")" || { echo "owe: $F is unreadable" >&2; exit 4; }
+        fi
+        if [ -n "$prow" ]; then
+            IFS=$'\037' read -r pkind pact pkey <<< "$prow"
+            needs=0
+            if [ "$pkind" = proof ] && [ -z "$pact" ] && ! printf '%s' "$METADATA" | jq -e 'has("outcome")' >/dev/null 2>&1; then needs=1; fi
+            if [ "$needs" -eq 1 ] || [ -n "$PROOF_RESULT$PROOF_ARTIFACT$TICKET" ]; then
+                if [ -z "$PROOF_RESULT" ] || [ -z "$PROOF_ARTIFACT" ]; then
+                    echo "owe: closing proof row $ID needs --proof-result PASS|FAIL and --proof-artifact <path|doc:line>; the close writes the ticket comment 'PROOF <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>' itself" >&2
+                    exit 2
+                fi
+                ticket="${TICKET:-$pkey}"
+                [ -n "$ticket" ] || { echo "owe: proof row $ID has no ticket key; pass --ticket <KEY> to say where its PROOF line goes" >&2; exit 2; }
+                day="$(jq -nr --argjson e "$NOW" '$e | todate | .[0:10]')"
+                bash "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../../lib/proof-comment.sh" "$ticket" "$ID" "$PROOF_RESULT" "$day" "$PROOF_ARTIFACT" || exit "$?"
+            fi
+        fi
         [ ! -e "$F" ] || lock_ledger
         ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
         [ -s "$F" ] || { echo "owe: no open row '$ID'" >&2; exit 1; }
@@ -170,6 +282,31 @@ case "$CMD" in
         row="$(printf '%s' "$METADATA" | jq -c --arg ref "$ID" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$KEY" \
             '{op: "close", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, key: $key} + .')" || exit 4
         printf '%s\n' "$row" >> "$F" || exit 4
+        persist
+        ;;
+    correct)
+        [ -n "$ID" ] || usage
+        [ "$FIELD" = key ] || { echo "owe: correct changes only the close row's --field key" >&2; exit 2; }
+        case "$VALUE" in ''|*[[:space:]]*|*$'\037'*) echo "owe: correct needs --value (a ticket key, sha or decision id), one word" >&2; exit 2 ;; esac
+        case "$REASON" in ''|*$'\n'*|*$'\037'*) echo "owe: correct needs --reason, one non-empty line" >&2; exit 2 ;; esac
+        ! not_a_commit "$VALUE" || refuse_not_a_commit "$VALUE"
+        [ -f "$F" ] || { echo "owe: no closed row '$ID'" >&2; exit 1; }
+        lock_ledger
+        ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
+        closed="$(jq -s --arg id "$ID" '[.[] | select(.op == "close" and .ref == $id)] | length' "$F")" || exit 4
+        [ "$closed" -ge 1 ] || { echo "owe: no closed row '$ID'" >&2; exit 1; }
+        row="$(jq -nc --arg ref "$ID" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg value "$VALUE" --arg reason "$REASON" \
+            '{op: "correct", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, field: "key", value: $value, reason: $reason}')" || exit 4
+        printf '%s\n' "$row" >> "$F" || exit 4
+        persist
+        ;;
+    close-confirm)
+        [ -n "$ID" ] || usage
+        [ -f "$F" ] || { echo "owe: no closed row '$ID'" >&2; exit 1; }
+        lock_ledger
+        ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
+        closed="$(jq -s --arg id "$ID" '[.[] | select(.op == "close" and .ref == $id)] | length' "$F")" || exit 4
+        [ "$closed" -ge 1 ] || { echo "owe: no closed row '$ID'" >&2; exit 1; }
         persist
         ;;
     list)
@@ -188,7 +325,8 @@ case "$CMD" in
             exit $?
         fi
         jq -rs --argjson all "$ALL" '
-            (reduce (.[] | select(.op == "close")) as $c ({}; .[$c.ref] = $c.key)) as $closed
+            (reduce (.[] | select(.op == "close")) as $c ({}; .[$c.ref] = $c.key)) as $closed0
+            | (reduce (.[] | select(.op == "correct" and .field == "key")) as $c ($closed0; if has($c.ref) then .[$c.ref] = $c.value else . end)) as $closed
             | .[] | select(.op == "add")
             | select($all == 1 or ($closed[.id] == null))
             | [.id, .kind, .epoch, (if $closed[.id] != null then $closed[.id] else (.key // "") end), .chief, (.text | gsub("[\t\n]"; " "))]

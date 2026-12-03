@@ -12,7 +12,7 @@
 # the commit loudly rather than turning an unevaluated gate into a pass.
 set -uo pipefail
 
-OXLINT_VERSION=1.93.0
+OXLINT_VERSION=1.95.0
 
 # ---- changed-files mode ---------------------------------
 # `--files PATH...` lints only those repo-relative paths, narrowed to this
@@ -124,6 +124,7 @@ for r in $RULES; do
     warn_flags="$warn_flags -W $r"
 done
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-oxlint-hardening.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "WARN check-oxlint-hardening: jq not found — refusing to pass an unevaluated hardening gate" >&2
     exit 1

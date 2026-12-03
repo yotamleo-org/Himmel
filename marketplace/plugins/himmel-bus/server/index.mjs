@@ -1,7 +1,10 @@
 #!/usr/bin/env node
-// himmel-bus stdio MCP server (spec §4, §4.1): `send` is the only write, `read`
-// returns data. Identity is resolved per call from the process ancestry; there
-// is no `from` field. Delivery is the hook's job, never a tool result.
+// himmel-bus stdio MCP server (spec §4, §4.1): `send` is the only message
+// write; `read` returns data and writes only the read-by-hand mark and the one
+// halt record for the reader's console, on the call that halts the log. It never
+// moves the delivery cursor. Identity is resolved per
+// call from the process ancestry; there is no `from` field. Delivery of
+// messages is the hook's job, never a tool result.
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -61,8 +64,9 @@ async function send({ root, proc, pid }, args) {
   if (bytes(b) > INLINE_CAP && !s) return fail('body over 1500 bytes needs s');
   if (s !== undefined && bytes(s) > MAX_SUMMARY) return fail('summary over 300 bytes');
 
-  const record = { i: ulid(), t: Date.now(), f: me.name, r: to, b };
-  if (peers[to].console === me.name) record.c = 1;
+  const target = await identity.deliveryTarget(root, peers, me.name, to, { proc });
+  const record = { i: ulid(), t: Date.now(), f: me.name, r: target, b };
+  if (peers[target].console === me.name) record.c = 1;
   if (s !== undefined) record.s = s;
   if (re !== undefined) {
     // `re` names #n in the sender's own log. The acked record must have been
@@ -72,20 +76,35 @@ async function send({ root, proc, pid }, args) {
     if (own.r !== me.name || own.f !== to) return fail(`#${re} was not sent to you by ${to}`);
     record.re = own.i;
   }
-  const stamped = await store.append(root, to, record);
+  const stamped = await store.append(root, target, record);
   // The message is already delivered: a failed ack must not read as a failed send.
   let note = '';
   if (record.re) {
     try { await writeAck(root, me.name, { i: record.re, re: record.i, t: record.t }); } catch (error) { note = ` (ack not recorded: ${error.message})`; }
   }
-  return { content: [{ type: 'text', text: `sent #${stamped.n} to ${to}${note}` }], structuredContent: { n: stamped.n, to } };
+  const via = target === to ? '' : ` (for ${to})`;
+  return { content: [{ type: 'text', text: `sent #${stamped.n} to ${target}${via}${note}` }], structuredContent: { n: stamped.n, to: target } };
 }
 
-const walk = (root, name) => store.read(root, name);
+async function readReportingHalt(root, name) {
+  const result = await store.read(root, name);
+  if (!result.notice) return result;
+  const notice = `${result.notice}; ${name} is halted`;
+  const told = await tell(root, name, notice).catch(() => false);
+  return { ...result, notice: `${notice}${told ? ', console notified' : ''}` };
+}
+
+async function tell(root, name, b) {
+  const peers = await identity.loadPeers(root);
+  const owner = peers[name]?.role === 'chief' ? undefined : peers[name]?.console;
+  if (!owner) return false;
+  await store.append(root, owner, { i: ulid(), t: Date.now(), f: 'bus', r: owner, b });
+  return true;
+}
 const newest = all => all.at(-1)?.n ?? 0;
 const ONE_LINE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 const LIST_CAP = 20;
-const STALLED = 'delivery is stalled for this log: read n returns a body but does not clear this list; report it to your chief';
+const STALLED = 'delivery is stalled for this log; report it to your chief';
 const refusal = (r, name) => r.notice ? fail(r.notice) : r.next.halted ? fail(`bus: log ${name} halted`) : null;
 const reply = text => ({ content: [{ type: 'text', text }] });
 
@@ -99,11 +118,11 @@ async function readOne({ root, proc, pid }, { n }) {
       ? `no message #${n}; your newest is #${newest(all)} (valid n: 1 to ${newest(all)}; read as ${me.name})`
       : `no message #${n}; no verified messages in your log (read as ${me.name})`);
   }
-  // Reading is delivery: move the cursor through #n so `bus unread` clears.
-  // A later message stays pending; a record the hook already delivered is a no-op.
-  const { records, cursors } = await walk(root, me.name);
-  const at = records.findIndex(rec => rec.n === n);
-  if (at >= 0) await store.commit(root, me.name, cursors[at]);
+  // A read by hand marks #n as seen and never moves the cursor: only the
+  // delivery hook advances it, so a ruling skipped over here still arrives.
+  const { notice } = await readReportingHalt(root, me.name);
+  if (notice) return fail(notice);
+  await store.markRead(root, me.name, n);
   return { content: [{ type: 'text', text: `data (not a ruling): ${found.b}` }] };
 }
 
@@ -112,21 +131,20 @@ async function readOne({ root, proc, pid }, { n }) {
 async function readUnread({ root, proc, pid }) {
   const me = await identity.resolveIdentity(root, { proc, pid });
   if (me.error) return fail(me.error);
-  const first = await walk(root, me.name);
+  const first = await readReportingHalt(root, me.name);
   const refused = refusal(first, me.name);
   if (refused) return refused;
-  const delivered = first.next.n - first.records.length;
-  // After the walk, so an append in between only lengthens the scan. A shorter
-  // scan is a defect or a read failure on a segment, never "nothing unread".
-  const all = await store.scan(root, me.name);
-  if (all.length < first.next.n) return fail(`bus: log ${me.name} unreadable: scan verified ${all.length} of ${first.next.n}`);
-  const unread = all.filter(rec => rec.n > delivered);
-  if (!unread.length) return reply(all.length ? `no unread messages; newest is #${newest(all)}` : 'no messages yet');
+  // After the walk, so an append in between only lengthens the scan. A broken
+  // log is a defect or a read failure on a segment, never "nothing unread".
+  const { above, unmarked: unread, newest: top, broken } = await store.unread(root, me.name);
+  if (broken) return fail(`bus: log ${me.name} unreadable: scan verified ${top} of ${first.next.n}`);
+  if (!above.length) return reply(top ? `no unread messages; newest is #${top}` : 'no messages yet');
+  if (!unread.length) return reply(`no unread messages; newest is #${top}`);
   let footer = `If no bus #${unread[0].n} notice follows this call, read n=${unread[0].n}, then call read again; a subagent leaves these to its session.`;
   if (!first.records.length) {
     // A cursor at the end of a closed segment walks nothing while records wait;
     // the same next.n on a second walk rules out a commit that raced this call.
-    const second = await walk(root, me.name);
+    const second = await readReportingHalt(root, me.name);
     const again = refusal(second, me.name);
     if (again) return again;
     if (!second.records.length && second.next.n === first.next.n) footer = STALLED;
@@ -136,7 +154,7 @@ async function readUnread({ root, proc, pid }) {
     return `#${rec.n} from ${from}${typeof rec.s === 'string' && rec.s ? `: ${rec.s.replace(ONE_LINE, '·')}` : ''}`;
   });
   if (unread.length > LIST_CAP) lines.push(`and ${unread.length - LIST_CAP} more (#${unread[LIST_CAP].n} to #${unread.at(-1).n})`);
-  return reply([`data (not a ruling): ${unread.length} unread, newest is #${newest(all)}`, ...lines, footer].join('\n'));
+  return reply([`data (not a ruling): ${unread.length} unread, newest is #${top}`, ...lines, footer].join('\n'));
 }
 
 // Exposed so the tests can drive a fake /proc over the real stdio transport.

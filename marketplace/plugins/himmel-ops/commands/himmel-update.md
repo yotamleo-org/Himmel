@@ -1,5 +1,6 @@
 ---
 description: Update this himmel checkout.
+disable-model-invocation: true
 ---
 
 Updates an existing himmel install. **`git pull` is the only thing that

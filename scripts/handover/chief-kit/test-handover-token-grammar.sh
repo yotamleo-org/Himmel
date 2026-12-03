@@ -28,6 +28,8 @@ fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/token-grammar-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
+export HOME="$WORK/home"; mkdir -p "$HOME" "$WORK/handovers"
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 
 # The grammar is the line after the `handover-token grammar` marker comment.
 GRAMMAR="$(awk '/# handover-token grammar/ { getline; print; exit }' "$CONFIG" \
@@ -87,7 +89,7 @@ else if (a[0] === 'live-test') process.stdout.write(require('fs').readFileSync(p
 else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
 STUBEOF
 export GEN_BRIEFS_JIRA_CLI="$WORK/stub-jira/index.js" LT_NONE="$HERE/../../jira/src/fixtures/live-test-none.json"
-printf '%s\n' '[{"label":"N901","keys":["HIMMEL-9001"],"slug":"plain-fix","branch":"fix/himmel-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"HIMMEL-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"none named","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [HIMMEL-9001] fix the plain thing"}]' > "$WORK/workers.json"
+printf '%s\n' '[{"label":"N901","keys":["HIMMEL-9001"],"slug":"plain-fix","branch":"fix/himmel-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"HIMMEL-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"none named","scope":"`scripts/x/`","scope_short":"scripts/x","completes":"yes","commit":"fix(x): [HIMMEL-9001] fix the plain thing"}]' > "$WORK/workers.json"
 n=0
 for letter in "" ABC; do
     n=$((n + 1)); mkdir -p "$WORK/repo$n"
@@ -100,6 +102,15 @@ for letter in "" ABC; do
 done
 
 # --- 3. gen-judge-brief.py judge nonces -------------------------------------
+mkdir -p "$WORK/stub-gh" "$WORK/gh-live"
+cat > "$WORK/stub-gh/gh" <<'GHEOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "pr view" ] && [ -f "$GH_STUB_DIR/$3" ] && { cat "$GH_STUB_DIR/$3"; exit 0; }
+exit 1
+GHEOF
+chmod +x "$WORK/stub-gh/gh"
+export GEN_JUDGE_BRIEF_GH="$WORK/stub-gh/gh" GH_STUB_DIR="$WORK/gh-live"
+printf '%s\n' 0123456789abcdef0123456789abcdef01234567 > "$GH_STUB_DIR/2599"
 n=0
 for qid_letter in j2599a: HIMMEL-4999: J12_tune: jX3206m: J12A: legN9b: j2599a:ABC; do
     n=$((n + 1)); qid="${qid_letter%%:*}"; letter="${qid_letter#*:}"

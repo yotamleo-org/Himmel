@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-tick-rmqueue.sh — tick.sh rm-queue=<n>,<oldest age>m and the automatic `jira release rm-run`:
-# an open placement request older than TICK_RMRUN_MIN minutes (default 30) makes the tick launch ONE
+# an open placement request older than TICK_RMRUN_MIN minutes (default 2) makes the tick launch ONE
 # detached rm-run for the chief doc's `release:` release, never while the lease is held and never
 # twice inside TICK_RMRUN_MIN_SECS. The state read and the rm-run are stubbed; nothing touches Jira.
 #
@@ -57,8 +57,9 @@ printf '%s\n' '{"five_hour":{"utilization":30},"seven_day":{"utilization":28}}' 
 
 export PATH="$W/bin:$PATH"
 export HOME="$W/home"
+export HIMMEL_VMLEASE_PROBE="$W/no-vmlease-probe"
 export HANDOVER_DIR="$W/handover" REPO="$W/repo" TICK_TMPDIR="$W" PS_FIXTURE="$W/ps-none.txt"
-export TICK_BANK_CACHE_FILE="$W/bank.json" TICK_STATE_DIR="$W/state" CLAUDE_SESSIONS_PROC="$W/proc"
+export TICK_BANK_CACHE_FILE="$W/bank.json" TICK_STATE_DIR="$W/state" CLAUDE_SESSIONS_PROC="$W/proc" TICK_FLEET_CENSUS_TTL=0
 export TICK_LAUNCH_DIR="$W/chief-work" TICK_PROJECTS_DIR="$W/projects"
 export TOKEN=t WORKERS=''
 export HIMMEL_RELEASE_STATE_DIR="$W/releases" USER_SLUG=tester
@@ -98,10 +99,10 @@ sleep 1
 check 'a second tick inside the minimum interval shows the queue but launches no second rm-run' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
 check 'and still reads the queue' '2,45m' "$(field rm-queue "$out")"
 
-reset; state '["Q-1"]' "\"$(ago 10)\"" null
+reset; state '["Q-1"]' "\"$(ago 1)\"" null
 out="$(tick)"
 sleep 1
-check 'a request younger than the threshold shows rm-queue and runs nothing' '1,10m' "$(field rm-queue "$out")"
+check 'a request younger than the threshold shows rm-queue and runs nothing' '1,1m' "$(field rm-queue "$out")"
 check 'and no rm-run ran' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
 
 reset; state '["Q-1"]' "\"$(ago 45)\"" '{"holder":"rm-run-1","epoch":3}'
@@ -189,9 +190,9 @@ out="$(tick)"
 sleep 1
 check '8731 U2: a blocked move is the chief repair, never an rm-run job: no launch, field elided' '' "$(field rm-queue "$out")"
 check '8731 U2: and no rm-run ran' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
-reset; stateu '["Q-1"]' "\"$(ago 10)\"" null "$U_REPLAY"
+reset; stateu '["Q-1"]' "\"$(ago 1)\"" null "$U_REPLAY"
 out="$(tick)"
-check '8731 U2: a young open request does not hold back the replay of an interrupted ruling' '1,10m,replay=1,run' "$(field rm-queue "$out")"
+check '8731 U2: a young open request does not hold back the replay of an interrupted ruling' '1,1m,replay=1,run' "$(field rm-queue "$out")"
 check '8731 U2: one rm-run' '1' "$(ran)"
 reset; printf '{"status":"UNKNOWN","requests":{"open":[],"claimed":[]},"unfinished_rulings":%s}\n' "$U_REPLAY" > "$W/state.json"
 out="$(TICK_RMQ_EXIT=3 tick)"
@@ -325,10 +326,10 @@ reset; stateu '[]' null null "$(ids_json 5 4 3 2 1)"
 check '8731 U4: the same five listed in descending order print the same text' "$WANT5" "$(field rm-blocked "$(tick)")"
 reset; stateu '[]' null null "$(ids_json 3 1 5 2 4)"
 check '8731 U4: and listed in a mixed order' "$WANT5" "$(field rm-blocked "$(tick)")"
-reset; stateu '["Q-1"]' "\"$(ago 10)\"" null "$U_BLOCKED"
+reset; stateu '["Q-1"]' "\"$(ago 1)\"" null "$U_BLOCKED"
 out="$(tick)"
 sleep 1
-check '8731 U4: an open request and a blocked ruling together print both fields' '1,10m 1:K-1@R-R1-0007' "$(field rm-queue "$out") $(field rm-blocked "$out")"
+check '8731 U4: an open request and a blocked ruling together print both fields' '1,1m 1:K-1@R-R1-0007' "$(field rm-queue "$out") $(field rm-blocked "$out")"
 check '8731 U4: and a young request still launches no rm-run' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
 
 reset; state '[]' null null
@@ -427,6 +428,13 @@ out="$(TICK_RMRUN_MIN=60 tick)"
 sleep 1
 check 'TICK_RMRUN_MIN=60 moves the threshold past a 45 min request' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
 
+mkdoc R1
+reset; state '["Q-1"]' "\"$(ago 3)\"" null
+out="$(tick)"
+check 'S3: with TICK_RMRUN_MIN unset, a 3 min request launches the rm-run (default 2)' '1,3m,run' "$(field rm-queue "$out")"
+check 'S3: and the rm-run ran once' '1' "$(ran)"
+check 'S3: tick --help says the default is 2' '1' "$(bash "$SUT" --help 2>&1 | grep -c 'TICK_RMRUN_MIN minutes (default 2)')"
+
 GOLDEN="$HERE/fixtures/state-golden.json"
 mkdoc R1
 reset; cp "$GOLDEN" "$W/state.json"
@@ -455,9 +463,9 @@ cw_wait() { # <timeout secs>: one chief-wait run against the tick line in cw.lin
     timeout "${1:-20}" bash "$HERE/chief-wait.sh" "$W/cw/consoles/c.md" --doc "$W/handover/chief.md" --workers N1.md 2>/dev/null  # gnu-ok: Linux-only kit
 }
 cw_out="$(cw_wait 20)"
-check "the tick's real tsv feeds chief-wait: one operator wake naming key, ruling, cause and the exact remedy, then the digest with its remedy" \
-    "WAKE rm-refused ABC-2@R-R1-0001 — fix: $(gold ABC-2 reason) — ground: $(gold ABC-2 ground) — remedy: $(gold ABC-2 remedy)|WAKE rm-refused-digest 2 new: ABC-3@R-R1-0002,ABC-4@R-R1-0003 — remedy: $(gold ABC-3 remedy)" \
-    "$(printf '%s\n' "$cw_out" | grep '^WAKE ' | paste -sd'|' -)"
+check "the tick's real tsv feeds chief-wait: one operator wake naming key, ruling, cause and the exact remedy, and the digest rides it with its remedy" \
+    "WAKE rm-refused ABC-2@R-R1-0001 — fix: $(gold ABC-2 reason) — ground: $(gold ABC-2 ground) — remedy: $(gold ABC-2 remedy)|rm-refused-digest 2 new: ABC-3@R-R1-0002,ABC-4@R-R1-0003 — remedy: $(gold ABC-3 remedy)" \
+    "$(printf '%s\n' "$cw_out" | grep -E '^(WAKE |rm-refused-digest )' | paste -sd'|' -)"
 # one delivery: the same refusals do not wake again
 check 'the same pairs wake once: a second run on the unchanged tsv delivers nothing' '' "$(cw_wait 5 | grep '^WAKE ' || true)"
 # changed evidence is a new ruling and so a new pair: it wakes once, with its own remedy, and the old pairs stay quiet
@@ -560,6 +568,63 @@ statel '[{"key":"K-2","ruling":"R-R1-0002","ground":"door:mild"}]' '[{"key":"K-5
 out="$(tick)"
 check 'S1b: a state that is not OK prints none of the three fields' '||' "$(field prio-review "$out")|$(field chief-placed "$out")|$(field ask-apart "$out")"
 check 'S1b: and leaves no rm-lists tsv' 'gone' "$([ -e "$W/state/rm-lists-chief.tsv" ] || echo gone)"
+
+printf '#!/bin/sh\necho "$@" >> "%s/unplaced-asked"\ncat "%s/unplaced.out"\n' "$W" "$W" > "$W/unplaced-probe.sh"
+export TICK_UNPLACED_PROBE="$W/unplaced-probe.sh"
+mkdoc R1
+reset; rm -f "$W/unplaced-asked"; statel '[]' '[]' '[]'
+printf 'K-5\tpending\nK-6\tserious-later\nK-7\tnew\nK-8\tnew\nK-9\tlegacy\nK-10\tstale-label\nK-11\tserious-later\n2\npending=1 legacy=1 stale-label=1 serious-later=2\n' > "$W/unplaced.out"
+out="$(tick)"
+check 'S4: unplaced= counts new, then each non-zero bucket' '2,pending=1,legacy=1,stale-label=1' "$(field unplaced "$out")"
+check 'S4: serious-later= counts the tickets and names the oldest key' '2:K-6' "$(field serious-later "$out")"
+check 'S4: the tick asks for the list with --since-door and the state, and passes no date of its own' 'ok' "$(grep -q -e '--unplaced' "$W/unplaced-asked" && grep -q -e '--list' "$W/unplaced-asked" && grep -q -e '--since-door' "$W/unplaced-asked" && grep -q -e '--state ' "$W/unplaced-asked" && ! grep -q -e '--since ' "$W/unplaced-asked" && echo ok)"
+check 'S4: neither field is a row of the wake table (outside the action key)' '' "$(cut -f1 "$HERE/wake-rules.tsv" | grep -xE 'unplaced|serious-later' || true)"
+printf '0\npending=0 legacy=0 stale-label=0 serious-later=0\n' > "$W/unplaced.out"
+out="$(tick)"
+check 'S4: both fields are absent at zero' '|' "$(field unplaced "$out")|$(field serious-later "$out")"
+printf 'K-6\tserious-later\n0\npending=0 legacy=0 stale-label=0 serious-later=1\n' > "$W/unplaced.out"
+out="$(tick)"
+check 'S4: a serious-later ticket alone prints serious-later= and no unplaced=' '|1:K-6' "$(field unplaced "$out")|$(field serious-later "$out")"
+reset; rm -f "$W/unplaced-asked"; statel '[]' '[]' '[]' DEGRADED
+out="$(tick)"
+check 'S4: a state that is not OK prints neither field and asks nothing' '||no' "$(field unplaced "$out")|$(field serious-later "$out")|$([ -e "$W/unplaced-asked" ] && echo asked || echo no)"
+check 'S4: the tick runs no git read of its own for the date' '0' "$(sed -n '/^unplaced_f=/,/^# held=/p' "$HERE/tick.sh" | grep -c 'git ')"
+
+mkdir -p "$W/cwr/consoles" "$W/decoy/repo"
+cat > "$W/cwr/tick.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "${REPO-<unset>}" >> "$CWR_SEEN"
+cat "$W/cw-base.line"
+STUB
+cwr_seen() {
+    local mode="$1" seen="$W/cwr/seen-$1" ev i pid
+    : > "$seen"
+    case "$mode" in
+        fixture) ev=(REPO="$W/repo") ;;
+        relative) ev=(REPO=repo) ;;
+        cdpath) ev=(REPO=repo CDPATH="$W/decoy") ;;
+        unset) ev=(-u REPO) ;;
+        missing) ev=(REPO="$W/no-such-dir") ;;
+    esac
+    : > "$W/cwr/consoles/$mode.md"
+    ( cd "$W" && exec env "${ev[@]}" CWR_SEEN="$seen" CHIEF_WAIT_TICK="$W/cwr/tick.sh" CHIEF_WAIT_RMLEASE="$W/cw-off.sh" \
+        CHIEF_WAIT_USAGE="$W/cw-bank.sh" CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 \
+        CHIEF_WAIT_PAGE_CMD="$W/cw-off.sh" CHIEF_WAIT_BUDGET="$W/cw-budget.sh" CHIEF_WAIT_ORPHAN="$W/cw-off.sh" CHIEF_WAIT_DISPATCH="$W/cw-off.sh" \
+        WAIT_SWEEP_CMD="$W/cw-off.sh" WAIT_FOCUS_CMD="$W/cw-off.sh" HIMMEL_DENIAL_ACK_DIR="$W/acks" \
+        timeout -k 5 90 bash "$HERE/chief-wait.sh" "$W/cwr/consoles/$mode.md" --doc "$W/handover/chief.md" --workers N1.md >/dev/null 2>&1 ) &  # gnu-ok: Linux-only kit
+    pid=$!
+    for i in $(seq 150); do [ -s "$seen" ] && break; sleep 0.2; done
+    kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    if [ -s "$seen" ]; then sort -u "$seen"; else echo '<no tick>'; fi
+}
+fx="$(CDPATH='' cd -- "$W/repo" && pwd)"
+own="$(CDPATH='' cd -- "$HERE/../../.." && pwd)"
+check '11153 I4: the fixture repo has no prim.sh, so the waiter must still load its libraries from its own checkout' 'absent' "$([ -e "$W/repo/scripts/lib/prim.sh" ] && echo present || echo absent)"
+check '11153 I1: a fixture REPO reaches the tick' "$fx" "$(cwr_seen fixture)"
+check '11153 I1: a relative REPO reaches the tick absolute' "$fx" "$(cwr_seen relative)"
+check '11153 I1: CDPATH does not redirect the REPO the tick gets' "$fx" "$(cwr_seen cdpath)"
+check '11153 I2: REPO unset: the tick gets no REPO' '<unset>' "$(cwr_seen unset)"
+check "11153 I3: a REPO naming no directory: the tick gets the waiter's own checkout" "$own" "$(cwr_seen missing)"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

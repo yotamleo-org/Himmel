@@ -614,6 +614,7 @@ _st_sed_script() { # one sed script at word $1 with text $2, in st_sed_args's sc
 }
 # <<< END shell-tokenize <<<
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-edit-live-settings.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 # --- Capability checks (fail CLOSED on missing deps; security boundary) ---
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-edit-live-settings: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2
@@ -709,7 +710,18 @@ canon() {
     esac
 }
 
-FENCE_DONE=0 T3_FILES="" T3_DIRS="" REG_DIRS="" AGY_DIRS=""
+FENCE_DONE=0 T3_FILES="" T3_DIRS="" REG_DIRS="" AGY_DIRS="" HRN_DIRS=""
+_hrn_live_dir() {
+    local root="$SCRIPT_DIR/../.." line=""
+    _HRN="$root/scripts/harnesses"
+    [ -f "$root/.git" ] || return 0
+    IFS= read -r line <"$root/.git" || [ -n "$line" ] || return 0
+    line=${line#gitdir: }
+    line=${line%$'\r'}
+    case "$line" in /* | [A-Za-z]:*) ;; *) line="$root/$line" ;; esac
+    case "$line" in */.git/worktrees/*) _HRN="${line%/.git/worktrees/*}/scripts/harnesses" ;; esac
+}
+
 fence_paths() {
     [ "$FENCE_DONE" = 1 ] && return 0
     FENCE_DONE=1
@@ -729,6 +741,8 @@ fence_paths() {
     if [ -n "${HOME:-}" ]; then
         fp_want[${#fp_want[@]}]="$HOME/.gemini/config" fp_kind[${#fp_kind[@]}]=a
     fi
+    _hrn_live_dir
+    fp_want[${#fp_want[@]}]="$_HRN" fp_kind[${#fp_kind[@]}]=h
     n=${#fp_want[@]}
     [ "$n" -gt 0 ] || return 0
     if [ "$CANON_MODE" = realpath-m ]; then
@@ -764,6 +778,7 @@ fence_paths() {
                 d) T3_DIRS="$T3_DIRS$g"$'\n' ;;
                 r) REG_DIRS="$REG_DIRS$g"$'\n' ;;
                 a) AGY_DIRS="$AGY_DIRS$g"$'\n' ;;
+                h) HRN_DIRS="$HRN_DIRS$g"$'\n' ;;
             esac
         fi
         i=$((i + 1))
@@ -822,6 +837,10 @@ check_target() {
     fi
     if _fence_match "$AGY_DIRS" "$real" under && ! _is_agy_artifact_path "$real"; then
         echo "deny agy Antigravity/Gemini live config: $real"
+        return
+    fi
+    if _fence_match "$HRN_DIRS" "$real" under; then
+        echo "deny harness live harness registry: $real"
         return
     fi
 
@@ -1010,6 +1029,202 @@ mentions_t3_dir_dest() {
     _text_names "$T3_DIRS" "$c" 0
 }
 
+_hf_is() {
+    case " $2 " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+
+_host_script_vouched() {
+    local p=$1 root rel a b
+    case "$p" in ./[!/]*) p=${p#./} ;; esac
+    case "$p" in /*) ;; *) p=$cwd/$p ;; esac
+    case "$p" in */../* | */..) return 1 ;; esac
+    root=${p%%/scripts/*}
+    [ "$root" != "$p" ] && [ -f "$p" ] && [ "$(canon "$p")" = "$p" ] || return 1
+    rel=${p#"$root"/}
+    case "$rel" in
+        scripts/handover/chief-kit/*.sh)
+            git --literal-pathspecs -C "$root" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 || return 1
+            git --literal-pathspecs -C "$root" diff --quiet HEAD -- "$rel" 2>/dev/null || return 1
+            ;;
+        scripts/jira/dist/index.js) ;;
+        *) return 1 ;;
+    esac
+    [ "$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" = "$root" ] || return 1 # swallow-ok: no answer means the script is not vouched
+    a=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no answer means the script is not vouched
+    b=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no answer means the script is not vouched
+    [ -n "$a" ] && [ "$a" = "$b" ]
+}
+
+_hf_mark() {
+    if [ -z "$hf_vouch" ]; then
+        if _host_script_vouched "${ST_W[pw[aw - 1]]}"; then hf_vouch=1; else hf_vouch=0; fi
+    fi
+    [ "$hf_vouch" = 1 ] || return 0
+    mask[$1]=1 tmask[$1]=1 nm=$((nm + 1)) nt=$((nt + 1))
+}
+
+_host_flag_mask() {
+    local flags=$1 from=$2 j cur prv pp
+    j=$from
+    while [ "$j" -lt "$np" ]; do
+        cur=${ST_W[pw[j]]} prv=${ST_W[pw[j - 1]]} pp=''
+        if [ "$j" -gt 1 ]; then pp=${ST_W[pw[j - 2]]}; fi
+        case "$cur" in
+            --) break ;;
+            --*=*)
+                case "$prv" in
+                    --*=*) ;;
+                    -*) cur='' ;;
+                esac
+                if [ -n "$cur" ] && _hf_is "${cur%%=*}" "$flags"; then _hf_mark "${pw[j]}"; fi
+                ;;
+            -*) ;;
+            *)
+                case "$pp" in
+                    --*=*) ;;
+                    -*) cur='' ;;
+                esac
+                if [ -n "$cur" ] && _hf_is "$prv" "$flags"; then _hf_mark "${pw[j]}"; fi
+                ;;
+        esac
+        j=$((j + 1))
+    done
+}
+
+_host_text_masked() {
+    local k j script aw np nm=0 nt=0 out='' tout='' cur prv pp
+    local hasasg=0 jpk=0 hf_vouch=''
+    local -a pw=() mask=() tmask=()
+    [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
+    k=0
+    while [ "$k" -lt "$ST_N" ]; do
+        [ "${ST_X[k]}" = 0 ] || return 1
+        if [ -z "${ST_RO[k]}" ]; then
+            if [ "${ST_A[k]}" = 1 ]; then
+                if [ "${#pw[@]}" -eq 0 ] && [[ ${ST_W[k]} =~ ^JIRA_PROJECT_KEY=[A-Za-z0-9_]+$ ]]; then
+                    jpk=1
+                    k=$((k + 1))
+                    continue
+                fi
+                [ "${#pw[@]}" -gt 0 ] || return 1
+                hasasg=1
+            fi
+            pw[${#pw[@]}]=$k
+        fi
+        k=$((k + 1))
+    done
+    np=${#pw[@]}
+    [ "$np" -gt 0 ] || return 1
+    HOST_GH=0 HOST_TXT=0 HOST_TLC=''
+    script=${ST_LW[pw[0]]} aw=1
+    case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
+        case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
+    fi ;; esac
+    if [ "$jpk" = 1 ]; then
+        case "$script" in scripts/jira/dist/index.js | */scripts/jira/dist/index.js) ;; *) return 1 ;; esac
+    fi
+    case "$script" in
+        scripts/vm/guest-exec.sh | */scripts/vm/guest-exec.sh)
+            j=$aw
+            while [ "$j" -lt "$np" ]; do
+                if [ "${ST_LW[pw[j]]}" = -- ]; then
+                    j=$((j + 1))
+                    while [ "$j" -lt "$np" ]; do mask[pw[j]]=1 nm=$((nm + 1)); j=$((j + 1)); done
+                    break
+                fi
+                j=$((j + 1))
+            done
+            ;;
+        scripts/handover/chief-kit/append-results.sh | */scripts/handover/chief-kit/append-results.sh)
+            if [ "$np" -gt $((aw + 1)) ]; then mask[pw[aw + 1]]=1 nm=$((nm + 1)); fi
+            ;;
+        scripts/jira/dist/index.js | */scripts/jira/dist/index.js)
+            if [ "$np" -gt $((aw + 2)) ] && [ "${ST_LW[pw[aw]]}" = comment ]; then
+                j=$((aw + 2))
+                if [ "${ST_LW[pw[j]]}" = --edit ]; then j=$((j + 2)); fi
+                if [ "$j" -lt "$np" ]; then
+                    case "${ST_LW[pw[j]]}" in -*) ;; *) mask[pw[j]]=1 nm=$((nm + 1)) ;; esac
+                fi
+            fi
+            j=$aw
+            while [ "$j" -lt "$np" ]; do
+                if [ "${ST_W[pw[j]]}" = -- ]; then break; fi
+                case "${ST_LW[pw[j - 1]]}" in
+                    --comment | --desc | --description | --summary | --title) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                esac
+                j=$((j + 1))
+            done
+            _host_flag_mask '--line --words --title --desc --description --why --comment --summary' $aw
+            ;;
+        scripts/handover/chief-kit/*.sh | */scripts/handover/chief-kit/*.sh)
+            _host_flag_mask '--line --words --title --desc --description --comment' $aw
+            ;;
+        gh)
+            [ "$aw" = 1 ] && [ "${ST_W[pw[0]]}" = gh ] && [ "$np" -gt 2 ] || return 1
+            case "${ST_LW[pw[1]]} ${ST_LW[pw[2]]}" in
+                "api "* | "pr comment" | "pr review" | "pr create" | "pr edit" | "issue comment") ;;
+                *) return 1 ;;
+            esac
+            j=0
+            while [ "$j" -lt "$np" ]; do
+                [ "${ST_G[pw[j]]}" != 1 ] || return 1
+                j=$((j + 1))
+            done
+            j=2
+            while [ "$j" -lt "$np" ]; do
+                cur=${ST_W[pw[j]]} prv=${ST_W[pw[j - 1]]} pp=${ST_W[pw[j - 2]]}
+                if [ "$cur" = -- ]; then break; fi
+                case "$prv" in
+                    -*) ;;
+                    *)
+                        case "$cur" in
+                            --body=* | --title=* | --message=*) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                            --raw-field=*) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
+                        esac
+                        ;;
+                esac
+                case "$cur" in
+                    -*) ;;
+                    *)
+                        case "$pp" in
+                            -*) ;;
+                            *)
+                                case "$prv" in
+                                    -b | --body | -t | --title | --message) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                                    -f | --raw-field) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
+                                esac
+                                ;;
+                        esac
+                        ;;
+                esac
+                j=$((j + 1))
+            done
+            if [ "$nm" -gt 0 ]; then HOST_GH=1; fi
+            ;;
+    esac
+    [ "$nm" -gt 0 ] || return 1
+    if [ "$hasasg" = 1 ] && [ "$HOST_GH" != 1 ]; then return 1; fi
+    k=0
+    HOST_TXT=$((nt > 0))
+    while [ "$k" -lt "$ST_N" ]; do
+        [ "${ST_G[k]}" = 0 ] || HOST_TXT=0
+        if [ -z "${mask[k]-}" ]; then
+            [ -z "${ST_RO[k]}" ] || out="$out${ST_RO[k]} "
+            out="$out${ST_LW[k]} "
+        elif [ "${ST_G[k]}" = 1 ]; then
+            return 1
+        fi
+        if [ -z "${tmask[k]-}" ]; then
+            [ -z "${ST_RO[k]}" ] || tout="$tout${ST_RO[k]} "
+            tout="$tout${ST_LW[k]} "
+        fi
+        k=$((k + 1))
+    done
+    HOST_LC=$out HOST_TLC=$tout
+    return 0
+}
+
 mentions_claude_registry() {
     local c="$1"
     # shellcheck disable=SC2016 # literal $home, ${home} and backtick text, not expansion
@@ -1023,6 +1238,39 @@ mentions_claude_registry() {
     [[ $c =~ $var_re ]] && return 0
     fence_paths
     _text_names "$REG_DIRS" "$c" 1
+}
+
+mentions_harness_registry() {
+    local c="$1"
+    c=${c//\\//}
+    c=${c//[\"\']/}
+    case "$c" in *harnesses*) ;; *) return 1 ;; esac
+    fence_paths
+    _text_names "$HRN_DIRS" "$c" 1
+}
+
+cwd_in_harness_registry() {
+    local here
+    case "$cwd" in *harnesses*) ;; *) return 1 ;; esac
+    here=$(canon "$cwd") || return 0
+    fence_paths
+    _fence_match "$HRN_DIRS" "$here" under
+}
+
+harness_deny_message() {
+    cat >&2 <<EOF
+⛔ block-edit-live-settings: refusing $1 on \`$2\` — it can write the live
+harness registry, the primary checkout's scripts/harnesses/.
+
+guard-t3-thread-tools.sh and block-read-secrets.sh read those descriptors on
+every call: what an agent may launch and which login-token files are fenced.
+Edit your worktree's own copy and land it through a PR.
+
+Bypass (single-run, set in the LAUNCHING shell — a per-call prefix cannot
+reach the hook process):
+
+    EDIT_LIVE_SETTINGS_OK=1 claude
+EOF
 }
 
 mentions_agy_live_config() {
@@ -1049,10 +1297,419 @@ mentions_agy_live_config() {
     _text_names "$AGY_DIRS" "$c" 1
 }
 
+_agy_verb_ro() {
+    case "$1" in list|validate|help|-h|--help) return 0 ;; esac
+    return 1
+}
+
+_agy_seg_writes() {
+    if _agy_seg_scan 0 "$@" || _agy_seg_scan 1 "$@"; then return 0; fi
+    case "${1%$'\001'}" in
+        '!'|then|else|do|nocorrect|noglob|-|if|elif|while|until|time|coproc|repeat|function|=?*|*'{'*|[a-z_]*=*) ;;
+        *) [ "${_AGY_QH:--1}" != -1 ] || return 1 ;;
+    esac
+    _agy_head_words "$@" || return 0
+    [ "${#_AGY_HW[@]}" -gt 0 ] || return 1
+    _agy_seg_scan 0 "${_AGY_HW[@]}" || _agy_seg_scan 1 "${_AGY_HW[@]}"
+}
+
+_agy_head_words() {
+    local n=$# i=0 j ch=0 w
+    local -a in=("$@")
+    _AGY_HW=()
+    while [ "$i" -lt "$n" ]; do
+        case "${in[i]%$'\001'}" in
+            '!'|'{'|then|else|do|nocorrect|noglob|-) ;;
+            if|elif|while|until)
+                if [ "${in[i + 1]-}" = $'[[\001' ]; then
+                    while [ $((i + 1)) -lt "$n" ] && [ "${in[i + 1]}" != ']]' ]; do i=$((i + 1)); done
+                    i=$((i + 1))
+                fi
+                ;;
+            time)
+                if [ "${in[i + 1]-}" = -p ]; then i=$((i + 1)); fi
+                if [ "${in[i + 1]-}" = -- ]; then i=$((i + 1)); fi
+                ;;
+            coproc) if [ "${in[i + 2]-}" = $'{\001' ]; then i=$((i + 1)); fi ;;
+            repeat) i=$((i + 1)) ;;
+            function)
+                while [ $((i + 1)) -lt "$n" ] && [ "${in[i + 1]}" != $'{\001' ]; do i=$((i + 1)); done
+                ;;
+            *) break ;;
+        esac
+        i=$((i + 1)) ch=1
+    done
+    j=$i
+    while [ "$j" -lt "$n" ] && [ "$j" != "${_AGY_QH:--1}" ]; do
+        case "${in[j]}" in [a-z_]*=*) j=$((j + 1)) ;; *) break ;; esac
+    done
+    [ "$j" -lt "$n" ] || return 0
+    w=${in[j]}
+    if [ "$j" = "${_AGY_QH:--1}" ]; then
+        w=./$w ch=1
+    else
+        case "$w" in =?*) w=${w#=} ch=1 ;; esac
+        case "$w" in
+            *'{'*$'\001')
+                _agy_brace_expand "${w%$'\001'}" || return 1
+                if [ "$_AGY_BC" = 1 ]; then
+                    [ "$j" -le "$i" ] || _AGY_HW=("${in[@]:i:j-i}")
+                    [ "${#_AGY_BX[@]}" -eq 0 ] || _AGY_HW+=("${_AGY_BX[@]}")
+                    [ $((j + 1)) -ge "$n" ] || _AGY_HW+=("${in[@]:j+1}")
+                    return 0
+                fi
+                ;;
+        esac
+    fi
+    [ "$ch" = 1 ] || return 0
+    [ "$j" -le "$i" ] || _AGY_HW=("${in[@]:i:j-i}")
+    _AGY_HW+=("$w")
+    [ $((j + 1)) -ge "$n" ] || _AGY_HW+=("${in[@]:j+1}")
+    return 0
+}
+
+_agy_brace_expand() {
+    local -a stk=("$1") out=()
+    local sn=1 w x n k c d s e o bytes=${#1} body alt
+    local -a os oc om
+    local seq_re='^(-?[0-9]+\.\.-?[0-9]+|[A-Za-z]\.\.[A-Za-z])(\.\.-?[0-9]+)?$'
+    _AGY_BX=() _AGY_BC=0
+    while [ "$sn" -gt 0 ]; do
+        sn=$((sn - 1)) w=${stk[sn]}
+        n=${#w} s=-1 os=() oc=() om=() d=0
+        for ((k = 0; k < n; k++)); do
+            c=${w:k:1}
+            case "$c" in
+                '{')
+                    os[d]=$k oc[d]=0 om[d]=0
+                    [ "$k" -eq 0 ] || [ "${w:k-1:1}" != '$' ] || om[d]=1
+                    d=$((d + 1))
+                    ;;
+                ',') [ "$d" -eq 0 ] || oc[d - 1]=1 ;;
+                '}')
+                    [ "$d" -gt 0 ] || continue
+                    d=$((d - 1)) o=${os[d]}
+                    [ "${om[d]}" = 0 ] || continue
+                    if [ "${oc[d]}" = 1 ]; then
+                        if [ "$s" -lt 0 ] || [ "$o" -lt "$s" ]; then s=$o e=$k; fi
+                    else
+                        body=${w:o+1:k-o-1}
+                        [[ ! $body =~ $seq_re ]] || return 1
+                    fi
+                    ;;
+            esac
+        done
+        if [ "$s" -lt 0 ]; then
+            out[${#out[@]}]=$w
+            continue
+        fi
+        [ "$_AGY_BC" = 1 ] || [ "${#1}" -le 256 ] || return 1
+        _AGY_BC=1
+        bytes=$((bytes - n))
+        body=${w:s+1:e-s-1}
+        local -a alts=()
+        alt='' d=0
+        for ((k = 0; k < ${#body}; k++)); do
+            c=${body:k:1}
+            case "$c" in
+                '{') d=$((d + 1)) ;;
+                '}') d=$((d - 1)) ;;
+                ',') if [ "$d" -eq 0 ]; then alts[${#alts[@]}]=$alt alt=''; continue; fi ;;
+            esac
+            alt=$alt$c
+        done
+        alts[${#alts[@]}]=$alt
+        for ((k = ${#alts[@]} - 1; k >= 0; k--)); do
+            x=${w:0:s}${alts[k]}${w:e+1}
+            stk[sn]=$x sn=$((sn + 1)) bytes=$((bytes + ${#x}))
+        done
+        [ $((sn + ${#out[@]})) -le 64 ] && [ "$bytes" -le 4096 ] || return 1
+    done
+    for w in ${out[@]+"${out[@]}"}; do
+        [ -n "$w" ] || continue
+        case "$w" in *[\$\*\?\[\{]*) w=$w$'\001' ;; esac
+        _AGY_BX[${#_AGY_BX[@]}]=$w
+    done
+    return 0
+}
+
+_agy_seg_scan() {
+    local mk=$1 st=0 first=1 app=0 w b cw='' asg_re='^[a-z_][a-z0-9_]*\+?='
+    shift
+    for w in "$@"; do
+        [ -n "$w" ] || continue
+        b=${w%$'\001'}
+        b=${b##*/}
+        if [ "$first" = 1 ]; then
+            case "$w" in [a-z_]*=*) [[ $w =~ $asg_re ]] || st=$mk; continue ;; esac
+            first=0
+            cw=$b
+            case "$cw" in *'$'*) st=1; continue ;; esac
+            if [ "$mk" = 1 ]; then
+                case "$cw" in
+                    '{'|'['|'[[') ;;
+                    *'{'*|*'*'*|*'?'*|*'['*) st=1; continue ;;
+                esac
+            fi
+            case "$w" in *\$\{*) case "$cw" in *\}*) st=1; continue ;; esac ;; esac
+        fi
+        case "$b" in xargs|parallel|entr) app=1 ;; esac
+        case "$st" in
+            0) [ "$b" != agy ] || st=1 ;;
+            1) case "$w" in plugin|plugins|mcp|*$'\001') st=2 ;; esac ;;
+            2) _agy_verb_ro "$w" || return 0; st=0 ;;
+        esac
+    done
+    [ "$st" = 2 ] && [ "$app" = 1 ] && return 0
+    return 1
+}
+
+_agy_mask_quoted_redirects() {
+    printf '%s' "$1" | LC_ALL=C awk 'BEGIN { RS = "\001"; ORS = "" }
+        { n = length($0); q = ""
+          for (i = 1; i <= n; i++) {
+              c = substr($0, i, 1)
+              if (q != "") { if (c == q) q = ""; else if (c == "<") c = "\002"; else if (c == ">") c = "\003" }
+              else if (c == "\"" || c == "\047") q = c
+              printf "%s", c
+          } }'
+}
+
+_agy_text_groups() {
+    printf '%s' "$1" | LC_ALL=C awk 'BEGIN { RS = "\001"; ORS = "" }
+        { n = length($0); sp = 0; split("", rep); split("", ge)
+          for (i = 1; i <= n; i++) {
+              c = substr($0, i, 1)
+              if (index(" \t\n;&<>", c)) { sp = 0; continue }
+              if (c == "(") {
+                  p = (i > 1) ? substr($0, i - 1, 1) : " "
+                  g = (index(" \t\n;&|<>()$=", p) == 0) || (p == ")" && ((i - 1) in ge))
+                  st[++sp] = g ? i : -i
+              } else if (c == ")" && sp > 0) {
+                  o = st[sp--]
+                  if (o > 0 && i > o + 1) { rep[o] = i; ge[i] = 1 }
+              }
+          }
+          for (i = 1; i <= n; i++) {
+              if (i in rep) { printf "*"; i = rep[i]; continue }
+              printf "%s", substr($0, i, 1)
+          } }'
+}
+
+_agy_text_writes() {
+    local LC_ALL=C s g='' _AGY_QH=-1
+    local rre='&?[0-9]*[<>]+[&|]?[[:space:]]*[^[:space:]<>;&|()`]*'
+    local gre='[^[:space:];&|<>()$=][(]'
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    s=${s//\\$'\n'/}
+    case "$s" in *[\"\']*) case "$s" in *[\<\>]*) s=$(_agy_mask_quoted_redirects "$s") ;; esac ;; esac
+    s=${s//[\"\']/}
+    while [[ $s =~ $rre ]]; do s=${s/"${BASH_REMATCH[0]}"/ }; done
+    if [[ $s =~ $gre ]]; then g=$(_agy_text_groups "$s"); fi
+    _agy_text_segs "$s" && return 0
+    [ -n "$g" ] && [ "$g" != "$s" ] && _agy_text_segs "$g"
+}
+
+_agy_text_segs() {
+    local s=$1 seg k rc=1
+    local -a ws
+    s=${s//[()\`]/ }
+    s=${s//[;&|]/$'\n'}
+    while IFS= read -r seg || [ -n "$seg" ]; do
+        ws=()
+        read -ra ws <<< "$seg"
+        [ "${#ws[@]}" -gt 0 ] || continue
+        for k in "${!ws[@]}"; do
+            case "${ws[k]}" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*) ws[k]=${ws[k]}$'\001' ;; esac
+        done
+        if _agy_seg_writes "${ws[@]}"; then rc=0; break; fi
+    done <<< "$s"
+    return "$rc"
+}
+
+_agy_subscript_asg() {
+    local x=$1 n i d=1
+    [[ $x =~ ^[A-Za-z_][A-Za-z0-9_]*\[ ]] || return 1
+    i=${#BASH_REMATCH[0]} n=${#x}
+    while [ "$i" -lt "$n" ]; do
+        case "${x:i:1}" in
+            '[') d=$((d + 1)) ;;
+            ']')
+                d=$((d - 1))
+                if [ "$d" = 0 ]; then
+                    case "${x:i+1}" in =*|+=*) return 0 ;; esac
+                    return 1
+                fi
+                ;;
+        esac
+        i=$((i + 1))
+    done
+    return 1
+}
+
+_agy_may_be_agy() {
+    local b=${1##*/}
+    case "$b" in *'$'*) return 0 ;; esac
+    while [[ $b =~ \{[^{}]*\} ]]; do b=${b/"${BASH_REMATCH[0]}"/*}; done
+    # shellcheck disable=SC2053 # $b is a glob pattern on purpose
+    [[ agy == $b ]]
+}
+
+_agy_group_step() {
+    local n=${#sw[@]} k h
+    local -a lw
+    case "$gst" in
+        1)
+            gn=$((gn + n))
+            case "$sep" in '(') gk=$((gk + 1)) ;; ')') gk=$((gk - 1)) ;; esac
+            if [ "$gk" = 0 ]; then
+                if [ "$gn" = 0 ]; then gst=0; else gst=2; fi
+            fi
+            return 1
+            ;;
+        2)
+            if [ "$sep" = '(' ] && [ "$n" -le 1 ]; then
+                gl=$gl'*'${sw[0]-}
+                gl=${gl%$'\001'} gst=1 gk=1 gn=0
+                return 1
+            fi
+            gst=0
+            lw=(${gpre[@]+"${gpre[@]}"})
+            k=${#lw[@]}
+            if [ "$n" -gt 0 ]; then
+                h=$gl'*'${sw[0]%$'\001'}
+                if [ "$ghead" = 0 ] || _agy_may_be_agy "$h"; then
+                    lw[k]=$h$'\001'
+                    [ "$n" -le 1 ] || lw+=("${sw[@]:1}")
+                    _agy_seg_writes "${lw[@]}" && return 0
+                fi
+            fi
+            if [ "$ghead" = 0 ] || _agy_may_be_agy "$gl*"; then
+                lw=(${gpre[@]+"${gpre[@]}"} "$gl"$'*\001' ${sw[@]+"${sw[@]}"})
+                _agy_seg_writes "${lw[@]}" && return 0
+            fi
+            ;;
+    esac
+    [ "$sep" = '(' ] && [ "$n" -gt 0 ] && [ "$cs" = 1 ] || return 1
+    gl=${sw[n - 1]%$'\001'}
+    case "$gl" in *=) return 1 ;; esac
+    k=0
+    while [ "$k" -lt $((n - 1)) ]; do
+        case "${sw[k]%$'\001'}" in
+            '!'|'{'|if|then|else|elif|while|until|do|coproc|nocorrect|noglob|-|time) k=$((k + 1)) ;;
+            *) break ;;
+        esac
+    done
+    h=${sw[k]%$'\001'}
+    case "$h" in '!'|'{'|if|then|else|elif|while|until|do|coproc|nocorrect|noglob|-|time|'[['|'(('|for|foreach|select|case|function) return 1 ;; esac
+    while [ "$k" -lt $((n - 1)) ]; do
+        case "${sw[k]}" in [a-z_]*=*) k=$((k + 1)) ;; *) break ;; esac
+    done
+    ghead=0
+    [ "$k" -lt $((n - 1)) ] || ghead=1
+    gpre=()
+    [ "$n" -le 1 ] || gpre=("${sw[@]:0:n-1}")
+    gst=1 gk=1 gn=0
+    return 1
+}
+
+agy_cli_writes() {
+    local i=0 s=0 d=0 bt=0 sep first=1 la=0 fo=0 nested=0 shellc=0 w prevw='' opener closer
+    local d7=0 sub=0 _AGY_QH=-1 gst=0 gk=0 gn=0 gl='' ghead=0 cs=1
+    local -a sw=() stw=() stf=() gpre=()
+    if [ "$TOK" != 1 ]; then
+        _agy_text_writes "$cmd"
+        return
+    fi
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        while [ "$i" -lt "$ST_N" ] && [ "${ST_S[i]}" = "$s" ]; do
+            if [ -n "${ST_RO[i]}" ]; then i=$((i + 1)); continue; fi
+            if [ "$first" = 1 ] && [ "${ST_A[i]}" = 1 ]; then la=1; i=$((i + 1)); continue; fi
+            if [ "$first" = 1 ] && [ "${ST_G[i]}" = 1 ] && [ "$sub" = 0 ] && [ "${ST_Q[i]}" = 0 ] && _agy_subscript_asg "${ST_W[i]}"; then
+                la=0 d7=1 i=$((i + 1))
+                continue
+            fi
+            la=0
+            w=${ST_LW[i]}
+            if [ "$first" = 1 ]; then
+                first=0
+                if [ "${ST_Q[i]}" = 1 ] && [[ ${ST_W[i]} =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then _AGY_QH=${#sw[@]}; fi
+                case "${w##*/}" in
+                    bash|sh|zsh|dash|ksh) shellc=1 ;;
+                    eval|xargs|ssh|sudo|env|timeout|nohup|nice|watch|time|command|exec|setsid|stdbuf|flock) nested=1 ;;
+                esac
+            elif [ "$shellc" = 1 ]; then
+                case "$w" in
+                    -[!-]*c*) nested=1 ;;
+                    -*) ;;
+                    *) case "$prevw" in -o|+o|-O|+O|--rcfile|--init-file) ;; *) [ "$nested" = 1 ] || shellc=0 ;; esac ;;
+                esac
+            fi
+            prevw=$w
+            if [ "$nested" = 1 ] && _agy_text_writes "$w"; then return 0; fi
+            if [ "${ST_X[i]}" = 1 ] || [ "${ST_G[i]}" = 1 ]; then w=$w$'\001'; fi
+            sw[${#sw[@]}]=$w
+            i=$((i + 1))
+        done
+        sep=${ST_SEP[s]-}
+        opener=0 closer=0
+        case "$sep" in
+            \$\(|\<\(|\>\() opener=1 ;;
+            '`') if [ "$bt" = 1 ]; then closer=1; else opener=1; fi ;;
+            ')') [ "$d" -gt 0 ] && closer=1 ;;
+        esac
+        if [ "$opener" = 1 ]; then
+            [ "$sep" != '`' ] || bt=1
+            fo=0 gst=0
+            if [ "$first" = 1 ] && [ "$la" = 1 ] && [ "$d7" = 0 ]; then
+                fo=1
+            else
+                sw[${#sw[@]}]=$'$()\001'
+            fi
+            stw[d]=$(IFS=$'\002'; printf '%s' "${sw[*]}")
+            stf[d]="$fo"$'\002'"$nested"$'\002'"$shellc"$'\002'"$d7"$'\002'"$_AGY_QH"$'\002'"$cs"$'\002'"$prevw"
+            d=$((d + 1))
+            sw=() first=1 la=0 nested=0 shellc=0 prevw='' d7=0 sub=0 _AGY_QH=-1 cs=1
+        else
+            if [ "${#sw[@]}" -gt 0 ] && _agy_seg_writes "${sw[@]}"; then return 0; fi
+            if [ "$closer" = 1 ]; then
+                gst=0
+            elif [ "$d" = 0 ] && { [ "$gst" != 0 ] || [ "$sep" = '(' ]; } && _agy_group_step; then
+                return 0
+            fi
+            sw=() first=1 la=0 nested=0 shellc=0 prevw='' d7=0 sub=0 _AGY_QH=-1
+            case "$sep" in
+                '(') if [ "$gst" = 0 ]; then cs=1; else cs=0; fi ;;
+                ')') cs=0 ;;
+                *) cs=1 ;;
+            esac
+            if [ "$closer" = 1 ]; then
+                d=$((d - 1))
+                [ "$sep" != '`' ] || bt=0
+                IFS=$'\002' read -r -a sw <<< "${stw[d]}"
+                IFS=$'\002' read -r first nested shellc d7 _AGY_QH cs prevw <<< "${stf[d]}"
+                sub=1
+            fi
+        fi
+        s=$((s + 1))
+    done
+    if [ "${#sw[@]}" -gt 0 ] && _agy_seg_writes "${sw[@]}"; then return 0; fi
+    _AGY_QH=-1
+    while [ "$d" -gt 0 ]; do
+        d=$((d - 1))
+        sw=()
+        IFS=$'\002' read -r -a sw <<< "${stw[d]}"
+        if [ "${#sw[@]}" -gt 0 ] && _agy_seg_writes "${sw[@]}"; then return 0; fi
+    done
+    return 1
+}
+
 agy_deny_message() {
     cat >&2 <<EOF
 ⛔ block-edit-live-settings: refusing $1 on \`$2\` — it can write Antigravity/Gemini
-live user configuration (~/.gemini/config/ or \${T3CODE_HOME:-\$HOME/.t3}/userdata/providers/antigravity/).
+live user configuration (~/.gemini/config/ or \${T3CODE_HOME:-\$HOME/.t3}/userdata/providers/antigravity/),
+or it runs an agy plugin/mcp subcommand that does (agy ignores GEMINI_HOME there; only
+list, validate and help are read-only).
 
 Reading it with cat, jq, ls, grep or the Read tool stays allowed (except OAuth tokens).
 
@@ -2407,14 +3064,39 @@ _tok_cp_word() {
     _CPL=$w
 }
 
+_DSR_LIT=''
+_DSR_PHYS=''
+_dsr_load() {
+    [ -n "$_DSR_PHYS" ] && return 0
+    local h
+    h=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6) || h='' # swallow-ok: no passwd entry falls back to dscl, then refuses
+    if [ -z "$h" ] && command -v dscl > /dev/null; then
+        h=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory | awk '{ print $2 }')
+    fi
+    case "$h" in /*) ;; *) return 1 ;; esac
+    _DSR_LIT="${h%/}/himmel_tmp"
+    _DSR_PHYS=$(canon "$_DSR_LIT") || { _DSR_LIT=''; _DSR_PHYS=''; return 1; }
+    [ -n "$_DSR_PHYS" ] || { _DSR_LIT=''; return 1; }
+}
+_dsr_lit_ok() {
+    _dsr_load || return 1
+    case "$1" in "$_DSR_LIT"/run.[!/]* | "$_DSR_LIT"/session.[!/]*) return 0 ;; esac
+    return 1
+}
+_dsr_phys_ok() {
+    _dsr_load || return 1
+    case "$1" in "$_DSR_PHYS"/run.[!/]* | "$_DSR_PHYS"/session.[!/]*) return 0 ;; esac
+    return 1
+}
+
 _tok_cp_end() {
-    local r rl
+    local r rl fr
     [ "$_CPN" -ge 2 ] || return 1
     [ "$variant_dest" = 0 ] || return 1
-    case "$_CPL" in /tmp/* | /var/tmp/*) ;; *) return 1 ;; esac
+    case "$_CPL" in /tmp/* | /var/tmp/*) ;; *) _dsr_lit_ok "$_CPL" || return 1 ;; esac
     case "$_CPL" in *..* | *.[Cc][Ll][Aa][Uu][Dd][Ee]*) return 1 ;; esac
     r=$(canon "$_CPL") || return 1
-    case "$r" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) return 1 ;; esac
+    case "$r" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) _dsr_phys_ok "$r" || return 1 ;; esac
     rl=$(printf '%s' "${r%/}" | tr '[:upper:]' '[:lower:]')
     case "$rl" in *.claude*) return 1 ;; esac
     [ "$rl" != "$primary_root_lc" ] && [ "$rl" != "$own_root_lc" ] && [ "$rl" != "$home_root_lc" ] || return 1
@@ -2423,19 +3105,22 @@ _tok_cp_end() {
     _fence_match "$T3_DIRS" "$r" && return 1
     _fence_match "$REG_DIRS" "$r" under && return 1
     _fence_match "$AGY_DIRS" "$r" under && return 1
+    _fence_match "$HRN_DIRS" "$r" under && return 1
     if [ -d "$r" ]; then
         local i=0 s f
         while [ "$i" -lt $((_CPN - 1)) ]; do
             s=${_CPA[i]%/}
             s=${s##*/}
             case "$s" in '' | . | ..) return 1 ;; esac
-            f=$(canon "$r/$s" | tr '[:upper:]' '[:lower:]') || return 1
-            case "$f" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) return 1 ;; esac
+            fr=$(canon "$r/$s") || return 1
+            f=$(printf '%s' "$fr" | tr '[:upper:]' '[:lower:]')
+            case "$f" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) _dsr_phys_ok "$fr" || return 1 ;; esac
             case "$f" in *.claude*) return 1 ;; esac
             _fence_match "$T3_FILES" "$f" && return 1
             _fence_match "$T3_DIRS" "$f" && return 1
             _fence_match "$REG_DIRS" "$f" under && return 1
             _fence_match "$AGY_DIRS" "$f" under && return 1
+            _fence_match "$HRN_DIRS" "$f" under && return 1
             i=$((i + 1))
         done
     fi
@@ -2606,7 +3291,7 @@ _tok_lit_name() {
 # run|release|search` (never `repo`, which forwards git flags), sed only with inert
 # scripts, sort without --compress-program, printf without -v or %n.
 _tok_no_shell_ok() {
-    local k=0 s sg fk=-1 first='' sub='' w lw name pa=0 re='^[A-Za-z_][A-Za-z0-9_]*$'
+    local k=0 s sg fk=-1 first='' sub='' w lw name pa=0 rk=0 re='^[A-Za-z_][A-Za-z0-9_]*$'
     [ "$ST_SUBST" = 0 ] || return 1
     s=0
     while [ "$s" -lt "$ST_NSEG" ]; do
@@ -2618,7 +3303,7 @@ _tok_no_shell_ok() {
         sg=${ST_S[k]}
         if [ "$sg" != "$s" ]; then
             [ "$s" -lt 0 ] || _tok_ns_segment || return 1
-            s=$sg fk=-1 first='' sub='' _GGV=0 _GGD=0 pa=0
+            s=$sg fk=-1 first='' sub='' _GGV=0 _GGD=0 pa=0 rk=0
         fi
         w=${ST_W[k]}
         lw=${ST_LW[k]}
@@ -2636,6 +3321,17 @@ _tok_no_shell_ok() {
             [ "$pa" = 0 ] && [ "${ST_X[k]}" = 0 ] && [ "${ST_G[k]}" = 0 ] || return 1
             first=$lw fk=$k
         else
+            if [ "$first" = rtk ] && [ "$rk" = 0 ]; then
+                case "$lw" in
+                    proxy)
+                        rk=1 first='' fk=-1
+                        k=$((k + 1))
+                        continue
+                        ;;
+                    -v | -vv | -vvv | --skip-env) ;;
+                    *) rk=2 ;;
+                esac
+            fi
             case "$first:$lw" in
                 sort:--co*|printf:-v*) return 1 ;;
                 printf:*) ! _tok_printf_n "$lw" || return 1 ;;
@@ -3427,6 +4123,31 @@ _dc_data_bodies() {
         [ "$s" = 1 ] || set +f
     fi
     _DCNB=$out _DCBD=$bd
+}
+
+_say_operand() {
+    local had_noglob=0 w i=0 n=0
+    local -a fw=() ow=()
+    case $- in *f*) had_noglob=1 ;; esac
+    set -f
+    for w in $cmd_lc; do fw[n]=$w; n=$((n + 1)); done
+    for w in $cmd_n; do ow[${#ow[@]}]=$w; done
+    while [ "$i" -lt "$n" ]; do
+        case "${fw[i]}" in
+            *settings.json* | *settings.local.json* | *.claude | *.claude[!a-z0-9_.-]*)
+                w=${fw[i]}
+                [ "${#ow[@]}" != "$n" ] || w=${ow[i]}
+                printf 'matched operand: %s\n' "${w:0:160}" >&2
+                break
+                ;;
+        esac
+        i=$((i + 1))
+    done
+    if [ "$i" -ge "$n" ] && [ -n "${tree_dest:-}" ]; then
+        printf 'matched operand: %s\n' "${tree_dest:0:160}" >&2
+    fi
+    if [ "$had_noglob" = 1 ]; then set -f; else set +f; fi
+    return 0
 }
 
 # _dc_unquoted TEXT — _DCU is TEXT with each quoted span ('…', "…" and a
@@ -4483,7 +5204,12 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     [ "$DC_ZFLIP" = 0 ] || cmd_lc=$cmd_lc$'\n'$dc_zf
 
     mentions_settings=0
-    case "$cmd_lc" in
+    set_lc=$cmd_lc
+    HOST_GH=0 HOST_TXT=0
+    if _host_text_masked; then
+        if [ "$HOST_GH" = 1 ]; then set_lc=$HOST_LC; elif [ "$HOST_TXT" = 1 ]; then set_lc=$HOST_TLC; fi
+    fi
+    case "$set_lc" in
         *settings.json*|*settings.local.json*) mentions_settings=1 ;;
     esac
 
@@ -4584,6 +5310,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         case "$result" in
             deny\ registry\ *) symlink_dest=1 registry_dest=1 ;;
             deny\ agy\ *) symlink_dest=1 agy_dest=1 ;;
+            deny\ harness\ *) symlink_dest=1 harness_dest=1 ;;
             deny\ t3\ *) symlink_dest=1 t3_dest=1 ;;
             deny\ *) symlink_dest=1 ;;
         esac
@@ -4677,6 +5404,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     t3_dest=0
     registry_dest=0
     agy_dest=0
+    harness_dest=0
     fence_paths
     # The operand scan runs for a write verb (every word) and,
     # for any other writer's redirect target: `echo x > s`
@@ -4874,7 +5602,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         sd=$symlink_dest
         symlink_dest=0
         _check_one_operand "${_EH%/}/.claude/settings.json"
-        [ "$symlink_dest" = 0 ] || variant_dest=1
+        [ "$symlink_dest" = 0 ] || { variant_dest=1; tree_dest=$d; }
         symlink_dest=$sd
     }
     _check_tree_copy() {
@@ -5009,16 +5737,25 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     if [ "$t3_dest" = 0 ] && [ "$write_verb" = 1 ] && mentions_t3_dir_dest "$cmd_lc"; then
         t3_dest=1
     fi
-    if [ "$registry_dest" = 0 ] && mentions_claude_registry "$cmd_lc"; then
-        registry_dest=1
+    if [ "$registry_dest" = 0 ]; then
+        reg_lc=$cmd_lc
+        if _host_text_masked; then reg_lc=$HOST_LC; fi
+        if mentions_claude_registry "$reg_lc"; then registry_dest=1; fi
     fi
     if [ "$agy_dest" = 0 ] && mentions_agy_live_config "$cmd_lc"; then
         agy_dest=1
     fi
+    if [ "$agy_dest" = 0 ] && agy_cli_writes; then
+        agy_dest=1
+    fi
+    if [ "$harness_dest" = 0 ] && { mentions_harness_registry "$cmd_lc" || cwd_in_harness_registry; }; then
+        harness_dest=1
+    fi
 
     if [ "$mentions_settings" = "0" ] && [ "$dir_dest" = "0" ] && [ "$dirdest_climb" = "0" ] \
         && [ "$symlink_dest" = "0" ] && [ "$brace_dir_dest" = "0" ] && [ "$variant_dest" = "0" ] \
-        && [ "$t3_dest" = "0" ] && [ "$registry_dest" = "0" ] && [ "$agy_dest" = "0" ]; then
+        && [ "$t3_dest" = "0" ] && [ "$registry_dest" = "0" ] && [ "$agy_dest" = "0" ] \
+        && [ "$harness_dest" = "0" ]; then
         exit 0
     fi
 
@@ -5027,7 +5764,8 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     live=0
     if [ "$is_primary_cwd" = "1" ] || [ "$ansi_c" = "1" ] || [ "$dirdest_climb" = "1" ] \
         || [ "$symlink_dest" = "1" ] || [ "$brace_dir_dest" = "1" ] || [ "$variant_dest" = "1" ] \
-        || [ "$t3_dest" = "1" ] || [ "$registry_dest" = "1" ] || [ "$agy_dest" = "1" ]; then
+        || [ "$t3_dest" = "1" ] || [ "$registry_dest" = "1" ] || [ "$agy_dest" = "1" ] \
+        || [ "$harness_dest" = "1" ]; then
         live=1
     elif changes_directory "$cmd_lc" "$cmd_n"; then
         # The worktree-relative exemption is judged against the PreToolUse
@@ -5064,8 +5802,14 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # A command that only reached here through a glob/alias/tree-copy leaf
     # (variant_dest) may also be a plain `ls`, which names no file's content.
     [ "$mentions_settings" = "1" ] || _RO_LS=1
+    if [ "$TOK" = 1 ] && [ "$dir_dest" = "1" ] && [ "$dirdest_climb" = "0" ] \
+        && [ "$symlink_dest" = "0" ] && [ "$brace_dir_dest" = "0" ] \
+        && [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "0" ] && [ "$t3_dest" = "0" ] \
+        && [ "$registry_dest" = "0" ] && [ "$agy_dest" = "0" ] && [ "$harness_dest" = "0" ]; then
+        _tok_readonly_ok && exit 0
+    fi
     if [ "$mentions_settings" = "1" ] || [ "$variant_dest" = "1" ] || [ "$t3_dest" = "1" ] \
-        || [ "$registry_dest" = "1" ] || [ "$agy_dest" = "1" ]; then
+        || [ "$registry_dest" = "1" ] || [ "$agy_dest" = "1" ] || [ "$harness_dest" = "1" ]; then
         if [ "$TOK" = 1 ]; then
             _tok_readonly_ok && exit 0
         elif is_readonly_allowlisted "$cmd_lc"; then
@@ -5085,12 +5829,17 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         agy_deny_message "a $tool_name command" "$cmd"
     elif [ "$t3_dest" = "1" ]; then
         t3_deny_message "a $tool_name command" "$cmd"
+    elif [ "$harness_dest" = "1" ]; then
+        harness_deny_message "a $tool_name command" "$cmd"
     elif [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "1" ]; then
         deny_message "a $tool_name command" "$cmd" "a word can spell a live settings.json/settings.local.json (a glob, brace or bracket leaf, a Windows alias such as a trailing dot, ::\$DATA or an 8.3 name, or a recursive cp/rsync of a tree carrying .claude/settings*.json into the directory above a live .claude)"
+        _say_operand
     elif [ "$mentions_settings" = "1" ]; then
         deny_message "a $tool_name command" "$cmd" "the command text names a live settings.json/settings.local.json (worktree-relative spellings of the worktree's OWN copy are exempt; this one resolves to the primary checkout or \$HOME)"
+        _say_operand
     else
         deny_message "a $tool_name command" "$cmd" "the command targets the primary checkout's .claude/ directory itself (cp/mv/install/rsync/ln/dd/tee/truncate/tar/gtar/bsdtar/unzip, git checkout/restore, or a -t/--target-directory destination)"
+        _say_operand
     fi
     exit 2
 fi
@@ -5126,6 +5875,13 @@ case "$result" in
             exit 0
         fi
         t3_deny_message "$tool_name" "$target"
+        exit 2
+        ;;
+    deny\ harness\ *)
+        if [ "${EDIT_LIVE_SETTINGS_OK:-0}" = "1" ]; then
+            exit 0
+        fi
+        harness_deny_message "$tool_name" "$target"
         exit 2
         ;;
     deny\ *)

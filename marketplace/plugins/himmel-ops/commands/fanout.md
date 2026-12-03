@@ -1,5 +1,6 @@
 ---
 description: Fan out work to lanes by type.
+disable-model-invocation: true
 argument-hint: [work items, one per line or a numbered list]
 ---
 
@@ -13,7 +14,7 @@ step 3 has something to validate against; if the policy changes, change both)
 
 | Work type | Lane | Notes |
 |---|---|---|
-| `judgement` — taste calls, IRREVERSIBLE or destructive operations | Fable | escalation target |
+| `judgement` — taste calls, IRREVERSIBLE or destructive operations | Fable | escalation target; needs an `authority` the router can open |
 | `reasoning` — multi-step reasoning, orchestration | Opus | default parent |
 | `implementation` — well-specified implementation | Sonnet (default) or a caller-named claude-tier lane (e.g. Opus for a harder task) | impl routes to native Claude subagents only, by operator ruling; an impl-class lane (claudex, hermes-oneshot, codex-exec/wsl, openrouter-claude) is ALWAYS refused as a /fanout destination, dormant or not — it isn't dispatchable via the `Agent` tool's `model` param. Mark `mechanical: true` (a specified edit list, rename sweep, fixture regeneration — the brief names the exact check; a batch of file-scoped items sharing one gate is `mechanical: true`) and, with no `lane`, it routes to Haiku instead (a scoped brief runs at a fraction of Sonnet's context and cost); never mark behavioral code mechanical |
 | `research` — scoped, read-only | Sonnet | |
@@ -26,7 +27,8 @@ exists to prevent.
 ## Workflow
 
 1. **Classify.** From `$ARGUMENTS` (or ask if empty), build one entry per
-   work item: `{id, type, destructive, lane?, effort?, why}`. `lane` only
+   work item: `{id, type, destructive, lane?, effort?, authority?, why}`
+   (`authority` is required for `type: "judgement"`). `lane` only
    applies to `type: "implementation"` (omit to default to Sonnet) and must
    name a live, non-dormant claude-tier lane — an impl-class lane is always
    refused. Mark `destructive: true` for anything with an unrecoverable
@@ -98,8 +100,12 @@ An item may carry `estimate`: an `effort-assess` record. The validator then adds
 `recommended_effort`, `review` and `advisory` to that plan entry (advisory only;
 `effort` is never overridden, and no tier is ever set). A `type: "implementation"`
 item whose record says plan-first (sigma >= 1.2, or a refused DoD) is REFUSED:
-dispatch a plan-first or split item instead. Items with no `estimate` behave
-exactly as before. Thresholds live in `scripts/lanes/effort-routing.json`.
+dispatch a plan-first or split item instead. Every plan entry names the router's
+rule (`rule`) and an item with no `effort` takes the router's effort. A
+`judgement` item routes to Fable only on an `authority` the router can open
+(`tier-line:<design|unverified-finding|tier-return|operator-ruling>: <reason>`);
+with none it is REFUSED. The rules are the routing table
+`scripts/lanes/routing-table.json`, read through `scripts/lanes/route.mjs`.
 
 ## Notes
 

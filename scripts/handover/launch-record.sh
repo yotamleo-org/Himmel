@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# launch-record.sh <name> <profile> <lane> <role> [session_id] [model]
+# launch-record.sh <name> <profile> <lane> <role> [session_id] [model] [route_id] [asked_effort]
 #
 # The launch record for a session whose launcher is not headed-arm-worker.sh. Appends the
 # one line scripts/eval/worker-digest/worker_ledger.py (_launch_lines) reads to
@@ -13,11 +13,11 @@
 # (the session then reads as unknown, never a guess). A bad argument exits 2 and writes nothing.
 set -u
 
-if [ "$#" -lt 4 ] || [ "$#" -gt 6 ]; then
-    echo "launch-record: usage: launch-record.sh <name> <profile> <lane> <role> [session_id] [model]" >&2
+if [ "$#" -lt 4 ] || [ "$#" -gt 8 ]; then
+    echo "launch-record: usage: launch-record.sh <name> <profile> <lane> <role> [session_id] [model] [route_id] [asked_effort]" >&2
     exit 2
 fi
-name="$1" profile="$2" lane="$3" role="$4" sid="${5:-}" model="${6:-default}"
+name="$1" profile="$2" lane="$3" role="$4" sid="${5:-}" model="${6:-default}" route_id="${7:-}" asked_effort="${8:-}"
 
 bad=""
 [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$ ]] || bad="name"
@@ -26,6 +26,8 @@ case "$lane" in native|claudex|codex|openrouter|cloud) ;; *) bad="lane" ;; esac
 [[ "$role" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || bad="role"
 [[ -z "$sid" || "$sid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || bad="session_id"
 [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}$ ]] || bad="model"
+[[ -z "$route_id" || "$route_id" = none || "$route_id" =~ ^[0-9a-f]{12}$ ]] || bad="route_id"
+[[ -z "$asked_effort" || "$asked_effort" =~ ^[a-z]{3,10}$ ]] || bad="asked_effort"
 if [ -n "$bad" ]; then
     echo "launch-record: refused, $bad is not a valid value" >&2
     exit 2
@@ -39,9 +41,12 @@ if [ -z "$cache" ]; then
 fi
 sid_part=""
 [ -z "$sid" ] || sid_part=" session_id=$sid"
+route_part=""
+[ -z "$route_id" ] || route_part=" route_id=$route_id"
+[ -z "$asked_effort" ] || route_part="$route_part asked_effort=$asked_effort"
 if ! ( umask 077 && mkdir -p "$cache/launch-logs" && \
-    printf 'headed-arm-worker: profile=%s lane=%s model=%s role=%s session=%s%s launched=%s\n' \
-        "$profile" "$lane" "$model" "$role" "$name" "$sid_part" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    printf 'headed-arm-worker: profile=%s lane=%s model=%s role=%s session=%s%s launched=%s%s\n' \
+        "$profile" "$lane" "$model" "$role" "$name" "$sid_part" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$route_part" \
         >> "$cache/launch-logs/$name.log" ) 2>/dev/null; then
     echo "launch-record: WARN launch record for $name NOT written under $cache/launch-logs (this session will read as unknown)" >&2
 fi

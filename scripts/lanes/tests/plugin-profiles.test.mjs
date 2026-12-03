@@ -15,6 +15,25 @@ import { ROLE_REQUIRES } from '../role-requires.mjs';
 const REG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json'), 'utf8'));
 const FLOOR = REG.floor;
 
+test('T3 role limits are positive integers and independent of profile resolution', () => {
+  const registry = loadRegistry();
+  assert.deepEqual(registry.t3RoleLimits, {
+    chief: 450000, coordinator: 300000, design: 1000000, claude_worker: 400000,
+    claude_standard: 200000, codex_worker: 250000, antigravity_worker: 250000,
+    grok_worker: 180000, default: 200000,
+  });
+  for (const invalid of [0, -1, 1.5, '200000']) {
+    const bad = { ...registry, t3RoleLimits: { ...registry.t3RoleLimits, default: invalid } };
+    assert.ok(validateRegistry(bad).some((error) => error.includes('t3RoleLimits')));
+  }
+  const original = { ...registry };
+  delete original.t3RoleLimits;
+  assert.ok(validateRegistry(original, { requireT3RoleLimits: true })
+    .some((error) => error.includes('t3RoleLimits')));
+  assert.deepEqual(resolveProfile(registry, 'chief'), resolveProfile(original, 'chief'));
+  assert.deepEqual(PP.contextForProfile(registry, 'chief'), PP.contextForProfile(original, 'chief'));
+});
+
 // A tiny synthetic registry keeps the invariant tests independent of the shipped
 // data (which the "real registry" tests below pin separately).
 const MINI = {
@@ -95,7 +114,7 @@ for (const tail of SUITE_TAILS) {
 }
 
 // The headed worker profiles opt in to himmel-bus and also allow its tools, both name forms.
-const BUS_PROFILES = ['worker-impl', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e'];
+const BUS_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e'];
 const BUS_TOOL_ALLOW = ['mcp__himmel-bus__send', 'mcp__plugin_himmel-bus_himmel-bus__send', 'mcp__himmel-bus__read', 'mcp__plugin_himmel-bus_himmel-bus__read'];
 const busAllow = (name) => (BUS_PROFILES.includes(name) ? BUS_TOOL_ALLOW : []);
 const expectedAllow = (name) => [...REG.gateAllow, ...busAllow(name)];
@@ -420,7 +439,7 @@ test('CLI arg parsing: unknown/dangling args die instead of being silently ignor
 
 // A profile's nativeDrop turns a plugin off on the native lane only; claudex keeps it.
 const LEAN = 'lean-skills@himmel';
-const NATIVE_DROP_PROFILES = ['worker-impl', 'worker-eval', 'worker-bus', 'worker-vm', 'worker-e2e', 'code', 'code-ui'];
+const NATIVE_DROP_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval','worker-bus', 'worker-vm', 'worker-e2e', 'code', 'code-ui'];
 
 test('a native worker drops lean-skills, a claudex worker keeps it', () => {
   for (const name of NATIVE_DROP_PROFILES) {
@@ -1424,6 +1443,18 @@ test('console-judge resolves via resolveProfileByName/resolveProfile to the floo
   assert.ok(!REG.profiles['console-judge'].gateAllow, 'console-judge must not set gateAllow');
 });
 
+test('signer resolves to the floor only: no MCP server, no lean-skills, no allow rules, the listed deny tools', () => {
+  const settings = resolveProfileByName('signer', {}, REGISTRY_PATH);
+  const enabled = Object.entries(settings.enabledPlugins).filter(([, v]) => v).map(([id]) => id);
+  assert.deepEqual(enabled.sort(), [...REG.floor].sort());
+  assert.ok(!enabled.includes('lean-skills@himmel'));
+  assert.deepEqual(mcpServersForProfile(REG, 'signer'), []);
+  assert.equal(settings.permissions?.allow, undefined, 'signer must not emit gateAllow or chiefAllow permissions');
+  assert.deepEqual(settings.permissions.deny, REG.profiles.signer.denyTools);
+  for (const t of ['Edit', 'Agent']) assert.ok(!settings.permissions.deny.includes(t), `${t} is trimmed on the argv, not here`);
+  assert.equal(settings.disableWorkflows, true);
+});
+
 // ── release-manager ───────────────────────────────────────────
 // Judge-shaped role session (headed-arm-worker.sh --profile release-manager):
 // floor plus qmd, no gateAllow, never composed into a profile list.
@@ -2208,7 +2239,7 @@ test('himmel-guard is on by default in the starter install and the user profile'
 // A bare tool name in permissions.deny removes the definition from the request
 // payload (a scoped rule only blocks calls); disableWorkflows drops Workflow.
 const TRIM_DENY = ['NotebookEdit', 'DesignSync', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'ReportFindings', 'RemoteTrigger', 'Artifact', 'AskUserQuestion', 'SendFeedback'];
-const TRIM_NEVER = ['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent'];
+const TRIM_NEVER = ['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent', 'REPL'];
 
 for (const name of BUS_PROFILES) {
   test(`HIMMEL-4983: ${name} denies exactly the unused tools by bare name and disables Workflows`, () => {
@@ -2221,8 +2252,8 @@ for (const name of BUS_PROFILES) {
 
 test('no shipped profile denies a tool a worker needs, and non-worker profiles carry no trim', () => {
   for (const [name, spec] of Object.entries(REG.profiles)) {
-    for (const t of spec?.denyTools ?? []) assert.ok(!TRIM_NEVER.includes(t), `${name} denies ${t}`);
-    if (!BUS_PROFILES.includes(name) && name !== 'chief') {
+    for (const t of spec?.denyTools ?? []) assert.ok(!TRIM_NEVER.includes(t) || (name === 't3-relay' && t === 'Agent'), `${name} denies ${t}`);
+    if (!BUS_PROFILES.includes(name) && name !== 'chief' && name !== 'signer' && name !== 't3-relay') {
       assert.equal(spec?.denyTools, undefined, `${name} must not carry denyTools (the Artifact default is the resolver's, HIMMEL-8384)`);
       assert.equal(spec?.disableWorkflows, undefined, `${name} must not carry disableWorkflows`);
     }
@@ -2257,6 +2288,29 @@ test('validateRegistry holds the denyTools / disableWorkflows contract', () => {
   assert.deepEqual(errs({ denyTools: ['Artifact'], disableWorkflows: true }, 'chief'), [], 'the chief may trim its tools');
   assert.ok(errs({ denyTools: ['NotebookEdit'] }, 'bare').some((e) => /"bare" must not declare denyTools/.test(e)));
   for (const v of [true, false]) assert.ok(errs({ disableWorkflows: v }, 'bare').some((e) => /"bare" must not declare disableWorkflows/.test(e)), `bare refuses disableWorkflows: ${v}`);
+});
+
+test('t3-relay resolves with Agent and Task denied, so the Haiku relay has no spawn tool', () => {
+  assert.deepEqual(REG.profiles['t3-relay'].denyTools, ['Agent', 'Task']);
+  assert.deepEqual(validateRegistry(structuredClone(REG)), []);
+  const settings = resolveProfile(REG, 't3-relay', { installed: [] });
+  for (const t of ['Agent', 'Task', 'Artifact']) assert.ok(settings.permissions.deny.includes(t), `t3-relay denies ${t}`);
+  for (const t of ['SendMessage', 'Bash', 'Read', 'Edit', 'Write']) assert.ok(!settings.permissions.deny.includes(t), `t3-relay keeps ${t}`);
+});
+
+test('only a relay-shaped profile may deny Agent or Task; a worker-shaped profile naming them is still refused', () => {
+  const errs = (spec, name) => {
+    const reg = structuredClone(REG);
+    reg.profiles[name] = { ...reg.profiles[name], ...spec };
+    return validateRegistry(reg);
+  };
+  for (const name of ['worker-impl', 'worker-bus', 'chief', 'signer']) {
+    for (const t of ['Agent', 'Task']) assert.ok(errs({ denyTools: [t] }, name).some((e) => new RegExp(`"${name}" denyTools names ${t}`).test(e)), `${name} must not lose ${t}`);
+  }
+  assert.deepEqual(errs({ denyTools: ['Agent', 'Task'] }, 't3-relay'), []);
+  assert.ok(errs({ denyTools: ['Bash'] }, 't3-relay').some((e) => /"t3-relay" denyTools names Bash/.test(e)), 'the relay may drop only the spawn tools');
+  assert.ok(errs({ denyTools: ['Agent'] }, 'user').some((e) => /"user" denyTools is restricted/.test(e)));
+  assert.ok(errs({ disableWorkflows: true }, 't3-relay').some((e) => /"t3-relay" disableWorkflows is restricted/.test(e)), 'the relay exemption covers denyTools only');
 });
 
 test('a profile list denies a tool only when every member does', () => {
@@ -2471,4 +2525,112 @@ test('readiness leaves the existing role resolutions untouched', () => {
     assert.deepEqual(resolveProfile(REG, name, { installed: [] }).permissions?.deny, ['Artifact'], `${name} still emits only the default Artifact deny`);
   }
   assert.ok(resolveProfile(REG, 'worker-impl', { installed: [] }).permissions.allow.length > 0, 'worker-impl keeps its gate rules');
+});
+
+const PREVIEW_TOOLS = ['preview_act', 'preview_close', 'preview_dialog', 'preview_evaluate', 'preview_list', 'preview_navigate', 'preview_open',
+  'preview_recording_start', 'preview_recording_stop', 'preview_resize', 'preview_set_appearance', 'preview_snapshot', 'preview_status', 'preview_wait_for'];
+const PREVIEW_REG = {
+  floor: ['floor@m'],
+  base: ['floor@m'],
+  catalog: ['floor@m'],
+  previewBrowserTools: ['preview_open', 'preview_act'],
+  profiles: {
+    operator: null,
+    'lane-content': { enable: [], previewBrowser: true, contextBudget: 5000 },
+    'lane-review': { enable: [], contextBudget: 5000 },
+  },
+};
+const previewRules = (reg, profile) => (resolveProfile(reg, profile).permissions?.allow ?? []).filter((r) => r.startsWith('mcp__t3-code__preview_'));
+
+test('a profile with previewBrowser on is allowed each preview tool; one without is allowed none', () => {
+  assert.deepEqual(validateRegistry(PREVIEW_REG), []);
+  assert.deepEqual(previewRules(PREVIEW_REG, 'lane-content'), ['mcp__t3-code__preview_open', 'mcp__t3-code__preview_act']);
+  assert.deepEqual(previewRules(PREVIEW_REG, 'lane-review'), []);
+});
+
+test('previewBrowser reaches a composed profile list only through the member that sets it', () => {
+  assert.deepEqual(previewRules(PREVIEW_REG, 'lane-content,lane-review'), ['mcp__t3-code__preview_open', 'mcp__t3-code__preview_act']);
+  const off = { ...PREVIEW_REG, profiles: { ...PREVIEW_REG.profiles, 'lane-content': { enable: [], contextBudget: 5000 } } };
+  assert.deepEqual(previewRules(off, 'lane-content,lane-review'), []);
+});
+
+test('previewBrowser validation: boolean, worker-shaped profiles only, needs the tool list, tool names well formed', () => {
+  const withSpec = (name, spec) => ({ ...PREVIEW_REG, profiles: { ...PREVIEW_REG.profiles, [name]: spec } });
+  assert.ok(validateRegistry(withSpec('lane-content', { enable: [], previewBrowser: 'yes', contextBudget: 5000 })).some((e) => /previewBrowser must be a boolean/.test(e)));
+  assert.ok(validateRegistry(withSpec('chief', { enable: [], previewBrowser: true, contextBudget: 5000 })).some((e) => /previewBrowser is restricted to worker-shaped profiles/.test(e)));
+  const { previewBrowserTools: _dropped, ...noList } = PREVIEW_REG;
+  assert.ok(validateRegistry(noList).some((e) => /previewBrowser requires the registry previewBrowserTools list/.test(e)));
+  assert.ok(validateRegistry({ ...PREVIEW_REG, previewBrowserTools: ['open'] }).some((e) => /previewBrowserTools/.test(e)));
+  assert.ok(validateRegistry({ ...PREVIEW_REG, previewBrowserTools: [] }).some((e) => /previewBrowserTools/.test(e)));
+});
+
+test('bare and the readiness role refuse previewBrowser', () => {
+  const bare = { ...PREVIEW_REG, profiles: { ...PREVIEW_REG.profiles, bare: { enable: [], previewBrowser: true } } };
+  assert.ok(validateRegistry(bare).some((e) => /"bare" must not declare previewBrowser/.test(e)));
+  const readiness = structuredClone(REG);
+  readiness.profiles.readiness.previewBrowser = true;
+  assert.ok(validateRegistry(readiness).some((e) => /readiness.*previewBrowser|previewBrowser.*readiness/.test(e)));
+});
+
+test('the shipped registry lists the 14 T3 preview tools and turns previewBrowser on for no profile (default off)', () => {
+  assert.deepEqual(validateRegistry(REG), []);
+  assert.deepEqual([...REG.previewBrowserTools].sort(), [...PREVIEW_TOOLS].sort());
+  for (const [name, spec] of Object.entries(REG.profiles)) {
+    assert.notEqual(spec?.previewBrowser, true, `${name} must not ship with previewBrowser on`);
+    if (name !== 'operator') assert.deepEqual(previewRules(REG, name), [], `${name} resolves with no preview allow rule`);
+  }
+});
+
+test('turning previewBrowser on for a shipped worker profile adds exactly the 14 preview allow rules', () => {
+  const reg = { ...REG, profiles: { ...REG.profiles, 'worker-e2e': { ...REG.profiles['worker-e2e'], previewBrowser: true } } };
+  assert.deepEqual(validateRegistry(reg), []);
+  assert.deepEqual(previewRules(reg, 'worker-e2e').sort(), PREVIEW_TOOLS.map((t) => `mcp__t3-code__${t}`).sort());
+  assert.deepEqual(previewRules(reg, 'worker-impl'), []);
+});
+
+const MAINTAINER_ENV_WANT = { HIMMEL_MAINTAINER_ACTION: 'hook-edit', HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1' };
+
+test('maintainer-hooks resolves to settings whose env holds exactly the marker and the hook bypass', () => {
+  assert.deepEqual(validateRegistry(REG), []);
+  assert.deepEqual(resolveProfile(REG, 'maintainer-hooks', { installed: [] }).env, MAINTAINER_ENV_WANT);
+});
+
+test('maintainer-hooks carries the grant on the native lane only', () => {
+  assert.deepEqual(resolveProfile(REG, 'maintainer-hooks', { installed: [], lane: 'native' }).env, MAINTAINER_ENV_WANT);
+  for (const lane of ['claudex', 'openrouter', 'deepseek']) {
+    assert.equal(Object.hasOwn(resolveProfile(REG, 'maintainer-hooks', { installed: [], lane }), 'env'), false, `${lane} must carry no env block`);
+  }
+});
+
+test('worker-impl and every other profile resolve with no env block', () => {
+  for (const name of Object.keys(REG.profiles)) {
+    if (name === 'operator' || name === 'maintainer-hooks') continue;
+    assert.equal(Object.hasOwn(resolveProfile(REG, name, { installed: [] }), 'env'), false, `${name} must carry no env block`);
+  }
+  assert.equal(Object.hasOwn(resolveProfile(REG, 'worker-impl,code', { installed: [] }), 'env'), false);
+});
+
+test('a hand-written env is refused on every profile entry, the maintainer one included', () => {
+  for (const name of ['worker-impl', 'user', 'maintainer-hooks']) {
+    const reg = structuredClone(REG);
+    reg.profiles[name] = { ...reg.profiles[name], env: { HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1' } };
+    assert.ok(validateRegistry(reg).some((e) => e.includes(`profile "${name}" must not declare env`)), `${name}: hand-written env accepted`);
+  }
+});
+
+test('maintainer-hooks keeps the worker-impl fields: only env differs', () => {
+  const fields = (spec) => Object.fromEntries(Object.entries(spec).filter(([k]) => !k.startsWith('_comment')));
+  assert.ok(Object.hasOwn(REG.profiles, 'maintainer-hooks'), 'maintainer-hooks entry exists');
+  assert.deepEqual(fields(REG.profiles['maintainer-hooks']), fields(REG.profiles['worker-impl']));
+  for (const lane of ['native', 'claudex']) {
+    const { env: _env, ...got } = resolveProfile(REG, 'maintainer-hooks', { installed: [], lane });
+    assert.deepEqual(got, resolveProfile(REG, 'worker-impl', { installed: [], lane }), `${lane}: plugins, permissions and drops match`);
+  }
+  assert.deepEqual(mcpServersForProfile(REG, 'maintainer-hooks'), mcpServersForProfile(REG, 'worker-impl'));
+});
+
+test('maintainer-hooks refuses to compose in a profile list', () => {
+  for (const list of ['maintainer-hooks,code', 'worker-impl,maintainer-hooks']) {
+    assert.throws(() => resolveProfile(REG, list), /cannot be composed/, list);
+  }
 });

@@ -160,7 +160,7 @@ commands:
                           any other non-zero code = the teardown script's own rc.
   update                  update this himmel checkout — thin wrapper around
                           scripts/himmel-update.sh (same engine as
-                          /himmel-update): full dependency-chain check/update
+                          /himmel-ops:himmel-update): full dependency-chain check/update
                           with per-item status + abort-on-first-failure. A
                           release-tarball install in the versioned layout
                           (<base>/<version>/ + <base>/current) instead
@@ -211,7 +211,8 @@ commands:
                             rules to ~/.himmel/himmel.conf)
                           set-only: handover.root <dir> (HANDOVER_DIR, created
                             if missing), luna.vaultPath <dir> (LUNA_VAULT_PATH,
-                            an existing directory); an absolute path, written
+                            an existing directory), himmel.repo <dir>
+                            (HIMMEL_REPO, an existing directory); an absolute path, written
                             to ~/.himmel/himmel.conf
                           set-only: hooks.plugin.<name> (runs claude plugin
                             enable/disable). hooks.improveOnSubmit is a
@@ -229,6 +230,17 @@ commands:
                           problem; the fail-closed pre-flight runs BEFORE the
                           --dry-run check, so --dry-run predicting THAT refusal
                           also exits 3, not 0
+  bypass on|off|restart|status [--bucket <dir>]
+                          the bypass launch service (scripts/station-ops/bypass-launchd.sh)
+                          as a service unit: 'on' installs, enables and starts it (a
+                          systemd user unit, or a macOS LaunchAgent) so it runs forever,
+                          restarts when it dies or hangs and comes back after a reboot;
+                          'off' writes the stop file and disables the unit; 'restart'
+                          restarts it now; 'status' is read only. on, off and restart
+                          refuse inside a Claude session. --bucket names the handover
+                          bucket (the directory holding bypass-queue/) for 'on'; it is
+                          remembered. himmel-update restarts an enabled, running unit
+                          whose script changed.
   trust on|off|status     wire, unwire, or report the trust shadow ledger's hook
                           entries in this project's .claude/settings.json
                           Idempotent, and 'off' removes only
@@ -276,7 +288,10 @@ commands:
                           non-GET request with 403 and shows a read-only banner.
                           The OPERATOR runs this from a
                           terminal; agents must not (refused under a Claude
-                          session env unless --allow-agent-session). Runs in the foreground,
+                          session env unless --allow-agent-session), except a
+                          plain --read-only start (no --port, --agui or
+                          --service): it serves this checkout on a free port.
+                          Runs in the foreground,
                           Ctrl-C or 30 min idle exits. Prints ONE URL: the fleet
                           page of every live session when the AG-UI page is
                           built, else the config page; both share one rail.
@@ -378,6 +393,7 @@ const ALLOWED_OPTIONS = {
   // both are admitted here and cmdScope ignores them on the read verbs.
   scope: ['yes', 'dryRun'],
   bridge: ['dryRun'],
+  bypass: ['bucket'],
   // gaps owns its OWN grammar (from-profile
   // reused generically, --preset new, --json reused generically). A fresh
   // subcommand, never a `status` mode (see the function's own header
@@ -418,6 +434,7 @@ const OPTION_FLAGS = {
   readOnly: '--read-only',
   agui: '--agui',
   service: '--service',
+  bucket: '--bucket',
 };
 const OPTION_DEFAULTS = {
   fromProfile: null, defaultScope: null, scope: null, contribute: false, dryRun: false, items: null, json: false, profile: null, yes: false,
@@ -432,6 +449,7 @@ const OPTION_DEFAULTS = {
   readOnly: false,
   agui: null,
   service: null,
+  bucket: null,
 };
 // A Claude Code session id, the same shape config-ui's /api/agui/<run> accepts (agui/sse.ts RUN_ID).
 const AGUI_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -454,6 +472,8 @@ function parseArgs(argv) {
     yes: false,        // ensure/scope/deps ensure/deps upgrade: --yes
     scopeVerb: null,   // scope: 'set' | 'get' | 'status' (null = none given)
     trustVerb: null,   // trust: 'on' | 'off' | 'status' (null = none given)
+    bypassVerb: null,
+    bucket: null,
     bridgeVerb: null,  // bridge: 'enable' (null = none given)
     targetScope: null, // scope set: 'project' | 'user' (null = none given)
     depsVerb: null,    // deps: status|ensure|upgrade (consumed positionally, see the 'deps' case)
@@ -516,6 +536,16 @@ function parseArgs(argv) {
             return args;
           }
           args.scopeVerb = 'status';
+          break;
+        }
+        if (args.subcommand === 'bypass') {
+          if (args.bypassVerb !== null) {
+            console.error(`himmelctl: bypass takes exactly one verb (on|off|restart|status) — saw '${args.bypassVerb}' and 'status'`);
+            console.error("Run 'himmelctl --help' for usage.");
+            process.exitCode = 2;
+            return args;
+          }
+          args.bypassVerb = 'status';
           break;
         }
         // Same shape under `trust`: a positional verb, not the
@@ -590,6 +620,34 @@ function parseArgs(argv) {
       case 'bridge':
         if (!setSubcommand('bridge')) return args;
         break;
+      case 'bypass':
+        if (!setSubcommand('bypass')) return args;
+        break;
+      case 'restart':
+        if (args.subcommand !== 'bypass') {
+          console.error(`himmelctl: unknown argument: ${a}`);
+          console.error("Run 'himmelctl --help' for usage.");
+          process.exitCode = 2;
+          return args;
+        }
+        if (args.bypassVerb !== null) {
+          console.error(`himmelctl: bypass takes exactly one verb (on|off|restart|status) — saw '${args.bypassVerb}' and '${a}'`);
+          console.error("Run 'himmelctl --help' for usage.");
+          process.exitCode = 2;
+          return args;
+        }
+        args.bypassVerb = 'restart';
+        break;
+      case '--bucket': {
+        const raw = argv[++i];
+        if (raw === undefined || raw === '' || raw.startsWith('-')) {
+          console.error('himmelctl: --bucket requires a directory');
+          process.exitCode = 2;
+          return args;
+        }
+        args.bucket = raw;
+        break;
+      }
       case 'enable':
         // ONLY meaningful under `bridge`; anywhere else it is the unknown-argument error.
         if (args.subcommand !== 'bridge') {
@@ -610,6 +668,16 @@ function parseArgs(argv) {
       case 'off':
         // ONLY meaningful under `trust`; anywhere else these fall through to
         // the unknown-argument error, exactly as `set`/`get` do under `scope`.
+        if (args.subcommand === 'bypass') {
+          if (args.bypassVerb !== null) {
+            console.error(`himmelctl: bypass takes exactly one verb (on|off|restart|status) — saw '${args.bypassVerb}' and '${a}'`);
+            console.error("Run 'himmelctl --help' for usage.");
+            process.exitCode = 2;
+            return args;
+          }
+          args.bypassVerb = a;
+          break;
+        }
         if (args.subcommand !== 'trust') {
           console.error(`himmelctl: unknown argument: ${a}`);
           console.error("Run 'himmelctl --help' for usage.");
@@ -2019,7 +2087,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   let handoverPath = '';
   let handoverRegister = '';
   if (handoverMode === 'external') {
-    const hd = process.env.HANDOVER_DIR || '~/.claude/handover-state';
+    const hd = process.env.HANDOVER_DIR || readConfigVar('HANDOVER_DIR').value || '~/.claude/handover-state';
     handoverPath = await askPath(ask, `? handover path (default: ${hd})\n> `, hd); // step: handover
     // Ask-first: only when the registry has no entry for this repo yet.
     if (!handoverRegistered()) {
@@ -3010,19 +3078,27 @@ function settingsTargetsWritable(answers) {
   return true;
 }
 
-// T5b STAMPED plan (locked O1): wire env.LUNA_VAULT_PATH into the
-// scope-appropriate settings.json, THEN run luna-upgrade-all.sh apply against
-// the vault. Backup is built into apply itself (its own BACKUP\t<path> line,
-// surfaced verbatim by runSpawn's inherited stdio below. Restore stays one
-// command away). The unstamped-override flag is never derived here: apply is
-// only ever reached once isStampedLunaVault has already confirmed the
-// luna-family stamp.
+// T5b STAMPED plan (locked O1): record the vault (user scope: env.LUNA_VAULT_PATH
+// in the user settings.json; project scope: himmel.conf, copied with the SessionEnd
+// hook into the local file only), THEN run luna-upgrade-all.sh apply against it.
+// Backup is built into apply itself (its own BACKUP\t<path> line, surfaced
+// verbatim by runSpawn's inherited stdio below). The unstamped-override flag is
+// never derived here: apply is only ever reached once isStampedLunaVault has
+// already confirmed the luna-family stamp.
 function deriveExistingVaultPlan(answers) {
-  const scriptsDir = path.join(repoRoot(), 'scripts');
+  const root = repoRoot();
+  const scriptsDir = path.join(root, 'scripts');
   const vaultPath = expandHome(answers.vault.path);
   const settings = settingsPathForScope(answers.scope);
+  const wire = answers.scope === 'user'
+    ? [{ argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-luna-vault.sh'), settings, vaultPath] }]
+    : [
+      { argv: [process.execPath, path.join(scriptsDir, 'himmelctl', 'bin.js'), 'config', 'set', 'luna.vaultPath', vaultPath] },
+      { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'station-env.sh'), 'write', ...(((answers.handover && answers.handover.mode) || 'inline') === 'inline' ? ['--except', 'HANDOVER_DIR'] : []), path.join(path.dirname(settings), 'settings.local.json')] },
+      { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-pretooluse-hooks.sh'), '--sessionend', path.join(path.dirname(settings), 'settings.local.json'), root, '0'] },
+    ];
   return {
-    wire: { argv: [resolveBash(), path.join(scriptsDir, 'lib', 'wire-luna-vault.sh'), settings, vaultPath] },
+    wire,
     apply: { argv: [resolveBash(), path.join(scriptsDir, 'luna-upgrade-all.sh'), 'apply', '--vault', vaultPath] },
   };
 }
@@ -4916,7 +4992,7 @@ function offerRetiredPluginRemoval() {
 // PREVIOUSLY provisioned with pluginSet=full may still carry the retired
 // plugin, and a legacy 'full' --from-profile cache (still accepted for
 // backward compat: loadProfile's checkEnum is unchanged) is exactly the
-// population most likely to. `himmelctl update`/`/himmel-update` call the
+// population most likely to. `himmelctl update`/`/himmel-ops:himmel-update` call the
 // same underlying script independently (scripts/himmel-update.sh's own
 // offer_retired_plugin_removal(), untouched by this ticket) and would catch
 // it eventually, but dropping the install-time offer entirely left a gap
@@ -5006,7 +5082,7 @@ async function runPlan(answers, args, graph) {
   // layered on top of adopt.sh above, never a substitute for it, same
   // posture as the dev overlay just below.
   if (existingVaultPlan) {
-    console.log(`derived: ${displayCommand(existingVaultPlan.wire)}`);
+    for (const step of existingVaultPlan.wire) console.log(`derived: ${displayCommand(step)}`);
     console.log(`derived: ${displayCommand(existingVaultPlan.apply)}`);
   }
   // the dev overlay is an ADDITIONAL command layered on top of
@@ -5148,8 +5224,10 @@ async function runPlan(answers, args, graph) {
     // additional step, never instead of it.
     if (existingVaultPlan) {
       provStep = 'wire';
-      const wireRc = runSpawn(existingVaultPlan.wire);
-      if (wireRc !== 0) return wireRc;
+      for (const step of existingVaultPlan.wire) {
+        const wireRc = runSpawn(step);
+        if (wireRc !== 0) return wireRc;
+      }
       if (await interrupted()) return 130;
       provStep = 'apply';
       const applyRc = runSpawn(existingVaultPlan.apply);
@@ -5906,9 +5984,9 @@ function applyHimmelctlPathShim(args) {
 // runSpawn it verbatim. The full dependency-chain check/update (git pull,
 // marketplace re-sync, jira CLI dist rebuild, qmd fork, hermes, luna
 // template, per-item status + abort-on-first-failure) lives ENTIRELY in
-// scripts/himmel-update.sh, so `himmelctl update` and the `/himmel-update`
+// scripts/himmel-update.sh, so `himmelctl update` and the `/himmel-ops:himmel-update`
 // skill run the SAME engine and never drift apart. No confirm prompt (unlike
-// uninstall): matches /himmel-update's own established no-confirm behavior.
+// uninstall): matches /himmel-ops:himmel-update's own established no-confirm behavior.
 // An update is not the destructive, one-way action uninstall is. --dry-run
 // prints the derived plan and executes nothing, same contract as
 // install/uninstall's own --dry-run.
@@ -6159,12 +6237,13 @@ function cmdProjects(args) {
 // foreground. The server prints the tokened URL itself; this verb only locates
 // it, refuses a missing bun, and forwards the exit code.
 function cmdUi(args) {
-  if (!args.allowAgentSession && inClaudeSession()) {
-    console.error('himmelctl: ui: operator-only; refused inside a Claude session (CLAUDECODE / CLAUDE_CODE_* is set). Run it from your own terminal, or pass --allow-agent-session to override.');
-    return 2;
-  }
   if (args.service && args.readOnly) {
     console.error('himmelctl: ui: --read-only does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --read-only` in the foreground.');
+    return 2;
+  }
+  const agentReadOnly = args.readOnly && !args.service && !args.agui && args.port === null;
+  if (!args.allowAgentSession && !agentReadOnly && inClaudeSession()) {
+    console.error('himmelctl: ui: operator-only; refused inside a Claude session (CLAUDECODE / CLAUDE_CODE_* is set). Only a plain `ui --read-only` (no --port, --agui or --service) starts here. Run it from your own terminal, or pass --allow-agent-session to override.');
     return 2;
   }
   if (args.service) {
@@ -7958,6 +8037,33 @@ async function cmdTrust(args) {
   return typeof r.status === 'number' ? r.status : 1;
 }
 
+function cmdBypass(args) {
+  if (args.bypassVerb === null) {
+    console.error('himmelctl: bypass requires a verb: on|off|restart|status');
+    console.error("Run 'himmelctl --help' for usage.");
+    return 2;
+  }
+  if (args.bucket !== null && args.bypassVerb !== 'on') {
+    console.error(`himmelctl: --bucket is only valid with 'bypass on' (the bucket is remembered after that)`);
+    console.error("Run 'himmelctl --help' for usage.");
+    return 2;
+  }
+  const root = process.env.HIMMELCTL_REPO_ROOT || primaryCheckoutRoot(repoRoot());
+  const script = path.join(root, 'scripts', 'station-ops', 'bypass-service.sh');
+  if (!fs.existsSync(script)) {
+    console.error(`himmelctl: bypass service script not found at ${script}`);
+    return 1;
+  }
+  const argv = [script, args.bypassVerb];
+  if (args.bucket !== null) argv.push('--bucket', args.bucket);
+  const r = spawnSync(resolveBash(), argv, { stdio: 'inherit' });
+  if (r.error) {
+    console.error(`himmelctl: could not run the bypass service script: ${r.error.message}`);
+    return 1;
+  }
+  return typeof r.status === 'number' ? r.status : 1;
+}
+
 // ── config ───────────────────────
 //
 // `himmelctl config`: bare, it hands off to the UI Configure page; with
@@ -8393,21 +8499,21 @@ function cmdConfigSetCommit(rest, value, args) {
   return applyCommitRulesStep({ commitRules: cr }).rc;
 }
 
-// config set handover.root <dir> / luna.vaultPath <dir>: the Setup page's path writers. HANDOVER_DIR goes through
-// the wizard's own writer, which creates the directory; the vault must already be one, since the lane gate refuses
-// a LUNA_VAULT_PATH that does not resolve.
-const CONFIG_PATH_KEYS = { 'handover.root': 'HANDOVER_DIR', 'luna.vaultPath': 'LUNA_VAULT_PATH' };
+// config set handover.root <dir> / luna.vaultPath <dir> / himmel.repo <dir>: the station path writers. HANDOVER_DIR
+// goes through the wizard's own writer, which creates the directory; the vault must already be one, since the lane
+// gate refuses a LUNA_VAULT_PATH that does not resolve, and so must the himmel checkout.
+const CONFIG_PATH_KEYS = { 'handover.root': 'HANDOVER_DIR', 'luna.vaultPath': 'LUNA_VAULT_PATH', 'himmel.repo': 'HIMMEL_REPO' };
 function cmdConfigSetPath(name, value, args) {
   const key = CONFIG_PATH_KEYS[name];
   if (!behaviourConfigLib.confPathOk(value)) {
     console.error(`himmelctl: config set: ${name} must be an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character`);
     return 2;
   }
-  if (key === 'LUNA_VAULT_PATH') {
+  if (key === 'LUNA_VAULT_PATH' || key === 'HIMMEL_REPO') {
     let isDir = false;
     try { isDir = fs.statSync(value).isDirectory(); } catch (_e) { /* missing */ }
     if (!isDir) {
-      console.error(`himmelctl: config set: luna.vaultPath ${value} is not a directory`);
+      console.error(`himmelctl: config set: ${name} ${value} is not a directory`);
       return 2;
     }
   }
@@ -8928,6 +9034,9 @@ async function main() {
   }
   if (args.subcommand === 'trust') {
     return await cmdTrust(args);
+  }
+  if (args.subcommand === 'bypass') {
+    return cmdBypass(args);
   }
   if (args.subcommand === 'bridge') {
     if (args.bridgeVerb !== 'enable') {

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Offline integration checks for the public fleet writer and launch gates."""
+import ast
 import collections
+import importlib.util
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import socket
 import subprocess
 import time
@@ -14,9 +18,36 @@ import unittest
 from unittest import mock
 
 os.environ['HIMMEL_CORE_CHECK_BATCH'] = 'off'
+for _worker_var in ('FLEET_LAUNCH_WORKER_INTENT', 'FLEET_LAUNCH_ATTEMPT', 'FLEET_LAUNCH_DOC', 'FLEET_LAUNCH_MANIFEST',
+                    'HIMMEL_CONSOLE_LEG', 'WORKER_SESSION_PROFILE', 'WORKER_SESSION_DOC', 'WORKER_SESSION_ATTEMPT_ID'):
+    os.environ.pop(_worker_var, None)
 ROOT = Path(__file__).resolve().parents[2]
 WRITER =ROOT / 'scripts/handover/chief-kit/fleet-manifest.sh'
 ENTRYPOINTS = Path(os.environ.get('FLEET_RUNTIME_ENTRYPOINTS', ROOT))
+
+LOSS_TRIGGER = r'''_lt_n=$(( $(cat "$_lt_marks/passes" 2>/dev/null || echo 0) + 1 ))
+printf '%s\n' "$_lt_n" > "$_lt_marks/passes"
+cat "/proc/$$/environ" > "$_lt_marks/environ.$_lt_n" 2>/dev/null
+cat "/proc/$$/cmdline" > "$_lt_marks/cmdline.$_lt_n" 2>/dev/null
+_lt_fire() {
+  [ "$_lt_mode" = every ] || [ ! -e "$_lt_marks/fired" ] || return 0
+  echo x >> "$_lt_marks/fired"
+  rm -rf "$SLOTS/.admit"
+}
+'''
+
+
+def loss_trigger(tree, where, once):
+    marks = tree / 'loss-marks'
+    marks.mkdir()
+    key = tree / 'scripts/lib/fleet-reservation-key.sh'
+    key.unlink()
+    fire = '_lt_fire\n' if where == 'top' else ('eval "_lt_real_$(declare -f fleet_reservation_key)"\n'
+                                                 'fleet_reservation_key() { _lt_fire; _lt_real_fleet_reservation_key "$@"; }\n')
+    key.write_text('. %s\n_lt_marks=%s\n_lt_mode=%s\n%s%s' % (
+        shlex.quote(str(ENTRYPOINTS / 'scripts/lib/fleet-reservation-key.sh')), shlex.quote(str(marks)),
+        'once' if once else 'every', LOSS_TRIGGER, fire))
+    return marks
 
 
 class Runtime(unittest.TestCase):
@@ -142,6 +173,345 @@ class Runtime(unittest.TestCase):
         self.call('runtime', 'stamp', '--slot', slot, '--attempt-id', 'one', '--pid', os.getpid(), ok=False)
         self.assertFalse((slot / 'managed.json').exists())
 
+    def stamp_after(self, change, **extra):
+        self.active()
+        self.rt('begin')
+        tools = self.bucket / 'stamp-tools'
+        tools.mkdir()
+        shim = tools / 'python3'
+        shim.write_text('#!/bin/sh\nif [ "$3" = stamp ]; then touch "$HOME/stamp-raced"; %s; fi\nexec %s "$@"\n'
+                        % (change, shlex.quote(shutil.which('python3'))))
+        shim.chmod(0o755)
+        env = dict(self.launch_env(), FLEET_LAUNCH_ATTEMPT='one', PATH=str(tools) + os.pathsep + os.environ['PATH'], **extra)
+        p = self.entry('scripts/lib/usage-preflight.sh', env=env)
+        self.assertTrue((self.bucket / 'stamp-raced').exists(), p.stderr)
+        return p
+
+    def refused_as_a_lost_lock(self, change, **extra):
+        p = self.stamp_after(change, **extra)
+        self.assertEqual(p.stdout.strip(), 'SKIPPED-FLEET', p.stderr)
+        self.assertIn('reservation admission lock is not held by preflight', p.stderr)
+        self.assertNotIn('No such file', p.stderr)
+        self.assertFalse((self.bucket / 'slots' / self.doc.stem).exists())
+        return p
+
+    def test_a_missing_lock_pid_refuses_the_stamp_by_name(self):
+        p = self.refused_as_a_lost_lock('rm -f "$HIMMEL_FLEET_SLOTS/.admit/pid"',
+                                        FLEET_ADMIT_LAUNCH_WAIT_SECS='6', FLEET_ADMIT_RETRY_ITERS='3')
+        self.assertIn('admission lock lost (stamp) — re-running admission (1 of 2)', p.stderr)
+        self.assertIn('could not acquire the fleet admission lock', p.stderr)
+
+    def test_a_lock_lost_then_released_by_its_reclaimer_refuses_the_stamp(self):
+        p = self.refused_as_a_lost_lock('rm -rf "$HIMMEL_FLEET_SLOTS/.admit"', FLEET_ADMIT_LAUNCH_WAIT_SECS='10')
+        self.assertIn('admission lock lost (stamp) — re-running admission (2 of 2)', p.stderr)
+        refusal = 'was lost during admission (stamp) and the re-admissions did not keep it'
+        self.assertIn(refusal, p.stderr)
+        self.assertLess(p.stderr.index('(2 of 2)'), p.stderr.index(refusal))
+
+    def test_a_lock_held_by_another_pid_still_refuses_the_stamp(self):
+        p = self.stamp_after('echo 1 > "$HIMMEL_FLEET_SLOTS/.admit/pid"',
+                             FLEET_ADMIT_LAUNCH_WAIT_SECS='6', FLEET_ADMIT_RETRY_ITERS='3')
+        self.assertEqual(p.stdout.strip(), 'SKIPPED-FLEET', p.stderr)
+        self.assertIn('reservation admission lock is not held by preflight', p.stderr)
+        self.assertIn('admission lock lost (stamp) — re-running admission (1 of 2)', p.stderr)
+        self.assertIn('could not acquire the fleet admission lock', p.stderr)
+        self.assertFalse((self.bucket / 'slots' / self.doc.stem).exists())
+
+    def test_a_lock_lost_once_at_the_stamp_re_admits(self):
+        p = self.stamp_after('if [ ! -e "$HOME/lost-once" ]; then touch "$HOME/lost-once"; rm -rf "$HIMMEL_FLEET_SLOTS/.admit"; fi')
+        self.assertIn(p.stdout.strip(), ('PROCEED', 'BANK-STALE', 'BANK-UNKNOWN'), p.stderr)
+        self.assertIn('admission lock lost (stamp) — re-running admission (1 of 2)', p.stderr)
+        self.assertNotIn('failed to write reservation metadata', p.stderr)
+        slots = [entry for entry in (self.bucket / 'slots').iterdir() if not entry.name.startswith('.')]
+        self.assertEqual([entry.name for entry in slots], [self.doc.stem], p.stderr)
+        self.assertEqual(json.loads((slots[0] / 'managed.json').read_text())['attempt_id'], 'one')
+
+    def test_a_pause_before_the_stamp_still_refuses_with_the_lock_missing(self):
+        p = self.stamp_after('rm -f "$HIMMEL_FLEET_SLOTS/.admit/pid"; bash %s control set %s --mode paused --expect-gen 2 >/dev/null'
+                             % (shlex.quote(str(WRITER)), shlex.quote(str(self.m))))
+        self.assertEqual(p.stdout.strip(), 'SKIPPED-FLEET', p.stderr)
+        self.assertIn('fleet-paused or reservation generation changed', p.stderr)
+        self.assertIn('failed to write reservation metadata', p.stderr)
+        self.assertNotIn('re-running admission', p.stderr)
+        self.assertFalse((self.bucket / 'slots' / self.doc.stem).exists())
+
+    @staticmethod
+    def preflight_run_timeout(source):
+        module = ast.parse(source)
+        consts = {target.id: node.value.value for node in module.body if isinstance(node, ast.Assign)
+                  and isinstance(node.value, ast.Constant) for target in node.targets if isinstance(target, ast.Name)}
+        calls = [node for node in ast.walk(module) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                 and node.func.attr == 'run' and node.args and 'usage-preflight.sh' in ast.unparse(node.args[0])]
+        if len(calls) != 1:
+            return None
+        bound = {keyword.arg: keyword.value for keyword in calls[0].keywords}.get('timeout')
+        if isinstance(bound, ast.Name) and bound.id == 'PREFLIGHT_TIMEOUT':
+            return consts.get('PREFLIGHT_TIMEOUT')
+        return None
+
+    def test_run_bounds_its_preflight_by_one_preflights_worst_case(self):
+        path = self.anchorless_tree() / 'scripts/lib/fleet_runtime.py'
+        spec = importlib.util.spec_from_file_location('tree_fleet_runtime', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        worst = 5 + 120 + 78 + 73 + 60
+        self.assertGreaterEqual(getattr(module, 'PREFLIGHT_TIMEOUT', 0), worst)
+        source = path.read_text()
+        self.assertGreaterEqual(self.preflight_run_timeout(source) or 0, worst)
+        self.assertIsNone(self.preflight_run_timeout(source.replace('timeout=PREFLIGHT_TIMEOUT', 'timeout=60')))
+
+    def test_a_managed_wave_of_eleven_all_start_below_the_target(self):
+        (self.bucket / '.himmel').mkdir(exist_ok=True)
+        (self.bucket / '.himmel/config.json').write_text('{"policy":{"HIMMEL_FLEET_CAP":30}}\n')
+        self.call('control', 'set', self.m, '--mode', 'active', '--target', '20', '--expect-gen', '1')
+        docs = []
+        for n in range(1, 12):
+            doc = self.bucket / ('TEST-%d-N%d-wave.md' % (100 + n, n))
+            doc.write_text('---\ndescription: wave fixture\n---\n> **Prior art:** none found (offline fixture)\n\n# wave\n')
+            self.call('add', self.m, doc, '--lane', 'native', '--pending')
+            docs.append(doc)
+        plain = self.anchorless_tree()
+        lossy = self.anchorless_tree('tree-loss')
+        marks = loss_trigger(lossy, 'func', once=True)
+        census = self.stub('ps-wave', 'sleep 1\nexit 0')
+        env = dict(self.env, CADENCE_USAGE_SKIP_REFRESH='1', CADENCE_USAGE_CACHE=str(self.bucket / 'missing-cache'),
+                   CADENCE_USAGE_LEDGER=str(self.bucket / 'cadence.jsonl'), FLEET_PS_CMD=census, CADENCE_USAGE_LANE='native')
+        env.pop('FLEET_CAP_OK', None)
+        launcher = ('while [ ! -e "$HOME/wave-go" ]; do sleep 0.01; done; . "$1/scripts/lib/fleet-launch.sh"; '
+                    'fleet_launch_prepare "$2" "$3" "$4" || exit 11; '
+                    'token=$(CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER="$3" CADENCE_USAGE_CALLER_PID=$$ '
+                    'bash "$1/scripts/lib/usage-preflight.sh"); echo "token=$token"; '
+                    'case "$token" in PROCEED|BANK-STALE|BANK-UNKNOWN) ;; *) exit 12 ;; esac; '
+                    'fleet_launch_commit || exit 13; echo committed')
+        started = time.time()
+        procs = [subprocess.Popen(['bash', '-c', launcher, 'wave', str(lossy if n == 0 else plain), str(doc), doc.stem, str(self.m)],
+                                  env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                 for n, doc in enumerate(docs)]
+        (self.bucket / 'wave-go').touch()
+        results = []
+        for proc in procs:
+            out, err = proc.communicate(timeout=400)
+            results.append((proc.returncode, out, err, time.time() - started))
+        report = '\n'.join('rc=%s %s %s' % (rc, out.strip(), err.strip()[-600:]) for rc, out, err, _ in results)
+        self.assertTrue((marks / 'fired').exists(), report)
+        self.assertEqual([rc for rc, *_ in results], [0] * 11, report)
+        self.assertTrue(all('committed' in out for _, out, _, _ in results), report)
+        slots = [entry for entry in (self.bucket / 'slots').iterdir() if not entry.name.startswith('.')]
+        self.assertEqual(sorted(entry.name for entry in slots), sorted(doc.stem for doc in docs), report)
+        self.assertTrue(all((entry / 'managed.json').exists() for entry in slots), report)
+        self.assertNotIn('family target reached', report)
+        self.assertIn('admission lock lost (stamp) — re-running admission (1 of 2)', results[0][2])
+        for _, _, err, _ in results:
+            self.assertIn('bank-preflight: cap-source=family-target target=20 policy-cap=30', err)
+        holds = [int(h) for _, _, err, _ in results for h in re.findall(r'admission lock held (\d+)s', err)]
+        self.assertEqual(len(holds), 22, report)
+        print('W2: largest hold %ss, slowest launch %.1fs' % (max(holds), max(r[3] for r in results)), file=sys.stderr)
+
+    def cap_readers_env(self):
+        (self.bucket / '.himmel').mkdir(exist_ok=True)
+        (self.bucket / '.himmel/config.json').write_text('{"policy":{"HIMMEL_FLEET_CAP":4}}\n')
+        self.call('control', 'set', self.m, '--mode', 'active', '--target', '3', '--expect-gen', '1')
+        handover = self.bucket / 'handover'
+        handover.mkdir()
+        wrapped = handover / 'wrapped.md'
+        wrapped.write_text('## Results\n- 10:00 WRAPPED — done.\n')
+        proc = self.bucket / 'cap-proc/9701'
+        proc.mkdir(parents=True)
+        (proc / 'comm').write_text('claude')
+        (proc / 'cmdline').write_bytes(b'claude\0--model\0claude-opus-5\0-n\0HIMMEL-t9701-wrapped\0load '
+                                       + str(wrapped).encode() + b' and continue\0')
+        census = self.stub('ps-cap', 'echo "9701 --model claude-opus-5 -n HIMMEL-t9701-wrapped load doc"')
+        api = self.bucket / 'slots/legacy-api'
+        api.mkdir(parents=True)
+        (api / 'expires').write_text('%d\n' % (time.time() + 900))
+        (api / 'pid').write_text('%d\n' % os.getpid())
+        (api / 'lane').write_text('api\n')
+        return dict(self.env, FLEET_PS_CMD=census, FLEET_PROC=str(proc.parent), FLEET_HANDOVER_ROOT_OVERRIDE=str(handover),
+                    CADENCE_USAGE_SKIP_REFRESH='1', CADENCE_USAGE_CACHE=str(self.bucket / 'missing-cache'),
+                    CADENCE_USAGE_LEDGER=str(self.bucket / 'cadence.jsonl'), CADENCE_USAGE_LANE='native')
+
+    def plain_read(self, env, root=None, **extra):
+        env = {key: value for key, value in dict(env, **extra).items() if value is not None}
+        p = self.entry('scripts/lib/usage-preflight.sh', env=env, root=root)
+        self.assertIn(p.stdout.strip(), ('PROCEED', 'BANK-STALE', 'BANK-UNKNOWN'), p.stderr)
+        return p
+
+    def launch_read(self, env, doc=None, aid='one'):
+        doc = doc or self.doc
+        self.rt('begin', aid=aid, doc=doc)
+        return self.entry('scripts/lib/usage-preflight.sh', env=dict(
+            env, FLEET_LAUNCH_DOC=str(doc), FLEET_LAUNCH_MANIFEST=str(self.m), FLEET_LAUNCH_ATTEMPT=aid,
+            CADENCE_USAGE_LAUNCH='1', CADENCE_USAGE_WORKER=doc.stem, CADENCE_USAGE_CALLER_PID=str(os.getpid())))
+
+    @staticmethod
+    def fleet_total(stderr):
+        return re.search(r'FLEET native=.* total=(\d+/\d+)', stderr).group(1)
+
+    def state_stamps(self):
+        return {path.name: (path.stat().st_ino, path.stat().st_mtime_ns) for path in (self.bucket / 'fleet-control.json', self.m)}
+
+    def test_a_plain_read_with_the_launch_locator_prints_the_launch_count_and_cap(self):
+        env = self.cap_readers_env()
+        before = self.state_stamps()
+        plain = self.plain_read(env, FLEET_LAUNCH_DOC=str(self.doc), FLEET_LAUNCH_MANIFEST=str(self.m))
+        self.assertEqual(self.state_stamps(), before, 'the plain read wrote the control or the manifest')
+        launch = self.launch_read(env)
+        self.assertEqual(self.fleet_total(plain.stderr), '2/3', plain.stderr)
+        self.assertEqual(self.fleet_total(launch.stderr), self.fleet_total(plain.stderr), launch.stderr)
+        for p in (plain, launch):
+            self.assertIn('bank-preflight: cap-source=family-target target=3 policy-cap=4', p.stderr)
+
+    def test_a_plain_read_counts_a_settled_attempts_slot_that_the_launch_releases(self):
+        env = self.cap_readers_env()
+        settled = self.bucket / 'TEST-2-N2-settled.md'
+        settled.write_text('---\ndescription: fixture brief\n---\n# settled\n')
+        self.call('add', self.m, settled, '--lane', 'native', '--pending')
+        first = self.launch_read(env, doc=settled, aid='old')
+        self.assertIn(first.stdout.strip(), ('PROCEED', 'BANK-STALE', 'BANK-UNKNOWN'), first.stderr)
+        record = self.attempts()['old']
+        with (self.bucket / '.himmel/launch-refusals.jsonl').open('a') as stream:
+            stream.write(json.dumps(dict(
+                v=2, kind='launch-attempt', source='fleet-runtime', ts=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                attempt_id='old', name=record['name'], doc=record['doc'], family=record['family'], owner=record.get('owner'),
+                session=record.get('session'), outcome='refused', cause='runtime', phase='runtime',
+                committer=record.get('committer'), reservation=record.get('reservation'), manifest=record.get('manifest'))) + '\n')
+        self.assertTrue((self.bucket / 'slots' / settled.stem / 'managed.json').exists())
+        plain = self.plain_read(env, FLEET_LAUNCH_DOC=str(self.doc), FLEET_LAUNCH_MANIFEST=str(self.m))
+        launch = self.launch_read(env)
+        plain_n, plain_cap = self.fleet_total(plain.stderr).split('/')
+        launch_n, launch_cap = self.fleet_total(launch.stderr).split('/')
+        self.assertEqual((int(plain_n), plain_cap), (int(launch_n) + 1, launch_cap), plain.stderr + launch.stderr)
+        self.assertEqual(plain_cap, '3')
+
+    def test_the_no_write_check_can_fail_when_a_plain_read_runs_check(self):
+        env = self.cap_readers_env()
+        tree = self.anchorless_tree('tree-check')
+        preflight = tree / 'scripts/lib/usage-preflight.sh'
+        text = preflight.read_text()
+        self.assertIn('fleet_runtime.py" resolve --doc', text)
+        preflight.write_text(text.replace('fleet_runtime.py" resolve --doc', 'fleet_runtime.py" check --doc'))
+        before = self.state_stamps()
+        self.plain_read(env, root=tree, FLEET_LAUNCH_DOC=str(self.doc), FLEET_LAUNCH_MANIFEST=str(self.m))
+        self.assertNotEqual(self.state_stamps(), before)
+
+    def test_a_plain_read_without_a_managed_locator_keeps_the_policy_cap(self):
+        env = self.cap_readers_env()
+        loose = self.bucket / 'loose'
+        loose.mkdir()
+        (loose / 'notes.md').write_text('# personal\n')
+        for extra in ({}, {'WORKER_SESSION_DOC': str(self.doc)}, {'FLEET_LAUNCH_DOC': str(loose / 'notes.md')}):
+            p = self.plain_read(env, **dict({'FLEET_LAUNCH_DOC': None}, **extra))
+            self.assertEqual(self.fleet_total(p.stderr), '0/4', (extra, p.stderr))
+            for line in ('cap-source=', 'family target not read', 'timeout-bin:'):
+                self.assertNotIn(line, p.stderr, extra)
+
+    def test_a_plain_read_whose_family_read_is_refused_says_so(self):
+        env = self.cap_readers_env()
+        (self.bucket / 'fleet-control.json').write_text('{')
+        p = self.plain_read(env, FLEET_LAUNCH_DOC=str(self.doc), FLEET_LAUNCH_MANIFEST=str(self.m))
+        self.assertEqual(self.fleet_total(p.stderr), '0/4', p.stderr)
+        self.assertIn('family target not read (runtime refused) — counted as an unmanaged read', p.stderr)
+
+    def test_a_plain_read_whose_family_read_hangs_gives_up_at_its_bound(self):
+        env = self.cap_readers_env()
+        tools = self.bucket / 'slow-tools'
+        tools.mkdir()
+        (tools / 'python3').write_text('#!/bin/sh\nif [ "$3" = resolve ]; then sleep 10; fi\nexec %s "$@"\n' % shlex.quote(shutil.which('python3')))
+        (tools / 'python3').chmod(0o755)
+        started = time.time()
+        p = self.plain_read(env, FLEET_LAUNCH_DOC=str(self.doc), FLEET_LAUNCH_MANIFEST=str(self.m),
+                            PATH=str(tools) + os.pathsep + os.environ['PATH'])
+        self.assertLess(time.time() - started, 9, p.stderr)
+        self.assertEqual(self.fleet_total(p.stderr), '0/4', p.stderr)
+        self.assertIn('family target not read (timeout) — counted as an unmanaged read', p.stderr)
+        self.assertNotIn('fleet-runtime:', p.stderr)
+
+    def primary_tree(self, name):
+        tree = self.bucket / name
+        tree.mkdir()
+        real = {Path('scripts'), Path('scripts/handover'), Path('scripts/handover/chief-kit'), Path('scripts/lib')}
+        for entry in ENTRYPOINTS.glob('*'):
+            if entry.name not in ('scripts', '.git', '.env'):
+                (tree / entry.name).symlink_to(entry)
+        for directory in sorted(real):
+            (tree / directory).mkdir(parents=True, exist_ok=True)
+            for entry in (ENTRYPOINTS / directory).iterdir():
+                if directory / entry.name not in real:
+                    (tree / directory / entry.name).symlink_to(entry)
+        for copied in ('chokepoint-seam-guard.sh', 'fleet_runtime.py', 'usage-preflight.sh'):
+            (tree / 'scripts/lib' / copied).unlink()
+            shutil.copy2(ENTRYPOINTS / 'scripts/lib' / copied, tree / 'scripts/lib' / copied)
+        subprocess.run(['git', 'init', '-q', str(tree)], check=True, capture_output=True)
+        (tree / '.env').write_text('HIMMEL_FLEET_CAP=1000\n')
+        common = subprocess.run(['git', '-C', str(tree), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+                                capture_output=True, text=True).stdout.strip()
+        self.assertEqual(common, str(tree / '.git'))
+        return tree
+
+    def detached_preflight(self, tree, env):
+        out, err, rc = (self.bucket / (tree.name + suffix) for suffix in ('.out', '.err', '.rc'))
+        inner = 'bash "$1" > "$2" 2> "$3" < /dev/null; echo $? > "$4"'
+        outer = '( o=$$; while kill -0 "$o" 2>/dev/null; do sleep 0.05; done; bash -c "$0" _ "$@" ) > /dev/null 2>&1 &'
+        subprocess.run(['bash', '-c', outer, inner, str(tree / 'scripts/lib/usage-preflight.sh'), str(out), str(err), str(rc)],
+                       env=env, timeout=10, check=True)
+        deadline = time.time() + 40
+        while time.time() < deadline and not rc.exists():
+            time.sleep(0.1)
+        time.sleep(0.2)
+        self.assertTrue(rc.exists(), 'the detached preflight did not finish')
+        return int(rc.read_text().strip()), out.read_text(), err.read_text()
+
+    def detached_env(self, tree):
+        return {'PATH': os.environ['PATH'], 'HOME': str(self.bucket), 'CLAUDECODE': '1', 'A-B': '1',
+                'HIMMEL_FLEET_SLOTS': str(self.bucket / (tree.name + '-slots')), 'CADENCE_USAGE_LAUNCH': '1',
+                'CADENCE_USAGE_WORKER': 'TEST-9-N9-detached', 'CADENCE_USAGE_CALLER_PID': str(os.getpid()),
+                'CADENCE_USAGE_SKIP_REFRESH': '1', 'CADENCE_USAGE_LEDGER': str(self.bucket / 'detached.jsonl')}
+
+    def test_a_re_admitted_pass_starts_from_the_entry_environment(self):
+        if not os.access('/proc/self/environ', os.R_OK):
+            self.skipTest('/proc/self/environ is unreadable on this host')
+        tree = self.primary_tree('primary')
+        marks = loss_trigger(tree, 'func', once=True)
+        rc, out, err = self.detached_preflight(tree, self.detached_env(tree))
+        fleet = re.search(r'total=(\d+)/(\d+)', err)
+        if fleet and int(fleet.group(2)) - int(fleet.group(1)) <= 1:
+            self.skipTest('the FLEET line is within 1 of its cap (policy source): ' + fleet.group(0))
+        self.assertNotEqual(rc, 96, err)
+        self.assertIn(out.strip(), ('PROCEED', 'BANK-STALE', 'BANK-UNKNOWN', 'SKIPPED-BANK'), err)
+        self.assertIn('admission lock lost (post-reserve) — re-running admission (1 of 2)', err)
+        environs = [(marks / ('environ.%d' % n)).read_bytes().split(b'\0') for n in (1, 2)]
+        self.assertFalse((marks / 'environ.3').exists(), err)
+        for raw in environs:
+            self.assertIn(b'A-B=1', raw)
+        drop = {b'SHLVL', b'_', b'PWD', b'OLDPWD', b'_FLEET_READMIT_N', b'_FLEET_ADMIT_T0'}
+        first, second = ({e.split(b'=', 1)[0]: e for e in raw if e and e.split(b'=', 1)[0] not in drop} for raw in environs)
+        self.assertEqual(first, second)
+        self.assertIn(b'_FLEET_READMIT_N=1', environs[1])
+        for n in (1, 2):
+            words = (marks / ('cmdline.%d' % n)).read_bytes().split(b'\0')[:-1]
+            self.assertEqual(len(words), 2, words)
+            self.assertEqual(words[1], str(tree / 'scripts/lib/usage-preflight.sh').encode())
+            self.assertFalse([word for word in words if b'=' in word], words)
+            self.assertEqual(words[0] == b'bash', n == 1, words)
+            self.assertEqual(os.path.isabs(words[0].decode()), n == 2, words)
+
+    def test_a_re_admission_without_the_restore_is_refused_by_the_guard(self):
+        if not os.access('/proc/self/environ', os.R_OK):
+            self.skipTest('/proc/self/environ is unreadable on this host')
+        tree = self.primary_tree('primary-norestore')
+        preflight = tree / 'scripts/lib/usage-preflight.sh'
+        text = preflight.read_text()
+        restore = text[text.index('    for name in $(compgen -e); do\n'):text.index('    export _FLEET_READMIT_N=')]
+        self.assertIn('export "$word"', restore)
+        preflight.write_text(text.replace(restore, ''))
+        marks = loss_trigger(tree, 'func', once=True)
+        rc, out, err = self.detached_preflight(tree, self.detached_env(tree))
+        self.assertIn('admission lock lost (post-reserve) — re-running admission (1 of 2)', err)
+        self.assertEqual(rc, 96, err)
+        self.assertEqual(out.strip(), '', err)
+        self.assertRegex(err, r'seam\(s\)[^-]*HIMMEL_FLEET_CAP')
+        self.assertEqual(sorted(path.name for path in marks.glob('environ.*')), ['environ.1'])
+
     def test_missing_locator_is_derived_and_conflicting_locator_refuses(self):
         self.call('runtime', 'check', '--doc', self.doc, ok=False)
         self.active()
@@ -171,11 +541,10 @@ class Runtime(unittest.TestCase):
         self.assertEqual(row['attempt']['attempt_id'], 'two')
 
     def test_unknown_legacy_registration_is_not_adopted(self):
+        self.own_live_row(lock=11)
         self.active()
-        data = json.loads(self.m.read_text())
-        data['workers'][0].pop('registration')
-        self.m.write_text(json.dumps(data))
-        self.rt('begin', ok=False)
+        p = self.rt('begin', ok=False)
+        self.assertIn('unknown legacy family ownership', p.stderr)
         owners = json.loads(self.call('runtime', 'owners', '--manifest', self.m).stdout)
         self.assertEqual(len(owners), 1)
         ack = json.loads(self.call('control', 'ack', self.m).stdout)
@@ -221,12 +590,12 @@ class Runtime(unittest.TestCase):
                     CADENCE_USAGE_LEDGER=str(self.bucket / 'cadence.jsonl'), FLEET_PS_CMD=ps,
                     FLEET_CAP_OK='1', HIMMEL_API_LANE='on')
 
-    def anchorless_tree(self):
+    def anchorless_tree(self, name='tree'):
         """Symlinks to every entry of ENTRYPOINTS, except that scripts/, scripts/handover/, scripts/handover/chief-kit/ and scripts/lib/ are real
         directories and the seam guard, the preflight and the runtime are copies. The guard resolves its root from its own directory, so a launch
         run from this tree is not on a primary checkout, which is what a CI checkout is: there it refuses a Claude Code marker beside a seam,
         and the worker exports a marker. The runtime accepts a stamp only from the preflight beside it, so the two are copied together."""
-        tree = self.bucket / 'tree'
+        tree = self.bucket / name
         if tree.exists():
             return tree
         tree.mkdir()
@@ -580,6 +949,20 @@ exit 1''')
             self.assertNotIn('\tCASE-201\t', p.stdout)
             self.assertIn('unverified', p.stderr)
 
+    def test_unverified_siblings_print_one_count_line(self):
+        siblings = []
+        for letter in 'ABC':
+            sibling = self.bucket / ('sibling-' + letter + '.fleet.json')
+            sibling.write_text(json.dumps({'schema': 1, 'workers': [{'doc': str(self.bucket / (letter + '.md'))}]}))
+            siblings.append(str(sibling))
+        code = ('import sys; sys.path.insert(0, sys.argv[1]); from fleet_runtime import owned_rows\n'
+                'for path in sys.argv[2:] * 2:\n    assert owned_rows(path)[0]["ownership"] == "unverified"\n')
+        p = subprocess.run(['python3', '-I', '-B', '-c', code, str(ENTRYPOINTS / 'scripts/lib'), *siblings],
+                           env=self.env, capture_output=True, text=True, timeout=35)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
+        self.assertIn('unverified sibling family reference in 3 manifest(s)', p.stderr)
+
     def real_census_env(self):
         env = self.launch_env()
         env.pop('FLEET_PS_CMD', None)
@@ -765,6 +1148,70 @@ exit 1''')
         self.assertEqual(files(), before)
         p = self.rt('begin', aid='third', ok=False)
         self.assertIn('unknown legacy family ownership', p.stderr)
+
+    def own_live_row(self, lock=0):
+        data = json.loads(self.m.read_text())
+        data['workers'][0].pop('registration')
+        self.m.write_text(json.dumps(data))
+        self.env = dict(self.env, TICKET_STATUS_QUEUE_LOCK=self.stub('queue-lock-%d' % lock, 'exit %d' % lock))
+
+    def test_begin_admits_a_doc_only_its_own_manifest_lists_as_live_while_no_session_ran(self):
+        self.own_live_row()
+        self.active()
+        self.rt('begin', aid='own')
+        row = json.loads(self.m.read_text())['workers'][0]
+        self.assertEqual((row['registration'], row['attempt']['attempt_id']), ('pending', 'own'))
+
+    def test_begin_still_refuses_its_own_manifest_row_while_the_worker_holds_its_lock(self):
+        self.own_live_row(lock=11)
+        self.doc.write_text(self.doc.read_text() + '\n## Results\n\n- 10:00 LIVE — started\n')
+        self.active()
+        p = self.rt('begin', aid='own', ok=False)
+        self.assertIn('unknown legacy family ownership', p.stderr)
+
+    def test_begin_still_refuses_its_own_manifest_row_while_a_claude_session_is_on_the_doc(self):
+        self.own_live_row()
+        self.active()
+        code = 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(30)'
+        live = subprocess.Popen(['claude', '-c', code], executable=sys.executable, env=dict(self.env, WORKER_SESSION_DOC=str(self.doc)))
+        time.sleep(.2)
+        try:
+            p = self.rt('begin', aid='own', ok=False)
+        finally:
+            live.terminate()
+            live.wait(timeout=5)
+        self.assertIn('unknown legacy family ownership', p.stderr)
+
+    def test_a_doc_not_yet_written_is_unlaunched(self):
+        p = subprocess.run(['python3', '-I', str(ROOT / 'scripts/lib/fleet_runtime.py'), 'unlaunched', '--doc', str(self.bucket / 'missing.md')],
+                           env=self.env, capture_output=True, text=True, timeout=35)
+        self.assertEqual(p.stdout.strip(), 'true', p.stderr)
+
+    def test_a_sibling_manifest_row_refuses_and_names_its_file_and_row(self):
+        self.active()
+        sibling = self.bucket / 'earlier-chief.fleet.json'
+        sibling.write_text(json.dumps({'schema': 1, 'control': json.loads(self.m.read_text())['control'],
+                                       'workers': [{'doc': str(self.doc.resolve()), 'label': 'N1', 'lane': 'native'}]}))
+        p = self.rt('begin', aid='sib', ok=False)
+        self.assertIn('unknown legacy family ownership: %s row %s' % (sibling, self.doc.resolve()), p.stderr)
+
+    def test_a_sibling_manifest_refusal_offers_the_remove_command(self):
+        self.active()
+        sibling = self.bucket / 'earlier-chief.fleet.json'
+        sibling.write_text(json.dumps({'schema': 1, 'control': json.loads(self.m.read_text())['control'],
+                                       'workers': [{'doc': str(self.doc.resolve()), 'label': 'N1', 'lane': 'native'}]}))
+        p = self.rt('begin', aid='sib2', ok=False)
+        remove = 'bash %s remove %s %s' % (shlex.quote(str(ROOT / 'scripts/handover/chief-kit/fleet-manifest.sh')),
+                                           shlex.quote(str(sibling)), shlex.quote(str(self.doc.resolve())))
+        self.assertIn(remove, p.stderr)
+
+    def test_the_remove_command_quotes_a_manifest_path_with_a_space(self):
+        self.active()
+        sibling = self.bucket / 'earlier chief.fleet.json'
+        sibling.write_text(json.dumps({'schema': 1, 'control': json.loads(self.m.read_text())['control'],
+                                       'workers': [{'doc': str(self.doc.resolve()), 'label': 'N1', 'lane': 'native'}]}))
+        p = self.rt('begin', aid='sib3', ok=False)
+        self.assertIn(' remove %s ' % shlex.quote(str(sibling)), p.stderr)
 
     def live_worker(self):
         self.active()
@@ -1145,6 +1592,243 @@ exit 1''')
         self.assertEqual(self.state(), 'unknown')
         self.rt('begin', aid='second', ok=False)
 
+    PAST_BOOT = '11111111-2222-3333-4444-555555555555'
+
+    def journal_env(self, body):
+        return dict(self.env, FLEET_JOURNAL_BOOTS_CMD=self.stub('list-boots', body))
+
+    def prior_boot_wrapped_attempt(self):
+        self.active()
+        self.rt('begin')
+        self.rt('commit')
+        self.rt('outcome', extra=('--phase', 'launched'))
+        self.wrote('- 12:00 WRAPPED done')
+        self.forge(boot=self.PAST_BOOT)
+
+    def admit_same_doc(self, env, ok):
+        return self.call('runtime', 'admit', '--doc', self.doc, '--manifest', self.m, '--name', self.doc.stem, ok=ok, env=env)
+
+    def test_launched_attempt_from_a_past_local_boot_is_settled_and_the_doc_admits_again(self):
+        self.prior_boot_wrapped_attempt()
+        listing = ' -1 %s Sun 2026-11-22 16:43:26 CET Mon 2026-11-23 14:10:41 CET\n  0 d188f74120ee4795befadc4e452e6397 Mon x Mon y\n'
+        env = self.journal_env("cat <<'EOF'\nIDX BOOT ID\n" + listing % self.PAST_BOOT.replace('-', '') + 'EOF')
+        self.admit_same_doc(env, True)
+        self.env = env
+        self.rt('begin', aid='second')
+
+    def test_launched_attempt_from_an_unlisted_boot_stays_refused(self):
+        self.prior_boot_wrapped_attempt()
+        env = self.journal_env("echo '  0 d188f74120ee4795befadc4e452e6397 Mon x Mon y'")
+        p = self.admit_same_doc(env, False)
+        self.assertIn('family already owns worker or ticket', p.stderr)
+
+    def test_launched_attempt_stays_refused_when_the_journal_is_unavailable(self):
+        self.prior_boot_wrapped_attempt()
+        p = self.admit_same_doc(self.journal_env('exit 1'), False)
+        self.assertIn('family already owns worker or ticket', p.stderr)
+        listed = ' -1 %s Sun x Mon y' % self.PAST_BOOT.replace('-', '')
+        p = self.admit_same_doc(self.journal_env("echo '%s'; exit 1" % listed), False)
+        self.assertIn('family already owns worker or ticket', p.stderr)
+        p = self.admit_same_doc(dict(self.env, FLEET_JOURNAL_BOOTS_CMD=str(self.bucket / 'absent')), False)
+        self.assertIn('family already owns worker or ticket', p.stderr)
+
+    def listing_env(self, boot, gate=True):
+        env = self.journal_env("echo ' -1 %s Sun x Mon y'" % boot.replace('-', ''))
+        if not gate:
+            del env['HIMMEL_POLICY_FOLLOWS_HOME']
+        return env
+
+    def test_journal_seam_is_ignored_without_the_policy_gate(self):
+        self.prior_boot_wrapped_attempt()
+        p = self.admit_same_doc(self.listing_env(self.PAST_BOOT, gate=False), False)
+        self.assertIn('family already owns worker or ticket', p.stderr)
+
+    def test_launched_attempt_from_a_foreign_host_with_a_listed_boot_stays_refused(self):
+        self.prior_boot_wrapped_attempt()
+        self.forge(host='another-host')
+        p = self.admit_same_doc(self.listing_env(self.PAST_BOOT), False)
+        self.assertIn('family already owns worker or ticket', p.stderr)
+
+    def test_current_boot_without_dashes_is_never_a_past_boot(self):
+        self.prior_boot_wrapped_attempt()
+        current = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        self.forge(boot=current.replace('-', ''))
+        p = self.admit_same_doc(self.listing_env(current), False)
+        self.assertIn('family already owns worker or ticket', p.stderr)
+
+    def boot_env(self, journal='true'):
+        fr = self.runtime_module()
+        fr._PAST_BOOTS.clear()
+        self.addCleanup(fr._PAST_BOOTS.clear)
+        return mock.patch.dict(os.environ, dict(HOME=str(self.bucket), HIMMEL_POLICY_FOLLOWS_HOME='1', FLEET_JOURNAL_BOOTS_CMD=journal))
+
+    def boot_owner(self, boot, host=None):
+        return {'host': host or socket.gethostname(), 'boot': boot, 'pid': 1, 'start': '1'}
+
+    def boot_record(self):
+        return self.bucket / '.himmel/station-boots.jsonl'
+
+    def write_boot_record(self, *rows):
+        self.boot_record().parent.mkdir(exist_ok=True)
+        self.boot_record().write_text(''.join(json.dumps(row) + '\n' for row in rows))
+
+    def test_a_past_boot_missing_from_the_journal_but_in_the_station_record_reads_dead(self):
+        self.write_boot_record({'host': socket.gethostname(), 'boot': self.PAST_BOOT})
+        with self.boot_env():
+            self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'dead')
+
+    def test_a_past_boot_in_neither_the_journal_nor_the_station_record_stays_unknown(self):
+        self.write_boot_record({'host': socket.gethostname(), 'boot': '99999999-2222-3333-4444-555555555555'})
+        with self.boot_env():
+            self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'unknown')
+
+    def test_a_station_record_row_of_another_host_does_not_prove_a_past_boot(self):
+        self.write_boot_record({'host': 'another-host', 'boot': self.PAST_BOOT})
+        with self.boot_env():
+            self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'unknown')
+
+    def test_the_current_boot_in_the_station_record_is_never_dead_for_a_live_owner(self):
+        fr = self.runtime_module()
+        current = fr.identity(os.getpid())
+        self.write_boot_record({'host': current['host'], 'boot': current['boot']})
+        with self.boot_env():
+            self.assertFalse(fr.past_boot_of_matched_host(current['boot']))
+            self.assertEqual(fr.process_state(current), 'live')
+
+    def test_a_missing_or_corrupt_station_record_leaves_the_journal_answer_unchanged(self):
+        listed = "echo ' -1 %s Sun x Mon y'" % self.PAST_BOOT.replace('-', '')
+        for damage in (None, b'\xff\xfe not json\n', b'[1, 2]\n"x"\n{"host": ["a"], "boot": 3}\n{"host": "h"}\n', b'{"host": "'):
+            if damage is None:
+                self.assertFalse(self.boot_record().exists())
+            else:
+                self.boot_record().parent.mkdir(exist_ok=True)
+                self.boot_record().write_bytes(damage)
+            with self.boot_env():
+                self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'unknown', damage)
+            with self.boot_env(listed):
+                self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'dead', damage)
+
+    def test_a_station_record_row_after_invalid_bytes_still_proves_a_past_boot_and_is_not_rewritten(self):
+        fr = self.runtime_module()
+        current = fr.identity(os.getpid())
+        self.boot_record().parent.mkdir(exist_ok=True)
+        rows = [{'host': current['host'], 'boot': self.PAST_BOOT}, {'host': current['host'], 'boot': current['boot']}]
+        self.boot_record().write_bytes(b'\xff\xfe\n' + ''.join(json.dumps(row) + '\n' for row in rows).encode())
+        with self.boot_env():
+            self.assertEqual(fr.process_state(self.boot_owner(self.PAST_BOOT)), 'dead')
+            before = self.boot_record().read_bytes()
+            fr.note_boots()
+            self.assertEqual(self.boot_record().read_bytes(), before)
+
+    def test_a_station_record_row_with_a_malformed_boot_id_proves_nothing(self):
+        self.write_boot_record({'host': socket.gethostname(), 'boot': '1111111-12222-3333-4444-555555555555'})
+        with self.boot_env():
+            self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'unknown')
+
+    def test_the_station_record_is_seeded_from_host_matched_well_formed_receipts_and_never_twice(self):
+        fr = self.runtime_module()
+        host, other = socket.gethostname(), '33333333-2222-3333-4444-555555555555'
+        seeded, session = 'aaaaaaaa-2222-3333-4444-555555555555', 'bbbbbbbb-2222-3333-4444-555555555555'
+        receipts = self.bucket / '.himmel/launch-refusals.jsonl'
+        receipts.parent.mkdir(exist_ok=True)
+        rows = [{'v': 2, 'owner': self.boot_owner(seeded)}, {'v': 2, 'owner': self.boot_owner(seeded)},
+                {'v': 2, 'owner': None, 'session': self.boot_owner(session)},
+                {'v': 2, 'owner': self.boot_owner(other, host='another-host')},
+                {'v': 2, 'owner': self.boot_owner('not-a-uuid')}, {'v': 2, 'owner': self.boot_owner(seeded.upper())},
+                {'v': 1, 'host': host, 'boot': '44444444-2222-3333-4444-555555555555'}]
+        receipts.write_bytes(b'garbage line\n\xff\xfe\n' + ''.join(json.dumps(row) + '\n' for row in rows).encode())
+        with self.boot_env():
+            fr.note_boots()
+            first = self.boot_record().read_text()
+            fr.note_boots()
+            self.assertEqual(self.boot_record().read_text(), first)
+        recorded = [json.loads(line) for line in first.splitlines()]
+        self.assertEqual(sorted(r['boot'] for r in recorded), sorted([seeded, session, fr.identity(os.getpid())['boot']]))
+        self.assertEqual({r['host'] for r in recorded}, {host})
+
+    def test_a_managed_write_records_the_current_boot_once_and_a_read_only_admit_records_nothing(self):
+        self.active()
+        self.admit_same_doc(self.env, True)
+        self.assertFalse(self.boot_record().exists())
+        self.rt('begin')
+        self.rt('commit')
+        recorded = [json.loads(line) for line in self.boot_record().read_text().splitlines()]
+        self.assertEqual(recorded, [{'host': socket.gethostname(), 'boot': Path('/proc/sys/kernel/random/boot_id').read_text().strip()}])
+
+    def ended_launched_attempt(self):
+        self.active()
+        self.rt('begin')
+        self.rt('commit')
+        self.rt('outcome', extra=('--phase', 'launched'))
+        self.forge(start='0')
+        self.free_env = dict(self.env, TICKET_STATUS_QUEUE_LOCK=self.stub('queue-lock-free', 'echo free'))
+
+    def control_state(self):
+        files = {p.name: p.read_bytes() for p in self.bucket.glob('*.json')}
+        history = self.bucket / '.himmel/launch-refusals.jsonl'
+        files['receipts'] = history.read_bytes() if history.exists() else b''
+        return files
+
+    def attempts_and_receipts(self):
+        history = self.bucket / '.himmel/launch-refusals.jsonl'
+        return self.attempts(), history.read_bytes() if history.exists() else b''
+
+    def test_ended_launched_attempt_is_not_an_owner_for_the_dry_run_and_begin_settles_it(self):
+        self.ended_launched_attempt()
+        slot = self.bucket / 'slots' / self.doc.stem
+        before = self.control_state()
+        self.admit_same_doc(self.free_env, True)
+        self.assertEqual(self.control_state(), before, 'the read-only admit writes nothing')
+        self.env = self.free_env
+        self.rt('begin', aid='second')
+        self.assertEqual(list(self.attempts()), ['second'])
+        self.assertFalse(slot.exists(), 'the settled attempt\'s reservation is released')
+        rows = self.history_rows('one')
+        self.assertEqual(rows[-1]['outcome'], 'refused')
+        self.assertEqual(rows[-1]['cause'], 'settled-ended-session')
+        self.assertEqual(rows[-1]['evidence']['owner'], 'dead')
+        self.assertEqual(set(rows[-1]['settled_by']), {'host', 'pid', 'uid'})
+        self.assertEqual([w['attempt']['attempt_id'] for w in json.loads(self.m.read_text())['workers']], ['second'])
+
+    def test_launched_attempt_with_a_live_session_still_refuses_and_is_untouched(self):
+        self.ended_launched_attempt()
+        self.named_session(attempt_id='one')
+        before = self.attempts_and_receipts()
+        p = self.admit_same_doc(self.free_env, False)
+        self.assertIn('family already owns worker or ticket', p.stderr)
+        self.env = self.free_env
+        self.rt('begin', aid='second', ok=False)
+        self.assertEqual(self.attempts_and_receipts(), before)
+
+    def test_launched_attempt_with_a_live_owner_still_refuses(self):
+        self.active()
+        self.rt('begin')
+        self.rt('commit')
+        self.rt('outcome', extra=('--phase', 'launched'))
+        self.env = dict(self.env, TICKET_STATUS_QUEUE_LOCK=self.stub('queue-lock-free', 'echo free'))
+        before = self.attempts_and_receipts()
+        self.rt('begin', aid='second', ok=False)
+        self.assertEqual(self.attempts_and_receipts(), before)
+
+    def test_launched_attempt_whose_queue_lock_is_held_still_refuses(self):
+        self.ended_launched_attempt()
+        before = self.attempts_and_receipts()
+        p = self.admit_same_doc(self.lock_env('HELD'), False)
+        self.assertIn('family already owns worker or ticket', p.stderr)
+        self.env = self.lock_env('HELD')
+        self.rt('begin', aid='second', ok=False)
+        self.assertEqual(self.attempts_and_receipts(), before)
+
+    def test_launched_attempt_with_an_unknown_process_state_still_refuses(self):
+        self.ended_launched_attempt()
+        self.forge(host='another-host')
+        before = self.attempts_and_receipts()
+        p = self.admit_same_doc(self.free_env, False)
+        self.assertIn('family already owns worker or ticket', p.stderr)
+        self.env = self.free_env
+        self.rt('begin', aid='second', ok=False)
+        self.assertEqual(self.attempts_and_receipts(), before)
+
     # A terminal receipt ends ownership only when nothing newer or stronger contradicts it.
     def test_refused_receipt_does_not_hide_a_live_named_session(self):
         self.active()
@@ -1413,12 +2097,15 @@ exit 1''')
                 self.assertEqual(first[name], runtime.worker_state(str(doc)), name)
 
     # The explicit settle verb: a committed or unknown attempt whose launcher is gone and which never showed a session.
-    def settle(self, aid='one', doc=None, ok=True, name=None, reason='the launcher is gone and nothing started', confirm=True):
+    def settle(self, aid='one', doc=None, ok=True, name=None, reason='the launcher is gone and nothing started', confirm=True,
+               damaged=False, extra=()):
         target = doc or self.doc
         argv = ['runtime', 'settle', '--doc', target, '--manifest', self.m, '--name', name or Path(target).stem,
-                '--attempt-id', aid, '--reason', reason]
+                '--attempt-id', aid, '--reason', reason, *extra]
         if confirm:
             argv.append('--confirm-no-session')
+        if damaged:
+            argv.append('--owner-record-damaged')
         return self.call(*argv, ok=ok)
 
     def refused_settle(self, text, **kwargs):
@@ -1660,6 +2347,7 @@ exit 1''')
         self.assertTrue(guards, 'the one call site is the settle verb\'s own branch (not ack, reconcile or any other op)')
         pattern = re.compile(r'''(?:\bruntime|fleet_runtime\.py)["']?\s+["']?settle\b''')
         allowed = {ENTRYPOINTS / 'scripts/lib/fleet_runtime.py', ENTRYPOINTS / 'scripts/lib/test-fleet-runtime.py'}
+        printers = {ENTRYPOINTS / 'scripts/himmel-doctor.sh', ENTRYPOINTS / 'scripts/test-himmel-doctor-c.sh'}
         callers, hints = [], []
         # Sources only: the files git lists (tracked, or untracked and not ignored). A compiled or cached file that a run writes into the tree is ignored, so it is never read.
         listed = subprocess.run(['git', '-C', str(ENTRYPOINTS), 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'scripts', 'marketplace', 'plugins'],
@@ -1672,7 +2360,7 @@ exit 1''')
                 text = path.read_text(errors='ignore')
             except OSError:
                 continue
-            if 'settle_hint' in text:
+            if 'settle_hint' in text and path not in printers:
                 hints.append(str(path))
             for number, line in enumerate(text.splitlines(), 1):
                 if pattern.search(line) and not (path.name == 'fleet-manifest.sh' and line.lstrip().startswith('#')):
@@ -2009,6 +2697,47 @@ exit 1''')
                                       session=False, ok=True)
         self.assertEqual(list(self.anchor_attempts()), ['n1'])
 
+    def wrapped_sibling_rows(self, count):
+        self.active()
+        shim = self.bucket / 'shim'
+        shim.mkdir()
+        slow = shim / 'python3'
+        slow.write_text('#!/bin/bash\ncase " $* " in *" disposition "*) sleep 0.4 ;; esac\nexec %s "$@"\n' % shlex.quote(sys.executable))
+        slow.chmod(0o755)
+        self.env = dict(self.env, TICKET_STATUS_QUEUE_LOCK=self.stub('queue-lock-free', 'exit 0'),
+                        PATH=str(shim) + os.pathsep + self.env['PATH'])
+        new = self.bucket / 'HIMMEL-300-N1-multi.md'
+        new.write_text('# ' + ' '.join('HIMMEL-%d' % (400 + n) for n in range(14)) + ' multi-key worker\n')
+        self.call('add', self.m, new, '--lane', 'native', '--pending')
+        rows = []
+        for n in range(count):
+            old = self.bucket / ('HIMMEL-%d-N%d-old.md' % (400 + n % 14, 100 + n))
+            old.write_text('# worker\n## Results\n\n- 09:00 LIVE\n- 10:00 WRAPPED — merged\n')
+            rows.append(dict(doc=str(old), label='N%d' % n, lane='native', added='2026-11-01T00:00:00Z'))
+        half = count // 2
+        for name, part in (('older-a', rows[:half]), ('older-b', rows[half:])):
+            (self.bucket / (name + '.fleet.json')).write_text(json.dumps({'schema': 1, 'workers': part}))
+        return new
+
+    def test_begin_is_admitted_beside_twenty_wrapped_rows_in_two_siblings_sharing_keys_with_a_14_key_brief(self):
+        new = self.wrapped_sibling_rows(20)
+        started = time.monotonic()
+        self.rt('begin', aid='multi', doc=new)
+        self.assertEqual(list(self.anchor_attempts()), ['multi'], 'took %.1f s' % (time.monotonic() - started))
+
+    def test_a_dead_unwrapped_row_still_refuses_among_wrapped_rows_and_the_refusal_names_its_file_and_why(self):
+        new = self.wrapped_sibling_rows(20)
+        dead = self.bucket / 'HIMMEL-405-N999-dead.md'
+        dead.write_text('# worker\n')
+        listed = json.loads((self.bucket / 'older-b.fleet.json').read_text())
+        listed['workers'].append(dict(doc=str(dead), label='N999', lane='native', added='2026-11-01T00:00:00Z'))
+        (self.bucket / 'older-b.fleet.json').write_text(json.dumps(listed))
+        p = self.rt('begin', aid='multi', doc=new, ok=False)
+        self.assertIn('unknown legacy family ownership: %s row %s' % (self.bucket / 'older-b.fleet.json', dead.resolve()), p.stderr)
+        self.assertIn('not wrapped', p.stderr)
+        self.assertNotIn('budget', p.stderr)
+        self.assertEqual(self.anchor_attempts(), {})
+
     def test_begin_is_refused_beside_an_unwrapped_row_whose_lock_is_held(self):
         self.refused_beside_old_sibling('workers', session=False, lock='held')
 
@@ -2261,6 +2990,262 @@ exit 1''')
         self.assertFalse(slot.exists())
         self.rt('ack', aid='two')
         self.assertEqual(row_attempts(), [])
+
+    def dead_pid(self):
+        child = subprocess.Popen(['true'])
+        child.wait()
+        return child.pid
+
+    def partial(self, pid, **fields):
+        record = {'host': socket.gethostname(), 'boot': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'pid': pid}
+        record.update(fields)
+        return record
+
+    def damage(self, aid='one', **records):
+        anchor = self.bucket / 'fleet-control.json'
+        data = json.loads(anchor.read_text())
+        data['attempts'][aid].update(records)
+        anchor.write_text(json.dumps(data))
+
+    def two_damaged(self):
+        self.active()
+        two = self.extra_doc(2)
+        self.stuck()
+        self.stuck('two', two)
+        dead = self.dead_pid()
+        for aid in ('one', 'two'):
+            self.damage(aid, owner=self.partial(dead), committer=self.partial(dead))
+        return two
+
+    def settled_rows(self, aid='one'):
+        return [row for row in self.history_rows(aid) if row['outcome'] == 'refused']
+
+    def test_cap_of_two_held_by_two_damaged_owner_records_is_freed_by_settle_with_the_flag(self):
+        two = self.two_damaged()
+        three = self.extra_doc(3)
+        self.rt('begin', aid='three', doc=three)
+        self.rt('commit', aid='three', doc=three, ok=False)
+        hint = json.loads(self.rt('ack').stdout)['unknown']
+        self.assertEqual(sorted(r['attempt_id'] for r in hint), ['one', 'two'])
+        text = hint[0]['settle_hint']['text']
+        self.assertIn('--owner-record-damaged', text)
+        result = json.loads(self.settle(damaged=True).stdout)
+        self.assertEqual((result['phase'], result['cause']), ('refused', 'settled-damaged-owner'))
+        self.assertNotIn('one', self.anchor_attempts())
+        self.assertEqual(self.anchor_attempts()['two']['phase'], 'unknown')
+        self.rt('begin', aid='four', doc=self.extra_doc(4))
+        self.rt('commit', aid='four', doc=self.bucket / 'TEST-4-N4-worker.md')
+        rows = self.settled_rows()
+        self.assertEqual(len(rows), 1, 'one ledger row')
+        self.assertEqual((rows[0]['cause'], rows[0]['evidence']['owner'], rows[0]['evidence']['committer']), ('settled-damaged-owner', 'damaged', 'damaged'))
+        self.assertEqual(self.settled_rows('two'), [])
+
+    def test_a_damaged_attempt_is_refused_without_the_flag_and_the_refusal_names_it(self):
+        self.two_damaged()
+        p = self.refused_settle('--owner-record-damaged')
+        self.assertIn('not proven dead', p.stderr)
+        self.assertEqual(self.settled_rows(), [])
+        self.assertIn('one', self.anchor_attempts())
+
+    def test_the_flag_never_waives_a_well_formed_remote_owner(self):
+        self.active()
+        self.stuck()
+        self.forge(host='another-host')
+        self.refused_settle('no identity record is damaged', damaged=True)
+        self.assertEqual(self.settled_rows(), [])
+        self.assertIn('one', self.anchor_attempts())
+
+    def test_a_damaged_owner_whose_pid_is_alive_is_refused_even_with_the_flag(self):
+        self.active()
+        self.stuck()
+        self.damage(owner=self.partial(os.getpid()), committer=self.partial(self.dead_pid()))
+        self.refused_settle('is alive', damaged=True)
+        self.assertEqual(self.settled_rows(), [])
+
+    def test_a_damaged_owner_beside_a_live_well_formed_committer_is_refused_naming_the_committer(self):
+        self.active()
+        self.stuck()
+        self.damage(owner=self.partial(self.dead_pid()))
+        self.refused_settle('committer is not proven dead', damaged=True)
+        self.assertIn('one', self.anchor_attempts())
+
+    def test_an_owner_that_is_none_or_has_no_host_is_listed_without_a_traceback_and_not_provably_sessionless(self):
+        self.active()
+        self.stuck()
+        for owner in (None, {'boot': 'x', 'pid': self.dead_pid(), 'start': '0'}):
+            self.damage(owner=owner, committer=self.partial(self.dead_pid()))
+            p = self.rt('ack')
+            self.assertNotIn('Traceback', p.stderr)
+            self.assertEqual([r['attempt_id'] for r in json.loads(p.stdout)['unknown']], ['one'])
+            self.refused_settle('a session may exist', damaged=True)
+            self.assertIn('one', self.anchor_attempts())
+
+    def test_the_flag_still_refuses_on_a_session_a_launched_attempt_and_a_settled_id(self):
+        self.active()
+        self.stuck()
+        self.damage(owner=self.partial(self.dead_pid()), committer=self.partial(self.dead_pid()))
+        session = self.named_session(attempt_id='one')
+        self.refused_settle('session', damaged=True)
+        self.stop(session)
+        two = self.extra_doc(2)
+        self.stuck('two', two)
+        self.rt('outcome', aid='two', doc=two, extra=('--phase', 'launched'))
+        self.damage('two', owner=self.partial(self.dead_pid()))
+        self.refused_settle('phase', aid='two', doc=two, damaged=True)
+        three = self.extra_doc(3)
+        self.rt('begin', aid='three', doc=three)
+        self.rt('outcome', aid='three', doc=three, extra=('--phase', 'refused'))
+        self.refused_settle('unknown attempt', aid='three', doc=three, damaged=True)
+        self.assertEqual(json.loads(self.settle(damaged=True).stdout)['cause'], 'settled-damaged-owner')
+        replay = json.loads(self.settle(damaged=True).stdout)
+        self.assertTrue(replay['replayed'])
+        self.assertEqual(len(self.settled_rows()), 1)
+
+    def test_a_list_a_repeated_id_an_age_selection_and_no_reason_are_each_refused_with_no_row(self):
+        self.active()
+        self.stuck()
+        self.damage(owner=self.partial(self.dead_pid()), committer=self.partial(self.dead_pid()))
+        self.settle('one,two', ok=False, damaged=True)
+        self.settle('nope', ok=False, damaged=True, extra=('--attempt-id', 'one'))
+        self.settle('nope', ok=False, damaged=True, extra=('--attempt', 'one'))
+        self.settle('nope', ok=False, damaged=True, extra=('--attempt-i=one',))
+        self.settle(ok=False, damaged=True, extra=('--older-than', '1h'))
+        self.refused_settle('--reason', reason='', damaged=True)
+        self.refused_settle('own words', reason='<why>', damaged=True)
+        self.assertEqual(self.settled_rows(), [])
+        self.assertIn('one', self.anchor_attempts())
+
+    def tree_digest(self):
+        import hashlib
+        digest = hashlib.sha256()
+        for path in sorted(p for p in self.bucket.rglob('*') if p.is_file() and not p.name.endswith('.lock')
+                           and p.name not in ('entrypoints.jsonl', 'preexisting-pids')):
+            digest.update(str(path.relative_to(self.bucket)).encode() + path.read_bytes())
+        return digest.hexdigest()
+
+    def test_a_launched_attempt_whose_doc_path_holds_a_nul_byte_is_listed_by_ack_with_no_traceback(self):
+        self.active()
+        self.stuck()
+        self.rt('outcome', extra=('--phase', 'launched'))
+        self.damage(doc=str(self.doc) + '\x00', owner=self.partial(self.dead_pid()))
+        for extra in ((), ('--read-only',)):
+            p = self.rt('ack', extra=extra)
+            self.assertNotIn('Traceback', p.stderr)
+            self.assertEqual([r['attempt_id'] for r in json.loads(p.stdout)['launched']], ['one'])
+
+    def end(self, aid='one', reason='damaged-doc', ok=True, extra=()):
+        return self.call('attempt', 'end', self.m, '--attempt-id', aid, '--reason', reason, *extra, ok=ok)
+
+    def refused_end(self, text, **kwargs):
+        p = self.end(ok=False, **kwargs)
+        self.assertIn('end refused', p.stderr)
+        self.assertIn(text, p.stderr)
+        return p
+
+    def ended_rows(self, aid='one'):
+        return [row for row in self.history_rows(aid) if row.get('cause') == 'ended-by-id']
+
+    def launched(self, aid='one', doc=None, dead=True):
+        self.stuck(aid, doc)
+        self.rt('outcome', aid=aid, doc=doc, extra=('--phase', 'launched'))
+        if dead:
+            self.forge(aid, start='0')
+
+    def test_a_launched_attempt_whose_doc_path_holds_a_nul_byte_is_released_by_its_attempt_id(self):
+        self.active()
+        self.launched()
+        self.damage(doc=str(self.doc) + '\x00')
+        self.assertEqual(json.loads(self.end().stdout), {'phase': 'refused', 'cause': 'ended-by-id'})
+        self.assertNotIn('one', self.anchor_attempts())
+        rows = self.ended_rows()
+        self.assertEqual((len(rows), rows[0]['outcome'], rows[0]['reason']), (1, 'refused', 'damaged-doc'))
+        self.assertEqual(json.loads(self.rt('ack').stdout)['launched'], [])
+        manifest = json.loads(self.m.read_text())
+        self.assertEqual([w for w in manifest['workers'] if w.get('attempt', {}).get('attempt_id') == 'one'], [])
+
+    def test_ending_one_attempt_by_id_touches_no_other_attempt(self):
+        self.active()
+        self.launched()
+        two = self.extra_doc(2)
+        self.launched('two', two)
+        before = self.anchor_attempts()['two']
+        self.end()
+        self.assertEqual(self.anchor_attempts()['two'], before)
+        self.assertEqual(self.ended_rows('two'), [])
+
+    def test_ending_refuses_an_id_that_is_not_found(self):
+        self.active()
+        self.stuck()
+        self.rt('outcome', extra=('--phase', 'launched'))
+        self.refused_end('unknown attempt', aid='nope')
+        self.assertEqual(self.anchor_attempts()['one']['phase'], 'launched')
+        self.assertEqual(self.ended_rows(), [])
+
+    def test_ending_refuses_an_attempt_that_is_not_launched(self):
+        self.active()
+        self.stuck()
+        self.assertEqual(self.anchor_attempts()['one']['phase'], 'committed')
+        self.refused_end('committed')
+        self.assertIn('one', self.anchor_attempts())
+        self.assertEqual(self.ended_rows(), [])
+
+    def test_an_attempt_whose_owner_is_alive_is_refused(self):
+        self.active()
+        self.launched(dead=False)
+        self.refused_end('owner is not proven dead')
+        self.assertEqual(self.anchor_attempts()['one']['phase'], 'launched')
+        self.assertEqual(self.ended_rows(), [])
+
+    def test_an_attempt_with_a_live_session_is_refused(self):
+        self.active()
+        self.launched()
+        session = self.named_session(attempt_id='one')
+        self.refused_end('session')
+        self.stop(session)
+        self.assertIn('one', self.anchor_attempts())
+        self.assertEqual(self.ended_rows(), [])
+
+    def test_an_attempt_recorded_under_another_manifest_is_refused(self):
+        self.active()
+        self.launched()
+        other = self.bucket / 'other.fleet.json'
+        shutil.copy(self.m, other)
+        p = self.call('attempt', 'end', other, '--attempt-id', 'one', '--reason', 'damaged-doc', ok=False)
+        self.assertIn('end refused', p.stderr)
+        self.assertIn('another manifest', p.stderr)
+        self.assertIn('one', self.anchor_attempts())
+        self.assertEqual(self.ended_rows(), [])
+
+    def test_a_second_end_of_the_same_id_is_refused_and_writes_no_second_row(self):
+        self.active()
+        self.launched()
+        self.end()
+        self.refused_end('already ended')
+        self.assertEqual(len(self.ended_rows()), 1)
+
+    def test_ending_needs_one_id_and_a_one_word_reason(self):
+        self.active()
+        self.stuck()
+        self.rt('outcome', extra=('--phase', 'launched'))
+        self.refused_end('--reason', reason='')
+        self.refused_end('--reason', reason='two words')
+        self.end('one,two', ok=False)
+        self.end(ok=False, extra=('--attempt-id', 'one'))
+        self.assertEqual(self.anchor_attempts()['one']['phase'], 'launched')
+        self.assertEqual(self.ended_rows(), [])
+
+    def test_ack_read_only_writes_nothing_where_plain_ack_rewrites_the_control_record(self):
+        self.active()
+        self.stuck()
+        self.forge(start='0')
+        before = self.tree_digest()
+        listed = json.loads(self.rt('ack', extra=('--read-only',)).stdout)
+        self.assertEqual([r['attempt_id'] for r in listed['unknown']], ['one'])
+        self.assertEqual(self.tree_digest(), before, 'ack --read-only changed state')
+        self.assertEqual(self.anchor_attempts()['one']['phase'], 'committed')
+        self.rt('ack')
+        self.assertNotEqual(self.tree_digest(), before, 'control: plain ack demotes the attempt, so it must change state')
+        self.assertEqual(self.anchor_attempts()['one']['phase'], 'unknown')
 
 
 if __name__ == '__main__':

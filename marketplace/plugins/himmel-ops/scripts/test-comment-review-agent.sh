@@ -8,16 +8,18 @@ ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1"; fails=$((fails + 1)); }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: [$2]!=[$3]"; fi; }
 
-SICKO_BLOB=c311add9b48042d4323fb75fae95d09799165642
-NOCOMMENTS_BLOB=8cc96cdf14287967f4685f7aed32804bd467b574
+SICKO_BLOB=73f3f3a0655f9e25d6ca849ade2704591b941bea
+NOCOMMENTS_BLOB=4738fabdc7df1d14d42be189b387267c74773a92
 
 [ -f "$agent" ] || { bad "agents/comment-review.md exists"; echo "$fails failed"; exit 1; }
 
 front="$(awk 'NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { exit } f { print }' "$agent")"
 body="$(awk 'NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { f = 0; next } !f { print }' "$agent")"
 
-check "tools are exactly Read, Grep, Glob" "$(printf '%s\n' "$front" | sed -n 's/^tools: *//p')" "Read, Grep, Glob"
-check "model is sonnet" "$(printf '%s\n' "$front" | sed -n 's/^model: *//p')" "sonnet"
+check "tools are exactly Read, WebFetch, WebSearch" "$(printf '%s\n' "$front" | sed -n 's/^tools: *//p')" "Read, WebFetch, WebSearch"
+check "model is haiku" "$(printf '%s\n' "$front" | sed -n 's/^model: *//p')" "haiku"
+check "effort is medium" "$(printf '%s\n' "$front" | sed -n 's/^effort: *//p')" "medium"
+case "$body" in *"Keep working until everything asked for is done; stop to ask only when you cannot go on."*) ok "the body carries the keep-working paragraph" ;; *) bad "the body must carry the keep-working paragraph" ;; esac
 check "name is comment-review" "$(printf '%s\n' "$front" | sed -n 's/^name: *//p')" "comment-review"
 
 case "$body" in *"report-only rule overrides"*) ok "the body names the report-only override" ;; *) bad "the body must name the report-only override" ;; esac

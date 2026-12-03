@@ -1115,6 +1115,51 @@ if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'FAILED (no 
 else
     fail "C33 no-room refusal -> $c33_line"
 fi
+c33_lock_row() {
+    printf '{"ts":"%s","head":"aaa","graph_head":null,"merges_behind":null,"action":"failed","pr":null,"duration_s":97,"error":"%s"}\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" > "$t/handover/.graph-cadence/ledger.jsonl"
+    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" HIMMEL_API_CREDIT_CONFIG="$t/api-credit.json" bash "$DOC" --no-color 2>&1)"
+    c33_line="$(printf '%s' "$out" | grep -A1 'C33-graph-stale')"
+}
+no_room_err='semantic-update.sh exited 2: semantic-update: refusing the batch: auto routing: no account has room ({\"verdict\":\"SKIPPED-BANK\",\"reason\":\"no-account-with-headroom\"}) semantic-update: submitting the batch failed (rc 2)'
+walk_err='semantic-update.sh exited 2: semantic-update: refusing the batch: the credit state of account A cannot be read ({\"verdict\":\"SKIPPED-BANK\",\"reason\":\"no-account-with-headroom\",\"rows\":[{\"account\":\"A\",\"verdict\":\"BANK-UNKNOWN\",\"reason\":\"ledger-locked-or-unwritable\"}]}); the walk stops'
+status_err='api credit-state: ledger-locked-or-unwritable (/x/ledger.json.lock age 18000s, empty, holder unrecorded)'
+printf '{"ledger_path":"%s/credit/ledger.json"}\n' "$t" > "$t/api-credit.json"
+mkdir -p "$t/credit/ledger.json.lock"
+touch -t 202601010000 "$t/credit/ledger.json.lock"
+for c33_case in "$no_room_err" "$walk_err"; do
+    c33_lock_row "$c33_case"
+    if grepq "$c33_line" -F "WARN C33-graph-stale" && grepq "$c33_line" -F "clear the lock before topping up" \
+        && grepq "$c33_line" -E "FAILED \(credit ledger locked: $t/credit/ledger.json.lock, age [0-9]+d\)" \
+        && ! grepq "$c33_line" -F 'credit room' && ! grepq "$c33_line" -F 'top it up'; then
+        pass "C33 -> WARN names the locked ledger and its age, not missing credit"
+    else
+        fail "C33 locked ledger -> $c33_line"
+    fi
+done
+touch "$t/credit/ledger.json.lock"
+c33_lock_row "$no_room_err"
+if grepq "$c33_line" -F 'WARN C33-graph-stale' && grepq "$c33_line" -F 'no single command fixes a credit refusal' \
+    && grepq "$c33_line" -F 'FAILED (no API account has credit room)'; then
+    pass "C33 -> a lock younger than the bound keeps the credit-room wording"
+else
+    fail "C33 young lock -> $c33_line"
+fi
+rmdir "$t/credit/ledger.json.lock" || fail "C33 removed-lock setup failed"
+c33_lock_row "$status_err"
+if grepq "$c33_line" -F 'WARN C33-graph-stale' && grepq "$c33_line" -F 'check that the ledger folder is writable' \
+    && grepq "$c33_line" -F 'FAILED (credit ledger locked at that fire: lock age 18000s;'; then
+    pass "C33 -> WARN takes the lock age from the reason line once the lock is gone"
+else
+    fail "C33 locked reason line -> $c33_line"
+fi
+c33_lock_row "$walk_err"
+if grepq "$c33_line" -F 'WARN C33-graph-stale' && grepq "$c33_line" -F 'check that the ledger folder is writable' \
+    && grepq "$c33_line" -F 'FAILED (credit ledger locked or unwritable at that fire: lock age not recorded;'; then
+    pass "C33 -> WARN names a locked or unwritable ledger whose error records no age"
+else
+    fail "C33 locked walk with no lock left -> $c33_line"
+fi
 # a cadence alert whose Telegram send failed is its own WARN.
 mkdir -p "$t/home/.himmel/state"
 printf '2026-10-23T14:35:00Z graph-cadence semantic-failed\n' > "$t/home/.himmel/state/cadence-alert-send-failed"
@@ -1997,6 +2042,7 @@ c79_setup() {   # <cache hooks.json content>
     printf '{"name":"himmel","plugins":[{"name":"p1","source":"./plugins/p1"}]}\n' > "$c79_t/repo/marketplace/.claude-plugin/marketplace.json"
     printf '{"name":"p1","version":"1.0.0"}\n' > "$c79_t/repo/marketplace/plugins/p1/.claude-plugin/plugin.json"
     printf '%s\n' "$c79_main" > "$c79_t/repo/marketplace/plugins/p1/hooks/hooks.json"
+    cp -R "$c79_t/repo/marketplace/plugins/p1/." "$c79_t/claude/plugins/cache/himmel/p1/1.0.0/"
     printf '%s\n' "$1" > "$c79_t/claude/plugins/cache/himmel/p1/1.0.0/hooks/hooks.json"
     printf '{"version":2,"plugins":{"p1@himmel":[{"scope":"user","installPath":"%s","version":"1.0.0"}]}}\n' \
         "$c79_t/claude/plugins/cache/himmel/p1/1.0.0" > "$c79_t/claude/plugins/installed_plugins.json"
@@ -2061,6 +2107,138 @@ else
 fi
 rm -rf "$c79_t"
 
+c79_paths() { c79_tree="$c79_t/repo/marketplace/plugins/p1"; c79_cachedir="$c79_t/claude/plugins/cache/himmel/p1/1.0.0"; }
+c79_run() { CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1; }
+
+echo "== C79 (11344-e1): an agents/ drift -> WARN naming the file =="
+c79_setup "$c79_main"; c79_paths
+mkdir -p "$c79_tree/agents" "$c79_cachedir/agents"
+printf 'new\n' > "$c79_tree/agents/a.md"; printf 'old\n' > "$c79_cachedir/agents/a.md"
+out="$(c79_run)"
+if grepq "$out" 'WARN C79-plugin-cache-drift' && grepq "$out" -F 'agents/a.md'; then
+    pass "(11344-e1) agents/ drift -> WARN naming the file"
+else
+    fail "(11344-e1) -> $(printf '%s' "$out" | grep -A1 C79)"
+fi
+rm -rf "$c79_t"
+
+echo "== C79 (11344-e2): a cache-only node_modules/ -> OK =="
+c79_setup "$c79_main"; c79_paths
+mkdir -p "$c79_cachedir/node_modules/x"; printf 'x\n' > "$c79_cachedir/node_modules/x/index.js"
+out="$(c79_run)"
+if grepq "$out" 'OK   C79-plugin-cache-drift' && ! grepq "$out" 'WARN C79-plugin-cache-drift'; then
+    pass "(11344-e2) node_modules/ -> OK"
+else
+    fail "(11344-e2) -> $(printf '%s' "$out" | grep -A1 C79)"
+fi
+rm -rf "$c79_t"
+
+echo "== C79 (11344-e3): an unreadable checkout dir -> WARN cannot compare =="
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP (11344-e3): running as root"
+else
+    c79_setup "$c79_main"; c79_paths
+    mkdir -p "$c79_tree/agents"; printf 'a\n' > "$c79_tree/agents/a.md"
+    chmod 000 "$c79_tree/agents"
+    out="$(c79_run)"
+    chmod 755 "$c79_tree/agents"
+    if grepq "$out" 'WARN C79-plugin-cache-drift' && grepq "$out" -F 'cannot compare'; then
+        pass "(11344-e3) unreadable tree -> WARN cannot compare"
+    else
+        fail "(11344-e3) -> $(printf '%s' "$out" | grep -A1 C79)"
+    fi
+    rm -rf "$c79_t"
+fi
+
+echo "== C79 (11344-e4): a file the cache lacks is drift, not a failed compare =="
+c79_setup "$c79_main"; c79_paths
+mkdir -p "$c79_tree/agents"; printf 'n\n' > "$c79_tree/agents/new.md"
+out="$(c79_run)"
+if grepq "$out" 'WARN C79-plugin-cache-drift' && grepq "$out" -F 'agents/new.md' && ! grepq "$out" -F 'cannot compare'; then
+    pass "(11344-e4) added file -> WARN naming it"
+else
+    fail "(11344-e4) -> $(printf '%s' "$out" | grep -A1 C79)"
+fi
+rm -rf "$c79_t"
+
+c79_want_warn() {
+    out="$(c79_run)"
+    if grepq "$out" 'WARN C79-plugin-cache-drift' && grepq "$out" -F "$2"; then
+        pass "$1"
+    else
+        fail "$1 -> $(printf '%s' "$out" | grep -A1 C79)"
+    fi
+    rm -rf "$c79_t"
+}
+echo "== C79 (11344-e5): a checkout git cannot read -> WARN cannot compare =="
+c79_setup "$c79_main"; c79_paths
+printf 'gitdir: %s/nonexistent\n' "$c79_t" > "$c79_t/repo/.git"
+c79_want_warn "(11344-e5) unreadable git checkout -> WARN cannot compare" 'cannot compare'
+
+echo "== C79 (11344-e6): a script that lost its executable bit -> WARN naming it =="
+c79_setup "$c79_main"; c79_paths
+mkdir -p "$c79_tree/bin" "$c79_cachedir/bin"
+printf 'x\n' > "$c79_tree/bin/tool"; cp "$c79_tree/bin/tool" "$c79_cachedir/bin/tool"; chmod 755 "$c79_tree/bin/tool"
+c79_want_warn "(11344-e6) mode drift -> WARN naming the file" 'bin/tool'
+
+echo "== C79 (11344-e7): a shipped symlink the cache lacks -> WARN naming it =="
+c79_setup "$c79_main"; c79_paths
+mkdir -p "$c79_tree/agents"
+ln -s ../hooks/hooks.json "$c79_tree/agents/link.json"
+c79_want_warn "(11344-e7) missing symlink -> WARN naming it" 'agents/link.json'
+
+echo "== C79 (11344-e8): a cache-only symlink is not drift, since the repair never removes a link =="
+c79_setup "$c79_main"; c79_paths
+ln -s hooks/hooks.json "$c79_cachedir/runtime-link.json"
+out="$(c79_run)"
+if grepq "$out" 'OK   C79-plugin-cache-drift' && ! grepq "$out" 'WARN C79-plugin-cache-drift'; then
+    pass "(11344-e8) cache-only symlink -> OK"
+else
+    fail "(11344-e8) -> $(printf '%s' "$out" | grep -A1 C79)"
+fi
+rm -rf "$c79_t"
+
+echo "== C79 (11344-e9): a dangling .git link is still a git checkout -> WARN cannot compare =="
+c79_setup "$c79_main"; c79_paths
+ln -s "$c79_t/nonexistent" "$c79_t/repo/.git"
+c79_want_warn "(11344-e9) dangling .git link -> WARN cannot compare" 'cannot compare'
+
+echo "== C79 (11344-e10): a plugin file with a newline in its name -> WARN cannot compare =="
+c79_setup "$c79_main"; c79_paths
+mkdir -p "$c79_tree/agents" "$c79_cachedir/agents"
+c79_odd=$'agents/a\nb.md'
+printf 'n\n' > "$c79_tree/$c79_odd"; cp "$c79_tree/$c79_odd" "$c79_cachedir/$c79_odd"
+c79_want_warn "(11344-e10) newline in a file name -> WARN cannot compare" 'cannot compare'
+
+echo "== C79 (11344-e11): a tracked file whose name git quotes -> WARN cannot compare =="
+c79_setup "$c79_main"; c79_paths
+mkdir -p "$c79_tree/agents"
+printf 'q\n' > "$c79_tree/"$'agents/a\tb.md'
+if git init -q "$c79_t/repo" && git -C "$c79_t/repo" add -A; then
+    c79_want_warn "(11344-e11) git-quoted tracked name -> WARN cannot compare" 'cannot compare'
+else
+    fail "(11344-e11) setup: git fixture failed"; rm -rf "$c79_t"
+fi
+
+echo "== C79 (11344-e12): the compare lib missing from both places -> WARN naming it =="
+c79_setup "$c79_main"; c79_paths
+c79_bare="$c79_t/bare"
+mkdir -p "$c79_bare/lib"
+for c79_e in "$(dirname "$DOC")"/*; do
+    case "${c79_e##*/}" in lib|himmel-doctor.sh) ;; *) ln -s "$c79_e" "$c79_bare/${c79_e##*/}" ;; esac
+done
+for c79_e in "$(dirname "$DOC")"/lib/*; do
+    [ "${c79_e##*/}" = plugin-cache-drift.sh ] || ln -s "$c79_e" "$c79_bare/lib/${c79_e##*/}"
+done
+cp "$DOC" "$c79_bare/himmel-doctor.sh"
+out="$(CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$c79_bare/himmel-doctor.sh" --only C79 --no-color --root "$c79_t/repo" 2>&1)"
+if grepq "$out" 'WARN C79-plugin-cache-drift' && grepq "$out" -F 'plugin-cache-drift.sh missing'; then
+    pass "(11344-e12) missing lib -> WARN naming it"
+else
+    fail "(11344-e12) -> $(printf '%s' "$out" | grep -A1 C79)"
+fi
+rm -rf "$c79_t"
+
 # --- C40: qmd vector-search health ------------------------------
 # Seam: HIMMEL_DOCTOR_QMD_CURL (the curl binary C40 uses, default `curl`). The
 # stub answers by C40_MODE and logs each call's -m bound + JSON-RPC method, so a
@@ -2071,12 +2249,16 @@ c40_setup() {
     c40_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c40.XXXXXX")" || { fail "C40 setup: mktemp -d failed"; exit 1; }
     cat > "$c40_t/curl" <<'STUB'
 #!/usr/bin/env bash
-m=""; d=""; w=""; k=""
+m=""; d=""; w=""; k=""; np=""; gl=no; qf=no
+[ "${1:-}" = -q ] && qf=yes
 while [ $# -gt 0 ]; do
-    case "$1" in -m) m="$2"; shift ;; -d) d="$2"; shift ;; -w) w="$2"; shift ;; -K) k=$(cat) ;; esac
+    case "$1" in -m) m="$2"; shift ;; -d) d="$2"; shift ;; -w) w="$2"; shift ;; -K) k=$(cat) ;; --noproxy) np="$2"; shift ;; -g|--globoff) gl=yes ;; esac
     shift
 done
 mode="${C40_MODE:-ok}"
+case "$k" in *"Authorization: Bearer tok-for-the-test-only"*) hdr_auth=yes ;; *) hdr_auth=no ;; esac
+case "$d" in *'"method":"initialize"'*) hdr_call=init ;; *) hdr_call=vec ;; esac
+[ -n "${C40_HDR_LOG:-}" ] && echo "$hdr_call auth=$hdr_auth noproxy=${np:-none} glob=$gl q=$qf" >> "$C40_HDR_LOG"
 # Like real curl, `-w %{http_code}` appends the status AFTER the body ("000" when
 # no HTTP exchange happened); finish <code> [rc] models that and exits.
 finish() { [ -n "$w" ] && printf '%s' "$1"; exit "${2:-0}"; }
@@ -2091,7 +2273,7 @@ case "$d" in
     *'"method":"initialize"'*)
         echo "init m=$m" >> "$C40_LOG"
         case "$mode" in
-            down) finish 000 7 ;;
+            down|downfb|downstart) finish 000 7 ;;
             inithang) finish 000 28 ;;
             slowinit) [ "${m:-0}" -lt 8 ] && finish 000 28 ;;
             reset) finish 000 52 ;;
@@ -2125,26 +2307,55 @@ exit 0
 STUB
     chmod +x "$c40_t/curl"
     : > "$c40_t/log"
+    # the alert sender stub: one line per delivered alert, never the real Telegram path
+    cat > "$c40_t/send" <<'SEND'
+#!/usr/bin/env bash
+printf '%s %s\n' "${HIMMEL_ALERT_KIND:-}" "$1" >> "$C40_SENT"
+SEND
+    chmod +x "$c40_t/send"; : > "$c40_t/sent"
+    mkdir -p "$c40_t/qmdbin"; printf '#!/usr/bin/env bash\nexit 0\n' > "$c40_t/qmdbin/qmd"; chmod +x "$c40_t/qmdbin/qmd"
+    c40_nq_path=""
+    local d
+    IFS=: read -ra c40_path_dirs <<< "$PATH"
+    for d in "${c40_path_dirs[@]}"; do [ -x "$d/qmd" ] || c40_nq_path="${c40_nq_path:+$c40_nq_path:}$d"; done
 }
 # C40 composes himmelctl status's qmd-daemon item, so a case feeds it
-# a status fixture (DOCTOR_STATUS_JSON) instead of running a 13s real status. The
-# item's verdict mirrors what the status probe reads off the same stub curl
-# (covered in test-wizard-qmd-daemon.sh): refused -> absent, wedged/foreign/empty
-# reply -> degraded, anything that answers initialize -> present.
+# a status fixture (DOCTOR_STATUS_JSON) instead of running a 13s real status.
 c40_status() { # <desired true|false> <actual> <detail> — writes $c40_t/status.json
     jq -n --argjson d "$1" --arg a "$2" --arg t "$3" '{items:[{id:"qmd-daemon",desired:$d,actual:$a,detail:$t}]}' > "$c40_t/status.json"
 }
+c40_probe_fixture() {
+    local p="$c40_nq_path" node_bin
+    local item_id=qmd-daemon # t13b-ok: manifest item id passed to the probe, starts nothing
+    node_bin="$(command -v node)" || { fail "C40 probe fixture: node required"; return 1; }
+    [ "$2" = yes ] && p="$c40_t/qmdbin:$p"
+    env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE -u BUN_INSTALL \
+        PATH="$p" HOME="$c40_t/home" C40_MODE="$1" C40_LOG=/dev/null HIMMEL_DOCTOR_QMD_CURL="$c40_t/curl" HIMMEL_DOCTOR_QMD_URL=http://localhost:1/mcp \
+        "$node_bin" -e '
+const fs = require("fs"); const [root, id] = process.argv.slice(1);
+const { runProbe } = require(root + "/scripts/himmelctl/lib/probes.js");
+const item = JSON.parse(fs.readFileSync(root + "/scripts/install/manifest.json", "utf8")).items.find((i) => i.id === id);
+const v = runProbe(item, { repoRoot: root, targetPath: root, scope: "user", env: process.env });
+console.log(JSON.stringify({ items: [{ id, desired: true, actual: v.actual, detail: v.detail }] }));
+' "$REPO_ROOT" "$item_id" > "$c40_t/status.json"
+}
 c40_run() { # <mode>
     case "$1" in
-        down) c40_status true absent "no qmd daemon answering on the url (qmd is optional)" ;;
+        down) c40_probe_fixture down "${C40_QMD_SETUP:-yes}" ;;
+        probeok) c40_probe_fixture probeok yes ;;
+        downfb) rm -f "$c40_t/status.json" ;;
+        downstart) c40_status true starting "the qmd daemon is starting (start marker 5s old)" ;;
         inithang) c40_status true degraded "a process accepted the connection but did not answer initialize within 10s -- wedged" ;;
-        reset|empty204) c40_status true degraded "a process returned no usable initialize reply (curl rc=52, HTTP 204)" ;;
+        reset) c40_status true degraded "a process returned no usable initialize reply (curl rc=52, HTTP 000)" ;;
+        empty204) c40_status true degraded "a process returned no usable initialize reply (curl rc=0, HTTP 204)" ;;
+        spawnerr) c40_status true degraded "a process returned no usable initialize reply (curl rc=null, HTTP unknown)" ;;
         foreign) c40_status true degraded "a process answers but it is NOT qmd (initialize reply has no qmd serverInfo)" ;;
         *) c40_status true present "initialize answered in 0.3s" ;;
     esac
     # CI runners export XDG_CONFIG_HOME, which would point the token path past the fixture HOME.
     env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE \
         PATH="$FAKEBIN:$PATH" C40_MODE="$1" C40_PENDING="${C40_PENDING:-12}" C40_LOG="$c40_t/log" HIMMEL_DOCTOR_QMD_CURL="$c40_t/curl" DOCTOR_STATUS_JSON="$c40_t/status.json" \
+        C40_SENT="$c40_t/sent" CADENCE_ALERT_SEND_CMD="$c40_t/send" HIMMEL_DOCTOR_QMD_BIN="${C40_QMD_BIN:-$c40_t/qmdbin/qmd}" \
         CLAUDE_DIR="$c40_t/claude" HOME="$c40_t/home" bash "$DOC" --no-color 2>&1
 }
 c40_precond() { # <mode> — the stub must answer the init payload the way the mode says
@@ -2198,6 +2409,38 @@ if grepq "$out" 'OK   C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec'; then
     pass "C40 with the token file -> initialize and vec probe authenticate -> OK"
 else
     fail "C40 with the token file -> $(printf '%s' "$out" | grep -A1 C40)"
+fi
+rm -rf "$c40_t"
+
+echo "== C40: the bearer goes only to a loopback qmd and never through a proxy (HIMMEL-10299, RED) =="
+c40_setup
+mkdir -p "$c40_t/home/.config/qmd"; printf 'tok-for-the-test-only\n' > "$c40_t/home/.config/qmd/http-token"; chmod 600 "$c40_t/home/.config/qmd/http-token"
+: > "$c40_t/hdr"
+out="$(C40_HDR_LOG="$c40_t/hdr" c40_run ok)"
+if [ "$(grep -c '^init auth=yes noproxy=\* glob=yes q=yes$' "$c40_t/hdr")" -eq 1 ] && [ "$(grep -c '^vec auth=yes noproxy=\* glob=yes q=yes$' "$c40_t/hdr")" -eq 1 ] && [ "$(wc -l < "$c40_t/hdr")" -eq 2 ]; then
+    pass "C40 loopback url -> initialize and vec calls carry the bearer, -q first, --noproxy '*' and -g"
+else
+    fail "C40 loopback url -> calls: $(tr '\n' ';' < "$c40_t/hdr")"
+fi
+: > "$c40_t/hdr"
+out="$(HIMMEL_DOCTOR_QMD_URL=http://qmd.example.invalid:8181/mcp C40_HDR_LOG="$c40_t/hdr" c40_run ok)"
+if [ "$(wc -l < "$c40_t/hdr")" -ge 1 ] && ! grep -q 'auth=yes' "$c40_t/hdr"; then
+    pass "C40 non-loopback url with a token file -> no call carries the bearer"
+else
+    fail "C40 non-loopback url -> calls: $(tr '\n' ';' < "$c40_t/hdr")"
+fi
+: > "$c40_t/hdr"
+out="$(HIMMEL_DOCTOR_QMD_URL='http://{a@localhost:8181/,evil.example:8181/}' C40_HDR_LOG="$c40_t/hdr" c40_run ok)"
+if [ "$(grep -c 'auth=yes' "$c40_t/hdr")" -ge 1 ] && ! grep 'auth=yes' "$c40_t/hdr" | grep -qv 'glob=yes'; then
+    pass "C40 brace url that passes the loopback host check -> every bearer call has -g, curl cannot expand the braces"
+else
+    fail "C40 brace url -> calls: $(tr '\n' ';' < "$c40_t/hdr")"
+fi
+out="$(HIMMEL_DOCTOR_QMD_URL=http://qmd.example.invalid:8181/mcp c40_run auth)"
+if grepq "$out" 'WARN C40-qmd-vec.*HTTP 401.*readable one was not sent' && ! grepq "$out" 'none is readable'; then
+    pass "C40 401 on a remote url with a readable token -> WARN says the token was held back, not that none is readable"
+else
+    fail "C40 401 on a remote url -> $(printf '%s' "$out" | grep -A1 C40)"
 fi
 rm -rf "$c40_t"
 
@@ -2505,16 +2748,104 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40: no daemon answering -> INFO skip, no vec probe sent, no WARN =="
+echo "== C40 (HIMMEL-10928): refused connection where qmd is set up -> WARN naming the url, never 'optional' (RED) =="
 c40_setup
 if ! c40_precond down; then fail "C40 down: precondition — stub did not fail init"
 else
     out="$(c40_run down)"
-    if grepq "$out" 'INFO C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec' && ! grep -q '^vec ' "$c40_t/log"; then
-        pass "C40 no daemon -> INFO skip (qmd is optional), no vec probe"
+    c40_line="$(printf '%s' "$out" | grep -A1 C40-qmd-vec)"
+    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$c40_line" -F 'localhost:1/mcp' && grepq "$c40_line" 'not answering' \
+        && ! grepq "$c40_line" 'optional' && ! grep -q '^vec ' "$c40_t/log"; then
+        pass "C40 refused, qmd set up -> WARN naming the url, no 'optional', no vec probe"
     else
-        fail "C40 no daemon -> $(printf '%s' "$out" | grep -A1 C40) log=$(tr '\n' ' ' < "$c40_t/log")"
+        fail "C40 refused, qmd set up -> $c40_line status=$(cat "$c40_t/status.json")"
     fi
+fi
+rm -rf "$c40_t"
+
+echo "== C40 (HIMMEL-10928): refused connection on a station with no qmd setup -> INFO skip, qmd is optional =="
+c40_setup
+out="$(C40_QMD_SETUP=no c40_run down)"
+if grepq "$out" 'INFO C40-qmd-vec.*qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec' && ! grep -q '^vec ' "$c40_t/log"; then
+    pass "C40 refused, no qmd setup -> INFO skip (qmd is optional), no vec probe"
+else
+    fail "C40 refused, no qmd setup -> $(printf '%s' "$out" | grep -A1 C40) status=$(cat "$c40_t/status.json")"
+fi
+rm -rf "$c40_t"
+
+echo "== C40 (HIMMEL-10928): qmd set up and answering, verdict from the real probe -> OK, no WARN =="
+c40_setup
+out="$(c40_run probeok)"
+if grepq "$out" 'OK   C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec' && grep -q '"actual":"present"' "$c40_t/status.json"; then
+    pass "C40 qmd up (real probe present) -> OK, no WARN"
+else
+    fail "C40 qmd up -> $(printf '%s' "$out" | grep -A1 C40) status=$(cat "$c40_t/status.json")"
+fi
+rm -rf "$c40_t"
+
+echo "== C40 (HIMMEL-10933): a refused connection where qmd is set up sends ONE alert per outage, re-armed once qmd answers (RED) =="
+c40_setup
+c40_run down >/dev/null; c40_run down >/dev/null
+c40_n1="$(grep -c . "$c40_t/sent")"
+c40_msg="$(head -n1 "$c40_t/sent")"
+c40_run probeok >/dev/null
+c40_run down >/dev/null
+c40_n2="$(grep -c . "$c40_t/sent")"
+c40_run iserror >/dev/null
+c40_run down >/dev/null
+c40_n3="$(grep -c . "$c40_t/sent")"
+c40_run empty204 >/dev/null
+c40_run down >/dev/null
+c40_n4="$(grep -c . "$c40_t/sent")"
+c40_run inithang >/dev/null
+c40_run down >/dev/null
+c40_n5="$(grep -c . "$c40_t/sent")"
+c40_run reset >/dev/null
+c40_run spawnerr >/dev/null
+c40_run down >/dev/null
+c40_n6="$(grep -c . "$c40_t/sent")"
+if [ "$c40_n1" = 1 ] && printf '%s' "$c40_msg" | grep -Fq 'cadence:qmd-outage qmd-outage: ' && printf '%s' "$c40_msg" | grep -Fq 'not answering' \
+    && grep -Fq 'qmd-outage' "$c40_t/home/.himmel/state/cadence-alerts.log" && [ "$c40_n2" = 2 ] && [ "$c40_n3" = 3 ] && [ "$c40_n4" = 4 ] && [ "$c40_n5" = 4 ] && [ "$c40_n6" = 4 ]; then
+    pass "C40 refused, qmd set up -> exactly one alert across two runs, a second after the daemon answered in between"
+else
+    fail "C40 outage alert -> after two refused runs: $c40_n1 sent (want 1), after recovery and a new outage: $c40_n2 (want 2), after a daemon that answered but failed its vec query and a third outage: $c40_n3 (want 3), after a status-reported empty 204 reply and a fourth outage: $c40_n4 (want 4), a status-reported timeout (not an answer) between the fourth and a fifth refused run: $c40_n5 (want 4, no second alert for one outage), after the real probes.js no-exchange details (rc=52 HTTP 000, rc=null HTTP unknown) and another refused run: $c40_n6 (want 4); first message [$c40_msg]"
+fi
+rm -rf "$c40_t"
+
+echo "== C40 (HIMMEL-10933): a refused connection with no qmd setup, or a starting daemon, sends no alert =="
+c40_setup
+out_a="$(C40_QMD_SETUP=no c40_run down)"
+out_b="$(c40_run downstart)"
+if [ ! -s "$c40_t/sent" ] && grepq "$out_a" 'INFO C40-qmd-vec' && ! grepq "$out_a" 'WARN C40-qmd-vec' \
+    && grepq "$out_b" 'INFO C40-qmd-vec.*is starting' && ! grepq "$out_b" 'WARN C40-qmd-vec'; then
+    pass "C40 no qmd setup / daemon starting -> no alert"
+else
+    fail "C40 no-alert cases -> sent: $(cat "$c40_t/sent")"
+fi
+rm -rf "$c40_t"
+
+echo "== C40 (HIMMEL-10933): status unreadable and the connection refused where qmd is set up -> WARN naming the url, never 'optional', one alert (RED) =="
+c40_setup
+if ! c40_precond down; then fail "C40 downfb: precondition — stub did not fail init"
+else
+    out="$(c40_run downfb)"; c40_run downfb >/dev/null
+    c40_line="$(printf '%s' "$out" | grep -A1 C40-qmd-vec)"
+    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$c40_line" -F 'localhost:8181/mcp' && grepq "$c40_line" 'not answering' \
+        && ! grepq "$c40_line" 'optional' && [ "$(grep -c . "$c40_t/sent")" = 1 ]; then
+        pass "C40 fallback refused, qmd set up -> WARN, no 'optional', one alert across two runs"
+    else
+        fail "C40 fallback refused, qmd set up -> $c40_line sent=$(grep -c . "$c40_t/sent")"
+    fi
+fi
+rm -rf "$c40_t"
+
+echo "== C40 (HIMMEL-10933): status unreadable and the connection refused with no qmd setup -> INFO skip, no alert =="
+c40_setup
+out="$(C40_QMD_BIN="$c40_t/no-such-qmd" c40_run downfb)"
+if grepq "$out" 'INFO C40-qmd-vec.*qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/sent" ]; then
+    pass "C40 fallback refused, no qmd setup -> INFO skip (qmd is optional), no alert"
+else
+    fail "C40 fallback refused, no qmd setup -> $(printf '%s' "$out" | grep -A1 C40) sent=$(cat "$c40_t/sent")"
 fi
 rm -rf "$c40_t"
 

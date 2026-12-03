@@ -16,7 +16,7 @@
 
 Exit 0 ok, 2 usage, 3 refusal (with a one-line reason on stderr).
 """
-import argparse, hashlib, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
+import argparse, hashlib, json, os, re, shlex, shutil, sqlite3, subprocess, sys, tempfile, time
 
 DIGEST_SCHEMA = "qmd-corpus-digest/1"
 # Every table the pinned qmd layout may hold, by class. llm_cache is the one application-cache
@@ -29,6 +29,7 @@ CORPUS_TABLES = {
     "vector_rows", "vector_collection_ids",
     "documents_fts_config", "documents_fts_content", "documents_fts_data", "documents_fts_docsize", "documents_fts_idx",
     "vectors_by_collection_chunks", "vectors_by_collection_info", "vectors_by_collection_rowids",
+    "processor_specs", "processor_modes", "processor_sources", "processor_outputs",
 }
 VIRTUAL_TABLES = {"documents_fts", "vectors_by_collection"}
 VEC_CHUNK_RE = re.compile(r"^vectors_by_collection_vector_chunks\d\d$")
@@ -121,12 +122,52 @@ def snapshot(src, dest):
     os.chmod(dest, 0o600)
 
 
-def qmd_paths(qmd):
+def qmd_exe(qmd):
+    """The real qmd executable. A himmel wrapper (FORK_BIN=...) is followed to the fork's bin/qmd."""
     real = os.path.realpath(qmd)
-    dist = os.path.normpath(os.path.join(os.path.dirname(real), "..", "dist"))
-    if not os.path.isfile(os.path.join(dist, "collections.js")):
-        raise Refuse("pinned qmd has no dist/collections.js next to %s" % real)
-    return real, dist
+    try:
+        with open(real, "r", errors="replace") as f:
+            head = f.read(4096).splitlines()
+    except OSError:
+        head = []
+    if len(head) > 1 and head[1].startswith("# himmel-qmd-wrapper:"):
+        m = re.search(r"^FORK_BIN=(.+)$", "\n".join(head), re.M)
+        if m:
+            try:
+                words = shlex.split(m.group(1))
+            except ValueError:
+                words = []
+            if len(words) == 1:
+                real = os.path.realpath(words[0])
+    return real
+
+
+def qmd_root(qmd, need_vec0=False, check_schema=False):
+    real = qmd_exe(qmd)
+    if not os.path.isfile(real):
+        raise Refuse("pinned qmd executable %s does not exist" % real)
+    root = os.path.normpath(os.path.join(os.path.dirname(real), ".."))
+    if not os.path.isfile(os.path.join(root, "dist", "collections.js")):
+        raise Refuse("pinned qmd has no dist/collections.js under %s" % root)
+    if need_vec0 and not os.path.isfile(os.path.join(root, "node_modules", "sqlite-vec-linux-x64", "vec0.so")):
+        raise Refuse("pinned qmd has no sqlite-vec-linux-x64/vec0.so under %s" % root)
+    if check_schema:
+        known = CORPUS_TABLES | CACHE_TABLES | VIRTUAL_TABLES
+        unknown = set()
+        for dp, _, fs in os.walk(os.path.join(root, "dist")):
+            for fn in fs:
+                if fn.endswith(".js"):
+                    with open(os.path.join(dp, fn), "r", errors="replace") as f:
+                        unknown |= set(re.findall(r"CREATE TABLE IF NOT EXISTS\s+[\"'`]?(\w+)", f.read(), re.I)) - known
+        if unknown:
+            raise Refuse("pinned qmd creates table %s unknown to %s (the install's schema is newer than the digest schema)"
+                         % (", ".join(sorted(unknown)), DIGEST_SCHEMA))
+    return root
+
+
+def qmd_paths(qmd):
+    root = qmd_root(qmd)
+    return qmd_exe(qmd), os.path.join(root, "dist")
 
 
 LOADER_JS = r"""
@@ -283,6 +324,7 @@ def main(argv):
     a.add_argument("--seal", required=True)
     a = sub.add_parser("verify"); a.add_argument("db"); a.add_argument("--seal", required=True)
     a = sub.add_parser("disposable"); a.add_argument("master"); a.add_argument("dest"); a.add_argument("--seal", required=True)
+    a = sub.add_parser("qmd-root"); a.add_argument("qmd"); a.add_argument("--need-vec0", action="store_true"); a.add_argument("--check-schema", action="store_true")
     a = sub.add_parser("h0"); a.add_argument("--graph", required=True); a.add_argument("--h0", required=True)
     args = p.parse_args(argv)
     try:
@@ -297,6 +339,8 @@ def main(argv):
             print(verify(args.db, args.seal))
         elif args.cmd == "disposable":
             print(json.dumps(disposable(args.master, args.dest, args.seal)))
+        elif args.cmd == "qmd-root":
+            print(qmd_root(args.qmd, args.need_vec0, args.check_schema))
         elif args.cmd == "h0":
             print(h0(args.graph, args.h0))
     except Refuse as e:

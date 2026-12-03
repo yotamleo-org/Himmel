@@ -1,6 +1,6 @@
 # Chief section — trust-path PRs and cutting a pre-release tag
 
-Read on demand from `chief-template.md` `## Merges`. Moved verbatim from the template.
+Read on demand after `merge-go.md` (the first `READY`). Moved verbatim from the template.
 
 **Review threads a worker could not resolve.** A worker resolves each answered
 thread itself with
@@ -55,10 +55,27 @@ the worker `cd`s out, sends `WRAPPED` and releases its lock. A merge that exits
 non-zero is not `MERGED`: send the worker the exit and reason instead, and it
 stays held. Native workers merge themselves on your GO.
 
-**Native workers: the GO message names the GO file.** `chief-kit/verdict-go.sh`
-prints the worker message as `GO <pr> <head> - merge with: bash <merge script>
---jira-transition --go <GO file>`; send it as printed (with your token). After
-a bare GO run, give the worker the path it printed as its `--go` argument. A chief worker's
+**Native workers: `go.sh` delivers the GO.** A himmel merge GO (plain or
+`--trust-reviewed`) is sent to the PR's worker as a himmel-bus record,
+`GO <pr> <head> - merge with: bash <merge script> --jira-transition --go <GO file>`
+quoting the worker's token (your `workers:` span when usable, else its brief's RETASK line),
+through `chief-kit/go-deliver.sh`.
+Run `go.sh --doc <this chief doc>` (without it, the doc
+named by your `HIMMEL_BUS_NAME` is read). Before the GO path, `go.sh` prints one line:
+`SENT <pr> <head8> to <label> bus=#<n>` (nothing more to do), or `NOT-SENT <pr> <head8> reason=<slug>`:
+- `no-chief-doc`, `no-manifest`, `no-manifest-worker`: the doc, its `.fleet.json` or a manifest
+  row whose doc's newest `READY` or `MERGED` bullet names the PR is missing. Fix that and
+  re-run `go.sh`, or send the GO by hand.
+- `lane-<lane>`: a claudex or unknown-lane worker; you merge for it (above).
+- `no-token <label>`: no usable token in your span or the brief; send the GO by hand.
+- `no-session <label> (<n> live matches)` or `bus-failed <why>`: `go.sh` then prints a
+  `SENDMESSAGE to=<worker> :: <message>` line; send it as printed.
+- `no-library`: `go-deliver.sh` did not load; the GO stands, send it by hand.
+
+A brief marked `Merge: chief` is GOed by hand through `go.sh`, which delivers it.
+`chief-kit/verdict-go.sh` forwards `--doc` and prints `worker message: delivered (bus #<n>)`
+after a `SENT`; otherwise it prints the worker message without a token: send it with
+the token. Re-running `go.sh` sends again. A chief worker's
 `merge-on-green.sh` exits 17 without `--go`, or with the file of another PR or
 head, and prints the verified GO evidence, so the merge command shows the
 review it relies on (a merge with no visible review was denied as
@@ -67,6 +84,37 @@ merged nothing and exits 27, never a silent 0. If the classifier still denies a
 reviewed merge, the worker sends `BLOCKED`; do not run the denied merge for it
 (that launders the denial) and do not loosen any rule. The fallback is the
 claudex path above, tracked as a follow-up.
+
+**Many green PRs at once: `go-batch.sh`.** For every open PR whose native worker's
+newest bullet is `READY <pr> <head> GREEN`, run from the primary checkout by
+absolute path (add `--dry-run` first to see the rows):
+`bash <primary>/scripts/handover/chief-kit/go-batch.sh --doc <this chief doc> --fleet <fleet manifest>`
+(`--jobs <n>`, default 4, bounds the parallel `go.sh` runs). It reads the contract from
+the brief's last `Completes ticket:` line and holds a PR whose PR body says the
+other value, never guessing (a brief with no such line and a PR body with none is
+contract no, `contract-why=no-contract-on-record`, and the worker's message says why); holds a
+brief that says yes while the PR body leaves a remainder (a `Remaining:` or `owed ->` line, read by
+`pr_remainder.py` for the title's `[KEY]`), and holds a PR whose remainder is unreadable; holds a PR with a
+judge NO-GO on record unless a judge GO rules at its head; takes the judge qid from the newest verdict at the PR's
+head (delta no-op records included) and retries a plain GO that `go.sh` refuses
+for a trust path (exit 8) once with it; fast-forwards the primary checkout once
+before any `go.sh` runs (a checkout that cannot is exit 1, no GO written); runs each
+`go.sh` with `--no-deliver` and sends each worker its GO line itself, through `go-deliver.sh`,
+with its token: first the token record's (`worker-token.sh current <doc>`); only when the worker has
+no usable record, the one in your `workers:` span when it is usable
+(dash-joined parts such as `CJ-N1-b07851f7`, never `NONCE-UNKNOWN` or `@record`), else the first backticked value of
+the last `> **RETASK:**` line of its brief above `## Results`. A record that cannot be read prints
+`NO-TOKEN <pr> <label> (token record unreadable)` and never falls back. `auto-go.sh` follows the same rules: it
+escalates at check 9 when no source is usable or the record cannot be read, and its GO carries `--jira-transition` only for a
+contract-yes merge (a PR body that owes proof or lists `Remaining:` is contract no, and the GO message
+says `contract no: <why>`). It never writes a
+GO file itself: `go.sh` does, and re-runs `ready-check.sh` and every gate. Each PR
+prints one row: `GO-SENT`, `HOLD <pr> <head> <reason>` (stale head, no judge
+verdict, contract disagreement, a `merge-hold:` line, a lane you merge by hand),
+or `NO-TOKEN <pr> <label>` (no usable token: no GO written, nothing sent). A `GO-WRITTEN` row with
+`bus-failed` (exit 11) is a GO that stands: send its `SENDMESSAGE` line yourself.
+It does not read Jira labels or the chain plan: a PR on a planned dependency chain
+still needs `chain-plan.sh --go-check` first.
 
 **A red main and the merge gate.** A red main no longer stops a PR whose own CI
 passed: `merge-on-green.sh` prints one `MAIN-RED advisory:` line,
@@ -142,10 +190,17 @@ trust-reviewed GO.
 **Judge beside CI.** A worker sends `JUDGE-REQUEST <pr> <head>` when its head
 enters the final CI run, after the local `/pr-check` round is clean. Dispatch
 the trust or docs judge on that head then, in parallel with CI, rather than at
-`READY`; `READY <pr> <head> GREEN` follows CI green. Any push after the judge
+`READY`; `READY <pr> <head> GREEN` follows CI green. For a Codex-lane worker
+(`--lane claudex`, or a `codex/*` branch) also dispatch the lane judge: a Claude
+validating session that reviews the head with the lane rubric R1-R4
+(`docs/internals/validation-gates.md` §2) and records it with
+`write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n> …`, apart from the
+trust verdict (a lane GO is never merge trust). Ready-check item 22 holds the GO
+until that verdict exists at the exact head. Any push after the judge
 needs a fresh judge and a fresh GO: the trust-reviewed GO is still checked at
 the exact head, so nothing is weakened. A READY whose head has no judge
-dispatched (no request came, or it was lost): dispatch the judge now, before any GO.
+dispatched (no request came, or it was lost): dispatch the judge now, before any GO;
+a `FAIL 22` at READY means dispatch the lane judge now.
 
 **Anchor behind `origin`.** A trust-path PR needs the anchor checkout to hold
 `origin`'s HEAD, so the gate it runs is current. `merge-on-green.sh` now
@@ -158,8 +213,12 @@ A PR that changes a plugin bumps that plugin's `plugin.json` version above
 `main`'s, so `himmel-update` refreshes the station at once;
 `check-plugin-drift.sh --bump-required`, ready-check item 9 and the
 merge-on-green recheck refuse a plugin change without the bump, and a bump with
-no other change in that plugin. Two PRs bumping one plugin from the same base
-collide on the version line: the second merges `main` and bumps above it. The
+no other change in that plugin. One equal case passes: the PR raised the plugin
+itself, `main` moved it only from that same old version to that same new one,
+and no commit since the merge-base touched `VERSION`, so two PRs that raced from
+one base both merge with no re-push. A release cut stays strictly above `main`.
+While it lasts, `main` holds several contents under that version until a higher
+one ships: `himmel-update` reinstalls the cache, a marketplace install does not. The
 release-cut PR (the one that changes the root `VERSION` file) raises the
 version of every plugin changed since the last tag
 (`git diff --name-only <last tag> HEAD -- marketplace/plugins/`), each strictly
@@ -217,11 +276,17 @@ fork, a deleted author, or an author not on the internal-author list),
 lint surface in `scripts/ci/outside-lint-surface.txt` (16d), every thread
 resolved by a maintainer (16e), a clean recorded impacted run (16f), and a blast
 row when the diff touches the blast scope (16g). An author not in
-`~/.himmel/outside-contributors.json` (login and id) also needs a CodeRabbit
-success (16h) and a passed outside security audit (16i); a listed author prints
+`~/.himmel/outside-contributors.json` (login and id) also needs no CodeRabbit
+failure or error status (16h; a running, missing or rate-limited one is a note) and a passed outside security audit (16i); a listed author prints
 `[SKIP] 16h/16i`. No `CR_*` env widens 16e or 16h. The operator's GitHub
 code-owner approval comes **last**, after item 16 passes at that head; until
 then `codeowner-review-gate` is red and item 2 FAILs, as expected.
+
+**An unlisted outside author's PR walks a staged path** at its exact head `H` (a new head restarts it; a listed
+author starts at 3): 1. CodeRabbit `success` and CI green but the code-owner gate; 2. from the primary,
+`outside-security-audit.sh --pr <n> --head <H>` (a `fail` is final at `H`); 3. `outside-approve-request` with the
+CodeRabbit status, CI run ids, verdict, hard hits, counts, dropped bullets and report path; 4. `/pr-check --pr <n>`
+to item 16; 5. the code-owner approval last. Detail: `docs/internals/validation-gates.md`.
 
 ## Docs PRs and the merged-docs list
 

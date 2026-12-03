@@ -25,6 +25,14 @@
 # create only. A bare `worktree.sh <branch>` (no subcommand) is the older
 # create-only form and also skips the prune.
 #
+# resume <branch>: the branch already exists (a RESUME row).
+# It fetches it and recreates the worktree at a tip it can account for (a worktree
+# already registered for it at the standard path is handed back untouched once the
+# same refusal checks pass), never prunes other worktrees, and never makes a branch
+# from the default branch. `resume --check
+# <branch>` writes nothing and prints local|origin|both|none|unknown.
+# Both go through scripts/_new-worktree.sh --resume.
+#
 # scripts/clean-garden.sh is a deprecated forwarder to these two verbs.
 #
 # Safety:
@@ -80,11 +88,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 USAGE_TEXT='Usage: worktree.sh new <branch-name> [flags]   prune, then create the worktree
        worktree.sh prune [flags]               prune merged worktrees only
        worktree.sh pr-cache                    print origin'"'"'s PR list as a --pr-cache file
+       worktree.sh resume [--check] <branch>   fetch an existing branch, recreate its worktree
 
-  branch-name          type/slug (feat/foo, chore/bar, ...). new needs one;
-                        prune takes none.
+  branch-name          type/slug (feat/foo, chore/bar, ...). new and resume
+                        need one; prune takes none.
 
 Flags:
+  --check               (resume) Write nothing: print local|origin|both|none|unknown.
   --prune-only          Prune only; skip create even if branch-name given.
   --only <path|branch>  Prune exactly ONE worktree (implies --prune-only), still
                         subject to every prune gate. Exits non-zero when the
@@ -145,8 +155,9 @@ print_help() {
 
 SUBCMD=""
 case "${1:-}" in
-    new|prune|pr-cache) SUBCMD="$1"; shift ;;
+    new|prune|pr-cache|resume) SUBCMD="$1"; shift ;;
 esac
+RESUME_CHECK=0
 BRANCH=""
 PRUNE_ONLY=0
 ONLY_TARGET=""
@@ -177,6 +188,7 @@ while [ $# -gt 0 ]; do
             fi
             PR_CACHE_FILE="$2"; shift 2 ;;
         --no-prune)   NO_PRUNE=1; shift ;;
+        --check)      RESUME_CHECK=1; shift ;;
         --no-install) NO_INSTALL=1; shift ;;
         --no-fetch)   NO_FETCH=1; shift ;;
         --dry-run)           DRY_RUN=1; shift ;;
@@ -216,10 +228,25 @@ elif [ "$SUBCMD" = "prune" ]; then
 elif [ "$SUBCMD" = "new" ] && [ -z "$BRANCH" ]; then
     echo "ERR clean-garden: new needs a branch-name" >&2
     usage_err
+elif [ "$SUBCMD" = "resume" ]; then
+    if [ -z "$BRANCH" ]; then
+        echo "ERR clean-garden: resume needs a branch-name" >&2
+        usage_err
+    fi
+    if [ "$PRUNE_ONLY" -eq 1 ] || [ "$NO_PRUNE" -eq 1 ] || [ "$NO_FETCH" -eq 1 ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; then
+        echo "ERR clean-garden: resume takes only a branch-name and --check, --no-install, --dry-run, --verbose" >&2
+        exit 2
+    fi
+    NO_PRUNE=1
 elif [ -z "$SUBCMD" ] && [ -n "$BRANCH" ] && [ "$PRUNE_ONLY" -eq 0 ] && [ -z "$ONLY_TARGET" ]; then
     NO_PRUNE=1   # bare `worktree.sh <branch>`: the older create-only form
 elif [ -z "$SUBCMD" ] && [ -z "$BRANCH" ]; then
     usage_err   # no verb and no branch (bare, flags only, or ""): never prune by accident
+fi
+
+if [ "$RESUME_CHECK" -eq 1 ] && [ "$SUBCMD" != "resume" ]; then
+    echo "ERR clean-garden: --check belongs to resume (worktree.sh resume --check <branch>)" >&2
+    exit 2
 fi
 
 if [ "$HEALTH" -eq 1 ] && { [ -n "$BRANCH" ] || [ -n "$ONLY_TARGET" ] || [ "$PRUNE_ONLY" -eq 1 ] || [ "$NO_PRUNE" -eq 1 ] || [ "$DRY_RUN" -eq 1 ] || [ "$NO_INSTALL" -eq 1 ]; }; then
@@ -669,7 +696,7 @@ is_ignorable_stray() {
         # WORKER_SESSION_SCRATCH_OK=0 on the --only-allow-unmerged path (the branch never
         # merged): a no-commit worker's scratch may be its only copy, so only
         # the tool churn above stays discardable there.
-        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
+        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
         # A case `*` matches "/", so the filename shapes below need an
         # explicit no-slash guard or `.pr-body-notes/design.md` would match.
         */*) return 1 ;;
@@ -784,7 +811,7 @@ classify_worktree() {
     if [ -z "$untracked" ]; then echo "clean"; return 0; fi
     while IFS= read -r u; do
         [ -z "$u" ] && continue
-        if is_ignorable_stray "$u"; then
+        if is_ignorable_stray "$u" || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
             strays="${strays:+$strays }$u"
         else
             nonign="${nonign:+$nonign }$u"
@@ -2427,6 +2454,8 @@ fi
 
 # Create phase — delegate to _new-worktree.sh.
 NW_ARGS=("$BRANCH")
+[ "$SUBCMD" = "resume" ] && NW_ARGS+=("--resume")
+[ "$RESUME_CHECK" -eq 1 ] && NW_ARGS+=("--check")
 [ "$NO_INSTALL" -eq 1 ] && NW_ARGS+=("--no-install")
 [ "$NO_FETCH" -eq 1 ] && NW_ARGS+=("--no-fetch")
 [ "$VERBOSE" -eq 1 ] && NW_ARGS+=("--verbose")

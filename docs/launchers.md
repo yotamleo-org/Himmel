@@ -37,6 +37,56 @@ The launchers share a convention:
 Every launcher is `bash` 3.2-safe. Keys come from the process environment
 first, then the primary checkout's `.env`; never put them in `settings.json`.
 
+## Prompt targets
+
+Some prompts are written for one model version. `scripts/models/prompt-targets.json`
+records that version for each of them, and these launchers compare it with the
+model they are about to run:
+
+- `scripts/handover/chief-kit/headed-arm-worker.sh`: the worker preface and the
+  lane preface
+- `scripts/handover/arm-resume.sh`: the Launch preamble of `docs/handover/afk-mode.md`
+- `scripts/cr/claude-floor-review.sh`: the floor reviewer's prompt
+- `scripts/eval/retrieval-eval/answer-ab.py`: the worker preface, in its session arms
+
+The comparison is within one model family and has three outcomes:
+
+| Launched model | Result |
+|---|---|
+| Older than the version the prompt was written for | Refused |
+| That version, up to the newest guide the prompt was checked against | Launches, nothing printed |
+| Newer than that guide | Launches with one `prompt-target: note:` line |
+
+A model of another family, or a prompt with no record, launches with nothing
+printed. An alias such as `opus` is compared as the id in the `alias` table of
+`scripts/lanes/routing-table.json`; the launch still passes the alias. A launch
+whose model names no version prints a note that nothing was compared. A record
+that cannot be read refuses the launch.
+
+A refusal names both versions:
+
+```text
+prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2 and this launch runs <model id> (<its version>). Launch claude-fable-5-2, or start the launching shell with PROMPT_TARGET_OK=1 to run it anyway.
+```
+
+| Launcher | Exit code of a refusal |
+|---|---|
+| `headed-arm-worker.sh` | 2 |
+| `arm-resume.sh` | 25 |
+| `claude-floor-review.sh` | 3, nothing spent |
+| `answer-ab.py` | 2, before the first call |
+
+**Off switch.** Set `PROMPT_TARGET_OK=1` in the shell that starts the session. The
+launch then goes ahead and prints what would have been refused. The three shell
+launchers refuse a value that a running session set for itself, and an interactive
+session they start does not inherit it. `answer-ab.py` has no such guard: for one run,
+set it on that command line.
+
+To see a prompt's record, run `bash scripts/lib/prompt-target.sh read <file>`. It prints
+one line per family: the family, the version the prompt was written for, and
+the newest guide it was checked against. The record's schema and how a guide
+change updates it are in `scripts/models/README.md`.
+
 ## `claude-codex`
 
 Runs Claude Code on the Codex subscription through a local CLIProxyAPI proxy
@@ -54,10 +104,16 @@ effort, the readiness gate and the `CLAUDEX_LANE_OK` marker:
 
 | Variable | Default | Effect |
 |---|---|---|
-| `CODEX_MODEL` | `gpt-6.1-sol` | Main model slug |
+| `CODEX_MODEL` | `gpt-6.2-sol` | Main model slug |
 | `CLAUDE_CODE_EFFORT_LEVEL` | `xhigh` | Effort sent to the Codex model; a per-dispatch export or `spawn-claudex --effort` overrides it |
 | `CODEX_HAIKU`, `CODEX_SUBAGENT_MODEL` | `CODEX_MODEL` | Small-model and subagent slugs |
-| `CODEX_CONTEXT_WINDOW` | `272000` | Compaction window. Above about 272k input is billed at a higher rate; above about 372k exceeds the backend window and warns. `spawn-claudex --context-tier 272k\|353k\|900k` sets it per dispatch and always overrides an ambient value (unstated = 272k, the cheapest); `dispatch-codex-exec.sh` takes the same flag with the same rule, and `/lanes` shows the default and the enum on each of those lanes; the tier used is recorded as `context_tier` in the session `meta.json` |
+| `CODEX_CONTEXT_WINDOW` | `272000` | Compaction window. The launcher notes OpenAI’s API pricing threshold above 272k input and warns above about 372k based on earlier proxy measurements. `spawn-claudex --context-tier 272k\|353k\|900k` sets it per dispatch and always overrides an ambient value (unstated = 272k, the cheapest); `dispatch-codex-exec.sh` takes the same flag with the same rule, and `/lanes` shows the default and the enum on each of those lanes; the tier used is recorded as `context_tier` in the session `meta.json` |
+
+Select Astra for a direct launch with
+`CODEX_MODEL=gpt-6.2-astra bash scripts/claude-codex`. Set `CODEX_MODEL`
+to `gpt-6.1-sol` or another supported GPT-6 model to run an earlier version.
+For Telegram workers, pass the same model ID with `--model`.
+[Prompting GPT-6.2 Sol and Astra](internals/lane-calibration.md#prompting-gpt-62-sol-and-astra)
 
 ## `claude-openrouter`
 

@@ -23,7 +23,7 @@ echo "==== RED20 (HIMMEL-3332 slice3): install-created qmd kept by default, remo
 # ownership by unit name), and the stub patch is a `replace file` row with
 # --backup that NEVER gates a removal (chief ruling, 2026-09-23).
 new_case red20a
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 STAMP20A="$CASE_QMD_FORK_DIR/.himmel-build-ok"; printf 'ok\n' > "$STAMP20A"
@@ -56,7 +56,7 @@ check "RED20a: stub kept line printed" \
   "$(printf '%s\n' "$out20a" | grep -c 'qmd plugin stub himmel patched')" "1"
 
 new_case red20b
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 # a real fork checkout is always a git work tree; a plain
 # directory is the "unknown state" the fix now keeps rather than removes, so
@@ -97,7 +97,7 @@ echo "==== RED21 (HIMMEL-3332 slice3): pre-existing qmd (no qmd-fork ledger rows
 # recorded something unrelated (so LEDGER_OK=1) but nothing for qmd-fork is
 # the realistic pre-existing-qmd shape, not an absent ledger (that is RED22).
 new_case red21a
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 STAMP21A="$CASE_QMD_FORK_DIR/.himmel-build-ok"; printf 'preexisting\n' > "$STAMP21A"
@@ -120,7 +120,7 @@ check "RED21a: stub kept line printed" \
   "$(printf '%s\n' "$out21a" | grep -c 'qmd plugin stub himmel patched')" "1"
 
 new_case red21b
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 STAMP21B="$CASE_QMD_FORK_DIR/.himmel-build-ok"; printf 'preexisting\n' > "$STAMP21B"
@@ -146,7 +146,7 @@ check "RED21b: stub kept line still printed under --purge-state" \
 
 echo "==== RED22 (HIMMEL-3332 slice3): no ledger at all -- --purge-state keeps qmd, it cannot tell installed from pre-existing ===="
 new_case red22
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 STAMP22="$CASE_QMD_FORK_DIR/.himmel-build-ok"; printf 'no-ledger\n' > "$STAMP22"
@@ -175,7 +175,7 @@ echo "==== RED23 (HIMMEL-3332 slice3 chief ruling 1): a redirected/tampered fork
 # time, or a tampered row) -- qmd_unwire_fork_checkout must refuse rather
 # than rm -rf whatever dirname(path) turns out to be.
 new_case red23
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 DECOY23="$CASE_DIR/decoy-dir"
@@ -194,7 +194,7 @@ check "RED23: a refusal warning is printed" \
 
 echo "==== RED24 (HIMMEL-3332 slice3 chief ruling 1): a noop (not create) fork-checkout row keeps the dir even under --purge-state ===="
 new_case red24
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 STAMP24="$CASE_QMD_FORK_DIR/.himmel-build-ok"; printf 'noop\n' > "$STAMP24"
@@ -214,7 +214,7 @@ echo "==== RED25 (HIMMEL-3332 slice3 chief ruling 1): a file-create row under a 
 # under any other id must never reach qmd_unwire_fork_checkout, no matter its
 # kind or ops. Prove it with a decoy dir that a matching bug WOULD remove.
 new_case red25
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 OTHERROW25="$CASE_DIR/other-row-dir"
@@ -240,7 +240,7 @@ echo "==== RED26 (HIMMEL-3332 slice3, critic panel codex-1): qmd collection remo
 # stub fail exactly the way a real one would if the unwire loop got the order
 # wrong, independent of which path a real qmd_cmd would have taken.
 new_case red26
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 # a real fork checkout is always a git work tree; a plain
 # directory is the "unknown state" the fix now keeps rather than removes, so
@@ -277,7 +277,7 @@ echo "==== RED27 (HIMMEL-3524): a qmd fork checkout carrying user work is kept, 
 # removing it: a dirty tree (tracked-file edit or untracked file) or an
 # unpushed local commit is user work the ledger cannot see, and must be kept.
 new_case red27a
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 ( prov_begin --writer install.sh -- seed-red27a >/dev/null
   prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
@@ -290,7 +290,7 @@ check "RED27a: a removed line is printed" \
   "$(printf '%s\n' "$out27a" | grep -c 'removed:.*qmd fork checkout')" "1"
 
 new_case red27b
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 printf 'edited by the user\n' > "$CASE_QMD_FORK_DIR/tracked.txt"
 ( prov_begin --writer install.sh -- seed-red27b >/dev/null
@@ -306,7 +306,7 @@ check "RED27b: a user-modified kept line is printed" \
   "$(printf '%s\n' "$out27b" | grep -c 'kept:.*user-modified: uncommitted changes')" "1"
 
 new_case red27c
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 printf 'new file\n' > "$CASE_QMD_FORK_DIR/untracked.txt"
 ( prov_begin --writer install.sh -- seed-red27c >/dev/null
@@ -322,7 +322,7 @@ check "RED27c: a user-modified kept line is printed" \
   "$(printf '%s\n' "$out27c" | grep -c 'kept:.*user-modified: uncommitted changes')" "1"
 
 new_case red27d
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 printf 'local work\n' > "$CASE_QMD_FORK_DIR/tracked.txt"
 git -C "$CASE_QMD_FORK_DIR" commit -q -am "local unpushed commit"
@@ -345,7 +345,7 @@ echo "==== RED28 (HIMMEL-3534): a qmd fork checkout carrying user data in a git-
 # build creates (node_modules/, dist/): anything else ignored is user work.
 
 new_case red28a
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 # Only the build's own output present -- a real built fork, nothing else.
 mkdir -p "$CASE_QMD_FORK_DIR/node_modules" "$CASE_QMD_FORK_DIR/dist"
@@ -363,7 +363,7 @@ check "RED28a: a removed line is printed" \
   "$(printf '%s\n' "$out28a" | grep -c 'removed:.*qmd fork checkout')" "1"
 
 new_case red28b
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 # A user file dropped into a git-ignored path OUTSIDE the build's allowlist
 # (not node_modules/ or dist/) -- e.g. next to the fork's own build output,
@@ -383,7 +383,7 @@ check "RED28b: a user-modified kept line is printed" \
   "$(printf '%s\n' "$out28b" | grep -c 'kept:.*user-modified: ignored files outside the build output')" "1"
 
 new_case red28c
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 # A user file placed INSIDE an allowlisted dir (node_modules/) is still
 # removed with the rest of the checkout -- the documented trade-off: the
@@ -410,7 +410,7 @@ echo "==== RED29 (HIMMEL-3534, regression from HIMMEL-3524/#1175): the build sta
 # _red_seed_git_fork now seeds the stamp on every case (matching a real
 # build), which is what makes RED27a/26/20b exercise this path too.
 new_case red29a
-CASE_QMD_FORK_DIR="$CASE_DIR/qmd-fork"
+CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 ( prov_begin --writer install.sh -- seed-red29a >/dev/null
   prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \

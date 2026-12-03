@@ -1,5 +1,6 @@
 ---
 description: Draft CR critic tuning proposals.
+disable-model-invocation: true
 ---
 
 1. Run the mechanical miner and the scorecard:

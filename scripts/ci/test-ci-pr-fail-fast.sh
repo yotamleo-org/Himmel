@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # scripts/ci/test-ci-pr-fail-fast.sh -- fail-fast policy of .github/workflows/ci.yml:
-# the bun-suites matrix stops at the first red worker on pull_request ONLY;
+# the bun-suites and shell-unit-shard matrices stop at the first red worker on pull_request ONLY;
 # push-to-main and the nightly keep every worker running so a red stays attributable.
-# The shell-unit-shard matrix never stops early, so every red shard reports. A PR with one red shard plus fail-fast-cancelled siblings
+# A PR with one red shard plus fail-fast-cancelled siblings
 # must still read FAILED: the shell-unit aggregator's first step is executed here
 # for each rollup value, and every job has a fail-fast twin that cancels the run
 # when it fails (pull_request only). Pure text + local bash runs of extracted steps; no network.
@@ -31,31 +31,40 @@ v="$(failfast_of bun-suites)"
 if [ "$v" = "$PR_ONLY" ]; then ok "bun-suites fail-fast is pull_request only"
 else bad "bun-suites fail-fast is '${v:-<absent>}' (expected: $PR_ONLY)"; fi
 v="$(failfast_of shell-unit-shard)"
-if [ "$v" = "false" ]; then ok "shell-unit-shard fail-fast is false"
-else bad "shell-unit-shard fail-fast is '${v:-<absent>}' (expected: false)"; fi
+if [ "$v" = "$PR_ONLY" ]; then ok "shell-unit-shard fail-fast is pull_request only"
+else bad "shell-unit-shard fail-fast is '${v:-<absent>}' (expected: $PR_ONLY)"; fi
 
-# The aggregator's rollup step: extract its run: body and execute it per rollup value.
+# Each aggregator's rollup step must reject every non-success worker result.
+for aggregate in shell-unit bun-suites-result; do
 body="$(awk '
-  /^  shell-unit:/ { j = 1; next }
+  $0 == "  " job ":" { j = 1; next }
   j && /^  [A-Za-z0-9_-]+:/ { j = 0 }
-  j && /- name: Every gating shell-unit shard must have passed/ { s = 1; next }
+  j && /- name: Every .* must have passed/ { s = 1; next }
   s && /^        run: \|/ { r = 1; next }
   s && r && /^          / { sub(/^          /, ""); print; next }
   s && r { exit }
-' "$CI_YML")"
+' job="$aggregate" "$CI_YML")"
 
 if [ -z "$body" ]; then
-  bad "could not extract the shell-unit rollup step"
+  bad "could not extract the $aggregate rollup step"
 else
   for res in failure cancelled skipped; do
     SHARDS_RESULT="$res" bash -c "$body" >/dev/null 2>&1; rc=$?
-    if [ "$rc" -eq 1 ]; then ok "rollup '$res' fails the aggregator"
-    else bad "rollup '$res' exited $rc (expected 1, never green)"; fi
+    if [ "$rc" -eq 1 ]; then ok "$aggregate: rollup '$res' fails the aggregator"
+    else bad "$aggregate: rollup '$res' exited $rc (expected 1, never green)"; fi
   done
   SHARDS_RESULT=success bash -c "$body" >/dev/null 2>&1; rc=$?
-  if [ "$rc" -eq 0 ]; then ok "rollup 'success' passes the aggregator"
-  else bad "rollup 'success' exited $rc (expected 0)"; fi
+  if [ "$rc" -eq 0 ]; then ok "$aggregate: rollup 'success' passes the aggregator"
+  else bad "$aggregate: rollup 'success' exited $rc (expected 0)"; fi
 fi
+done
+
+bun_aggregate="$(awk '/^  bun-suites-result:/ { j = 1; next } j && /^  [A-Za-z0-9_-]+:/ { exit } j { print }' "$CI_YML")"
+for required in '    name: bun-suites (ubuntu-latest)' '    needs: bun-suites' \
+  '    if: always()' "          SHARDS_RESULT: \${{ needs.bun-suites.result }}"; do
+  if grep -qxF "$required" <<< "$bun_aggregate"; then ok "bun aggregate: $required"
+  else bad "bun aggregate missing $required"; fi
+done
 
 # Run-level fail-fast on pull_request: every job a PR run starts has a
 # fail-fast-<job> twin that needs only that job, starts only when it failed, and
@@ -65,7 +74,7 @@ fi
 # payloads of two CI runs (name/status/conclusion kept):
 # pr-fail-fast-jobs-green.json = run 39034533470 (every job finished green),
 # pr-fail-fast-jobs-failed.json = run 39045466700 (plugin-version-bump red).
-NO_TWIN=" shell-unit guard-corpus-full "
+NO_TWIN=" shell-unit bun-suites-result guard-corpus-full "
 # needs.<job>.result, not failure() alone: failure() is also true when only an
 # ancestor (plan) failed, which would fire every twin downstream of it.
 twin_if() { echo "failure() && needs.$1.result == 'failure' && github.event_name == 'pull_request'"; }

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Usage: ask-mirror.sh < <Stop hook payload JSON>
 # Test seams: ASK_MIRROR_ROUTE replaces `bun <repo>/scripts/telegram/chief-route.ts`;
-# ASK_MIRROR_OWE replaces owe.sh.
+# ASK_MIRROR_OWE replaces owe.sh. ASK_MIRROR_BUDGET_SEC (default 80) bounds the whole run.
 set -u
+SECONDS=0
 
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$KIT/../../.." && pwd)"
@@ -13,6 +14,7 @@ command -v python3 >/dev/null 2>&1 || exit 0
 payload=""
 IFS= read -r -t 5 -d '' payload
 [ -n "$payload" ] || exit 0
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "ask-mirror.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 fields="$(printf '%s' "$payload" | jq -r '[(.session_id // ""), (.transcript_path // "")] | @tsv' 2>/dev/null)" || exit 0  # swallow-ok: junk payload posts nothing
 IFS='	' read -r session_id transcript <<EOF
 $fields
@@ -59,37 +61,112 @@ if [ -z "$reply" ] && [ -n "$transcript" ] && [ -r "$transcript" ]; then
     ' "$transcript" 2>/dev/null)"
 fi
 [ -n "$reply" ] || exit 0
-case "$reply" in *"Needs you:"*) ;; *) exit 0 ;; esac
+grep -Eq '^[[:blank:]]*((([0-9]+[.)])|-|\*|•)[[:blank:]]*)?Needs you:' <<<"$reply" || exit 0
 
+# shellcheck disable=SC2016
 blocks="$(printf '%s' "$reply" | python3 -c '
-import hashlib, json, sys
+import hashlib, json, re, sys
 chief = sys.argv[1]
 lines = sys.stdin.read().split("\n")
 blocks, i, n = [], 0, len(lines)
 def fence(i):
     code = []
+    ticks = len(lines[i].strip()) - len(lines[i].strip().lstrip("`"))
     i += 1
-    while i < n and not lines[i].lstrip().startswith("```"):
+    while i < n and not (set(lines[i].strip()) == {"`"} and len(lines[i].strip()) >= ticks):
         code.append(lines[i]); i += 1
     return "\n".join(code), i + 1
+def squeeze(t):
+    return re.sub(r"[ \t]+", " ", t).rstrip()
+def digest(*parts):
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
+bang = re.compile(r"^[ \t]*!\s+\S")
+item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
+span = re.compile(r"^\s*`([^`]+)`\s*$")
+def cmd(l, cont, blank):
+    if mark.match(l):
+        return None
+    ind = re.match(r"^(?: {4}|\t)[ \t]*\S", l)
+    if cont and ind:
+        return re.sub(r"^(?: {4}|\t)", "", l).rstrip()
+    if bang.match(l):
+        return l.strip()
+    sp = span.match(l)
+    if sp:
+        return sp.group(1).strip()
+    if ind and not item.match(l):
+        return re.sub(r"^(?: {4}|\t)", "", l).rstrip()
+    t = l.strip()
+    if blank and re.match(r"^[A-Za-z0-9._-]{4,64}$", t) and not re.match(r"^HIMMEL-\d+$", t) and (re.search(r"\d", t) or re.match(r"^[A-Z]+(-[A-Z]+)+$", t)):
+        return t
+    return None
+def wrap(c):
+    if not c:
+        return ""
+    f = "`" * max(3, max([len(m) for m in re.findall(r"`+", c)] or [0]) + 1)
+    return f + "\n" + c + "\n" + f
 while i < n:
-    if "Needs you:" not in lines[i]:
+    m = mark.match(lines[i])
+    if not m:
         i += 1; continue
-    ask, codes = [lines[i]], []
+    first = lines[i]
+    cut = m.end() - len("Needs you:")
+    num = re.search(r"(?:^|\s)(\d+[.)])\s*$", first[:cut])
+    first_n = squeeze(first[cut:])
+    first_p = num.group(1) + " " + first_n if num else first_n
+    more, groups, cur = [], [], []
+    incont = False
     i += 1
-    while i < n and lines[i].strip() and "Needs you:" not in lines[i]:
-        if lines[i].lstrip().startswith("```"):
-            c, i = fence(i); codes.append(c)
+    while i < n and lines[i].strip() and not mark.match(lines[i]):
+        if incont and re.match(r"^(?: {4}|\t)[ \t]*\S", lines[i]):
+            cur.append(cmd(lines[i], True, False)); i += 1
+        elif lines[i].lstrip().startswith("```"):
+            if cur:
+                groups.append("\n".join(cur)); cur = []
+            c, i = fence(i); groups.append(c); incont = False
+        elif bang.match(lines[i]) or span.match(lines[i]):
+            cur.append(cmd(lines[i], False, False)); i += 1; incont = True
         else:
-            ask.append(lines[i]); i += 1
+            more.append(squeeze(lines[i])); i += 1; incont = False
     j = i
-    while j < n and not lines[j].strip():
-        j += 1
-    if j < n and lines[j].lstrip().startswith("```"):
-        c, i = fence(j); codes.append(c)
-    a, c = "\n".join(ask).strip(), "\n".join(codes).strip()
-    key = hashlib.sha256("\0".join([chief, a, c]).encode()).hexdigest()
-    blocks.append({"key": key, "ask": a, "code": c})
+    last_bare = False
+    for _ in range(n + 1):
+        k = j
+        while k < n and not lines[k].strip():
+            k += 1
+        if k >= n or mark.match(lines[k]):
+            break
+        gap = k > j
+        l = lines[k]
+        if l.lstrip().startswith("```") and not (cur and not last_bare and re.match(r"^(?: {4}|\t)[ \t]*\S", l)):
+            if cur:
+                groups.append("\n".join(cur)); cur = []
+            c, j = fence(k); groups.append(c); last_bare = False
+            continue
+        c = cmd(l, bool(cur) and not last_bare, gap)
+        if c is None:
+            break
+        if not (bang.match(l) or span.match(l) or re.match(r"^(?: {4}|\t)[ \t]*\S", l)):
+            if cur:
+                groups.append("\n".join(cur)); cur = []
+            groups.append(c); last_bare = True
+        else:
+            if gap and cur:
+                cur.extend([""] * (k - j))
+            cur.append(c); last_bare = False
+        j = k + 1
+    if cur:
+        groups.append("\n".join(cur))
+    i = j
+    p = "\n".join([first_p] + more).strip()
+    nf = "\n".join([first_n] + more).strip()
+    nc = " ".join(nf.split())
+    groups = [re.sub(r"\A(?:[ \t]*\n)+", "", g).rstrip() for g in groups]
+    groups = [g for g in groups if g]
+    c = "\n".join(groups)
+    blocks.append({"key": digest(chief, nc, c), "askkey": digest(chief, nc),
+                   "okey": "ask-" + digest(chief, nf, c)[:16], "ask": p, "code": c, "msgs": [wrap(g) for g in groups]})
 for b in blocks:
     print(json.dumps(b))
 ' "$chief" 2>/dev/null)" || exit 0
@@ -97,31 +174,67 @@ for b in blocks:
 
 state_dir="$root/.ask-mirror"
 sent="$state_dir/$chief.sent"
+posted_dir="$state_dir/$chief.posted"
 mkdir -p "$state_dir" 2>/dev/null || exit 0
 
+budget="${ASK_MIRROR_BUDGET_SEC:-80}"
+case "$budget" in ''|*[!0-9]*) budget=80 ;; esac
+budget=$((10#$budget))
+
 post() {
+    local t=$((budget - SECONDS))
+    [ "$t" -gt 90 ] && t=90
+    [ "$t" -lt 1 ] && t=1
     if [ -n "${ASK_MIRROR_ROUTE:-}" ]; then
-        "$ASK_MIRROR_ROUTE" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-reply operator "$2" >/dev/null
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ROUTE" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-ask operator "$2" >/dev/null </dev/null
     else
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 90} bun "$REPO/scripts/telegram/chief-route.ts" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-reply operator "$2" >/dev/null
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/chief-route.ts" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-ask operator "$2" >/dev/null </dev/null
     fi
+}
+
+post_codes() {
+    local m=0 id
+    while [ "$m" -lt "$nmsg" ]; do
+        id="$okey-code"
+        [ "$m" -gt 0 ] && id="$okey-code$((m + 1))"
+        post "$id" "$(printf '%s' "$row" | jq -r ".msgs[$m]")" || return 1
+        m=$((m + 1))
+    done
+}
+
+owe() {
+    bash "$OWE_SH" add --bucket "${chief_doc%/*}" --chief "$chief" --kind step \
+        --text "$1: $line" --identity "$key" >/dev/null 2>&1 </dev/null \
+        || echo "ask-mirror: owed row not written for key $key" >&2
 }
 
 while IFS= read -r row; do
     [ -n "$row" ] || continue
     key="$(printf '%s' "$row" | jq -r '.key')"
+    askkey="$(printf '%s' "$row" | jq -r '.askkey')"
+    okey="$(printf '%s' "$row" | jq -r '.okey')"
     ask="$(printf '%s' "$row" | jq -r '.ask')"
     code="$(printf '%s' "$row" | jq -r '.code')"
-    [ -n "$key" ] && [ -n "$ask" ] || continue
+    nmsg="$(printf '%s' "$row" | jq -r '.msgs | length')"
+    [ -n "$key" ] && [ -n "$ask" ] && [ -n "$okey" ] || continue
     grep -qxF "$key" "$sent" 2>/dev/null && continue
-    okey="ask-$(printf '%s' "$key" | cut -c1-16)"
-    if post "$okey" "$ask" && { [ -z "$code" ] || post "$okey-code" "$code"; }; then
-        printf '%s\n' "$key" >> "$sent"
+    [ -z "$code" ] && grep -qxF "$askkey" "$sent" 2>/dev/null && continue
+    line="$(printf '%s' "$ask" | tr '\n\t' '  ')"
+    if [ "$SECONDS" -ge "$budget" ]; then
+        owe "Telegram ask not posted, check the bridge"
+        continue
+    fi
+    stored="$posted_dir/$okey"
+    if [ -s "$stored" ]; then
+        ask="$(cat "$stored")"
+    elif mkdir -p "$posted_dir" 2>/dev/null; then
+        printf '%s' "$ask" > "$stored.$$" 2>/dev/null && mv -f "$stored.$$" "$stored" 2>/dev/null
+    fi
+    if post "$okey" "$ask" && post_codes; then
+        printf '%s\n%s\n' "$key" "$askkey" >> "$sent"
     else
-        line="$(printf '%s' "$ask" | tr '\n\t' '  ')"
-        bash "$OWE_SH" add --bucket "${chief_doc%/*}" --chief "$chief" --kind step \
-            --text "Telegram ask not delivered, check the bridge: $line" --identity "$key" >/dev/null 2>&1 \
-            || echo "ask-mirror: post failed and the owed row was not written for: $line" >&2
+        export CHIEF_ROUTE_RECEIPT_WAIT_SEC=0
+        owe "Telegram ask not delivered, check the bridge"
     fi
 done <<EOF
 $blocks

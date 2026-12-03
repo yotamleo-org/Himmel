@@ -32,6 +32,11 @@ SCRIPT="$HERE/wrap-merged.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/wm-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 W="$(cd "$W" && pwd)"
+export HOME="$W/home"
+SENT="$HOME/.himmel/state/jira-mirror/HIMMEL.versions.tsv"
+mkdir -p "${SENT%/*}"
+printf 'v1.0.1\ttrue\t2026-10-01\nv1.1.0\ttrue\t2026-10-15\nv1.1.3\tfalse\t2026-12-01\nv1.1.4\tfalse\t2027-01-01\n' > "$SENT"
+SENT_BEFORE="$(cksum < "$SENT")"
 fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] does not contain [$3]"; fails=$((fails+1)) ;; esac; }
@@ -115,9 +120,11 @@ run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "2: rc 0" "$rc" 0
 contains "2: gh asked about PR 777" "$calls" "pr view 777"
 contains "2: close called with --fleet and the worker doc" "$calls" "close --fleet $MANIFEST $WORKER"
-contains "2: primary fast-forwarded" "$calls" "git -C $WM_PRIMARY pull --ff-only"
+contains "2: primary fetched origin main into its tracking ref" "$calls" "git -C $WM_PRIMARY fetch origin +refs/heads/main:refs/remotes/origin/main"
+contains "2: primary fast-forwarded to the tracking ref" "$calls" "git -C $WM_PRIMARY merge --ff-only refs/remotes/origin/main"
+lacks "2: never a pull (it reads FETCH_HEAD)" "$calls" " pull"
 contains "2: board re-rendered with --changed" "$calls" "board --doc $CHIEF --changed"
-check "2: close, pull and board each ran exactly once" "$(grep -c -e '^close ' -e '^git ' -e '^board ' "$WM_CALLS")" 3
+check "2: close, fetch, merge and board each ran exactly once" "$(grep -c -e '^close ' -e '^git ' -e '^board ' "$WM_CALLS")" 4
 bullet="$(tail -n 1 "$CHIEF")"
 contains "2: bullet records mergeCommit.oid[0:8]" "$bullet" "MERGED #777 → abcdef01"
 lacks "2: bullet never carries the head oid" "$bullet" "11111111"
@@ -254,6 +261,13 @@ check "13: rc 7" "$rc" 7
 contains "13: names the step" "$out" "board"
 contains "13: bullet was written first" "$(tail -n 1 "$CHIEF")" "MERGED #777"
 contains "13: the board failure line the waiter reports, not retries" "$out" "wrap-merged: step board failed"
+
+fixture
+WM_BOARD_RC=3 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "13b: a stalled board is not a wrap failure (rc 0)" "$rc" 0
+contains "13b: the warning names the step and the timer" "$out" "WARN step board stalled"
+lacks "13b: no step failure line" "$out" "wrap-merged: step board failed"
+contains "13b: the bullet was written" "$(tail -n 1 "$CHIEF")" "MERGED #777"
 
 # --- 14. append failure -> rc 6, the board still re-rendered ----------------
 fixture
@@ -408,6 +422,41 @@ if command -v python3 >/dev/null 2>&1; then
     wm_pk ""
     contains "23c: an unset project key keeps the HIMMEL mirror dir" "$calls" "jira mirror --root $W/pkhome/.himmel/state/jira-mirror/HIMMEL"
     contains "23c: and the HIMMEL project key" "$(cat "$WM_CALLS.pk")" "pk=HIMMEL mirror"
+
+    SHR="$W/mirshrink"; mkdir -p "$SHR"
+    cp "$SENT" "$SHR.versions.tsv"
+    tracker_fixture 'https://claude.ai/artifact/x'
+    TICK_TRACKER_MIRROR_DIR="$SHR" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+    check "23d: rc 0, the wrap never fails" "$rc" 0
+    contains "23d: a 1-row snapshot over a 4-row file is refused" "$out" "tracker=failed:versions-shrunk"
+    check "23d: and the 4-row file is left byte-unchanged" "$SENT_BEFORE" "$(cksum < "$SHR.versions.tsv")"
+    check "23d: and no temp file is left behind" "no" "$(compgen -G "$SHR.versions.tsv.tmp.*" >/dev/null && echo yes || echo no)"
+    printf 'v1.0.1\ttrue\t2026-10-01\n' > "$SHR.versions.tsv"
+    tracker_fixture 'https://claude.ai/artifact/x'
+    TICK_TRACKER_MIRROR_DIR="$SHR" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+    lacks "23d: control, an equal-size snapshot is not refused" "$out" "versions-shrunk"
+    check "23d: control, and it replaces the file" "v1.0.1	false	2026-12-01" "$(cat "$SHR.versions.tsv")"
+    printf 'v9.9.9\ttrue\t2026-01-01\n' > "$SHR.versions.tsv"
+    mkfifo "$W/held.fifo" "$W/rel.fifo"
+    bash -c 'exec 9>"$1"; flock 9; echo held > "$2"; read -r _ < "$3"' _ "$SHR.versions.lock" "$W/held.fifo" "$W/rel.fifo" &
+    holder=$!
+    read -r _ < "$W/held.fifo"
+    tracker_fixture 'https://claude.ai/artifact/x'
+    TICK_TRACKER_MIRROR_DIR="$SHR" WM_TRACKER_TIMEOUT=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+    echo go > "$W/rel.fifo"; wait "$holder"
+    contains "23d: a snapshot that cannot take the versions lock gives up, tracker=failed:versions-lock" "$out" "tracker=failed:versions-lock"
+    check "23d: and the file it waited on is left untouched" "v9.9.9	true	2026-01-01" "$(cat "$SHR.versions.tsv")"
+    chmod 000 "$SHR.versions.tsv"
+    if [ -r "$SHR.versions.tsv" ]; then
+        chmod 644 "$SHR.versions.tsv"
+        echo "skip - 23d: unreadable-file rows: this user reads through chmod 000"
+    else
+        tracker_fixture 'https://claude.ai/artifact/x'
+        TICK_TRACKER_MIRROR_DIR="$SHR" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+        chmod 644 "$SHR.versions.tsv"
+        contains "23d: a versions file that cannot be read is never replaced blind, tracker=failed:versions-read" "$out" "tracker=failed:versions-read"
+        check "23d: and it keeps its content" "v9.9.9	true	2026-01-01" "$(cat "$SHR.versions.tsv")"
+    fi
 else
     echo "skip - 15-18 tracker rows: no python3"
 fi
@@ -448,19 +497,43 @@ printf 'focus-version: v1.1.3\n' >> "$CHIEF"
 WM_FOCUS="$W/bin/focus-hang" WM_FOCUS_TIMEOUT=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "26b: a hung focus refresh never fails the wrap" "$rc" 0
 contains "26b: it is cut at the timeout" "$out" "focus=FAILED:timeout"
+cat > "$W/bin/focus-tmo" <<'EOS'
+#!/usr/bin/env bash
+tr '\0' ' ' < "/proc/$PPID/cmdline" | awk '{print $4}' > "$WM_TMO_OUT"
+echo focus=ok
+EOS
+chmod +x "$W/bin/focus-tmo"
+focus_default="$(sed -n 's/^BUDGET="${FOCUS_REFRESH_BUDGET:-\([0-9][0-9]*\)}"$/\1/p' "$HERE/focus-refresh.sh")"
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+WM_TMO_OUT="$W/tmo-default" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: the outer timeout default is the refresh's own budget plus 30 s" "$(cat "$W/tmo-default")" "$((focus_default + 30))"
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=100 WM_TMO_OUT="$W/tmo-budget" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: a set FOCUS_REFRESH_BUDGET moves the outer timeout with it" "$(cat "$W/tmo-budget")" 130
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=100 WM_FOCUS_TIMEOUT=77 WM_TMO_OUT="$W/tmo-over" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: WM_FOCUS_TIMEOUT still overrides" "$(cat "$W/tmo-over")" 77
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=abc WM_TMO_OUT="$W/tmo-abc" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b3: a non-numeric FOCUS_REFRESH_BUDGET never fails the wrap" "$rc" 0
+check "26b3: and the outer timeout falls back to the default plus 30 s" "$(cat "$W/tmo-abc")" "$((focus_default + 30))"
 # 26c. focus-version: auto, or no line beside a release: line, hands the page to focus-refresh
 for opt in 'focus-version: auto' ''; do
     fixture
     printf 'tracker: https://example.invalid/t\nrelease: R1\n' >> "$CHIEF"
     [ -z "$opt" ] || printf '%s\n' "$opt" >> "$CHIEF"
-    WM_FOCUS_OUT="focus=ok" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+    TICK_TRACKER_MIRROR_DIR="$W/mir26c" WM_FOCUS_OUT="focus=ok" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
     contains "26c: [$opt] focus refresh runs" "$calls" "focus --doc $CHIEF"
     contains "26c: [$opt] prints focus=ok" "$out" "focus=ok"
     contains "26c: [$opt] the all-versions page is not rendered" "$out" "tracker=skip:focus"
 done
 fixture
 printf 'tracker: https://example.invalid/t\nrelease: R1\nfocus-version: none\n' >> "$CHIEF"
-run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+TICK_TRACKER_MIRROR_DIR="$W/mir26c" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 contains "26c: none beside a release: line still prints focus=skip" "$out" "focus=skip"
 lacks "26c: and runs nothing" "$calls" "focus --doc"
 unset WM_FOCUS
@@ -486,4 +559,132 @@ ttwm "$W/emptyroot"
 check "27 control, no read token: rc 0" "$rc" 0
 check "27 control: the merge-state read logs tok=main" "$(ttn '^tok=main argv=pr view 777 --json state,mergeCommit$')" 1
 check "27 control: no call logs tok=read" "$(ttn '^tok=read ')" 0
+WTR="$W/wtrepo"; WTBIN="$W/wtbin"; mkdir -p "$WTBIN" "$W/wt-handover"
+git init -q --initial-branch=main "$WTR" 2>/dev/null || { git init -q "$WTR"; git -C "$WTR" symbolic-ref HEAD refs/heads/main; }
+git -C "$WTR" config user.email t@test.com; git -C "$WTR" config user.name t; git -C "$WTR" config maintenance.auto false
+printf 'base\n' > "$WTR/README"; git -C "$WTR" add README; git -C "$WTR" commit -q -m base
+git init -q --bare "$W/wtorigin.git"; git -C "$WTR" remote add origin "$W/wtorigin.git"
+cat > "$WTBIN/gh" <<'EOF'
+#!/usr/bin/env bash
+args="$*"
+case "$args" in *"auth status"*) exit 0 ;; *"repo view"*) echo "owner/repo"; exit 0 ;; esac
+case "$args" in
+    *"api --paginate repos/owner/repo/pulls"*)
+        git for-each-ref --format='%(refname:short) %(objectname)' refs/heads/feat | while IFS=' ' read -r b s; do printf 'owner/repo\t%s\tmerged\t%s\n' "$b" "$s"; done
+        git for-each-ref --format='%(refname:short) %(objectname)' refs/heads/open | while IFS=' ' read -r b s; do printf 'owner/repo\t%s\topen\t%s\n' "$b" "$s"; done
+        exit 0 ;;
+esac
+exit 0
+EOF
+chmod +x "$WTBIN/gh"
+wt_add() { git -C "$WTR" worktree add -q "$WTR/.claude/worktrees/$1" -b "$2" >/dev/null 2>&1; }
+wt_fixture() {
+    fixture
+    [ -z "$1" ] || { printf -- '---\nresume_cwd: %s\n---\n' "$1" | cat - "$WORKER" > "$WORKER.new" && mv "$WORKER.new" "$WORKER"; }
+}
+run_wt() { HANDOVER_DIR="$W/wt-handover" HANDOVER_REGISTRY="$W/wt-registry.json" FORGE=github PATH="$WTBIN:$PATH" WM_WORKTREE="$HERE/../../worktree.sh" run "$@"; }
+WT_A="$WTR/.claude/worktrees/feat+a"; WT_B="$WTR/.claude/worktrees/feat+b"
+WT_DIRTY="$WTR/.claude/worktrees/feat+dirty"; WT_OPEN="$WTR/.claude/worktrees/open+wip"
+wt_add feat+a feat/a; wt_add feat+b feat/b; wt_add feat+dirty feat/dirty; wt_add open+wip open/wip
+printf 'changed\n' >> "$WT_DIRTY/README"
+is_dir() { [ -d "$1" ] && echo yes || echo no; }
+
+wt_fixture "$WT_A"
+run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "29: merged + closed worker: rc 0" "$rc" 0
+check "29: its worktree is removed" "$(is_dir "$WT_A")" no
+contains "29: the run says it was pruned" "$out" "worktree=pruned"
+check "29: another worker's merged worktree survives" "$(is_dir "$WT_B")" yes
+check "29: the primary checkout survives" "$(is_dir "$WTR/.git")" yes
+check "29: the bullet is still logged" "$(tail -n 1 "$CHIEF" | grep -c 'MERGED #777')" 1
+run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "29: a re-run over the removed worktree is rc 0" "$rc" 0
+contains "29: and says it is gone" "$out" "worktree=gone"
+
+wt_fixture "$WT_DIRTY"
+run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "29: dirty worktree: the wrap still succeeds (rc 0)" "$rc" 0
+check "29: dirty worktree is kept" "$(is_dir "$WT_DIRTY")" yes
+contains "29: one line names the worktree and the reason" "$out" "worktree=kept:"
+contains "29: the reason is the uncommitted work" "$(printf '%s\n' "$out" | grep 'worktree=kept:')" "uncommitted"
+contains "29: the line names the path" "$(printf '%s\n' "$out" | grep 'worktree=kept:')" "$WT_DIRTY"
+
+wt_fixture "$WT_OPEN"
+run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "29: unmerged worktree: the wrap still succeeds (rc 0)" "$rc" 0
+check "29: unmerged worktree is kept" "$(is_dir "$WT_OPEN")" yes
+contains "29: unmerged worktree is reported kept" "$out" "worktree=kept:"
+
+wt_fixture "$WTR"
+run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "29: resume_cwd naming the primary checkout: rc 0" "$rc" 0
+check "29: the primary checkout is never pruned" "$(is_dir "$WTR/.git")" yes
+contains "29: the primary is skipped by name" "$out" "worktree=skip:"
+
+wt_fixture ""
+run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+contains "29: a worker doc with no resume_cwd is skipped" "$out" "worktree=skip:no-resume_cwd"
+
+wt_add feat+c feat/c
+WT_C="$WTR/.claude/worktrees/feat+c"
+wt_fixture "$WT_C"
+WM_CLOSE_RC=4 run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "29: a refused close prunes nothing" "$(is_dir "$WT_C")" yes
+wt_fixture "$WT_C"
+WM_PR_STATE=OPEN run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "29: an unmerged PR prunes nothing" "$(is_dir "$WT_C")" yes
+
+REALGIT="$(command -v git)"
+RACE="$W/race"; mkdir -p "$RACE"
+git init -q --bare "$RACE/o.git" 2>/dev/null; git -C "$RACE/o.git" symbolic-ref HEAD refs/heads/main
+git clone -q "$RACE/o.git" "$RACE/s" 2>/dev/null
+git -C "$RACE/s" config user.email t@test.com; git -C "$RACE/s" config user.name t; git -C "$RACE/s" config maintenance.auto false
+git -C "$RACE/s" checkout -q -B main
+printf 'a\n' > "$RACE/s/f"; git -C "$RACE/s" add f; git -C "$RACE/s" commit -q -m a; git -C "$RACE/s" push -q origin main 2>/dev/null
+git clone -q "$RACE/o.git" "$RACE/p" 2>/dev/null; git clone -q "$RACE/o.git" "$RACE/p2" 2>/dev/null
+RACE_START="$(git -C "$RACE/p" rev-parse HEAD 2>/dev/null)"
+git -C "$RACE/p" config remote.origin.fetch '+refs/heads/feat:refs/remotes/origin/feat'
+printf 'b\n' > "$RACE/s/f"; git -C "$RACE/s" commit -q -a -m b; git -C "$RACE/s" branch feat
+git -C "$RACE/s" push -q origin main feat 2>/dev/null
+RACE_TIP="$(git -C "$RACE/s" rev-parse main)"
+mkdir -p "$RACE/shim"
+for f in "$("$REALGIT" --exec-path)"/*; do ln -sf "$f" "$RACE/shim/${f##*/}"; done
+rm -f "$RACE/shim/git"
+cat > "$RACE/shim/git" <<EOF
+#!/usr/bin/env bash
+repo=.; sub="\${1:-}"
+if [ "\$sub" = -C ]; then repo="\$2"; sub="\${3:-}"; fi
+if [ "\$sub" = fetch ]; then
+    "$REALGIT" "\$@"; rc=\$?
+    gd="\$("$REALGIT" -C "\$repo" rev-parse --absolute-git-dir)"
+    printf '%s\t\tbranch feat of other\n' "\$RACE_SIDE" >> "\$gd/FETCH_HEAD"
+    exit \$rc
+fi
+exec "$REALGIT" "\$@"
+EOF
+chmod +x "$RACE/shim/git"
+side_of() { "$REALGIT" -C "$1" -c user.name=t -c user.email=t@t commit-tree "$("$REALGIT" -C "$1" rev-parse 'HEAD^{tree}')" -p "$("$REALGIT" -C "$1" rev-parse HEAD)" -m side; }
+SIDE_P="$(side_of "$RACE/p")"; SIDE_P2="$(side_of "$RACE/p2")"
+check "30 fixture: the primary's side commit exists" "$(git -C "$RACE/p" cat-file -t "$SIDE_P" 2>/dev/null)" "commit"
+check "30 fixture: the control checkout's side commit exists" "$(git -C "$RACE/p2" cat-file -t "$SIDE_P2" 2>/dev/null)" "commit"
+pull_out="$(RACE_SIDE="$SIDE_P2" GIT_EXEC_PATH="$RACE/shim" "$REALGIT" -C "$RACE/p2" pull --ff-only 2>&1)"; pull_rc=$?
+check "30 control: the injected race makes a plain pull fail" "$pull_rc" 128
+contains "30 control: with the multiple-branches error" "$pull_out" "multiple branches"
+check "30 fixture: the primary's fetch mapping leaves main out" "$(git -C "$RACE/p" config remote.origin.fetch)" "+refs/heads/feat:refs/remotes/origin/feat"
+check "30 fixture: the primary sits at its clone commit, behind origin" "$([ -n "$RACE_START" ] && [ "$(git -C "$RACE/p" rev-parse HEAD)" = "$RACE_START" ] && [ "$RACE_START" != "$RACE_TIP" ] && echo behind)" "behind"
+fixture
+RACE_SIDE="$SIDE_P" WM_GIT="$RACE/shim/git" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "30: a wrap whose pull step overlaps another fetch: rc 0" "$rc" 0
+check "30: the primary holds origin's tip" "$(git -C "$RACE/p" rev-parse HEAD)" "$RACE_TIP"
+check "30: FETCH_HEAD holds the script's own record then the side record" "$(wc -l < "$RACE/p/.git/FETCH_HEAD" | tr -d ' ')" 2
+check "30: the last FETCH_HEAD line is exactly the side record" "$(tail -n 1 "$RACE/p/.git/FETCH_HEAD")" "$(printf '%s\t\tbranch feat of other' "$SIDE_P")"
+contains "30: the bullet is logged" "$(tail -n 1 "$CHIEF")" "MERGED #777"
+git -C "$RACE/p2" -c user.name=t -c user.email=t@t commit -q --allow-empty -m local-only
+printf 'c\n' > "$RACE/s/f"; git -C "$RACE/s" commit -q -a -m c; git -C "$RACE/s" push -q origin main 2>/dev/null
+fixture
+WM_GIT="$REALGIT" WM_PRIMARY="$RACE/p2" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "30b: a diverged primary fails the step, rc 5" "$rc" 5
+contains "30b: names the step" "$out" "step pull failed"
+
+check "28: no case wrote the default mirror's versions file" "$SENT_BEFORE" "$(cksum < "$SENT" 2>/dev/null)"
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails FAILED"; exit 1; }

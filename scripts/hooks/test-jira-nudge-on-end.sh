@@ -207,7 +207,7 @@ assert_no_nudge "unresolved-key suppresses" "$OUT"
 
 # 8b. PARENT MODE end-to-end: drive the production
 #     entry path (piped payload, no child-mode args) through the real Telegram
-#     branch (no JIRA_NUDGE_RELAY_CMD seam) with a `curl` stub that DROPS A
+#     branch (no JIRA_NUDGE_RELAY_CMD seam) with a `bun` stub that DROPS A
 #     MARKER then sleeps past the hook budget. The parent must return FAST
 #     (proving the full-body detach) AND the marker must land (proving the
 #     detached child ran the whole detection body and launched the relay — the
@@ -223,13 +223,15 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     # Unquoted heredoc so $CURL_MARK/$CURL_ARGS bake into the stub; the
     # surrounding quotes stay literal. Args are recorded BEFORE the marker so
     # a present marker implies complete args.
-    cat > "$STUB_DIR/curl" <<CURLEOF
+    mkdir -p "$CASE_HOME/.claude/channels/telegram"
+    printf '{"allowFrom":["4242"]}' > "$CASE_HOME/.claude/channels/telegram/access.json"
+    cat > "$STUB_DIR/bun" <<CURLEOF
 #!/usr/bin/env bash
 printf '%s\n' "\$@" > "$CURL_ARGS"
 : > "$CURL_MARK"
 sleep 12
 CURLEOF
-    chmod +x "$STUB_DIR/curl"
+    chmod +x "$STUB_DIR/bun"
     # Isolated TMPDIR so the parent's OWN mktemp'd payload file is observable:
     # after the relay fires, the dir must be empty again (child deleted it) —
     # the end-to-end proof of the production temp-file lifecycle.
@@ -247,7 +249,7 @@ CURLEOF
         -u HIMMEL_INITIATIVE -u HIMMEL_INITIATIVE_AFK -u HIMMEL_AFK \
         HOME="$CASE_HOME" USERPROFILE="$CASE_HOME" PATH="$STUB_DIR:$PATH" \
         TMPDIR="$TMPDIR_8B" HIMMEL_STOP_QUEUE_OFF=1 \
-        HIMMEL_JIRA_NUDGE=1 TELEGRAM_BOT_TOKEN=t TELEGRAM_CHAT_ID=c \
+        HIMMEL_JIRA_NUDGE=1 BRIDGE_ROOT="$ROOT_TMP/bridge-8b" \
         bash "$HOOK" >/dev/null 2>&1
     _rc=$?
     _elapsed=$(( $(date +%s) - _t0 ))
@@ -255,16 +257,16 @@ CURLEOF
     # allow 10s (matches test-codex-stop-hooks.sh §3; 5s flaked risk on
     # loaded CI runners).
     _w=0; while [ ! -f "$CURL_MARK" ] && [ "$_w" -lt 10 ]; do sleep 1; _w=$((_w + 1)); done
-    rm -f "$STUB_DIR/curl"
+    rm -f "$STUB_DIR/bun"
     if [ "$_rc" -eq 0 ] && [ "$_elapsed" -lt 10 ] && [ -f "$CURL_MARK" ]; then
-        pass "relay detached + fired (returns fast AND curl was launched)"
+        pass "relay detached + fired (returns fast AND the bridge send was launched)"
     else
         fail "relay detached + fired (rc=$_rc elapsed=${_elapsed}s marker=$([ -f "$CURL_MARK" ] && echo Y || echo N))"
     fi
     # Payload integrity across the parent->temp-file->child roundtrip: the
     # relayed message must carry the detected ticket, not just fire at all.
-    if grep -q 'HIMMEL-123' "$CURL_ARGS" 2>/dev/null; then
-        pass "relayed message carries the ticket (payload survived the temp-file roundtrip)"
+    if grep -q 'HIMMEL-123' "$CURL_ARGS" 2>/dev/null && grep -qx 'jira-nudge' "$CURL_ARGS" && grep -qx '4242' "$CURL_ARGS"; then
+        pass "relayed message carries the ticket, the jira-nudge kind and the operator chat (payload survived the temp-file roundtrip)"
     else
         fail "relayed message carries the ticket (args: $(cat "$CURL_ARGS" 2>/dev/null))"
     fi

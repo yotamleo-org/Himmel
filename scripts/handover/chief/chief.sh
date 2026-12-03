@@ -52,19 +52,36 @@
 # other than its own chief-wait.sh waiter, or that check could not run;
 # 6 `next` refused: a Results bullet quotes an operator ruling (verbatim) that
 # the decisions: line does not hold; 7 `next` refused: the outgoing doc has no
-# real `## Current direction` block; 18 `--project` refused: the project folder would not load the
+# real `## Current direction` block; 10 `next` refused: a launch still writes to the
+# predecessor's fleet manifest after the CHIEF_NEXT_LAUNCH_WAIT wait, or that manifest
+# is unreadable; 11 `next` or `wrap` refused: the HANDOFF cannot be read, or a numbered
+# item of it carries no owed-row id (o<N>) and no (closed) mark; 12 `next` refused: a live-silent
+# worker has no SILENT-ACTED bullet after its SILENT-ACT bullet in the outgoing doc; 18 `--project` refused: the project folder would not load the
 # himmel guard hooks (UNGUARDED_LAUNCH_OK=1 in the launching shell starts it with one WARN).
 #
 # Platform guard: POSIX bash 3.2+; --arm launches through
 # konsole via headed-arm.sh (Linux/KDE), or the konsole-macos.sh shim on macOS.
-set -euo pipefail
+set -Eeuo pipefail
+CHIEF_LAST_ERR=""; NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""
+trap 'CHIEF_LAST_ERR="line $LINENO (exit $?): $BASH_COMMAND"' ERR
+_chief_exit() {
+    local rc=$? f
+    set +e
+    [ "$rc" -eq 0 ] || [ -z "${CHIEF_LAST_ERR:-}" ] || printf 'chief.sh: failed at %s\n' "$CHIEF_LAST_ERR" >&2
+    for f in "${NEXT_STUB_DOC:-}" "${NEXT_STUB_STAGED:-}"; do [ -z "$f" ] || rm -f "$f"; done
+}
+trap _chief_exit EXIT
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/worker-tail-status.sh
 . "$HERE/../../lib/worker-tail-status.sh"
 # the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
+# shellcheck source=../../lib/prim.sh
+. "$HERE/../../lib/prim.sh"
 # shellcheck source=../../lib/legacy-names.sh
 . "$HERE/../../lib/legacy-names.sh"
+# shellcheck source=../../lib/worker-identity.sh
+. "$HERE/../../lib/worker-identity.sh"
 if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
 
 # The launch line below is PASTED by an operator, and the terminal
@@ -79,7 +96,9 @@ if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .
 # headed-arm.sh scrubs these on the --arm path; the printed line
 # was missed, so an un-armed chief silently became a throwaway child session.
 # Keep this identical to headed-arm.sh's env prefix.
-CHIEF_LAUNCH_ENV="env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
+# shellcheck source=../../lib/subagent-caps.sh
+. "$HERE/../../lib/subagent-caps.sh"
+CHIEF_LAUNCH_ENV="env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR ${SUBAGENT_CAPS_ENV[*]} CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
 # shellcheck source=../../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/load-dotenv.sh"
@@ -111,12 +130,23 @@ usage: chief.sh new  [--name <slug>] [--arm] [--dry-run] [--model <m>]
                        [--arm] [--dry-run] [--model <m>] [--bucket <b>]
                        [--prefix <P>] [--project <dir>] [--deadline-min <n>]
                        [--context <1m|standard>] [--no-relay-on-live]
+                       [--reason <text>]
        chief.sh wrap <chief-doc> <release-token> [<text>]
+       chief.sh overflow --doc <chief-doc>
        chief.sh -h|--help
+
+overflow (read-only) lists the queue: segments that next shortened or moved out of the
+doc, and that queue-prune.sh dropped, from the history files beside the doc.
 
 wrap (the predecessor's last step, run from its own session) writes the
 WRAPPED bullet and releases the lock, and refuses (exit 4, nothing written)
-while this session has a live in-process subagent.
+while this session has a live in-process subagent. next and wrap refuse
+(exit 11) while a numbered item of the chief's -HANDOFF.md carries neither an
+owed-row id (o<N>, printed by owe.sh add) nor the mark (closed). next also refuses
+(exit 12) while the chief doc holds a SILENT-ACT <worker> live-silent bullet with no
+SILENT-ACTED <worker> unblocked|relaunched|closed bullet after it, and (exit 13)
+while an open RESUME doc's ticket has no live worker, no open PR and no
+`pool-disposition: <KEY> ... wake=pr:<n>|done:<KEY>` line in the Live state.
 
 Supervisor sessions (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
 --context standard or CHIEF_CONTEXT=standard opts down to 200000.
@@ -126,6 +156,12 @@ then wakes the outgoing console ONCE, when the successor holds its queue lock, w
 relay-batch.sh's SENDMESSAGE lines, so the outgoing console need not ask before
 relaying. It sends nothing itself. --no-relay-on-live (next only) leaves no marker;
 --relay-on-live is the default and stays accepted.
+next --arm fires the successor's start signal itself: a detached watcher touches it
+once the HANDOFF holds no `<...>` placeholder, or CHIEF_SIGNAL_GRACE_SEC (default
+300) seconds after next, whichever comes first. A hand touch only fires it sooner.
+next appends the outgoing shift's load row to the bucket's load record
+(chief-kit/chief-load-row.sh); --reason (next only) is the handover reason it records.
+chief-kit/chief-load-report.py <bucket> prints tokens per live worker-hour and T(N) from it.
 --name on next selects which supervisor-session succession to continue; defaults to the name
 implied by --doc's own basename when --doc is given and --name is not,
 else "chief". A name must be "chief" or end in "-chief"; a pre-rename
@@ -146,7 +182,7 @@ with WORKER_SESSION_REPO=<path>.
 USAGE
 }
 
-err() { echo "console: $*" >&2; }
+err() { CHIEF_LAST_ERR=""; echo "console: $*" >&2; }
 
 # slugify <value> -- lowercase, non-alnum runs -> '-', trim leading/trailing
 # '-'. Mirrors user-slug.sh's _user_slug_slugify (bucket-name convention).
@@ -244,6 +280,8 @@ render_template() {
     done
     RT_N=$n awk '
         BEGIN { n = ENVIRON["RT_N"] + 0 }
+        /^<!-- needed-to-act/ { skip = 1 }
+        skip { if ($0 ~ /-->$/) skip = 0; next }
         {
             line = $0
             for (i = 0; i < n; i++) {
@@ -372,12 +410,12 @@ bus_note() {
     printf '%s bus: %s\n' "$(date +%F_%T)" "$2" >> "$1"
 }
 
-# do_arm <session> <doc> <fill-signal> <log> -- launch (or foreground-run,
+# do_arm <session> <doc> <fill-signal> <log> [handoff] -- launch (or foreground-run,
 # under CHIEF_ARM_FOREGROUND=1) the headed-arm target and print the armed
 # lines. deadline_epoch/model/workdir are read from the outer resolution
 # (constant for the whole invocation), not passed positionally.
 do_arm() {
-    local session="$1" doc="$2" fill_signal="$3" log="$4" arm
+    local session="$1" doc="$2" fill_signal="$3" log="$4" handoff="${5:-}" arm
     # CONSOLE_ROLE is retired (its only working value was the
     # implicit default; a relay is a worker, armed via headed-arm-worker.sh --relay,
     # never through this chief path). A chief is what chief.sh arms, so
@@ -468,6 +506,7 @@ do_arm() {
     if [ "$CONTEXT_GIVEN" -eq 1 ]; then
         export CHIEF_CONTEXT="$CHIEF_CONTEXT_RESOLVED_MODE"
     fi
+    [ -z "$handoff" ] || fire_signal_when_ready "$handoff" "$fill_signal" "$SIGNAL_GRACE_SEC"
     if [ "${CHIEF_ARM_FOREGROUND:-0}" = "1" ]; then
         bash "$arm" --role chief "$session" "$doc" "$fill_signal" "$deadline_epoch" "$log" "$model"
     elif command -v setsid >/dev/null 2>&1; then
@@ -477,6 +516,19 @@ do_arm() {
     fi
     echo "armed: name=$session doc=$doc signal=$fill_signal deadline=$deadline_epoch log=$log"
     echo "arm-log: $log"
+}
+
+fire_signal_when_ready() {
+    # shellcheck disable=SC2016
+    local w='h=$1 s=$2 end=$(( $(date +%s) + 10#$3 ))
+while [ ! -e "$s" ] && [ "$(date +%s)" -lt "$end" ] && { grep -q "\`<[^\`]*>\`" "$h" 2>/dev/null; [ "$?" -ne 1 ]; }; do sleep 2; done
+[ -e "$s" ] || : > "$s"'
+    if command -v setsid >/dev/null 2>&1; then
+        setsid nohup bash -c "$w" signal-fire "$1" "$2" "$3" </dev/null >/dev/null 2>&1 &  # t13b-ok: one detached watcher, bounded by its grace
+    else
+        nohup bash -c "$w" signal-fire "$1" "$2" "$3" </dev/null >/dev/null 2>&1 &  # t13b-ok: one detached watcher, bounded by its grace
+    fi
+    echo "signal-fire: $2 once the HANDOFF is filled, at the latest in ${3}s"
 }
 
 # The predecessor's wrap. A chief run inside its own session
@@ -567,6 +619,40 @@ EOS
     exit 5
 }
 
+check_handoff_items_owed() {
+    local unowed known check_ids=1
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    [ -f "$1" ] && [ -r "$1" ] || { err "refusing to hand over: cannot read $1"; return 1; }
+    if known="$(bash "$HERE/../chief-kit/owe.sh" list --bucket "$2" --all)"; then
+        known="$(printf '%s\n' "$known" | cut -f1 | tr '\n' ' ')"
+    else
+        check_ids=0
+        err "warning: the owed ledger $2/owed.jsonl is unreadable: a HANDOFF item's o<N> is not checked against it"
+    fi
+    unowed="$(KNOWN=" $known " CHECK_IDS="$check_ids" awk '
+        function covered(s,   t, id) {
+            t = tolower(s)
+            if (t ~ /\(closed\)[ \t.]*$/) return 1
+            while (match(t, /(^|[^a-z0-9_])o[1-9][0-9]*([^a-z0-9_]|$)/)) {
+                id = substr(t, RSTART, RLENGTH); gsub(/[^o0-9]/, "", id)
+                if (ENVIRON["CHECK_IDS"] != 1 || index(ENVIRON["KNOWN"], " " id " ")) return 1
+                t = substr(t, RSTART + RLENGTH - 1)
+            }
+            return 0
+        }
+        function flush() { if (num != "" && !covered(item)) printf "  item %s: %s\n", num, substr(first, 1, 160); num = "" }
+        /^[ \t]*(\*\*)?[0-9]+[.):](\*\*)?[ \t]/ { flush(); match($0, /^[ \t]*/); ind = RLENGTH; first = $0; sub(/^[ \t]*(\*\*)?/, "", first); num = first; sub(/[^0-9].*/, "", num); sub(/^[0-9]+[.):](\*\*)?[ \t]+/, "", first); item = first; next }
+        /^[ \t]*$/ || /^#/ { flush(); next }
+        /^[ \t]*[-*+][ \t]/ { match($0, /^[ \t]*/); if (RLENGTH <= ind) { flush(); next } }
+        num != "" { item = item " " $0 }
+        END { flush() }' "$1")" || { err "refusing to hand over: cannot read $1"; return 1; }
+    [ -n "$unowed" ] || return 0
+    err "refusing to hand over: a numbered item of $1 carries no (closed) mark and no owed-row id (o<N>) that $2/owed.jsonl holds:"
+    printf '%s\n' "$unowed" >&2
+    err "  write a row for each, put the o<N> it prints in the item (or mark it (closed)), and retry: bash $HERE/../chief-kit/owe.sh add --bucket $2 --chief <letter> --kind ticket|proof|ruling|step --text \"<the item>\""
+    return 1
+}
+
 cmd_wrap() {
     if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
         echo "usage: chief.sh wrap <chief-doc> <release-token> [<text>]" >&2
@@ -583,6 +669,7 @@ cmd_wrap() {
         fi
         exit 4
     fi
+    check_handoff_items_owed "${doc%.md}-HANDOFF.md" "$(dirname "$doc")" || exit 11
     # prove the token first (heartbeat refuses a wrong one and changes nothing),
     # so neither a wrong token nor a failed append leaves a half-done wrap, and
     # the gate below never stops the waiter for a wrap that will be refused
@@ -650,6 +737,27 @@ EOF_META
     [ "$n" -gt 0 ] || echo "JUDGE-OWED: none"
 }
 
+repoint_resume_rows() {
+    local m="$1" doc sib cur docs moved=""
+    cur="$(cat "$m")" || return 0
+    docs="$(jq -r "$JQ_W"'W[]? | objects | .doc // empty' "$m" 2>/dev/null)" || return 0  # swallow-ok: an unreadable manifest has no row to re-point; the copy stays as it was
+    while IFS= read -r doc; do
+        case "$doc" in *-RESUME.md) ;; *) continue ;; esac
+        sib="${doc%-RESUME.md}.md"
+        [ -f "$doc" ] && [ -f "$sib" ] && [ "$sib" -nt "$doc" ] || continue
+        [ -z "$(worker_tail_status "$doc")" ] && [ -n "$(worker_tail_status "$sib")" ] || continue
+        cur="$(printf '%s\n' "$cur" | jq --arg d "$doc" --arg s "$sib" --arg l "$(worker_label "$sib")" \
+            '(if has("workers") then "workers" else "legs" end) as $k
+             | .[$k] |= map(if (type == "object") and .doc == $d then .doc = $s | .label = $l else . end)')" \
+            || { err "warning: could not re-point $doc to $sib in $m"; return 0; }
+        moved=1
+    done <<EOF
+$docs
+EOF
+    [ -n "$moved" ] || return 0
+    { printf '%s\n' "$cur" > "$m.tmp" && mv -f "$m.tmp" "$m"; } || err "warning: could not rewrite $m"
+}
+
 # The HANDOFF's "Wrapped with open PR" section: every fleet-manifest worker
 # whose last marker is WRAPPED and whose doc still names a PR that is open, so
 # the successor cannot drop it when the carry-forward is hand-written prose.
@@ -681,10 +789,26 @@ EOF_ROWS
     fi
 }
 
+cmd_overflow() {
+    local doc dir files
+    { [ "${1:-}" = --doc ] && [ -n "${2:-}" ]; } || { echo "usage: chief.sh overflow --doc <chief doc>" >&2; exit 1; }
+    doc="$2"
+    [ -f "$doc" ] || { echo "console: no chief doc $doc" >&2; exit 1; }
+    dir="$(dirname "$doc")"
+    files="$(ls -1t "$dir"/specs/decisions/chief-history-*.md "$dir"/specs/history/chief-live-state-*.md 2>/dev/null || :)"  # swallow-ok: no history file lists nothing
+    [ -n "$files" ] || { echo "no queue segments were shortened, moved or pruned beside $doc"; return 0; }
+    # shellcheck disable=SC2016
+    printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 awk '
+        FNR == 1 { on = 0 }
+        /^#+ / { on = ($0 ~ /^## queue: / || $0 ~ /^# Live state pruned by queue-prune\.sh/); if (on) { print ""; print $0; print "(" FILENAME ")" } next }
+        on && NF && !seen[$0]++ { print }'
+}
+
 CMD="${1:-}"
 case "$CMD" in
     -h|--help) usage; exit 0 ;;
     wrap) shift; cmd_wrap "$@"; exit 0 ;;
+    overflow) shift; cmd_overflow "$@"; exit 0 ;;
     new|next) shift ;;
     "") usage >&2; exit 1 ;;
     *) err "unknown command: $CMD"; usage >&2; exit 1 ;;
@@ -704,6 +828,7 @@ PROJECT_ARG=""
 DEADLINE_MIN=480
 DOC_ARG=""
 DATE_ARG=""
+REASON=""
 DATE_GIVEN=0
 
 while [ "$#" -gt 0 ]; do
@@ -727,6 +852,10 @@ while [ "$#" -gt 0 ]; do
         --date=*)
             [ "$CMD" = next ] || { err "--date is only valid for 'next'"; usage >&2; exit 1; }
             DATE_ARG="${1#--date=}"; DATE_GIVEN=1; shift ;;
+        --reason)
+            [ "$CMD" = next ] || { err "--reason is only valid for 'next'"; usage >&2; exit 1; }
+            [ "$#" -ge 2 ] || { usage >&2; exit 1; }
+            REASON="$2"; shift 2 ;;
         --arm) ARM=1; shift ;;
         --relay-on-live)
             [ "$CMD" = next ] || { err "--relay-on-live is only valid for 'next'"; usage >&2; exit 1; }
@@ -761,6 +890,10 @@ done
 
 case "$DEADLINE_MIN" in
     ''|*[!0-9]*) err "--deadline-min must be a positive integer, got '$DEADLINE_MIN'"; exit 1 ;;
+esac
+SIGNAL_GRACE_SEC="${CHIEF_SIGNAL_GRACE_SEC:-300}"
+case "$SIGNAL_GRACE_SEC" in
+    ''|*[!0-9]*) err "CHIEF_SIGNAL_GRACE_SEC must be a whole number of seconds, got '$SIGNAL_GRACE_SEC'"; exit 1 ;;
 esac
 
 # --- resolve root / slug / repo (moved ahead of the project-inheritance
@@ -1077,7 +1210,7 @@ if [ "$CMD" = next ] && [ "$NAME_GIVEN" -ne 1 ]; then
     if [ -n "$_doc_for_name" ]; then
         _stem_for_name="$(basename "$_doc_for_name")"
         _stem_for_name="${_stem_for_name%.md}"
-        if [[ "$_stem_for_name" =~ ^"$prefix"-nextleg-[0-9]{4}-[0-9]{2}-[0-9]{2}[A-Z]{1,2}-(.+)$ ]]; then
+        if [[ "$_stem_for_name" =~ ^[A-Z0-9]+-nextleg-[0-9]{4}-[0-9]{2}-[0-9]{2}[A-Z]{1,2}-(.+)$ ]]; then
             NAME="${BASH_REMATCH[1]}"
         fi
     fi
@@ -1125,9 +1258,14 @@ if [ "$DATE_GIVEN" -eq 1 ]; then
     esac
 fi
 state_dir="$root/$slug/$bucket"
-# The chief parent defaults to Opus (default parent tier);
-# Fable is the escalation target, reached only via --model / CHIEF_MODEL.
-model="${MODEL:-${CHIEF_MODEL:-claude-opus-5-5}}"
+if [ -n "${MODEL:-}" ]; then
+    model="$MODEL"
+elif [ -n "${CHIEF_MODEL:-}" ]; then
+    model="$CHIEF_MODEL"
+elif ! model="$(node "$HERE/../../lanes/route.mjs" ask --kind chief --no-lanes 2>/dev/null | jq -er 'select(.refusal == null) | .model | strings' 2>/dev/null)" || [ -z "$model" ]; then  # swallow-ok: no route refuses the launch on the next line
+    err "scripts/lanes/route.mjs gave no route for kind chief, so this chief has no model; fix the router, or pass --model <name> (or CHIEF_MODEL) to launch on a named model"
+    exit 2
+fi
 fill_percent="${CHIEF_FILL_PERCENT:-45}"
 # Resolve once for both printed and armed launches. An explicit
 # --context overrides the chief-only environment choice and 1m default.
@@ -1490,6 +1628,23 @@ template_dir="${CHIEF_TEMPLATE_DIR:-$repo/docs/handover}"
 console_template="$template_dir/chief-template.md"
 handoff_template="$template_dir/chief-handoff-template.md"
 kit="$repo/scripts/handover/chief-kit"
+standing_rules_template="$template_dir/standing-rules-template.md"
+
+seed_standing_rules() {
+    local f="$state_dir/specs/standing-rules.md" tmp
+    { [ -e "$f" ] || [ -L "$f" ]; } && return 0
+    [ -f "$standing_rules_template" ] || { err "WARNING missing $standing_rules_template, $f not seeded"; return 0; }
+    if ! { mkdir -p "$state_dir/specs" && tmp=$(mktemp "$state_dir/specs/.standing-rules.XXXXXX"); }; then
+        err "WARNING could not seed $f"
+        return 0
+    fi
+    if cp "$standing_rules_template" "$tmp" && chmod 644 "$tmp" && ln "$tmp" "$f"; then
+        echo "standing-rules: seeded $f"
+    elif ! [ -e "$f" ]; then
+        err "WARNING could not seed $f"
+    fi
+    rm -f "$tmp"
+}
 
 # --- new --------------------------------------------------------------
 cmd_new() {
@@ -1518,6 +1673,7 @@ cmd_new() {
     fi
 
     mkdir -p "$state_dir"
+    seed_standing_rules
     # Claim a letter by ATOMIC EXCLUSIVE CREATE, never scan-then-create (the
     # repo's own convention — see headed-arm.sh): two
     # concurrent `new` runs racing a plain find_free_letter could both pick
@@ -1610,6 +1766,7 @@ cmd_new() {
     render_template "$console_template" "$doc" \
         FLEET_MANIFEST "${doc%.md}.fleet.json" \
         FLEET_MANIFEST_NOTE "none carried (first console of the chain); create it with fleet-manifest.sh add" \
+        AZ_FLAGS "--acquire --render-workers --summary \"${doc%.md}.action-zero.txt\"" \
         LETTER "$letter" \
         PREDECESSOR "none — first console of the chain" \
         PREDECESSOR_HANDOFF "none" \
@@ -1632,6 +1789,7 @@ $(declared_release_line)" \
         CARRIED_DIRECTION "Chain order: none yet (first console of the chain). In work: nothing. Waits on the operator: nothing." \
         MODEL "$model" \
         PROJECT "$project_doc_value"
+    doc_budget_report "$doc"
 
     console_metadata "$inbox"
     printf '%s\n' "$lock_out"
@@ -1869,13 +2027,10 @@ check_direction_companions() {
     return 1
 }
 
-# Refuse a handover whose `workers:` Live-state line carries no worker span while
-# the outgoing fleet manifest holds a non-lockless worker that holds a queue lock:
-# seeding it would hand the successor `workers: none` and relay-batch.sh no entries.
-# Every such worker is named with the live-state.sh command that fills the line (the
-# nonces are the chief's: never read from a worker doc or the manifest). A `<...>`
-# placeholder, an absent `workers:` line, an absent, unreadable or empty manifest, and
-# rows without a held lock (status other than 11/12) pass.
+# Refuse a handover whose `workers:` line has no worker span while a non-lockless manifest worker holds a queue lock,
+# so the successor never gets `workers: none`; each is named with the live-state.sh command the chief fills it with
+# (this check fills no nonce; carry_live_workers seeds a live worker that has no span or a well-formed NONCE-UNKNOWN span).
+# A `<...>` placeholder, an absent line, an absent, unreadable or empty manifest, and rows with no held lock (not 11/12) pass.
 # Args: outgoing doc, outgoing Live state.
 check_workers_listed() {
     local doc="$1" live="$2" key=workers value rows label ldoc rc named="" cmd="" NL=$'\n'
@@ -1924,6 +2079,32 @@ check_no_orphan_pr() {
     err "refusing to hand over: an open PR is unowned (its ticket's worker record reads wrapped or none, or is absent) and no queue: segment holds it:"
     printf '%s\n' "$orphans" | while IFS= read -r line; do err "  $line"; done
     err "  relaunch a worker on it, or give it a | segment holding its PR number or ticket key, the word HELD, a trigger (wake=pr:<n>, wake=done:<KEY> or wake=file:<absolute path>) and resume=<absolute resume doc> (before any ||) on the queue: line of $1, then retry"
+    return 1
+}
+
+check_silent_workers_acted() {
+    local rows
+    rows="$(bash "$kit/chief-duty-sweep.sh" --silent-only --doc "$1" 2>/dev/null)" || { err "warning: the silent-worker check could not run on $1: handover not gated on it"; return 0; }  # swallow-ok: said on stderr, and an unreadable check never refuses
+    rows="$(printf '%s\n' "$rows" | awk '/^DUTY silent-owed /')"
+    [ -n "$rows" ] || return 0
+    err "refusing to hand over: a live silent worker has no act recorded in $1:"
+    printf '%s\n' "$rows" | sed 's/^/  /' >&2
+    err "  check its blocked step against its brief, do it, record it with the SILENT-ACTED bullet named above, and retry"
+    return 1
+}
+
+check_resume_docs_woken() {
+    local rows
+    open_notes_read "$(dirname "$1")" "$(must_mirror)"
+    rows="$(printf '%s\n' "$OPEN_NOTES_OUT" | bash "$kit/chief-duty-sweep.sh" --resume-only --doc "$1" --workers-from "${1%.md}.fleet.json" --notes /dev/stdin 2>/dev/null)" || { err "warning: the resume-doc check could not run on $1: handover not gated on it"; return 0; }  # swallow-ok: said on stderr, and an unreadable check never refuses
+    if grep -q '^DUTY? ' <<< "$rows"; then
+        err "warning: the resume-doc check read only part of its inputs ($(printf '%s\n' "$rows" | sed -n 's/^DUTY? //p' | tr '\n' ' ')): handover not gated on them"
+    fi
+    rows="$(printf '%s\n' "$rows" | awk '/^DUTY resume-unowned /')"
+    [ -n "$rows" ] || return 0
+    err "refusing to hand over: an open RESUME doc has no live worker, no open PR and no wake in $1:"
+    printf '%s\n' "$rows" | sed 's/^/  /' >&2
+    err "  relaunch each, or give each key its own pool-disposition: <KEY> hold <what it waits on> wake=pr:<n>|done:<KEY> line in ## Live state, and retry"
     return 1
 }
 
@@ -2008,6 +2189,14 @@ print("Chain order (focus-chains.json): " + "; ".join(n for n in names if n))' "
 # Report the whole-span `<...>` placeholders still in a HANDOFF's facts header
 # and start section (the Operator line, the root-sweep locks).
 # Args: handoff file.
+cap_lines() {
+    awk -v max="$1" -v w="$2" -v ptr="$3" '
+        NF == 0 { next }
+        n < max { if (length($0) > w) { cut++; print substr($0, 1, w) " …" } else print $0 }
+        { n++ }
+        END { if (n > max) print "… +" (n - max) " more — " ptr; else if (cut) print "… " cut " line(s) cut — " ptr }'
+}
+
 report_handoff_placeholders() {
     local left
     # shellcheck disable=SC2016  # the backticks are literal markdown code spans
@@ -2095,6 +2284,16 @@ tracker_head() {
     }'
 }
 
+rulings_report_paragraph() {
+    local rep
+    [ -d "$1/specs/decisions" ] || return 0
+    rep="$(bash "$kit/rulings-in-force.sh" report --bucket "$1")" || { err "warning: could not read the rulings record report of $1; the successor doc carries none"; return 0; }
+    [ -n "$rep" ] || return 0
+    # shellcheck disable=SC2016
+    printf 'Rulings record report: %s (the first 10 lines of `rulings-in-force.sh report --bucket %s`):\n' "$(printf '%s\n' "$rep" | sed -n '$s/^report: //p')" "$1"
+    printf '%s\n' "$rep" | sed '$d' | sed -n '1,10p'
+}
+
 # The Current direction block, shortened to an index of one reading line per ruling, with the
 # full text of every ruling kept byte for byte in companion files that the line of the
 # result beginning "Full original text" names (the successor must read them in its first turn;
@@ -2121,7 +2320,8 @@ HEAD = re.compile(r"^((?:OPERATOR|CHIEF)[^(]*?) \(([^()]*(?:\{[^{}]*\}[^()]*)*)\
 DONE = re.compile(r"^(?:(?:OPERATOR|CHIEF)(?:[^:(]|(?<=\d):(?=\d))*(?:, decisions? \d[\d, ]*)?(?: \((?:carry|standing|not marked binding)\))?: |Full original text)")
 NOTE = re.compile(r"^Full original text")
 QUOTE = re.compile(r"Verbatim[^:\"\x27]{0,40}:\s*(\"[^\"]*\"|\x27[^\x27]*\x27)\.?\s*")
-LISTP = re.compile(r"\bdecisions?\s+(\d+(?:\s*(?:,|and|to|-|–)\s*\d+)*)", re.I)
+LISTP = re.compile(r"\bdecisions?\s+(\d+(?:\s*(?:,\s*and|,|and|to|-|–)\s*\d+)*)", re.I)
+INDEXP = "Rulings in force ("
 def expand(s):
     res, toks, i = [], re.findall(r"\d+|to|-|–", s), 0
     while i < len(toks):
@@ -2152,19 +2352,22 @@ def resolvable(n):
 src = sys.stdin.read().split("\n")
 def headed(l):
     return l.startswith(("OPERATOR ", "CHIEF ")) or bool(DONE.match(l))
-units, i = [], 0
+units, index, i, para = [], set(), 0, False
 while i < len(src):
+    para = bool(src[i].strip()) and (para or src[i].startswith(INDEXP))
+    if para and not src[i].startswith(("OPERATOR ", "CHIEF ")):
+        index.add(len(units))
     u = [src[i]]; i += 1
     if u[0].strip() and not u[0].startswith(">") and not DONE.match(u[0]) and u[0].startswith(("OPERATOR ", "CHIEF ")):
-        while i < len(src) and src[i].strip() and not src[i].startswith(">") and not headed(src[i]):
+        while not para and i < len(src) and src[i].strip() and not src[i].startswith((">", INDEXP)) and not headed(src[i]):
             u.append(src[i]); i += 1
     units.append(u)
 rows = []
-for u in units:
+for ui, u in enumerate(units):
     ln = u[0]
     cont = " / ".join(x.strip() for x in u[1:])
     whole = "\n".join(u)
-    if not ln.strip() or ln.startswith(">") or DONE.match(ln):
+    if not ln.strip() or ln.startswith(">") or DONE.match(ln) or ui in index:
         rows.append((ln, None, ln)); continue
     m = HEAD.match(ln) if ln.startswith(("OPERATOR ", "CHIEF ")) else None
     if m:
@@ -2292,11 +2495,14 @@ carried_residual_must() {
 # a blank, `word:`, list-marker, `>` or `#` line). Absent field -> empty.
 seeded_live_field() {
     printf '%s\n' "$1" | awk -v k="$2:" -v block="$({ [ "$2" = legs ] || [ "$2" = workers ]; } && echo 1)" '
-        !f && index($0, k) == 1 { f = 1; sub(/^[^:]*:[[:space:]]*/, ""); print; if (!block) exit; next }
-        f && (/^[[:space:]]*$/ || /^[A-Za-z][A-Za-z ]*:/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ || /^[[:space:]]*[>#]/) { exit }
+        !f && !done && index($0, k) == 1 { f = 1; sub(/^[^:]*:[[:space:]]*/, ""); print; if (!block) { f = 0; done = 1 } next }
+        f && (/^[[:space:]]*$/ || /^[A-Za-z][A-Za-z ]*:/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ || /^[[:space:]]*[>#]/) { f = 0; done = 1; next }
         f { print }
     '
 }
+
+# shellcheck disable=SC2016  # the backticks in the span pattern are literal
+entry_re='^`[A-Za-z0-9_.-]+:[^`:[:space:]]+:[^`:[:space:]]+:[^`:[:space:]]+`$'
 
 # The `workers:` block `next` seeds: the worker spans whose label or doc stem the
 # successor's fleet manifest still lists (a wrapped worker is off it), plus each
@@ -2308,8 +2514,6 @@ seeded_live_field() {
 # Args: workers block (as seeded_live_field prints it), manifest.
 open_legs_block() {
     local block="$1" manifest="$2" names spans="" span label pools seen=0 NL=$'\n'
-    # shellcheck disable=SC2016  # the backticks in the span patterns are literal
-    local entry_re='^`[A-Za-z0-9_.-]+:[^`:[:space:]]+:[^`:[:space:]]+:[^`:[:space:]]+`$'
     [ -f "$manifest" ] || { printf '%s\n' "$block"; return 0; }
     # a row with no label cannot be matched to its span: the open set is unknown, so the block stays whole
     names="$(jq -r "$JQ_W"'if any(W[]; (.label // "") == "") then error("row without a label") else W[] | .label, ((.doc // "") | split("/") | last | sub("\\.md$"; "")) end' "$manifest" 2>/dev/null)" \
@@ -2337,6 +2541,732 @@ latest_go_only() {
     printf '%s\n' "${v%%"; \`"*}"
 }
 
+worker_lock_state() {
+    local rc=0
+    [ "$1" != "${CHIEF_LOCK_STATE_TEST_UNKNOWN:-}" ] || { echo unknown; return 0; }
+    HANDOVER_DIR="$root" bash "$repo/scripts/handover/queue-lock.sh" status "$1" >/dev/null 2>&1 || rc=$?
+    case "$rc" in 0) echo free ;; 11|12) echo held ;; *) echo unknown ;; esac
+}
+
+live_worker_rows() {
+    local pdoc pdir manifest="${1%.md}.fleet.json" lockdir ldoc sess label pid seen="" NL=$'\n' sessions="" cand="" rows="" row cdoc
+    pdoc="$(_arm_realpath "$1")"
+    pdir="$(_arm_realpath "$2")"
+    for lockdir in "$root"/.locks/queue/*.lock; do
+        [ -f "$lockdir/owner.json" ] || continue
+        # swallow-ok: an unreadable owner file lists no session, the worker is still listed with unknown-lock
+        row="$(jq -r '[.handover // "", .session // ""] | @tsv' "$lockdir/owner.json" 2>/dev/null)" || row=""
+        sessions="$sessions$row$NL"
+    done
+    if [ -f "$manifest" ]; then
+        # swallow-ok: an unreadable manifest lists no manifest row; the lock sweep still names the held workers
+        cand="$(jq -r "$JQ_W"'W[]? | objects | select(.lockless != true) | [.label // "-", .doc // ""] | @tsv' "$manifest" 2>/dev/null)" || cand=""
+    fi
+    while IFS=$'\t' read -r ldoc sess; do
+        [ -n "$ldoc" ] || continue
+        case "${ldoc##*/}" in *-nextleg-*|*-HANDOFF.md) continue ;; esac
+        [ -f "$ldoc" ] || continue
+        cdoc="$(_arm_realpath "$ldoc")"
+        [ "$cdoc" != "$pdoc" ] && [ "$(dirname "$cdoc")" = "$pdir" ] || continue
+        cand="$cand$NL-	$ldoc"
+    done <<EOF
+$sessions
+EOF
+    while IFS=$'\t' read -r label ldoc; do
+        [ -n "$ldoc" ] || continue
+        case "$NL$seen$NL" in *"$NL$ldoc$NL"*) continue ;; esac
+        seen="$seen$ldoc$NL"
+        [ "$(worker_lock_state "$ldoc")" != free ] || continue
+        { [ -n "$label" ] && [ "$label" != - ]; } || label="$(worker_label "$ldoc")"
+        sess="$(printf '%s\n' "$sessions" | awk -F'\t' -v d="$ldoc" '$1 == d { print $2; exit }')"
+        [ -n "$sess" ] || sess="unknown-lock"
+        sess="$(printf '%s' "$sess" | tr -c 'A-Za-z0-9_.-' '_')"
+        pid=0
+        if [[ "$sess" =~ pid([0-9]+)$ ]]; then pid="${BASH_REMATCH[1]}"; fi
+        rows="$rows$label	$ldoc	$sess	$pid$NL"
+    done <<EOF
+$cand
+EOF
+    printf '%s' "$rows"
+}
+
+worker_ever_relayed() {
+    local rc=0
+    awk '/^## Results/ { r = 1 } r && /SUCCESSION accepted/ { f = 1; exit } END { exit !f }' "$1" 2>/dev/null || rc=$?
+    [ "$rc" -ne 1 ]
+}
+
+label_spans() {
+    # shellcheck disable=SC2016  # the backticks are literal span delimiters
+    printf '%s\n' "$1" | grep -oE '`[A-Za-z0-9_.-]+:[^`[:space:]]*`' | grep -F -- "\`$2:" || :
+}
+
+brief_seed_tokens() (
+    letter="$1"; shift
+    # shellcheck source=/dev/null
+    . "$repo/scripts/handover/chief-kit/go-deliver.sh" || exit 1
+    for doc in "$@"; do
+        read_out="$(gd_brief_token "$doc" && printf '/ok' || printf '/no')"
+        case "$read_out" in
+            */ok) token="${read_out%/ok}"; token="${token%$'\n'}" ;;
+            */no) continue ;;
+            *) exit 1 ;;
+        esac
+        gd_token_usable "$token" || continue
+        case "$token" in "$letter"-*) continue ;; esac
+        printf '%s\t%s\n' "$doc" "$token"
+    done
+    echo '#end'
+)
+
+# The nonces are the chief's: never read from the manifest, or from the token record, whose values the chief's key
+# derives. A live worker with no span, or a well-formed NONCE-UNKNOWN span, gets @record when worker-token.sh gen reads
+# state=ok, else its brief's RETASK token, which the chief wrote, when its doc records no SUCCESSION accepted.
+record_usable() {
+    local out
+    out="$(HANDOVER_DIR="$root" bash "$HERE/../chief-kit/worker-token.sh" gen "$1" 2>/dev/null)" || return 1  # swallow-ok: any state but ok keeps today's NONCE-UNKNOWN or brief seed
+    case "$out" in *" state=ok") return 0 ;; esac
+    return 1
+}
+carry_live_workers() {
+    local block="$1" rows="$2" whole="$3" letter="$4" label ldoc sess pid span spans where add="" first rest out="" token i
+    local p_label=() p_doc=() p_span=() p_where=() p_seed=() p_rec=() seed_docs=()
+    while IFS=$'\t' read -r label ldoc sess pid; do
+        [ -n "$label" ] || continue
+        case " ${CHIEF_SEED_TEST_DROP:-} " in *" $label "*) continue ;; esac
+        case "$block" in
+            *"\`$label:"*) where=block; spans="$(label_spans "$block" "$label")" ;;
+            *)
+                where=add; spans="$(label_spans "$whole" "$label")"
+                [ -n "$spans" ] || { where=new; spans="\`$label:NONCE-UNKNOWN:$sess:$pid\`"; } ;;
+        esac
+        span="${spans%%$'\n'*}"
+        i=${#p_label[@]}
+        p_label[i]="$label"; p_doc[i]="$ldoc"; p_span[i]="$span"; p_where[i]="$where"; p_seed[i]=0; p_rec[i]=0
+        [ "$spans" = "$span" ] && [[ "$span" =~ $entry_re ]] && [[ "$span" == "\`$label:NONCE-UNKNOWN:"* ]] || continue
+        [ "$where" = new ] || [ "$(printf '%s\n' "$rows" | cut -f1 | grep -cxF -- "$label")" -eq 1 ] || continue
+        if record_usable "$ldoc"; then p_rec[i]=1; continue; fi
+        [ "$(worker_lock_state "$ldoc")" = held ] || continue
+        if [ ! -r "$ldoc" ]; then
+            printf 'next: %s kept NONCE-UNKNOWN: its doc could not be read\n' "$label" >&2
+        elif worker_ever_relayed "$ldoc"; then
+            printf 'next: %s kept NONCE-UNKNOWN: its doc records a SUCCESSION accepted\n' "$label" >&2
+        else
+            p_seed[i]=1; seed_docs+=("$ldoc")
+        fi
+    done <<EOF
+$rows
+EOF
+    if [ "${#seed_docs[@]}" -gt 0 ]; then
+        if ! out="$(brief_seed_tokens "$letter" "${seed_docs[@]}" </dev/null 2>/dev/null)" || [ "${out##*$'\n'}" != "#end" ]; then  # swallow-ok: library stderr could name a token; the failure is warned below
+            out=""
+            printf 'next: warning: go-deliver.sh failed; workers without a usable span are carried as NONCE-UNKNOWN\n' >&2
+        fi
+    fi
+    for ((i = 0; i < ${#p_label[@]}; i++)); do
+        label="${p_label[i]}"; span="${p_span[i]}"; token=""
+        if [ "${p_rec[i]}" -eq 1 ]; then
+            token=@record
+        elif [ "${p_seed[i]}" -eq 1 ]; then
+            token="$(printf '%s\n' "$out" | SEED_DOC="${p_doc[i]}" awk -F'\t' '$1 == ENVIRON["SEED_DOC"] { print $2; exit }')"
+        fi
+        if [ -n "$token" ]; then
+            span="\`$label:$token:${span#"\`$label:NONCE-UNKNOWN:"}"
+            [ "${p_where[i]}" != block ] || block="${block%%"${p_span[i]}"*}$span${block#*"${p_span[i]}"}"
+            if [ "${p_rec[i]}" -eq 1 ]; then
+                printf 'next: %s reads its token from the token record (@record)\n' "$label" >&2
+            else
+                printf "next: seeded %s from its brief's RETASK line\n" "$label" >&2
+            fi
+        fi
+        case "${p_where[i]}:$add" in block:* | add:*"$span "*) ;; *) add="$add$span " ;; esac
+    done
+    [ -n "$add" ] || { printf '%s\n' "$block"; return 0; }
+    add="${add% }"
+    first="$(printf '%s\n' "$block" | sed -n 1p)"
+    rest="$(printf '%s\n' "$block" | sed 1d)"
+    case "$first" in ""|none|"none "*|"<"*) first="$add" ;; *) first="$first $add" ;; esac
+    printf '%s\n' "$first"
+    [ -z "$rest" ] || printf '%s\n' "$rest"
+}
+
+check_workers_carried() {
+    local live label named="" ldoc sess pid
+    live="$(awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f' "$1")"
+    live="$(seeded_live_field "$live" workers)"
+    while IFS=$'\t' read -r label ldoc sess pid; do
+        [ -n "$label" ] || continue
+        # shellcheck disable=SC2016  # the backticks are literal span delimiters
+        case "$live" in *'`'"$label:"*) ;; *) named="$named  $label ${ldoc##*/}"$'\n' ;; esac
+    done <<EOF
+$2
+EOF
+    [ -n "$named" ] || return 0
+    err "refusing to hand over: the successor's workers: line in $1 drops these live workers (each holds a queue lock):"
+    printf '%s' "$named" >&2
+    return 1
+}
+
+launches_in_flight() {
+    local m="$1"
+    if [ -f "$m" ]; then
+        jq -r "$JQ_W"'W[]? | objects | select((.attempt | type) == "object" and .attempt.phase == "pending") | "attempt pending: \(.label // "-") \(.doc // "")"' "$m" || return 2
+    fi
+    # swallow-ok: no ps listing names no launcher; the pending-attempt rows above still count
+    ps -eo pid=,args= 2>/dev/null | awk -v m="$m" -v b="${m##*/}" '
+        index($0, "headed-arm-worker.sh") {
+            for (i = 2; i < NF; i++) if ($i == "--fleet") {
+                f = $(i + 1); gsub(/["\047]/, "", f); n = f; sub(/.*\//, "", n)
+                if (f == m || n == b) { print "launcher pid " $1 ": --fleet " f; break }
+            }
+        }' || true
+}
+
+wait_launches_settled() {
+    local waited=0 limit="${CHIEF_NEXT_LAUNCH_WAIT:-300}" busy unreadable="refusing to hand over: cannot read the fleet manifest $1; repair or restore it, then run next again"
+    busy="$(launches_in_flight "$1")" || { err "$unreadable"; return 1; }
+    [ -n "$busy" ] || return 0
+    err "waiting up to ${limit}s for launches still writing to $1"
+    while [ -n "$busy" ] && [ "$waited" -lt "$limit" ]; do
+        sleep 1
+        waited=$((waited + 1))
+        busy="$(launches_in_flight "$1")" || { err "$unreadable"; return 1; }
+    done
+    [ -n "$busy" ] || return 0
+    err "refusing to hand over: these launches still write to $1 after ${limit}s; let them finish (a dead launcher's attempt is settled by hand, see the fleet-manifest.sh header), then run next again:"
+    printf '  %s\n' "$busy" >&2
+    return 1
+}
+
+dead_manifest_rows() {
+    local label ldoc rows st
+    [ -f "$1" ] || return 0
+    # swallow-ok: an unreadable manifest retires nothing
+    rows="$(jq -r "$JQ_W"'W[]? | objects | select(.lockless != true and .registration != "pending" and (.attempt == null)) | [.label // "-", .doc // ""] | @tsv' "$1" 2>/dev/null)" || return 0
+    while IFS=$'\t' read -r label ldoc; do
+        [ -n "$ldoc" ] || continue
+        [ "$(worker_lock_state "$ldoc")" = free ] || continue
+        st="$(worker_tail_status "$ldoc")"
+        [ -n "$st" ] || continue
+        [ "$st" = WRAPPED ] || [ -z "$(worker_actionable_bullet "$ldoc")" ] || continue
+        printf '%s\t%s\n' "$label" "$ldoc"
+    done <<EOF
+$rows
+EOF
+}
+
+retire_manifest_rows() {
+    local label ldoc
+    [ -f "$1" ] || return 0
+    while IFS=$'\t' read -r label ldoc; do
+        [ -n "$ldoc" ] || continue
+        [ "$(worker_lock_state "$ldoc")" = free ] || continue
+        bash "$kit/fleet-manifest.sh" remove "$1" "$ldoc" >/dev/null 2>&1 || err "warning: could not retire the dead row $label ($ldoc) from $1"
+    done <<EOF
+$2
+EOF
+}
+
+move_manifest_rows() {
+    local pred="$1" staged="$2" succ="$3" docs="$4" moved="${1%.json}.moved.json" ldoc
+    local gone=()
+    while IFS= read -r ldoc; do
+        [ -z "$ldoc" ] || gone+=("$ldoc")
+    done <<EOF
+$docs
+EOF
+    local pend="$moved.pending" old="$moved" prior="$moved.pending" out
+    if [ "${#gone[@]}" -gt 0 ] || [ -f "$pend" ]; then
+        [ -f "$old" ] || old=/dev/null
+        [ -f "$prior" ] || prior=/dev/null
+        if ! { jq --arg d "$docs" --slurpfile q "$prior" "$JQ_W"'($d | split("\n")) as $c | [W[] | objects | select(.doc as $x | any($c[]; . == $x))] as $n | {schema: 1, workers: ($n + [($q[0].workers // [])[] | select(.doc as $x | any($n[]; .doc == $x) | not)])}' "$pred" > "$pend.tmp" \
+            && mv -f "$pend.tmp" "$pend" \
+            && jq --slurpfile o "$old" '.workers as $n | .workers = $n + [($o[0].workers // [])[] | select(.doc as $x | any($n[]; .doc == $x) | not)]' "$pend" > "$moved.tmp" \
+            && mv -f "$moved.tmp" "$moved" \
+            && out="$(jq --arg d "$docs" --slurpfile n "$pend" 'def resume: sub("\\.md$"; "-RESUME.md");
+                ($d | split("\n")) as $c | $n[0].workers as $p
+                | .workers = [(.workers // .legs)[] | . as $r
+                    | if type != "object" then $r
+                      else ($r.doc | resume) as $o
+                      | (first($p[] | select(.doc == $r.doc))
+                         // (if any($c[]; . == $r.doc) then empty
+                             elif any($c[]; . == $o) then (if any($p[]; .doc == $o) then $r else empty end)
+                             else $r end))
+                      end]
+                | [.workers[] | objects | .doc] as $s
+                | .workers += [$p[] | .doc as $x | select((any($c[]; . == $x) or any($s[]; . == $x or resume == $x)) | not)]
+                | del(.legs)' "$staged")" \
+            && printf '%s\n' "$out" > "$staged"; }; then
+            rm -f "$pend.tmp" "$moved.tmp"
+            err "could not save the outgoing rows of $pred to $moved; nothing was moved"
+            return 1
+        fi
+        repoint_resume_rows "$staged"
+        [ "${#gone[@]}" -eq 0 ] || bash "$kit/fleet-manifest.sh" remove "$pred" "${gone[@]}" >/dev/null \
+            || {
+                drop_listed_rows "$moved" "$pred" || err "warning: could not clear $moved of the rows $pred still lists"
+                if drop_listed_rows "$pend" "$pred" && jq -e '.workers == []' "$pend" >/dev/null; then rm -f "$pend"; fi
+                err "could not remove the carried rows from $pred; nothing was moved"
+                return 1
+            }
+    fi
+    if [ ! -d "$succ" ] && mv -f "$staged" "$succ"; then rm -f "$pend"; return 0; fi
+    err "could not write the successor's manifest $succ"
+    [ -f "$pend" ] || return 1
+    if ! restore_manifest_rows "$pred" "$pend"; then
+        err "could not put the rows back into $pred: they are in $pend"
+    elif ! { drop_listed_rows "$moved" "$pend" && rm -f "$pend"; }; then
+        err "put the rows back into $pred, but could not clear them from $moved and $pend"
+    fi
+    return 1
+}
+
+drop_listed_rows() {
+    local out
+    out="$(jq --slurpfile l "$2" '($l[0].workers // $l[0].legs // [] | map(.doc?)) as $has | .workers |= map(select(.doc as $x | any($has[]; . == $x) | not))' "$1")" \
+        && printf '%s\n' "$out" > "$1.tmp" && mv -f "$1.tmp" "$1"
+}
+
+restore_manifest_rows() (
+    # prim-ok: the manifest writers' own bounded lock on fd 9
+    exec 9>>"$1.lock" && flock -x -w 30 9 || exit 1
+    jq --slurpfile m "$2" '(.workers // []) as $cur | .workers = [$m[0].workers[] | select(.doc as $x | any($cur[]; .doc == $x) | not)] + $cur' "$1" > "$1.restore" \
+        && mv -f "$1.restore" "$1"
+)
+
+open_notes_age_text() {
+    local at="$1" t now secs
+    t="$(date -u -d "$at" +%s 2>/dev/null)" || t="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null)" || t=""  # swallow-ok: an unparseable date reads as an unknown age, said below
+    [ -n "$t" ] || { printf 'age unknown'; return 0; }
+    now="$(date +%s)"; secs=$((now - t)); [ "$secs" -ge 0 ] || secs=0
+    if [ "$secs" -lt 3600 ]; then printf '%s min' "$((secs / 60))"
+    elif [ "$secs" -lt 172800 ]; then printf '%s h' "$((secs / 3600))"
+    else printf '%s d' "$((secs / 86400))"; fi
+}
+
+must_mirror() {
+    local mirror="${NEXT_DISPATCH_MIRROR:-}"
+    [ -n "$mirror" ] || mirror="$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" bash -c '. "$1" && jira_mirror_dir' _ "$HERE/../../lib/jira-project.sh" 2>/dev/null)" || mirror=""  # swallow-ok: no mirror lists no operator-directed row
+    printf '%s' "$mirror"
+}
+
+OPEN_NOTES_KEY="" OPEN_NOTES_OUT=""
+open_notes_read() {
+    local tb
+    [ "$OPEN_NOTES_KEY" != "$1|$2" ] || return 0
+    if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${CHIEF_OPEN_NOTES:-}" ]; then
+        OPEN_NOTES_OUT="$(bash "$CHIEF_OPEN_NOTES" 2>/dev/null)" || :  # swallow-ok: a failed read is judged by its trailer
+    else
+        tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)" || tb=""  # swallow-ok: no timeout binary = an unbounded run
+        OPEN_NOTES_OUT="$(${tb:+"$tb" -k 3 90} bash "$kit/open-resume-notes.sh" --bucket "$1" --mirror "$2" 2>/dev/null)" || :  # swallow-ok: a failed read is judged by its trailer
+    fi
+    OPEN_NOTES_KEY="$1|$2"
+}
+
+# shellcheck disable=SC2016  # the backticks are literal markdown code spans
+must_open_notes_rows() {
+    local pdir="$1" mirror="$2" cap="$3" on_out="" last ntr nrows urows verdict="" reasons="" hidden=0 clause cmd tag key path at st orig rest label marker total=0 tab
+    local trailer_re='^# open-notes: (complete|incomplete [^ ]+) n=([0-9]+) unverified=([0-9]+) merge_hidden=([0-9]+) mirror_cursor_age_min=([0-9]+|-)$'
+    tab="$(printf '\t')"
+    cmd="bash $(printf '%q' "$kit/open-resume-notes.sh") --bucket $(printf '%q' "$pdir") --mirror $(printf '%q' "$mirror")"
+    open_notes_read "$pdir" "$mirror"
+    on_out="$OPEN_NOTES_OUT"
+    last="${on_out##*$'\n'}"
+    ntr="$(printf '%s\n' "$on_out" | grep -c '^# open-notes:')" || ntr=0  # swallow-ok: grep -c exits 1 on a count of 0
+    nrows="$(printf '%s\n' "$on_out" | grep -c "^NOTE$tab")" || nrows=0  # swallow-ok: grep -c exits 1 on a count of 0
+    urows="$(printf '%s\n' "$on_out" | grep -c "^UNVERIFIED$tab")" || urows=0  # swallow-ok: grep -c exits 1 on a count of 0
+    if [ "$ntr" -eq 0 ]; then
+        verdict="no-trailer"
+    elif [ "$ntr" -ne 1 ] || ! [[ "$last" =~ $trailer_re ]] || [ "${BASH_REMATCH[2]}" != "$nrows" ] || [ "${BASH_REMATCH[3]}" != "$urows" ]; then
+        verdict="bad-trailer"
+    else
+        hidden="${BASH_REMATCH[4]}"
+        case "${BASH_REMATCH[1]}" in incomplete\ *) reasons="${BASH_REMATCH[1]#incomplete }" ;; esac
+    fi
+    [ -z "$verdict" ] || reasons="$verdict"
+    if [ -n "$reasons" ]; then
+        clause=""
+        case ",$reasons," in
+            *,locks-unknown,*|*,events-unreadable,*|*,merges-partial,*|*,deadline,*|*,mirror-stale,*|*,internal-error,*|*,no-trailer,*|*,bad-trailer,*)
+                clause=" and listed notes may be held or superseded: do not relaunch until a complete read" ;;
+        esac
+        printf -- '- RESUME docs incomplete (%s): some open notes may be missing%s; re-run: %s%s\n' "$reasons" "$clause" "$cmd" "$([ "$hidden" -le 0 ] || printf ' (merge_hidden=%s)' "$hidden")"
+    fi
+    while IFS=$'\t' read -r tag key path at rest; do
+        [ "$tag" = UNVERIFIED ] || continue
+        printf -- '- RESUME doc `%s`: ticket %s not checked (%s), check before relaunch\n' "$path" "$key" "${rest#reason=}"
+    done <<EOF_UNV
+$on_out
+EOF_UNV
+    while IFS=$'\t' read -r tag key path at st orig; do
+        [ "$tag" = NOTE ] || continue
+        total=$((total + 1))
+        [ "$total" -le "$cap" ] || continue
+        label="$(worker_label "$path")"
+        orig="${orig#orig=}"
+        if [ -n "$orig" ] && [ "$orig" != - ]; then marker="$(worker_tail_status "$orig")"; else marker="$(worker_tail_status "$path")"; fi
+        printf -- '- RESUME doc `%s`: %s, last marker %s, open %s\n' "$path" "$label" "${marker:-none}" "$(open_notes_age_text "$at")"
+    done <<EOF_NOTES
+$on_out
+EOF_NOTES
+    [ "$total" -le "$cap" ] || printf -- '- +%s more open RESUME docs: list them with %s%s\n' "$((total - cap))" "$cmd" "$([ "$hidden" -le 0 ] || printf ' (merge_hidden=%s)' "$hidden")"
+}
+
+OPERATOR_DIRECTED_KEYS=""
+must_disposition_section() {
+    local pdoc="$1" pdir="$2" live="$3" dead="$4" smanifest="$5" rmanifest="${6:-$5}" prs line n branch title key found rows cap="${CHIEF_MUST_CAP:-30}" total=0 npr=0 nop=0
+    local mirror f fm fv st created ver rest_ pstem pdate prio ttl fresh resume_rc
+    printf '## Must disposition\n\n'
+    printf 'Rule on each row (relaunch, GO, park or close) before dispatching.\n\n'
+    mirror="$(must_mirror)"
+    # shellcheck disable=SC2016  # the backticks are literal markdown code spans
+    {
+        must_open_notes_rows "$pdir" "$mirror" "$cap"
+        prs="$(bash "$HERE/../chief-kit/handoff-facts.sh" prs "$pdoc" --repo "$repo" 2>/dev/null)" || prs=""  # swallow-ok: an unreadable PR list names no row; the orphan-PR gate already ran
+        while IFS= read -r line; do
+            [[ "$line" =~ ^#([0-9]+)[[:space:]] ]] || continue
+            n="${BASH_REMATCH[1]}"
+            branch="$(printf '%s\n' "$line" | sed -n 's/.*(\([^()]*\))$/\1/p')"
+            case "$branch" in dependabot/*) continue ;; esac
+            title="${line#\#"$n" }"; title="${title% \("$branch"\)}"
+            key=""
+            if [[ "$line" =~ \[([A-Za-z][A-Za-z0-9]*-[0-9]+)\] ]]; then key="${BASH_REMATCH[1]}"
+            elif [[ "$branch" =~ ([A-Za-z][A-Za-z0-9]*-[0-9]+) ]]; then key="${BASH_REMATCH[1]}"; fi
+            found=""
+            if [ -n "$key" ]; then
+                found="$(printf '%s' "$live" | awk -F'\t' -v k="$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')" '{ d = toupper($2); sub(/.*\//, "", d); if (index(d, k "-") == 1 || index(d, "-" k "-") > 0) { print 1; exit } }')"
+            fi
+            [ -z "$found" ] || continue
+            npr=$((npr + 1))
+            [ "$npr" -le "$cap" ] || continue
+            printf -- '- PR #%s (%s) has no live worker: %s\n' "$n" "$branch" "$title"
+        done <<EOF_PRS
+$prs
+EOF_PRS
+        [ "$npr" -le "$cap" ] || printf -- '- +%s more open PRs with no live worker: list them with gh pr list\n' "$((npr - cap))"
+        resume_rc=0
+        if [ -n "${CHIEF_MUST_RESUME_ROWS:-}" ]; then
+            rows="$(bash "$CHIEF_MUST_RESUME_ROWS" 2>/dev/null)" || resume_rc=$?  # swallow-ok: the failure becomes a Must disposition row below
+        else
+            rows="$(timeout -k 2 90 bash "$kit/next-dispatchable.sh" --resume-only ${rmanifest:+--workers-from "$rmanifest"} 2>/dev/null)" || resume_rc=$?  # swallow-ok: the failure becomes a Must disposition row below
+        fi
+        if [ "$resume_rc" -ne 0 ]; then
+            printf -- '- RESUME rows unavailable: next-dispatchable.sh --resume-only exited %s (124 is a timeout), so the In Progress tickets with no worker are not listed; re-run: bash %s --resume-only --workers-from %s\n' "$resume_rc" "$kit/next-dispatchable.sh" "$smanifest"
+        fi
+        while IFS=$'\t' read -r st ver rest_; do
+            [ "$st" = RESUME ] || continue
+            total=$((total + 1))
+            [ "$total" -le "$cap" ] || continue
+            printf -- '- RESUME row %s %s\n' "$ver" "$rest_"
+        done <<EOF_ROWS
+$rows
+EOF_ROWS
+        [ "$total" -le "$cap" ] || printf -- '- +%s more RESUME rows: list them with next-dispatchable.sh --resume-only\n' "$((total - cap))"
+    }
+    OPERATOR_DIRECTED_KEYS=""
+    pstem="${pdoc##*/}"; pdate="$(printf '%s' "$pstem" | sed -n 's/.*-nextleg-\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\).*/\1/p')"
+    fv="$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { exit } s && index($0, "focus-version:") == 1 { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$pdoc" | sed -n 's/^\(v[0-9][0-9.]*\).*/\1/p')"
+    fresh=""
+    if [ -n "$mirror" ] && [ -d "$mirror" ]; then
+        fresh="$(find "$mirror" -maxdepth 1 -name .cursor.json -mmin "-${CHIEF_MUST_MIRROR_MIN:-1440}" -print -quit 2>/dev/null)" || fresh=""  # swallow-ok: an unreadable mirror reads as unavailable, said below
+    fi
+    if [ -z "$fresh" ]; then
+        printf -- '- operator-directed tickets unavailable: the Jira mirror (%s) has no sync stamp (.cursor.json) newer than %s minutes, so no To Do ticket is listed; refresh the mirror, then list the operator-directed To Do tickets of the focus version by hand\n' "${mirror:-no path}" "${CHIEF_MUST_MIRROR_MIN:-1440}"
+    else
+        while IFS= read -r f; do
+            key="${f##*/}"; key="${key%.md}"
+            fm="$(sed -n '2,/^---$/p' "$f")"
+            grep -q '^statusCategory: "To Do"$' <<< "$fm" || continue
+            grep -q '^labels: .*"operator-directed"' <<< "$fm" || continue
+            [ -z "$fv" ] || grep -q "^fixVersions: .*\"$fv\"" <<< "$fm" || continue
+            printf '%s' "$live" | awk -F'\t' -v k="$key" '{ d = $2; sub(/.*\//, "", d); if (index(d, k "-") == 1 || index(d, "-" k "-") > 0) f = 1 } END { exit !f }' && continue
+            created="$(sed -n 's/^created: "\([0-9-]*\)T.*$/\1/p' <<< "$fm")"
+            prio="$(sed -n 's/^priority: "\(.*\)"$/\1/p' <<< "$fm")"
+            ttl="$(sed -n 's/^# [A-Z][A-Z0-9]*-[0-9]*: //p' "$f" | head -n 1)"
+            nop=$((nop + 1))
+            if [ "$nop" -le "$cap" ]; then printf -- '- operator-directed %s (%s, no worker): %s\n' "$key" "${prio:-no priority}" "$ttl"; fi
+            if { [ -n "$pdate" ] && [ -n "$created" ] && [[ ! "$created" < "$pdate" ]]; }; then
+                OPERATOR_DIRECTED_KEYS="$OPERATOR_DIRECTED_KEYS$key "
+            fi
+        done < <(grep -l '"operator-directed"' "$mirror"/*.md 2>/dev/null | sort)
+        [ "$nop" -le "$cap" ] || printf -- '- +%s more operator-directed To Do tickets with no worker: list them from the Jira mirror\n' "$((nop - cap))"
+    fi
+    for f in "$root"/.locks/queue/*.lock; do
+        [ ! -f "$f/owner.json" ] || ! jq -e '.handover | strings | length > 0' "$f/owner.json" >/dev/null 2>&1 || continue
+        [ -d "$f" ] || continue
+        printf -- '- queue lock %s has no readable owner file, so the worker it holds is not listed; check it: bash %s status --sweep\n' "$(basename "$f" .lock)" "$repo/scripts/handover/queue-lock.sh"
+    done
+    if [ -n "$dead" ]; then
+        printf -- '- retired from the fleet manifests (no live worker, nothing to relaunch from the row): %s\n' "$(printf '%s\n' "$dead" | awk -F'\t' 'NF { printf "%s%s", sep, $1; sep = ", " }')"
+    fi
+}
+
+must_cap_cut() {
+    MCAP="$1" MCUT="$2" MADD="$3" awk '
+        function kind_of(l) {
+            if (l ~ /not checked \(/) return ""
+            if (l ~ /^- RESUME doc `/) return "open RESUME doc"
+            if (l ~ /^- PR [#]/) return "open PR"
+            if (l ~ /^- RESUME row /) return "RESUME row"
+            if (l ~ /^- operator-directed /) return "operator-directed ticket"
+            return ""
+        }
+        { line[++n] = $0; k = kind_of($0); kind[n] = k; if (k != "") total[k]++ }
+        END {
+            cap = ENVIRON["MCAP"] + 0; cut = ENVIRON["MCUT"] + 0; added = 0
+            for (i = 1; i <= n; i++) {
+                l = line[i]; k = kind[i]
+                if (k != "") {
+                    seen[k]++
+                    if (seen[k] > cap) {
+                        if (seen[k] == cap + 1) print "- +" (total[k] - cap) " more " k " rows (.must.txt)"
+                        continue
+                    }
+                }
+                if (cut && l ~ /^- / && length(l) > 140 && l !~ /unavailable|incomplete|bash |re-run:|check it:|check before relaunch|^- \+[0-9]+ more /) l = substr(l, 1, 140) " …"
+                print l
+                if (!added && i > 1 && line[i] == "" && line[i - 1] ~ /^Rule on each row/) { added = 1; if (ENVIRON["MADD"] != "") print ENVIRON["MADD"] }
+            }
+        }'
+}
+
+carry_operator_priority() {
+    local k new="" has
+    for k in $2; do
+        grep -qwF "$k" <<< "$(awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f && /^priority:/' "$1")" || new="$new$k "
+    done
+    new="${new% }"
+    [ -n "$new" ] || return 0
+    has="$(awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f && /^priority:/ { print 1; exit }' "$1")"
+    if SL_new="$new" SL_has="$has" awk '
+        $0 == "## Live state" { f = 1; print; next }
+        f && /^## / { f = 0 }
+        f && !done && /^priority:/ {
+            v = $0; sub(/^priority:[[:space:]]*/, "", v)
+            if (v == "" || v == "none" || v ~ /^</) print "priority: " ENVIRON["SL_new"]; else print "priority: " ENVIRON["SL_new"] " | " v
+            done = 1; next
+        }
+        f && !done && ENVIRON["SL_has"] == "" && /^board:/ { print "priority: " ENVIRON["SL_new"]; done = 1 }
+        { print }' "$1" > "$1.prio" && mv "$1.prio" "$1"; then :; else
+        rm -f "$1.prio"; err "warning: could not carry the operator-directed keys into the priority: line of $1"
+    fi
+}
+
+superseded_direction_paras() {
+    awk -v mode="$1" '
+        function flush(   i, sup) {
+            if (n == 0) return
+            sup = (para[1] ~ /^RECOVERY ADMINISTRATION ONLY/ || para[1] ~ /^OPERATOR 2026-11-22 03:20Z/)
+            if ((mode == "drop") == sup) for (i = 1; i <= n; i++) print para[i]
+            n = 0; blank = 0
+        }
+        /^[[:space:]]*$/ { if (n) { para[++n] = $0; blank = 1 }; next }
+        { if (blank) flush(); para[++n] = $0 }
+        END { flush() }'
+}
+
+capq_awk() {
+    cat <<'CAPQ_AWK_END'
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+function balanced(s,   d, i, c) {
+    d = 0
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "(") d++
+        else if (c == ")") { if (d == 0) return 0; d-- }
+    }
+    return d == 0
+}
+function drop_clause(v, marker,   p, rest, q) {
+    p = index(v, marker)
+    if (!p) return v
+    rest = substr(v, p + length(marker))
+    q = index(rest, " || ")
+    return substr(v, 1, p - 1) (q ? substr(rest, q) : "")
+}
+function is_hold_tok(tok,   w, n, a, i) {
+    w = tok; gsub(/[^A-Za-z0-9_]/, " ", w)
+    n = split(w, a, " ")
+    for (i = 1; i <= n; i++) if (tolower(a[i]) == "held" || tolower(a[i]) == "hold") return 1
+    return 0
+}
+function hold_end(s,   pos, rest, tok) {
+    pos = 0; rest = s
+    while (match(rest, /[^ \t]+/)) {
+        tok = substr(rest, RSTART, RLENGTH)
+        pos = pos + RSTART + RLENGTH - 1
+        rest = substr(rest, RSTART + RLENGTH)
+        if (tok ~ /^(wake|resume)=/) continue
+        if (is_hold_tok(tok)) return pos
+    }
+    return 0
+}
+function is_held(s,   n, a, i) {
+    n = split(s, a, /[ \t]+/)
+    for (i = 1; i <= n; i++) if (a[i] !~ /^(wake|resume)=/ && is_hold_tok(a[i])) return 1
+    return 0
+}
+BEGIN {
+    seglim = ENVIRON["QSEG"] + 0; othlim = ENVIRON["QOTH"] + 0
+    owed = "operator[ -](sign-?off|runs?|words|signs?|decides?|on telegram|only)|telegram ask|operator-owed"
+    prev_a = 0; prev_m = 0; prev_k = 0
+}
+{
+    v = $0
+    if (match(v, / \|\| chief\.sh next queue overflow: older [0-9]+, shortened [0-9]+, moved [0-9]+/)) {
+        split(substr(v, RSTART, RLENGTH), nn, /[^0-9]+/)
+        prev_a = nn[2] + 0; prev_m = nn[3] + 0; prev_k = nn[4] + 0
+        had = 1
+        old = substr(v, RSTART)
+        rest = old
+        while (match(rest, /earlier: chief\.sh overflow --doc [^ ;]+/)) {
+            earl[++ne] = substr(rest, RSTART + 33, RLENGTH - 33)
+            rest = substr(rest, RSTART + RLENGTH)
+        }
+        if (match(old, /list: chief\.sh overflow --doc [^ ;]+/)) {
+            oldlist = substr(old, RSTART + 30, RLENGTH - 30)
+            d_old = oldlist; sub(/\/[^\/]*$/, "", d_old)
+            d_new = ENVIRON["QDOC"]; sub(/\/[^\/]*$/, "", d_new)
+            if (d_old != d_new) earl[++ne] = oldlist
+        }
+    }
+    v = drop_clause(v, " || chief.sh next queue overflow:")
+    if (index(v, " || older segments of this line:")) { had = 1; prev_a = prev_a + ENVIRON["QOLDER"] }
+    v = drop_clause(v, " || older segments of this line:")
+    t = index(v, "||")
+    head = t ? substr(v, 1, t - 1) : v
+    sub(/[ \t]+$/, "", head)
+    tail = t ? " " substr(v, t) : ""
+    n = split(head, seg, "|")
+    oth = 0; shorten_n = 0; moved_n = 0; out = ""; hist = ""
+    for (i = 1; i <= n; i++) {
+        s = seg[i]; tt = trim(s)
+        keep = s
+        if (tt == "" || tolower(tt) ~ owed || !balanced(tt)) {
+        } else if (is_held(tt)) {
+            if (length(tt) > seglim && tt !~ / …$/) {
+                he = hold_end(tt)
+                pre = he ? substr(tt, 1, he) : ""
+                if (he && balanced(pre)) {
+                    short = pre
+                    m = split(tt, tk, /[ \t]+/)
+                    for (j = 1; j <= m; j++) if (tk[j] ~ /^(wake|resume)=/ && index(pre, tk[j]) == 0) short = short " " tk[j]
+                    short = short " …"
+                    if (length(short) < length(tt)) {
+                        lead = s; sub(/[^ \t].*$/, "", lead)
+                        keep = lead short
+                        hist = hist "shortened: " tt "\n"; shorten_n++
+                    }
+                }
+            }
+        } else {
+            oth += length(tt)
+            if (i > 1 && oth > othlim) { hist = hist "moved: " tt "\n"; moved_n++; continue }
+        }
+        out = out (i == 1 ? "" : "|") keep
+    }
+    line = out tail
+    earlier_clauses = ""
+    for (i = 1; i <= ne; i++) earlier_clauses = earlier_clauses "; earlier: chief.sh overflow --doc " earl[i]
+    if (had || shorten_n + moved_n > 0) line = line " || chief.sh next queue overflow: older " (prev_a) ", shortened " (prev_m + shorten_n) ", moved " (prev_k + moved_n) "; list: chief.sh overflow --doc " ENVIRON["QDOC"] earlier_clauses
+    printf "%s\n", line
+    printf "%s", hist > ENVIRON["QHIST"]
+    printf "%d %d\n", shorten_n, moved_n > ENVIRON["QCNT"]
+}
+CAPQ_AWK_END
+}
+cap_queue_line() {
+    local doc="$1" stem="$2" line new tmp
+    line="$(awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f && index($0, "queue:") == 1 { print; exit }' "$doc")"
+    case "$line" in "queue: "*) ;; *) return 0 ;; esac
+    tmp="$doc.cq"
+    capq_awk > "$tmp.awk"
+    new="$(printf '%s\n' "${line#queue: }" | LC_ALL=C QSEG="${CHIEF_QUEUE_SEGMENT_BYTES:-160}" QOTH="${CHIEF_QUEUE_OTHER_BYTES:-400}" QOLDER="${SEED_QUEUE_OLDER_N:-0}" QDOC="$doc" QHIST="$tmp.hist" QCNT="$tmp.cnt" awk -f "$tmp.awk")" \
+        || { rm -f "$tmp.hist" "$tmp.cnt" "$tmp.awk"; err "warning: could not bound the queue: line of $doc; left as seeded"; return 0; }
+    rm -f "$tmp.awk"
+    if [ -s "$tmp.hist" ]; then
+        if ! hist_file_append "$(dirname "$doc")" "queue: segments shortened or moved by chief.sh next from $stem" "$(cat "$tmp.hist")"; then
+            rm -f "$tmp.hist" "$tmp.cnt"; err "warning: could not write the queue history; left the queue: line as seeded"; return 0
+        fi
+    fi
+    rm -f "$tmp.hist" "$tmp.cnt"
+    [ "$new" != "${line#queue: }" ] || return 0
+    if CQ_NEW="queue: $new" awk '
+        $0 == "## Live state" { f = 1; print; next }
+        f && /^## / { f = 0 }
+        f && !d && index($0, "queue:") == 1 { print ENVIRON["CQ_NEW"]; d = 1; next }
+        { print }' "$doc" > "$tmp"; then
+        atomic_write "$doc" < "$tmp" || err "warning: could not write the bounded queue: line into $doc"
+        rm -f "$tmp"
+    else
+        rm -f "$tmp"; err "warning: could not write the bounded queue: line into $doc"
+    fi
+}
+
+POOL_KEPT=""
+POOL_DROPPED=""
+split_pool_lines() {
+    local lines="$1" probe="$2.pools" keys done_keys="" merged="" json="" tb split us
+    us="$(printf '\037')"
+    POOL_KEPT="$lines"; POOL_DROPPED=""
+    [ -n "$lines" ] || return 0
+    keys="$(printf '%s\n' "$lines" | awk '{
+        s = $0; sub(/^pool-disposition:[ \t]*/, "done:", s)
+        while (match(s, /done:[A-Z][A-Z0-9_]*-[0-9]+/)) {
+            k = substr(s, RSTART + 5, RLENGTH - 5); if (!seen[k]++) print k
+            s = substr(s, RSTART + RLENGTH)
+        } }')"
+    if [ -n "$keys" ]; then
+        if { echo '## Live state'; printf '%s\n' "$keys" | sed 's/.*/pool-disposition: & hold probe/'; } > "$probe" &&
+            done_keys="$(bash "$HERE/../chief-kit/orphan-pr-check.sh" --stale-report --doc "$probe")"; then
+            done_keys="$(printf '%s\n' "$done_keys" | awk -F'\t' '$1 == "DONE-POOL" { print $2 }' | tr '\n' ' ')"
+        else
+            done_keys=""; err "warning: the Done keys could not be read; no pool-disposition: line is dropped as Done"
+        fi
+        rm -f "$probe"
+    fi
+    if grep -qE '[[:space:]]wake=[^[:space:]]*pr[:-][0-9]' <<< "$lines"; then
+        if [ -n "${ORPHAN_PR_CHECK_PRS_ALL:-}" ]; then
+            json="$(cat "$ORPHAN_PR_CHECK_PRS_ALL")" || json=""  # read-sink-ok: a test seam for the gh output, parsed as JSON and never used as a prompt
+        elif [ -z "${ORPHAN_PR_CHECK_PRS:-}" ]; then
+            tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh")"
+            json="$(cd "${project_dir:-$repo}" && GH_READ_NO_MAIN_FALLBACK=1 ${tb:+"$tb" -k 2 30} "$HERE/../../lib/gh-read.sh" pr list --state merged --limit 1000 --json number,state)" || json=""
+        fi
+        if [ -z "$json" ] || ! merged="$(jq -r '.[] | select(.state == "MERGED") | .number' <<< "$json")"; then
+            merged=""; err "warning: the merged PRs could not be read; no pool-disposition: line is dropped on a wake=pr:"
+        fi
+        merged="$(printf '%s\n' "$merged" | tr '\n' ' ')"
+    fi
+    if ! split="$(printf '%s\n' "$lines" | PL_DONE="$done_keys" PL_MERGED="$merged" awk '
+        BEGIN {
+            n = split(ENVIRON["PL_DONE"], t, " "); for (i = 1; i <= n; i++) isdone[t[i]] = 1
+            n = split(ENVIRON["PL_MERGED"], t, " "); for (i = 1; i <= n; i++) ismerged[t[i]] = 1
+        }
+        {
+            v = $0; sub(/^pool-disposition:[ \t]*/, "", v)
+            n = split(v, a, /[ \t]+/); why = ""
+            if (n >= 3 && a[2] ~ /^(slice|close|question|hold|park)$/) {
+                if (a[1] in isdone) why = a[1] " is Done"
+                for (i = 3; i <= n && why == ""; i++) {
+                    if (a[i] !~ /^wake=/) continue
+                    m = split(substr(a[i], 6), e, ",")
+                    for (j = 1; j <= m && why == ""; j++) {
+                        pr = ""
+                        if (e[j] ~ /^pr:[0-9]+$/) pr = substr(e[j], 4)
+                        else if (e[j] ~ /^pr-[0-9]+-merge$/) { pr = e[j]; gsub(/[^0-9]/, "", pr) }
+                        if ((pr != "" && (pr in ismerged)) || (e[j] ~ /^done:/ && (substr(e[j], 6) in isdone))) why = "wake=" e[j] " fired"
+                    }
+                }
+            }
+            if (why == "") print "K\037" $0; else print "D\037" a[1] "\037" why "\037" $0
+        }')"; then
+        err "warning: could not sort the pool-disposition: lines; carried them all"
+        return 0
+    fi
+    POOL_KEPT="$(printf '%s\n' "$split" | sed -n "s/^K$us//p")"
+    POOL_DROPPED="$(printf '%s\n' "$split" | sed -n "s/^D$us//p")"
+}
+
 # seed_live_fields <doc> <predecessor live state> <predecessor stem> [<predecessor doc>]: replace each
 # `<field>: <...>` placeholder line in the doc's `## Live state` with the
 # predecessor's value, verbatim; a field the predecessor lacks keeps its
@@ -2347,6 +3277,8 @@ latest_go_only() {
 # to move shift history to, so earlier content survives), named in LS_HISTORY_REF
 # for the HANDOFF; a failed write seeds both whole.
 LS_HISTORY_REF=""
+SEED_QUEUE_OLDER_N=0
+CHAIN_RENAMED=0
 seed_live_fields() {
     local doc="$1" live="$2" stem="$3" workers go new_legs new_go hdir hfile sep="" wkey=workers
     # the predecessor's worker line is `workers:`; the pre-rename `legs:` is read only while legacy
@@ -2355,8 +3287,9 @@ seed_live_fields() {
     if ! printf '%s\n' "$live" | awk '/^workers:/ { f = 1 } END { exit !f }' && legacy_names_on; then wkey=legs; fi
     workers="$(seeded_live_field "$live" "$wkey")"
     go="$(seeded_live_field "$live" "last GO")"
-    new_legs="$(open_legs_block "$workers" "${doc%.md}.fleet.json")"
+    new_legs="$(open_legs_block "$workers" "${5:-${doc%.md}.fleet.json}")"
     new_go="$(latest_go_only "$go")"
+    [ "$CHAIN_RENAMED" -ne 1 ] || new_go="$(printf '%s\n' "$new_go" | sed -E 's/[;,] earlier [`#]?[0-9]+:[0-9a-f]{7,}.*$//')"
     if [ "$new_legs" != "$workers" ] || [ "$new_go" != "$go" ]; then
         hdir="$(dirname "$doc")/specs/history"
         hfile="$hdir/chief-live-state-$stem.md"
@@ -2368,6 +3301,32 @@ seed_live_fields() {
             new_legs="$workers"; new_go="$go"
         fi
     fi
+    LIVE_WORKER_ROWS=""
+    if [ -n "${4:-}" ]; then
+        LIVE_WORKER_ROWS="$(live_worker_rows "$4" "$(dirname "$4")")"
+        new_legs="$(carry_live_workers "$new_legs" "$LIVE_WORKER_ROWS" "$workers" "${6:-}")"
+    fi
+    local pools key why line
+    pools="$(printf '%s\n' "$live" | sed -n '/^pool-disposition:/p')"
+    split_pool_lines "$pools" "$doc"
+    if [ -n "$POOL_DROPPED" ]; then
+        hdir="$(dirname "$doc")/specs/history"
+        hfile="$hdir/chief-live-state-$stem.md"
+        sep=""; [ ! -s "$hfile" ] || sep=$'\n'
+        if mkdir -p "$hdir" && { { printf '%s# Live state trimmed by chief.sh next from %s at %s\n\npool-disposition lines dropped:\n' "$sep" "$stem" "$(date -u +%Y-%m-%dT%H:%MZ)"
+                printf '%s\n' "$POOL_DROPPED" | awk -F'\037' '{ print $3 }'; } >> "$hfile"; } 2>/dev/null; then
+            LS_HISTORY_REF="$hfile"
+            while IFS=$'\037' read -r key why line; do
+                printf 'next: dropped pool-disposition line of %s (%s): %s\n' "$key" "$why" "$line" >&2
+            done <<< "$POOL_DROPPED"
+        else
+            err "warning: could not write the Live state history to $hfile; carried every pool-disposition: line"
+            POOL_KEPT="$pools"
+        fi
+    fi
+    if [ -n "$pools" ]; then
+        new_legs="$(printf '%s\n' "$new_legs" | sed '/^pool-disposition:/d')"
+    fi
     # queue: only the newest segment (queue_newest_segment names the markers of an earlier chief's);
     # the older ones are kept byte for byte in the dated history file and the line points at it.
     local queue newest seg moved kept
@@ -2375,9 +3334,10 @@ seed_live_fields() {
     newest="$(queue_newest_segment "$queue")"
     if [ "$newest" != "$queue" ]; then
         moved=""; kept=""
+        SEED_QUEUE_OLDER_N=0
         while IFS= read -r seg; do
             [ -n "$seg" ] || continue
-            if queue_segment_owed "$seg"; then kept="$kept$seg"; else moved="$moved$seg"; fi
+            if queue_segment_owed "$seg"; then kept="$kept$seg"; else moved="$moved$seg"; SEED_QUEUE_OLDER_N=$((SEED_QUEUE_OLDER_N + 1)); fi
         done < <(queue_older_segments "${queue#"$newest"}")
         if [ -z "$moved" ]; then
             queue="$newest$kept"
@@ -2400,13 +3360,15 @@ seed_live_fields() {
                 print (out == "" ? "none" : out)
             }' <<< "$queue")"
     fi
-    SL_workers="$new_legs" SL_queue="$queue" \
+    SL_workers="$new_legs" SL_queue="$queue" SL_pools="$POOL_KEPT" \
     SL_last_GO="$new_go" SL_acked="$(seeded_live_field "$live" acked)" awk '
         $0 == "## Live state" { f = 1; print; next }
         f && /^## / { f = 0 }
         f && /^(workers|legs|queue|last GO|acked): </ {
             name = substr($0, 1, index($0, ":") - 1); v = ENVIRON["SL_" (name == "last GO" ? "last_GO" : (name == "legs" ? "workers" : name))]
-            if (v != "") { print name ": " v; next }
+            if (v != "") print name ": " v; else print
+            if ((name == "workers" || name == "legs") && ENVIRON["SL_pools"] != "") print ENVIRON["SL_pools"]
+            next
         }
         { print }' "$doc" > "$doc.seed" || { rm -f "$doc.seed"; err "could not seed the Live state into $doc"; exit 1; }
     mv "$doc.seed" "$doc"
@@ -2419,30 +3381,100 @@ seed_live_fields() {
 # which does not exist yet. A failing run, or one cut at ACTION_ZERO_SECS
 # (default 300), leaves an unavailable line, never stops next.
 precompute_action_zero() {
-    local doc="$1" az="${ACTION_ZERO_SCRIPT:-$kit/action-zero.sh}" out arc=0 tb
+    local doc="$1" az="${ACTION_ZERO_SCRIPT:-$kit/action-zero.sh}" out arc=0 tb jall jline jn jitems full_note="" sumf
+    sumf="${doc%.md}.action-zero.txt"
     tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)" # swallow-ok: no timeout binary = an unbounded run
-    out="$(${tb:+"$tb" -k 2 "${ACTION_ZERO_SECS:-300}"} bash "$az" --doc "$doc" --root "$root" --prefix "$prefix" --repo "$repo" 2>&1)" || arc=$?
-    out="$(printf '%s\n' "$out" | awk '/^== (DOC|C29)$/ { s = 1; next } /^== / { s = 0 } !s')"
+    jall="$(judges_owed_now)"
+    jline="$jall"
+    if [ "${CHIEF_AZ_SUMMARY:-1}" = 0 ]; then
+        out="$(${tb:+"$tb" -k 2 "${ACTION_ZERO_SECS:-300}"} bash "$az" --doc "$doc" --root "$root" --prefix "$prefix" --repo "$repo" 2>&1)" || arc=$?
+        out="$(printf '%s\n' "$out" | awk '/^== (DOC|C29)$/ { s = 1; next } /^== / { s = 0 } !s')"
+    else
+        out="$(${tb:+"$tb" -k 2 "${ACTION_ZERO_SECS:-300}"} bash "$az" --doc "$doc" --root "$root" --prefix "$prefix" --repo "$repo" --summary "$sumf" 2>&1)" || arc=$?
+        if [ -f "$sumf" ]; then
+            if awk '/^== (DOC|C29)$/ { s = 1; next } /^== / { s = 0 } !s' "$sumf" > "$sumf.tmp"; then
+                mv "$sumf.tmp" "$sumf" || rm -f "$sumf.tmp"
+            else
+                rm -f "$sumf.tmp"
+            fi
+        else
+            printf '%s\n' "$out" > "$sumf"
+        fi
+        out="$(printf '%s\n' "$out" | grep -v -e '^c29:' -e '^doc:' -e '^full output: ' || :)"  # swallow-ok: an empty result is the unavailable line below
+        { printf '\n== JUDGES OWED\n'; printf '%s\n' "$jall"; } >> "$sumf" 2>/dev/null || err "warning: could not append the judges owed to $sumf"
+        case "$jall" in
+            "JUDGE-OWED: "*) ;;
+            *) jn="$(printf '%s\n' "$jall" | grep -c '^JUDGE-OWED ' || :)"  # swallow-ok: grep -c exits 1 on a count of 0
+               jitems="$(printf '%s\n' "$jall" | awk -F' — ' '/^JUDGE-OWED / { q = $1; sub(/^JUDGE-OWED /, "", q); sub(/ .*/, "", q); k = $2; sub(/.* on /, "", k); if (q == "unknown") k = ""; printf "%s%s%s", (n++ ? ", " : ""), q, (k == "" ? "" : " " k) }')"
+               jline="judges owed: $jn | $jitems" ;;
+        esac
+        full_note=" Everything the call printed, and each judge's brief path, beside this doc: \`${sumf##*/}\`."
+    fi
     [ "$arc" -eq 0 ] || out="$out
 unavailable (action-zero.sh exited $arc): run it yourself"
     AZ_BLOCK="### Pre-computed by chief.sh next at $(date -u +%Y-%m-%dT%H:%MZ)
 
-Steps 2–6 ran when \`next\` wrote this doc: verify these results, do not re-run them.
-Re-run action-zero.sh only if they are over 15 minutes old or a section reads
-unavailable. C29 is left out (it must see your own session): run it in the
-same batch as step 8, which is one call each:
+Steps 2–6 ran when \`next\` wrote this doc: verify these results, do not re-run them.${full_note}
+Re-run action-zero.sh only if they are over 15 minutes old or a line reads unavailable.
+C29 is left out (it must see your own session): after the parallel reads, run it as its own call alone in its turn
+(auto mode drops a batched call's verdict), never inside the step 1 or step 8 batch, then step 1's call:
 \`bash \"$repo/scripts/himmel-doctor.sh\" --only C29\`
-\`timeout 90 bash \"$kit/action-zero.sh\" --doc \"$doc\" --root \"$root\" --acquire --lock-only\`
 
 \`\`\`text
 $out
 \`\`\`
 
 Judges owed (chief-sections/judge.md):
-$(judges_owed_now)" awk '{ print } !d && /^## ACTION ZERO/ { print ""; print ENVIRON["AZ_BLOCK"]; d = 1 }
+$jline" awk '{ print } !d && /^## ACTION ZERO/ { print ""; print ENVIRON["AZ_BLOCK"]; d = 1 }
         END { if (!d) { print ""; print ENVIRON["AZ_BLOCK"] } }' "$doc" > "$doc.az" \
         || { rm -f "$doc.az"; err "could not write the pre-computed ACTION ZERO into $doc"; return 0; }
     mv "$doc.az" "$doc"
+}
+
+doc_sizes() {
+    LC_ALL=C awk '
+        { b = length($0) + 1; whole += b }
+        $0 == "## Current direction" { dir = 1; dirb += b; next }
+        dir && /^## / { dir = 0 }
+        dir { dirb += b }
+        END { print whole, whole - dirb }' "$1"
+}
+
+doc_budget_check() {
+    [ "$1" -le "${CHIEF_DOC_BUDGET_BYTES:-30720}" ] && [ "$2" -le "${CHIEF_DOC_OUTSIDE_BYTES:-26000}" ]
+}
+
+doc_budget_report() {
+    local doc="$1" sizes whole outside parts row i=0 budget="${CHIEF_DOC_BUDGET_BYTES:-30720}" limit="${CHIEF_DOC_OUTSIDE_BYTES:-26000}"
+    sizes="$(doc_sizes "$doc")"; whole="${sizes% *}"; outside="${sizes#* }"
+    doc_budget_check "$whole" "$outside" && return 0
+    parts="$(LC_ALL=C awk '
+        function flush() { if (name != "") printf "%d\t%s\n", n, name }
+        /^## / { flush(); name = substr($0, 4); sub(/ —.*/, "", name); n = 0 }
+        { n += length($0) + 1 }
+        END { flush() }' "$doc" | sort -rn | sed -n '1,3p' | awk -F'\t' '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $2, $1 }')"
+    local pool_note
+    pool_note="$(LC_ALL=C awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { n++; b += length($0) + 1 } END { if (n) printf "; carried pool-disposition lines: %d, %d bytes", n, b }' "$doc")"
+    while [ "$i" -lt 3 ]; do
+        i=$((i + 1))
+        row="- doc over budget: $whole/$budget bytes, $outside/$limit outside Current direction; largest: $parts$pool_note. Shrink it before the next hand-over."
+        if ! DB_ROW="$row" awk '
+                function put() { if (!done) { print ENVIRON["DB_ROW"]; done = 1 } }
+                /^## / && !/^## Must disposition/ { inm = 0 }
+                inm && /^- doc over budget: / { next }
+                /^## Must disposition/ { inm = 1; print; next }
+                inm && /^Rule on each row/ { print; lead = 1; next }
+                inm && lead && /^$/ { print; put(); lead = 0; next }
+                /^## Current direction/ && !done && !inm { print "## Must disposition"; print ""; print "Rule on each row (relaunch, GO, park or close) before dispatching."; print ""; print ENVIRON["DB_ROW"]; print ""; done = 1 }
+                { print }' "$doc" > "$doc.db"; then
+            rm -f "$doc.db"; err "warning: could not write the over-budget row into $doc"; break
+        fi
+        mv "$doc.db" "$doc" || { err "warning: could not write the over-budget row into $doc"; break; }
+        sizes="$(doc_sizes "$doc")"
+        [ "$whole $outside" != "$sizes" ] || break
+        whole="${sizes% *}"; outside="${sizes#* }"
+    done
+    echo "chief.sh: doc-over-budget $whole/$budget outside-direction $outside/$limit: $parts" >&2
 }
 
 # The HANDOFF's "Start, plan and design in flight" section: one pointer line per
@@ -2479,7 +3511,7 @@ cmd_next() {
     [ -f "$console_template" ] || { err "missing template $console_template"; exit 2; }
     [ -f "$handoff_template" ] || { err "missing template $handoff_template"; exit 2; }
 
-    local predecessor_doc predecessor_base predecessor_stem predecessor_prefix_part predecessor_letter predecessor_live_state predecessor_board predecessor_tracker
+    local predecessor_doc predecessor_base predecessor_stem predecessor_letter predecessor_live_state predecessor_board predecessor_tracker
     predecessor_doc="$(resolve_predecessor)" || { err "no predecessor console doc found under $state_dir for '$name' — pass --doc <path>"; exit 1; }
     # An explicit --doc / CHIEF_DOC is used as given, with no existence
     # check inside resolve_predecessor (the auto-discovery branches already
@@ -2510,6 +3542,9 @@ cmd_next() {
     check_workers_listed "$predecessor_doc" "$predecessor_live_state" || exit 1
     check_no_orphan_pr "$predecessor_doc" || exit 8
     check_owed_ledger "$(dirname "$predecessor_doc")" || exit 9
+    check_silent_workers_acted "$predecessor_doc" || exit 12
+    check_resume_docs_woken "$predecessor_doc" || exit 13
+    check_handoff_items_owed "${predecessor_doc%.md}-HANDOFF.md" "$(dirname "$predecessor_doc")" || exit 11
     # The outgoing direction rides into the successor doc and the HANDOFF; the
     # successor's block starts as the predecessor's (a stale one is not detected).
     local predecessor_direction
@@ -2527,16 +3562,11 @@ cmd_next() {
     predecessor_base="$(basename "$predecessor_doc")"
     predecessor_stem="${predecessor_base%.md}"
     CHIEF_BUS_PREDECESSOR="$predecessor_stem"
-    predecessor_prefix_part="${predecessor_stem%-"$name"}"
-    [ "$predecessor_prefix_part" = "$predecessor_stem" ] && predecessor_prefix_part="${predecessor_stem%-"$old_name"}"
-    if [ "$predecessor_prefix_part" = "$predecessor_stem" ]; then
-        err "cannot parse predecessor doc name '$predecessor_base' (expected suffix '-$name.md' or '-$old_name.md')"
-        exit 1
-    fi
-    if [[ "$predecessor_prefix_part" =~ ^.*-nextleg-[0-9]{4}-[0-9]{2}-[0-9]{2}([A-Z]{1,2})$ ]]; then
+    if [[ "$predecessor_stem" =~ ^[A-Z0-9]+-nextleg-[0-9]{4}-[0-9]{2}-[0-9]{2}([A-Z]{1,2})-(.+)$ ]]; then
         predecessor_letter="${BASH_REMATCH[1]}"
+        [ "$(chief_name "${BASH_REMATCH[2]}")" = "$name" ] || CHAIN_RENAMED=1
     else
-        err "cannot parse a letter from predecessor doc name '$predecessor_base'"
+        err "cannot parse predecessor doc name '$predecessor_base' (expected <prefix>-nextleg-<date><letter>-<name>.md)"
         exit 1
     fi
     # An explicit --date pre-mints a NEW day's chain (the whole point: a
@@ -2572,6 +3602,7 @@ cmd_next() {
     # relative --doc that happens to point INSIDE state_dir.
     predecessor_dir="$(_arm_realpath "$predecessor_dir")"
     predecessor_handoff="$predecessor_dir/${predecessor_stem}-HANDOFF.md"
+    local predecessor_digest="$predecessor_dir/${predecessor_stem}-DIGEST.md" predecessor_digest_ref
     # The successor doc must be able to actually RESOLVE this reference: a
     # bare basename only works when the HANDOFF sits in the successor's own
     # state_dir (the common case); a cross-bucket --doc needs the absolute
@@ -2584,6 +3615,7 @@ cmd_next() {
         predecessor_handoff_ref="$predecessor_handoff"
         successor_doc_ref="$doc"
     fi
+    predecessor_digest_ref="${predecessor_handoff_ref%-HANDOFF.md}-DIGEST.md"
     local fill_signal="$chain_dir/sig-$session"
     local log="$chain_dir/launch-$session.log"
 
@@ -2611,6 +3643,7 @@ cmd_next() {
     # below can exit: a retry that stops there must not leave the old successor armed.
     local pred_inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${predecessor_stem}.md"
     [ "$RELAY_ON_LIVE" -eq 1 ] || rm -f "$pred_inbox.relay-on-live"
+    wait_launches_settled "$predecessor_dir/${predecessor_stem}.fleet.json" || exit 10
 
     # The successor doc is never re-rendered once it exists: unlike the
     # HANDOFF just below (existence-guarded) and `new` (which bumps the
@@ -2621,6 +3654,7 @@ cmd_next() {
     # advance — `next` computes exactly one successor letter, never a range
     # to retry across.
     mkdir -p "$state_dir"
+    seed_standing_rules
     local legacy_doc="$state_dir/${prefix}-nextleg-${successor_date}${successor_letter}-${old_name}.md"
     if [ -e "$legacy_doc" ]; then
         err "successor letter ${successor_letter} is already held by $legacy_doc, refusing to claim it twice"
@@ -2637,23 +3671,41 @@ cmd_next() {
     # This invocation owns the exclusively claimed stub. Any abort before
     # both renders finish (including render_template's exit) must remove it
     # so a repaired template or directory can be retried without hand cleanup.
-    trap 'rm -f "$doc"' EXIT
+    NEXT_STUB_DOC="$doc"
 
     # `next` never acquires a lock itself (the successor takes its own at
     # ACTION ZERO) — so, unlike `new`, there is no real token to carry here.
     # An honest, explicit placeholder rather than an empty string: the
     # successor's own ACTION ZERO acquires and records it, exactly as the
     # chief-template's own instructions already tell it to.
-    # Carry the predecessor's fleet manifest to the successor's
-    # stem so its waiter can start with --workers-from and keep watching the same
-    # workers. A COPY, not a rename: the outgoing chief's waiter still reads
-    # its own until that chief releases. No manifest = no-op.
-    local predecessor_manifest successor_manifest manifest_note
+    local predecessor_manifest successor_manifest staged_manifest manifest_note carried_docs=""
     predecessor_manifest="$predecessor_dir/${predecessor_stem}.fleet.json"
     successor_manifest="${doc%.md}.fleet.json"
+    staged_manifest="$successor_manifest.staged"
     manifest_note="none carried (the predecessor had no manifest); create it with fleet-manifest.sh add"
     if [ -f "$predecessor_manifest" ]; then
-        cp "$predecessor_manifest" "$successor_manifest" || { err "could not copy fleet manifest $predecessor_manifest to $successor_manifest"; exit 1; }
+        local carried carried_at
+        carried_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        NEXT_STUB_STAGED="$staged_manifest"
+        cp "$predecessor_manifest" "$staged_manifest" || { err "could not copy fleet manifest $predecessor_manifest to $staged_manifest"; exit 1; }
+        carried_docs="$(jq -r "$JQ_W"'W[]? | objects | .doc // empty' "$staged_manifest")" || { err "cannot read the rows of $predecessor_manifest"; exit 1; }
+        local kept_from=""
+        if [ -f "$successor_manifest" ]; then
+            kept_from="$(jq -r '.carried_from // empty' "$successor_manifest")" || { err "cannot read the leftover $successor_manifest; move it aside and run next again"; exit 1; }
+        fi
+        if [ "$kept_from" = "$predecessor_manifest" ]; then
+            if carried="$(jq --slurpfile e "$successor_manifest" '(.workers // .legs // []) as $w | .workers = $w + [($e[0].workers // $e[0].legs // [])[] | select(.doc as $x | any($w[]; .doc == $x) | not)] | del(.legs)' "$staged_manifest")"; then
+                printf '%s\n' "$carried" > "$staged_manifest"
+            else
+                err "could not keep the rows of $successor_manifest"; exit 1
+            fi
+        fi
+        if carried="$(jq --arg p "$predecessor_manifest" --arg t "$carried_at" '. + {carried_from: $p, carried_at: $t}' "$staged_manifest")"; then
+            printf '%s\n' "$carried" > "$staged_manifest"
+        else
+            err "warning: could not record the predecessor's manifest in $successor_manifest; ACTION ZERO will not carry a launch that lands after this copy"
+        fi
+        repoint_resume_rows "$staged_manifest"
         manifest_note="carried from the predecessor, already in place: start the waiter with --workers-from on it"
     fi
     # One Read: the tracker line keeps its pinned head (decision 286) and the Current
@@ -2671,7 +3723,7 @@ cmd_next() {
     fi
     if [ "$predecessor_dir" != "$state_dir" ]; then
         local companion
-        for companion in $(printf '%s\n' "$predecessor_direction" | grep -m 1 '^Full original text' | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'); do
+        for companion in $(printf '%s\n' "$predecessor_direction" | grep '^Full original text' | sed -n 1p | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'); do
             [ -f "$predecessor_dir/$companion" ] || continue
             if [ -e "$state_dir/$companion" ]; then
                 cmp -s "$predecessor_dir/$companion" "$state_dir/$companion" || { err "the successor bucket holds a different $companion than the predecessor's; move one aside and retry"; exit 1; }
@@ -2694,18 +3746,34 @@ cmd_next() {
         esac
     fi
     if [ -f "$ledger" ] && [ "$dir_rc" -le 1 ]; then
-        if dir_in_force="$(printf '%s\n' "$predecessor_direction" | bash "$kit/rulings-in-force.sh" render --bucket "$state_dir")" && [ -n "$dir_in_force" ]; then
+        bash "$kit/rulings-in-force.sh" closed-keys --bucket "$state_dir" >&2 || err "warning: could not refresh closed-keys.txt from the Jira mirror; the render reads the file as it was"
+        if dir_in_force="$(printf '%s\n' "$predecessor_direction" | bash "$kit/rulings-in-force.sh" render --bucket "$state_dir" --recent 7)" && [ -n "$dir_in_force" ]; then
             predecessor_direction="$dir_in_force"
         else
             err "warning: could not render the rulings in force from $ledger; carried the Current direction as it was"
         fi
     fi
+    if [ "$CHAIN_RENAMED" -eq 1 ]; then
+        local dir_old dir_left
+        dir_old="$(printf '%s\n' "$predecessor_direction" | superseded_direction_paras drop)"
+        if [ -n "$dir_old" ]; then
+            if hist_file_append "$state_dir" "Current direction: superseded recovery paragraphs, left out by chief.sh next from $predecessor_stem" "$dir_old"; then
+                dir_left="$(printf '%s\n' "$predecessor_direction" | superseded_direction_paras keep)"
+                predecessor_direction="$dir_left${dir_left:+
+
+}Superseded recovery paragraphs of this direction: $HIST_REL"
+            else
+                err "warning: could not write the superseded recovery paragraphs to the history file; carried the Current direction whole"
+            fi
+        fi
+    fi
     render_template "$console_template" "$doc" \
         FLEET_MANIFEST "$successor_manifest" \
         FLEET_MANIFEST_NOTE "$manifest_note" \
+        AZ_FLAGS "--acquire --lock-only" \
         LETTER "$successor_letter" \
         PREDECESSOR "$predecessor_base" \
-        PREDECESSOR_HANDOFF "$predecessor_handoff_ref" \
+        PREDECESSOR_HANDOFF "$predecessor_digest_ref** and the full HANDOFF **$predecessor_handoff_ref" \
         SESSION_NAME "$session" \
         INBOX "$inbox" \
         HANDOVER_ROOT "$root" \
@@ -2723,8 +3791,55 @@ cmd_next() {
         CARRIED_DIRECTION "$predecessor_direction" \
         MODEL "$model" \
         PROJECT "$project_doc_value"
-    seed_live_fields "$doc" "$predecessor_live_state" "$predecessor_stem" "$predecessor_doc"
+    local seed_manifest="" read_manifest="$successor_manifest"
+    if [ -f "$staged_manifest" ]; then seed_manifest="$staged_manifest"; read_manifest="$predecessor_manifest"; fi
+    seed_live_fields "$doc" "$predecessor_live_state" "$predecessor_stem" "$predecessor_doc" "$seed_manifest" "$successor_letter"
+    bash "$kit/queue-prune.sh" --doc "$doc" --apply >/dev/null 2>"$doc.qp" || err "warning: queue-prune.sh did not run ($(head -n 1 "$doc.qp" 2>/dev/null)); dead queue segments stay"  # swallow-ok: a failed prune is named on stderr and leaves the line as seeded
+    rm -f "$doc.qp"
+    cap_queue_line "$doc" "$predecessor_stem"
+    check_workers_carried "$doc" "$LIVE_WORKER_ROWS" || exit 1
+    local dead_rows
+    dead_rows="$(dead_manifest_rows "$predecessor_manifest")"
+    local must_txt="${doc%.md}.must.txt" must_added="" prune_count prune_closed prune_total printed_keys
+    CHIEF_MUST_CAP=1000000 must_disposition_section "$predecessor_doc" "$(dirname "$predecessor_doc")" "$LIVE_WORKER_ROWS" "$dead_rows" "$successor_manifest" "$read_manifest" > "$doc.must"
+    if grep -q '^- ' "$doc.must"; then
+        if awk -v p="${must_txt##*/}" '/^Rule on each row/ && !d { print $0 " Every row, uncut, beside this doc: " p; d = 1; next } { print }' "$doc.must" > "$doc.mustfull" && cp "$doc.mustfull" "$must_txt"; then
+            if ! prune_count="$(bash "$kit/priority-prune.sh" --doc "$doc" ${NEXT_DISPATCH_MIRROR:+--mirror "$NEXT_DISPATCH_MIRROR"} --count)"; then
+                err "warning: priority-prune.sh could not count the closed priority keys; the Must disposition has no prune row"
+                prune_count=""
+            fi
+            prune_closed="${prune_count%/*}"; prune_total="${prune_count#*/}"
+            case "$prune_closed" in ''|*[!0-9]*|0) ;; *) must_added="- priority: $prune_closed/$prune_total keys closed; prune with an operator OK: bash $kit/priority-prune.sh --doc \"<this file>\" --apply" ;; esac
+            must_cap_cut "${CHIEF_MUST_CAP:-3}" "${CHIEF_MUST_CUT:-1}" "$must_added" < "$doc.mustfull" > "$doc.must"
+        else
+            err "warning: could not write $must_txt; the Must disposition section carries every row"
+        fi
+        printed_keys="$(sed -n 's/^- operator-directed \([A-Za-z][A-Za-z0-9]*-[0-9][0-9]*\) .*/\1/p' "$doc.must" | tr '\n' ' ')"
+        OPERATOR_DIRECTED_KEYS="$(printf '%s %s\n' "$OPERATOR_DIRECTED_KEYS" "$printed_keys" | tr -s ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ')"
+        if awk -v mf="$doc.must" '
+            /^## Current direction/ && !d { while ((getline l < mf) > 0) print l; print ""; d = 1 }
+            { print }
+            END { if (!d) { print ""; while ((getline l < mf) > 0) print l } }' "$doc" > "$doc.m"; then
+            mv "$doc.m" "$doc" || err "warning: could not write the Must disposition section into $doc"
+        else
+            err "warning: could not build the Must disposition section for $doc"
+        fi
+    fi
+    rm -f "$doc.must" "$doc.m" "$doc.mustfull"
+    rulings_report_paragraph "$state_dir" > "$doc.rep"
+    if [ -s "$doc.rep" ]; then
+        if awk -v rf="$doc.rep" '
+            /^## Current direction/ && !d { while ((getline l < rf) > 0) print l; print ""; d = 1 }
+            { print }' "$doc" > "$doc.r"; then
+            mv "$doc.r" "$doc" || err "warning: could not write the rulings record report into $doc"
+        else
+            err "warning: could not build the rulings record report for $doc"
+        fi
+    fi
+    rm -f "$doc.rep" "$doc.r"
+    carry_operator_priority "$doc" "$OPERATOR_DIRECTED_KEYS"
     precompute_action_zero "$doc"
+    doc_budget_report "$doc"
 
     echo "doc: $doc"
     echo "session: $session"
@@ -2744,8 +3859,8 @@ cmd_next() {
         # outgoing chief writes only its judgement notes (one Edit), not
         # ~18 turns of hand derivation. Each fact fails open to "unavailable".
         local facts="$HERE/../chief-kit/handoff-facts.sh"
-        local hf_legs hf_prs hf_summary hf_slug hf_total hf_note hf_budget="${HANDOFF_BUDGET_BYTES:-6000}"
-        hf_legs="$(bash "$facts" workers "$predecessor_doc" --repo "$repo")"
+        local hf_legs hf_prs hf_summary hf_total hf_note hf_budget="${HANDOFF_BUDGET_BYTES:-6000}"
+        hf_legs="$(bash "$facts" workers "$predecessor_doc" --repo "$repo" --root "$root")"
         hf_prs="$(bash "$facts" prs "$predecessor_doc" --repo "$repo")"
         hf_summary="$(bash "$facts" summary "$predecessor_doc" --repo "$repo")"
         local hf_pass=1 hf_wrapped hf_wrapped_bytes hf_inflight hf_inflight_bytes hf_owed hf_owed_bytes hf_chain hf_direction hf_lastgo
@@ -2763,8 +3878,10 @@ cmd_next() {
         hf_owed="$(owed_section "$predecessor_dir")"
         hf_owed_bytes=0
         [ -z "$hf_owed" ] || hf_owed_bytes="$(printf '\n%s\n' "$hf_owed" | wc -c | tr -d ' ')"
+        local hf_tpl="$predecessor_handoff.tpl"
+        awk '/^<!-- digest-template:/ { exit } { print }' "$handoff_template" > "$hf_tpl" || { rm -f "$hf_tpl"; err "could not split $handoff_template"; exit 1; }
         while :; do
-            render_template "$handoff_template" "$predecessor_handoff" \
+            render_template "$hf_tpl" "$predecessor_handoff" \
                 CURRENT_DIRECTION "$hf_direction" \
                 HEAD_LINE "$(bash "$facts" head "$predecessor_doc" --repo "$repo")" \
                 BANK_LINE "$(bash "$facts" bank "$predecessor_doc" --repo "$repo")" \
@@ -2782,16 +3899,12 @@ cmd_next() {
                 BUCKET "$bucket" \
                 KIT "$kit" \
                 LIVE_STATE "Live state: seeded into \`$successor_doc_ref\`${LS_HISTORY_REF:+; the closed workers, prior GOs and shift notes left out of that seed are kept verbatim in \`$LS_HISTORY_REF\`}"
-            # Over budget: the bulky fact sections (all re-derivable) become
-            # pointers; the rulings stay inline.
             [ "$hf_pass" -eq 1 ] && [ $(( $(wc -c < "$predecessor_handoff") + hf_wrapped_bytes + hf_inflight_bytes + hf_owed_bytes )) -gt "$hf_budget" ] || break
             hf_pass=2
-            hf_legs="over the HANDOFF size budget — run: bash $facts workers $predecessor_doc --repo $repo"
-            hf_slug="$(git_clean -C "$repo" remote get-url origin 2>/dev/null | sed -E 's#^(git@[^:]+:|[a-z+]+://[^/]+/)##; s#\.git$##')" || hf_slug=""  # swallow-ok: an unreadable remote falls back to the <owner/repo> placeholder in the pointer
-            hf_prs="over the HANDOFF size budget — run: gh pr list -R ${hf_slug:-<owner/repo>} --state open"
             hf_summary="over the HANDOFF size budget — read the tail of $predecessor_doc ## Results"
             hf_lastgo="over the HANDOFF size budget — read \`last GO:\` in the Live state of \`$successor_doc_ref\`"
         done
+        rm -f "$hf_tpl"
         [ -z "$hf_wrapped" ] || printf '%s\n' "$hf_wrapped" >> "$predecessor_handoff"
         [ -z "$hf_inflight" ] || printf '\n%s\n' "$hf_inflight" >> "$predecessor_handoff"
         [ -z "$hf_owed" ] || printf '\n%s\n' "$hf_owed" >> "$predecessor_handoff"
@@ -2824,18 +3937,93 @@ cmd_next() {
             exit 1
         fi
     fi
+    local dg_facts="$HERE/../chief-kit/handoff-facts.sh" dg_budget="${DIGEST_BUDGET_BYTES:-8000}" dg_tpl="$predecessor_digest.tpl.$$" dg_new="$predecessor_digest.new.$$" dg_pass=1
+    local dg_workers dg_prs dg_lastgo dg_judges dg_queue dg_total dg_wrapped dg_owed dg_inflight dg_chain
+    awk 'f { print } /^<!-- digest-template:/ { f = 1 }' "$handoff_template" > "$dg_tpl" || { rm -f "$dg_tpl"; err "could not split $handoff_template"; exit 1; }
+    while :; do
+        if [ "$dg_pass" -eq 1 ]; then
+            dg_workers="$(bash "$dg_facts" workers "$predecessor_doc" --repo "$repo" --root "$root" | cap_lines 10 160 "the HANDOFF $predecessor_handoff_ref")"
+            dg_prs="$(bash "$dg_facts" prs "$predecessor_doc" --repo "$repo" | cap_lines 8 160 "the HANDOFF $predecessor_handoff_ref")"
+            dg_lastgo="$(bash "$dg_facts" lastgo "$predecessor_doc" --repo "$repo" | cap_lines 2 200 "the Live state of $successor_doc_ref")"
+            dg_judges="$(judge_calls_now | cap_lines 4 160 "the HANDOFF $predecessor_handoff_ref")"
+            dg_queue="$(bash "$dg_facts" queue "$doc" --repo "$repo" | cap_lines 2 200 "the Live state of $successor_doc_ref")"
+            dg_wrapped="$(wrapped_open_prs_section "$predecessor_doc" | sed '/^## /d' | cap_lines 8 200 "the HANDOFF $predecessor_handoff_ref ## Wrapped with open PR")"
+            dg_owed="$(owed_section "$predecessor_dir" | sed '/^## /d' | cap_lines 8 200 "the HANDOFF $predecessor_handoff_ref ## Owed")"
+            dg_inflight="$(inflight_section "$predecessor_dir" | sed '/^## /d' | cap_lines 6 200 "the HANDOFF $predecessor_handoff_ref ## Start, plan and design in flight")"
+            dg_chain="$(chain_order_line "$predecessor_dir" | cap_lines 2 4000 "the HANDOFF $predecessor_handoff_ref")"
+        else
+            dg_wrapped="over the digest budget — READ the HANDOFF $predecessor_handoff_ref ## Wrapped with open PR before your first dispatch"
+            dg_owed="over the digest budget — READ the HANDOFF $predecessor_handoff_ref ## Owed before your first dispatch"
+            dg_inflight="over the digest budget — read the HANDOFF $predecessor_handoff_ref ## Start, plan and design in flight"
+            dg_chain="over the digest budget — read the HANDOFF $predecessor_handoff_ref"
+            dg_workers="over the digest budget — read the HANDOFF $predecessor_handoff_ref"
+            dg_prs="$dg_workers"; dg_judges="$dg_workers"
+            dg_lastgo="over the digest budget — read \`last GO:\` in the Live state of $successor_doc_ref"
+            dg_queue="over the digest budget — read \`queue:\` in the Live state of $successor_doc_ref"
+        fi
+        render_template "$dg_tpl" "$dg_new" \
+            PREDECESSOR_LETTER "$predecessor_letter" \
+            LETTER "$successor_letter" \
+            PREDECESSOR "$predecessor_base" \
+            SUCCESSOR_DOC "$successor_doc_ref" \
+            HANDOFF_REF "$predecessor_handoff_ref" \
+            HEAD_LINE "$(bash "$dg_facts" head "$predecessor_doc" --repo "$repo" | head -n 1 | cut -c1-200)" \
+            BANK_LINE "$(bash "$dg_facts" bank "$predecessor_doc" --repo "$repo" | head -n 1 | cut -c1-200)" \
+            WORKER_SESSION_LIST "$dg_workers" \
+            OPEN_PRS "$dg_prs" \
+            QUEUE_LINE "$dg_queue" \
+            LAST_GO "$dg_lastgo" \
+            JUDGE_CALLS "$dg_judges" \
+            CHAIN_ORDER "${dg_chain:-none}" \
+            WRAPPED_PRS "${dg_wrapped:-none}" \
+            OWED "${dg_owed:-none}" \
+            INFLIGHT "${dg_inflight:-none}" \
+            ORPHAN_NOTE "${orphan_gate_note:-none}"
+        [ "$dg_pass" -eq 1 ] && [ "$(wc -c < "$dg_new" | tr -d ' ')" -gt "$dg_budget" ] || break
+        dg_pass=2
+    done
+    rm -f "$dg_tpl"
+    dg_total="$(wc -c < "$dg_new" | tr -d ' ')"
+    [ "$dg_total" -le "$dg_budget" ] || err "warning: digest over budget after the pointer pass: $dg_total bytes (limit $dg_budget); the fixed fields and paths alone exceed it"
+    [ ! -d "$predecessor_digest" ] || { rm -f "$dg_new"; err "the digest destination $predecessor_digest is a directory"; exit 1; }
+    if ln "$dg_new" "$predecessor_digest" 2>/dev/null; then
+        rm -f "$dg_new"
+        echo "digest: $predecessor_digest"
+    else
+        rm -f "$dg_new"
+        [ -f "$predecessor_digest" ] || { err "could not create the digest at $predecessor_digest — this is not a collision (the file does not exist); check permissions on $predecessor_dir"; exit 1; }
+        echo "digest: $predecessor_digest (exists — left unchanged)"
+    fi
     # Resolved BEFORE the cleanup trap is cleared, so a profile
     # refusal (exit 2) removes the claimed successor doc and a retry is not
     # blocked by "successor doc already exists".
     launch_line=$(launch_cmd "$session" "$doc") || exit $?
-    trap - EXIT
+    if [ -f "$staged_manifest" ]; then
+        with_lock "$predecessor_manifest.next.lock" move_manifest_rows "$predecessor_manifest" "$staged_manifest" "$successor_manifest" "$carried_docs" || exit 1
+    fi
+    NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""
+    local load_window=1000000 load_mode="$CHIEF_CONTEXT_RESOLVED_MODE" load_record
+    load_record="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs/$predecessor_stem.log"
+    if [ -f "$load_record" ] && [ -r "$load_record" ]; then
+        load_mode="$(sed -n 's/^headed-arm: .* context=\([a-z0-9]*\) .*/\1/p' "$load_record" | tail -n 1)" || load_mode=""
+    fi
+    [ "${load_mode:-$CHIEF_CONTEXT_RESOLVED_MODE}" = 1m ] || load_window=200000
+    bash "$kit/chief-load-row.sh" --bucket "$state_dir" --shift "$predecessor_stem" --next-shift "$session" \
+        --workers-end "$(printf '%s' "$LIVE_WORKER_ROWS" | grep -c .)" \
+        --rulings "$(verbatim_rulings "$predecessor_doc" | grep -c .)" \
+        --spans-unknown "$(grep -o ':NONCE-UNKNOWN:' "$doc" | grep -c .)" \
+        --reason "$REASON" --fill-percent "$fill_percent" --window "$load_window" \
+        || err "warning: could not append the shift's load row to the load record in $state_dir"
+    retire_manifest_rows "$predecessor_manifest" "$dead_rows"
+    retire_manifest_rows "${predecessor_manifest%.json}.moved.json" "$dead_rows"
+    retire_manifest_rows "$successor_manifest" "$dead_rows"
     console_metadata "$inbox"
     echo "launch: $launch_line"
     # Handover mode for the OUTGOING chief's waiter, set only now
     # that the successor doc, HANDOFF and launch line all validated. The marker
     # sits beside the predecessor's inbox (chief-wait.sh reads it): its waiter
     # keeps delivering Telegram lines but stops tick/bank/page sampling, so an
-    # outgoing chief merely waiting for LIVE takes no tick wakes. Best-effort:
+    # outgoing chief with only its relay and wrap left takes no tick wakes. Best-effort:
     # a failed write leaves the waiter as it was.
     if mkdir -p "$(dirname "$pred_inbox")" 2>/dev/null && printf '%s\n' "$session" > "$pred_inbox.handover" 2>/dev/null; then
         echo "handover-mode: $pred_inbox.handover"
@@ -2856,10 +4044,8 @@ cmd_next() {
     fi
 
     if [ "$ARM" -eq 1 ]; then
-        do_arm "$session" "$doc" "$fill_signal" "$log"
-        # The whole tail of the outgoing chief, said once and last, and only for an armed
-        # successor: a refused arm exits above, and an unarmed one never reports LIVE.
-        echo "after-next: relay (WAKE relay-on-live, else relay-batch.sh once), send RELAYED, re-arm the muted waiter once, read nothing and end your turn; on the successor's LIVE relay any worker it names as not relayed, then run chief.sh wrap and stop"
+        do_arm "$session" "$doc" "$fill_signal" "$log" "$predecessor_handoff"
+        echo "after-next: fill the HANDOFF (the successor's signal fires itself), relay (WAKE relay-on-live, else relay-batch.sh once), send RELAYED naming any worker not relayed, then run chief.sh wrap and stop"
     fi
 }
 

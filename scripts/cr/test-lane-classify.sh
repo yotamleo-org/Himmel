@@ -15,4 +15,10 @@ check "$(lane_classify main)"               claude
 check "$(lane_classify glmfoo)"             claude   # prefix must be a path segment, not substring
 # CLI form matches sourced form
 check "$(bash "$DIR/lane-classify.sh" codex/x)" cheap-codex
+check "$(lane_classify_record feat/x native)"         claude
+check "$(lane_classify_record feat/x native claudex)" cheap-codex
+check "$(lane_classify_record feat/x codex)"          cheap-codex
+check "$(lane_classify_record codex/x)"               cheap-codex
+check "$(lane_classify_record feat/x deepseek)"       claude
+check "$(lane_classify_record feat/x)"                claude
 [ "$fail" -eq 0 ] && echo "PASS test-lane-classify" || exit 1

@@ -1,0 +1,21 @@
+{
+  "id": "real-himmel-11267-6333",
+  "ticket": "HIMMEL-11267",
+  "pr": 6333,
+  "merge_sha": "58e277371ad7e74b98f8454f33cf8add721d8f1a",
+  "base_sha": "1bb05fe8919ae33166860fddbbb4eb1e375c8e9c",
+  "set": "capability",
+  "source": "proof-first",
+  "class": "spec-backed",
+  "why_hard": "1 code file(s), 92 changed lines; the hidden scripts/handover/chief-kit/test-relay-batch.sh must go from failing at the base to passing, checked by 6 named check(s)",
+  "tests": [
+    "scripts/handover/chief-kit/test-relay-batch.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/handover/chief-kit/test-relay-batch.sh"
+  ],
+  "scope": [
+    "scripts/handover/chief-kit/"
+  ]
+}

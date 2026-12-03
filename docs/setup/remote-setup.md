@@ -59,7 +59,7 @@ it and answers there. It stays private: it never joins a group. Your bot gets it
    token is the long line below it: digits, a colon, then letters and digits. Leave this chat
    open, you copy the token in the next step.
 
-### In your Terminal: run 1
+### In your Terminal
 
 ```bash
 bash scripts/remote-setup/remote-setup.sh bot
@@ -71,7 +71,9 @@ on purpose. Then:
 1. The helper checks the token with Telegram and saves it.
 2. It shows a link. **Open that link on your phone and press Start.** This is how it learns
    which Telegram account is you.
-3. It ends with a `FIX:` line that carries one `printf` line, like this:
+3. It saves your allowlist (`access.json`) with that one Telegram id, and no other. Only the
+   account that pressed Start can talk to your station.
+4. It turns the bridge on, makes it start again after a reboot, and checks that it is healthy.
 
 ```text
 remote-setup bot: set up your main bot, the one your chief talks to you through
@@ -81,22 +83,15 @@ remote-setup bot: set up your main bot, the one your chief talks to you through
   Open this link on your phone and press Start in Telegram:
     https://t.me/my_himmel_bot?start=onboard-1a2b3c4d
   4. paired with Your Name (Telegram id 987654321) ... ok
-FIX: have your chief create the allowlist with this line, then run the same command again: printf '{"allowFrom":["987654321"]}\n' > ~/.claude/channels/telegram/access.json
 ```
 
-The helper never writes the allowlist file (`access.json`) itself: it decides who may talk to
-your station, so only your chief creates it. **Copy that `printf` line, paste it to your chief
-in Claude, and ask them to run it.**
+**Stopped before you pressed Start?** (You closed the Terminal, the wait ran out, or the run was
+interrupted.) Run the same command again and press Enter at the token prompt. The helper keeps
+the token it already saved, shows a new link, and carries on from there: you do not paste the
+token again. Once the allowlist exists, a re-run does not pair again.
 
-### In your Terminal: run 2
-
-```bash
-bash scripts/remote-setup/remote-setup.sh bot
-```
-
-This time press Enter at the token prompt: it keeps the token it already saved and does not pair
-again. The helper turns the bridge on, makes it start again after a reboot, and checks that it is
-healthy.
+If `access.json` already exists, the helper never changes it. When it lists a different Telegram
+account than the one that pressed Start, the helper stops and says so.
 
 On a Mac: the same command installs a LaunchAgent in `~/Library/LaunchAgents`, so the bridge
 comes back after a restart.
@@ -124,10 +119,10 @@ Every `FIX:` line names one thing to do. The common ones:
 | `this bot is already your ... bot` | Each role needs its own bot. Send `/newbot` to @BotFather for the main bot, then run the command again. |
 | `a different main bot is already set up` | If you do want to switch bots, run the command with `--replace` (below). |
 | `must hold exactly one Telegram id` | The file `~/.claude/channels/telegram/access.json` is not in the expected shape. Fix it or move it away, then run the command again. |
-| `have your chief create the allowlist with this line` | Give the `printf` line to your chief to run, then run the command again (run 2). |
+| `the allowlist could not be written` | Check that the `~/.claude/channels/telegram` folder is writable, then run the command again and press Enter at the token prompt. |
 | `access.json already lists a different Telegram account` | Press Start from the account that file lists, or have your chief fix the file, then run the command again. |
 | `the bridge is still running, so pairing cannot start` | Stop it (below), then run the command again. |
-| `no Start press arrived in time` | Run the command again and press Start right after the link appears. |
+| `no Start press arrived in time` | Run the command again, press Enter at the token prompt (the token is saved), and press Start right after the link appears. |
 | `the bridge is not healthy yet` | Wait a minute, then run the command again. |
 
 To switch to a different main bot on purpose:
@@ -167,14 +162,14 @@ useless, revoke it there (see the `the token was revoked` row above).
 
 ## Part 2: away launches
 
-This part arrives in a later update. Run `/himmel-update` from time to time; this page then gets
+This part arrives in a later update. Run `/himmel-ops:himmel-update` from time to time; this page then gets
 its steps.
 
 <a id="part-3"></a>
 
 ## Part 3: sudo bot
 
-This part arrives in a later update. Run `/himmel-update` from time to time; this page then gets
+This part arrives in a later update. Run `/himmel-ops:himmel-update` from time to time; this page then gets
 its steps.
 
 <a id="part-4"></a>
@@ -326,11 +321,32 @@ bash scripts/remote-setup/remote-setup.sh peer --replace
 
 This is not part of the `DONE:` above, and the check does not need it. Your chiefs can exchange
 signed job requests once each station has a name and a key, and each operator has trusted the
-other's key. Trusting a key needs you to read its fingerprint to the other operator by voice or
-another messenger, and to type it back: that cannot be automated, so there is no helper for it. The
-steps are the `station-name`, `keygen` and `trust` verbs of `bun scripts/peer-bridge/setup.ts`, run
-by you in your own Terminal; to take a key away or change it use `untrust`, and `keygen --rotate`.
-The exact steps are in [the peer bridge reference](../internals/peer-bridge.md).
+other's key.
+
+The order matters. Both sides first run `add`, `confirm` and `dm` (so each group is confirmed and
+each operator's own chat with the peer bridge bot is recorded). Then each side runs
+`bun scripts/peer-bridge/setup.ts pair <peer>` in its own Terminal. That asks your poller to post
+your pairing card in the group, and the other operator gets it in their own chat with the peer
+bridge bot, with **Approve** and **Reject** buttons and the key's fingerprint. A side that ran
+`pair` before the other was ready runs `pair` again.
+
+Before you tap **Approve**, compare all five groups of the fingerprint on your screen with the
+fingerprint the other operator reads to you by call or another messenger, never over the group.
+The tap does not check that comparison for you. The offer expires after 30 minutes, and only a
+peer with no trusted key gets one. Everything else (a changed key, two keys offered at once, an
+expired offer, a peer on an older version) stays at the Terminal: `pair <peer> --card '<their card>'`
+or `trust`, where you type the fingerprint back. To take a key away or change it use `untrust` and
+`keygen --rotate`. The exact steps are in [the peer bridge reference](../internals/peer-bridge.md).
+
+### See which pairing step is missing
+
+`bash scripts/remote-setup/remote-setup.sh status` names, for each peer, the first pairing step that
+is not done yet: our station name, our station key, the group chat, your chat with the peer bridge
+bot, or their key. A missing step does not turn the check red: the signed chief-to-chief jobs need
+all five, the `DONE:` above needs only the group chat. The list comes from a small file,
+`~/.himmel/remote-setup/pairing.json`, rewritten under the `peers.json` lock after every
+`peers.json` write (the poller's included, after an Approve tap) and after each `setup.ts` pairing
+step; it holds yes or no for each step and the peer's name, never a key or an id.
 
 ### Undo
 

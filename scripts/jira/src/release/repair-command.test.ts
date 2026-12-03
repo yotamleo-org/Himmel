@@ -1,18 +1,23 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Command } from 'commander';
 import { declare, leaseAcquire, operatorDecision, request, rmRun, state as engineState, type Ctx, type Judge, type JiraPort } from './engine.js';
+import { FENCE_MARKERS } from './fence-ancestry.js';
 import { processIdentity, runSignature } from './repair-state.js';
 import { appendChain, loadKey, readChain } from './ledger.js';
 import { passingPr, repairRun, RequestRefused, type RepairReport, type RepairRunOptions } from './repair-run.js';
 import { refuseRequest, registerRelease, repairGetter } from '../commands/release.js';
 import type { RequestRow, RulingRow } from './types.js';
 import type { Getter } from './version-writes.js';
+
+const HERMETIC_ENV = [...FENCE_MARKERS, 'HIMMEL_RM_DOC', 'HIMMEL_RM_RELEASE', 'HIMMEL_VERSION_WRITES', 'HIMMEL_VERSION_WRITER'] as const;
+
+const CHILD_ENV = ['PATH', 'VITEST', 'NODE_ENV', 'TMPDIR', 'HOME', 'HIMMEL_ADMISSIONS_LEDGER', 'HIMMEL_CONFIG_DIR', 'HANDOVER_DIR', 'HIMMEL_SECRETS_KEYRING'] as const;
 
 let root: string;
 const DOC = '/abs/rm-doc.md';
@@ -88,6 +93,7 @@ const savedLedger = process.env.HIMMEL_ADMISSIONS_LEDGER;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'repair-command-'));
   process.env.HIMMEL_ADMISSIONS_LEDGER = join(root, 'admissions-ledger.jsonl');
+  for (const n of HERMETIC_ENV) vi.stubEnv(n, undefined);
   writeFileSync(versionsPath(), VERSIONS);
 });
 afterEach(() => {
@@ -306,7 +312,7 @@ describe('test-version-repair dry run', () => {
     setup();
     mirror([{ key: 'K-1', fixVersions: ['v1.1.4'] }]);
     writeJournal([{ key: 'K-1', mechanism: 'create-residual', from: [], to: ['v1.1.4'], entry: '100' }]);
-    vi.stubEnv('JIRA_BASE_URL', 'https://jira.example.test');
+    vi.stubEnv('JIRA_BASE_URL', 'https://repair.atlassian.net');
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status })));
     const r = await run({ get: repairGetter() });
     expect(r.status).toBe('error');
@@ -318,7 +324,7 @@ describe('test-version-repair dry run', () => {
     setup();
     mirror([{ key: 'K-1', fixVersions: ['v1.1.4'] }]);
     writeJournal([{ key: 'K-1', mechanism: 'create-residual', from: [], to: ['v1.1.4'], entry: '100' }]);
-    vi.stubEnv('JIRA_BASE_URL', 'https://jira.example.test');
+    vi.stubEnv('JIRA_BASE_URL', 'https://repair.atlassian.net');
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
     vi.useFakeTimers();
     const pending = run({ get: repairGetter() });
@@ -466,7 +472,7 @@ describe('test-version-repair apply', () => {
   it('apply path makes no Fix Version write', async () => {
     const issues = [...filing(), done('K-3', ['v1.1.3'])];
     mirror(issues);
-    vi.stubEnv('JIRA_BASE_URL', 'https://jira.example.test');
+    vi.stubEnv('JIRA_BASE_URL', 'https://repair.atlassian.net');
     const inner = liveGetter(issues, { 'K-2': '200' });
     const methods: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string }) => {
@@ -474,7 +480,7 @@ describe('test-version-repair apply', () => {
       methods.push(method);
       if (method !== 'GET') return new Response('{}', { status: 500 });
       try {
-        return new Response(JSON.stringify(await inner(String(url).replace('https://jira.example.test/rest/api/3', ''))), { status: 200 });
+        return new Response(JSON.stringify(await inner(String(url).replace('https://repair.atlassian.net/rest/api/3', ''))), { status: 200 });
       } catch {
         return new Response('{}', { status: 404 });
       }
@@ -1042,6 +1048,20 @@ describe('10231 repair-state.json is the one record the CLI writes', () => {
     launched: 1_700_000_000, pid: 1, lost_count: 0, operator_command: null, last_exit: null, ts: '2026-11-01T00:00:00.000Z', ...over,
   });
 
+  it('no fence marker or worker variable leaks in from the parent session', () => {
+    expect(HERMETIC_ENV.filter((n) => process.env[n] !== undefined)).toEqual([]);
+  });
+
+  it('a worker session\'s own variables (profile, tabs, api account) do not change what the CLI records', async () => {
+    setup();
+    vi.stubEnv('HIMMEL_WORKER_SESSION_PROFILE', 'worker-impl');
+    vi.stubEnv('HIMMEL_WORKER_SESSION_TABS', '1');
+    vi.stubEnv('HIMMEL_API_ACCOUNT', 'auto');
+    expect([process.env.HIMMEL_WORKER_SESSION_PROFILE, process.env.HIMMEL_WORKER_SESSION_TABS, process.env.HIMMEL_API_ACCOUNT]).toEqual(['worker-impl', '1', 'auto']);
+    await cli('repair-state', 'R1', '--repo', 'o/r', '--json');
+    expect(rec()).toMatchObject({ state: 'off' });
+  });
+
   it('a release with no review marker reads off:unreviewed with the exact command, through the new verb', async () => {
     setup();
     const [line] = await cli('repair-state', 'R1', '--repo', 'o/r', '--json');
@@ -1140,17 +1160,30 @@ describe('T8 C: one serialized repair-state writer and the retry clock', () => {
   const rec = (): Record<string, unknown> => JSON.parse(readFileSync(recPath(), 'utf8'));
   const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist', 'index.js');
   const envOf = (): Record<string, string> => ({
-    ...(process.env as Record<string, string>), HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys'), JIRA_PROJECT_KEY: 'TESTKEY',
+    ...Object.fromEntries(CHILD_ENV.filter((n) => process.env[n] !== undefined).map((n) => [n, process.env[n] as string])),
+    HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys'), JIRA_PROJECT_KEY: 'TESTKEY',
   });
-  // A spawned CLI runs the real ancestry walk, which refuses outside the host's own namespaces and so takes no state lock. This preload hides
-  // /proc from that walk, the no-/proc path the vitest setup sends the in-process walk down, so the child runs unfenced under its env check.
-  const envOnlyFence = (): string => {
-    const p = join(root, 'env-only-fence.mjs');
+  const fenceDriver = (): string => {
+    const proc = join(root, 'fence-proc');
+    const uid = process.getuid?.() ?? 0;
+    for (const [pid, ppid, u] of [[300, 200, uid], [200, 1, uid], [1, 0, 0]] as const) {
+      mkdirSync(join(proc, String(pid), 'ns'), { recursive: true });
+      writeFileSync(join(proc, String(pid), 'status'), `Name:\tx\nPPid:\t${ppid}\nUid:\t${u}\t${u}\t${u}\t${u}\nNSpid:\t${pid}\n`);
+      if (pid !== 1) writeFileSync(join(proc, String(pid), 'environ'), 'PATH=/usr/bin\0');
+    }
+    writeFileSync(join(proc, '300', 'cmdline'), 'node\0driver.mjs\0');
+    symlinkSync('pid:[4026531836]', join(proc, '300', 'ns', 'pid'));
+    symlinkSync('user:[4026531837]', join(proc, '300', 'ns', 'user'));
+    symlinkSync('300', join(proc, 'self'));
+    writeFileSync(join(proc, 'host-ns'), 'pid:[4026531836] user:[4026531837]\n');
+    const p = join(root, 'fence-driver.mjs');
     writeFileSync(p, [
-      "import fs from 'node:fs';", "import { syncBuiltinESMExports } from 'node:module';", 'const realExists = fs.existsSync;',
-      "fs.existsSync = (p) => (p === '/proc' ? false : realExists(p));", 'syncBuiltinESMExports();', '',
+      `import { setWalkDefaultsForTests } from ${JSON.stringify(pathToFileURL(join(dirname(CLI), 'release', 'fence-ancestry.js')).href)};`,
+      `setWalkDefaultsForTests({ procRoot: ${JSON.stringify(proc)}, hostNsPath: ${JSON.stringify(join(proc, 'host-ns'))}, platform: 'linux', execArgv: [], env: {} });`,
+      `process.argv = [process.argv[0], ${JSON.stringify(CLI)}, ...process.argv.slice(2)];`,
+      `await import(${JSON.stringify(pathToFileURL(CLI).href)});`, '',
     ].join('\n'));
-    return pathToFileURL(p).href;
+    return p;
   };
   const cli = async (...args: string[]): Promise<{ lines: string[]; code: number }> => {
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'release'));
@@ -1299,7 +1332,7 @@ describe('T8 C: one serialized repair-state writer and the retry clock', () => {
     const lockDir = join(releaseDir(), 'repair-state.lock.d');
     mkdirSync(lockDir);
     const fd = openSync(join(lockDir, '.lock'), 'wx');
-    const child = spawn(process.execPath, ['--import', envOnlyFence(), CLI, 'release', 'repair-state', 'R1', '--repo', 'o/r', '--json'], { env: envOf(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [fenceDriver(), 'release', 'repair-state', 'R1', '--repo', 'o/r', '--json'], { env: envOf(), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d: Buffer) => { out += d.toString(); });
     const closed = new Promise<void>((res) => { child.on('close', () => res()); });
@@ -1318,9 +1351,9 @@ describe('T8 C: one serialized repair-state writer and the retry clock', () => {
   it('9: concurrent attempts and a concurrent read lose no update: N attempts count N', async () => {
     setup();
     put({});
-    const fence = envOnlyFence();
+    const fence = fenceDriver();
     const run1 = (...extra: string[]) => new Promise<number>((res) => {
-      const c = spawn(process.execPath, ['--import', fence, CLI, 'release', 'repair-state', 'R1', '--repo', 'o/r', '--json', ...extra], { env: envOf(), stdio: 'ignore' });
+      const c = spawn(process.execPath, [fence, 'release', 'repair-state', 'R1', '--repo', 'o/r', '--json', ...extra], { env: envOf(), stdio: 'ignore' });
       c.on('close', (code) => res(code ?? -1));
     });
     const codes = await Promise.all([run1('--attempt'), run1(), run1('--attempt'), run1('--attempt'), run1(), run1('--attempt'), run1('--attempt')]);
@@ -1329,13 +1362,33 @@ describe('T8 C: one serialized repair-state writer and the retry clock', () => {
     expect(readdirSync(releaseDir()).filter((n) => n.includes('.tmp-'))).toEqual([]);
   }, 30_000);
 
-  it('9: with the /proc-hiding preload present, a spawned CLI whose own environment carries a fence marker still refuses --attempt and writes nothing (the own-environment check; the ancestry walk is not exercised)', () => {
+  it('9: through the fixture-tree driver, a spawned CLI whose own environment carries a fence marker still refuses --attempt and writes nothing (the own-environment check; the ancestry walk is not exercised)', () => {
     setup();
     put({});
-    const run = spawnSync(process.execPath, ['--import', envOnlyFence(), CLI, 'release', 'repair-state', 'R1', '--repo', 'o/r', '--json', '--attempt'],
+    const run = spawnSync(process.execPath, [fenceDriver(), 'release', 'repair-state', 'R1', '--repo', 'o/r', '--json', '--attempt'],
       { env: { ...envOf(), HIMMEL_RELEASE_MANAGER: '1' }, encoding: 'utf8', timeout: 20_000 });
     expect(run.status).toBe(2);
     expect(JSON.parse(run.stdout)).toMatchObject({ attempts: 0 });
     expect(rec()).toMatchObject({ attempts: 0 });
+    expect(run.stderr).toMatch(/attempt refused \(fenced: release operator: .* refused inside a chief-spawned worker\)/);
   }, 30_000);
+
+  it('10415: a fenced --attempt prints the fence\'s reason in the plain output as well', async () => {
+    setup();
+    put({});
+    vi.stubEnv('HIMMEL_CONSOLE_LEG', '1');
+    const out = await cli('repair-state', 'R1', '--repo', 'o/r', '--attempt');
+    expect(out.code).toBe(2);
+    expect(out.lines[0]).toMatch(/attempt refused \(fenced: release operator: .* refused inside a chief-spawned worker\), 0 so far/);
+  });
+
+  it('the spawned CLI knows it is under test and inherits nothing outside its allow-list', () => {
+    vi.stubEnv('HIMMEL_TEST_CANARY', '1');
+    const envFile = pathToFileURL(join(dirname(CLI), 'env-file.js')).href;
+    const script = `import { underTest } from ${JSON.stringify(envFile)};`
+      + 'console.log(JSON.stringify({ t: underTest(), vitest: !!process.env.VITEST, canary: process.env.HIMMEL_TEST_CANARY ?? null }));';
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: envOf(), encoding: 'utf8', timeout: 20_000 });
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual({ t: true, vitest: true, canary: null });
+  });
 });

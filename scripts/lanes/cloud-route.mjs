@@ -211,6 +211,12 @@ export function classifyTicket(t, ctx) {
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').split('-').slice(0, 6).join('-').slice(0, 40).replace(/-$/, '');
 
+function requireCompletes(key, completes) {
+  if (completes !== 'yes' && completes !== 'no') {
+    throw new Error(`${key}: no completes-ticket answer (got ${JSON.stringify(completes ?? null)}); the spec entry needs "completes": "yes" or "no", and no brief was written`);
+  }
+}
+
 // buildBrief(ticket, opts) -> string, following docs/handover/cloud-brief-template.md.
 export function buildBrief(t, o = {}) {
   const n = t.key.replace(/^HIMMEL-/, '');
@@ -223,7 +229,8 @@ export function buildBrief(t, o = {}) {
   const named = files.map((f) => `- \`${f}\`${exists(f) ? '' : ' (not on main: create it)'}`).join('\n');
   const asks = askLines(t.description);
   const coverage = asks.length ? asks.map((a) => `- ${a.replace(/^(?:\d+[.)]|[-*])\s*/, '')} — done`).join('\n') : `- ${t.title} — done`;
-  const completes = o.completes ?? 'yes';
+  const completes = o.completes;
+  requireCompletes(t.key, completes);
   const change = o.change ?? "Implement the ticket's asks above, in the named files only.";
   return `You are working in a cloud clone of the GitHub repo yotamleo/Himmel. This is a small, well-scoped task. Work only from this brief and the repo. You have no local state. Jira is reachable only through the Atlassian MCP connector (the local jira CLI is absent in the cloud), and that connector may not be enabled in your session. If the Atlassian MCP tools are listed in this session, use them; otherwise do not try a workaround, and list each skipped Jira step under a \`## Jira steps not done\` heading in the PR body so the local shepherd completes it. With the tools: read the ticket, comment, file follow-ups with the fixVersion this brief names. Either way, cite the ticket key in your commits and the PR. If the context7 MCP tools are listed in this session, use them for current library docs; otherwise WebFetch the library's own docs.
 
@@ -272,15 +279,62 @@ export function launchLine(briefPath) {
 }
 
 // ---- I/O (CLI only) ----
+let primaryRoot;
 function primaryCheckout() {
-  const common = gitClean(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: REPO, encoding: 'utf8' }).trim();
-  return dirname(common);
+  if (primaryRoot === undefined) {
+    const common = gitClean(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: REPO, encoding: 'utf8' }).trim();
+    primaryRoot = dirname(common);
+  }
+  return primaryRoot;
+}
+
+function jiraCommand(keys) {
+  const cmd = process.env.CLOUD_ROUTE_JIRA_CMD;
+  return cmd ? [cmd, ['get', ...keys]] : [process.execPath, [join(primaryCheckout(), 'scripts/jira/dist/index.js'), 'get', ...keys]];
 }
 
 function fetchTicket(key) {
-  const cmd = process.env.CLOUD_ROUTE_JIRA_CMD;
-  const [bin, args] = cmd ? [cmd, ['get', key]] : [process.execPath, [join(primaryCheckout(), 'scripts/jira/dist/index.js'), 'get', key]];
+  const [bin, args] = jiraCommand([key]);
   return parseJiraGet(execFileSync(bin, args, { encoding: 'utf8', env: { JIRA_PROJECT_KEY: 'HIMMEL', ...process.env } }));
+}
+
+const BATCH_MARKER = Buffer.from('\x1Ebatch\n');
+const FRAME_HEAD = /^\x1E([^ \n]+) (\d+)\n/;
+
+export function parseBatch(stdout, keys) {
+  const bad = { ok: false, blocks: new Map(), count: 0 };
+  if (!stdout.subarray(0, BATCH_MARKER.length).equals(BATCH_MARKER)) return bad;
+  const blocks = new Map();
+  let at = BATCH_MARKER.length;
+  let count = 0;
+  while (at < stdout.length) {
+    const head = FRAME_HEAD.exec(stdout.subarray(at, at + 512).toString('latin1'));
+    if (!head || count >= keys.length || head[1] !== keys[count]) return bad;
+    const start = at + head[0].length;
+    const end = start + Number(head[2]);
+    if (end > stdout.length) return bad;
+    blocks.set(head[1], stdout.subarray(start, end).toString('utf8'));
+    at = end;
+    count++;
+  }
+  return { ok: true, blocks, count };
+}
+
+export function fetchTickets(keys) {
+  const unsupported = { blocks: new Map(), count: 0, failedAt: null, error: null, supported: false };
+  const [bin, args] = jiraCommand(keys);
+  let stdout;
+  let error = null;
+  try {
+    stdout = execFileSync(bin, args, { env: { JIRA_PROJECT_KEY: 'HIMMEL', ...process.env }, maxBuffer: 64 * 1024 * 1024 });
+  } catch (e) {
+    if (e.signal || e.status == null || e.code === 'ENOBUFS' || !Buffer.isBuffer(e.stdout)) return unsupported;
+    error = e;
+    stdout = e.stdout;
+  }
+  const parsed = parseBatch(stdout, keys);
+  if (!parsed.ok || (error ? parsed.count >= keys.length : parsed.count !== keys.length)) return unsupported;
+  return { blocks: parsed.blocks, count: parsed.count, failedAt: error ? keys[parsed.count] : null, error, supported: true };
 }
 
 // The file tree at the base: origin/main of the primary checkout, else its HEAD.
@@ -409,24 +463,33 @@ function main(argv) {
   const ctx = { trust: loadTrust(), held, merged, mergedUnknown, mergedTruncated, tree, treeUnknown };
   const date = new Date().toISOString().slice(0, 10);
   const launches = [];
-  if (!opt.classifyOnly) mkdirSync(opt.bucket, { recursive: true });
+  const pending = [];
 
-  for (const key of keys) {
+  const batch = keys.length > 1 ? fetchTickets(keys) : null;
+  for (const [i, key] of keys.entries()) {
     const s = spec[key] ?? {};
-    const t = { ...fetchTicket(key), ...(s.files ? { files: s.files } : {}), ...(s.created ? { created: s.created } : {}) };
+    if (batch?.supported && i === batch.count) throw batch.error;
+    const t = { ...(batch?.supported ? parseJiraGet(batch.blocks.get(key)) : fetchTicket(key)), ...(s.files ? { files: s.files } : {}), ...(s.created ? { created: s.created } : {}) };
     const v = classifyTicket(t, ctx);
     process.stdout.write(`${key}\t${v.class}\t${v.reason}\n`);
     if (v.class === 'CLOUD-OK') held.push(...v.files.map((file) => ({ file, why: `routed ${key} this run` })));
     let brief = null;
+    let text = null;
     if (!opt.classifyOnly) {
       if (v.class === 'CLOUD-OK') {
+        requireCompletes(key, s.completes);
         brief = join(resolve(opt.bucket), `cloud-brief-${key}.md`);
         const exists = (f) => existsSync(join(REPO, f));
-        writeFileSync(brief, buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes }));
+        text = buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes });
         launches.push(launchLine(brief));
       }
-      appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n');
+      pending.push({ brief, text, record: JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n' });
     }
+  }
+  if (pending.length) mkdirSync(opt.bucket, { recursive: true });
+  for (const p of pending) {
+    if (p.brief) writeFileSync(p.brief, p.text);
+    appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), p.record);
   }
   if (launches.length) process.stdout.write(`\nOperator launch lines (run each in your terminal; this tool never launches):\n${launches.join('\n')}\n`);
   return 0;

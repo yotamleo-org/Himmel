@@ -17,6 +17,8 @@ skill runbook, the egress-floor hook, and templates.
 - `_media/skin/.gitkeep` — the photo store.
 - `_derm-visit-prep.template.md` — clinic-visit prep template.
 - `_CLAUDE.salus.md` — medical posture block, appended to the vault's `_CLAUDE.md`.
+- `_CLAUDE.salus-floors.md` — which egress floor loads for which harness, appended
+  once to the vault's `_CLAUDE.md`.
 - `.salus-profile` — marker dropped at the vault root so `upgrade.sh` knows this
   vault is on the medical profile and may carry medic-asset updates.
 - `.salus` — the PHI guard marker, dropped alongside
@@ -34,6 +36,12 @@ bash scripts/setup.sh --medical      # base setup + apply the salus overlay
 `--medical` applies this overlay AFTER the base scaffold. The `_`-root scaffolds
 (`_skin-photo-archive.md`, `_media/skin/`, the derm-prep template) are written on
 **scaffold-new only** — `upgrade.sh` never overwrites them on an existing vault.
+
+## Trusted processors
+Interactive inference may run on Claude, Codex and Google Antigravity (`agy`, the
+Gemini harness; operator decision 1259). API-key Gemini and untrusted clouds stay
+denied. The overlay installs no repo-local `.agents/hooks.json`: Antigravity hooks
+come from the user-scope backstop.
 
 ## Safety invariant
 Salus and this overlay contain **zero PHI**. All personal health data lives only

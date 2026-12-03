@@ -1,0 +1,44 @@
+{
+ "cwd": "/work/fixture",
+ "dataFlowOn": true,
+ "entrypoint": "cli",
+ "gitBranch": "HEAD",
+ "isSidechain": false,
+ "message": {
+  "content": [
+   {
+    "content": "1\t- 0001 scripts/handover/chief-kit/file-1.sh 54c32713dd4046113986387cafd9f9a4771d707f TEST-GEN1 ruling: keep the head at 54c32713dd40 and carry the row\n2\t- 0002 scripts/handover/chief-kit/file-2.sh 9d47ce5e5699f0b72eb3cc29237028eecb3dca50 TEST-GEN1 ruling: keep the head at 9d47ce5e5699 and carry the row\n[fixture: 246 lines cut]\n249\t- 0249 scripts/handover/chief-kit/file-55.sh 5ff86eadea32345c65a1d921c2e12a2d7333bf48 TEST-GEN1 ruling: keep the head at 5ff86eadea32 and carry the row\n250\t- 0250 scripts/handover/chief-kit/file-56.sh 9d2578dc29d03c6ee34088a223879c86b02fa7aa TEST-GEN1 ruling: keep the head at 9d2578dc29d0 and carry the row",
+    "tool_use_id": "toolu_01HbXEFXfGUJqvYS7pNh8pzC",
+    "type": "tool_result"
+   }
+  ],
+  "role": "user"
+ },
+ "parentUuid": "00000000-0000-4000-8000-0000000000a9",
+ "permissionDecision": {
+  "decision": "accept",
+  "reasonType": "rule",
+  "ruleSource": "flagSettings",
+  "source": "config"
+ },
+ "promptId": "00000000-0000-4000-8000-0000000000a4",
+ "sessionId": "00000000-0000-4000-8000-000000000001",
+ "session_id": "00000000-0000-4000-8000-000000000001",
+ "sourceToolAssistantUUID": "00000000-0000-4000-8000-0000000000a9",
+ "timestamp": "2026-11-28T10:00:00.000Z",
+ "toolUseResult": {
+  "file": {
+   "content": "- 0001 scripts/handover/chief-kit/file-1.sh 54c32713dd4046113986387cafd9f9a4771d707f TEST-GEN1 ruling: keep the head at 54c32713dd40 and carry the row\n- 0002 scripts/handover/chief-kit/file-2.sh 9d47ce5e5699f0b72eb3cc29237028eecb3dca50 TEST-GEN1 ruling: keep the head at 9d47ce5e5699 and carry the row\n[fixture: 246 lines cut]\n- 0249 scripts/handover/chief-kit/file-55.sh 5ff86eadea32345c65a1d921c2e12a2d7333bf48 TEST-GEN1 ruling: keep the head at 5ff86eadea32 and carry the row\n- 0250 scripts/handover/chief-kit/file-56.sh 9d2578dc29d03c6ee34088a223879c86b02fa7aa TEST-GEN1 ruling: keep the head at 9d2578dc29d0 and carry the row",
+   "filePath": "/work/fixture/data/dense-60k.md",
+   "numLines": 250,
+   "startLine": 1,
+   "totalLines": 407,
+   "truncatedByTokenCap": true
+  },
+  "type": "text"
+ },
+ "type": "user",
+ "userType": "external",
+ "uuid": "00000000-0000-4000-8000-0000000000aa",
+ "version": "2.1.332"
+}

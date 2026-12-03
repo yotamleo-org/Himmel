@@ -7,8 +7,10 @@
 //   setup.ts remove <peer>
 //   setup.ts uninstall
 //   setup.ts runner          install the runner unit while a peer serves run-suite, remove it otherwise
+//   setup.ts dm              record the operator's own chat with the peer bridge bot
 //   setup.ts station-name <name>
-//   setup.ts keygen [--rotate | --activate]
+//   setup.ts keygen [--rotate | --activate | --show]
+//   setup.ts pair <peer> [<station-name>] [--card '<their card>']
 //   setup.ts trust <peer> <station-name> <pubkey-b64>
 //   setup.ts untrust <peer> [--key <id>]
 //   setup.ts allow-suite <peer> <alias> <path> | deny-suite <peer> <alias>
@@ -24,12 +26,12 @@ import { createInterface } from "node:readline";
 import { defaultRoot } from "../telegram/bus";
 import { loadAccess, operatorChatId, type Access } from "../telegram/gate";
 import { submitSpool } from "./chain";
-import { ALIAS_RE, ConfigError, loadAllowlist, readPeersFile, type AllowEntry } from "./config";
+import { ALIAS_RE, ConfigError, addTrustedKey, dropPairingRecord, loadAllowlist, pairCard, pairingFile, parseCard, parsePeers, readPeersBytes, replacePeersJson, replacePeersJsonLocked, trustRefusal, withPeersLock, writePairingRecord, type AllowEntry, type LockOpts } from "./config";
 import { badHost } from "./egress";
 import { STATION_NAME_RE, SUITE_PATH_RE } from "./envelope";
 import { BOT_ID_RE, PEER_NAME_RE, TOKEN_RE, botIdFromToken, configDir, peerDir, peersFile, stateDir } from "./ids";
 import { sanitize } from "./sanitize";
-import { fingerprint, keyId, keygen, keygenActivate, keygenRotate, type KeyInfo } from "./sign";
+import { currentSigningKey, fingerprint, keyId, keygen, keygenActivate, keygenRotate, publicKeyOf, type KeyInfo } from "./sign";
 import { PeerTelegram, TelegramError } from "./telegram";
 
 export class SetupError extends Error {
@@ -48,7 +50,14 @@ export type Deps = {
   stopUnit?: () => void;
   runnerCtl?: (verb: "start" | "stop", path: string) => boolean;
   hostname?: string;
+  cardWait?: { timeoutMs: number; sleep: (ms: number) => Promise<unknown>; now: () => number };
+  afterLoad?: () => void;
+  lockClock?: Pick<LockOpts, "now" | "sleep">;
 };
+
+const sleepMs = (ms: number) => new Promise(r => setTimeout(r, ms));
+const lockClock = (deps: Deps) => deps.lockClock ?? { now: () => Date.now(), sleep: sleepMs };
+const CHANGED = "peers.json changed while you were at the prompt; run it again";
 
 const USERNAME_RE = /^[A-Za-z][A-Za-z0-9_]{2,31}$/;
 const CHAIN_FILES = ["inbox.jsonl", "outbox.jsonl", "threads.jsonl", "digests.jsonl"];
@@ -124,7 +133,7 @@ function syncRunner(raw: any, deps: Deps): void {
 
 export async function runner(deps: Deps): Promise<void> {
   guard(deps);
-  const raw = loadRaw();
+  const { raw } = loadRaw();
   const path = runnerUnitPath();
   const before = path !== null && fs.existsSync(path);
   syncRunner(raw, deps);
@@ -141,18 +150,35 @@ function mkdir0700(path: string): void {
   fs.chmodSync(path, 0o700);
 }
 
-function replaceJson(path: string, value: unknown): void {
-  const tmp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
-  writeNew(tmp, JSON.stringify(value, null, 2) + "\n", 0o600);
-  try { fs.renameSync(tmp, path); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
-}
-
-function loadRaw(): any {
-  try { readPeersFile(peersFile()); } catch (e) {
+function loadRaw(deps?: Deps): { raw: any; bytes: Buffer } {
+  let bytes: Buffer;
+  try { bytes = readPeersBytes(peersFile()); parsePeers(bytes); } catch (e) {
     if (e instanceof ConfigError) refuse(`peers.json: ${e.message}`);
     throw e;
   }
-  return JSON.parse(fs.readFileSync(peersFile(), "utf8"));
+  deps?.afterLoad?.();
+  return { raw: JSON.parse(bytes.toString("utf8")), bytes };
+}
+
+async function lockedRefusals<T>(work: () => Promise<T>): Promise<T> {
+  try { return await work(); } catch (e) {
+    if (e instanceof ConfigError && e.message === "changed") refuse(CHANGED);
+    if (e instanceof ConfigError && e.message === "busy") refuse("peers.json is locked by another writer; run it again");
+    throw e;
+  }
+}
+
+const writePeers = (expected: Buffer, value: unknown, deps: Deps) =>
+  lockedRefusals(() => replacePeersJson(peersFile(), expected, value, { ...lockClock(deps), log: deps.out }));
+
+async function recordPairing(deps: Deps): Promise<void> {
+  try {
+    await withPeersLock(configDir(), () => {
+      try {
+        if (fs.existsSync(peersFile())) writePairingRecord(readPeersBytes(peersFile()));
+      } catch (e) { deps.out(dropPairingRecord(e as Error)); }
+    }, lockClock(deps));
+  } catch (e) { deps.out(`the pairing steps record could not be updated (${(e as Error).message}); the next pairing step writes it again`); }
 }
 
 function hasJq(env: NodeJS.ProcessEnv): boolean {
@@ -175,7 +201,8 @@ export async function add(peer: string, opts: AddOpts, deps: Deps): Promise<void
   if (opts.operatorBotId !== undefined && !BOT_ID_RE.test(opts.operatorBotId)) refuse("--operator-bot-id must be the operator bot's numeric id");
   if (!hasJq(deps.env)) refuse("jq is required (desk.sh reads peers.json with it)");
 
-  const existing = fs.existsSync(peersFile()) ? loadRaw() : null;
+  const loaded = fs.existsSync(peersFile()) ? loadRaw(deps) : null;
+  const existing = loaded?.raw ?? null;
   if (existing?.peers?.[peer]) refuse(`peer ${peer} is already set up; remove it first`);
   if (existing && opts.operatorBotId !== undefined && opts.operatorBotId !== existing.operatorBotId) refuse("--operator-bot-id differs from the operator bot id already in peers.json");
 
@@ -194,13 +221,6 @@ export async function add(peer: string, opts: AddOpts, deps: Deps): Promise<void
   if (!USERNAME_RE.test(username)) refuse("the peer bot's username is not a Telegram username");
 
   const S = stateDir(), C = configDir(), dir = peerDir(peer);
-  mkdir0700(S);
-  mkdir0700(C);
-  mkdir0700(dir);
-  mkdir0700(join(dir, "spool"));
-  for (const f of CHAIN_FILES) writeNew(join(dir, f), "", 0o600);
-  if (!fs.existsSync(join(C, "hmac.key"))) writeNew(join(C, "hmac.key"), randomBytes(32).toString("hex"), 0o600);
-
   const caps = { opens: ["question", "status", "info"], maxOpenThreads: 5, maxPerMinute: 10 };
   const entry = {
     peerBotId: opts.peerBotId, chatId: null, allowFrom: [opts.peerBotId], ...caps,
@@ -209,7 +229,20 @@ export async function add(peer: string, opts: AddOpts, deps: Deps): Promise<void
   };
   const doc = existing ?? { operatorBotId, operatorChatId: chatId, bridgeRoot, himmelRoot, peers: {}, maxTextChars: 4000, addressing: "command" };
   doc.peers[peer] = entry;
-  if (existing) replaceJson(peersFile(), doc); else writeNew(peersFile(), JSON.stringify(doc, null, 2) + "\n", 0o600);
+  mkdir0700(C);
+  await lockedRefusals(() => withPeersLock(C, () => {
+    const now = fs.existsSync(peersFile()) ? readPeersBytes(peersFile()) : null;
+    if (loaded === null ? now !== null : now === null || !now.equals(loaded.bytes)) refuse(CHANGED);
+    mkdir0700(S);
+    mkdir0700(dir);
+    mkdir0700(join(dir, "spool"));
+    for (const f of CHAIN_FILES) writeNew(join(dir, f), "", 0o600);
+    if (!fs.existsSync(join(C, "hmac.key"))) writeNew(join(C, "hmac.key"), randomBytes(32).toString("hex"), 0o600);
+    if (loaded !== null) return replacePeersJsonLocked(peersFile(), loaded.bytes, doc, { log: deps.out });
+    const text = JSON.stringify(doc, null, 2) + "\n";
+    writeNew(peersFile(), text, 0o600);
+    try { writePairingRecord(Buffer.from(text)); } catch (e) { deps.out(dropPairingRecord(e as Error)); }
+  }, lockClock(deps)));
   deps.out(`added ${peer}; next: put PEER_BOT_TOKEN=<token> in ${join(C, "env")} (mode 0600), then follow the setup steps in docs/internals/peer-bridge.md and run: setup.ts confirm ${peer} <chatId>`);
 }
 
@@ -248,10 +281,10 @@ export function adminProblem(m: any, queried: string): string | null {
 export async function confirm(peer: string, chatArg: string, deps: Deps): Promise<void> {
   guard(deps);
   if (!PEER_NAME_RE.test(peer)) refuse("peer name must match ^[a-z0-9][a-z0-9-]{0,31}$");
-  const raw = loadRaw();
+  const { raw, bytes } = loadRaw(deps);
   const p = raw.peers[peer];
   if (!p) refuse(`unknown peer ${peer}; run setup.ts add first`);
-  if (!/^-[0-9]{1,15}$/.test(chatArg)) refuse("the chat id must be a negative number such as -1001234567890");
+  if (!/^-[0-9]{1,15}$/.test(chatArg))refuse("the chat id must be a negative number such as -1001234567890");
   const chatId = Number(chatArg);
   if (!Number.isSafeInteger(chatId)) refuse("the chat id is not a safe integer");
   if (!fs.existsSync(join(peerDir(peer), "spool"))) refuse(`no spool dir for ${peer}; run setup.ts add first`);
@@ -278,19 +311,37 @@ export async function confirm(peer: string, chatArg: string, deps: Deps): Promis
 
   deps.out(`chat: ${sanitize(String(chat.title ?? ""), 80)} (${chatId})`);
   p.chatId = chatId;
-  replaceJson(peersFile(), raw);
+  await writePeers(bytes, raw, deps);
   submitSpool(peerDir(peer), { type: "confirm", chatId });
   deps.out(`confirmed ${peer}; the poller picks it up on its next tick`);
+}
+
+export async function dm(deps: Deps): Promise<void> {
+  guard(deps);
+  const { raw } = loadRaw();
+  const token = (deps.loadToken ?? readToken)();
+  const tg = (deps.makeTg ?? (t => new PeerTelegram(t)))(token);
+  await deps.ask("In Telegram, open a chat with the peer bridge bot and press Start, then press Enter here: ");
+  let chat: any;
+  try { chat = await tg.getChat(raw.operatorChatId); } catch (e) {
+    refuse(`the peer bridge bot has no chat with you yet (${(e as Error).message}); press Start in its chat and run setup.ts dm again`);
+  }
+  if (chat?.type !== "private" || chat?.id !== raw.operatorChatId) refuse("that chat is not your private chat with the peer bridge bot");
+  const { raw: fresh, bytes } = loadRaw(deps);
+  if (fresh.operatorChatId !== raw.operatorChatId) refuse("peers.json changed its operator while you were in Telegram; run setup.ts dm again");
+  fresh.operatorDmChatId = fresh.operatorChatId;
+  await writePeers(bytes, fresh, deps);
+  deps.out("peer escalations, drafts and their buttons now arrive in your chat with the peer bridge bot; the running poller picks this up by itself");
 }
 
 export async function remove(peer: string, deps: Deps): Promise<void> {
   guard(deps);
   if (!PEER_NAME_RE.test(peer)) refuse("peer name must match ^[a-z0-9][a-z0-9-]{0,31}$");
-  const raw = loadRaw();
+  const { raw, bytes } = loadRaw(deps);
   if (!raw.peers[peer]) refuse(`unknown peer ${peer}`);
   if ((await deps.ask(`Remove ${peer} and its chain files? Type yes: `)).trim() !== "yes") refuse("not removed");
   delete raw.peers[peer];
-  replaceJson(peersFile(), raw);
+  await writePeers(bytes, raw, deps);
   fs.rmSync(peerDir(peer), { recursive: true, force: true });
   fs.rmSync(join(stateDir(), "desk", peer), { recursive: true, force: true });
   fs.rmSync(suitesFile(peer), { force: true });
@@ -307,55 +358,118 @@ function checkStationName(name: string, deps: Deps): void {
 export async function stationName(name: string, deps: Deps): Promise<void> {
   guard(deps);
   checkStationName(name, deps);
-  const raw = loadRaw();
+  const { raw, bytes } = loadRaw(deps);
   raw.self = { ...(raw.self ?? {}), stationName: name };
-  replaceJson(peersFile(), raw);
+  await writePeers(bytes, raw, deps);
   deps.out(`our station name is ${name}`);
 }
 
 const showKey = (what: string, k: KeyInfo, deps: Deps) =>
   deps.out(`${what}\n  public key:  ${k.pub}\n  key id:      ${k.id}\n  fingerprint: ${k.fingerprint}\nGive the public key to the peer's operator; read the fingerprint to them by call or another messenger, never over the group.`);
 
-export async function keygenCmd(mode: "new" | "rotate" | "activate", deps: Deps): Promise<void> {
+function currentKey(): KeyInfo {
+  const k = currentSigningKey();
+  const pub = publicKeyOf(k.path);
+  return { id: k.id, pub, fingerprint: fingerprint(pub) };
+}
+
+export async function keygenCmd(mode: "new" | "rotate" | "activate" | "show", deps: Deps): Promise<void> {
   guard(deps);
   mkdir0700(configDir());
   try {
-    if (mode === "new") showKey("created the station key", keygen(), deps);
+    if (mode === "show") showKey("the station key (public part only)", currentKey(), deps);
+    else if (mode === "new") showKey("created the station key", keygen(), deps);
     else if (mode === "rotate") showKey("created the next key; we keep signing with the current one until --activate", keygenRotate(), deps);
     else showKey("the next key is now the station key; the old key is deleted", keygenActivate(), deps);
   } catch (e) {
     refuse(`keygen: ${(e as NodeJS.ErrnoException).code === "EEXIST" ? "that key already exists" : (e as Error).message}`);
   }
+  if (mode !== "show") await recordPairing(deps);
 }
 
 export async function trust(peer: string, name: string, pub: string, deps: Deps): Promise<void> {
   guard(deps);
+  await trustKey(peer, name, pub, deps);
+}
+
+async function trustKey(peer: string, name: string, pub: string, deps: Deps): Promise<void> {
   if (!PEER_NAME_RE.test(peer)) refuse("peer name must match ^[a-z0-9][a-z0-9-]{0,31}$");
   checkStationName(name, deps);
-  const raw = loadRaw();
-  const p = raw.peers[peer];
-  if (!p) refuse(`unknown peer ${peer}; run setup.ts add first`);
-  const bytes = Buffer.from(pub, "base64");
-  if (bytes.length !== 32 || bytes.toString("base64") !== pub) refuse("the public key must be 32 bytes in base64");
-  const theirs = p.theirs;
-  const keys: { id: string; pub: string; addedAt: string }[] = theirs.keys ?? [];
-  const id = keyId(pub);
-  if (keys.some(k => k.id === id)) refuse(`key ${id} is already trusted`);
-  if (keys.length >= 2) refuse("two keys are already trusted; untrust one first");
-  if (theirs.stationName !== undefined && theirs.stationName !== name) refuse(`${peer} is already trusted as ${theirs.stationName}; untrust it first to change the name`);
+  const cfg = parsePeers(loadRaw().bytes);
+  const host = deps.hostname ?? osHostname();
+  const words = (rule: string): string => {
+    if (rule === "unknown-peer") return `unknown peer ${peer}; run setup.ts add first`;
+    if (rule === "key-shape") return "the public key must be 32 bytes in base64";
+    if (rule === "already-trusted") return `key ${keyId(pub)} is already trusted`;
+    if (rule === "two-keys") return "two keys are already trusted; untrust one first";
+    if (rule === "name-differs") return `${peer} is already trusted as ${cfg.peers[peer].theirs.stationName}; untrust it first to change the name`;
+    return `refused: ${rule}`;
+  };
+  const rule = trustRefusal(cfg, peer, name, pub, host, {});
+  if (rule !== null) refuse(words(rule));
   deps.out(`fingerprint of this key: ${fingerprint(pub)}`);
   const typed = (await deps.ask("Type the fingerprint the peer's operator read to you out of band: ")).toLowerCase().replace(/\s+/g, "");
   if (typed !== fingerprint(pub).replace(/ /g, "")) refuse("the fingerprint does not match; nothing was written");
-  theirs.stationName = name;
-  theirs.keys = [...keys, { id, pub, addedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z") }];
-  replaceJson(peersFile(), raw);
-  deps.out(`trusted ${peer} as ${name} with key ${id}`);
+  try {
+    await addTrustedKey(peersFile(), peer, name, pub, { hostname: host, ...lockClock(deps), log: deps.out });
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    refuse(e.message === "busy" ? "peers.json is locked by another writer; run it again" : words(e.message));
+  }
+  deps.out(`trusted ${peer} as ${name} with key ${keyId(pub)}; the running poller picks this up by itself`);
+}
+
+async function requestCard(peer: string, deps: Deps): Promise<string> {
+  const name = submitSpool(peerDir(peer), { type: "card" });
+  const wait = deps.cardWait ?? { timeoutMs: 10_000, sleep: sleepMs, now: () => Date.now() };
+  const result = join(peerDir(peer), "spool", "results", name);
+  const deadline = wait.now() + wait.timeoutMs;
+  for (;;) {
+    try {
+      const r = JSON.parse(fs.readFileSync(result, "utf8"));
+      fs.rmSync(result, { force: true });
+      if (r.ok) return "queued; it appears in the group within a minute";
+      return r.rule === "card-daily" ? "asked 3 times today for this key" : sanitize(String(r.rule), 40);
+    } catch (e) { if (!(e instanceof SyntaxError) && (e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+    if (wait.now() >= deadline) return "the poller did not answer; is it running?";
+    await wait.sleep(100);
+  }
+}
+
+export async function pair(peer: string, name: string | undefined, card: string | undefined, deps: Deps): Promise<void> {
+  guard(deps);
+  knownPeer(peer);
+  const { raw } = loadRaw();
+  let station: string | undefined = raw.self?.stationName;
+  if (station === undefined) {
+    station = (name ?? (await deps.ask("Our station name (lowercase letters, digits and dashes): "))).trim();
+    checkStationName(station, deps);
+    const { raw: fresh, bytes } = loadRaw(deps);
+    if (fresh.self?.stationName !== undefined && fresh.self.stationName !== station) refuse(`our station name is already ${fresh.self.stationName}`);
+    fresh.self = { ...(fresh.self ?? {}), stationName: station };
+    await writePeers(bytes, fresh, deps);
+    deps.out(`our station name is ${station}`);
+  } else if (name !== undefined && name !== station) refuse(`our station name is already ${station}`);
+  mkdir0700(configDir());
+  let k: KeyInfo;
+  try { k = currentKey(); } catch { k = keygen(); deps.out("created the station key"); }
+  await recordPairing(deps);
+  deps.out(`pairing card: if the tap does not reach them, give this line to ${peer}'s operator for their \`setup.ts pair <peer> --card\`:\n${pairCard(station, k.pub)}`);
+  deps.out(`fingerprint: ${k.fingerprint}\nRead the fingerprint to the peer's operator by call or another messenger, never over the group.`);
+  deps.out(await requestCard(peer, deps));
+  if (card === undefined) {
+    deps.out(`next: approve their card in your chat with the peer bridge bot, or run setup.ts pair ${peer} --card '<their card>'`);
+    return;
+  }
+  const m = parseCard(card.trim());
+  if (!m) refuse("their card must be one line: #pair station=<name> key=<public key>");
+  await trustKey(peer, m.station, m.pub, deps);
 }
 
 export async function untrust(peer: string, key: string | undefined, deps: Deps): Promise<void> {
   guard(deps);
   if (!PEER_NAME_RE.test(peer)) refuse("peer name must match ^[a-z0-9][a-z0-9-]{0,31}$");
-  const raw = loadRaw();
+  const { raw, bytes } = loadRaw(deps);
   const p = raw.peers[peer];
   if (!p) refuse(`unknown peer ${peer}`);
   const keys: { id: string }[] = p.theirs.keys ?? [];
@@ -366,7 +480,7 @@ export async function untrust(peer: string, key: string | undefined, deps: Deps)
   } else {
     p.theirs.keys = [];
   }
-  replaceJson(peersFile(), raw);
+  await writePeers(bytes, raw, deps);
   deps.out(`${peer} now has ${p.theirs.keys.length} trusted key(s)`);
 }
 
@@ -378,7 +492,7 @@ function replaceText(path: string, text: string): void {
 
 function knownPeer(peer: string): void {
   if (!PEER_NAME_RE.test(peer)) refuse("peer name must match ^[a-z0-9][a-z0-9-]{0,31}$");
-  if (!loadRaw().peers[peer]) refuse(`unknown peer ${peer}`);
+  if (!loadRaw().raw.peers[peer]) refuse(`unknown peer ${peer}`);
 }
 
 const suitesFile = (peer: string) => join(configDir(), `${peer}.suites`);
@@ -450,7 +564,8 @@ export async function uninstall(deps: Deps): Promise<void> {
   for (const u of units) fs.rmSync(u, { force: true });
   fs.rmSync(stateDir(), { recursive: true, force: true });
   fs.rmSync(configDir(), { recursive: true, force: true });
-  for (const d of [join(h, ".himmel"), join(h, ".config", "himmel")]) { try { fs.rmdirSync(d); } catch {} }
+  fs.rmSync(pairingFile(), { force: true });
+  for (const d of [join(h, ".himmel", "remote-setup"), join(h, ".himmel"), join(h, ".config", "himmel")]) { try { fs.rmdirSync(d); } catch {} }
   deps.out("uninstalled the peer bridge");
 }
 
@@ -478,6 +593,10 @@ async function main(): Promise<void> {
     else if (cmd === "keygen" && args.length === 0) await keygenCmd("new", deps);
     else if (cmd === "keygen" && args.length === 1 && args[0] === "--rotate") await keygenCmd("rotate", deps);
     else if (cmd === "keygen" && args.length === 1 && args[0] === "--activate") await keygenCmd("activate", deps);
+    else if (cmd === "keygen" && args.length === 1 && args[0] === "--show") await keygenCmd("show", deps);
+    else if (cmd === "dm" && args.length === 0) await dm(deps);
+    else if (cmd === "pair" && (args.length === 1 || args.length === 2) && !args.some(a => a.startsWith("--"))) await pair(args[0], args[1], undefined, deps);
+    else if (cmd === "pair" && (args.length === 3 || args.length === 4) && args.at(-2) === "--card" && !args.slice(0, -2).some(a => a.startsWith("--"))) await pair(args[0], args.length === 4 ? args[1] : undefined, args.at(-1), deps);
     else if (cmd === "trust" && args.length === 3) await trust(args[0], args[1], args[2], deps);
     else if (cmd === "untrust" && args.length === 1) await untrust(args[0], undefined, deps);
     else if (cmd === "untrust" && args.length === 3 && args[1] === "--key") await untrust(args[0], args[2], deps);
@@ -485,7 +604,7 @@ async function main(): Promise<void> {
     else if (cmd === "deny-suite" && args.length === 2) await denySuite(args[0], args[1], deps);
     else if (cmd === "kill" && args.length === 1) await kill(args[0], deps);
     else if (cmd === "unkill" && args.length === 1) await unkill(args[0], deps);
-    else { console.error("usage: setup.ts add <peer> --peer-bot-id N [--operator-bot-id N] [--peer-username U] | confirm <peer> <chatId> | remove <peer> | uninstall | runner | station-name <name> | keygen [--rotate|--activate] | trust <peer> <station-name> <pubkey-b64> | untrust <peer> [--key <id>] | allow-suite <peer> <alias> <path> | deny-suite <peer> <alias> | kill <peer> | unkill <peer>"); process.exit(2); }
+    else { console.error("usage: setup.ts add <peer> --peer-bot-id N [--operator-bot-id N] [--peer-username U] | confirm <peer> <chatId> | remove <peer> | uninstall | runner | dm | station-name <name> | keygen [--rotate|--activate|--show] | pair <peer> [<station-name>] [--card '<card>'] | trust <peer> <station-name> <pubkey-b64> | untrust <peer> [--key <id>] | allow-suite <peer> <alias> <path> | deny-suite <peer> <alias> | kill <peer> | unkill <peer>"); process.exit(2); }
   } catch (e) {
     if (e instanceof SetupError) { console.error(`setup: ${e.message}`); process.exit(3); }
     throw e;

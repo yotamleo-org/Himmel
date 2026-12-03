@@ -7,7 +7,8 @@
 // Usage: node openai-api.mjs -p [prompt] --model M --max-budget-usd N [--output-format text|json]
 //                            [--effort none|low|medium|high|xhigh] [--append-system-prompt-file F]  (no other flags)
 //        With no prompt after -p the prompt is read from stdin (a TTY and a prompt over 8 MiB are refused).
-//        The system-prompt file's content is sent as `instructions`.
+//        GPT-6.2 receives the system-prompt file as a developer message before the task.
+//        Earlier models receive it as `instructions`.
 // Env:   HIMMEL_API_LANE=on  HIMMEL_OPENAI_ACCOUNT=<A|B|C|D>   (auto is not supported)
 //        [HIMMEL_OPENAI_CREDIT_CONFIG=<roster>] default ~/.himmel/state/api-credit-openai/config.json
 //        [HIMMEL_OPENAI_BASE_URL=<url>] test seam, default https://api.openai.com/v1
@@ -25,6 +26,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
+import { Refusal as ScanRefusal, preReservationPathScan, readInputFile } from './gemini-api.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_PROMPT = 8 * 1024 * 1024;
@@ -117,7 +119,7 @@ const microText = (m) => `${m / 1000000n}.${String(m % 1000000n).padStart(6, '0'
 function redact(text, key) {
   let t = String(text);
   if (key) t = t.split(key).join('[redacted]');
-  return t.replace(/sk-[A-Za-z0-9_-]{8,}/g, '[redacted]');
+  return t.replace(/(?:(?:sk-|AIza)[A-Za-z0-9_-]*)?ya29\.[0-9A-Za-z_.-]{8,}|sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,}/g, '[redacted]');
 }
 const oneLine = (text, key) => redact(text, key).replace(/\s+/g, ' ').trim().slice(0, 200);
 
@@ -138,10 +140,17 @@ async function main() {
   let prompt = o.prompt ?? await readStdin();
   if (Buffer.byteLength(prompt) > MAX_PROMPT) refuse('prompt over 8 MiB');
   if (!prompt.trim()) refuse('the prompt is empty');
+  const scan = { corpora: ['himmel-code'], purpose: 'inference', provider: 'openai-api', env, stationEnv: env };
   let instructions = '';
+  let sysReal = '';
   if (o.sysFile) {
-    try { instructions = readFileSync(o.sysFile, 'utf8'); } catch { refuse('--append-system-prompt-file is unreadable'); }
+    const read = readInputFile(o.sysFile, '--append-system-prompt-file', (real) => {
+      preReservationPathScan({ ...scan, texts: [], files: [o.sysFile, real] });
+    });
+    sysReal = read.real;
+    instructions = read.text;
   }
+  preReservationPathScan({ ...scan, texts: [instructions, prompt], files: o.sysFile ? [o.sysFile, sysReal] : [] });
 
   const configPath = env.HIMMEL_OPENAI_CREDIT_CONFIG || join(homedir(), '.himmel/state/api-credit-openai/config.json');
   const base = { ...env, HIMMEL_API_ACCOUNT: letter, HIMMEL_API_CREDIT_CONFIG: configPath, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' };
@@ -170,8 +179,16 @@ async function main() {
   }
 
   const body = { model: o.model, input: prompt, max_output_tokens: Number(maxOut), store: false };
-  if (instructions) body.instructions = instructions;
-  if (o.effort) body.reasoning = { effort: o.effort };
+  const gpt62 = o.model.startsWith('gpt-6.2-');
+  if (instructions && gpt62) {
+    body.input = [
+      { role: 'developer', content: instructions },
+      { role: 'user', content: prompt },
+    ];
+  } else if (instructions) {
+    body.instructions = instructions;
+  }
+  if (o.effort) body.reasoning = { effort: gpt62 && o.effort === 'none' ? 'low' : o.effort };
 
   const ctl = new AbortController();
   let timedOut = false;
@@ -256,7 +273,7 @@ async function main() {
 }
 
 main().then(finish, async (e) => {
-  if (e instanceof Refusal) {
+  if (e instanceof Refusal || e instanceof ScanRefusal) {
     process.stderr.write(`openai-api: refused: ${e.message}\n`);
     return finish(2);
   }

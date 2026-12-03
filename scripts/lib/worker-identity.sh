@@ -37,6 +37,21 @@
 # same class, so a label this file emits is always one the parser accepts.
 WORKER_SESSION_LABEL_CLASS='A-Za-z0-9_.-'
 
+# shellcheck disable=SC2295
+_worker_undate() {
+    local line result='' date_suffix='-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    case "$2" in
+        *$'\n'*)
+            while IFS= read -r line; do
+                result="$result${line%$date_suffix}"$'\n'
+            done <<< "$2"
+            while [[ $result = *$'\n' ]]; do result="${result%$'\n'}"; done
+            ;;
+        *) result="${2%$date_suffix}" ;;
+    esac
+    printf -v "$1" '%s' "$result"
+}
+
 # worker_identity <worker doc path or stem>
 # Prints ONE line: <label><TAB><name>[,<name>...]
 # <name>s are every session name the worker may be running under (stem without
@@ -50,7 +65,7 @@ worker_identity() {
     stem="${stem##*/}"
     stem="${stem%.md}"
     session="${stem%-RESUME}"
-    undated="$(printf '%s' "$session" | sed -E 's/-[0-9]{4}-[0-9]{2}-[0-9]{2}$//')"
+    _worker_undate undated "$session"
     if [[ $stem =~ $re_canon ]]; then
         label="${BASH_REMATCH[1]}"
     elif [[ $stem =~ $re_legacy ]] || [[ $stem =~ $re_legacy_key ]]; then
@@ -58,12 +73,13 @@ worker_identity() {
         # A slug AFTER the worker token (-legN3-worker-<date>) belongs in the session
         # too; the trailing -RESUME and -<date> do not.
         sfx="${BASH_REMATCH[7]%-RESUME}"
-        sfx="$(printf '%s' "$sfx" | sed -E 's/-[0-9]{4}-[0-9]{2}-[0-9]{2}$//')"
+        _worker_undate sfx "$sfx"
         derived="${BASH_REMATCH[1]}-${label}${BASH_REMATCH[3]:+-${BASH_REMATCH[3]}}${sfx}"
     else
         label="$stem"
     fi
-    label="$(printf '%s' "$label" | tr -c "$WORKER_SESSION_LABEL_CLASS" '_')"
+    local LC_ALL=C
+    label="${label//[!$WORKER_SESSION_LABEL_CLASS]/_}"
     local names="$session"
     [ "$undated" = "$session" ] || names="$names,$undated"
     [ -z "$derived" ] || names="$names,$derived"
@@ -125,7 +141,7 @@ worker_description_field() {
 # worker_description <worker doc path> -- the line a surface prints next to the label.
 # Fallback, never empty: the description field; then the ticket's title (the tracker
 # seam, keyed by the doc stem's ticket); then the title of the PR the doc's Results
-# name (the forge seam, stripped by board-user.mjs's goalOf, the one copy); then the
+# name (the forge seam, stripped by redact.mjs's goalOf, the one copy); then the
 # brief's H1 scope
 # (`# <TICKET> — <scope> — worker N<k> (...)`, and the `# <TICKET>: <scope>. Worker
 # N<k> (...)` chiefs also write, give <scope>; an H1 not led by a ticket key
@@ -156,7 +172,7 @@ worker_description() {
                 const { goalOf } = await import(`file://${process.argv[1]}`);
                 let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => {
                     try { process.stdout.write(goalOf(JSON.parse(s).title)); } catch { /* no title */ }
-                });' "$_WI_LIB_DIR/../handover/chief-kit/board-user.mjs" 2>/dev/null)"
+                });' "$_WI_LIB_DIR/../handover/chief-kit/redact.mjs" 2>/dev/null)"
         fi
     fi
     if [ -z "$val" ] && [ -r "$doc" ]; then

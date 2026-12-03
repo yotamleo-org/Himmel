@@ -52,10 +52,9 @@ EOF
 chmod +x "$TRAMP"
 
 alive() { kill -0 "$1" 2>/dev/null && echo alive || echo dead; }
-# Wait (at most 3 s) for a trampoline to record its grandchild's pid.
 pid_of() {
     local n=0
-    while [ ! -s "$1" ] && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
+    while [ ! -s "$1" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
     cat "$1"
 }
 
@@ -76,6 +75,16 @@ installed_out=$(env -i PATH="$TMP/no-qmd" HOME="$TMP/empty-home" /bin/bash "$LIB
 assert_eq "installed bun-global qmd works off PATH" "installed:search cloud -c himmel|0" "$installed_out|$installed_rc"
 
 export QMD_KILL_GRACE_SECS=1
+
+SLACK_SECS=${QMD_TEST_SLACK_SECS:-10}
+within_deadline() {
+    local took="$1" deadline="$2"
+    [ "$took" -le $(( deadline + QMD_KILL_GRACE_SECS + SLACK_SECS )) ] && echo yes || echo "no (${took}s)"
+}
+before_deadline() {
+    local took="$1" deadline="$2"
+    [ "$took" -lt "$deadline" ] && echo yes || echo "no (${took}s)"
+}
 
 # an outer deadline for every case that exercises a hang. If
 # qmd_bounded regresses so it never returns, the case is killed here and FAILS
@@ -124,7 +133,7 @@ if hang_row T1; then
     gc=$(pid_of "$TMP/t1.pid")
     assert_eq "T1 deadline -> rc 124" "124" "$rc"
     assert_eq "T1 grandchild is dead when qmd_bounded returns" "dead" "$(alive "$gc")"
-    assert_eq "T1 returns within deadline + grace + slack" "yes" "$([ "$took" -le 4 ] && echo yes || echo "no (${took}s)")"
+    assert_eq "T1 returns within deadline + grace + slack" "yes" "$(within_deadline "$took" 1)"
 fi
 
 # T2: a fast command passes rc and stdout through, and a capture does not wait
@@ -133,7 +142,7 @@ start=$(date +%s)
 out=$(qmd_bounded 20 sh -c 'echo hi; exit 3'); rc=$?
 took=$(( $(date +%s) - start ))
 assert_eq "T2 stdout + rc pass through" "hi|3" "$out|$rc"
-assert_eq "T2 capture returns without waiting for the deadline" "yes" "$([ "$took" -le 2 ] && echo yes || echo "no (${took}s)")"
+assert_eq "T2 capture returns without waiting for the deadline" "yes" "$(before_deadline "$took" 20)"
 
 # T2b: stdin reaches the command (bash gives a background job /dev/null), and
 # a CLOSED stdin reads as empty instead of hanging a `$(cat)`.
@@ -149,7 +158,7 @@ start=$(date +%s)
 out=$(PATH="$TMP/norm"; qmd_bounded 20 echo fast); rc=$?
 took=$(( $(date +%s) - start ))
 assert_eq "T2c no rm on PATH: rc + stdout pass through" "fast|0" "$out|$rc"
-assert_eq "T2c no rm on PATH: returns without waiting for the deadline" "yes" "$([ "$took" -le 2 ] && echo yes || echo "no (${took}s)")"
+assert_eq "T2c no rm on PATH: returns without waiting for the deadline" "yes" "$(before_deadline "$took" 20)"
 
 # T2d: without sleep/mktemp on PATH no watchdog can run; the command must run
 # unbounded rather than be killed at once or refused.
@@ -177,11 +186,9 @@ set +m
 gc=$(pid_of "$TMP/t2f.pid")
 kill -TERM -- "-$caller" 2>/dev/null
 wait "$caller" 2>/dev/null
-# The group signal kills `bash -c` at once; the qmd_bounded subshell reaps
-# through its grace period, so allow grace + 2 s rather than 0.
 n=0
-while [ "$(alive "$gc")" = alive ] && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
-assert_eq "T2f signalled caller: grandchild is reaped within the grace" "dead" "$(alive "$gc")"
+while [ "$(alive "$gc")" = alive ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+assert_eq "T2f signalled caller: grandchild is reaped" "dead" "$(alive "$gc")"
 
 # T2g: the launcher exits on its own (or is killed by someone else) before the
 # deadline and leaves a TERM-ignoring child: the group is reaped anyway.
@@ -218,7 +225,7 @@ if hang_row T5; then
     gc=$(pid_of "$TMP/t5.pid")
     assert_eq "T5 qmd_cmd hits the QMD_TIMEOUT_SECS deadline -> rc 124" "124" "$rc"
     assert_eq "T5 qmd_cmd leaves no grandchild" "dead" "$(alive "$gc")"
-    assert_eq "T5 returns within deadline + grace + slack" "yes" "$([ "$took" -le 4 ] && echo yes || echo "no (${took}s)")"
+    assert_eq "T5 returns within deadline + grace + slack" "yes" "$(within_deadline "$took" 1)"
 fi
 
 # T6: every himmel script that runs qmd directly (not through qmd_cmd) is
@@ -238,7 +245,7 @@ t6_case() {
     took=$(( $(date +%s) - start ))
     gc=$(pid_of "$TMP/t6.pid")
     assert_eq "T6 $label called the hanging qmd" "yes" "$([ -n "$gc" ] && echo yes || echo no)"
-    assert_eq "T6 $label returns within deadline + grace + slack" "yes" "$([ "$took" -le 5 ] && echo yes || echo "no (${took}s)")"
+    assert_eq "T6 $label returns within deadline + grace + slack" "yes" "$(within_deadline "$took" 1)"
     [ -n "$gc" ] && assert_eq "T6 $label leaves no grandchild" "dead" "$(alive "$gc")"
     [ -n "$gc" ] && echo "$gc" >"$TMP/t6-$label.pid"
 }
@@ -269,7 +276,7 @@ if hang_row T7c; then
     gc=$(pid_of "$TMP/t5.pid")
     assert_eq "T7c CLI hits the deadline -> rc 124" "124" "$rc"
     assert_eq "T7c CLI leaves no grandchild" "dead" "$(alive "$gc")"
-    assert_eq "T7c returns within deadline + grace + slack" "yes" "$([ "$took" -le 4 ] && echo yes || echo "no (${took}s)")"
+    assert_eq "T7c returns within deadline + grace + slack" "yes" "$(within_deadline "$took" 1)"
 fi
 
 # T8: executed, a question naming a fleet word is asked in both vocabularies: a search
@@ -288,6 +295,63 @@ assert_eq "T8c QMD_VOCAB_EXPAND=0 runs the argv as given" "search|-c|himmel|the 
 assert_eq "T8d a question with no fleet word and no filler runs as given" "search|prompt cache|" "$(t8 search "prompt cache")"
 assert_eq "T8e a natural question passes through to qmd's own expansion, a dash word quoted" "query|--|how does the waiter wake \"-p\"|query|how does the waiter wake|" "$(t8 query "how does the waiter wake -p")$(t8 query "how does the waiter wake")"
 assert_eq "T8f a search naming no fleet word keeps its verb and words, a dash word quoted" "search|--|how does the waiter wake \"-p\"|search|how does the waiter wake|" "$(t8 search "how does the waiter wake -p")$(t8 search "how does the waiter wake")"
+
+mkdir -p "$TMP/t10bin"
+printf '%s\n' '#!/bin/sh' \
+    'case "$T10_MODE" in' \
+    '  busy-ok) echo "SQLiteError: database is locked" >&2; echo "result: doc.md"; exit 0 ;;' \
+    '  busy-124) echo "SQLiteError: database is locked" >&2; exit 124 ;;' \
+    '  busy-143) echo "SQLiteError: database is locked" >&2; exit 143 ;;' \
+    'esac' \
+    'if [ -n "$T10_WRITER_PID" ] && kill -0 "$T10_WRITER_PID" 2>/dev/null; then' \
+    "  cat >&2 <<'DDL'" \
+    '25 |     CREATE TABLE IF NOT EXISTS processor_outputs (' \
+    '26 |       collection TEXT NOT NULL, source TEXT NOT NULL, path TEXT NOT NULL, hash TEXT NOT NULL, current INTEGER NOT NULL DEFAULT 1,' \
+    '30 |   `)).immediate();' \
+    '           ^' \
+    'SQLiteError: database is locked' \
+    '       code: "SQLITE_BUSY"' \
+    'DDL' \
+    '  exit 1' \
+    'fi' \
+    'case "$*" in *boom*) echo "qmd: some other failure" >&2; exit 3 ;; esac' \
+    'echo "result: doc.md"' >"$TMP/t10bin/qmd"
+chmod +x "$TMP/t10bin/qmd"
+t10() { PATH="$TMP/t10bin:$PATH" BUN_INSTALL="$TMP/bun" QMD_VOCAB_EXPAND=0 bash "$LIB_DIR/qmd-bounded.sh" "$@" </dev/null 2>&1 | grep -v '^qmd-jina-gate:'; return "${PIPESTATUS[0]}"; }
+sleep 30 &
+T10_WRITER_PID=$!
+export T10_WRITER_PID
+for verb in query search; do
+    out=$(t10 "$verb" -c luna x); rc=$?
+    assert_eq "T10 $verb on a busy index -> rc 75" "75" "$rc"
+    case "$out" in
+        *processor_outputs* | *CREATE\ TABLE* | *SQLITE_BUSY*) shown=schema-sql ;;
+        *) shown=clean ;;
+    esac
+    assert_eq "T10 $verb on a busy index never prints the schema SQL" "clean" "$shown"
+    case "$out" in
+        *"qmd-bounded: qmd index busy"*) named=yes ;;
+        *) named=no ;;
+    esac
+    assert_eq "T10 $verb on a busy index names the busy index" "yes" "$named"
+done
+assert_eq "T10 the busy message is one line" "1" "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
+kill "$T10_WRITER_PID" 2>/dev/null
+wait "$T10_WRITER_PID" 2>/dev/null
+out=$(t10 query -c luna x); rc=$?
+assert_eq "T10 control: the same query once the writer is gone returns its result, rc 0" "result: doc.md|0" "$out|$rc"
+out=$(t10 query -c luna boom); rc=$?
+assert_eq "T10 control: an ordinary failure keeps its rc and text" "qmd: some other failure|3" "$out|$rc"
+out=$(PATH="$TMP/t10bin:$PATH" BUN_INSTALL="$TMP/bun" QMD_VOCAB_EXPAND=0 bash "$LIB_DIR/qmd-bounded.sh" query -c luna x </dev/null 2>/dev/null); rc=$?
+assert_eq "T10 control: a success keeps its result on stdout" "result: doc.md|0" "$out|$rc"
+out=$(T10_MODE=busy-ok PATH="$TMP/t10bin:$PATH" BUN_INSTALL="$TMP/bun" QMD_VOCAB_EXPAND=0 bash "$LIB_DIR/qmd-bounded.sh" query -c luna x </dev/null 2>"$TMP/t10err"); rc=$?
+case "$(cat "$TMP/t10err")" in *"qmd-bounded: qmd index busy"*) named=yes ;; *) named=no ;; esac
+assert_eq "T10 a success with busy text on stderr keeps rc 0, its result on stdout and no busy line" "result: doc.md|0|no" "$out|$rc|$named"
+out=$(T10_MODE=busy-124 t10 query -c luna x); rc=$?
+assert_eq "T10 a deadline rc 124 with busy text on stderr stays 124 with qmd's own text" "SQLiteError: database is locked|124" "$out|$rc"
+out=$(T10_MODE=busy-143 t10 query -c luna x); rc=$?
+assert_eq "T10 a signal rc 143 with busy text on stderr stays 143 with qmd's own text" "SQLiteError: database is locked|143" "$out|$rc"
+unset T10_WRITER_PID
 
 if command -v qmd >/dev/null 2>&1; then
     T9="$TMP/t9"

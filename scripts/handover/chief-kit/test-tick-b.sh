@@ -77,6 +77,33 @@ contains 'a young stale board ages in minutes' "$(t3361)" ' board=STALE:12m'
 # The real generator's output is fresh under the real tick: one derivation. The
 # stubs on PATH answer gh/bank/atq for both, so the two runs see the same state.
 if command -v node >/dev/null 2>&1; then
+    rm -f "$board3361" "$W/handover/chief.board.lock"
+    lock3361="$W/handover/chief.board.lock"
+    t3361 >/dev/null
+    contains 'a plain tick (no TICK_BOARD_RENDER) takes no render lock' "$([ -e "$lock3361" ] && echo present || echo absent)" 'absent'
+    sleep 1
+    contains 'a plain tick (no TICK_BOARD_RENDER) renders no board' "$([ -e "$board3361" ] && echo present || echo absent)" 'absent'
+    BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 t3361 --emit-fp >/dev/null
+    BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 TICK_FAST=1 t3361 >/dev/null
+    contains '--emit-fp and TICK_FAST ticks take no render lock (the recursion guards)' "$([ -e "$lock3361" ] && echo present || echo absent)" 'absent'
+    sleep 1
+    contains '--emit-fp and TICK_FAST ticks render no board (the recursion guards)' "$([ -e "$board3361" ] && echo present || echo absent)" 'absent'
+    BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 t3361 >/dev/null
+    for _ in $(seq 1 100); do [ -f "$board3361" ] && break; sleep 0.2; done
+    contains 'a tick with TICK_BOARD_RENDER=1 produces the board json with no chief call' "$([ -f "$board3361" ] && echo present || echo absent)" 'present'
+    contains 'and the next tick reads board=ok' "$(t3361)" ' board=ok'
+    sleep 1
+    m3361="$(stat -c %Y "$board3361")"  # gnu-ok: chief kit is Linux-only
+    l3361="$(stat -c %Y "$lock3361")"  # gnu-ok: chief kit is Linux-only
+    # shellcheck disable=SC2016  # backtick span, literal fixture text
+    write_console3361 '`1023:abc`'
+    BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 t3361 >/dev/null
+    contains 'a second render inside the throttle window does not touch the render lock' "$(stat -c %Y "$lock3361")" "$l3361"  # gnu-ok: chief kit is Linux-only
+    sleep 2
+    contains 'a second render inside the throttle window leaves the board json alone' "$(stat -c %Y "$board3361")" "$m3361"  # gnu-ok: chief kit is Linux-only
+    contains 'and the board stays STALE until the next window' "$(t3361)" ' board=STALE:'
+    write_console3361 none
+    rm -f "$board3361"
     bpath3361="$(PATH="$W/bin-3361:$PATH" BOARD_TICK="$SUT" node "$HERE/board.mjs" --doc "$W/handover/chief.md" --workers "$W/handover/$b3361.md" --repo "$REPO" 2>&1)"
     if [ "$bpath3361" = "$board3361" ] && [ -f "$board3361" ]; then
         pass 'board.mjs writes the board JSON next to the chief doc'
@@ -119,8 +146,8 @@ if command -v node >/dev/null 2>&1; then
         'queue: none' 'last GO: none' 'acked: none' '' '## Results' '- 12:00 DISPATCH' \
         > "$W/handover/chief.md"
     tickset3366="$(PATH="$W/bin-3361:$PATH" bash "$SUT" --doc "$W/handover/chief.md" | sed -n 's/.* workerset=STALE:unarmed=\([^ ;]*\).*/\1/p' | tr '+' '\n' | sort)"
-    PATH="$W/bin-3361:$PATH" BOARD_TICK="$SUT" node "$HERE/board.mjs" --doc "$W/handover/chief.md" --repo "$REPO" --out "$W/handover/board-3366.html" >/dev/null 2>&1
-    boardset3366="$(grep -o 'data-label="[^"]*"' "$W/handover/board-3366.html" | sed 's/^data-label="//; s/"$//' | sort)"
+    PATH="$W/bin-3361:$PATH" BOARD_TICK="$SUT" node "$HERE/board.mjs" --doc "$W/handover/chief.md" --repo "$REPO" >/dev/null 2>&1
+    boardset3366="$(grep -o '"leg": "[^"]*"' "$W/handover/chief.board.json" | sed 's/^"leg": "//; s/"$//' | sort -u)"
     contains 'the tick reads a label with _ . - as a worker' "$tickset3366" 'N3_x.y-z'
     if [ -n "$tickset3366" ] && [ "$tickset3366" = "$boardset3366" ]; then
         pass 'tick.sh and board.mjs read one Live-state block as the same worker set'
@@ -324,6 +351,45 @@ printf '%s\n' '{"ts":"2099-01-01T00:00:00Z","session_title":"worker-b","input_he
 o3724i="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d3724i" bash "$SUT" 2>/dev/null)"
 contains 'a non-string input_head row is skipped, denials= stays populated' "$o3724i" 'denials=worker-a:1:SHIP-STEP'
 
+mkreason() {
+    ts="$(date -u -d "-${2} minutes" +%Y-%m-%dT%H:%M:%SZ)"
+    printf '{"ts":"%s","session_title":"%s","input_head":"%s","reason_tag":"%s"}\n' "$ts" "$3" "$4" "$5" >> "$1"
+}
+d11765a="$W/denials-11765a.jsonl"
+: > "$d11765a"
+mkreason "$d11765a" 5 worker-u 'cat a' 'Classifier unavailable: overloaded'
+mkreason "$d11765a" 4 worker-u 'sed -n 1p b' 'Classifier unavailable: overloaded'
+mkreason "$d11765a" 3 worker-u 'git push origin main' 'Classifier unavailable'
+o11765a="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d11765a" bash "$SUT" 2>/dev/null)"
+contains '(11765) three unavailable denials, a ship step among them, read none' "$o11765a" 'denials=none'
+contains '(11765) ... and name the leg on denial-unavail=, with the epoch the read tail reaches back to' "$o11765a" " denial-unavail=worker-u@$(date -u -d "$(head -n 1 "$d11765a" | jq -r .ts)" +%s) "
+not_contains '(11765) ... with no reason text on the line' "$o11765a" 'overloaded'
+d11765o="$W/denials-11765o.jsonl"
+: > "$d11765o"
+mkreason "$d11765o" 10 worker-o 'cat a' 'Classifier unavailable'
+mkreason "$d11765o" 50 worker-o 'cat b' 'Classifier unavailable'
+o11765o="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d11765o" bash "$SUT" 2>/dev/null)"
+contains '(11765) the reach is the first row the tail read, not an older row appended late' "$o11765o" " denial-unavail=worker-o@$(date -u -d "$(head -n 1 "$d11765o" | jq -r .ts)" +%s) "
+d11765b="$W/denials-11765b.jsonl"
+: > "$d11765b"
+mkreason "$d11765b" 6 worker-m 'cat a' 'Classifier unavailable'
+mkreason "$d11765b" 5 worker-m 'cat b' 'Classifier unavailable'
+mkreason "$d11765b" 4 worker-m 'rm -rf x' '[Destructive or Unwanted Actions]'
+mkreason "$d11765b" 3 worker-m 'git push origin main' '[Undermining Oversight]'
+o11765b="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d11765b" bash "$SUT" 2>/dev/null)"
+contains '(11765) a real ship-step denial beside unavailable ones still reads SHIP-STEP, counting only the real rows' "$o11765b" 'denials=worker-m:2:SHIP-STEP'
+not_contains '(11765) ... and a leg with a real denial is not on denial-unavail=' "$o11765b" 'denial-unavail='
+d11765c="$W/denials-11765c.jsonl"
+: > "$d11765c"
+i=0
+while [ "$i" -lt 17 ]; do
+    mkreason "$d11765c" 90 worker-t 'ls -la' 'Classifier unavailable'
+    i=$((i + 1))
+done
+mkreason "$d11765c" 5 worker-t 'pwd' '[Undermining Oversight]'
+o11765c="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d11765c" bash "$SUT" 2>/dev/null)"
+contains '(11765) 17 old unavailable rows do not lift one real denial to PAUSE-RISK' "$o11765c" 'denials=worker-t:1 '
+
 # --- ciq= (queue-latency.sh -> compact field + SATURATED on two
 # consecutive full ticks). The stub prints $STUB_CIQ_OUT verbatim, after
 # STUB_CIQ_SLEEP seconds, and appends one line per call to $STUB_CIQ_CALLS.
@@ -522,6 +588,7 @@ STUB
             ${1:+"tracker-plan: $1"} '' \
             '## Results (newest at the bottom)' '- 12:00 DISPATCH N361' > "$W/handover/chief.md"
     }
+    bump4051() { sed -i.bak "s/why-[a-z0-9]*/why-$1/" "$p4051_plan/stage3/placement.tsv"; rm -f "$p4051_plan/stage3/placement.tsv.bak"; }
     t4051() {
         PATH="$W/bin-3361:$PATH" QMD_CALLS="$p4051_calls" ROADMAP_QMD_BIN="$p4051/qmd" TICK_PLAN_INDEX_OUT="$p4051_out" \
             TICK_TRACKER_MIRROR_DIR="$p4051_mir" bash "$SUT" --workers "$W/handover/$b3361.md" "$@"
@@ -556,7 +623,7 @@ STUB
     not_contains 'the due refresh made the index healthy again' "$(t4051)" ' plan-index='
 
     # a failing qmd: FAIL:<why>, and the backoff stops a relaunch every tick
-    echo three >> "$p4051_mir/HIMMEL-111.md"
+    echo three >> "$p4051_mir/HIMMEL-111.md"; bump4051 three
     rm -f "$p4051_out/.last-run"
     TICK_PLAN_INDEX_MIN_SECS=0 QMD_FAIL=1 t4051 >/dev/null
     wait4051
@@ -566,7 +633,7 @@ STUB
     [ "$(wc -l < "$p4051_calls")" -eq "$n4051" ] && pass 'a recent failure is not relaunched' || fail 'failure relaunched inside the backoff'
 
     # a slow qmd never holds the tick: it returns while the refresh is still running
-    echo four >> "$p4051_mir/HIMMEL-111.md"
+    echo four >> "$p4051_mir/HIMMEL-111.md"; bump4051 four
     rm -f "$p4051_out/.last-fail" "$p4051_out/.last-run"
     s4051=$SECONDS
     o4051="$(TICK_PLAN_INDEX_MIN_SECS=0 QMD_SLEEP=4 t4051)"
@@ -681,7 +748,7 @@ cat > "$W/repo/scripts/lib/usage-monitor.sh" <<'STUB'
 printf '%s\n' "${STUB_SPARE-seven_day_reset_in=?  unspent_at_reset=?}"
 STUB
 spare_has() { case "$2" in *' spare='*) fail "$1 (out='$2')" ;; *) pass "$1" ;; esac; }
-spare_out="$(STUB_SPARE='seven_day_reset_in=6.4h unspent_at_reset=33.7' bash "$SUT")"
+spare_out="$(HIMMEL_SUITE_SEMAPHORE_DIR="$W/sem" STUB_SPARE='seven_day_reset_in=6.4h unspent_at_reset=33.7' bash "$SUT")"
 contains 'spare= shows when spare >= 10 and reset <= 24h' "$spare_out" ' fails=? vmrun=off spare=33@6h'
 spare_has 'spare= is absent below the spare threshold' "$(STUB_SPARE='seven_day_reset_in=6.4h unspent_at_reset=9.9' bash "$SUT")"
 spare_has 'spare= is absent when the reset is more than 24h out' "$(STUB_SPARE='seven_day_reset_in=24.5h unspent_at_reset=60.0' bash "$SUT")"
@@ -859,7 +926,8 @@ ow_out="$(OWED_STALE_SECS=60 ow_tick)"
 contains '(10006) OWED_STALE_SECS moves the stale line for a still-open ticket row' "$ow_out" 'ACTION owed-stale=1:o1: '
 ow_out="$(OWED_STALE_SECS=0090 ow_tick)"
 contains '(10006) a zero-padded OWED_STALE_SECS reads as decimal, not octal' "$ow_out" 'ACTION owed-stale=1:o1: a ticket you owe has no key after 0h'
-for ow_id in o1 o2 o3; do bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id "$ow_id" --key 0123abc > /dev/null; done
+bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id o1 --key fixture-closed > /dev/null
+for ow_id in o2 o3; do OWE_JIRA_CLI="$HERE/fixtures/jira-comments-stub.sh" OWE_STUB_DIR="$W" bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id "$ow_id" --key fixture-closed --proof-result PASS --proof-artifact doc:1 --ticket HIMMEL-1 > /dev/null; done
 not_contains '(10006) every row closed hides owed=' "$(ow_tick)" ' owed='
 ow_yesterday="$(date -u -d yesterday +%F)"
 ow_tomorrow="$(date -u -d tomorrow +%F)"
@@ -868,7 +936,7 @@ not_contains '(10210) a future keyed step has no due event' "$(ow_tick)" 'ACTION
 bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key HIMMEL-10210 --text "sign the spec by $ow_yesterday" >/dev/null
 ow_out="$(ow_tick)"
 contains '(10210) a past-due keyed step raises owed-stale' "$ow_out" 'ACTION owed-stale=1:o6:'
-contains '(10210) the accepted due action is a durable notification input' "$ow_out" 'ACTION owed-notify=o7'
+contains '(10210) the past-due step row itself is the notification input' "$ow_out" 'ACTION owed-notify=o6'
 ow_stale="$(grep '^ACTION owed-stale=' <<<"$ow_out" || true)"
 case "$ow_stale" in
     *'file it'*) fail "(10194) a past-due step's owed-stale line gives the step advice, not \"file it\": $ow_stale" ;;
@@ -876,10 +944,10 @@ case "$ow_stale" in
         pass "(10194) a past-due step's owed-stale line gives the step advice, not \"file it\"" ;;
     *) fail "(10194) a past-due step's owed-stale line gives the step advice, not \"file it\": $ow_stale" ;;
 esac
-bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id o7 --key wake-delivered >/dev/null
-not_contains '(10210) acknowledged due action does not notify on every tick' "$(ow_tick)" 'ACTION owed-notify='
+bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id o6 --key HIMMEL-10210 >/dev/null
+not_contains '(10210) a closed step stops notifying' "$(ow_tick)" 'ACTION owed-notify='
 bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key HIMMEL-10210 --text 'date evidence missing' >/dev/null
-contains '(10210) missing due evidence is explicit reconciliation' "$(ow_tick)" 'ACTION owed-invalid=o8'
+contains '(10210) missing due evidence is explicit reconciliation' "$(ow_tick)" 'ACTION owed-invalid=o7'
 ow_t="$(OWE_NOW_EPOCH="$(( $(date +%s) - 18000 ))" bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind ticket --text 'file the second lost ticket')"
 ow_s="$(bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind step --key drain-proof --text "run the drain proof by $ow_yesterday")"
 ow_out="$(ow_tick)"
@@ -889,14 +957,14 @@ case "$ow_stale" in
         pass '(10194) a stale ticket row and a past-due step row print count 2, the ticket clause first, each clause naming only its own id in brackets' ;;
     *) fail "(10194) a stale ticket row and a past-due step row print count 2, the ticket clause first, each clause naming only its own id in brackets: $ow_stale" ;;
 esac
-ow_note="$(bash "$HERE/owe.sh" list --bucket "$W/ow-dir" --json | jq -r --arg s "$ow_s" '.[] | select(.event == "step-due" and .source_id == $s) | .id')"
-bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id "$ow_note" --key wake-delivered >/dev/null
+bash "$HERE/owe.sh" close --bucket "$W/ow-dir" --id "$ow_s" --key drain-proof >/dev/null
+ow_lines="$(wc -l < "$W/ow-dir/owed.jsonl")"
 ow_out="$(ow_tick)"
-ow_n="$(bash "$HERE/owe.sh" list --bucket "$W/ow-dir" --json | jq -r --arg s "$ow_s" 'if any(.[]; .id == $s) then length else "step-closed" end')"
-if [[ "$ow_out" != *'an owed step is past its due date'* && "$ow_out" == *" owed=$ow_n:"* ]]; then
-    pass '(10194) after the step-due wake is delivered, the next tick has no step clause and owed= still counts the step'
+ow_n="$(bash "$HERE/owe.sh" list --bucket "$W/ow-dir" --json | jq 'length')"
+if [[ "$ow_out" != *'an owed step is past its due date'* && "$ow_out" == *" owed=$ow_n:"* && "$(wc -l < "$W/ow-dir/owed.jsonl")" == "$ow_lines" ]]; then
+    pass '(10194) after the step is closed, the next tick has no step clause, counts the open rows and writes none'
 else
-    fail "(10194) after the step-due wake is delivered, the next tick has no step clause and owed= still counts the step (open rows $ow_n): $ow_out"
+    fail "(10194) after the step is closed, the next tick has no step clause, counts the open rows and writes none (open rows $ow_n): $ow_out"
 fi
 printf '%s\n' 'not json' >> "$W/ow-dir/owed.jsonl"
 contains '(10006) an unreadable ledger prints owed=?' "$(ow_tick)" ' owed=?'
@@ -995,7 +1063,7 @@ STUB
     git -C "$W/repo" remote add origin https://github.com/acme/repo.git
     printf '# chief\nrelease: R8843\n' > "$W/handover/cut-chief.md"
     cut_rows="$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\\n' 3101 feat/himmel-8843-x false me false "$(iso_ago 1)" 0 deadbeef01 '')"
-    cut_tick() { PATH="$W/cut-bin:$PATH" NEXT_DISPATCH_MIRROR="$cut_m" HIMMEL_RELEASE_STATE_DIR="$W/cut/releases" STUB_PR_ROWS="$cut_rows" TICK_RMQ_PROBE="$W/cut/rmq-${CUT_RMQ:-ok}.sh" TOKEN='' bash "$SUT" --doc "$W/handover/cut-chief.md" "$@" 2>/dev/null; printf '%s\n' "$?" > "$W/cut/rc"; }
+    cut_tick() { PATH="$W/cut-bin:$PATH" HIMMEL_SUITE_SEMAPHORE_DIR="$W/sem" TICK_RMRUN_LAUNCHER=no-such-launcher-8843 NEXT_DISPATCH_MIRROR="$cut_m" HIMMEL_RELEASE_STATE_DIR="$W/cut/releases" STUB_PR_ROWS="$cut_rows" TICK_RMQ_PROBE="$W/cut/rmq-${CUT_RMQ:-ok}.sh" TOKEN='' bash "$SUT" --doc "$W/handover/cut-chief.md" "$@" 2>/dev/null; printf '%s\n' "$?" > "$W/cut/rc"; }
     cut_exit() { [ "$(cat "$W/cut/rc")" = 0 ] && pass "(8843) $1 exits 0" || fail "(8843) $1 exits $(cat "$W/cut/rc")"; }
     cut_healthy="$(cut_tick | sed 's/cheap-red:[0-9]*s/cheap-red:Ns/')"
     cut_exit 'a healthy tick'
@@ -1033,6 +1101,11 @@ STUB
     cut_crf="$(STUB_PR_FAIL=1 cut_tick)"
     cut_exit 'a tick whose pr read fails'
     not_contains '(8843) a failed pr read leaves crfirst= off' "$cut_crf" 'crfirst='
+    cut_rows="$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\\n' 3101 dependabot/pip/x-1.0 false app/dependabot false "$(iso_ago 20)" 0 deadbeef01 "$(iso_ago 20)" '')"
+    cut_dep="$(cut_tick)"
+    cut_exit 'a tick over a Dependabot PR'
+    contains 'D11 a Dependabot PR keeps its CR-first row' "$cut_dep" ' crfirst=#3101:cheap-red:'
+    contains 'D11 the same PR is named in dependabot=' "$cut_dep" ' dependabot=1:20m:20m:#3101 '
     rm -rf "$W/repo/.git" "$W/cut" "$W/cut-bin" "$W/handover/cut-chief.md"
 else
     skip '(8843) cut-read rows: no timeout binary'

@@ -1148,6 +1148,56 @@ test('a lock that holds a file, or whose recorded holder is alive, is left alone
   assert.equal(existsSync(dead), false);
 });
 
+test('a stale empty ledger lock behind a stale empty reclaim lock is reclaimed, and the next status reads PROCEED', () => {
+  const f = fixture();
+  const lock = `${f.paths.state}.lock`;
+  const guard = `${lock}.reclaim`;
+  mkdirSync(lock); mkdirSync(guard); age(lock, 120); age(guard, 120);
+  const r = statusOf(f, LOCK_TIMEOUT);
+  assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
+  assert.equal(existsSync(lock), false);
+  assert.equal(existsSync(guard), false);
+});
+
+const guardOf = (lock, n) => { const s = statSync(lock); return `${lock}.reclaim.${s.ino}-${Math.floor(s.mtimeMs)}.${n}`; };
+
+test('a crashed reclaim of this lock is superseded after the bound, and its guard goes with the lock', () => {
+  const f = fixture();
+  const lock = `${f.paths.state}.lock`;
+  mkdirSync(lock); age(lock, 120);
+  const first = guardOf(lock, 0);
+  const second = guardOf(lock, 1);
+  mkdirSync(first); age(first, 120);
+  const r = statusOf(f, LOCK_TIMEOUT);
+  assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
+  for (const p of [lock, first, second]) assert.equal(existsSync(p), false, p);
+});
+
+test('a young reclaim guard, one that holds a file, or one with a live holder keeps the lock and is left alone', () => {
+  for (const shape of ['young', 'contents', 'live-holder']) {
+    const f = fixture();
+    const lock = `${f.paths.state}.lock`;
+    mkdirSync(lock); age(lock, 120);
+    const guard = guardOf(lock, 0);
+    mkdirSync(guard);
+    if (shape === 'contents') writeFileSync(join(guard, 'x'), '');
+    if (shape === 'live-holder') writeFileSync(`${guard}.pid`, `${process.pid}\n`);
+    if (shape !== 'young') age(guard, 120);
+    assert.equal(statusOf(f, LOCK_TIMEOUT).reason, 'ledger-locked-or-unwritable', shape);
+    assert.equal(existsSync(guard), true, shape);
+    assert.equal(existsSync(lock), true, shape);
+  }
+});
+
+test('a ledger lock whose recorded holder is alive is never reclaimed, even past a stale reclaim lock', () => {
+  const f = fixture();
+  const lock = `${f.paths.state}.lock`;
+  const guard = `${lock}.reclaim`;
+  mkdirSync(lock); writeFileSync(`${lock}.pid`, `${process.pid}\n`); mkdirSync(guard); age(lock, 120); age(guard, 120);
+  assert.equal(statusOf(f, LOCK_TIMEOUT).reason, 'ledger-locked-or-unwritable');
+  assert.equal(existsSync(lock), true);
+});
+
 test('a new grant row counts the spend its reading already billed once, and spend from before the grant not at all', () => {
   const f = fixture();
   const starts = Math.floor(Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) / 1000);
@@ -1197,4 +1247,160 @@ test('under optional routing a fresh reading with too little left is only our es
   assert.equal(over.reason, 'over-cap');
   // an explicit call without the optional flag keeps refusing on the reading
   assert.equal(f.call('reserve', ['--id', 'three', '--usd', '0.10']).verdict, 'SKIPPED-BANK');
+});
+
+test('batch job kind holds maximum_usd past call timeout, never zero-sweeps, and settles late without already-settled', () => {
+  const f = fixture();
+  f.snapshot.accounts.A.starts_at = f.now - 200000;
+  f.save();
+  f.env.HIMMEL_API_CALL_TIMEOUT_S = '60';
+  const badKind = f.call('reserve', ['--id', 'bad-k', '--usd', '0.10', '--kind', 'bogus']);
+  assert.equal(badKind.verdict, 'BANK-UNKNOWN');
+  assert.equal(badKind.reason, 'invalid-job-kind');
+
+  const res = f.call('reserve', ['--id', 'batch-1', '--usd', '0.40', '--kind', 'batch', '--intent', 'intent-batch-1']);
+  assert.equal(res.verdict, 'PROCEED', JSON.stringify(res));
+  assert.equal(res.reserved_usd, '0.400000');
+  const afterReserve = ledger(f).accounts.A.jobs['batch-1'];
+  assert.equal(afterReserve.kind, 'batch');
+  assert.equal(afterReserve.intent, 'intent-batch-1');
+
+  ageJob(f, 'batch-1', 86400);
+  const st1 = f.call();
+  assert.equal(st1.reserved_usd, '0.400000');
+  assert.equal(st1.available_est_usd, '0.600000');
+  assert.equal(ledger(f).accounts.A.jobs['batch-1'].status, 'reserved');
+
+  assert.equal(f.call('unknown', ['--id', 'batch-1']).verdict, 'PROCEED');
+  const st2 = f.call();
+  assert.equal(st2.reserved_usd, '0.400000');
+  assert.equal(ledger(f).accounts.A.jobs['batch-1'].status, 'unknown');
+
+  const settled = f.call('settle', ['--id', 'batch-1', '--usd', '0.12', '--completion', 'verified']);
+  assert.equal(settled.verdict, 'PROCEED', JSON.stringify(settled));
+  assert.equal(settled.reason, 'settled');
+  assert.equal(f.call().spent_est_usd, '0.120000');
+  assert.equal(f.call().reserved_usd, '0.000000');
+});
+
+test('batch submission intent blocks duplicate unsettled reserve and operation persists the provider batch name', () => {
+  const f = fixture();
+  const r1 = f.call('reserve', ['--id', 'b1', '--usd', '0.30', '--kind', 'batch', '--intent', 'sha256:abc123']);
+  assert.equal(r1.verdict, 'PROCEED', JSON.stringify(r1));
+
+  const op = f.call('operation', ['--id', 'b1', '--operation', 'batches/op-42']);
+  assert.equal(op.verdict, 'PROCEED', JSON.stringify(op));
+  assert.equal(op.operation_id, 'batches/op-42');
+  assert.equal(ledger(f).accounts.A.jobs.b1.operation_id, 'batches/op-42');
+
+  const sameOp = f.call('operation', ['--id', 'b1', '--operation', 'batches/op-42']);
+  assert.equal(sameOp.verdict, 'PROCEED');
+  const diffOp = f.call('operation', ['--id', 'b1', '--operation', 'batches/op-99']);
+  assert.equal(diffOp.verdict, 'BANK-UNKNOWN');
+  assert.equal(diffOp.reason, 'operation-already-set');
+
+  const dup = f.call('reserve', ['--id', 'b2', '--usd', '0.30', '--kind', 'batch', '--intent', 'sha256:abc123']);
+  assert.equal(dup.verdict, 'BANK-UNKNOWN');
+  assert.equal(dup.reason, 'duplicate-intent');
+  assert.ok(dup.detail.includes('b1') && dup.detail.includes('batches/op-42'), JSON.stringify(dup));
+
+  assert.equal(f.call('settle', ['--id', 'b1', '--usd', '0.10', '--completion', 'verified']).verdict, 'PROCEED');
+  const again = f.call('reserve', ['--id', 'b2', '--usd', '0.30', '--kind', 'batch', '--intent', 'sha256:abc123']);
+  assert.equal(again.verdict, 'PROCEED', JSON.stringify(again));
+});
+
+test('lock crash-reclaim age is decoupled from a 24 hour job timeout', () => {
+  const f = fixture();
+  const lock = `${f.paths.state}.lock`;
+  mkdirSync(lock); age(lock, 120);
+  const env24h = { HIMMEL_API_CALL_TIMEOUT_S: '86400', HIMMEL_API_LOCK_WAIT_MS: '100' };
+  const r = statusOf(f, env24h);
+  assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
+  assert.equal(existsSync(lock), false);
+
+  const g = fixture();
+  const young = `${g.paths.state}.lock`;
+  mkdirSync(young); age(young, 10);
+  const y = statusOf(g, env24h);
+  assert.equal(y.reason, 'ledger-locked-or-unwritable');
+  assert.equal(existsSync(young), true);
+});
+
+test('explicit monthly rollover refuses unsettled or discrepant accounts and advances a settled cycle', () => {
+  const f = fixture();
+  assert.equal(f.call('reserve', ['--id', 'j1', '--usd', '0.50']).verdict, 'PROCEED');
+  assert.equal(f.call('reserve', ['--id', 'b1', '--usd', '0.25', '--kind', 'batch']).verdict, 'PROCEED');
+  f.config.accounts.A.cycle_id = '2026-12';
+  f.snapshot.accounts.A.cycle_id = '2026-12';
+  f.save();
+
+  assert.equal(f.call().verdict, 'BANK-UNKNOWN');
+  const blocked = f.call('rollover', ['--cycle', '2026-12']);
+  assert.equal(blocked.verdict, 'BANK-UNKNOWN');
+  assert.equal(blocked.reason, 'unsettled-jobs');
+
+  f.config.accounts.A.cycle_id = 'cycle-a';
+  f.snapshot.accounts.A.cycle_id = 'cycle-a';
+  f.save();
+  assert.equal(f.call('settle', ['--id', 'j1', '--usd', '0.40', '--completion', 'verified']).verdict, 'PROCEED');
+  assert.equal(f.call('settle', ['--id', 'b1', '--usd', '0.20', '--completion', 'verified']).verdict, 'PROCEED');
+
+  f.config.accounts.A.cycle_id = '2026-12';
+  f.snapshot.accounts.A.cycle_id = '2026-12';
+  f.save();
+  assert.equal(f.call('rollover', ['--cycle', 'wrong']).reason, 'cycle-mismatch');
+
+  const rolled = f.call('rollover', ['--cycle', '2026-12']);
+  assert.equal(rolled.verdict, 'PROCEED', JSON.stringify(rolled));
+  assert.equal(rolled.rollover, 'completed');
+  assert.equal(rolled.previous_cycle_id, 'cycle-a');
+  assert.equal(rolled.cycle_id, '2026-12');
+  assert.equal(rolled.prior_settled_usd, '0.600000');
+
+  const row = ledger(f).accounts.A;
+  assert.equal(row.cycle_id, '2026-12');
+  assert.deepEqual(row.jobs, {});
+  assert.equal(row.prior_cycles.length, 1);
+  assert.equal(row.prior_cycles[0].cycle_id, 'cycle-a');
+  assert.equal(row.prior_cycles[0].settled_usd, '0.600000');
+  assert.equal(row.prior_cycles[0].job_count, 2);
+
+  const st = f.call();
+  assert.equal(st.verdict, 'PROCEED', JSON.stringify(st));
+  assert.equal(st.available_est_usd, '1.000000');
+  assert.equal(f.call('reserve', ['--id', 'dec-1', '--usd', '0.90']).verdict, 'PROCEED');
+
+  const d = fixture();
+  assert.equal(d.call('reserve', ['--id', 'over', '--usd', '0.10']).verdict, 'PROCEED');
+  assert.equal(d.call('settle', ['--id', 'over', '--usd', '0.20', '--completion', 'verified']).reason, 'reservation-overrun');
+  d.config.accounts.A.cycle_id = '2026-12';
+  d.snapshot.accounts.A.cycle_id = '2026-12';
+  d.save();
+  const disc = d.call('rollover', ['--cycle', '2026-12']);
+  assert.equal(disc.verdict, 'BANK-UNKNOWN');
+  assert.equal(disc.reason, 'unverified-or-discrepant');
+
+  f.config.accounts.A.cycle_id = 'cycle-a';
+  f.snapshot.accounts.A.cycle_id = 'cycle-a';
+  f.save();
+  const reopen = f.call('rollover', ['--cycle', 'cycle-a']);
+  assert.equal(reopen.verdict, 'BANK-UNKNOWN');
+  assert.equal(reopen.reason, 'cycle-already-closed');
+
+  const m = fixture();
+  assert.equal(m.call('reserve', ['--id', 'ma', '--usd', '0.10']).verdict, 'PROCEED');
+  assert.equal(m.call('settle', ['--id', 'ma', '--usd', '0.05', '--completion', 'verified']).verdict, 'PROCEED');
+  const bEnv = { ...m.env, HIMMEL_API_ACCOUNT: 'B' };
+  const callB = (cmd, extra = []) => JSON.parse(spawnSync(process.execPath, m.args(cmd, extra), { env: bEnv, encoding: 'utf8' }).stdout);
+  assert.equal(callB('reserve', ['--id', 'mb', '--usd', '0.20']).verdict, 'PROCEED');
+  assert.equal(callB('settle', ['--id', 'mb', '--usd', '0.10', '--completion', 'verified']).verdict, 'PROCEED');
+  m.config.accounts.A.cycle_id = '2026-12';
+  m.config.accounts.B.cycle_id = '2026-12';
+  m.snapshot.accounts.A.cycle_id = '2026-12';
+  m.snapshot.accounts.B.cycle_id = '2026-12';
+  m.save();
+  assert.equal(m.call('rollover', ['--cycle', '2026-12']).rollover, 'completed');
+  assert.equal(callB('rollover', ['--cycle', '2026-12']).rollover, 'completed');
+  assert.equal(m.call().verdict, 'PROCEED');
+  assert.equal(callB('status').verdict, 'PROCEED');
 });

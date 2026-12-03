@@ -5,7 +5,6 @@ import { join } from "node:path";
 const KEY = /[A-Z][A-Z0-9]{1,9}-[0-9]+/g;
 const REF = /(?:[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_.-]+#[0-9]+/g;
 const WORKER = /N[0-9]+[a-z]*/g;
-const SUMMARY_MAX = 80;
 const TRACKER_BUDGET_MS = 1000;
 
 export type Range = [number, number];
@@ -37,31 +36,54 @@ function standalone(text: string, a: number, b: number): boolean {
   return (before === "" || before === " " || before === "\n" || before === "(") && (after === "" || /[ \n.,;:)]/.test(after));
 }
 
-const clip = (s: string) => (s.length > SUMMARY_MAX ? `${s.slice(0, SUMMARY_MAX - 1)}…` : s);
+const TRACKER_PARALLEL = 12;
+const TRACKER_REAP_MS = 300;
 
-function trackerTitle(key: string, deadline: number): string | null {
-  const left = deadline - Date.now();
-  const cli = process.env.HIMMEL_JIRA_CLI || join(import.meta.dir, "..", "jira", "dist", "index.js");
-  if (left <= 0 || (process.env.HIMMEL_TEST_FIXTURE === "1" && !process.env.HIMMEL_JIRA_CLI) || !existsSync(cli)) return null;
-  const r = spawnSync("node", [cli, "get", key, "--short"], {
-    encoding: "utf8", timeout: left, killSignal: "SIGKILL", maxBuffer: 1 << 16, stdio: ["ignore", "pipe", "ignore"],
-    env: { ...process.env, JIRA_PROJECT_KEY: key.slice(0, key.lastIndexOf("-")) },
+const TRACKER_RUNNER = `
+const { execFile } = require("node:child_process");
+const [cli, deadline, width, ...keys] = process.argv.slice(1);
+const next = () => {
+  const left = Number(deadline) - Date.now();
+  if (!keys.length || left <= 0) return;
+  const key = keys.shift();
+  const env = { ...process.env, JIRA_PROJECT_KEY: key.slice(0, key.lastIndexOf("-")) };
+  const call = execFile(process.execPath, [cli, "get", key, "--short"], { timeout: left, killSignal: "SIGKILL", maxBuffer: 1 << 16, env }, (err, out) => {
+    const late = Boolean(err && err.killed && Date.now() >= Number(deadline));
+    process.stdout.write(JSON.stringify([key, err ? "" : out.split(String.fromCharCode(10))[0], late]) + String.fromCharCode(10));
+    next();
   });
-  if (r.status !== 0) return null;
-  const [got, , , title] = r.stdout.split("\n")[0].split("\t");
-  return got === key && title?.trim() ? title.trim() : null;
+  call.stdin.end();
+};
+for (let i = 0; i < Number(width); i++) next();
+`;
+
+function trackerTitles(keys: string[], deadline: number): { titles: Map<string, string>; timedOut: Set<string> } {
+  const titles = new Map<string, string>();
+  const timedOut = new Set<string>();
+  const cli = process.env.HIMMEL_JIRA_CLI || join(import.meta.dir, "..", "jira", "dist", "index.js");
+  if (!keys.length || (process.env.HIMMEL_TEST_FIXTURE === "1" && !process.env.HIMMEL_JIRA_CLI) || !existsSync(cli)) return { titles, timedOut };
+  const left = deadline - Date.now();
+  if (left <= 0) return { titles, timedOut: new Set(keys) };
+  const r = spawnSync("node", ["-e", TRACKER_RUNNER, cli, String(deadline), String(TRACKER_PARALLEL), ...keys], {
+    encoding: "utf8", timeout: left + TRACKER_REAP_MS, killSignal: "SIGKILL", maxBuffer: 1 << 20, stdio: ["ignore", "pipe", "ignore"],
+  });
+  const answered = new Set<string>();
+  for (const line of (r.stdout ?? "").split("\n").slice(0, -1).filter((l) => l.startsWith('["'))) {
+    const [key, header, late] = JSON.parse(line) as [string, string, boolean];
+    answered.add(key);
+    if (late) timedOut.add(key);
+    const [got, , , title] = header.split("\t");
+    if (got === key && title?.trim()) titles.set(key, title.trim());
+  }
+  if (Date.now() >= deadline) for (const key of keys) if (!answered.has(key)) timedOut.add(key);
+  return { titles, timedOut };
 }
 
-function summaryOf(mirrorRoot: string, key: string, deadline: number): string | null {
-  const project = key.slice(0, key.lastIndexOf("-"));
-  const file = join(mirrorRoot, project, `${key}.md`);
-  if (existsSync(file)) {
-    const h1 = readFileSync(file, "utf8").split("\n").find((l) => l.startsWith(`# ${key}: `));
-    const s = h1?.slice(`# ${key}: `.length).trim();
-    if (s) return clip(s);
-  }
-  const t = trackerTitle(key, deadline);
-  return t ? clip(t) : null;
+function mirrorSummary(mirrorRoot: string, key: string): string | null {
+  const file = join(mirrorRoot, key.slice(0, key.lastIndexOf("-")), `${key}.md`);
+  if (!existsSync(file)) return null;
+  const h1 = readFileSync(file, "utf8").split("\n").find((l) => l.startsWith(`# ${key}: `));
+  return h1?.slice(`# ${key}: `.length).trim() || null;
 }
 
 const knownProject = (mirrorRoot: string, project: string) => project === process.env.JIRA_PROJECT_KEY || existsSync(join(mirrorRoot, project));
@@ -70,23 +92,23 @@ export function briefText(text: string, mirrorRoot: string, refWord: string): st
   return briefTextCounted(text, mirrorRoot, refWord).text;
 }
 
-export function briefTextCounted(text: string, mirrorRoot: string, refWord: string, trackerBudgetMs = TRACKER_BUDGET_MS): { text: string; keys: number; unresolved: string[] } {
+export function briefTextCounted(text: string, mirrorRoot: string, refWord: string, trackerBudgetMs = TRACKER_BUDGET_MS): { text: string; keys: number; unresolved: string[]; timedOut: string[] } {
   const doAt = findDo(text);
   const body = doAt < 0 ? text : text.slice(0, doAt);
   const doStep = doAt < 0 ? "" : text.slice(doAt + 1);
   const prot = protectedRanges(text);
   const edits: { at: number; end: number; with: string }[] = [];
   const trailers: string[] = [];
-  const seen = new Set<string>();
   const unresolved: string[] = [];
   const deadline = Date.now() + trackerBudgetMs;
 
-  for (const m of text.matchAll(KEY)) {
-    const key = m[0];
-    if (seen.has(key)) continue;
-    if (!knownProject(mirrorRoot, key.slice(0, key.lastIndexOf("-")))) continue;
-    seen.add(key);
-    const summary = summaryOf(mirrorRoot, key, deadline);
+  const named = new Set([...text.matchAll(KEY)].map((m) => m[0]));
+  const seen = new Set([...named].filter((key) => knownProject(mirrorRoot, key.slice(0, key.lastIndexOf("-")))));
+  const mirrored = new Map([...seen].map((key) => [key, mirrorSummary(mirrorRoot, key)]));
+  const tracker = trackerTitles([...seen].filter((key) => mirrored.get(key) === null), deadline);
+
+  for (const key of seen) {
+    const summary = mirrored.get(key) ?? tracker.titles.get(key) ?? null;
     if (summary === null) { unresolved.push(key); continue; }
     const spot = [...body.matchAll(new RegExp(key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))].find((k) => {
       const a = k.index!; const b = a + key.length;
@@ -116,6 +138,7 @@ export function briefTextCounted(text: string, mirrorRoot: string, refWord: stri
   let out = body;
   for (const e of edits.sort((x, y) => y.at - x.at)) out = out.slice(0, e.at) + e.with + out.slice(e.end);
   const keys = seen.size;
-  if (!trailers.length) return { text: doAt < 0 ? out : `${out}${text[doAt]}${doStep}`, keys, unresolved };
-  return { text: doAt < 0 ? `${out}\n${trailers.join("\n")}` : `${out}\n${trailers.join("\n")}\n${doStep}`, keys, unresolved };
+  const timedOut = unresolved.filter((key) => tracker.timedOut.has(key));
+  if (!trailers.length) return { text: doAt < 0 ? out : `${out}${text[doAt]}${doStep}`, keys, unresolved, timedOut };
+  return { text: doAt < 0 ? `${out}\n${trailers.join("\n")}` : `${out}\n${trailers.join("\n")}\n${doStep}`, keys, unresolved, timedOut };
 }

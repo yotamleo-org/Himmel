@@ -26,7 +26,7 @@ can still draw on extra usage if your plan has it turned on.
 
 - **Before it launches.** Every scheduled or armed run, and every worker the
   chief starts, first runs `scripts/lib/usage-preflight.sh`. It refuses to start
-  when either window is at or over the ceiling (`CADENCE_USAGE_MAX_PCT`, 85 % by
+  when either window is at or over the ceiling (`CADENCE_USAGE_MAX_PCT`, 100 % by
   default). Armed runs and workers the chief starts are also refused when
   `HIMMEL_FLEET_CAP` sessions are already running; other scheduled runs check
   only usage. When it cannot read fresh figures it lets the run go ahead and
@@ -47,8 +47,10 @@ worker launch is, so compare that count with the cap yourself.
 
 ## For maintainers
 
-The full policy: which optimizer owns which token boundary, its invariants,
-decision records and measured deltas.
+Everything below is himmel's internal policy for its own development: which
+optimizer owns which token boundary, its invariants, decision records and
+measured deltas. You do not need it to use himmel. Here the **operator** is
+the person who runs the himmel checkout and reads its `/morning-report`.
 
 > Operative reference (load-on-trigger instead of a CLAUDE.md rule, by
 > layer selection). Single source of truth for **who owns which token
@@ -73,7 +75,7 @@ same one (then pick the stronger and disable the loser).
 | Whole task (routing) | **lane selection** ([`lane-calibration.md`](internals/lane-calibration.md)); this doc only states the policy: trivial→cheap is the biggest lever | seam: this doc = policy + measurement bar; lane selection = mechanism (lane table, model defaults, fallback chains) |
 | Downgraded bulk output (validation) | **the sampling rule** (below) | every downgraded task class names its validation sampling rule: rate, judge, escalation trigger (sampled failure ⇒ batch escalates to the frontier lane). Proposed as an acceptance criterion on the bulk-downgrade routing work; cheap routing that silently degrades outcome-per-session is the named failure |
 
-### Prompt-cache responder path (owner: operator)
+### Prompt-cache responder path (owner: chief)
 
 `scripts/eval/cache-health-cadence.sh` watches this boundary against its 7-day
 baseline. Investigate when read-ratio trends **materially below that baseline
@@ -285,26 +287,32 @@ structurally enforced kept its one-line directive and gained the enforcer's
 name (`block-edit-on-main`, `check-push-target`, `orchestrator-inline-guard`, …);
 only the rationale and recovery detail moved. The session-critical paragraph
 (hook bypass = launching-shell env, `.single-writer`), the revision-channel rule, the
-Jira absolute-path invocation, the qmd `--collections` trap and the egress
-clause stayed inline verbatim, because a directive behind a lookup is a dead
-directive.
+Jira absolute-path invocation and the qmd `--collections` trap stayed inline
+verbatim, because a directive behind a lookup is a dead directive. The salus
+egress clause now sits with the other subagent invariants in
+`docs/internals/claude-md-detail.md`; `scripts/guardrails/egress-matrix.json`
+enforces it.
 
-**The `## graphify` section stays as verbatim upstream text.** `graphify install --platform claude` writes a stock `## graphify`
+**The `## graphify` section is the installer's anchor.** `graphify install --platform claude` writes a stock `## graphify`
 section into the project `CLAUDE.md` on every run (`graphifyy`
 `install.py: claude_install` → `_replace_or_append_section`: replace the
 section in place if a line is exactly `## graphify`, else append at EOF), and
 it is the same command that upgrades the hook-guard hooks and the user skill,
 so it recurs. After such a run, re-apply himmel's hook pricing with
 `bash scripts/lib/graphify-bin.sh price-hooks`, because the installer
-restores the stock four-tool, no-timeout entries. The section is therefore **upstream-owned**: himmel keeps exactly
-what the installer writes, unmodified, so a reinstall or upgrade is a no-op
-(or a clean upstream text bump), never a conflict. himmel's own rules live
-entirely OUTSIDE the section; where they conflict, the RULES above it win. The stock
+restores the stock four-tool, no-timeout entries. The stock
 section teaches the bare `graphify` command, which failed 35 of 58 times from a
-worktree; the verbatim claim stays true because the section is not
-edited. The fix is the Retrieval routing rule above it, which names
-`bash scripts/graphify/worker-graph.sh`, and `scripts/ci/check-taught-search-forms.sh`
-keeps every other taught file on a working form. The budget gate
+worktree, and starts every codebase question with a sentence query. So himmel
+keeps the heading and its bullet structure but rewrites the routing bullet to
+agree with the Retrieval routing rule above it (`bash scripts/graphify/worker-graph.sh
+explain|path`). That rule, outside the section, is the routing a reinstall cannot
+remove. A reinstall puts the stock text back; `scripts/ci/test-check-taught-search-forms.sh`
+fails on a bare form in the section and `scripts/ci/test-check-claude-md-budget.sh`
+on a sentence query, so the rewrite is redone in that PR.
+`scripts/ci/check-taught-search-forms.sh` keeps every other taught file on a working form. Likewise
+`scripts/ci/check-no-absent-search-tools.sh` fails when an agent `tools:` line
+or a hook refusal names the Grep or Glob tool, which sessions here do not load.
+The budget gate
 (`scripts/ci/check-claude-md-budget.sh`) counts ONLY himmel's bytes (it
 excludes the section using the installer's own boundary rule) and asserts
 exactly one section (zero = anchor deleted, hint to reinstall; duplicates never

@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016
 set -uo pipefail
 
 KIT="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$KIT/ask-mirror.sh"
+REPO="$(cd "$KIT/../../.." && pwd)"
+# shellcheck source=../../lib/timeout-bin.sh
+. "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null
 
 pass=0; fail=0
 check() {
@@ -36,14 +40,19 @@ cat > "$STUB" <<'EOF'
 #!/usr/bin/env bash
 out=""; for a in "$@"; do out="$out|$(printf '%s' "$a" | awk 'BEGIN{ORS="\\n"} {print}' | sed 's/\\n$//')"; done
 printf '%s\n' "${out#|}" | sed -E 's/\|ask-[0-9a-f]{16}/|ask-K/' >> "$ASK_MIRROR_TEST_CALLS"
+printf '%s\n' "$5" >> "$ASK_MIRROR_TEST_IDS"
+printf '%s\n' "${CHIEF_ROUTE_RECEIPT_WAIT_SEC:-unset}" >> "$ASK_MIRROR_TEST_WAIT"
+[ -n "${STUB_SLEEP:-}" ] && sleep "$STUB_SLEEP"
 [ "${ASK_MIRROR_TEST_FAIL:-0}" = 1 ] && { echo "stub: send failed" >&2; exit 1; }
+[ "${ASK_MIRROR_TEST_FAIL_FIRST:-0}" = 1 ] && [ "$(wc -l < "$ASK_MIRROR_TEST_CALLS" | tr -d ' ')" -eq 1 ] && { echo "stub: first send failed" >&2; exit 1; }
 echo escalate
 EOF
 chmod +x "$STUB"
-export ASK_MIRROR_ROUTE="$STUB" ASK_MIRROR_TEST_CALLS="$CALLS"
+IDS="$TMP/ids.log"; WAITS="$TMP/waits.log"
+export ASK_MIRROR_ROUTE="$STUB" ASK_MIRROR_TEST_CALLS="$CALLS" ASK_MIRROR_TEST_IDS="$IDS" ASK_MIRROR_TEST_WAIT="$WAITS"
 
 payload() { jq -cn --arg s "$1" --arg m "$2" '{session_id:$s, hook_event_name:"Stop", stop_hook_active:false, last_assistant_message:$m}'; }
-run() { : > "$CALLS"; payload "$1" "$2" | bash "$SCRIPT" > "$TMP/out"; echo "rc=$?" > "$TMP/rc"; }
+run() { : > "$CALLS"; : > "$IDS"; : > "$WAITS"; payload "$1" "$2" | bash "$SCRIPT" > "$TMP/out"; echo "rc=$?" > "$TMP/rc"; }
 ncalls() { if [ -s "$CALLS" ]; then wc -l < "$CALLS" | tr -d ' '; else echo 0; fi; }
 
 ASK='Status: two PRs merged.
@@ -58,8 +67,8 @@ run chief-sid "$ASK"
 check "R1 rc 0" "$(cat "$TMP/rc")" "rc=0"
 check "R1 stdout stays empty" "$(cat "$TMP/out")" ""
 check "R1 one post" "$(ncalls)" "1"
-check "R1 posted the block as written, kind chief-reply, to operator" "$(cat "$CALLS")" \
-    "reply|--chief|FIX-nextleg-chief|--owed|ask-K|--doc|$CHIEF_DOC|--kind|chief-reply|operator|Needs you: approve the bypass for the station restart. Blocks: the bridge fix.\nReply yes to run it."
+check "R1 posted the block as written, kind chief-ask, to operator" "$(cat "$CALLS")" \
+    "reply|--chief|FIX-nextleg-chief|--owed|ask-K|--doc|$CHIEF_DOC|--kind|chief-ask|operator|Needs you: approve the bypass for the station restart. Blocks: the bridge fix.\nReply yes to run it."
 
 echo "R2: a reply with no ask posts nothing"
 run chief-sid "All merged. Waiting on two workers."
@@ -88,9 +97,9 @@ GO-7731
 run chief-sid "$CODE_ASK"
 check "R6 two posts" "$(ncalls)" "2"
 check "R6 first is the ask without the code" "$(sed -n 1p "$CALLS")" \
-    "reply|--chief|FIX-nextleg-chief|--owed|ask-K|--doc|$CHIEF_DOC|--kind|chief-reply|operator|Needs you: type this code to approve the merge."
+    "reply|--chief|FIX-nextleg-chief|--owed|ask-K|--doc|$CHIEF_DOC|--kind|chief-ask|operator|Needs you: type this code to approve the merge."
 check "R6 second is the code alone" "$(sed -n 2p "$CALLS")" \
-    "reply|--chief|FIX-nextleg-chief|--owed|ask-K-code|--doc|$CHIEF_DOC|--kind|chief-reply|operator|GO-7731"
+    "reply|--chief|FIX-nextleg-chief|--owed|ask-K-code|--doc|$CHIEF_DOC|--kind|chief-ask|operator|\`\`\`\\nGO-7731\\n\`\`\`"
 
 echo "R7: a failed post leaves an owed row and is retried next time"
 export ASK_MIRROR_TEST_FAIL=1
@@ -118,13 +127,185 @@ TR="$TMP/transcript.jsonl"
 : > "$CALLS"
 jq -cn --arg t "$TR" '{session_id:"chief-sid", hook_event_name:"Stop", stop_hook_active:false, transcript_path:$t}' | bash "$SCRIPT"
 check "R8 transcript ask posted" "$(cat "$CALLS")" \
-    "reply|--chief|FIX-nextleg-chief|--owed|ask-K|--doc|$CHIEF_DOC|--kind|chief-reply|operator|Needs you: pick the release day."
+    "reply|--chief|FIX-nextleg-chief|--owed|ask-K|--doc|$CHIEF_DOC|--kind|chief-ask|operator|Needs you: pick the release day."
 
 echo "R9: junk payload exits 0 and posts nothing"
 : > "$CALLS"
 printf 'not json' | bash "$SCRIPT"; rc=$?
 check "R9 rc 0" "$rc" "0"
 check "R9 no post" "$(ncalls)" "0"
+
+owed_rows() { jq -r 'select(.op=="add") | .text' "$owed" 2>/dev/null | grep -c "$1" || true; }
+posted_text() { sed -E 's/^.*\|operator\|//' "$CALLS"; }
+POSTED="$HANDOVER_DIR/.ask-mirror/FIX-nextleg-chief.posted"
+
+echo "R10: a spent budget cuts the run off and owes the blocks that did not post"
+if [ -n "${_TIMEOUT_BIN:-}" ]; then
+    export ASK_MIRROR_BUDGET_SEC=2 STUB_SLEEP=3
+    t0=$SECONDS
+    run chief-sid "$(printf 'Needs you: R10 one.\n\nNeeds you: R10 two.\n\nNeeds you: R10 three.\n\nNeeds you: R10 four.')"
+    elapsed=$((SECONDS - t0))
+    unset ASK_MIRROR_BUDGET_SEC STUB_SLEEP
+    check "R10 one stub call, cut off by the timeout" "$(ncalls)" "1"
+    check "R10 four owed rows" "$(owed_rows 'R10 ')" "4"
+    check "R10 the run ends in under 6 s" "$([ "$elapsed" -lt 6 ] && echo yes || echo "no ($elapsed s)")" "yes"
+else
+    echo "  skip R10: no timeout binary"
+fi
+
+echo "R11: after a failed post the rest still post, with no receipt wait"
+unset CHIEF_ROUTE_RECEIPT_WAIT_SEC
+export ASK_MIRROR_TEST_FAIL_FIRST=1
+run chief-sid "$(printf 'Needs you: R11 one.\n\nNeeds you: R11 two.\n\nNeeds you: R11 three.\n\nNeeds you: R11 four.')"
+unset ASK_MIRROR_TEST_FAIL_FIRST
+check "R11 four calls" "$(ncalls)" "4"
+check "R11 the first call keeps the receipt wait, the three later ones carry 0" "$(tr '\n' ' ' < "$TMP/waits.log")" "unset 0 0 0 "
+check "R11 the first block has an owed row" "$(owed_rows 'R11 one')" "1"
+check "R11 the later blocks have none" "$(owed_rows 'R11 [ttf]')" "0"
+
+echo "R12: a renumbered restatement posts once, with its first number"
+run chief-sid "1. Needs you: R12 X"
+check "R12 first posts" "$(ncalls)" "1"
+check "R12 the post begins at its list number" "$(posted_text)" "1. Needs you: R12 X"
+run chief-sid "2.  Needs you: R12 X"
+check "R12 the renumbered, respaced restatement posts nothing" "$(ncalls)" "0"
+
+echo "R13: a code-less restatement of a sent ask posts nothing"
+R13_ASK=$'Needs you: R13 X\n\n```\nGO-13\n```'
+run chief-sid "$R13_ASK"
+check "R13 the ask and its code post" "$(ncalls)" "2"
+run chief-sid "Needs you: R13 X"
+check "R13 the code-less restatement posts nothing" "$(ncalls)" "0"
+
+echo "R14: a restatement of a pending post reuses its owed id and text"
+export ASK_MIRROR_TEST_FAIL_FIRST=1
+run chief-sid "1. Needs you: R14 X"
+unset ASK_MIRROR_TEST_FAIL_FIRST
+first_id="$(cat "$IDS")"; first_text="$(posted_text)"
+run chief-sid "3. Needs you: R14 X"
+check "R14 the restatement posts again (the first never landed)" "$(ncalls)" "1"
+check "R14 same owed id" "$(cat "$IDS")" "$first_id"
+check "R14 same text, with the first number" "$(posted_text)" "$first_text"
+check "R14 that text is the first one" "$first_text" "1. Needs you: R14 X"
+
+echo "R15: every posted ask is one chief-route records for reply binding"
+if command -v bun >/dev/null 2>&1; then
+    printf 'import { recordAsk } from "%s/scripts/telegram/chief-route.ts";\nawait recordAsk(process.argv[2], 1, process.argv[3]);\n' "$REPO" > "$TMP/rec.ts"
+    run chief-sid "$(printf '1. Needs you: R15 A\n\n- Needs you: R15 B')"
+    check "R15 two posts" "$(ncalls)" "2"
+    ROUTE_ROOT="$TMP/route-root"; mkdir -p "$ROUTE_ROOT"
+    while IFS= read -r text; do bun "$TMP/rec.ts" "$ROUTE_ROOT" "$text" >/dev/null 2>&1; done <<EOF
+$(posted_text)
+EOF
+    check "R15 each posted text adds one ask row" "$(wc -l < "$ROUTE_ROOT/consoles/asks.ndjson" 2>/dev/null | tr -d ' ')" "2"
+else
+    echo "  skip R15: no bun"
+fi
+
+echo "R16: the .posted store holds every ask as the phone shows it"
+run chief-sid "$(printf '1. Needs you: R16 A\n\n2. Needs you: R16 B')"
+check "R16 two posts in the first run" "$(ncalls)" "2"
+run chief-sid "$(printf '1. Needs you: R16 B\n\n2. Needs you: R16 C')"
+check "R16 one post (C) in the second run" "$(ncalls)" "1"
+check "R16 the store lists two files that start with 2., the texts of B and C" \
+    "$(grep -h '^2\. Needs you: R16' "$POSTED"/* 2>/dev/null | sort | tr '\n' ' ')" "2. Needs you: R16 B 2. Needs you: R16 C "
+
+echo "R17: a reply that only names the marker mid-line posts nothing"
+run chief-sid "Status: Needs you: R17 A"
+check "R17 a mid-line marker after a label posts nothing, rc 0" "$(ncalls) $(cat "$TMP/rc")" "0 rc=0"
+run chief-sid "The hook looks for the Needs you: marker at the start of a line."
+check "R17 a marker named in prose posts nothing, rc 0" "$(ncalls) $(cat "$TMP/rc")" "0 rc=0"
+run chief-sid "$(printf 'All merged.\n\nSee the Needs you: line above.\nNothing else.')"
+check "R17 a marker named in a later line posts nothing, rc 0" "$(ncalls) $(cat "$TMP/rc")" "0 rc=0"
+run chief-sid $' Needs you: R17 nbsp'
+check "R17 a line led by a non-breaking space is not a marker line, rc 0" "$(ncalls) $(cat "$TMP/rc")" "0 rc=0"
+run chief-sid "Needs you: R17 start"
+check "R17 control: the marker at the start of a line posts" "$(ncalls)" "1"
+run chief-sid "4. Needs you: R17 numbered"
+check "R17 control: the marker after a list number posts" "$(ncalls)" "1"
+run chief-sid "- Needs you: R17 bullet"
+check "R17 control: the marker after a bullet posts" "$(ncalls)" "1"
+
+echo "R18: a bang line after the ask, past a blank line, goes alone in its own message"
+run chief-sid $'Needs you: R18 paste the next line into a terminal and tell me done.\n\n! bash /home/u/r18.sh --apply\n\nDone for now.'
+check "R18 two posts" "$(ncalls)" "2"
+check "R18 first is the ask without the line" "$(sed -n 1p "$CALLS")" \
+    "reply|--chief|FIX-nextleg-chief|--owed|ask-K|--doc|$CHIEF_DOC|--kind|chief-ask|operator|Needs you: R18 paste the next line into a terminal and tell me done."
+check "R18 second is the line alone" "$(sed -n 2p "$CALLS")" \
+    "reply|--chief|FIX-nextleg-chief|--owed|ask-K-code|--doc|$CHIEF_DOC|--kind|chief-ask|operator|\`\`\`\\n! bash /home/u/r18.sh --apply\\n\`\`\`"
+
+echo "R19: a bang line right under the ask is not folded into the ask"
+run chief-sid $'Needs you: R19 paste the next line.\n! bash /home/u/r19.sh'
+check "R19 two posts" "$(ncalls)" "2"
+check "R19 first is the ask alone" "$(posted_text | sed -n 1p)" "Needs you: R19 paste the next line."
+check "R19 second is the line alone" "$(posted_text | sed -n 2p)" '```\n! bash /home/u/r19.sh\n```'
+
+echo "R20: an indented command block after the ask goes alone, dedented"
+run chief-sid $'Needs you: R20 run the commands below.\n\n    bash /home/u/r20a.sh\n    bash /home/u/r20b.sh\n\nDone for now.'
+check "R20 two posts" "$(ncalls)" "2"
+check "R20 first is the ask alone" "$(posted_text | sed -n 1p)" "Needs you: R20 run the commands below."
+check "R20 second is both commands, dedented" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nbash /home/u/r20a.sh\nbash /home/u/r20b.sh\n```'
+
+echo "R21: an indented list item under the ask stays in the ask"
+run chief-sid $'Needs you: R21 pick one.\n    - option A\n    - option B'
+check "R21 one post" "$(ncalls)" "1"
+check "R21 both options stay in the ask" "$(posted_text)" 'Needs you: R21 pick one.\n - option A\n - option B'
+
+echo "R22: a blank line and a list-looking line inside an indented command block stay in the command"
+run chief-sid $'Needs you: R22 paste the block below.\n\n    cat <<EOF\n    one\n\n    - two\n    EOF\n\nDone for now.'
+check "R22 two posts" "$(ncalls)" "2"
+check "R22 second is the whole block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\ncat <<EOF\none\n\n- two\nEOF\n```'
+
+echo "R23: a longer fence holds a shorter one, and the first line keeps its indentation"
+run chief-sid $'Needs you: R23 paste the block below.\n\n````\n  indented first\n```\nrest\n````'
+check "R23 two posts" "$(ncalls)" "2"
+check "R23 second is the block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '````\n  indented first\n```\nrest\n````'
+
+echo "R24: an indented numbered ask after a command is its own ask"
+run chief-sid $'Needs you: R24 first.\n\n    bash /home/u/r24.sh\n\n    2. Needs you: R24 second.'
+check "R24 three posts" "$(ncalls)" "3"
+check "R24 second is the command alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nbash /home/u/r24.sh\n```'
+check "R24 third is the second ask" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '2. Needs you: R24 second.'
+
+echo "R25: a backticked command line, a backticked bang line and a bare code each go alone, as a code block"
+run chief-sid $'Needs you: R25 paste the line below.\n\n`bash /home/u/r25.sh`'
+check "R25 two posts" "$(ncalls)" "2"
+check "R25 second is the command as a code block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nbash /home/u/r25.sh\n```'
+run chief-sid $'Needs you: R25 bang.\n\n`! printf r25`'
+check "R25 bang keeps its bang" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! printf r25\n```'
+run chief-sid $'Needs you: R25 type this code.\n\nGO-R25-7731\n\nDone for now.'
+check "R25 bare code: two posts" "$(ncalls)" "2"
+check "R25 bare code goes alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R25-7731\n```'
+run chief-sid $'Needs you: R25 prose only.\n\nDone for now.'
+check "R25 a prose line after the ask is not code" "$(ncalls)" "1"
+
+echo "R26: a backticked line inside an indented block, a bang continuation and a ticket key after a command"
+run chief-sid $'Needs you: R26 paste the block below.\n\n    cat <<EOF\n    `literal`\n    EOF'
+check "R26 two posts" "$(ncalls)" "2"
+check "R26 the block keeps its backticked line" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\ncat <<EOF\n`literal`\nEOF\n```'
+run chief-sid $'Needs you: R26 continued.\n\n! bash /home/u/r26.sh \\\n    --apply'
+check "R26 the continuation stays in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26.sh \\n--apply\n```'
+run chief-sid $'Needs you: R26 ticket.\n\n! bash /home/u/r26b.sh\n\nHIMMEL-11941'
+check "R26 a ticket key is not appended to the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26b.sh\n```'
+
+run chief-sid $'Needs you: R26 direct.\n! bash /home/u/r26c.sh \\\n    --apply'
+check "R26 a continuation straight under a bang line stays in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26c.sh \\n--apply\n```'
+
+run chief-sid $'Needs you: R27 indented here-document.\n\n    cat >README.md <<\'EOF\'\n    ```\n    hello\n    ```\n    EOF\n        ! deeper\n'
+check "R27 the fence-like lines and the deeper bang line stay in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '````\ncat >README.md <<'"'"'EOF'"'"'\n```\nhello\n```\nEOF\n    ! deeper\n````'
+
+echo "R28: each bare code goes as its own message, also after a bang command and after a fence"
+run chief-sid $'Needs you: R28 type these codes.\n\nGO-R28-7731\n\nGO-R28-8842'
+check "R28 three posts" "$(ncalls)" "3"
+check "R28 second is the first code alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R28-7731\n```'
+check "R28 third is the second code alone" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R28-8842\n```'
+run chief-sid $'Needs you: R28 run, then type.\n\n! bash /home/u/r28.sh\n\nGO-R28-1111\n\nGO-R28-2222'
+check "R28 after a bang: four posts" "$(ncalls)" "4"
+check "R28 after a bang: the command stays alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r28.sh\n```'
+check "R28 after a bang: the last code goes alone" "$(sed -n 4p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R28-2222\n```'
+run chief-sid $'Needs you: R28 fence then code.\n\n```\nbash /home/u/r28b.sh\n```\n\nGO-R28-3333'
+check "R28 after a fence: three posts" "$(ncalls)" "3"
+check "R28 after a fence: the code goes alone" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R28-3333\n```'
 
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"

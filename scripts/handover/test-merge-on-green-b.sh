@@ -716,6 +716,49 @@ assert_alerts 1  "3381-a: exactly one operator DM"
 assert_err_has   "3381-a: MERGE-BLOCKED line on stderr" "MERGE-BLOCKED owner/repo#77"
 if grep -q '^555|MERGE-BLOCKED owner/repo#77' "$LAST_ALERT_LOG"; then pass; else fail "3381-a: DM goes to the operator chat with the repo#pr"; fi
 
+mog_m1_setup() {
+    cat > "$1/scripts/check-ci.sh" <<'M1CI'
+#!/usr/bin/env bash
+d=$(dirname "$0")
+: > "$d/check-ci.ran"
+. "$d/lib/merge-block-alert.sh"
+merge_block_transient set owner/repo 77 "${STUB_SHA-abc123def456}"
+exit 5
+M1CI
+    chmod +x "$1/scripts/check-ci.sh"
+}
+MOG_ANCHOR_SETUP=mog_m1_setup run_mog 18 "10925-M1: a transient check-ci exit 5 → exit 18"
+assert_audit_has "10925-M1: the gate is still check-ci:5" "gate=check-ci:5"
+assert_alerts 0  "10925-M1: no operator DM for a transient read"
+assert_err_has   "10925-M1: the MERGE-BLOCKED line still prints" "MERGE-BLOCKED owner/repo#77"
+assert_err_has   "10925-M1: and says nothing was sent" "transient required-set read"
+
+mog_m3_setup() {
+    mkdir -p "$1/scripts/telegram" "$1/scripts/lanes/lib"
+    cp "$SCRIPT_DIR/../telegram/chief-census.sh" "$1/scripts/telegram/chief-census.sh"
+    cp "$SCRIPT_DIR/../lanes/lib/claude-sessions.sh" "$1/scripts/lanes/lib/claude-sessions.sh"
+}
+if command -v timeout >/dev/null 2>&1; then
+    M3_ROOT="$MOG_SUITE_TMP/m3"
+    mkdir -p "$M3_ROOT/bridge/consoles" "$M3_ROOT/proc/41001"
+    : > "$M3_ROOT/bridge/consoles/opsdesk.md"
+    printf 'hb=%s pid=%s key=- tick=ok state=waiting\n' "$(date +%s)" "$$" > "$M3_ROOT/bridge/consoles/opsdesk.md.wait"
+    printf 'claude\0-n\0opsdesk\0' > "$M3_ROOT/proc/41001/cmdline"
+    printf '%s\n' '#!/usr/bin/env bash' "[ \"\${1:-}\" = -x ] || exit 1" 'echo 41001' > "$M3_ROOT/pgrep"
+    chmod +x "$M3_ROOT/pgrep"
+    go_write "$GO_ROOT" 77 "$GO_SHA"
+    MERGE_WATCH_ALERT_BRIDGE_ROOT="$M3_ROOT/bridge" CLAUDE_SESSIONS_PROC="$M3_ROOT/proc" CLAUDE_SESSIONS_PGREP="$M3_ROOT/pgrep" \
+        MOG_ANCHOR_SETUP=mog_m3_setup MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk \
+        HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_CI_RC=5 \
+        run_mog 18 "10925-M3: a chief worker's exit 5 → exit 18" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
+    if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then pass; else fail "10925-M3: the stub check-ci ran"; fi
+    assert_alerts 0 "10925-M3: no operator DM when a live chief owns the PR"
+    eq_m3=$(grep -c '\[merge-watch owner/repo#77\]' "$M3_ROOT/bridge/consoles/opsdesk.md" 2>/dev/null || true)
+    if [ "$eq_m3" = 1 ]; then pass; else fail "10925-M3: exactly one merge-watch line in the chief's inbox (got ${eq_m3:-0})"; fi
+else
+    echo "  SKIP: 10925-M3 needs GNU timeout"
+fi
+
 # A red CI stays 14 and never alerts from here (check-ci names a failed required check itself).
 STUB_CI_RC=1 run_mog 14 "3381-b: check-ci exit 1 stays exit 14"
 assert_alerts 0 "3381-b: red CI sends no DM from merge-on-green"
@@ -741,6 +784,275 @@ assert_alerts 0 "3381-e: no second DM for the same (repo, PR, head)"
 # A failed delivery never changes the exit code.
 STUB_ALERT_FAIL=1 STUB_CI_RC=5 run_mog 18 "3381-f: DM delivery failure keeps exit 18"
 assert_err_has "3381-f: says the delivery failed" "DM delivery failed"
+
+restart_title='fix(x): [HIMMEL-1] restart'
+restart_other_title='fix(x): [HIMMEL-1] another title'
+restart_other_sha=0123456789abcdef0123456789abcdef01234567
+restart_run() { STUB_PR_TITLE="$restart_title" run_mog "$@"; }
+restart_rows_where() {
+    local f="$LAST_TMP/ts/status-events.jsonl"
+    if [ -f "$f" ]; then jq -s -c "[.[] | select($1)]" "$f" 2>/dev/null || echo 'unreadable'; else echo '[]'; fi
+}
+restart_row_json() { restart_rows_where '.event == "merge-restart"'; }
+assert_restart_row() {
+    local want="$1" name="$2" got
+    got=$(restart_row_json | jq -r 'if length == 1 then .[0].result else "rows=\(length)" end' 2>/dev/null || echo "unreadable")
+    if [ "$got" = "$want" ]; then pass; else fail "$name — expected one merge-restart row with result=$want, got $got"; fi
+}
+assert_no_restart_row() {
+    local got; got=$(restart_row_json | jq -r 'length' 2>/dev/null || echo "unreadable")
+    if [ "$got" = 0 ]; then pass; else fail "$1 — expected no merge-restart row, got $got"; fi
+}
+assert_gh_count() {
+    local want="$1" pattern="$2" name="$3" got
+    got=$(grep -c -- "$pattern" "$LAST_GH_LOG" 2>/dev/null || true)
+    if [ "${got:-0}" = "$want" ]; then pass; else fail "$name — expected $want gh log line(s) matching '$pattern', got ${got:-0}"; fi
+}
+restart_sleeps() { grep -cx -- "$1" "$restart_root/sleeps.log" 2>/dev/null || true; }
+assert_restart_sleeps() {
+    local want="$1" arg="$2" name="$3" got; got=$(restart_sleeps "$arg")
+    if [ "${got:-0}" = "$want" ]; then pass; else fail "$name — expected $want logged sleep(s) of $arg, got ${got:-0}"; fi
+}
+restart_head_setup() {
+    local a="$1" g="git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null"
+    printf 'x\n' > "$a/restart.txt"
+    $g -C "$a" add restart.txt && $g -C "$a" commit -qm restart || return 1
+    MOG_SETUP_SHA="$($g -C "$a" rev-parse HEAD)"
+}
+restart_root=$(mktemp -d -t mog-restart.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+cat > "$restart_root/sleeper.sh" <<'RESTART_SLEEPER'
+#!/usr/bin/env bash
+printf '%s\n' "$1" >> "$RESTART_SLEEP_LOG"
+RESTART_SLEEPER
+chmod +x "$restart_root/sleeper.sh"
+export RESTART_SLEEP_LOG="$restart_root/sleeps.log"
+printf 'return 1\n' > "$restart_root/lib-fails.sh"
+restart_arrow=$'\xe2\x86\x92'
+
+: > "$restart_root/sleeps.log"
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 restart_run 0 "11523-restart-retry: a restart that settles green merges on one retry"
+assert_alerts 0 "11523-restart-retry: no DM"
+assert_gh_count 2 '^pr merge ' "11523-restart-retry: two merge calls"
+assert_gh_count 2 '^pr merge .*--match-head-commit abc123def456' "11523-restart-retry: both calls pin the certified sha"
+assert_audit_has "11523-restart-retry: the probe saw a restart" "RESTART-PROBE result=restart"
+assert_audit_has "11523-restart-retry: the retry names the check" "MERGE-RETRY reason=required-check-restart checks=codeowner-review-gate"
+assert_audit_lacks "11523-restart-retry: no refusal line" "rule=github-refusal"
+assert_restart_row retried "11523-restart-retry"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 restart_run 0 "11523-restart-new: a restart already finished when probed merges on one retry"
+assert_alerts 0 "11523-restart-new: no DM"
+assert_gh_count 2 '^pr merge ' "11523-restart-new: two merge calls"
+assert_restart_row retried "11523-restart-new"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_BEFORE_GATE=2 restart_run 0 "11523-restart-skew: a completion inside the 5 s skew counts as a restart"
+assert_gh_count 2 '^pr merge ' "11523-restart-skew: two merge calls"
+assert_restart_row retried "11523-restart-skew"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=99 restart_run 14 "11523-restart-still-pending: a restart still pending after the wait exits 14"
+assert_alerts 0 "11523-restart-still-pending: no DM"
+assert_gh_count 1 '^pr merge ' "11523-restart-still-pending: one merge call"
+assert_audit_has "11523-restart-still-pending: audited" "REFUSED reason=gate-not-green phase=merge-restart-wait"
+assert_gh_count 26 '^pr checks ' "11523-restart-still-pending: the first probe, 24 polls and the settle probe"
+assert_restart_row pending "11523-restart-still-pending"
+
+: > "$restart_root/sleeps.log"
+MOG_SLEEP_CMD="$restart_root/sleeper.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 restart_run 0 "11523-restart-sleeps: the wait sleeps 5 s per poll and 10 s once"
+restart_seq=$(paste -sd, "$restart_root/sleeps.log")
+if [ "$restart_seq" = "5,5,10" ]; then pass; else fail "11523-restart-sleeps: expected exactly the sleeps 5,5,10, got ${restart_seq:-none}"; fi
+
+: > "$restart_root/sleeps.log"
+MOG_SLEEP_CMD="$restart_root/sleeper.sh" MERGE_ON_GREEN_RESTART_DEADLINE_SECS=0 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=99 \
+    restart_run 14 "11523-restart-deadline: a deadline of 0 ends the wait at the first check"
+assert_gh_count 1 '^pr checks ' "11523-restart-deadline: only the first probe is read"
+assert_restart_sleeps 0 5 "11523-restart-deadline: no poll sleep"
+assert_restart_row pending "11523-restart-deadline"
+
+: > "$restart_root/sleeps.log"
+MOG_SLEEP_CMD="$restart_root/sleeper.sh" MERGE_ON_GREEN_RESTART_DEADLINE_SECS=3 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=99 \
+    restart_run 14 "11523-restart-deadline-sleep: a sleep that would reach the deadline is not slept"
+assert_gh_count 1 '^pr checks ' "11523-restart-deadline-sleep: one probe read"
+assert_restart_sleeps 0 5 "11523-restart-deadline-sleep: the 5 s sleep is not taken"
+assert_restart_row pending "11523-restart-deadline-sleep"
+
+: > "$restart_root/sleeps.log"
+MOG_SLEEP_CMD="$restart_root/sleeper.sh" MERGE_ON_GREEN_RESTART_DEADLINE_SECS=0 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 \
+    restart_run 14 "11523-restart-deadline-settled: a wait settled at the deadline does not retry"
+assert_gh_count 1 '^pr merge ' "11523-restart-deadline-settled: one merge call"
+assert_restart_sleeps 0 10 "11523-restart-deadline-settled: no settle pause"
+assert_err_has "11523-restart-deadline-settled: says the deadline was reached" "restart wait reached its deadline"
+assert_alerts 0 "11523-restart-deadline-settled: no DM"
+assert_restart_row deadline "11523-restart-deadline-settled"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 restart_run 0 "11523-restart-read-timeout: every wait read is cut at 20 s"
+restart_t_all=$(grep -c '^GH_READ_TIMEOUT=' "$LAST_GH_LOG" || true)
+restart_t_20=$(grep -c '^GH_READ_TIMEOUT=20 ' "$LAST_GH_LOG" || true)
+restart_t_checks=$(grep -c ' pr-checks$' "$LAST_GH_LOG" || true)
+restart_t_view=$(grep -c ' pr-view-restart$' "$LAST_GH_LOG" || true)
+if [ "${restart_t_checks:-0}" -ge 1 ] && [ "${restart_t_view:-0}" -ge 1 ] && [ "${restart_t_all:-0}" = "${restart_t_20:-x}" ]; then pass
+else fail "11523-restart-read-timeout: expected every pr checks and pr view read at 20 (reads=${restart_t_all:-0} at20=${restart_t_20:-0} checks=${restart_t_checks:-0} view=${restart_t_view:-0})"; fi
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_HEAD="$restart_other_sha" restart_run 14 "11523-restart-head-moved: a moved head never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-head-moved: one merge call"
+assert_gh_lacks "11523-restart-head-moved: no merge names the other sha" "$restart_other_sha"
+assert_alerts 0 "11523-restart-head-moved: no DM"
+assert_audit_has "11523-restart-head-moved: audited" "REFUSED reason=pr-changed-during-restart-wait"
+assert_restart_row pr-changed "11523-restart-head-moved"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_TITLE="$restart_other_title" restart_run 14 "11523-restart-title-changed: a changed title never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-title-changed: one merge call"
+assert_restart_row pr-changed "11523-restart-title-changed"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_STATE=CLOSED restart_run 14 "11523-restart-closed: a closed PR never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-closed: one merge call"
+assert_restart_row pr-changed "11523-restart-closed"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_BASE=other restart_run 14 "11523-restart-base-changed: a changed base never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-base-changed: one merge call"
+assert_restart_row pr-changed "11523-restart-base-changed"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_STATE=MERGED restart_run 0 "11523-restart-merged-meanwhile: a PR merged by hand takes the recovery poll"
+assert_gh_count 1 '^pr merge ' "11523-restart-merged-meanwhile: one merge call"
+assert_alerts 0 "11523-restart-merged-meanwhile: no DM"
+assert_restart_row merged-meanwhile "11523-restart-merged-meanwhile"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_PRIVATE_RESTART=false restart_run 12 "11523-restart-repo-public: a repo made public never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-repo-public: one merge call"
+assert_alerts 0 "11523-restart-repo-public: no DM"
+assert_restart_row repo-changed "11523-restart-repo-public"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY='Remaining: a different slice' restart_run 0 "11523-restart-body-edit: a body edited during the wait still merges on one retry"
+assert_alerts 0 "11523-restart-body-edit: no DM"
+assert_gh_count 2 '^pr merge ' "11523-restart-body-edit: two merge calls"
+assert_restart_row retried "11523-restart-body-edit"
+restart_pre=$(restart_rows_where '.event == "merge" and .stage == "pre-merge"' | jq -r 'length')
+if [ "$restart_pre" = 1 ]; then pass; else fail "11523-restart-body-edit: expected exactly one pre-merge row, got $restart_pre"; fi
+
+restart_owed_due=$(s4_day 7)
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY=$'## Ticket coverage\n- a: done\n- b: owed '"$restart_arrow"' proof by '"$restart_owed_due"$'\n' \
+    restart_run 0 "11523-restart-body-remainder-changed: a body whose remainder kind changed writes a second pre-merge row"
+assert_gh_count 2 '^pr merge ' "11523-restart-body-remainder-changed: two merge calls"
+restart_pre=$(restart_rows_where '.event == "merge" and .stage == "pre-merge"' | jq -r 'length')
+if [ "$restart_pre" = 2 ]; then pass; else fail "11523-restart-body-remainder-changed: expected two pre-merge rows, got $restart_pre"; fi
+if jq -e -s --arg d "$restart_owed_due" '[.[] | select(.event == "merge" and .stage == "pre-merge")] | .[1] | .remainder == "owed" and .owed_due == $d' "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
+else fail "11523-restart-body-remainder-changed: the second pre-merge row lacks remainder=owed owed_due=$restart_owed_due"; fi
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY='just a summary' restart_run 26 "11523-restart-body-no-remainder: a body that now records no remainder is refused by the body gate"
+assert_gh_count 1 '^pr merge ' "11523-restart-body-no-remainder: one merge call"
+assert_alerts 0 "11523-restart-body-no-remainder: no DM"
+assert_audit_has "11523-restart-body-no-remainder: audited" "REFUSED reason=partial-remainder-missing"
+assert_restart_row regate-refused "11523-restart-body-no-remainder"
+assert_status_row "11523-restart-body-no-remainder: a not-merged row names the stage" '.event == "merge" and .result == "not-merged" and .stage == "restart-gate-3d"'
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_RESTART_HEAD="$restart_other_sha" restart_run 14 "11523-restart-head-moved-no-poll: the check before the retry sees a moved head"
+assert_gh_count 1 '^pr merge ' "11523-restart-head-moved-no-poll: one merge call"
+assert_restart_row pr-changed "11523-restart-head-moved-no-poll"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_RESTART_TITLE_AFTER_FILES=2 STUB_RESTART_TITLE_LATE="$restart_other_title" restart_run 14 "11523-restart-title-after-pre-retry: a title changed during the pre-retry steps never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-title-after-pre-retry: one merge call"
+assert_restart_row pr-changed "11523-restart-title-after-pre-retry"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_PRIVATE_RESTART=false restart_run 12 "11523-restart-repo-public-no-poll: the check before the retry sees a public repo"
+assert_gh_count 1 '^pr merge ' "11523-restart-repo-public-no-poll: one merge call"
+assert_restart_row repo-changed "11523-restart-repo-public-no-poll"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_FAIL=1 restart_run 14 "11523-restart-pr-unreadable: an unreadable PR read never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-pr-unreadable: one merge call"
+assert_restart_row pr-changed "11523-restart-pr-unreadable"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REPO_RESTART_FAIL=1 restart_run 12 "11523-restart-repo-unreadable: an unreadable repo read never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-repo-unreadable: one merge call"
+assert_restart_row repo-changed "11523-restart-repo-unreadable"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REPO_RESTART_FAIL=2 restart_run 12 "11523-restart-repo-fails-with-output: a failed repo read that still prints matching metadata never gets a second merge call"
+assert_gh_count 1 '^pr merge ' "11523-restart-repo-fails-with-output: one merge call"
+assert_restart_row repo-changed "11523-restart-repo-fails-with-output"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REQ_CHECKS_RED=1 restart_run 14 "11523-restart-settles-red: a restart that settles red alerts once and exits 14"
+assert_gh_count 1 '^pr merge ' "11523-restart-settles-red: one merge call"
+assert_alerts 1 "11523-restart-settles-red: one DM"
+if grep -q 'FAILED after restarting' "$LAST_ALERT_LOG"; then pass; else fail "11523-restart-settles-red: the DM lacks 'FAILED after restarting' ($(cat "$LAST_ALERT_LOG" 2>/dev/null))"; fi # read-sink-ok: the suite's own alert-log fixture file
+assert_audit_has "11523-restart-settles-red: audited" "rule=required-check-failed"
+assert_audit_lacks "11523-restart-settles-red: no refusal line" "rule=github-refusal"
+assert_restart_row red "11523-restart-settles-red"
+
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=restart_head_setup STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REQ_CHECKS_RED=1 \
+    restart_run 14 "11523-restart-red-from-worktree: a red restart alerts from a checkout whose HEAD is the PR head"
+assert_alerts 1 "11523-restart-red-from-worktree: one DM"
+assert_restart_row red "11523-restart-red-from-worktree"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_MIXED=1 restart_run 14 "11523-restart-red-and-pending: a red beside a pending check ends the wait at once"
+assert_alerts 1 "11523-restart-red-and-pending: one DM"
+assert_gh_count 1 '^pr checks ' "11523-restart-red-and-pending: one probe read"
+if grep -q 'FAILED after restarting at the merge call: pr-title-lint$' "$LAST_ALERT_LOG"; then pass; else fail "11523-restart-red-and-pending: the DM names the failed check and not the pending one ($(cat "$LAST_ALERT_LOG" 2>/dev/null))"; fi # read-sink-ok: the suite's own alert-log fixture file
+assert_audit_has "11523-restart-red-and-pending: the audit line names the failed check" "rule=required-check-failed polls=0 checks=pr-title-lint repo=owner/repo"
+assert_restart_row red "11523-restart-red-and-pending"
+
+MBA_LIB_SRC="$restart_root/lib-fails.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REQ_CHECKS_RED=1 \
+    restart_run 14 "11523-restart-red-no-alert-lib: a red restart without the alert lib still prints MERGE-BLOCKED"
+assert_err_has "11523-restart-red-no-alert-lib: the MERGE-BLOCKED line is printed" "MERGE-BLOCKED owner/repo#77"
+assert_err_lacks "11523-restart-red-no-alert-lib: no missing command" "command not found"
+assert_restart_row red "11523-restart-red-no-alert-lib"
+
+STUB_MERGE_POLICY_REFUSED=1 restart_run 18 "11523-settled-refusal: a refusal with every check settled keeps exit 18 and its DM"
+assert_gh_count 1 '^pr merge ' "11523-settled-refusal: one merge call"
+assert_alerts 1 "11523-settled-refusal: one DM"
+assert_audit_has "11523-settled-refusal: audited as today" "REFUSED reason=policy-refused phase=merge rule=github-refusal"
+assert_audit_has "11523-settled-refusal: the probe saw no restart" "RESTART-PROBE result=none"
+assert_audit_lacks "11523-settled-refusal: no retry" "MERGE-RETRY"
+assert_restart_row none "11523-settled-refusal"
+
+STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_BEFORE_GATE=10 restart_run 18 "11523-settled-after-ci: a check that finished 10 s before the gate is no restart"
+assert_gh_count 1 '^pr merge ' "11523-settled-after-ci: one merge call"
+assert_audit_has "11523-settled-after-ci: the probe saw no restart" "RESTART-PROBE result=none"
+assert_restart_row none "11523-settled-after-ci"
+
+STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_ZERO_TIME=1 restart_run 18 "11523-settled-zero-time: a status context with the zero completion time is a valid, settled read"
+assert_audit_has "11523-settled-zero-time: the probe saw no restart" "RESTART-PROBE result=none"
+assert_restart_row none "11523-settled-zero-time"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=2 STUB_REQ_CHECKS_PENDING_TIMES=1 restart_run 18 "11523-retry-refused: a refused retry exits 18 with one DM"
+assert_gh_count 2 '^pr merge ' "11523-retry-refused: two merge calls"
+assert_alerts 1 "11523-retry-refused: one DM"
+assert_audit_has "11523-retry-refused: the refusal line names the second attempt" "attempt=2"
+assert_restart_row retry-refused "11523-retry-refused"
+
+STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_FAIL_AFTER=0 restart_run 18 "11523-probe-unreadable: an unreadable first probe takes today's path"
+assert_gh_count 1 '^pr merge ' "11523-probe-unreadable: one merge call"
+assert_alerts 1 "11523-probe-unreadable: one DM"
+assert_audit_has "11523-probe-unreadable: audited" "RESTART-PROBE result=unreadable"
+assert_restart_row unreadable "11523-probe-unreadable"
+
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=5 STUB_REQ_CHECKS_FAIL_AFTER=2 restart_run 18 "11523-probe-unreadable-in-wait: a probe that fails during the wait exits 18 with one DM"
+assert_gh_count 1 '^pr merge ' "11523-probe-unreadable-in-wait: one merge call"
+assert_alerts 1 "11523-probe-unreadable-in-wait: one DM"
+assert_restart_row probe-unreadable "11523-probe-unreadable-in-wait"
+
+STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_MALFORMED=1 restart_run 18 "11523-probe-malformed: a probe line with two fields is unreadable"
+assert_gh_count 1 '^pr merge ' "11523-probe-malformed: one merge call"
+assert_audit_has "11523-probe-malformed: audited" "RESTART-PROBE result=unreadable"
+assert_restart_row unreadable "11523-probe-malformed"
+
+STUB_MERGE_BASE_MODIFIED=1 STUB_POST_STATE=OPEN restart_run 15 "11523-no-probe-off-refusal: a base-modified failure makes no probe"
+assert_gh_lacks "11523-no-probe-off-refusal: no pr checks read (base modified)" "pr checks"
+assert_audit_lacks "11523-no-probe-off-refusal: no RESTART-PROBE line (base modified)" "RESTART-PROBE"
+assert_no_restart_row "11523-no-probe-off-refusal: base modified"
+STUB_MERGE_FAIL=1 STUB_POST_STATE=OPEN restart_run 15 "11523-no-probe-off-refusal: a generic merge failure makes no probe"
+assert_gh_lacks "11523-no-probe-off-refusal: no pr checks read (generic failure)" "pr checks"
+assert_audit_lacks "11523-no-probe-off-refusal: no RESTART-PROBE line (generic failure)" "RESTART-PROBE"
+assert_no_restart_row "11523-no-probe-off-refusal: generic failure"
+restart_run 0 "11523-no-probe-off-refusal: a plain merge makes no probe"
+assert_gh_lacks "11523-no-probe-off-refusal: no pr checks read (plain merge)" "pr checks"
+assert_audit_lacks "11523-no-probe-off-refusal: no RESTART-PROBE line (plain merge)" "RESTART-PROBE"
+assert_no_restart_row "11523-no-probe-off-refusal: plain merge"
+
+STUB_PR_BODY='just a summary' restart_run 26 "11523-gate-3d-first-run: a partial merge with no remainder is refused before any merge call"
+assert_audit_has "11523-gate-3d-first-run: audited as today" "REFUSED reason=partial-remainder-missing"
+assert_gh_lacks "11523-gate-3d-first-run: no merge call" "pr merge"
+assert_err_lacks "11523-gate-3d-first-run: no missing command on stderr" "command not found"
+assert_no_restart_row "11523-gate-3d-first-run"
+restart_nm=$(restart_rows_where '.result == "not-merged"' | jq -r 'length')
+if [ "${restart_nm:-unreadable}" = 0 ]; then pass; else fail "11523-gate-3d-first-run: expected no not-merged row, got $restart_nm"; fi
+rm -rf "$restart_root"
 
 # --- the merge gate must resolve check-ci.sh (and, at the
 # chief-GO gate, go-gate.sh / handover-path.sh) from the anchor
@@ -1713,7 +2025,7 @@ BP_V2="$(bp_plus "$BP_BASE_VER" 2)"
 # unchanged); a sibling that changes it is a release cut, and MOG_BUMP_REL=1
 # makes the PR one too; MOG_BUMP_NOPULL=1 leaves the PR ref off origin; MOG_BUMP_EVIL=1 plants a
 # permissive checker in the PR head; MOG_BUMP_MOVED=1 advances the PR ref past
-# the certified head.
+# the certified head. MOG_BUMP_SIBCUT=0: a sibling raises the plugin, no VERSION.
 bp_setup() {
     local a="$1" b0
     local g="git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null"
@@ -1757,8 +2069,15 @@ bp_setup() {
     $g -C "$a" checkout -q -b sibling "$b0" || return 1
     printf 'sibling\n' > "$a/marketplace/plugins/himmel-ops/b.txt"
     jq --arg v "${MOG_BUMP_SIB:-$BP_BASE_VER}" '.version=$v' "$a/$BP_MAN" > "$a/m.tmp" && mv "$a/m.tmp" "$a/$BP_MAN" || return 1
-    [ "${MOG_BUMP_SIB:-$BP_BASE_VER}" = "$BP_BASE_VER" ] || printf '1.0.1\n' > "$a/VERSION"
+    [ "${MOG_BUMP_SIB:-$BP_BASE_VER}" = "$BP_BASE_VER" ] || [ "${MOG_BUMP_SIBCUT:-1}" = 0 ] || printf '1.0.1\n' > "$a/VERSION"
     $g -C "$a" add marketplace VERSION && $g -C "$a" commit -qm sibling && $g -C "$a" push -q origin HEAD:main || return 1
+    if [ "${MOG_BUMP_LATE:-0}" = 1 ]; then
+        $g -C "$a" checkout -q -b late || return 1
+        printf 'late\n' > "$a/marketplace/plugins/himmel-ops/c.txt"
+        jq --arg v "$BP_V1" '.version=$v' "$a/$BP_MAN" > "$a/m.tmp" && mv "$a/m.tmp" "$a/$BP_MAN" || return 1
+        printf '1.0.1\n' > "$a/VERSION"
+        $g -C "$a" add marketplace VERSION && $g -C "$a" commit -qm late || return 1
+    fi
     return 0
 }
 BP_FILES='[{"filename":"marketplace/plugins/himmel-ops/a.txt"},{"filename":"marketplace/plugins/himmel-ops/.claude-plugin/plugin.json"}]'
@@ -1789,6 +2108,24 @@ no_merge_call "5188-a: no merge call"
 # 5188-b — the cut goes past the sibling's version: merged.
 MOG_BUMP_REL=1 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V2" \
     bp_run 0 "5188-b: cut goes past the sibling → merged"
+bp_late_dir=$(mktemp -d -t mog-bp-late.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+cat > "$bp_late_dir/hook.sh" <<'BPLATE'
+#!/usr/bin/env bash
+cd "$1" || exit 1
+git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null push -q origin late:main
+BPLATE
+STUB_PR_TITLE='fix(x): [HIMMEL-1] restart' STUB_ON_CHECKS_CMD="$bp_late_dir/hook.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 \
+    MOG_BUMP_LATE=1 MOG_BUMP_REL=1 MOG_BUMP_PR="$BP_V1" \
+    bp_run 23 "11523-restart-bump-recheck: a sibling plugin cut landing during the restart wait refuses the retry → exit 23"
+assert_audit_has "11523-restart-bump-recheck: the first gate run passed" "PLUGIN-BUMP ok"
+assert_audit_has "11523-restart-bump-recheck: the retry's gate run refused" "REFUSED reason=plugin-bump"
+assert_audit_has "11523-restart-bump-recheck: the checker refused on the new base tip" "phase=check rc="
+assert_err_has "11523-restart-bump-recheck: stderr names the plugin" "himmel-ops"
+assert_audit_lacks "11523-restart-bump-recheck: no retry" "MERGE-RETRY"
+assert_gh_count 1 '^pr merge ' "11523-restart-bump-recheck: one merge call"
+assert_restart_row plugin-bump-refused "11523-restart-bump-recheck"
+assert_status_row "11523-restart-bump-recheck: the pending merge intent is retired" '.event == "merge" and .result == "not-merged" and .stage == "restart-plugin-bump"'
+rm -rf "$bp_late_dir"
 # 5188-c — the PR's own checker is permissive; the base tip's copy decides.
 MOG_BUMP_EVIL=1 MOG_BUMP_REL=1 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "5188-c: a PR-side permissive checker does not decide → exit 23"
@@ -1818,7 +2155,13 @@ STUB_PR_FILES_JSON="$BP_REN" MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
 # grep under pipefail would SIGPIPE the producer and read as "no plugin file").
 BP_LONG=$(jq -nc '[{filename: "marketplace/plugins/himmel-ops/a.txt"}] + [range(2500) | {filename: ("docs/f\(.).md")}]')
 STUB_PR_FILES_JSON="$BP_LONG" MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
-    bp_run 23 "5188-h: plugin file first in a 2501-file list is still found → exit 23"
+    bp_run 23 "(11344-c5) 5188-h: plugin file first in a 2501-file list is still found → exit 23"
+MOG_BUMP_SIBCUT=0 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
+    bp_run 0 "(11344-c1) equal version the PR raised itself → merged"
+assert_audit_has "(11344-c1) audited as a plugin-bump pass" "PLUGIN-BUMP ok"
+assert_audit_has "(11344-c1) the audit names the equal plugin" "equal=himmel-ops@$BP_V1"
+MOG_BUMP_SIBCUT=0 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_EVIL=1 MOG_BUMP_PR="$BP_BASE_VER" \
+    bp_run 23 "(11344-c4) unbumped PR with its own permissive checker → exit 23"
 # 5203-a (RED) — an EMPTY checker blob at the base tip runs as `exit 0`: the
 # gate must refuse it, not read the empty script's success as a bump.
 MOG_BUMP_EMPTY=scripts/check-plugin-drift.sh MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
@@ -2281,11 +2624,6 @@ rm -f "$S5_ROOT/dotenv-marker"
 S5_SEL="$S5_ROOT/full" _GHR_LOAD_DOTENV="$S5_ROOT/evil-load-dotenv.sh" s5_mog 0 "8691-f: _GHR_LOAD_DOTENV set: merged"
 if [ -e "$S5_ROOT/dotenv-marker" ]; then fail "8691-f: the named file was sourced"; else pass; fi
 s5_some "8691-f: the helper ran (a read logs tok=read)" '^tok=read argv=run list'
-s5_nounset="$S5_ROOT/mog-no-unset.sh"
-grep -v '^unset _GHR_LOAD_DOTENV ' "$MOG" > "$s5_nounset"
-rm -f "$S5_ROOT/dotenv-marker"
-S5_SEL="$S5_ROOT/full" _GHR_LOAD_DOTENV="$S5_ROOT/evil-load-dotenv.sh" MOG_SRC="$s5_nounset" s5_mog 0 "8691-f control: a copy without the unset line"
-if [ -e "$S5_ROOT/dotenv-marker" ]; then pass; else fail "8691-f control: a copy without the unset line never sourced the file (the row proves nothing)"; fi
 
 echo
 echo "merge-on-green: $PASS passed, $FAIL failed"

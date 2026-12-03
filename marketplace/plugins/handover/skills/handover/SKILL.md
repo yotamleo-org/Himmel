@@ -1,6 +1,6 @@
 ---
 name: handover
-description: Handover system — new epic/task, wrap up/end session, update status, log a bug, lessons, init/register/repos/resume.
+description: Handover system — new epic/task, wrap up/end session, update status, log a bug, lessons, init/register/repos/resume. Use when starting, wrapping or resuming tracked work.
 ---
 
 # Handover System

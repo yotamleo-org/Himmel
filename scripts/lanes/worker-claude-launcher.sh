@@ -26,7 +26,10 @@
 #     that silently runs full-fat is undetectable from the outside and
 #     corrupts the very measurement this ticket exists to make.
 #  3. NO PROFILE, NO CHANGE. With neither variable set this is a transparent
-#     `exec claude "$@"` - byte-identical argv to today.
+#     `exec claude "$@"` - byte-identical argv to today, except that a Haiku
+#     `--model` gets `--disallowedTools Agent` in front (a Haiku session is
+#     a leaf). Every launch also exports the subagent caps
+#     (scripts/lib/subagent-caps.sh); env only, no argv change.
 #  4. It never widens anything. `--settings` here can only DISABLE plugins
 #     (the resolver emits a complete enabledPlugins map, deny-by-default), and
 #     `--mcp-config`/`--strict-mcp-config` can only NARROW the
@@ -141,8 +144,8 @@ if [ "$_readiness" = 1 ]; then
     for _role_marker in "HIMMEL_CONSOLE_JUDGE=${HIMMEL_CONSOLE_JUDGE:-}" "HIMMEL_CONSOLE_RELAY=${HIMMEL_CONSOLE_RELAY:-}" \
         "HIMMEL_RELEASE_MANAGER=${HIMMEL_RELEASE_MANAGER:-}" "CHIEF_CONTEXT=${CHIEF_CONTEXT:-}" \
         "WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" \
-        "WORKER_SESSION_REMOTE_CONTROL=${WORKER_SESSION_REMOTE_CONTROL:-}"; do
-        [ -z "${_role_marker#*=}" ] || _ready_refuse "${_role_marker%%=*} is set: a judge, relay, release-manager, chief, consult or remote-control launch cannot also be the readiness role"
+        "WORKER_SESSION_REMOTE_CONTROL=${WORKER_SESSION_REMOTE_CONTROL:-}" "WORKER_SESSION_CODE_MODE=${WORKER_SESSION_CODE_MODE:-}"; do
+        [ -z "${_role_marker#*=}" ] || _ready_refuse "${_role_marker%%=*} is set: a judge, relay, release-manager, chief, consult, remote-control or code-mode launch cannot also be the readiness role"
     done
     # The restrictions must exist: the settings, the strict MCP config and a minted session id.
     [ -n "$WORKER_SESSION_PROFILE_SETTINGS" ] && [ -f "$WORKER_SESSION_PROFILE_SETTINGS" ] || _ready_refuse "WORKER_SESSION_PROFILE_SETTINGS is unset or missing"
@@ -190,6 +193,8 @@ if (c.session_scope !== process.argv[3]) why("the private startup config binds a
         if [ -n "$_expect_value" ]; then
             if [ "$_expect_value" = --permission-mode ]; then
                 [ "$_a" = auto ] || _ready_refuse "--permission-mode must be exactly auto"
+            elif [ "$_expect_value" = --effort ]; then
+                case "$_a" in low|medium|high|xhigh) ;; *) _ready_refuse "--effort must be low, medium, high or xhigh" ;; esac
             else
                 case "$_a" in ''|-*) _ready_refuse "$_expect_value requires a non-option value" ;; esac
             fi
@@ -200,9 +205,10 @@ if (c.session_scope !== process.argv[3]) why("the private startup config binds a
             --permission-mode) _caller_modes=$((_caller_modes + 1)); _expect_value=--permission-mode ;;
             --permission-mode=auto) _caller_modes=$((_caller_modes + 1)) ;;
             --permission-mode=*) _ready_refuse "--permission-mode must be exactly auto" ;;
-            --model|--autocompact|-n) _expect_value="$_a" ;;
+            --model|--autocompact|-n|--effort) _expect_value="$_a" ;;
+            --effort=*) case "${_a#*=}" in low|medium|high|xhigh) ;; *) _ready_refuse "--effort must be low, medium, high or xhigh" ;; esac ;;
             --model=*|--autocompact=*) case "${_a#*=}" in ''|-*) _ready_refuse "${_a%%=*} requires a non-option value" ;; esac ;;
-            -*) _ready_refuse "the caller's argv names unsupported option $_a: readiness permits only model, autocompact, name and auto mode" ;;
+            -*) _ready_refuse "the caller's argv names unsupported option $_a: readiness permits only model, autocompact, name, effort and auto mode" ;;
         esac
     done
     [ -z "$_expect_value" ] || _ready_refuse "$_expect_value has no value"
@@ -242,7 +248,39 @@ if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" = 1 ] && [ -z "${WORKER_SE
     unset -v _pin_path
 fi
 
+_caps_lib="${BASH_SOURCE[0]%/*}/../lib/subagent-caps.sh"
+# shellcheck source=../lib/subagent-caps.sh
+if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
+    echo "worker-claude-launcher: refusing to launch: $_caps_lib did not load, so the session would start without the subagent caps" >&2
+    exit 2
+fi
+subagent_caps_export
+unset -v HIMMEL_CODEX_DISPATCH
+if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" != 1 ]; then
+    case "${CLAUDE_BIN##*/}" in
+        claude-codex|claude-openrouter|claude-deepseek) ;;
+        *)
+            _shim_src="${BASH_SOURCE[0]%/*}/../codex/codex-exec-shim.sh"
+            _shim_tmp_lib="${BASH_SOURCE[0]%/*}/../lib/himmel-tmp.sh"
+            # shellcheck source=../lib/himmel-tmp.sh
+            if [ -x "$_shim_src" ] && [ -r "$_shim_tmp_lib" ] && . "$_shim_tmp_lib" \
+                && _shim_root="$(himmel_tmp_root)" \
+                && _shim_src="$(cd "${_shim_src%/*}" && pwd -P)/${_shim_src##*/}" \
+                && _shim_dir="$_shim_root/codex-shim-$(printf '%s' "$_shim_src" | cksum | cut -d' ' -f1)" \
+                && mkdir -p "$_shim_dir" && ln -sfn "$_shim_src" "$_shim_dir/codex"; then
+                PATH="$_shim_dir:$PATH"
+                export PATH
+            else
+                echo "worker-claude-launcher: WARN the codex shim could not be set up; only the hook text scan stands behind it" >&2
+            fi
+            unset -v _shim_src _shim_tmp_lib _shim_root _shim_dir ;;
+    esac
+fi
 PRE=()
+if [ "$_readiness" = 0 ]; then
+    subagent_caps_haiku_args "$@"
+    PRE+=(${SUBAGENT_CAPS_HAIKU_ARGS[@]+"${SUBAGENT_CAPS_HAIKU_ARGS[@]}"})
+fi
 
 if [ -n "${WORKER_SESSION_PROFILE_SETTINGS:-}" ]; then
     if [ ! -f "$WORKER_SESSION_PROFILE_SETTINGS" ]; then
@@ -298,6 +336,21 @@ if [ -n "$_remote_control" ]; then
             exit 2 ;;
     esac
     PRE+=(--remote-control "$_remote_control")
+fi
+if [ "${WORKER_SESSION_CODE_MODE:-}" = 1 ]; then
+    if [ -n "$_remote_control" ]; then
+        echo "worker-claude-launcher: refusing to launch: WORKER_SESSION_CODE_MODE=1 and WORKER_SESSION_REMOTE_CONTROL are both set; Code Mode cannot share a session with Remote Control" >&2
+        exit 2
+    fi
+    case "${CLAUDE_BIN##*/}" in
+        claude-*)
+            echo "worker-claude-launcher: refusing to launch: WORKER_SESSION_CODE_MODE=1 but the lane launcher ${CLAUDE_BIN##*/} is not the native claude (Code Mode runs on a first-party connection only)" >&2
+            exit 2 ;;
+    esac
+    export CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1
+    unset -v CLAUDE_CODE_ENTRYPOINT
+else
+    unset -v CLAUDE_CODE_EXPERIMENTAL_CODE_MODE
 fi
 if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" = 1 ]; then
     PRE+=(--setting-sources "")

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -42,10 +42,10 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, responde
   const base = `http://127.0.0.1:${server.address().port}/v1`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on', HIMMEL_OPENAI_ACCOUNT: 'A',
     HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: base };
-  const run = (args, { stdin = '', extraEnv = {}, dropEnv = [] } = {}) => new Promise((resolve) => {
+  const run = (args, { stdin = '', extraEnv = {}, dropEnv = [], cwd } = {}) => new Promise((resolve) => {
     const e = { ...env, ...extraEnv };
     for (const k of dropEnv) delete e[k];
-    const child = spawn(process.execPath, [SUT, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [SUT, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], cwd: cwd ?? dir });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
@@ -53,7 +53,7 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, responde
     child.stdin.end(stdin);
   });
   const readLedger = () => JSON.parse(readFileSync(ledger, 'utf8'));
-  return { dir, run, requests, readLedger, close: () => server.close() };
+  return { dir, ledger, run, requests, readLedger, close: () => server.close() };
 }
 
 function completed(text = 'hello from the stub', usage) {
@@ -69,7 +69,7 @@ const PRICES = JSON.parse(readFileSync(join(dirname(SUT), 'openai-prices.json'),
 const NANO = { input: PRICES.input * 1000, cached: PRICES.cached_input * 1000, output: PRICES.output * 1000 };
 const COST = `0.${String(Math.ceil((800 * NANO.input + 200 * NANO.cached + 500 * NANO.output) / 1000)).padStart(6, '0')}`;
 
-const args = (extra = []) => ['-p', 'say hello', '--model', MODEL, '--max-budget-usd', '0.01', ...extra];
+const args = (extra = [], model = MODEL) => ['-p', 'say hello', '--model', model, '--max-budget-usd', '0.01', ...extra];
 
 async function withFixture(opts, fn) {
   const f = await fixture(opts);
@@ -163,7 +163,7 @@ test('success prints the text, bounds the request and settles the exact cost', (
   assert.ok(!r.stdout.includes(KEY) && !r.stderr.includes(KEY));
 }));
 
-test('the system-prompt file becomes instructions and counts toward the bound', () => withFixture({}, async (f) => {
+test('legacy models keep top-level instructions and count them toward the bound', () => withFixture({}, async (f) => {
   const file = join(f.dir, 'sys.txt');
   writeFileSync(file, 'be brief');
   const r = await f.run(args(['--append-system-prompt-file', file]));
@@ -171,6 +171,75 @@ test('the system-prompt file becomes instructions and counts toward the bound', 
   assert.equal(f.requests[0].body.instructions, 'be brief');
   assert.equal(f.requests[0].body.max_output_tokens, Math.floor((10000000 - (8 + 9 + 256) * 250) / 2000));
 }));
+
+for (const row of [
+  { name: 'a system-prompt file in a salus-marked folder', code: 2, markedFile: true },
+  { name: 'an unreadable system-prompt file in a salus-marked folder', code: 2, markedFile: true, unreadable: true },
+  { name: 'a salus-marked working directory', code: 2, markedCwd: true },
+  { name: 'a prompt naming a salus-marked path', code: 2, markedPrompt: true },
+  { name: 'an unmarked himmel-code system-prompt file and folder', code: 0 },
+]) {
+  test(`egress: ${row.name} ${row.code === 2 ? 'refuses before any reservation or request' : 'is sent'}`, (t) => withFixture({}, async (f) => {
+    const marked = join(f.dir, 'invented-clinic');
+    mkdirSync(marked);
+    writeFileSync(join(marked, '.salus'), '');
+    const plain = join(f.dir, 'invented-code');
+    mkdirSync(plain);
+    const file = join(row.markedFile ? marked : plain, 'sys.txt');
+    writeFileSync(file, 'be brief');
+    if (row.unreadable) {
+      chmodSync(file, 0o000);
+      let readable = true;
+      try { readFileSync(file); } catch { readable = false; }
+      if (readable) {
+        t.skip('this process reads a mode-000 file');
+        return;
+      }
+    }
+    const prompt = row.markedPrompt ? `summarise ${join(marked, 'invented-note.md')}` : 'say hello';
+    const r = await f.run(['-p', prompt, ...args(['--append-system-prompt-file', file]).slice(2)],
+      { cwd: row.markedCwd ? marked : plain });
+    assert.equal(r.code, row.code, r.stderr);
+    if (row.code === 0) {
+      assert.equal(f.requests.length, 1);
+      return;
+    }
+    assert.match(r.stderr, /^openai-api: refused: egress denied .*salus x openai-api x inference/);
+    assert.equal(f.requests.length, 0);
+    assert.equal(existsSync(f.ledger), false);
+  }));
+}
+
+for (const model of ['gpt-6.2-sol', 'gpt-6.2-astra']) {
+  test(`${model} gets a developer prefix and maps none to low`, () => withFixture({}, async (f) => {
+    const file = join(f.dir, 'sys.txt');
+    writeFileSync(file, 'be brief');
+    const r = await f.run(args(['--effort', 'none', '--append-system-prompt-file', file], model));
+    assert.equal(r.code, 0, r.stderr);
+    const { body } = f.requests[0];
+    assert.equal(body.model, model);
+    assert.deepEqual(body.input, [
+      { role: 'developer', content: 'be brief' },
+      { role: 'user', content: 'say hello' },
+    ]);
+    assert.equal('instructions' in body, false);
+    assert.deepEqual(body.reasoning, { effort: 'low' });
+  }));
+}
+
+for (const model of ['gpt-6.1-sol', 'gpt-6-astra']) {
+  test(`${model} keeps the existing prompt shape`, () => withFixture({}, async (f) => {
+    const file = join(f.dir, 'sys.txt');
+    writeFileSync(file, 'be brief');
+    const r = await f.run(args(['--effort', 'medium', '--append-system-prompt-file', file], model));
+    assert.equal(r.code, 0, r.stderr);
+    const { body } = f.requests[0];
+    assert.equal(body.model, model);
+    assert.equal(body.instructions, 'be brief');
+    assert.equal(body.input, 'say hello');
+    assert.deepEqual(body.reasoning, { effort: 'medium' });
+  }));
+}
 
 test('json output carries the result, the cost and the usage', () => withFixture({}, async (f) => {
   const r = await f.run(args(['--output-format', 'json']));
@@ -222,6 +291,42 @@ test('a 500 that echoes the key is redacted, one line, and leaves the reservatio
   assert.equal(onlyJob(f.readLedger()).status, 'unknown');
 }));
 
+const G_KEY = ['AIza', 'Sy', 'x'.repeat(33)].join('');
+const G_TOKEN = ['ya29', 'z'.repeat(20), 'z_z-z'].join('.');
+test('a 500 that echoes a Google key or OAuth token is redacted', () => withFixture({
+  responder: () => [500, { error: { message: `boom ${G_KEY} and ${G_TOKEN} end` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] and \[redacted\] end; /);
+  assert.ok(!r.stderr.includes(G_KEY) && !r.stderr.includes(G_TOKEN));
+}));
+
+const G_KEY_SK = ['AIza', 'q'.repeat(8), 'sk-', 'q'.repeat(24)].join('');
+test('a Google key holding an sk- run is redacted whole', () => withFixture({
+  responder: () => [500, { error: { message: `boom ${G_KEY_SK} end` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
+}));
+
+const SK_KEY_G = ['sk-', 'abc', 'AIza', 'q'.repeat(24)].join('');
+test('an sk- key holding a Google-shaped run is redacted whole', () => withFixture({
+  responder: () => [500, { error: { message: `boom ${SK_KEY_G} end` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
+}));
+
+for (const [label, head] of [['sk-', ['sk-', 'q'.repeat(12)].join('')], ['AIza', ['AIza', 'q'.repeat(24)].join('')]]) {
+  test(`an OAuth token glued after an ${label} run is redacted whole`, () => withFixture({
+    responder: () => [500, { error: { message: `boom ${head}${G_TOKEN} end` } }],
+  }, async (f) => {
+    const r = await f.run(args());
+    assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
+  }));
+}
+
 test('a 400 is settled at zero', () => withFixture({
   responder: () => [400, { error: { message: 'bad request' } }],
 }, async (f) => {
@@ -263,3 +368,15 @@ test('an ambient OPENAI_API_KEY is not used', () => withFixture({}, async (f) =>
   assert.equal(r.code, 0, r.stderr);
   assert.equal(f.requests[0].headers.authorization, `Bearer ${KEY}`);
 }));
+
+test('prices file: every model it lists is priced by the lanes table at the same rates', async () => {
+  const { loadPrices, priceFor } = await import('../lanes/model-price.mjs');
+  const rows = loadPrices();
+  const file = JSON.parse(readFileSync(join(dirname(SUT), 'openai-prices.json'), 'utf8'));
+  assert.ok('gpt-daybreak-blue-latest' in file.models, 'gpt-daybreak-blue-latest is listed');
+  for (const [id, p] of Object.entries(file.models)) {
+    const row = priceFor(id, rows);
+    assert.ok(row, `${id} is not priced by model-prices.tsv`);
+    assert.deepEqual([row.input, row.cacheRead, row.output], [p.input, p.cached_input, p.output], id);
+  }
+});
