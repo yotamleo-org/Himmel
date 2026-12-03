@@ -18,9 +18,10 @@ const MP = JSON.parse(readFileSync(join(ROOT, 'marketplace', '.claude-plugin', '
 const PLUGIN = join(ROOT, 'marketplace', 'plugins', 'pstack');
 const ID = 'pstack@himmel';
 const PIN = '0b46ec399d55f2829e88822998f53b84944837d3';
+const REFRAME_PIN = 'ee0b0d82edfc0b352f78943a4703b7866d0f98e6';
 const SKILLS = ['correct', 'blast-radius', 'create-verification-skill', 'maintain-verification-skill',
   'benchmark-checklist', 'principle-explain-the-number', 'in-your-own-words',
-  'statechart', 'create-formal-verification-skill', 'maintain-formal-verification-skill', 'sharpen'];
+  'statechart', 'create-formal-verification-skill', 'maintain-formal-verification-skill', 'reframe', 'sharpen'];
 
 test('pstack@himmel is in the catalog, so every profile that does not enable it denies it', () => {
   assert.ok(REG.catalog.includes(ID), `${ID} missing from catalog`);
@@ -60,7 +61,7 @@ test('the plugin carries exactly the chosen skills, each opt-in and headed with 
   for (const s of SKILLS) {
     const text = readFileSync(join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8');
     assert.match(text, /^---\n[\s\S]*?\ndisable-model-invocation: true\n[\s\S]*?---\n/, `${s}: disable-model-invocation: true`);
-    assert.ok(text.includes(PIN), `${s}: header names the pin`);
+    assert.ok(text.includes(s === 'reframe' ? REFRAME_PIN : PIN), `${s}: header names the pin`);
     assert.match(text, /[Dd]eviations/, `${s}: header names deviations`);
   }
 });
@@ -120,6 +121,11 @@ test('every vendored file matches the byte-verified pinned inventory', () => {
   }
   assert.deepEqual(files.sort(), Object.keys(manifest.files).sort());
   for (const [path, hashes] of Object.entries(manifest.files)) {
+    if (path === 'skills/reframe/SKILL.md') {
+      assert.equal(hashes.pin, REFRAME_PIN);
+    } else {
+      assert.equal(hashes.pin, undefined, `${path}: unexpected per-file pin`);
+    }
     if (path === 'skills/statechart/scripts/package-lock.json') {
       assert.equal(hashes.upstream, null);
       assert.equal(hashes.upstreamExecutable, null);
@@ -197,6 +203,6 @@ if (['statechart.ts', 'worker.ts', 'java.ts'].includes(basename(process.argv[1] 
   }
 });
 
-test('plugin.json keeps the release-managed version 0.1.11', () => {
-  assert.equal(JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version, '0.1.11');
+test('plugin.json keeps the release-managed version 0.1.12', () => {
+  assert.equal(JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version, '0.1.12');
 });

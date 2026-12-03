@@ -85,6 +85,13 @@
       "upstreamExecutable": false,
       "executable": false
     },
+    "skills/reframe/SKILL.md": {
+      "pin": "ee0b0d82edfc0b352f78943a4703b7866d0f98e6",
+      "upstream": "1e2e8a11da838c9169dae6fb71257041cf4e91d58862d1629354648b9bd458f3",
+      "vendored": "544462cd6f8bd6b37706fe510658469df1823ade209d28f1bb8180ef338a8a53",
+      "upstreamExecutable": false,
+      "executable": false
+    },
     "skills/sharpen/SKILL.md": {
       "upstream": "aac4f8e6a1ffd70e3763314db37d3c2eb0cfea08bc63e98907aca6dae0343031",
       "vendored": "44d64651f3a2c04897165ec3c741b9e5551c75fa45e23ff80b01f2ad0a0dc9ae",

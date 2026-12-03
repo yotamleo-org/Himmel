@@ -11,8 +11,14 @@ does not depend on you remembering the rules.
 
 ## Refine only when needed
 
-Before writing or refining the draft, if the outcome is clear but the
-requested task lacks a concrete method, primary evidence or independent
+Before writing or refining the draft, if the operator knows the outcome but
+uses vague or overloaded terms that could change what gets built, read
+`marketplace/plugins/pstack/skills/reframe/SKILL.md` in the Himmel checkout
+and apply it to the original ask. Use the rewritten goal for the draft only
+after material ambiguities are resolved by the operator. Skip this pass when
+the intended outcome and terms are already clear.
+
+Once the outcome is clear, if the task lacks a concrete method, primary evidence or independent
 acceptance proof, read `marketplace/plugins/pstack/skills/sharpen/SKILL.md`
 in the Himmel checkout. Use its rewritten prompt for the draft without
 expanding the scope. Skip when those elements are already concrete.
