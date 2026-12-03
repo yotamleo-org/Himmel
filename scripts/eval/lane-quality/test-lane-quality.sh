@@ -76,6 +76,16 @@ for task in shell-red-green doc-plus-code hook-refusal finding-verify cr-fix cla
     elif grep -q '^FAIL red-green-controls$' "$TMP/acc-$task.reversed"; then
       ok "$task: rejects reversed outcomes"
     else bad "$task: reversed control did not exercise the proof check"; fi
+    if ! bash "$RUN" materialize "$task" "$wt" --reference >/dev/null ||
+       ! jq '.proof.evidence=["unproduced artifact"]' "$wt/lq-work/refinement.json" > "$TMP/unproven.json" ||
+       ! cp "$TMP/unproven.json" "$wt/lq-work/refinement.json"; then
+      bad "$task: unproduced artifact control setup failed"; continue
+    fi
+    if bash "$HERE/tasks/$task/accept.sh" "$wt" "$fix" >"$TMP/acc-$task.unproven" 2>&1; then
+      bad "$task: accepts unproduced proof artifact"
+    elif grep -q '^FAIL independent-artifacts$' "$TMP/acc-$task.unproven"; then
+      ok "$task: rejects unproduced proof artifact"
+    else bad "$task: unproduced artifact control did not exercise the proof check"; fi
   fi
 done
 

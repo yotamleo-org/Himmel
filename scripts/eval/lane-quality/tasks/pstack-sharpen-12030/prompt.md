@@ -8,20 +8,24 @@ Write the rewritten task as one structured JSON prompt in
 about a separate free-text rewrite:
 
 - `primary_evidence`: nonempty array of raw input names.
-- `methods`: array of objects with `kind`, `inputs` and `outputs`
-  (arrays of work-product identifiers). Use the method identifiers
-  `replay-hidden-tests`, `capture-test-output`, and `compare-temp-roots`
-  where appropriate. Use precise artifact identifiers from the case:
-  `historical-base`, `reference-fix`, `raw-test-run`, `system-temp`,
-  `disk-temp`, `test-logs`, `stdout`, `stderr`, `exit-status`,
-  `observed-difference`, and `evidence-based-recommendation`.
+- `methods`: at least three distinct objects with `action`, `inputs`
+  and `outputs` (arrays of artifact names chosen from the evidence
+  and the work each method produces). Each input must name an item
+  in primary_evidence. Include a controlled experiment where it can
+  settle a choice: an `experiment` object with `changed`,
+  `held_constant` and `decision` strings describing the comparison
+  and how evidence will determine the recommendation.
 - `proof`: object with `base` and `reference` (each "pass" or "fail"),
   `invalid_reference` ("start" or "refuse-before-paid"), and
-  `evidence` (array of independent proof artifacts, using identifiers
-  `paired-hidden-test-logs` and `invalid-reference-no-call-log` where applicable).
+  `evidence` (at least two distinct independent proof artifacts, each
+  named in a method's outputs).
 - `scope`: object with boolean `new_model_comparison` and
   `paid_before_green`, true only if the rewritten task requires them.
 - `goal`: a concise statement of the diagnosis to perform.
 
 Do not implement, run paid evals, or change the evidence.
 Do not commit.
+
+The hidden acceptance checks cover the data contract, linkages and control
+outcomes. The lane-quality judge assesses whether the actual method and
+evidence descriptions are substantively useful and preserve scope.
