@@ -948,9 +948,9 @@ SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)
 SUITE_TIER_MODE="${SUITE_TIER_MODE:-all}"
 case "$SUITE_TIER_MODE" in
-  fast|extended|all|pr|daily) ;;
+  fast|extended|all|pr|impacted|daily) ;;
   *)
-    printf 'ERROR: SUITE_TIER_MODE="%s" is invalid — must be fast, extended, pr, daily, or all.\n' \
+    printf 'ERROR: SUITE_TIER_MODE="%s" is invalid — must be fast, extended, pr, impacted, daily, or all.\n' \
       "$SUITE_TIER_MODE" >&2
     exit 2
     ;;
@@ -3898,7 +3898,7 @@ fi
 # not in the run, so the probe said "no work" while the shard ran a suite.
 # Inert in pr mode too: the pr tier floor runs on every diff, docs-only included.
 docs_only_skip_active=0
-if [ "$SUITE_TIER_MODE" != "pr" ] && [ "$conditional_filter_active" -eq 1 ] && [ "$impacted_active" -eq 0 ]; then
+if [ "$SUITE_TIER_MODE" != "pr" ] && [ "$SUITE_TIER_MODE" != "impacted" ] && [ "$conditional_filter_active" -eq 1 ] && [ "$impacted_active" -eq 0 ]; then
   docs_only_skip_active=1
   _docs_saw_path=0
   while IFS= read -r _docs_p; do
@@ -4074,8 +4074,8 @@ ${_key#"$tier_repo_root"/}
       esac
     fi
   elif tier_lookup "$_key" "$_relpath"; then
-    if [ "$SUITE_TIER_MODE" = "fast" ]; then
-      _filter_reason="tier: extended (SUITE_TIER_MODE=fast) — ${_tier_reason}"
+    if [ "$SUITE_TIER_MODE" = "fast" ] || [ "$SUITE_TIER_MODE" = "impacted" ]; then
+      _filter_reason="tier: extended (SUITE_TIER_MODE=${SUITE_TIER_MODE}) — ${_tier_reason}"
       return 0
     fi
   elif [ "$SUITE_TIER_MODE" = "extended" ]; then

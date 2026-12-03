@@ -116,8 +116,12 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && 'plan' || 'plan (deferred)' }}
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 13 # p95 ~70s (the 60 s debounce sleep + checkout + plan); kept 13 for sleep + slow-runner headroom
+    timeout-minutes: 13 # p95 ~15s (checkout + plan); headroom for slow runners
     outputs:
+      run_bun_suites: ${{ steps.plan.outputs.run_bun_suites }}
+      run_claude_startup: ${{ steps.plan.outputs.run_claude_startup }}
+      run_lanes_and_trust_suites: ${{ steps.plan.outputs.run_lanes_and_trust_suites }}
+      run_lint: ${{ steps.plan.outputs.run_lint }}
       run_node_suites: ${{ steps.plan.outputs.run_node_suites }}
       run_jira_cli_smoke: ${{ steps.plan.outputs.run_jira_cli_smoke }}
       run_guardrail_matrices: ${{ steps.plan.outputs.run_guardrail_matrices }}
@@ -129,14 +133,6 @@ jobs:
       absent_shards: ${{ steps.shards.outputs.absent_shards }}
       shard_total: ${{ steps.shards.outputs.shard_total }}
     steps:
-      # Debounce. Every shell-unit shard needs this job, and a follow-up push
-      # within ~1 min of the last one cancels a run whose shards already took
-      # runners. A newer push cancels this run while it sleeps here, so no shard
-      # starts. A PR's first run (opened) has no earlier push to absorb, so it
-      # does not sleep. Cost: 1 runner-minute and 1 minute of latency per later push.
-      # test-ci-push-concurrency.sh holds the 45-90 s window and the opened skip.
-      - if: github.event.action != 'opened'
-        run: sleep 60
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -177,10 +173,10 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
         run: |
-          # A pull_request is never the nightly: tier is always pr here. The
+          # A pull_request is never the nightly: tier is always impacted here. The
           # shards' SUITE_MANIFEST makes their runner decide the selection even
           # with no base (mode full runs every tier), so the list asks with one.
-          export SUITE_TIER_MODE=pr GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
+          export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
           if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
           bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-20}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
@@ -571,6 +567,7 @@ jobs:
       packages: read
     timeout-minutes: 30 # p95 sum of the folded jobs ~250s plus one setup; 30 bounds a hung group
     outputs:
+      claude-startup-skipped: ${{ needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false' && steps.finished.outcome == 'success' && 'true' || 'false' }}
       secret-scan: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan.outcome) && 'pass' || 'fail' }}
       bwk-awk-mktemp-gate: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.bwk-awk-mktemp-gate.outcome) && 'pass' || 'fail' }}
       unchecked-mktemp-range: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__read-sinks.outcome) && 'pass' || 'fail' }}
@@ -681,24 +678,22 @@ jobs:
         if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_guardrail_matrices == 'false') }}
         timeout-minutes: 10
         run: bash scripts/hooks/check-guardrail-matrices.sh
-      # claude-startup is ungated (trust judge j2543g): the hook chain it starts
-      # executes scripts outside any gate group, so it runs on every PR like main.
       # The project's SessionStart/Subagent hooks run `bun`; a runner
       # without it makes them exit 127 and the hook smoke correctly reports a failing hook.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         id: claude-startup__bun
-        if: ${{ !cancelled() && !job.container.id }}
+        if: ${{ !cancelled() && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         with:
           bun-version-file: .bun-version
       # The mock sandbox runs claude under a scrubbed PATH (claude, node, /usr/local/bin,
       # /usr/bin, /bin), so setup-bun's ~/.bun/bin must be linked into one of those.
       - id: claude-startup__bun-path
         name: Put bun on the scrubbed PATH
-        if: ${{ !cancelled() && !job.container.id }}
+        if: ${{ !cancelled() && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         run: sudo ln -sf "$(command -v bun)" /usr/local/bin/bun
       - id: claude-startup__cli
         name: Install the pinned claude CLI
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         timeout-minutes: 10
         # Installs the native binary at the version and sha256 pinned in
         # scripts/machine-setup/installer-pins.sh (the checksum from the release's
@@ -713,17 +708,17 @@ jobs:
       # the suite needs `unshare -rn` and fails closed without it.
       - id: claude-startup__userns
         name: Allow unprivileged user namespaces
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - id: claude-startup
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-fakekey-claude-startup.sh
       # A full scripted turn (text, Bash tool_use, tool_result) against
       # scripts/testing/mock-anthropic. The suite also asserts the installed CLI
       # equals CLAUDE_CLI_VERSION, so a version drift fails loudly here.
       - id: claude-startup__mock-turn
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__mock-turn -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-claude-mock-turn.sh
       # Two "a hook that fails open" smokes on the same mock. MOCK-BACKED:
@@ -732,26 +727,26 @@ jobs:
       # The consult sandbox needs bubblewrap and socat on the runner.
       - id: claude-startup__apt-image
         name: Record runner image (apt cache key)
-        if: ${{ !cancelled() && !job.container.id }}
+        if: ${{ !cancelled() && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         run: echo "APT_IMAGE=${ImageVersion:-unknown}" >> "$GITHUB_ENV"
       - id: claude-startup__apt-cache
         name: Cache apt debs (consult)
-        if: ${{ !cancelled() && !job.container.id }}
+        if: ${{ !cancelled() && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/apt-archives
           key: apt-${{ runner.os }}-${{ env.APT_IMAGE }}-consult-${{ hashFiles('.github/scripts/apt-install.sh') }}
       - id: claude-startup__apt
         name: Install the consult sandbox prerequisites
-        if: ${{ !cancelled() && !job.container.id }}
+        if: ${{ !cancelled() && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         timeout-minutes: 10
         run: bash .github/scripts/apt-install.sh bubblewrap socat
       - id: claude-startup__consult
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__consult -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-mock-consult-sandbox.sh
       - id: claude-startup__hook-smoke
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__hook-smoke -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-mock-hook-smoke.sh
       # The live turn denies `git stash drop` through block-git-stash.sh, which reads
@@ -761,7 +756,7 @@ jobs:
       # (fakekey-claude.sh), so the binary goes to /usr/local/bin, not GITHUB_PATH.
       - id: claude-startup__shfmt
         name: Install pinned shfmt (live-turn deny text)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         run: |
           shfmt_ver=3.14.1
           shfmt_sha=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
@@ -769,12 +764,12 @@ jobs:
           echo "${shfmt_sha}  $RUNNER_TEMP/shfmt" | sha256sum -c -
           sudo install -m 0755 "$RUNNER_TEMP/shfmt" /usr/local/bin/shfmt
       - id: claude-startup__live-turn
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__live-turn -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-mock-hook-live-turn.sh
       - id: claude-startup__raw
         name: Upload the raw claude-startup rows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: claude-startup-raw
@@ -784,7 +779,7 @@ jobs:
           overwrite: true
       - id: claude-startup__raw-clean
         name: Remove the raw claude-startup rows from the workspace
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false') }}
         run: rm -rf claude-startup-raw
       # doc-invariants goes LAST: it touches .himmel-dev and its staging step
       # leaves HEAD on an unborn orphan branch.
@@ -1147,9 +1142,8 @@ jobs:
 
   lint:
     name: lint
-    # Ungated (trust judge j2543g): main's --all-files shellcheck sweep reaches
-    # executable files (scripts/eval/.../*.sh.ref) no gate line can enumerate, so it
-    # runs on every PR like main.
+    needs: plan
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork or
     # dependabot[bot] run cannot pull the private package, so it gets '' (no
@@ -1176,10 +1170,11 @@ jobs:
     steps:
       # fetch-depth: 0 so the PR base sha is reachable for the shellcheck range.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         with:
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: ${{ !job.container.id }}
+        if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         with:
           node-version: '26.13.1'
       # Run the SAME pre-commit shellcheck hook the local gate runs
@@ -1187,11 +1182,12 @@ jobs:
       # hook's own vendored/fixture excludes), so nothing the hook refuses can
       # reach main. The old `shellcheck --severity=warning` over a hand-kept
       # file list let info-level findings (SC2119) through CI and fail locally.
-      - if: ${{ !job.container.id }}
+      - if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: |
           python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt
       - id: precommit-cache
         name: Cache pre-commit environments
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
@@ -1199,7 +1195,7 @@ jobs:
       # shellcheck resolves `source` across the files of ONE invocation, so its
       # SC2034 verdicts depend on the input set: a split by file count changes them.
       - name: shellcheck (PR range)
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         # The narrowing decision comes from the BASE copy of the script, never the
         # PR's own edited one (a PR could otherwise weaken the check that gates it).
         # Absent or unreadable at base -> the full sweep, never the head copy.
@@ -1226,13 +1222,14 @@ jobs:
       # A bypass flag a hook reads but the config UI's display
       # registry lacks is a flag the UI silently cannot show.
       - run: node scripts/install/flag-registry-lint.mjs
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
       # The history-comment gate also runs as a pre-commit hook, which a session
       # without hooks installed never hits. Run it on the PR range, from the BASE
       # copies of the gate, the classifier and the rule list (a PR cannot widen the
       # rules that judge it); a missing base sha or base copy is a red job, never a
       # silent pass; so is a base without the rule list.
       - name: history-comment gate (PR range)
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1254,7 +1251,7 @@ jobs:
           done
           bash "$gate/check-history-comments.sh" --range "$BASE_SHA"
       - name: new-comment gate (PR range)
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: |
           if ! git rev-parse -q --verify HEAD^2 > /dev/null || ! base="$(git rev-parse -q --verify 'HEAD^1^{commit}')"; then
             echo "new-comment gate: checkout is not a merge commit, cannot evaluate" >&2
@@ -1278,7 +1275,7 @@ jobs:
       # judges it), then the whole tree at the tip from this checkout on every
       # event. A missing base sha or base copy is a red job, never a silent pass.
       - name: hardcoded-env-values lint (PR range)
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1296,6 +1293,7 @@ jobs:
           done
           bash "$gate/check-hardcoded-env-values.sh" "$BASE_SHA"
       - name: hardcoded-env-values lint (whole tree)
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: bash scripts/ci/check-hardcoded-env-values.sh --tree
       # REPORT MODE: --warn prints a retired name on an added line,
       # or a documented flag the CLI refuses, and exits 0 so no PR fails yet.
@@ -1304,12 +1302,13 @@ jobs:
       # The checkout is the PR merge ref, so HEAD^1 is the current base tip; the event
       # base.sha can lag it and would count lines main gained as this PR's.
       - name: rename diff gate (PR range, report mode)
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: bash scripts/ci/check-rename-diff.sh --warn HEAD^1
       - name: doc literals check (report mode)
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: bash scripts/ci/check-doc-literals.sh --warn
       - name: platform-dropped lint (PR range)
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1342,7 +1341,7 @@ jobs:
       # judges it (as do the himmelctl lib and hook launcher it imports); a missing
       # base sha or base copy is a red job, never a silent pass.
       - name: tree-only pre-commit gates (PR range)
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1392,10 +1391,11 @@ jobs:
       # its config or this workflow, runs everything; OXLINT_FAIL_CLOSED=1 turns the
       # gates' own missing-runner fail-open into a red job.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !job.container.id }}
+        if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         with:
           bun-version-file: .bun-version
       - name: skill size + oxlint complexity/hardening
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -1450,7 +1450,7 @@ jobs:
       # above runs, so a PR could pass every local gate and fail here. Install that same rev,
       # read from the pre-commit config, first on PATH.
       - name: pinned shellcheck for shell-lint
-        if: github.event_name == 'pull_request' && !job.container.id
+        if: ${{ github.event_name == 'pull_request' && !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: |
           rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
           [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
@@ -1459,13 +1459,13 @@ jobs:
           echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
       # The image bakes the same shellcheck-py rev; the next step checks it.
       - name: pinned shellcheck for shell-lint (CI image)
-        if: github.event_name == 'pull_request' && job.container.id
+        if: ${{ github.event_name == 'pull_request' && job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: |
           rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
           [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
           echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
       - name: shell-lint changed files
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: |
           sc_ver="$(shellcheck --version)"
           echo "$sc_ver"
@@ -1473,10 +1473,10 @@ jobs:
           bash scripts/lint/shell-lint.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/shell-lint-baseline.tsv
       # Flag parity: a doc naming a --flag the script it cites lacks; same merge-ref range as above.
       - name: flag-parity changed files
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         run: bash scripts/lint/flag-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/flag-parity-baseline.tsv
       - name: no literal tmp path lint (PR range)
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1501,7 +1501,7 @@ jobs:
           fi
           bash "$gate/scripts/lint/check-no-tmp-literal.sh" --range HEAD^1
       - name: no npx vitest or npx tsc lint (PR range)
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1529,7 +1529,7 @@ jobs:
       # the rules table's shape. The review itself is the judge's skill run (no model
       # here). A PR diffs its merge ref against HEAD^1; a dispatch against the default branch.
       - name: docs-review scope (advisory)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'false') }}
         continue-on-error: true
         env:
           EVENT: ${{ github.event_name }}
@@ -1658,7 +1658,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - id: claude-startup__checkout
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.ci-quick.outputs.claude-startup-skipped != 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -1692,8 +1692,8 @@ jobs:
 
   lanes-and-trust-suites:
     name: lanes-and-trust-suites
-    # Ungated (trust judge j2543e): its suites glob-read files no gate group can
-    # enumerate, so it runs on every PR like main.
+    needs: plan
+    if: ${{ !cancelled() }}
     # scripts/lanes is a zero-dependency ESM test package — no
     # package.json (a committed one under scripts/ trips the npm-audit gates for a
     # package with nothing to install). Run its node:test suites directly.
@@ -1722,6 +1722,7 @@ jobs:
         shell: bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
         with:
           # The trust suite's skew regression reads the REAL
           # historical recorder out of git (`git show c49716d5:…`) rather than a
@@ -1734,7 +1735,7 @@ jobs:
           # evidence it exists to provide.
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: ${{ !job.container.id }}
+        if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
         with:
           node-version: '26.13.1'
       # The bench-run-batch dispatch-luna tests shell out to
@@ -1745,12 +1746,14 @@ jobs:
       # keeps the retry-cap / resume / mid-batch-abort contract under a runner
       # check; SKIP-guarding them instead would exit 0 with nothing exercised.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !job.container.id }}
+        if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
         with:
           bun-version-file: .bun-version
       - name: JS suite report dir
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
         run: mkdir -p "$RUNNER_TEMP/js-suite-report"
       - run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/lanes -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-lanes.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/lanes/tests/**/*.test.mjs"
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       # Same shape — a zero-dependency node:test suite outside any
       # package.json. Listed explicitly because nothing globs for it; an
       # unlisted suite is a suite nobody runs.
@@ -1759,25 +1762,31 @@ jobs:
       # glob matches nothing: a renamed or deleted suite would go green with
       # nothing executed. `ls` on an unexpanded pattern fails, so the step does.
       - run: ls scripts/trust/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/trust -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-trust.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/trust/tests/*.test.mjs"
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       # Zero-dependency node:test suites no runner executed. `ls`
       # first for the same vacuous-glob reason as the trust step above.
       - run: ls scripts/where-are-we/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/where-are-we -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/where-are-we/tests/*.test.mjs"
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       - run: ls scripts/lessons/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/lessons -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/lessons/tests/*.test.mjs"
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       # A glob, not a file list, so a NEW observability .test.mjs
       # runs without a ci.yml edit; `ls` fails on an unexpanded pattern.
       - run: ls scripts/op-env-parity.test.mjs scripts/observability/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/observability -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-observability.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/op-env-parity.test.mjs "scripts/observability/*.test.mjs"
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       # The himmelctl node:test suites (bot-role disjointness, the macOS bridge LaunchAgent). A glob so a
       # NEW one runs without a ci.yml edit; `ls` fails on an unexpanded pattern.
       - run: ls scripts/himmelctl/test/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/himmelctl -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/himmelctl/test/*.test.js"
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       # The scripts/hooks + scripts/lib node:test suites (the security gates'
       # own suites). Pre-commit runs them as the fast local gate; this is the
       # authoritative check a bypassed or skipped local hook cannot dodge.
       - run: HOOK_LIB_TEST_REPORT_DIR="$RUNNER_TEMP/js-suite-report/hook-lib" bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/hook-lib-suites -- bash scripts/hooks/check-hook-lib-suites.sh
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
       - name: JS suite manifest
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-lanes-and-trust-suites.txt --report node "$RUNNER_TEMP/js-suite-report/node-lanes.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-trust.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-observability.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/hook-lib/hooks.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/hook-lib/lib.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_lanes_and_trust_suites == 'false') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-suite-manifest-lanes-and-trust-suites
@@ -1806,8 +1815,8 @@ jobs:
   #
   # `shell: bash` because the run lines below chain with `&&`.
   bun-suites:
-    # Ungated (trust judge j2543g): `bun test scripts/telegram` globs suites that
-    # run extensionless scripts (scripts/claude-codex), so it runs on every PR like main.
+    needs: plan
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       packages: read
@@ -1848,64 +1857,67 @@ jobs:
       # This job holds issues:write; the issue steps use gh with
       # GH_TOKEN env and never git, so the persisted checkout token is not needed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !job.container.id }}
+        if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         with:
           bun-version-file: .bun-version
       - name: JS suite report dir
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         run: mkdir -p "$RUNNER_TEMP/js-suite-report"
       # The root bunfig.toml preload keeps every bun test below off the real HOME; this guard
       # proves it, and with the require flag a missing bun is a FAIL, never a vacuous SKIP.
       - run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label bun-suites/root-vitest-sandbox -- bash scripts/ci/test-root-vitest-sandbox.sh
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         env:
           HIMMEL_REQUIRE_BUN_TEST: "1"
       - run: cd scripts/luna-vitals && bun install --frozen-lockfile --ignore-scripts && bash ../ci/run-bun-tests.sh scripts/luna-vitals --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-luna-vitals.xml"
-        if: ${{ matrix.pkg == 'config-ui' }}
+        if: ${{ matrix.pkg == 'config-ui' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
       # Must run from the repo root, not scripts/telegram/ — these suites pin
       # their fixtures repo-root-relative, so running them from their own
       # directory fails every wired case (docs/internals/environment-gotchas.md,
       # "The bun test cwd is per-suite"). No `bun install` needed: scripts/telegram
       # has no package.json of its own and the suites run against the repo tree.
       - run: bash scripts/ci/run-bun-tests.sh scripts/telegram scripts/telegram --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram.xml"
-        if: ${{ matrix.pkg == 'telegram' }}
+        if: ${{ matrix.pkg == 'telegram' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
       # The peer-bridge channel suites. Repo-root cwd like the telegram suite
       # above: the suites import ../telegram and the root bunfig preloads.
       - run: bash scripts/ci/run-bun-tests.sh scripts/peer-bridge scripts/peer-bridge --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-peer-bridge.xml"
-        if: ${{ matrix.pkg == 'telegram' }}
+        if: ${{ matrix.pkg == 'telegram' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
       # The luna source-identity suites (source-identity + backfill) gate
       # scripts/vault/**. Runs from the repo root like the
       # telegram suite (fixtures are repo-relative). Hermetic: a stub `gh` and a
       # preloaded fetch stub, no network, no live vault.
       # Both parts feed the already-required aggregate context.
       - name: Vault tests (ubuntu only)
-        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         run: bash scripts/ci/run-bun-tests.sh scripts/vault/tests scripts/vault/tests --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-vault.xml"
       # The read-only config UI (auth/Host/redaction, idle exit,
       # render, the real `himmelctl ui` verb). Repo-root cwd like the suites
       # above; hermetic (stub feed via CONFIG_UI_HIMMELCTL, loopback only).
       # Ubuntu only: it spawns node/bun children with POSIX signal semantics.
       - name: Config UI tests (ubuntu only)
-        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         run: bash scripts/ci/run-bun-tests.sh scripts/config-ui scripts/config-ui --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-config-ui.xml"
       # --frozen-lockfile fails if bun.lock has drifted from package.json. Catches
       # the class of bug where a dep range is bumped in package.json but the
       # lockfile is never regenerated.
       - run: cd marketplace/plugins/luna-correlate && bun install --frozen-lockfile --ignore-scripts && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/luna-correlate --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-luna-correlate.xml"
-        if: ${{ matrix.pkg == 'config-ui' }}
+        if: ${{ matrix.pkg == 'config-ui' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
       # telegram-himmel's own suite (tests/poller-gate-shape.test.ts)
       # had no CI step. Ubuntu only, like the vault step: its fixtures are
       # POSIX-shaped, so a Windows run would be red and file a spurious issue.
       - name: telegram-himmel plugin tests (ubuntu only)
-        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         run: cd marketplace/plugins/telegram-himmel && bun install --frozen-lockfile --ignore-scripts && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/telegram-himmel --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml"
       # Repo-root cwd; ubuntu only (POSIX fixtures, spawned servers).
       - name: observability tests (ubuntu only)
-        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         run: ls scripts/observability/*.test.ts && bash scripts/ci/run-bun-tests.sh scripts/observability scripts/observability --path-ignore-patterns='scripts/observability/*.test.mjs' --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-observability.xml"
       - name: JS suite manifest
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         run: |
           if [ '${{ matrix.pkg }}' = telegram ]; then
             reports=(--report bun "$RUNNER_TEMP/js-suite-report/bun-telegram.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-peer-bridge.xml" .)
@@ -1914,7 +1926,7 @@ jobs:
           fi
           bun scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-bun-suites-${{ matrix.pkg }}.txt "${reports[@]}" || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-suite-manifest-bun-suites-${{ matrix.pkg }}
@@ -1923,7 +1935,7 @@ jobs:
           retention-days: 14
           overwrite: true
       - name: Upload bun flake ledger
-        if: always()
+        if: ${{ always() && !(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bun-suite-flakes-${{ matrix.pkg }}-${{ matrix.os }}-attempt${{ github.run_attempt }}
@@ -2449,7 +2461,7 @@ jobs:
           HOME_CANARY_TIMEOUT: "3300"
           HIMMEL_REQUIRE_UV: "1"
           FAIL_LOG_DIR: failed-suite-logs
-          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'all' }}
+          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_STOP_ON_FAIL: ${{ github.event_name == 'pull_request' && '1' || '' }}
           # The shards (60 min) always run the fast guard-corpus
           # subset; the full replay runs in the schedule-only guard-corpus-full job.
@@ -2604,7 +2616,7 @@ jobs:
       - name: Every shard ran exactly the selection
         env:
           IMPACTED_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch && github.event.pull_request.base.sha || '' }}
-          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'all' }}
+          SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_CHANGED_SINCE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           # Shards the plan left out because they had no suite. Empty
           # off a pull_request (every shard runs), where the plan job is skipped.

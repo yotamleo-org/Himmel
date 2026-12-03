@@ -9,3 +9,7 @@ scripts/observability/test-exit-codes.sh	^(scripts/observability/exit-codes\.jso
 scripts/handover/chief-kit/test-model-check-report.sh	^marketplace/plugins/pstack/skills/statechart/scripts/
 scripts/cr/test-impacted-suites.sh	^(scripts/observability/exit-codes\.json|marketplace/plugins/pstack/skills/statechart/scripts/)
 scripts/lanes/tests/pstack-plugin.test.mjs	^marketplace/plugins/pstack/(skills/|docs/|LICENSE$|vendor-hashes\.json$)
+scripts/parity/test-ws5-invariants.sh	^(CLAUDE\.md|\.claude/settings\.json|\.github/workflows/.*\.ya?ml|(.*/)?hooks\.json|.*\.(py|mts|tsx|service|timer|plist))$
+scripts/lint/test-check-rule-tags.sh	^(CLAUDE\.md|docs/handover/(worker-preface|chief-template)\.md|\.pre-commit-config\.yaml|scripts/lint/list-enforced-rules\.sh)$
+scripts/lint/test-check-swallowed-errors.sh	^(scripts/(hooks|cr|handover|ci)/.*\.sh|scripts/lint/swallowed-errors-baseline\.txt)$
+scripts/handover/chief-kit/test-gen-briefs.sh	^(docs/handover/|scripts/handover/chief-kit/)

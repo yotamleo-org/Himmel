@@ -130,6 +130,46 @@ exit 0
 '; commit_case selfedit
 verdict selfedit ALL
 
+reset; w .github/workflows/ci.yml 'name: CI
+'; w scripts/zzok.sh '#!/usr/bin/env bash
+echo ok
+'; commit_case ci_yml_scoped
+verdict ci_yml_scoped FILES scripts/zzok.sh
+
+reset; w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck
+  - repo: local
+    hooks:
+      - id: alpha
+'; git add -A && git commit -q -m pc_base; PCBASE=$(git rev-parse HEAD)
+w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck
+  - repo: local
+    hooks:
+      - id: beta
+'; w scripts/zzok.sh '#!/usr/bin/env bash
+echo ok
+'; commit_case pc_other_hook
+BASE=$PCBASE verdict pc_other_hook FILES scripts/zzok.sh
+
+git checkout -q -f "$PCBASE" && git clean -fdxq
+w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+  - repo: local
+    hooks:
+      - id: alpha
+'; commit_case pc_shellcheck_rev
+BASE=$PCBASE verdict pc_shellcheck_rev ALL
+
 # noop: a comment-only touch of a lib still pulls in its consumer
 reset; printf '# touched\n' >> scripts/lib/gh-ci-cache.sh; commit_case noop
 verdict noop FILES scripts/lib/gh-ci-cache.sh scripts/lib/check-ci-watch.sh

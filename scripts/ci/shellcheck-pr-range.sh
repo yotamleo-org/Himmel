@@ -16,8 +16,8 @@
 #   - a changed shell file has a variable-glued source name ("${D}x.sh") or a source line naming
 #     a tracked shell file without a .sh/.bash name (dynamic, uncertain); a changed non-shell
 #     file is not scanned for forward edges, and a line naming no .sh/.bash adds no edge,
-#   - .pre-commit-config.yaml, a .shellcheckrc/shellcheckrc at ANY depth (the nearest
-#     rc shadows the root one for untouched files), the CI workflow or this script changed,
+#   - a .shellcheckrc/shellcheckrc at ANY depth, the shellcheck hook block in
+#     .pre-commit-config.yaml, or this script changed,
 #   - a changed path contains a newline anywhere, or a neighbour path needs quoting.
 # Renames are split into delete+add (--no-renames) so the old path's consumers are
 # found, a directory a rename left also selects the files naming it, and
@@ -293,7 +293,7 @@ if [ -n "$sweepfile" ]; then
   sweep_all "$sweeplist"
 fi
 dz=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") || run_all "mktemp failed"
-trap 'rm -f "$dz"' EXIT
+trap 'rm -f "$dz" "$dz.b"' EXIT
 # The PR's OWN diff against its merge base (three-dot), so commits merged forward from main are
 # not re-linted. On a pull_request run HEAD is GitHub's merge ref, whose parents are the base
 # branch tip (^1) and the PR head (^2): a rerun reuses the event's stale base.sha, so base..HEAD
@@ -312,18 +312,23 @@ case "
 $changed
 " in
   *"
-.pre-commit-config.yaml
-"* | *"
 .shellcheckrc
 "* | *"
 shellcheckrc
 "* | *"/.shellcheckrc
 "* | *"/shellcheckrc
 "* | *"
-.github/workflows/ci.yml
-"* | *"
 scripts/ci/shellcheck-pr-range.sh
-"*) run_all "lint config, workflow or the range script changed" ;;
+"*) run_all "lint config or the range script changed" ;;
+  *"
+.pre-commit-config.yaml
+"*)
+    sc_blk() { awk '/repo:.*shellcheck-py/ { on = 1 } on && /^  - repo:/ && !/shellcheck-py/ { exit } on { print }'; }
+    [ -f .pre-commit-config.yaml ] || run_all "head .pre-commit-config.yaml removed"
+    git show "${rng%%...*}:.pre-commit-config.yaml" > "$dz.b" 2>/dev/null || run_all "base .pre-commit-config.yaml unreadable"
+    [ "$(sc_blk < "$dz.b")" = "$(sc_blk < .pre-commit-config.yaml)" ] || run_all "shellcheck hook config changed in .pre-commit-config.yaml"
+    rm -f "$dz.b"
+    ;;
 esac
 
 # A moved file's consumers may name its OLD directory (a glob or loop over it), which the

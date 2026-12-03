@@ -240,10 +240,10 @@ tests_under() { # tests_under <ERE of dirs> — tracked test files under those d
   grep -E "^($1)/" "$TRACKED" | grep -E '(\.test\.|\.spec\.|/tests?/|/test-[^/]*$)' | grep -E '\.(ts|js|mjs|sh)$' || true  # pipefail-ok: filtered listing
 }
 EF="$SB/entries.txt"
-printf '%s\n' scripts/testing/test-fakekey-claude-startup.sh scripts/testing/test-claude-mock-turn.sh \
-  scripts/testing/test-mock-consult-sandbox.sh scripts/testing/test-mock-hook-smoke.sh \
-  scripts/testing/test-mock-hook-live-turn.sh > "$EF"
-# A1 (claude_startup) is gone: the job is ungated.
+printf '%s\n' scripts/machine-setup/installer-pins.sh scripts/testing/test-fakekey-claude-startup.sh \
+  scripts/testing/test-claude-mock-turn.sh scripts/testing/test-mock-consult-sandbox.sh \
+  scripts/testing/test-mock-hook-smoke.sh scripts/testing/test-mock-hook-live-turn.sh > "$EF"
+audit_case A1 claude_startup "$EF"
 printf '%s\n' scripts/hooks/check-guardrail-matrices.sh > "$EF"
 audit_case A2 guardrail_matrices "$EF"
 printf '%s\n' scripts/guardrails/check-git-env-scrub.sh > "$EF"
@@ -255,37 +255,72 @@ printf '%s\n' scripts/hooks/check-lockfile-integrity.sh scripts/hooks/check-uv-l
 audit_case A5 deps_audit "$EF"
 printf '%s\n' scripts/check-plugin-drift.sh scripts/lib/vm-mode.sh > "$EF"
 audit_case A6 plugin_version_bump "$EF"
-# A7 (lint) is gone: the job is ungated.
-# A8 (lanes_and_trust) is gone: the job is ungated. The A8 test below
-# pins that no gate group or ci.yml output brings it back.
+printf '%s\n' scripts/install/flag-registry-lint.mjs scripts/lint/check-history-comments.sh \
+  scripts/lint/check-new-comments.sh scripts/ci/check-hardcoded-env-values.sh \
+  scripts/lint/check-platform-dropped.sh scripts/lint/check-mcp-sdk-v1.sh \
+  scripts/hooks/check-fail-open-lint.sh scripts/install/bundle-registry-lint.mjs \
+  scripts/hooks/check-pip-hashes.sh scripts/lint/skill-lint.sh \
+  scripts/hooks/check-oxlint-complexity.sh scripts/hooks/check-oxlint-hardening.sh \
+  scripts/lint/check-test-honesty.sh scripts/lint/shell-lint.sh scripts/lint/flag-parity.sh \
+  scripts/lint/check-no-tmp-literal.sh scripts/lint/check-no-npx-test-tools.sh \
+  scripts/ci/shellcheck-pr-range.sh > "$EF"
+audit_case A7 lint "$EF"
+{
+  tests_under 'scripts/lanes|scripts/trust|scripts/where-are-we|scripts/lessons|scripts/observability|scripts/himmelctl|scripts/hooks|scripts/lib' | grep -vE '\.test\.ts$' || true
+  printf '%s\n' scripts/op-env-parity.test.mjs scripts/hooks/check-hook-lib-suites.sh
+} > "$EF"
+audit_case A8 lanes_and_trust_suites "$EF"
 tests_under 'scripts/jira|scripts/bitbucket|scripts/himmel-run|scripts/ci-orchestrator|plugins/himmel-gh|plugins/himmel-jira|marketplace/plugins/himmel-bus|marketplace/plugins/luna-mcp' > "$EF"
 audit_case A9 node_suites "$EF"
-# A10 (bun_suites) is gone: the job is ungated.
-# A11 control: the audit sees the one-hop reference the judge found (a vacuous
-# closure would pass every A case above).
+tests_under 'scripts/luna-vitals|scripts/telegram|scripts/peer-bridge|scripts/vault|scripts/config-ui|scripts/observability|marketplace/plugins/luna-correlate|marketplace/plugins/telegram-himmel' | grep -vE '\.test\.mjs$' > "$EF" || true
+audit_case A10 bun_suites "$EF"
 printf '%s\n' scripts/testing/test-fakekey-claude-startup.sh > "$EF"
 if audit_closure "$EF" | grep -qx 'scripts/lanes/plugin-profiles.mjs'; then
   pass "A11 audit closure reaches scripts/lanes/plugin-profiles.mjs from test-fakekey-claude-startup.sh"
 else fail "A11 audit closure missed a known reference (vacuous audit)"; fi
-# A8: structural pin. Jobs whose suites glob or run files no
-# gate group can enumerate stay ungated: parse each job's block in ci.yml for a
-# plan dependency or an if: on the plan outputs, and require no gate group of
-# their old name and no run_<group> plan output.
-job_block() { # job_block <job> — the lines of one top-level job in ci.yml
+job_block() {
   awk -v j="  $1:" '$0 == j { on = 1; next } on && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { exit } on { print }' "$CI_YML"
 }
 plan_gated() { grep -qE 'needs:[[:space:]]*(\[[^]]*)?plan|needs\.plan'; }
 if printf '    needs: plan\n' | plan_gated && printf "    if: \${{ needs.plan.outputs.run_x == 'false' }}\n" | plan_gated; then
-  pass "A8 control: the matcher detects a plan dependency"
-else fail "A8 control: the matcher missed a plan dependency (vacuous pin)"; fi
-for pair in lanes-and-trust-suites:lanes_and_trust lint:lint claude-startup:claude_startup bun-suites:bun_suites; do
+  pass "A12 control: the matcher detects a plan dependency"
+else fail "A12 control: the matcher missed a plan dependency (vacuous pin)"; fi
+for pair in lanes-and-trust-suites:lanes_and_trust_suites lint:lint ci-quick:claude_startup bun-suites:bun_suites; do
   job=${pair%%:*}; grp=${pair##*:}
   blk=$(job_block "$job")
-  if [ -z "$blk" ]; then fail "A8 job $job not found in ci.yml (vacuous pin)"
-  elif printf '%s\n' "$blk" | plan_gated; then fail "A8 job $job depends on plan or gates on its outputs again"
-  elif grep -qE "^${grp}[[:space:]]" "$INPUTS_SRC" || grep -q "run_${grp}" "$CI_YML"; then fail "A8 gate group $grp is back (gate line or ci.yml output)"
-  else pass "A8 job $job is ungated"; fi
+  if [ -z "$blk" ]; then fail "A12 job $job not found in ci.yml"
+  elif ! printf '%s\n' "$blk" | plan_gated || ! printf '%s\n' "$blk" | grep -q "needs.plan.outputs.run_${grp}"; then fail "A12 job $job does not gate on needs.plan.outputs.run_${grp}"
+  elif ! grep -qE "^${grp}[[:space:]]" "$INPUTS_SRC" || ! grep -q "run_${grp}: \${{ steps.plan.outputs.run_${grp} }}" "$CI_YML"; then fail "A12 gate group $grp missing from pr-job-gates.txt or plan job outputs"
+  else pass "A12 job $job gates on run_${grp}"; fi
 done
+mkdir -p "$SB/scripts/eval" "$SB/scripts/install" "$SB/marketplace/plugins/himmel-ops/hooks"
+printf '#!/usr/bin/env bash\n' > "$SB/scripts/claude-codex"
+printf '#!/usr/bin/env bash\n' > "$SB/scripts/eval/sample.sh.ref"
+printf '{}\n' > "$SB/scripts/install/manifest.json"
+printf '{}\n' > "$SB/marketplace/plugins/himmel-ops/hooks/hooks.json"
+g checkout -q "$BASE"
+cp "$PLAN_SRC" "$SB/scripts/ci/pr-plan.sh"
+cp "$INPUTS_SRC" "$SB/scripts/ci/pr-job-gates.txt"
+g add -A; g commit -q -m "chore: reader paths at base"
+BASE2=$(g rev-parse HEAD)
+g update-ref refs/remotes/origin/main "$BASE2"
+branch2() { g checkout -q -B "$1" "$BASE2"; printf '%s\n' "$3" >> "$SB/$2"; g commit -q -am "change $2"; g rev-parse HEAD; }
+H_CC=$(branch2 cc scripts/claude-codex 'echo x')
+H_REF=$(branch2 shref scripts/eval/sample.sh.ref 'echo x')
+H_MAN=$(branch2 man scripts/install/manifest.json ' ')
+H_HK=$(branch2 hk marketplace/plugins/himmel-ops/hooks/hooks.json ' ')
+out_cc=$(plan "$BASE2" "$H_CC")
+out_ref=$(plan "$BASE2" "$H_REF")
+out_man=$(plan "$BASE2" "$H_MAN")
+out_hk=$(plan "$BASE2" "$H_HK")
+if [ "$(val "$out_cc" mode)" = impacted ] && [ "$(val "$out_cc" run_bun_suites)" = true ] && [ "$(val "$out_cc" run_lint)" = true ] && [ "$(val "$out_cc" run_node_suites)" = false ] \
+   && [ "$(val "$out_ref" mode)" = impacted ] && [ "$(val "$out_ref" run_lint)" = true ] && [ "$(val "$out_ref" run_node_suites)" = false ] \
+   && [ "$(val "$out_man" mode)" = impacted ] && [ "$(val "$out_man" run_lanes_and_trust_suites)" = true ] && [ "$(val "$out_man" run_lint)" = true ] && [ "$(val "$out_man" run_node_suites)" = false ] \
+   && [ "$(val "$out_hk" mode)" = impacted ] && [ "$(val "$out_hk" run_lanes_and_trust_suites)" = true ] && [ "$(val "$out_hk" run_claude_startup)" = true ] && [ "$(val "$out_hk" run_node_suites)" = false ]; then
+  pass "P11 explicit reader rows cover claude-codex, .sh.ref, install/manifest.json, and plugin hooks.json"
+else
+  fail "P11 reader rows missed: cc=[$out_cc] ref=[$out_ref] man=[$out_man] hk=[$out_hk]"
+fi
 
 # S1-S5: scripts/ci/shard-has-work.sh against a stub run-shell-tests.sh whose
 # --list output STUB_MODE picks (the real selector is covered by its own suite).

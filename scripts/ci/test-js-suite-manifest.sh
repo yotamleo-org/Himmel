@@ -289,16 +289,17 @@ text = Path(sys.argv[1]).read_text()
 steps = yaml.safe_load(text)["jobs"]["bun-suites"]["steps"]
 expected = {part: set(suites) for part, suites in json.loads(Path(sys.argv[3]).read_text()).items()}
 witness = "scripts/ci/test-root-vitest-sandbox.sh"
+BUN_GATE = "!(needs.plan.result == 'success' && needs.plan.outputs.run_bun_suites == 'false')"
 PARTITION_IFS = (
-    "${{ matrix.pkg == 'telegram' }}",
-    "${{ matrix.pkg == 'config-ui' }}",
-    "${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}",
+    f"${{{{ matrix.pkg == 'telegram' && {BUN_GATE} }}}}",
+    f"${{{{ matrix.pkg == 'config-ui' && {BUN_GATE} }}}}",
+    f"${{{{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' && {BUN_GATE} }}}}",
 )
 errors = []
 def check(condition, message):
     if not condition: errors.append(message)
 
-def enabled(step, part, prior_success=True):
+def enabled(step, part, prior_success=True, run_bun="true"):
     cond = step.get("if")
     if cond is None: return prior_success
     if isinstance(cond, bool): return prior_success and cond
@@ -310,6 +311,7 @@ def enabled(step, part, prior_success=True):
         "matrix": SimpleNamespace(pkg=part, os="ubuntu-latest"), "cancelled": lambda: False,
         "always": lambda: True, "success": lambda: prior_success, "failure": lambda: not prior_success,
         "job": SimpleNamespace(container=SimpleNamespace(id="")),
+        "needs": SimpleNamespace(plan=SimpleNamespace(result="success", outputs=SimpleNamespace(run_bun_suites=run_bun))),
     }))
 
 def command(step):

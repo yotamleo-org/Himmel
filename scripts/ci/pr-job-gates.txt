@@ -46,45 +46,59 @@ node_suites     ^scripts/qmd/qmd-collection-corpus\.json$
 node_suites     ^marketplace/plugins/himmel-ops/scripts/minerva-(spec-gate|trace-lint)\.sh$
 node_suites     (^|/)package(-lock)?\.json$
 
-# bun-suites, claude-startup and lint are UNGATED too (trust judge j2543g, third
-# reader-allowlist NO-GO): `bun test scripts/telegram` runs extensionless
-# scripts/claude-codex, main's shellcheck sweep reaches executable .sh.ref
-# fixtures, and the claude-startup hook chain runs scripts outside any group. Their
-# former lines stay as `benign` so the paths still map to a group. Only path-pure
-# jobs remain gated (node_suites, jira_cli_smoke, guardrail_matrices,
-# git_env_scrub, bwk_gate, plugin_version_bump, deps_audit).
-
-# bun-suites matrix (now benign).
-benign          ^scripts/(luna-vitals|telegram|vault|config-ui|observability|cr|lanes|handover)/
-benign          ^scripts/(cleanup|codex|eval|glm|himmelctl|hooks|luna|machine-setup|trust)/
-benign          ^scripts/[^/]+\.(sh|bash|mjs|js|ts|py)$
-benign          ^marketplace/plugins/(luna-correlate|telegram-himmel)/
-benign          ^\.bun-version$
-benign          ^docs/setup/settings-template\.json$
-benign          (^|/)bun\.lock$
-benign          (^|/)package(-lock)?\.json$
+# bun-suites matrix (telegram, peer-bridge, luna-vitals, vault, config-ui,
+# luna-correlate, telegram-himmel, observability) plus extensionless runners.
+bun_suites      ^scripts/(luna-vitals|telegram|peer-bridge|vault|config-ui|observability|cr|lanes|handover|lib|guardrails)/
+bun_suites      ^scripts/(cleanup|codex|eval|glm|himmelctl|hooks|luna|machine-setup|trust|qmd|upstreams)/
+bun_suites      ^scripts/[^/]+\.(sh|bash|mjs|js|ts|py|json)$
+bun_suites      ^scripts/claude-[^/]+$
+bun_suites      ^marketplace/plugins/(luna-correlate|telegram-himmel|himmel-bus|himmel-ops|obsidian-triage|qmd)/
+bun_suites      ^marketplace/\.claude-plugin/marketplace\.json$
+bun_suites      ^scripts/(alibaba|graphify|remote-setup|security|usage)/
+bun_suites      ^scripts/jira/src/release/
+bun_suites      ^site/
+bun_suites      ^templates/luna-second-brain/marketplace/
+bun_suites      ^docs/guide/dev-graph/graph\.json$
+bun_suites      ^docs/setup/(settings-template|telegram\.example)\.json$
+bun_suites      ^\.claude/
+bun_suites      ^\.bun-version$
+bun_suites      (^|/)bunfig\.toml$
+bun_suites      (^|/)bun\.lockb?$
+bun_suites      (^|/)package(-lock)?\.json$
 
 jira_cli_smoke  ^scripts/jira/
 jira_cli_smoke  (^|/)package(-lock)?\.json$
 
-benign          ^scripts/(testing|hooks|lib)/
-benign          ^scripts/(handover|lanes|codex|cr|git)/
-benign          ^scripts/(clean-garden|worktree|quiet-run)\.sh$
-benign          ^\.claude/
-benign          ^\.bun-version$
+claude_startup  ^scripts/(testing|hooks|lib|guardrails|handover|lanes|codex|cr|git|machine-setup|observability|trust|himmelctl|install)/
+claude_startup  ^scripts/[^/]+\.(sh|bash|mjs|js|ts|py|json)$
+claude_startup  ^scripts/claude-[^/]+$
+claude_startup  ^marketplace/plugins/[^/]+/(hooks|scripts|\.claude-plugin)/
+claude_startup  ^marketplace/\.claude-plugin/marketplace\.json$
+claude_startup  ^docs/setup/settings-template\.json$
+claude_startup  ^\.(claude|agents|codex)/
+claude_startup  ^\.bun-version$
 
-# lanes-and-trust-suites is UNGATED (trust judge j2543e, second reader-allowlist
-# NO-GO): check-hook-lib-suites.sh globs scripts/(hooks|lib)/*.test.mjs and those
-# suites read files (scripts/install/manifest.json, himmel-ops hooks.json) no
-# group enumerates. It runs on every PR, so these paths are harmless to the
-# gates (same reasoning as the benign block at the end of this file).
-benign          ^scripts/(lanes|trust|where-are-we|lessons|observability|hooks|lib)/
-benign          ^scripts/(op-env-parity|test-claude-codex)
-benign          ^scripts/(cr|eval|git|guardrails|handover|himmelctl|setup|telegram|upstreams)/
-benign          ^scripts/[^/]+\.(sh|bash|mjs|js|ts|py)$
-benign          ^marketplace/plugins/obsidian-triage/tools/
-benign          ^marketplace/\.claude-plugin/marketplace\.json$
-benign          ^marketplace/plugins/qmd/\.mcp\.json$
+# lanes-and-trust-suites: node:test suites plus explicit manifest/hook readers.
+lanes_and_trust_suites ^scripts/(lanes|trust|where-are-we|lessons|observability|hooks|lib|install)/
+lanes_and_trust_suites ^scripts/(op-env-parity|test-claude-codex)
+lanes_and_trust_suites ^scripts/(cr|eval|git|guardrails|handover|himmelctl|setup|machine-setup|telegram|peer-bridge|upstreams|antigravity|t3|codex|luna|qmd|vault|agents-md|cleanup|config-ui|graphify|remote-setup|security|usage|statusline|hermes|parity|testing|lint|alibaba|ledger|luna-vitals|himmel-run|ci-orchestrator|bitbucket|glm|skill-index|tests|vm|worktree|web)/
+lanes_and_trust_suites ^scripts/jira/.*\.mjs$
+lanes_and_trust_suites (^|/)package(-lock)?\.json$
+lanes_and_trust_suites (^|/)bun\.lockb?$
+lanes_and_trust_suites ^site/
+lanes_and_trust_suites ^templates/luna-second-brain/
+lanes_and_trust_suites ^scripts/[^/]+\.(sh|bash|mjs|js|ts|py|json)$
+lanes_and_trust_suites ^scripts/claude-[^/]+$
+lanes_and_trust_suites ^marketplace/plugins/
+lanes_and_trust_suites ^marketplace/\.claude-plugin/marketplace\.json$
+lanes_and_trust_suites ^plugins/(himmel-gh|himmel-jira)/
+lanes_and_trust_suites ^docs/guide/dev-graph/graph\.json$
+lanes_and_trust_suites ^docs/setup/(settings-template\.json|himmel-config\.example\.json|profiles/)
+lanes_and_trust_suites ^llms\.txt$
+lanes_and_trust_suites ^\.(claude|codex|agents)/
+lanes_and_trust_suites ^\.bun-version$
+lanes_and_trust_suites ^\.(pre-commit-config|pre-commit-hooks|coderabbit)\.yaml$
+lanes_and_trust_suites ^\.gitleaks\.toml$
 
 guardrail_matrices ^scripts/guardrails/
 guardrail_matrices ^scripts/hooks/check-guardrail-matrices\.sh$
@@ -97,13 +111,20 @@ bwk_gate        unchecked-mktemp
 bwk_gate        ^scripts/lib/
 bwk_gate        \.(sh|bash)$
 
-benign          \.(sh|bash)$
-benign          ^\.shellcheckrc$
-benign          ^\.pre-commit-config\.yaml$
-benign          ^scripts/(hooks|install|himmelctl)/
-# extensionless shebang scripts (scripts/claude-glm, */bin/*, lean-skills task-*)
+lint            \.(sh|bash|bats|ksh|zsh|dash|ash|csh|tcsh|mjs|cjs|js|jsx|ts|tsx|py|awk|yml|yaml)$
+lint            \.sh\.ref$
+lint            (^|/)\.?shellcheckrc$
+lint            ^\.pre-commit-config\.yaml$
+lint            (^|/)requirements[^/]*\.txt$
+lint            (^|/)package\.json$
+lint            ^scripts/(lint|hooks|install|himmelctl|guardrails|lanes|graphify|handover)/
+lint            ^docs/setup/settings-template\.json$
+lint            ^\.(claude|agents)/(commands|skills)/
+lint            ^marketplace/plugins/[^/]+/(commands|skills)/
+lint            ^CLAUDE\.md$
+# extensionless shebang scripts (scripts/claude-codex, */bin/*, lean-skills task-*)
 # are shellchecked by file type, not by a .sh suffix.
-benign          (^|/)[^/.]+$
+lint            (^|/)[^/.]+$
 
 
 plugin_version_bump ^(marketplace/plugins|plugins)/

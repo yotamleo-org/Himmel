@@ -516,7 +516,13 @@ if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode impacted' \
   pass "IS24: a hooks-only PR under SUITE_TIER_MODE=pr is impacted and selects its suite"
 else fail "IS24: rc=$rc out: $out"; fi
 
-for m in - fast pr; do
+out=$(tsel impacted hook); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode impacted' \
+   && grepq "$out" -x "suite $HOOK_T" && grepq "$out" -x "changed $HOOK"; then
+  pass "IS24b: a hooks-only PR under SUITE_TIER_MODE=impacted is impacted and selects its suite"
+else fail "IS24b: rc=$rc out: $out"; fi
+
+for m in - fast pr impacted; do
   out=$(tsel "$m" runner); rc=$?
   if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full' && ! grepq "$out" '^suite '; then
     pass "IS25: a run-shell-tests.sh PR is full under tier mode $m"
