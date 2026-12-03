@@ -530,7 +530,7 @@ jobs:
   # still fails them. test-ci-quick.sh holds the shape.
   #
   # Not changed, on purpose:
-  # - ci-quick waits behind the plan job (and its debounce sleep) because its
+  # - ci-quick waits behind the plan job because its
   #   steps gate on plan's run_* outputs. Taking it out from behind plan drops
   #   that gating, to save latency only.
   # - The groups share one workspace, so a group that edits the tree could turn
@@ -2512,9 +2512,9 @@ jobs:
   # 5. issues:write (beyond the workflow-level contents:read) is needed only
   #    by the shell-extended-nightly-issue.sh steps below — scoped to this
   #    job alone.
-  #    SUITE_TIER_DEFAULT `extended` suites only run under
-  #    SUITE_TIER_MODE=all (every non-PR run, set above at
-  #    shell-unit-shard), so a red extended suite can redden THIS job on any
+  #    Every SUITE_TIER_DEFAULT `extended` suite runs under SUITE_TIER_MODE=all
+  #    (every non-PR run, set above at shell-unit-shard; a PR runs only the ones
+  #    its diff impacts), so a red extended suite can redden THIS job on any
   #    non-PR run. The steps below report only the nightly, the one scheduled
   #    tier-all run main-sweep-red skips; without them that red is silent.
   shell-unit:
