@@ -3530,25 +3530,8 @@ c22_verdict() (
                     *) [ -n "$c22_prov" ] || c22_needs_route=0 ;;
                 esac ;;
             *)
-                c22_bank_closed=0
-                if [ -n "${HIMMEL_BANK_STATUS_FILE:-}" ] && [ -r "${HIMMEL_BANK_STATUS_FILE}" ]; then
-                    c22_bank_closed=$(node -e '
-                        const fs = require("fs");
-                        try {
-                            const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-                            if (d && d.claude_closed === true) { process.stdout.write("1"); process.exit(0); }
-                            if (Array.isArray(d && d.open_families) && d.open_families.length > 0) {
-                                const open = d.open_families.map(x => String(x).trim().toLowerCase()).filter(Boolean);
-                                if (open.length > 0 && !open.includes("anthropic")) { process.stdout.write("1"); process.exit(0); }
-                            }
-                        } catch {}
-                        process.stdout.write("0");
-                    ' "$HIMMEL_BANK_STATUS_FILE" 2>/dev/null) || c22_bank_closed=0  # swallow-ok: unreadable bank file stays closed=0
-                fi
-                if [ "$c22_bank_closed" != "1" ]; then
-                    printf 'FAIL\tthe lane verdict for %s declares model %s, not a Claude model\n' "$4" "${m:-<none>}"
-                    exit 0
-                fi ;;
+                printf 'FAIL\tthe lane verdict for %s declares model %s, not a Claude model; no verified bank closure is available\n' "$4" "${m:-<none>}"
+                exit 0 ;;
         esac
         if [ "$c22_needs_route" -eq 1 ]; then
             c22_route=$(go_verdict_route_id "$GO_VERDICT_SNAP" 2>/dev/null) || c22_route="none"  # swallow-ok: malformed route reads as none and fails below

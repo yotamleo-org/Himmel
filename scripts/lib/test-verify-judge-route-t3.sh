@@ -178,7 +178,7 @@ out="$(HIMMEL_OPEN_FAMILIES=openai check_trust j6 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "7a. bare HIMMEL_OPEN_FAMILIES without bank file or fixture flag stays refused (rc 2)" "$rc" 2
 printf '{"open_families":["openai"]}\n' > "$TMP/bank-openai-only.json"
 out="$(HIMMEL_BANK_STATUS_FILE="$TMP/bank-openai-only.json" check_trust j6 "$SHA_CODEX" 101 2>&1)"; rc=$?
-check "7b. same-family distinct thread passes when authoritative bank status proves only openai open" "$rc" 0
+check "7b. same-family distinct thread stays refused without verified bank authority" "$rc" 2
 out="$(cd "$FX" && HIMMEL_BANK_STATUS_FILE="$TMP/bank-openai-only.json" node "$REPO/scripts/lib/verify-judge-route.mjs" "$R6" "$SHA_CODEX" t3:judge-codex-same --branch feat/codex-work --pr 101 --require-cross-family true 2>&1)"; rc=$?
 check "7c. an explicitly cross-family route requires a different family" "$rc" 2
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j6.log"

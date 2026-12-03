@@ -812,8 +812,8 @@ contains "B-Q4b ...refusal names not a Claude model" "$out" "not a Claude model"
 c22_bank="$tmp/c22-bank-closed.json"
 printf '{"claude_closed":true,"open_families":["google","openai"]}\n' > "$c22_bank"
 HIMMEL_BANK_STATUS_FILE="$c22_bank" l_run
-check "B-Q4c non-Claude lane verdict with route_id none refused even when Claude bank closed (exit 1)" "$rc" "1"
-contains "B-Q4c ...refusal requires valid route_id" "$out" "requires a valid route_id"
+check "B-Q4c non-Claude lane verdict with route_id none refused despite unverified bank evidence (exit 1)" "$rc" "1"
+contains "B-Q4c ...refusal names unavailable verified closure" "$out" "not a Claude model"
 
 c22_rled="$tmp/c22-route-ledger.jsonl"
 c22_rid="$(HIMMEL_ROUTE_LEDGER="$c22_rled" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$SHA" --no-lanes --record | jq -er .route_id)"
@@ -836,8 +836,8 @@ c22_mac=$(HOME="$DISP_HOME" bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$
 printf 'mac: %s\n' "$c22_mac" >> "$L_DIR/lane.md"
 HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handover/launch-record.sh" lane-j22 bare antigravity-t3 judge "t3:lane-gem-22" gemini-4-carbon "$c22_rid" high --provider antigravity --head "$SHA" --branch "$L_BR" --pr "$PR"
 HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" HIMMEL_BANK_STATUS_FILE="$c22_bank" l_run
-check "B-Q4d independently routed cross-family Gemini lane verdict passes check 22 when Claude bank closed" "$rc" "0"
-contains "B-Q4d ...PASS line names gemini-4-carbon" "$out" "[PASS] 22. lane gate: Codex-built (lineage=openai); lane verdict GO for $SHA, model gemini-4-carbon"
+check "B-Q4d independently routed cross-family Gemini lane verdict requires verified bank closure" "$rc" "1"
+contains "B-Q4d ...refusal names unavailable verified closure" "$out" "not a Claude model"
 c22_crid="$(HIMMEL_ROUTE_LEDGER="$c22_rled" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind judge --phase re-judge --delta-class trust --head "$SHA" --no-lanes --record | jq -er .route_id)" || exit 1
 [ "$c22_crid" != "$c22_rid" ] || exit 1
 printf '{"thread":{"threadId":"lane-claude-22","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"effort","value":"high"}]}}\n' > "$c22_t3dir/lane-claude-22.json" || exit 1
@@ -860,8 +860,8 @@ HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handov
 c22_nmac=$(HOME="$DISP_HOME" bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" "$L_SCOPE" "lane-pr$PR" lane < "$L_DIR/lane.md") || exit 1
 printf 'mac: %s\n' "$c22_nmac" >> "$L_DIR/lane.md" || exit 1
 HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" HIMMEL_BANK_STATUS_FILE="$c22_bank" l_run
-check "B-Q4e non-Claude lane verdict with native session is refused even when Claude bank closed (exit 1)" "$rc" "1"
-contains "B-Q4e ...refusal requires a T3 cross-family session" "$out" "requires a T3 cross-family session"
+check "B-Q4e non-Claude lane verdict with native session is refused despite unverified bank evidence (exit 1)" "$rc" "1"
+contains "B-Q4e ...refusal names unavailable verified closure" "$out" "not a Claude model"
 l_reset
 
 own_row() {

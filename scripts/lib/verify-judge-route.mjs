@@ -263,28 +263,6 @@ function collectBranchAuthors(branch) {
   return { families, sessions };
 }
 
-function otherFamilyMayBeOpen(judgeFamily) {
-  const statusFile = process.env.HIMMEL_BANK_STATUS_FILE;
-  if (statusFile) {
-    let data;
-    try {
-      data = JSON.parse(readFileSync(statusFile, 'utf8'));
-    } catch {
-      return true;
-    }
-    if (Array.isArray(data?.open_families) && data.open_families.length > 0) {
-      const open = data.open_families.map(s => String(s).trim().toLowerCase()).filter(Boolean);
-      return open.length === 0 || open.some(fam => fam !== judgeFamily);
-    }
-    return true;
-  }
-  if (process.env.HIMMEL_TEST_FIXTURE === '1' && process.env.HIMMEL_OPEN_FAMILIES !== undefined) {
-    const open = process.env.HIMMEL_OPEN_FAMILIES.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-    return open.length === 0 || open.some(fam => fam !== judgeFamily);
-  }
-  return true;
-}
-
 function effectiveModels(session, projectDirs) {
   const file = `${session}.jsonl`;
   const found = projectDirs.filter(dir => dir.files.has(file));
@@ -378,9 +356,7 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
   }
   if (authorInfo.families.has(judgeFamily)) {
     if (opts['require-cross-family'] === 'true') throw new RouteRefusal('strict cross-family verification requires a different judge family');
-    if (otherFamilyMayBeOpen(judgeFamily)) {
-      throw new RouteRefusal(`judge family ${judgeFamily} matches author family while another family is open`);
-    }
+    throw new RouteRefusal(`judge family ${judgeFamily} matches author family; no verified bank exception is available`);
   }
   const effClass = effectiveJudgeClass(thread.providerInstanceId, thread.model, effectiveEffort, registry);
   const effective = rank(effClass);
