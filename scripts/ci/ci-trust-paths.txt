@@ -15,23 +15,32 @@
 ^scripts/guardrails/egress-matrix\.json$
 ^scripts/guardrails/egress-matrix-eval\.mjs$
 ^scripts/guardrails/lib\.sh$
-^scripts/api-lane/
+^scripts/api-lane/(bulk-call|claude-api|gemini-api|openai-api|judge-call|judge-result|grant-snapshot|outcome|roster|station-fallback|strip-env)\.
 ^scripts/lanes/lanes\.json$
 ^scripts/lanes/routing-table\.json$
 ^scripts/lanes/route\.mjs$
-^scripts/cr/set-impl-family\.sh$
-^scripts/t3/impl-family-sweep\.sh$
+^scripts/(cr/set-impl-family|t3/impl-family-sweep)\.sh$
 
 # CI definitions and every script CI runs outside a suite (H2).
 ^\.github/
-^scripts/ci/
+^(CODEOWNERS|CLAUDE\.md|AGENTS\.md)$
+^scripts/trust/
+^scripts/guardrails/([^/]+\.(json|txt)|check-git-env-scrub\.sh|graphify-fence\.sh|guard-gh\.sh|leak-classes\.sh|lesson-write-fence\.sh|lint-fail-open\.sh)$
+^scripts/ci/[^/]+\.(sh|mjs|py|tsv|txt)$
 ^marketplace/plugins/obsidian-triage/tools/ensure-deps\.sh$
 
 # The suite selector and its libraries.
 ^scripts/cr/impacted-
-^scripts/lib/
+^scripts/lib/(go-|review-|coderabbit-|forge|gh-|provenance|afk-|resolve-secrets|himmel-secrets|flags\.|handover-|lane-grants|launch-guard|wire-pretooluse|unwire-pretooluse)
+^scripts/lib/(verify-judge-route\.mjs|model-family\.cjs|non-gating-contexts\.(sh|txt)|approved-user-scope\.json|user-scope-filter\.cjs|google-private-egress\.mjs)$
+^scripts/lib/(git-clean|git-show-safe|ci-green-gate|check-ci-watch|check-pr-title|required-checks|open-review-threads|outside-contributors|gate-repo-resolver|commit-class|attest-trailers|session-lane|worker-identity|ensure-workspace-trust)\.sh$
+^scripts/lib/(load-dotenv|env-alias|env-value|nwo|project-mode|timeout-bin|resolve-node|resolve-bun|user-slug|vm-mode|prim|canon-path|himmel-tmp|clean-sandbox|sandbox-run|native-auth-pin|sha256-bin|redact)\.sh$
+^scripts/lib/(env[-_]alias|project-mode|is-main|settings-lock|self-heartbeat-settings|launch-guard-p)\.(mjs|py)$
+^scripts/lib/(env-append|override-env|bash-ast|chokepoint-seam-guard|config-audit|merge-block-alert|cr-first-release|ticket-status|ticket-id-internal|run-node|legacy-names|qmd-bin|qmd-bounded|py-armor|kill-tree|vm-ssh-opts)\.sh$
+^scripts/lib/(api-roles\.mjs|rename-aliases\.tsv|handover_tokens\.py|pr_remainder\.py|fixtures/keyring-stub\.sh)$
+^scripts/lib/(status[-_]marker\.|tracker[-.])
 ^scripts/hooks/lib/
-^scripts/harnesses/
+^scripts/harnesses/[^/]+\.(json|jq)$
 
 # The merge gate, its GO writer and every helper it runs or sources.
 ^scripts/handover/merge-on-green\.sh$
@@ -106,8 +115,8 @@
 ^scripts/cr/(critic-|panel-first-pass\.sh$|perspectives/)
 ^scripts/lib/critics-config\.sh$
 ^scripts/hermes/invoke\.sh$
-^scripts/eval/review-panel/
-^scripts/eval/lib/
+^scripts/eval/review-panel/(cbs\.txt|fixtures/|key/|results\.jsonl|[^/]+\.(sh|py)$)
+^scripts/eval/lib/(eval_feedback|eval_runs|wilson)\.py$
 # The writer of the Dependabot review row the merge gate reads.
 ^scripts/cr/dependabot-go\.sh$
 # The stage-2 security audit of an unlisted outside author's PR and the perspective its critic reads.
@@ -122,15 +131,7 @@
 # The message class table (which kinds reach the operator), its lint, the plain-words rule and the lint's fixtures.
 ^scripts/telegram/(message-classes\.json|key-brief\.ts|key-brief\.test\.ts|test-message-classes\.sh)$
 ^scripts/telegram/fixtures/
-# The core match the ticket spec gate asks; the list it reads is under ^scripts/ci/ above.
-^scripts/jira/src/release/core\.ts$
-# The Question-block parser and the short-answer rule behind the record verbs' quote floor.
-^scripts/jira/src/release/verbatim(\.test)?\.ts$
-^scripts/jira/src/release/signer\.ts$
-^scripts/jira/src/release/signer\.test\.ts$
-# The operator fence's ancestry walk: a marked ancestor or a bad stop refuses every operator verb.
-^scripts/jira/src/release/fence-ancestry\.ts$
-^scripts/jira/src/release/(go-answer|operator-words-spawn|operator-acts)(\.test)?\.ts$
+^scripts/jira/src/release/
 # The bridge envelope: the permission mode, allow and deny lists and Bash sandbox of every bridge spawn.
 ^scripts/telegram/run\.ts$
 ^scripts/(telegram/operator-words|jira/src/release/bridge-words)(\.test)?\.ts$

@@ -21,7 +21,7 @@
 #                   CI provider picks up the commit — that window is not a
 #                   failure, so we retry through it.
 #   --settle <sec>  after the first green verdict, wait this long and watch
-#                   once more (default 30; 0 disables). Guards a
+#                   once more (default 5; 0 disables). Guards a
 #                   race: check runs register at different times, so the first
 #                   watch can go green before a slower workflow has created
 #                   its check run at all. One settle round bounds that window;
@@ -75,8 +75,8 @@
 # CodeRabbit is best effort. Its commit STATUS (cr_signal_gate)
 # is read and printed, but pending/failure/error/absent/skipped/rate-limited/unrecognized
 # states are advisory ONLY — never a block, never a wait. A green verdict
-# still REQUIRES zero unresolved PR review threads (any author, CodeRabbit
-# included — review_state_gate, generic, NOT availability-gated) and zero
+# requires every blocking thread resolved (CodeRabbit threads also block by
+# default, independently of status availability) and zero
 # undispositioned outside-diff-range CodeRabbit body findings (see cr_body_gate / _cr_outside_gate, in
 # scripts/lib/coderabbit-body-findings.sh). Runs on BOTH the full path and
 # --threads-only (the latter binds its own head to do so).
@@ -87,7 +87,7 @@
 # CodeRabbit must not notice a CodeRabbit gate exists.
 #
 # Exit codes:
-#   0 — all checks green AND all review threads resolved AND no outside-diff-
+#   0 — all checks green AND all blocking review threads resolved AND no outside-diff-
 #       range body finding left undispositioned (an exact-head ledger
 #       deferred/disproved disposition counts; see exit 3).
 #       CodeRabbit's own status, when armed, is printed as an advisory NOTE on
@@ -198,7 +198,7 @@ set -uo pipefail
 usage() {
     cat >&2 <<'EOF'
 usage: check-ci.sh [<pr-number|branch|url>] [--grace <sec>] [--settle <sec>] [--max-wait <sec>] [--threads-only]
-                   [--except-context codeowner-review-gate]
+                   [--except-context codeowner-review-gate] [--coderabbit-advisory]
        check-ci.sh --run <run-id> [--job <name>] [--max-wait <sec>]
 --except-context codeowner-review-gate: that literal only (any other value is exit 64). The context is dropped
           from the required set and from every verdict, the watch is not fail-fast (the gate is red from the PR's open),
@@ -211,7 +211,7 @@ run mode: foreground workflow/job wait, no PR merge/review gates or settle.
           2 = cannot evaluate (including a skipped/neutral --job target).
           DEADLINE-PENDING = 2 (7 with CHECK_CI_DISTINCT_DEADLINE=1).
           CHECK_CI_RUN_HEARTBEAT overrides the per-process cache-dir heartbeat.
-exit codes: 0 = checks green + all review threads resolved
+exit codes: 0 = checks green + all blocking review threads resolved
                 + no outside-diff-range body finding left undispositioned (an exact-head ledger
                   deferred/disproved disposition counts — see exit 3).
                 CodeRabbit is best effort: if armed, its own status is read and printed
@@ -247,7 +247,8 @@ note: "armed" above means CodeRabbit's status + body findings are read at the he
       repo that has the CodeRabbit App, arm it once:  git config --local himmel.coderabbit true
       CR_APP=1|0 overrides; CR_PROFILE=none outranks both. On a disarmed repo the CodeRabbit-conditional
       clauses above simply do not apply, and exit 0 requires no CodeRabbit status at all. The
-      unresolved-review-thread requirement (exit 3) is NOT keyed on this and applies to everyone.
+      thread gate blocks every unresolved thread by default. --coderabbit-advisory or
+      CHECK_CI_CODERABBIT_ADVISORY=1 makes threads opened by the CodeRabbit bot advisory.
       A repo that never arms is SILENT about CodeRabbit — nothing was configured, so nothing is
       missing, and an adopter who does not use CodeRabbit is never told about it. The ONE exception
       is a marker set to a value git cannot parse as a boolean: that repo meant to have
@@ -265,7 +266,8 @@ EOF
 THREADS_ONLY=0
 EXCEPT_CTX=""
 GRACE=180
-SETTLE="${CHECK_CI_SETTLE:-30}"
+SETTLE="${CHECK_CI_SETTLE:-5}"
+CODERABBIT_ADVISORY="${CHECK_CI_CODERABBIT_ADVISORY:-0}"
 # Default 900s: the measured slowest shell-unit shard runs
 # 12m16s-12m45s, over the prior 540s default.
 MAX_WAIT="${CHECK_CI_MAX_WAIT:-900}"
@@ -400,6 +402,8 @@ while [ $# -gt 0 ]; do
             MAX_WAIT="$2"; shift 2 ;;
         --threads-only)
             THREADS_ONLY=1; shift ;;
+        --coderabbit-advisory)
+            CODERABBIT_ADVISORY=1; shift ;;
         --except-context)
             if [ $# -lt 2 ]; then echo "check-ci: --except-context needs a value" >&2; usage; exit 64; fi
             if [ "$2" != codeowner-review-gate ]; then echo "check-ci: --except-context accepts only codeowner-review-gate, got '$2' (it cannot hide a CI job)" >&2; usage; exit 64; fi
@@ -1643,7 +1647,14 @@ repo=${repo_rest%%/*}
 # review state can change during a long watch WITHOUT moving the head SHA —
 # a pre-watch snapshot must never be what gets certified.
 review_state_gate() {
-    local decision unresolved cursor pages sent_cursor page page_count rest has_next
+    local decision unresolved cursor pages sent_cursor page page_count has_next page_advisory advisory_total=0
+    local fields=isResolved filter='.data.repository.pullRequest.reviewThreads | "\([.nodes[] | select(.isResolved | not)] | length) \(.pageInfo.hasNextPage) \(.pageInfo.endCursor)"'
+    if [ "$CODERABBIT_ADVISORY" = 1 ]; then
+        fields='isResolved comments(first:1){nodes{author{__typename ... on Bot{databaseId}}}}'
+        # shellcheck disable=SC2016  # $open belongs to the jq filter
+        filter='.data.repository.pullRequest.reviewThreads | [.nodes[] | select(.isResolved | not)] as $open
+            | "\($open | length) \(.pageInfo.hasNextPage) \(.pageInfo.endCursor) \([$open[] | .comments.nodes[0].author | select(.__typename == "Bot" and .databaseId == 136622811)] | length)"'
+    fi
     # Fresh reviewDecision each call (the module-top pr_json copy would be a
     # stale snapshot by the post-watch call). An explicit CHANGES_REQUESTED
     # review is a merge blocker. Approval is NOT required — single-operator
@@ -1689,13 +1700,10 @@ review_state_gate() {
         [ -n "$cursor" ] && set -- "$@" -f c="$cursor"
         # shellcheck disable=SC2016  # $o/$r/$n/$c are GraphQL variables — literal on purpose
         page=$(gh_read api graphql \
-            -f query='query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}' \
+            -f query='query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{'"$fields"'}}}}}' \
             "$@" \
-            --jq '.data.repository.pullRequest.reviewThreads | "\([.nodes[] | select(.isResolved | not)] | length) \(.pageInfo.hasNextPage) \(.pageInfo.endCursor)"' 2>/dev/null)
-        page_count=${page%% *}
-        rest=${page#* }
-        has_next=${rest%% *}
-        cursor=${rest#* }
+            --jq "$filter" 2>/dev/null) || page=""
+        read -r page_count has_next cursor page_advisory <<< "$page"
         case "$page_count" in
             ''|*[!0-9]*)
                 # Stderr is discarded above, so ask the budget
@@ -1720,9 +1728,20 @@ review_state_gate() {
             echo "check-ci: ${ctx}the review-thread query returned a malformed page (cursor did not advance) — re-run, or check threads manually on PR #$num" >&2
             exit 2
         fi
+        if [ "$CODERABBIT_ADVISORY" = 1 ]; then
+            case "$page_advisory" in ''|*[!0-9]*) echo "check-ci: malformed advisory thread count" >&2; exit 2 ;; esac
+            if [ "$page_advisory" -gt "$page_count" ]; then echo "check-ci: inconsistent advisory thread count" >&2; exit 2; fi
+            advisory_total=$((advisory_total + page_advisory))
+        fi
         unresolved=$((unresolved + page_count))
         [ "$has_next" = "true" ] || break
     done
+    if [ "$advisory_total" -gt 0 ]; then
+        echo "check-ci: $advisory_total advisory CodeRabbit thread(s) open on PR #$num" >&2
+        unresolved=$((unresolved - advisory_total))
+    fi
+    thread_summary="all review threads resolved"
+    [ "$advisory_total" -eq 0 ] || thread_summary="all blocking review threads resolved"
     if [ "$unresolved" -gt 0 ]; then
         echo "check-ci: ${ctx}$unresolved unresolved review thread(s) on PR #$num — address each comment, resolve its thread, re-run" >&2
         exit 3
@@ -2151,7 +2170,7 @@ if [ "$THREADS_ONLY" -eq 1 ]; then
             exit 2
         fi
     fi
-    echo "check-ci: all review threads resolved (PR #$num)$(_cbg_note)"
+    echo "check-ci: $thread_summary (PR #$num)$(_cbg_note)"
     exit 0
 fi
 
@@ -2213,5 +2232,5 @@ if [ "$head1" != "$head0" ]; then
     exit 2
 fi
 
-echo "check-ci: all checks green + all review threads resolved (PR #$num @ $head0)$(_cbg_note)"
+echo "check-ci: all checks green + $thread_summary (PR #$num @ $head0)$(_cbg_note)"
 exit 0
