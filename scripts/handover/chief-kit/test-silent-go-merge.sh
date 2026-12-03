@@ -244,6 +244,108 @@ check "(w1) the helper got the chief doc, the manifest and the state file" \
     "--doc $CD --workers-from $WM --state $I.wait.silentgo" "$(head -n 1 "$STUB/sgm-args" 2>/dev/null)"
 check "(w1) the exit reason is logged" "1" "$(n "$I.wait" "exit=wake-silent-go")"
 
+WSTEM="$(basename "$WD" .md)"
+REAL_QL="$SGM_DIR/../queue-lock.sh"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED — slot released"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p1) LIVE — PR-OPEN-PARKED after READY merges inside 45m (2m >= default 1m)" "1" "$(n "$STUB/merges")"
+check "(p1) parked merge uses merge-on-green --jira-transition --go" \
+    "scripts/handover/merge-on-green.sh 77 --jira-transition --worker-doc $WD --go $GOF" "$(cat "$STUB/merges" 2>/dev/null)"
+check "(p1) parked merge emits SILENT-WORKER-MERGE alert" "1" "$(n "$STUB/pages" "^SILENT-WORKER-MERGE N9 pr=77 head=$SHA ")"
+check "(p1) parked merge exits 0" "0" "$rc"
+
+reset no
+{
+    printf '# worker N9\n\n> **completes-ticket: no**\n\n## Results (newest at the bottom)\n'
+    printf -- '- 00:10 LIVE — started\n- 00:20 LIVE — PR-OPEN-PARKED pr=77 head=%s\n- 00:21 WRAPPED — PR-OPEN-PARKED slot released\n' "$SHA"
+} > "$WD"
+touch "$WD"
+go_file "$SHA"; touch "$GOF"
+(cd "$CO" && CHIEF_WAIT_WORKER_SILENT_MIN=45 CHIEF_WAIT_PARKED_SILENT_MIN=0 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err"); rc=$?
+check "(p2) PR-OPEN-PARKED pr=head= + WRAPPED merges at CHIEF_WAIT_PARKED_SILENT_MIN=0 without prior READY" "1" "$(n "$STUB/merges")"
+check "(p2) completes-ticket no omits --jira-transition on parked merge" \
+    "scripts/handover/merge-on-green.sh 77 --worker-doc $WD --go $GOF" "$(cat "$STUB/merges" 2>/dev/null)"
+
+reset yes
+{
+    printf '# worker N9\n\n> **completes-ticket: yes**\n\n## Results (newest at the bottom)\n'
+    printf -- '- 00:10 LIVE — started\n- 00:20 LIVE — PR-OPEN-PARKED #77 %s\n' "$SHA"
+} > "$WD"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p2b) PR-OPEN-PARKED #pr sha positional form merges at 2m" "1" "$(n "$STUB/merges")"
+
+reset yes
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p3) exited READY worker (no ps process, no held queue lock) merges at 2m" "1" "$(n "$STUB/merges")"
+
+reset yes
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
+run
+check "(p4a) live unparked ps worker at 2m (<45m): no merge" "0" "$(n "$STUB/merges")"
+check "(p4a) live unparked ps worker at 2m (<45m): no premature alive alert" "0" "$(n "$STUB/pages")"
+
+reset yes
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+REL_TOK="$(bash "$REAL_QL" acquire "$WD" "sess-p4b-$$" | sed -n 's/^release-token: `\([^`]*\)`$/\1/p')"
+run
+check "(p4b) unparked worker holding fresh queue lock at 2m (<45m): no merge" "0" "$(n "$STUB/merges")"
+check "(p4b) unparked worker holding fresh queue lock at 2m (<45m): no alert" "0" "$(n "$STUB/pages")"
+bash "$REAL_QL" release "$WD" "$REL_TOK" >/dev/null 2>&1
+run
+check "(p4b) once queue lock is released, exited READY worker merges at 2m" "1" "$(n "$STUB/merges")"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED" "- 00:50 HALTED — chief halt"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p5a) HALTED after PR-OPEN-PARKED: no merge" "0" "$(n "$STUB/merges")"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED" "- 00:50 FINDING — issue spotted"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p5b) FINDING after PR-OPEN-PARKED: no merge" "0" "$(n "$STUB/merges")"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED" "- 00:50 LIVE — resumed working on feedback"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+run
+check "(p5c) plain LIVE after PR-OPEN-PARKED: no merge" "0" "$(n "$STUB/merges")"
+
+reset yes "- 00:50 WRAPPED — PR #77 merged and verified"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+echo 1 > "$STUB/rc.rc"
+run
+check "(p5d) normal post-merge WRAPPED does not re-trigger merge or false ready-check alert" "0" "$(n "$STUB/pages")"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+printf '4242 claude --name %s\n' "$WSTEM" > "$STUB/ps"
+REL_TOK2="$(bash "$REAL_QL" acquire "$WD" "sess-p5e-$$" | sed -n 's/^release-token: `\([^`]*\)`$/\1/p')"
+run
+check "(p5e) PR-OPEN-PARKED while still alive AND holding queue lock at 2m: no race merge" "0" "$(n "$STUB/merges")"
+bash "$REAL_QL" release "$WD" "$REL_TOK2" >/dev/null 2>&1
+run
+check "(p5e) PR-OPEN-PARKED once queue lock released merges even while window process closes" "1" "$(n "$STUB/merges")"
+
+reset yes "- 00:45 LIVE — PR-OPEN-PARKED"
+touch -d '2 minutes ago' "$WD"
+go_file "$SHA"; touch -d '2 minutes ago' "$GOF"
+(cd "$CO" && CHIEF_WAIT_WORKER_SILENT_MIN=45 CHIEF_WAIT_PARKED_SILENT_MIN=5 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err")
+check "(p5f) PR-OPEN-PARKED inside CHIEF_WAIT_PARKED_SILENT_MIN=5 (2m < 5m): no merge" "0" "$(n "$STUB/merges")"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "test-silent-go-merge: all passed"; exit 0; fi
 echo "test-silent-go-merge: $fails failed"; exit 1

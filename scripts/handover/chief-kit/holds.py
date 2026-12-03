@@ -972,6 +972,21 @@ def op_repoint(a):
     return rc
 
 
+def has_narrowed_pr_rows(repo, key):
+    d = slug_dir(repo)
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return False
+    for n in names:
+        if n.startswith(TMP_PREFIX) or GRANT_RE.search(n):
+            continue
+        st, f = read_row(os.path.join(d, n))
+        if st == 'ok' and f[0] == key and f[2] and f[4]:
+            return True
+    return False
+
+
 def op_backfill(a):
     """Seed rows for every manifest worker not WRAPPED, with that worker's doc and label. One line per worker."""
     repo = primary_of(a.repo)
@@ -998,6 +1013,9 @@ def op_backfill(a):
             continue
         if not km:
             print('backfill: %s nokey' % label)
+            continue
+        if has_narrowed_pr_rows(repo, km.group(0)):
+            print('backfill: %s narrowed' % label)
             continue
         r, msg = seed_rows(repo, judge, km.group(0), label, doc, text, None)
         print('backfill: %s %s' % (label, 'seeded' if r == 0 else 'overlap' if r == 1 else 'fault'))
@@ -1972,9 +1990,16 @@ class Unavailable(Exception):
     """The PR's files, its doc or its Writes cannot be read: narrow prints `unavailable (<reason>)` and changes nothing."""
 
 
+def narrow_worktree(a, repo):
+    if getattr(a, 'worktree', ''):
+        return os.path.abspath(a.worktree)
+    given = os.path.abspath(a.repo)
+    return given if given != repo else os.getcwd()
+
+
 def narrow_context(a):
-    """-> (repo, files, pairs, text, branch): the primary checkout, the files this worktree's branch adds over origin/<base>
-    (the three-dot diff, so a merge-forward adds none of main's), the doc's Writes pairs and its text."""
+    """-> (repo, files, pairs, text, branch, cwd): the primary checkout, the files this worktree's branch adds over origin/<base>
+    (the three-dot diff, so a merge-forward adds none of main's), the doc's Writes pairs, its text, branch and worktree cwd."""
     if not KEY_RE.fullmatch(a.key) or not os.path.isabs(a.doc):
         raise Unavailable('no hold key')
     if not BASE_RE.match(a.base):
@@ -1983,7 +2008,7 @@ def narrow_context(a):
         repo = primary_of(a.repo)
     except RepoFault as e:
         raise Unavailable(str(e))
-    cwd = os.getcwd()
+    cwd = narrow_worktree(a, repo)
     if git_text(['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + a.base], cwd) is None:
         raise Unavailable('origin/%s is not fetched' % a.base)
     files = git_names(['diff', 'origin/%s...HEAD' % a.base, '--name-only', '--no-renames', '-z'], cwd)
@@ -1999,7 +2024,7 @@ def narrow_context(a):
         text = fallback_text(Judge(repo), a.doc, a.key) or text  # a RESUME doc with no Writes line: the predecessor's
     pairs = parse_text(text, repo)  # may be empty: the rival check and --apply still run, only the outside-writes line is lost
     branch = (git_text(['rev-parse', '--abbrev-ref', 'HEAD'], cwd) or '').strip()
-    return repo, files, pairs, text, branch
+    return repo, files, pairs, text, branch, cwd
 
 
 def outside_of(files, pairs, repo):
@@ -2072,7 +2097,8 @@ def retag_row(repo, rel, key, label, doc, pr):
         if st == 'err':
             fault('row unreadable: %s' % (getattr(f, 'strerror', None) or f), rel, key)
             return False
-        if st != 'ok' or f[0] != key or f[4] not in ('', pr):
+        same_sync_pr = (st == 'ok' and f[3] == 'pr' and f[2] == '' and f[4] == pr and f[0] in (key, 'PR-' + pr))
+        if st != 'ok' or (not same_sync_pr and (f[0] != key or f[4] not in ('', pr))):
             return True
         new = [key, label, doc, 'claim' if f[3] == 'claim' else 'pr', pr]
         if f == new:
@@ -2095,8 +2121,8 @@ def retag_row(repo, rel, key, label, doc, pr):
         dir_unlock(lock)
 
 
-def free_unchanged(repo, key, keep):
-    """Remove the key's rows with no PR number whose file the PR does not change (rename-compare, under the directory lock)."""
+def free_unchanged(repo, key, keep, pr=''):
+    """Remove the key's rows with no PR number (or for this same PR) whose file the PR does not change (under the directory lock)."""
     d = slug_dir(repo)
     try:
         names = sorted(os.listdir(d))
@@ -2110,7 +2136,7 @@ def free_unchanged(repo, key, keep):
             continue
         full = os.path.join(d, n)
         st, f = read_row(full)
-        if st != 'ok' or f[0] != key or f[4] != '':
+        if st != 'ok' or f[0] != key or f[4] not in ('', pr):
             continue
         try:
             mtime = os.path.getmtime(full)
@@ -2122,12 +2148,16 @@ def free_unchanged(repo, key, keep):
 
 def op_narrow(a):
     """--check: print `outside-writes: <files>`, `none` or `unavailable (<reason>)`; exit 1 (the holder on stderr) when a PR file
-    is held by a live rival with no grant. It makes no row. --apply: the PR's files become the key's rows (source pr, a claim
-    stays claim, each with the doc, label and PR number); the key's other rows with no PR number are freed, except for a doc
-    with a Series line or after a fault. Every fault exits 0 and never fails the PR; a fault on one file stops the freeing but
-    can leave the rows already made for the other files."""
+    is held by a live rival with no grant. It makes no row. --apply/--pr-park/--to-branch-diff: the PR's files become the key's
+    rows (source pr, a claim stays claim, each with the doc, label and PR number); the key's other unnumbered or same-PR rows are
+    freed, except for a doc with a Series line or after a fault. Every fault exits 0 and never fails the PR; a fault on one file
+    stops the freeing but can leave the rows already made for the other files."""
+    apply_mode = bool(a.apply or getattr(a, 'pr_park', False) or getattr(a, 'to_branch_diff', False))
+    if bool(a.check) == apply_mode:
+        sys.stderr.write('holds: narrow requires either --check or --apply/--pr-park/--to-branch-diff\n')
+        return 2
     try:
-        repo, files, pairs, text, branch = narrow_context(a)
+        repo, files, pairs, text, branch, cwd = narrow_context(a)
     except Unavailable as e:
         if str(e) != 'no hold key':
             fault(str(e), '', a.key)
@@ -2161,7 +2191,11 @@ def op_narrow(a):
         return 0
     if bypass:
         return 0
-    if not a.pr.isdigit():
+    pr = a.pr
+    if not pr and (getattr(a, 'pr_park', False) or getattr(a, 'to_branch_diff', False)):
+        res = run_bounded(gh_read_argv() + ['pr', 'view', '--json', 'number', '-q', '.number'], GH_TIMEOUT, cwd=cwd, env=quiet_gh_env())
+        pr = res[1].strip() if res and res[0] == 0 else ''
+    if not pr.isdigit():
         sys.stderr.write('holds: narrow --apply needs --pr N\n')
         return 2
     judge = Judge(repo, time.time() + CHECK_BUDGET)
@@ -2174,12 +2208,12 @@ def op_narrow(a):
         rel = norm[1]
         keep.add(escape(rel))
         st, row = read_row(os.path.join(slug_dir(repo), escape(rel)))
-        if st == 'ok' and row[0] == a.key:
-            faulted = not retag_row(repo, rel, a.key, a.label, a.doc, a.pr) or faulted
+        if st == 'ok' and (row[0] == a.key or (row[3] == 'pr' and row[2] == '' and row[4] == pr and row[0] == 'PR-' + pr)):
+            faulted = not retag_row(repo, rel, a.key, a.label, a.doc, pr) or faulted
         else:
-            faulted = claim_one(repo, judge, rel, a.key, a.label, a.doc, 'pr', a.pr) == 'fault' or faulted
+            faulted = claim_one(repo, judge, rel, a.key, a.label, a.doc, 'pr', pr) == 'fault' or faulted
     if not faulted and not any(l.startswith(SERIES_LEAD) for l in text.splitlines()):
-        free_unchanged(repo, a.key, keep)
+        free_unchanged(repo, a.key, keep, pr)
     return 0
 
 
@@ -2256,12 +2290,15 @@ def build_parser():
     g = sp.add_mutually_exclusive_group(required=True)
     g.add_argument('--staged', action='store_true', help='the staged files (the commit hook)')
     g.add_argument('--push', action='store_true', help='the files the branch adds over its base (the push hook)')
-    sp = add('narrow', op_narrow, help='a PR open: --check names the files outside Writes and refuses a rival\'s file; --apply makes the PR\'s files the key\'s rows')
-    g = sp.add_mutually_exclusive_group(required=True)
-    g.add_argument('--check', action='store_true', help='print the outside-writes line; exit 1 on a file a live rival holds; change nothing')
-    g.add_argument('--apply', action='store_true', help='the PR\'s files become the key\'s rows, the rest of its unnumbered rows are freed')
-    for o in ('--key', '--repo', '--doc', '--base'):
+    sp = add('narrow', op_narrow, help='a PR open or park: --check names the files outside Writes and refuses a rival\'s file; --apply/--pr-park/--to-branch-diff makes the PR\'s files the key\'s rows')
+    sp.add_argument('--check', action='store_true', help='print the outside-writes line; exit 1 on a file a live rival holds; change nothing')
+    sp.add_argument('--apply', action='store_true', help='the PR\'s files become the key\'s rows, the rest of its unnumbered or same-PR rows are freed')
+    sp.add_argument('--pr-park', action='store_true', help='narrow holds to origin/<base>...HEAD and retain them on the open PR after slot release')
+    sp.add_argument('--to-branch-diff', action='store_true', help='narrow holds to origin/<base>...HEAD')
+    for o in ('--key', '--repo', '--doc'):
         sp.add_argument(o, required=True, type=abs_doc if o == '--doc' else str)
+    sp.add_argument('--base', default='main')
+    sp.add_argument('--worktree', default='')
     sp.add_argument('--label', default='')
     sp.add_argument('--pr', default='', help='the PR number (--apply)')
     sp = add('asks', op_asks, help='TSV key path holder command: pending trust-path asks with the paste-ready grant')

@@ -8,14 +8,18 @@
 # manifest worker this checks the following, in order, and stops at the first
 # that fails:
 #   - the newest marker bullet is `READY <pr> <head40> GREEN`, or the last bullet
-#     is a hand-off (it names its brief: `RESUME written: <…-RESUME.md>`), no FINDING,
-#     HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED marker is newer than the newest
-#     READY, and that READY gives pr and head;
+#     is a hand-off (it names its brief: `RESUME written: <…-RESUME.md>`), or the
+#     worker parked at PR-open (`LIVE — PR-OPEN-PARKED` / `WRAPPED — PR-OPEN-PARKED`),
+#     no FINDING, HALTED, BLOCKED, PARKED-*, non-parked WRAPPED or MERGED marker is
+#     newer, and the marker or newest READY gives pr and head;
 #   - the GO file <GO root>/.locks/go/<pr>.<head> exists and carries head=<head>;
 #   - neither the worker doc nor the GO file has been written for
-#     CHIEF_WAIT_WORKER_SILENT_MIN minutes (default 45, the waiter's worker-silent bound);
-#   - no process carries the doc's stem in its argv, unless the last bullet is a
-#     hand-off. Alive and only quiet: one alert, no merge.
+#     CHIEF_WAIT_WORKER_SILENT_MIN minutes (default 45) while a live, unparked worker
+#     still runs on the doc, or CHIEF_WAIT_PARKED_SILENT_MIN minutes (default 1, 0
+#     allowed) when the worker parked at PR-open or exited with no held queue lock;
+#   - no process carries the doc's stem in its argv, unless the worker handed off or
+#     parked at PR-open after releasing its queue lock. Alive and only quiet: one
+#     alert, no merge.
 # Then ready-check.sh <pr> <head> must PASS, and either print `TRUST-PATH: no` or,
 # with `TRUST-PATH: yes`, find a trust-reviewed= line in the GO file.
 # If all of that holds, it runs, from the root of the himmel checkout this helper
@@ -37,13 +41,15 @@
 #
 # Exit 0 when it printed a line; 1 when there was nothing new; 2 on a usage error.
 # Seams (tests): CHIEF_SILENT_GO_READY_CHECK (replaces ready-check.sh),
-# CHIEF_SILENT_GO_PS (prints `<pid> <args>` lines instead of ps).
+# CHIEF_SILENT_GO_PS (prints `<pid> <args>` lines instead of ps),
+# CHIEF_SILENT_GO_QUEUE_LOCK (replaces queue-lock.sh).
 # CHIEF_SILENT_GO_TIMEOUT bounds the merge (seconds, default 900). On expiry the
 # merge is killed and reported as rc=124.
 #
 # PLATFORM GUARD: the chief kit is Linux-only. bash 3.2-safe.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HERE_REAL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 
 doc="" from="" state=""
@@ -69,6 +75,8 @@ go_root="$(go_resolve_root "$REPO" 2>/dev/null)" || exit 1  # swallow-ok: rc is 
 
 bound_min="${CHIEF_WAIT_WORKER_SILENT_MIN:-45}"
 case "$bound_min" in ''|*[!0-9]*|???????*) bound_min=45 ;; *) bound_min=$((10#$bound_min)) ;; esac
+parked_bound_min="${CHIEF_WAIT_PARKED_SILENT_MIN:-1}"
+case "$parked_bound_min" in ''|*[!0-9]*|???????*) parked_bound_min=1 ;; *) parked_bound_min=$((10#$parked_bound_min)) ;; esac
 merge_tmo="${CHIEF_SILENT_GO_TIMEOUT:-900}"
 case "$merge_tmo" in ''|*[!0-9]*) merge_tmo=900 ;; esac
 
@@ -99,6 +107,15 @@ alive() { # <doc>: a process carries the doc's stem in its argv; an unreadable t
     [ -n "$table" ] || return 0
     printf '%s\n' "$table" | awk -v me="$$" -v s="$stem" '$1 != me && index($0, s) { f = 1 } END { exit !f }'
 }
+lock_held() {
+    local ql="${CHIEF_SILENT_GO_QUEUE_LOCK:-$REPO/scripts/handover/queue-lock.sh}" out rc=0
+    [ -f "$ql" ] || ql="$HERE_REAL/../queue-lock.sh"
+    [ -f "$ql" ] || return 1
+    out="$(timeout -k 2 15 bash "$ql" status "$1" </dev/null 2>&1)" || rc=$?  # gnu-ok: Linux-only kit
+    [ "$rc" -eq 0 ] && return 1
+    [ "$rc" -eq 12 ] && printf '%s\n' "$out" | grep -q 'STALE-DEAD' && return 1
+    return 0
+}
 
 workers="$(jq -r '(.workers // [])[]? | [.label, .doc] | @tsv' "$from" 2>/dev/null)" || exit 1  # swallow-ok: rc is checked, an unreadable manifest merges nothing
 acted=0
@@ -108,6 +125,9 @@ while IFS=$'\t' read -r label wdoc; do
     marker="$(grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|PARKED-USAGE|RESUMED|MERGED)([^A-Za-z0-9_]|$)' "$wdoc" | tail -n 1)"
     last="$(grep -E '^- ' "$wdoc" | tail -n 1)"
     handoff=0
+    parked=0
+    pr=""
+    head=""
     # shellcheck disable=SC2016  # the backtick is a literal Markdown quote around the path
     printf '%s\n' "$last" | grep -qE 'RESUME written:[[:space:]]*`?[^[:space:]`"<>():,;]+-RESUME\.md' && handoff=1
     if [ "$handoff" -eq 1 ]; then
@@ -120,17 +140,69 @@ while IFS=$'\t' read -r label wdoc; do
             handoff=0
         fi
     fi
-    rest="$(printf '%s\n' "$marker" | sed -E 's/^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?//')"
-    [[ $rest =~ ^READY[[:space:]]+#?([0-9]+)[[:space:]]+([0-9a-f]{40})[[:space:]]+GREEN([^A-Za-z0-9_]|$) ]] || continue
-    pr="${BASH_REMATCH[1]}"; head="${BASH_REMATCH[2]}"
+    park_ln="$(grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|WRAPPED)([[:space:]]+(—|--|-))?[[:space:]]+PR-OPEN-PARKED([^A-Za-z0-9_-]|$)' "$wdoc" | tail -n 1 | cut -d: -f1)"
+    if [ -n "$park_ln" ]; then
+        after_other="$(tail -n +"$((park_ln + 1))" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9_]|$)')"
+        after_merged="$(tail -n +"$park_ln" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?WRAPPED([^A-Za-z0-9_]|$)' | grep -iE '(^|[^A-Za-z0-9_])merged([^A-Za-z0-9_]|$)')"
+        if [ -z "$after_other" ] && [ -z "$after_merged" ]; then
+            parked=1
+            park_hit="$(head -n "$park_ln" "$wdoc" | grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|WRAPPED)([[:space:]]+(—|--|-))?[[:space:]]+PR-OPEN-PARKED[[:space:]]+(pr=)?#?[0-9]+[[:space:]]+(head=)?[0-9a-f]{40}([^A-Za-z0-9_]|$)' | tail -n 1)"
+            if [ -n "$park_hit" ]; then
+                park_src_ln="${park_hit%%:*}"
+                park_src="${park_hit#*:}"
+                stop_between="$(sed -n "${park_src_ln},${park_ln}p" "$wdoc" | grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9_]|$)' | grep -vE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(LIVE|WRAPPED)([[:space:]]+(—|--|-))?[[:space:]]+PR-OPEN-PARKED([^A-Za-z0-9_-]|$)')"
+                if [ -z "$stop_between" ]; then
+                    ptail="$(printf '%s\n' "$park_src" | sed -E 's/^.*PR-OPEN-PARKED[[:space:]]+//')"
+                    if [[ $ptail =~ ^(pr=)?#?([0-9]+)[[:space:]]+(head=)?([0-9a-f]{40})([^A-Za-z0-9_]|$) ]]; then
+                        pr="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[4]}"
+                    fi
+                fi
+            fi
+            if [ -z "$pr" ]; then
+                ready_ln="$(head -n "$park_ln" "$wdoc" | grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?READY[[:space:]]' | tail -n 1 | cut -d: -f1)"
+                stop_ln="$(head -n "$park_ln" "$wdoc" | grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(FINDING|HALTED|BLOCKED|PARKED-[A-Z]+|WRAPPED|MERGED)([^A-Za-z0-9_]|$)' | grep -vE 'PR-OPEN-PARKED([^A-Za-z0-9_-]|$)' | tail -n 1 | cut -d: -f1)"
+                if [ -n "$ready_ln" ] && [ "${stop_ln:-0}" -lt "$ready_ln" ]; then
+                    marker="$(sed -n "${ready_ln}p" "$wdoc")"
+                else
+                    parked=0
+                fi
+            fi
+        fi
+    fi
+    if [ -z "$pr" ]; then
+        rest="$(printf '%s\n' "$marker" | sed -E 's/^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?//')"
+        [[ $rest =~ ^READY[[:space:]]+#?([0-9]+)[[:space:]]+([0-9a-f]{40})[[:space:]]+GREEN([^A-Za-z0-9_]|$) ]] || continue
+        pr="${BASH_REMATCH[1]}"; head="${BASH_REMATCH[2]}"
+    fi
     gofile="$go_root/.locks/go/$pr.$head"
     if [ ! -f "$gofile" ] || ! grep -qxF "head=$head" "$gofile"; then continue; fi
     dm="$(mtime "$wdoc")"; gm="$(mtime "$gofile")"
     [ "$gm" -gt "$dm" ] && dm="$gm"
     silent=$(( (now - dm) / 60 ))
-    [ "$silent" -ge "$bound_min" ] || continue
+    min_bound="$bound_min"
+    [ "$parked_bound_min" -lt "$min_bound" ] && min_bound="$parked_bound_min"
+    [ "$silent" -ge "$min_bound" ] || continue
+    is_alive=0
+    alive "$wdoc" && is_alive=1
+    use_parked=0
+    waive_alive="$handoff"
+    if [ "$parked" -eq 1 ]; then
+        if [ "$is_alive" -eq 0 ] || ! lock_held "$wdoc"; then
+            use_parked=1
+            waive_alive=1
+        fi
+    elif [ "$handoff" -eq 1 ]; then
+        if [ "$is_alive" -eq 0 ] || ! lock_held "$wdoc"; then
+            use_parked=1
+        fi
+    elif [ "$is_alive" -eq 0 ] && ! lock_held "$wdoc"; then
+        use_parked=1
+    fi
+    eff_bound="$bound_min"
+    [ "$use_parked" -eq 1 ] && eff_bound="$parked_bound_min"
+    [ "$silent" -ge "$eff_bound" ] || continue
     id="SILENT-WORKER-HELD $label pr=$pr head=$head"
-    if [ "$handoff" -eq 0 ] && alive "$wdoc"; then
+    if [ "$waive_alive" -eq 0 ] && [ "$is_alive" -eq 1 ]; then
         once "$label $pr $head alive" && { alert "$id reason=alive: silent ${silent}m after its GO but its process is alive, not merged"; acted=1; }
         continue
     fi

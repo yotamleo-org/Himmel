@@ -1996,6 +1996,81 @@ put_row scripts/kl2.sh PROJ-9842 lab "" pr 7100 "$RL2"
 HOLDS_GH="$GCSLOW" run gcbox 10 "$RL2"
 same "10373 gc: ... and goes when no writer holds either directory" "$RC/$(gone_or_row "$(rowf scripts/kl2.sh "$RL2").grant.PROJ-9841")" "0/none"
 
+RP4="$W/repo-p4" RP4O="$W/repo-p4-origin.git" RP4W="$W/repo-p4-wt" RP4R="$W/repo-p4-rival"
+git init -q --bare "$RP4O"
+git init -q -b main "$RP4"
+git -C "$RP4" remote add origin "$RP4O"
+mkdir -p "$RP4/scripts/lib"
+: > "$RP4/scripts/lib/rename-aliases.tsv"
+for f in touched broad1 broad2 reverted synced otherpr; do echo base > "$RP4/scripts/$f.sh"; done
+git -C "$RP4" add -A
+git -C "$RP4" commit -q -m base
+git -C "$RP4" push -q origin main
+git -C "$RP4" worktree add -q "$RP4W" -b feat/p4-park origin/main
+git -C "$RP4" worktree add -q "$RP4R" -b feat/p4-rival origin/main
+cat > "$W/bin/gh-p4" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    *"--json number"*) echo 441 ;;
+    *"--json baseRefName"*) echo main ;;
+    *"pr view 441"*) echo "${P4_STATE:-OPEN}" ;;
+    *) echo OPEN ;;
+esac
+STUB
+chmod +x "$W/bin/gh-p4"
+DP4A="$(mkdoc PROJ-9901-N1-park.md '> **Writes:** scripts/touched.sh scripts/broad1.sh scripts/broad2.sh')"
+DP4B="$(mkdoc PROJ-9902-N2-rival.md '> **Writes:** scripts/broad1.sh scripts/broad2.sh scripts/reverted.sh')"
+P4TOK="sess-p4-9901-$$"
+lock_hold "$DP4A" "$P4TOK"
+lock_hold "$DP4B" "sess-p4-9902-$$"
+run hp seed --key PROJ-9901 --label N1 --doc "$DP4A" --repo "$RP4"
+same "P4: initial broad Writes seed exits 0" "$RC" 0
+run hp claim --key PROJ-9901 --label N1 --doc "$DP4A" --repo "$RP4" --source claim scripts/reverted.sh
+same "P4: transient claim on uncommitted file exits 0" "$RC" 0
+put_row scripts/otherpr.sh PROJ-9901 N1 "$DP4A" pr 440 "$RP4"
+put_row scripts/synced.sh PR-441 branch:feat/p4-park "" pr 441 "$RP4"; touch "$(rowf scripts/synced.sh "$RP4")"
+echo edit1 >> "$RP4W/scripts/touched.sh"
+echo edit1 >> "$RP4W/scripts/broad1.sh"
+echo edit1 >> "$RP4W/scripts/synced.sh"
+git -C "$RP4W" add -A
+git -C "$RP4W" commit -q -m c1
+run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow --pr-park --key PROJ-9901 --label N1 --doc "$3" --repo "$4"' _ "$RP4" "$W/bin/gh-p4" "$SUT" "$DP4A" "$RP4W"
+same "P4: narrow --pr-park from primary with --repo <worktree> and default --base main exits 0" "$RC" 0
+same "P4: untouched Writes file and uncommitted claim are freed at PR park" \
+    "$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")/$(gone_or_row "$(rowf scripts/reverted.sh "$RP4")")" "none/none"
+same "P4: sync-prs PR-N row on the same PR is upgraded to the worker key's doc-bearing row" \
+    "$(cut -f1,2,3,4,5 "$(rowf scripts/synced.sh "$RP4")" 2>/dev/null | tr '\t' ' ')" "PROJ-9901 N1 $DP4A pr 441"
+git -C "$RP4W" checkout -q origin/main -- scripts/broad1.sh
+git -C "$RP4W" commit -q -m drop-broad1
+run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow --to-branch-diff --key PROJ-9901 --label N1 --doc "$3" --repo "$4" --pr 441' _ "$RP4" "$W/bin/gh-p4" "$SUT" "$DP4A" "$RP4W"
+same "P4: narrow --to-branch-diff frees a same-PR row dropped from origin/main...HEAD while keeping another PR's row" \
+    "$RC/$(gone_or_row "$(rowf scripts/broad1.sh "$RP4")")/$(gone_or_row "$(rowf scripts/otherpr.sh "$RP4")")" "0/none/row"
+printf '\n- 10:00 LIVE — PR-OPEN-PARKED pr=441\n' >> "$DP4A"
+bash "$QL" release "$DP4A" "$P4TOK" >/dev/null 2>&1
+same "P4: parked worker released its queue lock (status rc 0)" "$(bash "$QL" status "$DP4A" >/dev/null 2>&1; echo $?)" 0
+touch_ago 7200 "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/synced.sh "$RP4")"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$DP4A" > "$W/fleet-p4.json"
+run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" backfill --manifest "$W/fleet-p4.json" --repo "$RP4"
+same "P4: backfill does not re-seed freed broad Writes of a narrowed PR-parked worker" \
+    "$RC/$(gone_or_row "$(rowf scripts/broad1.sh "$RP4")")/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/none/none"
+run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" seed --key PROJ-9902 --label N2 --doc "$DP4B" --repo "$RP4"
+same "P4: concurrent worker immediately seeds the freed broad Writes files" "$RC" 0
+run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" claim --key PROJ-9902 --label N2 --doc "$DP4B" --repo "$RP4" scripts/touched.sh
+same "P4: concurrent claim on touched PR file is refused after parked worker exited (open PR)" "$RC" 1
+contains "P4: refusal names the parked PR holder" "$ERR" "PROJ-9901"
+echo rival >> "$RP4R/scripts/touched.sh"
+git -C "$RP4R" add scripts/touched.sh
+run asw "$RP4R" PROJ-9902 "$DP4B" N2 env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" git-check --staged
+same "P4: concurrent git-check --staged on touched PR file is refused after parked worker exited" "$RC" 1
+git -C "$RP4R" reset -q; git -C "$RP4R" checkout -q -- scripts/touched.sh
+run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" gc --repo "$RP4"
+same "P4: gc retains touched PR rows while PR is open after worker slot release" \
+    "$RC/$(gone_or_row "$(rowf scripts/touched.sh "$RP4")")/$(gone_or_row "$(rowf scripts/synced.sh "$RP4")")" "0/row/row"
+run env HOLDS_GH="$W/bin/gh-p4" P4_STATE=MERGED python3 -I "$SUT" claim --key PROJ-9902 --label N2 --doc "$DP4B" --repo "$RP4" scripts/touched.sh
+same "P4: once PR merges, concurrent worker immediately claims the touched file" "$RC:$(cut -f1 "$(rowf scripts/touched.sh "$RP4")")" "0:PROJ-9902"
+run env HOLDS_GH="$W/bin/gh-p4" P4_STATE=MERGED python3 -I "$SUT" gc --repo "$RP4"
+same "P4: once PR merges, gc removes the remaining merged-PR row" "$(gone_or_row "$(rowf scripts/synced.sh "$RP4")")" "none"
+
 # ---- the real register was never touched
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $W, a path unique to this run: none may appear in the real register.
