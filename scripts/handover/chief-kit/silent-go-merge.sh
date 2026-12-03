@@ -112,8 +112,8 @@ lock_held() {
     [ -f "$ql" ] || ql="$HERE_REAL/../queue-lock.sh"
     [ -f "$ql" ] || return 1
     out="$(timeout -k 2 15 bash "$ql" status "$1" </dev/null 2>&1)" || rc=$?  # gnu-ok: Linux-only kit
-    [ "$rc" -eq 0 ] && return 1
-    [ "$rc" -eq 12 ] && printf '%s\n' "$out" | grep -q 'STALE-DEAD' && return 1
+    if [ "$rc" -eq 0 ]; then return 1; fi
+    case "$rc:$out" in 12:*STALE-DEAD*) return 1 ;; esac
     return 0
 }
 
@@ -180,10 +180,10 @@ while IFS=$'\t' read -r label wdoc; do
     [ "$gm" -gt "$dm" ] && dm="$gm"
     silent=$(( (now - dm) / 60 ))
     min_bound="$bound_min"
-    [ "$parked_bound_min" -lt "$min_bound" ] && min_bound="$parked_bound_min"
+    if [ "$parked_bound_min" -lt "$min_bound" ]; then min_bound="$parked_bound_min"; fi
     [ "$silent" -ge "$min_bound" ] || continue
     is_alive=0
-    alive "$wdoc" && is_alive=1
+    if alive "$wdoc"; then is_alive=1; fi
     use_parked=0
     waive_alive="$handoff"
     if [ "$parked" -eq 1 ]; then
@@ -199,7 +199,7 @@ while IFS=$'\t' read -r label wdoc; do
         use_parked=1
     fi
     eff_bound="$bound_min"
-    [ "$use_parked" -eq 1 ] && eff_bound="$parked_bound_min"
+    if [ "$use_parked" -eq 1 ]; then eff_bound="$parked_bound_min"; fi
     [ "$silent" -ge "$eff_bound" ] || continue
     id="SILENT-WORKER-HELD $label pr=$pr head=$head"
     if [ "$waive_alive" -eq 0 ] && [ "$is_alive" -eq 1 ]; then
