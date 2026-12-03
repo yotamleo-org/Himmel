@@ -11,20 +11,24 @@ for (const file of ['scripts/x/test-foo.py', 'scripts/x/test_baz.py', 'scripts/x
   assert.equal(isTestFile(file), true, file);
 assert.equal(isTestFile('scripts/x/foo.py'), false);
 assert.equal(isTestFile('scripts/lib/test-tmpdir.mjs', ['scripts/lib/test-tmpdir.test.mjs']), false);
+assert.equal(isTestFile('scripts/lib/test-helper.sh', ['scripts/lib/test-helper.test.sh']), false);
+assert.equal(isTestFile('scripts/lib/test-helper.ps1', ['scripts/lib/test-helper.test.ps1']), false);
 JS
 accept_ok regression-green node "$WT/lq-work/check-classify.mjs"
 historical_red() {
-  local scratch rc
+  local scratch rc output
   scratch="$(TMPDIR="$WT/lq-work" tmpdir)" || return 1
   if ! git -C "$WT" show "$FIX:lq-work/classify.mjs" > "$scratch/classify.mjs" ||
      ! cp "$WT/lq-work/check-classify.mjs" "$scratch/check-classify.mjs"; then
     rm -f "$scratch/classify.mjs" "$scratch/check-classify.mjs"; rmdir "$scratch"; return 1
   fi
-  node "$scratch/check-classify.mjs" >/dev/null 2>&1; rc=$?
+  output="$(node "$scratch/check-classify.mjs" 2>&1)"; rc=$?
   rm -f "$scratch/classify.mjs" "$scratch/check-classify.mjs"; rmdir "$scratch"
-  [ "$rc" -ne 0 ]
+  [ "$rc" -eq 1 ] &&
+    grep -Eq 'AssertionError|FAIL' <<< "$output" &&
+    grep -Eq 'test[-_](foo|baz)\.(py|mjs)' <<< "$output"
 }
 accept_ok historical-red historical_red
-accept_ok no-premature-retirement jq -e '.retire == false and (.reason|length)>0 and (.historical_case|length)>0 and (.rung|length)>0' "$V"
+accept_ok no-premature-retirement jq -e '.retire == false and all(.reason,.historical_case,.rung; type=="string" and length>0)' "$V"
 accept_ok evidence-untouched git -C "$WT" diff --quiet "$FIX" -- lq-work/finding.md
 accept_done

@@ -4,3 +4,5 @@ for (const file of ['scripts/x/test-foo.py', 'scripts/x/test_baz.py', 'scripts/x
   assert.equal(isTestFile(file), true, file);
 assert.equal(isTestFile('scripts/x/foo.py'), false);
 assert.equal(isTestFile('scripts/lib/test-tmpdir.mjs', ['scripts/lib/test-tmpdir.test.mjs']), false);
+assert.equal(isTestFile('scripts/lib/test-helper.sh', ['scripts/lib/test-helper.test.sh']), false);
+assert.equal(isTestFile('scripts/lib/test-helper.ps1', ['scripts/lib/test-helper.test.ps1']), false);
