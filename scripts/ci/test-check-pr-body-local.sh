@@ -43,6 +43,10 @@ printf '%s\n- Broken: deferred -> later\n%s\n' "$coverage" "$proof" > body || ex
 reject
 printf '%s\n\n%s\n{{SUMMARY}}\n' "$coverage" "$proof" > body || exit 1
 reject
+printf '%s\n\n<details><summary>Logs</summary>\n\n%s\n</details>\n' "$coverage" "$proof" > body || exit 1
+check || exit 1
+printf '%s\n\n<summary of change>\n%s\n' "$coverage" "$proof" > body || exit 1
+reject
 printf '~~~markdown\n%s\n~~~\n%s\n' "$coverage" "$proof" > body || exit 1
 reject
 printf '    ## Ticket coverage\n    - Verify: done\n    %s\n' "$proof" > body || exit 1

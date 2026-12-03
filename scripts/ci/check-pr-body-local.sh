@@ -25,7 +25,7 @@ from pathlib import Path
 
 body_path, ticket_path, needs = sys.argv[1:]
 body = Path(body_path).read_text(encoding="utf-8")
-if re.search(r"\{\{[^{}\n]+\}\}|<(?:ask|key|ticket|n|proof|summary|describe|insert|one line)\b[^>\n]*>|\b(?:TODO|TBD)\b", body, re.I):
+if re.search(r"\{\{[^{}\n]+\}\}|<(?:summary\s+[^>\n]+|(?:ask|key|ticket|n|proof|describe|insert|one line)\b[^>\n]*)>|\b(?:TODO|TBD)\b", body, re.I):
     sys.exit("Replace the template placeholders in the PR body")
 
 body = re.sub(r"<!--.*?(?:-->|\Z)", "", body, flags=re.S)

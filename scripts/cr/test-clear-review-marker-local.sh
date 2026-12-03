@@ -97,6 +97,16 @@ clear_marker --pre-push --pr-files title body || status=$?
 printf '## Ticket coverage\n- Verify code: done\n\nRED -> GREEN: marker suite failed then passed.\n' > body || exit 1
 clear_marker --pre-push --pr-files title body || exit 1
 [ ! -e "$marker" ] || exit 1
+git update-ref -d refs/remotes/origin/main || exit 1
+status=0
+clear_marker --pre-push || status=$?
+[ "$status" -eq 12 ] || exit 1
+git update-ref refs/remotes/origin/main "$base" || exit 1
+mv scripts/lib/review-default-base.sh scripts/lib/review-default-base.sh.bak || exit 1
+status=0
+clear_marker --pre-push || status=$?
+[ "$status" -eq 11 ] || exit 1
+mv scripts/lib/review-default-base.sh.bak scripts/lib/review-default-base.sh || exit 1
 git push -q origin main:topic || exit 1
 printf '2026-12-01 | %s | full | origin | refs/heads/topic | %s/.git/origin | %s\n' "$base" "$repo" "$base" > "$marker" || exit 1
 clear_marker --pre-push || exit 1

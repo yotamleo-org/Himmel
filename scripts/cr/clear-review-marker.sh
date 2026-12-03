@@ -131,9 +131,9 @@
 # its Usage entry above says, and 11 is the same missing tool as below):
 #   0   marker cleared, local tip certified (a published branch may retain its marker), dry run passed, or no marker
 #   10  usage error or invalid title/body supplied with --pr-files
-#   11  required tool or component missing (git / node / the branch-lock lib)
-#   12  cannot resolve the branch, its tip, or the marker path, or the branch
-#       is not the one checked out in cwd — refused
+#   11  required tool or component missing (git / node / review-default-base / the branch-lock lib)
+#   12  cannot resolve the branch, its tip, the local origin default branch, or the marker path,
+#       or the branch is not the one checked out in cwd — refused
 #   13  the branch tip, the marker SHA/lane/remote binding changed while the
 #       gates ran, or a concurrent marker writer holds the branch lock —
 #       re-run /pr-check
@@ -525,9 +525,12 @@ resolve_marker_remote_head() {
 }
 
 if [ "$pre_push" -eq 1 ]; then
-    . "$SCRIPT_DIR/../lib/review-default-base.sh" || exit 16
-    if ! local_base_ref=$(cr_default_base_ref) || ! local_base=$(git rev-parse --verify "$local_base_ref^{commit}"); then
-        echo 'clear-cr-marker: cannot resolve the local origin default branch' >&2; exit 16
+    if ! { [ -r "$SCRIPT_DIR/../lib/review-default-base.sh" ] && . "$SCRIPT_DIR/../lib/review-default-base.sh"; }; then
+        echo "clear-cr-marker: default-base helper missing at $SCRIPT_DIR/../lib/review-default-base.sh — refusing." >&2
+        exit 11
+    fi
+    if ! local_base_ref=$(cr_default_base_ref) || ! local_base=$(git rev-parse --verify "$local_base_ref^{commit}" 2>/dev/null); then
+        echo 'clear-cr-marker: cannot resolve the local origin default branch' >&2; exit 12
     fi
     pending_lane=$marker_lane pending_base=$marker_base
     local_check_only=1
