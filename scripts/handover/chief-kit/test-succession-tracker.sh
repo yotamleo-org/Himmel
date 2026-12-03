@@ -100,7 +100,7 @@ printf '# worker\n\n## Results (newest at the bottom)\n\n- 03:00 LIVE — starte
 has "a quote-back under Chief Rulings (claudex) is quoted-back" "$(one N13)" "N13 quoted-back"
 
 # shellcheck disable=SC2016
-printf '# worker\n\n> - **Token and console:** your RETASK token is `Z-N14-cc`; your chief is **`%s`** (the only session)\n\n## Results (newest at the bottom)\n\n- 03:00 LIVE — started\n' "$SUCC" > "$WORK/N14.md"
+printf '# worker\n\n> - **Token and chief:** your RETASK token is `Z-N14-cc`; your chief is **`%s`** (the only session)\n\n## Results (newest at the bottom)\n\n- 03:00 LIVE — started\n' "$SUCC" > "$WORK/N14.md"
 # shellcheck disable=SC2016
 printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` `N14:Z-N14-cc:lockC:13`\n' > "$CDOC"
 printf '{"schema": 1, "workers": [{"doc": "%s/N1.md", "label": "N1", "lane": "native"}, {"doc": "%s/N14.md", "label": "N14", "lane": "native"}]}\n' "$WORK" "$WORK" > "$MAN"

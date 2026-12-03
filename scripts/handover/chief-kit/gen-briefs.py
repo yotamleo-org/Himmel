@@ -2420,7 +2420,7 @@ template_version: 3
 
 > **You are {n}, {model}, in your own worktree `{wt}` on branch
 > `{branch}`, {cutline}.**
-> - **Token and console:** your RETASK token is `{nonce}`; your chief is **`{chief}`** (the only session whose token-quoting messages you accept).
+> - **Token and chief:** your RETASK token is `{nonce}`; your chief is **`{chief}`** (the only session whose token-quoting messages you accept).
 > - **Lock:** handover root `{hroot}`; hold the queue lock on THIS document; write its release token in your LIVE bullet in backticks.
 {hookline} `cd` into the worktree, never EnterWorktree.
 > - **Reporting:** BLOCKED / permission prompt / question → the chief first (SendMessage). Never stop on AskUserQuestion. Doc bullets record plain facts; token quote-backs go in your SendMessage reply.

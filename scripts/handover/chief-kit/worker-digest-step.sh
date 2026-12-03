@@ -115,7 +115,7 @@ who_args() {
     [ -n "$pr" ] && printf '%s\n' --pr "$pr"
     chief="$CHIEF"
     # shellcheck disable=SC2016 # literal backticks in the pattern, not an expansion
-    [ -n "$chief" ] || chief="$(grep -oE 'Your chief is[^`]*`[^`]+`' "$DOC" | head -n 1 | sed -E 's/.*`([^`]+)`$/\1/')"
+    [ -n "$chief" ] || chief="$(grep -ioE 'your (chief|console) is[^`]*`[^`]+`' "$DOC" | head -n 1 | sed -E 's/.*`([^`]+)`$/\1/')"
     printf '%s' "$chief" | grep -qE '^[A-Za-z0-9._-]{1,120}$' && printf '%s\n' --chief "$chief"
     lane="$(grep -m1 -oE '\((opus|sonnet|haiku|fable)[^)]*, (native|claudex|codex|openrouter|cloud)\)' "$DOC" | sed -E 's/.*, ([a-z]+)\)$/\1/')"
     [ -n "$lane" ] && printf '%s\n' --lane "$lane"

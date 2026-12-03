@@ -12,9 +12,10 @@ import { CLOUD_COMMENT_WINDOW, CLOUD_PR_PAGE, CLOUD_RECENT_MS, cloudPrs, cloudQu
 const CHIEF = "HIMMEL-nextleg-2026-10-07BN-roadmap-chief";
 const PRIOR = "HIMMEL-nextleg-2026-10-07BM-roadmap-chief";
 
-test("a worker's parent is the console its brief names", () => {
-  const doc = `# ACME-1 — x — worker N1 (opus, native), 2026-10-07\n\n> **You are N1.** Your RETASK token is \`BN-N1-0000aaaa\`; your console is **\`${CHIEF}\`**\n> (the only session)\n\n## Results\n\n- 09:00 LIVE — started\n`;
+test("a worker's parent is the chief its brief names", () => {
+  const doc = `# ACME-1 — x — worker N1 (opus, native), 2026-10-07\n\n> **You are N1.** Your RETASK token is \`BN-N1-0000aaaa\`; your chief is **\`${CHIEF}\`**\n> (the only session)\n\n## Results\n\n- 09:00 LIVE — started\n`;
   expect(graphOf("worker", doc)).toEqual({ parent: CHIEF, predecessor: null });
+  expect(graphOf("worker", doc.replace("your chief is", "your console is")).parent).toBe(CHIEF);
 });
 
 test("a worker that accepted a succession hangs under the console it accepted, the newest one winning", () => {
@@ -30,7 +31,7 @@ test("a judge session's parent is the console that dispatched it, across the bri
 test("consult children use their dispatch edge and stamped succession overrides the original console", () => {
   expect(graphOf("consult" as any, `dispatched by \`${CHIEF}\``).parent).toBe(CHIEF);
   expect(graphOf("worker", `your console is **\`${PRIOR}\`**\n- 20:16 LIVE — SUCCESSION accepted: ${CHIEF} replaces ${PRIOR}`).parent).toBe(CHIEF);
-  expect(graphOf("worker", `your console is **\`${PRIOR}\`**\n- 17:56 SUCCESSION accepted — relay from ${PRIOR}, new console ${CHIEF} (listed live), token kept`).parent).toBe(CHIEF);
+  expect(graphOf("worker", `your console is **\`${PRIOR}\`**\n- 17:56 SUCCESSION accepted — relay from ${PRIOR}, new chief ${CHIEF} (listed live), token kept`).parent).toBe(CHIEF);
 });
 
 test("a cadence session is told by its cadence fragment or its unit name, an operator session never", () => {

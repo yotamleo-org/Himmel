@@ -83,10 +83,10 @@ const plain = (s: string | undefined) => (s && SESSION.test(s) ? s : null);
 
 export function graphOf(role: FleetRow["role"], doc: string): { parent: string | null; predecessor: string | null } {
   if (role === "console") return { parent: null, predecessor: plain(/successor to `?([^\s`]+?)(?:\.md)?`?[\s(]/.exec(doc)?.[1]) };
-  let parent = plain(/your console is\W*`([^`]+)`/i.exec(doc)?.[1]);
+  let parent = plain(/your (?:chief|console) is\W*`([^`]+)`/i.exec(doc)?.[1]);
   if (role === "judge" || role === "consult") parent ??= plain(/dispatched by\s*(?:>\s*)?`([^`]+)`/.exec(doc)?.[1]);
   if (role === "worker" || role === "judge" || role === "consult") {
-    for (const m of doc.matchAll(/^- (?:[\d:]+ )?(?:LIVE — )?SUCCESSION accepted(?:: `?([^\s`]+)`? replaces| — relay from \S+, new console `?([^\s`,]+))/gm)) parent = plain(m[1] ?? m[2]) ?? parent;
+    for (const m of doc.matchAll(/^- (?:[\d:]+ )?(?:LIVE — )?SUCCESSION accepted(?:: `?([^\s`]+)`? replaces| — relay from \S+, new (?:chief|console) `?([^\s`,]+))/gm)) parent = plain(m[1] ?? m[2]) ?? parent;
   }
   return { parent, predecessor: null };
 }

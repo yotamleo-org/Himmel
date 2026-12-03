@@ -12,7 +12,7 @@ export const FLEET = {
   console: { pid: 4101, name: "HIMMEL-nextleg-2026-10-07ZZ-roadmap-chief", run: "1a000000-0000-4000-8000-000000000001", model: "claude-opus-5-5[1m]", status: "busy",
     autocompact: "auto", head: [`— CHIEF — successor to ${PRIOR_CHIEF}.md (fill signal 45 %)`], doc: [] },
   worker: { pid: 4102, name: "ACME-901-N9001-fleet-worker-2026-10-07", run: "1a000000-0000-4000-8000-000000000002", model: "opus", status: "busy",
-    autocompact: "200000", head: ["", "> **You are N9001.** Your console is **`HIMMEL-nextleg-2026-10-07ZZ-roadmap-chief`**."],
+    autocompact: "200000", head: ["", "> **You are N9001.** Your chief is **`HIMMEL-nextleg-2026-10-07ZZ-roadmap-chief`**."],
     doc: ["- 09:00 LIVE — started", "- 09:40 LIVE — PR 1901 open, watching CI"] },
   idle: { pid: 4103, name: "scratch-session", run: "1a000000-0000-4000-8000-000000000003", model: "sonnet", status: "idle" },
   wrapped: { pid: 4104, name: "ACME-903-N9003-done-worker-2026-10-07", run: "1a000000-0000-4000-8000-000000000004", model: "opus", status: "idle",
