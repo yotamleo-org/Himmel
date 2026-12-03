@@ -170,6 +170,19 @@ w .pre-commit-config.yaml 'repos:
 '; commit_case pc_shellcheck_rev
 BASE=$PCBASE verdict pc_shellcheck_rev ALL
 
+git checkout -q -f "$PCBASE" && git clean -fdxq
+w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck
+  - repo: local
+    hooks:
+      - id: alpha
+exclude: ^vendor/
+'; commit_case pc_toplevel_exclude
+BASE=$PCBASE verdict pc_toplevel_exclude ALL
+
 # noop: a comment-only touch of a lib still pulls in its consumer
 reset; printf '# touched\n' >> scripts/lib/gh-ci-cache.sh; commit_case noop
 verdict noop FILES scripts/lib/gh-ci-cache.sh scripts/lib/check-ci-watch.sh

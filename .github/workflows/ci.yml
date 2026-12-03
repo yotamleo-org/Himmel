@@ -62,7 +62,7 @@ on:
     # Nightly, UTC: the only run with guard-corpus-full. Every nightly-only gate
     # below keys on THIS string via github.event.schedule, because the
     # main-sweep cron is also a `schedule` event and must stay ubuntu-only.
-    # SUITE_TIER_MODE=all runs on every non-pull_request run (a PR runs the pr tier).
+    # SUITE_TIER_MODE=all runs on every non-pull_request run (a PR runs its impacted suites).
     - cron: '17 7 * * *'
     # Main sweep, UTC, ubuntu-only, SUITE_TIER_MODE=all, the shape the
     # per-merge push run had. Nominal cadence: 01:43, 08:43, 15:43 and 22:43,
@@ -2410,10 +2410,10 @@ jobs:
       # FAIL_LOG_DIR: full failed-suite logs land there and upload as an
       # artifact below — the inline tail is bounded, so without this the
       # failing assertion can be unrecoverable from Actions logs.
-      # SUITE_TIER_MODE: pr on a pull_request (the
-      # suite-tiers.tsv floor plus the impacted suites), all on every other run
+      # SUITE_TIER_MODE: impacted on a pull_request (the impacted suites only,
+      # no tier floor; a trust path runs everything), all on every other run
       # (the nightly, the main-sweep cron, a workflow_dispatch). Rollback is this
-      # 'pr' back to 'fast' here, in the aggregator and in the plan step.
+      # 'impacted' back to 'pr' here, in the aggregator and in the plan step.
       # The aggregator below carries the same expression.
       # SUITE_CHANGED_SINCE: only on pull_request, where a base SHA exists —
       # a docs-only PR then skips the whole corpus (run-shell-tests.sh's own

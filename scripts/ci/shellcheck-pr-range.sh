@@ -16,8 +16,8 @@
 #   - a changed shell file has a variable-glued source name ("${D}x.sh") or a source line naming
 #     a tracked shell file without a .sh/.bash name (dynamic, uncertain); a changed non-shell
 #     file is not scanned for forward edges, and a line naming no .sh/.bash adds no edge,
-#   - a .shellcheckrc/shellcheckrc at ANY depth, the shellcheck hook block in
-#     .pre-commit-config.yaml, or this script changed,
+#   - a .shellcheckrc/shellcheckrc at ANY depth, the shellcheck hook block or a top-level
+#     key of .pre-commit-config.yaml, or this script changed,
 #   - a changed path contains a newline anywhere, or a neighbour path needs quoting.
 # Renames are split into delete+add (--no-renames) so the old path's consumers are
 # found, a directory a rename left also selects the files naming it, and
@@ -323,10 +323,10 @@ scripts/ci/shellcheck-pr-range.sh
   *"
 .pre-commit-config.yaml
 "*)
-    sc_blk() { awk '/repo:.*shellcheck-py/ { on = 1 } on && /^  - repo:/ && !/shellcheck-py/ { exit } on { print }'; }
+    sc_blk() { awk '/^[^[:space:]#]/ { top = ($0 !~ /^repos:/); on = 0 } /^  - repo:/ { on = /shellcheck-py/ } top || on { print }'; }
     [ -f .pre-commit-config.yaml ] || run_all "head .pre-commit-config.yaml removed"
     git show "${rng%%...*}:.pre-commit-config.yaml" > "$dz.b" 2>/dev/null || run_all "base .pre-commit-config.yaml unreadable"
-    [ "$(sc_blk < "$dz.b")" = "$(sc_blk < .pre-commit-config.yaml)" ] || run_all "shellcheck hook config changed in .pre-commit-config.yaml"
+    [ "$(sc_blk < "$dz.b")" = "$(sc_blk < .pre-commit-config.yaml)" ] || run_all "shellcheck hook or top-level config changed in .pre-commit-config.yaml"
     rm -f "$dz.b"
     ;;
 esac
