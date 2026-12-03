@@ -516,7 +516,8 @@ go_verdict_route_id() {
 }
 
 go_check_verdict_route() {
-    local route header session
+    local route header session vmodel vprovider veffort vbranch is_non_claude=0
+    local -a vargs
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
     if [[ $4 =~ ^lane-pr[1-9][0-9]*$ ]] && grep -qx 'lane-rubric: R1-R4' <<< "$header"; then
         return 0
@@ -525,12 +526,35 @@ go_check_verdict_route() {
         printf 'the signed verdict route id is malformed or ambiguous.\n'
         return 2
     fi
-    [ "$route" != none ] || return 0
     session=$(printf '%s' "$1" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
     if grep -q '^bound-from: ' <<< "$header"; then
         session=$(printf '%s\n' "$header" | sed -n 's/^route-session: //p')
     fi
-    node "$2/scripts/lib/verify-judge-route.mjs" "$route" "$3" "$session" 2>&1 || return 2
+    vmodel=$(printf '%s\n' "$header" | sed -n 's/^model: //p' | head -n 1)
+    vprovider=$(printf '%s\n' "$header" | sed -n 's/^provider: //p' | head -n 1)
+    veffort=$(printf '%s\n' "$header" | sed -n 's/^effort: //p' | head -n 1)
+    vbranch=$(printf '%s\n' "$header" | sed -n 's/^branch: //p' | head -n 1)
+    case "$session" in t3:*) is_non_claude=1 ;; esac
+    [ -z "$vprovider" ] || is_non_claude=1
+    if [ -n "$vmodel" ]; then
+        case "$(printf '%s' "$vmodel" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in
+            gpt-*|gpt.*|codex*|gemini-*|gemma-*|grok*|composer*|o1*|o3*|o4*|deepseek*|qwen*|glm*|kimi*|llama*|mistral*|auto|openai/*|google/*|x-ai/*)
+                is_non_claude=1 ;;
+        esac
+    fi
+    if [ "$route" = none ]; then
+        if [ "$is_non_claude" -eq 1 ]; then
+            printf 'judge route refused: a T3 or non-Claude merge-trust verdict requires a valid route_id (got none).\n'
+            return 2
+        fi
+        return 0
+    fi
+    vargs=("$route" "$3" "$session")
+    [ -z "$vbranch" ] || vargs+=(--branch "$vbranch")
+    [ -z "$vmodel" ] || vargs+=(--model "$vmodel")
+    [ -z "$vprovider" ] || vargs+=(--provider "$vprovider")
+    [ -z "$veffort" ] || vargs+=(--effort "$veffort")
+    node "$2/scripts/lib/verify-judge-route.mjs" "${vargs[@]}" 2>&1 || return 2
 }
 
 go_record_sha256() {

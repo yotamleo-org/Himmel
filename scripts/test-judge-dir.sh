@@ -65,4 +65,15 @@ out="$(jd HIMMEL_TMP_ROOT="$T/linked" bash "$JDS" 9812 2>"$T/linked.err")"; rc=$
 check "7. a symlinked scratch root is refused" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
 check "7. the refusal names the root rule" "$(grep -q 'not a 0700 directory' "$T/linked.err" && echo yes || echo no)" "yes"
 
+d1="$(jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "mcp:launch:a:b" 2>/dev/null)"; rc1=$?
+d2="$(jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "mcp:launch:a-b" 2>/dev/null)"; rc2=$?
+check "8. --t3 creates a scratch dir under claude-uid" "$rc1" "0"
+t3_pref_ok=no
+case "$d1" in "$T/t3root/claude-$UID_NOW"/t3-*) t3_pref_ok=yes ;; esac
+check "8. --t3 dir lives under the scratch root with t3- prefix" "$t3_pref_ok" "yes"
+check "8. --t3 writes a non-empty .holder file" "$([ -s "$d1/.holder" ] && echo yes || echo no)" "yes"
+check "8. --t3 is collision-resistant between a:b and a-b" "$([ "$rc2" = 0 ] && [ "$d1" != "$d2" ] && echo yes || echo no)" "yes"
+jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "bad..id" >/dev/null 2>&1; rc_bad=$?
+check "8. --t3 refuses '..' in thread id" "$rc_bad" "2"
+
 if [ "$fails" = 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

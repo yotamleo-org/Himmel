@@ -42,11 +42,16 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
 - Release your workers' caution-only holds and keep the real ones.
 - Approve review rounds. A spec and plan are signed by the signing helper once a cross-family critic passed
   that exact revision (per the standing rules on spec signing and critic rounds).
-- Your workers push their branch, run `/pr-check`, open their PR, and report `READY`. You run
-  `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`, obtain a cross-family judge GO, write the
-  signed GO file via `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge through
-  `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the one
-  who runs them.
+- Your workers push their branch, run `/pr-check`, open their PR, and report `READY`. Ensure every T3 worker
+  records author provenance (`{{HIMMEL_DIR}}/scripts/cr/set-impl-family.sh --model <model> --source t3:<threadId> --actor launcher --worktree <wt>`),
+  records local suite evidence (`{{HIMMEL_DIR}}/scripts/cr/impacted-suites.sh --check <mb>..<head> --from-file <file> --record --branch <branch> --head <head>`,
+  running every changed suite locally), and puts a `RED → GREEN:` line in every code PR body. Refresh the local
+  Jira mirror (`jira mirror`) when a ticket is missing before running `ready-check.sh`.
+- You run `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`, dispatch a cross-family judge from
+  `{{HIMMEL_DIR}}/docs/handover/t3-judge-brief-template.md` with a recorded `launch-record.sh` dispatch binding
+  and `route_id`, write the signed GO file via `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge
+  through `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the
+  one who runs them.
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.
 

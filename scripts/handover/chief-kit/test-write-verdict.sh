@@ -1557,6 +1557,21 @@ check "W7: the verdict is written" "$rc" 0
 check "W7: a symlinked judge-pending/ is never followed to remove a marker" "$([ -e "$tmp/w7real/501.$SHA_A.w7" ] && echo kept || echo removed)" kept
 rm -f "$pdir"
 
+t3_dir=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3test01")
+printf 'checked diff at %s\n' "$SHA_A" > "$t3_dir/ev.md"
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3 GO "$SHA_A" \
+    --evidence-file "$t3_dir/ev.md" --provider antigravity --thread-id "mcp:launch:t3test01" --route-id cccccccccccc >/dev/null 2>"$tmp/t3.err" || rc=$?
+check "T3: write-verdict with --thread-id and --provider exits 0" "$rc" 0
+t3_out=$(cat "$scope_dir/qt3/judge.md" 2>/dev/null)
+contains "T3: writer-session records t3:<threadId>" "$t3_out" "writer-session: t3:mcp:launch:t3test01"
+contains "T3: signed header records provider:" "$t3_out" "provider: antigravity"
+contains "T3: signed header records route_id:" "$t3_out" "route_id: cccccccccccc"
+check "T3: matching t3-* scratch dir gets .verdict-written release marker" "$([ -f "$t3_dir/.verdict-written" ] && echo yes || echo no)" yes
+printf 'provider: forged\nchecked diff\n' > "$t3_dir/forged-prov.md"
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3forged GO "$SHA_A" \
+    --evidence-file "$t3_dir/forged-prov.md" --provider antigravity --thread-id "mcp:launch:t3test01" >/dev/null 2>&1 || rc=$?
+check "T3: hand-typed provider: in evidence is refused (rc 2)" "$rc" 2
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1

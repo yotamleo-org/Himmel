@@ -1,33 +1,61 @@
 #!/usr/bin/env bash
-# launch-record.sh <name> <profile> <lane> <role> [session_id] [model] [route_id] [asked_effort]
+# launch-record.sh <name> <profile> <lane> <role> [session_id] [model] [route_id] [asked_effort] [--provider <id>] [--head <40-hex>] [--branch <name>] [--pr <n>]
 #
 # The launch record for a session whose launcher is not headed-arm-worker.sh. Appends the
 # one line scripts/eval/worker-digest/worker_ledger.py (_launch_lines) reads to
 # ${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs/<name>.log, in headed-arm-worker.sh's own format:
-#   headed-arm-worker: profile= lane= model= role= session= [session_id=] launched=
-# The lane is what the launcher knows at launch (native|claudex|codex|openrouter|cloud); the digest and the
-# rollup never infer one. A headless run has no session title, so pass the session id the launcher gives claude
-# as --session-id: the reader finds the line by it.
+#   headed-arm-worker: profile= lane= model= role= session= [session_id=] launched= [route_id=] [asked_effort=] [provider=] [head=] [branch=] [pr=]
+# The lane is what the launcher knows at launch (native|claudex|codex|openrouter|cloud|t3|antigravity-t3|codex-t3|claude-t3|cursor-t3|grok-t3|copilot-t3);
+# the digest and the rollup never infer one. A headless run has no session title, so pass the session id the launcher gives claude
+# as --session-id (or t3:<threadId> for a T3 thread): the reader finds the line by it.
 #
 # Best-effort: a record that cannot be written is said on stderr and the exit is still 0, so the launch goes on
 # (the session then reads as unknown, never a guess). A bad argument exits 2 and writes nothing.
 set -u
 
-if [ "$#" -lt 4 ] || [ "$#" -gt 8 ]; then
-    echo "launch-record: usage: launch-record.sh <name> <profile> <lane> <role> [session_id] [model] [route_id] [asked_effort]" >&2
+provider="" head="" branch="" pr=""
+pos=()
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --provider) [ "$#" -ge 2 ] || { echo "launch-record: --provider requires a value" >&2; exit 2; }; provider="$2"; shift 2 ;;
+        --head) [ "$#" -ge 2 ] || { echo "launch-record: --head requires a value" >&2; exit 2; }; head="$2"; shift 2 ;;
+        --branch) [ "$#" -ge 2 ] || { echo "launch-record: --branch requires a value" >&2; exit 2; }; branch="$2"; shift 2 ;;
+        --pr) [ "$#" -ge 2 ] || { echo "launch-record: --pr requires a value" >&2; exit 2; }; pr="$2"; shift 2 ;;
+        --*) echo "launch-record: unknown option $1" >&2; exit 2 ;;
+        *) pos+=("$1"); shift ;;
+    esac
+done
+
+if [ "${#pos[@]}" -lt 4 ] || [ "${#pos[@]}" -gt 8 ]; then
+    echo "launch-record: usage: launch-record.sh <name> <profile> <lane> <role> [session_id] [model] [route_id] [asked_effort] [--provider <id>] [--head <40-hex>] [--branch <name>] [--pr <n>]" >&2
     exit 2
 fi
-name="$1" profile="$2" lane="$3" role="$4" sid="${5:-}" model="${6:-default}" route_id="${7:-}" asked_effort="${8:-}"
+name="${pos[0]}" profile="${pos[1]}" lane="${pos[2]}" role="${pos[3]}"
+sid="${pos[4]:-}" model="${pos[5]:-default}" route_id="${pos[6]:-}" asked_effort="${pos[7]:-}"
 
 bad=""
 [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$ ]] || bad="name"
 [[ "$profile" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || bad="profile"
-case "$lane" in native|claudex|codex|openrouter|cloud) ;; *) bad="lane" ;; esac
+case "$lane" in native|claudex|codex|openrouter|cloud|t3|antigravity-t3|codex-t3|claude-t3|cursor-t3|grok-t3|copilot-t3) ;; *) bad="lane" ;; esac
 [[ "$role" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || bad="role"
-[[ -z "$sid" || "$sid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || bad="session_id"
+if [ -n "$sid" ]; then
+    if [[ "$sid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+        :
+    elif [[ "$sid" =~ ^t3:[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] && [[ "$sid" != *..* ]]; then
+        :
+    else
+        bad="session_id"
+    fi
+fi
 [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}$ ]] || bad="model"
 [[ -z "$route_id" || "$route_id" = none || "$route_id" =~ ^[0-9a-f]{12}$ ]] || bad="route_id"
 [[ -z "$asked_effort" || "$asked_effort" =~ ^[a-z]{3,10}$ ]] || bad="asked_effort"
+[[ -z "$provider" || "$provider" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || bad="provider"
+[[ -z "$head" || "$head" =~ ^[0-9a-f]{40}$ ]] || bad="head"
+if [ -n "$branch" ]; then
+    case "$branch" in *[!A-Za-z0-9._/-]*|*..*|/*|*/) bad="branch" ;; esac
+fi
+[[ -z "$pr" || "$pr" =~ ^[1-9][0-9]*$ ]] || bad="pr"
 if [ -n "$bad" ]; then
     echo "launch-record: refused, $bad is not a valid value" >&2
     exit 2
@@ -44,6 +72,10 @@ sid_part=""
 route_part=""
 [ -z "$route_id" ] || route_part=" route_id=$route_id"
 [ -z "$asked_effort" ] || route_part="$route_part asked_effort=$asked_effort"
+[ -z "$provider" ] || route_part="$route_part provider=$provider"
+[ -z "$head" ] || route_part="$route_part head=$head"
+[ -z "$branch" ] || route_part="$route_part branch=$branch"
+[ -z "$pr" ] || route_part="$route_part pr=$pr"
 if ! ( umask 077 && mkdir -p "$cache/launch-logs" && \
     printf 'headed-arm-worker: profile=%s lane=%s model=%s role=%s session=%s%s launched=%s%s\n' \
         "$profile" "$lane" "$model" "$role" "$name" "$sid_part" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$route_part" \

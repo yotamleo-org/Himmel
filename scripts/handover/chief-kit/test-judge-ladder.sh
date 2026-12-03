@@ -75,4 +75,28 @@ out="$(run breakglass guard-no-fire)"; rc=$?
 out="$(run breakglass invariant-regression)"; has "an invariant regression reaches the operator" "$out" "operator"
 run breakglass style-nit >/dev/null; [ "$?" = 2 ] && pass "an ordinary finding class does not break glass" || fail "style-nit broke glass"
 
+out="$(run next-tier cheap)"; has "cheap escalates to mid" "$out" "mid"
+out="$(run next-tier mid)"; has "mid escalates to top" "$out" "top"
+out="$(run next-tier top)"; has "top escalates to operator" "$out" "operator"
+
+run convene seatAlias opus >/dev/null; [ "$?" = 0 ] && pass "first opus convening succeeds" || fail "first opus failed"
+run convene seatAlias mid >/dev/null; [ "$?" = 0 ] && pass "second convening via mid alias shares opus budget" || fail "mid alias failed"
+out="$(run convene seatAlias mid)"; rc=$?
+[ "$rc" = 3 ] && pass "third convening across opus+mid hits shared cap (rc 3)" || fail "alias cap not shared (rc=$rc)"
+run convene seatAlias cheap >/dev/null; [ "$?" = 2 ] && pass "bare cheap without --delta finding is refused (rc 2)" || fail "bare cheap accepted"
+run convene seatAlias cheap --delta finding >/dev/null; [ "$?" = 0 ] && pass "cheap --delta finding convenes" || fail "cheap --delta finding failed"
+
+out="$(run resolve claudeAgent cheap)"; [ "$?" = 0 ] && [ "$out" = "claude-sonnet-5-5 high" ] && pass "resolve claudeAgent cheap" || fail "resolve claudeAgent cheap ($out)"
+out="$(run resolve claudeAgent_console-judge mid)"; [ "$?" = 0 ] && [ "$out" = "claude-opus-5-5 high" ] && pass "resolve claudeAgent_* mid" || fail "resolve claudeAgent_* mid ($out)"
+out="$(run resolve claudeAgent top)"; [ "$?" = 0 ] && [ "$out" = "claude-fable-5-2 high" ] && pass "resolve claudeAgent top" || fail "resolve claudeAgent top ($out)"
+out="$(run resolve codex cheap)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.2-sol medium" ] && pass "resolve codex cheap" || fail "resolve codex cheap ($out)"
+out="$(run resolve codex mid)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.2-sol high" ] && pass "resolve codex mid" || fail "resolve codex mid ($out)"
+out="$(run resolve codex top)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.2-sol xhigh" ] && pass "resolve codex top" || fail "resolve codex top ($out)"
+out="$(run resolve antigravity cheap)"; [ "$?" = 0 ] && [ "$out" = "gemini-4-hydrogen high" ] && pass "resolve antigravity cheap" || fail "resolve antigravity cheap ($out)"
+out="$(run resolve antigravity_creative mid)"; [ "$?" = 0 ] && [ "$out" = "gemini-4-neon high" ] && pass "resolve antigravity_* mid" || fail "resolve antigravity_* mid ($out)"
+run resolve antigravity top >/dev/null; [ "$?" = 2 ] && pass "unranked antigravity top is refused (rc 2)" || fail "antigravity top not refused"
+for unranked in cursor grok acpRegistry_github_copilot; do
+  run resolve "$unranked" mid >/dev/null; [ "$?" = 2 ] && pass "unranked provider $unranked is refused (rc 2)" || fail "$unranked not refused"
+done
+
 [ "$fails" = 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

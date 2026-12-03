@@ -60,5 +60,21 @@ echo "5. no HIMMELCTL_CACHE_DIR: the record goes under HOME"
 env -u HIMMELCTL_CACHE_DIR HOME="$TMP/home" bash "$LR" home-name bare native x
 check "written under HOME/.claude/himmel/launch-logs" '[ -s "$TMP/home/.claude/himmel/launch-logs/home-name.log" ]'
 
+echo "6. T3 judge launch binding with provider, head, branch, pr"
+T3SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+HIMMELCTL_CACHE_DIR="$C" bash "$LR" t3-judge-1 bare antigravity-t3 judge "t3:mcp:launch:abc123" gemini-4-carbon 0a1b2c3d4e5f high --provider antigravity --head "$T3SHA" --branch feat/demo --pr 42; rc=$?
+check "T3 judge binding exits 0" '[ "$rc" = 0 ]'
+check "T3 judge line carries lane, session_id, route_id, asked_effort, provider, head, branch, pr" \
+    'grep -Eq "^headed-arm-worker: profile=bare lane=antigravity-t3 model=gemini-4-carbon role=judge session=t3-judge-1 session_id=t3:mcp:launch:abc123 launched=[0-9TZ:-]+ route_id=0a1b2c3d4e5f asked_effort=high provider=antigravity head=$T3SHA branch=feat/demo pr=42\$" "$C/launch-logs/t3-judge-1.log"'
+for badargs in \
+    "t3-bad bare antigravity-t3 judge t3:bad..id gemini-4-carbon 0a1b2c3d4e5f high" \
+    "t3-bad bare antigravity-t3 judge t3:ok gemini-4-carbon 0a1b2c3d4e5f high --head notasha" \
+    "t3-bad bare antigravity-t3 judge t3:ok gemini-4-carbon 0a1b2c3d4e5f high --pr 01" \
+    "t3-bad bare antigravity-t3 judge t3:ok gemini-4-carbon 0a1b2c3d4e5f high --unknown x"; do
+    # shellcheck disable=SC2086
+    HIMMELCTL_CACHE_DIR="$C" bash "$LR" $badargs >/dev/null 2>&1; rc=$?
+    check "T3 bad arg refused (rc 2): $badargs" '[ "$rc" = 2 ]'
+done
+
 echo "test-launch-record: $pass passed, $fail failed"
 [ "$fail" = 0 ]
