@@ -3683,8 +3683,7 @@ function pollerLineIsThisCheckout(line, thisCheckoutAnchor) {
 // Prefers `systemctl --user show telegram-bridge.service` (MainPID +
 // ActiveState + LoadState) when systemd is present and knows the unit;
 // otherwise (no systemctl on PATH, or LoadState=not-found: genuinely no
-// unit registered) falls back to pgrep -f, per the
-// ticket's explicit adopters-running-the-bridge-by-hand case (e).
+// unit registered) falls back to pgrep -f, for a bridge started by hand.
 //
 // Child enumeration: `/proc/<pid>/task/*/children` on Linux (walking every
 // thread's children file, since a single-threaded MainPID's own children
