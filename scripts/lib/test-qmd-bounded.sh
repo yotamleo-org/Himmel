@@ -388,6 +388,7 @@ rm -f "$T11_CB"
 t11() {
     env -u QMD_EMBED_MODEL -u QMD_RERANK_MODEL -u QMD_GENERATE_MODEL \
         PATH="$TMP/t11bin:$PATH" BUN_INSTALL="$TMP/bun" QMD_CONFIG_DIR="$TMP/t11cfg" QMD_EMBED_CIRCUIT_FILE="$T11_CB" \
+        QMD_VOCAB_EXPAND="${QMD_VOCAB_EXPAND:-1}" \
         bash "$LIB_DIR/qmd-bounded.sh" "$@" </dev/null
 }
 t11a_out=$(T11_FAIL_EMBED=timeout QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna "prompt cache" 2>"$TMP/t11a.err")
@@ -401,11 +402,13 @@ assert_eq "T11b open circuit skips embed with --no-rerank lex-only doc and stder
 t11c_out=$(QMD_EMBED_CIRCUIT_TTL=300 t11 query -c himmel "the chief" 2>/dev/null)
 assert_eq "T11c open circuit expands fleet aliases as lex-only without vec leg" "query|-c|himmel|--no-rerank|--|lex: chief
 lex: console|" "$t11c_out"
+t11f_out=$(QMD_VOCAB_EXPAND=0 QMD_EMBED_CIRCUIT_TTL=0300 t11 query -c luna "claude -p mode" 2>"$TMP/t11f.err")
+assert_eq "T11f open circuit with QMD_VOCAB_EXPAND=0 and leading-zero TTL still emits lex-only doc" 'query|-c|luna|--no-rerank|--|lex: claude "-p" mode|' "$t11f_out"
 t11d_out=$(QMD_EMBED_CIRCUIT_TTL=0 t11 query -c luna "prompt cache" 2>"$TMP/t11d.err")
 assert_eq "T11d TTL=0 disables circuit breaker" "query|-c|luna|prompt cache||" "$t11d_out|$(cat "$TMP/t11d.err")"
-printf '%s\n' "$(( $(date +%s) - 400 ))" >"$T11_CB"
+printf '000%s\n' "$(( $(date +%s) - 400 ))" >"$T11_CB"
 t11e_out=$(T11_FAIL_EMBED=status0 QMD_EMBED_CIRCUIT_TTL=300 t11 query -c luna "prompt cache" 2>"$TMP/t11e.err")
-t11e_age=$(( $(date +%s) - $(cat "$T11_CB") ))
+t11e_age=$(( $(date +%s) - 10#$(cat "$T11_CB") ))
 assert_eq "T11e expired TTL probes full embed again and status=0 re-trips stamp" "query|-c|luna|prompt cache||yes" "$t11e_out|$([ "$t11e_age" -lt 10 ] && echo yes || echo "no:$t11e_age")"
 
 if [ "$FAILED" -eq 0 ]; then

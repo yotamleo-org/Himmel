@@ -139,9 +139,33 @@ def swap(text, direction, prs=None):
     return rx.sub(sub, text)
 
 
+def _doc_to_lex_only(question):
+    lex_lines = []
+    converted = []
+    for raw in question.splitlines():
+        s = raw.lstrip()
+        low = s.lower()
+        if low.startswith("lex:"):
+            lex_lines.append(s)
+        elif low.startswith(("vec:", "hyde:", "expand:")):
+            body = s.split(":", 1)[1].strip()
+            if body and body.count('"') % 2 == 0:
+                converted.append(f"lex: {shape_lex(body, quote_flags=True)}")
+    if lex_lines:
+        return "\n".join(lex_lines)
+    if converted:
+        return "\n".join(converted)
+    flat = " ".join(question.split())
+    if not flat or flat.count('"') % 2:
+        return question
+    return f"lex: {shape_lex(flat, quote_flags=True)}"
+
+
 def document(verb, question, prs=None, lex_only=False):
     """The query document for question, or question itself when it does not expand."""
     if "\n" in question or question.lstrip().lower().startswith(PREFIXES):
+        if lex_only and verb == "query":
+            return _doc_to_lex_only(question)
         return question
     if question.count('"') % 2:
         return question

@@ -4798,7 +4798,10 @@ test('chain caches childEnv and session integrity record once across all members
     for (let i = 1; i <= 5; i++) {
       const rel = `scripts/hooks/g${i}.sh`;
       const full = join(dir, ...rel.split('/'));
-      writeFileSync(full, '#!/usr/bin/env bash\n. "$(dirname "$0")/../lib/shared.sh"\nexit 0\n', { mode: 0o755 });
+      const body = i === 1
+        ? '#!/usr/bin/env bash\n. "$(dirname "$0")/../lib/shared.sh"\nif [ -n "${ROTATE_PIN_SRC:-}" ]; then mv -f "$ROTATE_PIN_SRC" "$TEST_PIN_FILE"; fi\nexit 0\n'
+        : '#!/usr/bin/env bash\n. "$(dirname "$0")/../lib/shared.sh"\nexit 0\n';
+      writeFileSync(full, body, { mode: 0o755 });
       pinMap[rel] = gitBlobSha1(readFileSync(full));
       members.push(full);
     }
@@ -4824,7 +4827,6 @@ test('chain caches childEnv and session integrity record once across all members
         '  return origSpawn.call(this, cmd, args, opts, ...rest);',
         '};',
         "process.on('exit', () => {",
-        '  origRead;',
         '  fs.writeFileSync(process.env.TEST_COUNTS_FILE, JSON.stringify({ pinReads, uniqueEnvs: envs.size }));',
         '});',
         '',
@@ -4848,6 +4850,17 @@ test('chain caches childEnv and session integrity record once across all members
     const counts = JSON.parse(readFileSync(countsFile, 'utf8'));
     assert.equal(counts.pinReads, 1, `expected 1 pin file read across 5 chain members, got ${counts.pinReads}`);
     assert.equal(counts.uniqueEnvs, 1, `expected 1 shared childEnv object across 5 chain members, got ${counts.uniqueEnvs}`);
+
+    const rotatedPin = join(pins, 's1.rotated.json');
+    writeFileSync(rotatedPin, JSON.stringify({ session_id: 's1', pins: { ...pinMap, 'scripts/hooks/g2.sh': '0'.repeat(40) } }));
+    const rotRun = spawnSync(process.execPath, [LAUNCHER, '--chain', ...members], {
+      encoding: 'utf8',
+      input: payload,
+      env: { ...env, ROTATE_PIN_SRC: rotatedPin },
+    });
+    assert.equal(rotRun.status, 2);
+    assert.match(rotRun.stderr, /DENY g2\.sh/);
+    writeFileSync(pinFile, JSON.stringify({ session_id: 's1', pins: pinMap }));
 
     writeFileSync(members[4], '#!/usr/bin/env bash\necho tampered\nexit 0\n', { mode: 0o755 });
     const badRun = spawnSync(process.execPath, [LAUNCHER, '--chain', ...members], {

@@ -176,12 +176,102 @@ _qmd_embed_circuit_trip() {
   now="$(date +%s 2>/dev/null)" || return 0
   case "$now" in '' | *[!0-9]*) return 0 ;; esac
   (umask 077 && mkdir -p -- "$dir") 2>/dev/null || return 0
-  tmp="$stamp.tmp.$$"
-  if (umask 077 && printf '%s\n' "$now" >"$tmp") 2>/dev/null && mv -f -- "$tmp" "$stamp" 2>/dev/null; then
+  tmp="$(umask 077 && mktemp "$dir/.qmd-embed-down.XXXXXX" 2>/dev/null)" || return 0 # prim-ok: sourced lib runs without prim.sh
+  [ -n "$tmp" ] || return 0
+  if printf '%s\n' "$now" >"$tmp" 2>/dev/null && mv -f -- "$tmp" "$stamp" 2>/dev/null; then
     return 0
   fi
   rm -f -- "$tmp" 2>/dev/null
   return 0
+}
+
+_qmd_lex_only_fallback() {
+  shift
+  local _fa _pa _ll _cl _wa _tk=0 _dd=0 _a _i _q _qs _ln _s _body _doc="" _w _out=""
+  _fa=()
+  _pa=()
+  _ll=()
+  _cl=()
+  _QMD_LEX_ARGV=()
+  for _a in "$@"; do
+    if [ "$_dd" -eq 1 ]; then
+      _pa+=("$_a")
+      continue
+    fi
+    if [ "$_tk" -eq 1 ]; then
+      _fa+=("$_a")
+      _tk=0
+      continue
+    fi
+    case "$_a" in
+      --) _dd=1 ;;
+      --*=*) _fa+=("$_a") ;;
+      --index | --context | --n | --min-score | --format | --collection | --filter | --match | --key-limit | --key-offset | --value-limit | --value-offset | --sort | --min-count | --name | --mask | --glob | --max-docs-per-batch | --max-batch-mb | --timeout | --l | --from | --max-bytes | --candidate-limit | --intent | --chunk-strategy | --port | --host)
+        _fa+=("$_a")
+        _tk=1 ;;
+      --*) _fa+=("$_a") ;;
+      -?*)
+        _fa+=("$_a")
+        _i=1
+        while [ "$_i" -lt "${#_a}" ]; do
+          case "${_a:$_i:1}" in
+            c | C | n | l) [ $((_i + 1)) -eq "${#_a}" ] && _tk=1; break ;;
+          esac
+          _i=$((_i + 1))
+        done ;;
+      *) _pa+=("$_a") ;;
+    esac
+  done
+  if [ "${#_pa[@]}" -eq 0 ]; then
+    _QMD_LEX_ARGV=(query "${_fa[@]}")
+    return 0
+  fi
+  local IFS=' '
+  _q="${_pa[*]}"
+  _qs="${_q//[^\"]/}"
+  if [ $(( ${#_qs} % 2 )) -ne 0 ]; then
+    _QMD_LEX_ARGV=(query "${_fa[@]}" --no-rerank -- "$_q")
+    return 0
+  fi
+  case "$_q" in
+    *$'\n'* | [[:space:]]*[lL][eE][xX]:* | [lL][eE][xX]:* | [[:space:]]*[vV][eE][cC]:* | [vV][eE][cC]:* | [[:space:]]*[hH][yY][dD][eE]:* | [hH][yY][dD][eE]:* | [[:space:]]*[iI][nN][tT][eE][nN][tT]:* | [iI][nN][tT][eE][nN][tT]:* | [[:space:]]*[eE][xX][pP][aA][nN][dD]:* | [eE][xX][pP][aA][nN][dD]:*)
+      while IFS= read -r _ln || [ -n "$_ln" ]; do
+        _s="${_ln#"${_ln%%[![:space:]]*}"}"
+        case "$_s" in
+          [lL][eE][xX]:*) _ll+=("$_s") ;;
+          [vV][eE][cC]:* | [hH][yY][dD][eE]:* | [eE][xX][pP][aA][nN][dD]:*)
+            _body="${_s#*:}"
+            _body="${_body#"${_body%%[![:space:]]*}"}"
+            [ -n "$_body" ] && _cl+=("lex: $_body") ;;
+        esac
+      done <<EOF
+$_q
+EOF
+      local IFS=$'\n'
+      if [ "${#_ll[@]}" -gt 0 ]; then
+        _doc="${_ll[*]}"
+      elif [ "${#_cl[@]}" -gt 0 ]; then
+        _doc="${_cl[*]}"
+      else
+        _doc="lex: ${_q//$'\n'/ }"
+      fi ;;
+    *)
+      if [ -z "$_qs" ]; then
+        _wa=()
+        IFS=' ' read -r -a _wa <<EOF
+$_q
+EOF
+        for _w in "${_wa[@]}"; do
+          case "$_w" in
+            -?*) _w="\"$_w\"" ;;
+          esac
+          _out="${_out:+$_out }$_w"
+        done
+        [ -n "$_out" ] && _q="$_out"
+      fi
+      _doc="lex: $_q" ;;
+  esac
+  _QMD_LEX_ARGV=(query "${_fa[@]}" --no-rerank -- "$_doc")
 }
 
 # Executed rather than sourced: run qmd bounded. The guard stops the re-source
@@ -195,6 +285,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
   export QMD_TIMEOUT_SECS="${QMD_TIMEOUT_SECS:-300}"
   _qmd_cb_ttl="${QMD_EMBED_CIRCUIT_TTL:-300}"
   case "$_qmd_cb_ttl" in '' | *[!0-9]*) _qmd_cb_ttl=300 ;; esac
+  _qmd_cb_ttl=$((10#$_qmd_cb_ttl))
   _qmd_cb_open=0
   _qmd_cb_note=""
   if [ "$_qmd_cb_ttl" -gt 0 ] && _qmd_query_can_short_circuit "$@"; then
@@ -204,7 +295,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
       case "$_qmd_cb_ts" in '' | *[!0-9]*) _qmd_cb_ts="" ;; esac
       case "$_qmd_cb_now" in '' | *[!0-9]*) _qmd_cb_now="" ;; esac
       if [ -n "$_qmd_cb_ts" ] && [ -n "$_qmd_cb_now" ]; then
-        _qmd_cb_age=$((_qmd_cb_now - _qmd_cb_ts))
+        _qmd_cb_age=$((10#$_qmd_cb_now - 10#$_qmd_cb_ts))
         if [ "$_qmd_cb_age" -ge 0 ] && [ "$_qmd_cb_age" -lt "$_qmd_cb_ttl" ]; then
           _qmd_cb_open=1
           _qmd_cb_note="qmd-bounded: embed circuit open (${_qmd_cb_age}s < ${_qmd_cb_ttl}s) - running lex-only (--no-rerank)"
@@ -224,8 +315,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
         [ "${#_qmd_vx[@]}" -gt 0 ] && set -- "${_qmd_vx[@]}"
       fi
       if [ "$_qmd_cb_open" -eq 1 ] && _qmd_query_can_short_circuit "$@"; then
-        shift
-        set -- query --no-rerank "$@"
+        _qmd_lex_only_fallback "$@"
+        set -- "${_QMD_LEX_ARGV[@]}"
       fi ;;
   esac
   # shellcheck source=scripts/lib/qmd-bin.sh

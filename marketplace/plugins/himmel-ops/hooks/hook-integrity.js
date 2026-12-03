@@ -1473,14 +1473,29 @@ function sourcedClosure(file, root) {
 
 const RUNNER_LIBS = ['lib/harness-tool-translate.js', 'lib/harness-tool-map.json'];
 
+function statKey(recordPath) {
+  try {
+    const st = fs.lstatSync(recordPath);
+    if (!st.isFile()) return null;
+    return `${st.dev}:${st.ino}:${st.mtimeMs}:${st.ctimeMs}:${st.size}`;
+  } catch (_e) {
+    return null;
+  }
+}
+
 function loadCachedRecord(sessionId, cache) {
   const recordPath = integrityRecordPath(sessionId);
   if (cache && recordPath && cache.has(recordPath)) {
-    return { record: cache.get(recordPath) };
+    const hit = cache.get(recordPath);
+    const key = statKey(recordPath);
+    if (key && key === hit.key) return { record: hit.record };
+    cache.delete(recordPath);
+    guardDataVerdicts.delete(sessionId);
   }
   const loaded = loadRecordAcrossPublish(sessionId);
   if (cache && recordPath && loaded.record && !loaded.denyReason) {
-    cache.set(recordPath, loaded.record);
+    const key = statKey(recordPath);
+    if (key) cache.set(recordPath, { key, record: loaded.record });
   }
   return loaded;
 }
