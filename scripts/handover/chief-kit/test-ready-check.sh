@@ -519,16 +519,29 @@ rc=0; out="$(run)" || rc=$?
 check "judge-go-other-head: exit 1" "$rc" "1"
 contains "judge-go-other-head: check 4 fails" "$out" "[FAIL] 4."
 
-printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":%s,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge","judge_provider":"antigravity","judge_model":"gemini-4-carbon","judge_family":"google"}\n' "$PR" "$SHA" > "$LEDGER"
-rc=0; out="$(run)" || rc=$?
+cf_hd="$tmp/cf-handover"; mkdir -p "$cf_hd" || exit 1
+printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":%s,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge","judge_provider":"antigravity","judge_model":"gemini-4-carbon","judge_family":"google"}\n' "$PR" "$SHA" > "$LEDGER" || exit 1
+rc=0; out="$(HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go exact match: exit 0" "$rc" "0"
 contains "cross-family-judge-go exact match: check 4 passes" "$out" "[PASS] 4."
-printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":999999,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$SHA" > "$LEDGER"
-rc=0; out="$(run)" || rc=$?
+: > "$tmp/cf-not-a-dir" || exit 1
+rc=0; out="$(HANDOVER_DIR="$tmp/cf-not-a-dir" USER_SLUG=tester run)" || rc=$?
+check "cross-family-judge-go unresolvable handover root fails closed: exit 1" "$rc" "1"
+contains "cross-family-judge-go unresolvable handover root: check 4 fails" "$out" "[FAIL] 4."
+cf_vdir="$cf_hd/tester/tp-anchor/verdicts/q-veto"
+mkdir -p "$cf_vdir" || exit 1
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+printf '# VERDICT q-veto - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: %s\nmodel: gemini-4-carbon\neffort: high\n\nblocking defect\n' "$SHA" "$PR" > "$cf_vdir/judge.md" || exit 1
+rc=0; out="$(HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
+check "cross-family-judge-go NO-GO at head vetoes check 4: exit 1" "$rc" "1"
+contains "cross-family-judge-go NO-GO at head: check 4 fails" "$out" "[FAIL] 4."
+rm -rf "$cf_vdir"
+printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":999999,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$SHA" > "$LEDGER" || exit 1
+rc=0; out="$(HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go wrong pr: exit 1" "$rc" "1"
 contains "cross-family-judge-go wrong pr: check 4 fails" "$out" "[FAIL] 4."
-printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"other/repo","pr":%s,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$PR" "$SHA" > "$LEDGER"
-rc=0; out="$(run)" || rc=$?
+printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"other/repo","pr":%s,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$PR" "$SHA" > "$LEDGER" || exit 1
+rc=0; out="$(HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go wrong repo: exit 1" "$rc" "1"
 contains "cross-family-judge-go wrong repo: check 4 fails" "$out" "[FAIL] 4."
 

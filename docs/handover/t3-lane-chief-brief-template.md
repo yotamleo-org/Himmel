@@ -47,10 +47,13 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
   records local suite evidence (`{{HIMMEL_DIR}}/scripts/cr/impacted-suites.sh --check <mb>..<head> --from-file <file> --record --branch <branch> --head <head>`,
   running every changed suite locally), and puts a `RED → GREEN:` line in every code PR body. Refresh the local
   Jira mirror (`jira mirror`) when a ticket is missing before running `ready-check.sh`.
-- You run `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`, dispatch a cross-family judge from
-  `{{HIMMEL_DIR}}/docs/handover/t3-judge-brief-template.md` with a recorded `launch-record.sh` dispatch binding
-  and `route_id`, write the signed GO file via `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge
-  through `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the
+- You dispatch a cross-family judge from `{{HIMMEL_DIR}}/docs/handover/t3-judge-brief-template.md` with a
+  recorded `launch-record.sh` dispatch binding and `route_id`. Once the judge signs its verdict, register the
+  verified cross-family verdict in the CR ledger via
+  `{{HIMMEL_DIR}}/scripts/cr/review-round.sh judge-go --cross-family --pr <pr> --branch <branch> --head <head> --verdict <verdict-path>`,
+  then run `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`, write the signed GO file via
+  `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge through
+  `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the
   one who runs them.
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.

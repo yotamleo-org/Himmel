@@ -18,9 +18,8 @@ check_forbidden() {
 check_route_line() {
   local line="$1" kind="" explain_out=""
   line="${line%$'\r'}"
-  case "$line" in
-    "ROUTE: "*) kind="$(printf '%s\n' "${line#ROUTE: }" | awk '{print $1}')" ;;
-  esac
+  [ "$line" = "ROUTE: judge {{PHASE}} {{DELTA_CLASS}} {{HEAD}}" ] || return 1
+  kind="$(printf '%s\n' "${line#ROUTE: }" | awk '{print $1}')"
   [ "$kind" = "judge" ] || return 1
   explain_out="$(node "$ROUTE_JS" explain "$kind" 2>/dev/null)" || return 1
   printf '%s\n' "$explain_out" | jq -e '.rows[0].family == "judge"' >/dev/null 2>&1
@@ -61,6 +60,11 @@ if check_route_line "$first_line"; then
   ok "first line is valid judge ROUTE line"
 else
   bad "first line is valid judge ROUTE line (got: '${first_line%$'\r'}')"
+fi
+if ! check_route_line "ROUTE: judge"; then
+  ok "negative control: truncated 'ROUTE: judge' is rejected"
+else
+  bad "negative control: truncated 'ROUTE: judge' was accepted"
 fi
 
 if check_forbidden "$(printf 'Please do not\nuse {{BUCKET}}.')" "{{BUCKET}}"; then

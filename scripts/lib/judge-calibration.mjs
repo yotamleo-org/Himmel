@@ -13,7 +13,7 @@ const TIER_TO_CLASS = new Map([
 const DEFAULT_EFFORT_ORDER = ['high', 'xhigh', 'medium', 'low'];
 
 export function loadLanesRegistry(lanesPath) {
-  const target = lanesPath || process.env.HIMMEL_LANES_JSON || new URL('../lanes/lanes.json', import.meta.url);
+  const target = lanesPath || new URL('../lanes/lanes.json', import.meta.url);
   return JSON.parse(readFileSync(target, 'utf8'));
 }
 

@@ -76,13 +76,15 @@ check "8. --t3 is collision-resistant between a:b and a-b" "$([ "$rc2" = 0 ] && 
 jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "bad..id" >/dev/null 2>&1; rc_bad=$?
 check "8. --t3 refuses '..' in thread id" "$rc_bad" "2"
 check "8. --t3 dir itself is mode 0700" "$(stat -c %a "$d1" 2>/dev/null || stat -f %Lp "$d1")" "700"
-d3="$(umask 022; jd HIMMEL_TMP_ROOT="$T/t3perm" bash "$JDS" --t3 "mcp:launch:permcheck" 2>/dev/null)"
-chmod 755 "$d3"
+d3="$(umask 022; jd HIMMEL_TMP_ROOT="$T/t3perm" bash "$JDS" --t3 "mcp:launch:permcheck" 2>/dev/null)" || { echo "FAIL setup permcheck"; exit 1; }
+if [ ! -d "$d3" ] || ! chmod 755 "$d3"; then echo "FAIL chmod permcheck"; exit 1; fi
 out="$(jd HIMMEL_TMP_ROOT="$T/t3perm" bash "$JDS" --t3 "mcp:launch:permcheck" 2>"$T/t3perm.err")"; rc_perm=$?
 check "8. --t3 refuses an existing non-0700 t3 dir" "$([ "$rc_perm" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
-mkdir -p "$T/t3sym/claude-$UID_NOW" "$T/t3symtarget"; chmod 700 "$T/t3sym/claude-$UID_NOW"
-d4_name="$(basename "$(jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "mcp:launch:symprobe" 2>/dev/null)")"
-ln -s "$T/t3symtarget" "$T/t3sym/claude-$UID_NOW/$d4_name"
+if ! mkdir -p "$T/t3sym/claude-$UID_NOW" "$T/t3symtarget" || ! chmod 700 "$T/t3sym/claude-$UID_NOW"; then echo "FAIL setup t3sym"; exit 1; fi
+d4="$(jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "mcp:launch:symprobe" 2>/dev/null)" || { echo "FAIL setup symprobe"; exit 1; }
+d4_name="$(basename "$d4")"
+[ -n "$d4_name" ] && [ "$d4_name" != "." ] && [ "$d4_name" != "/" ] || { echo "FAIL bad symprobe name"; exit 1; }
+ln -s "$T/t3symtarget" "$T/t3sym/claude-$UID_NOW/$d4_name" || { echo "FAIL ln symprobe"; exit 1; }
 out="$(jd HIMMEL_TMP_ROOT="$T/t3sym" bash "$JDS" --t3 "mcp:launch:symprobe" 2>"$T/t3sym.err")"; rc_sym=$?
 check "8. --t3 refuses a symlinked t3 dir" "$([ "$rc_sym" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
 

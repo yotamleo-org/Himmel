@@ -2387,27 +2387,71 @@ if [ "$verb" = "judge-go" ]; then
         cf_rel="${cf_vreal#"$cf_vdir_real"/}"
         cf_qid="${cf_rel%%/*}"
         cf_name="${cf_rel#*/}"; cf_name="${cf_name%.md}"
-        if ! cf_why="$(go_trust_verdict "$cf_root" "$cf_qid" "$jg_head" "$HIMMEL_ROOT" "$pr" "")"; then
-            printf 'review-round: cross-family judge-go refused: %s\n' "$cf_why" >&2
+        case "$cf_qid" in
+            go-pr-*|lane-pr*)
+                echo "review-round: reserved verdict namespace $cf_qid cannot be admitted as cross-family judge-go" >&2
+                exit 8 ;;
+        esac
+        go_verdict_snapshot "$cf_vreal" || { echo "review-round: cannot read verdict snapshot - cross-family judge-go refused" >&2; exit 8; }
+        cf_snap="$GO_VERDICT_SNAP"
+        cf_vline="$(printf '%s' "$cf_snap" | go_verdict_line /dev/stdin)"
+        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+        case "$cf_vline" in
+            '**GO** for head `'"$jg_head"'`'|'**GO** for head `'"$jg_head"'`.') ;;
+            *) echo "review-round: selected verdict $verdict_arg is not **GO** for head $jg_head - cross-family judge-go refused" >&2; exit 8 ;;
+        esac
+        if ! go_verdict_mac_ok_text "$cf_snap" "$cf_scope" "$cf_qid" "$cf_name"; then
+            echo "review-round: selected verdict $verdict_arg carries no valid mac - cross-family judge-go refused" >&2
             exit 8
         fi
-        go_verdict_snapshot "$cf_vreal" || { echo "review-round: cannot read verdict snapshot - cross-family judge-go refused" >&2; exit 8; }
-        cf_route="$(go_verdict_route_id "$GO_VERDICT_SNAP")" || cf_route="none"
+        if printf '%s' "$cf_snap" | grep -qE '^delta-(scope|from): '; then
+            echo "review-round: selected verdict $verdict_arg is a delta-scope record - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_hdr="$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin)"
+        cf_vpr="$(printf '%s\n' "$cf_hdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)"
+        if [ "$cf_vpr" != "$pr" ]; then
+            echo "review-round: selected verdict PR ($cf_vpr) does not match PR #$pr - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_vbr="$(printf '%s\n' "$cf_hdr" | sed -n 's/^branch: //p' | head -n 1)"
+        if [ -z "$cf_vbr" ] || [ "$cf_vbr" != "$branch" ]; then
+            echo "review-round: selected verdict branch ($cf_vbr) does not match PR branch $branch - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_sess="$(printf '%s' "$cf_snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')"
+        if printf '%s\n' "$cf_hdr" | grep -q '^bound-from: '; then
+            cf_sess="$(printf '%s\n' "$cf_hdr" | sed -n 's/^route-session: //p' | head -n 1)"
+        fi
+        case "$cf_sess" in
+            t3:*) ;;
+            *) echo "review-round: cross-family judge-go requires a T3 cross-family verdict (got session ${cf_sess:-<none>})" >&2; exit 8 ;;
+        esac
+        cf_route="$(go_verdict_route_id "$cf_snap")" || cf_route="none"
         if [ "$cf_route" = "none" ]; then
             echo "review-round: cross-family judge-go requires a non-none route_id" >&2
             exit 8
         fi
-        if declare -F go_head_nogo >/dev/null 2>&1; then
-            cf_nogo=""
-            if ! cf_nogo="$(go_head_nogo "$cf_vdir" "$pr" "$jg_head" "$HIMMEL_ROOT" 2>&1)"; then
-                printf 'review-round: cross-family judge-go vetoed by judge NO-GO: %s\n' "$cf_nogo" >&2
-                exit 8
-            fi
+        if ! cf_why="$(go_check_verdict_route "$cf_snap" "$HIMMEL_ROOT" "$jg_head" "$cf_qid")"; then
+            printf 'review-round: cross-family judge-go route check refused: %s\n' "$cf_why" >&2
+            exit 8
         fi
-        cf_hdr="$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin)"
+        if ! cf_why="$(go_trust_verdict "$cf_root" "$cf_qid" "$jg_head" "$HIMMEL_ROOT" "$pr" "")"; then
+            printf 'review-round: cross-family judge-go refused: %s\n' "$cf_why" >&2
+            exit 8
+        fi
+        if ! declare -F go_nogo_after >/dev/null 2>&1; then
+            echo "review-round: go_nogo_after missing from go-gate.sh - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_nogo=""
+        if ! cf_nogo="$(go_nogo_after "$cf_vdir" "$pr" "$PWD" "$jg_head" 2>&1)"; then
+            printf 'review-round: cross-family judge-go vetoed by judge NO-GO: %s\n' "$cf_nogo" >&2
+            exit 8
+        fi
         cf_model="$(printf '%s\n' "$cf_hdr" | sed -n 's/^model: //p' | head -n 1)"
         cf_provider="$(printf '%s\n' "$cf_hdr" | sed -n 's/^provider: //p' | head -n 1)"
-        [ -n "$cf_provider" ] || cf_provider="native"
+        [ -n "$cf_provider" ] || { echo "review-round: cross-family verdict missing signed provider: header" >&2; exit 8; }
         cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model" 2>/dev/null)" || cf_family=""  # swallow-ok: empty family fails closed below
         [ -n "$cf_family" ] || { echo "review-round: verdict model $cf_model has no recognized model family - cross-family judge-go refused" >&2; exit 8; }
         jg_hit="$cf_qid/$cf_name"

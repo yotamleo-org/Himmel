@@ -1557,7 +1557,8 @@ check "W7: the verdict is written" "$rc" 0
 check "W7: a symlinked judge-pending/ is never followed to remove a marker" "$([ -e "$tmp/w7real/501.$SHA_A.w7" ] && echo kept || echo removed)" kept
 rm -f "$pdir"
 
-t3_dir=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3test01")
+t3_unmatched=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3unmatched03") || exit 1
+t3_dir=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3test01") || exit 1
 printf 'checked diff at %s\n' "$SHA_A" > "$t3_dir/ev.md"
 rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3 GO "$SHA_A" \
     --evidence-file "$t3_dir/ev.md" --provider antigravity --thread-id "mcp:launch:t3test01" --route-id cccccccccccc >/dev/null 2>"$tmp/t3.err" || rc=$?
@@ -1567,18 +1568,18 @@ contains "T3: writer-session records t3:<threadId>" "$t3_out" "writer-session: t
 contains "T3: signed header records provider:" "$t3_out" "provider: antigravity"
 contains "T3: signed header records route_id:" "$t3_out" "route_id: cccccccccccc"
 check "T3: matching t3-* scratch dir gets .verdict-written release marker" "$([ -f "$t3_dir/.verdict-written" ] && echo yes || echo no)" yes
+check "T3: unrelated t3 dir stays unmarked after first write" "$([ -f "$t3_unmatched/.verdict-written" ] && echo yes || echo no)" no
 printf 'provider: forged\nchecked diff\n' > "$t3_dir/forged-prov.md"
 rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3forged GO "$SHA_A" \
     --evidence-file "$t3_dir/forged-prov.md" --provider antigravity --thread-id "mcp:launch:t3test01" >/dev/null 2>&1 || rc=$?
 check "T3: hand-typed provider: in evidence is refused (rc 2)" "$rc" 2
-t3_other=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3other02")
+t3_other=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3other02") || exit 1
 printf 'checked diff at %s\n' "$SHA_A" > "$t3_other/ev.md"
 rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" WV_NOPR=" " CLAUDE_CODE_SESSION_ID="" wv qt3other GO "$SHA_A" \
     --evidence-file "$t3_other/ev.md" --provider antigravity --thread-id "mcp:launch:t3other02" --branch feat/t3-bind --route-id dddddddddddd >/dev/null 2>&1 || rc=$?
 check "T3: branch-only GO with --thread-id exits 0" "$rc" 0
 check "T3: matching other dir gets .verdict-written" "$([ -f "$t3_other/.verdict-written" ] && echo yes || echo no)" yes
-t3_unmatched=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3unmatched03")
-check "T3: unrelated t3 dir does not get .verdict-written" "$([ -f "$t3_unmatched/.verdict-written" ] && echo yes || echo no)" no
+check "T3: unrelated t3 dir does not get .verdict-written after second write" "$([ -f "$t3_unmatched/.verdict-written" ] && echo yes || echo no)" no
 rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" CLAUDE_CODE_SESSION_ID="" wv qt3other GO "$SHA_A" >/dev/null 2>&1 || rc=$?
 check "T3: --bind on T3 verdict exits 0" "$rc" 0
 t3_bound=$(cat "$scope_dir/qt3other/bind-pr9845-$SHA_A.md" 2>/dev/null)

@@ -1972,12 +1972,13 @@ cat > "$cf_tmp/bin/t3" <<EOF
 [ "\${1:-}" = thread ] && [ "\${2:-}" = show ] && cat "$cf_tmp/t3/\${3}.json"
 EOF
 chmod +x "$cf_tmp/bin/t3"
-HOME="$cf_tmp/home" HIMMELCTL_CACHE_DIR="$cf_tmp/cache" bash "$cf_root/scripts/handover/launch-record.sh" cfj1 bare antigravity-t3 judge "t3:cf-gem-1" gemini-4-carbon "$cf_rid" high --provider antigravity --head "$cf_sha" --branch feat/cf-demo --pr 777
-cf_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" --t3 cf-gem-1)"
-printf 'reviewed %s\n' "$cf_sha" > "$cf_jd/ev.md"
+HOME="$cf_tmp/home" HIMMELCTL_CACHE_DIR="$cf_tmp/cache" bash "$cf_root/scripts/handover/launch-record.sh" cfj1 bare antigravity-t3 judge "t3:cf-gem-1" gemini-4-carbon "$cf_rid" high --provider antigravity --head "$cf_sha" --branch feat/cf-demo --pr 777 || exit 1
+cf_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" --t3 cf-gem-1)" || exit 1
+printf 'reviewed %s\n' "$cf_sha" > "$cf_jd/ev.md" || exit 1
 HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="" \
-    bash "$cf_root/scripts/handover/chief-kit/write-verdict.sh" cfj1 GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_jd/ev.md" --model gemini-4-carbon --effort high --provider antigravity --thread-id cf-gem-1 --route-id "$cf_rid" >/dev/null
+    bash "$cf_root/scripts/handover/chief-kit/write-verdict.sh" cfj1 GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_jd/ev.md" --model gemini-4-carbon --effort high --provider antigravity --thread-id cf-gem-1 --route-id "$cf_rid" >/dev/null || exit 1
 cf_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfj1/*.md' | head -n 1)"
+[ -n "$cf_vfile" ] && [ -f "$cf_vfile" ] || { echo "FATAL: missing cfj1 verdict fixture" >&2; exit 1; }
 cat > "$cf_tmp/bin/gh" <<'CFGH'
 #!/usr/bin/env bash
 if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
@@ -1987,6 +1988,18 @@ if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
 fi
 if [ "${1:-}" = api ] && [ "${2:-}" = graphql ]; then
     [ "${CF_TH_FAIL:-0}" = 1 ] && exit 1
+    case " $* " in
+        *" n=${CF_EXPECT_PR:-777} "*) ;;
+        *) exit 1 ;;
+    esac
+    case " $* " in
+        *" o={owner} "*) ;;
+        *) exit 1 ;;
+    esac
+    case " $* " in
+        *" r={repo} "*) ;;
+        *) exit 1 ;;
+    esac
     if [ "${CF_TH_OPEN:-0}" = 1 ]; then
         printf '1 false null\n  a.txt:1 by rev at 2026-01-01T00:00:00Z\n'
     else
@@ -2018,6 +2031,18 @@ assert_has "$cf_out" "unresolved review thread" "CF.4 refusal names unresolved r
 cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
 assert_eq "$cf_rc" 0 "CF.5 --cross-family admits verified cross-family T3 judge GO (err: $cf_out)"
 assert_eq "$(jq -r 'select(.kind=="judge-go" and .cross_family==true) | "\(.pr):\(.repo):\(.judge_family)"' "$cf_led" | tail -n 1)" "777:acme/himmel:google" "CF.6 ledger records cross_family row with pr, repo, judge_family"
+cf_out="$(CF_PR_BR=feat/other-branch cf_run judge-go --cross-family --pr 777 --branch feat/other-branch --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.7 --cross-family refuses verdict signed for different branch (rc 8)"
+assert_has "$cf_out" "does not match PR branch" "CF.7 refusal names branch mismatch"
+cf_nat_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" 777)" || exit 1
+printf 'native reviewed %s\n' "$cf_sha" > "$cf_nat_jd/ev.md" || exit 1
+HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
+    bash "$cf_root/scripts/handover/chief-kit/write-verdict.sh" cfjnat GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_nat_jd/ev.md" --model claude-opus-5-5 --effort high --route-id "$cf_rid" >/dev/null || exit 1
+cf_nat_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfjnat/*.md' | head -n 1)"
+[ -n "$cf_nat_vfile" ] && [ -f "$cf_nat_vfile" ] || exit 1
+cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_nat_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.8 --cross-family refuses native non-T3 verdict (rc 8)"
+assert_has "$cf_out" "requires a T3 cross-family verdict" "CF.8 refusal names T3 cross-family requirement"
 rm -rf "$cf_tmp"
 
 if [ "$fails" -gt 0 ]; then

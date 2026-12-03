@@ -36,19 +36,20 @@ chmod 600 "$HOME/.config/himmel/go-hmac.key"
 FX="$TMP/himmel"
 mkdir -p "$FX"
 (
-    cd "$FX" || exit 1
-    git -c init.defaultBranch=main init -q
-    git config user.email test@example.test
-    git config user.name test
-    git config commit.gpgsign false
-    git remote add origin "$(git -C "$REPO" remote get-url origin)"
-    printf 'base\n' > app.sh
-    git add app.sh && git commit -qm "chore: base"
-    git update-ref refs/remotes/origin/main HEAD
+    cd "$FX" \
+        && git -c init.defaultBranch=main init -q \
+        && git config user.email test@example.test \
+        && git config user.name test \
+        && git config commit.gpgsign false \
+        && git remote add origin "$(git -C "$REPO" remote get-url origin)" \
+        && printf 'base\n' > app.sh \
+        && git add app.sh \
+        && git commit -qm "chore: base" \
+        && git update-ref refs/remotes/origin/main HEAD || exit 1
     for br in feat/codex-work feat/gemini-work feat/no-prov feat/bad-lineage; do
-        git checkout -q -b "$br" main
-        printf '# %s\n' "$br" >> app.sh
-        git commit -qam "feat: $br"
+        git checkout -q -b "$br" main \
+            && printf '# %s\n' "$br" >> app.sh \
+            && git commit -qam "feat: $br" || exit 1
     done
 ) || { echo "FATAL: fixture git setup failed"; exit 1; }
 
@@ -61,7 +62,7 @@ export HIMMEL_REPO="$FX"
 
 cat > "$TMP/bin/t3" <<'EOF'
 #!/usr/bin/env bash
-if [ "${1:-}" = "thread" ] && [ "${2:-}" = "show" ]; then
+if [ "$#" -eq 6 ] && [ "${1:-}" = "thread" ] && [ "${2:-}" = "show" ] && [ "${4:-}" = "--messages" ] && [ "${5:-}" = "0" ] && [ "${6:-}" = "--json" ]; then
     case "${3:-}" in ""|*/*|*..*) exit 1 ;; esac
     [ -f "$T3_FIXTURE_DIR/${3}.json" ] || exit 1
     cat "$T3_FIXTURE_DIR/${3}.json"
@@ -199,10 +200,11 @@ rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j10.log"
 
 R11="$(mk_route "$SHA_CODEX")"
 mk_thread "judge-copilot-auto" "acpRegistry_github_copilot" "auto"
-bash "$LAUNCH_RECORD" j11 bare copilot-t3 judge "t3:judge-copilot-auto" auto "$R11" high --provider acpRegistry_github_copilot --head "$SHA_CODEX" --branch feat/codex-work --pr 101
-write_t3_verdict j11 GO "$SHA_CODEX" 101 feat/codex-work "judge-copilot-auto" acpRegistry_github_copilot auto high "$R11"
+bash "$LAUNCH_RECORD" j11 bare copilot-t3 judge "t3:judge-copilot-auto" auto "$R11" high --provider acpRegistry_github_copilot --head "$SHA_CODEX" --branch feat/codex-work --pr 101 || { bad "11. launch-record setup failed"; exit 1; }
+write_t3_verdict j11 GO "$SHA_CODEX" 101 feat/codex-work "judge-copilot-auto" acpRegistry_github_copilot auto high "$R11" || { bad "11. verdict fixture write failed"; exit 1; }
 out="$(check_trust j11 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "11. Copilot auto unmapped model is refused (rc 2)" "$rc" 2
+has "11. refusal names unrecognized model family" "$out" "no recognized model family"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j11.log"
 
 R12="$(mk_route "$SHA_CODEX")"
@@ -233,9 +235,20 @@ out="$(bash "$REPO/scripts/handover/chief-kit/go.sh" --trust-reviewed go-pr-101 
 check "15. go-pr-* qid is refused by go.sh --trust-reviewed (rc 2)" "$rc" 2
 has "15. refusal names persisted chief GO" "$out" "persisted chief GO"
 
+j16_dir="$(bash "$JUDGE_DIR" 101 c)" || { bad "16. judge-dir setup failed"; exit 1; }
+printf 'chief persisted audit at %s\n' "$SHA_CODEX" > "$j16_dir/ev.md" || exit 1
+CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
+    bash "$WRITE_VERDICT" go-pr-101 GO "$SHA_CODEX" --pr 101 --evidence-file "$j16_dir/ev.md" --model claude-opus-5-5 --effort high >/dev/null || { bad "16. go-pr-101 fixture write failed"; exit 1; }
 out="$(check_trust go-pr-101 "$SHA_CODEX" 101 2>&1)"; rc=$?
-check "16. go_trust_verdict directly refuses go-pr-* qid as merge trust (rc 2)" "$rc" 2
-has "16. refusal names go-pr- audit record" "$out" "go-pr-"
+check "16. go_trust_verdict directly refuses signed go-pr-* qid as merge trust (rc 2)" "$rc" 2
+has "16. refusal names chief persistence audit record" "$out" "chief persistence audit record"
+out="$( (
+    cd "$FX" || exit 2
+    # shellcheck source=scripts/lib/go-gate.sh
+    . "$GO_GATE"
+    go_trust_verdict --allow-audit "$HANDOVER_DIR" go-pr-101 "$SHA_CODEX" "$REPO" 101 ""
+) 2>&1 )"; rc=$?
+check "16b. go_trust_verdict --allow-audit accepts the same signed go-pr-* record" "$rc" 0
 
 R17="$(mk_route "$SHA_CODEX")"
 mk_thread "judge-runtime-low" "antigravity" "gemini-4-carbon" "medium"
@@ -275,12 +288,13 @@ CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
 out="$(check_trust j20 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "20. legacy native Claude verdict with route_id: none stays accepted" "$rc" 0
 
-j21_dir="$(bash "$JUDGE_DIR" 101 b)"
-printf 'non-claude unknown model at %s\n' "$SHA_CODEX" > "$j21_dir/ev.md"
+j21_dir="$(bash "$JUDGE_DIR" 101 b)" || { bad "21. judge-dir setup failed"; exit 1; }
+printf 'non-claude unknown model at %s\n' "$SHA_CODEX" > "$j21_dir/ev.md" || exit 1
 CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
-    bash "$WRITE_VERDICT" j21 GO "$SHA_CODEX" --pr 101 --evidence-file "$j21_dir/ev.md" --model mystery-x-1 --effort high >/dev/null
+    bash "$WRITE_VERDICT" j21 GO "$SHA_CODEX" --pr 101 --evidence-file "$j21_dir/ev.md" --model mystery-x-1 --effort high >/dev/null || { bad "21. verdict fixture write failed"; exit 1; }
 out="$(check_trust j21 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "21. positive native-Claude predicate refuses non-Claude model with route_id: none (rc 2)" "$rc" 2
+has "21. refusal names route_id requirement" "$out" "requires a valid route_id"
 
 echo "PASS: $pass FAIL: $fail"
 [ "$fail" -eq 0 ]

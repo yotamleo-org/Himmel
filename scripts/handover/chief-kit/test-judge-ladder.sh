@@ -75,9 +75,9 @@ out="$(run breakglass guard-no-fire)"; rc=$?
 out="$(run breakglass invariant-regression)"; has "an invariant regression reaches the operator" "$out" "operator"
 run breakglass style-nit >/dev/null; [ "$?" = 2 ] && pass "an ordinary finding class does not break glass" || fail "style-nit broke glass"
 
-out="$(run next-tier cheap)"; has "cheap escalates to mid" "$out" "mid"
-out="$(run next-tier mid)"; has "mid escalates to top" "$out" "top"
-out="$(run next-tier top)"; has "top escalates to operator" "$out" "operator"
+out="$(run next-tier cheap)"; rc=$?; [ "$rc" = 0 ] && [ "$out" = "mid" ] && pass "cheap escalates to mid" || fail "cheap next-tier rc=$rc out=[$out]"
+out="$(run next-tier mid)"; rc=$?; [ "$rc" = 0 ] && [ "$out" = "top" ] && pass "mid escalates to top" || fail "mid next-tier rc=$rc out=[$out]"
+out="$(run next-tier top)"; rc=$?; [ "$rc" = 0 ] && [ "$out" = "operator" ] && pass "top escalates to operator" || fail "top next-tier rc=$rc out=[$out]"
 
 run convene seatAlias opus >/dev/null; [ "$?" = 0 ] && pass "first opus convening succeeds" || fail "first opus failed"
 run convene seatAlias mid >/dev/null; [ "$?" = 0 ] && pass "second convening via mid alias shares opus budget" || fail "mid alias failed"

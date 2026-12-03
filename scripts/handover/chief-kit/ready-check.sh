@@ -282,6 +282,19 @@ set -u
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+anchor_primary() {
+    local a="${READY_CHECK_ANCHOR:-}"
+    if [ -z "$a" ]; then
+        a=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+            git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || a=""  # swallow-ok: fallback uses SELF_DIR relative root
+        case "$a" in
+            */.git) a="${a%/.git}" ;;
+            *) a=$(cd "$SELF_DIR/../../.." && pwd) ;;
+        esac
+    fi
+    printf '%s' "$a"
+}
+
 _rcd_report() {
     local tok="" bucket="" why="" first=1 lib
     [ -s "${1:-}" ] || return 1
@@ -1018,14 +1031,14 @@ else
             cf_nogo_rc=0
             (
                 # shellcheck source=/dev/null
-                . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || exit 0  # swallow-ok: missing handover-path falls through
+                . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || exit 1  # swallow-ok: missing handover-path fails closed
                 # shellcheck source=/dev/null
-                . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 0  # swallow-ok: missing go-gate falls through
-                declare -F go_head_nogo >/dev/null 2>&1 || exit 0
+                . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 1  # swallow-ok: missing go-gate fails closed
+                declare -F go_nogo_after >/dev/null 2>&1 || exit 1
                 cf_anc=$(anchor_primary)
-                cf_rt=$(go_resolve_root "$cf_anc" 2>/dev/null) || exit 0  # swallow-ok: unresolvable root skips veto lookup
-                cf_sc=$(go_verdict_scope "$cf_anc" "" 2>/dev/null) || exit 0  # swallow-ok: unresolvable scope skips veto lookup
-                go_head_nogo "$cf_rt/$cf_sc/verdicts" "$PR" "$SHA" "$cf_anc" >/dev/null 2>&1
+                cf_rt=$(go_resolve_root "$cf_anc" 2>/dev/null) || exit 1  # swallow-ok: unresolvable root fails closed
+                cf_sc=$(go_verdict_scope "$cf_anc" "" 2>/dev/null) || exit 1  # swallow-ok: unresolvable scope fails closed
+                go_nogo_after "$cf_rt/$cf_sc/verdicts" "$PR" "$PWD" "$SHA" >/dev/null 2>&1
             ) || cf_nogo_rc=$?
             if [ "$cf_nogo_rc" -ne 0 ]; then
                 n_cf=0
@@ -2201,19 +2214,6 @@ else
     fi
 fi
 fi  # ONLY7 == 0: check 11
-
-anchor_primary() {
-    local a="${READY_CHECK_ANCHOR:-}"
-    if [ -z "$a" ]; then
-        a=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-            git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || a=""
-        case "$a" in
-            */.git) a="${a%/.git}" ;;
-            *) a=$(cd "$SELF_DIR/../../.." && pwd) ;;
-        esac
-    fi
-    printf '%s' "$a"
-}
 
 TRUST_PATH=""
 if [ "$ONLY7" -eq 0 ]; then
