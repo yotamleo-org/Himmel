@@ -10,7 +10,9 @@ SET_FAMILY="$REPO/scripts/cr/set-impl-family.sh"
 ROUTE_JS="$REPO/scripts/lanes/route.mjs"
 GO_GATE="$REPO/scripts/lib/go-gate.sh"
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/verify-judge-route-t3.XXXXXX")" || exit 1
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$HERE/himmel-tmp.sh"
+TMP="$(himmel_tmp_mkdir verify-judge-route-t3)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 pass=0 fail=0

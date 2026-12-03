@@ -508,7 +508,7 @@ if [ ! -f "$EVIDENCE" ] || [ ! -r "$EVIDENCE" ] || [ ! -s "$EVIDENCE" ]; then
     exit 2
 fi
 EVIDENCE_ORIG=$EVIDENCE
-EV_SNAP=$(mktemp "${TMPDIR:-/tmp}/write-verdict-ev.XXXXXX") || { echo "write-verdict: cannot create a temp evidence snapshot" >&2; exit 5; }
+EV_SNAP=$(mktemp "${TMPDIR:-$SCRATCH}/write-verdict-ev.XXXXXX") || { echo "write-verdict: cannot create a temp evidence snapshot" >&2; exit 5; }
 trap 'rm -f "$EV_SNAP"' EXIT
 cat "$EVIDENCE_ORIG" > "$EV_SNAP" || { echo "write-verdict: cannot snapshot evidence file '$EVIDENCE_ORIG'" >&2; exit 5; }
 if [ ! -s "$EV_SNAP" ]; then
