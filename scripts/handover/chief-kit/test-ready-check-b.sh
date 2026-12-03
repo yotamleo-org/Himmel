@@ -833,6 +833,19 @@ HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handov
 HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" HIMMEL_BANK_STATUS_FILE="$c22_bank" l_run
 check "B-Q4d independently routed cross-family Gemini lane verdict passes check 22 when Claude bank closed" "$rc" "0"
 contains "B-Q4d ...PASS line names gemini-4-carbon" "$out" "[PASS] 22. lane gate: Codex-built (lineage=openai); lane verdict GO for $SHA, model gemini-4-carbon"
+c22_nat_sid="33333333-3333-4333-8333-333333333333"
+mkdir -p "$DISP_HOME/.claude/projects/c22-nat" || exit 1
+printf '{"type":"assistant","message":{"model":"gpt-5.4"}}\n' > "$DISP_HOME/.claude/projects/c22-nat/$c22_nat_sid.jsonl" || exit 1
+HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handover/launch-record.sh" lane-j22-nat bare native judge "$c22_nat_sid" gpt-5.4 "$c22_rid" high || exit 1
+{
+    # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+    printf '# VERDICT lane-pr%s - lane\n\nwriter-session: %s\nwritten-at: 2026-11-28T10:05:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nmodel: gpt-5.4\neffort: high\nprovider: codex\nroute_id: %s\nlane-rubric: R1-R4\n\nR1-R4 read\n' "$PR" "$c22_nat_sid" "$SHA" "$PR" "$c22_rid"
+} > "$L_DIR/lane.md" || exit 1
+c22_nmac=$(HOME="$DISP_HOME" bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" "$L_SCOPE" "lane-pr$PR" lane < "$L_DIR/lane.md") || exit 1
+printf 'mac: %s\n' "$c22_nmac" >> "$L_DIR/lane.md" || exit 1
+HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" HIMMEL_BANK_STATUS_FILE="$c22_bank" l_run
+check "B-Q4e non-Claude lane verdict with native session is refused even when Claude bank closed (exit 1)" "$rc" "1"
+contains "B-Q4e ...refusal requires a T3 cross-family session" "$out" "requires a T3 cross-family session"
 l_reset
 
 own_row() {

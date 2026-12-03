@@ -246,7 +246,7 @@ out="$( (
     cd "$FX" || exit 2
     # shellcheck source=scripts/lib/go-gate.sh
     . "$GO_GATE"
-    go_trust_verdict --allow-audit "$HANDOVER_DIR" go-pr-101 "$SHA_CODEX" "$REPO" 101 ""
+    go_trust_verdict --allow-audit "$TMP/handover" go-pr-101 "$SHA_CODEX" "$REPO" 101 ""
 ) 2>&1 )"; rc=$?
 check "16b. go_trust_verdict --allow-audit accepts the same signed go-pr-* record" "$rc" 0
 
@@ -295,6 +295,26 @@ CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
 out="$(check_trust j21 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "21. positive native-Claude predicate refuses non-Claude model with route_id: none (rc 2)" "$rc" 2
 has "21. refusal names route_id requirement" "$out" "requires a valid route_id"
+
+R22="$(mk_route "$SHA_CODEX")"
+NAT22_SID="44444444-4444-4444-8444-444444444444"
+mkdir -p "$HOME/.claude/projects/nat22" || exit 1
+bash "$LAUNCH_RECORD" j22-nat bare native judge "$NAT22_SID" opus "$R22" high || exit 1
+printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model gpt-5.4 --provider codex --effort high --branch feat/codex-work 2>&1)"; rc=$?
+check "22a. native route refuses non-Claude declared provider/model (rc 2)" "$rc" 2
+has "22a. refusal names non-Claude provider" "$out" "refuses non-Claude provider"
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model gpt-5.4 --effort high --branch feat/codex-work 2>&1)"; rc=$?
+check "22b. native route refuses non-Claude declared model (rc 2)" "$rc" 2
+has "22b. refusal names non-Claude model" "$out" "refuses non-Claude model"
+printf '{"type":"assistant","message":{"model":"gpt-5.4"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-5 --effort high --branch feat/codex-work 2>&1)"; rc=$?
+check "22c. native route refuses non-Anthropic transcript effective model (rc 2)" "$rc" 2
+has "22c. refusal names not an Anthropic model" "$out" "not an Anthropic model"
+printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-5 --effort high --branch feat/codex-work 2>&1)"; rc=$?
+check "22d. native route still accepts native Claude Opus transcript (rc 0)" "$rc" 0
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j22-nat.log"
 
 echo "PASS: $pass FAIL: $fail"
 [ "$fail" -eq 0 ]

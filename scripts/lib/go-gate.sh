@@ -679,17 +679,14 @@ go_newest_real_go() {
     return "$rc"
 }
 
-go_supersede_of() {
-    local LC_ALL=C rc=0 t f hl l e q rest n s out=""
-    _go_newest_real_go "$1" "$2" "$3" "${4:-}" || rc=$?
-    if [ "$rc" -ne 0 ]; then
-        printf '%s\n' "$GO_NRG_OUT"
-        return 2
+go_supersede_from_snap() {
+    local LC_ALL=C snap="$1" f="${2:-<verdict>}" t hl l e q rest n s out=""
+    if grep -qE '^(delta: no-op|bound-from: )' <<< "${snap//$'\r'/}"; then
+        return 0
     fi
-    [ -n "$GO_NRG_OUT" ] || return 0
-    [ "${GO_NRG_OUT##* }" = single ] || return 0
-    t=${GO_NRG_OUT%% *}; f=${GO_NRG_OUT#* }; f=${f% *}
-    hl=$(printf '%s' "$GO_NRG_SNAP" | go_header_lines /dev/stdin) || { printf 'cannot read the header of the verdict %s\n' "$f"; return 2; }
+    t=$(printf '%s' "$snap" | go_written_at /dev/stdin) || { printf 'cannot read the stamp of the verdict %s\n' "$f"; return 2; }
+    [ -n "$t" ] || return 0
+    hl=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || { printf 'cannot read the header of the verdict %s\n' "$f"; return 2; }
     while IFS= read -r l; do
         case "$l" in supersedes:*) ;; *) continue ;; esac
         e=${l#supersedes: }
@@ -709,6 +706,19 @@ go_supersede_of() {
         out="${out}ruling ${l#ruling: }"$'\n'
     done <<< "$hl"
     [ -z "$out" ] || printf '%s\n%s' "$t" "$out"
+}
+
+go_supersede_of() {
+    local LC_ALL=C rc=0 f
+    _go_newest_real_go "$1" "$2" "$3" "${4:-}" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf '%s\n' "$GO_NRG_OUT"
+        return 2
+    fi
+    [ -n "$GO_NRG_OUT" ] || return 0
+    [ "${GO_NRG_OUT##* }" = single ] || return 0
+    f=${GO_NRG_OUT#* }; f=${f% *}
+    go_supersede_from_snap "$GO_NRG_SNAP" "$f"
 }
 
 # go_nogo_after <verdicts-dir> <pr> <anchor> <head> [<supersede-set> <scope>] — rc 1 on a

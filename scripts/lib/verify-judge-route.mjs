@@ -288,7 +288,13 @@ function effectiveModels(session, projectDirs) {
   return new Set(models);
 }
 
-function verifyNative(table, registry, rank, required, asks, route, writer) {
+function verifyNative(table, registry, rank, required, asks, route, writer, opts = {}) {
+  if (opts.provider && opts.provider.toLowerCase() !== 'claude') {
+    throw new RouteRefusal(`native judge route refuses non-Claude provider ${opts.provider}`);
+  }
+  if (opts.model && opts.model.toLowerCase() !== 'unknown' && modelFamily.familyOf(opts.model) !== 'anthropic') {
+    throw new RouteRefusal(`native judge route refuses non-Claude model ${opts.model}`);
+  }
   const sessions = nativeJudgeSessions(route);
   if (!sessions.has(writer) || asks.some(row => row.tool_use_id || (row.session && !sessions.has(row.session)))) {
     throw new RouteRefusal('the route has an unresolved judge run or does not bind to the verdict session');
@@ -297,6 +303,9 @@ function verifyNative(table, registry, rank, required, asks, route, writer) {
     .map(entry => join(projects, entry.name)).map(path => ({ path, files: new Set(readdirSync(path)) }));
   for (const session of sessions) {
     for (const model of effectiveModels(session, projectDirs)) {
+      if (modelFamily.familyOf(model) !== 'anthropic') {
+        throw new RouteRefusal(`native judge transcript effective model ${model} is not an Anthropic model`);
+      }
       const effective = rank(classOfModel(table, model, registry));
       if (effective < 0) throw new RouteRefusal('a judge transcript has an unrecognized effective model');
       if (effective < required) {
@@ -393,7 +402,7 @@ function verify(argv) {
   if (deep < 0 || ranks.includes(-1) || ranks[0] < deep) throw new RouteRefusal('the required route class is unreadable');
   const required = Math.max(...ranks);
   if (isNative) {
-    verifyNative(table, registry, rank, required, asks, route, writer);
+    verifyNative(table, registry, rank, required, asks, route, writer, opts);
   } else {
     verifyT3(table, registry, rank, required, deep, asks, route, head, writer, t3Match[1], opts);
   }

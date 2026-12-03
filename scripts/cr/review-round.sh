@@ -2440,12 +2440,17 @@ if [ "$verb" = "judge-go" ]; then
             printf 'review-round: cross-family judge-go refused: %s\n' "$cf_why" >&2
             exit 8
         fi
-        if ! declare -F go_nogo_after >/dev/null 2>&1; then
-            echo "review-round: go_nogo_after missing from go-gate.sh - cross-family judge-go refused" >&2
+        if ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_supersede_from_snap >/dev/null 2>&1; then
+            echo "review-round: go_nogo_after/go_supersede_from_snap missing from go-gate.sh - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_sup=""
+        if ! cf_sup="$(go_supersede_from_snap "$cf_snap" "$cf_vreal")"; then
+            printf 'review-round: cross-family judge-go cannot read supersession metadata: %s\n' "$cf_sup" >&2
             exit 8
         fi
         cf_nogo=""
-        if ! cf_nogo="$(go_nogo_after "$cf_vdir" "$pr" "$PWD" "$jg_head" 2>&1)"; then
+        if ! cf_nogo="$(go_nogo_after "$cf_vdir" "$pr" "$PWD" "$jg_head" "$cf_sup" "$cf_scope" 2>&1)"; then
             printf 'review-round: cross-family judge-go vetoed by judge NO-GO: %s\n' "$cf_nogo" >&2
             exit 8
         fi

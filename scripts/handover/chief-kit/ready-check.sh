@@ -1021,12 +1021,16 @@ else
                     and $b != "" and .branch == $b
                     and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
             .head' "$ledger" 2>/dev/null | wc -l | tr -d ' ')
-        n_cf=$(jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" --arg r "$ledger_repo" '
+        cf_sources=$(jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" --arg r "$ledger_repo" '
             fromjson? | select(.head == $h and .status == "ok" and .kind == "judge-go" and .cross_family == true
                 and $b != "" and .branch == $b
                 and (.pr | type) == "number" and (.pr | tostring) == $p
                 and ((.repo // "") | ascii_downcase) == $r) |
-            .head' "$ledger" 2>/dev/null | wc -l | tr -d ' ')
+            (if (.source | type) == "string" and .source != "" then .source else "-" end)' "$ledger" 2>/dev/null)
+        n_cf=0
+        if [ -n "$cf_sources" ]; then
+            n_cf=$(printf '%s\n' "$cf_sources" | wc -l | tr -d ' ')
+        fi
         if [ "${n_cf:-0}" -ge 1 ] && [ "${n_plain:-0}" -lt 1 ]; then
             cf_nogo_rc=0
             (
@@ -1035,10 +1039,58 @@ else
                 # shellcheck source=/dev/null
                 . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 1  # swallow-ok: missing go-gate fails closed
                 declare -F go_nogo_after >/dev/null 2>&1 || exit 1
+                declare -F go_supersede_from_snap >/dev/null 2>&1 || exit 1
                 cf_anc=$(anchor_primary)
                 cf_rt=$(go_resolve_root "$cf_anc" 2>/dev/null) || exit 1  # swallow-ok: unresolvable root fails closed
                 cf_sc=$(go_verdict_scope "$cf_anc" "" 2>/dev/null) || exit 1  # swallow-ok: unresolvable scope fails closed
-                go_nogo_after "$cf_rt/$cf_sc/verdicts" "$PR" "$PWD" "$SHA" >/dev/null 2>&1
+                cf_vdir="$cf_rt/$cf_sc/verdicts"
+                cf_ok=0
+                while IFS= read -r cf_src; do
+                    [ -n "$cf_src" ] || continue
+                    cf_sup=""
+                    case "$cf_src" in
+                        judge:*/*)
+                            cf_ref=${cf_src#judge:}
+                            cf_qid=${cf_ref%%/*}
+                            cf_vname=${cf_ref#*/}
+                            case "$cf_qid" in
+                                ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|go-pr-*|dsk[0-9]*|lane-pr*) cf_qid="" ;;
+                            esac
+                            case "$cf_vname" in
+                                ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|*/*) cf_vname="" ;;
+                            esac
+                            if [ -n "$cf_qid" ] && [ -n "$cf_vname" ]; then
+                                cf_vf="$cf_vdir/$cf_qid/$cf_vname.md"
+                                if [ -f "$cf_vf" ] && [ ! -L "$cf_vf" ] && go_verdict_snapshot "$cf_vf"; then
+                                    cf_snap=$GO_VERDICT_SNAP
+                                    cf_vl=$(printf '%s' "$cf_snap" | go_verdict_line /dev/stdin 2>/dev/null) || cf_vl=""  # swallow-ok: unreadable verdict line grants no supersession
+                                    # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+                                    case "$cf_vl" in
+                                        '**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.')
+                                            cf_wsess=$(printf '%s' "$cf_snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')
+                                            case "$cf_wsess" in
+                                                t3:*)
+                                                    if go_verdict_mac_ok_text "$cf_snap" "$cf_sc" "$cf_qid" "$cf_vname" \
+                                                            && ! printf '%s' "$cf_snap" | grep -qE '^delta-(scope|from): '; then
+                                                        cf_hdr=$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin 2>/dev/null) || cf_hdr=""  # swallow-ok: unreadable header grants no supersession
+                                                        cf_vpr=$(printf '%s\n' "$cf_hdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
+                                                        cf_vbr=$(printf '%s\n' "$cf_hdr" | sed -n 's/^branch: //p' | head -n 1)
+                                                        cf_vrepo=$(printf '%s\n' "$cf_hdr" | sed -n 's/^repo: //p' | head -n 1)
+                                                        if [ "$cf_vpr" = "$PR" ] && [ "$cf_vbr" = "$ledger_branch" ] && [ -z "$cf_vrepo" ]; then
+                                                            cf_sup=$(go_supersede_from_snap "$cf_snap" "$cf_vf" 2>/dev/null) || continue  # swallow-ok: malformed supersession metadata fails this row closed
+                                                        fi
+                                                    fi ;;
+                                            esac ;;
+                                    esac
+                                fi
+                            fi ;;
+                    esac
+                    if go_nogo_after "$cf_vdir" "$PR" "$PWD" "$SHA" "$cf_sup" "$cf_sc" >/dev/null 2>&1; then
+                        cf_ok=1
+                        break
+                    fi
+                done <<< "$cf_sources"
+                [ "$cf_ok" -eq 1 ]
             ) || cf_nogo_rc=$?
             if [ "$cf_nogo_rc" -ne 0 ]; then
                 n_cf=0
@@ -3485,6 +3537,12 @@ c22_verdict() (
                 if grep -q '^bound-from: ' <<< "$hdr"; then
                     c22_sess=$(printf '%s\n' "$hdr" | sed -n 's/^route-session: //p' | head -n 1)
                 fi
+                case "$c22_sess" in
+                    t3:*) ;;
+                    *)
+                        printf 'FAIL\tnon-Claude lane verdict for %s requires a T3 cross-family session (got %s)\n' "$4" "${c22_sess:-<none>}"
+                        exit 0 ;;
+                esac
                 c22_prov=$(printf '%s\n' "$hdr" | sed -n 's/^provider: //p' | head -n 1)
                 c22_eff=$(printf '%s\n' "$hdr" | sed -n 's/^effort: //p' | head -n 1)
                 c22_vargs=("$c22_route" "$4" "$c22_sess")

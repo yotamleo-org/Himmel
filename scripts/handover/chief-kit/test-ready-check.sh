@@ -535,7 +535,30 @@ printf '# VERDICT q-veto - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr
 rc=0; out="$(HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go NO-GO at head vetoes check 4: exit 1" "$rc" "1"
 contains "cross-family-judge-go NO-GO at head: check 4 fails" "$out" "[FAIL] 4."
-rm -rf "$cf_vdir"
+rm -rf "$cf_vdir" || exit 1
+cf_home="$tmp/cf-home"; cf_sup_go="$cf_hd/tester/tp-anchor/verdicts/q1"; cf_sup_nogo="$cf_hd/tester/tp-anchor/verdicts/q-ci-nogo"
+mkdir -p "$cf_home" "$cf_sup_go" "$cf_sup_nogo" || exit 1
+HOME="$cf_home" bash -c '. "$1"; go_key_ensure' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" || exit 1
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+printf '# VERDICT q-ci-nogo - judge\n\nwriter-session: t3:cf-nogo-1\nwritten-at: 2026-11-28T09:00:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: %s\nbranch: feat/himmel-100-thing\nmodel: gemini-4-carbon\neffort: high\nprovider: antigravity\nnogo-cause: ci\n\nci red only\n' "$SHA" "$PR" > "$cf_sup_nogo/judge.md" || exit 1
+cf_nogo_mac="$(HOME="$cf_home" bash -c '. "$1"; go_verdict_mac "tester/tp-anchor" "q-ci-nogo" "judge"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" < "$cf_sup_nogo/judge.md")" || exit 1
+printf 'mac: %s\n' "$cf_nogo_mac" >> "$cf_sup_nogo/judge.md" || exit 1
+cf_nogo_sha="$(HOME="$cf_home" bash -c '. "$1"; go_record_sha256' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" < "$cf_sup_nogo/judge.md")" || exit 1
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+printf '# VERDICT q1 - judge\n\nwriter-session: t3:cf-go-1\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nbranch: feat/himmel-100-thing\nmodel: gemini-4-carbon\neffort: high\nprovider: antigravity\nsupersedes: q-ci-nogo/judge:%s\n\nverified green\n' "$SHA" "$PR" "$cf_nogo_sha" > "$cf_sup_go/judge.md" || exit 1
+cf_go_mac="$(HOME="$cf_home" bash -c '. "$1"; go_verdict_mac "tester/tp-anchor" "q1" "judge"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" < "$cf_sup_go/judge.md")" || exit 1
+printf 'mac: %s\n' "$cf_go_mac" >> "$cf_sup_go/judge.md" || exit 1
+rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
+check "cross-family-judge-go validly superseding CI-only NO-GO passes check 4: exit 0" "$rc" "0"
+contains "cross-family-judge-go validly superseding CI-only NO-GO: check 4 passes" "$out" "[PASS] 4."
+cf_sup_def="$cf_hd/tester/tp-anchor/verdicts/q-def-nogo"
+mkdir -p "$cf_sup_def" || exit 1
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+printf '# VERDICT q-def-nogo - judge\n\nwriter-session: t3:cf-def-1\nwritten-at: 2026-11-28T09:05:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: %s\nbranch: feat/himmel-100-thing\nmodel: gemini-4-carbon\neffort: high\nprovider: antigravity\n\nblocking defect\n' "$SHA" "$PR" > "$cf_sup_def/judge.md" || exit 1
+rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
+check "cross-family-judge-go with unrelated defect NO-GO still vetoes check 4: exit 1" "$rc" "1"
+contains "cross-family-judge-go with unrelated defect NO-GO: check 4 fails" "$out" "[FAIL] 4."
+rm -rf "$cf_sup_go" "$cf_sup_nogo" "$cf_sup_def" || exit 1
 printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":999999,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$SHA" > "$LEDGER" || exit 1
 rc=0; out="$(HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go wrong pr: exit 1" "$rc" "1"
