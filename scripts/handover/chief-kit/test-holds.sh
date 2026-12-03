@@ -2046,9 +2046,11 @@ same "P4: mismatched expected head keeps broad hold and cannot acknowledge park"
     "$RC/$OUT/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0//row"
 run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow --pr-park --key PROJ-9901 --label N1 --doc "$3" --repo "$4"' _ "$RP4" "$W/bin/gh-p4" "$SUT" "$DP4A" "$RP4W"
 same "P4: narrow --pr-park from primary with --repo <worktree> and default --base main exits 0" "$RC" 0
-same "P4: successful narrowing acknowledges the exact PR" "$OUT" "PR-PARK-NARROWED 441"
-same "P4: untouched Writes file and uncommitted claim are freed at PR park" \
-    "$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")/$(gone_or_row "$(rowf scripts/reverted.sh "$RP4")")" "none/none"
+same "P4: successful registration acknowledges the exact PR" "$OUT" "PR-PARK-REGISTERED 441"
+same "P4: untouched Writes row remains unchanged at PR park" \
+    "$(cut -f1,2,3,4 "$(rowf scripts/broad2.sh "$RP4")" 2>/dev/null | tr '\t' ' ')" "PROJ-9901 N1 $DP4A brief"
+same "P4: uncommitted claim remains unchanged at PR park" \
+    "$(cut -f1,2,3,4 "$(rowf scripts/reverted.sh "$RP4")" 2>/dev/null | tr '\t' ' ')" "PROJ-9901 N1 $DP4A claim"
 same "P4: sync-prs PR-N row on the same PR is upgraded to the worker key's doc-bearing row" \
     "$(cut -f1,2,3,4,5 "$(rowf scripts/synced.sh "$RP4")" 2>/dev/null | tr '\t' ' ')" "PROJ-9901 N1 $DP4A pr 441"
 git -C "$RP4W" checkout -q origin/main -- scripts/broad1.sh
@@ -2119,14 +2121,14 @@ def hooked_parse(text, r=None):
         fired[0] = True
         env = dict(__import__("os").environ, HOLDS_GH=gh)
         result = subprocess.run([sys.executable, "-I", sut, "narrow", "--pr-park", "--key", "PROJ-9911", "--label", "N1", "--doc", doc, "--repo", wt, "--pr", "441"], check=True, env=env, capture_output=True, text=True)
-        assert result.stdout.strip() == "PR-PARK-NARROWED 441", result
+        assert result.stdout.strip() == "PR-PARK-REGISTERED 441", result
     return res
 h.parse_text = hooked_parse
 sys.exit(h.main(["backfill", "--manifest", manifest, "--repo", repo]))
 PY
 run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$W/backfillrace.py" "$SUT" "$W/fleet-p4-race.json" "$RP4" "$RP4W" "$DP4RACE" "$W/bin/gh-p4"
-same "P4: concurrent narrow during backfill seed_rows is not undone by broad brief rows" \
-    "$RC/$OUT/$(gone_or_row "$(rowf scripts/broad1.sh "$RP4")")/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/backfill: N1 narrowed/none/none"
+same "P4: concurrent park registration during backfill preserves broad brief rows" \
+    "$RC/$OUT/$(gone_or_row "$(rowf scripts/broad1.sh "$RP4")")/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/backfill: N1 narrowed/row/row"
 rm -f "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/synced.sh "$RP4")" "$(rowf scripts/broad1.sh "$RP4")" "$(rowf scripts/broad2.sh "$RP4")"
 
 touch "$W/p4-unr.md"; DP4UNR="$(mkdoc PROJ-9913-N1-unr.md "> **Writes:** $W/p4-unr.md")"; lock_hold "$DP4UNR" "sess-p4-9913-$$"
@@ -2136,7 +2138,7 @@ def lk(p):
     if not f[0]:
         f[0]=1
         result=subprocess.run([sys.executable,"-I",s,"narrow","--pr-park","--key","PROJ-9913","--label","N1","--doc",d,"--repo",w,"--pr","441"],check=True,env=dict(os.environ,HOLDS_GH=g),capture_output=True,text=True)
-        assert result.stdout.strip()=="PR-PARK-NARROWED 441",result
+        assert result.stdout.strip()=="PR-PARK-REGISTERED 441",result
     return o(p)
 h.dir_lock=lk; sys.exit(h.main(["backfill","--manifest",m,"--repo",r]))' "$SUT" "$W/fleet-p4-unr.json" "$RP4" "$RP4W" "$DP4UNR" "$W/bin/gh-p4" > "$W/out-ar"
 same "P4: concurrent narrow before _abs dir_lock skips _abs seed" "$(cat "$W/out-ar")/$(gone_or_row "$(rowf "$W/p4-unr.md" _abs)")" "backfill: N1 narrowed/none"

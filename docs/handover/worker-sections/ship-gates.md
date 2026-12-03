@@ -9,10 +9,10 @@
    Include all fixes found while CI runs in one push.
    To explicitly park the worker at PR-open, add `--pr-park`. On GitHub this records
    `LIVE — PR-OPEN-PARKED pr=<number> head=<sha>` only after confirming the open PR's
-   head, current base and narrowing the holds register to its files. A PR containing
-   only hold-exempt files cannot be parked. If parking is not confirmed, keep the
-   worker active. A stale or unreadable initial base refuses parking; ordinary
-   PR registration still runs without freeing broader holds.
+   head and current base before and after registering all of its non-exempt
+   changed files. Parking retains broader holds rather than narrowing them. A PR
+   containing only hold-exempt files cannot be parked. If parking is not confirmed,
+   keep the worker active; no ordinary narrowing fallback runs.
    The marker does not release the queue lock or authorize a
    merge. When the chief authorizes stopping on the still-open PR, follow the normal
    handoff, queue-lock release and subtree checks; use `WRAPPED — PR-OPEN-PARKED

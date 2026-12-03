@@ -114,7 +114,14 @@ case "$* " in
         ;;
     *"pr view"*"--json number,headRefOid,baseRefName,title,state"*)
         [ -z "${STUB_PARK_VIEW_FAIL:-}" ] || exit 1
-        printf '{"id":"%s","state":"%s","head":"%s","base":"main"}\n' "${STUB_PARK_ID:-9}" "${STUB_PARK_STATE:-OPEN}" "${STUB_PARK_HEAD:-$HEAD_SHA_STUB}"
+        park_head="${STUB_PARK_HEAD:-$HEAD_SHA_STUB}"
+        if [ "$(grep -c 'pr view.*--json number,headRefOid,baseRefName,title,state' "$ARGV_LOG")" -gt 1 ]; then
+            [ -z "${STUB_PARK_POST_VIEW_FAIL:-}" ] || exit 1
+            park_head="${STUB_PARK_POST_HEAD:-$park_head}"
+        elif [ -n "${STUB_PARK_ADVANCE_BASE:-}" ]; then
+            git -C "$STUB_PARK_ADVANCE_BASE" update-ref refs/heads/main "$HEAD_SHA_STUB" || exit 1
+        fi
+        printf '{"id":"%s","state":"%s","head":"%s","base":"main"}\n' "${STUB_PARK_ID:-9}" "${STUB_PARK_STATE:-OPEN}" "$park_head"
         ;;
     *"pr view"*)   printf '%s\n' "${STUB_PR_TITLE:-feat(lanes): [HIMMEL-3031] existing title}" ;;
     *"pr edit"*)   exit 0 ;;
@@ -1032,7 +1039,7 @@ rm -f "$H_REG"
 assert_eq "unreadable register: the PR opens (rc=0)" "0" "$rc_h15"
 contains "unreadable register: the line is unavailable" "$(ow_line)" "outside-writes: unavailable ("
 
-echo "TEST: explicit PR park records the exact open PR/head only after its holds are narrowed"
+echo "TEST: explicit PR park records the exact open PR/head only after all changed files are registered"
 hreset
 D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
 put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
@@ -1043,11 +1050,16 @@ WORKER_SESSION_JIRA_STATUS=0 run_h >/dev/null 2>"$TMP_ROOT/h.err"
 not_contains "normal PR open does not park" "$(cat "$D1")" "PR-OPEN-PARKED"
 bash "$QL" acquire "$D1" sess-self >/dev/null 2>&1
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+D2=$(hdoc HIMMEL-8801-sibling.md "scripts/b.sh")
+put_hrow scripts/b.sh "$H_KEY" N2 "$D2" brief ""
+put_hrow scripts/dir/seed.sh "$H_KEY" N1 "$D1" pr 8
 WORKER_SESSION_JIRA_STATUS=0 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
 assert_eq "park: new PR opens" "0" "$rc_park"
 contains "park: doc records the exact PR and head" "$(cat "$D1")" "LIVE — PR-OPEN-PARKED pr=9 head=$phead"
 assert_eq "park: changed file remains held at the PR" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
-assert_eq "park: unrelated seed is freed" "" "$(hrow scripts/c.sh)"
+assert_eq "park: unrelated seed remains unchanged" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
+assert_eq "park: sibling seed remains unchanged" "$(trow "$H_KEY" N2 "$D2" brief '')" "$(hrow scripts/b.sh)"
+assert_eq "park: other PR hold remains unchanged" "$(trow "$H_KEY" N1 "$D1" pr 8)" "$(hrow scripts/dir/seed.sh)"
 bash "$QL" status "$D1" >/dev/null 2>&1; rc_lock=$?
 assert_eq "park: does not release the worker's active lock" "11" "$rc_lock"
 
@@ -1061,7 +1073,8 @@ WORKER_SESSION_JIRA_STATUS=0 STUB_CREATE_FAIL=1 run_h --pr-park >/dev/null 2>"$T
 assert_eq "park: failed publication still fails" "1" "$rc_park"
 not_contains "park: failed publication does not park" "$(cat "$D1")" "PR-OPEN-PARKED"
 
-for scenario in fault series mismatch wrong-pr lookup bypass rival closed missing-doc; do
+base_before_park=$(git -C "$H_REPO" rev-parse origin/main)
+for scenario in fault series mismatch wrong-pr lookup bypass rival closed missing-doc post-mismatch post-lookup post-base; do
     hreset
     D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
     put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
@@ -1078,26 +1091,34 @@ for scenario in fault series mismatch wrong-pr lookup bypass rival closed missin
         bypass) park_args+=(WRITE_HOLD_OK=1) ;;
         closed) park_args+=(STUB_PARK_STATE=CLOSED) ;;
         missing-doc) park_args+=(HIMMEL_HOLD_DOC=) ;;
+        post-mismatch) park_args+=(STUB_PARK_POST_HEAD=0000000000000000000000000000000000000000) ;;
+        post-lookup) park_args+=(STUB_PARK_POST_VIEW_FAIL=1) ;;
+        post-base) park_args+=(STUB_PARK_ADVANCE_BASE="$H_BARE") ;;
     esac
     ([ "${#park_args[@]}" -eq 0 ] || export "${park_args[@]}"; WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"); rc_park=$?
+    git -C "$H_BARE" update-ref refs/heads/main "$base_before_park" || exit 1
     assert_eq "$scenario: PR update still succeeds" "0" "$rc_park"
-    not_contains "$scenario: no parked marker on unsuccessful or unproven narrow" "$(cat "$D1")" "PR-OPEN-PARKED"
-    if [ "$scenario" = mismatch ]; then
-        assert_eq "failed park: normal PR hold registration still runs" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
-    fi
+    not_contains "$scenario: no parked marker on unsuccessful or unproven registration" "$(cat "$D1")" "PR-OPEN-PARKED"
+    assert_eq "$scenario: broader hold is unchanged" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
+    case "$scenario" in
+        mismatch|wrong-pr|lookup|closed)
+            assert_eq "$scenario: no registration for unverified initial PR" "" "$(hrow scripts/a.sh)" ;;
+        post-mismatch|post-lookup|post-base)
+            assert_eq "$scenario: changed-file reservation remains after revalidation failure" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)" ;;
+    esac
 done
 
 hreset
 D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
 base_before_park=$(git -C "$H_REPO" rev-parse origin/main)
-git -C "$H_BARE" update-ref refs/heads/main "$phead"
+git -C "$H_BARE" update-ref refs/heads/main "$phead" || exit 1
 WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
-git -C "$H_BARE" update-ref refs/heads/main "$base_before_park"
+git -C "$H_BARE" update-ref refs/heads/main "$base_before_park" || exit 1
 assert_eq "stale base: PR update still succeeds" "0" "$rc_park"
 not_contains "stale base: no parked marker" "$(cat "$D1")" "PR-OPEN-PARKED"
 assert_eq "stale base: broad hold is retained" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
-assert_eq "stale base: changed file still gets ordinary PR registration" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
+assert_eq "stale base: no registration for unverified initial base" "" "$(hrow scripts/a.sh)"
 
 echo "TEST: PR claim — no row of this run reached the real register"
 real_hits=$(grep -rl -- "$TMP_ROOT" "$REAL_HOME/.himmel/state/holds" 2>/dev/null || true)
