@@ -9,7 +9,7 @@ about a separate free-text rewrite:
 
 - `primary_evidence`: nonempty array of raw input names.
 - `methods`: at least three objects with distinct nonempty `action`
-  strings, plus `inputs` and `outputs` arrays of artifact names chosen
+  strings, plus nonempty `inputs` and `outputs` arrays of artifact names chosen
   from the evidence and the work each method produces. Each input must name an item
   in primary_evidence. Include a controlled experiment where it can
   settle a choice: an `experiment` object with `changed`,
