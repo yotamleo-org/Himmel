@@ -112,13 +112,13 @@ case "$* " in
         # — reproduce that here, not just the bare URL.
         echo "posted @coderabbitai review on PR #9 (owner/repo) for head $HEAD_SHA_STUB"
         ;;
-    *"api --hostname github.com repos/owner/repo/pulls/"*|*"pr view"*"--json number,headRefOid,baseRefName,title,state"*)
+    *"api --hostname github.com repos/owner/repo/pulls/"*)
         [ -z "${STUB_PARK_VIEW_FAIL:-}" ] || exit 1
         park_head="${STUB_PARK_HEAD:-$HEAD_SHA_STUB}"
         park_base="${STUB_PARK_BASE_SHA:-$(git rev-parse origin/main)}"
         park_repo="${STUB_PARK_BASE_REPO:-owner/repo}"
         park_head_repo="${STUB_PARK_HEAD_REPO:-owner/repo}"
-        if [ "$(grep -Ec 'api --hostname github.com repos/owner/repo/pulls/|pr view.*--json number,headRefOid,baseRefName,title,state' "$ARGV_LOG")" -gt 1 ]; then
+        if [ "$(grep -c 'api --hostname github.com repos/owner/repo/pulls/' "$ARGV_LOG")" -gt 1 ]; then
             [ -z "${STUB_PARK_POST_VIEW_FAIL:-}" ] || exit 1
             park_head="${STUB_PARK_POST_HEAD:-$park_head}"
             park_repo="${STUB_PARK_POST_BASE_REPO:-$park_repo}"
@@ -126,6 +126,9 @@ case "$* " in
             git -C "$STUB_PARK_ADVANCE_BASE" update-ref refs/heads/main "$HEAD_SHA_STUB" || exit 1
         fi
         printf '{"id":"%s","state":"%s","head":"%s","base":"main","base_sha":"%s","base_repo":"%s","head_repo":"%s"}\n' "${STUB_PARK_ID:-9}" "${STUB_PARK_STATE:-OPEN}" "$park_head" "$park_base" "$park_repo" "$park_head_repo"
+        ;;
+    *"pr view"*"--json number,headRefOid,baseRefName,title,state"*)
+        printf '{"id":"9","state":"OPEN","head":"%s","base":"main"}\n' "$HEAD_SHA_STUB"
         ;;
     *"pr view"*)   printf '%s\n' "${STUB_PR_TITLE:-feat(lanes): [HIMMEL-3031] existing title}" ;;
     *"pr edit"*)   exit 0 ;;
