@@ -999,13 +999,39 @@ else
         # malformed line rather than aborting the whole read (a plain `jq -s`
         # slurp would die on the first bad line in a 7000+ line ledger).
         ledger_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null)
-        n=$(jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
+        ledger_repo=$(printf '%s/%s' "$owner" "$repo" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        n_plain=$(jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
             fromjson? | select(.head == $h and .status == "ok") |
             select((.kind == "avail" and (.model | type) == "string" and .model != ""
                     and .model != "claude" and .model != "claude-floor" and .model != "codex-adv")
-                or ((.kind == "evidence" or .kind == "judge-go" or .kind == "dependabot-go") and $b != "" and .branch == $b
+                or ((.kind == "evidence" or .kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true))
+                    and $b != "" and .branch == $b
                     and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
             .head' "$ledger" 2>/dev/null | wc -l | tr -d ' ')
+        n_cf=$(jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" --arg r "$ledger_repo" '
+            fromjson? | select(.head == $h and .status == "ok" and .kind == "judge-go" and .cross_family == true
+                and $b != "" and .branch == $b
+                and (.pr | type) == "number" and (.pr | tostring) == $p
+                and ((.repo // "") | ascii_downcase) == $r) |
+            .head' "$ledger" 2>/dev/null | wc -l | tr -d ' ')
+        if [ "${n_cf:-0}" -ge 1 ] && [ "${n_plain:-0}" -lt 1 ]; then
+            cf_nogo_rc=0
+            (
+                # shellcheck source=/dev/null
+                . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || exit 0  # swallow-ok: missing handover-path falls through
+                # shellcheck source=/dev/null
+                . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 0  # swallow-ok: missing go-gate falls through
+                declare -F go_head_nogo >/dev/null 2>&1 || exit 0
+                cf_anc=$(anchor_primary)
+                cf_rt=$(go_resolve_root "$cf_anc" 2>/dev/null) || exit 0  # swallow-ok: unresolvable root skips veto lookup
+                cf_sc=$(go_verdict_scope "$cf_anc" "" 2>/dev/null) || exit 0  # swallow-ok: unresolvable scope skips veto lookup
+                go_head_nogo "$cf_rt/$cf_sc/verdicts" "$PR" "$SHA" "$cf_anc" >/dev/null 2>&1
+            ) || cf_nogo_rc=$?
+            if [ "$cf_nogo_rc" -ne 0 ]; then
+                n_cf=0
+            fi
+        fi
+        n=$(( ${n_plain:-0} + ${n_cf:-0} ))
         if [ "${n:-0}" -lt 1 ] && [ -n "$ledger_branch" ]; then
             n=$(jq -R -n -r --arg h "$SHA" --arg b "$ledger_branch" '
                 [inputs | fromjson? | select(type == "object")] as $rows
@@ -3430,7 +3456,46 @@ c22_verdict() (
         m=$(printf '%s\n' "$hdr" | sed -n 's/^model: //p' | head -n 1)
         case "$m" in
             claude-*) ;;
-            *) printf 'FAIL\tthe lane verdict for %s declares model %s, not a Claude model\n' "$4" "${m:-<none>}"; exit 0 ;;
+            *)
+                c22_bank_closed=0
+                if [ -n "${HIMMEL_BANK_STATUS_FILE:-}" ] && [ -r "${HIMMEL_BANK_STATUS_FILE}" ]; then
+                    c22_bank_closed=$(node -e '
+                        const fs = require("fs");
+                        try {
+                            const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                            if (d && d.claude_closed === true) { process.stdout.write("1"); process.exit(0); }
+                            if (Array.isArray(d && d.open_families) && d.open_families.length > 0) {
+                                const open = d.open_families.map(x => String(x).trim().toLowerCase()).filter(Boolean);
+                                if (open.length > 0 && !open.includes("anthropic")) { process.stdout.write("1"); process.exit(0); }
+                            }
+                        } catch {}
+                        process.stdout.write("0");
+                    ' "$HIMMEL_BANK_STATUS_FILE" 2>/dev/null) || c22_bank_closed=0  # swallow-ok: unreadable bank file stays closed=0
+                fi
+                if [ "$c22_bank_closed" != "1" ]; then
+                    printf 'FAIL\tthe lane verdict for %s declares model %s, not a Claude model\n' "$4" "${m:-<none>}"
+                    exit 0
+                fi
+                c22_route=$(go_verdict_route_id "$GO_VERDICT_SNAP" 2>/dev/null) || c22_route="none"  # swallow-ok: malformed route reads as none and fails below
+                if [ "$c22_route" = "none" ] || [ -z "$c22_route" ]; then
+                    printf 'FAIL\tnon-Claude lane verdict for %s requires a valid route_id\n' "$4"
+                    exit 0
+                fi
+                c22_sess=$(printf '%s' "$GO_VERDICT_SNAP" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
+                if grep -q '^bound-from: ' <<< "$hdr"; then
+                    c22_sess=$(printf '%s\n' "$hdr" | sed -n 's/^route-session: //p' | head -n 1)
+                fi
+                c22_prov=$(printf '%s\n' "$hdr" | sed -n 's/^provider: //p' | head -n 1)
+                c22_eff=$(printf '%s\n' "$hdr" | sed -n 's/^effort: //p' | head -n 1)
+                c22_vargs=("$c22_route" "$4" "$c22_sess")
+                [ -z "${5:-}" ] || c22_vargs+=(--branch "$5")
+                [ -z "$m" ] || c22_vargs+=(--model "$m")
+                [ -z "$c22_prov" ] || c22_vargs+=(--provider "$c22_prov")
+                [ -z "$c22_eff" ] || c22_vargs+=(--effort "$c22_eff")
+                if ! c22_rerr=$(node "$1/verify-judge-route.mjs" "${c22_vargs[@]}" 2>&1); then
+                    printf 'FAIL\tnon-Claude lane verdict route check failed: %s\n' "$(printf '%s' "$c22_rerr" | tr '\n' ' ' | sed 's/ *$//; s/\.$//')"
+                    exit 0
+                fi ;;
         esac
         [ -n "$first" ] || { first=$f; fm=$m; }
     done
@@ -3477,12 +3542,51 @@ check_lane_gate() {
             fi
         fi
     fi
+    local c22_lin_status="" c22_lin_fams="" c22_common_dir="" c22_ledger=""
+    c22_common_dir=$(git rev-parse --git-common-dir 2>/dev/null) || c22_common_dir=""  # swallow-ok: missing git-common-dir skips lineage lookup
+    c22_ledger="${CR_LEDGER:-${c22_common_dir:+$c22_common_dir/cr-critic-scores.jsonl}}"
+    if [ -n "$c22_ledger" ] && [ -f "$c22_ledger" ] && [ -f "$lib/model-family.cjs" ]; then
+        c22_lin_status=$(node -e '
+            const fs = require("fs");
+            const mf = require(process.argv[1]);
+            const rows = [];
+            for (const ln of fs.readFileSync(process.argv[2], "utf8").split("\n")) {
+                if (!ln.trim()) continue;
+                try { rows.push(JSON.parse(ln)); } catch {}
+            }
+            const info = mf.authors(rows, process.argv[3]);
+            if (info.unverified) { console.log("UNVERIFIED"); process.exit(0); }
+            if (info.unknown.length > 0) { console.log("UNKNOWN\t" + info.unknown.join(",")); process.exit(0); }
+            if (info.families.length > 0) { console.log("FAMILIES\t" + info.families.join(",")); process.exit(0); }
+            console.log("NONE");
+        ' "$lib/model-family.cjs" "$c22_ledger" "$b" 2>/dev/null) || c22_lin_status=""  # swallow-ok: unreadable lineage stays empty
+    fi
+    case "$c22_lin_status" in
+        UNVERIFIED)
+            echo "[FAIL] 22. lane gate: signed author lineage for branch $b holds an unverified row"
+            mark_fail
+            return 0 ;;
+        UNKNOWN*)
+            echo "[FAIL] 22. lane gate: signed author lineage for branch $b names unmapped model(s) ${c22_lin_status#UNKNOWN	}"
+            mark_fail
+            return 0 ;;
+        FAMILIES*)
+            c22_lin_fams="${c22_lin_status#FAMILIES	}" ;;
+    esac
     if [ -z "$lines" ]; then
-        case "$b" in
-            codex/*) ;;
+        case ",$c22_lin_fams," in
+            *,openai,*) ;;
             *)
-                echo "[PASS] 22. lane gate: not owed — no worker launch record names branch $b, so it reads as Claude-built$rnote"
-                return 0 ;;
+                case "$b" in
+                    codex/*) ;;
+                    *)
+                        if [ -n "$c22_lin_fams" ]; then
+                            echo "[PASS] 22. lane gate: not owed — signed lineage for branch $b names family $c22_lin_fams$rnote"
+                        else
+                            echo "[PASS] 22. lane gate: not owed — no worker launch record names branch $b, so it reads as Claude-built$rnote"
+                        fi
+                        return 0 ;;
+                esac ;;
         esac
     fi
     while IFS= read -r l; do
@@ -3490,6 +3594,9 @@ check_lane_gate() {
     done <<EOF
 $(printf '%s\n' "$lines" | cut -f1 | sort -u)
 EOF
+    case ",$c22_lin_fams," in
+        *,openai,*) lanes+=("codex") ;;
+    esac
     lanes_txt=$(printf '%s, ' ${lanes[@]+"${lanes[@]}"})
     cls=$( . "$cr/lane-classify.sh" 2>/dev/null && declare -F lane_classify_record >/dev/null && lane_classify_record "$b" ${lanes[@]+"${lanes[@]}"} ) || cls=""  # swallow-ok: an empty class FAILs just below
     case "$cls" in
@@ -3503,10 +3610,11 @@ EOF
             return 0 ;;
     esac
     case "$b" in codex/*) marker="branch codex/*" ;; esac
-    codex=$(printf '%s\n' "$lines" | awk -F '\t' '$1 == "claudex" || $1 == "codex" { printf "%slane=%s in %s", s, $1, $2; s = ", " }')
+    codex=$(printf '%s\n' "$lines" | awk -F '\t' '$1 == "claudex" || $1 == "codex" || $1 == "codex-t3" { printf "%slane=%s in %s", s, $1, $2; s = ", " }')
     [ -z "$codex" ] || marker="${marker:+$marker, }$codex"
+    case ",$c22_lin_fams," in *,openai,*) [ -n "$marker" ] || marker="lineage=openai" ;; esac
     rc=0
-    out=$(c22_verdict "$lib" "$anchor" "$PR" "$SHA") || rc=$?
+    out=$(c22_verdict "$lib" "$anchor" "$PR" "$SHA" "$b") || rc=$?
     case "$rc:$out" in
         0:PASS*)
             out=${out#PASS	}

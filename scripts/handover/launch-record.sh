@@ -60,6 +60,23 @@ if [ -n "$bad" ]; then
     echo "launch-record: refused, $bad is not a valid value" >&2
     exit 2
 fi
+is_t3_lane=0
+case "$lane" in t3|*-t3) is_t3_lane=1 ;; esac
+case "$sid" in t3:*) is_t3_lane=1 ;; esac
+if [ "$role" = judge ] && [ "$is_t3_lane" -eq 1 ]; then
+    missing=""
+    case "$sid" in t3:*) ;; *) missing="session_id(t3:*)" ;; esac
+    [ -n "$model" ] && [ "$model" != default ] || missing="${missing:+$missing,}model"
+    [[ "$route_id" =~ ^[0-9a-f]{12}$ ]] || missing="${missing:+$missing,}route_id"
+    [ -n "$asked_effort" ] || missing="${missing:+$missing,}asked_effort"
+    [ -n "$provider" ] || missing="${missing:+$missing,}provider"
+    [ -n "$head" ] || missing="${missing:+$missing,}head"
+    [ -n "$branch" ] || missing="${missing:+$missing,}branch"
+    if [ -n "$missing" ]; then
+        echo "launch-record: refused, T3 judge launch requires $missing" >&2
+        exit 2
+    fi
+fi
 
 cache="${HIMMELCTL_CACHE_DIR:-}"
 [ -z "$cache" ] && [ -n "${HOME:-}" ] && cache="$HOME/.claude/himmel"

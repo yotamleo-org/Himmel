@@ -192,6 +192,10 @@ GO_MODEL=""
 GO_MODEL_SET=0
 GO_EFFORT=""
 GO_EFFORT_SET=0
+GO_THREAD_ID=""
+GO_THREAD_ID_SET=0
+GO_PROVIDER=""
+GO_PROVIDER_SET=0
 CONTRACT=""
 CONTRACT_SET=0
 CHECKOUT=""
@@ -216,6 +220,14 @@ while :; do
         --effort)
             [ "$GO_EFFORT_SET" -eq 0 ] || { usage; exit 2; }
             GO_EFFORT="${2:-}"; GO_EFFORT_SET=1
+            shift 2 2>/dev/null || shift "$#" ;;
+        --thread-id)
+            [ "$GO_THREAD_ID_SET" -eq 0 ] || { usage; exit 2; }
+            GO_THREAD_ID="${2:-}"; GO_THREAD_ID_SET=1
+            shift 2 2>/dev/null || shift "$#" ;;
+        --provider)
+            [ "$GO_PROVIDER_SET" -eq 0 ] || { usage; exit 2; }
+            GO_PROVIDER="${2:-}"; GO_PROVIDER_SET=1
             shift 2 2>/dev/null || shift "$#" ;;
         --contract)
             [ "$CONTRACT_SET" -eq 0 ] || { usage; exit 2; }
@@ -774,8 +786,12 @@ fi
 if [ "$FIX_SET" -eq 0 ]; then
     [ -n "$GO_MODEL" ] || GO_MODEL="${HIMMEL_VERDICT_MODEL:-}"
     [ -n "$GO_EFFORT" ] || GO_EFFORT="${HIMMEL_VERDICT_EFFORT:-${CLAUDE_CODE_EFFORT_LEVEL:-}}"
+    [ -n "$GO_THREAD_ID" ] || GO_THREAD_ID="${T3_THREAD_ID:-}"
+    [ -n "$GO_PROVIDER" ] || GO_PROVIDER="${HIMMEL_VERDICT_PROVIDER:-}"
     case "$GO_MODEL" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/\[\]-]*) GO_MODEL=unknown ;; esac
     case "$GO_EFFORT" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/\[\]-]*) GO_EFFORT=unknown ;; esac
+    case "$GO_THREAD_ID" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:-]*|*..*) GO_THREAD_ID="" ;; esac
+    case "$GO_PROVIDER" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) GO_PROVIDER="" ;; esac
     GO_SCRATCH=""
     if [ -r "$HERE/../../lib/himmel-tmp.sh" ]; then
         . "$HERE/../../lib/himmel-tmp.sh"
@@ -787,7 +803,8 @@ if [ "$FIX_SET" -eq 0 ]; then
     if [ -n "$GO_EVD" ] \
        && printf 'chief GO for %s PR #%s\nby: %s\nat: %s\ntrust-reviewed: %s\n' "$NWO" "$PR" "$BY" "$AT" "${TRUST:-none}" > "$GO_EVD/evidence.md" \
        && GO_WV=$(bash "$HERE/write-verdict.sh" "go-pr-$PR" GO "$SHA" --pr "$PR" --judge "chief-go-$SHA" \
-            ${VREPO:+--repo "$VREPO"} --evidence-file "$GO_EVD/evidence.md" --model "$GO_MODEL" --effort "$GO_EFFORT" 2>&1); then
+            ${VREPO:+--repo "$VREPO"} --evidence-file "$GO_EVD/evidence.md" --model "$GO_MODEL" --effort "$GO_EFFORT" \
+            ${GO_THREAD_ID:+--thread-id "$GO_THREAD_ID"} ${GO_PROVIDER:+--provider "$GO_PROVIDER"} 2>&1); then
         :
     else
         echo "go: warning - the GO is written but its verdict record was not persisted: ${GO_WV:-could not stage the evidence: the judge scratch root ${GO_SCRATCH:-is unavailable} was refused or unwritable (scripts/lib/himmel-tmp.sh refuses a RAM-backed or unreadable-type root and a HIMMEL_TMP_ROOT that is not an absolute disk path); set HIMMEL_TMP_ROOT to a disk directory and run go.sh again}" >&2

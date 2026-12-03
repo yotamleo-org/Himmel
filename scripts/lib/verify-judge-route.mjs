@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { classOfModel, decide, ledgerPath, loadTable } from '../lanes/route.mjs';
+import { effectiveJudgeClass, loadLanesRegistry } from './judge-calibration.mjs';
 
 const require = createRequire(import.meta.url);
 const modelFamily = require('./model-family.cjs');
@@ -12,11 +13,6 @@ const sessionId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const t3SessionId = /^t3:([A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/;
 const T3_LANES = new Set([
   't3', 'antigravity-t3', 'codex-t3', 'claude-t3', 'cursor-t3', 'grok-t3', 'copilot-t3',
-]);
-const CODEX_EFFORT_CLASS = new Map([
-  ['medium', 'standard'],
-  ['high', 'deep'],
-  ['xhigh', 'top'],
 ]);
 const DEEP_EFFORTS = new Set(['high', 'xhigh']);
 const STANDARD_EFFORTS = new Set(['medium', 'high', 'xhigh']);
@@ -92,18 +88,19 @@ function t3JudgeLaunches(route, head, branchOpt) {
       const launchHead = fieldValue(fields, 'head=');
       const launchBranch = fieldValue(fields, 'branch=');
       const m = sid && !sid.includes('..') ? sid.match(t3SessionId) : null;
-      if (!m || !lane || !T3_LANES.has(lane) || role !== 'judge' || !model || !effort) {
-        throw new RouteRefusal('a matched launch is not a readable T3 judge dispatch binding');
+      if (!m || !lane || !T3_LANES.has(lane) || role !== 'judge' ||
+          !model || model === 'default' || !effort || !provider || !launchHead || !launchBranch) {
+        throw new RouteRefusal('a matched launch is missing mandatory T3 judge dispatch fields');
       }
-      if (launchHead && launchHead !== head) {
+      if (launchHead !== head) {
         throw new RouteRefusal(`launch binding head ${launchHead} does not match verdict head ${head}`);
       }
-      if (branchOpt && launchBranch && launchBranch !== branchOpt) {
+      if (branchOpt && launchBranch !== branchOpt) {
         throw new RouteRefusal(`launch binding branch ${launchBranch} does not match verdict branch ${branchOpt}`);
       }
       const existing = launches.get(sid);
       if (existing && (existing.model !== model || existing.effort !== effort ||
-          (existing.provider && provider && existing.provider !== provider))) {
+          existing.provider !== provider || existing.branch !== launchBranch)) {
         throw new RouteRefusal(`conflicting T3 launch bindings for ${sid}`);
       }
       launches.set(sid, {
@@ -112,8 +109,9 @@ function t3JudgeLaunches(route, head, branchOpt) {
         lane,
         model,
         effort,
-        provider: provider || existing?.provider || null,
-        branch: launchBranch || existing?.branch || null,
+        provider,
+        head: launchHead,
+        branch: launchBranch,
       });
     }
   }
@@ -147,32 +145,53 @@ function showT3Thread(threadId) {
   return thread;
 }
 
-function effectiveClassForT3(table, registry, model, effort) {
-  const claudeClass = classOfModel(table, model, registry);
-  if (claudeClass) return claudeClass;
-  for (const lane of registry.lanes ?? []) {
-    if (lane.class !== 't3-thread') continue;
-    const hit = (lane.models ?? []).find(entry => entry.id === model);
-    if (hit && hit.model_class && hit.model_class !== 'none') {
-      if (Array.isArray(hit.efforts) && !hit.efforts.includes(effort)) {
-        throw new RouteRefusal(`model ${model} does not support effort ${effort}`);
+function extractOptionEffort(opts) {
+  if (!opts) return null;
+  if (Array.isArray(opts)) {
+    for (const item of opts) {
+      if (item && (item.id === 'reasoningEffort' || item.id === 'thought_level' || item.id === 'effort') &&
+          typeof item.value === 'string' && item.value) {
+        return item.value;
       }
-      return hit.model_class;
     }
+    return null;
   }
-  if (model === 'gpt-6.2-sol') {
-    const cls = CODEX_EFFORT_CLASS.get(effort);
-    if (!cls) throw new RouteRefusal(`effort ${effort} for ${model} is below calibrated judge tiers`);
-    return cls;
+  if (typeof opts === 'object') {
+    for (const key of ['reasoningEffort', 'thought_level', 'effort']) {
+      if (typeof opts[key] === 'string' && opts[key]) return opts[key];
+    }
   }
   return null;
 }
 
-function readJsonl(file) {
-  if (!file || !existsSync(file)) return [];
-  return readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => {
-    try { return JSON.parse(line); } catch { return null; }
-  });
+function extractThreadEffort(thread) {
+  return extractOptionEffort(thread.latestRun?.options)
+    || extractOptionEffort(thread.options)
+    || (typeof thread.reasoningEffort === 'string' && thread.reasoningEffort ? thread.reasoningEffort : null)
+    || (typeof thread.thoughtLevel === 'string' && thread.thoughtLevel ? thread.thoughtLevel : null)
+    || (typeof thread.effort === 'string' && thread.effort ? thread.effort : null);
+}
+
+function readStrictJsonl(file) {
+  if (!file || !existsSync(file)) {
+    throw new RouteRefusal('author provenance ledger is missing');
+  }
+  let raw;
+  try {
+    raw = readFileSync(file, 'utf8');
+  } catch {
+    throw new RouteRefusal('author provenance ledger is unreadable');
+  }
+  const rows = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      rows.push(JSON.parse(line));
+    } catch {
+      throw new RouteRefusal('author provenance ledger contains malformed JSON');
+    }
+  }
+  return rows;
 }
 
 function gitCommonDir() {
@@ -193,7 +212,7 @@ function collectBranchAuthors(branch) {
   }
   const common = gitCommonDir();
   const crLedger = process.env.CR_LEDGER || (common ? join(common, 'cr-critic-scores.jsonl') : null);
-  const rows = readJsonl(crLedger);
+  const rows = readStrictJsonl(crLedger);
   const recordFile = common ? join(common, 'cr-impl-family', branch) : undefined;
   const info = modelFamily.authors(rows, branch, recordFile);
   if (info.unverified) {
@@ -201,6 +220,9 @@ function collectBranchAuthors(branch) {
   }
   if (info.unknown.length > 0) {
     throw new RouteRefusal(`author provenance for branch ${branch} has unmapped model family (${info.unknown.join(', ')})`);
+  }
+  if (!info.ready || info.families.length === 0) {
+    throw new RouteRefusal(`author provenance for branch ${branch} is incomplete or unrecorded`);
   }
   const families = new Set(info.families);
   const sessions = new Set();
@@ -220,32 +242,37 @@ function collectBranchAuthors(branch) {
           if (sid.startsWith('t3:')) sessions.add(sid.slice(3));
         }
         const model = fieldValue(fields, 'model=');
-        const lane = fieldValue(fields, 'lane=');
         if (model && model !== 'default') {
           const fam = modelFamily.familyOf(model);
           if (!fam) throw new RouteRefusal(`worker launch record for ${branch} has unmapped model ${model}`);
           families.add(fam);
-        } else if (lane === 'codex' || lane === 'claudex' || lane === 'codex-t3') {
-          families.add('openai');
-        } else if (lane === 'native' || lane === 'claude-t3') {
-          families.add('anthropic');
         }
       }
     }
-  }
-  if (branch.startsWith('codex/')) families.add('openai');
-  if (families.size === 0) {
-    throw new RouteRefusal(`author provenance for branch ${branch} is missing; record author family before cross-family judge GO`);
   }
   return { families, sessions };
 }
 
 function otherFamilyMayBeOpen(judgeFamily) {
-  const raw = process.env.HIMMEL_OPEN_FAMILIES;
-  if (raw === undefined) return true;
-  const open = raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-  if (open.length === 0) return true;
-  return open.some(fam => fam !== judgeFamily);
+  const statusFile = process.env.HIMMEL_BANK_STATUS_FILE;
+  if (statusFile) {
+    let data;
+    try {
+      data = JSON.parse(readFileSync(statusFile, 'utf8'));
+    } catch {
+      return true;
+    }
+    if (Array.isArray(data?.open_families) && data.open_families.length > 0) {
+      const open = data.open_families.map(s => String(s).trim().toLowerCase()).filter(Boolean);
+      return open.length === 0 || open.some(fam => fam !== judgeFamily);
+    }
+    return true;
+  }
+  if (process.env.HIMMEL_TEST_FIXTURE === '1' && process.env.HIMMEL_OPEN_FAMILIES !== undefined) {
+    const open = process.env.HIMMEL_OPEN_FAMILIES.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    return open.length === 0 || open.some(fam => fam !== judgeFamily);
+  }
+  return true;
 }
 
 function effectiveModels(session, projectDirs) {
@@ -281,6 +308,12 @@ function verifyNative(table, registry, rank, required, asks, route, writer) {
 
 function verifyT3(table, registry, rank, required, deep, asks, route, head, writer, threadId, opts) {
   const launches = t3JudgeLaunches(route, head, opts.branch);
+  if (launches.size === 0) {
+    throw new RouteRefusal('the route has no authoritative T3 launch binding for this judge thread');
+  }
+  if (launches.size > 1) {
+    throw new RouteRefusal('the route must bind to exactly one T3 judge launch record');
+  }
   const writerLaunch = launches.get(writer);
   if (!writerLaunch) {
     throw new RouteRefusal('the route has no authoritative T3 launch binding for this judge thread');
@@ -290,55 +323,56 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
       throw new RouteRefusal('the route has an unresolved judge run');
     }
     const pinned = row.t3_thread || row.session;
-    if (pinned && !launches.has(pinned) && !launches.has(`t3:${pinned}`)) {
+    if (pinned && pinned !== writer && `t3:${pinned}` !== writer) {
       throw new RouteRefusal('the route ask does not bind to the matched T3 judge thread');
     }
   }
-  const branch = opts.branch || writerLaunch.branch || null;
+  const branch = opts.branch || writerLaunch.branch;
   const authorInfo = collectBranchAuthors(branch);
-  for (const launch of launches.values()) {
-    const thread = showT3Thread(launch.threadId);
-    if (thread.model !== launch.model) {
-      throw new RouteRefusal(`T3 thread model ${thread.model} does not match launch binding ${launch.model}`);
-    }
-    if (launch.provider && thread.providerInstanceId !== launch.provider) {
-      throw new RouteRefusal(`T3 thread provider ${thread.providerInstanceId} does not match launch binding ${launch.provider}`);
-    }
-    if (launch.session === writer) {
-      if (opts.model && opts.model !== thread.model) {
-        throw new RouteRefusal(`verdict model ${opts.model} does not match T3 thread model ${thread.model}`);
-      }
-      if (opts.provider && opts.provider !== thread.providerInstanceId) {
-        throw new RouteRefusal(`verdict provider ${opts.provider} does not match T3 thread provider ${thread.providerInstanceId}`);
-      }
-      if (opts.effort && opts.effort !== launch.effort) {
-        throw new RouteRefusal(`verdict effort ${opts.effort} does not match launch binding effort ${launch.effort}`);
-      }
-    }
-    if (authorInfo.sessions.has(launch.threadId) || authorInfo.sessions.has(launch.session)) {
-      throw new RouteRefusal(`judge thread ${launch.threadId} is the author thread`);
-    }
-    const judgeFamily = modelFamily.familyOf(thread.model);
-    if (!judgeFamily) {
-      throw new RouteRefusal(`T3 judge model ${thread.model} has no recognized model family`);
-    }
-    if (authorInfo.families.has(judgeFamily) && otherFamilyMayBeOpen(judgeFamily)) {
-      throw new RouteRefusal(`judge family ${judgeFamily} matches author family while another family is open`);
-    }
-    const effClass = effectiveClassForT3(table, registry, thread.model, launch.effort);
-    const effective = rank(effClass);
-    if (effective < 0) {
-      throw new RouteRefusal(`T3 judge model ${thread.model} is unranked or unrecognized`);
-    }
-    if (effective < required) {
-      throw new RouteRefusal(`effective model ${thread.model} (${effClass}) is below the required ${table.classes[required]} route class`);
-    }
-    if (required >= deep && !DEEP_EFFORTS.has(launch.effort)) {
-      throw new RouteRefusal(`review effort ${launch.effort} is below the required high effort for ${table.classes[required]} judge routes`);
-    }
-    if (required < deep && !STANDARD_EFFORTS.has(launch.effort)) {
-      throw new RouteRefusal(`review effort ${launch.effort} is below the required medium effort for ${table.classes[required]} judge routes`);
-    }
+  const thread = showT3Thread(writerLaunch.threadId);
+  if (thread.model !== writerLaunch.model) {
+    throw new RouteRefusal(`T3 thread model ${thread.model} does not match launch binding ${writerLaunch.model}`);
+  }
+  if (thread.providerInstanceId !== writerLaunch.provider) {
+    throw new RouteRefusal(`T3 thread provider ${thread.providerInstanceId} does not match launch binding ${writerLaunch.provider}`);
+  }
+  if (opts.model && opts.model !== thread.model) {
+    throw new RouteRefusal(`verdict model ${opts.model} does not match T3 thread model ${thread.model}`);
+  }
+  if (opts.provider && opts.provider !== thread.providerInstanceId) {
+    throw new RouteRefusal(`verdict provider ${opts.provider} does not match T3 thread provider ${thread.providerInstanceId}`);
+  }
+  const threadEffort = extractThreadEffort(thread);
+  const effectiveEffort = threadEffort || writerLaunch.effort;
+  if (threadEffort && threadEffort !== writerLaunch.effort) {
+    throw new RouteRefusal(`T3 thread runtime effort ${threadEffort} does not match launch binding effort ${writerLaunch.effort}`);
+  }
+  if (opts.effort && opts.effort !== effectiveEffort) {
+    throw new RouteRefusal(`verdict effort ${opts.effort} does not match review effort ${effectiveEffort}`);
+  }
+  if (authorInfo.sessions.has(writerLaunch.threadId) || authorInfo.sessions.has(writerLaunch.session)) {
+    throw new RouteRefusal(`judge thread ${writerLaunch.threadId} is the author thread`);
+  }
+  const judgeFamily = modelFamily.familyOf(thread.model);
+  if (!judgeFamily) {
+    throw new RouteRefusal(`T3 judge model ${thread.model} has no recognized model family`);
+  }
+  if (authorInfo.families.has(judgeFamily) && otherFamilyMayBeOpen(judgeFamily)) {
+    throw new RouteRefusal(`judge family ${judgeFamily} matches author family while another family is open`);
+  }
+  const effClass = effectiveJudgeClass(thread.providerInstanceId, thread.model, effectiveEffort, registry);
+  const effective = rank(effClass);
+  if (effective < 0) {
+    throw new RouteRefusal(`T3 judge ${thread.providerInstanceId}/${thread.model} (${effectiveEffort}) is unranked or unratified`);
+  }
+  if (effective < required) {
+    throw new RouteRefusal(`effective model ${thread.model} (${effClass}) is below the required ${table.classes[required]} route class`);
+  }
+  if (required >= deep && !DEEP_EFFORTS.has(effectiveEffort)) {
+    throw new RouteRefusal(`review effort ${effectiveEffort} is below the required high effort for ${table.classes[required]} judge routes`);
+  }
+  if (required < deep && !STANDARD_EFFORTS.has(effectiveEffort)) {
+    throw new RouteRefusal(`review effort ${effectiveEffort} is below the required medium effort for ${table.classes[required]} judge routes`);
   }
 }
 
@@ -350,7 +384,7 @@ function verify(argv) {
     throw new RouteRefusal('the verdict names no native or T3 judge session');
   }
   const table = loadTable();
-  const registry = JSON.parse(readFileSync(new URL('../lanes/lanes.json', import.meta.url), 'utf8'));
+  const registry = loadLanesRegistry();
   const rank = cls => table.classes.indexOf(cls);
   const trust = decide(table, {}, { kind: 'judge', phase: 'first', delta_class: 'trust', head }, registry);
   const asks = routeAsks(route, head);

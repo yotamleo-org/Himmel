@@ -66,35 +66,9 @@ cap_for() {
 }
 
 resolve_provider_tier() {
-  local prov="$1" cls="$2"
-  case "$prov" in
-    claude|claudeAgent|claudeAgent_*)
-      case "$cls" in
-        cheap) echo "claude-sonnet-5-5 high" ;;
-        mid) echo "claude-opus-5-5 high" ;;
-        top) echo "claude-fable-5-2 high" ;;
-      esac ;;
-    codex)
-      case "$cls" in
-        cheap) echo "gpt-6.2-sol medium" ;;
-        mid) echo "gpt-6.2-sol high" ;;
-        top) echo "gpt-6.2-sol xhigh" ;;
-      esac ;;
-    antigravity|antigravity_*|gemini)
-      case "$cls" in
-        cheap) echo "gemini-4-hydrogen high" ;;
-        mid) echo "gemini-4-neon high" ;;
-        top)
-          echo "judge-ladder: unranked tier 'top' for provider '$prov' (antigravity neon/carbon are calibrated deep/mid per Decision 1328; escalate to operator or ratify top calibration)" >&2
-          return 2 ;;
-      esac ;;
-    cursor|grok|acpRegistry_github_copilot|copilot)
-      echo "judge-ladder: unranked provider '$prov' has no calibrated judge tier in lanes.json" >&2
-      return 2 ;;
-    *)
-      echo "judge-ladder: unknown provider '$prov'" >&2
-      return 2 ;;
-  esac
+  local prov="$1" cls="$2" lib_dir
+  lib_dir="$(cd "$(dirname "$0")/../../lib" && pwd)"
+  node "$lib_dir/judge-calibration.mjs" resolve "$prov" "$cls"
 }
 
 cmd="${1:-}"

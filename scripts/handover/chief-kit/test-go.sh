@@ -35,6 +35,7 @@ NOWHERE32="$tmp/nowhere32"; DECOY32="$tmp/decoy32"; ROOT32="$tmp/root32"; D33="$
 # the operator's real key.
 export HOME="$tmp/home"; mkdir -p "$HOME"
 export HIMMELCTL_CACHE_DIR="$tmp/launch-cache"
+export HIMMEL_LEGACY_CLAUDE_FIXTURE=1
 
 # go.sh now resolves this repo's nwo via `gh repo view` to bind
 # the GO mac. A gh stub on PATH keeps every call below hermetic (no real
@@ -832,7 +833,10 @@ contains "22: the record names the PR" "$rec22" "pr: 77"
 rc=0
 # shellcheck disable=SC2031  # the export is scoped to this subshell; the earlier uses are env prefixes
 ( export HANDOVER_DIR="$ROOT22"; . "$HERE/../../lib/go-gate.sh"; go_trust_verdict "$ROOT22" go-pr-77 "$SHA" "$HERE/../../.." 77 >/dev/null ) || rc=$?
-check "22: the record is signed so go_trust_verdict accepts it" "$rc" "0"
+check "22: plain go_trust_verdict refuses go-pr-77 as merge trust" "$rc" "2"
+rc=0
+HANDOVER_DIR="$ROOT22" bash -c '. "$1"; go_trust_verdict --allow-audit "$2" go-pr-77 "$3" "$4" 77 >/dev/null' _ "$HERE/../../lib/go-gate.sh" "$ROOT22" "$SHA" "$HERE/../../.." || rc=$?
+check "22: the record is signed so go_trust_verdict --allow-audit accepts it" "$rc" "0"
 check "22: the printed path is still the GO file" "$(printf '%s\n' "$out" | tail -n 1)" "$ROOT22/.locks/go/77.$SHA"
 # model and effort fall back to the env, then to unknown: a GO is never refused for them
 ROOT22B="$tmp/root22b"; mkdir -p "$ROOT22B"
@@ -875,6 +879,19 @@ rc=0; out="$(HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --contract yes --trust-revie
 check "22: --trust-reviewed go-pr-78 -> exit 2" "$rc" "2"
 contains "22: the refusal names the reserved namespace" "$out" "go-pr-"
 check "22: the reserved qid writes no GO" "$(test -e "$ROOT22F/.locks/go/78.$SHA" && echo yes || echo no)" "no"
+ROOT22T3="$tmp/root22t3"; mkdir -p "$ROOT22T3"
+REC22T3="$ROOT22T3/$VSCOPE/verdicts/go-pr-79/chief-go-$SHA.md"
+rc=0; out="$(CLAUDE_CODE_SESSION_ID="" HANDOVER_DIR="$ROOT22T3" bash "$SCRIPT" --contract yes --model gemini-4-neon --effort high --thread-id mcp:launch:chief79 --provider antigravity 79 "$SHA" 2>&1)" || rc=$?
+check "22: T3 chief GO with --thread-id and --provider exits 0" "$rc" "0"
+rec22t3="$(cat "$REC22T3" 2>/dev/null || true)"
+contains "22: T3 chief audit record carries writer-session t3:" "$rec22t3" "writer-session: t3:mcp:launch:chief79"
+contains "22: T3 chief audit record carries provider:" "$rec22t3" "provider: antigravity"
+rc=0; HANDOVER_DIR="$ROOT22T3" bash -c '. "$1"; go_trust_verdict "$2" go-pr-79 "$3" "$4" 79 >/dev/null' _ "$HERE/../../lib/go-gate.sh" "$ROOT22T3" "$SHA" "$HERE/../../.." || rc=$?
+check "22: T3 chief audit record is still refused by plain go_trust_verdict" "$rc" "2"
+rc=0; HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --contract yes --thread-id a --thread-id b 78 "$SHA" >/dev/null 2>&1 || rc=$?
+check "22: repeated --thread-id -> exit 2" "$rc" "2"
+rc=0; HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --contract yes --provider a --provider b 78 "$SHA" >/dev/null 2>&1 || rc=$?
+check "22: repeated --provider -> exit 2" "$rc" "2"
 
 # --- 23. an adopted repo gets a trust-reviewed GO for its own PRs ----------
 # R3: an operator-adopted repo (scripts/guardrails/himmel-adopted.json on the

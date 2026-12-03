@@ -72,9 +72,14 @@ export T3_SEND_BIN="$TMP/bin/t3"
 export T3_FIXTURE_DIR="$TMP/t3threads"
 
 mk_thread() {
-    local tid="$1" prov="$2" model="$3"
-    printf '{"thread":{"threadId":"%s","providerInstanceId":"%s","model":"%s","createdBy":"agent"},"error":null}\n' \
-        "$tid" "$prov" "$model" > "$T3_FIXTURE_DIR/$tid.json"
+    local tid="$1" prov="$2" model="$3" eff="${4:-}"
+    if [ -n "$eff" ]; then
+        printf '{"thread":{"threadId":"%s","providerInstanceId":"%s","model":"%s","options":[{"id":"reasoningEffort","value":"%s"}],"createdBy":"agent"},"error":null}\n' \
+            "$tid" "$prov" "$model" "$eff" > "$T3_FIXTURE_DIR/$tid.json"
+    else
+        printf '{"thread":{"threadId":"%s","providerInstanceId":"%s","model":"%s","createdBy":"agent"},"error":null}\n' \
+            "$tid" "$prov" "$model" > "$T3_FIXTURE_DIR/$tid.json"
+    fi
 }
 
 mk_route() {
@@ -120,6 +125,7 @@ bash "$LAUNCH_RECORD" j1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-car
 write_t3_verdict j1 GO "$SHA_CODEX" 101 feat/codex-work "judge-gem-1" antigravity gemini-4-carbon high "$R1"
 out="$(check_trust j1 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "1. Codex author + Gemini Carbon T3 judge GO passes" "$rc" 0
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j1.log"
 
 R2="$(mk_route "$SHA_GEMINI")"
 mk_thread "judge-codex-1" "codex" "gpt-6.2-sol"
@@ -158,7 +164,10 @@ check "6. same-family T3 judge is refused while another family may be open (rc 2
 has "6. refusal names author family" "$out" "matches author family"
 
 out="$(HIMMEL_OPEN_FAMILIES=openai check_trust j6 "$SHA_CODEX" 101 2>&1)"; rc=$?
-check "7. same-family distinct thread passes when only openai is open" "$rc" 0
+check "7a. bare HIMMEL_OPEN_FAMILIES without bank file or fixture flag stays refused (rc 2)" "$rc" 2
+printf '{"open_families":["openai"]}\n' > "$TMP/bank-openai-only.json"
+out="$(HIMMEL_BANK_STATUS_FILE="$TMP/bank-openai-only.json" check_trust j6 "$SHA_CODEX" 101 2>&1)"; rc=$?
+check "7b. same-family distinct thread passes when authoritative bank status proves only openai open" "$rc" 0
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j6.log"
 
 R8="$(mk_route "$SHA_NOPROV")"
@@ -221,6 +230,55 @@ has "14. refusal names NO-GO" "$out" "NO-GO"
 out="$(bash "$REPO/scripts/handover/chief-kit/go.sh" --trust-reviewed go-pr-101 101 "$SHA_CODEX" 2>&1)"; rc=$?
 check "15. go-pr-* qid is refused by go.sh --trust-reviewed (rc 2)" "$rc" 2
 has "15. refusal names persisted chief GO" "$out" "persisted chief GO"
+
+out="$(check_trust go-pr-101 "$SHA_CODEX" 101 2>&1)"; rc=$?
+check "16. go_trust_verdict directly refuses go-pr-* qid as merge trust (rc 2)" "$rc" 2
+has "16. refusal names go-pr- audit record" "$out" "go-pr-"
+
+R17="$(mk_route "$SHA_CODEX")"
+mk_thread "judge-runtime-low" "antigravity" "gemini-4-carbon" "medium"
+bash "$LAUNCH_RECORD" j17 bare antigravity-t3 judge "t3:judge-runtime-low" gemini-4-carbon "$R17" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+write_t3_verdict j17 GO "$SHA_CODEX" 101 feat/codex-work "judge-runtime-low" antigravity gemini-4-carbon high "$R17"
+out="$(check_trust j17 "$SHA_CODEX" 101 2>&1)"; rc=$?
+check "17. T3 runtime effort lower than launch binding is refused (rc 2)" "$rc" 2
+has "17. refusal names runtime effort mismatch" "$out" "runtime effort medium"
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j17.log"
+
+R18="$(mk_route "$SHA_CODEX")"
+mk_thread "judge-agy-claude" "antigravity" "claude-opus-5-5"
+bash "$LAUNCH_RECORD" j18 bare antigravity-t3 judge "t3:judge-agy-claude" claude-opus-5-5 "$R18" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+write_t3_verdict j18 GO "$SHA_CODEX" 101 feat/codex-work "judge-agy-claude" antigravity claude-opus-5-5 high "$R18"
+out="$(check_trust j18 "$SHA_CODEX" 101 2>&1)"; rc=$?
+check "18. unratified provider/model combo antigravity+claude-opus-5-5 is refused (rc 2)" "$rc" 2
+has "18. refusal names unranked or unratified" "$out" "unranked or unratified"
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j18.log"
+
+BAD_LEDGER="$TMP/bad-cr.jsonl"
+printf '{not valid json\n' > "$BAD_LEDGER"
+bash "$LAUNCH_RECORD" j1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+out="$(CR_LEDGER="$BAD_LEDGER" check_trust j1 "$SHA_CODEX" 101 2>&1)"; rc=$?
+check "19. malformed CR_LEDGER fails closed (rc 2)" "$rc" 2
+has "19. refusal names malformed JSON" "$out" "malformed JSON"
+
+bash "$LAUNCH_RECORD" j1dup bare antigravity-t3 judge "t3:judge-gem-dup" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+out="$(check_trust j1 "$SHA_CODEX" 101 2>&1)"; rc=$?
+check "19b. duplicate distinct judge launch records for same route_id are refused (rc 2)" "$rc" 2
+has "19b. refusal names unique launch record" "$out" "exactly one T3 judge launch record"
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j1.log" "$HIMMELCTL_CACHE_DIR/launch-logs/j1dup.log"
+
+j20_dir="$(bash "$JUDGE_DIR" 101)"
+printf 'legacy native claude review at %s\n' "$SHA_CODEX" > "$j20_dir/ev.md"
+CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
+    bash "$WRITE_VERDICT" j20 GO "$SHA_CODEX" --pr 101 --evidence-file "$j20_dir/ev.md" --model claude-opus-5-5 --effort high >/dev/null
+out="$(check_trust j20 "$SHA_CODEX" 101 2>&1)"; rc=$?
+check "20. legacy native Claude verdict with route_id: none stays accepted" "$rc" 0
+
+j21_dir="$(bash "$JUDGE_DIR" 101 b)"
+printf 'non-claude unknown model at %s\n' "$SHA_CODEX" > "$j21_dir/ev.md"
+CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
+    bash "$WRITE_VERDICT" j21 GO "$SHA_CODEX" --pr 101 --evidence-file "$j21_dir/ev.md" --model mystery-x-1 --effort high >/dev/null
+out="$(check_trust j21 "$SHA_CODEX" 101 2>&1)"; rc=$?
+check "21. positive native-Claude predicate refuses non-Claude model with route_id: none (rc 2)" "$rc" 2
 
 echo "PASS: $pass FAIL: $fail"
 [ "$fail" -eq 0 ]

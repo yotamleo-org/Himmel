@@ -63,7 +63,7 @@ root="$tmp/root"
 mkdir -p "$root" || exit 1
 export USER_SLUG=tuser
 # every verdict records its judge; section 24 unsets these to test the refusal
-export HIMMEL_VERDICT_MODEL=test-model HIMMEL_VERDICT_EFFORT=high
+export HIMMEL_VERDICT_MODEL=test-model HIMMEL_VERDICT_EFFORT=high HIMMEL_LEGACY_CLAUDE_FIXTURE=1
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger escapes the temp dir"; exit 1 ;; esac
 unset HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID
@@ -1571,6 +1571,20 @@ printf 'provider: forged\nchecked diff\n' > "$t3_dir/forged-prov.md"
 rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3forged GO "$SHA_A" \
     --evidence-file "$t3_dir/forged-prov.md" --provider antigravity --thread-id "mcp:launch:t3test01" >/dev/null 2>&1 || rc=$?
 check "T3: hand-typed provider: in evidence is refused (rc 2)" "$rc" 2
+t3_other=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3other02")
+printf 'checked diff at %s\n' "$SHA_A" > "$t3_other/ev.md"
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" WV_NOPR=" " CLAUDE_CODE_SESSION_ID="" wv qt3other GO "$SHA_A" \
+    --evidence-file "$t3_other/ev.md" --provider antigravity --thread-id "mcp:launch:t3other02" --branch feat/t3-bind --route-id dddddddddddd >/dev/null 2>&1 || rc=$?
+check "T3: branch-only GO with --thread-id exits 0" "$rc" 0
+check "T3: matching other dir gets .verdict-written" "$([ -f "$t3_other/.verdict-written" ] && echo yes || echo no)" yes
+t3_unmatched=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3unmatched03")
+check "T3: unrelated t3 dir does not get .verdict-written" "$([ -f "$t3_unmatched/.verdict-written" ] && echo yes || echo no)" no
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" CLAUDE_CODE_SESSION_ID="" wv qt3other GO "$SHA_A" >/dev/null 2>&1 || rc=$?
+check "T3: --bind on T3 verdict exits 0" "$rc" 0
+t3_bound=$(cat "$scope_dir/qt3other/bind-pr9845-$SHA_A.md" 2>/dev/null)
+contains "T3: --bind preserves provider:" "$t3_bound" "provider: antigravity"
+contains "T3: --bind preserves route-session: t3:<id>" "$t3_bound" "route-session: t3:mcp:launch:t3other02"
+contains "T3: --bind preserves route_id:" "$t3_bound" "route_id: dddddddddddd"
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"

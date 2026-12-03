@@ -519,6 +519,19 @@ rc=0; out="$(run)" || rc=$?
 check "judge-go-other-head: exit 1" "$rc" "1"
 contains "judge-go-other-head: check 4 fails" "$out" "[FAIL] 4."
 
+printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":%s,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge","judge_provider":"antigravity","judge_model":"gemini-4-carbon","judge_family":"google"}\n' "$PR" "$SHA" > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "cross-family-judge-go exact match: exit 0" "$rc" "0"
+contains "cross-family-judge-go exact match: check 4 passes" "$out" "[PASS] 4."
+printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"acme/repo","pr":999999,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$SHA" > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "cross-family-judge-go wrong pr: exit 1" "$rc" "1"
+contains "cross-family-judge-go wrong pr: check 4 fails" "$out" "[FAIL] 4."
+printf '{"kind":"judge-go","cross_family":true,"ts":"2026-01-01T00:00:00Z","repo":"other/repo","pr":%s,"branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$PR" "$SHA" > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "cross-family-judge-go wrong repo: exit 1" "$rc" "1"
+contains "cross-family-judge-go wrong repo: check 4 fails" "$out" "[FAIL] 4."
+
 rc_reviewed=1111111111111111111111111111111111111111
 carry_row() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"}\n' "$1" "$SHA" "$rc_reviewed"; }
 { printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$rc_reviewed"; carry_row feat/himmel-100-thing; } > "$LEDGER"

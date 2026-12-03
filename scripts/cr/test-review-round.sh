@@ -1946,6 +1946,80 @@ assert_eq "$gb_rc" 8 "R.repair-shared-bound: the second counts"
 assert_eq "$(gb_cat "$rp_b" round)" 2 "R.repair-shared-bound: .round rises to 2"
 cd "$gb_home" || exit 1
 
+cf_root="$(cd "$HERE/../.." && pwd)"
+cf_tmp="$tmp/rr-cf"
+cf_repo="$cf_tmp/repo"; mkdir -p "$cf_repo" "$cf_tmp/bin" "$cf_tmp/handover" "$cf_tmp/cache/launch-logs" "$cf_tmp/disktmp" "$cf_tmp/t3" "$cf_tmp/home/.config/himmel"
+printf '%s\n' "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" > "$cf_tmp/home/.config/himmel/go-hmac.key"
+chmod 600 "$cf_tmp/home/.config/himmel/go-hmac.key"
+(
+    cd "$cf_repo" || exit 1
+    git -c init.defaultBranch=main init -q
+    git config user.email t@t.test; git config user.name t; git config commit.gpgsign false
+    git remote add origin "$(git -C "$cf_root" remote get-url origin)"
+    printf 'a\n' > a.txt; git add a.txt && git commit -qm "chore: base"
+    git update-ref refs/remotes/origin/main HEAD
+    git checkout -qb feat/cf-demo
+    printf 'b\n' >> a.txt; git commit -qam "feat: change"
+) || exit 1
+cf_sha="$(git -C "$cf_repo" rev-parse feat/cf-demo)"
+cf_led="$cf_repo/.git/cr-critic-scores.jsonl"
+HOME="$cf_tmp/home" CR_LEDGER="$cf_led" bash "$cf_root/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:cf-author-1" --actor launcher --worktree "$cf_repo" >/dev/null
+cf_rled="$cf_tmp/route-ledger.jsonl"
+cf_rid="$(HOME="$cf_tmp/home" HIMMEL_ROUTE_LEDGER="$cf_rled" node "$cf_root/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$cf_sha" --no-lanes --record | jq -er .route_id)"
+printf '{"thread":{"threadId":"cf-gem-1","providerInstanceId":"antigravity","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}\n' > "$cf_tmp/t3/cf-gem-1.json"
+cat > "$cf_tmp/bin/t3" <<EOF
+#!/usr/bin/env bash
+[ "\${1:-}" = thread ] && [ "\${2:-}" = show ] && cat "$cf_tmp/t3/\${3}.json"
+EOF
+chmod +x "$cf_tmp/bin/t3"
+HOME="$cf_tmp/home" HIMMELCTL_CACHE_DIR="$cf_tmp/cache" bash "$cf_root/scripts/handover/launch-record.sh" cfj1 bare antigravity-t3 judge "t3:cf-gem-1" gemini-4-carbon "$cf_rid" high --provider antigravity --head "$cf_sha" --branch feat/cf-demo --pr 777
+cf_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" --t3 cf-gem-1)"
+printf 'reviewed %s\n' "$cf_sha" > "$cf_jd/ev.md"
+HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="" \
+    bash "$cf_root/scripts/handover/chief-kit/write-verdict.sh" cfj1 GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_jd/ev.md" --model gemini-4-carbon --effort high --provider antigravity --thread-id cf-gem-1 --route-id "$cf_rid" >/dev/null
+cf_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfj1/*.md' | head -n 1)"
+cat > "$cf_tmp/bin/gh" <<'CFGH'
+#!/usr/bin/env bash
+if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
+    [ "${CF_PR_FAIL:-0}" = 1 ] && exit 1
+    printf '{"state":"%s","headRefName":"%s","headRefOid":"%s","url":"https://github.com/acme/himmel/pull/%s"}\n' "${CF_PR_STATE:-OPEN}" "${CF_PR_BR:-feat/cf-demo}" "${CF_PR_SHA:-}" "${3:-777}"
+    exit 0
+fi
+if [ "${1:-}" = api ] && [ "${2:-}" = graphql ]; then
+    [ "${CF_TH_FAIL:-0}" = 1 ] && exit 1
+    if [ "${CF_TH_OPEN:-0}" = 1 ]; then
+        printf '1 false null\n  a.txt:1 by rev at 2026-01-01T00:00:00Z\n'
+    else
+        printf '0 false null\n'
+    fi
+    exit 0
+fi
+exit 1
+CFGH
+chmod +x "$cf_tmp/bin/gh"
+cf_run() {
+    (
+        cd "$cf_repo" || exit 1
+        PATH="$cf_tmp/bin:$fixture_path" HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser \
+            HIMMELCTL_CACHE_DIR="$cf_tmp/cache" HIMMEL_ROUTE_LEDGER="$cf_rled" T3_SEND_BIN="$cf_tmp/bin/t3" \
+            CR_LEDGER="$cf_led" HIMMEL_REPO="$cf_repo" CF_PR_SHA="$cf_sha" \
+            bash "$cf_root/scripts/cr/review-round.sh" "$@"
+    )
+}
+cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" --open-threads-ok "override" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 2 "CF.1 --cross-family refuses --open-threads-ok (rc 2)"
+cf_out="$(CF_PR_FAIL=1 cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.2 --cross-family refuses unreadable/missing open PR (rc 8)"
+cf_out="$(CF_TH_FAIL=1 cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.3 --cross-family refuses failed thread query (rc 8)"
+cf_out="$(CF_TH_OPEN=1 cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.4 --cross-family refuses unresolved review thread (rc 8)"
+assert_has "$cf_out" "unresolved review thread" "CF.4 refusal names unresolved review thread"
+cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 0 "CF.5 --cross-family admits verified cross-family T3 judge GO (err: $cf_out)"
+assert_eq "$(jq -r 'select(.kind=="judge-go" and .cross_family==true) | "\(.pr):\(.repo):\(.judge_family)"' "$cf_led" | tail -n 1)" "777:acme/himmel:google" "CF.6 ledger records cross_family row with pr, repo, judge_family"
+rm -rf "$cf_tmp"
+
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2
     exit 1

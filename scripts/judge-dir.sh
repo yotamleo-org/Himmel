@@ -102,10 +102,14 @@ if [ ! -e "$SCRATCH_ROOT" ] && [ ! -L "$SCRATCH_ROOT" ]; then
 fi
 root_mode="$(stat -c %a "$SCRATCH_ROOT" 2>/dev/null || stat -f %Lp "$SCRATCH_ROOT" 2>/dev/null)" || root_mode=""  # swallow-ok: an unread mode is not 700, so the root is refused below
 [ -d "$SCRATCH_ROOT" ] && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ "$root_mode" = 700 ] || die "refusing $SCRATCH_ROOT: not a 0700 directory this uid owns"
-mkdir -p "$DIR" 2>/dev/null && [ -d "$DIR" ] || die "cannot create $DIR"
-# a dir someone else pre-created, or a symlinked holder, would turn the write below
-# into a write through their link
-[ -O "$DIR" ] && [ ! -L "$DIR" ] && [ ! -L "$DIR/.holder" ] || die "refusing $DIR: not ours or a symlink"
+if [ ! -e "$DIR" ] && [ ! -L "$DIR" ]; then
+    { (umask 077; mkdir -m 700 "$DIR") && { ! command -v chmod >/dev/null 2>&1 || chmod g-s "$DIR"; }; } 2>/dev/null || [ -d "$DIR" ] || die "cannot create $DIR"
+fi
+dir_mode="$(stat -c %a "$DIR" 2>/dev/null || stat -f %Lp "$DIR" 2>/dev/null)" || dir_mode=""  # swallow-ok: an unread mode is not 700, so the dir is refused below
+[ -d "$DIR" ] && [ -O "$DIR" ] && [ ! -L "$DIR" ] && [ ! -L "$DIR/.holder" ] || die "refusing $DIR: not ours or a symlink"
+if [ -n "$T3_THREAD" ]; then
+    [ "$dir_mode" = 700 ] || die "refusing $DIR: not a 0700 directory this uid owns"
+fi
 # the holder check and the holder write below are one critical section: two judges
 # starting together on one PR and suffix must not both pass the check
 if command -v flock >/dev/null 2>&1; then

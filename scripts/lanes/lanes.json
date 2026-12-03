@@ -58,7 +58,7 @@
       "probe": { "kind": "path", "cli": "agy" } },
     { "id": "codex-t3", "label": "Codex T3 thread", "class": "t3-thread", "bestFor": "guarded T3 thread work with GPT-6.2 Sol or Astra", "effort": "explicit per-thread effort; raise effort before model tier", "provider": "openai-codex",
       "models": [
-        { "id": "gpt-6.2-sol", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" },
+        { "id": "gpt-6.2-sol", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "judge_effort_classes": { "medium": "standard", "high": "deep", "xhigh": "top" }, "judge_evidence": "decision 1928", "measured_by": "ticket 4940" },
         { "id": "gpt-6.2-astra", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" },
         { "id": "gpt-6.1-sol", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" },
         { "id": "gpt-6.1-terra", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 4940" },

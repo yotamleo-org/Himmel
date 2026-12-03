@@ -894,6 +894,12 @@ until mkdir "$lockd" 2>/dev/null; do
 done
 trap 'rm -f "$tmpf" "$bindbody" "$EV_SNAP" "$lockd/owner"; rmdir "$lockd" 2>/dev/null' EXIT
 printf 'pid=%s at=%s\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$lockd/owner" 2>/dev/null || true
+if [ "$PRBIND" -eq 0 ] && [ -n "${EVIDENCE_ORIG:-}" ]; then
+    if [ -L "$EVIDENCE_ORIG" ] || [ ! -f "$EVIDENCE_ORIG" ] || ! cmp -s "$EVIDENCE_ORIG" "$EV_SNAP"; then
+        echo "write-verdict: evidence file '$EVIDENCE_ORIG' changed while acquiring the verdict lock - refusing" >&2
+        exit 2
+    fi
+fi
 
 # a NO-GO in <name>.md for another head is never replaced - the
 # PR may return to that head, where another judge's GO would then stand alone.

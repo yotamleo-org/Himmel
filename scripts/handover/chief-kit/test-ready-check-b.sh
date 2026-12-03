@@ -789,6 +789,51 @@ l_run
 check "B-C4 9000 launch logs with long names, one Codex line: exit 1" "$rc" "1"
 contains "B-C4 ...the Codex FAIL, not a read error" "$out" "$L_FAIL"
 l_reset
+git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
+HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null
+l_run
+check "B-Q4a signed openai lineage without worker log triggers Codex lane gate (exit 1)" "$rc" "1"
+contains "B-Q4a ...identifies Codex-built via lineage=openai" "$out" "[FAIL] 22. lane gate: Codex-built (lineage=openai)"
+
+l_verdict lane GO "$SHA" "model: gemini-4-carbon
+effort: high
+provider: antigravity
+route_id: none
+lane-rubric: R1-R4"
+l_run
+check "B-Q4b non-Claude lane verdict refused when Claude bank is not closed (exit 1)" "$rc" "1"
+contains "B-Q4b ...refusal names not a Claude model" "$out" "not a Claude model"
+
+c22_bank="$tmp/c22-bank-closed.json"
+printf '{"claude_closed":true,"open_families":["google","openai"]}\n' > "$c22_bank"
+HIMMEL_BANK_STATUS_FILE="$c22_bank" l_run
+check "B-Q4c non-Claude lane verdict with route_id none refused even when Claude bank closed (exit 1)" "$rc" "1"
+contains "B-Q4c ...refusal requires valid route_id" "$out" "requires a valid route_id"
+
+c22_rled="$tmp/c22-route-ledger.jsonl"
+c22_rid="$(HIMMEL_ROUTE_LEDGER="$c22_rled" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$SHA" --no-lanes --record | jq -er .route_id)"
+c22_t3dir="$tmp/c22-t3threads"; mkdir -p "$c22_t3dir" "$tmp/c22-t3bin"
+printf '{"thread":{"threadId":"lane-gem-22","providerInstanceId":"antigravity","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}\n' > "$c22_t3dir/lane-gem-22.json"
+cat > "$tmp/c22-t3bin/t3" <<EOF
+#!/usr/bin/env bash
+[ "\${1:-}" = thread ] && [ "\${2:-}" = show ] && cat "$c22_t3dir/\${3}.json"
+EOF
+chmod +x "$tmp/c22-t3bin/t3"
+l_reset
+git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
+HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null
+mkdir -p "$L_DIR"
+{
+    # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+    printf '# VERDICT lane-pr%s - lane\n\nwriter-session: t3:lane-gem-22\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nmodel: gemini-4-carbon\neffort: high\nprovider: antigravity\nroute_id: %s\nlane-rubric: R1-R4\n\nR1-R4 read\n' "$PR" "$SHA" "$PR" "$c22_rid"
+} > "$L_DIR/lane.md"
+c22_mac=$(HOME="$DISP_HOME" bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" "$L_SCOPE" "lane-pr$PR" lane < "$L_DIR/lane.md")
+printf 'mac: %s\n' "$c22_mac" >> "$L_DIR/lane.md"
+HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handover/launch-record.sh" lane-j22 bare antigravity-t3 judge "t3:lane-gem-22" gemini-4-carbon "$c22_rid" high --provider antigravity --head "$SHA" --branch "$L_BR" --pr "$PR"
+HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" HIMMEL_BANK_STATUS_FILE="$c22_bank" l_run
+check "B-Q4d independently routed cross-family Gemini lane verdict passes check 22 when Claude bank closed" "$rc" "0"
+contains "B-Q4d ...PASS line names gemini-4-carbon" "$out" "[PASS] 22. lane gate: Codex-built (lineage=openai); lane verdict GO for $SHA, model gemini-4-carbon"
+l_reset
 
 own_row() {
     jq -cn --arg b "$SEED_BRANCH" --arg h "${6-$SHA}" --arg id "$1" --arg s "$2" --arg v "$3" --arg d "$4" --arg f "$5" \

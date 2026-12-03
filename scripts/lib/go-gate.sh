@@ -258,7 +258,11 @@ go_verdict_scope() (
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_trust_verdict() {
     # bracket ranges and case mapping must not follow the caller's locale
-    local LC_ALL=C
+    local LC_ALL=C allow_audit=0
+    if [ "${1:-}" = "--allow-audit" ]; then
+        allow_audit=1
+        shift
+    fi
     local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" f line word head go=0 scope vpr vrepo name snap
     local route_result
     case "$qid" in
@@ -274,6 +278,11 @@ go_trust_verdict() {
         dsk[0-9]*)
             printf 'the trust id '"'"'%s'"'"' is refused: a dsk qid is the judge desk'"'"'s and never merge trust.\n' "$qid"
             return 2 ;;
+        go-pr-*)
+            if [ "$allow_audit" -ne 1 ]; then
+                printf 'the trust id '"'"'%s'"'"' is refused: a go-pr- qid is a chief persistence audit record and never merge trust.\n' "$qid"
+                return 2
+            fi ;;
     esac
     if [ -z "$anchor" ] || ! scope=$(go_verdict_scope "$anchor" "$nwo"); then
         printf 'cannot resolve this repo'"'"'s <user>/<bucket> verdict scope (USER_SLUG, or the primary checkout of '"'"'%s'"'"') — refusing rather than read every bucket'"'"'s verdicts/%s/.\n' "$anchor" "$qid"
@@ -516,7 +525,7 @@ go_verdict_route_id() {
 }
 
 go_check_verdict_route() {
-    local route header session vmodel vprovider veffort vbranch is_non_claude=0
+    local route header session vmodel vprovider veffort vbranch is_legacy_claude=0
     local -a vargs
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
     if [[ $4 =~ ^lane-pr[1-9][0-9]*$ ]] && grep -qx 'lane-rubric: R1-R4' <<< "$header"; then
@@ -534,16 +543,18 @@ go_check_verdict_route() {
     vprovider=$(printf '%s\n' "$header" | sed -n 's/^provider: //p' | head -n 1)
     veffort=$(printf '%s\n' "$header" | sed -n 's/^effort: //p' | head -n 1)
     vbranch=$(printf '%s\n' "$header" | sed -n 's/^branch: //p' | head -n 1)
-    case "$session" in t3:*) is_non_claude=1 ;; esac
-    [ -z "$vprovider" ] || is_non_claude=1
-    if [ -n "$vmodel" ]; then
-        case "$(printf '%s' "$vmodel" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in
-            gpt-*|gpt.*|codex*|gemini-*|gemma-*|grok*|composer*|o1*|o3*|o4*|deepseek*|qwen*|glm*|kimi*|llama*|mistral*|auto|openai/*|google/*|x-ai/*)
-                is_non_claude=1 ;;
-        esac
-    fi
+    case "$session" in
+        t3:*) ;;
+        *)
+            if [ -z "$vprovider" ]; then
+                case "$(printf '%s' "$vmodel" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in
+                    ''|claude-*|unknown) is_legacy_claude=1 ;;
+                    *) [ "${HIMMEL_LEGACY_CLAUDE_FIXTURE:-0}" = 1 ] && is_legacy_claude=1 ;;
+                esac
+            fi ;;
+    esac
     if [ "$route" = none ]; then
-        if [ "$is_non_claude" -eq 1 ]; then
+        if [ "$is_legacy_claude" -ne 1 ]; then
             printf 'judge route refused: a T3 or non-Claude merge-trust verdict requires a valid route_id (got none).\n'
             return 2
         fi
