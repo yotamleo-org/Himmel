@@ -183,7 +183,7 @@ def afl_v1_re: "<!-- actionable-findings-layout:v1 -->";
 def afl_hdr_line_re: "(?m)^[#]+[ ]+Actionable comments[ ]*$";
 def afl_hdr_any_re: "(?m)^[#]+[ ]+Actionable comments(?:[^A-Za-z]|$)";
 def is_afl: test(afl_tag_re) or test(afl_hdr_any_re);
-def afl_sec_re: "^[ ]*(?:<details>[ ]*)?<summary><sub><picture>(?:(?!</picture>)[^\n])*alt=\"(?<sev>Critical|Major|Minor|Trivial|Nitpick)\"(?:(?!</picture>)[^\n])*</picture></sub>[ ]+(?<n>[0-9]+)</summary>[ ]*$";
+def afl_sec_re: "^[ ]*(?:<details>[ ]*)?<summary><sub><picture>(?:(?!</picture>)[^\n])*alt=\"(?<sev>Critical|Major|Minor|Trivial|Nitpick|Outside diff)\"(?:(?!</picture>)[^\n])*</picture></sub>[ ]+(?<n>[0-9]+)</summary>[ ]*$";
 def afl_footer_re: "^[ ]*(?:---+[ ]*$|<h6>)|Prompt to fix all issues";
 def afl_inline_re: "^[ ]*<li><!-- actionable-inline:[0-9a-f]+ -->";
 def afl_arch_start_re: "^[ ]*<li><!-- actionable-architecture-row:start -->";
@@ -300,9 +300,11 @@ def afl_parse:
         elif .in_ol and ($l | test("^[ ]*</ol>(?:[ ]*</dd>[ ]*</dl>)?[ ]*$")) then
           .in_ol = false
         elif .in_ol and ($l | test(afl_inline_re)) then
-          if ($l | test("</li>[ ]*$")) then .sec.got += 1 else .item = {kind: "inline"} end
+          (if .sec.sev == "Outside diff" then .drift = true else . end)
+          | if ($l | test("</li>[ ]*$")) then .sec.got += 1 else .item = {kind: "inline"} end
         elif .in_ol and ($l | test(afl_arch_start_re)) then
-          if ($l | test(afl_arch_end_re)) then .sec.got += 1 else .item = {kind: "arch"} end
+          (if .sec.sev == "Outside diff" then .drift = true else . end)
+          | if ($l | test(afl_arch_end_re)) then .sec.got += 1 else .item = {kind: "arch"} end
         elif .in_ol and ($l | test("^[ ]*<li>[ ]*<div>[ ]*<strong>")) then
           if ($l | test(afl_body_start_re)) then
             .item = {kind: "body", title: ($l | capture(afl_body_start_re).t | afl_clean_title), file: null, line: null, depth: 0, det: 0, marked: false, fence: false, pre: false}

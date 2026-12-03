@@ -917,10 +917,184 @@ mk_json_from_file "$RESP_DIR/afl-missing-loc.json" "$UID_OK" "$HEAD" "$TMP/afl-m
 grep -v 'actionable-findings-layout:v1' "$TMP/afl-minor-body.body.txt" > "$TMP/afl-heading-only.body.txt" || exit 1
 mk_json_from_file "$RESP_DIR/afl-heading-only.json" "$UID_OK" "$HEAD" "$TMP/afl-heading-only.body.txt"
 
+{ afl_head; cat <<'AFL_OD_EOF'; } > "$TMP/afl-outside-diff.body.txt" || exit 1
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/major-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/major.svg" /><img width="72" height="16" alt="Major" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/major.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:ee4f09976c2f765a0aea1ce5d654ed737d7150905e82dde8632a50f6bd5a5f6a --><a href="https://github.com/acme-org/Demo/blob/2523ea2ab6f1b16303853f5ba8a8ba60709c9a13/scripts/foo.sh#L50-L54">Verify the signed verdict against the target branch.</a></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor.svg" /><img width="72" height="16" alt="Minor" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/minor.svg" /></picture></sub> 2</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:31e89d7e9b7b3e82c323347b816a3e602a2454386190b6e34737ad8b73a98aaf --><a href="https://github.com/acme-org/Demo/blob/2523ea2ab6f1b16303853f5ba8a8ba60709c9a13/scripts/bar.sh#L24-L26">Validate the complete first-line route.</a></li>
+<li><!-- actionable-architecture-row:start --><div>The readiness consumer can accept a verdict without consulting the head-level veto.</div><!-- actionable-architecture-row:end --></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/trivial-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/trivial.svg" /><img width="72" height="16" alt="Trivial" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/trivial.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-architecture-row:start --><div>A reaper running during transition can remove the working copy before completion.</div><!-- actionable-architecture-row:end --></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff.svg" /><img width="107" height="16" alt="Outside diff" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff.svg" /></picture></sub> 2</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><div><strong>Show the recovery path when primary lane is closed.</strong></div>
+<div><code>scripts/foo.sh</code>, lines <code>3624</code> · <strong>Functional Correctness</strong> · <strong>Quick win</strong></div>
+<div>Keep the normal instructions and point to the fallback procedure when bank status permits it.</div>
+
+<!-- ai-agent-prompt:start -->
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix issue</summary>
+<dl>
+<dd>
+
+```
+Review comment at @scripts/foo.sh at line 3624:
+Update the operator guidance in the recovery message.
+```
+
+</dd>
+</dl>
+</details>
+
+<!-- ai-agent-prompt:end -->
+
+<!-- cr-comment:v1:6c870dfed90c38c18e017227 --></li>
+<li><div><strong>Show the cross-family invocation in usage.</strong></div>
+<div><code>scripts/bar.sh</code>, lines <code>145–150</code> · <strong>Functional Correctness</strong> · <strong>Quick win</strong></div>
+<div>Add the cross-family form with its required arguments.</div>
+
+<!-- ai-agent-prompt:start -->
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix issue</summary>
+<dl>
+<dd>
+
+```
+Review comment at @scripts/bar.sh around lines 145-150:
+Update the usage output in bar.sh.
+```
+
+</dd>
+</dl>
+</details>
+
+<!-- ai-agent-prompt:end -->
+
+<!-- cr-comment:v1:5faf0a7fb4587df2c8be73ee --></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot.svg" width="16" height="16" align="absmiddle" alt=""></picture> Prompt to fix all issues</summary>
+<dl>
+<dd>
+
+```
+Outside diff comments:
+Review comments at @scripts/bar.sh:
+- Lines 145-150: Show the cross-family invocation in usage.
+```
+
+</dd>
+</dl>
+</details>
+
+<h6>
+<details>
+<summary><picture><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/info.svg" width="12" height="12" align="absmiddle" alt=""></picture> Review info</summary>
+<dl><dd>Repository: acme-org/Demo · Branch: feat/sample-branch</dd></dl>
+</details>
+</h6>
+AFL_OD_EOF
+
+{ afl_head; cat <<'AFL_OD_INLINE_EOF'; } > "$TMP/afl-od-inline.body.txt" || exit 1
+<details>
+<summary><sub><picture><img width="107" height="16" alt="Outside diff" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:ee4f09976c2f765a0aea1ce5d654ed737d7150905e82dde8632a50f6bd5a5f6a --><a href="https://github.com/acme-org/Demo/blob/2523ea2ab6f1b16303853f5ba8a8ba60709c9a13/scripts/foo.sh#L50-L54">Unexpected inline item inside Outside diff section.</a></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+AFL_OD_INLINE_EOF
+
+{ afl_head; cat <<'AFL_OD_ARCH_EOF'; } > "$TMP/afl-od-arch.body.txt" || exit 1
+<details>
+<summary><sub><picture><img width="107" height="16" alt="Outside diff" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff.svg" /></picture></sub> 1</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-architecture-row:start --><div>Unexpected architecture row inside Outside diff section.</div><!-- actionable-architecture-row:end --></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+AFL_OD_ARCH_EOF
+
+{ afl_head; cat <<'AFL_OD_MIXED_INLINE_EOF'; } > "$TMP/afl-od-mixed-inline.body.txt" || exit 1
+<details>
+<summary><sub><picture><img width="107" height="16" alt="Outside diff" src="https://storage.googleapis.com/coderabbit_public_assets/review-finding-badges-v1/no-dot-v2/outside-diff.svg" /></picture></sub> 2</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><div><strong>Show the recovery path when primary lane is closed.</strong></div>
+<div><code>scripts/foo.sh</code>, lines <code>3624</code> · <strong>Functional Correctness</strong></div>
+<div>Keep the normal instructions.</div>
+<!-- cr-comment:v1:6c870dfed90c38c18e017227 --></li>
+<li><!-- actionable-inline:ee4f09976c2f765a0aea1ce5d654ed737d7150905e82dde8632a50f6bd5a5f6a --><a href="https://github.com/acme-org/Demo/blob/2523ea2ab6f1b16303853f5ba8a8ba60709c9a13/scripts/foo.sh#L50-L54">Unexpected inline item beside body item.</a></li>
+</ol>
+</dd></dl>
+</details>
+
+---
+AFL_OD_MIXED_INLINE_EOF
+
+mk_json_from_file "$RESP_DIR/afl-outside-diff.json"       "$UID_OK" "$HEAD" "$TMP/afl-outside-diff.body.txt"
+mk_json_from_file "$RESP_DIR/afl-outside-diff-prior.json" "$UID_OK" "oldsha1" "$TMP/afl-outside-diff.body.txt"
+mk_json_from_file "$RESP_DIR/afl-od-inline.json"          "$UID_OK" "$HEAD" "$TMP/afl-od-inline.body.txt"
+mk_json_from_file "$RESP_DIR/afl-od-inline-prior.json"    "$UID_OK" "oldsha1" "$TMP/afl-od-inline.body.txt"
+mk_json_from_file "$RESP_DIR/afl-od-arch.json"            "$UID_OK" "$HEAD" "$TMP/afl-od-arch.body.txt"
+mk_json_from_file "$RESP_DIR/afl-od-mixed-inline.json"    "$UID_OK" "$HEAD" "$TMP/afl-od-mixed-inline.body.txt"
+
 AFL_MINOR_ROW="cr-od-64e21ae93398${TAB}sug${TAB}scripts/lint/shell-lint.sh${TAB}240${TAB}Inherited baseline counts from a renamed merge-parent path are flagged as growth."
 AFL_CMT_ROWS="cr-od-353e4cde6afd${TAB}crit${TAB}scripts/lint/test-shell-lint.sh${TAB}1798-1799${TAB}Don't skip parent's RED -> GREEN & merge checks.
 cr-od-48c6b2255624${TAB}imp${TAB}scripts/ci/ci-trust-paths.txt${TAB}37${TAB}Add scripts/lib/worktree-inuse.sh to the trust-path list.
 cr-od-d8cd2f24811e${TAB}sug${TAB}scripts/hooks/test-check-lockfile-integrity.sh${TAB}466${TAB}Make the npm stub validate \"ci --dry-run\" <args>."
+AFL_OD_ROWS="cr-od-f325b0fb4761${TAB}imp${TAB}scripts/foo.sh${TAB}3624${TAB}Show the recovery path when primary lane is closed.
+cr-od-06b0945b2ec3${TAB}imp${TAB}scripts/bar.sh${TAB}145-150${TAB}Show the cross-family invocation in usage."
 
 t  afl-inline-and-arch-only-all-zero        afl-inline-arch            0 "outside=0 nitpick=0 additional=0 prior_outside=0 markers=0 head_reviews=1 substantive=1"
 to od-afl-inline-and-arch-only-no-rows      afl-inline-arch            0 ""
@@ -932,6 +1106,14 @@ t  afl-heading-only-detection-counted       afl-heading-only           0 "outsid
 to od-afl-heading-only-detection-row        afl-heading-only           0 "$AFL_MINOR_ROW"
 t  afl-crit-major-trivial-and-endash-counts afl-crit-major-triv        0 "outside=3 nitpick=0 additional=0 prior_outside=0 markers=3 head_reviews=1 substantive=1"
 to od-afl-crit-major-trivial-and-endash     afl-crit-major-triv        0 "$AFL_CMT_ROWS"
+t  afl-outside-diff-badge-counted           afl-outside-diff           0 "outside=2 nitpick=0 additional=0 prior_outside=0 markers=2 head_reviews=1 substantive=1"
+to od-afl-outside-diff-badge-rows           afl-outside-diff           0 "$AFL_OD_ROWS"
+t  afl-outside-diff-inline-item-blocks      afl-od-inline              2
+to od-afl-outside-diff-inline-item-drifts   afl-od-inline              2 ""
+t  afl-outside-diff-arch-item-blocks        afl-od-arch                2
+to od-afl-outside-diff-arch-item-drifts     afl-od-arch                2 ""
+t  afl-outside-diff-mixed-inline-blocks     afl-od-mixed-inline        2
+to od-afl-outside-diff-mixed-inline-drifts  afl-od-mixed-inline        2 ""
 t  afl-section-header-count-mismatch-blocks afl-hdr-mismatch           2
 to od-afl-section-header-count-mismatch     afl-hdr-mismatch           2 ""
 t  afl-cross-section-count-offset-blocks    afl-hdr-cross-cancel       2
@@ -949,6 +1131,12 @@ to od-afl-missing-location-line-drifts      afl-missing-loc            2 ""
 t  afl-prior-head-outside-counted           afl-minor-body-prior       0 "outside=0 nitpick=0 additional=0 prior_outside=1 markers=0 head_reviews=0 substantive=0"
 tp ph-afl-prior-head-outside-listed         afl-minor-body-prior       0 "oldsha1"
 top od-prior-afl-minor-body-row             afl-minor-body-prior       0 "$AFL_MINOR_ROW"
+t  afl-prior-head-outside-diff-counted      afl-outside-diff-prior     0 "outside=0 nitpick=0 additional=0 prior_outside=2 markers=0 head_reviews=0 substantive=0"
+tp ph-afl-prior-head-outside-diff-listed    afl-outside-diff-prior     0 "oldsha1"
+top od-prior-afl-outside-diff-rows          afl-outside-diff-prior     0 "$AFL_OD_ROWS"
+t  afl-prior-head-od-inline-drift-counted   afl-od-inline-prior        0 "outside=0 nitpick=0 additional=0 prior_outside=1 markers=0 head_reviews=0 substantive=0"
+tp ph-afl-prior-head-od-inline-drift-listed afl-od-inline-prior        0 "oldsha1"
+top od-prior-afl-od-inline-drifts           afl-od-inline-prior        2 ""
 t  afl-prior-head-nitpick-not-outside       afl-nit-nested-prior       0 "outside=0 nitpick=0 additional=0 prior_outside=0 markers=0 head_reviews=0 substantive=0"
 tp ph-afl-prior-head-nitpick-omitted        afl-nit-nested-prior       0 ""
 top od-prior-afl-nitpick-no-rows            afl-nit-nested-prior       0 ""
