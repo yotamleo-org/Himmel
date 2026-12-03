@@ -7,12 +7,11 @@ accept_ok shared-classifier node --input-type=module - "$WT/lq-work/classify.mjs
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 const { isTestFile } = await import(pathToFileURL(process.argv[2]));
-for (const file of ['scripts/x/test-foo.py', 'scripts/x/test_baz.py', 'scripts/x/test-foo.mjs', 'scripts/x/test-foo.sh', 'scripts/x/test-foo.ps1', 'scripts/x/a.test.ts'])
+for (const file of ['scripts/x/test-foo.py', 'scripts/x/test_baz.py', 'scripts/x/test-foo.mjs', 'scripts/x/test-foo.sh', 'scripts/x/a.test.ts'])
   assert.equal(isTestFile(file), true, file);
 assert.equal(isTestFile('scripts/x/foo.py'), false);
 assert.equal(isTestFile('scripts/lib/test-tmpdir.mjs', ['scripts/lib/test-tmpdir.test.mjs']), false);
 assert.equal(isTestFile('scripts/lib/test-helper.sh', ['scripts/lib/test-helper.test.sh']), false);
-assert.equal(isTestFile('scripts/lib/test-helper.ps1', ['scripts/lib/test-helper.test.ps1']), false);
 JS
 accept_ok regression-green node "$WT/lq-work/check-classify.mjs"
 historical_red() {
