@@ -104,16 +104,26 @@ load_transcript_facts() {
     [ "$tp_loaded" = 1 ] && return 0
     tp_loaded=1
     [ -n "$transcript_path" ] && [ -f "$transcript_path" ] && [ -r "$transcript_path" ] && [ ! -L "$transcript_path" ] || return 0
-    local parsed
-    # read-sink-ok: bounded read of the current session's hook-supplied transcript_path to classify caller model and opening ROUTE kind; never executed or sent anywhere
+    local parsed full_tp=""
+    case "$transcript_path" in
+        */transcript.jsonl)
+            full_tp="${transcript_path%transcript.jsonl}transcript_full.jsonl"
+            [ -f "$full_tp" ] && [ -r "$full_tp" ] && [ ! -L "$full_tp" ] || full_tp=""
+            ;;
+    esac
     # shellcheck disable=SC2016
-    parsed=$({ head -c 65536 "$transcript_path"; printf '\n'; tail -c 65536 "$transcript_path"; } 2>/dev/null | jq -Rnr '
+    parsed=$({
+        # read-sink-ok: bounded read of Antigravity's sibling transcript_full.jsonl to recover USER_INPUT when compact transcript.jsonl middle-truncates it; never executed or sent anywhere
+        [ -z "$full_tp" ] || { head -c 262144 "$full_tp"; printf '\n'; }
+        # read-sink-ok: bounded read of the current session's hook-supplied transcript_path to classify caller model and opening ROUTE kind; never executed or sent anywhere
+        head -c 65536 "$transcript_path"; printf '\n'; tail -c 65536 "$transcript_path"
+    } 2>/dev/null | jq -Rnr '
         def strip_prompt:
             gsub("<t3_code_instructions>[\\s\\S]*?</t3_code_instructions>"; "")
             | if test("<user_request>\\s*") then sub("^[\\s\\S]*?<user_request>\\s*"; "")
               elif test("<USER_REQUEST>\\s*") then sub("^[\\s\\S]*?<USER_REQUEST>\\s*"; "")
               else . end
-            | sub("^\\s*Act as the [A-Za-z0-9_-]+ sub-agent for this task\\.\\s*"; "")
+            | gsub("^(\\s*(\\[T3 Code:[^\\n]*\\]|Act as the [A-Za-z0-9_-]+ sub-agent for this task\\.))+\\s*"; "")
             | ltrimstr("\n") | ltrimstr("\r") | sub("^\\s+"; "")
             | (split("\n")[0] // "") | sub("\r$"; "");
         [inputs | fromjson? | objects] as $rows
@@ -128,11 +138,18 @@ load_transcript_facts() {
                                | select(length > 0) ] | first // "")
               }
            elif ($rows | any((.step_index | type == "number") and (.created_at | type == "string"))) then
-              {
-                model: "",
-                effort: "",
-                first_user: ([ $rows[] | select(.type == "USER_INPUT") | .content | strings | select(length > 0) ] | first // "")
-              }
+              ([ $rows[] | select(.type == "USER_INPUT" and (.content | type == "string") and (.content | length > 0)) ]) as $u
+              | {
+                  model: "",
+                  effort: "",
+                  first_user: (if ($u | length) == 0 then ""
+                               else
+                                 ($u | map(.step_index // 0) | min) as $s0
+                                 | ([ $u[] | select((.step_index // 0) == $s0 and (((.truncated_fields // []) | index("content")) == null)) | .content ] | first)
+                                   // ([ $u[] | select((.step_index // 0) == $s0) | .content ] | first)
+                                   // ""
+                               end)
+                }
            else
               {
                 model: ([ $rows[] | (if .role == "assistant" then .model elif (.message? | type == "object") and .message.role == "assistant" then (.message.model // .model) else null end) | strings | select(length > 0) ] | last // ""),
@@ -262,9 +279,9 @@ launches=$(printf '%s' "$input" | jq -r --argjson drv "$drivers" --arg inh "$inh
     def fam($x):
         ($x | ascii_downcase) as $v
         | if $v == "" then ""
-          elif ($v == "agy" or ($v | startswith("agy_")) or ($v | startswith("agy-")) or ($v | startswith("antigravity")) or $v == "google-antigravity" or $v == "google_antigravity") then "antigravity"
+          elif ($v == "agy" or ($v | startswith("agy_")) or ($v | startswith("agy-")) or $v == "antigravity" or ($v | startswith("antigravity_")) or ($v | startswith("antigravity-")) or $v == "google-antigravity" or $v == "google_antigravity") then "antigravity"
           elif ($v == "codex" or ($v | startswith("codex_")) or ($v | startswith("codex-")) or $v == "claudex" or ($v | startswith("claudex_")) or ($v | startswith("claudex-")) or $v == "openai-codex" or $v == "openai_codex" or $v == "openai") then "codex"
-          elif (($v | startswith("claude")) or $v == "anthropic") then "claude"
+          elif ($v == "claude" or $v == "claudeagent" or ($v | startswith("claude_")) or ($v | startswith("claude-")) or ($v | startswith("claudeagent_")) or ($v | startswith("claudeagent-")) or $v == "anthropic" or $v == "native") then "claude"
           elif ($v == "grok" or ($v | startswith("grok_")) or ($v | startswith("grok-")) or $v == "xai" or $v == "x-ai" or ($v | startswith("xai_")) or ($v | startswith("xai-"))) then "grok"
           elif ($v == "cursor" or ($v | startswith("cursor_")) or ($v | startswith("cursor-"))) then "cursor"
           else $v end;
@@ -285,13 +302,12 @@ launches=$(printf '%s' "$input" | jq -r --argjson drv "$drivers" --arg inh "$inh
           (if $key != "" then .[$key] else (.effort // .reasoningEffort // .reasoning_effort // .thought_level) end) // ""
         else "" end;
     def builtin_inst:
-        ascii_downcase | test("^(codex(_.+)?|antigravity(_.+)?|agy|claude.*)$");
-    def sel: (.modelSelection // .target // {}) | if type == "object" then . else {} end;
-    def one($msg):
-        sel as $s
+        ascii_downcase | test("^((codex|claudex|antigravity|agy|claude|claudeagent)([_-].+)?)$");
+    def one($s_raw; $inst_key; $prov_key; $msg; $role_raw):
+        (($s_raw // {}) | if type == "object" then . else {} end) as $s
         | ($s.model | clean) as $model
-        | (($s.instanceId // $s.providerInstanceId) | clean) as $raw_inst
-        | (($s.provider // $s.driverKind) | clean) as $raw_prov
+        | ($s[$inst_key] | clean) as $raw_inst
+        | ($s[$prov_key] | clean) as $raw_prov
         | (($drv[$raw_inst] // "") | clean) as $cfg_drv
         | fam($cfg_drv) as $cfg_fam
         | fam($raw_inst) as $raw_ifam
@@ -313,11 +329,11 @@ launches=$(printf '%s' "$input" | jq -r --argjson drv "$drivers" --arg inh "$inh
         | (if $raw_inst != "" then $raw_inst elif $raw_prov != "" then $raw_prov else $vinst end) as $shown_inst
         | knob($model; $pfam) as $key
         | [($msg | first_line | clean),
-           $model, ($s.options | effort_of($key) | clean), $shown_inst, (.role | clean), $key, $pfam, $vinst, $conflict, $raw_inst, $raw_prov] | join("\u001f");
+           $model, ($s.options | effort_of($key) | clean), $shown_inst, ($role_raw | clean), $key, $pfam, $vinst, $conflict, $raw_inst, $raw_prov] | join("\u001f");
     .tool_name as $t | .tool_input // {}
-    | if ($t | endswith("__create_threads")) then (.threads // [] | .[] | select(type == "object") | one(.message // .task // .prompt))
-      elif ($t | endswith("__delegate_task")) then one(.task)
-      else one(.message) end
+    | if ($t | endswith("__create_threads")) then (.threads // [] | .[] | select(type == "object") | one(.target; "providerInstanceId"; "driverKind"; .prompt; ""))
+      elif ($t | endswith("__delegate_task")) then one(.target; "providerInstanceId"; "driverKind"; .task; .role)
+      else one(.modelSelection; "instanceId"; "provider"; .message; "") end
 ' 2>/dev/null) || exit 0  # swallow-ok: malformed launch shapes fail open
 [ -n "$launches" ] || exit 0
 

@@ -289,6 +289,8 @@ for from in claude codex antigravity; do
     run_harness "$from" t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}' deny "Carbon on Grok denied on $from" "Grok provider uses Grok models (grok-*) only"
     run_harness "$from" t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"grok","model":"composer-2.5"}}' deny "Composer on Grok denied on $from" "Grok provider uses Grok models (grok-*) only"
     run_harness "$from" delegate_task '{"task":"ROUTE: design","role":"design","target":{"driverKind":"antigravity","model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}' deny "unranked third-party Claude via driverKind antigravity denied on $from" "gemini-4-neon"
+    run_harness "$from" delegate_task '{"task":"ROUTE: design","role":"design","modelSelection":{"instanceId":"antigravity","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]},"target":{"providerInstanceId":"grok","driverKind":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}' deny "decoy modelSelection cannot shadow target grok on $from" "Grok provider uses Grok models (grok-*) only"
+    run_harness "$from" create_threads '{"threads":[{"title":"Work","message":"ROUTE: research","prompt":"unrouted instructions","target":{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}]}' deny "decoy create_threads message cannot shadow unrouted prompt on $from" "has no route"
 done
 
 echo "== Cross-harness real-wiring leaf non-delegation =="
@@ -320,8 +322,10 @@ else
     bad "codex: gpt-6-luna spawn_agent not blocked ($CODEX_SPAWN_OUT)"
 fi
 
-AGY_LEAF_TP="$TMP/agy-leaf-transcript.jsonl"
-printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>rules</t3_code_instructions>\\n\\n<user_request>\\nROUTE: extract\\nextract rows</user_request>\\n</USER_REQUEST>"}\n' >"$AGY_LEAF_TP"
+mkdir -p "$TMP/agy-leaf-logs"
+AGY_LEAF_TP="$TMP/agy-leaf-logs/transcript.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>rules\\n<truncated 4096 bytes>\\ntail</USER_REQUEST>","truncated_fields":["content"]}\n' >"$AGY_LEAF_TP"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>rules</t3_code_instructions>\\n\\n<user_request>\\n[T3 Code: the agent in T3 thread \\"mcp:launch:1\\" sent this message, not the user.]\\n\\nAct as the implementation sub-agent for this task.\\n\\nROUTE: extract\\nextract rows</user_request>\\n</USER_REQUEST>"}\n' >"$TMP/agy-leaf-logs/transcript_full.jsonl"
 AGY_STD_TP="$TMP/agy-std-transcript.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey files</USER_REQUEST>"}\n' >"$AGY_STD_TP"
 run_antigravity t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' deny "medium Hydrogen on leaf ROUTE extract denied on T3 launch" "leaf helpers never delegate" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
