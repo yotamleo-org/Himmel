@@ -71,7 +71,8 @@ def shellcheck_reads_sources(scratch, configs):
                        Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "shellcheckrc"])
     if os.environ.get("APPDATA"):
         candidates.append(Path(os.environ["APPDATA"]) / "shellcheckrc")
-    return any(rc.is_file() and b"external-sources" in rc.read_bytes() for rc in candidates)
+    enabled = re.compile(rb"""^[ \t]*external-sources[ \t]*=[ \t]*["']?true["']?(?:[ \t#\r]|$)""", re.M | re.I)
+    return any(rc.is_file() and enabled.search(rc.read_bytes()) for rc in candidates)
 
 
 def lint(scratch):

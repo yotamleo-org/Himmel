@@ -170,7 +170,11 @@ if [ "${#parents[@]}" -eq 0 ]; then
 else
     : > "$W/renames"
     for parent in "$base" "${parents[@]}"; do
-        git -c core.quotePath=false diff --cached --find-renames --diff-filter=R --name-status "$parent" -- > "$W/parent.renames" || die "cannot list renames against $parent"
+        git diff --cached --no-renames --name-only -z --diff-filter=D "$parent" -- > "$W/deleted" || die "cannot list rename sources at $parent"
+        [ -s "$W/deleted" ] || continue
+        candidates=("${paths[@]}")
+        while IFS= read -r -d '' source; do candidates+=("$source"); done < "$W/deleted"
+        git --literal-pathspecs -c core.quotePath=false diff --cached --find-renames -l0 --diff-filter=R --name-status "$parent" -- "${candidates[@]}" > "$W/parent.renames" || die "cannot list renames against $parent"
         awk -F'\t' -v parent="$parent" 'FILENAME == ARGV[1] { net[$0] = 1; next }
             $3 in net { if ($2 ~ /^"/) exit 2; print $3 "\t" $2 "\t" parent }
         ' "$W/touched" "$W/parent.renames" >> "$W/renames" || die "cannot read a rename source at $parent"

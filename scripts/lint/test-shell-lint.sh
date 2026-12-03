@@ -1331,7 +1331,7 @@ if [ "$HAVE_SHELLCHECK" = 1 ]; then
     cp "$GATE/.shellcheckrc" "$TMP_ROOT/sc-home/.shellcheckrc"
     (cd "$GATE" && git rm -q .shellcheckrc) || exit 2
     src_rc=0
-    src_out=$(cd "$GATE" && HOME="$TMP_ROOT/sc-home" bash "$LINT" --staged 2>&1) || src_rc=$?
+    src_out=$(cd "$GATE" && HOME="$TMP_ROOT/sc-home" env -u SHELLCHECK_OPTS bash "$LINT" --staged 2>&1) || src_rc=$?
     if [ "$src_rc" = 1 ] && grepq "$src_out" -F 'SC1094'; then pass "user ShellCheck configuration follows indexed sources"; else fail "user source configuration" "$src_out"; fi
     (cd "$GATE" && git reset -q nested/reader.sh) || exit 2
 fi

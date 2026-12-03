@@ -512,11 +512,15 @@ git -C "$R" checkout -qb topic
 git -C "$R" commit --allow-empty -qm topic
 git -C "$R" checkout -q main
 cp "$R/src/a.sh" "$R/src/incoming.sh"
+printf 'echo first\necho next\necho last\n' > "$R/src/second.sh"
+git -C "$R" config diff.renameLimit 1
 rows src/a.sh 2 src/incoming.sh 3 > "$R/$BL"
 git -C "$R" add -A && git -C "$R" commit -qm incoming || exit 2
 git -C "$R" checkout -q topic
 git -C "$R" merge -q --no-ff --no-commit main || exit 2
 git -C "$R" mv src/incoming.sh src/resolution.sh
+git -C "$R" mv src/second.sh src/second-resolution.sh
+printf 'true\n' >> "$R/src/second-resolution.sh"
 printf 'true\n' >> "$R/src/resolution.sh"
 rows src/a.sh 2 src/resolution.sh 3 > "$R/$BL"
 stage; want "a renamed incoming-only file retains its parent's baseline" 0
