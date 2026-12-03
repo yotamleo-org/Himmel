@@ -340,6 +340,12 @@ function isLegacyNamedOnly(registry, chain, named, callerModel) {
   return !callerEntry || !rankedClass(callerEntry);
 }
 
+function nativeCallerTierDown(table, snapshot, named, callerModel) {
+  if (named !== 'native' || !present(callerModel)) return null;
+  const tier = aliasOfModel(table, callerModel);
+  return tier && !snapshot.lanes[tier]?.up ? tier : null;
+}
+
 function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
   const named = ask.named_lane;
   const entry = baseChainEntryForLane(named);
@@ -360,12 +366,16 @@ function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
     ? snapshot.lanes[aliasOfModel(table, id)]?.bank ?? 'unknown'
     : L.models?.[id]?.bank ?? snapshot.lanes[entry]?.models?.[id]?.bank ?? L.bank ?? snapshot.lanes[entry]?.bank ?? 'unknown';
   if (present(ask.caller_model)) {
+    const downTier = nativeCallerTierDown(table, snapshot, named, ask.caller_model);
+    if (downTier) return { refuse: `lane ${downTier} is down` };
     const mBank = bankOfModel(ask.caller_model);
     if (mBank === 'spent') return { bank_refuse: `bank spent on lane ${named} for model ${ask.caller_model}; refusing rather than downgrading` };
     return { lane: named, laneId: named, alias: aliasOfModel(table, ask.caller_model) ?? ask.caller_model, model: ask.caller_model, bank: mBank };
   }
-  const ranked = rankedModels(registry, named, cls, chainName, { effort: ask._target_effort ?? null, kind: ask.kind ?? null });
-  if (!ranked.length) return { lane: named, laneId: named, alias: null, model: null, bank: L.bank ?? 'unknown' };
+  const allRanked = rankedModels(registry, named, cls, chainName, { effort: ask._target_effort ?? null, kind: ask.kind ?? null });
+  if (!allRanked.length) return { lane: named, laneId: named, alias: null, model: null, bank: L.bank ?? 'unknown' };
+  const ranked = named === 'native' ? allRanked.filter((r) => snapshot.lanes[r.lane.id]?.up) : allRanked;
+  if (!ranked.length) return { refuse: `lane ${allRanked[0].lane.id} is down` };
   const openOrUnknown = ranked.map((r) => r.model.id).filter((id) => bankOfModel(id) !== 'spent');
   if (!openOrUnknown.length) return { bank_refuse: `bank spent on lane ${named}; refusing rather than downgrading` };
   const model = openOrUnknown.find((id) => bankOfModel(id) === 'open') ?? openOrUnknown[0];

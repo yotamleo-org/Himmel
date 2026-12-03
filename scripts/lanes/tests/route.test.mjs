@@ -1652,6 +1652,10 @@ test('named-lane selection and cross-lane verification preserve provider pins an
   assert.equal(decideWith(table, { lanes: null }, { kind: 'build', named_lane: 'codex-t3', provider: 'anthropic' }, REGISTRY).refusal, 'no-lane');
   assert.equal(decideWith(table, liveSnap, { kind: 'build', named_lane: 'codex-t3', provider: 'openai-codex' }, REGISTRY).provider, 'openai-codex');
   assert.equal(decideWith(table, liveSnap, { kind: 'build', named_lane: 'native', provider: 'anthropic' }, REGISTRY).provider, 'anthropic');
+  const sonnetDownSnap = snap({ lanes: { ...liveSnap.lanes, sonnet: lane({ up: false }), opus: lane({ up: true }) } });
+  assert.equal(decideWith(table, sonnetDownSnap, { kind: 'build', named_lane: 'native' }, REGISTRY).refusal, 'no-lane');
+  assert.equal(decideWith(table, sonnetDownSnap, { kind: 'build', named_lane: 'native', caller_model: 'claude-sonnet-5-5' }, REGISTRY).refusal, 'no-lane');
+  assert.equal(decideWith(table, sonnetDownSnap, { kind: 'design', named_lane: 'native' }, REGISTRY).lane, 'opus');
 
   const dir = makeTmpDir('route-pin-verify-');
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
