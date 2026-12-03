@@ -62,7 +62,6 @@ on:
     # Nightly, UTC: the only run with guard-corpus-full. Every nightly-only gate
     # below keys on THIS string via github.event.schedule, because the
     # main-sweep cron is also a `schedule` event and must stay ubuntu-only.
-    # SUITE_TIER_MODE=all runs on every non-pull_request run (a PR runs its impacted suites).
     - cron: '17 7 * * *'
     # Main sweep, UTC, ubuntu-only, SUITE_TIER_MODE=all, the shape the
     # per-merge push run had. Nominal cadence: 01:43, 08:43, 15:43 and 22:43,
@@ -116,7 +115,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && 'plan' || 'plan (deferred)' }}
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 13 # p95 ~15s (checkout + plan); headroom for slow runners
+    timeout-minutes: 13
     outputs:
       run_node_suites: ${{ steps.plan.outputs.run_node_suites }}
       run_jira_cli_smoke: ${{ steps.plan.outputs.run_jira_cli_smoke }}
@@ -169,9 +168,6 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
         run: |
-          # A pull_request is never the nightly: tier is always impacted here. The
-          # shards' SUITE_MANIFEST makes their runner decide the selection even
-          # with no base (mode full runs every tier), so the list asks with one.
           export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
           if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
           bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-20}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
@@ -2410,11 +2406,6 @@ jobs:
       # FAIL_LOG_DIR: full failed-suite logs land there and upload as an
       # artifact below — the inline tail is bounded, so without this the
       # failing assertion can be unrecoverable from Actions logs.
-      # SUITE_TIER_MODE: impacted on a pull_request (the impacted suites only,
-      # no tier floor; a trust path runs everything), all on every other run
-      # (the nightly, the main-sweep cron, a workflow_dispatch). Rollback is this
-      # 'impacted' back to 'pr' here, in the aggregator and in the plan step.
-      # The aggregator below carries the same expression.
       # SUITE_CHANGED_SINCE: only on pull_request, where a base SHA exists —
       # a docs-only PR then skips the whole corpus (run-shell-tests.sh's own
       # docs-only fast lane); push/schedule/dispatch have no PR base to diff.

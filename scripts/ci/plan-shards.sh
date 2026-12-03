@@ -27,7 +27,6 @@
 # Platform guard: bash 3.2+; Linux CI is the only caller.
 set -uo pipefail
 
-# Multi-suite selections fan out across shards aiming for ~90 s per shard.
 TARGET_S=90
 LANES=4
 

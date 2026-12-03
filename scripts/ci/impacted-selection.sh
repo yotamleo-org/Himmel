@@ -124,8 +124,6 @@ case $grc in
   *) verdict_full "trust-match-failed" "$base_sha" "$selector_blob" ;;
 esac
 
-# Only pr mode's tier floor runs every trust-owned suite; impacted has none, so a
-# trust path is full above. A selector change is full in both. Every changed path.
 case "${SUITE_TIER_MODE:-}" in
   pr|impacted)
     selector_re='^\.github/workflows/ci\.yml$

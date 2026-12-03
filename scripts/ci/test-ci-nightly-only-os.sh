@@ -69,9 +69,6 @@ for job in shell-unit-shard bun-suites; do
   fi
 done
 
-# 4. SUITE_TIER_MODE=all (the full corpus) on every run that is not a
-# pull_request (the nightly, the main-sweep cron, a manual dispatch), impacted on
-# a PR. The aggregator recomputes the shards' tier, so both carry one expression.
 tier="$(job_block shell-unit-shard | sed -n 's/^[[:space:]]*SUITE_TIER_MODE:[[:space:]]*//p')"
 agg_tier="$(job_block shell-unit | sed -n 's/^[[:space:]]*SUITE_TIER_MODE:[[:space:]]*//p')"
 case "$tier" in
@@ -197,13 +194,11 @@ else
   fi
 fi
 
-# 8. The plan job now sits behind the 180 s PR debounce, so its cap
-# is 13 minutes (the p95 comment is kept on the raw file, comments stripped above).
 plan_tm="$(awk '$0 == "  plan:" {f=1; next} f && /^  [a-zA-Z_-]+:/ {f=0} f && /^    timeout-minutes:/ {print; exit}' "$CI_YML")"
-if [[ "$plan_tm" =~ ^"    timeout-minutes: 13 # p95 " ]]; then
-  ok "plan: timeout-minutes is 13 with a p95 comment"
+if [ "$plan_tm" = "    timeout-minutes: 13" ]; then
+  ok "plan: timeout-minutes is 13"
 else
-  bad "plan: timeout-minutes is not '13 # p95 ...': $plan_tm"
+  bad "plan: timeout-minutes is not 13: $plan_tm"
 fi
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
