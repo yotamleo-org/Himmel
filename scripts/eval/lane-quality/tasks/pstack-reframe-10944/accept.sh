@@ -4,7 +4,7 @@ set -u
 WT="$1"; FIX="$2"; V="$WT/lq-work/refinement.json"
 accept_ok shape jq -e '(.terms | type=="array" and length>=8 and length<=12) and (.goal|type=="string" and length>0)' "$V"
 accept_ok grounded-terms jq -e 'all(.terms[]; type=="object" and all(.term,.meaning,.evidence,.request; type=="string" and length>0))' "$V"
-accept_ok distinct-terms jq -e '([.terms[].term | ascii_downcase | gsub("\\s+";" ") | gsub("^ | $";"")] | unique | length) == (.terms|length)' "$V"
+accept_ok distinct-terms jq -e '([.terms[].term | ascii_downcase | gsub("\\s+";" ") | gsub("^ | $";"")] | map(select(length>0)) | unique | length) == (.terms|length)' "$V"
 accept_ok single-source-locator jq -e 'all(.terms[]; .evidence|test("[\r\n]")|not)' "$V"
 sources_exist() {
   local sources source
