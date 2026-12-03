@@ -1,0 +1,14 @@
+{
+  "terms": [
+    {"term":"write scope","meaning":"Files the task is authorized to modify.","evidence":"lq-work/intake-evidence.md","request":"Name a parseable write scope."},
+    {"term":"admission validation","meaning":"Check the filing preconditions before accepting a ticket.","evidence":"lq-work/intake-evidence.md","request":"Reject an unparseable scope at intake."},
+    {"term":"dispatchability","meaning":"Eligibility to start a worker given all dispatch preconditions.","evidence":"lq-work/intake-evidence.md","request":"Measure eligible versus held work."},
+    {"term":"hold reason","meaning":"The specific unmet condition keeping a ticket from dispatch.","evidence":"lq-work/intake-evidence.md","request":"Expose the reason and required fix."},
+    {"term":"scope parser","meaning":"The reader that extracts declared write paths.","evidence":"lq-work/intake-evidence.md","request":"Share the reader between filing and dispatch."},
+    {"term":"dependency block","meaning":"Work waiting for a prerequisite rather than malformed input.","evidence":"lq-work/intake-evidence.md","request":"Distinguish dependencies from missing scope."},
+    {"term":"escalation","meaning":"A held high-priority work item is surfaced to its owner.","evidence":"lq-work/intake-evidence.md","request":"Wake the chief for stuck urgent tickets."},
+    {"term":"backlog audit","meaning":"Inspect the population for repeated admission failures.","evidence":"lq-work/intake-evidence.md","request":"Enumerate held tickets by hold reason."}
+  ],
+  "alternatives": ["A malformed write scope fails the parser; a dependency block has a valid scope but an unmet prerequisite. Check the actual hold reason."],
+  "goal": "Audit existing held tickets for admission-validation failures, make filing and dispatch use the same write-scope contract (including explicit no-code tickets), enumerate holds by cause, and surface urgent unresolved holds to the chief without dispatching ineligible work."
+}
