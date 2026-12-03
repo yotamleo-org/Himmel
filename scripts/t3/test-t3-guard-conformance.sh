@@ -144,8 +144,8 @@ run_claude_chain() {
     local payload out rc=0 guards=(guard-t3-thread-tools.sh) g
     case "$tool" in t3_thread_launch | create_threads | delegate_task) guards+=(guard-t3-route.sh) ;; esac
     case "$tool" in unwatch_pull_request) guards+=(block-t3code-unwatch-open-pr.sh) ;; esac
-    payload="$(jq -cn --arg t "mcp__t3-code__$tool" --argjson a "$args" \
-        '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:"/tmp"}')"
+    payload="$(jq -cn --arg t "mcp__t3-code__$tool" --argjson a "$args" --arg cwd "$TMP" \
+        '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:$cwd}')"
     for g in "${guards[@]}"; do
         out="$(printf '%s' "$payload" | bash "$REPO/scripts/hooks/$g" 2>&1)"; rc=$?
         [ "$rc" -eq 0 ] || break
