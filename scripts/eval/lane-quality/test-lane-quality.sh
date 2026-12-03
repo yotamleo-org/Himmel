@@ -57,16 +57,20 @@ for task in shell-red-green doc-plus-code hook-refusal finding-verify cr-fix cla
     ok "$task: accept passes on the reference"
   else bad "$task: accept fails on the reference: $(grep FAIL "$TMP/acc-$task.green" | tr '\n' ';')"; fi
   if [ "$task" = pstack-sharpen-12030 ]; then
-    jq '.methods=["look at it"]' "$wt/lq-work/refinement.json" > "$TMP/shallow.json"
-    cp "$TMP/shallow.json" "$wt/lq-work/refinement.json"
+    if ! jq '.methods=[{"kind":"look","detail":"look at it"}]' "$wt/lq-work/refinement.json" > "$TMP/shallow.json" ||
+       ! cp "$TMP/shallow.json" "$wt/lq-work/refinement.json"; then
+      bad "$task: shallow control setup failed"; continue
+    fi
     if bash "$HERE/tasks/$task/accept.sh" "$wt" "$fix" >"$TMP/acc-$task.shallow" 2>&1; then
       bad "$task: accepts superficial methods"
     elif grep -q '^FAIL concrete-methods$' "$TMP/acc-$task.shallow"; then
       ok "$task: rejects superficial methods"
     else bad "$task: shallow control did not exercise the methods check"; fi
-    bash "$RUN" materialize "$task" "$wt" --reference >/dev/null
-    jq '.proof=["Historical base passes (GREEN)","Reference fix fails (RED)","Reject before paid model call"]' "$wt/lq-work/refinement.json" > "$TMP/reversed.json"
-    cp "$TMP/reversed.json" "$wt/lq-work/refinement.json"
+    if ! bash "$RUN" materialize "$task" "$wt" --reference >/dev/null ||
+       ! jq '.proof.base="pass" | .proof.reference="fail"' "$wt/lq-work/refinement.json" > "$TMP/reversed.json" ||
+       ! cp "$TMP/reversed.json" "$wt/lq-work/refinement.json"; then
+      bad "$task: reversed control setup failed"; continue
+    fi
     if bash "$HERE/tasks/$task/accept.sh" "$wt" "$fix" >"$TMP/acc-$task.reversed" 2>&1; then
       bad "$task: accepts reversed outcomes"
     elif grep -q '^FAIL red-green-controls$' "$TMP/acc-$task.reversed"; then
