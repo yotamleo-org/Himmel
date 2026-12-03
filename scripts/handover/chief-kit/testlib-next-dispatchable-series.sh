@@ -429,7 +429,7 @@ mk HIMMEL-872 "To Do" High '[]' '["v1.0.1"]' '[]' "a sub-task of another parent 
 mk HIMMEL-873 "To Do" High '[]' '["v1.0.1"]' '[]' "a lone sub-task of a third parent" "Edit scripts/lib/fd-85.sh."
 mk HIMMEL-874 "To Do" High '[]' '["v1.0.1"]' '[]' "a sub-task of the first parent in another family" "Edit scripts/lib/fe-85.sh."
 mk HIMMEL-875 "To Do" High '[]' '["v1.0.1"]' '[]' "a sub-task of the first parent spanning two families" "Edit docs/handover/ff-85.md and scripts/lib/ff-85.sh."
-mk HIMMEL-876 "To Do" High '[]' '["v1.0.1"]' '[]' "WSL station triage in docs/handover" "Edit docs/handover/fg-85.md."
+mk_platform_family_ticket || exit 1
 mk HIMMEL-877 "To Do" High '[]' '["v1.0.1"]' '[]' "parked: a sub-task in docs/handover" "Edit docs/handover/fh-85.md."
 mk HIMMEL-878 "To Do" High '["residual-depth-1"]' '["v1.0.1"]' '[]' "a residual sub-task in docs/handover" "Edit docs/handover/fi-85.md."
 mk HIMMEL-879 "To Do" High '[]' '["v1.0.1"]' '["HIMMEL-9390"]' "a sub-task blocked by a ticket reopened live" "Edit docs/handover/fj-85.md."
