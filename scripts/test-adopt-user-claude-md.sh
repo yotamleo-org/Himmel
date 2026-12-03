@@ -334,7 +334,7 @@ echo "== Case 13: read-only target is refused and left unchanged =="
 home13="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home13/.claude"
 target13="$home13/.claude/CLAUDE.md"
-printf 'head\n<!-- BEGIN %s -->\nold\n<!-- END %s -->\ntail\n' "$MARKER" "$MARKER" > "$target13"
+printf 'my read-only instructions\n' > "$target13"
 before13="$home13/before.txt"; cp "$target13" "$before13"
 chmod 444 "$target13"
 if [ -w "$target13" ]; then
@@ -343,7 +343,7 @@ else
   out13="$(DRY_RUN=0 wire_user_claude_md "$TEMPLATE" "$target13" 2>&1)"
   rc13=$?
   chmod 644 "$target13"
-  if [ "$rc13" -eq 0 ] && cmp -s "$before13" "$target13"; then pass "unwritable target: existing block kept, target unchanged"; else fail "unwritable target: rc $rc13 or target changed"; fi
+  if [ "$rc13" -eq 0 ] && cmp -s "$before13" "$target13"; then pass "unwritable target: personal file kept, target unchanged"; else fail "unwritable target: rc $rc13 or target changed"; fi
   if grepq "$out13" -F "$target13"; then pass "the refusal names the target"; else fail "no message naming the target, got: $out13"; fi
 fi
 chmod 644 "$target13"
@@ -421,7 +421,7 @@ rm -rf "$home19"
 
 gemini_home_cases() (
   local fixture gemini_tpl target
-  fixture=$(mktemp -d "${TMPDIR:-/tmp}/user-gemini-md.XXXXXX") || exit 1
+  fixture=$(. "$SCRIPT_DIR/lib/himmel-tmp.sh" && himmel_tmp_mkdir user-gemini-md) || exit 1
   trap 'rm -rf "$fixture"' EXIT
   export HOME="$fixture/home" T3CODE_HOME="$fixture/t3" PATH="$fixture/bin:/usr/bin:/bin"
   mkdir -p "$HOME" "$fixture/bin" || exit 1

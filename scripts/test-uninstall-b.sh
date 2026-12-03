@@ -515,7 +515,8 @@ u_residue_fixture() {
     printf 'my own rules\n' > "$TMP/u-$1-claude-md-before"
     wire_user_claude_md "$U17_TEMPLATE" "$U_HOME/.claude/CLAUDE.md" >/dev/null
     wire_user_claude_md "$U17_TEMPLATE" "$U_HOME/.codex/AGENTS.md" >/dev/null
-    wire_user_claude_md "$U17_TEMPLATE" "$U_HOME/.gemini/GEMINI.md" >/dev/null
+    wire_user_claude_md "$U17_TEMPLATE" "$U_HOME/.gemini/GEMINI.md" >/dev/null || exit 1
+    grep -Fxq '<!-- BEGIN HIMMEL:working-principles -->' "$U_HOME/.gemini/GEMINI.md" || { echo "FAIL Gemini fixture missing its managed block"; exit 1; }
     sed 's#<himmel-path>#/fixture/himmel#g' "$U17_HUD_TEMPLATE" > "$U_HOME/.claude/claude-hud.json"
     printf '{"projects":{"/x":{"hasTrustDialogAccepted":true}}}\n' > "$U_HOME/.claude.json"
     cp "$U_HOME/.claude.json" "$TMP/u-$1-trust-before"
@@ -586,10 +587,14 @@ esac
 u_residue_fixture linked-rules
 mv "$U_HOME/.codex/AGENTS.md" "$TMP/owned-codex-rules"
 ln -s "$TMP/owned-codex-rules" "$U_HOME/.codex/AGENTS.md"
+link_before=$(readlink "$U_HOME/.codex/AGENTS.md") || exit 1
 cp "$TMP/owned-codex-rules" "$TMP/owned-codex-before"
 u_run_fx
 assert_rc 'uninstall with dotfile-manager rules completes' 0 "$rc"
 assert_has 'uninstall keeps linked Codex rules' "kept (symlink): $U_HOME/.codex/AGENTS.md" "$out"
+if [ ! -L "$U_HOME/.codex/AGENTS.md" ] || [ "$(readlink "$U_HOME/.codex/AGENTS.md")" != "$link_before" ]; then
+    echo "FAIL uninstall removed or redirected the rules symlink"; FAILED=$((FAILED + 1))
+fi
 u_same 'uninstall preserves the linked target' "$TMP/owned-codex-rules" "$TMP/owned-codex-before"
 
 # U19 — operator text on BOTH sides of the block survives byte-identical.

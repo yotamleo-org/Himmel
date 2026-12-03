@@ -6,7 +6,7 @@ root=$(cd "$(dirname "$gate")/../.." && pwd) || exit 1
 grep -Fq 'chief, lane chief or sub-chief named in your brief' "$root/AGENTS.md" || exit 1
 grep -Fq 'then this file over global defaults' "$root/AGENTS.md" || exit 1
 grep -Fq 'Without a worker brief, obtain the' "$root/AGENTS.md" || exit 1
-repo=$(mktemp -d "${TMPDIR:-/tmp}/test-agents-md-fresh.XXXXXX") || exit 1
+repo=$(. "$root/scripts/lib/himmel-tmp.sh" && himmel_tmp_mkdir test-agents-md-fresh) || exit 1
 trap 'rm -rf "$repo"' EXIT
 cd "$repo" || exit 1
 git init -q || exit 1

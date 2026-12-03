@@ -453,6 +453,9 @@ echo "ok: core/user wires ~/.claude to himmel abs path, copies no scripts"
 for rules in "$home/.claude/CLAUDE.md" "$home/.codex/AGENTS.md" "$home/.gemini/GEMINI.md"; do
   [ ! -e "$rules" ] || fail "default user-scope adopt wrote $rules"
 done
+if HOME="$home" bash "$adopt" --profile core --scope user --with-user-rules --repair-matchers --target "$work/ignored" >/dev/null 2>&1; then
+  fail "repair-only adoption accepted --with-user-rules"
+fi
 HOME="$home" bash "$adopt" --profile core --scope user --with-user-rules --target "$work/ignored" >/dev/null
 MARKER="HIMMEL:working-principles"
 [ -f "$home/.claude/CLAUDE.md" ] || fail "HIMMEL-3309 control: --scope user did not write ~/.claude/CLAUDE.md"

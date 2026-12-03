@@ -160,8 +160,8 @@ done
 
 case "$PROFILE" in core|luna|all) ;; *) echo "ERROR: invalid --profile: $PROFILE (expected core|luna|all)" >&2; exit 2 ;; esac
 case "$SCOPE"   in project|user)  ;; *) echo "ERROR: invalid --scope: $SCOPE (expected project|user)" >&2; exit 2 ;; esac
-if [[ "$WITH_USER_RULES" == 1 && ( "$SCOPE" != user || "$PROFILE" == luna || "$ONLY_HOOKS" == 1 ) ]]; then
-  echo "ERROR: --with-user-rules requires --scope user and a core or all install" >&2
+if [[ "$WITH_USER_RULES" == 1 && ( "$SCOPE" != user || "$PROFILE" == luna || "$ONLY_HOOKS" == 1 || "$REPAIR_MATCHERS" == 1 ) ]]; then
+  echo "ERROR: --with-user-rules requires --scope user and a full core or all install" >&2
   exit 2
 fi
 case "$HANDOVER_MODE" in inline|external) ;; *) echo "ERROR: invalid --handover-mode: $HANDOVER_MODE (expected inline|external)" >&2; exit 2 ;; esac
@@ -1897,9 +1897,9 @@ do_core() {
   fi
   if [[ "$SCOPE" == "user" && "$WITH_USER_RULES" == 1 ]]; then
     local rules_template="$HIMMEL_ROOT/docs/setup/user-scope-claude-md-template.md"
-    wire_user_claude_md "$rules_template" "$HOME/.claude/CLAUDE.md"
-    wire_user_claude_md "$rules_template" "$HOME/.codex/AGENTS.md"
-    wire_user_gemini_md "$rules_template"
+    wire_user_claude_md "$rules_template" "$HOME/.claude/CLAUDE.md" || echo "WARN: could not install optional Claude user rules; continuing adoption." >&2
+    wire_user_claude_md "$rules_template" "$HOME/.codex/AGENTS.md" || echo "WARN: could not install optional Codex user rules; continuing adoption." >&2
+    wire_user_gemini_md "$rules_template" || echo "WARN: could not install optional Gemini user rules; continuing adoption." >&2
   fi
   # Place git gates first: a fatal plugin install must not leave the repo ungated.
   install_precommit_hooks || exit $?

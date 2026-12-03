@@ -10,8 +10,8 @@ line items. Validate structured output in the application that consumes it.
 
 Start with the effort assigned by the caller. When tuning a difficult task,
 compare the results against the same acceptance check. Carbon supports low,
-medium and high, with medium as the API default. Neon adds xhigh and defaults
-to high. For Hydrogen, try a bounded extraction or planned edit before assigning
+medium and high, with medium as the API default. Neon and Hydrogen also support
+xhigh and default to high. For Hydrogen, try a bounded extraction or planned edit before assigning
 a larger job. Tool access and role eligibility come from the host.
 
 [Google’s Carbon guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-carbon) · [Google’s Neon guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon) · [Google’s Hydrogen guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen)
@@ -24,11 +24,12 @@ after that prefix. For instance, send the same extraction schema and product
 catalogue before each new invoice. Keep file and tool-definition ordering
 consistent between requests.
 
-On Google’s hosted Carbon and Neon API, implicit caching applies to eligible
-shared prefixes of at least 4,096 tokens. A hit is opportunistic. Measure cached
-input tokens in the returned usage metadata for each model and compare requests
-with the same inputs. Keep short tasks short. A CLI or T3 session may expose
-different telemetry.
+On Google’s hosted Carbon, Neon and Hydrogen models, shared prefixes of at least
+4,096 tokens qualify for implicit caching. Each model has its own cache:
+warming a prefix on Carbon does not warm it on Hydrogen. A request can still
+hit an existing prefix on the destination model. Compare cached input tokens
+in the usage metadata on repeated calls to the same model. Keep short tasks
+short. A CLI or T3 session may expose different telemetry.
 
 [Google Cloud cache overview](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/context-cache/context-cache-overview) · [Worked multi-model example](https://medium.com/google-cloud/a-practical-guide-to-prompt-caching-in-gemini-4-6c9137118052)
 

@@ -238,6 +238,7 @@ git init -q -b main "$LGP"
 git -C "$LGP" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
 git -C "$LGP" remote add origin 'https://github.com/acme/fixture.git'
 git -C "$LGP" worktree add -q -b feat/x "$LGW"
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$LGW" rev-parse HEAD)" > "$LGP/.git/cr-critic-scores.jsonl"
 LG_ALL='["git-push-branch","gh-pr-create","net-read","manage-task-own"]'
 lg_cfg() { printf '%s\n' "$1" > "$LGC"; chmod 600 "$LGC"; }
 lg_codex() {

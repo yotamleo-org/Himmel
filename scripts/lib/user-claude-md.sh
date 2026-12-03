@@ -117,6 +117,10 @@ wire_user_claude_md() {
         return 0
         ;;
     esac
+    if [ ! -w "$target" ]; then
+      echo "  user rules: kept read-only $target. Compare $template to add any rules manually." >&2
+      return 0
+    fi
     if grep -qi "$_HIMMEL_USER_CLAUDE_MD_HEURISTIC" "$target"; then
       echo "  user CLAUDE.md: no marker, but looks like working principles are already stated by hand (heuristic match on '$_HIMMEL_USER_CLAUDE_MD_HEURISTIC') — skipping, not appending; the current block is in $template ($target)"
       return 0

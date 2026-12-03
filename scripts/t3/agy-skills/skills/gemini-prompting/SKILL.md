@@ -29,7 +29,7 @@ Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydro
 - For a task with more than three steps, write the plan as a numbered list first, then do it,
   then check the result against the plan. For a small edit, just do it.
 - Match thinking effort to the task: raise effort before switching to a bigger model.
-  himmel maps `thought_level` low, medium and high to the same effort names.
+  Use low, medium or high on Carbon. Neon and Hydrogen also support xhigh.
 - A failed check is a finding, not something to rephrase: say what failed, then fix it.
 
 For model-specific effort choices, repeated prompt prefixes, and a worked example,

@@ -155,6 +155,21 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
         fi
     fi
     if [ "$grant" = gh-pr-create ]; then
+        # shellcheck disable=SC1091
+        . "$SCRIPT_DIR/../lib/pr-head-reviewed.sh" || exit 2
+        if ! (
+            # shellcheck disable=SC1091
+            . "$SCRIPT_DIR/../lib/git-clean.sh" && git_env_scrub || exit 1
+            _lane_unset_git
+            cwd=$(jq -er '.tool_input.cwd // .cwd' <<< "$input") || exit 1
+            branch=$(git -C "$cwd" symbolic-ref --quiet --short HEAD) || exit 1
+            common=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir) || exit 1
+            head=$(git -C "$cwd" rev-parse --verify HEAD) || exit 1
+            [ ! -e "$common/cr-pending/$branch" ] && pr_head_reviewed "$cwd" "$common" "$head"
+        ); then
+            echo "PR creation requires completed /pr-check for the current branch head; finish the review first." >&2
+            exit 2
+        fi
         cmd=$(lane_pr_scan_text "$cmd") || exit 2
         cmd_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr '\n\r' ';;')
     fi

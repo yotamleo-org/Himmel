@@ -205,8 +205,15 @@ git -C "$FIXWT" rev-parse HEAD > "$FIX/.git/cr-pending/feat/x"
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
 denied_by "T11c full chain: a review marker refuses a granted pr create" "$out" 'Automated review pending for feat/x'
 rm -rf "$FIX/.git/cr-pending"
+out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
+denied_by "T11d direct create needs proof at the current head" "$out" 'completed /pr-check'
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$FIXWT" rev-parse HEAD)" > "$FIX/.git/cr-critic-scores.jsonl"
+git -C "$FIXWT" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m 'next revision'
+out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
+denied_by "T11d an earlier head's review does not authorize the new head" "$out" 'completed /pr-check'
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$FIXWT" rev-parse HEAD)" > "$FIX/.git/cr-critic-scores.jsonl"
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"; rc=$?
-allowed "T11d full chain: no marker -> granted pr create allowed" "$out" "$rc"
+allowed "T11d full chain: reviewed head -> granted pr create allowed" "$out" "$rc"
 rm -f "$GRANT_CFG"
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
 denied_by "T11 no config: the full chain refuses pr create" "$out" 'external-write'

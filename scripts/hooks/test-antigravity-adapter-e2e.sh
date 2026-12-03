@@ -1467,6 +1467,7 @@ git init -q -b main "$LGFIX"
 git -C "$LGFIX" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
 git -C "$LGFIX" remote add origin 'https://github.com/acme/fixture.git'
 git -C "$LGFIX" worktree add -q -b feat/x "$LGWT"
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$LGWT" rev-parse HEAD)" > "$LGFIX/.git/cr-critic-scores.jsonl"
 LGCFG="$TMP/grant-home/.himmel/config.json"
 LGENV=(HOME="$TMP/grant-home" XDG_CONFIG_HOME="$TMP/grant-home/.config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_ANTIGRAVITY_PROJECT_DIR="$LGFIX" HIMMEL_REPO="$LGFIX" GIT_CONFIG_NOSYSTEM=1)
 lg_grant() {
