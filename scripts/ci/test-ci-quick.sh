@@ -352,7 +352,7 @@ q8_check() {
   [ "$sids" = "$want" ] || echo "FAIL - Q8d: the claude-startup sentinel steps are '$sids', want exactly '$want'"
   co_if="$(printf '%s\n' "$sb" | step_of claude-startup__checkout | skv if)"
   [ "$co_if" = "\${{ !cancelled() && needs.ci-quick.outputs.claude-startup-skipped != 'true' }}" ] || echo "FAIL - Q8d: claude-startup__checkout runs under '${co_if:-<none>}', want plan-skip guard"
-  printf '%s\n' "$qb" | grep -qxF "      claude-startup-skipped: \${{ needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false' && steps.finished.outcome == 'success' && 'true' || 'false' }}" || echo "FAIL - Q8d: ci-quick lacks canonical claude-startup-skipped output"
+  grep -qxF "      claude-startup-skipped: \${{ needs.plan.result == 'success' && needs.plan.outputs.run_claude_startup == 'false' && steps.finished.outcome == 'success' && 'true' || 'false' }}" <<< "$qb" || echo "FAIL - Q8d: ci-quick lacks canonical claude-startup-skipped output"
   prev=claude-startup__checkout
   for r in claude-startup__raw-reset claude-startup__download claude-startup__verify claude-startup__manifest; do
     want="\${{ !cancelled() && steps.$prev.outcome == 'success' }}"

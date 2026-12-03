@@ -289,7 +289,7 @@ for pair in lanes-and-trust-suites:lanes_and_trust_suites lint:lint ci-quick:cla
   job=${pair%%:*}; grp=${pair##*:}
   blk=$(job_block "$job")
   if [ -z "$blk" ]; then fail "A12 job $job not found in ci.yml"
-  elif ! printf '%s\n' "$blk" | plan_gated || ! printf '%s\n' "$blk" | grep -q "needs.plan.outputs.run_${grp}"; then fail "A12 job $job does not gate on needs.plan.outputs.run_${grp}"
+  elif ! printf '%s\n' "$blk" | plan_gated || ! grep -q "needs.plan.outputs.run_${grp}" <<< "$blk"; then fail "A12 job $job does not gate on needs.plan.outputs.run_${grp}"
   elif ! grep -qE "^${grp}[[:space:]]" "$INPUTS_SRC" || ! grep -q "run_${grp}: \${{ steps.plan.outputs.run_${grp} }}" "$CI_YML"; then fail "A12 gate group $grp missing from pr-job-gates.txt or plan job outputs"
   else pass "A12 job $job gates on run_${grp}"; fi
 done
