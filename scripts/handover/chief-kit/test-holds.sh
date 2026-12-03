@@ -306,6 +306,10 @@ run python3 -I -c 'import importlib.util, sys; s, r, d = sys.argv[1:4]; spec=imp
 same "I11 a refused seed remains refused when rollback cannot finish" "$RC" 1
 contains "I11 a rollback failure is reported" "$ERR" "rollback incomplete"
 rm -f "$(rowf scripts/c22-fault.sh)"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"seeder"}]}\n' "$DSF" > "$W/seed-rollback-fault.json"
+run python3 -I -c 'import importlib.util, sys; s, r, m = sys.argv[1:4]; spec=importlib.util.spec_from_file_location("h", s); h=importlib.util.module_from_spec(spec); spec.loader.exec_module(h); h.remove_dead=lambda *a: False; sys.exit(h.main(["backfill", "--manifest", m, "--repo", r]))' "$SUT" "$R" "$W/seed-rollback-fault.json"
+same "I11 backfill reports incomplete rollback as a fault" "$RC/$OUT" "3/backfill: seeder fault"
+rm -f "$(rowf scripts/c22-fault.sh)"
 
 # seed with one file granted passes it; an ungranted file in the same seed is refused
 D23="$(mkdoc PROJ-9138-case.md)"

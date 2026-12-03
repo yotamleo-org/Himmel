@@ -837,7 +837,8 @@ def seed_budget(a):
 
 
 def seed_rows(repo, judge, key, label, doc, text, deadline):
-    """-> (0 | 1 refused | 3 fault, refusal message). Refused: roll back only rows of this seed, reporting incomplete cleanup.
+    """-> (0 | 1 refused | 3 fault | 4 refused with rollback fault, refusal message).
+    Refused: roll back only rows of this seed, reporting incomplete cleanup.
     A claim fault or a deadline passed: the rows made stay and the answer is 3."""
     if not has_writes(text) and 'RESUME' in os.path.basename(doc):
         text = fallback_text(judge, doc, key) or text  # a RESUME doc with no Writes line: the predecessor's
@@ -864,9 +865,11 @@ def seed_rows(repo, judge, key, label, doc, text, deadline):
                     except OSError:
                         cleanup_failed = True
                 if cleanup_failed:
-                    incomplete = True
-                    fault('seed rollback incomplete', unescape(os.path.basename(target)), key)
-            return 1, r[len('refused:'):] + ('\nholds: seed rollback incomplete; see events.log' if incomplete else '')
+                    st, f = read_row(target)
+                    if st in ('err', 'bad') or (st == 'ok' and '\t'.join(f) + '\n' == mine):
+                        incomplete = True
+                        fault('seed rollback incomplete', unescape(os.path.basename(target)), key)
+            return (4 if incomplete else 1), r[len('refused:'):] + ('\nholds: seed rollback incomplete; see events.log' if incomplete else '')
         faulted = faulted or r == 'fault'
         claimed = True
     if claimed and deadline is not None and time.time() >= deadline:
@@ -888,7 +891,7 @@ def op_seed(a):
     rc, msg = seed_rows(repo, Judge(repo, deadline), a.key, a.label, a.doc, text, deadline)
     if msg:
         sys.stderr.write(msg + '\n')
-    return rc
+    return 1 if rc == 4 else rc
 
 
 def repoint_row(d, n, key, label, doc):
@@ -1010,7 +1013,7 @@ def op_backfill(a):
         print('backfill: %s %s' % (label, 'seeded' if r == 0 else 'overlap' if r == 1 else 'fault'))
         if msg:
             sys.stderr.write(msg + '\n')
-        if r == 3:
+        if r in (3, 4):
             rc = 3
     return rc
 
