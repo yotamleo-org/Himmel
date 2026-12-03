@@ -15,7 +15,7 @@
 ^scripts/guardrails/egress-matrix\.json$
 ^scripts/guardrails/egress-matrix-eval\.mjs$
 ^scripts/guardrails/lib\.sh$
-^scripts/api-lane/(bulk-call|claude-api|gemini-api|openai-api|judge-call|judge-result|grant-snapshot|outcome|roster|station-fallback|strip-env)\.
+^scripts/api-lane/([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|cjs|py|json)$
 ^scripts/lanes/lanes\.json$
 ^scripts/lanes/routing-table\.json$
 ^scripts/lanes/route\.mjs$
@@ -26,21 +26,16 @@
 ^(CODEOWNERS|CLAUDE\.md|AGENTS\.md)$
 ^scripts/trust/
 ^scripts/guardrails/([^/]+\.(json|txt)|check-git-env-scrub\.sh|graphify-fence\.sh|guard-gh\.sh|leak-classes\.sh|lesson-write-fence\.sh|lint-fail-open\.sh)$
-^scripts/ci/[^/]+\.(sh|mjs|py|tsv|txt)$
+^scripts/ci/(test-root-vitest-sandbox\.sh$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|py|tsv|txt|service|timer)$)
 ^marketplace/plugins/obsidian-triage/tools/ensure-deps\.sh$
 
 # The suite selector and its libraries.
 ^scripts/cr/impacted-
-^scripts/lib/(go-|review-|coderabbit-|forge|gh-|provenance|afk-|resolve-secrets|himmel-secrets|flags\.|handover-|lane-grants|launch-guard|wire-pretooluse|unwire-pretooluse)
-^scripts/lib/(verify-judge-route\.mjs|model-family\.cjs|non-gating-contexts\.(sh|txt)|approved-user-scope\.json|user-scope-filter\.cjs|google-private-egress\.mjs)$
-^scripts/lib/(git-clean|git-show-safe|ci-green-gate|check-ci-watch|check-pr-title|required-checks|open-review-threads|outside-contributors|gate-repo-resolver|commit-class|attest-trailers|session-lane|worker-identity|ensure-workspace-trust)\.sh$
-^scripts/lib/(load-dotenv|env-alias|env-value|nwo|project-mode|timeout-bin|resolve-node|resolve-bun|user-slug|vm-mode|prim|canon-path|himmel-tmp|clean-sandbox|sandbox-run|native-auth-pin|sha256-bin|redact)\.sh$
-^scripts/lib/(env[-_]alias|project-mode|is-main|settings-lock|self-heartbeat-settings|launch-guard-p)\.(mjs|py)$
-^scripts/lib/(env-append|override-env|bash-ast|chokepoint-seam-guard|config-audit|merge-block-alert|cr-first-release|ticket-status|ticket-id-internal|run-node|legacy-names|qmd-bin|qmd-bounded|py-armor|kill-tree|vm-ssh-opts)\.sh$
-^scripts/lib/(api-roles\.mjs|rename-aliases\.tsv|handover_tokens\.py|pr_remainder\.py|fixtures/keyring-stub\.sh)$
-^scripts/lib/(status[-_]marker\.|tracker[-.])
+^scripts/lib/(afk-run|afk-sudo-request|himmel-secrets|resolve-secrets\.d\.mts|fixtures/keyring-stub\.sh)$
+^scripts/lib/(afk-sudo|shims)/
+^scripts/lib/([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|cjs|py|json|tsv|txt)$
 ^scripts/hooks/lib/
-^scripts/harnesses/[^/]+\.(json|jq)$
+^scripts/harnesses/(harness\.schema\.json$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(json|jq|sh|mjs)$)
 
 # The merge gate, its GO writer and every helper it runs or sources.
 ^scripts/handover/merge-on-green\.sh$
@@ -116,7 +111,7 @@
 ^scripts/lib/critics-config\.sh$
 ^scripts/hermes/invoke\.sh$
 ^scripts/eval/review-panel/(cbs\.txt|fixtures/|key/|results\.jsonl|[^/]+\.(sh|py)$)
-^scripts/eval/lib/(eval_feedback|eval_runs|wilson)\.py$
+^scripts/eval/lib/([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.py$
 # The writer of the Dependabot review row the merge gate reads.
 ^scripts/cr/dependabot-go\.sh$
 # The stage-2 security audit of an unlisted outside author's PR and the perspective its critic reads.

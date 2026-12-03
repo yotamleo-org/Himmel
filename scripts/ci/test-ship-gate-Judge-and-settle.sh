@@ -59,10 +59,12 @@ while IFS= read -r path; do
     [ -f "$path" ] || { echo "FAIL missing workflow entry $path"; exit 1; }
     if ! grep -Eq "$patterns" <<<"$path"; then echo "FAIL workflow entry outside trust list $path"; fails=$((fails + 1)); fi
 done <<<"$entries"
-for path in CLAUDE.md AGENTS.md CODEOWNERS scripts/ci/ci-trust-paths.txt scripts/trust/wire-trust-hooks.mjs scripts/jira/src/release/engine-core.ts; do
+for path in CLAUDE.md AGENTS.md CODEOWNERS scripts/ci/ci-trust-paths.txt scripts/trust/wire-trust-hooks.mjs scripts/jira/src/release/engine-core.ts \
+    scripts/lib/llm-backend.sh scripts/lib/worktree-inuse.sh scripts/lib/unchecked-mktemp.sh scripts/lib/afk-sudo-request scripts/harnesses/harness.schema.json; do
     if ! grep -Eq "$patterns" <<<"$path"; then echo "FAIL missing trust path $path"; fails=$((fails + 1)); fi
 done
-for path in scripts/lib/test-cadence-format.sh scripts/ci/README.md scripts/eval/lib/test-wilson.sh scripts/hooks/test-auto-arm-on-cap.sh scripts/guardrails/test-egress-matrix.mjs; do
+for path in scripts/lib/test-cadence-format.sh scripts/ci/README.md scripts/eval/lib/test-wilson.sh scripts/hooks/test-auto-arm-on-cap.sh scripts/guardrails/test-egress-matrix.mjs \
+    scripts/lib/api-roles.test.mjs scripts/api-lane/judge-call.test.mjs; do
     if grep -Eq "$patterns" <<<"$path"; then echo "FAIL ordinary path matched $path"; fails=$((fails + 1)); fi
 done
 exit "$((fails != 0))"

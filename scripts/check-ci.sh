@@ -87,7 +87,7 @@
 # CodeRabbit must not notice a CodeRabbit gate exists.
 #
 # Exit codes:
-#   0 — all checks green AND all blocking review threads resolved AND no outside-diff-
+#   0 — all checks green AND all review threads resolved AND no outside-diff-
 #       range body finding left undispositioned (an exact-head ledger
 #       deferred/disproved disposition counts; see exit 3).
 #       CodeRabbit's own status, when armed, is printed as an advisory NOTE on
