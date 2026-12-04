@@ -104,11 +104,17 @@ _ts_gh() { GH_READ_NO_MAIN_FALLBACK=1 gh_read "$@"; }
 ts_state_dir() { printf '%s' "${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"; }
 
 ts_scan_gate() {
-    local who="$1" bucket line rc tok memo=""
+    local who="$1" bucket line rc tok memo="" win
     shift
     case "${TS_GATE_MEMO_SECONDS:-}" in
-        "" | *[!0-9]* | ???????????????????*) ;;
-        *) [ "$((10#$TS_GATE_MEMO_SECONDS))" -gt 0 ] && memo="$who $*" ;;
+        "" | *[!0-9]*) ;;
+        *)
+            win=${TS_GATE_MEMO_SECONDS#"${TS_GATE_MEMO_SECONDS%%[!0]*}"}
+            case "$win" in
+                "" | ???????*) ;;
+                *) memo="$who $*" ;;
+            esac
+            ;;
     esac
     if [ -n "$memo" ]; then
         if [ "${TS_GATE_MEMO_KEY:-}" = "$memo" ] && [ "$SECONDS" -lt "${TS_GATE_MEMO_UNTIL:-0}" ]; then return 0; fi
@@ -127,7 +133,7 @@ ts_scan_gate() {
     done
     if [ -n "$memo" ]; then
         TS_GATE_MEMO_KEY=$memo
-        TS_GATE_MEMO_UNTIL=$((SECONDS + 10#$TS_GATE_MEMO_SECONDS))
+        TS_GATE_MEMO_UNTIL=$((SECONDS + win))
     fi
     return 0
 }

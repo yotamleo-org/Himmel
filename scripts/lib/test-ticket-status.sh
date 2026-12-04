@@ -1175,6 +1175,8 @@ check "gate memo: a leading-zero window still counts as decimal" "$(TS_GATE_MEMO
 check "gate memo: a non-numeric window means no memo" "$(TS_GATE_MEMO_SECONDS=abc; gate_reads)" 10
 check "gate memo: a negative window means no memo" "$(TS_GATE_MEMO_SECONDS=-5; gate_reads)" 10
 check "gate memo: a zero-padded window still counts" "$(TS_GATE_MEMO_SECONDS=0000060; gate_reads)" 2
+check "gate memo: a long zero-padded window still counts" "$(TS_GATE_MEMO_SECONDS=000000000000000000000060; gate_reads)" 2
+check "gate memo: an all-zero window means no memo" "$(TS_GATE_MEMO_SECONDS=000; gate_reads)" 10
 check "gate memo: an oversized window means no memo" "$(TS_GATE_MEMO_SECONDS=99999999999999999999; gate_reads)" 10
 GATE_RC=75
 check "gate memo: a paused gate is asked again every time" "$(TS_GATE_MEMO_SECONDS=60; gate_reads)" 5
