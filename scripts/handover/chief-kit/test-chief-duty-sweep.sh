@@ -362,6 +362,12 @@ printf '{"threads":[{"threadId":"live1","state":"running"}],"owned":[]}\n' > "$S
 sweep
 has "dispatch-owed: a key whose T3 thread left the list is still listed" "DUTY dispatch-owed $KP-9212 :: " "$OUT"
 hasnt "dispatch-owed: a running T3 thread owns its key" "dispatch-owed $KP-9211" "$OUT"
+printf '{"threads":[{"threadId":"live1"}],"owned":[]}\n' > "$STUB/t3-list.out"
+sweep
+has "dispatch-owed: a thread with no state proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+printf '{"threads":[{"threadId":"live1","state":"waiting"}],"owned":[]}\n{bad\n' > "$STUB/t3-list.out"
+sweep
+has "dispatch-owed: a thread list that is partly unparseable proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
 printf '2\n' > "$STUB/t3-list.rc"
 sweep
 has "dispatch-owed: an unreadable thread list proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"

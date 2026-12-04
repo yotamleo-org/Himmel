@@ -477,6 +477,7 @@ bind_attempt() {
     local id="$1" inst="$2" short d dtmp ntmp g1 g2 lbl
     short="$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
     [ -n "$short" ] || short=thread
+    case "$id" in *[!a-z0-9]*) short="$short-$(printf '%s' "$id" | cksum | cut -d' ' -f1)" ;; esac
     d="$mdir/T3ASK-$short-$today.md"
     dtmp="$(mktemp "$mdir/.t3ask.XXXXXX")" || return 0
     ASK_TMP="$dtmp"

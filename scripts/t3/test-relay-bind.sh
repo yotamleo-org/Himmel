@@ -793,13 +793,22 @@ check '15. and each its own doc' 2 "$(jq -r '.workers[].doc' "$M" | sort -u | wc
 check '15. with no refusal and no tombstone' "0 0" "$(grep -c 'BIND-REFUSED' "$T/out") $(jq '(.t3_tombstones // []) | length' "$M")"
 check '15. and each doc names its own thread' 2 "$(for i in one two; do grep -lxF "> **T3 thread:** abcdefgh:$i" "$B"/T3ASK-*.md; done | sort -u | wc -l | tr -d ' ')"
 
+mkco p2
+mklist "$(th abc:def "$RELAY" completed false)" "$(th abc-def "$RELAY" completed false)" "$(th ABC_DEF "$RELAY" completed false)"
+scan
+check '15. thread ids that differ only in punctuation or case each get a row and a doc' "1 3 3" "$SRC $(rows) $(jq -r '.workers[].doc' "$M" | sort -u | wc -l | tr -d ' ')"
+check '15. with no refusal' 0 "$(grep -c 'BIND-REFUSED' "$T/out")"
+
 sig_bind() {
     local sig="$1" bp
     mkco "sg-$sig"; mklist "$(th sg1 "$RELAY" completed false)"
     printf '{"schema":1,"workers":[]}\n' > "$M"
     export STUB_GL_SLEEP=30
     perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' bash "$BIND" scan --manifest "$M" >"$T/out" 2>"$T/err" & bp=$!
-    sleep 1.5
+    for _ in $(seq 1 100); do
+        [ -n "$(find "$B" -name '.t3ask.*' 2>/dev/null)" ] && break
+        sleep 0.1
+    done
     SIG_LIVE="$(find "$B" -name '.t3ask.*' | wc -l | tr -d ' ')"
     kill -"$sig" "$bp"; wait "$bp"; SIG_RC=$?
     unset STUB_GL_SLEEP
@@ -825,8 +834,11 @@ mklist "$(th pr1 "$RELAY" completed false "" 1)" "$(th pr2 "$RELAY" completed fa
 printf 'pr1\t1\npr2\t1\n' > "$B/a.fleet.json.t3-pr-seen"
 ( flock -x 8; sleep 45 ) 8>>"$B/a.fleet.json.lock" & lockholder=$!
 sleep 0.3
+t0="$(date +%s)"
 timeout -k 2 40 bash "$BIND" scan --manifest "$B/a.fleet.json" >"$T/out" 2>"$T/err"; SRC=$?   # gnu-ok: Linux-only chief kit, GNU timeout
+el=$(( $(date +%s) - t0 ))
 kill "$lockholder" 2>/dev/null; wait "$lockholder" 2>/dev/null
+check "15. the cut pass ran upkeep up to the deadline and did not fail (took ${el}s, rc $SRC)" yes "$([ "$el" -ge 19 ] && [ "$el" -le 26 ] && [ "$SRC" != 2 ] && [ "$SRC" != 4 ] && echo yes)"
 check '15. an upkeep pass cut short by the deadline leaves the pr-seen file as it was' "pr1 pr2" "$(cut -f1 "$B/a.fleet.json.t3-pr-seen" | tr '\n' ' ' | sed 's/ $//')"
 mkco u2 "$HB/u2"; mkm a none
 ud="$B/T3ASK-pr1-$today.md"; printf '# x\n\n> **T3 thread:** pr1\n\n## Results (newest at the bottom)\n' > "$ud"
