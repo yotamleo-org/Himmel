@@ -1120,7 +1120,7 @@ _ts_no_live_session_on "$late_doc"; check "live sessions: a session started afte
 kill "$late_pid" 2>/dev/null; wait "$late_pid" 2>/dev/null
 kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
 _ts_no_live_session_on "$live_doc"; check "live sessions: the preloaded answer is not scanned again" "$?" 1
-unset TS_LIVE_DOCS TS_LIVE_DOCS_OK
+unset TS_LIVE_DOCS TS_LIVE_DOCS_LOADED
 _ts_no_live_session_on "$live_doc"; check "live sessions: control, with no preload a gone session is free" "$?" 0
 fi
 

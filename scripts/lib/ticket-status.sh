@@ -491,7 +491,7 @@ for doc in sys.stdin.read().split("\n"):
 
 ts_preload_live_sessions() {
     local p comm st kv docs=""
-    TS_LIVE_DOCS="" TS_LIVE_DOCS_OK=""
+    TS_LIVE_DOCS="" TS_LIVE_DOCS_LOADED=""
     [ -d /proc/self ] || return 0
     for p in /proc/[0-9]*; do
         IFS= read -r comm 2>/dev/null < "$p/comm" || { [ ! -d "$p" ] || return 0; continue; }
@@ -504,17 +504,17 @@ ts_preload_live_sessions() {
         done; } 2>/dev/null < "$p/environ" || { [ ! -d "$p" ] || return 0; }
     done
     TS_LIVE_DOCS=$'\n'"$docs"
-    TS_LIVE_DOCS_OK=yes
+    TS_LIVE_DOCS_LOADED=yes
 }
 
 _ts_no_live_session_on() {
     local dir resolved p comm st kv
     [ -d /proc/self ] || return 1
-    if [ "${TS_LIVE_DOCS_OK:-}" = yes ]; then
+    if [ "${TS_LIVE_DOCS_LOADED:-}" = yes ]; then
         case "$TS_LIVE_DOCS" in *$'\n'"$1"$'\n'*) return 1 ;; esac
     fi
     dir=$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) && resolved="$dir/${1##*/}" || resolved=$1
-    if [ "${TS_LIVE_DOCS_OK:-}" = yes ]; then
+    if [ "${TS_LIVE_DOCS_LOADED:-}" = yes ]; then
         case "$TS_LIVE_DOCS" in *$'\n'"$resolved"$'\n'*) return 1 ;; esac
     fi
     for p in /proc/[0-9]*; do
