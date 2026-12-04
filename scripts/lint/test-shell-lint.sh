@@ -1096,7 +1096,7 @@ EOF
         PAR_ARGS+=("$TMP_ROOT/parallel-files/pad-$idx.sh")
     done
     if SC_MARKERS="$TMP_ROOT/parallel-markers" PATH="$TMP_ROOT/parallel-bin:$PATH" bash "$LINT" "${PAR_ARGS[@]}" > "$TMP_ROOT/parallel.out" 2>&1 &&
-        [ "$(find "$TMP_ROOT/parallel-markers" -type f | wc -l)" -eq 2 ]; then
+        (set -- "$TMP_ROOT/parallel-markers/"*; [ "$#" -eq 2 ] && [ -f "$1" ] && [ -f "$2" ]); then
         pass "independent ShellCheck batches overlap"
     else
         fail "independent ShellCheck batches did not overlap" "$(cat "$TMP_ROOT/parallel.out")"
