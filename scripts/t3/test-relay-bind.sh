@@ -857,7 +857,7 @@ done
 vt="$B/T3ASK-tx1-$today.md"; printf '# x\n\n> **T3 thread:** ax1\n\n## Results (newest at the bottom)\n' > "$vt"
 fmx add "$B/t.fleet.json" --lane t3 --lockless "$vt"; fmx t3 set "$B/t.fleet.json" "$vt" --thread ax1 --kind ask --notice sent
 fmx t3 unbind "$B/t.fleet.json" ax2 --reason settled
-mklist "$(th ax3 "$RELAY" completed false)"
+mklist "$(th ax1 "$RELAY" completed false)" "$(th ax2 "$RELAY" completed false)" "$(th ax3 "$RELAY" completed false)"
 scan "$B/c.fleet.json"
 check '15. takeover prints OWNER-TAKEN with rows=copied' "OWNER-TAKEN a rows=copied" "$(grep OWNER "$T/out")"
 check '15. takeover copies nothing for a thread a third manifest holds or tombstoned, and the free one' "ax3" "$(jq -r '.workers[].t3_thread' "$B/c.fleet.json" | tr '\n' ' ' | sed 's/ $//')"

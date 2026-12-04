@@ -55,8 +55,8 @@ EOF
 cat > "$STUB/t3-list" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB/t3-list-calls"
-[ ! -f "$STUB/t3-list.rc" ] || exit "$(cat "$STUB/t3-list.rc")"
 cat "$STUB/t3-list.out" 2>/dev/null || echo '{"threads":[],"owned":[]}'
+[ ! -f "$STUB/t3-list.rc" ] || exit "$(cat "$STUB/t3-list.rc")"
 EOF
 chmod +x "$STUB/bin/gh" "$STUB/seam-gh" "$STUB/delta" "$STUB/t3-list"
 export PATH="$STUB/bin:$PATH"
@@ -371,9 +371,10 @@ has "dispatch-owed: a thread list that is partly unparseable proves no owner, so
 printf '{"threads":{"x":{"threadId":"live1","state":"waiting"}},"owned":[]}\n' > "$STUB/t3-list.out"
 sweep
 has "dispatch-owed: a thread list whose threads is not an array proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+printf '{"threads":[{"threadId":"live1","state":"waiting"}],"owned":[]}\n' > "$STUB/t3-list.out"
 printf '2\n' > "$STUB/t3-list.rc"
 sweep
-has "dispatch-owed: an unreadable thread list proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+has "dispatch-owed: a failed thread list command proves no owner even when it printed a live owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
 t3_world
 printf '{"schema":1,"workers":[{"doc":"%s/%s-9211-N5-t3-a-2026-11-25.md","label":"N5","lane":"t3","t3_thread":"pending"}]}\n' "$B" "$KP" > "$WORK/w/fleet.json"
 sweep
