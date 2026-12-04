@@ -93,6 +93,17 @@ check "check refuses from a subdirectory at the same count" 1 "$(cli check --pri
 nocfg
 check "a path outside any repository has no count" 1 "$(cli count --primary "$TMP/elsewhere" >/dev/null 2>&1; echo $?)"
 
+SEP="$TMP/sep"
+git init -q -b main --separate-git-dir "$TMP/sepgit" "$SEP"
+git -C "$SEP" config user.email t@t.invalid
+git -C "$SEP" config user.name t
+git -C "$SEP" commit -q --allow-empty -m init
+mkdir -p "$SEP/.claude/worktrees" "$SEP/sub"
+git -C "$SEP" worktree add -q -b sa "$SEP/.claude/worktrees/sa" || { echo "setup: separate-git-dir worktree add failed" >&2; exit 1; }
+check "a separate-git-dir primary counts its worktrees" 1 "$(cli count --primary "$SEP")"
+check "a subdirectory of a separate-git-dir primary counts the same" 1 "$(cli count --primary "$SEP/sub")"
+check "a linked worktree of a separate-git-dir repository has no primary to count" 1 "$(cli count --primary "$SEP/.claude/worktrees/sa" >/dev/null 2>&1; echo $?)"
+
 check "count from inside a linked worktree finds the same primary" 3 "$(cd "$REPO/.claude/worktrees/a" && cli count)"
 
 check "check passes under the ceiling" 0 "$(cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"

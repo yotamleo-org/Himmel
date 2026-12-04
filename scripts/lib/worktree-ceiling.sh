@@ -38,8 +38,14 @@ wtc_ceiling() { _wtc_value HIMMEL_WORKTREE_CEILING "$WTC_DEFAULT_CEILING"; }
 wtc_alarm() { _wtc_value HIMMEL_WORKTREE_ALARM "$WTC_DEFAULT_ALARM"; }
 
 _wtc_root() {
-    local common
+    local common gitdir
     common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    gitdir=$(git -C "$1" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 1
+    if [ "$gitdir" = "$common" ]; then
+        git -C "$1" rev-parse --show-toplevel 2>/dev/null && return
+        return 1
+    fi
+    [ "${common##*/}" = .git ] || return 1
     (cd "$common/.." 2>/dev/null && pwd -P)
 }
 

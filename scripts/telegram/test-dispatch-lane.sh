@@ -569,7 +569,8 @@ export HIMMEL_CONFIG_DIR="$TMP/himmelcfg"
 printf '{"policy":{"HIMMEL_WORKTREE_CEILING":0}}\n' > "$TMP/himmelcfg/config.json"
 run bash "$DISPATCH" --lane stub --brief-file "$BRIEF" --name ceilcase --cwd "$REPO"
 if [ "$RC" -ne 0 ] && contains "$OUT" "worktree ceiling" && [ ! -e "$REPO/.claude/worktrees/stub+ceilcase" ]; then ok "ceiling: a config ceiling already reached refuses before the worktree is added"; else bad "ceiling refusal (rc=$RC out=$OUT)"; fi
-LIVE_ROOT=$(git -C "$REPO" worktree list --porcelain | grep -c "^worktree $REPO/.claude/worktrees/" || true)
+WT_LIST=$(git -C "$REPO" worktree list --porcelain) || { echo "setup: worktree list failed" >&2; exit 1; }
+LIVE_ROOT=$(awk -v p="worktree $REPO/.claude/worktrees/" 'index($0, p) == 1 { n++ } END { print n + 0 }' <<<"$WT_LIST")
 mkdir -p "$REPO/subdir/nested"
 printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s}}\n' "$LIVE_ROOT" > "$TMP/himmelcfg/config.json"
 git -C "$REPO" branch ceil-shared
