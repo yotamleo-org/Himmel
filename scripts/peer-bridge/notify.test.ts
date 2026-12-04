@@ -171,7 +171,7 @@ test("persisted legacy v1 pair-offer and pair-result without pqKey render safely
   expect(renderedOffer.text).toContain("re-pair with setup.ts pair example");
 
   const legacyApproved = renderNotify({ kind: "notify", type: "pair-result", peer: "example", offer: "0a1b2c3d", state: "APPROVED", key: PAIR_KEY, ts: 1 } as any, "/h");
-  expect(legacyApproved.text).toBe(`peer example · pairing offer 0a1b2c3d · approved: key ${legacyKeyId(PAIR_KEY)} is trusted`);
+  expect(legacyApproved.text).toBe(`peer example · pairing offer 0a1b2c3d · approved (legacy v1 Ed25519-only key ${legacyKeyId(PAIR_KEY)}; re-pair required)`);
 
   const legacyRefused = renderNotify({ kind: "notify", type: "pair-result", peer: "example", offer: "0a1b2c3d", state: "REFUSED", rule: "legacy-v1-refused", key: PAIR_KEY, ts: 1 } as any, "/h");
   expect(legacyRefused.text).toBe("peer example · pairing offer 0a1b2c3d · refused (legacy-v1-refused)");

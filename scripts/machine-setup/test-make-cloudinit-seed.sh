@@ -446,8 +446,10 @@ fi
 assert_not_contains "a rejected drop-in never reloads ssh" "$(cat "$PQ_DIR/systemctl.log")" "reload-or-restart"
 
 : >"$PQ_DIR/systemctl.log"
-mkdir -p "$PQ_DIR/90-pq-kex.conf"
-if PATH="$PQ_DIR/bin:$PATH" PQ_KEX_LIST="$PQ_DIR/kex-10.2" PQ_SSHD_T_RC=0 \
+if ! mkdir -p "$PQ_DIR/90-pq-kex.conf"; then
+    echo "FAIL could not create unwritable drop-in directory fixture"
+    FAILED=$((FAILED + 1))
+elif PATH="$PQ_DIR/bin:$PATH" PQ_KEX_LIST="$PQ_DIR/kex-10.2" PQ_SSHD_T_RC=0 \
     PQ_SYSTEMCTL_LOG="$PQ_DIR/systemctl.log" sh "$PQ_SCRIPT" >/dev/null 2>&1; then
     echo "FAIL an unwritable drop-in path still exited 0"
     FAILED=$((FAILED + 1))
@@ -472,6 +474,7 @@ if PATH="$PQ_DIR/bin:$PATH" PQ_KEX_LIST="$PQ_DIR/kex-10.2" PQ_SSHD_T_RC=0 \
 else
     echo "PASS a failed ssh reload exits non-zero"
 fi
+assert_contains "a failed ssh reload actually invoked systemctl" "$(cat "$PQ_DIR/systemctl.log")" "systemctl reload-or-restart ssh"
 
 if python3 -c 'import yaml' >/dev/null 2>&1; then
     PQ_YAML_OK=$(printf '%s' "$OUT" | python3 -c "

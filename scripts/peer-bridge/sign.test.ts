@@ -144,12 +144,14 @@ test("a key in theirs.keys ages out 30 days after its successor was added", () =
   expect(ids([fresh, old], t0 + 100 * day)).toEqual(["00000002"]);
 });
 
-test("keygenActivate rolls back to the original key pair when the second rename fails", () => {
+test("keygenActivate rolls back to the original key pair without unlinking current when the second rename fails", () => {
   const first = keygen(dir);
   const next = keygenRotate(dir);
   const origRename = fs.renameSync;
   let pqFailed = false;
+  let curAlwaysPresent = true;
   const spy = spyOn(fs, "renameSync").mockImplementation((src, dst) => {
+    if (!fs.existsSync(join(dir, STATION_KEY))) curAlwaysPresent = false;
     if (!pqFailed && String(src).endsWith(NEXT_PQ_KEY)) {
       pqFailed = true;
       throw new Error("simulated pq rename failure");
@@ -161,6 +163,7 @@ test("keygenActivate rolls back to the original key pair when the second rename 
   } finally {
     spy.mockRestore();
   }
+  expect(curAlwaysPresent).toBe(true);
   expect(currentSigningKey(dir).id).toBe(first.id);
   expect(fs.existsSync(join(dir, NEXT_KEY))).toBe(true);
   expect(fs.existsSync(join(dir, NEXT_PQ_KEY))).toBe(true);
@@ -171,14 +174,36 @@ test("keygenActivate rolls back to the original key pair when the second rename 
   expect(currentSigningKey(dir).id).toBe(next.id);
 });
 
-test("keygen cleans up newly created files when a write fails so O_EXCL does not block retry", () => {
-  const spy = spyOn(fs, "writeFileSync").mockImplementationOnce(() => {
+test("keygenActivate surfaces rollback failure alongside the activation error", () => {
+  keygen(dir);
+  keygenRotate(dir);
+  const origRename = fs.renameSync;
+  const spy = spyOn(fs, "renameSync").mockImplementation((src, dst) => {
+    if (String(src).endsWith(NEXT_PQ_KEY)) throw new Error("simulated pq rename failure");
+    if (String(src).endsWith(`${STATION_KEY}.bak`)) throw new Error("simulated restore failure");
+    return origRename(src, dst);
+  });
+  try {
+    expect(() => keygenActivate(dir)).toThrow(/simulated pq rename failure.*rollback failed:.*simulated restore failure/);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("keygen cleans up newly created files when write or close fails so O_EXCL does not block retry", () => {
+  const writeSpy = spyOn(fs, "writeFileSync").mockImplementationOnce(() => {
     throw new Error("simulated write failure");
+  });
+  const origClose = fs.closeSync;
+  const closeSpy = spyOn(fs, "closeSync").mockImplementationOnce((fd) => {
+    origClose(fd);
+    throw new Error("simulated close failure");
   });
   try {
     expect(() => keygen(dir)).toThrow("simulated write failure");
   } finally {
-    spy.mockRestore();
+    writeSpy.mockRestore();
+    closeSpy.mockRestore();
   }
   expect(fs.existsSync(join(dir, STATION_KEY))).toBe(false);
   expect(fs.existsSync(join(dir, STATION_PQ_KEY))).toBe(false);

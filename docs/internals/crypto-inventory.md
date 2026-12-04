@@ -66,7 +66,7 @@ weaken a CSPRNG.
 | Link | Key exchange | Quantum-safe |
 |------|--------------|--------------|
 | Station OpenSSH 10.6p2 (OpenSSL 4.1.1) | Hybrid `mlkem768x25519-sha256` is the default | Yes |
-| VM guests (sshd) | `make-cloudinit-seed.py` writes `/etc/ssh/sshd_config.d/90-pq-kex.conf` with a PQ-first `KexAlgorithms`, filtered by `ssh -Q kex`, then `curve25519-sha256` (see [VirtualBox VMs](../setup/vms.md#cloud-init-seed)) | Yes for OpenSSH clients supporting `mlkem768x25519-sha256` or `sntrup761x25519-sha512`; no for older clients and `vmsdk.py` (Paramiko 5.0.0), which negotiate the `curve25519-sha256` fallback |
+| VM guests (sshd) | `make-cloudinit-seed.py` writes `/etc/ssh/sshd_config.d/90-pq-kex.conf` with a PQ-first `KexAlgorithms`, filtered by `ssh -Q kex`, then `curve25519-sha256` and `curve25519-sha256@libssh.org` (see [VirtualBox VMs](../setup/vms.md#cloud-init-seed)) | Yes for OpenSSH clients supporting `mlkem768x25519-sha256` or `sntrup761x25519-sha512`; no for older clients (`curve25519-sha256`) and `vmsdk.py` (Paramiko 5.0.0, `curve25519-sha256@libssh.org`), which negotiate the classical fallback |
 | `vmsdk.py` to VM guests | Paramiko 5.0.0 in `~/.himmel/vm-venv` uses `curve25519-sha256@libssh.org` | No |
 | TLS from Node 26.13 | OpenSSL 4.1.1 | Hybrid ML-KEM when the server supports it |
 | TLS from Bun 1.4.5 | BoringSSL | Not verified: BoringSSL supports `X25519MLKEM768`, but whether Bun offers it by default was not checked |

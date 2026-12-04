@@ -133,14 +133,14 @@ export function renderNotify(rec: NotifyRec, himmelRoot: string): { text: string
     case "pair-result": {
       need(DRAFT_RE.test(rec.offer), "offer");
       need(canonicalKey(rec.key), "key");
-      let kid: string;
+      let approvedWord: string;
       if (rec.pqKey === undefined) {
-        kid = legacyKeyId(rec.key);
+        approvedWord = `approved (legacy v1 Ed25519-only key ${legacyKeyId(rec.key)}; re-pair required)`;
       } else {
         need(canonicalPqKey(rec.pqKey), "pqKey");
-        kid = keyId(rec.key, rec.pqKey);
+        approvedWord = `approved: key ${keyId(rec.key, rec.pqKey)} is trusted`;
       }
-      const words: Record<string, string> = { APPROVED: `approved: key ${kid} is trusted`, REJECTED: "rejected", EXPIRED: "expired", REFUSED: `refused (${rec.rule})` };
+      const words: Record<string, string> = { APPROVED: approvedWord, REJECTED: "rejected", EXPIRED: "expired", REFUSED: `refused (${rec.rule})` };
       need(Object.hasOwn(words, rec.state), "state");
       if (rec.state === "REFUSED") need(REASON_RE.test(rec.rule ?? ""), "rule");
       return { text: `peer ${rec.peer} · pairing offer ${rec.offer} · ${words[rec.state]}` };

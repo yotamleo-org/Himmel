@@ -558,10 +558,10 @@ test("multi-suite req enforces the 600-byte line-3 cap at both encodeCanonical a
   expect(admitEnvelope(T.envUpdate(good("req", { ...T.REQ_BODY, suites: shortSuites }), peerSt), w.cfg, w.state).ok).toBe(true);
 
   const longSuites = Array.from({ length: 8 }, (_, i) => `scripts/ci/${"a".repeat(70)}-${i}.sh`);
-  expect(() => buildEnvelope("req", { ...T.REQ_BODY, suites: longSuites }, CTX)).toThrow();
+  expect(() => buildEnvelope("req", { ...T.REQ_BODY, suites: longSuites }, CTX)).toThrow("encodeCanonical: length: over 600 bytes");
   const oversized = { ...fits, suites: longSuites } as Envelope;
-  expect(() => encodeCanonical(oversized)).toThrow();
+  expect(() => encodeCanonical(oversized)).toThrow("encodeCanonical: length: over 600 bytes");
   const rawOversized = JSON.stringify(oversized);
   expect(Buffer.byteLength(rawOversized, "utf8")).toBeGreaterThan(600);
-  expect(parseEnvelopeLine(rawOversized).ok).toBe(false);
+  expect(parseEnvelopeLine(rawOversized)).toEqual({ ok: false, reason: "length: over 600 bytes" });
 });

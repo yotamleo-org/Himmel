@@ -116,7 +116,7 @@ function createKeyFile(path: string, alg: "ed25519" | "ml-dsa-44"): void {
   try {
     fs.writeFileSync(fd, privateKey.export({ format: "pem", type: "pkcs8" }));
   } catch (e) {
-    fs.closeSync(fd);
+    try { fs.closeSync(fd); } catch {}
     fs.rmSync(path, { force: true });
     throw e;
   }
@@ -152,18 +152,31 @@ export function keygenActivate(dir: string = configDir()): KeyInfo {
   const info = infoOf(next, nextPq);
   const cur = join(dir, STATION_KEY), curPq = join(dir, STATION_PQ_KEY), bak = join(dir, `${STATION_KEY}.bak`);
   const hadCur = fs.existsSync(cur);
-  if (hadCur) fs.renameSync(cur, bak);
+  if (hadCur) {
+    fs.rmSync(bak, { force: true });
+    fs.linkSync(cur, bak);
+  }
   try {
     fs.renameSync(next, cur);
   } catch (e) {
-    if (hadCur) try { fs.renameSync(bak, cur); } catch {}
+    const rollbackErrors: string[] = [];
+    if (hadCur) {
+      try { fs.rmSync(bak, { force: true }); } catch (re) { rollbackErrors.push(re instanceof Error ? re.message : String(re)); }
+    }
+    if (rollbackErrors.length) throw new Error(`keygenActivate failed (${e instanceof Error ? e.message : String(e)}); rollback failed: ${rollbackErrors.join("; ")}`);
     throw e;
   }
   try {
     fs.renameSync(nextPq, curPq);
   } catch (e) {
-    try { fs.renameSync(cur, next); } catch {}
-    if (hadCur) try { fs.renameSync(bak, cur); } catch {}
+    const rollbackErrors: string[] = [];
+    if (hadCur) {
+      try { fs.linkSync(cur, next); } catch (re) { rollbackErrors.push(re instanceof Error ? re.message : String(re)); }
+      try { fs.renameSync(bak, cur); } catch (re) { rollbackErrors.push(re instanceof Error ? re.message : String(re)); }
+    } else {
+      try { fs.renameSync(cur, next); } catch (re) { rollbackErrors.push(re instanceof Error ? re.message : String(re)); }
+    }
+    if (rollbackErrors.length) throw new Error(`keygenActivate failed (${e instanceof Error ? e.message : String(e)}); rollback failed: ${rollbackErrors.join("; ")}`);
     throw e;
   }
   if (hadCur) fs.rmSync(bak, { force: true });
