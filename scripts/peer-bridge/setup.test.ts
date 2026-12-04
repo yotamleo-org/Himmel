@@ -547,7 +547,7 @@ t("the pairing record: every pairing write moves one step, and the file is 0600 
   await dm(mk({ answers: [""], ...stub({ chat: { id: 4242, type: "private" } }) }).deps);
   expect(pairingSteps()).toEqual([true, true, true, true, false]);
   const k = peerKeyFor(configDir());
-  await trust("example", "example", k.pub, mk({ answers: [k.fp] }).deps);
+  await trust("example", "example", k.pub, k.pqPub, mk({ answers: [k.fp] }).deps);
   expect(pairingSteps()).toEqual([true, true, true, true, true]);
   await untrust("example", undefined, mk().deps);
   expect(pairingSteps()).toEqual([true, true, true, true, false]);
