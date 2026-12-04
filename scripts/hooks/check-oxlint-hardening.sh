@@ -12,7 +12,7 @@
 # the commit loudly rather than turning an unevaluated gate into a pass.
 set -uo pipefail
 
-OXLINT_VERSION=1.95.0
+OXLINT_VERSION=1.96.0
 
 SURFACE_RE='^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$)'
 EXCLUDE_RE='(^|/)(dist|node_modules|fixtures|__fixtures__)/'

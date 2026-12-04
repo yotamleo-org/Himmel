@@ -29,7 +29,7 @@
 set -uo pipefail
 
 OXLINT_COMPLEXITY_MAX="${OXLINT_COMPLEXITY_MAX:-58}"
-OXLINT_VERSION=1.95.0
+OXLINT_VERSION=1.96.0
 
 SURFACE_RE='^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$)'
 EXCLUDE_RE='(^|/)(dist|node_modules|fixtures|__fixtures__)/'
