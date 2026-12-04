@@ -135,7 +135,16 @@ check "1c. unknown verifier option is refused" "$rc" 2
 out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --branch feat/codex-work 2>&1)"; rc=$?
 check "1d. duplicate verifier option is refused" "$rc" 2
 out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --pr 404 2>&1)"; rc=$?
-check "1e. verifier checks the optional recorded PR number" "$rc" 2
+check "1e. verifier refuses a mismatched launch PR number" "$rc" 2
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j1.log"
+bash "$LAUNCH_RECORD" j1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work || exit 1
+out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --pr 101 --require-cross-family true 2>&1)"; rc=$?
+check "1f. strict cross-family verifier refuses an omitted launch PR" "$rc" 2
+has "1f. refusal names PR binding" "$out" "launch binding PR"
+out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work --pr 101 2>&1)"; rc=$?
+check "1g. verifier refuses an omitted launch PR whenever --pr is supplied" "$rc" 2
+out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$R1" "$SHA_CODEX" t3:judge-gem-1 --branch feat/codex-work 2>&1)"; rc=$?
+check "1h. a verification without a PR binding request still works" "$rc" 0
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j1.log"
 
 R2="$(mk_route "$SHA_GEMINI")"

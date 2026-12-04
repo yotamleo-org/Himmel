@@ -104,7 +104,7 @@ function t3JudgeLaunches(route, head, branchOpt, prOpt) {
       if (branchOpt && launchBranch !== branchOpt) {
         throw new RouteRefusal(`launch binding branch ${launchBranch} does not match verdict branch ${branchOpt}`);
       }
-      if (launchPr !== null && (!/^[1-9][0-9]*$/.test(launchPr) || (prOpt && launchPr !== prOpt))) {
+      if ((launchPr !== null && !/^[1-9][0-9]*$/.test(launchPr)) || (prOpt && launchPr !== prOpt)) {
         throw new RouteRefusal('launch binding PR does not match verdict PR');
       }
       const existing = launches.get(sid);
@@ -292,7 +292,7 @@ function verifyNative(table, registry, rank, required, asks, route, writer, opts
   for (const session of sessions) {
     for (const model of effectiveModels(session, projectDirs)) {
       if (modelFamily.familyOf(model) !== 'anthropic') {
-        throw new RouteRefusal(`native judge transcript effective model ${model} is not an Anthropic model`);
+        throw new RouteRefusal(`native judge transcript effective model ${model} is not an Anthropic model and does not belong to the native judge lane`);
       }
       if (!aliasOfModel(table, model)) throw new RouteRefusal('the effective model does not belong to the native judge lane');
       const effective = rank(classOfModel(table, model, registry));

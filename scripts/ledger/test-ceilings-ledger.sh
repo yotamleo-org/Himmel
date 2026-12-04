@@ -180,8 +180,8 @@ has "CLAUDE_PID an ancestor shows rows" "$out" "C-0001 a.sh"
 sleep 60 & sleeper=$!
 out=$(under claude CLAUDECODE=1 CLAUDE_PID="$sleeper" -- "${range[@]}")
 has "CLAUDE_PID not an ancestor is withheld" "$out" "CLAUDE_PID is not an ancestor"
-rm -f "$work/orphan.out" "$work/orphan.done"
-(cd "$fx" && "${clean_env[@]}" CLAUDECODE=1 "$work/bin/other" -c '( sleep 1; bash "$0" "$@" > "'"$work"'/orphan.out" 2>&1; : > "'"$work"'/orphan.done" ) & exit 0' "$LOOKUP" "${range[@]}")
+rm -f "$work/orphan.out" "$work/orphan-codex.out" "$work/orphan.done"
+(cd "$fx" && "${clean_env[@]}" CLAUDECODE=1 "$work/bin/other" -c '( sleep 1; bash "$0" "$@" > "'"$work"'/orphan.out" 2>&1; env -u CLAUDECODE CODEX_THREAD_ID=t1 bash "$0" "$@" > "'"$work"'/orphan-codex.out" 2>&1; : > "'"$work"'/orphan.done" ) & exit 0' "$LOOKUP" "${range[@]}")
 for _ in $(seq 1 100); do [ -f "$work/orphan.done" ] && break; sleep 0.1; done
 out=$(cat "$work/orphan.out" 2>/dev/null)
 has "a chain with neither name is withheld" "$out" "no claude process in the process chain"
@@ -194,7 +194,7 @@ lacks "a Codex build lane gets no trigger text" "$out" "a glob test fails"
 out=$(under codex -u CLAUDECODE CODEX_THREAD_ID=t1 -- -- a.sh)
 has "a Codex build lane reads the rows for one touched file" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
 lacks "a Codex build lane gets no row of an untouched file" "$out" "C-0002"
-out=$(under other -u CLAUDECODE CODEX_THREAD_ID=t1 -- "${range[@]}")
+out=$(cat "$work/orphan-codex.out" 2>/dev/null)
 has "CODEX_THREAD_ID with no codex ancestor is withheld" "$out" "CEILINGS: withheld (non-Claude session: CLAUDECODE is not 1)"
 lacks "CODEX_THREAD_ID with no codex ancestor shows no row" "$out" "C-0001"
 out=$(under codex -u CLAUDECODE CODEX_THREAD_ID=t1 ANTHROPIC_BASE_URL=http://127.0.0.1:8317 -- "${range[@]}")

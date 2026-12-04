@@ -122,7 +122,7 @@ verdict_rc() {
         # shellcheck disable=SC1091
         . "$REPO/scripts/lib/go-gate.sh" || exit 9
         r=$(go_resolve_root "$REPO") || exit 8
-        go_trust_verdict "$r" "$1" "$2" "$REPO" "${VPR:-501}" ${3:+"$3"} >/dev/null
+        go_trust_verdict "$r" "$1" "$2" "$REPO" "${VPR:-501}" "${3:-}" "${4:-}" >/dev/null
     )
 }
 
@@ -816,7 +816,7 @@ mkdir -p "$scope_dir/q21legacy"
 {
     printf '# VERDICT q21legacy - judge\n\nwriter-session: s\nwritten-at: 2026-10-08T00:00:00Z\n\n## Verdict\n\n'
     # shellcheck disable=SC2016
-    printf '**GO** for head `%s`\n\npr: 501\n\nold evidence\n' "$SHA_A"
+    printf '**GO** for head `%s`\n\npr: 501\nmodel: claude-opus-5-5\n\nold evidence\n' "$SHA_A"
 } > "$tmp/legacy.body"
 legacy_mac=$(
     # shellcheck source=scripts/lib/go-gate.sh
@@ -897,6 +897,7 @@ check "25: refused --repo writes nothing" "$(find "$tmp" -path '*/q25b*' | wc -l
 # (delta-class.sh) is signed as a `delta: no-op` record under its own name; a
 # trust or finding delta, an unjudged head, a no-op as the judged head, a NO-GO
 # or evidence typing the delta lines are all refused with nothing written.
+WV_NOPR="--pr 526"; VPR=526
 fx="$tmp/fx26"
 git init -q "$fx" || exit 1
 fx_git() { git -C "$fx" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
@@ -922,7 +923,7 @@ check "26: written under its own name, judge.md untouched" "$([ -f "$f26" ] && g
 contains "26: the record says delta: no-op" "$(cat "$f26" 2>/dev/null)" "delta: no-op"
 contains "26: the record names the judged head" "$(cat "$f26" 2>/dev/null)" "delta-judged: $J26"
 contains "26: the record carries the classifier output" "$(cat "$f26" 2>/dev/null)" "delta-class: none"
-rc=0; verdict_rc q26 "$N26" || rc=$?
+rc=0; verdict_rc q26 "$N26" "" "$fx" || rc=$?
 check "26: go_trust_verdict accepts the no-op GO" "$rc" 0
 rc=0; verdict_rc q26 "$J26" || rc=$?
 check "26: the judged head's GO still stands" "$rc" 0
@@ -959,6 +960,7 @@ rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$N26c" --evidence-file "$evd/typ
 check "26: evidence typing a delta: line is refused" "$rc" 2
 rc=0; wv q26e GO "$N26c" --evidence-file "$evd/typed26.md" >/dev/null 2>&1 || rc=$?
 check "26: evidence typing a delta: line is refused without the flag too" "$rc" 2
+unset WV_NOPR VPR
 
 # --- 27. the caller's cwd never picks the bucket; a HIMMEL_REPO of another repo is refused ---
 # RED control (write-verdict.sh before this change): from the adopter cwd it refused and
@@ -1048,6 +1050,7 @@ case "$(cat "$f26" 2>/dev/null)" in *CEILINGS:*) check "28: a --delta-noop recor
 contains "28: control, the --delta-noop record exists" "$(cat "$f26" 2>/dev/null)" "delta: no-op"
 
 # --- 29. --delta-noop refuses over an unresolved review thread ---
+WV_NOPR="--pr 526"; VPR=526
 th_open='{"isResolved":false,"path":"scripts/jira/src/policy.ts","line":88,"originalLine":88,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T05:07:51Z","url":"u1"}]}}'
 th_done='{"isResolved":true,"path":"README.md","line":1,"originalLine":1,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T04:58:00Z","url":"u0"}]}}'
 th_page() { printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[%s]}}}}}' "$1"; }
@@ -1062,7 +1065,7 @@ rc=0; out=$(cd "$fx" && HIMMEL_REPO="$fx" STUB_THREADS="$(th_page "$th_open")" w
 check "29: the override writes the no-op GO" "$rc" 0
 contains "29: the override warns loudly" "$out" "WARNING"
 contains "29: the record carries the override reason" "$(cat "$scope_dir/q26/delta-noop-$N29a.md" 2>/dev/null)" "open-threads-ok: 1 open, chief ruled it answered in the PR body"
-rc=0; verdict_rc q26 "$N29a" || rc=$?
+rc=0; verdict_rc q26 "$N29a" "" "$fx" || rc=$?
 check "29: go_trust_verdict accepts the overridden no-op GO" "$rc" 0
 N29b=$(fx29 n29b)
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" STUB_THREADS="$(th_page "$th_open")" wv q26 GO "$N29b" --evidence-file "$evd/noop26.md" --delta-noop "$J26" --open-threads-ok 'two
@@ -1079,6 +1082,7 @@ contains "29: ...naming the unread threads" "$out" "could not read the review th
 printf 'open-threads-ok: typed\n' > "$evd/typed29.md"
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26t GO "$N29c" --evidence-file "$evd/typed29.md" >/dev/null 2>&1) || rc=$?
 check "29: evidence typing an open-threads-ok: line is refused" "$rc" 2
+unset WV_NOPR VPR
 
 # --- 30. --bind attaches a branch GO to its PR at the same head ---
 bindf() { printf '%s/q30/bind-pr9845-%s.md' "$scope_dir" "$SHA_A"; }
@@ -1518,10 +1522,10 @@ check "W2: the written marker goes" "$(mark "501.$SHA_A.w2")" removed
 check "W2: another qid's marker at the head stays" "$(mark "501.$SHA_A.w2o")" kept
 check "W2: the same qid's marker at another head stays" "$(mark "501.$SHA_B.w2")" kept
 fx_git checkout -q -b w3 "$J26"; printf 'w3\n' >> "$fx/docs/c.md"; NW3=$(fx_commit docsw3)
-rm -rf "$pdir"; wpend q26 501 "$NW3"
-rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$NW3" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
+rm -rf "$pdir"; wpend q26 526 "$NW3"
+rc=0; (cd "$fx" && HIMMEL_REPO="$fx" WV_NOPR="--pr 526" wv q26 GO "$NW3" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
 check "W3: the --delta-noop write succeeds" "$rc" 0
-check "W3: a --delta-noop write leaves the marker" "$(mark "501.$NW3.q26")" kept
+check "W3: a --delta-noop write leaves the marker" "$(mark "526.$NW3.q26")" kept
 rm -rf "$pdir"; wpend w4 501 "$SHA_A"; chmod 555 "$pdir" || check "W4: chmod 555 on judge-pending" fail ok
 if [ -w "$pdir" ]; then echo "SKIP W4: running as root, a read-only dir cannot be made"
 else

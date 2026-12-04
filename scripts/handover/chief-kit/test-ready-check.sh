@@ -553,9 +553,14 @@ cf_ledger_admit "$PR" acme/repo judge:q1/judge || exit 1
 cp "$cf_sup_go/judge.md" "$tmp/cf-q1-valid.md" || exit 1
 sed 's/^mac: .*/mac: 0000000000000000000000000000000000000000000000000000000000000000/' "$tmp/cf-q1-valid.md" > "$cf_sup_go/judge.md" || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
+check "cross-family-judge-go stale source digest fails closed: exit 1" "$rc" "1"
+contains "cross-family-judge-go stale source digest: check 4 fails" "$out" "[FAIL] 4."
+cf_ledger_admit "$PR" acme/repo judge:q1/judge || exit 1
+rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go invalid MAC fails closed: exit 1" "$rc" "1"
 contains "cross-family-judge-go invalid MAC: check 4 fails" "$out" "[FAIL] 4."
 cp "$tmp/cf-q1-valid.md" "$cf_sup_go/judge.md" || exit 1
+cf_ledger_admit "$PR" acme/repo judge:q1/judge || exit 1
 : > "$tmp/cf-not-a-dir" || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$tmp/cf-not-a-dir" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go unresolvable handover root fails closed: exit 1" "$rc" "1"
