@@ -227,7 +227,7 @@ NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" '
     || die 2 "relay merge failed"
 
 CAPS="$HERE/../lib/subagent-caps.sh"
-BACKSTOPS="$(sed -n 's/^ *"\(CLAUDE_CODE_SUBAGENT_\(MODEL\|EFFORT\)=[^"]*\)"$/\1/p' "$CAPS" 2>/dev/null \
+BACKSTOPS="$(sed -En 's/^ *"(CLAUDE_CODE_SUBAGENT_(MODEL|EFFORT)=[^"]*)"$/\1/p' "$CAPS" 2>/dev/null \
     | jq -Rsc 'split("\n") | map(select(. != "") | split("=") | {name: .[0], value: (.[1:] | join("="))})')" \
     || die 2 "cannot read the helper backstops from $CAPS"
 [ "$(printf '%s' "$BACKSTOPS" | jq 'length')" = 2 ] || die 2 "$CAPS does not carry CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT"
