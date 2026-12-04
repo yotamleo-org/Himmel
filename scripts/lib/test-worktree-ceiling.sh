@@ -32,7 +32,9 @@ REPO="$TMP/repo"
 git init -q -b main "$REPO"
 git -C "$REPO" config user.email t@t.invalid
 git -C "$REPO" config user.name t
-git -C "$REPO" commit -q --allow-empty -m init
+printf 'x\n' > "$REPO/tracked.txt"
+git -C "$REPO" add tracked.txt
+git -C "$REPO" commit -q -m init
 mkdir -p "$REPO/.claude/worktrees" "$HOME/.t3/worktrees/proj" "$TMP/elsewhere"
 
 nocfg
@@ -103,6 +105,23 @@ git -C "$SEP" worktree add -q -b sa "$SEP/.claude/worktrees/sa" || { echo "setup
 check "a separate-git-dir primary counts its worktrees" 1 "$(cli count --primary "$SEP")"
 check "a subdirectory of a separate-git-dir primary counts the same" 1 "$(cli count --primary "$SEP/sub")"
 check "a linked worktree of a separate-git-dir repository has no primary to count" 1 "$(cli count --primary "$SEP/.claude/worktrees/sa" >/dev/null 2>&1; echo $?)"
+
+META="$TMP/meta"
+REAL="$TMP/real"
+mkdir -p "$META"
+git init -q -b main --separate-git-dir "$META/.git" "$REAL"
+git -C "$REAL" config user.email t@t.invalid
+git -C "$REAL" config user.name t
+printf 'x\n' > "$REAL/tracked.txt"
+git -C "$REAL" add tracked.txt
+git -C "$REAL" commit -q -m init
+mkdir -p "$REAL/.claude/worktrees"
+git -C "$REAL" worktree add -q -b ra "$REAL/.claude/worktrees/ra" || { echo "setup: dot-git-named separate-git-dir worktree add failed" >&2; exit 1; }
+check "a separate git dir named .git has its checkout counted" 1 "$(cli count --primary "$REAL")"
+check "a linked worktree of a separate git dir named .git is not counted under the metadata folder" 1 "$(cli count --primary "$REAL/.claude/worktrees/ra" >/dev/null 2>&1; echo $?)"
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":1}}'
+check "check refuses to guess for such a linked worktree" 1 "$(cli check --primary "$REAL/.claude/worktrees/ra" >/dev/null 2>&1; echo $?)"
+nocfg
 
 check "count from inside a linked worktree finds the same primary" 3 "$(cd "$REPO/.claude/worktrees/a" && cli count)"
 

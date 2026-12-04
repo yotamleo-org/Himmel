@@ -38,7 +38,7 @@ wtc_ceiling() { _wtc_value HIMMEL_WORKTREE_CEILING "$WTC_DEFAULT_CEILING"; }
 wtc_alarm() { _wtc_value HIMMEL_WORKTREE_ALARM "$WTC_DEFAULT_ALARM"; }
 
 _wtc_root() {
-    local common gitdir
+    local common gitdir cand tracked
     common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     gitdir=$(git -C "$1" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 1
     if [ "$gitdir" = "$common" ]; then
@@ -46,7 +46,12 @@ _wtc_root() {
         return 1
     fi
     [ "${common##*/}" = .git ] || return 1
-    (cd "$common/.." 2>/dev/null && pwd -P)
+    cand=$(cd "$common/.." 2>/dev/null && pwd -P) || return 1
+    [ "$(git -C "$cand" rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$common" ] || return 1
+    [ "$(git -C "$cand" rev-parse --show-toplevel 2>/dev/null)" = "$cand" ] || return 1
+    tracked=$(git -C "$cand" ls-files 2>/dev/null | sed -n 1p)
+    [ -n "$tracked" ] && [ -e "$cand/$tracked" ] || return 1
+    printf '%s\n' "$cand"
 }
 
 wtc_primary() { _wtc_root .; }
