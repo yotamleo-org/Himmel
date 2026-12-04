@@ -10,7 +10,7 @@
 
    It prints every test suite (`**/test-*.sh`, `*.test.mjs`, `*.test.js`, `*.test.ts`) whose text references the basename of a file this PR changed — or, for a slash command or skill, `/<name>` — plus every suite the PR itself changed, one repo-relative path per line. **Print that list in your report row as `impacted suites (N): <paths>`.** An unresolvable range exits 2: treat that as BLOCKED for the whole step, never as an empty list. Then give EACH listed suite one verdict. Print the split first, it is computed, not judged: `bash "<himmel_dir>/scripts/cr/impacted-suites.sh" --plan <base>..<head>`. Each line is `LOCAL <path> (<reason>)`, `LOCAL-FAST <path> (<reason>)`, or `CI <path>`.
 
-   **Run the fast-local class first**, on a clean worktree at the named head. These are unchanged, CI-selected hermetic shell suites measured at 15 seconds or less at the merge-base. The runner continues after a red and records outcomes for that head and tree. CI still runs its required suites.
+   **Run the fast-local class first**, on a clean worktree at the named head. These are unchanged, CI-selected hermetic shell suites measured at 15 seconds or less at the merge-base. The runner continues after a red and records outcomes for that head and tree. CI still runs its required suites. The plan's `to CI` count includes ordinary impacted suites routed `LOCAL-FAST`; its separate `fast-local` count can be larger when CI selects the full corpus.
 
    ```bash
    bash "<himmel_dir>/scripts/cr/impacted-suites.sh" --fast-local <base>..<head>

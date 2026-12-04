@@ -60,6 +60,21 @@ SANDBOX="$(tmpdir)" || { echo "home-canary: cannot allocate sandbox" >&2; exit 2
 : "${SANDBOX:?}"
 trap 'rm -rf "$SANDBOX"' EXIT
 
+if [ "${HOME_CANARY_STATUS_FILE+x}" = x ]; then
+  validate_status_path() {
+    local status_parent sandbox_real
+    status_file="$HOME_CANARY_STATUS_FILE"
+    case "$status_file" in /*) ;; *) echo "home-canary: status path must be absolute" >&2; return 2 ;; esac
+    if [ -L "$status_file" ] || { [ -e "$status_file" ] && [ ! -f "$status_file" ]; }; then
+      echo "home-canary: status path is not a regular non-symlink file" >&2; return 2
+    fi
+    status_parent=$(cd "$(dirname "$status_file")" && pwd -P) || return 2
+    sandbox_real=$(cd "$SANDBOX" && pwd -P) || return 2
+    case "$status_parent/" in "$sandbox_real/"*) echo "home-canary: status path must be outside the sandbox" >&2; return 2 ;; esac
+  }
+  validate_status_path || exit 2
+fi
+
 FAKE_HOME="$SANDBOX/home"
 LOG="$SANDBOX/runner.log"
 mkdir -p "$FAKE_HOME" || exit 2
@@ -159,14 +174,7 @@ if [ -n "$cap_alerts" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 fi
 
 if [ "${HOME_CANARY_STATUS_FILE+x}" = x ]; then
-  status_file="$HOME_CANARY_STATUS_FILE"
-  case "$status_file" in /*) ;; *) echo "home-canary: status path must be absolute" >&2; exit 2 ;; esac
-  if [ -L "$status_file" ] || { [ -e "$status_file" ] && [ ! -f "$status_file" ]; }; then
-    echo "home-canary: status path is not a regular non-symlink file" >&2; exit 2
-  fi
-  status_parent=$(cd "$(dirname "$status_file")" && pwd -P) || exit 2
-  sandbox_real=$(cd "$SANDBOX" && pwd -P) || exit 2
-  case "$status_parent/" in "$sandbox_real/"*) echo "home-canary: status path must be outside the sandbox" >&2; exit 2 ;; esac
+  validate_status_path || exit 2
   runner_timeout=0 token_in_output=0 env_read=0 witness=not-required account_home=ok verdict=ok
   case "$rc" in 124|137) runner_timeout=1 ;; esac
   if grep -qF "$TOKEN" "$LOG"; then token_in_output=1; fi

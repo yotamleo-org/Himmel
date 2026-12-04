@@ -295,9 +295,11 @@ for kind in cat-env touch-env clean red; do
   if [ "$RC" -eq 1 ] && [ -f "$status" ] && grep -qx "$field" "$status"; then ok "status $kind $field"; else bad "status $kind rc=$RC out=$OUT"; fi
 done
 ln -s "$SCRATCH/target" "$SCRATCH/link"
+mkfx status-path-sentinel 'touch "'"$SCRATCH"'/status-path-ran"; exit 0'
 for path in relative "$SCRATCH/link"; do
-  OUT="$(HOME_CANARY_STATUS_FILE="$path" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/clean.sh" 2>&1)"; RC=$?
-  if [ "$RC" -eq 2 ]; then ok "invalid status path refused"; else bad "invalid status path rc=$RC out=$OUT"; fi
+  rm -f "$SCRATCH/status-path-ran"
+  OUT="$(HOME_CANARY_STATUS_FILE="$path" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/status-path-sentinel.sh" 2>&1)"; RC=$?
+  if [ "$RC" -eq 2 ] && [ ! -e "$SCRATCH/status-path-ran" ]; then ok "invalid status path refused before runner"; else bad "invalid status path rc=$RC or runner executed: $OUT"; fi
 done
 mkdir -p "$SCRATCH/old/scripts/ci" "$SCRATCH/old/scripts/lib"
 cp "$ROOT/scripts/lib/prim.sh" "$SCRATCH/old/scripts/lib/"

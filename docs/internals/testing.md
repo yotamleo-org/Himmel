@@ -268,6 +268,9 @@ worktree at the named head before the other local suites. It uses the existing
 runner under the HOME canary with stop-on-fail off, one station-wide mutex,
 and at most two parallel suites in a worker session. Confirmed failures are
 repeated in isolation and, when still red, at the merge-base.
+The plan's CI count includes the ordinary impacted fast-local suites; the
+separate fast-local count can also include suites outside that list when CI
+selects the full corpus.
 
 The discovery-grade record under the git common directory's `fast-local/`
 binds the head, tree, merge-base, fast-set hash and lister. It is `complete`,
@@ -277,6 +280,8 @@ binds the head, tree, merge-base, fast-set hash and lister. It is `complete`,
 SKIP requires a chief ruling. The shadow pre-push gate warns on missing,
 stale, invalid or failing records, and logs telemetry to
 `~/.himmel/state/fast-local-gate.jsonl`. CI continues to run unchanged.
+If the mutex wait expires, the attempt is recorded without replacing an
+existing standing record for the same head.
 
 For operator-run dependency measurements, run
 `python3 -I scripts/cr/suite-file-resolver.py --repo . --ref HEAD` to emit the
