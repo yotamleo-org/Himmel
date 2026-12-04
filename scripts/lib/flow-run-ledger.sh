@@ -28,11 +28,11 @@ FLOW_RUN_TRUNCATION_SIGNATURE_RE='Background tasks still running.*terminating'
 # may be incomplete.` after harvesting 7 clips — is worth re-invoking: every
 # pipeline stage is idempotent through its own markers (harvested_at:,
 # processed:, the _done/ move), so a re-invoke RESUMES instead of redoing.
-# Deliberately NARROW: the claude CLI's `API Error:` prefix must be on the
-# line, so ordinary log prose mentioning "overloaded" or a 500 cannot arm a
-# retry, and every other failure is treated as real and never retried. Runner
-# only — no TS consumer, so the twin does not mirror it.
-FLOW_RUN_TRANSIENT_SIGNATURE_RE='API Error:.*([Ss]erver error|[Oo]verloaded|mid-response|5[0-9][0-9])'
+# Deliberately NARROW: transient means an `API Error:` line naming a server error,
+# overload, mid-response cut or 5xx, or the literal start-up sentence `Can't read
+# the current directory (EINTR)`; bare EINTR or prose mentioning 500 never arms a
+# retry, and every other failure is real. Runner only (no TS consumer to mirror).
+FLOW_RUN_TRANSIENT_SIGNATURE_RE='API Error:.*([Ss]erver error|[Oo]verloaded|mid-response|5[0-9][0-9])|Can'\''t read the current directory \(EINTR\)'
 
 # Cadence runners stamp this word into their log immediately before each
 # attempt, so the scan below reads ONLY the current attempt's output. Without
