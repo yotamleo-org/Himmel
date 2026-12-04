@@ -1170,7 +1170,10 @@ jobs:
       # file list let info-level findings (SC2119) through CI and fail locally.
       - if: ${{ !job.container.id }}
         run: |
-          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt
+          python -m venv "$RUNNER_TEMP/ci-python"
+          "$RUNNER_TEMP/ci-python/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt
+          "$RUNNER_TEMP/ci-python/bin/python" -I -c 'import identify'
+          echo "$RUNNER_TEMP/ci-python/bin" >> "$GITHUB_PATH"
       - id: precommit-cache
         name: Cache pre-commit environments
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1373,10 +1376,15 @@ jobs:
             exit 1
           fi
           rc=0
-          bash "$gates/scripts/lint/check-mcp-sdk-v1.sh" "$PWD" || rc=1
-          (cd "$fo" && bash scripts/hooks/check-fail-open-lint.sh) || rc=1
-          node "$gates/scripts/install/bundle-registry-lint.mjs" --root "$PWD" || rc=1
-          git ls-files -z -- 'requirements*.txt' '*/requirements*.txt' | xargs -0 -r bash "$gates/scripts/hooks/check-pip-hashes.sh" || rc=1
+          bash "$gates/scripts/lint/check-mcp-sdk-v1.sh" "$PWD" &
+          pids=("$!")
+          (cd "$fo" && bash scripts/hooks/check-fail-open-lint.sh) &
+          pids+=("$!")
+          node "$gates/scripts/install/bundle-registry-lint.mjs" --root "$PWD" &
+          pids+=("$!")
+          git ls-files -z -- 'requirements*.txt' '*/requirements*.txt' | xargs -0 -r bash "$gates/scripts/hooks/check-pip-hashes.sh" &
+          pids+=("$!")
+          for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
           exit "$rc"
       # The skill/command size cap (skill-lint) and the oxlint
       # complexity ratchet + bug-class hardening gates (and the test-honesty
@@ -1467,7 +1475,7 @@ jobs:
           sc_ver="$(shellcheck --version)"
           echo "$sc_ver"
           printf '%s\n' "$sc_ver" | grep -qxF "version: ${SHELLCHECK_PIN%.*}" || { echo "shellcheck on PATH is not the pinned ${SHELLCHECK_PIN}" >&2; exit 1; }
-          bash scripts/lint/shell-lint.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/shell-lint-baseline.tsv
+          SHELL_LINT_REUSE_SHELLCHECK=1 bash scripts/lint/shell-lint.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/shell-lint-baseline.tsv
       # Flag parity: a doc naming a --flag the script it cites lacks; same merge-ref range as above.
       - name: flag-parity changed files
         if: github.event_name == 'pull_request'
@@ -2396,7 +2404,10 @@ jobs:
         if: runner.environment == 'github-hosted' && !job.container.id
         shell: bash
         run: |
-          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt
+          python -m venv "$RUNNER_TEMP/ci-python"
+          "$RUNNER_TEMP/ci-python/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt
+          "$RUNNER_TEMP/ci-python/bin/python" -I -c 'import identify'
+          echo "$RUNNER_TEMP/ci-python/bin" >> "$GITHUB_PATH"
       # Fork PRs cannot use the CI image; keep their shellcheck at the same pin.
       - name: pinned shellcheck for shell-unit
         if: runner.environment == 'github-hosted' && !job.container.id

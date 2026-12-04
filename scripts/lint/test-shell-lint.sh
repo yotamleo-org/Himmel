@@ -228,6 +228,10 @@ if [ "$HAVE_SHELLCHECK" -eq 1 ]; then
 else
     printf '  SKIP: shellcheck not installed — SC2034 assertion skipped\n'
 fi
+OUT1_SKIP="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$BAD" 2>&1)"; EC1_SKIP=$?
+if [ "$EC1_SKIP" -eq 1 ]; then pass "reuse mode still fails advisory findings"; else fail "reuse mode expected exit 1, got $EC1_SKIP" "$OUT1_SKIP"; fi
+assert_contains "reuse mode still checks errexit" "[errexit]" "$OUT1_SKIP"
+assert_not_contains "reuse mode does not repeat ShellCheck" "[shellcheck]" "$OUT1_SKIP"
 
 printf '\nCase 2: clean file exits 0\n'
 
@@ -1069,6 +1073,35 @@ chmod +x "$TMP_ROOT/batch-bin/shellcheck"
 cp "$CLEAN" "$TMP_ROOT/batch-second.sh" || exit 1
 if SC_CALLS="$TMP_ROOT/batch-calls" SC_FIRST="$CLEAN" SC_SECOND="$TMP_ROOT/batch-second.sh" PATH="$TMP_ROOT/batch-bin:$PATH" bash "$LINT" "$CLEAN" "$TMP_ROOT/batch-second.sh" >/dev/null &&
     [ "$(wc -l < "$TMP_ROOT/batch-calls")" -eq 1 ]; then pass "shellcheck succeeds once per batch"; else fail "batched shellcheck failed or started more than once"; fi
+if [ "$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)" -gt 1 ]; then
+    mkdir -p "$TMP_ROOT/parallel-bin" "$TMP_ROOT/parallel-markers" "$TMP_ROOT/parallel-files"
+    cat > "$TMP_ROOT/parallel-bin/shellcheck" <<'EOF'
+#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+import time
+
+markers = Path(os.environ["SC_MARKERS"])
+(markers / Path(sys.argv[-1]).name).touch()
+deadline = time.monotonic() + 10
+while len(list(markers.iterdir())) < 2 and time.monotonic() < deadline:
+    time.sleep(0.05)
+sys.exit(0 if len(list(markers.iterdir())) >= 2 else 2)
+EOF
+    chmod +x "$TMP_ROOT/parallel-bin/shellcheck"
+    PAR_ARGS=()
+    for ((idx=1; idx<=129; idx++)); do
+        cp "$CLEAN" "$TMP_ROOT/parallel-files/pad-$idx.sh"
+        PAR_ARGS+=("$TMP_ROOT/parallel-files/pad-$idx.sh")
+    done
+    if SC_MARKERS="$TMP_ROOT/parallel-markers" PATH="$TMP_ROOT/parallel-bin:$PATH" bash "$LINT" "${PAR_ARGS[@]}" > "$TMP_ROOT/parallel.out" 2>&1 &&
+        (set -- "$TMP_ROOT/parallel-markers/"*; [ "$#" -eq 2 ] && [ -f "$1" ] && [ -f "$2" ]); then
+        pass "independent ShellCheck batches overlap"
+    else
+        fail "independent ShellCheck batches did not overlap" "$(cat "$TMP_ROOT/parallel.out")"
+    fi
+fi
 if command -v shellcheck >/dev/null 2>&1; then
     SC_FMT_DIR="$TMP_ROOT/sc-fmt"
     mkdir -p "$SC_FMT_DIR"
@@ -1097,6 +1130,15 @@ EOF
         pass "cross-batch source dependency resolves deterministically past 128 files"
     else
         fail "cross-batch source dependency failed across 128-file boundary"
+    fi
+    printf '#!/usr/bin/env bash\nunused_var=1\n' > "${SRC_ARGS[1]}"
+    printf '#!/usr/bin/env bash\nunused_var=2\n' > "${SRC_ARGS[130]}"
+    OUT_ORD="$(cd "$SC_SRC_DIR" && bash "$LINT" "${SRC_ARGS[@]}" 2>&1)"; EC_ORD=$?
+    ORDERED="$(grep -Fx -e "${SRC_ARGS[1]}:" -e "${SRC_ARGS[130]}:" <<< "$OUT_ORD")"
+    if [ "$EC_ORD" -eq 1 ] && [ "$ORDERED" = "$(printf '%s:\n' "${SRC_ARGS[1]}" "${SRC_ARGS[130]}")" ]; then
+        pass "parallel batches report findings in input batch order"
+    else
+        fail "parallel batch findings missing or out of order" "$OUT_ORD"
     fi
 fi
 HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/.pre-commit-config.yaml")"
@@ -1339,7 +1381,9 @@ STEP22H="$TMP_ROOT/step22h.sh"
 awk '/- name: shell-lint changed files/ {f=1; next} f && /run: \|/ {g=1; next} g && /^      - name:/ {exit} g {sub(/^          /, ""); print}' <<< "$LINT_JOB" > "$STEP22H"
 STUB22H="$TMP_ROOT/stub22h"
 mkdir -p "$STUB22H/scripts/lint" "$STUB22H/bin"
-printf 'exit 0\n' > "$STUB22H/scripts/lint/shell-lint.sh"
+cat > "$STUB22H/scripts/lint/shell-lint.sh" <<'EOF'
+test "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1
+EOF
 for _v in 0.9.0 0.11.0; do
     printf '#!/bin/sh\nprintf "ShellCheck - shell script analysis tool\\nversion: %s\\nlicense: GNU GPL, version 3\\n"\n' "$_v" > "$STUB22H/bin/shellcheck"
     chmod +x "$STUB22H/bin/shellcheck"
@@ -1350,6 +1394,69 @@ for _v in 0.9.0 0.11.0; do
         if [ "$EC22H" -eq 0 ]; then pass "22h step passes when shellcheck $_v is the pinned 0.11.0.1"; else fail "22h step failed with the pinned shellcheck" "$OUT22H"; fi
     fi
 done
+
+if [ "$HAVE_SHELLCHECK" -eq 1 ] && python3 -I -c 'import pre_commit, identify' 2>/dev/null; then
+    REUSE_DIR="$TMP_ROOT/reuse-repo"
+    mkdir -p "$REUSE_DIR/z-excluded" "$TMP_ROOT/reuse-bin" "$TMP_ROOT/reuse-home" "$TMP_ROOT/reuse-pre-commit"
+    REAL_SC="$(command -v shellcheck)"
+    cat > "$TMP_ROOT/reuse-bin/shellcheck" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$SC_LOG"
+exec "$REAL_SC" "$@"
+EOF
+    chmod +x "$TMP_ROOT/reuse-bin/shellcheck"
+    (
+        cd "$REUSE_DIR" || exit 2
+        git init -q -b main && git config user.email t@t && git config user.name t || exit 2
+        cat > .pre-commit-config.yaml <<'EOF'
+repos:
+  - repo: local
+    hooks:
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]
+        exclude: '^z-excluded/'
+        alias: sc-alias
+EOF
+        git add .pre-commit-config.yaml && git commit -qm base && git checkout -qb topic || exit 2
+        for ((idx=1; idx<=128; idx++)); do
+            cp "$CLEAN" "a-$idx.sh" || exit 2
+        done
+        printf '#!/usr/bin/env bash\nunused_var=1\n' > z-excluded/finding.sh
+        git add -A && git commit -qm topic && git checkout -q main && git merge -q --no-ff topic || exit 2
+    ) || exit 2
+    OUT_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" PATH="$TMP_ROOT/reuse-bin:$PATH" REAL_SC="$REAL_SC" SC_LOG="$TMP_ROOT/reuse-calls" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_REUSE=$?
+    if [ "$EC_REUSE" -eq 1 ] && grepq "$OUT_REUSE" -F 'SC2034' && grepq "$OUT_REUSE" -F 'z-excluded/finding.sh:' &&
+        [ "$(wc -l < "$TMP_ROOT/reuse-calls")" -eq 1 ]; then
+        pass "CI reuses covered batches but checks an excluded shell file"
+    else
+        fail "CI reuse must retain excluded-file findings without rescanning covered batches" "$OUT_REUSE"
+    fi
+    : > "$TMP_ROOT/reuse-calls"
+    OUT_SKIP_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" PATH="$TMP_ROOT/reuse-bin:$PATH" REAL_SC="$REAL_SC" SC_LOG="$TMP_ROOT/reuse-calls" SKIP=' sc-alias ' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_SKIP_REUSE=$?
+    if [ "$EC_SKIP_REUSE" -eq 1 ] && [ "$(wc -l < "$TMP_ROOT/reuse-calls")" -eq 2 ]; then
+        pass "CI reuse falls back when a hook may have been skipped"
+    else
+        fail "CI reuse trusted a potentially skipped hook" "$OUT_SKIP_REUSE"
+    fi
+    (
+        cd "$REUSE_DIR" || exit 2
+        printf '        stages: [manual]\n' >> .pre-commit-config.yaml
+        git add .pre-commit-config.yaml && git commit -qm manual-stage && git checkout -qb manual-topic || exit 2
+        printf '#!/usr/bin/env bash\nunused_var=1\n' > a-1.sh
+        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff manual-topic || exit 2
+    ) || exit 2
+    OUT_STAGE_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_STAGE_REUSE=$?
+    if [ "$EC_STAGE_REUSE" -eq 1 ] && grepq "$OUT_STAGE_REUSE" -F 'SC2034'; then
+        pass "CI reuse falls back for hooks outside the pre-commit stage"
+    else
+        fail "CI reuse trusted a hook configured for another stage" "$OUT_STAGE_REUSE"
+    fi
+else
+    printf '  SKIP: pre-commit classifier or ShellCheck not installed\n'
+fi
 
 _test_kill_after
 

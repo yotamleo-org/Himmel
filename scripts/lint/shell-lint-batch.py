@@ -175,7 +175,7 @@ def parse_file(path):
     return [("parse", message or "shell syntax check failed")]
 
 
-def scan(batch, extra_sources, shellcheck, shellcheck_dir, sc_env):
+def scan(batch, extra_sources, shellcheck, shellcheck_dir, sc_env, parse_workers):
     findings = collections.defaultdict(list)
     files = list(batch)
     result = subprocess.check_output(["awk", "-f", HERE / "shell-lint-batch.awk", *files])
@@ -183,7 +183,7 @@ def scan(batch, extra_sources, shellcheck, shellcheck_dir, sc_env):
         if row:
             index, tag, number, line = row.split("\t", 3)
             findings[files[int(index)]].append((tag, f"line {number}: {line}"))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=parse_workers) as pool:
         for path, issues in zip(files, pool.map(parse_file, files)):
             findings[path].extend(issues)
     if shellcheck:
@@ -229,6 +229,42 @@ def shellcheck_reads_sources(scratch, configs):
     return any(rc.is_file() and enabled.search(rc.read_bytes()) for rc in candidates)
 
 
+def reusable_files(root, files):
+    if not files or Path.cwd() != Path(root):
+        return set()
+    try:
+        from pre_commit.clientlib import load_config
+        from pre_commit.commands.run import Classifier
+        from pre_commit.repository import all_hooks
+        from pre_commit.store import Store
+
+        changed = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1...HEAD^2"])
+        selected = set(os.fsdecode(p) for p in changed.split(b"\0") if p)
+        if ".pre-commit-config.yaml" in selected or os.environ.get("SKIP"):
+            return set()
+        config = load_config(".pre-commit-config.yaml")
+        hook, = (h for h in all_hooks(config, Store()) if h.id == "shellcheck")
+        if not hook.pass_filenames or hook.entry != "shellcheck" or hook.args or "pre-commit" not in hook.stages:
+            return set()
+        names = [str(path.relative_to(root)) for path in files]
+        classifier = Classifier.from_config((name for name in names if name in selected), config["files"], config["exclude"])
+        return {Path(root) / name for name in classifier.filenames_for_hook(hook)}
+    except Exception as error:
+        print(f"shell-lint: cannot reuse ShellCheck verdict: {error}", file=sys.stderr)
+        return set()
+
+
+def scan_batches(batches, shellcheck, covered, sc_dir, sc_env):
+    try:
+        cpus = max(1, int(subprocess.check_output(["nproc"], stderr=subprocess.DEVNULL)))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    workers = max(1, min(cpus, len(batches)))
+    parse_workers = max(1, min(4, cpus // workers))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        yield from pool.map(lambda batch: scan(*batch, shellcheck and not covered.issuperset(batch[0]), sc_dir, sc_env, parse_workers), batches)
+
+
 def lint(scratch):
     root, baseline, write, shellcheck, explicit = sys.argv[1:]
     limits = {}
@@ -272,10 +308,12 @@ def lint(scratch):
             checked += 1
     files = list(shell_files)
     sc_dir = scratch if staged else None
-    sc_env = shellcheck_env() if shellcheck == "1" else None
-    deps = source_graph(files, sc_dir) if shellcheck == "1" and len(files) > 128 else None
-    for chunk, extra in batches_for(files, deps):
-        issues = scan(chunk, extra, shellcheck == "1", sc_dir, sc_env)
+    covered = reusable_files(root, files) if shellcheck == "2" else set()
+    needs_sc = shellcheck != "0" and not covered.issuperset(files)
+    sc_env = shellcheck_env() if needs_sc else None
+    deps = source_graph(files, sc_dir) if needs_sc and len(files) > 128 else None
+    batches = batches_for(files, deps)
+    for issues in scan_batches(batches, needs_sc, covered, sc_dir, sc_env):
         for path, findings in issues.items():
             name = shell_files[path]
             key = name

@@ -262,6 +262,8 @@ elif [ "$HAVE_SHELLCHECK" -ne 1 ]; then
         exit 2
     fi
     printf 'shell-lint: shellcheck not installed — running errexit checks only\n' >&2
+elif [ "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1 ] && [ "$CHANGED" = 'HEAD^1..HEAD' ] && [ "$STAGED" -eq 0 ]; then
+    HAVE_SHELLCHECK=2
 fi
 if [ -z "$FILES$STAGED_FILES" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
     printf 'shell-lint: clean (0 file(s) checked)\n'
@@ -270,6 +272,6 @@ fi
 
 export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT ECHO_FLAG
 export PRIM_TMPDIR PRIM_LOCK PRIM_ATOMIC PRIM_CANON PRIM_PROBE PRIM_MESSAGE
-python3 "$LINT_DIR/shell-lint-batch.py" "${_root:-}" "$BASELINE" "$WRITE_BASELINE" "$HAVE_SHELLCHECK" "$EXPLICIT" \
+python3 -I "$LINT_DIR/shell-lint-batch.py" "${_root:-}" "$BASELINE" "$WRITE_BASELINE" "$HAVE_SHELLCHECK" "$EXPLICIT" \
     <<< "$FILES" 3<<< "$BASE_TEXT" 4<<< "$STAGED_FILES" || exit "$?"
 exit "$GROWTH_FAIL"
