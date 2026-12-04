@@ -1692,7 +1692,7 @@ echo
 echo "-- operator route-step requests --"
 route_request() {
     touch "$D/kinds"
-    printf '%s\n' kind=route-step ticket="$1" rule=W5 "rung=$2" "reason=$3" chief=HIMMEL-route-chief > "$Q/step.req"
+    printf '%s\n' kind=route-step ticket=ACME-11704 "$1" rule=W5 "rung=$2" "reason=$3" chief=HIMMEL-route-chief > "$Q/step.req"
 }
 route_code() {
     wait_for "$D/sent" " → grant route step · no " || return 1
@@ -1706,15 +1706,15 @@ setup_repo step-go
 route_request leg=N1 top:medium "review a difficult design"
 start_route
 CODE=$(route_code)
-assert_contains "route-step ask repeats the ticket, scope, rule and rung" "leg=N1 W5 top:medium" "$(last_ask)"
+assert_contains "route-step ask repeats the ticket, scope, rule and rung" "ACME-11704 leg=N1 W5 top:medium" "$(last_ask)"
 assert_contains "route-step ask names the reason" "review a difficult design" "$(last_ask)"
-printf '%s\n' kind=route-step ticket=leg=N2 rule=W6 rung=top:high reason=edited chief=HIMMEL-route-chief > "$Q/step.req.pending"
+printf '%s\n' kind=route-step ticket=ACME-11705 leg=N2 rule=W6 rung=top:high reason=edited chief=HIMMEL-route-chief > "$Q/step.req.pending"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "route-step go is asked once" 1 "$(n_lines bypass-ask "$D/kinds")"
-assert_contains "route-step go preserves the asked values in one grant" "STEP-GRANT step ticket=leg=N1 rule=W5 rung=top:medium go=$CODE v=1 ts=" "$(cat "$D/route-grants.log" 2>/dev/null)"
+assert_contains "route-step go preserves the asked values in one grant" "STEP-GRANT step ticket=ACME-11704 leg=N1 rule=W5 rung=top:medium go=$CODE v=1 ts=" "$(cat "$D/route-grants.log" 2>/dev/null)"
 assert_eq "route-step go does not run either launcher path" no "$([ -e "$D/dry.args" ] || [ -e "$D/launch.args" ] && echo yes || echo no)"
-out=$(HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket --leg N1 --step +1 --authority operator:step --no-lanes)
+out=$(HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router accepts the daemon grant" top:medium "$(jq -r '.step.to' <<<"$out")"
 route_request leg=N2 top:medium "reuse the request ID"
 wait_for "$Q/daemon.log" "REFUSED route-step grant ID already issued"
@@ -1726,7 +1726,7 @@ stop
 setup_repo step-recover
 route_request leg=N1 top:medium "recover an issued grant"
 mv "$Q/step.req" "$Q/step.req.pending"
-printf '%s\n' 'STEP-GRANT step ticket=leg=N1 rule=W5 rung=top:medium go=ABC234 v=1 ts=2026-12-01T22:40:29Z host=fixture.local source=bypass-service kind=step-grant' > "$D/route-grants.log"
+printf '%s\n' 'STEP-GRANT step ticket=ACME-11704 leg=N1 rule=W5 rung=top:medium go=ABC234 v=1 ts=2026-12-01T22:40:29Z host=fixture.local source=bypass-service kind=step-grant' > "$D/route-grants.log"
 start_route
 wait_for "$Q/daemon.log" "RECOVERED step.req"
 assert_eq "restart archives an already issued route-step as done" yes "$([ -f "$Q/step.req.done" ] && echo yes || echo no)"
@@ -1786,7 +1786,7 @@ CODE=$(route_code)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "the daemon ignores the grant override without the fixture flag" yes "$([ -s "$D/home/.himmel/state/bypass-service/route-grants.log" ] && [ ! -e "$D/override.log" ] && echo yes || echo no)"
-out=$(HOME="$D/home" USERPROFILE="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket --leg N1 --step +1 --authority operator:step --no-lanes)
+out=$(HOME="$D/home" USERPROFILE="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router and daemon use the same fixed grant file" "0 top:medium" "$? $(jq -r '.step.to' <<<"$out")"
 stop
 
