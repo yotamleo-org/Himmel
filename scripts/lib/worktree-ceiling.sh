@@ -37,34 +37,16 @@ _wtc_value() {
 wtc_ceiling() { _wtc_value HIMMEL_WORKTREE_CEILING "$WTC_DEFAULT_CEILING"; }
 wtc_alarm() { _wtc_value HIMMEL_WORKTREE_ALARM "$WTC_DEFAULT_ALARM"; }
 
-_wtc_root() {
-    local common gitdir cand tracked
-    common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
-    gitdir=$(git -C "$1" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 1
-    if [ "$gitdir" = "$common" ]; then
-        git -C "$1" rev-parse --show-toplevel 2>/dev/null && return
-        return 1
-    fi
-    [ "${common##*/}" = .git ] || return 1
-    cand=$(cd "$common/.." 2>/dev/null && pwd -P) || return 1
-    [ "$(git -C "$cand" rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$common" ] || return 1
-    [ "$(git -C "$cand" rev-parse --show-toplevel 2>/dev/null)" = "$cand" ] || return 1
-    tracked=$(git -C "$cand" ls-files 2>/dev/null | sed -n 1p)
-    [ -n "$tracked" ] && [ -e "$cand/$tracked" ] || return 1
-    printf '%s\n' "$cand"
-}
-
-wtc_primary() { _wtc_root .; }
-
 wtc_live_count() {
-    local primary="${1:-}" list t3 t3p
-    [ -n "$primary" ] || primary=$(wtc_primary) || return 1
-    primary=$(_wtc_root "$primary") || return 1
-    list=$(set -o pipefail; git -C "$primary" worktree list --porcelain -z | tr '\0' '\n') || return 1
+    local list t3 t3p
+    list=$(set -o pipefail; git -C "${1:-.}" worktree list --porcelain -z | tr '\0' '\n') || return 1
     t3="$HOME/.t3/worktrees"
     t3p=$(cd "$t3" 2>/dev/null && pwd -P) || t3p="$t3"
-    printf '%s\n' "$list" | awk -v a="$primary/.claude/worktrees/" -v b="$t3/" -v c="$t3p/" '
-        { for (i = 1; i <= 3; i++) { r = (i == 1 ? a : i == 2 ? b : c); if (index($0, "worktree " r) == 1) { n++; break } } }
+    printf '%s\n' "$list" | awk -v a="/.claude/worktrees/" -v b="$t3/" -v c="$t3p/" '
+        index($0, "worktree ") == 1 {
+            p = substr($0, 10)
+            if (index(p, a) > 0 || index(p, b) == 1 || index(p, c) == 1) n++
+        }
         END { print n + 0 }'
 }
 

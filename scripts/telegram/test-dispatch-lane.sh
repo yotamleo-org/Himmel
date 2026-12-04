@@ -573,7 +573,7 @@ WT_LIST=$(git -C "$REPO" worktree list --porcelain) || { echo "setup: worktree l
 LIVE_ROOT=$(awk -v p="worktree $REPO/.claude/worktrees/" 'index($0, p) == 1 { n++ } END { print n + 0 }' <<<"$WT_LIST")
 mkdir -p "$REPO/subdir/nested"
 printf '{"policy":{"HIMMEL_WORKTREE_CEILING":%s}}\n' "$LIVE_ROOT" > "$TMP/himmelcfg/config.json"
-git -C "$REPO" branch ceil-shared
+git -C "$REPO" branch ceil-shared || { echo "setup: creating the ceil-shared branch failed" >&2; exit 1; }
 run bash "$DISPATCH" --lane stub --brief-file "$BRIEF" --name ceilsub --cwd "$REPO/subdir/nested"
 if [ "$RC" -ne 0 ] && contains "$OUT" "worktree ceiling reached ($LIVE_ROOT live >= $LIVE_ROOT)" \
    && [ ! -e "$REPO/.claude/worktrees/stub+ceilsub" ] && [ ! -e "$REPO/subdir/nested/.claude" ]; then ok "ceiling: a subdirectory cwd counts the primary's worktrees and refuses"; else bad "ceiling from a subdirectory (rc=$RC live=$LIVE_ROOT out=$OUT)"; fi

@@ -32,9 +32,7 @@ REPO="$TMP/repo"
 git init -q -b main "$REPO"
 git -C "$REPO" config user.email t@t.invalid
 git -C "$REPO" config user.name t
-printf 'x\n' > "$REPO/tracked.txt"
-git -C "$REPO" add tracked.txt
-git -C "$REPO" commit -q -m init
+git -C "$REPO" commit -q --allow-empty -m init
 mkdir -p "$REPO/.claude/worktrees" "$HOME/.t3/worktrees/proj" "$TMP/elsewhere"
 
 nocfg
@@ -104,7 +102,7 @@ mkdir -p "$SEP/.claude/worktrees" "$SEP/sub"
 git -C "$SEP" worktree add -q -b sa "$SEP/.claude/worktrees/sa" || { echo "setup: separate-git-dir worktree add failed" >&2; exit 1; }
 check "a separate-git-dir primary counts its worktrees" 1 "$(cli count --primary "$SEP")"
 check "a subdirectory of a separate-git-dir primary counts the same" 1 "$(cli count --primary "$SEP/sub")"
-check "a linked worktree of a separate-git-dir repository has no primary to count" 1 "$(cli count --primary "$SEP/.claude/worktrees/sa" >/dev/null 2>&1; echo $?)"
+check "a linked worktree of a separate-git-dir repository counts the same" 1 "$(cli count --primary "$SEP/.claude/worktrees/sa")"
 
 META="$TMP/meta"
 REAL="$TMP/real"
@@ -118,10 +116,26 @@ git -C "$REAL" commit -q -m init
 mkdir -p "$REAL/.claude/worktrees"
 git -C "$REAL" worktree add -q -b ra "$REAL/.claude/worktrees/ra" || { echo "setup: dot-git-named separate-git-dir worktree add failed" >&2; exit 1; }
 check "a separate git dir named .git has its checkout counted" 1 "$(cli count --primary "$REAL")"
-check "a linked worktree of a separate git dir named .git is not counted under the metadata folder" 1 "$(cli count --primary "$REAL/.claude/worktrees/ra" >/dev/null 2>&1; echo $?)"
+check "a linked worktree of a separate git dir named .git is counted, not the metadata folder" 1 "$(cli count --primary "$REAL/.claude/worktrees/ra")"
+check "the metadata folder of a separate git dir named .git counts the same" 1 "$(cli count --primary "$META")"
 cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":1}}'
-check "check refuses to guess for such a linked worktree" 1 "$(cli check --primary "$REAL/.claude/worktrees/ra" >/dev/null 2>&1; echo $?)"
+check "check refuses at the ceiling from such a linked worktree" 1 "$(cli check --primary "$REAL/.claude/worktrees/ra" >/dev/null 2>&1; echo $?)"
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":2}}'
+check "check passes under the ceiling from such a linked worktree" 0 "$(cli check --primary "$REAL/.claude/worktrees/ra" >/dev/null 2>&1; echo $?)"
 nocfg
+
+DEL="$TMP/del"
+git init -q -b main "$DEL"
+git -C "$DEL" config user.email t@t.invalid
+git -C "$DEL" config user.name t
+printf 'x\n' > "$DEL/first.txt"
+git -C "$DEL" add first.txt
+git -C "$DEL" commit -q -m init
+mkdir -p "$DEL/.claude/worktrees"
+git -C "$DEL" worktree add -q -b da "$DEL/.claude/worktrees/da" || { echo "setup: worktree add in the deleted-file repository failed" >&2; exit 1; }
+rm -f "$DEL/first.txt"
+check "a primary whose first tracked file is deleted counts its worktrees" 1 "$(cli count --primary "$DEL")"
+check "a linked worktree of that primary counts the same" 1 "$(cli count --primary "$DEL/.claude/worktrees/da")"
 
 check "count from inside a linked worktree finds the same primary" 3 "$(cd "$REPO/.claude/worktrees/a" && cli count)"
 
