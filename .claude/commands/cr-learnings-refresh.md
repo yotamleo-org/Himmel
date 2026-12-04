@@ -36,6 +36,12 @@ changes go through a chief GO with an opus judge.
    one exists, and a `learning_match` regex so the next refresh attributes it. A
    learning that merely restates a rule a shell-lint check or `.coderabbit.yaml`
    instruction already enforces is NOT a new class — note the coverage instead.
+   For an existing class raised again by CodeRabbit, verify that this instance
+   is a real defect, not a known rebuttal or an unverified learning. Read
+   `marketplace/plugins/pstack/skills/correct/SKILL.md` for that class and route
+   its structural correction into the existing restructure ticket or cadence
+   proposal. Keep the entry until the implementation PR proves the check on
+   historical evidence and a correct control.
 4. Do not finish while any `STALE` row is undeleted. Record each row's decision
    (deleted / kept with reason / new class id) in the worker doc, not in the CSV or
    the JSON. Deleting in the CodeRabbit UI does not change the CSV you already

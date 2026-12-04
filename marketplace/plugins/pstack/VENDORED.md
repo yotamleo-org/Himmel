@@ -29,7 +29,7 @@ Paths below are relative to this directory; upstream paths are relative to
 
 | path | upstream path | deviation beyond the header |
 |---|---|---|
-| `skills/correct/SKILL.md` | `pstack/skills/correct/SKILL.md` | none |
+| `skills/correct/SKILL.md` | `pstack/skills/correct/SKILL.md` | description narrowed to explicit or adjudicated use; existing known-findings class and prior real evidence for review routing; ticket/worktree scope; proof on historical ordinary mistake and valid control (benign defensive invariant for security); exceptions use approved ceilings ledger; retire catalog entry only after structural CI/local proof, no direct agent instruction table edits |
 | `skills/reframe/SKILL.md` | `pstack/skills/reframe/SKILL.md` | added paragraph: respect the canonical glossary and leave materially different goal choices to the operator; intake produces a draft, not a ticket write or implementation |
 | `skills/sharpen/SKILL.md` | `pstack/skills/sharpen/SKILL.md` | added paragraph preserving approved scope, proposing rather than running experiments during refinement, keeping product choices with the operator and stopping once the draft has methods and proof |
 | `skills/blast-radius/SKILL.md` | `pstack/skills/blast-radius/SKILL.md` | references to unshipped how, why, arena and unslop replaced by standalone sentences; the arena alternative names himmel-ops:fanout (HIMMEL-5815) |
@@ -75,7 +75,7 @@ seven were compared before re-copying: only `principle-explain-the-number` has
 new upstream content; its change is not mislabeled as a local deviation.
 
 The manifest, README, plugin manifest, drift/prerequisite test and this document
-are himmel-owned. The plugin version is 0.1.13; the version increases with each
+are himmel-owned. The plugin version is 0.1.14; the version increases with each
 plugin change. The plugin remains a local subset, with no upstream hooks,
 agents, autonomous skills, runtime npm packages or whole-plugin install. The
 upstream harness map is informational: himmel's chief, lane, model and tool
