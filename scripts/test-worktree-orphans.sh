@@ -243,8 +243,11 @@ rm -f "$TMP_ROOT/himmelcfg/config.json"
 
 mkdir -p "$TMP_ROOT/t3home/.t3/worktrees/proj"
 git -C "$REPO" worktree add -q -b fix/t3-live "$TMP_ROOT/t3home/.t3/worktrees/proj/t3live" >/dev/null 2>&1 || { echo "setup: t3 worktree add failed" >&2; exit 1; }
-out=$(HOME="$TMP_ROOT/t3home" HIMMEL_WORKTREE_ALARM=1 WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
-expect "5c: a t3 worktree counts toward the alarm" "$out" grepq "$out" -E "^CEILING [0-9]+/100 worktrees \(alarm at 1\)"
+CLAUDE_LIVE=$(git -C "$REPO" worktree list --porcelain | grep -c "^worktree $REPO/.claude/worktrees/" || true)
+out=$(HOME="$TMP_ROOT/t3home" HIMMEL_WORKTREE_ALARM=$((CLAUDE_LIVE + 1)) WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
+expect "5c: a t3 worktree counts toward the alarm" "$out" grepq "$out" -E "^CEILING $((CLAUDE_LIVE + 1))/100 worktrees \(alarm at $((CLAUDE_LIVE + 1))\)"
+out=$(HOME="$TMP_ROOT/t3home" HIMMEL_WORKTREE_ALARM=$((CLAUDE_LIVE + 2)) WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
+expect_not "5c: the alarm holds one past the combined count" "$out" grepq "$out" "^CEILING"
 git -C "$REPO" worktree remove --force "$TMP_ROOT/t3home/.t3/worktrees/proj/t3live" >/dev/null 2>&1 || true
 git -C "$REPO" branch -d fix/t3-live >/dev/null 2>&1 || true
 

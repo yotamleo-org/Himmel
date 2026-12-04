@@ -871,7 +871,7 @@ export function seedWorktreeLocal(primary: string, worktree: string): void {
 
 export function refuseAtWorktreeCeiling(primary: string, env: Record<string, string | undefined> = process.env): string | undefined {
   const r = Bun.spawnSync([BASH_BIN, join(REPO_ROOT, "scripts", "lib", "worktree-ceiling.sh"), "check", "--primary", primary, "--label", "spawn-claudex"], { stdout: "pipe", stderr: "pipe", env: env as Record<string, string> });
-  return r.exitCode === 0 ? undefined : r.stderr.toString().trim();
+  return r.exitCode === 0 ? undefined : r.stderr.toString().trim() || `spawn-claudex: worktree ceiling check failed (exit ${r.exitCode})`;
 }
 
 export async function runClaudexSharedDispatch(p: {

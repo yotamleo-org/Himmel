@@ -46,6 +46,7 @@ wtc_primary() {
 wtc_live_count() {
     local primary="${1:-}" list t3 t3p
     [ -n "$primary" ] || primary=$(wtc_primary) || return 1
+    primary=$(cd "$primary" 2>/dev/null && pwd -P) || return 1
     list=$(set -o pipefail; git -C "$primary" worktree list --porcelain -z | tr '\0' '\n') || return 1
     t3="$HOME/.t3/worktrees"
     t3p=$(cd "$t3" 2>/dev/null && pwd -P) || t3p="$t3"

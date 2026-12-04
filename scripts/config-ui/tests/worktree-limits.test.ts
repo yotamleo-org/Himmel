@@ -45,8 +45,8 @@ test("worktree limits: the fleet cap card shows both limits read-only with their
   const html: string = renderFleetCap({ data: card, error: null });
   expect(html).toContain("HIMMEL_WORKTREE_CEILING");
   expect(html).toContain("HIMMEL_WORKTREE_ALARM");
-  expect(html).toContain("1000");
-  expect(html).toContain("config.json");
+  expect(html).toContain("now: 1000 · default: 100 · set in the machine settings");
+  expect(html).toContain("now: 70 · default: 70 · not set");
   expect(html).not.toMatch(/<input(?![^>]*readonly)[^>]*data-wt/);
   const plain: string = renderFleetCap({ data: card, error: null }, true);
   expect(plain).toContain("1000");

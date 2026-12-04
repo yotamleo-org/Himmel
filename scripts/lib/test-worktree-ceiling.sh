@@ -74,6 +74,11 @@ check "a t3 worktree counts with the claude ones" 3 "$(cli count --primary "$REP
 git -C "$REPO" worktree add -q -b e "$TMP/elsewhere/e"
 check "a worktree outside both roots does not count" 3 "$(cli count --primary "$REPO")"
 
+ln -s "$REPO" "$TMP/repo-alias"
+check "a trailing-slash primary counts the same" 3 "$(cli count --primary "$REPO/")"
+check "a symlinked primary counts the same" 3 "$(cli count --primary "$TMP/repo-alias")"
+check "a relative primary counts the same" 3 "$(cd "$TMP" && cli count --primary repo)"
+
 check "count from inside a linked worktree finds the same primary" 3 "$(cd "$REPO/.claude/worktrees/a" && cli count)"
 
 check "check passes under the ceiling" 0 "$(cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
