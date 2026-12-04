@@ -56,7 +56,7 @@
       "kind": "commit_head",
       "mode": "pin",
       "tracked_repo": "ayghri/i-have-adhd",
-      "pinned_commit": "08ef2113990e2578f5f3097763211f0d53dc0f87",
+      "pinned_commit": "1ecea1993b7fce257ffbd686c070948b5e07eda6",
       "tier": "B",
       "note": "Vendored at marketplace/plugins/i-have-adhd (VENDORED.md records the same commit); upstream publishes no release tag, so the row is a commit pin. Repair is a reviewed re-copy at the new commit."
     },
