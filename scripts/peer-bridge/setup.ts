@@ -31,7 +31,7 @@ import { badHost } from "./egress";
 import { STATION_NAME_RE, SUITE_PATH_RE } from "./envelope";
 import { BOT_ID_RE, PEER_NAME_RE, TOKEN_RE, botIdFromToken, configDir, peerDir, peersFile, stateDir } from "./ids";
 import { sanitize } from "./sanitize";
-import { currentSigningKey, fingerprint, keyId, keygen, keygenActivate, keygenRotate, publicKeyOf, type KeyInfo } from "./sign";
+import { currentSigningKey, fingerprint, keyId, keygen, keygenActivate, keygenRotate, pqPublicKeyOf, publicKeyOf, type KeyInfo } from "./sign";
 import { PeerTelegram, TelegramError } from "./telegram";
 
 export class SetupError extends Error {
@@ -365,12 +365,12 @@ export async function stationName(name: string, deps: Deps): Promise<void> {
 }
 
 const showKey = (what: string, k: KeyInfo, deps: Deps) =>
-  deps.out(`${what}\n  public key:  ${k.pub}\n  key id:      ${k.id}\n  fingerprint: ${k.fingerprint}\nGive the public key to the peer's operator; read the fingerprint to them by call or another messenger, never over the group.`);
+  deps.out(`${what}\n  public key:  ${k.pub}\n  pq key:      ${k.pqPub}\n  key id:      ${k.id}\n  fingerprint: ${k.fingerprint}\nGive the public keys to the peer's operator; read the fingerprint to them by call or another messenger, never over the group.`);
 
 function currentKey(): KeyInfo {
   const k = currentSigningKey();
-  const pub = publicKeyOf(k.path);
-  return { id: k.id, pub, fingerprint: fingerprint(pub) };
+  const pub = publicKeyOf(k.path), pqPub = pqPublicKeyOf(k.pqPath);
+  return { id: k.id, pub, pqPub, fingerprint: fingerprint(pub, pqPub) };
 }
 
 export async function keygenCmd(mode: "new" | "rotate" | "activate" | "show", deps: Deps): Promise<void> {
@@ -387,36 +387,36 @@ export async function keygenCmd(mode: "new" | "rotate" | "activate" | "show", de
   if (mode !== "show") await recordPairing(deps);
 }
 
-export async function trust(peer: string, name: string, pub: string, deps: Deps): Promise<void> {
+export async function trust(peer: string, name: string, pub: string, pqPub: string, deps: Deps): Promise<void> {
   guard(deps);
-  await trustKey(peer, name, pub, deps);
+  await trustKey(peer, name, pub, pqPub, deps);
 }
 
-async function trustKey(peer: string, name: string, pub: string, deps: Deps): Promise<void> {
+async function trustKey(peer: string, name: string, pub: string, pqPub: string, deps: Deps): Promise<void> {
   if (!PEER_NAME_RE.test(peer)) refuse("peer name must match ^[a-z0-9][a-z0-9-]{0,31}$");
   checkStationName(name, deps);
   const cfg = parsePeers(loadRaw().bytes);
   const host = deps.hostname ?? osHostname();
   const words = (rule: string): string => {
     if (rule === "unknown-peer") return `unknown peer ${peer}; run setup.ts add first`;
-    if (rule === "key-shape") return "the public key must be 32 bytes in base64";
-    if (rule === "already-trusted") return `key ${keyId(pub)} is already trusted`;
+    if (rule === "key-shape") return "the public keys must be 32-byte Ed25519 and 1312-byte ML-DSA-44 in base64 (key-shape)";
+    if (rule === "already-trusted") return `key ${keyId(pub, pqPub)} is already trusted`;
     if (rule === "two-keys") return "two keys are already trusted; untrust one first";
     if (rule === "name-differs") return `${peer} is already trusted as ${cfg.peers[peer].theirs.stationName}; untrust it first to change the name`;
     return `refused: ${rule}`;
   };
-  const rule = trustRefusal(cfg, peer, name, pub, host, {});
+  const rule = trustRefusal(cfg, peer, name, pub, pqPub, host, {});
   if (rule !== null) refuse(words(rule));
-  deps.out(`fingerprint of this key: ${fingerprint(pub)}`);
+  deps.out(`fingerprint of this key: ${fingerprint(pub, pqPub)}`);
   const typed = (await deps.ask("Type the fingerprint the peer's operator read to you out of band: ")).toLowerCase().replace(/\s+/g, "");
-  if (typed !== fingerprint(pub).replace(/ /g, "")) refuse("the fingerprint does not match; nothing was written");
+  if (typed !== fingerprint(pub, pqPub).replace(/ /g, "")) refuse("the fingerprint does not match; nothing was written");
   try {
-    await addTrustedKey(peersFile(), peer, name, pub, { hostname: host, ...lockClock(deps), log: deps.out });
+    await addTrustedKey(peersFile(), peer, name, pub, pqPub, { hostname: host, ...lockClock(deps), log: deps.out });
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
     refuse(e.message === "busy" ? "peers.json is locked by another writer; run it again" : words(e.message));
   }
-  deps.out(`trusted ${peer} as ${name} with key ${keyId(pub)}; the running poller picks this up by itself`);
+  deps.out(`trusted ${peer} as ${name} with key ${keyId(pub, pqPub)}; the running poller picks this up by itself`);
 }
 
 async function requestCard(peer: string, deps: Deps): Promise<string> {
@@ -454,7 +454,7 @@ export async function pair(peer: string, name: string | undefined, card: string 
   let k: KeyInfo;
   try { k = currentKey(); } catch { k = keygen(); deps.out("created the station key"); }
   await recordPairing(deps);
-  deps.out(`pairing card: if the tap does not reach them, give this line to ${peer}'s operator for their \`setup.ts pair <peer> --card\`:\n${pairCard(station, k.pub)}`);
+  deps.out(`pairing card: if the tap does not reach them, give this line to ${peer}'s operator for their \`setup.ts pair <peer> --card\`:\n${pairCard(station, k.pub, k.pqPub)}`);
   deps.out(`fingerprint: ${k.fingerprint}\nRead the fingerprint to the peer's operator by call or another messenger, never over the group.`);
   deps.out(await requestCard(peer, deps));
   if (card === undefined) {
@@ -462,8 +462,8 @@ export async function pair(peer: string, name: string | undefined, card: string 
     return;
   }
   const m = parseCard(card.trim());
-  if (!m) refuse("their card must be one line: #pair station=<name> key=<public key>");
-  await trustKey(peer, m.station, m.pub, deps);
+  if (!m) refuse("their card must be one line: #pair station=<name> key=<ed25519 key> pq=<mldsa44 key>");
+  await trustKey(peer, m.station, m.pub, m.pqPub, deps);
 }
 
 export async function untrust(peer: string, key: string | undefined, deps: Deps): Promise<void> {
@@ -597,14 +597,14 @@ async function main(): Promise<void> {
     else if (cmd === "dm" && args.length === 0) await dm(deps);
     else if (cmd === "pair" && (args.length === 1 || args.length === 2) && !args.some(a => a.startsWith("--"))) await pair(args[0], args[1], undefined, deps);
     else if (cmd === "pair" && (args.length === 3 || args.length === 4) && args.at(-2) === "--card" && !args.slice(0, -2).some(a => a.startsWith("--"))) await pair(args[0], args.length === 4 ? args[1] : undefined, args.at(-1), deps);
-    else if (cmd === "trust" && args.length === 3) await trust(args[0], args[1], args[2], deps);
+    else if (cmd === "trust" && args.length === 4) await trust(args[0], args[1], args[2], args[3], deps);
     else if (cmd === "untrust" && args.length === 1) await untrust(args[0], undefined, deps);
     else if (cmd === "untrust" && args.length === 3 && args[1] === "--key") await untrust(args[0], args[2], deps);
     else if (cmd === "allow-suite" && args.length === 3) await allowSuite(args[0], args[1], args[2], deps);
     else if (cmd === "deny-suite" && args.length === 2) await denySuite(args[0], args[1], deps);
     else if (cmd === "kill" && args.length === 1) await kill(args[0], deps);
     else if (cmd === "unkill" && args.length === 1) await unkill(args[0], deps);
-    else { console.error("usage: setup.ts add <peer> --peer-bot-id N [--operator-bot-id N] [--peer-username U] | confirm <peer> <chatId> | remove <peer> | uninstall | runner | dm | station-name <name> | keygen [--rotate|--activate|--show] | pair <peer> [<station-name>] [--card '<card>'] | trust <peer> <station-name> <pubkey-b64> | untrust <peer> [--key <id>] | allow-suite <peer> <alias> <path> | deny-suite <peer> <alias> | kill <peer> | unkill <peer>"); process.exit(2); }
+    else { console.error("usage: setup.ts add <peer> --peer-bot-id N [--operator-bot-id N] [--peer-username U] | confirm <peer> <chatId> | remove <peer> | uninstall | runner | dm | station-name <name> | keygen [--rotate|--activate|--show] | pair <peer> [<station-name>] [--card '<card>'] | trust <peer> <station-name> <ed25519-pubkey-b64> <mldsa44-pubkey-b64> | untrust <peer> [--key <id>] | allow-suite <peer> <alias> <path> | deny-suite <peer> <alias> | kill <peer> | unkill <peer>"); process.exit(2); }
   } catch (e) {
     if (e instanceof SetupError) { console.error(`setup: ${e.message}`); process.exit(3); }
     throw e;

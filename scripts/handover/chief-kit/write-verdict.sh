@@ -220,7 +220,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
 
 usage() {
-    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
+    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
     exit 2
 }
@@ -234,7 +234,7 @@ case "$QID" in
     dsk[0-9]*) echo "write-verdict: refusing - dsk qids are the judge desk's and are never written" >&2; exit 3 ;;
 esac
 shift 3
-LANE=0 EVIDENCE="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0 RULING="" RULING_SET=0
+LANE=0 EVIDENCE="" EVIDENCE_ORIG="" EV_SNAP="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" PROVIDER="" PROVIDER_SET=0 THREAD_ID="" THREAD_ID_SET=0 VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0 RULING="" RULING_SET=0
 ROUTE_ID=none ROUTE_SET=0 ROUTE_SESSION=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -243,6 +243,8 @@ while [ "$#" -gt 0 ]; do
         --open-threads-ok) [ "$#" -ge 2 ] || usage; THREADS_OK=$2; THREADS_OK_SET=1; shift 2 ;;
         --model) [ "$#" -ge 2 ] || usage; MODEL=$2; shift 2 ;;
         --effort) [ "$#" -ge 2 ] || usage; EFFORT=$2; shift 2 ;;
+        --provider) [ "$#" -ge 2 ] || usage; PROVIDER=$2; PROVIDER_SET=1; shift 2 ;;
+        --thread-id) [ "$#" -ge 2 ] || usage; THREAD_ID=$2; THREAD_ID_SET=1; shift 2 ;;
         --route-id) [ "$#" -ge 2 ] || usage; ROUTE_ID=$2; ROUTE_SET=1; shift 2 ;;
         --bind-reviewed)
             [ "$#" -ge 2 ] || usage
@@ -364,8 +366,8 @@ fi
 if [ "$PRBIND" -eq 1 ]; then
     [ "$ROUTE_SET" -eq 0 ] || { echo "write-verdict: --bind inherits the source verdict's route id" >&2; exit 2; }
     if [ "$ANSWER" != GO ] || [ -n "$EVIDENCE" ] || [ -n "$BRANCH" ] || [ -n "$BIND" ] || [ -n "$DNOOP" ] || [ -n "$PRIOR" ] \
-            || [ -n "$RESIDUAL_OF" ] || [ -n "$MODEL" ] || [ -n "$EFFORT" ] || [ "$NAME_SET" -eq 1 ] || [ "$THREADS_OK_SET" -eq 1 ]; then
-        echo "write-verdict: --bind records a GO from an existing branch GO only: pass <qid> GO <head> --bind --pr <n> [--repo <owner/name>], with no --evidence-file, --judge, --branch, --model, --effort, --prior, --residual-of, --bind-reviewed, --delta-noop or --open-threads-ok" >&2
+            || [ -n "$RESIDUAL_OF" ] || [ -n "$MODEL" ] || [ -n "$EFFORT" ] || [ "$PROVIDER_SET" -eq 1 ] || [ "$THREAD_ID_SET" -eq 1 ] || [ "$NAME_SET" -eq 1 ] || [ "$THREADS_OK_SET" -eq 1 ]; then
+        echo "write-verdict: --bind records a GO from an existing branch GO only: pass <qid> GO <head> --bind --pr <n> [--repo <owner/name>], with no --evidence-file, --judge, --branch, --model, --effort, --provider, --thread-id, --prior, --residual-of, --bind-reviewed, --delta-noop or --open-threads-ok" >&2
         exit 2
     fi
     NAME="bind-pr$PR-$HEAD"
@@ -386,6 +388,22 @@ if [ "$PRBIND" -eq 0 ]; then
 # A flag wins; an in-process judge call has no model env, so it passes the flags.
 [ -n "$MODEL" ] || MODEL=${HIMMEL_VERDICT_MODEL:-}
 [ -n "$EFFORT" ] || EFFORT=${HIMMEL_VERDICT_EFFORT:-${CLAUDE_CODE_EFFORT_LEVEL:-}}
+[ "$PROVIDER_SET" -eq 1 ] || PROVIDER=${HIMMEL_VERDICT_PROVIDER:-}
+[ "$THREAD_ID_SET" -eq 1 ] || THREAD_ID=${T3_THREAD_ID:-}
+if [ -n "$PROVIDER" ] || [ "$PROVIDER_SET" -eq 1 ]; then
+    case "$PROVIDER" in
+        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*)
+            echo "write-verdict: --provider must be 1-64 chars of [A-Za-z0-9._-] (got '$PROVIDER')" >&2; exit 2 ;;
+    esac
+    [ "${#PROVIDER}" -le 64 ] || { echo "write-verdict: --provider exceeds 64 chars" >&2; exit 2; }
+fi
+if [ -n "$THREAD_ID" ] || [ "$THREAD_ID_SET" -eq 1 ]; then
+    case "$THREAD_ID" in
+        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:-]*|*..*)
+            echo "write-verdict: --thread-id must be 1-128 chars of [A-Za-z0-9._:-] with no '..' (got '$THREAD_ID')" >&2; exit 2 ;;
+    esac
+    [ "${#THREAD_ID}" -le 128 ] || { echo "write-verdict: --thread-id exceeds 128 chars" >&2; exit 2; }
+fi
 for wv_f in model:"$MODEL" effort:"$EFFORT"; do
     case "${wv_f#*:}" in
         ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/\[\]-]*)
@@ -489,6 +507,15 @@ if [ ! -f "$EVIDENCE" ] || [ ! -r "$EVIDENCE" ] || [ ! -s "$EVIDENCE" ]; then
     echo "write-verdict: evidence file '$EVIDENCE' is missing, unreadable, not a regular file or empty" >&2
     exit 2
 fi
+EVIDENCE_ORIG=$EVIDENCE
+EV_SNAP=$(mktemp "${TMPDIR:-$SCRATCH}/write-verdict-ev.XXXXXX") || { echo "write-verdict: cannot create a temp evidence snapshot" >&2; exit 5; }
+trap 'rm -f "$EV_SNAP"' EXIT
+cat "$EVIDENCE_ORIG" > "$EV_SNAP" || { echo "write-verdict: cannot snapshot evidence file '$EVIDENCE_ORIG'" >&2; exit 5; }
+if [ ! -s "$EV_SNAP" ]; then
+    echo "write-verdict: evidence file '$EVIDENCE_ORIG' is empty" >&2
+    exit 2
+fi
+EVIDENCE=$EV_SNAP
 # a record is text. A NUL or other control byte (tab, LF and CR
 # stay) would make every consumer's whole-file read refuse the record.
 if [ "$(wc -c < "$EVIDENCE")" != "$(LC_ALL=C tr -d '\000-\010\013\014\016-\037\177' < "$EVIDENCE" | wc -c)" ]; then
@@ -526,8 +553,8 @@ if grep -Eq '^\*\*(GO|NO-GO)\*\*' "$EVIDENCE"; then
     echo "write-verdict: the evidence carries a bold **GO** / **NO-GO** verdict line; the writer emits the one verdict line" >&2
     exit 2
 fi
-if grep -Eq '^(model|effort):' "$EVIDENCE"; then
-    echo "write-verdict: the evidence carries a model: or effort: line; pass --model / --effort and the writer records them" >&2
+if grep -Eq '^(model|effort|provider):' "$EVIDENCE"; then
+    echo "write-verdict: the evidence carries a model:, effort: or provider: line; pass --model / --effort / --provider and the writer records them" >&2
     exit 2
 fi
 if grep -Eq '^(route_id|route-session):' "$EVIDENCE"; then
@@ -592,8 +619,16 @@ case "$(printf '%s' "${HIMMEL_CONSOLE_RELAY:-}" | tr '[:upper:]' '[:lower:]' | t
         echo "write-verdict: refusing - this is a chief relay (HIMMEL_CONSOLE_RELAY is set); a relay never writes a verdict." >&2
         exit 3 ;;
 esac
-SESSION=${CLAUDE_CODE_SESSION_ID:-unknown}
-case "$SESSION" in *[!A-Za-z0-9-]*) SESSION=invalid ;; esac
+if [ "$THREAD_ID_SET" -eq 1 ] && [ -n "$THREAD_ID" ]; then
+    SESSION="t3:$THREAD_ID"
+elif [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+    SESSION=$CLAUDE_CODE_SESSION_ID
+    case "$SESSION" in *[!A-Za-z0-9-]*) SESSION=invalid ;; esac
+elif [ -n "$THREAD_ID" ]; then
+    SESSION="t3:$THREAD_ID"
+else
+    SESSION=unknown
+fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/go-gate.sh
@@ -705,7 +740,7 @@ if [ "$PRBIND" -eq 1 ]; then
     fi
     BIND_FROM=${bsrc##*/}
     BIND_SHA=$(printf '%s' "$bsnap" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1) # swallow-ok: an empty digest is refused just below
-    BRANCH=$(bind_field "$bsnap" branch) MODEL=$(bind_field "$bsnap" model) EFFORT=$(bind_field "$bsnap" effort)
+    BRANCH=$(bind_field "$bsnap" branch) MODEL=$(bind_field "$bsnap" model) EFFORT=$(bind_field "$bsnap" effort) PROVIDER=$(bind_field "$bsnap" provider)
     if [ -z "$BIND_SHA" ] || [ -z "$MODEL" ] || [ -z "$EFFORT" ]; then
         echo "write-verdict: --bind refused - the source $BIND_FROM carries no model, effort or readable bytes; nothing written" >&2
         exit 2
@@ -713,12 +748,16 @@ if [ "$PRBIND" -eq 1 ]; then
     ROUTE_ID=$(go_verdict_route_id "$bsnap") || { echo "write-verdict: --bind refused - the source route id is unreadable" >&2; exit 2; }
     if [ "$ROUTE_ID" != none ]; then
         ROUTE_SESSION=$(printf '%s' "$bsnap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
-        if ! [[ $ROUTE_SESSION =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
+        if [[ $ROUTE_SESSION =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
+            :
+        elif [[ $ROUTE_SESSION =~ ^t3:[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] && [[ $ROUTE_SESSION != *..* ]]; then
+            :
+        else
             echo "write-verdict: --bind refused - the source judge session is unreadable" >&2; exit 2
         fi
     fi
     bindbody=$(mktemp "${TMPDIR:-/tmp}/write-verdict-bind.XXXXXX") || { echo "write-verdict: cannot create a temp file" >&2; exit 5; }
-    trap 'rm -f "$bindbody"' EXIT
+    trap 'rm -f "$bindbody" "$EV_SNAP"' EXIT
     bound_body_after_header "$bsnap" > "$bindbody"
     EVIDENCE=$bindbody
 fi
@@ -853,8 +892,14 @@ until mkdir "$lockd" 2>/dev/null; do
     fi
     sleep 0.1
 done
-trap 'rm -f "$tmpf" "$bindbody" "$lockd/owner"; rmdir "$lockd" 2>/dev/null' EXIT
+trap 'rm -f "$tmpf" "$bindbody" "$EV_SNAP" "$lockd/owner"; rmdir "$lockd" 2>/dev/null' EXIT
 printf 'pid=%s at=%s\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$lockd/owner" 2>/dev/null || true
+if [ "$PRBIND" -eq 0 ] && [ -n "${EVIDENCE_ORIG:-}" ]; then
+    if [ -L "$EVIDENCE_ORIG" ] || [ ! -f "$EVIDENCE_ORIG" ] || ! cmp -s "$EVIDENCE_ORIG" "$EV_SNAP"; then
+        echo "write-verdict: evidence file '$EVIDENCE_ORIG' changed while acquiring the verdict lock - refusing" >&2
+        exit 2
+    fi
+fi
 
 # a NO-GO in <name>.md for another head is never replaced - the
 # PR may return to that head, where another judge's GO would then stand alone.
@@ -1003,6 +1048,7 @@ if ! {
     { [ "$CAUSE_SET" -eq 0 ] || printf 'nogo-cause: %s\n' "$CAUSE"; } &&
     { [ -z "$SUP_LINES" ] || printf '%s' "$SUP_LINES"; } &&
     printf 'model: %s\neffort: %s\n' "$MODEL" "$EFFORT" &&
+    { [ -z "$PROVIDER" ] || printf 'provider: %s\n' "$PROVIDER"; } &&
     printf 'route_id: %s\n' "$ROUTE_ID" &&
     { [ -z "$ROUTE_SESSION" ] || printf 'route-session: %s\n' "$ROUTE_SESSION"; } &&
     { [ "$LANE" -eq 0 ] || printf 'lane-rubric: R1-R4\n'; } &&
@@ -1044,11 +1090,20 @@ fi
 # the chief's pid) lives. only the PR's own dir (j<PR> or j<PR><a-z>, the --pr value)
 # is released; another PR's judge dir that held the evidence is left to its own verdict.
 # Best effort: the verdict is already on disk.
-jd_seg=${EVIDENCE#"$SCRATCH"/}; jd_seg=${jd_seg%%/*}
+jd_seg=${EVIDENCE_ORIG#"$SCRATCH"/}; jd_seg=${jd_seg%%/*}
 case "${PR:+$jd_seg}" in
     "j$PR"|"j$PR"[a-z])
         { [ -L "$SCRATCH/$jd_seg/.verdict-written" ] || : > "$SCRATCH/$jd_seg/.verdict-written"; } 2>/dev/null || true ;;
 esac
+if [ -n "$THREAD_ID" ] && [ -n "$EVIDENCE_ORIG" ]; then
+    t3_rhash=$(printf '%s' "$THREAD_ID" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1 | cut -c1-16) # swallow-ok: an empty hash skips best-effort .verdict-written release; the verdict is already on disk
+    t3_rpre=$(printf '%s' "$THREAD_ID" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9' '-' | sed -E 's/^-+//; s/-+$//; s/-+/-/g' | cut -c1-16)
+    t3_rpre=${t3_rpre%-}
+    [ -n "$t3_rpre" ] || t3_rpre=thread
+    if [ "${#t3_rhash}" -eq 16 ] && [ "$jd_seg" = "t3-${t3_rpre}-${t3_rhash}" ]; then
+        { [ -L "$SCRATCH/$jd_seg/.verdict-written" ] || : > "$SCRATCH/$jd_seg/.verdict-written"; } 2>/dev/null || true
+    fi
+fi
 if [ -n "$PR" ] && [ -z "$DNOOP" ] && [ "$LANE" -eq 0 ] && [ -z "$VREPO" ]; then
     jp_file=$(go_judge_pending_file "$ROOT/$SCOPE" "$PR" "$HEAD" "$QID")
     jp_at=""

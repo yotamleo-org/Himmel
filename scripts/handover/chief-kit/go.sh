@@ -192,6 +192,10 @@ GO_MODEL=""
 GO_MODEL_SET=0
 GO_EFFORT=""
 GO_EFFORT_SET=0
+GO_THREAD_ID=""
+GO_THREAD_ID_SET=0
+GO_PROVIDER=""
+GO_PROVIDER_SET=0
 CONTRACT=""
 CONTRACT_SET=0
 CHECKOUT=""
@@ -216,6 +220,14 @@ while :; do
         --effort)
             [ "$GO_EFFORT_SET" -eq 0 ] || { usage; exit 2; }
             GO_EFFORT="${2:-}"; GO_EFFORT_SET=1
+            shift 2 2>/dev/null || shift "$#" ;;
+        --thread-id)
+            [ "$GO_THREAD_ID_SET" -eq 0 ] || { usage; exit 2; }
+            GO_THREAD_ID="${2:-}"; GO_THREAD_ID_SET=1
+            shift 2 2>/dev/null || shift "$#" ;;
+        --provider)
+            [ "$GO_PROVIDER_SET" -eq 0 ] || { usage; exit 2; }
+            GO_PROVIDER="${2:-}"; GO_PROVIDER_SET=1
             shift 2 2>/dev/null || shift "$#" ;;
         --contract)
             [ "$CONTRACT_SET" -eq 0 ] || { usage; exit 2; }
@@ -315,7 +327,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # gate against, so it must use their exact rule, not a hand-rolled copy of it.
 # Fail closed: this write is sensitive enough that a broken/missing shared lib
 # must never be read as "not a worker".
-unset -f go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo 2>/dev/null || true
+unset -f go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
@@ -327,7 +339,7 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-
         || ! declare -F go_adopted_entry >/dev/null 2>&1 || ! declare -F go_verdict_line >/dev/null 2>&1 \
         || ! declare -F go_pr_qids >/dev/null 2>&1 || ! declare -F go_noop_chain >/dev/null 2>&1 \
         || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1 \
-        || ! declare -F go_supersede_of >/dev/null 2>&1 || ! declare -F go_newest_real_go >/dev/null 2>&1 \
+        || ! declare -F go_supersede_from_snap >/dev/null 2>&1 || ! declare -F go_supersede_of >/dev/null 2>&1 || ! declare -F go_newest_real_go >/dev/null 2>&1 \
         || ! declare -F go_nogo_records >/dev/null 2>&1 || ! declare -F go_nogo_cause >/dev/null 2>&1 \
         || ! declare -F go_record_sha256 >/dev/null 2>&1 || ! declare -F go_header_lines >/dev/null 2>&1 \
         || ! declare -F go_supersede_entry_ok >/dev/null 2>&1; then
@@ -518,11 +530,6 @@ fi
 # this exact head (go_trust_verdict parses it, failing closed). and
 # for this PR - a verdict that names another PR, or none, refuses. An adopted
 # repo's verdict must also name that repo.
-if [ "$TRUST_SET" -eq 1 ] && ! REASON=$(go_trust_verdict "$ROOT" "$TRUST" "$SHA" "$ANCHOR" "$PR" "$VREPO"); then
-    echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $REASON No GO written." >&2
-    exit 5
-fi
-
 # The checkout holding the PR's commits, where the NO-GO order and delta reads below ask git.
 # A himmel PR: the gated checkout. --repo: --checkout <dir>, else the first checkout whose origin names
 # $FORK under HIMMEL_FORK_ROOTS (colon list, default the harness checkout's parent) or the
@@ -556,6 +563,16 @@ elif [ "$FORK_SET" -eq 1 ]; then
         done
     done
     GITDIR=${_gfc_has:-${_gfc_first:-$PWD}}
+fi
+
+if [ "$TRUST_SET" -eq 1 ]; then
+    trust_rc=0
+    REASON=$(go_trust_verdict "$ROOT" "$TRUST" "$SHA" "$ANCHOR" "$PR" "$VREPO" "$GITDIR") || trust_rc=$?
+    if [ "$trust_rc" -ne 0 ]; then
+        echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $REASON No GO written." >&2
+        [ "$trust_rc" -ne 3 ] || exit 10
+        exit 5
+    fi
 fi
 
 # a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
@@ -609,20 +626,6 @@ if [ "$TRUST_SET" -eq 1 ]; then
         [ "$SW" = superseded ] || continue
         echo "go: NO-GO of $SQ ($SN) at ${SH:0:8} superseded by $TRUST (written $ST)" >&2
     done <<< "$SUPERSEDED"
-    if [ "$NOOP" -eq 1 ] && [ "$REAL" -ne 1 ]; then
-        if ! CHAIN=$(go_noop_chain "$NVD" "$TRUST" "$SHA"); then
-            echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $CHAIN. No GO written." >&2
-            exit 10
-        fi
-        while read -r NH NJ; do
-            [ -n "$NH" ] && [ "$NJ" != - ] || continue
-            DCLASS=$(cd "$GITDIR" && bash "$HERE/delta-class.sh" --qid "$TRUST" ${VREPO:+--repo "$VREPO"} "$NJ" "$NH" 2>/dev/null) || DCLASS=trust # swallow-ok: a failed classifier reads trust, which refuses, on this line
-            if [ "$DCLASS" != none ]; then
-                echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - its only verdict is a delta no-op, but delta-class.sh classifies the delta from '$NJ' to '$NH' as '$DCLASS' (not none). A judge must rule on this head; a no-op never carries a trust-path or judged-finding delta. No GO written." >&2
-                exit 10
-            fi
-        done <<< "$CHAIN"
-    fi
 fi
 
 # no GO for a head ready-check does not pass. Its check 4 is the
@@ -774,8 +777,12 @@ fi
 if [ "$FIX_SET" -eq 0 ]; then
     [ -n "$GO_MODEL" ] || GO_MODEL="${HIMMEL_VERDICT_MODEL:-}"
     [ -n "$GO_EFFORT" ] || GO_EFFORT="${HIMMEL_VERDICT_EFFORT:-${CLAUDE_CODE_EFFORT_LEVEL:-}}"
+    [ -n "$GO_THREAD_ID" ] || GO_THREAD_ID="${T3_THREAD_ID:-}"
+    [ -n "$GO_PROVIDER" ] || GO_PROVIDER="${HIMMEL_VERDICT_PROVIDER:-}"
     case "$GO_MODEL" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/\[\]-]*) GO_MODEL=unknown ;; esac
     case "$GO_EFFORT" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/\[\]-]*) GO_EFFORT=unknown ;; esac
+    case "$GO_THREAD_ID" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:-]*|*..*) GO_THREAD_ID="" ;; esac
+    case "$GO_PROVIDER" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) GO_PROVIDER="" ;; esac
     GO_SCRATCH=""
     if [ -r "$HERE/../../lib/himmel-tmp.sh" ]; then
         . "$HERE/../../lib/himmel-tmp.sh"
@@ -787,7 +794,8 @@ if [ "$FIX_SET" -eq 0 ]; then
     if [ -n "$GO_EVD" ] \
        && printf 'chief GO for %s PR #%s\nby: %s\nat: %s\ntrust-reviewed: %s\n' "$NWO" "$PR" "$BY" "$AT" "${TRUST:-none}" > "$GO_EVD/evidence.md" \
        && GO_WV=$(bash "$HERE/write-verdict.sh" "go-pr-$PR" GO "$SHA" --pr "$PR" --judge "chief-go-$SHA" \
-            ${VREPO:+--repo "$VREPO"} --evidence-file "$GO_EVD/evidence.md" --model "$GO_MODEL" --effort "$GO_EFFORT" 2>&1); then
+            ${VREPO:+--repo "$VREPO"} --evidence-file "$GO_EVD/evidence.md" --model "$GO_MODEL" --effort "$GO_EFFORT" \
+            ${GO_THREAD_ID:+--thread-id "$GO_THREAD_ID"} ${GO_PROVIDER:+--provider "$GO_PROVIDER"} 2>&1); then
         :
     else
         echo "go: warning - the GO is written but its verdict record was not persisted: ${GO_WV:-could not stage the evidence: the judge scratch root ${GO_SCRATCH:-is unavailable} was refused or unwritable (scripts/lib/himmel-tmp.sh refuses a RAM-backed or unreadable-type root and a HIMMEL_TMP_ROOT that is not an absolute disk path); set HIMMEL_TMP_ROOT to a disk directory and run go.sh again}" >&2

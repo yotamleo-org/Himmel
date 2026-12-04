@@ -7,7 +7,7 @@ import { alive, startIdentity } from "./chain";
 import { ALLOWANCE_S, RANGES, STATION_NAME_RE, SUITE_PATH_RE, TIMEOUT_S_MAX } from "./envelope";
 import { badHost } from "./host";
 import { BOT_ID_RE, KINDS, PEER_NAME_RE, TOKEN_RE, botIdFromToken, configDir, type OpenKind } from "./ids";
-import { STATION_KEY, keyId, type TheirKey } from "./sign";
+import { STATION_KEY, STATION_PQ_KEY, canonicalPqKey, keyId, type TheirKey } from "./sign";
 
 export const EXIT_CONFIG = 78;
 
@@ -28,18 +28,19 @@ const BUDGET_BOUNDS: Record<keyof Budgets, [number, number]> = {
 };
 export const DEFAULT_BUDGETS: Budgets = { jobsPerDay: 10, vmMinutesPerDay: 120, queueMax: 3, maxJobMinutes: 130 };
 export const ALIAS_RE = /^[a-z0-9-]{1,32}$/;
-export const PAIR_CARD_RE = /^#pair station=([a-z0-9][a-z0-9-]{0,31}) key=([A-Za-z0-9+/]{43}=)$/;
-export const pairCard = (station: string, pub: string) => `#pair station=${station} key=${pub}`;
-export const cardMessage = (theirUsername: string, station: string, pub: string) => `/peer@${theirUsername}\n${pairCard(station, pub)}`;
+export const PAIR_CARD_RE = /^#pair station=([a-z0-9][a-z0-9-]{0,31}) key=([A-Za-z0-9+/]{43}=) pq=([A-Za-z0-9+/]{1750}==)$/;
+export const pairCard = (station: string, pub: string, pqPub: string) => `#pair station=${station} key=${pub} pq=${pqPub}`;
+export const cardMessage = (theirUsername: string, station: string, pub: string, pqPub: string) => `/peer@${theirUsername}\n${pairCard(station, pub, pqPub)}`;
 
 export const canonicalKey = (pub: string): boolean => {
   const b = Buffer.from(pub, "base64");
   return b.length === 32 && b.toString("base64") === pub;
 };
+export { canonicalPqKey };
 
 const ADDRESS_RE = /^\/peer@([A-Za-z][A-Za-z0-9_]{2,31})$/;
 
-export function parseCard(text: string, addressedTo?: string): { station: string; pub: string } | null {
+export function parseCard(text: string, addressedTo?: string): { station: string; pub: string; pqPub: string } | null {
   const lines = text.split("\n");
   if (lines.length > 2) return null;
   if (lines.length === 2) {
@@ -47,17 +48,17 @@ export function parseCard(text: string, addressedTo?: string): { station: string
     if (!a || (addressedTo !== undefined && a[1] !== addressedTo)) return null;
   }
   const m = PAIR_CARD_RE.exec(lines[lines.length - 1]);
-  return m && canonicalKey(m[2]) ? { station: m[1], pub: m[2] } : null;
+  return m && canonicalKey(m[2]) && canonicalPqKey(m[3]) ? { station: m[1], pub: m[2], pqPub: m[3] } : null;
 }
 
-export function trustRefusal(cfg: Pick<Config, "peers">, peer: string, station: string, pub: string, host: string, opts: { firstOnly?: boolean }): string | null {
+export function trustRefusal(cfg: Pick<Config, "peers">, peer: string, station: string, pub: string, pqPub: string, host: string, opts: { firstOnly?: boolean }): string | null {
   if (!Object.hasOwn(cfg.peers, peer)) return "unknown-peer";
   const theirs = cfg.peers[peer].theirs;
   if (opts.firstOnly && theirs.keys.length > 0) return "already-paired";
   if (!STATION_NAME_RE.test(station)) return "name";
   if (badHost(station, host)) return "host";
-  if (!canonicalKey(pub)) return "key-shape";
-  if (theirs.keys.some(k => k.id === keyId(pub))) return "already-trusted";
+  if (!canonicalKey(pub) || !canonicalPqKey(pqPub)) return "key-shape";
+  if (theirs.keys.some(k => k.id === keyId(pub, pqPub))) return "already-trusted";
   if (theirs.keys.length >= 2) return "two-keys";
   if (theirs.stationName !== undefined && theirs.stationName !== station) return "name-differs";
   return null;
@@ -110,11 +111,12 @@ function theirKeys(v: unknown, what: string): TheirKey[] {
   if (v === undefined) return [];
   if (!Array.isArray(v) || v.length > 2) return bad(`${what} must be a list of at most two keys`);
   return v.map((k: any, i: number) => {
-    const pub = k?.pub, at = k?.addedAt;
-    if (typeof pub !== "string" || !canonicalKey(pub)) return bad(`${what}[${i}].pub must be a base64 32-byte key`);
-    if (k.id !== keyId(pub)) return bad(`${what}[${i}].id is not the id of its pub`);
+    const pub = k?.pub, pqPub = k?.pqPub, at = k?.addedAt;
+    if (typeof pub !== "string" || !canonicalKey(pub)) return bad(`${what}[${i}].pub must be a base64 32-byte key (key-shape)`);
+    if (typeof pqPub !== "string" || !canonicalPqKey(pqPub)) return bad(`${what}[${i}].pqPub must be a base64 1312-byte ML-DSA-44 key (key-shape)`);
+    if (k.id !== keyId(pub, pqPub)) return bad(`${what}[${i}].id is not the id of its pub`);
     if (typeof at !== "string" || Number.isNaN(Date.parse(at))) return bad(`${what}[${i}].addedAt must be a date`);
-    return { id: k.id, pub, addedAt: at };
+    return { id: k.id, pub, pqPub, addedAt: at };
   });
 }
 
@@ -375,7 +377,7 @@ function tmpWrite(path: string, data: string): string {
 export function writePairingRecord(bytes: Buffer): void {
   parsePeers(bytes);
   const raw = JSON.parse(bytes.toString("utf8"));
-  const stationKey = fs.existsSync(join(configDir(), STATION_KEY));
+  const stationKey = fs.existsSync(join(configDir(), STATION_KEY)) && fs.existsSync(join(configDir(), STATION_PQ_KEY));
   const peers = Object.entries<any>(raw.peers ?? {}).map(([name, p]) => ({
     name,
     ourStationName: typeof raw.self?.stationName === "string",
@@ -418,15 +420,15 @@ export async function replacePeersJson(path: string, expected: Buffer, value: un
 
 export type AddKeyOpts = WriteOpts & { hostname: string; firstOnly?: boolean };
 
-export async function addTrustedKey(path: string, peer: string, station: string, pub: string, opts: AddKeyOpts): Promise<void> {
+export async function addTrustedKey(path: string, peer: string, station: string, pub: string, pqPub: string, opts: AddKeyOpts): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     const bytes = readPeersBytes(path);
-    const rule = trustRefusal(parsePeers(bytes), peer, station, pub, opts.hostname, { firstOnly: opts.firstOnly });
+    const rule = trustRefusal(parsePeers(bytes), peer, station, pub, pqPub, opts.hostname, { firstOnly: opts.firstOnly });
     if (rule !== null) bad(rule);
     const raw = JSON.parse(bytes.toString("utf8"));
     const theirs = raw.peers[peer].theirs;
     theirs.stationName = station;
-    theirs.keys = [...(theirs.keys ?? []), { id: keyId(pub), pub, addedAt: new Date(opts.now()).toISOString().replace(/\.\d{3}Z$/, "Z") }];
+    theirs.keys = [...(theirs.keys ?? []), { id: keyId(pub, pqPub), pub, pqPub, addedAt: new Date(opts.now()).toISOString().replace(/\.\d{3}Z$/, "Z") }];
     try { return await replacePeersJson(path, bytes, raw, opts); } catch (e) {
       if (!(e instanceof ConfigError) || e.message !== "changed") throw e;
       if (attempt > 0) bad("busy");

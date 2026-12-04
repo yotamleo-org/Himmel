@@ -310,7 +310,7 @@ for JROOT in "$CLAUDE_ROOT" ${DISK_ROOT:+"$DISK_ROOT/claude-$(id -u)"}; do
     [ -d "$JROOT" ] && [ ! -L "$JROOT" ] || continue
     case "$JSEEN" in *"|$JROOT|"*) continue ;; esac
     JSEEN="$JSEEN|$JROOT|"
-    if [ "$SCOPED" = 0 ]; then set -- "$JROOT"/j[0-9]*
+    if [ "$SCOPED" = 0 ]; then set -- "$JROOT"/j[0-9]* "$JROOT"/t3-*
     elif [ -n "$SCOPE_JUDGE" ]; then set -- "$JROOT/j$SCOPE_JUDGE" "$JROOT/j$SCOPE_JUDGE"[a-z]
     else set --; fi
     for d in "$@"; do
