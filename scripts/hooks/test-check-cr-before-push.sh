@@ -2035,6 +2035,7 @@ git -C "$FL_REPO" remote add origin "$FL_ORIGIN"
 mkdir -p "$FL_REPO/scripts/cr" "$FL_REPO/scripts/lib" "$FL_REPO/scripts/ci" "$FL_REPO/scripts/handover"
 cp "$SCRIPT_DIR/../cr/anchor-handoff.sh" "$FL_REPO/scripts/cr/"
 cp "$SCRIPT_DIR/../lib/review-default-base.sh" "$SCRIPT_DIR/../lib/prim.sh" "$FL_REPO/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/timeout-bin.sh" "$FL_REPO/scripts/lib/"
 cp "$SCRIPT_DIR/../ci/home-canary.sh" "$SCRIPT_DIR/../ci/live-witness.sh" "$FL_REPO/scripts/ci/"
 printf '\n' > "$FL_REPO/scripts/ci/tree-invariant-suites.txt"
 printf 'scripts/test-fast.sh\t3\n' > "$FL_REPO/scripts/ci/suite-durations.tsv"
@@ -2052,11 +2053,27 @@ for suite in "$@"; do printf '%s: runs in PR CI (cap 60s)\n' "$suite"; done
 EOS
 cat > "$FL_REPO/scripts/ci/run-shell-tests.sh" <<'EOS'
 #!/usr/bin/env bash
+[ "$#" -eq 3 ] && [ "$1" = --only-list ] && [ "$3" = . ] || exit 2
+common=$(git rev-parse --git-common-dir) || exit 2
+common=$(cd "$common" && pwd -P) || exit 2
+phase_dir=$(cd "$(dirname "$SUITE_MANIFEST")" && pwd -P) || exit 2
+case "$phase_dir" in "$common/fast-local/"*/P1) ;; *) exit 2 ;; esac
+[ "$2" = "$phase_dir/list" ] && [ -f "$phase_dir/list" ] && [ ! -L "$phase_dir/list" ] || exit 2
+[ "$SUITE_MANIFEST" = "$phase_dir/manifest" ] && [ "$FAIL_LOG_DIR" = "$phase_dir/fail-logs" ] || exit 2
+cmp -s "$phase_dir/list" <(printf 'scripts/test-fast.sh\n') || exit 2
 printf 'mode full\nreason fixture\nran 0 scripts/test-fast.sh\n' > "$SUITE_MANIFEST"
 : > "$FAIL_LOG_DIR/.run-complete"
 echo 'live-witness: on, 1 suites watched, 0 hard, 0 warn'
 EOS
-git -C "$SCRIPT_DIR/../.." cat-file blob 87950671c597e0ac97de021268016a0ae485969f > "$FL_REPO/scripts/cr/impacted-suites.sh"
+if git -C "$SCRIPT_DIR/../.." cat-file blob 87950671c597e0ac97de021268016a0ae485969f > "$FL_HOME/legacy-gate.sh"; then
+    :
+elif [ "$(git -C "$SCRIPT_DIR/../.." rev-parse --is-shallow-repository)" = true ]; then
+    printf '#!/usr/bin/env bash\nexit 2\n' > "$FL_HOME/legacy-gate.sh"
+else
+    fail 'historical gate blob unavailable in full checkout'
+    exit 1
+fi
+cp "$FL_HOME/legacy-gate.sh" "$FL_REPO/scripts/cr/impacted-suites.sh"
 git -C "$FL_REPO" add -A
 git -C "$FL_REPO" commit -qm 'chore: old trusted fixture'
 FL_OLD_BASE=$(git -C "$FL_REPO" rev-parse HEAD)
@@ -2104,6 +2121,7 @@ fl_push() {
     branch=$(git -C "$FL_REPO" symbolic-ref --short HEAD)
     FL_MARKER="$FL_REPO/.git/cr-pending/$branch"
     rm -f "$FL_MARKER"
+    fl_telemetry_before=$(fl_telemetry_count)
     rc=0
     if [ "$source" = anchor ]; then
         out=$(cd "$FL_REPO" && env HOME="$FL_HOME" HIMMEL_REPO="$FL_ANCHOR" HIMMEL_TEST_FIXTURE=1 HIMMEL_FAST_LOCAL_TELEMETRY="$FL_TELEMETRY" "$@" bash "$HOOK" "$remote" "$endpoint" <<< "refs/heads/$branch $FL_HEAD refs/heads/$branch $Z40" 2>&1) || rc=$?
@@ -2111,11 +2129,14 @@ fl_push() {
         out=$(cd "$FL_REPO" && env -u HIMMEL_REPO HOME="$FL_HOME" HIMMEL_TEST_FIXTURE=1 HIMMEL_FAST_LOCAL_TELEMETRY="$FL_TELEMETRY" "$@" bash "$HOOK" "$remote" "$endpoint" <<< "refs/heads/$branch $FL_HEAD refs/heads/$branch $Z40" 2>&1) || rc=$?
     fi
 }
+fl_telemetry_count() {
+    if [ -f "$FL_TELEMETRY" ]; then wc -l < "$FL_TELEMETRY"; else echo 0; fi
+}
 fl_expect_push() {
     if [ "$rc" -eq "$1" ] && [[ "$out" == *"$2"* ]]; then pass "$3"; else fail "$3" "rc=$rc out=$out"; fi
 }
 fl_last_telemetry() {
-    [ -s "$FL_TELEMETRY" ] && tail -n 1 "$FL_TELEMETRY" | jq -e "$1" >/dev/null
+    [ "$(fl_telemetry_count)" -eq "$((fl_telemetry_before + 1))" ] && tail -n 1 "$FL_TELEMETRY" | jq -e "$1" >/dev/null
 }
 for phase in shadow enforce; do
     fl_phase "$phase"
@@ -2174,6 +2195,7 @@ fl_expect_push 0 'lister-mismatch (archive-fallback)' 'FL7j same F after anchor 
 if fl_last_telemetry '.lister_mismatch==1 and .gate_source=="archive-fallback" and .verdict=="ok"'; then pass 'FL7j lister mismatch telemetry'; else fail 'FL7j lister telemetry'; fi
 fl_push archive-fallback origin "$FL_ORIGIN" FL_TEST_SKEW=1
 fl_expect_push 0 'lister-copy-skew' 'FL7k archive skew warns in enforce'
+if fl_last_telemetry '.phase=="enforce" and .gate_source=="archive-fallback" and .invalid_reason=="lister-copy-skew"'; then pass 'FL7k enforce telemetry'; else fail 'FL7k enforce telemetry missing'; fi
 FL_SAVED_BASE="$FL_BASE"; FL_SAVED_HEAD="$FL_HEAD"; FL_SAVED_REC="$FL_REC"
 git -C "$FL_REPO" checkout -qb fixture-shadow-base "$FL_BASE"
 sed 's/^FAST_LOCAL_PHASE=.*/FAST_LOCAL_PHASE=shadow/' "$SCRIPT_DIR/../cr/impacted-suites.sh" > "$FL_REPO/scripts/cr/impacted-suites.sh"
@@ -2189,6 +2211,7 @@ fl_phase shadow
 fl_make_record complete pass
 fl_push archive-fallback origin "$FL_ORIGIN" FL_TEST_SKEW=1
 fl_expect_push 0 'lister-copy-skew' 'FL7k archive skew warns in shadow'
+if fl_last_telemetry '.phase=="shadow" and .gate_source=="archive-fallback" and .invalid_reason=="lister-copy-skew"'; then pass 'FL7k shadow telemetry'; else fail 'FL7k shadow telemetry missing'; fi
 FL_BASE="$FL_SAVED_BASE"; FL_HEAD="$FL_SAVED_HEAD"; FL_REC="$FL_SAVED_REC"
 git -C "$FL_REPO" checkout -q feat/fl-fast
 git -C "$FL_REPO" update-ref refs/heads/main "$FL_BASE"
@@ -2197,11 +2220,12 @@ fl_phase enforce
 printf 'scripts/test-fast.sh\t^yet-another-path$\n' >> "$FL_ANCHOR/scripts/ci/tree-invariant-suites.txt"
 fl_push anchor origin "$FL_ORIGIN"
 fl_expect_push 2 stale 'FL7l anchor refuses older lister'
+if grep -Fxq "command bash \"$FL_SCRIPT\" --fast-local $FL_BASE..$FL_HEAD" <<< "$out"; then pass 'FL7l exact recovery command'; else fail 'FL7l wrong recovery command' "$out"; fi
 rc=0; out=$(cd "$FL_REPO" && env HOME="$FL_HOME" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 bash "$FL_SCRIPT" --fast-local "$FL_BASE..$FL_HEAD" 2>&1) || rc=$?
 if [ "$rc" -eq 0 ]; then pass 'FL7l printed remedy re-records'; else fail 'FL7l remedy run' "$out"; fi
 fl_push anchor origin "$FL_ORIGIN"
 if [ "$rc" -eq 0 ] && [ -s "$FL_MARKER" ] && fl_last_telemetry '.verdict=="ok" and .gate_source=="anchor"'; then pass 'FL7l refreshed record permits push'; else fail 'FL7l refreshed record push' "$out"; fi
-git -C "$SCRIPT_DIR/../.." cat-file blob 87950671c597e0ac97de021268016a0ae485969f > "$FL_SCRIPT"
+cp "$FL_HOME/legacy-gate.sh" "$FL_SCRIPT"
 fl_push anchor origin "$FL_ORIGIN"
 fl_expect_push 0 'WARN phase-unknown' 'FL7m pre-feature anchor bootstrap'
 if fl_last_telemetry '.phase=="unknown" and .invalid_reason=="phase-unknown" and .gate_source=="anchor"'; then pass 'FL7m old anchor telemetry'; else fail 'FL7m old anchor telemetry'; fi

@@ -310,6 +310,8 @@ if git -C "$ROOT" cat-file blob 28d02c1e7b17c4118310593397aa4af2b91b6084 > "$SCR
     env -u HOME_CANARY_STATUS_FILE TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/$kind.sh" > "$SCRATCH/new.out" 2> "$SCRATCH/new.err"; new_rc=$?
     if [ "$old_rc" -eq "$new_rc" ] && cmp -s "$SCRATCH/old.out" "$SCRATCH/new.out" && cmp -s "$SCRATCH/old.err" "$SCRATCH/new.err"; then ok "unset status preserves $kind stdout stderr rc"; else bad "unset status changed $kind"; fi
   done
+elif [ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" = true ]; then
+  echo 'skip: historical pre-change canary comparison requires full history'
 else
   bad 'pre-change canary blob unavailable'
 fi
