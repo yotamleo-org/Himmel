@@ -106,8 +106,11 @@ ts_state_dir() { printf '%s' "${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/s
 ts_scan_gate() {
     local who="$1" bucket line rc tok memo=""
     shift
-    if [ "${TS_GATE_MEMO_SECONDS:-0}" -gt 0 ] 2>/dev/null; then
-        memo="$who $*"
+    case "${TS_GATE_MEMO_SECONDS:-}" in
+        "" | *[!0-9]*) ;;
+        *) [ "$((10#$TS_GATE_MEMO_SECONDS))" -gt 0 ] && memo="$who $*" ;;
+    esac
+    if [ -n "$memo" ]; then
         if [ "${TS_GATE_MEMO_KEY:-}" = "$memo" ] && [ "$SECONDS" -lt "${TS_GATE_MEMO_UNTIL:-0}" ]; then return 0; fi
     fi
     if ! declare -F ghq_scan_token >/dev/null 2>&1; then
@@ -451,6 +454,7 @@ ts_worker_state() {
     _ts_worker_state "$1" ${2+"$2"}
     echo "$TS_WORKER_STATE"
     if [ -n "${TS_STATE_CACHE_FILE:-}" ] && [ -z "${2:-}" ]; then printf '%s\t%s\n' "$1" "$TS_WORKER_STATE" >> "$TS_STATE_CACHE_FILE" 2>/dev/null; fi  # swallow-ok: an unwritable cache reads the doc live next time
+    return 0
 }
 
 ts_worker_ownership() {

@@ -1099,6 +1099,10 @@ live_doc="$tmp/live-doc.md"
 cp "$(command -v sleep)" "$tmp/claude"
 WORKER_SESSION_DOC="$live_doc" "$tmp/claude" 30 &
 live_pid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    [ "$(cat "/proc/$live_pid/comm" 2>/dev/null)" = claude ] && break  # swallow-ok: the process may not have exec'd yet
+    sleep 0.1
+done
 ts_preload_live_sessions
 _ts_no_live_session_on "$live_doc"; check "live sessions: a doc a live claude names is not free" "$?" 1
 _ts_no_live_session_on "$tmp/other-doc.md"; check "live sessions: a doc no claude names is free" "$?" 0
@@ -1168,6 +1172,8 @@ GATE_RC=0
 check "gate memo: without a memo every call asks the gate for each bucket" "$(gate_reads)" 10
 check "gate memo: with a memo one pass asks the gate once per bucket" "$(TS_GATE_MEMO_SECONDS=60; gate_reads)" 2
 check "gate memo: a leading-zero window still counts as decimal" "$(TS_GATE_MEMO_SECONDS=08; gate_reads)" 2
+check "gate memo: a non-numeric window means no memo" "$(TS_GATE_MEMO_SECONDS=abc; gate_reads)" 10
+check "gate memo: a negative window means no memo" "$(TS_GATE_MEMO_SECONDS=-5; gate_reads)" 10
 GATE_RC=75
 check "gate memo: a paused gate is asked again every time" "$(TS_GATE_MEMO_SECONDS=60; gate_reads)" 5
 GATE_RC=0

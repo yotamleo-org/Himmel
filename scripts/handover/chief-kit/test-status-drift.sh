@@ -669,7 +669,9 @@ PYCOUNT="$tmp/pycount" PATH="$tmp/pybin:$PATH" bash "$DRIFT" --docs-dir "$tmp/do
 check "C80: a pass over six keys reads the open PRs in one list" "$(grep -c '^gh pr list --state open' "$STUB_LOG")" 1
 check "C80: a pass over six keys spawns no per-doc disposition read" "$(grep -c 'one-doc' "$tmp/pycount")" 0
 check "C80: a pass over six keys reads every disposition in one batch" "$(grep -c 'batch' "$tmp/pycount")" 1
-contains "C80: and still derives each key" "$(drows DERIVE-MISMATCH)" "DERIVE-MISMATCH $KP-9101"
+for n in 1 2 3 4 5 6; do
+    contains "C80: and still derives key $n" "$(drows DERIVE-MISMATCH)" "DERIVE-MISMATCH $KP-910$n"
+done
 
 reset "Done"; pr 7 "[$K] feat" aaa111
 drift

@@ -5051,7 +5051,7 @@ _c119_report() {
 
 _c119_key_closed() {
     local st
-    [ -r "$2/$1.md" ] || return 1
+    [ -n "$2" ] && [ -r "$2/$1.md" ] || return 1
     st="$(sed -n '2,/^---[[:space:]]*$/p' "$2/$1.md" | sed -n 's/^status:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
     case "$st" in Done | Closed | "wont do" | "Won't Do") return 0 ;; esac
     return 1
@@ -5079,7 +5079,7 @@ check_c119_unsigned_ready() {
             bullets="$(awk '
                 /^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next }
                 r && /^- [0-9][0-9]:[0-9][0-9] (LIVE|WRAPPED|FINDING) — READY-TO-SIGN/ { pend = pend $0 "\n"; next }
-                r && (/^- [0-9][0-9]:[0-9][0-9] (WRAPPED|HALTED)([^A-Za-z0-9]|$)/ || /^- .*(SIGN-CHECK OK|SPEC ok)/) { pend = "" }
+                r && (/^- [0-9][0-9]:[0-9][0-9] (WRAPPED|HALTED)([^A-Za-z0-9]|$)/) { pend = "" }
                 END { printf "%s", pend }' "$doc" 2>/dev/null)"  # swallow-ok: an unreadable document holds no bullet we can name
             [ -n "$bullets" ] || continue
             stem="${doc##*/}"; stem="${stem%.md}"

@@ -223,7 +223,8 @@ fi
 partials=""
 lastmerge=""
 OWN_ROWS=$(mktemp "${TMPDIR:-/tmp}/status-drift-owner.XXXXXX" 2>/dev/null) || OWN_ROWS="" # swallow-ok: no temp file means ts_owner reads the log per key
-trap 'rm -f "${OWN_ROWS:-}" "${TS_DISP_FILE:-}" "${TS_D5D_FILE:-}" "${TS_STATE_CACHE_FILE:-}"; rm -rf "${mpar:-}"' EXIT
+TS_DISP_FILE="" TS_D5D_FILE="" TS_STATE_CACHE_FILE="" mpar=""
+trap 'rm -f "$OWN_ROWS" "$TS_DISP_FILE" "$TS_D5D_FILE" "$TS_STATE_CACHE_FILE"; [ -z "$mpar" ] || rm -rf "$mpar"' EXIT
 if [ -f "$LOG" ]; then
     mergeout=$(ts_merge_rows "$LOG" 2>/dev/null) # swallow-ok: an unreadable log names no partial PR and no wait, and the generic fix stands
     partials=$(jq -Rrs '[split("\n")[] | fromjson? | select(type == "object" and .event == "merge" and .key != null and has("contract") and .contract != "")]

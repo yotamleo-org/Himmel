@@ -3204,7 +3204,7 @@ if grepq "$out" -F 'OK   C119-unsigned-ready' && ! grepq "$out" -E '(WARN|INFO) 
 echo "== C119: spec-check that cannot answer is INFO, never OK =="
 out="$(C119_RC=2 c119_run C119)"
 if grepq "$out" -F 'INFO C119-unsigned-ready' && ! grepq "$out" -E '(OK  |WARN) C119'; then pass "C119 failed spec-check -> INFO not judged"; else fail "C119 spec-check rc 2 -> $(printf '%s' "$out" | head -4)"; fi
-echo "== C119: a READY-TO-SIGN bullet followed by a WRAPPED bullet, a sign receipt or a closed HALTED is not open =="
+echo "== C119: a READY-TO-SIGN bullet followed by a WRAPPED or HALTED bullet is not open =="
 c119_b0="$c119_b"; c119_b="$c119_t/shapes"; mkdir -p "$c119_b"
 rm -f "$c119_b"/*.md
 printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3001\n- 10:30 WRAPPED — design leg done\n' > "$c119_b/FIXT-3001-N1-design-2026-11-28.md"
@@ -3212,7 +3212,7 @@ printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — REA
 printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3003\n- 10:30 HALTED — operator stopped the leg\n' > "$c119_b/FIXT-3003-N1-design-2026-11-28.md"
 printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 WRAPPED — READY-TO-SIGN keys=FIXT-3004\n' > "$c119_b/FIXT-3004-N1-design-2026-11-28.md"
 out="$(C119_BUCKET="$c119_b" C119_UNSIGNED='FIXT-3001 FIXT-3002 FIXT-3003 FIXT-3004' c119_run C119)"
-if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-3004' && ! grepq "$out" -E 'FIXT-(3001|3002|3003)'; then pass "C119 ignores a READY-TO-SIGN bullet closed by a later WRAPPED, receipt or HALTED, and keeps a trailing WRAPPED READY-TO-SIGN"; else fail "C119 later closure -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-3002' && grepq "$out" -F 'FIXT-3004' && ! grepq "$out" -E 'FIXT-(3001|3003)'; then pass "C119 ignores a READY-TO-SIGN bullet closed by a later WRAPPED or HALTED, and keeps a trailing WRAPPED one and one a bare receipt line leaves open"; else fail "C119 later closure -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C119: a key whose Jira status is Done, Closed or Won't Do is skipped =="
 rm -f "$c119_b"/*.md
 for n in 3011 3012 3013 3014; do printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-%s\n' "$n" > "$c119_b/FIXT-$n-N1-design-2026-11-28.md"; done
