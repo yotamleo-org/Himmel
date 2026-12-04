@@ -228,6 +228,10 @@ if [ "$HAVE_SHELLCHECK" -eq 1 ]; then
 else
     printf '  SKIP: shellcheck not installed — SC2034 assertion skipped\n'
 fi
+OUT1_SKIP="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$BAD" 2>&1)"; EC1_SKIP=$?
+if [ "$EC1_SKIP" -eq 1 ]; then pass "reuse mode still fails advisory findings"; else fail "reuse mode expected exit 1, got $EC1_SKIP" "$OUT1_SKIP"; fi
+assert_contains "reuse mode still checks errexit" "[errexit]" "$OUT1_SKIP"
+assert_not_contains "reuse mode does not repeat ShellCheck" "[shellcheck]" "$OUT1_SKIP"
 
 printf '\nCase 2: clean file exits 0\n'
 
@@ -1069,6 +1073,34 @@ chmod +x "$TMP_ROOT/batch-bin/shellcheck"
 cp "$CLEAN" "$TMP_ROOT/batch-second.sh" || exit 1
 if SC_CALLS="$TMP_ROOT/batch-calls" SC_FIRST="$CLEAN" SC_SECOND="$TMP_ROOT/batch-second.sh" PATH="$TMP_ROOT/batch-bin:$PATH" bash "$LINT" "$CLEAN" "$TMP_ROOT/batch-second.sh" >/dev/null &&
     [ "$(wc -l < "$TMP_ROOT/batch-calls")" -eq 1 ]; then pass "shellcheck succeeds once per batch"; else fail "batched shellcheck failed or started more than once"; fi
+if [ "$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)" -gt 1 ]; then
+    mkdir -p "$TMP_ROOT/parallel-bin" "$TMP_ROOT/parallel-markers" "$TMP_ROOT/parallel-files"
+    cat > "$TMP_ROOT/parallel-bin/shellcheck" <<'EOF'
+#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+import time
+
+markers = Path(os.environ["SC_MARKERS"])
+(markers / Path(sys.argv[-1]).name).touch()
+deadline = time.monotonic() + 10
+while len(list(markers.iterdir())) < 2 and time.monotonic() < deadline:
+    time.sleep(0.05)
+sys.exit(0 if len(list(markers.iterdir())) >= 2 else 2)
+EOF
+    chmod +x "$TMP_ROOT/parallel-bin/shellcheck"
+    PAR_ARGS=()
+    for ((idx=1; idx<=129; idx++)); do
+        cp "$CLEAN" "$TMP_ROOT/parallel-files/pad-$idx.sh"
+        PAR_ARGS+=("$TMP_ROOT/parallel-files/pad-$idx.sh")
+    done
+    if SC_MARKERS="$TMP_ROOT/parallel-markers" PATH="$TMP_ROOT/parallel-bin:$PATH" bash "$LINT" "${PAR_ARGS[@]}" > "$TMP_ROOT/parallel.out" 2>&1; then
+        pass "independent ShellCheck batches overlap"
+    else
+        fail "independent ShellCheck batches did not overlap" "$(cat "$TMP_ROOT/parallel.out")"
+    fi
+fi
 if command -v shellcheck >/dev/null 2>&1; then
     SC_FMT_DIR="$TMP_ROOT/sc-fmt"
     mkdir -p "$SC_FMT_DIR"
@@ -1097,6 +1129,15 @@ EOF
         pass "cross-batch source dependency resolves deterministically past 128 files"
     else
         fail "cross-batch source dependency failed across 128-file boundary"
+    fi
+    printf '#!/usr/bin/env bash\nunused_var=1\n' > "${SRC_ARGS[1]}"
+    printf '#!/usr/bin/env bash\nunused_var=2\n' > "${SRC_ARGS[130]}"
+    OUT_ORD="$(cd "$SC_SRC_DIR" && bash "$LINT" "${SRC_ARGS[@]}" 2>&1)"; EC_ORD=$?
+    ORDERED="$(grep -Fx -e "${SRC_ARGS[1]}:" -e "${SRC_ARGS[130]}:" <<< "$OUT_ORD")"
+    if [ "$EC_ORD" -eq 1 ] && [ "$ORDERED" = "$(printf '%s:\n' "${SRC_ARGS[1]}" "${SRC_ARGS[130]}")" ]; then
+        pass "parallel batches report findings in input batch order"
+    else
+        fail "parallel batch findings missing or out of order" "$OUT_ORD"
     fi
 fi
 HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/.pre-commit-config.yaml")"
@@ -1339,7 +1380,9 @@ STEP22H="$TMP_ROOT/step22h.sh"
 awk '/- name: shell-lint changed files/ {f=1; next} f && /run: \|/ {g=1; next} g && /^      - name:/ {exit} g {sub(/^          /, ""); print}' <<< "$LINT_JOB" > "$STEP22H"
 STUB22H="$TMP_ROOT/stub22h"
 mkdir -p "$STUB22H/scripts/lint" "$STUB22H/bin"
-printf 'exit 0\n' > "$STUB22H/scripts/lint/shell-lint.sh"
+cat > "$STUB22H/scripts/lint/shell-lint.sh" <<'EOF'
+test "${SHELL_LINT_SKIP_SHELLCHECK:-0}" = 1
+EOF
 for _v in 0.9.0 0.11.0; do
     printf '#!/bin/sh\nprintf "ShellCheck - shell script analysis tool\\nversion: %s\\nlicense: GNU GPL, version 3\\n"\n' "$_v" > "$STUB22H/bin/shellcheck"
     chmod +x "$STUB22H/bin/shellcheck"

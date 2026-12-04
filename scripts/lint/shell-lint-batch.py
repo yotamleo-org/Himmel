@@ -175,7 +175,7 @@ def parse_file(path):
     return [("parse", message or "shell syntax check failed")]
 
 
-def scan(batch, extra_sources, shellcheck, shellcheck_dir, sc_env):
+def scan(batch, extra_sources, shellcheck, shellcheck_dir, sc_env, parse_workers):
     findings = collections.defaultdict(list)
     files = list(batch)
     result = subprocess.check_output(["awk", "-f", HERE / "shell-lint-batch.awk", *files])
@@ -183,7 +183,7 @@ def scan(batch, extra_sources, shellcheck, shellcheck_dir, sc_env):
         if row:
             index, tag, number, line = row.split("\t", 3)
             findings[files[int(index)]].append((tag, f"line {number}: {line}"))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=parse_workers) as pool:
         for path, issues in zip(files, pool.map(parse_file, files)):
             findings[path].extend(issues)
     if shellcheck:
@@ -274,8 +274,16 @@ def lint(scratch):
     sc_dir = scratch if staged else None
     sc_env = shellcheck_env() if shellcheck == "1" else None
     deps = source_graph(files, sc_dir) if shellcheck == "1" and len(files) > 128 else None
-    for chunk, extra in batches_for(files, deps):
-        issues = scan(chunk, extra, shellcheck == "1", sc_dir, sc_env)
+    batches = batches_for(files, deps)
+    try:
+        cpus = max(1, int(subprocess.check_output(["nproc"], stderr=subprocess.DEVNULL)))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    workers = max(1, min(cpus, len(batches)))
+    parse_workers = max(1, min(4, cpus // workers))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        scans = list(pool.map(lambda batch: scan(*batch, shellcheck == "1", sc_dir, sc_env, parse_workers), batches))
+    for issues in scans:
         for path, findings in issues.items():
             name = shell_files[path]
             key = name

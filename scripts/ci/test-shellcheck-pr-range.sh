@@ -22,6 +22,20 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
+INSTALL_STEP=$(awk '
+  /^      - name: Install pre-commit \(scripts\/test-template-nostash-hooks.sh\)/ { f=1; next }
+  f && /^      - name:/ { exit }
+  f { print }
+' "$ROOT/.github/workflows/ci.yml")
+if grep -Fq 'python -m venv "$RUNNER_TEMP/ci-python"' <<< "$INSTALL_STEP" &&
+   grep -Fq '"$RUNNER_TEMP/ci-python/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt' <<< "$INSTALL_STEP" &&
+   grep -Fq '"$RUNNER_TEMP/ci-python/bin/python" -I -c' <<< "$INSTALL_STEP" &&
+   grep -Fq 'echo "$RUNNER_TEMP/ci-python/bin" >> "$GITHUB_PATH"' <<< "$INSTALL_STEP"; then
+  ok "host shell-unit exposes the hash-pinned classifier to isolated Python"
+else
+  bad "host shell-unit must install the classifier into an isolated-Python-visible venv"
+fi
+
 T="$(mktemp -d "${TMPDIR:-/tmp}/spr-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home" GIT_CONFIG_GLOBAL="$T/home/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
