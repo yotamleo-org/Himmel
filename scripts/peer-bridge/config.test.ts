@@ -112,7 +112,8 @@ test("loading opens only peers.json, never the operator channel dir", () => {
 });
 
 const PUB_A = Buffer.alloc(32, 1).toString("base64"), PUB_B = Buffer.alloc(32, 2).toString("base64");
-const key = (pub: string, addedAt = "2026-11-10T00:00:00Z") => ({ id: keyId(pub), pub, addedAt });
+const PQ_A = Buffer.alloc(1312, 1).toString("base64"), PQ_B = Buffer.alloc(1312, 2).toString("base64");
+const key = (pub: string, pqPub = PQ_A, addedAt = "2026-11-10T00:00:00Z") => ({ id: keyId(pub, pqPub), pub, pqPub, addedAt });
 const withTheirs = (over: Record<string, unknown>) => base({ peers: { example: peer({ theirs: { ...peer().theirs, ...over } }) } });
 
 test("station names and peer keys load; an older config without them still loads", () => {
@@ -121,20 +122,29 @@ test("station names and peer keys load; an older config without them still loads
   expect(old.peers.example.theirs.keys).toEqual([]);
   expect(old.peers.example.theirs.stationName).toBeUndefined();
 
-  const cfg = loadConfig(write(base({ self: { stationName: "yotam" }, peers: { example: peer({ theirs: { ...peer().theirs, stationName: "example", keys: [key(PUB_A), key(PUB_B)] } }) } })), ENV);
+  const cfg = loadConfig(write(base({ self: { stationName: "yotam" }, peers: { example: peer({ theirs: { ...peer().theirs, stationName: "example", keys: [key(PUB_A, PQ_A), key(PUB_B, PQ_B)] } }) } })), ENV);
   expect(cfg.self.stationName).toBe("yotam");
   expect(cfg.peers.example.theirs.stationName).toBe("example");
-  expect(cfg.peers.example.theirs.keys.map(k => k.pub)).toEqual([PUB_A, PUB_B]);
+  expect(cfg.peers.example.theirs.keys.map(k => [k.pub, k.pqPub])).toEqual([[PUB_A, PQ_A], [PUB_B, PQ_B]]);
 });
 
 test("a station name outside the shape, or a key that is not what it says, refuses", () => {
   expect(refusal(() => loadConfig(write(base({ self: { stationName: "Yo Tam" } })), ENV)).code).toBe(78);
   expect(refusal(() => loadConfig(write(withTheirs({ stationName: "x.local" })), ENV)).code).toBe(78);
-  expect(refusal(() => loadConfig(write(withTheirs({ keys: [key(PUB_A), key(PUB_B), key(Buffer.alloc(32, 3).toString("base64"))] })), ENV)).code).toBe(78);
-  expect(refusal(() => loadConfig(write(withTheirs({ keys: [{ ...key(PUB_A), id: "00000000" }] })), ENV)).code).toBe(78);
-  expect(refusal(() => loadConfig(write(withTheirs({ keys: [key("c2hvcnQ=")] })), ENV)).code).toBe(78);
-  expect(refusal(() => loadConfig(write(withTheirs({ keys: [key(PUB_A, "yesterday")] })), ENV)).code).toBe(78);
+  expect(refusal(() => loadConfig(write(withTheirs({ keys: [key(PUB_A, PQ_A), key(PUB_B, PQ_B), key(Buffer.alloc(32, 3).toString("base64"), Buffer.alloc(1312, 3).toString("base64"))] })), ENV)).code).toBe(78);
+  expect(refusal(() => loadConfig(write(withTheirs({ keys: [{ ...key(PUB_A, PQ_A), id: "00000000" }] })), ENV)).code).toBe(78);
+  expect(refusal(() => loadConfig(write(withTheirs({ keys: [key("c2hvcnQ=", PQ_A)] })), ENV)).code).toBe(78);
+  expect(refusal(() => loadConfig(write(withTheirs({ keys: [key(PUB_A, PQ_A, "yesterday")] })), ENV)).code).toBe(78);
   expect(refusal(() => loadConfig(write(withTheirs({ keys: "none" })), ENV)).code).toBe(78);
+});
+
+test("pairing config missing or carrying a malformed ML-DSA key is refused with key-shape", () => {
+  const missingPq = refusal(() => loadConfig(write(withTheirs({ keys: [{ id: "0123abcd", pub: PUB_A, addedAt: "2026-11-10T00:00:00Z" }] })), ENV));
+  expect(missingPq.code).toBe(78);
+  expect(missingPq.message).toContain("key-shape");
+  const badPq = refusal(() => loadConfig(write(withTheirs({ keys: [{ id: "0123abcd", pub: PUB_A, pqPub: "not-a-valid-mldsa44-key", addedAt: "2026-11-10T00:00:00Z" }] })), ENV));
+  expect(badPq.code).toBe(78);
+  expect(badPq.message).toContain("key-shape");
 });
 
 const withPeer = (over: Record<string, unknown>) => base({ peers: { example: peer(over) } });
@@ -261,54 +271,63 @@ afterEach(() => {
 });
 
 const K1 = Buffer.alloc(32, 7).toString("base64"), K2 = Buffer.alloc(32, 9).toString("base64");
+const PQ1 = Buffer.alloc(1312, 7).toString("base64"), PQ2 = Buffer.alloc(1312, 9).toString("base64");
 
-test("canonicalKey takes 32 canonical base64 bytes only", () => {
+test("canonicalKey takes 32 canonical base64 bytes only, and canonicalPqKey takes 1312", () => {
   expect(C.canonicalKey(K1)).toBe(true);
   for (const bad of [Buffer.alloc(31, 7).toString("base64"), Buffer.alloc(33, 7).toString("base64"), K1.slice(0, -2) + "d=", "x"]) expect([bad, C.canonicalKey(bad)]).toEqual([bad, false]);
+  expect(C.canonicalPqKey(PQ1)).toBe(true);
+  for (const bad of [Buffer.alloc(1311, 7).toString("base64"), Buffer.alloc(1313, 7).toString("base64"), PQ1.slice(0, -3) + "d==", "x", ""]) expect([bad.slice(0, 16), C.canonicalPqKey(bad)]).toEqual([bad.slice(0, 16), false]);
 });
 
 test("parseCard reads the bare line and the two-line wire form, and nothing else", () => {
-  const card = "#pair station=example key=" + K1;
-  const want = { station: "example", pub: K1 };
+  const card = `#pair station=example key=${K1} pq=${PQ1}`;
+  const want = { station: "example", pub: K1, pqPub: PQ1 };
   expect(C.parseCard(card)).toEqual(want);
   expect(C.parseCard("/peer@ours_bot\n" + card, "ours_bot")).toEqual(want);
   expect(C.parseCard("/peer@anybody_bot\n" + card)).toEqual(want);
   expect(C.parseCard(card, "ours_bot")).toEqual(want);
   const bads = [
     card + "\nmore", "/peer@ours_bot\n" + card + "\nmore", card + " ", card + "\r", "/peer@ours_bot\r\n" + card, "/peer@x\n" + card, "hello\n" + card,
-    "#pair station=example key=" + Buffer.alloc(31, 1).toString("base64"), "#pair station=example key=" + K1.slice(0, -2) + "d=",
+    "#pair station=example key=" + K1,
+    `#pair station=example key=${Buffer.alloc(31, 1).toString("base64")} pq=${PQ1}`,
+    `#pair station=example key=${K1.slice(0, -2)}d= pq=${PQ1}`,
+    `#pair station=example key=${K1} pq=${Buffer.alloc(1311, 1).toString("base64")}`,
+    `#pair station=example key=${K1} pq=${PQ1.slice(0, -3)}d==`,
   ];
-  for (const bad of bads) expect([bad, C.parseCard(bad)]).toEqual([bad, null]);
+  for (const bad of bads) expect([bad.slice(0, 40), C.parseCard(bad)]).toEqual([bad.slice(0, 40), null]);
   expect(C.parseCard("/peer@other_bot\n" + card, "ours_bot")).toBeNull();
 });
 
 test("cardMessage addresses the peer the way the poller addresses a root, and parses back", () => {
-  expect(C.cardMessage("example_bot", "yotam", K1)).toBe("/peer@example_bot\n#pair station=yotam key=" + K1);
-  expect(C.parseCard(C.cardMessage("example_bot", "yotam", K1), "example_bot")).toEqual({ station: "yotam", pub: K1 });
+  expect(C.cardMessage("example_bot", "yotam", K1, PQ1)).toBe(`/peer@example_bot\n#pair station=yotam key=${K1} pq=${PQ1}`);
+  expect(C.parseCard(C.cardMessage("example_bot", "yotam", K1, PQ1), "example_bot")).toEqual({ station: "yotam", pub: K1, pqPub: PQ1 });
 });
 
 const trustCfg = (keys: unknown[] = [], name?: string) => C.parsePeers(Buffer.from(JSON.stringify(withTheirs(name ? { keys, stationName: name } : { keys }))));
 const rule = (cfg: any, over: Record<string, unknown> = {}) => {
-  const a = { peer: "example", station: "example", pub: K1, host: "box.lan", firstOnly: false, ...over } as any;
-  return C.trustRefusal(cfg, a.peer, a.station, a.pub, a.host, { firstOnly: a.firstOnly });
+  const a = { peer: "example", station: "example", pub: K1, pqPub: PQ1, host: "box.lan", firstOnly: false, ...over } as any;
+  return C.trustRefusal(cfg, a.peer, a.station, a.pub, a.pqPub, a.host, { firstOnly: a.firstOnly });
 };
 
 test("trustRefusal names the first rule that refuses", () => {
   const cfg = trustCfg();
   expect(rule(cfg)).toBeNull();
   expect(rule(cfg, { peer: "nobody" })).toBe("unknown-peer");
-  expect(rule(trustCfg([key(K2)]), { firstOnly: true })).toBe("already-paired");
-  expect(rule(trustCfg([key(K2)]))).toBeNull();
+  expect(rule(trustCfg([key(K2, PQ2)]), { firstOnly: true })).toBe("already-paired");
+  expect(rule(trustCfg([key(K2, PQ2)]))).toBeNull();
   expect(rule(cfg, { station: "Bad Name" })).toBe("name");
   expect(rule(cfg, { station: "box" })).toBe("host");
   expect(rule(cfg, { pub: "c2hvcnQ=" })).toBe("key-shape");
-  expect(rule(trustCfg([key(K1)]))).toBe("already-trusted");
-  expect(rule(trustCfg([key(K2), key(Buffer.alloc(32, 4).toString("base64"))]))).toBe("two-keys");
+  expect(rule(cfg, { pqPub: "" })).toBe("key-shape");
+  expect(rule(cfg, { pqPub: "not-mldsa44" })).toBe("key-shape");
+  expect(rule(trustCfg([key(K1, PQ1)]))).toBe("already-trusted");
+  expect(rule(trustCfg([key(K2, PQ2), key(Buffer.alloc(32, 4).toString("base64"), Buffer.alloc(1312, 4).toString("base64"))]))).toBe("two-keys");
   expect(rule(trustCfg([], "someone-else"))).toBe("name-differs");
 });
 
 test("readPeersBytes then parsePeers equals readPeersFile", () => {
-  for (const d of [base(), withTheirs({ stationName: "example", keys: [key(K1)] }), withPeer({ serves: ["run-suite"] })]) {
+  for (const d of [base(), withTheirs({ stationName: "example", keys: [key(K1, PQ1)] }), withPeer({ serves: ["run-suite"] })]) {
     const path = write(d);
     expect(C.parsePeers(C.readPeersBytes(path))).toEqual(C.readPeersFile(path));
   }
@@ -515,30 +534,31 @@ const addOpts = (over: Record<string, unknown> = {}) => ({ hostname: "box.lan", 
 test("addTrustedKey appends one key and the station name and changes nothing else in the raw document", async () => {
   const { path } = seedPeers();
   const before = doc(path);
-  await C.addTrustedKey(path, "example", "their-box", K1, addOpts());
+  await C.addTrustedKey(path, "example", "their-box", K1, PQ1, addOpts());
   const after = doc(path);
   const k = after.peers.example.theirs.keys[0];
-  expect([after.peers.example.theirs.keys.length, k.id, k.pub, Number.isNaN(Date.parse(k.addedAt))]).toEqual([1, keyId(K1), K1, false]);
+  expect([after.peers.example.theirs.keys.length, k.id, k.pub, k.pqPub, Number.isNaN(Date.parse(k.addedAt))]).toEqual([1, keyId(K1, PQ1), K1, PQ1, false]);
   expect(after.peers.example.theirs.stationName).toBe("their-box");
   delete after.peers.example.theirs.keys; delete after.peers.example.theirs.stationName;
   expect(after).toEqual(before);
 });
 
 test("addTrustedKey refuses each rule and leaves the bytes", async () => {
-  const cases: [string, Record<string, unknown>, string, string, string, Record<string, unknown>][] = [
-    ["already-paired", { keys: [key(K2)] }, "example", "their-box", K1, { firstOnly: true }],
-    ["unknown-peer", {}, "nobody", "their-box", K1, {}],
-    ["key-shape", {}, "example", "their-box", "c2hvcnQ=", {}],
-    ["already-trusted", { keys: [key(K1)] }, "example", "their-box", K1, {}],
-    ["two-keys", { keys: [key(K2), key(Buffer.alloc(32, 4).toString("base64"))] }, "example", "their-box", K1, {}],
-    ["name-differs", { stationName: "other-name" }, "example", "their-box", K1, {}],
-    ["name", {}, "example", "Bad Name", K1, {}],
-    ["host", {}, "example", "localhost", K1, {}],
+  const cases: [string, Record<string, unknown>, string, string, string, string, Record<string, unknown>][] = [
+    ["already-paired", { keys: [key(K2, PQ2)] }, "example", "their-box", K1, PQ1, { firstOnly: true }],
+    ["unknown-peer", {}, "nobody", "their-box", K1, PQ1, {}],
+    ["key-shape", {}, "example", "their-box", "c2hvcnQ=", PQ1, {}],
+    ["key-shape", {}, "example", "their-box", K1, "bad-pq", {}],
+    ["already-trusted", { keys: [key(K1, PQ1)] }, "example", "their-box", K1, PQ1, {}],
+    ["two-keys", { keys: [key(K2, PQ2), key(Buffer.alloc(32, 4).toString("base64"), Buffer.alloc(1312, 4).toString("base64"))] }, "example", "their-box", K1, PQ1, {}],
+    ["name-differs", { stationName: "other-name" }, "example", "their-box", K1, PQ1, {}],
+    ["name", {}, "example", "Bad Name", K1, PQ1, {}],
+    ["host", {}, "example", "localhost", K1, PQ1, {}],
   ];
-  for (const [want, theirs, name, station, pub, opts] of cases) {
+  for (const [want, theirs, name, station, pub, pqPub, opts] of cases) {
     const { path } = seedPeers(withTheirs(theirs));
     const bytes = fs.readFileSync(path);
-    await expect(C.addTrustedKey(path, name, station, pub, addOpts(opts))).rejects.toThrow(new RegExp("^" + want + "$"));
+    await expect(C.addTrustedKey(path, name, station, pub, pqPub, addOpts(opts))).rejects.toThrow(new RegExp("^" + want + "$"));
     expect([want, fs.readFileSync(path).equals(bytes)]).toEqual([want, true]);
   }
 });
@@ -547,7 +567,7 @@ test("addTrustedKey's guard runs under the lock after the compare, and its refus
   for (const want of ["lockdown", "killed"]) {
     const { d, path } = seedPeers();
     const flag = join(d, want), bytes = fs.readFileSync(path);
-    await expect(C.addTrustedKey(path, "example", "their-box", K1, addOpts({
+    await expect(C.addTrustedKey(path, "example", "their-box", K1, PQ1, addOpts({
       hooks: { afterRead: () => writeFileSync(flag, "") },
       guard: () => { if (fs.existsSync(flag)) throw new ConfigError(want); },
     }))).rejects.toThrow(want);
@@ -558,11 +578,11 @@ test("addTrustedKey's guard runs under the lock after the compare, and its refus
 test("addTrustedKey retries one concurrent write on the fresh bytes; two report busy", async () => {
   const { path } = seedPeers();
   let n = 0;
-  await C.addTrustedKey(path, "example", "their-box", K1, addOpts({ hooks: { afterRead: () => { if (n++ === 0) writeOver(path, v => { v.maxTextChars = 3000; }); } } }));
+  await C.addTrustedKey(path, "example", "their-box", K1, PQ1, addOpts({ hooks: { afterRead: () => { if (n++ === 0) writeOver(path, v => { v.maxTextChars = 3000; }); } } }));
   expect([doc(path).maxTextChars, doc(path).peers.example.theirs.keys.length, n]).toEqual([3000, 1, 2]);
   const other = seedPeers();
   let m = 0;
-  await expect(C.addTrustedKey(other.path, "example", "their-box", K1, addOpts({ hooks: { afterRead: () => writeOver(other.path, v => { v.maxTextChars = 3000 + ++m; }) } }))).rejects.toThrow("busy");
+  await expect(C.addTrustedKey(other.path, "example", "their-box", K1, PQ1, addOpts({ hooks: { afterRead: () => writeOver(other.path, v => { v.maxTextChars = 3000 + ++m; }) } }))).rejects.toThrow("busy");
   expect(doc(other.path).peers.example.theirs.keys).toBeUndefined();
 });
 

@@ -45,6 +45,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 DEFAULT_HOSTNAME = "himmel-vm"
@@ -212,9 +213,36 @@ def _validate_password_hash(h):
     return h
 
 
+PQ_KEX_SCRIPT = """#!/bin/sh
+set -u
+conf=/etc/ssh/sshd_config.d/90-pq-kex.conf
+supported=$(ssh -Q kex) || exit 1
+kex=
+for alg in mlkem768x25519-sha256 sntrup761x25519-sha512 sntrup761x25519-sha512@openssh.com; do
+  if printf '%s\\n' "$supported" | grep -qxF "$alg"; then
+    kex="$kex$alg,"
+  fi
+done
+install -d -m 0755 "$(dirname "$conf")" /run/sshd || exit 1
+if ! printf 'KexAlgorithms %scurve25519-sha256,curve25519-sha256@libssh.org\\n' "$kex" >"$conf"; then
+  rm -f "$conf"
+  echo "himmel-pq-kex: failed to write $conf" >&2
+  exit 1
+fi
+if sshd -t; then
+  systemctl reload-or-restart ssh || exit 1
+else
+  rm -f "$conf"
+  echo "himmel-pq-kex: sshd -t rejected $conf; removed it" >&2
+  exit 1
+fi
+"""
+
+
 def build_user_data(user, password_hash, pubkey, hostname, instance_id,
                      redact=False, allow_password_ssh=False):
     passwd_field = "***REDACTED***" if redact else password_hash
+    pq_kex_content = textwrap.indent(PQ_KEX_SCRIPT, "      ")
     # user/hostname/pubkey/passwd are operator- or file-supplied scalars; run
     # them through json.dumps (a JSON string is a valid YAML double-quoted
     # scalar) so a stray colon/quote/newline can't restructure the document.
@@ -233,8 +261,13 @@ users:
       - {json.dumps(pubkey)}
 package_update: true
 packages: [{", ".join(PACKAGES)}]
-runcmd:
+write_files:
+  - path: /usr/local/sbin/himmel-pq-kex
+    permissions: "0755"
+    content: |
+{pq_kex_content}runcmd:
   - [ systemctl, enable, --now, ssh ]
+  - [ /usr/local/sbin/himmel-pq-kex ]
   - [ systemctl, mask, sleep.target, suspend.target, hibernate.target, hybrid-sleep.target ]
 final_message: {json.dumps(f"{hostname} cloud-init done after $UPTIME s")}
 """

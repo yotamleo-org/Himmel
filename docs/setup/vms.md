@@ -432,8 +432,37 @@ shell history and the process environment just the same; rely on the `.env`
 fallback (above) instead. That password is for the **VirtualBox VM window
 only**: the guest's `ssh_pwauth` stays off (SSH accepts the pubkey alone)
 unless you also pass `--allow-password-ssh`. `--dry-run` prints the generated
-`user-data` (passwd line redacted) without writing the ISO. Attach the
-written ISO as a virtual DVD at IDE port 1 device 0:
+`user-data` (passwd line redacted) without writing the ISO.
+
+`user-data` also prefers post-quantum hybrid SSH key exchange on the guest.
+It installs `/usr/local/sbin/himmel-pq-kex`, which runs once from `runcmd`
+and writes `/etc/ssh/sshd_config.d/90-pq-kex.conf` with a `KexAlgorithms`
+line:
+
+- The candidates are `mlkem768x25519-sha256`, `sntrup761x25519-sha512` and
+  `sntrup761x25519-sha512@openssh.com`, in that order.
+- The script keeps only the names the guest's OpenSSH lists in `ssh -Q kex`.
+  `sshd` has no `-Q`, but the client and server of one OpenSSH build support
+  the same KEX names. An unsupported name would make `sshd` refuse to start.
+- `curve25519-sha256,curve25519-sha256@libssh.org` always comes last. It is
+  the fallback for `vmsdk.py`: `~/.himmel/vm-venv` runs Paramiko 5.0.0, which
+  has no post-quantum KEX.
+- The script checks the file with `sshd -t`, then runs
+  `systemctl reload-or-restart ssh`. If `sshd -t` rejects the file, the script
+  deletes it and does not reload, so the guest keeps OpenSSH's default KEX.
+
+Which hybrid the guest selects depends on its Ubuntu release:
+
+| Guest | OpenSSH | Selected `KexAlgorithms` |
+|-------|---------|--------------------------|
+| Ubuntu 26.04 LTS `resolute` | 10.2p1 | `mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org` |
+| Ubuntu 24.04 `noble` | 9.6p1 | `sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org` |
+
+Paramiko 5.1.0 added `mlkem768x25519-sha256` (`KexMLKEM768X25519`). Once the
+guests run Ubuntu 26.04 or later and `vm-venv` runs Paramiko 5.1.0 or later,
+the classical curve25519 fallback can be dropped.
+
+Attach the written ISO as a virtual DVD at IDE port 1 device 0:
 
 ```bash
 VBoxManage storageattach <vm> --storagectl IDE --port 1 --device 0 \

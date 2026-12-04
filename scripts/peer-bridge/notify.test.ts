@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Chain, readChain, verifyChain } from "./chain";
 import { LINE1_MAX, NOTIFY_LINE1_RE, appendNotify, notifyFile, renderChainAlert, renderFallback, renderHeld, renderNotify, type NotifyRec } from "./notify";
 
-import { fingerprint, keyId } from "./sign";
+import { fingerprint, keyId, legacyKeyId } from "./sign";
 
 const ROOT = "/opt/himmel";
 const TS = new Date(2026, 10, 20, 14, 2).getTime();
@@ -126,26 +126,27 @@ test("appendNotify writes chained records to S/notify/notify.jsonl", async () =>
 });
 
 const PAIR_KEY = Buffer.alloc(32, 5).toString("base64");
-const pairOffer = (over: Record<string, unknown> = {}) => ({ kind: "notify", type: "pair-offer", peer: "example", offer: "0a1b2c3d", station: "example-box", key: PAIR_KEY, exp: Date.UTC(2026, 10, 27, 12), ts: 1, ...over }) as any as NotifyRec;
+const PAIR_PQ = Buffer.alloc(1312, 5).toString("base64");
+const pairOffer = (over: Record<string, unknown> = {}) => ({ kind: "notify", type: "pair-offer", peer: "example", offer: "0a1b2c3d", station: "example-box", key: PAIR_KEY, pqKey: PAIR_PQ, exp: Date.UTC(2026, 10, 27, 12), ts: 1, ...over }) as any as NotifyRec;
 
 test("a pair-offer shows the full fingerprint of its own key, no key id, and Approve and Reject", () => {
   const r = renderNotify(pairOffer(), "/h");
   const lines = r.text.split("\n");
   expect(lines).toHaveLength(3);
   expect(lines[0]).toMatch(/^peer example · pairing card from station example-box · approve by \d\d-\d\d \d\d:\d\d$/);
-  expect(lines[1]).toBe(`fingerprint: ${fingerprint(PAIR_KEY)}`);
+  expect(lines[1]).toBe(`fingerprint: ${fingerprint(PAIR_KEY, PAIR_PQ)}`);
   expect(lines[2]).toBe("Compare all five groups with the fingerprint example's operator reads to you by call or another messenger. Approve only if every group matches.");
-  expect(lines.some(l => l.includes(keyId(PAIR_KEY)) && !l.startsWith("fingerprint:"))).toBe(false);
+  expect(lines.some(l => l.includes(keyId(PAIR_KEY, PAIR_PQ)) && !l.startsWith("fingerprint:"))).toBe(false);
   expect(r.keyboard).toEqual({ prefix: "pair", peer: "example", id: "0a1b2c3d" });
 });
 
-test("a pair-offer with a bad station, key, offer id or expiry does not render", () => {
-  for (const over of [{ station: "Bad Name" }, { key: "x" }, { offer: "zz" }, { exp: "soon" }]) expect(() => renderNotify(pairOffer(over), "/h")).toThrow();
+test("a pair-offer with a bad station, key, pqKey, offer id or expiry does not render", () => {
+  for (const over of [{ station: "Bad Name" }, { key: "x" }, { pqKey: "x" }, { offer: "zz" }, { exp: "soon" }]) expect(() => renderNotify(pairOffer(over), "/h")).toThrow();
 });
 
 test("pair-result and pair-alert render their lines", () => {
-  const result = (state: string, rule?: string) => renderNotify({ kind: "notify", type: "pair-result", peer: "example", offer: "0a1b2c3d", state, key: PAIR_KEY, ts: 1, ...(rule ? { rule } : {}) } as any, "/h").text;
-  expect(result("APPROVED")).toBe(`peer example · pairing offer 0a1b2c3d · approved: key ${keyId(PAIR_KEY)} is trusted`);
+  const result = (state: string, rule?: string) => renderNotify({ kind: "notify", type: "pair-result", peer: "example", offer: "0a1b2c3d", state, key: PAIR_KEY, pqKey: PAIR_PQ, ts: 1, ...(rule ? { rule } : {}) } as any, "/h").text;
+  expect(result("APPROVED")).toBe(`peer example · pairing offer 0a1b2c3d · approved: key ${keyId(PAIR_KEY, PAIR_PQ)} is trusted`);
   expect(result("REJECTED")).toBe("peer example · pairing offer 0a1b2c3d · rejected");
   expect(result("EXPIRED")).toBe("peer example · pairing offer 0a1b2c3d · expired");
   expect(result("REFUSED", "two-cards")).toBe("peer example · pairing offer 0a1b2c3d · refused (two-cards)");
@@ -158,4 +159,20 @@ test("a group-hint renders the one fixed line, and a bad peer does not render", 
   const rec = { kind: "notify", type: "group-hint", peer: "example", ts: 1 } as NotifyRec;
   expect(renderNotify(rec, ROOT)).toEqual({ text: "this group is bot-only; talk to your operator bot instead" });
   expect(() => renderNotify({ ...rec, peer: "Evil Peer" }, ROOT)).toThrow();
+});
+
+test("persisted legacy v1 pair-offer and pair-result without pqKey render safely without Approve buttons", () => {
+  const legacyOffer = pairOffer();
+  delete (legacyOffer as any).pqKey;
+  const renderedOffer = renderNotify(legacyOffer, "/h");
+  expect(renderedOffer.keyboard).toBeUndefined();
+  expect(renderedOffer.text).toContain("legacy v1");
+  expect(renderedOffer.text).toContain("lacks an ML-DSA-44 key");
+  expect(renderedOffer.text).toContain("re-pair with setup.ts pair example");
+
+  const legacyApproved = renderNotify({ kind: "notify", type: "pair-result", peer: "example", offer: "0a1b2c3d", state: "APPROVED", key: PAIR_KEY, ts: 1 } as any, "/h");
+  expect(legacyApproved.text).toBe(`peer example · pairing offer 0a1b2c3d · approved (legacy v1 Ed25519-only key ${legacyKeyId(PAIR_KEY)}; re-pair required)`);
+
+  const legacyRefused = renderNotify({ kind: "notify", type: "pair-result", peer: "example", offer: "0a1b2c3d", state: "REFUSED", rule: "legacy-v1-refused", key: PAIR_KEY, ts: 1 } as any, "/h");
+  expect(legacyRefused.text).toBe("peer example · pairing offer 0a1b2c3d · refused (legacy-v1-refused)");
 });

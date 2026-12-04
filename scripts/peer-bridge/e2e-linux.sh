@@ -73,11 +73,12 @@ if (mode === "init") {
 } else if (mode === "confirm") {
   await setup.confirm(a[0], a[1], deps);
 } else if (mode === "pub") {
-  console.log(sign.publicKeyOf(sign.currentSigningKey().path));
+  const k = sign.currentSigningKey();
+  console.log(`${sign.publicKeyOf(k.path)} ${sign.pqPublicKeyOf(k.pqPath)}`);
 } else if (mode === "trust") {
-  const [peer, station, pub] = a;
-  answers.push(sign.fingerprint(pub));
-  await setup.trust(peer, station, pub, deps);
+  const [peer, station, pub, pqPub] = a;
+  answers.push(sign.fingerprint(pub, pqPub));
+  await setup.trust(peer, station, pub, pqPub, deps);
 } else if (mode === "allow") {
   await setup.allowSuite(a[0], a[1], a[2], deps);
 } else throw new Error(`cfg.ts: unknown mode ${mode}`);
@@ -101,10 +102,12 @@ side "$A" init e2ea b "$id_b" "$user_b" || die "setup A"
 side "$B" init e2eb a "$id_a" "$user_a" || die "setup B"
 side "$A" confirm b "$chat" || die "confirm A"
 side "$B" confirm a "$chat" || die "confirm B"
-pub_a="$(side "$A" pub)" || die "read A's key"
-pub_b="$(side "$B" pub)" || die "read B's key"
-side "$A" trust b e2eb "$pub_b" || die "A trusts B"
-side "$B" trust a e2ea "$pub_a" || die "B trusts A"
+pub_a_line="$(side "$A" pub)" || die "read A's key"
+pub_b_line="$(side "$B" pub)" || die "read B's key"
+read -r pub_a pq_a <<< "$pub_a_line"
+read -r pub_b pq_b <<< "$pub_b_line"
+side "$A" trust b e2eb "$pub_b" "$pq_b" || die "A trusts B"
+side "$B" trust a e2ea "$pub_a" "$pq_a" || die "B trusts A"
 suite1="scripts/hooks/test-block-jira-compound-write.sh"
 suite2="scripts/hooks/test-peer-taint.sh"
 side "$B" allow a jira "$suite1" || die "allow $suite1"

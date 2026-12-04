@@ -5,7 +5,7 @@ import { GROUP_ANONYMOUS_BOT_ID } from "../telegram/gate";
 import { readChain } from "./chain";
 import { DEFAULT_BUDGETS, parseCard, type Config } from "./config";
 import { ALLOWANCE_S, IAT_FUTURE_SKEW_S, MAX_LINE_BYTES, parseEnvelopeLine, type Envelope, type Refused } from "./envelope";
-import { ENV_LINE_RE, SIG_LINE_RE, parseControl, type Control } from "./grammar";
+import { ENV_LINE_RE, ENV_V1_LINE_RE, SIG_LINE_RE, parseControl, type Control } from "./grammar";
 import { queueDepth, remaining } from "./jobstate";
 import type { JobRecord } from "./resolve";
 import { liveKeys, verify } from "./sign";
@@ -172,7 +172,7 @@ export function admit(update: any, cfg: Pick<Config, "peers" | "maxTextChars">, 
 }
 
 
-export type PeerCardRec = { kind: "peer-card"; untrusted: true; peer: string; from_id: string; chat_id: number; message_id: number; ts: number; station: string; key: string };
+export type PeerCardRec = { kind: "peer-card"; untrusted: true; peer: string; from_id: string; chat_id: number; message_id: number; ts: number; station: string; key: string; pqKey: string };
 export type CardAdmit =
   | { ok: true; peer: string; rec: PeerCardRec }
   | { ok: false; rule: number; reason: string; log: string; peer?: string; unknownChat?: UnknownChat };
@@ -197,7 +197,7 @@ export function admitCard(update: any, cfg: Pick<Config, "peers" | "maxTextChars
   if (m.reply_to_message) return fail(6, "reply", a.peer);
   const card = parseCard(m.text, state.ourUsername);
   if (!card) return fail(6, "not a card", a.peer);
-  return { ok: true, peer: a.peer, rec: { kind: "peer-card", untrusted: true, peer: a.peer, from_id: String(m.from.id), chat_id: m.chat.id, message_id: m.message_id, ts: Math.floor(state.now / 1000), station: card.station, key: card.pub } };
+  return { ok: true, peer: a.peer, rec: { kind: "peer-card", untrusted: true, peer: a.peer, from_id: String(m.from.id), chat_id: m.chat.id, message_id: m.message_id, ts: Math.floor(state.now / 1000), station: card.station, key: card.pub, pqKey: card.pqPub } };
 }
 
 export type PeerEnvRec ={ kind: "peer-env"; untrusted: true; peer: string; from_id: string; chat_id: number; message_id: number; ts: number; id: string; text: string };
@@ -246,10 +246,12 @@ export function admitEnvelope(update: any, cfg: Pick<Config, "peers" | "maxTextC
   const nowS = Math.floor(state.now / 1000);
   const lines = text.split("\n");
   const id = ENV_LINE_RE.exec(lines[1] ?? "")?.[2];
+  const v1Id = ENV_V1_LINE_RE.exec(lines[1] ?? "")?.[2];
   const sha = createHash("sha256").update(text).digest("hex");
-  const redacted = (step: number, reason: string) => `env-drop step=${step} peer=${peerName} msg=${id ?? "-"} sha256=${sha}${step >= 8 ? ` ${reason}` : ""}`;
+  const redacted = (step: number, reason: string) => `env-drop step=${step} peer=${peerName} msg=${id ?? v1Id ?? "-"} sha256=${sha}${step >= 8 ? ` ${reason}` : ""}`;
   const fail = (step: number, reason: string, extra: { env?: Envelope; rec?: PeerEnvRec } = {}): EnvAdmit => ({ ok: false, step, reason, log: redacted(step, reason), peer: peerName, ...extra });
 
+  if (lines.length === 4 && lines[0] === `/peer@${state.ourUsername}` && v1Id) return fail(2, "legacy-v1-refused");
   if (lines.length !== 4 || lines[0] !== `/peer@${state.ourUsername}` || !id) return fail(2, "grammar");
   const [, line2, line3, line4] = lines;
   if (!/^[\x20-\x7e]+$/.test(line3) || Buffer.byteLength(line3, "utf8") > MAX_LINE_BYTES || !SIG_LINE_RE.test(line4)) return fail(3, "line shape");
@@ -257,7 +259,7 @@ export function admitEnvelope(update: any, cfg: Pick<Config, "peers" | "maxTextC
   const k = ENV_LINE_RE.exec(line2)![1];
   const key = liveKeys(peer.theirs.keys ?? [], nowS).find(x => x.id === k);
   if (!key) return fail(4, "no trusted key with that id");
-  if (!verify(line2, line3, line4.slice(4), key.pub)) return fail(5, "bad signature");
+  if (!verify(line2, line3, line4.slice(4), key.pub, key.pqPub)) return fail(5, "bad signature");
   const parsed = parseEnvelopeLine(line3);
   if (!parsed.ok) return fail(6, parsed.reason);
   const env = parsed.env;
