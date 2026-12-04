@@ -117,7 +117,7 @@ if command -v node >/dev/null 2>&1; then
         > "$W/handover/chief.md"
     tickset3366="$(PATH="$W/bin-3361:$PATH" bash "$SUT" --doc "$W/handover/chief.md" | sed -n 's/.* workerset=STALE:unarmed=\([^ ;]*\).*/\1/p' | tr '+' '\n' | sort)"
     PATH="$W/bin-3361:$PATH" BOARD_TICK="$SUT" node "$HERE/board.mjs" --doc "$W/handover/chief.md" --repo "$REPO" >/dev/null 2>&1
-    boardset3366="$(grep -o '"leg": "[^"]*"' "$W/handover/chief.board.json" | sed 's/^"leg": "//; s/"$//' | sort -u)"
+    boardset3366="$(grep -o '"worker": "[^"]*"' "$W/handover/chief.board.json" | sed 's/^"worker": "//; s/"$//' | sort -u)"
     contains 'the tick reads a label with _ . - as a worker' "$tickset3366" 'N3_x.y-z'
     if [ -n "$tickset3366" ] && [ "$tickset3366" = "$boardset3366" ]; then
         pass 'tick.sh and board.mjs read one Live-state block as the same worker set'
