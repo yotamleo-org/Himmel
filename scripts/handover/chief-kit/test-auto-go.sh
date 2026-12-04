@@ -175,7 +175,7 @@ printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >
 verdict() {
     local vf="$VDIR/$1/${4:-judge-$1}.md" vmac
     mkdir -p "$VDIR/$1"
-    printf '# VERDICT %s - judge\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "${3:-77}" > "$vf"
+    printf '# VERDICT %s - judge\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "${3:-77}" > "$vf"
     [ "${5:-1}" = 1 ] || return 0
     # shellcheck disable=SC2094  # the mac is computed from $vf's body before it is appended to
     # read-sink-ok: $vf is a verdict file this test just wrote under its own temp dir
@@ -703,7 +703,7 @@ noop() {
     local nvf="$VDIR/qj/delta-noop-$1.md" nmac
     mkdir -p "$VDIR/qj"
     # shellcheck disable=SC2016  # the backticks are literal text in the verdict file
-    printf '# VERDICT qj - delta-noop-%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: auto-go\neffort: script\ndelta: no-op\ndelta-judged: %s\ndelta-class: none\n\nevidence\n' "$1" "$1" "$2" > "$nvf"
+    printf '# VERDICT qj - delta-noop-%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nmodel: auto-go\neffort: script\ndelta: no-op\ndelta-judged: %s\ndelta-class: none\n\nevidence\n' "$1" "$1" "${3:-77}" "$2" > "$nvf"
     # shellcheck disable=SC2094  # the mac is computed from $nvf's body before it is appended to
     # read-sink-ok: $nvf is a verdict file this test just wrote under its own temp dir
     nmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" qj "delta-noop-$1" < "$nvf")" || return 1
@@ -712,7 +712,7 @@ noop() {
 hverdict() {
     local vf="$VDIR/$1/${5:-judge-$1}.md" vmac
     mkdir -p "$VDIR/$1"
-    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n%s\n\npr: 77\n%s\n\nclass: other\nclass-reason: CI was not finished\n\n## Evidence checked\n\ne\n' "$1" "$3" "$2" "$4" > "$vf"
+    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n%s\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n%s\n\nclass: other\nclass-reason: CI was not finished\n\n## Evidence checked\n\ne\n' "$1" "$3" "$2" "$4" > "$vf"
     # shellcheck disable=SC2094  # the mac is computed from $vf's body before it is appended to
     # read-sink-ok: $vf is a verdict file this test just wrote under its own temp dir
     vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$1" "$(basename "$vf" .md)" < "$vf")" || { echo "FAIL: cannot sign $vf" >&2; return 1; }
@@ -724,10 +724,10 @@ gofresh; hverdict qk "**NO-GO** for head \`$SHA\`." "$T1_AG" "nogo-cause: ci"
 hverdict qj "**GO** for head \`$SHA\`." "$T2_AG" "supersedes: qk/judge-qk:$(ksha)"
 STUB_FILE=scripts/ci/x.sh run --dry-run 77 "$SHA";  esc "11542 S1: a named NO-GO at the current head escalates, never WOULD-GO" 5
 gofresh; hverdict qk "**NO-GO** for head \`$SHA\`." "$T1_AG" "nogo-cause: ci"
-hverdict qj "**GO** for head \`$SHA\`." "$T2_AG" "model: m"
+hverdict qj "**GO** for head \`$SHA\`." "$T2_AG" ""
 STUB_FILE=scripts/ci/x.sh run --dry-run 77 "$SHA";  esc "11542 S2: an unnamed NO-GO at the current head escalates" 5
 gofresh; hverdict qk "**NO-GO** for head \`$JUDGED\`." "$T1_AG" "nogo-cause: ci"
-hverdict qj "**GO** for head \`$JUDGED\`." "$T2_AG" "model: m"
+hverdict qj "**GO** for head \`$JUDGED\`." "$T2_AG" ""
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run --dry-run 77 "$NDOC";  esc "11542 9845-a: K's older NO-GO at the carried root that qj's GO does not name refuses the carry" 5
 gofresh; hverdict qk "**NO-GO** for head \`$JUDGED\`." "$T1_AG" "nogo-cause: ci"
 hverdict qj "**GO** for head \`$JUDGED\`." "$T2_AG" "supersedes: qk/judge-qk:$(ksha)"
@@ -825,6 +825,19 @@ hrun "$NDOC"; esc "8478 a no-op chain whose root holds only a no-op record" 5
 contains "8478 a root with no real GO: the refusal says so" "$OUT" "no real"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`." 77 judge-qj 0; noop "$NDOC" "$JUDGED"
 hrun "$NDOC"; esc "8478 a no-op chain whose root GO is unsigned" 5
+gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$NDOC" "$JUDGED"
+rc=0; why=$(bash -c '. "$1"; go_trust_verdict "$2" qj "$3" "$4" 77' _ "$HERE/../../lib/go-gate.sh" "$HANDOVER_DIR" "$NDOC" "$AUTO_GO_ANCHOR") || rc=$?
+check "carry without checkout context refuses" "$rc" 2
+contains "carry without checkout context names missing authority" "$why" "checkout"
+gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$NDOC" "$JUDGED" 78; noop "$NDOC2" "$NDOC"
+hrun "$NDOC2"; esc "carry with an intermediate record for another PR refuses" 5
+contains "carry names intermediate scope mismatch" "$OUT" "scope"
+gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$NDOC" "$JUDGED"; noop "$NDOC2" "$NDOC"
+sed '/^mac: /d' "$VDIR/qj/delta-noop-$NDOC.md" > "$tmp/unsigned-hop" && mv "$tmp/unsigned-hop" "$VDIR/qj/delta-noop-$NDOC.md"
+hrun "$NDOC2"; esc "carry with an unsigned intermediate record refuses" 5
+contains "carry names unauthenticated hop" "$OUT" "mac"
+# a carry never starts from a no-op record: HB sorts before JUDGED and rests on it, a later push HBN carries from the real GO,
+# in the dry run and in the real run alike
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$HB" "$JUDGED"
 drun "$HBN"; would "8717 a no-op head that sorts before the real GO head does not take the carry (dry run)" "$HBN"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$HB" "$JUDGED"
@@ -966,7 +979,7 @@ MISS=$(printf 'deadbeef%.0s' 1 2 3 4 5)
 vat() {
     local vf="$VDIR/$1/judge-$1.md" vmac
     mkdir -p "$VDIR/$1"
-    printf '# VERDICT %s - judge\nwritten-at: %s\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n\nreason\n\n## Evidence checked\n\ne\n%s\n' "$1" "$3" "$2" "${4:-77}" "${5:-}" > "$vf"
+    printf '# VERDICT %s - judge\nwritten-at: %s\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n%s\n' "$1" "$3" "$2" "${4:-77}" "${5:-}" > "$vf"
     # read-sink-ok: $vf is a verdict file this test just wrote under its own temp dir
     vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$1" "judge-$1" < "$vf")" || { echo "FAIL: cannot sign $vf" >&2; return 1; }
     printf 'mac: %s\n' "$vmac" >> "$vf"

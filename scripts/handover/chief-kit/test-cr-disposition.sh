@@ -73,7 +73,7 @@ verdict() {
   mkdir -p "$1/$VSCOPE/verdicts/$2"
   [ -z "${8:-}" ] || wa="written-at: $8"$'\n\n'
   [ -z "${9:-}" ] || hl="$9"$'\n'
-  printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n%s\n%s\n\n## Evidence checked\n\n%s\n' \
+  printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\n%s\n%s\n\n## Evidence checked\n\n%s\n' \
     "$2" "$wa" "$3" "$4" "$hl" "${5:-reason}" "${7:-e}" > "$vf"
   # shellcheck disable=SC2094  # the read finishes before the append below
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$2" "$(basename "$vf" .md)" < "$vf")" || return 1  # read-sink-ok: the test's own verdict fixture under its temp dir
@@ -227,7 +227,7 @@ printf 'class: other\nclass-reason: fixture\n- adopt-9@%s follow-up:'"$KP"'-6352
 bash "$DISP" record 90 "$SHA" "adopt-9@$FHEAD" follow-up:"$KP"-6352 \
   --source judge:JA1 --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 wvout=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$HDIR" CLAUDE_CODE_SESSION_ID=sess-judge \
-  bash "$HERE/write-verdict.sh" JA1 GO "$SHA" --pr 90 --repo o/other-repo --model test-model --effort high --evidence-file "$evd/adopt-ev.md" 2>&1) \
+  bash "$HERE/write-verdict.sh" JA1 GO "$SHA" --pr 90 --repo o/other-repo --model claude-opus-5-5 --effort high --evidence-file "$evd/adopt-ev.md" 2>&1) \
   || { echo "FAIL: cannot write the adopter verdict: $wvout" >&2; fails=$((fails+1)); }
 rc=0; out="$(bash "$DISP" check 90 "$SHA" 2>&1)" || rc=$?
 contains "9: without --repo the adopter bucket is not read" "$out" "[OPEN] crit adopt-9@$FHEAD"
@@ -380,7 +380,7 @@ chk() { rc=0; out="$(bash "$DISP" check "$@" 2>&1)" || rc=$?; }
 wv() {
   local wvout
   wvout=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$HDIR" CLAUDE_CODE_SESSION_ID=sess-judge \
-    bash "$HERE/write-verdict.sh" "$1" GO "$SHA" --pr "$2" --model test-model --effort high --evidence-file "$3" 2>&1) \
+    bash "$HERE/write-verdict.sh" "$1" GO "$SHA" --pr "$2" --model claude-opus-5-5 --effort high --evidence-file "$3" 2>&1) \
     || { echo "FAIL - cannot write verdict $1: $wvout"; fails=$((fails+1)); }
 }
 printf '%s\n\n## Evidence checked\n\n- read the diff\n' "$D1BOTH" > "$evd/jv2-ev.md"

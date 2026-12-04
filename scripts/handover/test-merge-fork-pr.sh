@@ -103,7 +103,7 @@ verdict() {
   local vf="$ROOT/$VSCOPE/verdicts/$1/ACME-5899-judge-$1.md" vmac
   mkdir -p "$ROOT/$VSCOPE/verdicts/$1"
   # shellcheck disable=SC2016
-  printf '# VERDICT %s - judge\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n**%s** for head `%s`\n\npr: %s\nrepo: %s\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" "$4" "$FORK" > "$vf"
+  printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n**%s** for head `%s`\n\npr: %s\nrepo: %s\nmodel: claude-opus-5-5\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" "$4" "$FORK" > "$vf"
   vmac="$(cat "$vf" | bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../lib/go-gate.sh" "$VSCOPE" "$1" "$KP-5899-judge-$1")" || { echo "FAIL: cannot sign $vf" >&2; return 1; }
   printf 'mac: %s\n' "$vmac" >> "$vf"
 }

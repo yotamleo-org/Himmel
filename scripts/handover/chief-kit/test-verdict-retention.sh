@@ -50,7 +50,7 @@ case "${HIMMEL_CEILINGS_LEDGER:-}" in "$tmp"/*) ;; *) echo "FAIL: the ceilings l
 root="$tmp/root"
 mkdir -p "$root" "$tmp/home/.config/himmel" || exit 1
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$tmp/home/.config/himmel/go-hmac.key"
-export HOME="$tmp/home" USER_SLUG=tuser HIMMEL_VERDICT_MODEL=test-model HIMMEL_VERDICT_EFFORT=high
+export HOME="$tmp/home" USER_SLUG=tuser HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
 READTOK=ghp_READTOKEN0123456789
 mkdir -p "$tmp/ttroot" "$tmp/emptyroot" "$tmp/tt" "$tmp/himmelcfg"
 printf 'himmel_github_token_vm2=%s\n' "$READTOK" > "$tmp/ttroot/.env"
@@ -181,7 +181,7 @@ row=$(grep qclosed "$vdir/_ledger.jsonl")
 check "2: row pr" "$(printf '%s' "$row" | jq -r .pr)" 502
 check "2: row verdict" "$(printf '%s' "$row" | jq -r .verdict)" GO
 check "2: row head" "$(printf '%s' "$row" | jq -r .head)" "$SHA_B"
-check "2: row model" "$(printf '%s' "$row" | jq -r .model)" test-model
+check "2: row model" "$(printf '%s' "$row" | jq -r .model)" claude-opus-5-5
 check "2: row sha256" "$(printf '%s' "$row" | jq -r .sha256)" "$want_sha"
 check "2: row archive path" "$(printf '%s' "$row" | jq -r .archive_path)" "archive/2026-10/verdicts/qclosed/judge.md"
 check "2: moved file keeps its bytes" "$(sha256sum "$bucket/archive/2026-10/verdicts/qclosed/judge.md" | awk '{print $1}')" "$want_sha"

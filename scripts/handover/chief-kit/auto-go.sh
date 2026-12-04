@@ -496,7 +496,7 @@ standing_nogo() {
             while [ "$j" -lt "$g" ] && [ "$cleared" -eq 0 ]; do
                 if [ "${GH[$j]}" != "${NH[$i]}" ] && is_anc "${NH[$i]}" "${GH[$j]}" \
                         && { [ "${GH[$j]}" = "$SHA" ] || is_anc "${GH[$j]}" "$SHA"; } \
-                        && go_trust_verdict "$ROOT" "${GQ[$j]}" "${GH[$j]}" "$ANCHOR" "$PR" >/dev/null \
+                        && go_trust_verdict "$ROOT" "${GQ[$j]}" "${GH[$j]}" "$ANCHOR" "$PR" "" "$ANCHOR" >/dev/null \
                         && { real_go "${GQ[$j]}" "${GH[$j]}" || may_carry "${GQ[$j]}" "${GH[$j]}"; }; then
                     cleared=1
                 fi
@@ -532,7 +532,7 @@ else
         [ -n "$q" ] || continue
         case "$q" in [A-Za-z0-9]*) ;; *) fail 5 "the verdict directory '$q' is not a usable judge qid" ;; esac
         case "$q" in *[!A-Za-z0-9._-]*) fail 5 "the verdict directory '$q' is not a usable judge qid" ;; esac
-        if VOUT=$(go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR"); then
+        if VOUT=$(go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "" "$ANCHOR"); then
             if real_go "$q" "$SHA"; then
                 REALQ="$REALQ$q"$'\n'
             elif may_carry "$q" "$SHA"; then
@@ -559,7 +559,11 @@ else
             JHEADS=$(sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p' "$VERDICTS/$q"/*.md 2>/dev/null | sort -u)  # swallow-ok: no readable GO line means nothing carries, and check 5 escalates below
             while IFS= read -r jh; do
                 [ -n "$jh" ] && [ "$jh" != "$SHA" ] || continue
-                go_trust_verdict "$ROOT" "$q" "$jh" "$ANCHOR" "$PR" >/dev/null || continue
+                vrc=0; VOUT=$(go_trust_verdict "$ROOT" "$q" "$jh" "$ANCHOR" "$PR" "" "$ANCHOR") || vrc=$?
+                if [ "$vrc" -ne 0 ]; then
+                    [ "$vrc" -ne 3 ] || LAST_WHY="$VOUT"
+                    continue
+                fi
                 may_carry "$q" "$jh" || { LAST_WHY="$NOGO_WHY"; continue; }
                 real_go "$q" "$jh" || continue
                 DC=$(cd "$ANCHOR" && bash "$HERE/delta-class.sh" --qid "$q" "$jh" "$SHA" 2>/dev/null) || DC=trust  # swallow-ok: a failed classifier reads trust, which refuses, below

@@ -62,7 +62,8 @@ tmp="$(cd "$tmp" && pwd -P)"
 root="$tmp/root"
 mkdir -p "$root" || exit 1
 export USER_SLUG=tuser
-export HIMMEL_VERDICT_MODEL=test-model HIMMEL_VERDICT_EFFORT=high
+# every verdict records its judge; section 24 unsets these to test the refusal
+export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger escapes the temp dir"; exit 1 ;; esac
 unset HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID
@@ -117,7 +118,7 @@ verdict_rc() {
         # shellcheck disable=SC1091
         . "$REPO/scripts/lib/go-gate.sh" || exit 9
         r=$(go_resolve_root "$REPO") || exit 8
-        go_trust_verdict "$r" "$1" "$2" "$REPO" "${VPR:-501}" ${3:+"$3"} >/dev/null
+        go_trust_verdict "$r" "$1" "$2" "$REPO" "${VPR:-501}" "${3:-}" "${4:-}" >/dev/null
     )
 }
 
@@ -749,7 +750,7 @@ mkdir -p "$scope_dir/q21legacy"
 {
     printf '# VERDICT q21legacy - judge\n\nwriter-session: s\nwritten-at: 2026-10-08T00:00:00Z\n\n## Verdict\n\n'
     # shellcheck disable=SC2016
-    printf '**GO** for head `%s`\n\npr: 501\n\nold evidence\n' "$SHA_A"
+    printf '**GO** for head `%s`\n\npr: 501\nmodel: claude-opus-5-5\n\nold evidence\n' "$SHA_A"
 } > "$tmp/legacy.body"
 legacy_mac=$(
     # shellcheck source=scripts/lib/go-gate.sh
@@ -815,6 +816,13 @@ for bad_repo in a a/b/c /a a/ 'a b/c' ../x a/.. -a/b; do
 done
 check "25: refused --repo writes nothing" "$(find "$tmp" -path '*/q25b*' | wc -l | tr -d ' ')" 0
 
+# --- 26. --delta-noop records a no-op verdict for a later head ----------------
+# The fixture repo has the trust list on its origin/main and an empty CR ledger;
+# the judged head's verdict names one finding. A delta that classifies `none`
+# (delta-class.sh) is signed as a `delta: no-op` record under its own name; a
+# trust or finding delta, an unjudged head, a no-op as the judged head, a NO-GO
+# or evidence typing the delta lines are all refused with nothing written.
+WV_NOPR="--pr 526"; VPR=526
 fx="$tmp/fx26"
 git init -q "$fx" || exit 1
 fx_git() { git -C "$fx" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
@@ -840,7 +848,7 @@ check "26: written under its own name, judge.md untouched" "$([ -f "$f26" ] && g
 contains "26: the record says delta: no-op" "$(cat "$f26" 2>/dev/null)" "delta: no-op"
 contains "26: the record names the judged head" "$(cat "$f26" 2>/dev/null)" "delta-judged: $J26"
 contains "26: the record carries the classifier output" "$(cat "$f26" 2>/dev/null)" "delta-class: none"
-rc=0; verdict_rc q26 "$N26" || rc=$?
+rc=0; verdict_rc q26 "$N26" "" "$fx" || rc=$?
 check "26: go_trust_verdict accepts the no-op GO" "$rc" 0
 rc=0; verdict_rc q26 "$J26" || rc=$?
 check "26: the judged head's GO still stands" "$rc" 0
@@ -877,6 +885,7 @@ rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$N26c" --evidence-file "$evd/typ
 check "26: evidence typing a delta: line is refused" "$rc" 2
 rc=0; wv q26e GO "$N26c" --evidence-file "$evd/typed26.md" >/dev/null 2>&1 || rc=$?
 check "26: evidence typing a delta: line is refused without the flag too" "$rc" 2
+unset WV_NOPR VPR
 
 ax="$tmp/adopter-checkout"
 git init -q "$ax" && git -C "$ax" remote add origin https://github.com/acme/widget.git
@@ -962,6 +971,8 @@ contains "28: ...recording not read" "$(cat "$out" 2>/dev/null)" "CEILINGS: not 
 case "$(cat "$f26" 2>/dev/null)" in *CEILINGS:*) check "28: a --delta-noop record runs no lookup" looked none ;; *) check "28: a --delta-noop record runs no lookup" none none ;; esac
 contains "28: control, the --delta-noop record exists" "$(cat "$f26" 2>/dev/null)" "delta: no-op"
 
+# --- 29. --delta-noop refuses over an unresolved review thread ---
+WV_NOPR="--pr 526"; VPR=526
 th_open='{"isResolved":false,"path":"scripts/jira/src/policy.ts","line":88,"originalLine":88,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T05:07:51Z","url":"u1"}]}}'
 th_done='{"isResolved":true,"path":"README.md","line":1,"originalLine":1,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T04:58:00Z","url":"u0"}]}}'
 th_page() { printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[%s]}}}}}' "$1"; }
@@ -976,7 +987,7 @@ rc=0; out=$(cd "$fx" && HIMMEL_REPO="$fx" STUB_THREADS="$(th_page "$th_open")" w
 check "29: the override writes the no-op GO" "$rc" 0
 contains "29: the override warns loudly" "$out" "WARNING"
 contains "29: the record carries the override reason" "$(cat "$scope_dir/q26/delta-noop-$N29a.md" 2>/dev/null)" "open-threads-ok: 1 open, chief ruled it answered in the PR body"
-rc=0; verdict_rc q26 "$N29a" || rc=$?
+rc=0; verdict_rc q26 "$N29a" "" "$fx" || rc=$?
 check "29: go_trust_verdict accepts the overridden no-op GO" "$rc" 0
 N29b=$(fx29 n29b)
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" STUB_THREADS="$(th_page "$th_open")" wv q26 GO "$N29b" --evidence-file "$evd/noop26.md" --delta-noop "$J26" --open-threads-ok 'two
@@ -993,6 +1004,7 @@ contains "29: ...naming the unread threads" "$out" "could not read the review th
 printf 'open-threads-ok: typed\n' > "$evd/typed29.md"
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26t GO "$N29c" --evidence-file "$evd/typed29.md" >/dev/null 2>&1) || rc=$?
 check "29: evidence typing an open-threads-ok: line is refused" "$rc" 2
+unset WV_NOPR VPR
 
 bindf() { printf '%s/q30/bind-pr9845-%s.md' "$scope_dir" "$SHA_A"; }
 rc=0; WV_NOPR="--branch fix/acme-9845-x" wv q30 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
@@ -1427,10 +1439,10 @@ check "W2: the written marker goes" "$(mark "501.$SHA_A.w2")" removed
 check "W2: another qid's marker at the head stays" "$(mark "501.$SHA_A.w2o")" kept
 check "W2: the same qid's marker at another head stays" "$(mark "501.$SHA_B.w2")" kept
 fx_git checkout -q -b w3 "$J26"; printf 'w3\n' >> "$fx/docs/c.md"; NW3=$(fx_commit docsw3)
-rm -rf "$pdir"; wpend q26 501 "$NW3"
-rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$NW3" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
+rm -rf "$pdir"; wpend q26 526 "$NW3"
+rc=0; (cd "$fx" && HIMMEL_REPO="$fx" WV_NOPR="--pr 526" wv q26 GO "$NW3" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
 check "W3: the --delta-noop write succeeds" "$rc" 0
-check "W3: a --delta-noop write leaves the marker" "$(mark "501.$NW3.q26")" kept
+check "W3: a --delta-noop write leaves the marker" "$(mark "526.$NW3.q26")" kept
 rm -rf "$pdir"; wpend w4 501 "$SHA_A"; chmod 555 "$pdir" || check "W4: chmod 555 on judge-pending" fail ok
 if [ -w "$pdir" ]; then echo "SKIP W4: running as root, a read-only dir cannot be made"
 else
@@ -1465,6 +1477,36 @@ rc=0; wv w7 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "W7: the verdict is written" "$rc" 0
 check "W7: a symlinked judge-pending/ is never followed to remove a marker" "$([ -e "$tmp/w7real/501.$SHA_A.w7" ] && echo kept || echo removed)" kept
 rm -f "$pdir"
+
+t3_unmatched=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3unmatched03") || exit 1
+t3_dir=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3test01") || exit 1
+printf 'checked diff at %s\n' "$SHA_A" > "$t3_dir/ev.md"
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3 GO "$SHA_A" \
+    --evidence-file "$t3_dir/ev.md" --provider antigravity --thread-id "mcp:launch:t3test01" --route-id cccccccccccc >/dev/null 2>"$tmp/t3.err" || rc=$?
+check "T3: write-verdict with --thread-id and --provider exits 0" "$rc" 0
+t3_out=$(cat "$scope_dir/qt3/judge.md" 2>/dev/null)
+contains "T3: writer-session records t3:<threadId>" "$t3_out" "writer-session: t3:mcp:launch:t3test01"
+contains "T3: signed header records provider:" "$t3_out" "provider: antigravity"
+contains "T3: signed header records route_id:" "$t3_out" "route_id: cccccccccccc"
+check "T3: matching t3-* scratch dir gets .verdict-written release marker" "$([ -f "$t3_dir/.verdict-written" ] && echo yes || echo no)" yes
+check "T3: unrelated t3 dir stays unmarked after first write" "$([ -f "$t3_unmatched/.verdict-written" ] && echo yes || echo no)" no
+printf 'provider: forged\nchecked diff\n' > "$t3_dir/forged-prov.md"
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3forged GO "$SHA_A" \
+    --evidence-file "$t3_dir/forged-prov.md" --provider antigravity --thread-id "mcp:launch:t3test01" >/dev/null 2>&1 || rc=$?
+check "T3: hand-typed provider: in evidence is refused (rc 2)" "$rc" 2
+t3_other=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "mcp:launch:t3other02") || exit 1
+printf 'checked diff at %s\n' "$SHA_A" > "$t3_other/ev.md"
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" WV_NOPR=" " CLAUDE_CODE_SESSION_ID="" wv qt3other GO "$SHA_A" \
+    --evidence-file "$t3_other/ev.md" --provider antigravity --thread-id "mcp:launch:t3other02" --branch feat/t3-bind --route-id dddddddddddd >/dev/null 2>&1 || rc=$?
+check "T3: branch-only GO with --thread-id exits 0" "$rc" 0
+check "T3: matching other dir gets .verdict-written" "$([ -f "$t3_other/.verdict-written" ] && echo yes || echo no)" yes
+check "T3: unrelated t3 dir does not get .verdict-written after second write" "$([ -f "$t3_unmatched/.verdict-written" ] && echo yes || echo no)" no
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" CLAUDE_CODE_SESSION_ID="" wv qt3other GO "$SHA_A" >/dev/null 2>&1 || rc=$?
+check "T3: --bind on T3 verdict exits 0" "$rc" 0
+t3_bound=$(cat "$scope_dir/qt3other/bind-pr9845-$SHA_A.md" 2>/dev/null)
+contains "T3: --bind preserves provider:" "$t3_bound" "provider: antigravity"
+contains "T3: --bind preserves route-session: t3:<id>" "$t3_bound" "route-session: t3:mcp:launch:t3other02"
+contains "T3: --bind preserves route_id:" "$t3_bound" "route_id: dddddddddddd"
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"

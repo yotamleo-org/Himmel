@@ -18,7 +18,7 @@ import { botIdFromToken, configDir, peersFile, stateDir, utcDay } from "./ids";
 import { dueJobs, isTerminal, newInJob, newOutJob, queueDepth, remaining, step, type JobEvent, type SendSpec } from "./jobstate";
 import { ReaderLedger, runReader, type Digest, type ModelRoute, type ReaderKind } from "./reader";
 import { resolveCapacity, resolveReq, resolveRes, type JobRecord } from "./resolve";
-import { currentSigningKey, keyId, publicKeyOf, sign } from "./sign";
+import { currentSigningKey, keyId, pqPublicKeyOf, publicKeyOf, sign } from "./sign";
 import { MAX_OFFERS_PER_DAY, PAIR_OFFER_TTL_MS, offerState, offersOf, offersToday, resultOf, type CardOffer, type OfferResult, type OfferState, type PairRec } from "./pairing";
 import { PeerTelegram, RetryAfter, TelegramError } from "./telegram";
 import { MAX_AUTO_PER_HOUR, Threads, effectiveRoute, templateLine, type Action, type Route, type ThreadRec, type Transition, type WakeEvent, type WakeLabel } from "./threads";
@@ -501,9 +501,10 @@ export class Poller {
     const refused = async (rule: string) => { await this.closeOffer(offer, "REFUSED", { rule }); return `Refused (${rule}).`; };
     this.refreshKilled();
     if (this.gate.killed.has(peer)) return refused("killed");
+    if (!offer.pqKey) return refused("legacy-v1-refused");
     if (this.cfg.peers[peer].theirs.keys.length > 0) return refused("already-paired");
     try {
-      await addTrustedKey(this.deps.peersPath, peer, offer.station, offer.key, {
+      await addTrustedKey(this.deps.peersPath, peer, offer.station, offer.key, offer.pqKey, {
         hostname: this.hostName(), now: this.now, sleep: this.deps.lockSleep ?? sleep, firstOnly: true, hooks: this.deps.peersHooks, log: this.log,
         guard: () => {
           if (this.now() > offer.exp) throw new ConfigError("expired");
@@ -602,12 +603,12 @@ export class Poller {
   }
 
   private async offerNotify(o: CardOffer): Promise<void> {
-    if (!this.notified("pair-offer", o.offer)) await appendNotify(this.chain, notifyFile(this.deps.stateDir), { kind: "notify", type: "pair-offer", peer: o.peer, offer: o.offer, station: o.station, key: o.key, exp: o.exp, ts: this.now() });
+    if (!this.notified("pair-offer", o.offer)) await appendNotify(this.chain, notifyFile(this.deps.stateDir), { kind: "notify", type: "pair-offer", peer: o.peer, offer: o.offer, station: o.station, key: o.key, ...(o.pqKey !== undefined ? { pqKey: o.pqKey } : {}), exp: o.exp, ts: this.now() });
   }
 
   private async closeNotify(o: CardOffer, res: OfferResult): Promise<void> {
     const file = notifyFile(this.deps.stateDir);
-    if (!this.notified("pair-result", o.offer)) await appendNotify(this.chain, file, { kind: "notify", type: "pair-result", peer: o.peer, offer: o.offer, state: res.state, key: o.key, ...(res.rule ? { rule: res.rule } : {}), ts: this.now() });
+    if (!this.notified("pair-result", o.offer)) await appendNotify(this.chain, file, { kind: "notify", type: "pair-result", peer: o.peer, offer: o.offer, state: res.state, key: o.key, ...(o.pqKey !== undefined ? { pqKey: o.pqKey } : {}), ...(res.rule ? { rule: res.rule } : {}), ts: this.now() });
     if (res.rule === "two-cards" && !this.notified("pair-alert", o.offer)) await appendNotify(this.chain, file, { kind: "notify", type: "pair-alert", peer: o.peer, offer: o.offer, ts: this.now() });
   }
 
@@ -628,22 +629,22 @@ export class Poller {
       const r = resultOf(recs, o.offer);
       return r !== undefined && pred(r) && utcDay(r.ts * 1000) === utcDay(now);
     };
-    const no = (why: string) => this.log(`card-no-offer peer=${peer} key=${keyId(card.key)} why=${why}`);
+    const no = (why: string) => this.log(`card-no-offer peer=${peer} key=${keyId(card.key, card.pqKey)} why=${why}`);
     if ((this.cfg.operatorDmChatId ?? null) === null) return no("no-dm");
     if (this.gate.killed.has(peer)) return no("killed");
-    const rule = trustRefusal(this.cfg, peer, card.station, card.key, this.hostName(), { firstOnly: true });
+    const rule = trustRefusal(this.cfg, peer, card.station, card.key, card.pqKey, this.hostName(), { firstOnly: true });
     if (rule !== null) return no(rule);
     if (offers.some(o => closedToday(o, r => r.rule === "two-cards"))) return no("two-cards-today");
-    const other = open.find(o => o.key !== card.key);
+    const other = open.find(o => o.key !== card.key || o.pqKey !== card.pqKey);
     if (other) {
       await this.closeOffer(other, "REFUSED", { rule: "two-cards" });
       return no("two-cards");
     }
     if (open.length) return no("already-offered");
     if (offers.some(o => o.chat_id === card.chat_id && o.message_id === card.message_id)) return no("same-message");
-    if (offers.some(o => o.key === card.key && closedToday(o, r => r.state === "REJECTED"))) return no("rejected-today");
+    if (offers.some(o => o.key === card.key && o.pqKey === card.pqKey && closedToday(o, r => r.state === "REJECTED"))) return no("rejected-today");
     if (offersToday(recs, peer, now) >= MAX_OFFERS_PER_DAY) return no("daily-offers");
-    const offer: CardOffer = { kind: "card-offer", peer, offer: mintId(), station: card.station, key: card.key, chat_id: card.chat_id, message_id: card.message_id, ts: this.ts(), exp: now + PAIR_OFFER_TTL_MS };
+    const offer: CardOffer = { kind: "card-offer", peer, offer: mintId(), station: card.station, key: card.key, pqKey: card.pqKey, chat_id: card.chat_id, message_id: card.message_id, ts: this.ts(), exp: now + PAIR_OFFER_TTL_MS };
     await this.chain.append(this.file(peer, "pairing.jsonl"), offer);
     await this.offerNotify(offer);
   }
@@ -655,7 +656,8 @@ export class Poller {
       for (const o of offersOf(recs)) {
         const res = resultOf(recs, o.offer);
         if (res) { await this.closeNotify(o, res); continue; }
-        const own = keys.find(k => k.pub === o.key);
+        if (!o.pqKey) { await this.closeOffer(o, "REFUSED", { rule: "legacy-v1-refused" }); continue; }
+        const own = keys.find(k => k.pub === o.key && k.pqPub === o.pqKey);
         if (own) await (Date.parse(own.addedAt) <= o.exp ? this.closeOffer(o, "APPROVED", { by: "terminal-or-replay" }) : this.closeOffer(o, "EXPIRED"));
         else if (keys.length) await this.closeOffer(o, "REFUSED", { rule: "already-paired" });
         else if (this.now() > o.exp) await this.closeOffer(o, "EXPIRED");
@@ -852,8 +854,8 @@ export class Poller {
     if (!p || p.chatId === null || !from || !to) { this.log(`env-send peer=${peer} not sent: station names or chat are not set`); return null; }
     const key = currentSigningKey(this.deps.configDir);
     const env = buildEnvelope(spec.kind, spec.body, { from, to, chat: p.chatId, now: this.ts() });
-    const line2 = `#env:v1 k=${key.id} id=${env.msg}`, line3 = encodeCanonical(env);
-    return { env, lines: [`/peer@${p.theirs.username}`, line2, line3, `sig=${sign(line2, line3, key.path)}`] };
+    const line2 = `#env:v2 k=${key.id} id=${env.msg}`, line3 = encodeCanonical(env);
+    return { env, lines: [`/peer@${p.theirs.username}`, line2, line3, `sig=${sign(line2, line3, key.path, key.pqPath)}`] };
   }
 
   private async queueEnvelope(peer: string, made: { env: Envelope; lines: string[] }, afterEgress?: () => Promise<void>): Promise<boolean> {
@@ -1001,14 +1003,14 @@ export class Poller {
     const no = (rule: string) => writeResult(dir, name, { ok: false, rule });
     const self = this.cfg.self?.stationName;
     if (self === undefined) return no("no-name");
-    let key: { id: string; path: string };
+    let key: { id: string; path: string; pqPath: string };
     try { key = currentSigningKey(this.deps.configDir); } catch { return no("no-key"); }
     const p = this.cfg.peers[peer];
     if (!p || p.chatId === null) return no("not-set-up");
     const dead = new Set(out.filter(r => (r.kind === "failed" || r.kind === "refused") && typeof r.intent === "number").map(r => r.intent));
     const today = out.filter(r => r.kind === "intent" && r.msgKind === "card" && r.card === key.id && !dead.has(r.n) && utcDay(r.ts * 1000) === utcDay(this.now()));
     if (today.length >= MAX_CARDS_PER_DAY) return no("card-daily");
-    const text = cardMessage(p.theirs.username, self, publicKeyOf(key.path));
+    const text = cardMessage(p.theirs.username, self, publicKeyOf(key.path), pqPublicKeyOf(key.pqPath));
     const res = await this.checkCard(peer, text);
     if (!res.ok) {
       await this.chain.append(this.file(peer, "outbox.jsonl"), refusalRecord(text, res, this.ts()));

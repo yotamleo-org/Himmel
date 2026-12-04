@@ -63,7 +63,7 @@ export HANDOVER_DIR="$HDIR"
 verdict() {
     local vf="$HDIR/$VSCOPE/verdicts/$1/ACME-7572-judge-$1.md" vmac
     mkdir -p "$HDIR/$VSCOPE/verdicts/$1"
-    printf '# VERDICT %s - judge\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" > "$vf"
+    printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" > "$vf"
     # shellcheck disable=SC2094  # the read finishes before the append below
     vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../lib/go-gate.sh" "$VSCOPE" "$1" "$(basename "$vf" .md)" < "$vf")" || return 1  # read-sink-ok: the test's own verdict fixture under its temp dir
     printf 'mac: %s\n' "$vmac" >> "$vf"
@@ -201,7 +201,7 @@ cat > "$tmp/bin/judge-call" <<'STUB'
 printf '%s\n' "$*" >> "$STUB_JUDGED"
 while [ "$#" -gt 0 ]; do case "$1" in --qid) q=$2 ;; --pr) p=$2 ;; --head) h=$2 ;; esac; shift 2; done
 d="$HANDOVER_DIR/$VSCOPE/verdicts/$q"; f="$d/api-judge.md"; mkdir -p "$d"
-printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n\nreason\n' "$q" "$STUB_JUDGE" "$h" "$p" > "$f"
+printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-5\n\nreason\n' "$q" "$STUB_JUDGE" "$h" "$p" > "$f"
 printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" api-judge' _ "$GO_GATE" "$VSCOPE" "$q" < "$f")" >> "$f"
 STUB
 chmod +x "$tmp/bin/judge-call"

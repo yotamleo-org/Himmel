@@ -525,5 +525,16 @@ check "16. the run over a symlinked claude-<uid> root exits 0" "$rc" 0
 exists "16. a judge dir behind a symlinked claude-<uid> under the disk root is never reaped" "$T/linkroot/j9705"
 for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 
+mkdir -p "$DJ/t3-dead-0000000000000001" "$DJ/t3-live-0000000000000002" "$DJ/t3-rel-0000000000000003"
+: > "$DJ/t3-dead-0000000000000001/ev.md"; printf '%s\n' "999999 5" > "$DJ/t3-dead-0000000000000001/.holder"
+sleep 300 & T3_LIVE=$!; D_PIDS="$D_PIDS $T3_LIVE"
+: > "$DJ/t3-live-0000000000000002/ev.md"; printf '%s\n' "$T3_LIVE $(pstart "$T3_LIVE")" > "$DJ/t3-live-0000000000000002/.holder"
+: > "$DJ/t3-rel-0000000000000003/ev.md"; printf '%s\n' "$T3_LIVE $(pstart "$T3_LIVE")" > "$DJ/t3-rel-0000000000000003/.holder"; : > "$DJ/t3-rel-0000000000000003/.verdict-written"
+dreap --apply >/dev/null
+absent "17. dead-holder t3-* judge dir is reaped" "$DJ/t3-dead-0000000000000001"
+exists "17. live-holder t3-* judge dir without release marker is kept" "$DJ/t3-live-0000000000000002"
+absent "17. live-holder t3-* judge dir with .verdict-written is reaped" "$DJ/t3-rel-0000000000000003"
+for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
+
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }

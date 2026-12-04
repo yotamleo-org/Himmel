@@ -135,6 +135,7 @@ usage() {
     echo "       review-round.sh defer --branch <name> --head <sha> [--defer-to <ticket>] [--fu-why <code>] [--fu-override <id>]   (includes earlier polish, exits 4 for unresolved earlier findings when no eligible work remains, and propagates clearance after writing)" >&2
     echo "       review-round.sh promote [--check] --branch <name> --head <sha>   (--check: the same verdict, read only, nothing written)" >&2
     echo "       review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]   (after the cap: a signed judge GO at <sha> stands in for the review; refused while the PR has an unresolved review thread unless the chief names the override)" >&2
+    echo "       review-round.sh judge-go --cross-family --pr <n> --branch <name> --head <sha> --verdict <path>   (a validated independent signed T3 judge GO for the exact open PR; zero unresolved review threads required)" >&2
     echo "       review-round.sh evidence --branch <name> --head <sha>   (ledger ok row for a tests-only head after a reviewed head; spends no round)" >&2
     echo "       review-round.sh abort --branch <name> --head <sha>   (give back the round started at <sha> when its panel reviewed nothing)" >&2
     echo "       review-round.sh abort --unanswered --branch <name> --head <sha> [--evidence <slug>:<reason>]...   (give back the round started at <sha> when no external critic answered there and one failed in this round; branch path only)" >&2
@@ -657,6 +658,8 @@ full_arg=0
 unanswered=0
 evidence_args=()
 apply_arg=0
+cross_family=0
+verdict_arg=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --check) check_only=1; shift ;;
@@ -664,6 +667,8 @@ while [ $# -gt 0 ]; do
         --unanswered) unanswered=1; shift ;;
         --evidence) [ $# -ge 2 ] && [ -n "$2" ] || usage; evidence_args+=("$2"); shift 2 ;;
         --apply) apply_arg=1; shift ;;
+        --cross-family) cross_family=1; shift ;;
+        --verdict) [ $# -ge 2 ] && [ -n "$2" ] || usage; verdict_arg="$2"; shift 2 ;;
         --open-threads-ok) [ $# -ge 2 ] && [ -n "$2" ] || usage; threads_ok="$2"; shift 2 ;;
         --branch) [ $# -ge 2 ] || usage; branch="$2"; shift 2 ;;
         --pr) [ $# -ge 2 ] || usage; pr="$2"; shift 2 ;;
@@ -678,11 +683,16 @@ done
 [ "$unanswered" -eq 0 ] || { [ "$verb" = abort ] && [ -z "$pr" ]; } || usage
 [ "${#evidence_args[@]}" -eq 0 ] || [ "$unanswered" -eq 1 ] || usage
 [ "$apply_arg" -eq 0 ] || [ "$verb" = repair-11815 ] || usage
+[ "$cross_family" -eq 0 ] || [ "$verb" = "judge-go" ] || usage
+[ -z "$verdict_arg" ] || [ "$cross_family" -eq 1 ] || usage
 if [ "$verb" = repair-11815 ]; then
     [ -z "$branch$pr$head_sha$base_sha" ] && [ "$check_only$full_arg" = 00 ] || usage
     branch="$rp_branch"
 fi
-if [ -n "$pr" ]; then
+if [ "$verb" = "judge-go" ] && [ "$cross_family" -eq 1 ]; then
+    [ -n "$pr" ] && [ -n "$branch" ] && [ -n "$verdict_arg" ] && [ "$check_only" -eq 0 ] && [ -z "$threads_ok" ] || usage
+    [[ "$pr" =~ ^[1-9][0-9]{0,8}$ ]] && [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || usage
+elif [ -n "$pr" ]; then
     [ -z "$branch" ] && [ "$check_only" -eq 0 ] || usage
     case "$verb" in start|check|abort) ;; *) usage ;; esac
     [[ "$pr" =~ ^[1-9][0-9]{0,8}$ ]] && [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || usage
@@ -2069,6 +2079,14 @@ delta_refuse() {
     fi
 }
 
+# Legacy judge-go replaces the capped panel's delta review; --cross-family
+# admits an independently routed signed GO for an exact live PR.
+# Exit 0 = accepted: prints <qid>/<name> and records one ledger row with
+# source=judge:<qid>/<name>. The legacy row audits the delta; a cross-family
+# row also binds the open PR, branch, head and independent signed verdict.
+# 1 = no legacy GO record or a legacy round remains; 2 = invalid arguments;
+# 5 = state or ledger write failed; 8 = refused (NO-GO, invalid reviewed head,
+# unresolved review threads, or failed cross-family PR/verdict/route validation).
 if [ "$verb" = "judge-go" ]; then
     # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! jg_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$jg_head" ]; then
@@ -2085,6 +2103,144 @@ if [ "$verb" = "judge-go" ]; then
             echo "review-round: the --open-threads-ok reason cannot be written into a ledger row (no quote, backslash or control character) - the judge GO is refused" >&2
             exit 2 ;;
     esac
+    if [ "$cross_family" -eq 1 ]; then
+        if [ -L "$verdict_arg" ] || [ ! -f "$verdict_arg" ] || [ ! -r "$verdict_arg" ]; then
+            echo "review-round: --verdict $verdict_arg is missing, unreadable or a symlink - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        # shellcheck source=scripts/lib/open-review-threads.sh
+        # shellcheck disable=SC1091
+        . "$HIMMEL_ROOT/scripts/lib/open-review-threads.sh" || { echo "review-round: cannot load open-review-threads.sh - cross-family judge-go refused" >&2; exit 8; }
+        # shellcheck source=scripts/lib/timeout-bin.sh
+        # shellcheck disable=SC1091
+        . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: timeout binary is optional
+        # shellcheck source=scripts/lib/go-gate.sh
+        # shellcheck disable=SC1091
+        . "$HIMMEL_ROOT/scripts/lib/go-gate.sh" || { echo "review-round: cannot load go-gate.sh - cross-family judge-go refused" >&2; exit 8; }
+        # shellcheck source=scripts/lib/handover-path.sh
+        # shellcheck disable=SC1091
+        . "$HIMMEL_ROOT/scripts/lib/handover-path.sh" || { echo "review-round: cannot load handover-path.sh - cross-family judge-go refused" >&2; exit 8; }
+        cf_pr_json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" pr view "$pr" --json state,headRefName,headRefOid,url 2>/dev/null)" || cf_pr_json=""  # swallow-ok: empty json fails closed on the next line
+        if [ -z "$cf_pr_json" ]; then
+            echo "review-round: cannot query open PR #$pr via gh - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_state="$(printf '%s' "$cf_pr_json" | jq -r '.state // empty' 2>/dev/null)"
+        cf_head_br="$(printf '%s' "$cf_pr_json" | jq -r '.headRefName // empty' 2>/dev/null)"
+        cf_head_oid="$(printf '%s' "$cf_pr_json" | jq -r '.headRefOid // empty' 2>/dev/null)"
+        cf_url="$(printf '%s' "$cf_pr_json" | jq -r '.url // empty' 2>/dev/null)"
+        if [ "$cf_state" != "OPEN" ] || [ "$cf_head_br" != "$branch" ] || [ "$cf_head_oid" != "$jg_head" ]; then
+            echo "review-round: PR #$pr state/branch/head ($cf_state/$cf_head_br/$cf_head_oid) does not match open PR on $branch at $jg_head - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_repo="$(printf '%s' "$cf_url" | sed -nE 's#^https?://[^/]+/([^/]+/[^/]+)/pull/.*$#\1#p' | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+        if [ -z "$cf_repo" ]; then
+            cf_repo="$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')"  # swallow-ok: empty repo fails closed below
+        fi
+        [ -n "$cf_repo" ] || { echo "review-round: cannot resolve repo for PR #$pr - cross-family judge-go refused" >&2; exit 8; }
+        if ! cf_th="$(open_review_threads '{owner}' '{repo}' "$pr" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" 2>/dev/null)"; then  # swallow-ok: failed thread query fails closed right here
+            echo "review-round: cannot read unresolved review threads for PR #$pr - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        if [ "${cf_th%%$'\n'*}" != "0" ]; then
+            echo "review-round: PR #$pr has ${cf_th%%$'\n'*} unresolved review thread(s) - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_root="$(go_resolve_root "$HIMMEL_ROOT")" || { echo "review-round: cannot resolve handover root - cross-family judge-go refused" >&2; exit 8; }
+        cf_scope="$(go_verdict_scope "$HIMMEL_ROOT" "")" || { echo "review-round: cannot resolve verdict scope - cross-family judge-go refused" >&2; exit 8; }
+        cf_vreal="$(cd "$(dirname "$verdict_arg")" 2>/dev/null && pwd -P)/$(basename "$verdict_arg")"
+        cf_vdir="$cf_root/$cf_scope/verdicts"
+        cf_vdir_real="$(cd "$cf_vdir" 2>/dev/null && pwd -P)" || { echo "review-round: verdicts directory $cf_vdir missing - cross-family judge-go refused" >&2; exit 8; }
+        case "$cf_vreal" in
+            "$cf_vdir_real"/*/*.md) ;;
+            *) echo "review-round: --verdict $verdict_arg is not under $cf_vdir/<qid>/<name>.md - cross-family judge-go refused" >&2; exit 8 ;;
+        esac
+        cf_rel="${cf_vreal#"$cf_vdir_real"/}"
+        cf_qid="${cf_rel%%/*}"
+        cf_name="${cf_rel#*/}"; cf_name="${cf_name%.md}"
+        case "$cf_qid" in
+            go-pr-*|lane-pr*)
+                echo "review-round: reserved verdict namespace $cf_qid cannot be admitted as cross-family judge-go" >&2
+                exit 8 ;;
+        esac
+        go_verdict_snapshot "$cf_vreal" || { echo "review-round: cannot read verdict snapshot - cross-family judge-go refused" >&2; exit 8; }
+        cf_snap="$GO_VERDICT_SNAP"
+        cf_vline="$(printf '%s' "$cf_snap" | go_verdict_line /dev/stdin)"
+        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+        case "$cf_vline" in
+            '**GO** for head `'"$jg_head"'`'|'**GO** for head `'"$jg_head"'`.') ;;
+            *) echo "review-round: selected verdict $verdict_arg is not **GO** for head $jg_head - cross-family judge-go refused" >&2; exit 8 ;;
+        esac
+        if ! go_verdict_mac_ok_text "$cf_snap" "$cf_scope" "$cf_qid" "$cf_name"; then
+            echo "review-round: selected verdict $verdict_arg carries no valid mac - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        if grep -qE '^delta-(scope|from): ' <<< "$cf_snap"; then
+            echo "review-round: selected verdict $verdict_arg is a delta-scope record - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_hdr="$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin)"
+        cf_vpr="$(printf '%s\n' "$cf_hdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)"
+        if [ "$cf_vpr" != "$pr" ]; then
+            echo "review-round: selected verdict PR ($cf_vpr) does not match PR #$pr - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_vbr="$(printf '%s\n' "$cf_hdr" | sed -n 's/^branch: //p' | head -n 1)"
+        if [ -z "$cf_vbr" ] || [ "$cf_vbr" != "$branch" ]; then
+            echo "review-round: selected verdict branch ($cf_vbr) does not match PR branch $branch - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_sess="$(printf '%s' "$cf_snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')"
+        if grep -q '^bound-from: ' <<< "$cf_hdr"; then
+            cf_sess="$(printf '%s\n' "$cf_hdr" | sed -n 's/^route-session: //p' | head -n 1)"
+        fi
+        case "$cf_sess" in
+            t3:*) ;;
+            *) echo "review-round: cross-family judge-go requires a T3 cross-family verdict (got session ${cf_sess:-<none>})" >&2; exit 8 ;;
+        esac
+        cf_route="$(go_verdict_route_id "$cf_snap")" || cf_route="none"
+        if [ "$cf_route" = "none" ]; then
+            echo "review-round: cross-family judge-go requires a non-none route_id" >&2
+            exit 8
+        fi
+        if ! cf_why="$(go_check_verdict_route "$cf_snap" "$HIMMEL_ROOT" "$jg_head" "$cf_qid" cross-family)"; then
+            printf 'review-round: cross-family judge-go route check refused: %s\n' "$cf_why" >&2
+            exit 8
+        fi
+        if ! cf_why="$(go_trust_verdict "$cf_root" "$cf_qid" "$jg_head" "$HIMMEL_ROOT" "$pr" "")"; then
+            printf 'review-round: cross-family judge-go refused: %s\n' "$cf_why" >&2
+            exit 8
+        fi
+        if ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_supersede_from_snap >/dev/null 2>&1; then
+            echo "review-round: go_nogo_after/go_supersede_from_snap missing from go-gate.sh - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_sup=""
+        if ! cf_sup="$(go_supersede_from_snap "$cf_snap" "$cf_vreal")"; then
+            printf 'review-round: cross-family judge-go cannot read supersession metadata: %s\n' "$cf_sup" >&2
+            exit 8
+        fi
+        cf_nogo=""
+        if ! cf_nogo="$(go_nogo_after "$cf_vdir" "$pr" "$PWD" "$jg_head" "$cf_sup" "$cf_scope" 2>&1)"; then
+            printf 'review-round: cross-family judge-go vetoed by judge NO-GO: %s\n' "$cf_nogo" >&2
+            exit 8
+        fi
+        cf_model="$(printf '%s\n' "$cf_hdr" | sed -n 's/^model: //p' | head -n 1)"
+        cf_provider="$(printf '%s\n' "$cf_hdr" | sed -n 's/^provider: //p' | head -n 1)"
+        [ -n "$cf_provider" ] || { echo "review-round: cross-family verdict missing signed provider: header" >&2; exit 8; }
+        cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model" 2>/dev/null)" || cf_family=""  # swallow-ok: empty family fails closed below
+        [ -n "$cf_family" ] || { echo "review-round: verdict model $cf_model has no recognized model family - cross-family judge-go refused" >&2; exit 8; }
+        cf_source_sha=$(printf '%s' "$cf_snap" | go_record_sha256) || { echo "review-round: cannot digest the signed verdict snapshot" >&2; exit 5; }
+        jg_hit="$cf_qid/$cf_name"
+        jg_ledger="$git_dir/cr-critic-scores.jsonl"
+        cf_row="$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg repo "$cf_repo" --argjson pr "$pr" \
+            --arg branch "$branch" --arg head "$jg_head" --arg source "judge:$jg_hit" --arg source_sha "$cf_source_sha" \
+            --arg jp "$cf_provider" --arg jm "$cf_model" --arg jf "$cf_family" \
+            '{kind:"judge-go",cross_family:true,ts:$ts,repo:$repo,pr:$pr,branch:$branch,head:$head,status:"ok",source:$source,source_sha256:$source_sha,judge_provider:$jp,judge_model:$jm,judge_family:$jf}')" || exit 5
+        printf '%s\n' "$cf_row" >> "$jg_ledger" || exit 5
+        printf '%s\n' "$jg_hit"
+        exit 0
+    fi
     jg_note=""
     # swallow-ok: an unread thread list is named on the next lines and the GO goes on
     if ! jg_th="$(judge_go_threads)"; then

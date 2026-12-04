@@ -668,7 +668,12 @@ for mp in marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh marketpl
 done
 
 NG="$ROOT/ng12"; lg init -q "$NG"
-lg -C "$NG" commit -q --allow-empty -m p; P12=$(lg -C "$NG" rev-parse HEAD)
+mkdir -p "$NG/scripts/ci"
+printf '^scripts/ci/\n' > "$NG/scripts/ci/ci-trust-paths.txt"
+lg -C "$NG" add scripts/ci/ci-trust-paths.txt
+lg -C "$NG" commit -q -m p; P12=$(lg -C "$NG" rev-parse HEAD)
+lg -C "$NG" update-ref refs/remotes/origin/main "$P12"
+: > "$NG/.git/cr-critic-scores.jsonl"
 lg -C "$NG" commit -q --allow-empty -m a; A12=$(lg -C "$NG" rev-parse HEAD)
 lg -C "$NG" commit -q --allow-empty -m b; B12=$(lg -C "$NG" rev-parse HEAD)
 lg -C "$NG" checkout -q -b s12 "$P12"
@@ -746,20 +751,6 @@ got=$(gg12 go_noop_chain "$UR12" J "$B12")
 [ "${got%%|*}" = 2 ] || fail "12 unreadable: a directory where the no-op record should be is rc 2 under this sed: $got"
 got=$(PATH="$UR12/bin:$PATH" gg12 go_noop_chain "$UR12" J "$B12")
 [ "${got%%|*}" = 2 ] || fail "12 unreadable: a directory where the no-op record should be is rc 2 when sed reads it as empty, as BSD sed does: $got"
-
-R12="$ROOT/r12"; mkdir -p "$R12"
-NC12="$R12/u/b/verdicts"
-rec12 "$NC12" J "delta-noop-$B12" "**GO** for head \`$B12\`." 93 "delta: no-op"$'\n'"delta-judged: $A12"
-got=$(gg12 go_noop_carry "$NC12" J 93 "$NG" "$B12" "$R12" "$NG")
-[ "${got%%|*}" = 1 ] || fail "12 carry: a chain whose root holds no real GO is rc 1: $got"
-rec12 "$NC12" K judge "**NO-GO** for head \`$A12\`." 93
-got=$(gg12 go_noop_carry "$NC12" J 93 "$NG" "$B12" "$R12" "$NG")
-case "$got" in 1\|*"NO-GO"*) ;; *) fail "12 carry: K's NO-GO at the judged head vetoes the carry (rc 1): $got" ;; esac
-U12="$ROOT/u12"; NU12="$U12/u/b/verdicts"
-rec12 "$NU12" J "delta-noop-$B12" "**GO** for head \`$B12\`." 93 "delta: no-op"$'\n'"delta-judged: $A12"
-rec12 "$NU12" J judge "**GO** for head \`$A12\`." 93
-got=$(gg12 go_noop_carry "$NU12" J 93 "$NG" "$B12" "$U12" "$NG")
-case "$got" in 1\|*"valid GO"*) ;; *) fail "12 carry: an unsigned real GO at the chain root is rc 1 (go_trust_verdict refuses it): $got" ;; esac
 
 D12="$ROOT/d12/verdicts"
 rec12 "$D12" K judge "**NO-GO** for head \`$A12\`. see the notes" 93
@@ -959,12 +950,25 @@ cut12 descendant "$B12" "$T1" "$T2" "$A12" 1
 cut12 nocutoff "$A12" "$T1" "" "$A12" 1
 
 SC12=$(USER_SLUG=u gg12 go_verdict_scope "$NG"); SC12=${SC12#0|}
+R12="$ROOT/r12"; NC12="$R12/$SC12/verdicts"
+rec12h "$NC12" J "delta-noop-$B12" "**GO** for head \`$B12\`." "$T3" "delta: no-op"$'\n'"delta-judged: $A12"$'\n'delta-class:\ none "no-op"
+sign12 "$NC12" J "delta-noop-$B12" "$SC12"
+got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$NC12" J 93 "$NG" "$B12" "$R12" "$NG")
+[ "${got%%|*}" = 1 ] || fail "12 carry: a chain whose root holds no real GO is rc 1: $got"
+rec12 "$NC12" K judge "**NO-GO** for head \`$A12\`." 93
+got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$NC12" J 93 "$NG" "$B12" "$R12" "$NG")
+case "$got" in 1\|*"NO-GO"*) ;; *) fail "12 carry: K's NO-GO at the judged head vetoes the carry (rc 1): $got" ;; esac
+rm -f "$NC12/K/judge.md"
+rec12 "$NC12" J judge "**GO** for head \`$A12\`." 93
+got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$NC12" J 93 "$NG" "$B12" "$R12" "$NG")
+case "$got" in 1\|*"valid GO"*) ;; *) fail "12 carry: an unsigned real GO at the chain root is rc 1 (go_trust_verdict refuses it): $got" ;; esac
 carry12() {
     local v="$1/$SC12/verdicts" ks
     rec12h "$v" K judge "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: ci" "class: other"; sign12 "$v" K judge "$SC12"
     ks=$(sha12 "$v/K/judge.md")
-    rec12h "$v" J judge "**GO** for head \`$A12\`." "$T2" "${2//@KSHA@/$ks}" "J reads K"; sign12 "$v" J judge "$SC12"
-    rec12h "$v" J "delta-noop-$B12" "**GO** for head \`$B12\`." "$T3" "delta: no-op"$'\n'"delta-judged: $A12" "no-op"
+    rec12h "$v" J judge "**GO** for head \`$A12\`." "$T2" "model: claude-opus-5-5"$'\n'"${2//@KSHA@/$ks}" "J reads K"; sign12 "$v" J judge "$SC12"
+    rec12h "$v" J "delta-noop-$B12" "**GO** for head \`$B12\`." "$T3" "delta: no-op"$'\n'"delta-judged: $A12"$'\n'delta-class:\ none "no-op"
+    sign12 "$v" J "delta-noop-$B12" "$SC12"
 }
 carry12 "$ROOT/cy12" "supersedes: K/judge:@KSHA@"
 got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$ROOT/cy12/$SC12/verdicts" J 93 "$NG" "$B12" "$ROOT/cy12" "$NG")
@@ -977,7 +981,7 @@ got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$ROOT/cy12m/$SC12/verdicts
 [ "${got%%|*}" = 2 ] || fail "12n: a malformed signed supersedes: line on the hop root's GO is rc 2: $got"
 brgo12() {
     local v="$1" rf="$1/J/other.md"
-    printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head %s%s%s.\n\n%s\n%s\n\n## Evidence checked\n\n%s\n' "$T3" '`' "$A12" '`' "${4:-branch: other}" "$2" "${3:-e}" > "$rf"
+    printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head %s%s%s.\n\n%s\nmodel: claude-opus-5-5\n%s\n\n## Evidence checked\n\n%s\n' "$T3" '`' "$A12" '`' "${4:-branch: other}" "$2" "${3:-e}" > "$rf"
     sign12 "$v" J other "$SC12"
 }
 carry12 "$ROOT/cy12p" "pr-note: none"
@@ -1064,7 +1068,7 @@ got=$(gg12 go_pr_qids "$DQ13" 93 "$A12")
 TV13="$ROOT/tv13"; SC13=$(sc_scope "$SCP" "$SCC")
 [ "$SC13" = "envuser/scoperepo" ] || fail "13 row 12 setup: the scope fixture resolves '$SC13'"
 for q13 in dsk6139a J; do
-    rec12 "$TV13/$SC13/verdicts" "$q13" judge "**GO** for head \`$A12\`." 93; sign12 "$TV13/$SC13/verdicts" "$q13" judge "$SC13"
+    rec12 "$TV13/$SC13/verdicts" "$q13" judge "**GO** for head \`$A12\`." 93 "model: claude-opus-5-5"; sign12 "$TV13/$SC13/verdicts" "$q13" judge "$SC13"
 done
 # shellcheck disable=SC2016  # $1.. expand in the inner bash
 tv13() { ( cd "$SCC" && env -i HOME="$PINHOME" PATH="$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \

@@ -16,7 +16,7 @@ import { procHooks } from "./proc";
 import { Poller, type PollerDeps, type TgLike } from "./poller";
 import { TIMEOUT_S_MAX, parseEnvelopeLine, type Kind } from "./envelope";
 import type { JobRecord } from "./resolve";
-import { STATION_KEY, fingerprint, keyId, keygen, keygenActivate, keygenRotate, publicKeyOf, verify } from "./sign";
+import { STATION_KEY, STATION_PQ_KEY, fingerprint, keyId, keygen, keygenActivate, keygenRotate, pqPublicKeyOf, publicKeyOf, verify } from "./sign";
 import { RetryAfter, TelegramError } from "./telegram";
 import { Threads } from "./threads";
 import * as TE from "./testlib-envelope";
@@ -493,7 +493,7 @@ test("the poller process exits 78 on a loose peers.json, a token equal to operat
 
 async function envSetup(over: { logs?: string[] } = {}) {
   const st = TE.mkStation("example");
-  const e = await setup({ peerOver: { theirs: { username: "example_bot", opens: ["question", "status", "info"], maxOpenThreads: 5, maxPerMinute: 10, copiedAt: "2026-11-07", stationName: "example", keys: [{ id: st.key.id, pub: st.key.pub, addedAt: "2026-11-08T00:00:00Z" }] } } });
+  const e = await setup({ peerOver: { theirs: { username: "example_bot", opens: ["question", "status", "info"], maxOpenThreads: 5, maxPerMinute: 10, copiedAt: "2026-11-07", stationName: "example", keys: [{ id: st.key.id, pub: st.key.pub, pqPub: st.key.pqPub, addedAt: "2026-11-08T00:00:00Z" }] } } });
   (e.cfg as any).self = { stationName: "yotam" };
   const ours = keygen(e.configDir);
   const logs = over.logs ?? [];
@@ -562,7 +562,7 @@ test("a trust written to peers.json reaches the running poller through reload, w
   await e.poller.processBatch([envMsg(e, next)]);
   expect(chainOf(e, "inbox.jsonl")).toEqual([]);
   const cfg2 = structuredClone(e.cfg);
-  cfg2.peers.example.theirs.keys = [...cfg2.peers.example.theirs.keys, { id: next.key.id, pub: next.key.pub, addedAt: "2026-11-08T00:00:00Z" }];
+  cfg2.peers.example.theirs.keys = [...cfg2.peers.example.theirs.keys, { id: next.key.id, pub: next.key.pub, pqPub: next.key.pqPub, addedAt: "2026-11-08T00:00:00Z" }];
   const poller = await Poller.create({ ...e.deps, reloadConfig: () => cfg2 });
   await poller.recover();
   expect(await poller.reload()).toBe(true);
@@ -610,7 +610,7 @@ test("a killed peer's envelope is dropped at step 4, and admitted again once the
 
 test("a flood of bad envelopes counts toward the peer's rate like text", async () => {
   const e = await envSetup();
-  const bad = () => TE.tgUpdate(`/peer@${OUR_NAME}\n#env:v1 k=${e.st.key.id} id=89abcdef\n{}\nsig=${"A".repeat(86)}`);
+  const bad = () => TE.tgUpdate(`/peer@${OUR_NAME}\n#env:v2 k=${e.st.key.id} id=89abcdef\n{}\nsig=${"A".repeat(86)}.${"B".repeat(3227)}`);
   await e.poller.processBatch(Array.from({ length: 12 }, bad));
   const rate = e.logs.filter(l => l.includes("rule=7"));
   expect(rate.length).toBe(2);
@@ -686,8 +686,8 @@ test("the tick fires each overdue deadline once, oldest first, and signs and sen
   expect(addr).toBe("/peer@example_bot");
   const parsed = parseEnvelopeLine(line3);
   expect(parsed.ok && parsed.env).toMatchObject({ kind: "cancel", job: WIRE, from: "yotam", to: "example", chat: String(CHAT) });
-  expect(line2).toBe(`#env:v1 k=${e.ours.id} id=${(parsed as any).env.msg}`);
-  expect(verify(line2, line3, line4.slice(4), e.ours.pub)).toBe(true);
+  expect(line2).toBe(`#env:v2 k=${e.ours.id} id=${(parsed as any).env.msg}`);
+  expect(verify(line2, line3, line4.slice(4), e.ours.pub, e.ours.pqPub)).toBe(true);
   expect(chainOf(e, "threads.jsonl")).toEqual([]);
 });
 
@@ -1659,6 +1659,7 @@ async function cardEnv(over: Parameters<typeof setup>[0] = {}, key = true) {
 }
 const cardIntents = (e: Env) => outbox(e).filter(r => r.kind === "intent" && r.msgKind === "card") as any[];
 const ourPubOf = (e: Env) => publicKeyOf(join(e.configDir, STATION_KEY));
+const ourPqPubOf = (e: Env) => pqPublicKeyOf(join(e.configDir, STATION_PQ_KEY));
 async function askCard(e: Env, name?: string) {
   const n = submitSpool(e.peerDir, { type: "card" }, name === undefined ? undefined : () => name);
   await e.poller.drainSpool();
@@ -1668,11 +1669,11 @@ async function askCard(e: Env, name?: string) {
 test("a card record posts our card once, as one intent and one group send that holds no fingerprint", async () => {
   const e = await cardEnv();
   const name = await askCard(e);
-  const text = cardMessage("example_bot", "yotam", ourPubOf(e));
+  const text = cardMessage("example_bot", "yotam", ourPubOf(e), ourPqPubOf(e));
   expect(e.sent).toEqual([{ chat: CHAT, text, replyTo: undefined }]);
   const [i] = cardIntents(e);
-  expect([cardIntents(e).length, i.card, i.spool, i.text, i.root, i.isRoot, typeof i.ts]).toEqual([1, keyId(ourPubOf(e)), name, text, null, false, "number"]);
-  expect(i.text.replace(/ /g, "")).not.toContain(fingerprint(ourPubOf(e)).replace(/ /g, ""));
+  expect([cardIntents(e).length, i.card, i.spool, i.text, i.root, i.isRoot, typeof i.ts]).toEqual([1, keyId(ourPubOf(e), ourPqPubOf(e)), name, text, null, false, "number"]);
+  expect(i.text.replace(/ /g, "")).not.toContain(fingerprint(ourPubOf(e), ourPqPubOf(e)).replace(/ /g, ""));
   expect(readResult(e, name).ok).toBe(true);
   expect(readChain(join(e.peerDir, "threads.jsonl"))).toEqual([]);
 });
@@ -1768,7 +1769,8 @@ test("every card sent passed the real card check twice: when queued and just bef
 });
 
 const THEIR_PUB = Buffer.alloc(32, 5).toString("base64");
-const cardUpdate = (station = "example", pub = THEIR_PUB, over: Record<string, unknown> = {}) => rootUpdate(`/peer@${OUR_NAME}\n#pair station=${station} key=${pub}`, over);
+const THEIR_PQ = Buffer.alloc(1312, 5).toString("base64");
+const cardUpdate = (station = "example", pub = THEIR_PUB, over: Record<string, unknown> = {}, pq = THEIR_PQ) => rootUpdate(`/peer@${OUR_NAME}\n#pair station=${station} key=${pub} pq=${pq}`, over);
 const inboxOf = (e: Env) => readChain(join(e.peerDir, "inbox.jsonl")) as any[];
 
 test("an admitted card is chained as peer-card and starts no reader; a refused one writes no inbox record and no digest job", async () => {
@@ -1796,6 +1798,8 @@ test("peer-card records count toward the rate cap after a restart", async () => 
 });
 
 const KEY_A = Buffer.alloc(32, 5).toString("base64"), KEY_B = Buffer.alloc(32, 6).toString("base64");
+const PQ_A = Buffer.alloc(1312, 5).toString("base64"), PQ_B = Buffer.alloc(1312, 6).toString("base64");
+const pqFor = (pub: string) => (pub === KEY_A ? PQ_A : pub === KEY_B ? PQ_B : THEIR_PQ);
 const MIN = 60_000;
 async function pairEnv(over: Parameters<typeof setup>[0] = {}) {
   const logs: string[] = [];
@@ -1809,10 +1813,10 @@ const pairRecs = (e: Env) => readChain(join(e.peerDir, "pairing.jsonl")) as any[
 const offersOf = (e: Env) => pairRecs(e).filter(r => r.kind === "card-offer");
 const closesOf = (e: Env) => pairRecs(e).filter(r => r.kind === "offer-result");
 const pairNotes = (e: Env, type: string) => (readChain(notifyFile(e.stateDir)) as any[]).filter(r => r.type === type);
-const send = (e: PairEnv, key = KEY_A, over: Record<string, unknown> = {}) => e.poller.processBatch([cardUpdate("example", key, over)]);
+const send = (e: PairEnv, key = KEY_A, over: Record<string, unknown> = {}) => e.poller.processBatch([cardUpdate("example", key, over, pqFor(key))]);
 const why = (e: PairEnv) => e.logs.filter(l => l.startsWith("card-no-offer")).map(l => l.split("why=")[1]);
 const theirsBase = { username: "example_bot", opens: ["question", "status", "info"], maxOpenThreads: 5, maxPerMinute: 10, copiedAt: "2026-11-07", keys: [] };
-const keyEntry = (pub: string, at: number) => ({ id: keyId(pub), pub, addedAt: new Date(at).toISOString().replace(/\.\d{3}Z$/, "Z") });
+const keyEntry = (pub: string, at: number, pqPub = pqFor(pub)) => ({ id: keyId(pub, pqPub), pub, pqPub, addedAt: new Date(at).toISOString().replace(/\.\d{3}Z$/, "Z") });
 async function trustAtTerminal(e: PairEnv, pub: string, at = e.c.t) {
   const doc = JSON.parse(readFileSync(e.deps.peersPath, "utf8"));
   doc.peers.example.theirs.keys = [keyEntry(pub, at)];
@@ -1941,7 +1945,7 @@ test("settle re-appends a pair-offer, a pair-result and a pair-alert that a cras
 });
 
 function noFingerprintOutsideDm(e: PairEnv, key: string) {
-  const bare = fingerprint(key).replace(/ /g, "");
+  const bare = fingerprint(key, pqFor(key)).replace(/ /g, "");
   const outside = [
     ...e.sent.filter(s => s.chat !== 4242).map(s => s.text), ...e.logs,
     ...["outbox.jsonl", "inbox.jsonl", "pairing.jsonl"].map(f => (existsSync(join(e.peerDir, f)) ? readFileSync(join(e.peerDir, f), "utf8") : "")),
@@ -1954,7 +1958,7 @@ test("the fingerprint reaches the operator's chat and nowhere else, at the offer
   await send(e, KEY_A);
   const dm = e.sent.filter(s => s.chat === 4242);
   expect(dm.length).toBe(1);
-  expect(dm[0].text).toContain(fingerprint(KEY_A));
+  expect(dm[0].text).toContain(fingerprint(KEY_A, pqFor(KEY_A)));
   expect(dm[0].markup.inline_keyboard[0][0].callback_data).toBe(`pair:ok:example:${offersOf(e)[0].offer}`);
   noFingerprintOutsideDm(e, KEY_A);
   await send(e, KEY_B);
@@ -2239,4 +2243,51 @@ test("group_hint_rule_4_only: an operator post dropped by a later rule writes no
   await poller.processBatch([operatorPost()]);
   expect(logs.some(l => l.startsWith("drop rule=6 "))).toBe(true);
   expect(groupHints(e)).toHaveLength(0);
+});
+
+test("persisted legacy v1 card-offer without pqKey is closed as REFUSED legacy-v1-refused on settle and refused on tap", async () => {
+  const e = await pairEnv();
+  const offerId = "deadbeef";
+  await new Chain().append(join(e.peerDir, "pairing.jsonl"), {
+    kind: "card-offer",
+    peer: "example",
+    offer: offerId,
+    station: "example-box",
+    key: KEY_A,
+    chat_id: CHAT,
+    message_id: 9001,
+    ts: Math.floor(e.c.t / 1000),
+    exp: e.c.t + 30 * MIN,
+  });
+  await e.poller.tick();
+  expect(closesOf(e).map(r => [r.offer, r.state, r.rule])).toEqual([[offerId, "REFUSED", "legacy-v1-refused"]]);
+  expect(pairNotes(e, "pair-result").map(n => [n.offer, n.state, n.rule])).toEqual([[offerId, "REFUSED", "legacy-v1-refused"]]);
+  expect(readPeersFile(e.deps.peersPath).peers.example.theirs.keys).toEqual([]);
+
+  const e2 = await pairEnv();
+  await new Chain().append(join(e2.peerDir, "pairing.jsonl"), {
+    kind: "card-offer",
+    peer: "example",
+    offer: offerId,
+    station: "example-box",
+    key: KEY_A,
+    chat_id: CHAT,
+    message_id: 9002,
+    ts: Math.floor(e2.c.t / 1000),
+    exp: e2.c.t + 30 * MIN,
+  });
+  mkdirSync(join(e2.stateDir, "notify", "sent"), { recursive: true });
+  writeFileSync(join(e2.stateDir, "notify", "sent", "77"), JSON.stringify({ n: 1, chat: Number(OP), type: "pair-offer", peer: "example", offer: offerId, ts: e2.c.t }));
+  await e2.poller.processBatch([{
+    update_id: 9003,
+    callback_query: {
+      id: "cb-legacy",
+      from: { id: Number(OP), is_bot: false },
+      data: `pair:ok:example:${offerId}`,
+      message: { message_id: 77, chat: { id: Number(OP), type: "private" } },
+    },
+  }]);
+  expect(closesOf(e2).map(r => [r.offer, r.state, r.rule])).toEqual([[offerId, "REFUSED", "legacy-v1-refused"]]);
+  expect(e2.answers.at(-1)).toBe("Refused (legacy-v1-refused).");
+  expect(readPeersFile(e2.deps.peersPath).peers.example.theirs.keys).toEqual([]);
 });
