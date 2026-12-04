@@ -198,7 +198,7 @@ for f in -q --quiet; do
 done
 accept 'net open default: arbitrary host, no host key' net-read "curl -q -g 'https://some-other.host.example:8443/p?q=1#f'"
 
-echo "== fetch host lists (HIMMEL-11410) =="
+echo "== fetch host lists =="
 hosts_cfg() { write_cfg "{\"lane_grants\":{\"codex\":[\"net-read\"]},\"lane_grants_hosts\":{\"codex\":$1}}"; }
 h_refuse() { refuse "$1 $2" "curl -q -g 'https://$2/a'"; }
 h_accept() { accept "$1 $2" net-read "curl -q -g 'https://$2/a'"; }
@@ -347,7 +347,7 @@ REC2="$T/record-host"; : > "$REC2"
 if [ ! -s "$REC2" ]; then ok; else bad "H-order: the host check ran before the grant"; fi
 all_on
 
-echo "== antigravity push and PR grants and the report state (HIMMEL-12195) =="
+echo "== antigravity push and PR grants and the report state =="
 AGY_PR='gh pr create --head feat/x --title T'
 agy_refuse() { refuse_payload "$1" "$(payload "$2" "$WT" antigravity)"; }
 write_cfg "{\"lane_grants_origin\":\"$PIN\"}"

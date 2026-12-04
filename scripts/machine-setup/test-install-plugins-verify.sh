@@ -22,12 +22,8 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; echo "$(basename
 FAILED=0
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-# install-plugins.sh now writes the install-provenance ledger; keep it in scratch, never the real ~/.himmel.
 export HIMMEL_PROVENANCE_DIR="$TMP/provenance"
 
-# Stub `claude`: install/marketplace are no-ops; `plugin list` prints whatever
-# specs $STUB_PRESENT names (space-separated). The real script extracts specs
-# from the list output by regex, so a plain "  <spec>" line is enough.
 STUB_DIR="$TMP/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
@@ -42,7 +38,6 @@ exit 0
 STUB
 chmod +x "$STUB_DIR/claude"
 
-# Temp template: two good plugins + one the "failing" run won't report present.
 TEMPLATE="$TMP/settings-template.json"
 cat > "$TEMPLATE" <<'JSON'
 {
@@ -55,10 +50,6 @@ cat > "$TEMPLATE" <<'JSON'
 }
 JSON
 
-# --settings pins install-plugins.sh's force-enable step (and
-# the pre-existing autoUpdate patch) to a path that's never created here —
-# without it both default to the real $HOME/.claude/settings.json (scope
-# user), which this suite must never touch.
 SETTINGS="$TMP/settings-not-created.json"
 
 assert_rc() {
@@ -78,13 +69,11 @@ assert_has() {
     esac
 }
 
-# 1. all present → exit 0 + summary
 out=$(PATH="$STUB_DIR:$PATH" STUB_PRESENT="good-a@mp good-b@mp bogus@nowhere" \
       bash "$script" --template "$TEMPLATE" --settings "$SETTINGS" 2>&1); rc=$?
 assert_rc "all-present exits 0" 0 "$rc"
 assert_has "all-present prints summary" "All 3 enabled plugins present" "$out"
 
-# 2. one absent → exit 1, names it (the present two must NOT be flagged)
 out=$(PATH="$STUB_DIR:$PATH" STUB_PRESENT="good-a@mp good-b@mp" \
       bash "$script" --template "$TEMPLATE" --settings "$SETTINGS" 2>&1); rc=$?
 assert_rc "missing exits 1" 1 "$rc"
@@ -95,24 +84,16 @@ case "$out" in
     *) echo "PASS present plugins not flagged" ;;
 esac
 
-# 3. --dry-run → exit 0, verify skipped (no plugin list call)
-# --settings pin: harmless here (dry-run only echoes, never writes), but keep
-# it for consistency with every other call site in this file —
-# the same latent shape, just not currently reachable via this flag.
 out=$(PATH="$STUB_DIR:$PATH" STUB_PRESENT="" \
       bash "$script" --template "$TEMPLATE" --settings "$SETTINGS" --dry-run 2>&1); rc=$?
 assert_rc "dry-run exits 0" 0 "$rc"
 assert_has "dry-run skips verify" "verify skipped" "$out"
 
-# 4. `claude plugin list` fails → fail closed (exit 1) + surface the error
 out=$(PATH="$STUB_DIR:$PATH" STUB_LIST_FAIL=1 \
       bash "$script" --template "$TEMPLATE" --settings "$SETTINGS" 2>&1); rc=$?
 assert_rc "list-failure fails closed (exit 1)" 1 "$rc"
 assert_has "list-failure surfaces claude stderr" "stub: list boom" "$out"
 
-# 5. false-flagged entry (follow-up) → not installed, not in the
-# verify set. Template has one true plugin and one false plugin; stub only
-# reports the true one present (as a real install run would leave it).
 TEMPLATE_LEAN="$TMP/settings-template-lean.json"
 cat > "$TEMPLATE_LEAN" <<'JSON'
 {

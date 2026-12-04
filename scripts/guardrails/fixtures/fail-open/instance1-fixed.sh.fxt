@@ -1,5 +1,5 @@
 # Post-fix twin of instance1-unreadable-denylist.sh.fxt — the shape that
-# shipped as the HIMMEL-1776 instance-1 fix: the config is -r-tested in the
+# shipped as the fail-open instance-1 fix: the config is -r-tested in the
 # same expression as the -f test, and an exists-but-unreadable file is a
 # hard deny instead of an empty read.
 #

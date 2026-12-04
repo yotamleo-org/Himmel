@@ -12,9 +12,6 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PRODUCER="$REPO/scripts/statusline/usage-cache-producer.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/usage-fetch-scheduled.XXXXXX")"; trap 'rm -rf "$WORK"' EXIT
 
-# BOTH overrides are required: without HUD_USAGE_SNAPSHOT the probe writes
-# the real HUD snapshot. The knob is CLAUDE_USAGE_CACHE (not USAGE_CACHE_FILE,
-# which does not exist).
 export CLAUDE_USAGE_CACHE="$WORK/cache.json"
 export HUD_USAGE_SNAPSHOT="$WORK/hud.json"
 export USAGE_OAUTH_TTL=0

@@ -21,7 +21,6 @@ const T = mkdtempSync(join(tmpdir(), 'semantic-batch-'));
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
-// the stub: what the endpoint received, and what it answers next
 const seen = { posts: [], gets: [], keys: new Set() };
 const stub = { create: 'ok', status: 'in_progress', errored: new Set(), realLine: null, usage: null };
 let server, base;
@@ -131,7 +130,6 @@ test('submit, poll, results: one request per prompt at the batch rate, results k
   stub.errored.add(sha(f.prompt[1]));
   const r = await f.client('results', '--dir', f.batch, '--out', join(f.dir, 'res'));
   assert.equal(r.code, 0, r.stderr);
-  // 1000 in x $1/M + 500 out x $5/M, the batch rate for one succeeded request
   assert.deepEqual(JSON.parse(r.stdout), { batch_id: 'msgbatch_stub1', succeeded: 1, missing: 1, cost_usd: '0.003500' });
   assert.deepEqual(readdirSync(join(f.dir, 'res')), [`${sha(f.prompt[0])}.json`]);
   const env = JSON.parse(readFileSync(join(f.dir, 'res', `${sha(f.prompt[0])}.json`), 'utf8'));
@@ -141,8 +139,6 @@ test('submit, poll, results: one request per prompt at the batch rate, results k
   assert.equal(JSON.parse(readFileSync(join(f.batch, 'batch.json'), 'utf8')).cost_usd, '0.003500');
 });
 
-// Every chunk prompt starts with graphify's fixed extraction instructions, so the batch sends that shared
-// prefix once as a cached system block (1h, batches run long) and each chunk alone as the user message.
 const BOUNDARY = 'Now extract the knowledge graph from the following source file(s) and output ONLY the JSON object.\n\n';
 const INSTRUCTIONS = 'Extract nodes and edges from the source. Output only the JSON object.\n'.repeat(80) + BOUNDARY;
 function sharedPrefixFixture(chunks, instructions = INSTRUCTIONS) {
@@ -208,13 +204,9 @@ test('cost: an hour-tier cache write bills at 2 x input, a read at 0.05 x on Son
   stub.status = 'ended';
   assert.equal((await f.client('poll', '--dir', f.batch)).code, 0);
   const r = await f.client('results', '--dir', f.batch, '--out', join(f.dir, 'res'));
-  // (100 + 2 x 1000 + 0.05 x 2000) x $1/M + 500 x $5/M = $0.0047 per request, two requests succeed
   assert.equal(JSON.parse(r.stdout).cost_usd, '0.009400');
 });
 
-// fixtures/batch-result-line.json is the first line the live Batches API returned for a 5-request sample batch
-// (msgbatch_01HoHw8Kj1H9NupjQ3v4PvqC, 2026-10-23), unedited except the answer text cut to 160 characters. Its custom_id
-// is a hash of a prompt this suite does not have, so the stub re-keys it to the submitted prompt.
 test('a real results line: the answer text is kept and the cost comes from its real usage at the batch rate', async () => {
   reset();
   const real = JSON.parse(readFileSync(join(HERE, 'fixtures', 'batch-result-line.json'), 'utf8'));
@@ -226,7 +218,6 @@ test('a real results line: the answer text is kept and the cost comes from its r
   assert.equal((await f.client('poll', '--dir', f.batch)).code, 0);
   const r = await f.client('results', '--dir', f.batch, '--out', join(f.dir, 'res'));
   assert.equal(r.code, 0, r.stderr);
-  // 49263 in x $1/M + 20454 out x $5/M (thinking tokens are inside output_tokens)
   assert.deepEqual(JSON.parse(r.stdout), { batch_id: 'msgbatch_stub1', succeeded: 1, missing: 1, cost_usd: '0.151533' });
   const [file] = readdirSync(join(f.dir, 'res'));
   assert.equal(file, `${seen.posts[0].requests[0].custom_id}.json`);
@@ -344,7 +335,6 @@ test('shim: record writes the prompt under its hash, replay answers from the bat
   const placeholder = JSON.parse(JSON.parse(r.stdout).result);
   assert.ok(placeholder.nodes.length > 0, 'a placeholder with no node would be retried by graphify as a hollow reply');
 
-  // the recorded prompts go through submit and results, then replay returns the batch's own answer
   assert.equal((await f.client('submit', '--dir', f.batch, '--prompts', rec, '--account', 'A', '--model', 'sonnet', '--max-usd', '100')).code, 0);
   stub.status = 'ended';
   assert.equal((await f.client('poll', '--dir', f.batch)).code, 0);
@@ -358,15 +348,12 @@ test('shim: record writes the prompt under its hash, replay answers from the bat
   assert.match(miss.stderr, /no answer for prompt/);
 });
 
-// A batch is resumed days after it was recorded; the replay must find each chunk's answer even when graphify's
-// instruction text or the addendum changed in between (the whole-prompt hash then matches nothing).
 test('shim: a resumed batch answers every chunk although graphify\'s instructions and the addendum changed since the record', async () => {
   reset();
   const f = fixture();
   const rec = join(f.dir, 'rec');
   const flags = ['-p', '--output-format', 'json', '--no-session-persistence', '--model', 'sonnet'];
   const chunks = ['a', 'b', 'c'].map((n) => `<untrusted_source path="docs/${n}.md" sha256="${sha(n)}">\ncontent of ${n}\n</untrusted_source>`);
-  // the boundary paragraph and the <untrusted_source> wrapper are copied from a graphify 0.9.103+himmel.1 record run
   const prompt = (head, chunk) => `${head}\n\nNow extract the knowledge graph from the following source file(s) and output ONLY the JSON object described above. No prose, no preamble, no markdown fences.\n\n${chunk}`;
   const addendumOld = join(f.dir, 'addendum-old.txt');
   const addendumNew = join(f.dir, 'addendum-new.txt');
@@ -387,13 +374,11 @@ test('shim: a resumed batch answers every chunk although graphify\'s instruction
     assert.equal(hit.status, 0, `${c.slice(0, 40)}: ${hit.stderr}`);
     assert.match(JSON.parse(hit.stdout).result, new RegExp(`n_${sha(oldFull).slice(0, 6)}`));
   }
-  // never silent: each answered chunk leaves one line saying how it matched, which semantic-update.sh counts into the run log
   const matches = () => readFileSync(join(res, 'replay-matches.log'), 'utf8').split('\n').filter(Boolean);
   assert.deepEqual(matches(), ['body', 'body', 'body']);
   const same = shim({ GRAPHIFY_BATCH_MODE: 'replay', GRAPHIFY_BATCH_DIR: res, GRAPHIFY_SEMANTIC_ADDENDUM: addendumOld }, prompt('You are the old extractor.', chunks[0]), ...flags);
   assert.equal(same.status, 0, same.stderr);
   assert.deepEqual(matches().slice(3), ['full']);
-  // negative controls: a chunk the batch never held, and a recorded file whose text changed, get no answer
   const newer = 'You are the NEW extractor, reworded.';
   const never = shim({ GRAPHIFY_BATCH_MODE: 'replay', GRAPHIFY_BATCH_DIR: res, GRAPHIFY_SEMANTIC_ADDENDUM: addendumNew }, prompt(newer, '<untrusted_source path="docs/z.md" sha256="0">\nnever recorded\n</untrusted_source>'), ...flags);
   assert.equal(never.status, 1, 'a chunk the batch never held stays a miss');

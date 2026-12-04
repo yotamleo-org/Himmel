@@ -3,9 +3,6 @@ import { mergeRows } from "./src/merge";
 import { writeSeries } from "./src/writeSeries";
 import { readArtifact, writeArtifact, type ExtractedRow, type ReviewArtifact } from "./src/types";
 
-// Scopes the parse/self-report default metric set only — NOT an allowlist.
-// Derived connector metrics (e.g. sleep_in_bed_hours) land via writeSeries
-// regardless of what's listed here.
 const DEFAULT_METRICS = ["migraine", "skin_flare", "sleep_hours", "hrv_ms", "rhr_bpm"];
 
 function flag(args: string[], name: string): string | undefined {
@@ -27,22 +24,14 @@ async function main(): Promise<void> {
     await writeArtifact(out, { bucket: file, rows, conflicts: [] });
     console.error(`[luna-vitals] parsed ${rows.length} rows -> ${out}`);
   } else if (cmd === "merge") {
-    // Inputs are routed into two pools: deterministic-parser artifacts (after --det)
-    // and LLM artifacts (after --llm, the default). mergeRows applies deterministic-wins
-    // precedence between them — collapsing both into one pool would defeat it.
     const out = flag(rest, "out");
-    // Fail fast on a missing --out BEFORE ingesting inputs — otherwise a forgotten
-    // --out makes the would-be output path get read as an input artifact, surfacing
-    // a confusing parse error instead of the usage message.
     if (!out) { console.error("usage: merge [--det <det.json>...] [--llm <llm.json>...] --out <merged.json>"); process.exit(1); }
     const det: ExtractedRow[] = [];
     const llm: ExtractedRow[] = [];
     const buckets: string[] = [];
-    // Collect warnings from input artifacts in input order; merged onto the output
-    // artifact (deduped) when non-empty. A clean merge stays byte-identical to pre-794.
     const collectedWarnings: string[] = [];
     const valueFlags = new Set(["out", "metrics", "note-date", "dir"]);
-    let pool: ExtractedRow[] = llm; // bare positional inputs default to the LLM pool
+    let pool: ExtractedRow[] = llm;
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i];
       if (a === "--det") { pool = det; continue; }
@@ -54,22 +43,14 @@ async function main(): Promise<void> {
         buckets.push(art.bucket);
         collectedWarnings.push(...(art.warnings ?? []));
       } else if (!a.endsWith(".json")) {
-        // A bare positional that is not a .json artifact is not an input — warn
-        // (naming it) instead of silently dropping it, so a typo'd path is visible.
         console.error(`[luna-vitals] warning: ignoring positional argument that is not a .json artifact: ${a}`);
       }
     }
-    // Fail fast unless the inputs carry at least one row OR one warning: a valid
-    // degraded pull can produce a rows-empty artifact whose warnings still must
-    // merge through, but rows-empty AND warnings-empty inputs
-    // (including zero artifact files) are a total extraction failure — error out.
     if (!det.length && !llm.length && !collectedWarnings.length) { console.error("usage: merge [--det <det.json>...] [--llm <llm.json>...] --out <merged.json> (no rows or warnings to merge)"); process.exit(1); }
     const uniq = [...new Set(buckets)];
     const bucket = uniq.length === 1 ? uniq[0] : `merged(${uniq.join(",")})`;
     const merged = mergeRows({ deterministic: det, llm, bucket });
     if (collectedWarnings.length) {
-      // Dedupe exact-duplicate warnings across inputs (mirrors the buckets uniq
-      // behavior) — the same degraded date re-appearing in two artifacts warns once.
       merged.warnings = [...new Set(collectedWarnings)];
     }
     await writeArtifact(out, merged);
@@ -79,9 +60,6 @@ async function main(): Promise<void> {
     const dir = flag(rest, "dir");
     if (!file || !dir) { console.error("usage: write <artifact.json> --dir <50-Vitals>"); process.exit(1); }
     const artifact = await readArtifact(file);
-    // Surface artifact warnings on stderr — advisory only, never blocks: unlike
-    // unresolved conflicts, degraded data was already handled at derive time by row
-    // omission. Not persisted past the artifact.
     for (const w of artifact.warnings ?? []) console.error(`[luna-vitals] artifact warning: ${w}`);
     const res = await writeSeries(artifact, dir);
     for (const r of res) console.error(`[luna-vitals] ${r.metric}: ${r.n} rows -> ${r.path}`);
@@ -93,8 +71,6 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   main().catch(err => {
-    // Surface failures as a clear message + non-zero exit so a caller (e.g. the
-    // extraction skill checking `exited === 0`) never mistakes an error for success.
     console.error(`[luna-vitals] fatal: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   });

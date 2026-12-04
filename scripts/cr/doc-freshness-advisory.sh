@@ -28,16 +28,12 @@
 #
 # Exit: always 0.
 set -uo pipefail
-# a relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 HIMMEL_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-# default_branch (main OR master). Fail-open to "main" if
-# guardrails/lib.sh cannot be sourced - never let a missing/broken substrate
-# turn an advisory step into a hard failure.
 db=""
 # shellcheck source=../guardrails/lib.sh
 # shellcheck disable=SC1091
@@ -46,10 +42,6 @@ if . "$HIMMEL_ROOT/scripts/guardrails/lib.sh" 2>/dev/null; then
 fi
 [ -n "$db" ] || db=main
 
-# Pick up HIMMEL_DOC_FRESHNESS from .env for worker parity with the session/
-# morning surfaces - process env still wins. --root pins the lookup to
-# himmel's primary checkout; load_dotenv is a no-op on a
-# missing .env either way.
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/load-dotenv.sh"

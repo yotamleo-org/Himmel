@@ -65,7 +65,6 @@ slugify() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]\{1,
 [ -d "$REPO_PATH" ] || { echo "ERR register-state: repo path does not exist: $REPO_PATH" >&2; exit 1; }
 REPO_PATH="$(canon "$REPO_PATH")"
 
-# rc 0 = registered, 3 = not registered, 2 = registry unreadable.
 reg_has_path() {
     [ -f "$REG" ] || return 3
     REG="$REG" RP="$REPO_PATH" node -e '
@@ -87,7 +86,7 @@ git -C "$REPO_PATH" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
     || { echo "ERR register-state: not a git repo: $REPO_PATH" >&2; exit 1; }
 STATE_HOST="$(canon "$STATE_HOST")"
 
-USER_ARG="${USER_ARG:-${USER_SLUG:-}}"  # user_slug's own first precedence; skips the forge lookup chain
+USER_ARG="${USER_ARG:-${USER_SLUG:-}}"
 if [ -z "$USER_ARG" ]; then
     # shellcheck source=../lib/user-slug.sh
     . "$SCRIPT_DIR/../lib/user-slug.sh"
@@ -102,7 +101,6 @@ case "$NAME" in ''|*[!a-z0-9-]*) echo "ERR register-state: name must be kebab-ca
 
 STATE_ROOT="$STATE_HOST/$USER_ARG"
 
-# Serialise validate + write across concurrent registrations (mkdir is atomic).
 mkdir -p "$(dirname "$REG")"
 LOCK="$REG.lock"
 tries=0
@@ -114,8 +112,6 @@ until mkdir "$LOCK" 2>/dev/null; do
 done
 trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
 
-# Validate against the registry BEFORE any disk write (collisions leave no
-# partial state). Prints "noop" when the same path+name is already registered.
 verdict="$(REG="$REG" RP="$REPO_PATH" NAME="$NAME" BUCKET="$BUCKET" node -e '
   const fs=require("fs"), e=process.env;
   let j={repos:{}};
@@ -148,7 +144,6 @@ if [ "$DO_INIT" -eq 1 ]; then
     fi
     TPL="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/templates}"
     [ -d "${TPL:-}" ] || TPL="$SCRIPT_DIR/../../marketplace/plugins/handover/templates"
-    # A project install has neither: its settings env names the himmel clone.
     [ -d "$TPL" ] || { [ -z "${HIMMEL_REPO:-}" ] || [ ! -d "$HIMMEL_REPO/marketplace/plugins/handover/templates" ] || TPL="$HIMMEL_REPO/marketplace/plugins/handover/templates"; }
     [ -d "$TPL" ] || { echo "ERR register-state: handover templates not found ($TPL); reinstall the handover plugin" >&2; exit 2; }
     mkdir -p "$STATE_ROOT/epics" "$STATE_ROOT/standalones" "$STATE_ROOT/_templates"
@@ -159,7 +154,6 @@ if [ "$DO_INIT" -eq 1 ]; then
     printf '# Counter — %s @ %s\n\nNext: 1\n' "$USER_ARG" "$NAME" > "$STATE_ROOT/counter.md"
 fi
 
-# Atomic registry write: temp file in the registry's own dir, then rename.
 mkdir -p "$(dirname "$REG")"
 REG="$REG" RP="$REPO_PATH" NAME="$NAME" BUCKET="$BUCKET" USR="$USER_ARG" node -e '
   const fs=require("fs"), e=process.env;

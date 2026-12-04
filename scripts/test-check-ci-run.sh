@@ -55,7 +55,6 @@ new_case() {
     export CHECK_CI_RUN_HEARTBEAT="$CASE/heartbeat"
     unset CORE GQL SLOW SLOW_AFTER BUDGET_SLOW BUDGET_RESET GH_ERROR CHECK_CI_DISTINCT_DEADLINE IGNORE_TERM
 }
-# Complete fixtures: gh run view --json databaseId,status,conclusion,jobs.
 fixture() {
     printf '{"databaseId":123,"status":"%s","conclusion":"%s","jobs":[{"databaseId":456,"name":"unit","status":"%s","conclusion":"%s"}]}\n' "$1" "$2" "$3" "$4"
 }
@@ -151,7 +150,6 @@ if [ -s "$CASE/sleeps" ]; then ok 'core budget wait uses sleep seam'; else bad '
 new_case
 fixture completed success completed success > "$CASE/response"
 for args in '--job unit' '--run nope' '--run 123 42' '--run 123 --threads-only' '--run 123 --run 123' '--run 18446744073709551739'; do
-    # Intentional splitting of literal argument fixtures.
     # shellcheck disable=SC2086
     run $args
     expect_rc 64 "invalid argument combination: $args"
@@ -177,7 +175,6 @@ export GH_REPO=octo/demo
 run --run 123 --max-wait 10
 if [ "$(grep -c '^run view' "$CASE/calls")" -eq 2 ]; then ok 'same run id in another repo cannot reuse cached green'; else bad 'repository missing from cache key'; fi
 
-# Review codex-1: a slow budget probe must not leave a stale sleep bound.
 new_case
 fixture completed success completed success > "$CASE/response"
 export CORE=0 BUDGET_SLOW=4 BUDGET_RESET=2 CHECK_CI_WATCH_SLEEP_CMD=sleep
@@ -187,8 +184,6 @@ expect_rc 2 'reset beyond remaining budget cannot evaluate'
 if [ "$((SECONDS - started))" -le 6 ]; then ok 'budget request time is deducted before reset sleep'; else bad 'stale budget wait exceeded max-wait'; fi
 export CHECK_CI_WATCH_SLEEP_CMD=fake_sleep
 
-# Review codex-2: timeout during a re-read after pending is a pending deadline,
-# not an ordinary network failure. An initial unreadable read still exits 2.
 new_case
 fixture in_progress '' in_progress '' > "$CASE/response.1"
 fixture completed success completed success > "$CASE/response"
@@ -199,13 +194,11 @@ expect_rc 7 'deadline during pending reread retains distinct deadline exit'
 expect_text DEADLINE-PENDING 'pending reread timeout names the deadline'
 export CHECK_CI_WATCH_SLEEP_CMD=fake_sleep
 
-# selected skipped work is not evidence that the job passed.
 new_case
 fixture completed failure completed skipped > "$CASE/response"
 run --run 123 --job unit --max-wait 10
 expect_rc 2 'selected skipped job cannot certify success'
 
-# A child ignoring TERM must not consume a kill grace past the deadline.
 new_case
 fixture completed success completed success > "$CASE/response"
 export SLOW=10 IGNORE_TERM=1

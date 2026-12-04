@@ -25,9 +25,6 @@
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
-# Run the script IN PLACE. It resolves its root via `git rev-parse
-# --show-toplevel` and globs relative to that, so pointing PWD at a temp repo
-# is enough to swap in fixture suites.
 SCRIPT="$HOOKS/check-hook-lib-suites.sh"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -35,10 +32,6 @@ if ! command -v node >/dev/null 2>&1; then
   exit 0
 fi
 
-# One parent tempdir for every fixture repo, removed on exit (glm-1). The EXIT
-# trap is safe here despite each case running inside a `( eval … )` subshell:
-# bash does NOT fire an inherited EXIT trap when a ( ) subshell exits, only when
-# the parent does — verified, not assumed.
 TMPROOT=$(mktemp -d -t hooklibsuites.XXXXXX) || {
   echo "test-check-hook-lib-suites: cannot create the temporary root" >&2
   exit 1
@@ -54,15 +47,7 @@ import assert from 'node:assert/strict';
 test('fixture fails', () => { assert.equal(1, 2); });
 "
 
-# A repo with both globs populated by PASSING fixture suites.
 setup_repo() {
-  # Explicit template PATH (portable on GNU and BSD/macOS alike) so each repo
-  # lands under $TMPROOT and is swept by the one trap above.
-  # `exit`, not `return`: this runs inside each case's `( eval … )` subshell, so
-  # exiting aborts THAT case (run_test records a FAIL) without killing the run.
-  # A broken fixture must fail its case, never proceed — with `set -uo pipefail`
-  # and no `-e`, an empty $R would turn the mkdir below into `/scripts/hooks`,
-  # i.e. a write at filesystem root.
   R=$(mktemp -d "$TMPROOT/repo.XXXXXX") || { echo "setup_repo: mktemp failed" >&2; exit 1; }
   git -C "$R" init -q || { echo "setup_repo: git init failed in $R" >&2; exit 1; }
   git -C "$R" config user.email t@t; git -C "$R" config user.name t
@@ -98,9 +83,6 @@ run_test "a failing scripts/lib suite → rc=1" '
   expect_rc 1 bash "$SCRIPT"
 '
 
-# The ls-guard is the whole reason the script does not just call `node --test`:
-# node reports 0 tests and EXITS 0 on a glob that matches nothing, so a renamed
-# or deleted suite would otherwise read as a pass.
 run_test "empty scripts/hooks glob fires the ls-guard → rc=1" '
   setup_repo; cd "$R";
   rm -f scripts/hooks/fixture.test.mjs;
@@ -113,9 +95,6 @@ run_test "empty scripts/lib glob fires the ls-guard → rc=1" '
   expect_rc 1 bash "$SCRIPT"
 '
 
-# Guards the ls-guard against a false-green regression: prove bare `node --test`
-# really does exit 0 on the empty glob the case above catches. If node ever
-# changed that behaviour, the ls-guard would be dead weight and this fails loudly.
 run_test "bare node --test on an empty glob still exits 0 (the ls-guard premise)" '
   setup_repo; cd "$R";
   rm -f scripts/hooks/fixture.test.mjs;

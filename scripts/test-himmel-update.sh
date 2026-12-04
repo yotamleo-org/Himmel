@@ -18,9 +18,6 @@ fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# scope the profile lookup to this suite's own tmp dir and clear
-# any inherited channel so a station's real install profile (e.g. channel:
-# stable) cannot steer this --only marketplace scenario.
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HIMMELCTL_CACHE_DIR"
 unset HIMMEL_UPDATE_CHANNEL

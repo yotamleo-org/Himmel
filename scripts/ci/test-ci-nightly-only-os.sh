@@ -19,10 +19,8 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-# Whole file with full-line and trailing ` #` comments removed.
 stripped="$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]][[:space:]]*#.*$//' "$CI_YML")"
 
-# 1. The input and every reference to it are gone.
 if grep -q 'force_all_os' <<< "$stripped"; then
   bad "ci.yml still keys logic on force_all_os"
 else
@@ -34,7 +32,6 @@ else
   ok "no force_all_os mention anywhere in ci.yml"
 fi
 
-# 2. workflow_dispatch stays a trigger but carries no inputs.
 dispatch="$(awk '/^  workflow_dispatch:/ {f=1; next} f && /^  [a-z_]+:/ {f=0} f' <<< "$stripped")"
 if grep -q 'inputs:' <<< "$dispatch"; then
   bad "workflow_dispatch still declares inputs"
@@ -52,8 +49,6 @@ else
   ok "ci.yml reads no inputs.* context"
 fi
 
-# 3. Windows is gone from ci.yml -- no worker, no repo-variable
-# switch, no nightly-issue step -- and the two matrix jobs run ubuntu only.
 job_block() { awk -v j="$1" '$0 == "  " j ":" {f=1; next} f && /^  [a-zA-Z_-]+:/ {f=0} f' <<< "$stripped"; }
 
 if grep -qiE 'windows|WINDOWS_NIGHTLY' <<< "$stripped"; then
@@ -79,21 +74,17 @@ esac
 if [ "$agg_tier" = "$tier" ]; then ok "the aggregator's SUITE_TIER_MODE matches the shards'"
 else bad "the aggregator's SUITE_TIER_MODE '$agg_tier' differs from the shards' '$tier'"; fi
 
-# 5. The aggregator's nightly-only steps are keyed on schedule alone.
 agg="$(job_block shell-unit)"
 n_if="$(grep -c "github.event.schedule == '17 7 \* \* \*'" <<< "$agg")"
 if [ "$n_if" -ge 2 ]; then ok "shell-unit's extended-tier issue steps are gated on schedule ($n_if if:s)"
 else bad "shell-unit has only $n_if schedule-gated steps (expected >= 2)"; fi
 
-# 5b. macOS is not in ci.yml at all -- no matrix worker, no health
-# step -- it runs on macos-cadence.yml, so a macOS red can never redden `CI`.
 if grep -qi 'macos' <<< "$stripped"; then
   bad "ci.yml still runs or reads a macOS job: $(grep -i -m1 'macos' <<< "$stripped")"
 else
   ok "no macOS job or macOS health step remains in the executable part of ci.yml"
 fi
 
-# 6. With one OS left there is nothing to make non-gating.
 for job in shell-unit-shard bun-suites; do
   if grep -q 'continue-on-error' <<< "$(job_block "$job")"; then
     bad "$job: still carries continue-on-error"
@@ -102,33 +93,24 @@ for job in shell-unit-shard bun-suites; do
   fi
 done
 
-# 7. the shard job and its apt/at install step are bounded (a hung
-# apt lock once held a shard ~1.5 h; the 6 h default queued every later main run).
 blk="$(job_block shell-unit-shard)"
-# Windows shards (79-128 min) are gone, so the cap is flat: 1.7x the slowest
-# nightly ubuntu shard (35-38 min).
 tm_line="$(grep -E '^    timeout-minutes:' <<< "$blk")"
 if [ "$tm_line" = "    timeout-minutes: 60" ]; then
   ok "shell-unit-shard: job-level timeout-minutes is a flat 60"
 else
   bad "shell-unit-shard: job-level timeout-minutes is not a flat 60: $tm_line"
 fi
-# A timed-out shard is `cancelled`, so its failed-suite logs must upload then too.
 if grep -Eq "^        if: failure\(\) \|\| cancelled\(\)$" <<< "$(awk '/name: Upload failed-suite logs/ {f=1; next} f {print; exit}' <<< "$blk")"; then
   ok "shell-unit-shard: failed-suite logs upload on failure() || cancelled()"
 else
   bad "shell-unit-shard: failed-suite logs upload does not cover a cancelled (timed-out) shard"
 fi
-# The at/atd install step alone: from its `- name:` line to the next step.
 step="$(awk '/^      - name: Install \+ enable at\/atd/ {f=1; print; next} f && /^      - / {f=0} f' <<< "$blk")"
 if grep -Eq '^        timeout-minutes: [0-9]+$' <<< "$step"; then
   ok "shell-unit-shard: at/atd install step has its own timeout-minutes"
 else
   bad "shell-unit-shard: at/atd install step has no step-level timeout-minutes"
 fi
-# The apt calls moved into .github/scripts/apt-install.sh; the step
-# must call it for exactly at + bubblewrap + socat, and the helper carries the
-# invariants this block used to pin inline.
 HELPER_SH="$ROOT/.github/scripts/apt-install.sh"
 if grep -Eq '^ +bash \.github/scripts/apt-install\.sh at bubblewrap socat$' <<< "$step" \
    && ! grep -q 'apt-get ' <<< "$step"; then
@@ -136,8 +118,6 @@ if grep -Eq '^ +bash \.github/scripts/apt-install\.sh at bubblewrap socat$' <<< 
 else
   bad "shell-unit-shard: at/atd install does not call apt-install.sh for at bubblewrap socat"
 fi
-# A runner where atd never started must fail the step, not pass it and fail a
-# later job with an unrelated symptom.
 if grep -Eq '\|\|[[:space:]]*true[[:space:]]*$' <<< "$(grep -E 'atd' <<< "$step" | grep -v '^ *#')"; then
   bad "shell-unit-shard: at/atd start swallows a failure with || true"
 else
@@ -152,7 +132,6 @@ fi
 if [ ! -f "$HELPER_SH" ]; then
   bad "shell-unit-shard: apt-install.sh helper missing"
 else
-  # every apt call runs under `timeout`, with a dpkg-lock wait
   if grep -Fq 'apt() { $SUDO timeout -k 10 "$1" "$APT_GET"' "$HELPER_SH" \
      && [ "$(grep -c '"\$APT_GET"' "$HELPER_SH")" -eq 1 ] \
      && [ "$(grep -c 'DPkg::Lock::Timeout=' "$HELPER_SH")" -ge 2 ]; then
@@ -160,7 +139,6 @@ else
   else
     bad "shell-unit-shard: helper has an unbounded apt call or lacks DPkg::Lock::Timeout"
   fi
-  # Plain install first, index refresh only after it fails
   plain_ln="$(grep -n 'apt "\$T_PLAIN" install' "$HELPER_SH" | head -1 | cut -d: -f1)"
   upd_ln="$(grep -n 'apt "\$T_ALT" update' "$HELPER_SH" | head -1 | cut -d: -f1)"
   alt_ln="$(grep -n 'apt "\$T_ALT" install' "$HELPER_SH" | head -1 | cut -d: -f1)"
@@ -170,13 +148,11 @@ else
   else
     bad "shell-unit-shard: helper order is not plain install, update, retry install"
   fi
-  # A swallowed install failure would let `at` stay absent
   if grep -Eq 'install .*\|\|[[:space:]]*true([[:space:];]|$)' "$HELPER_SH"; then
     bad "shell-unit-shard: helper swallows an apt-get install failure with || true"
   else
     ok "shell-unit-shard: no apt-get install failure is swallowed with || true"
   fi
-  # worst case (cached + plain + update + retry install) fits the step cap
   t_c="$(sed -n 's/^T_CACHED="${APT_T_CACHED:-\([0-9]*\)}"$/\1/p' "$HELPER_SH")"
   t_p="$(sed -n 's/^T_PLAIN="${APT_T_PLAIN:-\([0-9]*\)}"$/\1/p' "$HELPER_SH")"
   t_a="$(sed -n 's/^T_ALT="${APT_T_ALT:-\([0-9]*\)}"$/\1/p' "$HELPER_SH")"

@@ -22,7 +22,6 @@ S="$TMP/state"; mkdir -p "$S"
 export GH_STUB_STATE="$S"
 export CR_FIRST_LEDGER="$TMP/release-ledger.jsonl" CR_FIRST_ALERTS="$TMP/release-alerts"
 
-# ── stub gh ───────────────────────────────────────────────────────────
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -75,7 +74,6 @@ printf 'himmel_github_token_vm2=ghp_CRFREAD0123456789\n' > "$TMP/envroot/.env"
 export GH_READ_ENV_ROOT="$TMP/envroot" GH_READ_QUIET=1
 export CR_FIRST_SWITCH_TTL=0
 
-# ── the repo the gate runs IN, and the reviewer set ──────────────────────────
 mkdir -p "$TMP/repo"
 git -C "$TMP/repo" init --quiet >/dev/null 2>&1
 git -C "$TMP/repo" remote add origin https://github.com/o/r.git
@@ -97,7 +95,7 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "ok   $1"; }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
 has() { if grep -qE -- "$2" "$1" 2>/dev/null; then ok "$3"; else bad "$3 (no /$2/ in $(basename "$1"))"; fi; }
-hasnt() { # grep rc 1 = no match (pass); rc 0 = matched, rc 2 = unreadable file or bad regex (both fail)
+hasnt() {
   local rc=0; grep -qE -- "$2" "$1" 2>/dev/null || rc=$?
   case "$rc" in 1) ok "$3" ;; 0) bad "$3 (/$2/ in $(basename "$1"))" ;; *) bad "$3 (grep rc=$rc on $(basename "$1"))" ;; esac
 }
@@ -111,10 +109,8 @@ T0=2026-10-23T10:00:00Z
 iso_to_epoch() { jq -rn --arg t "$1" '$t | fromdateiso8601'; }
 epoch_to_iso() { jq -rn --argjson e "$1" '$e | todate'; }
 NOW0=$(iso_to_epoch "$T0")
-CR_STATUS_HEAD=5e6893ec097a8e67872f9d1670e26c108c9778e0   # PR 3222's real head in the bundle
+CR_STATUS_HEAD=5e6893ec097a8e67872f9d1670e26c108c9778e0
 
-# real_statuses <skip-newest-n> — the real CodeRabbit statuses of one bundle
-# head, newest first, minus the newest <n>; the bot identity is re-attached.
 real_statuses() {
   jq -c --argjson pr 3222 --arg h "$CR_STATUS_HEAD" --argjson n "$1" \
     'select(.pr == $pr) | .statuses[$h][$n:]
@@ -122,7 +118,7 @@ real_statuses() {
 }
 av() { printf '{"kind":"avail","head":"%s","model":"%s","status":"%s","reason":"%s","detail":"%s"}\n' "$1" "$2" "$3" "${4:-}" "${5:-}"; }
 led() { printf '%s\n' "$@" > "$LEDGER"; }
-checks() { # checks <ci-quick conclusion|pending|none> [extra check-runs json array]
+checks() {
   local cq="$1" extra="${2:-[]}"
   case "$cq" in
     none)    echo '{"check_runs":[]}' ;;
@@ -134,8 +130,6 @@ thread() { printf '{"isResolved":%s,"path":"%s","line":%s,"comments":{"nodes":[{
 threads() { printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[%s]}}}}}\n' "$(IFS=,; echo "$*")" > "$S/threads.json"; }
 runs() { jq -nc --arg e "$1" --argjson id "$2" '{workflow_runs: [{id: 1, event: $e, check_suite_id: $id}]}' > "$S/runs.json"; }
 
-# reset — the clean default: switch on, open non-fork PR at HEAD1, cheap green,
-# no heavy job, no release event, CodeRabbit completed, no threads, both critics ok.
 reset() {
   rm -rf "$S"; mkdir -p "$S"; : > "$S/calls.log"; rm -f "$CR_FIRST_LEDGER" "$CR_FIRST_ALERTS"
   _CRF_SW_REPO=""
@@ -150,22 +144,16 @@ reset() {
   export CR_FIRST_NOW=$((NOW0 + 600))
   unset HIMMEL_CONSOLE_DOC
 }
-# run <name> — cr_first_release 42 HEAD1 o/r; out/err files, rc in $RC
 run() {
   RC=0; : > "$S/calls.log.pre"
   cr_first_release 42 "${HEAD:-$HEAD1}" o/r >"$TMP/out-$1" 2>"$TMP/err-$1" || RC=$?
 }
-# p1 <name> — P1: a release GO implies the merge-mode gate GO at the same head
 p1() {
   local rc=0
   cr_reviewer_gate 42 "${HEAD:-$HEAD1}" o/r >/dev/null 2>&1 || rc=$?
   eq "$rc" 0 "P1 $1: release GO implies merge-mode GO"
 }
 
-# ── RED control: with the switch off or a fork there is nothing to do, so a
-# no-op implementation passes those rows; every row below needs real behavior.
-
-# RL9 / R9 — switch off (variable "off", and unset): no label call, no HOLD.
 reset; echo off > "$S/var"; run RL9-off
 eq "$(posts)$(deletes)" 00 "RL9 switch off: no label write"
 hasnt "$TMP/out-RL9-off" 'CR-FIRST' "RL9 switch off: no HOLD line"
@@ -173,15 +161,12 @@ reset; rm -f "$S/var"; run RL9-unset
 eq "$(posts)$(deletes)" 00 "RL9 variable unset: no label write"
 hasnt "$TMP/out-RL9-unset" 'CR-FIRST' "RL9 variable unset: no HOLD line"
 hasnt "$S/calls.log" 'check-runs|statuses|graphql' "RL9 switch off: nothing read beyond the switch"
-# R10 — fork PR: no label call.
 reset; jq -c '.head.repo.fork = true' "$S/pull.json" > "$S/p.tmp" && mv "$S/p.tmp" "$S/pull.json"; run R10-fork
 eq "$(posts)$(deletes)" 00 "R10 fork PR: no label write"
 hasnt "$TMP/out-R10-fork" 'CR-FIRST HOLD' "R10 fork PR: no HOLD line"
-# head moved: the PR head is not the head asked about.
 reset; HEAD=deadbeef$HEAD1 run head-moved; unset HEAD
 eq "$(posts)$(deletes)" 00 "head moved: no label write"
 
-# ── the release: RL7 / R-3595d shape, ledger line, one remove + add pair ─────
 reset; run release-clean
 has "$TMP/out-release-clean" '^CR-FIRST RELEASE ' "release: prints CR-FIRST RELEASE"
 eq "$(deletes)/$(posts)" 1/1 "release: exactly one remove + one add"
@@ -192,33 +177,25 @@ jq -e --arg h "$HEAD1" '.pr == 42 and .head == $h and (.ts | type == "string") a
         and has("findings") and has("latency_s") and has("cost_usd")))' "$CR_FIRST_LEDGER" >/dev/null 2>&1 \
   && ok "release: ledger line carries pr, head, ts, cheap_settled_at, reviewers[slug,mode,state,verdict,findings,latency_s,cost_usd]" \
   || { bad "release: ledger line shape"; sed 's/^/  ledger: /' "$CR_FIRST_LEDGER" 2>/dev/null; }
-# flock is util-linux: without it the release runs unlocked (no lock file by design), so the row has nothing to assert.
 if command -v flock >/dev/null 2>&1; then
 ls "$TMP/repo/.git"/cr-first-release.42.lock >/dev/null 2>&1 && ok "release: per-PR lock file in the git common dir" || bad "release: per-PR lock file in the git common dir"
 else echo "SKIP release: per-PR lock file in the git common dir (no flock on this host)"; fi
 p1 release-clean
-# RL7 — a second call at the same head: no second pair (the timeline now shows the event).
 run RL7-second
 eq "$(deletes)/$(posts)" 1/1 "RL7 two calls at one head: still one pair"
 eq "$(ledger_lines)" 1 "RL7 two calls at one head: still one ledger line"
-# RL4 — a late CodeRabbit finding after the release does not undo it or fire a second pair.
 threads "$(thread false portable-timeout.sh 24)"; run RL4-late-finding
 eq "$(deletes)/$(posts)" 1/1 "RL4 late finding: release unchanged, no second pair"
 
-# RL8 — a manual ci:go at the head, then a worker event: no second pair.
 reset; jq -c '. + [{event:"labeled",label:{name:"ci:go"},created_at:"2026-10-23T10:05:00Z"}]' "$S/events.json" > "$S/e.tmp" && mv "$S/e.tmp" "$S/events.json"; run RL8-manual
 eq "$(deletes)/$(posts)" 0/0 "RL8 manual ci:go at the head: no pair"
 eq "$(ledger_lines)" 0 "RL8 manual ci:go: no ledger line (it is a manual release)"
-# already released by a heavy job at the head (a ci.yml pull_request run started one).
 reset; checks success '[{"name":"bun-suites","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:20:00Z","check_suite":{"id":7}}]'; runs pull_request 7; run released-by-heavy-job
 eq "$(deletes)/$(posts)" 0/0 "heavy job already ran at the head: no pair"
-# ...a SKIPPED heavy job is not a release.
 reset; checks success '[{"name":"bun-suites","status":"completed","conclusion":"skipped","completed_at":"2026-10-23T10:01:00Z","check_suite":{"id":7}}]'; runs pull_request 7; run heavy-skipped-not-released
 eq "$(deletes)/$(posts)" 1/1 "skipped heavy job is not a release: one pair"
-# ...a QUEUED heavy job (no conclusion yet) is not proof the head ran.
 reset; checks success '[{"name":"bun-suites","status":"queued","conclusion":null,"completed_at":null,"check_suite":{"id":7}}]'; runs pull_request 7; run heavy-queued-not-released
 eq "$(deletes)/$(posts)" 1/1 "queued heavy job is not a release: one pair"
-# ...an in-progress one is.
 reset; checks success '[{"name":"bun-suites","status":"in_progress","conclusion":null,"completed_at":null,"check_suite":{"id":7}}]'; runs pull_request 7; run heavy-running-released
 eq "$(deletes)/$(posts)" 0/0 "in-progress heavy job already ran at the head: no pair"
 reset; checks success '[{"name":"shell-unit-shard (ubuntu-latest, 1)","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:20:00Z","check_suite":{"id":9}}]'; runs workflow_dispatch 9; run heavy-dispatch-not-released
@@ -237,12 +214,9 @@ reset; checks success '[{"name":"bun-suites","status":"completed","conclusion":"
 eq "$RC/$(deletes)/$(posts)" 3/0/0 "an empty workflow-run reply with a heavy job: rc 3, no pair"
 reset; run no-heavy-no-runs-read
 hasnt "$S/calls.log" 'actions/runs' "no heavy job at the head: no workflow-run read"
-# a label event older than the head's own checks belongs to an earlier life of the commit.
 reset; jq -c '. + [{event:"labeled",label:{name:"ci:go"},created_at:"2026-10-23T10:05:00Z"}]' "$S/events.json" > "$S/e.tmp" && mv "$S/e.tmp" "$S/events.json"
 checks success '[{"name":"lint","status":"completed","conclusion":"success","started_at":"2026-10-23T10:08:00Z","completed_at":"2026-10-23T10:08:30Z"}]'; run old-label-before-head-checks
 eq "$(deletes)/$(posts)" 1/1 "a ci:go event before the head's first check started does not release the head"
-# a push after a go run, with scratch PR 3841's real timestamps: head 1's ci:go (01:31:55) is older than
-# head 2's commit (01:34:25) and first check (01:35:44), so head 2 gets its own pair, once.
 reset; jq -nc --arg h "$HEAD1" --arg d 2026-10-25T01:34:25Z '{sha:$h,commit:{committer:{date:$d}}}' > "$S/commit.json"
 echo '[{"event":"labeled","label":{"name":"ci:go"},"created_at":"2026-10-25T01:31:55Z"}]' > "$S/events.json"
 checks success '[{"name":"bun-suites","status":"completed","conclusion":"skipped","started_at":"2026-10-25T01:35:44Z","completed_at":"2026-10-25T01:35:44Z","check_suite":{"id":7}},{"name":"lint","status":"completed","conclusion":"success","started_at":"2026-10-25T01:35:46Z","completed_at":"2026-10-25T01:49:46Z"}]'; runs pull_request 7
@@ -251,20 +225,16 @@ has "$TMP/out-push-after-go-run" '^CR-FIRST RELEASE ' "push after a go run: head
 eq "$(deletes)/$(posts)" 1/1 "push after a go run: exactly one remove + add pair at the new head"
 CR_FIRST_NOW=$(iso_to_epoch 2026-10-25T01:50:30Z) run push-after-go-run-again
 eq "$(deletes)/$(posts)/$(jq -r '[.[] | select(.event == "labeled")] | length' "$S/events.json")" 1/1/2 "push after a go run: a second call writes no second pair (two labeled events in all: head 1's and head 2's)"
-# the head moves between the first PR read and the label write: nothing is written.
 reset; jq -c '.head.sha = "feedface00000000000000000000000000000000"' "$S/pull.json" > "$S/pull-after.json"; run head-moves-mid-release
 eq "$(deletes)/$(posts)/$(ledger_lines)" 0/0/0 "head moved during evaluation: no label write, no ledger line"
-# a failed-to-start cheap job is red.
 reset; checks startup_failure; run cheap-startup-failure
 has "$TMP/out-cheap-startup-failure" 'CR-FIRST HOLD cheap-red' "ci-quick startup_failure holds as cheap-red"
 eq "$(deletes)/$(posts)" 0/0 "ci-quick startup_failure: no label write"
-# RL2 — H1's release does not carry over to H2.
 reset; jq -c '. + [{event:"labeled",label:{name:"ci:go"},created_at:"2026-10-23T09:00:00Z"}]' "$S/events.json" > "$S/e.tmp" && mv "$S/e.tmp" "$S/events.json"
 led; run RL2-old-release
 has "$TMP/out-RL2-old-release" 'CR-FIRST HOLD codex not-yet-run' "RL2 an older head's release does not carry: codex not-yet-run holds"
 eq "$(deletes)/$(posts)" 0/0 "RL2 no pair at the new head"
 
-# ── the cheap side (R2 / RL11 / R3) ──────────────────────────────────────────
 reset; checks pending; run RL11-cheap-pending
 has "$TMP/out-RL11-cheap-pending" '^CR-FIRST RELEASE ' "RL11 ci-quick pending, reviewers passed: RELEASE"
 eq "$(deletes)/$(posts)" 1/1 "RL11 ci-quick pending: one pair"
@@ -298,7 +268,6 @@ has "$TMP/out-R3-cheap-red" '^CR-FIRST HOLD cheap-red ' "R3 cheap side red: HOLD
 eq "$(deletes)/$(posts)" 0/0 "R3 cheap side red: no label"
 eq "$(grep -c '^CR-FIRST HOLD' "$TMP/out-R3-cheap-red")" 1 "R3 cheap side red: no hold line beyond cheap-red"
 
-# ── a go run that cancels the cheap run (same concurrency group, same check names) ──
 CHEAP_CANCELLED='{"id":101,"name":"lint","status":"completed","conclusion":"cancelled","started_at":"2026-10-23T10:01:00Z","completed_at":"2026-10-23T10:05:00Z"},{"id":102,"name":"secret-scan","status":"completed","conclusion":"cancelled","started_at":"2026-10-23T10:01:00Z","completed_at":"2026-10-23T10:05:00Z"}'
 GO_GREEN='{"id":201,"name":"lint","status":"completed","conclusion":"success","started_at":"2026-10-23T10:06:00Z","completed_at":"2026-10-23T10:08:00Z"},{"id":202,"name":"secret-scan","status":"completed","conclusion":"success","started_at":"2026-10-23T10:06:00Z","completed_at":"2026-10-23T10:07:00Z"}'
 reset; checks success "[$CHEAP_CANCELLED,$GO_GREEN]"; run cancelled-then-green
@@ -319,44 +288,33 @@ printf '{"pr":42,"head":"%s","reviewers":[]}\n' "$HEAD1" | bash "$SCRIPT_DIR/../
 checks cancelled "[$CHEAP_CANCELLED]"; run released-then-cheap-cancelled
 eq "$(wc -c < "$TMP/out-released-then-cheap-cancelled" | tr -d ' ')/$(deletes)/$(posts)" 0/0/0 "released head whose cheap run the go run cancelled: quiet, no hold, no second pair"
 
-# ── the reviewer gate at release (R-3595a-e, R4-R8, RL1, RL3, RL6) ───────
-# The real PR 3222 "Review in progress" status is the newest once the two later
-# statuses are dropped; the clock sits two minutes after it: the review is running now.
 PEND_AT=$(iso_to_epoch "$(real_statuses 2 | jq -r '.[0].created_at')")
 pending_reset() { reset; real_statuses 2 >"$S/statuses.json"; jq -nc --arg h "$HEAD1" '{sha:$h,commit:{committer:{date:"2026-10-19T18:00:00Z"}}}' > "$S/commit.json"; export CR_FIRST_NOW=$((PEND_AT + 120)); }
-# R-3595a — CodeRabbit pending, hard reviewers pass: RELEASE at once (decision 1066: CodeRabbit is best effort).
 pending_reset; run R-3595a-pending-releases
 has "$TMP/out-R-3595a-pending-releases" '^CR-FIRST RELEASE ' "CodeRabbit pending, hard reviewers pass: RELEASE"
 hasnt "$TMP/out-R-3595a-pending-releases" '^CR-FIRST HOLD .*[Cc]ode[Rr]abbit' "CodeRabbit pending: no HOLD line names CodeRabbit"
 eq "$(deletes)/$(posts)" 1/1 "CodeRabbit pending: one pair"
 p1 R-3595a
-# R-3595e — CodeRabbit pending beside a posted, unresolved CodeRabbit thread: still HOLD naming it.
 pending_reset; threads "$(thread false x.sh 1)"; run R-3595e-pending-thread
 has "$TMP/out-R-3595e-pending-thread" '^CR-FIRST HOLD 1 unresolved CodeRabbit thread' "CodeRabbit pending + open thread: HOLD names the thread"
 eq "$(deletes)/$(posts)" 0/0 "CodeRabbit pending + open thread: no label"
-# R-3595b — a completed review and one unresolved Major thread: HOLD naming it.
 reset; threads "$(thread false scripts/lib/portable-timeout.sh 24)"; run R-3595b-one-thread
 has "$TMP/out-R-3595b-one-thread" '^CR-FIRST HOLD 1 unresolved CodeRabbit thread' "R-3595b one unresolved thread holds"
 has "$TMP/out-R-3595b-one-thread" 'portable-timeout\.sh:24' "R-3595b names the location"
-# R-3595c — three unresolved threads: HOLD naming all three locations.
 reset; threads "$(thread false a/one.sh 10)" "$(thread false b/two.sh 20)" "$(thread false c/three.sh 30)"; run R-3595c-three-threads
 has "$TMP/out-R-3595c-three-threads" '^CR-FIRST HOLD 3 unresolved CodeRabbit thread' "R-3595c three unresolved threads hold"
 has "$TMP/out-R-3595c-three-threads" 'a/one\.sh:10.*b/two\.sh:20.*c/three\.sh:30' "R-3595c names all three locations"
-# R-3595d — the threads resolved by reply, no push: GO at the same head, one pair.
 threads "$(thread true a/one.sh 10)" "$(thread true b/two.sh 20)" "$(thread true c/three.sh 30)"; run R-3595d-resolved
 has "$TMP/out-R-3595d-resolved" '^CR-FIRST RELEASE ' "R-3595d resolved by reply: GO at the unchanged head"
 eq "$(deletes)/$(posts)" 1/1 "R-3595d exactly one remove + add pair"
 p1 R-3595d
-# R4 / RL6 — no CodeRabbit status at all, cheap settled: absent is relaxed, GO.
 reset; echo '[]' > "$S/statuses.json"; run R4-absent
 has "$TMP/out-R4-absent" '^CR-FIRST RELEASE ' "R4/RL6 absent CodeRabbit: GO"
 p1 R4
-# RL1 / R5 — the real PR 3215 rate-limit reply after this head's trigger: relaxed, GO at once.
 reset; echo '[]' > "$S/statuses.json"; cp "$RL_COMMENTS" "$S/comments.json"
 jq -nc --arg h "$HEAD1" '{sha:$h,commit:{committer:{date:"2026-10-19T19:30:00Z"}}}' > "$S/commit.json"; run RL1-rate-limited
 has "$TMP/out-RL1-rate-limited" '^CR-FIRST RELEASE ' "RL1/R5 rate-limited comment: relaxed, GO at once"
 p1 RL1
-# RL3 — each PR is judged on its own head.
 reset; run RL3-first; jq -c '.head.sha = "bbbb'"${HEAD1:4}"'"' "$S/pull.json" > "$S/p.tmp" && mv "$S/p.tmp" "$S/pull.json"
 HEADB=bbbb${HEAD1:4}; led "$(av "$HEAD1" codex ok)" "$(av "$HEAD1" claude ok)" "$(av "$HEADB" codex ok)" "$(av "$HEADB" claude ok)"
 echo '[]' > "$S/statuses.json"; echo '[]' > "$S/events.json"; cp "$RL_COMMENTS" "$S/comments.json"
@@ -366,31 +324,25 @@ has "$TMP/out-RL3-first" '^CR-FIRST RELEASE ' "RL3 PR A released on its own head
 has "$TMP/out-RL3-second" '^CR-FIRST RELEASE ' "RL3 PR B released on its own head"
 jq -es --arg h "$HEADB" 'any(.[]; .pr == 43 and .head == $h)' "$CR_FIRST_LEDGER" >/dev/null 2>&1 \
   && ok "RL3 the release ledger records PR B at its own head" || bad "RL3 no ledger line for PR 43 at $HEADB"
-# R6/R7 — no codex row at the head (3595's real ledger state, or a merge of main with no carry row): HOLD.
 reset; led; run R6-codex-not-yet-run
 has "$TMP/out-R6-codex-not-yet-run" '^CR-FIRST HOLD codex not-yet-run ' "R6/R7 no codex row at the head: HOLD codex not-yet-run"
 eq "$(deletes)/$(posts)" 0/0 "R6/R7 no label"
-# R8 — claude absent because the API lane is off (decision 108): codex alone decides.
 reset; led "$(av "$HEAD1" codex ok)" "$(av "$HEAD1" claude unavailable critic-skipped 'critic-first-pass.sh: claude critic SKIPPED (api lane is OFF (set HIMMEL_API_LANE=on)) - clean no-op')"; run R8-claude-absent
 has "$TMP/out-R8-claude-absent" '^CR-FIRST RELEASE ' "R8 claude absent (lane off): codex alone decides, GO"
-# degraded read never releases: the reviewThreads read fails and nothing holds.
 reset; cat > "$TMP/bin/gh-degraded" <<'EOF'
 EOF
 rm -f "$TMP/bin/gh-degraded"; echo 'not json' > "$S/threads.json"; run degraded-read
 eq "$(deletes)/$(posts)" 0/0 "degraded read: never releases"
 has "$TMP/out-degraded-read" '^CR-FIRST HOLD degraded' "degraded read: HOLD degraded"
-# config error is loud and never releases.
 reset; printf '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"best-effort"},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}\n' > "$TMP/m6.json"
 CRITICS_JSON="$TMP/m6.json" run config-error
 has "$TMP/out-config-error" '^CR-FIRST ERROR .*no hard reviewer' "config error: loud CR-FIRST ERROR, no release"
 eq "$(deletes)/$(posts)" 0/0 "config error: no label"
-# no_code_review: releases on CI alone and logs it.
 reset; printf '{"review":"no_code_review","panel":[{"slug":"codex","provider":"openai-codex","mode":"hard"}]}\n' > "$TMP/nocr.json"
 CRITICS_JSON="$TMP/nocr.json" run no-code-review
 has "$TMP/out-no-code-review" '^CR-FIRST RELEASE .*no_code_review' "no_code_review: release on CI alone, logged"
 eq "$(deletes)/$(posts)" 1/1 "no_code_review: one pair"
 
-# ── RL10 / RL12: label missing, add failure ──────────────────────────────────
 reset; touch "$S/label-missing"; run RL10-label-missing
 eq "$(grep -c '^CR-FIRST ERROR' "$TMP/out-RL10-label-missing")" 1 "RL10 label missing: exactly one loud error"
 has "$TMP/out-RL10-label-missing" 'CR-FIRST ERROR label ci:go' "RL10 the error names the label"
@@ -401,20 +353,15 @@ eq "$RC" 2 "RL12 add fails: loud failure rc"
 rm -f "$S/add-fail"; run RL12-retry
 eq "$(deletes)/$(posts)" 2/3 "RL12 next call redoes the pair (head was left unreleased; the failed add was tried twice)"
 eq "$(ledger_lines)" 1 "RL12 ledger line only after the add returned 2xx"
-# One transient add failure after the remove succeeded is retried once in the same call.
 reset; touch "$S/add-fail-once"; run RL12-add-fails-once
 eq "$(posts)/$(ledger_lines)/$RC" 2/1/0 "RL12 one transient add failure: the add is retried once, the release is recorded"
 
-# A DELETE that fails while ci:go is still on the PR would let the add pass with no
-# fresh `labeled` event: nothing written, nothing recorded, loud error.
 reset; touch "$S/delete-fail"; echo '[{"name":"ci:go"}]' > "$S/labels.json"; run RL12-delete-fails-label-stays
 eq "$(posts)/$(ledger_lines)/$RC" 0/0/2 "RL12 delete fails, label still on: no add, no ledger line, rc 2"
 has "$TMP/out-RL12-delete-fails-label-stays" '^CR-FIRST ERROR could not remove label ci:go' "RL12 delete fails: the error says the remove failed"
-# ...but a DELETE that fails because the label was never on the PR is fine.
 reset; touch "$S/delete-fail"; echo '[]' > "$S/labels.json"; run RL12-delete-fails-label-absent
 eq "$(posts)/$(ledger_lines)" 1/1 "RL12 delete fails, label already absent: the pair completes"
 
-# An unexpected reviewer-gate status (not 0, 1, 2, 3) is a hold, never a release.
 reset
 # shellcheck disable=SC2329 # invoked by cr_first_release through its name
 cr_reviewer_gate() { echo "cr-reviewer-gate: boom"; return 4; }
@@ -423,7 +370,6 @@ unset -f cr_reviewer_gate; . "$SCRIPT_DIR/cr-first-release.sh"
 eq "$(posts)/$(ledger_lines)/$RC" 0/0/3 "gate rc 4: no label, no ledger line, a degraded hold (rc 3)"
 has "$TMP/out-gate-rc4" '^CR-FIRST HOLD degraded \(reviewer gate rc=4\)' "gate rc 4: HOLD degraded names the status"
 
-# ── RL13 / M3': a hard reviewer down ─────────────────────────────────────────
 CHIEF="$TMP/x-chief.md"; printf '# chief\n\n## Results (newest at the bottom)\n' > "$CHIEF"
 reset; led "$(av "$HEAD1" codex unavailable critic-skipped 'refused: no ANTHROPIC_API_KEY and no key file')" "$(av "$HEAD1" claude ok)"
 export HIMMEL_CONSOLE_DOC="$CHIEF"
@@ -438,33 +384,27 @@ has "$CHIEF" 'restore.*critics\.local\.json.*"mode":"best-effort".*"drop":true.*
 has "$CHIEF" 'if the operator approves, a critics\.local\.json overlay' "RL13 the overlay lever says it needs the operator's approval"
 hasnt "$CHIEF" '>' "RL13 the chief bullet carries no >"
 eq "$(posts)" 0 "RL13 no label while the hard lane is down"
-# the outage ends (codex passes again): the dedup entry clears, a later outage alerts again.
 led "$(av "$HEAD1" codex ok)" "$(av "$HEAD1" claude ok)"; run RL13-recovered
 led "$(av "$HEAD1" codex unavailable critic-skipped 'refused: no ANTHROPIC_API_KEY and no key file')" "$(av "$HEAD1" claude ok)"; : > "$S/events.json"; echo '[]' > "$S/events.json"
 run RL13-again
 eq "$(grep -c 'CR-FIRST ALERT' "$CHIEF")" 2 "RL13 a new outage after recovery alerts again"
-# M3' — no chief doc: the hold line is still printed and nothing fails.
 reset; led "$(av "$HEAD1" codex unavailable critic-skipped 'refused: no ANTHROPIC_API_KEY and no key file')" "$(av "$HEAD1" claude ok)"
 unset HIMMEL_CONSOLE_DOC; run M3p-no-chief
 has "$TMP/out-M3p-no-chief" '^CR-FIRST HOLD hard-unavailable codex ' "M3' no console: hold line printed"
 hasnt "$TMP/out-M3p-no-chief" 'CR-FIRST ERROR' "M3' no console: nothing errors"
 eq "$RC" 1 "M3' no console: a hold, not a failure"
 
-# ── read-only mode (ready-check.sh) ──────────────────────────────────────────
 reset; CR_FIRST_READONLY=1 run readonly-pass
 has "$TMP/out-readonly-pass" '^CR-FIRST PENDING-RELEASE ' "read-only: a passing gate says it would release"
 eq "$(deletes)/$(posts)/$(ledger_lines)" 0/0/0 "read-only: no label write, no ledger line"
 reset; checks failure; CR_FIRST_READONLY=1 run readonly-hold
 has "$TMP/out-readonly-hold" '^CR-FIRST HOLD cheap-red ' "read-only: a hold still prints"
-# a hard lane that is down raises no alert in read-only mode: the once-per-outage
-# key stays for the tick sweep and the chief doc is not written.
 RO_CHIEF="$TMP/ro-chief.md"; printf '# chief\n\n## Results (newest at the bottom)\n' > "$RO_CHIEF"
 reset; led "$(av "$HEAD1" codex unavailable critic-skipped 'refused: no ANTHROPIC_API_KEY and no key file')" "$(av "$HEAD1" claude ok)"
 HIMMEL_CONSOLE_DOC="$RO_CHIEF" CR_FIRST_READONLY=1 run readonly-hard-down
 has "$TMP/out-readonly-hard-down" '^CR-FIRST HOLD hard-unavailable codex ' "read-only hard lane down: the hold still prints"
 eq "$(grep -c 'CR-FIRST ALERT' "$RO_CHIEF")/$([ -s "$CR_FIRST_ALERTS" ] && echo alerts || echo none)" 0/none "read-only hard lane down: no chief bullet, no alert key consumed"
 
-# ── the chief tick's sweep (event point 5) ─────────────────────────────────
 sweep() { printf '%b' "$1" | cr_first_sweep o/r >"$TMP/out-sweep" 2>/dev/null; }
 reset; echo off > "$S/var"; sweep "42\t$HEAD1\t\n"
 eq "$(wc -c < "$TMP/out-sweep" | tr -d ' ')/$(grep -c 'pulls\|check-runs' "$S/calls.log")" 0/0 "sweep switch off: no output and no PR read"
@@ -472,7 +412,6 @@ reset; checks failure; sweep "42\t$HEAD1\t\n"
 has "$TMP/out-sweep" '^crfirst=#42:cheap-red:[0-9]+[smhd]$' "sweep: a held head is listed with reason and age"
 reset; printf '{"pr":42,"head":"%s","reviewers":[]}\n' "$HEAD1" | bash "$SCRIPT_DIR/../cr/cr-trigger-ledger.sh" append; sweep "42\t$HEAD1\tci:go,bug\n"
 eq "$(grep -c 'pulls\|check-runs' "$S/calls.log")" 0 "sweep: a head this station released (ci:go + ledger line) is not read"
-# a label that survived a push belongs to an older head: the new head still needs its own pair.
 reset; echo '[{"event":"labeled","label":{"name":"ci:go"},"created_at":"2026-10-23T09:00:00Z"}]' > "$S/events.json"; sweep "42\t$HEAD1\tci:go\n"
 eq "$(deletes)/$(posts)" 1/1 "sweep: a ci:go left over from an older head does not skip the new head"
 reset; sweep "42\t$HEAD1\tbug\n"
@@ -480,8 +419,6 @@ eq "$(deletes)/$(posts)/$(wc -c < "$TMP/out-sweep" | tr -d ' ')" 1/1/0 "sweep: a
 reset; echo '[{"event":"labeled","label":{"name":"ci:go"},"created_at":"2026-10-23T10:05:00Z"}]' > "$S/events.json"; sweep "42\t$HEAD1\t\n"
 has "$TMP/out-sweep" '^crfirst=#42:manual-release$' "sweep: a manual release is listed"
 
-# ── the CLI arguments ────────────────────────────────────────────────────────
-# a trailing --pr / --head with no value must end, not spin; --repo names the repository.
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/timeout-bin.sh" 2>/dev/null
 if [ -n "${_TIMEOUT_BIN:-}" ]; then
@@ -494,16 +431,12 @@ else
 fi
 reset; RC=0; bash "$SCRIPT_DIR/cr-first-release.sh" --repo o/r --pr 42 --head "$HEAD1" >"$TMP/out-arg" 2>&1 || RC=$?
 has "$TMP/out-arg" '^CR-FIRST RELEASE ' "CLI: --repo o/r --pr --head runs against the named repository"
-# a named PR with no head reads that PR's head, not the current branch's PR.
 reset; echo on > "$S/var"; RC=0; bash "$SCRIPT_DIR/cr-first-release.sh" --repo o/r --pr 42 >"$TMP/out-arg" 2>&1 || RC=$?
 has "$S/calls.log" '^pr view 42 --repo o/r ' "CLI: --pr N with no head reads the head of PR N"
 
-# no --pr/--head: the PR is the caller's branch's. `gh pr view --repo` with no selector is an error
-# whatever the directory, so the entry names the branch it was run from.
 git -C "$TMP/repo" checkout -q -b feat-x 2>/dev/null
 mkdir -p "$TMP/other"; git -C "$TMP/other" init --quiet -b main >/dev/null 2>&1
 git -C "$TMP/other" remote add origin https://github.com/o/r.git
-# prlist <branch> <number> <cross-repo true|false>... — the open PRs `gh pr list --head` can return, one per triple
 prlist() {
   local out='[]'
   while [ "$#" -ge 3 ]; do
@@ -524,7 +457,6 @@ RC=0; (cd "$TMP/other" && bash "$SCRIPT_DIR/cr-first-release.sh") >"$TMP/out-arg
 eq "$RC" 2 "CLI: a directory on another branch exits 2"
 has "$TMP/out-arg" '^CR-FIRST ERROR no pull request for the current branch' "CLI: a directory on another branch finds no PR"
 eq "$(posts)$(deletes)" 00 "CLI: a directory on another branch writes no label"
-# a fork's PR that shares the branch name is not the caller's PR, whichever comes first.
 reset; prlist feat-x 99 true feat-x 42 false
 RC=0; (cd "$TMP/repo" && bash "$SCRIPT_DIR/cr-first-release.sh") >"$TMP/out-arg" 2>&1 || RC=$?
 eq "$RC" 0 "CLI: a fork PR sharing the branch name is skipped (exit 0)"
@@ -534,7 +466,6 @@ reset; prlist feat-x 99 true
 RC=0; (cd "$TMP/repo" && bash "$SCRIPT_DIR/cr-first-release.sh") >"$TMP/out-arg" 2>&1 || RC=$?
 eq "$RC" 2 "CLI: only a fork PR on the branch name is no PR for the caller (exit 2)"
 eq "$(posts)$(deletes)" 00 "CLI: only a fork PR on the branch name writes no label"
-# a branch named like a PR number is a branch, not PR #42.
 git -C "$TMP/other" checkout -q -b 42 2>/dev/null
 reset; prlist feat-x 42 false
 RC=0; (cd "$TMP/other" && bash "$SCRIPT_DIR/cr-first-release.sh") >"$TMP/out-arg" 2>&1 || RC=$?
@@ -542,19 +473,15 @@ eq "$RC" 2 "CLI: a numeric branch name is not read as a PR number (exit 2)"
 hasnt "$S/calls.log" '^pr view' "CLI: a numeric branch name makes no pr view call"
 eq "$(posts)$(deletes)" 00 "CLI: a numeric branch name writes no label"
 
-# ── a first release: label add only, no unlabel event ────────────────────────
-# the remove is attempted every time; it leaves an `unlabeled` event only when ci:go was on the PR.
 reset; touch "$S/delete-real"; run first-release
 has "$TMP/out-first-release" '^CR-FIRST RELEASE ' "first release: releases with ci:go absent"
 eq "$(jq -r '[.[] | .event] | join(",")' "$S/events.json")" labeled "first release: timeline shows labeled only, no unlabeled"
 reset; touch "$S/delete-real"; echo '[{"name":"ci:go"}]' > "$S/labels.json"
 jq -nc --arg t "2026-10-23T09:00:00Z" '[{event:"labeled",label:{name:"ci:go"},created_at:$t}]' > "$S/events.json"; run re-release
 eq "$(jq -r '[.[] | .event] | join(",")' "$S/events.json")" labeled,unlabeled,labeled "re-release over a stale label: unlabeled then labeled"
-# a different label whose name merely contains ci:go is not the label: no unlabeled event.
 reset; touch "$S/delete-real"; echo '[{"name":"not-ci:go"}]' > "$S/labels.json"; run other-label
 eq "$(jq -r '[.[] | .event] | join(",")' "$S/events.json")" labeled "a label named not-ci:go is not ci:go: labeled only"
 
-# ── the ledger CLI ───────────────────────────────────────────────────────────
 LCLI="$SCRIPT_DIR/../cr/cr-trigger-ledger.sh"
 rm -f "$CR_FIRST_LEDGER" "$CR_FIRST_ALERTS"
 printf '{"pr":7,"head":"h7","ts":"2026-10-23T10:00:00Z","reviewers":[],"cheap_settled_at":"2026-10-23T09:59:00Z"}\n' | bash "$LCLI" append >/dev/null 2>&1

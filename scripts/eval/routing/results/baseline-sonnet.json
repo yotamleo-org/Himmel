@@ -38,7 +38,7 @@
       "id": "o05",
       "outcome": "exact",
       "pick": "none",
-      "request": "Read ticket HIMMEL-5512 and summarise it in one line.",
+      "request": "Read ticket ACME-5512 and summarise it in one line.",
       "split": "open"
     },
     {

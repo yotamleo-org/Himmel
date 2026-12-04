@@ -152,7 +152,7 @@ index 9b465c21d..f0dbb5650 100755
 +contains "3b: a failed cross-repo read keeps the rows (never a silent green)" "$(drows UNOWNED)" "UNOWNED $K"
 +contains "3b: and the failed read still ends in a counted sdrift" "$(dlast)" "sdrift="
 +# an open PR a comment merely cites is not the ticket's PR: only a title naming the ticket binds it
-+reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN HIMMEL-1
++reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN ACME-1
 +drift
 +contains "3b: an open cross-repo PR titled for another ticket keeps UNOWNED" "$(drows UNOWNED)" "UNOWNED $K"
 +contains "3b: an open cross-repo PR titled for another ticket keeps DERIVE-MISMATCH" "$(drows DERIVE-MISMATCH)" "DERIVE-MISMATCH $K"
@@ -163,7 +163,7 @@ index 9b465c21d..f0dbb5650 100755
 +# a URL spelled in another case or under the old slug is just another PR: the title decides, not the slug
 +XPR_KEEP=$XPR
 +for XPR in https://github.com/YotamLeo-Org/Himmel/pull/13 https://github.com/yotamleo/himmel/pull/13; do
-+    reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN HIMMEL-1
++    reset "In Review"; owned "$K" WRAPPED '{"state":"wrapped"}'; jl "$K" "In Review"; xpr OPEN ACME-1
 +    drift
 +    contains "3b: $XPR to another ticket's open PR keeps UNOWNED" "$(drows UNOWNED)" "UNOWNED $K"
 +done

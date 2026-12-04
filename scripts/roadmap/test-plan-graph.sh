@@ -26,9 +26,9 @@ command -v python3 >/dev/null 2>&1 || { printf 'skip - python3 not available\n';
 
 plan="$W/plan"; out="$W/out"
 mkdir -p "$plan/stage1" "$plan/stage3"
-printf 'key\ttheme\tepic\tgoals\timpact\timpact_evidence\talignment\tdeps\tdup_of\tclose_flag\tclose_evidence\tnotes\nHIMMEL-111\tKnowledge substrate\tHIMMEL-100\tG7;G3\t2\te\t0.5\t\t\tnone\t\tn\nHIMMEL-222\tGuard safety\tPROPOSED-EPIC:Guard safety\tG1\t2\te\t0.5\t\t\tnone\t\tn\n' > "$plan/stage1/C01.tsv"
-printf 'key\tuser_impact\tissue_plain\nHIMMEL-111\tinternal\tA plain sentence.\nHIMMEL-222\tinternal\tGuards plain text.\n' > "$plan/stage1/C01.explain.tsv"
-printf 'key\troi\tconfidence\teffort_mid\trank\tversion\tcommit\tslice_effort\tlayer\treason\nHIMMEL-111\t1\t1\t1\t1\tv1.0.1\tcommitted\t\tbugs\twhy-one\nHIMMEL-222\t1\t1\t1\t2\tv1.0.2\tcommitted\t\tfeatures\twhy-two\n' > "$plan/stage3/placement.tsv"
+printf 'key\ttheme\tepic\tgoals\timpact\timpact_evidence\talignment\tdeps\tdup_of\tclose_flag\tclose_evidence\tnotes\nACME-111\tKnowledge substrate\tACME-100\tG7;G3\t2\te\t0.5\t\t\tnone\t\tn\nACME-222\tGuard safety\tPROPOSED-EPIC:Guard safety\tG1\t2\te\t0.5\t\t\tnone\t\tn\n' > "$plan/stage1/C01.tsv"
+printf 'key\tuser_impact\tissue_plain\nACME-111\tinternal\tA plain sentence.\nACME-222\tinternal\tGuards plain text.\n' > "$plan/stage1/C01.explain.tsv"
+printf 'key\troi\tconfidence\teffort_mid\trank\tversion\tcommit\tslice_effort\tlayer\treason\nACME-111\t1\t1\t1\t1\tv1.0.1\tcommitted\t\tbugs\twhy-one\nACME-222\t1\t1\t1\t2\tv1.0.2\tcommitted\t\tfeatures\twhy-two\n' > "$plan/stage3/placement.tsv"
 plan_sum() { (cd "$plan" && find . -type f | sort | xargs sha256sum | sha256sum); }
 
 cat > "$W/qmd" <<'STUB'
@@ -59,12 +59,12 @@ ok = d.get("directed") is True and all("label" in n and "file_type" in n for n i
 print("schema", ok)
 edges = {(l["source"], l["target"], l["relation"]) for l in d["links"]}
 want = [
-    ("ticket:HIMMEL-111", "version:v1.0.1", "inversion"),
-    ("ticket:HIMMEL-111", "theme:Knowledge substrate", "intheme"),
-    ("ticket:HIMMEL-111", "epic:HIMMEL-100", "inepic"),
-    ("ticket:HIMMEL-111", "goal:G7", "servesgoal"),
-    ("ticket:HIMMEL-111", "goal:G3", "servesgoal"),
-    ("ticket:HIMMEL-222", "version:v1.0.2", "inversion"),
+    ("ticket:ACME-111", "version:v1.0.1", "inversion"),
+    ("ticket:ACME-111", "theme:Knowledge substrate", "intheme"),
+    ("ticket:ACME-111", "epic:ACME-100", "inepic"),
+    ("ticket:ACME-111", "goal:G7", "servesgoal"),
+    ("ticket:ACME-111", "goal:G3", "servesgoal"),
+    ("ticket:ACME-222", "version:v1.0.2", "inversion"),
 ]
 for e in want:
     print("edge", e in edges, "|".join(e))
@@ -82,22 +82,17 @@ contains "edges are EXTRACTED (no LLM)" "$py" "conf True"
 cp "$g" "$W/g1"; run --refresh --force >/dev/null 2>&1 || fail "forced rebuild failed"
 cmp -s "$W/g1" "$g" && pass "deterministic: forced rebuild is byte-identical" || fail "graph differs between rebuilds"
 
-# graphify reads it: query + explain over a scratch copy, absolute --graph, tmp cwd, never `path`
 if command -v graphify >/dev/null 2>&1; then
     mkdir -p "$W/scratch/gout" "$W/cwd"; cp "$g" "$W/scratch/gout/graph.json"
-    tk=HIMMEL-111
+    tk=ACME-111
     e="$(cd "$W/cwd" && graphify explain "$tk" --graph "$W/scratch/gout/graph.json" 2>&1)"
     contains "graphify explain: version neighbour" "$e" "v1.0.1"
     contains "graphify explain: theme neighbour" "$e" "Knowledge substrate"
-    contains "graphify explain: epic neighbour" "$e" "HIMMEL-100"
+    contains "graphify explain: epic neighbour" "$e" "ACME-100"
     contains "graphify explain: goal neighbour" "$e" "G7"
     q="$(cd "$W/cwd" && graphify query "$tk" --graph "$W/scratch/gout/graph.json" 2>&1)"
     contains "graphify query: intheme edge" "$q" "intheme"
     contains "graphify query: servesgoal edge" "$q" "servesgoal"
-    # the egress hook: the plan is handover-state derived, so the staged copy declares that
-    # corpus (.graphify-corpus). The fence denies a query with no backend on a non-himmel
-    # corpus (graphify auto-detects cloud keys; it cannot see which), and allows the same
-    # run once it names the local backend. Fence ledger + luna root are test-local.
     printf 'handover-state\n' > "$W/scratch/.graphify-corpus"; mkdir -p "$W/luna"
     hook() {
         python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1],"cwd":sys.argv[2]}}))' "$1" "$W/cwd" \
@@ -117,7 +112,6 @@ fi
 [ "$(find "$plan" -type f | wc -l)" -eq 3 ] && pass "no file added to the plan dir" || fail "plan dir gained files"
 [ -z "$(find "$plan" "$out" -name graphify-out)" ] && pass "no graphify-out under plan or out" || fail "graphify-out appeared"
 
-# a failed graph emit fails the whole refresh and the fingerprint does not move
 cp "$out/.fp" "$W/fp.keep"; rm -f "$g"; mkdir "$g"; echo x > "$g/blocker"
 echo bump >> "$plan/stage3/meta.json"
 r="$(run --refresh 2>&1)"; rc=$?
@@ -127,7 +121,6 @@ rm -rf "$g"
 r="$(run --refresh 2>&1)"; contains "failed emit retried next time" "$r" "rebuilt"
 [ -f "$g" ] && pass "graph restored after retry" || fail "graph not restored"
 
-# --graph inside --docs would be deleted by the docs swap: refused before anything is written
 mkdir -p "$W/ovl/docs"
 python3 "$HERE/plan_docs.py" --plan-dir "$plan" --docs "$W/ovl/docs" --graph "$W/ovl/docs/graph.json" >/dev/null 2>&1; rc=$?
 [ "$rc" != 0 ] && pass "--graph inside --docs is refused" || fail "--graph inside --docs accepted (rc=0)"

@@ -9,8 +9,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../guardrails/lib.sh"
 
-# Branch explicitly on rc so internal errors (rc=2) fail closed rather than
-# being silently demoted to "not on main" by bash `if`.
 is_on_main
 rc=$?
 case "$rc" in

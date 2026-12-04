@@ -46,15 +46,6 @@ _runtime_preflight_dir() {
     cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd
 }
 
-# _runtime_preflight_major <string> -> the major, or EMPTY when the string is
-# not exactly `<major>[.<minor>[.<patch>]]` (optionally v-prefixed).
-#
-# Anchored end to end, every dot followed by real digits: `24`, `v24`, `24.9.0`
-# parse; `24foo`, `24.`, `24...`, `24.1.2.3`, `v24-corrupt` and `lts/iron` come
-# back empty. ONE parser for both sides of the comparison (panel r1 codex-3,
-# r2 codex-2, r4 codex-1) — reading a major out of a string that is not a
-# version invents a fact on the input side, and matches the pin against garbage
-# on the runtime side.
 _runtime_preflight_major() {
     printf '%s' "$1" \
         | sed -n 's/^[[:space:]]*[vV]\{0,1\}\([0-9][0-9]*\)\(\.[0-9][0-9]*\)\{0,2\}[[:space:]]*$/\1/p'
@@ -64,9 +55,6 @@ _runtime_preflight_nvmrc() {
     printf '%s' "${RUNTIME_PREFLIGHT_NVMRC:-$(_runtime_preflight_dir)/../../.nvmrc}"
 }
 
-# The pinned major, or empty when there is no .nvmrc (a legitimate skip) or when
-# it holds something this file cannot compare (the caller turns THAT into a
-# finding — see pin-unreadable below).
 runtime_preflight_pin() {
     local nvmrc
     nvmrc="$(_runtime_preflight_nvmrc)"
@@ -77,35 +65,23 @@ runtime_preflight_pin() {
 runtime_preflight_scan() {
     local drift=0 pin cur cur_major node_bin bun_ver
 
-    # --- node ---------------------------------------------------------------
     node_bin="$(command -v node 2>/dev/null || true)"
     pin="$(runtime_preflight_pin)"
     if [ -z "$node_bin" ]; then
         echo "RUNTIME-DRIFT node-missing"
         drift=1
     elif [ -z "$pin" ] && [ -f "$(_runtime_preflight_nvmrc)" ]; then
-        # A .nvmrc that exists but does not name a numeric major (an alias like
-        # `lts/iron`, or a typo) leaves the MANDATORY node rule unenforceable —
-        # and skipping it would let strict mode pass without checking node at
-        # all, the last member of the silent-pass family (panel r6 codex-1).
-        # No .nvmrc at all is a different thing entirely: nothing was pinned, so
-        # there is nothing to compare, and that stays a clean skip.
         echo "RUNTIME-DRIFT pin-unreadable $(_runtime_preflight_nvmrc)"
         drift=1
     elif [ -n "$pin" ]; then
         cur="$("$node_bin" --version 2>/dev/null | tr -d '\r')"
         cur_major="$(_runtime_preflight_major "$cur")"
         if [ -z "$cur_major" ]; then
-            # A node that will not say what it is cannot be compared to the pin,
-            # and a GATE that shrugs at that is not a gate (panel r1 codex-1):
-            # the whole point is that nothing runs unverified.
             echo "RUNTIME-DRIFT node-unreadable ${cur:-<no output>}"
             drift=1
         elif [ "$cur_major" != "$pin" ]; then
             echo "RUNTIME-DRIFT node-major $cur $pin"
             drift=1
-            # Guidance, not a finding: the drift is only actionable in place if
-            # a version manager exists to act with.
             if ! command -v nvm >/dev/null 2>&1 && ! command -v volta >/dev/null 2>&1 \
                 && ! command -v fnm >/dev/null 2>&1 && [ ! -d "${NVM_DIR:-${HOME:-}/.nvm}" ]; then
                 echo "RUNTIME-GUIDANCE nvm-absent"
@@ -113,14 +89,10 @@ runtime_preflight_scan() {
         fi
     fi
 
-    # --- npm (detection reused, wording ours) -------------------------------
     # shellcheck source=preflight-adopter.sh
     # shellcheck disable=SC1091
     . "$(_runtime_preflight_dir)/preflight-adopter.sh" 2>/dev/null || true
     if ! declare -F preflight_check_npm_invocable >/dev/null 2>&1; then
-        # The npm rule is MANDATORY, so an unreachable detector is a finding, not
-        # a silent skip (panel r1 codex-2) — otherwise a missing/unreadable
-        # sibling lets strict mode pass without ever checking npm.
         echo "RUNTIME-DRIFT npm-uncheckable $(_runtime_preflight_dir)/preflight-adopter.sh"
         drift=1
     elif ! preflight_check_npm_invocable 2>/dev/null; then
@@ -128,17 +100,11 @@ runtime_preflight_scan() {
         drift=1
     fi
 
-    # --- bun ----------------------------------------------------------------
     if command -v bun >/dev/null 2>&1; then
         bun_ver="$( { bun --revision 2>/dev/null || bun --version 2>/dev/null; } | head -1 | tr -d '\r')"
         case "$bun_ver" in
             *canary*|*CANARY*) echo "RUNTIME-DRIFT bun-canary $bun_ver"; drift=1 ;;
             *)
-                # "Release builds only" is asserted POSITIVELY (panel r4
-                # codex-2): strip the optional `+<build hash>` that --revision
-                # appends, and what remains must parse as a real version — the
-                # SAME parser the pin and node use, so `1..4` and `.` are
-                # refused like every other not-a-version (panel r5 codex-1).
                 if [ -z "$(_runtime_preflight_major "${bun_ver%%+*}")" ]; then
                     echo "RUNTIME-DRIFT bun-unreadable ${bun_ver:-<no output>}"
                     drift=1
@@ -149,9 +115,6 @@ runtime_preflight_scan() {
     [ "$drift" -eq 0 ]
 }
 
-# runtime_preflight [<entry-point label>] — what an entry point calls.
-# Prints the findings + the remedy banner to STDERR (so a caller's stdout stays
-# machine-readable), and returns per the severity policy above.
 runtime_preflight() {
     local label="${1:-himmel}" mode findings
     mode="${HIMMEL_RUNTIME_PREFLIGHT:-advisory}"
@@ -162,10 +125,6 @@ runtime_preflight() {
     {
         printf '\n'
         printf '=== runtime preflight: %s ===\n' "$label"
-        # Two fields, then THE REST (panel r3 codex-2): a detector path or a
-        # version string can contain spaces, and
-        # splitting into fixed fields printed only its first token. node-major
-        # is the one line with two space-free values, so it splits $_rest itself.
         printf '%s\n' "$findings" | while IFS=' ' read -r _kind _what _rest; do
             case "$_what" in
                 node-major)    printf '  node %s is running, .nvmrc pins %s — hooks, the Jira CLI and the lane suites all run UNPINNED here\n' "${_rest%% *}" "${_rest##* }" ;;
@@ -191,7 +150,6 @@ runtime_preflight() {
     return 0
 }
 
-# Direct invocation: report + exit per the same policy.
 if [ "${BASH_SOURCE[0]:-}" = "${0:-}" ]; then
     runtime_preflight "${1:-manual}"
     exit $?

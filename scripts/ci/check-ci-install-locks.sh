@@ -43,8 +43,6 @@ MIN_COOLDOWN_DAYS=3
 failures=0
 err() { printf 'ERROR: %s\n' "$*"; failures=$((failures + 1)); }
 
-# Emits one record per command segment: file<TAB>line<TAB>marker<TAB>segment.
-# marker=1 when the segment's logical line, or the raw line above it, holds
 # `install-scripts-ok:`.
 segments() {
   awk '
@@ -75,8 +73,6 @@ segments() {
   ' "$@"
 }
 
-# A requirements file named by `-r X`: relative to the root, else by basename
-# under the CI image directory (the Dockerfile COPYs it from there).
 resolve_req() {
   local want="$1"
   want="${want%\"}"; want="${want#\"}"
@@ -85,8 +81,6 @@ resolve_req() {
   fi
 }
 
-# Every requirement in the file is hashed (an unhashed transitive dependency
-# is the hole --require-hashes exists to close).
 check_req_file() {
   local f="$1" rel="${1#"$ROOT"/}" out
   out=$(awk '
@@ -120,21 +114,10 @@ npm_re='(^|[^[:alnum:]_.-])(npm[[:space:]]+(ci|install)|bun[[:space:]]+install)(
 claude_re='((npm|bun)[[:space:]]+(i|install|add)|npx|bunx)[[:space:]].*@anthropic-ai/claude-code'
 claude_dl_re='claude-code-releases'
 claude_pipe_re='claude\.ai/install'
-# pin_fetch <url> <sha256> <dest>: the URL carries the pinned version and the
-# sha256 sits in the slot pin_fetch checks (the second argument). The ${...}
-# and $... below are workflow text, not shell.
 # shellcheck disable=SC2016
 claude_pin_re='^pin_fetch[[:space:]]+"[^"]*claude-code-releases/\$\{CLAUDE_VERSION\}/[^"]*"[[:space:]]+"\$CLAUDE_LINUX_X64_SHA256"[[:space:]]+("\$RUNNER_TEMP/[A-Za-z0-9_.-]+")[[:space:]]*$'
 claude_verified=0
-# The command right after a verified pin_fetch must install the file it verified
-# (`install ... <dest> <target>`), else the checksum guards a file nothing uses.
 pend_dest=""; pend_rel=""; pend_file=""
-# installs_verified <segment> <verified file>: the segment is `[sudo] install
-# [options] <verified file> <target>`: options only before the two operands, the
-# first exactly the verified file, the second a plain absolute path. Only the
-# options the install step uses are allowed (-m/--mode, -D, -v, -o, -g, --):
-# anything else, such as a -t/-T cluster or an abbreviated --target, can move
-# the target and is refused.
 installs_verified() {
   local -a tok pos=()
   local i=0 n mode_re name_re target_re
@@ -161,9 +144,6 @@ installs_verified() {
     pos+=("${tok[$i]}")
     i=$((i + 1))
   done
-  # Exactly two operands: the verified file as written, then a plain absolute
-  # target. Any quote, escape or expansion in the target could hide an option
-  # (the lint splits words without unquoting).
   [ "${#pos[@]}" -eq 2 ] && [ "${pos[0]}" = "$2" ] && [[ "${pos[1]}" =~ $target_re ]]
 }
 while IFS=$'\t' read -r file line mark seg; do
@@ -215,10 +195,6 @@ while IFS=$'\t' read -r file line mark seg; do
 done <<< "$recs"
 [ -z "$pend_dest" ] || err "$pend_rel: nothing installs the file pin_fetch verified ($pend_dest)"
 
-# claude CLI: installed natively, never by npm. installer-pins.sh holds the
-# version and the linux-x64 sha256 from the release manifest, ci.yml's
-# CLAUDE_CLI_VERSION (read by the claude-startup suites) names the same version,
-# and the install step fetches it through pin_fetch with that sha256.
 cli_pin=$(sed -n "s/^ *CLAUDE_CLI_VERSION: '\([0-9][0-9.]*\)'.*/\1/p" "$GH/workflows/ci.yml" | sed -n 1p)
 pins="$ROOT/scripts/machine-setup/installer-pins.sh"
 if [ -n "$cli_pin" ]; then
@@ -233,7 +209,6 @@ if [ -n "$cli_pin" ]; then
   [ "$claude_verified" = 1 ] || err ".github/workflows/ci.yml: the claude CLI is not installed through a sha256-verified pin_fetch of the claude-code-releases binary"
 fi
 
-# The shellcheck-py wheel: one rev, two files.
 req_sc="$IMG/requirements-shellcheck.txt"
 if [ -f "$req_sc" ]; then
   want=$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' "$ROOT/.pre-commit-config.yaml")
@@ -241,7 +216,6 @@ if [ -f "$req_sc" ]; then
   [ -n "$want" ] && [ "$want" = "$have" ] || err ".github/ci-image/requirements-shellcheck.txt pins shellcheck-py '${have:-none}' but .pre-commit-config.yaml pins '${want:-none}'"
 fi
 
-# dependabot: a cooldown on every ecosystem.
 dep="$GH/dependabot.yml"
 if [ -f "$dep" ]; then
   out=$(awk -v min="$MIN_COOLDOWN_DAYS" '

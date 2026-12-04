@@ -80,7 +80,7 @@ case "$parked_bound_min" in ''|*[!0-9]*|???????*) parked_bound_min=1 ;; *) parke
 merge_tmo="${CHIEF_SILENT_GO_TIMEOUT:-900}"
 case "$merge_tmo" in ''|*[!0-9]*) merge_tmo=900 ;; esac
 
-alert() { # <line>: one operator page, one chief-doc bullet, one stdout line
+alert() {
     if [ -n "${CHIEF_WAIT_PAGE_CMD:-}" ]; then
         timeout -k 2 45 "$CHIEF_WAIT_PAGE_CMD" "$1" </dev/null >/dev/null 2>&1  # gnu-ok: Linux-only kit
     else
@@ -91,12 +91,12 @@ alert() { # <line>: one operator page, one chief-doc bullet, one stdout line
     bash "$HERE/append-results.sh" "$doc" "$1" >/dev/null 2>&1 || true  # swallow-ok: the page and stdout line still carry it
     printf '%s\n' "$1"
 }
-once() { # <key>: succeeds the first time a key is seen, and records it
+once() {
     grep -qxF -- "$1" "$state" 2>/dev/null && return 1  # swallow-ok: no state file yet reads as unseen
     printf '%s\n' "$1" >> "$state"
 }
 mtime() { stat -c %Y "$1" 2>/dev/null || echo 0; }  # gnu-ok: Linux-only kit  # swallow-ok: both files were just tested to exist; 0 only lengthens silence of a vanished file, and merge-on-green re-verifies the GO
-alive() { # <doc>: a process carries the doc's stem in its argv; an unreadable table counts as alive
+alive() {
     local stem="${1##*/}" table
     stem="${stem%.md}"; stem="${stem%-RESUME}"
     if [ -n "${CHIEF_SILENT_GO_PS:-}" ]; then
@@ -207,7 +207,6 @@ while IFS=$'\t' read -r label wdoc; do
     jt=""
     comp="$(sed '/^## Results/q' "$wdoc" | grep -ioE 'completes[- ]ticket:?[*[:space:]]*:?[[:space:]]*(yes|no)' | grep -ioE '(yes|no)$')"
     printf '%s\n' "$comp" | grep -qix yes && ! printf '%s\n' "$comp" | grep -qix no && jt="--jira-transition"
-    # The bare relative form, bounded here rather than by a timeout prefix.
     # shellcheck disable=SC2086  # $jt is empty or one flag
     bash scripts/handover/merge-on-green.sh "$pr" $jt --worker-doc "$wdoc" --go "$gofile" </dev/null >/dev/null 2>&1 &
     mpid=$!

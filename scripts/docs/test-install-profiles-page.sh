@@ -43,8 +43,6 @@ command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
 fx=$(mktemp -d -t install-profiles-page.XXXXXX) || { bad "mktemp"; finish; }
 trap 'rm -rf "$fx"' EXIT
 
-# PROFILE_PRESETS, PROFILE_HELP and WHISPER_MODEL_FILENAMES as JSON, read from
-# the bin.js source (it exports none of them).
 if ! node -e '
 const src = require("fs").readFileSync(process.argv[1], "utf8");
 const out = {};
@@ -67,7 +65,6 @@ if ! node "$BIN" --help >"$fx/help.txt" 2>&1; then
   finish
 fi
 
-# check <case> <page>: prints one problem per line; nothing when the case holds.
 check() {
   python3 -I - "$1" "$2" "$fx/code.json" "$fx/help.txt" <<'PY' || echo "could not check $2"
 import json, re, sys
@@ -165,7 +162,7 @@ if [ ! -f "$PAGE" ]; then
   finish
 fi
 
-run_case() { # run_case <case> <label>
+run_case() {
   local problems
   problems=$(check "$1" "$PAGE")
   if [ -z "$problems" ]; then ok "$2"; else bad "$2" "$problems"; fi
@@ -176,7 +173,6 @@ run_case seeds "SEEDS: each profile's bullets carry its PROFILE_PRESETS defaults
 run_case contribute "CONTRIBUTE: operator is offered only with --contribute, and the page says so"
 run_case commands "COMMANDS: every himmelctl command on the page is in himmelctl --help"
 
-# 5. CACHE
 if ! grep -qF "path.join(os.homedir(), '.claude', 'himmel')" "$ROOT/scripts/himmelctl/lib/helpers.js"; then
   bad "CACHE: cacheDir() defaults to ~/.claude/himmel" "scripts/himmelctl/lib/helpers.js"
 elif ! grep -qF "path.join(cacheDir(), 'install-profile.json')" "$BIN"; then
@@ -187,9 +183,8 @@ else
   ok "CACHE: the page names the answers file at cachePath()"
 fi
 
-# 6. MOVE
 # shellcheck disable=SC2016  # the backticks in the python are markdown code spans
-move_problems() { # move_problems <page>
+move_problems() {
   python3 -I -c '
 import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
@@ -211,7 +206,6 @@ else:
 problems=$(move_problems "$PAGE")
 if [ -z "$problems" ]; then ok "MOVE: the Change install profile section states the starter to luna result"; else bad "MOVE: the Change install profile section states the starter to luna result" "$problems"; fi
 
-# 7. CONTROL
 # shellcheck disable=SC2016  # the backticks in the python are markdown code spans
 if ! { python3 -I -c '
 import re, sys

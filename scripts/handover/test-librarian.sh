@@ -32,7 +32,7 @@ git -C "$HIM" init -q . && git -C "$HIM" add -A && git -C "$HIM" -c user.email=t
 mirror() { printf -- '---\nkey: "%s"\nstatus: "%s"\nstatusCategory: "%s"\n---\n' "$1" "$2" "$3" > "$MIR/$1.md"; }
 mirror PROJ-1 Done Done; mirror PROJ-2 Done Done; mirror PROJ-3 Done Done
 mirror PROJ-4 Done Done; mirror PROJ-5 "In Progress" "In Progress"; mirror PROJ-6 "Won't Do" Done
-worker() {  # worker <file> <tail marker> <age days>
+worker() {
   printf '# t\n\n## Results\n\n- 10:00 LIVE — x\n- 10:05 %s — y\n' "$2" > "$B/$1"; age "$3" "$B/$1"
 }
 
@@ -72,7 +72,6 @@ M60="$(ym 60)"; M30="$(ym 30)"; A="$B/archive/$M60"
 
 [ -f "$SUT" ] || { check "RED: librarian.sh exists" yes no; echo "pass=$PASS fail=$FAIL"; exit 1; }
 
-# --- dry run is the default and changes nothing -------------------------------
 out="$(run 2>&1)"; check "default run exits 0" 0 "$?"
 check "default run is a dry run" yes "$(grep -q 'dry-run' <<< "$out" && echo yes || echo no)"
 check "dry run lists the wrapped doc as a move" yes "$(grep -q '^MOVE .*PROJ-1-old-wrapped' <<< "$out" && echo yes || echo no)"
@@ -82,7 +81,6 @@ check "dry run leaves the tree clean" "" "$(git -C "$R" status --porcelain)"
 check "dry run creates no archive dir" no "$(here "$B/archive")"
 out2="$(run --dry-run 2>&1)"; check "explicit --dry-run matches the default" "$out" "$out2"
 
-# --- apply --------------------------------------------------------------------
 run --apply >/dev/null 2>&1; check "apply exits 0" 0 "$?"
 check "wrapped old doc moved" yes "$(here "$A/PROJ-1-old-wrapped-2026-01-01.md")"
 check "wrapped old doc left the bucket root" no "$(here "$B/PROJ-1-old-wrapped-2026-01-01.md")"
@@ -115,7 +113,6 @@ check "index line carries the ticket" yes "$(grep -q 'PROJ-4' "$IDX" && echo yes
 check "unfinished doc's index reason is unfinished" yes "$(grep -q 'PROJ-5-open-no-wrapped-2026-01-01.md | PROJ-5 | .* | unfinished | from ' "$IDX" && echo yes || echo no)"
 check "chief doc's index reason is chief" yes "$(grep -q 'HIMMEL-nextleg-2026-01-01-chief.md | .* | chief | from ' "$IDX" && echo yes || echo no)"
 
-# --- git mv, not rm -----------------------------------------------------------
 check "moves are staged renames (9 bucket + 1 auto-arm)" 10 "$(git -C "$R" status --porcelain | grep -c '^R')"
 check "no deletion" 0 "$(git -C "$R" status --porcelain | grep -c '^ \?D')"
 check "session move is a staged rename" 1 "$(git -C "$SES" status --porcelain | grep -c '^R')"
@@ -126,7 +123,6 @@ check "web link left alone" yes "$(grep -q '](https://x.test/a.md)' "$A/PROJ-1-o
 check "a staying doc that links to a moved doc is not rewritten" yes "$(grep -q '](PROJ-1-old-wrapped-2026-01-01.md)' "$B/PROJ-9-live-2026-10-22.md" && echo yes || echo no)"
 check "and its query-and-fragment link is not rewritten either" yes "$(grep -q '](PROJ-1-old-wrapped-2026-01-01.md?plain=1#top)' "$B/PROJ-9-live-2026-10-22.md" && echo yes || echo no)"
 
-# --- idempotence --------------------------------------------------------------
 before="$(git -C "$R" status --porcelain | sort | tr '\n' ' ')"
 out3="$(run --apply 2>&1)"; check "second apply exits 0" 0 "$?"
 check "second apply moves nothing" "$before" "$(git -C "$R" status --porcelain | sort | tr '\n' ' ')"
@@ -140,8 +136,7 @@ check "the destination is never overwritten" keep "$(head -1 "$A/PROJ-1-clash-20
 check "the source left the bucket" no "$(here "$B/PROJ-1-clash-2026-01-01.md")"
 check "and its index row has reason duplicate" yes "$(grep -q 'PROJ-1-clash-2026-01-01.md.dup-1 | .* | duplicate | from ' "$IDX" && echo yes || echo no)"
 
-# --- a failed move leaves every link pointing where the doc still is ----------
-NOROOT=0; [ "$(id -u)" -ne 0 ] && NOROOT=1   # root ignores directory permission bits, so the chmod cases need a normal user
+NOROOT=0; [ "$(id -u)" -ne 0 ] && NOROOT=1
 if [ "$NOROOT" = 1 ]; then
 worker PROJ-1-failmv-2026-01-01.md WRAPPED 60
 printf 'see [f](PROJ-1-failmv-2026-01-01.md)\n' >> "$B/PROJ-9-live-2026-10-22.md"
@@ -152,14 +147,12 @@ check "failed move: doc stayed" yes "$(here "$B/PROJ-1-failmv-2026-01-01.md")"
 check "failed move: referrer link untouched" yes "$(grep -q '](PROJ-1-failmv-2026-01-01.md)' "$B/PROJ-9-live-2026-10-22.md" && echo yes || echo no)"
 fi
 
-# --- a held lock also protects an aged auto-arm-status note --------------------
 printf '# s\n' > "$R/auto-arm-status-held.md"; age 30 "$R/auto-arm-status-held.md"
 mkdir -p "$R/.locks/queue/auto-arm-status-held.lock"; git -C "$R" add -A
 out5="$(run --apply 2>&1)"
 check "a locked auto-arm-status note stayed" yes "$(here "$R/auto-arm-status-held.md")"
 check "and was reported as locked" yes "$(grep -q '^SKIP locked .*auto-arm-status-held' <<< "$out5" && echo yes || echo no)"
 
-# --- a failed move of one member puts the group's earlier members back ---------
 worker PROJ-1-grp-2026-01-01.md WRAPPED 60
 printf '# r\n' > "$B/PROJ-1-grp-2026-01-01-RESUME.md"; age 60 "$B/PROJ-1-grp-2026-01-01-RESUME.md"
 git -C "$R" add -A
@@ -173,7 +166,7 @@ check "nothing of the group sits in the archive or the index" 0 "$(grep -rc 'PRO
 check "and git shows no rename for the group" 0 "$(git -C "$R" status --porcelain | grep -c 'grp.*->')"
 run --apply >/dev/null 2>&1; check "the next clean run moves the group whole" 2 "$(find "$A" -name 'PROJ-1-grp*' | wc -l | tr -d ' ')"
 
-A100="$B/archive/$(ym 100)"; printf 'not a dir\n' > "$A100"   # a file where the month directory belongs: mkdir fails for any user
+A100="$B/archive/$(ym 100)"; printf 'not a dir\n' > "$A100"
 worker PROJ-1-lnkB-2026-01-01.md WRAPPED 60
 worker PROJ-1-lnkA-2026-01-01.md WRAPPED 100
 printf 'see [b](PROJ-1-lnkB-2026-01-01.md)\n' >> "$B/PROJ-1-lnkA-2026-01-01.md"; age 100 "$B/PROJ-1-lnkA-2026-01-01.md"
@@ -198,7 +191,6 @@ check "the doc moved" yes "$(here "$A/PROJ-1-cref-2026-01-01.md")"
 check "a percent-encoded link in a staying doc is not rewritten" yes \
   "$(grep -q '](PROJ-1-sp%20ace-2026-01-01.md)' "$B/PROJ-9-live-2026-10-22.md" && echo yes || echo no)"
 
-# --- a lock taken after planning is honoured at move time ----------------------
 worker PROJ-1-race1-2026-01-01.md WRAPPED 60
 worker PROJ-1-race2-2026-01-01.md WRAPPED 60
 git -C "$R" add -A
@@ -216,7 +208,6 @@ check "an ignored side file moved with it" yes "$(here "$A/PROJ-1-untracked-2026
 check "the untracked move is a plain rename, not a staged one" 0 "$(git -C "$R" status --porcelain | grep -c 'PROJ-1-untracked.*->')"
 check "and the index row says untracked" yes "$(grep -c 'PROJ-1-untracked-2026-01-01.md | .*untracked' "$IDX" | sed 's/[1-9][0-9]*/yes/;s/^0$/no/')"
 
-# --- the opt-in cited-key gate --------------------------------------------------
 worker PROJ-31-cited-2026-01-01.md WRAPPED 60
 worker PROJ-32-uncited-2026-01-01.md WRAPPED 60
 worker PROJ-33-nearmiss-2026-01-01.md WRAPPED 60
@@ -248,7 +239,6 @@ check "a near-miss key still stays" yes "$(here "$B/PROJ-33-nearmiss-2026-01-01.
 bash "$SUT" --root "$R" --bucket "$B" --sessions-dir "$SES" --mirror "$MIR" --require-cited "$W/no-such-dir" >/dev/null 2>&1
 check "a missing --require-cited dir exits 2" 2 "$?"
 
-# --- usage --------------------------------------------------------------------
 bash "$SUT" --root "$W/nope" --bucket "$B" >/dev/null 2>&1; check "missing root exits 2" 2 "$?"
 bash "$SUT" --bogus >/dev/null 2>&1; check "unknown flag exits 2" 2 "$?"
 

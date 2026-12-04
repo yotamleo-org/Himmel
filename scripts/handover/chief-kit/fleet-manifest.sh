@@ -92,9 +92,6 @@
 # Schema 1:
 #   {"schema": 1,
 #    "workers": [{"doc": "<absolute worker doc>", "label": "N<k>", "added": "<ISO-8601>"}]}
-# Every write emits `workers` and drops the pre-rename `legs` array, so an old manifest is
-# rewritten on its next add/remove with the same entries in the same order. The readers still
-# take `legs` while legacy names are on (scripts/lib/legacy-names.sh).
 # add requires --lane (native|claudex|openrouter|deepseek; a missing one is a usage error,
 # rc 2, before any lock or write) and stores it, and with --lockless stores `lockless: true`
 # (an eval/pilot row that holds no queue lock: tick reports NOLOCK and judges it by
@@ -147,10 +144,7 @@ fi
 . "$HERE/../../lib/prim.sh" || exit 2
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
-# the worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 
 usage() {
     cat <<'USAGE'
@@ -175,11 +169,6 @@ add writes a pending row for a doc no session ever ran on (no marker bullet, fre
 USAGE
 }
 
-# Every worker's doc is an absolute path with no whitespace or glob character:
-# tick word-splits its worker list, so anything else would silently shrink the
-# fleet it judges. Run with `jq -s`: the file must hold exactly one top-level
-# value — jq reads a stream, so two concatenated objects would
-# otherwise pass per value and list/add would act on a multi-object file.
 VALID="$JQ_W"'length == 1 and (.[0] | type == "object" and .schema == 1 and (W | type == "array")
     and all(W[]; type == "object" and (.doc | type == "string" and test("^/[^[:space:]*?\\[]+$"))))'
 
@@ -236,7 +225,7 @@ fleet_metadata() (
     exec 9>>"$manifest.lock" && flock -x -w 30 9 || exit 1
     if [ -e "$manifest" ]; then
         fleet_control_manifest_valid "$manifest" || { echo 'fleet-manifest: invalid manifest' >&2; exit 1; }
-        cur=$(jq 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end' "$manifest") || exit 1
+        cur=$(jq . "$manifest") || exit 1
     elif [ "$kind:$sub" = control:init ]; then cur='{"schema":1,"workers":[]}'
     else echo 'fleet-manifest: missing manifest' >&2; exit 1
     fi
@@ -273,7 +262,6 @@ fleet_metadata() (
         [ "$(printf '%s\n' "$control" | jq -r .generation)" = "$gen" ] || { echo 'fleet-manifest: stale control generation' >&2; exit 1; }
         [ -n "$target" ] || target=$(printf '%s\n' "$control" | jq -r .target) || exit 1
         if [ "$mode" = active ]; then
-            # Same trusted cap reader and conservative fallback as usage-preflight.
             # shellcheck source=../../lib/load-dotenv.sh
             . "$HERE/../../lib/load-dotenv.sh" || exit 1
             root=$(cd "$HERE/../../.." && pwd) || exit 1
@@ -288,8 +276,6 @@ fleet_metadata() (
         exit 0
     elif [ "$kind" = attempt ]; then
         label=$(worker_label "$doc") || exit 1
-        # The jq error branch refuses without publishing any output. Foreign
-        # attempt metadata remains protected; only this contract is mutable.
         result=$(printf '%s\n' "$cur" | jq --arg d "$doc" --arg l "$label" --arg a "$aid" --arg sub "$sub" --arg p "$phase" --argjson c "${control:-null}" '
             def refuse: error("attempt identity or transition conflict");
             def valid_attempt:
@@ -365,7 +351,7 @@ fleet_t3() (
     { exec 9>>"$manifest.lock" && flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $manifest.lock" >&2; exit 1; }
     [ -e "$manifest" ] || { echo "fleet-manifest: missing manifest: $manifest" >&2; exit 1; }
     jq -e -s "$VALID" "$manifest" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $manifest" >&2; exit 1; }
-    cur=$(jq 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end' "$manifest") || exit 1
+    cur=$(jq . "$manifest") || exit 1
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ) || exit 1
     if [ "$sub" = set ]; then
         printf '%s\n' "$cur" | jq -e --arg d "$doc" 'any(.workers[]; .doc == $d)' >/dev/null || { echo "fleet-manifest: not a listed worker doc: $doc" >&2; exit 1; }
@@ -568,8 +554,7 @@ fleet_retire() (
                 esac
             done < "$work/checked"
             [ -n "$drop" ] || exit 0
-            result=$(jq --arg drop "$drop" 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end
-                | ($drop | split("\n")) as $D | .workers |= map(select(.doc as $d | any($D[]; . == $d) | not))' "$m" 9>&-) \
+            result=$(jq --arg drop "$drop" '($drop | split("\n")) as $D | .workers |= map(select(.doc as $d | any($D[]; . == $d) | not))' "$m" 9>&-) \
                 || { echo "fleet-manifest: cannot write $m" >&2; exit 1; }
             printf '%s\n' "$result" | atomic_write "$m" || { echo "fleet-manifest: cannot write $m" >&2; exit 1; }
             printf '%s' "$done_rows"
@@ -649,8 +634,6 @@ esac
 
 lane=unknown; lockless=false; lane_given=false; arm=""; pending=false
 if [ "$verb" = add ]; then
-    # --lane/--lockless may sit anywhere among the docs; the docs are re-collected
-    # one per line so a doc with whitespace is refused below, not word-split.
     docs_only=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -716,9 +699,7 @@ if [ -e "$manifest" ]; then
         echo "fleet-manifest: refusing to rewrite an invalid manifest: $manifest" >&2
         exit 1
     fi
-    # every write says `workers` and drops the pre-rename `legs`: an old manifest keeps its entries and order
-    # (`workers` wins when a manifest holds both, as it does for the readers)
-    cur="$(jq 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end' "$manifest")" || exit 1
+    cur="$(jq . "$manifest")" || exit 1
 else
     cur="{\"schema\":1,\"$wk\":[]}"
 fi
@@ -743,9 +724,6 @@ for arg in "$@"; do
         esac
     elif [ "$verb" = add ]; then
         label="$(worker_label "$arg")"
-        # Re-adding a listed doc never rewrites its row: flags that would change the
-        # stored lane, lockless or arm are refused, not silently ignored. The one write
-        # is an arm onto a row that has none (the row exists before the launcher knows its arm).
         conflict="$(printf '%s\n' "$cur" | jq -r --arg wk "$wk" --arg d "$arg" --arg ln "$lane" --argjson lg "$lane_given" --argjson ll "$lockless" --arg ar "$arm" \
             '[.[$wk][] | select(.doc == $d) | select(($lg and ((.lane // "unknown") != $ln)) or ($ll and (.lockless != true)) or ($ar != "" and (.arm // "") != "" and .arm != $ar))] | length')" || exit 1
         if [ "$conflict" -gt 0 ]; then

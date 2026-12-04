@@ -37,11 +37,7 @@ import time
 
 RANK = {'independent': 0, 'S1': 1, 'S2': 2, 'H2': 3, 'H1': 4}
 KEY_RE = re.compile(r'HIMMEL-\d+')
-# registries a gate reads: a clean shared edit is S2, not S1 (D6)
 GATE_REGISTRIES = ('scripts/ci/suite-tiers.tsv', 'scripts/ci/suite-durations.tsv', '.claude/settings.json')
-# one-row-per-key registries on a trust path: pure disjoint row additions from both sides are S2, not H2.
-# Read from holds-exempt.txt, the one list holds.py (the holds register) also uses. An unreadable list is empty: every shared
-# trust-path file then reads H2, the stricter answer.
 def load_row_registries():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'holds-exempt.txt')
     try:
@@ -102,9 +98,6 @@ def key_of(title, branch=''):
 def load_nodes(a):
     nodes = []
     if a.pair:
-        # both heads pinned (files from git): the predecessor at its premerge head, the successor at its current one.
-        # A merged predecessor is read against the main it merged into (its merge commit's first parent): the main
-        # after the merge already holds its changes, and read against that the pair is no longer the pair it was.
         pred, at = a.pair[0].split('@')
         fields = 'number,title,headRefOid,headRefName,baseRefName'
         p = json.loads(gh(['pr', 'view', pred, '--repo', a.repo, '--json', fields + ',state,mergeCommit']))
@@ -267,7 +260,6 @@ def introduces(a, x, y):
                 found.update(m.group(1) or m.group(2) for m in map(SYM_RE.match, ls) if m)
         return found
     cand = sorted(s for s in symbols(x) - symbols(y) if re.search(r'\b%s\b' % re.escape(s), ycode))
-    # a symbol already in the base tree is not introduced by x (a moved or renamed helper, a common word)
     syms = [s for s in cand if git(a.repo_dir, ['grep', '-q', '-w', '-F', '-e', s, a.base], ok=(0, 1)).returncode == 1]
     return files, syms
 
@@ -301,7 +293,7 @@ def row_adds_disjoint(a, x, y, path):
 
 def git_pair(a, x, y, trust, declared):
     """The head-derived verdict for x, y (cacheable): (kind, det, evidence, files, direction)."""
-    cands = []  # (rank, kind, det, evidence, files, from_is_x)
+    cands = []
     for p, q, fwd in ((x, y, True), (y, x, False)):
         files, syms = introduces(a, p, q)
         if files or syms:

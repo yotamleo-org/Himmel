@@ -6,7 +6,7 @@ import { parseQuestion, shortAnswer } from "../../jira/src/release/verbatim";
 import { recordAsk } from "../../telegram/chief-route";
 
 const HELPER = resolve(import.meta.dir, "ask-question.ts");
-const KEY = "HIMMEL-1";
+const KEY = "ACME-1";
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), "ask-question-")); dirs.push(d); return d; };

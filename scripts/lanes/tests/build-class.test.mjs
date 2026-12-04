@@ -55,10 +55,10 @@ test('first match wins: a Bug with six code files is many-file; a spec-backed Bu
 test('a spec whose tickets line names the key', () => {
   const f = fixture();
   try {
-    spec(f.specs, 'a.md', 'HIMMEL-100 (Sector), HIMMEL-200');
-    ticket(f.mirror, 'HIMMEL-200', 'Task');
-    assert.equal(hasDesignSpec('HIMMEL-200', f.mirror, f.specs), true);
-    assert.equal(hasDesignSpec('HIMMEL-100', f.mirror, f.specs), true);
+    spec(f.specs, 'a.md', 'ACME-100 (Sector), ACME-200');
+    ticket(f.mirror, 'ACME-200', 'Task');
+    assert.equal(hasDesignSpec('ACME-200', f.mirror, f.specs), true);
+    assert.equal(hasDesignSpec('ACME-100', f.mirror, f.specs), true);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
@@ -67,9 +67,9 @@ test('a spec whose tickets line names the key', () => {
 test('a key that is only a prefix of a listed key has no spec', () => {
   const f = fixture();
   try {
-    spec(f.specs, 'a.md', 'HIMMEL-1000');
-    ticket(f.mirror, 'HIMMEL-100', 'Task');
-    assert.equal(hasDesignSpec('HIMMEL-100', f.mirror, f.specs), false);
+    spec(f.specs, 'a.md', 'ACME-1000');
+    ticket(f.mirror, 'ACME-100', 'Task');
+    assert.equal(hasDesignSpec('ACME-100', f.mirror, f.specs), false);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
@@ -78,9 +78,9 @@ test('a key that is only a prefix of a listed key has no spec', () => {
 test('a slice ticket whose spec carries its parent key has a spec (finding G6)', () => {
   const f = fixture();
   try {
-    spec(f.specs, 'parent.md', 'HIMMEL-300');
-    ticket(f.mirror, 'HIMMEL-301', 'Task', ['HIMMEL-300']);
-    assert.equal(hasDesignSpec('HIMMEL-301', f.mirror, f.specs), true);
+    spec(f.specs, 'parent.md', 'ACME-300');
+    ticket(f.mirror, 'ACME-301', 'Task', ['ACME-300']);
+    assert.equal(hasDesignSpec('ACME-301', f.mirror, f.specs), true);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
@@ -89,10 +89,10 @@ test('a slice ticket whose spec carries its parent key has a spec (finding G6)',
 test('a ticket with no spec and a parent with no spec has none', () => {
   const f = fixture();
   try {
-    spec(f.specs, 'other.md', 'HIMMEL-999');
-    ticket(f.mirror, 'HIMMEL-301', 'Task', ['HIMMEL-300']);
-    assert.equal(hasDesignSpec('HIMMEL-301', f.mirror, f.specs), false);
-    assert.equal(hasDesignSpec('HIMMEL-404', f.mirror, f.specs), false);
+    spec(f.specs, 'other.md', 'ACME-999');
+    ticket(f.mirror, 'ACME-301', 'Task', ['ACME-300']);
+    assert.equal(hasDesignSpec('ACME-301', f.mirror, f.specs), false);
+    assert.equal(hasDesignSpec('ACME-404', f.mirror, f.specs), false);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
@@ -101,7 +101,7 @@ test('a ticket with no spec and a parent with no spec has none', () => {
 test('a missing specs directory means no spec', () => {
   const f = fixture();
   try {
-    assert.equal(hasDesignSpec('HIMMEL-1', f.mirror, join(f.root, 'nope')), false);
+    assert.equal(hasDesignSpec('ACME-1', f.mirror, join(f.root, 'nope')), false);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
@@ -118,12 +118,12 @@ test('command line: class from counts', () => {
 test('command line: spec lookup prints yes or no', () => {
   const f = fixture();
   try {
-    spec(f.specs, 'parent.md', 'HIMMEL-300');
-    ticket(f.mirror, 'HIMMEL-301', 'Task', ['HIMMEL-300']);
-    const yes = spawnSync('node', [CLI, '--ticket', 'HIMMEL-301', '--mirror', f.mirror, '--specs', f.specs], { encoding: 'utf8' });
+    spec(f.specs, 'parent.md', 'ACME-300');
+    ticket(f.mirror, 'ACME-301', 'Task', ['ACME-300']);
+    const yes = spawnSync('node', [CLI, '--ticket', 'ACME-301', '--mirror', f.mirror, '--specs', f.specs], { encoding: 'utf8' });
     assert.equal(yes.status, 0);
     assert.equal(yes.stdout.trim(), 'yes');
-    const no = spawnSync('node', [CLI, '--ticket', 'HIMMEL-5', '--mirror', f.mirror, '--specs', f.specs], { encoding: 'utf8' });
+    const no = spawnSync('node', [CLI, '--ticket', 'ACME-5', '--mirror', f.mirror, '--specs', f.specs], { encoding: 'utf8' });
     assert.equal(no.stdout.trim(), 'no');
   } finally {
     rmSync(f.root, { recursive: true, force: true });

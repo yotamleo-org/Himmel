@@ -19,7 +19,6 @@ INSTALLER="$SCRIPT_DIR/install-single-writer-floor.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/fixture-tempdir.sh"
 
-# A hook-invoking parent (pre-commit, pre-push) leaks GIT_DIR and friends.
 # shellcheck source=../lib/git-clean.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/git-clean.sh"
@@ -37,7 +36,6 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; [ $# -ge 2 ] && printf '    %s\n' "$2"; FAIL=$((FAIL+1)); }
 assert_rc() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want rc=$2 got rc=$3"; fi; }
-# check NAME CMD... -- pass if CMD succeeds, fail otherwise (no A && B || C).
 check() { local n="$1"; shift; if "$@"; then pass "$n"; else fail "$n"; fi; }
 assert_nonzero() { if [ "$2" != "0" ]; then pass "$1"; else fail "$1" "want nonzero rc, got 0"; fi; }
 assert_contains() {
@@ -46,13 +44,9 @@ assert_contains() {
 
 TMP_ROOT=$(fixture_mktemp_dir) || exit 1
 
-# new_fixture NAME -- bare remote + .single-writer clone with 2 commits on main
-# and a second clone ("other") used to create divergent history for force pushes.
 new_fixture() {
     local n="$1"
     git init -q --bare -b main "$TMP_ROOT/$n.git"
-    # A bare repo refuses to delete its checked-out branch by default; the
-    # defect under test is the CLIENT floor, so let the server allow it.
     git -C "$TMP_ROOT/$n.git" config receive.denyDeleteCurrent ignore
     git clone -q "file://$TMP_ROOT/$n.git" "$TMP_ROOT/$n" 2>/dev/null
     git -C "$TMP_ROOT/$n" checkout -q -b main
@@ -65,7 +59,6 @@ new_fixture() {
     git -C "$TMP_ROOT/$n" push -q origin main 2>/dev/null
 }
 
-# diverge REPO -- rewrite main's tip locally so a push of it is non-fast-forward.
 diverge() {
     git -C "$1" reset -q --hard HEAD~1
     echo diverged > "$1/b.txt"
@@ -73,7 +66,6 @@ diverge() {
     git -C "$1" commit -q -m diverged
 }
 
-# ---------------------------------------------------------------- RED rows
 echo "== before install: no floor =="
 new_fixture red
 diverge "$TMP_ROOT/red"
@@ -82,7 +74,6 @@ assert_rc "RED: force push to main succeeds with no floor" 0 "$rc"
 out=$(git -C "$TMP_ROOT/red" push origin :main 2>&1); rc=$?
 assert_rc "RED: delete of main succeeds with no floor" 0 "$rc"
 
-# ---------------------------------------------------------------- install
 echo "== installer =="
 new_fixture a
 if [ ! -f "$INSTALLER" ]; then

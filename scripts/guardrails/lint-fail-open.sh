@@ -107,18 +107,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 usage() {
-    # CodeRabbit: the old '2,72p' stopped mid-header, before the Usage and
-    # Exit-code sections a --help reader actually needs. '2,105p' covers the
-    # whole header comment block (through the line before `set -uo pipefail`).
     sed -n '2,105p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
-# --------------------------------------------------------------------------
-# Detectors 1 + 2 (shell). One awk over every shell file; per-file state is
-# flushed on file switch (FNR==1) and once more in END.
-# Invoked indirectly (by name, through scan_family) — shellcheck cannot see
-# the call site.
 # shellcheck disable=SC2317,SC2329
 shell_scan() {
     awk '
@@ -130,17 +122,7 @@ shell_scan() {
                 for (i = 1; i <= nlines; i++) {
                     if (index(lines[i], k) == 0) continue
                     if (lines[i] ~ /fail-open-ok:[[:space:]]*[^[:space:]]/) continue
-                    # codex-1: a `-r` test for k anywhere in the
-                    # file used to suppress EVERY read of k, even one that
-                    # comes textually before the -r test (or on an unrelated
-                    # branch). Require the -r test to appear at or before
-                    # THIS read line -- order-sensitive, not merely present.
                     if ((k in rline) && rline[k] <= i) continue
-                    # A bare `|| true` / `|| :` no-op silences the failure
-                    # instead of handling it -- strip those
-                    # before deciding the line has real `||` failure
-                    # handling. A `||` that survives the strip (e.g.
-                    # `|| exit 1`, `|| return 1`) still counts as handled.
                     tmp = lines[i]
                     gsub(/\|\|[[:space:]]*(true|:)[[:space:]]*(;|&&|$)/, "", tmp)
                     if (tmp ~ /\|\|/) continue
@@ -152,14 +134,6 @@ shell_scan() {
             }
         }
         function flush_d2(    i, j, L, lit, varname, seg, sentinel, fallback_arm, classvar, ok, p, before, after, rest) {
-            # Case-arm state: an assignment belongs to
-            # the `*)` fallback arm when a `*)` opener precedes it (or shares
-            # its line) and no `;;` / `esac` has closed the arm since. The
-            # conventional MULTILINE form puts the assignment on its own line
-            # under the `*)`, so the arm check must not inspect only the
-            # assignment line. Line-based like the rest of this lint: a case nested
-            # inside a fallback arm closes the arm early — accepted; no guard
-            # surface nests case-in-fallback-arm.
             inarm = 0
             for (i = 1; i <= nlines; i++) {
                 if (!inarm && lines[i] ~ /(^|[;[:space:]])\*[[:space:]]*\)/) inarm = 1
@@ -185,16 +159,8 @@ shell_scan() {
                 if (lit == "") continue
                 sentinel = (lit ~ /-(custom|rerouted|unknown|unmeasured)$/)
                 fallback_arm = arm[i]
-                # codex-2: match case-insensitively --
-                # a lowercase provider/backend/class/tier/model var in a
-                # fallback arm was silently skipped.
                 classvar = (tolower(varname) ~ /(provider|backend|class|tier|model)/)
                 if (!sentinel && !(fallback_arm && classvar)) continue
-                # codex-1: only a comparison AFTER the sentinel is
-                # produced can be the deny that protects it -- every real
-                # fixture (and the failure shape itself: produce, THEN
-                # check) follows this order. A matching comparison earlier
-                # in the file is unrelated to this production point.
                 ok = 0
                 for (j = i + 1; j <= nlines; j++) {
                     rest = lines[j]
@@ -205,20 +171,6 @@ shell_scan() {
                         sub(/[[:space:]]+$/, "", before)
                         if (before ~ /["'\'']$/) { before = substr(before, 1, length(before) - 1); sub(/[[:space:]]+$/, "", before) }
                         if (after ~ /^\)/) ok = 1
-                        # codex-2 (panel round): a bare `=` before the literal
-                        # matches a plain assignment (x=lit) as readily as a
-                        # test comparison (x = "lit"), so require a `[` on
-                        # the same line -- a real POSIX/bash test bracket a
-                        # reassignment of the same literal elsewhere never has.
-                        # codex-2: a [ test comparing a DIFFERENT
-                        # variable to the same literal string must not count
-                        # either -- require the producing variable name to
-                        # appear as a distinct token on the comparison line
-                        # too (word-boundary via a non-identifier char or
-                        # end of line -- awk ERE has no \b), when a
-                        # producing variable was captured at all (the
-                        # echo/:- literal branch above leaves varname empty
-                        # and skips this check).
                         else if (length(before) > 0 && substr(before, length(before), 1) == "=" && \
                                 (length(before) == 1 || substr(before, length(before) - 1, 1) !~ /[A-Za-z0-9_=!<>]/) && \
                                 lines[j] ~ /\[/ && \
@@ -234,8 +186,6 @@ shell_scan() {
             }
         }
         function isread(L, k,    p, rest) {
-            # input redirection of exactly this operand (`< "$k"` / `<"$k"`), not a
-            # here-string (`<<<`): the char before the `<` must not be another `<`.
             p = index(L, "< " k)
             if (p == 0) p = index(L, "<" k)
             if (p > 1 && substr(L, p - 1, 1) == "<") p = 0
@@ -243,10 +193,6 @@ shell_scan() {
             if (index(L, k) == 0) return 0
             if (L ~ /(^|[;[[:space:]&|])(cat|source|jq|awk|sed|node|python3|python|wc|head|tail|sort|md5sum|shasum)([[:space:]]|")/) return 1
             if (L ~ /(^|[;&|])[.][[:space:]]+/) return 1
-            # grep reads a FILE only when the operand is its LAST argument AND the
-            # line shows a separate pattern: either a ` -- ` separator before it,
-            # or an earlier quoted LITERAL argument (no $). `grep -qxF "$doc"`
-            # passes the operand as the PATTERN and reads stdin — not a file read.
             p = index(L, k)
             rest = substr(L, p + length(k))
             if (L ~ /(^|[;[[:space:]&|])grep([[:space:]]|$)/ && rest ~ /^[[:space:]]*(2>[^[:space:]]*)?([[:space:]]*(&&|;).*)?$/) {
@@ -286,10 +232,6 @@ shell_scan() {
     ' "$@"
 }
 
-# --------------------------------------------------------------------------
-# Detector 3a (JS/TS): money-named reading coalesced to zero.
-# Invoked indirectly (by name, through scan_family) — shellcheck cannot see
-# the call site.
 # shellcheck disable=SC2317,SC2329
 js_scan_coalesce() {
     awk '
@@ -307,13 +249,6 @@ js_scan_coalesce() {
     ' "$@"
 }
 
-# --------------------------------------------------------------------------
-# Detector 3b (lanes .mjs only): *pct* threshold compare with no unknown
-# branch in the same function block. Blocks run from a column-0
-# `function NAME(` line to the next column-0 `}` — the formatting the lanes
-# bench family uses. Top-level code is never scanned.
-# Invoked indirectly (by name, through scan_family) — shellcheck cannot see
-# the call site.
 # shellcheck disable=SC2317,SC2329
 mjs_scan_pct() {
     awk '
@@ -332,21 +267,6 @@ mjs_scan_pct() {
                 }
             }
         }
-        # codex-3 (panel round): scan only lines UP TO AND INCLUDING the
-        # comparison (not the whole block) -- a guard appearing textually
-        # AFTER the risky comparison cannot have protected it. Still
-        # order-blind across if/else branches (no true control-flow
-        # tracking), but this closes the flagrant "guard placed later in the
-        # same function" evasion.
-        # codex-3: a guard nested inside a MORE deeply-braced,
-        # unrelated conditional (a sibling branch) must not protect a
-        # comparison at a shallower depth -- bdepth[] is the brace-nesting
-        # depth each line EXECUTES at (counted before that own line brace
-        # is applied), so requiring bdepth[i] <= bdepth[upto] rules out a
-        # guard buried in a deeper, narrower branch than the comparison it
-        # is being credited for. Still not true dominance (a same-depth
-        # sibling if/else still passes), but closes the "nested-deeper
-        # unrelated branch" shape without a real parser.
         function guarded(id, upto,    i, L) {
             for (i = 1; i <= upto; i++) {
                 if (bdepth[i] > bdepth[upto]) continue
@@ -366,31 +286,14 @@ mjs_scan_pct() {
         }
         FNR == 1 { flush(); inblk = 0; n = 0; curdepth = 0; FILE = FILENAME }
         /^(export[[:space:]]+)?(async[[:space:]]+)?function[[:space:]]+[A-Za-z0-9_$]+/ { flush(); inblk = 1; n = 0; curdepth = 0; next }
-        # codex-2: /^}/ alone also matched `} else if (...) {`,
-        # ending the block scan mid-function and hiding every later branch
-        # from pct-unguarded. Require the line to be JUST a closing brace
-        # (optional trailing ; or whitespace), matching how every function
-        # in this codebase actually closes.
         inblk && /^}[[:space:]]*;?[[:space:]]*$/ { flush(); inblk = 0; next }
         inblk { n++; blk[n] = $0; bline[n] = FNR; bdepth[n] = curdepth; curdepth += bracedelta($0); next }
         END { flush() }
     ' "$@"
 }
 
-# --------------------------------------------------------------------------
-# Surface collection. Default: the known guard surfaces (see header). With
-# explicit paths: exactly those, language sniffed from the extension (a
-# trailing .fxt is stripped first so committed fixtures scan by real ext).
-# --------------------------------------------------------------------------
-# CodeRabbit (Major): find_err (below) used to be created, then rm -f'd on
-# the happy path while `2>"$find_err"` on a LATER find call recreated the
-# same path -- losing mktemp's atomic exclusive-create guarantee for that
-# window and leaking the file on some early-exit branches. Own it with the
-# same EXIT trap `tmp` (scan_family's scratch file, set later) already
-# uses -- one cleanup function, declared before either is ever created.
 find_err=""
 tmp=""
-# Invoked from the EXIT trap, which shellcheck cannot see as a call site.
 # shellcheck disable=SC2317,SC2329
 cleanup() {
     [ -n "$find_err" ] && rm -f "$find_err"
@@ -416,8 +319,8 @@ while [ "$#" -gt 0 ]; do
 done
 
 shell_files=()
-js_files=()      # quota-zero detector
-mjs_files=()     # pct-unguarded detector (quota-zero applies too)
+js_files=()
+mjs_files=()
 
 lang_of() {
     local base="${1##*/}"
@@ -451,24 +354,10 @@ if [ "${#paths[@]}" -gt 0 ]; then
     for p in "${paths[@]}"; do
         add_path "$p"
     done
-    # Default the root to the INVOKING cwd so absolute-under-cwd paths are
-    # handed to the detectors as RELATIVE paths. Git Bash + a native awk can
-    # mangle absolute POSIX paths in argv (`/c/...` arriving as `c/...`);
-    # relative paths sidestep the conversion entirely, and the cwd is where
-    # they resolve from anyway.
     [ -n "$root" ] || root="$PWD"
 else
     [ -n "$root" ] || root="$DEFAULT_ROOT"
     [ -d "$root" ] || { echo "lint-fail-open.sh: root is not a directory: $root" >&2; exit 2; }
-    # codex-4 (panel round): RECURSIVE — a top-level-only glob (*.sh) let a
-    # guard added in a nested subdirectory (e.g. scripts/hooks/sub/new.sh)
-    # escape the standing scan even though the pre-commit files: scope
-    # (scripts/(guardrails|hooks|lanes)/, no depth limit) already triggers
-    # the gate on it. `find`, not mapfile (bash 3.2-safe / Git Bash).
-    # codex-4: `find`'s own errors (e.g. a permission-denied
-    # subdirectory it cannot traverse) must not be silently discarded -- a
-    # partial traversal that still exits the loop clean would report green
-    # on an incomplete scan. Capture to a file, check find's real exit code.
     find_err=$(mktemp -t lint-fail-open-find.XXXXXX) || { echo "lint-fail-open.sh: mktemp failed" >&2; exit 2; }
     for d in scripts/guardrails scripts/hooks; do
         find_out=$(find "$root/$d" -type f -name '*.sh' 2>"$find_err") || { echo "lint-fail-open.sh: find failed under $root/$d: $(cat "$find_err")" >&2; exit 2; }
@@ -483,12 +372,6 @@ else
         [ -f "$f" ] || { echo "lint-fail-open.sh: expected guard-surface file missing: $f" >&2; exit 2; }
         shell_files+=("$f")
     done
-    # scripts/lanes/bench is a self-contained benchmark harness -- its
-    # fixtures/ and lib/ hold synthetic sample scripts and bench-internal
-    # helpers, not guard surfaces (same exclusion .pre-commit-config.yaml
-    # already applies to trailing-whitespace/shellcheck for this subtree).
-    # Recurse scripts/lanes EXCLUDING bench/; bench keeps its original
-    # top-level-only *.sh scan via the explicit glob two loops below.
     find_out=$(find "$root/scripts/lanes" -type f -name '*.sh' -not -path '*/bench/*' 2>"$find_err") || { echo "lint-fail-open.sh: find failed under $root/scripts/lanes: $(cat "$find_err")" >&2; exit 2; }
     while IFS= read -r f; do
         [ -n "$f" ] || continue
@@ -500,15 +383,6 @@ else
         case "${f##*/}" in test-*) continue ;; esac
         shell_files+=("$f")
     done
-    # codex-1: the .mjs/.ts surface under scripts/lanes was
-    # top-level-only while the pre-commit files: scope already triggers on
-    # the whole tree -- same recursion fix as the .sh surface above, same
-    # bench/ exclusion (fixtures/lib are bench-harness test data, not guard
-    # surfaces). scripts/lanes/*.ts (usage-status.ts, codex-usage-probe.ts)
-    # were not scanned AT ALL before this -- js_files gets the quota-zero
-    # detector (works on .ts too, per the header note); mjs_files ALSO gets
-    # pct-unguarded, which needs the lanes .mjs function-block formatting
-    # this detector relies on -- .ts stays quota-zero only, as documented.
     find_out=$(find "$root/scripts/lanes" -type f \( -name '*.mjs' -o -name '*.ts' \) -not -path '*/bench/*' 2>"$find_err") || { echo "lint-fail-open.sh: find failed under $root/scripts/lanes (mjs/ts): $(cat "$find_err")" >&2; exit 2; }
     while IFS= read -r f; do
         [ -n "$f" ] || continue
@@ -531,14 +405,6 @@ total=$(( ${#shell_files[@]} + ${#js_files[@]} ))
     exit 2
 }
 
-# Report paths are repo-root-relative and forward-slashed: readable from any
-# cwd, and stable across Git Bash / drive-letter forms. The scans run from
-# $root so the relative paths resolve.
-#
-# any non-absolute path goes out as `./path` — awk reads a
-# bare `x=1.sh` or `a=b/x.sh` operand as a variable assignment and `-` as
-# stdin, so either would be silently skipped and the scan would pass on a file
-# it never read.
 rel() {
     local r
     case "$1" in
@@ -553,11 +419,6 @@ rel() {
 report_shell=()
 report_js=()
 report_mjs=()
-# CodeRabbit (Major, verified): bash 3.2 (macOS default) raises "unbound
-# variable" under set -u expanding an EMPTY array with "${arr[@]}" (fixed in
-# 4.4). An explicit-path run that names only e.g. one .mjs file leaves
-# shell_files empty, so the plain form is a real crash on this repo's stated
-# bash-3.2-safe target. ${arr[@]+"${arr[@]}"} is the portable empty-safe idiom.
 for f in ${shell_files[@]+"${shell_files[@]}"}; do report_shell+=("$(rel "$f")"); done
 for f in ${js_files[@]+"${js_files[@]}"}; do report_js+=("$(rel "$f")"); done
 for f in ${mjs_files[@]+"${mjs_files[@]}"}; do report_mjs+=("$(rel "$f")"); done
@@ -567,13 +428,7 @@ if [ -n "$root" ]; then
 fi
 
 n=0
-# tmp/cleanup/trap are declared once, near the top of the script (before
-# find_err's first use) -- not re-declared here.
 
-# Count via `wc -l <` with a fail-closed fallback: an unreadable results file
-# inflates the count (never deflates it), so a lost detector file can only
-# make the lint RED, never green — and the pattern carries no -f-gated read
-# for the lint to flag in itself.
 scan_family() {
     local label="$1"; shift
     tmp=$(mktemp) || exit 2

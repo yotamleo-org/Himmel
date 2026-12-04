@@ -33,8 +33,6 @@ _PROVID_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/provenance.sh
 declare -F prov_sha_text >/dev/null 2>&1 || . "$_PROVID_LIB_DIR/provenance.sh"
 
-# _provid_canon_path <path> -- the physical absolute path when the directory
-# exists, else the path exactly as given. Both sides of the comparison call it.
 _provid_canon_path() {
     local p="$1" c
     if [ -n "$p" ] && [ -d "$p" ] && c=$(cd -P -- "$p" 2>/dev/null && pwd -P) && [ -n "$c" ]; then
@@ -44,12 +42,8 @@ _provid_canon_path() {
     fi
 }
 
-# _provid_token <kind> <canonical> -- the identity token.
 _provid_token() { prov_sha_text "$1"$'\n'"$2"; }
 
-# _provid_cache_dir -- the per-run cache dir beside the fold file, created on
-# first use; prov_read_cleanup removes it. No fold (the install side) means no
-# cache: rc 1, and every call asks the registrar.
 _provid_cache_dir() {
     [ -n "${PROV_READ_FOLD:-}" ] || return 1
     local d="$PROV_READ_FOLD.identity.d"
@@ -57,10 +51,6 @@ _provid_cache_dir() {
     printf '%s' "$d"
 }
 
-# _provid_qmd_show <name> -- sets _PROVID_STATE (ok|ABSENT|UNREADABLE),
-# _PROVID_PATH and _PROVID_PATTERN from `qmd collection show <name>` (qmd's
-# public CLI; its index.yml is private and never parsed). A successful read or
-# an ABSENT is cached for the run; an UNREADABLE is not, so it is retried.
 _provid_qmd_show() {
     local name="$1" out rc cache="" key
     _PROVID_STATE=UNREADABLE _PROVID_PATH="" _PROVID_PATTERN=""
@@ -109,7 +99,6 @@ EOF
     return 0
 }
 
-# _provid_collection <unit-json> -- identity = name, canonical path, pattern.
 _provid_collection() {
     local name
     name=$(printf '%s' "$1" | jq -r '.unit // ""' 2>/dev/null) || name=""
@@ -121,17 +110,10 @@ _provid_collection() {
     esac
 }
 
-# _provid_cfg_dir -- resolves the Claude config dir the same way
-# install-plugins.sh does (PROV_CFG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"),
-# independently -- uninstall.sh never sets either var itself.
 _provid_cfg_dir() {
     printf '%s' "${PROV_CFG_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}"
 }
 
-# _provid_marketplace <unit-json> -- identity = name + canonical source
-# object from known_marketplaces.json[name].source (design §3.2): installLocation/
-# lastUpdated/autoUpdate excluded. A directory source's path is canonicalized;
-# other source shapes are taken as the CLI stores them, keys sorted.
 _provid_marketplace() {
     local name file src stype spath
     name=$(printf '%s' "$1" | jq -r '.unit // ""' 2>/dev/null) || name=""
@@ -149,12 +131,6 @@ _provid_marketplace() {
     _provid_token marketplace "$name"$'\n'"$src" || printf 'UNREADABLE'
 }
 
-# _provid_plugin <unit-json> -- identity = id, cli_scope, project_path (for
-# project/local scope), and the marketplace's own LIVE identity token (design
-# §3.3): a marketplace re-pointed at a new source changes every plugin it
-# owns too, folded in with no separate cascade logic. Unit fields consumed:
-# .unit (id, "name@marketplace"), .fields.cli_scope, .fields.project_path,
-# .fields.marketplace (the marketplace name).
 _provid_plugin() {
     local u="$1" id scope proj mkt file version entry mkt_live
     id=$(printf '%s' "$u" | jq -r '.unit // ""' 2>/dev/null) || id=""
@@ -177,15 +153,6 @@ _provid_plugin() {
     _provid_token plugin "$id"$'\n'"$scope"$'\n'"$proj"$'\n'"$mkt_live" || printf 'UNREADABLE'
 }
 
-# _provid_job <unit-json> -- identity = the trimmed crontab line ending in
-# " # <marker>" (S18, design §3.4). Only scheduler "cron" has a reader this
-# slice; any other scheduler returns rc 2, same as before. One `crontab -l`
-# snapshot per call: a failed read whose message says there is no crontab is
-# ABSENT; any other failed read, or 2+ matching lines, is UNREADABLE (never
-# guess which line is "the" one -- a tampered/duplicated marker must never
-# resolve to a single line picked at random); exactly one match is the token
-# of that line, trimmed of trailing whitespace exactly as job_line_marker
-# (scripts/uninstall.sh) matches it; zero matches is ABSENT.
 _provid_job() {
     local u="$1" marker scheduler out rc line trimmed hit="" n=0
     scheduler=$(printf '%s' "$u" | jq -r '.fields.scheduler // ""' 2>/dev/null) || scheduler=""
@@ -214,7 +181,6 @@ EOF
     esac
 }
 
-# prov_identity_live <kind> <unit-json> -- see the header.
 prov_identity_live() {
     case "$1" in
         collection)  _provid_collection "$2" ;;

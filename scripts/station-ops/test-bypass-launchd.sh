@@ -57,7 +57,7 @@ UNTIL="$(date -u -d '+3 days' +%F 2>/dev/null || date -u -v+3d +%F)"
 setup() {
     D="$tmp/$1"; B="$D/bucket"; Q="$B/bypass-queue"; DAEMON=""
     mkdir -p "$Q" "$D/bridge" "$D/run"
-    BRIEF="$B/HIMMEL-1-N1-sweep-pr1.md"
+    BRIEF="$B/ACME-1-N1-sweep-pr1.md"
     printf -- '---\ndescription: "a stub sweep brief"\n---\n# brief\n' > "$BRIEF"
     printf '{"allowFrom": ["%s"]}\n' "$OPERATOR" > "$D/access.json"
     : > "$D/bridge/inbound.jsonl"
@@ -114,7 +114,7 @@ start_line() { grep -m1 'start pid=' "$Q/daemon.log" 2>/dev/null; }
 launch_env_after_go() {
     local code
     code=$(ask_code r "$@"); reply "$OPERATOR" "$OPERATOR" "go $code"
-    wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+    wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 }
 tier_problems() {
     local tiers="$REPO_ROOT/$TIER_REL" reg ovr names n t s w extra seams out=""
@@ -151,9 +151,9 @@ start
 CODE=$(ask_code r flags=HIMMEL_BILLED_OK decision=921 effort=high)
 assert_contains "the ask names the paid run and its decision" "DECISION 921 · PAID RUN" "$(last_ask)"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_contains "RED 9922: the go code launches with the billed flag set (GRANT log line)" \
-    "GRANT HIMMEL-1-N1-sweep-pr1 env=HIMMEL_BILLED_OK=1 WORKER_SESSION_EFFORT=high decision=921 go=$CODE" "$(cat "$Q/daemon.log")"
+    "GRANT ACME-1-N1-sweep-pr1 env=HIMMEL_BILLED_OK=1 WORKER_SESSION_EFFORT=high decision=921 go=$CODE" "$(cat "$Q/daemon.log")"
 assert_eq "the launcher runs with exactly the granted flag and effort" \
     "HIMMEL_BILLED_OK=1"$'\n'"WORKER_SESSION_EFFORT=high" "$(cat "$D/launch.env" 2>/dev/null)"
 assert_contains "the request records the grant: go code and decision" "go=$CODE" "$(cat "$Q/r.req.done" 2>/dev/null)"
@@ -166,7 +166,7 @@ start
 CODE=$(ask_code r api_account=A)
 assert_contains "the ask names the API lane and the account" "API account A" "$(last_ask)"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "api_account=A launches with the lane seam on and account A" \
     "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1"$'\n'"WORKER_SESSION_API_ACCOUNT=A"$'\n'"WORKER_SESSION_API_LANE=on" "$(cat "$D/launch.env" 2>/dev/null)"
 assert_contains "the GRANT log line names the seam and the account" "WORKER_SESSION_API_LANE=on WORKER_SESSION_API_ACCOUNT=A" "$(cat "$Q/daemon.log")"
@@ -177,7 +177,7 @@ setup api-account-absent
 start WORKER_SESSION_API_LANE=on WORKER_SESSION_API_ACCOUNT=B
 CODE=$(ask_code r flags=HIMMEL_HOOK_INTEGRITY_BYPASS_OK)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-if wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"; then pass "the omitted-account launch ran"; else fail "the omitted-account launch ran"; fi
+if wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"; then pass "the omitted-account launch ran"; else fail "the omitted-account launch ran"; fi
 if [ -e "$D/launch.env" ]; then pass "the omitted-account launch wrote its env record"; else fail "the omitted-account launch wrote its env record"; fi
 assert_absent "without the field the launch carries no API lane seam" "WORKER_SESSION_API" "$(cat "$D/launch.env" 2>/dev/null)"
 stop
@@ -208,7 +208,7 @@ sleep 1
 assert_eq "RED 9922: the operator's go from another chat launches nothing" "no-launch r.req.pending" \
     "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
 reply "$OPERATOR" "$OPERATOR" "no $CODE"
-wait_for "$Q/daemon.log" "no HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "no ACME-1-N1-sweep-pr1"
 assert_eq "the operator's no code launches nothing" "no-launch r.req.no" \
     "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
 assert_absent "no GRANT line without a go code" "GRANT" "$(cat "$Q/daemon.log")"
@@ -229,8 +229,8 @@ sleep 1
 assert_eq "an anonymous admin's, a sent-as-chat or a forwarded go in go-grants launches nothing" "no-launch r.req.pending" \
     "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
 reply "$OPERATOR" "$GG" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
-assert_contains "the operator's typed go CODE in go-grants launches" "LAUNCHED HIMMEL-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_contains "the operator's typed go CODE in go-grants launches" "LAUNCHED ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
 stop
 setup go-grants-unlisted
 mkdir -p "$D/himmel"
@@ -255,15 +255,15 @@ assert_eq "a billed request with no decision is refused" "b.req.refused" "$(cd "
 printf '%s\n' "brief=/etc/passwd" model=claude-sonnet-5-5 chief=HIMMEL-nextleg-2026-11-13A-roadmap-chief recommend=go > "$Q/c.req"
 wait_for "$Q/daemon.log" "REFUSED malformed: brief-path"
 assert_eq "a brief outside the bucket is refused" "c.req.refused" "$(cd "$Q" && ls c.req.* 2>/dev/null)"
-ln -s "$BRIEF" "$B/HIMMEL-1-N2-link.md"
-printf '%s\n' "brief=$B/HIMMEL-1-N2-link.md" model=claude-sonnet-5-5 chief=HIMMEL-nextleg-2026-11-13A-roadmap-chief recommend=go > "$Q/d.req"
+ln -s "$BRIEF" "$B/ACME-1-N2-link.md"
+printf '%s\n' "brief=$B/ACME-1-N2-link.md" model=claude-sonnet-5-5 chief=HIMMEL-nextleg-2026-11-13A-roadmap-chief recommend=go > "$Q/d.req"
 wait_for "$Q/daemon.log" "REFUSED malformed: brief-path $Q/d.req"
 assert_eq "RED 9922: a symlinked brief inside the bucket is refused" "d.req.refused" "$(cd "$Q" && ls d.req.* 2>/dev/null)"
 assert_absent "no refusal sends an ask" " → launch · no " "$(cat "$D/sent" 2>/dev/null)"
 stop
 
 echo "== current-style worker names are accepted, N-series stays accepted =="
-for name in HIMMEL-10310-F10310h-macos-hook-ports-2026-11-21 HIMMEL-2-U2-slug-2026-11-21 HIMMEL-1-N1-sweep-pr1 HIMMEL-11073-TP1073b-bypass-launcher-2026-11-26 HIMMEL-9929-N39929-slug-2026-11-26 HIMMEL-10862-TP0862-slug-2026-11-26; do
+for name in ACME-10310-F10310h-macos-hook-ports-2026-11-21 ACME-2-U2-slug-2026-11-21 ACME-1-N1-sweep-pr1 ACME-11073-TP1073b-bypass-launcher-2026-11-26 ACME-9929-N39929-slug-2026-11-26 ACME-10862-TP0862-slug-2026-11-26; do
     setup "name-$name"
     BRIEF="$B/$name.md"
     printf -- '---\ndescription: "a stub brief"\n---\n# brief\n' > "$BRIEF"
@@ -278,10 +278,10 @@ echo "== every refusal names the failed field and no value =="
 setup field-names
 start
 CH=HIMMEL-nextleg-2026-11-13A-roadmap-chief
-for n in HIMMEL-3-n3-slug HIMMEL-1-tp1-x HIMMEL-1-T-x HIMMEL-3-NNN3-slug; do
+for n in ACME-3-n3-slug ACME-1-tp1-x ACME-1-T-x ACME-3-NNN3-slug; do
     printf -- '---\n---\n' > "$B/$n.md"
 done
-ln -s "$BRIEF" "$B/HIMMEL-1-N2-link.md"
+ln -s "$BRIEF" "$B/ACME-1-N2-link.md"
 refuse_row() {
     local n=$1 label=$2 want=$3; shift 3
     printf '%s\n' "$@" recommend=go > "$Q/$n.req"
@@ -293,16 +293,16 @@ refuse_row() {
     assert_contains "RED 10558 $label: the refusal is bypass-result" "bypass-result|bypass-launchd refused $n.req: $want" "$(cat "$D/kinds" 2>/dev/null)"
     assert_eq "RED 10558 $label: every send so far is bypass-result" 0 "$(kind_seq | tr ' ' '\n' | grep -vxc bypass-result || true)"
 }
-refuse_row m1 "a lowercase series" "malformed: brief-name" "brief=$B/HIMMEL-3-n3-slug.md" model=claude-sonnet-5-5 "chief=$CH"
-refuse_row m2 "a lowercase two-letter label" "malformed: brief-name" "brief=$B/HIMMEL-1-tp1-x.md" model=claude-sonnet-5-5 "chief=$CH"
-refuse_row m10 "a letter with no digits" "malformed: brief-name" "brief=$B/HIMMEL-1-T-x.md" model=claude-sonnet-5-5 "chief=$CH"
-refuse_row m11 "a three-letter label" "malformed: brief-name" "brief=$B/HIMMEL-3-NNN3-slug.md" model=claude-sonnet-5-5 "chief=$CH"
+refuse_row m1 "a lowercase series" "malformed: brief-name" "brief=$B/ACME-3-n3-slug.md" model=claude-sonnet-5-5 "chief=$CH"
+refuse_row m2 "a lowercase two-letter label" "malformed: brief-name" "brief=$B/ACME-1-tp1-x.md" model=claude-sonnet-5-5 "chief=$CH"
+refuse_row m10 "a letter with no digits" "malformed: brief-name" "brief=$B/ACME-1-T-x.md" model=claude-sonnet-5-5 "chief=$CH"
+refuse_row m11 "a three-letter label" "malformed: brief-name" "brief=$B/ACME-3-NNN3-slug.md" model=claude-sonnet-5-5 "chief=$CH"
 refuse_row m3 "a bad model" "malformed: model" "brief=$BRIEF" model=claude-opus-4-1 "chief=$CH"
 refuse_row m4 "a bad chief" "malformed: chief" "brief=$BRIEF" model=claude-sonnet-5-5 "chief=a b"
 refuse_row m5 "a bad effort" "malformed: effort" "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" effort=ultra
 refuse_row m6 "a bad api_account" "malformed: api_account" "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" api_account=not-a-name
 refuse_row m7 "a brief outside the bucket" "malformed: brief-path, brief-name" "brief=/etc/passwd" model=claude-sonnet-5-5 "chief=$CH"
-refuse_row m8 "a symlinked brief" "malformed: brief-path" "brief=$B/HIMMEL-1-N2-link.md" model=claude-sonnet-5-5 "chief=$CH"
+refuse_row m8 "a symlinked brief" "malformed: brief-path" "brief=$B/ACME-1-N2-link.md" model=claude-sonnet-5-5 "chief=$CH"
 refuse_row m9 "a bad model and a bad effort" "malformed: model, effort" "brief=$BRIEF" model=claude-opus-4-1 "chief=$CH" effort=ultra
 assert_absent "no refusal sends an ask" " → launch · no " "$(cat "$D/sent" 2>/dev/null)"
 assert_absent "no reason carries a field value" "claude-opus-4-1" "$(cat "$D/sent" "$Q/daemon.log" 2>/dev/null)"
@@ -313,7 +313,7 @@ setup inherited
 start HIMMEL_BILLED_OK=1 WORKER_SESSION_EFFORT=xhigh SOME_GUARD_OK=1
 CODE=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "RED 9922: no *_OK in the daemon's own environment reaches a launch, only the granted flag" \
     "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1" "$(cat "$D/launch.env" 2>/dev/null)"
 stop
@@ -328,7 +328,7 @@ for variant in two-spaces tab padded; do
         tab) reply "$OPERATOR" "$OPERATOR" "go\\t$CODE" ;;
         padded) reply "$OPERATOR" "$OPERATOR" "  Go $CODE  " ;;
     esac
-    wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+    wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
     tag="RED 10085"; [ "$variant" = padded ] && tag="control 10085"
     assert_eq "$tag: a go code typed with $variant launches" "r.req.done" "$(cd "$Q" && ls r.req.* 2>/dev/null)"
     stop
@@ -342,7 +342,7 @@ sleep 1
 assert_eq "a wrong code or a code with no separator launches nothing" "no-launch r.req.pending" \
     "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
 reply "$OPERATOR" "$OPERATOR" "no  $CODE"
-wait_for "$Q/daemon.log" "no HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "no ACME-1-N1-sweep-pr1"
 assert_eq "RED 10085: a no code typed with two spaces refuses like no CODE" "no-launch r.req.no" \
     "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
 stop
@@ -357,7 +357,7 @@ wait_for "$Q/daemon.log" "REFUSED after go"
 assert_eq "the changed brief launches nothing" "no-launch r.req.refused" \
     "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
 wait_for "$D/kinds" "refused after your go"
-assert_contains "RED 10558: a refusal after the go is bypass-result" "bypass-result|bypass launch HIMMEL-1-N1-sweep-pr1: refused after your go" "$(cat "$D/kinds" 2>/dev/null)"
+assert_contains "RED 10558: a refusal after the go is bypass-result" "bypass-result|bypass launch ACME-1-N1-sweep-pr1: refused after your go" "$(cat "$D/kinds" 2>/dev/null)"
 assert_eq "RED 10558: a refusal after the go sends exactly the ask then bypass-result" "bypass-ask bypass-result" "$(kind_seq)"
 stop
 
@@ -367,10 +367,10 @@ start BYPASSD_TEST_RC=3
 CODE=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "LAUNCH-FAILED"
-assert_contains "LAUNCH-FAILED names the launcher's rc" "LAUNCH-FAILED HIMMEL-1-N1-sweep-pr1 rc=3" "$(cat "$Q/daemon.log")"
+assert_contains "LAUNCH-FAILED names the launcher's rc" "LAUNCH-FAILED ACME-1-N1-sweep-pr1 rc=3" "$(cat "$Q/daemon.log")"
 wait_for "$D/sent" "FAILED (rc 3)"
 assert_contains "RED 10558: the ask goes out as bypass-ask" "bypass-ask|go " "$(cat "$D/kinds" 2>/dev/null)"
-assert_contains "RED 10558: the failed launch goes out as bypass-failed" "bypass-failed|bypass launch HIMMEL-1-N1-sweep-pr1: FAILED (rc 3)" "$(cat "$D/kinds" 2>/dev/null)"
+assert_contains "RED 10558: the failed launch goes out as bypass-failed" "bypass-failed|bypass launch ACME-1-N1-sweep-pr1: FAILED (rc 3)" "$(cat "$D/kinds" 2>/dev/null)"
 assert_eq "RED 10558: a failed launch sends exactly the ask then bypass-failed" "bypass-ask bypass-failed" "$(kind_seq)"
 stop
 
@@ -396,9 +396,9 @@ setup kinds-go
 start
 CODE=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 wait_for "$D/sent" "launched with"
-assert_contains "RED 10558: launched is bypass-result" "bypass-result|bypass launch HIMMEL-1-N1-sweep-pr1: launched with" "$(cat "$D/kinds" 2>/dev/null)"
+assert_contains "RED 10558: launched is bypass-result" "bypass-result|bypass launch ACME-1-N1-sweep-pr1: launched with" "$(cat "$D/kinds" 2>/dev/null)"
 assert_eq "RED 10558: a launch sends exactly the ask then bypass-result" "bypass-ask bypass-result" "$(kind_seq)"
 stop
 setup kinds-no
@@ -406,7 +406,7 @@ start
 CODE=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "no $CODE"
 wait_for "$D/sent" "no, nothing ran"
-assert_contains "RED 10558: a no is bypass-result" "bypass-result|bypass launch HIMMEL-1-N1-sweep-pr1: no, nothing ran." "$(cat "$D/kinds" 2>/dev/null)"
+assert_contains "RED 10558: a no is bypass-result" "bypass-result|bypass launch ACME-1-N1-sweep-pr1: no, nothing ran." "$(cat "$D/kinds" 2>/dev/null)"
 assert_eq "RED 10558: a no sends exactly the ask then bypass-result" "bypass-ask bypass-result" "$(kind_seq)"
 stop
 
@@ -538,7 +538,7 @@ commit_tiers() { printf '# %s\n' "$1" >> "$R/$TIER_REL"; g -C "$R" commit -q -am
 n_lines() { grep -cF -- "$1" "$2" 2>/dev/null || true; }
 has_hold() { [ -e "$Q/.hold" ] && echo yes || echo no; }
 
-echo "== HIMMEL-10717 DoD 1, 2: a stale daemon holds a request only the new code accepts, and tells =="
+echo "== DoD 1, 2: a stale daemon holds a request only the new code accepts, and tells =="
 setup_repo stale
 start
 wait_for "$Q/daemon.log" "start pid="
@@ -548,7 +548,7 @@ sed -i.bak 's/-\[A-Z\]{1,2}\[0-9\]+\[a-z\]?-/-[A-Z]{1,3}[0-9]+[a-z]?-/' "$R/$DAE
 assert_contains "control: commit B widens the brief-name pattern" '-[A-Z]{1,3}[0-9]+[a-z]?-' "$(cat "$R/$DAEMON_REL")"
 g -C "$R" commit -q -am "B widens brief names"
 self_b=$(blob "$DAEMON_REL")
-NN="$B/HIMMEL-3-NNN3-slug.md"
+NN="$B/ACME-3-NNN3-slug.md"
 printf -- '---\ndescription: "a three-letter series brief"\n---\n' > "$NN"
 printf '%s\n' "brief=$NN" model=claude-sonnet-5-5 "chief=$CH" recommend=go > "$Q/r.req"
 wait_for "$Q/daemon.log" "STALE hold"
@@ -576,12 +576,12 @@ stop; rm -f "$Q/stop"
 start
 for _ in $(seq 100); do [ "$(grep -c 'start pid=' "$Q/daemon.log")" -ge 2 ] && break; sleep 0.1; done
 assert_contains "RED 10717 DoD1: the restarted daemon's start line carries B's self=" "self=$self_b " "$(grep 'start pid=' "$Q/daemon.log" | sed -n 2p)"
-wait_for "$Q/daemon.log" "ASK HIMMEL-3-NNN3-slug"
-assert_contains "RED 10717 DoD1: after the restart the held request is asked" "ASK HIMMEL-3-NNN3-slug" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "ASK ACME-3-NNN3-slug"
+assert_contains "RED 10717 DoD1: after the restart the held request is asked" "ASK ACME-3-NNN3-slug" "$(cat "$Q/daemon.log")"
 assert_eq "10717 guard, also true before the change: the restart removes .hold" "no" "$(has_hold)"
 stop
 
-echo "== HIMMEL-10717 DoD 1: a tier-file change holds with its own cause =="
+echo "== DoD 1: a tier-file change holds with its own cause =="
 setup_repo stale-tiers
 start
 wait_for "$Q/daemon.log" "start pid="
@@ -594,7 +594,7 @@ assert_absent "RED 10717 DoD1: nothing is asked on old tiers" "ASK " "$(cat "$Q/
 assert_eq "RED 10717 DoD1: the request stays queued" "r.req" "$(cd "$Q" && ls r.req* 2>/dev/null)"
 stop
 
-echo "== HIMMEL-10717 G6: the hold latches until a restart =="
+echo "== G6: the hold latches until a restart =="
 setup_repo stale-latch
 start
 wait_for "$Q/daemon.log" "start pid="
@@ -611,7 +611,7 @@ assert_eq "RED 10717 G6: .hold stays" "yes" "$(has_hold)"
 assert_eq "RED 10717 G6: still one STALE hold line" "1" "$(n_lines 'STALE hold' "$Q/daemon.log")"
 stop
 
-echo "== HIMMEL-10717 DoD 3: a change during the wait does not launch on old rules =="
+echo "== DoD 3: a change during the wait does not launch on old rules =="
 setup_repo stale-go
 start
 CODE=$(ask_code r)
@@ -627,7 +627,7 @@ assert_eq "RED 10717 DoD3: the daemon then holds" "yes" "$(has_hold)"
 assert_absent "RED 10717 DoD3: no GRANT line" "GRANT" "$(cat "$Q/daemon.log")"
 stop
 
-echo "== HIMMEL-10717 DoD 1: a change during one ask holds the next request of the same pass =="
+echo "== DoD 1: a change during one ask holds the next request of the same pass =="
 setup_repo stale-pass
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" recommend=go > "$Q/a.req"
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" recommend=go > "$Q/b.req"
@@ -644,7 +644,7 @@ assert_eq "RED 10717 DoD1: the second request stays queued" "b.req" "$(cd "$Q" &
 assert_contains "RED 10717 DoD1: the hold names the tier file" "(bypass-flag-tiers.tsv changed)" "$(grep 'STALE hold' "$Q/daemon.log")"
 stop
 
-echo "== HIMMEL-10717 DoD 1: a checkout that lost a loaded file holds, failing closed =="
+echo "== DoD 1: a checkout that lost a loaded file holds, failing closed =="
 setup_repo stale-gone
 start
 wait_for "$Q/daemon.log" "start pid="
@@ -657,7 +657,7 @@ assert_absent "RED 10717 DoD1: nothing is asked when a file cannot be read" "ASK
 assert_eq "RED 10717 DoD1: the request stays queued when a file cannot be read" "r.req" "$(cd "$Q" && ls r.req* 2>/dev/null)"
 stop
 
-echo "== HIMMEL-10717 DoD 4: --check and blocks= =="
+echo "== DoD 4: --check and blocks= =="
 setup_repo check
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" recommend=go > "$D/ok.req"
 printf '%s\n' "brief=$BRIEF" model=claude-opus-4-1 "chief=$CH" recommend=go > "$D/bad.req"
@@ -706,7 +706,7 @@ wait_count() { local _; for _ in $(seq 100); do [ "$(grep -cF -- "$2" "$1" 2>/de
 nth_code() { sed -n 's/^go \([A-Z2-9]\{6\}\) → launch · no [A-Z2-9]\{6\} → refuse$/\1/p' "$D/sent" | sed -n "${1}p"; }
 file_req() { printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" "$@" recommend=go > "$Q/$REQ_NAME.req"; }
 
-echo "== HIMMEL-12223 BB1 BB2 BB3 BB7: brake=off lifts the hourly brake for exactly one launch =="
+echo "== BB1 BB2 BB3 BB7: brake=off lifts the hourly brake for exactly one launch =="
 setup brake-one
 start_clean
 touch "$D/brake.blocks"
@@ -716,10 +716,10 @@ CODE=$(nth_code 1)
 assert_contains "RED BB1: the ask's tags line names the lift" "HOURLY BRAKE OFF (this launch only)" "$(last_ask)"
 assert_contains "RED BB1: the dry-run before the ask gets --brake-off" "--brake-off" "$(cat "$D/dry.args" 2>/dev/null)"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "RED BB2: the brake=off launch past a blocking brake ends done" "r.req.done" "$(cd "$Q" && ls r.req.* 2>/dev/null)"
-assert_contains "RED BB2: the GRANT line names brake=off" "GRANT HIMMEL-1-N1-sweep-pr1 env=HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 decision=none go=$CODE brake=off" "$(cat "$Q/daemon.log")"
-assert_contains "RED BB2: the LAUNCHED line names the one-launch lift" "LAUNCHED HIMMEL-1-N1-sweep-pr1 (hourly brake off for this launch)" "$(cat "$Q/daemon.log")"
+assert_contains "RED BB2: the GRANT line names brake=off" "GRANT ACME-1-N1-sweep-pr1 env=HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 decision=none go=$CODE brake=off" "$(cat "$Q/daemon.log")"
+assert_contains "RED BB2: the LAUNCHED line names the one-launch lift" "LAUNCHED ACME-1-N1-sweep-pr1 (hourly brake off for this launch)" "$(cat "$Q/daemon.log")"
 assert_absent "RED BB2: no LAUNCH-FAILED rc=11" "LAUNCH-FAILED" "$(cat "$Q/daemon.log")"
 wait_for "$D/sent" "launched with"
 assert_contains "RED BB2: the result card names the lift" "hourly brake off for this launch (approved by your go code)" "$(cat "$D/sent" 2>/dev/null)"
@@ -733,18 +733,18 @@ wait_count "$D/sent" " → launch · no " 2
 CODE2=$(nth_code 2)
 assert_eq "BB3: a re-filed copy is asked with a different code" "differs" "$([ -n "$CODE2" ] && [ "$CODE2" != "$CODE" ] && echo differs || echo "same:$CODE2")"
 reply "$OPERATOR" "$OPERATOR" "no $CODE2"
-wait_for "$Q/daemon.log" "no HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "no ACME-1-N1-sweep-pr1"
 assert_eq "BB3: no <new code> ends the re-filed copy .no" "r2.req.no" "$(cd "$Q" && ls r2.req.* 2>/dev/null)"
 rm -f "$D/brake.blocks"
 REQ_NAME=r3 file_req
 wait_count "$D/sent" " → launch · no " 3
 reply "$OPERATOR" "$OPERATOR" "go $(nth_code 3)"
-wait_count "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1" 2
+wait_count "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1" 2
 assert_absent "BB3: a request without brake= launches without --brake-off" "--brake-off" "$(cat "$D/launch.args" 2>/dev/null)"
 assert_eq "RED BB3: over the whole row, exactly one launch carried --brake-off" "1" "$(grep -c -- '--brake-off' "$D/launches.log" 2>/dev/null)"
 stop
 
-echo "== HIMMEL-12223 BB5: a brake value other than off is refused before any ask =="
+echo "== BB5: a brake value other than off is refused before any ask =="
 setup brake-bad
 start_clean
 for v in on 0 100 OFF; do
@@ -755,15 +755,15 @@ done
 assert_absent "RED BB5: no bad brake value is asked" " → launch · no " "$(cat "$D/sent" 2>/dev/null)"
 stop
 
-echo "== HIMMEL-12223 BB6 (regression guard): brake=off written after the ask lifts nothing =="
+echo "== BB6 (regression guard): brake=off written after the ask lifts nothing =="
 setup brake-late
 start_clean
 REQ_NAME=r file_req
 wait_count "$D/sent" " → launch · no " 1
 printf 'brake=off\n' >> "$Q/r.req.pending"
 reply "$OPERATOR" "$OPERATOR" "go $(nth_code 1)"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
-assert_contains "BB6 (regression guard): the unheld go launches" "LAUNCHED HIMMEL-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_contains "BB6 (regression guard): the unheld go launches" "LAUNCHED ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
 assert_absent "BB6 (regression guard): the unheld go launches without --brake-off" "--brake-off" "$(cat "$D/launches.log" 2>/dev/null)"
 stop
 setup brake-late-held
@@ -772,23 +772,23 @@ REQ_NAME=r file_req
 wait_count "$D/sent" " → launch · no " 1
 echo 10 > "$D/dry.rc"; echo "fleet cap 18/18" > "$D/dry.msg"
 reply "$OPERATOR" "$OPERATOR" "go $(nth_code 1)"
-wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1"
 sleep 1
 rm -f "$D/dry.rc" "$D/dry.msg"
 printf 'brake=off\n' >> "$Q/r.req.pending"
-wait_for "$Q/daemon.log" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the request changed"
-assert_contains "BB6 (regression guard): a held go is refused once brake=off is written" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed"
+assert_contains "BB6 (regression guard): a held go is refused once brake=off is written" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
 assert_absent "BB6 (regression guard): nothing launched on the edited held request" "launched" "$([ -e "$D/launches.log" ] && echo launched)"
 stop
 
-echo "== HIMMEL-12223 BB8: the route doc names the brake field and its one-launch limit =="
+echo "== BB8: the route doc names the brake field and its one-launch limit =="
 ROUTE_DOC="$REPO_ROOT/docs/internals/bypass-launch-route.md"
 assert_contains "RED BB8: the route doc names brake=off" "brake=off" "$(cat "$ROUTE_DOC")"
 assert_contains "RED BB8: the route doc says one launch" "one launch" "$(tr '\n' ' ' < "$ROUTE_DOC")"
 assert_contains "RED BB8: the route doc says the dry-run runs no bank preflight" "the dry-run runs no bank preflight" "$(tr '\n' ' ' < "$ROUTE_DOC" | tr -s ' ')"
 assert_contains "RED BB8: the route doc says a direct launcher run with FLEET_CAP_OK gets exit 96" "a direct launcher run with it gets exit 96" "$(tr '\n' ' ' < "$ROUTE_DOC" | tr -s ' ')"
 
-echo "== HIMMEL-12223 BB9: FLEET_CAP_OK is floor, with or without brake=off =="
+echo "== BB9: FLEET_CAP_OK is floor, with or without brake=off =="
 setup brake-fleetcap
 start_clean
 REQ_NAME=f1 file_req flags=FLEET_CAP_OK decision=1
@@ -804,7 +804,7 @@ decision_para=$(tr '\n' ' ' < "$ROUTE_DOC" | sed -n 's/.*\*\*Decision, needs .de
 assert_contains "RED BB9: the route doc lists FLEET_CAP_OK under floor" "FLEET_CAP_OK" "$floor_para"
 assert_absent "RED BB9: the route doc no longer lists FLEET_CAP_OK under decision" "FLEET_CAP_OK" "$decision_para"
 
-echo "== HIMMEL-12223 BB10: no seam of the bank preflight is grantable by a go =="
+echo "== BB10: no seam of the bank preflight is grantable by a go =="
 assert_absent "RED BB10: tier_problems reports no grant or decision seam of usage-preflight.sh" "a seam of usage-preflight.sh" "$(tier_problems)"
 
 if [ "$(uname -s)" = Darwin ]; then
@@ -838,7 +838,7 @@ assert_eq "control: the shim date rejects -d like BSD date" "1" "$(PATH="$SHIM" 
 assert_eq "control: the shim stat rejects -c like BSD stat" "1" "$(PATH="$SHIM" stat -c %s /dev/null >/dev/null 2>&1; echo $?)" # gnu-ok: the control proves the shim refuses the GNU flag
 rm -f "$SHIM/stat.calls"
 
-echo "== HIMMEL-10430 B1: --until parses with BSD date =="
+echo "== B1: --until parses with BSD date =="
 setup_repo b1
 start PATH="$SHIM"
 wait_for "$Q/daemon.log" "start pid="
@@ -849,7 +849,7 @@ setup_repo b1bad
 env -u CLAUDECODE PATH="$SHIM" TELEGRAM_ACCESS_PATH="$D/access.json" bash "$DAEMON" --bucket "$B" --until 2026-13-45 > "$D/bad.out" 2>&1
 assert_contains "B1: a real non-date is still refused" "is not a date" "$(cat "$D/bad.out")"
 
-echo "== HIMMEL-10430 B2: the single-instance lock needs no flock =="
+echo "== B2: the single-instance lock needs no flock =="
 setup_repo b2
 start PATH="$SHIM" SHIM_DATE_ALLOW_D=1
 wait_for "$Q/daemon.log" "start pid="
@@ -893,57 +893,57 @@ assert_contains "B2: once the reclaim link is removed the dead lock is reclaimed
 assert_eq "B2: the reclaim link is gone once the lock is taken" "gone" "$([ -L "$Q/.lock.pid.reclaim" ] && echo left || echo gone)"
 stop
 
-echo "== HIMMEL-10430 B3: no /run/user on macOS =="
+echo "== B3: no /run/user on macOS =="
 setup_repo b3
 mkdir -p "$D/tmpdir"
 start PATH="$SHIM" SHIM_DATE_ALLOW_D=1 XDG_RUNTIME_DIR= TMPDIR="$D/tmpdir/"
 CODE=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "RED B3: with no XDG_RUNTIME_DIR the launch log lands under TMPDIR" "yes" \
     "$([ -e "$D/tmpdir/himmel-chief/gen-briefs/$(basename "$BRIEF" .md).launch.out" ] && echo yes || echo no)"
 stop
 
-echo "== HIMMEL-10430 B4: the journal offset needs no GNU stat =="
+echo "== B4: the journal offset needs no GNU stat =="
 setup_repo b4
 rm -f "$SHIM/stat.calls"
 start PATH="$SHIM" SHIM_DATE_ALLOW_D=1
 CODE=$(ask_code r)
 assert_absent "B4: no GNU stat flag reaches the BSD-like stat" "stat -c" "$(cat "$SHIM/stat.calls" 2>/dev/null)" # gnu-ok: the assertion looks for the GNU flag among the shim calls
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
-assert_contains "B4: the go reply written after the ask is still read" "LAUNCHED HIMMEL-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_contains "B4: the go reply written after the ask is still read" "LAUNCHED ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
 stop
 
-echo "== HIMMEL-10430 B5: the brief hash needs no sha256sum =="
+echo "== B5: the brief hash needs no sha256sum =="
 setup_repo b5
 start PATH="$SHIM" SHIM_DATE_ALLOW_D=1
 CODE=$(ask_code r)
 assert_absent "RED B5: the request is not refused as unreadable" "brief unreadable" "$(cat "$Q/daemon.log" "$D/sent" 2>/dev/null)"
 assert_contains "RED B5: the ASK line carries a 12-character brief hash" "sha=$(sha256sum "$BRIEF" | cut -c1-12)" "$(cat "$Q/daemon.log")"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
-assert_contains "B5: the re-hash after the go matches, so the worker launches" "LAUNCHED HIMMEL-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_contains "B5: the re-hash after the go matches, so the worker launches" "LAUNCHED ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
 stop
 
-echo "== HIMMEL-10430 B6: the worker detaches without setsid =="
+echo "== B6: the worker detaches without setsid =="
 setup_repo b6
 start PATH="$SHIM" SHIM_DATE_ALLOW_D=1
 CODE=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_absent "B6: the launch does not fail for want of setsid" "LAUNCH-FAILED" "$(cat "$Q/daemon.log")"
 assert_eq "B6: the launcher runs as the leader of its own session" "$(cat "$D/launch.pid" 2>/dev/null)" "$(cat "$D/launch.sid" 2>/dev/null)"
 stop
 
-echo "== HIMMEL-10430: every fix together under the BSD-like tools =="
+echo "== every fix together under the BSD-like tools =="
 setup_repo e2e
 mkdir -p "$D/tmpdir"
 start PATH="$SHIM" XDG_RUNTIME_DIR= TMPDIR="$D/tmpdir"
 CODE=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
-assert_contains "RED 10430: one go code launches a worker with BSD-like date, stat, hash and no flock, setsid or /run/user" "LAUNCHED HIMMEL-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_contains "RED 10430: one go code launches a worker with BSD-like date, stat, hash and no flock, setsid or /run/user" "LAUNCHED ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
 stop
 
 echo "== the requesting chief's manifest is the launch's explicit --fleet locator =="
@@ -954,7 +954,7 @@ if command -v flock >/dev/null 2>&1; then
     start
     CODE=$(ask_code r)
     reply "$OPERATOR" "$OPERATOR" "go $CODE"
-    wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+    wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
     assert_contains "RED: a chief with a manifest launches with --fleet <its manifest>" "--fleet"$'\n'"$MF" "$(cat "$D/launch.args" 2>/dev/null)"
     stop
 else
@@ -973,14 +973,14 @@ if command -v flock >/dev/null 2>&1; then
     start
     CODE=$(ask_code r)
     reply "$OPERATOR" "$OPERATOR" "go $CODE"
-    wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+    wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
     stop
     assert_eq "RED 10866: the daemon's row for the brief is a pending registration" "pending" \
         "$(jq -r --arg d "$BRIEF" '.workers[] | select(.doc == $d) | .registration // "none"' "$MF" 2>/dev/null)"
     out=$(admit)
     assert_absent "RED 10866: the fleet admits the go-code launch on the daemon's own row" "unknown legacy family ownership" "$out"
     assert_contains "RED 10866: the admit for the daemon's row is managed" '"managed": true' "$out"
-    LEGACY="$B/HIMMEL-1-N2-earlier.md"
+    LEGACY="$B/ACME-1-N2-earlier.md"
     printf -- '---\ndescription: "a live legacy worker"\n---\n# brief\n' > "$LEGACY"
     jq -n --arg d "$LEGACY" '{schema: 1, workers: [{doc: $d, label: "N2", lane: "native", added: "2026-11-01T00:00:00Z"}]}' > "$B/earlier-chief.fleet.json"
     assert_contains "10866 control: a genuine legacy owner of the same ticket still refuses the admit" "unknown legacy family ownership" "$(admit)"
@@ -991,33 +991,33 @@ setup fleet-none
 start
 CODE=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_absent "a chief with no manifest launches without --fleet" "--fleet" "$(cat "$D/launch.args" 2>/dev/null)"
 stop
 
 echo "== 10735: an ask leads with the code and the reply, then the worker, the flag and the chief's word =="
 setup short-ask
-BRIEF="$B/HIMMEL-10561-Y10561a-unwire-write-hold-2026-11-22.md"
+BRIEF="$B/ACME-10561-Y10561a-unwire-write-hold-2026-11-22.md"
 printf -- '---\ndescription: "%s"\n---\n# brief\n' "The switched-off file-hold barrier is unwired: its hook leaves the Edit/Write chain and the two pre-commit entries go, while the one-writer hold on state-repo files stays" > "$BRIEF"
 start
 printf '%s\n' "brief=$BRIEF" model=claude-opus-5-5 chief=HIMMEL-nextleg-2026-11-22AY-recovery-chief \
     flags=HIMMEL_HOOK_INTEGRITY_BYPASS_OK effort=high recommend=go > "$Q/r.req"
-wait_for "$Q/daemon.log" "ASK HIMMEL-10561-Y10561a"
+wait_for "$Q/daemon.log" "ASK ACME-10561-Y10561a"
 wait_for "$D/sent" "brief sha"
 ASK=$(last_ask)
 L1=$(printf '%s\n' "$ASK" | sed -n 1p)
 c1="" c2=""
 [[ $L1 =~ ^go\ ([A-Z2-9]{6})\ →\ launch\ ·\ no\ ([A-Z2-9]{6})\ →\ refuse$ ]] && c1=${BASH_REMATCH[1]} c2=${BASH_REMATCH[2]}
-assert_eq "RED 10735: line 1 of the HIMMEL-10561 ask is the go and no reply with one code" "yes" "$([ -n "$c1" ] && [ "$c1" = "$c2" ] && echo yes || printf '%s' "$L1")"
-assert_eq "RED 10735: line 2 names the ticket, worker, model and effort" "HIMMEL-10561 Y10561a on opus-5-5 high" "$(printf '%s\n' "$ASK" | sed -n 2p)"
+assert_eq "RED 10735: line 1 of the ask is the go and no reply with one code" "yes" "$([ -n "$c1" ] && [ "$c1" = "$c2" ] && echo yes || printf '%s' "$L1")"
+assert_eq "RED 10735: line 2 names the ticket, worker, model and effort" "ACME-10561 Y10561a on opus-5-5 high" "$(printf '%s\n' "$ASK" | sed -n 2p)"
 assert_eq "RED 10735: line 3 names the flag and the guard it skips" "flag HIMMEL_HOOK_INTEGRITY_BYPASS_OK (skips block-worker-write-fence)" "$(printf '%s\n' "$ASK" | sed -n 3p)"
 assert_eq "RED 10735: line 4 is the chief's word" "Chief: GO" "$(printf '%s\n' "$ASK" | sed -n 4p)"
 assert_eq "RED 10735: the last line is the expiry and the brief sha" "yes" "$(grep -qE '^Expires 6 h · brief sha [0-9a-f]{12}$' <<<"${ASK##*$'\n'}" && echo yes)"
 n=$(printf '%s' "$ASK" | LC_ALL=C wc -c | tr -d ' ')
-assert_eq "RED 10735: the HIMMEL-10561 ask is at most 300 bytes (it was $n)" "yes" "$([ "$n" -le 300 ] && echo yes)"
+assert_eq "RED 10735: the ask is at most 300 bytes (it was $n)" "yes" "$([ "$n" -le 300 ] && echo yes)"
 assert_absent "RED 10735: the brief description is not in the ask" "switched-off" "$ASK"
 reply "$OPERATOR" "$OPERATOR" "go $c1"
-wait_for "$Q/daemon.log" "GRANT HIMMEL-10561-Y10561a"
+wait_for "$Q/daemon.log" "GRANT ACME-10561-Y10561a"
 assert_contains "10735: the code on line 1 is the code the GRANT line records" "go=$c1" "$(grep GRANT "$Q/daemon.log" 2>/dev/null)"
 stop
 
@@ -1045,13 +1045,13 @@ stop
 
 echo "== 10735: the longest ask a request can make stays under the cap of 400 =="
 setup short-ask-worst
-BRIEF="$B/HIMMEL-10561-Y10561a-unwire-write-hold-2026-11-22.md"
+BRIEF="$B/ACME-10561-Y10561a-unwire-write-hold-2026-11-22.md"
 printf -- '---\ndescription: "x"\n---\n# brief\n' > "$BRIEF"
 start
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 chief=HIMMEL-nextleg-2026-11-22AY-recovery-chief effort=xhigh \
     flags=WORKER_SESSION_CONTEXT_HANDOFF_OK,HIMMEL_HOOK_INTEGRITY_BYPASS_OK,SUBAGENT_PARK_GUARD_DISABLE,HIMMEL_BILLED_OK,SKIP_SECURITY_REVIEW \
     decision=12345 api_account=auto "recommend=no:$(printf 'x%.0s' $(seq 60))" > "$Q/w.req"
-wait_for "$Q/daemon.log" "ASK HIMMEL-10561-Y10561a"
+wait_for "$Q/daemon.log" "ASK ACME-10561-Y10561a"
 wait_for "$D/sent" "brief sha"
 ASK=$(last_ask)
 n=$(printf '%s' "$ASK" | LC_ALL=C wc -c | tr -d ' ')
@@ -1068,12 +1068,12 @@ mkdir -p "$D/bridge/consoles"; printf '# console\n' > "$D/bridge/consoles/$CH.md
 echo 10 > "$D/dry.rc"; echo "headed-arm-worker: refused: unknown legacy family ownership (stale row)" > "$D/dry.msg"
 start
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 chief=$CH recommend=go > "$Q/r.req"
-wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT ACME-1-N1-sweep-pr1"
 sleep 0.5
-assert_contains "RED 10912: the log names the refusal and its reason" "REFUSED-PREFLIGHT HIMMEL-1-N1-sweep-pr1 rc=10 headed-arm-worker: refused: unknown legacy family ownership (stale row)" "$(cat "$Q/daemon.log" 2>/dev/null)"
+assert_contains "RED 10912: the log names the refusal and its reason" "REFUSED-PREFLIGHT ACME-1-N1-sweep-pr1 rc=10 headed-arm-worker: refused: unknown legacy family ownership (stale row)" "$(cat "$Q/daemon.log" 2>/dev/null)"
 assert_absent "RED 10912: a refused dry-run sends no ask" " → launch · no " "$(cat "$D/sent" 2>/dev/null)"
 assert_absent "10912: a refused dry-run sends the operator nothing at all" "bypass" "$(cat "$D/kinds" 2>/dev/null)"
-assert_contains "RED 10912: the chief's inbox gets the refusal line" "REFUSED-PREFLIGHT HIMMEL-1-N1-sweep-pr1 rc=10 headed-arm-worker: refused: unknown legacy family ownership (stale row)" "$(cat "$D/bridge/consoles/$CH.md")"
+assert_contains "RED 10912: the chief's inbox gets the refusal line" "REFUSED-PREFLIGHT ACME-1-N1-sweep-pr1 rc=10 headed-arm-worker: refused: unknown legacy family ownership (stale row)" "$(cat "$D/bridge/consoles/$CH.md")"
 assert_eq "10912: the request is closed as refused, not left to be re-read" "r.req.refused" "$(cd "$Q" && ls r.req.* 2>/dev/null)"
 assert_absent "10912: nothing launched" "launched" "$([ -e "$D/launch.env" ] && echo launched)"
 stop
@@ -1096,19 +1096,19 @@ start
 CODE=$(ask_code r)
 echo 10 > "$D/dry.rc"; echo "fleet cap 18/18" > "$D/dry.msg"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1"
 sleep 0.5
-assert_contains "RED 10912: the log names the reason" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1 rc=10 fleet cap 18/18" "$(cat "$Q/daemon.log" 2>/dev/null)"
+assert_contains "RED 10912: the log names the reason" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1 rc=10 fleet cap 18/18" "$(cat "$Q/daemon.log" 2>/dev/null)"
 assert_eq "RED 10912: the request stays pending (not done, not failed, not refused)" "r.req.held r.req.pending" "$(cd "$Q" && printf '%s ' r.req.* | sed 's/ $//')"
 assert_absent "RED 10912: no GRANT line, the go is not spent" "GRANT" "$(cat "$Q/daemon.log")"
 assert_absent "10912: no LAUNCH-FAILED" "LAUNCH-FAILED" "$(cat "$Q/daemon.log")"
 assert_absent "10912: nothing launched" "launched" "$([ -e "$D/launch.env" ] && echo launched)"
-assert_contains "RED 10912: the chief's inbox gets the held-grant line" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1 rc=10 fleet cap 18/18" "$(cat "$D/bridge/consoles/$CH.md")"
+assert_contains "RED 10912: the chief's inbox gets the held-grant line" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1 rc=10 fleet cap 18/18" "$(cat "$D/bridge/consoles/$CH.md")"
 sleep 1
 rm -f "$D/dry.rc" "$D/dry.msg"
 touch "$Q/r.req.pending"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
-assert_contains "RED 10912: after the chief touches it the same go code launches" "GRANT HIMMEL-1-N1-sweep-pr1 env=HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 decision=none go=$CODE" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_contains "RED 10912: after the chief touches it the same go code launches" "GRANT ACME-1-N1-sweep-pr1 env=HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 decision=none go=$CODE" "$(cat "$Q/daemon.log")"
 assert_eq "10912: the retried request ends done, the hold is gone" "r.req.done" "$(cd "$Q" && ls r.req.* 2>/dev/null)"
 assert_eq "10912: the operator was asked once" "1" "$(grep -c ' → launch · no ' "$D/sent")"
 stop
@@ -1119,12 +1119,12 @@ start
 CODE=$(ask_code r)
 echo 10 > "$D/dry.rc"; echo "fleet cap 18/18" > "$D/dry.msg"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1"
 sleep 1
 rm -f "$D/dry.rc" "$D/dry.msg"
 printf 'flags=HIMMEL_BILLED_OK\ndecision=1\n' >> "$Q/r.req.pending"
-wait_for "$Q/daemon.log" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the request changed"
-assert_contains "RED 10912: a request edited while its go is held is refused" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed"
+assert_contains "RED 10912: a request edited while its go is held is refused" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
 assert_eq "RED 10912: the edited request ends refused and nothing is left held" "r.req.refused" "$(cd "$Q" && printf '%s ' r.req.* | sed 's/ $//')"
 assert_absent "RED 10912: nothing launched on the edited request" "launched" "$([ -e "$D/launch.env" ] && echo launched)"
 stop
@@ -1135,7 +1135,7 @@ start
 printf 'probe\n' > "$Q/p.req"
 wait_for "$Q/daemon.log" "REFUSED malformed"
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 chief=$CH recommend=go > "$D/f.req.prep"
-printf 'go=ABCDEF\nsha=%s\nrsha=%s\nname=HIMMEL-1-N1-sweep-pr1\n' "$(sha256sum "$BRIEF" | cut -d' ' -f1)" "$(sha256sum "$D/f.req.prep" | cut -d' ' -f1)" > "$D/f.req.held.prep"
+printf 'go=ABCDEF\nsha=%s\nrsha=%s\nname=ACME-1-N1-sweep-pr1\n' "$(sha256sum "$BRIEF" | cut -d' ' -f1)" "$(sha256sum "$D/f.req.prep" | cut -d' ' -f1)" > "$D/f.req.held.prep"
 mv "$D/f.req.prep" "$Q/f.req.pending"
 mv "$D/f.req.held.prep" "$Q/f.req.held"
 sleep 1
@@ -1153,12 +1153,12 @@ start BYPASSD_TTL=3
 CODE=$(ask_code r)
 echo 10 > "$D/dry.rc"; echo "fleet cap 18/18" > "$D/dry.msg"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1"
 sleep 4
 rm -f "$D/dry.rc" "$D/dry.msg"
 touch "$Q/r.req.pending"
-wait_for "$Q/daemon.log" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the go expired"
-assert_contains "RED 10912: an expired held go is refused" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the go expired)" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "REFUSED after go ACME-1-N1-sweep-pr1 (the go expired"
+assert_contains "RED 10912: an expired held go is refused" "REFUSED after go ACME-1-N1-sweep-pr1 (the go expired)" "$(cat "$Q/daemon.log")"
 assert_absent "RED 10912: an expired held go launches nothing" "launched" "$([ -e "$D/launch.env" ] && echo launched)"
 assert_eq "10912: the expired request ends expired" "r.req.expired" "$(cd "$Q" && printf '%s ' r.req.* | sed 's/ $//')"
 stop
@@ -1169,7 +1169,7 @@ start
 CODE=$(ask_code r)
 echo 10 > "$D/dry.rc"; echo "fleet cap 18/18" > "$D/dry.msg"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1"
 stop
 rm -f "$Q/stop" "$D/dry.rc" "$D/dry.msg"
 start
@@ -1190,7 +1190,7 @@ CODE=$(ask_code r)
 assert_contains "RED 10912: with both snapshot paths planted as FIFOs the request is still asked" " → launch · no " "$(cat "$D/sent" 2>/dev/null)"
 if [ -n "$CODE" ]; then
     reply "$OPERATOR" "$OPERATOR" "go $CODE"
-    wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+    wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 fi
 assert_eq "RED 10912: the launch fields are the asked ones with FIFOs planted" "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1" "$(cat "$D/launch.env" 2>/dev/null)"
 kill "$DPID" 2>/dev/null; timeout 2 cat "$Q/.ask-snapshot" >/dev/null 2>&1; wait "$DPID" 2>/dev/null; DPID="" # gnu-ok: portable-timeout.sh above supplies a timeout on macOS
@@ -1200,7 +1200,7 @@ ln -s "$D/victim" "$Q/.ask-snapshot"; ln -s "$D/victim" "$Q/.retry-snapshot"
 start
 CODE=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "RED 10912: a symlinked snapshot path is never written through" "VICTIM" "$(cat "$D/victim")"
 assert_eq "RED 10912: the launch fields are the asked ones with symlinks planted" "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1" "$(cat "$D/launch.env" 2>/dev/null)"
 stop
@@ -1227,12 +1227,12 @@ for spec in fifo:0 symlink:0 dangling:0 fifo:0.5 symlink:0.5 dangling:0.5; do
     CODE=$(ask_code r)
     echo 10 > "$D/dry.rc"; echo "fleet cap 18/18" > "$D/dry.msg"
     reply "$OPERATOR" "$OPERATOR" "go $CODE"
-    wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1"
+    wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1"
     wait_path "$Q/r.req.held" || fail "11883: the daemon wrote its held marker for the $kind swap"
     swap_pending "$kind" "$gap"
     rm -f "$D/dry.rc" "$D/dry.msg"
-    wait_for "$Q/daemon.log" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the request changed"
-    assert_contains "RED 10912: a held request swapped for a $kind is refused$tag" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
+    wait_for "$Q/daemon.log" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed"
+    assert_contains "RED 10912: a held request swapped for a $kind is refused$tag" "REFUSED after go ACME-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
     assert_absent "RED 10912: a swapped $kind launches nothing$tag" "launched" "$([ -e "$D/launch.env" ] && echo launched)"
     kill "$DPID" 2>/dev/null; timeout 2 cat "$Q/r.req.pending" >/dev/null 2>&1; wait "$DPID" 2>/dev/null; DPID="" # gnu-ok: portable-timeout.sh above supplies a timeout on macOS
 done
@@ -1270,13 +1270,13 @@ start PATH="$D/clockbin:$PATH"
 CODE=$(ask_code r)
 echo 10 > "$D/dry.rc"; echo "fleet cap 18/18" > "$D/dry.msg"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
-wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go ACME-1-N1-sweep-pr1"
 echo -3600 > "$D/clock.offset"
 sleep 1
 rm -f "$D/dry.rc" "$D/dry.msg"
 touch "$Q/r.req.pending"
-wait_for "$Q/daemon.log" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the go expired"
-assert_contains "10912: a clock moved back makes the held go expire" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the go expired)" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "REFUSED after go ACME-1-N1-sweep-pr1 (the go expired"
+assert_contains "10912: a clock moved back makes the held go expire" "REFUSED after go ACME-1-N1-sweep-pr1 (the go expired)" "$(cat "$Q/daemon.log")"
 assert_absent "10912: a go held across a backward clock launches nothing" "launched" "$([ -e "$D/launch.env" ] && echo launched)"
 stop
 
@@ -1403,7 +1403,7 @@ assert_contains "RED 11031: the daemon sends READY" "--ready" "$(cat "$D/notify.
 code=$(ask_code r)
 t0=$(date +%s)
 reply "$OPERATOR" "$OPERATOR" "go $code"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 dl=$(sed -n '/\/sig-/{n;p;}' "$D/launch.args" 2>/dev/null)
 now=$(date +%s)
 if [[ "$dl" =~ ^[0-9]+$ ]] && [ "$dl" -ge $((t0 + 21600)) ] && [ "$dl" -le $((now + 21600 + 60)) ]; then pass "RED 11031: under forever the launcher's deadline is now + the go's 6 h, never forever"
@@ -1437,12 +1437,12 @@ start_svc "$UNTIL" HANDOVER_DIR=/tmp/evilhandover
 wait_for "$Q/daemon.log" "start pid="
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_contains "RED 11031 B1: a handover root recorded by on reaches the launcher" "HANDOVER_DIR=/srv/pinned-handovers" "$(cat "$D/launch.fullenv" 2>/dev/null)"
 assert_absent "RED 11031 B1: the manager's HANDOVER_DIR does not, even next to a pin" "evilhandover" "$(cat "$D/launch.fullenv" 2>/dev/null)"
 stop
 
-echo "-- the worker-tabs switch reaches a child only when on recorded worker_tabs=1 (HIMMEL-11164) --"
+echo "-- the worker-tabs switch reaches a child only when on recorded worker_tabs=1 --"
 setup_repo tabs-pinned
 clean_session
 mkdir -p "$D/home/.himmel/state/bypass-service"
@@ -1451,7 +1451,7 @@ start_svc "$UNTIL"
 wait_for "$Q/daemon.log" "start pid="
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "RED 11164: a recorded worker_tabs=1 reaches a granted child as join-only, never as 1" "HIMMEL_WORKER_SESSION_TABS=join" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 assert_eq "11169: the child still carries its granted flag, exactly 1" "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1" "$(grep -x 'HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' "$D/launch.fullenv" 2>/dev/null)"
 assert_absent "11164: and the pin's own name never joins the child" "worker_tabs=" "$(cat "$D/launch.fullenv" 2>/dev/null)"
@@ -1462,7 +1462,7 @@ start_svc "$UNTIL" HIMMEL_WORKER_SESSION_TABS=1
 wait_for "$Q/daemon.log" "start pid="
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "RED 12284: with no record, a granted child gets the switch at 0, never the manager's 1" "HIMMEL_WORKER_SESSION_TABS=0" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 stop
 setup_repo tabs-badvalue
@@ -1473,14 +1473,14 @@ start_svc "$UNTIL"
 wait_for "$Q/daemon.log" "start pid="
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "12284: a worker_tabs value other than 1 is no record, so the child gets the switch at 0" "HIMMEL_WORKER_SESSION_TABS=0" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 stop
 setup tabs-handstart
 start HIMMEL_WORKER_SESSION_TABS=1
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "RED 11164: a hand-start launch with a granted registry flag turns the operator shell's tabs switch into join-only" "HIMMEL_WORKER_SESSION_TABS=join" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 assert_eq "11169: the hand-start child still carries its granted flag, exactly 1" "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1" "$(grep -x 'HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' "$D/launch.fullenv" 2>/dev/null)"
 stop
@@ -1488,7 +1488,7 @@ setup tabs-handstart-billed
 start HIMMEL_WORKER_SESSION_TABS=1
 code=$(ask_code r flags=HIMMEL_BILLED_OK decision=921)
 reply "$OPERATOR" "$OPERATOR" "go $code"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "RED 11164: a hand-start launch granted HIMMEL_BILLED_OK (not in the registry) gets join-only too" "HIMMEL_WORKER_SESSION_TABS=join" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 assert_eq "11169: the billed child still carries its granted flag, exactly 1" "HIMMEL_BILLED_OK=1" "$(grep -x 'HIMMEL_BILLED_OK=1' "$D/launch.fullenv" 2>/dev/null)"
 stop
@@ -1496,14 +1496,14 @@ setup tabs-handstart-off
 start HIMMEL_WORKER_SESSION_TABS=0
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "11164: a hand-start shell with the switch off reaches the child unchanged, never as 1 or join" "HIMMEL_WORKER_SESSION_TABS=0" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 stop
 setup tabs-handstart-unset
 start
 code=$(ask_code r)
 reply "$OPERATOR" "$OPERATOR" "go $code"
-wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 assert_eq "RED 12284: a hand-start granted launch with no switch gets join-only, so it never creates the host window" "HIMMEL_WORKER_SESSION_TABS=join" "$(grep '^HIMMEL_WORKER_SESSION_TABS=' "$D/launch.fullenv" 2>/dev/null)"
 stop
 
@@ -1536,8 +1536,8 @@ setup_repo n2-xwayland; clean_session
 printf '%s\n' "DISPLAY=:0" "WAYLAND_DISPLAY=wayland-9" "XDG_SESSION_TYPE=wayland" > "$D/session.env"
 start_svc "$UNTIL"
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CHIEF" recommend=go > "$Q/s.req"
-wait_for "$Q/daemon.log" "ASK HIMMEL-1-N1-sweep-pr1"
-assert_contains "RED 11031 CR: an Xwayland DISPLAY with an empty logind Display and a valid Wayland socket passes preflight, so the ask goes out" "ASK HIMMEL-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+wait_for "$Q/daemon.log" "ASK ACME-1-N1-sweep-pr1"
+assert_contains "RED 11031 CR: an Xwayland DISPLAY with an empty logind Display and a valid Wayland socket passes preflight, so the ask goes out" "ASK ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
 assert_absent "RED 11031 CR: and no preflight refusal" "REFUSED-PREFLIGHT" "$(cat "$Q/daemon.log")"
 stop
 
@@ -1641,11 +1641,11 @@ printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CHIEF" recommend=go
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CHIEF" recommend=go "granted_at=2026-11-24T20:00:00Z" "go=ABC234" > "$Q/g.req.pending"
 mkfifo "$Q/f.req.pending"
 start_svc "$UNTIL"
-wait_for "$Q/daemon.log" "ASK HIMMEL-1-N1-sweep-pr1"
+wait_for "$Q/daemon.log" "ASK ACME-1-N1-sweep-pr1"
 assert_contains "RED 11031 CR: a pending entry that is a FIFO is refused, not read (the daemon reaches its loop)" "REFUSED f.req (the pending entry is not a regular file)" "$(cat "$Q/daemon.log")"
 assert_eq "RED 11031 CR: and the FIFO is set aside as refused" yes "$([ -e "$Q/f.req.refused" ] && echo yes || echo no)"
 assert_contains "RED 11031 M3: a pending ask with no grant is requeued" "REQUEUE p.req" "$(cat "$Q/daemon.log")"
-assert_contains "RED 11031 M3: and asked again" "ASK HIMMEL-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+assert_contains "RED 11031 M3: and asked again" "ASK ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
 assert_eq "RED 11031 M3: a pending request that carries a grant is not re-run" "g.req.failed" "$(cd "$Q" && printf '%s\n' g.req* | tr '\n' ' ' | sed 's/ $//')"
 assert_contains "11031 M3: and the log says it was interrupted" "INTERRUPTED g.req" "$(cat "$Q/daemon.log")"
 stop
@@ -1692,7 +1692,7 @@ echo
 echo "-- operator route-step requests --"
 route_request() {
     touch "$D/kinds"
-    printf '%s\n' kind=route-step ticket=HIMMEL-11704 "$1" rule=W5 "rung=$2" "reason=$3" chief=HIMMEL-route-chief > "$Q/step.req"
+    printf '%s\n' kind=route-step ticket=ACME-11704 "$1" rule=W5 "rung=$2" "reason=$3" chief=HIMMEL-route-chief > "$Q/step.req"
 }
 route_code() {
     wait_for "$D/sent" " → grant route step · no " || return 1
@@ -1706,15 +1706,15 @@ setup_repo step-go
 route_request leg=N1 top:medium "review a difficult design"
 start_route
 CODE=$(route_code)
-assert_contains "route-step ask repeats the ticket, scope, rule and rung" "HIMMEL-11704 leg=N1 W5 top:medium" "$(last_ask)"
+assert_contains "route-step ask repeats the ticket, scope, rule and rung" "ACME-11704 leg=N1 W5 top:medium" "$(last_ask)"
 assert_contains "route-step ask names the reason" "review a difficult design" "$(last_ask)"
-printf '%s\n' kind=route-step ticket=HIMMEL-11705 leg=N2 rule=W6 rung=top:high reason=edited chief=HIMMEL-route-chief > "$Q/step.req.pending"
+printf '%s\n' kind=route-step ticket=ACME-11705 leg=N2 rule=W6 rung=top:high reason=edited chief=HIMMEL-route-chief > "$Q/step.req.pending"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "route-step go is asked once" 1 "$(n_lines bypass-ask "$D/kinds")"
-assert_contains "route-step go preserves the asked values in one grant" "STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=$CODE v=1 ts=" "$(cat "$D/route-grants.log" 2>/dev/null)"
+assert_contains "route-step go preserves the asked values in one grant" "STEP-GRANT step ticket=ACME-11704 leg=N1 rule=W5 rung=top:medium go=$CODE v=1 ts=" "$(cat "$D/route-grants.log" 2>/dev/null)"
 assert_eq "route-step go does not run either launcher path" no "$([ -e "$D/dry.args" ] || [ -e "$D/launch.args" ] && echo yes || echo no)"
-out=$(HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket HIMMEL-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+out=$(HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router accepts the daemon grant" top:medium "$(jq -r '.step.to' <<<"$out")"
 route_request leg=N2 top:medium "reuse the request ID"
 wait_for "$Q/daemon.log" "REFUSED route-step grant ID already issued"
@@ -1726,7 +1726,7 @@ stop
 setup_repo step-recover
 route_request leg=N1 top:medium "recover an issued grant"
 mv "$Q/step.req" "$Q/step.req.pending"
-printf '%s\n' 'STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=ABC234 v=1 ts=2026-12-01T22:40:29Z host=fixture.local source=bypass-service kind=step-grant' > "$D/route-grants.log"
+printf '%s\n' 'STEP-GRANT step ticket=ACME-11704 leg=N1 rule=W5 rung=top:medium go=ABC234 v=1 ts=2026-12-01T22:40:29Z host=fixture.local source=bypass-service kind=step-grant' > "$D/route-grants.log"
 start_route
 wait_for "$Q/daemon.log" "RECOVERED step.req"
 assert_eq "restart archives an already issued route-step as done" yes "$([ -f "$Q/step.req.done" ] && echo yes || echo no)"
@@ -1786,7 +1786,7 @@ CODE=$(route_code)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "the daemon ignores the grant override without the fixture flag" yes "$([ -s "$D/home/.himmel/state/bypass-service/route-grants.log" ] && [ ! -e "$D/override.log" ] && echo yes || echo no)"
-out=$(HOME="$D/home" USERPROFILE="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket HIMMEL-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+out=$(HOME="$D/home" USERPROFILE="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router and daemon use the same fixed grant file" "0 top:medium" "$? $(jq -r '.step.to' <<<"$out")"
 stop
 

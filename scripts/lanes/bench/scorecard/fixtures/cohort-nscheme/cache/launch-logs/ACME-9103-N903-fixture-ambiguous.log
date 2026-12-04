@@ -1,0 +1,2 @@
+headed-arm-worker: profile=worker-impl lane=native model=claude-sonnet-5 role=worker session=ACME-9103-N903-fixture-ambiguous launched=2026-09-19T00:00:00Z
+headed-arm-worker: profile=none lane=native model=claude-sonnet-5 role=worker session=ACME-9103-N903-fixture-ambiguous launched=2026-09-19T00:05:00Z

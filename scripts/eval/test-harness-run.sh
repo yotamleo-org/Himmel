@@ -11,7 +11,7 @@
 set -uo pipefail
 
 if [ "$(uname -s)" = Darwin ]; then
-    echo "SKIP - harness-run.py is Linux-only by design (prctl PR_SET_CHILD_SUBREAPER, /proc); HIMMEL-7101"
+    echo "SKIP - harness-run.py is Linux-only by design (prctl PR_SET_CHILD_SUBREAPER, /proc)"
     exit 0
 fi
 
@@ -24,14 +24,12 @@ pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 
-# alive <pid>: rc 0 while the pid exists and is not a zombie.
 alive() {
     local st
     st=$(sed -n 's/^[0-9]* (.*) \([A-Z]\) .*/\1/p' "/proc/$1/stat" 2>/dev/null) || return 1
     [ -n "$st" ] && [ "$st" != "Z" ]
 }
 
-# Belt and braces: whatever a failing case leaves behind is killed on exit.
 # shellcheck disable=SC2317,SC2329  # invoked by the EXIT trap
 cleanup() {
     local f p
@@ -43,8 +41,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The child under test: one grandchild in its own process group, one that
-# escapes into a new session, then either hangs or exits with a code.
 cat > "$W/child.sh" <<'CHILD'
 #!/usr/bin/env bash
 d=$1 mode=$2
@@ -60,7 +56,6 @@ case "$mode" in
 esac
 CHILD
 
-# check_gone <tag> <label>: every pid the child recorded is dead.
 check_gone() {
     local kind p
     for kind in child group session; do
@@ -70,26 +65,21 @@ check_gone() {
     done
 }
 
-# An unrelated process the runner must not touch.
 sleep 300 & bystander=$!
 echo "$bystander" > "$W/bystander.pid"
 
-# 1. deadline: a hung child and both grandchildren are killed, rc 124.
 python3 "$SUT" --deadline 1 --kill-after 1 -- bash "$W/child.sh" "$W" hang t1 >/dev/null 2>&1
 eq "deadline: rc 124" 124 "$?"
 check_gone t1 "deadline"
 
-# 2. normal exit: the child exits 0 but leaves both grandchildren running.
 python3 "$SUT" --deadline 30 -- bash "$W/child.sh" "$W" 0 t2 >/dev/null 2>&1
 eq "clean exit: rc 0" 0 "$?"
 check_gone t2 "clean exit"
 
-# 3. the child's own exit code passes through.
 python3 "$SUT" --deadline 30 -- bash "$W/child.sh" "$W" 3 t3 >/dev/null 2>&1
 eq "exit code passes through" 3 "$?"
 check_gone t3 "exit 3"
 
-# 4. the runner itself is told to stop: it sweeps before it goes.
 python3 "$SUT" --deadline 60 -- bash "$W/child.sh" "$W" hang t4 >/dev/null 2>&1 &
 runner=$!
 for _ in $(seq 1 50); do [ -s "$W/t4-session.pid" ] && break; sleep 0.1; done
@@ -98,7 +88,6 @@ wait "$runner"
 eq "SIGTERM to runner: rc 143" 143 "$?"
 check_gone t4 "runner SIGTERM"
 
-# 4b. the runner's own SIGTERM gives the child a graceful TERM first.
 python3 "$SUT" --deadline 60 --kill-after 5 -- bash "$W/child.sh" "$W" trap t4b >/dev/null 2>&1 &
 runner=$!
 for _ in $(seq 1 50); do [ -s "$W/t4b-ready" ] && break; sleep 0.1; done
@@ -108,7 +97,6 @@ eq "SIGTERM to runner (trap child): rc 143" 143 "$?"
 if [ -s "$W/t4b-term" ]; then pass "runner SIGTERM: child got SIGTERM first"; else fail "runner SIGTERM: child never got SIGTERM"; fi
 check_gone t4b "runner SIGTERM (trap child)"
 
-# In-process cases: load the runner as a module and patch one seam.
 cat > "$W/inproc.py" <<'INPROC'
 import importlib.util, os, signal, subprocess, sys, time
 spec = importlib.util.spec_from_file_location("hr", sys.argv[1])
@@ -163,19 +151,14 @@ if mode == "exit-latency":
     print("%d" % lat[len(lat) // 2])
 INPROC
 
-# 7. a signal during Popen still sweeps the child and both grandchildren.
 python3 "$W/inproc.py" "$SUT" popen-signal "$W" "$W/child.sh" >/dev/null 2>&1
 eq "signal during Popen: rc 143" 143 "$?"
 check_gone t7 "signal during Popen"
 
-# 8. a descendant that outlives the sweep is reported, rc 125.
 err=$(python3 "$W/inproc.py" "$SUT" survivor "$W" "$W/child.sh" 2>&1 >/dev/null); rc=$?
 eq "sweep survivor: rc 125" 125 "$rc"
 case "$err" in *4194305*) pass "sweep survivor: pid named" ;; *) fail "sweep survivor: pid not named ($err)" ;; esac
 
-# 9. orphans that exit DURING the run are reaped as they go, not left as
-#    zombies under the subreaper until the final sweep (a long differential
-#    that double-forks every hook call otherwise piles up pids).
 # shellcheck disable=SC2016  # $1 and $(seq) expand in the child shell
 python3 "$SUT" --deadline 30 -- bash -c \
     'for i in $(seq 200); do ( true & ); done; echo ready > "$1/t9-ready"; sleep 3' _ "$W" >/dev/null 2>&1 &
@@ -200,17 +183,12 @@ wait "$runner"
 eq "orphans reaped mid-run: rc 0" 0 "$?"
 if [ "$zombies" -lt 5 ]; then pass "orphans reaped mid-run ($zombies zombies)"; else fail "orphans reaped mid-run: $zombies zombies under the runner"; fi
 
-# 10. a child killed by a signal still maps to 128+sig.
 python3 "$SUT" --deadline 30 -- bash -c 'kill -KILL $$' >/dev/null 2>&1
 eq "child killed by SIGKILL: rc 137" 137 "$?"
 
-# 11. a steady stream of reaped orphans does not starve the deadline.
 hit=$(python3 "$W/inproc.py" "$SUT" orphan-stream "$W" "$W/child.sh" 2>/dev/null)
 case "$hit" in 1.*|2.*) pass "orphan stream: deadline hit at ${hit}s" ;; *) fail "orphan stream: deadline hit at '${hit}s' (want under 3s)" ;; esac
 
-# 12. A child that exits at once is reaped well under the 50 ms
-#     poll interval. Budget is the median over 9 runs at loaded x2 (idle is a
-#     few ms; the old poll sat at ~50).
 ms=$(python3 "$W/inproc.py" "$SUT" exit-latency "$W" "$W/child.sh" 2>/dev/null)
 case "$ms" in
     nopidfd) pass "exit latency: skipped, no pidfd_open on this host (poll fallback)" ;;
@@ -218,10 +196,6 @@ case "$ms" in
     *) if [ "$ms" -lt 30 ]; then pass "exit latency: median ${ms}ms"; else fail "exit latency: median ${ms}ms (want under 30)"; fi ;;
 esac
 
-# 13. The REAL-process twin of row 11. A child that forks orphans
-#     back to back (each reparents to the runner and exits at once, so waitpid
-#     returns one on nearly every poll) must still hit a 1 s deadline: rc 124,
-#     inside a 5 s budget (loaded x2 of the ~2 s the SIGTERM/KILL path needs).
 t0=$(date +%s.%N)
 python3 "$SUT" --deadline 1 --kill-after 1 -- bash -c 'while :; do ( true & ); done' >/dev/null 2>&1
 rc=$?
@@ -229,10 +203,8 @@ took=$(awk -v a="$t0" -v b="$(date +%s.%N)" 'BEGIN { printf "%.1f", b - a }')
 eq "real orphan stream: rc 124" 124 "$rc"
 if awk -v t="$took" 'BEGIN { exit !(t < 5) }'; then pass "real orphan stream: deadline hit in ${took}s"; else fail "real orphan stream: took ${took}s (want under 5)"; fi
 
-# 5. the sweep reaches only the runner's own descendants.
 if alive "$bystander"; then pass "bystander untouched"; else fail "bystander was killed"; fi
 
-# 6. usage errors are rc 2, never a silent run.
 python3 "$SUT" -- true >/dev/null 2>&1
 eq "missing --deadline: rc 2" 2 "$?"
 python3 "$SUT" --deadline 5 >/dev/null 2>&1

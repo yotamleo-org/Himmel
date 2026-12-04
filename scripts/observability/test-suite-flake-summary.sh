@@ -26,7 +26,7 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: want [$3] got [$2]"; f
 SB=$(mktemp -d "${TMPDIR:-/tmp}/sfs.XXXXXX") || exit 1
 trap 'rm -rf "$SB"' EXIT
 NOW=1800000000
-row() { # <ts> <repo> <suite> <case> [kind]
+row() {
   printf '{"v":1,"ts":%s,"host":"h","source":"run-shell-tests","kind":"%s","suite":"%s","repo":"%s","case":"%s","rc":1,"sha":"abc123","run":"77"}\n' \
     "$1" "${5:-flake}" "$3" "$2" "$4"
 }
@@ -74,7 +74,6 @@ chmod +x "$rs/scripts/test-pass.sh" "$rs/scripts/test-flaky.sh"
 got=$(env -u SUITE_FLAKE_REPO_ID SUITE_FLAKE_LEDGER="$SB/real.jsonl" bash "$SUT" --now "$(date +%s)" --days 1 --format tick 2>/dev/null)
 eq "R5: reader sees the row the runner just wrote for this repo" "$got" "1/1@test-flaky.sh*1"
 
-# R5b: a checkout with no origin falls back to the git common dir id, on both sides.
 nr="$SB/noorigin"; git init -q "$nr" && git -C "$nr" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m fixture && mkdir -p "$nr/scripts/ci" "$nr/scripts/observability" "$nr/suites"
 cp "$rs/scripts/test-pass.sh" "$rs/scripts/test-flaky.sh" "$nr/suites/"
 cp "$REPO/scripts/ci/run-shell-tests.sh" "$nr/scripts/ci/run-shell-tests.sh"; cp -R "$REPO/scripts/lib" "$nr/scripts/lib"

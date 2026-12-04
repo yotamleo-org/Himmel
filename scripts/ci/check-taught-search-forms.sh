@@ -19,8 +19,6 @@ set -uo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 
-# file[|line-filter]: a line filter limits a hook script to its user-facing message lines, since the
-# rest of a hook is code and comments that quote the forms it refuses.
 TAUGHT='CLAUDE.md
 docs/token-economy.md
 docs/handover/chief-template.md
@@ -32,22 +30,18 @@ scripts/hooks/block-graphify-egress.sh|worker-graph.sh'
 
 BARE='(^|[^A-Za-z0-9_./-])(qmd[[:space:]]+(query|search|vsearch)|graphify[[:space:]]+(query|explain|path))([^A-Za-z0-9_-]|$)'
 
-# an MCP tool name, and the qmd_bounded call of a sourced script (qmd is its argument there, not the program)
 EXEMPT='mcp__[A-Za-z0-9_]*|qmd_bounded[[:space:]]+[0-9]+[[:space:]]+qmd[[:space:]]+(query|search|vsearch)'
 
 hits=0
 
-# scan FILE FILTER — print a hit per line of FILE (filter: only lines holding it; empty: all lines)
 scan() {
     local file=$1 filter=$2 body
     [ -f "$file" ] || { echo "check-taught-search-forms: no such file: $file" >&2; exit 2; }
     body=$(cat "$file") || { echo "check-taught-search-forms: cannot read: $file" >&2; exit 2; }
     if [ "$file" -ef "$root/CLAUDE.md" ]; then
-        # the installer's own boundary rule: a line that is exactly `## graphify` up to the next column-zero `## `
         body=$(printf '%s\n' "$body" | awk '/^## graphify[[:space:]]*$/ { skip = 1; next } /^## / { skip = 0 } !skip') ||
             { echo "check-taught-search-forms: awk failed on: $file" >&2; exit 2; }
     fi
-    # the shell reads `qmd \<newline> query` as one command, so join continuations before matching
     body=$(printf '%s\n' "$body" | awk '{ if (sub(/\\$/, "")) { buf = buf $0; next } print buf $0; buf = "" } END { if (buf != "") print buf }') ||
         { echo "check-taught-search-forms: awk failed on: $file" >&2; exit 2; }
     local line seen=0
@@ -56,14 +50,12 @@ scan() {
         [ -n "$line" ] || continue
         seen=$((seen + 1))
         [[ $line == *taught-form-ok* ]] && continue
-        # drop the exempt tokens, not the whole line: a bare form beside an MCP tool name still hits
         while [[ $line =~ $EXEMPT ]]; do line=${line/"${BASH_REMATCH[0]}"/}; done
         if [[ $line =~ $BARE ]]; then
             printf '%s: a bare taught search form: %s\n' "$file" "${line:0:160}"
             hits=$((hits + 1))
         fi
     done <<<"$body"
-    # a filter that matches no line, or an empty body, scanned nothing: that is no clean pass
     [ "$seen" -gt 0 ] || { echo "check-taught-search-forms: scanned no line of $file${filter:+ (filter: $filter)}" >&2; exit 2; }
 }
 

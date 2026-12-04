@@ -13,37 +13,34 @@ const KEY = "HIMMEL_FLEET_CAP";
 const DEFAULT_CAP = 4;
 const HAND_EDIT = `~/.himmel/config.json .policy.${KEY}`;
 
-// The preflight uses a value that is all digits and falls back to 4 otherwise.
 const asCap = (v: unknown): number | null => {
   if (v === undefined || v === null || v === "") return null;
   const s = String(v);
   return /^[0-9]+$/.test(s) ? Number(s) : DEFAULT_CAP;
 };
 
-// load_policy's directory: the account's home, or HOME under the HIMMEL_POLICY_FOLLOWS_HOME test seam.
 const configFileOf = (env: Env): string => join(env.HIMMEL_POLICY_FOLLOWS_HOME === "1" && env.HOME ? env.HOME : userInfo().homedir, ".himmel", "config.json");
 
 export function readCap(envFile: string, env: Env): CapResult {
   const configFile = configFileOf(env);
   const body = { default: DEFAULT_CAP, configFile, envFile, edit: HAND_EDIT };
-  // load_policy fails closed on a config.json it cannot read or parse, and the preflight keeps 4
   const failed: CapResult = { status: 200, body: { ...body, cap: DEFAULT_CAP, source: "default" } };
   let raw: string | null = null;
   try { raw = readFileSync(configFile, "utf8"); } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT" && code !== "EISDIR") return failed; // to load_policy's [ -f ] only a missing file or a directory is absent
+    if (code !== "ENOENT" && code !== "EISDIR") return failed;
   }
   if (raw !== null) {
     let policy;
     try { policy = JSON.parse(raw)?.policy ?? {}; } catch { return failed; }
-    if (typeof policy !== "object" || Array.isArray(policy)) return failed; // load_policy refuses a non-object .policy
+    if (typeof policy !== "object" || Array.isArray(policy)) return failed;
     const v: unknown = policy[KEY];
-    if (typeof v === "object" && v !== null) return failed; // load_policy reads strings, numbers and booleans only
-    const fromConfig = v === "" ? DEFAULT_CAP : asCap(v); // an empty policy value is present, not a legacy .env fallback
+    if (typeof v === "object" && v !== null) return failed;
+    const fromConfig = v === "" ? DEFAULT_CAP : asCap(v);
     if (fromConfig !== null) return { status: 200, body: { ...body, cap: fromConfig, source: "config.json" } };
   }
   let fromFile: number | null = null;
-  try { fromFile = asCap(parseDotEnv(readFileSync(envFile, "utf8"))[KEY]); } catch { /* no .env */ }
+  try { fromFile = asCap(parseDotEnv(readFileSync(envFile, "utf8"))[KEY]); } catch { }
   return { status: 200, body: { ...body, cap: fromFile ?? DEFAULT_CAP, source: fromFile !== null ? ".env" : "default" } };
 }
 

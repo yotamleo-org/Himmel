@@ -18,8 +18,6 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# A missing lib would leave is_main_ref undefined and every delete skipped:
-# test readability first, never `. lib || ...` (bash 3.2 exits on a failed `.`).
 lib="$SCRIPT_DIR/../guardrails/lib.sh"
 # shellcheck source=../guardrails/lib.sh
 # shellcheck disable=SC1091,SC1090
@@ -36,7 +34,7 @@ while IFS=' ' read -r _local_ref local_sha remote_ref _remote_sha; do
     [ -n "${remote_ref:-}" ] || continue
     is_main_ref "$remote_ref" || continue
     case "$local_sha" in
-        ''|*[!0]*) continue ;;   # not a delete
+        ''|*[!0]*) continue ;;
     esac
     cat >&2 <<EOF
 ERROR: Deleting '${remote_ref#refs/heads/}' on the remote is not allowed (single-writer floor).

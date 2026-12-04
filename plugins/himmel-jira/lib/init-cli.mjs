@@ -40,11 +40,6 @@ if (args['write-env']) {
 if (args.discover) {
   const envFile = envFilePath(args['env-path']);
   loadEnvIntoProcess(envFile);
-  // No hardcoded HIMMEL/LUNA — resolve the project(s) to cache from config so
-  // the plugin is portable for users who don't work on himmel (mirrors the
-  // CLI's JIRA_PROJECT_KEY portability). resolveProjects honours
-  // --projects > JIRA_PROJECTS (comma-list) > JIRA_PROJECT_KEY. No project
-  // configured → fail loud, never silently default to HIMMEL.
   const projects = resolveProjects({ rawArg: args.projects, env: process.env });
   if (!projects.length) {
     console.error('no project configured: set JIRA_PROJECT_KEY (or JIRA_PROJECTS=A,B for several) in ~/.himmel/himmel.conf or your .env, then re-run');

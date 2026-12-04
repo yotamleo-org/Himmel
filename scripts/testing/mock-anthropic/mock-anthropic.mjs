@@ -112,6 +112,6 @@ const server = http.createServer((req, res) => {
 server.listen(0, "127.0.0.1", () => {
   const tmp = portFile + ".tmp";
   fs.writeFileSync(tmp, String(server.address().port) + "\n");
-  fs.renameSync(tmp, portFile); // atomic: a reader never sees a partial port
+  fs.renameSync(tmp, portFile);
 });
 for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => server.close(() => process.exit(0)));

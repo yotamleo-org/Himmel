@@ -44,12 +44,6 @@ import { ledgerPath } from './verify-return.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
-// Trailing consecutive verify-return PASS rows for branches under `<laneId>/`.
-// Note grammar (verify-return.mjs one-line contract):
-//   PASS <ticket> <branch>
-//   FAILED <ticket> <branch> <first-failed-check>
-// Rows from other flows, non-end rows, and malformed lines (including a
-// partial last line of an append-only file) are skipped, never fatal.
 export function trailingPasses(ledgerText, laneId) {
   let count = 0;
   for (const line of String(ledgerText ?? '').split('\n')) {
@@ -66,10 +60,6 @@ export function trailingPasses(ledgerText, laneId) {
   return count;
 }
 
-// One { lane, state } per registry lane. A gate is a positive finite
-// `readiness.passesRequired`; anything else (absent, zero, negative, NaN,
-// non-number) means ungated -> ready, so a malformed field can never down a
-// lane the registry did not clearly gate.
 export function laneStates(lanesJson, ledgerText) {
   const lanes = Array.isArray(lanesJson?.lanes) ? lanesJson.lanes : [];
   return lanes
@@ -83,13 +73,6 @@ export function laneStates(lanesJson, ledgerText) {
     });
 }
 
-// Remedy hints: a lane-id -> one-line fix, printed to STDERR
-// only. Never stdout: the guard (guard-implementor-dispatch.sh's lane_ready)
-// parses stdout with `while IFS=' ' read -r lid lstate` and then matches
-// `case "$state" in down)` verbatim - appending text to that line would
-// corrupt the match and silently fail-open a down lane to ready, defeating
-// the safety direction `down` exists for. A lane absent from this table gets
-// no hint; `down` alone on stdout still communicates SKIP correctly.
 export const REMEDY_HINTS = {
   claudex: 'bash scripts/setup/cli-proxy-lane.sh --status',
 };
@@ -104,8 +87,6 @@ function main() {
   try {
     lanesJson = JSON.parse(readFileSync(lanesPath, 'utf8'));
   } catch (e) {
-    // No registry -> no verdict. The consumer (the guard) fail-opens a
-    // non-zero exit to READY, preserving pre-1626 behaviour.
     process.stderr.write(`lane-readiness: cannot read registry ${lanesPath}: ${e.message}\n`);
     process.exitCode = 1;
     return;
@@ -114,8 +95,6 @@ function main() {
   try {
     ledgerText = readFileSync(ledgerPath(), 'utf8');
   } catch {
-    // Missing/unreadable ledger = no evidence of graduation; gated lanes
-    // resolve to down (safe: down only ever SKIPS a lane, it never refuses).
   }
   for (const { lane, state } of laneStates(lanesJson, ledgerText)) {
     process.stdout.write(`${lane} ${state}\n`);

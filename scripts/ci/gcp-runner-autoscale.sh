@@ -15,20 +15,17 @@ REPO="${GCP_RUNNERS_REPO:-yotamleo/Himmel}"
 GH="${GH:-gh}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNNERS="${GCP_AUTOSCALE_RUNNERS:-$HERE/gcp-runners.sh}"
-MAX_N=1  # keep equal to gcp-runners.sh: the proxy's 1 vCPU leaves room for one e2-standard-4 under the 8-vCPU CPUS pin
+MAX_N=1
 
 die() { echo "gcp-runner-autoscale: $1" >&2; exit "${2:-1}"; }
 
 var="$("$GH" variable get CI_GCP --repo "$REPO")" || die "could not read CI_GCP"
 [ "$var" = "on" ] || { echo "gcp-runner-autoscale: CI_GCP is '$var', nothing to do"; exit 0; }
 
-# A queued gcp job can sit in a run that is already in_progress (its other jobs started).
-# Only runs whose head is this repo count: a fork PR's run lists in the same endpoint and must
-# never make the pool spin up VMs on the project's credit.
 own='.workflow_runs[] | select(.head_repository.full_name == "'"$REPO"'") | .id'
 runs="$("$GH" api --paginate "repos/$REPO/actions/runs?status=queued&per_page=100" --jq "$own")" || die "could not list queued runs"
 running="$("$GH" api --paginate "repos/$REPO/actions/runs?status=in_progress&per_page=100" --jq "$own")" || die "could not list in-progress runs"
-runs="$(printf '%s\n%s\n' "$runs" "$running" | sort -u)"  # a run can move queued to in_progress between the two reads
+runs="$(printf '%s\n%s\n' "$runs" "$running" | sort -u)"
 depth=0
 while read -r id; do
     [ -n "$id" ] || continue

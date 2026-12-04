@@ -79,7 +79,6 @@ case "$mode" in
     diff)   cp "$arg" "$DIFF" ;;
 esac
 
-# Binary by content, not by attribute: the index blob git reports as -text.
 if [ "$mode" != "diff" ]; then
     git --literal-pathspecs -c core.quotePath=false ls-files --eol -- ${paths[@]+"${paths[@]}"} 2>/dev/null | awk 'index($0, "i/-text") == 1 { sub(/^[^\t]+\t/, ""); print }' > "$BIN" \
         || { echo "check-history-comments: git ls-files failed" >&2; exit 2; }

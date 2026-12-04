@@ -3,13 +3,8 @@ import { request, projectKey } from '../client.js';
 import { formatIssue } from '../output.js';
 import type { JiraIssue, JiraSearchResult } from '../types.js';
 
-// Local widening: with `--labels`, the search fields include `labels`, but
-// the shared JiraIssue type does not declare it, kept local rather than
-// touching types.ts, which this ticket's scope excludes.
 type IssueWithLabels = JiraIssue & { fields: JiraIssue['fields'] & { labels?: string[] } };
 
-// Planning and Ready sit between To Do and In Progress in the roadmap
-// workflow; without them those tickets vanish from the default list.
 const DEFAULT_STATUSES = ['To Do', 'Planning', 'Ready', 'In Progress'];
 
 /**
@@ -30,8 +25,6 @@ export function jqlStatusClause(statusArg: string | undefined): string {
     ? statusArg.split(',').map((s) => s.trim()).filter((s) => s.length > 0)
     : DEFAULT_STATUSES;
   if (parts.length === 0) {
-    // Empty after trim/filter (e.g. `--status ","`). Fall back to defaults
-    // rather than emitting `status in ()` which would be a JQL syntax error.
     parts.push(...DEFAULT_STATUSES);
   }
   const quoted = parts.map((s) => `"${s.replace(/"/g, '\\"')}"`).join(',');
@@ -109,9 +102,6 @@ export async function searchAllIssues(
 
   const issues: JiraIssue[] = [];
   let token: string | undefined;
-  // Guard against a Jira cursor that does not advance: a repeated nextPageToken
-  // paired with non-empty pages would otherwise loop forever, pushing duplicate
-  // issues until `target`. Track consumed tokens and fail loud on a repeat.
   const seenTokens = new Set<string>();
 
   do {
@@ -131,8 +121,6 @@ export async function searchAllIssues(
     );
     issues.push(...result.issues);
     token = result.nextPageToken;
-    // A page that returns nothing ends the walk even if a token came back.
-    // Without this an empty-but-tokened page would spin forever.
     if (result.issues.length === 0) break;
   } while (token !== undefined && issues.length < target);
 

@@ -31,11 +31,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/readiness-worker-test.XXXXXX")" || { echo "FAI
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 
-# TREE: a copy of the repo's scripts tree that is not a primary checkout. Its launcher, adapter and the seam guard are COPIES of the
-# real files (the same bytes); every other entry is a symlink, and scripts/lib is a real directory of symlinks, because the guard
-# resolves its root from its own lib directory. The adapter derives the project root the session hook binds its queue library to from
-# where it lives, and the launcher writes its own queue-lock path into the startup config, so all of them are the tree's; from here
-# HERE names the tree's chief-kit directory.
 TREE="$tmp/tree"; REAL_ROOT="$(cd "$HERE/../../.." && pwd -P)"
 mkdir -p "$TREE/scripts/handover/chief-kit" "$TREE/scripts/lib"
 for e in "$REAL_ROOT"/*; do b="${e##*/}"; [ "$b" = scripts ] || ln -s "$e" "$TREE/$b"; done
@@ -50,14 +45,13 @@ HERE="$TREE/scripts/handover/chief-kit"
 SCRIPT="$HERE/headed-arm-worker.sh"
 HEADED_ARM="$HERE/../headed-arm.sh"
 HOOK="$HERE/../../hooks/readiness-session.sh"
-PROJ="$(cd "$HERE/../../.." && pwd -P)"   # the project root Claude Code exports to the session hook as CLAUDE_PROJECT_DIR
+PROJ="$(cd "$HERE/../../.." && pwd -P)"
 QL="$(cd "$HERE/.." && pwd -P)/queue-lock.sh"
 
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 PAST=$(( $(date +%s) - 100 ))
 
-# --- the fixture world: every path and variable the launch could reach is pinned inside $tmp
 for v in WORKER_SESSION_LANE WORKER_SESSION_PROFILE WORKER_SESSION_ID WORKER_SESSION_CLAUDE_BIN HEADED_ARM_LAUNCHER HEADED_ARM_LAUNCHER_ENV \
     IMPL_GUARD_OK INLINE_IMPL_OK HIMMEL_CONSOLE_LEG WORKER_SESSION_REPO QUEUE_LOCK_SESSION_SCOPE QUEUE_LOCK_ON_BEHALF QUEUE_LOCK_FORCE_RELEASE \
     QUEUE_LOCK_TAKEOVER CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR WORKER_SESSION_READINESS_PORT WORKER_SESSION_READINESS_PRIMARY_CLI WORKER_SESSION_READINESS_FIXTURE; do unset "$v"; done
@@ -66,8 +60,6 @@ export HIMMEL_FLEET_SLOTS="$tmp/fleet-slots" HIMMELCTL_CACHE_DIR="$tmp/cache" HI
 export WORKER_SESSION_PRETRUST_HOME="$tmp/pretrust" HIMMEL_POLICY_FOLLOWS_HOME=1 HEADED_ARM_UNAME=Linux UNGUARDED_LAUNCH_OK=1
 mkdir -p "$HOME/.claude" "$HANDOVER_DIR/u/r" "$HIMMEL_FLEET_SLOTS" "$WORKER_SESSION_PRETRUST_HOME" "$tmp/repo" "$tmp/bin"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
-# this chain's own fixture root: the wrapper launches the role (whose delivery is not registered) only when every root,
-# binary and port it touches lives under a marked fixture root, and everything here lives under $tmp
 printf 'himmel-readiness-fixture-v1' > "$tmp/.himmel-readiness-fixture"; chmod 600 "$tmp/.himmel-readiness-fixture"
 printf '%s\n' '{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"bash scripts/handover/queue-lock.sh self-heartbeat"}]}]}}' > "$HOME/.claude/settings.json"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/bin/claude"; chmod 755 "$tmp/bin/claude"
@@ -77,7 +69,6 @@ printf '%s\n' "const a = process.argv.slice(2);" "if (a[0] === 'release' && a[1]
     "else if (a[0] === 'release' && a[1] === 'bucket-check') for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('IN ' + k + ' current=v1.1.3 via=mirror');" \
     "else process.exit(2);" > "$tmp/notcore.js"
 export BRIEF_LINT_JIRA_CLI="$tmp/notcore.js" HEADED_ARM_WORKER_WAKER="$tmp/waker.sh"
-# no run opens a real systemd scope or a real setsid
 mkdir -p "$tmp/sysd-bin"
 # shellcheck disable=SC2016  # the literal $ belong to the generated stub, not to this script
 printf '#!%s\nwhile [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n' "$(command -v bash)" > "$tmp/sysd-bin/systemd-run"
@@ -85,7 +76,7 @@ printf '#!%s\nexec "$@"\n' "$(command -v bash)" > "$tmp/sysd-bin/setsid"
 chmod 755 "$tmp/sysd-bin/systemd-run" "$tmp/sysd-bin/setsid"
 PATH="$tmp/sysd-bin:$PATH"
 
-launch() { # launch <n> [ENV=val ...]: one real readiness launch; sets D DOC RC SID A
+launch() {
     n="$1"; shift
     D="$tmp/run$n"; mkdir -p "$D/proc/9001" "$D/xdg-unused"
     DOC="$HANDOVER_DIR/u/r/readiness-v2.$n.0.md"
@@ -113,7 +104,7 @@ KONSOLE_EOF
 }
 attempts() { find "$XDG_RUNTIME_DIR/himmel-readiness" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort | tr '\n' ' '; }
 lock_status() { bash "$QL" status "$1" 2>/dev/null | tail -n 1; }
-session_start() { # session_start <id> [-]: the actual SessionStart: the hook JSON, with the session's own transcript unless "-", and the env a real session carries
+session_start() {
     local tr="$HOME/.claude/projects/p/$1.jsonl"
     if [ "${2-}" = - ]; then tr=""; else mkdir -p "$HOME/.claude/projects/p"; : > "$tr"; fi
     jq -cn --arg sid "$1" --arg tr "$tr" '{session_id:$sid,hook_event_name:"SessionStart",source:"startup"} + (if $tr == "" then {} else {transcript_path:$tr} end)' \
@@ -131,7 +122,7 @@ const startup = t.loadStartup(mcp.mcpServers.readiness.args[2]); // the adapter 
 const calls = [];
 const port = { addReadinessLabel: async (key, present) => { calls.push([key, present]); return { outcome: 'ok' }; } };
 const out = { check: await t.checkAdopted(startup) };
-out.label = await t.guardedLabel(startup, port, 'HIMMEL-1', true, Date.now() + 20000);
+out.label = await t.guardedLabel(startup, port, 'ACME-1', true, Date.now() + 20000);
 out.port_calls = calls.length;
 if (mode === 'finish') out.finish = await t.finishAttempt(startup);
 process.stdout.write(`${JSON.stringify(out)}\n`);
@@ -155,7 +146,6 @@ check "another session id: the hook exits 0, silent" "$HOOK_RC:$(cat "$tmp/hook.
 check "another session id: the lease is still the launcher's on-behalf lease and nothing is confirmed" \
     "$([ -e "$A/confirmation.json" ] && echo confirmed || echo none):$([ -e "$A/lease-token" ] && echo transport)" "none:transport"
 
-# --- 2b. the right id but no transcript adopts nothing: liveness comes from the session's own transcript
 session_start "$SID" -
 check "no transcript in the payload: the hook exits 0 and nothing is confirmed (the transport waits for the session or its cleanup)" \
     "$HOOK_RC:$([ -e "$A/confirmation.json" ] && echo confirmed || echo none):$([ -e "$A/lease-token" ] && echo transport)" "0:none:transport"
@@ -189,10 +179,8 @@ launch 3 HEADED_ARM_WORKER_TARGET="$tmp/fail-target.sh"
 check "a failed hand-off: the wrapper returns its status, the lease is free and no new attempt directory remains" \
     "$RC:$(lock_status "$DOC"):$([ "$(attempts)" = "$attempts_before" ] && echo unchanged || echo changed)" "5:free:unchanged"
 
-# --- 7. the launcher never refuses a session that did not start: the unadopted lease is released by the SessionEnd cleanup
 launch 4
 printf '{"session_id":"%s","hook_event_name":"SessionEnd"}' "$SID" | CLAUDE_PROJECT_DIR="$PROJ" bash "$HOOK" cleanup > "$tmp/hook.out" 2> "$tmp/hook.err"
-# the verb returns at once and a detached copy releases: wait for the removal with a bounded poll (20 s), never a fixed sleep
 w=0; while [ -e "$A" ] && [ "$w" -lt 200 ]; do sleep 0.1; w=$((w + 1)); done
 check "cleanup of a session that never adopted releases the transported token and removes the attempt" \
     "$(lock_status "$DOC"):$([ -e "$A" ] && echo present || echo gone)" "free:gone"

@@ -6,7 +6,7 @@ import { Command } from 'commander';
 
 vi.mock('../client.js', async () => {
   const actual = await vi.importActual<typeof import('../client.js')>('../client.js');
-  return { request: vi.fn(), projectKey: () => 'HIMMEL', baseUrl: actual.baseUrl };
+  return { request: vi.fn(), projectKey: () => 'ACME', baseUrl: actual.baseUrl };
 });
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 const ghPrs: Array<{ number: number; url: string; title: string }> = [];
@@ -75,7 +75,6 @@ describe('findTransition', () => {
   });
 });
 
-// Transition list copied from the live HIMMEL project (`jira transitions <key>`).
 const LIVE: JiraTransition[] = [
   { id: '11', name: 'To Do' },
   { id: '4', name: 'Backlog' },
@@ -131,8 +130,8 @@ describe('confirmed Done recovery', () => {
       if (method === 'POST') { done = true; posts++; throw new Error('fetch failed'); }
       return { fields: { status: { name: done ? 'Done' : 'To Do', statusCategory: { key: done ? 'done' : 'new' } }, labels: [] } };
     }) as typeof request;
-    expect((await transitionIssue('HIMMEL-1', 'Done', { version: false, recover: true }, req)).name).toBe('Done');
-    expect((await transitionIssue('HIMMEL-1', 'Done', { version: false, recover: true }, req)).name).toBe('Done');
+    expect((await transitionIssue('ACME-1', 'Done', { version: false, recover: true }, req)).name).toBe('Done');
+    expect((await transitionIssue('ACME-1', 'Done', { version: false, recover: true }, req)).name).toBe('Done');
     expect(posts).toBe(1);
   });
 
@@ -143,7 +142,7 @@ describe('confirmed Done recovery', () => {
   }) as typeof request;
 
   it('recovery: a transport failure that changed nothing keeps the original error in the diagnostic', async () => {
-    await expect(transitionIssue('HIMMEL-1', 'Done', { version: false, recover: true }, failing('Jira request timed out after 30000 ms: POST /issue/HIMMEL-1/transitions')))
+    await expect(transitionIssue('ACME-1', 'Done', { version: false, recover: true }, failing('Jira request timed out after 30000 ms: POST /issue/ACME-1/transitions')))
       .rejects.toThrow(/not changed.*timed out after 30000 ms/s);
   });
 
@@ -157,13 +156,13 @@ describe('confirmed Done recovery', () => {
         if (method === 'POST') throw original;
         return { fields: { status: { name: 'To Do' }, labels: [] } };
       }) as typeof request;
-      await expect(transitionIssue('HIMMEL-1', 'Done', { version: false, recover }, req)).rejects.toBe(original);
+      await expect(transitionIssue('ACME-1', 'Done', { version: false, recover }, req)).rejects.toBe(original);
       expect(calls.slice(calls.findIndex((c) => c.startsWith('POST')) + 1)).toEqual([]);
     }
   });
 
   it('an ordinary caller gets the transport error and no recovery', async () => {
-    await expect(transitionIssue('HIMMEL-1', 'Done', { version: false }, failing('fetch failed', 'Done'))).rejects.toThrow('fetch failed');
+    await expect(transitionIssue('ACME-1', 'Done', { version: false }, failing('fetch failed', 'Done'))).rejects.toThrow('fetch failed');
   });
 
   it('an ordinary already-Done ticket is still TransitionNotFound; only recovery treats it as met', async () => {
@@ -171,8 +170,8 @@ describe('confirmed Done recovery', () => {
       if (path.endsWith('/transitions') && method === 'GET') return { transitions: [] };
       return { fields: { status: { name: 'Done', statusCategory: { key: 'done' } }, labels: [] } };
     }) as typeof request;
-    await expect(transitionIssue('HIMMEL-1', 'Done', { version: false }, req)).rejects.toThrow(/not found/);
-    expect((await transitionIssue('HIMMEL-1', 'Done', { version: false, recover: true }, req)).name).toBe('Done');
+    await expect(transitionIssue('ACME-1', 'Done', { version: false }, req)).rejects.toThrow(/not found/);
+    expect((await transitionIssue('ACME-1', 'Done', { version: false, recover: true }, req)).name).toBe('Done');
   });
 
   it('recovery with the ticket already at the requested status writes nothing (KEEP on To Do)', async () => {
@@ -182,7 +181,7 @@ describe('confirmed Done recovery', () => {
       if (path.endsWith('/transitions') && method === 'GET') return { transitions: LIVE };
       return { fields: { status: { name: 'To Do', statusCategory: { key: 'new' } }, labels: [] } };
     }) as typeof request;
-    expect((await transitionIssue('HIMMEL-1', 'To Do', { version: false, recover: true }, req)).name).toBe('To Do');
+    expect((await transitionIssue('ACME-1', 'To Do', { version: false, recover: true }, req)).name).toBe('To Do');
     expect(calls.some((c) => c.startsWith('POST'))).toBe(false);
   });
 });
@@ -196,43 +195,43 @@ describe('transition to Done stamps the current fixVersion', () => {
 
   it('sets the earliest unreleased version on a versionless ticket', async () => {
     wire([]);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(1);
-    expect(puts()[0][1]).toBe('/issue/HIMMEL-1');
+    expect(puts()[0][1]).toBe('/issue/ACME-1');
     expect(JSON.stringify(puts()[0][2])).toContain('v1.1.3');
   });
 
   it('prints a browse: line with the site URL after the status line', async () => {
     vi.stubEnv('JIRA_BASE_URL', 'https://station.atlassian.net');
     wire([{ name: 'v1.1.2' }]);
-    await run('HIMMEL-1', 'Done');
-    expect(console.log).toHaveBeenCalledWith('browse: https://station.atlassian.net/browse/HIMMEL-1');
+    await run('ACME-1', 'Done');
+    expect(console.log).toHaveBeenCalledWith('browse: https://station.atlassian.net/browse/ACME-1');
     vi.unstubAllEnvs();
   });
 
   it('stamp names transition-stamp', async () => {
     wire([]);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(1);
     expect(puts()[0][3]).toBe('transition-stamp');
   });
 
   it('--no-version leaves it empty', async () => {
     wire([]);
-    await run('HIMMEL-1', 'Done', '--no-version');
+    await run('ACME-1', 'Done', '--no-version');
     expect(puts()).toHaveLength(0);
   });
 
   it('keeps a version the ticket already has', async () => {
     wire([{ name: 'v1.1.2' }]);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
   });
 
   it('does not stamp a Closed or wont-do close', async () => {
     wire([]);
-    await run('HIMMEL-1', 'Closed');
-    await run('HIMMEL-1', 'wont do');
+    await run('ACME-1', 'Closed');
+    await run('ACME-1', 'wont do');
     expect(puts()).toHaveLength(0);
   });
 
@@ -243,13 +242,13 @@ describe('transition to Done stamps the current fixVersion', () => {
       if (method === 'PUT') throw new Error('edit rejected');
       return base(method, path, body);
     });
-    await expect(run('HIMMEL-1', 'Done')).rejects.toThrow('edit rejected');
+    await expect(run('ACME-1', 'Done')).rejects.toThrow('edit rejected');
     expect(mockRequest.mock.calls.some((c) => c[0] === 'POST')).toBe(false);
   });
 
   it('does not stamp a non-Done transition', async () => {
     wire([]);
-    await run('HIMMEL-1', 'In Progress');
+    await run('ACME-1', 'In Progress');
     expect(puts()).toHaveLength(0);
   });
 
@@ -258,14 +257,14 @@ describe('transition to Done stamps the current fixVersion', () => {
     const base = mockRequest.getMockImplementation()!;
     mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) =>
       method === 'POST' && path.endsWith('/transitions') ? {} : base(method, path, body));
-    await expect(run('HIMMEL-1', 'In Progress')).rejects.toThrow(/status was not changed.*'In Progress'.*'To Do'/s);
+    await expect(run('ACME-1', 'In Progress')).rejects.toThrow(/status was not changed.*'In Progress'.*'To Do'/s);
   });
 });
 
 describe('transition to Done respects the intake gate of a frozen version', () => {
   const FROZEN = [
     { id: '1', name: 'v1.1.2', released: true },
-    { id: '2', name: 'v1.1.3', released: false, description: 'frozen: 2026-10-20\nfrozen-keys: HIMMEL-2, HIMMEL-3' },
+    { id: '2', name: 'v1.1.3', released: false, description: 'frozen: 2026-10-20\nfrozen-keys: ACME-2, ACME-3' },
   ];
   let dir: string;
   const saved = process.env['HIMMEL_ADMISSIONS_LEDGER'];
@@ -290,13 +289,13 @@ describe('transition to Done respects the intake gate of a frozen version', () =
 
   it('a ticket with no ledger row and no merged PR is no longer stamped into the frozen version', async () => {
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
     expect(process.exitCode).toBe(3);
   });
 
   it('a deferred ticket closes unstamped, fails loudly on stderr and exits 3', async () => {
-    const key = 'HIMMEL-1';
+    const key = 'ACME-1';
     ledger({ ts: 't', version: 'v1.1.3', key, kind: 'deferral', actor: 'a' });
     wire([], FROZEN);
     await run(key, 'Done');
@@ -307,50 +306,50 @@ describe('transition to Done respects the intake gate of a frozen version', () =
   });
 
   it('stamps a frozen version on a ticket with an admission row', async () => {
-    ledger({ ts: 't', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'rm-admit', actor: 'a' });
+    ledger({ ts: 't', version: 'v1.1.3', key: 'ACME-1', kind: 'rm-admit', actor: 'a' });
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(1);
   });
 
   it('stamps a frozen version on a ticket in its frozen set', async () => {
     wire([], FROZEN);
-    await run('HIMMEL-2', 'Done');
+    await run('ACME-2', 'Done');
     expect(puts()).toHaveLength(1);
   });
 
   it('a removal row after an admission withdraws the ruling, and a later admission restores it', async () => {
     ledger(
-      { ts: 't1', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'rm-admit', actor: 'a' },
-      { ts: 't2', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'rm-remove', actor: 'a' },
+      { ts: 't1', version: 'v1.1.3', key: 'ACME-1', kind: 'rm-admit', actor: 'a' },
+      { ts: 't2', version: 'v1.1.3', key: 'ACME-1', kind: 'rm-remove', actor: 'a' },
     );
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
     ledger(
-      { ts: 't1', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'rm-admit', actor: 'a' },
-      { ts: 't2', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'rm-remove', actor: 'a' },
-      { ts: 't3', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'rm-admit', actor: 'a' },
+      { ts: 't1', version: 'v1.1.3', key: 'ACME-1', kind: 'rm-admit', actor: 'a' },
+      { ts: 't2', version: 'v1.1.3', key: 'ACME-1', kind: 'rm-remove', actor: 'a' },
+      { ts: 't3', version: 'v1.1.3', key: 'ACME-1', kind: 'rm-admit', actor: 'a' },
     );
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(1);
   });
 
   it('a deferral row after an admission withdraws the ruling', async () => {
     ledger(
-      { ts: 't1', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'rm-admit', actor: 'a' },
-      { ts: 't2', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'deferral', actor: 'a' },
+      { ts: 't1', version: 'v1.1.3', key: 'ACME-1', kind: 'rm-admit', actor: 'a' },
+      { ts: 't2', version: 'v1.1.3', key: 'ACME-1', kind: 'deferral', actor: 'a' },
     );
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
   });
 
   it('a deferral row is not a ruling in', async () => {
-    ledger({ ts: 't', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'deferral', actor: 'a' });
+    ledger({ ts: 't', version: 'v1.1.3', key: 'ACME-1', kind: 'deferral', actor: 'a' });
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
   });
 });
@@ -358,7 +357,7 @@ describe('transition to Done respects the intake gate of a frozen version', () =
 describe('a versionless Done close into a frozen release goes through the release manager', () => {
   const FROZEN = [
     { id: '1', name: 'v1.1.2', released: true },
-    { id: '2', name: 'v1.1.3', released: false, description: 'frozen: 2026-10-20\nfrozen-keys: HIMMEL-2' },
+    { id: '2', name: 'v1.1.3', released: false, description: 'frozen: 2026-10-20\nfrozen-keys: ACME-2' },
   ];
   let dir: string;
   let errs: string[];
@@ -391,7 +390,7 @@ describe('a versionless Done close into a frozen release goes through the releas
     const walk = (d: string) => {
       for (const e of readdirSync(d, { withFileTypes: true })) {
         if (e.isDirectory()) walk(join(d, e.name));
-        else found.push(...readFileSync(join(d, e.name), 'utf8').split('\n').filter((l) => l.includes('"INTAKE"') && l.includes('"HIMMEL-1"')));
+        else found.push(...readFileSync(join(d, e.name), 'utf8').split('\n').filter((l) => l.includes('"INTAKE"') && l.includes('"ACME-1"')));
       }
     };
     walk(join(dir, 'state'));
@@ -399,70 +398,70 @@ describe('a versionless Done close into a frozen release goes through the releas
   };
 
   it('RED: with a merged PR it stamps the version, files the INTAKE with the PR as evidence and prints the request id', async () => {
-    ghPrs.push({ number: 4242, url: 'https://github.com/o/r/pull/4242', title: 'fix(jira): [HIMMEL-1] the close' });
+    ghPrs.push({ number: 4242, url: 'https://github.com/o/r/pull/4242', title: 'fix(jira): [ACME-1] the close' });
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(1);
     expect(intakeRows()).toHaveLength(1);
     expect(intakeRows()[0]).toContain('pull/4242');
-    expect(errs.join('\n')).toMatch(/INTAKE queued for HIMMEL-1 as REQ Q-R1-\d+/);
+    expect(errs.join('\n')).toMatch(/INTAKE queued for ACME-1 as REQ Q-R1-\d+/);
   });
 
   it('RED: a merged PR whose title only shares the key\'s words is not the key\'s PR', async () => {
-    ghPrs.push({ number: 77, url: 'https://github.com/o/r/pull/77', title: 'fix: [HIMMEL-12] retry 1 time' });
-    ghPrs.push({ number: 78, url: 'https://github.com/o/r/pull/78', title: 'fix: [HIMMEL-10] other' });
+    ghPrs.push({ number: 77, url: 'https://github.com/o/r/pull/77', title: 'fix: [ACME-12] retry 1 time' });
+    ghPrs.push({ number: 78, url: 'https://github.com/o/r/pull/78', title: 'fix: [ACME-10] other' });
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
     expect(intakeRows()).toHaveLength(0);
     expect(process.exitCode).toBe(3);
   });
 
   it('RED: an INTAKE that cannot be filed closes unstamped with the request line and exits 3', async () => {
-    ghPrs.push({ number: 4242, url: 'https://github.com/o/r/pull/4242', title: 'fix(jira): [HIMMEL-1] the close' });
+    ghPrs.push({ number: 4242, url: 'https://github.com/o/r/pull/4242', title: 'fix(jira): [ACME-1] the close' });
     vi.stubEnv('HIMMEL_RELEASE_MANAGER', '1');
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
     expect(intakeRows()).toHaveLength(0);
     expect(mockRequest.mock.calls.some((c) => c[0] === 'POST' && String(c[1]).endsWith('/transitions'))).toBe(true);
-    expect(errs.join('\n')).toMatch(/could not be filed .*jira release request R1 --verb INTAKE --key HIMMEL-1 --to v1\.1\.3/);
+    expect(errs.join('\n')).toMatch(/could not be filed .*jira release request R1 --verb INTAKE --key ACME-1 --to v1\.1\.3/);
     expect(process.exitCode).toBe(3);
   });
 
   it('RED: a reopened ticket the mirror still holds as Done outside the release files its INTAKE with its merged PR', async () => {
-    const mirror = join(dir, 'home', '.himmel', 'state', 'jira-mirror', 'HIMMEL');
+    const mirror = join(dir, 'home', '.himmel', 'state', 'jira-mirror', 'ACME');
     mkdirSync(mirror, { recursive: true });
     writeFileSync(join(mirror, '.cursor.json'), JSON.stringify({ lastSync: '2026-10-23T00:00:00Z' }));
-    writeFileSync(join(mirror, 'HIMMEL-1.md'), '---\nkey: "HIMMEL-1"\nstatus: "Done"\nresolution: "Done"\ntype: "Task"\npriority: "Medium"\nfixVersions: ["v1.1.2"]\n---\n');
+    writeFileSync(join(mirror, 'ACME-1.md'), '---\nkey: "ACME-1"\nstatus: "Done"\nresolution: "Done"\ntype: "Task"\npriority: "Medium"\nfixVersions: ["v1.1.2"]\n---\n');
     vi.stubEnv('HOME', join(dir, 'home'));
-    vi.stubEnv('JIRA_PROJECT_KEY', 'HIMMEL');
-    ghPrs.push({ number: 4242, url: 'https://github.com/o/r/pull/4242', title: 'fix(jira): [HIMMEL-1] the close' });
+    vi.stubEnv('JIRA_PROJECT_KEY', 'ACME');
+    ghPrs.push({ number: 4242, url: 'https://github.com/o/r/pull/4242', title: 'fix(jira): [ACME-1] the close' });
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(intakeRows()).toHaveLength(1);
     expect(puts()).toHaveLength(1);
   });
 
   it('RED: with no merged PR it writes no version, closes, and prints the release request line', async () => {
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
     expect(intakeRows()).toHaveLength(0);
-    expect(errs.join('\n')).toMatch(/jira release request R1 --verb INTAKE --key HIMMEL-1 --to v1\.1\.3 --why/);
+    expect(errs.join('\n')).toMatch(/jira release request R1 --verb INTAKE --key ACME-1 --to v1\.1\.3 --why/);
     expect(process.exitCode).toBe(3);
   });
 
   it('control: a key in the frozen set is stamped with no request', async () => {
     wire([], FROZEN);
-    await run('HIMMEL-2', 'Done');
+    await run('ACME-2', 'Done');
     expect(puts()).toHaveLength(1);
     expect(intakeRows()).toHaveLength(0);
   });
 
   it('control: --no-version writes nothing and asks nothing', async () => {
     wire([], FROZEN);
-    await run('HIMMEL-1', 'Done', '--no-version');
+    await run('ACME-1', 'Done', '--no-version');
     expect(puts()).toHaveLength(0);
     expect(intakeRows()).toHaveLength(0);
   });
@@ -475,7 +474,7 @@ describe('a Done close folds a ticket held in a later unreleased version into th
     { id: '3', name: 'v1.1.4', released: false, releaseDate: '2026-12-01' },
     { id: '4', name: 'v1.1.3', released: false, releaseDate: '2026-11-20' },
   ];
-  const FROZEN = OPEN.map((v) => (v.name === 'v1.1.3' ? { ...v, description: 'frozen: 2026-11-01\nfrozen-keys: HIMMEL-2' } : v));
+  const FROZEN = OPEN.map((v) => (v.name === 'v1.1.3' ? { ...v, description: 'frozen: 2026-11-01\nfrozen-keys: ACME-2' } : v));
   let dir: string;
   let held: string[];
   let out: string[];
@@ -533,7 +532,7 @@ describe('a Done close folds a ticket held in a later unreleased version into th
     const walk = (d: string) => {
       for (const e of readdirSync(d, { withFileTypes: true })) {
         if (e.isDirectory()) walk(join(d, e.name));
-        else found.push(...readFileSync(join(d, e.name), 'utf8').split('\n').filter((l) => l.includes('"INTAKE"') && l.includes('"HIMMEL-1"')));
+        else found.push(...readFileSync(join(d, e.name), 'utf8').split('\n').filter((l) => l.includes('"INTAKE"') && l.includes('"ACME-1"')));
       }
     };
     if (existsSync(join(dir, 'state'))) walk(join(dir, 'state'));
@@ -542,82 +541,82 @@ describe('a Done close folds a ticket held in a later unreleased version into th
 
   it('RED: a ticket held in a later unreleased version ends holding the current version only, and says so on one line', async () => {
     wireFold(['v1.1.4'], OPEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(held).toEqual(['v1.1.3']);
     expect(puts().map((c) => c[3])).toEqual(['transition-stamp', 'transition-stamp']);
-    expect(out.filter((l) => /^HIMMEL-1 fixVersion \+v1\.1\.3 -v1\.1\.4 /.test(l))).toHaveLength(1);
+    expect(out.filter((l) => /^ACME-1 fixVersion \+v1\.1\.3 -v1\.1\.4 /.test(l))).toHaveLength(1);
     expect(process.exitCode ?? 0).toBe(0);
   });
 
   it('RED: the current version is the earliest unreleased by release date, not by list order', async () => {
     wireFold(['v1.1.4'], OPEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(held).not.toContain('v1.1.4');
     expect(held).toContain('v1.1.3');
   });
 
   it('RED: a held released version and a held archived version are kept', async () => {
     wireFold(['v1.1.2', 'v1.0.0', 'v1.1.4'], OPEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect([...held].sort()).toEqual(['v1.0.0', 'v1.1.2', 'v1.1.3']);
   });
 
   it('control: a ticket already holding the current version is not touched', async () => {
     wireFold(['v1.1.3'], OPEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
   });
 
   it('control: a ticket holding only released or archived versions is not touched', async () => {
     wireFold(['v1.1.2', 'v1.0.0'], OPEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
   });
 
   it('RED: a ticket holding both the current and a later version drops the later one', async () => {
     wireFold(['v1.1.3', 'v1.1.4'], OPEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(held).toEqual(['v1.1.3']);
   });
 
   it('control: --no-version folds nothing', async () => {
     wireFold(['v1.1.4'], OPEN);
-    await run('HIMMEL-1', 'Done', '--no-version');
+    await run('ACME-1', 'Done', '--no-version');
     expect(puts()).toHaveLength(0);
     expect(held).toEqual(['v1.1.4']);
   });
 
   it('control: a non-Done close folds nothing', async () => {
     wireFold(['v1.1.4'], OPEN);
-    await run('HIMMEL-1', 'In Progress');
-    await run('HIMMEL-1', 'Closed');
-    await run('HIMMEL-1', 'wont do');
+    await run('ACME-1', 'In Progress');
+    await run('ACME-1', 'Closed');
+    await run('ACME-1', 'wont do');
     expect(puts()).toHaveLength(0);
   });
 
   it('RED: a frozen current version the ticket is deferred out of is not written, and the skip is one printed line', async () => {
-    ledger({ ts: 't', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'deferral', actor: 'a' });
+    ledger({ ts: 't', version: 'v1.1.3', key: 'ACME-1', kind: 'deferral', actor: 'a' });
     wireFold(['v1.1.4'], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
     expect(held).toEqual(['v1.1.4']);
     expect(mockRequest.mock.calls.some((c) => c[0] === 'POST' && String(c[1]).endsWith('/transitions'))).toBe(true);
-    expect(out.filter((l) => /^HIMMEL-1 keeps v1\.1\.4: .*deferral/.test(l))).toHaveLength(1);
+    expect(out.filter((l) => /^ACME-1 keeps v1\.1\.4: .*deferral/.test(l))).toHaveLength(1);
     expect(process.exitCode ?? 0).toBe(0);
   });
 
   it('RED: a rm-remove row is skipped the same way', async () => {
-    ledger({ ts: 't', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'rm-remove', actor: 'a' });
+    ledger({ ts: 't', version: 'v1.1.3', key: 'ACME-1', kind: 'rm-remove', actor: 'a' });
     wireFold(['v1.1.4'], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
-    expect(out.filter((l) => /^HIMMEL-1 keeps v1\.1\.4: .*rm-remove/.test(l))).toHaveLength(1);
+    expect(out.filter((l) => /^ACME-1 keeps v1\.1\.4: .*rm-remove/.test(l))).toHaveLength(1);
   });
 
   it('RED: a frozen current version the ticket is not admitted to files the INTAKE with the merged PR, then folds', async () => {
-    ghPrs.push({ number: 4242, url: 'https://github.com/o/r/pull/4242', title: 'fix(jira): [HIMMEL-1] the close' });
+    ghPrs.push({ number: 4242, url: 'https://github.com/o/r/pull/4242', title: 'fix(jira): [ACME-1] the close' });
     wireFold(['v1.1.4'], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(intakeRows()).toHaveLength(1);
     expect(intakeRows()[0]).toContain('pull/4242');
     expect(held).toEqual(['v1.1.3']);
@@ -625,23 +624,23 @@ describe('a Done close folds a ticket held in a later unreleased version into th
 
   it('RED: a frozen current version with no merged PR to file the INTAKE leaves the held version and prints the request line', async () => {
     wireFold(['v1.1.4'], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
     expect(intakeRows()).toHaveLength(0);
-    expect(out.filter((l) => /^HIMMEL-1 keeps v1\.1\.4: .*jira release request R1 --verb INTAKE --key HIMMEL-1 --to v1\.1\.3/.test(l))).toHaveLength(1);
+    expect(out.filter((l) => /^ACME-1 keeps v1\.1\.4: .*jira release request R1 --verb INTAKE --key ACME-1 --to v1\.1\.3/.test(l))).toHaveLength(1);
   });
 
   it('control: a key in the frozen set folds with no request', async () => {
     wireFold(['v1.1.4'], FROZEN);
-    await run('HIMMEL-2', 'Done');
+    await run('ACME-2', 'Done');
     expect(held).toEqual(['v1.1.3']);
     expect(intakeRows()).toHaveLength(0);
   });
 
   it('control: a frozen current version with an admission row folds', async () => {
-    ledger({ ts: 't', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'rm-admit', actor: 'a' });
+    ledger({ ts: 't', version: 'v1.1.3', key: 'ACME-1', kind: 'rm-admit', actor: 'a' });
     wireFold(['v1.1.4'], FROZEN);
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(held).toEqual(['v1.1.3']);
   });
 
@@ -652,10 +651,10 @@ describe('a Done close folds a ticket held in a later unreleased version into th
       if (method === 'GET' && path.endsWith('/versions')) throw new Error('HTTP 503');
       return base(method, path, body);
     });
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(puts()).toHaveLength(0);
     expect(mockRequest.mock.calls.some((c) => c[0] === 'POST' && String(c[1]).endsWith('/transitions'))).toBe(true);
-    expect(errs.join('\n')).toMatch(/^WARN HIMMEL-1 keeps v1\.1\.4: the version list could not be read \(HTTP 503\)/m);
+    expect(errs.join('\n')).toMatch(/^WARN ACME-1 keeps v1\.1\.4: the version list could not be read \(HTTP 503\)/m);
   });
 
   it('a failed add leaves the later version in place and the close still lands', async () => {
@@ -665,10 +664,10 @@ describe('a Done close folds a ticket held in a later unreleased version into th
       if (method === 'PUT') throw new Error('edit rejected');
       return base(method, path, body);
     });
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(held).toEqual(['v1.1.4']);
     expect(mockRequest.mock.calls.some((c) => c[0] === 'POST' && String(c[1]).endsWith('/transitions'))).toBe(true);
-    expect(errs.join('\n')).toMatch(/^WARN HIMMEL-1 .*v1\.1\.4.*edit rejected/m);
+    expect(errs.join('\n')).toMatch(/^WARN ACME-1 .*v1\.1\.4.*edit rejected/m);
   });
 
   describe('with the leave check on a release declaring v1.1.3 and v1.1.4', () => {
@@ -677,7 +676,7 @@ describe('a Done close folds a ticket held in a later unreleased version into th
       own.clear();
       vi.stubEnv('HOME', join(dir, 'home'));
       mkdirSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror'), { recursive: true });
-      writeFileSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror', 'HIMMEL.versions.tsv'), 'v1.1.2\ttrue\t\tfalse\nv1.1.3\tfalse\t\tfalse\nv1.1.4\tfalse\t\tfalse\nv1.1.5\tfalse\t\tfalse\n');
+      writeFileSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror', 'ACME.versions.tsv'), 'v1.1.2\ttrue\t\tfalse\nv1.1.3\tfalse\t\tfalse\nv1.1.4\tfalse\t\tfalse\nv1.1.5\tfalse\t\tfalse\n');
       const { registerRelease } = await import('./release.js');
       const p = new Command();
       p.exitOverride();
@@ -691,7 +690,7 @@ describe('a Done close folds a ticket held in a later unreleased version into th
       mockRequest.mockImplementation(async (method: string, path: string, body?: unknown, writer?: string, opts?: { leave?: Leave }) => {
         if (method === 'PUT') {
           const after = requestedSet(held, body);
-          const verdict = leaveGate({ key: 'HIMMEL-1', before: held, after, mechanism: mechanismOf(writer), leave: opts?.leave, ownAdds: own }, declsFor('HIMMEL-1'));
+          const verdict = leaveGate({ key: 'ACME-1', before: held, after, mechanism: mechanismOf(writer), leave: opts?.leave, ownAdds: own }, declsFor('ACME-1'));
           if (!verdict.ok) throw new Error(verdict.reason);
           for (const v of after ?? []) if (!held.includes(v)) own.add(v);
         }
@@ -701,7 +700,7 @@ describe('a Done close folds a ticket held in a later unreleased version into th
 
     it('the Done-close fold v1.1.4 to v1.1.3 passes the check under rule (1)', async () => {
       checked(['v1.1.4'], OPEN);
-      await run('HIMMEL-1', 'Done');
+      await run('ACME-1', 'Done');
       expect(held).toEqual(['v1.1.3']);
       expect(process.exitCode ?? 0).toBe(0);
     });
@@ -709,9 +708,9 @@ describe('a Done close folds a ticket held in a later unreleased version into th
     it('with a Jira current that is not the declared current, the close prints the refusal, keeps v1.1.4, closes and exits 0', async () => {
       const disagreeing = [...OPEN, { id: '5', name: 'v1.1.5', released: false, releaseDate: '2026-11-10' }];
       checked(['v1.1.4'], disagreeing);
-      await run('HIMMEL-1', 'Done');
+      await run('ACME-1', 'Done');
       expect(held).toContain('v1.1.4');
-      expect(errs.join('\n')).toMatch(/^WARN HIMMEL-1 fold from v1\.1\.4 to v1\.1\.5 did not finish \(HIMMEL-1: the Fix Version write is refused/m);
+      expect(errs.join('\n')).toMatch(/^WARN ACME-1 fold from v1\.1\.4 to v1\.1\.5 did not finish \(ACME-1: the Fix Version write is refused/m);
       expect(mockRequest.mock.calls.some((c) => c[0] === 'POST' && String(c[1]).endsWith('/transitions'))).toBe(true);
       expect(process.exitCode ?? 0).toBe(0);
     });
@@ -762,7 +761,7 @@ describe('a Done-category close removes the phase label', () => {
   });
 
   it('a close to Done of a phase:sliced ticket sends the swap to none after the status read-back and exits 0', async () => {
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(labelPuts()).toHaveLength(1);
     expect(labelPuts()[0][2]).toEqual({ update: { labels: [{ remove: 'phase:sliced' }] } });
     const post = mockRequest.mock.calls.findIndex((c) => c[0] === 'POST');
@@ -773,29 +772,29 @@ describe('a Done-category close removes the phase label', () => {
   });
 
   it('a close to Closed (statusCategory done) clears the label too', async () => {
-    await run('HIMMEL-1', 'Closed');
+    await run('ACME-1', 'Closed');
     expect(labelPuts()).toHaveLength(1);
     expect(labels).toEqual(['standalone']);
   });
 
   it('a move to In Progress (statusCategory indeterminate) sends no label update', async () => {
     status = 'To Do';
-    await run('HIMMEL-1', 'In Progress');
+    await run('ACME-1', 'In Progress');
     expect(labelPuts()).toHaveLength(0);
   });
 
   it('a failing label PUT keeps exit 0 and prints the WARN', async () => {
     failLabelPut = true;
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(process.exitCode ?? 0).toBe(0);
-    expect(errs.join('\n')).toMatch(/^WARN HIMMEL-1 closed with phase:sliced still on it \(/m);
+    expect(errs.join('\n')).toMatch(/^WARN ACME-1 closed with phase:sliced still on it \(/m);
   });
 
   it('an unstamped close with a failing clear still exits 3 and prints both the FAIL and the WARN line', async () => {
-    writeFileSync(join(dir, 'admissions-ledger.jsonl'), JSON.stringify({ ts: 't', version: 'v1.1.3', key: 'HIMMEL-1', kind: 'deferral', actor: 'a' }) + '\n');
+    writeFileSync(join(dir, 'admissions-ledger.jsonl'), JSON.stringify({ ts: 't', version: 'v1.1.3', key: 'ACME-1', kind: 'deferral', actor: 'a' }) + '\n');
     const frozen = [
       { id: '1', name: 'v1.1.2', released: true },
-      { id: '2', name: 'v1.1.3', released: false, description: 'frozen: 2026-10-20\nfrozen-keys: HIMMEL-2' },
+      { id: '2', name: 'v1.1.3', released: false, description: 'frozen: 2026-10-20\nfrozen-keys: ACME-2' },
     ];
     const base = mockRequest.getMockImplementation()!;
     mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
@@ -804,25 +803,25 @@ describe('a Done-category close removes the phase label', () => {
       return base(method, path, body);
     });
     failLabelPut = true;
-    await run('HIMMEL-1', 'Done');
+    await run('ACME-1', 'Done');
     expect(process.exitCode).toBe(3);
     expect(errs.join('\n')).toMatch(/^FAIL \S+ closed with no fixVersion/m);
-    expect(errs.join('\n')).toMatch(/^WARN HIMMEL-1 closed with phase:sliced still on it/m);
+    expect(errs.join('\n')).toMatch(/^WARN ACME-1 closed with phase:sliced still on it/m);
   });
 
   it('jira move closes its source through transitionIssue, which prints the same WARN', async () => {
     const { transitionIssue } = await import('./transition.js');
     failLabelPut = true;
-    const r = await transitionIssue('HIMMEL-1', 'Done', { version: false });
+    const r = await transitionIssue('ACME-1', 'Done', { version: false });
     expect(r.phaseLeft).toBe('phase:sliced');
-    expect(errs.join('\n')).toMatch(/^WARN HIMMEL-1 closed with phase:sliced still on it/m);
+    expect(errs.join('\n')).toMatch(/^WARN ACME-1 closed with phase:sliced still on it/m);
   });
 });
 
 describe('keep record gate', () => {
   const RULINGS = fileURLToPath(new URL('../../../handover/chief-kit/rulings-in-force.sh', import.meta.url));
-  const WONTDO = 'HIMMEL-1-2026-11-29-wontdo';
-  const REFS = [WONTDO, `${WONTDO}-2`, 'HIMMEL-1-2026-11-01-wontdo', 'HIMMEL-1-2026-11-29-keep', 'HIMMEL-11-2026-11-29-wontdo', 'HIMMEL-2-2026-11-29-wontdo'];
+  const WONTDO = 'ACME-1-2026-11-29-wontdo';
+  const REFS = [WONTDO, `${WONTDO}-2`, 'ACME-1-2026-11-01-wontdo', 'ACME-1-2026-11-29-keep', 'ACME-11-2026-11-29-wontdo', 'ACME-2-2026-11-29-wontdo'];
   const CATEGORY: Record<string, string> = { 'To Do': 'new', Backlog: 'new', 'In Progress': 'indeterminate' };
   const CITES = 'Authority: operator O-v1.1.3-0156. Audit copy; the release ledger is the record.';
   type Listed = JiraTransition & { to?: { name: string } };
@@ -911,7 +910,7 @@ describe('keep record gate', () => {
 
   it('K0: the real find lists the fixture disposition bound to the ticket', () => {
     const { root } = keepFixture();
-    const found = spawnSync('bash', [RULINGS, 'find', '--bucket', root, '--ticket', 'HIMMEL-1'], { encoding: 'utf8' });
+    const found = spawnSync('bash', [RULINGS, 'find', '--bucket', root, '--ticket', 'ACME-1'], { encoding: 'utf8' });
     expect(found.status).toBe(0);
     expect(found.stdout.split('\n').some((l) => l.startsWith(`${WONTDO} 2026-11-29 in-force `))).toBe(true);
   });
@@ -919,14 +918,14 @@ describe('keep record gate', () => {
   it('K1: a wont do close of a ticket whose comment cites an operator keep is refused and not sent', async () => {
     keepFixture();
     wireKeep({ comments: [note(CITES)] });
-    await run('HIMMEL-1', 'wont do');
+    await run('ACME-1', 'wont do');
     expect(moves()).toHaveLength(0);
     expect(process.exitCode).toBe(4);
     expect(errs.join('\n')).toBe([
-      'REFUSED HIMMEL-1 → wont do: an operator record names this ticket.',
+      'REFUSED ACME-1 → wont do: an operator record names this ticket.',
       '  keep record: comment 2026-11-15T10:00:00.000+0100 cites O-v1.1.3-0156',
       "Dropping operator scope is the operator's call. Record the operator's words for this ticket:",
-      '  rulings-in-force.sh dispose new --bucket <bucket> --key HIMMEL-1 --label wontdo --words-file <file>',
+      '  rulings-in-force.sh dispose new --bucket <bucket> --key ACME-1 --label wontdo --words-file <file>',
       '  rulings-in-force.sh dispose --bucket <bucket> --ref <ref> --line "<one line>"',
       'then pass --ruling <ref>. The transition was not sent.',
     ].join('\n'));
@@ -938,7 +937,7 @@ describe('keep record gate', () => {
     out.length = 0;
     process.exitCode = undefined;
     wireKeep(wired);
-    await run('HIMMEL-1', ...args);
+    await run('ACME-1', ...args);
     return { code: process.exitCode ?? 0, err: errs.join('\n'), out: [...out], posts: moves().length };
   }
   const kept = { comments: [note(CITES)] };
@@ -948,25 +947,25 @@ describe('keep record gate', () => {
     keepFixture();
     const r = await close(kept, 'wont do', '--ruling', WONTDO);
     expect(r).toMatchObject({ code: 0, posts: 1 });
-    expect(r.out).toContain(`HIMMEL-1: keep record O-v1.1.3-0156 cleared by operator disposition ${WONTDO} (2026-11-29): dropped by the operator`);
-    expect(r.out).toContain('HIMMEL-1 → wont do');
+    expect(r.out).toContain(`ACME-1: keep record O-v1.1.3-0156 cleared by operator disposition ${WONTDO} (2026-11-29): dropped by the operator`);
+    expect(r.out).toContain('ACME-1 → wont do');
     const none = await close(free, 'wont do', '--ruling', WONTDO);
     expect(none).toMatchObject({ code: 0, posts: 1 });
-    expect(none.out).toContain(`HIMMEL-1: no keep record; disposition ${WONTDO} (2026-11-29) resolves`);
+    expect(none.out).toContain(`ACME-1: no keep record; disposition ${WONTDO} (2026-11-29) resolves`);
   });
 
   it('K3: a ticket with no keep record closes as before', async () => {
     keepFixture();
     const r = await close(free, 'wont do');
     expect(r).toMatchObject({ code: 0, posts: 1, err: '' });
-    expect(r.out).toContain('HIMMEL-1 → wont do');
+    expect(r.out).toContain('ACME-1 → wont do');
   });
 
   it.each([
-    ['HIMMEL-1-2026-11-29-keep', 2, '--ruling takes a one-ticket disposition ref HIMMEL-1-<YYYY-MM-DD>-<label>[-<k>] labelled wontdo, wontfix or closed; got HIMMEL-1-2026-11-29-keep'],
-    ['HIMMEL-11-2026-11-29-wontdo', 2, 'got HIMMEL-11-2026-11-29-wontdo'],
-    ['HIMMEL-1-2026-11-01-wontdo', 4, '--ruling HIMMEL-1-2026-11-01-wontdo does not clear it: HIMMEL-1-2026-11-01-wontdo (2026-11-01) is older than keep record comment 2026-11-15T10:00:00.000+0100 (2026-11-15). The transition was not sent.'],
-    [`${WONTDO}-3`, 4, `--ruling ${WONTDO}-3 does not clear it: no in-force disposition ${WONTDO}-3 binds HIMMEL-1. The transition was not sent.`],
+    ['ACME-1-2026-11-29-keep', 2, '--ruling takes a one-ticket disposition ref ACME-1-<YYYY-MM-DD>-<label>[-<k>] labelled wontdo, wontfix or closed; got ACME-1-2026-11-29-keep'],
+    ['ACME-11-2026-11-29-wontdo', 2, 'got ACME-11-2026-11-29-wontdo'],
+    ['ACME-1-2026-11-01-wontdo', 4, '--ruling ACME-1-2026-11-01-wontdo does not clear it: ACME-1-2026-11-01-wontdo (2026-11-01) is older than keep record comment 2026-11-15T10:00:00.000+0100 (2026-11-15). The transition was not sent.'],
+    [`${WONTDO}-3`, 4, `--ruling ${WONTDO}-3 does not clear it: no in-force disposition ${WONTDO}-3 binds ACME-1. The transition was not sent.`],
   ])('K4: --ruling %s does not clear the keep (exit %i)', async (ref, code, reason) => {
     keepFixture();
     const r = await close(kept, 'wont do', '--ruling', ref);
@@ -978,26 +977,26 @@ describe('keep record gate', () => {
     const { root, closedKeys } = keepFixture();
     const bad = await close(free, 'wont do', '--ruling', `${WONTDO}-3`);
     expect(bad).toMatchObject({ code: 4, posts: 0 });
-    expect(bad.err).toBe(`REFUSED HIMMEL-1 → wont do: --ruling ${WONTDO}-3 does not resolve: no in-force disposition ${WONTDO}-3 binds HIMMEL-1. The transition was not sent.`);
-    closedKeys(['HIMMEL-1']);
+    expect(bad.err).toBe(`REFUSED ACME-1 → wont do: --ruling ${WONTDO}-3 does not resolve: no in-force disposition ${WONTDO}-3 binds ACME-1. The transition was not sent.`);
+    closedKeys(['ACME-1']);
     const done = await close(kept, 'wont do', '--ruling', WONTDO);
     expect(done).toMatchObject({ code: 4, posts: 0 });
-    expect(done.err).toContain(`--ruling ${WONTDO} does not clear it: ${WONTDO} is done: closed-keys.txt lists HIMMEL-1, so the record reads it as closed; run jira mirror, then rulings-in-force.sh closed-keys --bucket ${root} --mirror <mirror dir>, then retry the same ref. The transition was not sent.`);
+    expect(done.err).toContain(`--ruling ${WONTDO} does not clear it: ${WONTDO} is done: closed-keys.txt lists ACME-1, so the record reads it as closed; run jira mirror, then rulings-in-force.sh closed-keys --bucket ${root} --mirror <mirror dir>, then retry the same ref. The transition was not sent.`);
   });
 
   it('K5: the ref must be the first field exactly, never a prefix or an extension of a recorded one', async () => {
     const { dispositions } = keepFixture();
     const longer = await close(kept, 'wont do', '--ruling', `${WONTDO}-22`);
     expect(longer).toMatchObject({ code: 4, posts: 0 });
-    expect(longer.err).toContain(`no in-force disposition ${WONTDO}-22 binds HIMMEL-1`);
+    expect(longer.err).toContain(`no in-force disposition ${WONTDO}-22 binds ACME-1`);
     expect(await close(kept, 'wont do', '--ruling', `${WONTDO}-2`)).toMatchObject({ code: 0, posts: 1 });
     dispositions([`${WONTDO}-2`]);
     const shorter = await close(kept, 'wont do', '--ruling', WONTDO);
     expect(shorter).toMatchObject({ code: 4, posts: 0 });
-    expect(shorter.err).toContain(`no in-force disposition ${WONTDO} binds HIMMEL-1`);
+    expect(shorter.err).toContain(`no in-force disposition ${WONTDO} binds ACME-1`);
   });
 
-  const placed = { kind: 'decision', op: 'keep', keys: ['HIMMEL-1'], from_v: 'v1.1.4', to_v: 'v1.1.4' };
+  const placed = { kind: 'decision', op: 'keep', keys: ['ACME-1'], from_v: 'v1.1.4', to_v: 'v1.1.4' };
 
   it.each([
     ['decision keep', placed],
@@ -1005,7 +1004,7 @@ describe('keep record gate', () => {
     ['decision move', { ...placed, op: 'move', to_v: 'v1.1.5' }],
     ['decision remove', { ...placed, op: 'remove', to_v: null }],
     ['decision none', { ...placed, op: 'none' }],
-    ['out-of-version', { kind: 'out-of-version', keys: ['HIMMEL-1'] }],
+    ['out-of-version', { kind: 'out-of-version', keys: ['ACME-1'] }],
   ])('K6: a verified %s ledger row refuses the close', async (_name, row) => {
     const { appendOp } = keepFixture();
     appendOp(row);
@@ -1015,8 +1014,8 @@ describe('keep record gate', () => {
   });
 
   it.each([
-    ['himmel-1', undefined],
-    ['OLD-7', 'HIMMEL-1'],
+    ['acme-1', undefined],
+    ['OLD-7', 'ACME-1'],
   ])('K6: a ticket typed as %s is gated under the key Jira resolves it to', async (typed, resolved) => {
     const { appendOp } = keepFixture();
     const id = appendOp(placed);
@@ -1036,7 +1035,7 @@ describe('keep record gate', () => {
 
   it('K6: a row naming only another ticket does not refuse', async () => {
     const { appendOp } = keepFixture();
-    appendOp({ ...placed, keys: ['HIMMEL-9'] });
+    appendOp({ ...placed, keys: ['ACME-9'] });
     expect(await close(free, 'wont do')).toMatchObject({ code: 0, posts: 1 });
   });
 
@@ -1089,7 +1088,7 @@ describe('keep record gate', () => {
   type Fixture = ReturnType<typeof keepFixture>;
   const UNREADABLE: Array<[string, (f: Fixture) => void, boolean?]> = [
     ['a row whose mac does not verify', (f) => {
-      f.appendOp({ kind: 'decision', op: 'keep', keys: ['HIMMEL-1'] });
+      f.appendOp({ kind: 'decision', op: 'keep', keys: ['ACME-1'] });
       writeFileSync(f.operator, readFileSync(f.operator, 'utf8').replace(/"mac":"(.)/, (_m, c: string) => `"mac":"${c === '0' ? '1' : '0'}`));
     }],
     ['a key file of mode 644', (f) => chmodSync(f.keyFile, 0o644)],
@@ -1140,7 +1139,7 @@ describe('keep record gate', () => {
     expect(refused.err).toContain('O-v1.1.3-0156');
     expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
     const clean = await close(free, 'wont do', '--dry-run');
-    expect(clean).toMatchObject({ code: 0, err: '', out: ['DRY-RUN HIMMEL-1 → wont do: would transition'] });
+    expect(clean).toMatchObject({ code: 0, err: '', out: ['DRY-RUN ACME-1 → wont do: would transition'] });
     expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
   });
 
@@ -1162,7 +1161,7 @@ describe('keep record gate', () => {
     ['To Do', ['wont do', '--ruling', '1500'], 'got 1500'],
     ['To Do', ['Done', '--ruling', WONTDO], '--ruling and --dry-run apply only to a wont do, wont fix or Closed close'],
     ['To Do', ['Done', '--dry-run'], '--ruling and --dry-run apply only to a wont do, wont fix or Closed close'],
-    ['Done', ['wont do', '--ruling', WONTDO], '--ruling applies only to an open ticket; HIMMEL-1 is Done'],
+    ['Done', ['wont do', '--ruling', WONTDO], '--ruling applies only to an open ticket; ACME-1 is Done'],
   ])('K11: at %s, %j is a usage error and writes nothing', async (from, args, message) => {
     keepFixture();
     const r = await close({ status: from }, ...(args as string[]));

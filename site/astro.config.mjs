@@ -12,18 +12,14 @@ const DOCS = path.resolve(here, '../docs');
 const BASE = '/Himmel';
 const ALLOW = readAllowlist(path.join(here, 'allowlist.txt'));
 const HTML_PASSTHROUGH = ['adoption-trail.html', 'adoption-trail-levels.html', 'adoption-trail-questions.html','guide/installer-journey.html', 'guide/loops-and-graphs.html', 'guide/dev-graph.html', 'guide/how-a-change-ships.html', 'guide/remote-setup-bot-to-bot.html'];
-// The development graph page loads these next to itself.
 const GUIDE_ASSETS = ['guide/dev-graph/dev-graph.js', 'guide/dev-graph/dev-graph.css', 'guide/dev-graph/tokens.css', 'guide/dev-graph/graph.json', 'guide/how-a-change-ships/how-a-change-ships.js', 'guide/how-a-change-ships/how-a-change-ships.css'];
 
-// Raw files that keep resolving at their docs/ paths: every allowlisted .md
-// plus the install JSON files the setup pages link to.
 const RAW_FILES = [
   ...ALLOW,
   'setup/settings-template.json',
   ...fs.readdirSync(path.join(DOCS, 'setup/profiles')).filter((f) => f.endsWith('.json')).map((f) => `setup/profiles/${f}`),
 ];
 
-// Standalone HTML pages and raw files ship byte-identical at their docs/ paths.
 const copyPassthrough = {
   name: 'copy-passthrough',
   hooks: {
@@ -37,8 +33,6 @@ const copyPassthrough = {
   },
 };
 
-// pele's colours and font, pointed at Starlight's tokens. The tokens swap on [data-theme], so a theme toggle
-// recolours a drawn diagram without a redraw.
 const PELE_THEME = [
   '--pele-bg: var(--sl-color-bg)',
   '--pele-fg: var(--sl-color-text)',
@@ -52,8 +46,6 @@ const PELE_THEME = [
   '--pele-radius: 6px',
 ].join(';');
 
-// Mermaid blocks are emitted as <pre class="mermaid">; pele is a lazy chunk fetched only on pages that have one.
-// Each block is swapped for a box pele draws into; on a render error the source goes back on the page.
 const diagrams = {
   name: 'pele-inject',
   hooks: {
@@ -77,15 +69,12 @@ if (blocks.length) import('pele/lazy').then(({ mountAsync }) => {
 export default defineConfig({
   site: SITE_ORIGIN,
   base: BASE,
-  // Starlight drops the .html from a sidebar link; this serves the trail and the development graph at the extensionless path too.
   redirects: { '/adoption-trail': `${BASE}/adoption-trail.html`, '/guide/dev-graph': `${BASE}/guide/dev-graph.html` },
   markdown: { remarkPlugins: [[remarkDocs, { base: BASE, allow: ALLOW, html: HTML_PASSTHROUGH }]] },
   integrations: [
     starlight({
       title: 'himmel',
-      // tokens.css is the canonical palette (the chief serves a byte copy); the map points Starlight's --sl-* at it.
       customCss: ['./src/styles/tokens.css', './src/styles/starlight-map.css'],
-      // The tree is frame 1 of docs-mockup-v5.html; test-site-build.sh compares it with scripts/docs-site/sidebar-v5-frame1.txt.
       sidebar: [
         {
           label: 'Get started',

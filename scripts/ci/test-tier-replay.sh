@@ -22,11 +22,9 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-tier-replay.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-# demote <suite> <out>: the repo tier file with one suite's row set to local
 demote() { awk -F'\t' -v OFS='\t' -v s="$1" '$1 == s { $2 = "local"; $3 = "demoted" } { print }' \
   "$REPO_ROOT/scripts/ci/suite-tiers.tsv" > "$2"; }
 
-# row <label> <want-rc> <want-text> [args...]
 row() {
   local label="$1" want_rc="$2" want_text="$3" rc
   shift 3
@@ -55,7 +53,6 @@ row "TR3: a demoted trust-owned suite is a miss" 1 \
 
 row "TR4: an unknown argument is a usage error" 2 "usage:" --bogus
 
-# test-mock-consult-sandbox.sh is a pr row the runner's SKIP_LIST skips first.
 demote scripts/testing/test-mock-consult-sandbox.sh "$tmp/skipped.tsv"
 row "TR5a: a demoted standing-skip suite still replays clean" 0 "tier-replay: PASS" --tiers "$tmp/skipped.tsv"
 floor5=$(floor "$tmp/out")

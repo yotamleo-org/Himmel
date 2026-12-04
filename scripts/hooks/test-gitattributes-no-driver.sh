@@ -12,7 +12,6 @@ ROOT=$(git rev-parse --show-toplevel) || exit 1
 ALLOW='lfs'
 FAILED=0
 
-# lint_file <file> - print each filter=/diff= driver outside ALLOW, one per line
 lint_file() {
     local line trimmed tok name
     while IFS= read -r line || [ -n "$line" ]; do
@@ -29,7 +28,7 @@ lint_file() {
     done <"$1"
 }
 
-check() { # check <label> <want-bad 0|1> <file>
+check() {
     local out bad=0
     if [ -r "$3" ]; then
         out=$(lint_file "$3")

@@ -2,6 +2,6 @@
 
 ## Live state
 
-priority: HIMMEL-101
+priority: @@KP@@-101
 
 ## Results

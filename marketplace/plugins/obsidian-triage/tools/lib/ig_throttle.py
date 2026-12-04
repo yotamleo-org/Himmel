@@ -39,14 +39,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-# A request that was refused, challenged or rate limited. A plain login wall is
-# deliberately absent: an expired cookie is an auth problem, not a block.
 BLOCK_RE = re.compile(
     r"\b429\b|too many requests|rate.?limit|challenge|checkpoint|automated behavio"
     r"|temporarily blocked|feedback_required|spam",
     re.IGNORECASE,
 )
-MAX_WAIT_S = 900  # a backoff longer than this is denied, not slept through
+MAX_WAIT_S = 900
 BACKOFF_CAP_S = 3600
 LOCK_STALE_S = 30
 
@@ -114,7 +112,7 @@ def _locked(path: Path):
     try:
         yield held
     finally:
-        if held:   # never unlink a lock another caller owns
+        if held:
             try:
                 lock.unlink()
             except OSError:
@@ -155,7 +153,7 @@ def acquire(env=None, *, now=time.time, sleep=time.sleep, rng=random.uniform, wa
     cfg, path = config(env), state_path(env)
     with _locked(path) as held:
         if not held:
-            return Decision(False, "lock-busy")   # fail closed: never share a budget unlocked
+            return Decision(False, "lock-busy")
         t = now()
         data = _load(path, t)
         if data["cooldown_until"] > t:
@@ -174,11 +172,10 @@ def acquire(env=None, *, now=time.time, sleep=time.sleep, rng=random.uniform, wa
     delay = max(0.0, slot - t)
     if delay > 0:
         sleep(delay)
-        # A 429/challenge recorded by another caller while we slept still stops us.
         again = status(env, now=now)
         if again["state"] == "cooldown" and again["reason"] != "daily-cap":
             return Decision(False, again["reason"], delay)
-        if again["backoff_until"] > now():   # a failure recorded meanwhile postpones us
+        if again["backoff_until"] > now():
             return Decision(False, "backoff", delay)
     return Decision(True, "", delay)
 

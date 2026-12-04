@@ -1,6 +1,6 @@
 {
   "name": "humanizer",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "[himmel vendor] One opt-in skill from blader/humanizer pinned at a32f2440: /humanizer rewrites AI-sounding prose. disable-model-invocation. No hooks, agents or scripts.",
   "author": {
     "name": "Siqi Chen (upstream) / yotamleo (vendor)"

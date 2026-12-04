@@ -19,7 +19,7 @@ git add scripts/hooks/fixture-guard.sh || exit 1
 git commit -qm change || exit 1
 mkdir -p scripts/ci scripts/cr scripts/lib scripts/hooks scripts/guardrails bin || exit 1
 cp "$src/cr/"{clear-review-marker.sh,anchor-handoff.sh,review-round.sh,ledger-amend-auth.js,blast-scope.cjs} scripts/cr/ || exit 1
-cp "$src/lib/"{chokepoint-seam-guard.sh,env-alias.sh,legacy-names.sh,shared-branch-lock.sh,review-default-base.sh,timeout-bin.sh} scripts/lib/ || exit 1
+cp "$src/lib/"{chokepoint-seam-guard.sh,shared-branch-lock.sh,review-default-base.sh,timeout-bin.sh} scripts/lib/ || exit 1
 cp "$src/guardrails/lib.sh" scripts/guardrails/ || exit 1
 cp "$src/hooks/"{check-cr-before-push.sh,check-commit-msg.sh} scripts/hooks/ || exit 1
 cp "$src/ci/check-pr-body-local.sh" scripts/ci/ || exit 1

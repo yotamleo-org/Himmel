@@ -171,7 +171,6 @@ def build(a, rows, seen_before, rc, decisions, boxed):
     if plain:
         out.append("- skipped: %s" % ", ".join("%s (%s)" % (d["class"], d["decision"][8:]) for d in plain))
     if skipped:
-        # One shared cause (a broken CLI context) would otherwise repeat on every class.
         why = {}
         for d in skipped:
             if d.get("reason"):
@@ -182,7 +181,6 @@ def build(a, rows, seen_before, rc, decisions, boxed):
     traj = sorted(c for c in fails if c.startswith("traj/"))
     out += ["- %s: %d" % (c, len(fails[c])) for c in traj] or ["- none"]
     out.append("- excluded for now: %s" % ", ".join(sorted(EXCLUDED.values())))
-    # The same figures as structured data: the morning report draws them as a table.
     route = {}
     for d in decisions:
         route.setdefault(d["class"], d["decision"])
@@ -275,7 +273,6 @@ def notify_path(a):
 
 
 def legacy_notify_path(a):
-    # The legacy sidecar was named after the state file's stem, so routes.json and routes.state shared one.
     return os.path.splitext(state_file(a))[0] + ".notify.json"
 
 

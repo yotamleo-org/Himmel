@@ -10,5 +10,5 @@ const handover = env.HANDOVER_DIR || readConfigVar("HANDOVER_DIR").value || "";
 if (!handover) { console.error("shift-cli: no handover root is set (HANDOVER_DIR, in the env or ~/.himmel/himmel.conf)"); process.exit(2); }
 env.HANDOVER_DIR = handover;
 const reports = readReports();
-const opts = "report_day" in reports.body ? optsOf(reports.body) : undefined; // an unreadable config polls with the defaults
-await tick({ root: handover, file: shiftsFile(env), now: Date.now(), opts, merged: (a, b) => readMerged(env, process.cwd(), a, b), boards: async (locks, spans) => ({ ...(await liveBoards(handover, locks, spans, fileReader)), from: "file" }) }); // file-only: a report never triggers a cold board build
+const opts = "report_day" in reports.body ? optsOf(reports.body) : undefined;
+await tick({ root: handover, file: shiftsFile(env), now: Date.now(), opts, merged: (a, b) => readMerged(env, process.cwd(), a, b), boards: async (locks, spans) => ({ ...(await liveBoards(handover, locks, spans, fileReader)), from: "file" }) });

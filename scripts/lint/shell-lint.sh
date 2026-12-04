@@ -78,53 +78,30 @@
 
 set -uo pipefail
 
-# Resolve sibling helpers (hook-parse-check.sh) relative to this script, not cwd.
 LINT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 usage() {
-    # Print only the contiguous header doc block (stop at the first non-# line),
-    # so inline implementation comments never leak into --help.
     awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"
 }
 
-# ── Advisory portability patterns (CR-learnings tuning)
-# POSIX ERE throughout (no \s/\d/\w, no PCRE); bash 3.2-safe. Lines are scanned
-# as-is (full-line comments excluded by _grep_hits); a construct inside a heredoc
-# body or quoted string may still match — these checks are advisory, never a gate.
 
-# grep -E / egrep / sed -E / sed -e invocation; check 1 then looks for a PCRE
-# class escape (\s \d \w) on the same line.
 REGEX_CLASS_CMD='(^|[^[:alnum:]_-])(grep[[:space:]]+-[A-Za-z]*E|egrep|sed[[:space:]]+(-[A-Za-z]*E|-[A-Za-z]*e))'
 PCRE_CLASS='\\[sdw]'
 
-# mktemp / mktemp -d with NO template arg (next token is a shell terminator or
-# end-of-line, not a path). Templated forms (mktemp x.XXXX, mktemp "$x",
-# mktemp -d -t p) skip — a following quote opens a template argument, so '"' is
-# intentionally NOT a terminator; the close-paren ')' still covers "$(mktemp)".
 MKTEMP_NOARG='(^|[^[:alnum:]_-])mktemp([[:space:]]+-[A-Za-z]+)*[[:space:]]*($|\)|\||&|;)'
 
-# bash 4+ constructs. |& and &>> are matched only in operator position
-# (whitespace-bounded) so the same tokens inside a regex char-class or quoted
-# string ([;|&()], "&>>") are not false positives.
 BASH32='(^|[^[:alnum:]_])(declare[[:space:]]+-[A-Za-z]*A[A-Za-z]*|mapfile|readarray)([^[:alnum:]_]|$)|\$\{[A-Za-z_][A-Za-z0-9_]*,,|\$\{[A-Za-z_][A-Za-z0-9_]*\^\^|[[:space:]]\|&[[:space:]]|[[:space:]]&>>|\$\(case[[:space:]].*[[:space:]]in[[:space:]]+[^[:space:](]'
 
-# GNU-only flags. Portable code pairs them with a BSD alt on the same line
-# (stat -f for stat -c, date -[vrj] for date -d); check 5 excludes those, then
 # honors '# gnu-ok:'.
 GNU_FLAG_PAT='(^|[^[:alnum:]_-])(sed[[:space:]]+-i([[:space:]]|$)|date[[:space:]]+(-d|--date)|readlink[[:space:]]+-f|grep[[:space:]]+-[A-Za-z]*P|stat[[:space:]]+(-c|--format))'
 
-# echo -e / echo -n (and combined short flags such as -ne / -en).
 ECHO_FLAG='(^|[^[:alnum:]_-])echo[[:space:]]+-[A-Za-z]*[en][A-Za-z]*'
 
-# Ad-hoc forms of the scripts/lib/prim.sh primitives. A lock word must sit in the
-# FIRST mkdir operand, so `mkdir -p "$d/locks"` is not a lock.
 PRIM_TMPDIR='(^|[^[:alnum:]_-])mktemp[[:space:]]+(-[A-Za-z]*d|-[A-Za-z]+[[:space:]]+-d)'
 PRIM_LOCK='(^|[^[:alnum:]_-])mkdir[[:space:]]+["'"'"']?[^-"'"'"'|;&[:space:]][^|;&[:space:]]*[Ll][Oo][Cc][Kk]|(^|[^[:alnum:]_./-])flock[[:space:]]'
 PRIM_ATOMIC='(^|[^[:alnum:]_-])(mv[[:space:]]+(-[A-Za-z]+[[:space:]]+)*["'"'"']?\$[{]?[A-Za-z_]*([Tt][Mm][Pp]|[Tt][Ee][Mm][Pp])|sed[[:space:]]+-i)'
 PRIM_CANON='(^|[^[:alnum:]_-])(readlink[[:space:]]+-f|realpath)([[:space:]]|$)'
-# A probe for the tool (`command -v flock`) is not a use of it.
 PRIM_PROBE='(^|[^[:alnum:]_./-])(command[[:space:]]+-v|type|which)[[:space:]]+(flock|realpath|mktemp)($|[[:space:];&|()<>])'
-# Literal echo/printf arguments are messages, not calls; keep expansions visible.
 PRIM_MESSAGE="(^|[;&|({[:space:]])(echo|printf)([[:space:]]+(-v[[:space:]]+[[:alpha:]_][[:alnum:]_]*|--|-[[:alpha:]]+))*([[:space:]]+(\"[^\"\$\`]*\"|'[^']*'))+"
 
 STAGED=0
@@ -156,9 +133,6 @@ if [ "$WRITE_BASELINE" -eq 1 ] && [ -z "$BASELINE" ]; then
 fi
 if [ -n "$BASELINE" ] || [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
     command -v git >/dev/null 2>&1 || { printf 'shell-lint: --staged/--changed/--baseline need git on PATH\n' >&2; exit 2; }
-    # git diff yields REPO-ROOT-relative paths; resolve them against the
-    # toplevel so --staged works from any subdirectory (a worktree-relative cwd
-    # would otherwise silently drop every path → a false "clean" before a commit).
     _root="$(git rev-parse --show-toplevel 2>/dev/null)"
     [ -n "$_root" ] || { printf 'shell-lint: not inside a git work tree\n' >&2; exit 2; }
 fi
@@ -169,7 +143,6 @@ if [ -n "$BASELINE" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
         /*) BASE_REL="${BASELINE#"$_root"/}"; [ "$BASE_REL" != "$BASELINE" ] || BASE_REL="" ;;
         *) BASE_REL="$(git rev-parse --show-prefix)${BASELINE#./}" ;;
     esac
-    # --staged judges the commit, so the baseline it reads is the indexed one, not an unstaged edit
     if [ "$STAGED" -eq 1 ] && [ -n "$BASE_REL" ]; then
         BASE_TEXT="$(git show ":$BASE_REL" 2>/dev/null)" || BASE_TEXT=""
     fi
@@ -208,8 +181,6 @@ if [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
     [ "$_rc" = "rc=0" ] || { printf 'shell-lint: git diff failed\n' >&2; exit 2; }
 fi
 
-# _baseline_growth — print each baseline row that grew past the base ref's version
-# without a reason (stdout); returns 1 if any did. [prim-*] growth prints a warning only.
 _baseline_growth() {
     local ref lhs rhs parent growth_dir rc=0
     if [ "$STAGED" -eq 1 ]; then
@@ -286,7 +257,6 @@ command -v shellcheck >/dev/null 2>&1 && HAVE_SHELLCHECK=1 || HAVE_SHELLCHECK=0
 if [ "${SHELL_LINT_SKIP_SHELLCHECK:-0}" = 1 ]; then
     HAVE_SHELLCHECK=0
 elif [ "$HAVE_SHELLCHECK" -ne 1 ]; then
-    # --staged/--changed are the gate paths: a skipped [shellcheck] check there reads as a clean pass.
     if [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
         printf 'shell-lint: shellcheck is required for --staged/--changed but is not on PATH\n' >&2
         exit 2

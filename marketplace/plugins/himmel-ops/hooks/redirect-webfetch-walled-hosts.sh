@@ -47,7 +47,6 @@ set -uo pipefail
 [ "${HIMMEL_WEBFETCH_WALLED_OK:-0}" = "1" ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
-# c81: quiet when the project settings wire this hook
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -n "${CLAUDE_PROJECT_DIR:-}" ] \
     && [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/redirect-webfetch-walled-hosts.sh" ] \
     && [ -r "$CLAUDE_PROJECT_DIR/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh" ] \
@@ -85,14 +84,12 @@ fetcher=""
 hosts=$WALLED_HOSTS
 if [ -n "$tooling" ] && [ -f "$tooling/fetch-url.sh" ] && [ -r "$tooling/walled-hosts.conf" ]; then
     conf_hosts=$(head -n 1 "$tooling/walled-hosts.conf")
-    # An empty conf line keeps the embedded list, so the guard never goes silent.
     if [ -n "${conf_hosts//[[:space:]]/}" ]; then
         fetcher="$tooling/fetch-url.sh"
         hosts=$conf_hosts
     fi
 fi
 
-# authority = between "://" and the first / ? #; drop userinfo and port.
 rest="${url#*://}"
 [ "$rest" != "$url" ] || exit 0
 auth="${rest%%[/?#]*}"
@@ -121,7 +118,6 @@ if [ -z "$log" ]; then
     if [ -n "${HOME:-}" ]; then
         log=$HOME/.claude/webfetch-walled/denials.jsonl
     else
-        # No HOME: a per-user temp-dir log, so the deny is still counted.
         fbdir=${TMPDIR:-/tmp}/himmel-webfetch-walled-$(id -u)
         log=$fbdir/denials.jsonl
         mkdir -m 700 "$fbdir" 2>/dev/null
@@ -129,11 +125,6 @@ if [ -z "$log" ]; then
     fi
 fi
 if [ "$log" != /dev/null ] && [ "$logok" = 1 ] && mkdir -p "$(dirname "$log")" 2>/dev/null; then
-    # The project shim and the plugin lane both run this file for one deny; the
-    # first to claim the deny's tool_use_id writes the row, so one deny is one row
-    # whichever lanes fire. No id, or a claim that cannot be made for a reason
-    # other than "already claimed": write (never lose a row). A failed append
-    # releases the claim so the other lane can still write.
     claimed=1
     claimfile=""
     case "$callid" in

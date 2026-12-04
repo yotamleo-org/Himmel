@@ -44,7 +44,6 @@ HANDOVER_DIR="$TMP/statedocs/handovers"; mkdir -p "$HANDOVER_DIR"; git init -q "
 export HANDOVER_DIR
 future_time() { python3 -c 'import datetime; print((datetime.datetime.now()+datetime.timedelta(minutes=30)).strftime("%H:%M"))'; }
 
-# make_doc <name> <body-line...>: a handover doc with the given body lines.
 make_doc() {
     local path="$HANDOVER_DIR/$1"; shift
     { printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n' "$WORK_REPO"; printf '%s\n' "$@"; } > "$path"
@@ -58,7 +57,6 @@ chmod +x "$STUB"/*
 
 arm() { PATH="$STUB:$PATH" bash "$ARM" --time "$(future_time)" --dry-run "$@" 2>&1; }
 
-# T1: a worker doc (carries a RETASK token) resumes under worker-impl.
 # shellcheck disable=SC2016  # backticks are literal doc text
 WORKER=$(make_doc handover-worker.md '# worker doc' 'Your RETASK token is `M-X-1`.')
 out=$(arm --handover "$WORKER"); rc=$?
@@ -66,13 +64,11 @@ assert_rc "T1 worker doc dry-run" 0 "$rc"
 assert_contains "T1 relaunch carries --settings" "--settings " "$out"
 assert_contains "T1 worker doc -> worker-impl profile file" "/worker-impl.json" "$out"
 
-# T2: a chief doc resumes under chief.
 CON=$(make_doc handover-chief.md '# CHIEF handover' 'body')
 out=$(arm --handover "$CON"); rc=$?
 assert_rc "T2 chief doc dry-run" 0 "$rc"
 assert_contains "T2 chief doc -> chief profile file" "/chief.json" "$out"
 
-# T3: an explicit `profile:` line in the doc wins over the inferred role.
 # shellcheck disable=SC2016  # backticks are literal doc text
 EXP=$(make_doc handover-explicit.md '# worker doc' 'profile: design' 'Your RETASK token is `M-X-2`.')
 out=$(arm --handover "$EXP"); rc=$?
@@ -80,25 +76,21 @@ assert_rc "T3 explicit-profile doc dry-run" 0 "$rc"
 assert_contains "T3 doc profile line selects design" "/design.json" "$out"
 assert_not_contains "T3 not the inferred worker-impl" "/worker-impl.json" "$out"
 
-# T4: --profile on the command line wins over the doc.
 out=$(arm --handover "$EXP" --profile bare); rc=$?
 assert_rc "T4 --profile override dry-run" 0 "$rc"
 assert_contains "T4 --profile selects bare" "/bare.json" "$out"
 assert_not_contains "T4 doc profile line overridden" "/design.json" "$out"
 
-# T5: an unknown profile fails closed -- the arm is refused, nothing is emitted.
 out=$(arm --handover "$WORKER" --profile no-such-profile); rc=$?
 assert_rc "T5 unknown profile refuses the arm" 2 "$rc"
 assert_contains "T5 refusal names the profile" "no-such-profile" "$out"
 
-# T6: a doc that is neither chief nor worker falls back to the user profile.
 PLAIN=$(make_doc handover-plain.md '# plain notes')
 out=$(arm --handover "$PLAIN"); rc=$?
 assert_rc "T6 plain doc dry-run" 0 "$rc"
 assert_contains "T6 plain doc -> user profile file" "/user.json" "$out"
 
-# T7: the resolved settings file is real and is a complete enabledPlugins map.
-LEGF=$(find "$TMP/profiles" -name worker-impl.json -type f | head -1)   # written by the arm calls above, not regenerated here
+LEGF=$(find "$TMP/profiles" -name worker-impl.json -type f | head -1)
 # shellcheck disable=SC2015  # echo cannot fail; A && B || C is the intended guard
 [ -f "$LEGF" ] && grep -q '"enabledPlugins"' "$LEGF" \
     && echo "PASS T7 resolved settings file written" \

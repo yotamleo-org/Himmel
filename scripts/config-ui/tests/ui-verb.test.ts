@@ -5,17 +5,14 @@ import { rebuildAguiIfStale } from "../server";
 const BIN = join(import.meta.dir, "..", "..", "himmelctl", "bin.js");
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 
-// `himmelctl ui` builds a missing page on first use; a cold CI tree would do that inside a test's budget.
 beforeAll(() => rebuildAguiIfStale(() => {}), 120_000);
 
-// A suite run from inside a Claude session must not trip the agent-session refusal, so the Claude markers are dropped.
 const cleanEnv = () => {
   const e: Record<string, string | undefined> = { ...process.env, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000" };
   for (const k of Object.keys(e)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete e[k];
   return e;
 };
 
-// seam: CONFIG_UI_HIMMELCTL (stub feed) — the real `himmelctl ui` runs, the live station feed never does.
 test("himmelctl ui --port 0 prints a tokened URL that serves the feed, then dies on SIGTERM", async () => {
   const p = Bun.spawn(["node", BIN, "ui", "--port", "0"], {
     env: cleanEnv(), stdout: "pipe", stderr: "pipe",
@@ -35,7 +32,6 @@ test("himmelctl ui --port 0 prints a tokened URL that serves the feed, then dies
     p.kill("SIGTERM");
     await p.exited;
   }
-  // the server child must die with the wrapper (no orphan keeps the port)
   await new Promise((r) => setTimeout(r, 300));
   await expect(fetch(`${base}/`)).rejects.toThrow();
 });
@@ -51,7 +47,6 @@ test("--help documents ui as operator-only", async () => {
   expect(out).toMatch(/ui \[--port N\][\s\S]*agents must not/);
 });
 
-// `ui` is operator-only, so a Claude session env refuses it unless the operator overrides.
 for (const marker of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"]) {
   test(`himmelctl ui refuses under ${marker} with rc 2 and names the override`, async () => {
     const p = Bun.spawn(["node", BIN, "ui", "--port", "0"], { env: { ...cleanEnv(), [marker]: "1" }, stdout: "pipe", stderr: "pipe" });
@@ -130,6 +125,6 @@ for (const [name, args, msg] of [
 test("--help aligns the gaps description with the other verbs", async () => {
   const p = Bun.spawn(["node", BIN, "--help"], { stdout: "pipe", stderr: "ignore" });
   const lines = (await new Response(p.stdout).text()).split("\n");
-  const col = (re: RegExp) => /^ {2}\S+(?: \S+)* {2,}/.exec(lines.find((l) => re.test(l))!)![0].length; // where the description starts
+  const col = (re: RegExp) => /^ {2}\S+(?: \S+)* {2,}/.exec(lines.find((l) => re.test(l))!)![0].length;
   expect(col(/^  gaps /)).toBe(col(/^  ui \[/));
 });

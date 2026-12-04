@@ -962,7 +962,7 @@ review. Visit https://docs.coderabbit.ai/cli?utm_source=ghpr
 
 - **Source mode**: Auto
 - **Repository**: [yotamleo-org/Himmel](<https://github.com/yotamleo-org/Himmel>)
-- **Branch**: [feat/himmel-11031-bypass-daemon-service](<https://github.com/yotamleo-org/Himmel/tree/feat%2Fhimmel-11031-bypass-daemon-service>)
+- **Branch**: [feat/acme-11031-bypass-daemon-service](<https://github.com/yotamleo-org/Himmel/tree/feat%2Fhimmel-11031-bypass-daemon-service>)
 - **File**: [.coderabbit.yaml](<https://github.com/yotamleo-org/Himmel/blob/7c63c58c77424d61ac55fc0502d375e436012a14/.coderabbit.yaml>)
 - **Commit**: [7c63c58](<https://github.com/yotamleo-org/Himmel/commit/7c63c58c77424d61ac55fc0502d375e436012a14>)
 - **Layers**: Repository YAML

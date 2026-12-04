@@ -23,8 +23,6 @@ k=$((10#$k))
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 export LC_ALL=C
 
-# Pipeline status is deliberately not pipefail-checked: head closing early
-# SIGPIPEs the producers, and cat fails on a tracked-but-deleted path.
 stream() { git ls-files -z docs scripts '*.md' | sort -z | xargs -0 cat 2>/dev/null || true; }
 
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then

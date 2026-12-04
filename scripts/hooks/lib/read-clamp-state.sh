@@ -41,22 +41,20 @@ if ! { [ -r "$_rc_lib_dir/../../lib/sha256-bin.sh" ] && . "$_rc_lib_dir/../../li
     _SHA256_CMD=""
 fi
 
-rc_id_ok() {  # $1 = an id from the payload: [A-Za-z0-9._:-], 1-128 chars
+rc_id_ok() {
     case "$1" in
         ''|*[!A-Za-z0-9._:-]*) return 1 ;;
     esac
     [ "${#1}" -le 128 ]
 }
 
-rc_hash_str() {  # $1 = string -> 32 hex
+rc_hash_str() {
     local h
     h=$(printf '%s' "$1" | sha256_hex 2>/dev/null) || return 1  # swallow-ok: no hash means no tracking, the caller allows
     [ "${#h}" -ge 32 ] || return 1
     printf '%s\n' "${h:0:32}"
 }
 
-# rc_state_init <session_id> <agent_id_type> <agent_id> -> sets RC_DIR.
-# agent_id_type is jq's `type` of .agent_id: null (main thread) or string.
 rc_state_init() {
     local sid="$1" atype="$2" aid="$3" actor sh ah root
     rc_id_ok "$sid" || return 1
@@ -78,7 +76,6 @@ rc_state_init() {
     fi
 }
 
-# rc_key <absolute path> <offset> <limit> -> the request key (canonical text path + range).
 rc_key() {
     local p="$1" d b canon
     case "$p" in /*) ;; *) return 1 ;; esac
@@ -90,7 +87,6 @@ rc_key() {
     rc_hash_str "$canon"$'\037'"$2"$'\037'"$3"
 }
 
-# rc_content_hash <path> -> sha of a regular text file up to 1 MiB, else fails.
 rc_content_hash() {
     local f="$1" size
     [ -f "$f" ] && [ -r "$f" ] || return 1
@@ -103,21 +99,20 @@ rc_content_hash() {
     sha256_hex "$f" 2>/dev/null
 }
 
-rc_extension_native() {  # $1 = path: image, PDF and notebook reads stay native
+rc_extension_native() {
     case "$(printf '%s' "${1##*.}" | tr '[:upper:]' '[:lower:]')" in
         png|jpg|jpeg|gif|webp|bmp|ico|pdf|ipynb) return 0 ;;
     esac
     return 1
 }
 
-# rc_done_lookup <key> <content sha> -> prints the stamp of a matching done row.
 rc_done_lookup() {
     [ -f "$RC_DIR/done.tsv" ] || return 1
     awk -F '\t' -v k="$1" -v h="$2" '$1 == k && $2 == h { s = $3; f = 1 } END { if (f) print s; exit !f }' \
         "$RC_DIR/done.tsv" 2>/dev/null
 }
 
-rc_done_add() {  # <key> <content sha>
+rc_done_add() {
     local f="$RC_DIR/done.tsv" n
     printf '%s\t%s\t%s\n' "$1" "$2" "$(date '+%H:%M:%S')" >> "$f" 2>/dev/null || return 1
     n=$(wc -l < "$f" 2>/dev/null | tr -d ' ')  # swallow-ok: an unreadable count skips eviction only
@@ -129,7 +124,6 @@ rc_done_add() {  # <key> <content sha>
     return 0
 }
 
-# rc_pending_add <tool_use_id> <key> <content sha>: prunes expired records, refuses past the cap.
 rc_pending_add() {
     local tid="$1" th now f e n=0
     rc_id_ok "$tid" || return 1
@@ -149,7 +143,6 @@ rc_pending_add() {
     mv -f "$RC_DIR/pending/$th.tmp.$$" "$RC_DIR/pending/$th" 2>/dev/null
 }
 
-# rc_pending_take <tool_use_id> -> prints "<key>\t<content sha>" and deletes the record.
 rc_pending_take() {
     local tid="$1" th f row e
     rc_id_ok "$tid" || return 1

@@ -62,14 +62,7 @@
 # Keep in step with SECRET_EXCLUDES in scripts/lib/vmsdk.py (parity-tested).
 VM_GUEST_SECRET_GLOBS='.env .env.* *.local.json'
 
-# The inert-lanes-profile exemption (see the header): the find sub-expression that is
-# TRUE for a file the full scan may let through. It runs inside `sh -c '...'` on the
-# guest, so the ERE's JSON quotes are \" (that inner script's double quotes) and the
-# whole ERE is one word there. Byte-identical to _inert_lanes_test in vmsdk.py
-# (parity-tested); every vocabulary term is spelled out in both.
 _vm_guest_inert_lanes_test() {
-  # S = structural whitespace only: tr maps \n \t \r to spaces first, so a space INSIDE a
-  # quoted string can never match (a closed-vocabulary value may not be padded).
   local Q='\"' S=' *' id ids entry ere sq="'"
   id='(codex-exec|hermes-oneshot)'
   ids="(${Q}${id}${Q}(${S},${S}${Q}${id}${Q})*)?"
@@ -82,8 +75,6 @@ _vm_guest_inert_lanes_test() {
 }
 
 vm_guest_tar_excludes() {
-  # Subshell: the noglob needed to split the unexpanded globs must not leak into
-  # (or clobber) the caller's own `set -f` state.
   (
     set -f
     for g in $VM_GUEST_SECRET_GLOBS; do printf '%s\n' "--exclude=$g"; done
@@ -91,15 +82,10 @@ vm_guest_tar_excludes() {
 }
 
 vm_guest_rsync_excludes() {
-  printf '%s\n' '--include=.env.example'   # first match wins in rsync
+  printf '%s\n' '--include=.env.example'
   vm_guest_tar_excludes
 }
 
-# A root as ONE guest-shell word: a space is allowed and single-quoted
-# (a leading '~/' stays outside the quotes so the guest shell still expands it).
-# Nothing that could end a word or start an option gets through: no leading '-' (it
-# would become a find expression), no quote, ';', '$', newline, ...
-# Byte-identical to _guest_path in vmsdk.py (parity-tested).
 vm_guest_quote_root() {
   local root="$1"
   case "$root" in
@@ -117,13 +103,6 @@ vm_guest_quote_root() {
   esac
 }
 
-# The scan is one POSIX-sh function: find the secret set under a dir,
-# then queue each nested DIRECTORY symlink's resolved target (a worklist, not
-# recursion). Bounds: a target already visited in this scan (loop or shared) or in a
-# system tree is skipped; every target is scanned by its own `find -xdev`; the root is
-# resolved with CDPATH cleared; any find/cd failure, or a link whose
-# target cannot be stat'ed, exits non-zero (fail closed).
-# Byte-identical to _SCAN_FN_HEAD/_SCAN_FN_TAIL in vmsdk.py (parity-tested).
 # shellcheck disable=SC2016  # literal guest-shell text: nothing may expand HERE
 VM_GUEST_SCAN_FN_HEAD='_s() ( n=$(printf "\n_"); n=${n%_}; q="$1$n"; v=$n; r=; while [ -n "$q" ]; do x=${q%%"$n"*}; q=${q#*"$n"}; d=$(CDPATH= cd -P -- "$x" && pwd -P) || exit 1; case "$v" in *"$n$d$n"*) continue;; esac; v="$v$d$n"; if [ -n "$r" ]; then case "$d/" in //|/proc/*|/sys/*|/dev/*|/run/*|/usr/*|/bin/*|/sbin/*|/lib/*|/lib32/*|/lib64/*|/libx32/*|/etc/*|/boot/*|/snap/*|/var/*) printf "scan-skipped: %s\n" "$d" >&2; continue;; esac; fi; r=1; find -H "$d" -xdev \( '
 # shellcheck disable=SC2016  # literal guest-shell text: nothing may expand HERE
@@ -137,17 +116,9 @@ vm_guest_scan_cmd() {
     env)  globs="-name '.env' -o -name '.env.*'" ;;
     *) echo "vm_guest_scan_cmd: unknown profile '$prof' (full|env)" >&2; return 2 ;;
   esac
-  # ! -type d: a directory named .env is a virtualenv convention, not a secret file.
-  # -H: follow the ROOT if it is a symlink (find lists only the link otherwise, so a
-  # root linking to a tree holding a .env would scan clean); nested directory
-  # symlinks are followed by the `_s` recursion.
   printf '%s%s%s_s %s' "$VM_GUEST_SCAN_FN_HEAD" "$globs" "$VM_GUEST_SCAN_FN_TAIL" "$q"
 }
 
-# Split scan output into hits (stdout) and the read-only `scan-skipped:` notes the
-# command prints for a nested link it did not follow (stderr count: a skip is
-# visible, never a refusal). Find prints absolute paths, so a hit
-# cannot start with the note prefix.
 vm_guest_scan_hits() {
   local root="$1" out="$2" skipped
   skipped=$(printf '%s\n' "$out" | grep -c '^scan-skipped: ') || true
@@ -188,7 +159,6 @@ vm_guest_assert_clean() {
   return 0
 }
 
-# CLI mode (not when sourced).
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
     excludes)

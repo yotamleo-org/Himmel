@@ -25,18 +25,8 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 FIX="$WORK/procs.txt"
 
-# The classifier anchors on THIS checkout's root, so the fixture
-# command lines have to name it. Derived here from the script under test — NOT
-# by re-implementing the script's own `.claude/worktrees` strip: this is the
-# path as the suite sees it, which is the primary root when the suite runs
-# there and a worktree path (still under the primary root) when it does not.
-# Either spelling has to be accepted.
 HIM_ROOT=$(cd "$(dirname "$CENSUS")/../.." && pwd -P)
-# The primary checkout, i.e. the root the classifier itself derives. Needed for
-# the two cases that turn on the root's own boundaries rather than on a path
-# under it, which a worktree path cannot exercise.
 HIM_PRIMARY="${HIM_ROOT%/.claude/worktrees/*}"
-# Live enumeration must use ps even when PowerShell is installed.
 mkdir -p "$WORK/bin" || exit 1
 cat > "$WORK/bin/ps" <<'EOF' || exit 1
 #!/bin/sh
@@ -78,45 +68,9 @@ if [ "${1:-}" = --posix-defaults-only ]; then
     exit 0
 fi
 
-# A former Windows command line remains as a negative fixture. Keep its
-# backslashes literal; the POSIX classifier must not normalise them.
 # shellcheck disable=SC1003  # '\\' is tr's escape for one backslash, not a quote
 HIM_WIN=$(printf '%s' "$HIM_ROOT" | sed -E 's#^/([a-zA-Z])/#\1:/#' | tr '/' '\\')
 
-# pid|ppid|age_seconds|start_token|command line
-#  100 — the live parent of 101; itself not a himmel process
-#  101 — himmel suite, parent 100 ALIVE          -> not orphaned
-#  201 — himmel suite, parent 999 DEAD, 40 min   -> ORPHAN
-#  202 — himmel probe,  parent 998 DEAD, 40 min  -> ORPHAN
-#  203 — check-ci watcher, parent dead, 40 min   -> WATCHER, never reaped
-#  204 — himmel suite, parent dead, 2 min        -> too young, skipped
-#  205 — unrelated program, parent dead, 40 min  -> not ours, not listed
-#  206 — himmel suite reparented to init (POSIX orphan), 40 min -> ORPHAN
-#  207 — backslash Windows command line -> not a POSIX invocation
-#  208 — a FOREIGN repo with the same scripts/**/test-*.sh layout -> not ours
-#  209 — a FOREIGN suite that merely NAMES this checkout in an argument -> not ours
-#  210 — this checkout's path in the wrong CASE (fixture/POSIX shape) -> not ours
-#  211 — a FOREIGN absolute script AFTER this checkout's path -> not ours
-#  212 — `cd <root> && bash scripts/...`, the live shape, 40 min -> ORPHAN
-#  213 — a foreign tool PASSING this root plus a relative scripts/... -> not ours
-#  214 — a WATCHER spelled in another case -> never ORPHAN
-#  215 — this root appearing MID-PATH inside a foreign one -> not ours
-#  216 — `cd <PRIMARY root> && bash scripts/...` (no trailing slash) -> ORPHAN
-#  217 — a sibling checkout `<root>-old/...` -> not ours
-#  218 — cd here, then cd elsewhere, then a relative script -> not ours
-#  219 — an EDITOR holding one of our suite files open -> not ours
-#  220 — `bash -x <root>/scripts/ci/test-y.sh` -> ORPHAN
-#  221 — a supervisor whose ARGUMENT reads like the invocation -> not ours
-#  222 — quoted POSIX interpreter with a space in its path -> ORPHAN
-#  223 — cd here, then ECHO the invocation instead of running it -> not ours
-#  224 — `bash --noprofile -o pipefail <root>/scripts/...` -> ORPHAN
-#  225 — a suite whose ARGUMENTS name a watcher script -> ORPHAN, not WATCHER
-#  226 — `cd <root>/../foreign && bash scripts/...` -> not ours
-#  227 — `<root>/scripts/../../foreign/test-x.sh` -> not ours
-#  228 — a shell PRINTING a rooted invocation -> not ours
-#  229 — the interpreter reached after a command separator -> ORPHAN
-#  230 — `bash -c read <root>/scripts/...` (the path is only $0) -> not ours
-#  231 — `<root>/scripts/ci/test-worker.sh.bak` -> not ours
 cat > "$WORK/procs.tmpl" <<'EOF'
 1|0|360000|20260101000000|/sbin/init
 100|1|3600|20260821030000|C:\Windows\System32\cmd.exe /c something
@@ -128,10 +82,6 @@ cat > "$WORK/procs.tmpl" <<'EOF'
 205|995|2400|20260821031800|C:\Program Files\Some\updater.exe --quiet
 206|1|2400|20260821031900|/usr/bin/bash @ROOT@/scripts/ci/test-suite-concurrency.sh
 EOF
-# Substituted with bash parameter expansion, not sed: a checkout path may
-# legitimately contain `&`, `#` or `\`, every one of which means something in a
-# sed replacement (panel r2 codex-3). The backslash-bearing lines below are
-# appended with printf, where a %s argument is never re-escaped either.
 while IFS= read -r line; do
     printf '%s\n' "${line//@ROOT@/$HIM_ROOT}"
 done < "$WORK/procs.tmpl" > "$FIX"
@@ -139,72 +89,28 @@ HIM_UPPER=$(printf '%s' "$HIM_ROOT" | tr '[:lower:]' '[:upper:]')
 {
     printf '207|994|2400|20260821032000|C:\\Windows\\bash.exe %s\\scripts\\cr\\test-cr-scores.sh\n' "$HIM_WIN"
     printf '208|993|2400|20260821032100|/usr/bin/bash /c/elsewhere/not-himmel/scripts/cr/test-critic-panel.sh\n'
-    # 209: root and script pattern both present, but the script is NOT under the
-    # root — anchoring them independently would have claimed this one.
     printf '209|992|2400|20260821032200|/usr/bin/bash /c/elsewhere/not-himmel/scripts/ci/test-x.sh --repo %s\n' "$HIM_ROOT"
-    # 210: this checkout, upper-cased. A case-sensitive root match must not
-    # fold these into the same checkout.
     printf '210|991|2400|20260821032300|/usr/bin/bash %s/scripts/cr/test-critic-panel.sh\n' "$HIM_UPPER"
-    # 211: the foreign absolute script comes AFTER this checkout's path, so mere
-    # ordering is not the guard — the script has to be root-prefixed or relative.
     printf '211|990|2400|20260821032400|/usr/bin/bash --config %s/x.json /c/elsewhere/not-himmel/scripts/ci/test-x.sh\n' "$HIM_ROOT"
-    # 212: `cd <root> && bash scripts/…` — how nearly every live suite on the
-    # box actually spells itself. Must still be claimed.
     printf '212|989|2400|20260821032500|/usr/bin/bash -c cd %s && bash scripts/ci/test-suite-box.sh\n' "$HIM_ROOT"
-    # 213: a foreign tool that PASSES this root as an argument and separately
-    # names a relative scripts/... path. Both halves of the relative branch are
-    # present; the `cd` that would mean "running here" is not.
     printf '213|988|2400|20260821032600|/usr/bin/foreign-tool --repo %s --script scripts/ci/test-x.sh\n' "$HIM_ROOT"
-    # 214: a watcher script spelled in a different CASE is not claimed on
-    # a case-sensitive filesystem and cannot be reaped.
     printf '214|987|2400|20260821032700|/usr/bin/bash %s/scripts/Check-CI.sh --watch 1779\n' "$HIM_ROOT"
-    # 215: the root appears MID-PATH inside a foreign one. index() alone
-    # accepted that; the root has to start a path token.
     printf '215|986|2400|20260821032800|/usr/bin/bash /jail%s/scripts/ci/test-x.sh\n' "$HIM_ROOT"
-    # 216: the same `cd … && bash scripts/…` shape, but entering the PRIMARY
-    # checkout, where the root is followed by whitespace rather than by `/`.
-    # A slash-terminated root could never match this (panel r4 codex-1), and
-    # when the suite runs from the primary checkout case 212 IS this case — so
-    # it is spelled out here to be pinned from a worktree run too.
     printf '216|985|2400|20260821032900|/usr/bin/bash -c cd %s && bash scripts/ci/test-primary-shape.sh\n' "$HIM_PRIMARY"
-    # 217: a SIBLING checkout whose path merely starts with the root.
     printf '217|984|2400|20260821033000|/usr/bin/bash %s-old/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    # 218: cd here, then cd somewhere else, THEN run a relative script. The cwd
-    # at the point the script runs is not this checkout.
     printf '218|983|2400|20260821033100|/usr/bin/bash -c cd %s && cd /foreign && bash scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    # 219: an editor holding one of our suite files open. It is not running the
-    # suite, and --reap must not take it.
     printf '219|982|2400|20260821033200|/usr/bin/vim %s/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    # 220: the same file, but actually being run by an interpreter with a flag.
     printf '220|981|2400|20260821033300|/usr/bin/bash -x %s/scripts/ci/test-y.sh\n' "$HIM_PRIMARY"
-    # 221: a supervisor whose ARGUMENT string reads like the invocation. Its
-    # argv[0] is not an interpreter, so it is a description, not an execution.
     printf '221|980|2400|20260821033400|/usr/bin/supervisor --cmd bash %s/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    # 222: a quoted POSIX interpreter whose own path contains a space,
-    # and a quoted script argument.
     printf '222|979|2400|20260821033500|"/opt/Shell Tools/bin/bash" "%s/scripts/ci/test-q.sh"\n' "$HIM_PRIMARY"
-    # 223: cd here, then PRINT the invocation instead of running it. Only shell
-    # glue may sit between the cd target and the interpreter.
     printf '223|978|2400|20260821033600|/usr/bin/bash -c cd %s && echo bash scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    # 224: a long option and a flag that carries a value.
     printf '224|977|2400|20260821033700|/usr/bin/bash --noprofile -o pipefail %s/scripts/ci/test-n.sh\n' "$HIM_PRIMARY"
-    # 225: an ordinary suite whose ARGUMENTS mention a watcher script. The
-    # watcher label must follow the script that was matched, not the whole line.
     printf '225|976|2400|20260821033800|/usr/bin/bash %s/scripts/ci/test-w.sh --after /c/x/scripts/check-ci.sh\n' "$HIM_PRIMARY"
-    # 226/227: a path that STARTS at the root but walks back out of it, once
-    # through the cd target and once through the script path itself.
     printf '226|975|2400|20260821033900|/usr/bin/bash -c cd %s/../foreign && bash scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
     printf '227|974|2400|20260821034000|/usr/bin/bash %s/scripts/../../foreign/test-x.sh\n' "$HIM_PRIMARY"
-    # 228: the root-prefixed twin of 223 — a shell PRINTING the invocation.
     printf '228|973|2400|20260821034100|/usr/bin/bash -c echo bash %s/scripts/ci/test-x.sh; sleep 1000\n' "$HIM_PRIMARY"
-    # 229: the same shape actually running it, the interpreter reached after a
-    # command separator rather than as argv[0].
     printf '229|972|2400|20260821034200|/usr/bin/bash -c cd /tmp && bash %s/scripts/ci/test-abs.sh\n' "$HIM_PRIMARY"
-    # 230: with `-c`, the word after it is the command string and the path is
-    # only $0 — the shell never runs it.
     printf '230|971|2400|20260821034300|/usr/bin/bash -c read %s/scripts/ci/test-x.sh\n' "$HIM_PRIMARY"
-    # 231: a backup file that only CONTAINS `.sh`. The script name has to end
-    # at the token boundary.
     printf '231|970|2400|20260821034400|/usr/bin/bash %s/scripts/ci/test-worker.sh.bak\n' "$HIM_PRIMARY"
 } >> "$FIX"
 
@@ -372,8 +278,6 @@ if [ "$rc" -eq 2 ]; then pass "unreadable fixture rc=2"; else fail "unreadable f
 bash "$CENSUS" --help >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 0 ]; then pass "--help rc=0"; else fail "--help rc=$rc (help is not a usage error)"; fi
 
-# The seam and the kill switch must never combine: a fixture's PIDs are
-# literals, and by reap time they belong to whatever the OS reassigned them to.
 echo "== Case D: --reap refuses the fixture seam =="
 out=$(ORPHAN_CENSUS_INPUT="$FIX" bash "$CENSUS" --reap 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "--reap with ORPHAN_CENSUS_INPUT rc=2"; else fail "--reap with fixture rc=$rc (expected 2)"; fi

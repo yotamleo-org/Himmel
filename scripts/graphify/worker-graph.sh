@@ -26,8 +26,6 @@
 #   to stderr (the answer is still printed) so a stale graph is never silent.
 set -u
 
-# A hung graphify must not hang the worker: the probe and every real call run under a deadline
-# that kills the process group. Without GNU timeout they run unbounded.
 # shellcheck source=../lib/timeout-bin.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/timeout-bin.sh" 2>/dev/null
 # shellcheck source=../lib/prim.sh
@@ -74,7 +72,6 @@ if [ -z "${WORKER_GRAPH_OUT:-}" ] && [ ! -f "$out/graph.json" ] \
   gitc=(git -C "$here")
 fi
 if [ ! -f "$out/graph.json" ]; then
-  # absolute paths: the reader may stand in a vault, where a repo-relative scripts/ path does not exist
   if [ -n "$role" ] && [ "$role" != publisher ]; then
     echo "worker-graph: no graph at $out/graph.json. The graph covers code repos, not notes: to search notes run: bash $(dirname "$here")/lib/qmd-bounded.sh query -c <name> \"<question>\". $(node "$GC" remedy 2>/dev/null), then run: bash $here/worker-graph.sh query|explain|path \"<q>\"" >&2
   else
@@ -93,10 +90,7 @@ else
   [ "$n" -gt 0 ] && echo "worker-graph: NOTE graph built at ${built:0:9} is $n commits behind this worktree's HEAD; recent changes are missing" >&2
 fi
 
-# The question is the first argument after the verb that is neither a flag nor a flag's value.
 WEAK_BUDGET=2000
-# --rationale exists only in the fork build until upstream ships it; an older graphify reads it as
-# part of the question and finds no nodes, so it is passed only when the installed graphify lists it.
 rationale=0
 GRAPHIFY_NO_AUTO_REFRESH=1 bounded "$PROBE_SECS" graphify --help 2>&1 | grep -q -- '--rationale' && rationale=1
 has_budget=0 budget=8000 has_seed=0 question="" want="" rest=() args=() graph="$out/graph.json" lowconf="" conf="" score="" file=""
@@ -118,7 +112,6 @@ for a in "${@:2}"; do
     -*) ;;
     *) if [ -z "$question" ]; then
          question="$a"
-         # graphify reads the question first, so --rationale goes right after it.
          [ "$sub" = path ] || [ "$rationale" = 0 ] || { args+=(--rationale); rest+=("$a" --rationale); continue; }
        fi ;;
   esac
@@ -126,9 +119,6 @@ for a in "${@:2}"; do
 done
 set -- "$sub" "${args[@]}"
 
-# graphify seeds on the question's words and never on a file or identifier it names (go.sh,
-# worker_tail_status), so anchor-seeds.py resolves those names; the named nodes and graphify's own
-# seeds then answer on half the budget each, merged with the named nodes first.
 seeds=()
 if [ "$sub" = query ] && [ "$has_seed" = 0 ] && [ -n "$question" ] && command -v python3 >/dev/null 2>&1; then
   case "$budget" in
@@ -136,10 +126,6 @@ if [ "$sub" = query ] && [ "$has_seed" = 0 ] && [ -n "$question" ] && command -v
     *) budget=$((10#$budget))
        while read -r sid; do [ -n "$sid" ] && seeds+=(--seed "$sid"); done \
          < <(python3 -I "$(dirname "${BASH_SOURCE[0]}")/anchor-seeds.py" seeds "$graph" "$question")
-       # A question naming no file or identifier has no anchor; semantic-seeds.py adds the files
-       # whose content matches its meaning after any anchors. Its first line says how well the
-       # best file matches; with no anchor and no --budget of the caller's, a weak match gets
-       # WEAK_BUDGET tokens, not the full budget, and a header naming the seed.
        anchored=${#seeds[@]}
        { read -r conf score file
          while read -r sid; do
@@ -197,8 +183,6 @@ if len(files) == 1:
     ans="$(GRAPHIFY_OUT="$out" bounded "$CALL_SECS" graphify "$@")"; rc=$?
   fi
 fi
-# graphify ranks by name match, so a why/how answer led with code symbols; rank-why-how.py lists
-# doc and rationale nodes first for those questions and leaves any other question untouched.
 if [ "$sub" = query ] && command -v python3 >/dev/null 2>&1; then
   ranked="$(printf '%s' "$ans" | python3 -I "$(dirname "${BASH_SOURCE[0]}")/rank-why-how.py" "$graph" "$question" "$budget")" && ans="$ranked"
 fi

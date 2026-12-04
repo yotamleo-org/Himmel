@@ -14,7 +14,6 @@
 # Every fake value is generated at runtime.
 set -uo pipefail
 
-# The cases store a canary: never into a real keyring, whatever label or runner started this suite.
 export HIMMEL_SECRETS_KEYRING=off
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -39,8 +38,6 @@ scrub=(-u CLAUDECODE); for v in $(compgen -e | grep -E "^(CLAUDE_CODE_|JIRA_|TEL
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 sha_of() { sha256sum "$1" | cut -d' ' -f1; }
 
-# run_case <name> <rules-json> [extra env KEY=VAL...]: fresh sandbox per case.
-# Leaves $c (case dir), $c/transcript, $c/himmel (HIMMELCTL_REPO_ROOT), $c/proj.
 run_case() {
   local name="$1" rules="$2"; shift 2
   c="$t/$name"; mkdir -p "$c/home" "$c/himmel" "$c/proj" "$c/cache"
@@ -55,15 +52,12 @@ run_case() {
 }
 answers() { jq -r "$1" "$c/cache/install-profile.json"; }
 
-# every case: run 'run' at the secrets gate, set only JIRA_API_TOKEN with the canary
 rules_j4='[["JIRA_API_TOKEN value", "'"$canary"'"],["JIRA_API_TOKEN \\[", "set"],["walk through secrets", "run"],["Proceed\\?", "n"]]'
 
-# ── negative control: the transcript scan really does see an echoed canary ──
 printf 'typed: %s\n' "$canary" > "$t/echoed.txt"
 grep -qF "$canary" "$t/echoed.txt" || fail "control: the canary scan must find a planted echo"
 echo "ok: control — canary scan finds a planted echo"
 
-# ── J4: masked entry ────────────────────────────────────────────────────────
 run_case j4 "$rules_j4"
 [ "$rc" -eq 0 ] || fail "j4: wizard exited $rc, want 0"
 [ -f "$c/transcript" ] || fail "j4: no transcript (rc=$rc)"
@@ -77,7 +71,6 @@ grep -qF "$canary" "$c/cache/install-profile.json" && fail "j4: the canary leake
 sum1=$(sha_of "$c/himmel/.env")
 echo "ok: J4 masked entry — no echo, store 0600 holds it, answers say set"
 
-# re-run on the same sandbox: every set key defaults to keep, store untouched
 rc=0
 ( cd "$c/proj" && env "${scrub[@]}" HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
     HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" HIMMELCTL_INTERACTIVE=1 \
@@ -90,7 +83,6 @@ grep -qF "set (from himmel-env)" "$c/transcript2" || fail "j4: re-run did not sh
 grep -qF "$canary" "$c/transcript2" && fail "j4: re-run transcript shows the canary"
 echo "ok: J4 re-run — kept, store byte-identical"
 
-# ── J6a: reuse an existing .env, exclude config keys ───────────────────────
 mkdir -p "$t/j6a/himmel"
 printf 'JIRA_BASE_URL=<your-jira-url>\nJIRA_EMAIL=ops@example.com\nJIRA_API_TOKEN=fixture-secret-sentinel\n' > "$t/j6a/pre.env"
 c="$t/j6a"; mkdir -p "$c/home" "$c/himmel" "$c/proj" "$c/cache"
@@ -111,7 +103,6 @@ grep -qF "ops@example.com" "$c/transcript" && fail "j6a: a stored value was prin
 [ "$(sha_of "$c/himmel/.env")" = "$sum_pre" ] || fail "j6a: accepting the defaults changed the existing .env"
 echo "ok: J6 existing .env reused, config keys excluded, defaults leave it byte-identical"
 
-# ── J6b: a work-tree .env that git does not ignore is refused ───────────────
 c="$t/j6b"; mkdir -p "$c/home" "$c/himmel" "$c/proj" "$c/cache"
 git -C "$c/himmel" init -q; git -C "$c/proj" init -q; printf '.env\n' > "$c/proj/.gitignore"
 printf '%s' "$rules_j4" > "$c/rules.json"
@@ -126,7 +117,6 @@ grep -qF "not ignored" "$c/transcript" || fail "j6b: no 'not ignored' refusal sh
 grep -qF "$canary" "$c/transcript" && fail "j6b: transcript shows the canary"
 echo "ok: J6 un-ignored work-tree .env refused, nothing written"
 
-# ── CLAUDECODE=1 refuses the step ───────────────────────────────────────────
 c="$t/cc"; mkdir -p "$c/home" "$c/himmel" "$c/proj" "$c/cache"
 printf '%s' "$rules_j4" > "$c/rules.json"
 rc=0
@@ -138,7 +128,6 @@ grep -qF "secrets step refused" "$c/transcript" || fail "cc: CLAUDECODE=1 did no
 [ "$(answers '.secretsWalk')" = "skip" ] || fail "cc: refused step must leave secretsWalk=skip"
 echo "ok: CLAUDECODE=1 refuses the secrets step"
 
-# ── loadProfile refuses a value under secrets ───────────────────────────────
 bad="$t/bad-profile.json"
 jq --arg v "$canary" '.secrets = {"JIRA_API_TOKEN": $v}' "$t/j4/cache/install-profile.json" > "$bad"
 out=$(cd "$t/j4/proj" && HOME="$t/j4/home" USERPROFILE="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$bad" 2>&1) && rcb=0 || rcb=$?
@@ -146,7 +135,6 @@ out=$(cd "$t/j4/proj" && HOME="$t/j4/home" USERPROFILE="$t/j4/home" HIMMEL_LUNA_
 printf '%s' "$out" | grep -qF "$canary" && fail "loadProfile: the refusal message echoed the value"
 printf '%s' "$out" | grep -qF "secrets" || fail "loadProfile: refusal does not name the secrets field"
 echo "ok: loadProfile refuses anything but a status under secrets"
-# ── manifest: plan 3.4 card rows exist; no row names a Windows binary ──
 manifest="$repo_root/scripts/himmelctl/lib/secrets-manifest.json"
 grep -qE '\.exe' "$manifest" && fail "manifest: a row still names an .exe"
 for k in GEMINI_API_KEY PERPLEXITY_API_KEY XAI_API_KEY; do

@@ -763,7 +763,7 @@
         "cr_app_finding_comments_since_2026-08-10": 1,
         "learnings_rows": 0,
         "hand_measured": {
-          "branch": "fix/himmel-2335-prcheck-anchor",
+          "branch": "fix/acme-2335-prcheck-anchor",
           "rounds_raised": 3,
           "rounds_disproven": 3,
           "note": "hand-counted from .git/cr-critic-scores.jsonl and PR #2078's CodeRabbit App review comment; evidence.ledger is left unset until --refresh mines it"
@@ -803,7 +803,7 @@
         "learnings_uses": 0,
         "learnings_rows": 0,
         "hand_measured": {
-          "branch": "fix/himmel-2321-runbook-twins",
+          "branch": "fix/acme-2321-runbook-twins",
           "rounds_raised": 2,
           "rounds_disproven": 2,
           "note": "hand-counted from this branch panel rounds; evidence.ledger left unset until --refresh mines it"
@@ -1272,7 +1272,7 @@
         "marketplace/**/test-*.sh"
       ],
       "detector": null,
-      "learning_match": "hermeticity|HIMMEL-2642|inherited host environment",
+      "learning_match": "hermeticity|inherited host environment",
       "match": "hermetic|inherit(s|ed)? (the )?(host|caller|ambient|operator)|ambient (env|environment)|leaks? (into|from) (the )?(test|env)",
       "canonical": "For each variable or path the code under test reads (a seam such as a ticket, root or timeout variable, HOME, PATH, a live ledger or config), the suite setup must set or clear it, and the suite must use its own fixtures instead of live host state; otherwise the result depends on the operator's shell. A case that asserts something unrelated to the seam is not a finding.",
       "coverage": "Review layer only (S14): the class is named and no detector exists. Candidate narrow detector for a later ticket: a test-*.sh reading an env var it never sets in setup (extend that class). Plan classifier (ledger-classify.py) re-measure 2026-10-29, counted differently from the evidence block: 22 agreed findings across 16 branches.",

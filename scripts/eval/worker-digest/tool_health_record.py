@@ -59,7 +59,6 @@ def write(body, ledger=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         rows = [r for r in eval_runs.read_rows(path) if r["eval"] == EVAL_ID]
         series = [r for r in rows if r["host"] == host and r["confighash"] == confighash]
-        # eval_feedback takes the newest ok row of the whole eval, so a later day under any host or wiring makes this one a backfill.
         if status == "ok" and any(r["status"] == "ok" and r["meta"].get("day", "") > day for r in rows):
             status = "partial"
             meta.update(revision="backfill", partial_reason=BACKFILL_NOTE)

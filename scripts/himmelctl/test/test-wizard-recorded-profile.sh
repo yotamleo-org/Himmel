@@ -62,17 +62,13 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline (a piped `... | grep -q` false-negatives under `set -o pipefail`
-# whenever the match lands early). Matches every sibling
-# test-wizard-*.sh suite's own helper verbatim.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 repo_root=$(git rev-parse --show-toplevel)
 # shellcheck disable=SC1091
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 [ -f "$wizard" ] || fail "$wizard not found"
 command -v node >/dev/null 2>&1 || fail "node required"
@@ -84,29 +80,11 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-recorded-profile.XXXXXX") || fail "mkte
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# ── HERMETICITY (load-bearing): USERPROFILE, not just
-# HOME, redirected: os.homedir() reads USERPROFILE first on Windows, so HOME
-# alone is a no-op for node.exe children under Git Bash. HIMMELCTL_CACHE_DIR
-# and HIMMEL_LUNA_CONFIG_PATH are ALSO redirected (statusReport() calls
-# lunaConfig.load() unconditionally on every run): this suite never reads or
-# writes the operator's real ~/.himmel or ~/.claude/himmel. ────────────────
 homeDir="$work/home"; mkdir -p "$homeDir"
 lunaConfigPath="$work/himmel-config.json"
 
-# ═══════════════════════════════════════════════════════════════════════
-# Phase 1: additive overlay, override preserved, split consent, per-item
-# evidence (cases a-e).
-# ═══════════════════════════════════════════════════════════════════════
 fixtureRepo="$work/repo1"
 mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/lib"
-# stale-item's `profiles: []` is deliberate: helpers.js's profileForVault()
-# only ever returns 'core' or 'all' (never 'luna'), so the ONLY category
-# value that can flip an item luna-a/luna-b's shape (["luna","all"]) on via
-# the additive overlay is 'all', and 'all' is a member of every category any
-# OTHER item declares too. Giving stale-item an empty profiles list is the
-# only way this fixture can carry a genuine, permanently-undeclared-by-any-
-# category disable candidate alongside items the recorded profile DOES
-# cover, with a single recorded install-profile.json.
 cat > "$fixtureRepo/scripts/install/manifest.json" <<'JSON'
 {
   "schemaVersion": 2,
@@ -160,16 +138,6 @@ SH
 
 cacheDir="$work/cache1"; mkdir -p "$cacheDir"
 
-# The recorded install-profile: schemaVersion 2, profile 'operator', scope
-# 'user', vault.mode 'default-template', the concrete value that makes
-# helpers.js's profileForVault(cachedAnswers) return manifest category
-# 'all' (every manifest item's `profiles` list includes 'all', verified
-# against the real scripts/install/manifest.json). ASSUMPTION (stated
-# explicitly, per the ticket's own evidence not naming vault.mode
-# literally): the operator's real vault.mode may instead be 'existing',
-# for which profileForVault ALSO returns 'core' (a separate, narrower,
-# pre-existing gap in that function's own mode->category mapping, NOT
-# touched by this fix; see the final report).
 cat > "$cacheDir/install-profile.json" <<JSON
 {
   "schemaVersion": 2, "profile": "operator", "devOverlay": false, "scope": "user",
@@ -180,13 +148,6 @@ cat > "$cacheDir/install-profile.json" <<JSON
 }
 JSON
 
-# state.json: 'user' target persisted at profile 'core' (stale, derived
-# before this operator's vault existed) with EVERY item enabled:false.
-# luna-override carries a deliberate recorded per-item override
-# (overrides.consent, the ONE populated `overrides` shape this codebase
-# has had, once guardrail-block-global's ask-first gate; a non-empty
-# `overrides` bag is what state.js's own hasDeliberateOverride() treats as
-# "a deliberate choice was recorded, never second-guess it").
 claudeHimmelDir="$homeDir/.claude/himmel"; mkdir -p "$claudeHimmelDir"
 cat > "$claudeHimmelDir/state.json" <<'JSON'
 {
@@ -207,15 +168,8 @@ cat > "$claudeHimmelDir/state.json" <<'JSON'
 }
 JSON
 
-# HIMMELCTL_CACHE_DIR points at cacheDir (install-profile.json), but
-# state.json itself is only ever resolved via cacheDir() too (same
-# helpers.js function), so state.json must live in cacheDir, NOT under
-# $homeDir/.claude/himmel. Move it there and drop the now-empty stand-in.
 mv "$claudeHimmelDir/state.json" "$cacheDir/state.json"
 
-# luna-a/luna-b/stale-item/override are already "live", created directly,
-# standing in for a luna feature the operator installed independently of
-# himmelctl (qmd/graphify/etc in the real incident).
 ( cd "$fixtureRepo" && : > luna-a.marker && : > luna-b.marker && : > override.marker && : > stale.marker )
 
 runEnsure() {
@@ -229,9 +183,6 @@ runStatus() {
       "$node_bin" "$wizard" status "$@" </dev/null )
 }
 
-# ── case a: luna-a/luna-b resolve desired:true, severity:green (never
-# n/a), via the additive overlay: the detail names the recorded-profile
-# reason. ────────────────────────────────────────────────────────────────
 outStatus1=$(runStatus --json)
 for id in luna-a luna-b; do
   echo "$outStatus1" | jq -e --arg id "$id" '.items[] | select(.id==$id) | .desired == true and .severity == "green"' >/dev/null \
@@ -241,15 +192,10 @@ for id in luna-a luna-b; do
 done
 echo "ok: case a — recorded-but-undeclared live items (luna-a, luna-b) resolve desired:true/severity:green, detail names why"
 
-# ── negative control for case a: luna-override (the SAME shape, but with a
-# recorded override) stays desired:false/n/a, proves the additive overlay
-# is not simply "every item that's live goes green". ───────────────────────
 echo "$outStatus1" | jq -e '.items[] | select(.id=="luna-override") | .desired == false and .severity == "n/a"' >/dev/null \
   || fail "negative control: luna-override (overridden) should stay desired:false/n/a (got: $outStatus1)"
 echo "ok: negative control — luna-override (recorded override present) is NOT swept into the additive overlay"
 
-# ── case c: the converge-only path still fixes a genuinely-missing item
-# (core-item, himmel-ops-plugin-shaped). ───────────────────────────────────
 set +e
 outEnsure1=$(runEnsure --yes 2>&1); rcEnsure1=$?
 set -e
@@ -257,57 +203,32 @@ set -e
 [ -f "$fixtureRepo/core.marker" ] || fail "case c: core-item should have converged (core.marker missing): $outEnsure1"
 echo "ok: case c — the converge-only path still installs a genuinely red/desired item (core-item)"
 
-# ── case a (surfaced): the SAME ensure run must have printed the additive
-# reconcile so the operator can see WHY the answer changed. ───────────────
 grepq "$outEnsure1" -F 'recorded install-profile enables' || fail "case a: ensure should surface the additive reconcile in its own output (got: $outEnsure1)"
 grepq "$outEnsure1" -F 'luna-a' || fail "case a: the additive-reconcile line should name luna-a (got: $outEnsure1)"
 grepq "$outEnsure1" -F 'luna-b' || fail "case a: the additive-reconcile line should name luna-b (got: $outEnsure1)"
 echo "ok: case a (surfaced) — ensure's own output names which items the recorded profile turned on"
 
-# ── case d: default ensure (no --prune) NEVER disables anything. luna-a/
-# luna-b (fixed by the overlay) are not even mentioned; stale-item (a
-# genuine, undeclared+live+no-override candidate) is only DESCRIBED (a
-# per-item evidence line naming the recorded profile/scope, the live probe
-# result, and the exact disable command) and left untouched. ─────────────
 grepq "$outEnsure1" -F 'converge-only by default' || fail "case d: default ensure should say converge-only by default (got: $outEnsure1)"
 grepq "$outEnsure1" -F 'stale-item: recorded install-profile says' || fail "case d: should print stale-item's per-item evidence line (got: $outEnsure1)"
 grepq "$outEnsure1" -F 'live state says present' || fail "case d: the evidence line should name the live probe result (got: $outEnsure1)"
 grepq "$outEnsure1" -F 'disabling would run' || fail "case d: the evidence line should name what disabling would run (got: $outEnsure1)"
-# (codex-3, re-raise) THIS fixture's whole point: install-profile.json
-# genuinely records profile='operator', while state.json's persisted
-# target category is the STALE 'core' (derived long ago, per the fixture's
-# own header comment): a fixture where the two agreed would prove
-# nothing. The evidence line must attribute 'operator' to install-
-# profile.json (what it actually says), never 'core' (the resolved
-# manifest category, a DIFFERENT fact). That mix-up was the bug.
 grepq "$outEnsure1" -F 'profile=operator scope=' || fail "case d: the evidence line must name the GENUINELY recorded profile (operator, from install-profile.json), not the persisted-but-stale category (got: $outEnsure1)"
 if grepq "$outEnsure1" -F 'profile=core scope='; then
   fail "case d: the evidence line must NOT attribute state.json's stale persisted category ('core') to install-profile.json as if it were the recorded profile (got: $outEnsure1)"
 fi
-# the resolved category is still honestly shown, just correctly labeled.
 grepq "$outEnsure1" -F "resolves to manifest category 'core'" || fail "case d: the resolved manifest category should still be shown, honestly labeled as distinct from the recorded profile (got: $outEnsure1)"
-# luna-a/luna-b must never get a per-item disable-evidence line of their
-# own (that line format is always "<id>: recorded install-profile says...":
-# see describeDisableCandidate() in bin.js). They're fully green now, so
-# the towardDisabled loop never even reaches them.
 if grepq "$outEnsure1" -F 'luna-a: recorded install-profile says' || grepq "$outEnsure1" -F 'luna-b: recorded install-profile says'; then
   fail "case d: luna-a/luna-b (fixed by the overlay) must never get their own disable-evidence line (got: $outEnsure1)"
 fi
 [ -f "$fixtureRepo/stale.marker" ] || fail "case d: stale-item must be left untouched by default (marker missing): $outEnsure1"
 echo "ok: case d — default ensure describes the one genuine disable candidate but disables NOTHING (negative control)"
 
-# ── case b: luna-override's persisted state.json entry is byte-unchanged
-# by the ensure run above (the additive reconcile never touched it, and
-# the ordinary disable path never reaches it: it carries no `removable`).
-# ────────────────────────────────────────────────────────────────────────
 overrideEntry=$(jq -c '.targets.user.items["luna-override"]' "$cacheDir/state.json")
 [ "$overrideEntry" = '{"enabled":false,"overrides":{"consent":"no"}}' ] \
   || fail "case b: luna-override's persisted entry should be byte-unchanged (got: $overrideEntry)"
 [ -f "$fixtureRepo/override.marker" ] || fail "case b: override.marker should still exist (item was never touched)"
 echo "ok: case b — an item carrying an explicit override is left completely alone (state.json entry byte-unchanged)"
 
-# ── case e (positive control for case d): --prune opts in, and the SAME
-# candidate genuinely disables. ────────────────────────────────────────────
 set +e
 outEnsure2=$(runEnsure --yes --prune 2>&1); rcEnsure2=$?
 set -e
@@ -316,19 +237,12 @@ set -e
 grepq "$outEnsure2" -F 'converged' || fail "case e: the completion summary should mention converged (got: $outEnsure2)"
 echo "ok: case e — --prune genuinely disables the described candidate (positive control for case d)"
 
-# luna-override must STILL be untouched after the --prune run too (it was
-# never a disable candidate to begin with: no `removable`).
 overrideEntry2=$(jq -c '.targets.user.items["luna-override"]' "$cacheDir/state.json")
 [ "$overrideEntry2" = '{"enabled":false,"overrides":{"consent":"no"}}' ] \
   || fail "case b (post --prune): luna-override's persisted entry should still be byte-unchanged (got: $overrideEntry2)"
 [ -f "$fixtureRepo/override.marker" ] || fail "case b (post --prune): override.marker should still exist"
 echo "ok: case b (post --prune) — the overridden item survives a --prune run too"
 
-# ═══════════════════════════════════════════════════════════════════════
-# Phase 2 (under-recorded guard, case f): a thin/legacy record simply
-# doesn't declare a HANDFUL of live items (no override involved): ensure
-# must refuse to touch them, WITH or WITHOUT --prune, and point at the fix.
-# ═══════════════════════════════════════════════════════════════════════
 fixtureRepo2="$work/repo2"
 mkdir -p "$fixtureRepo2/scripts/install" "$fixtureRepo2/scripts/lib"
 cat > "$fixtureRepo2/scripts/install/manifest.json" <<'JSON'
@@ -365,11 +279,6 @@ SH
 
 cacheDir2="$work/cache2"; mkdir -p "$cacheDir2"
 
-# A genuinely THIN record: vault.mode 'none' -> profileForVault gives
-# category 'core' -> the luna-only items are NOT declared, honestly (no
-# override involved: this is the "no usable record" residual case Fix B3
-# names, distinct from Fix A's "record exists and is richer than the
-# target" case in phase 1 above).
 cat > "$cacheDir2/install-profile.json" <<'JSON'
 {
   "schemaVersion": 2, "profile": "starter", "devOverlay": false, "scope": "user",
@@ -416,37 +325,17 @@ for id in luna-x luna-y luna-z; do
 done
 echo "ok: case f (no --prune) — the under-recorded guard describes every live-undeclared item and touches none, converge still proceeds"
 
-# --prune must NOT override the under-recorded guard.
 set +e
 outUR2=$(runEnsure2 --yes --prune 2>&1); rcUR2=$?
 set -e
 [ "$rcUR2" -eq 0 ] || fail "case f (--prune): should still exit 0 (got rc=$rcUR2): $outUR2"
 grepq "$outUR2" -F 'UNDER-RECORDED' || fail "case f (--prune): should STILL refuse via the under-recorded guard (got: $outUR2)"
-# (codex-2, re-raise) the guard's own message must name the way forward:
-# a block that doesn't say how to proceed is the anti-pattern this ticket
-# is about. It already pointed at re-recording the profile; it must ALSO
-# name the --profile escape hatch for a genuinely deliberate downgrade.
 grepq "$outUR2" -F -- '--profile' || fail "case f (--prune): the guard message should name the --profile escape hatch as a way forward (got: $outUR2)"
 for id in luna-x luna-y luna-z; do
   [ -f "$fixtureRepo2/$id.marker" ] || fail "case f (--prune): $id must still be untouched (got: $outUR2)"
 done
 echo "ok: case f (--prune) — the under-recorded guard overrides an explicit --prune too, WITHOUT --profile (negative control for case f2 below); its message names the --profile escape hatch"
 
-# ── case f2 (codex-2, re-raise, THE ESCAPE HATCH + WEDGE PROOF): the SAME
-# guard, on a fixture whose items CAN actually be unwound (removable:
-# per-item, unlike repo2's full-offboard-only items above: a real
-# escape-hatch proof needs the disable to actually SUCCEED, not just avoid
-# the guard's message). Mirrors repo2's exact mechanism (`desired` is the
-# PERSISTED `enabled` flag (state.js: `desired = Boolean(entry &&
-# entry.enabled)`) recomputed only by an explicit reconcile, never
-# implicitly from category on every run): 3 items persisted enabled:false
-# under category 'core' (both recorded and persisted), genuinely present.
-# The negative-control run below passes NO --profile at all (identical
-# shape/mechanism to case f); the positive-control run passes --profile
-# core (the SAME category value: deference is keyed on --profile being
-# PASSED, not on it changing anything). Proves there is no permanent
-# wedge: the escape hatch genuinely unwinds every item, not merely skips
-# the warning. ─────────────────────────────────────────────────────────
 fixtureRepo2b="$work/repo2b"
 mkdir -p "$fixtureRepo2b/scripts/install" "$fixtureRepo2b/scripts/lib"
 cat > "$fixtureRepo2b/scripts/install/manifest.json" <<'JSON'
@@ -531,9 +420,6 @@ runEnsure2b() {
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
-# negative control (paired with case f/f2, same shape): WITHOUT --profile,
-# the guard still blocks: 3 live-undeclared items, present, --prune asked
-# for -> UNDER-RECORDED, nothing unwound.
 set +e
 outF2neg=$(runEnsure2b --yes --prune 2>&1); rcF2neg=$?
 set -e
@@ -544,10 +430,6 @@ for id in wedge-a wedge-b wedge-c; do
 done
 echo "ok: case f2 (negative control) — without --profile, the guard still blocks --prune (3 present, thin record)"
 
-# positive control: an explicit --profile (even naming the SAME category,
-# 'core') defers the guard -> --prune genuinely proceeds, every item
-# actually unwinds. This is the wedge fix: the escape hatch must not just
-# avoid the warning, it must let the disable actually complete.
 set +e
 outF2pos=$(runEnsure2b --profile core --yes --prune 2>&1); rcF2pos=$?
 set -e
@@ -561,16 +443,6 @@ for id in wedge-a wedge-b wedge-c; do
 done
 echo "ok: case f2 (escape hatch) — an explicit --profile defers the under-recorded guard and --prune genuinely disables every item; no wedge"
 
-# ═══════════════════════════════════════════════════════════════════════
-# Phase 3 (RETASK 01S-A-2349-b73d): the membership CATEGORY the additive
-# overlay checks must come from the recorded schema-v2 `profile` field
-# (starter->core, luna/operator->all), not from profileForVault(vault.mode),
-# which maps vault.mode:'existing' the same as 'none' (category 'core'),
-# silently dropping every luna-category item for an operator who already
-# has a real vault. Small shared manifest: two luna-only items (no `all`-
-# only escape hatch. This is what actually distinguishes the mapping from
-# "everything goes green regardless").
-# ═══════════════════════════════════════════════════════════════════════
 fixtureRepo3="$work/repo3"
 mkdir -p "$fixtureRepo3/scripts/install"
 cat > "$fixtureRepo3/scripts/install/manifest.json" <<'JSON'
@@ -591,9 +463,6 @@ cat > "$fixtureRepo3/scripts/install/manifest.json" <<'JSON'
 JSON
 ( cd "$fixtureRepo3" && : > luna-p.marker && : > luna-q.marker )
 
-# state.json: 'user' target persisted at profile 'core' (exactly the
-# operator's own machine: 32 items enabled under category 'core') with both
-# luna items enabled:false.
 mkState3() {
   cat > "$1/state.json" <<'JSON'
 {
@@ -623,11 +492,6 @@ runEnsure3() {
       "$node_bin" "$wizard" ensure --yes </dev/null )
 }
 
-# ── case g (THE TICKET'S LITERAL ACCEPTANCE CRITERION): the operator's own
-# exact shape: recorded profile 'operator', vault.mode 'existing', scope
-# 'user'; state.json target 'core' with the luna items enabled:false; both
-# live. Must resolve desired:true/severity:green (not n/a), and `ensure`
-# must offer ZERO disables. ─────────────────────────────────────────────
 cacheDir3g="$work/cache3g"; mkdir -p "$cacheDir3g"
 cat > "$cacheDir3g/install-profile.json" <<JSON
 {
@@ -654,10 +518,6 @@ if grepq "$outEnsure3g" -F 'luna-p: recorded install-profile says' || grepq "$ou
 fi
 echo "ok: case g — THE TICKET'S DONE-CHECK: recorded profile='operator' + vault.mode='existing' + live-green items => desired:true/green, ensure offers zero disables"
 
-# ── case h (negative control for case g): profile 'starter' + the SAME
-# vault.mode 'existing': the luna items must stay NOT desired. Without
-# this, case g passing would prove nothing (the overlay could just be
-# turning everything on unconditionally). ─────────────────────────────────
 cacheDir3h="$work/cache3h"; mkdir -p "$cacheDir3h"
 cat > "$cacheDir3h/install-profile.json" <<JSON
 {
@@ -677,10 +537,6 @@ for id in luna-p luna-q; do
 done
 echo "ok: case h — negative control: profile='starter' (even with the SAME existing vault) leaves the luna items undesired — the mapping does the work, not a blanket turn-everything-on"
 
-# ── case i: a v1 record (no schemaVersion/profile field at all) falls back
-# to profileForVault(cachedAnswers), unchanged behaviour. vault.mode
-# 'existing' -> profileForVault's own fallback ('core') -> luna items stay
-# undesired, exactly as before this retask.  ──────────────────────────────
 cacheDir3i="$work/cache3i"; mkdir -p "$cacheDir3i"
 cat > "$cacheDir3i/install-profile.json" <<JSON
 {
@@ -699,20 +555,6 @@ for id in luna-p luna-q; do
 done
 echo "ok: case i — a v1 record (no profile field) falls back to profileForVault(cachedAnswers), behaviour unchanged"
 
-
-# ═══════════════════════════════════════════════════════════════════════
-# Phase 4: an explicit downgrade must
-# survive the NEXT ordinary ensure. The additive overlay is additive-only
-# by VALUE, but a target's `profile` value alone can't tell "derived once,
-# never revisited" (the incident this whole ticket exists to fix) apart
-# from "explicitly reconciled" (an operator decision). reconcileTarget()
-# now stamps profileSource:'explicit' so the overlay can tell them apart.
-# case j is the cross-run proof (the bug only appears across TWO
-# invocations, never within one); case a/g above (unmodified, no
-# profileSource in their fixtures) are the standing regression guard that
-# this fix does NOT disable the overlay for a genuinely derived-stale
-# target, the actual incident.
-# ═══════════════════════════════════════════════════════════════════════
 fixtureRepoJ="$work/repoJ"
 mkdir -p "$fixtureRepoJ/scripts/install" "$fixtureRepoJ/scripts/lib"
 cat > "$fixtureRepoJ/scripts/install/manifest.json" <<'JSON'
@@ -742,8 +584,6 @@ exit 0
 SH
 
 cacheDirJ="$work/cacheJ"; mkdir -p "$cacheDirJ"
-# recorded profile 'operator' -> category 'all' (covers wedge-item): the
-# overlay WOULD cover this item were it not for the provenance guard.
 cat > "$cacheDirJ/install-profile.json" <<'JSON'
 {
   "schemaVersion": 2, "profile": "operator", "devOverlay": false, "scope": "user",
@@ -753,12 +593,6 @@ cat > "$cacheDirJ/install-profile.json" <<'JSON'
   "lanes": [], "lanesMeaningful": true
 }
 JSON
-# state.json: 'user' target already wired (wedge-item enabled:true, some
-# prior converge: how it got there doesn't matter), persisted at profile
-# 'all': recorded profile and persisted category AGREE before the
-# downgrade (this fixture is about what happens to an explicit downgrade
-# AFTER it, not a stale-derivation scenario: case a/g already cover
-# that). No profileSource yet: the first run below is what stamps it.
 cat > "$cacheDirJ/state.json" <<'JSON'
 {
   "schemaVersion": 1, "harness": "claude",
@@ -773,9 +607,6 @@ cat > "$cacheDirJ/state.json" <<'JSON'
   }
 }
 JSON
-# scope='user' -> baseTargetPath resolves to repoRoot() (bin.js), NOT cwd
-# -- so the marker/settings live under fixtureRepoJ itself, matching every
-# sibling scope='user' fixture in this file (Phase 1/Phase 3 above).
 ( cd "$fixtureRepoJ" && : > wedge-item.marker )
 
 runEnsureJ() {
@@ -784,8 +615,6 @@ runEnsureJ() {
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
-# ── case j (part 1): explicit, consented downgrade, --profile core
-# excludes wedge-item's category, --prune actually unwinds it. ────────────
 set +e
 outJ1=$(runEnsureJ --profile core --prune --yes 2>&1); rcJ1=$?
 set -e
@@ -797,12 +626,6 @@ jq -e '.targets.user.items["wedge-item"].enabled == false' "$cacheDirJ/state.jso
   || fail "case j (part 1): wedge-item should be persisted disabled after the explicit downgrade (got: $(cat "$cacheDirJ/state.json"))"
 echo "ok: case j (part 1) — an explicit, consented downgrade genuinely unwinds wedge-item and stamps profileSource:'explicit'"
 
-# ── case j (part 2, THE BUG): a PLAIN ensure (no --profile, no --prune),
-# the recorded profile is STILL 'operator'/'all', which STILL covers
-# wedge-item. Without the provenance guard, the additive overlay would see
-# wedge-item.enabled==false and the recorded category 'all' covering it,
-# flip it back to enabled:true, and the converge pass would REINSTALL it,
-# reversing the operator's explicit decision one run later. ───────────────
 set +e
 outJ2=$(runEnsureJ --yes 2>&1); rcJ2=$?
 set -e

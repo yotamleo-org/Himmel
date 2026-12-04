@@ -265,8 +265,6 @@ function readToken(): string {
   return m[1];
 }
 
-// Every `can_` right must be off, except can_manage_chat, which Telegram implies
-// for any admin. A right the list does not name counts the same.
 export function adminProblem(m: any, queried: string): string | null {
   if (!m || m.status !== "administrator") return `is ${m?.status ?? "not in the chat"}, not an administrator`;
   if (m.is_anonymous !== false) return "is an anonymous administrator";

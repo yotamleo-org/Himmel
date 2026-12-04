@@ -79,7 +79,6 @@ one() { awk -v v="$1" 'BEGIN { printf "%.1f", v }'; }
 FOUND_BY='operator|worker|leg|chief|console|tick|ci-pr|ci-main|review|user'
 CLASSES='contract|merge-skew|platform|guard|flake'
 
-# --- 1. Escapes ---------------------------------------------------------------
 sec1="$WORK/sec1"; sec2="$WORK/sec2"
 : > "$WORK/fb"; : > "$WORK/cls"; : > "$WORK/unlabelled"; : > "$WORK/done"; : > "$WORK/gaps"
 bugs_ok=0
@@ -128,7 +127,6 @@ fi
   fi
 } > "$sec1"
 
-# --- 2. Would CI have caught it ----------------------------------------------
 {
   echo "## 2. Would CI have caught it"
   echo
@@ -161,7 +159,6 @@ fi
   fi
 } > "$sec2"
 
-# --- 3 + 4. CI runs ------------------------------------------------------------
 sec3="$WORK/sec3"; sec4="$WORK/sec4"
 runs_ok=0; nojobs=0
 if "${GH[@]}" run list --workflow ci.yml --limit "$RUN_LIMIT" --created ">=$SINCE" \
@@ -267,7 +264,6 @@ else
   { echo "## 4. CI cost"; echo; echo "UNAVAILABLE: see section 3"; } > "$sec4"
 fi
 
-# --- 5. One line of judgement --------------------------------------------------
 {
   echo "## 5. Judgement"
   echo

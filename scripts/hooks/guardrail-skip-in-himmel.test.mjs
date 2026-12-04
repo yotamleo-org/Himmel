@@ -13,8 +13,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const WRAPPER = join(HERE, 'guardrail-skip-in-himmel.js');
 const GUARD = 'block-read-secrets.sh';
 
-// Run the wrapper; return {code, ran} where `ran` is whether the fake guardrail
-// executed (it drops a marker file). env overrides CLAUDE_PROJECT_DIR etc.
 function runWrapper({ projectDir, declares, bash, script }) {
   const work = makeTmpDir('gskip-');
   const proj = projectDir ?? join(work, 'proj');
@@ -25,12 +23,11 @@ function runWrapper({ projectDir, declares, bash, script }) {
   );
   const marker = join(work, 'ran.marker');
   const guardPath = script ?? join(work, GUARD);
-  // Fake guardrail: writes the marker so we can detect execution.
   writeFileSync(guardPath, `#!/usr/bin/env bash\necho ran > "${marker.replace(/\\/g, '/')}"\nexit 0\n`);
-  try { chmodSync(guardPath, 0o755); } catch { /* windows */ }
+  try { chmodSync(guardPath, 0o755); } catch { }
 
   const env = { ...process.env, CLAUDE_PROJECT_DIR: proj };
-  delete env.HIMMEL_REPO; // isolate: exercise self-describing skip, not the root fallback
+  delete env.HIMMEL_REPO;
   if (bash !== undefined) env.GUARDRAIL_BASH = bash;
 
   let code = 0;

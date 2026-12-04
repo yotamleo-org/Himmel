@@ -23,15 +23,11 @@ const CADENCE_SCRIPT: Record<string, string> = {
   pipeline: "scripts/luna/pipeline-cadence.sh", qmd: "scripts/luna/qmd-cadence.sh",
   graphmap: "scripts/luna/graphmap-cadence.sh", doctor: "scripts/doctor-cadence.sh",
 };
-// The plugin and lane targets exactly as the server's action table reads them (git HEAD of the checkout).
-// Every target runs the same argv with only the id changed, so CI flips one of each (the first listed);
-// CONFIG_UI_TOGGLES_ALL=1 flips all of them (about 100 s: 28 plugins and 17 lanes when this was written).
 const { plugins: PLUGINS, lanes: LANES } = loadRegistries(CHECKOUT);
 const ALL = process.env.CONFIG_UI_TOGGLES_ALL === "1";
 const PLUGIN_CASES = ALL ? PLUGINS : PLUGINS.slice(0, 1);
 const LANE_CASES = ALL ? LANES : LANES.slice(0, 1);
-const WORKERS = ["execute", "prcheck", "pr", "ticket", "handover"]; // merge and public are guard-class, display-only
-// The checkout's own settings files: the suite must never write them.
+const WORKERS = ["execute", "prcheck", "pr", "ticket", "handover"];
 const GUARDED = [".env", "scripts/lanes/lanes.local.json"];
 
 let dir = "", home = "", repo = "", env: Record<string, string> = {}, port = 0, stop = () => {};
@@ -50,7 +46,6 @@ describe.skipIf(process.platform === "win32")("chief toggles, end to end", () =>
     home = join(dir, "home"); repo = join(dir, "repo");
     const bin = join(dir, "bin");
     for (const d of [join(home, "Documents/luna"), bin, join(repo, "scripts/lanes")]) mkdirSync(d, { recursive: true });
-    // scripts/: a symlink per entry, except lanes, a real directory of per-file links minus the overlay.
     for (const e of readdirSync(join(CHECKOUT, "scripts"))) if (e !== "lanes") symlinkSync(join(CHECKOUT, "scripts", e), join(repo, "scripts", e));
     for (const e of readdirSync(join(CHECKOUT, "scripts/lanes"))) if (e !== "lanes.local.json") symlinkSync(join(CHECKOUT, "scripts/lanes", e), join(repo, "scripts/lanes", e));
     symlinkSync(join(CHECKOUT, "docs"), join(repo, "docs"));
@@ -64,8 +59,6 @@ case "$1" in
 esac
 `);
     for (const t of ["qmd", "graphify"]) exe(join(bin, t), "#!/bin/sh\nexit 0\n");
-    // claude: `plugin list --json` and `plugin enable|disable <spec> --scope user` over a store in $HOME;
-    // every template plugin is installed at user scope, the on-demand tier disabled.
     exe(join(bin, "claude"), `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
 const store = path.join(process.env.HOME, ".fake-plugins.json");
@@ -98,13 +91,12 @@ else if (a[0] === "plugin" && (a[1] === "enable" || a[1] === "disable")) {
   afterAll(() => {
     stop();
     rmSync(dir, { recursive: true, force: true });
-    expect(guardState()).toBe(guardBefore); // the checkout's .env and lanes overlay are untouched
+    expect(guardState()).toBe(guardBefore);
   });
 
   const api = (path: string, body?: unknown) => fetch(`http://127.0.0.1:${port}${path}`, body === undefined ? { headers: { "X-Himmel-Token": TOKEN } } : {
     method: "POST", body: JSON.stringify(body), headers: { "X-Himmel-Token": TOKEN, Origin: `http://127.0.0.1:${port}`, "Content-Type": "application/json" },
   });
-  // A toggle exactly as the chief drives it: the dry-run binds a preview id; confirm runs that.
   async function toggle(action: string, target: string, value?: string) {
     const req = { action, target, ...(value ? { value } : {}) };
     const pv = await api("/api/preview", req);
@@ -118,7 +110,6 @@ else if (a[0] === "plugin" && (a[1] === "enable" || a[1] === "disable")) {
     expect(j.reprobe).toBe("ok");
     return j as { after: Record<string, { installed: string; health: string }>; output: string };
   }
-  // The reload: a fresh full report (the action dropped the cached one).
   async function feedRow(id: string) {
     for (;;) {
       const r = await api("/api/feed");
@@ -145,8 +136,8 @@ else if (a[0] === "plugin" && (a[1] === "enable" || a[1] === "disable")) {
     expect((await feedRow(id)).control).toMatchObject({ class: "toggle", action: "cadence.arm" });
 
     const on = await toggle("cadence.arm", c);
-    expect(readFileSync(join(home, ".fake-crontab"), "utf8")).not.toBe(""); // written: a crontab entry
-    expect(status()).toMatch(/^ARMED\b/m); // the owner reads it back
+    expect(readFileSync(join(home, ".fake-crontab"), "utf8")).not.toBe("");
+    expect(status()).toMatch(/^ARMED\b/m);
     expect(on.after[id]).toEqual({ installed: "present", health: "ok" });
     expect(await feedRow(id)).toMatchObject({ installed: { state: "present" }, health: "ok", control: { action: "cadence.disarm" } });
 
@@ -159,8 +150,6 @@ else if (a[0] === "plugin" && (a[1] === "enable" || a[1] === "disable")) {
   test.each(WORKERS)("initiative %s: on, then off", async (worker) => {
     const id = `initiative:${worker}`;
     const get = () => run(["node", BIN, "config", "get", `initiative.${worker}`]).out.trim();
-    // The consumer: the SessionStart hook reads HIMMEL_INITIATIVE from ~/.himmel/himmel.conf (the temp HOME here).
-    // HIMMEL_REPO names the clone; unset, the hook takes the git toplevel of its own path (the real checkout).
     const hook = () => run(["bash", join(CHECKOUT, "scripts/hooks/inject-initiative.sh")], JSON.stringify({ session_id: `t-${worker}-${Math.random()}` }), { HIMMEL_REPO: repo });
     const envFile = () => readFileSync(join(home, ".himmel", "himmel.conf"), "utf8");
     expect((await feedRow(id)).installed.state).toBe("absent");
@@ -182,7 +171,6 @@ else if (a[0] === "plugin" && (a[1] === "enable" || a[1] === "disable")) {
     expect(await feedRow(id)).toMatchObject({ installed: { state: "absent", detail: "off" }, health: "off" });
   }, 60_000);
 
-  // The on-demand plugins the action table offers (the floor is never a target).
   test.each(PLUGIN_CASES)("plugin %s: enable, then disable", async (spec) => {
     const id = `plugin:${spec}`;
     const store = () => JSON.parse(readFileSync(join(home, ".fake-plugins.json"), "utf8"))[spec];
@@ -191,8 +179,8 @@ else if (a[0] === "plugin" && (a[1] === "enable" || a[1] === "disable")) {
     expect((await feedRow(id)).control).toMatchObject({ class: "toggle", action: "plugin.enable" });
 
     const on = await toggle("plugin.enable", spec);
-    expect(store()).toBe(true); // written at user scope
-    expect(listed()).toBe("enabled"); // the profile owner reads it back
+    expect(store()).toBe(true);
+    expect(listed()).toBe("enabled");
     expect(on.after[id]).toEqual({ installed: "present", health: "ok" });
     expect(await feedRow(id)).toMatchObject({ installed: { state: "present" }, health: "ok", control: { action: "plugin.disable" } });
 
@@ -203,11 +191,6 @@ else if (a[0] === "plugin" && (a[1] === "enable" || a[1] === "disable")) {
     expect(await feedRow(id)).toMatchObject({ installed: { state: "absent" }, health: "off", control: { action: "plugin.enable" } });
   }, 60_000);
 
-  // The registered lanes.
-  // KNOWN GAP: on writes probe.kind=always and off writes
-  // probe.kind=never, but the row reads installed "present", health "info", detail "local override in
-  // lanes.local.json" for BOTH, so after a reload the chief cannot tell on from off (render.js offers both
-  // buttons for that reason). The write and its read-back work; the row only shows that an override exists.
   test.each(LANE_CASES)("lane %s: on, then off (the row cannot show which)", async (lane) => {
     const id = `lane:${lane}`;
     const overlay = () => JSON.parse(readFileSync(join(repo, "scripts/lanes/lanes.local.json"), "utf8")).lanes.find((l: { id: string }) => l.id === lane);
@@ -224,7 +207,6 @@ else if (a[0] === "plugin" && (a[1] === "enable" || a[1] === "disable")) {
     expect(overlay().probe.kind).toBe("never");
     expect(get()).toContain("override probe.kind=never");
     const offRow = await feedRow(id);
-    // The gap, asserted: on and off read the same after a reload.
     expect(off.after).toEqual(on.after);
     expect(on.after[id]).toEqual({ installed: "present", health: "info" });
     expect({ i: offRow.installed, h: offRow.health }).toEqual({ i: onRow.installed, h: onRow.health });

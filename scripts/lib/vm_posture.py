@@ -43,40 +43,29 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vmsdk import VM, VMError  # noqa: E402  (sys.path tweak must precede import)
 
-# --- status / severity vocab ------------------------------------------------
 PASS = "PASS"
 FAIL = "FAIL"
 WARN = "WARN"
 SKIP = "SKIP"
-_STATUS_ORDER = [FAIL, WARN, SKIP, PASS]  # report grouping order (D4)
+_STATUS_ORDER = [FAIL, WARN, SKIP, PASS]
 
 SEV_HIGH = "high"
 SEV_MEDIUM = "medium"
 
-# --- pinned facts (resolved during plan-critic; see plan "Pinned facts") -----
 SUDO_SENTINEL = "__SUDO_OK__"
-# Accepted-from sources that are NOT off-box (loopback + VBox NAT gateway).
 EXPECTED_AUTH_SOURCES = {"127.0.0.1", "::1", "10.0.2.2"}  # leak-allow: private-lan-ip VirtualBox NAT gateway, not a real leaked host
-# A world-bound listener on one of these ports is known-good (sshd).
 KNOWN_GOOD_LISTEN_PORTS = {"22"}
-# A burst of failed logins at/above this count raises a brute-force WARN.
 FAILED_LOGIN_BURST = 5
-# The scoped NOPASSWD drop-in (the ONE expected NOPASSWD grant). The
-# user is substituted at check time. Source: scripts/machine-setup/
-# ubuntu-vm-setup.py (NOPASSWD_CMDS + install_nopasswd_sudoers).
 EXPECTED_NOPASSWD_TEMPLATE = (
     "{user} ALL=(ALL) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, "
     "/usr/bin/dpkg, /usr/bin/systemctl, /usr/bin/tee"
 )
-# "Expected / non-routable" address ranges (checks 2 & 5). Anything else is
-# routable = off-box reachable.
 _NONROUTABLE_NETS = [
     ipaddress.ip_network(n) for n in (
         "127.0.0.0/8", "::1/128", "169.254.0.0/16", "fe80::/10", "10.0.2.0/24",  # leak-allow: private-lan-ip VirtualBox NAT non-routable subnet
     )
 ]
 
-# Guest paths (read-only).
 _LOGIN_AUTHKEYS = "~/.ssh/authorized_keys"
 _ROOT_AUTHKEYS = "/root/.ssh/authorized_keys"
 _HOST_PUBKEY = "~/.ssh/id_ed25519.pub"
@@ -95,10 +84,6 @@ class CheckResult:
     detail: str
 
 
-# --- command allowlist / read-only guard (D5/F8) ----------------------------
-# Shell metacharacters that would let a command do more than a single read
-# (redirection, pipes, chaining, substitution). None of the tool's real
-# commands contain these — a `*` glob is intentionally allowed.
 _FORBIDDEN_META = set(";|&<>`$\n\\")
 
 
@@ -115,7 +100,6 @@ def _sudo_list_only(parts):
     return len(parts) >= 2 and set(parts[1:]) <= {"-l", "-n", "-ln", "-nl"}
 
 
-# verb -> validator(parts) -> bool. A verb absent here is rejected outright.
 _ALLOWED = {
     "ss": lambda p: True,
     "journalctl": lambda p: True,
@@ -145,10 +129,6 @@ def _guard(cmd):
     return cmd
 
 
-# --- sudo plumbing (D2-sudo / rev3-R1) --------------------------------------
-# Strip ONLY the prompt TOKEN (plus its trailing whitespace/newline), not the
-# rest of the line — the pty may merge the prompt inline with real output
-# ("[sudo] password for u: <output>"), so a greedy `.*$` would eat the output.
 _SUDO_PROMPT_RE = re.compile(r"\[sudo\] password for [^:\n]*:\s*")
 _SUDO_RETRY_RE = re.compile(r"^Sorry, try again\.\s*$\n?", re.M)
 
@@ -169,7 +149,6 @@ def sudo_available(runner):
     return SUDO_SENTINEL in text
 
 
-# --- shared parsers ---------------------------------------------------------
 def _parse_keygen_fingerprints(text):
     """Fingerprints from ``ssh-keygen -lf`` output: ``<bits> <fp> <comment> (<type>)``."""
     fps = set()
@@ -181,9 +160,6 @@ def _parse_keygen_fingerprints(text):
 
 
 def _is_nonroutable(addr):
-    # ss appends a zone id to addresses bound on a specific interface
-    # (e.g. systemd-resolved's "127.0.0.53%lo", or IPv6 link-local
-    # "fe80::1%eth0"). Strip it before classification.
     addr = addr.split("%")[0]
     try:
         ip = ipaddress.ip_address(addr)
@@ -249,7 +225,6 @@ def _parse_nopasswd(text):
             if "NOPASSWD" in l and not l.strip().startswith("#")]
 
 
-# --- the five checks (D3) ---------------------------------------------------
 def check_authorized_keys(runner, expected_fps, sudo_ok):
     title = "authorized_keys audit"
     sid, sev = "authorized_keys", SEV_HIGH
@@ -351,7 +326,6 @@ def check_ip_forward(runner):
                        f"IP forwarding off (ipv4={v4}, ipv6={v6}){nic_note}")
 
 
-# --- host-side helper (NOT a guest command) ---------------------------------
 def host_pubkey_fingerprint():
     """Fingerprint of the harness host pubkey, read+fingerprinted LOCALLY
     (host-side ``ssh-keygen -lf``, not a guest command). Empty set if absent."""
@@ -368,7 +342,6 @@ def host_pubkey_fingerprint():
     return _parse_keygen_fingerprints(r.stdout)
 
 
-# --- report renderer + exit contract (D4) -----------------------------------
 def render_json(results):
     return json.dumps([asdict(r) for r in results], indent=2)
 
@@ -390,7 +363,6 @@ def exit_code(results):
     return 1 if any(r.status == FAIL for r in results) else 0
 
 
-# --- CLI / orchestration (D1) -----------------------------------------------
 _USAGE = "usage: vm_posture.py <vm> [--json]"
 _PER_CHECK_TIMEOUT = 60
 

@@ -25,10 +25,6 @@ type ListItem = {
   content: [{ type: 'paragraph'; content: InlineNode[] }];
 };
 
-// CommonMark: an underscore between two word characters is a literal, never an
-// emphasis mark (HIMMEL_API_LANE). `_` and `__` open only when not preceded by a
-// word character or underscore, close only when not followed by one, and may hold
-// intraword single underscores inside. Asterisk emphasis is unchanged.
 const W = '\\p{L}\\p{N}';
 const INLINE_RE = new RegExp(
   '(\\*\\*[^*]+\\*\\*' +
@@ -82,7 +78,6 @@ function parseInline(text: string): InlineNode[] {
   return out.length ? out : [{ type: 'text', text }];
 }
 
-// Fence and heading rules mirror normalizeMarkdown in the himmel-ops ticket policy.
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const HEADING_LINE = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*$/;
 
@@ -110,13 +105,11 @@ export function markdownToAdf(md: string): AdfDoc {
   while (i < lines.length) {
     const line = lines[i];
 
-    // skip blank lines
     if (!line.trim()) {
       i++;
       continue;
     }
 
-    // code fence
     const open = fenceOpen(line);
     if (open) {
       const lang = open.info.split(/\s+/)[0] || undefined;
@@ -129,7 +122,7 @@ export function markdownToAdf(md: string): AdfDoc {
       if (i >= lines.length) {
         process.stderr.write('jira: warning — unclosed code fence in markdown input (treating remainder as code)\n');
       } else {
-        i++; // skip closing fence
+        i++;
       }
       blocks.push({
         type: 'codeBlock',
@@ -139,12 +132,9 @@ export function markdownToAdf(md: string): AdfDoc {
       continue;
     }
 
-    // heading
     const hMatch = HEADING_LINE.exec(line);
     if (hMatch) {
-      // the regex bounds the count to 1-6, the ADF heading range
       const level = hMatch[1].length as 1 | 2 | 3 | 4 | 5 | 6;
-      // closing hashes need a space before them (`## C#` keeps its `#`)
       const text = hMatch[2].replace(/(?:^|[ \t]+)#+$/, '');
       blocks.push({
         type: 'heading',
@@ -155,7 +145,6 @@ export function markdownToAdf(md: string): AdfDoc {
       continue;
     }
 
-    // unordered list
     if (/^\s*[-*+]\s+/.test(line)) {
       const items: ListItem[] = [];
       while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
@@ -171,7 +160,6 @@ export function markdownToAdf(md: string): AdfDoc {
       continue;
     }
 
-    // ordered list
     if (/^\s*\d+[.)]\s+/.test(line)) {
       const items: ListItem[] = [];
       while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
@@ -193,7 +181,6 @@ export function markdownToAdf(md: string): AdfDoc {
       continue;
     }
 
-    // paragraph. Accumulate consecutive non-blank, non-special lines
     const paraLines: string[] = [line];
     i++;
     while (

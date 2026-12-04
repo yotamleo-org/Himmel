@@ -80,7 +80,6 @@ case "$min" in '' | *[!0-9]*) usage ;; esac
 [ -d "$mirror" ] || { printf 'STUCK-UNKNOWN mirror missing\n'; exit 3; }
 
 prs="$("$GH_READ_BIN" pr list ${repo:+--repo "$repo"} --state open --limit "${STUCK_SCAN_PR_LIMIT:-1000}" --json number,title,headRefName 2>/dev/null)" || { printf 'STUCK-UNKNOWN gh failed\n'; exit 3; }  # swallow-ok: a gh failure exits 3 as STUCK-UNKNOWN on this line
-# pgrep exits 1 on no match, which is a valid empty answer; only rc >= 2 is a failure
 alive="$(pgrep -af 'claude .*-n HIMMEL-' 2>/dev/null)"  # swallow-ok: rc is checked on the next line
 [ "$?" -le 1 ] || { printf 'STUCK-UNKNOWN pgrep failed\n'; exit 3; }
 

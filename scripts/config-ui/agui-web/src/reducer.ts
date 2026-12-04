@@ -3,18 +3,14 @@
 // No runtime imports, so the CI suite runs without `bun install`.
 import type { BaseEvent } from "@ag-ui/core";
 
-// every text and call belongs to an agent (the mapper's `agent` on START events; a stream without
-// it is all one agent, "main"), and a failure is a call or text the mapper classified (`failure`), or a call a
-// run error cut off.
 export type Failure = "denied" | "suite" | "blocked" | "error";
-// The mapper's per-call outcome (agui/events.ts ToolOutcome), restated here so the page needs no runtime import.
 export type Outcome = "ok" | "ok_blocked" | "error" | "denied" | "no_verdict" | "interrupted" | "unknown";
 const OUTCOMES = new Set<string>(["ok", "ok_blocked", "error", "denied", "no_verdict", "interrupted", "unknown"]);
 export type Role = "console" | "worker" | "judge" | "critic" | "subagent" | "agent";
 export type Agent = {
   id: string; name: string; role: Role; model?: string; kind?: string; parentToolCallId?: string;
-  calls: number; failures: number; lanes: number; // lanes: its rows in the run strip
-  last: number; // elapsed ms of the last event that touched it
+  calls: number; failures: number; lanes: number;
+  last: number;
 };
 export type Text = { id: string; text: string; open: boolean; agent: string; role?: "user" | "assistant"; failure?: Failure };
 export type ToolStatus = "running" | "done" | "error" | "not_run" | "interrupted" | "no_result";
@@ -22,17 +18,16 @@ export type Tool = {
   id: string; name: string; args: string; result?: string; status: ToolStatus; failure?: Failure; outcome?: Outcome;
   parentMessageId?: string; start: number; end?: number; lane: number; agent: string;
 };
-// A turn opens at each RUN_STARTED; texts and calls follow it in arrival order.
 export type Entry = { kind: "turn"; id: string; n: number; at: number } | { kind: "text"; id: string } | { kind: "tools"; ids: string[] };
-export type FailureRef = { kind: "tool" | "text"; id: string; at: number }; // at: where it sits on the run's clock (a call's start, a message's arrival)
+export type FailureRef = { kind: "tool" | "text"; id: string; at: number };
 export type View = {
   status: "idle" | "running" | "finished" | "error";
   runId?: string; error?: string;
   t0?: number; elapsed: number; eventCount: number;
   entries: Entry[]; texts: Record<string, Text>; tools: Record<string, Tool>;
   agents: Record<string, Agent>; agentOrder: string[]; failures: FailureRef[];
-  sideRun?: boolean; // the open run is a background subagent's one-record run, not a turn
-  lanes: number; laneEnds: Record<string, (number | null)[]>; // lanes: the strip's rows, every agent's summed
+  sideRun?: boolean;
+  lanes: number; laneEnds: Record<string, (number | null)[]>;
   state: any;
 };
 type Ev = BaseEvent & Record<string, any>;
@@ -45,7 +40,6 @@ export const initialView = (): View => ({
 const ROLES = new Set<Role>(["console", "worker", "judge", "critic", "subagent", "agent"]);
 const FAILURES = new Set<Failure>(["denied", "suite", "blocked", "error"]);
 
-// The agent an event names, merged into the registry (later events may know its model or real name).
 function withAgent(v: View, e: Ev): { v: View; id: string } {
   const a = e.agent && typeof e.agent === "object" && typeof e.agent.id === "string" ? e.agent : { id: "main" };
   const prev = v.agents[a.id];
@@ -71,20 +65,17 @@ const failureOf = (e: Ev): Failure | undefined => (FAILURES.has(e.failure) ? e.f
 const outcomeOf = (e: Ev): Outcome => (OUTCOMES.has(e.outcome) ? e.outcome
   : e.isError === true ? (e.failure === "denied" ? "denied" : "error") : e.failure === "blocked" ? "ok_blocked" : "ok");
 
-// Milliseconds since RUN_STARTED; an event without a timestamp keeps the last known time.
 function clock(v: View, e: Ev): { t0?: number; at: number } {
   if (typeof e.timestamp !== "number") return { t0: v.t0, at: v.elapsed };
   const t0 = v.t0 ?? e.timestamp;
   return { t0, at: Math.max(v.elapsed, e.timestamp - t0) };
 }
 
-// The first lane whose calls have all finished by `at`, so parallel calls stack and later ones reuse lanes.
 function freeLane(ends: (number | null)[], at: number): number {
   const i = ends.findIndex((end) => end !== null && end <= at);
   return i === -1 ? ends.length : i;
 }
 
-// a call's end is its agent's activity too, so a run end (which names no agent) that closes it counts.
 function finish(v: View, id: string, at: number, patch: Partial<Tool>): View {
   const t = v.tools[id];
   const ends = (v.laneEnds[t.agent] ?? []).slice();
@@ -94,7 +85,6 @@ function finish(v: View, id: string, at: number, patch: Partial<Tool>): View {
     ...v, laneEnds: { ...v.laneEnds, [t.agent]: ends }, tools: { ...v.tools, [id]: { ...t, ...patch, end: at } },
     agents: a ? { ...v.agents, [t.agent]: { ...a, last: Math.max(a.last ?? at, at) } } : v.agents,
   };
-  // A call counts as one failure however many times it is failed (a result after a run error already failed it).
   return patch.failure && !t.failure ? addFailure(out, { kind: "tool", id }, t.agent) : out;
 }
 
@@ -103,10 +93,6 @@ function closeTexts(v: View): View {
   return { ...v, texts };
 }
 
-// The page's live clock: `anchor` pairs the last elapsed with the wall time it was seen. It re-anchors
-// when elapsed moves OR the status changes, so a run that starts (elapsed still 0) after an idle wait
-// does not inherit the time spent idle. `busy` also keeps it moving between turns while a background agent runs.
-// When ticking stops with no new event, it holds its last value instead of jumping back to elapsed.
 export type ClockAnchor = { elapsed: number; status: View["status"]; wall: number; now?: number };
 export function runClock(
   anchor: ClockAnchor | undefined, view: { elapsed: number; status: View["status"] }, wall: number,
@@ -118,7 +104,6 @@ export function runClock(
   return { anchor: { ...a, now }, now };
 }
 
-// Every event that names an agent, or one of its calls or texts, marks that agent's last activity.
 export function reduce(prev: View, e: Ev): View {
   const v = fold(prev, e);
   const id = e.agent?.id ?? v.tools[e.toolCallId]?.agent ?? v.texts[e.messageId]?.agent;
@@ -131,16 +116,10 @@ function fold(prev: View, e: Ev): View {
   let v: View = { ...prev, t0, elapsed: at, eventCount: prev.eventCount + 1 };
   switch (e.type) {
     case "RUN_STARTED": {
-      // A run a background subagent opened for one late record is not a turn of the session.
       if (e.agent?.id && e.agent.id !== "main") return withAgent({ ...v, status: "running", runId: e.runId, sideRun: true }, e).v;
       const n = v.entries.filter((en) => en.kind === "turn").length + 1;
       return { ...v, status: "running", runId: e.runId, sideRun: false, entries: [...v.entries, { kind: "turn", id: String(e.runId ?? n), n, at }] };
     }
-    // A turn that ends closes the session's own calls still open, with no result (interrupted when the turn was
-    // cancelled, else unknown, never ok); a subagent's calls stay
-    // open, since a background subagent outlives the turn and its results arrive later. A run that errors (the
-    // stream itself failed) closes every open call as an error. Likewise a text message that never got
-    // TEXT_MESSAGE_END stops being open. A background subagent's one-record run closes nothing.
     case "RUN_FINISHED": {
       if (v.sideRun) return { ...v, status: "finished", sideRun: false };
       const cut = e.outcome?.type === "cancelled";
@@ -174,7 +153,6 @@ function fold(prev: View, e: Ev): View {
     case "TOOL_CALL_START": {
       if (v.tools[e.toolCallId]) return v;
       const { v: w, id: agent } = withAgent(v, e);
-      // Lanes are per agent: each agent is one band of the strip, its parallel calls stacked inside it.
       const ends = (w.laneEnds[agent] ?? []).slice();
       const lane = freeLane(ends, at);
       ends[lane] = null;
@@ -182,7 +160,6 @@ function fold(prev: View, e: Ev): View {
         id: e.toolCallId, name: e.toolCallName ?? "tool", args: "", status: "running",
         parentMessageId: e.parentMessageId, start: at, lane, agent,
       };
-      // A call that starts while a call of the same agent's last group is still running joins that group: they ran in parallel.
       const last = w.entries[w.entries.length - 1];
       const entries = last?.kind === "tools" && w.tools[last.ids[0]].agent === agent && last.ids.some((id) => w.tools[id].status === "running")
         ? [...w.entries.slice(0, -1), { kind: "tools" as const, ids: [...last.ids, tool.id] }]
@@ -201,7 +178,6 @@ function fold(prev: View, e: Ev): View {
     case "TOOL_CALL_RESULT": {
       const t = v.tools[e.toolCallId];
       if (!t) return v;
-      // An Agent call's result may be the first event to name the subagent it ran.
       if (e.subagent?.id) v = withAgent(v, { agent: e.subagent } as Ev).v;
       const failure = failureOf(e), outcome = outcomeOf(e);
       const status: ToolStatus = outcome === "no_verdict" ? "not_run" : outcome === "interrupted" ? "interrupted"
@@ -212,63 +188,48 @@ function fold(prev: View, e: Ev): View {
       return { ...v, state: e.snapshot };
     case "STATE_DELTA":
       try { return { ...v, state: applyPatch(v.state, e.delta ?? []) }; }
-      catch { return v; } // a patch that does not apply is dropped whole, as the AG-UI client does
+      catch { return v; }
     default:
-      return v; // TOOL_CALL_END, steps, snapshots of messages and anything newer: counted, not rendered
+      return v;
   }
 }
 
-// what is running now. An agent runs while it has a call open, or while the Agent call that spawned
-// it is open (a background subagent's Agent call returns at launch, so its own open calls still count); the
-// session agent ("main") also while its turn is open. An agent whose parent call failed is failed, whatever it
-// left open, and so is one whose open call the run error killed (a background subagent's parent returned at
-// launch); otherwise a finished agent failed only if the run errored.
 export type AgentState = "running" | "done" | "failed";
 export function agentState(v: View, id: string): AgentState {
   const parent = v.tools[v.agents[id]?.parentToolCallId ?? ""];
   if (parent?.status === "error") return "failed";
   if (Object.values(v.tools).some((t) => t.agent === id && t.status === "running")) return "running";
-  if (Object.values(v.tools).some((t) => t.agent === id && t.failure === "error")) return "failed"; // RUN_ERROR's mark
+  if (Object.values(v.tools).some((t) => t.agent === id && t.failure === "error")) return "failed";
   if (parent) return parent.status === "running" ? "running" : "done";
   if (v.status === "error") return "failed";
   return id === "main" && v.status === "running" && !v.sideRun ? "running" : "done";
 }
-// Finished subagents fold in the strip; running and failed work stays visible.
 export const bandCollapsed = (v: View, id: string): boolean =>
   !!v.agents[id]?.parentToolCallId && agentState(v, id) === "done";
 export const agentBadge = (index: number): string => String(index + 1);
 
 export const runningCount = (v: View) => v.agentOrder.filter((id) => agentState(v, id) === "running").length;
-// The agent's newest call still open, if any.
 export const currentCall = (v: View, id: string): Tool | undefined =>
   Object.values(v.tools).filter((t) => t.agent === id && t.status === "running").sort((a, b) => b.start - a.start)[0];
-// The agents with a call open right now, each with that call, the newest call first.
 export const runningAgents = (v: View): { id: string; call: Tool }[] =>
   v.agentOrder.flatMap((id) => { const call = currentCall(v, id); return call ? [{ id, call }] : []; })
     .sort((a, b) => b.call.start - a.call.start);
 
-// The top bar's state word. A live page keeps tailing the journal after a turn ends, so it is never "finished"
-// until the stream itself closes: between turns it is idle, with the age of the last event.
 export function liveness(v: View, src: { live: boolean; closed: boolean }, wall: number): { word: string; cls: View["status"] } {
   if (v.status === "error") return { word: "stopped", cls: "error" };
   if (v.status === "idle") return { word: "connecting", cls: "idle" };
   if (!src.live) return v.status === "running" ? { word: "streaming", cls: "running" } : { word: "finished", cls: "finished" };
-  if (src.closed) return { word: "finished", cls: "finished" }; // nothing more will arrive, whatever was left open
+  if (src.closed) return { word: "finished", cls: "finished" };
   if (v.status === "running" || runningCount(v) > 0) return { word: "live", cls: "running" };
   const s = Math.max(0, Math.round((wall - (v.t0 ?? wall) - v.elapsed) / 1000));
   return { word: `idle · last event ${s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`} ago`, cls: "idle" };
 }
 
-// The live stream's close is clean only if the current turn ended: a new RUN_STARTED reopens it.
 export const turnEnded = (ended: boolean, type: string): boolean =>
   type === "RUN_STARTED" ? false : type === "RUN_FINISHED" || type === "RUN_ERROR" ? true : ended;
 
 export const reduceAll = (events: Ev[], from: View = initialView()): View => events.reduce(reduce, from);
 
-// AG-UI timestamps are optional; a live event without one is stamped when it arrives, so durations and lane
-// reuse stay real instead of collapsing to zero. Once the stream has carried its own timestamp, a bare event
-// is placed on that clock (its last timestamp plus the wall time since), so a replayed historical run never
-// jumps to the present.
 export function makeStamper(now: () => number) {
   let last: { ts: number; wall: number } | undefined;
   return <E extends { timestamp?: number }>(e: E): E => {
@@ -279,15 +240,12 @@ export function makeStamper(now: () => number) {
   };
 }
 
-// A finding is settled once it has a terminal verdict; conflict and unaddressed still need a decision.
 const TERMINAL = new Set(["agreed", "fixed", "disproved", "deferred"]);
 export const settledCount = (findings: { verdict?: string }[]) => findings.filter((f) => TERMINAL.has(f.verdict ?? "")).length;
 
-// ---- failure navigator: every failure in the order it sits on the run, numbered 1..n ----
 export const FAILURE_WORD: Record<Failure, string> = { denied: "denied", suite: "suite failed", blocked: "blocked", error: "error" };
 export type FailureItem = { n: number; ref: FailureRef; kind: Failure; word: string; agentId: string; agent: string; at: number };
 export function failureList(v: View): FailureItem[] {
-  // equal times: calls keep their start-event order (the strip's), then messages in arrival order
   const started = Object.keys(v.tools);
   const rank = (ref: FailureRef, i: number) => (ref.kind === "tool" ? started.indexOf(ref.id) : started.length + i);
   return v.failures
@@ -299,7 +257,6 @@ export function failureList(v: View): FailureItem[] {
       return { n: k + 1, ref, kind, word: FAILURE_WORD[kind], agentId: src.agent, agent: v.agents[src.agent]?.name ?? "agent", at: ref.at };
     });
 }
-// cur: the 0-based failure the reader is on, or -1 before the first press. Reaching past either end wraps and says so.
 export function failureStep(cur: number, total: number, dir: 1 | -1): { to: number; wrapped: boolean } {
   if (cur < 0) return { to: dir > 0 ? 0 : total - 1, wrapped: false };
   const to = (cur + dir + total) % total;
@@ -308,7 +265,6 @@ export function failureStep(cur: number, total: number, dir: 1 | -1): { to: numb
 export const failureSentence = (f: FailureItem, total: number, call: string, wrapped: boolean): string =>
   `Failure ${f.n} of ${total}: ${f.word}, in ${f.agent}, at ${call}${wrapped ? ` (back to the ${f.n === 1 ? "first" : "last"})` : ""}`;
 
-// RFC 6902 add / remove / replace (the ops the mapper emits), copy-on-write: the input is never mutated.
 type Op = { op: string; path: string; value?: unknown };
 const unescape = (s: string) => s.replace(/~1/g, "/").replace(/~0/g, "~");
 

@@ -15,18 +15,16 @@ import {
   refusedHere,
 } from "./session-status";
 
-// --- (a) status composition -------------------------------------------------
-
 test("composeSessionEndStatus: includes repo, branch, summary, and mergepub line", () => {
   const text = composeSessionEndStatus({
     repoName: "himmel",
-    branch: "feat/himmel-1250-telegram-status",
+    branch: "feat/acme-1250-telegram-status",
     reason: "other",
     lastAssistant: "Implemented the outbound status hooks.",
     mergepubLine: "/mergepub 1358 abc1234",
   });
   expect(text).toContain("himmel");
-  expect(text).toContain("feat/himmel-1250-telegram-status");
+  expect(text).toContain("feat/acme-1250-telegram-status");
   expect(text).toContain("Implemented the outbound status hooks.");
   expect(text).toContain("/mergepub 1358 abc1234");
 });
@@ -171,8 +169,6 @@ test("runSessionEndStatus: sendAlert failure (Telegram drop) -> undelivered, nev
   });
   expect(outcome).toBe("undelivered");
 });
-
-// --- (c) PHI / salus exclusion ----------------------------------------------
 
 test("isSalusRepo: matches salus (any case, as a substring) and does not match unrelated names", () => {
   expect(isSalusRepo("salus")).toBe(true);

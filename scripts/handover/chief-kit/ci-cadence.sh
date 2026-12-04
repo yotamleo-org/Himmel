@@ -47,25 +47,20 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../../lib/timeout-bin.sh"
 GH_CMD="${CI_CADENCE_GH:-$SCRIPT_DIR/../../lib/gh-read.sh}"
 STATE_FILE="${CI_CADENCE_STATE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/ci-cadence.cache}"
-# <workflow file>:<period in hours>. ci.yml fires a nightly and a 7 h main sweep; its period is the nightly's.
-# macos-cadence runs Tue and Fri, so its longest gap is Friday to Tuesday, 4 days.
 WORKFLOWS="ci.yml:24 ledger-drift.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 macos-cadence.yml:96 snyk-weekly.yml:168"
 
 now() { local n="${CI_CADENCE_NOW:-}"; case "$n" in ''|*[!0-9]*) date +%s ;; *) printf '%s\n' "$n" ;; esac; }
 
-# gh_run <args...> — gh in the repo checkout, bounded.
 gh_run() {
     local dir="${CI_CADENCE_DIR:-$PWD}"
-    # 7 sequential reads at 5 s each stay inside the tick's 40 s bound, so a slow gh cannot starve the cache write
     (cd "$dir" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 5} "$GH_CMD" "$@")
 }
 
-# refresh — read every workflow's newest scheduled run into the cache; stop at the first gh failure.
 refresh() {
     local wf row tmp status concl created id epoch
     mkdir -p "$(dirname "$STATE_FILE")" 2>/dev/null || return 1
     tmp="$(mktemp "${STATE_FILE}.XXXXXX" 2>/dev/null)" || return 1  # swallow-ok: a failed mktemp returns 1, the tick reads cadence=?
-    trap 'rm -f "$tmp"' EXIT  # a read killed mid-way (the tick's bound) leaves no half file
+    trap 'rm -f "$tmp"' EXIT
     printf '%s\n' "$(now)" > "$tmp"
     for wf in $WORKFLOWS; do
         wf="${wf%%:*}"
@@ -74,8 +69,6 @@ refresh() {
             printf '%s\tnone\t-\t0\t0\n' "$wf" >> "$tmp"
             continue
         fi
-        # an answer that is not a run row (a stand-in gh, a proxy page) is no data at all, not an unreadable gh
-        # the stamp alone is kept, so the next tick inside the interval makes no gh call
         [[ "$row" =~ ^[a-z_]+$'\t'[a-z_-]+$'\t'[0-9T:Z.+-]+$'\t'[0-9]+$ ]] || { head -n 1 "$tmp" > "$tmp.stamp" && mv -f "$tmp.stamp" "$STATE_FILE"; rm -f "$tmp"; return 2; }  # prim-ok: the temp file sits beside the cache, so the rename is atomic
         IFS=$'\t' read -r status concl created id <<< "$row"
         epoch="$(date -d "$created" +%s 2>/dev/null)" || epoch=0  # gnu-ok: Linux-only kit; swallow-ok: an unparsable time reads as age unknown
@@ -84,7 +77,6 @@ refresh() {
     mv -f "$tmp" "$STATE_FILE"  # prim-ok: the temp file sits beside the cache, so the rename is atomic
 }
 
-# cmd_last — the cached rows, refreshed when older than the interval.
 cmd_last() {
     local interval="${CI_CADENCE_INTERVAL_SEC:-1800}" stamp age
     case "$interval" in ''|*[!0-9]*) interval=1800 ;; esac
@@ -94,12 +86,11 @@ cmd_last() {
     if [ -z "$stamp" ] || [ $(( $(now) - stamp )) -ge "$interval" ]; then
         refresh || return $?
     fi
-    # a stamp-only cache is an answer that held no run rows: nothing to show until the interval passes
     [ "$(wc -l < "$STATE_FILE")" -gt 1 ] || return 2
     tail -n +2 "$STATE_FILE"
 }
 
-fmt_age() { # <seconds>
+fmt_age() {
     local s="$1"
     if [ "$s" -lt 3600 ]; then printf '%sm' $(( s / 60 ))
     elif [ "$s" -lt 172800 ]; then printf '%sh' $(( s / 3600 ))
@@ -110,7 +101,6 @@ cmd_field() {
     local rows rc=0 out="" wf status concl epoch id period state age flag name p t
     t="$(now)"
     rows="$(cmd_last)" || rc=$?
-    # 1 = gh unreadable (the tick shows ?); 2 = gh answered with no run rows (nothing to show)
     [ "$rc" -eq 0 ] || { [ "$rc" -eq 2 ] || printf '?\n'; return 0; }
     while IFS=$'\t' read -r wf status concl epoch id; do
         [ -n "$wf" ] || continue
@@ -128,12 +118,6 @@ cmd_field() {
     printf '%s\n' "${out:-?}"
 }
 
-# cmd_review — the daily failure review as one more scheduled row (operator decision 593). A read-only
-# look at the newest failure-review-<date>.md and its .json sidecar (scripts/eval/worker-digest):
-#   <date>:<age>:<failures>:<new classes>:<new classes with 5+ rows>:<filed keys joined by +, or ->[:STALE]
-# `new` = classes the ledger had no earlier row of (recurring false); filed = the routing decisions that
-# filed a ticket; STALE = no review for 26 hours.
-# `none` = no review file; a missing or unreadable sidecar reads `?` for the counts.
 cmd_review() {
     local dir md day mtime age counts rows new big filed flags=""
     dir="${HIMMEL_FAILURE_REVIEW_DIR:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/failure-review}"
@@ -153,7 +137,7 @@ cmd_review() {
     printf '%s:%s:%s:%s:%s:%s%s\n' "$day" "$(fmt_age "$age")" "$rows" "$new" "$big" "${filed:--}" "$flags"
 }
 
-cmd_cause() { # <workflow name or file> <run id> <RED|SKIP|MISSED>
+cmd_cause() {
     local wf="${1:-}" id="${2:-}" kind="${3:-}" view url why
     wf="${wf%.yml}"
     case "$id" in ''|*[!0-9]*) echo "ERR ci-cadence: cause needs a numeric run id" >&2; return 1 ;; esac
@@ -169,7 +153,6 @@ cmd_cause() { # <workflow name or file> <run id> <RED|SKIP|MISSED>
     printf '%s run=%s %s %s cause: %s\n' "$wf" "$id" "$kind" "$url" "$why"
 }
 
-# ---- the station row for ledger-drift ----
 TASK_NAME="HIMMEL-LedgerDrift"
 CRONTAB_BIN="${CICADENCE_CRONTAB:-crontab}"
 RUNNER_DIR="${CICADENCE_RUNNER_DIR:-${HOME:-}/.claude/ledger-drift-cadence}"
@@ -212,7 +195,6 @@ cron_read() {
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 
-# Run under crontab_locked_rmw on the table it just read; $force and $entry are cmd_arm's locals.
 arm_edit() {
     if [ -n "$(cron_entry)" ] && [ "$force" -eq 0 ]; then
         echo "ERR ci-cadence: already armed: $TASK_NAME (use --force to replace)" >&2
@@ -242,13 +224,11 @@ cmd_arm() {
         return 3
     fi
     runner="$RUNNER_DIR/ledger-drift-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     entry="${time#*:} ${time%:*} * * * \"${runner//%/\\%}\" # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY ci-cadence: would write $runner and install: $entry"
         return 0
     fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../../lib/test-run-guard" check --tool "$CRONTAB_BIN" ci-cadence-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77

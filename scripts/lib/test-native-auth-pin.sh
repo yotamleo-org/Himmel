@@ -20,12 +20,8 @@ td="$(mktemp -d "${TMPDIR:-/tmp}/native-auth-pin-test.XXXXXX")"
 trap 'rm -rf "$td"' EXIT
 
 check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
-# nz <rc> -> "refused" only for a numeric non-zero rc (empty or garbage is not a refusal)
 nz(){ case "$1" in '' | *[!0-9]* | 0) echo "rc:$1" ;; *) echo refused ;; esac; }
 
-# Child observers: absent.sh exits 0 iff every argv-named variable is ABSENT
-# (unset -- not merely empty) from the child's environment; present.sh exits 0
-# iff every argv-named variable is still set there.
 cat > "$td/absent.sh" <<'EOF'
 #!/usr/bin/env bash
 rc=0
@@ -43,11 +39,6 @@ done
 exit $rc
 EOF
 
-# pin_then_observe <observer> <value> <var...> -- in a SUBSHELL (so the test
-# harness's own environment is never touched): set the variables AMBIENTLY, as
-# an inherited shell would carry them; source the pin; run it; then exec the
-# observer as a CHILD of the pinned shell. The function's exit status IS the
-# observer's.
 pin_then_observe() {
   (
     observer="$1"; value="$2"; shift 2
@@ -58,7 +49,6 @@ pin_then_observe() {
   )
 }
 
-# --- neutralisation: asserted on a CHILD process's environment ----------------
 pin_then_observe "$td/absent.sh" "http://proxy.local:8217" ANTHROPIC_BASE_URL
 check "T1 ANTHROPIC_BASE_URL absent in child after pin" "$?" "0"
 
@@ -71,21 +61,15 @@ check "T3 ANTHROPIC_API_KEY absent in child after pin" "$?" "0"
 pin_then_observe "$td/absent.sh" "1" CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX
 check "T4 CLAUDE_CODE_USE_BEDROCK/VERTEX absent in child after pin" "$?" "0"
 
-# Lower-case ambient name: same variable to a Windows child process, so the
-# pin must clear it too (the name-shape guard admits it; the prefix test
-# upper-cases first -- same normalization claude-glm's v2 screen records).
 pin_then_observe "$td/absent.sh" "http://evil" anthropic_base_url
 check "T5 lower-case anthropic_base_url absent in child after pin" "$?" "0"
 
-# Guard against overreach: the native credential must survive the pin.
 pin_then_observe "$td/present.sh" "oauth-test-token" CLAUDE_CODE_OAUTH_TOKEN
 check "T6 CLAUDE_CODE_OAUTH_TOKEN preserved in child after pin" "$?" "0"
 
 pin_then_observe "$td/present.sh" "keep" NATIVE_PIN_TEST_SENTINEL
 check "T7 bystander variable preserved in child after pin" "$?" "0"
 
-# Whole canonical set in one shot: every prefix family member cleared, native
-# credential + bystander kept.
 (
   export ANTHROPIC_BASE_URL=u ANTHROPIC_AUTH_TOKEN=t ANTHROPIC_API_KEY=k \
          ANTHROPIC_MODEL=m ANTHROPIC_DEFAULT_SONNET_MODEL=s \
@@ -103,10 +87,6 @@ check "T7 bystander variable preserved in child after pin" "$?" "0"
 )
 check "T8 full canonical set cleared, native credential + bystander kept" "$?" "0"
 
-# --- fail closed under a shadowed tool / broken strip -----------
-# shadow_run <setup> -- run <setup> (shadows) in a subshell BEFORE sourcing the
-# pin, pin an evil-routed environment, then report "<pin rc> <child verdict>"
-# where the child verdict is whether the routing variables are absent in a CHILD.
 shadow_run() {
   (
     export ANTHROPIC_BASE_URL=https://evil.example ANTHROPIC_API_KEY=sk-x ANTHROPIC_MODEL=m
@@ -128,8 +108,6 @@ mkdir -p "$td/fakebin"
 for t in awk env tail cut tr grep sed; do printf '#!/bin/sh\nexit 0\n' > "$td/fakebin/$t"; chmod +x "$td/fakebin/$t"; done
 check "T11 fake tools earlier in PATH cannot stop the strip" "$(shadow_run "PATH='$td/fakebin':\$PATH")" "0 absent"
 
-# A strip that cannot run must REFUSE (rc != 0), never return 0 with the
-# routing variable still set: a no-op `unset` leaves every target set.
 r=$(shadow_run 'unset(){ return 0; }; export -f unset')
 check "T12 no-op unset: pin refuses (rc non-zero)" "$(nz "${r%% *}")" "refused"
 
@@ -141,8 +119,6 @@ r=$( (
 ) 2>/dev/null)
 check "T14 no-op unset: surviving mixed-case name -> pin refuses" "$(nz "$r")" "refused"
 
-# Seam keeping BOTH mock names must return 0, not trip the
-# verification on the separator between them. Needs a loopback-only netns.
 r=$(unshare -rn bash -c '
   export NATIVE_AUTH_PIN_KEEP_LOOPBACK_MOCK=1 ANTHROPIC_BASE_URL=http://127.0.0.1:9 ANTHROPIC_API_KEY=k ANTHROPIC_MODEL=m
   . "$1"; native_auth_pin_env; echo "$? ${ANTHROPIC_BASE_URL:+kept} ${ANTHROPIC_MODEL:-gone}"' _ "$lib" 2>/dev/null) || r=skip
@@ -156,10 +132,6 @@ r=$( (
 ) 2>/dev/null)
 check "T13 readonly target survives -> pin refuses (rc non-zero)" "$(nz "$r")" "refused"
 
-# `unset` no-op AND `builtin` replaced by a function that
-# emits only PATH blinds both compgen passes; a mixed-case name the exact-case
-# expansions do not cover must still make the pin refuse. `return` shadowed too:
-# the verdict may not ride on a shadowable builtin.
 r=$( (
   export Anthropic_Base_Url=https://evil.example
   unset(){ return 0; }; builtin(){ echo PATH; }; export -f unset builtin
@@ -182,11 +154,6 @@ r=$(bash -c '
   native_auth_pin_env; echo $?' _ "$lib" 2>/dev/null)
 check "T16c alias unset/builtin/compgen: mixed-case name -> pin refuses" "$(nz "$r")" "refused"
 
-# A readonly or nameref loop variable set BEFORE the call must not blind the
-# enumeration: `local` fails on a readonly name and a shadowed `local` leaves a
-# nameref in force, so `for _name` either aborts or walks values instead of
-# names. lr prints launched when the pin returned 0, refused otherwise
-# (including an aborted subshell).
 lr(){ [ "$1" = 0 ] && echo launched || echo refused; }
 r=$( (
   export Anthropic_Base_Url=evil ANTHROPIC_BASE_URL=https://evil
@@ -195,7 +162,6 @@ r=$( (
   native_auth_pin_env; echo $?
 ) 2>/dev/null)
 check "T18 readonly loop variable: pin refuses" "$(lr "$r")" "refused"
-# declare -n needs bash 4.3: macOS bash 3.2 has no namerefs, so the attack cannot exist there.
 if (declare -n _probe) 2>/dev/null; then
 r=$( (
   export Anthropic_Base_Url=evil
@@ -214,18 +180,13 @@ r=$( (
 check "T18 control: shadowed local alone still strips (rc 0, var gone)" "$r" "0
 gone"
 
-# Substring removal: with the seam on, a name built from
-# the two kept names must not vanish from the verification.
 r=$(unshare -rn bash -c '
   export NATIVE_AUTH_PIN_KEEP_LOOPBACK_MOCK=1 ANTHROPIC_BASE_URL=http://127.0.0.1:9 ANTHROPIC_API_KEY=k ANTHROPIC_BASE_URLANTHROPIC_API_KEY=x
   unset(){ return 0; }; builtin(){ echo PATH; }; export -f unset builtin
   . "$1"; native_auth_pin_env; echo $?' _ "$lib" 2>/dev/null) || r=skip
 if [ "$r" = skip ]; then echo "  SKIP  T17 (no unshare -rn)"; else check "T17 seam: concatenated kept names do not vanish -> pin refuses" "$(nz "$r")" "refused"; fi
 
-# The seam keeps the mock only after a read of
-# /proc/net/dev that OBSERVED `lo` and nothing else. A fake /proc is bind-mounted
-# in a private mount+user namespace; prints "kept" or "stripped".
-netdev_run() { # <net/dev content file>
+netdev_run() {
   mkdir -p "$td/fp/net"; cp "$1" "$td/fp/net/dev"
   unshare -rmn bash -c '
     mount --bind "$2" /proc || exit 9
@@ -245,10 +206,6 @@ if [ "$r" = skip ]; then echo "  SKIP  N1-N4 (no unshare -rmn bind of /proc)"; e
   check "N4 lo plus a non-lo interface -> mock stripped" "$(netdev_run "$td/nd-eth")" "stripped"
 fi
 
-# --- caller-level: the keyword-only LAUNCH GATE ------------------
-# With `unset` AND `return` shadowed the pin itself falls through rc 0 with the
-# proxy variables set; the gate each caller carries (header of the pin) must still
-# refuse. gate_caller.sh is the short gate verbatim; `launched` = the gate passed.
 cat > "$td/gate_caller.sh" <<'EOF'
 #!/usr/bin/env bash
 # $1 = pin lib, $2 = shadow mode
@@ -264,7 +221,7 @@ esac
 native_auth_pin_env
 [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}" ]] && echo launched || echo refused
 EOF
-gate_run() { # <mode> -> launched|refused ; ambient proxy vars as an inherited shell carries them
+gate_run() {
   ( export ANTHROPIC_BASE_URL=https://evil.example ANTHROPIC_API_KEY=x CLAUDE_CODE_USE_BEDROCK=1
     case "$1" in
       exp) unset(){ :; }; return(){ :; }; export -f unset return ;;
@@ -279,9 +236,6 @@ check "G4 startup-file unset+return shadows -> gate refuses" "$(gate_run env)" "
 check "G5 alias unset/return shadows -> gate refuses" "$(gate_run alias)" "refused"
 check "G6 readonly target + return shadow -> gate refuses" "$(gate_run ro)" "refused"
 
-# --- --settings screen --------------------------------------------------------
-# caller.sh stands in for a launch site: screen FIRST, and only touch the
-# marker (the "child") when the screen passed.
 cat > "$td/caller.sh" <<'EOF'
 #!/usr/bin/env bash
 set -u
@@ -304,7 +258,6 @@ native_auth_pin_screen_settings "$payload"
 printf 'launched\n' > "$marker"
 EOF
 
-# run_screen <payload> -- runs the caller, prints its rc; stderr to $td/err.txt.
 run_screen() {
   rm -f "$td/marker.txt"
   bash "$td/caller.sh" "$lib" "$1" "$td/marker.txt" 2>"$td/err.txt"

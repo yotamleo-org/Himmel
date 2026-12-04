@@ -2,7 +2,6 @@ import { detectThreadSignal } from "../tools/fxtwitter-enrich.mjs";
 import assert from "node:assert";
 
 const cases = [
-  // [text, repliesCount, expected, label]
   ["thoughts on agents\n\n1/5 first point", 0, true, "n/N at line start"],
   ["a point 3/7", 0, true, "n/N at line end"],
   ["my deep dive 🧵", 0, true, "thread emoji"],

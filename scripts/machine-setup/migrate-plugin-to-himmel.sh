@@ -68,7 +68,6 @@ run() {
     fi
 }
 
-# ── Migrate each plugin ──────────────────────────────────────────────────────
 SOURCES=()
 for spec in "${SPECS[@]}"; do
     case "$spec" in
@@ -89,7 +88,6 @@ for spec in "${SPECS[@]}"; do
         while IFS= read -r project_path; do
             [ -z "$project_path" ] && continue
             if [ ! -e "$project_path" ]; then
-                # An inaccessible ancestor can hide a live project.
                 a=$(dirname "$project_path")
                 while [ ! -e "$a" ] && [ "$a" != / ] && [ "$a" != . ]; do
                     a=$(dirname "$a")
@@ -106,9 +104,6 @@ for spec in "${SPECS[@]}"; do
                     REGISTRY_BACKUP=$(mktemp "$INSTALLED_JSON.bak-$(date +%Y%m%d-%H%M%S).XXXXXX")
                     cp -p "$INSTALLED_JSON" "$REGISTRY_BACKUP"
                 fi
-                # Compare-and-swap. cksum (POSIX) before the read and
-                # again just before the mv; a change means a concurrent writer
-                # (e.g. `claude plugin install`) — abort rather than replace its write.
                 registry_sum=$(cksum < "$INSTALLED_JSON")
                 if registry_new=$(jq --arg spec "$spec" --arg path "$project_path" '
                     .plugins[$spec] |= map(select(.scope != "project" or .projectPath != $path))
@@ -126,7 +121,6 @@ for spec in "${SPECS[@]}"; do
             else
                 uninstall_help=$(claude plugin uninstall --help 2>/dev/null | tr -d '\r' || true)
                 if grep -Eq -- '(^|[[:space:],])--scope([[:space:]=,]|$)' <<< "$uninstall_help"; then
-                    # Install the project replacement before uninstalling its source.
                     (cd "$project_path" &&
                         if run claude plugin install "$name@$TARGET" --scope project; then
                             run claude plugin uninstall "$spec" --scope project
@@ -142,28 +136,17 @@ for spec in "${SPECS[@]}"; do
 $project_paths
 EOF_PROJECTS
     fi
-    # uninstall may exit non-zero if it wasn't installed from that source — don't
-    # abort the run; the install below is what matters.
     run claude plugin uninstall "$name@$src" || echo "  (uninstall non-zero — not installed from @$src? continuing)"
     run claude plugin install "$name@$TARGET"
     SOURCES+=("$src")
 done
 
-# ── Remove now-orphaned external marketplaces ────────────────────────────────
-# Only remove a source marketplace if NO installed plugin still resolves through
-# it (apply-mode, recomputed live). In dry-run we print the intended removal
-# with the caveat, since nothing has actually been uninstalled yet.
 if [ "${#SOURCES[@]}" -gt 0 ]; then
     echo "──── orphaned-marketplace cleanup ────"
-    # de-dup SOURCES
     UNIQ=$(printf '%s\n' "${SOURCES[@]}" | sort -u)
     while IFS= read -r src; do
         [ -z "$src" ] && continue
         if [ "$APPLY" -eq 1 ] && command -v jq >/dev/null 2>&1 && [ -f "$INSTALLED_JSON" ]; then
-            # Count installed specs whose marketplace == $src, by exact suffix
-            # match (not grep -c "@$src$" — a marketplace name with a regex
-            # metachar like '.' would over/under-match and wrongly keep/remove).
-            # tr -d '\r': jq emits CRLF on Windows.
             specs_now=$(jq -r '.plugins | keys[]' "$INSTALLED_JSON" 2>/dev/null | tr -d '\r' || true)
             remaining=0
             while IFS= read -r s; do

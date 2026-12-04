@@ -56,8 +56,6 @@ case "$KEY" in
     *[!A-Za-z0-9_]*) echo "ERR set-env-var: KEY must be [A-Za-z_][A-Za-z0-9_]*: $KEY" >&2; exit 1 ;;
 esac
 
-# Resolve the target .env: explicit --env-file, else the primary checkout root
-# (parent of git-common-dir — finds the real .env from inside a worktree too).
 if [ -z "$ENV_FILE" ]; then
     if common=$(git rev-parse --git-common-dir 2>/dev/null); then
         ENV_FILE="$(cd "$common/.." && pwd)/.env"
@@ -70,8 +68,6 @@ if [ ! -e "$ENV_FILE" ]; then
     mkdir -p "$(dirname "$ENV_FILE")"
     : > "$ENV_FILE"
 elif [ ! -f "$ENV_FILE" ]; then
-    # Exists but is a directory / symlink-to-dir / device — refuse rather than
-    # clobber or write into something unexpected.
     echo "ERR set-env-var: target is not a regular file: $ENV_FILE" >&2
     exit 1
 fi
@@ -79,20 +75,10 @@ fi
 new_line="$KEY=$VALUE"
 
 if grep -qE "^[[:space:]]*${KEY}=" "$ENV_FILE"; then
-    # Create the replacement via mktemp in the SAME dir (not a predictable
-    # "$ENV_FILE.tmp.$$" — that name permits a symlink race, and a `>`
-    # redirect would create it under the current umask, silently broadening a
-    # 0600 .env to 0644 after the mv). mktemp yields a 0600 file with an
-    # unpredictable name; we then copy the ORIGINAL .env's mode onto it so the
-    # upsert preserves (never widens) the file's permissions.
     tmp=$(mktemp "$ENV_FILE.XXXXXX") || { echo "ERR set-env-var: mktemp failed for $ENV_FILE" >&2; exit 1; }
     trap 'rm -f "$tmp"' EXIT
     perm=$(stat -c '%a' "$ENV_FILE" 2>/dev/null || stat -f '%Lp' "$ENV_FILE" 2>/dev/null || echo '')
     if [ -n "$perm" ]; then chmod "$perm" "$tmp" 2>/dev/null || true; fi
-    # Replace the FIRST matching assignment and DROP every later duplicate, so
-    # exactly one assignment of KEY remains. Otherwise a stale later line would
-    # win when the file is sourced, and the command would report success
-    # without changing the effective value.
     awk -v repl="$new_line" -v key="$KEY" '
         $0 ~ "^[[:space:]]*" key "=" { if (!done) { print repl; done=1 } ; next }
         { print }

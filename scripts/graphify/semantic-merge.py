@@ -46,12 +46,8 @@ import time
 
 MANIFEST = "semantic-manifest.json"
 RUNS = "semantic-runs.jsonl"
-# Sonnet list price per 1M tokens (in, out): the GRAPHIFY_CLAUDE_CLI_MODEL pin.
-# A cost EQUIVALENT only -- claude-cli bills the subscription bank, not dollars.
 PRICE_IN, PRICE_OUT = 3.0, 15.0
 MAX_ATTEMPTS = 3
-# Directory names graphify's detect never scans: a .md under one is never
-# extracted, so listing it would fail it on every run.
 GRAPHIFY_SKIP_DIRS = {
     "venv", ".venv", "node_modules", "__pycache__", ".git", "dist", "build", "target",
     "site-packages", "lib64", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nox", ".eggs",
@@ -59,20 +55,13 @@ GRAPHIFY_SKIP_DIRS = {
     "dist-protected", ".next", ".nuxt", ".turbo", ".angular", ".idea", ".cache", ".parcel-cache",
     ".svelte-kit", ".terraform", ".serverless", ".graphify", ".obsidian", ".smart-env", ".worktrees",
 }
-# Test fixtures are data for a suite, not knowledge; a large mirror of them crowds every chunk.
 SEMANTIC_SKIP_DIRS = GRAPHIFY_SKIP_DIRS | {"fixtures"}
-# graphify's own exported notes (<vault>/60-Maps/graph/): extracting them mints Skills1.md-style duplicate families on every run.
 EXPORT_DIRS = ["60-Maps/graph/"]
-# Templates, test data, eval graders and vendored plugin docs never yield content nodes: the model omits
-# them, so each failed on every run. ONE rule for the semantic corpus walk, `noncontent-filter` (the
-# refresh-graph-map.sh copy) and check-graph-freshness.sh's non-content class.
 NON_CONTENT_DIRS = {"templates", "_Templates", "ISSUE_TEMPLATE", "fixtures", "testdata", "evals"}
 _VENDORED = {}
 
 
 def noncontent(root, rel):
-    # rel is corpus-relative with "/" separators. Non-content when a directory component is a
-    # NON_CONTENT_DIRS name or ends in -fixtures, or a directory above the file holds VENDORED.md.
     parts = rel.split("/")[:-1]
     if any(d in NON_CONTENT_DIRS or d.endswith("-fixtures") for d in parts):
         return True
@@ -115,8 +104,6 @@ def sha256(path):
 
 
 def ignored_dirs(root):
-    # Same file + dialect as refresh-graph-map.sh: one
-    # corpus-relative directory per line, `#` comments, no `..` components.
     path = os.path.join(root, ".graphify-corpus-ignore")
     dirs = []
     if os.path.exists(path):
@@ -129,8 +116,6 @@ def ignored_dirs(root):
                     print("semantic-merge: ignoring unsafe .graphify-corpus-ignore entry '%s'" % line, file=sys.stderr)
                     continue
                 dirs.append(line + "/")
-    # graphify itself drops what .graphifyignore lists, so a .md under one of its
-    # plain directory entries would be planned on every run and never extracted.
     path = os.path.join(root, ".graphifyignore")
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
@@ -146,8 +131,6 @@ def ignored_dirs(root):
 
 
 def moved_stub(full):
-    # A pointer page ("# Moved: ..." + a link) holds no facts: the model omits it, so it
-    # backed off, kept its old nodes and read as stuck on every run.
     try:
         with open(full, encoding="utf-8", errors="replace") as f:
             return f.read(256).lstrip().startswith("# Moved:")
@@ -156,8 +139,6 @@ def moved_stub(full):
 
 
 def corpus_files(root, out_name):
-    # git ls-files when the root is a work tree: honours .gitignore and skips
-    # nested worktrees (.claude/worktrees/) a bare walk would graph N times.
     try:
         raw = subprocess.run(
             ["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"],
@@ -195,7 +176,6 @@ def backed_off(rec, digest):
 
 
 def unstamped(a):
-    # (corpus hashes, unstamped files, backed-off files) against the manifest.
     m = load_manifest(a.out)
     old, stuck = m.get("files", {}), m.get("stuck", {})
     now = {rel: sha256(os.path.join(a.root, rel)) for rel in corpus_files(a.root, os.path.basename(a.out))}
@@ -206,7 +186,6 @@ def unstamped(a):
 def cmd_plan(a):
     now, changed, skipped = unstamped(a)
     changed = [rel for rel in changed if rel not in skipped]
-    # A stuck record for a file that was never stamped has no manifest entry: it goes with the file.
     m = load_manifest(a.out)
     deleted = sorted(rel for rel in set(m.get("files", {})) | set(m.get("stuck", {})) if rel not in now)
     batch = changed[:a.max_files]
@@ -218,7 +197,6 @@ def cmd_plan(a):
 
 
 def cmd_noncontent_filter(a):
-    # NUL-separated paths in ("./x/y.md", as find prints them), the content ones out, for refresh-graph-map.sh.
     data = sys.stdin.buffer.read().split(b"\0")
     out = sys.stdout.buffer
     for p in data:
@@ -296,8 +274,6 @@ def shrinks(old_nodes, new_nodes, rel):
 
 
 def evict_cache(dirs, rels, scratch):
-    # graphify caches one entry per source file: drop the entries that hold only
-    # these files, so their retry is a fresh extraction, not a cached replay.
     for d in dirs:
         for dp, _, fns in os.walk(d):
             for fn in fns:
@@ -321,19 +297,15 @@ def edge_key(e):
 
 
 def tracked_paths(root):
-    # Every file git knows in the work tree (tracked, or untracked and not ignored); None when the
-    # root is no git work tree, where tracked and deleted files cannot be told apart.
     try:
         raw = subprocess.run(["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                              capture_output=True, check=True).stdout.decode("utf-8")
     except (subprocess.CalledProcessError, FileNotFoundError):
         return None
-    # --cached lists a file removed from the work tree until its deletion is staged
     return {p for p in raw.split("\0") if p and os.path.lexists(os.path.join(root, p))}
 
 
 def src_key(item, root):
-    # The corpus-relative path of an item's source_file, or None for a source that is not a path.
     s = norm_src(item.get("source_file"), root)
     if not isinstance(s, str):
         return None
@@ -347,7 +319,6 @@ def is_file_path(s):
 
 
 def gone_sources(root, *graphs):
-    # The source files the graphs hold nodes of that the corpus at `root` no longer tracks.
     tracked = tracked_paths(root)
     gone = set()
     if tracked is None:
@@ -361,9 +332,6 @@ def gone_sources(root, *graphs):
 
 
 def prune_graph(g, gone, root):
-    # Remove the nodes of the `gone` sources, the edges that touch them or sit on them, and their
-    # hyperedge members (a hyperedge left with under two members goes). Returns per-file node counts,
-    # the edges removed and the hyperedges removed.
     counts, edges_removed, hyper_removed = {}, 0, 0
     if not gone:
         return counts, edges_removed, hyper_removed
@@ -409,7 +377,6 @@ def cmd_prune(a):
 
 
 def cmd_untracked(a):
-    # The shrink guard reads this: the graph's source files the corpus no longer tracks, one per line.
     try:
         g = load_json(a.graph)
     except (SystemExit, ValueError):
@@ -441,12 +408,6 @@ def cmd_unrestore(a):
 
 
 def cmd_restore(a):
-    # After an AST rebuild (`graphify update`, which re-extracts code files and
-    # replaces their nodes): put back every semantic node, edge and hyperedge the
-    # rebuilt graph lost. The AST pass owns `_origin: ast`; semantic items are
-    # never its to drop. With --root, the source files the corpus no longer
-    # tracks (deleted, or renamed away) are not put back, and their nodes already
-    # in the rebuilt graph go too.
     before = load_json(a.before)
     graph_path = os.path.join(a.out, "graph.json")
     g = load_json(graph_path)
@@ -524,26 +485,12 @@ def cmd_merge(a):
     for item in new_nodes + new_edges + new_hyper:
         item["source_file"] = norm_src(item.get("source_file"), a.scratch)
         item["_origin"] = "semantic"
-    # The scratch copy holds files the plan's batch dropped (SEMANTIC_SKIP_DIRS, e.g. fixtures/): an item
-    # for one is never in `touched`, so it would enter unowned and re-append on every merge. Keep only
-    # items whose normalized source is in the batch.
     new_nodes = [n for n in new_nodes if n.get("source_file") in batch]
     new_edges = [e for e in new_edges if e.get("source_file") in batch]
     new_hyper = [h for h in new_hyper if h.get("source_file") in batch]
-    # A scratch path anywhere in what we are about to promote is a host-path
-    # leak (same class refresh-graph-map.sh's promote scan refuses).
     if a.scratch in json.dumps(new_nodes + new_edges + new_hyper, ensure_ascii=False):
         die("REFUSING merge: the scratch path %s leaks into the extraction" % a.scratch, 2)
 
-    # A batch file the extraction produced nothing for is a failed chunk (the
-    # model omitted it): it keeps its old semantic items and stays unstamped,
-    # so the next run retries it (up to MAX_ATTEMPTS, see the stuck record
-    # below). Only produced and deleted files are replaced.
-    #
-    # Shrink guard: a produced file whose extraction holds under
-    # SHRINK_RATIO of its old semantic nodes is refused like a failed chunk --
-    # old items kept, file unstamped, retried next run. A model that returns a
-    # thin subset must not silently erase real facts (pr-check doc 25 to 1).
     m = load_manifest(a.out)
     files, stuck = m.get("files", {}), m.get("stuck", {})
 
@@ -578,9 +525,6 @@ def cmd_merge(a):
     def owned(item):
         return item.get("_origin") == "semantic" and item.get("source_file") in touched
 
-    # Remove the owned items, add the new nodes, and only THEN prune edges
-    # against the final node set: an untouched file's edge to a node the
-    # re-extraction restores must survive.
     before_n, before_e = len(g["nodes"]), len(g[ekey])
     g["nodes"] = [n for n in g["nodes"] if not owned(n)]
     live_ids = {n["id"] for n in g["nodes"]}
@@ -600,8 +544,6 @@ def cmd_merge(a):
         if e.get("source") in live_ids and e.get("target") in live_ids:
             g[ekey].append(e)
             edges_added += 1
-    # Hyperedge members follow their nodes: prune removed ids, and drop a
-    # hyperedge left with fewer than two members.
     hyper = []
     for h in g["hyperedges"] + new_hyper:
         h["nodes"] = [m for m in h.get("nodes", []) if m in live_ids]
@@ -609,11 +551,6 @@ def cmd_merge(a):
             hyper.append(h)
     g["hyperedges"] = hyper
 
-    # The manifest dict is computed (files hashed) first, so a hashing failure
-    # leaves graph.json untouched. graph.json is then written BEFORE the
-    # manifest: a file is stamped only once its graph content landed, and a
-    # crash between the two leaves it unstamped, so the next run re-replaces it
-    # by source_file (idempotent).
     ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     for rel in plan["deleted"]:
         files.pop(rel, None)
@@ -697,7 +634,6 @@ def cmd_held(a):
 
 
 def cmd_failrow(a):
-    # An extraction that died after billing lane calls: the spend still gets a row, nothing else changes.
     run = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "name": a.name, "extract_rc": a.rc,
            "backend": a.backend, "cost_usd": round(a.cost_usd, 6)}
     with open(os.path.join(a.out, RUNS), "a", encoding="utf-8") as f:

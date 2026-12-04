@@ -19,7 +19,6 @@
 # shellcheck disable=SC2154 # the fixture, sourced below, assigns work and saved_path
 set -uo pipefail
 
-# The fixture assigns `adopt`, so it is sourced first and ADOPT_SH wins after it.
 # shellcheck source=lib/adopt-test-fixture.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/adopt-test-fixture.sh"
@@ -34,7 +33,7 @@ portable=$(awk '/^PORTABLE_FILES=\(/{f=1;next} f&&/^\)/{exit} f{print $1}' "$ado
 
 checked=0
 while IFS= read -r hook; do
-  case "$hook" in scripts/hooks/*.sh) ;; *) continue ;; esac  # lib/*.sh too: a lib sourcing a sibling needs it shipped
+  case "$hook" in scripts/hooks/*.sh) ;; *) continue ;; esac
   src="$repo_root/$hook"
   [ -f "$src" ] || { echo "FAIL: $hook is listed but missing" >&2; fail=1; continue; }
   code=$(grep -vE '^[[:space:]]*#' "$src")
@@ -54,7 +53,6 @@ done <<< "$portable"
 [ "$fail" -eq 0 ] || exit 1
 echo "ok: all $checked sourced libs of the portable hooks are in PORTABLE_FILES"
 
-# /handover-resume and the storage setup run these from a project install.
 for f in scripts/handover/resume.sh scripts/handover/resume-context.sh scripts/handover/bug.sh \
          scripts/handover/set-handover-dir.sh scripts/handover/register-state.sh \
          scripts/lib/env-append.sh .claude/commands/handover-resume.md; do
@@ -62,7 +60,6 @@ for f in scripts/handover/resume.sh scripts/handover/resume-context.sh scripts/h
 done
 [ "$fail" -ne 0 ] || echo "ok: the seven handover files are in PORTABLE_FILES"
 
-# The copied scripts need node (resume.sh:57, register-state.sh:71), which the fixture's PATH scrubs.
 proj="$work/handover-proj"; hstate="$work/handover-state"; hhome="$work/handover-home"
 mkdir -p "$proj" "$hstate/tester/proj" "$hhome"
 git init -q "$proj"
@@ -85,7 +82,6 @@ bash "$repo_root/scripts/handover/bug.sh" add --bugs "$item/bugs.md" --symptom "
 printf '{"repos":{"proj":{"path":"%s","user":"tester","jira_project":"PROJ"}}}\n' "$proj" > "$hhome/registry.json"
 resume_in_proj() { (cd "$proj" && PATH="$saved_path" HOME="$hhome" HANDOVER_DIR="$hstate" HANDOVER_REGISTRY="$hhome/registry.json" bash scripts/handover/resume.sh PROJ-1 2>&1); }
 
-# portable_resume_runs_seeded: the copied resume.sh prints the cold start and the open bug.
 if [ ! -f "$proj/scripts/handover/resume.sh" ]; then
   echo "FAIL: portable_resume_runs_seeded: scripts/handover/resume.sh was not copied into the project" >&2; fail=1
 else
@@ -97,7 +93,6 @@ else
   fi
 fi
 
-# portable_rerun_restores: a re-run puts back a removed copy.
 rm -f "$proj/scripts/handover/resume.sh"
 install_proj
 if [ -f "$proj/scripts/handover/resume.sh" ]; then echo "ok: portable_rerun_restores"

@@ -76,8 +76,6 @@ while IFS= read -r -d '' status; do
         IFS= read -r -d '' path || { echo "FAIL: check-host-file-read-sinks: truncated git diff record (fail-closed)" >&2; exit 2; } ;;
   esac
   case "$path" in archive/*|*/testdata/*) continue ;; esac
-  # Added line numbers (new-file side) from the -U0 hunk headers; a renamed
-  # file is diffed against its old path, so a move adds only the lines it changed.
   added="$(git diff -M -U0 "$OLD" HEAD -- ${from:+"$from"} "$path" | awk '
     /^@@ / {
       s = $3; sub(/^\+/, "", s)
@@ -88,7 +86,7 @@ while IFS= read -r -d '' status; do
   body="$(git show "HEAD:$path")" || { echo "FAIL: check-host-file-read-sinks: cannot read $path at HEAD (fail-closed)" >&2; exit 2; }
   out="$(printf '%s\n' "$body" | awk -v ADDED=",$added" -v FILE="$path" '
     function is_added(n) { return index(ADDED, "," n ",") > 0 }
-    function varname(tok,   t) {          # "${1:-}" -> 1 ; "$CONFIG" -> CONFIG
+    function varname(tok,   t) {
       t = tok; gsub(/["\047{}]/, "", t); sub(/^\$/, "", t)
       if (match(t, /^([0-9@*]|[A-Za-z_][A-Za-z0-9_]*)/)) return substr(t, 1, RLENGTH)
       return ""
@@ -107,7 +105,7 @@ while IFS= read -r -d '' status; do
       VAL = "^(\"[^\"]*\"|\047[^\047]*\047|\\$\\([^)]*\\)|\\$\\{[^}]*\\}|\\$[A-Za-z0-9_@*#?!-]|`[^`]*`|[^ \t\"\047`$;&|)}])*"
       HPRE = "^[ \t]*((local|export|readonly|declare|typeset)([ \t]+-[A-Za-z]+)*[ \t]+)?"
     }
-    function hrun(l,   s, nm) {   # the NAME=value run at the head of a line, after an optional export/local/readonly/declare/typeset
+    function hrun(l,   s, nm) {
       HCNT = 0; HREST = ""; s = l
       match(s, HPRE); s = substr(s, RLENGTH + 1)
       while (match(s, /^[A-Za-z_][A-Za-z0-9_]*=/)) {
@@ -130,12 +128,8 @@ while IFS= read -r -d '' status; do
         if (!is_added(n)) continue
         l = line[n]
         if (l ~ /^[ \t]*#/) continue
-        # taint: the first name of the line-head run, or a later UPPER_CASE one, whose value or the
-        # rest of the line after it holds argv (x="${2:-}", x=$(realpath "$1"), export A=1 CFG="$1");
-        # a later lowercase name (local p="$1" f="$2") stays untainted as on main; a mktemp
-        # result is a file the script made itself, so a lasting assignment of one clears the taint
         hrun(l)
-        lasting = (HREST == "" || HREST ~ /^[;&|)}#]/)   # a run followed by a command word only sets that command environment
+        lasting = (HREST == "" || HREST ~ /^[;&|)}#]/)
         for (k = 1; k <= HCNT; k++) {
           if (lasting && HV[k] ~ /^"?(\$\([ \t]*|`[ \t]*)mktemp([ \t][^)`]*)?[)`]"?$/) delete tainted[HN[k]]
           else if (substr(l, HP[k]) ~ /\$(\{[1-9@*][^}]*\}|[1-9@*])/ && (k == 1 || HN[k] ~ /^[A-Z][A-Z0-9_]*$/)) tainted[HN[k]] = 1

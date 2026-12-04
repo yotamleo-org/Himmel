@@ -193,6 +193,12 @@ repos:
         language: system
         pass_filenames: false
 
+      - id: no-new-ticket-ids
+        name: no new ticket key in a tracked file
+        entry: bash scripts/lint/check-new-ticket-ids.sh --staged
+        language: system
+        pass_filenames: false
+
       - id: no-new-comments
         name: no new code comment outside the keep list (per-file baseline, only goes down)
         entry: bash scripts/lint/check-new-comments.sh --staged

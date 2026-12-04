@@ -22,9 +22,6 @@ export function normalizeJiraIssue(d) {
     };
 }
 
-// Front matter is flat `key: value` lines between the first two `---` lines; the
-// `links:` list under it is not part of the normalised shape. A local item also
-// carries its `sector` (tracker_sector; '' when unset), which Jira's shape lacks.
 export function parseLocalItem(text) {
     const lines = text.split('\n');
     const out = { id: '', title: '', status: '', type: '', fix_version: '', epic: '', sector: '' };
@@ -33,8 +30,7 @@ export function parseLocalItem(text) {
         const m = /^([a-z_]+):(?: (.*))?$/.exec(lines[i]);
         if (m && m[1] in out) {
             let v = m[2] === undefined ? '' : m[2];
-            // the writer double-quotes titles; JSON.parse undoes \" and \\ alike
-            if (/^".*"$/.test(v)) { try { v = JSON.parse(v); } catch { /* keep raw */ } }
+            if (/^".*"$/.test(v)) { try { v = JSON.parse(v); } catch {} }
             out[m[1]] = v;
         }
     }

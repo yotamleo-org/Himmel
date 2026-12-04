@@ -16,7 +16,6 @@ import { readSignerState } from './engine-core.js';
 import type { SignerState } from './signer.js';
 import type { IssueSnap, OperatorRow } from './types.js';
 
-// scripts/jira/src/release -> repo root
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const corePathsFile = join(repoRoot, 'scripts', 'ci', 'core-paths.txt');
 const tracked = execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -24,7 +23,6 @@ const tracked = execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'ut
 
 type Snap = { key: string; type?: string; priority?: string; labels?: string[] };
 
-// A Jira mirror directory holding one file per issue.
 function mirrorOf(issues: Snap[], cursor?: object | null): string {
   const dir = mkdtempSync(join(tmpdir(), 'core-mirror-'));
   const cur = cursor === undefined ? { lastSync: '2026-11-01T00:00:00.000Z' } : cursor;
@@ -50,7 +48,6 @@ async function run(...args: string[]) {
 beforeEach(() => {
   out = [];
   vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); });
-  // core-check reads the operator records of every declared release; none by default.
   vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', mkdtempSync(join(tmpdir(), 'core-no-release-')));
 });
 
@@ -218,7 +215,6 @@ describe('core-check decides each key on its own', () => {
     { key: 'K-6' },
   ]);
 
-  // Release state in a temp dir, written from outside a worker.
   function releaseEnv(): string {
     const root = mkdtempSync(join(tmpdir(), 'core-release-'));
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'release'));

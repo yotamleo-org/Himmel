@@ -55,8 +55,6 @@ describe('jqlStatusClause', () => {
   });
 
   it('escapes embedded double-quotes in status names', () => {
-    // Atlassian custom statuses can technically contain quotes; defend against
-    // operator-supplied values that include them.
     expect(jqlStatusClause('Need "approval"')).toBe(
       'status in ("Need \\"approval\\"")',
     );
@@ -188,7 +186,7 @@ describe('list --labels display flag', () => {
     mockRequest.mockResolvedValue({
       issues: [
         {
-          key: 'HIMMEL-1',
+          key: 'ACME-1',
           fields: {
             summary: 'S',
             status: { name: 'To Do' },
@@ -204,14 +202,14 @@ describe('list --labels display flag', () => {
     await p.parseAsync(['node', 'jira', 'list', '--labels']);
     const [, path] = mockRequest.mock.calls[0];
     expect(path).toContain('fields=summary,status,issuetype,labels');
-    expect(logSpy).toHaveBeenCalledWith('HIMMEL-1\tTask\tTo Do\tS\ta,b');
+    expect(logSpy).toHaveBeenCalledWith('ACME-1\tTask\tTo Do\tS\ta,b');
   });
 
   it('appends an empty trailing column when the issue has no labels', async () => {
     mockRequest.mockResolvedValue({
       issues: [
         {
-          key: 'HIMMEL-2',
+          key: 'ACME-2',
           fields: {
             summary: 'S2',
             status: { name: 'To Do' },
@@ -225,6 +223,6 @@ describe('list --labels display flag', () => {
     const p = freshProgram();
     registerList(p);
     await p.parseAsync(['node', 'jira', 'list', '--labels']);
-    expect(logSpy).toHaveBeenCalledWith('HIMMEL-2\tTask\tTo Do\tS2\t');
+    expect(logSpy).toHaveBeenCalledWith('ACME-2\tTask\tTo Do\tS2\t');
   });
 });

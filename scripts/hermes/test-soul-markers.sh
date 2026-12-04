@@ -15,7 +15,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREMIUM="$SCRIPT_DIR/assets/himmel-agent.SOUL.md"
 
 case "${MSYSTEM:-}" in
-    MINGW* | MSYS*) : ;; # Git Bash -- run.
+    MINGW* | MSYS*) : ;;
     *)
         echo "SKIP: test-soul-markers.sh is gitbash-only (MSYSTEM=${MSYSTEM:-unset})."
         exit 0
@@ -25,7 +25,6 @@ esac
 [ -f "$PREMIUM" ] || { echo "FAIL: premium SOUL asset absent: $PREMIUM" >&2; exit 1; }
 
 fails=0
-# has <label> <file> <pattern>  -- fixed-string grep; counts a fail if absent.
 has() {
     if grep -qF -- "$3" "$2"; then
         echo "  ok: $1"
@@ -34,7 +33,6 @@ has() {
         fails=$((fails + 1))
     fi
 }
-# lacks <label> <file> <pattern> -- fixed-string grep; counts a fail if present.
 lacks() {
     if grep -qF -- "$3" "$2"; then
         echo "  FAIL: $1 (unexpectedly present in $(basename "$2"))" >&2

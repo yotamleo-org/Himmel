@@ -26,7 +26,6 @@ describe('gc', () => {
     expect(remaining).toEqual(['young.json']);
   });
 
-  // B10: tag path traversal
   it('throws on tag with path separator', async () => {
     await expect(gc('foo/bar', 30, dir)).rejects.toThrow('invalid tag');
   });

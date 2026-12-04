@@ -1233,7 +1233,7 @@ manifest(chain % '15A', rows('wrapped', 'halted', 'live', 'stale', 'unknown', pe
 manifest('HIMMEL-nextleg-2026-11-17A-other-chief.fleet.json', rows('wrapped', 'live'))
 # a manifest still written with the pre-rename array: the docs only it names are answered the same way
 with open(os.path.join(bucket, chain % '15B'), 'w') as stream:
-    json.dump({'schema': 1, 'legs': rows('legs_live', 'legs_wrapped'), 'control': control}, stream)
+    json.dump({'schema': 1, 'workers': rows('legs_live', 'legs_wrapped'), 'control': control}, stream)
 attempts = {}
 for key, phase in (('pending', 'pending'), ('committed', 'committed'), ('attempt_unknown', 'unknown')):
     attempts['a-' + key] = dict(attempt_id='a-' + key, phase=phase, doc=D[key], name=os.path.basename(D[key])[:-3])
@@ -1995,12 +1995,10 @@ done
 ow_sbdir sb6x; printf '{"schema":1,"workers":[]}\n' > "$OW_SIB"; ow_sbnone SB6.ctl
 ow_sbdir sb7x; ow_doc "$OW_SD/HIMMEL-63-N17-legs.md" "- 10:00 LIVE - started"
 printf '{"schema":1,"legs":[{"doc":"%s/HIMMEL-63-N17-legs.md","label":"N17"}]}\n' "$OW_SD" > "$OW_SIB"
-ow_go2 --why --workers-from "$OW_OWN"
-lacks "9335 SB7.ctl: a legs-only sibling passes the guard" "$OW_OUT" "malformed"
-lacks "9335 SB7.ctl: the reader read the legs row, so its ticket is held" "$OW_OUT" "RESUME${TAB}HIMMEL-63"
+ow_sbn2 SB7.ctl malformed
 
 ow_sbdir sb8
-for ow_body in '"workers":[],"legs":"x"' '"workers":[],"legs":{}' '"workers":[],"legs":null' '"workers":"x"' '"workers":7'; do
+for ow_body in '"workers":"x"' '"workers":7' '"watch":[]'; do
     printf '{"schema":1,%s}\n' "$ow_body" > "$OW_SIB"; ow_sbn2 SB8 malformed
 done
 ow_sbdir sb8x; printf '{"schema":1,"workers":[],"legs":[]}\n' > "$OW_SIB"; ow_sbnone SB8.ctl
@@ -2581,9 +2579,10 @@ require_ok batch_count grep_matches -c . "$B107/n3.jsonl" || exit 1
 batch_count=$RESULT_OUT
 check "10774 B1: --batch-size 3 writes 3 rows" "3" "$batch_count"
 has "10774 B1: and says so" "$b1n" "# scope-batch 3 written to $B107/n3.jsonl"
-BASE_ND="$HERE/.nd-base-$$.sh"
-trap 'rm -rf "$BASE_ND"' EXIT
-if git -C "$HERE" show origin/main:scripts/handover/chief-kit/next-dispatchable.sh > "$BASE_ND" 2>/dev/null && [ -s "$BASE_ND" ]; then
+BASE_TREE="$WORK/nd-base"
+BASE_ND="$BASE_TREE/scripts/handover/chief-kit/next-dispatchable.sh"
+mkdir -p "$BASE_TREE"
+if git -C "$HERE/../../.." archive origin/main scripts/lib scripts/handover 2>/dev/null | tar -x -C "$BASE_TREE" 2>/dev/null && [ -s "$BASE_ND" ]; then
     require_ok ctl_new run107 --why || exit 1
     ctl_new=$RESULT_OUT
     NEXT_DISPATCH_MIRROR="$M107" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" require_ok ctl_base bash "$BASE_ND" --top 60 --workers-dir "$WORK/s107/workers" --workers-from "$WORK/fleet5.json" --why || exit 1
@@ -2597,7 +2596,7 @@ if git -C "$HERE" show origin/main:scripts/handover/chief-kit/next-dispatchable.
 else
     echo "SKIP: 10774 B1.ctl: no origin/main ref to read the base script from"
 fi
-rm -f "$BASE_ND"
+rm -rf "$BASE_TREE"
 find "$M107" "$WORK/s107" "$B107" | LC_ALL=C sort > "$B107.before"
 run107 --scope-batch "$B107/b6.jsonl" > /dev/null
 find "$M107" "$WORK/s107" "$B107" | LC_ALL=C sort > "$B107.after"
@@ -3105,7 +3104,7 @@ dn_commit "$DA/git" "fix: [OTHER-2] later edit (#7101)" "$(dn_cov "$KP-9805 para
 dn_commit "$DA/git" "fix: [OTHER-3] later edit (#7102)" "$(dn_cov "$KP-9806 the run: owed -> proof by 2026-12-01: done")" docs/f6.md
 dn_commit "$DA/git" "fix: [OTHER-4] later edit (#7103)" "$(printf '## Not in scope\n\n- %s paragraph of docs/f7.md: done\n' "$KP-9807")" docs/f7.md
 printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"
-printf '{"schema":1,"legs":[]}\n' > "$DA/b/fleet.json"
+printf '{"schema":1,"workers":[]}\n' > "$DA/b/fleet.json"
 bash "$HERE/owe.sh" add --bucket "$DA/b" --chief fixture --kind proof --key "$KP-9810" --text 'run the replay' >/dev/null || fail "dn: could not seed the owed proof of 9810"
 dn_run() { HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DA/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
     NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" NEXT_DISPATCH_GIT_DIR="${DN_GIT:-$DA/git}" bash "$SUT" ${DN_RO:+--resume-only} --top 40 --doc "$DA/b/chief.md" --workers-from "$DA/b/fleet.json" --workers-dir "$DA/st/workers" 2>/dev/null; }
@@ -3161,7 +3160,7 @@ has "11235 DN11: the partial lists as a RESUME row" "$dn11" "RESUME${TAB}$KP-980
 check "11235 DN11: rc 0" "0" "$dn11rc"
 DNC="$DN/c"; mkdir -p "$DNC/m/HIMMEL" "$DNC/b" "$DNC/st/workers" "$DNC/git"
 printf 'v1.0.1\tfalse\t\n' > "$DNC/m/HIMMEL.versions.tsv"
-printf '# chief\n\n## Live state\n\n' > "$DNC/b/chief.md"; printf '{"schema":1,"legs":[]}\n' > "$DNC/b/fleet.json"
+printf '# chief\n\n## Live state\n\n' > "$DNC/b/chief.md"; printf '{"schema":1,"workers":[]}\n' > "$DNC/b/fleet.json"
 dn_git "$DNC/git" init -q -b main; dn_git "$DNC/git" commit -q --allow-empty -m init
 dn_body=""
 for dn_n in $(seq 1 21); do
@@ -3442,7 +3441,8 @@ has "12097 fill-order-header: the header names the stale state and the revision 
 : > "$FOD/rec-empty.jsonl"; fo_doc "$FOD/doc-empty.md" "$FOD/rec-empty.jsonl"
 has "12097 fill-order-header: a file with no valid line is unreadable" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc-empty.md" --owners "$KP-999")")" "# fill-order unreadable $FOD/rec-empty.jsonl"
 
-QF="$HERE/fixtures/queue-lines"
+QF="$WORK/queue-lines"
+kp_materialize "$HERE/fixtures/queue-lines" "$QF" "$KP" || exit 1
 QM="$QF/mirror/HIMMEL"
 QDOC="$QF/chief-doc.md"
 QOWN="$KP-103 $KP-107"

@@ -12,7 +12,6 @@ const rows = readJsonl<{ mode: string; ms: number }>(process.argv[i + 1]!);
 const byMode = new Map<string, number[]>();
 for (const r of rows) byMode.set(r.mode, [...(byMode.get(r.mode) ?? []), r.ms]);
 const pct = (xs: number[], p: number) => xs[Math.min(xs.length - 1, Math.floor(p * xs.length))]!;
-// Even n: the mean of the two middle values.
 const median = (xs: number[]) => {
   const m = xs.length >> 1;
   return xs.length % 2 ? xs[m]! : (xs[m - 1]! + xs[m]!) / 2;

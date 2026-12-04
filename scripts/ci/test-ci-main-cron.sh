@@ -25,7 +25,6 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 stripped="$(sed 's/^[[:space:]]*#.*$//; s/[[:space:]][[:space:]]*#.*$//' "$CI_YML")"
 
-# The workflow-level `on:` block: column-0 `on:` up to the next column-0 key.
 on_block="$(awk '/^on:/ {f=1; next} f && /^[^ ]/ {f=0} f' <<< "$stripped")"
 
 if grep -q '^  push:' <<< "$on_block"; then bad "ci.yml still has a push: trigger"
@@ -45,8 +44,6 @@ if [ -z "$main_cron" ]; then
 else
   ok "main-sweep cron: $main_cron"
   hours="$(awk '{print $2}' <<< "$main_cron")"
-  # Exactly two crons, and the main one fires daily at a fixed minute: a weekly
-  # or monthly entry with the same hours field would pass the gap check below.
   ncrons="$(grep -c . <<< "$crons")"
   if [ "$ncrons" -eq 2 ]; then ok "exactly two schedule crons"
   else bad "expected exactly two schedule crons, got $ncrons: $crons"; fi
@@ -70,11 +67,9 @@ else
   esac
 fi
 
-# The real cadence is documented in a comment beside the cron.
 if grep -q -i '7 h' "$CI_YML" && grep -q -i 'cadence' "$CI_YML"; then ok "cadence is documented"
 else bad "cadence (7 h) is not documented in ci.yml"; fi
 
-# Nightly-only behaviour must key on the nightly cron, not the event name.
 bare="$(grep -c "github.event_name == 'schedule'" <<< "$stripped")"
 if [ "$bare" -eq 0 ]; then ok "no bare event_name == 'schedule' gate remains"
 else bad "$bare bare event_name == 'schedule' gate(s) remain (the main cron would hit them)"; fi
@@ -82,11 +77,9 @@ nightly="$(grep -c "github.event.schedule == '17 7 \* \* \*'" <<< "$stripped")"
 if [ "$nightly" -ge 3 ]; then ok "nightly gates keyed on the nightly cron ($nightly sites)"
 else bad "only $nightly nightly-cron gates (expected >= 3)"; fi
 
-# Nothing may still be gated on a push event.
 if grep -q "github.event_name == 'push'" <<< "$stripped"; then bad "a gate still keys on event_name == 'push'"
 else ok "no gate keys on event_name == 'push'"; fi
 
-# The cron run names the merge range it covers.
 if grep -q 'git log --oneline' <<< "$stripped"; then ok "cron run prints the merge range"
 else bad "no merge-range step (git log --oneline prev..HEAD)"; fi
 

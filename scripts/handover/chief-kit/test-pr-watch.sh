@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # PLATFORM GUARD: The chief kit is Linux-only (util-linux flock, /proc).
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
 # shellcheck disable=SC2154  # fails, W, SUT, HERE come from the sourced tick-test-fixture.sh
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -90,7 +92,7 @@ mkdir -p "$S/slow"
     printf '%s\n' 'PATH="${PATH#"$S/slow:"}"; exec mv "$@"'
 } > "$S/slow/mv"
 chmod +x "$S/slow/mv"; printf '3\n' > "$S/slow.hold"
-wd="$S/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$wd"
+wd="$S/$KP-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$wd"
 M="$S/chief.fleet.json"
 bash "$FM" add "$M" --lane native "$wd" >/dev/null 2>&1
 bash "$FM" watch "$M" add 77 --head "$H1" --comments 3 --reviews 1 >/dev/null 2>&1; rc=$?
@@ -114,7 +116,7 @@ check 'A3. and prints no second wake' 0 "$(grep -c 'WAKE pr-watch' "$S/o3")"
 rm -f "$S/slow.held"
 PATH="$S/slow:$PATH" wenv_quiet "$S/in2/consoles/c.md" "$M" "$S/o3s"
 a3s_hb="$(cat "$S/in2/consoles/c.md.wait" 2>/dev/null)"
-a3s_diag="no (HIMMEL-11507 hb: ${a3s_hb:-none}; wake: $(grep -m1 '^WAKE' "$S/o3s" || echo none))"
+a3s_diag="no ($KP-11507 hb: ${a3s_hb:-none}; wake: $(grep -m1 '^WAKE' "$S/o3s" || echo none))"
 check 'A3s. with the exit held 3 s (a loaded runner), the row still ends at rc 124' 124 "$rc"
 check 'A3s. the stop landed while the waiter was waiting, never mid-sample where it decides a wake' waiting "$quiet_state"
 check 'A3s. and prints no wake of any kind' 0 "$(grep -c '^WAKE' "$S/o3s")"
@@ -219,8 +221,8 @@ rm -f "$S/env.envsg"
 wrun "$S/in12/consoles/c.md" "$M6" 8 "$S/o15" GH_READ_ENV_ROOT="$S/emptyroot" CHIEF_WAIT_SILENT_GO="$S/envsg.sh" GH_READ_NO_MAIN_FALLBACK=1 -- --doc "$S/chief.md"
 check 'C3. control: a knob in the waiter env reaches the child (the env dump is not vacuous)' 1 "$(knobs "$S/env.envsg")"
 HA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-printf 'auto_go\toff\tfeature\tHIMMEL-8349\tHIMMEL-8404\t2099-01-01\tfixture\n' > "$S/flags.tsv"
-wd2="$S/HIMMEL-2-N2-b.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n- 10:00 READY 2566 %s GREEN\n' "$HA" > "$wd2"
+printf 'auto_go\toff\tfeature\t'"$KP"'-8349\t'"$KP"'-8404\t2099-01-01\tfixture\n' > "$S/flags.tsv"
+wd2="$S/$KP-2-N2-b.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n- 10:00 READY 2566 %s GREEN\n' "$HA" > "$wd2"
 M7="$S/ready.fleet.json"; bash "$FM" add "$M7" --lane native "$wd2" >/dev/null 2>&1
 mkdir -p "$S/in13/consoles"; printf 'N2\t0\n' > "$S/in13/consoles/c.md.wait.ready"
 wrun "$S/in13/consoles/c.md" "$M7" 12 "$S/o16" GH_READ_ENV_ROOT="$S/emptyroot" HIMMEL_FLAGS_TSV="$S/flags.tsv" HIMMEL_CONFIG_DIR="$S/no-conf" \
@@ -231,13 +233,13 @@ check 'C4. the ready-check child saw no GH_READ_ knob (no GH_READ_NO_MAIN_FALLBA
 
 hold_cases() {
     local stamp out
-    export WORKERS=HIMMEL-111-legN61
+    export WORKERS=$KP-111-legN61
     export STUB_FLEET_LINE='bank-preflight: FLEET native=1 claudex=0 openrouter=0 reserved=0 total=1/1'
     export HIMMEL_CLASSIFIER_DENIALS_LOG="$W/hold-denials.jsonl"
     mk_pgrep_x "$W/bin" 101
     printf '# worker\n\n## Results\n- 12:00 LIVE — HOLD-OUTSIDE pr=4761 owes: the reply on the outside review\n' > "$doc_n61"
     stamp="$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)"
-    printf '{"type":"custom-title","customTitle":"HIMMEL-111-legN61"}\n{"type":"user","timestamp":"%s","message":{"content":[]}}\n' "$stamp" > "$TICK_PROJECTS_DIR/p/hold.jsonl"
+    printf '{"type":"custom-title","customTitle":"'"$KP"'-111-legN61"}\n{"type":"user","timestamp":"%s","message":{"content":[]}}\n' "$stamp" > "$TICK_PROJECTS_DIR/p/hold.jsonl"
     out="$(bash "$SUT")"
     contains 'B0. control: a recent transcript reads FRESH' "$out" 'workers=N61:FRESH'
     not_contains 'B1. a busy worker is never flagged, whatever its marker says' "$out" 'holdout='

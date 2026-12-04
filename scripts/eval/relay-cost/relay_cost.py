@@ -37,9 +37,6 @@ W_CC = float(os.environ.get("WORKER_SESSION_BURN_W_CACHE_CREATE", "1.25"))
 W_OUT = float(os.environ.get("WORKER_SESSION_BURN_W_OUTPUT", "5"))
 DEFAULT_DIR = "~/.claude/projects/-home-overlord-Documents-github-himmel"
 KINDS = ("succession", "go", "ruling")
-# Message sizes from a survey of 38,972 chief SendMessage calls in 600 chief sessions
-# (counts only, no text kept): succession relays 21% (median 462 chars), GO 8% (median 365), rulings 5% (median 580).
-# The fixtures are synthetic: invented sessions, tokens and prose, sized around those medians.
 FILLER = [
     "Start on the first item now and do not wait for the second.",
     "Keep the change inside your Writes line and name any file you add in your Results.",
@@ -194,7 +191,6 @@ def cmd_report(a):
         rows = arms[arm]
         n = len(rows)
         passed = sum(1 for r in rows if r["pass"])
-        # a row with no cost (a stream without a result event) is unknown, not free: average the priced rows only
         priced = [r for r in rows if r.get("cost_eq_cold") is not None and r.get("cost_eq_warm") is not None and r.get("cost_usd") is not None]
         k = len(priced)
         stat[arm] = {"n": n, "pass": 100.0 * passed / n, "unpriced": n - k,

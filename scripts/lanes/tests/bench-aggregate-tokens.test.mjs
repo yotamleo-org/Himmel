@@ -15,7 +15,6 @@ import {
 } from '../bench/aggregate-tokens.mjs';
 import { buildRunRecord, writeRunManifest } from '../bench/run-manifest.mjs';
 
-// The aggregate-tokens CLI never looks for transcripts under the operator's real home or config roots.
 const SANDBOX_HOME = makeTmpDir('bench-aggregate-home-');
 Object.assign(process.env, { HOME: SANDBOX_HOME, XDG_CONFIG_HOME: join(SANDBOX_HOME, '.config'), HIMMEL_CONFIG_DIR: join(SANDBOX_HOME, '.himmel'), CLAUDE_CONFIG_DIR: join(SANDBOX_HOME, '.claude'), CLAUDE_USER_SETTINGS: join(SANDBOX_HOME, '.claude', 'settings.json'), GIT_CONFIG_GLOBAL: join(SANDBOX_HOME, '.gitconfig') });
 
@@ -34,7 +33,7 @@ test('sumTranscriptUsage sums the committed synthetic sample fixtures correctly'
   assert.equal(haikuUsage.output_tokens, 430);
   assert.equal(haikuUsage.cache_creation_input_tokens, 0);
   assert.equal(haikuUsage.cache_read_input_tokens, 1200);
-  assert.equal(haikuUsage.usage_lines, 2); // the leading _synthetic marker line is skipped
+  assert.equal(haikuUsage.usage_lines, 2);
 
   const lunaUsage = sumTranscriptUsage(readFileSync(LUNA_SAMPLE, 'utf8'));
   assert.equal(lunaUsage.input_tokens, 18300);
@@ -47,7 +46,6 @@ test('costUsd applies the spec §0.1 list-price rates', () => {
   const usage = { input_tokens: 1_000_000, output_tokens: 1_000_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   assert.equal(costUsd('claude-haiku-4-5', usage), RATES['claude-haiku-4-5'].inputPerM + RATES['claude-haiku-4-5'].outputPerM);
   assert.equal(costUsd('gpt-6-luna', usage), RATES['gpt-6-luna'].inputPerM + RATES['gpt-6-luna'].outputPerM);
-  // Haiku 5.5 list price (prompt up to 100K), 10x below Haiku 4.5.
   assert.equal(costUsd('claude-haiku-5-5', usage), 0.10 + 0.50);
   assert.equal(costUsd('unknown-model', usage), null);
 });

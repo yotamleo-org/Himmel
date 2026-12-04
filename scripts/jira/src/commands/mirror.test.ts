@@ -8,10 +8,8 @@ import { runMirror, renderIssue, readPriorLinks, qmdRefresh, mirrorAgeMinutes, s
 import type { MirrorIssue, Req } from './mirror.js';
 import { mirrorState } from '../mirror-cursor.js';
 
-// Stubbed Jira API: paging, cursor, idempotence, edit, delete.
-
 const issue = (n: number, over: Partial<MirrorIssue['fields']> = {}): MirrorIssue => ({
-  key: `HIMMEL-${n}`,
+  key: `ACME-${n}`,
   fields: {
     summary: `summary ${n}`,
     status: { name: 'To Do', statusCategory: { name: 'To Do' } },
@@ -26,14 +24,13 @@ const issue = (n: number, over: Partial<MirrorIssue['fields']> = {}): MirrorIssu
   },
 });
 
-const k = (n: number): string => `HIMMEL-${n}`;
+const k = (n: number): string => `ACME-${n}`;
 
 interface Stub {
   issues: MirrorIssue[]; pageSize: number; failKeyList?: boolean; count?: number; windowed?: MirrorIssue[]; calls: string[];
   moved?: Record<string, MirrorIssue>; get404?: string[]; failCount?: boolean; me?: string;
 }
 
-// Fake /search/jql (token paging), /search/approximate-count and comments.
 function makeReq(stub: Stub): Req {
   return (async (method: string, path: string) => {
     stub.calls.push(`${method} ${path}`);
@@ -71,7 +68,7 @@ const mdFiles = () => readdirSync(root).filter((n) => n.endsWith('.md')).sort();
 describe('runMirror', () => {
   it('full backfill pages through every issue and matches the Jira total', async () => {
     const stub: Stub = { issues: [1, 2, 3, 4, 5].map((n) => issue(n)), pageSize: 2, calls: [] };
-    const r = await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(r).toMatchObject({ mode: 'full', fetched: 5, written: 5, mirrorCount: 5, jiraTotal: 5 });
     expect(mdFiles()).toHaveLength(5);
   });
@@ -87,54 +84,54 @@ describe('runMirror', () => {
       }
       return (inner as unknown as (m: string, p: string, b?: unknown) => Promise<unknown>)(m, p, b);
     }) as unknown as Req;
-    const r = await runMirror({ root, project: 'HIMMEL' }, req);
+    const r = await runMirror({ root, project: 'ACME' }, req);
     expect(r.fetched).toBe(3);
   });
 
   it('is idempotent: a second run with no changes writes nothing', async () => {
     const stub: Stub = { issues: [issue(1), issue(2)], pageSize: 10, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
-    const r = await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(r).toMatchObject({ mode: 'incremental', written: 0, unchanged: 2, deleted: 0 });
   });
 
   it('uses a relative-minute updated>= JQL on incremental runs', async () => {
     const stub: Stub = { issues: [issue(1)], pageSize: 10, calls: [] };
     const t0 = new Date('2026-09-30T10:00:00Z');
-    await runMirror({ root, project: 'HIMMEL', now: () => t0 }, makeReq(stub));
+    await runMirror({ root, project: 'ACME', now: () => t0 }, makeReq(stub));
     stub.calls.length = 0;
-    await runMirror({ root, project: 'HIMMEL', now: () => new Date('2026-09-30T10:30:00Z') }, makeReq(stub));
+    await runMirror({ root, project: 'ACME', now: () => new Date('2026-09-30T10:30:00Z') }, makeReq(stub));
     const jql = decodeURIComponent(stub.calls.find((c) => c.includes('updated'))!);
     expect(jql).toContain('updated >= "-40m"');
   });
 
   it('an edited issue changes on the next incremental run', async () => {
     const stub: Stub = { issues: [issue(1), issue(2)], pageSize: 10, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     stub.issues[1] = issue(2, { summary: 'edited title', status: { name: 'Done', statusCategory: { name: 'Done' } } });
-    const r = await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(r).toMatchObject({ written: 1, unchanged: 1 });
-    const md = readFileSync(join(root, 'HIMMEL-2.md'), 'utf8');
+    const md = readFileSync(join(root, 'ACME-2.md'), 'utf8');
     expect(md).toContain('edited title');
     expect(md).toContain('status: "Done"');
   });
 
   it('removes the file of a deleted/moved issue', async () => {
     const stub: Stub = { issues: [issue(1), issue(2), issue(3)], pageSize: 10, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     stub.issues = [issue(1), issue(3)];
-    const r = await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(r.deleted).toBe(1);
-    expect(mdFiles()).toEqual(['HIMMEL-1.md', 'HIMMEL-3.md']);
+    expect(mdFiles()).toEqual(['ACME-1.md', 'ACME-3.md']);
   });
 
   it('fails safe: a failing key listing deletes nothing and warns', async () => {
     const stub: Stub = { issues: [issue(1), issue(2)], pageSize: 10, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     stub.issues = [issue(1)];
     stub.failKeyList = true;
     const warn = vi.fn();
-    const r = await runMirror({ root, project: 'HIMMEL', warn }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME', warn }, makeReq(stub));
     expect(r.deleted).toBe(0);
     expect(r.deleteSkipped).toContain('key listing failed');
     expect(warn).toHaveBeenCalled();
@@ -143,9 +140,9 @@ describe('runMirror', () => {
 
   it('fails safe: a key listing under 50% of local files deletes nothing', async () => {
     const stub: Stub = { issues: [1, 2, 3, 4].map((n) => issue(n)), pageSize: 10, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     stub.issues = [issue(1)];
-    const r = await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(stub));
     expect(r.deleted).toBe(0);
     expect(r.deleteSkipped).toContain('%');
     expect(mdFiles()).toHaveLength(4);
@@ -153,10 +150,10 @@ describe('runMirror', () => {
 
   it('fails safe: a listing well short of the Jira count deletes nothing', async () => {
     const stub: Stub = { issues: [1, 2, 3, 4].map((n) => issue(n)), pageSize: 10, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     stub.issues = [issue(1), issue(2), issue(3)];
     stub.count = 4;
-    const r = await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(stub));
     expect(r.deleted).toBe(0);
     expect(r.deleteSkipped).toContain('Jira counts 4');
     expect(mdFiles()).toHaveLength(4);
@@ -164,19 +161,19 @@ describe('runMirror', () => {
 
   it('a truncated backfill writes repair full, so the next run is a full backfill', async () => {
     const stub: Stub = { issues: [1, 2, 3].map((n) => issue(n)), pageSize: 10, calls: [], count: 10 };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(JSON.parse(readFileSync(join(root, '.cursor.json'), 'utf8'))).toMatchObject({ complete: false, repair: 'full' });
     stub.count = undefined;
-    const r = await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(r.mode).toBe('full');
   });
 
   it('an incremental run that finds a live key missing locally gets it back through the fill', async () => {
     const stub: Stub = { issues: [1, 2, 3].map((n) => issue(n)), pageSize: 10, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
-    rmSync(join(root, 'HIMMEL-2.md'));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
+    rmSync(join(root, 'ACME-2.md'));
     stub.windowed = [];
-    const r = await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(stub));
     expect(r.mode).toBe('incremental');
     expect(r.deleteSkipped).toBeNull();
     expect(existsSync(join(root, `${k(2)}.md`))).toBe(true);
@@ -184,10 +181,10 @@ describe('runMirror', () => {
 
   it('an incremental run whose missing live key cannot be fetched drops the cursor', async () => {
     const stub: Stub = { issues: [1, 2, 3].map((n) => issue(n)), pageSize: 10, calls: [], get404: [k(2)] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     rmSync(join(root, `${k(2)}.md`));
     stub.windowed = [];
-    const r = await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(stub));
     expect(r.mode).toBe('incremental');
     expect(r.deleteSkipped).toBe('live keys missing locally');
     expect(JSON.parse(readFileSync(join(root, '.cursor.json'), 'utf8')).complete).toBe(false);
@@ -195,22 +192,22 @@ describe('runMirror', () => {
 
   it('an incomplete sync keeps a cursor marked complete:false with repair full and the next run is full', async () => {
     const stub: Stub = { issues: [1, 2, 3].map((n) => issue(n)), pageSize: 10, calls: [], count: 10 };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     const cur = JSON.parse(readFileSync(join(root, '.cursor.json'), 'utf8')) as { complete?: boolean };
     expect(cur.complete).toBe(false);
     stub.count = undefined;
-    expect((await runMirror({ root, project: 'HIMMEL' }, makeReq(stub))).mode).toBe('full');
+    expect((await runMirror({ root, project: 'ACME' }, makeReq(stub))).mode).toBe('full');
     expect(JSON.parse(readFileSync(join(root, '.cursor.json'), 'utf8')).complete).toBeUndefined();
   });
 
   it('a short run marks the cursor incomplete and the next run repairs incrementally', async () => {
     const stub: Stub = { issues: [1, 2, 3].map((n) => issue(n)), pageSize: 10, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     stub.count = 10;
-    await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(stub));
+    await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(stub));
     expect(JSON.parse(readFileSync(join(root, '.cursor.json'), 'utf8'))).toMatchObject({ complete: false, repair: 'incremental' });
     stub.count = undefined;
-    const r = await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(r.mode).toBe('incremental');
   });
 
@@ -218,7 +215,7 @@ describe('runMirror', () => {
     const other: Stub = { issues: [{ ...issue(1), key: 'OTHER-1' }], pageSize: 10, calls: [] };
     await runMirror({ root, project: 'OTHER' }, makeReq(other));
     const stub: Stub = { issues: [issue(1), issue(2)], pageSize: 10, calls: [] };
-    const r = await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(r.mode).toBe('full');
     expect(r.deleted).toBe(0);
     expect(existsSync(join(root, 'OTHER-1.md'))).toBe(true);
@@ -231,7 +228,7 @@ describe('runMirror', () => {
       pageSize: 10,
       calls: [],
     };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(stub.calls.some((x) => x.includes('/comment'))).toBe(false);
   });
 });
@@ -242,13 +239,13 @@ describe('runMirror fill pass (RM1)', () => {
   const gets = (stub: Stub) => stub.calls.filter((c) => c.startsWith('GET /issue/'));
   async function seeded(listed: number, over: Partial<Stub> = {}) {
     const stub: Stub = { issues: issuesTo(3), pageSize: 100, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     stub.issues = issuesTo(listed);
     stub.windowed = [];
     Object.assign(stub, over);
     stub.calls.length = 0;
     const warn = vi.fn();
-    const r = await runMirror({ root, project: 'HIMMEL', warn }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME', warn }, makeReq(stub));
     return { stub, warn, r };
   }
 
@@ -303,16 +300,16 @@ describe('runMirror repair kind and mode (RM2, RM4)', () => {
   const jqls = (stub: Stub) => stub.calls.filter((c) => c.startsWith('GET /search/jql')).map((c) => decodeURIComponent(c));
   async function mirrored(n: number): Promise<Stub> {
     const stub: Stub = { issues: issuesTo(n), pageSize: 100, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     return stub;
   }
-  const plant = (c: Record<string, unknown>) => writeFileSync(curPath(), JSON.stringify({ lastSync: '2026-11-26T16:33:57.000Z', total: 3, project: 'HIMMEL', ...c }));
+  const plant = (c: Record<string, unknown>) => writeFileSync(curPath(), JSON.stringify({ lastSync: '2026-11-26T16:33:57.000Z', total: 3, project: 'ACME', ...c }));
 
   it('RM2: a legacy complete:false cursor drives an incremental run that ends complete', async () => {
     const stub = await mirrored(3);
     plant({ complete: false });
     stub.calls.length = 0;
-    const r = await runMirror({ root, project: 'HIMMEL', now: () => new Date('2026-11-26T17:00:00.000Z') }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME', now: () => new Date('2026-11-26T17:00:00.000Z') }, makeReq(stub));
     expect(r.mode).toBe('incremental');
     expect(jqls(stub)[0]).toContain('updated >=');
     expect(cursor()).not.toHaveProperty('complete');
@@ -322,47 +319,47 @@ describe('runMirror repair kind and mode (RM2, RM4)', () => {
   it('RM2b (control): another project, and opts.full, run full', async () => {
     const stub = await mirrored(3);
     plant({ complete: false, project: 'OTHER' });
-    expect((await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(stub))).mode).toBe('full');
+    expect((await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(stub))).mode).toBe('full');
     plant({ complete: false });
-    expect((await runMirror({ root, project: 'HIMMEL', full: true, warn: vi.fn() }, makeReq(stub))).mode).toBe('full');
+    expect((await runMirror({ root, project: 'ACME', full: true, warn: vi.fn() }, makeReq(stub))).mode).toBe('full');
   });
 
   it('RM2c (control): repair full runs full', async () => {
     const stub = await mirrored(3);
     plant({ complete: false, repair: 'full' });
-    expect((await runMirror({ root, project: 'HIMMEL' }, makeReq(stub))).mode).toBe('full');
+    expect((await runMirror({ root, project: 'ACME' }, makeReq(stub))).mode).toBe('full');
   });
 
   it('RM4: the repair kind follows the residual gap', async () => {
     const a = await mirrored(3);
     a.issues = issuesTo(54);
     a.windowed = [];
-    await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(a));
+    await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(a));
     expect(cursor()).toMatchObject({ complete: false, repair: 'full' });
     rmSync(root, { recursive: true, force: true });
     const b = await mirrored(3);
     b.issues = issuesTo(4);
     b.windowed = [];
     b.get404 = [k(4)];
-    await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(b));
+    await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(b));
     expect(cursor()).toMatchObject({ complete: false, repair: 'incremental' });
     rmSync(root, { recursive: true, force: true });
     const c = await mirrored(3);
     c.failKeyList = true;
-    await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(c));
+    await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(c));
     expect(cursor()).toMatchObject({ complete: false, repair: 'incremental' });
   });
 
   it('RM4: a full run short of Jira count writes full; with the count unavailable it writes incremental', async () => {
     rmSync(root, { recursive: true, force: true });
     const a: Stub = { issues: issuesTo(3), pageSize: 100, calls: [], count: 10 };
-    await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(a));
+    await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(a));
     expect(cursor()).toMatchObject({ complete: false, repair: 'full' });
     const big: Stub = { issues: issuesTo(3), pageSize: 100, calls: [], count: 60 };
-    await runMirror({ root, project: 'HIMMEL', full: true, warn: vi.fn() }, makeReq(big));
+    await runMirror({ root, project: 'ACME', full: true, warn: vi.fn() }, makeReq(big));
     expect(cursor()).toMatchObject({ repair: 'full' });
     const none: Stub = { issues: issuesTo(3), pageSize: 100, calls: [], failCount: true };
-    await runMirror({ root, project: 'HIMMEL', full: true, warn: vi.fn() }, makeReq(none));
+    await runMirror({ root, project: 'ACME', full: true, warn: vi.fn() }, makeReq(none));
     expect(cursor()).toMatchObject({ complete: false, repair: 'incremental' });
   });
 
@@ -372,7 +369,7 @@ describe('runMirror repair kind and mode (RM2, RM4)', () => {
     stub.windowed = [];
     stub.count = 160;
     stub.get404 = [k(50)];
-    await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(stub));
+    await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(stub));
     expect(cursor()).toMatchObject({ complete: false, repair: 'incremental' });
   });
 
@@ -380,32 +377,32 @@ describe('runMirror repair kind and mode (RM2, RM4)', () => {
     const stub = await mirrored(3);
     stub.failKeyList = true;
     stub.count = 200;
-    await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(stub));
+    await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(stub));
     expect(cursor()).toMatchObject({ complete: false, repair: 'full' });
   });
 
   it('a missing key that cannot be fetched leaves an incremental repair (the row at base :153)', async () => {
     const stub: Stub = { issues: issuesTo(3), pageSize: 10, calls: [], get404: [k(2)] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     rmSync(join(root, `${k(2)}.md`));
     stub.windowed = [];
-    await runMirror({ root, project: 'HIMMEL', warn: vi.fn() }, makeReq(stub));
+    await runMirror({ root, project: 'ACME', warn: vi.fn() }, makeReq(stub));
     stub.windowed = undefined;
     stub.get404 = undefined;
-    expect((await runMirror({ root, project: 'HIMMEL' }, makeReq(stub))).mode).toBe('incremental');
+    expect((await runMirror({ root, project: 'ACME' }, makeReq(stub))).mode).toBe('incremental');
   });
 });
 
 describe('mirror CLI verbs (RM3, RM5)', () => {
   const prevProject = process.env.JIRA_PROJECT_KEY;
-  beforeEach(() => { process.env.JIRA_PROJECT_KEY = 'HIMMEL'; });
+  beforeEach(() => { process.env.JIRA_PROJECT_KEY = 'ACME'; });
   afterEach(() => {
     process.exitCode = undefined;
     vi.restoreAllMocks();
     if (prevProject === undefined) delete process.env.JIRA_PROJECT_KEY;
     else process.env.JIRA_PROJECT_KEY = prevProject;
   });
-  const base = { lastSync: '2026-11-26T16:33:57.000Z', total: 3, project: 'HIMMEL' };
+  const base = { lastSync: '2026-11-26T16:33:57.000Z', total: 3, project: 'ACME' };
   const plant = (c: Record<string, unknown>) => writeFileSync(join(root, '.cursor.json'), JSON.stringify(c));
   async function run(stub: Stub, ...args: string[]): Promise<string> {
     const out: string[] = [];
@@ -423,7 +420,7 @@ describe('mirror CLI verbs (RM3, RM5)', () => {
   it('RM3: --status --json prints the cursor state with root, files and age', async () => {
     writeFileSync(join(root, `${k(1)}.md`), 'x');
     plant(base);
-    expect(await status()).toMatchObject({ root, files: 1, complete: 'yes', repair: null, next: 'incremental', lastSync: base.lastSync, project: 'HIMMEL', repairable: false });
+    expect(await status()).toMatchObject({ root, files: 1, complete: 'yes', repair: null, next: 'incremental', lastSync: base.lastSync, project: 'ACME', repairable: false });
     plant({ ...base, complete: false });
     expect(await status()).toMatchObject({ complete: 'no', repair: 'incremental', next: 'incremental', repairable: true });
     plant({ ...base, complete: false, repair: 'full' });
@@ -435,7 +432,7 @@ describe('mirror CLI verbs (RM3, RM5)', () => {
   it('RM3: --status --json for another project reads next full; plain --status keeps its line', async () => {
     plant({ ...base, complete: false });
     expect(await status('OTHER')).toMatchObject({ complete: 'no', next: 'full' });
-    process.env.JIRA_PROJECT_KEY = 'HIMMEL';
+    process.env.JIRA_PROJECT_KEY = 'ACME';
     expect(await run({ issues: [], pageSize: 10, calls: [] }, '--status')).toMatch(/^mirror root=.* files=0 age_minutes=\d+$/);
   });
 
@@ -461,7 +458,7 @@ describe('mirror CLI verbs (RM3, RM5)', () => {
 
   it('RM5: --repair on a legacy incomplete cursor runs one incremental run', async () => {
     const stub: Stub = { issues: [1, 2, 3].map((n) => issue(n)), pageSize: 10, calls: [] };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     plant({ ...base, complete: false });
     stub.calls.length = 0;
     const out = await run(stub, '--repair');
@@ -482,7 +479,7 @@ describe('mirror CLI verbs (RM3, RM5)', () => {
   it('RM5: runMirror incrementalOnly on a repair-full cursor returns refused with no request', async () => {
     plant({ ...base, complete: false, repair: 'full' });
     const stub: Stub = { issues: [], pageSize: 10, calls: [] };
-    const r = await runMirror({ root, project: 'HIMMEL', incrementalOnly: true }, makeReq(stub));
+    const r = await runMirror({ root, project: 'ACME', incrementalOnly: true }, makeReq(stub));
     expect(r.refused).toBe('a full backfill is needed');
     expect(stub.calls).toHaveLength(0);
   });
@@ -499,14 +496,14 @@ describe('renderIssue', () => {
     const md = renderIssue(
       issue(7, {
         description: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'mail bob@example.com about zebra widgets' }] }] } as never,
-        parent: { key: 'HIMMEL-1' },
-        issuelinks: [{ type: { outward: 'blocks', inward: 'is blocked by' }, outwardIssue: { key: 'HIMMEL-8' } }],
+        parent: { key: 'ACME-1' },
+        issuelinks: [{ type: { outward: 'blocks', inward: 'is blocked by' }, outwardIssue: { key: 'ACME-8' } }],
       }),
       [{ id: '1', author: { displayName: 'Ann Lee' }, created: '2026-09-03T00:00:00Z', body: null }],
     );
-    expect(md).toContain('key: "HIMMEL-7"');
-    expect(md).toContain('parent: "HIMMEL-1"');
-    expect(md).toContain('  blocks: ["HIMMEL-8"]');
+    expect(md).toContain('key: "ACME-7"');
+    expect(md).toContain('parent: "ACME-1"');
+    expect(md).toContain('  blocks: ["ACME-8"]');
     expect(md).toContain('zebra widgets');
     expect(md).toContain('Ann Lee');
     expect(md).not.toContain('bob@example.com');
@@ -522,15 +519,15 @@ describe('renderIssue', () => {
       const m = new RegExp(`  ${field}: (.*)`).exec(md);
       return m ? (JSON.parse(m[1]) as string[]) : [];
     };
-    for (const key of ['HIMMEL-6494', 'HIMMEL-5556', 'HIMMEL-6572']) {
+    for (const key of ['ACME-6494', 'ACME-5556', 'ACME-6572']) {
       const md = render(key);
       const links = real[key].fields.issuelinks as unknown as Parameters<typeof formatIssueLinks>[1];
       const reads = formatIssueLinks(key, links).split('\n').map((l) => l.split('\t')[4]);
       expect(reads.filter((r) => r.startsWith(`${key} blocks `)).map((r) => r.split(' ')[2])).toEqual(fm(md, 'blocks'));
       expect(reads.filter((r) => r.startsWith(`${key} is blocked by `)).map((r) => r.split(' ')[4])).toEqual(fm(md, 'blocked_by'));
     }
-    expect(fm(render('HIMMEL-6494'), 'blocked_by')).toEqual(['HIMMEL-5556']);
-    expect(fm(render('HIMMEL-6494'), 'blocks')).toEqual(['HIMMEL-6572']);
+    expect(fm(render('ACME-6494'), 'blocked_by')).toEqual(['ACME-5556']);
+    expect(fm(render('ACME-6494'), 'blocks')).toEqual(['ACME-6572']);
   });
 
   it('scrubs address-shaped text out of frontmatter values too', () => {
@@ -548,14 +545,14 @@ describe('cursor + qmd', () => {
   it('mirrorAgeMinutes is null before any sync and counts minutes after', async () => {
     expect(mirrorAgeMinutes(root)).toBeNull();
     const stub: Stub = { issues: [issue(1)], pageSize: 10, calls: [] };
-    await runMirror({ root, project: 'HIMMEL', now: () => new Date('2026-09-30T10:00:00Z') }, makeReq(stub));
+    await runMirror({ root, project: 'ACME', now: () => new Date('2026-09-30T10:00:00Z') }, makeReq(stub));
     expect(mirrorAgeMinutes(root, new Date('2026-09-30T10:45:00Z'))).toBe(45);
   });
 
   it('a corrupt cursor falls back to a full run', async () => {
     writeFileSync(join(root, '.cursor.json'), '{nope');
     const stub: Stub = { issues: [issue(1)], pageSize: 10, calls: [] };
-    expect((await runMirror({ root, project: 'HIMMEL' }, makeReq(stub))).mode).toBe('full');
+    expect((await runMirror({ root, project: 'ACME' }, makeReq(stub))).mode).toBe('full');
     expect(existsSync(join(root, '.cursor.json'))).toBe(true);
   });
 
@@ -596,13 +593,13 @@ describe('cursor + qmd', () => {
 
 describe('mirrorState (RM3)', () => {
   const plant = (c: Record<string, unknown>) => writeFileSync(join(root, '.cursor.json'), JSON.stringify(c));
-  const base = { lastSync: '2026-11-26T16:33:57.000Z', total: 3, project: 'HIMMEL' };
+  const base = { lastSync: '2026-11-26T16:33:57.000Z', total: 3, project: 'ACME' };
 
   it('reads the four cursor shapes', () => {
     plant(base);
-    expect(mirrorState(root)).toEqual({ complete: 'yes', repair: null, lastSync: base.lastSync, project: 'HIMMEL', next: 'incremental', repairable: false });
+    expect(mirrorState(root)).toEqual({ complete: 'yes', repair: null, lastSync: base.lastSync, project: 'ACME', next: 'incremental', repairable: false });
     plant({ ...base, complete: false });
-    expect(mirrorState(root)).toEqual({ complete: 'no', repair: 'incremental', lastSync: base.lastSync, project: 'HIMMEL', next: 'incremental', repairable: true });
+    expect(mirrorState(root)).toEqual({ complete: 'no', repair: 'incremental', lastSync: base.lastSync, project: 'ACME', next: 'incremental', repairable: true });
     plant({ ...base, complete: false, repair: 'full' });
     expect(mirrorState(root)).toMatchObject({ complete: 'no', repair: 'full', next: 'full', repairable: false });
     rmSync(join(root, '.cursor.json'));
@@ -613,7 +610,7 @@ describe('mirrorState (RM3)', () => {
   it('another project drives next full and is never repairable', () => {
     plant({ ...base, complete: false });
     expect(mirrorState(root, 'OTHER')).toMatchObject({ complete: 'no', next: 'full', repairable: false });
-    expect(mirrorState(root, 'HIMMEL')).toMatchObject({ next: 'incremental', repairable: true });
+    expect(mirrorState(root, 'ACME')).toMatchObject({ next: 'incremental', repairable: true });
     plant(base);
     expect(mirrorState(root, 'OTHER')).toMatchObject({ complete: 'yes', next: 'full' });
   });
@@ -720,7 +717,7 @@ describe('link_seen', () => {
     stub.issues[0] = blockedBy(1, [2]);
     const clock = ['2026-11-29T10:00:00Z', '2026-11-29T10:07:00Z'];
     await runMirror({ root, project: 'HIMMEL', now: () => new Date(clock.length > 1 ? clock.shift()! : clock[0]) }, makeReq(stub));
-    expect(seenOf(readFileSync(join(root, 'HIMMEL-1.md'), 'utf8'))).toEqual({ [k(2)]: '2026-11-29T10:07:00Z' });
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(2)]: '2026-11-29T10:07:00Z' });
   });
 
   it('round trip: a file the run wrote is read back as the next prior and every time is unchanged', async () => {
@@ -728,37 +725,37 @@ describe('link_seen', () => {
     await runMirror({ root, project: 'HIMMEL', now: () => new Date('2026-11-29T09:00:00Z') }, makeReq(stub));
     stub.issues[0] = blockedBy(1, [2]);
     await runMirror({ root, project: 'HIMMEL', now: () => NOW }, makeReq(stub));
-    expect(seenOf(readFileSync(join(root, 'HIMMEL-1.md'), 'utf8'))).toEqual({ [k(2)]: NOW_ISO });
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(2)]: NOW_ISO });
     const r = await runMirror({ root, project: 'HIMMEL', now: () => new Date('2026-11-29T11:00:00Z') }, makeReq(stub));
     expect(r.written).toBe(0);
-    expect(seenOf(readFileSync(join(root, 'HIMMEL-1.md'), 'utf8'))).toEqual({ [k(2)]: NOW_ISO });
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(2)]: NOW_ISO });
   });
 
   it('a file from before this change keeps its links without a time and a link added since gets this run time', async () => {
     const before = strip(renderIssue(blockedBy(1, [2]), []));
     expect(before).not.toContain('link_seen');
-    writeFileSync(join(root, 'HIMMEL-1.md'), before);
+    writeFileSync(join(root, `${k(1)}.md`), before);
     const stub: Stub = { issues: [blockedBy(1, [2, 3]), issue(2), issue(3)], pageSize: 10, calls: [] };
     await runMirror({ root, project: 'HIMMEL', now: () => NOW }, makeReq(stub));
-    expect(seenOf(readFileSync(join(root, 'HIMMEL-1.md'), 'utf8'))).toEqual({ [k(3)]: NOW_ISO });
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(3)]: NOW_ISO });
   });
 
   it('an aborted run repeated gives no link a newer time than the first run gave it', async () => {
     const t1 = new Date('2026-11-29T10:00:00Z');
     const t2 = new Date('2026-11-29T12:00:00Z');
-    writeFileSync(join(root, 'HIMMEL-1.md'), strip(renderIssue(blockedBy(1, [5]), [])));
-    writeFileSync(join(root, 'HIMMEL-2.md'), strip(renderIssue(blockedBy(2, [6]), [])));
+    writeFileSync(join(root, `${k(1)}.md`), strip(renderIssue(blockedBy(1, [5]), [])));
+    writeFileSync(join(root, `${k(2)}.md`), strip(renderIssue(blockedBy(2, [6]), [])));
     const first: Stub = {
       issues: [blockedBy(1, [5, 7]), blockedBy(2, [6], { comment: { comments: [], total: 1 } })], pageSize: 10, calls: [],
     };
     await expect(runMirror({ root, project: 'HIMMEL', concurrency: 1, now: () => t1 }, makeReq(first))).rejects.toThrow();
     expect(existsSync(join(root, '.cursor.json'))).toBe(false);
-    expect(seenOf(readFileSync(join(root, 'HIMMEL-1.md'), 'utf8'))).toEqual({ [k(7)]: NOW_ISO });
-    expect(readFileSync(join(root, 'HIMMEL-2.md'), 'utf8')).not.toContain('link_seen');
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(7)]: NOW_ISO });
+    expect(readFileSync(join(root, `${k(2)}.md`), 'utf8')).not.toContain('link_seen');
     const second: Stub = { issues: [blockedBy(1, [5, 7]), blockedBy(2, [6])], pageSize: 10, calls: [] };
     await runMirror({ root, project: 'HIMMEL', concurrency: 1, now: () => t2 }, makeReq(second));
-    expect(seenOf(readFileSync(join(root, 'HIMMEL-1.md'), 'utf8'))).toEqual({ [k(7)]: NOW_ISO });
-    expect(seenOf(readFileSync(join(root, 'HIMMEL-2.md'), 'utf8'))).toEqual({});
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(7)]: NOW_ISO });
+    expect(seenOf(readFileSync(join(root, `${k(2)}.md`), 'utf8'))).toEqual({});
   });
 });
 
@@ -766,39 +763,39 @@ describe('holder', () => {
   const held = (n: number, accountId: string | null): MirrorIssue =>
     issue(n, { assignee: accountId === null ? null : { accountId, displayName: 'Zed Person', emailAddress: 'zed@example.invalid' } });
   const holderLine = (md: string): string | null => /^holder: (.*)$/m.exec(md)?.[1] ?? null;
-  const fileOf = (n: number): string => readFileSync(join(root, `HIMMEL-${n}.md`), 'utf8');
+  const fileOf = (n: number): string => readFileSync(join(root, `${k(n)}.md`), 'utf8');
   afterEach(() => { vi.unstubAllEnvs(); });
 
   it('an assignee that is the token account gives holder fleet', async () => {
     const stub: Stub = { issues: [held(1, 'acc-me')], pageSize: 10, calls: [], me: 'acc-me' };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(holderLine(fileOf(1))).toBe('"fleet"');
   });
 
   it('an assignee listed in FLEET_ASSIGNEES gives holder fleet', async () => {
     vi.stubEnv('FLEET_ASSIGNEES', 'acc-x, acc-bot');
     const stub: Stub = { issues: [held(1, 'acc-bot')], pageSize: 10, calls: [], me: 'acc-me' };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(holderLine(fileOf(1))).toBe('"fleet"');
   });
 
   it('any other account gives holder other', async () => {
     vi.stubEnv('FLEET_ASSIGNEES', '');
     const stub: Stub = { issues: [held(1, 'acc-zz')], pageSize: 10, calls: [], me: 'acc-me' };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(holderLine(fileOf(1))).toBe('"other"');
   });
 
   it('an unassigned ticket has no holder line', async () => {
     const stub: Stub = { issues: [held(1, null), issue(2)], pageSize: 10, calls: [], me: 'acc-me' };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(fileOf(1)).not.toContain('holder:');
     expect(fileOf(2)).not.toContain('holder:');
   });
 
   it('the file holds neither the assignee account id nor the display name nor the email', async () => {
     const stub: Stub = { issues: [held(1, 'acc-zz')], pageSize: 10, calls: [], me: 'acc-me' };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     const md = fileOf(1);
     expect(md).not.toContain('acc-zz');
     expect(md).not.toContain('Zed Person');
@@ -825,19 +822,19 @@ describe('holder', () => {
   it('reassigned to the fleet: other on one run, fleet on the next, read back through the file', async () => {
     vi.stubEnv('FLEET_ASSIGNEES', '');
     const stub: Stub = { issues: [held(1, 'acc-zz')], pageSize: 10, calls: [], me: 'acc-me' };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(holderLine(fileOf(1))).toBe('"other"');
     expect(readPriorLinks(fileOf(1))?.holder).toBe('other');
     stub.issues[0] = held(1, 'acc-me');
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(holderLine(fileOf(1))).toBe('"fleet"');
   });
 
   it('an assignee removed drops the holder line', async () => {
     const stub: Stub = { issues: [held(1, 'acc-zz')], pageSize: 10, calls: [], me: 'acc-me' };
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     stub.issues[0] = held(1, null);
-    await runMirror({ root, project: 'HIMMEL' }, makeReq(stub));
+    await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(fileOf(1)).not.toContain('holder:');
   });
 });

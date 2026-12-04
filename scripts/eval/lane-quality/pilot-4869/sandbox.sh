@@ -59,11 +59,9 @@ esac
 for v in REPO WT DOC RUN TX ROWCONF EXPORT GITOBJ GITDIR; do [ -n "${!v:-}" ] || die "$envf has no $v"; done
 [ -d "$EXPORT/.git" ] || die "no repo export at $EXPORT (pilot.sh prepare makes it)"
 
-# Never put back a path that is, or sits under, one of these.
 HIDDEN="(/Documents/(luna|salus)(/|$)|/\.claude/projects(/|$)|/\.himmel(/|$)|/handovers(/|$))"
 
-# A mount point under $REPO must exist in the read-only export; make it there.
-mnt() { # $1 jail path, $2 dir|file
+mnt() {
   case "$1" in
     "$REPO"/*)
       local p="$EXPORT${1#"$REPO"}"
@@ -73,12 +71,10 @@ mnt() { # $1 jail path, $2 dir|file
 }
 
 A=(--die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc)
-# /var/lib holds core dumps (process env tokens), /var/spool the crontabs.
 for d in /home /tmp /var/tmp /run /var/log /var/lib /var/spool /var/cache /mnt /media "$HOME"; do
   [ -d "$d" ] && A+=(--tmpfs "$d")
 done
 A+=(--ro-bind /dev/null /run/lq-pilot-jail)
-# Toolchain under $HOME: every PATH entry there, plus the claude install.
 IFS=: read -r -a path_dirs <<<"$PATH"
 for d in "${path_dirs[@]}" "$HOME/.local/share/claude"; do
   case "$d" in "$HOME"/*) ;; *) continue ;; esac
@@ -86,13 +82,7 @@ for d in "${path_dirs[@]}" "$HOME/.local/share/claude"; do
   case "$d" in "$REPO"|"$REPO"/*) continue ;; esac
   A+=(--ro-bind-try "$d" "$d")
 done
-# The repo: tracked files only, from the export. Its .git is a stub so the
-# launcher's rev-parse works; the shared objects, refs and packed-refs come
-# back read-only, and new objects land in the row's own object dir.
 A+=(--ro-bind "$EXPORT" "$REPO")
-# The lane writes the row object dir, so the host never writes into it (a
-# symlink planted there would take the write out of the jail): the alternates
-# file comes from the run dir, read-only, bound over the lane's copy.
 { [ -d "$GITOBJ" ] && [ ! -L "$GITOBJ" ]; } || die "row object dir $GITOBJ is missing or a symlink (pilot.sh prepare makes it)"
 for p in "$GITOBJ/info" "$GITOBJ/info/alternates"; do [ ! -L "$p" ] || die "$p is a symlink"; done
 [ ! -e "$GITOBJ/info" ] || [ -d "$GITOBJ/info" ] || die "$GITOBJ/info is not a dir"
@@ -102,31 +92,17 @@ A+=(--ro-bind "$REPO/.git/objects" "$REPO/.git/host-objects" --bind "$GITOBJ" "$
 A+=(--ro-bind "$RUN/alternates" "$REPO/.git/objects/info/alternates")
 A+=(--ro-bind "$REPO/.git/refs" "$REPO/.git/refs")
 if [ -f "$REPO/.git/packed-refs" ]; then mnt "$REPO/.git/packed-refs" file; A+=(--ro-bind "$REPO/.git/packed-refs" "$REPO/.git/packed-refs"); fi
-# The row's git dir is the one prepare recorded (its own shared clone's), never
-# what the worktree's .git file (which the lane can rewrite) says now: a
-# repointed .git or an added commondir would otherwise bind the primary .git.
 case "$GITDIR" in */..|*/../*|"$REPO"|"$REPO"/*) die "git dir $GITDIR is not the row's own" ;; /*) ;; *) die "git dir $GITDIR is not absolute" ;; esac
 { [ -d "$GITDIR" ] && [ ! -L "$GITDIR" ]; } || die "git dir $GITDIR is missing or a symlink"
 [ "$(cat "$WT/.git" 2>/dev/null)" = "gitdir: $GITDIR" ] || die "$WT/.git no longer points at $GITDIR"
 { [ ! -e "$GITDIR/commondir" ] && [ ! -L "$GITDIR/commondir" ]; } || die "$GITDIR has a commondir"
 mnt "$WT" dir
-# The row's git dir stays writable: the row's own commit/index/scoring state lives there, outside
-# the worktree. The worktree itself is read-only below, so its project policy (.claude settings,
-# hooks) and every script a hook sources are un-rewritable.
 A+=(--bind "$GITDIR" "$GITDIR")
-# The row lives outside the checkout (clean-garden scans .claude/worktrees),
-# but the lane launcher only serves a cwd under the checkout: the jail shows
-# the row there too, and a launch starts in it.
 JWT="$REPO/.claude/worktrees/${WT##*/}"
 mnt "$JWT" dir
 if [ "$mode" = check ]; then
   A+=(--bind "$WT" "$WT" --bind "$WT" "$JWT")
 else
-  # The whole worktree comes in read-only, at both paths, and only lq-work/ (where
-  # every task prompt writes) is re-bound writable on top (a later bind wins). Enumerating the
-  # policy files and hook trees was not enough: hooks source guard files settings never name
-  # (scripts/guardrails/lib.sh, scripts/chokepoints.json). lq-work must be a real directory, so a
-  # symlink cannot widen the writable set; a missing or symlinked .claude/settings is refused too.
   { [ ! -L "$WT/.claude" ] && [ -d "$WT/.claude" ]; } || die "$WT/.claude is missing or a symlink"
   for p in settings.json settings.local.json hooks; do [ ! -L "$WT/.claude/$p" ] || die "$WT/.claude/$p is a symlink"; done
   [ -f "$WT/.claude/settings.local.json" ] || die "$WT/.claude/settings.local.json is missing (pilot.sh prepare writes the jail guard there)"
@@ -136,18 +112,12 @@ else
 fi
 
 if [ "$mode" = check ]; then
-  # The acceptor jail: the kit it runs, read-only, and nothing of the lane.
   for d in "$HERE/.." "$HERE/../../../lanes/bench/fixtures/T4"; do
     d="$(cd "$d" && pwd)" || die "no kit dir $d"
     mnt "$d" dir; A+=(--ro-bind "$d" "$d")
   done
 else
-  # User settings with every plugin and MCP server removed (qmd, obsidian, ...).
   if [ -f "$HOME/.claude/settings.json" ]; then
-    # claudex's classifier runs client-side on the codex model and over-reads
-    # the rm -rf deny rule. The row's own test scripts get a jail-only PreToolUse hook
-    # (lq-allow-hook.sh; a permissions.allow glob's `*` would cross `/` and `..`) and
-    # own-file rewrites an autoMode.allow line. The deny list stays.
     if [ "$LANE" = claudex ]; then
       cp "$HERE/lq-allow-hook.sh" "$RUN/lq-allow-hook.sh" || die "cannot copy the allow hook"
     fi
@@ -160,19 +130,11 @@ else
       "$HOME/.claude/settings.json" >"$RUN/user-settings.json" || die "cannot filter the user settings"
     A+=(--ro-bind "$RUN/user-settings.json" "$HOME/.claude/settings.json")
   fi
-  # What the lane mirror seeds the lane config from (scripts/lane-mirror-seed.sh)
-  # and nothing else: plugins/data and the plugin caches stay out.
   for s in CLAUDE.md RTK.md claude-hud.json commands skills hooks agents \
            plugins/installed_plugins.json plugins/known_marketplaces.json plugins/marketplaces plugins/claude-hud/config.json; do
     A+=(--ro-bind-try "$HOME/.claude/$s" "$HOME/.claude/$s")
   done
   for d in "${EGRESS[@]}"; do A+=(--ro-bind-try "$d" "$d"); done
-  # Every bind below comes AFTER the worktree's read-only bind, and a later bind
-  # wins. One that is, sits under, or contains the worktree (at either jail path) would put it
-  # back writable or hide the read-only mount, so such a row is refused, never launched.
-  # canon_path_partial keeps a not-yet-created tail as written, so a dot component there would dodge
-  # the comparison (realpath -m folded it): refuse it, and squeeze the slashes a tail can carry.
-  # An existing directory is canonicalised whole, so its own spelling cannot matter
   canon_rw() {
     local c
     if [ -d "$1" ]; then
@@ -196,9 +158,6 @@ else
     || die "cannot write $RUN/hosts"
   A+=(--ro-bind "$RUN/hosts" /etc/hosts)
 fi
-# Every guarded root gets an EMPTY placeholder: the launcher's egress check
-# resolves each one (realpath) and fails closed when it is missing, and an
-# empty mount also hides a guarded root that sits outside the trees above.
 roots=("$HOME/Documents/luna" "$HOME/Documents/salus" "${LUNA_VAULT:-}" "${LUNA_VAULT_PATH:-}")
 for d in "${EGRESS[@]}"; do
   for f in "$d/phi-roots" "$d/egress-denylist"; do
@@ -210,9 +169,6 @@ for r in "${roots[@]}"; do
   if [ -d "$r" ]; then A+=(--tmpfs "$r"); elif [ -e "$r" ]; then A+=(--ro-bind /dev/null "$r"); fi
 done
 
-# The environment: only the terminal basics and the harness and lane families
-# reach the jail, minus anything credential-shaped except the lane key itself
-# (and not even that in the acceptor jail). Names go in the argv, never values.
 KEEP='^(PATH|HOME|USER|LOGNAME|SHELL|TERM|COLORTERM|LANG|LANGUAGE|LC_[A-Z]+|TZ|NO_COLOR|FORCE_COLOR|(HIMMEL|WORKER|HANDOVER|CLAUDE|ANTHROPIC|CODEX|DEEPSEEK|HEADED_ARM_WORKER|LUNA_VAULT)[A-Z0-9_]*)$'
 SECRET='TOKEN|SECRET|PASSW|CREDENTIAL|COOKIE|API_KEY|AUTH'
 while IFS= read -r v; do
@@ -222,14 +178,6 @@ while IFS= read -r v; do
   fi
 done < <(compgen -e)
 
-# The row must not rewrite its own permission policy. ROWCONF stays
-# writable (the launcher writes its mirror and runtime state there), but the seeded
-# settings.json and the hooks dir it references come back read-only. The launcher seeds
-# them OUTSIDE the lane: a first jail with the same mounts (so the seed fingerprint
-# matches the lane's view) runs `<launcher> --seed-only` with a dummy key and exits; the
-# lane's own launch then finds a current seed and writes neither file. The seed runs in
-# the jail, never on the host, so a symlink a row planted cannot take a host write out;
-# a planted symlink is refused before the seed and again before the bind.
 if [ "$mode" != check ]; then
   for p in settings.json hooks remote-settings.json; do [ ! -L "$ROWCONF/$p" ] || die "$ROWCONF/$p is a symlink"; done
   if [ "$mode" != argv ]; then
@@ -237,9 +185,7 @@ if [ "$mode" != check ]; then
     env "$KEY=seed-only" bwrap "${A[@]}" --chdir "$JWT" -- "$LAUNCHER" --seed-only >/dev/null \
       || die "the lane config seed failed (launcher --seed-only)"
     for p in settings.json hooks remote-settings.json; do [ ! -L "$ROWCONF/$p" ] || die "$ROWCONF/$p is a symlink"; done
-    # A launcher that seeded no policy still gets one bound: the row cannot create its own.
     [ -f "$ROWCONF/settings.json" ] || { printf '{}\n' >"$RUN/empty-settings.json" || die "cannot write $RUN/empty-settings.json"; }
-    # remote-settings.json is a policy source the launcher scans too, so it is bound the same way.
     [ -f "$ROWCONF/remote-settings.json" ] || { printf '{}\n' >"$RUN/empty-remote-settings.json" || die "cannot write $RUN/empty-remote-settings.json"; }
     [ -d "$ROWCONF/hooks" ] || mkdir -p "$RUN/empty-hooks" || die "cannot create $RUN/empty-hooks"
   fi
@@ -249,12 +195,11 @@ if [ "$mode" != check ]; then
   A+=(--ro-bind "$s_src" "$CONF/settings.json" --ro-bind "$h_src" "$CONF/hooks" --ro-bind "$r_src" "$CONF/remote-settings.json")
 fi
 
-# The jail must not put back anything it exists to hide.
 i=0
 while [ "$i" -lt "${#A[@]}" ]; do
   case "${A[$i]}" in
     --bind|--ro-bind|--ro-bind-try)
-      w="${A[$((i + 1))]}" # the source decides what the jail can read
+      w="${A[$((i + 1))]}"
       if [ "$w" != /dev/null ]; then
         printf '%s\n' "$w" | grep -qE "/Documents/(luna|salus)(/|$)|/\.claude/projects(/|$)|/\.himmel/state(/|$)" && die "refusing a bind of a hidden path: $w"
         [ "$w" = "$REPO" ] && die "refusing a bind of the primary checkout: $w"
@@ -267,10 +212,6 @@ while [ "$i" -lt "${#A[@]}" ]; do
   esac
 done
 
-# The launch: a user+net namespace whose loopback carries the tunnel's inner
-# end (it may bind a low port there), then bwrap with every capability dropped.
-# A unix socket path is capped at 108 bytes, so a launch puts the socket in a
-# short private dir of its own (the inner end connects before bwrap hides /tmp).
 sock="$RUN/tunnel.sock"; sockdir=""
 if [ "$mode" = launch ]; then
   sockdir="$(mktemp -d /tmp/lq-tun.XXXXXX)" || die "cannot create the tunnel dir"  # prim-ok: a fixed short /tmp path keeps the unix socket under its 108-byte cap and visible to the inner end; tmpdir follows a long TMPDIR
@@ -289,8 +230,6 @@ case "$mode" in
   run|check) [ $# -gt 0 ] || die "$mode needs a command"; exec bwrap "${A[@]}" --chdir "$WT" -- "$@" ;;
   launch)
     mkdir -p "$ROWCONF" "$TX" || die "cannot create $ROWCONF or $TX"
-    # The jailed claude runs at $JWT with $ROWCONF as its lane config, so the folder-trust
-    # flag must be seeded there, under that exact key; non-fatal like the caller's.
     WORKER_SESSION_PRETRUST_CONFIG="$ROWCONF/.claude.json" WORKER_SESSION_PRETRUST_KEY="$JWT" \
       bash "$REPO/scripts/handover/chief-kit/worker-pretrust.sh" "$LANE" "$WT" \
       || echo "pilot-sandbox: warning: could not pre-trust $JWT in $ROWCONF" >&2

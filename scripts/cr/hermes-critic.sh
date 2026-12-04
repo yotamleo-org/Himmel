@@ -45,8 +45,6 @@
 #
 # Bash 3.2 safe (macOS / Git Bash on Windows).
 set -uo pipefail
-# the opt-in `--route claude` pass IS the CR critic lane's
-# sanctioned product surface, not unattended background work.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/prim.sh
@@ -97,7 +95,7 @@ base=""
 goal=""
 goal_file=""
 route="${CRITIC_ROUTE:-}"
-hermes_model="${HERMES_CRITIC_MODEL:-}"   # empty falls through to the critics.json-pinned default below
+hermes_model="${HERMES_CRITIC_MODEL:-}"
 model=""
 max_pack_bytes=200000
 
@@ -127,18 +125,6 @@ if [ -n "$goal_file" ]; then
 fi
 [ -n "$goal" ] || goal="(no task goal provided — review the change on its own merits)"
 
-# Operator ruling 2026-08-23: CR critics must not ride the
-# himmel_agent hermes profile default; the reviewer is pinned separately. When neither
-# --model nor HERMES_CRITIC_MODEL pins the hermes reviewer, default it to the
-# critics.json "codex" row's model (gpt-6.2-sol/openai-codex) — the same pin
-# the codex-CLI panel critic uses. Reused rather than duplicated into a
-# second panel row: critic-panel.sh iterates every critics.json row with a
-# slug+model as a live /pr-check panel member, so a second row would
-# double-dispatch this exact model under a different slug. critics.json is
-# thus the single source; the literal below is only the last-resort fallback
-# if the registry is missing/unreadable. This must resolve BEFORE
-# hermes_family() below is first called (route derivation), so the cross-family
-# guarantee sees the real default family, not an empty placeholder.
 if [ -z "$model" ] && [ -z "$hermes_model" ]; then
     if command -v node >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/critics.json" ]; then
         hermes_model="$(REG="$SCRIPT_DIR/critics.json" node -e '
@@ -153,55 +139,30 @@ if [ -z "$model" ] && [ -z "$hermes_model" ]; then
     [ -n "$hermes_model" ] || hermes_model="gpt-6.2-sol"
 fi
 
-# Which model family the HERMES reviewer actually is. hermes_model
-# now defaults to the critics.json-pinned gpt-6.2-sol (codex family) rather
-# than the profile default, so `codex -> hermes` is SAME-family by default —
-# the route-derivation case below already falls back to claude for that
-# combination. The "" branch is a defensive fallback only (e.g. an explicit
-# --model ""), not the normal default path anymore. Override with
-# HERMES_CRITIC_FAMILY when needed.
 hermes_family() {
-    # Validated at top level, not here: this function is only ever called inside
-    # a command substitution, where `exit` would kill the subshell and leave the
-    # script running with an empty family.
     if [ -n "${HERMES_CRITIC_FAMILY:-}" ]; then printf '%s' "$HERMES_CRITIC_FAMILY"; return 0; fi
     local id="${model:-$hermes_model}"
-    # Match on the bare id: provider-qualified forms (openai-codex/gpt-6.1-sol,
-    # openrouter/anthropic/claude-...) would otherwise fall through to 'other'
-    # and skip the same-family fallback entirely.
     id="${id##*/}"
     case "$id" in
-        "")                    printf 'profile-default' ;;  # ox-alpha today
+        "")                    printf 'profile-default' ;;
         gpt-*|o[0-9]*|codex*)  printf 'codex' ;;
         claude-*)              printf 'claude' ;;
         *)                     printf 'other' ;;
     esac
 }
 
-# Fail closed on a typo: an unrecognised family would compare unequal to every
-# implementer and so read as "different family", silently defeating the very
-# guarantee the override exists to steer.
 case "${HERMES_CRITIC_FAMILY:-}" in
     ""|codex|claude|other|profile-default) : ;;
     *) echo "hermes-critic.sh: unknown HERMES_CRITIC_FAMILY '$HERMES_CRITIC_FAMILY' (codex|claude|other|profile-default)" >&2; exit 2 ;;
 esac
 
-# Route selection by implementer family (cross-family guarantee):
-# the reviewer family must differ from the implementer family. Explicit
-# --route/CRITIC_ROUTE wins; else derive from --implementer; else hermes.
 case "$route" in
-    claude|hermes|both) : ;;                       # explicit route wins verbatim
+    claude|hermes|both) : ;;
     "")
         case "${impl_lane:-}" in
-            ""|other) route="hermes" ;;         # default: free front-tier profile model
-            hermes)   route="claude" ;;         # hermes-implemented -> Claude CLI reviews
+            ""|other) route="hermes" ;;
+            hermes)   route="claude" ;;
             codex|claude)
-                # hermes reviews, but only while it is not the implementer's own
-                # family. When it IS, the Claude CLI is genuinely cross-family
-                # for a codex implementer — and NOT for a claude one, which
-                # leaves no cross-family route at all. Fail CLOSED there rather
-                # than return a verdict that looks cross-family and is not; an
-                # explicit --route (handled above) is the deliberate override.
                 if [ "$(hermes_family)" != "$impl_lane" ]; then
                     route="hermes"
                 elif [ "$impl_lane" = "codex" ]; then
@@ -216,12 +177,6 @@ case "$route" in
     *) echo "hermes-critic.sh: unknown --route '$route' (claude|hermes|both)" >&2; exit 2 ;;
 esac
 
-# Resolve the diff base: explicit --base, else merge-base with the default
-# branch (main OR master) — origin first, then local. The diff is
-# the FINAL code change only (reviewer isolation). Two-dot semantics ($base
-# HEAD) everywhere: with a merge-base SHA the result equals three-dot, and with
-# an explicit --base ref two-dot is what the caller literally asked to compare
-# against.
 if [ -z "$base" ]; then
     base="$(git merge-base HEAD origin/main 2>/dev/null \
         || git merge-base HEAD origin/master 2>/dev/null \
@@ -237,12 +192,6 @@ if [ -z "$diff_text" ]; then
     exit 2
 fi
 
-# Context pack: the post-change content of each touched file (the critic sees
-# what the code IS, not how the orchestrator got there), truncated to the
-# byte budget. Default 200KB of pack
-# stays comfortably inside it alongside the diff.
-# Both routes run the reviewer from a scratch dir under TMPDIR and cd there, so
-# TMPDIR must be absolute and outside the reviewed checkout.
 if ! tmp_root="$(cd "${TMPDIR:-/tmp}" && pwd -P)"; then
     echo "hermes-critic.sh: TMPDIR is not a usable directory: ${TMPDIR:-/tmp}" >&2
     exit 2
@@ -273,13 +222,11 @@ trap 'rm -f "$pack_file"' EXIT
     printf '%s\n' ""
     printf '%s\n' "## Post-change content of touched files (truncated to budget)"
     git diff --name-only "$base" HEAD | while IFS= read -r f; do
-        [ -f "$f" ] || continue   # deleted files have no post-change content
+        [ -f "$f" ] || continue
         printf '\n===== %s =====\n' "$f"
         cat "$f"
     done
 } | head -c "$max_pack_bytes" > "$pack_file"
-# head -c closing the pipe early SIGPIPEs the writers (rc 141) — that is
-# intended truncation, not an error. Anything else is a real assembly failure.
 pack_rc=${PIPESTATUS[0]}
 if [ "$pack_rc" -ne 0 ] && [ "$pack_rc" -ne 141 ]; then
     echo "hermes-critic.sh: context-pack assembly failed (rc=$pack_rc)" >&2
@@ -289,97 +236,46 @@ if [ "$(wc -c < "$pack_file")" -ge "$max_pack_bytes" ]; then
     printf '\n[CONTEXT PACK TRUNCATED AT %s BYTES — file contents above may end mid-file]\n' "$max_pack_bytes" >> "$pack_file"
 fi
 
-# Dispatch through the chokepoint. Toolset stays the invoke.sh default (todo,
-# neutralized) — a critic must not run tools. Stderr is captured (not
-# discarded): auth/quota errors must reach the operator, not be collapsed
-# into an anonymous transport failure.
 err_file="$(mktemp "${TMPDIR:-/tmp}/hermes-critic-err.XXXXXX")"
 trap 'rm -f "$pack_file" "$err_file"' EXIT
 run_claude_review() {
-    # Reviewer isolation, three layers:
-    #  - tools: --tools "" disables the built-in toolset outright, so untrusted
-    #    diff content has nothing to reach for. --permission-mode plan and
-    #    --max-turns 1 are defence in depth, not the tool fence: plan mode still
-    #    permits read-only and outward-facing tools that ambient user settings
-    #    allow, and max-turns only bounds the round-trips.
-    #  - context: scratch cwd + empty MCP config so the reviewed repo's CLAUDE.md,
-    #    hooks, memory and MCP servers are NOT loaded — the diff is untrusted input.
-    # KNOWN LIMIT: this isolates the REPO scope only. User-scope ~/.claude
-    # settings, CLAUDE.md, memory and SessionStart hooks still load, because the
-    # scratch cwd does not move HOME. Full scrubbing needs a dedicated HOME,
-    # which would also cut the reviewer off from its own credentials — out of
-    # scope here, so treat the claude route as repo-isolated, not fully sandboxed.
-    # --output-format json + envelope unwrap: bare text mode truncated mid-JSON twice.
-    # An ARRAY, not a word-split string: a --model value carrying spaces would
-    # otherwise split into extra CLI flags, and flags appended after the
-    # isolation ones can override them (e.g. re-enabling the toolset).
     local claude_model_args=()
     [ -n "$model" ] && claude_model_args=(--model "$model")
     local out crc scratch_dir bank
-    # CLAUDE.md § billing: this route draws the SAME 5h/weekly
-    # subscription bank as interactive use, and its callers (/pr-check, and the
-    # auto-derived route for a hermes implementer) run unattended. Preflight the
-    # bank and fall back to another reviewer rather than spend the last of it on
-    # a critic. Only SKIPPED-BANK refuses: BANK-STALE / BANK-UNKNOWN are the
-    # helper's deliberate fail-open verdicts, and a missing helper yields no
-    # token at all, which must not block an adopter who does not ship one.
     bank="$(CADENCE_USAGE_WORKER=hermes-critic bash "$SCRIPT_DIR/../lib/usage-preflight.sh" 2>/dev/null)"
     if [ "$bank" = "SKIPPED-BANK" ]; then
         echo "hermes-critic.sh: claude route refused — bank preflight returned $bank; fall back to another review route" >&2
         return 1
     fi
-    # Ambient proxy exports must not silently redirect this subscription launch
-    # off native auth. The whole function runs in a command
-    # substitution, so the unsets stay scoped to this review.
     # shellcheck source=../lib/native-auth-pin.sh
     # shellcheck disable=SC1091
-    # the pin's rc is advisory; the keyword-only LAUNCH GATE
-    # (native-auth-pin.sh) re-checks, immune to shadowed builtins.
     if ! . "$SCRIPT_DIR/../lib/native-auth-pin.sh" ||
        { native_auth_pin_env; [[ -n "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}" ]]; }; then
         echo "hermes-critic.sh: native-auth pin unavailable — refusing the claude route" >&2
         return 1
     fi
-    # dedupe PATH before this direct `claude -p` launch — Claude
-    # Code prepends each enabled plugin's bin/ dir at startup without
-    # checking for an existing copy, so an already-duplicated inherited PATH
-    # compounds across critic passes in a long-lived session.
     # shellcheck source=../lib/dedupe-path.sh
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/../lib/dedupe-path.sh"
     local deduped_path
     deduped_path="$(dedupe_path "$PATH")"
-    # Removed below rather than via the EXIT trap: this function always runs
-    # inside a command substitution, whose subshell resets the parent's trap.
     scratch_dir="$(tmpdir)"
-    # Reviewer isolation depends on this cwd, so do not lean on `cd ""` failing
-    # (POSIX leaves an empty operand unspecified) — refuse the route instead.
     if [ -z "$scratch_dir" ] || [ ! -d "$scratch_dir" ]; then
         echo "hermes-critic.sh: could not create the reviewer scratch cwd — refusing the claude route" >&2
         return 1
     fi
-    # a one-turn, tool-less reviewer needs no plugins — run it under
-    # the floor-only `bare` profile instead of the operator's full plugin set.
     local critic_settings
     if ! critic_settings="$(bash "$SCRIPT_DIR/../lanes/profile-settings.sh" bare)" || [ -z "$critic_settings" ]; then
         echo "hermes-critic.sh: could not resolve the bare plugin profile — refusing the claude route" >&2
         rm -rf "$scratch_dir"
         return 1
     fi
-    # lane seam — unset/native is plain `claude`; unknown lane refuses.
     # shellcheck source=../lib/claude-lane.sh
     # shellcheck disable=SC1091
-    # the cwd is still the reviewed repo here; classify IT before a
-    # non-native lane launches (the launchers only see the scratch cwd below).
     if ! . "$SCRIPT_DIR/../lib/claude-lane.sh" || ! claude_lane_resolve "$SCRIPT_DIR/../.." || ! claude_lane_egress "$(pwd)"; then
         rm -rf "$scratch_dir"
         return 1
     fi
-    # CR critic pass — this invocation IS the product.
-    # the launch sits INSIDE the keyword-only gate, so a shadowed
-    # `return`/`[`/`exit` above can skip a refusal but never reach this launch.
-    # the `cd` precedes the gate (a shadowed `cd` could export a proxy
-    # variable after it); only the launch sits between gate and launch.
     cd "$scratch_dir" || { rm -rf "$scratch_dir"; return 1; }
     out=""; crc=1
     if [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}" ]]; then
@@ -388,26 +284,14 @@ run_claude_review() {
     fi
     [ -n "$scratch_dir" ] && rm -rf "$scratch_dir"
     printf '%s' "$out" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);console.log(j.result??"")}catch(e){console.log(d)}})'
-    # Return CLAUDE's rc, not the node unwrap's — a transport failure must not
-    # surface to the caller as rc=0.
     return $crc
 }
 
 run_hermes_review() {
-    # hermes_model is resolved above to the critics.json-pinned
-    # gpt-6.2-sol whenever neither --model nor HERMES_CRITIC_MODEL set it, so
-    # "$m" is no longer empty in the default case — the profile default is not
-    # used for critics. The openai-codex provider pin applies ONLY to
-    # codex-family model ids: a gpt-6.2-sol reviewer is ChatGPT-auth and
-    # without the pin lands on openai-api and dies on a missing OPENAI_API_KEY
-    # (observed 2026-08-22). Pinning it for any other model would misroute it.
     local m="${model:-$hermes_model}"
     local args=()
     [ -n "$m" ] && args=(--model "$m")
     [ "$(hermes_family)" = "codex" ] && args=(${args[@]+"${args[@]}"} --provider openai-codex)
-    # Like the claude route, the reviewer starts from a scratch cwd, never the
-    # reviewed checkout, whose files are untrusted input. This
-    # runs in a command substitution, so the cd stays scoped to this review.
     local scratch_dir hrc
     scratch_dir="$(tmpdir)"
     if [ -z "$scratch_dir" ] || [ ! -d "$scratch_dir" ]; then
@@ -424,32 +308,15 @@ run_hermes_review() {
 case "$route" in
     claude)  raw="$(run_claude_review)";  rc=$? ;;
     hermes)  raw="$(run_hermes_review)";  rc=$? ;;
-    both)    # primary claude pass; then a hermes second pass. Verdicts are
-             # parsed separately and MERGED (union of findings; passed=false wins) —
-             # naive concatenation would break the single-JSON parser.
+    both)
              raw="$(run_claude_review)"; rc=$?
-             # Only rc=0 with a body is a usable primary verdict. This used to
-             # accept rc=1 too, which was harmless while rc was the node
-             # unwrap's (always 0) — now that it is CLAUDE's, rc=1 means the
-             # primary failed (a transport error, or a bank/native-auth/scratch
-             # refusal), the run exits 3 below regardless, and a second pass
-             # would be a paid invocation whose verdict is then discarded.
              if [ $rc -eq 0 ] && [ -n "$raw" ]; then
                  h2="$(run_hermes_review)"; h2_rc=$?
-                 # The primary verdict deliberately still stands if the second
-                 # pass dies — but say so, don't degrade silently to claude-only.
                  if [ "$h2_rc" -ne 0 ] || [ -z "$h2" ]; then
                      echo "hermes-critic.sh: WARN --route both: the hermes second pass failed (rc=$h2_rc): $(cat "$err_file" 2>/dev/null) — reporting the claude verdict alone." >&2
-                     # A transport-failed pass may still have printed a partial
-                     # body; merging it would let a failed reviewer alter a valid
-                     # verdict. Drop it rather than union it in.
                      h2=""
                  fi
                  if [ -n "$h2" ]; then
-                     # The second verdict goes through a FILE, not the
-                     # environment: a verbose model can push a JSON verdict past
-                     # the Windows 32KB environment-block ceiling, and that would
-                     # fail the merge and lose BOTH verdicts.
                      merge_file="$(mktemp "${TMPDIR:-/tmp}/hermes-critic-h2.XXXXXX")"
                      printf '%s' "$h2" > "$merge_file"
                      raw="$(printf '%s' "$raw" | MERGE_OTHER_FILE="$merge_file" node -e '
@@ -482,7 +349,6 @@ if [ "$rc" -ne 0 ] || [ -z "$raw" ]; then
     exit 3
 fi
 
-# Parse + enforce fail-closed verdict. node is a himmel baseline dependency.
 printf '%s' "$raw" | node -e '
 let d = "";
 process.stdin.on("data", c => d += c).on("end", () => {

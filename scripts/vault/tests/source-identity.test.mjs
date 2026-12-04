@@ -66,7 +66,6 @@ describe("applyCanonicalRenames — rename resolution", () => {
     const entry = merged.get("OpenHands/OpenHands");
     expect(entry.notes.length).toBe(2);
     expect(entry.notes.map((n) => n.path).sort()).toEqual(["a.md", "b.md"]);
-    // both raw keys differ in case/name from the canonical -> both are renames
     expect(renames.length).toBe(2);
     expect(renames.map((r) => r.from).sort()).toEqual(["all-hands-ai/openhands", "opendevin/opendevin"]);
     expect(renames.every((r) => r.to === "OpenHands/OpenHands")).toBe(true);
@@ -82,7 +81,7 @@ describe("applyCanonicalRenames — rename resolution", () => {
 
   test("a raw key with no canonical entry (fetch failed / repo gone) keeps its own group untouched", () => {
     const grouped = new Map([["ghost/repo", [{ path: "a.md", owner: "ghost", repo: "repo" }]]]);
-    const canonicalByRawKey = new Map(); // no entry at all
+    const canonicalByRawKey = new Map();
     const { merged, renames } = applyCanonicalRenames(grouped, canonicalByRawKey);
     expect(merged.size).toBe(1);
     expect(merged.has("ghost/repo")).toBe(true);
@@ -189,11 +188,9 @@ describe("patchFrontmatter — additive write + idempotence", () => {
     expect(changed).toBe(true);
     const originalLines = original.split("\n");
     const newLines = content.split("\n");
-    // every original line must still be present, in order, unmodified
     for (const line of originalLines) {
       expect(newLines).toContain(line);
     }
-    // body content is byte-identical
     expect(content.endsWith(original.split("---\n").slice(2).join("---\n"))).toBe(true);
     expect(content).toContain("upstream_commit: abc123");
     expect(content).toContain("readme_sha256: deadbeef");
@@ -204,13 +201,11 @@ describe("patchFrontmatter — additive write + idempotence", () => {
       { key: "last_revalidated", value: "2099-01-01T00:00:00Z" },
       { key: "upstream_commit", value: "abc123" },
     ]);
-    // last_revalidated already existed with the old value -> untouched
     expect(content).toContain("last_revalidated: 2026-06-14T18:53:09Z");
     expect(content).not.toContain("2099-01-01T00:00:00Z");
-    // it must not appear twice
     expect(content.split("last_revalidated:").length - 1).toBe(1);
     expect(content).toContain("upstream_commit: abc123");
-    expect(changed).toBe(true); // upstream_commit was genuinely new
+    expect(changed).toBe(true);
   });
 
   test("re-running with fields that are all already present is a true no-op (idempotent)", () => {
@@ -254,12 +249,9 @@ describe("classifyMovement", () => {
 
   test("a date-only upstream_pushed_at is calendar evidence, never full precision", () => {
     const sameDay = { ...none, existingPushedAtDate: "2026-09-10", newPushedAtDate: "2026-09-10" };
-    // hand-edited note holds only the date; live value is that day's 00:00:00Z — Date.parse says equal instants
     expect(classifyMovement({ ...sameDay, existingPushedAtFull: "2026-09-10", newPushedAtFull: "2026-09-10T00:00:00Z" })).toBe("date-only");
-    // a date-only value vs a different day still reads as moved via the date branch
     const nextDay = { ...none, existingPushedAtDate: "2026-09-10", newPushedAtDate: "2026-09-11" };
     expect(classifyMovement({ ...nextDay, existingPushedAtFull: "2026-09-10", newPushedAtFull: "2026-09-11T00:00:00Z" })).toBe("moved");
-    // a date-only side on the new value is equally not full precision
     expect(classifyMovement({ ...sameDay, existingPushedAtFull: "2026-09-10T00:00:00Z", newPushedAtFull: "2026-09-10" })).toBe("date-only");
   });
 

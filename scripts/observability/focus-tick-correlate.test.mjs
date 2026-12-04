@@ -19,7 +19,7 @@ const SCRIPT = path.join(HERE, 'focus-tick-correlate.mjs');
 
 let TMP;
 before(() => { TMP = makeTmpDir('focus-tick-correlate-'); });
-after(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { /* best effort */ } });
+after(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { } });
 
 let fixtureCounter = 0;
 function writeFixture(name, content) {
@@ -34,9 +34,6 @@ function runCorrelator(focusPath, syncPath, seed) {
   return spawnSync(process.execPath, args, { encoding: 'utf8' });
 }
 
-// Small deterministic LCG for generating FIXTURE data -- independent of the
-// correlator's own --seed, so the test's input data is reproducible across
-// runs regardless of what --seed is passed to the script under test.
 function lcg(seed) {
   let s = seed >>> 0;
   return () => {
@@ -56,14 +53,14 @@ function focusLine(iso, i) {
 test('C1 planted correlation: every focus event 1s after a tick forces verdict FAIL, and real_count genuinely exceeds surrogate_p95', () => {
   const N = 60;
   const baseMs = Date.UTC(2026, 0, 1, 0, 0, 0);
-  const tickIntervalMs = 600 * 1000; // 10 minutes, the real cadence
+  const tickIntervalMs = 600 * 1000;
   const syncLines = [];
   const focusLines = [];
   for (let i = 0; i < N; i++) {
     const tickMs = baseMs + i * tickIntervalMs;
     const tickIso = new Date(tickMs).toISOString();
     syncLines.push(tickLine(tickIso));
-    const focusMs = tickMs + 1000; // planted: exactly 1s after every tick, inside the +/-3s window
+    const focusMs = tickMs + 1000;
     focusLines.push(focusLine(new Date(focusMs).toISOString(), i));
   }
   const syncPath = writeFixture('c1-sync.log', `${syncLines.join('\n')}\n`);
@@ -95,8 +92,6 @@ test('C2 independent: focus events drawn uniformly across the day, uncorrelated 
     syncLines.push(tickLine(tickIso));
   }
 
-  // ~300 focus changes/day (the plan's realistic F), placed uniformly at
-  // random over the whole soak span, independent of the tick schedule.
   const rand = lcg(99);
   const focusCount = days * 300;
   const focusLines = [];
@@ -178,8 +173,6 @@ test('C4 determinism: the same --seed produces the same surrogate_p95 (and full 
   assert.equal(out1.surrogate_p95, out2.surrogate_p95);
   assert.equal(out1.verdict, out2.verdict);
 
-  // A DIFFERENT seed is not required to match -- sanity check the seed is
-  // actually being used to drive the surrogate draw, not ignored.
   const r3 = runCorrelator(focusPath, syncPath, 1);
   const out3 = JSON.parse(r3.stdout.trim());
   assert.equal(out3.real_count, out1.real_count, 'real_count depends only on the input data, not the seed');

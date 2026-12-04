@@ -32,13 +32,6 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
@@ -82,9 +75,6 @@ assert_eq() {
 
 _repo_counter=0
 
-# Build a mock upstream bare repo + a clone with himmel-update.sh (+ the libs
-# it sources) dropped in and COMMITTED, so the working tree starts clean.
-# Sets CHECKOUT_DIR.
 make_mock_clone() {
     _repo_counter=$((_repo_counter + 1))
     local base="$TMP/repo_${_repo_counter}"
@@ -118,34 +108,22 @@ make_mock_clone() {
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
     cp "$src_scripts/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
     cp "$src_scripts/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
-    # Commit the scaffolding — a clean tree is the precondition every case
-    # below actually wants to test, not test-harness noise.
     git -C "$clone" add -A
     git -C "$clone" commit --quiet -m "scaffold"
     CHECKOUT_DIR="$clone"
 }
 
-# A `claude` stub that always succeeds/fails, for HIMMEL_UPDATE_CLAUDE_BIN —
-# never the real CLI, never touches ~/.claude.
-make_claude_stub() {   # <path> <exit-code>
+make_claude_stub() {
     printf '#!/bin/sh\nexit %s\n' "$2" > "$1"
     chmod +x "$1"
 }
 
-# ─── Test 1: dirty-tree guard ────────────────────────────────────────────────
 echo "Test 1: dirty tree -> refuses before any pull, exits non-zero"
 make_mock_clone
 printf 'dirty\n' >> "$CHECKOUT_DIR/file.txt"
 claude_ok_1="$TMP/claude-ok-test1"; make_claude_stub "$claude_ok_1" 0
-# Isolated like Tests 2-4 (fake HOME + USERPROFILE cleared + explicit
-# CLAUDE_USER_SETTINGS + HIMMEL_UPDATE_CLAUDE_BIN stub) — a dirty-tree-guard
-# regression that let this run past the check would otherwise read/write the
-# developer machine's real ~/.claude instead of staying hermetic.
 fake_home_1="$TMP/fake-home-test1"; mkdir -p "$fake_home_1"
 rc=0
-# HIMMEL_UPDATE_AUTOSTASH='' keeps this hermetic: without it, an operator who
-# exported the opt-in (or set it in .env, now bridged) would flip this guard to
-# autostash and fail the refusal assertions below on their machine.
 out=$(USERPROFILE='' HOME="$fake_home_1" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_1" HERMES_HOME="$TMP/no-hermes" \
       HIMMEL_UPDATE_AUTOSTASH='' \
       CLAUDE_USER_SETTINGS="$fake_home_1/.claude/settings.json" \
@@ -155,13 +133,8 @@ assert_contains "dirty tree: refusal message" "refusing to pull into a dirty tre
 assert_not_contains "dirty tree: never reached the chain" "\\[1/6\\]" "$out"
 git -C "$CHECKOUT_DIR" checkout --quiet -- file.txt
 
-# ─── Test 2: clean apply run -> full status table, all six items reported ───
 echo "Test 2: clean apply run -> six-item status table, no not-attempted"
 claude_ok="$TMP/claude-ok"; make_claude_stub "$claude_ok" 0
-# Isolated like Test 4 (fake HOME + USERPROFILE cleared + explicit
-# CLAUDE_USER_SETTINGS) — this is an apply-mode run, so without this the
-# advisory steps' default $HOME/.claude reads/writes would hit the real
-# developer machine's config instead of staying hermetic.
 fake_home_2="$TMP/fake-home-test2"; mkdir -p "$fake_home_2"
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" HERMES_HOME="$TMP/no-hermes" \
@@ -180,22 +153,11 @@ assert_contains "clean run: hermes skipped (HERMES_HOME empty)" "hermes  *skippe
 assert_contains "clean run: luna_template skipped (no LUNA_VAULT_PATH)" "luna_template  *skipped" "$out"
 assert_not_contains "clean run: no not-attempted items" "not-attempted" "$out"
 
-# ─── Test 3: mid-chain failure aborts ────────────────────────────────────────
 echo "Test 3: marketplace step fails -> later items not-attempted, rc non-zero"
 claude_fail="$TMP/claude-fail"; make_claude_stub "$claude_fail" 3
-# report_cadence_stale only prints a header for a runner dir that is actually
-# ARMED and stale — the mock clone carries no armed cadence by construction,
-# so without a synthetic fixture the step would silently emit nothing and
-# there'd be nothing to assert (unlike its neighbors below, which each print
-# an UNCONDITIONAL header). Feed it one stale pipeline-cadence runner
-# (format v1, current CADENCE_RUNNER_FORMAT_VERSION is 4) via PIPELINE_BAT_DIR.
 stale_cadence_dir="$TMP/stale-pipeline-cadence"
 mkdir -p "$stale_cadence_dir"
 printf '#!/usr/bin/env bash\n# himmel-cadence-runner-format: 1\n' > "$stale_cadence_dir/pipeline-harvest.sh"
-# Isolated like Test 4 (fake HOME + USERPROFILE cleared + explicit
-# CLAUDE_USER_SETTINGS) — this is an apply-mode run, so without this the
-# advisory steps' default $HOME/.claude reads/writes would hit the real
-# developer machine's config instead of staying hermetic.
 fake_home_3="$TMP/fake-home-test3"; mkdir -p "$fake_home_3"
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail" HERMES_HOME="$TMP/no-hermes" \
@@ -209,13 +171,6 @@ assert_contains "abort: qmd_fork not-attempted" "qmd_fork  *not-attempted" "$out
 assert_contains "abort: hermes not-attempted" "hermes  *not-attempted" "$out"
 assert_contains "abort: luna_template not-attempted" "luna_template  *not-attempted" "$out"
 assert_not_contains "abort: never reached step [3/6]" "\\[3/6\\]" "$out"
-# A mid-chain failure must NOT skip the pre-existing
-# best-effort advisory steps (update_codex, rewire_statusline,
-# report_plugin_gap, reconcile_plugins, report_cadence_stale,
-# report_guardrail_block) — they predate this ticket and always ran
-# regardless of chain outcome. Each prints its own unconditional header, so
-# their presence in the output (even after marketplace failed) proves they
-# still executed.
 assert_contains "abort: advisory step (update_codex) still ran after chain failure" "codex plugin re-sync" "$out"
 assert_contains "abort: advisory step (rewire_statusline) still ran after chain failure" "statusLine re-wire" "$out"
 assert_contains "abort: advisory step (report_plugin_gap) still ran after chain failure" "plugin install-state" "$out"
@@ -223,27 +178,11 @@ assert_contains "abort: advisory step (reconcile_plugins) still ran after chain 
 assert_contains "abort: advisory step (report_guardrail_block) still ran after chain failure" "guardrail-mode block" "$out"
 assert_contains "abort: advisory step (report_cadence_stale) still ran after chain failure" "pipeline-cadence runners are STALE" "$out"
 
-# ─── Test 4: --check mode reports the table without mutating ────────────────
-# Isolated like Tests 1-3 (HERMES_HOME/HIMMEL_UPDATE_CLAUDE_BIN stubs so no
-# real hermes checkout or claude CLI is touched), PLUS a fake HOME (and
-# USERPROFILE cleared, same pattern test-himmel-update-hermes.sh's
-# cadence_user_home case uses) + an explicit CLAUDE_USER_SETTINGS override —
-# the --check dispatch's advisory steps (report_plugin_gap, reconcile_plugins,
-# report_guardrail_block, report_cadence_stale) all default to reading under
-# $HOME/.claude when no override is given, which without this would read the
-# REAL developer machine's ~/.claude instead of staying hermetic.
 echo "Test 4: --check -> prints the status table, mutates nothing (repo or ~/.claude)"
 fake_home="$TMP/fake-home-check"; mkdir -p "$fake_home"
 claude_stub_check="$TMP/claude-check-stub"; make_claude_stub "$claude_stub_check" 0
 before_head=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
-# Full tracked+untracked working-tree snapshot, not just HEAD — a --check run
-# that left stray untracked/modified files behind (e.g. a lib writing a cache
-# file) would pass the HEAD-only check but fail this one.
 before_status=$(git -C "$CHECKOUT_DIR" status --porcelain --ignore-submodules)
-# Full fake-HOME snapshot (hash of every file under it) — proves --check
-# mutates neither the repo NOR user config; a --check run that wrote/edited
-# something under $HOME/.claude would pass the repo-only checks above but
-# fail this one.
 before_home=$(find "$fake_home" \( -type f -exec cksum {} \; -o -type d -print \) 2>/dev/null | sort)
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home" HERMES_HOME="$TMP/no-hermes" \
@@ -260,13 +199,6 @@ assert_eq "check: HEAD unchanged (no pull)" "$before_head" "$after_head"
 assert_eq "check: full repo state unchanged (tracked + untracked)" "$before_status" "$after_status"
 assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$after_home"
 
-# ─── Test 5: a genuine hermes failure aborts the chain like any other item ──
-# update_hermes used to swallow a real pull failure as a
-# non-aborting warn, so hermes never appeared as "failed" and luna_template
-# always ran regardless. Build a REAL NousResearch-named local checkout (bare
-# repo, no real network) with a genuine non-fast-forward divergence — a real
-# failure, not an absent/offline skip — and assert it aborts the chain
-# exactly like Test 3's marketplace failure does.
 echo "Test 5: hermes pull failure -> hermes failed, luna_template not-attempted, rc non-zero"
 make_mock_clone
 claude_ok_5="$TMP/claude-ok-test5"; make_claude_stub "$claude_ok_5" 0
@@ -287,8 +219,6 @@ git -C "$hermes_home_5/hermes-agent" add local.txt
 git -C "$hermes_home_5/hermes-agent" commit --quiet -m "local unpushed"
 printf 'v2\n' > "$seed5/f.txt"; git -C "$seed5" add f.txt; git -C "$seed5" commit --quiet -m v2
 git -C "$seed5" push --quiet origin "HEAD:$defbranch5"
-# Isolated like Tests 2-4 — apply-mode run, so a fake HOME keeps the advisory
-# steps off the real developer machine's ~/.claude.
 fake_home_5="$TMP/fake-home-test5"; mkdir -p "$fake_home_5"
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home_5" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_5" HERMES_HOME="$hermes_home_5" \
@@ -298,18 +228,15 @@ assert_eq "hermes fail: rc non-zero" "1" "$rc"
 assert_contains "hermes fail: hermes reported failed" "hermes  *failed" "$out"
 assert_contains "hermes fail: luna_template not-attempted" "luna_template  *not-attempted" "$out"
 assert_not_contains "hermes fail: never reached step [6/6]" "\\[6/6\\]" "$out"
-# Same contract as Test 3: the pre-existing best-effort
-# advisory steps still run unconditionally even after this mid-chain failure.
 assert_contains "hermes fail: advisory step (update_codex) still ran after chain failure" "codex plugin re-sync" "$out"
 
-# ─── Test 6: updater creates the himmel XDG state home + bus at 0700 ────────
 echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel and himmel/bus at 0700, idempotently"
 make_mock_clone
 claude_ok_6="$TMP/claude-ok-test6"; make_claude_stub "$claude_ok_6" 0
 fake_home_6="$TMP/fake-home-test6"; mkdir -p "$fake_home_6"
-xdg_state_6="$TMP/xdg-parent-test6/state"    # its own XDG_STATE_HOME (parent missing too), never the real one
+xdg_state_6="$TMP/xdg-parent-test6/state"
 mode_of() {
-    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "$2"; return ;; esac  # no POSIX modes on Windows: echo the expectation
+    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "$2"; return ;; esac
     stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
 }
 update_6() {
@@ -327,17 +254,10 @@ rc=0; out=$(update_6) || rc=$?
 assert_eq "state dirs: second run rc 0" "0" "$rc"
 assert_eq "state dirs: second run left himmel/bus content alone" "yes" "$([ -e "$xdg_state_6/himmel/bus/marker" ] && echo yes || echo no)"
 assert_eq "state dirs: second run kept himmel/bus at 0700" "700" "$(mode_of "$xdg_state_6/himmel/bus" 700)"
-# A directory that already exists is not ours to chmod.
 chmod 750 "$xdg_state_6/himmel"
 rc=0; out=$(update_6) || rc=$?
 assert_eq "state dirs: pre-existing himmel keeps its own mode" "750" "$(mode_of "$xdg_state_6/himmel" 750)"
 
-# ─── Test 7: in-session restart warning (#2591) ──────────────────────────────
-# A pull that changes a hook-pinned path leaves the calling Claude session
-# unable to run Bash/Edit (hook-integrity re-pin refused) when HEAD is off the
-# anchor tip (channel/detached tag), so an apply run with
-# CLAUDECODE set must close on a restart warning. A pull touching only
-# unpinned paths, or a run outside Claude, must not print it.
 echo "Test 7: pull changing a hook-pinned path inside Claude -> closing restart warning (#2591)"
 make_mock_clone
 claude_ok_7="$TMP/claude-ok-test7"; make_claude_stub "$claude_ok_7" 0
@@ -347,14 +267,14 @@ git -C "$CHECKOUT_DIR" push --quiet origin "HEAD:$defbranch7"
 pusher7="$TMP/pusher7"
 git clone --quiet "$(dirname "$CHECKOUT_DIR")/upstream.git" "$pusher7"
 git -C "$pusher7" config user.email "test@test.test"; git -C "$pusher7" config user.name "Test"
-push_change_7() {   # <repo-relative path>
+push_change_7() {
     mkdir -p "$pusher7/$(dirname "$1")"
     printf '%s\n' "$RANDOM" >> "$pusher7/$1"
     git -C "$pusher7" add "$1"
     git -C "$pusher7" commit --quiet -m "change $1"
     git -C "$pusher7" push --quiet origin "HEAD:$defbranch7"
 }
-update_7() {   # <CLAUDECODE value>
+update_7() {
     CLAUDECODE="$1" USERPROFILE='' HOME="$fake_home_7" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_7" \
       HERMES_HOME="$TMP/no-hermes" CLAUDE_USER_SETTINGS="$fake_home_7/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1
@@ -368,7 +288,6 @@ push_change_7 docs/unpinned.md
 rc=0; out=$(update_7 1) || rc=$?
 assert_contains "no restart warning: unpinned-only pull still updated" "pull  *updated" "$out"
 assert_not_contains "no restart warning: unpinned-only pull" "RESTART CLAUDE NOW" "$out"
-# A non-.sh file inside a pinned dir is not in the recorder's pin set.
 push_change_7 scripts/lib/data.json
 rc=0; out=$(update_7 1) || rc=$?
 assert_eq "no restart warning: non-.sh file in a pinned dir: rc 0" "0" "$rc"
@@ -379,8 +298,6 @@ rc=0; out=$(update_7 '') || rc=$?
 assert_contains "no restart warning: outside Claude still updated" "pull  *updated" "$out"
 assert_not_contains "no restart warning: outside Claude (CLAUDECODE unset)" "RESTART CLAUDE NOW" "$out"
 
-# A channel (tag-following) update detaches HEAD off the anchor tip: a pinned
-# change reached that way must warn, even though the tag is newer than HEAD.
 push_change_7 scripts/hooks/channel-guard.sh
 git -C "$pusher7" tag v9.9.9
 git -C "$pusher7" push --quiet origin v9.9.9
@@ -392,8 +309,6 @@ assert_contains "restart warning: channel pull printed" "RESTART CLAUDE NOW" "$o
 assert_contains "restart warning: names the changed pinned file" "(e.g. scripts/hooks/channel-guard.sh)" "$out"
 assert_eq "restart warning: is the closing line" "    (re-pin refused: not the anchor tip). Exit claude and start a new session." "$(printf '%s\n' "$out" | tail -n 1)"
 
-# The plugin hooks dir is a launcher pin dir too: a pinned .sh changed there
-# and reached by a channel update must warn.
 push_change_7 marketplace/plugins/himmel-ops/hooks/plugin-guard.sh
 git -C "$pusher7" tag v9.10.0
 git -C "$pusher7" push --quiet origin v9.10.0
@@ -403,7 +318,6 @@ assert_eq "restart warning: channel pull of a plugin hooks .sh: rc 0" "0" "$rc"
 assert_contains "restart warning: channel pull of a plugin hooks .sh printed" "RESTART CLAUDE NOW" "$out"
 assert_contains "restart warning: names the changed plugin hooks file" "(e.g. marketplace/plugins/himmel-ops/hooks/plugin-guard.sh)" "$out"
 
-# ─── Test 8: marketplace re-sync re-applies the codex SessionEnd bump ────────
 echo "Test 8: apply run re-raises the openai-codex SessionEnd timeout"
 make_mock_clone
 mkdir -p "$CHECKOUT_DIR/scripts/codex"
@@ -423,7 +337,6 @@ out=$(USERPROFILE='' HOME="$fake_home_8" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_8"
 assert_eq "bump wiring: rc 0" "0" "$rc"
 assert_eq "bump wiring: SessionEnd timeout raised to 30" "30" "$(jq -r '.hooks.SessionEnd[0].hooks[0].timeout' "$hooks_8/hooks.json")"
 
-# ─── Test 9: the config_ui step is wired into --only, the full update, --check and the status table ───
 echo "Test 9: config_ui wiring — --only config_ui, a full update owing a retry, --check, the status row"
 make_mock_clone
 mkdir -p "$CHECKOUT_DIR/scripts/config-ui/agui-web"
@@ -446,7 +359,7 @@ case "$*" in *is-active*) echo inactive; exit 3 ;; esac
 exit 0
 STUB
 chmod +x "$bin_9/bun" "$bin_9/systemctl"
-run_9() {   # run_9 <args...> — sets out_9 / rc_9 / calls_9; the real script, a fake HOME, stub bun + systemctl
+run_9() {
     : > "$TMP/cui9/calls"; rc_9=0
     out_9=$(USERPROFILE='' HOME="$fake_home_9" PATH="$bin_9:$PATH" CUI9_CALLS="$TMP/cui9/calls" \
             HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_9" HERMES_HOME="$TMP/no-hermes" \
@@ -636,7 +549,6 @@ assert_contains "luna_mcp unit serves another checkout: skip row" "luna_mcp  *sk
 assert_not_contains "luna_mcp unit serves another checkout: does not build" "run build" "$calls_11"
 assert_not_contains "luna_mcp unit serves another checkout: does not restart" "try-restart" "$calls_11"
 
-# ─── Summary ─────────────────────────────────────────────────────────────────
 echo
 echo "RESULTS: $pass passed, $fail failed"
 [ "$fail" -eq 0 ] || exit 1

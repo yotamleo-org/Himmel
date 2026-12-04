@@ -93,19 +93,10 @@ else
     HIL_LOCK_POLL_MS=10
 fi
 
-# hil_pid_namespace -- shared pid namespace for the bash and JS writers.
 hil_pid_namespace() {
     printf 'posix\n'
 }
 
-# hil_start_time <pid> -- print an opaque start-time token for PID, or empty
-# when unavailable (no /proc, unreadable, pid gone). On Linux this is field
-# 22 of /proc/<pid>/stat (ticks since boot the process started at) -- stable
-# across the process's life and immune to pid-reuse confusion, unlike the pid
-# number alone. The comm field (2nd paren-delimited field) can itself contain
-# spaces or parens, so strip everything through the LAST ')' first and count
-# fields in what remains: start_time is field 22 of the original line, i.e.
-# field 20 once pid and comm are already consumed by the strip.
 hil_start_time() {
     local pid="$1" stat_file="/proc/$1/stat"
     [ -n "$pid" ] || { printf ''; return 0; }
@@ -113,11 +104,6 @@ hil_start_time() {
     sed 's/.*) //' "$stat_file" 2>/dev/null | awk '{print $20}'
 }
 
-# hil_read_owner <lock_dir> -- populate HIL_OWNER_PID / HIL_OWNER_NS /
-# HIL_OWNER_START from <lock_dir>/owner. rc 0 well-formed (pid numeric,
-# namespace non-empty; start_time may legitimately be empty); rc 1
-# missing/unreadable/malformed -- callers MUST treat rc 1 as "not ours to
-# interpret", never as "safe to reclaim".
 hil_read_owner() {
     local lock="$1" f="$1/owner" k v
     HIL_OWNER_PID=""
@@ -138,48 +124,17 @@ hil_read_owner() {
     return 0
 }
 
-# _hil_write_owner <lock_dir> <pid> <ns> <start> -- write the owner file. rc 0
-# only when the file actually landed with content. It must REPORT failure
-# rather than swallow it: a lock dir with no owner file is refused by
-# hil_lock_reclaim forever (owner missing => not ours to interpret), so a
-# silently-failed owner write would permanently wedge every future session on
-# that record. hil_lock_acquire's caller-side response to rc 1 is to remove the
-# half-built lock; see there.
 _hil_write_owner() {
     local lock="$1" pid="$2" ns="$3" start="$4"
-    # The `2>/dev/null` comes BEFORE the output redirect deliberately:
-    # redirections are applied left to right, so an error opening
-    # "$lock/owner" is reported on whatever fd 2 is at that moment. Written the
-    # other way round (the intuitive order) the "Permission denied" line
-    # escapes to the real stderr and this advisory hook starts printing noise
-    # into the transcript on the very path it is meant to handle silently. The
-    # rc is unaffected either way.
     {
         printf 'pid=%s\n' "$pid"
         printf 'pid_namespace=%s\n' "$ns"
         printf 'start_time=%s\n' "$start"
     } 2>/dev/null > "$lock/owner" || return 1
-    # A successful redirect is not proof of a usable owner file: a full
-    # filesystem can create the file and then fail every write into it, and
-    # hil_read_owner rejects an empty/partial file as malformed -- which is the
-    # same permanent-refusal wedge. Require non-empty before claiming success.
     [ -s "$lock/owner" ] || return 1
     return 0
 }
 
-# hil_classify_kill_error <stderr_text> -- map the message `kill -0` printed on
-# failure to `alive` or `dead`. The bash side cannot read errno from `kill -0`
-# directly, but the DISTINCTION matters: `kill -0` against a LIVE process owned
-# by another OS user fails with EPERM, and treating that as death steals a live
-# foreign-user lock. hook-integrity.js (the JS twin of this protocol) treats
-# EPERM as ALIVE and only ESRCH as dead; the two implementations must agree, so
-# this classifier encodes the same rule.
-#
-# FAIL-CLOSED DEFAULT: an error string this function does not recognise is
-# reported as `alive`. Guessing "dead" from an unfamiliar message is the only
-# outcome that can cause two writers to hold the lock at once; guessing "alive"
-# only delays a writer. Callers pass C-locale text (see hil_pid_liveness) so
-# these are the untranslated strings, but the default covers the rest anyway.
 hil_classify_kill_error() {
     case "$1" in
         *[Nn]o\ such\ process*) printf 'dead\n' ;;
@@ -189,25 +144,13 @@ hil_classify_kill_error() {
     esac
 }
 
-# hil_pid_liveness <pid> -- print `alive` or `dead` for PID, erring towards
-# `alive`. LC_ALL=C is set inside the command substitution's subshell so the
-# message classified below is the untranslated C-locale one, not a localized
-# rendering hil_classify_kill_error would not match (and would then, correctly
-# but uselessly, default to `alive` on every non-English machine).
 hil_pid_liveness() {
     local pid="$1" err rc=0
-    # `|| rc=$?` rather than a bare assignment + `$?`: a failing command
-    # substitution is a failing assignment, which under a caller's `set -e`
-    # (this lib is sourced, so the caller's shell options apply) would abort
-    # instead of reaching the classification below.
     err=$(LC_ALL=C; kill -0 "$pid" 2>&1) || rc=$?
     if [ "$rc" -eq 0 ]; then
         printf 'alive\n'
         return 0
     fi
-    # /proc is an ADDITIONAL oracle, never the only one (macOS has no /proc):
-    # it can only ever upgrade a `dead` verdict to `alive`, so a platform
-    # without it loses a corroboration, not the check itself.
     if [ "$(hil_classify_kill_error "$err")" = "dead" ] \
         && { [ ! -d /proc/self ] || [ ! -d "/proc/$pid" ]; }; then
         printf 'dead\n'
@@ -216,16 +159,6 @@ hil_pid_liveness() {
     printf 'alive\n'
 }
 
-# hil_lock_reclaim <record_path> -- reclaim <record_path>.lock ONLY when its
-# owner is PROVABLY dead. Never reclaims by age alone: a paused-but-live
-# owner would resume and could overwrite a NEWER publication with a stale
-# read, which is a worse failure than a slightly-delayed writer. rc 0
-# reclaimed (lock dir removed); rc 1 refused -- owner file missing/unreadable
-# /malformed, a foreign pid_namespace (not ours to interpret), the owner is
-# provably (or unprovably-not) still alive, another contender won the steal
-# below, or the directory this call renamed aside turned out NOT to be the
-# incarnation it judged (a recreated lock), in which case it is put back first.
-# Callers must not proceed past a refusal.
 hil_lock_reclaim() {
     local record="$1" lock="${1}.lock" our_ns live_start graveyard
     local seen_pid seen_ns seen_start
@@ -233,63 +166,12 @@ hil_lock_reclaim() {
     hil_read_owner "$lock" || return 1
     [ "$HIL_OWNER_NS" = "$our_ns" ] || return 1
     if [ "$(hil_pid_liveness "$HIL_OWNER_PID")" = "alive" ]; then
-        # A live pid alone is not proof of identity if the recorded owner
-        # gave us a start_time to check it against -- an unreadable stored
-        # start_time (empty) means liveness is all the evidence we can ever
-        # have, so treat it as sufficient (owner is live).
         [ -n "$HIL_OWNER_START" ] || return 1
         live_start=$(hil_start_time "$HIL_OWNER_PID")
-        # Same fail-closed rule when WE cannot read the live process's own
-        # start_time: we cannot disprove liveness, so we must not reclaim.
         if [ -z "$live_start" ] || [ "$live_start" = "$HIL_OWNER_START" ]; then
             return 1
         fi
-        # live_start differs from the recorded one: the pid number was
-        # reused by an unrelated process after the real owner exited. Falls
-        # through to reclaim.
     fi
-    # STEAL ATOMICALLY, never `rm -rf "$lock"` in place. Two contenders can
-    # read the SAME dead owner and both decide to reclaim; `rm -rf` succeeds
-    # for BOTH of them (it is idempotent on a path that is already gone), so
-    # the loser's removal lands on whatever lock exists at that moment -- which
-    # may be the winner's freshly created one, leaving two processes holding
-    # the lock and each able to publish from a stale read.
-    #
-    # Renaming is at least atomic -- but a rename cannot be CONDITIONED on
-    # which directory is at the path, and that is the hole this used to paper
-    # over. "The loser's `mv` fails against a path that is no longer there" is
-    # only true while the winner has NOT yet recreated it. Once the winner has
-    # stolen the dead lock AND re-taken it under its own live pid, the loser's
-    # `mv` SUCCEEDS -- against the winner's LIVE lock, which it then carts off
-    # and deletes.
-    #
-    # So the identity check happens AFTER the move and is undone when it was
-    # the wrong directory: what we just renamed aside must still carry the
-    # owner we inspected. A recreated lock cannot, by construction -- a holder
-    # only ever writes its OWN pid into the owner file, and we only got here by
-    # proving the recorded pid is dead (or that the live process wearing that
-    # pid number started at a different time, i.e. is not the recorded owner),
-    # so a recreated lock always names a different, live owner. That is why NO
-    # inode check is needed and why there is no platform caveat: the owner file
-    # content already discriminates. An owner file that is not there at all
-    # (mkdir done, stamp not yet written) is the same verdict -- not the
-    # incarnation we judged. Put it back and refuse.
-    #
-    # RESIDUAL, small but real: the restore is itself two syscalls, so a third
-    # party can occupy the freed path in between. The rename back then fails
-    # and we leave the graveyard where it is rather than delete a lock we could
-    # not return -- inert litter beats an unjustified deletion.
-    #
-    # The graveyard name carries our pid and a random suffix so two reclaimers
-    # can never collide on the destination either; renaming a directory onto a
-    # NON-EXISTENT path is a plain rename(2), which is why it must not pre-exist
-    # (and why mktemp -d is wrong here -- it would create the path and turn the
-    # mv into a move INTO it). The `[ -e "$lock" ]` guard on the restore is the
-    # one place this differs in FORM from reclaimIfDead in
-    # scripts/hooks/hook-integrity.js: node's rename refuses a non-empty
-    # directory target outright, while `mv` would silently move the graveyard
-    # INSIDE it. Same behaviour, different spelling; the two must not diverge in
-    # anything else.
     seen_pid="$HIL_OWNER_PID"
     seen_ns="$HIL_OWNER_NS"
     seen_start="$HIL_OWNER_START"
@@ -298,9 +180,6 @@ hil_lock_reclaim() {
         return 1
     fi
     mv "$lock" "$graveyard" 2>/dev/null || return 1
-    # hil_read_owner OVERWRITES HIL_OWNER_*, which is why the values we judged
-    # were copied into locals above -- comparing the globals against themselves
-    # here would pass unconditionally and pin nothing.
     if ! hil_read_owner "$graveyard" \
         || [ "$HIL_OWNER_PID" != "$seen_pid" ] \
         || [ "$HIL_OWNER_NS" != "$seen_ns" ] \
@@ -312,13 +191,6 @@ hil_lock_reclaim() {
     return 0
 }
 
-# hil_lock_acquire <record_path> -- atomically acquire <record_path>.lock via
-# mkdir, retrying for up to HIL_LOCK_WAIT_MS total (polling every
-# HIL_LOCK_POLL_MS, attempting hil_lock_reclaim on every failed mkdir before
-# the next retry). rc 0 acquired (owner file now names this process); rc 1
-# timed out / refused -- prints exactly one line to stderr naming the lock
-# path. This function only tries and reports; the caller decides what a
-# failure to acquire means for it (see the header's CALLER FAILURE POSTURE).
 hil_lock_acquire() {
     local record="$1" lock="${1}.lock" waited=0 ns pid start poll_secs
     ns=$(hil_pid_namespace)
@@ -332,23 +204,11 @@ hil_lock_acquire() {
             if _hil_write_owner "$lock" "$pid" "$ns" "$start"; then
                 return 0
             fi
-            # mkdir won the race but the owner file could not be written (full
-            # or unwritable filesystem). An OWNERLESS lock dir is the worst
-            # possible thing to leave behind: hil_lock_reclaim refuses a lock
-            # whose owner is missing, forever, so it would wedge every future
-            # session on this record with no way out short of a manual rm.
-            # Tear it back down and report failure -- the caller's advisory
-            # posture (write nothing this pass) is a recoverable outcome; a
-            # permanent wedge is not.
             rm -rf "$lock" 2>/dev/null || true
             echo "hook-integrity-lock: could not write owner for $lock" >&2
             return 1
         fi
         hil_lock_reclaim "$record" >/dev/null 2>&1
-        # HIL_LOCK_POLL_MS is already normalized to a leading-zero-free
-        # decimal above, but 10# is repeated here (belt-and-suspenders, and
-        # what the class detector matches on) since this is the one place it
-        # actually feeds a $(( )) octal context.
         waited=$((waited + 10#$HIL_LOCK_POLL_MS))
         if [ "$waited" -gt "$HIL_LOCK_WAIT_MS" ]; then
             echo "hook-integrity-lock: could not acquire $lock" >&2
@@ -358,11 +218,6 @@ hil_lock_acquire() {
     done
 }
 
-# hil_lock_release <record_path> -- rm -rf the lock dir ONLY when its owner
-# record names THIS process (pid + namespace match). A former holder whose
-# lock was reclaimed by hil_lock_reclaim must never delete a successor's
-# freshly acquired lock. Always returns 0: release runs from cleanup traps,
-# and a cleanup step must never itself become a reason to fail.
 hil_lock_release() {
     local record="$1" lock="${1}.lock" ns
     [ -e "$lock" ] || return 0

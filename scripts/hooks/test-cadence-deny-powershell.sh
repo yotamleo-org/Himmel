@@ -19,18 +19,12 @@ set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-# Invoked as `bash "$HOOK"` throughout, so no exec bit is needed — and setting
-# one would dirty the working tree on a filesystem that tracks the mode.
 HOOK="$(cd "$(dirname "$0")" && pwd)/cadence-deny-powershell.sh"
 
 FAILED=0
 
-# The exact 2026-08-20 04:00 health-worker invocation, verbatim from the session
-# transcript — the shape that parked the worker.
 PWSH_CMD='python "C:\Users\<user>\Documents\github\himmel\marketplace\plugins\obsidian-triage\skills\vault-lint\vault_lint.py" "C:\Users\<user>\Documents\luna"'
 
-# Runs the hook, echoes "<rc>|<stderr>". The env is scrubbed of the bypass so a
-# operator shell that happens to export it cannot turn the deny cases green.
 run_hook() {
     local input="$1" err rc
     err=$(printf '%s' "$input" | CADENCE_POWERSHELL_OK='' bash "$HOOK" 2>&1 >/dev/null)
@@ -38,7 +32,6 @@ run_hook() {
     printf '%s|%s' "$rc" "$err"
 }
 
-# Same, with the documented operator carve-out set.
 run_hook_bypass() {
     local input="$1" err rc
     err=$(printf '%s' "$input" | CADENCE_POWERSHELL_OK=1 bash "$HOOK" 2>&1 >/dev/null)
@@ -58,7 +51,6 @@ assert() {
 
 j_tool() { printf '{"tool_name":%s,"tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)" "$(printf '%s' "$2" | jq -Rs .)"; }
 
-# --- DENY: the PowerShell tool, whatever it carries ---
 res=$(run_hook "$(j_tool PowerShell "$PWSH_CMD")")
 assert "08-20 health-worker engine call via PowerShell -> deny" 2 "${res%%|*}"
 if grepq "${res#*|}" -F 'Bash tool'; then
@@ -67,8 +59,6 @@ else
     echo "FAIL deny reason does not name the Bash tool — got: ${res#*|}"
     FAILED=$((FAILED + 1))
 fi
-# Repo hook policy: every deny names its documented single-run bypass in the
-# message it shows the model (CodeRabbit, PR #1766).
 if grepq "${res#*|}" -F 'CADENCE_POWERSHELL_OK=1'; then
     echo "PASS deny reason names the bypass variable"
 else
@@ -77,7 +67,6 @@ else
 fi
 assert "harmless PowerShell command -> still denied" 2 "$(res=$(run_hook "$(j_tool PowerShell 'Get-ChildItem')"); printf '%s' "${res%%|*}")"
 
-# --- BYPASS: CADENCE_POWERSHELL_OK=1 withdraws the hook (no decision) ---
 bres=$(run_hook_bypass "$(j_tool PowerShell "$PWSH_CMD")")
 assert "CADENCE_POWERSHELL_OK=1 -> no decision" 0 "${bres%%|*}"
 if [ -z "${bres#*|}" ]; then
@@ -86,8 +75,6 @@ else
     echo "FAIL bypass still wrote to stderr — got: ${bres#*|}"
     FAILED=$((FAILED + 1))
 fi
-# The bypass must WITHDRAW the hook, never grant: the call falls through to the
-# normal permission flow, so there must be no allow decision on stdout either.
 bout=$(printf '%s' "$(j_tool PowerShell "$PWSH_CMD")" | CADENCE_POWERSHELL_OK=1 bash "$HOOK" 2>/dev/null)
 if [ -z "$bout" ]; then
     echo "PASS bypass emits no stdout decision (withdraws, does not grant)"
@@ -95,8 +82,6 @@ else
     echo "FAIL bypass wrote a decision to stdout — got: $bout"
     FAILED=$((FAILED + 1))
 fi
-# Only the exact documented value opts out — a stray truthy-looking value must
-# not silently disable the guardrail.
 rc_with_ok() {
     printf '%s' "$(j_tool PowerShell "$PWSH_CMD")" | CADENCE_POWERSHELL_OK="$1" bash "$HOOK" >/dev/null 2>&1
     printf '%s' "$?"
@@ -105,24 +90,12 @@ assert "CADENCE_POWERSHELL_OK=0 -> still denied"    2 "$(rc_with_ok 0)"
 assert "CADENCE_POWERSHELL_OK=true -> still denied" 2 "$(rc_with_ok true)"
 assert "CADENCE_POWERSHELL_OK= (empty) -> still denied" 2 "$(rc_with_ok "")"
 
-# --- PASS: a payload that POSITIVELY names another tool bows out ---
-# This read is defence-in-depth against a future widened matcher; the matcher
-# itself is what scopes the hook.
 assert "Bash tool -> no decision"  0 "$(res=$(run_hook "$(j_tool Bash "$PWSH_CMD")"); printf '%s' "${res%%|*}")"
 assert "Read tool -> no decision"  0 "$(res=$(run_hook "$(j_tool Read 'x')"); printf '%s' "${res%%|*}")"
-# Substring/prefix twins must not be caught by a sloppy match.
 assert "PowerShellFoo tool -> no decision" 0 "$(res=$(run_hook "$(j_tool PowerShellFoo 'x')"); printf '%s' "${res%%|*}")"
 
-# --- FAIL-CLOSED: anything we cannot evaluate still denies (panel r4) ---
-# The matcher is independent evidence the tool IS PowerShell, and what this
-# hook guards is an unguarded shell — failing open re-opens the very approval
-# stall the control exists to prevent.
 assert "empty input -> denied (fail-closed)"      2 "$(res=$(run_hook ""); printf '%s' "${res%%|*}")"
 assert "unparseable input -> denied (fail-closed)" 2 "$(res=$(run_hook "not json"); printf '%s' "${res%%|*}")"
-# jq unavailable: rename the probed binary in a temp copy of the hook — the
-# sed-a-temp-copy seam the sibling approve-engines suite uses for its
-# empty-root and cygpath-less cases. Isolates THIS branch on every platform;
-# an emptied PATH would instead take out `cat` and pass for the wrong reason.
 NOJQ_HOOK=$(mktemp "${TMPDIR:-/tmp}/cadence-deny-powershell.XXXXXX")
 trap 'rm -f "$NOJQ_HOOK"' EXIT
 sed 's/command -v jq /command -v jq__absent__ /' "$HOOK" > "$NOJQ_HOOK"
@@ -134,7 +107,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# The hook must NEVER emit an allow decision — it is a deny-only control.
 out=$(printf '%s' "$(j_tool PowerShell "$PWSH_CMD")" | bash "$HOOK" 2>/dev/null)
 if grepq "$out" '"permissionDecision"'; then
     echo "FAIL hook emitted a permission decision on stdout — it must only deny via exit 2"

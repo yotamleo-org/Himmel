@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { ensureEnvKeys, appendEnvKeys, writeCredentials, UNSAFE_VALUE_RE, loadEnvIntoProcess, resolveProjects, runInit } from '../lib/init-flow.mjs';
 import { jiraFetch } from '../lib/jira-fetch.mjs';
 
-// The shared stub keyring (secret-tool + busctl first on PATH): no row here reaches a real keyring.
 const KEYRING_STUB = fileURLToPath(new URL('../../../scripts/lib/fixtures/keyring-stub.sh', import.meta.url));
 function stubKeyring(root, items = {}, locked = false) {
   expect(spawnSync('bash', ['-c', 'TMP="$1"; . "$2"', '_', root, KEYRING_STUB], { encoding: 'utf8' }).status).toBe(0);
@@ -66,7 +65,6 @@ describe('resolveProjects (config-driven, no hardcoded HIMMEL)', () => {
   });
 
   it('coerces a valueless --projects (boolean true) to [] instead of throwing', () => {
-    // arg parser maps `--projects` with no value to `true`; must not crash.
     expect(() => resolveProjects({ rawArg: true, env: {} })).not.toThrow();
     expect(resolveProjects({ rawArg: true, env: {} })).toEqual([]);
   });
@@ -180,12 +178,6 @@ describe('UNSAFE_VALUE_RE', () => {
     expect(UNSAFE_VALUE_RE.test('abc123')).toBe(false);
   });
 
-  // NOTE: the regex `^["'](?!.*\1$)` uses `\1` but the pattern has no capture
-  // group (the `["']` is a character class, not a group), so `\1` references
-  // nothing and `.*\1$` never matches. The negative lookahead therefore always
-  // succeeds, meaning the regex rejects ALL values starting with a quote —
-  // balanced or unbalanced. This is conservative-safe (quoted .env values are
-  // essentially never valid) so we pin the actual behavior here.
   it('rejects a "balanced" single-quoted value (over-strict but conservative)', () => {
     expect(UNSAFE_VALUE_RE.test("'balanced'")).toBe(true);
   });
@@ -276,8 +268,6 @@ describe('loadEnvIntoProcess quote stripping', () => {
   });
 
   it('preserves quote characters when only ONE side has a quote (mismatched)', () => {
-    // The current implementation uses `^"(.*)"$` — both ends must match.
-    // A value like `"oops` (open-only) is loaded verbatim.
     const env = join(dir, 'q.env');
     writeFileSync(env, 'JIRA_PROJECT_KEY="oops\n');
     delete process.env.JIRA_PROJECT_KEY;

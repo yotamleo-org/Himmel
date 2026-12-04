@@ -17,7 +17,6 @@ GUARDDIR="$DIR/../guardrails"
 pass=0
 fail=0
 check() {
-    # $1 = got  $2 = want  $3 = label
     if [ "$1" = "$2" ]; then
         pass=$((pass + 1))
         echo "PASS: $3"
@@ -29,8 +28,6 @@ check() {
 
 tmp="$(mktemp -d -t test-doc-freshness-advisory.XXXXXX)"; trap 'rm -rf "$tmp"' EXIT
 
-# --- fixture_repo: full script tree + a real git history with a mapped-doc
-# drift on one branch and no drift on another. ---------------------------
 repo="$tmp/fixture_repo"
 mkdir -p "$repo/scripts/cr" "$repo/scripts/guardrails" "$repo/scripts/lib" "$repo/scripts/hooks" "$repo/docs" "$repo/src"
 cp "$SCRIPT" "$repo/scripts/cr/doc-freshness-advisory.sh"
@@ -65,17 +62,11 @@ printf 'v1\n' >"$repo/src/thing.txt"
     git commit -q -m "feat: change other"
 )
 
-# Each fixture is its own anchor (HIMMEL_REPO), so the relative entry runs
-# the fixture's copy rather than handing off.
-
-# 1. Worker inactive (HIMMEL_DOC_FRESHNESS unset) -> no drift output at all,
-# even on a branch that WOULD show drift if the worker were on.
 out1="$(cd "$repo" && git checkout -q feature && env -u HIMMEL_DOC_FRESHNESS HIMMEL_REPO="$repo" bash scripts/cr/doc-freshness-advisory.sh)"
 rc1=$?
 check "$out1" "" "T1 worker inactive: no output"
 check "$rc1" "0" "T1 worker inactive: exit 0"
 
-# 2. Worker active with drift -> the drift lines are printed AND exit is still 0.
 want2='Doc-freshness (advisory) - mapped sources changed without their docs:
   - src/thing.txt -> update docs/thing.md
 (Advisory only - does not block this PR.)'
@@ -84,22 +75,18 @@ rc2=$?
 check "$out2" "$want2" "T2 worker active with drift: drift lines printed"
 check "$rc2" "0" "T2 worker active with drift: exit 0 (never blocks)"
 
-# 3. Worker active with no drift -> the no-drift line, exit 0.
 out3="$(cd "$repo" && git checkout -q feature-nodrift && env HIMMEL_REPO="$repo" HIMMEL_DOC_FRESHNESS=advise bash scripts/cr/doc-freshness-advisory.sh)"
 rc3=$?
 check "$out3" "Doc-freshness: no mapped-source-vs-doc drift in range." "T3 worker active, no drift: no-drift line"
 check "$rc3" "0" "T3 worker active, no drift: exit 0"
 
-# --- fixture_nolib: same script tree, minus scripts/lib/doc-freshness.sh ---
 nolib="$tmp/fixture_nolib"
 mkdir -p "$nolib/scripts/cr" "$nolib/scripts/guardrails" "$nolib/scripts/lib"
 cp "$SCRIPT" "$nolib/scripts/cr/doc-freshness-advisory.sh"
 cp "$DIR/anchor-handoff.sh" "$nolib/scripts/cr/anchor-handoff.sh"
 cp "$GUARDDIR/lib.sh" "$nolib/scripts/guardrails/lib.sh"
 cp "$LIBDIR/load-dotenv.sh" "$nolib/scripts/lib/load-dotenv.sh"
-# doc-freshness.sh deliberately NOT copied.
 
-# 4. Missing doc-freshness.sh lib -> exit 0, no crash, no output.
 out4="$(cd "$nolib" && env HIMMEL_REPO="$nolib" HIMMEL_DOC_FRESHNESS=advise bash scripts/cr/doc-freshness-advisory.sh)"
 rc4=$?
 check "$out4" "" "T4 missing lib: no output"

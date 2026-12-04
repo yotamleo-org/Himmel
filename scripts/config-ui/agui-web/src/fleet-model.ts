@@ -11,9 +11,7 @@ export type Row = {
   cloud: { url: string | null; phase: "working" | "done" | "blocked" | "merged" | "closed" | "unknown" } | null;
   runtime?: { startedAt: number; endedAt: number | null; elapsedMs: number } | null;
   console?: string | null; live?: boolean; lock?: "held" | "released" | "unknown"; lane?: string;
-  // read when the server sends them (the worker doc's last marker, the doc's last write, the PR's URL).
   marker?: string | null; lastSeenAt?: number | null; prUrl?: string | null;
-  // the cadence a scheduled session belongs to (fleet.ts cadenceOf); such a session is a cadence, not an "other" one.
   cadence?: string | null;
 };
 
@@ -30,9 +28,6 @@ export function fleetToken(hash: string): string | null {
 
 export const consoleName = (r: Row) => r.console === undefined ? r.parent : r.console;
 export const isLive = (r: Row) => r.live !== false && r.state !== "wrapped" && r.lock !== "released";
-// A worker's recorded chief is the one that launched it; a succession never rewrites that. Follow the chiefs' predecessor
-// links (every branch, nearest first) to the live chief now watching it; with none, the recorded name stands. A cloud
-// session stays with the chief that routed it: only a local session is handed on.
 export function chiefOf(r: Row, rows: Row[]): string | null {
   const recorded = consoleName(r);
   if (r.role === "cloud") return recorded;
@@ -48,8 +43,6 @@ export function chiefOf(r: Row, rows: Row[]): string | null {
   return recorded;
 }
 export const rowHref = (token: string, r: Row) => r.run ? runHash(token, r.run) : r.cloud?.url ?? null;
-// a cloud session is a lane, not an orphan (the operator does not keep a shepherd on every one), and an
-// interactive session is the operator's own; neither is ever one.
 export function orphanReason(r: Row, rows: Row[]): string | null {
   if (r.role === "console" || r.role === "cloud" || r.role === "interactive" || r.state === "wrapped") return null;
   const name = chiefOf(r, rows);
@@ -68,17 +61,11 @@ export function consoleGroups(rows: Row[]): { console: Row; rows: Row[] }[] {
     .map((c) => ({ console: c, rows: shown.filter((r) => r.role !== "console" && !r.cadence && chiefOf(r, rows) === c.name && !orphanReason(r, rows)) }));
 }
 
-// the page's sections. Needs you / Needs the chief = one line per session, by owner then severity;
-// Orphans = live sessions no live chief watches, plus the stale shell-tool wrappers tick also reports; Running = the
-// rest of the live sessions, grouped under their live chief (siblings by state, then newest activity); Finished =
-// everything that ended, plus a cloud session whose chief has, with a worker's or a chief's chain folded into one entry.
 const RANK: Record<Row["state"], number> = { running: 0, "waiting for GO": 1, waiting: 2, idle: 3, unknown: 4, wrapped: 5 };
 const recency = (r: Row) => r.activity?.at ?? r.lastEventAt ?? r.runtime?.startedAt ?? null;
 const byName = (a: Row, b: Row) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-// Newest first, an untimed row after every timed one.
 const newest = (x: number | null, y: number | null) => (x === y ? 0 : x === null ? 1 : y === null ? -1 : y - x);
 export const siblingOrder = (a: Row, b: Row) => RANK[a.state] - RANK[b.state] || newest(recency(a), recency(b)) || byName(a, b);
-// Untimed finished rows fall back to name descending: chief names carry their date and sequence letter.
 const ended = (r: Row) => r.runtime?.endedAt ?? r.lastSeenAt ?? r.lastEventAt ?? null;
 const finishedOrder = (a: Row, b: Row) => newest(ended(a), ended(b)) || byName(b, a);
 
@@ -94,13 +81,11 @@ const ATTENTION_REASONS = {
 } as const;
 const reason = (kind: keyof typeof ATTENTION_REASONS, text: string): [number, string, AttentionOwner] =>
   [ATTENTION_REASONS[kind].severity, text, ATTENTION_REASONS[kind].owner];
-// kind: wait = a live session's own long-running call, stuck = its pgrep -f wait matches itself; absent/orphan = no live owner.
 export type ProcessOrphan = { pid: number; owner: string; ageMin: number; kind?: "orphan" | "wait" | "stuck" | "t3"; thread?: string | null };
 export type T3Thread = {
   threadId: string; title: string; state: "running" | "waiting" | "blocked" | "settled"; waitingOn: "thread" | "reply" | null;
   provider: string | null; model: string | null; ageMin: number; idleMin: number; pullRequests: number; backgroundTasks: number; pids: number[];
 };
-// Empty lists filter nothing. states: running | waiting | idle | attention | orphaned (a finished row is "finished").
 export type Filters = { lanes: string[]; states: string[]; text: string };
 export const NO_FILTERS: Filters = { lanes: [], states: [], text: "" };
 export type FleetSections = {
@@ -110,9 +95,7 @@ export type FleetSections = {
   counts: { running: number; waiting: number; attention: number; orphaned: number; finished: number; shown: number; live: number; total: number };
 };
 
-// cloud is a lane like native and claudex.
 export const laneOf = (r: Row) => (r.role === "cloud" || r.lane === "cloud" ? "cloud" : r.lane === "claudex" ? "claudex" : "native");
-// A worker's hops share a ticket and a worker number: N1494, N1494b and their -RESUME docs are one chain.
 export function chainKey(name: string): string | null {
   const m = /^([A-Z][A-Z0-9]+-\d+)-(N\d+)[a-z]?-/.exec(name);
   return m ? `${m[1]}-${m[2]}` : null;
@@ -140,7 +123,6 @@ export function fleetSections(all: Row[], selected: string | null = null, filter
     const pr = r.pr !== null ? ` · PR ${r.pr}` : "";
     if (r.cloud?.phase === "blocked") return reason("CLOUD-BLOCKED", `CLOUD-BLOCKED · a question on the PR${pr}`);
     if (r.usage?.fill != null && r.usage.fill >= CONTEXT_ATTENTION) return reason("context", `context ${Math.round(r.usage.fill)}%`);
-    // A CLOUD-DONE PR with nobody shepherding it is the chief's move; a cloud session still working alone is normal.
     if (r.cloud?.phase === "done" && !shepherded(r, rows)) return reason("CLOUD-DONE", `CLOUD-DONE · awaiting shepherd${pr}`);
     return null;
   };
@@ -163,11 +145,8 @@ export function fleetSections(all: Row[], selected: string | null = null, filter
   const rest = running.filter((r) => r.role !== "console" && !r.cadence && !liveConsole(chiefOf(r, rows)) && shown(r));
   if (rest.length) groups.push({ console: null, showConsole: false, rows: rest });
 
-  // Chains: a finished hop of a live worker rides on that worker's card; the rest fold into one Finished entry per chain
-  // (a worker's by chainKey, finished chiefs by their predecessor links), newest hop first, its earlier hops oldest first.
   const done = rows.filter((r) => finished(r) && shown(r)).sort(finishedOrder);
   const hops: Record<string, Row[]> = {};
-  // Only a live hop that is shown can carry its earlier hops; a filtered-out one leaves them in Finished.
   const liveHop = new Map(groups.flatMap((g) => g.rows).flatMap((r) => { const k = chainKey(r.name); return k ? [[k, r.name] as const] : []; }));
   const chiefs = new Set(done.filter((r) => r.role === "console").map((r) => r.name));
   const rootOf = (r: Row) => {
@@ -191,20 +170,17 @@ export function fleetSections(all: Row[], selected: string | null = null, filter
   const finishedEntries = [...chains.values()].map(([row, ...rest]) => ({ row, hops: rest.reverse() }))
     .sort((a, b) => finishedOrder(a.row, b.row));
 
-  // An orphan's own alarm (BLOCKED, high context) still reaches Needs attention, beside its Orphans row.
   const attention: FleetSections["attention"] = { operator: [], chief: [] };
   for (const { r, w } of rows.filter(shown).flatMap((r) => { const w = why(r); return w ? [{ r, w }] : []; }).sort(byUrgency)) {
     attention[w[2]].push({ row: r, why: w[1] });
   }
   const orphans = rows.filter(shown).flatMap((r) => { const o = orphanOf(r); return o ? [{ r, w: [0, o] as [number, string] }] : []; })
     .sort(byUrgency).map(({ r, w }) => ({ row: r, why: w[1] }));
-  // A wrapper follows the same filters as its owning session; one with no live owner has no lane and matches by pid.
   const owners = new Set(rows.filter(mine).map((r) => r.name));
   const ownerOf = (p: ProcessOrphan) => rows.find((r) => r.name === p.owner);
   const procShown = (p: ProcessOrphan) => (!selected || p.owner === "orphan" || owners.has(p.owner))
     && (!filters.lanes.length || (!!ownerOf(p) && filters.lanes.includes(laneOf(ownerOf(p)!))))
     && (!text || [p.owner, shortName(p.owner), String(p.pid)].some((s) => s.toLowerCase().includes(text)));
-  // A long-lived wait is its owner's own call, not an orphan: it has no state filter and is never counted as one.
   const processOrphans = procs.filter((p) => p.kind !== "wait" && p.kind !== "t3" && procShown(p) && (!filters.states.length || filters.states.includes("orphaned")));
   const waits = procs.filter((p) => p.kind === "wait" && procShown(p) && !filters.states.length);
   const live = [...groups.flatMap((g) => [...(g.showConsole && g.console ? [g.console] : []), ...g.rows]), ...cadences];
@@ -218,22 +194,16 @@ export function fleetSections(all: Row[], selected: string | null = null, filter
   };
 }
 
-// A live chief's group-header counts: its own sessions, unfiltered; go is the sessions waiting for the chief's GO.
-// A process with no owner belongs to no chief, so it is left out of every header.
 export function chiefCounts(rows: Row[], chief: string, procs: ProcessOrphan[] = []): { running: number; go: number; attention: number; orphaned: number } {
   const c = fleetSections(rows, chief, NO_FILTERS, procs.filter((p) => p.owner !== "orphan")).counts;
   return { running: c.running, go: c.waiting, attention: c.attention, orphaned: c.orphaned };
 }
 
-// A filter chip's badge: how many live sessions (and, for "orphaned", wrappers) that filter alone shows, by the same
-// predicate. Finished sessions fold under Finished, not the live list, so they are not in the badge.
 export function filterCount(rows: Row[], f: Filters, procs: ProcessOrphan[] = []): number {
   const s = fleetSections(rows, null, f, procs);
   return s.counts.live + (f.states.includes("orphaned") ? s.processOrphans.length : 0);
 }
 
-// A session name without its ticket and date: `HIMMEL-NNNN-N1497-sandbox-runner-2026-10-08` is `N1497 sandbox-runner`,
-// a console `HIMMEL-nextleg-2026-10-08BU-roadmap-console` is `BU-roadmap-console` (a chief's `-roadmap-chief` the same); anything else is kept whole.
 export function shortName(name: string): string {
   const c = /-\d{4}-\d{2}-\d{2}([A-Z]+-.*-(?:console|chief))$/.exec(name);
   if (c) return c[1];

@@ -121,30 +121,9 @@
 # header's CANONICAL VARIABLE SET block is the definition it is checked against.
 
 native_auth_pin_env() {
-  # No external tool, no builtin in the decision path and no `return`: the
-  # enumeration and the verification are `${!X@}` expansions, the checks are
-  # `[[ ]]` / case / `for`, and the verdict is the final `[[ ]]`'s status
-  # The one builtin that acts is `unset`; a shadowed `unset` that
-  # only no-ops stops the strip without hiding it -- the expansion pass sees the
-  # survivor and the pin returns non-zero. One that also rewrites this function's
-  # locals can hide it, which is why callers gate the launch on the keyword-only
-  # LAUNCH GATE in the file header (the limits listed there -- aliased keywords,
-  # BASH_ENV DEBUG traps -- apply to this function too).
   unset -f unset 2>/dev/null
   local IFS=$'\n' _name _failed _keep_mock _nd _line _n _nonlo _sawlo
-  # Plain assignments, not `local` initialisers: a shadowed `local` must not leave
-  # an inherited _keep_mock=1 in force.
   _failed=0 _keep_mock=0 _n=0 _nonlo=0 _sawlo=0
-  # Test seam: a mock-backed test may keep EXACTLY the base URL and
-  # key, and only when the base URL is loopback -- so a headless launch can be
-  # pointed at scripts/testing/mock-anthropic without the pin ever letting a real
-  # or proxy host through. Everything else in the canonical set is still stripped.
-  # The variable alone is not enough: a local relay on loopback could forward the
-  # kept key anywhere, so the seam is honoured only when this process sees no
-  # network interface but `lo` -- /proc/net/dev (per-netns; /sys/class/net still
-  # lists the host NICs inside `unshare -rn`). Unreadable (non-Linux) = refuse.
-  # This bounds an INHERITED variable only: a process that deliberately bridges
-  # `lo` to the outside (e.g. a unix-socket relay) is NOT detected by it.
   if [[ "${NATIVE_AUTH_PIN_KEEP_LOOPBACK_MOCK:-}" = 1 && -r /proc/net/dev ]]; then
     _nd=$(</proc/net/dev) || { _nd=; _nonlo=1; }
     for _line in $_nd; do
@@ -161,17 +140,6 @@ native_auth_pin_env() {
       esac
     fi
   fi
-  # Enumerate by EXPANSION: "${!A@}" and friends are parameter
-  # expansions, not commands, so no function, alias or PATH entry can blind them,
-  # and every canonical name -- any case mix -- starts with one of these four
-  # letters. Each expansion still scans bash's whole variable table (as compgen
-  # does), so a huge environment stays slow -- measured, deferred.
-  # Loop-variable sentinel: a readonly `_name` set before the call
-  # makes `local` fail and `for _name` abort silently, and a nameref `_name`
-  # (with `local` shadowed) walks VALUES instead of names. A plain self-named
-  # assignment exposes both -- it errors out on a readonly (aborting the call,
-  # non-zero) and `${!_name}` names the target of a nameref -- so either one
-  # fails closed here instead of returning 0 from an empty loop.
   _name=_name
   [[ ${!_name} == _name ]] || _failed=1
   for _name in "${!A@}" "${!a@}" "${!C@}" "${!c@}"; do
@@ -182,14 +150,8 @@ native_auth_pin_env() {
     if [[ $_keep_mock = 1 ]]; then
       case "$_name" in ANTHROPIC_BASE_URL | ANTHROPIC_API_KEY) continue ;; esac
     fi
-    # Plain unset: a failure here (e.g. readonly) means a canonical variable
-    # SURVIVED the pin -- reported, never masked, so the caller can abort.
     unset "$_name" || _failed=1
   done
-  # Independent verification by the same expansions: anything still set (a no-op
-  # `unset`, a readonly) is a refusal. Exact-name matches only -- never substring
-  # removal, which would erase a name built from the two kept ones. The sentinel
-  # is re-checked: the `unset` above is the one call a shadow could run inside.
   _name=_name
   [[ ${!_name} == _name ]] || _failed=1
   for _name in "${!A@}" "${!a@}" "${!C@}" "${!c@}"; do
@@ -202,8 +164,6 @@ native_auth_pin_env() {
     fi
     _failed=1
   done
-  # The verdict is the status of this last keyword test -- no `return`, which a
-  # function could shadow into a fall-through.
   [[ $_failed = 0 ]]
 }
 
@@ -217,15 +177,12 @@ native_auth_scrub_env() {
   done
 }
 
-native_auth_pin_screen_settings() { # $1 = --settings value (file path or inline JSON)
+native_auth_pin_screen_settings() {
   local _payload="${1:-}" _rc
-  # Fail closed when node is absent -- a screen that cannot run must not pass.
   command -v node >/dev/null 2>&1 || {
     echo "native-auth-pin: REFUSED - cannot screen the --settings payload (node not found); an unscreened payload might pull headless claude off native auth." >&2
     return 3
   }
-  # Exit codes from node: 2 = unparseable/unreadable, 3 = canonical-key
-  # injection (mirrors claude-glm's screen_settings_arg).
   if node -e '
 const s = process.argv[1];
 const inline = s.trim().charAt(0) === "{";

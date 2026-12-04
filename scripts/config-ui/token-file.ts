@@ -5,8 +5,6 @@ import { dirname } from "node:path";
 
 const TOKEN = /^[0-9a-f]{64}$/;
 
-// A mode-600 regular file's text, null when absent. The checks run on the opened descriptor, never on the path,
-// so a file swapped in between cannot slip past them; O_NONBLOCK keeps a planted FIFO from hanging the open.
 export function readPrivateFile(path: string, what: string, fix: string): string | null {
   let fd: number;
   try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (e) {
@@ -32,7 +30,6 @@ export function readOrCreateToken(path: string, mint: () => string): string {
   }
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const token = mint();
-  // O_EXCL: a racing second start fails here rather than overwriting the first one's token.
   const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
     if (!fstatSync(fd).isFile()) throw new Error(`token file ${path} is not a regular file`);

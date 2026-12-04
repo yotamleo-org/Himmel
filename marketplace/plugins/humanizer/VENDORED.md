@@ -1,6 +1,6 @@
 # Vendored files in humanizer@himmel
 
-Inventory for humanizer@himmel (HIMMEL-5857). Source: `blader/humanizer`,
+Inventory for humanizer@himmel. Source: `blader/humanizer`,
 pinned at `a32f24407364c74c812b43c15926d638bee1e072` (commit of 2026-11-19,
 skill version 4.0.0), MIT, (c) 2025 Siqi Chen.
 

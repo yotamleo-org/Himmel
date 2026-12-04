@@ -390,7 +390,6 @@ if [ -n "$why_ticket" ]; then
     nd_pred_tmp=$(tmpdir) || nd_temp_failure
 fi
 export ND_PRED_TMP="$nd_pred_tmp"
-# an outer kill reaches the run's own process group through timeout, which relays the signal
 trap '[ -z "$nd_pid" ] || kill -TERM "$nd_pid" 2>/dev/null; exit 143' TERM INT HUP
 _TIMEOUT_BIN=""
 [ "$nd_deadline" -eq 0 ] || . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary runs the scan with its per-read bounds only
@@ -433,7 +432,6 @@ if why_key:
 top = int(os.environ['ND_TOP']); mirror = os.environ['ND_MIRROR']
 repo = os.environ['ND_REPO']
 sys.path.insert(0, os.path.join(repo, 'scripts', 'lib'))
-from env_alias import legacy_names_on
 from fleet_runtime import owned_rows, WorkerStates, worker_keys as gate_keys, title_keys as fr_title_keys
 worker_state = WorkerStates()  # one run: each doc's worker state is asked once, and each directory's manifests are read once for all of them
 
@@ -483,14 +481,11 @@ def ghrun(argv, **kw):
 
 
 def manifest_workers(m):
-    """The manifest's worker array: `workers`, else the pre-rename `legs` while legacy names are on.
-    A legs-only manifest with legacy names off is unreadable (ValueError), never an empty fleet."""
+    """The manifest's `workers` array. A manifest with no `workers` array is unreadable (ValueError), never an empty fleet."""
     w = m.get('workers')
-    if w is None and 'legs' in m and not legacy_names_on():
-        raise ValueError('fleet manifest carries the pre-rename legs array and the legacy-names switch is off')
-    if w is None:
-        w = m.get('legs')
-    return w or []
+    if not isinstance(w, list):
+        raise ValueError('fleet manifest has no workers array')
+    return w
 
 excl = set(filter(None, os.environ.get('NEXT_DISPATCH_EXCLUDE_LABELS',
     'operator-decision,operator,operator-present,operator-gated,blocked,decision,windows-parked,design-deferred,placeholder,held').split(',')))
@@ -1714,7 +1709,7 @@ resume_only = os.environ.get('ND_RESUME_ONLY') == '1'
 def sibling_shape_refused(parsed):
     if not isinstance(parsed, dict):
         return True
-    return any(k in parsed and not isinstance(parsed[k], list) for k in ('workers', 'legs'))
+    return not isinstance(parsed.get('workers'), list)
 
 def own_rows_refused(rows):
     return not isinstance(rows, list) or any(not isinstance(r, dict) or ('doc' in r and not isinstance(r['doc'], str)) or isinstance(r.get('label'), (list, dict)) for r in rows)

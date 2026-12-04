@@ -48,23 +48,19 @@ dir="${HIMMEL_DENIAL_ALERT_DIR:-$HOME/.himmel/state/denied-launch-alerts}"
 [ -d "$dir" ] || { ( umask 077; mkdir -p "$dir" ) 2>/dev/null && chmod 700 "$dir" 2>/dev/null; } || exit 0
 
 chat="$(_mba_operator_chat)" || chat=""
-stale=5  # minutes before an empty claim (a scan killed mid-send) is reclaimed
+stale=5
 
 # shellcheck source=scripts/lib/prim.sh
 . "$REPO/scripts/lib/prim.sh" 2>/dev/null || exit 0
 
-# Runs under with_lock: staleness is re-checked once the lock is held, so of two
-# scans that both saw the stale claim only the first removes and recreates it.
 # shellcheck disable=SC2329  # invoked through with_lock's "$@"
-reclaim_claim() { # <claim path>
+reclaim_claim() {
     [ -s "$1" ] && return 1
     [ -n "$(find "$1" -mmin "+$stale" 2>/dev/null)" ] || return 1  # swallow-ok: a failed find skips the reclaim, the claim stays held
     rm -f "$1" 2>/dev/null
     ( set -o noclobber; : > "$1" ) 2>/dev/null
 }
 
-# One TSV line per matching row: <worker>\t<tool>\t<row id>. The worker label and tool
-# are the only row fields that reach the alert.
 { [ -r "$log.1" ] && cat "$log.1"; cat "$log"; } 2>/dev/null | tail -n 2000 \
     | jq -R -r --arg cutoff "$cutoff" 'fromjson?
         | select(type == "object" and (.ts // "") >= $cutoff and (.tool // "") == "Bash"

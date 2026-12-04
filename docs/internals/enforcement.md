@@ -289,6 +289,7 @@ CI or inherently local.
 | Gate | CI copy |
 |---|---|
 | `no-history-comments` | `lint` job, step "history-comment gate (PR range)": base copies of `check-history-comments.sh`, `ticket-refs.awk` and `ticket-ref-allow.tsv`, run as `--range <base>`; refuses an added ticket key in any tracked text file unless a rule row covers it (a PR cannot widen the list that judges it); a base without the gate, the classifier or the rule list is a red job; the same rule covers a key in a pre-commit hook name, a hook deny message and a command description; it also refuses an added ponytail marker (the word and a colon) outside a whole-file row of the rule list, and its refusal says to record the limit as a ceilings-ledger row with `scripts/ledger/ceiling-add.sh add` (`docs/internals/code-comments.md`) |
+| `no-new-ticket-ids` | `lint` job, step "new-ticket-key gate (PR range)": the base copy of `check-new-ticket-ids.sh`, run as `--range <base>`; refuses an added ticket key in any tracked file or file name with no allow list; a missing base sha or base copy is a red job |
 | `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint`, `pip-hashes` | `lint` job, ONE step "tree-only pre-commit gates (PR range)": each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
 | `trust-node-suites` | already mirrored: the ungated `lanes-and-trust-suites` job runs `node --test scripts/trust/tests/*.test.mjs` on every PR |
 | `worktree-isolation` | local by nature: it refuses a commit made on `main` from the primary checkout (an editing-station rule); a CI runner commits nothing |
@@ -1841,7 +1842,7 @@ each hop's own containing directory was never canonicalised — proven by
 adjudicate8 rows 1a and 2a plus the `test-lib.sh` rows. Each row reproduces
 against a real linked worktree with passing negative controls:
 
-    PROBE_WT=<worktree> bash "$HOME/.himmel-2592-adjudicateN.sh" <scratch-dir-under-$HOME>
+    PROBE_WT=<worktree> bash "$HOME/.adjudicateN.sh" <scratch-dir-under-$HOME>
 
 Instance 2 was filed as a DESIGN ticket, not a bug: the third occurrence of
 one pattern (an operand check nested inside a sibling's resolution guard,
@@ -4888,7 +4889,6 @@ the tree. The URL is not logged, since it can carry a token. Suites:
 (runs the installed `hooks.json` command in a non-himmel fixture repo) and
 `scripts/hooks/test-redirect-webfetch-walled-hosts.sh` (the project-lane shim).
 
-<a id="guard-worker-context-handoffsh--chief-spawned-worker-context-hand-off-himmel-4569"></a>
 
 ### `guard-worker-context-handoff.sh` — chief-spawned worker context hand-off
 

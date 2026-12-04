@@ -23,13 +23,13 @@ trap cleanup EXIT
 
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; [ $# -ge 2 ] && printf '    %s\n' "$2"; FAIL=$((FAIL+1)); }
-assert_contains() {  # name haystack needle
+assert_contains() {
     case "$2" in
         *"$3"*) pass "$1" ;;
         *)      fail "$1" "expected to contain '$3' in: $2" ;;
     esac
 }
-assert_not_contains() {  # name haystack needle
+assert_not_contains() {
     case "$2" in
         *"$3"*) fail "$1" "expected NOT to contain '$3' in: $2" ;;
         *)      pass "$1" ;;
@@ -39,33 +39,22 @@ assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected='$2' 
 
 TMP_ROOT=$(mktemp -d)
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
-# The Jira key reaches the filer through the config layer; an empty config dir keeps the run off the operator's himmel.conf.
 export HIMMEL_CONFIG_DIR="$TMP_ROOT/config"
 
-# A git repo with one commit — the script calls `git rev-parse --short HEAD`.
 REPO="$TMP_ROOT/repo"
 git init -q "$REPO"
 git -C "$REPO" config user.email t@example.com
 git -C "$REPO" config user.name tester
 git -C "$REPO" commit -q --allow-empty -m init
-# The branch names the PR's ticket: the residual writer files against it.
 git -C "$REPO" checkout -q -b feat/tst-5-fixture
 
-# Two deferred-class findings.
 INPUT="$TMP_ROOT/review.txt"
 cat >"$INPUT" <<'EOF'
 src/a.ts:10: NIT: rename foo. use bar.
 docs/readme.md: LOW: missing example. add one.
 EOF
 
-# ── GitHub path: a `gh` stub on PATH (dedupe/label call bare `gh`) AND via
-# GH_CMD (the seam's repo-context + issue-create). ISSUE_LIST_RESULT lets a case
-# simulate "duplicate exists" by exporting an issue number.
 BIN="$TMP_ROOT/bin"; mkdir -p "$BIN"
-# PATH needs the unix form (/c/...): a `C:/...` element mis-splits on the `:`
-# PATH separator under Git Bash, so the bare-`gh` dedupe/label calls would fall
-# through to the real gh. GH_CMD is invoked directly (not via PATH), so the
-# `C:/` form is fine there.
 BIN_UNIX=$(cygpath -u "$BIN" 2>/dev/null || printf '%s' "$BIN")
 GH_STUB="$BIN/gh"
 cat >"$GH_STUB" <<'STUB'
@@ -80,7 +69,7 @@ esac
 STUB
 chmod +x "$GH_STUB"
 
-run_gh() {  # runs the filer on the GitHub path; echoes combined stdout+stderr
+run_gh() {
     ( cd "$REPO" && PATH="$BIN_UNIX:$PATH" JIRA_PROJECT_KEY='' TRACKER='' FORGE=github GH_CMD="$GH_STUB" \
         ISSUE_LIST_RESULT="${ISSUE_LIST_RESULT:-}" \
         bash "$FDI" --pr 1 --input "$INPUT" "$@" 2>&1 )
@@ -104,8 +93,6 @@ assert_eq "github dry-run → exit 0" "0" "$rc"
 assert_contains "github dry-run plan" "$out" "skipped (dry-run)"
 assert_not_contains "github dry-run no create" "$out" "filed https://github.com"
 
-# ── GitHub path: a REAL create failure (rc neither 0 nor 3) must surface as
-# FAILED + exit 3 — NOT be mistaken for the issues-disabled degrade.
 BIN2="$TMP_ROOT/bin2"; mkdir -p "$BIN2"
 BIN2_UNIX=$(cygpath -u "$BIN2" 2>/dev/null || printf '%s' "$BIN2")
 cat >"$BIN2/gh" <<'STUB'
@@ -127,7 +114,6 @@ assert_eq "github create-fail → exit 3" "3" "$rc"
 assert_contains "github FAILED line" "$out" "FAILED"
 assert_not_contains "github create-fail not degraded" "$out" "issue tracker appears disabled"
 
-# ── Bitbucket path: issues disabled → CLI `issue create` exits 3 → degrade.
 BB_STUB="$TMP_ROOT/bb-stub.sh"
 cat >"$BB_STUB" <<'STUB'
 #!/usr/bin/env bash
@@ -149,11 +135,6 @@ assert_contains "bitbucket names finding 2" "$out" "docs/readme.md: LOW: missing
 assert_not_contains "bitbucket files nothing" "$out" "filed http"
 assert_not_contains "bitbucket no summary line" "$out" "file-deferred-issues: summary"
 
-# ── Critic-panel shape: a real captured `critic-panel.sh`
-# transcript (`.git/panel-out/claudex+himmel-1449-fetch-health.findings`,
-# committed here verbatim) — severity lives in the `## <section>` heading, the
-# finding line is `- [id]: text [path:line]`. Quoted heredoc: the content has
-# backticks that must NOT be shell-expanded.
 PANEL_INPUT="$TMP_ROOT/panel-review.txt"
 cat >"$PANEL_INPUT" <<'EOF'
 # Critic Panel Review (2/2 critics responded)
@@ -169,7 +150,7 @@ cat >"$PANEL_INPUT" <<'EOF'
 - [glm-4]: load_repo_env does not strip surrounding quotes or handle export-prefixed keys in .env lines, which could silently corrupt Bitbucket credentials if the .env file uses either convention (e.g. KEY="value" or export KEY=value) [scripts/luna/fetch-health.py:233]
 EOF
 
-run_gh_input() {  # runs the filer against a given --input file on the GitHub path
+run_gh_input() {
     ( cd "$REPO" && PATH="$BIN_UNIX:$PATH" JIRA_PROJECT_KEY='' TRACKER='' FORGE=github GH_CMD="$GH_STUB" \
         ISSUE_LIST_RESULT="${ISSUE_LIST_RESULT:-}" \
         bash "$FDI" --pr 1 --input "$1" --dry-run 2>&1 )
@@ -224,9 +205,6 @@ assert_contains "canonical finding 1 still planned" "$out" "src/a.ts:10: NIT: re
 assert_contains "canonical finding 2 still planned" "$out" "docs/readme.md: LOW: missing example. add one."
 
 
-# ── Tracker routing. A gh stub that LOGS every call proves a
-# Jira-configured or tracker-less repo never reaches `gh issue create`; a jira
-# stub logs its argv and captures the --desc-file body.
 GLOG="$TMP_ROOT/gh.log"
 LBIN="$TMP_ROOT/logbin"; mkdir -p "$LBIN"
 LBIN_UNIX=$(cygpath -u "$LBIN" 2>/dev/null || printf '%s' "$LBIN")
@@ -273,7 +251,7 @@ esac
 STUB
 chmod +x "$JSTUB"
 
-run_mode() {  # run_mode <TRACKER> <FORGE> [args...] — gh+jira stubs, logs reset
+run_mode() {
     local t="$1" f="$2"; shift 2
     : >"$GLOG"; : >"$JLOG"; rm -f "$JDESC" "$JCOMMENT"
     ( cd "$REPO" && PATH="$LBIN_UNIX:$PATH" TRACKER="$t" FORGE="$f" GH_CMD="$LBIN/gh" \

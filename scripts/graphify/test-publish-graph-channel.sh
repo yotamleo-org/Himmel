@@ -29,7 +29,6 @@ PUBLISH="$HERE/publish-graph-channel.sh"
 
 command -v pre-commit >/dev/null 2>&1 || { echo "SKIP: pre-commit not installed"; exit 0; }
 
-# A bypass or a pre-commit env in the launching shell would change what the chain does.
 unset BRANCH_NAME_OK PUSH_FOREIGN_REF_OK SKIP_CR PRE_COMMIT PRE_COMMIT_REMOTE_BRANCH PRE_COMMIT_TO_REF PRE_COMMIT_FROM_REF
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
 
@@ -76,25 +75,20 @@ gitq -C "$PRIMARY" remote add origin "$BARE"
 gitq -C "$PRIMARY" push --quiet origin HEAD:refs/heads/main 2>/dev/null
 SEED_SHA="$(git -C "$PRIMARY" rev-parse HEAD)"
 
-# The publisher runs from a linked worktree whose HEAD is not the pushed commit.
 gitq -C "$PRIMARY" worktree add -q -b feat/work "$WT"
 printf 'x\n' > "$WT/work.txt"
 gitq -C "$WT" add -A
 gitq -C "$WT" commit --quiet -m "feat: work"
 
-# The real installer writes pre-push.legacy, then pre-commit writes its own shim, which runs it.
 (cd "$PRIMARY" && bash scripts/hooks/install-cr-pre-push-legacy.sh >/dev/null && pre-commit install --hook-type pre-push >/dev/null 2>&1)
 SHIM="$PRIMARY/.git/hooks/pre-push"
 cp "$SHIM" "$TMP/shim.saved"
 
-# Seams: gitleaks always clean, the alert records its arguments.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/gitleaks"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/alerts.log"\n' "$TMP" > "$TMP/alert"
 chmod +x "$TMP/gitleaks" "$TMP/alert"
 export GRAPH_CHANNEL_GITLEAKS="$TMP/gitleaks" GRAPH_CHANNEL_ALERT="$TMP/alert"
 
-# A git on PATH that logs the publisher's own push (the one carrying a lease on graph-data),
-# so a row can pin what that push names.
 REAL_GIT="$(command -v git)"
 mkdir -p "$TMP/bin"
 printf '#!/usr/bin/env bash\ncase "$*" in *" push "*force-with-lease=refs/heads/graph-data*) printf "%%s\\n" "$*" >> "%s/pushes.log";; esac\nexec "%s" "$@"\n' "$TMP" "$REAL_GIT" > "$TMP/bin/git"
@@ -112,7 +106,6 @@ run_publish() { PUB_RC=0; PUB_OUT="$(bash "$PUBLISH" --src "$SRC" --repo "$WT" -
 tip() { git -C "$BARE" rev-parse --verify --quiet refs/heads/graph-data 2>/dev/null || echo none; }
 alerts() { cat "$TMP/alerts.log" 2>/dev/null; }
 count_in() { grep -o -- "$1" <<< "$2" | wc -l | tr -d ' '; }
-# A parentless commit, shaped like a publish commit, for the control pushes.
 orphan() { GIT_AUTHOR_NAME=p GIT_AUTHOR_EMAIL=p@x.invalid GIT_COMMITTER_NAME=p GIT_COMMITTER_EMAIL=p@x.invalid \
     git -C "$WT" commit-tree "$(git -C "$WT" rev-parse "$SEED_SHA^{tree}")" -m "$1"; }
 
@@ -126,8 +119,6 @@ printf '{"nodes":[],"edges":[],"built_at_commit":"%s","rev":2}\n' "$SEED_SHA" > 
 run_publish
 check_eq "second publish rc 0" 0 "$PUB_RC"
 if [ "$FIRST_TIP" != none ] && [ "$(tip)" != "$FIRST_TIP" ]; then ok "the second publish moved the tip"; else bad "tip did not move: $PUB_OUT"; fi
-# The flags reach every ref of a push, so the publisher's push must name exactly one:
-# [-C <repo>] push --quiet --force-with-lease=<ref>:<old> <remote> <sha>:refs/heads/graph-data
 check_eq "the publisher pushed twice" 2 "$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
 AWK_RC=0
 BAD_PUSHES="$(awk '{ for (i = 1; i <= NF; i++) if ($i == "push") break; n = NF - i
@@ -138,8 +129,6 @@ check_eq "each publisher push names one remote and one refspec, the literal grap
 echo "the same graph again is not pushed, a changed one is"
 SAME_TIP="$(tip)"
 : > "$TMP/alerts.log"
-# Another commit date: a re-push of the same tree would then be a new commit, as it is
-# live, never the same commit object made within the same second.
 GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" run_publish
 check_eq "an unchanged publish rc 0" 0 "$PUB_RC"
 check_eq "an unchanged publish leaves the tip where it was" "$SAME_TIP" "$(tip)"
@@ -173,8 +162,6 @@ FOREIGN_OUT="$(git -C "$WT" push origin "$SEED_SHA:refs/heads/feat/foreign" 2>&1
 if [ "$FOREIGN_RC" -ne 0 ]; then ok "a ref that is not the worktree HEAD is refused"; else bad "a foreign ref was pushed"; fi
 check_has "it is refused by the foreign-ref gate" "check-cr-before-push: refusing" "$FOREIGN_OUT"
 
-# An existing ref updated with a parentless commit: pre-commit then names the old and the
-# new tip, and the base diff has no merge base. Only graph-data may skip that gate.
 PUSH_FOREIGN_REF_OK=1 SKIP_CR=1 git -C "$WT" push -q origin HEAD:refs/heads/feat/exists >/dev/null 2>&1
 EXISTS_TIP="$(git -C "$BARE" rev-parse --verify --quiet refs/heads/feat/exists || echo none)"
 if [ "$EXISTS_TIP" != none ]; then ok "feat/exists is on the remote for the update control"; else bad "could not seed feat/exists"; fi
@@ -186,7 +173,6 @@ check_has "it is refused by the hardcoded-environment gate" "check-hardcoded-env
 check_eq "feat/exists did not move" "$EXISTS_TIP" "$(git -C "$BARE" rev-parse --verify --quiet refs/heads/feat/exists || echo none)"
 printf '%s\n' "$ORPH_OUT" | sed 's/^/    | /'
 
-# A push naming graph-data and another ref, from a caller that sets only the branch-name flag.
 GD_TIP="$(tip)"
 ORPH2="$(orphan two)"; ORPH3="$(orphan three)"
 MIX_RC=0

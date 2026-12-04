@@ -8,9 +8,6 @@
 
 _TRACKER_JIRA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# _tracker_jira_run <op> [args...] — run the CLI; stdout is the CLI's. JIRA_CMD
-# is a command line and is word-split on purpose; the default path is passed as
-# one quoted word so a primary checkout containing spaces still works.
 _tracker_jira_run() {
     local common
     if [ -n "${JIRA_CMD:-}" ]; then
@@ -39,19 +36,14 @@ _tracker_jira_id_new() {
     printf '%s\n' "$key"
 }
 
-# _tracker_jira_get <id> — normalised JSON. rc 3 when the issue is absent, rc 1 when the CLI itself failed.
 _tracker_jira_get() {
     local raw err msg line
     err=$(mktemp "${TMPDIR:-/tmp}/tracker-jira-err.XXXXXX") || return 1
     if ! raw=$(_tracker_jira_run get "$1" --json 2>"$err"); then
         msg=$(cat "$err" 2>/dev/null); rm -f "$err"
-        # absent only on the CLI's own `jira: get <KEY> failed: HTTP 404: <body>` line (get.ts) whose body
-        # is JSON whose errorMessages array has an "Issue does not exist" entry (any case); a bare 404 or a proxy's HTML
-        # "Not Found" body is a failure (rc 1), not absence
         while IFS= read -r line; do
             case "$line" in
                 "jira: get $1 failed: HTTP 404: "*)
-                    # parse the body: an errorMessages ENTRY must say it, not any substring of any field
                     if printf '%s' "${line#"jira: get $1 failed: HTTP 404: "}" | node -e 'let s="";process.stdin.on("data",d=>{s+=d}).on("end",()=>{try{const m=JSON.parse(s).errorMessages;process.exit(Array.isArray(m)&&m.some(x=>/issue does not exist/i.test(String(x)))?0:1)}catch{process.exit(1)}})'; then
                         return 3
                     fi ;;
@@ -85,8 +77,6 @@ _tracker_jira_comment() {
     _tracker_jira_run comment "$1" --comment-file "$2" >/dev/null
 }
 
-# _tracker_jira_link <id> <target> — an issue key becomes a Jira link; a URL or a
-# path becomes a comment (the CLI has no remote-link op).
 _tracker_jira_link() {
     local f rc
     case "$2" in
@@ -101,11 +91,8 @@ _tracker_jira_link() {
     return $rc
 }
 
-# A Jira Sector is set by config-ui's own write path (jira-write.ts, `edit --sector`), so the seam has none.
 _tracker_jira_sector() { return 4; }
 
-# _tracker_jira_query [field=value ...] — JQL scoped to the resolver's project
-# key (never a hardcoded one), printed as <id> TAB <status> TAB <title>.
 _tracker_jira_query() {
     local jql="project = ${JIRA_PROJECT_KEY:-}" a v
     for a in "$@"; do
@@ -120,7 +107,6 @@ _tracker_jira_query() {
     out=$(_tracker_jira_run list --jql "$jql" --limit 100) || return 1
     rows=$(printf '%s\n' "$out" | awk -F'\t' 'NF >= 4 { print $1 "\t" $3 "\t" $4 }')
     [ -z "$rows" ] || printf '%s\n' "$rows"
-    # the CLI lists one page: say so when it is full, the local backend has no cap
     if [ "$(printf '%s' "$rows" | grep -c .)" -ge 100 ]; then
         echo "tracker(jira): query hit the 100-issue limit; the result may be truncated" >&2
     fi

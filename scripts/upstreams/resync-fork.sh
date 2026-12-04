@@ -172,7 +172,6 @@ if [ -z "$NAME" ]; then
   exit 2
 fi
 
-# sync_fork <owner/repo> — the --sync mode documented in the header.
 sync_fork() {
   local nwo="$1" reg="$REPO_ROOT/scripts/guardrails/himmel-adapters.json"
   local row upstream branch base dir def updef ahead behind old conflicted rebase_out
@@ -249,10 +248,6 @@ if [ "$SYNC" = 1 ]; then
   exit $?
 fi
 
-# NAME is later composed into CLONE_DIR ("$WORK_DIR/$NAME") which gets
-# `rm -rf`'d both before and after the clone -- keep it a plain path
-# component, the same discipline the fork.pin_file check below applies to a
-# registry-sourced path.
 case "$NAME" in
   */*|*..*)
     echo "resync-fork: '$NAME' is not a safe registry entry name (no '/' or '..' allowed) -- refusing to compose a scratch-clone path from it" >&2
@@ -272,19 +267,6 @@ if [ ! -f "$REGISTRY" ]; then
   exit 2
 fi
 
-# --------------------------------------------------------------------------
-# Resolve the entry + its fork block, and pull the CURRENT pinned SHA out of
-# pin_file. One python pass (like apply-drift-bump.sh's transaction): it is
-# the only interpreter here that can safely regex the pin literal out of an
-# arbitrary text file. Emits ONE \x1f-joined status line; classification
-# happens in bash below so every failure gets its own rc + message, mirroring
-# apply-drift-bump.sh's die() taxonomy (shape problems -> 2, content problems
-# against an existing file -> 4).
-#
-# `| tr -d '\r'` is load-bearing, not cosmetic: python's stdout is text-mode
-# on Windows, so every line comes back CRLF-terminated, which would leave a
-# trailing \r baked into the extracted SHA / paths (this bit the sibling
-# scripts already — see check-plugin-drift.sh / apply-tool-upgrade.sh).
 entry_out=$(python3 - "$REGISTRY" "$NAME" "$REPO_ROOT" <<'PY' 2>&1 | tr -d '\r'
 import json, os, re, sys
 
@@ -460,12 +442,6 @@ PIN_KIND="$F6"
 OLD_PIN="$F7"
 OLD_SHA=""
 
-# --------------------------------------------------------------------------
-# highest_version: same "highest major.minor.patch via sort -V-shaped compare"
-# discipline as check-plugin-drift.sh's helper of the same name, reimplemented
-# locally rather than sourced — the sibling apply-*.sh scripts each carry
-# their own small version comparator instead of a shared lib, and this stays
-# consistent with that.
 highest_version() {
   python3 -c '
 import re, sys
@@ -482,12 +458,6 @@ if lines:
 ' | tr -d '\r'
 }
 
-# --------------------------------------------------------------------------
-# Scratch clone. A FRESH clone every run (never reused across invocations):
-# this is a throwaway audit workspace, not a persistent install, so there is
-# no staleness risk worth the complexity of trying to update one in place —
-# and starting fresh means a prior run's half-finished rebase can never leak
-# into this one's verdict.
 if ! mkdir -p "$WORK_DIR" 2>/dev/null; then
   echo "resync-fork: could not create work_dir: $WORK_DIR" >&2
   exit 2
@@ -503,25 +473,9 @@ if [ "$clone_rc" -ne 0 ]; then
   exit 2
 fi
 
-# Local-only identity (never global): a rebase replays each commit as a NEW
-# commit object with a fresh committer, which git refuses without an
-# identity — and a bare CI runner may have none configured at all.
 git -C "$CLONE_DIR" config user.email "resync-fork@himmel.local"
 git -C "$CLONE_DIR" config user.name "himmel resync-fork"
-# Local-only signing OFF: a machine with commit.gpgsign=true globally (SSH
-# signing through an agent — 1Password's SSH agent on this project's own dev
-# boxes) would otherwise make every replayed commit block on an interactive
-# signing prompt during the rebase below. This is a scratch audit clone, not
-# a repo anyone will inspect provenance on, so unsigned commits here are fine
-# — the operator's own signing setup is untouched (this is a local, not
-# global, override).
 git -C "$CLONE_DIR" config commit.gpgsign false
-# Local-only, never global: a machine-wide core.hooksPath (some setups wire
-# every repo on the box to a shared hooks dir, e.g. for an indexing tool)
-# would otherwise fire arbitrary hooks on the checkout below and on every
-# replayed commit during the rebase. Pointing hooksPath back at this clone's
-# own .git/hooks (populated with only inert *.sample files) restores git's
-# real default for this scratch clone specifically.
 git -C "$CLONE_DIR" config core.hooksPath .git/hooks
 
 if [ "$PIN_KIND" = "ref" ]; then
@@ -548,11 +502,6 @@ if ! git -C "$CLONE_DIR" remote add upstream "$UPSTREAM_REPO" 2>&1; then
   echo "resync-fork: could not add upstream_repo '$UPSTREAM_REPO' as a remote" >&2
   exit 2
 fi
-# Upstream tags land in a namespace of their own (refs/upstream-tags/*), not
-# the standard refs/tags/*: fork and upstream can legitimately carry
-# same-named tags (himmel's own fork tags, e.g. v2.6.3-himmel.1, vs upstream's
-# v2.6.3), and git tags are not remote-namespaced the way branches are — a
-# plain `fetch upstream --tags` would collide them.
 fetch_err=$(git -C "$CLONE_DIR" fetch --quiet upstream \
   '+refs/heads/*:refs/remotes/upstream/*' '+refs/tags/*:refs/upstream-tags/*' 2>&1)
 fetch_rc=$?
@@ -562,10 +511,6 @@ if [ "$fetch_rc" -ne 0 ]; then
   exit 2
 fi
 
-# resolve_upstream_tag <name> — tolerant of a leading 'v' either way (the
-# registry's synced_base is typically bare, e.g. "2.5.3", while upstream tags
-# are often "v2.5.3"). Prints the resolved commit SHA, rc 1 if none of the
-# candidate spellings exist.
 resolve_upstream_tag() {
   local want="$1" cand ref
   for cand in "$want" "v$want" "${want#v}"; do
@@ -618,19 +563,12 @@ if [ "$TARGET_SHA" = "$BASE_SHA" ]; then
   exit 1
 fi
 
-# Never resync onto an OLDER upstream base: that would replay the fork's delta
-# backwards and, with --push, publish a regression as "clean". apply-drift-bump.sh
-# refuses the analogous downgrade for a plain pin; this is the fork equivalent.
 if git -C "$CLONE_DIR" merge-base --is-ancestor "$TARGET_SHA" "$BASE_SHA" 2>/dev/null; then
   echo "resync-fork: refusing to resync $NAME BACKWARDS — target '$TARGET_LABEL' ($TARGET_SHA)" >&2
   echo "    is an ancestor of synced_base '$SYNCED_BASE' ($BASE_SHA)." >&2
   exit 2
 fi
 
-# --------------------------------------------------------------------------
-# The fork's own delta: everything the fork carries that upstream's recorded
-# base does not. Computed against BASE_SHA (never the rebase target) — see
-# the "STRICTLY ADDITIVE" note in the file header for why.
 delta_log=$(git -C "$CLONE_DIR" log --oneline "$BASE_SHA..$OLD_SHA")
 delta_stat=$(git -C "$CLONE_DIR" diff --stat "$BASE_SHA" "$OLD_SHA")
 delta_status=$(git -C "$CLONE_DIR" diff --name-status "$BASE_SHA" "$OLD_SHA")
@@ -653,11 +591,6 @@ if [ "${#NON_ADDITIVE[@]}" -gt 0 ]; then
   ADDITIVE=0
 fi
 
-# --------------------------------------------------------------------------
-# Attempt the rebase on a disposable temp branch. A conflict is captured
-# (unmerged paths named) and then aborted so the clone is left clean — this
-# is an audit, not a hand-off of an in-progress conflict for someone else to
-# find half-resolved in a shared scratch dir.
 git -C "$CLONE_DIR" checkout --quiet -b resync-tmp "$OLD_SHA"
 rebase_out=$(git -C "$CLONE_DIR" rebase --onto "$TARGET_SHA" "$BASE_SHA" resync-tmp 2>&1)
 rebase_rc=$?
@@ -671,8 +604,6 @@ else
   NEW_SHA=$(git -C "$CLONE_DIR" rev-parse resync-tmp)
 fi
 
-# --------------------------------------------------------------------------
-# Report, machine-readably enough to grep, human-readably enough to read.
 echo "== resync-fork: $NAME =="
 echo "  fork_repo:      $FORK_REPO"
 echo "  upstream_repo:  $UPSTREAM_REPO"

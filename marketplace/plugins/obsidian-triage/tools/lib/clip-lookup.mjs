@@ -18,7 +18,7 @@ export function resolveVaultRoot(opts = {}) {
     join(homedir(), "Documents", "luna");
   try {
     if (cand && existsSync(join(cand, ".obsidian"))) return cand;
-  } catch { /* fall through */ }
+  } catch { }
   return null;
 }
 
@@ -42,7 +42,6 @@ export function listClipFiles(vaultRoot) {
   const clip = join(vaultRoot, "Clippings");
   if (!existsSync(clip)) return [];
   const out = [];
-  // inbox: depth <=2, exclude _done + _synthesis
   let top;
   try { top = readdirSync(clip, { withFileTypes: true }); } catch { return out; }
   for (const e of top) {
@@ -51,17 +50,14 @@ export function listClipFiles(vaultRoot) {
     if (e.isDirectory()) walk(full, 2, 2, out);
     else if (e.name.endsWith(".md") && e.name !== "_deferred.md") out.push(full);
   }
-  // _done: recursive, exclude _synthesis
   const done = join(clip, "_done");
   if (existsSync(done)) walk(done, 0, 64, out);
-  // A symlinked .md can resolve outside Clippings/ (e.g. into a salus root).
   let clipReal;
   try { clipReal = realpathSync(clip); } catch { return []; }
   return out.filter((f) => clipFileEgressClear(f, clipReal));
 }
 
 function frontmatter(text) {
-  // minimal YAML-ish: grab the leading --- ... --- block as key:value lines
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   const fm = {};
   if (!m) return { fm, body: text };
@@ -106,14 +102,13 @@ export function findHarvestedClipForUrl(vaultRootOrOpts, url) {
 const PLACEHOLDER_LINE = (l) => {
   const t = l.trim();
   if (t === "") return true;
-  if (/^\*\(.*\)\*$/.test(t)) return true;            // *(prompt)*
-  if (/^-(\s*\[ \])?\s*$/.test(t)) return true;        // empty bullet / empty task
-  if (/^-\s*\[\[\s*\]\]\s*$/.test(t)) return true;     // - [[]]
-  if (/^\[\[\s*\]\]$/.test(t)) return true;            // [[]]
+  if (/^\*\(.*\)\*$/.test(t)) return true;
+  if (/^-(\s*\[ \])?\s*$/.test(t)) return true;
+  if (/^-\s*\[\[\s*\]\]\s*$/.test(t)) return true;
+  if (/^\[\[\s*\]\]$/.test(t)) return true;
   return false;
 };
 
-// article/research content sections (tweet delegates to isThinTweetBody)
 const ARTICLE_SECTIONS = ["## Highlights", "## Summary", "## Key Points", "## Core Argument", "## Key Evidence", "## Harvested content"];
 
 const URL_ONLY_MARKER = "Inferred from the source URL only";
@@ -157,15 +152,9 @@ export function hasReleaseNotes(source, body) {
 export function isThinClipBody(body, type, source) {
   if (!body) return true;
   if (hasReleaseNotes(source, body)) return false;
-  // Source-host override (host beats type) — spec §7. A legacy
-  // type:article reddit clip must still route to the reddit predicate.
   if (isRedditHost(source)) return isThinRedditBody(body);
-  // instagram media rung: host beats type — an IG clip routes to
-  // the IG predicate regardless of type: (browser-clipped IG clips are type:article).
   if (isInstagramHost(source)) return isThinInstagramBody(body);
-  // tweet branch: reuse the canonical predicate (spec Item C)
   if (type === "tweet") return isThinTweetBody(body);
-  // article/other: drop the ## Source footer, scan known content sections
   const srcIdx = body.lastIndexOf("\n## Source");
   const main = srcIdx >= 0 ? body.slice(0, srcIdx) : body;
   const lines = main.split(/\r?\n/);
@@ -173,13 +162,13 @@ export function isThinClipBody(body, type, source) {
     if (ARTICLE_SECTIONS.includes(lines[i].trim())) {
       if (isUrlOnlySummary(lines, i)) continue;
       for (let j = i + 1; j < lines.length; j++) {
-        if (/^#{1,6}\s/.test(lines[j].trim())) break;   // next heading
+        if (/^#{1,6}\s/.test(lines[j].trim())) break;
         if (/^<!--.*-->$/.test(lines[j].trim())) continue;
-        if (!PLACEHOLDER_LINE(lines[j])) return false;  // real content found
+        if (!PLACEHOLDER_LINE(lines[j])) return false;
       }
     }
   }
-  return true; // no content section had real text → thin
+  return true;
 }
 
 /**
@@ -202,20 +191,9 @@ export function isRedditHost(sourceUrl) {
  * Meaningful = a line that is not blank, a heading, an HTML comment, an image,
  * a template italic, a bare URL, a bare markdown-link line, or a placeholder.
  */
-// HARVEST-GENERATED summary sections (the reddit clip template + triage
-// writer). Content under these is DERIVED commentary - never the captured
-// thread - so it must not mask thinness (triaged _evidence clips
-// carried a "What This Thread Is About" summary while the actual post +
-// comments were never captured). USER-authored template sections (My
-// Takeaway, Highlighted Comments, Action Items, Related Notes) are NOT here
-// (codex-adv r4): real prose in them counts as rich; their empty-template
-// placeholders/comments/bare-links are already skipped by the line filters.
 const REDDIT_TEMPLATE_SECTIONS = new Set([
   "what this thread is about",
   "best insights from the thread",
-  // Usually inert: triage appends "## Promotion candidate" AFTER "## Source",
-  // which the slice below already excludes. Kept as defense for clips where
-  // it was written earlier in the body.
   "promotion candidate",
 ]);
 
@@ -228,20 +206,18 @@ export function isThinRedditBody(body) {
     const l = raw.trim();
     if (!l) continue;
     const h = l.match(/^#{1,6}\s+(.*)$/);
-    if (h) {                                                 // heading
-      // Sub-headings inside harvest template sections would exit this exclusion;
-      // current generated templates do not contain them.
+    if (h) {
       inTemplateSection = REDDIT_TEMPLATE_SECTIONS.has(h[1].trim().toLowerCase());
       continue;
     }
-    if (inTemplateSection) continue;                         // pipeline-owned section
-    if (/^<!--/.test(l)) continue;                           // html comment / marker
-    if (/^!\[/.test(l)) continue;                            // image
-    if (/^\*\(.*\)\*$/.test(l)) continue;                    // template italic
-    if (/^https?:\/\/\S+$/.test(l)) continue;                // bare URL
-    if (/^\[[^\]]*\]\(https?:\/\/\S+\)$/.test(l)) continue;  // bare markdown link
-    if (PLACEHOLDER_LINE(l)) continue;                       // empty bullet / [[]]
-    return false;                                            // real content
+    if (inTemplateSection) continue;
+    if (/^<!--/.test(l)) continue;
+    if (/^!\[/.test(l)) continue;
+    if (/^\*\(.*\)\*$/.test(l)) continue;
+    if (/^https?:\/\/\S+$/.test(l)) continue;
+    if (/^\[[^\]]*\]\(https?:\/\/\S+\)$/.test(l)) continue;
+    if (PLACEHOLDER_LINE(l)) continue;
+    return false;
   }
   return true;
 }
@@ -259,8 +235,6 @@ export function isInstagramHost(sourceUrl) {
   } catch { return false; }
 }
 
-// instagram media rung: thin iff ## Crawled content has neither
-// a ### Transcript nor a ### Slides subsection (caption-only bodies are thin).
 export function isThinInstagramBody(body) {
   if (!body) return true;
   const m = body.match(/^## Crawled content\b/m);

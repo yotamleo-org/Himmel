@@ -2,19 +2,14 @@ import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useR
 import { agentBadge, bandCollapsed, agentState, currentCall, failureList, failureSentence, failureStep, FAILURE_WORD, initialView, liveness, reduce, runClock, runningAgents, runningCount, settledCount, type Agent, type ClockAnchor, type Entry, type FailureItem, type FailureRef, type Text, type Tool, type View } from "./reducer";
 import type { Source } from "./stream";
 
-// A transport failure ends the run the same way RUN_ERROR does, so calls still running are marked failed too.
 type Action = { kind: "event"; e: any } | { kind: "reset" } | { kind: "fail"; message: string };
 const step = (v: View, a: Action): View =>
   a.kind === "reset" ? initialView()
-  : a.kind === "fail" ? reduce(v, { type: "RUN_ERROR", message: a.message } as any) // no timestamp: ends at the run's last time
+  : a.kind === "fail" ? reduce(v, { type: "RUN_ERROR", message: a.message } as any)
   : reduce(v, a.e);
 
-// each agent gets a colour by order of appearance (six, then they repeat), carried as --ag on
-// everything it did: its band in the strip, its row in the agent list, the rail beside its texts and calls.
 const agentStyle = (v: View, id: string): CSSProperties => ({ ["--ag" as string]: `var(--ag${Math.max(v.agentOrder.indexOf(id), 0) % 6})` });
 
-// The failure the reader is on: every failure's number by key, and the key and agent of the current one, so the
-// strip bar, the call card and the agent row all light up together.
 const FailCtx = createContext<{ no: Record<string, number>; cur: string | null; agent: string | null }>({ no: {}, cur: null, agent: null });
 const fkey = (r: FailureRef) => `${r.kind}:${r.id}`;
 const targetId = (r: FailureRef) => (r.kind === "tool" ? `call-${r.id}` : `msg-${r.id}`);
@@ -28,10 +23,9 @@ export function App({ source }: { source: Source }) {
   const [view, dispatch] = useReducer(step, undefined, initialView);
   const [epoch, setEpoch] = useState(0);
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [only, setOnly] = useState<string | null>(null); // the one agent shown, or everyone
-  const [cur, setCur] = useState<{ key: string; wrapped: boolean } | null>(null); // the failure last moved to, by key, so one arriving live does not shift it
-  const [closed, setClosed] = useState(false); // the live stream ended (the server stopped tailing)
-  // A live page between turns keeps ticking too, so "last event Ns ago" stays true.
+  const [only, setOnly] = useState<string | null>(null);
+  const [cur, setCur] = useState<{ key: string; wrapped: boolean } | null>(null);
+  const [closed, setClosed] = useState(false);
   const now = useRunClock(view, view.status === "running" || (source.live && !closed && view.status === "finished"));
 
   useEffect(() => {
@@ -49,12 +43,11 @@ export function App({ source }: { source: Source }) {
   const focus = (id: string) => { pendingFocus.current = id; };
   const reveal = (id: string) => {
     const owner = view.tools[id]?.agent;
-    setOpen((o) => ({ ...o, [id]: true, ...(owner ? { [`fold-${owner}`]: true } : {}) })); // a folded block opens around its call
+    setOpen((o) => ({ ...o, [id]: true, ...(owner ? { [`fold-${owner}`]: true } : {}) }));
     focus(`call-${id}`);
   };
-  const items = failureList(view); // by time on the run, the order the strip lays them out
+  const items = failureList(view);
   const at = cur ? items.findIndex((f) => fkey(f.ref) === cur.key) : -1;
-  // Moves to a failure, showing everyone if the filter hides its agent, and opens and focuses its call.
   const go = (i: number, wrapped = false) => {
     const f = items[i];
     if (!f) return;
@@ -62,7 +55,7 @@ export function App({ source }: { source: Source }) {
     setCur({ key: fkey(f.ref), wrapped });
     if (f.ref.kind === "tool") reveal(f.ref.id);
     else {
-      setOpen((o) => ({ ...o, [`fold-${f.agentId}`]: true })); // a folded block opens around its message
+      setOpen((o) => ({ ...o, [`fold-${f.agentId}`]: true }));
       focus(`msg-${f.ref.id}`);
     }
   };
@@ -98,7 +91,6 @@ export function App({ source }: { source: Source }) {
   );
 }
 
-// While the run is live, time keeps moving between events so running bars keep growing.
 function useRunClock(view: View, ticking: boolean): number {
   const [tick, setTick] = useState(0);
   const last = useRef<ClockAnchor | undefined>(undefined);
@@ -114,7 +106,6 @@ function useRunClock(view: View, ticking: boolean): number {
 }
 
 const secs = (ms: number) => (ms < 10000 ? (ms / 1000).toFixed(1) : Math.round(ms / 1000).toString()) + "s";
-// Wall-clock time of a run's moment: the stream's own clock (t0) plus the elapsed ms.
 const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
@@ -137,8 +128,6 @@ function TopBar({ view, now, source, closed, at, onReplay }: {
   );
 }
 
-// Where you are among the failures: one sentence and worded buttons that wrap and say so. It sits in the sticky head so
-// the controls stay in reach after a jump to a distant call.
 function FailureBar({ view, items, at, wrapped, onStep }: {
   view: View; items: FailureItem[]; at: number; wrapped: boolean; onStep: (dir: 1 | -1) => void;
 }) {
@@ -155,7 +144,6 @@ function FailureBar({ view, items, at, wrapped, onStep }: {
   );
 }
 
-// Every failure as a numbered list (kind, agent, call) whose items link to their call.
 function FailureList({ view, items, at, onGo }: { view: View; items: FailureItem[]; at: number; onGo: (i: number) => void }) {
   if (!items.length) return null;
   return (
@@ -173,7 +161,6 @@ function FailureList({ view, items, at, onGo }: { view: View; items: FailureItem
   );
 }
 
-// One band per agent, in order of appearance; inside a band, parallel calls stack on its lanes.
 function RunStrip({ view, now, only, onPick }: { view: View; now: number; only: string | null; onPick: (id: string) => void }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const total = Math.max(now, 1);
@@ -216,10 +203,8 @@ function RunStrip({ view, now, only, onPick }: { view: View; now: number; only: 
 }
 
 const ROLE: Record<Agent["role"], string> = { console: "supervisor session", worker: "worker session", judge: "judge", critic: "critic", subagent: "subagent", agent: "agent" };
-// "claude-opus-5-5" reads as "opus 5.5"; an alias or anything else stays as written.
 const model = (m?: string) => m?.replace(/^claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?$/, "$1 $2.$3");
 
-// What is running right now: one row per agent with a call open, the newest call first. Click focuses that agent, as in the list below.
 function NowPanel({ view, now, only, onOnly }: { view: View; now: number; only: string | null; onOnly: (id: string | null) => void }) {
   const rows = runningAgents(view);
   if (rows.length === 0) return null;
@@ -243,8 +228,6 @@ function NowPanel({ view, now, only, onOnly }: { view: View; now: number; only: 
   );
 }
 
-// The agent list doubles as the legend and the filter: click one to show only what it did.
-// each agent's state; a running one shows the call it is in and for how long, a finished one when it last acted.
 function Agents({ view, now, only, onOnly }: { view: View; now: number; only: string | null; onOnly: (id: string | null) => void }) {
   const fail = useContext(FailCtx);
   if (view.agentOrder.length === 0) return null;
@@ -279,7 +262,6 @@ function Agents({ view, now, only, onOnly }: { view: View; now: number; only: st
   );
 }
 
-// Turns, then runs of one agent's work under that agent's name: a reader sees who acted before what they did.
 function Transcript({ view, now, only, open, onToggle }: {
   view: View; now: number; only: string | null; open: Record<string, boolean>; onToggle: (id: string) => void;
 }) {
@@ -292,7 +274,6 @@ function Transcript({ view, now, only, open, onToggle }: {
     if (last && a !== null && last.agent === a) last.entries.push(en);
     else blocks.push({ agent: a, entries: [en] });
   }
-  // A finished subagent's block is one header line until opened; a running or failed one is always open.
   const foldable = (id: string) => !!view.agents[id]?.parentToolCallId && agentState(view, id) === "done";
   return (
     <>
@@ -332,7 +313,6 @@ function FoldHead({ parent, count, open, onToggle }: { parent?: Tool; count: num
 
 const FAILURE = FAILURE_WORD;
 
-// Inline `code` is the only markup a message gets; everything else stays text. A subagent's prompt is its brief.
 function Message({ t, sub }: { t: Text; sub: boolean }) {
   const parts = t.text.split("`");
   const kind = t.role === "user" ? (sub ? " brief" : " prompt") : "";
@@ -389,7 +369,6 @@ const Field = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="field"><span>{label}</span><pre>{children}</pre></div>
 );
 
-// Long output shows its head; the rest is one click away.
 const HEAD_LINES = 12;
 function Output({ label, text }: { label: string; text: string }) {
   const [all, setAll] = useState(false);
@@ -409,7 +388,6 @@ function parseArgs(args: string): Record<string, unknown> | null {
 }
 const pretty = (args: string) => { const v = parseArgs(args); return v ? JSON.stringify(v, null, 2) : args; };
 
-// The one argument that says what a call is doing; args still streaming show their raw prefix.
 function summarize(t: Tool): string {
   const a = parseArgs(t.args);
   if (!a) return t.args.slice(0, 80);
@@ -418,7 +396,6 @@ function summarize(t: Tool): string {
   return typeof first === "string" ? first : "";
 }
 
-// ---- review panel: findings by severity, verdicts, round ----
 const SEVERITIES: [string, string][] = [["crit", "Critical"], ["major", "Major"], ["imp", "Important"], ["minor", "Minor"], ["sug", "Suggestion"]];
 const VERDICT: Record<string, string> = {
   agreed: "agreed", fixed: "fixed", disproved: "disproved", deferred: "deferred", conflict: "conflict", unaddressed: "unaddressed",

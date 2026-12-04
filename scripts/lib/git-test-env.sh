@@ -73,32 +73,15 @@
 git_test_env_repair() {
   local _count _i _keyname _valname _missing=-1 _bound
 
-  # UNSET entirely is the normal first-call state -- no suite has pinned
-  # anything yet, so there is nothing to repair. Return quietly: printing here
-  # would make the repair noisy on every clean invocation, and this is not
-  # corruption.
   if [ -z "${GIT_CONFIG_COUNT+set}" ]; then
     return 0
   fi
 
   case "${GIT_CONFIG_COUNT}" in
     ''|*[!0-9]*)
-      # SET but malformed -- git itself rejects this value outright, before
-      # it ever gets to per-index config parsing, so there is no count to
-      # truncate to. Blow the whole block away instead of guessing: unsetting
-      # GIT_CONFIG_COUNT is the pristine no-inline-config state (identical to
-      # a shell that never pinned anything), which is a cleaner target than
-      # exporting 0 -- 0 is still a value git has to parse, unset is not.
       printf 'WARN: GIT_CONFIG_COUNT is malformed (%s) -- unsetting the GIT_CONFIG block\n' \
         "$GIT_CONFIG_COUNT" >&2
       unset GIT_CONFIG_COUNT
-      # A malformed COUNT gives no int to bound a walk by, so we cannot know
-      # how many KEY_n/VALUE_n indices it meant to cover. Walk upward from 0,
-      # unsetting whichever of KEY_n/VALUE_n is present at each index, and
-      # stop at the first index where NEITHER is present -- deterministic and
-      # conservative. Bounded at 1000 so a pathological environment (e.g. a
-      # stray GIT_CONFIG_KEY_99999) cannot spin this forever; an unbounded
-      # walk has no natural stopping point once COUNT itself can't be trusted.
       _i=0
       _bound=1000
       while [ "$_i" -lt "$_bound" ]; do
@@ -111,12 +94,6 @@ git_test_env_repair() {
         fi
         _i=$(( _i + 1 ))
       done
-      # A blown-away block may have dropped a pin git_test_env_pin_perf
-      # already believes it applied -- clear the marker so the next
-      # git_test_env_pin_perf call re-pins instead of returning early on a
-      # marker whose pins no longer exist. (git_test_env_pin_perf calls this
-      # function BEFORE checking the marker, so clearing it here does result
-      # in a re-pin on that same call.)
       unset HIMMEL_GIT_TEST_ENV_PERF
       return 0
       ;;
@@ -144,10 +121,6 @@ git_test_env_repair() {
       unset "GIT_CONFIG_KEY_${_i}" "GIT_CONFIG_VALUE_${_i}"
       _i=$(( _i + 1 ))
     done
-    # A truncated block may have dropped a pin git_test_env_pin_perf already
-    # believes it applied -- its marker only proves it RAN once, not that the
-    # block it produced survived -- so clear the marker to force the next
-    # git_test_env_pin_perf call to re-append instead of skipping.
     unset HIMMEL_GIT_TEST_ENV_PERF
   fi
   return 0
@@ -169,9 +142,6 @@ git_test_env_append() {
   export GIT_CONFIG_COUNT=$(( _n + 1 ))
 }
 
-# git_test_env_cleanup -- call from the allocating caller's existing EXIT trap.
-# Children inherit pins, not ownership. Subshells can inherit shell variables,
-# so verify the allocator PID before deleting anything (bash 3.2 lacks BASHPID).
 git_test_env_cleanup() {
   local _pid _dir
   [ -n "${_GIT_TEST_ENV_TEMPLATE_PID:-}" ] || return 0
@@ -179,7 +149,6 @@ git_test_env_cleanup() {
   [ -n "$_pid" ] || _pid=$(exec sh -c 'printf "%s" "$PPID"')
   [ "$_GIT_TEST_ENV_TEMPLATE_PID" = "$_pid" ] || return 0
   for _dir in "${_GIT_TEST_ENV_TEMPLATE_DIRS[@]}"; do
-    # Do not chmod a symlink substituted for the owned directory.
     if [ -d "$_dir" ] && [ ! -L "$_dir" ]; then
       chmod -R u+rwX "$_dir" || true
     fi
@@ -188,48 +157,11 @@ git_test_env_cleanup() {
   unset _GIT_TEST_ENV_TEMPLATE_PID _GIT_TEST_ENV_TEMPLATE_DIRS
 }
 
-# git_test_env_pin_perf
-# Appends the three settings that make throwaway test fixtures fast:
-#   core.fsync=none        -- skip fsync-per-object (the dominant cost on Windows)
-#   core.fsyncMethod=batch -- fsync once per batched group instead of per object
-#   init.templateDir=<dir> -- an empty directory; do not copy the default hook
-#                             samples into every fixture's .git/hooks
-#
-# Idempotent: guarded by an EXPORTED marker so a runner pins once and every
-# suite it spawns inherits BOTH the settings and the marker without appending a
-# duplicate (a duplicate would still be harmless -- git applies the last value
-# for a key -- but the marker keeps the count honest and the intent readable).
 git_test_env_pin_perf() {
   git_test_env_repair
   [ "${HIMMEL_GIT_TEST_ENV_PERF:-0}" = "1" ] && return 0
   git_test_env_append core.fsync none
   git_test_env_append core.fsyncMethod batch
-  # init.templateDir used to be pinned to '' -- the ONLY entry in
-  # this block with an EMPTY value, and an empty-valued entry is the fragile
-  # member of a count-indexed contract (git_test_env_repair above exists
-  # because SOME actor, never identified, drops or normalises an entry). A
-  # real, empty directory gets git the identical behaviour (no hook samples
-  # copied in) with a non-empty value, removing the one entry a drop could
-  # eat. Falls back to the historical '' only if the directory cannot be
-  # created -- a hygiene nicety must never break a suite -- and only AFTER
-  # trying, never silently preferring the fallback.
-  #
-  # REVIEW FINDING (codex critic, this branch): the first cut of this fix used
-  # a FIXED, PREDICTABLE path (${TMPDIR:-/tmp}/himmel-git-empty-template),
-  # never cleaned up. `git init` COPIES init.templateDir's contents into every
-  # new repo's .git/ -- including hooks/, where anything executable becomes a
-  # git hook that runs on ordinary git operations. A guessable name in a
-  # shared, world-writable temp dir means any other process, or a stale
-  # leftover, could pre-populate it, and that gets copied into every
-  # throwaway fixture repo every suite builds. Fixed by making the directory
-  # unpredictable AND fresh: mktemp -d creates it atomically with a random
-  # suffix nothing can guess or pre-seed, so it is empty by construction.
-  #
-  # Lifetime: this directory intentionally OUTLIVES git_test_env_pin_perf --
-  # it must still exist for every child process this runner spawns (they
-  # inherit the pinned path and run `git init` against it). The allocating
-  # caller calls git_test_env_cleanup from its own EXIT trap after its children
-  # finish; this sourced library never installs or replaces a caller's trap.
   local _tmpl_dir _pid
   # prim-ok: this sourced lib never installs a trap or sources a lib, and the himmel-git-empty-template. prefix is a scripts/tmp-reap.sh FAMILIES entry that tmpdir's prim. prefix would leave unreaped
   if _tmpl_dir=$(mktemp -d "${TMPDIR:-/tmp}/himmel-git-empty-template.XXXXXX" 2>/dev/null); then

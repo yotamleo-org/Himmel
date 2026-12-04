@@ -42,12 +42,6 @@ _HIMMEL_USER_CLAUDE_MD_MARKER="HIMMEL:working-principles"
 _UCM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _HIMMEL_USER_CLAUDE_MD_HEURISTIC="simplicity first"
 
-# _ucm_record_block <target> <payload> <file_created true|false>
-# One provenance `block` row for the block just written, so uninstall can
-# tell himmel's block from the operator's own text (its sha is the BEGIN..END
-# text, the .ours snapshot holds the same bytes). Best-effort like adopt.sh's
-# other recorders: the block is in place whether or not the row lands, and a
-# standalone source (this file's own test) without provenance.sh records nothing.
 _ucm_record_block() {
   local target="$1" payload="$2" created="$3" row=user-claude-md fallback="uninstall falls back to the template check"
   command -v prov_record >/dev/null 2>&1 || return 0
@@ -96,10 +90,6 @@ wire_user_claude_md() {
     echo "  user CLAUDE.md: markers not found in $template — skipping." >&2
     return 0
   fi
-  # A sed range whose END address never matches prints through EOF, so a
-  # template with BEGIN but no END yields a "payload" of the whole rest of the
-  # file — which would then be appended to the user's CLAUDE.md. Refuse unless
-  # the extract actually ends on the END marker.
   case "$payload" in
     *"<!-- END ${_HIMMEL_USER_CLAUDE_MD_MARKER} -->") ;;
     *)

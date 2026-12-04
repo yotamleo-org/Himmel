@@ -71,8 +71,6 @@ notice_check() {
 notice_refusal=$(notice_check "$verdict") || die "cannot scan $verdict for a pasted completion notice"
 [ -z "$notice_refusal" ] || die "$verdict holds a task-notification block with no tool-use-id or no output-file; a completion notice pasted into a verdict file is not the critic's own return, so the seal refuses it"
 
-# Each reader below consumes the whole file before the match: a `grep -q` at the end of a pipe exits
-# at its first hit, and under pipefail the upstream grep then dies of SIGPIPE on a large return.
 return_text=$(grep -v '^CONTENT-SHA256 ' "$verdict")
 
 read_cr=$'\r'; read_nbsp=$'\xc2\xa0'; read_hex='^[0-9a-fA-F]{7,}$'; read_sha='^[0-9a-fA-F]{64}$'

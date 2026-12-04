@@ -93,7 +93,6 @@ if [ "$mode" = staged ] && [ -f "$merge_file" ]; then
   cd "$tmp/index" || exit 2
 fi
 
-# 1. doc mentions: doc<TAB>script<TAB>flag
 awk -v scriptlist="$tmp/scripts" -v flist="$tmp/docs" '
   BEGIN {
     while ((getline p < flist) > 0) ARGV[ARGC++] = p
@@ -115,7 +114,6 @@ awk -v scriptlist="$tmp/scripts" -v flist="$tmp/docs" '
   }
   {
     line = $0
-    # collect script tokens with their offsets
     ns = 0; off = 0; rest = line
     while (match(rest, /[A-Za-z0-9_.\/+-]+\.sh/)) {
       tok = substr(rest, RSTART, RLENGTH)
@@ -139,10 +137,8 @@ awk -v scriptlist="$tmp/scripts" -v flist="$tmp/docs" '
 ' > "$tmp/mentions.raw" || { echo "flag-parity: cannot read a tracked doc; refusing to report clean" >&2; exit 2; }
 sort -u "$tmp/mentions.raw" > "$tmp/mentions"
 
-# 2. keep the mentions whose flag the script does not carry
 cut -f2 "$tmp/mentions" | sort -u > "$tmp/cited"
 [ -s "$tmp/cited" ] || { echo "flag-parity: clean (no doc flags beside a script name)"; exit 0; }
-# one pass over the cited scripts: print script<TAB>flag for every flag token a script carries
 awk -v flist="$tmp/cited" '
   BEGIN { while ((getline p < flist) > 0) ARGV[ARGC++] = p; close(flist) }
   {
@@ -161,7 +157,6 @@ awk -F'\t' '
   !(($2 "\t" $3) in have) { print }
 ' "$tmp/carried" "$tmp/mentions" > "$tmp/drift"
 
-# 3. scope to the files touched
 case "$mode" in
   changed) git diff --name-only --diff-filter=ACMR "$range" > "$tmp/touched" || { echo "flag-parity: cannot diff $range" >&2; exit 2; } ;;
 esac
@@ -185,7 +180,6 @@ else
 fi
 
 if [ "$advisory" = 1 ]; then
-  # usage-header flags (leading comment block) that no doc mentions beside the script
   awk -v flist="$tmp/cited" '
     BEGIN { while ((getline p < flist) > 0) ARGV[ARGC++] = p; close(flist) }
     FNR == 1 { inhdr = 1 }

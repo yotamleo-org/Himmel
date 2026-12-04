@@ -13,10 +13,6 @@
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
-# Run the script IN PLACE (it resolves ../lanes/check.mjs + ../guardrails/lib.sh
-# via its own SCRIPT_DIR). Only the GIT REPO is a tempdir; the script keys the
-# marker off `git rev-parse --show-toplevel` and the staged set off `git
-# diff --cached`, both PWD-relative, so `cd "$R"` suffices.
 SCRIPT="$HOOKS/check-lanes-inventory.sh"
 
 # shellcheck source=scripts/lib/fixture-tempdir.sh

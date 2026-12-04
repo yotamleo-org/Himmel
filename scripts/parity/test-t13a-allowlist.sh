@@ -36,7 +36,6 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 SESSION='{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"x"}]}]}}'
 BOTH='{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"x"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"y"}]}]}}'
 
-# run_case <name> <expect PASS|FAIL> <hooks.json path> <hooks.json body>
 run_case() {
     local name="$1" expect="$2" hpath="$3" body="$4"
     local dir="$TMP_ROOT/$name"

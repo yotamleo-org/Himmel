@@ -4,7 +4,7 @@
 # rule, and run.sh driven by a stub claude and a stub bank-preflight on a throwaway git
 # repo. No model call, no VM, no live transcript.
 set -u
-export HIMMEL_BILLED_OK=1   # stub claude only; run.sh refuses a bare run
+export HIMMEL_BILLED_OK=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FVK="$HERE/fvk.py"
@@ -27,7 +27,6 @@ v=json.load(open(sys.argv[1]))
 for k in sys.argv[2].split("/"): v=v[int(k)] if isinstance(v,list) else v.get(k)
 print(json.dumps(v) if isinstance(v,(dict,list,bool)) or v is None else v)' "$1" "$2"; }
 
-# --- the frozen task sets: >= 10 golden tasks per class, every scored task keyed ---
 for cls in judge vm publisher; do
     n="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["tasks"]))' "$HERE/fixtures/tasks/$cls.json" 2>/dev/null || echo 0)"
     if [ "$n" -ge 10 ]; then pass "fixtures: $cls has $n golden tasks"; else fail "fixtures: $cls has $n golden tasks, needs 10"; fi
@@ -44,7 +43,6 @@ eq "fixtures: every judge task's substitution hits its brief" "$(python3 -c 'imp
 t=json.load(open(sys.argv[1]))["tasks"]
 print(",".join(x["id"] for x in t for o, _ in x.get("subs", []) if o not in x["brief"]) or "ok")' "$HERE/fixtures/tasks/judge.json" 2>&1)" "ok"
 
-# --- a throwaway repo: main A, PR head B, a later main commit C, a later PR commit D ---
 R="$TMP/repo"
 git init -q -b main "$R"
 git -C "$R" config user.email t@example.invalid; git -C "$R" config user.name t
@@ -72,10 +70,8 @@ json.dump(dict(judge=dict(t1=dict(truth="GO"), t2=dict(truth="NO-GO")), vm=dict(
 mkdir -p "$TMP/agents/.claude/agents"
 printf -- '---\nname: judge-ro\ndescription: read-only judge\ntools: Read, Grep, Glob, Bash\nmodel: opus\n---\nYou judge.\n' \
     >"$TMP/agents/.claude/agents/judge-ro.md"
-# run.sh reads judge-ro.md from --repo; the fixture repo carries a copy.
 mkdir -p "$R/.claude/agents"; cp "$TMP/agents/.claude/agents/judge-ro.md" "$R/.claude/agents/"
 
-# stub claude: logs argv, cwd and a tree probe; replies per model from STUB_<model>.
 cat >"$TMP/stub-claude.sh" <<'SH'
 #!/usr/bin/env bash
 model=""; prev=""; agents=""
@@ -114,7 +110,6 @@ export FVK_CLAUDE="$TMP/stub-claude.sh" FVK_PREFLIGHT="$TMP/stub-preflight.sh" S
 newlog() { rm -rf "$TMP/stublog"; mkdir -p "$TMP/stublog"; export STUB_LOG="$TMP/stublog"; }
 run() { FVK_SCRATCH="$TMP/scratch-$1" bash "$RUN" --repo "$R" --fixtures "$FX" "${@:2}"; }
 
-# --- run.sh: refusals ---
 newlog
 HIMMEL_BILLED_OK='' bash "$RUN" --class judge --out "$TMP/o0" --fixtures "$FX" --repo "$R" >/dev/null 2>&1; rc=$?
 eq "run: refuses without HIMMEL_BILLED_OK" "$rc" "2"
@@ -131,7 +126,6 @@ STUB_PREFLIGHT=SKIPPED-BANK run a --class judge --out "$TMP/o1" >/dev/null 2>&1;
 eq "run: a bank-preflight hold stops the sweep (exit 3)" "$rc" "3"
 eq "run: no claude call after a bank hold" "$(cat "$STUB_LOG/count" 2>/dev/null || echo 0)" "0"
 
-# --- run.sh: the judge sweep on frozen evidence ---
 newlog
 STUB_opus='**NO-GO**' STUB_sonnet='VERDICT: GO' run b --class judge --out "$TMP/o2" --tasks t1 >"$TMP/o2.log" 2>&1; rc=$?
 eq "judge: sweep exits 0" "$rc" "0"
@@ -205,7 +199,6 @@ newlog
 run l --class judge --out "$TMP/o12" --tasks t5 --arms keep --reps 1 >/dev/null 2>&1
 has "judge: a delta diff under a subdir is generated" "$(cat "$TMP/scratch-l/t5/sub/ok.diff" 2>&1)" "+pr-change"
 
-# --- run.sh: the vm class ---
 python3 -c 'import json,sys
 fx = sys.argv[1]
 h = fx + "/hist.jsonl"
@@ -267,7 +260,6 @@ eq "vm: a historic run that cannot be summarized stops the sweep (exit 3)" "$rc"
 if [ -e "$TMP/o15/vm/v1/keep/historic.summary.json" ]; then s=1; else s=0; fi
 eq "vm: a historic run that cannot be summarized leaves no summary" "$s" "0"
 
-# --- the proof scripts' helpers, the VM stubbed out ---
 LIB="$HERE/fixtures/tasks/vm-scripts/_lib.sh"
 # shellcheck disable=SC2016 # the inner shell expands it
 has "lib: a failed VM restore is no PASS" "$(TMPDIR="$TMP" bash -c '. "$1"; sdk() { return 1; }; vm_fresh' _ "$LIB" 2>/dev/null)" "PROOF: FAIL"
@@ -302,7 +294,6 @@ for f in sys.argv[1:]:
 print(",".join(bad) or "ok")' "$HERE"/fixtures/tasks/vm-scripts/vm-*.sh >"$TMP/early.txt"
 eq "lib: no proof script exits after a check without a failing check, nor passes the scan on any output" "$(cat "$TMP/early.txt")" "ok"
 
-# --- fvk.py: historic subagent transcripts ---
 python3 -c 'import json,sys
 with open(sys.argv[1], "w") as f:
     for i, (u, c) in enumerate([({"input_tokens":10,"output_tokens":1}, [{"type":"text","text":"Looking."}]),
@@ -331,7 +322,6 @@ eq "fvk: a call that ran and exited nonzero is still a leak; a refused call is n
 python3 "$FVK" summarize "$TMP/nope.jsonl" >/dev/null 2>&1; rc=$?
 eq "fvk: a missing file is refused" "$rc" "2"
 
-# --- fvk.py: publisher rows ---
 P="$TMP/projects"; mkdir -p "$P/s"
 python3 -c 'import json,sys
 def pub(i, page): return {"type":"assistant","message":{"id":"p%s" % i,"usage":{"input_tokens":100},"content":[{"type":"tool_use","id":"u%s" % i,"name":"Artifact","input":{"action":"publish","file_path":"/x/" + page}}]}}
@@ -351,9 +341,6 @@ eq "publisher: a missing transcript is an error row" "$(jget "$TMP/pub.json" 2/e
 eq "publisher: inline rows read only their page" "$(jget "$TMP/pub.json" 3/outcome) $(jget "$TMP/pub.json" 4/outcome)" "live not-live"
 eq "publisher: an inline row carries no child cost" "$(jget "$TMP/pub.json" 3/cost_eq)" "null"
 
-# --- fvk.py score: the decision reads flipped tasks ---
-# mk <runs> <n tasks> <fold outcome of task 0> - every keep run correct (GO), fold correct
-# except task 0.
 mk() { python3 -c 'import json,os,sys
 runs, n, f0 = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 key = {"judge": {}}

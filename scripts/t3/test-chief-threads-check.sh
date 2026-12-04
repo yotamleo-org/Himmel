@@ -23,7 +23,6 @@ esac
 STUB
 chmod +x "$T/t3"
 
-# Timestamps relative to now, in the millisecond form T3 prints (GNU or BSD date).
 ago() { date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%S.123Z 2>/dev/null || date -u -v-"$1"H +%Y-%m-%dT%H:%M:%S.123Z; }
 H1="$(ago 1)"; H2="$(ago 2)"; H3="$(ago 3)"; H4="$(ago 4)"; H5="$(ago 5)"; H30="$(ago 30)"
 

@@ -899,7 +899,7 @@
       "group": "errors",
       "sender": "scripts/cr/critic-panel.sh",
       "pin": "critic_loud_alert codex-exhausted critic-no-review",
-      "sample": "PR 6231 got no review: no critic answered on fix/himmel-11499-peer-bridge-tap-delivery (codex reason=auth); the Claude floor ran rc=1.\nHIMMEL-11499\nBlocks: the merge of PR 6231. Do: run codex login on the station, then rerun the critic panel"
+      "sample": "PR 6231 got no review: no critic answered on fix/peer-bridge-tap-delivery (codex reason=auth); the Claude floor ran rc=1.\nBlocks: the merge of PR 6231. Do: run codex login on the station, then rerun the critic panel"
     },
     {
       "kind": "doctor-fail",

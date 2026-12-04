@@ -8,27 +8,15 @@ set -u -o pipefail
 HOOK="$(cd "$(dirname "$0")" && pwd)/auto-arm-on-cap.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-# Hermetic lane/env knobs: operator overrides from the RUNNING session must not
-# change the shipped-default contract exercised below. Test 1b and individual
-# cases re-set the values they cover explicitly.
 unset ANTHROPIC_BASE_URL CODEX_PROXY_BASE_URL HERMES_ENGINE CODEX_ADAPTER CODEX_THREAD_ID
 unset AUTO_ARM_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_CACHE AUTO_ARM_STATE_DIR
 unset AUTO_ARM_CHECK_INTERVAL AUTO_ARM_MAX_CACHE_AGE AUTO_ARM_MAX_ARM_FAILURES
 unset AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS AUTO_ARM_BIN
-# Isolate the quota-gauge ledger so threshold-trip tests never pollute the
-# operator's real ~/.himmel/quota-gauge.jsonl.
 export HIMMEL_QUOTA_GAUGE_LEDGER="$TMP/quota-gauge.jsonl"
 
-# Leak guard: the real default ledger must be byte-identical
-# after the suite -- proves the override above actually isolates writes.
 REAL_LEDGER="${HOME:-}/.himmel/quota-gauge.jsonl"
 if [ -f "$REAL_LEDGER" ]; then REAL_LEDGER_BEFORE="$(wc -c < "$REAL_LEDGER" | tr -d ' ')"; else REAL_LEDGER_BEFORE="ABSENT"; fi
 
-# hermetic identity so every write_cache()/raw fixture below can
-# stamp the SAME matching account hash -- this suite is about threshold/arm
-# logic, not identity, and a dedicated account-mismatch case is added
-# separately below. Set AFTER REAL_LEDGER is captured (that leak-guard checks
-# the ambient real ledger path, not this scratch HOME).
 export HOME="$TMP/home"; mkdir -p "$HOME"
 printf '%s' '{"oauthAccount":{"accountUuid":"uuid-auto-arm-test"}}' > "$HOME/.claude.json"
 IDLIB="$(cd "$(dirname "$0")" && pwd)/../lib/usage-cache-identity.sh"
@@ -52,7 +40,7 @@ assert_rc() {
 }
 
 assert_file() {
-    local desc="$1" mode="$2" path="$3"   # mode: present|absent
+    local desc="$1" mode="$2" path="$3"
     local ok=0
     case "$mode" in
         present) [ -e "$path" ] && ok=1 ;;
@@ -78,11 +66,10 @@ assert_grep() {
     fi
 }
 
-count_glob() {  # $1 = dir, $2 = name pattern
+count_glob() {
     find "$1" -maxdepth 1 -name "$2" 2>/dev/null | wc -l | tr -d ' '
 }
 
-# Shared stub arm.
 ARM_STUB="$TMP/arm-stub.sh"
 ARM_LOG="$TMP/arm-calls.log"
 cat > "$ARM_STUB" <<'EOF'
@@ -93,7 +80,6 @@ EOF
 chmod +x "$ARM_STUB"
 
 write_cache() {
-    # $1 = path, $2 = five_hour util, $3 = seven_day util, $4 = five_hour resets_at (optional)
     local resets="${4:-2026-06-10T13:30:00+00:00}"
     cat > "$1" <<EOF
 {"five_hour":{"utilization":$2,"resets_at":"$resets"},"seven_day":{"utilization":$3,"resets_at":"2026-06-13T09:00:00+00:00"},"account":"$ACCT"}
@@ -105,7 +91,6 @@ mkdir -p "$HANDOVER_TEST_DIR"
 STDERR_LOG="$TMP/stderr.log"
 
 run_hook() {
-    # $1 = state dir, $2 = cache path; extra env via exported vars
     AUTO_ARM_STATE_DIR="$1" AUTO_ARM_CACHE="$2" \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
     HANDOVER_DIR="$HANDOVER_TEST_DIR" \
@@ -142,8 +127,6 @@ do
     assert_grep "$desc pass-through emits lane note" "non-Claude lane" "$STDERR_LOG"
 done
 
-# Removing exact proxy detection must block the claudex cases; broadening it
-# to every loopback URL must fail the unrelated/default-with-override controls.
 echo "Test 1c: claudex proxy matching at Claude seven_day 97%"
 for spec in \
     'default|http://127.0.0.1:8317||0' \
@@ -178,8 +161,6 @@ EOF
 done
 rm -f "$ARM_LOG"
 
-# the z.ai lane matches by host, not by substring. A URL that only
-# CONTAINS api.z.ai (path, query, lookalike host, userinfo) is the Claude bank.
 echo "Test 1d: z.ai host matching at Claude seven_day 97%"
 for spec in \
     'real|https://api.z.ai/api/anthropic|0' \
@@ -238,7 +219,6 @@ assert_rc "tripped run exits 2 (one-shot block)" 2 $?
 assert_file "arm stub invoked" present "$ARM_LOG"
 assert_grep "arm invoked with --time smart" "--time smart" "$ARM_LOG"
 assert_grep "arm invoked with --handover" "--handover" "$ARM_LOG"
-# The --handover argument must point at a real file.
 handover_arg=$(sed -E 's/.*--handover ([^ ]+).*/\1/' "$ARM_LOG" | head -1)
 assert_file "snapshot passed to arm exists" present "$handover_arg"
 snap_count=$(count_glob "$HANDOVER_TEST_DIR" 'auto-arm-status-*.md')
@@ -263,7 +243,7 @@ else
 fi
 
 echo "Test 5: one-shot — second run in same cap window is a quiet pass"
-rm -f "$S/auto-arm-last-check"   # defeat the throttle, keep the fired marker
+rm -f "$S/auto-arm-last-check"
 rm -f "$ARM_LOG"
 run_hook "$S" "$C"
 assert_rc "post-fire run exits 0" 0 $?
@@ -351,7 +331,6 @@ echo "Test 8: arm dedup (rc=3, already armed) — fired marker + one-shot block 
 S="$TMP/s8"; mkdir -p "$S"
 C="$TMP/c8.json"; write_cache "$C" 95 14
 rm -f "$ARM_LOG"
-# Seed a stale failcount for this exact window key — success must clear it.
 printf '2' > "$S/auto-arm-failcount-five_hour-2026-06-10T13-30-00-00-00"
 AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" ARM_STUB_RC=3 \
@@ -413,7 +392,7 @@ run_hook "$S" "$C"
 assert_rc "util==threshold run exits 2" 2 $?
 rm -f "$ARM_LOG"
 
-echo "Test 13b: out-of-range AUTO_ARM_THRESHOLD falls back to 90 (HIMMEL-1278) — 970 must still trip at 95%"
+echo "Test 13b: out-of-range AUTO_ARM_THRESHOLD falls back to 90 — 970 must still trip at 95%"
 S="$TMP/s13b"; mkdir -p "$S"
 C="$TMP/c13b.json"; write_cache "$C" 95 14
 AUTO_ARM_THRESHOLD=970 run_hook "$S" "$C"
@@ -485,18 +464,12 @@ AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" \
 assert_rc "fallback-lib run exits 0 (below threshold, hook functional)" 0 $?
 assert_file "throttle marker written (hook ran past the lib source)" present "$S/auto-arm-last-check"
 
-# ─── Stale-cache escalation (wedged-statusline seam) ─────────
-# Frozen cache file with an ancient mtime + live hook invocations. All
-# guarded on touch -d support (same as Test 6).
 if touch -d '@1' "$TMP/probe-touch" 2>/dev/null; then
 
 echo "Test 17: wedged statusline — 3rd consecutive stale check safety-arms (utilization-independent)"
 S="$TMP/s17"; mkdir -p "$S"
 H17="$TMP/handovers17"; mkdir -p "$H17"
 rm -f "$ARM_LOG"
-# LOW utilization on purpose: escalation keys on cache AGE, not on the
-# (untrusted) frozen percentages. Default resets_at (2026-06-10) is past
-# -> the +5h fallback slot.
 C="$TMP/c17.json"; write_cache "$C" 30 14
 touch -d '@1' "$C"
 run_hook "$S" "$C"
@@ -543,9 +516,6 @@ else
 fi
 
 echo "Test 17b: 4th check after escalation (no session_id) — no re-arm, dedup skip is VISIBLE (exit 1, shared-notice note)"
-# No payload -> sid degrades to nosession -> every session shares ONE
-# marker key, so the skip must not be a quiet exit 0 (exit-0 stderr is
-# discarded by the harness; siblings would be suppressed invisibly).
 rm -f "$S/auto-arm-last-check" "$ARM_LOG"
 AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
@@ -563,11 +533,6 @@ else
 fi
 
 echo "Test 17c: AUTO_ARM_SAFETY_CHILD=1 — the stale escalation warns ONCE and does NOT arm"
-# The depth limit. A session relaunched BY a stale safety arm carries the mark
-# in its env; when its own cache wedges the same way, escalating again is what
-# turned one wedge into a chain of self-arming +5h sessions. AUTO_ARM_STALE_MIN_CHECKS=1
-# so the streak bound is met on the first check — the suppression sits AFTER it,
-# and this case is about what happens once escalation is genuinely due.
 S17C="$TMP/s17c"; mkdir -p "$S17C"
 H17C="$TMP/handovers17c"; mkdir -p "$H17C"
 rm -f "$ARM_LOG"
@@ -598,8 +563,6 @@ else
     echo "  FAIL  suppression consumes the one-shot marker (got $stale_markers)"
     fail=$((fail+1))
 fi
-# The THRESHOLD path is untouched: a real, MEASURED cap crossing must still arm
-# for a safety child — the depth limit only bounds inference off a wedged cache.
 rm -f "$ARM_LOG" "$S17C/auto-arm-last-check"
 C17D="$TMP/c17d.json"; write_cache "$C17D" 95 14
 AUTO_ARM_SAFETY_CHILD=1 AUTO_ARM_STATE_DIR="$S17C" AUTO_ARM_CACHE="$C17D" \
@@ -690,7 +653,7 @@ S="$TMP/s22"; mkdir -p "$S"
 rm -f "$ARM_LOG"
 C="$TMP/c22.json"; write_cache "$C" 30 14
 touch -d '@1' "$C"
-run_hook_sid() {  # $1 = state dir, $2 = cache, $3 = session id, $4 = arm stub rc (optional)
+run_hook_sid() {
     printf '{"session_id":"%s"}\n' "$3" | \
     AUTO_ARM_STATE_DIR="$1" AUTO_ARM_CACHE="$2" AUTO_ARM_STALE_MIN_CHECKS=1 \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" ARM_STUB_RC="${4:-0}" \
@@ -703,9 +666,6 @@ rm -f "$S/auto-arm-last-check"
 run_hook_sid "$S" "$C" "session-alpha-0001"
 assert_rc "session A re-check — one-shot held (exit 0)" 0 $?
 rm -f "$S/auto-arm-last-check" "$ARM_LOG"
-# Session B under the same frozen mtime: the arm dedups at the scheduler
-# (rc=3 = already armed). Dedup counts as ARMED — B is notified
-# on stderr but NOT blocked (the safety net already exists).
 run_hook_sid "$S" "$C" "session-beta-0002" 3
 assert_rc "session B under the same wedge allowed (dedup = armed, exit 0)" 0 $?
 assert_grep "session B dedup note says ALREADY armed" "ALREADY armed" "$STDERR_LOG"
@@ -748,10 +708,10 @@ S="$TMP/s24"; mkdir -p "$S"
 rm -f "$ARM_LOG"
 C="$TMP/c24.json"; write_cache "$C" 30 14
 touch -d '@1' "$C"
-run_hook "$S" "$C"   # 1st REAL check: counter -> 1, throttle marker written
-run_hook "$S" "$C"   # throttled
-run_hook "$S" "$C"   # throttled
-run_hook "$S" "$C"   # throttled
+run_hook "$S" "$C"
+run_hook "$S" "$C"
+run_hook "$S" "$C"
+run_hook "$S" "$C"
 assert_rc "burst run exits 0 (throttled)" 0 $?
 count_val=$(cat "$S/auto-arm-stale-count" 2>/dev/null || echo missing)
 if [ "$count_val" = "1" ]; then
@@ -768,7 +728,7 @@ S="$TMP/s25"; mkdir -p "$S"
 rm -f "$ARM_LOG"
 C="$TMP/c25.json"; write_cache "$C" 30 14
 touch -d '@1' "$C"
-mkdir -p "$S/auto-arm-stale-count"   # directory-as-file: the counter redirect fails portably (incl. Windows)
+mkdir -p "$S/auto-arm-stale-count"
 run_hook "$S" "$C"
 assert_rc "counter-unpersistable run escalates immediately (exit 2)" 2 $?
 assert_grep "WARN names the unpersistable counter" "cannot persist stale counter" "$STDERR_LOG"
@@ -779,7 +739,6 @@ S="$TMP/s26"; mkdir -p "$S"
 rm -f "$ARM_LOG"
 C="$TMP/c26.json"; write_cache "$C" 30 14
 touch -d '@1' "$C"
-# Collide with the deterministic marker path: mtime=1 + no payload -> sid "nosession".
 mkdir -p "$S/auto-arm-stale-escalated-1-nosession"
 AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" AUTO_ARM_STALE_MIN_CHECKS=1 \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
@@ -807,8 +766,6 @@ S="$TMP/s27"; mkdir -p "$S"
 rm -f "$ARM_LOG"
 C="$TMP/c27.json"; write_cache "$C" 30 14
 touch -d '@1' "$C"
-# Orphan from a killed process (fixed pre-fix name AND a per-PID name),
-# older than the 8-day sweep bound — the widened glob must catch both.
 touch "$S/auto-arm-sid-out" "$S/auto-arm-sid-out.99999"
 touch -d '@1' "$S/auto-arm-sid-out" "$S/auto-arm-sid-out.99999"
 run_hook_sid "$S" "$C" "session-gamma-0003"
@@ -823,11 +780,6 @@ else
     echo "  FAIL  sid temp file deleted after the read (got $sid_left left)"
     fail=$((fail+1))
 fi
-
-# --- Stale-cache safety arm picks the binding bank -------------
-# The stale slot must consider BOTH windows and target the binding (exhausted)
-# bank's reset, not a hardcoded five_hour. A candidate is a window whose
-# utilization >= threshold AND whose resets_at lands in (now+120s, now+24h].
 
 echo "Test 42: stale cache -- seven_day util high + reset in range, five_hour low -> arm targets seven_day reset"
 S="$TMP/s42"; mkdir -p "$S"
@@ -848,8 +800,6 @@ assert_grep "WARN names the seven_day resets_at source" "stale cache seven_day r
 echo "Test 43: both banks >= threshold + resets in range -> the LATER reset wins (time-based, not name-based)"
 S="$TMP/s43"; mkdir -p "$S"
 rm -f "$ARM_LOG"
-# five_hour reset is the LATER one here -> it must win, proving the pick is by
-# latest reset, not by window iteration order.
 five_iso=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%S+00:00"))')
 seven_iso=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00"))')
 five_hhmm=$(python3 -c 'import datetime,sys; print(datetime.datetime.fromisoformat(sys.argv[1]).astimezone().strftime("%H:%M"))' "$five_iso")
@@ -886,13 +836,9 @@ else
     pass=$((pass+1))
 fi
 
-echo "Test 45: corrupt seven_day utilization (leaked timestamp, HIMMEL-625) -> not a candidate; falls back"
+echo "Test 45: corrupt seven_day utilization (leaked timestamp) -> not a candidate; falls back"
 S="$TMP/s45"; mkdir -p "$S"
 rm -f "$ARM_LOG"
-# seven_day utilization is a leaked epoch (~1.78e9): >= threshold numerically
-# but garbage. Without the sanity ceiling the corrupt bank would be elected
-# (its reset is in range, 2h out) and the safety arm dragged to it; with the
-# ceiling there is NO candidate and the slot is the now+5h fallback.
 seven_iso=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00"))')
 seven_hhmm=$(python3 -c 'import datetime,sys; print(datetime.datetime.fromisoformat(sys.argv[1]).astimezone().strftime("%H:%M"))' "$seven_iso")
 C="$TMP/c45.json"
@@ -915,9 +861,6 @@ fi
 echo "Test 46: five_hour binding, seven_day LOW util with a LATER in-range reset -> arm stays at five_hour (AC: a 5h trip never arms at the weekly reset)"
 S="$TMP/s46"; mkdir -p "$S"
 rm -f "$ARM_LOG"
-# Mirror of Test 42 with utils swapped: seven_day is below threshold so it must
-# be filtered out EVEN THOUGH its reset is later and in range — pins the
-# threshold-filter-before-reset-pick order (the exact bug class this guards).
 five_iso=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00"))')
 seven_iso=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%S+00:00"))')
 five_hhmm=$(python3 -c 'import datetime,sys; print(datetime.datetime.fromisoformat(sys.argv[1]).astimezone().strftime("%H:%M"))' "$five_iso")
@@ -944,17 +887,12 @@ else
     echo "  SKIP  Tests 17-27 (touch -d unsupported on this platform)"
 fi
 
-# ─── threshold-trip: failcount unpersistable + mktemp fallback ───────────
-# These tests (#422, #427) cover the threshold-trip code path, NOT the
-# stale-cache path above. No touch -d needed — they use a fresh cache.
-
 echo "Test 28: unpersistable counter — escalation message says 'single observation' not 'N consecutive times'"
 S="$TMP/s28"; mkdir -p "$S"
 H28="$TMP/handovers28"; mkdir -p "$H28"
 C="$TMP/c28.json"; write_cache "$C" 95 14
-# Pre-create failcount as a directory — printf > dir fails portably.
 window_key_part="five_hour-2026-06-10T13-30-00-00-00"
-mkdir -p "$S/auto-arm-failcount-${window_key_part}"  # directory, not file — write fails
+mkdir -p "$S/auto-arm-failcount-${window_key_part}"
 rm -f "$ARM_LOG"
 AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" ARM_STUB_RC=4 \
@@ -969,21 +907,17 @@ fi
 rm -rf "$S/auto-arm-failcount-${window_key_part}"
 
 echo "Test 29: both snapshot dirs unwritable — mktemp fallback; warn message contains 'will NOT auto-arm' on total failure"
-# Compile-time check: verify the source contains the expected warn text.
 assert_grep "T29a source contains 'will NOT auto-arm' in warn" "will NOT auto-arm" "$HOOK"
-# Runtime: block both preferred dirs, let mktemp succeed; arm still proceeds.
 S29="$TMP/s29"; mkdir -p "$S29"
 H29="$TMP/handovers29-no-such-dir"
 C="$TMP/c29.json"; write_cache "$C" 95 14
 fired_key_29="five_hour-2026-06-10T13-30-00-00-00-nosession"
-# Pre-create snapshot target as a directory — write_snapshot will fail.
 mkdir -p "$S29/auto-arm-status-${fired_key_29}.md"
 rm -f "$ARM_LOG"
 AUTO_ARM_STATE_DIR="$S29" AUTO_ARM_CACHE="$C" \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
     HANDOVER_DIR="$H29" CLAUDE_PROJECT_DIR="" \
     bash "$HOOK" </dev/null >/dev/null 2>"$STDERR_LOG" || true
-# mktemp in /tmp should succeed on all platforms — arm still called.
 if [ -f "$ARM_LOG" ]; then
     echo "  PASS  T29 mktemp fallback — arm proceeded despite both preferred snapshot paths blocked"
     pass=$((pass+1))
@@ -992,13 +926,7 @@ else
 fi
 rm -rf "$S29/auto-arm-status-${fired_key_29}.md"
 
-# ─── Null utilization in the threshold-trip python block ─────
-# Fresh cache, threshold check path (NOT the stale path above). These cover
-# the statusline PR #2 null-field guard: key absent = schema drift (silent
-# skip); key present but null = UNKNOWN (warn + skip that window); all null
-# = MALFUNCTION exit 1.
-
-echo "Test 30: null utilization on one window, other below threshold (HIMMEL-279) — warn + quiet no-op (below threshold)"
+echo "Test 30: null utilization on one window, other below threshold — warn + quiet no-op (below threshold)"
 S="$TMP/s30"; mkdir -p "$S"
 C="$TMP/c30.json"
 printf '{"five_hour":{"utilization":null,"resets_at":"2026-06-10T13:30:00+00:00"},"seven_day":{"utilization":30,"resets_at":"2026-06-13T09:00:00+00:00"},"account":"%s"}' "$ACCT" > "$C"
@@ -1006,7 +934,6 @@ rm -f "$ARM_LOG"
 run_hook "$S" "$C"
 assert_rc "null-one-below-threshold exits 0 (no arm)" 0 $?
 assert_file "no arm call when below threshold despite one null" absent "$ARM_LOG"
-# The warn about null must appear in stderr so the operator sees it.
 if grep -q "null" "$STDERR_LOG" 2>/dev/null; then
     echo "  PASS  null-window warning surfaced on stderr"
     pass=$((pass+1))
@@ -1015,7 +942,7 @@ else
     fail=$((fail+1))
 fi
 
-echo "Test 31: null utilization on one window, other above threshold (HIMMEL-279) — warn + still ARM"
+echo "Test 31: null utilization on one window, other above threshold — warn + still ARM"
 S="$TMP/s31"; mkdir -p "$S"
 C="$TMP/c31.json"
 printf '{"five_hour":{"utilization":null,"resets_at":"2026-06-10T13:30:00+00:00"},"seven_day":{"utilization":95,"resets_at":"2026-06-13T09:00:00+00:00"},"account":"%s"}' "$ACCT" > "$C"
@@ -1032,7 +959,7 @@ else
 fi
 rm -f "$ARM_LOG"
 
-echo "Test 32: BOTH windows null (HIMMEL-279) — MALFUNCTION exit 1, NOT quiet no-op"
+echo "Test 32: BOTH windows null — MALFUNCTION exit 1, NOT quiet no-op"
 S="$TMP/s32"; mkdir -p "$S"
 C="$TMP/c32.json"
 printf '{"five_hour":{"utilization":null,"resets_at":"2026-06-10T13:30:00+00:00"},"seven_day":{"utilization":null,"resets_at":"2026-06-13T09:00:00+00:00"},"account":"%s"}' "$ACCT" > "$C"
@@ -1042,11 +969,6 @@ assert_rc "both-null exits 1 (MALFUNCTION, not silent)" 1 $?
 assert_file "no arm call on all-null signal" absent "$ARM_LOG"
 assert_grep "MALFUNCTION surfaced for all-null cache" "MALFUNCTION" "$STDERR_LOG"
 
-# ─── Out-of-range utilization (a leaked epoch timestamp) ─────
-# Fresh cache, threshold-trip python path. The statusline writer leaked a
-# Unix epoch (1782696700 ~ 1.78e9) into five_hour.utilization on 2026-06-29;
-# the watchdog armed a spurious resume because 1.78e9 >= 90. An out-of-range
-# numeric must be treated as UNKNOWN (like null), never as a cap.
 LEAKED_TS=1782696700
 
 echo "Test 33: leaked-timestamp utilization on five_hour, seven_day normal (the 2026-06-29 incident) — UNKNOWN, no spurious arm"
@@ -1087,7 +1009,6 @@ assert_file "no arm on a negative utilization" absent "$ARM_LOG"
 assert_grep "negative value travels the out-of-range warn path" "out of plausible range" "$STDERR_LOG"
 
 echo "Test 37: utilization exactly at SANITY_MAX (1000) is IN range — still a real cap, trips"
-# Pins the inclusive ceiling: a future <= -> < or 1000 -> 100 drift breaks this.
 S="$TMP/s37"; mkdir -p "$S"
 C="$TMP/c37.json"; write_cache "$C" 1000 30
 rm -f "$ARM_LOG"
@@ -1114,9 +1035,6 @@ assert_rc "real over-100 overage still trips (exits 2)" 2 $?
 assert_file "arm called on a 150% overage" present "$ARM_LOG"
 rm -f "$ARM_LOG"
 
-# --- Account-mismatched cache -- same quiet no-op as a missing
-# or unparseable cache (Tests 9-11); this watchdog fails OPEN and must never
-# arm on a number it cannot attribute to the current session's account.
 echo "Test 39b: account-mismatched cache -- quiet no-op (fail-open, no arm)"
 S="$TMP/s39b"; mkdir -p "$S"
 C="$TMP/c39b.json"; write_cache "$C" 99 99
@@ -1130,22 +1048,16 @@ HOME="$HOME_B" AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" \
 assert_rc "account-mismatched cache run exits 0" 0 $?
 assert_file "no arm call on account mismatch" absent "$ARM_LOG"
 
-# --- The validated bank lift raises the trip point to 100 -------
-# Fixture lift file + a cache whose seven_day reset is in the FUTURE (the shared
-# write_cache fixture's 2026-06-13 reset is long past, so usage_lift_valid would
-# reject it). Never the operator's real lift file.
 LIFT_NOW="$(date +%s)"
-# GNU date takes -d "@epoch", BSD date takes -r epoch; try both so macOS gets a stamp too.
 LIFT_RESET="$(date -u -d "@$((LIFT_NOW + 259200))" +%Y-%m-%dT%H:%M:%S+00:00 2>/dev/null || date -u -r "$((LIFT_NOW + 259200))" +%Y-%m-%dT%H:%M:%S+00:00 2>/dev/null)"
 if [ -z "$LIFT_RESET" ]; then
     echo "FATAL: could not build the lift fixture reset stamp (neither GNU nor BSD date form worked)" >&2
     exit 1
 fi
 LIFT_FILE="$TMP/lift-fixture.json"
-# Hermetic: an operator's exported values must not steer the lift cases.
 unset CADENCE_USAGE_MAX_PCT USAGE_LIFT_FILE
 
-write_lift_cache() {  # $1 path, $2 five_hour util, $3 seven_day util
+write_lift_cache() {
     cat > "$1" <<EOF2
 {"five_hour":{"utilization":$2,"resets_at":"$LIFT_RESET"},"seven_day":{"utilization":$3,"resets_at":"$LIFT_RESET"},"account":"$ACCT"}
 EOF2
@@ -1158,7 +1070,6 @@ write_lift() {
     chmod 600 "$LIFT_FILE"
 }
 
-# $1 label, $2 five util, $3 seven util, $4 expected rc, $5 arm log expectation
 lift_case() {
     local label="$1" fh="$2" sd="$3" want_rc="$4" want_arm="$5" S C
     S="$TMP/s4948-$label"; mkdir -p "$S"
@@ -1170,7 +1081,7 @@ lift_case() {
     rm -f "$ARM_LOG"
 }
 
-echo "Test 51: HIMMEL-4948 valid lift at seven_day 97 with threshold 97 — NO arm"
+echo "Test 51: valid lift at seven_day 97 with threshold 97 — NO arm"
 write_lift "$((LIFT_NOW + 100000))" "$ACCT" false
 lift_case lift-valid-97 9 97 0 absent
 
@@ -1224,7 +1135,6 @@ assert_rc "explicit CADENCE_USAGE_MAX_PCT: five_hour 97 trips (exit 2)" 2 $?
 assert_file "explicit CADENCE_USAGE_MAX_PCT: arm called" present "$ARM_LOG"
 rm -f "$ARM_LOG"
 
-# --- Leak guard -- real ledger untouched by the suite -----------
 echo "Test 40: quota-gauge ledger isolation -- real ~/.himmel/quota-gauge.jsonl untouched"
 if [ -f "$REAL_LEDGER" ]; then REAL_LEDGER_AFTER="$(wc -c < "$REAL_LEDGER" | tr -d ' ')"; else REAL_LEDGER_AFTER="ABSENT"; fi
 if [ "$REAL_LEDGER_BEFORE" = "$REAL_LEDGER_AFTER" ]; then
@@ -1235,12 +1145,6 @@ else
     fail=$((fail+1))
 fi
 
-# --- Positive-write guard -- keeps Test 40 non-vacuous ----------
-# quota_gauge_note_claude is fail-open/silent (auto-arm-on-cap.sh header): if the
-# whole write path ever dies (sourcing fails, append silently errors) NO ledger
-# is written -- neither real nor isolated -- and Test 40 would pass vacuously.
-# Assert the isolated ledger actually accumulated writes so a dead write path
-# fails loudly instead of masquerading as "no leak".
 echo "Test 41: isolated ledger received writes -- leak-guard was actually exercised"
 if [ -s "$HIMMEL_QUOTA_GAUGE_LEDGER" ]; then
     echo "  PASS  isolated ledger got writes: $(wc -c < "$HIMMEL_QUOTA_GAUGE_LEDGER" | tr -d ' ') bytes"

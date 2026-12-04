@@ -4,7 +4,7 @@
 import { acquireLock } from "../lock";
 
 const [path, startAt] = process.argv.slice(2);
-while (Date.now() < Number(startAt)) { /* spin to a common start */ }
+while (Date.now() < Number(startAt)) { }
 const l = acquireLock(path) as unknown;
 const won = !!l && !(typeof l === "object" && "busy" in (l as object));
 console.log(won ? "won" : "lost");

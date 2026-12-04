@@ -448,7 +448,7 @@ for n in top_names:
         try:
             with open(os.path.join(bucket, n), encoding="utf-8") as fh:
                 doc = json.load(fh)
-            rows = doc.get("workers", doc.get("legs"))
+            rows = doc.get("workers")
             if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
                 raise ValueError
             manifests[stem] = rows

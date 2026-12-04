@@ -15,16 +15,9 @@ import {
   validateMarkdown, validateJsonlText,
 } from './validate-lesson.mjs';
 
-// Eligible = not yet resolved (excludes superseded/invalidated) — a subset
-// of validate-lesson's STATUSES enum, kept literal since "eligible for
-// audit" is a narrower, sample-audit-specific concept.
 const ELIGIBLE_STATUSES = ['active', 'unverified'];
 
-// --- Small utils ---
 const stripBom = (s) => (s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s);
-// NOTE: reads strip a UTF-8 BOM and apply never re-writes it — an edited
-// origin file is BOM-normalized as a side effect (intentional; at-rest
-// validation reads through stripBom too, so round-trips stay stable).
 const readText = (filePath) => stripBom(readFileSync(filePath, 'utf8'));
 const nowIso = () => new Date().toISOString();
 
@@ -38,8 +31,6 @@ function yamlScalar(v) {
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
-// Deterministic PRNG (mulberry32) so a given --seed always yields the same
-// sample over a given sorted population.
 function mulberry32(seed) {
   let t = seed >>> 0;
   return function rng() {
@@ -66,7 +57,6 @@ function byIdThenFile(a, b) {
   return a.origin.file < b.origin.file ? -1 : 1;
 }
 
-// --- Line-preserving text editing (byte-precision for untouched lines) ---
 function splitLinesPreserving(text) {
   const parts = text.split(/(\r\n|\n)/);
   const lines = [];
@@ -75,11 +65,6 @@ function splitLinesPreserving(text) {
 }
 const joinLinesPreserving = (lines) => lines.map((l) => l.content + l.eol).join('');
 
-// --- Record extraction (shared by sample + apply's preflight) ---
-// Returns { records: [{ record, origin: { file, carrier } }], malformed }.
-// malformed counts JSON lines that failed to parse (validate-lesson.mjs is
-// the gate for malformed records; this tool reads well-formed ones out of
-// already-validated artifacts, but skips are COUNTED, never silent).
 function extractRecordsFromText(filePath, text) {
   const ext = extname(filePath).toLowerCase();
   const records = [];
@@ -116,7 +101,6 @@ function extractRecords(filePath) {
   return extractRecordsFromText(filePath, readText(filePath));
 }
 
-// --- CLI arg parsing ---
 function parseArgs(args, { flags = [], valueFlags = [] } = {}) {
   const out = { _: [] };
   for (let i = 0; i < args.length; i++) {
@@ -157,7 +141,6 @@ See docs/internals/lesson-audit.md for the full runbook.
 `;
 }
 
-// --- sample ---
 function cmdSample(args) {
   const parsed = parseArgs(args, {
     flags: ['include-audited', 'allow-small', 'help'],
@@ -191,8 +174,6 @@ function cmdSample(args) {
     let invalid = 0;
     for (const { record, origin } of extraction.records) {
       if (!record || typeof record !== 'object' || Array.isArray(record) || !record.id) { idless++; continue; }
-      // At-rest validation: invalid records are visible contamination —
-      // counted and excluded from the population, never sampled silently.
       if (validateRecord(record).length) { invalid++; continue; }
       if (!ELIGIBLE_STATUSES.includes(record.status)) continue;
       if (record.audit && !parsed['include-audited']) continue;
@@ -233,7 +214,6 @@ function cmdSample(args) {
   return 0;
 }
 
-// --- apply ---
 function findAuditFenceRange(lines) {
   const headingIdx = lines.findIndex((l) => /^## Lessons\s*$/.test(l.content));
   if (headingIdx === -1) return null;
@@ -245,8 +225,6 @@ function findAuditFenceRange(lines) {
   if (fenceOpen === -1) return null;
   let fenceClose = -1;
   for (let i = fenceOpen + 1; i < lines.length; i++) {
-    // Bound at the next h2 — mirrors extractLessonsJsonl's sectioning so the
-    // two boundary scanners agree on malformed docs (unclosed fence, etc.).
     if (/^## /.test(lines[i].content)) break;
     if (/^```\s*$/.test(lines[i].content)) { fenceClose = i; break; }
   }
@@ -268,8 +246,6 @@ function applyJsonlLineEditsInRange(lines, editsById, start, end) {
   }
 }
 
-// Inserts a nested `audit:` mapping at the end of the existing `lesson:`
-// frontmatter block, matching that block's own indent style.
 function insertAuditIntoFrontmatter(lines, auditObj) {
   if (lines[0]?.content !== '---') return null;
   let closingIdx = -1;
@@ -300,9 +276,6 @@ function insertAuditIntoFrontmatter(lines, auditObj) {
     if (indent <= lessonIndent) { end = i; break; }
   }
 
-  // Idempotence: if the lesson block already carries an audit: mapping
-  // (e.g. a re-run after a partial apply, or --include-audited), replace
-  // it instead of appending a duplicate key.
   const out0 = lines.slice();
   for (let i = lessonIdx + 1; i < end; i++) {
     const m2 = out0[i].content.match(/^(\s*)audit:\s*$/);
@@ -344,16 +317,8 @@ function validateFileAtRest(filePath, text) {
   return all.length ? all.join('; ') : null;
 }
 
-// Codes Windows raises when it refuses rename-over-existing / unlink of a
-// busy or read-only target. Anything else is unexpected — rethrow WITHOUT
-// touching the original file.
 const WIN_RENAME_CODES = ['EPERM', 'EBUSY', 'EEXIST', 'ENOTEMPTY', 'EACCES'];
 
-// Test-only fault injection (SAMPLE_AUDIT_FAULT_WRITE_ONCE=<basename>):
-// forces the FIRST atomicWrite touching that basename to throw, so the test
-// suite can exercise the phase-3 failure accounting + restore deterministically
-// (no cross-platform fs trick forces a mid-loop write failure reliably — e.g.
-// Windows renames straight over read-only targets). Never set in production.
 let testFaultFired = false;
 
 function atomicWrite(filePath, content) {
@@ -368,31 +333,25 @@ function atomicWrite(filePath, content) {
   try {
     writeFileSync(tmp, content, 'utf8');
   } catch (e) {
-    // No destructive action has been taken — the original is untouched.
     throw new Error(`could not write temp file ${tmp}: ${e.message}`);
   }
   try {
     renameSync(tmp, filePath);
   } catch (e) {
     if (!WIN_RENAME_CODES.includes(e.code)) {
-      // Unexpected failure class: clean up our temp, never unlink the original.
-      try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
+      try { unlinkSync(tmp); } catch { }
       throw e;
     }
-    // Windows rename-over-existing refusal: unlink the target, retry the rename.
-    try { unlinkSync(filePath); } catch { /* best-effort */ }
+    try { unlinkSync(filePath); } catch { }
     try {
       renameSync(tmp, filePath);
     } catch (e2) {
-      // Double failure: the original path may now be unlinked. Recover by
-      // writing the content directly (we still hold it in memory); only if
-      // THAT also fails, surface the surviving temp as the recovery file.
       try {
         writeFileSync(filePath, content, 'utf8');
       } catch {
         throw new Error(`atomic write failed for ${filePath} — content preserved in ${tmp}: ${e2.message}`);
       }
-      try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
+      try { unlinkSync(tmp); } catch { }
     }
   }
 }
@@ -421,8 +380,6 @@ function cmdApply(args) {
     return 2;
   }
 
-  // Duplicate worksheet ids are a malformed worksheet — refuse outright
-  // rather than last-write-wins.
   const seenIds = new Set();
   for (const e of entries) {
     if (!e || !e.id) continue;
@@ -463,10 +420,7 @@ function cmdApply(args) {
     byFile.set(e.origin.file, list);
   }
 
-  // Phase 1: preflight + stage. Read every origin, verify every targeted id
-  // still resolves (id + carrier + claim), and build the new content for ALL
-  // files in memory. Any failure here aborts before a single disk write.
-  const staged = []; // { file, originalText, newText }
+  const staged = [];
   let appliedRecords = 0;
   for (const [file, fileEntries] of byFile) {
     let originalText;
@@ -532,9 +486,6 @@ function cmdApply(args) {
     staged.push({ file, originalText, newText: joinLinesPreserving(lines) });
   }
 
-  // Phase 2: at-rest validation of every staged result IN MEMORY, so a
-  // validation failure — including pre-existing corruption elsewhere in a
-  // touched file — aborts before any disk write.
   for (const s of staged) {
     const invalid = validateFileAtRest(s.file, s.newText);
     if (invalid) {
@@ -543,9 +494,6 @@ function cmdApply(args) {
     }
   }
 
-  // Phase 3: write. Per-file atomic; the read-back re-validation is kept as
-  // a belt over phase 2. A mid-loop failure restores that file and prints an
-  // explicit accounting of what was / wasn't touched.
   const applied = [];
   for (let i = 0; i < staged.length; i++) {
     const { file, originalText, newText } = staged[i];
@@ -582,7 +530,6 @@ function cmdApply(args) {
   return 0;
 }
 
-// --- gate ---
 function cmdGate(args) {
   const parsed = parseArgs(args, { flags: ['allow-small', 'help'], valueFlags: ['verdicts', 'threshold'] });
   if (parsed.error) { process.stderr.write(`sample-audit gate: ${parsed.error}\n${usage()}`); return 2; }
@@ -627,7 +574,6 @@ function cmdGate(args) {
   return precision >= threshold ? 0 : 1;
 }
 
-// --- main ---
 function main(argv) {
   const [verb, ...rest] = argv;
   if (!verb) { process.stderr.write(usage()); return 2; }

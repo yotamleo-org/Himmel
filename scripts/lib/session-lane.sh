@@ -14,11 +14,6 @@ session_lane_signal() {
     fi
     if [ -n "${HERMES_ENGINE:-}" ]; then echo "HERMES_ENGINE set"; return 0; fi
     if [ -n "${CODEX_ADAPTER:-}" ]; then echo "CODEX_ADAPTER set"; return 0; fi
-    # NOTE: CODEX_COMPANION_SESSION_ID is deliberately NOT a lane signal - the
-    # codex-companion PLUGIN exports it into every Claude session where it is
-    # installed (observed live in a plain Fable session), so keying on it would
-    # silently disable the watchdog machine-wide. CODEX_THREAD_ID is only set
-    # inside a real codex runtime.
     if [ -n "${CODEX_THREAD_ID:-}" ]; then echo "CODEX_THREAD_ID set"; return 0; fi
     if [ -n "${ANTIGRAVITY_AGENT:-}" ]; then echo "ANTIGRAVITY_AGENT set"; return 0; fi
     return 1

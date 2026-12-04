@@ -59,8 +59,6 @@ const MAX_BODY_CHARS = 6000;
 const MAX_HTML_CHARS = 200000;
 const FEEDS_FILE = ".feed-clip-feeds";
 const SEEN_FILE = ".feed-clip-seen.jsonl";
-// Login-walled hosts (scripts/web/walled-hosts.conf): a plain fetch gets a wall,
-// not a feed. They are fetched with scripts/web/fetch-url.sh, never here.
 const WALLED_HOSTS = ["x.com", "twitter.com", "mobile.twitter.com", "instagram.com", "reddit.com", "redd.it"];
 
 const USAGE = "Usage: node feed-clip.mjs [--vault <path>] [--feeds <file>] [--cap <n>] [--dry-run]";
@@ -149,7 +147,6 @@ function loadSeen(path) {
       const r = JSON.parse(line);
       if (r && r.feed && r.id) seen.add(seenKey(r.feed, r.id));
     } catch {
-      /* a truncated line is not a record */
     }
   }
   return { seen, needsNewline: text !== "" && !text.endsWith("\n") };
@@ -317,7 +314,7 @@ function linkOf(block) {
 }
 
 function cleanLink(raw, base) {
-  if (!raw.trim()) return ""; // an empty href would resolve to the feed URL itself
+  if (!raw.trim()) return "";
   try {
     const u = new URL(raw.trim(), base);
     return u.protocol === "http:" || u.protocol === "https:" ? u.href : "";

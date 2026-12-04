@@ -12,7 +12,7 @@ fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi; }
-has() { # <name> <needle> <haystack>
+has() {
     case "$3" in *"$2"*) pass "$1" ;; *) fail "$1 (no '$2' in: $3)" ;; esac
 }
 
@@ -27,7 +27,6 @@ mkdir -p "$WORK/emptyroot" "$WORK/himmelcfg"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 export GH_READ_ENV_ROOT="$WORK/emptyroot" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$WORK/himmelcfg"
 
-# Scratch repo: bare origin + clone; PR 7 head = one commit adding test-a.sh.
 git init -q --bare "$WORK/origin.git"
 git clone -q "$WORK/origin.git" "$WORK/repo" 2>/dev/null
 ( cd "$WORK/repo" && echo base > f && git add f && git commit -qm base && git push -q origin main \
@@ -35,7 +34,6 @@ git clone -q "$WORK/origin.git" "$WORK/repo" 2>/dev/null
   && git push -q origin pr:refs/pull/7/head && git checkout -q main )
 HEADSHA=$(git -C "$WORK/repo" rev-parse pr)
 
-# Stubs. gh prints $WORK/pr.json; ready-check/check-ci exit with the code in a file.
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/gh" <<'EOF'
 #!/bin/sh
@@ -62,7 +60,7 @@ export PATH="$WORK/bin:$PATH"
 export SHEPHERD_READY_CHECK="$WORK/ready-stub" SHEPHERD_CHECK_CI="$WORK/ci-stub" SHEPHERD_IMPACTED="$WORK/impacted-stub"
 export SHEPHERD_LEDGER="$WORK/ledger.jsonl"
 
-setup() { # <cloud-done yes|no> <ledger ok|none> <suite-exit>
+setup() {
     rm -rf "${SHEP_STUBDIR:?}"/* "$WORK/repo/.claude"
     git -C "$WORK/repo" worktree prune
     if [ "$1" = yes ]; then c='[{"body":"CLOUD-DONE https://x"}]'; else c='[{"body":"hello"}]'; fi
@@ -70,15 +68,11 @@ setup() { # <cloud-done yes|no> <ledger ok|none> <suite-exit>
     if [ "$2" = ok ]; then printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$HEADSHA" > "$SHEPHERD_LEDGER"; else : > "$SHEPHERD_LEDGER"; fi
     printf '#!/bin/sh\nexit %s\n' "$3" > "$WORK/suite-body"
 }
-# the worktree checks out test-a.sh from the PR head (exit 0); a failing suite
-# is simulated by the impacted stub naming a suite that does not pass.
 run() { ( cd "$WORK/repo" && bash "$SHEP" 7 2>&1 ); }
 
-# (a) usage
 out=$(bash "$SHEP" 2>&1); check "(a) no args exits 2" 2 $?
 out=$(bash "$SHEP" 07 2>&1); check "(a) leading zero exits 2" 2 $?
 
-# (b) clean path
 setup yes ok 0
 out=$(run); rc=$?
 check "(b) clean path exits 0" 0 "$rc"
@@ -91,7 +85,6 @@ wtl=$(git -C "$WORK/repo" worktree list 2>&1)
 has "(b) worktree list probe ran" "[main]" "$wtl"
 case "$wtl" in *shepherd-7*) fail "(b) worktree no longer listed (still in: $wtl)" ;; *) pass "(b) worktree no longer listed" ;; esac
 
-# (c) failed suite -> needs worker
 setup yes ok 0
 printf '#!/bin/sh\necho test-fail.sh\n' > "$WORK/impacted-stub"
 ( cd "$WORK/repo" && git checkout -q pr && printf '#!/bin/sh\nexit 1\n' > test-fail.sh && git add test-fail.sh && git commit -qm f \
@@ -104,20 +97,17 @@ has "(c) suite-failed reason" "suite-failed:1" "$out"
 has "(c) suite verdict FAIL" "suite test-fail.sh: FAIL" "$out"
 printf '#!/bin/sh\necho test-a.sh\n' > "$WORK/impacted-stub"
 
-# (d) coverage gap
 setup yes ok 0; echo 1 > "$SHEP_STUBDIR/cov.rc"
 out=$(run); rc=$?
 check "(d) coverage gap exits 1" 1 "$rc"
 has "(d) coverage-gap reason" "coverage-gap" "$out"
 
-# (e) CI pending
 setup yes ok 0; echo 2 > "$SHEP_STUBDIR/ci.rc"
 out=$(run); rc=$?
 check "(e) CI pending exits 1" 1 "$rc"
 has "(e) names ci-pending" "ci-pending" "$out"
 has "(e) ci line says PENDING" "ci: PENDING" "$out"
 
-# (f) CLOUD-DONE absent: steering is NOT skipped, nothing else runs
 setup no ok 0
 out=$(run); rc=$?
 check "(f) no CLOUD-DONE exits 1" 1 "$rc"
@@ -125,19 +115,16 @@ has "(f) steering DUE" "steering: DUE" "$out"
 has "(f) steering-required reason" "steering-required" "$out"
 check "(f) no worktree made" "" "$([ -d "$WORK/repo/.claude/worktrees/shepherd-7" ] && echo yes)"
 
-# (g) panel not run -> says so, needs worker
 setup yes none 0
 out=$(run); rc=$?
 check "(g) no ledger row exits 1" 1 "$rc"
 has "(g) panel NOT-RUN stated" "panel: NOT-RUN" "$out"
 has "(g) panel-not-run reason" "panel-not-run" "$out"
 
-# (h) gh failure -> infra error
 setup yes ok 0; printf 'not json\n' > "$SHEP_PRJSON"
 out=$(run); rc=$?
 check "(h) unreadable PR exits 2" 2 "$rc"
 
-# (i) impacted-suites failing is not an empty list
 setup yes ok 0
 printf '#!/bin/sh\nexit 1\n' > "$WORK/impacted-stub"
 out=$(run); rc=$?
@@ -145,7 +132,6 @@ check "(i) discovery failure exits 1" 1 "$rc"
 has "(i) suites-discovery-failed reason" "suites-discovery-failed" "$out"
 printf '#!/bin/sh\necho test-a.sh\n' > "$WORK/impacted-stub"
 
-# (j) a reused worktree with local changes is refused, not tested
 setup yes ok 0
 git -C "$WORK/repo" worktree add --quiet --detach "$WORK/repo/.claude/worktrees/shepherd-7" "$HEADSHA"
 echo stray > "$WORK/repo/.claude/worktrees/shepherd-7/stray.txt"
@@ -154,14 +140,12 @@ check "(j) dirty reused worktree exits 2" 2 "$rc"
 has "(j) says local changes" "local changes" "$out"
 check "(j) refused tree and its file are kept" yes "$([ -f "$WORK/repo/.claude/worktrees/shepherd-7/stray.txt" ] && echo yes)"
 
-# (k) a non-avail ledger row at the head is not a panel pass
 setup yes none 0
 printf '{"kind":"finding","head":"%s","status":"ok"}\n' "$HEADSHA" > "$SHEPHERD_LEDGER"
 out=$(run); rc=$?
 check "(k) non-avail row exits 1" 1 "$rc"
 has "(k) panel NOT-RUN stated" "panel: NOT-RUN" "$out"
 
-# (l) a run that leaves a modified file keeps the tree and the file
 setup yes ok 0
 printf '#!/bin/sh\necho dirty > dirty.txt\n' > "$WORK/dirtier.sh"
 printf '#!/bin/sh\necho %s\n' "$WORK/dirtier.sh" > "$WORK/impacted-stub"
@@ -171,7 +155,6 @@ check "(l) dirty worktree is kept" yes "$([ -d "$WORK/repo/.claude/worktrees/she
 check "(l) the modified file is still there" yes "$([ -f "$WORK/repo/.claude/worktrees/shepherd-7/dirty.txt" ] && echo yes)"
 printf '#!/bin/sh\necho test-a.sh\n' > "$WORK/impacted-stub"
 
-# (n) a run that leaves an ignored file keeps the tree and the file
 setup yes ok 0
 echo '*.local' >> "$WORK/repo/.git/info/exclude"
 printf '#!/bin/sh\necho secret > .env.local\n' > "$WORK/ignorer.sh"
@@ -183,7 +166,6 @@ check "(n) the ignored file is still there" yes "$([ -f "$WORK/repo/.claude/work
 : > "$WORK/repo/.git/info/exclude"
 printf '#!/bin/sh\necho test-a.sh\n' > "$WORK/impacted-stub"
 
-# (m) a failing run (exit 1) still removes its clean tree
 setup yes ok 0; echo 1 > "$SHEP_STUBDIR/cov.rc"
 out=$(run); rc=$?
 check "(m) coverage-gap exits 1" 1 "$rc"

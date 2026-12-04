@@ -92,7 +92,7 @@ printf '4242\tfix(x): an outside change to a held file\tcontributor/pr-held\ttru
 WORKER="$WORK/HIMMEL-99-N1-live.md"
 # shellcheck disable=SC2016  # the backticks are literal doc text, not a command substitution
 printf '# live\n> **Scope / do not:** writes confined to `scripts/handover/chief-kit/live-file.sh` and its test.\n' > "$WORKER"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N1"}]}\n' "$WORKER" > "$WORK/fleet.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$WORKER" > "$WORK/fleet.json"
 seed HIMMEL-99 N1 "$WORKER" scripts/handover/chief-kit/live-file.sh  # the register, not the doc's scope line, says what N1 writes
 
 run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" "$@" 2>/dev/null; }
@@ -181,12 +181,12 @@ has "an independent ticket is still listed" "$sh3" "HIMMEL-32	"
 # an unreadable manifest is reported, not treated as no live workers
 lu="$(run --workers-from "$WORK/no-such-fleet.json")"
 has "an unreadable manifest is reported in the header" "$lu" "live workers unknown"
-printf '{"schema":1,"legs":[{"doc":"%s/gone.md","label":"N2"}]}\n' "$WORK" > "$WORK/fleet-gone.json"
+printf '{"schema":1,"workers":[{"doc":"%s/gone.md","label":"N2"}]}\n' "$WORK" > "$WORK/fleet-gone.json"
 lg="$(run --workers-from "$WORK/fleet-gone.json")"
 has "an unreadable worker doc is reported in the header" "$lg" "live workers unknown"
 lacks "a readable manifest is not reported unknown" "$out" "live workers unknown"
 
-# a workers-array manifest reads like the pre-rename legs one; workers wins when both exist; the switch drops the old name
+# A workers-array manifest is valid; workers wins when both arrays exist; a legs-only manifest is refused.
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$WORKER" > "$WORK/fleet-w.json"
 ow="$(run --workers-from "$WORK/fleet-w.json")"
 has "a workers manifest still lists a free ticket" "$ow" "HIMMEL-1	"
@@ -196,11 +196,12 @@ printf '{"schema":1,"legs":[{"doc":"%s/gone.md","label":"N2"}],"workers":[{"doc"
 ob="$(run --workers-from "$WORK/fleet-both.json")"
 has "a manifest with both arrays reads the workers one (the colliding ticket excluded): listed, its shared file an overlap" "$ob" "# overlap HIMMEL-4 "
 lacks "a manifest with both arrays is not reported unknown" "$ob" "live workers unknown"
-off="$(HIMMEL_LEGACY_NAMES=0 run --workers-from "$WORK/fleet.json")"
-has "with HIMMEL_LEGACY_NAMES=0 a legs-only manifest is reported unknown" "$off" "live workers unknown"
-offw="$(HIMMEL_LEGACY_NAMES=0 run --workers-from "$WORK/fleet-w.json")"
-has "with HIMMEL_LEGACY_NAMES=0 a workers manifest still excludes the colliding ticket: listed, its shared file an overlap" "$offw" "# overlap HIMMEL-4 "
-lacks "with HIMMEL_LEGACY_NAMES=0 a workers manifest is not reported unknown" "$offw" "live workers unknown"
+printf '{"schema":1,"legs":[{"doc":"%s","label":"N1"}]}\n' "$WORKER" > "$WORK/fleet-legs.json"
+off="$(run --workers-from "$WORK/fleet-legs.json")"
+has "a legs-only manifest is reported unknown" "$off" "live workers unknown"
+offw="$(run --workers-from "$WORK/fleet-w.json")"
+has "a workers manifest still excludes the colliding ticket: listed, its shared file an overlap" "$offw" "# overlap $KP-4 "
+lacks "a workers manifest is not reported unknown" "$offw" "live workers unknown"
 
 # root files and plugins/ take part in the collision check
 M4="$WORK/m4/HIMMEL"; mkdir -p "$M4"
@@ -236,7 +237,7 @@ mk HIMMEL-57 "In Progress" High '["blocked"]' '[]' '[]' "blocked label" "Edit sc
 mk HIMMEL-58 "In Progress" High '[]' '[]' '["blocked by HIMMEL-56"]' "unresolved blocker" "Edit scripts/lib/r9.sh."
 M="$M_SAVE"
 LEG5="$WORK/HIMMEL-53-N9-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG5"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N9"}]}\n' "$LEG5" > "$WORK/fleet5.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N9"}]}\n' "$LEG5" > "$WORK/fleet5.json"
 rs="$(NEXT_DISPATCH_MIRROR="$M5" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --workers-from "$WORK/fleet5.json" 2>/dev/null)"
 has "an In Progress ticket with no worker and no PR is listed as RESUME" "$rs" "RESUME	HIMMEL-50"
 has "an In Review orphan is listed as RESUME" "$rs" "RESUME	HIMMEL-51"
@@ -348,7 +349,7 @@ mk HIMMEL-75 "IN CI" Medium '[]' '[]' '[]' "in ci story with a merged pr" "Edit 
 retype "$M6/HIMMEL-75.md" Story
 M="$M_SAVE"
 LEG6="$WORK/HIMMEL-73-N9-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG6"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N9"}]}\n' "$LEG6" > "$WORK/fleet6.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N9"}]}\n' "$LEG6" > "$WORK/fleet6.json"
 printf '4300\tfix(x): [HIMMEL-70] merged\tfix/himmel-70-m\n4301\tfix(x): [HIMMEL-73] merged\tfix/himmel-73-m\n4302\tfix(x): [HIMMEL-71] earlier\tfix/himmel-71-e\n4303\tfix(x): [HIMMEL-740] lookalike\tfix/himmel-740-l\n4304\tfix(x): [HIMMEL-75] story merged\tfix/himmel-75-m\n' > "$MERGED_TSV"
 printf '4310\tfix(x): [HIMMEL-71] open\tfix/himmel-71-o\n' > "$PRS_TSV"
 rc6() { NEXT_DISPATCH_MIRROR="$M6" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --resume-only --workers-from "$WORK/fleet6.json" 2>/dev/null; }
@@ -434,7 +435,7 @@ lacks "no skipped line when nothing matched" "$pw0" "# skipped"
 
 # Fail closed: with the pattern file gone the script exits 2 rather than dispatching unfiltered.
 NF="$WORK/nopat"; mkdir -p "$NF/scripts/handover/chief-kit" "$NF/scripts/lib"
-for nf_lib in env_alias.py fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-bin.sh canon-path.sh pr_remainder.py delivered.py; do
+for nf_lib in fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-bin.sh canon-path.sh pr_remainder.py delivered.py; do
     cp "$(dirname "$SUT")/../../lib/$nf_lib" "$NF/scripts/lib/$nf_lib"
 done
 cp "$SUT" "$NF/scripts/handover/chief-kit/next-dispatchable.sh"
@@ -523,7 +524,7 @@ mk HIMMEL-415 "To Do" Low '[]' '[]' '[]' "bare number in a paren with no plus" "
 mk HIMMEL-416 "To Do" Low '[]' '[]' '[]' "prefixed key inside a paren" "Edit scripts/lib/s16.sh only."
 M="$M_SAVE"
 LEG11="$WORK/HIMMEL-410-N11-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG11"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N11"}]}\n' "$LEG11" > "$WORK/fleet11.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N11"}]}\n' "$LEG11" > "$WORK/fleet11.json"
 run11() { NEXT_DISPATCH_MIRROR="$M11" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" "$@" 2>/dev/null; }
 D11="$WORK/chief-doc11.md"
 printf '# chief\n\n## Live state\n\npriority: 401 402 406 407(CLOUD) | 410 413(NOTE +411 and 2026 plan)\n' > "$D11"
@@ -699,7 +700,7 @@ printf '# live\n> **Scope / do not:** writes confined to `scripts/lib/own-scope.
 LEGP="$WORK/HIMMEL-96-N7-prose.md"
 # shellcheck disable=SC2016
 printf '# prose\n> **Scope / do not:** writes confined to `scripts/lib/prose-dir/ (the new command + tests)`.\n\n## Results\n- 10:00 LIVE - go\n' > "$LEGP"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N8"},{"doc":"%s","label":"N9"},{"doc":"%s","label":"N7"}]}\n' "$LEGW" "$LEGB" "$LEGP" > "$WORK/fleet20.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N8"},{"doc":"%s","label":"N9"},{"doc":"%s","label":"N7"}]}\n' "$LEGW" "$LEGB" "$LEGP" > "$WORK/fleet20.json"
 run20() { NEXT_DISPATCH_MIRROR="$M20" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --no-classify --workers-from "$WORK/fleet20.json" 2>/dev/null; }
 seed HIMMEL-97 N9 "$LEGB" scripts/lib/own-scope.sh
 f1="$(run20)"
@@ -848,7 +849,8 @@ has "story: a wrapped To Do Story with a resume brief is a RESUME row" "$rs7" "R
 lacks "story: a wrapped Epic is still never a RESUME row" "$rs7" "HIMMEL-67	"
 
 # --- replay: the 10-19T chief state (doc priority line, 28-worker manifest, open PRs, v1.1.3 Jira slice) frozen under fixtures/ ---
-RP="$HERE/fixtures/dispatcher-replay"
+RP="$WORK/replay-fx"
+kp_materialize "$HERE/fixtures/dispatcher-replay" "$RP" "$KP" || exit 1
 # Corpus inputs must not contain the evaluation queries verbatim.
 eval_corpus_clean() {
     local root="$HERE/../../.." rc
@@ -914,7 +916,7 @@ printf '# never\n> **Scope / do not:** writes confined to Writes confined to the
 printf '# touches\n> **Scope / do not:** writes confined to Writes confined to scripts/handover/nd-own.sh, and two rows each in scripts/ci/suite-tiers.tsv and scripts/ci/suite-durations.tsv. Never edit scripts/hooks/, scripts/lib/, .github/. Impacted suites: scripts/ci/test-suite-tiers.sh. Touches scripts/ci/, a ci-trust-paths pattern: say so in READY (trust-reviewed GO). completes-ticket: no. Stay off those.\n\n## Results\n- 10:00 LIVE - go\n' > "$LEGT"
 LEGU="$WORK/HIMMEL-93-N3-touches-real.md"
 printf '# touches-real\n> **Scope / do not:** writes confined to scripts/handover/nd-own.sh. Touches scripts/ci/nd-touch-d.sh to update a ci-trust-paths pattern. completes-ticket: no.\n\n## Results\n- 10:00 LIVE - go\n' > "$LEGU"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N5"},{"doc":"%s","label":"N4"},{"doc":"%s","label":"N3"}]}\n' "$LEGN" "$LEGT" "$LEGU" > "$WORK/fleet25.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N5"},{"doc":"%s","label":"N4"},{"doc":"%s","label":"N3"}]}\n' "$LEGN" "$LEGT" "$LEGU" > "$WORK/fleet25.json"
 seed HIMMEL-95 N5 "$LEGN" scripts/handover/nd-own.sh
 seed HIMMEL-94 N4 "$LEGT" scripts/ci/suite-tiers.tsv scripts/ci/suite-durations.tsv
 seed HIMMEL-93 N3 "$LEGU" scripts/ci/nd-touch-d.sh
@@ -926,7 +928,7 @@ has "never-edit: a ticket on the worker's own named file stays held: listed, its
 has "never-edit: a file a 'Touches <file> ... pattern' sentence really writes stays held: listed, its shared file an overlap" "$f25" "# overlap HIMMEL-754 "
 
 # --- a worker holds only the files it writes, not paths in a quoted grep or boilerplate ---
-FX="$WORK/held-fx"; cp -r "$HERE/fixtures/held-paths" "$FX"
+FX="$WORK/held-fx"; kp_materialize "$HERE/fixtures/held-paths" "$FX" "$KP" || exit 1
 M26="$WORK/jira-mirror26/HIMMEL"; mkdir -p "$M26"
 M_SAVE="$M"; M="$M26"
 mk HIMMEL-860 "To Do" Medium '[]' '["v1.0.1"]' '[]' "n3558 real file" "Edit docs/adoption-trail.html only."
@@ -956,7 +958,7 @@ mk HIMMEL-884 "To Do" Medium '[]' '["v1.0.1"]' '[]' "under a dir a find -delete 
 mk HIMMEL-885 "To Do" Medium '[]' '["v1.0.1"]' '[]' "a file after a flag and the word in" "Edit scripts/nd-p.sh only."
 M="$M_SAVE"
 cp "$WORK/jira-mirror/HIMMEL.versions.tsv" "$WORK/jira-mirror26/HIMMEL.versions.tsv"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N3558"},{"doc":"%s","label":"N3543"},{"doc":"%s","label":"N3557"},{"doc":"%s","label":"N3578"},{"doc":"%s","label":"N3579"},{"doc":"%s","label":"N3580"},{"doc":"%s","label":"N3581"},{"doc":"%s","label":"N3582"},{"doc":"%s","label":"N3583"},{"doc":"%s","label":"N3584"},{"doc":"%s","label":"N3585"},{"doc":"%s","label":"N3586"}]}\n' \
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N3558"},{"doc":"%s","label":"N3543"},{"doc":"%s","label":"N3557"},{"doc":"%s","label":"N3578"},{"doc":"%s","label":"N3579"},{"doc":"%s","label":"N3580"},{"doc":"%s","label":"N3581"},{"doc":"%s","label":"N3582"},{"doc":"%s","label":"N3583"},{"doc":"%s","label":"N3584"},{"doc":"%s","label":"N3585"},{"doc":"%s","label":"N3586"}]}\n' \
     "$FX/HIMMEL-7377-N3558-adoption-trail-narrow-panel.md" "$FX/HIMMEL-3111-N3543-config-secrets-journey.md" "$FX/HIMMEL-7131-N3557-himmel-report-command.md" \
     "$FX/HIMMEL-7469-N3578-neg-control.md" "$FX/HIMMEL-7469-N3579-writes-line.md" "$FX/HIMMEL-7469-N3580-frontmatter-description.md" "$FX/HIMMEL-7469-N3581-command-word-in-path.md" \
     "$FX/HIMMEL-7469-N3582-prose-before-path.md" "$FX/HIMMEL-7469-N3583-writes-line-prose.md" "$FX/HIMMEL-7469-N3584-writes-wrapped.md" "$FX/HIMMEL-7469-N3585-no-scope.md" "$FX/HIMMEL-7469-N3586-command-segment.md" > "$WORK/fleet26.json"
@@ -996,11 +998,11 @@ has "held-paths: a path after a path segment named find is held: listed, its sha
 has "held-paths: a path the front-matter description names (no command word before it) holds nothing" "$f26" "HIMMEL-883	"
 has "held-paths: a find -delete dir is a note, not a held file" "$f26" "HIMMEL-884	"
 # N3585 names no scope and has no row: its own run on a clean register (a key that has a row is read from the register, and the others above share one)
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N3585"}]}\n' "$FX/HIMMEL-7469-N3585-no-scope.md" > "$WORK/fleet26b.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N3585"}]}\n' "$FX/$KP-7469-N3585-no-scope.md" > "$WORK/fleet26b.json"
 f26b="$(NEXT_DISPATCH_MIRROR="$M26" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --no-classify --top 50 --workers-from "$WORK/fleet26b.json" 2>"$WORK/f26.err")"
 has "held-paths: a live worker that yields no held paths is named on stderr" "$(cat "$WORK/f26.err")" "live worker N3585 yields no held paths"
 has "held-paths: a live worker that yields no held paths makes the live workers unknown on the stdout header" "$f26b" "live workers unknown"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N3587"}]}\n' "$FX/HIMMEL-7469-N3587-none-named.md" > "$WORK/fleet27.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N3587"}]}\n' "$FX/$KP-7469-N3587-none-named.md" > "$WORK/fleet27.json"
 f27="$(NEXT_DISPATCH_MIRROR="$M26" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --no-classify --top 50 --workers-from "$WORK/fleet27.json" 2>/dev/null)"
 lacks "held-paths: an explicit 'Writes: none named' worker is a real empty scope, not unknown" "$f27" "live workers unknown"
 has "held-paths: a path after 'replace grep -P in' is a write, not a read: listed, its shared file an overlap" "$f26" "# overlap HIMMEL-885 "
@@ -1078,8 +1080,8 @@ printf '5001\tfix(x): [HIMMEL-9101] one\tfix/himmel-9101-one\n5002\tfix(x): [HIM
 printf 'scripts/lib/dd-pr1.sh\nscripts/lib/dd-ov/x.sh\nscripts/lib/dd-ov2/y.sh\n' > "$DD_DIR/files-5001"
 printf 'scripts/lib/dd-huge.sh\n' > "$DD_DIR/files-5002"
 printf 'scripts/lib/dd-pr3.sh\nscripts/lib/dd-new-name.sh\nscripts/lib/dd-old-name.sh\n' > "$DD_DIR/files-5003"
-cp -r "$DD" "$WORK/dd-fx"
-sed "s#@@FIXTURE@@#$WORK/dd-fx#" "$DD/fleet.json" > "$WORK/dd-fleet.json"
+kp_materialize "$DD" "$WORK/dd-fx" "$KP" || exit 1
+sed "s#@@FIXTURE@@#$WORK/dd-fx#" "$WORK/dd-fx/fleet.json" > "$WORK/dd-fleet.json"
 printf 'scripts/handover/chief-kit/dd-old.sh\nscripts/handover/chief-kit/dd-newn.sh\n' > "$WORK/dd-held.txt"
 seed HIMMEL-7044 N3901 "$WORK/dd-fx/HIMMEL-7044-N3901-mentions.md" scripts/dd-own.sh  # its list also names scripts/dd-in/: a tree, noted and not held
 rundd() { NEXT_DISPATCH_MIRROR="$MD" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-dd" NEXT_DISPATCH_JIRA_CMD="$WORK/jira-dd" bash "$SUT" --top 50 --held "$WORK/dd-held.txt" --workers-from "$WORK/dd-fleet.json" "$@" 2>"$WORK/dd.err"; }
@@ -1180,7 +1182,7 @@ mk HIMMEL-9204 "To Do" High '[]' '["v1.0.1"]' '[]' "a write after the parentheti
 printf 'v1.0.1\tfalse\t\n' > "$WORK/jira-mirror-writes-note/HIMMEL.versions.tsv"
 NOTE_WORKER="$WORK/HIMMEL-9299-N920-live.md"
 printf '%s\n' '> **Writes:** docs/nd-note-own.md (no scripts/lib file until the chief rules) docs/nd-note-after.md' '> **Writes note:** scripts/config-ui/ is held by another worker; writes confined to scripts/config-ui/.' > "$NOTE_WORKER"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N920"}]}\n' "$NOTE_WORKER" > "$WORK/fleet-note.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N920"}]}\n' "$NOTE_WORKER" > "$WORK/fleet-note.json"
 note_out="$(run --no-classify --workers-from "$WORK/fleet-note.json" --why)"
 has "Writes note: parenthetical scripts/lib never holds its subtree" "$note_out" "LOCAL?	HIMMEL-9202"
 has "Writes note: a separate note holds nothing even with a legacy scope phrase" "$note_out" "LOCAL?	HIMMEL-9203"
@@ -1316,7 +1318,7 @@ mk HIMMEL-81 "In Progress" High '[]' '[]' '[]' "free in work" "Edit scripts/lib/
 mk HIMMEL-82 "In Progress" Low '[]' '[]' '[]' "held by the listed 81" "Edit scripts/lib/rh2.sh."
 M="$M_SAVE"
 LEG7="$WORK/HIMMEL-79-N8-live.md"; printf '> **Writes:** scripts/lib/rh1.sh\n# live\n' > "$LEG7"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N8"}]}\n' "$LEG7" > "$WORK/fleet7.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N8"}]}\n' "$LEG7" > "$WORK/fleet7.json"
 rh() { NEXT_DISPATCH_MIRROR="$M7" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" "$@" --workers-from "$WORK/fleet7.json" 2>/dev/null; }
 rh_full="$(rh)"; rh_full_rc=$?
 check "the full pass exits 0" "0" "$rh_full_rc"

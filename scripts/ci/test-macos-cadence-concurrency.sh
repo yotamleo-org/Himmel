@@ -13,9 +13,6 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-# check_wf <workflow file>: prints one line per failed assertion, rc 1 if any.
-# A `suites` input renders one group, an empty one another; the two must differ
-# and both must still be per-ref. A ref-only group (main's) fails the mode test.
 check_wf() {
   python3 -I - "$1" <<'PY'
 import re, sys, yaml
@@ -49,12 +46,9 @@ sys.exit(1 if bad else 0)
 PY
 }
 
-# 1. the real workflow.
 if out="$(check_wf "$WF")"; then ok "concurrency group carries the run mode, per ref, empty suites maps to full, cancel-in-progress false"
 else bad "macos-cadence.yml concurrency: $out"; fi
 
-# 2. RED control: the ref-only block the workflow had before the mode was added
-# (copied verbatim from the workflow at a2c3581) must fail the check.
 tmpd="$(mktemp -d -t macos-conc.XXXXXX)" || exit 1
 trap 'rm -rf "$tmpd"' EXIT
 old="$tmpd/old.yml"
@@ -71,7 +65,6 @@ else
   esac
 fi
 
-# 3. RED control: a group that carries the mode but hardcodes a ref is not per-ref.
 hard="$tmpd/hard.yml"
 cat > "$hard" <<'YML'
 concurrency:

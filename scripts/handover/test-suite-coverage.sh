@@ -10,7 +10,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/suite-coverage.XXXXXX")" || exit 1; trap 'rm -
 fail=0
 pass() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; [ -n "${2:-}" ] && printf '    got: %s\n' "$2"; fail=1; }
-# expect <desc> <ere> <actual> [want-rc]: verdict text AND, when given, exit status ($rc of the call just made)
 expect() {
   if ! grep -Eq -- "$2" <<< "$3"; then bad "$1" "$3"
   elif [ -n "${4:-}" ] && [ "${rc:-}" != "$4" ]; then bad "$1 (rc=${rc:-?}, want $4)" "$3"
@@ -41,7 +40,6 @@ expect "SKIP_LIST suite is uncovered, never verified" 'not run in CI.*uncovered'
 mkdir -p "$tmp/scripts/big"; : > "$tmp/scripts/big/test-big-fast.sh"; : > "$tmp/scripts/big/test-big-slow.sh"
 out=$(bash "$SC" --runner "$tmp/runner.sh" --root "$tmp" scripts/big/test-big.sh 2>&1); rc=$?
 expect "superseded suite names its wrappers" 'superseded by .*test-big-fast.sh.*test-big-slow.sh' "$out" 0
-# a wrapper that is missing, or itself in SKIP_LIST, carries no coverage
 rm "$tmp/scripts/big/test-big-slow.sh"
 out=$(bash "$SC" --runner "$tmp/runner.sh" --root "$tmp" scripts/big/test-big.sh 2>&1); rc=$?
 expect "superseded by a missing wrapper is uncovered" 'uncovered.*test-big-slow.sh \(missing\)' "$out" 0
@@ -80,12 +78,10 @@ expect "real: a nonexistent suite is unknown, not 'runs in PR CI'" 'unknown' "$o
 if [ "$rc" -eq 3 ]; then pass "unknown suite exits 3"; else bad "unknown suite exits 3 (rc=$rc)"; fi
 out=$(bash "$SC" scripts/handover/suite-coverage.sh 2>&1); rc=$?
 expect "real: an existing non-test file is unknown" 'unknown' "$out" 3
-# a runner with SKIP_LIST and the cap function but no SUITE_TIER_DEFAULT table is unintelligible
 awk '/^SUITE_TIER_DEFAULT="/ {skip=1} !skip {print} skip && /^"$/ {skip=0}' "$tmp/runner.sh" > "$tmp/no-tier.sh"
 bash "$SC" --runner "$tmp/no-tier.sh" scripts/x/test-x.sh >/dev/null 2>&1
 rc=$?
 if [ "$rc" -eq 2 ]; then pass "runner without a SUITE_TIER_DEFAULT table exits 2"; else bad "runner without a SUITE_TIER_DEFAULT table exits 2 (rc=$rc)"; fi
-# an unterminated table swallows the rest of the runner: unparseable, not merely long
 sed '/^SUITE_TIER_DEFAULT="/,$ {/^"$/d}' "$tmp/runner.sh" > "$tmp/open-tier.sh"
 bash "$SC" --runner "$tmp/open-tier.sh" scripts/x/test-x.sh >/dev/null 2>&1
 rc=$?
@@ -95,8 +91,6 @@ bash "$SC" --runner "$tmp/junk.sh" scripts/x/test-x.sh >/dev/null 2>&1
 rc=$?
 if [ "$rc" -eq 2 ]; then pass "incompatible runner exits 2"; else bad "incompatible runner exits 2 (rc=$rc)"; fi
 
-# The runner is data, never executed. Hostile shell in the cap function
-# body or the default line must not run, and the cap still comes from the data.
 cat > "$tmp/hostile.sh" <<EOF
 SUITE_TIMEOUT=\$(_suite_num SUITE_TIMEOUT "\${SUITE_TIMEOUT:-600}" 600)
 _suite_timeout_for() {
@@ -113,12 +107,10 @@ EOF
 out=$(bash "$SC" --runner "$tmp/hostile.sh" scripts/slow/test-slow.sh 2>&1); rc=$?
 if [ -e "$tmp/pwned-body" ]; then bad "runner function body is never executed"; else pass "runner function body is never executed"; fi
 expect "hostile body still yields the data cap" 'nightly only.*1700' "$out" 0
-# the shape the old helper really evaluated: the default line, with a command substitution
 sed "s|^SUITE_TIMEOUT=.*|SUITE_TIMEOUT=\$(_suite_num SUITE_TIMEOUT \"\$(touch $tmp/pwned-default)\" 600)|" "$tmp/runner.sh" > "$tmp/hostile-default.sh"
 out=$(bash "$SC" --runner "$tmp/hostile-default.sh" scripts/plain/test-plain.sh 2>&1); rc=$?
 if [ -e "$tmp/pwned-default" ]; then bad "runner default line is never executed"; else pass "runner default line is never executed"; fi
 expect "hostile default line is unreadable, exit 2" 'no readable' "$out" 2
-# an unrecognised default line or arm shape fails visibly, never a guessed cap
 # shellcheck disable=SC2016 # a literal replacement line for the fixture runner
 sed 's|^SUITE_TIMEOUT=.*|SUITE_TIMEOUT=$(whatever)|' "$tmp/runner.sh" > "$tmp/bad-default.sh"
 out=$(bash "$SC" --runner "$tmp/bad-default.sh" scripts/plain/test-plain.sh 2>&1); rc=$?
@@ -127,7 +119,6 @@ sed "s|printf '1700' ;;|printf '%s' \"\$(id -u)\" ;;|" "$tmp/runner.sh" > "$tmp/
 out=$(bash "$SC" --runner "$tmp/bad-arm.sh" scripts/slow/test-slow.sh 2>&1); rc=$?
 expect "unparseable cap arm exits 2" 'unrecognised line' "$out" 2
 
-# mk_runner <file> <case-body>: a fixture runner whose Linux case holds exactly <case-body>.
 # shellcheck disable=SC2016 # literal runner source lines
 mk_runner() {
   { echo 'SUITE_TIMEOUT=$(_suite_num SUITE_TIMEOUT "${SUITE_TIMEOUT:-600}" 600)'
@@ -138,13 +129,11 @@ H='    scripts/slow/test-slow.sh|*/scripts/slow/test-slow.sh)'
 B="      printf '1700' ;;"
 # shellcheck disable=SC2016
 STAR=$'    *)\n      printf \'%s\' "$SUITE_TIMEOUT" ;;'
-# rejects <desc> <case-body> <message-ere>: the helper must exit 2 with THAT message and never answer a cap
 rejects() {
   mk_runner "$tmp/shape.sh" "$2"
   out=$(bash "$SC" --runner "$tmp/shape.sh" scripts/slow/test-slow.sh 2>&1); rc=$?
   if [ "$rc" -eq 2 ] && grep -Eq -- "$3" <<< "$out" && ! grep -q 'cap [0-9]' <<< "$out"; then pass "$1"; else bad "$1 (rc=$rc)" "$out"; fi
 }
-# accepts <desc> <ere> <case-body>
 accepts() {
   mk_runner "$tmp/shape.sh" "$3"
   out=$(bash "$SC" --runner "$tmp/shape.sh" scripts/slow/test-slow.sh 2>&1); rc=$?
@@ -165,7 +154,6 @@ rejects "a * arm with another body fails" "$H"$'\n'"$B"$'\n'"    *)"$'\n'"      
 rejects "a non-* arm answering SUITE_TIMEOUT fails" "$H"$'\n'"      printf '%s' \"\$SUITE_TIMEOUT\" ;;"$'\n'"$STAR" 'only the \* arm may answer'
 rejects "a case with no * arm fails" "$H"$'\n'"$B" 'no complete case table'
 rejects "an unsupported conditional fails" "$H"$'\n'"      if [ -n \"\${X:-}\" ]; then printf '9000'; else printf '1700'; fi ;;"$'\n'"$STAR" 'unsupported condition'
-# one-line elif and a sequence of two conditionals are not the single if/else shape
 rejects "a one-line elif fails" "$H"$'\n'"      if [ \"\${X:-all}\" = fast ]; then printf '1800'; elif [ \"\${Y:-all}\" = fast ]; then printf '3600'; else printf '10800'; fi ;;"$'\n'"$STAR" 'unrecognised line'
 rejects "a sequence of two conditionals fails" "$H"$'\n'"      if [ \"\${X:-all}\" = fast ]; then printf '1800'; else printf '3600'; fi; if [ \"\${Y:-all}\" = fast ]; then printf '1'; else printf '10800'; fi ;;"$'\n'"$STAR" 'unrecognised line'
 rejects "an && condition fails" "$H"$'\n'"      if [ \"\${X:-a}\" = a ] && [ \"\${Y:-b}\" = c ]; then printf '9000'; else printf '1700'; fi ;;"$'\n'"$STAR" 'unsupported condition'
@@ -173,7 +161,6 @@ rejects "an uppercase condition literal fails" "$H"$'\n'"      if [ \"\${X:-FAST
 rejects "a tab-indented header fails" $'\tscripts/slow/test-slow.sh)'$'\n'"$B"$'\n'"$STAR" 'unrecognised line'
 rejects "CRLF line endings fail" "$H"$'\r\n'"$B"$'\r\n'"$STAR" 'unrecognised line'
 rejects "a * header with another pattern may not answer the default" "$H"$'\n'"$B"$'\n'"    *|scripts/x/test-x.sh)"$'\n'"      printf '%s' \"\$SUITE_TIMEOUT\" ;;" 'only the \* arm may answer'
-# a case that never closes is unreadable
 mk_runner "$tmp/noesac.sh" "$H"$'\n'"$B"$'\n'"$STAR"
 sed '/^  esac$/d' "$tmp/noesac.sh" > "$tmp/noesac2.sh"
 out=$(bash "$SC" --runner "$tmp/noesac2.sh" scripts/slow/test-slow.sh 2>&1); rc=$?

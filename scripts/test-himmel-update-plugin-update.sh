@@ -17,11 +17,6 @@ set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-# backdate <file> <epoch-seconds> - set a file's mtime to an exact epoch time.
-# GNU touch takes `-d @<epoch>` directly; BSD/macOS touch has no epoch form,
-# so fall back through BSD `date -r <epoch>` into touch's -t timestamp (same
-# shape as backdate() in test-context-fill.sh) — a plain `touch -d '30 hours
-# ago'` is not portable to macOS.
 backdate() {
     local file="$1" epoch="$2" ts
     touch -d "@$epoch" "$file" 2>/dev/null && return 0
@@ -63,9 +58,6 @@ assert_not_contains() {
 
 _repo_counter=0
 
-# Build a mock upstream bare repo + a clone with himmel-update.sh (+ the libs
-# it sources) dropped in and COMMITTED, so the working tree starts clean.
-# Sets CHECKOUT_DIR.
 make_mock_clone() {
     _repo_counter=$((_repo_counter + 1))
     local base="$TMP/repo_${_repo_counter}"
@@ -104,9 +96,7 @@ make_mock_clone() {
     CHECKOUT_DIR="$clone"
 }
 
-# A `claude` stub that logs every invocation ("$@") to $2 and always exits 0 —
-# never the real CLI, never touches ~/.claude.
-make_claude_logging_stub() {   # <path> <log-file>
+make_claude_logging_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
 echo "\$@" >> "$2"
@@ -115,10 +105,7 @@ EOF
     chmod +x "$1"
 }
 
-# Like make_claude_logging_stub, but `plugin install <n>@himmel` re-copies the
-# checkout's hooks.json into the cache, as a real reinstall does. Reads
-# $DRIFT_STUB_TREE (the checkout's marketplace/plugins) and $HOME at run time.
-make_claude_reinstall_stub() {   # <path> <log-file>
+make_claude_reinstall_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
 echo "\$@" >> "$2"
@@ -132,8 +119,7 @@ EOF
     chmod +x "$1"
 }
 
-# Like make_claude_logging_stub, but `plugin update <fail-spec>` exits 1.
-make_claude_failing_stub() {   # <path> <log-file> <fail-spec>
+make_claude_failing_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
 echo "\$@" >> "$2"
@@ -147,10 +133,6 @@ echo "Test: update_installed_plugins updates every non-@himmel installed plugin,
 make_mock_clone
 fake_home="$TMP/fake-home"
 mkdir -p "$fake_home/.claude"
-# A settings.json with one @himmel plugin (must NOT be updated) and two
-# third-party plugins, one enabled and one floor-disabled (both are
-# INSTALLED — a `false` entry is still installed, just disabled — so both
-# must be updated).
 cat > "$fake_home/.claude/settings.json" <<'EOF'
 {
   "enabledPlugins": {
@@ -180,9 +162,6 @@ assert_contains "updates codex@openai-codex (floor-disabled but installed)" "plu
 assert_contains "updates ponytail@ponytail (enabled)" "plugin update ponytail@ponytail" "$log_content"
 assert_not_contains "never updates the @himmel plugin" "plugin update qmd@himmel" "$log_content"
 
-# Ordering: the catch-up section must print before the reconcile section —
-# this is what pins "reconcile runs AFTER every marketplace refresh and
-# plugin update step".
 catchup_pos="${out%%installed plugin version catch-up*}"
 reconcile_pos="${out%%lean plugin-set reconcile*}"
 if [ "${#catchup_pos}" -lt "${#reconcile_pos}" ] && [ "${#catchup_pos}" -lt "${#out}" ] && [ "${#reconcile_pos}" -lt "${#out}" ]; then
@@ -277,8 +256,6 @@ EOF
 cache_sweep="$fake_home_sweep/.claude/plugins/cache"
 mkdir -p "$cache_sweep/temp_git_old" "$cache_sweep/temp_git_new" "$cache_sweep/temp_git_boundary"
 touch -t 202001010000 "$cache_sweep/temp_git_old"
-# 30h old: past the 24h cutoff but short of the ~48h a day-truncated -mtime
-# +1 would actually require — pins the boundary -mtime +1 missed.
 backdate "$cache_sweep/temp_git_boundary" "$(($(date +%s) - 30 * 3600))"
 log_sweep="$TMP/claude-invocations-sweep.log"
 : > "$log_sweep"
@@ -418,8 +395,6 @@ cat > "$fake_home_ver/.claude/settings.json" <<'EOF'
   }
 }
 EOF
-# telegram-himmel's USER-scope install lags plugin.json; a project-scope row
-# already at the new version must not mask that. qmd is current.
 cat > "$fake_home_ver/.claude/plugins/installed_plugins.json" <<'EOF'
 {
   "version": 2,
@@ -462,9 +437,6 @@ assert_not_contains "check mode does not list the current checkout plugin" "    
 
 echo "Test: an enabled @himmel plugin the marketplace declares but that is NOT installed gets installed"
 make_mock_clone
-# The fixture mirrors the real shape: the marketplace manifest declares the
-# vendored plugin (PR 2382 added i-have-adhd), the user settings enable it, and
-# installed_plugins.json has no record of it (the station's degraded state).
 mkdir -p "$CHECKOUT_DIR/marketplace/.claude-plugin"
 cat > "$CHECKOUT_DIR/marketplace/.claude-plugin/marketplace.json" <<'EOF'
 {
@@ -520,10 +492,6 @@ assert_not_contains "empty installed state installs nothing" "plugin install i-h
 
 echo "Test: a plugin only a shipped profile enables is installed too"
 make_mock_clone
-# find-docs is enabled by the `user` profile (injected per launch via
-# --settings), never by the user settings.json, so the settings-only gate left
-# it uninstalled. base/floor/enable specs all count; a plugin no profile and no
-# setting enables stays uninstalled.
 mkdir -p "$CHECKOUT_DIR/marketplace/.claude-plugin" "$CHECKOUT_DIR/scripts/lanes"
 cat > "$CHECKOUT_DIR/marketplace/.claude-plugin/marketplace.json" <<'EOF'
 {
@@ -578,8 +546,6 @@ assert_not_contains "never installs a plugin no profile or setting enables" "plu
 assert_not_contains "never installs a non-@himmel profile entry" "plugin install ghost@nowhere" "$log_prof_content"
 assert_not_contains "a profile never overrides an explicit false in settings" "plugin install user-disabled@himmel" "$log_prof_content"
 
-# A registry that does not parse adds nothing, and the settings-enabled specs
-# still install.
 printf '%s\n' '{not json' > "$CHECKOUT_DIR/scripts/lanes/plugin-profiles.json"
 printf '%s\n' '{"enabledPlugins":{"in-no-profile@himmel":true}}' > "$fake_home_prof/.claude/settings.json"
 : > "$log_prof"
@@ -628,14 +594,8 @@ else
 fi
 
 echo "Test: a same-version @himmel plugin whose cache differs from the checkout is reinstalled"
-# The cache-side hooks.json line is copied from the real station cache
-# (~/.claude/plugins/cache/himmel/himmel-ops/0.4.141/hooks/hooks.json): the
-# egress matcher without the Bash alternative; main's has `Bash|` in front.
 drift_main_matcher='"matcher": "Bash|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*"'
 drift_cache_matcher='"matcher": "mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*"'
-# make_drift_scenario <name> -- sets CHECKOUT_DIR and DRIFT_HOME: p1 (cache differs),
-# same (cache identical), remote (url-sourced, cache differs), nosrc (no marketplace
-# source, cache differs), all installed at 1.0.0.
 make_drift_scenario() {
     make_mock_clone
     mkdir -p "$CHECKOUT_DIR/marketplace/.claude-plugin"

@@ -58,11 +58,6 @@ report() {
   fail=1
 }
 
-# ---------------------------------------------------------------- 1. budget
-# The budget is llms.txt's own contract — a router, not a guide. The other two
-# invariants are about the public projection and apply to any doc, so this
-# script is reusable on docs/setup/install.md and docs/setup/migrating.md; only
-# the budget is skipped there.
 lines=$(wc -l < "$FILE" | tr -d ' ')
 words=$(wc -w < "$FILE" | tr -d ' ')
 budget="n/a (not llms.txt)"
@@ -72,10 +67,6 @@ if [ "$(basename "$FILE")" = "llms.txt" ]; then
   [ "$words" -le "$MAX_WORDS" ] || report "budget: $words words exceeds $MAX_WORDS"
 fi
 
-# ------------------------------------------------------------- 2. forbidden
-# One row per class: <label>|<extended regex>. The private repo name is not
-# spelled here — this file ships publicly too; it is derived from the public
-# remote instead, so the rule stays true after the cutover.
 forbidden_hit() {
   label=$1
   pattern=$2
@@ -88,13 +79,6 @@ forbidden_hit() {
 forbidden_hit "handover state path" '(^|[^A-Za-z0-9_/-])handovers/'
 forbidden_hit "absolute home path" '(/home/|/[Uu][Ss][Ee][Rr][Ss]/|[A-Za-z]:\\[Uu][Ss][Ee][Rr][Ss]\\)'
 
-# The private repo's own name. Derived at runtime from origin rather than
-# spelled here, because this file ships publicly: the header promises the rule
-# and the promise has to be kept by code, not by a comment. When origin already
-# IS the public remote — the public clone, or a fork of it — there is no private
-# name to leak and the class is skipped. The names are compared case-folded
-# because GitHub treats them that way, and the name is never echoed back into
-# the report: a leak report that repeats the leak is its own violation.
 private_repo_name=""
 if origin_url=$(git -C "$ROOT" config --get remote.origin.url 2>/dev/null); then
   private_repo_name=$(basename "$origin_url" .git)
@@ -108,12 +92,6 @@ if [ -n "$private_repo_name" ] &&
   report "forbidden (private repo name): $hits line(s) name the private remote's repo"
 fi
 
-# ----------------------------------------------------------------- 3. links
-# path_in_token_list — membership with the SAME anchoring PRIVATE_PATHS uses in
-# propagate-public.sh's scan_private_path_tokens: a trailing-slash token matches
-# the directory's contents, a bare token matches that exact path or anything
-# under it. Prefix matching without the anchor would let the token `archive`
-# claim `marketplace/.../archive-clips.md`.
 path_in_token_list() {
   _p=$1
   _list=$2
@@ -121,10 +99,6 @@ path_in_token_list() {
     case "$_tok" in
       */)
         case "$_p" in "$_tok"*) return 0 ;; esac
-        # The bare directory itself (no trailing slash) is a member of its own
-        # carve-out too — git ls-files on a directory path lists its tracked
-        # descendants, so without this the directory link slips past both
-        # carve-out checks and passes as merely "tracked".
         [ "$_p" = "${_tok%/}" ] && return 0
         ;;
       *)
@@ -136,9 +110,6 @@ path_in_token_list() {
   return 1
 }
 
-# The carve-out lists live in the private-only propagation lib. In the PUBLIC
-# clone that file is absent by construction — and so is everything it carves
-# out, so plain tracked-ness IS the public test there. Fail-soft, and say so.
 PRIVATE_PATHS=""
 DETECTOR_DROP=""
 carve_source="none (public clone: tracked-ness is the whole test)"
@@ -148,21 +119,11 @@ if [ -f "$ROOT/scripts/lib/public-clone-paths.sh" ]; then
   carve_source="scripts/lib/public-clone-paths.sh"
 fi
 
-# Every markdown link target in the file, deduped. Absolute URLs are the
-# caller's problem, not ours: this check is about the public PROJECTION.
 links=$(grep -o '](\([^)]*\))' "$FILE" | sed 's/^](//; s/)$//' | sort -u)
 
-# Markdown links are relative to the DOCUMENT, not the repo root — this script
-# is reused on docs/setup/*.md, where every link starts with `../`. Resolve
-# against the document's own directory and fold away . and .. segments, so the
-# tracked-ness test asks about the path the reader will actually follow.
 doc_dir=$(dirname "${FILE#"$ROOT"/}")
 [ "$doc_dir" = "." ] && doc_dir=""
 
-# A `..` with nothing left to pop escapes the repository root, and silently
-# clamping it there is worse than not resolving at all: `../../docs/x.md` in a
-# root-level llms.txt would fold to `docs/x.md` and pass against an unrelated
-# tracked file, certifying a link that 404s for every reader. Say so instead.
 ESCAPES_ROOT='!escapes-root'
 normalize() {
   printf '%s\n' "$1" | awk -F/ -v esc_marker="$ESCAPES_ROOT" '
@@ -187,7 +148,6 @@ for link in $links; do
   case "$link" in
     http://*|https://*|mailto:*|'#'*) continue ;;
   esac
-  # Strip an anchor fragment: the file has to exist, the anchor does not.
   path=${link%%#*}
   [ -n "$path" ] || continue
   if [ -n "$doc_dir" ]; then
@@ -201,10 +161,6 @@ for link in $links; do
     continue
   fi
 
-  # The internals prohibition is tested HERE, on the normalized path, rather
-  # than as a literal `](…docs/internals/` row above: the docs this script also
-  # runs on live in docs/setup/, where the same forbidden link is spelled
-  # `../internals/…` and the literal row never sees it.
   case "$path" in
     docs/internals/*)
       report "forbidden (internal docs link): '$link' resolves into docs/internals/"

@@ -81,8 +81,8 @@ az_verdicts() {
     local cap="$1" manifest="${doc%.md}.fleet.json" stems="" mf=0 sec rows held items n nolock stem sess sessions load_avg
     if [ -f "$manifest" ]; then
         mf=1
-        jq -e 'type == "object" and ((.workers // .legs // []) | type == "array")' "$manifest" >/dev/null 2>&1 || mf=2
-        stems="$(jq -r '(.workers // .legs // [])[]? | objects | .doc // empty' "$manifest" 2>/dev/null | sed 's|.*/||; s|\.md$||' | grep -v -e '-nextleg-' || :)"  # swallow-ok: an unreadable manifest names no row
+        jq -e 'type == "object" and ((.workers // []) | type == "array")' "$manifest" >/dev/null 2>&1 || mf=2
+        stems="$(jq -r '(.workers // [])[]? | objects | .doc // empty' "$manifest" 2>/dev/null | sed 's|.*/||; s|\.md$||' | grep -v -e '-nextleg-' || :)"  # swallow-ok: an unreadable manifest names no row
     fi
     if grep -q '^== LOCKS' "$cap"; then
         sec="$(az_section LOCKS "$cap")"
@@ -181,12 +181,9 @@ if [ -n "$summary" ] && [ -z "${AZ_SUMMARY_INNER:-}" ]; then
 fi
 ql="$repo/scripts/handover/queue-lock.sh"
 
-# Resolved in a subshell so no source edge makes shellcheck-pr-range lint
-# timeout-bin.sh's consumers (check-ci-watch.sh) without their own sources.
 tb_lib="$repo/scripts/lib/timeout-bin.sh"
 _TIMEOUT_BIN="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$tb_lib" 2>/dev/null)"
 bank_t="${ACTION_ZERO_BANK_TIMEOUT:-60}"; doctor_t="${ACTION_ZERO_DOCTOR_TIMEOUT:-120}"; workers_t="${ACTION_ZERO_WORKERS_TIMEOUT:-60}"
-# bounded <name> <secs> <cmd...>: output on stdout; a timeout prints the TIMEOUT line.
 bounded() {
     local name="$1" secs="$2" brc; shift 2
     if [ -z "${_TIMEOUT_BIN:-}" ]; then
@@ -201,7 +198,7 @@ bounded() {
 save_row() {
     local have="$1"
     [ -f "$have" ] || have=/dev/null
-    if ! { jq -n --arg d "$3" --slurpfile h "$have" --slurpfile p "$2" '{schema: 1, workers: ([($h[0].workers // [])[] | select(.doc != $d)] + [($p[0].workers // $p[0].legs)[] | objects | select(.doc == $d)])}' > "$1.tmp" && mv -f "$1.tmp" "$1"; }; then
+    if ! { jq -n --arg d "$3" --slurpfile h "$have" --slurpfile p "$2" '{schema: 1, workers: ([($h[0].workers // [])[] | select(.doc != $d)] + [$p[0].workers[] | objects | select(.doc == $d)])}' > "$1.tmp" && mv -f "$1.tmp" "$1"; }; then
         rm -f "$1.tmp"; return 1
     fi
 }
@@ -210,7 +207,7 @@ drop_row() {
 }
 take_late_row() {
     local moved="${1%.json}.moved.json" listed
-    listed="$(jq --arg d "$2" '[(.workers // .legs)[] | objects | select(.doc == $d)] | length' "$1")" || return 1
+    listed="$(jq --arg d "$2" '[.workers[] | objects | select(.doc == $d)] | length' "$1")" || return 1
     if [ "$listed" = 0 ]; then
         jq -e --arg d "$2" 'any(.workers[]; .doc == $d)' "$moved.pending" >/dev/null 2>&1
         return
@@ -237,13 +234,13 @@ carry_late_rows() {
     echo "== CARRY (rows the predecessor's manifest gained after the copy)"
     pmoved="${pmanifest%.json}.moved.json.pending"; [ -f "$pmoved" ] || pmoved=/dev/null
     if [ "$pmoved" != /dev/null ]; then
-        if ! { jq --slurpfile s "$smanifest" '($s[0].workers // $s[0].legs // [] | map(.doc)) as $have | .workers |= map(select(.doc as $x | any($have[]; . == $x) | not))' "$pmoved" > "$pmoved.tmp" && mv -f "$pmoved.tmp" "$pmoved"; }; then
+        if ! { jq --slurpfile s "$smanifest" '($s[0].workers // [] | map(.doc)) as $have | .workers |= map(select(.doc as $x | any($have[]; . == $x) | not))' "$pmoved" > "$pmoved.tmp" && mv -f "$pmoved.tmp" "$pmoved"; }; then
             echo "warning: could not clear the rows $smanifest already lists from $pmoved"
         fi
     fi
     if carried_at="$(jq -er '.carried_at | strings' "$smanifest")" && late="$(jq -r --slurpfile s "$smanifest" --slurpfile m "$pmoved" --arg t "$carried_at" '
-            ($s[0].workers // $s[0].legs // [] | map(.doc)) as $have
-            | (.workers // .legs // []) as $p
+            ($s[0].workers // [] | map(.doc)) as $have
+            | (.workers // []) as $p
             | ($p + [($m[0].workers // [])[] | select(.doc as $x | any($p[] | objects; .doc == $x) | not)])[] | objects
             | select($t != "" and (.added // "") >= $t and ((.doc // "") as $d | $d != "" and (any($have[]; . == $d) | not)))
             | [.doc, .label // "-", .lane // "native", (if .lockless == true then "1" else "0" end), .arm // "-"] | @tsv' "$pmanifest" 2>/dev/null)"; then
@@ -284,7 +281,6 @@ EOF
 if [ "$lockonly" -eq 0 ]; then
     echo "== LOCKS (swept at the root)"
     env HANDOVER_DIR="$root" bash "$ql" status --sweep "$root" 2>&1; swrc=$?
-    # Exit 20 means locks were flagged: the listing above is the result.
     [ "$swrc" -eq 0 ] || [ "$swrc" -eq 20 ] || echo "unavailable"
 
     echo "== HEAD"

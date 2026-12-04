@@ -51,7 +51,7 @@ async function deliver(r: string, m: ReturnType<typeof msg>, routes = ROUTES()) 
 
 test("a reply to a held line reaches the chief that sent it, word for word, with no run", async () => {
   const r = bridge();
-  await rememberSent(r, NEEDS, 500, { console: NAME, kind: "hold-ask-operator", text: "HIMMEL-11176 held: pick A or B" });
+  await rememberSent(r, NEEDS, 500, { console: NAME, kind: "hold-ask-operator", text: "ACME-11176 held: pick A or B" });
   const { ran } = await deliver(r, msg("take B\nand keep the tests", { reply_to_message_id: 500, reply_to_bot: true }));
   expect(inbox(r, NAME)).toContain(`[telegram from=${OP} chat=${NEEDS} reply_to=500`);
   expect(inbox(r, NAME)).toContain("] take B ⏎ and keep the tests\n");
@@ -123,19 +123,19 @@ async function bothPaths(text: string) {
   ];
 }
 
-const WORK_ORDER = "Wave order for today:\n1. HIMMEL-11998 and HIMMEL-12009 first, after PR 6431 lands\n2. kill the stuck worker, PID 414524\n3. file the audit tickets per decision 1375, then HIMMEL-11941";
+const WORK_ORDER = "Wave order for today:\n1. ACME-11998 and ACME-12009 first, after PR 6431 lands\n2. kill the stuck worker, PID 414524\n3. file the audit tickets per decision 1375, then ACME-11941";
 
 test("a work order with ticket keys, PR numbers, a labelled PID and a decision number reaches the chief whole", async () => {
   for (const x of await bothPaths(WORK_ORDER)) {
     expect(x.inbox, x.path).toContain("PID 414524");
-    expect(x.inbox, x.path).toContain("HIMMEL-11998 and HIMMEL-12009 first, after PR 6431 lands");
+    expect(x.inbox, x.path).toContain("ACME-11998 and ACME-12009 first, after PR 6431 lands");
     expect(x.inbox, x.path).toContain("decision 1375");
     expect(x.replies, x.path).not.toContain("held");
   }
 });
 
 test("a label word, a hash or a ticket key right before six digits marks them as a number, not a code", async () => {
-  for (const text of ["pid 414524 is stuck", "PR 414524 is open", "see #414524", "decision 414524 stands", "HIMMEL-414524 is open"]) {
+  for (const text of ["pid 414524 is stuck", "PR 414524 is open", "see #414524", "decision 414524 stands", "ACME-414524 is open"]) {
     for (const x of await bothPaths(text)) {
       expect(x.inbox, `${x.path}: ${text}`).toContain(`] ${text}\n`);
       expect(x.replies, `${x.path}: ${text}`).not.toContain("held");
@@ -144,8 +144,8 @@ test("a label word, a hash or a ticket key right before six digits marks them as
 });
 
 test("an unlabelled six-digit run is redacted, the rest is delivered, and the notice shows only the last two digits", async () => {
-  for (const x of await bothPaths("kill 414524 then ship it, HIMMEL-11998 is next")) {
-    expect(x.inbox, x.path).toContain("] [number held] then ship it, HIMMEL-11998 is next\n");
+  for (const x of await bothPaths("kill 414524 then ship it, ACME-11998 is next")) {
+    expect(x.inbox, x.path).toContain("] [number held] then ship it, ACME-11998 is next\n");
     expect(x.inbox, x.path).not.toContain("414524");
     expect(x.replies, x.path).toContain("••••24");
     expect(x.replies, x.path).not.toContain("4145");
@@ -212,10 +212,10 @@ test("a chat listed without mode reply, or a config chat that is not state reply
 
 test("the flush writes a sent record with kind, console, ticket, PR and the first 1 KB of text", async () => {
   const r = bridge();
-  await replyViaOutbox(r, NEEDS, `PR 6237 not merged for HIMMEL-11176 ${"x".repeat(3000)}`, NAME, undefined, undefined, undefined, undefined, true, undefined, "merge-blocked");
+  await replyViaOutbox(r, NEEDS, `PR 6237 not merged for ACME-11176 ${"x".repeat(3000)}`, NAME, undefined, undefined, undefined, undefined, true, undefined, "merge-blocked");
   await flushOutboxes(r, async () => 4242);
   const rec = await sentRecord(r, NEEDS, 4242);
-  expect(rec).toMatchObject({ message_id: 4242, chat: NEEDS, kind: "merge-blocked", console: NAME, ticket: "HIMMEL-11176", pr: 6237 });
+  expect(rec).toMatchObject({ message_id: 4242, chat: NEEDS, kind: "merge-blocked", console: NAME, ticket: "ACME-11176", pr: 6237 });
   expect(Buffer.byteLength(rec!.text, "utf8")).toBeLessThanOrEqual(1024);
   expect(existsSync(join(r, "consoles", "replies", `${NEEDS}_4242.json`))).toBe(true);
 });

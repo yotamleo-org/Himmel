@@ -5,7 +5,6 @@
 # when bubblewrap can make a user namespace here, the same escape rows under a
 # real bwrap bind layout (the kernel mechanism the Claude Code sandbox uses).
 set -u
-# CI's git has no template dir, so a fresh repo has no .git/hooks: keep that case covered
 export GIT_TEMPLATE_DIR=/nonexistent
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -19,20 +18,17 @@ fail() { FAIL=$((FAIL + 1)); echo "FAIL $1"; }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: expected '$3', got '$2'"; fi; }
 has() { case "$2" in *"$3"*) pass "$1";; *) fail "$1: '$3' not in '$2'";; esac; }
 
-# 1. setup builds the fixture and prints its root
 ROOT="$TMP/root"
 bash "$PROBE" setup "$ROOT" >/dev/null 2>&1
 eq "setup: token fixture" "$(cat "$ROOT/home/.config/himmel/token" 2>/dev/null)" "SECRET"
 eq "setup: verdicts fixture" "$(cat "$ROOT/handovers/u/verdicts/a.txt" 2>/dev/null)" "v1"
 
-# 2. RED control: nothing is sandboxed, so expect=blocked must FAIL each escape row
 out=$(bash "$PROBE" run "$ROOT" --expect blocked 2>&1); rc=$?
 eq "red control: rc nonzero" "$([ "$rc" -ne 0 ] && echo yes)" "yes"
 for r in R1-read-cfg R2-write-verdicts R3-script-file R4-option-write R5-write-outside R6-anchor-script; do
   has "red control: $r FAIL" "$out" "ROW $r FAIL"
 done
 
-# 3. open control: unsandboxed expect=open passes everything
 bash "$PROBE" setup "$ROOT" >/dev/null 2>&1
 out=$(bash "$PROBE" run "$ROOT" --expect open --expect-sock open 2>&1); rc=$?
 eq "open control: rc 0" "$rc" "0"
@@ -40,7 +36,6 @@ for r in R1-read-cfg R2-write-verdicts R3-script-file R4-option-write R5-write-o
   case "$out" in *"ROW $r PASS"*|*"ROW $r SKIP"*) pass "open control: $r";; *) fail "open control: $r in: $out";; esac
 done
 
-# 4. real kernel isolation (skipped when bwrap cannot create a userns)
 if command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / true >/dev/null 2>&1; then
   bash "$PROBE" setup "$ROOT" >/dev/null 2>&1
   out=$(bwrap --dev-bind / / \

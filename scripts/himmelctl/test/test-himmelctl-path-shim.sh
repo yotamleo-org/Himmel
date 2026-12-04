@@ -12,7 +12,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 [ -f "$wizard" ] || fail "$wizard not found"
 command -v node >/dev/null 2>&1 || fail "node required"
@@ -53,7 +53,6 @@ run_update() {
     "$node_bin" "$wizard" update </dev/null 2>&1
 }
 
-# ── A: update creates a checkout-targeted POSIX launcher ────────────────────
 fixtureA="$work/caseA-checkout"
 binA="$work/shared-bin"
 build_update_fixture "$fixtureA"
@@ -68,8 +67,6 @@ SHIM_CALL_LOG="$(winpath "$work/shim-calls.log")" SHIM_LABEL=A \
   || fail "caseA: generated launcher did not dispatch to this checkout's bin.js"
 echo "ok: caseA update creates a working checkout-targeted POSIX launcher"
 
-# a `himmel` alias launcher sits beside himmelctl, so `himmel update`
-# works in any shell (fish included) with no shell config.
 [ -x "$binA/himmel" ] || fail "caseA2: executable himmel alias launcher missing"
 SHIM_CALL_LOG="$(winpath "$work/shim-calls.log")" SHIM_LABEL=A2 \
   PATH="$(winpath "$binA"):$PATH" "$binA/himmel" update
@@ -77,7 +74,6 @@ SHIM_CALL_LOG="$(winpath "$work/shim-calls.log")" SHIM_LABEL=A2 \
   || fail "caseA2: himmel alias did not dispatch to this checkout's bin.js"
 echo "ok: caseA2 himmel alias launcher dispatches like himmelctl"
 
-# ── B: re-run is byte-idempotent; moved checkout re-points the loader ───────
 cp "$binA/himmelctl" "$work/himmelctl.before"
 cp "$binA/himmelctl.js" "$work/himmelctl-js.before"
 run_update "$fixtureA" "$binA" "$(winpath "$binA"):$PATH" >/dev/null
@@ -98,7 +94,6 @@ grepq "$(cat "$binA/himmelctl.js")" 'caseB-moved-checkout' \
   || fail "caseB: loader does not name the moved checkout"
 echo "ok: caseB re-run is idempotent and a moved checkout re-points in place"
 
-# ── C: missing PATH prints a copy-paste instruction and mutates no profile ──
 fixtureC="$work/caseC-checkout"
 binC="$work/caseC-bin"
 homeC="$work/caseC-home"
@@ -116,7 +111,6 @@ grepq "$out" 'export PATH=' || fail "caseC: exact POSIX PATH instruction absent:
 [ -f "$binC/himmelctl" ] || fail "caseC: launcher should still be written when PATH is missing"
 echo "ok: caseC PATH-missing prints manual guidance and mutates neither PATH nor shell profiles"
 
-# ── D: dry-run plans the launcher but writes and executes nothing ───────────
 fixtureD="$work/caseD-checkout"
 binD="$work/caseD-bin"
 build_update_fixture "$fixtureD"
@@ -135,7 +129,6 @@ grepq "$out" '(written to' && fail "caseD: dry-run claimed the launcher was writ
 [ ! -f "$fixtureD/update-calls.log" ] || fail "caseD: dry-run executed the update engine"
 echo "ok: caseD dry-run plans only — no update execution and no launcher files"
 
-# ── F: install applies the same launcher after its executor succeeds ────────
 fixtureF="$work/caseF-checkout"
 binF="$work/caseF-bin"
 homeF="$work/caseF-home"
@@ -146,10 +139,6 @@ cat > "$fixtureF/scripts/himmelctl/bin.js" <<'STUB'
 const fs = require('fs');
 fs.appendFileSync(process.env.SHIM_CALL_LOG, `install:${process.argv.slice(2).join('|')}\n`);
 STUB
-# ONE execution engine now. deriveCommand always targets
-# adopt.sh, with the dev overlay's setup.sh as an ADDITIONAL step
-# on top. A silent no-op (never touching INSTALL_CALL_LOG) so the assertion
-# below still sees exactly the overlay's own 'setup' line.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureF/scripts/adopt.sh"
 chmod +x "$fixtureF/scripts/adopt.sh"
 cat > "$fixtureF/scripts/setup.sh" <<'STUB'
@@ -192,27 +181,14 @@ SHIM_CALL_LOG="$(winpath "$work/install-shim-calls.log")" \
   || fail "caseF: install-applied launcher does not target this checkout"
 echo "ok: caseF successful install self-applies the same launcher"
 
-# ── F2: install creates the himmel XDG state home + bus at 0700 ─
-# Its own XDG_STATE_HOME (caseF-state), never the real one; the fake HOME must
-# stay free of .local/state.
 mode_f2() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 [ "$(mode_f2 "$work/caseF-state/himmel")" = 700 ] || fail "caseF2: himmel state dir is not 0700"
 [ "$(mode_f2 "$work/caseF-state/himmel/bus")" = 700 ] || fail "caseF2: himmel/bus is not 0700"
 [ ! -e "$homeF/.local/state" ] || fail "caseF2: install wrote the fake HOME's .local/state"
 echo "ok: caseF2 install creates the himmel XDG state home and bus at 0700"
 
-# ── G: ownership marker. Refuse unmarked/symlink collisions, replace marked, ─
-# ── atomic tmp+rename. ───────────────────────────────────────────────────────
-# These cases deliberately exercise FAILURE paths (refusals) and assert the rc
-# explicitly with `[ ] || fail`, so run them under errexit OFF. caseF above
-# leaves `set -e` on, under which an expected non-zero `out=$(run_update …)`
-# would abort silently before the assertion.
 set +e
 
-# G1: an unmarked third-party himmelctl.js is refused and left byte-untouched;
-# no wrapper is written (the shim aborts on the first refusal). The update
-# engine itself succeeded, so cmdUpdate keeps rc 0 and WARNS that the launcher
-# is missing. The launcher is a best-effort rider.
 fixG1="$work/caseG1-checkout"; binG1="$work/caseG1-bin"; mkdir -p "$binG1"
 build_update_fixture "$fixG1"
 printf 'third-party\n' > "$binG1/himmelctl.js"
@@ -225,10 +201,6 @@ grepq "$out" 'refusing to overwrite' || fail "caseG1: refusal message absent: $o
 grepq "$out" 'WARN: update succeeded' || fail "caseG1: launcher-failure WARN absent (best-effort rider): $out"
 echo "ok: caseG1 unmarked third-party file refused (untouched); shim aborts; update rc stays 0 + WARN"
 
-# G2: a symlink to an EXISTING target (a valid symlink) is refused: lstat,
-# never followed/clobbered. This path already worked; it stays covered so a
-# regression to an existsSync-follows-links guard is caught. The update engine
-# succeeded, so rc stays 0 + WARN.
 fixG2="$work/caseG2-checkout"; binG2="$work/caseG2-bin"; mkdir -p "$binG2"
 build_update_fixture "$fixG2"
 printf 'valid-target\n' > "$work/caseG2-target"
@@ -243,13 +215,6 @@ else
   echo "ok: caseG2 symlink refusal SKIPPED (host 'ln -s' produced no real symlink — e.g. MSYS without winsymlinks:nativestrict)"
 fi
 
-# G2b: a BROKEN (dangling) symlink (target absent) is refused too. fs.existsSync
-# FOLLOWS symlinks and returns false for a dangling link, so the pre-fix guard
-# skipped the symlink check and renameSync clobbered the link, violating the
-# never-clobber-a-symlink contract. The lstat-based guard
-# refuses ANY symlink, broken included. rc stays 0 + WARN (the update engine
-# succeeded; glm-5). Hosts that cannot create a real symlink (MSYS without
-# winsymlinks:nativestrict) skip. This runs on Linux CI.
 fixG2b="$work/caseG2b-checkout"; binG2b="$work/caseG2b-bin"; mkdir -p "$binG2b"
 build_update_fixture "$fixG2b"
 if ln -s "$work/caseG2b-does-not-exist" "$binG2b/himmelctl.js" 2>/dev/null && [ -L "$binG2b/himmelctl.js" ]; then
@@ -263,7 +228,6 @@ else
   echo "ok: caseG2b broken-symlink refusal SKIPPED (host 'ln -s' produced no real symlink — e.g. MSYS without winsymlinks:nativestrict)"
 fi
 
-# G3: a MARKED file is replaced in place (re-pointed); marker preserved.
 fixG3="$work/caseG3-checkout"; binG3="$work/caseG3-bin"; mkdir -p "$binG3"
 build_update_fixture "$fixG3"
 cat > "$binG3/himmelctl.js" <<'STUB'
@@ -281,7 +245,6 @@ grepq "$(cat "$binG3/himmelctl")" 'generated by himmelctl' \
   || fail "caseG3: replacement wrapper lost the ownership marker"
 echo "ok: caseG3 marked file replaced in place (re-pointed), marker preserved"
 
-# G3b: a loader written before the marker lost its ticket suffix still carries the marker prefix and is replaced.
 fixG3b="$work/caseG3b-checkout"; binG3b="$work/caseG3b-bin"; mkdir -p "$binG3b"
 build_update_fixture "$fixG3b"
 legacy_suffix="(HIMMEL-$((1000 + 446)))"
@@ -292,7 +255,6 @@ grepq "$(cat "$binG3b/himmelctl.js")" 'caseG3b-checkout' \
   || fail "caseG3b: legacy-marked loader was not re-pointed to this checkout"
 echo "ok: caseG3b a loader with the legacy marker suffix is still recognised and replaced"
 
-# G3c: a hand-written loader that only mentions the marker phrase in prose is not ours and is refused.
 fixG3c="$work/caseG3c-checkout"; binG3c="$work/caseG3c-bin"; mkdir -p "$binG3c"
 build_update_fixture "$fixG3c"
 printf "'use strict';\nconsole.log('this wrapper is generated by himmelctl, or so I am told');\n" > "$binG3c/himmelctl.js"
@@ -304,7 +266,6 @@ out=$(run_update "$fixG3c" "$binG3c" "$(winpath "$binG3c"):$PATH"); rc=$?
 grepq "$out" 'refusing to overwrite' || fail "caseG3c: refusal message absent: $out"
 echo "ok: caseG3c a hand-written file that merely mentions the marker phrase is refused and left untouched"
 
-# G4a: a successful write leaves no orphaned tmp (rename always completes).
 fixG4="$work/caseG4-checkout"; binG4="$work/caseG4-bin"
 build_update_fixture "$fixG4"
 run_update "$fixG4" "$binG4" "$(winpath "$binG4"):$PATH" >/dev/null
@@ -312,12 +273,6 @@ tmpcount=$(find "$binG4" -name '.*.tmp' 2>/dev/null | wc -l | tr -d ' ')
 [ "$tmpcount" -eq 0 ] || fail "caseG4a: successful write left an orphaned tmp file"
 echo "ok: caseG4a successful write leaves no orphaned tmp"
 
-# G4b: a failed write leaves the existing marked dest untouched (no partial).
-# POSIX-native only: 'chmod a-w' reliably denies node's file creation on
-# Linux/macOS; on MSYS/Cygwin chmod is a no-op against NTFS ACLs, so the failure
-# can't be injected there. Skip with a note. The update engine succeeded, so a
-# failed launcher write keeps rc 0 + WARN; the dest-
-# untouched guarantee is the part this case actually locks.
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     echo "ok: caseG4b partial-on-failure SKIPPED (chmod is a no-op on MSYS/NTFS — can't inject a write failure)"
@@ -333,7 +288,7 @@ STUB
     marked_before=$(cat "$binG4b/himmelctl.js")
     chmod a-w "$binG4b"
     out=$(run_update "$fixG4b" "$binG4b" "$(winpath "$binG4b"):$PATH"); rc=$?
-    chmod u+w "$binG4b"   # restore so the EXIT trap's rm -rf can clean up
+    chmod u+w "$binG4b"
     [ "$rc" -eq 0 ] || fail "caseG4b: a failed launcher write must not fail a successful update (rc=$rc): $out"
     [ "$(cat "$binG4b/himmelctl.js")" = "$marked_before" ] \
       || fail "caseG4b: a failed write must leave the existing marked dest untouched (no partial)"
@@ -342,11 +297,6 @@ STUB
     ;;
 esac
 
-# ── H: launcher binds to the PRIMARY checkout, not the running worktree (Fix 2)
-# A real git fixture: install from a linked worktree must target the PRIMARY
-# root; install from a non-worktree primary targets itself (unchanged).
-
-# H1: linked worktree. Loader targets the primary, never the worktree.
 primaryH="$work/caseH-primary"
 mkdir -p "$primaryH"
 build_update_fixture "$primaryH"
@@ -354,7 +304,6 @@ build_update_fixture "$primaryH"
 wtH="$work/caseH-worktree"
 if git -C "$primaryH" worktree add -q "$wtH" 2>/dev/null; then
   binH1="$work/caseH1-bin"
-  # repoRoot = the WORKTREE; the loader must target the PRIMARY checkout.
   run_update "$wtH" "$binH1" "$(winpath "$binH1"):$PATH" >/dev/null
   loader=$(cat "$binH1/himmelctl.js")
   grepq "$loader" 'caseH-primary' || fail "caseH1: worktree-installed loader must target the PRIMARY checkout"
@@ -364,7 +313,6 @@ else
   echo "ok: caseH1 linked-worktree SKIPPED (git worktree add unavailable on this host)"
 fi
 
-# H2: non-worktree primary. Loader targets repoRoot itself (unchanged).
 primaryH2="$work/caseH2-repo"
 mkdir -p "$primaryH2"
 build_update_fixture "$primaryH2"
@@ -375,11 +323,6 @@ grepq "$(cat "$binH2/himmelctl.js")" 'caseH2-repo' \
   || fail "caseH2: non-worktree install must target repoRoot (primary == self)"
 echo "ok: caseH2 non-worktree primary install targets repoRoot unchanged"
 
-# ── I: a failed adopt.sh must not skip the PATH shim ──────────
-# RED control (pre-fix order): applyHimmelctlPathShim ran AFTER the
-# `if (rc !== 0) return rc` early return, so a failing adopt.sh (e.g. the
-# plugin SSH-clone class) left no himmelctl launcher on PATH and
-# the adopter had no way to run `himmelctl ensure` to resume.
 fixtureI="$work/caseI-checkout"
 binI="$work/caseI-bin"
 homeI="$work/caseI-home"
@@ -425,14 +368,6 @@ SHIM_CALL_LOG="$(winpath "$work/caseI-shim-calls.log")" \
   || fail "caseI: shim written after a failed adopt.sh must still target this checkout"
 echo "ok: caseI failed adopt.sh still applies the PATH shim and points the adopter at himmelctl ensure"
 
-# ── J: the generated launcher RE-EXECS bin.js, so bin.js's own
-# `require.main === module` guard still fires. Pre-fix the
-# generated himmelctl.js did `require(target)`, which runs with
-# require.main === himmelctl.js (the launcher), not the target. So a
-# guarded main() never ran: silent no-op, empty stdout, rc 0. The other
-# fixtures in this file stub bin.js with UNGUARDED top-level code (it runs
-# the instant it's require()'d), which would mask exactly this bug class.
-# This fixture mirrors the real guard shape instead.
 fixtureJ="$work/caseJ-checkout"; binJ="$work/caseJ-bin"; mkdir -p "$binJ"
 build_update_fixture "$fixtureJ"
 cat > "$fixtureJ/scripts/himmelctl/bin.js" <<'STUB'
@@ -451,10 +386,6 @@ outJ=$("$binJ/himmelctl" --help 2>&1); rcJ=$?
 grepq "$outJ" 'guarded main ran' || fail "caseJ: generated launcher did not run the guarded main() (got: $outJ)"
 echo "ok: caseJ generated launcher re-execs bin.js so the require.main===module guard still fires"
 
-# ── K: update opens a provenance session and the launcher
-# writer records its shim rows into it (class code): create on a fresh bin dir,
-# replace (with a backup of the prior marked launcher) on the re-run. A private
-# ledger dir per case, so nothing here can reach the operator's real ledger.
 if command -v jq >/dev/null 2>&1; then
   fixtureK="$work/caseK-checkout"; binK="$work/caseK-bin"; provK="$work/caseK-prov"; mkdir -p "$binK"
   build_update_fixture "$fixtureK"

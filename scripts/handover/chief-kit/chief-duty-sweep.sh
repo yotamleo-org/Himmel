@@ -149,10 +149,10 @@ unread() { add "DUTY? $1 unread"; }
 short() { printf '%s' "${1:0:7}"; }
 
 fleet_ok=1
-legs=$(jq -r '(.workers // .legs // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || legs=""  # swallow-ok: an unreadable manifest reads as no legs, named below
-if ! jq -e '(.workers // .legs) | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
+fleet_rows=$(jq -r '(.workers // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || fleet_rows=""  # swallow-ok: an unreadable manifest reads as no workers, named below
+if ! jq -e '.workers | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
     unread "fleet"
-    legs=""
+    fleet_rows=""
     fleet_ok=0
 fi
 
@@ -176,7 +176,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         lb=""; om=""
     fi
     owners="$owners$(printf '%s\t%s\t%s\t%s\t%s' "$okey" "$label" "$ldoc" "${om:--}" "$lb")"$'\n'
-done <<< "$legs"
+done <<< "$fleet_rows"
 live_owner() {
     printf '%s' "$owners" | awk -F'\t' -v k="$1" '$1 == k && $4 !~ /^(WRAPPED|HALTED|MERGED)$/ { print; exit }'
 }
@@ -271,7 +271,7 @@ resume_wake_why() {
 resume_unowned_rows() {
     local pools labels owned tag key path at st t secs age why br
     pools=$(awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { sub(/^pool-disposition:[ \t]*/, ""); print }' "$doc" 2>/dev/null) || return 1  # swallow-ok: the caller names an unreadable doc as unread
-    labels=$(printf '%s\n' "$legs" | cut -f1 | tr '\n' ' ')
+    labels=$(printf '%s\n' "$fleet_rows" | cut -f1 | tr '\n' ' ')
     owned=" "
     while IFS=$'\t' read -r _ br _; do
         [ -z "$br" ] || owned="$owned$(ticket_key "$br") "
@@ -475,7 +475,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         nx="bash $qkit/ready-check.sh $pr $head, then the judge or trust review, then bash $qkit/go.sh $pr $head (merges.md)"
     fi
     legitems="$legitems$(printf 'DUTY go-owed %s :: READY holds at the PR head with no GO file (lane %s) :: next: %s' "$id" "$lane" "$nx")"$'\n'
-done <<< "$legs"
+done <<< "$fleet_rows"
 items="$items$legitems"
 silent_rows="$(silent_owed_rows)"
 [ -z "$silent_rows" ] || items="$items$silent_rows"$'\n'

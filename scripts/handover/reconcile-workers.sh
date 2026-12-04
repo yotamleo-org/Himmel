@@ -87,8 +87,6 @@ case "$RECONCILE_UNPROBEABLE_CEILING_SECS" in
         ;;
 esac
 
-# worker_pid_alive <pid> -- rc 0 live, rc 1 confirmed dead, rc 2 unprobeable.
-# Missing/failed census data must never authorize cleanup.
 worker_pid_alive() {
     local pid="$1" rc
     case "$pid" in
@@ -114,27 +112,6 @@ worker_pid_alive() {
     return 1
 }
 
-# _worker_census -- batch replacement for the old per-file
-# _worker_meta_fields: ONE node process for the whole census run instead of
-# one `node -e` spawn per meta.json. ~0.5s node startup x hundreds of
-# meta.json files ate the ASAP arm lead and tripped the caller's timeout.
-#
-# Reads newline-delimited "origPath\x1fopenPath" pairs on stdin (always
-# $BRIDGE/<lane>-sessions/<session>/meta.json -- no newlines in practice) and
-# writes one row per PARSEABLE file to stdout:
-# "origPath\x1fstatus\x1fpid\x1fshared_branch\x1frepo_dir\x1flane\x1ftask_name\x1fstarted_at\x1fpid_probe\n"
-# -- same unit-separator convention as before (survives bash 3.2's `read`
-# with empty fields). A file that fails to parse writes
-# "ERR reconcile-workers: cannot parse <origPath>: <msg>" to stderr and NO
-# stdout row, but every other path still gets processed; the process exits 2
-# at the very end iff anything failed to parse, mirroring the old per-file
-# FAILED=1-but-keep-going contract.
-#
-# openPath (not origPath) is what actually gets fs.readFileSync'd; on POSIX
-# the caller passes the same path for both. origPath is what gets reported
-# back in each row, so every downstream consumer (the other per-candidate
-# node helpers below, --list-live output, callers' own path matching) keeps
-# seeing the same path shape.
 _worker_census() {
     # shellcheck disable=SC2016  # JavaScript template literals, not shell expansion.
     node -e '
@@ -161,8 +138,6 @@ rl.on("close", () => { process.exit(failed ? 2 : 0); });
 '
 }
 
-# _worker_meta_is_fresh <meta.json> -- rc 0 while the terminal writer may still
-# be settling, rc 1 once the grace window has elapsed, rc 2 on a stat error.
 _worker_meta_is_fresh() {
     # shellcheck disable=SC2016  # JavaScript template literal, not shell expansion.
     node -e '
@@ -174,8 +149,6 @@ catch (e) { console.error(`ERR reconcile-workers: cannot stat ${p}: ${e.message}
 ' "$1" "$RECONCILE_GRACE_SECS"
 }
 
-# _worker_mark_orphaned <meta.json> <expected-pid> -- compare-and-rewrite. The
-# re-read prevents clobbering a terminal writer that won the race after census.
 _worker_mark_orphaned() {
     # shellcheck disable=SC2016  # JavaScript template literals, not shell expansion.
     node -e '
@@ -193,11 +166,6 @@ fs.renameSync(tmp, p);
 ' "$1" "$2"
 }
 
-# _worker_unprobeable_ceiling_exceeded <meta.json> -- rc 0 once the session
-# directory (the meta.json's parent dir) is older than the absolute
-# RECONCILE_UNPROBEABLE_CEILING_SECS backstop, rc 1 while still within it,
-# rc 2 on a stat error (fail open toward NOT exceeded -- a stat failure must
-# never authorize cleanup, same contract as worker_pid_alive above).
 _worker_unprobeable_ceiling_exceeded() {
     # shellcheck disable=SC2016  # JavaScript template literal, not shell expansion.
     node -e '
@@ -211,11 +179,6 @@ catch (e) { console.error(`ERR reconcile-workers: cannot stat ${path.dirname(p)}
 ' "$1" "$RECONCILE_UNPROBEABLE_CEILING_SECS" "${RECONCILE_TEST_NOW_MS:-}"
 }
 
-# _worker_mark_orphaned_unprobeable <meta.json> -- terminal-mark a row whose
-# pid was never written once it exceeds the unprobeable ceiling
-# backstop. Re-read both status and pid so a worker that acquired its first real
-# pid after census wins the race and exits 3, same convention as
-# _worker_mark_orphaned above.
 _worker_mark_orphaned_unprobeable() {
     # shellcheck disable=SC2016  # JavaScript template literals, not shell expansion.
     node -e '
@@ -265,9 +228,6 @@ try {
 ' "$1"
 }
 
-# _worker_release_dead_lock <repo> <branch> -- atomically CLAIM the stale lock
-# directory by rename before deleting it. Once renamed, a new dispatcher may
-# acquire the original path and cannot be removed by this cleanup.
 _worker_release_dead_lock() {
     local repo="$1" branch="$2" lockdir owner owner_now claimed rc
     lockdir=$(_worker_lockdir "$repo" "$branch") || return 1
@@ -279,8 +239,6 @@ _worker_release_dead_lock() {
     rc=$?
     [ "$rc" -eq 1 ] || return 1
 
-    # Re-read immediately before the atomic claim. The owner cannot change
-    # while the directory exists; acquire uses mkdir and cannot enter it.
     owner_now=$(_worker_lock_owner_pid "$lockdir/owner.json")
     [ "$owner_now" = "$owner" ] || return 1
     claimed="${lockdir}.reconcile.$$"
@@ -302,12 +260,9 @@ _worker_release_dead_lock() {
 
 FAILED=0
 
-# MUTATE: the modes allowed to rewrite metadata and release locks. --report is
-# reconcile plus classification output, so it mutates exactly as reconcile does.
 MUTATE=0
 case "$MODE" in reconcile|--report) MUTATE=1 ;; esac
 
-# _report_seat <STATE> <detail> -- --report only; reads the loop's row vars.
 N_DIED=0
 N_NEVER=0
 N_RUNNING=0
@@ -321,13 +276,7 @@ _report_seat() {
     printf 'SEAT %s %s/%s pid=%s detail=%s meta=%s\n' "$1" "${lane:-unknown}" "${task_name:-unknown}" "${pid:-absent}" "$2" "$meta"
 }
 
-# gather every meta.json path FIRST, then hand the whole batch
-# to one _worker_census node process below, instead of spawning node once
-# per file inside this loop. Zero files -> census_paths stays empty ->
-# _worker_census is never invoked at all.
 census_paths=""
-# an explicit bridge root names the claudex dir itself; otherwise the shared
-# resolver lists the current root and the legacy fallback
 claudex_roots=$(node "$SCRIPT_DIR/../lanes/claudex-session-root.mjs" all ${WORKER_BRIDGE_ROOT:+--bridge-root "$WORKER_BRIDGE_ROOT"}) || claudex_roots="$BRIDGE/claudex-sessions"
 claudex_dirs=()
 while read -r d; do [ -n "$d" ] && claudex_dirs+=("$d"); done <<< "$claudex_roots"
@@ -339,8 +288,6 @@ for lane_dir in "${claudex_dirs[@]}"; do
 done
 
 if [ -n "$census_paths" ]; then
-    # The "open" path is just the original path, unchanged -- see
-    # _worker_census's doc comment above.
     census_orig_file=$(mktemp 2>/dev/null) && census_open_file=$(mktemp 2>/dev/null)
     if [ -z "${census_orig_file:-}" ] || [ -z "${census_open_file:-}" ]; then
         echo "ERR reconcile-workers: mktemp failed for worker census batch" >&2
@@ -356,14 +303,6 @@ if [ -n "$census_paths" ]; then
         rm -f "$census_orig_file" "$census_open_file"
     fi
 
-    # Read from fd 3, not the loop body's inherited stdin (fd 0): the loop
-    # body below calls several node helpers per candidate row, and if any of
-    # them ever reads from an inherited stdin (a test stub intercepting node
-    # this way caught it), that read would silently steal
-    # bytes meant for THIS loop's next iteration, dropping rows. Row fields
-    # are single-line JSON scalars from this codebase's own writers (status/
-    # pid/branch/etc. are never multi-line strings), so a bare newline always
-    # means "next row" -- there's no embedded-newline case to guard against.
     while IFS=$'\x1f' read -r meta status pid branch repo_dir lane task_name started_at pid_probe <&3; do
         [ -n "$meta" ] || continue
         [ "$status" = "running" ] || continue
@@ -378,15 +317,6 @@ if [ -n "$census_paths" ]; then
             probe_rc=$?
         fi
         if [ "$probe_rc" -ne 1 ]; then
-            # a pid that was NEVER written (empty, 0, or junk --
-            # the same set worker_pid_alive itself short-circuits on above,
-            # matching writeLiveWorkerMeta's fallback marker shape) gets an
-            # absolute-ceiling backstop so it cannot block arming forever.
-            # A pid that failed to PROBE (probe-command failure)
-            # keeps a real recorded pid here and is deliberately excluded --
-            # that stays a pure grace-based case, not the relic shape.
-            # a never-written pid with no started_at and no
-            # unprobeable-write marker never recorded a start at all.
             never_started=0
             case "$pid" in
                 ''|*[!0-9]*|0)
@@ -403,8 +333,6 @@ if [ -n "$census_paths" ]; then
                                 fi
                             fi
                             echo "$summary"
-                            # Reaped by the ceiling backstop, never by a probe:
-                            # DIED only if a start was recorded.
                             if [ "$never_started" -eq 1 ]; then
                                 _report_seat NEVER-STARTED unprobeable-ceiling
                             else
@@ -452,7 +380,6 @@ if [ -n "$census_paths" ]; then
         _worker_mark_orphaned "$meta" "$pid"
         rc=$?
         if [ "$rc" -eq 3 ]; then
-            # A terminal writer won the race: no longer a running seat.
             continue
         fi
         if [ "$rc" -ne 0 ]; then

@@ -26,8 +26,6 @@ SCRIPT="$HERE/check-llms-links.sh"
 # shellcheck disable=SC1091
 . "$HERE/../lib/fixture-tempdir.sh"
 
-# Every fixture dir is recorded in FIXTURE_LIST (a file, so a record made inside a
-# subshell survives) and removed by the one EXIT trap.
 FIXTURE_LIST=$(mktemp "${TMPDIR:-/tmp}/himmel-fixture-list.XXXXXX") || exit 1
 _d=''
 trap 'while IFS= read -r _d; do [ -n "$_d" ] && rm -rf "$_d"; done <"$FIXTURE_LIST"; rm -f "$FIXTURE_LIST"' EXIT
@@ -44,8 +42,6 @@ fail=0
 ok() { pass=$((pass + 1)); }
 bad() { echo "FAIL: $*" >&2; fail=$((fail + 1)); }
 
-# setup_repo — a git repo with one tracked doc to link at, and nothing else.
-# R is set for the caller. Everything the cases add on top is theirs.
 setup_repo() {
   R=$(tracked_fixture_dir) || return 1
   git -C "$R" init -q
@@ -58,18 +54,12 @@ setup_repo() {
   git -C "$R" commit -q -m init
 }
 
-# run_check <relative-doc> — the script under test, against the fixture repo.
-# Output goes to $OUT, rc to $RC; neither is printed unless a case reports.
-# HIMMEL_PUBLIC_REMOTE is pinned to a fixture value so the private-repo-name
-# class compares against a known public name rather than whatever the operator
-# happens to export; a fixture repo has no origin at all unless a case adds one.
 run_check() {
   RC=0
   OUT=$(CLAUDE_PROJECT_DIR="$R" HIMMEL_PUBLIC_REMOTE=fixture-org/Himmel \
     bash "$SCRIPT" "$1" 2>&1) || RC=$?
 }
 
-# expect <want-rc> <case-name> — assert rc, and on mismatch show what ran.
 expect() {
   if [ "$RC" -eq "$1" ]; then
     ok
@@ -79,8 +69,6 @@ expect() {
   fi
 }
 
-# expect_says <substring> <case-name> — assert the report names the reason, not
-# merely that it failed. A check that fails for the wrong reason is not a check.
 expect_says() {
   case "$OUT" in
     *"$1"*) ok ;;
@@ -91,8 +79,6 @@ expect_says() {
   esac
 }
 
-# expect_silent_about <substring> <case-name> — the complement of expect_says,
-# for the one class whose report must NOT quote what it found.
 expect_silent_about() {
   case "$OUT" in
     *"$1"*)
@@ -103,8 +89,6 @@ expect_silent_about() {
   esac
 }
 
-# stub_carve_outs — a fixture public-clone-paths.sh, so the PRIVATE_PATHS and
-# DETECTOR_DROP branches are exercised against known tokens.
 stub_carve_outs() {
   mkdir -p "$R/scripts/lib"
   cat > "$R/scripts/lib/public-clone-paths.sh" <<'STUB'
@@ -113,17 +97,12 @@ DETECTOR_DROP="docs/specs/"
 STUB
 }
 
-# --------------------------------------------------------------- green paths
-
 setup_repo || exit 1
 printf 'himmel router\n\n- [config](docs/configuration.md)\n' > "$R/llms.txt"
 run_check llms.txt
 expect 0 "green: a tracked link and a doc inside budget"
 expect_says "budget 3/60 lines" "green: budget is reported for llms.txt"
 
-# The budget belongs to llms.txt alone — the other two invariants are about the
-# public projection and apply to any doc, which is what makes the script
-# reusable on docs/setup/*.md.
 setup_repo || exit 1
 i=0
 : > "$R/docs/setup/install.md"
@@ -135,28 +114,20 @@ run_check docs/setup/install.md
 expect 0 "budget: skipped for a non-llms.txt basename"
 expect_says "budget n/a (not llms.txt)" "budget: says it skipped"
 
-# Document-relative resolution. Every link in docs/setup/*.md starts with ../,
-# and resolving those against the repo root instead of the document would report
-# every one of them as untracked.
 setup_repo || exit 1
 printf '[cfg](../configuration.md) and [upd](updating.md)\n' > "$R/docs/setup/migrating.md"
 run_check docs/setup/migrating.md
 expect 0 "links: resolve relative to the DOCUMENT, not the repo root"
 
-# An anchor names a heading, not a file: the file has to exist, the anchor does
-# not — this script cannot verify a heading and must not pretend to.
 setup_repo || exit 1
 printf '[channels](docs/setup/updating.md#release-channels)\n' > "$R/llms.txt"
 run_check llms.txt
 expect 0 "links: an anchor fragment is stripped before the existence test"
 
-# Absolute URLs are outside the public projection this script reasons about.
 setup_repo || exit 1
 printf '[gh](https://example.invalid/x) [m](mailto:a@b.invalid) [a](#top)\n' > "$R/llms.txt"
 run_check llms.txt
 expect 0 "links: absolute URLs, mailto and bare anchors are skipped"
-
-# ------------------------------------------------------------- budget (red)
 
 setup_repo || exit 1
 i=0
@@ -169,8 +140,6 @@ run_check llms.txt
 expect 1 "RED budget: 61 lines exceeds the 60-line cap"
 expect_says "budget: 61 lines exceeds 60" "RED budget: names the line overrun"
 
-# The word cap is the one that bites: the pre-rewrite llms.txt passed a naive
-# line count while carrying ~600 words about a single subsystem.
 setup_repo || exit 1
 : > "$R/llms.txt"
 i=0
@@ -181,8 +150,6 @@ done
 run_check llms.txt
 expect 1 "RED budget: 602 words exceeds the 600-word cap while inside the line cap"
 expect_says "words exceeds 600" "RED budget: names the word overrun"
-
-# ---------------------------------------------------------- forbidden (red)
 
 setup_repo || exit 1
 printf 'see handovers/yotamleo/notes.md\n' > "$R/llms.txt"
@@ -196,19 +163,12 @@ run_check llms.txt
 expect 1 "RED forbidden: a docs/internals/ link"
 expect_says "forbidden (internal docs link)" "RED forbidden: names the internals class"
 
-# The same forbidden link as a docs/setup/*.md spells it. The class is decided
-# on the RESOLVED path for exactly this reason — a literal scan for
-# `](docs/internals/` never sees the `../` form, which is the only form the two
-# guides this script also runs on can even write.
 setup_repo || exit 1
 printf '[gotchas](../internals/environment-gotchas.md)\n' > "$R/docs/setup/install.md"
 run_check docs/setup/install.md
 expect 1 "RED forbidden: a ../internals/ link from docs/setup/"
 expect_says "forbidden (internal docs link)" "RED forbidden: names the class after resolution"
 
-# The private repo's name. It is derived from origin at runtime rather than
-# spelled in the checker, because the checker ships publicly too — so the
-# fixture supplies its own origin and its own public name to compare against.
 setup_repo || exit 1
 git -C "$R" remote add origin https://github.com/fixture-org/widget-private.git
 printf 'clone widget-private, then run the installer\n' > "$R/llms.txt"
@@ -217,22 +177,18 @@ expect 1 "RED forbidden: the private remote's repo name appears in the doc"
 expect_says "forbidden (private repo name)" "RED forbidden: names the private-repo class"
 expect_silent_about "widget-private" "RED forbidden: the report does not repeat the leak"
 
-# GitHub folds repo-name case, so the class does too.
 setup_repo || exit 1
 git -C "$R" remote add origin https://github.com/fixture-org/Widget-Private.git
 printf 'clone widget-private, then run the installer\n' > "$R/llms.txt"
 run_check llms.txt
 expect 1 "RED forbidden: the private name matches case-insensitively"
 
-# In the public clone origin IS the public remote: there is no private name to
-# leak, and the class must not fire on the public repo's own name.
 setup_repo || exit 1
 git -C "$R" remote add origin https://github.com/fixture-org/Himmel.git
 printf 'himmel is a harness for Claude Code\n' > "$R/llms.txt"
 run_check llms.txt
 expect 0 "forbidden: the class is skipped when origin already is the public remote"
 
-# No origin at all — a bare clone, a fresh init — is not a violation either.
 setup_repo || exit 1
 printf 'himmel is a harness for Claude Code\n' > "$R/llms.txt"
 run_check llms.txt
@@ -244,13 +200,10 @@ run_check llms.txt
 expect 1 "RED forbidden: an absolute operator-personal home path"
 expect_says "forbidden (absolute home path)" "RED forbidden: names the home-path class"
 
-# The same class, spelled the two other ways a station writes it.
 setup_repo || exit 1
 printf 'macOS: /Users/fixture/himmel and Windows: C:\\Users\\fixture\\himmel\n' > "$R/llms.txt"
 run_check llms.txt
 expect 1 "RED forbidden: /Users/ and C:\\Users\\ home paths"
-
-# ---------------------------------------------------------------- links (red)
 
 setup_repo || exit 1
 printf '[ghost](docs/never-written.md)\n' > "$R/llms.txt"
@@ -258,34 +211,23 @@ run_check llms.txt
 expect 1 "RED link: target is not tracked at HEAD"
 expect_says "is not tracked at HEAD" "RED link: names untracked-ness"
 
-# A `..` with nothing left to pop escapes the repo root. Clamping it there is
-# the dangerous failure, not a harmless one: this link folds to
-# docs/configuration.md, which IS tracked, so a silently clamped resolution
-# certifies a link that 404s for every reader.
 setup_repo || exit 1
 printf '[cfg](../../docs/configuration.md)\n' > "$R/llms.txt"
 run_check llms.txt
 expect 1 "RED link: traversal above the repository root is not clamped into a pass"
 expect_says "traverses above the repository root" "RED link: names the traversal"
 
-# The same shape from a nested document, where one ../ is legitimate and the
-# second is not.
 setup_repo || exit 1
 printf '[cfg](../../../configuration.md)\n' > "$R/docs/setup/migrating.md"
 run_check docs/setup/migrating.md
 expect 1 "RED link: traversal above root from a nested document"
 
-# On-disk existence is NOT the test. This file exists in the working tree and
-# would pass a naive [ -f ] check while 404ing for every public reader.
 setup_repo || exit 1
 echo 'untracked' > "$R/docs/scratch.md"
 printf '[scratch](docs/scratch.md)\n' > "$R/llms.txt"
 run_check llms.txt
 expect 1 "RED link: exists on disk but is untracked — existence is not the test"
 
-# The carve-out case that motivated the whole check: a file tracked PRIVATELY
-# and listed in PRIVATE_PATHS passes both existence and tracked-ness, and is
-# still a 404 in the public repo.
 setup_repo || exit 1
 stub_carve_outs
 echo 'private' > "$R/docs/secret-runbook.md"
@@ -307,10 +249,6 @@ run_check llms.txt
 expect 1 "RED link: tracked, but dropped by DETECTOR_DROP"
 expect_says "targets a DETECTOR_DROP path" "RED link: names the DETECTOR_DROP drop"
 
-# A link to the bare carved-out DIRECTORY (no trailing slash) must
-# be rejected too. path_in_token_list anchored the trailing-slash token to the
-# directory's CONTENTS only, so `docs/specs` (no slash) skipped both carve-out
-# checks and then passed `git ls-files` through its tracked descendant.
 setup_repo || exit 1
 stub_carve_outs
 mkdir -p "$R/docs/specs"
@@ -322,9 +260,6 @@ run_check llms.txt
 expect 1 "a link to the bare carved-out directory is rejected"
 expect_says "targets a DETECTOR_DROP path" "names the DETECTOR_DROP class for the bare directory"
 
-# A sibling path that merely shares the carved-out directory's name as a
-# prefix must still be accepted — the bare-directory match has to be anchored
-# on the full token, not a naive string-prefix test.
 setup_repo || exit 1
 stub_carve_outs
 echo 'sibling' > "$R/docs/specs-other.md"
@@ -334,9 +269,6 @@ printf '[other](docs/specs-other.md)\n' > "$R/llms.txt"
 run_check llms.txt
 expect 0 "a sibling path sharing the carved-out directory's name prefix is still accepted"
 
-# PRIVATE_PATHS membership is ANCHORED, the same way propagate-public.sh
-# anchors it. Unanchored prefix matching would let the token `handovers` claim
-# docs/handovers-explained.md, which is a perfectly public file.
 setup_repo || exit 1
 stub_carve_outs
 echo 'public' > "$R/docs/handovers-explained.md"
@@ -346,11 +278,6 @@ printf '[hx](docs/handovers-explained.md)\n' > "$R/llms.txt"
 run_check llms.txt
 expect 0 "carve-outs: membership is anchored, not a bare prefix match"
 
-# --------------------------------------------------------- fail-soft carve-out
-
-# In the PUBLIC clone the carve-out lib is absent by construction — and so is
-# everything it carves out — so tracked-ness IS the whole test there. The script
-# must say which source it used rather than silently weakening.
 setup_repo || exit 1
 printf '[config](docs/configuration.md)\n' > "$R/llms.txt"
 run_check llms.txt
@@ -365,17 +292,11 @@ printf '[config](docs/configuration.md)\n' > "$R/llms.txt"
 run_check llms.txt
 expect_says "carve-outs from scripts/lib/public-clone-paths.sh" "carve-outs: names the lib when present"
 
-# ------------------------------------------------------------------- misuse
-
 setup_repo || exit 1
 run_check does-not-exist.txt
 expect 1 "misuse: a missing target file is an error, not a pass"
 expect_says "no such file" "misuse: names the missing file"
 
-# ---------------------------------------------------------------- all reds
-
-# Every violation is printed, not just the first — a check that stops at the
-# first failure costs a full round trip per finding.
 setup_repo || exit 1
 printf 'handovers/x.md\n[ghost](docs/never-written.md)\n' > "$R/llms.txt"
 run_check llms.txt
@@ -383,10 +304,6 @@ expect 1 "reporting: multiple violations in one file"
 expect_says "forbidden (handover state path)" "reporting: first violation printed"
 expect_says "is not tracked at HEAD" "reporting: second violation printed too"
 
-# ------------------------------------------------- real tree: UI surfaces
-# llms.txt is what an adopter's agent reads, so every user-facing UI
-# surface is named there and described in docs/ui.md. Grep-level on purpose: a
-# page id in config-ui's nav.js with no docs/ui.md mention is the drift.
 REAL_ROOT=$(cd "$HERE/../.." && pwd)
 for needle in 'himmelctl ui' 'docs/ui.md' 'board.mjs' 'tracker.py'; do
   if grep -Fq -- "$needle" "$REAL_ROOT/llms.txt"; then ok; else bad "real llms.txt does not name: $needle"; fi
@@ -402,8 +319,6 @@ else
   bad "docs/ui.md is missing"
 fi
 
-# Every top-level docs page is reachable from the docs map that llms.txt links
-# (docs/README.md), so a page added without a router entry fails here.
 if grep -Fq -- '(docs/README.md)' "$REAL_ROOT/llms.txt"; then ok; else bad "real llms.txt does not link docs/README.md"; fi
 if docs_pages=$(git -C "$REAL_ROOT" ls-files ':(glob)docs/*.md') && [ -n "$docs_pages" ]; then ok; else bad "no top-level docs pages enumerated (git ls-files failed or empty)"; fi
 for page in $docs_pages; do

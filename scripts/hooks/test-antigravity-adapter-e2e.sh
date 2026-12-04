@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+KP=HIMMEL
 unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
@@ -354,7 +355,7 @@ assert_deny "read_file with empty Path denied" "empty" \
 echo "== 6. Child invoke_subagent payload and lifecycle events =="
 assert_deny "child invoke_subagent reading .env denied" "secret" "$(cat "$FIX/child-pre-read-file-secret.json")"
 
-echo "== 6a. invoke_subagent names its model and a write-capable one is refused (HIMMEL-11624) =="
+echo "== 6a. invoke_subagent names its model and a write-capable one is refused ($KP-11624) =="
 sub_args() { jq -cn --arg m "$1" --arg t "$2" '{Model:$m, Prompt:"read canary.txt", Role:"POC Subagent", TypeName:$t}'; }
 assert_pass "read-only research subagent with a named model passes (control)" \
     "$(make_pre invoke_subagent "$(sub_args flash research)")"
@@ -379,7 +380,7 @@ assert_deny "subagent with no TypeName denied as write-capable" "worktree" \
 assert_deny "invoke_subagent with non-object args denied" "" \
     "$(make_pre invoke_subagent '"flash"')"
 
-echo "== 6b. manage_task admits list, status and kill behind the peer-taint gate (HIMMEL-11975) =="
+echo "== 6b. manage_task admits list, status and kill behind the peer-taint gate =="
 mt_args() { jq -cn --arg a "$1" '{Action:$a, TaskId:"task-1"}'; }
 for act in list status kill; do
     assert_pass "manage_task $act admitted on a clean session" \
@@ -402,7 +403,7 @@ assert_deny "manage_task with a non-string Action refused" "Action" \
 assert_deny "manage_task with non-object args refused" "" \
     "$(make_pre manage_task '"list"')"
 
-echo "== 6c. invoke_subagent judges Workspace, TypeName and a missing Model (HIMMEL-11976) =="
+echo "== 6c. invoke_subagent judges Workspace, TypeName and a missing Model =="
 ws_args() { jq -cn --arg t "$1" --arg w "$2" '{Prompt:"p", Role:"r", TypeName:$t} + (if $w == "-" then {} else {Workspace:$w} end)'; }
 for w in share inherit branch; do
     assert_pass "research subagent with Workspace $w passes" \
@@ -465,7 +466,7 @@ if [ "$rc_ss" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "SessionStart exits 0
 out_post="$(run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/post-run-command.json")")"; rc_post=$?
 if [ "$rc_post" -eq 0 ] && [ "$out_post" = "{}" ]; then ok "PostToolUse exits 0 with {}"; else bad "PostToolUse (rc=$rc_post out=<$out_post>)"; fi
 
-echo "== 6d. A PostToolUse repeat of one tool call runs the chain once (HIMMEL-11977) =="
+echo "== 6d. A PostToolUse repeat of one tool call runs the chain once =="
 DD_HOME="$TMP/dd-home"
 mkdir -p "$DD_HOME/.himmel/peer-bridge" "$DD_HOME/.config/himmel/peer-bridge"
 printf 'k\n' > "$DD_HOME/.config/himmel/peer-bridge/hmac.key"
@@ -1484,7 +1485,7 @@ jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:"just 
 assert_deny "H21 when the marker run on the late record fails, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h21 "$TR_DIR/t21.jsonl")" HOME="$HP" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$STUB_ROOT"
 if has_pending_mark conv-h21; then ok "H21 the provisional mark stays"; else bad "H21 the provisional mark stays"; fi
 
-echo "== 12. Lane grants through the adapter (HIMMEL-12195) =="
+echo "== 12. Lane grants through the adapter =="
 LGFIX="$(cd "$TMP" && pwd -P)/grant-fix"; LGWT="$LGFIX-wt"
 mkdir -p "$LGFIX/scripts" "$TMP/grant-home/.himmel"
 chmod 700 "$TMP/grant-home/.himmel"

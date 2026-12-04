@@ -54,19 +54,10 @@ done
 sides="a b"; [ -n "$ch" ] && sides="a b c"
 command -v jq >/dev/null 2>&1 || { echo "converge-check: jq is required" >&2; exit 2; }
 
-# mask <line> <path> <token> -- sets REPLY: every occurrence of <path> that ends on
-# a path boundary becomes <token>. A longer sibling (<path>-old, <path>.bak) is a
-# DIFFERENT location and must stay visible, or a leak into it would be masked.
 mask() {
   local rest="$1" needle="$2" token="$3" out="" quote="" esc=0 chunk i c
   while [[ "$rest" == *"$needle"* ]]; do
     chunk="${rest%%"$needle"*}"
-    # Track quote state across the text consumed so far: ':', ';' and whitespace are
-    # only real token separators OUTSIDE a quoted value -- inside one (the common
-    # case, since jq -S / the hook scripts always quote the whole string) they are
-    # just filename bytes, same as '+' or '~' below. A backslash-escaped
-    # quote (jq's own JSON escaping of a literal '"' inside a string) is not a real
-    # delimiter and must not flip quote state -- track escaping too, one char lookahead.
     for (( i=0; i<${#chunk}; i++ )); do
       c="${chunk:i:1}"
       if [ "$esc" = 1 ]; then
@@ -81,14 +72,6 @@ mask() {
     done
     out+="$chunk"
     rest="${rest#*"$needle"}"
-    # A rejected sibling keeps a \001 after its first char, so a LATER mask (home is
-    # usually a parent of the prefix) cannot re-match it; norm() strips the marks.
-    # Boundary is a DENYLIST, not an allowlist: almost any byte can legally continue
-    # a POSIX filename ('+', '~', '@', ',', '=', '%', ':', ';', whitespace, ... are
-    # all valid), so only end-of-token, '/' (a real subpath), the matching closing
-    # quote, or -- OUTSIDE any quote -- '"'/"'", ':', ';' and whitespace (the token
-    # separators this snapshot's generated text actually emits around a path) count
-    # as a boundary. Anything else marks a DIFFERENT sibling location, never masked.
     case "$rest" in
       "") out+="$token" ;;
       '/'*) out+="$token" ;;
@@ -104,9 +87,6 @@ mask() {
   REPLY="$out$rest"
 }
 
-# norm <home> <prefix> <target> -- stdin -> stdout, own paths masked (prefix first:
-# it is usually nested under home). The two installs use different target repos, so
-# the target's own path is location, not state -- masked like the others.
 norm() {
   local home="$1" prefix="$2" target="$3" line
   while IFS= read -r line || [ -n "$line" ]; do
@@ -117,7 +97,6 @@ norm() {
   done
 }
 
-# snapshot <home> <prefix> <target> -- prints the normalized state.
 snapshot() {
   local home="$1" prefix="$2" target="$3" f
   home="$(cd -- "$home" 2>/dev/null && pwd -P)" || home="$1"
@@ -125,8 +104,6 @@ snapshot() {
   if [ -n "$target" ]; then target="$(cd -- "$target" 2>/dev/null && pwd -P)" || target="$3"; fi
   {
     echo "## settings"
-    # A jq failure prints a sentinel, never jq's own diagnostic: identical
-    # malformed files on both sides must not compare as "converged".
     if [ -f "$home/.claude/settings.json" ]; then jq -S . "$home/.claude/settings.json" 2>/dev/null || echo "(unreadable: settings.json)"; else echo "(absent)"; fi
     echo "## marketplaces"
     f="$home/.claude/plugins/known_marketplaces.json"
@@ -170,7 +147,6 @@ snapshot "$ah" "$ap" "$at" > "$tmp/a.txt"
 snapshot "$bh" "$bp" "$bt" > "$tmp/b.txt"
 [ -n "$ch" ] && snapshot "$ch" "$cp" "$ct" > "$tmp/c.txt"
 
-# Vacuous guard: settings.json must exist and carry hooks on EVERY side.
 for side in $sides; do
   case "$side" in a) home="$ah" ;; b) home="$bh" ;; c) home="$ch" ;; esac
   if ! jq -e '[(.hooks // {}) | .[] | length] | add // 0 | . > 0' "$home/.claude/settings.json" >/dev/null 2>&1; then
@@ -179,9 +155,6 @@ for side in $sides; do
   fi
 done
 
-# Vacuous gates: with targets supplied, two installs that wired NO git hook anywhere
-# have not "converged" on the project gates, they have both done nothing. (One side
-# having a hook and the other not is a real difference -- the diff below reports it.)
 if [ -n "$at" ]; then
   nhooks=0
   for side in $sides; do nhooks=$((nhooks + $(grep -c '^# hook: ' "$tmp/$side.txt"))); done
@@ -191,7 +164,6 @@ if [ -n "$at" ]; then
   fi
 fi
 
-# Unusable snapshot guard: a file that would not parse is not state to compare.
 for side in $sides; do
   if grep -q '^(unreadable' "$tmp/$side.txt"; then
     echo "converge-check: UNREADABLE -- side $side has a JSON file jq could not parse; a broken install cannot 'converge':" >&2
@@ -200,7 +172,6 @@ for side in $sides; do
   fi
 done
 
-# Every other side is diffed against side a; one diverging pair fails the run.
 diverged=0
 for side in $sides; do
   [ "$side" = a ] && continue

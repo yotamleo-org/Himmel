@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 const paths = envPaths('himmel-cli', { suffix: '' });
 
-// On Linux/macOS, paths.cache is already the bare "himmel-cli" dir.
 const CACHE_ROOT = paths.cache;
 
 export function cacheRoot(): string {

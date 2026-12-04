@@ -30,7 +30,6 @@ assert() {
 node --check "$CLI" 2>/dev/null && s=ok || s=fail
 assert "follow-list-score.mjs parses" ok "$s"
 
-# -- fixture vault: existing list file (frontmatter + stale Tier 1 + footer) -
 vault="$tmpdir/vault"
 mkdir -p "$vault/.obsidian" "$vault/30-Resources/.follow-scores"
 
@@ -60,8 +59,6 @@ EOF
 
 cp "$list_path" "$tmpdir/original-list.md"
 
-# -- dossier + judgment fixtures ---------------------------------------------
-# alice: Tier 1 (composite 4.0, confidence high -> adjusted 4.0), >=1 verified claim.
 cat > "$vault/30-Resources/.follow-scores/alice.json" <<'EOF'
 {
   "handle": "alice",
@@ -87,7 +84,6 @@ cat > "$vault/30-Resources/.follow-scores/alice.judgment.json" <<'EOF'
 }
 EOF
 
-# bob: Tier 2 (composite 3.0, confidence high -> adjusted 3.0), >=1 verified claim.
 cat > "$vault/30-Resources/.follow-scores/bob.json" <<'EOF'
 {
   "handle": "bob",
@@ -112,8 +108,6 @@ cat > "$vault/30-Resources/.follow-scores/bob.judgment.json" <<'EOF'
 }
 EOF
 
-# theo: Tier 3 (composite 2.0, confidence high -> adjusted 2.0), roster.clip_count==0
-# (the low_sample case) but >=1 verified claim so the invariant holds via evidence.
 cat > "$vault/30-Resources/.follow-scores/theo.json" <<'EOF'
 {
   "handle": "theo",
@@ -138,9 +132,6 @@ cat > "$vault/30-Resources/.follow-scores/theo.judgment.json" <<'EOF'
 }
 EOF
 
-# cyrilxbt: computes "exclude" (composite 1.0, confidence low -> adjusted 0.7),
-# NO verified claims -- confidence:low satisfies the invariant instead.
-# Whitelisted via the real ./follow-overrides.json seed -> must surface at Tier 3.
 cat > "$vault/30-Resources/.follow-scores/cyrilxbt.json" <<'EOF'
 {
   "handle": "cyrilxbt",
@@ -163,7 +154,6 @@ cat > "$vault/30-Resources/.follow-scores/cyrilxbt.judgment.json" <<'EOF'
 }
 EOF
 
-# dave: computes "exclude" (composite 0.0), NOT whitelisted -> stays in ## Excluded.
 cat > "$vault/30-Resources/.follow-scores/dave.json" <<'EOF'
 {
   "handle": "dave",
@@ -186,7 +176,6 @@ cat > "$vault/30-Resources/.follow-scores/dave.judgment.json" <<'EOF'
 }
 EOF
 
-# -- Test 1: assemble runs, rewrites the list + writes the scorecard --------
 echo "Test 1: assemble writes list + scorecard"
 
 node "$CLI" assemble --vault "$vault" >/dev/null 2>&1
@@ -198,7 +187,6 @@ assert "ai-x-follow-list.md still exists" exists "$le"
 [ -f "$scorecard_path" ] && se=exists || se=absent
 assert "ai-x-follow-scores.md written" exists "$se"
 
-# -- Test 2: list content -- tier placement, whitelist override, stale entry gone
 echo "Test 2: list content"
 
 ORIG_LIST="$tmpdir/original-list.md" NEW_LIST="$list_path" node -e '
@@ -260,7 +248,6 @@ grep -q 'CYRIL_IN_TIER3=true' <<<"$list_check" && r=yes || r=no; assert "cyrilxb
 grep -q 'CYRIL_HAS_OVERRIDE=true' <<<"$list_check" && r=yes || r=no; assert "cyrilxbt's bullet carries an override note" yes "$r"
 grep -q 'DAVE_IN_EXCLUDED=true' <<<"$list_check" && r=yes || r=no; assert "dave (computed exclude, not whitelisted) lands in ## Excluded" yes "$r"
 
-# -- Test 3: scorecard content -- low_sample flag + verified-vs-confidence invariant
 echo "Test 3: scorecard content"
 
 SCORECARD="$scorecard_path" node -e '
@@ -295,7 +282,6 @@ grep -q 'BOB_VERIFIED=true' <<<"$scorecard_check" && r=yes || r=no; assert "bob'
 grep -q 'THEO_VERIFIED=true' <<<"$scorecard_check" && r=yes || r=no; assert "theo's row cites >=1 verified evidence item" yes "$r"
 grep -q 'CYRIL_CONF_LOW=true' <<<"$scorecard_check" && r=yes || r=no; assert "cyrilxbt's row carries confidence: low (no verified evidence needed)" yes "$r"
 
-# -- Test 4: determinism -- re-running assemble yields a byte-identical list -
 echo "Test 4: determinism (re-run -> byte-identical)"
 
 sha_before="$(node -e 'const c=require("fs").readFileSync(process.argv[1]);console.log(require("crypto").createHash("sha256").update(c).digest("hex"))' "$list_path")"
@@ -308,7 +294,6 @@ sha_after="$(node -e 'const c=require("fs").readFileSync(process.argv[1]);consol
 
 assert "re-running assemble yields a byte-identical ai-x-follow-list.md (sha256)" "$sha_before" "$sha_after"
 
-# -- Results summary -----------------------------------------------------
 total=$((pass + fail))
 echo ""
 echo "Results: $pass / $total passed, $fail failed."

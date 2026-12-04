@@ -16,7 +16,6 @@ test("winter solstice shorter than summer at mid-latitude", () => {
 });
 
 test("bboxCentroidLat averages the lat bounds", () => {
-  // "lat_min,lon_min,lat_max,lon_max"
   expect(bboxCentroidLat("47,5,55,15")).toBe(51);
 });
 
@@ -27,25 +26,23 @@ test("daylightSeries maps dates at a fixed lat", () => {
 });
 
 test("polar clamps — night and midnight sun", () => {
-  expect(daylightHours("2025-12-21", 85)).toBe(0);   // polar night
-  expect(daylightHours("2025-06-21", 85)).toBe(24);  // polar day
+  expect(daylightHours("2025-12-21", 85)).toBe(0);
+  expect(daylightHours("2025-06-21", 85)).toBe(24);
 });
 
 test("daylightSeriesFromLocation maps each location-day at its own latitude", () => {
   const s = daylightSeriesFromLocation([
-    { date: "2025-06-21", lat: 52.5, lon: 13.4 },  // Berlin summer
-    { date: "2025-12-21", lat: 52.5, lon: 13.4 },  // Berlin winter
+    { date: "2025-06-21", lat: 52.5, lon: 13.4 },
+    { date: "2025-12-21", lat: 52.5, lon: 13.4 },
   ]);
   expect(s.map(p => p.date)).toEqual(["2025-06-21", "2025-12-21"]);
-  expect(s[0].value).toBeGreaterThan(s[1].value);   // summer > winter
+  expect(s[0].value).toBeGreaterThan(s[1].value);
 });
 
 test("daylightSeriesFromLocation reads per-row latitude (not one fixed centroid)", () => {
-  // Same date, different latitudes: a high-latitude summer day is longer than the
-  // equator's. This is exactly what a fixed region-centroid would get wrong.
   const s = daylightSeriesFromLocation([
-    { date: "2025-06-21", lat: 52.5, lon: 13.4 },   // Berlin
-    { date: "2025-06-21", lat: 0, lon: 0 },          // equator
+    { date: "2025-06-21", lat: 52.5, lon: 13.4 },
+    { date: "2025-06-21", lat: 0, lon: 0 },
   ]);
   expect(s[0].value).toBeGreaterThan(s[1].value);
 });

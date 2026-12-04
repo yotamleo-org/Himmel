@@ -112,9 +112,6 @@ fi
 
 rc=0
 if [ -n "$_TIMEOUT_BIN" ]; then
-    # A generous budget: this guards against a genuine infinite loop, not
-    # normal runtime -- git-bash/MSYS process-spawn overhead alone can eat
-    # several seconds here, so a tight timeout produces a false failure.
     "$_TIMEOUT_BIN" 30 bash "$SCRIPT" record "https://claude.ai/artifact/ccc" "$local1" --title >/dev/null 2>"$TMP_ROOT/rec4.err" || rc=$?
 else
     bash "$SCRIPT" record "https://claude.ai/artifact/ccc" "$local1" --title >/dev/null 2>"$TMP_ROOT/rec4.err" || rc=$?
@@ -137,7 +134,6 @@ fi
 
 echo "=== check ==="
 
-# Fresh registry (aaa @ v2 only, bbb never recorded) — should be all-clean.
 rc=0
 bash "$SCRIPT" check >"$TMP_ROOT/check1.out" 2>&1 || rc=$?
 if [ "$rc" -eq 0 ] && grep -qF "OK https://claude.ai/artifact/aaa" "$TMP_ROOT/check1.out"; then
@@ -146,7 +142,6 @@ else
     fail "check: fresh registry passes, exit 0" "rc=$rc $(cat "$TMP_ROOT/check1.out")"
 fi
 
-# Drift: edit the recorded local file after the fact.
 printf '<html><body>SOMEONE EDITED THIS WITHOUT REPUBLISHING</body></html>\n' > "$local1b"
 rc=0
 bash "$SCRIPT" check >"$TMP_ROOT/check2.out" 2>&1 || rc=$?
@@ -156,7 +151,6 @@ else
     fail "check: local drift after record → FAIL, exit 3" "rc=$rc $(cat "$TMP_ROOT/check2.out")"
 fi
 
-# Missing: delete the recorded local file.
 rm -f "$local1b"
 rc=0
 bash "$SCRIPT" check >"$TMP_ROOT/check3.out" 2>&1 || rc=$?
@@ -166,7 +160,6 @@ else
     fail "check: local file deleted after record → FAIL, exit 3" "rc=$rc $(cat "$TMP_ROOT/check3.out")"
 fi
 
-# No registry at all yet (separate empty HANDOVER_DIR).
 HROOT2="$TMP_ROOT/handover-empty"; mkdir -p "$HROOT2"
 rc=0
 HANDOVER_DIR="$HROOT2" bash "$SCRIPT" check >"$TMP_ROOT/check4.out" 2>&1 || rc=$?
@@ -176,7 +169,6 @@ else
     fail "check: no registry yet → exit 0" "rc=$rc $(cat "$TMP_ROOT/check4.out")"
 fi
 
-# Malformed row: no matching "url":"..." field at all.
 printf '{"local":"%s","sha256":"deadbeef"}\n' "$local1" > "$REGISTRY"
 rc=0
 bash "$SCRIPT" check >"$TMP_ROOT/check5.out" 2>&1 || rc=$?
@@ -199,9 +191,6 @@ else
 fi
 
 echo "=== a test never writes a real root ==="
-# RREAL is a temp dir the guard is told to treat as the real handover root
-# (add-only seams), so a refused write lands nowhere real. The guard does not
-# run on Darwin.
 if [ "$(uname -s)" = Linux ]; then
     RREAL="$TMP_ROOT/real-root"; mkdir -p "$RREAL" "$TMP_ROOT/boundary"
     RREG="$RREAL/.artifacts/registry.jsonl"

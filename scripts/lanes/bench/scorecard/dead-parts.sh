@@ -76,8 +76,6 @@ if [ -z "$REPO_ROOT" ]; then
 fi
 [ -e "$REPO_ROOT/.git" ] || { echo "dead-parts: not a git repo root: $REPO_ROOT" >&2; exit 2; }
 
-# GNU `date -d` first; BSD/macOS `date -j -f` fallback (same convention as
-# extra-metrics.sh's to_epoch()).
 to_epoch() {
     date -d "$1" +%s 2>/dev/null && return 0
     date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$(printf '%s' "$1" | sed 's/\.[0-9]*Z$/Z/')" +%s 2>/dev/null
@@ -94,13 +92,9 @@ trap 'rm -rf "$RUN" "$SC_COV"' EXIT
 RUN=$(tmpdir) || { echo "dead-parts: mktemp failed" >&2; exit 1; }
 sc_cov_init || exit 1
 
-# --- discover entry points at --repo-root -----------------------------------
-ENTRIES="$RUN/entries.tsv"   # kind<TAB>name<TAB>path
+ENTRIES="$RUN/entries.tsv"
 : > "$ENTRIES"
 
-# codex-3: a broken repo lookup at --repo-root (corrupt .git, detached
-# gitdir, etc.) must abort loudly rather than fall through to an empty file
-# and a "successful" report claiming every entry point is missing.
 ls_files_or_die() {
     local out="$1" err="$RUN/ls-files-err.txt"; shift
     if ! git -C "$REPO_ROOT" ls-files -- "$@" > "$out" 2>"$err"; then
@@ -114,10 +108,6 @@ while IFS= read -r p; do
     [ -n "$p" ] || continue
     case "$p" in
         */fixtures/*) continue ;;
-        # scripts/ also carries data and doc files
-        # (backends.json, README.md, ...) - without an extension filter every
-        # tracked file under it would be misclassified as a script entry point.
-        # .ts is included so a TS source file can be reported DEAD or WIRED.
         *.sh|*.mjs|*.js|*.py|*.ts) ;;
         *) continue ;;
     esac
@@ -151,7 +141,6 @@ ls_files_or_die "$RUN/mp-files.txt" marketplace/plugins
     done
 } >> "$ENTRIES"
 
-# --- USED: minimal independent transcript scan, own window -------------------
 FILES="$RUN/files.txt"
 DISC_ERR="$RUN/disc-err.txt"
 if ! sc_discover "$FILES" "$DISC_ERR"; then
@@ -160,39 +149,9 @@ if ! sc_discover "$FILES" "$DISC_ERR"; then
     exit 1
 fi
 
-# round-6 codex-1: a transcript's records are not guaranteed chronological (a
-# resumed/compacted session can append a record whose timestamp sorts earlier
-# than one physically before it), so gating the whole file on its head/tail
-# LINES' timestamps can discard a file that still has a genuinely in-window
-# record somewhere in the middle. Gate on the true min/max instead - the
-# per-record `inwin` filter below still does the real per-record selection;
-# this is only the cheap whole-file skip.
-#
-# The min/max come from the sorted first/last line, not from
-# a per-line bash loop calling `to_epoch` (a `date -d` fork) per extracted
-# timestamp: a real transcript file can carry thousands of
-# tool_use timestamps, and a real run scans every *.jsonl under every
-# transcript root (hundreds of worktree roots as workers accumulate). That is
-# tens or hundreds of thousands of serial `date` forks before the FIRST byte
-# of the report prints (the report is built and emitted only after this whole
-# scan finishes), which is indistinguishable from a silent hang.
-# `to_epoch` is called at most twice per file - the
-# extracted timestamps are ISO8601 UTC strings of uniform width, which sort
-# lexically in chronological order, so the sorted first/last line IS the
-# min/max without visiting every line in a subshell.
 ts_of() { grep -o '"timestamp":"[0-9TZ:.-]*"' "$1" 2>/dev/null | cut -d'"' -f4 | sort; }
 
-# A malformed timestamp (matches the extraction charset but
-# fails `date -d`/`date -j`, e.g. an out-of-range month/day) can still sort
-# to the lexically-first or -last line, so the sorted head/tail line's
-# to_epoch can fail even though every other timestamp in the file parses
-# fine. Falling back to skipping the whole file (bad-timestamp) then throws
-# away real in-window usage evidence. On a head/tail parse failure, scan the
-# sorted list from that end for the nearest line that DOES parse instead -
-# this only runs on the rare malformed case, so the common-case "at most
-# twice" fork budget above is unaffected.
 nearest_valid_epoch() {
-    # $1 = sorted timestamp file, $2 = order (asc for min, desc for max)
     local f="$1" order="$2" f_sorted line e
     if [ "$order" = desc ]; then f_sorted=$(sort -r "$f"); else f_sorted=$(cat "$f"); fi
     while IFS= read -r line; do
@@ -266,9 +225,7 @@ awk -F'\t' '$1=="script"{print $3}' "$ENTRIES" | while IFS= read -r sp; do
     grep -qF -- "$sp" "$RUN/bash-commands.txt" 2>/dev/null && echo "$sp" >> "$RUN/used-script-paths.txt"
 done
 
-# --- static classification: WIRED / TEST-ONLY / DOC-ONLY / DEAD -------------
 classify_hits() {
-    # $1 = entry's own path (excluded as a self-match); stdin = hit file list
     _cp_code=0; _cp_test=0; _cp_doc=0
     while IFS= read -r hp; do
         [ -z "$hp" ] && continue
@@ -305,14 +262,6 @@ while IFS=$'\t' read -r kind name path; do
     if [ "$kind" = "script" ]; then pattern="$path"; else pattern="$name"; fi
     hits=$(git -C "$REPO_ROOT" grep -lF -- "$pattern" 2>/dev/null); grc=$?
     [ "$grc" -gt 1 ] && GIT_GREP_FAILS=$((GIT_GREP_FAILS + 1))
-    # codex-1 fix: entry discovery already excludes */fixtures/* (this
-    # scorecard kit's own fixture trees, or any other repo's), so the
-    # reference search must too - otherwise a real script's name appearing
-    # inside a committed fixture (a transcript, a nested test repo) counts as
-    # a real reference and masks a genuinely dead script as WIRED.
-    # codex-2 fix: a root-level fixtures/ dir has no leading slash in
-    # git-grep output, so the exclusion must also match a path that STARTS
-    # with fixtures/, not only .../fixtures/... .
     hits=$(printf '%s\n' "$hits" | grep -vE '(^|/)fixtures/')
     if [ "$kind" = "script" ]; then
         bn_hits=$(git -C "$REPO_ROOT" grep -lF -- "$(basename "$path")" 2>/dev/null); bgrc=$?
@@ -320,21 +269,6 @@ while IFS=$'\t' read -r kind name path; do
         bn_hits=$(printf '%s\n' "$bn_hits" | grep -vE '(^|/)fixtures/')
         hits=$(printf '%s\n%s\n' "$hits" "$bn_hits" | grep -v '^$' | sort -u)
     fi
-    # A TS-ESM import specifier
-    # names the compiled `.js` extension (`from "../src/foo.js"`) while the
-    # tracked source is `foo.ts`, so neither the full-path nor the
-    # basename-literal search above ever matches a real import. Union in one
-    # more basename search on the .js-suffixed name for .ts entries only.
-    # A `.ts` entry can also be imported via an EXTENSIONLESS
-    # specifier (`from "./foo"`, resolver-dependent, common with bundlers),
-    # which neither the full-path nor either basename-literal search above
-    # ever matches. Union in a search for the basename immediately preceded
-    # by a `/` and immediately followed by a closing quote - narrow (.ts
-    # entries only, quote-terminated) to keep false-positive risk low, but
-    # still over-matches a same-named directory or an unrelated string that
-    # happens to end in `/<basename>"` or `/<basename>'`. The basename is
-    # ERE-escaped before interpolation, so a literal basename is always what
-    # gets matched.
     case "$path" in
         *.ts)
             js_bn="$(basename "$path" .ts).js"
@@ -360,7 +294,6 @@ if [ "$GIT_GREP_FAILS" -gt 0 ]; then
     echo "dead-parts: WARNING: $GIT_GREP_FAILS git-grep call(s) failed (rc>1, not a plain no-match) during the reference search - affected entries may show a false DEAD/DOC-ONLY verdict" >&2
 fi
 
-# --- report ------------------------------------------------------------------
 echo "--- entry-point classification (since=$SINCE until=${UNTIL:-now} repo-root=$REPO_ROOT)"
 for k in script command skill agent; do
     line="kind=$k"

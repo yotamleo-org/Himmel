@@ -17,7 +17,6 @@ _fail() { printf 'FAIL  %s\n  -> %s\n' "$1" "$2"; FAIL=$(( FAIL + 1 )); }
 
 TMPBASE="${TMPDIR:-/tmp}/test-nwc-$$"
 mkdir -p "$TMPBASE"
-# git lists worktrees by physical path; macOS $TMPDIR sits behind a /var symlink
 TMPBASE="$(cd "$TMPBASE" && pwd -P)"
 # shellcheck disable=SC2064
 trap 'rm -rf "$TMPBASE"' EXIT
@@ -81,8 +80,6 @@ else
     _fail "$NAME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
 fi
 
-# PATH shim around git: GIT_SHIM_SLOW_ADD=<sec> delays `worktree add` (widens
-# the count-then-create window); GIT_SHIM_FAIL_LIST=1 fails `worktree list`.
 REAL_GIT=$(command -v git)
 SHIMDIR="$TMPBASE/shim"
 mkdir -p "$SHIMDIR"

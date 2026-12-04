@@ -1,10 +1,10 @@
 == 1$
 rc=0$
 == 2$
-HIMMEL-222	pr:4951	/h/N1-beta-RESUME.md	HIMMEL-222	HIMMEL-222, hold wake=pr:4951 resume=/h/N1-beta-RESUME.md$
+@@KP@@-222	pr:4951	/h/N1-beta-RESUME.md	@@KP@@-222	@@KP@@-222, hold wake=pr:4951 resume=/h/N1-beta-RESUME.md$
 rc=0$
 == 3$
-#102	done:HIMMEL-9032	/h/N1-beta-RESUME.md	102	#102 held (adapter merge) wake=done:HIMMEL-9032 resume=/h/N1-beta-RESUME.md$
+#102	done:@@KP@@-9032	/h/N1-beta-RESUME.md	102	#102 held (adapter merge) wake=done:@@KP@@-9032 resume=/h/N1-beta-RESUME.md$
 rc=0$
 == 4$
 #102	file:/h/specs/decisions/d-1216.txt	/h/N1-beta-RESUME.md	102	#102 HELD wake=file:/h/specs/decisions/d-1216.txt resume=/h/N1-beta-RESUME.md$
@@ -47,7 +47,7 @@ rc=0$
 == 17$
 rc=0$
 == 18$
-#1020	pr:9032	/h/N1-beta-RESUME.md	1020,HIMMEL-2222	#1020, HIMMEL-2222 HELD wake=pr:9032 resume=/h/N1-beta-RESUME.md$
+#1020	pr:9032	/h/N1-beta-RESUME.md	1020,@@KP@@-2222	#1020, @@KP@@-2222 HELD wake=pr:9032 resume=/h/N1-beta-RESUME.md$
 rc=0$
 == 19$
 #4401	-	-	4401	#4401 HELD by F1 (judge owed) $

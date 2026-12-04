@@ -22,6 +22,7 @@ mkdir -p "$WORK/handovers" "$WORK/bin"
 
 H1=1111111111111111111111111111111111111111
 H2=2222222222222222222222222222222222222222
+KP=HIMMEL
 CHIEF="HIMMEL-nextleg-2026-11-29FU-test-chief"
 
 cat > "$WORK/bin/gh" <<'SH'
@@ -45,18 +46,18 @@ LUNA="$WORK/luna"
 git init -q "$LUNA" && git -C "$LUNA" remote add origin https://github.com/fixture/luna.git || exit 1
 
 B="$WORK/bucket"; mkdir -p "$B/judge-desk"
-DOC="$B/HIMMEL-9001-N1-fixture-worker-2026-11-29.md"
+DOC="$B/${KP}-9001-N1-fixture-worker-2026-11-29.md"
 printf -- '---\ndescription: "fixture worker"\n---\n\n## Results\n\n- 14:02 LIVE — PR 6501 opened; JUDGE-REQUEST 6501 %s sent to the chief\n' "$H1" > "$DOC"
 printf '## Results\n\n- 14:05 LIVE JUDGE-REQUEST 6502 %s\n' "$H1" > "$B/other.md"
 python3 -I -c 'import json,sys; json.dump({"schema":1,"workers":[{"doc":d,"label":"N1","lane":"native"} for d in sys.argv[2:]]},open(sys.argv[1],"w"))' "$B/chief.fleet.json" "$DOC" "$B/other.md"
-printf '{"headRefOid":"%s","title":"feat(x): [HIMMEL-9001] a fixture change"}\n' "$H1" > "$WORK/pr-6501.json"
-printf '{"headRefOid":"%s","title":"feat(x): [HIMMEL-9002] a moved head"}\n' "$H2" > "$WORK/pr-6502.json"
+printf '{"headRefOid":"%s","title":"feat(x): [%s-9001] a fixture change"}\n' "$H1" "$KP" > "$WORK/pr-6501.json"
+printf '{"headRefOid":"%s","title":"feat(x): [%s-9002] a moved head"}\n' "$H2" "$KP" > "$WORK/pr-6502.json"
 printf '{"headRefOid":"%s","title":"feat(x): no ticket key here"}\n' "$H1" > "$WORK/pr-6503.json"
-printf '{"headRefOid":"%s","title":"feat(x): [HIMMEL-9004] no request"}\n' "$H1" > "$WORK/pr-6504.json"
+printf '{"headRefOid":"%s","title":"feat(x): [%s-9004] no request"}\n' "$H1" "$KP" > "$WORK/pr-6504.json"
 printf '## Results\n\n- 14:06 LIVE JUDGE-REQUEST 6503 %s\n' "$H1" >> "$B/other.md"
 himmel_head="$(git -C "$REPO_ROOT" rev-parse HEAD)" || exit 1
 printf -- '- 14:07 LIVE JUDGE-REQUEST 6524 %s\n' "$himmel_head" >> "$DOC"
-printf '{"headRefOid":"%s","title":"fix(x): [HIMMEL-9001] a fixture change"}\n' "$himmel_head" > "$WORK/pr-6524.json"
+printf '{"headRefOid":"%s","title":"fix(x): ['"${KP}"'-9001] a fixture change"}\n' "$himmel_head" > "$WORK/pr-6524.json"
 
 printf '{"workers": 1}\n' > "$B/bad.fleet.json"
 printf 'desk-runs-row\n' > "$B/judge-desk/desk-runs.jsonl"
@@ -86,7 +87,7 @@ eq "block: the Agent input is one JSON object with judge-ro and the explicit mod
 eq "block: the Agent input carries the judge-brief line" "$(printf '%s' "$ai" | jq -r '.prompt' 2>/dev/null | grep -c '^JUDGE-BRIEF: ')" 1
 eq "block: five lines (header, class, pr and head, brief, Agent input)" "$(printf '%s\n' "$so" | grep -c '^')" 5
 has "block: the header names the qid" "$(printf '%s\n' "$so" | sed -n 1p)" "JUDGE-PREP j6501a"
-eq "block: ticket read from the PR title" "$(printf '%s' "$ai" | jq -r '.description' 2>/dev/null)" "Judge j6501a on HIMMEL-9001"
+eq "block: ticket read from the PR title" "$(printf '%s' "$ai" | jq -r '.description' 2>/dev/null)" "Judge j6501a on ${KP}-9001"
 
 [ -n "$ai" ] || fail "guard: no Agent input to pipe (the guard fails open on an empty payload)"
 payload="$(printf '%s' "$ai" | jq -c '{tool_name:"Agent",tool_input:.}' 2>/dev/null)"

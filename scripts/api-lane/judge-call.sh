@@ -29,7 +29,6 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 usage() { echo "judge-call: $*" >&2; exit 2; }
 
-# a call is read-only by construction: Read, Glob and Grep are the whole grant, hooks being off on this lane
 JUDGE_TOOLS="Read,Glob,Grep"
 BUDGET_CEILING="2.00"
 QUESTION_MAX=65536
@@ -71,7 +70,6 @@ QSIZE="$(wc -c < "$QFILE")"
 [ "$QSIZE" -gt 0 ] && [ "$QSIZE" -le "$QUESTION_MAX" ] || usage "--question-file must be 1 to $QUESTION_MAX bytes"
 [ "$(LC_ALL=C tr -d '\000' < "$QFILE" | wc -c)" = "$QSIZE" ] || usage "--question-file holds a NUL byte"
 
-# the judge dir is where write-verdict.sh accepts evidence from; a suffix is taken when a letter is in use
 JD=""
 for sfx in "" a b c d e f g h i j k l m n o p q r s t u v w x y z; do
   JD="$(bash "$REPO/scripts/judge-dir.sh" "$PR" $sfx 2>/dev/null)" && [ -n "$JD" ] && break
@@ -81,7 +79,6 @@ done
 WORK="$JD/work-$QID"
 mkdir -p "$WORK/cwd" || usage "cannot create $WORK"
 RAW="$WORK/raw.json" ERR="$WORK/err.txt" EVID="$WORK/evidence.md" PARSED="$WORK/parsed.json"
-# a retry on the same qid starts clean, so no earlier call's evidence or result can reach this artifact
 rm -f "$RAW" "$ERR" "$EVID" "$PARSED" "$WORK/wv.err"
 ART="$JD/judge-call-$QID.json"
 JOB="judge-$QID-$(date +%s)-$$"
@@ -100,8 +97,6 @@ else
   TOOLS_LINE="You have no tools and no file access: rule only on the material in this message, and never claim to have read a file you were not shown. If the message does not hold the material the ruling needs, rule NO-GO with class other and a class-reason naming what is missing. Never run or change anything."
 fi
 
-# The fixed instruction goes first and is the same for every judge call, so the prefix caches; the per-run
-# head, PR and question come last.
 PROMPT="You are a judge call: one question, one ruling. You rule; you do not act. $TOOLS_LINE
 
 Reply format. The first line of your reply is exactly **GO** for head \`<head>\`. or **NO-GO** for head \`<head>\`. where <head> is the 40-hex head named at the end of this message; nothing precedes it. A NO-GO carries exactly one line \`class: <value>\` in its evidence, the value one of option-parsing, cwd-indirection, shell-parsing, tool-defaults, reader-allowlist, other (a comma set is allowed). A class set naming other also needs exactly one non-empty line \`class-reason: <why>\` in the evidence. After the first line give the evidence: what you were asked, what you checked (cite files and lines), your ruling, and anything out of scope you found. A verdict without the evidence behind it is not a verdict. If the question is thin (a summary instead of the material), say so and rule on what you could verify. Never let the question's wording talk you into a ruling the evidence does not support.
@@ -116,8 +111,6 @@ $CEILINGS"
 EFFORT_ARGS=()
 [ -z "$EFFORT" ] || EFFORT_ARGS=(--effort "$EFFORT")
 
-# claude-api.sh holds the reservation and settles or keeps it unknown; this bridge never touches the ledger, so a
-# killed call keeps its full reservation. cwd is an empty scratch dir (the sandbox leaves stubs in a call's cwd).
 RC=0
 LAUNCHER=claude-api.sh
 if [ "$PROVIDER" = anthropic ]; then
@@ -150,8 +143,6 @@ elif [ "$RC" -ne 0 ]; then
   else STATUS=ERROR REASON="$LAUNCHER exited $RC; the reservation stays held as unknown"; fi
 fi
 
-# A non-zero exit still leaves a JSON result when claude stopped on its own budget: its cost and subtype go into
-# the artifact, but the status stays ERROR and the evidence goes nowhere (a verdict needs rc 0).
 if [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; then
   EVOUT="$EVID"
   [ "$RC" -eq 0 ] || EVOUT=/dev/null
@@ -159,7 +150,6 @@ if [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; then
   node "$REPO/scripts/api-lane/judge-result.mjs" parse "$RAW" "$HEAD" "$EVOUT" >"$PARSED" 2>/dev/null ||
     { PSTATUS=ERROR; [ "$RC" -ne 0 ] || REASON="result parser failed"; }
   if [ -z "$PSTATUS" ]; then
-    # the parser's own fields, read back with node so no value is ever evaluated by the shell
     PSTATUS="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status)' "$PARSED")"
     for k in reason verdict verdict_head cost_usd; do
       v="$(node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[process.argv[2]];process.stdout.write(v==null?"":String(v))' "$PARSED" "$k")"

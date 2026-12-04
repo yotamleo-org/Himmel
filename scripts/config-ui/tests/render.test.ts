@@ -51,7 +51,6 @@ test("right slot: a toggle in Settings is an enabled switch that opens a plan", 
   expect(c).not.toContain("available in P4");
 });
 
-// T4.7: preview → typed consent → run → before/after.
 const K = "settings|cadence-x";
 const withPlan = (plan: Record<string, unknown>) => {
   const out: string = render(feed, { open: new Set([K]), bundles: {}, filt: { health: null, kind: null, q: "" }, plans: { [K]: plan } });
@@ -141,7 +140,6 @@ test("nav counts: Triage 2 · Settings 1 · Inventory 7", () => {
   expect(n).toContain("Inventory 7");
 });
 
-// bundles. A feed with `bundles` + per-row `bundle`; the fixture above has neither.
 const B = (id: string, health: string, bundle: string, source = "item", control: Record<string, unknown> = { class: "display-only" }) =>
   row(id, health, source, control, { bundle });
 const bfeed = {
@@ -161,7 +159,6 @@ const bst = (o: Record<string, unknown> = {}, filt: Record<string, unknown> = {}
 const bhtml = (o?: Record<string, unknown>, filt?: Record<string, unknown>, f: any = bfeed): string => render(f, bst(o, filt));
 const inv = (h: string) => h.slice(h.indexOf('id="inventory"'), h.indexOf("</section>", h.indexOf('id="inventory"')));
 const set = (h: string) => h.slice(h.indexOf('id="settings"'), h.indexOf("</section>", h.indexOf('id="settings"')));
-// one bundle's header plus its rows, up to the next header
 const bun = (region: string, id: string, h: string) => {
   const hit = h.indexOf(`data-b="${region}|${id}"`);
   if (hit < 0) return "";
@@ -194,7 +191,6 @@ test("isOpen: default from the base set (fail or warn opens), an override wins",
   const rank = rollup(bad).rank;
   expect(isOpen("inventory", "x", bad, bst({ bundles: { "inventory|x": { open: false, rank } } }), "")).toBe(false);
   expect(isOpen("inventory", "x", good, bst({ bundles: { "inventory|x": { open: true, rank: rollup(good).rank } } }), "")).toBe(true);
-  // an override is per region
   expect(isOpen("other", "x", bad, bst({ bundles: { "inventory|x": { open: false, rank } } }), "")).toBe(true);
 });
 
@@ -206,7 +202,6 @@ test("isOpen: an override goes stale when the rank worsens, and holds when it im
   const s: any = bst({ bundles: { "inventory|x": { open: true, rank: failRank } } });
   expect(isOpen("inventory", "x", rr("ok"), s, "")).toBe(true);
   expect(s.bundles["inventory|x"]).toBeDefined();
-  // stale = deleted, so it cannot come back when the rank improves again
   const t: any = bst(collapsedWhileOk);
   isOpen("inventory", "x", rr("fail"), t, "");
   expect(t.bundles["inventory|x"]).toBeUndefined();
@@ -297,7 +292,6 @@ test("search spans every bundle and opens a collapsed one; filters intersect", (
   expect(b).not.toContain("b-off");
   expect(b.slice(0, 400)).toContain("2 of 3");
   expect(h).not.toContain("inventory|alpha");
-  // search AND a kind chip: only rows passing both
   const k = inv(bhtml({}, { q: "b-ok", kind: "secret" }));
   expect(k).toContain("b-ok2");
   expect(k).not.toContain("b-ok1");
@@ -345,7 +339,6 @@ test("bundle titles from the feed are escaped", () => {
   expect(bhtml({}, {}, f)).not.toContain("<img");
 });
 
-// the shared header.
 const ident = { version: "0.9.9", describe: "v0.9.9-3-gabc", commit: "0123456789abcdef0123456789abcdef01234567", checkout: "/srv/himmel-wt" };
 test("renderHeader shows describe, the 12-char commit, checkout and feed time", () => {
   const h = renderHeader({ ...feed, himmel: ident });
@@ -366,7 +359,6 @@ test("renderHeader escapes every identity field", () => {
   expect(h).not.toContain("<img");
 });
 
-// the probe status while the first report runs.
 test("renderProbe names the step, n of N, with a determinate native progress bar", () => {
   const h = renderProbe({ elapsedMs: 12_400, progress: { i: 3, n: 8, source: "pipeline cadence" } });
   expect(h).toMatch(/^<div class="probe" id="status" role="status" aria-live="polite">/);
@@ -392,7 +384,6 @@ test("renderProbe escapes the source and only takes integer steps", () => {
   expect(bad).not.toContain("onclick");
 });
 
-// The graph choices card (Configure, Project scope). Read through a namespace import, so a missing export fails only these rows.
 const graphCard = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
   (RenderModule as Record<string, (gc: unknown, plain?: boolean) => string>).renderGraphChoices({ data, error: null, ...extra }, true);
 const graphData = (over: Record<string, unknown> = {}) => ({

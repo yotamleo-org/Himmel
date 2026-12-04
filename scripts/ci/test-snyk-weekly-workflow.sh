@@ -29,10 +29,10 @@ fi
 
 s="$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]][[:space:]]*#.*$//' "$WF")"
 has() { grep -Eq -- "$1" <<< "$s"; }
-check() { # <label> <regex>
+check() {
   if has "$2"; then ok "$1"; else bad "$1"; fi
 }
-check_not() { # <label> <regex>
+check_not() {
   if has "$2"; then bad "$1"; else ok "$1"; fi
 }
 
@@ -48,7 +48,6 @@ if [ -z "$unpinned" ] && has 'uses:'; then ok "every uses: is pinned by a 40-hex
 check     "CLI installed at an exact version"       'npm install -g snyk@[0-9]+\.[0-9]+\.[0-9]+([[:space:]]|$)'
 check     "token read from secrets.SNYK_TOKEN"      'SNYK_TOKEN: \$\{\{ secrets\.SNYK_TOKEN \}\}'
 
-# run the gate step's own script with an empty and a set token
 gate="$(awk '
   /^      - name: Gate on the token/ { g=1; next }
   g && /^      - / { exit }
@@ -66,7 +65,6 @@ else
   bad "gate step script not found in the workflow"
 fi
 [ -z "$out" ] || rm -f "$out"
-# every step that does work (checkout, install, scan, upload) carries the gate
 ungated="$(awk '
   function flush() { if (blk ~ /(actions\/checkout@|npm install -g snyk@|bash scripts\/security\/snyk-scan\.sh|actions\/upload-artifact@)/ && blk !~ /if:[^\n]*steps\.gate\.outputs\.enabled == .true./) n++ }
   /^[[:space:]]+- / { flush(); blk="" }
@@ -112,12 +110,10 @@ for inp in missing_ref_probe report_only; do
   dflt="$(awk -v n="      $inp:" '$0 == n {f=1; next} f && /^      [a-z_]+:/ {exit} f && /^        default:/ {print $2}' <<< "$inputs_blk")"
   if [ "$dflt" = "false" ]; then ok "dispatch input $inp defaults to false"; else bad "dispatch input $inp defaults to false (got '$dflt')"; fi
 done
-# the main step writes its summary to the job summary on every path, before the report_only branch
 # shellcheck disable=SC2016  # regex: literal $RUNNER_TEMP and $GITHUB_STEP_SUMMARY
 if awk '/if \[ "\$REPORT_ONLY" = "true" \]; then/ {exit} {print}' <<< "$main_step" | grep -Eq 'summary\.md >> "\$GITHUB_STEP_SUMMARY"'; then ok "main scan: summary is written to the job summary on every path"; else bad "main scan: summary is written to the job summary on every path"; fi
 
-# run each scan step's own script under a stub snyk-scan.sh that exits 1: report_only '' and false keep the exit code, true reports it and exits 0
-run_body() { # <step block>
+run_body() {
   awk '/^        run: \|/ {r=1; next} r {sub(/^          /, ""); print}' <<< "$1"
 }
 stub_root="$(mktemp -d "${TMPDIR:-/tmp}/snyk-weekly-run.XXXXXX")" || stub_root=""
@@ -134,7 +130,6 @@ if [ -n "$stub_root" ]; then
       if [ "$got" = "$wrc" ]; then ok "$nm scan under a failing snyk-scan.sh: report_only='$ro' exits $wrc"; else bad "$nm scan under a failing snyk-scan.sh: report_only='$ro' exits $wrc (got $got)"; fi
     done
   done
-  # the forks scan runs on the first Monday of the month for a schedule (day of month 1-7) and on any dispatch
   mkdir -p "$stub_root/bin"
   # shellcheck disable=SC2016  # the stub body expands STUB_DAY when it runs, not here
   printf '#!/usr/bin/env bash\n[ "$*" = "-u +%%d" ] || exit 64\necho "${STUB_DAY:-15}"\n' > "$stub_root/bin/date"

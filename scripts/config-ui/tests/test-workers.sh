@@ -21,17 +21,16 @@ check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok - $1"; else FAIL=$
 co="$W/checkout"
 mkdir -p "$co/scripts/config-ui" "$co/scripts/lib" "$co/scripts/handover/chief-kit"
 cp "$REPO/scripts/config-ui/workers.sh" "$co/scripts/config-ui/workers.sh"
-for f in load-dotenv.sh handover-path.sh worker-tail-status.sh worker-identity.sh prim.sh canon-path.sh legacy-names.sh; do cp "$REPO/scripts/lib/$f" "$co/scripts/lib/$f"; done
+for f in load-dotenv.sh handover-path.sh worker-tail-status.sh worker-identity.sh prim.sh canon-path.sh; do cp "$REPO/scripts/lib/$f" "$co/scripts/lib/$f"; done
 cp "$REPO/scripts/handover/chief-kit/fleet-manifest.sh" "$co/scripts/handover/chief-kit/fleet-manifest.sh"
 git -C "$co" init -q
 WORKERS="$co/scripts/config-ui/workers.sh"
 
-# A handover root with two manifests (the newer one wins) and three worker docs.
 root="$W/root"; mkdir -p "$root/himmel"
-live="$root/himmel/HIMMEL-1-N1-live-RESUME.md"; wrapped="$root/himmel/HIMMEL-2-N2-done-RESUME.md"
-quoted="$root/himmel/HIMMEL-3-N3-quoted-RESUME.md"
+live="$root/himmel/ACME-1-N1-live-RESUME.md"; wrapped="$root/himmel/ACME-2-N2-done-RESUME.md"
+quoted="$root/himmel/ACME-3-N3-quoted-RESUME.md"
 printf '%s\n' '---' 'description: Show worker descriptions' '---' '## Results' '- 01:00 LIVE — a' > "$live"
-printf '# HIMMEL-2 — Finish the workers list — worker N2\n## Results\n- 01:00 LIVE — a\n- 02:00 WRAPPED — done\n' > "$wrapped"
+printf '# ACME-2 — Finish the workers list — worker N2\n## Results\n- 01:00 LIVE — a\n- 02:00 WRAPPED — done\n' > "$wrapped"
 printf '%s\n' '---' $'description: Show\t\t"quoted" workers' '---' '## Results' '- 01:00 LIVE — a' > "$quoted"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"old"}]}' "$wrapped" > "$root/himmel/old.fleet.json"
 touch -d '2020-01-01' "$root/himmel/old.fleet.json"
@@ -63,12 +62,10 @@ out=$(HANDOVER_DIR="$empty" bash "$WORKERS"); rc=$?
 check "an empty root exits 0" 0 "$rc"
 check "an empty root prints no manifest and no workers" '{"manifest":null,"workers":[]}' "$(printf '%s' "$out" | jq -c '{manifest, workers}')"
 
-# No HANDOVER_DIR in the env: the root comes from the checkout's own .env.
 printf 'HANDOVER_DIR=%s\n' "$root" > "$co/.env"
 out=$(bash "$REPO/scripts/lib/clean-sandbox.sh" --scratch "$W/sandbox" -- bash "$WORKERS"); rc=$?
 check "a root named only by the checkout .env is found" "$root/himmel/new.fleet.json" "$(printf '%s' "$out" | jq -r .manifest)"
 
-# No env, no .env, no inline handovers/: no root, exit 3.
 rm -f "$co/.env"
 bash "$REPO/scripts/lib/clean-sandbox.sh" --scratch "$W/sandbox" -- bash "$WORKERS" >/dev/null 2>&1; rc=$?
 check "no handover root exits 3" 3 "$rc"

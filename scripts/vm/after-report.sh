@@ -256,11 +256,6 @@ esac
 
 HOST_FALLBACK="bash scripts/ci/run-shell-tests.sh --changed-since origin/main --pr $PR"
 
-# fail <reason> — the ONE exit path for "the VM runner did not deliver an
-# after-report," whether that is unavailability (VBoxManage/python/slot/ssh
-# missing) or a genuine run-time refusal (secrets in the guest checkout). It
-# never lets the run be silently reported as clean — requirement
-# 7: the host path is the fallback, always named, never assumed.
 fail() {
     echo "ERROR: VM after-report runner did not complete: $1" >&2
     echo "Run the host after-report instead:" >&2
@@ -268,11 +263,6 @@ fail() {
     exit 1
 }
 
-# --- incident hardening: an unset VBOXMANAGE_PATH must NEVER fall
-# through to a real binary without a deliberate opt-in (the incident cloned and
-# snapshotted a real VM). The guard, the VBoxManage lookup and the venv-python
-# check live in vm_env_init (scripts/vm/lib/vm-clone.sh); it runs before any
-# VBoxManage-touching call.
 vm_env_init
 
 # shellcheck source=scripts/vm/vm-lock.sh
@@ -290,15 +280,9 @@ SOURCE_VM="${HIMMEL_VM_AR_SOURCE_VM:-ubuntu_new}"
 SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
 VMS_JSON="$REPO_ROOT/scripts/lib/vms.json"
 
-# --- guest user -----------
 if [ -n "${HIMMEL_VM_AR_GUEST_USER:-}" ]; then
     GUEST_USER="$HIMMEL_VM_AR_GUEST_USER"
 else
-    # $VMS_JSON/$SOURCE_VM used to be interpolated
-    # straight into the python SOURCE text — same class as the vbox_py fix
-    # above, just missed here. An apostrophe in either value
-    # breaks the string literal, and a crafted value injects python
-    # statements. Both now travel through sys.argv instead.
     # shellcheck disable=SC2034  # read by vm_ssh/vm_scp in the sourced lib
     GUEST_USER=$("$HIMMEL_VM_PYTHON" -c '
 import json, sys
@@ -308,18 +292,8 @@ sys.exit(1) if not u else print(u)
 ' "$VMS_JSON" "$SOURCE_VM" 2>/dev/null) || fail "no literal 'user' set for '$SOURCE_VM' in scripts/lib/vms.json — that JSON field is the single line to fix"
 fi
 
-# --- claim a clone slot (sets CLONE_IDX / CLONE_FD / CLONE_NAME) -----------
 vm_slot_acquire
 
-# --- vm-lock: held around EVERY real VBoxManage-touching span for this
-# clone, without exception — clone/snapshot/restore/start/stop, the whole
-# way from here to the cleanup trap's power_off (incident
-# hardening; see scripts/vm/vm-lock.sh's own header for the design this
-# mirrors — the FIFO suite lock — and every deliberate divergence from it).
-# Acquired BEFORE the very first VBoxManage-touching call (the existence
-# check just below), so a lock refusal is a control proving "a real call
-# without holding the lock is refused" — nothing above this line has
-# touched VBoxManage yet.
 vm_lock_acquire_waiting "$CLONE_NAME"
 _vm_lock_rc=$?
 case "$_vm_lock_rc" in
@@ -328,20 +302,6 @@ case "$_vm_lock_rc" in
     *) fail "could not acquire the vm-lock on '$CLONE_NAME' — see the REFUSED line above" ;;
 esac
 
-# GUEST_TMP/cleanup_guest_token are declared HERE — before
-# `cleanup()` and its EXIT trap even exist — not down at the guest-checkout
-# section where the token actually gets used. cleanup() runs under `set -u`
-# and can fire before GUEST_TMP is ever assigned a real value (any early
-# `fail`, or a signal landing before the guest checkout starts), so the
-# empty default here is what keeps that a clean no-op instead of an
-# unbound-variable error. cleanup_guest_token is self-guarding for the same
-# reason: safe to call unconditionally, including on a tmp dir this process
-# never actually created, mirroring vm_lock_release's own "safe to call
-# unconditionally" contract elsewhere in this file's design. Calling
-# guest_ssh from inside it is safe even though guest_ssh is only defined
-# later in the script: GUEST_TMP is never non-empty until AFTER guest_ssh
-# has already run once (to produce it), so by the time the guard above lets
-# execution reach the guest_ssh call, it is always already defined.
 GUEST_TMP=""
 cleanup_guest_token() {
     [ -n "${GUEST_TMP:-}" ] || return 0
@@ -350,36 +310,8 @@ cleanup_guest_token() {
 
 # shellcheck disable=SC2317,SC2329 # invoked indirectly via `trap cleanup EXIT` below
 cleanup() {
-    # Capture the PENDING exit status FIRST, before anything else in this
-    # trap can touch $? (belt and braces: every step below
-    # already returns explicitly, but an explicit final `exit "$rc"` states
-    # the final status as a fact rather than an inference from "nothing in
-    # here happened to clobber it").
     local rc=$?
-    # A TERM/INT landing between
-    # the token reaching the guest and the fetch chain completing used to
-    # route through this trap WITHOUT ever cleaning it up — cleanup_guest_token
-    # was called only from the three guest-checkout call sites below, none
-    # of which this trap invoked. The clone got powered off with the PAT
-    # still sitting on its disk. Called FIRST, before power_off: removing a
-    # file needs the guest actually running — after power-off this would be
-    # a silent no-op, which is the one outcome here that looks fixed and
-    # is not.
     cleanup_guest_token
-    # Best-effort power-off — at end of run, not deferred: this
-    # trap fires on every exit path (success, failure, or an early `fail`
-    # after boot), so the clone is never left running past this process.
-    # Still holding the vm-lock at this point by construction — power_off is
-    # itself a real VBoxManage call, so it must run before the lock below is
-    # released, never after.
-    # the power-off failure used to be caught inside
-    # python, printed as a WARN, and `|| true`'d — so a failed power-off
-    # still let $rc report SUCCESS, while the vm-lock and this slot's fd
-    # were released right below regardless, making the slot reusable for a
-    # VM that may still be running. Re-raise on failure so the shell side
-    # can see it, and fold it into $rc — but still unconditionally release
-    # the lock and close the fd after: an honest exit status is the fix
-    # here, never a wedged machine from a retained lock.
     local poweroff_rc=0
     vbox_py '
 try:
@@ -392,82 +324,28 @@ except Exception as e:
         rc=1
     fi
     vm_lock_release "$CLONE_NAME"
-    # a TERM/INT during first-time clone
-    # creation exits through this trap while "himmel-vm-registry" (acquired
-    # above, before port allocation) is still held, and the earlier version
-    # of this trap released only $CLONE_NAME — leaking the registry lock
-    # until its own TTL reclaim, stalling every OTHER runner's first-time
-    # clone creation in the meantime. vm_lock_release is documented (see
-    # vm-lock.sh) as safe to call unconditionally, including on a name this
-    # process never held — it only acts on a name recorded in
-    # _VM_LOCK_GEN — so no flag is needed here for the common case where
-    # this lock was never taken.
     vm_lock_release "himmel-vm-registry"
     vm_slot_release
     exit "$rc"
 }
 trap cleanup EXIT
-# an EXIT-only trap relies on bash's default signal
-# disposition for TERM/INT still routing through it in every environment
-# this ever runs in — true in ad-hoc testing here, but not something worth
-# betting a real VM's power-off and lock release on implicitly. Explicit
-# handlers make it a stated fact rather than an inherited default: `exit
-# <128+signum>` is the standard portable idiom (it still runs the EXIT trap
-# above, so cleanup and the lock release happen exactly once either way).
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-# --- create the clone if it does not exist yet (nested registry lock inside) --
 vm_clone_ensure "$SNAPSHOT"
 
-# --- restore to the clean baseline (also reads PORT AFTER the restore) -----
 vm_restore "$SNAPSHOT"
 
-# SKILL.md documents "a RAM budget (4 GB each, capped
-# via env against free host RAM)" for after-report clones — a claim with no
-# enforcement was worse than no claim at all. Checked right before boot
-# (the point RAM actually gets committed), against Linux's own
-# MemAvailable (the kernel's own "could I start a program needing this much
-# without swapping" estimate — more honest than raw MemFree). Skips
-# cleanly (fails open) where /proc/meminfo does not exist — a soft resource
-# guard, not a security boundary, and this station's tooling is Linux-only
-# already (see vm-lock.sh's own header).
-# RAM budget check, boot, wait for ssh: vm_boot (scripts/vm/lib/vm-clone.sh).
 vm_boot
-# ssh/scp to the clone: vm_ssh / vm_scp in the same lib (they read $PORT + $GUEST_USER).
 guest_ssh() { vm_ssh "$@"; }
 
-# --- guest checkout: fetch the PR branch + refresh origin/main. The PAT is
-# never written to `git remote`/.git/config (still true, no token to strip
-# afterward — a stronger guarantee than clone_himmel's clone-then-strip, and
-# the reason this script does not call clone_himmel: its dest-must-not-exist
-# precondition does not fit the warm ~/himmel checkout the suite-ready-v4
-# snapshot bakes in) — but that guarantee said nothing about argv, which was
-# the actual gap.
-#
-# The PAT used to be embedded
 # directly in the fetch URL (`https://x-access-token:$TOKEN@github.com/...`).
-# `.git/config` was never touched, but the WHOLE URL, token included, was an
-# argv element to `ssh` on THIS host (visible in that process's own
-# /proc/<pid>/cmdline for as long as it ran) and to `git fetch` on the GUEST
-# — a real leak even though the .git/config claim held. The PAT now travels
-# only over ssh STDIN, never an argument on either side: written into a file
-# under a guest tmp dir readable only by the guest user (umask 077), read by
-# a GIT_ASKPASS helper the fetch below points at instead of a credentialed
-# URL. cleanup_guest_token (declared up near cleanup(), before this section
-# even runs) removes both the token file and the helper on EVERY exit path
-# — the three explicit call sites below, AND the EXIT trap itself
-# (a TERM/INT landing in this window used to route through
-# that trap without ever calling it, leaving the PAT on the guest's disk) —
-# not relied on via the snapshot restore that bounds it anyway.
-# -----------------------------------------------------------------------
 # shellcheck source=scripts/lib/load-dotenv.sh
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
 load_dotenv himmel_github_token_vm
 [ -n "${himmel_github_token_vm:-}" ] || fail "himmel_github_token_vm not set in the primary checkout's .env"
 FETCH_URL="https://github.com/yotamleo-org/Himmel.git" # leak-allow: hostname the actual private repo this VM script fetches from # env-literal-ok: the VM suite fetches the one himmel repo
 # shellcheck disable=SC2088 # a REMOTE path handed to guest_ssh's command
-# string — the tilde is expanded by the GUEST's shell, not this one.
 GUEST_DEST="~/himmel"
 
 # prim-ok: this directory is created on the guest before himmel is staged there; the host's tmpdir cannot create it.
@@ -476,20 +354,6 @@ GUEST_TMP=$(guest_ssh "umask 077 && mktemp -d") \
 GUEST_TOKEN_FILE="$GUEST_TMP/token"
 GUEST_ASKPASS="$GUEST_TMP/askpass"
 
-# cleanup_guest_token removes
-# the whole ephemeral tmp dir — askpass helper + token file together,
-# whichever of them made it that far. Called explicitly at each `fail`
-# between here and the fetch chain completing below, AND unconditionally
-# from the EXIT trap itself, so nothing token-shaped survives this process
-# on any path — not reliance on the guest's own snapshot-restore-before-
-# every-run alone.
-
-# Write the askpass helper first — its content references only PATHS, no
-# secret, so this call carries nothing sensitive. It answers BOTH the
-# username and password askpass prompts the now-tokenless $FETCH_URL
-# triggers (git also asks for a username when the URL carries none): the
-# literal `x-access-token` username GitHub's PAT auth expects, and the
-# actual token read back out of $GUEST_TOKEN_FILE for anything else.
 IFS= read -r -d '' ASKPASS_SETUP <<EOF || true
 cat > '$GUEST_ASKPASS' <<'INNER_EOF'
 #!/usr/bin/env bash
@@ -506,39 +370,11 @@ if ! guest_ssh "$ASKPASS_SETUP"; then
     fail "could not write the guest askpass helper"
 fi
 
-# The token itself travels over ssh STDIN only — the one place in this
-# whole flow an actual secret exists, and it is never an argv element.
 if ! printf '%s' "$himmel_github_token_vm" | guest_ssh "umask 077 && cat > '$GUEST_TOKEN_FILE'"; then
     cleanup_guest_token
     fail "could not deliver the fetch token to the guest"
 fi
 
-# the first measured VM run hit two defects here, and fixing
-# only the first was not enough. (a) neither refspec forced the ref
-# update, so refreshing origin/main from a depth-1 fetch was rejected
-# outright as a non-fast-forward against the baseline snapshot's own
-# origin/main (which shares no ancestry with a fresh depth-1 tip) — the
-# branch refspec only ever "worked" because that ref did not exist yet,
-# and would fail identically on any re-run after a force-push. (b) even
-# with `+`, a depth-1 tip has no merge base with anything, so
-# `run-shell-tests.sh --changed-since origin/main` below would have
-# nothing to diff against — silently selecting nothing or everything
-# while still reporting green. Both fetches now carry real ancestry (no
-# --depth at all) instead: the guest is a WARM checkout that already
-# holds most of main's history, so an incremental fetch was never
-# expensive here, and giving the branch the same treatment as main keeps
-# both fetches structurally identical rather than making the branch's
-# correctness depend on which local ref name `--shallow-exclude=main`
-# happens to resolve to at fetch time.
-#
-# A guest whose repo IS shallow (.git/shallow present — possible
-# depending on what the baseline image was built with) cannot reconnect
-# real history from a plain incremental fetch; `--unshallow` fixes that,
-# but ERRORS outright on an already-complete repository, so it can never
-# be unconditional. Checked explicitly below rather than assumed either
-# way, and applied to the FIRST fetch only: `--unshallow` converts the
-# WHOLE repository, not just the ref it's attached to, so the branch
-# fetch that follows is already talking to a complete repo either way.
 UNSHALLOW=""
 guest_ssh "test -f $GUEST_DEST/.git/shallow" && UNSHALLOW="--unshallow"
 
@@ -549,24 +385,11 @@ FETCH_RC=$?
 cleanup_guest_token
 [ "$FETCH_RC" -eq 0 ] || fail "guest checkout of branch '$BRANCH' failed (fetch or checkout)"
 
-# --- never let host secrets/settings reach a guest checkout —
-# assert their ABSENCE and refuse to run the suite if any is present. This
-# is defense-in-depth (the fetch above never carries them — they are
-# gitignored, and the token above was never persisted to .git/config
-# either) rather than a one-time bake-time check: it runs on every clone,
-# every run. -----------------------------------------------------------
 for p in .env .claude/settings.local.json .himmel-dev; do
-    # every NONZERO ssh exit used to read as "the file is
-    # absent" — including 255, ssh's own convention for a TRANSPORT failure
-    # (couldn't connect, connection dropped mid-check), which proves nothing
-    # about the file at all. "The check could not run" and "the secret is
-    # not there" must never be the same code path on a check that exists to
-    # keep .env off a guest — fail CLOSED (refuse) on anything but a clean
-    # confirmed-absent (1) or confirmed-present (0).
     guest_ssh "test -e $GUEST_DEST/$p"
     _absence_rc=$?
     case "$_absence_rc" in
-        1) ;;  # confirmed absent — the only case that lets the loop continue
+        1) ;;
         0) fail "guest checkout carries '$p' — refusing to run the suite (a guest checkout must never carry host secrets or local settings)" ;;
         *) fail "could not verify '$p' is absent from the guest checkout (ssh exited $_absence_rc, not a confirmed 0/1 — likely a transport failure) — refusing to run the suite rather than assume it is safe" ;;
     esac
@@ -576,10 +399,6 @@ REPORT_HEAD=$(guest_ssh "git -C $GUEST_DEST rev-parse HEAD") \
     || fail "could not resolve the guest checkout's HEAD"
 REPORT_HEAD=$(printf '%s' "$REPORT_HEAD" | tr -d '[:space:]')
 
-# --- derive the after-report log's ticket label from the branch name; the
-# log path shape (/tmp/quiet-run-ar-<ticket>-<ts>.log) matches
-# scripts/quiet-run.sh's own naming exactly, because chief monitors grep
-# for it. --------------------------------------------------------------
 TICKET=$(printf '%s' "$BRANCH" | grep -ioE '[a-z]+-[0-9]+' | head -n1 | tr '[:upper:]' '[:lower:]')
 if [ -z "$TICKET" ]; then
     TICKET=$(printf '%s' "$BRANCH" | tr -c 'A-Za-z0-9' '-' | tr '[:upper:]' '[:lower:]' | sed -E 's/-+/-/g; s/^-|-$//g')
@@ -589,40 +408,6 @@ LOCAL_LOG="/tmp/quiet-run-ar-${TICKET}-${TS}.log"
 REMOTE_LOG="himmel-ar-run.log"
 SUITE_TIMEOUT="${HIMMEL_VM_AR_SUITE_TIMEOUT:-3600}"
 
-# --- run the suite in the guest. NOT --pr here: the guest has no gh
-# credentials and must not get any — the after-report comment is posted
-# from the HOST below, mirroring run-shell-tests.sh's own --pr code path. --
-#
-# $HOME/.bun/bin is prepended to PATH for the suite command.
-# suite-ready-v4 ships bun 1.4.2, but the image only puts it on the PATH via
-# ~/.bashrc — and guest_ssh() runs `ssh user@host "cmd"`, a NON-INTERACTIVE,
-# non-login shell, where bash's own early return for non-interactive shells
-# means .bashrc never executes. So the image shipped bun and the suite runner
-# could not see it. That is not a cosmetic gap: it is one loud [SKIP]
-# (scripts/telegram/test-phi-egress-guard-parity.sh, via the runner's
-# SUITE_REQUIRE_TOOL table) plus one HARD RED —
-# scripts/himmelctl/test/test-wizard-luna-sections.sh passes `bun` to
-# build_path, which fails closed at scripts/lib/hermetic-path.sh:121
-# ("required test tool not found before PATH scrub"). That red is one of the
-# nine in the VM baseline and was attributed there to "bun is
-# absent entirely", so it was expected to CLEAR on v4 and did not.
-#
-# Why a PATH prefix on this one command and not `bash -lc`: a login shell
-# would source the guest's whole profile for the entire suite run, changing
-# PATH ORDER and environment for ~450 suites to fix one missing directory —
-# a far wider blast radius than the defect. The prefix applies to `timeout`
-# and its children only, which is exactly the runner and the suites it
-# spawns. It resolves BEFORE run-shell-tests.sh's own hermetic-PATH scrub,
-# which is the moment build_path reads (hence "before PATH scrub" in its own
-# error text), so the tool is found where the suite expects to find it.
-#
-# This is the CALLER-level fix. The image-level one — bun on the system PATH
-# (/usr/local/bin symlink, or /etc/environment, which pam_env reads for ssh
-# sessions) so every non-interactive consumer sees it without a caller opting
-# in — is the correct resting state and is deliberately NOT done here: it
-# needs a new golden image, and a linked clone cannot be rebased onto one
-# Fold it
-# into whatever cuts suite-ready-v5, then drop this prefix.
 guest_ssh "cd $GUEST_DEST && rm -f $REMOTE_LOG && PATH=\"\$HOME/.bun/bin:\$PATH\" timeout $SUITE_TIMEOUT bash scripts/ci/run-shell-tests.sh --changed-since origin/main >$REMOTE_LOG 2>&1; echo EXITCODE=\$? >>$REMOTE_LOG"
 guest_run_rc=$?
 [ "$guest_run_rc" -ne 255 ] || fail "ssh transport to $CLONE_NAME failed while running the suite (rc 255)"
@@ -633,22 +418,6 @@ vm_scp "$GUEST_DEST/$REMOTE_LOG" "$LOCAL_LOG" \
 SUITE_RC=$(grep -oE '^EXITCODE=[0-9]+' "$LOCAL_LOG" | tail -n1 | cut -d= -f2)
 [ -n "$SUITE_RC" ] || fail "after-report log at $LOCAL_LOG has no EXITCODE marker — the guest run may have been interrupted"
 
-# --- reconstruct run-shell-tests.sh's own --pr summary_block format
-# (scripts/ci/run-shell-tests.sh, the block built right before its `gh pr
-# comment` call) from the copied-back log, and post it from THIS (host)
-# process — mirroring that code path exactly rather than letting the guest
-# post (it has no gh credentials and must not get any). ------------------
-# a guest run that dies mid-suite (SUITE_TIMEOUT killed
-# it, a crash, anything short of reaching its own summary print) still has
-# an EXITCODE marker (the trailing `echo EXITCODE=$?` above always runs,
-# unconditionally, via `;`) but no PASS/SKIP/FAIL to report. Defaulting
-# those to 0 would post "PASS: 0 / FAIL: 0" — indistinguishable from a
-# genuinely clean, empty run, which is worse than posting nothing at all.
-# The presence of the run's OWN "== Summary ==" line is what actually
-# proves it reached a verdict; gate the whole PASS/SKIP/FAIL shape on it.
-# The tree the guest run says it scanned, the same line the
-# runner puts in its own SUMMARY; a log without one (older guest runner, or a
-# run killed before the plan header) says so rather than omitting the line.
 scanning_line=$(grep -m1 '^scanning: ' "$LOCAL_LOG" 2>/dev/null || true)
 [ -n "$scanning_line" ] || scanning_line="scanning: unknown (no scanning line in the guest log)"
 if grep -q '^== Summary ==' "$LOCAL_LOG"; then
@@ -681,10 +450,6 @@ $(printf ' RAN-IN: VM clone %s (a separate host, not this machine'"'"'s lock dom
 else
     summary_block=$(printf 'DIED-BEFORE-SUMMARY: the guest run exited (rc=%s) before printing its own "== Summary ==" — no PASS/SKIP/FAIL verdict exists for this run.\n head: %s\n %s\n scope: %s\n RAN-IN: VM clone %s' \
         "$SUITE_RC" "$REPORT_HEAD" "$scanning_line" "scripts" "$CLONE_NAME")
-    # no verdict is a failure of the run, whatever EXITCODE the
-    # guest captured — "could not determine a verdict" must never share an
-    # exit code with "the verdict was pass". Folded into SUITE_RC so the one
-    # `exit "$SUITE_RC"` below (and the cleanup trap's rc capture) carries it.
     [ "$SUITE_RC" -ne 0 ] || SUITE_RC=1
 fi
 

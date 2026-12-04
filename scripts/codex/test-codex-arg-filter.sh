@@ -13,7 +13,7 @@ fails=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
 
-run_filter() {  # run_filter <args...> — runs in a subshell, prints RC + globals
+run_filter() {
   (
     # shellcheck disable=SC1090
     . "$LIB"

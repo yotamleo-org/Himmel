@@ -99,29 +99,16 @@ TASK_PREFIX="HIMMEL-Qmd-"
 TASK_REINDEX="${TASK_PREFIX}Reindex"
 CRONTAB_BIN="${QMD_CADENCE_CRONTAB:-crontab}"
 
-# User-home resolution (mirrors graphmap-cadence's). /tmp is the last-resort
-# floor when HOME is unset.
 resolve_user_home() {
     printf '%s' "${HOME:-/tmp}"
 }
 
-# Persistent runner home (.sh runner) — NOT mktemp: this task
-# recurs daily and /tmp is subject to cleanup sweeps that would
-# silently kill the cadence (same rationale as the sibling cadences' BAT_DIR).
 BAT_DIR="${QMD_CADENCE_BAT_DIR:-$(resolve_user_home)/.claude/qmd-cadence}"
 
-# Resolve the himmel root from this script's own location (scripts/luna/..), so
-# the runner fires the shipped qmd-reindex.sh by absolute path.
 HIMMEL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
 REINDEX_SCRIPT="$HIMMEL_ROOT/scripts/luna/qmd-reindex.sh"
 RUNNER_SCRIPT="$REINDEX_SCRIPT"
 
-# Runner-format version stamp: emit_runner stamps
-# CADENCE_RUNNER_FORMAT_VERSION into the runner so a stale-format armed cadence
-# is detectable. Shared lib, same as the sibling cadences.
-# Shared qmd resolver: qmd_pinned_invocation returns the absolute
-# tokens qmd_cmd would choose, so the cadence pins the SAME install every other
-# consumer resolves instead of whatever `command -v qmd` happens to hit first.
 # shellcheck source=../lib/qmd-bin.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/qmd-bin.sh"
@@ -130,29 +117,16 @@ RUNNER_SCRIPT="$REINDEX_SCRIPT"
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/cadence-format.sh"
 
-# macOS cron Full Disk Access arm-time warning.
 # shellcheck source=../lib/macos-fda-warning.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/macos-fda-warning.sh"
 
-# Off-peak default (see the header for the 05:00 rationale).
 REINDEX_TIME="05:00"
 FORCE=0
 DRY_RUN=0
-# --hourly: fire every hour instead of once daily. See the
-# header for the cron-line mechanics.
 HOURLY=0
-# --every-hours N (cron only): fire every N hours (N divides 24). Every fire is
-# incremental (--no-cleanup) except the one at --time's hour: the full run with
-# cleanup, so one task covers both the frequent and the nightly refresh.
 EVERY_HOURS=0
 
-# Resolved by validate_arm_inputs: the absolute qmd invocation handed to the
-# runner. QMD_BIN is the executable (--qmd-bin); QMD_JS is the optional script
-# argument (--qmd-js), set only when the bun-served install wins the resolver's
-# preference order — there the canonical invocation is `bun <…/dist/cli/qmd.js>`,
-# two tokens, neither of which is a `qmd` executable. See the
-# header for why this is pinned at arm time.
 QMD_BIN=""
 QMD_JS=""
 
@@ -221,8 +195,6 @@ esac
 while [ $# -gt 0 ]; do
     case "$1" in
         --time)
-            # Demand a real operand: a trailing `--time` would otherwise make
-            # `shift 2` fail under set -e and exit with no message at all.
             if [ $# -lt 2 ]; then
                 echo "ERR qmd-cadence: --time requires a value (HH:MM)" >&2
                 usage >&2
@@ -252,8 +224,6 @@ done
 
 RUNNER_DESC="qmd update + qmd embed"
 RUNNER_NAME=$(basename "$RUNNER_SCRIPT")
-# The banner's schedule line has to say hourly when it is —
-# --hourly changes how often the task fires, not what it runs.
 CADENCE_DESC="daily $REINDEX_TIME"
 if [ "$HOURLY" -eq 1 ]; then
     CADENCE_DESC="hourly, :${REINDEX_TIME#*:} past the hour"
@@ -273,7 +243,6 @@ case "$EVERY_HOURS" in
         ;;
 esac
 
-# Platform detect (same matrix as the sibling cadences).
 case "${OSTYPE:-$(uname -s 2>/dev/null || echo unknown)}" in
     linux*|Linux*)               PLATFORM=linux ;;
     darwin*|Darwin*)             PLATFORM=macos ;;
@@ -299,8 +268,6 @@ task_summary() {
     esac
 }
 
-# Surface fire-time evidence: the runner writes its output to a .log next to
-# itself (rotated per fire), so "armed but never succeeding" is visible here.
 status_log() {
     local log="$1" mtime last
     if [ -f "$log" ]; then
@@ -318,9 +285,6 @@ status_log() {
         echo "  run log    $log (absent — task has not fired yet)"
     fi
     if [ -f "$log.prev" ]; then
-        # Same macOS-compatible fallback chain as the primary log above: BSD
-        # `date` has no -r, so without the `stat -f` worker this would always
-        # print '?' on macOS while the primary log resolved fine.
         mtime=$(date -r "$log.prev" '+%Y-%m-%d %H:%M' 2>/dev/null \
             || stat -f '%Sm' -t '%Y-%m-%d %H:%M' "$log.prev" 2>/dev/null \
             || echo '?')
@@ -332,7 +296,6 @@ status_log() {
     fi
 }
 
-# Input validation for the cron arm path.
 validate_arm_inputs() {
     if ! [[ "$REINDEX_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
         echo "ERR qmd-cadence: --time must be HH:MM (24h), got: $REINDEX_TIME" >&2
@@ -342,22 +305,6 @@ validate_arm_inputs() {
         echo "ERR qmd-cadence: runner not found at $RUNNER_SCRIPT" >&2
         exit 2
     fi
-    # FAIL FAST on a missing `qmd`. The scheduler fires with a MINIMAL PATH that
-    # does not carry qmd's bin dir (bun installs to ~/.bun/bin), so this must
-    # resolve HERE — without it the arm "succeeds" and the first unattended fire
-    # dies in a log nobody reads. The resolved absolute invocation is handed to
-    # the runner as --qmd-bin (+ --qmd-js when the bun-served install wins).
-    #
-    # Resolve through the SHARED resolver's preference order, NOT a bare
-    # `command -v qmd`. The bare lookup finds the broken
-    # Claude-plugin stub (~/.claude/plugins/cache/qmd/qmd/<v>/bin/qmd) that
-    # shadows the bun shim on Git Bash $PATH inside a Claude Code session —
-    # which is exactly where an operator arms this from — and bakes THAT into
-    # the runner. Every unattended fire then dies with
-    # `Module not found "...plugins/cache/qmd/.../dist/cli/qmd.js"`.
-    # qmd_pinned_invocation is not qmd_cmd: qmd_cmd INVOKES (wrong shape for a
-    # cadence, which needs a pinnable absolute invocation), this returns the
-    # absolute tokens qmd_cmd would have chosen.
     local _resolved
     if ! _resolved=$(qmd_pinned_invocation 2>/dev/null); then
         {
@@ -370,12 +317,6 @@ validate_arm_inputs() {
     fi
     QMD_BIN=$(printf '%s\n' "$_resolved" | sed -n '1p')
     QMD_JS=$(printf '%s\n' "$_resolved" | sed -n '2p')
-    # `command -v` resolves more than on-PATH executables: a shell FUNCTION or
-    # ALIAS resolves to its own name/definition, and a relative PATH entry
-    # resolves to a relative path. Either would be meaningless in a runner that
-    # has cd'd elsewhere under a different PATH — the exact failure this check
-    # exists to prevent (same guard the graphmap sibling applies to `claude`).
-    # Demand a real, absolute, executable file.
     case "$QMD_BIN" in
         /*) : ;;
         *)
@@ -386,8 +327,6 @@ validate_arm_inputs() {
         echo "ERR qmd-cadence: 'qmd' resolved to '$QMD_BIN', which is not an executable file — refusing to pin it into a scheduled runner." >&2
         exit 2
     fi
-    # The script arg gets the absolute + real-file discipline too. NOT the -x
-    # test: it is a .js handed to an interpreter, never executed directly.
     if [ -n "$QMD_JS" ]; then
         case "$QMD_JS" in
             /*|[A-Za-z]:[/\\]*) : ;;
@@ -401,37 +340,12 @@ validate_arm_inputs() {
         fi
     fi
 
-    # LIVENESS, not existence. Everything above proves "a file
-    # exists and is executable" — which the broken plugin stub also satisfies.
-    # It is the exact class of failure the arm-time fail-fast was written to
-    # prevent, reintroduced one layer up. So RUN the resolved invocation once
-    # and require rc 0 before pinning it.
-    #
-    # `collection list` is the probe, deliberately NOT `--version`: --version
-    # never opens the index, so it passes even when better-sqlite3's native
-    # binding is missing or wrong-ABI — a qmd that answers
-    # --version and then dies on every real op is precisely what must not get
-    # armed. `collection list` opens the DB, which is what the cadence's
-    # `update`/`embed` do. It is also the same probe the shared resolver's own
-    # has_index() uses, so this agrees with the rest of the repo.
-    # BOUNDED. A probe that HANGS is the third failure mode, and an unbounded
-    # one would wedge `arm` forever with no output — a worse outcome than the
-    # broken stub this check exists for, since the operator gets nothing to act
-    # on. qmd opens a SQLite index that another process may hold, so a stall is
-    # a live possibility, not a hypothetical. The bound is qmd_bounded, not timeout(1):
-    # timeout returns when qmd's node launcher
-    # dies and orphans its bun child.
-    # Build the probe as ONE argv rather than branching on QMD_JS — two copies
-    # of the same command line is two places for a future change to half-land.
     local probe_out probe_rc=0 probe_timeout="${QMD_PROBE_TIMEOUT_SECS:-60}"
     local probe_cmd=("$QMD_BIN")
     [ -n "$QMD_JS" ] && probe_cmd+=("$QMD_JS")
     probe_out=$(qmd_bounded "$probe_timeout" "${probe_cmd[@]}" collection list 2>&1) || probe_rc=$?
     if [ "$probe_rc" -ne 0 ]; then
         {
-            # 124/137 are timeout's own codes — name that case, because "rc=124"
-            # alone reads as a qmd error and sends the operator hunting the
-            # wrong thing.
             case "$probe_rc" in
                 124|137)
                     echo "ERR qmd-cadence: the resolved qmd HUNG (no answer in ${probe_timeout}s) — refusing to arm a cadence that would stall on every fire."
@@ -454,23 +368,10 @@ validate_arm_inputs() {
     fi
 }
 
-# Human-readable form of the pinned invocation, for messages and status output.
-# Thin alias for the shared qmd_bin_desc() in scripts/lib/qmd-bin.sh (public-PR
-# CR): this and qmd-reindex.sh's qmd_desc() were byte-identical copies, so the
-# format lived in two places. Kept as a local name so the three call sites read
-# unchanged.
 qmd_invocation_desc() { qmd_bin_desc; }
-
-# --- POSIX (cron) implementation -------------------------------------------
-#
-# arm/status/disarm against the user crontab. The runner .sh does log
-# rotation, fire stamp, cd-into-himmel, then bash + qmd-reindex.sh.
 
 CRON_RUNNER="$BAT_DIR/qmd-reindex.sh"
 
-# Shell-quote a value for a cron command line (mirrors the sibling cadences'
-# cron_escape): printf %q survives the /bin/sh re-parse; the extra % -> \% pass
-# is cron(5) syntax. Control characters are rejected (rc=2).
 cron_escape() {
     if printf '%s' "$1" | grep -qP '[[:cntrl:]]' 2>/dev/null \
        || printf '%s' "$1" | LC_ALL=C grep -q $'[\x01-\x1f\x7f]'; then
@@ -482,7 +383,6 @@ cron_escape() {
     printf '%s' "${s//%/\\%}"
 }
 
-# Read the current crontab into CRON_TAB. Fail-CLOSED.
 CRON_TAB=""
 cron_read() {
     local err_file rc
@@ -507,8 +407,6 @@ cron_read() {
     rm -f "$err_file"
 }
 
-# Install a new crontab from the given file. Returns 4 on failure; the rejected
-# tab is kept for forensics.
 cron_install() {
     local tab_file="$1" err_file
     err_file=$(mktemp -t qmd-cadence.err.XXXXXX)
@@ -522,16 +420,10 @@ cron_install() {
     rm -f "$err_file" "$tab_file"
 }
 
-# Marker-tagged cadence lines in the current CRON_TAB (empty if none).
 cron_existing() {
     printf '%s\n' "$CRON_TAB" | grep -F "$TASK_PREFIX" || true
 }
 
-# Emit the runner .sh body: stamp the format version, rotate the run log, stamp
-# the fire time, cd into the himmel root, then fire the payload with output
-# captured to the log. No PATH prepend is needed — unlike the graphmap sibling
-# (whose graphify backend spawns `claude` and therefore needs it discoverable),
-# we hand qmd's absolute path to the runner as --qmd-bin.
 # shellcheck disable=SC2016  # single-quoted $log/$(date)/_rc are emitted literally for the runner's own /bin/sh
 emit_runner() {
     local name="$1" payload="$2" q_log="$3" q_himmel="$4"
@@ -539,45 +431,9 @@ emit_runner() {
     printf '# %s runner — generated by qmd-cadence.sh arm\n' "$name"
     printf '# %s %s\n' "$CADENCE_FORMAT_MARKER" "$CADENCE_RUNNER_FORMAT_VERSION"
     printf 'log=%s\n' "$q_log"
-    # SELF-OVERLAP GUARD. cron has no single-instance policy, so serialize
-    # local reindexes.
-    # Acquired BEFORE the rotation below, which is itself destructive across
-    # concurrent runs (the second run rotates the first run's live log away).
-    # mkdir, not a lockfile: it is the one atomic create-or-fail primitive
-    # available in POSIX sh with no flock dependency (absent on macOS).
     printf 'lock="$log.lock"\n'
     # prim-ok: generated POSIX sh must skip live owners and report stale ones; with_lock requires bash and waits.
     printf 'if ! mkdir "$lock" 2>/dev/null; then\n'
-    # NO AUTOMATIC STALE-LOCK TAKEOVER — deliberately, after three attempts at
-    # one. Recovering a stale lock in shell means reading an owner pid, judging
-    # it dead, and then removing a directory you do not own; every version of
-    # that has an identity window between the judgement and the removal, and
-    # review found a distinct bug in each:
-    #   1. non-atomic takeover — two contenders both saw the dead owner and both
-    #      fired.
-    #   2. `mv`-claim, treating pid-less as stale — stole the lock from a LIVE
-    #      owner inside the un-stamped mkdir/pid window.
-    #   3. `mv`-claim with a re-read — between reading a dead pid and the mv,
-    #      another contender can complete its own takeover and install a live
-    #      lock, which the mv then steals; and the EXIT trap removes whatever
-    #      sits at $lock, not the instance this process created.
-    # Each fix produced the next, which is what a lock at the wrong layer looks
-    # like. The resource being protected lives on the RECEIVER, and only the
-    # receiver can see every sender, so that is where real serialization belongs.
-    #
-    # So: mkdir is the whole protocol. It is atomic, this process runs ONLY if
-    # its own mkdir succeeded, and nothing ever removes a lock it did not
-    # create — which also scopes the EXIT trap correctly by construction. The
-    # cost is that a SIGKILLed run leaves a lock behind and the cadence stops
-    # until a human removes it. That is the SAFE direction: it stops LOUDLY
-    # (every fire logs it, and the exit code is non-zero so cron reports it),
-    # whereas the alternative fails toward two concurrent ships destroying each
-    # other's rollback. A stopped cadence is also exactly what the staleness
-    # guard in this same ticket exists to notice downstream.
-    # Read the owner FIRST. A pid-less lock is then re-read once after a beat,
-    # because mkdir and the pid write cannot be one atomic step: an owner that
-    # has just won the lock is briefly un-stamped, and judging it on that first
-    # empty read would call a live run abandoned.
     printf '    _prev=$(cat "$lock/pid" 2>/dev/null || echo "")\n'
     printf '    if [ -z "$_prev" ]; then\n'
     printf '        sleep 1\n'
@@ -590,17 +446,7 @@ emit_runner() {
     printf '    echo "[BLOCKED $(date '\''+%%Y-%%m-%%d %%H:%%M:%%S'\''): stale lock $lock (owner ${_prev:-unknown} is gone); this run did NOT fire. Remove that directory to resume the cadence.]" >> "$log" 2>&1\n'
     printf '    exit 75\n'
     printf 'fi\n'
-    # Trap FIRST, then stamp. We own the lock the moment mkdir succeeded, so the
-    # release must be armed before anything that can fail — otherwise a failed
-    # stamp exits leaving the directory behind.
     printf 'trap '\''rm -f "$lock/pid" 2>/dev/null; rmdir "$lock" 2>/dev/null'\'' EXIT\n'
-    # A failed stamp used to be swallowed with `|| true`, which turned a LIVE
-    # run into a false BLOCKED for the next contender: an un-stamped lock reads
-    # as empty after the 1s re-read, the contender takes the stale branch, and
-    # cron gets a hard rc-75 failure naming a lock nobody needs to remove. No
-    # corruption — but a misleading alarm is its own cost in a cadence whose
-    # whole job is to be believed. Fail here instead; the trap above releases
-    # the lock on the way out, so the next fire starts clean.
     printf 'if ! echo $$ > "$lock/pid" 2>/dev/null; then\n'
     printf '    echo "[BLOCKED $(date '\''+%%Y-%%m-%%d %%H:%%M:%%S'\''): could not write $lock/pid (read-only or full?); refusing to run un-stamped]" >> "$log" 2>&1\n'
     printf '    exit 75\n'
@@ -611,22 +457,12 @@ emit_runner() {
     printf '{\n'
     printf '    echo "[fired $(date '\''+%%Y-%%m-%%d %%H:%%M:%%S'\'')]"\n'
     printf '    cd %s || exit 1\n' "$q_himmel"
-    # Shared emitter: a flow-run row for the
-    # worker and a cadence-alert fail/clear on its outcome. Every non-zero rc of
-    # qmd-reindex.sh is a failure (its rc 0 is the only success), so no skip
-    # list is passed.
     cadence_posix_worker_start "$(printf '%q' "$HIMMEL_ROOT/scripts/lib/flow-run-ledger.sh")" qmd-reindex HIMMEL-Qmd-Reindex
     printf '    _rc=0; %s || _rc=$?\n' "$payload"
     cadence_posix_worker_end "$(printf '%q' "$HIMMEL_ROOT/scripts/lib/flow-run-ledger.sh")" \
         "$(printf '%q' "$HIMMEL_ROOT/scripts/luna/cadence-alert.sh")" qmd-reindex
     printf '    echo "[exit rc=$_rc]"\n'
     printf '} >> "$log" 2>&1\n'
-    # PROPAGATE the runner's exit code (CR finding [codex-1]). Without this the
-    # script's status is that of the final `echo` inside the block — i.e. ALWAYS
-    # 0 — so cron (and anything else keyed on exit status) reports success after
-    # a failed reindex. That is precisely the silent-failure shape this ticket
-    # exists to eliminate.
-    # Deliberate divergence from the graphmap sibling, which swallows it too.
     printf 'exit "$_rc"\n'
 }
 
@@ -669,8 +505,6 @@ cmd_disarm() {
     local newtab
     newtab=$(mktemp -t qmd-cadence.cron.XXXXXX)
     printf '%s\n' "$CRON_TAB" | grep -vF "$TASK_PREFIX" > "$newtab" || true
-    # Install must succeed BEFORE the runner is removed — a failed install leaves
-    # the entry live and it must keep pointing at an existing runner.
     cron_install "$newtab" || exit 4
     rm -f "$CRON_RUNNER"
     echo "qmd-cadence: cadence disarmed"
@@ -679,15 +513,12 @@ cmd_disarm() {
 cmd_arm() {
     validate_arm_inputs
 
-    # Resolve bash to an absolute path so the runner doesn't depend on cron's
-    # minimal PATH.
     local bash_bin
     if ! bash_bin=$(command -v bash 2>/dev/null); then
         echo "ERR qmd-cadence: 'bash' not on PATH at arm time" >&2
         exit 2
     fi
 
-    # Dedup guard — never double-register the cadence.
     cron_read
     local existing
     existing=$(cron_existing)
@@ -723,8 +554,6 @@ cmd_arm() {
     q_log=$(printf '%q' "$BAT_DIR/qmd-reindex.log")
     [ -n "$QMD_JS" ] && q_qmd_js=$(printf '%q' "$QMD_JS")
 
-    # Two-token pin: --qmd-js only when
-    # the bun-served install won the resolver.
     local payload base
     base="$q_bash $q_script --qmd-bin $q_qmd"
     [ -n "$q_qmd_js" ] && base="$base --qmd-js $q_qmd_js"
@@ -734,14 +563,9 @@ cmd_arm() {
     local q_runner entry
     q_runner=$(cron_escape "$CRON_RUNNER")
     if [ "$EVERY_HOURS" -ne 0 ]; then
-        # Hours start at the anchor hour's remainder, so the anchor hour is
-        # always a fire: the one that runs the full reindex + cleanup.
         entry="$mm $((10#$hh % EVERY_HOURS))-23/$EVERY_HOURS * * * $q_runner # $TASK_REINDEX"
         payload="if [ \"\$(date +%H)\" = $hh ]; then $base; else $base --no-cleanup; fi"
     elif [ "$HOURLY" -eq 1 ]; then
-        # Hourly forever: fixed minute, every hour — mirrors graphmap-cadence's
-        # AST-himmel cron entry, the cron(5) idiom for "hourly"
-        # since cron has no repetition construct.
         entry="$mm * * * * $q_runner # $TASK_REINDEX"
     else
         entry="$mm $hh * * * $q_runner # $TASK_REINDEX"
@@ -769,15 +593,10 @@ cmd_arm() {
     fi
 
     mkdir -p "$BAT_DIR"
-    # Stage the runner at a temp path and promote (mv) it only after the crontab
-    # install succeeds: writing it in place first would let a failed install
-    # (exit 4) leave the OLD crontab live while the runner file already carries
-    # the NEW config — a silent half-state under --force re-arm.
     local tmp_runner="$CRON_RUNNER.tmp.$$"
     emit_runner "$TASK_REINDEX" "$payload" "$q_log" "$q_himmel" > "$tmp_runner"
     chmod +x "$tmp_runner"
 
-    # Single atomic rewrite: everything that isn't ours, then our entry.
     local newtab
     newtab=$(mktemp -t qmd-cadence.cron.XXXXXX)
     {
@@ -811,10 +630,6 @@ cmd_arm() {
       bash scripts/luna/qmd-cadence.sh disarm
 ================================================================
 EOF
-    # No arguments: "all configured qmd collections" (above) is resolved by
-    # qmd itself, not a path this script ever sees, so this can't check a
-    # specific target the way graphmap-/pipeline-cadence do — it warns
-    # unconditionally on Darwin instead of guessing at a collection path.
     macos_fda_warn_if_needed
 }
 

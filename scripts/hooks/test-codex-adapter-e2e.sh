@@ -12,7 +12,6 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# The adapter must never see the external-write opt-in from the suite env.
 unset CODEX_EXTERNAL_WRITES_OK T3_THREAD_TOOLS_OK T3CODE_UNWATCH_OK 2>/dev/null || true
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/codex-adapter-e2e.XXXXXX")" || exit 1
@@ -29,7 +28,6 @@ printf '{"state":"%s","mergeStateStatus":"BLOCKED","reviewDecision":""}\n' "${GH
 EOF
 chmod +x "$TMP/bin/gh"
 
-# run <guardrail.sh> <json> -> echoes adapter stdout; exit code in $rc
 run() {
     local script="$1" json="$2"
     CLAUDE_PROJECT_DIR="$REPO" bash "$ADAPTER" "$script" <<EOF
@@ -182,7 +180,7 @@ case "$out" in
   *) bad "R9: wired MCP chain denies Carbon on Grok ($out)";;
 esac
 
-echo "== (g) lane grants through the adapter (HIMMEL-11204) =="
+echo "== (g) lane grants through the adapter =="
 FIX="$(cd "$TMP" && pwd -P)/fix"; FIXWT="$FIX-wt"
 mkdir -p "$FIX/scripts"
 cp -R "$REPO/.codex" "$FIX/.codex"

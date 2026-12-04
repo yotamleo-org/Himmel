@@ -35,7 +35,6 @@ export interface Baseline {
 export interface Authority {
   kind: 'rm' | 'operator' | 'import';
   ref: string | null;
-  // The current-version tickets a blocker pull unblocks; required by O-<R>-blocker-pull.
   blocks?: string[];
   delivered?: string;
 }
@@ -95,15 +94,12 @@ export interface OperatorRow {
   sha?: string;
   epoch?: number;
   doc?: string;
-  // kind 'spec' and 'spec-review': the minerva spec, its critics' verdict files, and the record it replaces.
   spec_path?: string;
   spec_sha256?: string;
   plan_path?: string | null;
   plan_sha256?: string | null;
-  // kind spec, explicit --source-root only: historical validation provenance, not code authority.
   source_root?: string;
   source_head?: string;
-  // kind 'spec-review' over a FINDINGS verdict: the spec bytes the critic reviewed, before the fold.
   reviewed_sha256?: string;
   verdicts?: Array<{ path: string; sha256: string }>;
   supersedes?: string | null;
@@ -137,7 +133,6 @@ export interface RequestRow {
   why: string;
   evidence: unknown;
   state: string;
-  // Why a withdrawn:<by> row retired the request.
   reason?: string;
   prev?: string;
   mac?: string;
@@ -181,7 +176,6 @@ export interface IssueSnap {
   fixVersions: string[];
   resolution: string | null;
   sector?: string | null;
-  // The keys the mirror lists under links.blocked_by.
   blockedBy?: string[];
   parent?: string | null;
   labels?: string[];

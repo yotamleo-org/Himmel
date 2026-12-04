@@ -24,8 +24,7 @@
 set -uo pipefail
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK HIMMEL_CONSOLE_LEG HIMMEL_WORKER_SESSION_DOC HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME HIMMEL_REPO WORKER_SESSION_JIRA_CLI
-export JIRA_PROJECT_KEY=HIMMEL CHECK_CI_CACHE=0
-# The pre-merge static re-check fetches from the anchor's origin; this suite's fixture anchor is not a git repo.
+export JIRA_PROJECT_KEY=ACME CHECK_CI_CACHE=0
 export MERGE_STATIC_RECHECK=0
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,7 +41,6 @@ SUITE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/mog-jira-end.XXXXXX") || { echo "FAIL: mk
 if [ -z "$SUITE_TMP" ] || [ ! -d "$SUITE_TMP" ]; then echo "FAIL: no suite tmp" >&2; exit 1; fi
 trap 'chmod -R u+rwX "$SUITE_TMP"; rm -rf "$SUITE_TMP"' EXIT
 export TMPDIR="$SUITE_TMP"
-# the chief-GO key lives under $HOME/.config/himmel: keep it off the real HOME
 export HOME="$SUITE_TMP/home"; mkdir -p "$HOME"
 
 PASS=0; FAIL=0
@@ -53,14 +51,12 @@ for f in "$MOG" "$CHECK_CI" "$MOG_TEST" "$CHECK_CI_TEST"; do
     [ -f "$f" ] || { echo "FAIL: missing $f" >&2; exit 1; }
 done
 
-# lift mog_build_fixture (and the green main window it relies on) from the merge suite
 eval "$(sed -n '/^mog_build_fixture() {/,/^}/p' "$MOG_TEST")"
 declare -F mog_build_fixture >/dev/null || { echo "FAIL: could not lift mog_build_fixture" >&2; exit 1; }
 MOG_RUN_GREEN=$(sed -n "s/^MOG_RUN_GREEN='\(.*\)'\$/\1/p" "$MOG_TEST")
 [ -n "$MOG_RUN_GREEN" ] || { echo "FAIL: could not lift MOG_RUN_GREEN" >&2; exit 1; }
 export STUB_RUN_LIST_JSON_DEFAULT="$MOG_RUN_GREEN"
 
-# the stateful Jira stub: one directory of state files (status, fixversions, comments)
 write_jira_stub() {
     local dir="$1" status="$2" versions="$3"
     mkdir -p "$dir/state"
@@ -74,7 +70,7 @@ s="$JIRA_STATE"
 echo "$*" >> "$s/calls"
 case "$1" in
     get|comment|transition|edit)
-        [ "$2" = "HIMMEL-9001" ] || { echo "jira-stub: unexpected key $2" >&2; exit 1; } ;;
+        [ "$2" = "ACME-9001" ] || { echo "jira-stub: unexpected key $2" >&2; exit 1; } ;;
 esac
 case "$1" in
     get)
@@ -100,7 +96,6 @@ STUBJIRA
     chmod +x "$dir/jira-stub"
 }
 
-# swap the fixture's logging node stub for one that routes the Jira CLI to the stateful stub
 install_stateful_node() {
     local tmp="$1" real_node; real_node=$(command -v node)
     cat > "$tmp/bin/node" <<STUBNODE
@@ -113,8 +108,6 @@ STUBNODE
     chmod +x "$tmp/bin/node"
 }
 
-# the real status funnel and its libs in the fixture anchor, a queue-lock stub
-# (derive/lock.rc: 0 free, 11 held) and the derive's gh shim
 install_status_funnel() {
     local tmp="$1" f
     for f in ticket-status.sh status-marker.sh required-checks.sh prim.sh git-clean.sh timeout-bin.sh merge-rows-effective.py \
@@ -149,7 +142,6 @@ STUBGH
     chmod +x "$tmp/derive/lock-stub" "$tmp/dbin/gh"
 }
 
-# new_case <status> <fixversions, one per line>  -> sets TMP
 new_case() {
     TMP=$(mktemp -d "$SUITE_TMP/case.XXXXXX") || { echo "FAIL: mktemp" >&2; exit 1; }
     export STUB_JIRA_BUILD=1
@@ -160,25 +152,21 @@ new_case() {
     : > "$TMP/gh.log"; : > "$TMP/jira.log"; : > "$TMP/clear.log"
 }
 
-# own_ticket <marker> - the worker doc owning the fixture ticket gets a newest <marker>
-# bullet, and the worker record names it with PR 42 (the stub's PR).
 own_ticket() {
-    OWNER_DOC="$TMP/HIMMEL-9001-N1-thing.md"
+    OWNER_DOC="$TMP/ACME-9001-N1-thing.md"
     [ -e "$OWNER_DOC" ] || printf '# worker\n\n## Results\n' > "$OWNER_DOC"
     printf -- '- 10:%02d %s — x\n' "$(grep -c '^- ' "$OWNER_DOC")" "$1" >> "$OWNER_DOC"
     mkdir -p "$TMP/ts/workers"
-    [ -e "$TMP/ts/workers/HIMMEL-9001.json" ] || printf '{"key":"HIMMEL-9001","doc":"%s","prs":{"42":{"open":true}}}\n' "$OWNER_DOC" \
-        > "$TMP/ts/workers/HIMMEL-9001.json"
+    [ -e "$TMP/ts/workers/ACME-9001.json" ] || printf '{"key":"ACME-9001","doc":"%s","prs":{"42":{"open":true}}}\n' "$OWNER_DOC" \
+        > "$TMP/ts/workers/ACME-9001.json"
 }
 
-# run_funnel <args...> - the status funnel as a caller fires it
 run_funnel() {
     JIRA_STATE="$TMP/state" PATH="$TMP/dbin:$TMP/bin:$PATH" TICKET_STATUS_STATE_DIR="$TMP/ts" \
         TICKET_STATUS_QUEUE_LOCK="$TMP/derive/lock-stub" GH_LOG="$TMP/gh.log" \
-        bash "$TMP/scripts/handover/chief-kit/worker-jira-status.sh" HIMMEL-9001 "$@" >/dev/null 2>>"$TMP/funnel.err"
+        bash "$TMP/scripts/handover/chief-kit/worker-jira-status.sh" ACME-9001 "$@" >/dev/null 2>>"$TMP/funnel.err"
 }
 
-# run_merge <expected-exit> <args...>   (reads STUB_* from the environment)
 run_merge() {
     local expected="$1"; shift
     local rc
@@ -204,15 +192,13 @@ assert_comment_has() {
     if grep -qF -- "$2" "$TMP/state/comments"; then pass; else fail "$1 (comments: $(cat "$TMP/state/comments"))"; fi
 }
 
-# --- 1 full merge with --jira-transition: Done, the held current version kept -------------
-export STUB_PR_TITLE="feat(x): [HIMMEL-9001] a thing"
+export STUB_PR_TITLE="feat(x): [ACME-9001] a thing"
 new_case "In Review" "v1.1.3"
 run_merge 0 --jira-transition
 assert_eq "1 full merge: final status" "$(state_status)" "Done"
 assert_eq "1 full merge: fixVersion" "$(state_versions)" "v1.1.3"
 assert_comment_has "1 full merge: evidence comment left on the ticket" "merged @"
 
-# --- 2 partial merge (no --jira-transition): status and version untouched, Remaining comment -
 export STUB_PR_BODY="Remaining: slice 2 of 3"
 new_case "In Review" "v1.1.3"
 run_merge 0
@@ -220,7 +206,6 @@ assert_eq "2 partial merge: status left alone" "$(state_status)" "In Review"
 assert_eq "2 partial merge: fixVersion left alone" "$(state_versions)" "v1.1.3"
 assert_comment_has "2 partial merge: Remaining line on the ticket" "Remaining: slice 2 of 3"
 
-# --- 2b the brief says completes-ticket: no, so --jira-transition is ignored -----------------
 export STUB_PR_BODY="Remaining: slice 2 of 3"
 new_case "In Review" "v1.1.3"
 printf '> **Completes ticket:** no\n\n## Results\n' > "$TMP/worker-doc.md"
@@ -230,27 +215,22 @@ assert_eq "2b brief completes-ticket: no: fixVersion left alone" "$(state_versio
 assert_comment_has "2b brief completes-ticket: no: Remaining line on the ticket" "Remaining: slice 2 of 3"
 unset STUB_PR_BODY
 
-# --- 3 versionless ticket: closed with the current version stamped -----------------------
 new_case "In Review" ""
 run_merge 0 --jira-transition
 assert_eq "3 versionless: final status" "$(state_status)" "Done"
 assert_eq "3 versionless: gets the current version" "$(state_versions)" "v1.1.3"
 
-# --- 4 In Review ticket: check-ci moves it to IN CI, the merge then closes it ------------
 if [ -z "${_TIMEOUT_BIN:-}" ]; then
     echo "SKIP: case 4 needs GNU timeout/gtimeout (macOS: brew install coreutils)" >&2
 else
 new_case "In Review" "v1.1.3"
 CC_DIR="$TMP/cc"; mkdir -p "$CC_DIR"
-# the check-ci gh stub, lifted from test-check-ci.sh (the heredoc that writes $STUBDIR/gh)
 sed -n "/^cat > \"\$STUBDIR\/gh\" <<'EOF'\$/,/^EOF\$/p" "$CHECK_CI_TEST" | sed '1d;$d' > "$CC_DIR/gh-checkci"
 if [ ! -s "$CC_DIR/gh-checkci" ]; then echo "FAIL: could not lift the check-ci gh stub" >&2; exit 1; fi
-# the status derive's reads (open PRs, raw checks, {owner}/{repo} api paths)
-# are answered here; check-ci's own calls go to its lifted stub
 cat > "$CC_DIR/gh" <<'STUBGH'
 #!/usr/bin/env bash
 case "$*" in
-    "pr list "*) echo '[{"number":42,"title":"feat(x): [HIMMEL-9001] a thing","headRefOid":"sha1","baseRefName":"main","reviewDecision":""}]'; exit 0 ;;
+    "pr list "*) echo '[{"number":42,"title":"feat(x): [ACME-9001] a thing","headRefOid":"sha1","baseRefName":"main","reviewDecision":""}]'; exit 0 ;;
     "pr checks 42 --json bucket,name") echo '[{"bucket":"pass","name":"unit-tests"}]'; exit 0 ;;
     "api graphql -F owner={owner}"*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}'; exit 0 ;;
     "api repos/{owner}/{repo}/rules/branches/"*) echo '[]'; exit 0 ;;
@@ -267,7 +247,7 @@ PATH="$CC_DIR:$PATH" GH_STUB_MODE=cr-completed GH_STUB_ARGS="$CC_DIR/args" GH_ST
     GH_STUB_WATCH="$CC_DIR/watch" GH_STUB_API="$CC_DIR/api" GH_STUB_HEADC="$CC_DIR/headc" \
     GH_STUB_STATUSES="$CC_DIR/statuses" GH_STUB_REVIEWS="$CC_DIR/reviews" GH_STUB_FRESHNESS_READS="$CC_DIR/freshness-reads" \
     GH_STUB_COMMENTS="$CC_DIR/comments" GH_STUB_CLAIMS="$CC_DIR/claims" GH_STUB_MSC="$CC_DIR/msc" \
-    GH_STUB_TITLE="feat(x): [HIMMEL-9001] a thing" GH_STUB_MERGE_STATE=CLEAN GH_STUB_MERGE_HEAD=sha1 \
+    GH_STUB_TITLE="feat(x): [ACME-9001] a thing" GH_STUB_MERGE_STATE=CLEAN GH_STUB_MERGE_HEAD=sha1 \
     GH_STUB_THREADS=0 GH_STUB_FRESHNESS=fresh GH_STUB_FILES=README.md GH_STUB_MPR=none GH_STUB_CHECKS=pass:unit-tests \
     GH_STUB_RULES=none GH_STUB_CLASSIC=none GH_STUB_PRODUCERS=none GH_STUB_STATUSCTX=none GH_STUB_HEAD=stable GH_STUB_DECISION=null \
     HIMMEL_CONSOLE_LEG=0 HIMMEL_TEST_FIXTURE=1 CR_APP=1 CR_PROFILE="" CR_BOT_LOGINS="" \
@@ -285,9 +265,8 @@ assert_eq "4 IN CI ticket after the merge close" "$(state_status)" "Done"
 assert_eq "4 fixVersion after the merge close" "$(state_versions)" "v1.1.3"
 fi
 
-export STUB_PR_TITLE="feat(x): [HIMMEL-9001] a thing"
+export STUB_PR_TITLE="feat(x): [ACME-9001] a thing"
 
-# --- 5 PR closed unmerged, owner live: In Progress; after WRAPPED: To Do ------------------
 new_case "In Review" "v1.1.3"
 own_ticket LIVE
 echo 11 > "$TMP/derive/lock.rc"
@@ -298,16 +277,14 @@ echo 0 > "$TMP/derive/lock.rc"
 run_funnel --event wrapped --doc "$OWNER_DOC"
 assert_eq "5 closed PR, owner WRAPPED" "$(state_status)" "To Do"
 
-# --- 6 partial merge while a second PR for the ticket is in CI: IN CI -----------------------
 export STUB_PR_BODY="Remaining: slice 2 of 3"
 new_case "In Review" "v1.1.3"
-printf '[{"number":88,"title":"feat(x): [HIMMEL-9001] slice 2","headRefOid":"s88","baseRefName":"main","reviewDecision":""}]\n' > "$TMP/derive/prs.json"
+printf '[{"number":88,"title":"feat(x): [ACME-9001] slice 2","headRefOid":"s88","baseRefName":"main","reviewDecision":""}]\n' > "$TMP/derive/prs.json"
 printf '[{"bucket":"pending","name":"unit-tests"}]\n' > "$TMP/derive/checks-88.json"
 STUB_NUM=42 run_merge 0
 assert_eq "6 partial merge, second PR in CI" "$(state_status)" "IN CI"
 unset STUB_PR_BODY
 
-# --- 7 the Done write fails, then the worker WRAPPED: done-pending, never To Do ---------------
 new_case "In Review" "v1.1.3"
 own_ticket LIVE
 : > "$TMP/state/transition.fail"
@@ -319,10 +296,9 @@ assert_eq "7 WRAPPED after a failed Done write is not To Do" "$(state_status)" "
 if jq -e -s 'map(select(.event == "wrapped" and .stage == "done-pending")) | length > 0' "$TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "7 the WRAPPED event logs done-pending (rows: $(cat "$TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
 
-# --- 8 a status event and the Done write race on one key: Done stands ----------------------
 if command -v flock >/dev/null 2>&1; then
 new_case "In Review" "v1.1.3"
-printf '[{"number":42,"title":"feat(x): [HIMMEL-9001] a thing","headRefOid":"sha1","baseRefName":"main","reviewDecision":""}]\n' > "$TMP/derive/prs.json"
+printf '[{"number":42,"title":"feat(x): [ACME-9001] a thing","headRefOid":"sha1","baseRefName":"main","reviewDecision":""}]\n' > "$TMP/derive/prs.json"
 printf '[{"bucket":"pending","name":"unit-tests"}]\n' > "$TMP/derive/checks-42.json"
 : > "$TMP/state/slow-in-ci"
 run_funnel --event ci-exit --pr 42 --head sha1 &

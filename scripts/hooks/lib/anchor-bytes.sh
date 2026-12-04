@@ -16,7 +16,6 @@
 
 _ab_git() { git --no-replace-objects -c core.fsmonitor=false -c core.quotePath=false "$@"; }
 
-# _ab_plain <root> <rel-path>: regular file, no symlink in any component under root.
 _ab_plain() {
     local root=$1 rel=$2 acc="" part rest
     rest=$rel
@@ -30,7 +29,6 @@ _ab_plain() {
     [ -f "$root/$rel" ]
 }
 
-# _ab_mode <root> <rel-path>: 100755 or 100644.
 _ab_mode() { if [ -x "$1/$2" ]; then printf 100755; else printf 100644; fi; }
 
 anchor_bytes_match() {
@@ -42,11 +40,9 @@ anchor_bytes_match() {
     for rel in "$@"; do
         case "$rel" in /*|*[[:cntrl:]]*|*' '*) return 1 ;; esac
         _ab_plain "$anchor" "$rel" && _ab_plain "$wt" "$rel" || return 1
-        # "<mode> <blob>" main commits for this path.
         want=$(_ab_git -C "$anchor" ls-tree --full-tree refs/heads/main -- "$rel" 2>/dev/null \
             | awk -F'\t' 'NF == 2 { split($1, m, " "); print m[1] " " m[3] }') || return 1
         [ -n "$want" ] && [ "$(printf '%s\n' "$want" | wc -l)" -eq 1 ] || return 1
-        # The anchor's working copy must itself equal main (else it is not a base).
         have_oid=$(_ab_git -C "$anchor" hash-object --no-filters -- "$anchor/$rel" 2>/dev/null) || return 1
         [ "$(_ab_mode "$anchor" "$rel") $have_oid" = "$want" ] || return 1
         have_oid=$(_ab_git -C "$wt" hash-object --no-filters -- "$wt/$rel" 2>/dev/null) || return 1

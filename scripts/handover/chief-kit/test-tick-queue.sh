@@ -19,11 +19,14 @@ if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 
 fi
 export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-semaphore"
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi; }
+KP=HIMMEL
 TAB=$'\t'
-QF="$HERE/fixtures/queue-lines"
+. "$HERE/testlib-kp-fixtures.sh"
+QF="$W/queue-lines"
+kp_materialize "$HERE/fixtures/queue-lines" "$QF" "$KP"
 
 tq="$W/tq"; kit="$tq/scripts/handover/chief-kit"
-mkdir -p "$kit" "$tq/mirror/HIMMEL" "$tq/state"
+mkdir -p "$kit" "$tq/mirror/$KP" "$tq/state"
 for f in "$HERE"/*; do ln -s "$f" "$kit/${f##*/}"; done
 for f in "$HERE"/../*; do [ "${f##*/}" = chief-kit ] || ln -s "$f" "$tq/scripts/handover/${f##*/}"; done
 for f in "$HERE"/../../*; do [ "${f##*/}" = handover ] || ln -s "$f" "$tq/scripts/${f##*/}"; done
@@ -31,7 +34,7 @@ rm -f "$kit/next-dispatchable.sh"
 # shellcheck disable=SC2016  # the stub expands its own variables
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" --- >> "$TQ_ARGS"\nsleep "${TQ_SLEEP:-0}"\ncat "$TQ_ROWS"\n' > "$kit/next-dispatchable.sh"
 cp -r "$W/repo" "$tq/repo"
-TM="$tq/mirror/HIMMEL" TS="$tq/state"
+TM="$tq/mirror/$KP" TS="$tq/state"
 TQDOC="$W/handover/tq-chief.md"
 cp "$QF/chief-doc.md" "$TQDOC"
 export TQ_ARGS="$tq/args.log" TQ_ROWS="$tq/rows.txt"
@@ -67,9 +70,9 @@ variant() {
     case "$(board_of "$t")" in board=STALE:*) pass "T2: $1 turns board= STALE" ;; *) fail "T2: $1 turns board= STALE (got '$(board_of "$t")')" ;; esac
     check "T2: $1 leaves every other TICK field as it was" "$(tick_rest "$t2ok")" "$(tick_rest "$t")"
 }
-variant 'a changed priority' "s/${TAB}HIMMEL-104${TAB}Highest${TAB}/${TAB}HIMMEL-104${TAB}Low${TAB}/"
-variant 'a state flipped to in-flight' "s/${TAB}HIMMEL-104${TAB}Highest${TAB}incoming${TAB}/${TAB}HIMMEL-104${TAB}Highest${TAB}in-flight${TAB}/"
-variant 'two swapped numbers' "s/^# queue${TAB}1${TAB}HIMMEL-103/# queue${TAB}2${TAB}HIMMEL-103/; s/^# queue${TAB}2${TAB}HIMMEL-104/# queue${TAB}1${TAB}HIMMEL-104/"
+variant 'a changed priority' "s/${TAB}${KP}-104${TAB}Highest${TAB}/${TAB}${KP}-104${TAB}Low${TAB}/"
+variant 'a state flipped to in-flight' "s/${TAB}${KP}-104${TAB}Highest${TAB}incoming${TAB}/${TAB}${KP}-104${TAB}Highest${TAB}in-flight${TAB}/"
+variant 'two swapped numbers' "s/^# queue${TAB}1${TAB}${KP}-103/# queue${TAB}2${TAB}${KP}-103/; s/^# queue${TAB}2${TAB}${KP}-104/# queue${TAB}1${TAB}${KP}-104/"
 variant 'a changed pline' "s/pline=59e73a8a/pline=00000000/"
 variant 'a changed doc' "s/doc=chief-doc/doc=other-chief/"
 sed "s/${TAB}q highest\$/${TAB}q highest renamed/" "$QF/expected.txt" > "$tq/variant.txt"
@@ -81,10 +84,10 @@ rm -f "${TQDOC%.md}.board.json"
 seed "$QF/expected.txt"; touch -d '10 seconds ago' "$base.rows"  # gnu-ok: chief kit is Linux-only
 check 'T3: a stale snapshot reads unavailable snapshot-stale' "# queue-head${TAB}unavailable${TAB}snapshot-stale" "$(TICK_POOL_TTL=1 tick_q --emit-fp | sed -n '/^board-fp=/,$p' | tail -n +2)"
 
-printf '# disposition HIMMEL-104 listed LOCAL\n# disposition HIMMEL-103 in-flight owned by the --owners list\nLOCAL\tHIMMEL-104\tHighest\tv9\tq highest\tfiles=scripts/lib/q104.sh\n' > "$tq/dispo.txt"
+printf '# disposition %s-104 listed LOCAL\n# disposition %s-103 in-flight owned by the --owners list\nLOCAL\t%s-104\tHighest\tv9\tq highest\tfiles=scripts/lib/q104.sh\n' "$KP" "$KP" "$KP" > "$tq/dispo.txt"
 cat "$tq/dispo.txt" "$QF/expected.txt" > "$tq/dispo-queue.txt"
 t4_plain="$(DOC='' bash "$kit/tick.sh" --pool-dispositions --doc "$TQDOC" < "$tq/dispo.txt" 2>/dev/null)"
-contains 'T4 control: the reading without queue lines lists the dispatchable row' "$t4_plain" '# pool-dispatchable HIMMEL-104'
+contains 'T4 control: the reading without queue lines lists the dispatchable row' "$t4_plain" '# pool-dispatchable '"${KP}"'-104'
 check 'T4: --pool-dispositions ignores the queue lines' "$t4_plain" \
     "$(DOC='' bash "$kit/tick.sh" --pool-dispositions --doc "$TQDOC" < "$tq/dispo-queue.txt" 2>/dev/null)"
 

@@ -35,7 +35,6 @@ export type Lock = { setGroup(pgid: number): void; release(): void };
 export type Busy = { busy: string };
 const BUSY: Busy = { busy: "another action is running" };
 
-// Returns the held lock, or why it could not be taken.
 export function acquireLock(path: string): Lock | Busy {
   mkdirSync(dirname(path), { recursive: true });
   const token = uniq();
@@ -46,15 +45,12 @@ export function acquireLock(path: string): Lock | Busy {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (link(tmp, path)) return held(path, mine);
       const seen = read(path);
-      if (seen === null) continue; // released in between: retry
-      // A reused owner pid reads as live, so the remedy is in the answer.
+      if (seen === null) continue;
       if (live(seen)) return { busy: `another action is running: if no config-ui server is running, remove ${path}` };
-      // Stale. Only the breaker holder may replace it: no other taker can,
-      // and its dead owner cannot release it, so the re-read below is final.
       const breaker = `${path}.break`;
       if (!link(tmp, breaker)) {
         const b = read(breaker);
-        if (b === null) continue; // a racer just finished: retry
+        if (b === null) continue;
         if (alive(parse(b).pid)) return BUSY;
         return { busy: `a stale-lock takeover was interrupted: remove ${breaker} if no config-ui server is running` };
       }
@@ -66,11 +62,9 @@ export function acquireLock(path: string): Lock | Busy {
       } finally { if (read(breaker) === mine) unlinkSync(breaker); }
     }
     return BUSY;
-  } finally { try { unlinkSync(tmp); } catch { /* gone */ } }
+  } finally { try { unlinkSync(tmp); } catch { } }
 }
 
-// A live owner's lock cannot be replaced by anyone else, so read-then-write
-// on our own lock is not a race.
 function held(path: string, mine: string): Lock {
   const token = parse(mine).token;
   const ours = () => { const s = read(path); return s !== null && parse(s).token === token; };
@@ -81,15 +75,13 @@ function held(path: string, mine: string): Lock {
       pgid = g;
       const t = `${path}.${uniq()}.tmp`;
       writeFileSync(t, `${mine} ${g}`, { mode: 0o600 });
-      try { renameSync(t, path); } catch (e) { try { unlinkSync(t); } catch { /* gone */ } throw e; }
+      try { renameSync(t, path); } catch (e) { try { unlinkSync(t); } catch { } throw e; }
     },
-    // Left in place while the action's group still exists: it stays live
-    // through that group, and goes stale once the group is gone.
     release() {
       if (done) return;
       done = true;
       if (groupAlive(pgid)) return;
-      if (ours()) try { unlinkSync(path); } catch { /* gone */ }
+      if (ours()) try { unlinkSync(path); } catch { }
     },
   };
 }
@@ -99,32 +91,24 @@ const MAX_OUT = 256 * 1024;
 const CLOSE_GRACE_MS = 2000;
 const REAP_WAIT_MS = 5000;
 
-// execFile semantics (argv array, no shell) plus detached: the child leads its
-// own process group, so a timeout kills every descendant with kill(-pgid).
-// onSpawn gets the pgid (= the leader's pid) so the caller can record it in the lock. If onSpawn
-// throws, the group is killed and reaped and the promise rejects: the child
-// never runs unsupervised.
 export function runChild(argv: string[], o: { cwd: string; env: Record<string, string | undefined>; timeoutMs: number; onSpawn?: (pgid: number) => void }): Promise<ChildResult> {
   return new Promise((done, fail) => {
     const c = spawn(argv[0], argv.slice(1), { cwd: o.cwd, env: o.env as NodeJS.ProcessEnv, detached: true, shell: false, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "", stderr = "", timedOut = false, finished = false;
-    // Streaming decoders: a character split across two chunks stays whole.
     const outDec = new StringDecoder("utf8"), errDec = new StringDecoder("utf8");
     c.stdout!.on("data", (d) => { if (stdout.length < MAX_OUT) stdout += outDec.write(d); });
     c.stderr!.on("data", (d) => { if (stderr.length < MAX_OUT) stderr += errDec.write(d); });
     const killGroup = () => {
       if (c.pid === undefined) return;
-      try { process.kill(-c.pid, "SIGKILL"); } catch { try { c.kill("SIGKILL"); } catch { /* already gone */ } }
+      try { process.kill(-c.pid, "SIGKILL"); } catch { try { c.kill("SIGKILL"); } catch { } }
     };
-    // SIGKILL is delivered at once but reaped later: wait (bounded) until
-    // kill(-pgid, 0) says ESRCH, so the lock is never released early.
     const reaped = async () => {
       if (c.pid === undefined) return;
       for (const end = Date.now() + REAP_WAIT_MS; groupAlive(c.pid) && Date.now() < end;) await Bun.sleep(20);
     };
     if (c.pid !== undefined) {
       try { o.onSpawn?.(c.pid); } catch (e) {
-        c.on("error", () => { /* spawn already failed the caller */ });
+        c.on("error", () => { });
         c.stdout!.destroy(); c.stderr!.destroy();
         killGroup();
         void reaped().then(() => fail(e));
@@ -137,17 +121,11 @@ export function runChild(argv: string[], o: { cwd: string; env: Record<string, s
       if (finished) return;
       finished = true;
       clearTimeout(timer); clearTimeout(grace);
-      // Always reap the group: a descendant may outlive the leader (timed out,
-      // holding the pipe, or with its stdio redirected away from it), and the
-      // write lock must not be released while it still runs.
       killGroup();
       c.stdout!.destroy(); c.stderr!.destroy();
       void reaped().then(() => done({ rc, stdout: stdout + outDec.end(), stderr: stderr + errDec.end(), timedOut }));
     };
     c.on("error", (e) => { stderr += String(e.message); finish(null); });
-    // "close" fires once stdout/stderr are drained. A descendant that keeps a
-    // pipe open would delay it forever, so after the leader exits wait at most
-    // CLOSE_GRACE_MS (none after a timeout kill) before finishing anyway.
     c.on("close", (code) => finish(timedOut ? null : code));
     c.on("exit", (code) => { grace = setTimeout(() => finish(timedOut ? null : code), timedOut ? 0 : CLOSE_GRACE_MS); });
   });

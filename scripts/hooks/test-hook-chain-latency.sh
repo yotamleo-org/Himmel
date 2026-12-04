@@ -36,12 +36,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd -P)"
 SETTINGS="$ROOT/.claude/settings.json"
 
-# Tenths, because bash arithmetic is integer: 45 = 4.5x.
 SCALE_MAX_X10=${HOOK_LATENCY_SCALE_MAX_X10:-45}
 SCALE_MAX="$((SCALE_MAX_X10 / 10)).$((SCALE_MAX_X10 % 10))"
-# Every member run is bounded, so a hung member fails this test, not the CI shard.
-# The bound is a GNU timeout/gtimeout resolved once (stock macOS ships neither);
-# without one the member runs unbounded rather than as command-not-found.
 MEMBER_TIMEOUT=${HOOK_LATENCY_MEMBER_TIMEOUT:-60}
 # shellcheck source=../lib/timeout-bin.sh
 . "$ROOT/scripts/lib/timeout-bin.sh"
@@ -57,10 +53,6 @@ if [ -z "${EPOCHREALTIME:-}" ]; then
 fi
 command -v jq >/dev/null 2>&1 || { echo "FAIL fixture: jq not found"; exit 1; }
 
-# A UTF-8 locale: the quadratic cost is worst there, and it is what the station
-# and the CI runners run hooks under.
-# Without one the test would time the cheap path and pass vacuously, so no
-# locale is a fixture failure, not a fallback.
 LOCALES=$(locale -a 2>/dev/null)
 UTF8_LOCALE=''
 for l in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
@@ -76,35 +68,25 @@ MEMBERS=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].com
     | grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' | awk '!seen[$0]++')
 [ -n "$MEMBERS" ] || { echo "FAIL fixture: no Bash PreToolUse members in $SETTINGS"; exit 1; }
 
-payload() {  # payload <command> <file>
+payload() {
     jq -n --arg c "$1" --arg cwd "$SANDBOX" \
         '{tool_name: "Bash", tool_input: {command: $c}, cwd: $cwd, session_id: "hook-latency"}' > "$2" \
         && [ -s "$2" ] || { echo "FAIL fixture: jq wrote no payload to ${2##*/}"; exit 1; }
 }
 
-# A python heredoc of prose -- the shape that starved the chain on the station
-# (a 15 KB heredoc): multibyte text, quotes on every line.
-prose() {  # prose <lines>
+prose() {
     local i out="python3 - <<'PYEOF'"$'\n'
     for ((i = 0; i < $1; i++)); do
         out+="print('line $i — the chief hands the worker a brief; see the doc é')"$'\n'
     done
     printf '%sPYEOF' "$out"
 }
-# 160 -> 640 lines (about 11 KB -> 45 KB): the superlinear UTF-8 pattern ops
-# only show above about 20 KB, so the old 40 -> 160 pair hid them.
 payload "$(prose 160)" "$SANDBOX/small.json"
 payload "$(prose 640)" "$SANDBOX/big.json"
 
 MS=0
 BAD_RC=''
-# The role flags switch on the members gated to a worker or a relay session
-# (read-clamp.sh, guard-relay-writes.sh), so their real path is timed rather
-# than their first-line exit.
-# A member answers 0 (allow / no opinion) or 2 (deny). Any other status is a
-# broken member (a syntax error, a missing dependency) that exits fast and
-# would otherwise pass both checks; the first one is kept in BAD_RC.
-run_ms() {  # run_ms <member> <payload file> -- wall ms into MS
+run_ms() {
     local t0 t1 rc
     t0=${EPOCHREALTIME//[!0-9]/}
     env -i PATH="$PATH" HOME="$SANDBOX/home" TMPDIR="${TMPDIR:-/tmp}" \
@@ -118,7 +100,7 @@ run_ms() {  # run_ms <member> <payload file> -- wall ms into MS
         BAD_RC="exit $rc on ${2##*/}"
     fi
 }
-min_ms() {  # min_ms <member> <payload file> -- min of RUNS runs into MS
+min_ms() {
     local k best=''
     for ((k = 0; k < RUNS; k++)); do
         run_ms "$1" "$2"
@@ -133,8 +115,6 @@ for m in $MEMBERS; do
     BAD_RC=''
     min_ms "$m" "$SANDBOX/small.json"; small=$MS
     min_ms "$m" "$SANDBOX/big.json"; big=$MS
-    # +50ms of slack so a member that costs nothing at either size cannot fail
-    # on scheduler noise alone.
     if [ $(( big * 10 )) -le $(( SCALE_MAX_X10 * small + 500 )) ]; then
         pass "$name scaling: 4x input ${small}ms -> ${big}ms (<= ${SCALE_MAX}x)"
     else
@@ -146,31 +126,21 @@ for m in $MEMBERS; do
     fi
 done
 
-# Pathological shapes. The prose heredoc above is the shape the
-# chain starved on, but each member has its own quadratic trap that prose never
-# reaches: a long multibyte word, quoted multibyte, a quote-dense line, a
-# `${...}` run, a `$"..."` run. One row per member, N and 4N repeats; a row
-# fails when its member is made quadratic again.
-rep() {  # rep <string> <count> -- doubling, so building the payload is linear
+rep() {
     local s=$1 cnt=$2 out=$1 k=1
     while [ $(( k * 2 )) -le "$cnt" ]; do out+=$out; k=$(( k * 2 )); done
     while [ "$k" -lt "$cnt" ]; do out+=$s; k=$(( k + 1 )); done
     printf '%s' "$out"
 }
-shape_row() {  # shape_row <member> <label> <unit> <small N> <big N> [<prefix> [<suffix> [<closer>]]]
+shape_row() {
     local m=$1 label=$2 unit=$3 ns=$4 nb=$5 pre=${6:-echo } suf=${7:-} cl=${8:-} name small big
     name=${m##*/}
     if [ ! -f "$ROOT/$m" ]; then fail "$name $label: wired member missing"; return; fi
-    # a closer, when given, is repeated N times after the unit run (nesting)
     payload "${pre}$(rep "$unit" "$ns")$([ -n "$cl" ] && rep "$cl" "$ns")${suf}" "$SANDBOX/s.json"
     payload "${pre}$(rep "$unit" "$nb")$([ -n "$cl" ] && rep "$cl" "$nb")${suf}" "$SANDBOX/b.json"
     BAD_RC=''
     min_ms "$m" "$SANDBOX/s.json"; small=$MS
     min_ms "$m" "$SANDBOX/b.json"; big=$MS
-    # A member that cannot source its library denies in about 2 ms at both
-    # sizes (rc 2 is a legal answer), which would pass the ratio vacuously: a
-    # shape row also requires that the member really scanned the payload.
-    # (10 ms: five times a lib-less exit, with headroom on fast hosts.)
     if [ "$small" -lt 10 ]; then
         fail "$name $label: ran ${small}ms at the small size (exited before scanning: vacuous row)"
     elif [ $(( big * 10 )) -le $(( SCALE_MAX_X10 * small + 500 )) ]; then

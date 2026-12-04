@@ -11,8 +11,8 @@
 # Exit: 0 success (incl. empty ledger), 2 usage error.
 set -uo pipefail
 
-WINDOW=0      # last-N-heads window; 0 = all heads
-MIN_CITE=3    # min disproved rows for a cluster / calibration flag
+WINDOW=0
+MIN_CITE=3
 JSON=0
 while [ $# -gt 0 ]; do
   case "$1" in

@@ -45,7 +45,6 @@ function parseArgs(argv) {
   return out;
 }
 
-// The reason vocabulary → the reply body posted on the thread, or null.
 function replyBody(reason) {
   if (typeof reason !== 'string') return null;
   let m = reason.match(/^fixed ([0-9a-f]{7,40})$/);
@@ -76,9 +75,6 @@ function execGh(args) {
   });
 }
 
-// -f (raw-field) for threadId and body so a value is never interpreted as
-// `@file` or type-coerced; -F only for the query, where `@file` must expand to
-// the .gql.
 async function ghStep(what, threadId, extra, queryFile) {
   const res = await execGh(['api', 'graphql', '-f', `threadId=${threadId}`, ...extra, '-F', `query=@${queryFile}`]);
   if (res.exitCode !== 0) {
@@ -88,8 +84,6 @@ async function ghStep(what, threadId, extra, queryFile) {
   if (res.stdout.trim()) process.stdout.write(`${res.stdout.trim()}\n`);
 }
 
-// A full thread id is not scoped by the cache, so check it sits on the named
-// PR before writing anything to it.
 async function assertThreadOnPr(threadId) {
   const res = await execGh(['api', 'graphql', '-f', `threadId=${threadId}`, '-F', `query=@${THREAD_PR_QUERY_FILE}`]);
   if (res.exitCode !== 0) {
@@ -135,8 +129,6 @@ if (!body) {
 }
 
 const forge = detectForge();
-// Bitbucket has no thread → PR lookup yet, so a full id there could write to
-// a thread on another PR. Only the PR-scoped --prefix is accepted.
 if (threadIdArg && forge === 'bitbucket') {
   process.stderr.write('refused: --thread-id is not checked against the PR on Bitbucket; use --prefix\n');
   process.exit(2);
@@ -170,10 +162,6 @@ if (forge === 'bitbucket') {
 
 process.stdout.write('resolved: ok\n');
 
-// Event point 4 of the ci:go release: a resolved thread may clear the reviewer
-// gate at the head. Best effort and GitHub only; the lib reads the CI_GO_GATE
-// switch first and prints nothing when it is off, and a failure here never
-// changes this command's result.
 if (forge !== 'bitbucket') {
   try {
     const lib = join(__dirname, '..', '..', '..', 'scripts', 'lib', 'cr-first-release.sh');
@@ -187,6 +175,5 @@ if (forge !== 'bitbucket') {
       });
     }
   } catch {
-    // best effort
   }
 }

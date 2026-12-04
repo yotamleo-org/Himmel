@@ -26,7 +26,7 @@ INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, pr
   ('3','codex','codex',NULL,'{}'),('4','antigravity','antigravity',NULL,'{}'),
   ('5','grok','grok',NULL,'{}'),('6','codex','codex',NULL,'{}'),('7','codex','codex',NULL,'{}');
 INSERT INTO orchestration_v2_projection_threads
-  SELECT 't'||provider_thread_id,'project','HIMMEL-1 sample',provider_thread_id,'2026-12-01',
+  SELECT 't'||provider_thread_id,'project','ACME-1 sample',provider_thread_id,'2026-12-01',
     NULL,NULL,'{"worktreePath":"/shared","modelSelection":{"model":"fixture"}}'
   FROM orchestration_v2_projection_provider_threads;
 INSERT INTO orchestration_v2_projection_provider_turns
@@ -52,7 +52,7 @@ jq -e 'length == 7 and
 touch "$T3_SEND_PROJECT/chief.md" || exit 1
 printf '%s\n' '{"workers":[{"t3_thread":"t2"}]}' > "$T3_SEND_PROJECT/chief.fleet.json" || exit 1
 rows=$(bash "$HERE/thread-context-table.sh" --doc "$T3_SEND_PROJECT/chief.md" --over-limit) || exit 1
-expected=$'HIMMEL-1\tt2\t2\tclaudeAgent/fixture\tclaude_standard\t250002\t200000\t0'
+expected=$'ACME-1\tt2\t2\tclaudeAgent/fixture\tclaude_standard\t250002\t200000\t0'
 [[ "$rows" == "$expected" ]] || exit 1
 
 sqlite3 "$T3_CTX_DB" <<'SQL' || exit 1
@@ -64,7 +64,7 @@ INSERT INTO orchestration_events VALUES (2, 'thread', 't3', 2, 'provider-turn.up
 COMMIT;
 INSERT INTO projection_projects VALUES ('foreign', '/elsewhere', NULL);
 INSERT INTO orchestration_v2_projection_threads VALUES
-  ('foreign-1','foreign','HIMMEL-2 foreign','8','2026-12-01',NULL,NULL,'{}');
+  ('foreign-1','foreign','ACME-2 foreign','8','2026-12-01',NULL,NULL,'{}');
 INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, provider, driver, payload_json)
 VALUES ('8', 'codex', 'codex', '{"contextUsage":{"usedTokens":300000}}');
 SQL
@@ -83,7 +83,7 @@ if [[ "$rows" != "$expected" ]]; then
 fi
 printf '%s\n' '{"workers":[{"t3_thread":"t3"},{"t3_thread":"foreign-1"}]}' > "$work/explicit.fleet.json" || exit 1
 rows=$(bash "$HERE/thread-context-table.sh" --doc "$T3_SEND_PROJECT/chief.md" --over-limit --manifest "$work/explicit.fleet.json") || rows=""
-if [[ "$rows" != $'HIMMEL-1\tt3\t3\tcodex/fixture\tcodex_worker\t285000\t250000\t0' ]]; then
+if [[ "$rows" != $'ACME-1\tt3\t3\tcodex/fixture\tcodex_worker\t285000\t250000\t0' ]]; then
     printf 'FAIL: explicit fleet manifest did not override the sibling\n' >&2
     fails=$((fails + 1))
 fi

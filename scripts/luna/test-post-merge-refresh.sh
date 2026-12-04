@@ -399,7 +399,6 @@ row_lock_alert_names_pid() {
 }
 
 row_lock_released_when_state_write_dies() {
-    # root ignores the unwritable directory this row leans on, so the write would not fail
     if [ "$(id -u)" = 0 ]; then echo "  SKIP: lock_released_when_state_write_dies needs a non-root user"; return 0; fi
     mkcase lockdie; seed_both; cm $((BASE+100)) docs/a.md
     printf 'shadir' > "$C/qmd.mode"

@@ -220,8 +220,6 @@ new_case
 cic_get 60; rc=$?
 if [ "$rc" = 0 ] && [ "$(count '/actions/runs?')" = 0 ]; then ok 'no same-name collision across suites reads no workflow-run list'; else bad "unneeded workflow-run read: rc=$rc runs-calls=$(count '/actions/runs?')"; fi
 
-# Startup snapshot: an EMPTY reviewDecision (no review yet) must not collapse the
-# tab-separated read and shift head/base out of their fields.
 snap_filter=$(grep -o "\[\.url, (if[^']*" "$HERE/check-ci.sh" | head -1)
 snap=$(printf '{"url":"https://github.com/o/r/pull/1","reviewDecision":"","headRefOid":"abc","baseRefName":"main"}' | jq -r "$snap_filter")
 IFS=$'\t' read -r _ s_dec s_head s_base <<<"$snap"

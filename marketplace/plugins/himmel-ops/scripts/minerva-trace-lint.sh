@@ -20,7 +20,7 @@
 # `--spec-only <spec.md> [<alt-root>]` runs rules 1 and 2 alone, for a spec with no plan yet.
 # Exit 0 ok, 1 refused, 2 usage. bash 3.2-safe.
 set -u
-set -f  # backticked cells are split into words below; never glob them
+set -f
 
 spec_only=0
 if [ "${1:-}" = "--spec-only" ]; then spec_only=1; shift; fi
@@ -41,8 +41,6 @@ missing=""
 add(){ missing="${missing}  - $1
 "; }
 
-# section <heading>: the body under that H2 (case-insensitive; a leading "3." number and closing
-# hashes are not part of the name), up to the next H1/H2. A fenced block is body, never a heading.
 section(){
   awk -v want="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" '
     /^ *(```|~~~)/ { f = !f; if (insec) print; next }
@@ -55,13 +53,10 @@ section(){
 }
 
 surface_words='status|report|doctor|health|probe|check|inventory'
-# The trigger reads the whole spec outside code fences, so no section order can switch the check
-# off; a spec that carries a Fact ownership section is checked whatever words it uses.
 prose="$(awk '/^ *(```|~~~)/ { f = !f; next } !f { print }' "$spec")"
 if printf '%s\n' "$prose" | grep -qiwE "$surface_words" \
    || printf '%s\n' "$prose" | grep -qiE '^##[[:space:]]+([0-9]+[.)]?[[:space:]]+)?fact ownership([[:space:]]+#+)?[[:space:]]*$'; then
   fo="$(section 'Fact ownership')"
-  # one "fact<TAB>surfaces" line per data row under a header carrying an owner column
   rows="$(printf '%s\n' "$fo" | awk -F'|' '
     /^[[:space:]]*\|/ {
       if (!hdr) { for (i = 2; i < NF; i++) if (tolower($i) ~ /owner/ && tolower($i) !~ /non-?owner/) { oc = i; break }; if (oc) hdr = 1; next }
@@ -74,7 +69,6 @@ if printf '%s\n' "$prose" | grep -qiwE "$surface_words" \
   else
     while IFS="$(printf '\t')" read -r fact cell; do
       [ "$fact" = "!" ] && { add "fact ownership: row '$cell' names no owner"; continue; }
-      # a grep record is complete only with a backticked pattern: none (grep: `pat`)
       # shellcheck disable=SC2016  # the backticks are literal delimiters
       printf '%s\n' "$cell" | grep -qE 'none \(grep: *`[^`]+`' && continue
       # shellcheck disable=SC2016  # the backticks are literal delimiters
@@ -88,7 +82,7 @@ if printf '%s\n' "$prose" | grep -qiwE "$surface_words" \
         case "$t" in /*|..|../*|*/..|*/../*)
           npaths=$((npaths+1)); add "fact ownership: row '$fact' cites $t, which is not a path inside the repo"; continue;;
         esac
-        case "$t" in -*) continue;; */*|*.*|*[*?[]*) ;; *) continue;; esac  # a flag or identifier is no path
+        case "$t" in -*) continue;; */*|*.*|*[*?[]*) ;; *) continue;; esac
         npaths=$((npaths+1))
         cited "$t" && continue
         if [[ "$t" =~ $line_ref ]] && cited "${BASH_REMATCH[1]}"; then
@@ -109,10 +103,9 @@ fi
 inv="$(section 'Invariants' | grep -E '[^[:space:]]' || true)"
 if [ -z "$inv" ]; then
   add "invariants: no '## Invariants' section (write 'none', or one I<n> line per one/never/always/every rule)"
-elif printf '%s\n' "$inv" | grep -qvixE '[[:space:]]*none[[:space:].]*'; then  # none only as the sole content
+elif printf '%s\n' "$inv" | grep -qvixE '[[:space:]]*none[[:space:].]*'; then
   ids="$(printf '%s\n' "$inv" | sed -nE 's/^[[:space:]]*([-*][[:space:]]+)?(\*\*)?(I[0-9]+)([^0-9].*)?$/\3/p' | sort -u)"
   [ -n "$ids" ] || add "invariants: section lists no I<n> lines"
-  # every rule line is an I<n> line; only an indented, unbulleted continuation may sit beside one
   stray="$(printf '%s\n' "$inv" | grep -vE '^[[:space:]]*([-*][[:space:]]+)?(\*\*)?I[0-9]+([^0-9]|$)' | grep -E '^[[:space:]]*[-*][[:space:]]|^[^[:space:]]' || true)"
   [ -z "$stray" ] || add "invariants: a line is not an I<n> line, so no test can trace it: $(printf '%s\n' "$stray" | head -n1)"
   if [ "$spec_only" -eq 1 ]; then

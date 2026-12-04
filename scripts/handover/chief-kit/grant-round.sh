@@ -70,7 +70,6 @@
 # dir holds the state; default this script's own repo), GRANT_ROUND_LOCK_LIB.
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
-# a relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
 
@@ -131,7 +130,6 @@ case "$NET_TIMEOUT" in ''|*[!0-9]*) NET_TIMEOUT=20 ;; esac
 { [ -r "$LIB/timeout-bin.sh" ] && . "$LIB/timeout-bin.sh"; } 2>/dev/null || _TIMEOUT_BIN=""
 LOCK_LIB="${GRANT_ROUND_LOCK_LIB:-$LIB/shared-branch-lock.sh}"
 
-# --- the PR ----------------------------------------------------------------
 pr_json() { (cd "$PRIMARY" && "$GH" pr view "$PR" ${VREPO:+--repo "$VREPO"} --json headRefName,headRefOid,isCrossRepository,state 2>/dev/null); }
 tip_ok() {
     local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
@@ -172,7 +170,6 @@ else
     fi
 fi
 
-# --- (a) the signed record ---------------------------------------------------
 ROOT="$(go_resolve_root "$ANCHOR")" && [ -n "$ROOT" ] || { echo "grant-round: cannot resolve the handover root" >&2; exit 3; }
 SCOPE="$(go_verdict_scope "$ANCHOR" "$VREPO")" && [ -n "$SCOPE" ] || { echo "grant-round: cannot resolve this repo's verdict scope" >&2; exit 3; }
 vdir="$ROOT"
@@ -219,7 +216,6 @@ EOF_SNAP
         [ "$l10" = "branch: $branch" ] && [ "${word%% *}" = GO ] || continue
     else
         [ "$l10" = "pr: $PR" ] || continue
-        # an adopted repo's record carries a repo: line before the branch: line
         lbr=$l11
         case "$l11" in 'repo: '*) lbr=$l12 ;; esac
         case "$lbr" in 'branch: '*) [ "${lbr#branch: }" = "$branch" ] || continue ;; esac
@@ -232,7 +228,6 @@ if [ -z "$record" ]; then
     exit 4
 fi
 
-# --- state, under the review-counter lock ------------------------------------
 common="$(git -C "$PRIMARY" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
     || { echo "grant-round: cannot resolve the git common dir" >&2; exit 5; }
 dir="$common/cr-review-rounds"
@@ -248,15 +243,12 @@ owner="$(cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$LO
 case "$owner" in
     '{"pid":'*) ;;
     *)
-        # We just acquired it, so a plain release is ours to make: release-if-owner
-        # needs an owner and an owner-less lock is never TTL-reclaimed.
         (cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
             bash "$LOCK_LIB" release "." "$branch" >/dev/null 2>&1) || true
         echo "grant-round: counter lock holder state for $branch is missing or unreadable; refusing" >&2
         exit 5
         ;;
 esac
-# A qid is consumed across branches, so the consumed-qid scan needs one lock all grants share.
 glock="_grant-round-qid-scan"
 if ! (cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round SHARED_BRANCH_LOCK_HOLDER_PID=$$ \
         bash "$LOCK_LIB" acquire-wait "." "$glock" "grant-round" 10 60 >/dev/null 2>&1); then
@@ -269,7 +261,6 @@ gowner="$(cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$L
 case "$gowner" in
     '{"pid":'*) ;;
     *)
-        # Same as the branch lock above: release both plainly, never scan unowned.
         (cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
             bash "$LOCK_LIB" release "." "$glock" >/dev/null 2>&1) || true
         (cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
@@ -286,13 +277,11 @@ release() {
 }
 fail() { release; echo "grant-round: $2" >&2; exit "$1"; }
 
-# (d) consumed: any *.verdicts naming the qid. Only rc 1 means "not consumed".
 scan=0
 grep -rqsF --include='*.verdicts' " $QID/" "$dir" 2>/dev/null || scan=$?
 [ "$scan" -ne 0 ] || fail 14 "qid $QID is already consumed (a *.verdicts file names it); one record buys one round"
 [ "$scan" -eq 1 ] || [ ! -d "$dir" ] || fail 5 "cannot scan $dir for a consumed $QID (grep rc $scan)"
 
-# (b) a round to grant.
 [ -f "$round_f" ] && [ ! -L "$round_f" ] && [ -f "$head_f" ] && [ ! -L "$head_f" ] \
     || fail 12 "no review-round .round/.head state for $branch; nothing to grant"
 round="$(cat "$round_f" 2>/dev/null)"
@@ -300,9 +289,6 @@ case "$round" in ''|*[!0-9]*) fail 5 "invalid counter state in $round_f - refusi
 [ "$round" -ge 3 ] || fail 12 "$branch is at round $round, below the cap of 3; there is no round to grant"
 { [ ! -e "$verd_f" ] || { [ -f "$verd_f" ] && [ ! -L "$verd_f" ]; }; } || fail 5 "$verd_f is not a plain file"
 
-# (e) the round-past-3 policy: a recorded operator ruling (a record named `operator`),
-# or an automatic condition - a judge NO-GO, or a standing Critical/Important critic
-# finding on the previous reviewed head (.head). Never after a clean or suggestions-only head.
 if [ "${record#*/}" != operator ] && [ "$rword" != NO-GO ]; then
     prev="$(cat "$head_f")"
     standing="$(LEDGER="$common/cr-critic-scores.jsonl" BRANCH="$branch" PREV="$prev" node -e '
@@ -326,7 +312,6 @@ if ([...sev].some(([k, s]) => big.has(s) && verdict.get(k) !== "deferred" && ver
     [ "$standing" = standing ] || fail 16 "a judge GO record buys no round past 3 unless the previous head ${prev:-?} has a standing Critical or Important finding (a clean or suggestions-only head gets none); a judge NO-GO record or a recorded operator ruling (a record named 'operator') does"
 fi
 
-# (c) the head again, under the lock: do not mutate against an outdated PR head.
 if [ "$BRANCH_FORM" = 1 ]; then
     pr_exists; pr_rc=$?
     [ "$pr_rc" -ne 0 ] || fail 12 "$branch gained an open PR while the lock was taken; grant it with the PR form"
@@ -348,35 +333,24 @@ tmp_verd="$verd_f.tmp.$$"
 pre_verd="$verd_f.pre.$$"
 if [ -e "$verd_f" ]; then cp -p "$verd_f" "$pre_verd" || fail 5 "could not back up $verd_f"; fi
 tmp_round="$round_f.tmp.$$"
-# Both new files are fully written before either is renamed, so the only window
-# left is the two renames. A SIGKILL inside it leaves the qid spent with no round
-# granted (fail-closed: no extra round); the .round backup and cr-reset recover it.
 if ! { cat "$verd_f" 2>/dev/null || [ ! -e "$verd_f" ]; } > "$tmp_verd" \
     || ! printf '%s %s %s\n' "$HEAD_SHA" "$HEAD_SHA" "$record" >> "$tmp_verd" \
     || ! printf '2\n' > "$tmp_round"; then
     rm -f "$tmp_verd" "$tmp_round" "$pre_verd"
     fail 5 "cannot stage the grant for $branch"
 fi
-# The audit line goes in before either rename: a failed append then changes nothing.
 audit_tail="pr=${PR:-none} branch=$branch head=$HEAD_SHA record=$record"
 if ! printf '%s %s round=%s->2 by=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$audit_tail" "$round" \
         "${CLAUDE_CODE_SESSION_ID:-unknown}" >> "$audit_f"; then
     rm -f "$tmp_verd" "$tmp_round" "$pre_verd"
     fail 5 "cannot append the audit line to $audit_f; nothing was granted"
 fi
-# The qid must not stay spent on a round that was never granted; the audit line then says so.
-# A signal after the .round rename must keep the grant: .round was >= 3 under the lock, so 2 means it landed.
 undo() {
     [ "$(cat "$round_f" 2>/dev/null)" = 2 ] && return 0
     if [ -e "$pre_verd" ]; then mv "$pre_verd" "$verd_f"; else rm -f "$verd_f"; fi
     rm -f "$tmp_round"
     printf '%s ROLLED-BACK %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$audit_tail" >> "$audit_f" 2>/dev/null || true
 }
-# Both locks carry a 60 s TTL and the gh read above can stall past it, so a waiter
-# may have reclaimed one; shared-branch-lock.sh requires a holder to re-verify it
-# still owns the lock immediately before its decisive action. Nothing is renamed
-# yet, so a lost lock refuses with the state untouched (release-if-owner leaves
-# the new holder's lock alone).
 now_owner="$(cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$LOCK_LIB" status "." "$branch" 2>/dev/null)"
 now_gowner="$(cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$LOCK_LIB" status "." "$glock" 2>/dev/null)"
 if [ "$now_owner" != "$owner" ] || [ "$now_gowner" != "$gowner" ]; then

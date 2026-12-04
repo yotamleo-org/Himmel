@@ -21,14 +21,10 @@ assert_eq() {
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/test-himmel-secrets.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-# The stub keyring (secret-tool and busctl first on PATH) is shared with the
-# migrate-env and S0 suites.
 # shellcheck source=fixtures/keyring-stub.sh
 . "$(dirname "$0")/fixtures/keyring-stub.sh"
-# The import lock lives under the config dir; keep it inside this suite's temp dir.
 export HIMMEL_CONFIG_DIR="$TMP/conf"
 
-# R0: no row below may reach a real keyring.
 # shellcheck disable=SC2153 # KBIN is set by the sourced fixture
 assert_eq "R0 secret-tool resolves inside the stub dir" "$KBIN/secret-tool" "$(command -v secret-tool)"
 assert_eq "R0 busctl resolves inside the stub dir" "$KBIN/busctl" "$(command -v busctl)"
@@ -39,8 +35,6 @@ mkdir -p "$REPO"
 git -C "$REPO" init --quiet
 PROJ=$(cd "$REPO" && pwd -P)
 
-# The import verb is unreachable on Darwin (no keyring), so the L rows run
-# _hs_import_lock itself, cut out of the script, under a PATH with no flock.
 NOFLOCK="$TMP/noflock-bin"
 mkdir -p "$NOFLOCK"
 for _l_t in mkdir rmdir rm mv cat cksum cut kill sleep printf dirname date ln readlink; do
@@ -146,8 +140,6 @@ if [ "$(uname -s)" = Darwin ]; then
     echo "SKIP S1-S9: the resolver skips the keyring on Darwin (macOS Keychain backend is a follow-up)"
 else
 
-# S1: get prints NAME=value from the keyring; a key nobody holds prints
-# nothing and exits 1; a bad name is a usage error.
 kreset
 printf 'service=himmel key=TEST_HS_A scope=user\tfake-a\n' >"$KSTUB_STORE"
 got=$(cd "$REPO" && unset TEST_HS_A && "$HS" get TEST_HS_A)
@@ -157,7 +149,6 @@ assert_eq "S1 an unheld key prints nothing, rc 1" "rc=1" "$got"
 got=$(cd "$REPO" && "$HS" get ../etc 2>/dev/null; echo "rc=$?")
 assert_eq "S1 a bad key name is refused, rc 2" "rc=2" "$got"
 
-# S2: status names the serving layer and never prints a value.
 kreset
 printf 'service=himmel key=TEST_HS_A scope=user\tfake-a\n' >"$KSTUB_STORE"
 printf 'service=himmel key=TEST_HS_B project=%s\tfake-b\n' "$PROJ" >>"$KSTUB_STORE"
@@ -169,7 +160,6 @@ assert_eq "S2 status prints no value" "0" "$(printf '%s' "$out" | grep -c 'fake-
 out=$(cd "$REPO" && export KSTUB_SEARCH_FAIL=1 && "$HS" status 2>&1)
 assert_eq "S2 bare status reports a failed listing" "keyring: unlocked|keyring items: the listing failed" "$(printf '%s' "$out" | tr '\n' '|' | sed 's/|$//')"
 
-# S3: exec adds only the listed keys to the child.
 kreset
 printf 'service=himmel key=TEST_HS_A scope=user\tfake-a\n' >"$KSTUB_STORE"
 printf 'service=himmel key=TEST_HS_D scope=user\tfake-d\n' >>"$KSTUB_STORE"
@@ -177,8 +167,6 @@ printf 'service=himmel key=TEST_HS_D scope=user\tfake-d\n' >>"$KSTUB_STORE"
 got=$(cd "$REPO" && unset TEST_HS_A TEST_HS_D && "$HS" exec --keys TEST_HS_A -- bash -c 'printf "%s|%s" "${TEST_HS_A:-<unset>}" "${TEST_HS_D:-<unset>}"')
 assert_eq "S3 exec passes only the listed keys" "fake-a|<unset>" "$got"
 
-# S3b: exec --require refuses to run CMD when a named key resolves to unset;
-# without it the child still runs (the default is unchanged). Names, never values.
 kreset
 printf 'service=himmel key=TEST_HS_A scope=user\tfake-a\n' >"$KSTUB_STORE"
 rm -f "$TMP/s3b.ran"
@@ -208,7 +196,6 @@ rm -f "$TMP/s3b.ran"
 (cd "$REPO" && unset TEST_HS_NONE && "$HS" exec --keys TEST_HS_NONE -- touch "$TMP/s3b.ran" 2>/dev/null)
 assert_eq "S3b default (no --require): CMD still runs without the key" "ran" "$([ -e "$TMP/s3b.ran" ] && echo ran || echo absent)"
 
-# S4: put stores a user default, or a project override with --project.
 kreset
 out=$(cd "$REPO" && printf 'fake-put' | "$HS" put --stdin TEST_HS_P)
 assert_eq "S4 put reports the name only" "stored TEST_HS_P" "$out"
@@ -217,7 +204,6 @@ kreset
 (cd "$REPO" && printf 'fake-proj' | "$HS" put --project --stdin TEST_HS_P >/dev/null)
 assert_eq "S4 put --project stores a project override" "service=himmel key=TEST_HS_P project=$PROJ	fake-proj" "$(cat "$KSTUB_STORE")"
 
-# S5: import-env stores only the manifest's secret keys and prints names, never values.
 kreset
 printf 'FIRECRAWL_API_KEY=fake-first\nfake frag ment=fake-tail\n' >"$TMP/in-ml.env"
 out=$(cd "$REPO" && "$HS" import-env "$TMP/in-ml.env" 2>&1)
@@ -250,9 +236,7 @@ assert_eq "S5 import-env skips the manifest's config keys" "1" "$(printf '%s' "$
 assert_eq "S5 import-env stores the secret keys" "2" "$(grep -c '^service=himmel key=\(FIRECRAWL_API_KEY\|TELEGRAM_BOT_TOKEN\) scope=user' "$KSTUB_STORE")"
 assert_eq "S5 import-env stores no other key" "2" "$(grep -c . "$KSTUB_STORE")"
 
-cp "$KSTUB_STORE" "$TMP/s5-store.keep"  # S6 reads the items the rows above stored
-# S5b: a stored quoted-empty item holds nothing, so a real .env value replaces it instead of being held.
-# The real secret-tool store replaces an item of the same attributes; the stub appends, so a wrapper does the replace.
+cp "$KSTUB_STORE" "$TMP/s5-store.keep"
 SVBIN="$TMP/sv-bin"
 mkdir -p "$SVBIN"
 cat >"$SVBIN/secret-tool" <<'WRAP'
@@ -284,7 +268,6 @@ printf 'FIRECRAWL_API_KEY=fake-real\n' >"$TMP/in-qe.env"
 out=$(cd "$REPO" && KBIN="$KBIN" PATH="$SVBIN:$PATH" "$HS" import-env "$TMP/in-qe.env" 2>&1)
 assert_eq "S5b control: another real value is still held" "held FIRECRAWL_API_KEY" "$(printf '%s' "$out" | grep -E '^(stored|held) ')"
 
-# S5c: a user-scope import names a key a differing project-scope item shadows, never a value.
 kreset
 printf 'service=himmel key=FIRECRAWL_API_KEY project=%s\tfake-proj\n' "$PROJ" >"$KSTUB_STORE"
 printf 'FIRECRAWL_API_KEY=fake-user\n' >"$TMP/in-sh.env"
@@ -301,8 +284,7 @@ printf 'service=himmel key=FIRECRAWL_API_KEY scope=user\tfake-other\n' >"$KSTUB_
 out=$(cd "$REPO" && "$HS" import-env --project "$TMP/in-sh.env" 2>&1)
 assert_eq "S5c a project import shadows nothing" "0" "$(printf '%s' "$out" | grep -c '^shadowed ')"
 
-# S5d: same-value reads candidates from stdin, compares them with the user-scope item, prints nothing.
-sv() {  # <stdin text> <name>: prints the exit code, then any output
+sv() {
     local _sv_o _sv_rc
     _sv_o=$(cd "$REPO" && printf '%s' "$1" | "$HS" same-value "$2" 2>&1)
     _sv_rc=$?
@@ -329,8 +311,6 @@ _s5d=$(cd "$REPO" && printf 'x\n' | "$HS" same-value 'not a name' >/dev/null 2>&
 assert_eq "S5d a bad name is refused" "rc=2" "$_s5d"
 
 cp "$TMP/s5-store.keep" "$KSTUB_STORE"
-# S6: export-env writes a new 0600 file that round-trips, and refuses to
-# overwrite an existing one.
 out=$(cd "$REPO" && "$HS" export-env "$TMP/out.env" 2>&1)
 assert_eq "S6 export-env prints no value" "0" "$(printf '%s' "$out" | grep -c 'fake-')"
 assert_eq "S6 export-env round-trips" "FIRECRAWL_API_KEY=fake-a|TELEGRAM_BOT_TOKEN=\"fake-b\"" "$(sort "$TMP/out.env" | tr '\n' '|' | sed 's/|$//')"
@@ -351,7 +331,6 @@ got=$(cd "$REPO" && export PATH="$SBIN:$PATH" && "$HS" export-env "$TMP/out-mode
 assert_eq "S6 export-env fails and removes a file whose mode is not 600" "rc=2|absent" "$got|$([ -e "$TMP/out-mode.env" ] && echo present || echo absent)"
 FBIN="$TMP/fdstat-bin"
 mkdir -p "$FBIN"
-# The stub records how many bytes the open file held when its mode was checked.
 printf '#!/bin/sh\ncase "$*" in */dev/fd/3*) %s -L -c %%s /dev/fd/3 >>%s; echo 644; exit 0 ;; esac\nexec %s "$@"\n' \
     "$(command -v stat)" "$TMP/fdstat.size" "$(command -v stat)" >"$FBIN/stat"
 chmod +x "$FBIN/stat"
@@ -366,16 +345,12 @@ assert_eq "S6 export-env fails on a value a .env cannot carry" "rc=2" "$got"
 assert_eq "S6 export-env names the values a .env cannot carry" "2" "$(grep -c '^skipped TEST_HS_[CD] (the value would not read back from a .env)' "$TMP/s6rt.err")"
 assert_eq "S6 export-env writes no altered value" "0" "$(grep -c 'TEST_HS_[CD]' "$TMP/out-rt.env")"
 
-# S5b: import-env also stores the station secrets a script loads from .env
-# outside the wizard's list.
 kreset
 printf 'GOOGLE_HEALTH_REFRESH_TOKEN=fake-g\nZAI_API_KEY=fake-z\nhimmel_github_token_vm2=fake-v\n' >"$TMP/in-station.env"
 out=$(cd "$REPO" && "$HS" import-env "$TMP/in-station.env" 2>&1)
 assert_eq "S5b import-env stores the station secrets" "3" "$(grep -c '^service=himmel key=\(GOOGLE_HEALTH_REFRESH_TOKEN\|ZAI_API_KEY\|himmel_github_token_vm2\) scope=user' "$KSTUB_STORE")"
 assert_eq "S5b import-env skips none of them" "0" "$(printf '%s' "$out" | grep -c '^skipped')"
 
-# S5c: the settings a consumer reads from .env or himmel.conf
-# are not secrets, so import-env leaves each in place and names it.
 kreset
 printf 'JIRA_BASE_URL=https://fake.example.invalid\nTELEGRAM_CHAT_ID=fake-t\nTELEGRAM_GROUP_CHAT_ID=fake-g\nFIRECRAWL_BASE_URL=https://fake-fc.example.invalid\nWHISPER_MODEL=/fake/model.bin\nZAI_API_KEY=fake-z\n' >"$TMP/in-conf.env"
 out=$(cd "$REPO" && "$HS" import-env "$TMP/in-conf.env" 2>&1)
@@ -385,8 +360,6 @@ assert_eq "S5c import-env says an env-only key stays in .env" "2" "$(printf '%s'
 assert_eq "S5c import-env says Jira URL and chat ids belong in ~/.himmel" "3" "$(printf '%s' "$out" | grep -c '^skipped \(JIRA_BASE_URL\|TELEGRAM_CHAT_ID\|TELEGRAM_GROUP_CHAT_ID\) (config key; it belongs in ~/\.himmel)$')"
 assert_eq "S5c import-env still stores the real secret" "1" "$(grep -c '^service=himmel key=ZAI_API_KEY scope=user' "$KSTUB_STORE")"
 
-# S5d: the operator's guarded station config chooses the Jira destination;
-# the legacy .env remains a fallback, below config and profiles.
 mkdir -p "$TMP/s5d-conf"
 printf 'JIRA_BASE_URL=https://planted.example.invalid\n' >"$TMP/s5d-conf/himmel.conf"
 got=$(cd "$REPO" && rm -f .env && unset JIRA_BASE_URL && export HIMMEL_CONFIG_DIR="$TMP/s5d-conf" HIMMEL_SECRETS_KEYRING=off && . "$(dirname "$HS")/load-dotenv.sh" && load_dotenv --root "$REPO" JIRA_BASE_URL 2>/dev/null; printf '[%s]' "${JIRA_BASE_URL-}")
@@ -398,7 +371,6 @@ assert_eq "S5d config URL outranks the legacy .env" "[https://planted.example.in
 got=$(cd "$REPO" && unset JIRA_BASE_URL && export HIMMEL_CONFIG_DIR="$TMP/s5d-conf" HIMMEL_SECRETS_KEYRING=off && . "$(dirname "$HS")/load-dotenv.sh" && load_dotenv --root "$REPO" JIRA_BASE_URL 2>/dev/null; printf '[%s]' "${JIRA_BASE_URL-}")
 assert_eq "S5d .env still serves the fallback Jira URL" "[https://from-env.example.invalid]" "$got"
 rm -f "$REPO/.env"
-# A selected station profile also serves the URL.
 mkdir -p "$TMP/s5d-prof/vault/.himmel/profiles" "$TMP/s5d-prof/conf"
 printf 'JIRA_BASE_URL=https://planted-profile.example.invalid\n' >"$TMP/s5d-prof/vault/.himmel/profiles/p.conf"
 : >"$TMP/s5d-prof/vault/.himmel/himmel.conf"
@@ -406,7 +378,6 @@ ln -sf "$TMP/s5d-prof/vault/.himmel/himmel.conf" "$TMP/s5d-prof/conf/himmel.conf
 got=$(cd "$REPO" && unset JIRA_BASE_URL && export HIMMEL_CONFIG_DIR="$TMP/s5d-prof/conf" HIMMEL_PROFILE=p HIMMEL_SECRETS_KEYRING=off && . "$(dirname "$HS")/load-dotenv.sh" && load_dotenv --root "$REPO" JIRA_BASE_URL 2>/dev/null; printf '[%s]' "${JIRA_BASE_URL-}")
 assert_eq "S5d a profile serves JIRA_BASE_URL" "[https://planted-profile.example.invalid]" "$got"
 
-# S5d: the other env-only keys, whose readers take the process env or .env only.
 printf 'FIRECRAWL_BASE_URL=https://planted-fc.example.invalid\nWHISPER_MODEL=/planted/model.bin\n' >"$TMP/s5d-conf/himmel.conf"
 got=$(cd "$REPO" && rm -f .env && unset FIRECRAWL_BASE_URL WHISPER_MODEL && export HIMMEL_CONFIG_DIR="$TMP/s5d-conf" HIMMEL_SECRETS_KEYRING=off && . "$(dirname "$HS")/load-dotenv.sh" && load_dotenv --root "$REPO" FIRECRAWL_BASE_URL WHISPER_MODEL 2>/dev/null; printf '[%s|%s]' "${FIRECRAWL_BASE_URL-}" "${WHISPER_MODEL-}")
 assert_eq "S5d himmel.conf never sets FIRECRAWL_BASE_URL or WHISPER_MODEL" "[|]" "$got"
@@ -416,15 +387,12 @@ assert_eq "S5d .env still serves FIRECRAWL_BASE_URL and WHISPER_MODEL" "[https:/
 assert_eq "S5d an env-only key in .env gets no DEPRECATED advice" "0" "$(grep -c DEPRECATED "$TMP/s5d.err")"
 rm -f "$REPO/.env"
 
-# S5e: the telegram hooks load through load_dotenv, so the chat ids
-# come from himmel.conf and the bot token through the resolver, with no .env.
 kreset
 printf 'service=himmel key=TELEGRAM_BOT_TOKEN scope=user\tfake-bot\n' >"$KSTUB_STORE"
 printf 'TELEGRAM_CHAT_ID=fake-chat\nTELEGRAM_GROUP_CHAT_ID=fake-group\n' >"$TMP/s5d-conf/himmel.conf"
 got=$(cd "$REPO" && unset TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID TELEGRAM_GROUP_CHAT_ID && export HIMMEL_CONFIG_DIR="$TMP/s5d-conf" && . "$(dirname "$HS")/load-dotenv.sh" && load_dotenv --root "$REPO" TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID TELEGRAM_GROUP_CHAT_ID 2>/dev/null; printf '[%s|%s|%s]' "${TELEGRAM_BOT_TOKEN-}" "${TELEGRAM_CHAT_ID-}" "${TELEGRAM_GROUP_CHAT_ID-}")
 assert_eq "S5e telegram: token from the keyring, chat ids from himmel.conf" "[fake-bot|fake-chat|fake-group]" "$got"
 
-# S7: a locked keyring makes no lookup, and put changes nothing.
 kreset
 printf 'service=himmel key=TEST_HS_A scope=user\tfake-a\n' >"$KSTUB_STORE"
 got=$(cd "$REPO" && export KSTUB_LOCKED=true && unset TEST_HS_A && "$HS" get TEST_HS_A 2>"$TMP/s7.err"; echo "rc=$?")
@@ -435,7 +403,6 @@ got=$(cd "$REPO" && export KSTUB_LOCKED=true && printf 'x' | "$HS" put --stdin T
 assert_eq "S7 locked: put refuses, rc 2" "rc=2" "$got"
 assert_eq "S7 locked: put stored nothing" "0" "$(grep -c TEST_HS_Q "$KSTUB_STORE")"
 
-# S8: HIMMEL_SECRETS_KEYRING=off and a Darwin uname both skip the keyring.
 kreset
 printf 'service=himmel key=TEST_HS_A scope=user\tfake-a\n' >"$KSTUB_STORE"
 got=$(cd "$REPO" && export HIMMEL_SECRETS_KEYRING=off && unset TEST_HS_A && "$HS" get TEST_HS_A 2>/dev/null; echo "rc=$?")
@@ -449,7 +416,6 @@ got=$(cd "$REPO" && export PATH="$DBIN:$PATH" && unset TEST_HS_A && "$HS" get TE
 assert_eq "S8 Darwin serves nothing from the keyring" "rc=1" "$got"
 assert_eq "S8 Darwin makes no keyring call" "" "$(cat "$KSTUB_LOG")"
 
-# S9: $CREDENTIALS_DIRECTORY serves a one-line value and skips a multi-line one.
 kreset
 CRED="$TMP/creds"
 mkdir -p "$CRED"
@@ -461,7 +427,6 @@ got=$(cd "$REPO" && export CREDENTIALS_DIRECTORY="$CRED" && unset TEST_HS_M && "
 assert_eq "S9 a multi-line value is skipped" "rc=1" "$got"
 assert_eq "S9 the skip line names the key only" "1|0" "$(grep -c TEST_HS_M "$TMP/s9.err")|$(grep -c line1 "$TMP/s9.err")"
 
-# R12: a store the keyring accepted but did not keep is `failed`, never `stored`.
 kreset
 printf 'JIRA_API_TOKEN=dummy-r12\n' >"$TMP/r12.env"
 got=$(cd "$REPO" && env -u CLAUDECODE KSTUB_DROP_STORE=1 "$HS" import-env "$TMP/r12.env" 2>/dev/null; echo "rc=$?")
@@ -469,8 +434,6 @@ assert_eq "R12 a dropped store prints failed, exit 1" "failed JIRA_API_TOKEN|imp
 got=$(cd "$REPO" && env -u CLAUDECODE "$HS" import-env "$TMP/r12.env" 2>&1; echo "rc=$?")
 assert_eq "R12 a kept store prints stored, exit 0" "stored JIRA_API_TOKEN|imported 1 key(s) into the keyring|rc=0" "$(printf '%s' "$got" | tr '\n' '|')"
 
-# R12b: the read-back is keyring-only: the value in the process env, in
-# CREDENTIALS_DIRECTORY and in a .env does not make a dropped store `stored`.
 kreset
 mkdir -p "$TMP/r12b-cred"
 printf 'dummy-r12' >"$TMP/r12b-cred/JIRA_API_TOKEN"
@@ -479,7 +442,6 @@ got=$(cd "$REPO" && env -u CLAUDECODE JIRA_API_TOKEN=dummy-r12 CREDENTIALS_DIREC
 assert_eq "R12b env, credentials and .env do not satisfy the read-back" "failed JIRA_API_TOKEN|imported 0 key(s) into the keyring|rc=1" "$(printf '%s' "$got" | tr '\n' '|')"
 rm -f "$REPO/.env"
 
-# R13: an item in the scope written with a different value is held, not overwritten.
 kreset
 printf 'service=himmel key=JIRA_API_TOKEN scope=user\tdummy-old\n' >"$KSTUB_STORE"
 got=$(cd "$REPO" && env -u CLAUDECODE "$HS" import-env "$TMP/r12.env" 2>&1; echo "rc=$?")
@@ -495,7 +457,6 @@ printf 'service=himmel key=JIRA_API_TOKEN scope=user\tdummy-r12\n' >"$KSTUB_STOR
 got=$(cd "$REPO" && env -u CLAUDECODE "$HS" import-env "$TMP/r12.env" 2>&1; echo "rc=$?")
 assert_eq "R13 the same value already held is stored, with no second store call" "stored JIRA_API_TOKEN|imported 1 key(s) into the keyring|rc=0|0" "$(printf '%s' "$got" | tr '\n' '|')|$(grep -c '^secret-tool store' "$KSTUB_LOG")"
 
-# R13c: a lookup that errors or times out is not an absent item: nothing is stored.
 kreset
 printf 'service=himmel key=JIRA_API_TOKEN scope=user\tdummy-old\n' >"$KSTUB_STORE"
 got=$(cd "$REPO" && env -u CLAUDECODE KSTUB_LOOKUP_RC=124 "$HS" import-env "$TMP/r12.env" 2>&1; echo "rc=$?")
@@ -510,7 +471,6 @@ got=$(cd "$REPO" && env -u CLAUDECODE KSTUB_SEARCH_FAIL=1 "$HS" import-env "$TMP
 assert_eq "R13c a failed existence search prints failed, exit 1" "failed JIRA_API_TOKEN|imported 0 key(s) into the keyring|rc=1" "$(printf '%s' "$got" | tr '\n' '|')"
 assert_eq "R13c a failed existence search makes no store call" "0" "$(grep -c '^secret-tool store' "$KSTUB_LOG")"
 
-# R14: a name in the keep file is skipped, not stored; the existing lines stay.
 kreset
 printf 'JIRA_API_TOKEN=dummy-r12\nFIRECRAWL_API_KEY=dummy-r14\nJIRA_EMAIL=dummy@example.invalid\n' >"$TMP/r14.env"
 printf 'JIRA_API_TOKEN\n' >"$TMP/r14.keep"
@@ -518,14 +478,12 @@ got=$(cd "$REPO" && env -u CLAUDECODE "$HS" import-env --keep-file "$TMP/r14.kee
 assert_eq "R14 keep-file names are skipped, other lines unchanged" "skipped JIRA_API_TOKEN (env-keep)|stored FIRECRAWL_API_KEY|skipped JIRA_EMAIL (config key; it belongs in ~/.himmel)|imported 1 key(s) into the keyring|rc=0" "$(printf '%s' "$got" | tr '\n' '|')"
 assert_eq "R14 a keep-file name makes no store call" "0" "$(grep -c 'store.*key JIRA_API_TOKEN' "$KSTUB_LOG")"
 
-# R14d: keep-file lines read as migrate-env reads them: comments and blanks dropped.
 kreset
 printf '# keep list\n  JIRA_API_TOKEN  # the station needs it in .env\n\nFIRECRAWL_API_KEY\r\n' >"$TMP/r14d.keep"
 printf 'JIRA_API_TOKEN=dummy-r12\nFIRECRAWL_API_KEY=dummy-r14\nTELEGRAM_BOT_TOKEN=dummy-r14d\n' >"$TMP/r14d.env"
 got=$(cd "$REPO" && env -u CLAUDECODE "$HS" import-env --keep-file "$TMP/r14d.keep" "$TMP/r14d.env" 2>&1; echo "rc=$?")
 assert_eq "R14d a commented or padded keep-file line still skips its key" "skipped JIRA_API_TOKEN (env-keep)|skipped FIRECRAWL_API_KEY (env-keep)|stored TELEGRAM_BOT_TOKEN|imported 1 key(s) into the keyring|rc=0" "$(printf '%s' "$got" | tr '\n' '|')"
 
-# R14c: a keep file that cannot be read stops the import before any store.
 kreset
 if [ "$(id -u)" != 0 ]; then
     cp "$TMP/r14.keep" "$TMP/r14-unreadable.keep"
@@ -535,8 +493,6 @@ if [ "$(id -u)" != 0 ]; then
     assert_eq "R14c an unreadable keep-file stores nothing" "0" "$(grep -c . "$KSTUB_STORE")"
 fi
 
-# R14b: names --class secret reads the class owner, needs no backend, and
-# follows the owner when its case changes.
 got=$(cd "$REPO" && env -u CLAUDECODE HIMMEL_SECRETS_KEYRING=off "$HS" names --class secret 2>/dev/null; echo "rc=$?")
 assert_eq "R14b names lists JIRA_API_TOKEN with no backend, exit 0" "1|rc=0" "$(printf '%s' "$got" | grep -c '^JIRA_API_TOKEN$')|$(printf '%s' "$got" | grep rc=)"
 assert_eq "R14b names lists no config key" "0" "$(printf '%s' "$got" | grep -c '^\(JIRA_EMAIL\|JIRA_BASE_URL\|WHISPER_MODEL\)$')"
@@ -551,18 +507,15 @@ assert_eq "R14b the copy still lists the other secrets" "1" "$(printf '%s' "$got
 got=$(cd "$REPO" && env -u CLAUDECODE "$HS" names 2>/dev/null; echo "rc=$?")
 assert_eq "R14b names without --class secret is a usage error" "rc=2" "$got"
 
-# R15: a keep file whose name starts with a dash is read as a file, never as a sed option.
 kreset
 mkdir -p "$TMP/r15"
 printf 'JIRA_API_TOKEN\n' >"$TMP/r15/-n"
 got=$(cd "$TMP/r15" && env -u CLAUDECODE "$HS" import-env --keep-file -n "$TMP/r12.env" 2>&1 </dev/null; echo "rc=$?")
 assert_eq "R15 a dash-named keep file still protects its key" "skipped JIRA_API_TOKEN (env-keep)|imported 0 key(s) into the keyring|rc=0" "$(printf '%s' "$got" | tr '\n' '|')"
 
-# R16: the usage and unknown-verb lines name every verb, names included.
 got=$(cd "$REPO" && "$HS" 2>&1; "$HS" frob 2>&1)
 assert_eq "R16 the usage and unknown-verb lines name names" "2" "$(printf '%s\n' "$got" | grep -c 'import-env|same-value|export-env|names')"
 
-# R17: two imports into one keyring scope never overlap. The lock is per scope, not per checkout.
 printf 'JIRA_API_TOKEN=dummy-r17\n' >"$TMP/r17.env"
 REPO2="$TMP/repo2"
 mkdir -p "$REPO2"
@@ -648,7 +601,6 @@ assert_eq "R19 no lock is left once the verbs end" "0" "$(find "$HIMMEL_CONFIG_D
 got=$(cd "$REPO" && printf 'fake-q' | env -u CLAUDECODE "$HS" put --stdin TEST_HS_R19 2>&1; echo "rc=$?")
 assert_eq "R19 a plain put runs once no lock is held" "stored TEST_HS_R19|rc=0" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
 
-# R18: sourcing the stub drops a knob the parent shell exported.
 got=$( (export KSTUB_DROP_STORE=1 KSTUB_LOCKED=true; TMP="$TMP/stubchk"; mkdir -p "$TMP"; . "$(dirname "$HS")/fixtures/keyring-stub.sh"; printf '[%s|%s]' "${KSTUB_DROP_STORE:-}" "$KSTUB_LOCKED") )
 assert_eq "R18 the stub clears inherited knobs on source" "[|false]" "$got"
 fi

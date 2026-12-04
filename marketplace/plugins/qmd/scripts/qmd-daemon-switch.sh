@@ -13,8 +13,6 @@ set -u
 
 QMD_DAEMON_OFF_FLAG="${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}"
 pidfile="${XDG_CACHE_HOME:-$HOME/.cache}/qmd/mcp.pid"
-# The lock ensure-qmd-daemon.sh holds around the daemon launch (shared with the
-# embed-model swap; its role file says who holds it).
 launch_lock="${XDG_CACHE_HOME:-$HOME/.cache}/qmd/embed-swap.lock"
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -22,10 +20,6 @@ case "${1:-}" in
   off)
     mkdir -p "$(dirname -- "$QMD_DAEMON_OFF_FLAG")" || exit 1
     : > "$QMD_DAEMON_OFF_FLAG" || exit 1
-    # Flag first, then wait out a launch already past its own flag check: ensure
-    # holds the lock until its start returns, so the pidfile read below sees the
-    # daemon it started. Bounded (ensure's worst case is ~59s); a dead holder's
-    # lock is cleared.
     mkdir -p "$(dirname -- "$launch_lock")" 2>/dev/null
     have_lock=0
     lock_i=0
@@ -36,9 +30,6 @@ case "${1:-}" in
       case "$holder" in
         ''|*[!0-9]*) ;;
         *)
-          # Clearing is serialized by a second mkdir lock and the holder is
-          # re-read inside it, as ensure's swap_lock_reclaim does: two waiters
-          # that both saw a dead holder must not delete a fresh lock.
           # prim-ok: the plugin installs without scripts/lib; the second mkdir lock that serializes the dead-holder clear above
           if ! kill -0 "$holder" 2>/dev/null && mkdir "$launch_lock.reclaim" 2>/dev/null; then
             [ "$(cat "$launch_lock/pid" 2>/dev/null)" != "$holder" ] || rm -rf "$launch_lock"
@@ -60,8 +51,6 @@ case "${1:-}" in
     case "$pid" in
       ''|*[!0-9]*|0) echo "qmd-daemon-switch: flag set; no running daemon found (no pid in $pidfile)" ;;
       *)
-        # Same identity check as ensure-qmd-daemon.sh's recycler: a stale pid
-        # may now belong to an unrelated process, so only a qmd mcp one is stopped.
         row="$("${QMD_PS:-ps}" -o args= -p "$pid" 2>/dev/null || true)"
         case "$row" in
           *qmd*mcp*)

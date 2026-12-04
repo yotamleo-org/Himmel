@@ -165,7 +165,7 @@ afterEach(() => {
 
 describe('rm-run: the on-demand release manager', () => {
   const declared = () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
   };
   const ask = (k: string) => request(ctx(), { verb: 'INTAKE', key: k, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
   const admitAll: Judge = async (input) => input.requests.map((q) => ({
@@ -546,7 +546,7 @@ describe('rm-run: the on-demand release manager', () => {
 
 describe('rm-run has no count cap (I15)', () => {
   const askMany = (n: number) => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
     for (let i = 1; i <= n; i++) request(ctx(), { verb: 'INTAKE', key: `K-${100 + i}`, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
   };
   const admitAll: Judge = async (input) => input.requests.map((q) => ({
@@ -590,7 +590,7 @@ describe('rm-run has no count cap (I15)', () => {
 });
 
 describe('a delivered ticket in a later version follows its merge (decision 929)', () => {
-  const declared = () => declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  const declared = () => declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
   const id = 'O-R1-delivered-follows-merge';
   const rulingRows = () => readChain<RulingRow>(join(ctx().dir, 'rulings.jsonl'), loadKey(ctx().keyPath)).verified;
   const operatorRows = () => readChain<OperatorRow>(join(ctx().dir, 'operator.jsonl'), loadKey(ctx().keyPath)).verified;
@@ -796,7 +796,7 @@ describe('the door rules every request; no model is asked', () => {
   afterEach(() => { judgeChild.on = false; });
 
   it('judgeFor places a Medium INTAKE in the backlog and an operator ask in current, with zero model spawns', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
     mirror([
       { key: 'K-2', fixVersions: [], priority: 'Medium', sector: 'Planning & tracking' },
       { key: 'K-3', fixVersions: [], priority: 'Medium', sector: 'Planning & tracking', labels: ['operator-directed'] },
@@ -812,7 +812,7 @@ describe('the door rules every request; no model is asked', () => {
 });
 
 describe('rmRun with the door', () => {
-  const declared2 = () => declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  const declared2 = () => declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
   const ask = (key: string, o: Partial<RequestRow> = {}) =>
     request(ctx(), { verb: 'INTAKE', key, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console', ...o });
   const rows = <T>(file: string): T[] => {
@@ -925,7 +925,7 @@ describe('rmRun with the door', () => {
   });
 
   it('a door ruling that leaves no version puts the backlog label on, an ADMIT takes it off, and a port that cannot add labels is PENDING (I6)', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
     mirror([{ key: 'K-2', fixVersions: [] }, { key: 'K-3', fixVersions: [], priority: 'High' }]);
     jira.lbl.set('K-3', ['backlog']);
     ask('K-2');
@@ -997,21 +997,21 @@ describe('rmRun with the door', () => {
 });
 
 describe('10944 rm-run and the readiness check at admission', () => {
-  const KEY = 'HIMMEL-2';
+  const KEY = 'ACME-2';
   const admitCurrent: Judge = async (input) => input.requests.map((q) => ({
     req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 'Ship loop', ground: 'regression', reason: 'breaks the console',
   }));
   const phaseOf = (id: string) => readFileSync(join(ctx().dir, 'rulings.jsonl'), 'utf8').trim().split('\n')
     .map((l) => JSON.parse(l) as RulingRow).filter((r) => r.id === id).at(-1)?.phase;
   const queued = () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
     request(ctx(), { verb: 'INTAKE', key: KEY, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
   };
 
   beforeEach(() => {
     const conf = join(root, 'conf');
     mkdirSync(conf, { recursive: true });
-    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=HIMMEL\n');
+    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=ACME\n');
     vi.stubEnv('HIMMEL_CONFIG_DIR', conf);
   });
 

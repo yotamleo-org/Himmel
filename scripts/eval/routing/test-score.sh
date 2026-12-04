@@ -5,7 +5,7 @@
 # the request, the first listed on a tie, none on no overlap) and a stub bank-preflight over a
 # fixture listing. No model call.
 set -uo pipefail
-export HIMMEL_BILLED_OK=1   # stub claude only; run.sh refuses a bare run
+export HIMMEL_BILLED_OK=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -27,7 +27,6 @@ for t in python3 node; do
     command -v "$t" >/dev/null 2>&1 || { echo "SKIP test-score: $t not on PATH"; exit 0; }
 done
 
-# --- the live listing and cases ---
 node "$LISTING" --json >"$TMP/live.json" 2>"$TMP/live.err"
 eq "listing: the live inventory renders" "$?" "0"
 eq "listing: owned skill, plugin skill, agent and MCP tool are listed" "$(python3 -c 'import json,sys
@@ -45,7 +44,6 @@ dry="$(env -u HIMMEL_BILLED_OK bash "$RUN" --model haiku --dry-run 2>&1)"
 eq "dry run: exits 0 with no billed opt-in" "$?" "0"
 has "dry run: lists an open case's request" "$dry" "o01 open   btw as we used more of code rabbit"
 first_sealed="$(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["id"])' "$HERE/cases/sealed.jsonl")"
-# ids of the sealed cases whose request appears on stdin; --plant appends the first one first
 leaks() { python3 -c 'import json,sys
 cases = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
 text = sys.stdin.read() + (cases[0]["request"] if sys.argv[2:] == ["--plant"] else "")
@@ -57,7 +55,6 @@ eq "dry run: one line per case, each case once" "$(grep -oE '^[os][0-9]+ ' <<<"$
     "$(python3 -c 'import json,sys; [print(json.loads(l)["id"]) for f in sys.argv[1:] for l in open(f, encoding="utf-8") if l.strip()]' "$HERE/cases/open.jsonl" "$HERE/cases/sealed.jsonl" | sort)"
 eq "billed run: refused without HIMMEL_BILLED_OK" "$(env -u HIMMEL_BILLED_OK bash "$RUN" --model haiku --out "$TMP/x" >/dev/null 2>&1; echo $?)" "2"
 
-# --- fixture listing, cases, stub claude and stub preflight ---
 FIX="$TMP/fix"
 mkdir -p "$FIX/repo/.claude/agents" "$FIX/cases"
 skill() { mkdir -p "$FIX/repo/.claude/skills/$1"; printf -- '---\nname: %s\ndescription: %s\n---\nbody\n' "$1" "$2" >"$FIX/repo/.claude/skills/$1/SKILL.md"; }
@@ -68,7 +65,6 @@ skill tune-guitar "Tune guitar strings to pitch"
 printf -- '---\nname: fix-bike\ndescription: Repair a bicycle chain or a punctured tyre\n---\n' >"$FIX/repo/.claude/agents/fix-bike.md"
 printf '{"plugins": [], "mcp": {}, "external": "external.json"}\n' >"$FIX/inventory.json"
 printf '{"skills": [], "agents": [], "mcp": [{"name": "mcp__wx__forecast", "description": "Weather forecast for rain"}]}\n' >"$FIX/external.json"
-# Known scores. open: 16 exact, 2 near, 2 miss. sealed: 18 exact, 2 false.
 python3 -c 'import json,sys
 d = sys.argv[1]
 want = {
@@ -116,7 +112,6 @@ fix_sha() { cat "$FIX"/repo/.claude/skills/*/SKILL.md "$FIX"/repo/.claude/agents
 fix_before="$(fix_sha)"
 metric() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["metrics"][sys.argv[2]])' "$1" "$2"; }
 
-# --- the fake model's known scores ---
 bash "$RUN" --model haiku --out "$TMP/base" >"$TMP/base.log" 2>&1
 eq "run: the fixture sweep exits 0" "$?" "0"
 eq "run: one call per case" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "40"
@@ -144,7 +139,6 @@ r=[json.loads(l) for l in open(sys.argv[1])]
 print(len(r), r[0]["eval"], r[0]["model"], r[0]["cases"]["s19"], r[0]["ci_method"])' "$HIMMEL_EVAL_RUNS_LEDGER")" \
     "1 routing haiku {'exact': 0, 'false_pick': 1} wilson"
 
-# --- resume, config pinning, ceiling, bank refusal, errored calls ---
 : >"$TMP/calls.log"
 bash "$RUN" --model haiku --out "$TMP/base" --no-ledger >/dev/null 2>&1
 eq "resume: a finished run exits 0" "$?" "0"
@@ -181,7 +175,6 @@ eq "lock: an out another run holds is refused" "$(bash "$RUN" --model haiku --ou
 eq "lock: no call on a held out" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "0"
 eq "lock: a finished run releases its out" "$(find "$TMP/base" -maxdepth 1 -name .lock | wc -l | tr -d ' ')" "0"
 
-# --- the seeded-broken control: water-plants given brew-coffee's trigger text ---
 bash "$RUN" --model haiku --out "$TMP/seeded" --seed-broken brew-coffee,water-plants --no-ledger >/dev/null 2>&1
 eq "control: the seeded sweep exits 0" "$?" "0"
 drop="$(python3 -c 'import json,sys

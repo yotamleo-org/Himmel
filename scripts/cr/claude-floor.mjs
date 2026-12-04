@@ -49,9 +49,6 @@ const die = (msg, rc = 1) => { process.stderr.write(`claude-floor: ${msg}\n`); p
 const keyDir = () => process.env.CR_FLOOR_KEY_DIR || path.join(os.homedir(), ".himmel", "cr-floor-key");
 const git = (args, opts = {}) => spawnSync("git", args, { maxBuffer: 1 << 30, ...opts });
 
-// The signed payload. Every field the gate relies on, plus the findings, so a
-// stamped artifact cannot be re-pointed at another head/diff/session or have
-// its findings emptied.
 function payload(a) {
     const findings = crypto.createHash("sha256").update(JSON.stringify(a.findings ?? null)).digest("hex");
     return Buffer.from(JSON.stringify(["cr-floor-stamp/v1", a.schema, a.head, a.base, a.diff_hash, a.session_id, a.dispatch_id, findings]));
@@ -60,24 +57,12 @@ const SCHEMA = 2;
 const keyId = (pub) => crypto.createHash("sha256").update(pub.export({ type: "spki", format: "der" })).digest("hex").slice(0, 16);
 const readArtifact = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (_) { return die(`cannot parse ${f}`); } };
 
-// The one chokepoint every snapshot write goes through: the host path for tree
-// path <name> under <dest>, or null when it could leave <dest>. Refuses (never
-// normalises) any component that is empty, `.` or `..`, or holds a backslash
-// or a colon; then requires the resolved path to stay inside <dest>.
 export function snapshotPath(dest, name, p = path) {
     if (name.split("/").some((c) => c === "" || c === "." || c === ".." || c.includes("\\") || c.includes(":"))) return null;
     const file = p.resolve(dest, name), rel = p.relative(p.resolve(dest), file);
-    // rel is `..` or `..<sep>…` only when the path climbs out; `..config` is an
-    // ordinary in-tree name (the component check above already refused a literal `..`).
     return rel === "" || rel === ".." || rel.startsWith(".." + p.sep) || p.isAbsolute(rel) ? null : file;
 }
 
-// Blobs are read through `git cat-file --batch` in BOUNDED batches: consecutive
-// blobs are grouped until their listed sizes (from ls-tree -l) reach <limit>, and
-// each batch's buffer is capped at its own size plus record headers. Resident
-// memory is one batch, not the whole tree. A blob larger than <limit> gets a
-// batch of its own. fn(entry, body) runs per verified record; any mismatch
-// throws (the caller fails closed).
 const BATCH_BYTES = 64 << 20, RECORD_SLACK = 128;
 const catBatch = (shas, maxBuffer) => git(["cat-file", "--batch"], { input: shas.join("\n") + "\n", maxBuffer });
 
@@ -98,7 +83,6 @@ export function eachBlob(blobs, fn, { limit = BATCH_BYTES, cat = catBatch } = {}
             const [sha, type, size] = fields;
             if (fields.length !== 3 || !/^\d+$/.test(size) || sha !== e.sha || type !== "blob") throw new Error(`unexpected cat-file record for ${e.sha}: ${sha} ${type}`);
             if (Number(size) !== e.size) throw new Error(`cat-file size ${size} != listed ${e.size} at ${e.sha}`);
-            // the body must be followed by its own "\n": a short body would otherwise absorb it
             const bodyStart = nl + 1, bodyEnd = bodyStart + e.size;
             if (bodyEnd >= out.length || out[bodyEnd] !== 0x0a) throw new Error(`cat-file output truncated at ${e.sha}`);
             fn(e, out.subarray(bodyStart, bodyEnd));
@@ -109,12 +93,9 @@ export function eachBlob(blobs, fn, { limit = BATCH_BYTES, cat = catBatch } = {}
 }
 
 function snapshot(head, dest) {
-    // -l adds each blob's size (`-` for a commit entry): the batches are sized from it.
     const ls = git(["ls-tree", "-r", "-l", "-z", "--full-tree", head]);
     if (ls.status !== 0) die(`git ls-tree ${head} failed: ${ls.stderr}`);
     const listing = ls.stdout.toString("utf8");
-    // A non-UTF-8 path would decode lossily (U+FFFD) and be renamed or collide
-    // in the snapshot: refuse rather than review an altered tree.
     if (!Buffer.from(listing, "utf8").equals(ls.stdout)) die(`${head} has a path that is not valid UTF-8; the snapshot cannot reproduce it`);
     const entries = [];
     for (const rec of listing.split("\0")) {
@@ -128,16 +109,8 @@ function snapshot(head, dest) {
         entries.push({ mode: m[1], type: m[2], sha: m[3], size: m[4] === "-" ? 0 : Number(m[4]), file });
     }
     const blobs = entries.filter((e) => e.type === "blob");
-    // Raw object bytes, no attribute applied.
     try {
         eachBlob(blobs, (e, body) => {
-            // A symlink blob holds its target. Written as an inert file holding
-            // that target (as git does with core.symlinks=false), never a real
-            // link: a committed link could point the reviewer outside the
-            // snapshot, at host files or the key dir. Every file is created
-            // exclusively (wx): two tree paths that land on one host path (a
-            // case-insensitive or normalising filesystem, a Windows backslash)
-            // refuse the snapshot instead of one silently replacing the other.
             try {
                 fs.mkdirSync(path.dirname(e.file), { recursive: true });
                 fs.writeFileSync(e.file, body, { mode: e.mode === "100755" ? 0o755 : 0o644, flag: "wx" });
@@ -151,9 +124,6 @@ function snapshot(head, dest) {
     }
 }
 
-// init-key — the OPERATOR's one-time provisioning step (never run by a worker or
-// a test against the real key dir). Idempotent: an existing key pair is left
-// untouched, never overwritten.
 function initKey() {
     const dir = keyDir(), privF = path.join(dir, "signing.key"), pubF = path.join(dir, "signing.pub");
     if (fs.existsSync(privF) || fs.existsSync(pubF)) {
@@ -165,18 +135,15 @@ function initKey() {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.chmodSync(dir, 0o700);
     const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
-    // wx: never clobber a key a concurrent init just created.
     fs.writeFileSync(privF, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });
     fs.writeFileSync(pubF, publicKey.export({ type: "spki", format: "pem" }), { mode: 0o644, flag: "wx" });
     process.stdout.write(`claude-floor: created the floor signing key pair in ${dir} (key ${keyId(publicKey)})\n`);
 }
 
-// A private key other users can read fails CLOSED: they could sign with it.
 function keyPrivate(f) {
     if ((fs.statSync(f).mode & 0o077) !== 0) die(`${f} is readable by other users; restrict it: chmod 600 ${f}`);
 }
 
-// A missing key fails CLOSED and names the init command — never an unsigned artifact.
 function loadKey(name) {
     const f = path.join(keyDir(), name);
     if (name === "signing.key" && fs.existsSync(f)) keyPrivate(f);
@@ -193,8 +160,6 @@ function keyCheck() {
     if (keyId(crypto.createPublicKey(priv)) !== keyId(loadKey("signing.pub"))) die(`signing.key and signing.pub in ${keyDir()} are not one key pair`);
 }
 
-// Stamp only an artifact its claude-headless.sh registry row backs: a
-// completed, is_error=false dispatch whose id and session id are the artifact's.
 function sign(file, rowFile) {
     const a = readArtifact(file), r = readArtifact(rowFile);
     if (a.schema !== SCHEMA) die(`artifact schema ${a.schema} is not ${SCHEMA}`);
@@ -217,10 +182,9 @@ function verify(file) {
     if (!crypto.verify(null, payload(a), pub, Buffer.from(s.sig, "base64"))) die("floor stamp signature does not verify (the artifact was edited after signing, or signed by another key)");
 }
 
-// Run as a CLI only; the unit test imports snapshotPath without dispatching.
 const isCli = (() => { try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href; } catch (_) { return false; } })();
 const [cmd, ...args] = process.argv.slice(2);
-if (!isCli) { /* imported */ }
+if (!isCli) {}
 else if (cmd === "snapshot" && args.length === 2) snapshot(args[0], args[1]);
 else if (cmd === "sign" && args.length === 2) sign(args[0], args[1]);
 else if (cmd === "verify" && args.length === 1) verify(args[0]);

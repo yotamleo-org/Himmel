@@ -23,59 +23,34 @@
 # Platform: POSIX bash 3.2+, awk + grep over fixture files.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-# --- the tier-coupling rule ---------------------------------------------------
-# Trusted write engines (D3b: codex-5.5 / GLM-5.2 1M workhorse; gpt-5.5 is the
-# codex provider's model id per the runbook). EXACT allowlist anchored on the
-# whole slug (optional provider prefix) — a substring match would let an
-# unaffirmed variant (e.g. bare glm-5.2 or a hypothetical glm-5.2-air free tier)
-# ride a trusted token into full control. Variants NOT listed stay UNTRUSTED
-# (fail-closed). Z.ai's Claude Code docs require the explicit `[1m]` suffix for
-# the largest context window, so bare `glm-5.2` is NOT the affirmed write lane.
 TRUSTED_RE='^([a-z0-9._-]+/)?(codex|codex-5\.5|gpt-5\.5|gpt-5\.5-codex|glm-5\.2\[1m\])$'
 
 is_trusted_model() {
-    # arg 1 = model slug (already lower-cased). return 0 if a trusted write engine.
     grepq "$1" -E "$TRUSTED_RE"
 }
 
-# full control = the profile is wired with parity_guard (write/git/PR allowed).
-# Keys on the documented tier signal.
 is_full_control() {
     grep -q 'parity_guard' "$1"
 }
 
-# Extract the model chain (model.default + every fallback_providers model) from
-# a hermes config fixture -- one lower-cased slug per line. awk (not PyYAML) so
-# this runs under any bash; it tracks the `model:` and `fallback_providers:`
-# top-level blocks and reads the first-colon value of `default:` / `model:`.
 config_models() {
     awk '
         function slug(s) {
-            sub(/^[^:]*:[[:space:]]*/, "", s)   # drop up to first ":" + spaces
-            sub(/[[:space:]]*#.*/, "", s)        # drop a trailing comment
-            sub(/[[:space:]]+$/, "", s)          # drop trailing spaces
+            sub(/^[^:]*:[[:space:]]*/, "", s)
+            sub(/[[:space:]]*#.*/, "", s)
+            sub(/[[:space:]]+$/, "", s)
             return tolower(s)
         }
         /^model:/             { inm=1; infb=0; next }
         /^fallback_providers:/ { inm=0; infb=1; next }
-        /^[A-Za-z0-9_-]+:/    { inm=0; infb=0 }   # any other top-level key resets
+        /^[A-Za-z0-9_-]+:/    { inm=0; infb=0 }
         inm  && /default:/    { print slug($0) }
         infb && /model:/      { print slug($0) }
     ' "$1"
 }
 
-# tier_check <config.yaml>: 0 = safe pairing, 1 = unsafe. Prints a reason to
-# stderr (so a caller can surface it). A profile without parity_guard is always
-# safe; a full-control tier is safe ONLY if every model in its chain is trusted.
 tier_check() {
     local cfg="$1" unsafe="" m nmodels=0
     if ! is_full_control "$cfg"; then
@@ -89,8 +64,6 @@ tier_check() {
             unsafe="${unsafe:+$unsafe, }$m"
         fi
     done < <(config_models "$cfg")
-    # Fail-closed: a full-control profile whose model chain cannot be extracted
-    # (malformed / unrecognized config) must never be reported safe.
     if [ "$nmodels" -eq 0 ]; then
         echo "unsafe: full-control profile (parity_guard) with no extractable" \
              "model chain (fail-closed)" >&2
@@ -105,11 +78,8 @@ tier_check() {
     return 0
 }
 
-# --- test harness: build a fixture, assert tier_check's verdict ----------------
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 fails=0
-# FIXTURE BUILDER. Args: name, default-model, fallback-model (fallback "" =
-# empty fallback_providers: []). Writes a runbook-shaped parity_guard config.
 fixture() {
     local f="$TMP/$1.yaml" default="$2" fb="$3"
     local cmd='    command: ''"PY" "ASSETS/parity_guard.py"'
@@ -126,7 +96,6 @@ fixture() {
     printf '%s' "$f"
 }
 
-# expect_<verdict> <label> <fixture-path>: run tier_check and assert.
 expect_safe() {
     local label="$1" cfg="$2" why rc
     why="$(tier_check "$cfg" 2>&1 >/dev/null)"; rc=$?
@@ -147,13 +116,6 @@ expect_unsafe() {
         fails=$((fails + 1))
     fi
 }
-# expect_unsafe_named <label> <fixture-path> <model>: expect_unsafe PLUS a
-# reason pin -- stderr must name <model> as the untrusted one, so an UNSAFE
-# from a different cause (e.g. the fail-closed empty-chain path) cannot
-# masquerade as the trust-classification verdict (CR, coderabbit).
-# The pin is an EXACT match against the comma-separated unsafe-model list
-# (not a substring grep), so a pinned model that is a prefix of another
-# entry (deepseek-v4-flash vs deepseek-v4-flash-lite) can never false-pass.
 expect_unsafe_named() {
     local label="$1" cfg="$2" model="$3" why rc hit="" list entry old_ifs
     why="$(tier_check "$cfg" 2>&1 >/dev/null)"; rc=$?
@@ -180,53 +142,34 @@ expect_unsafe_named() {
 }
 
 echo "== tier-coupling: trusted engine + full control =="
-# codex-5.5 with no free fallback -- the canonical safe main-tier pairing.
 expect_safe  "codex-5.5 + full control, no fallback" \
     "$(fixture safe_codex codex-5.5 '')"
-# GLM-5.2 1M workhorse (D3b blessed for write), no fallback.
 expect_safe  "glm-5.2[1m] + full control, no fallback" \
     "$(fixture safe_glm 'glm-5.2[1m]' '')"
-# trusted default AND a trusted fallback (codex) -- all-trusted chain is safe.
 expect_safe  "gpt-5.5 + full control, codex fallback (all trusted)" \
     "$(fixture safe_gptfb gpt-5.5 codex-5.5)"
 
 echo "== tier-coupling: free tier NEVER paired with full control =="
-# nemotron (free) as the DEFAULT on a full-control profile -- must FAIL.
 expect_unsafe "nemotron (free) + full control" \
     "$(fixture bad_nemotron nvidia/nemotron-3-ultra-550b-a55b '')"
-# qwen3-coder-plus (free) as the DEFAULT on a full-control profile -- must FAIL.
 expect_unsafe "qwen3-coder-plus (free) + full control" \
     "$(fixture bad_qwen qwen3-coder-plus '')"
-# deepseek-v4-flash (CN provider, GLM trust tier) on a full-control profile --
-# must FAIL, and specifically as an UNTRUSTED-MODEL verdict (reason-pinned).
 expect_unsafe_named "deepseek-v4-flash (untrusted CN tier) + full control" \
     "$(fixture bad_deepseek deepseek-v4-flash '')" deepseek-v4-flash
-# deepseek-v4-pro -- the lane row's second advertised model, equally untrusted.
 expect_unsafe_named "deepseek-v4-pro (untrusted CN tier) + full control" \
     "$(fixture bad_deepseek_r deepseek-v4-pro '')" deepseek-v4-pro
-# Legacy names stay guarded through the 2026-07-24 retirement overlap
-# (guard parity) -- both must still FAIL.
 expect_unsafe_named "deepseek-chat (legacy, untrusted CN tier) + full control" \
     "$(fixture bad_deepseek_legacy deepseek-chat '')" deepseek-chat
 expect_unsafe_named "deepseek-reasoner (legacy, untrusted CN tier) + full control" \
     "$(fixture bad_deepseek_r_legacy deepseek-reasoner '')" deepseek-reasoner
-# trusted default BUT a free model in fallback_providers -- a free tier must
-# never be a WRITE-CAPABLE fallback, so this must FAIL too (D3b).
 expect_unsafe "codex-5.5 default + nemotron free fallback (write-capable)" \
     "$(fixture bad_fbfree codex-5.5 nvidia/nemotron-3-ultra-550b-a55b:free)"
-# unknown / unrecognized engine on a full-control profile -- fail-closed.
 expect_unsafe "unknown engine + full control (fail-closed)" \
     "$(fixture bad_unknown some-mystery-model '')"
-# bare GLM-5.2 is capped below the desired Z.ai long-context lane unless the
-# explicit [1m] suffix is present -- must FAIL.
 expect_unsafe "bare glm-5.2 (missing [1m]) + full control" \
     "$(fixture bad_bare_glm glm-5.2 '')"
-# unaffirmed VARIANT of a trusted slug (substring trap): glm-5.2-air carries the
-# trusted "glm-5.2" token but is NOT on the affirmed allowlist -- must FAIL.
 expect_unsafe "glm-5.2-air variant (unaffirmed) + full control" \
     "$(fixture bad_variant glm-5.2-air '')"
-# full-control config whose model chain cannot be extracted (no model: block) --
-# must FAIL closed, never report safe on an empty chain.
 {
     printf 'hooks:\n  pre_tool_call:\n  - matcher: write_file|terminal\n'
     printf '    command: "PY" "ASSETS/parity_guard.py"\n    timeout: 10\n'

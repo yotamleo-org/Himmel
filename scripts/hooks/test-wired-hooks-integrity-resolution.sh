@@ -22,7 +22,6 @@ FAIL=0
 ok()  { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 
-# check_closure <root> <script> -> prints one problem per line, nothing when clean
 check_closure() {
   # shellcheck disable=SC2016  # node source, not shell
   node -e '
@@ -49,8 +48,6 @@ check_closure() {
   ' "$1" "$2"
 }
 
-# uncovered <root> <paths-file> -> the paths no impacted-suites.sh scan_roots row
-# maps to THIS suite, so a change to them would not select it in PR CI
 uncovered() {
   local globs g s rest f hit
   globs="$(sed -n '/^scan_roots() {/,/^EOF$/p' "$1/scripts/cr/impacted-suites.sh" |
@@ -69,10 +66,6 @@ uncovered() {
   done < "$2"
 }
 
-# Wired commands that run no shell hook script this sweep can resolve (a node/bun
-# entry point, a PATH tool, an inline node). A command is skipped only when it
-# starts with one of these prefixes and names no .sh/.js script; any other
-# command that yields no script path fails the enumeration.
 # shellcheck disable=SC2016  # the commands keep a literal $CLAUDE_PROJECT_DIR
 WIRED_ALLOW='node "$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs"
 bun "$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts"
@@ -80,8 +73,6 @@ node "$CLAUDE_PROJECT_DIR/scripts/hooks/stop-queue.mjs" enqueue
 command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0
 node -e "(async()=>{const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)await import(require('"'"'node:url'"'"').pathToFileURL(require('"'"'node:path'"'"').join(root,'"'"'hooks'"'"','"'"'always-on.mjs'"'"')).href)})().catch(()=>{})"'
 
-# wired_scripts <root> -> repo-relative hook script paths, one per line, deduped;
-# rc 4, naming each command, when a wired command yields no path and is not allowlisted
 wired_scripts() {
   # shellcheck disable=SC2016  # node source, not shell
   WIRED_ALLOW="$WIRED_ALLOW" node -e '
@@ -157,12 +148,9 @@ printf '#!/usr/bin/env bash\n. "$(dirname "$0")/../lib/load-dotenv.sh"\n' > "$FX
 if [ -n "$(check_closure "$FX" "$FX/scripts/hooks/bad.sh")" ]; then ok "the #2202 source form is reported unresolved"; else bad "the #2202 source form passed the resolver (suite cannot fail)"; fi
 if good_out="$(check_closure "$FX" "$FX/scripts/hooks/good.sh" 2>&1)" && [ -z "$good_out" ]; then ok "a dirname-relative source of a real lib resolves"; else bad "a resolvable source form was flagged"; fi
 
-# RED control: a path under a directory no row covers must be reported
 printf 'scripts/lib/x.sh\nscripts/newdir/x.sh\n' > "$FX/paths"
 if [ "$(uncovered "$ROOT" "$FX/paths")" = "scripts/newdir/x.sh" ]; then ok "an uncovered closure directory is reported, a covered one is not"; else bad "closure-coverage check cannot fail"; fi
 
-# A plugin hooks.json command (${CLAUDE_PLUGIN_ROOT}/...) must be enumerated
-# and held to the same resolution + coverage as a repo hook.
 PX="$FX/plug"; mkdir -p "$PX/.claude" "$PX/.codex" "$PX/marketplace/plugins/p/hooks"
 printf '{"hooks":{}}\n' > "$PX/.claude/settings.json"; printf '{"hooks":{}}\n' > "$PX/.codex/hooks.json"
 # shellcheck disable=SC2016
@@ -171,11 +159,7 @@ if [ "$(wired_scripts "$PX" 2>&1)" = "marketplace/plugins/p/hooks/a.sh" ]; then 
 printf 'marketplace/plugins/p/weird/x.sh\n' > "$FX/ppaths"
 if [ "$(uncovered "$ROOT" "$FX/ppaths")" = "marketplace/plugins/p/weird/x.sh" ]; then ok "a plugin hook in an unscanned dir is reported uncovered"; else bad "plugin hook in an unscanned dir passes coverage"; fi
 
-# A wired command that yields no script path must fail the enumeration (else its
-# hook drops out of the sweep and an uncovered source passes), unless it is on
-# the explicit allowlist in wired_scripts. The fx8 spellings: the quote closing
-# before the slash, and an absolute path.
-wire_fixture() { # <dir> <settings.json command|""> <plugin hooks.json command|""> [codex hooks.json command]
+wire_fixture() {
   rm -rf "$1"; mkdir -p "$1/.claude" "$1/.codex" "$1/marketplace/plugins/p/hooks"
   local f c
   for f in ".claude/settings.json:$2" "marketplace/plugins/p/hooks/hooks.json:$3" ".codex/hooks.json:${4:-}"; do
@@ -185,9 +169,6 @@ wire_fixture() { # <dir> <settings.json command|""> <plugin hooks.json command|"
   done
 }
 UX="$FX/unparsed"
-# expect_unparsed <label> <needle> <settings cmd|""> <plugin cmd|""> [codex cmd]: the fixture
-# must write, and the enumeration must exit 4 (the unparsed-command refusal, not any
-# crash) with <needle> in its diagnostic
 expect_unparsed() {
   local label="$1" needle="$2" rc=0
   if ! wire_fixture "$UX" "$3" "$4" "${5:-}"; then bad "$label: fixture setup failed"; return; fi
@@ -203,13 +184,10 @@ expect_unparsed "a settings.json command with the quote closing before the slash
 # shellcheck disable=SC2016
 wire_fixture "$UX" 'node "$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs" pre' "" || bad "fixture setup failed for the allowlisted command"
 if ux_out="$(wired_scripts "$UX" 2>&1)"; then ok "an allowlisted non-shell command does not fail the enumeration"; else bad "an allowlisted command failed the enumeration: $ux_out"; fi
-# an allowlisted prefix must not exempt a hook script chained after it, whatever the
-# chained hook is spelled (.sh, .bash, uppercase .SH, extensionless)
 for chain in '; bash /opt/hooks/x.sh' '&& bash /opt/hooks/x.bash' '| /opt/hooks/hook' '; /opt/hooks/X.SH'; do
   # shellcheck disable=SC2016
   expect_unparsed "an allowlisted prefix does not exempt a chained hook '$chain'" "$chain" "node \"\$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs\" pre $chain" ""
 done
-# the codex hooks.json commands are held to the same resolution rule
 expect_unparsed "an unparsable codex hooks.json command fails the enumeration, naming the file and command" '.codex/hooks.json: bash /opt/hooks/unparsable.sh' "" "" 'bash /opt/hooks/unparsable.sh'
 
 echo "== every wired hook script resolves"
@@ -220,16 +198,11 @@ if [ -z "$SCRIPTS" ]; then bad "no wired hook scripts found in settings.json / h
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   case "$rel" in
-    # The launcher itself runs BEFORE hook-integrity (it starts node); it is not
-    # a hook script and is never passed through verifyProjectHookIntegrity.
     scripts/lib/run-node.sh|marketplace/plugins/*/hooks/run-node.sh) continue ;;
     *.sh) ;;
     *) continue ;;
   esac
   N=$((N + 1))
-  # --optional (the himmel-ops plugin hooks) skips a missing script at run time,
-  # but this sweep runs on the full checkout, so a wired path with no file is a
-  # defect (deleted or misspelled hook), not a no-op.
   if [ ! -f "$ROOT/$rel" ]; then bad "$rel (wired but not present)"; continue; fi
   if out="$(check_closure "$ROOT" "$ROOT/$rel" 2>&1)"; then
     if [ -z "$out" ]; then ok "$rel"; else bad "$rel"; printf '       %s\n' "$out"; fi
@@ -237,10 +210,7 @@ while IFS= read -r rel; do
     bad "$rel (resolver failed to run)"; printf '       %s\n' "$out"
   fi
 done <<< "$SCRIPTS"
-CLOSURE_OUT="" # the fixture rows above are done; stop recording
-# Every file hook-integrity walks must sit where impacted-suites.sh selects this
-# suite, else a PR touching only that file (guardrails/lib.sh, queue-lock.sh)
-# adds an unresolvable source and CI never runs the sweep.
+CLOSURE_OUT=""
 sort -u "$CL" > "$CL.u"
 if unc="$(uncovered "$ROOT" "$CL.u")" && [ -z "$unc" ]; then ok "every closure file is selected by a scan_roots row"; else bad "closure files outside scan_roots coverage (add a row in scripts/cr/impacted-suites.sh): $(printf '%s' "$unc" | tr '\n' ' ')"; fi
 if [ "$N" -ge 10 ]; then ok "enumerated $N wired hook scripts"; else bad "only $N wired hook scripts enumerated (parser drift?)"; fi

@@ -86,9 +86,6 @@ if [ "$HEAD_OK" -ne 1 ] || [ "${#HEAD_SHA}" -ne 40 ]; then
     usage
 fi
 
-# The steps run in the gated checkout: HIMMEL_REPO, else the primary checkout of this
-# script's own tree, never the caller's cwd. A relative --evidence-file or --doc keeps
-# meaning the caller's path.
 # shellcheck source=scripts/lib/gate-repo-resolver.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/gate-repo-resolver.sh" || { echo "verdict-go: cannot load scripts/lib/gate-repo-resolver.sh; nothing ran" >&2; exit 2; }
@@ -110,7 +107,7 @@ if [ -r "$EVIDENCE" ]; then
     fi
 fi
 
-step_fail() { # step_fail <script> <rc>
+step_fail() {
     echo "verdict-go: $1 failed (exit $2) - stopped; later steps did not run" >&2
     exit "$2"
 }
@@ -121,8 +118,6 @@ bash "$HERE/write-verdict.sh" "$QID" "$ANSWER" "$HEAD_SHA" --pr "$PR" --evidence
 
 GO_FILE=""
 if [ "$ANSWER" = "GO" ]; then
-    # go.sh prints the GO file it wrote as its last stdout line; the worker's merge
-    # names that file with --go.
     if [ "$TRUST" -eq 1 ]; then
         GO_OUT=$(bash "$HERE/go.sh" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} ${CONTRACT:+--contract "$CONTRACT"} ${DOC:+--doc "$DOC"} --trust-reviewed "$QID" "$PR" "$HEAD_SHA") || step_fail go.sh $?
     else
@@ -149,8 +144,6 @@ if [ "$ANSWER" = "GO" ]; then
         echo "worker message: delivered (bus ${SENT_LINE##*bus=})"
         exit 0
     fi
-    # The primary checkout holds the merge script the worker's allow rule names; a
-    # worktree copy of this file still resolves it through the git common dir.
     ANCHOR="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
     ANCHOR="${ANCHOR%/.git}"
     [ -n "$ANCHOR" ] || ANCHOR="$(cd "$HERE/../../.." && pwd)"

@@ -22,7 +22,7 @@ exit 255
 SH
 chmod +x "$T/bin/ssh"
 
-run_suite() { # <suite> <config json> -> $out, $rc, $sshlog
+run_suite() {
     printf '%s\n' "$2" > "$T/home/.himmel/config.json"
     : > "$T/ssh.log"
     out="$(HOME="$T/home" SSH_LOG="$T/ssh.log" PATH="$T/bin:$PATH" bash "$REPO/$1" 2>&1)"; rc=$?
@@ -41,8 +41,6 @@ for s in scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.sh scr
         pass "$s: vm.mode=remote -> ssh targets vm.remote"
     else fail "$s: remote: ssh='$sshlog'"; fi
 
-    # J1932 T2: a resolver error is a loud config error (rc 2), not a SKIP,
-    # and explicit [host port ident] args do not turn it into an ssh run.
     run_suite "$s" '{"vm":{"mode":"Local"}}'
     if [ "$rc" = 2 ] && grep -qF 'CONFIG ERROR' <<< "$out" && ! grep -qF 'SKIP' <<< "$out" && [ -z "$sshlog" ]; then
         pass "$s: vm.mode config error -> rc 2 CONFIG ERROR, no ssh"

@@ -76,11 +76,6 @@ export function loadConfig(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-// Every key named under ANY table (CLOSED / RESCOPED / STALE-PREMISE /
-// LEFT ALONE / decided-but-not-written) of the hygiene-sweep report is
-// "already adjudicated", including the LEFT ALONE rows that carry no Jira
-// comment at all (the gap this reconciler must not blindly re-close).
-// All of the report's tables share one markdown shape: `| <KEY> | ...`.
 export function loadHygieneKeys(path) {
   if (!path) return new Set();
   if (!existsSync(path)) {
@@ -93,19 +88,6 @@ export function loadHygieneKeys(path) {
   return keys;
 }
 
-// Prefer an explicit --commits-file (date\tsubject, newest first, the shape
-// a prior audit already produced by merging public + archived-private git
-// history). Falling back to a live `git log` only covers THIS repo's public
-// history: any ticket whose only evidence lives in the archived private
-// history will read as no-evidence, not as a false CLOSE. A safe direction
-// for a fallback to fail in. Neither path populates `body`: the --commits-file
-// TSV shape carries subject only (a prior audit's own output format), and the
-// live `git log` format below is subject-only for the same reason. A commit
-// body can contain literal tabs/newlines that would corrupt a single-line
-// TSV/`%x09`-joined record. bodyOnlyCommits matches are therefore unreachable
-// from either loader today; a body-carrying format is possible (e.g. a NUL- or
-// otherwise-delimited stream) but out of scope here since no live ticket in
-// this repo's history has needed it.
 export function loadCommits(commitsFile) {
   if (commitsFile) {
     const lines = readFileSync(commitsFile, 'utf8').split('\n').filter(Boolean);
@@ -118,10 +100,6 @@ export function loadCommits(commitsFile) {
     'reconcile-backlog: no --commits-file given; falling back to `git log` on this repo only ' +
       '(archived private history, if any, will not be searched).\n',
   );
-  // A shallow, single-ref checkout (e.g. CI's PR-merge-ref checkout) has no
-  // local `main` branch at all; fall back to HEAD, which is `main` in the
-  // normal case (invoked from the primary checkout) and the reviewed merge
-  // ref in that CI case.
   let ref = 'main';
   try {
     execFileSync('git', ['-C', HERE, 'rev-parse', '-q', '--verify', 'main'], { stdio: 'ignore' });
@@ -146,9 +124,6 @@ async function loadBacklog({ jiraCli, project, limit }) {
   const distDir = dirname(jiraCli);
   const { searchAllIssues } = await import(pathToFileURL(join(distDir, 'commands', 'list.js')).href);
   const { request } = await import(pathToFileURL(join(distDir, 'client.js')).href);
-  // statusCategory (not a hardcoded open-status allow-list) so a project-specific
-  // status like this backlog's own "Backlog" isn't silently excluded from
-  // reconciliation just because it wasn't named here.
   const jql = `project=${project} AND statusCategory != Done ORDER BY created ASC`;
   const issues = await searchAllIssues(jql, limit, request);
   return issues.map((issue) => ({
@@ -158,12 +133,6 @@ async function loadBacklog({ jiraCli, project, limit }) {
   }));
 }
 
-// Paginated (startAt/maxResults/total, the classic Jira REST shape this
-// endpoint uses, distinct from list.ts's cursor-based /search/jql): a ticket
-// with more than one page of comments would otherwise have its later pages
-// (including a prior adjudication or evidence marker) invisible to
-// classifyTicket/hasSkipMarker, risking a re-close of an already-handled
-// ticket.
 async function loadCommentBodies({ jiraCli, key }) {
   const distDir = dirname(jiraCli);
   const { request } = await import(pathToFileURL(join(distDir, 'client.js')).href);
@@ -208,12 +177,6 @@ function makeJiraClient(jiraCliPath) {
   };
 }
 
-// The orchestration loop main() used to run inline against real
-// I/O (network Jira calls baked into loadCommentBodies/loadDescription,
-// makeJiraClient's subprocess). Extracted here with every I/O boundary
-// injected so the /backlog-reconcile surface's operator-approval gate is
-// unit-testable against a fixture backlog. `apply` is the ONLY switch that
-// lets the loop reach jiraClient.comment/transition.
 export async function runReconciliation({
   backlog,
   commits,
@@ -238,11 +201,6 @@ export async function runReconciliation({
 
     const { subjectCommits, bodyOnlyCommits } = findMatches(commits, ticket.key);
 
-    // Fetch comments only when there is evidence to act on. The tool's own
-    // marker can only ever exist on a ticket it previously found evidence
-    // for, so a zero-evidence ticket cannot carry it. Keeps the real run
-    // bounded to the candidate set instead of a comment-fetch per all ~989
-    // open tickets.
     const hasEvidence = subjectCommits.length > 0 || bodyOnlyCommits.length > 0;
     const commentBodies = hasEvidence ? await loadCommentBodies(ticket.key) : [];
     const description = hasEvidence ? await loadDescription(ticket.key) : '';
@@ -291,10 +249,6 @@ export async function runReconciliation({
             record.applied = applied.action;
             if (result.disposition === 'CLOSE' && applied.action === 'commented+transitioned') closed += 1;
           } catch (err) {
-            // One ticket's comment/transition failure (a missing
-            // transition-screen field, a permissions gap, ...) must not abort
-            // the whole backlog run. Every other candidate still needs its
-            // own disposition recorded.
             record.applied = 'failed';
             failed += 1;
             process.stderr.write(`reconcile-backlog: ${ticket.key} apply failed: ${err.message}\n`);
@@ -312,10 +266,6 @@ export async function runReconciliation({
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  // A LEFT ALONE hygiene-sweep row carries no Jira comment at all, so
-  // hasSkipMarker cannot protect it. --hygiene-doc is the ONLY guard for
-  // those tickets. Silently running --apply without it would let a real
-  // write run re-disposition tickets a concurrent sweep already adjudicated.
   if (opts.apply && !opts.hygieneDoc) {
     process.stderr.write(
       'reconcile-backlog: --apply requires --hygiene-doc (protects LEFT ALONE tickets the ' +
@@ -324,11 +274,6 @@ async function main() {
     );
     process.exit(1);
   }
-  // --apply requires an explicit --max-close N so a run can
-  // never close more than N tickets without that being a deliberate choice
-  // (defence in depth on top of the evidence-rule fix. The only writing
-  // disposition on the backlog is CLOSE). No default N: an unset cap would
-  // just be a large default someone forgets is there.
   if (opts.apply && (!Number.isInteger(opts.maxClose) || opts.maxClose < 0)) {
     process.stderr.write(
       'reconcile-backlog: --apply requires --max-close N (a non-negative integer safety valve on ' +
@@ -336,10 +281,6 @@ async function main() {
     );
     process.exit(1);
   }
-  // --max-close only caps CLOSE; RESCOPE (a comment, not a transition) is
-  // uncapped and would otherwise apply to every non-LEAVE ticket in the
-  // backlog on an --only-less run. Require an explicit, non-empty --only so
-  // apply mode never touches a ticket the operator did not name.
   if (opts.apply && (!opts.only || opts.only.size === 0)) {
     process.stderr.write(
       'reconcile-backlog: --apply requires a non-empty --only <key-list> (no writes to a ticket ' +
@@ -384,15 +325,9 @@ async function main() {
     }),
   );
 
-  // A run where every apply attempt failed must not report success.
-  // Automation watching only the exit code needs a non-zero signal here.
   if (failed > 0) process.exitCode = 1;
 }
 
-// Guarded so vitest can import the pure helpers above (parseArgs, loadConfig,
-// loadHygieneKeys, loadCommits) without triggering a live Jira run.
-// isMain realpaths both sides, so this holds through a symlinked invocation
-// path and on Windows / paths with URL-reserved characters.
 if (isMain(import.meta.url)) {
   main().catch((err) => {
     process.stderr.write(`reconcile-backlog: ${err.stack ?? err.message}\n`);

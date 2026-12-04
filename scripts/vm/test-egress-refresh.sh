@@ -51,7 +51,6 @@ cat > "$TMP/meta.json" <<'EOF'
 {"web":["140.82.112.0/20","185.199.108.0/22"],"api":["140.82.112.0/20","185.199.108.0/22"],"git":["140.82.112.0/20","185.199.108.0/22"],"packages":[],"actions":["140.82.112.0/20"],"hooks":["192.30.252.0/22"]}
 EOF
 
-# run <sut> — loads the allow-list through the stubs; the nft calls land in nft.argv.
 run() {
     export STUB="$TMP"
     : > "$TMP/nft.argv"
@@ -62,7 +61,6 @@ loaded() { awk -v c="$1" 'index($0, "add element inet himmel_egress allowed4 {")
 echo "T1 the loaded allow-list covers every host the shard job reaches"
 run "$SUT"; rc=$?
 [ "$rc" -eq 0 ] && ok "egress-refresh exits 0 on a good /meta" || bad "egress-refresh rc=$rc: $(cat "$TMP/out")"
-# host -> the /meta CIDR that holds its address
 for pair in github.com=140.82.112.0/20 codeload.github.com=140.82.112.0/20 api.github.com=140.82.112.0/20 \
             results-receiver.actions.githubusercontent.com=140.82.112.0/20 \
             objects.githubusercontent.com=185.199.108.0/22 release-assets.githubusercontent.com=185.199.108.0/22; do

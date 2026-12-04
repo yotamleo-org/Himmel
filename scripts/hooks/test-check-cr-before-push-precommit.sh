@@ -24,18 +24,9 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$SCRIPT_DIR/check-cr-before-push.sh"
 INSTALLER="$SCRIPT_DIR/install-cr-pre-push-legacy.sh"
-# the installed legacy hook also resolves and runs
-# check-push-target.sh (with the same captured ref stream) ahead of the CR
-# gate, and fails closed if it's missing from the primary checkout — the
-# fixture below must carry a real copy for the installer to find.
 PUSH_HOOK="$SCRIPT_DIR/check-push-target.sh"
 LIB="$SCRIPT_DIR/../guardrails/lib.sh"
 LOCK_LIB="$SCRIPT_DIR/../lib/shared-branch-lock.sh"
-# Every scenario here pushes a destination ref that is NOT the fixture's
-# checked-out branch — that is the whole point of the pre-commit stdin-collapse
-# regression it pins. The foreign-ref refusal would stop that shape
-# before the marker logic runs; it has its own cases in
-# test-check-cr-before-push.sh, so exempt it here.
 export PUSH_FOREIGN_REF_OK=1
 
 PASS=0
@@ -57,7 +48,6 @@ command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$(mktemp -d)"); else TMP_ROOT=$(mktemp -d); fi
 ZERO=0000000000000000000000000000000000000000
 
-# marker_path REPO BRANCH — absolute path to the branch's cr-pending marker.
 marker_path() {
     local repo="$1" branch="$2" git_dir
     git_dir=$(git -C "$repo" rev-parse --git-common-dir)
@@ -65,14 +55,6 @@ marker_path() {
     echo "${git_dir}/cr-pending/${branch}"
 }
 
-# build_repo [with-origin] — temp repo with the hook + lib + a one-hook
-# pre-commit config. Leaves `feat/worktree-branch` (with a code commit) checked
-# out, plus a separate `feat/destination-branch` at the same SHA (so the
-# identity gate passes: the local destination exists at the pushed SHA). Sets
-# globals REPO, dest_sha, SHIM. With `with-origin`, configures a real origin
-# remote holding main, so pre-commit resolves PRE_COMMIT_TO_REF (the common
-# production path); without it, the push hits pre-commit's "whole tree" case and
-# only PRE_COMMIT_LOCAL_BRANCH is set — exercising the SHA-recovery fallback.
 build_repo() {
     local with_origin="${1:-}"
     REPO="$TMP_ROOT/repo"
@@ -80,11 +62,6 @@ build_repo() {
     git init -q -b main "$REPO"
     git -C "$REPO" config user.email t@t.t
     git -C "$REPO" config user.name t
-    # The operator box sets core.hooksPath globally; a fresh temp repo inherits
-    # it and pre-commit then refuses to install. A LOCAL empty override masks
-    # the global value (git config --get then returns "") so pre-commit's
-    # has_core_hookpaths_set() check passes — without touching the operator's
-    # global config.
     git -C "$REPO" config --local core.hooksPath ""
     git -C "$REPO" commit -q --allow-empty -m init
     mkdir -p "$REPO/scripts/hooks" "$REPO/scripts/guardrails" "$REPO/scripts/lib"
@@ -110,13 +87,11 @@ YAML
         git -C "$REPO" remote add origin "$TMP_ROOT/origin.git"
         git -C "$REPO" fetch -q origin
     fi
-    # worktree branch (checked out) with code — the buggy fallback would mark THIS.
     git -C "$REPO" checkout -q -b feat/worktree-branch
     echo 'function f() {}' > "$REPO/code.sh"
     git -C "$REPO" add code.sh
     git -C "$REPO" commit -qm "code on worktree branch"
     dest_sha=$(git -C "$REPO" rev-parse HEAD)
-    # DIFFERENT destination branch at the same SHA (identity gate passes).
     git -C "$REPO" checkout -q main
     git -C "$REPO" branch feat/destination-branch "$dest_sha"
     git -C "$REPO" checkout -q feat/worktree-branch
@@ -125,14 +100,10 @@ YAML
     SHIM="$REPO/.git/hooks/pre-push"
 }
 
-# feed_shim REFLINE — pipe one ref line into the real generated pre-push shim.
 feed_shim() {
     printf '%s\n' "$1" | (cd "$REPO" && bash "$SHIM" origin https://example.com/repo.git) 2>&1
 }
 
-# assert_destination_marked NAME — the discriminating assertion: a push whose
-# destination is NOT the worktree's checked-out branch writes a marker FOR the
-# destination branch (certifying the pushed SHA), and NOT for the worktree HEAD.
 assert_destination_marked() {
     local name="$1"
     local m_dest m_wt marker_sha marker_remote marker_remote_ref
@@ -159,8 +130,6 @@ assert_destination_marked() {
         else
             fail "$name: destination marker binding '$marker_sha' '$marker_remote' '$marker_remote_ref' is wrong"
         fi
-        # The marker must also pin the push endpoint E (the URL
-        # the shim passed) and the immutable diff-base SHA B (the repo's main).
         marker_endpoint=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$6); print $6; exit}' "$m_dest" 2>/dev/null || true)
         marker_base=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$7); print $7; exit}' "$m_dest" 2>/dev/null || true)
         main_sha=$(git -C "$REPO" rev-parse --verify refs/heads/main 2>/dev/null || true)
@@ -172,7 +141,6 @@ assert_destination_marked() {
     fi
 }
 
-# ── Scenario 1: with origin → PRE_COMMIT_TO_REF set (common production path) ─
 echo "TEST: real shim (origin present) — destination != worktree writes DESTINATION marker"
 build_repo with-origin
 [ -f "$SHIM" ] || fail "scenario 1: pre-commit did not install a pre-push shim"
@@ -181,9 +149,6 @@ if ! feed_shim "refs/heads/feat/destination-branch $dest_sha refs/heads/feat/des
 fi
 assert_destination_marked "scenario-1-origin"
 
-# ── Scenario 2: no origin → PRE_COMMIT_TO_REF unset, LOCAL_BRANCH fallback ───
-# Exercises the SHA-recovery branch: pre-commit's "push the whole tree" case
-# omits TO_REF, so the hook must resolve PRE_COMMIT_LOCAL_BRANCH to the SHA.
 echo "TEST: real shim (no origin) — destination marker via LOCAL_BRANCH SHA fallback"
 build_repo
 [ -f "$SHIM" ] || fail "scenario 2: pre-commit did not install a pre-push shim"
@@ -192,7 +157,6 @@ if ! feed_shim "refs/heads/feat/destination-branch $dest_sha refs/heads/feat/des
 fi
 assert_destination_marked "scenario-2-no-origin"
 
-# ── Scenario 3: real multi-ref stream reaches pre-push.legacy in full ─────────
 echo "TEST: real shim — two pushed refs both receive destination markers"
 build_repo with-origin
 legacy="$REPO/.git/hooks/pre-push.legacy"
@@ -233,12 +197,6 @@ else
     fail "scenario-3-multi: marker SHAs do not match both pushed refs"
 fi
 
-# ── Scenario 4: missing legacy hook — refuse ONCE for the TRUE reason, bind ──
-# the first-ref marker via PRE_COMMIT_REMOTE_NAME, self-heal, retry passes.
-# Worker-44 regression guard: the configured-hook shape carries the remote name in
-# env, not argv; reading only argv produced a false "no remote identity"
-# refusal on every framework-shaped push. rc alone is NOT enough — the old
-# assertion passed on the wrong refusal.
 echo "TEST: real shim — missing Himmel legacy hook: true refusal + bound marker + self-heal retry"
 build_repo with-origin
 rm -f "$REPO/.git/hooks/pre-push.legacy"

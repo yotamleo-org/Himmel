@@ -85,8 +85,8 @@ Per PR: 4,630 PRs reviewed, 3,332 with at least one finding; median 4 and mean 6
 | `claude-sonnet-5-5` | 12 | 5 | 3 | 0 | 9 | 0 | 100.0% | — |
 | `worker-scope` | 23 | 9 | 0 | 0 | 23 | 0 | — | — |
 | `worker-verification` | 13 | 2 | 11 | 0 | 2 | 0 | 100.0% | 100.0–100.0 |
-| `himmel-8326-spec` | 11 | 1 | 9 | 1 | 0 | 1 | 90.0% | — |
-| `himmel-4862-spec` | 10 | 1 | 10 | 0 | 0 | 0 | 100.0% | — |
+| `spec-critic-a` | 11 | 1 | 9 | 1 | 0 | 1 | 90.0% | — |
+| `spec-critic-b` | 10 | 1 | 10 | 0 | 0 | 0 | 100.0% | — |
 | `codex-r1` | 12 | 1 | 5 | 7 | 0 | 0 | 41.7% | — |
 | `codex-r2` | 15 | 1 | 1 | 14 | 0 | 0 | 6.7% | — |
 | other (45 slugs under 10 findings each) | 107 | 62 | 20 | 11 | 76 | 0 | 64.5% | 34.0–100.0 |

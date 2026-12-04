@@ -20,8 +20,6 @@ pass=0; fail=0
 ok()  { pass=$((pass + 1)); echo "  ok   $1"; }
 bad() { fail=$((fail + 1)); echo "  FAIL $1"; }
 
-# --- the job-started fork guard -------------------------------------------
-# hook_case <label> <want-rc> <event-name> <ref> <event-json>
 hook_case() {
     local label="$1" want="$2" ev="$3" ref="$4" json="$5" rc
     printf '%s' "$json" > "$TMP/event.json"
@@ -42,7 +40,6 @@ same='{"pull_request":{"user":{"login":"yotamleo"},"head":{"repo":{"full_name":"
 fork='{"pull_request":{"head":{"repo":{"full_name":"mallory/Himmel"}}}}'
 hook_case "same-repo PR runs"            0 pull_request refs/pull/1/merge "$same"
 hook_case "fork PR refused"              1 pull_request refs/pull/1/merge "$fork"
-# 5070(a): the PR author and the event sender must be operator accounts too.
 dep='{"pull_request":{"user":{"login":"dependabot[bot]"},"head":{"repo":{"full_name":"yotamleo-org/Himmel"}}},"sender":{"login":"yotamleo"}}'
 own='{"pull_request":{"user":{"login":"yotamleo"},"head":{"repo":{"full_name":"yotamleo-org/Himmel"}}},"sender":{"login":"yotamleo"}}'
 hook_case "owner re-run of a third-party PR refused" 1 pull_request refs/pull/1/merge "$dep"
@@ -54,14 +51,12 @@ hook_case "push to a branch refused"     1 push refs/heads/feat/x '{}'
 hook_case "pull_request_target refused"  1 pull_request_target refs/heads/main "$same"
 hook_case "workflow_dispatch runs"       0 workflow_dispatch refs/heads/main '{}'
 hook_case "schedule runs"                0 schedule refs/heads/main '{}'
-# R3: workflow_dispatch and same-repo PRs run only for the operator's accounts.
 HOOK_ACTOR=mallory HOOK_TRIG=mallory hook_case "dispatch by a non-owner refused" 1 workflow_dispatch refs/heads/main '{}'
 HOOK_ACTOR=mallory HOOK_TRIG=mallory hook_case "same-repo PR by a non-owner refused" 1 pull_request refs/pull/1/merge "$same"
 HOOK_ACTOR=yotamleo11-test HOOK_TRIG=yotamleo11-test hook_case "same-repo PR by the test account runs" 0 pull_request refs/pull/1/merge "$same"
 HOOK_ACTOR=yotamleo HOOK_TRIG=mallory hook_case "dispatch re-run by a non-owner refused" 1 workflow_dispatch refs/heads/main '{}'
 HOOK_ACTOR='' HOOK_TRIG='' hook_case "dispatch with no actor refused" 1 workflow_dispatch refs/heads/main '{}'
 HOOK_ACTOR=mallory HOOK_TRIG=mallory hook_case "push to main needs no owner" 0 push refs/heads/main '{}'
-# The repository itself must be the pinned one, whatever the event says.
 printf '%s' "$same" > "$TMP/event.json"
 GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/1/merge GITHUB_REPOSITORY=mallory/Himmel \
     GITHUB_EVENT_PATH="$TMP/event.json" HIMMEL_CI_RUNNER_REPO=yotamleo-org/Himmel \
@@ -73,9 +68,6 @@ GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main GITHUB_REPOSITORY=yotamleo-org
     bash "$HOOK" >/dev/null 2>&1
 rc=$?
 if [ "$rc" = 1 ]; then ok "hook: missing event file refused"; else bad "hook: missing event file (rc=$rc)"; fi
-# The slug ci-runner.sh bakes into the guest by default must be the repository
-# the jobs really run on. GITHUB_REPOSITORY is copied from a real refusal in CI
-# ("repository yotamleo-org/Himmel is not yotamleo/Himmel").
 real_slug="yotamleo-org/Himmel"
 # shellcheck disable=SC2016 # literal text to find in ci-runner.sh
 default_slug=$(sed -n 's/^REPO="${HIMMEL_CI_RUNNER_REPO:-\([^}]*\)}".*$/\1/p' "$LOOP")
@@ -91,9 +83,6 @@ GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main GITHUB_REPOSITORY="yotamleo/Hi
 rc=$?
 if [ "$rc" = 1 ]; then ok "hook: the pre-10-19 slug yotamleo/Himmel is refused"; else bad "hook: the old slug was not refused (rc=$rc)"; fi
 
-# --- host loop stubs ------------------------------------------------------
-# gh stub: answers the three reads the loop makes and logs every call's argv.
-# GH_APPROVAL / GH_KILL steer the fork-approval policy and the kill-switch var.
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -115,7 +104,6 @@ cat > "$TMP/bin/VBoxManage" <<'EOF'
 exit 0
 EOF
 chmod +x "$TMP/bin/VBoxManage"
-# VM lib stub: records which primitives ran; vm_ssh logs its argv and stdin.
 cat > "$TMP/vmlib.sh" <<'EOF'
 vm_env_init()  { VBOXMANAGE="$STUB_LOG/../bin/VBoxManage"; }
 vm_clone_ensure() { :; }
@@ -254,7 +242,6 @@ else
     bad "no egress table: rc=$rc, gh=$(tr '\n' '|' < "$TMP/log/gh.argv")"
 fi
 grep -q "nft list table inet himmel_egress" "$TMP/log/ssh.argv" 2>/dev/null || bad "egress check never ran"
-# 5070(b): the per-boot check asks for every private-range reject, not just the LAN one.
 reset_log
 GH_KILL=on run_loop run --once >"$TMP/out" 2>&1
 for r in '10\.0\.0\.0/8' '172\.16\.0\.0/12' '192\.168\.0\.0/16' '169\.254\.0\.0/16' '100\.64\.0\.0/10'; do
@@ -317,7 +304,6 @@ fi
 
 echo "T4e SIGTERM mid-job still deregisters and powers off"
 reset_log
-# Not through run_loop: $! must be the loop's own pid, not a wrapper subshell's.
 STUB_SSH_SLEEP=5 GH_KILL=on STUB_LOG="$TMP/log" PATH="$TMP/bin:$PATH" CI_RUNNER_VM_LIB="$TMP/vmlib.sh" \
     HIMMEL_CI_RUNNER_REPO=yotamleo-org/Himmel HIMMEL_CI_RUNNER_STOP_FILE="$TMP/stop" \
     bash "$LOOP" run --once >"$TMP/out" 2>&1 &
@@ -378,7 +364,6 @@ else
     bad "run-job wrapper still passes --jitconfig in argv"
 fi
 
-# --- the egress allow-list --------------------------------------------------
 echo "T16 the guest egress is an allow-list, not a deny-private list"
 nftconf=$(sed -n "/^cat > \/etc\/nftables.conf/,/^EOF/p" "$PROVISION")
 if printf '%s\n' "$nftconf" | grep -q 'chain output' && printf '%s\n' "$nftconf" | grep -q 'policy drop' \
@@ -401,7 +386,6 @@ v6rej_line=$(printf '%s\n' "$chain_rules" | grep -n 'ip6 daddr {.*reject' | head
 acc6_line=$(printf '%s\n' "$chain_rules" | grep -n '@allowed6 accept' | head -n 1 | cut -d: -f1)
 if [ -n "$v6rej_line" ] && [ -n "$acc6_line" ] && [ "$v6rej_line" -lt "$acc6_line" ]; then ok "the IPv6 private reject comes before the allowed6 accept"; else bad "ip6 reject (line ${v6rej_line:-none}) is not before allowed6 accept (line ${acc6_line:-none})"; fi
 
-# Guest tools the hosted-only ci.yml steps no longer install.
 for pkg in bubblewrap socat nodejs npm python-is-python3; do
     if sed -n '/^apt-get install/,/^systemctl enable atd/p' "$PROVISION" | grep -qw -- "$pkg"; then ok "guest-provision installs $pkg"; else bad "guest-provision does not install $pkg"; fi
 done
@@ -414,8 +398,6 @@ check_line=$(grep -n 'nft list table inet himmel_egress' "$TMP/log/ssh.argv" 2>/
 if [ -n "$refresh_line" ] && [ -n "$check_line" ] && [ "$refresh_line" -lt "$check_line" ]; then ok "the loop refreshes the allow-list before it checks the table"; else bad "refresh before check (refresh=$refresh_line check=$check_line)"; fi
 if grep -q "policy drop" "$TMP/log/ssh.argv" 2>/dev/null && grep -q "allowed4" "$TMP/log/ssh.argv" 2>/dev/null; then ok "the per-boot check requires policy drop and a filled allowed4 set"; else bad "per-boot check ignores policy drop / allowed4"; fi
 if grep -q "nft list chain inet himmel_egress output" "$TMP/log/ssh.argv" 2>/dev/null && grep -qF "counter( packets [0-9]+ bytes [0-9]+)? reject" "$TMP/log/ssh.argv" 2>/dev/null; then ok "the per-boot check requires the output chain to end in counter reject"; else bad "per-boot check never inspects the last rule of the output chain"; fi
-# Run the recorded last-rule probe against nft listings: a trailing bare accept
-# (or any rule after the reject) must fail it, a chain ending in the reject must pass.
 lastrule=$(sed -n 's/.*\(sudo nft list chain inet himmel_egress output [^&]*\).*/\1/p' "$TMP/log/ssh.argv" | head -n 1)
 mkdir -p "$TMP/nftbin"
 printf '#!/usr/bin/env bash\nexec "$@"\n' > "$TMP/nftbin/sudo"
@@ -430,8 +412,6 @@ printf 'table inet himmel_egress {\n\tchain output {\n\t\ttype filter hook outpu
 for l in listing-bare-accept listing-accept-after listing-conditional-reject; do
     if [ -n "$lastrule" ] && ! STUB_NFT_LISTING="$TMP/$l" PATH="$TMP/nftbin:$PATH" bash -c "$lastrule"; then ok "the last-rule probe fails $l"; else bad "last-rule probe passes $l"; fi
 done
-# The live-chain accept-set probe: only lo/ct/NAT DNS/allowed-set accepts may exist
-# anywhere in the chain, not just after the reject.
 strayprobe=$(sed -n 's/.*\(! sudo nft list chain inet himmel_egress output [^&]*\).*/\1/p' "$TMP/log/ssh.argv" | head -n 1)
 printf 'table inet himmel_egress {\n\tchain output {\n\t\ttype filter hook output priority filter; policy drop;\n\t\toifname "lo" accept\n\t\tct state established,related accept\n\t\tip daddr 10.0.2.3 udp dport 53 accept\n\t\tip daddr @allowed4 accept\n\t\tip6 daddr @allowed6 accept\n\t\tcounter packets 0 bytes 0 reject\n\t}\n}\n' > "$TMP/listing-full-good"  # leak-allow: private-lan-ip egress filter ranges
 printf 'table inet himmel_egress {\n\tchain output {\n\t\ttype filter hook output priority filter; policy drop;\n\t\toifname "lo" accept\n\t\tip daddr 192.168.1.5 tcp dport 22 accept\n\t\tip daddr @allowed4 accept\n\t\tcounter packets 0 bytes 0 reject\n\t}\n}\n' > "$TMP/listing-cond-accept"  # leak-allow: private-lan-ip egress filter ranges

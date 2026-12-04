@@ -8,7 +8,7 @@ set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fails=0
 passes=0
-check() { # name got want
+check() {
     if [ "$2" = "$3" ]; then passes=$((passes + 1)); echo "ok - $1"
     else fails=$((fails + 1)); echo "FAIL - $1: [$2] != [$3]"; fi
 }
@@ -16,9 +16,6 @@ fmode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }  # gnu-ok: BSD stat
 
 td=$(mktemp -d "${TMPDIR:-/tmp}/prov-read-test.XXXXXX") || { echo "FAIL: mktemp" >&2; exit 1; }
 trap '[ -n "${td:-}" ] && [ -d "$td" ] && rm -rf "$td"' EXIT
-# _prov_abs_path resolves the parent chain's symlinks (provenance.sh); resolve
-# td the same way so expected paths built from it match what gets recorded
-# when /tmp is a symlink (macOS: /tmp -> /private/tmp).
 td=$(cd -P "$td" && pwd -P) || { echo "FAIL: resolve td" >&2; exit 1; }
 export HOME="$td/home"
 mkdir -p "$HOME"
@@ -38,12 +35,10 @@ cd "$w" || exit 1
 
 ledger="$HIMMEL_PROVENANCE_DIR/provenance.jsonl"
 reset() { unset HIMMEL_PROVENANCE_IID _PROV_OWNS; rm -rf "$HIMMEL_PROVENANCE_DIR"; }
-u_for() { # --path P [--kind K] [--row R] -- prints the first matching fold unit
+u_for() {
     prov_read_units "$@" | head -n1
 }
-field() { printf '%s' "$1" | jq -r "$2"; } # unit-json jq-expr
-
-# ── load: missing / symlink / bad rows / not-install-begin / foreign / partial ──
+field() { printf '%s' "$1" | jq -r "$2"; }
 
 reset
 prov_read_load
@@ -63,8 +58,8 @@ reset
 prov_begin --iid S1 --writer t
 {
     printf 'not json at all\n'
-    printf '{}\n'          # object with no "op" -- still bad
-    printf '{"op":5}\n'    # op not a string -- still bad
+    printf '{}\n'
+    printf '{"op":5}\n'
 } >> "$ledger"
 prov_end ok
 prov_read_load
@@ -96,14 +91,11 @@ prov_read_cleanup
 reset
 prov_begin --iid P1 --writer t
 prov_record create file "$w/p.txt" --post-file "$here/provenance.sh"
-# no prov_end -- the session is left open
 prov_read_load
 check "partial: state stays ok" "$PROV_READ_STATE" "ok"
 check "partial: flag set" "$PROV_READ_PARTIAL" "1"
 prov_read_cleanup
 unset HIMMEL_PROVENANCE_IID _PROV_OWNS
-
-# ── fold: create->replace chain, noop never changes the fold ────────────────
 
 reset
 prov_begin --iid C1 --writer t
@@ -112,7 +104,7 @@ prov_record create file "$w/f.txt" --pre-absent --post-file "$w/f.txt" --scope u
 snap1=$(mktemp "$td/snap1.XXXXXX") || exit 1; cp "$w/f.txt" "$snap1"
 printf 'v2\n' > "$w/f.txt"
 prov_record replace file "$w/f.txt" --pre-file "$snap1" --backup --post-file "$w/f.txt" --scope user --class code
-prov_record noop file "$w/f.txt" --scope user --class code   # must not change the fold
+prov_record noop file "$w/f.txt" --scope user --class code
 prov_end ok
 prov_read_load
 u=$(u_for --path "$w/f.txt")
@@ -122,8 +114,6 @@ check "chain: eff_post is the replace's post" "$(field "$u" '.eff_post.sha')" "$
 check "chain: ops includes noop but does not reorder eff_pre/post" "$(field "$u" '.ops|join(",")')" "create,replace,noop"
 prov_read_cleanup
 rm -f "$snap1"
-
-# ── replace with backup: restore verdict + apply restores bytes, mode & sha ──
 
 reset
 prov_begin --iid R1 --writer t
@@ -141,8 +131,6 @@ check "restore: mode back to pre (0640)" "$(fmode "$w/r.txt")" "640"
 check "restore: sha verified" "$(prov_sha_file "$w/r.txt")" "$(field "$u" '.eff_pre.sha')"
 prov_read_cleanup
 rm -f "$snap2"
-
-# ── user-modified / already-absent ───────────────────────────────────────────
 
 reset
 prov_begin --iid M1 --writer t
@@ -166,9 +154,6 @@ u=$(u_for --path "$w/abs.txt")
 check "already-absent verdict" "$(prov_read_verdict "$u")" "keep already-absent"
 prov_read_cleanup
 
-# ── L == B -> keep already-base, and it is a RESOLVED unit
-#    (backup releasable), unlike keep user-modified which HOLDS its backup
-
 reset
 prov_begin --iid AB1 --writer t
 printf 'orig\n' > "$w/ab.txt"
@@ -176,7 +161,7 @@ snapAB=$(mktemp "$td/snapAB.XXXXXX") || exit 1; cp "$w/ab.txt" "$snapAB"
 printf 'newer\n' > "$w/ab.txt"
 prov_record replace file "$w/ab.txt" --pre-file "$snapAB" --backup --post-file "$w/ab.txt" --scope user --class code
 prov_end ok
-printf 'orig\n' > "$w/ab.txt"   # live reverted to exactly the pre-himmel base
+printf 'orig\n' > "$w/ab.txt"
 prov_read_load
 u=$(u_for --path "$w/ab.txt")
 check "L==B verdict: keep already-base" "$(prov_read_verdict "$u")" "keep already-base"
@@ -184,7 +169,6 @@ check "L==B: unit is resolved (backup releasable)" "$(prov_read_unit_resolved "$
 prov_read_cleanup
 rm -f "$snapAB"
 
-# control: keep user-modified must NOT be resolved -- its backup is held
 reset
 prov_begin --iid UM1 --writer t
 printf 'orig\n' > "$w/um.txt"
@@ -200,11 +184,6 @@ check "keep user-modified: unit NOT resolved (backup held)" "$(prov_read_unit_re
 prov_read_cleanup
 rm -f "$snapUM"
 
-# ── container-children -- an /env container with a
-#    user-added key and every governed child removed resolves surgical
-#    container-children; a kept child makes the container keep user-modified
-#    too (reports the child, not the container) ────────────────────────────
-
 reset
 CE1="$w/cenv1.json"
 printf '{}\n' > "$CE1"
@@ -212,11 +191,6 @@ prov_begin --iid CV1 --writer t
 prov_record create json-key "$CE1" --unit /env --post-json '{}' --scope user --class code
 prov_record create json-key "$CE1" --unit /env/HANDOVER_DIR --pre-absent --post-json '"/h/one"' --scope user --class code
 prov_end ok
-# HANDOVER_DIR is genuinely gone from the live file (actually reverted, not
-# merely a forward-looking "remove" verdict on a still-live value --
-# _provread_container_child_clean must see the child's
-# CURRENT state already reflect the revert, never accept the verdict string
-# alone as proof the action ran).
 printf '%s' '{"env":{"USER_ADDED":"x"}}' > "$CE1"
 prov_read_load
 ucontainer1=$(prov_read_units --path "$CE1" --kind json-key | jq -c 'select(.unit=="/env")')
@@ -224,12 +198,6 @@ check "container-children: all governed children clean -> surgical container-chi
     "$(prov_read_verdict "$ucontainer1")" "surgical container-children"
 prov_read_cleanup
 
-# codex-1: same fixture as CE1, but HANDOVER_DIR is still LIVE
-# at its post-install value -- its own verdict is "remove ours", a
-# forward-looking recommendation the purge scan has not yet executed (e.g.
-# uninstall.sh --skip-settings). A clean child must reflect an ACTUAL revert,
-# not just a verdict string, so the container must NOT resolve surgically
-# here -- it must fall through to keep user-modified, holding its backup.
 reset
 CE1B="$w/cenv1b.json"
 printf '{}\n' > "$CE1B"
@@ -258,8 +226,6 @@ check "container-children control: a kept child makes the container kept too" \
     "$(prov_read_verdict "$ucontainer2")" "keep user-modified"
 prov_read_cleanup
 
-# ── ungoverned: noop-only(preexisted) keep, noop-only(no flag) heuristic ────
-
 reset
 prov_begin --iid N1 --writer t
 prov_record noop file "$w/pre.txt" --field preexisted=true --scope user --class code
@@ -279,8 +245,6 @@ u=$(u_for --path "$w/nopre.txt")
 check "noop-only, no preexisted flag: verdict" "$(prov_read_verdict "$u")" "heuristic heuristic"
 prov_read_cleanup
 
-# ── create then later noop(preexisted=true) -- still ours ─────
-
 reset
 prov_begin --iid H1 --writer t
 printf 'x\n' > "$w/h.txt"
@@ -292,9 +256,6 @@ u=$(u_for --path "$w/h.txt")
 check "still governed by the create" "$(field "$u" .governed)" "true"
 check "verdict is remove ours, not kept" "$(prov_read_verdict "$u")" "remove ours"
 prov_read_cleanup
-
-# ── re-adopt -- the second install's noop(preexisted=true) json-key
-#    row (adopt.sh wire_handover_dir_luna) must not override the first install's create ──
 
 reset
 HS="$w/hsettings.json"
@@ -308,13 +269,11 @@ prov_record noop json-key "$HS" --unit /env/HANDOVER_DIR --pre-json '"/h/one"' -
 prov_end ok
 prov_read_load
 u=$(u_for --path "$HS")
-check "HIMMEL-3363 re-adopt json-key: one unit" "$(prov_read_units --path "$HS" | wc -l | tr -d ' ')" "1"
-check "HIMMEL-3363 re-adopt json-key: governed by the first install's create" "$(field "$u" .governed)" "true"
-check "HIMMEL-3363 re-adopt json-key: not noop-preexisted-only" "$(field "$u" .preexisted_only)" "false"
-check "HIMMEL-3363 re-adopt json-key: verdict is remove ours" "$(prov_read_verdict "$u")" "remove ours"
+check "re-adopt json-key: one unit" "$(prov_read_units --path "$HS" | wc -l | tr -d ' ')" "1"
+check "re-adopt json-key: governed by the first install's create" "$(field "$u" .governed)" "true"
+check "re-adopt json-key: not noop-preexisted-only" "$(field "$u" .preexisted_only)" "false"
+check "re-adopt json-key: verdict is remove ours" "$(prov_read_verdict "$u")" "remove ours"
 prov_read_cleanup
-
-# control: a lone noop(preexisted=true) json-key row (the operator chose the value) stays kept
 
 reset
 printf '%s' '{"env":{"HANDOVER_DIR":"/h/op"}}' > "$HS"
@@ -323,11 +282,9 @@ prov_record noop json-key "$HS" --unit /env/HANDOVER_DIR --pre-json '"/h/op"' --
 prov_end ok
 prov_read_load
 u=$(u_for --path "$HS")
-check "HIMMEL-3363 control: lone noop json-key is ungoverned" "$(field "$u" .governed)" "false"
-check "HIMMEL-3363 control: lone noop json-key verdict is keep noop-preexisted" "$(prov_read_verdict "$u")" "keep noop-preexisted"
+check "control: lone noop json-key is ungoverned" "$(field "$u" .governed)" "false"
+check "control: lone noop json-key verdict is keep noop-preexisted" "$(prov_read_verdict "$u")" "keep noop-preexisted"
 prov_read_cleanup
-
-# ── json-key remove with ~1 escaping ────────────────────────────────────────
 
 reset
 S1="$w/settings1.json"
@@ -344,8 +301,6 @@ prov_read_apply "$u" remove
 check "json-key ~1 escaping: key removed" "$(jq -c . "$S1")" '{"env":{}}'
 prov_read_cleanup
 
-# ── json-key remove + parent_created drops the now-empty parent
-# (the workspace-trust key: install created projects[<dir>] for it) ─────────
 reset
 C1="$w/claude1.json"
 printf '%s' '{"projects":{"/other":{"x":1},"/p":{"hasTrustDialogAccepted":true}}}' > "$C1"
@@ -359,7 +314,6 @@ prov_read_apply "$u" remove
 check "json-key remove + parent_created: empty parent dropped, siblings kept" "$(jq -c . "$C1")" '{"projects":{"/other":{"x":1}}}'
 prov_read_cleanup
 
-# control: parent_created=false -> the pre-existing (now empty) parent stays
 reset
 printf '%s' '{"projects":{"/p":{"hasTrustDialogAccepted":true}}}' > "$C1"
 prov_begin --iid P2 --writer t
@@ -372,7 +326,6 @@ prov_read_apply "$u" remove
 check "json-key remove control: parent not created by install is kept" "$(jq -c . "$C1")" '{"projects":{"/p":{}}}'
 prov_read_cleanup
 
-# control: parent_created=true but the parent still holds other keys -> kept
 reset
 printf '%s' '{"projects":{"/p":{"hasTrustDialogAccepted":true,"allowedTools":[]}}}' > "$C1"
 prov_begin --iid P3 --writer t
@@ -384,8 +337,6 @@ u=$(u_for --path "$C1")
 prov_read_apply "$u" remove
 check "json-key remove control: non-empty created parent is kept" "$(jq -c . "$C1")" '{"projects":{"/p":{"allowedTools":[]}}}'
 prov_read_cleanup
-
-# ── json-elem insert/remove + container_created deletes the empty container ─
 
 reset
 S2="$w/settings2.json"
@@ -405,8 +356,6 @@ check "json-elem insert: verdict" "$(prov_read_verdict "$u")" "remove ours"
 prov_read_apply "$u" remove
 check "json-elem remove + container_created: container key gone" "$(jq -c . "$S2")" '{"hooks":{}}'
 prov_read_cleanup
-
-# ── json-elem replace chain: pre.sha links to the previous post ────────────
 
 reset
 S3="$w/settings3.json"
@@ -428,16 +377,6 @@ check "json-elem replace chain: eff_post is the replace's post" "$(field "$u" '.
 check "json-elem replace chain: verdict (eff_pre absent -> ours)" "$(prov_read_verdict "$u")" "remove ours"
 prov_read_cleanup
 
-# ── json-elem nested (SessionStart-shaped): the tracked element lives one
-# level under a stanza's .hooks[], not at the top level of the unit's own
-# array -- e.g. wire-pretooluse-hooks.sh's --sessionstart writer records
-# elem_sha of the hook OBJECT while --unit /hooks/SessionStart points at the
-# stanza ARRAY. prov_read_current/apply used to scan ONLY the
-# top-level array, so a nested element always read ABSENT, its unit always
-# verdicted `keep already-absent`, and uninstall.sh's per-unit loop then
-# wrongly PROTECTED it (and, coarse-masked, skipped the whole hooks helper
-# too) -- caught live by test-e2e-symmetry.sh's SessionStart round trip.
-
 reset
 S4="$w/settings4.json"
 printf '{}\n' > "$S4"
@@ -453,13 +392,9 @@ u=$(u_for --path "$S4")
 check "json-elem nested: current finds the nested hook object" "$(prov_read_current "$u")" "$sssha"
 check "json-elem nested: verdict" "$(prov_read_verdict "$u")" "remove ours"
 prov_read_apply "$u" remove
-# container_created=true -> the now-empty SessionStart array is
-# dropped too, exactly like the flat branch (the VM round trip left
-# `"SessionStart": []` behind in user settings).
 check "json-elem nested: removed + empty wrapper stanza pruned + created container dropped" "$(jq -c . "$S4")" '{"hooks":{}}'
 prov_read_cleanup
 
-# control: no container_created (the array pre-existed) -> the empty array stays
 reset
 printf '{"hooks":{"SessionStart":[]}}\n' > "$S4"
 prov_begin --iid K2 --writer t
@@ -472,8 +407,6 @@ u=$(u_for --path "$S4")
 prov_read_apply "$u" remove
 check "json-elem nested control: pre-existing container kept (empty)" "$(jq -c . "$S4")" '{"hooks":{"SessionStart":[]}}'
 prov_read_cleanup
-
-# ── register: plugin ours vs preexisted, and prov_read_owned's TSV ─────────
 
 reset
 prov_begin --iid G1 --writer t
@@ -498,15 +431,6 @@ check "prov_read_owned: marketplace row" "$(grep -c "$(printf 'marketplace\thimm
 check "prov_read_owned: preexisted plugin excluded" "$(grep -c 'someone-elses@shop' "$ownedfile")" "0"
 prov_read_cleanup
 
-# ── plugin/marketplace live-identity verdict + prov_read_owned ──
-# The install-time read-back (install-plugins.sh's prov_register) recorded the
-# marketplace's LIVE identity at the moment of install: {source:directory,
-# path:/clone}. A user who later re-points the SAME marketplace name at a
-# different source (design §3.2/§3.3) must see BOTH the marketplace row and
-# every plugin it owns kept -- the plugin's own identity folds in the
-# marketplace's live token (§3.3), so the cascade needs no separate logic.
-# The control leaves the source untouched: both rows remove.
-
 reset
 mkdir -p "$HOME/.claude/plugins"
 mktfile="$HOME/.claude/plugins/known_marketplaces.json"
@@ -530,7 +454,6 @@ prov_read_load
 umkt=$(prov_read_units --kind marketplace | jq -c 'select(.unit=="himmel")')
 uplug=$(prov_read_units --kind plugin | jq -c 'select(.unit=="himmel-ops@himmel")')
 
-# repointed: the marketplace source now differs from what was recorded
 printf '{"himmel":{"source":{"source":"directory","path":"/elsewhere"}}}' > "$mktfile"
 check "S17 marketplace re-pointed: verdict" "$(prov_read_verdict "$umkt")" "keep user-modified"
 check "S17 plugin (cascade via re-pointed marketplace): verdict" "$(prov_read_verdict "$uplug")" "keep user-modified"
@@ -539,7 +462,6 @@ prov_read_owned "$ownedfile2"
 check "S17 prov_read_owned: re-pointed marketplace excluded" "$(grep -c 'himmel$' "$ownedfile2")" "0"
 check "S17 prov_read_owned: cascaded plugin excluded" "$(grep -c 'himmel-ops@himmel' "$ownedfile2")" "0"
 
-# control: the marketplace source still matches what install recorded
 printf '{"himmel":{"source":{"source":"directory","path":"/clone"}}}' > "$mktfile"
 check "S17 marketplace control (unchanged source): verdict" "$(prov_read_verdict "$umkt")" "remove ours"
 check "S17 plugin control (marketplace unchanged): verdict" "$(prov_read_verdict "$uplug")" "remove ours"
@@ -550,14 +472,6 @@ check "S17 prov_read_owned: control plugin included" "$(grep -c "$(printf 'plugi
 prov_read_cleanup
 rm -f "$mktfile" "$pfile"
 
-# ── dual-scope register rows fold SEPARATELY, not collapsed ────
-# install-plugins.sh runs project-scope then user-scope in the same round; each
-# writes its OWN register row for the same plugin id. Before the fix, group_key
-# ignored scope, so both rows folded into ONE unit whose .path came from the
-# FIRST row but whose .fields (cli_scope/project_path, feeding the live-identity
-# token) came from the LAST -- an internally inconsistent record that only ever
-# touched one scope's settings file at apply time. Each scope must fold, verdict
-# and apply on its OWN path.
 reset
 mkdir -p "$HOME/.claude/plugins"
 pfile2="$HOME/.claude/plugins/installed_plugins.json"
@@ -588,8 +502,6 @@ check "dual-scope: project unit verdicts remove ours" "$(prov_read_verdict "$upr
 check "dual-scope: user unit verdicts remove ours" "$(prov_read_verdict "$uuser")" "remove ours"
 prov_read_cleanup
 
-# control: legacy rows with NO .scope field at all still fold together exactly
-# as before -- the new key component defaults both to "" and does not split them.
 reset
 prov_begin --iid LEG1 --writer t
 {
@@ -601,8 +513,6 @@ prov_read_load
 check "legacy scope-less rows still fold into ONE unit" \
     "$(prov_read_units --kind plugin | jq -c 'select(.unit=="legacy-plugin@shop")' | wc -l | tr -d ' ')" "1"
 prov_read_cleanup
-
-# ── kind tool -> class-keep; class state -> skip ───────────────────────────
 
 reset
 prov_begin --iid T1 --writer t
@@ -623,8 +533,6 @@ u=$(u_for --kind tree)
 check "class state -> skip" "$(prov_read_verdict "$u")" "skip class-state"
 prov_read_cleanup
 
-# ── dry-run apply changes nothing ───────────────────────────────────────────
-
 reset
 prov_begin --iid D1 --writer t
 printf 'x\n' > "$w/dry.txt"
@@ -637,8 +545,6 @@ out=$(prov_read_apply "$u" remove --dry-run)
 check "dry-run apply: prints DRY" "$(printf '%s' "$out" | grep -c '^DRY: would remove')" "1"
 check "dry-run apply: file untouched" "$([ -f "$w/dry.txt" ] && prov_sha_file "$w/dry.txt")" "$before"
 prov_read_cleanup
-
-# ── session rows: only when ok, never create a missing ledger ──────────────
 
 reset
 prov_read_load
@@ -666,7 +572,6 @@ check "session end: op" "$(tail -n1 "$ledger" | jq -r .op)" "uninstall-end"
 check "session end: removed count" "$(tail -n1 "$ledger" | jq -r .removed)" "1"
 prov_read_cleanup
 
-# dry-mode session: no writes, counters still tracked
 reset
 prov_begin --iid SD1 --writer t
 printf 'x\n' > "$w/sd.txt"
@@ -681,8 +586,6 @@ prov_read_session_end ok
 check "dry session: no rows appended" "$(wc -l < "$ledger" | tr -d ' ')" "$n0"
 check "dry session: counter still incremented" "$PROV_READ_N_REMOVED" "1"
 prov_read_cleanup
-
-# ── prune_backups keeps a backup named by a failed outcome row ─────────────
 
 reset
 prov_begin --iid PB1 --writer t
@@ -709,11 +612,6 @@ check "prune_backups: failed unit's backup kept" "$([ -f "$bk1" ] && echo yes ||
 check "prune_backups: restored (clean) unit's backup removed" "$([ -f "$bk2" ] && echo yes || echo no)" "no"
 prov_read_cleanup
 rm -f "$snap3" "$snap4"
-
-# ── codex-7: prune_backups deletes ONLY removed/restored-referenced backups.
-#    A kept-outcome unit's backup and a backup no outcome row this session
-#    named at all (a leftover another run still needs) both survive; a
-#    restored-outcome unit's backup is gone. ───────────────────────────────
 
 reset
 prov_begin --iid PB2 --writer t
@@ -754,12 +652,6 @@ check "codex-7: restored-outcome unit's backup is deleted" "$([ -f "$bkr1" ] && 
 prov_read_cleanup
 rm -f "$snap6"
 
-# ── codex-3: a failed upstream jq must not truncate the JSON target. A
-#    json-key restore whose backup holds invalid JSON makes the
-#    `jq --argjson v "$val" ...` pipeline stage fail before it ever writes to
-#    stdout; _provread_atomic_write must refuse the resulting empty stdin
-#    rather than mv it over the real file. ──────────────────────────────────
-
 reset
 S6="$w/settings6.json"
 printf '{"env":{"K":"orig"}}\n' > "$S6"
@@ -778,12 +670,6 @@ check "codex-3: restore with invalid-json backup returns non-zero" "$rc6" "1"
 check "codex-3: target settings file byte-identical after the refused restore" "$(cat "$S6")" "$BEFORE6"
 prov_read_cleanup
 
-# ── R2-codex3: a backup whose BYTES were altered (not deleted, not invalid)
-#    must be caught by an eff_pre.sha comparison before it replaces the
-#    target -- a corrupted-but-readable backup must never overwrite a
-#    working file. Two halves: kind=file (sha checked before the mv) and
-#    kind=json-key (sha checked before the setpath splice). ─────────────────
-
 reset
 prov_begin --iid FR1 --writer t
 printf 'orig\n' > "$w/fr.txt"; chmod 640 "$w/fr.txt"
@@ -794,7 +680,7 @@ prov_end ok
 prov_read_load
 u=$(u_for --path "$w/fr.txt")
 bkfr=$(field "$u" '.eff_pre.backup')
-printf 'tampered\n' > "$bkfr"   # still a readable file, wrong bytes/sha
+printf 'tampered\n' > "$bkfr"
 BEFORE_FR=$(cat "$w/fr.txt")
 prov_read_apply "$u" restore
 rcfr=$?
@@ -813,20 +699,13 @@ printf '%s' '{"env":{"K":"new"}}' > "$S8"
 prov_read_load
 u=$(u_for --path "$S8")
 bkjk=$(field "$u" '.eff_pre.backup')
-printf '%s' '"tampered"' > "$bkjk"   # valid JSON, but not the recorded pre-value
+printf '%s' '"tampered"' > "$bkjk"
 BEFORE_JK=$(cat "$S8")
 prov_read_apply "$u" restore
 rcjk=$?
 check "R2-codex3: json-key restore with corrupted (wrong-value) backup returns non-zero" "$rcjk" "1"
 check "R2-codex3: json-key target byte-identical after the refused restore" "$(cat "$S8")" "$BEFORE_JK"
 prov_read_cleanup
-
-# ── the json-elem restore hashes the backup against
-#    eff_pre.sha (prov_sha_json, the writer's element hasher) BEFORE the splice,
-#    exactly like the file and json-key halves above. A valid-JSON backup with
-#    the wrong element must leave the target byte-identical; an untouched
-#    backup must still restore (control -- the check may not reject the
-#    legitimate backup). ─────────────────────────────────────────────────────
 
 reset
 S9="$w/settings9.json"
@@ -842,23 +721,19 @@ prov_read_load
 u=$(u_for --path "$S9")
 bkje=$(field "$u" '.eff_pre.backup')
 cp -p "$bkje" "$td/je1.bk.orig"
-printf '%s' '{"cmd":"tampered"}' > "$bkje"   # valid JSON, but not the recorded pre-element
+printf '%s' '{"cmd":"tampered"}' > "$bkje"
 BEFORE_JE=$(cat "$S9")
 prov_read_apply "$u" restore
 rcje=$?
-check "HIMMEL-3386 (1): json-elem restore with corrupted (wrong-element) backup returns non-zero" "$rcje" "1"
-check "HIMMEL-3386 (1): json-elem target byte-identical after the refused restore" "$(cat "$S9")" "$BEFORE_JE"
+check "(1): json-elem restore with corrupted (wrong-element) backup returns non-zero" "$rcje" "1"
+check "(1): json-elem target byte-identical after the refused restore" "$(cat "$S9")" "$BEFORE_JE"
 cp -p "$td/je1.bk.orig" "$bkje"
 prov_read_apply "$u" restore
 rcje2=$?
-check "HIMMEL-3386 (1) control: json-elem restore with the untouched backup succeeds" "$rcje2" "0"
-check "HIMMEL-3386 (1) control: json-elem target holds the pre-element after the restore" "$(jq -c . "$S9")" '{"hooks":{"PreToolUse":[{"cmd":"pre"}]}}'
+check "(1) control: json-elem restore with the untouched backup succeeds" "$rcje2" "0"
+check "(1) control: json-elem target holds the pre-element after the restore" "$(jq -c . "$S9")" '{"hooks":{"PreToolUse":[{"cmd":"pre"}]}}'
 prov_read_cleanup
 rm -f "$td/je1.bk.orig"
-
-# ── the json-elem fold ORs container_created across the
-#    chain. The insert created the container; a later replace row that does
-#    not repeat the flag must not make the removal forget it. ────────────────
 
 reset
 S10="$w/settings10.json"
@@ -874,12 +749,10 @@ prov_end ok
 printf '%s' '{"hooks":{"PreToolUse":[{"cmd":"b"}]}}' > "$S10"
 prov_read_load
 u=$(u_for --path "$S10")
-check "HIMMEL-3386 (3): folded chain carries container_created from the insert row" "$(field "$u" '.fields.container_created // false')" "true"
+check "(3): folded chain carries container_created from the insert row" "$(field "$u" '.fields.container_created // false')" "true"
 prov_read_apply "$u" remove
-check "HIMMEL-3386 (3): remove drops the container the insert created" "$(jq -c . "$S10")" '{"hooks":{}}'
+check "(3): remove drops the container the insert created" "$(jq -c . "$S10")" '{"hooks":{}}'
 prov_read_cleanup
-
-# control: no row in the chain set container_created -> the empty container is left alone
 
 reset
 S11="$w/settings11.json"
@@ -893,14 +766,10 @@ prov_end ok
 printf '%s' '{"hooks":{"PreToolUse":[{"cmd":"b"}]}}' > "$S11"
 prov_read_load
 u=$(u_for --path "$S11")
-check "HIMMEL-3386 (3) control: no container_created anywhere in the chain -> flag absent" "$(field "$u" '.fields.container_created // false')" "false"
+check "(3) control: no container_created anywhere in the chain -> flag absent" "$(field "$u" '.fields.container_created // false')" "false"
 prov_read_apply "$u" remove
-check "HIMMEL-3386 (3) control: remove leaves the empty container" "$(jq -c . "$S11")" '{"hooks":{"PreToolUse":[]}}'
+check "(3) control: remove leaves the empty container" "$(jq -c . "$S11")" '{"hooks":{"PreToolUse":[]}}'
 prov_read_cleanup
-
-# ── prune_backups matches WHOLE newline-delimited entries.
-#    A finished backup `foo.bak.extra` must not authorise deleting `foo.bak`
-#    (its name is only a prefix of the finished one). ─────────────────────────
 
 reset
 prov_begin --iid PB4 --writer t
@@ -914,13 +783,9 @@ printf 'b\n' > "$pbdir/foo.bak.extra"
 prov_read_outcome restored '{}' ours "$pbdir/foo.bak.extra"
 prov_read_session_end ok
 prov_read_prune_backups
-check "HIMMEL-3386 (4): finished foo.bak.extra is deleted" "$([ -f "$pbdir/foo.bak.extra" ] && echo yes || echo no)" "no"
-check "HIMMEL-3386 (4): foo.bak (only a prefix of the finished name) survives" "$([ -f "$pbdir/foo.bak" ] && echo yes || echo no)" "yes"
+check "(4): finished foo.bak.extra is deleted" "$([ -f "$pbdir/foo.bak.extra" ] && echo yes || echo no)" "no"
+check "(4): foo.bak (only a prefix of the finished name) survives" "$([ -f "$pbdir/foo.bak" ] && echo yes || echo no)" "yes"
 prov_read_cleanup
-
-# ── codex-11: prov_read_drop_env_if_ours requires an EXPLICIT
-#    eff_pre.state=="absent" -- a governed /env unit with NO recorded pre
-#    (eff_pre null) must NOT be treated as himmel's own and dropped. ───────
 
 reset
 S7="$w/settings7.json"
@@ -932,12 +797,6 @@ prov_read_load
 prov_read_drop_env_if_ours "$S7"
 check "codex-11: /env with no recorded eff_pre.state is kept, not dropped" "$(jq -r 'has("env")' "$S7")" "true"
 prov_read_cleanup
-
-# ── F1 (parent review): a fold failure must fail closed, not leave "ok" with
-#    an empty fold. A second row on the same unit with a non-object "pre" is
-#    a valid JSON object with a string .op (passes program 1's is_row check
-#    and the artifact-op select) but breaks presha()'s `r.pre.state` lookup
-#    inside eff_pre_of's chain walk (only triggered with >=2 rows in a unit).
 
 reset
 prov_begin --iid F1 --writer t
@@ -951,11 +810,6 @@ check "F1: fold failure -> reason" "$PROV_READ_REASON" "the ledger could not be 
 check "F1: fold failure -> fold left empty" "$(prov_read_units | wc -l | tr -d ' ')" "0"
 prov_read_cleanup
 
-# ── F2 (parent review): a governed unit with NO recorded pre (eff_pre null,
-#    never written because no --pre-* flag was given) must NOT be treated as
-#    an explicit "{state:absent}" -- only the latter may yield "remove ours".
-#    Missing pre + no backup falls through to "keep no-backup". ────────────
-
 reset
 prov_begin --iid F2 --writer t
 printf 'f2\n' > "$w/f2.txt"
@@ -966,12 +820,6 @@ u=$(u_for --path "$w/f2.txt")
 check "F2: eff_pre is null, not an absent object" "$(field "$u" '.eff_pre')" "null"
 check "F2: verdict is keep no-backup, not remove" "$(prov_read_verdict "$u")" "keep no-backup"
 prov_read_cleanup
-
-# ── register verdicts check live identity ──────────────────
-#    A stub `qmd` first on PATH answers `collection show <name>` with
-#    QMD_STUB_PATH (or exits QMD_STUB_RC, or says "Collection not found" when
-#    QMD_STUB_ABSENT is set); BUN_INSTALL has no qmd.js, so
-#    qmd_cmd always falls back to it.
 
 mkdir -p "$td/bin"
 cat > "$td/bin/qmd" <<'STUB'
@@ -988,11 +836,9 @@ chmod 755 "$td/bin/qmd"
 _s16_path_save="$PATH"
 export PATH="$td/bin:$PATH" BUN_INSTALL="$td/no-bun" QMD_STUB_LOG="$td/qmd.log"
 unset QMD_STUB_RC
-# the identity token for luna at /vaultA, computed independently of the lib
 tok_a=$(printf 'collection\nluna\n/vaultA\n**/*.md' | _prov_sha256)
 col_unit() { prov_read_units --kind collection | jq -c 'select(.unit=="luna")'; }
 
-# (a) + control: an identity row whose recorded token is /vaultA's
 reset
 prov_begin --iid S16A --writer t
 prov_record register collection - --unit luna --post-text "$tok_a" --scope machine --class code \
@@ -1016,7 +862,6 @@ check "S16: collection gone -> keep already-absent" "$(prov_read_verdict "$u")" 
 unset QMD_STUB_ABSENT
 prov_read_cleanup
 
-# (c) the registrar cannot be asked
 reset
 prov_begin --iid S16C --writer t
 prov_record register collection - --unit luna --post-text "$tok_a" --scope machine --class code \
@@ -1029,8 +874,6 @@ check "S16 (c): qmd exits 127 -> keep identity-unreadable" "$(prov_read_verdict 
 unset QMD_STUB_RC
 prov_read_cleanup
 
-# a re-run that appends a preexisted=true row reading the user's /vaultB
-# identity must NOT make /vaultB himmel's: only preexisted=false rows count
 reset
 tok_b=$(printf 'collection\nluna\n/vaultB\n**/*.md' | _prov_sha256)
 prov_begin --iid S16R --writer t
@@ -1046,7 +889,6 @@ check "S16: a later preexisted=true row never joins ours_ids" "$(field "$u" '.ou
 check "S16: ... so the user's /vaultB still reads keep user-modified" "$(prov_read_verdict "$u")" "keep user-modified"
 prov_read_cleanup
 
-# (b) legacy collection row: post.sha = sha(path arg), no identity_v
 reset
 prov_begin --iid S16B --writer t
 prov_record register collection - --unit luna --post-text /vaultA --scope machine --class code \
@@ -1070,8 +912,6 @@ check "S16 (b): legacy row, qmd unreadable -> keep identity-unreadable" "$(prov_
 unset QMD_STUB_RC
 prov_read_cleanup
 
-# (b) a later legacy preexisted=true row recording the user's /vaultB path
-# must not become the salvage reference: only rows himmel created count
 reset
 prov_begin --iid S16BR --writer t
 prov_record register collection - --unit luna --post-text /vaultA --scope machine --class code \
@@ -1090,8 +930,6 @@ QMD_STUB_PATH=/vaultA
 check "S16 (b): legacy preexisted=true row, live /vaultA -> remove ours" "$(prov_read_verdict "$u")" "remove ours"
 prov_read_cleanup
 
-# (d) legacy plugin / marketplace / job rows: remove by name, flagged
-# (e) the unit register row defers to its companion file row
 reset
 prov_begin --iid S16D --writer t
 prov_record register plugin - --unit p@m --scope user --class state --field preexisted=false --field cli_scope='"user"'
@@ -1106,7 +944,6 @@ check "S16 (d): legacy job -> remove ours-unverified" "$(prov_read_verdict "$(pr
 check "S16 (e): unit register row -> skip delegated-file-row" "$(prov_read_verdict "$(prov_read_units --kind unit)")" "skip delegated-file-row"
 prov_read_cleanup
 
-# Q4: git-hook is no longer a register kind -- a row of it is never "ours"
 reset
 prov_begin --iid S16G --writer t
 prov_record register git-hook - --unit pre-commit --scope clone --class code --field preexisted=false
@@ -1116,7 +953,6 @@ check "S16 Q4: git-hook is not a register kind (ours is null)" "$(field "$(prov_
 check "S16 Q4: git-hook is never removed by name" "$(prov_read_verdict "$(prov_read_units --kind git-hook)")" "keep already-absent"
 prov_read_cleanup
 
-# the identity cache lives beside the fold file and prov_read_cleanup drops it
 reset
 prov_begin --iid S16K --writer t
 prov_record register collection - --unit luna --post-text "$tok_a" --scope machine --class code \
@@ -1129,10 +965,6 @@ check "S16: the identity cache sits beside the fold" "$([ -d "$_s16_fold.identit
 prov_read_cleanup
 check "S16: prov_read_cleanup removes the identity cache" "$([ -e "$_s16_fold.identity.d" ] && echo yes || echo no)" "no"
 export PATH="$_s16_path_save"
-
-# ── the fold carries eff_snap; prune deletes a resolved
-#    unit's .ours snapshot with its backup. A snap is a top-level row key, so
-#    it must not leak into .fields. ─────────────────────────────────────────
 
 reset
 prov_begin --iid SN1 --writer t
@@ -1168,7 +1000,6 @@ check "S2c prune: kept unit's .ours snapshot survives" "$([ -f "$snsk" ] && echo
 prov_read_cleanup
 rm -f "$snap7"
 
-# a later replace row's snap supersedes an earlier one in the fold
 reset
 prov_begin --iid SN2 --writer t
 printf 'v1\n' > "$w/sv.txt"
@@ -1184,9 +1015,6 @@ check "S2c fold: eff_snap follows the LAST row that produced eff_post" \
 prov_read_cleanup
 rm -f "$snap8"
 
-# A legitimate row can carry a non-object eff_pre (`false`); a bare
-# `.eff_pre.backup` is a jq type error there, which used to drop the kept unit
-# from the reconcile report's counts and its NEEDS YOU list.
 reset
 prov_begin --iid EPF --writer t
 printf 'e-new\n' > "$w/ef.txt"
@@ -1202,8 +1030,6 @@ check "S3: a kept unit with eff_pre:false still reaches the report's NEEDS YOU" 
 check "S3: ... and its entry names the path and reason" "$(printf '%s\n' "$rep_ef" | grep -c -F "$w/ef.txt  file  changed since install")" "1"
 prov_read_cleanup
 
-# A recorded backup that is gone must not get a diff/cp
-# recovery command that cannot work; the report says it is unavailable instead.
 reset
 prov_begin --iid EPM --writer t
 printf 'm-old\n' > "$w/mb.txt"
@@ -1227,9 +1053,6 @@ check "S3: ... and the report says the backup is unavailable" "$(printf '%s\n' "
 prov_read_cleanup
 rm -f "$mb_snap"
 
-# ── kind block -- current / verdict / apply ────────────────
-# The block is installed by the REAL writer, so the fold sees exactly the row an
-# install records. blk_setup <file> [<pre-text>] leaves one loaded block unit in $ub.
 tpl="$here/../../docs/setup/user-scope-claude-md-template.md"
 blk_setup() {
     reset

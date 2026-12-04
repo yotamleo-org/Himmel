@@ -14,8 +14,4 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { resolveBash } = require(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'hooks', 'run-hook-with-bash.js'));
 
-// Falls back to the bare 'bash' command (matches run-hook-with-bash.js's own
-// fail-open-to-nothing shape is NOT replicated here — a null resolution on a
-// non-Windows CI box just means "use whatever bash is on PATH", which is
-// correct there since the WSL-alias problem is Windows-only).
 export const BASH_BIN = resolveBash() || 'bash';

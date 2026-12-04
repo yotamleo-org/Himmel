@@ -59,9 +59,7 @@ SKIPN=0
 CASE_FAILS=0
 CASE=""
 
-# ── assertions ──────────────────────────────────────────────────────────
-
-check() { # check <description> <command...>
+check() {
     local d=$1
     shift
     if ! "$@"; then
@@ -79,8 +77,6 @@ file_mode() { stat -c %a "$1" 2> /dev/null || stat -f %Lp "$1"; } # gnu-ok: GNU 
 file_has() { grep -qF -- "$2" "$1" 2>/dev/null; }
 file_lacks() { ! grep -qF -- "$2" "$1" 2>/dev/null; }
 
-# ── fixture ─────────────────────────────────────────────────────────────
-
 new_case() {
     CASE=$1
     CASE_FAILS=0
@@ -88,7 +84,6 @@ new_case() {
     mkdir -p "$T/home" "$T/tmp dir" "$T/bin" "$T/tg" "$T/units" "$T/root"
     cp "$HERE"/tests/shims/* "$T/bin/"
     echo Linux > "$T/uname"
-    # a clock the sleep shim moves: a ten-minute wait ends in a few reads (see the date shim)
     date +%s > "$T/clock"
     echo 60 > "$T/clock.step"
     ROOT=$T/root
@@ -115,28 +110,26 @@ mk_root() {
     printf '// stub: the bun shim answers for setup.ts\n' > "$ROOT/scripts/peer-bridge/setup.ts"
 }
 
-# A canary token: <id>:<35 url-safe chars>. Never a real credential.
 mk_token() {
     printf '%s:CNRY%s' "$1" "$(head -c 1024 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9_-' | head -c 31)"
 }
 
-set_getme() { # set_getme <id> <username>
+set_getme() {
     printf '{"ok":true,"result":{"id":%s,"is_bot":true,"username":"%s"}}' "$1" "$2" > "$T/tg/getMe.json"
 }
 
-set_item() { # set_item <id> <severity> [detail]
+set_item() {
     local f=$T/items.json
     [ -f "$f" ] || echo '{}' > "$f"
     jq --arg id "$1" --arg s "$2" --arg d "${3:-}" '.[$id] = {severity: $s, detail: $d}' "$f" > "$f.new" && mv "$f.new" "$f"
 }
 
-feed() { # feed <line>...: the lines the human types, one per prompt
+feed() {
     : > "$T/in"
     local l
     for l in "$@"; do printf '%s\n' "$l" >> "$T/in"; done
 }
 
-# Hash every file and list every path under the fixture HOME: the I4 artifact set and more.
 snapshot_stores() {
     SNAP=$(cd "$HOME_FIX" && { find . | sort; find . -type f -exec cksum {} + 2>/dev/null | sort; })
 }
@@ -146,9 +139,6 @@ assert_stores_unchanged() {
     check "no file under HOME changed" eq "$SNAP" "$after"
 }
 
-# ── the runner ──────────────────────────────────────────────────────────
-
-# last_line <file>: the last non-blank line.
 last_line() { grep -v '^[[:space:]]*$' "$1" | tail -n 1; }
 
 expect_contract() {
@@ -211,7 +201,6 @@ run_sut() {
     envs=(env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u TELEGRAM_ENV "HOME=$HOME_FIX" "PATH=$T/bin:$pbase" "RST=$T" "RST_REAL_BUN=$REAL_BUN" "TMPDIR=$T/tmp dir" TERM=dumb)
     local i
     for i in $inj $RUN_ENV; do envs[${#envs[@]}]=$i; done
-    # the SUT runs under the same bash as this suite, so a 3.2 run of the suite is a 3.2 run of the SUT
     envs[${#envs[@]}]=$BASH
     envs[${#envs[@]}]=$ROOT/scripts/remote-setup/$RUN_SCRIPT
     for i in "$@"; do envs[${#envs[@]}]=$i; done
@@ -247,7 +236,7 @@ run_sut() {
     fi
 }
 
-run_drive() { # run_drive [run_sut options] <stdin-file> <lib function> [args]
+run_drive() {
     RUN_SCRIPT=tests/drive.sh
     RUN_ENV="RS_LIB=$ROOT/scripts/remote-setup/lib.sh"
     run_sut "$@"
@@ -255,8 +244,6 @@ run_drive() { # run_drive [run_sut options] <stdin-file> <lib function> [args]
     RUN_ENV=""
 }
 
-# Every writing subcommand refuses, exit 3 with a FIX, and writes nothing, whatever way the
-# guard is tripped (I2). 4 subcommands x 4 ways = 16 cases, plus a positive control.
 case_guard_matrix_every_writer() {
     local sub mode
     feed "$(mk_token 5000000001)"
@@ -275,7 +262,6 @@ case_guard_matrix_every_writer() {
             assert_stores_unchanged
         done
     done
-    # positive control: with nothing tripped the guard stays quiet and the run goes on
     run_sut "$T/in" away
     check "control: the guard lets a clean terminal through" has "$LAST" "later update"
 }
@@ -341,8 +327,6 @@ case_contract_rows_every_subcommand() {
         done
     done
 }
-# One contract row: a subcommand under one situation. run_sut itself checks the contract; a
-# situation that cannot happen for a subcommand (status never calls Telegram) is a skip.
 contract_row() {
     local sub=$1 row=$2
     rm -f "$T/himmelctl.fail" "$T/items.json" "$T/items.omit"
@@ -440,7 +424,7 @@ case_curl_argv_is_exact() {
     local tok line n=0
     tok=$(mk_token 5000000002)
     run_drive --no-tty "$T/in" rs_getme
-    : # run again with the token so a call really happens
+    :
     RUN_SCRIPT=tests/drive.sh
     RUN_ENV="RS_LIB=$ROOT/scripts/remote-setup/lib.sh DRIVE_TOKEN=$tok"
     run_sut --no-tty "$T/in" rs_getme
@@ -482,7 +466,6 @@ case_tg_429_waits_retry_after_once() {
     check "a 429 then an ok answer succeeds" eq "$RC" 0
     check "it waited retry_after once" eq "$(grep -c '^sleep 3$' "$T/sleep.log")" 1
     check "it asked twice" eq "$(wc -l < "$T/curl.argv" | tr -d ' ')" 2
-    # a second 429 is a FIX naming the wait, never a loop
     rm -f "$T/tg/getMe.n" "$T/tg/getMe.2.json" "$T/sleep.log" "$T/curl.argv"
     printf '{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":3}}' > "$T/tg/getMe.json"
     rm -f "$T/tg/getMe.1.json"
@@ -503,9 +486,8 @@ case_outside_checkout_gives_cd_fix() {
     check "status too" has "$LAST" "run this from your himmel folder: cd "
 }
 
-part_field() { jq -r ".parts[$1].$2" "$T/out"; } # part_field <index 0-3> <field>
+part_field() { jq -r ".parts[$1].$2" "$T/out"; }
 
-# A fixture whose lib ships one more item, so a part beyond part 1 is live.
 ship_item() {
     sed "s/^RS_ITEMS_SHIPPED=\"\(.*\)\"/RS_ITEMS_SHIPPED=\"\1 $1\"/" "$HERE/lib.sh" > "$ROOT/scripts/remote-setup/lib.sh"
 }
@@ -521,13 +503,11 @@ case_status_skips_unshipped_parts() {
     check "part 4 is live since remote-peer ships" eq "$(part_field 3 state)" ok
     check "a skipped part does not fail status" eq "$(jq -r .ok "$T/out")" true
     check "himmelctl was asked only for the shipped parts' items" eq "$(grep '^status' "$T/himmelctl.calls")" "status --items bridge-health,bridge-persistence,distinct-tokens,remote-peer --json"
-    # the shape of one part
     check "a part has name, detail, command, guide" eq "$(jq -r '.parts[0] | [has("name"), has("detail"), has("command"), has("guide")] | all' "$T/out")" true
     check "an ok part has no next command" eq "$(part_field 0 command)" null
 }
 
 case_status_na_counts_not_ok() {
-    # nothing set up: every item n/a. n/a is not ok; skipped parts are not counted.
     run_sut --json "$T/in" status --json
     check "exit 3" eq "$RC" 3
     check "part 1 is not set" eq "$(part_field 0 state)" "not set"
@@ -537,7 +517,6 @@ case_status_na_counts_not_ok() {
     run_sut --no-tty "$T/in" status
     check "text mode: exit 3" eq "$RC" 3
     check "text mode: names the part and the command" has "$LAST" "part 1 (Main bot) is not set up. Run: bash scripts/remote-setup/remote-setup.sh bot"
-    # one item red, the rest green: partial, and the FIX names the item
     all_green
     set_item bridge-health red "getMe refused"
     run_sut --json "$T/in" status --json
@@ -548,13 +527,11 @@ case_status_na_counts_not_ok() {
 
 case_status_part_prereq_message() {
     set_item remote-peer red "poller stopped"
-    # part 1 not ok: part 4 says to do part 1 first and offers no command
     run_sut --json "$T/in" status --json
     check "part 4 is live" eq "$(part_field 3 state)" partial
     check "part 4 detail" eq "$(part_field 3 detail)" "do part 1 first"
     check "part 4 has no command" eq "$(part_field 3 command)" null
     check "himmelctl was asked for the peer item too" has "$(grep '^status' "$T/himmelctl.calls" | tail -n 1)" "remote-peer"
-    # part 1 ok: part 4 offers its own command
     all_green
     set_item remote-peer red "poller stopped"
     run_sut --json "$T/in" status --json
@@ -590,7 +567,6 @@ case_status_json_on_item_failure() {
     check "part 1 carries the error" has "$(part_field 0 error)" "himmelctl"
     check "part 1 offers no command" eq "$(part_field 0 command)" null
     check "overall not ok" eq "$(jq -r .ok "$T/out")" false
-    # an item missing from the answer is an error too
     rm -f "$T/himmelctl.fail"
     all_green
     echo "distinct-tokens" > "$T/items.omit"
@@ -610,8 +586,6 @@ case_status_json_never_appends_done_line() {
     check "the FIX line is on stderr" has "$ERR" "FIX: part 1"
 }
 
-# Status computes nothing itself: with every source a direct reader could use made unreadable
-# or absent, it still shows exactly what himmelctl says (I8).
 case_status_reads_no_daemon_log_peers_json_or_mode() {
     local q=$HOME_FIX/handovers/bypass-queue d=$HOME_FIX/.config/himmel/peer-bridge
     mkdir -p "$q" "$d"
@@ -627,7 +601,6 @@ case_status_reads_no_daemon_log_peers_json_or_mode() {
     chmod 700 "$d"
     check "status still answers" eq "$RC" 0
     check "and shows himmelctl's words" has "$(part_field 0 detail)" "ONLY-FROM-HIMMELCTL"
-    # a different answer from himmelctl moves the output, so the output is himmelctl's
     set_item bridge-health red "A-DIFFERENT-ANSWER"
     run_sut --json "$T/in" status --json
     check "a changed himmelctl answer changes the output" has "$(part_field 0 detail)" "A-DIFFERENT-ANSWER"
@@ -638,7 +611,7 @@ STORE_FILE() { printf '%s' "$HOME_FIX/.claude/channels/telegram/.env"; }
 ACCESS_FILE() { printf '%s' "$HOME_FIX/.claude/channels/telegram/access.json"; }
 BOTS_FILE() { printf '%s' "$HOME_FIX/.himmel/remote-setup/bots.json"; }
 
-seed_store() { # seed_store <token>: a main token already in the bridge store
+seed_store() {
     mkdir -p "$(CHANNEL_DIR)"
     printf 'TELEGRAM_BOT_TOKEN=%s\n' "$1" > "$(STORE_FILE)"
     chmod 600 "$(STORE_FILE)"
@@ -646,8 +619,7 @@ seed_store() { # seed_store <token>: a main token already in the bridge store
 seed_access() { mkdir -p "$(CHANNEL_DIR)"; printf '{"allowFrom":["%s"]}\n' "$1" > "$(ACCESS_FILE)"; }
 seed_bots() { mkdir -p "$HOME_FIX/.himmel/remote-setup"; printf '%s' "$1" > "$(BOTS_FILE)"; }
 
-# What the bun shim answers for onboard.ts: the nonce line, then the offer for a private chat.
-set_onboard() { # set_onboard <from-id> [label]
+set_onboard() {
     {
         printf '[onboard] send this exact text to the bot (DM or an allowed group) to onboard: onboard-abcd1234\n'
         printf '[onboard] this only REPORTS chat/user ids; access.json is NOT written automatically.\n'
@@ -659,9 +631,7 @@ set_onboard() { # set_onboard <from-id> [label]
 onboard_calls() { [ -f "$T/onboard.calls" ] && wc -l < "$T/onboard.calls" | tr -d ' ' || echo 0; }
 curl_methods() { sed -n 's#^url = ".*/bot[^/]*/\(.*\)"$#\1#p' "$T/curl.stdin" 2> /dev/null | sort | uniq -c | tr -s ' ' | tr '\n' ';'; }
 
-# The secret half of a canary may appear only in the store, the stdin file the suite wrote, and
-# the stdin config the curl shim recorded (in real use that config goes down a pipe).
-assert_secret_only_in_store() { # assert_secret_only_in_store <token>
+assert_secret_only_in_store() {
     local secret=${1#*:} leaks f
     leaks=""
     while IFS= read -r f; do
@@ -709,7 +679,6 @@ case_bot_notice_id_as_main_refuses() {
     check "exit 3" eq "$RC" 3
     check "says it is already the notice bot" has "$LAST" "already your notice bot"
     assert_stores_unchanged
-    # an id a half-finished setup step reserved counts as taken too
     seed_bots '{"notice":{"id":"555","username":"notice_bot","pending":true}}'
     snapshot_stores
     run_sut "$T/in" bot
@@ -729,7 +698,6 @@ case_bot_different_id_without_replace_refuses() {
     check "exit 3" eq "$RC" 3
     check "names --replace" has "$LAST" "--replace"
     assert_stores_unchanged
-    # with --replace the different bot is accepted
     feed "$new"
     set_onboard 777
     run_sut "$T/in" bot --replace
@@ -813,9 +781,8 @@ case_bot_post_write_distinct_tokens_failure_restores_previous() {
     check "fresh: the token was removed again" file_lacks "$(STORE_FILE)" "${new#*:}"
 }
 
-# When the rollback write itself fails the FIX must say so, never "restored".
 case_bot_post_write_restore_failure_is_not_reported_as_restored() {
-    if [ "$(id -u)" = 0 ]; then SKIPN=$((SKIPN + 1)); return 0; fi # root ignores a read-only directory
+    if [ "$(id -u)" = 0 ]; then SKIPN=$((SKIPN + 1)); return 0; fi
     local old new
     old=$(mk_token 111)
     new=$(mk_token 111)
@@ -831,7 +798,6 @@ case_bot_post_write_restore_failure_is_not_reported_as_restored() {
     check "it does not claim the previous token was restored" lacks "$LAST" "was restored"
     check "it says the previous token could not be put back" has "$LAST" "could NOT be put back"
     check "and the new token really is still saved" file_has "$(STORE_FILE)" "$new"
-    # a fresh station: the same honesty when the new token cannot be removed
     rm -rf "$HOME_FIX/.claude"
     feed "$new"
     run_sut "$T/in" bot
@@ -840,7 +806,6 @@ case_bot_post_write_restore_failure_is_not_reported_as_restored() {
     check "fresh: it says the token could not be removed" has "$LAST" "could NOT be removed again"
 }
 
-# A hand-edited store may quote the value; pressing Enter must reuse it without the quotes.
 case_bot_enter_reuses_a_quoted_stored_token() {
     local tok
     tok=$(mk_token 111)
@@ -922,7 +887,6 @@ case_bot_existing_access_json_other_id_fixes_unchanged() {
     check "exit 3" eq "$RC" 3
     check "says access.json lists another account" has "$LAST" "different Telegram account"
     check "access.json is unchanged" eq "$(cksum < "$(ACCESS_FILE)")" "$before"
-    # the same id passes pairing: no paste line, straight on
     set_onboard 111
     all_green
     feed "$(mk_token 222)"
@@ -983,7 +947,6 @@ case_bot_rerun_with_an_allowlist_never_pairs() {
     check "access.json present: DONE" starts "$LAST" "DONE: bot"
     check "still zero onboard calls" eq "$(onboard_calls)" 0
     check "still no getUpdates" lacks "$(curl_methods)" "getUpdates"
-    # positive control: pasting the token does pair, exactly once
     rm -f "$(ACCESS_FILE)"
     feed "$tok"
     run_sut "$T/in" bot
@@ -997,7 +960,6 @@ case_bot_canary_token_absent_everywhere() {
     feed "$tok"
     run_sut "$T/in" bot
     check "a revoked token is a FIX" eq "$RC" 3
-    # then the two-run path
     set_getme 111 cand_bot
     set_onboard 777
     feed "$tok"
@@ -1043,7 +1005,6 @@ case_bot_inputs_are_only_the_g2_set() {
     feed "$tok" "EXTRA-LINE-NOBODY-ASKED-FOR"
     run_sut "$T/in" bot
     check "exactly one prompt in the whole run" eq "$(grep -c 'Paste the bot token' "$T/out")" 1
-    # structural: the token prompt is the only place the part reads the keyboard
     body=$(sed -n '/^cmd_bot()/,/^}/p' "$HERE/remote-setup.sh")
     check "cmd_bot has a body to read" test -n "$body"
     check "cmd_bot reads input only through rs_secret" eq "$(printf '%s\n' "$body" | grep -cE '(^|[[:space:];|&(])read -')" 0
@@ -1085,7 +1046,6 @@ case_bot_mac_bootout_before_onboard() {
     check "no systemctl on a Mac" lacks "$(cat "$T/units.log")" "systemctl"
 }
 
-# A bridge started by hand (no unit) is stopped through the launcher for pairing, and started again.
 case_bot_pairing_stops_a_bridge_that_runs_without_a_unit() {
     : > "$T/restart-bridge.running"
     set_onboard 777
@@ -1112,7 +1072,6 @@ case_token_with_trailing_space_is_trimmed() {
     check "it paired" eq "$(onboard_calls)" 1
     check "the trimmed token is what was stored" file_has "$(STORE_FILE)" "TELEGRAM_BOT_TOKEN=$tok"
     check "and nothing else was stored with it" eq "$(grep -c 'TELEGRAM_BOT_TOKEN=' "$(STORE_FILE)")" 1
-    # a real mistake still gets a plain message, never an echo of what was typed
     feed "this is not a token"
     run_sut "$T/in" bot
     check "a non-token is a FIX" starts "$LAST" "FIX:"
@@ -1131,7 +1090,6 @@ case_curl_exit_6_restarts_unit_and_fixes() {
     check "says it cannot reach Telegram" has "$LAST" "can't reach api.telegram.org"
     check "the unit is still active" test -f "$T/units/telegram-bridge.service.active"
     check "nothing was stored" test ! -e "$(STORE_FILE)"
-    # onboarding that dies while the bridge is stopped: the bridge comes back
     rm -f "$T/tg/getMe.curl_exit"
     printf '[onboard] getUpdates failed: network down\n' > "$T/onboard.out"
     echo 1 > "$T/onboard.rc"
@@ -1142,8 +1100,7 @@ case_curl_exit_6_restarts_unit_and_fixes() {
     check "it was stopped and started" eq "$(grep -cE 'systemctl --user (stop|start) telegram-bridge.service' "$T/units.log")" 2
 }
 
-# The onboard.ts offer grammar: the real producer, then every way it can be malformed or forged.
-parse() { # parse <file>
+parse() {
     run_drive --no-tty --no-contract "$T/in" drive_parse "$1"
     PARSED=$(grep '^parse ' "$T/out")
 }
@@ -1177,13 +1134,11 @@ case_onboard_parse_rejects_malformed() {
 }
 
 case_onboard_parse_rejects_duplicate_or_forged_line() {
-    # a label that carries a newline and a forged second offer
     printf '[onboard] chat.id=777 chat.type=private from.id=777 label=Mallory\n[onboard] chat.id=1 chat.type=private from.id=1 label=forged\n' > "$T/offer.txt"
     parse "$T/offer.txt"
     check "two matching lines are a FIX, never a choice" has "$PARSED" "rc=1"
     check "it says many" has "$PARSED" "err=many"
     check "and takes no id" has "$PARSED" "id= "
-    # a forged line that is itself malformed still makes the answer untrustworthy
     printf '[onboard] chat.id=777 chat.type=private from.id=777 label=Mallory\n[onboard] chat.id=1 chat.type=group from.id=1 label=forged\n' > "$T/offer.txt"
     parse "$T/offer.txt"
     check "one valid plus a forged line is refused too" has "$PARSED" "rc=1"
@@ -1196,15 +1151,11 @@ case_onboard_parse_rejects_chat_from_mismatch() {
     check "and takes no id" has "$PARSED" "id= "
 }
 
-# ── part 4: peer ────────────────────────────────────────────────────────
-# The bun shim stands in for setup.ts (add, confirm, remove) against the fixture HOME's peers.json, and
-# the curl shim serves canned Telegram answers: getUpdates by call number, getChatMember by user id.
-
 CHAT=-1001234567890
-OUR=222     # this station's bridge bot
-THEIR=555   # the other station's bridge bot
-OPER=777    # the human operator (access.json)
-FAR=4102444800   # a message date later than any helper start
+OUR=222
+THEIR=555
+OPER=777
+FAR=4102444800
 UNIT_NAME=himmel-peer-bridge.service
 UNIT_LABEL=com.himmel.peer-bridge
 
@@ -1215,23 +1166,23 @@ CONFIRMED_FILE() { printf '%s' "$HOME_FIX/.himmel/remote-setup/peers-confirmed.j
 UNIT_FILE() { printf '%s' "$HOME_FIX/.config/systemd/user/$UNIT_NAME"; }
 PLIST_FILE() { printf '%s' "$HOME_FIX/Library/LaunchAgents/$UNIT_LABEL.plist"; }
 
-upd_mcm() { # <update_id> <chat> <type> <title> <status> <bot id>: a my_chat_member update about a bot
+upd_mcm() {
     jq -nc --argjson u "$1" --argjson c "$2" --arg ty "$3" --arg ti "$4" --arg st "$5" --argjson b "$6" \
         '{update_id: $u, my_chat_member: {chat: {id: $c, type: $ty, title: $ti}, date: 1, new_chat_member: {status: $st, user: {id: $b, is_bot: true}}}}'
 }
-upd_hello() { # <update_id> <chat> <date> [type] [title]: the human sends the word hello
+upd_hello() {
     jq -nc --argjson u "$1" --argjson c "$2" --argjson d "$3" --arg ty "${4:-supergroup}" --arg ti "${5:-bridge}" \
         '{update_id: $u, message: {message_id: $u, date: $d, chat: {id: $c, type: $ty, title: $ti}, from: {id: 777, is_bot: false}, text: "hello"}}'
 }
-upd_peer_hello() { # <update_id> <chat> <bot id> <username>: the other station's bot posts its hello
+upd_peer_hello() {
     jq -nc --argjson u "$1" --argjson c "$2" --argjson b "$3" --arg un "$4" \
         '{update_id: $u, message: {message_id: $u, date: 1, chat: {id: $c, type: "supergroup", title: "bridge"}, from: {id: $b, is_bot: true, username: $un}, text: "himmel peer hello"}}'
 }
-noise_updates() { # <from id> <to id>: unrelated chatter
+noise_updates() {
     jq -nc --argjson a "$1" --argjson b "$2" \
         '[range($a; $b + 1)] | map({update_id: ., message: {message_id: ., date: 1, chat: {id: -5, type: "supergroup", title: "other"}, from: {id: 9, is_bot: false}, text: "hi"}})'
 }
-set_updates() { # <file under tg/> <update json>...
+set_updates() {
     local f=$1 sep="" out="[" x
     shift
     for x in "$@"; do
@@ -1240,7 +1191,7 @@ set_updates() { # <file under tg/> <update json>...
     done
     printf '{"ok":true,"result":%s]}' "$out" > "$T/tg/$f"
 }
-set_member() { # <bot id> <status> [extra json merged into the answer]
+set_member() {
     local extra=${3:-}
     [ -n "$extra" ] || extra='{}'
     jq -nc --argjson id "$1" --arg st "$2" --argjson extra "$extra" \
@@ -1249,7 +1200,7 @@ set_member() { # <bot id> <status> [extra json merged into the answer]
           can_change_info: false, can_invite_users: false, can_post_stories: false, can_edit_stories: false, can_delete_stories: false,
           can_pin_messages: false, can_manage_topics: false} + $extra)}' > "$T/tg/getChatMember.u$1.json"
 }
-set_group() { # a good group: a supergroup, members cannot change info or pin, both bridge bots admins with every right off, the operator is the owner
+set_group() {
     printf '{"ok":true,"result":{"id":%s,"type":"supergroup","title":"bridge","permissions":{"can_send_messages":true,"can_invite_users":true,"can_change_info":false,"can_pin_messages":false}}}' "${1:-$CHAT}" > "$T/tg/getChat.json"
     set_member "$OUR" administrator
     set_member "$THEIR" administrator
@@ -1258,25 +1209,25 @@ set_group() { # a good group: a supergroup, members cannot change info or pin, b
 }
 
 seed_main() { seed_store "$(mk_token 111)"; seed_access "$OPER"; }
-seed_peer_env() { # the bridge token a station stored earlier
+seed_peer_env() {
     BTOK=$(mk_token "$OUR")
     mkdir -p "$(PEER_CFG)"
     chmod 700 "$(PEER_CFG)"
     printf 'PEER_BOT_TOKEN=%s\n' "$BTOK" > "$(PEER_ENV)"
     chmod 600 "$(PEER_ENV)"
 }
-seed_peers_json() { # <name> <peer bot id> <chat id or null>: what setup.ts add / confirm left behind
+seed_peers_json() {
     mkdir -p "$(PEER_CFG)"
     jq -nc --arg n "$1" --arg b "$2" --argjson c "$3" \
         '{operatorBotId: "111", operatorChatId: 777, bridgeRoot: "/x", himmelRoot: "/y", peers: {($n): {peerBotId: $b, chatId: $c, allowFrom: [$b], theirs: {username: "old_bot"}}}, maxTextChars: 4000, addressing: "command"}' > "$(PEERS_FILE)"
     chmod 600 "$(PEERS_FILE)"
 }
-seed_checkpoint() { # <name> <peer bot id> <chat id>
+seed_checkpoint() {
     mkdir -p "$HOME_FIX/.himmel/remote-setup"
     jq -nc --arg n "$1" --arg b "$2" --argjson c "$3" '{peers: [{name: $n, peerBotId: $b, chatId: $c, confirmedAt: "2026-11-20T10:00:00Z"}]}' > "$(CONFIRMED_FILE)"
     chmod 600 "$(CONFIRMED_FILE)"
 }
-render_unit_into() { # <dest> [linux|mac]: the unit as the helper renders it
+render_unit_into() {
     local c
     mkdir -p "$(dirname "$1")"
     if [ "${2:-linux}" = mac ]; then c=$(cat "$ROOT/scripts/peer-bridge/units/$UNIT_LABEL.plist"); else c=$(cat "$ROOT/scripts/peer-bridge/units/$UNIT_NAME"); fi
@@ -1284,7 +1235,7 @@ render_unit_into() { # <dest> [linux|mac]: the unit as the helper renders it
     c=${c//@HOME@/$HOME_FIX}
     printf '%s\n' "$c" > "$1"
 }
-seed_unit() { # [linux|mac]: the poller unit installed and running
+seed_unit() {
     if [ "${1:-linux}" = mac ]; then
         render_unit_into "$(PLIST_FILE)" mac
         : > "$T/units/$UNIT_LABEL.loaded"
@@ -1294,7 +1245,7 @@ seed_unit() { # [linux|mac]: the poller unit installed and running
         : > "$T/units/$UNIT_NAME.enabled"
     fi
 }
-seed_confirmed_station() { # [linux|mac]
+seed_confirmed_station() {
     seed_main
     seed_peer_env
     seed_bots "{\"bridge\":{\"id\":\"$OUR\",\"publishedAt\":\"2026-11-20T10:00:00Z\"}}"
@@ -1305,10 +1256,8 @@ seed_confirmed_station() { # [linux|mac]
     set_group
     all_green
 }
-# A discovery that ends well: the operator's hello and the other bot's hello are waiting.
 set_good_updates() { set_updates getUpdates.json "$(upd_hello 101 "$CHAT" "$FAR")" "$(upd_peer_hello 102 "$CHAT" "$THEIR" example_bot)"; }
 
-# a fresh fixture for a second scenario inside one case, keeping the failures counted so far
 sub_case() { local keep=$CASE_FAILS; new_case "$1"; CASE_FAILS=$keep; }
 sent_count() { local n; n=$(grep -c '/sendMessage"$' "$T/curl.stdin" 2> /dev/null); echo "${n:-0}"; }
 method_count() { local n; n=$(grep -c "/$1\"\$" "$T/curl.stdin" 2> /dev/null); echo "${n:-0}"; }
@@ -1388,8 +1337,6 @@ case_peer_confirmed_repoint_backlog_full_gives_fix_and_restarts_poller() {
 
 case_peer_no_offset_ack_on_confirmed_side() {
     seed_confirmed_station
-    # a full batch of exactly 100 whose last two updates are the hellos: a side that paged would ask again
-    # with an offset; the confirmed side reads once and acknowledges nothing
     printf '{"ok":true,"result":%s}' "$(jq -nc --argjson n "$(noise_updates 1 98)" --argjson a "$(upd_hello 99 "$CHAT" "$FAR")" --argjson b "$(upd_peer_hello 100 "$CHAT" "$THEIR" example_bot)" '$n + [$a, $b]')" > "$T/tg/getUpdates.json"
     feed "" "" 1
     run_sut "$T/in" peer --replace
@@ -1409,8 +1356,6 @@ case_peer_no_offset_ack_on_confirmed_side() {
     check "control: the unconfirmed side pages with an offset" file_has "$T/curl.stdin" 'offset'
 }
 
-# The real gate (not a copy) drops the plain hello line at rule 6, counts nothing against the rate window,
-# and its drop log never carries the text.
 case_peer_gate_drops_plain_hello_real_gate() {
     if [ ! -x "$REAL_BUN" ]; then SKIPN=$((SKIPN + 1)); return 0; fi
     cat > "$T/gate-probe.ts" <<EOF
@@ -1458,7 +1403,6 @@ case_peer_chatid_two_groups_newest_hello_after_start_or_pick() {
     set_getme "$OUR" bridge_bot
     set_group "$other"
     all_green
-    # a hello from before the helper started is a stale group; the one after the start wins
     set_updates getUpdates.json "$(upd_hello 101 "$CHAT" 100 supergroup 'old group')" "$(upd_hello 102 "$other" "$FAR" supergroup 'new group')" "$(upd_peer_hello 103 "$other" "$THEIR" example_bot)"
     feed "$(mk_token "$OUR")" 1
     run_sut "$T/in" peer
@@ -1509,7 +1453,6 @@ case_peer_check_group_basic_group_fix() {
     check "then private" has "$LAST" "Private"
     check "the owner is not told to ask the owner" lacks "$LAST" "ask the group owner"
     check "nothing was added" eq "$(setup_calls)" ""
-    # a migrated basic group is followed to the new id (control for the same fixture shape)
     sub_case peer_check_group_migrated
     seed_main
     set_getme "$OUR" bridge_bot
@@ -1632,7 +1575,6 @@ case_peer_unit_start_failure_keeps_checkpoint() {
     check "exit 3" eq "$RC" 3
     check "the FIX names the poller log" has "$LAST" "journalctl --user -u himmel-peer-bridge.service"
     check "the checkpoint is kept" eq "$(jq -r '.peers[0].name' "$(CONFIRMED_FILE)")" example
-    # the re-run resumes at the unit step: nothing is added or confirmed twice
     rm -f "$T/units/$UNIT_NAME.startfail"
     feed ""
     run_sut "$T/in" peer
@@ -1796,7 +1738,6 @@ case_peer_sigint_during_discovery_restarts_poller() {
 }
 
 case_renamed_peer_bot_keeps_name() {
-    # the other bot changed its username: the same bot id keeps the same name, and nothing is added
     seed_confirmed_station
     set_updates getUpdates.json "$(upd_hello 101 "$CHAT" "$FAR")" "$(upd_peer_hello 102 "$CHAT" "$THEIR" renamed_bot)"
     feed "" "" 1
@@ -1804,7 +1745,6 @@ case_renamed_peer_bot_keeps_name() {
     check "exit 0" eq "$RC" 0
     check "the name is kept" eq "$LAST" "DONE: peer example — group confirmed, poller running"
     check "setup.ts was not run again" eq "$(setup_calls)" ""
-    # added earlier but never confirmed: the same id keeps the name, and only confirm runs
     sub_case renamed_peer_bot_unconfirmed
     seed_main
     seed_peer_env
@@ -1856,7 +1796,7 @@ case_peer_inputs_are_only_the_g2_set() {
     check "exactly one prompt in the whole run" eq "$(grep -c 'Paste the bridge bot token' "$T/out")" 1
     check "no enter prompt on the simple path" eq "$(grep -c 'Press Enter' "$T/out")" 0
     check "one digit prompt: the confirmation of the sole bot" eq "$(grep -c 'Type the number' "$T/out")" 1
-    sec=$(sed -n '/^# ── part 4:/,/^# ── status:/p' "$HERE/remote-setup.sh")
+    sec=$(sed -n '/^PEER_UNIT=himmel-peer-bridge.service$/,/^rs_part_table() {$/p' "$HERE/remote-setup.sh")
     check "part 4 has a body to read" test -n "$sec"
     check "part 4 reads input only through the lib's rs_secret, rs_enter and rs_pick" eq "$(printf '%s\n' "$sec" | grep -cE '(^|[[:space:];|&(])read -')" 0
     check "the token prompt is one call" eq "$(printf '%s\n' "$sec" | grep -c 'rs_secret ')" 1
@@ -1906,8 +1846,6 @@ case_peer_remove_with_nothing_set_up_is_done() {
 }
 
 case_peer_wait_pages_when_the_group_is_busy() {
-    # a fresh side that waits for the other hello keeps acknowledging: 100 messages of chatter arrive
-    # while it waits, and the hello behind them is still found
     seed_main
     set_getme "$OUR" bridge_bot
     set_group
@@ -1985,7 +1923,7 @@ case_peer_remove_reload_failure_is_a_fix() {
     check "the unit file was deleted" test ! -e "$(UNIT_FILE)"
 }
 
-seed_second_peer() { # yotam, a second confirmed peer in another group
+seed_second_peer() {
     jq '.peers.yotam = {peerBotId: "666", chatId: -1002, allowFrom: ["666"], theirs: {username: "y_bot"}}' "$(PEERS_FILE)" > "$(PEERS_FILE).new" && mv "$(PEERS_FILE).new" "$(PEERS_FILE)"
     jq '.peers += [{name: "yotam", peerBotId: "666", chatId: -1002, confirmedAt: "2026-11-20T10:00:00Z"}]' "$(CONFIRMED_FILE)" > "$(CONFIRMED_FILE).new" && mv "$(CONFIRMED_FILE).new" "$(CONFIRMED_FILE)"
 }
@@ -2002,7 +1940,6 @@ case_peer_remove_one_of_two_restarts_poller() {
     check "yotam stays on the record" eq "$(jq -r '.peers | map(.name) | join(",")' "$(CONFIRMED_FILE)")" yotam
     check "the poller was restarted" test -n "$(line_of 'systemctl --user restart himmel-peer-bridge.service')"
     check "and its unit file stays" test -f "$(UNIT_FILE)"
-    # a restart that fails is a FIX: the removed peer stays removed
     sub_case peer_remove_one_of_two_restart_fails
     seed_confirmed_station
     seed_second_peer
@@ -2012,7 +1949,6 @@ case_peer_remove_one_of_two_restarts_poller() {
     check "a poller that does not restart is a FIX" eq "$RC" 3
     check "the FIX says it did not restart" has "$LAST" "did not restart"
     check "the removed peer stays removed" eq "$(jq -r '.peers | has("example")' "$(PEERS_FILE)")" false
-    # nothing was running, so nothing was restarted, and DONE does not say it was
     sub_case peer_remove_one_of_two_poller_not_running
     seed_confirmed_station
     seed_second_peer
@@ -2271,7 +2207,6 @@ case_peer_wait_is_bounded_by_the_clock_not_by_the_loop_count() {
     seed_main
     set_getme "$OUR" bridge_bot
     set_group
-    # the answer is never empty, so a read returns at once and a loop count alone would end the wait in about a minute
     set_updates getUpdates.json "$(upd_hello 101 "$CHAT" "$FAR")"
     all_green
     feed "$(mk_token "$OUR")"
@@ -2290,7 +2225,6 @@ case_peer_a_failed_merge_of_updates_leaves_no_temp_file() {
     set_group
     set_good_updates
     all_green
-    # jq fails only for the merge of the new updates into the kept ones; the shell has opened the .new file by then
     printf '#!/usr/bin/env bash\ncase "$*" in *"unique_by([.u, .k])"*) exit 5 ;; esac\nexec %s "$@"\n' "$real_jq" > "$T/bin/jq"
     chmod +x "$T/bin/jq"
     feed "$(mk_token "$OUR")" 1
@@ -2351,7 +2285,6 @@ case_peer_retry_after_a_timed_out_discovery_asks_for_a_fresh_hello() {
     feed "$(mk_token "$OUR")"
     run_sut "$T/in" peer
     check "run 1, the other station never answers: exit 3" eq "$RC" 3
-    # Telegram no longer holds the hello that named the group (it was acknowledged); only the other bot's hello is left
     base=$(cat "$T/tg/getUpdates.n")
     rm -f "$T/tg/getUpdates.json"
     set_updates "getUpdates.$((base + 1)).json" "$(upd_peer_hello 102 "$CHAT" "$THEIR" example_bot)"
@@ -2378,7 +2311,6 @@ case_peer_hostile_username_refused() {
     check "nothing was added" eq "$(setup_calls)" ""
 }
 
-# The bun shim stands in for setup.ts, so it must not report a write it did not make.
 case_bun_shim_fails_when_it_cannot_write_peers_json() {
     local before verb rc
     if [ "$(id -u)" = 0 ]; then SKIPN=$((SKIPN + 1)); return 0; fi
@@ -2396,7 +2328,6 @@ case_bun_shim_fails_when_it_cannot_write_peers_json() {
     chmod 700 "$(PEER_CFG)"
 }
 
-# The systemctl shim stands in for the real one: disable and enable change the running state only with --now.
 case_systemctl_shim_changes_the_running_state_only_with_now() {
     local u=x.service
     : > "$T/units/$u.active"
@@ -2559,8 +2490,6 @@ case_monitor_a_wrong_value_is_named_and_writes_nothing() {
     check "an unreadable store: named" has "$LAST" "could not be read"
     check "an unreadable store: nothing written" eq "$(monitor_lines)" 0
 }
-
-# ── run ─────────────────────────────────────────────────────────────────
 
 main() {
     local c wanted=${1:-}

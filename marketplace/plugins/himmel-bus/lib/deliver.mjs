@@ -7,15 +7,12 @@ import { randomBytes } from 'node:crypto';
 import * as store from './store.mjs';
 import { resolveIdentity, loadPeers } from './identity.mjs';
 
-// Claude Code 2.1.295 caps a hook's additionalContext at 8000 chars and 200
-// lines (measured from the binary, see the PR). Stay under both.
 export const BATCH_CHARS = 7500;
 export const BATCH_LINES = 190;
 const INLINE_BYTES = 1500;
 const SUMMARY_CHARS = 300;
 const RECORD_LINES = 20;
 const NAME = store.SESSION_NAME;
-// C0 except tab/newline, DEL, C1, U+2028/2029: none may start a line of ours.
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/g;
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
@@ -35,7 +32,6 @@ export function formatRecord(rec, { console: owner, re } = {}) {
   const text = Buffer.byteLength(body) <= INLINE_BYTES
     ? clean(body)
     : `${clean((typeof rec.s === 'string' && rec.s ? rec.s : body).slice(0, SUMMARY_CHARS))}\n[full: read ${rec.n}]`;
-  // One record must fit the batch line cap on its own: clip many-line bodies.
   const rows = text.split('\n');
   if (rows.length > RECORD_LINES) rows.splice(RECORD_LINES, rows.length, `[clipped; full: read ${rec.n}]`);
   return [head, ...rows.map(line => `| ${line}`)].join('\n');
@@ -60,7 +56,6 @@ export async function main(input, { name = process.env.HIMMEL_BUS_NAME } = {}) {
   const peers = await loadPeers(root);
   const owner = peers[name]?.role === 'chief' ? undefined : peers[name]?.console;
   const event = input.hook_event_name === 'SessionStart' ? 'SessionStart' : 'PostToolUse';
-  // writeSync may write less than asked; loop so a short write is never committed past.
   const emit = text => {
     const buf = Buffer.from(envelope(event, text) + '\n');
     for (let off = 0; off < buf.length;) off += writeSync(1, buf, off);
@@ -68,7 +63,6 @@ export async function main(input, { name = process.env.HIMMEL_BUS_NAME } = {}) {
 
   const { records, next, cursors, notice } = await store.read(root, name);
   if (notice) {
-    // The log is halted already; telling the console is best effort.
     const told = owner && await store.append(root, owner, { i: ulid(), t: Date.now(), f: 'bus', r: owner, b: `${notice}; ${name} is halted` })
       .then(() => true, () => false);
     emit(`${notice}; ${name} is halted${told ? ', console notified' : ''}`);

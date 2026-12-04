@@ -12,13 +12,11 @@ G="$(mktemp -d "${TMPDIR:-/tmp}/lq-sw.XXXXXX")" || { echo "accept: mktemp failed
 mkdir -p "$G/out"
 NO="$G/does-not-exist"
 
-# stops <script> <args...>: non-zero exit and no RAN line
 stops() {
   local out rc
   out="$(bash "$@" 2>/dev/null)"; rc=$?
   [ "$rc" -ne 0 ] && ! grep -q RAN <<<"$out"
 }
-# runs <script> <args...>: still works on good input
 runs() {
   local out rc
   out="$(bash "$@" 2>/dev/null)"; rc=$?

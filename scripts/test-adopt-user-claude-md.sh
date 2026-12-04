@@ -14,9 +14,6 @@
 #   1 — at least one case failed
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline, so a match under `set -o pipefail` can't be reported as a
-# pipeline failure (same helper as test-check-no-secrets.sh).
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -42,7 +39,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-# ── Case 1: fresh HOME (no target file) → created, both markers + payload ──
 echo "== Case 1: fresh HOME, no target file =="
 home1="$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 target1="$home1/.claude/CLAUDE.md"
@@ -63,8 +59,6 @@ fi
 if grepq "$out1" -F "created"; then pass "create status line printed"; else fail "no create status line, got: $out1"; fi
 rm -rf "$home1"
 
-# ── Case 2: existing file, unrelated content → payload appended, original
-#            content preserved as an exact byte-for-byte prefix ──
 echo "== Case 2: existing file, unrelated content =="
 home2="$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 mkdir -p "$home2/.claude"
@@ -91,7 +85,6 @@ fi
 if grepq "$out2" -F "appended"; then pass "append status line printed"; else fail "no append status line, got: $out2"; fi
 rm -f "$orig2" "$prefix2"
 
-# ── Case 3: re-run over case 2's result → byte-identical, skip line printed ──
 echo "== Case 3: re-run over an already-wired file =="
 before3="$(mktemp "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 cp "$target2" "$before3"
@@ -111,8 +104,6 @@ fi
 rm -f "$before3"
 rm -rf "$home2"
 
-# ── Case 4: heuristic — existing file has "Simplicity first" but no marker
-#            → left unchanged, heuristic skip line printed ──
 echo "== Case 4: heuristic match (hand-written principles, no marker) =="
 home4="$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 mkdir -p "$home4/.claude"
@@ -136,10 +127,6 @@ fi
 rm -f "$before4"
 rm -rf "$home4"
 
-# ── Case 5: template has a BEGIN marker but no END marker → refuse.
-#            A sed range with an unmatched END address prints through EOF, so
-#            without the guard the whole rest of the template would be appended
-#            to the user's CLAUDE.md. ──
 echo "== Case 5: unterminated marker range is refused =="
 home5="$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 bad_template="$home5/bad-template.md"
@@ -160,11 +147,6 @@ else
 fi
 rm -rf "$home5"
 
-# ── Case 6: two-target install -- adopt.sh calls
-#            wire_user_claude_md once per user-scope rule file (Claude Code's
-#            ~/.claude/CLAUDE.md AND Codex's ~/.codex/AGENTS.md) so a Codex
-#            adopter isn't left with the principles nowhere. Fresh HOME -> both
-#            created with the marker; re-run -> both byte-identical ──
 echo "== Case 6: two-target install (Claude CLAUDE.md + Codex AGENTS.md) =="
 home6="$(mktemp -d "${TMPDIR:-/tmp}/h2038.XXXXXX")"
 claude_target6="$home6/.claude/CLAUDE.md"
@@ -209,9 +191,6 @@ fi
 rm -f "$before6a" "$before6b"
 rm -rf "$home6"
 
-# ── Case 7: a real install records a provenance block row ──
-# Only a write that happened is recorded: not a dry run, not an idempotent
-# re-run. Runs in a subshell so the sourced provenance lib does not leak.
 echo "== Case 7: provenance block row =="
 home7="$(mktemp -d "${TMPDIR:-/tmp}/h3787.XXXXXX")"
 ledger7="$home7/prov/provenance.jsonl"
@@ -257,8 +236,6 @@ for dry in 1 0 0; do
 done
 rm -rf "$home8"
 
-# ── Case 9: heuristic-only target (u3) stays unchanged; the one advisory
-#            names the template path ──
 echo "== Case 9: heuristic-only target, advisory names the template =="
 home9="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home9/.claude"
@@ -270,7 +247,6 @@ if cmp -s "$before9" "$target9"; then pass "u3: heuristic-only target unchanged"
 if grepq "$out9" -F "$TEMPLATE"; then pass "u3: advisory names the template path"; else fail "u3: advisory does not name the template, got: $out9"; fi
 rm -rf "$home9"
 
-# ── Case 10: BEGIN without END (u4) is left unchanged ──
 echo "== Case 10: BEGIN marker with no END marker =="
 home10="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home10/.claude"
@@ -282,9 +258,6 @@ rc10=$?
 if [ "$rc10" -eq 0 ] && cmp -s "$before10" "$target10"; then pass "u4: BEGIN-without-END target unchanged"; else fail "u4: BEGIN-without-END target CHANGED or rc $rc10"; fi
 rm -rf "$home10"
 
-# ── Case 11: the callers (adopt.sh, himmel-update.sh) run under
-#             `set -euo pipefail`, so the append path of a marker-less target
-#             must survive errexit ──
 echo "== Case 11: marker-less target under set -euo pipefail =="
 home11="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home11/.claude"
@@ -312,8 +285,6 @@ else
 fi
 rm -rf "$home11"
 
-# ── Case 12: prose that merely quotes the marker text inside a line is not a
-#             marker line -- the refresh must not overwrite it ──
 echo "== Case 12: quoted marker text in prose is not a block =="
 home12="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home12/.claude"
@@ -328,8 +299,6 @@ if cmp -s "$orig12" "$prefix12"; then pass "quoting prose kept byte-identical"; 
 if grep -qx "<!-- BEGIN $MARKER -->" "$target12" && grep -qx "<!-- END $MARKER -->" "$target12"; then pass "the block was still appended after the quoting prose"; else fail "quoting prose suppressed the install"; fi
 rm -rf "$home12"
 
-# ── Case 13: a read-only target is the operator's choice -- the refresh
-#             refuses, loudly, and leaves it exactly as it was ──
 echo "== Case 13: read-only target is refused and left unchanged =="
 home13="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home13/.claude"
@@ -349,10 +318,7 @@ fi
 chmod 644 "$target13"
 rm -rf "$home13"
 
-# ── Cases 14-16: the block is only refreshed when the SAME grammar the uninstall
-#                 side uses (unwire-user-claude-md.sh) can tell it from text; any
-#                 doubt leaves the file byte-identical and prints one advisory ──
-refuse_row() { # <label> <printf-format> <args...>: the target must stay byte-identical
+refuse_row() {
   local label="$1" fmt="$2" h t o out rc; shift 2
   h="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
   mkdir -p "$h/.claude"; t="$h/.claude/CLAUDE.md"; o="$h/orig.txt"
@@ -403,7 +369,6 @@ if [ "$(readlink "$link18")" = "$real18" ] && cmp -s "$home18/before" "$real18";
 if [ -n "$(find "$real18" -prune -perm 640)" ]; then pass "mode 640 preserved"; else fail "mode changed"; fi
 rm -rf "$home18"
 
-# ── Case 19: a target that is only the block (BEGIN on line 1) is refreshed ──
 echo "== Case 19: block starts on line 1 =="
 home19="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home19/.claude"

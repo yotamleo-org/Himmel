@@ -26,13 +26,8 @@ memory_slug() { printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
 
 memory_resolve_memdir() {
     local gcd root
-    # The PRIMARY checkout's slug, not a worktree's: --git-common-dir is the
-    # shared .git dir every worktree points back at.
     gcd="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
     if [ -z "$gcd" ]; then
-        # git < 2.31 lacks --path-format (empty, not an error). The plain form
-        # can return a RELATIVE path (".git"): resolve it against cwd or the
-        # slug would differ from the --path-format=absolute case.
         gcd="$(git rev-parse --git-common-dir 2>/dev/null || true)"
         case "$gcd" in
             ""|/*|[A-Za-z]:/*|[A-Za-z]:\\*) : ;;

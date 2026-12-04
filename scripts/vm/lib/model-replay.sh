@@ -43,7 +43,6 @@ sha=$h"
   printf '%s\n' "$parts" | replay_sha256
 }
 
-# replay_valid <cache-dir> <key>: rc 0 when the slot holds a recording whose bytes match its checksum.
 replay_valid() {
   local slot="$1/$2"
   [ -s "$slot/artifact" ] && [ -r "$slot/artifact.sha256" ] \
@@ -79,10 +78,7 @@ replay_run() {
   [ "$rc" -eq 0 ] || return "$rc"
   [ -s "$art" ] || { echo "model-replay: the record command wrote no artifact at $art" >&2; return 5; }
   mkdir -p "$slot" || return 1
-  # The checksum lands last: a recording interrupted before it reads as invalid.
   rm -f "$slot/artifact.sha256"
-  # mktemp staging names: two runs recording the same key never share a temp file,
-  # even as background subshells of one process (where $$ is identical).
   local stage_a stage_s
   stage_a=$(mktemp "$slot/artifact.XXXXXX") || return 1
   stage_s=$(mktemp "$slot/artifact.sha256.XXXXXX") || { rm -f "$stage_a"; return 1; }

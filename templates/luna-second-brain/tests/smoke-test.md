@@ -104,7 +104,7 @@ git commit -m "bad message"
 git commit -m "feat(infra): valid message"
 # Expected: commit succeeds.
 
-git commit -m "feat(infra): HIMMEL-119 with ticket"
+git commit -m "feat(infra): ACME-119 with ticket"
 # Expected: commit succeeds (ticket prefix optional but allowed).
 ```
 

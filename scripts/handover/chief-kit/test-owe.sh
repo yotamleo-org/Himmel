@@ -53,24 +53,24 @@ bash "$OWE" close --bucket "$B" --id o1 >/dev/null 2>&1; rc=$?
 check "close without a key exits 2" "$rc" "2"
 bash "$OWE" close --bucket "$B" --id o1 --key '' >/dev/null 2>&1; rc=$?
 check "close with an empty key exits 2" "$rc" "2"
-bash "$OWE" close --bucket "$B" --id o9 --key HIMMEL-1 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$B" --id o9 --key ACME-1 >/dev/null 2>&1; rc=$?
 check "close of an unknown id exits 1" "$rc" "1"
 check "refused closes append nothing" "$(cat "$F")" "$before"
 
-bash "$OWE" close --bucket "$B" --id o1 --key HIMMEL-10099 >/dev/null; rc=$?
+bash "$OWE" close --bucket "$B" --id o1 --key ACME-10099 >/dev/null; rc=$?
 check "close with a key exits 0" "$rc" "0"
 check "earlier rows are byte-identical after a close" "$(head -n 2 "$F")" "$before"
 check "the close is a new last row" "$(wc -l < "$F" | tr -d ' ')" "3"
-check "closing row key" "$(sed -n 3p "$F" | jq -r .key)" "HIMMEL-10099"
+check "closing row key" "$(sed -n 3p "$F" | jq -r .key)" "ACME-10099"
 check "closing row names its target" "$(sed -n 3p "$F" | jq -r .ref)" "o1"
 list="$(bash "$OWE" list --bucket "$B")"
 check "list drops the closed row" "$(printf '%s\n' "$list" | cut -f1)" "o2"
 all="$(bash "$OWE" list --bucket "$B" --all)"
-contains "list --all keeps the closed row with its key" "$all" "$(printf 'o1\tticket\t%s\tHIMMEL-10099\tZ' "$NOW")"
-bash "$OWE" close --bucket "$B" --id o1 --key HIMMEL-10099 >/dev/null 2>&1; rc=$?
+contains "list --all keeps the closed row with its key" "$all" "$(printf 'o1\tticket\t%s\tACME-10099\tZ' "$NOW")"
+bash "$OWE" close --bucket "$B" --id o1 --key ACME-10099 >/dev/null 2>&1; rc=$?
 check "closing a closed row exits 1" "$rc" "1"
 
-K3=HIMMEL-3
+K3=ACME-3
 JIRA_STUB="$WORK/jira-stub"
 cat > "$JIRA_STUB" <<'STUB'
 #!/bin/sh
@@ -89,33 +89,33 @@ contains "10911 the refusal names the PROOF form" "$out" "PROOF <row-id> PASS|FA
 check "10911 the refused proof close appends nothing" "$(cat "$F")" "$before"
 bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 >/dev/null 2>&1; rc=$?
 check "10911 a proof row with no ticket key and no --ticket exits 2" "$rc" "2"
-bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result MAYBE --proof-artifact doc:706 --ticket HIMMEL-3 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result MAYBE --proof-artifact doc:706 --ticket ACME-3 >/dev/null 2>&1; rc=$?
 check "10911 a result that is not PASS or FAIL exits 2" "$rc" "2"
-bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact 'two words' --ticket HIMMEL-3 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact 'two words' --ticket ACME-3 >/dev/null 2>&1; rc=$?
 check "10911 an artifact of two words exits 2" "$rc" "2"
 check "10911 nothing was posted by a refusal" "$(cat "$WORK/calls.log" 2>/dev/null)" ""
-STUB_FAIL=1 bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket HIMMEL-3 >/dev/null 2>&1; rc=$?
+STUB_FAIL=1 bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket ACME-3 >/dev/null 2>&1; rc=$?
 check "10911 a comment the CLI refuses exits 5" "$rc" "5"
 check "10911 the row stays open after a refused comment" "$(bash "$OWE" list --bucket "$B" | cut -f1)" "o2"
-STUB_DROP=1 bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket HIMMEL-3 >/dev/null 2>&1; rc=$?
+STUB_DROP=1 bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket ACME-3 >/dev/null 2>&1; rc=$?
 check "10911 a comment the read-back cannot find exits 5" "$rc" "5"
 check "10911 the row stays open after a failed read-back" "$(bash "$OWE" list --bucket "$B" | cut -f1)" "o2"
 rm -f "$WORK/calls.log"
-bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket HIMMEL-3 >/dev/null; rc=$?
+bash "$OWE" close --bucket "$B" --id o2 --key "$SHA" --proof-result PASS --proof-artifact doc:706 --ticket ACME-3 >/dev/null; rc=$?
 check "10911 a proof closes with its PROOF comment" "$rc" "0"
 check "10911 the close wrote the PROOF line on the ticket" "$(cat "$WORK/comments.$K3")" "PROOF o2 PASS 2027-01-15 doc:706"
 check "10911 the close row carries the key" "$(tail -n 1 "$F" | jq -r '.op + " " + .ref + " " + .key')" "close o2 $SHA"
 check "nothing is open" "$(bash "$OWE" list --bucket "$B")" ""
 P="$WORK/p-bucket"; mkdir -p "$P"
-bash "$OWE" add --bucket "$P" --chief Z --kind proof --key HIMMEL-3 --text 'live proof' >/dev/null
-bash "$OWE" add --bucket "$P" --chief Z --kind step --key HIMMEL-3 --text 'proof by 2027-02-01' --metadata '{"actor":"proof"}' >/dev/null
+bash "$OWE" add --bucket "$P" --chief Z --kind proof --key ACME-3 --text 'live proof' >/dev/null
+bash "$OWE" add --bucket "$P" --chief Z --kind step --key ACME-3 --text 'proof by 2027-02-01' --metadata '{"actor":"proof"}' >/dev/null
 bash "$OWE" close --bucket "$P" --id o1 --key "$SHA" --proof-result FAIL --proof-artifact specs/audits/x.md >/dev/null 2>&1; rc=$?
 check "10911 the ticket comes from the row key and FAIL closes too" "$rc" "0"
 check "10911 the FAIL line is on the row's ticket" "$(tail -n 1 "$WORK/comments.$K3")" "PROOF o1 FAIL 2027-01-15 specs/audits/x.md"
-bash "$OWE" close --bucket "$P" --id o2 --key HIMMEL-3 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$P" --id o2 --key ACME-3 >/dev/null 2>&1; rc=$?
 check "10911 a proof step closed by the chief's discharge needs no PROOF flags" "$rc" "0"
-bash "$OWE" add --bucket "$P" --chief Z --kind proof --key HIMMEL-3 --text 'again' >/dev/null
-printf 'PROOF o3 PASS 2027-01-15 doc:1\n' >> "$WORK/comments.HIMMEL-3"; rm -f "$WORK/calls.log"
+bash "$OWE" add --bucket "$P" --chief Z --kind proof --key ACME-3 --text 'again' >/dev/null
+printf 'PROOF o3 PASS 2027-01-15 doc:1\n' >> "$WORK/comments.ACME-3"; rm -f "$WORK/calls.log"
 bash "$OWE" close --bucket "$P" --id o3 --key "$SHA" --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
 check "10911 a close whose PROOF line is already on the ticket exits 0" "$rc" "0"
 check "10911 and it posts nothing a second time" "$(grep -c '^comment ' "$WORK/calls.log")" "0"
@@ -148,23 +148,22 @@ for _n in 1 2 3 4 5 6 7 8; do bash "$OWE" add --bucket "$C" --chief Z --kind tic
 wait
 check "eight concurrent adds write eight rows" "$(wc -l < "$C/owed.jsonl" | tr -d ' ')" "8"
 check "eight concurrent adds get eight distinct ids" "$(jq -r .id "$C/owed.jsonl" | sort -u | wc -l | tr -d ' ')" "8"
-bash "$OWE" close --bucket "$C" --id o3 --key HIMMEL-1 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$C" --id o3 --key ACME-1 >/dev/null 2>&1; rc=$?
 check "a row added concurrently can be closed" "$rc" "0"
 
 check "an empty bucket lists nothing" "$(mkdir -p "$WORK/empty" && bash "$OWE" list --bucket "$WORK/empty"; echo "rc=$?")" "rc=0"
 
-# Durable typed proof actions share the existing writer and lock.
 I="$WORK/identity"; mkdir -p "$I"
 identity=$(printf proof | sha256sum | cut -d' ' -f1)
 meta='{"actor":"chief","action":"validate-proof","validation":"pending","recommendation":"CLOSE"}'
 for _n in 1 2 3 4 5 6 7 8; do
-    bash "$OWE" add --bucket "$I" --chief Z --kind proof --key HIMMEL-9848 --text validate --identity "$identity" --metadata "$meta" > "$WORK/id.$_n" 2>&1 &
+    bash "$OWE" add --bucket "$I" --chief Z --kind proof --key ACME-9848 --text validate --identity "$identity" --metadata "$meta" > "$WORK/id.$_n" 2>&1 &
 done
 wait
 check "9848 concurrent identical adds create one action" "$(wc -l < "$I/owed.jsonl" 2>/dev/null | tr -d ' ')" 1
 check "9848 all responses return same id" "$(sort -u "$WORK"/id.*)" o1
-bash "$OWE" close --bucket "$I" --id o1 --key HIMMEL-9848 >/dev/null 2>&1
-OWE_NOW_EPOCH=1800000900 bash "$OWE" add --bucket "$I" --chief successor --kind proof --key HIMMEL-9848 --text replay --identity "$identity" --metadata "$meta" >/dev/null 2>&1
+bash "$OWE" close --bucket "$I" --id o1 --key ACME-9848 >/dev/null 2>&1
+OWE_NOW_EPOCH=1800000900 bash "$OWE" add --bucket "$I" --chief successor --kind proof --key ACME-9848 --text replay --identity "$identity" --metadata "$meta" >/dev/null 2>&1
 check "9848 replay never reopens closed action" "$(bash "$OWE" list --bucket "$I")" ""
 check "9848 replay appends nothing" "$(wc -l < "$I/owed.jsonl" | tr -d ' ')" 2
 out=$(bash "$OWE" list --bucket "$I" --all --json 2>/dev/null)
@@ -179,8 +178,6 @@ bash "$OWE" add --bucket "$I" --chief Z --kind proof --text no --identity 012345
 check "9848 truncated identity refuses" "$?" 2
 check "9848 legacy list stays six columns" "$(bash "$OWE" list --bucket "$I" --all | awk -F '\t' '{print NF}')" 6
 
-# Simulate a sync failure after a successful append: no success response, and
-# the next writer must sync/reuse the existing action rather than append again.
 S="$WORK/sync-fail"; mkdir -p "$S/bin" "$S/bucket"
 printf '#!/bin/sh\nexit 1\n' > "$S/bin/python3"; chmod +x "$S/bin/python3"
 out=$(PATH="$S/bin:$PATH" bash "$OWE" add --bucket "$S/bucket" --chief Z --kind proof --text pending --identity "$identity" 2>/dev/null); rc=$?
@@ -191,7 +188,7 @@ check "9848 retry after sync failure returns existing id" "$out" o1
 check "9848 retry after sync failure appends nothing" "$(wc -l < "$S/bucket/owed.jsonl" | tr -d ' ')" 1
 
 PW="$WORK/proof-wake"; mkdir -p "$PW"
-out=$(bash "$OWE" add --bucket "$PW" --chief chief --kind ruling --text 'HIMMEL-77 proof-wake' --metadata '{"actor":"chief","action":"notify","event":"proof-wake"}' 2>&1); rc=$?
+out=$(bash "$OWE" add --bucket "$PW" --chief chief --kind ruling --text 'ACME-77 proof-wake' --metadata '{"actor":"chief","action":"notify","event":"proof-wake"}' 2>&1); rc=$?
 check "10955 a proof-wake notification is an accepted event" "$rc|$out" "0|o1"
 bash "$OWE" add --bucket "$PW" --chief chief --kind ruling --text 'bad event' --metadata '{"actor":"chief","action":"notify","event":"proof-launch"}' >/dev/null 2>&1
 check "10955 an unknown event is still refused" "$?" 2
@@ -279,10 +276,10 @@ check "10970 R8 prose after op-request is not read as an op name" "$rc" 0
 C="$WORK/close-confirm"; mkdir -p "$C"
 bash "$OWE" add --bucket "$C" --chief Z --kind ticket --text 'one' >/dev/null
 bash "$OWE" add --bucket "$C" --chief Z --kind ticket --text 'two' >/dev/null
-bash "$OWE" close --bucket "$C" --id o1 --key HIMMEL-1 --metadata '{}{}' >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$C" --id o1 --key ACME-1 --metadata '{}{}' >/dev/null 2>&1; rc=$?
 check "10352 X13-16 close metadata with two JSON values exits 2" "$rc" 2
 check "10352 X13-16 the refused close appended nothing" "$(grep -c '"op":"close"' "$C/owed.jsonl")" 0
-bash "$OWE" close --bucket "$C" --id o1 --key HIMMEL-1 --metadata '{}' >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$C" --id o1 --key ACME-1 --metadata '{}' >/dev/null 2>&1; rc=$?
 check "10352 X13-16 close metadata with one value still closes" "$rc" 0
 bash "$OWE" close-confirm --bucket "$C" --id o1 >/dev/null 2>&1; rc=$?
 check "10352 X13-12 close-confirm of a closed row exits 0" "$rc" 0
@@ -307,8 +304,8 @@ check "10352 X09-2 refused hashes appended nothing" "$(jq -s '[.[] | select(.op 
 
 S="$WORK/s-bucket"; mkdir -p "$S"
 SF="$S/owed.jsonl"
-bash "$OWE" add --bucket "$S" --chief Z --kind step --key HIMMEL-9525 --text 'a ticket-keyed step' >/dev/null
-bash "$OWE" add --bucket "$S" --chief Z --kind step --key HIMMEL-1 --text 'a step' >/dev/null
+bash "$OWE" add --bucket "$S" --chief Z --kind step --key ACME-9525 --text 'a ticket-keyed step' >/dev/null
+bash "$OWE" add --bucket "$S" --chief Z --kind step --key ACME-1 --text 'a step' >/dev/null
 before="$(cat "$SF")"
 out="$(bash "$OWE" close --bucket "$S" --id o2 --key 8b4a6d2e 2>&1)"; rc=$?
 check "11774 a close with a made-up commit id exits 2" "$rc" "2"
@@ -317,7 +314,7 @@ check "11774 the refused close appends nothing" "$(cat "$SF")" "$before"
 bash "$OWE" close --bucket "$S" --id o2 --key "$SHA" >/dev/null 2>&1; rc=$?
 check "11774 control: a close with a real commit id still exits 0" "$rc" "0"
 check "11774 control: the close row carries the real sha" "$(tail -n 1 "$SF" | jq -r .key)" "$SHA"
-bash "$OWE" close --bucket "$S" --id o1 --key HIMMEL-9525 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$S" --id o1 --key ACME-9525 >/dev/null 2>&1; rc=$?
 check "11774 control: a ticket key is not checked as a commit" "$rc" "0"
 bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'short sha' >/dev/null
 bash "$OWE" close --bucket "$S" --id o3 --key "$(printf '%s' "$SHA" | cut -c1-12)" >/dev/null 2>&1; rc=$?
@@ -352,7 +349,7 @@ check "11774 a key that only a branch name matches exits 2" "$rc" "2"
 
 S2="$WORK/s2-bucket"; mkdir -p "$S2"
 S2F="$S2/owed.jsonl"
-bash "$OWE" add --bucket "$S2" --chief Z --kind proof --key HIMMEL-9525 --text 'live proof' >/dev/null
+bash "$OWE" add --bucket "$S2" --chief Z --kind proof --key ACME-9525 --text 'live proof' >/dev/null
 printf '%s\n' '{"op":"close","ref":"o1","ts":"2027-01-15T08:00:00Z","epoch":1800000000,"chief":"Z","key":"8b4a6d2e"}' >> "$S2F"
 contains "11774 the bad close shows the bad key" "$(bash "$OWE" list --bucket "$S2" --all)" "8b4a6d2e"
 bash "$OWE" correct --bucket "$S2" --id o1 --field key --value "$SHA" --reason 'the close key was no commit' >/dev/null 2>&1; rc=$?
@@ -365,9 +362,9 @@ contains "11774 list --all shows the corrected sha" "$all" "$(printf 'o1\tproof\
 lacks "11774 list --all no longer shows the bad key" "$all" "8b4a6d2e"
 check "11774 a corrected row stays closed" "$(bash "$OWE" list --bucket "$S2")" ""
 check "11774 list --json still reads and keeps the row closed" "$(bash "$OWE" list --bucket "$S2" --all --json | jq -r '.[0].closed')" "true"
-bash "$OWE" correct --bucket "$S2" --id o1 --field key --value HIMMEL-9525 --reason 'a ticket is the better key' >/dev/null 2>&1; rc=$?
+bash "$OWE" correct --bucket "$S2" --id o1 --field key --value ACME-9525 --reason 'a ticket is the better key' >/dev/null 2>&1; rc=$?
 check "11774 a second correction exits 0" "$rc" "0"
-contains "11774 the newest correction wins" "$(bash "$OWE" list --bucket "$S2" --all)" "$(printf 'o1\tproof\t%s\tHIMMEL-9525\tZ' "$NOW")"
+contains "11774 the newest correction wins" "$(bash "$OWE" list --bucket "$S2" --all)" "$(printf 'o1\tproof\t%s\tACME-9525\tZ' "$NOW")"
 before="$(cat "$S2F")"
 bash "$OWE" correct --bucket "$S2" --id o1 --field key --value 8b4a6d2e --reason 'still no commit' >/dev/null 2>&1; rc=$?
 check "11774 a correction to a made-up commit id exits 2" "$rc" "2"
@@ -375,15 +372,15 @@ bash "$OWE" correct --bucket "$S2" --id o1 --field key --value "$SHA" >/dev/null
 check "11774 a correction with no reason exits 2" "$rc" "2"
 bash "$OWE" correct --bucket "$S2" --id o1 --field text --value x --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of a field other than key exits 2" "$rc" "2"
-bash "$OWE" correct --bucket "$S2" --id o9 --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
+bash "$OWE" correct --bucket "$S2" --id o9 --field key --value ACME-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of an unknown row exits 1" "$rc" "1"
 check "11774 refused corrections append nothing" "$(cat "$S2F")" "$before"
-bash "$OWE" correct --bucket "$S" --id o2 --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
+bash "$OWE" correct --bucket "$S" --id o2 --field key --value ACME-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of a row closed with a real sha works" "$rc" "0"
 open_id="$(bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'still open')"
 check "11774 the open row exists" "$open_id" "o5"
 before="$(cat "$SF")"
-bash "$OWE" correct --bucket "$S" --id "$open_id" --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
+bash "$OWE" correct --bucket "$S" --id "$open_id" --field key --value ACME-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of an open row exits 1" "$rc" "1"
 check "11774 and appends nothing" "$(cat "$SF")" "$before"
 

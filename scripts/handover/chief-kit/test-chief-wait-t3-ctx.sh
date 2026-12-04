@@ -44,7 +44,7 @@ mkdir "$work/consoles" || exit 1
 inbox="$work/consoles/chief.md"
 touch "$inbox" "$work/chief.md" || exit 1
 printf '%s\n' '{"workers":[]}' > "$work/selected.fleet.json" || exit 1
-printf 'HIMMEL-1\tt1\tp1\tcodex/model\tcodex_worker\t260000\t250000\t10\n' > "$work/rows" || exit 1
+printf 'ACME-1\tt1\tp1\tcodex/model\tcodex_worker\t260000\t250000\t10\n' > "$work/rows" || exit 1
 sample() {
     local rc=0
     EXPECT_CONTEXT_MANIFEST="$work/selected.fleet.json" CHIEF_WAIT_NOW="$1" \
@@ -65,12 +65,12 @@ assert_absent() {
     [ "$rc" -eq 1 ]
 }
 sample 1000 || exit 1
-grep -Fx 'WAKE t3-ctx HIMMEL-1 t1 pth=p1 model=codex/model role=codex_worker used=260000 limit=250000 reread=10' "$work/out" || exit 127
+grep -Fx 'WAKE t3-ctx ACME-1 t1 pth=p1 model=codex/model role=codex_worker used=260000 limit=250000 reread=10' "$work/out" || exit 127
 sample 1300 || exit 1
 assert_absent '^WAKE t3-ctx' "$work/out" || exit 1
 sample 1901 || exit 1
-grep -q '^WAKE t3-ctx HIMMEL-1 t1 ' "$work/out" || exit 1
-printf 'HIMMEL-1\tt1\tp2\tcodex/model\tcodex_worker\t260000\t250000\t10\n' > "$work/rows" || exit 1
+grep -q '^WAKE t3-ctx ACME-1 t1 ' "$work/out" || exit 1
+printf 'ACME-1\tt1\tp2\tcodex/model\tcodex_worker\t260000\t250000\t10\n' > "$work/rows" || exit 1
 sample 2802 || exit 1
 assert_absent '^WAKE t3-ctx' "$work/out" || exit 1
 touch "$work/slow" || exit 1
@@ -98,7 +98,7 @@ relay || exit 1
 grep -Fx 'T3-CTX-SKIPPED rc=124' "$work/relay.out" || exit 1
 rm "$work/slow" || exit 1
 relay || exit 1
-grep -Fx $'T3-CTX HIMMEL-1\tt1\tp2\tcodex/model\tcodex_worker\t260000\t250000\t10' "$work/relay.out" || exit 1
+grep -Fx $'T3-CTX ACME-1\tt1\tp2\tcodex/model\tcodex_worker\t260000\t250000\t10' "$work/relay.out" || exit 1
 touch "$work/broken" || exit 1
 sample 4000 || exit 1
 grep -Fx 'WAKE t3-ctx skipped=error timeout_s=1 rc=127' "$work/out" || exit 1

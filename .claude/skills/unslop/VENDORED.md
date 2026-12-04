@@ -27,7 +27,7 @@ future upstream revision against this file):
 3. Rule 13 (em-dash ban) is dropped — see the gap at that number. himmel's
    own docs use em-dashes as an established house-style device; the ban is
    a house-style call this repo is not adopting, not a correctness fix.
-4. The frontmatter `description` ends with "Runs only on request." (HIMMEL-11574):
+4. The frontmatter `description` ends with "Runs only on request.":
    `disable-model-invocation` works only in Claude Code, so a harness that
    loads a shared copy learns from the description that the skill is manual-only.
 

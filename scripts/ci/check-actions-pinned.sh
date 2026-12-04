@@ -36,12 +36,6 @@ for t in "${scan_targets[@]}"; do
 done
 [ "${#existing[@]}" -eq 0 ] && exit 0
 
-# grep exits 0 on a match, 1 on none, 2+ on a scan error: only 2+ is a failure
-# here, and it must not read as "nothing unpinned".
-# --null (GNU and BSD alike; BSD's -Z means decompress) ends the file name with
-# NUL instead of ':', and tr turns that NUL into \001 (a shell variable cannot
-# hold NUL), so a ':' in a path cannot be mistaken for the file:line: separator.
-# pipefail keeps grep's rc.
 sep=$'\001'
 found=$(grep -rnHE --null --include='*.yml' --include='*.yaml' \
   "^[[:space:]]*-?[[:space:]]*[\"']?uses[\"']?[[:space:]]*:" "${existing[@]}" | tr '\0' "$sep")
@@ -51,8 +45,6 @@ if [ "$rc" -gt 1 ]; then
   exit 2
 fi
 
-# Every pattern is anchored to the start of the line's content (after the
-# grep file:line: prefix), so a `uses:` inside a trailing comment cannot match.
 head_re="^[^${sep}]*${sep}[0-9]+:[[:space:]]*-?[[:space:]]*[\"']?uses[\"']?[[:space:]]*:[[:space:]]*[\"']?"
 matches=$(printf '%s\n' "$found" \
   | grep -vE "${head_re}(\./|docker://[^[:space:]]*@sha256:[0-9a-f]{64}[\"']?([[:space:]]|\$))" \
@@ -66,13 +58,6 @@ if [ -n "$matches" ]; then
   exit 1
 fi
 
-# Container images: a `container: <ref>` or `image: <ref>` line (job container,
-# services:) must carry `@sha256:<64 hex>`. A `${{ ... }}` value passes when it
-# names at least one non-empty single-quoted literal outside a vars.* / github.*
-# == / != comparison, every such literal is digest-pinned, and its only other
-# operands are vars.*: the vars.CI_IMAGE override itself is a repo setting, not
-# file content.
-# `container:` with no value (the mapping form) is checked on its `image:` line.
 found=$(grep -rnHE --null --include='*.yml' --include='*.yaml' \
   "^[[:space:]]*-?[[:space:]]*[\"']?(container|image)[\"']?[[:space:]]*:[[:space:]]*[^[:space:]#]" "${existing[@]}" | tr '\0' "$sep")
 rc=$?
@@ -91,13 +76,9 @@ while IFS= read -r line; do
   if [[ "$value" == \"*\" ]]; then value=${value#\"}; value=${value%\"}; fi
   if [[ "$value" == \'\$\{\{*\' ]]; then value=${value#\'}; value=${value%\'}; value=${value//\'\'/\'}; fi
   if [[ "$value" == \$\{\{* ]]; then
-    # A vars.* / github.* == / != comparison is a condition, not an image; '' means
-    # no container. What is left may hold only vars.*, literals and && || ! ( ):
-    # any other operand (matrix.*, needs.*, a bare github.*) can yield an image.
     cond=$(sed -E "s/^\\$\\{\\{//; s/\\}\\}\$//; s/${ref_re}[[:space:]]*(==|!=)[[:space:]]*('[^']*'|${ref_re})//g; s/'[^']*'[[:space:]]*(==|!=)[[:space:]]*${ref_re}//g" <<< "$value")
     literals=$(grep -oE "'[^']*'" <<< "$cond" | tr -d "'")
     ok=1
-    # A plain scalar continued on the next line folds more operands in unread.
     [[ "$value" == *\}\} ]] || ok=0
     [ -n "$literals" ] || ok=0
     [ -z "$(sed -E "s/'[^']*'//g; s/vars\.[A-Za-z0-9_]+//g; s/&&|\|\||[!()[:space:]]//g" <<< "$cond")" ] || ok=0
@@ -109,8 +90,6 @@ while IFS= read -r line; do
     ok=0
     [[ "$value" =~ $digest_re ]] && ok=1
   fi
-  # YAML folds a deeper-indented next line (past blank lines) into the scalar
-  # unless it is itself a `key:` line, so such a line is refused unread.
   rest=${line#*"$sep"}
   key_prefix=$(sed -E 's/^([[:space:]]*-?[[:space:]]*).*/\1/' <<< "${rest#*:}")
   folded=$(awk -v n="${rest%%:*}" -v kc="${#key_prefix}" -v kre="$key_re" '
@@ -127,8 +106,6 @@ if [ "${#unpinned[@]}" -gt 0 ]; then
   exit 1
 fi
 
-# The scan above is line-based, so a flow mapping (`db: {image: ...}`) is refused
-# outright rather than passed unread. `${{` is an expression, not a mapping.
 flow=$(grep -rnHE --include='*.yml' --include='*.yaml' \
   "(^|[^{\$])\{[[:space:]]*([^}]*,[[:space:]]*)?[\"']?(uses|container|image)[\"']?[[:space:]]*:" "${existing[@]}")
 rc=$?

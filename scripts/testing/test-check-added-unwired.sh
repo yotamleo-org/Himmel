@@ -40,8 +40,6 @@ jobs:
         env:
           run: bash wyoming/test-x.sh'
 
-# mkrepo <dir> <workflow-or-empty> — a base commit, then a branch adding wyoming/test-x.sh
-# (outside the scan roots, no scripts/ci/run-shell-tests.sh) and the workflow when given
 mkrepo() {
   local R="$1" wf="$2" sub="${3:-}"
   mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/wyoming"
@@ -83,7 +81,6 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD wyoming/
 
 echo "== R runner classification =="
 # shellcheck disable=SC2016 # literal runner source lines
-# mkrunnerrepo <dir> <header> — a runner whose case header is <header>, then a branch adding scripts/foo/test-y.sh
 mkrunnerrepo() {
   local R="$1" hdr="$2"
   mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/handover" "$R/scripts/ci"

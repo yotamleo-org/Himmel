@@ -81,11 +81,6 @@ out=$(REAP_ORPHANS_INPUT="$FIX" bash "$REAPER" --kill 2>&1); rc=$?
 out=$(REAP_ORPHANS_INPUT="$FIX" REAP_ORPHANS_LOG="/proc/no-such-dir/x.log" bash "$REAPER" 2>&1); rc=$?
 [ "$rc" -eq 1 ] && pass "unwritable log exits 1" || fail "unwritable log rc=$rc"
 
-# Kill path: two real processes, both listed as orphans. P1 matches its table
-# row and must die; P2 is listed with a different command line (a recycled
-# PID) and must survive.
-# The identity re-check reads /proc, and with no /proc the reaper refuses to
-# signal anything (by design), so there is no kill path to exercise on macOS.
 if [ ! -r /proc/self/stat ]; then
     echo "  SKIP  kill path: no /proc on this host, the reaper never signals an unverifiable process"
     [ "$failures" -eq 0 ] && { echo "all passed"; exit 0; }
@@ -99,7 +94,6 @@ printf '%s|1|%s 300\n%s|1|%s 999\n' "$P1" "$WORK/context7-mcp" "$P2" "$WORK/cont
 out=$(REAP_ORPHANS_INPUT="$KFIX" REAP_ORPHANS_TEST_KILL=1 REAP_ORPHANS_LOG="$LOG" bash "$REAPER" --kill 2>&1); rc=$?
 [ "$rc" -eq 0 ] && pass "--kill run exits 0" || fail "--kill rc=$rc"
 sleep 0.5
-# A killed child of this shell lingers as a zombie (state Z) until reaped.
 st1=$(ps -o stat= -p "$P1" 2>/dev/null); st2=$(ps -o stat= -p "$P2" 2>/dev/null)
 case "$st1" in ""|Z*) pass "matching orphan killed" ;; *) fail "matching orphan survived --kill" ;; esac
 case "$st2" in ""|Z*) fail "recycled-pid stand-in was killed" ;; *) pass "pid with a changed command line spared" ;; esac

@@ -30,10 +30,10 @@ const rows: any[] = [
   row("running-old", "worker", BU, { state: "running", lane: "claudex", ...at(20) }),
   row("running-new", "worker", BU, { state: "running", ...at(30), ...fill(93) }),
   row("blocked", "worker", BU, { state: "idle", marker: "BLOCKED", ...at(1) }),
-  row("cloud-HIMMEL-1", "cloud", BU, cloud("done", { state: "idle", pr: 11 })),
-  row("cloud-HIMMEL-2", "cloud", BT, cloud("done", { state: "idle" })),
-  row("cloud-HIMMEL-3", "cloud", BU, cloud("unknown", { state: "unknown" })),
-  row("cloud-HIMMEL-4", "cloud", BU, cloud("working", { state: "running" })),
+  row("cloud-ACME-1", "cloud", BU, cloud("done", { state: "idle", pr: 11 })),
+  row("cloud-ACME-2", "cloud", BT, cloud("done", { state: "idle" })),
+  row("cloud-ACME-3", "cloud", BU, cloud("unknown", { state: "unknown" })),
+  row("cloud-ACME-4", "cloud", BU, cloud("working", { state: "running" })),
   row("wrapped-worker", "worker", BU, { state: "wrapped", live: false, marker: "WRAPPED", runtime: { startedAt: 0, endedAt: 100, elapsedMs: 100 } }),
   row("orphan-worker", "worker", "gone-chief", { state: "running", ...at(3) }),
   row("scratch-session", "interactive", null, { state: "idle", ...at(4) }),
@@ -43,16 +43,15 @@ test("running: one group per live console, siblings by state rank then recency; 
   const s = fleetSections(rows);
   expect(s.running.map((g) => g.console?.name ?? null)).toEqual([BU, null]);
   expect(s.running[0].rows.map((r) => r.name)).toEqual([
-    "running-new", "running-old", "cloud-HIMMEL-4", "waiting", "idle-new", "idle-old", "blocked", "cloud-HIMMEL-1", "cloud-HIMMEL-3",
+    "running-new", "running-old", "cloud-ACME-4", "waiting", "idle-new", "idle-old", "blocked", "cloud-ACME-1", "cloud-ACME-3",
   ]);
-  // The operator's own interactive session is not an orphan: it sits in the last group.
   expect(s.running[1].rows.map((r) => r.name)).toEqual(["scratch-session"]);
 });
 
 test("orphans: live sessions no live console watches, with their reason; a cloud session never is one", () => {
   const s = fleetSections(rows);
   expect(s.orphans.map((o) => [o.row.name, o.why])).toEqual([["orphan-worker", "chief process gone"]]);
-  expect(orphanReason(rows.find((r) => r.name === "cloud-HIMMEL-1"), rows)).toBeNull();
+  expect(orphanReason(rows.find((r) => r.name === "cloud-ACME-1"), rows)).toBeNull();
   expect(orphanReason(rows.find((r) => r.name === "scratch-session"), rows)).toBeNull();
 });
 
@@ -60,7 +59,7 @@ test("finished: wrapped and dead chiefs fold into one chain, wrapped workers, cl
   const s = fleetSections(rows);
   expect(s.finished.map((e) => [e.row.name, e.hops.map((h) => h.name)])).toEqual([
     ["wrapped-worker", []],
-    ["cloud-HIMMEL-2", []],
+    ["cloud-ACME-2", []],
     [BT, [BS]],
   ]);
 });
@@ -70,7 +69,7 @@ test("needs attention: BLOCKED/FINDING, then context at 85 % or more, then a CLO
   expect(s.attention.chief.map((a) => [a.row.name, a.why])).toEqual([
     ["blocked", "BLOCKED"],
     ["running-new", "context 93%"],
-    ["cloud-HIMMEL-1", "CLOUD-DONE · awaiting shepherd · PR 11"],
+    ["cloud-ACME-1", "CLOUD-DONE · awaiting shepherd · PR 11"],
   ]);
 });
 
@@ -96,13 +95,13 @@ test("attention owners: a cloud question is operator-owned; context and an unshe
 });
 
 test("a cloud session with a live shepherd is shepherded, not awaiting one; its shepherd sorts under it", () => {
-  const withShepherd = [...rows, row("HIMMEL-1-N1-shepherd-2026-10-08", "worker", BU, { parent: "cloud-HIMMEL-1", ticket: "HIMMEL-1", state: "running", ...at(2) })];
+  const withShepherd = [...rows, row("ACME-1-N1-shepherd-2026-10-08", "worker", BU, { parent: "cloud-ACME-1", ticket: "ACME-1", state: "running", ...at(2) })];
   const s = fleetSections(withShepherd);
-  expect(s.attention.chief.map((a) => a.row.name)).not.toContain("cloud-HIMMEL-1");
-  expect(cloudPhase(withShepherd.find((r) => r.name === "cloud-HIMMEL-1"), withShepherd)).toBe("shepherded");
-  expect(cloudPhase(rows.find((r) => r.name === "cloud-HIMMEL-1"), rows)).toBe("CLOUD-DONE");
-  expect(cloudPhase(rows.find((r) => r.name === "cloud-HIMMEL-4"), rows)).toBe("working");
-  expect(s.running[0].rows.map((r) => r.name)).toContain("HIMMEL-1-N1-shepherd-2026-10-08");
+  expect(s.attention.chief.map((a) => a.row.name)).not.toContain("cloud-ACME-1");
+  expect(cloudPhase(withShepherd.find((r) => r.name === "cloud-ACME-1"), withShepherd)).toBe("shepherded");
+  expect(cloudPhase(rows.find((r) => r.name === "cloud-ACME-1"), rows)).toBe("CLOUD-DONE");
+  expect(cloudPhase(rows.find((r) => r.name === "cloud-ACME-4"), rows)).toBe("working");
+  expect(s.running[0].rows.map((r) => r.name)).toContain("ACME-1-N1-shepherd-2026-10-08");
 });
 
 test("counts: running and waiting are by state; orphaned counts session and process orphans", () => {
@@ -137,7 +136,7 @@ test("a console filter scopes every section, and its process orphans, to that co
   const s = fleetSections(rows, BT, NO_FILTERS, procs);
   expect(s.running).toEqual([]);
   expect(s.attention).toEqual({ operator: [], chief: [] });
-  expect(s.finished.map((e) => e.row.name)).toEqual(["cloud-HIMMEL-2", BT]);
+  expect(s.finished.map((e) => e.row.name)).toEqual(["cloud-ACME-2", BT]);
   expect(fleetSections(rows, BU, NO_FILTERS, procs).processOrphans.map((p) => p.pid)).toEqual([7, 8]);
 });
 
@@ -152,12 +151,9 @@ test("a worker whose recorded chief wrapped sits under the live successor, never
   expect(s.running.map((g) => [g.console?.name ?? null, g.rows.map((r) => r.name)])).toEqual([[KB, ["N4102"]]]);
   expect(s.orphans).toEqual([]);
   expect(orphanReason(inherited[2], inherited)).toBeNull();
-  // a worker whose chief wrapped with no successor is still an orphan
   const alone = [inherited[0], inherited[2]];
   expect(fleetSections(alone).orphans.map((o) => o.row.name)).toEqual(["N4102"]);
-  // scoping to the live chief keeps the inherited worker
   expect(fleetSections(inherited, KB).running[0].rows.map((r) => r.name)).toEqual(["N4102"]);
-  // a chief with two wrapped successors is handed on through whichever one leads to a live chief
   const K1 = "k1-chief", K2 = "k2-chief", K3 = "k3-chief";
   const forked: any[] = [
     row(KA, "console", KA, { state: "wrapped", live: false, lock: "released" }),
@@ -176,14 +172,12 @@ test("a cadence session is a Cadences row with its id, never in Other sessions",
   expect(s.running.flatMap((g) => g.rows).map((r) => r.name)).not.toContain("luna-fb");
   expect(s.running[1].rows.map((r) => r.name)).toEqual(["scratch-session"]);
   expect(fleetSections(rows).cadences).toEqual([]);
-  // a cadence launched from a live chief is still shown once, in Cadences, not also under that chief
   const KB = "HIMMEL-nextleg-2026-10-30KB-roadmap-chief";
   const underChief: any[] = [row(KB, "console", KB, { state: "running", ...at(9) }), row("qmd-cadence", "interactive", KB, { cadence: "qmd", state: "running", ...at(6) })];
   const u = fleetSections(underChief);
   expect(u.cadences.map((r) => r.name)).toEqual(["qmd-cadence"]);
   expect(u.running.flatMap((g) => g.rows)).toEqual([]);
   expect(u.counts.live).toBe(2);
-  // the navigation rail agrees: a cadence is not listed under its chief either
   expect(consoleGroups(underChief)[0].rows).toEqual([]);
 });
 
@@ -192,45 +186,45 @@ test("filters: lane, state and text narrow every section; the counts say how man
   expect(claudex.running.flatMap((g) => g.rows.map((r) => r.name))).toEqual(["running-old"]);
   expect(claudex.counts.shown).toBe(1);
   expect(fleetSections(rows, null, { lanes: ["cloud"], states: [], text: "" }).running[0].rows.map((r) => r.name))
-    .toEqual(["cloud-HIMMEL-4", "cloud-HIMMEL-1", "cloud-HIMMEL-3"]);
+    .toEqual(["cloud-ACME-4", "cloud-ACME-1", "cloud-ACME-3"]);
   const attention = fleetSections(rows, null, { lanes: [], states: ["attention"], text: "" });
-  expect(attention.running.flatMap((g) => g.rows.map((r) => r.name)).sort()).toEqual(["blocked", "cloud-HIMMEL-1", "running-new"]);
+  expect(attention.running.flatMap((g) => g.rows.map((r) => r.name)).sort()).toEqual(["blocked", "cloud-ACME-1", "running-new"]);
   expect(attention.finished).toEqual([]);
   const orphaned = fleetSections(rows, null, { lanes: [], states: ["orphaned"], text: "" });
   expect(orphaned.orphans.map((o) => o.row.name)).toEqual(["orphan-worker"]);
   expect(orphaned.running).toEqual([]);
   expect(fleetSections(rows, null, { lanes: [], states: [], text: "IDLE-N" }).running.flatMap((g) => g.rows.map((r) => r.name))).toEqual(["idle-new"]);
-  expect(laneOf(rows.find((r) => r.name === "cloud-HIMMEL-4"))).toBe("cloud");
+  expect(laneOf(rows.find((r) => r.name === "cloud-ACME-4"))).toBe("cloud");
 });
 
 test("worker chains: the live hop carries its finished hops, which leave the Finished list", () => {
   const chain = [
     row(BU, "console", BU, { state: "running" }),
-    row("HIMMEL-4904-N1494-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 0, endedAt: 10, elapsedMs: 10 } }),
-    row("HIMMEL-4904-N1494b-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 11, endedAt: 20, elapsedMs: 9 } }),
-    row("HIMMEL-4904-N1494b-api-lane-core-2026-10-08-RESUME", "worker", BU, { state: "running" }),
-    row("HIMMEL-4910-N1495-dotenv-allowlist-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 0, endedAt: 30, elapsedMs: 30 } }),
-    row("HIMMEL-4910-N1495b-dotenv-allowlist-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 31, endedAt: 40, elapsedMs: 9 } }),
+    row("ACME-4904-N1494-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 0, endedAt: 10, elapsedMs: 10 } }),
+    row("ACME-4904-N1494b-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 11, endedAt: 20, elapsedMs: 9 } }),
+    row("ACME-4904-N1494b-api-lane-core-2026-10-08-RESUME", "worker", BU, { state: "running" }),
+    row("ACME-4910-N1495-dotenv-allowlist-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 0, endedAt: 30, elapsedMs: 30 } }),
+    row("ACME-4910-N1495b-dotenv-allowlist-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 31, endedAt: 40, elapsedMs: 9 } }),
   ];
   const s = fleetSections(chain);
-  const live = "HIMMEL-4904-N1494b-api-lane-core-2026-10-08-RESUME";
-  expect(s.hops[live].map((r) => r.name)).toEqual(["HIMMEL-4904-N1494-api-lane-core-2026-10-08", "HIMMEL-4904-N1494b-api-lane-core-2026-10-08"]);
+  const live = "ACME-4904-N1494b-api-lane-core-2026-10-08-RESUME";
+  expect(s.hops[live].map((r) => r.name)).toEqual(["ACME-4904-N1494-api-lane-core-2026-10-08", "ACME-4904-N1494b-api-lane-core-2026-10-08"]);
   expect(s.finished.map((e) => [e.row.name, e.hops.map((h) => h.name)])).toEqual([
-    ["HIMMEL-4910-N1495b-dotenv-allowlist-2026-10-08", ["HIMMEL-4910-N1495-dotenv-allowlist-2026-10-08"]],
+    ["ACME-4910-N1495b-dotenv-allowlist-2026-10-08", ["ACME-4910-N1495-dotenv-allowlist-2026-10-08"]],
   ]);
-  expect(chainKey(live)).toBe("HIMMEL-4904-N1494");
+  expect(chainKey(live)).toBe("ACME-4904-N1494");
   expect(chainKey("scratch-session")).toBeNull();
 });
 
 test("filters apply to every section alike: a hidden live hop leaves its finished hops in Finished; process orphans follow lane and text", () => {
   const chain = [
     row(BU, "console", BU, { state: "running" }),
-    row("HIMMEL-4904-N1494-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false }),
-    row("HIMMEL-4904-N1494b-api-lane-core-2026-10-08-RESUME", "worker", BU, { state: "running", lane: "claudex" }),
+    row("ACME-4904-N1494-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false }),
+    row("ACME-4904-N1494b-api-lane-core-2026-10-08-RESUME", "worker", BU, { state: "running", lane: "claudex" }),
   ];
   const s = fleetSections(chain, null, { lanes: [], states: [], text: "N1494-api" });
   expect(s.running).toEqual([]);
-  expect(s.finished.map((e) => e.row.name)).toEqual(["HIMMEL-4904-N1494-api-lane-core-2026-10-08"]);
+  expect(s.finished.map((e) => e.row.name)).toEqual(["ACME-4904-N1494-api-lane-core-2026-10-08"]);
 
   const procs = [{ pid: 7, owner: "running-old", ageMin: 45 }, { pid: 8, owner: "orphan", ageMin: 90 }, { pid: 9, owner: "idle-new", ageMin: 31 }];
   expect(fleetSections(rows, null, { lanes: ["claudex"], states: [], text: "" }, procs).processOrphans.map((p) => p.pid)).toEqual([7]);
@@ -253,7 +247,6 @@ test("a filter chip's badge counts exactly what that filter shows: idle chiefs a
   expect(filterCount(rows, { lanes: [], states: ["orphaned"], text: "" }, [{ pid: 7, owner: "orphan", ageMin: 45 }])).toBe(2);
 });
 
-// 4 finished cloud sessions and none running — the cloud chip read 4 while the Running list was empty.
 test("a lane chip counts the live sessions it shows, never the finished ones folded under Finished", () => {
   const done = [BT, BS].flatMap((c) => [1, 2].map((i) => row(`cloud-${c}-${i}`, "cloud", c, cloud("done", { state: "idle" }))));
   const only = [row(BT, "console", BT, { state: "wrapped", live: false, lock: "released" }), row(BS, "console", BS, { state: "wrapped", live: false, lock: "released" }), ...done];
@@ -261,7 +254,6 @@ test("a lane chip counts the live sessions it shows, never the finished ones fol
   const s = fleetSections(only, null, f);
   expect(s.running.flatMap((g) => g.rows)).toHaveLength(0);
   expect(filterCount(only, f)).toBe(0);
-  // with one cloud session still working under a live chief, the chip equals the Running rows
   const live = [...only, row(BU, "console", BU, { state: "running" }), row("cloud-live", "cloud", BU, cloud("working", { state: "running" }))];
   expect(filterCount(live, f)).toBe(fleetSections(live, null, f).running.flatMap((g) => g.rows).length);
   expect(filterCount(live, f)).toBe(1);
@@ -273,11 +265,11 @@ test("sibling order: running, waiting, idle, unknown; newest first; then name", 
 });
 
 test("short names drop the ticket and date: a worker keeps its id and slug, a console its sequence", () => {
-  expect(shortName("HIMMEL-4912-N1497-sandbox-runner-2026-10-08")).toBe("N1497 sandbox-runner");
-  expect(shortName("HIMMEL-4904-N1494b-api-lane-core-2026-10-08-RESUME")).toBe("N1494b api-lane-core (resume)");
-  expect(shortName("HIMMEL-4643-N1466b-backend-tier-live-connector-RESUME")).toBe("N1466b backend-tier-live-connector (resume)");
+  expect(shortName("ACME-4912-N1497-sandbox-runner-2026-10-08")).toBe("N1497 sandbox-runner");
+  expect(shortName("ACME-4904-N1494b-api-lane-core-2026-10-08-RESUME")).toBe("N1494b api-lane-core (resume)");
+  expect(shortName("ACME-4643-N1466b-backend-tier-live-connector-RESUME")).toBe("N1466b backend-tier-live-connector (resume)");
   expect(shortName(BU)).toBe("BU-roadmap-chief");
-  expect(shortName("cloud-HIMMEL-4728")).toBe("cloud-HIMMEL-4728");
+  expect(shortName("cloud-ACME-4728")).toBe("cloud-ACME-4728");
   expect(shortName("scratch-session")).toBe("scratch-session");
 });
 
@@ -310,7 +302,6 @@ test("the Running heading count is the number of running session rows, the same 
   const C = "HIMMEL-nextleg-2026-11-06TA-roadmap-chief";
   const mine = [row(C, "console", C, { state: "idle" }), row("run-a", "worker", C, { state: "running" }), row("run-b", "worker", C, { state: "running" })];
   const s = fleetSections(mine, null, NO_FILTERS, []);
-  // evaluate the heading expression Fleet.tsx really passes to the Running section (the page cannot be imported without react)
   const src = readFileSync(join(import.meta.dir, "../agui-web/src/Fleet.tsx"), "utf8");
   const expr = src.match(/<Section id="running" title="Running" count=\{(.*?)\} initial/)![1];
   const heading = new Function("s", `return ${expr};`)(s);

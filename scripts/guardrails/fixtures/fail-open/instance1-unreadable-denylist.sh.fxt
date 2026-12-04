@@ -1,4 +1,4 @@
-# Pre-fix reconstruction of HIMMEL-1776 instance 1 (scripts/graphify/
+# Pre-fix reconstruction of fail-open instance 1 (scripts/graphify/
 # refresh-graph-map.sh, _corpus_is_salus_root). The phi-roots denylist was
 # existence-checked with [ -f ] and then read. A file that EXISTS but cannot
 # be READ made the loop yield nothing, and "no entries" read as "no PHI
