@@ -5059,7 +5059,7 @@ _c119_key_closed() {
 
 check_c119_unsigned_ready() {
     local root buckets="" b doc stem bullets bl keys k pairs="" unsigned="" allkeys res rc line key got nokey=0 mirror
-    mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path reads as no status to skip on
+    mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""
     if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
         buckets="$HIMMEL_BUCKET_DIR"
     else
@@ -5080,7 +5080,7 @@ check_c119_unsigned_ready() {
                 /^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next }
                 r && /^- [0-9][0-9]:[0-9][0-9] (LIVE|WRAPPED|FINDING) — READY-TO-SIGN/ { pend = pend $0 "\n"; next }
                 r && (/^- [0-9][0-9]:[0-9][0-9] (WRAPPED|HALTED)([^A-Za-z0-9]|$)/) { pend = "" }
-                END { printf "%s", pend }' "$doc" 2>/dev/null)"  # swallow-ok: an unreadable document holds no bullet we can name
+                END { printf "%s", pend }' "$doc" 2>/dev/null)"
             [ -n "$bullets" ] || continue
             stem="${doc##*/}"; stem="${stem%.md}"
             while IFS= read -r bl; do

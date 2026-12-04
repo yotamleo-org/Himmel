@@ -1100,7 +1100,7 @@ cp "$(command -v sleep)" "$tmp/claude"
 WORKER_SESSION_DOC="$live_doc" "$tmp/claude" 30 &
 live_pid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    [ "$(cat "/proc/$live_pid/comm" 2>/dev/null)" = claude ] && break  # swallow-ok: the process may not have exec'd yet
+    [ "$(cat "/proc/$live_pid/comm" 2>/dev/null)" = claude ] && break
     sleep 0.1
 done
 ts_preload_live_sessions

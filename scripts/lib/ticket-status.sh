@@ -454,12 +454,12 @@ ts_await_due() {
 ts_worker_state() {
     local cached=""
     if [ -n "${TS_STATE_CACHE_FILE:-}" ] && [ -z "${2:-}" ]; then
-        cached=$(TS_C_DOC=$1 awk -F'\t' '$1 == ENVIRON["TS_C_DOC"] { s = $2 } END { print s }' "$TS_STATE_CACHE_FILE" 2>/dev/null)  # swallow-ok: an unreadable cache reads the doc live
+        cached=$(TS_C_DOC=$1 awk -F'\t' '$1 == ENVIRON["TS_C_DOC"] { s = $2 } END { print s }' "$TS_STATE_CACHE_FILE" 2>/dev/null)
         if [ -n "$cached" ]; then printf '%s\n' "$cached"; return 0; fi
     fi
     _ts_worker_state "$1" ${2+"$2"}
     echo "$TS_WORKER_STATE"
-    if [ -n "${TS_STATE_CACHE_FILE:-}" ] && [ -z "${2:-}" ]; then printf '%s\t%s\n' "$1" "$TS_WORKER_STATE" >> "$TS_STATE_CACHE_FILE" 2>/dev/null; fi  # swallow-ok: an unwritable cache reads the doc live next time
+    if [ -n "${TS_STATE_CACHE_FILE:-}" ] && [ -z "${2:-}" ]; then printf '%s\t%s\n' "$1" "$TS_WORKER_STATE" >> "$TS_STATE_CACHE_FILE" 2>/dev/null; fi
     return 0
 }
 
@@ -823,7 +823,7 @@ ts_preload_d5d() {
     log="$(ts_state_dir)/status-events.jsonl"
     [ -r "$log" ] || return 0
     TS_D5D_FILE=$(mktemp "${TMPDIR:-/tmp}/ts-d5d.XXXXXX") || { TS_D5D_FILE=""; return 0; }
-    if ! jq -Rr 'fromjson? | select(.rule == "D5d" and (.key | type) == "string" and (.merged_pr | type) == "string") | (.owner // empty) as $o | [.key, .merged_pr, ($o | tostring)] | @tsv' "$log" > "$TS_D5D_FILE" 2>/dev/null; then  # swallow-ok: an unreadable log leaves the per-key log read
+    if ! jq -Rr 'fromjson? | select(.rule == "D5d" and (.key | type) == "string" and (.merged_pr | type) == "string") | (.owner // empty) as $o | [.key, .merged_pr, ($o | tostring)] | @tsv' "$log" > "$TS_D5D_FILE" 2>/dev/null; then
         rm -f "$TS_D5D_FILE"
         TS_D5D_FILE=""
     fi
@@ -836,7 +836,7 @@ _ts_d5d() {
     log="$(ts_state_dir)/status-events.jsonl"
     owner=""
     if [ -n "${TS_D5D_FILE:-}" ]; then
-        owner=$(TS_D5D_KEY=$key TS_D5D_PR=$mpr awk -F'\t' '$1 == ENVIRON["TS_D5D_KEY"] && $2 == ENVIRON["TS_D5D_PR"] { o = $3 } END { print o }' "$TS_D5D_FILE" 2>/dev/null)  # swallow-ok: an unreadable table is no logged answer
+        owner=$(TS_D5D_KEY=$key TS_D5D_PR=$mpr awk -F'\t' '$1 == ENVIRON["TS_D5D_KEY"] && $2 == ENVIRON["TS_D5D_PR"] { o = $3 } END { print o }' "$TS_D5D_FILE" 2>/dev/null)
     elif [ -r "$log" ]; then
         owner=$(jq -Rr --arg k "$key" --arg p "$mpr" 'fromjson? | select(.key == $k and .rule == "D5d" and .merged_pr == $p) | .owner // empty' "$log" 2>/dev/null | tail -n 1)  # swallow-ok: an unreadable log is no logged answer
     fi
