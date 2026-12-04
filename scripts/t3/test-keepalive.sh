@@ -59,5 +59,9 @@ expect_eq "non-numeric max exits 2" "$rc" 2
 env T3_KEEPALIVE_POLL='' bash "$KA" --wake-file "$T/never.wake" --max-seconds 2 >"$T/out" 2>&1; rc=$?
 expect_eq "empty poll exits 2" "$rc" 2
 
+default_max="$(sed -n 's/^MAX=\([0-9][0-9]*\)$/\1/p' "$KA")"
+expect_eq "default max is a whole number" "$(printf '%s' "$default_max" | grep -Ec '^[0-9]+$')" 1
+expect_eq "default max stays under the 2 h harness cap" "$([ "${default_max:-9999999}" -lt 7200 ] && echo under || echo over)" under
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

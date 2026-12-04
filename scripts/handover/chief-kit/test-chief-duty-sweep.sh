@@ -52,12 +52,18 @@ cat > "$STUB/delta" <<'EOF'
 printf '%s\n' "$*" >> "$STUB/delta-calls"
 cat "$STUB/delta.out" 2>/dev/null || echo trust
 EOF
-chmod +x "$STUB/bin/gh" "$STUB/seam-gh" "$STUB/delta"
+cat > "$STUB/t3-list" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB/t3-list-calls"
+cat "$STUB/t3-list.out" 2>/dev/null || echo '{"threads":[],"owned":[]}'
+[ ! -f "$STUB/t3-list.rc" ] || exit "$(cat "$STUB/t3-list.rc")"
+EOF
+chmod +x "$STUB/bin/gh" "$STUB/seam-gh" "$STUB/delta" "$STUB/t3-list"
 export PATH="$STUB/bin:$PATH"
 
 world() {
     rm -rf "$WORK/w"; mkdir -p "$WORK/w/bucket/verdicts" "$WORK/w/go/.locks/go" "$WORK/w/state" "$WORK/w/mirror"
-    : > "$STUB/gh-calls"; : > "$STUB/delta-calls"; rm -f "$STUB/gh.rc" "$STUB/delta.out"
+    : > "$STUB/gh-calls"; : > "$STUB/delta-calls"; rm -f "$STUB/gh.rc" "$STUB/delta.out" "$STUB/t3-list.rc" "$STUB/t3-list.out" "$STUB/t3-list-calls"
     B="$WORK/w/bucket"
     CHIEF="$B/2026-11-25XX-chief.md"
     printf '# chief\n' > "$CHIEF"
@@ -81,7 +87,7 @@ sweep_env() {
     USER_SLUG=u HIMMEL_GUARD_REFUSALS_LOG="$rlog" CHIEF_DUTY_STALL_SECS="${STALL_SECS:-3600}" CHIEF_DUTY_SWEEP_NOW="${SWEEP_AT:-$NOW}" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
         CHIEF_DUTY_SWEEP_GO_ROOT="$WORK/w/go" CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" \
         CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_RESUME_NOTES="$WORK/w/notes.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
-        CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" \
+        CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" CHIEF_DUTY_SWEEP_T3_LIST="$STUB/t3-list" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" \
         bash "$SWEEP" --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --bucket "$B"
 }
 sweep() {
@@ -336,6 +342,44 @@ hasnt "dispatch-owed: a stale copy lists no ticket" "dispatch-owed" "$OUT"
 touch -d '29 minutes ago' "$WORK/w/dispositions.txt"
 sweep
 has "dispatch-owed: a copy under 1800 s is judged" "DUTY dispatch-owed $KP-9201 :: " "$OUT"
+
+t3_world() {
+    world
+    ticket $KP-9211 '["operator-directed"]' "To Do"
+    ticket $KP-9212 '["operator-directed"]' "To Do"
+    ticket $KP-9213 '["operator-directed"]' "To Do"
+    printf '# disposition '"$KP"'-9211 listed LOCAL tier 2\n# disposition '"$KP"'-9212 listed LOCAL tier 2\n# disposition '"$KP"'-9213 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+    printf '{"schema":1,"workers":[{"doc":"%s/%s-9211-N5-t3-a-2026-11-25.md","label":"N5","lane":"t3","t3_thread":"live1"},{"doc":"%s/%s-9212-N6-t3-b-2026-11-25.md","label":"N6","lane":"t3","t3_thread":"dead1"}]}\n' "$B" "$KP" "$B" "$KP" > "$WORK/w/fleet.json"
+    printf '{"threads":[{"threadId":"live1","state":"waiting"},{"threadId":"dead1","state":"settled"}],"owned":[]}\n' > "$STUB/t3-list.out"
+}
+t3_world
+sweep
+hasnt "dispatch-owed: a key owned by a live T3 thread is not listed" "dispatch-owed $KP-9211" "$OUT"
+has "dispatch-owed: a key whose T3 owner settled is still listed" "DUTY dispatch-owed $KP-9212 :: " "$OUT"
+has "dispatch-owed: a key with no T3 row is still listed" "DUTY dispatch-owed $KP-9213 :: " "$OUT"
+check "dispatch-owed: the thread list is read without the process walk" "--no-procs" "$(cat "$STUB/t3-list-calls")"
+printf '{"threads":[{"threadId":"live1","state":"running"}],"owned":[]}\n' > "$STUB/t3-list.out"
+sweep
+has "dispatch-owed: a key whose T3 thread left the list is still listed" "DUTY dispatch-owed $KP-9212 :: " "$OUT"
+hasnt "dispatch-owed: a running T3 thread owns its key" "dispatch-owed $KP-9211" "$OUT"
+printf '{"threads":[{"threadId":"live1"}],"owned":[]}\n' > "$STUB/t3-list.out"
+sweep
+has "dispatch-owed: a thread with no state proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+printf '{"threads":[{"threadId":"live1","state":"waiting"}],"owned":[]}\n{bad\n' > "$STUB/t3-list.out"
+sweep
+has "dispatch-owed: a thread list that is partly unparseable proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+printf '{"threads":{"x":{"threadId":"live1","state":"waiting"}},"owned":[]}\n' > "$STUB/t3-list.out"
+sweep
+has "dispatch-owed: a thread list whose threads is not an array proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+printf '{"threads":[{"threadId":"live1","state":"waiting"}],"owned":[]}\n' > "$STUB/t3-list.out"
+printf '2\n' > "$STUB/t3-list.rc"
+sweep
+has "dispatch-owed: a failed thread list command proves no owner even when it printed a live owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+t3_world
+printf '{"schema":1,"workers":[{"doc":"%s/%s-9211-N5-t3-a-2026-11-25.md","label":"N5","lane":"t3","t3_thread":"pending"}]}\n' "$B" "$KP" > "$WORK/w/fleet.json"
+sweep
+has "dispatch-owed: a pending T3 row owns nothing yet" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+check "dispatch-owed: no bound t3 row, no thread list call" "" "$(cat "$STUB/t3-list-calls" 2>/dev/null)"
 
 ru_world() {
     world
