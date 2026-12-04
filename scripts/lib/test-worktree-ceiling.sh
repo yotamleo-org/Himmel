@@ -64,14 +64,17 @@ check "an unparseable config and no env fall to the default" 100 "$(cli ceiling 
 nocfg
 check "no live worktrees counts zero" 0 "$(cli count --primary "$REPO")"
 
-git -C "$REPO" worktree add -q -b a "$REPO/.claude/worktrees/a"
-git -C "$REPO" worktree add -q -b b "$REPO/.claude/worktrees/b"
+addwt() { git -C "$REPO" worktree add -q -b "$1" "$2" || { echo "setup: worktree add $1 failed" >&2; exit 1; }; }
+
+addwt a "$REPO/.claude/worktrees/a"
+addwt b "$REPO/.claude/worktrees/b"
 check "claude worktrees count" 2 "$(cli count --primary "$REPO")"
 
-git -C "$REPO" worktree add -q -b t "$HOME/.t3/worktrees/proj/t"
+addwt t "$HOME/.t3/worktrees/proj/t"
 check "a t3 worktree counts with the claude ones" 3 "$(cli count --primary "$REPO")"
 
-git -C "$REPO" worktree add -q -b e "$TMP/elsewhere/e"
+addwt e "$TMP/elsewhere/e"
+[ -d "$TMP/elsewhere/e" ] || { echo "setup: the outside-root worktree is missing" >&2; exit 1; }
 check "a worktree outside both roots does not count" 3 "$(cli count --primary "$REPO")"
 
 ln -s "$REPO" "$TMP/repo-alias"
@@ -130,6 +133,12 @@ for f in $CREATORS; do
     if grep -qF 'worktree-ceiling.sh' <<<"$code"; then pass "creator $f calls the shared ceiling helper"; else fail "creator $f does not call the shared ceiling helper"; fi
     if grep -qE 'HIMMEL_WORKTREE_(CEILING|ALARM):-[0-9]' <<<"$code"; then fail "creator $f still hardcodes a ceiling default"; else pass "creator $f hardcodes no ceiling default"; fi
 done
+DL="$W/scripts/telegram/dispatch-lane.sh"
+fn=$(awk '/^ceiling_check\(\) \{/,/^\}/' "$DL")
+if grep -qF 'worktree-ceiling.sh" check' <<<"$fn" && grep -qE '\|\| exit [1-9]' <<<"$fn"; then pass "dispatch-lane ceiling_check exits non-zero on a refusal"; else fail "dispatch-lane ceiling_check does not exit on a refusal"; fi
+adds=$(grep -cE 'worktree add' "$DL" || true)
+guarded=$(grep -B1 -E 'git -C .{1,6}CWD.{1,2} worktree add' "$DL" | grep -cE '^[[:space:]]*ceiling_check$' || true)
+check "every dispatch-lane worktree add is directly preceded by ceiling_check" "$adds" "$guarded"
 if grep -qE '\$\{?HIMMEL_WORKTREE_(CEILING|ALARM)' <(grep -vE '^[[:space:]]*(#|//)' "$W/scripts/worktree.sh"); then fail "worktree.sh reads the ceiling env itself"; else pass "worktree.sh reads the ceiling only through the helper"; fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

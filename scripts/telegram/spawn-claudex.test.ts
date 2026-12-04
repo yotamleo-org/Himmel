@@ -2144,5 +2144,11 @@ test("refuseAtWorktreeCeiling: the config ceiling refuses at the live count and 
 test("spawn-claudex runs the ceiling check ahead of every worktree add", () => {
   const src = readFileSync("scripts/telegram/spawn-claudex.ts", "utf8");
   expect(src).toContain("worktree-ceiling.sh");
-  expect(src).toMatch(/args\[0\] === "worktree" && args\[1\] === "add"[^\n]*refuseAtWorktreeCeiling/);
+  const g = src.slice(src.indexOf("const g = (args: string[])"));
+  const check = g.indexOf("refuseAtWorktreeCeiling(absCwd)");
+  const refuse = g.indexOf("throw new Error(refusal)");
+  const spawn = g.indexOf('Bun.spawnSync(["git", "-C", absCwd, ...args]');
+  expect(check).toBeGreaterThan(-1);
+  expect(refuse).toBeGreaterThan(check);
+  expect(spawn).toBeGreaterThan(refuse);
 });
