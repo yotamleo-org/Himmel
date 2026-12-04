@@ -167,6 +167,8 @@
 #
 # Platform guard: POSIX bash 3.2+ (no mapfile / associative arrays); git + grep.
 set -uo pipefail
+case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
+. "$_ah_d/anchor-handoff.sh" || exit 2
 FAST_LOCAL_MAX_SECS=15
 FAST_LOCAL_PHASE=shadow
 FL_LOCK_WAIT=600
@@ -181,8 +183,6 @@ FL_KILL_GRACE=30
 FL_SETUP=180
 FL_DEADLINE=2880
 fl_invocation_start=$SECONDS
-case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
-. "$_ah_d/anchor-handoff.sh" || exit 2
 is_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 
 io_fail() {
