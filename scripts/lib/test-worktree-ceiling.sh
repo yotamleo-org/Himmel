@@ -134,6 +134,7 @@ git -C "$DEL" commit -q -m init
 mkdir -p "$DEL/.claude/worktrees"
 git -C "$DEL" worktree add -q -b da "$DEL/.claude/worktrees/da" || { echo "setup: worktree add in the deleted-file repository failed" >&2; exit 1; }
 rm -f "$DEL/first.txt"
+if [ ! -e "$DEL/first.txt" ]; then pass "the first tracked file is deleted in the fixture"; else fail "the first tracked file is still present in the fixture"; fi
 check "a primary whose first tracked file is deleted counts its worktrees" 1 "$(cli count --primary "$DEL")"
 check "a linked worktree of that primary counts the same" 1 "$(cli count --primary "$DEL/.claude/worktrees/da")"
 
