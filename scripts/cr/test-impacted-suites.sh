@@ -2131,8 +2131,19 @@ if [ "$scenario" = interrupt-late ]; then
     trap 'trap "" TERM; sleep 60 & late=$!; printf "%s\n" "$late" > "$FL_FIXTURE_RUNS.late-child"; wait "$late"' TERM
 fi
 if [ "$scenario" = interrupt ] || [ "$scenario" = interrupt-late ]; then
-    sleep 20 &
+    if [ "$scenario" = interrupt-late ]; then
+        (trap '' TERM; : > "$FL_FIXTURE_RUNS.wait-ready"; exec sleep 60) &
+    else
+        sleep 20 &
+    fi
     child=$!
+    if [ "$scenario" = interrupt-late ]; then
+        for (( i=0; i<50; i++ )); do
+            if [ -e "$FL_FIXTURE_RUNS.wait-ready" ]; then break; fi
+            sleep .1
+        done
+        [ -e "$FL_FIXTURE_RUNS.wait-ready" ] || exit 2
+    fi
     printf '%s\n' "$child" > "$FL_FIXTURE_RUNS.child"
     : > "$FL_FIXTURE_RUNS.started"
     wait "$child"
