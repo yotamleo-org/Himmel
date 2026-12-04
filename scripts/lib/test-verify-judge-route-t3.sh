@@ -95,7 +95,8 @@ bash "$SET_FAMILY" --model gpt-6.2-sol --source "t3:author-codex-1" --actor laun
 git -C "$FX" checkout -q feat/gemini-work
 bash "$SET_FAMILY" --model gemini-4-neon --source "t3:author-gemini-1" --actor launcher --worktree "$FX" >/dev/null || { echo "FATAL: set-impl-family gemini"; exit 1; }
 
-printf '{"kind":"lineage","branch":"feat/bad-lineage","kind_of":"model","family":"openai","model":"gpt-6.2-sol","source":"t3:author-bad","actor":"launcher","lineage_mac":"0000000000000000000000000000000000000000000000000000000000000000"}\n' >> "$CR_LEDGER"
+BAD_LINEAGE_LEDGER="$TMP/bad-lineage.jsonl"
+printf '{"kind":"lineage","branch":"feat/bad-lineage","kind_of":"model","family":"openai","model":"gpt-6.2-sol","source":"t3:author-bad","actor":"launcher","lineage_mac":"0000000000000000000000000000000000000000000000000000000000000000"}\n' > "$BAD_LINEAGE_LEDGER"
 
 check_trust() {
     local qid="$1" sha="$2" pr="$3" hdir="$HANDOVER_DIR"
@@ -204,7 +205,7 @@ R9="$(mk_route "$SHA_BADLIN")"
 mk_thread "judge-gem-9" "antigravity" "gemini-4-neon"
 bash "$LAUNCH_RECORD" j9 bare antigravity-t3 judge "t3:judge-gem-9" gemini-4-neon "$R9" high --provider antigravity --head "$SHA_BADLIN" --branch feat/bad-lineage --pr 109
 write_t3_verdict j9 GO "$SHA_BADLIN" 109 feat/bad-lineage "judge-gem-9" antigravity gemini-4-neon high "$R9"
-out="$(check_trust j9 "$SHA_BADLIN" 109 2>&1)"; rc=$?
+out="$(CR_LEDGER="$BAD_LINEAGE_LEDGER" check_trust j9 "$SHA_BADLIN" 109 2>&1)"; rc=$?
 check "9. unverified lineage row fails closed (rc 2)" "$rc" 2
 has "9. refusal names unverified lineage" "$out" "unverified lineage"
 
