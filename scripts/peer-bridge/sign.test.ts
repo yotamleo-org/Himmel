@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -142,4 +142,60 @@ test("a key in theirs.keys ages out 30 days after its successor was added", () =
   expect(ids([old, fresh], t0 + 9 * day + 30 * day - 1)).toEqual(["00000001", "00000002"]);
   expect(ids([old, fresh], t0 + 9 * day + 30 * day)).toEqual(["00000002"]);
   expect(ids([fresh, old], t0 + 100 * day)).toEqual(["00000002"]);
+});
+
+test("keygenActivate rolls back to the original key pair when the second rename fails", () => {
+  const first = keygen(dir);
+  const next = keygenRotate(dir);
+  const origRename = fs.renameSync;
+  let pqFailed = false;
+  const spy = spyOn(fs, "renameSync").mockImplementation((src, dst) => {
+    if (!pqFailed && String(src).endsWith(NEXT_PQ_KEY)) {
+      pqFailed = true;
+      throw new Error("simulated pq rename failure");
+    }
+    return origRename(src, dst);
+  });
+  try {
+    expect(() => keygenActivate(dir)).toThrow("simulated pq rename failure");
+  } finally {
+    spy.mockRestore();
+  }
+  expect(currentSigningKey(dir).id).toBe(first.id);
+  expect(fs.existsSync(join(dir, NEXT_KEY))).toBe(true);
+  expect(fs.existsSync(join(dir, NEXT_PQ_KEY))).toBe(true);
+  expect(fs.existsSync(join(dir, `${STATION_KEY}.bak`))).toBe(false);
+  expect(verify(L2, L3, sign(L2, L3, currentSigningKey(dir).path), first.pub, first.pqPub)).toBe(true);
+  const active = keygenActivate(dir);
+  expect(active.id).toBe(next.id);
+  expect(currentSigningKey(dir).id).toBe(next.id);
+});
+
+test("keygen cleans up newly created files when a write fails so O_EXCL does not block retry", () => {
+  const spy = spyOn(fs, "writeFileSync").mockImplementationOnce(() => {
+    throw new Error("simulated write failure");
+  });
+  try {
+    expect(() => keygen(dir)).toThrow("simulated write failure");
+  } finally {
+    spy.mockRestore();
+  }
+  expect(fs.existsSync(join(dir, STATION_KEY))).toBe(false);
+  expect(fs.existsSync(join(dir, STATION_PQ_KEY))).toBe(false);
+  const origWrite = fs.writeFileSync;
+  let calls = 0;
+  const spy2 = spyOn(fs, "writeFileSync").mockImplementation((...args: Parameters<typeof fs.writeFileSync>) => {
+    calls++;
+    if (calls === 2) throw new Error("simulated pq write failure");
+    return origWrite(...args);
+  });
+  try {
+    expect(() => keygen(dir)).toThrow("simulated pq write failure");
+  } finally {
+    spy2.mockRestore();
+  }
+  expect(fs.existsSync(join(dir, STATION_KEY))).toBe(false);
+  expect(fs.existsSync(join(dir, STATION_PQ_KEY))).toBe(false);
+  const k = keygen(dir);
+  expect(currentSigningKey(dir).id).toBe(k.id);
 });

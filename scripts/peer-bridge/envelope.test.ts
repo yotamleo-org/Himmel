@@ -547,3 +547,21 @@ test("an old Ed25519-only v1 envelope is refused with its named rule legacy-v1-r
     expect(r.reason).toBe("legacy-v1-refused");
   }
 });
+
+test("multi-suite req enforces the 600-byte line-3 cap at both encodeCanonical and parseEnvelopeLine", () => {
+  const shortSuites = Array.from({ length: 5 }, (_, i) => `scripts/ci/test-suite-${i}.sh`);
+  const fits = buildEnvelope("req", { ...T.REQ_BODY, suites: shortSuites }, CTX);
+  const fitsLine = encodeCanonical(fits);
+  expect(Buffer.byteLength(fitsLine, "utf8")).toBeLessThanOrEqual(600);
+  expect(parseEnvelopeLine(fitsLine).ok).toBe(true);
+  const w = world();
+  expect(admitEnvelope(T.envUpdate(good("req", { ...T.REQ_BODY, suites: shortSuites }), peerSt), w.cfg, w.state).ok).toBe(true);
+
+  const longSuites = Array.from({ length: 8 }, (_, i) => `scripts/ci/${"a".repeat(70)}-${i}.sh`);
+  expect(() => buildEnvelope("req", { ...T.REQ_BODY, suites: longSuites }, CTX)).toThrow();
+  const oversized = { ...fits, suites: longSuites } as Envelope;
+  expect(() => encodeCanonical(oversized)).toThrow();
+  const rawOversized = JSON.stringify(oversized);
+  expect(Buffer.byteLength(rawOversized, "utf8")).toBeGreaterThan(600);
+  expect(parseEnvelopeLine(rawOversized).ok).toBe(false);
+});

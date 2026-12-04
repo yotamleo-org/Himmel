@@ -445,6 +445,34 @@ else
 fi
 assert_not_contains "a rejected drop-in never reloads ssh" "$(cat "$PQ_DIR/systemctl.log")" "reload-or-restart"
 
+: >"$PQ_DIR/systemctl.log"
+mkdir -p "$PQ_DIR/90-pq-kex.conf"
+if PATH="$PQ_DIR/bin:$PATH" PQ_KEX_LIST="$PQ_DIR/kex-10.2" PQ_SSHD_T_RC=0 \
+    PQ_SYSTEMCTL_LOG="$PQ_DIR/systemctl.log" sh "$PQ_SCRIPT" >/dev/null 2>&1; then
+    echo "FAIL an unwritable drop-in path still exited 0"
+    FAILED=$((FAILED + 1))
+else
+    echo "PASS an unwritable drop-in path exits non-zero"
+fi
+rmdir "$PQ_DIR/90-pq-kex.conf" 2>/dev/null || true
+assert_not_contains "an unwritable drop-in path never reloads ssh" "$(cat "$PQ_DIR/systemctl.log")" "reload-or-restart"
+
+cat >"$PQ_DIR/bin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+printf 'systemctl %s\n' "$*" >>"$PQ_SYSTEMCTL_LOG"
+exit "${PQ_SYSTEMCTL_RC:-0}"
+STUB
+chmod +x "$PQ_DIR/bin/systemctl"
+rm -f "$PQ_DIR/90-pq-kex.conf"
+: >"$PQ_DIR/systemctl.log"
+if PATH="$PQ_DIR/bin:$PATH" PQ_KEX_LIST="$PQ_DIR/kex-10.2" PQ_SSHD_T_RC=0 \
+    PQ_SYSTEMCTL_RC=1 PQ_SYSTEMCTL_LOG="$PQ_DIR/systemctl.log" sh "$PQ_SCRIPT" >/dev/null 2>&1; then
+    echo "FAIL a failed ssh reload still exited 0"
+    FAILED=$((FAILED + 1))
+else
+    echo "PASS a failed ssh reload exits non-zero"
+fi
+
 if python3 -c 'import yaml' >/dev/null 2>&1; then
     PQ_YAML_OK=$(printf '%s' "$OUT" | python3 -c "
 import importlib.util, sys, yaml

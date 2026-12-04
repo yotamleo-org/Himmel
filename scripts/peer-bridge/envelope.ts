@@ -127,7 +127,9 @@ function encodeFields(rec: Record<string, unknown>): string {
 export function encodeCanonical(e: Envelope): string {
   const bad = problem(e);
   if (bad) throw new Error(`encodeCanonical: ${bad}`);
-  return encodeFields(e as unknown as Record<string, unknown>);
+  const out = encodeFields(e as unknown as Record<string, unknown>);
+  if (Buffer.byteLength(out, "utf8") > MAX_LINE_BYTES) throw new Error(`encodeCanonical: length: over ${MAX_LINE_BYTES} bytes`);
+  return out;
 }
 
 export type ParseResult = { ok: true; env: Envelope } | { ok: false; reason: string };

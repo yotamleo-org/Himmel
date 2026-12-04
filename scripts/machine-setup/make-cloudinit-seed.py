@@ -223,10 +223,14 @@ for alg in mlkem768x25519-sha256 sntrup761x25519-sha512 sntrup761x25519-sha512@o
     kex="$kex$alg,"
   fi
 done
-printf 'KexAlgorithms %scurve25519-sha256,curve25519-sha256@libssh.org\\n' "$kex" >"$conf"
-install -d -m 0755 /run/sshd
+install -d -m 0755 "$(dirname "$conf")" /run/sshd || exit 1
+if ! printf 'KexAlgorithms %scurve25519-sha256,curve25519-sha256@libssh.org\\n' "$kex" >"$conf"; then
+  rm -f "$conf"
+  echo "himmel-pq-kex: failed to write $conf" >&2
+  exit 1
+fi
 if sshd -t; then
-  systemctl reload-or-restart ssh
+  systemctl reload-or-restart ssh || exit 1
 else
   rm -f "$conf"
   echo "himmel-pq-kex: sshd -t rejected $conf; removed it" >&2

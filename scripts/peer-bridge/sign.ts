@@ -68,6 +68,7 @@ export function canonicalPqKey(pqPub: string): boolean {
 const digest = (pubB64: string, pqPubB64: string): string =>
   createHash("sha256").update(Buffer.from(pubB64, "base64")).update(Buffer.from(pqPubB64, "base64")).digest("hex");
 export const keyId = (pubB64: string, pqPubB64: string): string => digest(pubB64, pqPubB64).slice(0, 8);
+export const legacyKeyId = (pubB64: string): string => createHash("sha256").update(Buffer.from(pubB64, "base64")).digest("hex").slice(0, 8);
 export const fingerprint = (pubB64: string, pqPubB64: string): string => digest(pubB64, pqPubB64).slice(0, 20).replace(/(.{4})(?=.)/g, "$1 ");
 
 function b64uBytes(part: string, expectedChars: number, expectedBytes: number): Buffer | null {
@@ -112,7 +113,14 @@ const infoOf = (path: string, pqPath: string): KeyInfo => {
 function createKeyFile(path: string, alg: "ed25519" | "ml-dsa-44"): void {
   const { privateKey } = generateKeyPairSync(alg as any);
   const fd = fs.openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-  try { fs.writeFileSync(fd, privateKey.export({ format: "pem", type: "pkcs8" })); } finally { fs.closeSync(fd); }
+  try {
+    fs.writeFileSync(fd, privateKey.export({ format: "pem", type: "pkcs8" }));
+  } catch (e) {
+    fs.closeSync(fd);
+    fs.rmSync(path, { force: true });
+    throw e;
+  }
+  fs.closeSync(fd);
 }
 
 function createKeyPairFiles(edPath: string, pqPath: string): void {
@@ -142,8 +150,23 @@ export function keygenActivate(dir: string = configDir()): KeyInfo {
   const next = join(dir, NEXT_KEY), nextPq = join(dir, NEXT_PQ_KEY);
   if (!fs.existsSync(next) || !fs.existsSync(nextPq)) throw new Error("no next key; run keygen --rotate first");
   const info = infoOf(next, nextPq);
-  fs.renameSync(next, join(dir, STATION_KEY));
-  fs.renameSync(nextPq, join(dir, STATION_PQ_KEY));
+  const cur = join(dir, STATION_KEY), curPq = join(dir, STATION_PQ_KEY), bak = join(dir, `${STATION_KEY}.bak`);
+  const hadCur = fs.existsSync(cur);
+  if (hadCur) fs.renameSync(cur, bak);
+  try {
+    fs.renameSync(next, cur);
+  } catch (e) {
+    if (hadCur) try { fs.renameSync(bak, cur); } catch {}
+    throw e;
+  }
+  try {
+    fs.renameSync(nextPq, curPq);
+  } catch (e) {
+    try { fs.renameSync(cur, next); } catch {}
+    if (hadCur) try { fs.renameSync(bak, cur); } catch {}
+    throw e;
+  }
+  if (hadCur) fs.rmSync(bak, { force: true });
   return info;
 }
 

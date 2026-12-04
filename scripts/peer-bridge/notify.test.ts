@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Chain, readChain, verifyChain } from "./chain";
 import { LINE1_MAX, NOTIFY_LINE1_RE, appendNotify, notifyFile, renderChainAlert, renderFallback, renderHeld, renderNotify, type NotifyRec } from "./notify";
 
-import { fingerprint, keyId } from "./sign";
+import { fingerprint, keyId, legacyKeyId } from "./sign";
 
 const ROOT = "/opt/himmel";
 const TS = new Date(2026, 10, 20, 14, 2).getTime();
@@ -159,4 +159,20 @@ test("a group-hint renders the one fixed line, and a bad peer does not render", 
   const rec = { kind: "notify", type: "group-hint", peer: "example", ts: 1 } as NotifyRec;
   expect(renderNotify(rec, ROOT)).toEqual({ text: "this group is bot-only; talk to your operator bot instead" });
   expect(() => renderNotify({ ...rec, peer: "Evil Peer" }, ROOT)).toThrow();
+});
+
+test("persisted legacy v1 pair-offer and pair-result without pqKey render safely without Approve buttons", () => {
+  const legacyOffer = pairOffer();
+  delete (legacyOffer as any).pqKey;
+  const renderedOffer = renderNotify(legacyOffer, "/h");
+  expect(renderedOffer.keyboard).toBeUndefined();
+  expect(renderedOffer.text).toContain("legacy v1");
+  expect(renderedOffer.text).toContain("lacks an ML-DSA-44 key");
+  expect(renderedOffer.text).toContain("re-pair with setup.ts pair example");
+
+  const legacyApproved = renderNotify({ kind: "notify", type: "pair-result", peer: "example", offer: "0a1b2c3d", state: "APPROVED", key: PAIR_KEY, ts: 1 } as any, "/h");
+  expect(legacyApproved.text).toBe(`peer example · pairing offer 0a1b2c3d · approved: key ${legacyKeyId(PAIR_KEY)} is trusted`);
+
+  const legacyRefused = renderNotify({ kind: "notify", type: "pair-result", peer: "example", offer: "0a1b2c3d", state: "REFUSED", rule: "legacy-v1-refused", key: PAIR_KEY, ts: 1 } as any, "/h");
+  expect(legacyRefused.text).toBe("peer example · pairing offer 0a1b2c3d · refused (legacy-v1-refused)");
 });

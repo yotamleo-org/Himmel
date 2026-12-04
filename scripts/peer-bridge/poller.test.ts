@@ -2245,3 +2245,50 @@ test("group_hint_rule_4_only: an operator post dropped by a later rule writes no
   expect(logs.some(l => l.startsWith("drop rule=6 "))).toBe(true);
   expect(groupHints(e)).toHaveLength(0);
 });
+
+test("persisted legacy v1 card-offer without pqKey is closed as REFUSED legacy-v1-refused on settle and refused on tap", async () => {
+  const e = await pairEnv();
+  const offerId = "deadbeef";
+  await new Chain().append(join(e.peerDir, "pairing.jsonl"), {
+    kind: "card-offer",
+    peer: "example",
+    offer: offerId,
+    station: "example-box",
+    key: KEY_A,
+    chat_id: CHAT,
+    message_id: 9001,
+    ts: Math.floor(e.c.t / 1000),
+    exp: e.c.t + 30 * MIN,
+  });
+  await e.poller.tick();
+  expect(closesOf(e).map(r => [r.offer, r.state, r.rule])).toEqual([[offerId, "REFUSED", "legacy-v1-refused"]]);
+  expect(pairNotes(e, "pair-result").map(n => [n.offer, n.state, n.rule])).toEqual([[offerId, "REFUSED", "legacy-v1-refused"]]);
+  expect(readPeersFile(e.deps.peersPath).peers.example.theirs.keys).toEqual([]);
+
+  const e2 = await pairEnv();
+  await new Chain().append(join(e2.peerDir, "pairing.jsonl"), {
+    kind: "card-offer",
+    peer: "example",
+    offer: offerId,
+    station: "example-box",
+    key: KEY_A,
+    chat_id: CHAT,
+    message_id: 9002,
+    ts: Math.floor(e2.c.t / 1000),
+    exp: e2.c.t + 30 * MIN,
+  });
+  mkdirSync(join(e2.stateDir, "notify", "sent"), { recursive: true });
+  writeFileSync(join(e2.stateDir, "notify", "sent", "77"), JSON.stringify({ n: 1, chat: Number(OP), type: "pair-offer", peer: "example", offer: offerId, ts: e2.c.t }));
+  await e2.poller.processBatch([{
+    update_id: 9003,
+    callback_query: {
+      id: "cb-legacy",
+      from: { id: Number(OP), is_bot: false },
+      data: `pair:ok:example:${offerId}`,
+      message: { message_id: 77, chat: { id: Number(OP), type: "private" } },
+    },
+  }]);
+  expect(closesOf(e2).map(r => [r.offer, r.state, r.rule])).toEqual([[offerId, "REFUSED", "legacy-v1-refused"]]);
+  expect(e2.answers.at(-1)).toBe("Refused (legacy-v1-refused).");
+  expect(readPeersFile(e2.deps.peersPath).peers.example.theirs.keys).toEqual([]);
+});

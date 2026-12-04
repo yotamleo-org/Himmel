@@ -20,7 +20,10 @@ from the station on the same date.
 
 The peer bridge uses ML-DSA-44 rather than ML-DSA-65. An ML-DSA-65
 signature is 4,412 characters in base64url, which is more than Telegram's
-4,096-character message limit.
+4,096-character message limit. Its human out-of-band pairing fingerprint is
+80 bits (20 hex chars of SHA-256 over both public keys), giving ~40 bits of
+idealized Grover margin for pairing-time verification; that is a separate,
+shorter human check and not the security level of ML-DSA-44 signatures.
 
 The floor stamp is a local, short-lived tamper check on a review artifact. It
 is not stored or sent off the station.
@@ -47,7 +50,7 @@ constant-time comparisons.
 | Primitive | Where | Use | Quantum-safe |
 |-----------|-------|-----|--------------|
 | SHA-256 | `createHash("sha256")` (about 120 calls), `hashlib.sha256` (about 120 calls), `sha256sum` / `shasum -a 256` / `openssl dgst -sha256` in shell | Content digests, ledger record hashes (`afk_sudo.py` `rec_hash`), cache keys, integrity pins | Yes |
-| SHA-512-crypt | `scripts/machine-setup/make-cloudinit-seed.py` (stdlib `crypt`, or `openssl passwd -6`) | VM console password hash in the cloud-init seed | Yes |
+| SHA-512-crypt | `scripts/machine-setup/make-cloudinit-seed.py` (stdlib `crypt`, or `openssl passwd -6`) | VM console password hash in the cloud-init seed (`ssh_pwauth: false`, console-only) | Hash primitive yes; offline guessing resistance depends on password entropy |
 | SHA-1 | `scripts/hooks/hook-integrity.js`, `scripts/hooks/guardrail-block.mjs` | Git object IDs (`blob <size>\0<body>`), which must match git's own hash; `guardrail-block.mjs` uses SHA-256 for SHA-256 repos | Not a security boundary; follows the repo's git object format |
 | SHA-1 | `hashlib.sha1` in `chain-graph.py`, `vmsdk.py`, `fold-chat-history.py`, `himmel_report.py`; `createHash("sha1")` in `scripts/config-ui/projects.ts` | Short IDs and cache keys | Not a security use |
 | MD5 | `md5sum` in `scripts/eval/ci-metrics.sh` | Cache key | Not a security use |
@@ -63,7 +66,7 @@ weaken a CSPRNG.
 | Link | Key exchange | Quantum-safe |
 |------|--------------|--------------|
 | Station OpenSSH 10.6p2 (OpenSSL 4.1.1) | Hybrid `mlkem768x25519-sha256` is the default | Yes |
-| VM guests (sshd) | `make-cloudinit-seed.py` writes `/etc/ssh/sshd_config.d/90-pq-kex.conf` with a PQ-first `KexAlgorithms`, filtered by `ssh -Q kex`, then `curve25519-sha256` (see [VirtualBox VMs](../setup/vms.md#cloud-init-seed)) | Yes for OpenSSH clients; no for `vmsdk.py` until Paramiko 5.1.0 |
+| VM guests (sshd) | `make-cloudinit-seed.py` writes `/etc/ssh/sshd_config.d/90-pq-kex.conf` with a PQ-first `KexAlgorithms`, filtered by `ssh -Q kex`, then `curve25519-sha256` (see [VirtualBox VMs](../setup/vms.md#cloud-init-seed)) | Yes for OpenSSH clients supporting `mlkem768x25519-sha256` or `sntrup761x25519-sha512`; no for older clients and `vmsdk.py` (Paramiko 5.0.0), which negotiate the `curve25519-sha256` fallback |
 | `vmsdk.py` to VM guests | Paramiko 5.0.0 in `~/.himmel/vm-venv` uses `curve25519-sha256@libssh.org` | No |
 | TLS from Node 26.13 | OpenSSL 4.1.1 | Hybrid ML-KEM when the server supports it |
 | TLS from Bun 1.4.5 | BoringSSL | Not verified: BoringSSL supports `X25519MLKEM768`, but whether Bun offers it by default was not checked |

@@ -503,6 +503,7 @@ export class Poller {
     const refused = async (rule: string) => { await this.closeOffer(offer, "REFUSED", { rule }); return `Refused (${rule}).`; };
     this.refreshKilled();
     if (this.gate.killed.has(peer)) return refused("killed");
+    if (!offer.pqKey) return refused("legacy-v1-refused");
     if (this.cfg.peers[peer].theirs.keys.length > 0) return refused("already-paired");
     try {
       await addTrustedKey(this.deps.peersPath, peer, offer.station, offer.key, offer.pqKey, {
@@ -604,12 +605,12 @@ export class Poller {
   }
 
   private async offerNotify(o: CardOffer): Promise<void> {
-    if (!this.notified("pair-offer", o.offer)) await appendNotify(this.chain, notifyFile(this.deps.stateDir), { kind: "notify", type: "pair-offer", peer: o.peer, offer: o.offer, station: o.station, key: o.key, pqKey: o.pqKey, exp: o.exp, ts: this.now() });
+    if (!this.notified("pair-offer", o.offer)) await appendNotify(this.chain, notifyFile(this.deps.stateDir), { kind: "notify", type: "pair-offer", peer: o.peer, offer: o.offer, station: o.station, key: o.key, ...(o.pqKey !== undefined ? { pqKey: o.pqKey } : {}), exp: o.exp, ts: this.now() });
   }
 
   private async closeNotify(o: CardOffer, res: OfferResult): Promise<void> {
     const file = notifyFile(this.deps.stateDir);
-    if (!this.notified("pair-result", o.offer)) await appendNotify(this.chain, file, { kind: "notify", type: "pair-result", peer: o.peer, offer: o.offer, state: res.state, key: o.key, pqKey: o.pqKey, ...(res.rule ? { rule: res.rule } : {}), ts: this.now() });
+    if (!this.notified("pair-result", o.offer)) await appendNotify(this.chain, file, { kind: "notify", type: "pair-result", peer: o.peer, offer: o.offer, state: res.state, key: o.key, ...(o.pqKey !== undefined ? { pqKey: o.pqKey } : {}), ...(res.rule ? { rule: res.rule } : {}), ts: this.now() });
     if (res.rule === "two-cards" && !this.notified("pair-alert", o.offer)) await appendNotify(this.chain, file, { kind: "notify", type: "pair-alert", peer: o.peer, offer: o.offer, ts: this.now() });
   }
 
@@ -657,6 +658,7 @@ export class Poller {
       for (const o of offersOf(recs)) {
         const res = resultOf(recs, o.offer);
         if (res) { await this.closeNotify(o, res); continue; }
+        if (!o.pqKey) { await this.closeOffer(o, "REFUSED", { rule: "legacy-v1-refused" }); continue; }
         const own = keys.find(k => k.pub === o.key && k.pqPub === o.pqKey);
         if (own) await (Date.parse(own.addedAt) <= o.exp ? this.closeOffer(o, "APPROVED", { by: "terminal-or-replay" }) : this.closeOffer(o, "EXPIRED"));
         else if (keys.length) await this.closeOffer(o, "REFUSED", { rule: "already-paired" });
