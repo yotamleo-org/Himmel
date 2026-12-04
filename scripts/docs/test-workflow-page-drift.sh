@@ -152,7 +152,7 @@ FACTS = [
      ["Each hook that matches the tool sees the call; any one that says no stops it"],
      ["run in order", "the first one that says no", "Every hook sees the call", "Every hook checks the call"]),
     ("worktree: ceiling, then merged PR", "scripts/_new-worktree.sh",
-     ["(feat|fix|chore|docs|refactor|test)/", "HIMMEL_WORKTREE_CEILING",
+     ["(feat|fix|chore|docs|refactor|test)/", 'worktree-ceiling.sh" check',
       "uniqueness-vs-merged-PR check skipped (forge unreachable)",
       'BASE_REF="origin/$DEFAULT_BRANCH"'],
      ["(feat, fix, chore, docs, refactor, test)", "Skipped with a warning when the forge cannot be reached",
@@ -285,7 +285,7 @@ else
   else
     python3 -I -c 'import sys
 p=sys.argv[1]; s=open(p,encoding="utf-8").read().split("\n")
-i=next(i for i,l in enumerate(s) if "worktree ceiling reached" in l)
+i=next(i for i,l in enumerate(s) if "then wt_ceiling_check; fi" in l)
 moved=s.pop(i); s.append(moved); open(p,"w",encoding="utf-8").write("\n".join(s))' "$C/scripts/_new-worktree.sh"
     r=$(check order "$C")
     if grep -qF "row merged comes after row ceiling" <<< "$r"; then ok "5b. CONTROL: the ceiling check moved after the merged-PR check fails case 3"; else bad "5b. CONTROL: the ceiling check moved after the merged-PR check fails case 3" "got: ${r:-nothing}"; fi
