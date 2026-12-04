@@ -107,7 +107,7 @@ ts_scan_gate() {
     local who="$1" bucket line rc tok memo=""
     shift
     case "${TS_GATE_MEMO_SECONDS:-}" in
-        "" | *[!0-9]*) ;;
+        "" | *[!0-9]* | ???????*) ;;
         *) [ "$((10#$TS_GATE_MEMO_SECONDS))" -gt 0 ] && memo="$who $*" ;;
     esac
     if [ -n "$memo" ]; then
