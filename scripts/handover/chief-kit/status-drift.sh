@@ -313,7 +313,7 @@ ts_preload_live_sessions
 ts_preload_d5d
 # shellcheck disable=SC2034  # read by ticket-status.sh
 TS_GATE_MEMO_SECONDS=30
-TS_STATE_CACHE_FILE=$(mktemp "${TMPDIR:-/tmp}/status-drift-state.XXXXXX" 2>/dev/null) || TS_STATE_CACHE_FILE="" # swallow-ok: no cache file means every doc state is read live
+TS_STATE_CACHE_FILE=$(mktemp -t status-drift-state.XXXXXX 2>/dev/null) || TS_STATE_CACHE_FILE="" # swallow-ok: no cache file means every doc state is read live
 
 MNR_LIMIT="${TICKET_STATUS_DRIFT_MNR_LIMIT:-1000}"
 case "$MNR_LIMIT" in ''|*[!0-9]*) MNR_LIMIT=1000 ;; esac

@@ -485,7 +485,7 @@ for doc in sys.stdin.read().split("\n"):
         print(doc + "\t" + json.dumps(phase))
 ' "$_TS_LIB_DIR" 2>/dev/null) || return 0
     [ -n "$out" ] || return 0
-    TS_DISP_FILE=$(mktemp "${TMPDIR:-/tmp}/ts-disp.XXXXXX") || { TS_DISP_FILE=""; return 0; }
+    TS_DISP_FILE=$(mktemp -t ts-disp.XXXXXX) || { TS_DISP_FILE=""; return 0; }
     printf '%s\n' "$out" > "$TS_DISP_FILE"
 }
 
@@ -516,7 +516,6 @@ _ts_no_live_session_on() {
     dir=$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) && resolved="$dir/${1##*/}" || resolved=$1
     if [ "${TS_LIVE_DOCS_OK:-}" = yes ]; then
         case "$TS_LIVE_DOCS" in *$'\n'"$resolved"$'\n'*) return 1 ;; esac
-        return 0
     fi
     for p in /proc/[0-9]*; do
         IFS= read -r comm 2>/dev/null < "$p/comm" || { [ ! -d "$p" ] || return 1; continue; }
@@ -822,7 +821,7 @@ ts_preload_d5d() {
     TS_D5D_FILE=""
     log="$(ts_state_dir)/status-events.jsonl"
     [ -r "$log" ] || return 0
-    TS_D5D_FILE=$(mktemp "${TMPDIR:-/tmp}/ts-d5d.XXXXXX") || { TS_D5D_FILE=""; return 0; }
+    TS_D5D_FILE=$(mktemp -t ts-d5d.XXXXXX) || { TS_D5D_FILE=""; return 0; }
     if ! jq -Rr 'fromjson? | select(.rule == "D5d" and (.key | type) == "string" and (.merged_pr | type) == "string") | (.owner // empty) as $o | [.key, .merged_pr, ($o | tostring)] | @tsv' "$log" > "$TS_D5D_FILE" 2>/dev/null; then
         rm -f "$TS_D5D_FILE"
         TS_D5D_FILE=""

@@ -3230,6 +3230,12 @@ printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — res
 printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3023\n' > "$c119_b/FIXT-3023-N1-design-2026-11-28.md"
 out="$(C119_BUCKET="$c119_b" C119_UNSIGNED='FIXT-3021 FIXT-3022 FIXT-3023' c119_run C119)"
 if [ "$(find "$c119_b" -name '*.md' | wc -l)" -eq 3 ] && grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-3023' && ! grepq "$out" -E 'FIXT-(3021|3022)'; then pass "C119 drops NOT READY-TO-SIGN and resume prose and keeps a real open sign request"; else fail "C119 prose -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C119: a one-digit hour and a bold status word are still open sign requests =="
+rm -f "$c119_b"/*.md
+printf '# T — a design leg — worker N1\n\n## Results\n\n- 9:05 LIVE — READY-TO-SIGN keys=FIXT-3031\n' > "$c119_b/FIXT-3031-N1-design-2026-11-28.md"
+printf '# T — a design leg — worker N1\n\n## Results\n\n- 09:05 **LIVE** — READY-TO-SIGN keys=FIXT-3032\n' > "$c119_b/FIXT-3032-N1-design-2026-11-28.md"
+out="$(C119_BUCKET="$c119_b" C119_UNSIGNED='FIXT-3031 FIXT-3032' c119_run C119)"
+if [ "$(find "$c119_b" -name '*.md' | wc -l)" -eq 2 ] && grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-3031' && grepq "$out" -F 'FIXT-3032'; then pass "C119 flags a one-digit hour and a bold status word"; else fail "C119 marker grammar -> $(printf '%s' "$out" | head -4)"; fi
 c119_b="$c119_b0"
 echo "== C120: a core ticket in phase:build with no sign record -> WARN naming the key =="
 c119_mirror FIXT-2001 'In Progress' 'In Progress' '["phase:build","core"]'

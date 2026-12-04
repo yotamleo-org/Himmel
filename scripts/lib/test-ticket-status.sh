@@ -1109,6 +1109,15 @@ done
 ts_preload_live_sessions
 _ts_no_live_session_on "$live_doc"; check "live sessions: a doc a live claude names is not free" "$?" 1
 _ts_no_live_session_on "$tmp/other-doc.md"; check "live sessions: a doc no claude names is free" "$?" 0
+late_doc="$tmp/late-doc.md"
+WORKER_SESSION_DOC="$late_doc" "$tmp/claude" 30 &
+late_pid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    [ "$(cat "/proc/$late_pid/comm" 2>/dev/null)" = claude ] && break
+    sleep 0.1
+done
+_ts_no_live_session_on "$late_doc"; check "live sessions: a session started after the preload is not free" "$?" 1
+kill "$late_pid" 2>/dev/null; wait "$late_pid" 2>/dev/null
 kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
 _ts_no_live_session_on "$live_doc"; check "live sessions: the preloaded answer is not scanned again" "$?" 1
 unset TS_LIVE_DOCS TS_LIVE_DOCS_OK

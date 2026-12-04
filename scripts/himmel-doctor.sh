@@ -5078,8 +5078,8 @@ check_c119_unsigned_ready() {
             case "${doc##*/}" in *-chief.md | *.triage.md) continue ;; esac
             bullets="$(awk '
                 /^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next }
-                r && (/^- [0-9][0-9]:[0-9][0-9] (WRAPPED|HALTED)([^A-Za-z0-9]|$)/) { pend = "" }
-                r && /^- [0-9][0-9]:[0-9][0-9] (LIVE|WRAPPED|FINDING) — READY-TO-SIGN/ { pend = pend $0 "\n" }
+                r && /^- ([0-9][0-9]?:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|HALTED)([^A-Za-z0-9]|$)/ { pend = "" }
+                r && /^- ([0-9][0-9]?:[0-9][0-9][ \t]+)?(\*\*)?(LIVE|WRAPPED|FINDING)(\*\*)?[ \t]+—[ \t]+(\*\*)?READY-TO-SIGN/ { pend = pend $0 "\n" }
                 END { printf "%s", pend }' "$doc" 2>/dev/null)"
             [ -n "$bullets" ] || continue
             stem="${doc##*/}"; stem="${stem%.md}"
