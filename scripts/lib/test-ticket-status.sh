@@ -1073,7 +1073,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
     printf -- '- 10:00 LIVE — started\n' > "$tmp/batch/ACME-$i-N1-leg.md"
     batch_docs="$batch_docs$tmp/batch/ACME-$i-N1-leg.md"$'\n'
 done
-printf -- '- 10:00 LIVE — started\n' > "$tmp/batch/ACME-13-N1-leg.md"
+printf -- '- 10:00 WRAPPED — done\n' > "$tmp/batch/ACME-13-N1-leg.md"
 batch_docs="$batch_docs$tmp/batch/ACME-13-N1-leg.md"$'\n'
 jq -nc --arg d "$tmp/batch/ACME-13-N1-leg.md" '{workers:[{doc:$d,attempt:{phase:"pending"}}]}' > "$tmp/batch/leg.fleet.json"
 batch_states() {
@@ -1096,6 +1096,9 @@ check "batch: a pending attempt is still unknown after the preload" "$(printf '%
 unset CNT_LOG
 
 live_doc="$tmp/live-doc.md"
+if [ ! -d /proc/self ]; then
+    _ts_no_live_session_on "$live_doc"; check "live sessions: without /proc a doc is never reported free" "$?" 1
+else
 cp "$(command -v sleep)" "$tmp/claude"
 WORKER_SESSION_DOC="$live_doc" "$tmp/claude" 30 &
 live_pid=$!
@@ -1110,6 +1113,7 @@ kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
 _ts_no_live_session_on "$live_doc"; check "live sessions: the preloaded answer is not scanned again" "$?" 1
 unset TS_LIVE_DOCS TS_LIVE_DOCS_OK
 _ts_no_live_session_on "$live_doc"; check "live sessions: control, with no preload a gone session is free" "$?" 0
+fi
 
 mkdir -p "$tmp/prbin"
 export GHC_LOG="$tmp/gh-count.log"
