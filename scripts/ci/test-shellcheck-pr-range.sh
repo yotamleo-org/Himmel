@@ -24,16 +24,26 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 INSTALL_STEP=$(awk '
   /^      - name: Install pre-commit \(scripts\/test-template-nostash-hooks.sh\)/ { f=1; next }
-  f && /^      - name:/ { exit }
-  f { print }
+  f && /^      - / { exit }
+  f && /^        run: \|$/ { r=1; next }
+  r && /^          / { sub(/^          /, ""); print; next }
+  r { exit }
 ' "$ROOT/.github/workflows/ci.yml")
-if grep -Fq 'python -m venv "$RUNNER_TEMP/ci-python"' <<< "$INSTALL_STEP" &&
-   grep -Fq '"$RUNNER_TEMP/ci-python/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt' <<< "$INSTALL_STEP" &&
-   grep -Fq "\"\$RUNNER_TEMP/ci-python/bin/python\" -I -c 'import identify'" <<< "$INSTALL_STEP" &&
-   grep -Fq 'echo "$RUNNER_TEMP/ci-python/bin" >> "$GITHUB_PATH"' <<< "$INSTALL_STEP"; then
+valid_install_step() {
+  grep -Fxq 'python -m venv "$RUNNER_TEMP/ci-python"' <<< "$1" &&
+  grep -Fxq '"$RUNNER_TEMP/ci-python/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt' <<< "$1" &&
+  grep -Fxq "\"\$RUNNER_TEMP/ci-python/bin/python\" -I -c 'import identify'" <<< "$1" &&
+  grep -Fxq 'echo "$RUNNER_TEMP/ci-python/bin" >> "$GITHUB_PATH"' <<< "$1"
+}
+if valid_install_step "$INSTALL_STEP"; then
   ok "host shell-unit exposes the hash-pinned classifier to isolated Python"
 else
   bad "host shell-unit must install the classifier into an isolated-Python-visible venv"
+fi
+if valid_install_step "# ${INSTALL_STEP//$'\n'/$'\n# '}"; then
+  bad "commented-out classifier setup is not executable"
+else
+  ok "commented-out classifier setup is rejected"
 fi
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/spr-test.XXXXXX")" || exit 1

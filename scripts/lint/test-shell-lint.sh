@@ -1397,7 +1397,7 @@ done
 
 if [ "$HAVE_SHELLCHECK" -eq 1 ] && python3 -I -c 'import pre_commit, identify' 2>/dev/null; then
     REUSE_DIR="$TMP_ROOT/reuse-repo"
-    mkdir -p "$REUSE_DIR/z-excluded" "$TMP_ROOT/reuse-bin"
+    mkdir -p "$REUSE_DIR/z-excluded" "$TMP_ROOT/reuse-bin" "$TMP_ROOT/reuse-home" "$TMP_ROOT/reuse-pre-commit"
     REAL_SC="$(command -v shellcheck)"
     cat > "$TMP_ROOT/reuse-bin/shellcheck" <<'EOF'
 #!/bin/sh
@@ -1427,7 +1427,7 @@ EOF
         printf '#!/usr/bin/env bash\nunused_var=1\n' > z-excluded/finding.sh
         git add -A && git commit -qm topic && git checkout -q main && git merge -q --no-ff topic || exit 2
     ) || exit 2
-    OUT_REUSE="$(cd "$REUSE_DIR" && PATH="$TMP_ROOT/reuse-bin:$PATH" REAL_SC="$REAL_SC" SC_LOG="$TMP_ROOT/reuse-calls" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_REUSE=$?
+    OUT_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" PATH="$TMP_ROOT/reuse-bin:$PATH" REAL_SC="$REAL_SC" SC_LOG="$TMP_ROOT/reuse-calls" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_REUSE=$?
     if [ "$EC_REUSE" -eq 1 ] && grepq "$OUT_REUSE" -F 'SC2034' && grepq "$OUT_REUSE" -F 'z-excluded/finding.sh:' &&
         [ "$(wc -l < "$TMP_ROOT/reuse-calls")" -eq 1 ]; then
         pass "CI reuses covered batches but checks an excluded shell file"
@@ -1435,7 +1435,7 @@ EOF
         fail "CI reuse must retain excluded-file findings without rescanning covered batches" "$OUT_REUSE"
     fi
     : > "$TMP_ROOT/reuse-calls"
-    OUT_SKIP_REUSE="$(cd "$REUSE_DIR" && PATH="$TMP_ROOT/reuse-bin:$PATH" REAL_SC="$REAL_SC" SC_LOG="$TMP_ROOT/reuse-calls" SKIP=' sc-alias ' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_SKIP_REUSE=$?
+    OUT_SKIP_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" PATH="$TMP_ROOT/reuse-bin:$PATH" REAL_SC="$REAL_SC" SC_LOG="$TMP_ROOT/reuse-calls" SKIP=' sc-alias ' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_SKIP_REUSE=$?
     if [ "$EC_SKIP_REUSE" -eq 1 ] && [ "$(wc -l < "$TMP_ROOT/reuse-calls")" -eq 2 ]; then
         pass "CI reuse falls back when a hook may have been skipped"
     else
@@ -1448,7 +1448,7 @@ EOF
         printf '#!/usr/bin/env bash\nunused_var=1\n' > a-1.sh
         git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff manual-topic || exit 2
     ) || exit 2
-    OUT_STAGE_REUSE="$(cd "$REUSE_DIR" && SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_STAGE_REUSE=$?
+    OUT_STAGE_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_STAGE_REUSE=$?
     if [ "$EC_STAGE_REUSE" -eq 1 ] && grepq "$OUT_STAGE_REUSE" -F 'SC2034'; then
         pass "CI reuse falls back for hooks outside the pre-commit stage"
     else
