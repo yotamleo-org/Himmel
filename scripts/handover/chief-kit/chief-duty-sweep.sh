@@ -602,7 +602,7 @@ if [ -n "$dispo" ]; then
         [ "$fleet_ok" = 1 ] && t3_rows=$(jq -r '(.workers // [])[] | select(.lane == "t3" and (.t3_thread | type == "string") and .t3_thread != "pending" and (.doc | type == "string")) | [.t3_thread, .doc] | @tsv' "$from" 2>/dev/null)  # swallow-ok: unreadable rows name no T3 owner, so the tickets stay listed
         if [ -n "$t3_rows" ]; then
             t3_json=$(timeout -k 2 20 bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" --no-procs 2>/dev/null) || t3_json=""  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list proves no owner live
-            t3_ids=$(jq -er '.threads[] | select(.state | IN("running", "waiting", "blocked")) | .threadId | strings' <<<"$t3_json" 2>/dev/null) || t3_ids=""  # swallow-ok: an unreadable list proves no owner live
+            t3_ids=$(jq -er '(.threads | arrays)[] | select(.state | IN("running", "waiting", "blocked")) | .threadId | strings' <<<"$t3_json" 2>/dev/null) || t3_ids=""  # swallow-ok: an unreadable list proves no owner live
             while IFS=$'\t' read -r t3_id t3_doc; do
                 [ -n "$t3_id" ] || continue
                 printf '%s\n' "$t3_ids" | grep -qxF -- "$t3_id" || continue

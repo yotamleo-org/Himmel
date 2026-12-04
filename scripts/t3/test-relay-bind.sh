@@ -838,7 +838,7 @@ t0="$(date +%s)"
 timeout -k 2 40 bash "$BIND" scan --manifest "$B/a.fleet.json" >"$T/out" 2>"$T/err"; SRC=$?   # gnu-ok: Linux-only chief kit, GNU timeout
 el=$(( $(date +%s) - t0 ))
 kill "$lockholder" 2>/dev/null; wait "$lockholder" 2>/dev/null
-check "15. the cut pass ran upkeep up to the deadline and did not fail (took ${el}s, rc $SRC)" yes "$([ "$el" -ge 19 ] && [ "$el" -le 26 ] && [ "$SRC" != 2 ] && [ "$SRC" != 4 ] && echo yes)"
+check "15. the cut pass ran upkeep up to the deadline and did not fail (took ${el}s, rc $SRC)" yes "$([ "$el" -ge 19 ] && [ "$el" -le 26 ] && { [ "$SRC" = 0 ] || [ "$SRC" = 1 ]; } && echo yes)"
 check '15. an upkeep pass cut short by the deadline leaves the pr-seen file as it was' "pr1 pr2" "$(cut -f1 "$B/a.fleet.json.t3-pr-seen" | tr '\n' ' ' | sed 's/ $//')"
 mkco u2 "$HB/u2"; mkm a none
 ud="$B/T3ASK-pr1-$today.md"; printf '# x\n\n> **T3 thread:** pr1\n\n## Results (newest at the bottom)\n' > "$ud"
