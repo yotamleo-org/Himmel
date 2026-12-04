@@ -26,6 +26,7 @@ INSTALL_STEP=$(awk '
   /^      - name: Install pre-commit \(scripts\/test-template-nostash-hooks.sh\)/ { f=1; next }
   f && /^      - / { exit }
   f && /^        run: \|$/ { r=1; next }
+  r && /^[[:space:]]*$/ { print ""; next }
   r && /^          / { sub(/^          /, ""); print; next }
   r { exit }
 ' "$ROOT/.github/workflows/ci.yml")
@@ -40,11 +41,13 @@ if valid_install_step "$INSTALL_STEP"; then
 else
   bad "host shell-unit must install the classifier into an isolated-Python-visible venv"
 fi
-if valid_install_step "# ${INSTALL_STEP//$'\n'/$'\n# '}"; then
-  bad "commented-out classifier setup is not executable"
-else
-  ok "commented-out classifier setup is rejected"
-fi
+negative_rc=0
+valid_install_step "# ${INSTALL_STEP//$'\n'/$'\n# '}" || negative_rc=$?
+case "$negative_rc" in
+  0) bad "commented-out classifier setup is not executable" ;;
+  1) ok "commented-out classifier setup is rejected" ;;
+  *) bad "classifier setup matcher failed with exit $negative_rc" ;;
+esac
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/spr-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
