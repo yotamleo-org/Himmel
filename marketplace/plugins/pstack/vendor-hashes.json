@@ -92,6 +92,12 @@
       "upstreamExecutable": false,
       "executable": false
     },
+    "skills/sharpen/SKILL.md": {
+      "upstream": "aac4f8e6a1ffd70e3763314db37d3c2eb0cfea08bc63e98907aca6dae0343031",
+      "vendored": "44d64651f3a2c04897165ec3c741b9e5551c75fa45e23ff80b01f2ad0a0dc9ae",
+      "upstreamExecutable": false,
+      "executable": false
+    },
     "skills/statechart/SKILL.md": {
       "upstream": "ca7b3e43b1ddc4fb2425a33960f9390357323a869e1d921b6e2aff4f3004d55e",
       "vendored": "e60512c53f85fb41c1bfd98ac0bdea8f7e8180f577029a500160aac75a2d17da",

@@ -16,8 +16,13 @@ uses vague or overloaded terms that could change what gets built, read
 `marketplace/plugins/pstack/skills/reframe/SKILL.md` in the Himmel checkout
 and apply it to the original ask. Use the rewritten goal for the draft only
 after material ambiguities are resolved by the operator. Skip this pass when
-the intended outcome and terms are already clear. Do not enable pstack in
-worker profiles or run this at lane dispatch.
+the intended outcome and terms are already clear.
+
+Once the outcome is clear, if the task lacks a concrete method, primary evidence or independent
+acceptance proof, read `marketplace/plugins/pstack/skills/sharpen/SKILL.md`
+in the Himmel checkout. Use its rewritten prompt for the draft without
+expanding the scope. Skip when those elements are already concrete.
+Do not enable pstack in worker profiles or run this at lane dispatch.
 
 ## The draft shape (seven sections)
 

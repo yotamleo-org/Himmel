@@ -93,8 +93,8 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 > [marketplace/plugins/i-have-adhd/README.md](../marketplace/plugins/i-have-adhd/README.md).
 
 > **Not itemized: `marketplace/plugins/pstack/skills/`**.
-> Eleven vendored `cursor/plugins` pstack skills (pins in VENDORED.md), all `disable-model-invocation: true`
-> (`/correct`, `/reframe`, `/blast-radius`, `/create-verification-skill`,
+> Twelve vendored `cursor/plugins` pstack skills (pins in VENDORED.md), all `disable-model-invocation: true`
+> (`/correct`, `/reframe`, `/sharpen`, `/blast-radius`, `/create-verification-skill`,
 > `/maintain-verification-skill`, `/benchmark-checklist`,
 > `principle-explain-the-number`, `/in-your-own-words`, `/statechart`,
 > `/create-formal-verification-skill`, `/maintain-formal-verification-skill`):

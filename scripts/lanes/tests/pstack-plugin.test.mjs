@@ -21,7 +21,7 @@ const PIN = '0b46ec399d55f2829e88822998f53b84944837d3';
 const REFRAME_PIN = 'ee0b0d82edfc0b352f78943a4703b7866d0f98e6';
 const SKILLS = ['correct', 'blast-radius', 'create-verification-skill', 'maintain-verification-skill',
   'benchmark-checklist', 'principle-explain-the-number', 'in-your-own-words',
-  'statechart', 'create-formal-verification-skill', 'maintain-formal-verification-skill', 'reframe'];
+  'statechart', 'create-formal-verification-skill', 'maintain-formal-verification-skill', 'reframe', 'sharpen'];
 
 test('pstack@himmel is in the catalog, so every profile that does not enable it denies it', () => {
   assert.ok(REG.catalog.includes(ID), `${ID} missing from catalog`);
@@ -203,6 +203,6 @@ if (['statechart.ts', 'worker.ts', 'java.ts'].includes(basename(process.argv[1] 
   }
 });
 
-test('plugin.json keeps the release-managed version 0.1.11', () => {
-  assert.equal(JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version, '0.1.11');
+test('plugin.json keeps the release-managed version 0.1.13', () => {
+  assert.equal(JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version, '0.1.13');
 });

@@ -144,7 +144,7 @@
     {
       "name": "pstack",
       "source": "./plugins/pstack",
-      "description": "[himmel vendor] Eleven opt-in skills from cursor/plugins pstack, including /reframe, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. Immutable per-file pins in VENDORED.md. All disable-model-invocation; no hooks, agents or autonomy. Statechart runs with optional Java/TLC prerequisites. Interactive profile only; one-step disable. See marketplace/plugins/pstack/README.md.",
+      "description": "[himmel vendor] Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. Immutable per-file pins in VENDORED.md. All disable-model-invocation; no hooks, agents or autonomy. Statechart runs with optional Java/TLC prerequisites. Interactive profile only; one-step disable. See marketplace/plugins/pstack/README.md.",
       "author": {
         "name": "Lauren Tan (upstream) / yotamleo (vendor)"
       },
