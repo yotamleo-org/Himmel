@@ -214,6 +214,7 @@ scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
+scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:494
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39
 scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-caches-periodic.sh:98
