@@ -50,7 +50,7 @@ IDLE_STATUSES='["completed","interrupted","cancelled","idle"]'
 DEADLINE=24
 MAX_BINDS=3
 MAX_RESENDS=3
-ID_RE='^[A-Za-z0-9:_-]{1,64}$'
+ID_RE='^[A-Za-z0-9:_-]{1,128}$'
 
 die() { echo "relay-bind: $2" >&2; exit "$1"; }
 usage() { sed -n '3,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -177,7 +177,7 @@ if [ "$verb" = prepare ]; then
 fi
 
 if [ "$verb" = attach ]; then
-    [[ $thread =~ $ID_RE ]] && [ "$thread" != pending ] || die 2 "--thread must be a threadId ([A-Za-z0-9:_-]{1,64})"
+    [[ $thread =~ $ID_RE ]] && [ "$thread" != pending ] || die 2 "--thread must be a threadId ([A-Za-z0-9:_-]{1,128})"
     [ -n "$doc" ] || usage
     fm list "$manifest" >/dev/null 2>&1 || die 2 "not a readable fleet manifest: $manifest"
     exec 8>>"$mdir/t3-relay.owner.lock" || die 2 "cannot open the owner lock"
@@ -218,7 +218,10 @@ mstem="${mbase%.fleet.json}"
 owner_file="$mdir/t3-relay.owner"
 SCRATCH="$(tmpdir)" || die 2 "mktemp failed"
 chmod 700 "$SCRATCH"
-trap 'rm -rf "$SCRATCH"' EXIT
+ASK_TMP=""
+trap 'rm -f "$ASK_TMP"; rm -rf "$SCRATCH"' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 PRINTED=0
 FIELD_ERR=""
 emit() { PRINTED=1; printf '%s\n' "$*"; }
@@ -241,7 +244,16 @@ descends_from() {
     return 1
 }
 take_rows_from() {
-    local old="$1" d th kd nt line
+    local old="$1" d th kd nt line f taken
+    local others
+    others=()
+    for f in "$mdir"/*.fleet.json; do
+        [ -e "$f" ] && [ "$f" != "$old" ] && [ "$f" != "$manifest" ] && others+=("$f")
+    done
+    taken='[]'
+    if [ "${#others[@]}" -gt 0 ]; then
+        taken="$(jq -s -c '[.[] | ((.workers // .legs // [])[] | select((.t3_thread // "pending") != "pending") | .t3_thread), ((.t3_tombstones // [])[] | .thread)]' "${others[@]}")" || die 2 "cannot read a manifest of this bucket"
+    fi
     while IFS= read -r d; do
         [ -n "$d" ] || continue
         room 6 || return 1
@@ -249,6 +261,9 @@ take_rows_from() {
         th="$(jq -r --arg d "$d" '[.workers[] | select(.doc == $d) | .t3_thread // ""][0]' "$old")"
         kd="$(jq -r --arg d "$d" '[.workers[] | select(.doc == $d) | .t3_kind // ""][0]' "$old")"
         nt="$(jq -r --arg d "$d" '[.workers[] | select(.doc == $d) | .t3_notice // ""][0]' "$old")"
+        if [ -n "$th" ] && [ "$th" != pending ] && jq -ne --arg t "$th" --argjson taken "$taken" '$taken | index($t) != null' >/dev/null 2>&1; then
+            continue
+        fi
         if [ -n "$th" ] && [ "$th" != pending ] \
             && jq -e --arg d "$d" --arg t "$th" '((.t3_tombstones // []) | any(.thread == $t)) or any(.workers[]; .t3_thread == $t and .doc != $d)' "$manifest" >/dev/null 2>&1; then
             continue
@@ -356,9 +371,10 @@ bound_status() { awk -F'\t' -v id="$1" '$1 == "T" && $2 == id { print $3 }' "$SC
 pr_seen="$manifest.t3-pr-seen"
 pr_new="$SCRATCH/pr-seen.new"
 : > "$pr_new"
+upkeep_cut=0
 while IFS=$'\t' read -r id d; do
     [ -n "$id" ] || continue
-    room 6 || break
+    room 6 || { upkeep_cut=1; break; }
     lbl="$(row_label "$d")"
     line="$(awk -F'\t' -v id="$id" '$1 == "T" && $2 == id { print }' "$SCRATCH/rows" | head -n 1)"
     if [ -z "$line" ]; then
@@ -388,7 +404,7 @@ while IFS=$'\t' read -r id d; do
 done <<EOF3
 $(jq -r '.workers[] | select((.t3_thread // "pending") != "pending") | "\(.t3_thread)\t\(.doc)"' "$manifest")
 EOF3
-if [ -s "$pr_new" ] || [ -e "$pr_seen" ]; then atomic_write "$pr_seen" < "$pr_new" 2>/dev/null || true; fi
+if [ "$upkeep_cut" = 0 ] && { [ -s "$pr_new" ] || [ -e "$pr_seen" ]; }; then atomic_write "$pr_seen" < "$pr_new" 2>/dev/null || true; fi
 
 write_notice() {
     {
@@ -459,7 +475,7 @@ bind_one() {
 }
 bind_attempt() {
     local id="$1" inst="$2" short d dtmp ntmp g1 g2 lbl
-    short="$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9' | cut -c1-8)"
+    short="$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
     [ -n "$short" ] || short=thread
     d="$mdir/T3ASK-$short-$today.md"
     dtmp="$(mktemp "$mdir/.t3ask.XXXXXX")" || return 0

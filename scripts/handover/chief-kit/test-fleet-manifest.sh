@@ -697,6 +697,25 @@ out="$(HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$f
 check '16. a PR opened after the first read and before the rewrite keeps the row' "keep	$m16	N1661	$d16/TKT-61-N1661-late.md	open PR names its ticket" "$out"
 check '16. and the row stays in the manifest' "$d16/TKT-61-N1661-late.md" "$(jq -r '.workers[].doc' "$m16")"
 check '16. the open-PR list was read twice' 2 "$(cat "$tmp/ghbin/count")"
+m17="$tmp/m11/long.fleet.json"
+l1="$tmp/m11/KP-1-N1-t3-long-2026-11-24.md"
+id79="mcp:launch:$(printf 'a%.0s' $(seq 1 68))"
+id128="$(printf 'b%.0s' $(seq 1 128))"
+id129="$(printf 'c%.0s' $(seq 1 129))"
+check '17. the long id fixture is 79 characters' 79 "${#id79}"
+bash "$SCRIPT" add "$m17" --lane t3 --lockless "$l1" >/dev/null 2>&1
+bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$id79" >/dev/null 2>&1; rc=$?
+check '17. t3 set takes a 79 character thread id' "0 $id79" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
+bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$id128" >/dev/null 2>&1; rc=$?
+check '17. t3 set takes a 128 character thread id' "0 $id128" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
+bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$id129" >/dev/null 2>&1; rc=$?
+check '17. t3 set refuses a 129 character thread id (rc 2)' "2 $id128" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
+bash "$SCRIPT" t3 unbind "$m17" "$id79" >/dev/null 2>&1; rc=$?
+check '17. t3 unbind takes a 79 character thread id and tombstones it' "0 $id79" "$rc $(jq -r '.t3_tombstones[0].thread' "$m17")"
+bash "$SCRIPT" t3 unbind "$m17" "$id128" >/dev/null 2>&1; rc=$?
+check '17. t3 unbind takes a 128 character thread id and removes its row' "0 0" "$rc $(jq '.workers | length' "$m17")"
+bash "$SCRIPT" t3 unbind "$m17" "$id129" >/dev/null 2>&1; rc=$?
+check '17. t3 unbind refuses a 129 character thread id (rc 2)' "2 2" "$rc $(jq '.t3_tombstones | length' "$m17")"
 PATH="$real_path"; export PATH
 
 if [ "$fails" -eq 0 ]; then
