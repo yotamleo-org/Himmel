@@ -14,7 +14,7 @@
 # of a CHILD process this script execs (via the forge seam below); it never
 # appears in the command the classifier reads.
 #
-# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>]
+# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park]
 #
 # Idempotent: finds an open PR for the current branch (forge_pr_find_open)
 # and updates its body instead of opening a second one.
@@ -48,7 +48,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/forge.sh"
 
 usage() {
-    echo "Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>]" >&2
+    echo "Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park]" >&2
 }
 
 if [ "$#" -lt 2 ]; then
@@ -60,13 +60,20 @@ TITLE_FILE="$1"; shift
 BODY_FILE="$1"; shift
 HUMANIZED_BODY=""
 BASE="main"
+PR_PARK=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --base) BASE="${2:-main}"; shift 2 ;;
         --humanized-body) [ "$#" -ge 2 ] || { usage; exit 1; }; HUMANIZED_BODY="$2"; shift 2 ;;
+        --pr-park) PR_PARK=1; shift ;;
         *) echo "ERR worker-pr-open: unknown arg: $1" >&2; usage; exit 1 ;;
     esac
 done
+
+if [ "$PR_PARK" -eq 1 ] && [ -n "${HIMMEL_HOLD_DOC:-}" ]; then
+    WORKER_SESSION_JIRA_STATUS=0 bash "$HERE/../handover/chief-kit/append-results.sh" "$HIMMEL_HOLD_DOC" \
+        "LIVE — PR-OPEN-PARK-PENDING" >&2 || exit 1
+fi
 
 if [ ! -f "$TITLE_FILE" ]; then
     echo "ERR worker-pr-open: no such title file: $TITLE_FILE" >&2
@@ -329,10 +336,55 @@ holds_set_body_line() { # replace the body's outside-writes: line, or add it aft
     body=$(printf '%s\n' "$body" | OW="$OW_LINE" awk '/^outside-writes:/ { if (!done) { print ENVIRON["OW"]; done = 1 } next } { print } END { if (!done) print ENVIRON["OW"] }')
 }
 holds_narrow_apply() { # <PR number>: the PR's files become the worker's rows; it never fails the PR
-    local key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo
+    local pr="$1" key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo
     if [ -z "$key" ] || [ -z "$doc" ] || ! command -v python3 >/dev/null 2>&1 || [ ! -r "$holds_py" ]; then return 0; fi
     repo=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0 # swallow-ok: no repo identity means no rows, and narrowing never fails a PR
-    python3 -I "$holds_py" narrow --apply --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" --repo "${repo%/.git}" --pr "$1" --base "$BASE" >/dev/null || true # swallow-ok: narrowing never fails a PR
+    python3 -I "$holds_py" narrow --apply --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" --repo "${repo%/.git}" --pr "$pr" --base "$BASE" >/dev/null || true # swallow-ok: narrowing never fails a PR
+}
+
+park_repo_nwo() {
+    local origin_nwo pr_nwo
+    # shellcheck source=../lib/nwo.sh
+    . "$HERE/../lib/nwo.sh"
+    origin_nwo=$(_cmg_local_nwo) || return 1
+    _cmg_canon_nwo "$origin_nwo" || return 1
+    origin_nwo=$_CMG_CANON
+    case "$origin_nwo" in github.com/*) ;; *) return 1 ;; esac
+    case "$2" in https://github.com/*/pull/"$1") ;; *) return 1 ;; esac
+    pr_nwo=$(_cmg_url_nwo "${2%/pull/"$1"}") || return 1
+    _cmg_canon_nwo "$pr_nwo" && _cmg_nwo_eq "$origin_nwo" "$_CMG_CANON" || return 1
+    printf '%s\n' "${origin_nwo#github.com/}"
+}
+
+park_head_matches() {
+    local observed
+    [ "$(git rev-parse HEAD)" = "$head_sha" ] || return 1
+    observed=$(forge_change_view "$1" "$2") || return 1
+    printf '%s\n' "$observed" | jq -e --arg pr "$1" --arg repo "$2" --arg sha "$3" --arg head "$head_sha" --arg base "$BASE" \
+        '.id == $pr and .state == "OPEN" and .head == $head and .base == $base and .base_sha == $sha and (.base_repo | ascii_downcase) == ($repo | ascii_downcase) and (.head_repo | ascii_downcase) == ($repo | ascii_downcase)' >/dev/null
+}
+park_base_sha() {
+    local base_sha observed
+    base_sha=$(git rev-parse --verify "refs/remotes/origin/$BASE") || return 1
+    observed=$(git ls-remote --exit-code origin "refs/heads/$BASE") || return 1
+    [ "$observed" = "$base_sha"$'\t'"refs/heads/$BASE" ] || return 1
+    printf '%s\n' "$base_sha"
+}
+holds_register_park() {
+    local key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo result nwo base_sha rc=0
+    [ -n "$key" ] && [ -n "$doc" ] && command -v python3 >/dev/null 2>&1 && [ -r "$holds_py" ] || return 1
+    [[ $1 =~ ^[1-9][0-9]*$ ]] && [ "$(forge_detect)" = github ] || return 1
+    repo=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
+    nwo=$(park_repo_nwo "$1" "$2") || return 1
+    base_sha=$(park_base_sha) || return 1
+    park_head_matches "$1" "$nwo" "$base_sha" || return 1
+    result=$(python3 -I "$holds_py" narrow --pr-park --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" \
+        --repo "${repo%/.git}" --pr "$1" --base "$BASE" --expected-base "$base_sha" --expected-head "$head_sha") || rc=$?
+    [ "$(park_repo_nwo "$1" "$2")" = "$nwo" ] && [ "$(park_base_sha)" = "$base_sha" ] || return 1
+    [ "$rc" -eq 0 ] || return 1
+    [ "$result" = "PR-PARK-REGISTERED $1" ] && park_head_matches "$1" "$nwo" "$base_sha" || return 1
+    WORKER_SESSION_JIRA_STATUS=0 bash "$HERE/../handover/chief-kit/append-results.sh" "$doc" \
+        "LIVE — PR-OPEN-PARKED pr=$1 head=$head_sha" >&2
 }
 
 existing_pr=""
@@ -461,7 +513,13 @@ else
     esac
 fi
 
-holds_narrow_apply "$number"
+if [ "$PR_PARK" -eq 1 ]; then
+    if ! holds_register_park "$number" "$url"; then
+        echo "WARN worker-pr-open: PR published but parking was not confirmed; keep the worker active" >&2
+    fi
+else
+    holds_narrow_apply "$number"
+fi
 
 # An open PR asks the status funnel to re-derive the title's first [KEY].
 # Best-effort: the funnel warns and exits 0 on any Jira failure;

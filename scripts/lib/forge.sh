@@ -205,7 +205,7 @@ forge_issue_create()   { _forge_dispatch forge_issue_create "$@"; }
 #   local-git br-<branch, / to -, lowercased>, rc 2 when another branch's change
 #   record already holds that id; none rc 4.
 forge_change_id()      { _forge_dispatch forge_change_id "$@"; }
-# forge_change_view <id>: one JSON object {id, head, base, title, state, merged}.
+# forge_change_view <id> [github-owner/repo]: the pinned GitHub read also carries base_sha, base_repo, head_repo.
 forge_change_view()    { _forge_dispatch forge_change_view "$@"; }
 # forge_change_open <branch> <title-file> <body-file>: local-git writes the
 #   change record and prints the change id; github/bitbucket open through
