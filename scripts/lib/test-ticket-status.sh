@@ -1061,6 +1061,116 @@ check "title keys: a one-key title gives one line" "$rc:$out" "0:ACME-12"
 out=$(ticket_keys_from_title 'chore: no key here, ACME-13 unbracketed' 2>&1); rc=$?
 check "title keys: a keyless title gives rc 1 and no output" "$rc:$out" "1:"
 
+mkdir -p "$tmp/cntbin" "$tmp/batch"
+cat > "$tmp/cntbin/python3" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *--doc=*) printf 'one-doc\n' ;; *) printf 'batch\n' ;; esac >> "$CNT_LOG"
+exec "$SD_REAL_PYTHON" "$@"
+EOF
+chmod +x "$tmp/cntbin/python3"
+batch_docs=""
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    printf -- '- 10:00 LIVE — started\n' > "$tmp/batch/ACME-$i-N1-leg.md"
+    batch_docs="$batch_docs$tmp/batch/ACME-$i-N1-leg.md"$'\n'
+done
+printf -- '- 10:00 LIVE — started\n' > "$tmp/batch/ACME-13-N1-leg.md"
+batch_docs="$batch_docs$tmp/batch/ACME-13-N1-leg.md"$'\n'
+jq -nc --arg d "$tmp/batch/ACME-13-N1-leg.md" '{workers:[{doc:$d,attempt:{phase:"pending"}}]}' > "$tmp/batch/leg.fleet.json"
+batch_states() {
+    local d
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        ts_worker_state "$d"
+    done <<<"$batch_docs"
+}
+export CNT_LOG="$tmp/cnt-plain.log"
+: > "$CNT_LOG"
+plain_states=$(PATH="$tmp/cntbin:$PATH" TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" batch_states)
+check "batch: without a preload every doc spawns its own disposition read" "$(grep -c 'one-doc' "$CNT_LOG")" 13
+export CNT_LOG="$tmp/cnt-pre.log"
+: > "$CNT_LOG"
+pre_states=$(PATH="$tmp/cntbin:$PATH" TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh"; ts_preload_dispositions <<<"$batch_docs"; batch_states; rm -f "$TS_DISP_FILE")
+check "batch: a preload reads every doc's disposition in one spawn" "$(grep -c . "$CNT_LOG")" 1
+check "batch: the preloaded states equal the one-doc states" "$pre_states" "$plain_states"
+check "batch: a pending attempt is still unknown after the preload" "$(printf '%s\n' "$pre_states" | tail -n 1)" unknown
+unset CNT_LOG
+
+live_doc="$tmp/live-doc.md"
+cp "$(command -v sleep)" "$tmp/claude"
+WORKER_SESSION_DOC="$live_doc" "$tmp/claude" 30 &
+live_pid=$!
+ts_preload_live_sessions
+_ts_no_live_session_on "$live_doc"; check "live sessions: a doc a live claude names is not free" "$?" 1
+_ts_no_live_session_on "$tmp/other-doc.md"; check "live sessions: a doc no claude names is free" "$?" 0
+kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
+_ts_no_live_session_on "$live_doc"; check "live sessions: the preloaded answer is not scanned again" "$?" 1
+unset TS_LIVE_DOCS TS_LIVE_DOCS_OK
+_ts_no_live_session_on "$live_doc"; check "live sessions: control, with no preload a gone session is free" "$?" 0
+
+mkdir -p "$tmp/prbin"
+export GHC_LOG="$tmp/gh-count.log"
+: > "$GHC_LOG"
+open_json='[{"number":7,"title":"fix: [ACME-1] a","headRefOid":"aaa","baseRefName":"main","reviewDecision":"APPROVED"},{"number":8,"title":"fix: [ACME-2] b","headRefOid":"bbb","baseRefName":"main","reviewDecision":""}]'
+pr_reads() {
+    local i
+    unset TS_SNAPSHOT_DIR
+    for i in 1 2 3 4 5 6 7 8 9 10; do ts_read_prs "ACME-$i"; printf '%s|' "$TS_HEADS"; done
+}
+_ts_gh() { printf 'x\n' >> "$GHC_LOG"; printf '[]\n'; }
+plain_prs=$(pr_reads)
+check "open PRs: without a batch every key spawns a gh list" "$(grep -c . "$GHC_LOG")" 10
+: > "$GHC_LOG"
+TS_OPEN_PRS_JSON=$open_json
+batch_prs=$(pr_reads)
+unset TS_OPEN_PRS_JSON
+check "open PRs: a batched list spawns no gh list per key" "$(grep -c . "$GHC_LOG")" 0
+check "open PRs: the batched list names each key's own PRs" "$batch_prs" "7:aaa|8:bbb|||||||||"
+unset GHC_LOG
+
+mkdir -p "$tmp/d5d-state"
+printf '%s\n' '{"key":"ACME-5","rule":"D5d","merged_pr":"9","owner":"chief by 2026-12-01"}' '{"key":"ACME-6","rule":"D5d","merged_pr":"9","owner":"operator by 2026-12-02"}' '{"key":"ACME-5","rule":"D5d","merged_pr":"9","owner":"proof by 2026-12-03"}' > "$tmp/d5d-state/status-events.jsonl"
+d5d_owners=$(TICKET_STATUS_STATE_DIR="$tmp/d5d-state"; ts_preload_d5d; rm -f "$tmp/d5d-state/status-events.jsonl"; _ts_d5d ACME-5 9; printf '%s|' "$TS_D5D_OWNER"; _ts_d5d ACME-6 9; printf '%s|' "$TS_D5D_OWNER"; rm -f "$TS_D5D_FILE")
+check "D5d: one preloaded read answers each key's newest owner without the log" "$d5d_owners" "proof by 2026-12-03|operator by 2026-12-02|"
+
+cat > "$tmp/lock-count.sh" <<'EOF'
+#!/usr/bin/env bash
+printf x >> "$LOCK_CNT"
+exit 0
+EOF
+chmod +x "$tmp/lock-count.sh"
+export LOCK_CNT="$tmp/lock-cnt"
+cache_reads() {
+    local i
+    for i in 1 2 3 4 5 6 7 8; do TICKET_STATUS_QUEUE_LOCK="$tmp/lock-count.sh" ts_worker_state "$tmp/batch/ACME-1-N1-leg.md" >/dev/null; done
+}
+: > "$LOCK_CNT"
+cache_reads
+check "state cache: without a cache every read asks the lock" "$(wc -c < "$LOCK_CNT" | tr -d ' ')" 8
+: > "$LOCK_CNT"
+TS_STATE_CACHE_FILE="$tmp/state-cache"
+: > "$TS_STATE_CACHE_FILE"
+cache_reads
+check "state cache: with a cache the lock is asked once" "$(wc -c < "$LOCK_CNT" | tr -d ' ')" 1
+check "state cache: the cached answer equals the live answer" "$(ts_worker_state "$tmp/batch/ACME-1-N1-leg.md")" "$(TS_STATE_CACHE_FILE='' TICKET_STATUS_QUEUE_LOCK="$tmp/lock-count.sh" ts_worker_state "$tmp/batch/ACME-1-N1-leg.md")"
+TS_STATE_CACHE_FILE=""
+
+gate_reads() {
+    local i
+    # shellcheck disable=SC2329  # called by ts_scan_gate
+    ghq_scan_token() { echo tok; }
+    # shellcheck disable=SC2329  # called by ts_scan_gate
+    ghq_scan_gate_routed() { printf x >> "$tmp/gate-cnt"; echo "QUOTA-PAUSE"; return "$GATE_RC"; }
+    : > "$tmp/gate-cnt"
+    for i in 1 2 3 4 5; do ts_scan_gate ACME graphql core >/dev/null 2>&1; done
+    wc -c < "$tmp/gate-cnt" | tr -d ' '
+}
+GATE_RC=0
+check "gate memo: without a memo every call asks the gate for each bucket" "$(gate_reads)" 10
+check "gate memo: with a memo one pass asks the gate once per bucket" "$(TS_GATE_MEMO_SECONDS=60; gate_reads)" 2
+GATE_RC=75
+check "gate memo: a paused gate is asked again every time" "$(TS_GATE_MEMO_SECONDS=60; gate_reads)" 5
+GATE_RC=0
+
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-ticket-status.sh"
 else

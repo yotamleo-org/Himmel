@@ -223,7 +223,7 @@ fi
 partials=""
 lastmerge=""
 OWN_ROWS=$(mktemp "${TMPDIR:-/tmp}/status-drift-owner.XXXXXX" 2>/dev/null) || OWN_ROWS="" # swallow-ok: no temp file means ts_owner reads the log per key
-[ -z "$OWN_ROWS" ] || trap 'rm -f "$OWN_ROWS"' EXIT
+trap 'rm -f "${OWN_ROWS:-}" "${TS_DISP_FILE:-}" "${TS_D5D_FILE:-}" "${TS_STATE_CACHE_FILE:-}"; rm -rf "${mpar:-}"' EXIT
 if [ -f "$LOG" ]; then
     mergeout=$(ts_merge_rows "$LOG" 2>/dev/null) # swallow-ok: an unreadable log names no partial PR and no wait, and the generic fix stands
     partials=$(jq -Rrs '[split("\n")[] | fromjson? | select(type == "object" and .event == "merge" and .key != null and has("contract") and .contract != "")]
@@ -244,7 +244,7 @@ fi
 prs=""
 if ts_scan_gate status-drift graphql core; then
     # swallow-ok: an unreadable PR list becomes a HEALTH row below, never a plausible count
-    prs=$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr list --state open --limit 300 --json number,title 2>/dev/null) || prs=""
+    prs=$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr list --state open --limit 300 --json number,title,headRefOid,baseRefName,reviewDecision 2>/dev/null) || prs=""
 fi
 # swallow-ok: a non-numeric count is the unreadable case the next line turns into a HEALTH row
 npr=$(jq 'length' <<<"$prs" 2>/dev/null)
@@ -256,6 +256,8 @@ if [ "$npr" -ge 300 ]; then
     add HEALTH - "gh: the open-PR list hit its limit (300)" gh "raise the limit in status-drift.sh"
     finish unknown
 fi
+# shellcheck disable=SC2034  # read by ticket-status.sh
+TS_OPEN_PRS_JSON=$prs
 pr_keys=""
 while IFS=$'\t' read -r n title; do
     [ -n "$n" ] || continue
@@ -278,15 +280,60 @@ fi
 ladder=$(printf '%s\n' "$jtsv" | awk -F'\t' '$3 == "In Progress" || $3 == "In Review" || $3 == "IN CI" { print $1 }')
 
 rec_live=""
-for f in "$STATE"/workers/*.json; do
-    [ -e "$f" ] || continue
-    rec_live="$rec_live$(jq -r 'select(.state != "wrapped") | .key // empty' "$f" 2>/dev/null)"$'\n' # swallow-ok: an unreadable record is reported by the key's own derive when Jira or a PR names it
-done
+rec_files=("$STATE"/workers/*.json)
+if [ -e "${rec_files[0]}" ]; then
+    if rec_live=$(jq -r 'select(.state != "wrapped") | .key // empty' "${rec_files[@]}" 2>/dev/null); then # swallow-ok: a failed batch read falls back to one read per record
+        rec_live="$rec_live"$'\n'
+    else
+        rec_live=""
+        for f in "${rec_files[@]}"; do
+            [ -e "$f" ] || continue
+            rec_live="$rec_live$(jq -r 'select(.state != "wrapped") | .key // empty' "$f" 2>/dev/null)"$'\n' # swallow-ok: an unreadable record is reported by the key's own derive when Jira or a PR names it
+        done
+    fi
+fi
 keys=$(printf '%s\n%s\n%s\n' "$(printf '%s' "$pr_keys" | cut -f1)" "$rec_live" "$ladder" | grep -E "$KEY_RE" | sort -u)
 
 docs_all=""
 if [ -z "$DOCS" ]; then DOCS=$(handover_root 2>/dev/null) || DOCS=""; fi # swallow-ok: no handover root means no second-owner scan
 [ -z "$DOCS" ] || [ ! -d "$DOCS" ] || docs_all=$(find "$DOCS" -maxdepth 4 -type f -name '*-N*.md' 2>/dev/null) # swallow-ok: an unreadable tree narrows the TWO-OWNERS scan only
+
+preload_docs=$({
+    awk -v ks="$(tr '\n' ' ' <<<"$keys")" 'BEGIN { n = split(ks, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 }
+        { b = $0; sub(/.*\//, "", b); if (match(b, /^[A-Za-z][A-Za-z0-9]*-[0-9]+-N/) && (substr(b, 1, RLENGTH - 2) in want)) print }' <<<"$docs_all"
+    key_recs=()
+    while IFS= read -r k; do
+        [ -n "$k" ] && [ -e "$STATE/workers/$k.json" ] && key_recs+=("$STATE/workers/$k.json")
+    done <<<"$keys"
+    [ "${#key_recs[@]}" -eq 0 ] || jq -r '.doc // empty, (.docs[]? // empty)' "${key_recs[@]}" 2>/dev/null # swallow-ok: an unreadable record is read doc by doc in the derive
+} | sort -u)
+ts_preload_dispositions <<<"$preload_docs"
+ts_preload_live_sessions
+ts_preload_d5d
+# shellcheck disable=SC2034  # read by ticket-status.sh
+TS_GATE_MEMO_SECONDS=30
+TS_STATE_CACHE_FILE=$(mktemp "${TMPDIR:-/tmp}/status-drift-state.XXXXXX" 2>/dev/null) || TS_STATE_CACHE_FILE="" # swallow-ok: no cache file means every doc state is read live
+
+MNR_LIMIT="${TICKET_STATUS_DRIFT_MNR_LIMIT:-1000}"
+case "$MNR_LIMIT" in ''|*[!0-9]*) MNR_LIMIT=1000 ;; esac
+mday() { date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v-"$1"d +%Y-%m-%d 2>/dev/null; } # swallow-ok: no date is the unreadable case the merged list check turns into a HEALTH row
+mlist() { GH_READ_NO_MAIN_FALLBACK=1 bounded 20 "$GH_READ_BIN" pr list --state merged --search "$1" --limit "$MNR_LIMIT" --json number,title,mergedAt 2>/dev/null; }
+md14=$(mday 14) md8=$(mday 8) md7=$(mday 7) # swallow-ok: an empty date is an unreadable list below
+mpar=$(tmpdir 2>/dev/null) || mpar="" # swallow-ok: no directory means the merged lists are read inline
+mpid=""
+if [ -n "$mpar" ] && [ -n "$md14" ] && [ -n "$md8" ] && [ -n "$md7" ]; then
+    { mlist "merged:$md14..$md8" > "$mpar/m1" && mlist "merged:>=$md7" > "$mpar/m2"; echo $? > "$mpar/rc"; } &
+    mpid=$!
+fi
+merged_lists_ready() {
+    if [ -n "$mpid" ]; then
+        wait "$mpid" 2>/dev/null # swallow-ok: a job that is already gone is read from its files
+        mpid=""
+        [ "$(cat "$mpar/rc" 2>/dev/null)" = 0 ] && m1=$(cat "$mpar/m1") && m2=$(cat "$mpar/m2") # swallow-ok: a missing exit status is the unreadable merged list case
+    else
+        m1=$(mlist "merged:$md14..$md8") && m2=$(mlist "merged:>=$md7")
+    fi
+}
 
 is_owner_state() { case "$1" in live|idle|IDLE-HELD|parked) return 0 ;; *) return 1 ;; esac; }
 read_doc_state_after_early_derive() { if [ "$TS_WORKER_STATE" = none ] && [ -n "$doc" ]; then _ts_worker_state "$doc"; fi; }
@@ -779,13 +826,8 @@ dv_cands=""
 [ -z "$lastmerge" ] || dv_cands=$(awk -F'\t' -v p="${JIRA_PROJECT_KEY:-HIMMEL}-" 'index($1, p) == 1 && $1 ~ /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/ && ($4 == "yes" || ($4 == "no" && $5 == "owed"))' <<<"$lastmerge" 2>/dev/null)
 [ -z "$dv_cands" ] || dv_run
 
-MNR_LIMIT="${TICKET_STATUS_DRIFT_MNR_LIMIT:-1000}"
-case "$MNR_LIMIT" in ''|*[!0-9]*) MNR_LIMIT=1000 ;; esac
-mday() { date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v-"$1"d +%Y-%m-%d 2>/dev/null; } # swallow-ok: no date is the unreadable case the merged list check turns into a HEALTH row
-mlist() { GH_READ_NO_MAIN_FALLBACK=1 bounded 20 "$GH_READ_BIN" pr list --state merged --search "$1" --limit "$MNR_LIMIT" --json number,title,mergedAt 2>/dev/null; }
-md14=$(mday 14) md8=$(mday 8) md7=$(mday 7) # swallow-ok: an empty date is an unreadable list below
 mprs=""
-if [ -n "$md14" ] && [ -n "$md8" ] && [ -n "$md7" ] && m1=$(mlist "merged:$md14..$md8") && m2=$(mlist "merged:>=$md7"); then
+if [ -n "$md14" ] && [ -n "$md8" ] && [ -n "$md7" ] && merged_lists_ready; then
     n1=$(jq 'length' <<<"$m1" 2>/dev/null) n2=$(jq 'length' <<<"$m2" 2>/dev/null) # swallow-ok: a non-numeric count is the unreadable case below
     mprs=$(jq -s 'add | sort_by(.number) | reverse' <<<"$m1"$'\n'"$m2" 2>/dev/null) # swallow-ok: an unparsable list is the unreadable case below
     case "$n1$n2" in *[!0-9]*) mprs="" ;; esac

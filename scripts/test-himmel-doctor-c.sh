@@ -3204,6 +3204,32 @@ if grepq "$out" -F 'OK   C119-unsigned-ready' && ! grepq "$out" -E '(WARN|INFO) 
 echo "== C119: spec-check that cannot answer is INFO, never OK =="
 out="$(C119_RC=2 c119_run C119)"
 if grepq "$out" -F 'INFO C119-unsigned-ready' && ! grepq "$out" -E '(OK  |WARN) C119'; then pass "C119 failed spec-check -> INFO not judged"; else fail "C119 spec-check rc 2 -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C119: a READY-TO-SIGN bullet followed by a WRAPPED bullet, a sign receipt or a closed HALTED is not open =="
+c119_b0="$c119_b"; c119_b="$c119_t/shapes"; mkdir -p "$c119_b"
+rm -f "$c119_b"/*.md
+printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3001\n- 10:30 WRAPPED — design leg done\n' > "$c119_b/FIXT-3001-N1-design-2026-11-28.md"
+printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3002\n- 10:30 FINDING — SIGN-CHECK OK spec ok\n' > "$c119_b/FIXT-3002-N1-design-2026-11-28.md"
+printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3003\n- 10:30 HALTED — operator stopped the leg\n' > "$c119_b/FIXT-3003-N1-design-2026-11-28.md"
+printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 WRAPPED — READY-TO-SIGN keys=FIXT-3004\n' > "$c119_b/FIXT-3004-N1-design-2026-11-28.md"
+out="$(C119_BUCKET="$c119_b" C119_UNSIGNED='FIXT-3001 FIXT-3002 FIXT-3003 FIXT-3004' c119_run C119)"
+if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-3004' && ! grepq "$out" -E 'FIXT-(3001|3002|3003)'; then pass "C119 ignores a READY-TO-SIGN bullet closed by a later WRAPPED, receipt or HALTED, and keeps a trailing WRAPPED READY-TO-SIGN"; else fail "C119 later closure -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C119: a key whose Jira status is Done, Closed or Won't Do is skipped =="
+rm -f "$c119_b"/*.md
+for n in 3011 3012 3013 3014; do printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-%s\n' "$n" > "$c119_b/FIXT-$n-N1-design-2026-11-28.md"; done
+c119_mirror FIXT-3011 'Done' 'Done' '[]'
+c119_mirror FIXT-3012 'Closed' 'Done' '[]'
+c119_mirror FIXT-3013 "Won't Do" 'Done' '[]'
+c119_mirror FIXT-3014 'In Progress' 'In Progress' '[]'
+out="$(C119_BUCKET="$c119_b" C119_UNSIGNED='FIXT-3011 FIXT-3012 FIXT-3013 FIXT-3014' c119_run C119)"
+if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-3014' && ! grepq "$out" -E 'FIXT-(3011|3012|3013)'; then pass "C119 skips Done, Closed and Won't Do keys and keeps the open one"; else fail "C119 closed keys -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C119: NOT READY-TO-SIGN and prose that merely mentions READY-TO-SIGN are not sign requests =="
+rm -f "$c119_b"/*.md
+printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 FINDING — NOT READY-TO-SIGN. Plan round closed keys=FIXT-3021\n' > "$c119_b/FIXT-3021-N1-design-2026-11-28.md"
+printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — resume brief. Step 2: send READY-TO-SIGN once the round seals keys=FIXT-3022\n' > "$c119_b/FIXT-3022-N1-design-2026-11-28.md"
+printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3023\n' > "$c119_b/FIXT-3023-N1-design-2026-11-28.md"
+out="$(C119_BUCKET="$c119_b" C119_UNSIGNED='FIXT-3021 FIXT-3022 FIXT-3023' c119_run C119)"
+if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-3023' && ! grepq "$out" -E 'FIXT-(3021|3022)'; then pass "C119 drops NOT READY-TO-SIGN and resume prose and keeps a real open sign request"; else fail "C119 prose -> $(printf '%s' "$out" | head -4)"; fi
+c119_b="$c119_b0"
 echo "== C120: a core ticket in phase:build with no sign record -> WARN naming the key =="
 c119_mirror FIXT-2001 'In Progress' 'In Progress' '["phase:build","core"]'
 c119_mirror FIXT-2002 'In Progress' 'In Progress' '["phase:build","core"]'

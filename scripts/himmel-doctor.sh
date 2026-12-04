@@ -5049,8 +5049,17 @@ _c119_report() {
     emit WARN "$id" "$n $what: $list" "$remedy"
 }
 
+_c119_key_closed() {
+    local st
+    [ -r "$2/$1.md" ] || return 1
+    st="$(sed -n '2,/^---[[:space:]]*$/p' "$2/$1.md" | sed -n 's/^status:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
+    case "$st" in Done | Closed | "wont do" | "Won't Do") return 0 ;; esac
+    return 1
+}
+
 check_c119_unsigned_ready() {
-    local root buckets="" b doc stem bullets bl keys k pairs="" unsigned="" allkeys res rc line key got nokey=0
+    local root buckets="" b doc stem bullets bl keys k pairs="" unsigned="" allkeys res rc line key got nokey=0 mirror
+    mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""  # swallow-ok: no mirror path reads as no status to skip on
     if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
         buckets="$HIMMEL_BUCKET_DIR"
     else
@@ -5067,7 +5076,11 @@ check_c119_unsigned_ready() {
         for doc in "$b"/*.md; do
             [ -f "$doc" ] || continue
             case "${doc##*/}" in *-chief.md | *.triage.md) continue ;; esac
-            bullets="$(awk '/^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next } r && /^- / && /READY-TO-SIGN/' "$doc" 2>/dev/null)"  # swallow-ok: an unreadable document holds no bullet we can name
+            bullets="$(awk '
+                /^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next }
+                r && /^- [0-9][0-9]:[0-9][0-9] (LIVE|WRAPPED|FINDING) — READY-TO-SIGN/ { pend = pend $0 "\n"; next }
+                r && (/^- [0-9][0-9]:[0-9][0-9] (WRAPPED|HALTED)([^A-Za-z0-9]|$)/ || /^- .*(SIGN-CHECK OK|SPEC ok)/) { pend = "" }
+                END { printf "%s", pend }' "$doc" 2>/dev/null)"  # swallow-ok: an unreadable document holds no bullet we can name
             [ -n "$bullets" ] || continue
             stem="${doc##*/}"; stem="${stem%.md}"
             while IFS= read -r bl; do
@@ -5076,8 +5089,9 @@ check_c119_unsigned_ready() {
                 got=0
                 for k in $(printf '%s' "$keys" | tr ',' ' '); do
                     [[ $k =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || continue
-                    pairs="$pairs$k"$'\t'"$stem"$'\n'
                     got=1
+                    _c119_key_closed "$k" "$mirror" && continue
+                    pairs="$pairs$k"$'\t'"$stem"$'\n'
                 done
                 [ "$got" = 1 ] || nokey=$((nokey + 1))
             done <<< "$bullets"
