@@ -830,7 +830,7 @@ go_noop_carry() (
     local -a root_files=()
     lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 2
     # shellcheck source=scripts/lib/git-clean.sh
-    . "$lib/git-clean.sh" || return 2
+    . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || return 2
     if [ -z "$4" ] || ! git_clean -C "$4" rev-parse --show-toplevel >/dev/null 2>&1 || ! git_clean -C "$4" cat-file -e "$5^{commit}" 2>/dev/null; then
         printf 'the derivative carry has no authoritative checkout for this head\n'
         return 2
