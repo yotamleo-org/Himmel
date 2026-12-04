@@ -2098,7 +2098,11 @@ if [ "$scenario" = interrupt ]; then
 fi
 if [ "$scenario" = race ] && [ "$phase" = P1 ]; then
     : > "$FL_FIXTURE_RUNS.started"
-    sleep 1
+    for (( i=0; i<50; i++ )); do
+        if [ "$(grep -c '^acquire$' "$FL_FIXTURE_RUNS.mutex")" -ge 2 ]; then break; fi
+        sleep .1
+    done
+    [ "$(grep -c '^acquire$' "$FL_FIXTURE_RUNS.mutex")" -ge 2 ] || exit 2
 fi
 case "$scenario" in
     runner2|runner6|runner124) echo 'live-witness: on, 0 suites watched, 0 hard, 0 warn'; exit "${scenario#runner}" ;;
@@ -2132,6 +2136,7 @@ while IFS= read -r s; do
         budget:P1:test-fl-b.sh|budget:P1:test-fl-c.sh) fate=unrun ;;
         budget-missing:P1:test-fl-b.sh) continue ;;
         skip:P1:test-fl-a.sh) fate=skip ;;
+        all-skip:P1:*) fate=skip ;;
     esac
     if [ "$fate" = 'ran 1' ]; then
         rc=1
@@ -2156,7 +2161,7 @@ if [ "$scenario" = budget ] || [ "$scenario" = budget-missing ]; then
 else
     : > "$FAIL_LOG_DIR/.run-complete"
 fi
-[ "$scenario" != runner1-clean ] || rc=1
+case "$scenario" in runner1-clean|all-skip) rc=1 ;; esac
 if [ "$scenario" != witness ] && [ "$scenario:$phase" != p3-invalid:P3 ]; then echo 'live-witness: on, 3 suites watched, 0 hard, 0 warn'; fi
 exit "$rc"
 EOS
@@ -2563,6 +2568,9 @@ flr_row a 'fail[[:space:]]+base-check-invalid' 'FLC2 invalid P3 never softens re
 flr_case runner1-clean; flr_run
 flr_header status invalid 'FLC5 unsuccessful complete phase cannot be all PASS'
 flr_header reason runner-manifest-mismatch 'FLC5 mismatch reason'
+flr_case all-skip; flr_run
+flr_header status complete 'FLC5S all-capability-skipped run has only deferrals'
+for s in a b c; do flr_row "$s" skip "FLC5S $s remains skip, not PASS"; done
 flr_case complete-unrun; flr_run
 flr_header status invalid 'FLC6 completed phase cannot contain unexplained unrun'
 flr_header reason manifest-unrun-without-budget 'FLC6 unexplained unrun reason'
@@ -2584,6 +2592,7 @@ flr_row a 'fail[[:space:]]+base-check-invalid' 'FLC4 failed comm cannot soften r
 flr_case snapshot-swap; flr_scenario=reds; flr_run
 fl_swap_path=$(awk -F '\t' '$1 ~ /test-.*\.sh$/ && $5!="-" {print $5}' "$flr_rec" | LC_ALL=C sort -u | tail -1)
 awk -F '\t' -v OFS='\t' '$1 ~ /test-.*\.sh$/ && $2=="fail" {$2="pass";$3="-"} {print}' "$flr_rec" > "$FLH/swap-record"
+fl_swap_hash=$(git hash-object "$FLH/swap-record")
 mkdir -p "$FLH/shabin"
 fl_real_sha=$(command -v sha256sum || :)
 cat > "$FLH/shabin/sha256sum" <<'EOS'
@@ -2597,6 +2606,7 @@ EOS
 chmod +x "$FLH/shabin/sha256sum"
 flr_gate anchor PATH="$FLH/shabin:$PATH" FL_REAL_SHA="$fl_real_sha" FL_SWAP_PATH="$fl_swap_path" FL_SWAP_REPLACEMENT="$FLH/swap-record" FL_SWAP_RECORD="$flr_rec"
 flr_gate_expect shadow fail 'FLC3 gate verdict comes from validated snapshot'
+if [ ! -e "$FLH/swap-record" ] && [ "$(git hash-object "$flr_rec")" = "$fl_swap_hash" ]; then pass 'FLC3 concurrent replacement actually installed'; else fail 'FLC3 replacement control did not fire'; fi
 flr_case race
 (cd "$FLR" && exec env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 FL_FIXTURE_SCENARIO=race FL_FIXTURE_RUNS="$flr_runs" bash "$FLI" --fast-local "$flr_base..$flr_head" --state-dir "$FLH/state" --lock-dir "$FLH/mutex") > "$FLH/race-first.out" 2>&1 &
 flr_pid=$!
@@ -2606,7 +2616,7 @@ for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
 done
 flr_run
 wait "$flr_pid"; first_rc=$?
-if [ "$first_rc" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(grep -c '^P1' "$flr_runs")" -eq 1 ]; then pass 'FLC1 queued same-key run reloads cache'; else fail "FLC1 same-key run first=$first_rc second=$rc calls=$(wc -l < "$flr_runs")"; fi
+if [ "$first_rc" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(grep -c '^P1' "$flr_runs")" -eq 1 ] && [ "$(grep -c '^acquire$' "$flr_runs.mutex")" -eq 2 ]; then pass 'FLC1 queued same-key run reloads cache'; else fail "FLC1 same-key run first=$first_rc second=$rc calls=$(wc -l < "$flr_runs")"; fi
 flr_case lock-preserve; flr_scenario=budget; flr_run
 flr_before=$(git hash-object "$flr_rec")
 (flr_hold_mutex "$FLH/preserve-ready" 5) &
@@ -2631,7 +2641,13 @@ for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     if [ -s "$flr_runs.mutex" ] || ! kill -0 "$flr_pid" 2>/dev/null; then break; fi
     sleep .1
 done
-touch "$FLR/throwaway" "$FLH/dirty-release"
+if [ -e "$FLH/dirty-ready" ] && [ -d "$FLH/mutex/slot-1" ] && [ -s "$flr_runs.mutex" ] && kill -0 "$flr_holder" 2>/dev/null && kill -0 "$flr_pid" 2>/dev/null; then
+    touch "$FLR/throwaway"
+    pass 'FLC10 tree changed while mutex genuinely held'
+else
+    fail 'FLC10 contention control did not fire'
+fi
+touch "$FLH/dirty-release"
 wait "$flr_holder"
 wait "$flr_pid"; rc=$?
 if [ "$rc" -eq 2 ] && [ ! -s "$flr_runs" ]; then pass 'FLC10 dirty tree after mutex wait runs no suite'; else fail "FLC10 dirty tree ran suites: rc=$rc"; fi
