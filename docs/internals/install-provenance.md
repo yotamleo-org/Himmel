@@ -237,7 +237,7 @@ for a block (there is no pre-state to restore).
 not record a block yet): the block is stripped only when it is byte-identical to
 `docs/setup/user-scope-claude-md-template.md`. Any other text is kept and
 reported as `kept (block-unrecorded-modified)`. The standalone uninstall bundle
-therefore ships that template.
+therefore ships that template. Gemini user rules were introduced with provenance. Without a recorded Gemini block, uninstall preserves the file even when its text matches the template.
 
 ### The reconcile report
 

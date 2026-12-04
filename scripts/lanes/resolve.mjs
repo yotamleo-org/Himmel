@@ -98,7 +98,7 @@ export function unknownOverlayKeys(base, local) {
   return unknown;
 }
 
-const RANKING_KEYS = ['model_class', 'chains', 'evidence'];
+const RANKING_KEYS = ['model_class', 'class_efforts', 'chains', 'evidence', 'allowed_kinds', 'denied_kinds'];
 
 // mergeLocalOverlay(base, local) -> merged registry object. A
 // TRUE per-lane overlay, not a wholesale replace: each entry in
@@ -470,12 +470,16 @@ function geminiBanks(repoRoot, env, registry, run) {
   const banks = new Map();
   for (const lane of registry.lanes ?? []) {
     if (lane.provider !== 'google-antigravity') continue;
-    for (const m of lane.models ?? []) banks.set(m.id, { guardState, detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` });
+    banks.set(lane.id, { guardState, detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` });
+    for (const m of lane.models ?? []) {
+      if (m.quota?.bank && m.quota.bank !== 'antigravity-gemini') continue;
+      banks.set(m.id, { guardState, detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` });
+    }
   }
   return banks;
 }
 
-export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
+export function runBankStatus(repoRoot, env, registry, run = execFileSync, opts = {}) {
   const statuses = new Map();
   try {
     const out = run('bun', [join(repoRoot, 'scripts', 'lanes', 'usage-status.ts')], {
@@ -486,7 +490,7 @@ export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
     });
     const parsed = parseBankStatusOutput(out);
     const claudeSpent = (registry.lanes ?? []).some((l) => l.class === 'claude-tier' && parsed.get(l.id)?.guardState === 'spent');
-    if (claudeSpent) for (const [id, status] of geminiBanks(repoRoot, env, registry, run)) parsed.set(id, status);
+    if (claudeSpent || opts?.probeGemini) for (const [id, status] of geminiBanks(repoRoot, env, registry, run)) parsed.set(id, status);
     return parsed;
   } catch (e) {
     const reason = e?.code === 'ETIMEDOUT'
@@ -501,15 +505,25 @@ export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
 
 export function classTable(registry, classes) {
   const held = (registry.lanes ?? []).flatMap((lane) => (lane.models ?? []).map((m) => ({ lane, m })));
-  const ranked = held.filter(({ m }) => classes.includes(m.model_class));
+  const effortsIn = (m, cls) => {
+    if (!m.model_class || m.model_class === 'none') return null;
+    if (m.class_efforts && typeof m.class_efforts === 'object') {
+      const list = m.class_efforts[cls] ?? (m.model_class === cls && !(m.model_class in m.class_efforts) ? m.efforts : null);
+      return Array.isArray(list) && list.length ? list : null;
+    }
+    return m.model_class === cls ? (m.efforts ?? []) : null;
+  };
   const out = ['| Class | Provider | Lane | Model | Chains | Efforts | Evidence |', '|---|---|---|---|---|---|---|'];
   for (const cls of classes) {
-    for (const { lane, m } of ranked.filter((r) => r.m.model_class === cls)) {
-      out.push(`| ${cls} | ${lane.provider ?? ''} | ${lane.id} | ${m.id} | ${(Array.isArray(m.chains) ? m.chains : []).join(', ')} | ${(m.efforts ?? []).join(', ')} | ${m.evidence ?? ''} |`);
+    for (const { lane, m } of held) {
+      const eff = effortsIn(m, cls);
+      if (!eff) continue;
+      const scope = Array.isArray(m.allowed_kinds) ? ` (only: ${m.allowed_kinds.join(', ')})` : Array.isArray(m.denied_kinds) ? ' (scoped)' : '';
+      out.push(`| ${cls} | ${lane.provider ?? ''} | ${lane.id} | ${m.id}${scope} | ${(Array.isArray(m.chains) ? m.chains : []).join(', ')} | ${eff.join(', ')} | ${m.evidence ?? ''} |`);
     }
   }
-  const unranked = held.filter((r) => !classes.includes(r.m.model_class));
-  out.push('', 'Unranked models run only when a caller names their lane, and the route records them as unranked:', '',
+  const unranked = held.filter(({ m }) => !classes.some((cls) => Boolean(effortsIn(m, cls))));
+  out.push('', 'Models awaiting qualification are listed below. An unranked model is eligible only when the chain lists its lane in `named_only` and the caller names both lane and model.', '',
     '| Lane | Model | Measured by |', '|---|---|---|');
   for (const { lane, m } of unranked) out.push(`| ${lane.id} | ${m.id} | ${m.measured_by ?? ''} |`);
   return out.join('\n') + '\n';

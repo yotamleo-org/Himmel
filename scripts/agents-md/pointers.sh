@@ -2,7 +2,7 @@
 # Keep a one-line AGENTS.md pointer next to every non-root
 # CLAUDE.md (or _CLAUDE.md, the luna template's manual), so CLAUDE.md stays the
 # one source per directory and agents that read only AGENTS.md are sent to it.
-# The ROOT pair is not handled here: scripts/agents-md/generate.mjs owns it.
+# Both root instruction files are maintained directly.
 #
 # Modes:  --write  create/refresh the pointers  |  --check  fail on a missing,
 #         stale or hand-edited pointer

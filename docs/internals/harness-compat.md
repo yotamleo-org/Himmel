@@ -41,11 +41,13 @@ to **other coding harnesses** — Codex first — so an operator can decide what
 
 ## Frame matrix
 
-- **Gemini via Antigravity T3:** use generated `AGENTS.md` and the concise
-  `.agents/rules/himmel-lane.md` adaptation (`trigger: always_on` YAML required).
-  A tracked root `GEMINI.md` is refused by `generate.mjs --check` to prevent
-  duplicate injection. The warning budget is 24000 bytes; regenerate after
-  changing `CLAUDE.md` or the preamble.
+- Codex and trusted Grok share the root `AGENTS.md`. Trusted Grok also loads
+  `CLAUDE.md` through Claude compatibility. Codex uses `~/.codex/AGENTS.md`
+  for personal rules. Grok supports `~/.grok/AGENTS.md`.
+- Antigravity loads `AGENTS.md` plus the short root `GEMINI.md`. In standalone
+  Gemini CLI, the latter directs the agent to read the shared rules if they
+  were absent at startup. With `--scope user --with-user-rules` adopters receive one managed user block in
+  `~/.gemini/GEMINI.md`.
 
 | Surface | Claude Code | Codex | Antigravity (T3 Code) | Grok Build | Copilot CLI |
 |---|---|---|---|---|---|
@@ -66,9 +68,7 @@ to **other coding harnesses** — Codex first — so an operator can decide what
 
 **Headline.** Two facts dominate the port decisions:
 1. **The rule file is nearly free.** **Codex, Copilot CLI, and Grok Build read
-   `AGENTS.md`** — so the generated repo `AGENTS.md` now carries
-   himmel's rules for those harnesses, with freshness enforced by the
-   `agents-md-fresh` gate.
+   `AGENTS.md`**, which is maintained directly in the repository.
 2. **Skills + subagents are near drop-in; hooks are not.** Grok Build and Copilot
    read `.claude/skills` and `.claude/agents` directly, so himmel's skills +
    subagents largely carry. But each harness's **hook schema differs** —
@@ -909,16 +909,7 @@ one-time hook re-trust the Trap above already describes.
 the project root, concatenating root→local (local wins), capped at
 `project_doc_max_bytes` (32 KiB).
 
-Himmel now generates a real repo `AGENTS.md` from
-`CLAUDE.md`, adapted to GPT anatomy (see §Prompt anatomy). `CLAUDE.md` remains
-the source of truth; `AGENTS.md` is the Codex/Copilot/Grok Build-facing generated
-artifact with a generated-file banner, explicit precedence ladder, and
-non-Claude-harness reading note. Freshness is enforced by the pre-commit
-`agents-md-fresh` gate, and the direct check is:
-
-```bash
-node scripts/agents-md/generate.mjs --check
-```
+Edit the root `AGENTS.md` directly for portable instructions. Edit `CLAUDE.md` for Claude Code. The two files can change independently.
 
 ### 3. Plugins / marketplace — works
 
@@ -1094,8 +1085,8 @@ port/guard/accept:
 <a id="cursor-priority-second-after-codex"></a>
 
 ### Grok Build (priority: second after Codex)
-- **Rule file — ACCEPT (covered by the generated `AGENTS.md`).** Grok Build reads
-  `AGENTS.md`, so the generated file works as-is. Optional upside: a
+- **Rule file — ACCEPT (covered by `AGENTS.md`).** Grok Build reads
+  `AGENTS.md`, so the root file works as-is. Optional upside: a
   `.cursor/rules/*.mdc` variant for glob-scoped rules (defer).
 - **Skills / subagents — ACCEPT.** Grok Build reads `.claude/skills` and
   `.claude/agents` directly → near drop-in.
@@ -1107,7 +1098,7 @@ port/guard/accept:
 - **Marketplace — ACCEPT** (exists, contrary to the earlier "no marketplace" note).
 
 ### Copilot CLI (SOFT-DEFER — no free usage)
-- **Rule file — ACCEPT.** Reads `AGENTS.md` (the generated file covers it);
+- **Rule file — ACCEPT.** Reads `AGENTS.md` (the root file covers it);
   also reads `CLAUDE.md`.
 - **Skills — ACCEPT** (reads `.claude/skills`). **Subagents** `*.agent.md` — port selectively.
 - **Hooks — PORT, with a gotcha.** `.github/hooks/*.json`, fails CLOSED, BUT

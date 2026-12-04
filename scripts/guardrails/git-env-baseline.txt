@@ -64,7 +64,6 @@ SHELL:scripts/hooks/check-commit-msg.sh
 SHELL:scripts/hooks/check-cr-before-push.sh
 SHELL:scripts/hooks/check-cr-best-effort.sh
 SHELL:scripts/hooks/check-cr-marker-on-pr-create.sh
-SHELL:scripts/hooks/check-debrand-coverage.sh
 SHELL:scripts/hooks/check-doc-guard.sh
 SHELL:scripts/hooks/check-doctor-check-ids.sh
 SHELL:scripts/hooks/check-fail-open-lint.sh

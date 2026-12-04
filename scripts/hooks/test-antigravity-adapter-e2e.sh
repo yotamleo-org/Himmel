@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HOOKS/../.." && pwd)"
@@ -29,6 +30,7 @@ export RUN_HOOK_CHAIN_SKIP_LOG="$TMP/hook-skips.jsonl"
 export HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity"
 export HIMMEL_PRIMARY_BASELINE_DIR="$TMP/baseline"
 export HIMMEL_ANTIGRAVITY_PROJECT_DIR="$REPO"
+export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 hex_of() {
     local sum=""
     if command -v sha256sum >/dev/null 2>&1; then
@@ -567,13 +569,39 @@ assert_deny "block-graphify-egress denies cloud graphify on salus" "salus" \
 
 for t3_tool in preview_open preview_act preview_navigate preview_snapshot preview_evaluate preview_list schedule_task \
                t3_thread_search t3_thread_list t3_thread_read t3_thread_send t3_thread_transfer \
-               t3_thread_launch create_threads delegate_task ci_rerun create_issue \
+               create_threads ci_rerun create_issue \
                t3_environment_read pull_request_read ci_logs read_issue send_to_user html_preview html_render; do
     assert_pass "T3 tool mcp_t3-code_$t3_tool follows the shared chain, as on the Claude lane" \
         "$(make_pre "mcp_t3-code_$t3_tool" '{}')"
 done
-assert_pass "t3_thread_launch with an allowlisted instance passes the shared chain" \
-    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5"}}')"
+assert_pass "t3_thread_launch with a routed Claude model and effort passes the shared chain" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"high"}]}}')"
+assert_pass "delegate_task with a routed Antigravity model and thought_level passes the shared chain" \
+    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "t3_thread_launch with an orchestrator pair is refused by guard-t3-route" "ineligible for routed roles" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"antigravity","model":"gemini-pro-orchestrator-argon","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "t3_thread_launch with Hydrogen on build is refused by guard-t3-route" "excluded from kind build" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"antigravity","model":"gemini-4-hydrogen","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "t3_thread_launch from a gemini-4-hydrogen-tiered-low leaf caller is refused" "leaf helpers never delegate" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' | jq -c '.modelName = "gemini-4-hydrogen-tiered-low"')"
+assert_deny "invoke_subagent from a gemini-4-hydrogen-low leaf caller is refused" "leaf helpers never delegate" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen-low"')"
+assert_deny "invoke_subagent from bare gemini-4-hydrogen with HIMMEL_SESSION_EFFORT=low is refused" "leaf helpers never delegate" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen"')" HIMMEL_SESSION_EFFORT=low
+AGY_MED_LEAF_TP="$TMP/agy-med-leaf.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: edit-list\\napply edits</USER_REQUEST>"}\n' >"$AGY_MED_LEAF_TP"
+AGY_MED_STD_TP="$TMP/agy-med-std.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey files</USER_REQUEST>"}\n' >"$AGY_MED_STD_TP"
+assert_deny "invoke_subagent from medium Hydrogen on leaf ROUTE edit-list is refused" "leaf helpers never delegate" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_LEAF_TP" '.modelName = "gemini-4-hydrogen-tiered-medium" | .transcriptPath = $tp')"
+assert_pass "invoke_subagent from medium Hydrogen on standard ROUTE research passes" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_STD_TP" '.modelName = "gemini-4-hydrogen-tiered-medium" | .transcriptPath = $tp')"
+assert_deny "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and refuses third-party claude-opus-5-5" "gemini-4-neon" \
+    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "t3_thread_launch selecting gemini-4-carbon on Grok is refused" "Grok provider uses Grok models (grok-*) only" \
+    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_pass "invoke_subagent from a gemini-4-hydrogen-tiered-high standard caller passes" \
+    "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-4-hydrogen-tiered-high"')"
 assert_deny "T3 tool mcp_t3-code_pull_request_merge is refused by guard-t3-thread-tools rule t3-pr-route" "t3-pr-route" \
     "$(make_pre mcp_t3-code_pull_request_merge '{"number":7,"expectedHeadSha":"0123456789abcdef0123456789abcdef01234567"}')"
 assert_deny "T3 tool mcp_t3-code_pull_request_create is refused by guard-t3-thread-tools rule t3-pr-route" "t3-pr-route" \
@@ -1467,7 +1495,12 @@ git init -q -b main "$LGFIX"
 git -C "$LGFIX" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
 git -C "$LGFIX" remote add origin 'https://github.com/acme/fixture.git'
 git -C "$LGFIX" worktree add -q -b feat/x "$LGWT"
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$LGWT" rev-parse HEAD)" > "$LGFIX/.git/cr-critic-scores.jsonl"
 LGCFG="$TMP/grant-home/.himmel/config.json"
+PR_FIXTURE_GIT=$(command -v git) || exit 1
+export PR_FIXTURE_GIT
+export PR_FIXTURE_REMOTE="$LGFIX"
+export PATH="$REPO/scripts/tests/pr-origin-bin:$PATH"
 LGENV=(HOME="$TMP/grant-home" XDG_CONFIG_HOME="$TMP/grant-home/.config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_ANTIGRAVITY_PROJECT_DIR="$LGFIX" HIMMEL_REPO="$LGFIX" GIT_CONFIG_NOSYSTEM=1)
 lg_grant() {
     printf '{"lane_grants":%s,"lane_grants_origin":"github.com/acme/fixture"}\n' "$1" > "$LGCFG"
@@ -1490,6 +1523,10 @@ assert_pass "LG4 a payload that already holds himmel_lane codex ends up antigrav
     "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
 assert_pass "LG11 the recorded args keys WaitMsBeforeAsync and toolSummary keep the grant" \
     "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, toolSummary:"x"}')" "${LGENV[@]}"
+assert_pass "LG11 NotificationTimeoutSeconds and IsDaemon false keep the grant" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, NotificationTimeoutSeconds:30, IsDaemon:false, toolSummary:"x"}')" "${LGENV[@]}"
+assert_deny "LG11 IsDaemon true leaves the lane unnamed: push denied" "git push is refused" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {IsDaemon:true}')" "${LGENV[@]}"
 for extra in workdir cwd himmel_lane; do
     assert_deny "LG11 an extra args key $extra leaves the lane unnamed: push denied" "git push is refused" \
         "$(lg_cmd "$LG_PUSH" | jq -c --arg k "$extra" '.toolCall.args[$k] = "/elsewhere"')" "${LGENV[@]}"

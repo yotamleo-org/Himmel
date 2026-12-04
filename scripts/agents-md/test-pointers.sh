@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Tests for pointers.sh and the repo-wide CLAUDE.md/AGENTS.md drift check.
+# Check the directory-local instruction pointers.
 # Fixture rows use a throwaway git repo; the last rows check the
-# REAL repo, so an unregenerated AGENTS.md anywhere fails CI. Bash 3.2-safe.
+# real repo for missing or stale pointers. Bash 3.2-safe.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PTR="$SCRIPT_DIR/pointers.sh"
-GEN="$SCRIPT_DIR/generate.mjs"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
@@ -64,7 +63,6 @@ unset POINTERS_ROOT
 
 # ---- the real repo ---------------------------------------------------------
 expect 0 "real repo: every non-root CLAUDE.md has a fresh AGENTS.md pointer" bash "$PTR" --check
-expect 0 "real repo: root AGENTS.md is fresh vs CLAUDE.md" node "$GEN" --check
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

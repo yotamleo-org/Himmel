@@ -229,6 +229,15 @@ fi
 
 # Report chain edge upgrades without flag-wrapping any publication safety gate.
 if [ "$(forge_detect)" = github ]; then
+    if [ -n "${GH_REPO:-}${GH_HOST:-}" ]; then
+        # shellcheck disable=SC1091
+        . "$HERE/../lib/nwo.sh"
+        origin_url=$(git remote get-url origin)
+        if ! origin_nwo=$(_cmg_url_nwo "$origin_url") || ! _cmg_canon_nwo "$origin_nwo" || ! _cmg_gh_env_matches_origin "$_CMG_CANON"; then
+            echo "ERR worker-pr-open: GitHub CLI repository selection (GH_REPO/GH_HOST) must match this checkout's origin." >&2
+            exit 1
+        fi
+    fi
     if ! bash "$HERE/../handover/chief-kit/chain-push-check.sh" --base "origin/$BASE" >&2; then
         echo "WARN worker-pr-open: chain push check needs chief attention (advisory; publication gates unchanged)" >&2
     fi
@@ -441,20 +450,9 @@ if [ -z "$existing_pr" ]; then
     # A PR on a registered adopter repo (origin nwo in himmel-adapters.json, read from this
     # harness's primary checkout) has no CR ledger here: the repo's CI, the chief's judge and
     # the signed GO stand in for the record. The pending-marker hold above still applies.
-    adopter_repo=0
-    origin_url=$(git remote get-url origin 2>/dev/null) || origin_url="" # swallow-ok: no origin means not an adopter, the record check below applies
-    if [ -n "$harness_common" ] && [ -r "$harness_common/../scripts/guardrails/himmel-adapters.json" ] \
-        && WT_URL="$origin_url" WT_REG="$harness_common/../scripts/guardrails/himmel-adapters.json" node -e '
-            const m = /^(?:https:\/\/(?:[^\/@]+@)?|ssh:\/\/git@|git@)github\.com[:\/]([^\/]+\/[^\/]+?)(?:\.git)?\/?$/.exec(process.env.WT_URL || "");
-            if (!m) process.exit(1);
-            const want = m[1].toLowerCase();
-            const reg = JSON.parse(require("fs").readFileSync(process.env.WT_REG, "utf8"));
-            process.exit(Array.isArray(reg) && reg.some((e) => String(e.nwo).toLowerCase() === want) ? 0 : 1);' 2>/dev/null; then
-        adopter_repo=1
-    fi
-    ledger="$common_dir/cr-critic-scores.jsonl"
-    if [ "$adopter_repo" -eq 0 ] && { ! [ -f "$ledger" ] || ! awk -v h="\"head\":\"$head_sha\"" \
-        'index($0, "\"kind\":\"avail\"") && index($0, "\"status\":\"ok\"") && index($0, h) { found = 1; exit } END { exit !found }' "$ledger"; }; then
+    # shellcheck disable=SC1091
+    . "$HERE/../lib/pr-head-reviewed.sh"
+    if ! pr_head_reviewed "$toplevel" "$common_dir" "$head_sha"; then
         echo "ERR worker-pr-open: no /pr-check record for head $head_sha — run /pr-check on this head before opening the PR (order: commit, push the branch, /pr-check, then open)" >&2
         exit 1
     fi
@@ -469,6 +467,7 @@ if [ -z "$existing_pr" ]; then
     # merging them with `2>&1` let a stderr line race the URL for "first
     # line" on some hosts/gh versions. On failure, diagnostics come from the
     # captured stderr file; on success it is discarded.
+    pr_origin_at_reviewed_head "$toplevel" "$branch" "$head_sha" || exit 1
     create_err=$(mktemp "${TMPDIR:-/tmp}/worker-pr-open-create-err.XXXXXX") || { echo "ERR worker-pr-open: mktemp failed" >&2; exit 1; }
     if ! out=$(forge_pr_create "$title" "$body" "$BASE" "$branch" 2>"$create_err"); then
         echo "ERR worker-pr-open: PR create failed:" >&2

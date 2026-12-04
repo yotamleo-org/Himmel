@@ -107,13 +107,16 @@ count_cmd() {
 # External-write fence (port of parity_guard.terminal_external_write_reason).
 # FAIL-CLOSED unless the operator opts in.
 if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
+    grant_libs=0
     deny_ext() {
         {
-            echo "⛔ block-terminal-write-fence: $1"
-            echo "    The codex-direct lane has no auto-mode classifier, so external-write"
-            echo "    shapes are hard-blocked. Commit locally and deliver a"
-            echo "    branch diff; the operator / trusted lane pushes and opens PRs."
-            echo "    Opt-in: set CODEX_EXTERNAL_WRITES_OK=1 in the launching shell."
+            echo "⛔ block-terminal-write-fence: $2"
+            if [ "$grant_libs" != 1 ] || ! lane_deny_guidance "$1" "$input" "$cmd_lc"; then
+                echo "    This lane has no auto-mode classifier, so external-write"
+                echo "    shapes are hard-blocked. Commit locally and report to your"
+                echo "    chief or the operator."
+                echo "    Opt-in: set CODEX_EXTERNAL_WRITES_OK=1 in the launching shell."
+            fi
         } >&2
         exit 2
     }
@@ -137,6 +140,40 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
     gh_shape='gh(\.exe)?([[:space:]]|$)'
     gh_allow='gh(\.exe)?[[:space:]]+(issue([[:space:]]|$)|pr[[:space:]]+(view|diff|checks|status|list)([[:space:]]|$)|run[[:space:]]+(view|list|watch)([[:space:]]|$))'
     net_shape='(curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)(\.exe)?([[:space:]]|$)'
+
+    grant=''
+    if [ "$LIB_OK" = 1 ]; then
+        grant_libs=1
+        # shellcheck disable=SC1091
+        { [ -r "$SCRIPT_DIR/../lib/load-dotenv.sh" ] && . "$SCRIPT_DIR/../lib/load-dotenv.sh"; } 2>/dev/null || grant_libs=0
+        # shellcheck disable=SC1091
+        { [ -r "$SCRIPT_DIR/../lib/nwo.sh" ] && . "$SCRIPT_DIR/../lib/nwo.sh"; } 2>/dev/null || grant_libs=0
+        # shellcheck disable=SC1091
+        { [ -r "$SCRIPT_DIR/../lib/lane-grants.sh" ] && . "$SCRIPT_DIR/../lib/lane-grants.sh"; } 2>/dev/null || grant_libs=0
+        if [ "$grant_libs" = 1 ]; then
+            grant=$(lane_grant_shape "$input") || grant=''
+        fi
+    fi
+    if [ "$grant" = gh-pr-create ]; then
+        # shellcheck disable=SC1091
+        . "$SCRIPT_DIR/../lib/pr-head-reviewed.sh" || exit 2
+        if ! (
+            # shellcheck disable=SC1091
+            . "$SCRIPT_DIR/../lib/git-clean.sh" && git_env_scrub || exit 1
+            _lane_unset_git
+            cwd=$(jq -er '.tool_input.cwd // .cwd' <<< "$input") || exit 1
+            branch=$(git -C "$cwd" symbolic-ref --quiet --short HEAD) || exit 1
+            common=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir) || exit 1
+            head=$(git -C "$cwd" rev-parse --verify HEAD) || exit 1
+            [ ! -e "$common/cr-pending/$branch" ] && pr_head_reviewed "$cwd" "$common" "$head" \
+                && pr_origin_at_reviewed_head "$cwd" "$branch" "$head"
+        ); then
+            echo "PR creation requires completed /pr-check for the current branch head; finish the review first." >&2
+            exit 2
+        fi
+        cmd=$(lane_pr_scan_text "$cmd") || exit 2
+        cmd_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr '\n\r' ';;')
+    fi
 
     # bash deletes a backslash-newline before parsing, so `git \<newline>push`
     # runs `git push` while cmd_lc reads a segment break. Every arm also counts on a joined
@@ -169,22 +206,8 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
         return $r
     }
 
-    grant=''
-    if [ "$LIB_OK" = 1 ]; then
-        grant_libs=1
-        # shellcheck disable=SC1091
-        { [ -r "$SCRIPT_DIR/../lib/load-dotenv.sh" ] && . "$SCRIPT_DIR/../lib/load-dotenv.sh"; } 2>/dev/null || grant_libs=0
-        # shellcheck disable=SC1091
-        { [ -r "$SCRIPT_DIR/../lib/nwo.sh" ] && . "$SCRIPT_DIR/../lib/nwo.sh"; } 2>/dev/null || grant_libs=0
-        # shellcheck disable=SC1091
-        { [ -r "$SCRIPT_DIR/../lib/lane-grants.sh" ] && . "$SCRIPT_DIR/../lib/lane-grants.sh"; } 2>/dev/null || grant_libs=0
-        if [ "$grant_libs" = 1 ]; then
-            grant=$(lane_grant_shape "$input") || grant=''
-        fi
-    fi
-
     if [ "$grant" != git-push-branch ] && [ "$(count_either "$gp_shape")" -gt 0 ]; then
-        deny_ext "git push is refused (external-write class)."
+        deny_ext push "git push is refused (external-write class)."
     fi
     # Flat decode: ONE position-free pass over the whole command, no quote
     # state. Drop every dollar-quote opener and decode every backslash escape (bash's ANSI-C set)
@@ -333,13 +356,13 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
     gu_dq=0; _s=$cmd_lc; cmd_lc=$cmd_dq; gu_dq=$(count_cmd "$gu_shape"); cmd_lc=$_s
     if [ "$gu_blunt" -gt 0 ] || [ "$gu_dq" -gt 0 ] ||
        [ "$(count_either "$gu_shape")" -gt 0 ]; then
-        deny_ext "rewriting a git remote / push URL is refused (external-write class)."
+        deny_ext rewrite "rewriting a git remote / push URL is refused (external-write class)."
     fi
     if [ "$grant" != gh-pr-create ] && gh_over; then
-        deny_ext "gh is limited (external-write class): issue ops + pr/run reads only; PR mutations belong to the operator / trusted lane."
+        deny_ext gh "gh is limited (external-write class): issue ops + pr/run reads only; PR mutations belong to the operator / trusted lane."
     fi
     if [ "$grant" != net-read ] && [ "$(count_either "$net_shape")" -gt 0 ]; then
-        deny_ext "network CLIs are refused (external-write class); chores are repo-local."
+        deny_ext net "network CLIs are refused (external-write class); chores are repo-local."
     fi
 fi
 

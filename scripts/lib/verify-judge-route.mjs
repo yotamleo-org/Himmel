@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { classOfModel, decide, ledgerPath, loadTable } from '../lanes/route.mjs';
+import { aliasOfModel, classOfModel, decide, ledgerPath, loadTable } from '../lanes/route.mjs';
 
 const sessionId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const home = process.env.HOME || homedir();
@@ -72,6 +72,7 @@ function verify(route, head, writer) {
     .map(entry => join(projects, entry.name)).map(path => ({ path, files: new Set(readdirSync(path)) }));
   for (const session of sessions) {
     for (const model of effectiveModels(session, projectDirs)) {
+      if (!aliasOfModel(table, model)) throw new RouteRefusal('the effective model does not belong to the native judge lane');
       const effective = rank(classOfModel(table, model, registry));
       if (effective < 0) throw new RouteRefusal('a judge transcript has an unrecognized effective model');
       if (effective < required) {

@@ -693,9 +693,10 @@ check_self_protect_cmd() {
 }
 
 build_claude_payload() {
-    local mapped_tool="$1" mode="$2"
+    local mapped_tool="$1" mode="$2" cinst="antigravity"
+    [ -z "${SESSION_PROFILE:-}" ] || cinst="antigravity_$SESSION_PROFILE"
     # shellcheck disable=SC2016
-    printf '%s' "$INPUT" | jq -cn --arg mt "$mapped_tool" --arg mode "$mode" '
+    printf '%s' "$INPUT" | jq -cn --arg mt "$mapped_tool" --arg mode "$mode" --arg ci "$cinst" '
         input as $in
         | ($in.toolCall.args // {}) as $a
         | (if $mode == "bash" then {command: ($a.CommandLine // "")}
@@ -709,6 +710,9 @@ build_claude_payload() {
             tool_name: $mt,
             tool_input: $ti,
             cwd: ($in.cwd // ""),
+            caller_model: ($in.modelName // ""),
+            caller_harness: "antigravity",
+            caller_instance: $ci,
             workspace_paths: (if $in | has("workspacePaths") then $in.workspacePaths else [] end),
             transcript_path: ($in.transcriptPath // "")
           }'
@@ -793,6 +797,11 @@ run_mcp_gate() {
     payload="$(build_claude_payload "mcp__${srv}__${tool}" "$mode")" || emit_deny "antigravity-hook-adapter: failed to translate MCP payload"
     if [ "$srv" = "t3-code" ]; then
         chain+=(guard-t3-thread-tools.sh)
+        case "$tool" in
+            t3_thread_launch|create_threads|delegate_task)
+                chain+=(guard-t3-route.sh)
+                ;;
+        esac
         [ "$tool" != "unwatch_pull_request" ] || chain+=(block-t3code-unwatch-open-pr.sh)
     fi
     run_chain_with_payload gate "$payload" "${chain[@]}" peer-taint-gate.sh
@@ -824,7 +833,7 @@ case "$RAW_TOOL" in
         CMD_LINE="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty')" || emit_deny "antigravity-hook-adapter: failed to parse CommandLine — fail closed"
         check_self_protect_cmd "$CMD_LINE"
         PAYLOAD="$(build_claude_payload Bash bash)" || emit_deny "antigravity-hook-adapter: failed to translate run_command payload"
-        if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "toolSummary"] == [])' >/dev/null 2>&1; then
+        if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "IsDaemon", "toolSummary"] == []) and (.IsDaemon == null or .IsDaemon == false)' >/dev/null 2>&1; then # t13b-ok: reads the tool flag to accept foreground calls only
             PAYLOAD="$(printf '%s' "$PAYLOAD" | jq -c '. + {himmel_lane: "antigravity"}')" && [ -n "$PAYLOAD" ] || emit_deny "antigravity-hook-adapter: failed to name the lane on the run_command payload — fail closed"
         fi
         run_chain_with_payload gate "$PAYLOAD" \
@@ -910,14 +919,22 @@ case "$RAW_TOOL" in
     invoke_subagent)
         # shellcheck disable=SC2016
         SUB_META="$(printf '%s' "$INPUT" | jq -r '
-            .toolCall.args as $a
+            (.modelName // "" | ascii_downcase) as $cm
+            | .toolCall.args as $a
             | if ($a | type) != "object" then error("shape") else . end
             | ($a.TypeName | if . == "research" or . == "image-generator" then . else "other" end) as $t
             | ($a.Workspace | if . == null or . == "" then "default" elif type == "string" and IN("share", "branch", "inherit") then . else "unknown" end) as $w
-            | @sh "SUB_TYPE=\($t) SUB_WS=\($w)"
+            | @sh "SUB_TYPE=\($t) SUB_WS=\($w) SUB_CALLER=\($cm)"
         ' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: malformed invoke_subagent args (want an object) — fail closed"
-        SUB_TYPE="" SUB_WS=""
+        SUB_TYPE="" SUB_WS="" SUB_CALLER=""
         eval "$SUB_META"
+        case "${HIMMEL_SESSION_CLASS:-}:$SUB_CALLER:$(lower_str "${HIMMEL_SESSION_EFFORT:-}")" in
+            leaf:*|*:claude-haiku*:*|*:haiku:*|*:gpt-6-luna*:*|*:gemini-4-hydrogen-low:*|*:gemini-4-hydrogen-tiered-low:*|*:gemini-4-hydrogen:low)
+                emit_deny "antigravity-hook-adapter: invoke_subagent blocked: leaf helpers never delegate"
+                ;;
+        esac
+        PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
+        run_chain_with_payload gate "$PAYLOAD" guard-t3-route.sh
         [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
         if [ "$SUB_WS" = branch ]; then
             case "$AGENT_CWD" in
@@ -945,7 +962,6 @@ case "$RAW_TOOL" in
                 emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be research or image-generator unless Workspace is branch: any other type may write, and without Workspace branch the subagent works in the parent's folder, so it would break one writer per checkout. Use a research subagent, Workspace branch (its own copy of the checkout), or start the writer as its own worker in its own worktree"
                 ;;
         esac
-        PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
         run_chain_with_payload gate "$PAYLOAD" peer-taint-gate.sh
         exit 0
         ;;

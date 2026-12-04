@@ -167,6 +167,13 @@ else
     fail "expected exit 2, got rc=$rc" "out: $out"
 fi
 
+run_hook "gh pr create --head feat/notes --title documentation --body 'The example uses --head feat/X for its source.'"
+if [ "$rc" -eq 0 ]; then
+    pass "a branch mentioned in quoted documentation cannot select another branch's pending marker"
+else
+    fail "expected the marker check to use the PR source branch, got rc=$rc" "$out"
+fi
+
 # Test 2c: --head owner:feat/X (fork form), marker present -> BLOCK --
 # The owner: segment must be stripped so the marker for the bare branch
 # name is found.
