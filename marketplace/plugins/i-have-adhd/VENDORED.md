@@ -19,3 +19,5 @@ Upstream publishes no release tag, so the pin is a commit, watched by the
 the files above at a new commit. Re-pin: moved 1ecea199 to 08ef2113; five of the six
 vendored files are byte-identical at both commits, and hooks/hooks.json was re-copied
 (the SessionStart command falls back to its first argument for the plugin root).
+The one local adaptation is the `version` in `.claude-plugin/plugin.json` (`0.4.6`
+here, `0.4.1` upstream), raised for the plugin-version gate; see `README.md`.
