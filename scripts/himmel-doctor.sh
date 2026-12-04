@@ -5077,6 +5077,8 @@ check_c119_unsigned_ready() {
             [ -f "$doc" ] || continue
             case "${doc##*/}" in *-chief.md | *.triage.md) continue ;; esac
             bullets="$(awk '
+                /^ {0,3}(```|~~~)/ { d = $0; sub(/^ */, "", d); d = substr(d, 1, 3); if (fence == "") fence = d; else if (d == fence) fence = ""; next }
+                fence != "" { next }
                 /^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next }
                 r && /^- ([0-9][0-9]?:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|HALTED)([^A-Za-z0-9]|$)/ { pend = "" }
                 r && /^- ([0-9][0-9]?:[0-9][0-9][ \t]+)?(\*\*)?(LIVE|WRAPPED|FINDING)(\*\*)?[ \t]+—[ \t]+(\*\*)?READY-TO-SIGN/ { pend = pend $0 "\n" }

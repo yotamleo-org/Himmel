@@ -1133,15 +1133,17 @@ pr_reads() {
     unset TS_SNAPSHOT_DIR
     for i in 1 2 3 4 5 6 7 8 9 10; do ts_read_prs "ACME-$i"; printf '%s|' "$TS_HEADS"; done
 }
-_ts_gh() { printf 'x\n' >> "$GHC_LOG"; printf '[]\n'; }
+_ts_gh() { printf '%s\n' "$*" >> "$GHC_LOG"; printf '%s\n' "$open_json"; }
 plain_prs=$(pr_reads)
-check "open PRs: without a batch every key spawns a gh list" "$(grep -c . "$GHC_LOG")" 10
+check "open PRs: without a batch every key spawns its own search list" "$(grep -cE '^pr list --state open --search ACME-[0-9]+ in:title --limit 50 --json number,title,headRefOid,baseRefName,reviewDecision$' "$GHC_LOG")" 10
+check "open PRs: without a batch no other gh call is made" "$(grep -c . "$GHC_LOG")" 10
 : > "$GHC_LOG"
 TS_OPEN_PRS_JSON=$open_json
 batch_prs=$(pr_reads)
 unset TS_OPEN_PRS_JSON
 check "open PRs: a batched list spawns no gh list per key" "$(grep -c . "$GHC_LOG")" 0
 check "open PRs: the batched list names each key's own PRs" "$batch_prs" "7:aaa|8:bbb|||||||||"
+check "open PRs: the per-key read returns the same rows as the batched list" "$plain_prs" "$batch_prs"
 unset GHC_LOG
 
 mkdir -p "$tmp/d5d-state"
@@ -1151,7 +1153,7 @@ check "D5d: one preloaded read answers each key's newest owner without the log" 
 
 cat > "$tmp/lock-count.sh" <<'EOF'
 #!/usr/bin/env bash
-printf x >> "$LOCK_CNT"
+printf '%s\t%s\n' "$1" "$2" >> "$LOCK_CNT"
 exit 0
 EOF
 chmod +x "$tmp/lock-count.sh"
@@ -1160,14 +1162,18 @@ cache_reads() {
     local i
     for i in 1 2 3 4 5 6 7 8; do TICKET_STATUS_QUEUE_LOCK="$tmp/lock-count.sh" ts_worker_state "$tmp/batch/ACME-1-N1-leg.md" >/dev/null; done
 }
+lock_calls() { grep -c . "$LOCK_CNT"; }
+lock_bad() { grep -cvF "status	$tmp/batch/ACME-1-N1-leg.md" "$LOCK_CNT"; }
 : > "$LOCK_CNT"
 cache_reads
-check "state cache: without a cache every read asks the lock" "$(wc -c < "$LOCK_CNT" | tr -d ' ')" 8
+check "state cache: without a cache every read asks the lock" "$(lock_calls)" 8
+check "state cache: every lock call is a status read of the document" "$(lock_bad)" 0
 : > "$LOCK_CNT"
 TS_STATE_CACHE_FILE="$tmp/state-cache"
 : > "$TS_STATE_CACHE_FILE"
 cache_reads
-check "state cache: with a cache the lock is asked once" "$(wc -c < "$LOCK_CNT" | tr -d ' ')" 1
+check "state cache: with a cache the lock is asked once" "$(lock_calls)" 1
+check "state cache: the one lock call is a status read of the document" "$(lock_bad)" 0
 check "state cache: the cached answer equals the live answer" "$(ts_worker_state "$tmp/batch/ACME-1-N1-leg.md")" "$(TS_STATE_CACHE_FILE='' TICKET_STATUS_QUEUE_LOCK="$tmp/lock-count.sh" ts_worker_state "$tmp/batch/ACME-1-N1-leg.md")"
 TS_STATE_CACHE_FILE=""
 
@@ -1176,12 +1182,14 @@ gate_reads() {
     # shellcheck disable=SC2329  # called by ts_scan_gate
     ghq_scan_token() { echo tok; }
     # shellcheck disable=SC2329  # called by ts_scan_gate
-    ghq_scan_gate_routed() { printf x >> "$tmp/gate-cnt"; echo "QUOTA-PAUSE"; return "$GATE_RC"; }
+    ghq_scan_gate_routed() { printf '%s\n' "$*" >> "$tmp/gate-cnt"; echo "QUOTA-PAUSE"; return "$GATE_RC"; }
     : > "$tmp/gate-cnt"
     for i in 1 2 3 4 5; do ts_scan_gate ACME graphql core >/dev/null 2>&1; done
-    wc -c < "$tmp/gate-cnt" | tr -d ' '
+    grep -c . "$tmp/gate-cnt"
 }
 GATE_RC=0
+gate_seq=$(TS_GATE_MEMO_SECONDS=60; gate_reads >/dev/null; tr '\n' , < "$tmp/gate-cnt")
+check "gate memo: one pass asks the graphql bucket then the core bucket for the caller" "$gate_seq" "tok graphql ACME,tok core ACME,"
 check "gate memo: without a memo every call asks the gate for each bucket" "$(gate_reads)" 10
 check "gate memo: with a memo one pass asks the gate once per bucket" "$(TS_GATE_MEMO_SECONDS=60; gate_reads)" 2
 check "gate memo: a leading-zero window still counts as decimal" "$(TS_GATE_MEMO_SECONDS=08; gate_reads)" 2
