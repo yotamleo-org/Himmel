@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HOOKS/../.." && pwd)"
@@ -164,6 +165,22 @@ case "$out" in
   *permissionDecision*) bad "R8 control: wired MCP chain allows a Codex-spelled benign T3 read (rc=$rc out=$out)";;
   *) if [ "$rc" -eq 0 ]; then ok "R8 control: wired MCP chain allows a Codex-spelled benign T3 read"; else bad "R8 control: wired MCP chain allows a Codex-spelled benign T3 read (rc=$rc)"; fi;;
 esac
+SPAWN_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Agent|spawn_agent") | .hooks[0].command' "$REPO/.codex/hooks.json" | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
+out="$(HOME="$TMP/home" run "$SPAWN_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6-luna","tool_name":"spawn_agent","tool_input":{"message":"subtask"}}')"; rc=$?
+case "$out" in
+  *'"permissionDecision":"deny"'*'leaf helpers never delegate'*) ok "R9: wired Agent|spawn_agent chain denies spawn_agent from gpt-6-luna";;
+  *) bad "R9: wired Agent|spawn_agent chain denies spawn_agent from gpt-6-luna (rc=$rc out=$out)";;
+esac
+out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6-luna","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}}')"
+case "$out" in
+  *'"permissionDecision":"deny"'*'leaf helpers never delegate'*) ok "R9: wired MCP chain denies T3 launch from gpt-6-luna";;
+  *) bad "R9: wired MCP chain denies T3 launch from gpt-6-luna ($out)";;
+esac
+out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6.2-sol","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}}')"
+case "$out" in
+  *'"permissionDecision":"deny"'*'Grok provider uses Grok models (grok-*) only'*) ok "R9: wired MCP chain denies Carbon on Grok";;
+  *) bad "R9: wired MCP chain denies Carbon on Grok ($out)";;
+esac
 
 echo "== (g) lane grants through the adapter (HIMMEL-11204) =="
 FIX="$(cd "$TMP" && pwd -P)/fix"; FIXWT="$FIX-wt"
@@ -175,6 +192,11 @@ git -C "$FIX" add -A >/dev/null 2>&1
 git -C "$FIX" -c user.name=t -c user.email=t@example.invalid commit -q --no-verify -m fixture
 git -C "$FIX" remote add origin 'https://github.com/acme/fixture.git'
 git -C "$FIX" worktree add -q -b feat/x "$FIXWT"
+PR_FIXTURE_GIT=$(command -v git) || exit 1
+export PR_FIXTURE_GIT
+export PR_FIXTURE_REMOTE="$TMP/published.git"
+export PATH="$REPO/scripts/tests/pr-origin-bin:$PATH"
+git clone -q --bare "$FIX" "$PR_FIXTURE_REMOTE" || exit 1
 GRANT_CFG="$TMP/home/.himmel/config.json"
 grant() {
     printf '{"lane_grants":{"%s":["%s"]},"lane_grants_origin":"github.com/acme/fixture"}\n' "$1" "$2" > "$GRANT_CFG"
@@ -205,8 +227,22 @@ git -C "$FIXWT" rev-parse HEAD > "$FIX/.git/cr-pending/feat/x"
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
 denied_by "T11c full chain: a review marker refuses a granted pr create" "$out" 'Automated review pending for feat/x'
 rm -rf "$FIX/.git/cr-pending"
+out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
+denied_by "T11d direct create needs proof at the current head" "$out" 'completed /pr-check'
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$FIXWT" rev-parse HEAD)" > "$FIX/.git/cr-critic-scores.jsonl"
+git -C "$FIXWT" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m 'next revision'
+out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
+denied_by "T11d an earlier head's review does not authorize the new head" "$out" 'completed /pr-check'
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$FIXWT" rev-parse HEAD)" > "$FIX/.git/cr-critic-scores.jsonl"
+out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
+denied_by "T11d remote tip must equal the reviewed local head" "$out" 'Cannot confirm origin'
+git -C "$FIXWT" push -q "$PR_FIXTURE_REMOTE" refs/heads/feat/x || exit 1
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"; rc=$?
-allowed "T11d full chain: no marker -> granted pr create allowed" "$out" "$rc"
+allowed "T11d full chain: reviewed head -> granted pr create allowed" "$out" "$rc"
+out="$(GH_REPO=acme/other run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
+denied_by "T11e foreign inherited repository refuses the direct PR" "$out" 'gh is limited'
+out="$(HIMMEL_HOLD_KEY=TASK-1 HIMMEL_HOLD_DOC=brief.md run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
+denied_by "T11f hold-tracked session is directed to the wrapper" "$out" 'worker-pr-open.sh'
 rm -f "$GRANT_CFG"
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
 denied_by "T11 no config: the full chain refuses pr create" "$out" 'external-write'

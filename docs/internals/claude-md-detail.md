@@ -138,16 +138,17 @@ T3 thread's first message is `ROUTE: <kind>` in the helper forms of
 `scripts/lanes/route.mjs`, and the launch names a model; a Claude model (haiku,
 sonnet, opus or fable) also names its effort. `guard-t3-route.sh` reads every
 thread that `t3_thread_launch`, `create_threads` or `delegate_task` starts and
-refuses a launch with no ROUTE line, no model, a kind the routing table does not
-have, a Claude model with no effort, or a Claude model or effort that differs
-from the route `route.mjs verify --helper` gives; a `delegate_task` whose role
-does not match the stated kind is refused too. A model that is not Claude runs on
-the lane and model the caller named, and a chief kind is not compared, since a
-chief may run on Fable or, under T3, on codex or agy. When any thread of a call
-is refused the whole call is. The check fails open when it cannot run, records
-one row per thread in the route ledger, and is allowed with `ROUTE_GUARD_OK=1`
-in the launching shell. It runs on the Claude Code lane; the Codex and
-Antigravity lanes do not wire it yet (`lane-parity.md`).
+refuses a launch from a leaf helper session, a launch with no ROUTE line, no model,
+an Antigravity orchestrator pair, a kind the routing table does not have, an active
+Claude/Codex/Gemini model with no effort option, or a model or effort that fails
+the role-capability bar in `route.mjs verify --helper` (including `chief*` kinds,
+GPT-6.1 Terra UI bounds, and Gemini 4 Hydrogen scoped bounds); a `delegate_task`
+whose role does not match the stated kind is refused too. An unranked external
+harness (grok, cursor) still checks that the stated kind exists in the routing table.
+When any thread of a call is refused the whole call is. The check fails open when
+it cannot run, records one row per thread in the route ledger, and is allowed with
+`ROUTE_GUARD_OK=1` in the launching shell. It runs across Claude Code, Codex and
+Antigravity (`lane-parity.md`).
 [enforced: guard-t3-route]
 
 **The think chain falls back to Antigravity only on a spent Claude bank (decision 1618, rule 7).**
@@ -163,6 +164,15 @@ one reading covers each of them. An unknown or empty Gemini bank keeps the threa
 Claude: an unknown bank is never chosen automatically.
 
 **RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
+
+### Project engineering defaults
+
+Prove a new Himmel mechanism end to end and check its value and cost before
+building further. Reserve the highest-capability tier for the hard judgment call.
+Use a suitable lower tier to coordinate routine operations, ingests and bulk triage.
+
+<!-- mem:e9c0126c43f0 -->
+<!-- mem:6dcc4aece8c1 -->
 
 ### Adding a rule — pick the cheapest layer
 **Default to lean-invoke** (a slash command run on demand). Escalate to

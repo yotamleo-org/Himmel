@@ -144,6 +144,17 @@ run_clear "$tmp" 0 "1 a clean merge of main with no row at the tip clears -> exi
 if carried; then pass; else fail "1: the carry must audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
 rm -rf "$tmp"
 
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")"
+mv "$tmp/scripts/cr/ledger-append.sh" "$tmp/scripts/cr/ledger-append.saved"
+printf 'exit 1\n' > "$tmp/scripts/cr/ledger-append.sh"
+run_clear "$tmp" 14 "carry append failure refuses the clear"
+if [ -f "$tmp/.git/cr-pending/feat/x" ] && [ "$(carry_rows_at "$tmp" "$B")" = 0 ]; then pass; else fail "failed append lost the hold"; fi
+mv "$tmp/scripts/cr/ledger-append.saved" "$tmp/scripts/cr/ledger-append.sh"
+run_clear "$tmp" 0 "retry after the writer is repaired"
+if [ ! -e "$tmp/.git/cr-pending/feat/x" ] && [ "$(carry_rows_at "$tmp" "$B")" = 1 ]; then pass; else fail "retry did not publish exactly one carry row"; fi
+rm -rf "$tmp"
+
 for _kind in evidence impacted round-scope security-audit; do
     merge_case
     write_ledger "$tmp" "$(avail_ok "$sha")" "$(tip_row "$_kind" "$B")"

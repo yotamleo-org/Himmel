@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # Pre-commit gate: the root CLAUDE.md stays under its always-on byte budget
 #
-# Why a gate and not a rule: CLAUDE.md is the only preload block paid on all
-# three harnesses (Claude Code loads it directly; Codex and Hermes load the
-# AGENTS.md generated from it), so every byte is charged on every session of
-# every lane. The surface re-accretes — each new rule looks cheap on its own and
+# Claude Code loads this file at startup. Each new rule adds context and
 # the file grew 19 KB before anyone measured it. A number that is enforced does
 # not get re-argued; an aspirational one does. Budget is deliberately generous:
 # it refuses growth, it does not force a rewrite.
@@ -57,7 +54,7 @@ else
     # CLAUDE.md and never agreed to this budget. Use the shared resolver, not a
     # bare `[ -f .himmel-dev ]` — the marker is gitignored and lives in the
     # PRIMARY checkout, so a naive test silently no-ops in every worktree (i.e.
-    # in exactly the place feature work happens). Mirrors check-debrand-coverage.
+    # in exactly the place feature work happens).
     # shellcheck source=scripts/guardrails/lib.sh
     # shellcheck disable=SC1091
     . "$REPO_ROOT/scripts/guardrails/lib.sh"
@@ -121,7 +118,7 @@ total=${total//[!0-9]/}
 
 if [ "$counted" -gt "$MAX_BYTES" ]; then
     echo "→ claude-md-budget: $label is ${counted} B of himmel content (file total ${total} B; the upstream '## graphify' section is excluded), over the ${MAX_BYTES} B always-on budget (+$((counted - MAX_BYTES)))." >&2
-    echo "  CLAUDE.md is paid on every session of every harness. Demote the new rule instead of growing the file:" >&2
+    echo "  Claude Code loads CLAUDE.md at startup. Demote the new rule instead of growing the file:" >&2
     echo "  structurally enforced → name the hook/gate and point at its doc; reference detail → docs/internals/;" >&2
     echo "  operational recovery → docs/internals/stuck-playbook.md. Doctrine: docs/internals/context-architecture.md." >&2
     fail=1

@@ -97,7 +97,6 @@ marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	local	behaviour s
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 packaging/aur/test-pkgbuild.sh	local	new since the audit, behaviour suite
-scripts/agents-md/test-generate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/agents-md/test-pointers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/api-lane/test-claude-api.sh	pr	trust-path
 scripts/ci/test-apt-install.sh	pr	trust-path
@@ -704,7 +703,6 @@ scripts/hooks/test-check-cr-before-push-precommit.sh	pr	guard
 scripts/hooks/test-check-cr-before-push.sh	pr	guard
 scripts/hooks/test-check-cr-best-effort.sh	pr	guard
 scripts/hooks/test-check-cr-marker-on-pr-create.sh	pr	guard
-scripts/hooks/test-check-debrand-coverage.sh	pr	static-gate
 scripts/hooks/test-check-doctor-check-ids.sh	pr	guard
 scripts/hooks/test-check-gh-json-fields.sh	pr	guard
 scripts/hooks/test-check-graph-artifact-branch.sh	pr	guard
