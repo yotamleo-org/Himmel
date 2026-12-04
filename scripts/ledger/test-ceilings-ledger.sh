@@ -203,18 +203,18 @@ lacks "a codex chain behind the codex proxy shows no row" "$out" "C-0001"
 
 out=$(under agy -u CLAUDECODE ANTIGRAVITY_AGENT=1 -- "${range[@]}")
 has "Antigravity T3 (ANTIGRAVITY_AGENT, agy ancestor) gets the header" "$out" "CEILINGS: 4 open rows for 2 of 2 touched files"
-has "Antigravity T3 gets id, file, anchor and ticket" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+has "Antigravity T3 gets id, file, anchor and ticket" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 lacks "Antigravity T3 gets no ceiling text" "$out" "$SECRET"
 lacks "Antigravity T3 gets no trigger text" "$out" "a glob test fails"
 
 for agent in codex agy copilot cursor grok; do
     out=$(under "$agent" -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node -- "${range[@]}")
-    has "T3 $agent provider gets --ids rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+    has "T3 $agent provider gets --ids rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
     lacks "T3 $agent provider gets no ceiling text" "$out" "$SECRET"
 done
 
 out=$(cd "$fx" && "${clean_env[@]}" -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node "$work/bin/t3code" -c '"$0" -c "bash \"\$0\" \"\$@\"; rc=\$?; exit \$rc" "$@"; rc=$?; exit $rc' "$work/bin/other" "$LOOKUP" "${range[@]}")
-has "T3 ACP provider under t3code ancestor gets --ids rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+has "T3 ACP provider under t3code ancestor gets --ids rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 lacks "T3 ACP provider under t3code gets no ceiling text" "$out" "$SECRET"
 
 under_orphan() {
