@@ -324,6 +324,62 @@ verify_sha_is_reviewed() {
     return 0
 }
 
+fast_local_gate_unknown() {
+    local reason="$1" source="$2" head="$3" path="${HIMMEL_FAST_LOCAL_TELEMETRY:-}"
+    if [ "$reason" = phase-unknown ]; then
+        printf '→ code-review: FAST-LOCAL WARN %s\n' "$reason" >&2
+    else
+        printf '→ code-review: FAST-LOCAL WARN phase-unknown (%s)\n' "$reason" >&2
+    fi
+    if [ -z "$path" ]; then
+        [ "${HIMMEL_TEST_FIXTURE:-0}" != 1 ] || return 0
+        path="$HOME/.himmel/state/fast-local-gate.jsonl"
+    fi
+    [ ! -L "$path" ] && mkdir -p "$(dirname "$path")" || return 0
+    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg gate_source "$source" --arg head "$head" --arg invalid_reason "$reason" \
+      '{ts:$ts,caller:"prepush",phase:"unknown",gate_source:$gate_source,lister_mismatch:0,head:$head,verdict:"error",fails:0,base_differs:0,deferred:0,invalid_reason:$invalid_reason}' >> "$path" || return 0
+}
+
+fast_local_prepush_gate() {
+    local default_branch="$1" db_sha="$2" local_sha="$3" output="" rc=0 source phase verdict
+    [ -n "$db_sha" ] || { fast_local_gate_unknown phase-unknown none "$local_sha"; return 0; }
+    git cat-file -e "$db_sha:scripts/ci/suite-durations.tsv" 2>/dev/null || return 0
+    if ! git rev-parse --verify -q "refs/remotes/origin/$default_branch^{commit}" >/dev/null ||
+       ! git merge-base --is-ancestor "$db_sha" "refs/remotes/origin/$default_branch"; then
+        fast_local_gate_unknown untrusted-base-ref none "$local_sha"; return 0
+    fi
+    case "${HIMMEL_REPO:-}" in
+        /*|[A-Za-z]:[\\/]*)
+            source=anchor
+            output=$(bash "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" --fast-local-gate "$db_sha..$local_sha" --gate-source "$source" 2>/dev/null) || rc=$? ;;
+        *)
+            source=archive-fallback
+            output=$(
+                umask 077
+                mkdir -p "$HOME/himmel_tmp" || exit 2
+                [ -r "$SCRIPT_DIR/../lib/prim.sh" ] && . "$SCRIPT_DIR/../lib/prim.sh" || exit 2
+                scratch=$(TMPDIR="$HOME/himmel_tmp" tmpdir) || exit 2
+                trap 'rm -rf -- "$scratch"' EXIT
+                git archive "$db_sha" -- scripts/cr/impacted-suites.sh scripts/cr/anchor-handoff.sh scripts/lib/review-default-base.sh scripts/ci/tree-invariant-suites.txt | tar -x -C "$scratch" || exit 2
+                bash "$scratch/scripts/cr/impacted-suites.sh" --fast-local-gate "$db_sha..$local_sha" --gate-source "$source" 2>/dev/null
+            ) || rc=$? ;;
+    esac
+    phase=$(printf '%s\n' "$output" | sed -n '1p')
+    verdict=$(printf '%s\n' "$output" | sed -n '2p')
+    case "$phase" in 'phase shadow'|'phase enforce') ;; *) fast_local_gate_unknown phase-unknown "$source" "$local_sha"; return 0 ;; esac
+    if [ "$verdict" = 'verdict error lister-copy-skew' ] || { [ "$verdict" = 'verdict ok' ] && [ "$rc" -eq 0 ]; }; then
+        printf '%s\n' "$output" | sed -n '3,$p' >&2
+        return 0
+    fi
+    printf '%s\n' "$output" | sed -n '3,$p' >&2
+    if [ "$phase" = 'phase shadow' ]; then
+        printf '→ code-review: FAST-LOCAL WARN (%s)\n' "${verdict:-error}" >&2
+        return 0
+    fi
+    printf '→ code-review: FAST-LOCAL REFUSED (%s)\n' "${verdict:-error}" >&2
+    return 2
+}
+
 write_marker_for_branch() {
     local branch="$1"
     local local_sha="$2"
@@ -439,6 +495,7 @@ write_marker_for_branch() {
         return 0
     fi
 
+    fast_local_prepush_gate "$db" "$base_sha" "$local_sha" || return $?
     git_dir=$(git rev-parse --git-common-dir)
     marker_path="${git_dir}/cr-pending/${branch}"
     if [ "$push_remote_name" = origin ] && [ -n "$prior_sha" ] && [ -z "${prior_sha//0/}" ] &&

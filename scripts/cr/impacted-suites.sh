@@ -100,16 +100,24 @@
 #       names a file it drives on a `# selector: names <basename>...` line, which
 #       always matches, as does a `# shellcheck source=` directive.
 #   impacted-suites.sh --plan <base>..<head>
-#       Which impacted suites run on this machine and which are left to CI
-#       (operator decision 775: little on the host, the rest in CI).
-#       One line per suite: `LOCAL <path> (<reason>)` or `CI <path>`, then
-#       `impacted-suites: plan N impacted, L local, C to CI`. LOCAL means the
+#       Which impacted suites run on this machine and which are left to CI.
+#       One line per suite: `LOCAL <path> (<reason>)`, `LOCAL-FAST <path>` or
+#       `CI <path>`, then `impacted-suites: plan N impacted, L local, C to CI,
+#       F fast-local`. LOCAL means the
 #       suite the PR changed (run it, with its failing-first proof), or a suite
 #       CI does not run (the reason is suite-coverage.sh's own words for a
 #       test-*.sh, and the --check reason for a JS/TS suite); every other
 #       impacted suite is CI. HIMMEL_SUITES_LOCAL=1 plans every suite
-#       LOCAL. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
+#       LOCAL. LOCAL-FAST is the unchanged CI-selected hermetic shell class
+#       measured at 15s or less at the merge-base. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
 #       combined with --check or any other mode.
+#   impacted-suites.sh --fast-local <base>..<head>
+#       Run the fast-local class at the clean named head, record the runner's
+#       outcomes in <git-common-dir>/fast-local/<head>.tsv and print the summary.
+#       Exit 0 with no confirmed red, 1 for a red or canary integrity failure,
+#       2 on refusal or invalid setup. CI remains required.
+#   impacted-suites.sh --fast-local-gate <base>..<head> --gate-source <anchor|archive-fallback>
+#       Read-only pre-push record verdict; stdout starts with phase then verdict.
 #   impacted-suites.sh --runner <path>
 #       Print the ONE command CI uses to run a JS/TS suite path,
 #       e.g. `node --test scripts/hooks/foo.test.mjs` or
@@ -159,6 +167,20 @@
 #
 # Platform guard: POSIX bash 3.2+ (no mapfile / associative arrays); git + grep.
 set -uo pipefail
+FAST_LOCAL_MAX_SECS=15
+FAST_LOCAL_PHASE=shadow
+FL_LOCK_WAIT=600
+FL_SUITE_CAP=60
+FL_INFLIGHT=120
+FL_INNER_WAIT=120
+FL_SLACK=60
+FL_P1_BUDGET=600
+FL_P2_BUDGET=180
+FL_P3_BUDGET=180
+FL_KILL_GRACE=30
+FL_SETUP=180
+FL_DEADLINE=2880
+fl_invocation_start=$SECONDS
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 is_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
@@ -193,6 +215,43 @@ lister_id() {
         echo "impacted-suites.sh: locale printed no LC_CTYPE or LC_COLLATE value, so no lister id" >&2; return 2
     fi
     printf '%sctype=%s\ncollate=%s\n' "$ids" "$ctype" "$collate" | git hash-object --no-filters --stdin || return 2
+}
+
+fl_telemetry() {
+    local caller="$1" verdict="$2" source="$3" mismatch="$4" invalid_reason="$5" path state fails=0 base_differs=0 deferred=0
+    path="${HIMMEL_FAST_LOCAL_TELEMETRY:-}"
+    if [ -z "$path" ]; then
+        [ "${HIMMEL_TEST_FIXTURE:-0}" != 1 ] || return 0
+        state="${fl_state_dir:-$HOME/.himmel/state}"
+        path="$state/fast-local-gate.jsonl"
+    fi
+    if [ "${fl_read:-}" = ok ]; then
+        IFS=$'\t' read -r fails base_differs deferred < <(awk -F '\t' '
+            $2=="fail" {f++; if($3 ~ /^base-differs/) b++}
+            $2 ~ /^(skip|timeout|flaky|pre-existing-base-fail)$/ || ($2=="unrun" && $3 ~ /^(budget-exhausted|deadline|lock-wait-expired)$/) {d++}
+            END {printf "%d\t%d\t%d\n", f,b,d}' "$work/fl.cached")
+    fi
+    [ ! -L "$path" ] || return 0
+    mkdir -p "$(dirname "$path")" || return 0
+    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg caller "$caller" --arg phase "$FAST_LOCAL_PHASE" \
+        --arg gate_source "$source" --argjson lister_mismatch "$mismatch" --arg head "${head_sha:-}" --arg verdict "$verdict" \
+        --argjson fails "$fails" --argjson base_differs "$base_differs" --argjson deferred "$deferred" --arg invalid_reason "$invalid_reason" \
+        '{ts:$ts,caller:$caller,phase:$phase,gate_source:$gate_source,lister_mismatch:$lister_mismatch,head:$head,verdict:$verdict,fails:$fails,base_differs:$base_differs,deferred:$deferred,invalid_reason:$invalid_reason}' >> "$path" || return 0
+}
+
+fl_gate_error() {
+    fl_gate_emitted=1
+    printf 'verdict error %s\n' "$1"
+    fl_telemetry prepush error "${fl_gate_source:-none}" "${fl_gate_mismatch:-0}" "$1"
+    exit 2
+}
+
+fl_gate_exit() {
+    if [ "${fl_gate_emitted:-0}" = 0 ]; then
+        printf 'verdict error internal\n'
+        fl_telemetry prepush error "${fl_gate_source:-none}" "${fl_gate_mismatch:-0}" internal
+    fi
+    [ -z "${work:-}" ] || rm -rf -- "$work"
 }
 
 runner_for() {
@@ -396,12 +455,38 @@ record=0
 rec_branch=""
 rec_head=""
 lister_mode=0
+fast_local_mode=0
+fast_local_gate_mode=0
+fl_gate_source=""
+fl_gate_mismatch=0
+fl_gate_emitted=0
+fl_state_dir=""
+fl_lock_dir=""
 n_args=$#
+if [ "${1:-}" = --fast-local-gate ]; then
+    fast_local_gate_mode=1
+    printf 'phase %s\n' "$FAST_LOCAL_PHASE"
+    trap fl_gate_exit EXIT
+fi
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --lister-id) lister_mode=1; shift ;;
         --check) check=1; shift ;;
         --plan) plan=1; shift ;;
+        --fast-local) fast_local_mode=1; shift ;;
+        --fast-local-gate)
+            [ "$fast_local_gate_mode" -eq 1 ] || { echo "impacted-suites.sh: --fast-local-gate must be the first argument" >&2; exit 2; }
+            shift ;;
+        --gate-source)
+            [ "$fast_local_gate_mode" -eq 1 ] && [ "$#" -ge 2 ] || exit 2
+            case "$2" in anchor|archive-fallback) fl_gate_source="$2" ;; *) fl_gate_error usage ;; esac
+            shift 2 ;;
+        --state-dir)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --state-dir requires a path" >&2; exit 2; }
+            fl_state_dir="$2"; shift 2 ;;
+        --lock-dir)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --lock-dir requires a path" >&2; exit 2; }
+            fl_lock_dir="$2"; shift 2 ;;
         --record) record=1; shift ;;
         --branch)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --branch requires a name" >&2; exit 2; }
@@ -436,6 +521,26 @@ while [ "$#" -gt 0 ]; do
             range="$1"; shift ;;
     esac
 done
+
+if [ "$fast_local_gate_mode" -eq 1 ]; then
+    if [ -z "$range" ] || [ -z "$fl_gate_source" ] || [ "$check$plan$record$selector_miss$lister_mode$runner_check_mode$shell_only$fast_local_mode" != 00000000 ] ||
+       [ -n "$paths_file$runner_path$run_path$red_file$from_file$rec_branch$rec_head$fl_lock_dir" ]; then
+        fl_gate_error usage
+    fi
+elif [ "$fast_local_mode" -eq 1 ]; then
+    if [ -z "$range" ] || [ "$check$plan$record$selector_miss$lister_mode$runner_check_mode$shell_only" != 0000000 ] ||
+       [ -n "$paths_file$runner_path$run_path$red_file$from_file$rec_branch$rec_head" ]; then
+        echo "impacted-suites.sh: --fast-local <base>..<head> is its own mode" >&2; exit 2
+    fi
+    if [ -n "${HIMMEL_CANARY_HOME:-}" ] && { [ -z "$fl_state_dir" ] || [ -z "$fl_lock_dir" ]; }; then
+        echo "FAST-LOCAL UNAVAILABLE (already inside home canary)" >&2; exit 2
+    fi
+    if [ -n "$fl_lock_dir" ] && [ "${HIMMEL_TEST_FIXTURE:-0}" != 1 ]; then
+        echo "FAST-LOCAL UNAVAILABLE (lock override is fixture-only)" >&2; exit 2
+    fi
+elif [ -n "$fl_state_dir$fl_lock_dir" ]; then
+    echo "impacted-suites.sh: state and lock paths require --fast-local" >&2; exit 2
+fi
 
 if [ "$lister_mode" -eq 1 ]; then
     if [ "$n_args" -ne 1 ]; then
@@ -543,26 +648,32 @@ fi
 
 case "$range" in
     *..*) ;;
-    *) echo "impacted-suites.sh: expected <base>..<head>, got '${range}'" >&2; exit 2 ;;
+    *) [ "$fast_local_gate_mode" -eq 0 ] || fl_gate_error usage
+       echo "impacted-suites.sh: expected <base>..<head>, got '${range}'" >&2; exit 2 ;;
 esac
 base="${range%%..*}"
 head="${range#*..}"
 head="${head#.}"
 if [ -z "$base" ] || [ -z "$head" ]; then
+    [ "$fast_local_gate_mode" -eq 0 ] || fl_gate_error usage
     echo "impacted-suites.sh: expected <base>..<head>, got '${range}'" >&2; exit 2
 fi
 
 if ! top=$(git rev-parse --show-toplevel) || ! cd "$top"; then
+    [ "$fast_local_gate_mode" -eq 0 ] || fl_gate_error repo-unresolved
     echo "impacted-suites.sh: not inside a git work tree" >&2; exit 2
 fi
 
 if ! base_sha=$(git rev-parse --verify --quiet --end-of-options "${base}^{commit}"); then
+    [ "$fast_local_gate_mode" -eq 0 ] || fl_gate_error base-unresolved
     echo "impacted-suites.sh: base '${base}' does not resolve to a commit" >&2; exit 2
 fi
 if ! head_sha=$(git rev-parse --verify --quiet --end-of-options "${head}^{commit}"); then
+    [ "$fast_local_gate_mode" -eq 0 ] || fl_gate_error head-unresolved
     echo "impacted-suites.sh: head '${head}' does not resolve to a commit" >&2; exit 2
 fi
 if ! mb=$(git merge-base "$base_sha" "$head_sha"); then
+    [ "$fast_local_gate_mode" -eq 0 ] || fl_gate_error merge-base-unresolved
     echo "impacted-suites.sh: no merge-base between '${base}' and '${head}'" >&2; exit 2
 fi
 if [ "$record" -eq 1 ]; then
@@ -584,9 +695,15 @@ if ! tree=$(git ls-tree -r -z --name-only "$head_sha" | LC_ALL=C tr '\0' '\n'); 
     echo "impacted-suites.sh: git ls-tree ${head_sha} failed" >&2; exit 2
 fi
 
+work_tmp="${TMPDIR:-/tmp}"
+if { [ "$plan" -eq 1 ] || [ "$check" -eq 1 ] || [ "$fast_local_mode" -eq 1 ] || [ "$fl_gate_source" = archive-fallback ]; } &&
+   git cat-file -e "$mb:scripts/ci/suite-durations.tsv" 2>/dev/null; then
+    mkdir -p "$HOME/himmel_tmp" || exit 2
+    work_tmp="$HOME/himmel_tmp"
+fi
 # prim-ok: impacted-selection.sh extracts a BASE-commit copy of this script into a temp dir with no scripts/lib, so it cannot source prim.sh
-work=$(mktemp -d "${TMPDIR:-/tmp}/impacted-suites.XXXXXX") || { echo "impacted-suites.sh: mktemp failed" >&2; exit 2; }
-trap 'rm -rf "$work"' EXIT
+work=$(mktemp -d "$work_tmp/impacted-suites.XXXXXX") || { echo "impacted-suites.sh: mktemp failed" >&2; exit 2; }
+if [ "$fast_local_gate_mode" -eq 0 ]; then trap 'rm -rf "$work"' EXIT; fi
 pats="$work/patterns"
 lits="$work/literals"
 found="$work/found"
@@ -1445,7 +1562,7 @@ if ! tree_shape=$(git diff -z --diff-filter=ADT --name-only --no-renames "$mb" "
 fi
 printf '%s' "$tree_shape" > "$work/diff.shape" || io_fail "writing the tree-shape list"
 printf '%s\n' "$changed" > "$work/diff.changed" || io_fail "writing the diff list"
-select_changed "$work/diff.changed" "$work/diff.shape"
+if [ "$fast_local_mode" -eq 0 ] && [ "$fast_local_gate_mode" -eq 0 ]; then select_changed "$work/diff.changed" "$work/diff.shape"; fi
 if [ "$plan" -eq 1 ] || [ "$check" -eq 1 ]; then
     echo "impacted-suites: dropped-comment-only=${dropped_comment_only}" >&2
 fi
@@ -1498,6 +1615,743 @@ node_suites_gate() {
     cat "$f" 2>/dev/null
 }
 
+fl_trusted_base() {
+    local ref
+    ref=$(git symbolic-ref -q refs/remotes/origin/HEAD) || ref=refs/remotes/origin/main
+    case "$ref" in refs/remotes/origin/*) ;; *) return 1 ;; esac
+    fl_default_ref="$ref"
+    git rev-parse --verify -q "$ref^{commit}" >/dev/null &&
+        git merge-base --is-ancestor "$1" "$ref" || return 1
+}
+
+fast_local_class() {
+    local out="$1" dir s rc=0
+    : > "$out" || return 2
+    fl_selection_mode=inactive
+    git cat-file -e "$mb:scripts/ci/suite-durations.tsv" 2>/dev/null || return 0
+    if ! fl_trusted_base "$mb"; then
+        printf 'FAST-LOCAL UNAVAILABLE (untrusted-base-ref: git fetch origin, or base the range on origin/%s)\n' "${fl_default_ref#refs/remotes/origin/}" >&2
+        return 3
+    fi
+    dir="$work/fl.class"
+    mkdir -m 700 "$dir" || return 2
+    (
+        trap 'rm -rf "$dir"' EXIT
+        git archive "$mb" -- scripts/ci/impacted-selection.sh scripts/handover/suite-coverage.sh scripts/ci/run-shell-tests.sh | tar -x -C "$dir" || exit 2
+        env -u IMPSEL_BASE_TOOLS -u SUITE_TIER_MODE IMPSEL_DEFAULT_REF="$fl_default_ref" TMPDIR="$dir" timeout "$FL_SETUP" bash "$dir/scripts/ci/impacted-selection.sh" "$mb" "$head_sha" > "$dir/selection" || exit 2
+        sed -n 's/^mode //p' "$dir/selection" > "$work/fl.mode"
+        sed -n 's/^reason //p' "$dir/selection" > "$work/fl.reason"
+        case "$(cat "$work/fl.mode")" in
+            impacted) sed -n 's/^suite //p' "$dir/selection" > "$dir/selected" ;;
+            full)
+                mkdir "$dir/tree" || exit 2
+                git archive "$mb" | tar -x -C "$dir/tree" || exit 2
+                (cd "$dir/tree" && env -u SUITE_TIER_MODE -u SUITE_CHANGED_SINCE -u SUITE_IMPACTED_FROM_BASE -u SUITE_MANIFEST -u SUITE_REPORT_PR TMPDIR="$dir" timeout "$FL_SETUP" bash "$dir/tree/scripts/ci/run-shell-tests.sh" --list .) > "$dir/list" || exit 2
+                sed -n 's/^\[RUN \] //p' "$dir/list" > "$dir/selected"
+                ;;
+            *) exit 2 ;;
+        esac
+        git show "$mb:scripts/ci/suite-durations.tsv" > "$dir/durations" || exit 2
+        git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/tiers" || exit 2
+        awk -F '\t' -v max="$FAST_LOCAL_MAX_SECS" '$2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {print $1}' "$dir/durations" | LC_ALL=C sort -u > "$dir/fast" || exit 2
+        awk -F '\t' '$2 == "quarantine" || $2 == "daily" {print $1}' "$dir/tiers" | LC_ALL=C sort -u > "$dir/quarantine" || exit 2
+        LC_ALL=C sort -u "$dir/selected" > "$dir/selected.sorted" || exit 2
+        LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
+        LC_ALL=C comm -12 "$dir/fast" "$dir/selected.sorted" |
+            LC_ALL=C comm -23 - "$dir/quarantine" |
+            LC_ALL=C comm -23 - "$dir/changed" > "$dir/candidates" || exit 2
+        args=()
+        while IFS= read -r s; do
+            case "${s##*/}" in test-*.sh) [ -n "$s" ] && args+=("$s") ;; esac
+        done < "$dir/candidates"
+        [ "${#args[@]}" -gt 0 ] || exit 0
+        timeout "$FL_SETUP" bash "$dir/scripts/handover/suite-coverage.sh" --runner "$dir/scripts/ci/run-shell-tests.sh" --root "$dir" "${args[@]}" > "$dir/coverage" || exit 2
+        sed -nE 's/^(.+): runs in PR CI \(cap [0-9]+s\)$/\1/p' "$dir/coverage" | LC_ALL=C sort -u > "$out"
+    ) || rc=$?
+    [ "$rc" -eq 0 ] || { : > "$out"; return 2; }
+    fl_selection_mode=$(cat "$work/fl.mode")
+    fl_selection_reason=$(cat "$work/fl.reason")
+}
+
+fl_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    else
+        shasum -a 256 "$1" | awk '{print $1}'
+    fi
+}
+
+fl_header() {
+    awk -F '\t' -v key="$2" '$1==key {v=$2;n++} END {if(n==1) print v; else exit 1}' "$1"
+}
+
+fl_status_value() {
+    awk -F '=' -v key="$2" '$1==key {v=$2;n++} END {if(n==1) print v; else exit 1}' "$1"
+}
+
+fl_rows() {
+    awk -F '\t' '$1 ~ /(^|\/)test-[^/]+\.sh$/ {print}' "$1"
+}
+
+fl_record_location() {
+    local common
+    common=$(git rev-parse --git-common-dir) || return 2
+    common=$(cd "$common" && pwd -P) || return 2
+    fl_dir="$common/fast-local"
+    fl_rec="$fl_dir/$head_sha.tsv"
+    fl_run_root="$fl_dir/$head_sha.d"
+    fl_tree=$(git rev-parse "$head_sha^{tree}") || return 2
+    fl_lister=$(lister_id) || return 2
+}
+
+fl_record_read() {
+    local k want value run phase hash path stored_status
+    fl_read=missing
+    [ ! -L "$fl_dir" ] && [ ! -L "$fl_rec" ] && [ ! -L "$fl_run_root" ] || { fl_read=invalid; return 1; }
+    [ -e "$fl_rec" ] || return 1
+    fl_read=invalid
+    [ -f "$fl_rec" ] && [ -r "$fl_rec" ] || return 1
+    [ "$(fl_header "$fl_rec" schema)" = 2 ] || return 1
+    for k in head tree mb suites_blob lister; do
+        case "$k" in head) want="$head_sha" ;; tree) want="$fl_tree" ;; mb) want="$mb" ;; suites_blob) want="$fl_blob" ;; lister) want="$fl_lister" ;; esac
+        value=$(fl_header "$fl_rec" "$k") || return 1
+        if [ "$value" != "$want" ]; then fl_read=stale; return 1; fi
+    done
+    stored_status=$(fl_header "$fl_rec" status) || return 1
+    case "$stored_status" in complete|partial) ;; *) return 1 ;; esac
+    run=$(fl_header "$fl_rec" run_id) || return 1
+    case "$run" in ''|.|..|*[!a-zA-Z0-9._-]*) return 1 ;; esac
+    for phase in P1 P2 P3; do
+        hash=$(fl_header "$fl_rec" "${phase}_manifest_sha256") || return 1
+        [ "$hash" != - ] || continue
+        path="$fl_run_root/$run/$phase/manifest"
+        [ -f "$path" ] && [ ! -L "$path" ] && [ "$(fl_sha256 "$path")" = "$hash" ] || return 1
+    done
+    fl_rows "$fl_rec" > "$work/fl.cached" || return 1
+    if ! awk -F '\t' 'NF!=6 || seen[$1]++ || $2 !~ /^(pass|fail|flaky|timeout|skip|unrun|pre-existing-base-fail)$/ || ($2=="unrun" && $3 !~ /^(budget-exhausted|deadline|lock-wait-expired)$/) {exit 1}' "$work/fl.cached"; then return 1; fi
+    if [ "$(cut -f1 "$work/fl.cached" | LC_ALL=C sort -u | git hash-object --stdin)" != "$fl_blob" ]; then return 1; fi
+    while IFS=$'\t' read -r path hash; do
+        case "$path:$hash" in -:-) continue ;; esac
+        case "$path" in "$fl_run_root/"*) ;; *) return 1 ;; esac
+        [ -f "$path" ] && [ ! -L "$path" ] && [ "$(fl_sha256 "$path")" = "$hash" ] || return 1
+    done < <(cut -f5,6 "$work/fl.cached" | LC_ALL=C sort -u)
+    fl_read=ok
+}
+
+fl_row_state() {
+    fl_row_status="$fl_read" fl_row_detail=-
+    if [ "$fl_read" = ok ]; then
+        IFS=$'\t' read -r fl_row_status fl_row_detail < <(awk -F '\t' -v p="$1" '$1==p {print $2"\t"$3;exit}' "$work/fl.cached") || fl_row_status=invalid
+    fi
+}
+
+fl_deferral() {
+    case "$1" in
+        timeout|skip|flaky|pre-existing-base-fail) return 0 ;;
+        unrun) case "$2" in budget-exhausted|deadline|lock-wait-expired) return 0 ;; esac ;;
+    esac
+    return 1
+}
+
+fl_check_record() {
+    fl_read=missing
+    fl_check_warned=0
+    fl_deferred=0
+    [ -s "$fl_class" ] || return 0
+    fl_blob=$(git hash-object --no-filters "$fl_class") || io_fail "hashing the fast-local list"
+    fl_record_location || { fl_read=invalid; return 0; }
+    fl_record_read || :
+}
+
+fl_check_local_verdicts() {
+    local s f
+    : > "$work/fl.rejected"
+    while IFS= read -r s; do
+        fl_row_state "$s"
+        if grep -Fxq "$s" "$pass_raw" && [ "$fl_row_status" != pass ]; then
+            printf 'impacted-suites: PASS NOT ACCEPTED %s (fast-local record: %s)\n' "$s" "$fl_row_status" >&2
+            printf '%s\n' "$s" >> "$work/fl.rejected"
+            ci_bad=1
+        fi
+        if grep -Fxq "$s" "$skip_raw" && ! grep -Fxq "$s" "$ruled_raw"; then
+            printf 'impacted-suites: SKIP NOT ACCEPTED %s (fast-local: only a ruled SKIP; write = CI or run --fast-local)\n' "$s" >&2
+            printf '%s\n' "$s" >> "$work/fl.rejected"
+            ci_bad=1
+        fi
+    done < "$fl_class"
+    if [ -s "$work/fl.rejected" ]; then
+        for f in "$work/have.local" "$pass_raw" "$skip_raw"; do
+            awk 'FILENAME==ARGV[1] {bad[$0];next} !($0 in bad)' "$work/fl.rejected" "$f" > "$work/fl.filtered" || io_fail "filtering rejected fast-local verdicts"
+            mv "$work/fl.filtered" "$f" || io_fail "filtering rejected fast-local verdicts"
+        done
+    fi
+}
+
+fl_check_ci() {
+    local s="$1" reason
+    fl_row_state "$s"
+    if fl_deferral "$fl_row_status" "$fl_row_detail"; then
+        printf 'FAST-LOCAL DEFERRED %s (%s %s)\n' "$s" "$fl_row_status" "$fl_row_detail" >&2
+        fl_deferred=$((fl_deferred+1))
+        return 0
+    fi
+    reason="$fl_row_status"
+    [ "$fl_row_status" != pass ] || reason='record shows pass: write = PASS'
+    if [ "$FAST_LOCAL_PHASE" = enforce ]; then
+        refuse_ci "$s" "fast-local: $reason; run impacted-suites.sh --fast-local $base_sha..$head_sha"
+        return 1
+    fi
+    printf 'FAST-LOCAL WARN %s (%s)\n' "$s" "$reason" >&2
+    fl_check_warned=1
+}
+
+fl_check_wiring() {
+    local p pattern
+    git cat-file -e "$mb:scripts/ci/suite-durations.tsv" 2>/dev/null || return 0
+    for p in .pre-commit-config.yaml scripts/hooks/check-cr-before-push.sh; do
+        case "$p" in .pre-commit-config.yaml) pattern='^[[:space:]]*-[[:space:]]*id:[[:space:]]*code-review-before-push([[:space:]]|$)' ;;
+            *) pattern='^[[:space:]]*fast_local_prepush_gate([[:space:]]|$)' ;; esac
+        if git show "$mb:$p" 2>/dev/null | grep -E "$pattern" >/dev/null &&
+           ! git show "$head_sha:$p" 2>/dev/null | grep -E "$pattern" >/dev/null; then
+            printf 'FAST-LOCAL WIRING REMOVED (%s): a rule change goes to the operator\n' "$p" >&2
+            if [ "$FAST_LOCAL_PHASE" = enforce ]; then ci_bad=1; else fl_check_warned=1; fi
+        fi
+    done
+}
+
+fl_tree_clean() {
+    local changed_now
+    if [ "$(git rev-parse HEAD)" != "$head_sha" ]; then
+        echo "FAST-LOCAL UNAVAILABLE (HEAD differs from $head_sha)" >&2
+        fl_dirty_reason='head-moved'
+        return 1
+    fi
+    changed_now=$(git status --porcelain=v1 --untracked-files=all) || { fl_dirty_reason='tree-changed'; return 1; }
+    if [ -n "$changed_now" ]; then
+        printf 'FAST-LOCAL tree changed:\n%s\n' "$changed_now" >&2
+        fl_dirty_reason='tree-changed'
+        return 1
+    fi
+}
+
+fl_summary() {
+    local file="$1"
+    awk -F '\t' '$1 ~ /(^|\/)test-[^/]+\.sh$/ {print $2, $1, $3, $5; count[$2]++} END {
+        printf "FAST-LOCAL SUMMARY: pass=%d fail=%d flaky=%d timeout=%d skip=%d unrun=%d pre-existing-base-fail=%d\n", count["pass"], count["fail"], count["flaky"], count["timeout"], count["skip"], count["unrun"], count["pre-existing-base-fail"]
+    }' "$file"
+}
+
+fl_result_rc() {
+    if fl_rows "$1" | awk -F '\t' '$2=="fail" {found=1} END {exit !found}'; then return 1; fi
+    return 0
+}
+
+fl_jobs() {
+    local n
+    case "${HIMMEL_WORKER:-0}:${HIMMEL_CONSOLE_LEG:-0}" in 1:*|*:1) echo 2; return ;; esac
+    n=1
+    if command -v nproc >/dev/null && n=$(nproc); then :
+    elif command -v sysctl >/dev/null && n=$(sysctl -n hw.ncpu); then :
+    elif command -v getconf >/dev/null && n=$(getconf _NPROCESSORS_ONLN); then :
+    else n=1; fi
+    case "$n" in ''|*[!0-9]*) n=1 ;; esac
+    n=$((n / 4))
+    [ "$n" -ge 1 ] || n=1
+    [ "$n" -le 4 ] || n=4
+    printf '%s\n' "$n"
+}
+
+fl_mutex_acquire() {
+    local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT="$FL_LOCK_WAIT"
+    export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
+    suite_sem_acquire fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha"
+}
+
+fl_mark() {
+    local status="$1" reason="$2"
+    case "$status:$fl_status" in
+        invalid:*|partial:complete) fl_status="$status"; fl_reason="$reason" ;;
+    esac
+}
+
+fl_write_record() {
+    local tmp="$fl_dir/.$head_sha.tsv.tmp.$$" phase
+    [ ! -L "$fl_dir" ] && [ -d "$fl_dir" ] && [ ! -L "$fl_rec" ] && [ ! -d "$fl_rec" ] && [ ! -e "$tmp" ] && [ ! -L "$tmp" ] || return 2
+    (
+        set -C
+        {
+        printf 'schema\t2\nstatus\t%s\nreason\t%s\nhead\t%s\ntree\t%s\nmb\t%s\nsuites_blob\t%s\nlister\t%s\n' \
+            "$fl_status" "$fl_reason" "$head_sha" "$fl_tree" "$mb" "$fl_blob" "$fl_lister"
+        printf 'selection_mode\t%s\nselection_reason\t%s\njobs\t%s\nrun_id\t%s\nstarted\t%s\nfinished\t%s\n' \
+            "$fl_selection_mode" "${fl_selection_reason:--}" "$fl_njobs" "$fl_run_id" "$fl_started" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        printf 'lock_wait\t%s\nsuite_cap\t%s\nP1_budget\t%s\nP2_budget\t%s\nP3_budget\t%s\nP1_cap\t%s\nP2_cap\t%s\nP3_cap\t%s\ndeadline\t%s\n' \
+            "$FL_LOCK_WAIT" "$FL_SUITE_CAP" "$FL_P1_BUDGET" "$FL_P2_BUDGET" "$FL_P3_BUDGET" "$((FL_INNER_WAIT + FL_P1_BUDGET + FL_INFLIGHT + FL_SLACK))" "$((FL_INNER_WAIT + FL_P2_BUDGET + FL_INFLIGHT + FL_SLACK))" "$((FL_INNER_WAIT + FL_P3_BUDGET + FL_INFLIGHT + FL_SLACK))" "$FL_DEADLINE"
+        for phase in P1 P2 P3; do
+            if [ -f "$fl_run_dir/$phase/header" ]; then
+                cat "$fl_run_dir/$phase/header"
+            else
+                printf '%s_runner_rc\t-\n%s_canary_exit\t-\n%s_canary_verdict\t-\n%s_status\tunrun\n%s_manifest_sha256\t-\n' "$phase" "$phase" "$phase" "$phase" "$phase"
+            fi
+        done
+        LC_ALL=C sort -t $'\t' -k1,1 "$fl_row_file"
+        } > "$tmp"
+    ) || { rm -f -- "$tmp"; return 2; }
+    if ! chmod 600 "$tmp" || ! mv -f -- "$tmp" "$fl_rec"; then rm -f -- "$tmp"; return 2; fi
+    fl_record_written=1
+}
+
+fl_replace_rows() {
+    local old="$1" new="$2"
+    awk -F '\t' 'FILENAME==ARGV[1] {row[$1]=$0;next} FILENAME==ARGV[2] {row[$1]=$0} END {for (p in row) print row[p]}' "$old" "$new" | LC_ALL=C sort > "$work/fl.merged" || return 2
+    mv "$work/fl.merged" "$old"
+}
+
+fl_unrun_rows() {
+    local list="$1" reason="$2" s
+    while IFS= read -r s; do printf '%s\tunrun\t%s\t0\t-\t-\n' "$s" "$reason"; done < "$list"
+}
+
+fl_manifest_missing() {
+    awk '
+        FILENAME==ARGV[1] {want[$0]=1;next}
+        $1=="ran" || $1=="skip" || $1=="unrun" {
+            if ($0 !~ /^(ran [0-9]+|skip|unrun) /) next
+            sub(/^(ran [0-9]+|skip|unrun) /,""); sub(/^\.\//,"")
+            if($0 in want) seen[$0]++
+        }
+        END {for(p in want) {if(seen[p]>1) exit 1; if(!seen[p])print p}}' "$1" "$2"
+}
+
+fl_status_phase() {
+    local p="$1" list="$2" exit_rc="$3" file value
+    file="$p/canary.status"
+    fl_phase_status=invalid fl_phase_reason=canary-status-missing fl_phase_rc=2
+    fl_inner_rc=- fl_canary_verdict=-
+    [ -r "$file" ] && [ ! -L "$file" ] || return
+    fl_inner_rc=$(fl_status_value "$file" runner_rc) || return
+    fl_canary_verdict=$(fl_status_value "$file" verdict) || return
+    [ "$(fl_status_value "$file" exit)" = "$exit_rc" ] || return
+    for value in token_in_output env_read witness account_home runner_timeout; do
+        case "$value:$(fl_status_value "$file" "$value")" in
+            token_in_output:1|env_read:1|witness:missing|account_home:hit)
+                fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;;
+            runner_timeout:1) fl_phase_reason=canary-timeout; return ;;
+            token_in_output:0|env_read:0|env_read:untracked|witness:ok|account_home:ok|runner_timeout:0) ;;
+            *) fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;;
+        esac
+    done
+    case "$fl_inner_rc" in
+        5|75) fl_phase_status=partial; fl_phase_reason=lock-wait-expired; fl_phase_rc=2; return ;;
+        0|1) ;;
+        *) fl_phase_reason="runner-rc:$fl_inner_rc"; return ;;
+    esac
+    if [ ! -r "$p/manifest" ] || ! fl_manifest_missing "$list" "$p/manifest" > "$p/missing"; then
+        fl_phase_reason=manifest-incomplete; return
+    fi
+    if [ ! -f "$p/fail-logs/.run-complete" ]; then
+        if grep -E -q '^ERROR: run budget of [0-9]+s expired' "$p/canary.log"; then
+            if [ -s "$p/missing" ]; then
+                awk '/^ERROR: run budget of [0-9]+s expired/{found=1;next} found{sub(/^[[:space:]]+/,"");print}' "$p/canary.log" > "$p/unreached"
+                while IFS= read -r value; do
+                    if ! grep -Fxq "$value" "$p/unreached" && ! grep -Fxq "./$value" "$p/unreached"; then
+                        fl_phase_reason=manifest-incomplete; return
+                    fi
+                done < "$p/missing"
+            fi
+            fl_phase_status=partial; fl_phase_reason='budget-exhausted'; fl_phase_rc=0; return
+        fi
+        fl_phase_reason='run-not-complete'; return
+    fi
+    if [ -s "$p/missing" ]; then
+        fl_phase_reason=manifest-incomplete; return
+    fi
+    fl_phase_status=complete fl_phase_reason=- fl_phase_rc=0
+}
+
+fl_marker_paths() {
+    local marker="$1" file
+    shift
+    for file in "$@"; do
+        [ -r "$file" ] || continue
+        awk -v marker="$marker " 'index($0,marker)==1 {s=substr($0,length(marker)+1); sub(/ \(.*/,"",s); print s}' "$file"
+    done
+}
+
+fl_relative_paths() {
+    awk -v head="$top/" -v base="$fl_base_wt/" '
+        {s=$0; if(index(s,head)==1)s=substr(s,length(head)+1); else if(index(s,base)==1)s=substr(s,length(base)+1);
+        sub(/^\.\//,"",s); print s}'
+}
+
+fl_phase_rows() {
+    local p="$1" list="$2" ledger="$3" s line rc state detail secs log hash safe
+    fl_marker_paths CAP-ALERT "$p/canary.log" "$p/fail-logs/cap-alerts.txt" | fl_relative_paths > "$p/caps"
+    {
+        fl_marker_paths '[FLAKE]' "$p/canary.log"
+        if [ -r "$p/fail-logs/flake-ledger.jsonl" ]; then jq -r '.suite // empty' "$p/fail-logs/flake-ledger.jsonl" 2>/dev/null || :; fi
+    } | fl_relative_paths > "$p/flakes"
+    while IFS= read -r s; do
+        state=unrun detail="$fl_phase_reason" rc=- secs=0 log=- hash=-
+        if [ "$fl_phase_reason" != lock-wait-expired ] && [ -r "$p/manifest" ]; then
+            line=$(awk -v suite="$s" '($1=="ran"||$1=="skip"||$1=="unrun") {r=$0; sub(/^(ran [0-9]+|skip|unrun) /,""); if($0==suite || $0=="./"suite) {print r; exit}}' "$p/manifest")
+            case "$line" in
+                "ran "*) rc="${line#ran }"; rc="${rc%% *}"; state=fail; detail='runner-fail' ;;
+                "skip "*) state=skip; detail=capability ;;
+                "unrun "*) state=unrun; detail='budget-exhausted' ;;
+            esac
+        fi
+        if [ "$rc" = 0 ]; then
+            state=pass detail=-
+            if grep -Fxq "$s" "$p/caps"; then
+                state=timeout detail=cap-alert
+            elif grep -Fxq "$s" "$p/flakes"; then
+                state=flaky detail=in-pool-retry
+            fi
+        fi
+        safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
+        case "$state" in
+            fail) log="$p/fail-logs/$safe.log" ;;
+            flaky) log="$p/fail-logs/$safe.flake.log" ;;
+            timeout) log="$p/fail-logs/$safe.cap-alert.log" ;;
+        esac
+        if [ "$state" != unrun ] && [ "$state" != skip ]; then
+            [ -f "$log" ] || log="$p/canary.log"
+            hash=$(fl_sha256 "$log") || hash=-
+        fi
+        secs=$(awk -v s="$s" 'index($0,s" (") && match($0,/[0-9]+s/) {v=substr($0,RSTART,RLENGTH-1)} END{print v+0}' "$p/canary.log")
+        if [ "$ledger" = 1 ] && [ "$rc" != - ]; then suite_ledger_append "$s" "$rc" "$secs"; fi
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$s" "$state" "$detail" "$secs" "$log" "$hash"
+    done < "$list"
+}
+
+fl_run_phase() {
+    local phase="$1" list="$2" jobs="$3" budget="$4" cwd="$5" runner="$6" p cap exit_rc hash=-
+    p="$fl_run_dir/$phase"
+    cap=$((FL_INNER_WAIT + budget + FL_INFLIGHT + FL_SLACK))
+    mkdir -p "$p/fail-logs" || return 2
+    cp "$list" "$p/list" || return 2
+    if [ "$((SECONDS - fl_start + cap + FL_KILL_GRACE + FL_SLACK))" -gt "$FL_DEADLINE" ]; then
+        fl_phase_status=partial fl_phase_reason=deadline fl_phase_rc=2
+        fl_unrun_rows "$list" deadline > "$p/rows"
+        printf '%s_runner_rc\t-\n%s_canary_exit\t-\n%s_canary_verdict\t-\n%s_status\tpartial\n%s_manifest_sha256\t-\n' "$phase" "$phase" "$phase" "$phase" "$phase" > "$p/header"
+        return 0
+    fi
+    (cd "$cwd" && exec env -u SUITE_STOP_ON_FAIL -u SUITE_IMPACTED_FROM_BASE -u SUITE_TIER_MODE -u SUITE_LOCK_DIR \
+        -u SUITE_CHANGED_SINCE -u HIMMEL_SUITE_SEMAPHORE_DIR -u RST_SENTINEL_DIR -u HIMMEL_SUITE_LEDGER \
+        SUITE_JOBS="$jobs" SUITE_TIMEOUT="$FL_SUITE_CAP" SUITE_RUN_BUDGET="$budget" SUITE_ROTATE=0 SUITE_LOCK_WAIT=60 \
+        HOME_CANARY_TIMEOUT="$cap" HOME_CANARY_REQUIRE_WITNESS=1 HOME_CANARY_STATUS_FILE="$p/canary.status" \
+        SUITE_MANIFEST="$p/manifest" FAIL_LOG_DIR="$p/fail-logs" TMPDIR="$fl_tmp" \
+        bash "$top/scripts/ci/home-canary.sh" --runner "$runner" --only-list "$p/list" .) > "$p/canary.log" 2>&1 &
+    fl_child=$!
+    exit_rc=0
+    wait "$fl_child" || exit_rc=$?
+    fl_child=""
+    case "$exit_rc" in 129|130|143) fl_interrupt ;; esac
+    fl_status_phase "$p" "$list" "$exit_rc"
+    if [ -f "$p/manifest" ]; then hash=$(fl_sha256 "$p/manifest") || hash=-; fi
+    printf '%s_runner_rc\t%s\n%s_canary_exit\t%s\n%s_canary_verdict\t%s\n%s_status\t%s\n%s_manifest_sha256\t%s\n' \
+        "$phase" "$fl_inner_rc" "$phase" "$exit_rc" "$phase" "$fl_canary_verdict" "$phase" "$fl_phase_status" "$phase" "$hash" > "$p/header"
+    if [ "$phase" = P3 ]; then fl_phase_rows "$p" "$list" 0 > "$p/rows"; else fl_phase_rows "$p" "$list" 1 > "$p/rows"; fi
+}
+
+fl_normalize_failures() {
+    local log="$1"
+    grep -E '^[[:space:]]*(not ok|FAIL|\[FAIL\])' "$log" |
+        awk -v head="$top" -v base="$fl_base_wt" -v tmp="$fl_tmp" -v home="$fl_real_home/himmel_tmp" '
+            function rep(s,a,b, i) {if(a=="")return s; while(i=index(s,a))s=substr(s,1,i-1)b substr(s,i+length(a));return s}
+            {s=rep($0,head,"<root>");s=rep(s,base,"<root>");s=rep(s,tmp,"<tmp>/");s=rep(s,home,"<tmp>/");print s}' |
+        sed -E "s#(<tmp>/|/tmp/|/var/folders/)[^[:space:]\"']*#<tmp>#g" |
+        sed -E 's/tmp\.[A-Za-z0-9]{6,}/<tmp>/g; s/pid[ =:]*[0-9]+/pid <n>/g; s/([[:alnum:]_./-]+)\[[0-9]+\]/\1[<n>]/g; s/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+-]+Z?/<ts>/g; s/[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?/<ts>/g; s/[0-9]{10,}/<ts>/g; s/[0-9]+(\.[0-9]+)?(ms|seconds|sec|s)([^[:alnum:]]|$)/<dur>\3/g' |
+        LC_ALL=C sort -u
+}
+
+fl_p2_rows() {
+    local s state detail secs log hash old
+    while IFS=$'\t' read -r s state detail secs log hash; do
+        case "$state" in
+            pass) state=flaky; detail=parallel-only ;;
+            flaky) detail=isolated-retry ;;
+            unrun|skip)
+                old=$(awk -F '\t' -v s="$s" '$1==s {print;exit}' "$fl_row_file")
+                printf '%s\n' "$old" | awk -F '\t' -v OFS='\t' -v reason="$detail" '{$3="isolation-skipped:"reason;print}'
+                continue ;;
+        esac
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$s" "$state" "$detail" "$secs" "$log" "$hash"
+    done < "$fl_run_dir/P2/rows"
+}
+
+fl_p3_rows() {
+    local s state detail secs log hash old oldlog
+    while IFS=$'\t' read -r s state detail secs log hash; do
+        old=$(awk -F '\t' -v s="$s" '$1==s {print;exit}' "$fl_row_file")
+        oldlog=$(printf '%s\n' "$old" | cut -f5)
+        detail='base-check-invalid'
+        if [ "$fl_phase_status" = complete ]; then
+            case "$state" in
+                pass|flaky) detail='base-pass' ;;
+                fail)
+                    if [ ! -f "$oldlog" ] || [ ! -f "$log" ] || [ "${oldlog##*/}" = canary.log ] || [ "${log##*/}" = canary.log ]; then
+                        printf '%s\n' "$old" | awk -F '\t' -v OFS='\t' '{$3="base-check-invalid";print}'
+                        continue
+                    fi
+                    fl_normalize_failures "$oldlog" > "$work/fl.head.fail" || :
+                    fl_normalize_failures "$log" > "$work/fl.base.fail" || :
+                    if [ -s "$work/fl.head.fail" ] && [ ! -s "$work/fl.base.fail" ]; then
+                        detail='base-differs'
+                    elif [ -s "$work/fl.head.fail" ] && [ -z "$(LC_ALL=C comm -23 "$work/fl.head.fail" "$work/fl.base.fail")" ]; then
+                        printf '%s\n' "$old" | awk -F '\t' -v OFS='\t' -v base_log="$log" '{$2="pre-existing-base-fail";$3=base_log;print}'
+                        continue
+                    else detail='base-differs'; fi ;;
+            esac
+        elif [ "$fl_phase_status" = partial ]; then
+            case "$state" in unrun) detail="base-check-skipped:$fl_phase_reason" ;; esac
+        fi
+        printf '%s\n' "$old" | awk -F '\t' -v OFS='\t' -v reason="$detail" '{$3=reason;print}'
+    done < "$fl_run_dir/P3/rows"
+}
+
+fl_remove_base() {
+    if git worktree list --porcelain | grep -Fx "worktree $fl_base_wt" >/dev/null; then
+        git worktree remove --force "$fl_base_wt" 2>/dev/null || :
+        git worktree prune
+    fi
+    [ ! -e "$fl_base_wt" ] || rm -rf -- "$fl_base_wt"
+}
+
+fl_prune() {
+    local p name id
+    while IFS= read -r -d '' p; do
+        name="${p##*/}"
+        case "$name" in
+            *.tsv) id="${name%.tsv}" ;;
+            *.d) id="${name%.d}"; [ ! -e "$fl_dir/$id.tsv" ] || continue ;;
+            .*.tsv.tmp.*) id="${name#.}"; id="${id%%.tsv.tmp.*}" ;;
+            *) continue ;;
+        esac
+        case "$name" in .*.tsv.tmp.*) ;; *) [ "$id" != "$head_sha" ] || continue ;; esac
+        case "$id" in *[!0-9a-f]*) continue ;; esac
+        case "${#id}" in 40|64) ;; *) continue ;; esac
+        [ ! -L "$p" ] || continue
+        rm -rf -- "$p"
+        case "$name" in *.tsv) [ -L "$fl_dir/$id.d" ] || rm -rf -- "$fl_dir/$id.d" ;; esac
+    done < <(find "$fl_dir" -mindepth 1 -maxdepth 1 \( \( -type f -name '*.tsv' -mtime +14 \) -o \( -type d -name '*.d' -mtime +14 \) -o \( -type f -name '.*.tsv.tmp.*' -mmin +"$((FL_DEADLINE/60))" \) \) -print0)
+}
+
+fl_cleanup() {
+    if [ "$fl_record_written" -eq 0 ]; then
+        fl_status=invalid; fl_reason=setup-error
+        fl_write_record || :
+    fi
+    fl_remove_base
+    [ ! -d "$fl_tmp" ] || rm -rf -- "$fl_tmp"
+    suite_sem_release
+    rm -rf -- "$work"
+}
+
+fl_interrupt() {
+    trap '' INT TERM HUP
+    if [ -n "$fl_child" ]; then
+        local child waited=0
+        for child in $(ps -e -o pid=,ppid= | awk -v p="$fl_child" '$2==p {print $1}'); do
+            kill -TERM "$child" 2>/dev/null || :
+        done
+        kill -TERM "$fl_child" 2>/dev/null || :
+        while kill -0 "$fl_child" 2>/dev/null && [ "$waited" -lt "$FL_KILL_GRACE" ]; do
+            sleep 1; waited=$((waited+1))
+        done
+        if kill -0 "$fl_child" 2>/dev/null; then kill -KILL "$fl_child" 2>/dev/null || :; fi
+        wait "$fl_child" 2>/dev/null || :
+    fi
+    fl_status=invalid fl_reason=interrupted
+    fl_write_record || :
+    exit 130
+}
+
+fl_fast_local() {
+    local rc=0 s existing_run final_file="$work/fl.final" todo="$work/fl.todo"
+    fl_start="$fl_invocation_start"
+    fl_started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    fl_real_home=$(cd "$HOME" && pwd -P) || return 2
+    fl_tree_clean || return 2
+    fl_default_ref=refs/remotes/origin/main
+    if ! fl_trusted_base "$mb"; then
+        printf 'FAST-LOCAL UNAVAILABLE (untrusted-base-ref: git fetch origin, or base the range on origin/%s)\n' "${fl_default_ref#refs/remotes/origin/}" >&2
+        return 2
+    fi
+    fast_local_class "$fl_class" || return 2
+    if [ "$fl_selection_mode" = full ]; then printf 'FAST-LOCAL SELECTION FULL (%s)\n' "$fl_selection_reason"; fi
+    fl_blob=$(git hash-object --no-filters "$fl_class") || return 2
+    fl_record_location || return 2
+    if [ -L "$fl_dir" ] || [ -L "$fl_rec" ] || [ -L "$fl_run_root" ] || { [ -e "$fl_dir" ] && [ ! -d "$fl_dir" ]; }; then return 2; fi
+    : > "$final_file"
+    cp "$fl_class" "$todo" || return 2
+    if fl_record_read; then
+        existing_run=$(fl_header "$fl_rec" run_id)
+        awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2!="unrun" && $2!="timeout" {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$final_file"
+        cut -f1 "$final_file" | LC_ALL=C sort > "$work/fl.final.paths"
+        LC_ALL=C comm -23 "$fl_class" "$work/fl.final.paths" > "$todo"
+        if [ ! -s "$todo" ]; then fl_summary "$fl_rec"; fl_result_rc "$fl_rec"; return $?; fi
+    fi
+    umask 077
+    mkdir -p "$fl_dir" "$fl_run_root" || return 2
+    fl_run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    fl_run_dir="$fl_run_root/$fl_run_id"
+    mkdir -m 700 "$fl_run_dir" || return 2
+    fl_row_file="$work/fl.rows"
+    cp "$final_file" "$fl_row_file"
+    fl_unrun_rows "$todo" pending >> "$fl_row_file"
+    fl_status=complete fl_reason=- fl_child="" fl_record_written=0
+    fl_njobs=$(fl_jobs)
+    fl_lock_dir="${fl_lock_dir:-$fl_real_home/.himmel/locks/fast-local.sem}"
+    fl_state_dir="${fl_state_dir:-$fl_real_home/.himmel/state}"
+    case "$fl_lock_dir" in /*) ;; *) return 2 ;; esac
+    fl_tmp="$fl_real_home/himmel_tmp/fast-local/${head_sha:0:12}/tmp"
+    fl_base_wt="$fl_real_home/himmel_tmp/fast-local/${head_sha:0:12}/base"
+    . "$is_dir/../lib/suite-semaphore.sh" || return 2
+    . "$is_dir/../ci/suite-ledger.sh" || return 2
+    fl_mutex_acquire || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        fl_status=partial fl_reason=lock-wait-expired
+        fl_unrun_rows "$todo" lock-wait-expired > "$work/fl.unrun"
+        fl_replace_rows "$fl_row_file" "$work/fl.unrun" || return 2
+        fl_write_record || return 2
+        fl_summary "$fl_rec"
+        return 2
+    fi
+    trap fl_cleanup EXIT
+    trap fl_interrupt INT TERM HUP
+    fl_prune
+    mkdir -p "$fl_tmp" || return 2
+    fl_remove_base
+    if [ -s "$todo" ]; then
+        fl_run_phase P1 "$todo" "$fl_njobs" "$FL_P1_BUDGET" "$top" "$top/scripts/ci/run-shell-tests.sh" || return 2
+        fl_mark "$fl_phase_status" "$fl_phase_reason"
+        rc="$fl_phase_rc"
+        fl_replace_rows "$fl_row_file" "$fl_run_dir/P1/rows" || return 2
+        if [ "$fl_status" != invalid ]; then
+            awk -F '\t' '$2=="fail"{print $1}' "$fl_run_dir/P1/rows" > "$work/fl.p2"
+            if [ -s "$work/fl.p2" ]; then
+                fl_run_phase P2 "$work/fl.p2" 1 "$FL_P2_BUDGET" "$top" "$top/scripts/ci/run-shell-tests.sh" || return 2
+                fl_mark "$fl_phase_status" "$fl_phase_reason"
+                [ "$fl_phase_rc" -eq 0 ] || rc="$fl_phase_rc"
+                fl_p2_rows > "$work/fl.p2.rows"
+                fl_replace_rows "$fl_row_file" "$work/fl.p2.rows" || return 2
+                if [ "$fl_status" != invalid ]; then
+                    : > "$work/fl.p3"
+                    while IFS= read -r s; do
+                        if git cat-file -e "$mb:$s" 2>/dev/null; then
+                            printf '%s\n' "$s" >> "$work/fl.p3"
+                        else
+                            awk -F '\t' -v OFS='\t' -v suite="$s" '$1==suite {$3="new-suite-fail"} {print}' "$fl_row_file" > "$work/fl.missing-base"
+                            mv "$work/fl.missing-base" "$fl_row_file"
+                        fi
+                    done < <(awk -F '\t' '$2=="fail"{print $1}' "$fl_run_dir/P2/rows")
+                    if [ -s "$work/fl.p3" ]; then
+                        if git worktree add --detach "$fl_base_wt" "$mb" >/dev/null 2>&1; then
+                            fl_run_phase P3 "$work/fl.p3" 1 "$FL_P3_BUDGET" "$fl_base_wt" "$fl_base_wt/scripts/ci/run-shell-tests.sh" || return 2
+                            fl_p3_rows > "$work/fl.p3.rows"
+                            fl_replace_rows "$fl_row_file" "$work/fl.p3.rows" || return 2
+                            fl_remove_base
+                        else
+                            awk -F '\t' -v OFS='\t' '$2=="fail" && $3!="new-suite-fail" {$3="base-check-invalid"} {print}' "$fl_row_file" > "$work/fl.no-base"
+                            mv "$work/fl.no-base" "$fl_row_file"
+                        fi
+                    fi
+                fi
+            fi
+        fi
+    fi
+    if ! fl_tree_clean; then fl_status=invalid; fl_reason="$fl_dirty_reason"; rc=2; fi
+    fl_write_record || return 2
+    fl_summary "$fl_rec"
+    if [ "$rc" -eq 0 ]; then fl_result_rc "$fl_rec" || rc=$?; fi
+    fl_cleanup
+    trap - EXIT
+    return "$rc"
+}
+
+fl_gate_command() {
+    local script="$is_dir/impacted-suites.sh" anchor
+    if [ "$fl_gate_source" = archive-fallback ]; then
+        anchor=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+        if [ -n "$anchor" ]; then script="$anchor/scripts/cr/impacted-suites.sh"; fi
+    fi
+    printf 'command bash "%s" --fast-local %s..%s\n' "$script" "$base_sha" "$head_sha"
+}
+
+fl_gate_verdict() {
+    local verdict="$1" reason="${2:-}" s status detail secs log hash deferred=""
+    fl_gate_emitted=1
+    if [ -n "$reason" ]; then printf 'verdict %s %s\n' "$verdict" "$reason"; else printf 'verdict %s\n' "$verdict"; fi
+    if [ "$fl_gate_mismatch" -eq 1 ]; then printf 'WARN lister-mismatch (archive-fallback)\n'; fi
+    if [ "$verdict:$reason" = error:lister-copy-skew ]; then
+        printf 'WARN lister-copy-skew: set HIMMEL_REPO or run himmel-update\n'
+    fi
+    if [ "${fl_read:-}" = ok ]; then
+        while IFS=$'\t' read -r s status detail secs log hash; do
+            if [ "$status" = fail ]; then printf 'RED %s %s\n' "$s" "$log"; fi
+            if fl_deferral "$status" "$detail"; then deferred="$deferred $s ($status $detail)"; fi
+        done < "$work/fl.cached"
+        if [ -n "$deferred" ]; then printf 'WARN deferred:%s\n' "$deferred"; fi
+    fi
+    case "$verdict" in fail|missing|stale|invalid) fl_gate_command ;; esac
+    fl_telemetry prepush "$verdict" "$fl_gate_source" "$fl_gate_mismatch" "$reason"
+    case "$verdict" in ok) return 0 ;; error) return 2 ;; *) return 1 ;; esac
+}
+
+fl_fast_local_gate() {
+    local k expected actual stored_lister stored_blob
+    fl_read=missing
+    fl_record_location || fl_gate_error lister-unavailable
+    if [ -L "$fl_dir" ] || [ -L "$fl_rec" ] || [ -L "$fl_run_root" ]; then fl_gate_verdict invalid symlink; return $?; fi
+    if [ ! -e "$fl_rec" ]; then fl_gate_verdict missing; return $?; fi
+    if [ ! -f "$fl_rec" ] || [ ! -r "$fl_rec" ]; then fl_gate_error record-unreadable; fi
+    if [ "$(fl_header "$fl_rec" schema)" != 2 ]; then fl_gate_verdict invalid schema; return $?; fi
+    for k in head tree mb; do
+        case "$k" in head) expected="$head_sha" ;; tree) expected="$fl_tree" ;; mb) expected="$mb" ;; esac
+        if ! actual=$(fl_header "$fl_rec" "$k"); then fl_gate_verdict invalid "$k"; return $?; fi
+        if [ "$actual" != "$expected" ]; then fl_gate_verdict stale "$k"; return $?; fi
+    done
+    stored_lister=$(fl_header "$fl_rec" lister) || { fl_gate_verdict invalid lister; return $?; }
+    stored_blob=$(fl_header "$fl_rec" suites_blob) || { fl_gate_verdict invalid suites_blob; return $?; }
+    case "$(fl_header "$fl_rec" status)" in complete|partial) ;; *) fl_gate_verdict invalid status; return $? ;; esac
+    if [ "$stored_lister" != "$fl_lister" ]; then
+        if [ "$fl_gate_source" = anchor ]; then fl_gate_verdict stale lister; return $?; fi
+        fl_gate_mismatch=1
+        fl_default_ref=refs/remotes/origin/main
+        fast_local_class "$fl_class" || fl_gate_error classification
+        fl_blob=$(git hash-object --no-filters "$fl_class") || fl_gate_error classification
+        if [ "$fl_blob" != "$stored_blob" ]; then fl_gate_verdict error lister-copy-skew; return $?; fi
+        fl_lister="$stored_lister"
+    else
+        fl_blob="$stored_blob"
+    fi
+    if ! fl_record_read; then fl_gate_verdict "$fl_read" "$fl_read"; return $?; fi
+    if fl_result_rc "$fl_rec"; then fl_gate_verdict ok; else fl_gate_verdict fail; fi
+}
+
+fl_class="$work/fast-local"
+if [ "$fast_local_gate_mode" -eq 1 ]; then
+    fl_gate_rc=0
+    fl_fast_local_gate || fl_gate_rc=$?
+    fl_gate_exit
+    trap - EXIT
+    exit "$fl_gate_rc"
+fi
+if [ "$fast_local_mode" -eq 1 ]; then
+    fl_fast_local
+    exit $?
+fi
+if [ "$plan" -eq 1 ] || [ "$check" -eq 1 ]; then
+    fl_default_ref=refs/remotes/origin/main
+    : > "$fl_class"
+    if [ "${HIMMEL_SUITES_LOCAL:-0}" = 0 ]; then
+        fl_rc=0
+        fast_local_class "$fl_class" || fl_rc=$?
+        case "$fl_rc" in 0|3) ;; *) io_fail "classifying fast-local suites" ;; esac
+    fi
+fi
+
 if [ "$plan" -eq 1 ]; then
     plan_local="$work/plan.local"
     plan_ci="$work/plan.ci"
@@ -1512,6 +2366,10 @@ if [ "$plan" -eq 1 ]; then
         fi
         if grep -Fxq -- "$s" "$work/diff.changed"; then
             printf 'LOCAL %s (changed: failing-first proof required)\n' "$s" >> "$plan_local" || io_fail "writing the plan"
+            continue
+        fi
+        if grep -Fxq -- "$s" "$fl_class"; then
+            printf 'CI %s\n' "$s" >> "$plan_ci" || io_fail "writing the plan"
             continue
         fi
         case "${s##*/}" in
@@ -1540,11 +2398,16 @@ if [ "$plan" -eq 1 ]; then
             esac
         done < "$plan_cand"
     fi
+    if [ "${HIMMEL_SUITES_LOCAL:-0}" = 0 ]; then
+        while IFS= read -r s; do
+            printf 'LOCAL-FAST %s (≤%ss hermetic, CI-selected: run with --fast-local)\n' "$s" "$FAST_LOCAL_MAX_SECS"
+        done < "$fl_class"
+    fi
     sort "$plan_local" || io_fail "printing the local plan"
-    sort "$plan_ci" || io_fail "printing the CI plan"
+    sort "$plan_ci" | awk 'FILENAME==ARGV[1] {fast[$0];next} !($2 in fast)' "$fl_class" - || io_fail "printing the CI plan"
     n_pl=$(wc -l < "$plan_local" | tr -d ' ')
     n_pc=$(wc -l < "$plan_ci" | tr -d ' ')
-    printf 'impacted-suites: plan %s impacted, %s local, %s to CI\n' "$(wc -l < "$impacted" | tr -d ' ')" "$n_pl" "$n_pc"
+    printf 'impacted-suites: plan %s impacted, %s local, %s to CI, %s fast-local\n' "$(wc -l < "$impacted" | tr -d ' ')" "$n_pl" "$n_pc" "$(wc -l < "$fl_class" | tr -d ' ')"
     exit 0
 fi
 
@@ -1599,12 +2462,19 @@ ci_cand="$work/ci.cand"
 sort -u "$ci_raw" | comm -12 "$impacted" - > "$ci_list" || io_fail "reading the CI verdicts"
 ci_bad=0
 refuse_ci() { printf 'impacted-suites: CI NOT ACCEPTED %s (%s)\n' "$1" "$2" >&2; ci_bad=1; }
+fl_check_record
+fl_check_local_verdicts
+fl_check_wiring
 while IFS= read -r s; do
     if [ "${HIMMEL_SUITES_LOCAL:-0}" != 0 ]; then
         refuse_ci "$s" "HIMMEL_SUITES_LOCAL=1: every impacted suite runs locally"; continue
     fi
     if grep -Fxq -- "$s" "$work/diff.changed"; then
         refuse_ci "$s" "the PR changed it: a changed or added suite runs locally"; continue
+    fi
+    if grep -Fxq -- "$s" "$fl_class"; then
+        if fl_check_ci "$s"; then printf '%s\n' "$s" >> "$ci_ok" || io_fail "writing the CI verdicts"; fi
+        continue
     fi
     case "${s##*/}" in
         test-*.sh) ;;
@@ -1633,6 +2503,14 @@ if [ -s "$ci_cand" ]; then
             *) refuse_ci "$s" "$line" ;;
         esac
     done < "$ci_cand"
+fi
+if [ -s "$fl_class" ] || [ "$fl_check_warned" -eq 1 ]; then
+    fl_check_verdict="$fl_read"
+    if [ "$fl_read" = ok ] && fl_rows "$fl_rec" | awk -F '\t' '$2=="fail"{f=1} END{exit !f}'; then fl_check_verdict=fail; fi
+    fl_check_reason=""
+    case "$fl_read" in invalid|stale|missing) fl_check_reason="$fl_read" ;; esac
+    fl_telemetry check "$fl_check_verdict" anchor 0 "$fl_check_reason"
+    printf 'FAST-LOCAL DEFERRED total=%s\n' "$fl_deferred" >&2
 fi
 sort -u "$have.local" "$ci_ok" > "$have" || io_fail "merging the verdicts"
 missing="$work/missing"

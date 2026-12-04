@@ -47,6 +47,7 @@ F46	scripts/cr/pr-check-ref/34-step3-comments.md	wt	ask	bash "<himmel_dir>/scrip
 F47	scripts/cr/pr-check-ref/31-step3-adjudicate.md	wt	ask	bash "<himmel_dir>/scripts/cr/write-verdicts.sh" batch --branch '<branch>' --from-file <scratch-path> #3605358399	bash scripts/cr/write-verdicts.sh batch --branch '@BRANCH@' --from-file @SCRATCH@
 F48	scripts/cr/pr-check-ref/40-step4-crosscheck.md	wt	ask	bash "<himmel_dir>/scripts/cr/write-verdicts.sh" batch --branch '<branch>' --from-file <scratch-path> #3605358399	bash scripts/cr/write-verdicts.sh batch --branch '@BRANCH@' --from-file @SCRATCH@
 F49	scripts/cr/pr-check-ref/45-step4.5-ledger.md	wt	ask	bash "<himmel_dir>/scripts/cr/ledger-append.sh" batch --ops-file <scratch-path> #3435944493	bash scripts/cr/ledger-append.sh batch --ops-file @SCRATCH@
+F50	scripts/cr/pr-check-ref/33-step3-impacted.md	wt	ask	bash "<himmel_dir>/scripts/cr/impacted-suites.sh" --fast-local <base>..<head> #2307353300	bash scripts/cr/impacted-suites.sh --fast-local @HEAD@..@HEAD@
 L37	docs/handover/worker-preface.md	wt	ask	-	bash @ANCHOR@/scripts/handover/chief-kit/append-results.sh @SCRATCH@ "LIVE — ok"
 L38	docs/handover/worker-preface.md	wt	ask	-	bash @WT@/scripts/handover/chief-kit/append-results.sh @SCRATCH@ "LIVE — ok"
 L40	docs/handover/worker-preface.md	wt	ask	-	bash @ANCHOR@/scripts/handover/queue-lock.sh acquire @SCRATCH@

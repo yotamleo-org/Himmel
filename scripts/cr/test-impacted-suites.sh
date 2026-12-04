@@ -1951,6 +1951,591 @@ else
     fail "IS9 CI shape: full=[$lx_full] ci=[$lx_ci] shell=[$lx_fsh]/[$lx_csh]"
 fi
 
+echo "== fast-local classification =="
+FLX="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX"' EXIT
+(
+    fixture_enter_git_init_dir "$FLX" || exit 1
+    git init -q
+    git config user.email fixture@example.test
+    git config user.name Fixture
+)
+mkdir -p "$FLX/scripts/ci" "$FLX/scripts/cr" "$FLX/scripts/handover" "$FLX/scripts/lib"
+cp "$REPO_ROOT/scripts/ci/impacted-selection.sh" "$FLX/scripts/ci/"
+cp "$IS" "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLX/scripts/cr/"
+cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$FLX/scripts/handover/"
+awk '{print} $0 == "SKIP_LIST=\"" {print "scripts/test-fl-vm.sh"}' "$REPO_ROOT/scripts/ci/run-shell-tests.sh" > "$FLX/scripts/ci/run-shell-tests.sh"
+printf '^fixture-trust/' > "$FLX/scripts/ci/ci-trust-paths.txt"
+printf 'scripts/test-fl-invariant.sh\t^scripts/lib/fl-lib\\.sh$\n' > "$FLX/scripts/ci/tree-invariant-suites.txt"
+printf 'before\n' > "$FLX/scripts/lib/fl-lib.sh"
+for s in fast slow missing vm quarantine changed; do printf 'bash scripts/lib/fl-lib.sh\n' > "$FLX/scripts/test-fl-$s.sh"; done
+printf 'exit 0\n' > "$FLX/scripts/test-fl-invariant.sh"
+for s in fast vm quarantine changed invariant; do printf 'scripts/test-fl-%s.sh\t3\n' "$s"; done > "$FLX/scripts/ci/suite-durations.tsv"
+printf 'scripts/test-fl-slow.sh\t16\n' >> "$FLX/scripts/ci/suite-durations.tsv"
+printf 'scripts/test-fl-quarantine.sh\tquarantine\tfixture\n' > "$FLX/scripts/ci/suite-tiers.tsv"
+git -C "$FLX" add -A
+git -C "$FLX" commit -qm 'chore: fixture base'
+fl_base=$(git -C "$FLX" rev-parse HEAD)
+git -C "$FLX" update-ref refs/remotes/origin/main "$fl_base"
+printf 'after\n' >> "$FLX/scripts/lib/fl-lib.sh"
+printf 'exit 0\n' >> "$FLX/scripts/test-fl-changed.sh"
+git -C "$FLX" commit -qam 'fix: change fixture'
+fl_head=$(git -C "$FLX" rev-parse HEAD)
+fl_plan() { (cd "$FLX" && bash "$IS" --plan "$1..HEAD" 2>&1); }
+fl_expect() {
+    if grepq "$out" -E "$2"; then pass "$1"; else fail "$1: $out"; fi
+}
+out=$(fl_plan "$fl_base")
+fl_expect 'FL1a fast shell suite' '^LOCAL-FAST scripts/test-fl-fast\.sh '
+fl_expect 'FL1b slow shell suite' '^CI scripts/test-fl-slow\.sh$'
+fl_expect 'FL1c missing duration' '^CI scripts/test-fl-missing\.sh$'
+fl_expect 'FL1d skipped suite' '^LOCAL scripts/test-fl-vm\.sh \(not run in CI \(SKIP_LIST\)'
+fl_expect 'FL1e quarantine suite' '^CI scripts/test-fl-quarantine\.sh$'
+fl_expect 'FL1f changed suite' '^LOCAL scripts/test-fl-changed\.sh \(changed:'
+fl_expect 'FL1h tree invariant' '^LOCAL-FAST scripts/test-fl-invariant\.sh '
+fl_expect 'FL1j plan summary' '^impacted-suites: plan 7 impacted, 2 local, 5 to CI, 2 fast-local$'
+printf 'scripts/test-fl-fast.sh\t999\n' > "$FLX/scripts/ci/suite-durations.tsv"
+git -C "$FLX" commit -qam 'change working duration'
+out=$(fl_plan "$fl_base")
+fl_expect 'FL1g trusted duration' '^LOCAL-FAST scripts/test-fl-fast\.sh '
+git -C "$FLX" reset -q --hard "$fl_head"
+printf '#!/usr/bin/env bash\nfor s in "$@"; do printf "%%s: nightly only\\n" "$s"; done\n' > "$FLX/scripts/handover/suite-coverage.sh"
+git -C "$FLX" commit -qam 'change working coverage'
+out=$(fl_plan "$fl_base")
+fl_expect 'FL1g2 trusted coverage' '^LOCAL-FAST scripts/test-fl-fast\.sh '
+git -C "$FLX" reset -q --hard "$fl_base"
+for s in impacted-selection suite-coverage; do
+    case "$s" in impacted-selection) p=ci ;; *) p=handover ;; esac
+    printf '#!/usr/bin/env bash\ntouch "%s"\nexit 1\n' "$FLX/sentinel" > "$FLX/scripts/$p/$s.sh"
+done
+git -C "$FLX" commit -qam 'untrusted fixture base'
+fl_untrusted=$(git -C "$FLX" rev-parse HEAD)
+git -C "$FLX" checkout -q "$fl_head" -- scripts/lib/fl-lib.sh
+git -C "$FLX" commit -qm 'change fixture tool'
+git -C "$FLX" checkout -q "$fl_base" -- scripts/handover/suite-coverage.sh
+git -C "$FLX" commit -qm 'restore head coverage'
+out=$(fl_plan "$fl_untrusted")
+fl_expect 'FL1i3 plan untrusted base' 'FAST-LOCAL UNAVAILABLE \(untrusted-base-ref'
+FLV="$FLX/verdicts"
+for s in fast slow missing vm quarantine changed invariant; do printf 'SUITE scripts/test-fl-%s.sh = PASS\n' "$s"; done > "$FLV"
+out=$(cd "$FLX" && bash "$IS" --check "$fl_untrusted..HEAD" --from-file "$FLV" 2>&1)
+fl_expect 'FL1i3 check untrusted base' 'FAST-LOCAL UNAVAILABLE \(untrusted-base-ref'
+if [ ! -e "$FLX/sentinel" ] && ! grepq "$out" 'LOCAL-FAST'; then pass 'FL1i3 no untrusted classifier executes'; else fail 'FL1i3 untrusted classifier executed'; fi
+
+echo "== fast-local runner and record =="
+FLR="$(fixture_mktemp_dir)" || exit 1
+FLH="$(fixture_mktemp_dir)" || exit 1
+FLA="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA"' EXIT
+(
+    fixture_enter_git_init_dir "$FLR" || exit 1
+    git init -q
+    git config user.email fixture@example.test
+    git config user.name Fixture
+)
+mkdir -p "$FLR/scripts/ci" "$FLR/scripts/handover" "$FLR/scripts/lib" "$FLA/scripts/cr" "$FLA/scripts/ci" "$FLA/scripts/lib" "$FLH/state"
+sed 's/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/' "$IS" > "$FLA/scripts/cr/impacted-suites.sh"
+cp "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLA/scripts/cr/"
+cp "$REPO_ROOT/scripts/cr/ledger-append.sh" "$FLA/scripts/cr/"
+cp "$REPO_ROOT/scripts/lib/"{review-default-base,suite-semaphore,proc-tree}.sh "$FLA/scripts/lib/"
+sed 's/^suite_sem_acquire()/fl_fixture_sem_acquire()/' "$REPO_ROOT/scripts/lib/suite-semaphore.sh" > "$FLA/scripts/lib/suite-semaphore.sh"
+cat >> "$FLA/scripts/lib/suite-semaphore.sh" <<'EOS'
+suite_sem_acquire() {
+    printf 'acquire\n' >> "$FL_FIXTURE_RUNS.mutex"
+    fl_fixture_sem_acquire "$@"
+}
+EOS
+cp "$REPO_ROOT/scripts/ci/suite-ledger.sh" "$FLA/scripts/ci/"
+printf '\n' > "$FLA/scripts/ci/tree-invariant-suites.txt"
+FLI="$FLA/scripts/cr/impacted-suites.sh"
+cp "$REPO_ROOT/scripts/lib/prim.sh" "$FLR/scripts/lib/"
+cp "$REPO_ROOT/scripts/ci/live-witness.sh" "$FLR/scripts/ci/"
+printf '#!/usr/bin/env bash\nexit 99\n' > "$FLR/scripts/ci/home-canary.sh"
+printf 'base\n' > "$FLR/scenario"
+for s in a b c; do
+    printf 'cat scenario\nexit 0\n' > "$FLR/scripts/test-fl-$s.sh"
+    printf 'scripts/test-fl-%s.sh\t3\n' "$s"
+done > "$FLR/scripts/ci/suite-durations.tsv"
+: > "$FLR/scripts/ci/suite-tiers.tsv"
+mkdir -p "$FLR/scripts/hooks"
+printf 'fast_local_prepush_gate "$@"\n' > "$FLR/scripts/hooks/check-cr-before-push.sh"
+printf '  - id: code-review-before-push\n' > "$FLR/.pre-commit-config.yaml"
+cat > "$FLR/scripts/ci/impacted-selection.sh" <<'EOS'
+#!/usr/bin/env bash
+if [ "${FL_FIXTURE_SCENARIO:-}" = full ]; then
+    printf 'mode full\nreason selector-error\n'
+else
+    printf 'mode impacted\nreason fixture\n'
+    for s in a b c; do
+        if [ "${FL_FIXTURE_SCENARIO:-}" = gate-skew ] && [ "$s" = c ]; then continue; fi
+        printf 'suite scripts/test-fl-%s.sh\n' "$s"
+    done
+fi
+EOS
+cat > "$FLR/scripts/handover/suite-coverage.sh" <<'EOS'
+#!/usr/bin/env bash
+[ "$1" != --runner ] || shift 4
+[ -z "${FL_FIXTURE_CLASS_SENTINEL:-}" ] || printf 'classifier\n' >> "$FL_FIXTURE_CLASS_SENTINEL"
+for s in "$@"; do printf '%s: runs in PR CI (cap 60s)\n' "$s"; done
+EOS
+cat > "$FLR/scripts/ci/run-shell-tests.sh" <<'EOS'
+#!/usr/bin/env bash
+set -uo pipefail
+if [ "$1" = --list ]; then
+    for s in a b c; do printf '[RUN ] scripts/test-fl-%s.sh\n' "$s"; done
+    exit 0
+fi
+[ "$1" = --only-list ] && [ "$3" = . ] || exit 6
+phase=$(basename "$(dirname "$SUITE_MANIFEST")")
+scenario="$FL_FIXTURE_SCENARIO"
+printf '%s\t%s\t%s\n' "$phase" "$SUITE_JOBS" "$HOME" >> "$FL_FIXTURE_RUNS"
+for var in SUITE_STOP_ON_FAIL SUITE_IMPACTED_FROM_BASE SUITE_TIER_MODE SUITE_LOCK_DIR SUITE_CHANGED_SINCE HIMMEL_SUITE_SEMAPHORE_DIR RST_SENTINEL_DIR HIMMEL_SUITE_LEDGER; do
+    [ -z "${!var+x}" ] || exit 2
+done
+if [ "$scenario" = interrupt ]; then
+    : > "$FL_FIXTURE_RUNS.started"
+    sleep 20
+fi
+case "$scenario" in
+    runner2|runner6|runner124) echo 'live-witness: on, 0 suites watched, 0 hard, 0 warn'; exit "${scenario#runner}" ;;
+    token) cat "$HOME/.env" ;;
+    read) touch -a "$HOME/.env" ;;
+    dirty) printf 'changed\n' >> scenario ;;
+    untracked) touch throwaway ;;
+esac
+printf 'mode full\nreason fixture\n' > "$SUITE_MANIFEST"
+rc=0
+while IFS= read -r s; do
+    n="${s##*/}"
+    fate='ran 0'
+    case "$scenario:$phase:$n" in
+        reds:P1:test-fl-a.sh|reds:P1:test-fl-b.sh|reds:P2:test-fl-a.sh|reds:P2:test-fl-b.sh|parallel:P1:test-fl-a.sh) fate='ran 1' ;;
+        three-reds:P1:*|three-reds:P2:*) fate='ran 1' ;;
+        compare:P1:*|compare:P2:*|compare:P3:test-fl-a.sh|compare:P3:test-fl-b.sh) fate='ran 1' ;;
+        compare-brackets:P1:test-fl-a.sh|compare-brackets:P2:test-fl-a.sh|compare-brackets:P3:test-fl-a.sh|missing-log:P1:test-fl-a.sh|missing-log:P2:test-fl-a.sh|missing-log:P3:test-fl-a.sh) fate='ran 1' ;;
+        missing-base:P1:test-fl-a.sh|missing-base:P2:test-fl-a.sh) fate='ran 1' ;;
+        flake:P1:test-fl-a.sh)
+            printf '{"suite":"%s"}\n' "$s" > "$FAIL_LOG_DIR/flake-ledger.jsonl"
+            printf '[FLAKE] %s (first run rc=1, passed on retry, 1s)\n' "$s" ;;
+        cap:P1:test-fl-a.sh|cap-log:P1:test-fl-a.sh)
+            printf 'CAP-ALERT %s (ran 4s, cap 2s, rc=124)\n' "$s"
+            if [ "$scenario" = cap ]; then printf 'CAP-ALERT %s (ran 4s)\n' "$s" > "$FAIL_LOG_DIR/cap-alerts.txt"; fi ;;
+        cap-prefix:P1:test-fl-a.sh) printf 'CAP-ALERT ./%s (ran 4s, cap 2s, rc=124)\n' "$s" ;;
+        flake-ledger:P1:test-fl-a.sh) printf '{"suite":"./%s"}\n' "$s" > "$FAIL_LOG_DIR/flake-ledger.jsonl" ;;
+        budget:P1:test-fl-b.sh|budget:P1:test-fl-c.sh) fate=unrun ;;
+        budget-missing:P1:test-fl-b.sh) continue ;;
+        skip:P1:test-fl-a.sh) fate=skip ;;
+    esac
+    if [ "$fate" = 'ran 1' ]; then
+        rc=1
+        message='FAIL expected 3 got 4'
+        if [ "$scenario" = compare ] && [ "$phase" = P3 ] && [ "$n" = test-fl-b.sh ]; then message='FAIL expected 3 got 5'; fi
+        if [ "$scenario" = compare-brackets ]; then
+            message='FAIL expected [3] got [4]'
+            [ "$phase" != P3 ] || message='FAIL expected [3] got [5]'
+        fi
+        if [ "$scenario" = missing-log ]; then
+            printf '%s\n' "$message"
+        else
+            printf '%s pid=%s tmp.ABCDEF %s 4s\n' "$message" "$$" "$PWD" > "$FAIL_LOG_DIR/$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g').log"
+        fi
+    fi
+    printf '%s %s\n' "$fate" "$s" >> "$SUITE_MANIFEST"
+    printf '%s %s\n' "$phase" "$s" >> "$FL_FIXTURE_RUNS.suites"
+done < "$2"
+if [ "$scenario" = budget ] || [ "$scenario" = budget-missing ]; then
+    printf 'ERROR: run budget of 600s expired — these suites never ran:\n'
+    rc=1
+else
+    : > "$FAIL_LOG_DIR/.run-complete"
+fi
+[ "$scenario" = witness ] || echo 'live-witness: on, 3 suites watched, 0 hard, 0 warn'
+exit "$rc"
+EOS
+git -C "$FLR" add -A
+git -C "$FLR" commit -qm 'chore: fixture runner base'
+flr_base=$(git -C "$FLR" rev-parse HEAD)
+git -C "$FLR" update-ref refs/remotes/origin/main "$flr_base"
+flr_case() {
+    git -C "$FLR" reset -q --hard "$flr_base" || exit 1
+    rm -f "$FLR/throwaway"
+    cp "$REPO_ROOT/scripts/ci/home-canary.sh" "$FLR/scripts/ci/"
+    printf '%s\n' "$1" > "$FLR/scenario"
+    git -C "$FLR" commit -qam "fixture $1" || exit 1
+    flr_head=$(git -C "$FLR" rev-parse HEAD)
+    flr_rec="$FLR/.git/fast-local/$flr_head.tsv"
+    flr_scenario="$1"
+    flr_runs="$FLH/$1.runs"
+    : > "$flr_runs"
+    : > "$flr_runs.suites"
+}
+flr_run() {
+    out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$FLH/ledger" FL_FIXTURE_SCENARIO="$flr_scenario" FL_FIXTURE_RUNS="$flr_runs" "$@" bash "$FLI" --fast-local "$flr_base..$flr_head" --state-dir "$FLH/state" --lock-dir "$FLH/mutex" 2>&1)
+    rc=$?
+    record=""
+    [ ! -f "$flr_rec" ] || record=$(cat "$flr_rec")
+}
+flr_row() {
+    if grepq "$record" -E "^scripts/test-fl-$1\.sh[[:space:]]+$2([[:space:]]|$)"; then pass "$3"; else fail "$3: rc=$rc record=$record out=$out"; fi
+}
+flr_header() {
+    if grepq "$record" -E "^$1[[:space:]]+$2([[:space:]]|$)"; then pass "$3"; else fail "$3: rc=$rc record=$record out=$out"; fi
+}
+flr_case reds
+flr_run
+if [ "$rc" -eq 1 ]; then pass 'FL3a red run rc 1'; else fail "FL3a red run rc=$rc out=$out"; fi
+flr_row a 'fail[[:space:]]+base-pass' 'FL3a first confirmed red'
+flr_row b 'fail[[:space:]]+base-pass' 'FL3a second confirmed red'
+flr_row c pass 'FL3a later suite still ran'
+flr_header jobs 2 'FL3r worker lanes'
+flr_header P3_status complete 'FL3l2 head canary used with old base runner'
+if [ -f "$flr_runs.mutex" ] && [ "$(wc -l < "$flr_runs.mutex")" -eq 1 ]; then pass 'FL3j one mutex acquisition'; else fail 'FL3j expected one mutex acquisition'; fi
+if [ -f "$FLH/ledger" ] && [ "$(wc -l < "$FLH/ledger")" -eq 5 ]; then pass 'FL3m P1/P2 real-HOME ledger rows'; else fail 'FL3m wrong ledger row count'; fi
+flr_case flake; flr_run; flr_row a 'flaky[[:space:]]+in-pool-retry' 'FL3b in-pool flake'
+flr_case parallel; flr_run; flr_row a 'flaky[[:space:]]+parallel-only' 'FL3c isolated pass'
+flr_case cap; flr_run; flr_row a 'timeout[[:space:]]+cap-alert' 'FL3d double cap'
+flr_case cap-log; flr_run; flr_row a 'timeout[[:space:]]+cap-alert' 'FL3e cap alert line without file'
+for scenario in read token witness; do
+    flr_case "$scenario"; flr_run
+    flr_header status invalid "FL3f invalid $scenario"
+    if [ "$rc" -eq 1 ]; then pass "FL3f $scenario exit"; else fail "FL3f $scenario rc=$rc out=$out"; fi
+done
+for n in 2 6 124; do
+    flr_case "runner$n"; flr_run
+    flr_header status invalid "FL3g invalid runner $n"
+    flr_header P1_runner_rc "$n" "FL3g runner rc $n"
+done
+flr_case budget; flr_run
+flr_header status partial 'FL3h partial budget'
+flr_row b 'unrun[[:space:]]+budget-exhausted' 'FL3h unreached suite'
+flr_scenario=clean
+: > "$flr_runs.suites"
+flr_run
+flr_header status complete 'FL3q retry partial'
+if grep -Fxq 'P1 scripts/test-fl-b.sh' "$flr_runs.suites" && grep -Fxq 'P1 scripts/test-fl-c.sh' "$flr_runs.suites" && ! grep -Fxq 'P1 scripts/test-fl-a.sh' "$flr_runs.suites"; then pass 'FL3q only unfinished suites retry'; else fail 'FL3q partial rerun list'; fi
+flr_case compare; flr_run
+flr_row a pre-existing-base-fail 'FL3l/l3 equal normalized failure'
+flr_row b 'fail[[:space:]]+base-differs' 'FL3l3 assertion numbers differ'
+flr_row c 'fail[[:space:]]+base-pass' 'FL3l base green'
+flr_case missing-base
+mkdir -p "$FLH/gitbin"
+flr_git=$(command -v git)
+cat > "$FLH/gitbin/git" <<EOS
+#!/usr/bin/env bash
+if [ "\${1:-}" = cat-file ] && [ "\${2:-}" = -e ] && [ "\${3:-}" = "$flr_base:scripts/test-fl-a.sh" ]; then exit 1; fi
+exec "$flr_git" "\$@"
+EOS
+chmod +x "$FLH/gitbin/git"
+flr_run PATH="$FLH/gitbin:$PATH"
+flr_row a 'fail[[:space:]]+new-suite-fail' 'FL3l4 absent base suite stays red'
+if ! grep -q '^P3 ' "$flr_runs.suites"; then pass 'FL3l4 absent suite not run'; else fail 'FL3l4 absent base suite ran'; fi
+flr_case compare-leftover
+flr_scenario=compare
+flr_left="$FLH/himmel_tmp/fast-local/${flr_head:0:12}/base"
+mkdir -p "$(dirname "$flr_left")"
+git -C "$FLR" worktree add --quiet --detach "$flr_left" "$flr_base"
+flr_run
+flr_header P3_status complete 'FL3s leftover base worktree replaced'
+if [ ! -d "$flr_left" ]; then pass 'FL3s base worktree cleaned'; else fail 'FL3s base worktree survived'; git -C "$FLR" worktree remove --force "$flr_left"; fi
+flr_case full; flr_run
+flr_header selection_mode full 'FL3i2 full selector fallback'
+fl_expect 'FL3i2 visible full fallback' 'FAST-LOCAL SELECTION FULL \(selector-error\)'
+flr_case clean; flr_run
+flr_header status complete 'FL3q first run complete'
+before=$(wc -l < "$flr_runs")
+flr_run
+if [ "$rc" -eq 0 ] && [ "$(wc -l < "$flr_runs")" = "$before" ] && [ "$before" -gt 0 ]; then pass 'FL3q cached final rows'; else fail "FL3q cache rc=$rc out=$out"; fi
+if [ -f "$flr_rec" ]; then
+    for key in mb suites_blob; do
+        sed "s/^${key}[[:space:]].*/$key	0000000000000000000000000000000000000000/" "$flr_rec" > "$FLH/stale"
+        mv "$FLH/stale" "$flr_rec"
+        : > "$flr_runs.suites"
+        flr_run
+        if [ "$rc" -eq 0 ] && [ "$(wc -l < "$flr_runs.suites")" -eq 3 ]; then pass "FL3q stale $key reruns full list"; else fail "FL3q stale $key did not rerun"; fi
+    done
+else fail 'FL3q record unavailable for stale-key check'; fi
+if [ -s "$FLH/ledger" ] && (while IFS=$'\t' read -r _ _ h; do [ ! -e "$h" ] || exit 1; done < "$flr_runs"); then pass 'FL3m real-HOME ledger and sandbox cleanup'; else fail 'FL3m ledger missing or canary sandbox survived'; fi
+flr_case clean-env; flr_run SUITE_STOP_ON_FAIL=1 SUITE_TIER_MODE=pr SUITE_LOCK_DIR=bad SUITE_CHANGED_SINCE=bad HIMMEL_SUITE_SEMAPHORE_DIR=bad RST_SENTINEL_DIR=bad
+flr_row a pass 'FL3t inherited runner controls scrubbed'
+flr_case dirty; flr_run; flr_header reason tree-changed 'FL3o tracked mutation invalidates record'
+flr_case untracked; flr_run; flr_header reason tree-changed 'FL3o untracked mutation invalidates record'
+flr_case before-dirty; touch "$FLR/throwaway"; flr_run
+if [ "$rc" -eq 2 ] && [ ! -e "$flr_rec" ]; then pass 'FL3o dirty before run refused'; else fail "FL3o dirty before run rc=$rc"; fi
+flr_case wrong-head
+flr_head="$flr_base"; flr_rec="$FLR/.git/fast-local/$flr_head.tsv"; flr_run
+if [ "$rc" -eq 2 ] && [ ! -e "$flr_rec" ]; then pass 'FL3o wrong head refused'; else fail "FL3o wrong head rc=$rc"; fi
+flr_case bad-head
+flr_head=not-a-commit; flr_rec="$FLR/.git/fast-local/$flr_head.tsv"; flr_run
+if [ "$rc" -eq 2 ] && [ ! -e "$flr_rec" ]; then pass 'FL3i unresolved head refused'; else fail "FL3i unresolved head rc=$rc"; fi
+flr_case mutex
+(
+    . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
+    export HIMMEL_SUITE_SEMAPHORE_DIR="$FLH/mutex" HIMMEL_SUITE_SLOTS=1
+    suite_sem_acquire fixture fixture || exit 1
+    trap suite_sem_release EXIT
+    : > "$FLH/mutex-ready"
+    sleep 8
+) &
+flr_holder=$!
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if [ -e "$FLH/mutex-ready" ] || ! kill -0 "$flr_holder" 2>/dev/null; then break; fi
+    sleep .1
+done
+flr_run
+flr_header status partial 'FL3i-mx lock wait partial'
+flr_row a 'unrun[[:space:]]+lock-wait-expired' 'FL3i-mx deferred'
+if [ "$rc" -eq 2 ]; then pass 'FL3i-mx busy mutex rc 2'; else fail 'FL3i-mx busy mutex contract'; fi
+wait "$flr_holder"
+flr_case interrupt
+(cd "$FLR" && exec env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 FL_FIXTURE_SCENARIO=interrupt FL_FIXTURE_RUNS="$flr_runs" bash "$FLI" --fast-local "$flr_base..$flr_head" --state-dir "$FLH/state" --lock-dir "$FLH/mutex") > "$FLH/interrupted.out" 2>&1 &
+flr_pid=$!
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if [ -e "$flr_runs.started" ] || ! kill -0 "$flr_pid" 2>/dev/null; then break; fi
+    sleep .1
+done
+if [ -e "$flr_runs.started" ]; then kill -TERM "$flr_pid"; fi
+wait "$flr_pid"; rc=$?
+record=""; [ ! -f "$flr_rec" ] || record=$(cat "$flr_rec")
+flr_header reason interrupted 'FL3k signal invalidation'
+if [ "$rc" -eq 130 ] && [ ! -d "$FLH/mutex/slot-1" ]; then pass 'FL3k interrupted rc 130 and mutex released'; else fail "FL3k interrupted rc=$rc"; fi
+flr_case mac
+mkdir -p "$FLH/bin"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$FLH/bin/nproc"
+printf '#!/usr/bin/env bash\n[ "$*" = "-n hw.ncpu" ] && echo 12\n' > "$FLH/bin/sysctl"
+chmod +x "$FLH/bin/nproc" "$FLH/bin/sysctl"
+flr_run HIMMEL_WORKER=0 HIMMEL_CONSOLE_LEG=0 PATH="$FLH/bin:$PATH"
+flr_header jobs 3 'FL3r sysctl CPU fallback'
+flr_case symlink
+mkdir -p "$FLR/.git/fast-local"
+ln -s "$FLH/target" "$flr_rec"
+flr_run
+if [ "$rc" -eq 2 ] && [ -L "$flr_rec" ] && [ ! -e "$FLH/target" ]; then pass 'FL3p record symlink refused'; else fail "FL3p record symlink rc=$rc"; fi
+flr_case symlink-dir
+mv "$FLR/.git/fast-local" "$FLR/.git/fast-local-old"
+ln -s "$FLH/target-dir" "$FLR/.git/fast-local"
+flr_run
+if [ "$rc" -eq 2 ] && [ ! -e "$FLH/target-dir" ]; then pass 'FL3p directory symlink refused'; else fail "FL3p directory symlink rc=$rc"; fi
+rm "$FLR/.git/fast-local"
+mv "$FLR/.git/fast-local-old" "$FLR/.git/fast-local"
+flr_case real-home
+out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 FL_FIXTURE_SCENARIO=clean FL_FIXTURE_RUNS="$flr_runs" bash "$FLI" --fast-local "$flr_base..$flr_head" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [ -d "$FLH/.himmel/locks/fast-local.sem" ]; then pass 'FL3n mutex under real HOME'; else fail "FL3n real HOME mutex rc=$rc out=$out"; fi
+out=$(cd "$FLR" && HOME="$FLH" HIMMEL_CANARY_HOME="$FLH" bash "$FLI" --fast-local "$flr_base..$flr_head" 2>&1); rc=$?
+if [ "$rc" -eq 2 ]; then pass 'FL3n nested canary without overrides refused'; else fail "FL3n nested canary rc=$rc"; fi
+rm -f "$FLV"
+out=$(cd "$FLX" && HOME="$FLH" bash "$FLI" --fast-local "$fl_untrusted..HEAD" 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" 'FAST-LOCAL UNAVAILABLE (untrusted-base-ref' && [ ! -e "$FLX/sentinel" ]; then pass 'FL3i3 untrusted base refused'; else fail "FL3i3 untrusted base: rc=$rc out=$out"; fi
+
+echo "== fast-local check =="
+flr_phase() {
+    sed "s/^FAST_LOCAL_PHASE=.*/FAST_LOCAL_PHASE=$1/; s/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/" "$IS" > "$FLI"
+}
+flr_check() {
+    local suite="$1" verdict="$2"; shift 2
+    for s in a b c; do
+        if [ "$s" = "$suite" ]; then printf 'SUITE scripts/test-fl-%s.sh = %s\n' "$s" "$verdict"
+        else printf 'SUITE scripts/test-fl-%s.sh = SKIP ruled workflow-chief-fixture fixture\n' "$s"; fi
+    done > "$FLH/check.verdicts"
+    out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 FL_FIXTURE_SCENARIO="$flr_scenario" HIMMEL_FAST_LOCAL_TELEMETRY="$FLH/check.jsonl" "$@" bash "$FLI" --check "$flr_base..$flr_head" --from-file "$FLH/check.verdicts" 2>&1)
+    rc=$?
+}
+flr_check_expect() {
+    if [ "$rc" -eq "$1" ] && grepq "$out" -E "$2"; then pass "$3"; else fail "$3: rc=$rc out=$out"; fi
+}
+for phase in shadow enforce; do
+    flr_phase "$phase"
+    bad_ci_rc=0 bad_ci_text='FAST-LOCAL WARN'
+    if [ "$phase" = enforce ]; then bad_ci_rc=1; bad_ci_text='CI NOT ACCEPTED'; fi
+    flr_case "check-$phase-missing"
+    flr_check a CI
+    flr_check_expect "$bad_ci_rc" "$bad_ci_text.*scripts/test-fl-a.sh" "FL5a $phase missing CI"
+    flr_check a PASS
+    flr_check_expect 1 'PASS NOT ACCEPTED.*missing' "FL5d $phase missing PASS"
+    flr_check a 'SKIP free text'
+    flr_check_expect 1 'SKIP NOT ACCEPTED' "FL5h $phase free-text skip"
+    flr_check a 'SKIP ruled workflow-chief-fixture reason'
+    if [ "$rc" -eq 0 ]; then pass "FL5h $phase ruled skip"; else fail "FL5h ruled skip:rc=$rc out=$out"; fi
+    for scenario in cap budget skip flake compare; do
+        flr_case "check-$phase-$scenario"
+        flr_scenario="$scenario"
+        flr_run
+        suite=a; [ "$scenario" != budget ] || suite=b
+        flr_check "$suite" CI
+        flr_check_expect 0 'FAST-LOCAL DEFERRED.*scripts/test-fl-' "FL5b $phase $scenario deferral"
+        flr_check "$suite" PASS
+        flr_check_expect 1 'PASS NOT ACCEPTED' "FL5d $phase $scenario PASS"
+    done
+    for scenario in reds token; do
+        flr_case "check-$phase-$scenario"
+        flr_scenario="$scenario"
+        flr_run
+        flr_check a CI
+        flr_check_expect "$bad_ci_rc" "$bad_ci_text.*scripts/test-fl-a.sh" "FL5c $phase $scenario CI"
+        flr_check a PASS
+        flr_check_expect 1 'PASS NOT ACCEPTED' "FL5d $phase $scenario PASS"
+    done
+    flr_case "check-$phase-pass"; flr_run
+    flr_check a PASS
+    if [ "$rc" -eq 0 ]; then pass "FL5e $phase standing PASS"; else fail "FL5e $phase standing PASS rc=$rc out=$out"; fi
+    flr_check a CI
+    flr_check_expect "$bad_ci_rc" "$bad_ci_text.*record shows pass" "FL5c $phase recorded pass must be PASS"
+    for wiring in hook config; do
+        flr_case "check-$phase-$wiring"
+        case "$wiring" in
+            hook) printf 'exit 0\n' > "$FLR/scripts/hooks/check-cr-before-push.sh" ;;
+            config) : > "$FLR/.pre-commit-config.yaml" ;;
+        esac
+        git -C "$FLR" commit -qam "remove fixture $wiring"
+        flr_head=$(git -C "$FLR" rev-parse HEAD)
+        flr_check a 'SKIP ruled workflow-chief-fixture fixture'
+        flr_check_expect "$bad_ci_rc" 'FAST-LOCAL WIRING REMOVED' "FL5i $phase removed $wiring"
+    done
+done
+flr_phase enforce
+flr_case check-stale; flr_run
+if [ -f "$flr_rec" ]; then
+    cp "$flr_rec" "$FLH/standing"
+    for key in head tree mb suites_blob lister; do
+        sed "s/^${key}[[:space:]].*/$key	0000000000000000000000000000000000000000/" "$FLH/standing" > "$flr_rec"
+        flr_check a PASS
+        flr_check_expect 1 'PASS NOT ACCEPTED.*stale' "FL5f stale $key"
+    done
+    cp "$FLH/standing" "$flr_rec"
+    flr_check a PASS
+    out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 FL_FIXTURE_SCENARIO="$flr_scenario" bash "$FLI" --check "$flr_base..$flr_head" --from-file "$FLH/check.verdicts" --record --branch fixture --head "$flr_head" 2>&1); rc=$?
+    if [ "$rc" -eq 0 ] && jq -e 'select(.kind=="impacted") | .local_pass | index("scripts/test-fl-a.sh") != null' "$FLR/.git/cr-critic-scores.jsonl" >/dev/null; then pass 'FL5e recorded local_pass'; else fail "FL5e local_pass rc=$rc out=$out"; fi
+    run_id=$(awk -F '\t' '$1=="run_id" {print $2}' "$flr_rec")
+    printf 'extra\n' >> "$FLR/.git/fast-local/$flr_head.d/$run_id/P1/manifest"
+    flr_check a PASS
+    flr_check_expect 1 'PASS NOT ACCEPTED.*invalid' 'FL5g manifest hash mismatch'
+else fail 'FL5f missing fixture record'; fi
+flr_case check-branch-phase
+mkdir -p "$FLR/scripts/cr"
+sed 's/^FAST_LOCAL_PHASE=.*/FAST_LOCAL_PHASE=shadow/' "$IS" > "$FLR/scripts/cr/impacted-suites.sh"
+git -C "$FLR" add scripts/cr/impacted-suites.sh
+git -C "$FLR" commit -qm 'branch fixture phase'
+flr_head=$(git -C "$FLR" rev-parse HEAD)
+flr_check a CI
+flr_check_expect 1 'CI NOT ACCEPTED' 'FL5j anchor phase overrides branch phase'
+flr_check a PASS HIMMEL_SUITES_LOCAL=1
+if [ "$rc" -eq 0 ]; then pass 'FL5k all-local behavior unchanged'; else fail "FL5k rc=$rc out=$out"; fi
+if [ -s "$FLH/check.jsonl" ] && jq -e 'select(.caller=="check" and .phase=="shadow")' "$FLH/check.jsonl" >/dev/null; then pass 'FL5a shadow telemetry'; else fail 'FL5a shadow telemetry missing'; fi
+flr_phase shadow
+
+echo "== fast-local-gate =="
+flr_gate() {
+    local gate_source="$1"; shift
+    out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 FL_FIXTURE_SCENARIO="$flr_scenario" HIMMEL_FAST_LOCAL_TELEMETRY="$FLH/gate.jsonl" "$@" bash "$FLI" --fast-local-gate "$flr_base..$flr_head" --gate-source "$gate_source" 2>&1)
+    rc=$?
+}
+flr_gate_expect() {
+    if [ "$(printf '%s\n' "$out" | sed -n '1p')" = "phase $1" ] && grepq "$out" -E "^verdict $2([[:space:]]|$)"; then pass "$3"; else fail "$3: rc=$rc out=$out"; fi
+}
+for phase in shadow enforce; do
+    flr_phase "$phase"
+    flr_case "gate-$phase-missing"
+    flr_gate anchor
+    flr_gate_expect "$phase" missing "FL6b-d $phase missing record"
+    fl_expect "FL6b-d $phase remedy" '^command bash .*--fast-local'
+    out=$(cd "$FLR" && HOME="$FLH" HIMMEL_TEST_FIXTURE=1 bash "$FLI" --fast-local-gate --gate-source anchor 2>&1); rc=$?
+    flr_gate_expect "$phase" error "FL6b-a $phase usage phase first"
+    flr_head=bad-head
+    flr_gate anchor
+    flr_gate_expect "$phase" error "FL6b-a $phase bad head phase first"
+    flr_case "gate-$phase-ok"; flr_scenario=cap; flr_run
+    flr_gate anchor
+    flr_gate_expect "$phase" ok "FL6b-b $phase valid deferrals"
+    if [ "$rc" -eq 0 ] && grepq "$out" '^WARN .*test-fl-a.sh'; then pass "FL6b-b $phase deferred warning"; else fail "FL6b-b warning rc=$rc out=$out"; fi
+    flr_case "gate-$phase-reds"; flr_scenario=reds; flr_run
+    flr_gate anchor
+    flr_gate_expect "$phase" fail "FL6b-c $phase failing record"
+    fl_expect "FL6b-c $phase first RED" '^RED scripts/test-fl-a.sh '
+    fl_expect "FL6b-c $phase second RED" '^RED scripts/test-fl-b.sh '
+    fl_expect "FL6b-c $phase exact command" '^command bash .*--fast-local'
+done
+flr_phase enforce
+flr_case gate-stale; flr_run
+cp "$flr_rec" "$FLH/gate-standing"
+for key in head tree mb; do
+    sed "s/^${key}[[:space:]].*/$key	0000000000000000000000000000000000000000/" "$FLH/gate-standing" > "$flr_rec"
+    for source in anchor archive-fallback; do
+        flr_gate "$source"
+        flr_gate_expect enforce stale "FL6b-d/i $source stale $key"
+    done
+done
+cp "$FLH/gate-standing" "$flr_rec"
+chmod 000 "$flr_rec"
+if [ ! -r "$flr_rec" ]; then
+    flr_gate anchor
+    flr_gate_expect enforce error 'FL6b-a unreadable record phase first'
+fi
+chmod 600 "$flr_rec"
+sed 's/^status[[:space:]].*/status	invalid/' "$FLH/gate-standing" > "$flr_rec"
+flr_gate anchor
+flr_gate_expect enforce invalid 'FL6b-d invalid record'
+cp "$FLH/gate-standing" "$flr_rec"
+run_id=$(awk -F '\t' '$1=="run_id" {print $2}' "$flr_rec")
+printf 'extra\n' >> "$FLR/.git/fast-local/$flr_head.d/$run_id/P1/manifest"
+flr_gate anchor
+flr_gate_expect enforce invalid 'FL6b-d tampered manifest'
+flr_case gate-lister; flr_run
+printf 'scripts/test-fl-a.sh\t^no-such-path$\n' >> "$FLA/scripts/ci/tree-invariant-suites.txt"
+flr_gate anchor FL_FIXTURE_CLASS_SENTINEL="$FLH/classifier-sentinel"
+flr_gate_expect enforce stale 'FL6b-f anchor rejects lister mismatch'
+if [ ! -e "$FLH/classifier-sentinel" ]; then pass 'FL6b-f anchor never reclassifies'; else fail 'FL6b-f anchor executed classifier'; fi
+flr_gate archive-fallback FL_FIXTURE_CLASS_SENTINEL="$FLH/classifier-sentinel"
+flr_gate_expect enforce ok 'FL6b-g archived lister mismatch with same F'
+fl_expect 'FL6b-g mismatch warning' '^WARN lister-mismatch \(archive-fallback\)'
+if [ -s "$FLH/classifier-sentinel" ] && jq -e 'select(.gate_source=="archive-fallback" and .lister_mismatch==1 and .verdict=="ok")' "$FLH/gate.jsonl" >/dev/null; then pass 'FL6b-g recompute and telemetry'; else fail 'FL6b-g fallback classification/telemetry missing'; fi
+flr_scenario=gate-skew
+flr_gate archive-fallback
+flr_gate_expect enforce 'error lister-copy-skew' 'FL6b-h differing F is copy skew'
+fl_expect 'FL6b-h remedy anchor/update' 'HIMMEL_REPO.*himmel-update'
+flr_scenario=clean
+before=$(find "$FLR/.git/fast-local" "$FLH/mutex" "$FLH/himmel_tmp" -print | LC_ALL=C sort)
+n_before=$(wc -l < "$flr_runs")
+flr_gate archive-fallback
+after=$(find "$FLR/.git/fast-local" "$FLH/mutex" "$FLH/himmel_tmp" -print | LC_ALL=C sort)
+if [ "$before" = "$after" ] && [ "$n_before" = "$(wc -l < "$flr_runs")" ]; then pass 'FL6b-j gate read-only'; else fail 'FL6b-j gate altered scratch or ran suites'; fi
+flr_saved_base="$flr_base"
+flr_base=bad-base
+flr_gate anchor
+flr_gate_expect enforce error 'FL6b-e bad base error phase first'
+flr_base="$flr_saved_base"
+mkdir -p "$FLH/gate-state"
+out=$(cd "$FLR" && env -u HIMMEL_FAST_LOCAL_TELEMETRY HOME="$FLH" HIMMEL_TEST_FIXTURE=1 bash "$FLI" --fast-local-gate "$flr_base..$flr_head" --gate-source archive-fallback --state-dir "$FLH/gate-state" 2>&1); rc=$?
+if [ ! -e "$FLH/gate-state/fast-local-gate.jsonl" ]; then pass 'FL6b-k fixture telemetry opt-in only'; else fail 'FL6b-k fixture wrote unsolicited telemetry'; fi
+out=$(cd "$FLR" && env -u HIMMEL_FAST_LOCAL_TELEMETRY HOME="$FLH" HIMMEL_TEST_FIXTURE=0 bash "$FLI" --fast-local-gate "$flr_base..$flr_head" --gate-source archive-fallback --state-dir "$FLH/gate-state" 2>&1); rc=$?
+if [ -f "$FLH/gate-state/fast-local-gate.jsonl" ] && [ "$(wc -l < "$FLH/gate-state/fast-local-gate.jsonl")" -eq 1 ] && jq -e '.caller=="prepush" and .phase=="enforce" and .gate_source=="archive-fallback"' "$FLH/gate-state/fast-local-gate.jsonl" >/dev/null; then pass 'FL6b-k override telemetry row'; else fail 'FL6b-k missing override telemetry'; fi
+flr_phase shadow
+
+echo "== fast-local record integrity regressions =="
+flr_case cap-prefix; flr_run
+flr_row a 'timeout[[:space:]]+cap-alert' 'FLR1 scan-root-prefixed cap remains timeout'
+flr_case flake-ledger; flr_run
+flr_row a 'flaky[[:space:]]+in-pool-retry' 'FLR2 scan-root-prefixed flake ledger remains flaky'
+flr_case compare-brackets; flr_run
+flr_row a 'fail[[:space:]]+base-differs' 'FLR3 bracketed assertion numbers are not PIDs'
+flr_case missing-log; flr_run
+flr_row a 'fail[[:space:]]+base-check-invalid' 'FLR4 phase summary cannot stand in for failure log'
+flr_case budget-missing; flr_run
+flr_header status invalid 'FLR5 missing budget row without unreached evidence invalidates record'
+flr_header reason manifest-incomplete 'FLR5 missing budget row reason'
+flr_case wrong-override; flr_run HIMMEL_TEST_FIXTURE=0
+if [ "$rc" -eq 2 ] && [ ! -e "$flr_rec" ]; then pass 'FLR6 production mutex override refused'; else fail "FLR6 production mutex override accepted: rc=$rc out=$out"; fi
+flr_case prune
+flr_old=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+mkdir -p "$FLR/.git/fast-local/$flr_old.d"
+printf 'old\n' > "$FLR/.git/fast-local/$flr_old.tsv"
+printf 'old\n' > "$FLR/.git/fast-local/.$flr_old.tsv.tmp.123"
+lx_old 20 "$FLR/.git/fast-local/$flr_old.tsv" "$FLR/.git/fast-local/$flr_old.d" "$FLR/.git/fast-local/.$flr_old.tsv.tmp.123"
+flr_run
+if [ ! -e "$FLR/.git/fast-local/$flr_old.tsv" ] && [ ! -e "$FLR/.git/fast-local/$flr_old.d" ] && [ ! -e "$FLR/.git/fast-local/.$flr_old.tsv.tmp.123" ]; then pass 'FLR7 expired records and temps pruned'; else fail 'FLR7 prune left expired record or temp'; fi
+flr_case three-reds; flr_run
+for s in a b c; do flr_row "$s" 'fail[[:space:]]+base-pass' "FLR8 simultaneous class-A red $s"; done
+flr_gate anchor
+if [ "$rc" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c '^RED scripts/test-fl-')" -eq 3 ]; then pass 'FLR8 gate names all three reds'; else fail "FLR8 gate missed a red: $out"; fi
+
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $failures case(s) failed"
