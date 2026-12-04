@@ -11,7 +11,9 @@ pass() { printf 'ok - %s\n' "$1"; PASS=$((PASS + 1)); }
 fail() { printf 'FAIL - %s\n' "$1"; FAIL=$((FAIL + 1)); }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: want [$2] got [$3]"; fi; }
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-wtc.XXXXXX")" || exit 1
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$HERE/himmel-tmp.sh"
+TMP="$(himmel_tmp_mkdir test-wtc)" || exit 1
 TMP="$(cd "$TMP" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -81,6 +83,15 @@ ln -s "$REPO" "$TMP/repo-alias"
 check "a trailing-slash primary counts the same" 3 "$(cli count --primary "$REPO/")"
 check "a symlinked primary counts the same" 3 "$(cli count --primary "$TMP/repo-alias")"
 check "a relative primary counts the same" 3 "$(cd "$TMP" && cli count --primary repo)"
+
+mkdir -p "$REPO/sub/dir"
+check "a subdirectory of the primary counts the same" 3 "$(cli count --primary "$REPO/sub/dir")"
+check "the claude worktrees folder counts the same" 3 "$(cli count --primary "$REPO/.claude")"
+check "a linked worktree path counts the same" 3 "$(cli count --primary "$REPO/.claude/worktrees/a")"
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":3}}'
+check "check refuses from a subdirectory at the same count" 1 "$(cli check --primary "$REPO/sub/dir" >/dev/null 2>&1; echo $?)"
+nocfg
+check "a path outside any repository has no count" 1 "$(cli count --primary "$TMP/elsewhere" >/dev/null 2>&1; echo $?)"
 
 check "count from inside a linked worktree finds the same primary" 3 "$(cd "$REPO/.claude/worktrees/a" && cli count)"
 

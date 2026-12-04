@@ -189,11 +189,13 @@ if [ ! -f "$BRIEF_FILE" ] || [ ! -r "$BRIEF_FILE" ]; then
   die2 "brief file not readable: $BRIEF_FILE"
 fi
 [ -s "$BRIEF_FILE" ] || die2 "brief file is empty: $BRIEF_FILE"
-GIT_DIR="$(git -C "$CWD" rev-parse --git-dir 2>/dev/null)" || die2 "--cwd is not a git checkout: $CWD"
-GIT_COMMON_DIR="$(git -C "$CWD" rev-parse --git-common-dir 2>/dev/null)" || die2 "cannot resolve --cwd git metadata: $CWD"
+GIT_DIR="$(git -C "$CWD" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || die2 "--cwd is not a git checkout: $CWD"
+GIT_COMMON_DIR="$(git -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || die2 "cannot resolve --cwd git metadata: $CWD"
 if [ "$GIT_DIR" != "$GIT_COMMON_DIR" ]; then
   die2 "--cwd must be the primary checkout, never a linked worktree: $CWD"
 fi
+CWD="$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)" || die2 "cannot resolve the checkout root of --cwd: $CWD"
+CWD="$(normalize_path "$CWD")"
 TRUNK_REF="$(trunk_ref)" || die2 "could not resolve the repository trunk ref"
 case "$CONTEXT" in blank|fork) ;; *) die2 "--context must be blank or fork" ;; esac
 if [ "$CONTEXT" = "fork" ]; then
