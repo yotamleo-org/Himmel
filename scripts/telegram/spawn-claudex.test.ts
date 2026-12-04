@@ -2148,6 +2148,7 @@ test("spawn-claudex runs the ceiling check ahead of every worktree add", () => {
   const check = g.indexOf("refuseAtWorktreeCeiling(absCwd)");
   const refuse = g.indexOf("throw new Error(refusal)");
   const spawn = g.indexOf('Bun.spawnSync(["git", "-C", absCwd, ...args]');
+  expect(g).toMatch(/args\[0\] === "worktree" && args\[1\] === "add" \? refuseAtWorktreeCeiling\(absCwd\) : undefined/);
   expect(check).toBeGreaterThan(-1);
   expect(refuse).toBeGreaterThan(check);
   expect(spawn).toBeGreaterThan(refuse);

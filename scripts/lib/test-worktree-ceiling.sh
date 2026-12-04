@@ -136,7 +136,8 @@ done
 DL="$W/scripts/telegram/dispatch-lane.sh"
 fn=$(awk '/^ceiling_check\(\) \{/,/^\}/' "$DL")
 if grep -qF 'worktree-ceiling.sh" check' <<<"$fn" && grep -qE '\|\| exit [1-9]' <<<"$fn"; then pass "dispatch-lane ceiling_check exits non-zero on a refusal"; else fail "dispatch-lane ceiling_check does not exit on a refusal"; fi
-adds=$(grep -cE 'worktree add' "$DL" || true)
+adds=$(grep -vE '^[[:space:]]*#' "$DL" | grep -cE 'git -C .{1,6}CWD.{1,2} worktree add' || true)
+[ "$adds" -gt 0 ] || fail "dispatch-lane has no worktree add to guard"
 guarded=$(grep -B1 -E 'git -C .{1,6}CWD.{1,2} worktree add' "$DL" | grep -cE '^[[:space:]]*ceiling_check$' || true)
 check "every dispatch-lane worktree add is directly preceded by ceiling_check" "$adds" "$guarded"
 if grep -qE '\$\{?HIMMEL_WORKTREE_(CEILING|ALARM)' <(grep -vE '^[[:space:]]*(#|//)' "$W/scripts/worktree.sh"); then fail "worktree.sh reads the ceiling env itself"; else pass "worktree.sh reads the ceiling only through the helper"; fi
