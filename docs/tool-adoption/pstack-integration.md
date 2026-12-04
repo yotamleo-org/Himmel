@@ -39,6 +39,22 @@ default; `CR_CLAUDE_AGENTS=blast-radius-off` records a reasoned skip. The pass r
 vendored skill, not the whole plugin, and records proven findings in the
 normal review ledger.
 
+## Correct: verification and limits
+
+The operator waived the full SkillSpector Stage 2 scan for the pinned
+markdown-only `correct` skill; the isolated wrapper refused both provider
+routes because neither key was exported. This is an explicit waiver, not a
+scan pass, and does not change the re-vendor scan rule for other skills.
+The deterministic lane-quality acceptance controls pass; the live A/B
+runner stopped before inference because the subscription bank was stale.
+
+The historical correction case is
+`scripts/eval/lane-quality/tasks/pstack-correct-12190`: the shared classifier
+missed Python and Node test names. The regression check must fail on
+the original expression and pass on the corrected one, with source-file
+and own-suite controls. The general coverage checklist is intentionally
+not retired on the strength of a naming fix alone.
+
 ## Formal verification boundary
 
 Use the [plugin's prerequisite and execution instructions](../../marketplace/plugins/pstack/README.md)
