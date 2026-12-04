@@ -29,7 +29,7 @@ INSTALL_STEP=$(awk '
 ' "$ROOT/.github/workflows/ci.yml")
 if grep -Fq 'python -m venv "$RUNNER_TEMP/ci-python"' <<< "$INSTALL_STEP" &&
    grep -Fq '"$RUNNER_TEMP/ci-python/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/ci-image/requirements-ci.txt' <<< "$INSTALL_STEP" &&
-   grep -Fq '"$RUNNER_TEMP/ci-python/bin/python" -I -c' <<< "$INSTALL_STEP" &&
+   grep -Fq "\"\$RUNNER_TEMP/ci-python/bin/python\" -I -c 'import identify'" <<< "$INSTALL_STEP" &&
    grep -Fq 'echo "$RUNNER_TEMP/ci-python/bin" >> "$GITHUB_PATH"' <<< "$INSTALL_STEP"; then
   ok "host shell-unit exposes the hash-pinned classifier to isolated Python"
 else

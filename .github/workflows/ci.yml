@@ -1475,7 +1475,7 @@ jobs:
           sc_ver="$(shellcheck --version)"
           echo "$sc_ver"
           printf '%s\n' "$sc_ver" | grep -qxF "version: ${SHELLCHECK_PIN%.*}" || { echo "shellcheck on PATH is not the pinned ${SHELLCHECK_PIN}" >&2; exit 1; }
-          SHELL_LINT_SKIP_SHELLCHECK=1 bash scripts/lint/shell-lint.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/shell-lint-baseline.tsv
+          SHELL_LINT_REUSE_SHELLCHECK=1 bash scripts/lint/shell-lint.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/shell-lint-baseline.tsv
       # Flag parity: a doc naming a --flag the script it cites lacks; same merge-ref range as above.
       - name: flag-parity changed files
         if: github.event_name == 'pull_request'
