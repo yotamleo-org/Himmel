@@ -44,6 +44,7 @@ wtc_live_count() {
     t3p=$(cd "$t3" 2>/dev/null && pwd -P) || t3p="$t3"
     printf '%s\n' "$list" | awk -v a="/.claude/worktrees/" -v b="$t3/" -v c="$t3p/" '
         index($0, "worktree ") == 1 {
+            if (++seen == 1) next
             p = substr($0, 10)
             if (index(p, a) > 0 || index(p, b) == 1 || index(p, c) == 1) n++
         }

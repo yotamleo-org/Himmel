@@ -137,6 +137,16 @@ rm -f "$DEL/first.txt"
 check "a primary whose first tracked file is deleted counts its worktrees" 1 "$(cli count --primary "$DEL")"
 check "a linked worktree of that primary counts the same" 1 "$(cli count --primary "$DEL/.claude/worktrees/da")"
 
+NEST="$TMP/outer/.claude/worktrees/standalone"
+mkdir -p "$NEST"
+git init -q -b main "$NEST"
+git -C "$NEST" config user.email t@t.invalid
+git -C "$NEST" config user.name t
+git -C "$NEST" commit -q --allow-empty -m init
+check "a standalone repository under a claude worktrees folder does not count itself" 0 "$(cli count --primary "$NEST")"
+git -C "$NEST" worktree add -q -b na "$NEST/.claude/worktrees/na" || { echo "setup: worktree add in the nested repository failed" >&2; exit 1; }
+check "a linked worktree of that nested repository counts once" 1 "$(cli count --primary "$NEST")"
+
 check "count from inside a linked worktree finds the same primary" 3 "$(cd "$REPO/.claude/worktrees/a" && cli count)"
 
 check "check passes under the ceiling" 0 "$(cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
