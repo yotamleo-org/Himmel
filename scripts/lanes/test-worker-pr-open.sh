@@ -218,6 +218,15 @@ contains "argv contains --title with the title text" "$argv_a" "--title feat(lan
 contains "the body text reaches gh as the --body value" "$argv_a" "$BODY_MARKER"
 not_contains "no pr edit is called on the create path" "$argv_a" "pr edit"
 
+err_red=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_red=$?
+assert_eq "missing RED-GREEN evidence is advisory" 0 "$rc_red"
+contains "missing RED-GREEN evidence warns for a code diff" "$err_red" "PR body has no RED-then-GREEN line"
+RED_GREEN_BODY="$TMP_ROOT/red-green-body.txt"
+{ printf 'RED -> GREEN: a test failed before the change and passed after it\n'; awk 'BEGIN { for (i=0; i<1400; i++) print "Additional verification details appear below the evidence summary." }'; } > "$RED_GREEN_BODY"
+err_green=$(run_sut "$TITLE_FILE" "$RED_GREEN_BODY" 2>&1 >/dev/null); rc_green=$?
+assert_eq "RED-GREEN evidence in a long body does not refuse publication" 0 "$rc_green"
+not_contains "RED-GREEN evidence in a long body avoids a false warning" "$err_green" "PR body has no RED-then-GREEN line"
+
 # The utility's OWN invocation (what a worker's Bash tool call actually contains)
 # is exactly two file paths — never the body text.
 inv_args=("$TITLE_FILE" "$BODY_FILE")

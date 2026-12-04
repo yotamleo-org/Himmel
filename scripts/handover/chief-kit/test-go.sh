@@ -85,10 +85,11 @@ contains() { grepq "$2" -F -e "$3" && echo "ok - $1" || { echo "FAIL - $1: outpu
 # verdict <root> <qid> <verdict line> [<file name>] - a judge's verdict file,
 # as docs/handover/verdict-template.md lays it out.
 verdict() {
-  local vf="$1/$VSCOPE/verdicts/$2/${4:-HIMMEL-1-judge-$2}.md" vmac
+  local vf="$1/$VSCOPE/verdicts/$2/${4:-HIMMEL-1-judge-$2}.md" vmac extra="${VEXTRA:-}" dh=""
+  case "$extra" in 'delta: no-op'$'\n'*) dh=$extra; extra="" ;; esac
   mkdir -p "$1/$VSCOPE/verdicts/$2"
-  printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n\nreason\n\n## Evidence checked\n\ne\n%s' \
-    "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "${VEXTRA:-}" > "$vf"
+  printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n%s\nreason\n\n## Evidence checked\n\ne\n%s' \
+    "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "$dh" "$extra" > "$vf"
   # a record counts only with write-verdict.sh's mac (VSIGN=0 models a hand-written one).
   [ "${VSIGN:-1}" = 1 ] || return 0
   vsign "$2" "$vf"
@@ -635,7 +636,7 @@ check    "3832: an earlier round's NO-GO on another head is ignored -> exit 0" "
 rm -f "$ROOT15/$VSCOPE/verdicts/J12/round1.md"  # a NO-GO at R1 cannot be placed against the fake $SHA below
 mkdir -p "$ROOT15/$VSCOPE/verdicts/J13"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n\r\npr: 83\r\n\r\nreason\r\n' "$SHA" \
+printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n\r\npr: 83\r\nmodel: claude-opus-5-5\r\neffort: high\r\n\r\nreason\r\n' "$SHA" \
   > "$ROOT15/$VSCOPE/verdicts/J13/HIMMEL-1-judge-J13.md"
 vsign J13 "$ROOT15/$VSCOPE/verdicts/J13/HIMMEL-1-judge-J13.md"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed J13 83 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -838,7 +839,10 @@ contains "22: the record names the PR" "$rec22" "pr: 77"
 rc=0
 # shellcheck disable=SC2031  # the export is scoped to this subshell; the earlier uses are env prefixes
 ( export HANDOVER_DIR="$ROOT22"; . "$HERE/../../lib/go-gate.sh"; go_trust_verdict "$ROOT22" go-pr-77 "$SHA" "$HERE/../../.." 77 >/dev/null ) || rc=$?
-check "22: the record is signed so go_trust_verdict accepts it" "$rc" "0"
+check "22: plain go_trust_verdict refuses go-pr-77 as merge trust" "$rc" "2"
+rc=0
+HANDOVER_DIR="$ROOT22" bash -c '. "$1"; go_trust_verdict --allow-audit "$2" go-pr-77 "$3" "$4" 77 >/dev/null' _ "$HERE/../../lib/go-gate.sh" "$ROOT22" "$SHA" "$HERE/../../.." || rc=$?
+check "22: the record is signed so go_trust_verdict --allow-audit accepts it" "$rc" "0"
 check "22: the printed path is still the GO file" "$(printf '%s\n' "$out" | tail -n 1)" "$ROOT22/.locks/go/77.$SHA"
 # model and effort fall back to the env, then to unknown: a GO is never refused for them
 ROOT22B="$tmp/root22b"; mkdir -p "$ROOT22B"
@@ -881,6 +885,19 @@ rc=0; out="$(HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --contract yes --trust-revie
 check "22: --trust-reviewed go-pr-78 -> exit 2" "$rc" "2"
 contains "22: the refusal names the reserved namespace" "$out" "go-pr-"
 check "22: the reserved qid writes no GO" "$(test -e "$ROOT22F/.locks/go/78.$SHA" && echo yes || echo no)" "no"
+ROOT22T3="$tmp/root22t3"; mkdir -p "$ROOT22T3"
+REC22T3="$ROOT22T3/$VSCOPE/verdicts/go-pr-79/chief-go-$SHA.md"
+rc=0; out="$(CLAUDE_CODE_SESSION_ID="" HANDOVER_DIR="$ROOT22T3" bash "$SCRIPT" --contract yes --model gemini-4-neon --effort high --thread-id mcp:launch:chief79 --provider antigravity 79 "$SHA" 2>&1)" || rc=$?
+check "22: T3 chief GO with --thread-id and --provider exits 0" "$rc" "0"
+rec22t3="$(cat "$REC22T3" 2>/dev/null || true)"
+contains "22: T3 chief audit record carries writer-session t3:" "$rec22t3" "writer-session: t3:mcp:launch:chief79"
+contains "22: T3 chief audit record carries provider:" "$rec22t3" "provider: antigravity"
+rc=0; HANDOVER_DIR="$ROOT22T3" bash -c '. "$1"; go_trust_verdict "$2" go-pr-79 "$3" "$4" 79 >/dev/null' _ "$HERE/../../lib/go-gate.sh" "$ROOT22T3" "$SHA" "$HERE/../../.." || rc=$?
+check "22: T3 chief audit record is still refused by plain go_trust_verdict" "$rc" "2"
+rc=0; HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --contract yes --thread-id a --thread-id b 78 "$SHA" >/dev/null 2>&1 || rc=$?
+check "22: repeated --thread-id -> exit 2" "$rc" "2"
+rc=0; HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --contract yes --provider a --provider b 78 "$SHA" >/dev/null 2>&1 || rc=$?
+check "22: repeated --provider -> exit 2" "$rc" "2"
 
 # --- 23. an adopted repo gets a trust-reviewed GO for its own PRs ----------
 # R3: an operator-adopted repo (scripts/guardrails/himmel-adopted.json on the
@@ -923,7 +940,7 @@ averdict() {
   local vf="$ROOT23/$1/verdicts/$2/judge.md" vmac
   mkdir -p "$ROOT23/$1/verdicts/$2"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT %s - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\n%smodel: m\neffort: e\n\nreason\n' "$2" "$SHA" "${3:+$3
+  printf '# VERDICT %s - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\n%smodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$SHA" "${3:+$3
 }" > "$vf"
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" judge' _ "$HERE/../../lib/go-gate.sh" "$1" "$2" < "$vf")" || { echo "FAIL - cannot sign $vf"; fails=$((fails+1)); return 1; }
   printf 'mac: %s\n' "$vmac" >> "$vf"
@@ -1082,13 +1099,14 @@ a28rec() {  # <name> <head> <extra header lines> - a signed acme/widget GO recor
   local vf="$ROOT23/u/acme--widget/verdicts/W6/$1.md" vmac
   mkdir -p "$ROOT23/u/acme--widget/verdicts/W6"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT W6 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\nrepo: acme/widget\n%smodel: m\neffort: e\n\nreason\n' "$2" "$3" > "$vf"
+  printf '# VERDICT W6 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\nrepo: acme/widget\n%smodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$3" > "$vf"
   # read-sink-ok: test fixture; $vf is a record this helper just wrote under the suite's own temp root
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" u/acme--widget W6 "$1" < "$vf")" || { echo "FAIL - cannot sign $vf"; fails=$((fails+1)); return 1; }
   printf 'mac: %s\n' "$vmac" >> "$vf"
 }
 a28rec judge "$J27" ""
 a28rec "delta-noop-$N27d" "$N27d" $'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n'
+git -C "$fx27" remote set-url origin https://github.com/acme/widget.git
 rc=0; (cd "$fx27" && A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" --repo acme/widget --trust-reviewed W6 88 "$N27d" >/dev/null 2>&1) || rc=$?
 check "adopter delta no-op over a none delta is accepted (exit 0)" "$rc" "0"
 check "...and its GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "yes"
