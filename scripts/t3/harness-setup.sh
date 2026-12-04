@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/t3/harness-setup.sh - sourced helper: whether a T3 harness is set up on this host.
 # Usage (after sourcing): harness_setup <harness-id> [<expanded-home>]
-#   antigravity: true when T3's Antigravity provider folder, ~/.gemini, or agy on PATH exists.
+#   antigravity: T3 provider, agy, or Antigravity home; standalone Gemini CLI shares the home name.
 #   other harnesses: true when their home folder exists.
 # Platform: POSIX bash 3.2+; changes no shell options.
 
@@ -10,7 +10,8 @@ harness_setup() {
     case "$id" in
         antigravity)
             [ -d "$t3_home/userdata/providers/antigravity" ] \
-                || [ -d "${HOME:-}/.gemini" ] \
+                || [ -d "${HOME:-}/.gemini/config" ] \
+                || { [ -d "${HOME:-}/.gemini" ] && ! command -v gemini >/dev/null 2>&1; } \
                 || command -v agy >/dev/null 2>&1
             ;;
         *)

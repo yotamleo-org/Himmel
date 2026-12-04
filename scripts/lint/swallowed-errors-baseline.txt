@@ -223,7 +223,6 @@ scripts/hooks/check-cr-before-push.sh	true-after-read	17
 scripts/hooks/check-cr-best-effort.sh	cmdsub-devnull	1
 scripts/hooks/check-cr-marker-on-pr-create.sh	cmdsub-devnull	8
 scripts/hooks/check-cr-marker-on-pr-create.sh	true-after-read	8
-scripts/hooks/check-debrand-coverage.sh	cmdsub-devnull	1
 scripts/hooks/check-doc-guard.sh	cmdsub-devnull	3
 scripts/hooks/check-doc-guard.sh	true-after-read	1
 scripts/hooks/check-doctor-check-ids.sh	cmdsub-devnull	1

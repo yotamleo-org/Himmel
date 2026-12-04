@@ -7,6 +7,7 @@
 #
 # Platform guard: Bash plus git (same requirements as the SUT it exercises).
 set -uo pipefail
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/worker-pr-open.sh"
@@ -112,9 +113,27 @@ case "$* " in
         # — reproduce that here, not just the bare URL.
         echo "posted @coderabbitai review on PR #9 (owner/repo) for head $HEAD_SHA_STUB"
         ;;
+    *"api --hostname github.com repos/owner/repo/pulls/"*)
+        [ -z "${STUB_PARK_VIEW_FAIL:-}" ] || exit 1
+        park_head="${STUB_PARK_HEAD:-$HEAD_SHA_STUB}"
+        park_base="${STUB_PARK_BASE_SHA:-$(git rev-parse origin/main)}"
+        park_repo="${STUB_PARK_BASE_REPO:-owner/repo}"
+        park_head_repo="${STUB_PARK_HEAD_REPO:-owner/repo}"
+        if [ "$(grep -c 'api --hostname github.com repos/owner/repo/pulls/' "$ARGV_LOG")" -gt 1 ]; then
+            [ -z "${STUB_PARK_POST_VIEW_FAIL:-}" ] || exit 1
+            park_head="${STUB_PARK_POST_HEAD:-$park_head}"
+            park_repo="${STUB_PARK_POST_BASE_REPO:-$park_repo}"
+        elif [ -n "${STUB_PARK_ADVANCE_BASE:-}" ]; then
+            git -C "$STUB_PARK_ADVANCE_BASE" update-ref refs/heads/main "$HEAD_SHA_STUB" || exit 1
+        fi
+        printf '{"id":"%s","state":"%s","head":"%s","base":"main","base_sha":"%s","base_repo":"%s","head_repo":"%s"}\n' "${STUB_PARK_ID:-9}" "${STUB_PARK_STATE:-OPEN}" "$park_head" "$park_base" "$park_repo" "$park_head_repo"
+        ;;
+    *"pr view"*"--json number,headRefOid,baseRefName,title,state"*)
+        printf '{"id":"9","state":"OPEN","head":"%s","base":"main"}\n' "$HEAD_SHA_STUB"
+        ;;
     *"pr view"*)   printf '%s\n' "${STUB_PR_TITLE:-feat(lanes): [HIMMEL-3031] existing title}" ;;
     *"pr edit"*)   exit 0 ;;
-    *"repo view"*) echo "owner/repo" ;;
+    *"repo view"*) echo "${STUB_REPO_NWO:-owner/repo}" ;;
     *) echo "stub: unhandled gh args: $*" >&2; exit 99 ;;
 esac
 STUB
@@ -181,6 +200,13 @@ fi
 echo "TEST: create path (no existing PR)"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
+git --git-dir="$BARE" update-ref -d refs/heads/feat/himmel-3031-x || exit 1
+drift_err=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); drift_rc=$?
+assert_eq "a deleted remote head is refused despite an unchanged upstream cache" 1 "$drift_rc"
+contains "the refusal names the live origin check" "$drift_err" 'Cannot confirm origin'
+not_contains "a missing published branch never reaches forge create" "$(cat "$ARGV_LOG")" 'pr create'
+git --git-dir="$BARE" update-ref refs/heads/feat/himmel-3031-x "$HEAD_SHA" || exit 1
+: > "$ARGV_LOG"
 out_a=$(run_sut "$TITLE_FILE" "$BODY_FILE"); rc_a=$?
 assert_eq "create path exits 0" "0" "$rc_a"
 assert_eq "create path prints exactly the success line" \
@@ -500,9 +526,18 @@ contains "update path edits the PR" "$(cat "$ARGV_LOG")" "pr edit 42"
 echo "TEST: an open on a registered adopter repo needs no /pr-check record; any other repo still does"
 : > "$ARGV_LOG"
 reset_ledger
+PR_FIXTURE_GIT=$(command -v git) || exit 1
+export PR_FIXTURE_GIT
+export PR_FIXTURE_REMOTE="$BARE"
+export PATH="$HERE/../tests/pr-origin-bin:$PATH"
 orig_url=$(git -C "$REPO" remote get-url origin)
 git -C "$REPO" remote set-url origin https://github.com/yotamleo-org/himmel-voice.git
-REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_ad=$?
+err_target=$(GH_REPO=someone/else REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_target=$?
+assert_eq "a foreign inherited repository refuses publication" 1 "$rc_target"
+contains "the refusal explains the repository selection" "$err_target" 'GH_REPO/GH_HOST'
+not_contains "a foreign target is refused before PR creation" "$(cat "$ARGV_LOG")" 'pr create'
+
+GH_REPO=yotamleo-org/himmel-voice REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_ad=$?
 assert_eq "adopter repo, no record: opens (rc=0)" "0" "$rc_ad"
 contains "adopter repo, no record: pr create ran" "$(cat "$ARGV_LOG")" "pr create"
 : > "$ARGV_LOG"
@@ -771,7 +806,7 @@ run_h() {  # the SUT from H_DIR at its current head; the body is H_BODY or the s
     (
         cd "$H_DIR" || exit 99
         FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" HEAD_SHA_STUB="$head" JIRA_PROJECT_KEY=HIMMEL \
-            HOLDS_GH="$TMP_ROOT/bin/gh-fail" bash "$SUT" "$TITLE_FILE" "${H_BODY:-$BODY_FILE}"
+            HOLDS_GH="$TMP_ROOT/bin/gh-fail" bash "$SUT" "$TITLE_FILE" "${H_BODY:-$BODY_FILE}" "$@"
     )
 }
 ow_line() { grep '^outside-writes:' "${ARGV_LOG}.body" || true; }
@@ -1036,6 +1071,109 @@ run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h15=$?
 rm -f "$H_REG"
 assert_eq "unreadable register: the PR opens (rc=0)" "0" "$rc_h15"
 contains "unreadable register: the line is unavailable" "$(ow_line)" "outside-writes: unavailable ("
+
+echo "TEST: explicit PR park records the exact open PR/head only after all changed files are registered"
+git -C "$H_REPO" config --local "url.file://$H_BARE.insteadOf" https://github.com/owner/repo.git || exit 1
+git -C "$H_REPO" remote set-url origin https://github.com/owner/repo.git || exit 1
+hreset
+D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
+put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+hbranch feat/himmel-3031-park scripts/a.sh
+phead=$(git -C "$H_REPO" rev-parse HEAD)
+WORKER_SESSION_JIRA_STATUS=0 run_h >/dev/null 2>"$TMP_ROOT/h.err"
+not_contains "normal PR open does not park" "$(cat "$D1")" "PR-OPEN-PARKED"
+hreset
+put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
+bash "$QL" acquire "$D1" sess-self >/dev/null 2>&1
+put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+D2=$(hdoc HIMMEL-8801-sibling.md "scripts/b.sh")
+put_hrow scripts/b.sh "$H_KEY" N2 "$D2" brief ""
+put_hrow scripts/dir/seed.sh "$H_KEY" N1 "$D1" pr 8
+WORKER_SESSION_JIRA_STATUS=0 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+assert_eq "park: new PR opens" "0" "$rc_park"
+contains "park: doc records the exact PR and head" "$(cat "$D1")" "LIVE — PR-OPEN-PARKED pr=9 head=$phead"
+assert_eq "park: changed file remains held at the PR" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
+assert_eq "park: unrelated seed remains unchanged" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
+assert_eq "park: sibling seed remains unchanged" "$(trow "$H_KEY" N2 "$D2" brief '')" "$(hrow scripts/b.sh)"
+assert_eq "park: other PR hold remains unchanged" "$(trow "$H_KEY" N1 "$D1" pr 8)" "$(hrow scripts/dir/seed.sh)"
+bash "$QL" status "$D1" >/dev/null 2>&1; rc_lock=$?
+assert_eq "park: does not release the worker's active lock" "11" "$rc_lock"
+
+D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+assert_eq "park: update exits 0" "0" "$rc_park"
+contains "park: update also records the exact PR/head" "$(cat "$D1")" "LIVE — PR-OPEN-PARKED pr=9 head=$phead"
+
+WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 STUB_PARK_VIEW_FAIL=1 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+assert_eq "park: failed repeat update still exits 0" "0" "$rc_park"
+contains "park: failed repeat supersedes the preceding park marker" "$(grep '^- ' "$D1" | tail -n 1)" "LIVE — PR-OPEN-PARK-PENDING"
+
+D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+WORKER_SESSION_JIRA_STATUS=0 STUB_CREATE_FAIL=1 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+assert_eq "park: failed publication still fails" "1" "$rc_park"
+not_contains "park: failed publication does not park" "$(cat "$D1")" "PR-OPEN-PARKED"
+
+base_before_park=$(git -C "$H_REPO" rev-parse origin/main)
+for scenario in fault series mismatch wrong-pr lookup bypass rival closed missing-doc wrong-base-repo wrong-head-repo wrong-base-sha wrong-url-repo post-repo post-mismatch post-lookup post-base; do
+    hreset
+    D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+    put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+    case "$scenario" in
+        fault) printf 'garbage\n' > "$(hfile scripts/a.sh)" ;;
+        series) printf '\n> **Series:** s1 %s/ledger.md - read it\n' "$TMP_ROOT" >> "$D1" ;;
+        rival) put_rival scripts/a.sh ;;
+    esac
+    park_args=()
+    case "$scenario" in
+        mismatch) park_args+=(STUB_PARK_HEAD=0000000000000000000000000000000000000000) ;;
+        wrong-pr) park_args+=(STUB_PARK_ID=10) ;;
+        lookup) park_args+=(STUB_PARK_VIEW_FAIL=1) ;;
+        bypass) park_args+=(WRITE_HOLD_OK=1) ;;
+        closed) park_args+=(STUB_PARK_STATE=CLOSED) ;;
+        missing-doc) park_args+=(HIMMEL_HOLD_DOC=) ;;
+        wrong-base-repo) park_args+=(STUB_PARK_BASE_REPO=other/repo) ;;
+        wrong-head-repo) park_args+=(STUB_PARK_HEAD_REPO=other/repo) ;;
+        wrong-base-sha) park_args+=(STUB_PARK_BASE_SHA=0000000000000000000000000000000000000000) ;;
+        wrong-url-repo) park_args+=(STUB_REPO_NWO=other/repo) ;;
+        post-repo) park_args+=(STUB_PARK_POST_BASE_REPO=other/repo) ;;
+        post-mismatch) park_args+=(STUB_PARK_POST_HEAD=0000000000000000000000000000000000000000) ;;
+        post-lookup) park_args+=(STUB_PARK_POST_VIEW_FAIL=1) ;;
+        post-base) park_args+=(STUB_PARK_ADVANCE_BASE="$H_BARE") ;;
+    esac
+    ([ "${#park_args[@]}" -eq 0 ] || export "${park_args[@]}"; WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"); rc_park=$?
+    git -C "$H_BARE" update-ref refs/heads/main "$base_before_park" || exit 1
+    assert_eq "$scenario: PR update still succeeds" "0" "$rc_park"
+    not_contains "$scenario: no parked marker on unsuccessful or unproven registration" "$(cat "$D1")" "PR-OPEN-PARKED"
+    assert_eq "$scenario: broader hold is unchanged" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
+    case "$scenario" in
+        mismatch|wrong-pr|lookup|closed|wrong-base-repo|wrong-head-repo|wrong-base-sha|wrong-url-repo)
+            assert_eq "$scenario: no registration for unverified initial PR" "" "$(hrow scripts/a.sh)" ;;
+        post-mismatch|post-lookup|post-base|post-repo)
+            assert_eq "$scenario: changed-file reservation remains after revalidation failure" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)" ;;
+    esac
+done
+
+hreset
+D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+base_before_park=$(git -C "$H_REPO" rev-parse origin/main)
+git -C "$H_BARE" update-ref refs/heads/main "$phead" || exit 1
+WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+git -C "$H_BARE" update-ref refs/heads/main "$base_before_park" || exit 1
+assert_eq "stale base: PR update still succeeds" "0" "$rc_park"
+not_contains "stale base: no parked marker" "$(cat "$D1")" "PR-OPEN-PARKED"
+assert_eq "stale base: broad hold is retained" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
+assert_eq "stale base: no registration for unverified initial base" "" "$(hrow scripts/a.sh)"
+
+hreset
+D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+put_rival scripts/a.sh
+put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
+WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
+assert_eq "ordinary update with refused PR-file registration still succeeds" "0" "$rc_park"
+assert_eq "ordinary update: registration refusal retains broader hold" "$(trow "$H_KEY" N1 "$D1" brief '')" "$(hrow scripts/c.sh)"
+assert_eq "ordinary update: registration refusal retains rival hold" "$(trow "$H_RIVAL" rival "$DR" brief '')" "$(hrow scripts/a.sh)"
 
 echo "TEST: PR claim — no row of this run reached the real register"
 real_hits=$(grep -rl -- "$TMP_ROOT" "$REAL_HOME/.himmel/state/holds" 2>/dev/null || true)

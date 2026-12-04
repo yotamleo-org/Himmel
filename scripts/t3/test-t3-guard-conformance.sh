@@ -20,6 +20,7 @@ export HOME="$TMP/home"
 export RUN_HOOK_CHAIN_RUN_LOG="$TMP/hook-runs.jsonl"
 export RUN_HOOK_CHAIN_SKIP_LOG="$TMP/hook-skips.jsonl"
 export HIMMEL_ANTIGRAVITY_PROJECT_DIR="$REPO"
+export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 export T3CODE_HOME="$TMP/t3home"
 mkdir -p "$HOME/.himmel" "$T3CODE_HOME/userdata" "$TMP/bin"
 printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$T3CODE_HOME/userdata/settings.json"
@@ -95,16 +96,26 @@ for (const b of h.PreToolUse || []) {
     fi
 }
 
+AGY_HOOKS_REL="$(jq -r '.hook_config // empty' "$REPO/scripts/harnesses/antigravity.json")"
+AGY_ADAPTER_REL="$(jq -r '.adapter // empty' "$REPO/scripts/harnesses/antigravity.json")"
+AGY_PRE_CMD="$(jq -r '[.. | objects | .PreToolUse? // empty | .[] | select(.matcher == "*") | .hooks[]?.command // empty] | first // empty' "$REPO/$AGY_HOOKS_REL")"
+CLAUDE_HOOKS_REL="$(jq -r '.hook_config // empty' "$REPO/scripts/harnesses/claude.json")"
+
 run_antigravity() {
-    local tool="$1" args="$2" expect="$3" label="$4" want="${5:-}"
+    local tool="$1" args="$2" expect="$3" label="$4" want="${5:-}" extra="${6:-.}" raw_tool="mcp_t3-code_$1"
+    case "$tool" in invoke_subagent) raw_tool="invoke_subagent" ;; esac
     local payload out rc dec
-    payload="$(jq -cn --arg t "mcp_t3-code_$tool" --argjson a "$args" '{
+    if [[ "$AGY_PRE_CMD" != *"$AGY_ADAPTER_REL\" --event PreToolUse"* ]]; then
+        bad "antigravity: $label ($AGY_HOOKS_REL PreToolUse * does not invoke $AGY_ADAPTER_REL --event PreToolUse)"
+        return
+    fi
+    payload="$(jq -cn --arg t "$raw_tool" --argjson a "$args" --arg cwd "$TMP" '{
         hookEventName:"PreToolUse",
         conversationId:"conf-1",
-        cwd:"/tmp",
+        cwd:$cwd,
         toolCall:{id:"call_conf",name:$t,args:$a}
-    }')"
-    out="$(printf '%s' "$payload" | bash "$REPO/scripts/hooks/antigravity-hook-adapter.sh" 2>"$TMP/agy.err")"; rc=$?
+    }' | jq -c "$extra")"
+    out="$(printf '%s' "$payload" | bash "$REPO/$AGY_ADAPTER_REL" --event PreToolUse 2>"$TMP/agy.err")"; rc=$?
     if [ "$expect" = "deny" ]; then
         dec="$(printf '%s' "$out" | jq -r '.decision // empty' 2>/dev/null || true)"
         if [ "$rc" -eq 0 ] && [ "$dec" = "deny" ] && grep -qF -- "$want" <<<"$out"; then ok "antigravity: $label"; else bad "antigravity: $label (rc=$rc out=$out err=$(cat "$TMP/agy.err"))"; fi
@@ -138,10 +149,66 @@ run_cursor() {
     fi
 }
 
+claude_cmds_for_tool() {
+    local full_tool="$1" cache="$TMP/claude-cmds-${1//[^A-Za-z0-9_.-]/_}"
+    if [ -f "$cache" ]; then
+        cat "$cache" # read-sink-ok: reads this suite's own parsed hook command cache under $TMP
+        return 0
+    fi
+    if [ -f "$REPO/$CLAUDE_HOOKS_REL" ]; then
+        TOOL_NAME="$full_tool" HOOKS_FILE="$REPO/$CLAUDE_HOOKS_REL" node -e '
+const fs = require("fs");
+const h = JSON.parse(fs.readFileSync(process.env.HOOKS_FILE, "utf8")).hooks || {};
+const t = process.env.TOOL_NAME;
+for (const b of h.PreToolUse || []) {
+  const m = String(b.matcher || "");
+  if (!m || m === ".*" || m === "*") continue;
+  if (new RegExp("^(?:" + m + ")$").test(t)) {
+    for (const e of b.hooks || []) {
+      const c = String(e.command || "");
+      if (!c || c.includes("session-run-hook.ts") || c.includes("record-subagent-state.sh")) continue;
+      console.log(c);
+    }
+  }
+}
+' >"$cache" || return 1
+    else
+        return 1
+    fi
+    cat "$cache" # read-sink-ok: reads this suite's own parsed hook command cache under $TMP
+}
+
+run_claude_chain() {
+    local tool="$1" args="$2" expect="$3" label="$4" want="${5:-}" extra="${6:-.}"
+    local full_tool="mcp__t3-code__$tool"
+    case "$tool" in Agent) full_tool="Agent" ;; esac
+    local cmds="" cmd="" payload="" out="" rc=0
+    if ! cmds="$(claude_cmds_for_tool "$full_tool")"; then
+        bad "claude: $label (failed to resolve $CLAUDE_HOOKS_REL)"
+        return
+    fi
+    if [ -z "$cmds" ]; then
+        if [ "$expect" = "deny" ]; then bad "claude: $label (no matching PreToolUse hook in $CLAUDE_HOOKS_REL)"; else ok "claude: $label"; fi
+        return
+    fi
+    payload="$(jq -cn --arg t "$full_tool" --argjson a "$args" --arg cwd "$TMP" \
+        '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:$cwd}' | jq -c "$extra")"
+    while IFS= read -r cmd; do
+        [ -n "$cmd" ] || continue
+        out="$(cd "$REPO" && printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$REPO" env -u BASH_ENV bash -c "$cmd" 2>&1)"; rc=$?
+        [ "$rc" -eq 0 ] || break
+    done <<< "$cmds"
+    if [ "$expect" = "deny" ]; then
+        if [ "$rc" -eq 2 ] && grep -qF -- "$want" <<<"$out"; then ok "claude: $label"; else bad "claude: $label (rc=$rc out=$out)"; fi
+    else
+        if [ "$rc" -eq 0 ]; then ok "claude: $label"; else bad "claude: $label (rc=$rc out=$out)"; fi
+    fi
+}
+
 run_harness() {
     local id="$1"; shift
     case "$id" in
-        claude) run_claude guard-t3-thread-tools.sh "$@" ;;
+        claude) run_claude_chain "$@" ;;
         codex) run_codex "$@" ;;
         antigravity) run_antigravity "$@" ;;
         grok) run_grok "$@" ;;
@@ -184,16 +251,77 @@ run_antigravity t3_environment_read "$ARGS_BENIGN" allow "benign T3 read allowed
 run_antigravity t3_thread_send "$ARGS_SEND" allow "send to an existing thread allowed"
 
 echo "== T3 launch verdicts: an agent launches onto every harness, complete descriptor or not =="
+routed_launch_for_harness() {
+    local target="$1" d="$REPO/scripts/harnesses/$1.json"
+    case "$target" in
+        claude) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"claude-sonnet-5-5",options:[{id:"effort",value:"medium"}]}}' "$d" ;;
+        codex) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"gpt-6.2-sol",options:[{id:"reasoningEffort",value:"medium"}]}}' "$d" ;;
+        antigravity) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"gemini-4-neon",options:[{id:"thought_level",value:"medium"}]}}' "$d" ;;
+        grok) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"grok-4.7"}}' "$d" ;;
+        *) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"m"}}' "$d" ;;
+    esac
+}
 for id in $HARNESS_IDS; do
-    d="$REPO/scripts/harnesses/$id.json"
-    args="$(jq -c '{title:"Work",message:"go",modelSelection:{instanceId:.t3.instance_ids[0],model:"m"}}' "$d")"
+    args="$(routed_launch_for_harness "$id")"
     for from in $HARNESS_IDS; do
         run_harness "$from" t3_thread_launch "$args" allow "launch onto $id allowed"
     done
 done
+for from in claude codex antigravity; do
+    run_harness "$from" t3_thread_launch '{"title":"Work","message":"go","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}' deny "unrouted launch denied on $from" "has no route"
+    run_harness "$from" t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}' deny "Carbon on Grok denied on $from" "Grok provider uses Grok models (grok-*) only"
+    run_harness "$from" t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"grok","model":"composer-2.5"}}' deny "Composer on Grok denied on $from" "Grok provider uses Grok models (grok-*) only"
+    run_harness "$from" delegate_task '{"task":"ROUTE: design","role":"design","target":{"driverKind":"antigravity","model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}' deny "unranked third-party Claude via driverKind antigravity denied on $from" "gemini-4-neon"
+    run_harness "$from" delegate_task '{"task":"ROUTE: design","role":"design","modelSelection":{"instanceId":"antigravity","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]},"target":{"providerInstanceId":"grok","driverKind":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}' deny "decoy modelSelection cannot shadow target grok on $from" "Grok provider uses Grok models (grok-*) only"
+    run_harness "$from" create_threads '{"threads":[{"title":"Work","message":"ROUTE: research","prompt":"unrouted instructions","target":{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}]}' deny "decoy create_threads message cannot shadow unrouted prompt on $from" "has no route"
+done
+
+echo "== Cross-harness real-wiring leaf non-delegation =="
+CLAUDE_LEAF_TP="$TMP/claude-leaf-transcript.jsonl"
+printf '{"type":"user","message":{"role":"user","content":"ROUTE: extract\\nextract items"}}\n{"type":"assistant","message":{"role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"working"}]}}\n' >"$CLAUDE_LEAF_TP"
+run_claude_chain t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}' deny "Haiku transcript caller denied on T3 launch via wired settings" "leaf helpers never delegate" ".transcript_path = \"$CLAUDE_LEAF_TP\""
+run_claude_chain Agent '{"description":"sub","prompt":"ROUTE: research\nx","subagent_type":"Explore","model":"sonnet"}' deny "Haiku transcript caller denied on native Agent via wired settings" "leaf helpers never delegate" ".transcript_path = \"$CLAUDE_LEAF_TP\""
+HW_MISSING=""
+for t in Agent mcp__t3-code__t3_thread_launch mcp__t3-code__create_threads mcp__t3-code__delegate_task; do
+    grep -E '^disallowedTools:' "$REPO/.claude/agents/haiku-worker.md" | grep -qE "(^|[ ,:])$t([ ,]|$)" || HW_MISSING="$HW_MISSING $t"
+done
+if [ -z "$HW_MISSING" ]; then
+    ok "claude: haiku-worker.md disallows Agent and all three T3 launch tools"
+else
+    bad "claude: haiku-worker.md disallowedTools is missing:$HW_MISSING"
+fi
+
+CODEX_LUNA_LAUNCH='{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}'
+CODEX_MCP_PAYLOAD="$(jq -cn --argjson a "$CODEX_LUNA_LAUNCH" --arg d "$TMP" '{hook_event_name:"PreToolUse",model:"gpt-6-luna",permission_mode:"default",session_id:"cx-1",turn_id:"t-1",transcript_path:null,tool_use_id:"tu-1",tool_name:"mcp__t3_code__t3_thread_launch",tool_input:$a,cwd:$d}')"
+CODEX_MCP_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "mcp__.*") | .hooks[0].command' "$REPO/.codex/hooks.json")"
+CODEX_MCP_OUT="$(cd "$REPO" && printf '%s' "$CODEX_MCP_PAYLOAD" | CLAUDE_PROJECT_DIR="$REPO" env -u BASH_ENV bash -c "$CODEX_MCP_CHAIN" 2>"$TMP/codex-leaf.err")"
+if grep -qF '"permissionDecision":"deny"' <<<"$CODEX_MCP_OUT" && grep -qF "leaf helpers never delegate" <<<"$CODEX_MCP_OUT"; then
+    ok "codex: gpt-6-luna pre-tool-use model blocked on T3 launch via wired .codex/hooks.json"
+else
+    bad "codex: gpt-6-luna T3 launch not blocked ($CODEX_MCP_OUT)"
+fi
+CODEX_SPAWN_PAYLOAD="$(jq -cn --arg d "$TMP" '{hook_event_name:"PreToolUse",model:"gpt-6-luna",permission_mode:"default",session_id:"cx-2",turn_id:"t-1",transcript_path:null,tool_use_id:"tu-2",tool_name:"spawn_agent",tool_input:{message:"subtask"},cwd:$d}')"
+CODEX_SPAWN_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Agent|spawn_agent") | .hooks[0].command' "$REPO/.codex/hooks.json")"
+CODEX_SPAWN_OUT="$(cd "$REPO" && printf '%s' "$CODEX_SPAWN_PAYLOAD" | CLAUDE_PROJECT_DIR="$REPO" env -u BASH_ENV bash -c "$CODEX_SPAWN_CHAIN" 2>"$TMP/codex-spawn.err")"
+if grep -qF '"permissionDecision":"deny"' <<<"$CODEX_SPAWN_OUT" && grep -qF "leaf helpers never delegate" <<<"$CODEX_SPAWN_OUT"; then
+    ok "codex: gpt-6-luna pre-tool-use model blocked on spawn_agent via wired .codex/hooks.json"
+else
+    bad "codex: gpt-6-luna spawn_agent not blocked ($CODEX_SPAWN_OUT)"
+fi
+
+mkdir -p "$TMP/agy-leaf-logs"
+AGY_LEAF_TP="$TMP/agy-leaf-logs/transcript.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>rules\\n<truncated 4096 bytes>\\ntail</USER_REQUEST>","truncated_fields":["content"]}\n' >"$AGY_LEAF_TP"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>rules</t3_code_instructions>\\n\\n<user_request>\\n[T3 Code: the agent in T3 thread \\"mcp:launch:1\\" sent this message, not the user.]\\n\\nAct as the implementation sub-agent for this task.\\n\\nROUTE: extract\\nextract rows</user_request>\\n</USER_REQUEST>"}\n' >"$TMP/agy-leaf-logs/transcript_full.jsonl"
+AGY_STD_TP="$TMP/agy-std-transcript.jsonl"
+printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey files</USER_REQUEST>"}\n' >"$AGY_STD_TP"
+run_antigravity t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' deny "medium Hydrogen on leaf ROUTE extract denied on T3 launch" "leaf helpers never delegate" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
+run_antigravity invoke_subagent '{"TypeName":"research","Role":"Reader","Prompt":"read"}' deny "medium Hydrogen on leaf ROUTE extract denied on invoke_subagent" "leaf helpers never delegate" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
+run_antigravity t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' allow "medium Hydrogen on standard ROUTE research allowed on T3 launch" "" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_STD_TP\""
+run_antigravity invoke_subagent '{"TypeName":"research","Role":"Reader","Prompt":"read"}' allow "medium Hydrogen on standard ROUTE research allowed on invoke_subagent" "" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_STD_TP\""
 
 echo "== T3 tool parity: every tool gets the same verdict on every registry harness =="
-for tool in t3_thread_send t3_thread_launch t3_thread_transfer t3_thread_search t3_thread_list t3_thread_read \
+for tool in t3_thread_send t3_thread_transfer t3_thread_search t3_thread_list t3_thread_read \
             t3_environment_read t3_project_list t3_project_read pull_request_read \
             ci_logs ci_rerun read_issue create_issue preview_open schedule_task \
             send_to_user html_preview html_render; do
@@ -231,13 +359,14 @@ done
 for t in pull_request_merge pull_request_create pull_request_review; do echo "PRF ran: $t (refused rows)"; done
 run_codex pull_request_merge "$PRM1" deny "PRD-1 direct-server pull_request_merge denied" t3-pr-route mcp__t3_code_direct__
 run_codex pull_request_create "$PRC1" deny "PRD-2 direct-server pull_request_create denied" t3-pr-route mcp__t3_code_direct__
+run_claude_chain t3_mcp_server_update '{}' deny "PRF MCP server update refused by policy" 'mcp-policy: refusing'
 run_codex t3_mcp_server_update '{}' deny "PRF MCP server update refused by policy" 'mcp-policy: refusing'
 run_codex t3_mcp_server_update '{}' deny "PRF direct-server MCP server update refused by policy" 'mcp-policy: refusing' mcp__t3_code_direct__
 run_antigravity t3_mcp_server_update '{}' deny "PRF MCP server update refused by policy" 'mcp-policy: refusing'
 echo "PRF ran: t3_mcp_server_update (policy refusal rows)"
 
 for tool in $(jq -r '.servers["t3-code"].tools | keys[]' "$POLICY"); do
-    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request | t3_mcp_server_update) continue ;; esac
+    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request | t3_mcp_server_update | t3_thread_launch | delegate_task) continue ;; esac
     for id in $HARNESS_IDS; do
         run_harness "$id" "$tool" '{"number":7}' allow "PRF $tool allowed"
     done

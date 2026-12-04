@@ -46,7 +46,8 @@ test('I2 every model an automatic route returns has a class, a chain and evidenc
       assert.ok(r.evidence, `${kind}: ${r.model} has no evidence`);
       assert.ok(r.provider, `${kind}: ${r.model} has no provider`);
       const entry = REG.lanes.flatMap((l) => l.models ?? []).find((m) => m.id === r.model);
-      assert.equal(entry.model_class, r.class, `${kind}: ${r.model} is not the ${r.class} model`);
+      const entryClasses = entry.class_efforts ? Object.keys(entry.class_efforts) : [entry.model_class];
+      assert.ok(entryClasses.includes(r.class), `${kind}: ${r.model} does not fill ${r.class}`);
       assert.ok(entry.chains.length, `${kind}: ${r.model} is on no chain`);
     }
   }
@@ -91,15 +92,25 @@ test('I3 an automatic route skips a lane with no ranked model, and never takes a
 });
 
 test('I3 a named lane with no ranked model is refused and names the ticket that measures it', () => {
-  const r = resolveModel(REG, { lane: 'codex-t3', modelClass: 'standard', chain: 'think' });
+  const unrankedCodex = clone(REG);
+  for (const m of laneOf(unrankedCodex, 'codex-t3').models) {
+    m.model_class = 'none';
+    delete m.class_efforts;
+    m.measured_by = 'ticket 4940';
+  }
+  const r = resolveModel(unrankedCodex, { lane: 'codex-t3', modelClass: 'standard', chain: 'think' });
   assert.equal(r.refusal, 'no-model-for-class');
   assert.match(r.next, /ticket 4940/);
-  assert.equal(resolveModel(REG, { lane: 'antigravity-t3', modelClass: 'top', chain: 'think' }).refusal, 'no-model-for-class');
+  assert.equal(resolveModel(REG, { lane: 'antigravity-t3', modelClass: 'leaf', chain: 'chief' }).refusal, 'no-model-for-class');
 });
 
-test('I4 an effort the model does not accept is clamped down, recorded, and never raised', () => {
+test('I4 an effort the model does not accept is clamped down, recorded, and never raised below floor', () => {
   const r = resolveModel(REG, { lane: 'antigravity-t3', modelClass: 'deep', chain: 'think', model: 'gemini-4-carbon', effort: 'xhigh' });
   assert.deepEqual([r.model, r.effort_sent, r.clamped, r.ranked], ['gemini-4-carbon', 'high', true, true]);
+  const belowFloor = resolveModel(REG, { lane: 'antigravity-t3', modelClass: 'deep', chain: 'think', model: 'gemini-4-carbon', effort: 'low' });
+  assert.equal(belowFloor.refusal, 'no-model-for-class');
+  const neonBelowDeep = resolveModel(REG, { lane: 'antigravity-t3', modelClass: 'deep', chain: 'think', model: 'gemini-4-neon', effort: 'medium' });
+  assert.equal(neonBelowDeep.refusal, 'no-model-for-class');
   const fine = resolveModel(REG, { lane: 'antigravity-t3', modelClass: 'deep', chain: 'think', model: 'gemini-4-neon', effort: 'xhigh' });
   assert.deepEqual([fine.effort_sent, fine.clamped], ['xhigh', false]);
   const haiku = resolveModel(REG, { lane: 'native', modelClass: 'leaf', chain: 'impl', effort: 'high' });
@@ -118,13 +129,39 @@ test('I5 a judge of a trust path resolves on the anthropic provider whichever la
   }
 });
 
+test('judge selection uses the actual parent model bank and prefers an unknown eligible bank over a spent one', () => {
+  const snapshot = snapshotOf(REG, { bank: { opus: 'spent' } });
+  const judge = (pins) => decide(REAL, snapshot, { kind: 'judge', phase: 'first', delta_class: 'trust', ...pins }, REG);
+  assert.equal(judge({ provider: 'anthropic' }).refusal, 'bank-spent');
+  assert.equal(judge({ named_lane: 'parent' }).refusal, 'bank-spent');
+  assert.equal(judge({ exclude_family: 'openai-codex' }).provider, 'google-antigravity');
+  const banks = snapshot.lanes['antigravity-t3'].models;
+  banks['gemini-4-neon'].bank = 'unknown';
+  banks['gemini-4-carbon'].bank = 'spent';
+  const pick = judge({ provider: 'google-antigravity' });
+  assert.deepEqual([pick.model, pick.bank], ['gemini-4-neon', 'unknown']);
+});
+
+test('route effort reflects both a provider ceiling and an inferred class floor', () => {
+  for (const wanted of ['xhigh', null]) {
+    const table = clone(REAL);
+    const chief = table.rows.find((row) => row.id === 'C1');
+    chief.proposed.class = 'top';
+    chief.proposed.effort = wanted;
+    const route = decide(table, snapshotOf(REG), { kind: 'chief', provider: 'google-antigravity' }, REG);
+    assert.deepEqual([route.effort, route.effort_sent, route.clamped], ['high', 'high', wanted === 'xhigh']);
+  }
+});
+
 test('I6 an unranked model resolves only when its lane is named, and is marked unranked', () => {
-  const loose = resolveModel(REG, { lane: 'claudex', modelClass: 'standard', chain: 'impl', model: 'gpt-6.2-sol' });
+  const loose = resolveModel(REG, { lane: 'claudex', modelClass: 'standard', chain: 'impl', model: 'gpt-6.1-sol' });
   assert.equal(loose.refusal, 'no-model-for-class');
-  const named = resolveModel(REG, { lane: 'claudex', modelClass: 'standard', chain: 'impl', model: 'gpt-6.2-sol', effort: 'xhigh', named: true });
-  assert.deepEqual([named.provider, named.model, named.ranked, named.evidence, named.effort_sent], ['openai-codex', 'gpt-6.2-sol', false, null, 'xhigh']);
-  const r = decide(REAL, snapshotOf(REG), { kind: 'build', files: [], phase: 'first', named_lane: 'claudex', caller_model: 'gpt-6.2-sol' }, REG);
-  assert.deepEqual([r.lane, r.model, r.provider, r.ranked], ['claudex', 'gpt-6.2-sol', 'openai-codex', false]);
+  const named = resolveModel(REG, { lane: 'claudex', modelClass: 'standard', chain: 'impl', model: 'gpt-6.1-sol', effort: 'xhigh', named: true });
+  assert.deepEqual([named.provider, named.model, named.ranked, named.evidence, named.effort_sent], ['openai-codex', 'gpt-6.1-sol', false, null, 'xhigh']);
+  const r = decide(REAL, snapshotOf(REG), { kind: 'build', files: [], phase: 'first', named_lane: 'claudex', caller_model: 'gpt-6.1-sol' }, REG);
+  assert.deepEqual([r.lane, r.model, r.provider, r.ranked], ['claudex', 'gpt-6.1-sol', 'openai-codex', false]);
+  const rankedClaudex = decide(REAL, snapshotOf(REG), { kind: 'build', files: [], phase: 'first', named_lane: 'claudex' }, REG);
+  assert.deepEqual([rankedClaudex.lane, rankedClaudex.model, rankedClaudex.provider, rankedClaudex.ranked], ['claudex', 'gpt-6.2-sol', 'openai-codex', true]);
   const unlisted = decide(REAL, snapshotOf(REG), { kind: 'build', files: [], phase: 'first', named_lane: 'claudex', caller_model: 'gpt-9' }, REG);
   assert.equal(unlisted.refusal, 'no-model-for-class');
 });
@@ -133,7 +170,7 @@ test('the lint fails a lane list with a ranked model that has no evidence, no ch
   const lint = (mutate) => { const reg = clone(REG); mutate(reg); return lintTable(REAL, { ...INPUTS, registry: reg }).join('\n'); };
   assert.match(lint((reg) => { delete laneOf(reg, 'sonnet').models[0].evidence; }), /ranked model claude-sonnet-5-5 on lane sonnet has no evidence/);
   assert.match(lint((reg) => { delete laneOf(reg, 'opus').models[0].chains; }), /ranked model claude-opus-5-5 on lane opus is ranked for no chain/);
-  assert.match(lint((reg) => { laneOf(reg, 'antigravity-t3').models[0].chains = ['chief']; }), /gemini-4-neon on lane antigravity-t3 is ranked for chain chief, but the chain in routing-table.json does not run lane antigravity-t3/);
+  assert.match(lint((reg) => { laneOf(reg, 'antigravity-t3').models[0].chains = ['api']; }), /gemini-4-neon on lane antigravity-t3 is ranked for chain api, but the chain in routing-table.json does not run lane antigravity-t3/);
   assert.match(lint((reg) => { laneOf(reg, 'fable').models[0].model_class = 'none'; }), /row H9 asks for class top on the helper chain, and no ranked Claude model fills it/);
   assert.match(lint((reg) => { laneOf(reg, 'haiku').models[0].id = 'claude-haiku-9'; }), /alias haiku is claude-haiku-5-5, which lane haiku does not list/);
 });
@@ -152,14 +189,18 @@ test('G1 each lane provider equals the egress provider its harness descriptor ho
   assert.ok(checked >= 3, 'the claude, antigravity and codex descriptors are compared');
 });
 
-test('a local overlay cannot change the class, chains or evidence of a model', () => {
+test('a local overlay cannot change the class, class_efforts, bounds, chains or evidence of a model', () => {
   const local = { lanes: [{ id: 'antigravity-t3', models: [
-    { id: 'gemini-4-neon', model_class: 'top', chains: ['impl'], evidence: 'mine' },
+    { id: 'gemini-4-neon', model_class: 'top', class_efforts: { top: ['low'] }, chains: ['api'], evidence: 'mine' },
+    { id: 'gemini-4-hydrogen', denied_kinds: [] },
     { id: 'mine', model_class: 'top', chains: ['impl'], evidence: 'mine' },
   ] }] };
   const merged = laneOf(mergeLocalOverlay(REG, local), 'antigravity-t3').models;
   const neon = merged.find((m) => m.id === 'gemini-4-neon');
-  assert.deepEqual([neon.model_class, neon.chains, neon.evidence], ['deep', ['think'], 'decision 1328']);
+  assert.deepEqual([neon.model_class, neon.chains, neon.evidence], ['deep', ['impl', 'think', 'chief', 'helper'], 'decision 1328']);
+  assert.deepEqual(neon.class_efforts, { standard: ['medium', 'high'], deep: ['high', 'xhigh'] });
+  const hydrogen = merged.find((m) => m.id === 'gemini-4-hydrogen');
+  assert.ok(hydrogen.denied_kinds.includes('build'));
   const mine = merged.find((m) => m.id === 'mine');
   assert.equal(mine.model_class, undefined);
   assert.equal(rankedModels(mergeLocalOverlay(REG, local), 'antigravity-t3', 'top', 'impl').length, 0);
@@ -192,9 +233,39 @@ test('the lane guide holds the class table the lane list generates', () => {
   assert.ok(held, 'the marker pair is in the lane guide');
   assert.equal(`${held}\n`, classTable(REG, REAL.classes));
   const changed = clone(REG);
-  laneOf(changed, 'antigravity-t3').models[1].model_class = 'standard';
+  laneOf(changed, 'antigravity-t3').models[1].model_class = 'none';
   assert.notEqual(`${held}\n`, classTable(changed, REAL.classes));
   const cli = spawnSync(process.execPath, [join(HERE, '..', 'resolve.mjs'), '--class-table'], { encoding: 'utf8', env: { ...process.env, LANES_REGISTRY: join(HERE, '..', 'lanes.json') } });
   assert.equal(cli.status, 0, cli.stderr);
   assert.equal(cli.stdout, classTable(REG, REAL.classes));
+});
+
+test('multi-lane role-capability bar: standalone lanes, kind bounds, hooks leaf exclusion, and cross-family judge', () => {
+  const snap = snapshotOf(REG);
+  const codexBuild = decide(REAL, snap, { kind: 'build', named_lane: 'codex-t3' }, REG);
+  assert.deepEqual([codexBuild.lane, codexBuild.model, codexBuild.class], ['codex-t3', 'gpt-6.2-sol', 'standard']);
+
+  const codexUi = decide(REAL, snap, { kind: 'ui-implement', named_lane: 'codex-t3' }, REG);
+  assert.deepEqual([codexUi.lane, codexUi.model, codexUi.effort], ['codex-t3', 'gpt-6.1-terra', 'medium']);
+
+  const codexChief = decide(REAL, snap, { kind: 'chief', named_lane: 'codex-t3' }, REG);
+  assert.deepEqual([codexChief.lane, codexChief.model, codexChief.class, codexChief.effort], ['codex-t3', 'gpt-6.2-sol', 'deep', 'high']);
+
+  const agyChief = decide(REAL, snap, { kind: 'chief', named_lane: 'antigravity-t3' }, REG);
+  assert.deepEqual([agyChief.lane, agyChief.model, agyChief.class, agyChief.effort], ['antigravity-t3', 'gemini-4-carbon', 'deep', 'medium']);
+
+  const agyLeaf = decide(REAL, snap, { kind: 'extract', named_lane: 'antigravity-t3' }, REG);
+  assert.deepEqual([agyLeaf.lane, agyLeaf.model, agyLeaf.class, agyLeaf.effort], ['antigravity-t3', 'gemini-4-hydrogen', 'leaf', 'medium']);
+
+  const hooksLeaf = decide(REAL, snap, { kind: 'extract', files: ['.agents/hooks.json'], named_lane: 'codex-t3' }, REG);
+  assert.equal(hooksLeaf.refusal, 'kind-mismatch');
+
+  const spentSnap = snapshotOf(REG, { bank: { 'codex-t3': 'spent' } });
+  const spentStandalone = decide(REAL, spentSnap, { kind: 'build', named_lane: 'codex-t3' }, REG);
+  assert.equal(spentStandalone.refusal, 'bank-spent');
+
+  const crossJudge = decide(REAL, snap, { kind: 'judge', phase: 'first', delta_class: 'trust', head: 'abc1234', exclude_family: 'anthropic' }, REG);
+  assert.notEqual(crossJudge.provider, 'anthropic');
+  assert.equal(crossJudge.class, 'deep');
+  assert.equal(crossJudge.effort, 'high');
 });

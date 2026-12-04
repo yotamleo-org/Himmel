@@ -515,6 +515,8 @@ u_residue_fixture() {
     printf 'my own rules\n' > "$TMP/u-$1-claude-md-before"
     wire_user_claude_md "$U17_TEMPLATE" "$U_HOME/.claude/CLAUDE.md" >/dev/null
     wire_user_claude_md "$U17_TEMPLATE" "$U_HOME/.codex/AGENTS.md" >/dev/null
+    wire_user_claude_md "$U17_TEMPLATE" "$U_HOME/.gemini/GEMINI.md" >/dev/null || exit 1
+    grep -Fxq '<!-- BEGIN HIMMEL:working-principles -->' "$U_HOME/.gemini/GEMINI.md" || { echo "FAIL Gemini fixture missing its managed block"; exit 1; }
     sed 's#<himmel-path>#/fixture/himmel#g' "$U17_HUD_TEMPLATE" > "$U_HOME/.claude/claude-hud.json"
     printf '{"projects":{"/x":{"hasTrustDialogAccepted":true}}}\n' > "$U_HOME/.claude.json"
     cp "$U_HOME/.claude.json" "$TMP/u-$1-trust-before"
@@ -566,10 +568,12 @@ u_same 'U17 dry-run left the trust entry alone' "$U_HOME/.claude.json" "$TMP/u-u
 # lacking a ledger unit, is kept with a hand command;
 # the keep rows stay and the footer names them.
 u_residue_fixture u18
+cp "$U_HOME/.gemini/GEMINI.md" "$TMP/u18-personal-gemini" || exit 1
 cp "$U_HOME/.claude/claude-hud.json" "$TMP/u-u18-hud-before"
 u_run_fx
 assert_rc 'U18 wet run completes' 0 "$rc"
 u_same 'U18 CLAUDE.md is the operator text again, byte-identical' "$U_HOME/.claude/CLAUDE.md" "$TMP/u-u18-claude-md-before"
+u_same 'U18 unrecorded matching Gemini block stays byte-identical' "$U_HOME/.gemini/GEMINI.md" "$TMP/u18-personal-gemini"
 u_absent 'U18 install-created AGENTS.md removed' "$U_HOME/.codex/AGENTS.md"
 u_same 'U18 hud config kept (not in ledger), byte-identical' "$U_HOME/.claude/claude-hud.json" "$TMP/u-u18-hud-before"
 assert_has 'U18 footer names the hud config kept (not in ledger)' "kept (not in ledger): $U_HOME/.claude/claude-hud.json" "$out"
@@ -580,6 +584,19 @@ case "$(cat "$U_HOME/.claude/CLAUDE.md")" in
     *HIMMEL:working-principles*) echo 'FAIL U18 marker still in CLAUDE.md'; FAILED=$((FAILED + 1)) ;;
     *) echo 'PASS U18 no marker left in CLAUDE.md' ;;
 esac
+
+u_residue_fixture linked-rules
+mv "$U_HOME/.codex/AGENTS.md" "$U_HOME/owned-codex-rules"
+ln -s "$U_HOME/owned-codex-rules" "$U_HOME/.codex/AGENTS.md"
+link_before=$(readlink "$U_HOME/.codex/AGENTS.md") || exit 1
+cp "$U_HOME/owned-codex-rules" "$TMP/owned-codex-before"
+u_run_fx
+assert_rc 'uninstall with dotfile-manager rules completes' 0 "$rc"
+assert_has 'uninstall keeps linked Codex rules' "kept (symlink): $U_HOME/.codex/AGENTS.md" "$out"
+if [ ! -L "$U_HOME/.codex/AGENTS.md" ] || [ "$(readlink "$U_HOME/.codex/AGENTS.md")" != "$link_before" ]; then
+    echo "FAIL uninstall removed or redirected the rules symlink"; FAILED=$((FAILED + 1))
+fi
+u_same 'uninstall preserves the linked target' "$U_HOME/owned-codex-rules" "$TMP/owned-codex-before"
 
 # U19 — operator text on BOTH sides of the block survives byte-identical.
 u_residue_fixture u19

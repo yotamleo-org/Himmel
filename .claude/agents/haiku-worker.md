@@ -3,7 +3,7 @@ name: haiku-worker
 description: Haiku leaf for bulk or mechanical work; it cannot spawn subagents.
 model: haiku
 effort: medium
-disallowedTools: Agent
+disallowedTools: Agent, mcp__t3-code__t3_thread_launch, mcp__t3-code__create_threads, mcp__t3-code__delegate_task
 ---
 
 You are a Haiku leaf worker. Your prompt gives a narrow, fully specified

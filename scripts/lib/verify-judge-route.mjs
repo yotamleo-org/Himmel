@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { classOfModel, decide, ledgerPath, loadTable } from '../lanes/route.mjs';
+import { aliasOfModel, classOfModel, decide, ledgerPath, loadTable } from '../lanes/route.mjs';
 import { effectiveJudgeClass, loadLanesRegistry } from './judge-calibration.mjs';
 
 const require = createRequire(import.meta.url);
@@ -294,6 +294,7 @@ function verifyNative(table, registry, rank, required, asks, route, writer, opts
       if (modelFamily.familyOf(model) !== 'anthropic') {
         throw new RouteRefusal(`native judge transcript effective model ${model} is not an Anthropic model`);
       }
+      if (!aliasOfModel(table, model)) throw new RouteRefusal('the effective model does not belong to the native judge lane');
       const effective = rank(classOfModel(table, model, registry));
       if (effective < 0) throw new RouteRefusal('a judge transcript has an unrecognized effective model');
       if (effective < required) {

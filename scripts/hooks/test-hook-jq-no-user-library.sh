@@ -186,6 +186,7 @@ scripts/lib/go-gate.sh	pending	-	-
 scripts/lib/guard-empty-expansion.sh	pending	-	-
 scripts/lib/lane-grants.sh	pending	-	-
 scripts/lib/merge-block-alert.sh	pending	-	-
+scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
 scripts/lib/provenance-identity.sh	pending	-	-
 scripts/lib/provenance.sh	pending	-	-
 scripts/lib/qmd-bin.sh	pending	-	-
@@ -212,6 +213,7 @@ scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foregro
 scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision-number.sh:101
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
+scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39
 scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-caches-periodic.sh:98
@@ -774,7 +776,16 @@ done
     printf '#!%s\n' "$BASH_BIN"
     printf '%s\n' 'lib=$1 fn=$2'
     printf 'cmd=$(HOME=/dev/null "%s" -r ".tool_input.command // \\"\\"")\n' "$REAL_JQ"
-    printf '%s\n' '. "$lib"' '"$fn" "$cmd"'
+    printf '%s\n' '. "$lib"'
+    cat <<'DRIVER'
+if [ "$fn" = pr_head_reviewed ]; then
+    head=$(git rev-parse HEAD) || exit 1
+    printf '{"kind":"avail","status":"ok","head":"%s"}\n' "$head" > .git/cr-critic-scores.jsonl || exit 1
+    pr_head_reviewed "$PWD" "$PWD/.git" "$head" && printf "%s\n" reviewed
+else
+    "$fn" "$cmd"
+fi
+DRIVER
 } > "$T/fx/driver.sh"
 for tool in bash cat grep sed; do
     ln -s "$(type -P "$tool")" "$T/nojq/$tool"
