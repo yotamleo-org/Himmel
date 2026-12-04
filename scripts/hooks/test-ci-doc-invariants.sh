@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for the CI `doc-invariants` job.
 #
-# The job mirrors three himmel-dev pre-commit gates into CI so the committed
+# The job mirrors two himmel-dev pre-commit gates into CI so the committed
 # tree is validated by committed tooling. Those gates are pre-commit hooks:
 # each triggers off `git diff --cached` and exits 0 when its inputs are not
 # staged. A CI checkout's index is identical to HEAD, so WITHOUT the job's
@@ -91,24 +91,7 @@ case_gate() {
 }
 
 break_agents_md() {
-    printf '\n\nSTALE-MARKER-FOR-TEST\n' >> "$1/AGENTS.md"
-}
-
-break_debrand() {
-    CLAUDE_MD="$1/CLAUDE.md" DEBRAND_JSON="$1/scripts/agents-md/debrand.json" node -e '
-        const fs = require("fs");
-        const claude = process.env.CLAUDE_MD, table = process.env.DEBRAND_JSON;
-        const d = JSON.parse(fs.readFileSync(table, "utf8"));
-        const rules = d.rules || d;
-        let src = fs.readFileSync(claude, "utf8");
-        const live = rules
-            .map((r) => (r && (r.from !== undefined ? r.from : r[0])))
-            .filter((f) => typeof f === "string" && f && src.includes(f));
-        if (!live.length) { console.error("no live debrand rule to orphan"); process.exit(3); }
-        const out = src.split(live[0]).join("ORPHANED-FOR-TEST");
-        if (out === src) { console.error("debrand mutator was a no-op"); process.exit(4); }
-        fs.writeFileSync(claude, out);
-    '
+    head -c 5800 /dev/zero | tr '\0' x > "$1/AGENTS.md"
 }
 
 break_lanes() {
@@ -123,16 +106,11 @@ base="$tmpd/baseline"
 fresh_clone "$base"
 stage_tree "$base" >/dev/null 2>&1 || die "baseline stage_tree failed"
 check "pristine: agents-md-fresh passes"  0 "$(run_gate "$base" check-agents-md-fresh.sh)"
-check "pristine: debrand-coverage passes" 0 "$(run_gate "$base" check-debrand-coverage.sh)"
 check "pristine: lanes-inventory passes"  0 "$(run_gate "$base" check-lanes-inventory.sh)"
 
 echo
-echo "stale AGENTS.md (committed):"
-case_gate "stale AGENTS.md" check-agents-md-fresh.sh break_agents_md
-
-echo
-echo "orphaned debrand rule (committed):"
-case_gate "orphaned debrand rule" check-debrand-coverage.sh break_debrand
+echo "oversized AGENTS.md (committed):"
+case_gate "oversized AGENTS.md" check-agents-md-fresh.sh break_agents_md
 
 echo
 echo "lane inventory in CLAUDE.md prose (committed):"

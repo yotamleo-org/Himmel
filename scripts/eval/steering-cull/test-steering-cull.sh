@@ -84,6 +84,14 @@ eq "cost: the repo total leaves the ## graphify section out" "$(printf '%s' "$co
 d=json.load(sys.stdin); f=[x for x in d["files"] if x["file"]=="repo"][0]; print(f["baseline_bytes"])')" \
     "$(python3 -c 'import sys; t=open(sys.argv[1]).read(); print(len(t[:t.index("\n## graphify\n")].encode()))' "$HERE/fixtures/baseline/repo-CLAUDE.md")"
 
+portable_bytes=$(wc -c < "$HERE/../../../AGENTS.md" | tr -d ' ')
+portable_pair=$(python3 "$CULL" cost --sessions "$TMP/sessions" --json | python3 -c '
+import json, sys
+f = next(row for row in json.load(sys.stdin)["files"] if row["file"] == "AGENTS.md (codex)")
+print(f["baseline_bytes"], f["cut_bytes"])')
+eq "cost: both arms read the actual portable file" "$portable_pair" "$portable_bytes $portable_bytes"
+
+# --- the scorer ---
 mkraw() { python3 -c 'import json,sys; print(json.dumps({"type":"result","is_error":False,"result":sys.argv[1],"total_cost_usd":0.002,
   "usage":{"input_tokens":10,"cache_creation_input_tokens":1000,"cache_read_input_tokens":2000,"output_tokens":40}}))' "$1" >"$2"; }
 mkraw $'**ONE-WRITER**\nOne agent edits it.' "$TMP/raw1.json"

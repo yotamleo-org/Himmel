@@ -191,7 +191,7 @@
       "id": "s.cost",
       "source": {
         "file": "scripts/lanes/worker-pr-open.sh",
-        "line": 131,
+        "line": 153,
         "text": "if ! raw=$(\"$HERE/worker-burn.sh\" --profile \"$profile\""
       },
       "lane": "console",

@@ -139,15 +139,8 @@ repos:
         stages: [pre-commit]
 
       - id: agents-md-fresh
-        name: AGENTS.md must be regenerated from CLAUDE.md (himmel-dev only)
+        name: Root instruction files and AGENTS.md byte budget (himmel-dev only)
         entry: bash scripts/hooks/check-agents-md-fresh.sh
-        language: system
-        always_run: true
-        pass_filenames: false
-
-      - id: debrand-coverage
-        name: every debrand rule still matches CLAUDE.md (himmel-dev only)
-        entry: bash scripts/hooks/check-debrand-coverage.sh
         language: system
         always_run: true
         pass_filenames: false

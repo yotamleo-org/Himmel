@@ -65,6 +65,21 @@ _cmg_nwo_eq() {
     return "$rc"
 }
 
+_cmg_gh_env_matches_origin() {
+    local origin="$1" target="${GH_REPO:-}" host="${GH_HOST:-}"
+    if [ -z "$target" ]; then
+        [ -z "$host" ] || _cmg_nwo_eq "$host" "${origin%%/*}"
+        return
+    fi
+    case "$target" in
+        */*/*) ;;
+        *) target="${host:-github.com}/$target" ;;
+    esac
+    _cmg_canon_nwo "$target" && _cmg_nwo_eq "$_CMG_CANON" "$origin"
+}
+
+# _cmg_local_nwo — this clone's own <host>/<owner>/<name>, from origin. Empty
+# when there is no origin or it is unparseable. Handles both URL shapes:
 #   https://github.com/OWNER/NAME(.git)   git@github.com:OWNER/NAME(.git)
 _cmg_local_nwo() {
     local url

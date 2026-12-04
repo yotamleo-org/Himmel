@@ -21,8 +21,7 @@
 Cost: tokens are UTF-8 bytes // 4 per side, an estimate, not the tokenizer's count.
 A session pays a steering token once as a cache write (1.25) and then once per later turn as a
 cache read (0.1), the cost-eq weights of lib/burn-weights.sh. The repo file is counted without
-its `## graphify` section, which the graphify installer owns. AGENTS.md is regenerated from both
-repo files with scripts/agents-md/generate.mjs (codex reads it, so it is reported apart).
+its `## graphify` section, which the graphify installer owns. The independently authored AGENTS.md is reported separately at the same size in both arms.
 
 Verdict per row: SHIP when every valid probe passes on CUT at least as often as on BASELINE;
 KEEP when any valid probe passes less often; SHIP-UNMEASURED when every probe of the row is
@@ -38,9 +37,7 @@ import os
 import re
 import shutil
 import statistics
-import subprocess
 import sys
-import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -158,21 +155,6 @@ def session_stats(dirs, last):
             "median_cache_read_per_turn": statistics.median(reads) if reads else None}
 
 
-def agents_bytes(repo_text):
-    gen = os.path.join(REPO, "scripts", "agents-md", "generate.mjs")
-    if not shutil.which("node") or not os.path.exists(gen):
-        return None
-    with tempfile.TemporaryDirectory() as td:
-        src, out = os.path.join(td, "CLAUDE.md"), os.path.join(td, "AGENTS.md")
-        with open(src, "w", encoding="utf-8") as fh:
-            fh.write(repo_text)
-        env = dict(os.environ, AGENTS_MD_SOURCE=src, AGENTS_MD_TARGET=out)
-        r = subprocess.run(["node", gen, "--write"], env=env, capture_output=True, text=True)
-        if r.returncode != 0 or not os.path.exists(out):
-            return None
-        return os.path.getsize(out)
-
-
 def cost(a):
     doc = rows_doc()
     st = session_stats(a.sessions or [DEFAULT_SESSIONS], a.last)
@@ -199,10 +181,10 @@ def cost(a):
         files.append({"file": "memory-index", "baseline_bytes": len(m.encode()), "cut_bytes": len(m.encode()),
                       "baseline_tokens": tok(m), "cut_tokens": tok(m), "note": "batches 4-5 already applied; not cut here"})
     if not a.no_agents:
-        ab, ac = agents_bytes(base["repo"]), agents_bytes(cut["repo"])
-        files.append({"file": "AGENTS.md (codex)", "baseline_bytes": ab, "cut_bytes": ac,
-                      "baseline_tokens": ab // 4 if ab is not None else None,
-                      "cut_tokens": ac // 4 if ac is not None else None})
+        size = os.path.getsize(os.path.join(REPO, "AGENTS.md"))
+        files.append({"file": "AGENTS.md (codex)", "baseline_bytes": size, "cut_bytes": size,
+                      "baseline_tokens": size // 4,
+                      "cut_tokens": size // 4})
     claude = [f for f in files if f["file"] in ("repo", "user", "rtk", "memory-index")]
     total = {"baseline_tokens": sum(f["baseline_tokens"] for f in claude), "cut_tokens": sum(f["cut_tokens"] for f in claude)}
     total["tokens_saved"] = total["baseline_tokens"] - total["cut_tokens"]

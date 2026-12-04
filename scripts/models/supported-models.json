@@ -60,7 +60,6 @@
     { "id": "gpt-6-luna",    "family": "gpt", "line": "gpt:luna",  "version": "6",   "status": "current" },
     { "id": "gemini-4-neon",     "family": "gemini", "line": "gemini:neon",     "version": "4",   "status": "current" },
     { "id": "gemini-4-carbon",   "family": "gemini", "line": "gemini:carbon",   "version": "4",   "status": "current" },
-    { "id": "gemini-4-argon",    "family": "gemini", "line": "gemini:argon",    "version": "4",   "status": "current" },
     { "id": "gemini-4-hydrogen", "family": "gemini", "line": "gemini:hydrogen", "version": "4",   "status": "current" },
     { "id": "gemini-3.8-flash",  "family": "gemini", "line": "gemini:flash",    "version": "3.8", "status": "current" },
     { "id": "deepseek-flash",    "family": "deepseek", "line": "deepseek:flash", "version": null, "status": "current", "priced": false }

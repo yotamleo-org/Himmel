@@ -84,7 +84,6 @@ packaging/aur/test-pkgbuild.sh	mktemp	1
 scripts/_new-worktree.sh	errexit	1
 scripts/adopt.sh	errexit	1
 scripts/adopt.sh	mktemp	1
-scripts/agents-md/test-generate.sh	mktemp	1
 scripts/check-ci.sh	mktemp	1
 scripts/check-marketplace-source-hermetic.sh	errexit	1
 scripts/check-marketplace-source-hermetic.sh	mktemp	2
@@ -397,8 +396,6 @@ scripts/hooks/check-cr-before-push.sh	errexit	1
 scripts/hooks/check-cr-marker-on-pr-create.sh	errexit	1
 scripts/hooks/check-cr-marker-on-pr-create.sh	gnu-flag	1
 scripts/hooks/check-cr-marker-on-pr-create.sh	regex-class	1
-scripts/hooks/check-debrand-coverage.sh	errexit	1
-scripts/hooks/check-debrand-coverage.sh	mktemp	1
 scripts/hooks/check-doc-guard.sh	errexit	1
 scripts/hooks/check-fail-open-lint.sh	errexit	1
 scripts/hooks/check-graph-artifact-branch.sh	errexit	1

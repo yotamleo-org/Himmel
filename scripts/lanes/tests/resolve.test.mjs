@@ -64,9 +64,9 @@ test('T3 thread lanes resolve without headless dispatch recipes', () => {
   assert.equal(models['gemini-4-carbon'].model_class, 'deep');
   assert.equal(models['gemini-4-hydrogen'].model_class, 'standard');
   for (const id of ['gemini-4-argon', 'gemini-3.8-flash']) {
-    assert.equal(models[id].model_class, 'none', `${id} remains unranked`);
+    assert.equal(models[id], undefined, `${id} is retired from consumer Antigravity/T3`);
   }
-  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-4-hydrogen', 'gemini-3.8-flash'];
+  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'];
   const claudeIds = ['claude-opus-5-5', 'claude-sonnet-5-5'];
   for (const id of [...geminiIds, ...claudeIds]) assert.ok(models[id], `${id} is on the antigravity-t3 lane`);
   for (const id of [...geminiIds, ...claudeIds]) {
@@ -90,13 +90,17 @@ test('T3 thread lanes resolve without headless dispatch recipes', () => {
   ]);
 });
 test('LN1 antigravity-t3-design row: t3-thread, no models/quota/dispatch, instance from antigravity-profiles.sh --list', () => {
-  assert.ok(resolveLanes(REG, ctx({ paths: ['agy'] })).some((l) => l.id === 'antigravity-t3-design'), 'resolves with agy on PATH');
-  assert.ok(!resolveLanes(REG, ctx()).some((l) => l.id === 'antigravity-t3-design'), 'does not resolve without agy');
-  const row = REG.lanes.find((l) => l.id === 'antigravity-t3-design');
-  assert.equal(row.class, 't3-thread');
-  for (const key of ['models', 'quota', 'dispatch', 'effort_map', 'provider', 'laneOf']) {
-    assert.equal(row[key], undefined, `the designer row carries no ${key}`);
+  for (const laneId of ['antigravity-t3-design', 'antigravity-t3-creative']) {
+    assert.ok(resolveLanes(REG, ctx({ paths: ['agy'] })).some((l) => l.id === laneId), `${laneId} resolves with agy on PATH`);
+    assert.ok(!resolveLanes(REG, ctx()).some((l) => l.id === laneId), `${laneId} does not resolve without agy`);
+    const row = REG.lanes.find((l) => l.id === laneId);
+    assert.equal(row.class, 't3-thread');
+    for (const key of ['models', 'quota', 'dispatch', 'effort_map', 'provider', 'laneOf']) {
+      assert.equal(row[key], undefined, `${laneId} carries no ${key}`);
+    }
   }
+  const row = REG.lanes.find((l) => l.id === 'antigravity-t3-design');
+  const creativeRow = REG.lanes.find((l) => l.id === 'antigravity-t3-creative');
   const bin = makeTmpDir('lanes-ln1-bin-');
   writeFileSync(join(bin, 'agy'), '#!/bin/sh\n');
   chmodSync(join(bin, 'agy'), 0o755);
@@ -107,15 +111,19 @@ test('LN1 antigravity-t3-design row: t3-thread, no models/quota/dispatch, instan
   const line = text.split('\n').find((l) => l.startsWith(`- ${row.label} `));
   assert.ok(line, 'the designer row renders in /lanes text');
   assert.ok(line.includes('[t3 instance: antigravity_design]'), line);
+  const creativeLine = text.split('\n').find((l) => l.startsWith(`- ${creativeRow.label} `));
+  assert.ok(creativeLine && creativeLine.includes('[t3 instance: antigravity_creative]'), creativeLine);
   const home = makeTmpDir('lanes-ln1-home-');
   const listed = spawnSync(BASH_BIN, [join(TEST_DIR, '..', '..', 't3', 'antigravity-profiles.sh'), '--list'], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH, HOME: home },
   });
   assert.equal(listed.status, 0, listed.stderr);
-  const m = /^antigravity_(.+)$/.exec(row.t3Instance ?? '');
-  assert.ok(m, `t3Instance is antigravity_<p>: ${row.t3Instance}`);
-  assert.ok(listed.stdout.split('\n').includes(m[1]), `--list prints ${m[1]}`);
+  for (const r of [row, creativeRow]) {
+    const m = /^antigravity_(.+)$/.exec(r.t3Instance ?? '');
+    assert.ok(m, `t3Instance is antigravity_<p>: ${r.t3Instance}`);
+    assert.ok(listed.stdout.split('\n').includes(m[1]), `--list prints ${m[1]}`);
+  }
 });
 test('buildCtx pathHas does a real PATH lookup (follow-through)', () => {
   const bin = makeTmpDir('lanes-bin-');

@@ -361,6 +361,7 @@ if [ -f "$L" ]; then
     }
     block_snap_check user-claude-md
     block_snap_check user-agents-md
+    block_snap_check user-gemini-md
 else
     check ledger ledger FAIL ledger-exists "no provenance.jsonl after install"
     : >"$D/ledger-paths.txt"

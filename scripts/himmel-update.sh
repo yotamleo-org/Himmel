@@ -3476,23 +3476,12 @@ report_dependency_readiness() {
     return 0
 }
 
-backfill_user_claude_md() {
-    local lib="$ROOT/scripts/lib/user-claude-md.sh"
-    local template="$ROOT/docs/setup/user-scope-claude-md-template.md"
-
-    echo ""
-    echo "==> working-principles backfill"
-    if [ ! -f "$lib" ]; then echo "    skip: user-claude-md.sh not found."; return 0; fi
-    if [ ! -f "$template" ]; then echo "    skip: user-scope-claude-md-template.md not found."; return 0; fi
-    # shellcheck source=scripts/lib/user-claude-md.sh
-    # shellcheck disable=SC1091
-    . "$lib"
-    wire_user_claude_md "$template" "$HOME/.claude/CLAUDE.md" || true
-    wire_user_claude_md "$template" "$HOME/.codex/AGENTS.md" || true
-    echo "    checked ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md (idempotent: appends the himmel block when absent, refreshes it in place when present)."
-    return 0
-}
-
+# ─── bus state directories ────────────────────────────────────
+# himmel-bus's store.busRoot() creates $XDG_STATE_HOME/himmel and himmel/bus on
+# first use; this is the belt-and-braces so a station has the
+# private directories before any bus use. Idempotent: only a directory this
+# call creates is made 0700 — an existing one is left exactly as it is.
+# Best-effort, never fails the update.
 ensure_bus_state_dirs() {
     local state="${XDG_STATE_HOME:-}" d
     case "$state" in /*) ;; *) state="$HOME/.local/state" ;; esac
@@ -3529,7 +3518,6 @@ report_toolchain apply
 sync_probe_tools apply || true
 report_guardrail_block
 report_dependency_readiness
-backfill_user_claude_md
 ensure_bus_state_dirs
 report_qmd_daemon_restart
 report_drift apply

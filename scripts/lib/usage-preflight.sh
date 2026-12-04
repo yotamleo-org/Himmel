@@ -806,7 +806,7 @@ if [ "$LANE" = openrouter ]; then
   emit PROCEED
 fi
 
-if [ "$LANE" = antigravity-t3 ] || [ "$LANE" = antigravity-t3-design ]; then
+if [ "$LANE" = antigravity-t3 ] || [ "$LANE" = antigravity-t3-design ] || [ "$LANE" = antigravity-t3-creative ]; then
   _agy_bank=""
   if command -v jq >/dev/null 2>&1; then
     _agy_bank="$(jq -r --arg m "${CADENCE_USAGE_MODEL:-}" '.lanes[] | select(.id == "antigravity-t3") | .models[]? | select(.id == $m) | .quota.bank // empty' "$REPO/scripts/lanes/lanes.json" 2>/dev/null)" || _agy_bank=""

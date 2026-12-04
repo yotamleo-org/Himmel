@@ -152,10 +152,20 @@ head_branch=""
 head_from_short=0
 long_head=""
 repo_nwo=""
-set -f
-# shellcheck disable=SC2086  # intentional word-splitting of the command
-set -- $cmd
-set +f
+# Disable pathname expansion before the unquoted split: we want word-splitting
+# of $cmd into argv, but NOT glob expansion — a title like `--title "fix *.md"`
+# must not expand `*.md` against the cwd and inject spurious tokens.
+# shellcheck disable=SC1091
+if [ -r "${BASH_SOURCE[0]%/*}/../lib/lane-grants.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/lane-grants.sh" \
+    && _lane_grant_argv_into "$cmd" && [ "${_LANE_ARGV[0]:-} ${_LANE_ARGV[1]:-} ${_LANE_ARGV[2]:-}" = 'gh pr create' ] \
+    && _lane_shape_pr "${_LANE_ARGV[@]}"; then
+    set -- --head "$_LANE_HEAD"
+else
+    set -f
+    # shellcheck disable=SC2086  # retain legacy handling for other gh forms
+    set -- $cmd
+    set +f
+fi
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --head=*) head_branch="${1#--head=}"; head_from_short=0; long_head="$head_branch" ;;

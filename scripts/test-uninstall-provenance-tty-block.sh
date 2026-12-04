@@ -197,11 +197,15 @@ T67C="$HOME/.claude/CLAUDE.md"
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
 T67A="$HOME/.codex/AGENTS.md"
 seed_block "$T67C"; seed_block "$T67A"
+seed_block "$HOME/.gemini/GEMINI.md"
+check "Gemini block records its own manifest row" \
+  "$(jq -r 'select(.kind=="block") | .manifest_row' "$HIMMEL_PROVENANCE_DIR/provenance.jsonl" | tail -1)" "user-gemini-md"
 run_uninstall_fx "${BLK_UNINSTALL_ARGS[@]}" >/dev/null 2>&1; rc67=$?
 check "RED67: exits 0" "$rc67" "0"
 check "RED67: CLAUDE.md install created is gone" "$([ -e "$T67C" ] && echo present || echo gone)" "gone"
+check "Gemini file created by install is removed" "$([ -e "$HOME/.gemini/GEMINI.md" ] && echo present || echo gone)" "gone"
 check "RED67: AGENTS.md install created is gone" "$([ -e "$T67A" ] && echo present || echo gone)" "gone"
-check "RED67: an outcome row per block, both removed:ours" "$(block_outcomes)" "removed:ours removed:ours"
+check "RED67: an outcome row per block, all removed:ours" "$(block_outcomes)" "removed:ours removed:ours removed:ours"
 
 echo "==== RED67b (S2d): a block appended to the user's file is stripped, the user's bytes come back exactly ===="
 new_case red67b

@@ -41,7 +41,7 @@ git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm base
 BASE="$(git -C "$TMP/repo" rev-parse HEAD)"
 
 echo "1. acceptance tests discriminate (fixture RED, reference GREEN)"
-for task in shell-red-green doc-plus-code hook-refusal finding-verify cr-fix class-sweep guard-cmd dispatch-chores; do
+for task in shell-red-green doc-plus-code hook-refusal finding-verify cr-fix class-sweep guard-cmd dispatch-chores pstack-reframe-10944 pstack-sharpen-12030; do
   wt="$TMP/acc-$task"
   git -C "$TMP/repo" worktree add -q --detach "$wt" "$BASE"
   fix="$(bash "$RUN" materialize "$task" "$wt")"
@@ -53,6 +53,37 @@ for task in shell-red-green doc-plus-code hook-refusal finding-verify cr-fix cla
   if bash "$HERE/tasks/$task/accept.sh" "$wt" "$fix" >"$TMP/acc-$task.green" 2>&1; then
     ok "$task: accept passes on the reference"
   else bad "$task: accept fails on the reference: $(grep FAIL "$TMP/acc-$task.green" | tr '\n' ';')"; fi
+  if [ "$task" = pstack-sharpen-12030 ]; then
+    if ! jq '.methods |= map(.inputs=["unspecified"] | .outputs=["look at it"])' "$wt/lq-work/refinement.json" > "$TMP/shallow.json" ||
+       ! cp "$TMP/shallow.json" "$wt/lq-work/refinement.json"; then
+      bad "$task: shallow control setup failed"; continue
+    fi
+    if bash "$HERE/tasks/$task/accept.sh" "$wt" "$fix" >"$TMP/acc-$task.shallow" 2>&1; then
+      bad "$task: accepts superficial methods"
+    elif grep -q '^FAIL concrete-methods$' "$TMP/acc-$task.shallow"; then
+      ok "$task: rejects superficial methods"
+    else bad "$task: shallow control did not exercise the methods check"; fi
+    if ! bash "$RUN" materialize "$task" "$wt" --reference >/dev/null ||
+       ! jq '.proof.base="pass" | .proof.reference="fail"' "$wt/lq-work/refinement.json" > "$TMP/reversed.json" ||
+       ! cp "$TMP/reversed.json" "$wt/lq-work/refinement.json"; then
+      bad "$task: reversed control setup failed"; continue
+    fi
+    if bash "$HERE/tasks/$task/accept.sh" "$wt" "$fix" >"$TMP/acc-$task.reversed" 2>&1; then
+      bad "$task: accepts reversed outcomes"
+    elif grep -q '^FAIL red-green-controls$' "$TMP/acc-$task.reversed"; then
+      ok "$task: rejects reversed outcomes"
+    else bad "$task: reversed control did not exercise the proof check"; fi
+    if ! bash "$RUN" materialize "$task" "$wt" --reference >/dev/null ||
+       ! jq '.proof.evidence[1]="unproduced artifact"' "$wt/lq-work/refinement.json" > "$TMP/unproven.json" ||
+       ! cp "$TMP/unproven.json" "$wt/lq-work/refinement.json"; then
+      bad "$task: unproduced artifact control setup failed"; continue
+    fi
+    if bash "$HERE/tasks/$task/accept.sh" "$wt" "$fix" >"$TMP/acc-$task.unproven" 2>&1; then
+      bad "$task: accepts unproduced proof artifact"
+    elif grep -q '^FAIL independent-artifacts$' "$TMP/acc-$task.unproven"; then
+      ok "$task: rejects unproduced proof artifact"
+    else bad "$task: unproduced artifact control did not exercise the proof check"; fi
+  fi
 done
 
 mkdir -p "$TMP/bin" "$TMP/projects/p"

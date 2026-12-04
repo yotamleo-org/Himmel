@@ -72,7 +72,10 @@ assert_empty() {
 
 CODEX_ONLY="block-terminal-write-fence.sh end-session-wiki.sh"
 
-CODEX_PORTED="peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh guard-t3-thread-tools.sh block-t3code-unwatch-open-pr.sh"
+# Claude-side guards that MUST also be wired on Codex. The checks above run only
+# from Codex to Claude, so a guard never ported to Codex would pass them silently.
+#   peer-taint-*.sh : a session that read peer text is restricted on either harness.
+CODEX_PORTED="peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh guard-t3-thread-tools.sh guard-t3-route.sh block-t3code-unwatch-open-pr.sh"
 
 CLAUDE_END_ONLY=(
   run-node.sh
@@ -325,6 +328,10 @@ mcp_chain_deny "Codex MCP chain denies unwatch on OPEN PR (block-t3code-unwatch-
 mcp_chain_deny "Codex MCP chain denies a Codex-spelled bypass launch (guard-t3-thread-tools)" "mcp__t3_code__t3_thread_launch" '{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}' "carries a himmel bypass flag"
 mcp_chain_deny "Codex MCP chain denies a Codex-spelled -chief title (guard-t3-thread-tools)" "mcp__t3_code__t3_thread_update" '{"action":"rename","title":"ops-chief"}' "chief-shaped"
 mcp_chain_deny "Codex MCP chain denies a direct-server bypass delegate_task (guard-t3-thread-tools)" "mcp__t3_code_direct__delegate_task" '{"task":"x","target":{"providerInstanceId":"claudeBypass"}}' "carries a himmel bypass flag"
+mcp_chain_deny "Codex MCP chain denies an off-route codex launch (guard-t3-route)" "mcp__t3_code__t3_thread_launch" '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"codex","model":"gpt-6.2-astra","options":[{"id":"reasoningEffort","value":"high"}]}}' "gpt-6.2-sol"
+mcp_chain_deny "Codex MCP chain denies an unrouted delegate_task (guard-t3-route)" "mcp__t3-code__delegate_task" '{"task":"do work","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}' "has no route"
+
+mcp_chain_deny "Codex MCP chain denies Carbon on Grok (guard-t3-route)" "mcp__t3_code__t3_thread_launch" '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}' "Grok provider uses Grok models (grok-*) only"
 
 if [ "$fails" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $fails case(s) failed"; exit 1

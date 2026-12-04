@@ -1754,6 +1754,15 @@ if [ "${pr_count:-0}" -eq 1 ]; then
     pr_num="${pr_lookup%% *}"
     pr_head="${pr_lookup##* }"
 fi
+record_carry_row() {
+    if ! bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
+        --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)"; then
+        echo "clear-cr-marker: could not record the carried review for $tip; keeping the marker. Repair the ledger and retry." >&2
+        audit "REFUSED reason=carry-row-write-failed branch=$branch sha=$tip"
+        return 1
+    fi
+    carry_row_written=1
+}
 if [ -n "$pr_num" ]; then
     if [ "$pr_head" != "$tip" ]; then
         echo "clear-cr-marker: PR #$pr_num is at ${pr_head:0:8} but the marker certifies ${tip:0:8} — the PR does not propose the reviewed code. Push this HEAD (or re-run /pr-check on the PR head). Refusing." >&2
@@ -1766,12 +1775,7 @@ if [ -n "$pr_num" ]; then
         exit 16
     fi
     if [ "$carry_merge_forward" -eq 1 ] && [ "$DRY_RUN" -ne 1 ]; then
-        if bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
-            --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)" >/dev/null 2>&1; then
-            carry_row_written=1
-        else
-            echo "clear-cr-marker: WARNING: could not record the carry row for ${tip:0:8} before check-ci; its CR-FIRST check may hold." >&2
-        fi
+        record_carry_row || exit 14
     fi
     ci_rc=0
     ci_capture=$(mktemp 2>/dev/null || true)
@@ -1928,6 +1932,22 @@ if [ "$now_lock_owner" != "$lock_owner" ]; then
     exit 13
 fi
 
+# CLAIM, then delete. Everything above is still
+# check-then-act: a verification followed by an unlink leaves a gap, and no
+# lock closes it — a process starved past the TTL loses the lock between the
+# two, and the resumed unlink would delete whatever marker is at the path by
+# then. Renaming first removes the gap instead of narrowing it: the unlink
+# operates on the bytes it claimed, so what is deleted is provably the marker
+# this run certified, and a marker written concurrently lands at the now-free
+# path and SURVIVES (a surviving marker only ever BLOCKS `gh pr create`, which
+# is the fail-closed direction).
+#
+# The window the claim opens — the canonical path is empty between the rename
+# and the delete-or-restore — is closed on the way out by restore_marker_claim
+# above, on every exit path AND on INT/TERM/HUP.
+if [ "$review_head" != "$tip" ] && [ "$carry_row_written" -ne 1 ]; then
+    record_carry_row || exit 14
+fi
 _pending_claim="$marker.clearing.$$"
 rm -f "$_pending_claim"
 if ! mv "$marker" "$_pending_claim" 2>/dev/null; then
@@ -1949,11 +1969,6 @@ if ! rm -f "$marker_claim"; then
     exit 12
 fi
 marker_claim=""
-if [ "$review_head" != "$tip" ] && [ "$carry_row_written" -ne 1 ]; then
-    bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
-        --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)" >/dev/null 2>&1 \
-        || echo "clear-cr-marker: WARNING: could not record the status=ok ledger row for ${tip:0:8}; ready-check item 4 will read it as missing." >&2
-fi
 if [ "$stale_marker" -eq 1 ]; then
     echo "clear-cr-marker: WARNING: stale marker ${marker_sha:0:8} cleared only because the ledger gates certified the current tip ${tip:0:8}." >&2
     audit "CLEARED reason=stale-marker-superseded-by-ledger-at-tip branch=$branch marker_sha=$marker_sha tip=$tip responders=$responders${pr_num:+ pr=#$pr_num}${carry_audit:-}${clear_basis:-}"

@@ -8,6 +8,7 @@
 # own process cwd (the #975 lesson). No network — the external-write cases are
 # classified by command text alone.
 set -uo pipefail
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 GUARD="$HOOKS/block-terminal-write-fence.sh"
@@ -197,6 +198,11 @@ git init -q -b main "$LGP"
 git -C "$LGP" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
 git -C "$LGP" remote add origin 'https://github.com/acme/fixture.git'
 git -C "$LGP" worktree add -q -b feat/x "$LGW"
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$LGW" rev-parse HEAD)" > "$LGP/.git/cr-critic-scores.jsonl"
+PR_FIXTURE_GIT=$(command -v git) || exit 1
+export PR_FIXTURE_GIT
+export PR_FIXTURE_REMOTE="$LGP"
+export PATH="$HOOKS/../tests/pr-origin-bin:$PATH"
 LG_ALL='["git-push-branch","gh-pr-create","net-read","manage-task-own"]'
 lg_cfg() { printf '%s\n' "$1" > "$LGC"; chmod 600 "$LGC"; }
 lg_codex() {
@@ -350,6 +356,26 @@ for c in 'git push origin main' 'git push -f origin feat/x' 'git push origin fea
     'gh pr create --head feat/x --title T --web'; do
     lg "A3 grants on, floor: $c" block "$c" "$LGW" antigravity
 done
+lg_cfg '{"lane_grants":{"codex":["git-push-branch","gh-pr-create"]},"lane_grants_origin":"github.com/acme/fixture"}'
+lg "M1 multiline PR body with fence keywords inside quotes allowed" allow \
+    $'gh pr create -H feat/x -t \'fix: title\' -b \'## Summary\ngit push origin main\ngit config url.x.insteadOf y\ncurl https://evil.example/x\n> markdown quote\''
+lg "M2 multiline PR title still denied" block \
+    $'gh pr create -H feat/x -t \'bad\ntitle\' -b ok'
+lg_err() {
+    local json rc
+    json=$(jq -cn --arg c "$1" --arg d "${2:-$LGW}" --arg l "${3:-codex}" \
+        '{tool_name:"Bash",tool_input:{command:$c},cwd:$d,himmel_lane:$l}')
+    LG_ERR=$(printf '%s' "$json" | env HOME="$LGH" XDG_CONFIG_HOME="$LGH/.config" CLAUDE_PROJECT_DIR="$LGP" bash "$GUARD" 2>&1 >/dev/null); rc=$?
+    if [ "$rc" = 2 ]; then ok "$4 (exit 2)"; else bad "$4 — expected exit 2 got $rc"; fi
+}
+lg_err 'git push' "$LGW" codex "D1 bare git push denied"
+case "$LG_ERR" in *'git push -u origin feat/x'*) ok "D1 bare push names exact granted push" ;; *) bad "D1 bare push message ($LG_ERR)" ;; esac
+lg_err 'gh pr create --fill' "$LGW" codex "D2 pr create without -H denied"
+case "$LG_ERR" in *'gh pr create -H feat/x'* ) ok "D2 pr create names exact granted shape" ;; *) bad "D2 pr create message ($LG_ERR)" ;; esac
+lg_err 'gh pr merge 1' "$LGW" codex "D3 pr merge denied"
+case "$LG_ERR" in *'gh pr create -H'*) bad "D3 merge must not suggest pr create ($LG_ERR)" ;; *'report READY'*) ok "D3 merge directs worker to report READY" ;; *) bad "D3 merge message ($LG_ERR)" ;; esac
+lg_err 'git push origin feat/x' "$LGW" antigravity "D4 ungranted antigravity push denied"
+case "$LG_ERR" in *'CODEX_EXTERNAL_WRITES_OK'*) bad "D4 antigravity message must not advertise *_OK ($LG_ERR)" ;; *'lane_grants.antigravity'*) ok "D4 antigravity message names lane_grants.antigravity" ;; *) bad "D4 antigravity message ($LG_ERR)" ;; esac
 rm -f "$LGC"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

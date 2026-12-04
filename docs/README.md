@@ -36,7 +36,7 @@ Map of the `docs/` tree. New here? Start at **[getting-started.md](getting-start
 - [setup/vm-mode.md](setup/vm-mode.md) — `vm.mode`: how "VM proof first" is satisfied.
 - [setup/cloud-environment.md](setup/cloud-environment.md) — from nothing to a working `claude --cloud` session.
 - [setup/operator-profile-tbd-delta.md](setup/operator-profile-tbd-delta.md) — what the operator's reference machine runs beyond a fresh install.
-- [setup/user-scope-claude-md-template.md](setup/user-scope-claude-md-template.md) — the working-principles block `adopt.sh` appends to `~/.claude/CLAUDE.md`.
+- [setup/user-scope-claude-md-template.md](setup/user-scope-claude-md-template.md) — the optional Claude, Codex and Gemini working principles installed with `--scope user --with-user-rules`.
 
 ## Daily use & reference
 

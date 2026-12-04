@@ -175,6 +175,12 @@ rc=0; out=$(i6_go 2>&1) || rc=$?
 check "I6 unrouted: a routed GO beside an unrouted GO must still verify its own route" "$rc" 5
 printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$I6_TRANSCRIPT"
 
+printf '{"type":"assistant","message":{"model":"gpt-6.2-astra"}}\n' > "$I6_TRANSCRIPT"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "a model ranked on a different lane cannot attest a native judge session" "$rc" 5
+contains "refusal names the evidence mismatch" "$out" "native judge lane"
+printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$I6_TRANSCRIPT"
+
 LANE_ROOT="$tmp/i6-lane"
 LANE_DIR="$LANE_ROOT/$VSCOPE/verdicts/lane-pr77"; mkdir -p "$LANE_DIR"
 printf "# VERDICT lane-pr77 - lane\n\nwriter-session: %s\n\n## Verdict\n\n**GO** for head \`%s\`.\n\npr: 77\nmodel: opus\neffort: high\nroute_id: 0123456789ab\nlane-rubric: R1-R4\n\nreason\n" \

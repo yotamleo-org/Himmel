@@ -196,8 +196,9 @@ w1_writer git-hooks "PENDING(no writer found; gap predates S6, unfiled)"
 w1_writer git-hook-backups "PENDING(no writer found; gap predates S6, unfiled)"
 w1_writer user-settings scripts/lib/wire-statusline.sh:scripts/lib/wire-handover-dir.sh:scripts/lib/wire-himmel-repo.sh:scripts/lib/wire-luna-vault.sh:scripts/lib/wire-pretooluse-hooks.sh
 w1_writer project-settings scripts/lib/wire-statusline.sh:scripts/lib/wire-handover-dir.sh:scripts/lib/wire-himmel-repo.sh:scripts/lib/wire-luna-vault.sh:scripts/lib/wire-pretooluse-hooks.sh
-w1_writer user-claude-md "PENDING(no writer found; gap predates S6, unfiled)"
-w1_writer user-agents-md "PENDING(no writer found; gap predates S6, unfiled)"
+w1_writer user-claude-md scripts/lib/user-claude-md.sh
+w1_writer user-agents-md scripts/lib/user-claude-md.sh
+w1_writer user-gemini-md scripts/lib/user-claude-md.sh
 w1_writer hud-config scripts/lib/wire-statusline.sh
 w1_writer phi-roots scripts/himmelctl/bin.js
 w1_writer graphify-wiring "PENDING(design doc D5 — separate ticket, not yet filed)"

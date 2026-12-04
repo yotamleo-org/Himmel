@@ -213,7 +213,7 @@ load_manifest() {
       user-settings)    _want="settings path 6" ;;
       project-settings) _want="settings path 6" ;;
       user-claude-md)   _want="file path 6" ;;
-      user-agents-md)   _want="file path 6" ;;
+      user-agents-md|user-gemini-md) _want="file path 6" ;;
       hud-config)       _want="file path 6" ;;
       workspace-trust)  _want="file path 6" ;;
       marketplaces)     _want="marketplaces - 7" ;;
@@ -288,6 +288,7 @@ _ix_hbak=$(m_index git-hook-backups) || exit 2
 _ix_mkt=$(m_index marketplaces) || exit 2
 _ix_ucm=$(m_index user-claude-md) || exit 2
 _ix_uam=$(m_index user-agents-md) || exit 2
+_ix_ugm=$(m_index user-gemini-md) || exit 2
 _ix_hud=$(m_index hud-config) || exit 2
 _ix_trust=$(m_index workspace-trust) || exit 2
 _ix_qmd=$(m_index qmd-fork) || exit 2
@@ -1212,7 +1213,7 @@ else
   else
     echo "     keep current-project settings (manifest class ${M_CLASS[$_ix_pset]})"
   fi
-  for _ix2 in "$_ix_ucm" "$_ix_uam"; do
+  for _ix2 in "$_ix_ucm" "$_ix_uam" "$_ix_ugm"; do
     if class_removes "$_ix2"; then
       echo "     and strip himmel's working-principles block from $(m_path "$_ix2") (your own text untouched)"
     else
@@ -1254,7 +1255,7 @@ for _mi in "${!M_ID[@]}"; do
       elif class_removes "$_mi"; then
         _disp="REMOVE"
         [ "${M_ID[$_mi]}" = "git-hook-backups" ] && _disp="RESTORE"
-        case "${M_ID[$_mi]}" in user-claude-md|user-agents-md) _disp="STRIP " ;; esac
+        case "${M_ID[$_mi]}" in user-claude-md|user-agents-md|user-gemini-md) _disp="STRIP " ;; esac
       else _disp="KEEP  "; fi ;;
   esac
   _mp=$(m_path "$_mi")
@@ -2341,9 +2342,17 @@ unwire_user_files() {
   local _ix _p _dry=0 _probe_rc _hud_units _hu _hud_legacy _hud_sl_still_wired _block_unit _trust_units _tu _ext_rc _ext_text _tpl_file _tpl_text
   local _hud_legacy_unit _hud_legacy_backup _hud_legacy_args
   [ "$DRY_RUN" -eq 1 ] && _dry=1
-  for _ix in "$_ix_ucm" "$_ix_uam" "$_ix_hud" "$_ix_trust"; do
+  for _ix in "$_ix_ucm" "$_ix_uam" "$_ix_ugm" "$_ix_hud" "$_ix_trust"; do
+    # A failure on one file halts the step: never edit the next file after it.
     [ "$HALTED" -eq 0 ] || return 0
     _p="$(m_path "$_ix")"
+    case "$_ix" in
+      "$_ix_ucm"|"$_ix_uam"|"$_ix_ugm")
+        if [ -L "$_p" ] || [ -L "${_p%/*}" ]; then
+          echo "  kept (symlink): $_p"
+          continue
+        fi ;;
+    esac
     if ! class_removes "$_ix"; then
       echo "  kept (manifest class ${M_CLASS[$_ix]}): $_p"
       continue
@@ -2453,6 +2462,18 @@ EOF
         fi
         continue
       fi
+      if [ "$_ix" = "$_ix_ugm" ]; then
+        if [ -f "$_p" ]; then
+          echo "  kept (no Gemini install record): $_p"
+        fi
+        continue
+      fi
+      # No install record for this block (an install from before S2d, a
+      # Windows install, a ledger-less box): Q5 -- strip it ONLY when
+      # its text is byte-identical to the block the current himmel would write;
+      # anything else may hold the operator's own edits, so it is kept and
+      # reported. A block the scanner refuses (torn, duplicated ...) is kept and
+      # reported the same way, exit 0, like the recorded path's block-malformed.
       if [ -f "$_p" ]; then
         _ext_rc=0
         _ext_text="$(bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --extract "$_p" 2>/dev/null)" || _ext_rc=$?

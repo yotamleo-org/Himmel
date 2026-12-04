@@ -168,6 +168,7 @@ forge_pr_has_merged()  { _forge_dispatch forge_pr_has_merged "$@"; }
 forge_issue_create()   { _forge_dispatch forge_issue_create "$@"; }
 
 forge_change_id()      { _forge_dispatch forge_change_id "$@"; }
+# forge_change_view <id> [github-owner/repo]: the pinned GitHub read also carries base_sha, base_repo, head_repo.
 forge_change_view()    { _forge_dispatch forge_change_view "$@"; }
 forge_change_open()    { _forge_dispatch forge_change_open "$@"; }
 forge_checks()         { _forge_dispatch forge_checks "$@"; }

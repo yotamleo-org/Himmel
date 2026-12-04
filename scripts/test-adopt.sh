@@ -326,7 +326,8 @@ HOME="$base_home" bash "$adopt" --profile core --scope project --target "$proj2"
 [ "$(jq '.hooks.PreToolUse | length' "$proj2/.claude/settings.json")" = "5" ] || fail "merge expected 5 PreToolUse hooks (1 existing + 4)"
 echo "ok: merge preserves existing keys + hooks"
 
-home="$work/home"; mkdir -p "$home"
+# ── 3. core/user (fake HOME) ─────────────────────────────────────────────────
+home="$work/home"; mkdir -p "$home/.gemini"
 HOME="$home" bash "$adopt" --profile core --scope user --target "$work/ignored" >/dev/null
 us="$home/.claude/settings.json"
 [ -f "$us" ] || fail "core/user did not write ~/.claude/settings.json"
@@ -341,14 +342,23 @@ esac
 [ ! -d "$work/ignored/scripts" ] || fail "core/user must NOT copy scripts into a repo"
 echo "ok: core/user wires ~/.claude to himmel abs path, copies no scripts"
 
+for rules in "$home/.claude/CLAUDE.md" "$home/.codex/AGENTS.md" "$home/.gemini/GEMINI.md"; do
+  [ ! -e "$rules" ] || fail "default user-scope adopt wrote $rules"
+done
+if HOME="$home" bash "$adopt" --profile core --scope user --with-user-rules --repair-matchers --target "$work/ignored" >/dev/null 2>&1; then
+  fail "repair-only adoption accepted --with-user-rules"
+fi
+HOME="$home" bash "$adopt" --profile core --scope user --with-user-rules --target "$work/ignored" >/dev/null
 MARKER="HIMMEL:working-principles"
 [ -f "$home/.claude/CLAUDE.md" ] || fail "control: --scope user did not write ~/.claude/CLAUDE.md"
 grep -q -- "<!-- BEGIN $MARKER -->" "$home/.claude/CLAUDE.md" \
   || fail "control: ~/.claude/CLAUDE.md missing the working-principles marker"
 [ -f "$home/.codex/AGENTS.md" ] || fail "control: --scope user did not write ~/.codex/AGENTS.md"
 grep -q -- "<!-- BEGIN $MARKER -->" "$home/.codex/AGENTS.md" \
-  || fail "control: ~/.codex/AGENTS.md missing the working-principles marker"
-echo "ok: core/user still writes ~/.claude/CLAUDE.md + ~/.codex/AGENTS.md (control)"
+  || fail "HIMMEL-3309 control: ~/.codex/AGENTS.md missing the working-principles marker"
+cmp -s "$home/.claude/CLAUDE.md" "$home/.codex/AGENTS.md" || fail "Codex working principles differ"
+cmp -s "$home/.claude/CLAUDE.md" "$home/.gemini/GEMINI.md" || fail "Gemini working principles differ"
+echo "ok: personal instructions are opt-in and share four generic principles"
 
 vault="$work/vault"
 HOME="$base_home" bash "$adopt" --profile luna --target "$vault" >/dev/null
@@ -457,7 +467,12 @@ jq -e '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-session-wiki"))]
   || fail "all/project did not wire the SessionEnd hook into the local file"
 echo "ok: all routes core→--target, vault→--luna-target (no leak); no station key in the shared file, SessionEnd hook local"
 
+# ── 7. core/user idempotency (re-run into populated ~/.claude keeps 3) ────────
+sed 's/Use judgement on trivial tasks./My personal default./' "$home/.gemini/GEMINI.md" > "$work/personal-gemini"
+cp "$work/personal-gemini" "$home/.gemini/GEMINI.md"
 HOME="$home" bash "$adopt" --profile core --scope user --target "$work/ignored" >/dev/null
+cmp -s "$work/personal-gemini" "$home/.gemini/GEMINI.md" || fail "ordinary re-adoption refreshed personal instructions"
+
 [ "$(jq '.hooks.PreToolUse | length' "$us")" = "3" ] || fail "core/user not idempotent on re-run"
 echo "ok: core/user idempotent on re-run"
 
