@@ -1062,7 +1062,10 @@ function probeTelegramAccess(item, ctx) {
     return { actual: 'absent', detail: `missing/empty key '${item.probe.tokenKey}' in ${envFilePath}` };
   }
 
-  const accessFilePath = resolveConfigFile(item.probe.accessFile, ctx);
+  const accessEnv = ctx.env || process.env;
+  const accessFilePath = nonEmpty(accessEnv.TELEGRAM_ACCESS_PATH)
+    ? expandHomeForCtx(accessEnv.TELEGRAM_ACCESS_PATH, ctx)
+    : path.join(accessEnv.HOME || os.homedir(), item.probe.accessFile);
   let accessRaw;
   try {
     accessRaw = fs.readFileSync(accessFilePath, 'utf8');
@@ -2854,8 +2857,12 @@ function probePythonInterpreter(item, ctx) {
 // being unconfigured is fine (nothing to collide with), and distinct values
 // are fine; only an identical, non-empty pair is ever a problem.
 function probeDistinctTokens(item, ctx) {
-  const readToken = (fileField, tokenKey) => {
-    const filePath = resolveConfigFile(fileField, ctx);
+  const resolvedA = resolveBridgeEnvFilePath({ probe: { envFile: item.probe.envFileA } }, ctx);
+  if (resolvedA.configError) {
+    return { actual: 'degraded', detail: `cannot read luna config: ${resolvedA.configError.message}` };
+  }
+  const readToken = (fileField, tokenKey, resolvedPath) => {
+    const filePath = resolvedPath || resolveConfigFile(fileField, ctx);
     let raw;
     try {
       raw = fs.readFileSync(filePath, 'utf8');
@@ -2864,7 +2871,7 @@ function probeDistinctTokens(item, ctx) {
     }
     return { value: parseDotEnv(raw)[tokenKey], filePath };
   };
-  const a = readToken(item.probe.envFileA, item.probe.tokenKeyA);
+  const a = readToken(item.probe.envFileA, item.probe.tokenKeyA, resolvedA.path);
   const b = readToken(item.probe.envFileB, item.probe.tokenKeyB);
   if (nonEmpty(a.value) && nonEmpty(b.value) && a.value === b.value) {
     return {
@@ -3676,8 +3683,7 @@ function pollerLineIsThisCheckout(line, thisCheckoutAnchor) {
 // Prefers `systemctl --user show telegram-bridge.service` (MainPID +
 // ActiveState + LoadState) when systemd is present and knows the unit;
 // otherwise (no systemctl on PATH, or LoadState=not-found: genuinely no
-// unit registered) falls back to `pgrep -f <resolved poller path>`, per the
-// ticket's explicit adopters-running-the-bridge-by-hand case (e).
+// unit registered) falls back to pgrep -f, for a bridge started by hand.
 //
 // Child enumeration: `/proc/<pid>/task/*/children` on Linux (walking every
 // thread's children file, since a single-threaded MainPID's own children
@@ -3994,10 +4000,7 @@ function probeBridgePollerCountPosix(ctx) {
         // tree-scoped count by construction. Sweep system-wide via
         // pgrep -f (same anchor verification as the no-unit fallback
         // below) and union by verified pid, mirroring the Windows CIM
-        // branch's system-wide scope. Matched on POLLER_SWEEP_PATTERN, NOT
-        // the resolved pollerPath used by the no-unit fallback below, see
-        // that constant's comment for why the sweep needs the broader,
-        // unanchored pattern.
+        // branch's system-wide scope.
         if (pollerPath) {
           const sweep = posixVerifiedPgrepMatches(POLLER_SWEEP_PATTERN, procRoot, env, thisCheckoutAnchor, ctx.repoRoot);
           if (sweep.error) {
@@ -4026,9 +4029,9 @@ function probeBridgePollerCountPosix(ctx) {
     };
   }
   if (!pollerPath) {
-    return { actual: 'degraded', detail: 'poller-count check needs ctx.repoRoot to anchor pgrep -f, none provided' };
+    return { actual: 'degraded', detail: 'poller-count check needs ctx.repoRoot to verify pgrep -f matches against this checkout, none provided' };
   }
-  const fallback = posixVerifiedPgrepMatches(pollerPath, procRoot, env, thisCheckoutAnchor, ctx.repoRoot);
+  const fallback = posixVerifiedPgrepMatches(POLLER_SWEEP_PATTERN, procRoot, env, thisCheckoutAnchor, ctx.repoRoot);
   if (fallback.error) {
     return { actual: 'degraded', detail: `pgrep poller-count query failed: ${fallback.error.message}` };
   }

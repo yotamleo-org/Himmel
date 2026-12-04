@@ -2465,6 +2465,40 @@ echo "$outTBschemaOk" | jq -e '.actual == "present"' >/dev/null \
   || fail "telegram-access schema: a schema-clean groups-only access.json should still read present: (got: $outTBschemaOk)"
 echo "ok: telegram-access — a schema-clean access.json is unaffected by the new formal check"
 
+pj_home="$work/pj-home"; mkdir -p "$pj_home/.claude/channels/telegram" "$work/pj-target"
+printf 'TELEGRAM_BOT_TOKEN=MAINFIXTURE111\n' > "$pj_home/.claude/channels/telegram/.env"
+printf '{"allowFrom":["123"]}\n' > "$pj_home/.claude/channels/telegram/access.json"
+pj_cfg="$work/pj-config.json"
+cat > "$pj_cfg" <<JSON
+{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"$(winpath "$pj_home")/.claude/channels/telegram/.env","whisper":{"cli":null,"model":"m.bin"}}}
+JSON
+outPJaccess=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$pj_cfg")" "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'telegram-bridge');
+const ctx = { repoRoot: '$(winpath "$work/pj-target")', targetPath: '$(winpath "$work/pj-target")', scope: 'project',
+  env: Object.assign({}, process.env, { TELEGRAM_ACCESS_PATH: '', TELEGRAM_ENV: '', HOME: '$(winpath "$pj_home")' }) };
+console.log(JSON.stringify(runProbe(item, ctx)));
+")
+echo "$outPJaccess" | jq -e '.actual == "present"' >/dev/null \
+  || fail "telegram-access: project scope with bridge.envPath should read access.json from the home default where the bridge reads it, not under the target: (got: $outPJaccess)"
+echo "ok: telegram-access — project scope reads access.json from the home default"
+
+pj_acc_dir="$work/pj-acc-elsewhere"; mkdir -p "$pj_acc_dir" "$work/pj-home2/.claude/channels/telegram"
+printf 'TELEGRAM_BOT_TOKEN=MAINFIXTURE111\n' > "$work/pj-home2/.claude/channels/telegram/.env"
+printf '{"allowFrom":["123"]}\n' > "$pj_acc_dir/access.json"
+outPJacc=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/pj-nonexistent.json")" "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'telegram-bridge');
+const ctx = { repoRoot: '$(winpath "$work/pj-target")', targetPath: '$(winpath "$work/pj-target")', scope: 'project',
+  env: Object.assign({}, process.env, { HOME: '$(winpath "$work/pj-home2")', TELEGRAM_ENV: '$(winpath "$work/pj-home2/.claude/channels/telegram/.env")', TELEGRAM_ACCESS_PATH: '$(winpath "$pj_acc_dir/access.json")' }) };
+console.log(JSON.stringify(runProbe(item, ctx)));
+")
+echo "$outPJacc" | jq -e '.actual == "present"' >/dev/null \
+  || fail "telegram-access: TELEGRAM_ACCESS_PATH should be honored like the bridge does: (got: $outPJacc)"
+echo "ok: telegram-access — TELEGRAM_ACCESS_PATH overrides the default access.json location"
+
 # ── cmd:telegram_getme ─────────────────────────────────
 # no token at all -> absent, bun never even invoked.
 gm_no_token=$(telegramHome "gm-no-token")
@@ -3014,7 +3048,7 @@ outDTcollision=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-distinct-tokens', probe: { type: 'distinct-tokens', envFileA: '.claude/channels/telegram/.env', tokenKeyA: 'TELEGRAM_BOT_TOKEN', envFileB: '.env', tokenKeyB: 'TELEGRAM_BOT_TOKEN' } };
 const ctx = { repoRoot: '$(winpath "$dt_collision")', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$dt_collision")' }) };
+  env: Object.assign({}, process.env, { TELEGRAM_ACCESS_PATH: '', TELEGRAM_ENV: '', HOME: '$(winpath "$dt_collision")' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDTcollision" | jq -e '.actual == "degraded"' >/dev/null \
@@ -3022,6 +3056,18 @@ echo "$outDTcollision" | jq -e '.actual == "degraded"' >/dev/null \
 echo "$outDTcollision" | jq -e '.detail | test("IDENTICAL")' >/dev/null \
   || fail "distinct-tokens: degraded detail should call out the collision (got: $outDTcollision)"
 echo "ok: distinct-tokens — two identical non-empty tokens (bridge vs jira-nudge relay) reads degraded"
+
+printf 'TELEGRAM_BOT_TOKEN=RELAYFIXTURE222\n' > "$work/pj-target/.env"
+outPJdt=$("$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const item = { id: 'telegram-distinct-tokens', probe: { type: 'distinct-tokens', envFileA: '.claude/channels/telegram/.env', tokenKeyA: 'TELEGRAM_BOT_TOKEN', envFileB: '.env', tokenKeyB: 'TELEGRAM_BOT_TOKEN' } };
+const ctx = { repoRoot: '$(winpath "$work/pj-target")', targetPath: '$(winpath "$work/pj-target")', scope: 'project',
+  env: Object.assign({}, process.env, { TELEGRAM_ACCESS_PATH: '', TELEGRAM_ENV: '', HOME: '$(winpath "$pj_home")', HIMMEL_LUNA_CONFIG_PATH: '$(winpath "$pj_cfg")' }) };
+console.log(JSON.stringify(runProbe(item, ctx)));
+")
+echo "$outPJdt" | jq -e '.actual == "present" and (has("cleanAbsence") | not) and (.detail | test("nothing to collide") | not)' >/dev/null \
+  || fail "distinct-tokens: project scope should read the main token via the bridge env path, not report clean absence: (got: $outPJdt)"
+echo "ok: distinct-tokens — project scope resolves the main token via the bridge env path"
 
 # ── luna-sources ───────────────────────────────────────
 # Stub `python`: dispatches on the LAST argv (the --probe SOURCE value),
@@ -5337,6 +5383,8 @@ ENV
 cat > "$bh_dir/.claude/channels/telegram/access.json" <<'JSON'
 {"allowFrom": ["111"]}
 JSON
+mkdir -p "$work/home/.claude/channels/telegram"
+cp "$bh_dir/.claude/channels/telegram/access.json" "$work/home/.claude/channels/telegram/access.json"
 
 bh_stub="$work/bh-stub"; mkdir -p "$bh_stub"
 cat > "$bh_stub/bun" <<'STUB'
@@ -5376,7 +5424,7 @@ echo "ok: bridge-health — a platform with no poller-count implementation at al
 # systemd knows the unit, walking MainPID's children via a fixture
 # `/proc`-shaped tree (ctx.procRoot, a test-only seam: a real hermetic test
 # cannot fabricate genuine PIDs); LoadState=not-found (systemd genuinely
-# doesn't know this unit) falls back to `pgrep -f <resolved poller path>`.
+# doesn't know this unit) falls back to pgrep -f.
 # Same stub-log SKIP-gate convention as the bridge-persistence Linux block
 # above (bp_stub_log_has). A real Linux/macOS host runs every assertion for
 # real; a host where an extensionless bash-shebang stub can't spawn SKIPs
@@ -5711,22 +5759,19 @@ else
   echo "SKIP: bridge-health (Linux) case (h): no evidence in the stub log that systemctl actually spawned on this host"
 fi
 
-# ── case (i): pgrep -f fallback ERE-escapes metacharacters in the resolved
-# poller path before use -- an unescaped repoRoot
-# containing '.', '+', '(' would otherwise be interpreted as regex syntax by
-# pgrep -f rather than literal path characters ──────────────────────────────
 erepath_dir="$work/erepath+dot.paren(1)"
-poller_path_i="$erepath_dir/scripts/telegram/poller.ts"
-escaped_poller_path_i="$(escape_ere "$poller_path_i")"
 rm -f "$bh_posix_log"; : > "$bh_posix_state/no-unit"
 BH_PGREP_N=0 run_bh_posix "$erepath_dir" >/dev/null
 if bh_posix_log_has "pgrep -f"; then
-  bh_posix_log_has "pgrep -f $escaped_poller_path_i" \
-    || fail "bridge-health (Linux): pgrep -f fallback must ERE-escape metacharacters in the resolved poller path (expected escaped '$escaped_poller_path_i' in log: $(cat "$bh_posix_log" 2>/dev/null))"
-  echo "ok: bridge-health (Linux) — pgrep -f fallback ERE-escapes metacharacters ('.', '+', '(', ')') in the resolved poller path"
+  bh_posix_log_has 'pgrep -f poller\.ts' \
+    || fail "bridge-health (Linux): the no-unit pgrep -f fallback must match on the escaped basename 'poller\.ts' (log: $(cat "$bh_posix_log" 2>/dev/null))"
+  bh_posix_log_has "pgrep -f $(escape_ere "$erepath_dir")" \
+    && fail "bridge-health (Linux): the no-unit pgrep -f fallback must not match on the resolved poller path (log: $(cat "$bh_posix_log" 2>/dev/null))"
+  echo "ok: bridge-health (Linux) — the no-unit pgrep -f fallback matches on the escaped basename, not the resolved path"
 else
   echo "SKIP: bridge-health (Linux) case (i): no evidence in the stub log that pgrep actually spawned on this host"
 fi
+rm -f "$bh_posix_state/no-unit"
 
 # ── case (j): pgrep -f fallback verifies EACH matched pid's cmdline through
 # the existing checkout-anchor helper instead of trusting pgrep's raw match
@@ -6026,6 +6071,9 @@ cat > "$bh_darwin_stub/pgrep" <<'STUB'
 echo "pgrep $*" >> "$BH_STUB_LOG"
 n="${BH_PGREP_N:-0}"
 if [ "$n" -le 0 ]; then exit 1; fi
+# Like a real pgrep -f, match the pattern against the cmdline the ps stub
+# reports: supervisor.ts spawns `bun poller.ts` with no path in its argv.
+if [ "$1" = -f ] && ! [[ "bun poller.ts" =~ $2 ]]; then exit 1; fi
 i=1
 while [ "$i" -le "$n" ]; do echo "$((9200 + i))"; i=$((i + 1)); done
 exit 0
