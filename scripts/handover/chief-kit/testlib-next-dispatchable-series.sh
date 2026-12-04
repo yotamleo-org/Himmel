@@ -129,7 +129,7 @@ st="$(runs "$SM" 1 --workers-from "$WORK/fleet-s.json" --why)"
 has "(8349) a candidate colliding only with a live series worker is STACKABLE" "$st" "STACKABLE HIMMEL-851 $WORK/HIMMEL-790-N5-series.md"
 lacks "(8349) a STACKABLE candidate has no dispatch row" "$st" "LOCAL${TAB}HIMMEL-851${TAB}"
 lacks "(8349) a STACKABLE candidate is not told as an ordinary collision" "$st" "# drop HIMMEL-851 collision"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N5\\u0007"}]}\n' "$WORK/HIMMEL-790-N5-series.md" > "$WORK/fleet-sc.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N5\\u0007"}]}\n' "$WORK/$KP-790-N5-series.md" > "$WORK/fleet-sc.json"
 has "10557 R8: a series worker whose label carries a control character is still STACKABLE" "$(runs "$SM" 1 --workers-from "$WORK/fleet-sc.json")" "STACKABLE HIMMEL-851 $WORK/HIMMEL-790-N5-series.md"
 has "(8349) a free ticket still lists beside a series worker" "$st" "LOCAL${TAB}HIMMEL-853${TAB}"
 has "(8349) a candidate also named by an open PR prints an overlap" "$st" "# overlap HIMMEL-852 "
@@ -776,7 +776,7 @@ has "(8591) a DESIGN row holds no files against another candidate" "$cgh" "LOCAL
 rm -f "$CGM/HIMMEL-907.md"
 
 mk HIMMEL-9640 "To Do" High '[]' '["v1.0.1"]' '[]' "cg 9640" "Edit scripts/lib/cg9640.sh please."
-cp "$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" "$CG/core/HIMMEL-9640"
+sed "s/ACME-/$KP-/g" "$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" > "$CG/core/$KP-9640"
 cgn="$(runcg "$CGM")"
 has "(9564) a BYPASS-NEEDS-SPEC answer prints a DESIGN row and keeps the list" "$cgn" "DESIGN${TAB}HIMMEL-9640${TAB}BYPASS-NEEDS-SPEC${TAB}"
 has "(9564) ... the fixture's other To Do rows still print, HIMMEL-903 among them" "$cgn" "LOCAL${TAB}HIMMEL-903${TAB}"
@@ -821,7 +821,7 @@ while IFS=$'\t' read -r want line; do
         *) exp="no such answer: $want" ;;
     esac
     has "fixture line $n parses to its answer: $want" "$o" "$exp"
-done < "$HERE/fixtures/spec-check-lines.txt"
+done < <(sed "s/@@KP@@/$KP/g" "$HERE/fixtures/spec-check-lines.txt")
 [ "$n" -ge 11 ] && pass "every line of fixtures/spec-check-lines.txt parses to its expected answer, the spaced path included; a cut line is no answer ($n lines)" \
     || fail "the fixture held $n lines, want at least 11"
 rm -f "$CGM/HIMMEL-9477.md" "$CG/core/HIMMEL-9477" "$CG/spec/HIMMEL-9477"

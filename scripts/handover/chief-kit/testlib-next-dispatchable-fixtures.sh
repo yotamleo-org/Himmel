@@ -4,6 +4,8 @@
 . "$HERE/../../lib/result.sh" || return 1
 # shellcheck source=scripts/handover/chief-kit/tests/next-dispatchable-mirror.sh
 . "$HERE/tests/next-dispatchable-mirror.sh" || return 1
+# shellcheck source=scripts/handover/chief-kit/testlib-kp-fixtures.sh
+. "$HERE/testlib-kp-fixtures.sh" || return 1
 
 grep_matches() {
     local rc=0
@@ -77,7 +79,7 @@ mkdoc() {
 
 mkfleet() {
     local f="$1" first=1; shift
-    printf '{"schema":1,"legs":[' > "$f"
+    printf '{"schema":1,"workers":[' > "$f"
     for p in "$@"; do [ "$first" = 1 ] || printf ',' >> "$f"; first=0; printf '{"doc":"%s","label":"%s"}' "${p#*:}" "${p%%:*}" >> "$f"; done
     printf ']}\n' >> "$f"
 }

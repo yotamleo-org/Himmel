@@ -183,12 +183,12 @@ fi
 echo "TEST: create path (no existing PR)"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
-git --git-dir="$BARE" update-ref -d refs/heads/feat/himmel-3031-x || exit 1
+git --git-dir="$BARE" update-ref -d refs/heads/feat/acme-3031-x || exit 1
 drift_err=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); drift_rc=$?
 assert_eq "a deleted remote head is refused despite an unchanged upstream cache" 1 "$drift_rc"
 contains "the refusal names the live origin check" "$drift_err" 'Cannot confirm origin'
 not_contains "a missing published branch never reaches forge create" "$(cat "$ARGV_LOG")" 'pr create'
-git --git-dir="$BARE" update-ref refs/heads/feat/himmel-3031-x "$HEAD_SHA" || exit 1
+git --git-dir="$BARE" update-ref refs/heads/feat/acme-3031-x "$HEAD_SHA" || exit 1
 : > "$ARGV_LOG"
 out_a=$(run_sut "$TITLE_FILE" "$BODY_FILE"); rc_a=$?
 assert_eq "create path exits 0" "0" "$rc_a"
@@ -1020,10 +1020,10 @@ echo "TEST: explicit PR park records the exact open PR/head only after all chang
 git -C "$H_REPO" config --local "url.file://$H_BARE.insteadOf" https://github.com/owner/repo.git || exit 1
 git -C "$H_REPO" remote set-url origin https://github.com/owner/repo.git || exit 1
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
 put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
-hbranch feat/himmel-3031-park scripts/a.sh
+hbranch feat/acme-3031-park scripts/a.sh
 phead=$(git -C "$H_REPO" rev-parse HEAD)
 WORKER_SESSION_JIRA_STATUS=0 run_h >/dev/null 2>"$TMP_ROOT/h.err"
 not_contains "normal PR open does not park" "$(cat "$D1")" "PR-OPEN-PARKED"
@@ -1031,7 +1031,7 @@ hreset
 put_hrow scripts/a.sh "$H_KEY" N1 "$D1" brief ""
 bash "$QL" acquire "$D1" sess-self >/dev/null 2>&1
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
-D2=$(hdoc HIMMEL-8801-sibling.md "scripts/b.sh")
+D2=$(hdoc ACME-8801-sibling.md "scripts/b.sh")
 put_hrow scripts/b.sh "$H_KEY" N2 "$D2" brief ""
 put_hrow scripts/dir/seed.sh "$H_KEY" N1 "$D1" pr 8
 WORKER_SESSION_JIRA_STATUS=0 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
@@ -1044,7 +1044,7 @@ assert_eq "park: other PR hold remains unchanged" "$(trow "$H_KEY" N1 "$D1" pr 8
 bash "$QL" status "$D1" >/dev/null 2>&1; rc_lock=$?
 assert_eq "park: does not release the worker's active lock" "11" "$rc_lock"
 
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
 WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
 assert_eq "park: update exits 0" "0" "$rc_park"
 contains "park: update also records the exact PR/head" "$(cat "$D1")" "LIVE — PR-OPEN-PARKED pr=9 head=$phead"
@@ -1053,7 +1053,7 @@ WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 STUB_PARK_VIEW_FAIL=1 run_h --pr-par
 assert_eq "park: failed repeat update still exits 0" "0" "$rc_park"
 contains "park: failed repeat supersedes the preceding park marker" "$(grep '^- ' "$D1" | tail -n 1)" "LIVE — PR-OPEN-PARK-PENDING"
 
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
 WORKER_SESSION_JIRA_STATUS=0 STUB_CREATE_FAIL=1 run_h --pr-park >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
 assert_eq "park: failed publication still fails" "1" "$rc_park"
 not_contains "park: failed publication does not park" "$(cat "$D1")" "PR-OPEN-PARKED"
@@ -1061,7 +1061,7 @@ not_contains "park: failed publication does not park" "$(cat "$D1")" "PR-OPEN-PA
 base_before_park=$(git -C "$H_REPO" rev-parse origin/main)
 for scenario in fault series mismatch wrong-pr lookup bypass rival closed missing-doc wrong-base-repo wrong-head-repo wrong-base-sha wrong-url-repo post-repo post-mismatch post-lookup post-base; do
     hreset
-    D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+    D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
     put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
     case "$scenario" in
         fault) printf 'garbage\n' > "$(hfile scripts/a.sh)" ;;
@@ -1099,7 +1099,7 @@ for scenario in fault series mismatch wrong-pr lookup bypass rival closed missin
 done
 
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
 base_before_park=$(git -C "$H_REPO" rev-parse origin/main)
 git -C "$H_BARE" update-ref refs/heads/main "$phead" || exit 1
@@ -1111,7 +1111,7 @@ assert_eq "stale base: broad hold is retained" "$(trow "$H_KEY" N1 "$D1" brief '
 assert_eq "stale base: no registration for unverified initial base" "" "$(hrow scripts/a.sh)"
 
 hreset
-D1=$(hdoc HIMMEL-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
+D1=$(hdoc ACME-8801-w.md "scripts/a.sh scripts/c.sh" "## Results")
 put_rival scripts/a.sh
 put_hrow scripts/c.sh "$H_KEY" N1 "$D1" brief ""
 WORKER_SESSION_JIRA_STATUS=0 STUB_OPEN_PR=9 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_park=$?
