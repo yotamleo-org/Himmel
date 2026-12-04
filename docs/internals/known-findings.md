@@ -102,6 +102,16 @@ prompt-injection block in `scripts/cr/test-critic-first-pass.sh`.
 
 ## The weekly standards cadence
 
+`/correct` is the implementation method for a repeated, adjudicated real
+finding, not a new catalog. The panel's adjudication and CodeRabbit learnings
+refresh nominate such classes; cadence marks structural proposals with
+`skill: correct`. Start with architecture and types before a lint or test.
+The existing scope and approval rules still apply. Retire a catalog entry in
+the implementation PR only after the deterministic check rejects an actual
+past ordinary mistake and accepts a valid control, and the check is wired
+into the normal local and CI path. Keep judgment classes and rebuttals until
+their own retirement conditions are met. Do not remove review evidence.
+
 `bash scripts/cr/standards-cadence.sh --since 7d` (run from `/cr-tune` step 5) reads
 `known-findings.sh --ladder` and writes `<handover-root>/cr-tune/proposals-YYYY-MM-DD.md`.
 It is lean-invoke, not a hook, and changes nothing but that file. Tests:

@@ -29,8 +29,8 @@ Paths below are relative to this directory; upstream paths are relative to
 
 | path | upstream path | deviation beyond the header |
 |---|---|---|
-| `skills/*/SKILL.md` (all ten) | `pstack/skills/*/SKILL.md` | the provenance header line drops the himmel ticket key that preceded `Deviations:` |
-| `skills/correct/SKILL.md` | `pstack/skills/correct/SKILL.md` | none |
+| `skills/*/SKILL.md` (nine other skills) | `pstack/skills/*/SKILL.md` | the provenance header line drops the himmel ticket key that preceded `Deviations:` |
+| `skills/correct/SKILL.md` | `pstack/skills/correct/SKILL.md` | description narrowed to explicit or adjudicated use; existing known-findings class and prior real evidence for review routing; ticket/worktree scope; proof on historical ordinary mistake and valid control (benign defensive invariant for security); exceptions use approved ceilings ledger; retire catalog entry only after structural CI/local proof, no direct agent instruction table edits |
 | `skills/reframe/SKILL.md` | `pstack/skills/reframe/SKILL.md` | added paragraph: respect the canonical glossary and leave materially different goal choices to the operator; intake produces a draft, not a ticket write or implementation |
 | `skills/sharpen/SKILL.md` | `pstack/skills/sharpen/SKILL.md` | added paragraph preserving approved scope, proposing rather than running experiments during refinement, keeping product choices with the operator and stopping once the draft has methods and proof |
 | `skills/blast-radius/SKILL.md` | `pstack/skills/blast-radius/SKILL.md` | references to unshipped how, why, arena and unslop replaced by standalone sentences; the arena alternative names himmel-ops:fanout |
@@ -42,7 +42,7 @@ Paths below are relative to this directory; upstream paths are relative to
 | `skills/in-your-own-words/SKILL.md` | `pstack/skills/in-your-own-words/SKILL.md` | none |
 | `skills/create-formal-verification-skill/**` | `pstack/skills/create-formal-verification-skill/**` | none; the statechart link now resolves locally |
 | `skills/maintain-formal-verification-skill/**` | `pstack/skills/maintain-formal-verification-skill/**` | SKILL.md permits mutation probes only in a disposable copy, discarded afterward; never mutate the user's product working tree without their request |
-| `skills/statechart/SKILL.md` | `pstack/skills/statechart/SKILL.md` | replaces first-run mise installation with absolute JAVA/TLA2TOOLS prerequisites that himmel's `setup-statechart.sh` provisions (the skill never installs them); station host allowed for a small finite model bounded by `timeout`; missing prerequisites stop the check; trusted view stays in scratch; defect unconfirmed until real-code replay; all-hold evidence only for bounded code-as-written models, never a model with real race windows closed; vendored SKILL.md sha256 `e60512c53f85fb41c1bfd98ac0bdea8f7e8180f577029a500160aac75a2d17da` (after the himmel edit; upstream sha unchanged in vendor-hashes.json) |
+| `skills/statechart/SKILL.md` | `pstack/skills/statechart/SKILL.md` | replaces first-run mise installation with absolute JAVA/TLA2TOOLS prerequisites that himmel's `setup-statechart.sh` provisions (the skill never installs them); station host allowed for a small finite model bounded by `timeout`; missing prerequisites stop the check; trusted view stays in scratch; defect unconfirmed until real-code replay; all-hold evidence only for bounded code-as-written models, never a model with real race windows closed; vendored SKILL.md sha256 `69f51134a6c42312eb2f57bd6b1518917845855c8c740a6e6185d467805cd9f4` (after the himmel edit; upstream sha unchanged in vendor-hashes.json) |
 | `skills/statechart/references/render.md` | `pstack/skills/statechart/references/render.md` | drops the pele@1.9.0 installation; use existing docs-site Pele 1.10.0, or report rendering blocked; upstream API options, colors and CSS retained (audit U5) |
 | `skills/statechart/scripts/run.ts` | `pstack/skills/statechart/scripts/run.ts` | removes mise discovery/install and its installer-only helper (upstream moved `killGroup` to `kill.ts`, which stays verbatim); requires absolute JAVA/TLA2TOOLS paths, executable Java and the pinned tla2tools 1.7.4 jar SHA-256 before any Java process; missing/invalid prerequisites throw, CLI exits 2; no download/install fallback |
 | `skills/statechart/scripts/statechart.ts` | `pstack/skills/statechart/scripts/statechart.ts` | bytes verbatim; executable bit set to satisfy the repository's shebang check |
@@ -76,7 +76,7 @@ seven were compared before re-copying: only `principle-explain-the-number` has
 new upstream content; its change is not mislabeled as a local deviation.
 
 The manifest, README, plugin manifest, drift/prerequisite test and this document
-are himmel-owned. The plugin version is 0.1.13; the version increases with each
+are himmel-owned. The plugin version is 0.1.14; the version increases with each
 plugin change. The plugin remains a local subset, with no upstream hooks,
 agents, autonomous skills, runtime npm packages or whole-plugin install. The
 upstream harness map is informational: himmel's chief, lane, model and tool

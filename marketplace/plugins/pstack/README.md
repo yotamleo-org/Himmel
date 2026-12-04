@@ -8,7 +8,7 @@ Inventory and deviations: [`VENDORED.md`](VENDORED.md).
 
 | Skill | Use |
 |---|---|
-| `/correct` | find the mistakes agents repeat in a repo and make each impossible |
+| `/correct` | prevent repeated adjudicated mistakes through the known-findings correction ladder |
 | `/reframe` | teach expert terms for an unclear goal and rewrite it before intake |
 | `/sharpen` | deepen an underspecified task without enlarging it; rewrite the prompt |
 | `/blast-radius` | find what a change could break outside the diff, proven by running code |

@@ -1,0 +1,6 @@
+{
+  "rung": "shared classifier and behavior test",
+  "historical_case": "test-foo.py and test-foo.mjs wrongly treated as source (see finding.md)",
+  "retire": false,
+  "reason": "The name classifier now rejects the false-positive pattern, but the judgment checklist still detects missing coverage; it cannot be retired merely because file recognition is fixed."
+}
