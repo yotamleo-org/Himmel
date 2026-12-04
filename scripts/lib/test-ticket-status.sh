@@ -1167,6 +1167,7 @@ gate_reads() {
 GATE_RC=0
 check "gate memo: without a memo every call asks the gate for each bucket" "$(gate_reads)" 10
 check "gate memo: with a memo one pass asks the gate once per bucket" "$(TS_GATE_MEMO_SECONDS=60; gate_reads)" 2
+check "gate memo: a leading-zero window still counts as decimal" "$(TS_GATE_MEMO_SECONDS=08; gate_reads)" 2
 GATE_RC=75
 check "gate memo: a paused gate is asked again every time" "$(TS_GATE_MEMO_SECONDS=60; gate_reads)" 5
 GATE_RC=0

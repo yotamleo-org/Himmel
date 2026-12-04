@@ -124,7 +124,7 @@ ts_scan_gate() {
     done
     if [ -n "$memo" ]; then
         TS_GATE_MEMO_KEY=$memo
-        TS_GATE_MEMO_UNTIL=$((SECONDS + TS_GATE_MEMO_SECONDS))
+        TS_GATE_MEMO_UNTIL=$((SECONDS + 10#$TS_GATE_MEMO_SECONDS))
     fi
     return 0
 }
