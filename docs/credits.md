@@ -25,10 +25,10 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | claude-obsidian | https://github.com/AgriciDaniel/claude-obsidian | AgriciDaniel | MIT | v3.0.1 |
 | design-dna | https://github.com/zanwei/design-dna | zanwei | MIT | 593e39bc9e3652734653bd75544a333d7d43615e |
 | design-md | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
-| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | 795eec47fd376e5dda0b9e056a49520060cd2f13 |
+| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | cb12d83a087af6b5ef188ff85239c2c7d98d0c95 |
 | domain-modeling | https://github.com/mattpocock/skills | Matt Pocock (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/domain-modeling/VENDORED.md) |
-| emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | 64eb3deb9a5fbfa041faf783e0bc3fd635872e9c |
-| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 2c58674c313d45194ec7333f8ee3c6e811d742fa |
+| emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | cdc447ac47ade70daa931b5134a56f9ba0b26e95 |
+| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 51ccead2e791f5276438e7483903351785074cec |
 | frontend-slides | https://github.com/zarazhangrui/frontend-slides | zarazhangrui | MIT | v2.1.0 |
 | graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs / yotamleo (wrapper) | Apache-2.0 | [Package pin](../scripts/lib/graphify-bin.sh) |
 | gsap-skills | https://github.com/greensock/gsap-skills | greensock | MIT | aed9cfd3277740755f6bfc1155c7aa645403b760 |
@@ -41,14 +41,14 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | himmel-ops | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/himmel-ops | yotamleo | MIT | In-tree |
 | humanizer | https://github.com/blader/humanizer | Siqi Chen (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/humanizer/VENDORED.md) |
 | i-have-adhd | https://github.com/ayghri/i-have-adhd | Ayoub G. (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/i-have-adhd/VENDORED.md) |
-| impeccable | https://github.com/pbakaus/impeccable | Paul Bakaus | Apache-2.0 | skill-v4.12.0 |
+| impeccable | https://github.com/pbakaus/impeccable | Paul Bakaus | Apache-2.0 | skill-v4.12.1 |
 | lean-skills | https://github.com/obra/superpowers , https://github.com/mattpocock/skills | Jesse Vincent / Matt Pocock (upstream) / yotamleo (vendor) | MIT | [Per-family pins](../marketplace/plugins/lean-skills/VENDORED.md) |
 | lottie-motion-design | https://github.com/lottiefiles/motion-design-skill | lottiefiles | MIT | d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb |
 | luna-correlate | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/luna-correlate | yotamleo | MIT | In-tree |
 | motion-lexicon | https://github.com/Ryan-yang125/motion-lexicon | Ryan-yang125 | MIT | v6.0.0 |
 | obsidian-triage | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/obsidian-triage | yotamleo | MIT | In-tree |
 | plannotator-effective-html | https://github.com/yotamleo-org/effective-html | plannotator | MIT | e4b08eb3168a14d6c3957ea13ba71376c6a9448e |
-| platform-design-skills | https://github.com/ehmo/platform-design-skills | ehmo | MIT | dc2be825d8b439caea78e9eaa8fb3ac23b0ff3e9 |
+| platform-design-skills | https://github.com/ehmo/platform-design-skills | ehmo | MIT | 38dad6e1e3c7f0c430a87903b3237f52922e0f4c |
 | popular-web-designs | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
 | pstack | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/pstack/VENDORED.md) |
 | qmd | https://github.com/tobi/qmd | tobi (upstream) / yotamleo (fork) | MIT | [Fork pin](../scripts/lib/qmd-bin.sh) |

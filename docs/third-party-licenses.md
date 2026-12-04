@@ -33,7 +33,7 @@ WTFPL, is called out explicitly below rather than silently folded in).
 | `proper-lockfile` | `^4.1.2` → **4.1.2** | MIT | scripts/himmel-run | runtime | COMPATIBLE |
 | `grammy` | `^1.46.0` → **1.46.0** | MIT | marketplace/plugins/telegram-himmel | runtime | COMPATIBLE |
 | `js-yaml` | `5.5.0` → **5.5.0** | MIT | marketplace/plugins/obsidian-triage/tools | runtime | COMPATIBLE |
-| `playwright` | `1.65.1` → **1.65.1** | Apache-2.0 | marketplace/plugins/obsidian-triage/tools | runtime | COMPATIBLE |
+| `playwright` | `1.65.1` → **1.65.2** | Apache-2.0 | marketplace/plugins/obsidian-triage/tools | runtime | COMPATIBLE |
 | `@ag-ui/client` | `1.0.4` → **1.0.4** | MIT | scripts/config-ui/agui-web | runtime | COMPATIBLE |
 | `react` / `react-dom` | `19.3.1` → **19.3.1** | MIT | scripts/config-ui/agui-web | runtime | COMPATIBLE |
 | `@playwright/test` | `1.65.1` → **1.65.1** | Apache-2.0 | scripts/config-ui/tests/e2e | dev | COMPATIBLE |
