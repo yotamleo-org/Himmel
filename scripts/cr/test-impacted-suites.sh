@@ -1995,7 +1995,7 @@ fl_expect 'FL1e quarantine suite' '^CI scripts/test-fl-quarantine\.sh$'
 fl_expect 'FL1f changed suite' '^LOCAL scripts/test-fl-changed\.sh \(changed:'
 fl_expect 'FL1h tree invariant' '^LOCAL-FAST scripts/test-fl-invariant\.sh '
 fl_expect 'FL1j plan summary' '^impacted-suites: plan 7 impacted, 2 local, 5 to CI, 2 fast-local$'
-fl_bound=$(command -v timeout || command -v gtimeout) || exit 1
+fl_bound=$(. "$REPO_ROOT/scripts/lib/timeout-bin.sh" && [ -n "${_TIMEOUT_BIN:-}" ] && printf '%s\n' "$_TIMEOUT_BIN") || exit 1
 mkdir -p "$FLX/.git/timeoutbin"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$FLX/.git/timeoutbin/timeout"
 chmod +x "$FLX/.git/timeoutbin/timeout"
@@ -2127,7 +2127,10 @@ printf '%s\t%s\t%s\n' "$phase" "$SUITE_JOBS" "$HOME" >> "$FL_FIXTURE_RUNS"
 for var in SUITE_STOP_ON_FAIL SUITE_IMPACTED_FROM_BASE SUITE_TIER_MODE SUITE_LOCK_DIR SUITE_CHANGED_SINCE HIMMEL_SUITE_SEMAPHORE_DIR RST_SENTINEL_DIR HIMMEL_SUITE_LEDGER; do
     [ -z "${!var+x}" ] || exit 2
 done
-if [ "$scenario" = interrupt ]; then
+if [ "$scenario" = interrupt-late ]; then
+    trap 'trap "" TERM; sleep 60 & late=$!; printf "%s\n" "$late" > "$FL_FIXTURE_RUNS.late-child"; wait "$late"' TERM
+fi
+if [ "$scenario" = interrupt ] || [ "$scenario" = interrupt-late ]; then
     sleep 20 &
     child=$!
     printf '%s\n' "$child" > "$FL_FIXTURE_RUNS.child"
@@ -2207,8 +2210,14 @@ fi
 case "$scenario" in runner1-clean|all-skip) rc=1 ;; esac
 if [ "$scenario" = changed-phase-list ]; then
     rm -f "$2"
-    ln -s "$FL_FIXTURE_RUNS.suites" "$2"
+    ln -s "$FL_FIXTURE_RUNS.suites" "$2" || exit 2
 fi
+case "$scenario" in
+    phase-header-link|phase-rows-link)
+        printf 'unchanged\n' > "$FL_FIXTURE_RUNS.protected"
+        name="${scenario#phase-}"; name="${name%-link}"
+        ln -s "$FL_FIXTURE_RUNS.protected" "$phase_dir/$name" || exit 2 ;;
+esac
 if [ "$scenario" != witness ] && [ "$scenario:$phase" != p3-invalid:P3 ]; then echo 'live-witness: on, 3 suites watched, 0 hard, 0 warn'; fi
 exit "$rc"
 EOS
@@ -2396,6 +2405,42 @@ if [ -f "$FLH/$fl_child_name.child" ] && [ ! -L "$FLH/$fl_child_name.child" ]; t
            case "$fl_child_stat" in ''|*Z*) pass 'FL3k runner child stopped before mutex release' ;; *) fail 'FL3k runner child survived interrupt' ;; esac ;;
     esac
 else fail 'FL3k child marker missing'; fi
+flr_case interrupt-late
+(cd "$FLR" && exec env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 FL_FIXTURE_SCENARIO=interrupt-late FL_FIXTURE_RUNS="$flr_runs" bash "$FLI" --fast-local "$flr_base..$flr_head" --state-dir "$FLH/state" --lock-dir "$FLH/mutex") > "$FLH/interrupted-late.out" 2>&1 &
+flr_pid=$!
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if [ -e "$flr_runs.started" ] || ! kill -0 "$flr_pid" 2>/dev/null; then break; fi
+    sleep .1
+done
+fl_interrupt_start=$SECONDS
+if [ -e "$flr_runs.started" ]; then kill -TERM "$flr_pid"; else fail 'FLP late interrupt readiness missing'; fi
+wait "$flr_pid"; rc=$?
+fl_child_name=$(flr_log_name) || exit 1
+if [ -f "$FLH/$fl_child_name.late-child" ] && [ ! -L "$FLH/$fl_child_name.late-child" ]; then
+    fl_grandchild=$(cat "$FLH/$fl_child_name.late-child")
+    case "$fl_grandchild" in
+        ''|*[!0-9]*) fail 'FLP late child identity missing' ;;
+        *) fl_child_stat=$(ps -p "$fl_grandchild" -o stat=) || fl_child_stat=""
+           case "$fl_child_stat" in
+               ''|*Z*) pass 'FLP late descendant stopped before release' ;;
+               *) fail 'FLP late descendant survived cleanup'
+                  if [ "$(ps -p "$fl_grandchild" -o comm=)" = sleep ]; then kill -KILL "$fl_grandchild" 2>/dev/null || :; fi ;;
+           esac ;;
+    esac
+else fail 'FLP late descendant control did not fire'; fi
+if [ "$rc" -eq 130 ] && [ "$((SECONDS - fl_interrupt_start))" -le 35 ]; then pass 'FLP interrupt returns within hard grace'; else fail "FLP interruption rc=$rc elapsed=$((SECONDS - fl_interrupt_start))"; fi
+flr_case survivor-guard
+sleep 20 &
+fl_survivor=$!
+printf '%s\n' "$fl_survivor" > "$FLH/mutex/interrupted.tsv"
+flr_run
+if [ "$rc" -eq 2 ] && [ ! -s "$flr_runs" ] && grepq "$record" -E '^reason[[:space:]]+interrupted-survivors$'; then
+    pass 'FLP live survivor blocks next run'
+else fail "FLP survivor guard rc=$rc record=$record"; fi
+kill -TERM "$fl_survivor" 2>/dev/null || :
+wait "$fl_survivor" 2>/dev/null || :
+flr_run
+if [ "$rc" -eq 0 ] && [ ! -e "$FLH/mutex/interrupted.tsv" ]; then pass 'FLP exited survivor permits fresh run'; else fail "FLP exited survivor rc=$rc out=$out"; fi
 flr_case mac
 mkdir -p "$FLH/bin"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$FLH/bin/nproc"
@@ -2655,17 +2700,24 @@ flr_header status complete 'FLC5S all-capability-skipped run has only deferrals'
 for s in a b c; do flr_row "$s" skip "FLC5S $s remains skip, not PASS"; done
 flr_case changed-phase-list; flr_run
 if [ "$rc" -eq 2 ] && grepq "$record" -E '^status[[:space:]]+invalid$'; then pass 'FLP phase list symlink refused'; else fail "FLP phase list symlink rc=$rc record=$record out=$out"; fi
+for scenario in phase-header-link phase-rows-link; do
+    flr_case "$scenario"; flr_run
+    name=$(flr_log_name) || exit 1
+    if [ "$rc" -eq 2 ] && grepq "$record" -E '^status[[:space:]]+invalid$' && [ -f "$FLH/$name.protected" ] && [ ! -L "$FLH/$name.protected" ] && cmp -s "$FLH/$name.protected" <(printf 'unchanged\n'); then
+        pass "FLP $scenario refused without overwriting fixture file"
+    else fail "FLP $scenario rc=$rc record=$record out=$out"; fi
+done
 flr_case list-path-control
 flr_list_dir="$FLR/.git/fast-local/$flr_head.d/control/P1"
 mkdir -p "$flr_list_dir/fail-logs"
 printf 'scripts/test-fl-a.sh\n' > "$FLH/foreign-list"
-ln -s "$FLH/foreign-list" "$flr_list_dir/list"
+ln -s "$FLH/foreign-list" "$flr_list_dir/list" || exit 1
 for candidate in "$FLH/foreign-list" "$flr_list_dir/list"; do
     out=$(cd "$FLR" && env SUITE_MANIFEST="$flr_list_dir/manifest" FAIL_LOG_DIR="$flr_list_dir/fail-logs" FL_FIXTURE_SCENARIO=clean FL_FIXTURE_RUNS="$flr_runs" SUITE_JOBS=1 bash scripts/ci/run-shell-tests.sh --only-list "$candidate" . 2>&1); rc=$?
     if [ "$rc" -eq 2 ]; then pass 'FLP fixture rejects an unconfined list'; else fail "FLP unconfined fixture list rc=$rc"; fi
 done
 flr_saved_runs="$flr_runs"
-ln -s "$FLH/foreign-list" "$FLH/foreign.runs"
+ln -s "$FLH/foreign-list" "$FLH/foreign.runs" || exit 1
 for candidate in "$FLR/scenario" "$FLH/foreign.runs"; do
     flr_runs="$candidate"
     if flr_count_runs >/dev/null; then fail 'FLP unconfined fixture log read'; else pass 'FLP unconfined fixture log refused'; fi

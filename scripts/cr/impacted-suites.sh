@@ -2109,6 +2109,15 @@ fl_run_phase() {
     case "$exit_rc" in 129|130|143) fl_interrupt ;; esac
     [ ! -L "$fl_dir" ] && [ ! -L "$fl_run_root" ] && [ ! -L "$fl_run_dir" ] && [ ! -L "$p" ] && [ -f "$p/list" ] && [ -r "$p/list" ] && [ ! -L "$p/list" ] || return 2
     [ ! -L "$work" ] && [ -f "$list" ] && [ -r "$list" ] && [ ! -L "$list" ] && cmp -s "$list" "$p/list" || return 2
+    local artifact
+    for artifact in header rows caps flakes missing unreached; do
+        [ ! -e "$p/$artifact" ] && [ ! -L "$p/$artifact" ] || return 2
+    done
+    [ ! -L "$p/fail-logs" ] && [ -d "$p/fail-logs" ] && [ ! -L "$p/manifest" ] && [ ! -L "$p/canary.status" ] && [ ! -L "$p/canary.log" ] || return 2
+    [ -f "$p/canary.log" ] || return 2
+    for artifact in manifest canary.status; do
+        if [ -e "$p/$artifact" ] && [ ! -f "$p/$artifact" ]; then return 2; fi
+    done
     fl_status_phase "$p" "$p/list" "$exit_rc"
     if [ -f "$p/manifest" ]; then hash=$(fl_sha256 "$p/manifest") || hash=-; fi
     printf '%s_runner_rc\t%s\n%s_canary_exit\t%s\n%s_canary_verdict\t%s\n%s_status\t%s\n%s_manifest_sha256\t%s\n' \
@@ -2209,51 +2218,105 @@ fl_cleanup() {
         fl_status=invalid; fl_reason=setup-error
         fl_write_record || :
     fi
-    fl_remove_base
-    [ ! -d "$fl_tmp" ] || rm -rf -- "$fl_tmp"
+    if [ "${fl_interrupt_surviving:-0}" -eq 0 ]; then
+        fl_remove_base
+        [ ! -d "$fl_tmp" ] || rm -rf -- "$fl_tmp"
+    fi
     suite_sem_release
     rm -rf -- "$work"
+}
+
+fl_process_running() {
+    local stat
+    if stat=$(ps -p "$1" -o stat=); then
+        case "$stat" in ''|*Z*) return 1 ;; *) return 0 ;; esac
+    fi
+    kill -0 "$1" 2>/dev/null
+}
+
+fl_interrupted_guard() {
+    local pid seen=0
+    if [ ! -e "$fl_lock_dir/interrupted.tsv" ] && [ ! -L "$fl_lock_dir/interrupted.tsv" ]; then return 0; fi
+    [ -f "$fl_lock_dir/interrupted.tsv" ] && [ -r "$fl_lock_dir/interrupted.tsv" ] && [ ! -L "$fl_lock_dir/interrupted.tsv" ] || return 2
+    while IFS= read -r pid; do
+        case "$pid" in ''|0|*[!0-9]*) return 2 ;; esac
+        seen=1
+        if fl_process_running "$pid"; then return 2; fi
+    done < "$fl_lock_dir/interrupted.tsv"
+    [ "$seen" -eq 1 ] || return 2
+    rm -f "$fl_lock_dir/interrupted.tsv"
+}
+
+fl_interrupt_snapshot() {
+    local roots="" i child parent identity found
+    for (( i=0; i<${#children[@]}; i++ )); do
+        if proc_tree_process_identity_matches "${children[$i]}" "${identities[$i]}"; then roots="$roots ${children[$i]}"; fi
+    done
+    [ -n "$roots" ] || return 0
+    while IFS=' ' read -r child parent; do
+        identity=$(proc_tree_process_identity "$child") || continue
+        found=0
+        for (( i=0; i<${#children[@]}; i++ )); do
+            if [ "${children[$i]}" = "$child" ] && [ "${identities[$i]}" = "$identity" ]; then found=1; break; fi
+        done
+        if [ "$found" -eq 0 ]; then
+            children+=("$child"); identities+=("$identity"); parents+=("$parent"); sent+=(0)
+        fi
+    done < <(ps -e -o pid=,ppid= | awk -v roots="$roots" '
+        BEGIN {n=split(roots,a," ");for(i=1;i<=n;i++)if(a[i]!="")root[a[i]]=1}
+        {parent[$1]=$2}
+        END {for(p in parent) {
+            q=parent[p];for(i=0;i<100 && q in parent;i++) {
+                if(q in root) {print p,parent[p];break}
+                if(parent[q]==q)break
+                q=parent[q]
+            }
+        }}')
 }
 
 fl_interrupt() {
     trap '' INT TERM HUP
     if [ -n "$fl_child" ]; then
-        local child identity i waited=0 running stat
-        local -a children=() identities=()
-        while IFS= read -r child; do
-            identity=$(proc_tree_process_identity "$child") || continue
-            children+=("$child")
-            identities+=("$identity")
-        done < <(ps -e -o pid=,ppid= | awk -v root="$fl_child" '
-            {parent[$1]=$2}
-            END {for(p in parent) {
-                q=p; for(i=0;i<100 && q in parent;i++) {
-                    if(q==root) {if(p!=root) print p;break}
-                    if(parent[q]==q) break
-                    q=parent[q]
-                }
-            }}')
+        local child identity i running start=$SECONDS deadline force_at marker_tmp
+        local -a children=() identities=() parents=() sent=()
         identity=$(proc_tree_process_identity "$fl_child") || identity=""
-        if [ -n "$identity" ]; then children+=("$fl_child"); identities+=("$identity"); fi
-        for (( i=0; i<${#children[@]}; i++ )); do
-            child="${children[$i]}"
-            [ "$child" != "$fl_child" ] || continue
-            if proc_tree_process_identity_matches "$child" "${identities[$i]}"; then kill -TERM "$child" 2>/dev/null || :; fi
-        done
-        while :; do
+        children+=("$fl_child"); identities+=("$identity"); parents+=(0); sent+=(0)
+        deadline=$((start+FL_KILL_GRACE))
+        force_at=$((start+FL_KILL_GRACE/2))
+        while [ "$SECONDS" -lt "$deadline" ]; do
+            fl_interrupt_snapshot
             running=0
             for (( i=0; i<${#children[@]}; i++ )); do
                 child="${children[$i]}"
-                if ! proc_tree_process_identity_matches "$child" "${identities[$i]}"; then continue; fi
-                stat=$(ps -p "$child" -o stat=) || continue
-                case "$stat" in *Z*) continue ;; esac
+                fl_process_running "$child" || continue
                 running=1
-                if [ "$waited" -ge "$FL_KILL_GRACE" ]; then kill -KILL "$child" 2>/dev/null || :; fi
+                if ! proc_tree_process_identity_matches "$child" "${identities[$i]}"; then continue; fi
+                if [ "$SECONDS" -ge "$force_at" ]; then
+                    if [ "${sent[$i]}" -lt 2 ]; then kill -KILL "$child" 2>/dev/null || :; sent[i]=2; fi
+                elif [ "$child" != "$fl_child" ] && [ "${parents[$i]}" != "$fl_child" ] && [ "${sent[$i]}" -eq 0 ]; then
+                    kill -TERM "$child" 2>/dev/null || :
+                    sent[i]=1
+                fi
             done
             [ "$running" -ne 0 ] || break
-            sleep 1; waited=$((waited+1))
+            sleep 1
         done
-        wait "$fl_child" 2>/dev/null || :
+        fl_interrupt_snapshot
+        : > "$work/fl.interrupted"
+        for child in "${children[@]}"; do
+            if fl_process_running "$child"; then printf '%s\n' "$child" >> "$work/fl.interrupted"; fi
+        done
+        if [ -s "$work/fl.interrupted" ]; then
+            fl_interrupt_surviving=1
+            marker_tmp="$fl_lock_dir/.interrupted.$$"
+            if (set -C; LC_ALL=C sort -u "$work/fl.interrupted" > "$marker_tmp") && mv -f -- "$marker_tmp" "$fl_lock_dir/interrupted.tsv"; then
+                echo 'FAST-LOCAL interrupt deadline: live descendants remain; further runs refused until they exit' >&2
+            else
+                (set -C; printf 'unknown\n' > "$fl_lock_dir/interrupted.tsv") || :
+                echo 'FAST-LOCAL interrupt deadline: survivor record could not be written' >&2
+            fi
+        fi
+        if ! fl_process_running "$fl_child"; then wait "$fl_child" 2>/dev/null || :; fi
     fi
     fl_status=invalid fl_reason=interrupted
     fl_write_record || :
@@ -2304,6 +2367,14 @@ fl_fast_local() {
         fl_summary "$fl_published_record"
         return 2
     fi
+    if ! fl_interrupted_guard; then
+        fl_status=invalid; fl_reason='interrupted-survivors'
+        fl_unrun_rows "$todo" "$fl_reason" > "$fl_row_file" || { suite_sem_release; return 2; }
+        fl_write_record if-absent || { suite_sem_release; return 2; }
+        fl_summary "$fl_published_record"
+        suite_sem_release
+        return 2
+    fi
     trap fl_cleanup EXIT
     trap fl_interrupt INT TERM HUP
     fl_prune
@@ -2316,7 +2387,7 @@ fl_fast_local() {
     fi
     if fl_record_read; then
         existing_run=$(fl_header "$work/fl.record" run_id) || return 2
-        awk -F '\t' '$2=="fail" && $3 ~ /^base-check-(invalid|skipped:)/ {print}' "$work/fl.cached" > "$work/fl.retry" || return 2
+        awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2=="fail" && $3 ~ /^base-check-(invalid|skipped:)/ {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$work/fl.retry" || return 2
         awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2!="unrun" && $2!="timeout" && !($2=="fail" && $3 ~ /^base-check-(invalid|skipped:)/) {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$final_file" || return 2
         cut -f1 "$final_file" | LC_ALL=C sort > "$work/fl.final.paths" || return 2
         LC_ALL=C comm -23 "$fl_class" "$work/fl.final.paths" > "$todo" || return 2
