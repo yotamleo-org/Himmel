@@ -117,6 +117,17 @@ check "1: F7 the second item stays planned" "$(jget "$L1" 'd["items"][1]["state"
 sn start --ledger "$L1" --doc "$A" K1
 check "1: a started item cannot start again" "$rc" 2
 
+mkdir -p "$HOME/.himmel"; export HIMMEL_CONFIG_DIR="$HOME/.himmel"
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":1}}\n' > "$HOME/.himmel/config.json"
+L9="$tmp/ledgers/ceil.json"; A9="$tmp/handovers/doc-Aceil.md"
+mk "$L9" "$A9" Z1 || { echo "FAIL: fixture ledger s9"; exit 1; }
+sn start --ledger "$L9" --doc "$A9" Z1
+check "1: start at the config ceiling refuses" "$([ "$rc" -ne 0 ] && echo refused || echo started)" refused
+contains "1: the refusal names the ceiling" "$out" "worktree ceiling"
+check "1: the ceiling refusal creates no worktree" "$([ -e "$(wtp ceil Z1)" ] && echo yes || echo no)" no
+check "1: the ceiling refusal leaves the item planned" "$(jget "$L9" 'd["items"][0]["state"]')" planned
+rm -f "$HOME/.himmel/config.json"
+
 W1="$(wtp s1 K1)"
 printf 'uncommitted\n' > "$W1/dirty.txt"
 sn pass --ledger "$L1" --doc "$A" "$B"

@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+W="$(cd "$HERE/../.." && pwd)"
+HELPER="${WORKTREE_CEILING_LIB:-$HERE/worktree-ceiling.sh}"
+
+PASS=0
+FAIL=0
+pass() { printf 'ok - %s\n' "$1"; PASS=$((PASS + 1)); }
+fail() { printf 'FAIL - %s\n' "$1"; FAIL=$((FAIL + 1)); }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: want [$2] got [$3]"; fi; }
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-wtc.XXXXXX")" || exit 1
+TMP="$(cd "$TMP" && pwd -P)"
+trap 'rm -rf "$TMP"' EXIT
+
+export HOME="$TMP/home"
+mkdir -p "$HOME/.himmel"
+export HIMMEL_CONFIG_DIR="$HOME/.himmel"
+export GIT_CONFIG_NOSYSTEM=1
+unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
+    HIMMEL_WORKTREE_CEILING HIMMEL_WORKTREE_ALARM
+
+cfg() { printf '%s\n' "$1" > "$HOME/.himmel/config.json"; }
+nocfg() { rm -f "$HOME/.himmel/config.json"; }
+cli() { bash "$HELPER" "$@"; }
+
+REPO="$TMP/repo"
+git init -q -b main "$REPO"
+git -C "$REPO" config user.email t@t.invalid
+git -C "$REPO" config user.name t
+git -C "$REPO" commit -q --allow-empty -m init
+mkdir -p "$REPO/.claude/worktrees" "$HOME/.t3/worktrees/proj" "$TMP/elsewhere"
+
+nocfg
+check "default ceiling with no config and no env" 100 "$(cli ceiling)"
+check "default alarm with no config and no env" 70 "$(cli alarm)"
+
+check "env ceiling applies when no config" 40 "$(HIMMEL_WORKTREE_CEILING=40 cli ceiling)"
+check "env alarm applies when no config" 30 "$(HIMMEL_WORKTREE_ALARM=30 cli alarm)"
+
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":1000,"HIMMEL_WORKTREE_ALARM":700}}'
+check "config ceiling applies" 1000 "$(cli ceiling)"
+check "config alarm applies" 700 "$(cli alarm)"
+check "config ceiling beats env" 1000 "$(HIMMEL_WORKTREE_CEILING=5 cli ceiling)"
+check "config alarm beats env" 700 "$(HIMMEL_WORKTREE_ALARM=5 cli alarm)"
+
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":"250"}}'
+check "a string config value counts" 250 "$(cli ceiling)"
+check "an unset config alarm falls to the default" 70 "$(cli alarm)"
+
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":null}}'
+check "a null config ceiling falls to env" 40 "$(HIMMEL_WORKTREE_CEILING=40 cli ceiling)"
+
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":"lots"}}'
+check "a non-numeric config ceiling falls to env" 40 "$(HIMMEL_WORKTREE_CEILING=40 cli ceiling 2>/dev/null)"
+check "a non-numeric config ceiling and env fall to the default" 100 "$(HIMMEL_WORKTREE_CEILING=x cli ceiling 2>/dev/null)"
+
+cfg '{not json'
+check "an unparseable config falls to env" 40 "$(HIMMEL_WORKTREE_CEILING=40 cli ceiling 2>/dev/null)"
+check "an unparseable config and no env fall to the default" 100 "$(cli ceiling 2>/dev/null)"
+
+nocfg
+check "no live worktrees counts zero" 0 "$(cli count --primary "$REPO")"
+
+git -C "$REPO" worktree add -q -b a "$REPO/.claude/worktrees/a"
+git -C "$REPO" worktree add -q -b b "$REPO/.claude/worktrees/b"
+check "claude worktrees count" 2 "$(cli count --primary "$REPO")"
+
+git -C "$REPO" worktree add -q -b t "$HOME/.t3/worktrees/proj/t"
+check "a t3 worktree counts with the claude ones" 3 "$(cli count --primary "$REPO")"
+
+git -C "$REPO" worktree add -q -b e "$TMP/elsewhere/e"
+check "a worktree outside both roots does not count" 3 "$(cli count --primary "$REPO")"
+
+check "count from inside a linked worktree finds the same primary" 3 "$(cd "$REPO/.claude/worktrees/a" && cli count)"
+
+check "check passes under the ceiling" 0 "$(cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
+
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":3}}'
+out=$(cli check --primary "$REPO" --label unit 2>&1); rc=$?
+check "check refuses once live reaches the config ceiling, t3 included" 1 "$rc"
+case "$out" in *"ERR unit: worktree ceiling reached (3 live >= 3)"*) pass "refusal names label, live and ceiling" ;; *) fail "refusal text: $out" ;; esac
+case "$out" in *"HIMMEL_WORKTREE_CEILING"*) pass "refusal names the key to raise" ;; *) fail "refusal does not name the key: $out" ;; esac
+
+cfg '{"policy":{"HIMMEL_WORKTREE_CEILING":4}}'
+check "check passes one under the ceiling" 0 "$(cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
+
+nocfg
+check "env ceiling refuses when no config" 1 "$(HIMMEL_WORKTREE_CEILING=3 cli check --primary "$REPO" >/dev/null 2>&1; echo $?)"
+
+SHIM="$TMP/shim"
+mkdir -p "$SHIM"
+REAL_GIT=$(command -v git)
+cat > "$SHIM/git" <<EOF
+#!/bin/sh
+case " \$* " in
+    *" worktree list "*) echo "fatal: shim" >&2; exit 128 ;;
+esac
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$SHIM/git"
+out=$(PATH="$SHIM:$PATH" cli check --primary "$REPO" --label unit 2>&1); rc=$?
+check "an unreadable worktree list refuses" 1 "$rc"
+case "$out" in *"cannot read worktree list"*) pass "unreadable list says so" ;; *) fail "unreadable list text: $out" ;; esac
+check "an unreadable worktree list has no count" 1 "$(PATH="$SHIM:$PATH" cli count --primary "$REPO" >/dev/null 2>&1; echo $?)"
+
+# shellcheck source=scripts/lib/worktree-ceiling.sh
+out=$( ( . "$HELPER"; wtc_ceiling ) )
+check "sourcing exposes wtc_ceiling" 100 "$out"
+# shellcheck source=scripts/lib/worktree-ceiling.sh
+out=$( ( . "$HELPER"; wtc_live_count "$REPO" ) )
+check "sourcing exposes wtc_live_count" 3 "$out"
+
+check "an unknown verb is a usage error" 2 "$(cli bogus >/dev/null 2>&1; echo $?)"
+
+CREATORS="scripts/_new-worktree.sh
+scripts/telegram/dispatch-lane.sh
+scripts/telegram/spawn-claudex.ts
+scripts/handover/chief-kit/series-next.sh
+scripts/handover/chief-kit/shepherd.sh"
+for f in $CREATORS; do
+    code=$(grep -vE '^[[:space:]]*(#|//)' "$W/$f")
+    if grep -qF 'worktree-ceiling.sh' <<<"$code"; then pass "creator $f calls the shared ceiling helper"; else fail "creator $f does not call the shared ceiling helper"; fi
+    if grep -qE 'HIMMEL_WORKTREE_(CEILING|ALARM):-[0-9]' <<<"$code"; then fail "creator $f still hardcodes a ceiling default"; else pass "creator $f hardcodes no ceiling default"; fi
+done
+if grep -qE '\$\{?HIMMEL_WORKTREE_(CEILING|ALARM)' <(grep -vE '^[[:space:]]*(#|//)' "$W/scripts/worktree.sh"); then fail "worktree.sh reads the ceiling env itself"; else pass "worktree.sh reads the ceiling only through the helper"; fi
+
+printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

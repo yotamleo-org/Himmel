@@ -108,6 +108,14 @@ check "(e) CI pending exits 1" 1 "$rc"
 has "(e) names ci-pending" "ci-pending" "$out"
 has "(e) ci line says PENDING" "ci: PENDING" "$out"
 
+setup yes ok 0
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":0}}\n' > "$WORK/himmelcfg/config.json"
+out=$(run); rc=$?
+rm -f "$WORK/himmelcfg/config.json"
+check "(ceil) a config ceiling already reached exits 2" 2 "$rc"
+has "(ceil) the refusal names the ceiling" "worktree ceiling" "$out"
+check "(ceil) no worktree made" "" "$([ -d "$WORK/repo/.claude/worktrees/shepherd-7" ] && echo yes)"
+
 setup no ok 0
 out=$(run); rc=$?
 check "(f) no CLOUD-DONE exits 1" 1 "$rc"

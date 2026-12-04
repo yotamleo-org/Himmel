@@ -869,6 +869,11 @@ export function seedWorktreeLocal(primary: string, worktree: string): void {
   if (r.exitCode !== 0) console.error(`spawn-claudex: WARN the himmel local keys were not seeded into ${worktree}: ${r.stderr.toString().trim()}`);
 }
 
+export function refuseAtWorktreeCeiling(primary: string, env: Record<string, string | undefined> = process.env): string | undefined {
+  const r = Bun.spawnSync([BASH_BIN, join(REPO_ROOT, "scripts", "lib", "worktree-ceiling.sh"), "check", "--primary", primary, "--label", "spawn-claudex"], { stdout: "pipe", stderr: "pipe", env: env as Record<string, string> });
+  return r.exitCode === 0 ? undefined : r.stderr.toString().trim();
+}
+
 export async function runClaudexSharedDispatch(p: {
   repoDir: string; worktree: string; branch: string; needsWorktreeAdd: boolean;
   lockScript: string; gitAdd: () => void; runBody: () => Promise<number>;
@@ -992,7 +997,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const g = (args: string[]) => { const r = Bun.spawnSync(["git", "-C", absCwd, ...args], { stdout: "pipe", stderr: "pipe" }); if (r.exitCode !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.toString()}`); };
+  const g = (args: string[]) => { const refusal = args[0] === "worktree" && args[1] === "add" ? refuseAtWorktreeCeiling(absCwd) : undefined; if (refusal) throw new Error(refusal); const r =Bun.spawnSync(["git", "-C", absCwd, ...args], { stdout: "pipe", stderr: "pipe" }); if (r.exitCode !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.toString()}`); };
 
   let baseSha: string | undefined;
   const runBody = async (onSetupFail?: () => void): Promise<number> => {

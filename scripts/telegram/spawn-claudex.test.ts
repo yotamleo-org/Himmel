@@ -47,6 +47,7 @@ import {
   CODEX_MODELS,
   checkClaudexModel,
   seedWorktreeLocal,
+  refuseAtWorktreeCeiling,
 } from "./spawn-claudex";
 import { BASH_BIN } from "./run";
 import { resolveFailfastWindowMs, resolveProfileSettings, transcriptDirFor } from "./spawn-common";
@@ -2117,4 +2118,31 @@ test("both worktree adds in spawn-claudex are followed by the seed call with (pr
   const src = readFileSync("scripts/telegram/spawn-claudex.ts", "utf8");
   expect(src).toContain('g(["worktree", "add", worktree, "-b", branch]);\n    seedWorktreeLocal(absCwd, worktree);');
   expect(src).toContain('g(["worktree", "add", worktree, branch]); seedWorktreeLocal(absCwd, worktree); }');
+});
+
+test("refuseAtWorktreeCeiling: the config ceiling refuses at the live count and a higher one lets it through", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cx-ceil-")));
+  try {
+    const repo = join(dir, "repo");
+    const cfg = join(dir, "cfg");
+    mkdirSync(repo);
+    mkdirSync(cfg);
+    const git = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.email=t@t.invalid", "-c", "user.name=t", ...a], { stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "init");
+    git("worktree", "add", "-q", "-b", "w1", join(repo, ".claude", "worktrees", "w1"));
+    const env = { ...process.env, HIMMEL_CONFIG_DIR: cfg, HIMMEL_WORKTREE_CEILING: "500" };
+    writeFileSync(join(cfg, "config.json"), JSON.stringify({ policy: { HIMMEL_WORKTREE_CEILING: 1 } }));
+    expect(refuseAtWorktreeCeiling(repo, env)).toContain("worktree ceiling");
+    writeFileSync(join(cfg, "config.json"), JSON.stringify({ policy: { HIMMEL_WORKTREE_CEILING: 2 } }));
+    expect(refuseAtWorktreeCeiling(repo, env)).toBeUndefined();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("spawn-claudex runs the ceiling check ahead of every worktree add", () => {
+  const src = readFileSync("scripts/telegram/spawn-claudex.ts", "utf8");
+  expect(src).toContain("worktree-ceiling.sh");
+  expect(src).toMatch(/args\[0\] === "worktree" && args\[1\] === "add"[^\n]*refuseAtWorktreeCeiling/);
 });

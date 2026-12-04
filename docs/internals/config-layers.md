@@ -409,6 +409,16 @@ number); a legacy `.env` line still applies, with the `DEPRECATED` notice, until
 means 4. The project file cannot set it (it has no strict side). The config UI
 shows the cap read-only and names the file to edit; no tool writes it.
 
+The worktree limits are not gate policy and read the process environment:
+`.policy.HIMMEL_WORKTREE_CEILING` (default 100) and
+`.policy.HIMMEL_WORKTREE_ALARM` (default 70) in `config.json`, then the
+variable of the same name, then the default. `scripts/lib/worktree-ceiling.sh`
+is the one reader and counts the repo's live worktrees under both
+`.claude/worktrees` and `~/.t3/worktrees`. Every local worktree creator
+(`_new-worktree.sh`, `dispatch-lane.sh`, `spawn-claudex.ts`, `series-next.sh`,
+`shepherd.sh`) refuses through it, and the sweep's `CEILING` line uses the same
+count. The config UI shows both values read-only beside the fleet cap.
+
 Two keys an operator may have in `.env` are never read from it:
 
 - `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; the lane

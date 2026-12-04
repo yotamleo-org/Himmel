@@ -564,5 +564,12 @@ SEEDED="$(jq -r '"\(.hooks.PreToolUse[0].hooks[0].command | test("block-read-sec
 if [ "$RC" -eq 0 ] && [ "$SEEDED" = "true true" ]; then ok "seed: the dispatch worktree carries the trio and enabledPlugins"; else bad "seed (rc=$RC got=$SEEDED out=$OUT)"; fi
 rm -f "$REPO/.claude/settings.local.json"
 
+mkdir -p "$TMP/himmelcfg"
+export HIMMEL_CONFIG_DIR="$TMP/himmelcfg"
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":0}}\n' > "$TMP/himmelcfg/config.json"
+run bash "$DISPATCH" --lane stub --brief-file "$BRIEF" --name ceilcase --cwd "$REPO"
+if [ "$RC" -ne 0 ] && contains "$OUT" "worktree ceiling" && [ ! -e "$REPO/.claude/worktrees/stub+ceilcase" ]; then ok "ceiling: a config ceiling already reached refuses before the worktree is added"; else bad "ceiling refusal (rc=$RC out=$OUT)"; fi
+rm -f "$TMP/himmelcfg/config.json"
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

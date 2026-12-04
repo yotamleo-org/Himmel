@@ -121,8 +121,9 @@ Flags:
                         queue lock, live process, a RESUME brief naming it in
                         its resume_cwd within WORKTREE_RESUME_HOLD_DAYS (7), or
                         git activity within WORKTREE_ORPHAN_HOURS (6)), and a
-                        CEILING line once the live count under
-                        .claude/worktrees reaches HIMMEL_WORKTREE_ALARM (70).
+                        CEILING line once the live count under .claude/worktrees
+                        and the t3 worktrees reaches HIMMEL_WORKTREE_ALARM (70;
+                        config.json .policy, then the env var, then 70).
                         Empty output = healthy. Exit 1 on any line. Takes no
                         other flag; never prunes.
   --verbose, -v         Stream subprocess output.
@@ -1424,8 +1425,13 @@ reclaim_superseded() {
 
 orphans_report() {
     local i wt br tip wt_norm label dirty live=0 alarms=0 ceiling alarm
-    ceiling=$(num_or "${HIMMEL_WORKTREE_CEILING:-}" 100)
-    alarm=$(num_or "${HIMMEL_WORKTREE_ALARM:-}" 70)
+    ceiling=$(bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" ceiling)
+    alarm=$(bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" alarm)
+    if ! live=$(bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" count --primary "$PRIMARY_WORKTREE"); then
+        echo "SWEEP-ERROR (orphans) the live worktree count is unreadable — ceiling not checked"
+        live=0
+        alarms=1
+    fi
     if [ "$HAVE_FORGE" -eq 0 ] || [ "$FORGE_KIND" != "github" ] || [ "$ORIGIN_PR_CACHE_OK" -eq 0 ]; then
         echo "SWEEP-ERROR (orphans) the open-PR list is unavailable — branch worktrees not checked"
         alarms=1
@@ -1434,7 +1440,6 @@ orphans_report() {
         wt="${WT_PATHS[$i]}"; br="${WT_BRANCHES[$i]}"; tip="${WT_HEADS[$i]}"
         wt_norm=$(cd "$wt" 2>/dev/null && pwd || echo "$wt")
         [ "$wt_norm" != "$PRIMARY_WORKTREE" ] || continue
-        case "$wt" in "$PRIMARY_WORKTREE/.claude/worktrees/"*) live=$((live+1)) ;; esac
         if [ -n "$br" ]; then
             [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] || continue
             resolve_pr_state origin "$br" "$tip"
