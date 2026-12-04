@@ -183,22 +183,8 @@ if [ "$RESUME" -eq 0 ] && git -C "$PRIMARY_WORKTREE" show-ref --verify --quiet "
     exit 1
 fi
 
-WT_CEILING="${HIMMEL_WORKTREE_CEILING:-100}"
-case "$WT_CEILING" in ''|*[!0-9]*) WT_CEILING=100 ;; esac
-wt_live_count() {
-    local list
-    if ! list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain -z | tr '\0' '\n'); then
-        echo "ERR new-worktree: cannot read worktree list — refusing to create (cannot verify the ceiling)" >&2
-        exit 1
-    fi
-    printf '%s\n' "$list" | grep -cF "worktree $PRIMARY_WORKTREE/.claude/worktrees/" || true
-}
 wt_ceiling_check() {
-    WT_LIVE=$(wt_live_count) || exit 1
-    if [ "$WT_LIVE" -ge "$WT_CEILING" ]; then
-        echo "ERR new-worktree: worktree ceiling reached ($WT_LIVE live >= $WT_CEILING) — reclaim with /clean, or raise HIMMEL_WORKTREE_CEILING" >&2
-        exit 1
-    fi
+    bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" check --primary "$PRIMARY_WORKTREE" --label new-worktree || exit 1
 }
 if [ "$RESUME" -eq 0 ] || [ ! -e "$WORKTREE_PATH" ]; then wt_ceiling_check; fi
 

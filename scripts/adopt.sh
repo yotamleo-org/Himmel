@@ -253,6 +253,7 @@ PORTABLE_FILES=(
   scripts/_new-worktree.sh
   scripts/lib/station-env.sh
   scripts/lib/seed-worktree-local.sh
+  scripts/lib/worktree-ceiling.sh
   scripts/handover/resume.sh
   scripts/handover/resume-context.sh
   scripts/handover/bug.sh

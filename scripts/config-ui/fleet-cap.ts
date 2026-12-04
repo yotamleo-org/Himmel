@@ -21,9 +21,31 @@ const asCap = (v: unknown): number | null => {
 
 const configFileOf = (env: Env): string => join(env.HIMMEL_POLICY_FOLLOWS_HOME === "1" && env.HOME ? env.HOME : userInfo().homedir, ".himmel", "config.json");
 
+const WORKTREE_LIMITS = { ceiling: { key: "HIMMEL_WORKTREE_CEILING", default: 100 }, alarm: { key: "HIMMEL_WORKTREE_ALARM", default: 70 } } as const;
+type WorktreeLimit = { value: number; default: number; source: "config.json" | "env" | "default" };
+
+const asCount = (v: unknown): number | null => (typeof v === "number" || typeof v === "string") && /^[0-9]+$/.test(String(v)) ? Number(v) : null;
+
+function readWorktreeLimits(env: Env): Record<keyof typeof WORKTREE_LIMITS, WorktreeLimit> {
+  const dir = env.HIMMEL_CONFIG_DIR || join(env.HOME || userInfo().homedir, ".himmel");
+  let policy: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))?.policy;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) policy = parsed;
+  } catch { }
+  const one = ({ key, default: dflt }: { key: string; default: number }): WorktreeLimit => {
+    const fromConfig = asCount(policy[key]);
+    if (fromConfig !== null) return { value: fromConfig, default: dflt, source: "config.json" };
+    const fromEnv = asCount(env[key]);
+    if (fromEnv !== null) return { value: fromEnv, default: dflt, source: "env" };
+    return { value: dflt, default: dflt, source: "default" };
+  };
+  return { ceiling: one(WORKTREE_LIMITS.ceiling), alarm: one(WORKTREE_LIMITS.alarm) };
+}
+
 export function readCap(envFile: string, env: Env): CapResult {
   const configFile = configFileOf(env);
-  const body = { default: DEFAULT_CAP, configFile, envFile, edit: HAND_EDIT };
+  const body = { default: DEFAULT_CAP, configFile, envFile, edit: HAND_EDIT, worktree: readWorktreeLimits(env) };
   const failed: CapResult = { status: 200, body: { ...body, cap: DEFAULT_CAP, source: "default" } };
   let raw: string | null = null;
   try { raw = readFileSync(configFile, "utf8"); } catch (e) {

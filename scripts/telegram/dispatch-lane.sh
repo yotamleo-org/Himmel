@@ -189,11 +189,13 @@ if [ ! -f "$BRIEF_FILE" ] || [ ! -r "$BRIEF_FILE" ]; then
   die2 "brief file not readable: $BRIEF_FILE"
 fi
 [ -s "$BRIEF_FILE" ] || die2 "brief file is empty: $BRIEF_FILE"
-GIT_DIR="$(git -C "$CWD" rev-parse --git-dir 2>/dev/null)" || die2 "--cwd is not a git checkout: $CWD"
-GIT_COMMON_DIR="$(git -C "$CWD" rev-parse --git-common-dir 2>/dev/null)" || die2 "cannot resolve --cwd git metadata: $CWD"
+GIT_DIR="$(git -C "$CWD" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || die2 "--cwd is not a git checkout: $CWD"
+GIT_COMMON_DIR="$(git -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || die2 "cannot resolve --cwd git metadata: $CWD"
 if [ "$GIT_DIR" != "$GIT_COMMON_DIR" ]; then
   die2 "--cwd must be the primary checkout, never a linked worktree: $CWD"
 fi
+CWD="$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)" || die2 "cannot resolve the checkout root of --cwd: $CWD"
+CWD="$(normalize_path "$CWD")"
 TRUNK_REF="$(trunk_ref)" || die2 "could not resolve the repository trunk ref"
 case "$CONTEXT" in blank|fork) ;; *) die2 "--context must be blank or fork" ;; esac
 if [ "$CONTEXT" = "fork" ]; then
@@ -329,6 +331,9 @@ if [ "$OWNER" = "lane" ]; then
     canonical_dir "$prior_session" >> "$SESSION_DIRS_BEFORE" 2>/dev/null || true
   done
 fi
+ceiling_check() {
+  bash "$SCRIPT_DIR/../lib/worktree-ceiling.sh" check --primary "$CWD" --label dispatch-lane || exit 2
+}
 seed_worktree() {
   bash "$SCRIPT_DIR/../lib/seed-worktree-local.sh" "$CWD" "$1" || echo "dispatch-lane: WARN the himmel local keys were not seeded into $1" >&2
 }
@@ -359,6 +364,7 @@ EOF
     if [ -z "$WORKTREE" ]; then
       WORKTREE="$CWD/.claude/worktrees/$LANE+$NAME"
       [ ! -e "$WORKTREE" ] || die2 "worktree path already exists: $WORKTREE"
+      ceiling_check
       git -C "$CWD" worktree add "$WORKTREE" "$BRANCH" >/dev/null || die2 "could not add worktree for existing branch '$BRANCH'"
       seed_worktree "$WORKTREE"
     elif [ -n "$(git -C "$WORKTREE" status --porcelain 2>/dev/null)" ]; then
@@ -369,6 +375,7 @@ EOF
     WORKTREE="$CWD/.claude/worktrees/$LANE+$NAME"
     git -C "$CWD" show-ref --verify --quiet "refs/heads/$RUN_BRANCH" && die2 "branch already exists: $RUN_BRANCH"
     [ ! -e "$WORKTREE" ] || die2 "worktree path already exists: $WORKTREE"
+    ceiling_check
     git -C "$CWD" worktree add "$WORKTREE" -b "$RUN_BRANCH" "$TRUNK_REF" >/dev/null || die2 "could not create worktree $WORKTREE from $TRUNK_REF"
     seed_worktree "$WORKTREE"
   fi

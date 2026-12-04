@@ -120,6 +120,7 @@ else
         echo "shepherd: $WT exists at another head; remove it (git worktree remove) and re-run" >&2
         exit 2
     fi
+    bash "$REPO_SCRIPTS/lib/worktree-ceiling.sh" check --primary "$(cd "$common/.." && pwd)" --label shepherd || exit 2
     git fetch --quiet origin "pull/$PR/head" >/dev/null 2>&1 || { echo "shepherd: git fetch origin pull/$PR/head failed" >&2; exit 2; }
     [ "$(git rev-parse FETCH_HEAD 2>/dev/null)" = "$HEAD_SHA" ] || { echo "shepherd: fetched PR head differs from $HEAD_SHA (it moved; re-run)" >&2; exit 2; }
     git fetch --quiet origin "$BASE_REF" >/dev/null 2>&1 || true

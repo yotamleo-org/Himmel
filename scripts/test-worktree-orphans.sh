@@ -6,6 +6,7 @@
 # Temp git repo + real worktrees + a stub gh whose PR listing honours
 # state=open. Pattern follows scripts/test-clean-only.sh.
 set -uo pipefail
+unset HIMMEL_WORKTREE_CEILING HIMMEL_WORKTREE_ALARM
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -114,6 +115,7 @@ run_wt() {
         export PATH="${RACE_PATH:+$RACE_PATH:}$STUB_DIR:$PATH"
         export FORGE=github
         export HANDOVER_DIR="$HANDOVER_ROOT"
+        export HIMMEL_CONFIG_DIR="$TMP_ROOT/himmelcfg"
         export WORKTREE_ORPHAN_HOURS="${WORKTREE_ORPHAN_HOURS-0}"
         cd "$REPO" || exit 1
         set +e
@@ -232,6 +234,24 @@ expect "5: rc=1 at the alarm" "$out" rc_is "$out" 1
 expect "5: CEILING line names live/ceiling" "$out" grepq "$out" -E "^CEILING [0-9]+/100 worktrees \(alarm at 2\)"
 out=$(HIMMEL_WORKTREE_ALARM=99 WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
 expect_not "5: no CEILING line under the alarm" "$out" grepq "$out" "^CEILING"
+
+mkdir -p "$TMP_ROOT/himmelcfg"
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":900,"HIMMEL_WORKTREE_ALARM":2}}\n' > "$TMP_ROOT/himmelcfg/config.json"
+out=$(HIMMEL_WORKTREE_ALARM=99 WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
+expect "5b: config alarm beats a higher env alarm" "$out" grepq "$out" -E "^CEILING [0-9]+/900 worktrees \(alarm at 2\)"
+rm -f "$TMP_ROOT/himmelcfg/config.json"
+
+mkdir -p "$TMP_ROOT/t3home/.t3/worktrees/proj"
+git -C "$REPO" worktree add -q -b fix/t3-live "$TMP_ROOT/t3home/.t3/worktrees/proj/t3live" >/dev/null 2>&1 || { echo "setup: t3 worktree add failed" >&2; exit 1; }
+CLAUDE_LIVE=$(git -C "$REPO" worktree list --porcelain | grep -c "^worktree $REPO/.claude/worktrees/" || true)
+out=$(HOME="$TMP_ROOT/t3home" HIMMEL_WORKTREE_ALARM=$((CLAUDE_LIVE + 1)) WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
+expect "5c: a t3 worktree counts toward the alarm" "$out" grepq "$out" -E "^CEILING $((CLAUDE_LIVE + 1))/100 worktrees \(alarm at $((CLAUDE_LIVE + 1))\)"
+out=$(HOME="$TMP_ROOT/t3home" HIMMEL_WORKTREE_ALARM=$((CLAUDE_LIVE + 2)) WORKTREE_ORPHAN_HOURS=1 run_wt prune --orphans)
+expect_not "5c: the alarm holds one past the combined count" "$out" grepq "$out" "^CEILING"
+expect "5c: the sweep below the alarm ran to its end" "$out" grepq "$out" -E "^rc=[01]$"
+expect_not "5c: the sweep below the alarm reports no counting error" "$out" grepq "$out" "SWEEP-ERROR (orphans) the live worktree count"
+git -C "$REPO" worktree remove --force "$TMP_ROOT/t3home/.t3/worktrees/proj/t3live" >/dev/null 2>&1 || true
+git -C "$REPO" branch -d fix/t3-live >/dev/null 2>&1 || true
 
 echo "CASE 6: --orphans takes no other flag"
 out=$(run_wt prune --orphans --dry-run)

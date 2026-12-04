@@ -246,6 +246,19 @@ export function renderReports(rs, plain = false) {
     <button class="btn" data-act="reports-save">save</button>${msg}</div>`);
 }
 
+const WT_LIMIT_ROWS = [["ceiling", "HIMMEL_WORKTREE_CEILING", "worktree ceiling", "Launching a worktree is refused once this many are live."], ["alarm", "HIMMEL_WORKTREE_ALARM", "worktree alarm", "The sweep reports a CEILING line once this many are live."]];
+const WT_SOURCE = { "config.json": "set in the machine settings", env: "set in the launching shell; the machine settings win when they set it", default: "not set" };
+function worktreeLimitRows(wt, plain) {
+  if (!wt) return "";
+  return WT_LIMIT_ROWS.map(([k, key, label, why]) => {
+    const d = wt[k];
+    if (!d) return "";
+    const ro = `now: ${esc(d.value)} · default: ${esc(d.default)} · ${esc(WT_SOURCE[d.source] || d.source)}.`;
+    if (plain) return `<div class="sethead"><span class="id">${esc(label)}</span><span class="det">read-only here</span><span class="slot"><label>${esc(label)} <input type="text" data-wt="${k}" value="${esc(d.value)}" readonly aria-label="${esc(label)}"></label></span></div><div class="ro">${esc(why)} ${ro}</div>`;
+    return `<div class="setrow"><div class="sethead"><span class="id">${key}</span><span class="det">station config, read-only here</span><span class="slot"><label>${esc(label)} <input type="text" data-wt="${k}" value="${esc(d.value)}" readonly aria-label="${esc(label)}"></label></span></div><div class="ro">${esc(why)} ${ro} To change it, edit <code>.policy.${key}</code> in the machine settings by hand.</div></div>`;
+  }).join("");
+}
+
 export function renderFleetCap(fc, plain = false) {
   const why = "How many workers may run at once. Launching one more than this is refused.";
   const box = (inner) => machineBox(plain, "fleet-cap", plain ? "Worker limit" : "Fleet cap", why, why, inner);
@@ -256,13 +269,13 @@ export function renderFleetCap(fc, plain = false) {
     const where = d.source === ".env" ? "It is still set in a legacy place; move it to the machine settings." : d.source === "config.json" ? "It is set in the machine settings." : "It is not set.";
     return box(`<div class="sethead"><span class="id">Limit</span><span class="det">read-only here</span>
       <span class="slot"><label>limit <input type="text" data-fc="cap" value="${esc(d.cap)}" readonly aria-label="worker limit"></label></span></div>
-      <div class="ro">now: ${esc(d.cap)} · default: ${esc(d.default)} · ${where} To change it, edit the machine settings by hand; the launching shell does not count.</div>`);
+      <div class="ro">now: ${esc(d.cap)} · default: ${esc(d.default)} · ${where} To change it, edit the machine settings by hand; the launching shell does not count.</div>${worktreeLimitRows(d.worktree, true)}`);
   }
   const from = d.source === "config.json" ? `set in <code>${esc(d.configFile)}</code>` : d.source === ".env" ? `set in the legacy <code>${esc(d.envFile)}</code>; move it to <code>${esc(d.configFile)}</code>` : "not set";
   return box(`<div class="card">
     <div class="setrow"><div class="sethead"><span class="id">HIMMEL_FLEET_CAP</span><span class="det">gate policy, read-only here</span>
     <span class="slot"><label>cap <input type="text" data-fc="cap" value="${esc(d.cap)}" readonly aria-label="fleet cap"></label></span></div>
-    <div class="ro">now: ${esc(d.cap)} · default: ${esc(d.default)} · ${from}. To change it, edit <code>${esc(d.edit)}</code> by hand; the launching shell does not count.</div></div></div>`);
+    <div class="ro">now: ${esc(d.cap)} · default: ${esc(d.default)} · ${from}. To change it, edit <code>${esc(d.edit)}</code> by hand; the launching shell does not count.</div></div>${worktreeLimitRows(d.worktree, false)}</div>`);
 }
 
 export const reviewGateDraft = (d) => [
