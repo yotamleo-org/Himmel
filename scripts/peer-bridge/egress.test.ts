@@ -210,11 +210,17 @@ test("a signed envelope of every kind passes the envelope policy", async () => {
 
 test("a field the schema refuses is refused, even when the line is validly signed", async () => {
   const bad = ours("req", TE.REQ_BODY);
-  const line2 = `#env:v1 k=${ourStation.key.id} id=${bad.msg}`;
-  const signed = (line3: string) => ["/peer@example_bot", line2, line3, `sig=${sign(line2, line3, ourStation.keyPath)}`];
+  const line2 = `#env:v2 k=${ourStation.key.id} id=${bad.msg}`;
+  const signed = (line3: string) => ["/peer@example_bot", line2, line3, `sig=${sign(line2, line3, ourStation.keyPath, ourStation.pqKeyPath)}`];
   const line3 = encodeCanonical(bad);
   await envRefused(signed(line3.replace("scripts/hooks/test-a.sh", "scripts/../x.sh")), "schema");
   await envRefused(signed(line3.replace("run-suite", "run-prompt")), "schema");
+});
+
+test("an outbound legacy v1 envelope is refused with legacy-v1-refused", async () => {
+  const env = ours("halt", {});
+  const good = outLines(env);
+  await envRefused([good[0], good[1].replace("#env:v2", "#env:v1"), good[2], "sig=" + "A".repeat(86)], "legacy-v1-refused");
 });
 
 test("line 4 passes only as our signature over lines 2 and 3: another key, a token-shaped line, a bad shape and a changed byte all fail", async () => {
@@ -279,7 +285,7 @@ const slashed = [TE.keyWithShape(/\+\/[A-Za-z0-9]/), TE.keyWithShape(/^\/[A-Za-z
 afterAll(() => { for (const s of slashed) TE.dropStation(s); });
 const cardPeer = () => peer({ theirs: { ...peer().theirs, username: "their_bot" } });
 const cardCtx = (st: TE.Station, over: Record<string, unknown> = {}) => ({ peer: cardPeer(), self: "yotam", keyDir: st.dir, himmelRoot: HIMMEL_ROOT, hostname: "box.lan", ...over }) as any;
-const card = (st: TE.Station, station = "yotam") => cardMessage("their_bot", station, st.key.pub);
+const card = (st: TE.Station, station = "yotam") => cardMessage("their_bot", station, st.key.pub, st.key.pqPub);
 async function cardRefused(text: string, rule: string, st: TE.Station, over: Record<string, unknown> = {}) {
   expect(await EG.checkCardOutbound(text, cardCtx(st, over))).toMatchObject({ ok: false, rule });
 }

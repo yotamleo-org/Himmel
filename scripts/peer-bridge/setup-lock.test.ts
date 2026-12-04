@@ -6,13 +6,14 @@ import { drainSpool, startIdentity, writeResult } from "./chain";
 import { cardMessage, readPeersFile } from "./config";
 import { configDir, peerDir, peersFile, stateDir } from "./ids";
 import { SetupError, add, confirm, dm, keygenCmd, pair, remove, stationName, trust, untrust, type Deps } from "./setup";
-import { STATION_KEY, fingerprint, keyId, publicKeyOf } from "./sign";
+import { STATION_KEY, STATION_PQ_KEY, fingerprint, keyId, pqPublicKeyOf, publicKeyOf } from "./sign";
 
 const DIR = import.meta.dir;
 const REPO = join(DIR, "..", "..");
 const TOKEN = "1234567890:" + "A".repeat(35);
 const OUR_ID = "1234567890", PEER_ID = "555000111", CHAT = -1001234567890;
 const PUB_X = Buffer.alloc(32, 1).toString("base64"), PUB_Y = Buffer.alloc(32, 2).toString("base64");
+const PQ_X = Buffer.alloc(1312, 1).toString("base64"), PQ_Y = Buffer.alloc(1312, 2).toString("base64");
 const CHANGED = "peers.json changed while you were at the prompt; run it again";
 
 let home: string, aux: string;
@@ -75,7 +76,7 @@ const pairingRow = () => JSON.parse(fs.readFileSync(join(home, ".himmel", "remot
 const agrees = () => {
   const raw = doc(), p = raw.peers.example;
   expect(pairingRow()).toEqual({
-    name: "example", ourStationName: typeof raw.self?.stationName === "string", ourStationKey: fs.existsSync(join(configDir(), STATION_KEY)),
+    name: "example", ourStationName: typeof raw.self?.stationName === "string", ourStationKey: fs.existsSync(join(configDir(), STATION_KEY)) && fs.existsSync(join(configDir(), STATION_PQ_KEY)),
     groupChat: typeof p.chatId === "number", operatorChat: typeof raw.operatorDmChatId === "number", theirKey: (p.theirs.keys ?? []).length > 0,
   });
 };
@@ -93,7 +94,7 @@ const VERBS: [string, (d: Over) => Promise<unknown>, (() => Promise<unknown>)?][
   ["remove", o => remove("example", mk({ answers: ["yes"], ...o }).deps)],
   ["station-name", o => stationName("yotam", mk(o).deps)],
   ["pair's station-name step", o => pair("example", "yotam", undefined, mk(o).deps)],
-  ["untrust", o => untrust("example", undefined, mk(o).deps), () => trust("example", "example", PUB_X, mk({ answers: [fingerprint(PUB_X)] }).deps)],
+  ["untrust", o => untrust("example", undefined, mk(o).deps), () => trust("example", "example", PUB_X, PQ_X, mk({ answers: [fingerprint(PUB_X, PQ_X)] }).deps)],
 ];
 for (const [verb, run, setup] of VERBS) {
   test(`${verb}: a peers.json changed while you were at the prompt refuses and keeps the other write`, async () => {
@@ -119,7 +120,7 @@ test("add of a second peer succeeds under the real lock, and pairing.json follow
 
 test("trust: an unrelated edit during the typed prompt is kept and the key is still trusted", async () => {
   await addExample();
-  await trust("example", "example", PUB_X, mk({ ask: async () => { bump(); return fingerprint(PUB_X); } }).deps);
+  await trust("example", "example", PUB_X, PQ_X, mk({ ask: async () => { bump(); return fingerprint(PUB_X, PQ_X); } }).deps);
   expect(readPeersFile(peersFile()).peers.example.theirs.keys.map(k => k.pub)).toEqual([PUB_X]);
   expect(doc().maxTextChars).toBe(bumps);
 });
@@ -127,16 +128,17 @@ test("trust: an unrelated edit during the typed prompt is kept and the key is st
 test("trust: the same key added during the prompt refuses already trusted and writes nothing", async () => {
   await addExample();
   let after = Buffer.alloc(0);
-  const msg = await refused(trust("example", "example", PUB_X, mk({ ask: async () => {
-    rewrite(d => { d.peers.example.theirs.keys = [{ id: keyId(PUB_X), pub: PUB_X, addedAt: "2026-11-27T00:00:00Z" }]; });
+  const msg = await refused(trust("example", "example", PUB_X, PQ_X, mk({ ask: async () => {
+    rewrite(d => { d.peers.example.theirs.keys = [{ id: keyId(PUB_X, PQ_X), pub: PUB_X, pqPub: PQ_X, addedAt: "2026-11-27T00:00:00Z" }]; });
     after = bytes();
-    return fingerprint(PUB_X);
+    return fingerprint(PUB_X, PQ_X);
   } }).deps));
   expect(msg).toContain("already trusted");
   expect(bytes().equals(after)).toBe(true);
 });
 
 const ourPub = () => publicKeyOf(join(configDir(), STATION_KEY));
+const ourPqPub = () => pqPublicKeyOf(join(configDir(), STATION_PQ_KEY));
 
 function poller(answer: { ok: true } | { ok: false; rule: string } | null) {
   const seen: unknown[] = [];
@@ -164,8 +166,8 @@ test("pair submits one card record after printing our card, and prints the polle
     expect(p.seen).toEqual([{ type: "card" }]);
     const text = lines.join("\n");
     expect(text).toContain(want);
-    expect(text).toContain("fingerprint: " + fingerprint(ourPub()));
-    expect(text).toContain("#pair station=yotam key=" + ourPub());
+    expect(text).toContain("fingerprint: " + fingerprint(ourPub(), ourPqPub()));
+    expect(text).toContain(`#pair station=yotam key=${ourPub()} pq=${ourPqPub()}`);
     expect(text).toContain("if the tap does not reach them, give this line to example's operator for their `setup.ts pair <peer> --card`");
   }
 });
@@ -173,7 +175,7 @@ test("pair submits one card record after printing our card, and prints the polle
 test("pair --card submits the card record before the typed step: a wrong fingerprint still submitted it and trusted nothing", async () => {
   await addExample();
   const p = poller({ ok: true });
-  const msg = await refused(pair("example", "yotam", `#pair station=example key=${PUB_X}`, mk({ cardWait: p.wait, answers: ["0000"] }).deps));
+  const msg = await refused(pair("example", "yotam", `#pair station=example key=${PUB_X} pq=${PQ_X}`, mk({ cardWait: p.wait, answers: ["0000"] }).deps));
   expect(msg).toContain("does not match");
   expect(p.seen).toEqual([{ type: "card" }]);
   expect(readPeersFile(peersFile()).peers.example.theirs.keys).toEqual([]);
@@ -181,8 +183,8 @@ test("pair --card submits the card record before the typed step: a wrong fingerp
 
 test("pair --card takes the two-line Telegram copy, and a terminal trust of a second key still works", async () => {
   await addExample();
-  await pair("example", "yotam", cardMessage("ours_bot", "example", PUB_X) + "\n", mk({ answers: [fingerprint(PUB_X)] }).deps);
-  await trust("example", "example", PUB_Y, mk({ answers: [fingerprint(PUB_Y)] }).deps);
+  await pair("example", "yotam", cardMessage("ours_bot", "example", PUB_X, PQ_X) + "\n", mk({ answers: [fingerprint(PUB_X, PQ_X)] }).deps);
+  await trust("example", "example", PUB_Y, PQ_Y, mk({ answers: [fingerprint(PUB_Y, PQ_Y)] }).deps);
   expect(readPeersFile(peersFile()).peers.example.theirs.keys.map(k => k.pub)).toEqual([PUB_X, PUB_Y]);
 });
 
@@ -207,6 +209,7 @@ test("a pairing step that cannot take the lock leaves another writer's pairing r
   await addExample();
   const before = pairingRow();
   fs.rmSync(join(configDir(), STATION_KEY), { force: true });
+  fs.rmSync(join(configDir(), STATION_PQ_KEY), { force: true });
   liveLock();
   let t = Date.now();
   const { deps, lines } = mk({ lockClock: { now: () => t, sleep: async ms => { t += ms; } } });
@@ -223,6 +226,7 @@ test("first add, pair run twice and keygen under contention each leave a pairing
   await pair("example", undefined, undefined, mk().deps);
   agrees();
   fs.rmSync(join(configDir(), STATION_KEY));
+  fs.rmSync(join(configDir(), STATION_PQ_KEY));
   liveLock();
   let ran = false;
   await keygenCmd("new", mk({ lockClock: { now: () => Date.now(), sleep: async () => {

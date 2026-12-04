@@ -8,7 +8,7 @@ import type { AllowEntry, Config } from "./config";
 import { checkEnvelopeOutbound } from "./egress";
 import { buildEnvelope, encodeCanonical, type Kind } from "./envelope";
 import { Poller, type TgLike } from "./poller";
-import { STATION_KEY, keygen, sign, type KeyInfo } from "./sign";
+import { STATION_KEY, STATION_PQ_KEY, keygen, sign, type KeyInfo } from "./sign";
 
 export const CHAT = -1001234567890;
 export const T0_MS = Date.UTC(2026, 10, 20, 12);
@@ -66,7 +66,7 @@ export async function makeWorld(opts: WorldOpts = {}): Promise<World> {
     mkdirSync(join(peerDir, "spool"), { recursive: true, mode: 0o700 });
     const theirs = {
       username: BOT_USER[other], opens: ["question", "status", "info"], maxOpenThreads: 5, maxPerMinute: 10, copiedAt: "2026-11-20",
-      ...(opts.unpaired ? { keys: [] } : { stationName: other, keys: [{ id: keys[other].id, pub: keys[other].pub, addedAt: "2026-11-19T00:00:00Z" }] }),
+      ...(opts.unpaired ? { keys: [] } : { stationName: other, keys: [{ id: keys[other].id, pub: keys[other].pub, pqPub: keys[other].pqPub, addedAt: "2026-11-19T00:00:00Z" }] }),
     };
     const serving = side === "bravo" && opts.serves !== false;
     const cfg = {
@@ -119,8 +119,8 @@ export async function makeWorld(opts: WorldOpts = {}): Promise<World> {
     let text = opts.text;
     if (text === undefined) {
       const env = buildEnvelope(kind, body, { from, to, chat: CHAT, now: Math.floor(clock.t / 1000) });
-      const line2 = `#env:v1 k=${sender.key.id} id=${env.msg}`, line3 = encodeCanonical(env);
-      const sig = sign(line2, line3, join(sender.configDir, STATION_KEY));
+      const line2 = `#env:v2 k=${sender.key.id} id=${env.msg}`, line3 = encodeCanonical(env);
+      const sig = sign(line2, line3, join(sender.configDir, STATION_KEY), join(sender.configDir, STATION_PQ_KEY));
       const sent = opts.tamper ? line3.slice(0, 20) + (line3[20] === "a" ? "b" : "a") + line3.slice(21) : line3;
       text = [`/peer@${BOT_USER[to]}`, line2, sent, `sig=${sig}`].join("\n");
     }

@@ -44,7 +44,7 @@ test("every kind and res state builds, encodes and parses back to the same envel
     const r = parseEnvelopeLine(l);
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.env).toEqual(env);
-    expect(l.length).toBeLessThanOrEqual(3000);
+    expect(l.length).toBeLessThanOrEqual(600);
   }
 });
 
@@ -60,18 +60,18 @@ test("buildEnvelope mints a fresh 8-hex msg and carries the common fields in ord
   const a = make("halt"), b = make("halt");
   expect(a.msg).toMatch(/^[0-9a-f]{8}$/);
   expect(a.msg).not.toBe(b.msg);
-  expect(encodeCanonical(a)).toBe(`{"v":1,"msg":"${a.msg}","from":"yotam","to":"example","chat":"-1001234567890","iat":${NOW},"exp":${NOW + 86400},"kind":"halt"}`);
+  expect(encodeCanonical(a)).toBe(`{"v":2,"msg":"${a.msg}","from":"yotam","to":"example","chat":"-1001234567890","iat":${NOW},"exp":${NOW + 86400},"kind":"halt"}`);
 });
 
 test("the canonical line is compact, in table order and plain ASCII", () => {
   const l = line("res done");
-  expect(l).toMatch(/^\{"v":1,"msg":"[0-9a-f]{8}","from":"yotam","to":"example","chat":"-1001234567890","iat":\d+,"exp":\d+,"kind":"res","job":"0123456789abcdef","state":"done","results":\["pass","fail"\],"minutes":15,"image":"b{64}","log":\{"sha256":"b{64}","bytes":1234\}\}$/);
+  expect(l).toMatch(/^\{"v":2,"msg":"[0-9a-f]{8}","from":"yotam","to":"example","chat":"-1001234567890","iat":\d+,"exp":\d+,"kind":"res","job":"0123456789abcdef","state":"done","results":\["pass","fail"\],"minutes":15,"image":"b{64}","log":\{"sha256":"b{64}","bytes":1234\}\}$/);
   expect(/^[\x20-\x7e]+$/.test(l)).toBe(true);
 });
 
-test("a worst-case res fits the 3000-byte cap", () => {
+test("a worst-case res fits the 600-byte cap", () => {
   const e = buildEnvelope("res", { job: HEX16, state: "done", results: Array(10).fill("error"), minutes: 180, image: H64, log: { sha256: H64, bytes: 5242880 } } as any, CTX);
-  expect(encodeCanonical(e).length).toBeLessThan(1000);
+  expect(encodeCanonical(e).length).toBeLessThan(600);
 });
 
 function refused(l: string, reason?: string) {
@@ -83,20 +83,20 @@ function refused(l: string, reason?: string) {
 test("a duplicate key is refused by the canonical re-encode", () => {
   const l = line("cancel");
   refused(l.replace(`"kind":"cancel"`, `"kind":"cancel","kind":"cancel"`), "canonical");
-  refused(l.replace(`"v":1,`, `"v":1,"v":1,`), "canonical");
+  refused(l.replace(`"v":2,`, `"v":2,"v":2,`), "canonical");
 });
 
 test("keys out of order are refused", () => {
   const o = JSON.parse(line("cancel"));
-  refused(text({ msg: o.msg, v: 1, from: o.from, to: o.to, chat: o.chat, iat: o.iat, exp: o.exp, kind: o.kind, job: o.job }), "canonical");
+  refused(text({ msg: o.msg, v: 2, from: o.from, to: o.to, chat: o.chat, iat: o.iat, exp: o.exp, kind: o.kind, job: o.job }), "canonical");
   refused(text({ ...o, job: undefined, kind: "cancel", jobx: 1 }), "");
 });
 
 test("1.0, 1e3 and an exponent are refused", () => {
   const l = line("cancel");
-  refused(l.replace(`"v":1`, `"v":1.0`), "canonical");
+  refused(l.replace(`"v":2`, `"v":2.0`), "canonical");
   refused(l.replace(`"exp":${NOW + 86400}`, `"exp":${(NOW + 86400) / 1000}e3`), "canonical");
-  refused(l.replace(`"v":1`, `"v":1e0`), "canonical");
+  refused(l.replace(`"v":2`, `"v":2e0`), "canonical");
   refused(l.replace(`"iat":${NOW}`, `"iat":${NOW}.0`), "canonical");
 });
 
@@ -127,8 +127,8 @@ test("a non-ASCII byte is refused, escaped or not", () => {
   refused("{\"v\":1}\u0000", "ascii");
 });
 
-test("a line over 3000 bytes is refused", () => {
-  refused(" ".repeat(3001), "length");
+test("a line over 600 bytes is refused", () => {
+  refused(" ".repeat(601), "length");
 });
 
 test("a suite with .. , a bad shape or a bad count is refused", () => {
@@ -168,7 +168,7 @@ test("numeric bounds: minutes 181, timeout_s 10201 and the other ranges are refu
 test("each field refuses a value outside its own shape", () => {
   const r = reqObj();
   for (const [k, v] of Object.entries({
-    v: 2, msg: "ABCDEF01", from: "Yotam", to: "has space", chat: -1001234567890, iat: 1.5, exp: "x", kind: "nope",
+    v: 1, msg: "ABCDEF01", from: "Yotam", to: "has space", chat: -1001234567890, iat: 1.5, exp: "x", kind: "nope",
     job: "0123", op: "rm", sha: "A".repeat(40),
   })) refused(text({ ...r, [k]: v }));
   refused(text({ ...r, chat: "-1" }));
@@ -204,8 +204,8 @@ test("encodeCanonical refuses an envelope the schema would refuse", () => {
 });
 
 test("a body cannot choose the common fields: msg, from, to, chat, the times and the kind are the builder's", () => {
-  const e = buildEnvelope("halt", { v: 2, msg: "00000000", from: "intruder", to: "someone", chat: "-1009", iat: 1, exp: 2, kind: "req" }, CTX);
-  expect(e).toMatchObject({ v: 1, from: "yotam", to: "example", chat: "-1001234567890", iat: NOW, exp: NOW + 86400, kind: "halt" });
+  const e = buildEnvelope("halt", { v: 1, msg: "00000000", from: "intruder", to: "someone", chat: "-1009", iat: 1, exp: 2, kind: "req" }, CTX);
+  expect(e).toMatchObject({ v: 2, from: "yotam", to: "example", chat: "-1001234567890", iat: NOW, exp: NOW + 86400, kind: "halt" });
   expect(e.msg).not.toBe("00000000");
   expect(parseEnvelopeLine(encodeCanonical(e)).ok).toBe(true);
 });
@@ -226,8 +226,8 @@ test("the suite-path regex has the spec shape", () => {
 const peerSt = T.mkStation("example");
 afterAll(() => T.dropStation(peerSt));
 
-function world(over: { keys?: { id: string; pub: string; addedAt?: string }[]; peerOver?: Record<string, unknown> } = {}) {
-  const cfg = T.envConfig(over.keys ?? [{ id: peerSt.key.id, pub: peerSt.key.pub }], over.peerOver);
+function world(over: { keys?: { id: string; pub: string; pqPub: string; addedAt?: string }[]; peerOver?: Record<string, unknown> } = {}) {
+  const cfg = T.envConfig(over.keys ?? [{ id: peerSt.key.id, pub: peerSt.key.pub, pqPub: peerSt.key.pqPub }], over.peerOver);
   const state = createGateState({ ourBotId: T.OUR_BOT_ID, ourUsername: T.BOT_US, committed: 0, now: T.NOW_S * 1000 });
   return { cfg, state };
 }
@@ -282,7 +282,8 @@ test("step 2: not four lines, not addressed to us, or line 2 off-grammar", () =>
     "a second address line": [[base[0], base[0], ...base.slice(1)].join("\n"), 2],
     "uppercase k": [[base[0], base[1].replace(/k=([0-9a-f]{8})/, (_, k) => `k=${k.toUpperCase().replace(/[0-9]/g, "A")}`), base[2], base[3]].join("\n"), 2],
     "a trailing space on line 2": [[base[0], base[1] + " ", base[2], base[3]].join("\n"), 2],
-    "version v2": [[base[0], base[1].replace("v1", "v2"), base[2], base[3]].join("\n"), 2],
+    "version v3": [[base[0], base[1].replace("v2", "v3"), base[2], base[3]].join("\n"), 2],
+    "legacy version v1": [[base[0], base[1].replace("v2", "v1"), base[2], base[3]].join("\n"), 2],
     "another bot's address": [T.envLines(env, peerSt, { to: "other_bot" }).join("\n"), 1],
     "an empty line 4 is a step 3 matter": [[...base.slice(0, 3), ""].join("\n"), 3],
   };
@@ -292,12 +293,12 @@ test("step 2: not four lines, not addressed to us, or line 2 off-grammar", () =>
   }
 });
 
-test("step 3: line 3 not printable ASCII or over 3000 bytes, line 4 not a signature shape", () => {
+test("step 3: line 3 not printable ASCII or over 600 bytes, line 4 not a signature shape", () => {
   const { cfg } = world();
   const env = good();
   const [a, b, c, d] = T.envLines(env, peerSt);
   expect(stepOf(admitEnvelope(T.tgUpdate([a, b, c.replace("yotam", "yotaé"), d].join("\n")), cfg, world().state))).toBe(3);
-  expect(stepOf(admitEnvelope(T.tgUpdate([a, b, "x".repeat(3001), d].join("\n")), cfg, world().state))).toBe(3);
+  expect(stepOf(admitEnvelope(T.tgUpdate([a, b, "x".repeat(601), d].join("\n")), cfg, world().state))).toBe(3);
   expect(stepOf(admitEnvelope(T.tgUpdate([a, b, "", d].join("\n")), cfg, world().state))).toBe(3);
   expect(stepOf(admitEnvelope(T.tgUpdate([a, b, c, d.slice(0, -1)].join("\n")), cfg, world().state))).toBe(3);
   expect(stepOf(admitEnvelope(T.tgUpdate([a, b, c, d.replace("sig=", "SIG=")].join("\n")), cfg, world().state))).toBe(3);
@@ -327,7 +328,8 @@ test("step 5: a flipped byte in line 2, 3 or 4 fails the signature, and the id i
   expect(stepOf(admitEnvelope(T.tgUpdate([a, flip(b, idPos), c, d].join("\n")), w.cfg, w.state))).toBe(5);
   expect(stepOf(admitEnvelope(T.tgUpdate([a, b, flip(c, 20), d].join("\n")), w.cfg, w.state))).toBe(5);
   expect(stepOf(admitEnvelope(T.tgUpdate([a, b, c, flip(d, 10)].join("\n")), w.cfg, w.state))).toBe(5);
-  expect(stepOf(admitEnvelope(T.tgUpdate([a, b, c, "sig=" + "A".repeat(86)].join("\n")), w.cfg, w.state))).toBe(5);
+  expect(stepOf(admitEnvelope(T.tgUpdate([a, b, c, flip(d, 100)].join("\n")), w.cfg, w.state))).toBe(5);
+  expect(stepOf(admitEnvelope(T.tgUpdate([a, b, c, `sig=${"A".repeat(86)}.${"B".repeat(3227)}`].join("\n")), w.cfg, w.state))).toBe(5);
   expect(admitEnvelope(T.tgUpdate([a, b, c, d].join("\n")), w.cfg, w.state).ok).toBe(true);
 });
 
@@ -350,7 +352,7 @@ test.skipIf(!!process.env.PEER_RED_COPY)("RED control: a gate that parses before
   expect(run().status).toBe(0);
   const target = join(root, "scripts/peer-bridge/gate.ts");
   const src = readFileSync(target, "utf8");
-  const verifyLine = "  if (!verify(line2, line3, line4.slice(4), key.pub)) return fail(5, \"bad signature\");\n";
+  const verifyLine = "  if (!verify(line2, line3, line4.slice(4), key.pub, key.pqPub)) return fail(5, \"bad signature\");\n";
   expect(src.split(verifyLine)).toHaveLength(2);
   writeFileSync(target, src.replace(verifyLine, `  try { JSON.parse(line3); } catch {}\n${verifyLine}`));
   const mutated = run();
@@ -360,16 +362,16 @@ test.skipIf(!!process.env.PEER_RED_COPY)("RED control: a gate that parses before
 
 test("step 6: a validly signed line that is not canonical or not in the schema is refused", () => {
   const sendLine3 = (line3: string) => {
-    const line2 = `#env:v1 k=${peerSt.key.id} id=89abcdef`;
-    return T.tgUpdate([`/peer@${T.BOT_US}`, line2, line3, `sig=${sign(line2, line3, peerSt.keyPath)}`].join("\n"));
+    const line2 = `#env:v2 k=${peerSt.key.id} id=89abcdef`;
+    return T.tgUpdate([`/peer@${T.BOT_US}`, line2, line3, `sig=${sign(line2, line3, peerSt.keyPath, peerSt.pqKeyPath)}`].join("\n"));
   };
   const canon = () => encodeCanonical({ ...good(), msg: "89abcdef" } as Envelope);
   const o = () => JSON.parse(canon());
   const cases: Record<string, string> = {
-    "1.0 for v": canon().replace(`"v":1`, `"v":1.0`),
+    "2.0 for v": canon().replace(`"v":2`, `"v":2.0`),
     "an unknown key": JSON.stringify({ ...o(), extra: 1 }),
     "a duplicate key": canon().replace(`"kind":"req"`, `"kind":"req","kind":"req"`),
-    "keys out of order": JSON.stringify({ msg: "89abcdef", v: 1, ...Object.fromEntries(Object.entries(o()).slice(2)) }),
+    "keys out of order": JSON.stringify({ msg: "89abcdef", v: 2, ...Object.fromEntries(Object.entries(o()).slice(2)) }),
     "whitespace": JSON.stringify(o(), null, 1).replace(/\n/g, " "),
     "a suite with ..": JSON.stringify({ ...o(), suites: ["scripts/../x.sh"] }),
     "not JSON": "{nope",
@@ -393,10 +395,10 @@ test("step 7: a wrong msg, from, to or chat, an iat too far ahead, or an expired
     const w = world();
     expect([name, stepOf(admitEnvelope(u, w.cfg, w.state))]).toEqual([name, 7]);
   }
-  const line2 = `#env:v1 k=${peerSt.key.id} id=00000000`;
+  const line2 = `#env:v2 k=${peerSt.key.id} id=00000000`;
   const line3 = encodeCanonical(good());
   const w = world();
-  expect(stepOf(admitEnvelope(T.tgUpdate([`/peer@${T.BOT_US}`, line2, line3, `sig=${sign(line2, line3, peerSt.keyPath)}`].join("\n")), w.cfg, w.state))).toBe(7);
+  expect(stepOf(admitEnvelope(T.tgUpdate([`/peer@${T.BOT_US}`, line2, line3, `sig=${sign(line2, line3, peerSt.keyPath, peerSt.pqKeyPath)}`].join("\n")), w.cfg, w.state))).toBe(7);
   const bare = world();
   (bare.cfg.peers.example.theirs as any).stationName = undefined;
   expect(stepOf(admitEnvelope(T.envUpdate(good(), peerSt), bare.cfg, bare.state))).toBe(7);
@@ -443,7 +445,7 @@ test("1001 admitted text messages do not flush a replayable req", () => {
 test("rotation admission: envelopes under the old and the new key are both admitted", () => {
   const next = T.mkStation("example-next");
   try {
-    const keys = [{ id: peerSt.key.id, pub: peerSt.key.pub, addedAt: T.iso(T.NOW_S - 5 * 86400) }, { id: next.key.id, pub: next.key.pub, addedAt: T.iso(T.NOW_S - 86400) }];
+    const keys = [{ id: peerSt.key.id, pub: peerSt.key.pub, pqPub: peerSt.key.pqPub, addedAt: T.iso(T.NOW_S - 5 * 86400) }, { id: next.key.id, pub: next.key.pub, pqPub: next.key.pqPub, addedAt: T.iso(T.NOW_S - 86400) }];
     const w = world({ keys });
     expect(admitEnvelope(T.envUpdate(good(), peerSt), w.cfg, w.state).ok).toBe(true);
     expect(admitEnvelope(T.envUpdate(good(), next), w.cfg, w.state).ok).toBe(true);
@@ -533,4 +535,15 @@ test("a refusal at steps 2-7 logs the step, the msg id and a sha256, never the t
   expect(r.log).toMatch(/^env-drop step=3 peer=example msg=[0-9a-f]{8} sha256=[0-9a-f]{64}$/);
   expect(r.log).not.toContain("yota");
   expect(r.log).not.toContain(d.slice(4));
+});
+
+test("an old Ed25519-only v1 envelope is refused with its named rule legacy-v1-refused", () => {
+  const w = world();
+  const v1Text = [`/peer@${T.BOT_US}`, `#env:v1 k=${peerSt.key.id} id=89abcdef`, `{"v":1,"msg":"89abcdef","from":"example","to":"yotam","chat":"${T.ENV_CHAT}","iat":${T.NOW_S},"exp":${T.NOW_S + 86400},"kind":"halt"}`, `sig=${"A".repeat(86)}`].join("\n");
+  const r = admitEnvelope(T.tgUpdate(v1Text), w.cfg, w.state);
+  expect(r.ok).toBe(false);
+  if (!r.ok) {
+    expect(r.step).toBe(2);
+    expect(r.reason).toBe("legacy-v1-refused");
+  }
 });

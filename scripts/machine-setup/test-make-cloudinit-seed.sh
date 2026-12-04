@@ -370,6 +370,98 @@ else
     FAILED=$((FAILED + 1))
 fi
 
+assert_contains "user-data writes the PQ KEX sshd drop-in" "$OUT" "/etc/ssh/sshd_config.d/90-pq-kex.conf"
+assert_contains "PQ KEX drop-in sets KexAlgorithms" "$OUT" "KexAlgorithms"
+assert_contains "PQ KEX candidates include mlkem768x25519-sha256" "$OUT" "mlkem768x25519-sha256"
+assert_contains "PQ KEX candidates include sntrup761x25519-sha512" "$OUT" "sntrup761x25519-sha512"
+assert_contains "PQ KEX filters candidates against ssh -Q kex" "$OUT" "ssh -Q kex"
+assert_contains "PQ KEX drop-in is validated with sshd -t" "$OUT" "sshd -t"
+assert_contains "PQ KEX setup reloads ssh" "$OUT" "systemctl reload-or-restart ssh"
+
+PQ_DIR="$TMP/pq"
+mkdir -p "$PQ_DIR/bin"
+cat >"$PQ_DIR/bin/ssh" <<'STUB'
+#!/usr/bin/env bash
+[ "$*" = "-Q kex" ] && cat "$PQ_KEX_LIST"
+STUB
+cat >"$PQ_DIR/bin/sshd" <<'STUB'
+#!/usr/bin/env bash
+[ "$*" = "-t" ] && exit "${PQ_SSHD_T_RC:-0}"
+exit 1
+STUB
+cat >"$PQ_DIR/bin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+printf 'systemctl %s\n' "$*" >>"$PQ_SYSTEMCTL_LOG"
+STUB
+chmod +x "$PQ_DIR/bin/ssh" "$PQ_DIR/bin/sshd" "$PQ_DIR/bin/systemctl"
+PQ_SCRIPT="$PQ_DIR/pq-kex.sh"
+python3 -c "
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('seed', sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+s = m.PQ_KEX_SCRIPT.replace('/etc/ssh/sshd_config.d/90-pq-kex.conf', sys.argv[2] + '/90-pq-kex.conf')
+s = s.replace('/run/sshd', sys.argv[2] + '/run-sshd')
+open(sys.argv[3], 'w').write(s)
+" "$SCRIPT" "$PQ_DIR" "$PQ_SCRIPT" 2>/dev/null || { echo "FAIL could not extract PQ_KEX_SCRIPT"; FAILED=$((FAILED + 1)); }
+printf '%s\n' diffie-hellman-group14-sha256 ecdh-sha2-nistp256 curve25519-sha256 \
+    curve25519-sha256@libssh.org sntrup761x25519-sha512 sntrup761x25519-sha512@openssh.com \
+    mlkem768x25519-sha256 >"$PQ_DIR/kex-10.2"
+printf '%s\n' diffie-hellman-group14-sha256 ecdh-sha2-nistp256 curve25519-sha256 \
+    curve25519-sha256@libssh.org sntrup761x25519-sha512@openssh.com >"$PQ_DIR/kex-9.6"
+
+run_pq_kex() {
+    rm -f "$PQ_DIR/90-pq-kex.conf"
+    : >"$PQ_DIR/systemctl.log"
+    PATH="$PQ_DIR/bin:$PATH" PQ_KEX_LIST="$PQ_DIR/$1" PQ_SSHD_T_RC="$2" \
+        PQ_SYSTEMCTL_LOG="$PQ_DIR/systemctl.log" sh "$PQ_SCRIPT" >/dev/null 2>&1
+}
+
+run_pq_kex kex-10.2 0
+assert_contains "OpenSSH 10.2 selects ML-KEM then sntrup, curve25519 fallback last" \
+    "$(cat "$PQ_DIR/90-pq-kex.conf" 2>/dev/null)" \
+    "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org"
+assert_contains "a valid drop-in reloads ssh" "$(cat "$PQ_DIR/systemctl.log")" "systemctl reload-or-restart ssh"
+
+run_pq_kex kex-9.6 0
+PQ_CONF_96=$(cat "$PQ_DIR/90-pq-kex.conf" 2>/dev/null)
+assert_contains "OpenSSH 9.6 selects sntrup@openssh.com with the curve25519 fallback" \
+    "$PQ_CONF_96" \
+    "KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org"
+assert_not_contains "OpenSSH 9.6 never gets the unsupported mlkem768x25519-sha256" \
+    "$PQ_CONF_96" "mlkem768x25519-sha256"
+
+if run_pq_kex kex-10.2 1; then
+    echo "FAIL a drop-in rejected by sshd -t still exited 0"
+    FAILED=$((FAILED + 1))
+else
+    echo "PASS a drop-in rejected by sshd -t exits non-zero"
+fi
+if [ -e "$PQ_DIR/90-pq-kex.conf" ]; then
+    echo "FAIL a drop-in rejected by sshd -t was left in place"
+    FAILED=$((FAILED + 1))
+else
+    echo "PASS a drop-in rejected by sshd -t is removed"
+fi
+assert_not_contains "a rejected drop-in never reloads ssh" "$(cat "$PQ_DIR/systemctl.log")" "reload-or-restart"
+
+if python3 -c 'import yaml' >/dev/null 2>&1; then
+    PQ_YAML_OK=$(printf '%s' "$OUT" | python3 -c "
+import importlib.util, sys, yaml
+spec = importlib.util.spec_from_file_location('seed', sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+data = yaml.safe_load(sys.stdin.read())
+files = {f['path']: f for f in data['write_files']}
+f = files['/usr/local/sbin/himmel-pq-kex']
+assert f['content'] == m.PQ_KEX_SCRIPT, 'write_files content differs from PQ_KEX_SCRIPT'
+assert f['permissions'] == '0755', f['permissions']
+assert ['/usr/local/sbin/himmel-pq-kex'] in data['runcmd'], data['runcmd']
+print('pq-yaml-ok')
+" "$SCRIPT" 2>&1)
+    assert_contains "user-data parses as YAML and carries the exact PQ KEX script" "$PQ_YAML_OK" "pq-yaml-ok"
+fi
+
 if python3 -c 'import yaml' >/dev/null 2>&1; then
     PARSE_OK=$(printf '%s' "$OUT4" | python3 -c "
 import sys, yaml
