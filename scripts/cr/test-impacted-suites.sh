@@ -2198,6 +2198,7 @@ flr_case cap-log; flr_run; flr_row a 'timeout[[:space:]]+cap-alert' 'FL3e cap al
 for scenario in read token witness; do
     flr_case "$scenario"; flr_run
     flr_header status invalid "FL3f invalid $scenario"
+    fl_expect "FL3f invalid summary labels diagnostic rows ($scenario)" '^FAST-LOCAL RECORD invalid canary:'
     if [ "$rc" -eq 1 ]; then pass "FL3f $scenario exit"; else fail "FL3f $scenario rc=$rc out=$out"; fi
 done
 for n in 2 6 124; do
