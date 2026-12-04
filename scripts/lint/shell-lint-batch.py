@@ -240,11 +240,11 @@ def reusable_files(root, files):
 
         changed = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1...HEAD^2"])
         selected = set(os.fsdecode(p) for p in changed.split(b"\0") if p)
-        if ".pre-commit-config.yaml" in selected or "shellcheck" in os.environ.get("SKIP", "").split(","):
+        if ".pre-commit-config.yaml" in selected or os.environ.get("SKIP"):
             return set()
         config = load_config(".pre-commit-config.yaml")
         hook, = (h for h in all_hooks(config, Store()) if h.id == "shellcheck")
-        if not hook.pass_filenames or hook.entry != "shellcheck" or hook.args:
+        if not hook.pass_filenames or hook.entry != "shellcheck" or hook.args or "pre-commit" not in hook.stages:
             return set()
         names = [str(path.relative_to(root)) for path in files]
         classifier = Classifier.from_config((name for name in names if name in selected), config["files"], config["exclude"])

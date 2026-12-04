@@ -1418,6 +1418,7 @@ repos:
         language: system
         types: [shell]
         exclude: '^z-excluded/'
+        alias: sc-alias
 EOF
         git add .pre-commit-config.yaml && git commit -qm base && git checkout -qb topic || exit 2
         for ((idx=1; idx<=128; idx++)); do
@@ -1432,6 +1433,26 @@ EOF
         pass "CI reuses covered batches but checks an excluded shell file"
     else
         fail "CI reuse must retain excluded-file findings without rescanning covered batches" "$OUT_REUSE"
+    fi
+    : > "$TMP_ROOT/reuse-calls"
+    OUT_SKIP_REUSE="$(cd "$REUSE_DIR" && PATH="$TMP_ROOT/reuse-bin:$PATH" REAL_SC="$REAL_SC" SC_LOG="$TMP_ROOT/reuse-calls" SKIP=' sc-alias ' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_SKIP_REUSE=$?
+    if [ "$EC_SKIP_REUSE" -eq 1 ] && [ "$(wc -l < "$TMP_ROOT/reuse-calls")" -eq 2 ]; then
+        pass "CI reuse falls back when a hook may have been skipped"
+    else
+        fail "CI reuse trusted a potentially skipped hook" "$OUT_SKIP_REUSE"
+    fi
+    (
+        cd "$REUSE_DIR" || exit 2
+        printf '        stages: [manual]\n' >> .pre-commit-config.yaml
+        git add .pre-commit-config.yaml && git commit -qm manual-stage && git checkout -qb manual-topic || exit 2
+        printf '#!/usr/bin/env bash\nunused_var=1\n' > a-1.sh
+        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff manual-topic || exit 2
+    ) || exit 2
+    OUT_STAGE_REUSE="$(cd "$REUSE_DIR" && SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_STAGE_REUSE=$?
+    if [ "$EC_STAGE_REUSE" -eq 1 ] && grepq "$OUT_STAGE_REUSE" -F 'SC2034'; then
+        pass "CI reuse falls back for hooks outside the pre-commit stage"
+    else
+        fail "CI reuse trusted a hook configured for another stage" "$OUT_STAGE_REUSE"
     fi
 else
     printf '  SKIP: pre-commit classifier or ShellCheck not installed\n'
