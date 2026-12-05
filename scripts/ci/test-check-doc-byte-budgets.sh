@@ -22,6 +22,7 @@ mkroot() {
     mkdir -p "$r/scripts/ci" "$r/docs/handover" "$r/.claude/commands"
     cp "$SCRIPT_SRC" "$r/scripts/ci/check-doc-byte-budgets.sh" 2>/dev/null || true
     printf 'x' > "$r/$PREFACE"
+    for f in docs/handover/worker-preface-native.md docs/handover/worker-preface-claudex.md docs/handover/worker-preface-openrouter.md; do printf 'x' > "$r/$f"; done
     printf 'x' > "$r/$TEMPLATE"
     printf 'x' > "$r/$PRCHECK"
 }
@@ -46,7 +47,7 @@ fi
 echo "== T1: every row within =="
 run "$base"
 n_ok=$(grep -c '^doc-byte-budgets: ok ' <<< "$out")
-if [ "$rc" -eq 0 ] && [ "$n_ok" -eq 3 ]; then pass "exit 0, three ok lines"; else fail "T1 rc=$rc ok=$n_ok out=$out"; fi
+if [ "$rc" -eq 0 ] && [ "$n_ok" -eq 6 ]; then pass "exit 0, six ok lines"; else fail "T1 rc=$rc ok=$n_ok out=$out"; fi
 
 echo "== T2: a file at exactly its max =="
 r="$tmp/t2"; mkroot "$r"; pad "$r/$PREFACE" "$MAX_PREFACE"
@@ -114,6 +115,14 @@ if [ "$rc" -eq 1 ] && grep -qF "$PREFACE is $((MAX_PREFACE + 1)) bytes" <<< "$ou
 else
     fail "T10 rc=$rc out=$out"
 fi
+
+echo "== T11: every real worker preface file has a budget row =="
+root="$(cd "$HERE/../.." && pwd)"
+for f in "$root"/docs/handover/worker-preface*.md; do
+    rel="docs/handover/$(basename "$f")"
+    rc=0; (cd "$root" && bash scripts/ci/check-doc-byte-budgets.sh "$rel" >/dev/null 2>&1) || rc=$?
+    if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then pass "$rel has a row"; else fail "T11 $rel rc=$rc (2 means no row)"; fi
+done
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all cases passed"; exit 0; fi

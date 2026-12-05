@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -44,6 +45,59 @@ GIT_ENV_SCRUB_VARS = (
     "GIT_CONFIG_PARAMETERS",
     "GIT_CONFIG_COUNT",
 )
+
+
+PUBLIC_URL = "https://github.com/yotamleo-org/Himmel.git"
+AIZA = "AI" + "za" + "Sy" + "D3kQ7wX9mB2" + "vN4pL8tZc5R" + "hY6sJ1fG0aU"
+HEXKEY = "9f8e7d6c" + "5b4a3f2e" + "1d0c9b8a" + "7f6e5d4c"
+ALLOW_MARK = "gitleaks" + ":allow"
+SENTINEL = "amber-hedgehog-sentinel-7731"
+
+FAKE_GITLEAKS = """#!__PY__
+import json, os, shutil, sys, time
+CTL = __CTL__
+argv = sys.argv[1:]
+def opt(name):
+    return argv[argv.index(name) + 1] if name in argv else None
+src = opt("--source") or ""
+if src.endswith("/claim-scan"):
+    kind = "claim-scan"
+elif src.endswith("/colab_export.uncertified"):
+    kind = "bundle"
+else:
+    kind = "other"
+cfg = {
+    "claim-scan": {"rc": 1, "report": json.dumps([{"File": "{SRC}/control.txt", "RuleID": "github-pat"}])},
+    "bundle": {"rc": 0, "report": "[]"},
+}.get(kind, {"rc": 0})
+path = os.path.join(CTL, kind + ".json")
+if os.path.exists(path):
+    with open(path) as fh:
+        cfg.update(json.load(fh))
+parent = os.path.dirname(src)
+with open(os.path.join(CTL, "argv.jsonl"), "a") as fh:
+    fh.write(json.dumps({"kind": kind, "argv": argv,
+                         "uncertified_exists": os.path.isdir(os.path.join(parent, "colab_export.uncertified"))}) + "\\n")
+if cfg.get("copy_source"):
+    shutil.copytree(src, os.path.join(CTL, "copy-" + kind))
+if cfg.get("sleep"):
+    time.sleep(cfg["sleep"])
+report_path = opt("--report-path")
+if report_path and cfg.get("report") is not None:
+    with open(report_path, "w") as fh:
+        fh.write(cfg["report"].replace("{SRC}", src))
+sys.stdout.write(cfg.get("stdout", ""))
+sys.stderr.write(cfg.get("stderr", ""))
+sys.exit(cfg.get("rc", 0))
+"""
+
+FAKE_GIT = """#!__PY__
+import os, sys, time
+args = sys.argv[1:]
+if "rev-list" in args and "--glob=refs/himmel-public/*" in args:
+    time.sleep(5)
+os.execv(__REAL__, [__REAL__] + args)
+"""
 
 
 def run_git(repo, *args):
@@ -309,7 +363,7 @@ class TestExportCrTrainingData(unittest.TestCase):
                 fh.write(json.dumps(r) + "\n")
 
         out_dir = os.path.join(self.root, "out")
-        with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose"):
+        with self.assertRaisesRegex(self.mod.ExportError, "secret scan unavailable"):
             self.mod.export_dataset(
                 repo=self.repo,
                 ledger_path=ledger_path,
@@ -387,7 +441,9 @@ class TestExportCrTrainingData(unittest.TestCase):
                 stdout, stderr = io.StringIO(), io.StringIO()
                 with mock.patch.object(self.mod, "run_gitleaks_check", scan_staging), \
                         contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-                    with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose") as refusal:
+                    expected = ("secret scan unavailable" if not scan
+                                else "origin is not the public himmel repository")
+                    with self.assertRaisesRegex(self.mod.ExportError, expected) as refusal:
                         self.mod.export_dataset(
                             repo=self.repo,
                             ledger_path=ledger_path,
@@ -429,7 +485,7 @@ class TestExportCrTrainingData(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 2)
         self.assertEqual(proc.stdout, "")
-        self.assertIn("unproven claim prose", proc.stderr)
+        self.assertIn("secret scan unavailable", proc.stderr)
         self.assertTrue(all(sentinel not in proc.stderr for sentinel in (*sentinels, public_claim)))
 
     def test_existing_output_directory_is_refused_without_mutation(self):
@@ -465,6 +521,14 @@ class TestExportCrTrainingData(unittest.TestCase):
         for split in ("train", "val", "test_pr"):
             with open(os.path.join(out_dir, "colab_export", f"{split}.jsonl"), encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), "")
+        self.assertEqual(manifest["remote_records"], 0)
+        self.assertNotIn("egress", manifest)
+        self.assertNotIn("claim_scan", manifest)
+        failing_eval = self._fake_eval("process.exit(2)")
+        out2 = os.path.join(self.root, "empty-out-2")
+        manifest2 = self.mod.export_dataset(self.repo, ledger_path, self.seeds_path, self.kf_path,
+                                            out2, run_gitleaks=False, egress_eval=failing_eval)
+        self.assertEqual(manifest2["remote_records"], 0)
 
     def test_local_output_is_private_with_permissive_umask(self):
         ledger_path = os.path.join(self.root, "permissions-ledger.jsonl")
@@ -477,7 +541,7 @@ class TestExportCrTrainingData(unittest.TestCase):
         out_dir = os.path.join(self.root, "private-permissions")
         previous_umask = os.umask(0)
         try:
-            with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose"):
+            with self.assertRaisesRegex(self.mod.ExportError, "secret scan unavailable"):
                 self.mod.export_dataset(self.repo, ledger_path, self.seeds_path,
                                         self.kf_path, out_dir, run_gitleaks=False)
         finally:
@@ -640,7 +704,7 @@ class TestExportCrTrainingData(unittest.TestCase):
         ledger = os.path.join(parent_dir, "colab_export-ledger.jsonl")
         seeds = os.path.join(parent_dir, "train.jsonl.seeds")
         known = os.path.join(parent_dir, "manifest.json.rules")
-        contents = {ledger: "\n\n", seeds: '{"cases": {}}', known: '{"classes": []}'}
+        contents = {ledger: "\n\n", seeds: '{"canary": "adjacent-canary", "cases": {}}', known: '{"classes": []}'}
         for path, content in contents.items():
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(content)
@@ -742,6 +806,757 @@ class TestExportCrTrainingData(unittest.TestCase):
         self.assertEqual(self.mod.batch_resolve_commits(self.repo, ["HEAD"]).get("HEAD"), head)
         with self.assertRaises(self.mod.ExportError):
             self.mod.batch_resolve_commits(os.path.join(self.root, "no-such-repo"), ["HEAD"])
+
+
+    def _write_ledger(self, name, rows):
+        path = os.path.join(self.root, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(json.dumps(row) + "\n")
+        return path
+
+    def _finding(self, fid, text, **extra):
+        row = {
+            "kind": "finding", "head": self.commits[0][0], "branch": "feat/PROJ-100-alpha",
+            "finding_id": fid, "model": "codex", "severity": "imp", "verdict": "agreed",
+            "file": "scripts/hooks/guard_demo.py", "line": 8, "text": text,
+        }
+        row.update(extra)
+        return row
+
+    def _local_rows(self, out_dir):
+        rows = []
+        for name in ("train", "val", "test_pr"):
+            with open(os.path.join(out_dir, f"{name}.jsonl"), encoding="utf-8") as fh:
+                rows.extend(json.loads(line) for line in fh if line.strip())
+        return rows
+
+    def test_missing_or_unusable_benchmark_key_fails_closed(self):
+        ledger = self._write_ledger("key-ledger.jsonl", [])
+        empty_key = os.path.join(self.root, "empty-key.json")
+        with open(empty_key, "w", encoding="utf-8") as fh:
+            fh.write('{"cases": {}}')
+        broken_key = os.path.join(self.root, "broken-key.json")
+        with open(broken_key, "w", encoding="utf-8") as fh:
+            fh.write("{")
+        keys = [("absent", os.path.join(self.root, "no-key.json")),
+                ("empty", empty_key), ("broken", broken_key), ("none", None)]
+        for label, body in (("non-string-canary", {"canary": {"x": 1}, "cases": {}}),
+                            ("list-cases", {"canary": "key-canary", "cases": []})):
+            path = os.path.join(self.root, f"{label}.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(body, fh)
+            keys.append((label, path))
+        for label, key in keys:
+            with self.subTest(key=label):
+                with self.assertRaisesRegex(self.mod.ExportError, "benchmark"):
+                    self.mod.export_dataset(self.repo, ledger, key, self.kf_path,
+                                            os.path.join(self.root, f"key-out-{label}"), run_gitleaks=False)
+
+    def test_fixture_lines_in_surrounding_context_are_excluded(self):
+        bench = os.path.join(self.root, "context-bench")
+        os.makedirs(os.path.join(bench, "key"))
+        os.makedirs(os.path.join(bench, "fixtures"))
+        key = os.path.join(bench, "key", "seeds.json")
+        with open(key, "w", encoding="utf-8") as fh:
+            json.dump({"canary": "context-canary", "cases": {}}, fh)
+        with open(os.path.join(bench, "fixtures", "case-01.patch"), "w", encoding="utf-8") as fh:
+            fh.write('+++ b/scripts/hooks/guard_demo.py\n+"""Guard demo module: fail-closed policy checker."""\n')
+        ledger = self._write_ledger("context-ledger.jsonl", [
+            self._finding("codex-1", "The guard allows the operator role despite strict policy.")])
+        manifest = self.mod.export_dataset(self.repo, ledger, key, self.kf_path,
+                                           os.path.join(self.root, "context-out"), run_gitleaks=False)
+        self.assertEqual(manifest["exported_total"], 0)
+        self.assertEqual(manifest["excluded_benchmark_overlap"], 1)
+
+    def test_newline_paths_never_reach_the_batch_reader(self):
+        head = self.commits[0][0]
+        injected = f"scripts/hooks/missing.py\n{self.base_sha}:scripts/hooks/guard_demo.py"
+        self.assertFalse(self.mod.is_allowed_himmel_code_path(injected))
+        with self.mod.GitBatchReader(self.repo) as reader:
+            self.assertIsNone(reader.read_text_blob(head, injected))
+            text = reader.read_text_blob(head, "scripts/hooks/guard_demo.py")
+        self.assertIn("audit_tag", text)
+
+    def test_replace_refs_do_not_change_reviewed_content(self):
+        head = self.commits[0][0]
+        run_git(self.repo, "replace", head, self.base_sha)
+        with self.mod.GitBatchReader(self.repo) as reader:
+            text = reader.read_text_blob(head, "scripts/hooks/guard_demo.py")
+        self.assertIn("audit_tag", text)
+
+    def _split_records(self, spec):
+        records = []
+        for cluster, (pr, count, ts) in enumerate(spec):
+            for member in range(count):
+                records.append({
+                    "row_id": f"r{cluster}-{member}", "ts": ts, "pr": pr, "branch": "",
+                    "fingerprint": "", "claim_cluster_id": "", "head": f"h{cluster}-{member}",
+                    "rationale_backed": True,
+                })
+        self.mod.assign_chronological_clusters(records)
+        return records
+
+    def _assert_chronological(self, records):
+        order = {"train": 0, "val": 1, "test_pr": 2}
+        by_time = sorted(records, key=lambda r: r["ts"])
+        ranks = [order[r["split"]] for r in by_time]
+        self.assertEqual(ranks, sorted(ranks))
+
+    def test_split_is_chronological_when_an_early_cluster_dominates(self):
+        records = self._split_records([(1, 20, "2026-10-01"), (2, 1, "2026-10-02"),
+                                       (3, 1, "2026-10-03"), (4, 1, "2026-10-04")])
+        self._assert_chronological(records)
+
+    def test_three_clusters_still_fill_val(self):
+        records = self._split_records([(1, 1, "2026-10-01"), (2, 1, "2026-10-02"), (3, 1, "2026-10-03")])
+        self._assert_chronological(records)
+        self.assertEqual({r["split"] for r in records}, {"train", "val", "test_pr"})
+
+    def test_latest_amend_by_timestamp_supplies_the_reason(self):
+        early = "earlier amend: widening the role grants unintended privilege everywhere"
+        late = "later amend: operator must not pass the strict policy check at all"
+        ledger = self._write_ledger("order-ledger.jsonl", [
+            self._finding("codex-1", "The guard allows the operator role despite strict policy.",
+                          ts="2026-10-01T10:00:00Z"),
+            {"kind": "amend", "ts": "2026-10-01T10:20:00Z", "target_head": self.commits[0][0],
+             "finding_id": "codex-1", "set": {"reason": late}},
+            {"kind": "amend", "ts": "2026-10-01T10:05:00Z", "target_head": self.commits[0][0],
+             "finding_id": "codex-1", "set": {"reason": early}},
+        ])
+        out_dir = os.path.join(self.root, "order-out")
+        with self.assertRaisesRegex(self.mod.ExportError, "secret scan unavailable"):
+            self.mod.export_dataset(self.repo, ledger, self.seeds_path, self.kf_path, out_dir,
+                                    run_gitleaks=False)
+        self.assertEqual([r["reason"] for r in self._local_rows(out_dir)], [late])
+
+    def test_private_references_are_scrubbed_from_local_claims_and_reasons(self):
+        claim = ("Leaks handovers/2026-11/private-note.md, handovers\\2026-11\\win-note.md "
+                 "and mail person@example.com into the guard.")
+        reason = "Confirmed: the salus/vault/notes.md reference shows the private path in the guard."
+        ledger = self._write_ledger("scrub-ledger.jsonl", [self._finding("codex-1", claim, reason=reason)])
+        out_dir = os.path.join(self.root, "scrub-out")
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            with self.assertRaisesRegex(self.mod.ExportError, "secret scan unavailable") as refusal:
+                self.mod.export_dataset(self.repo, ledger, self.seeds_path, self.kf_path, out_dir,
+                                        run_gitleaks=False)
+        row = self._local_rows(out_dir)[0]
+        everything = json.dumps(row) + str(refusal.exception) + stdout.getvalue() + stderr.getvalue()
+        for private in ("private-note.md", "win-note.md", "person@example.com", "salus/vault"):
+            self.assertNotIn(private, everything)
+        self.assertIn("into the guard", row["claim_text"])
+
+
+    def _fake_eval(self, body):
+        self._n = getattr(self, "_n", 0) + 1
+        path = os.path.join(self.root, f"fake-eval-{self._n}.mjs")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(body + "\n")
+        return path
+
+    def _say(self, line):
+        return self._fake_eval(f"process.stdout.write({json.dumps(line)});")
+
+    def _bin_dir(self, keep=("git", "node", "gitleaks"), fake_gitleaks=False, fake_git=False):
+        self._n = getattr(self, "_n", 0) + 1
+        d = os.path.join(self.root, f"bin-{self._n}")
+        os.makedirs(d)
+        self.control = os.path.join(self.root, "control")
+        os.makedirs(self.control, exist_ok=True)
+        for name in keep:
+            real = shutil.which(name)
+            if real is None or (name == "gitleaks" and fake_gitleaks) or (name == "git" and fake_git):
+                continue
+            os.symlink(real, os.path.join(d, name))
+        if fake_gitleaks:
+            body = FAKE_GITLEAKS.replace("__PY__", sys.executable).replace("__CTL__", repr(self.control))
+            self._write_exec(os.path.join(d, "gitleaks"), body)
+        if fake_git:
+            body = FAKE_GIT.replace("__PY__", sys.executable).replace("__REAL__", repr(shutil.which("git")))
+            self._write_exec(os.path.join(d, "git"), body)
+        return d
+
+    def _write_exec(self, path, body):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(body)
+        os.chmod(path, 0o755)
+
+    def _reset_control(self):
+        self.control = os.path.join(self.root, "control")
+        shutil.rmtree(self.control, ignore_errors=True)
+        os.makedirs(self.control)
+
+    def _ctl(self, kind, **cfg):
+        os.makedirs(self.control, exist_ok=True)
+        with open(os.path.join(self.control, f"{kind}.json"), "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh)
+
+    def _argvs(self):
+        path = os.path.join(self.control, "argv.jsonl")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as fh:
+            return [json.loads(line) for line in fh if line.strip()]
+
+    def _report(self, *findings, control=True):
+        items = [{"File": "{SRC}/control.txt", "RuleID": "github-pat"}] if control else []
+        items.extend({"File": "{SRC}/" + name, "RuleID": rule, "Secret": SENTINEL, "Match": SENTINEL}
+                     for name, rule in findings)
+        return json.dumps(items)
+
+    def _reset_origin(self):
+        for args in (("remote", "remove", "origin"),
+                     ("config", "--remove-section", "url.https://github.com/someone/")):
+            try:
+                run_git(self.repo, *args)
+            except subprocess.CalledProcessError:
+                pass
+
+    def _publish(self, *shas, origin=PUBLIC_URL):
+        self._reset_origin()
+        shutil.rmtree(os.path.join(self.repo, ".git", "refs", "himmel-public"), ignore_errors=True)
+        if origin is not None:
+            run_git(self.repo, "remote", "add", "origin", origin)
+        for n, sha in enumerate(shas, 1):
+            run_git(self.repo, "update-ref", f"refs/himmel-public/pull/{n}", sha)
+
+    def _commit_lines(self, mutate, message="scripted edit"):
+        path = os.path.join(self.repo, "scripts", "hooks", "guard_demo.py")
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+        lines = mutate(lines)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        run_git(self.repo, "add", ".")
+        run_git(self.repo, "commit", "-q", "-m", message)
+        return run_git(self.repo, "rev-parse", "HEAD")
+
+    def _claims_ledger(self, name="claims-ledger.jsonl", heads=(0, 3), forbidden=False):
+        rows = []
+        for i in heads:
+            rows.append(self._finding(
+                f"codex-{i}", f"Claim {i}: the operator role widens the strict check in check_access.",
+                head=self.commits[i][0], branch=f"feat/PROJ-10{i}-x", ts=f"2026-10-0{i + 1}T10:00:00Z",
+                reason=f"confirmed the operator role passes the strict gate in claim {i}"))
+        if forbidden:
+            rows.append(self._finding("codex-9", "Forbidden handover path must never be exported.",
+                                      file="handovers/private-note.md", line=1))
+        return self._write_ledger(name, rows)
+
+    def _out(self, name):
+        self._n = getattr(self, "_n", 0) + 1
+        return os.path.join(self.root, f"{name}-{self._n}")
+
+    def _export(self, ledger, out_dir, tools=None, env=None, **kw):
+        kw.setdefault("run_gitleaks", True)
+        if tools is None:
+            tools = self._bin_dir(fake_gitleaks=True)
+        envp = {"PATH": tools}
+        envp.update(env or {})
+        with mock.patch.dict(os.environ, envp):
+            return self.mod.export_dataset(self.repo, ledger, self.seeds_path, self.kf_path, out_dir, **kw)
+
+    def _main(self, ledger, out_dir, tools, env=None):
+        argv = ["--repo", self.repo, "--ledger", ledger, "--seeds-key", self.seeds_path,
+                "--known-findings", self.kf_path, "--out-dir", out_dir]
+        out, err = io.StringIO(), io.StringIO()
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            envp = {"PATH": tools}
+            envp.update(env or {})
+            with mock.patch.dict(os.environ, envp), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                rc = self.mod.main(argv)
+        finally:
+            os.chdir(cwd)
+        return rc, out.getvalue(), err.getvalue()
+
+    def _splits(self, out_dir):
+        res = {}
+        for sp in ("train", "val", "test_pr"):
+            with open(os.path.join(out_dir, f"{sp}.jsonl"), "rb") as fh:
+                res[sp] = fh.read()
+        return res
+
+    def _remote_rows(self, out_dir):
+        rows = []
+        for sp in ("train", "val", "test_pr"):
+            with open(os.path.join(out_dir, "colab_export", f"{sp}.jsonl"), encoding="utf-8") as fh:
+                rows.extend(json.loads(line) for line in fh if line.strip())
+        return rows
+
+    def _assert_no_bundle(self, out_dir, control_splits=None, claim_scan=None):
+        for name in ("colab_export", "manifest.json"):
+            self.assertFalse(os.path.exists(os.path.join(out_dir, name)), name)
+        if claim_scan is False:
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "claim-scan")))
+        if control_splits is not None:
+            self.assertEqual(self._splits(out_dir), control_splits)
+
+    def _accepted_control(self, ledger):
+        out = self._out("control-out")
+        manifest = self._export(ledger, out)
+        splits = self._splits(out)
+        self._reset_control()
+        return manifest, splits
+
+    def test_allowed_route_publishes_claims_labels_context(self):
+        ledger = self._claims_ledger(forbidden=True)
+        self._publish(self.commits[5][0])
+        out = self._out("route")
+        manifest = self._export(ledger, out)
+        rows = self._remote_rows(out)
+        self.assertGreater(len(rows), 0)
+        for rec in rows:
+            self.assertEqual(set(rec), set(self.mod.REMOTE_FIELDS))
+            for key in ("claim_text", "label_tier", "diff_hunk", "surrounding_context"):
+                self.assertTrue(rec[key], key)
+            self.assertIn(rec["label"], (0, 1))
+            self.assertFalse(rec["file_path"].startswith("handovers/"))
+        n = len(rows)
+        self.assertEqual(manifest["egress"]["decision"], "1945")
+        self.assertEqual(manifest["claim_scan"],
+                         {"scanner": "gitleaks", "scanned": n, "flagged": 0, "control": True})
+        self.assertEqual(manifest["remote_records"], n)
+        self.assertFalse(os.path.exists(os.path.join(out, "colab_export.uncertified")))
+        with open(os.path.join(out, "manifest.json"), encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["remote_records"], n)
+
+    def test_denied_unknown_or_unreadable_matrix_refuses_remote_bundle(self):
+        ledger = self._claims_ledger()
+        self._publish(self.commits[5][0])
+        _, control_splits = self._accepted_control(ledger)
+        cases = [(v, self._say(f"{v}\tx\n"), {}) for v in
+                 ("deny", "conditional", "allow+log", "pending-operator", "bogus")]
+        cases.append(("rc2", self._fake_eval("process.exit(2)"), {}))
+        cases.append(("no-tab", self._say("allow\n"), {}))
+        cases.append(("sleeps", self._fake_eval("setTimeout(() => {}, 10000);"), {"EGRESS_EVAL_TIMEOUT_S": 1}))
+        cases.append(("no-node", None, {"keep": ("git", "gitleaks")}))
+        cases.append(("empty-corpus", None, {"LEDGER_CORPUS": ""}))
+        for label, evaluator, opts in cases:
+            with self.subTest(case=label):
+                self._reset_control()
+                keep = opts.get("keep", ("git", "node", "gitleaks"))
+                tools = self._bin_dir(keep=keep, fake_gitleaks=True)
+                out = self._out("matrix-refused")
+                patches = {k: v for k, v in opts.items() if k != "keep"}
+                with mock.patch.dict(self.mod.__dict__, patches):
+                    with self.assertRaisesRegex(self.mod.ExportError, "egress matrix verdict"):
+                        self._export(ledger, out, tools=tools, egress_eval=evaluator)
+                self._assert_no_bundle(out, control_splits, claim_scan=False)
+                self.assertFalse(os.path.exists(os.path.join(out, "colab_export.uncertified")))
+                self.assertEqual(self._argvs(), [])
+
+    def test_policy_not_chosen_by_repo_or_env(self):
+        ledger = self._claims_ledger()
+        self._publish(self.commits[5][0])
+        guard = os.path.join(self.repo, "scripts", "guardrails")
+        os.makedirs(guard)
+        with open(os.path.join(guard, "egress-matrix.json"), "w", encoding="utf-8") as fh:
+            json.dump({"rules": [{"corpus": "*", "provider": "*", "purpose": "*", "verdict": "deny"}]}, fh)
+        with open(os.path.join(guard, "egress-matrix-eval.mjs"), "w", encoding="utf-8") as fh:
+            fh.write('process.stdout.write("deny\\tx\\n");\n')
+        with open(os.path.join(self.repo, ".gitleaks.toml"), "w", encoding="utf-8") as fh:
+            fh.write("[allowlist]\npaths = ['''.*''']\n")
+        hostile = self._fake_eval('process.stdout.write("deny\\tx\\n"); process.exit(0);')
+        env = {"NODE_OPTIONS": f"--require {hostile}", "HIMMEL_EGRESS_MATRIX": "deny",
+               "CR_EGRESS_EVAL": "deny", "HIMMEL_GITLEAKS_CONFIG": os.path.join(self.repo, ".gitleaks.toml")}
+        expected_cfg = os.path.realpath(os.path.join(HERE, "..", "..", ".gitleaks.toml"))
+        tools = self._bin_dir(fake_gitleaks=True)
+        manifest = self._export(ledger, self._out("policy-api"), tools=tools, env=env)
+        self.assertEqual(manifest["egress"]["decision"], "1945")
+        self._reset_control()
+        out = self._out("policy-main")
+        rc, stdout, stderr = self._main(ledger, out, tools, env=env)
+        self.assertEqual(rc, 0, stderr)
+        self.assertEqual(json.loads(stdout)["egress"]["decision"], "1945")
+        argvs = self._argvs()
+        self.assertTrue(argvs)
+        for call in argvs:
+            self.assertEqual(call["argv"][call["argv"].index("--config") + 1], expected_cfg)
+
+    def test_origin_must_be_the_public_repository(self):
+        ledger = self._claims_ledger(heads=(0,))
+        tip = self.commits[5][0]
+        tools = self._bin_dir(fake_gitleaks=True)
+        accept = [
+            "https://github.com/yotamleo-org/Himmel.git", "https://github.com/yotamleo-org/Himmel",
+            "git@github.com:yotamleo-org/Himmel.git", "git@github.com:yotamleo-org/Himmel",
+            "ssh://git@github.com/yotamleo-org/Himmel.git", "ssh://git@github.com/yotamleo-org/himmel",
+        ]
+        for url in accept:
+            with self.subTest(accept=url):
+                self._publish(tip, origin=url)
+                manifest = self._export(ledger, self._out("origin-ok"), tools=tools)
+                self.assertEqual(manifest["remote_records"], 1)
+        refuse = [
+            "https://github.com/someone/Himmel.git", "https://github.com/yotamleo-org/Himmel-fork.git",
+            "https://github.com.evil.io/yotamleo-org/Himmel.git",
+            "https://evil.example/github.com/yotamleo-org/Himmel.git",
+            "git@evil.example:yotamleo-org/Himmel", "https://user:tok@github.com/yotamleo-org/Himmel.git",
+            "https://github.com/yotamleo-org/Himmel.git/x",
+        ]
+        special = {
+            "no-origin": lambda: self._publish(tip, origin=None),
+            "pushurl": lambda: (self._publish(tip), run_git(
+                self.repo, "config", "remote.origin.pushurl", "https://github.com/someone/Himmel.git")),
+            "pushinsteadof": lambda: (self._publish(tip), run_git(
+                self.repo, "config", "url.https://github.com/someone/.pushInsteadOf",
+                "https://github.com/yotamleo-org/")),
+        }
+        cases = [(url, (lambda u=url: self._publish(tip, origin=u)), url) for url in refuse]
+        cases += [(k, v, "https://github.com/someone/Himmel.git") for k, v in special.items()]
+        for label, setup, secret in cases:
+            with self.subTest(refuse=label):
+                setup()
+                out = self._out("origin-bad")
+                with self.assertRaisesRegex(self.mod.ExportError,
+                                            "origin is not the public himmel repository") as refusal:
+                    self._export(ledger, out, tools=tools)
+                self.assertNotIn(secret, str(refusal.exception))
+                self.assertNotIn("tok", str(refusal.exception))
+                rc, _, stderr = self._main(ledger, self._out("origin-bad-main"), tools)
+                self.assertEqual(rc, 2)
+                self.assertNotIn(secret, stderr)
+                self.assertNotIn("tok", stderr)
+                self._assert_no_bundle(out)
+        with self.subTest(ambient="GIT_DIR"):
+            other = os.path.join(self.root, "other-repo")
+            os.makedirs(other)
+            run_git(other, "init", "-q", "-b", "main")
+            run_git(other, "commit", "-q", "--allow-empty", "-m", "x")
+            run_git(other, "remote", "add", "origin", PUBLIC_URL)
+            run_git(other, "update-ref", "refs/himmel-public/pull/1", run_git(other, "rev-parse", "HEAD"))
+            self._publish(tip, origin="https://github.com/someone/Himmel.git")
+            with self.assertRaisesRegex(self.mod.ExportError, "origin is not the public himmel repository"):
+                self._export(ledger, self._out("origin-gitdir"), tools=tools,
+                             env={"GIT_DIR": os.path.join(other, ".git")})
+
+    def test_published_refs_gate(self):
+        tip = self.commits[5][0]
+        ledger = self._claims_ledger()
+        tools = self._bin_dir(fake_gitleaks=True)
+        with self.subTest(case="bogus-ref"):
+            self._publish(tip)
+            bogus = os.path.join(self.repo, ".git", "refs", "himmel-public", "pull", "2")
+            with open(bogus, "w", encoding="utf-8") as fh:
+                fh.write("1" * 40 + "\n")
+            with self.assertRaisesRegex(self.mod.ExportError, "published refs unreadable"):
+                self._export(ledger, self._out("refs"), tools=tools)
+        with self.subTest(case="timeout"):
+            self._publish(tip)
+            slow = self._bin_dir(fake_gitleaks=True, fake_git=True)
+            with mock.patch.object(self.mod, "GIT_PUBLISH_TIMEOUT_S", 1):
+                with self.assertRaisesRegex(self.mod.ExportError, "published refs unreadable"):
+                    self._export(ledger, self._out("refs"), tools=slow)
+        with self.subTest(case="only-under-refs-remotes"):
+            self._publish()
+            run_git(self.repo, "update-ref", "refs/remotes/origin/pr/1", tip)
+            with self.assertRaisesRegex(self.mod.ExportError, "fetch the public refs first"):
+                self._export(ledger, self._out("refs"), tools=tools)
+            run_git(self.repo, "update-ref", "-d", "refs/remotes/origin/pr/1")
+        with self.subTest(case="zero-published"):
+            self._publish(self.base_sha)
+            with self.assertRaisesRegex(self.mod.ExportError, "fetch the public refs first"):
+                self._export(ledger, self._out("refs"), tools=tools)
+        with self.subTest(case="mixed-head"):
+            self._reset_control()
+            self._publish(self.commits[1][0])
+            out = self._out("mixed")
+            manifest = self._export(ledger, out, tools=tools)
+            self.assertEqual(manifest["remote_records"], 1)
+            self.assertEqual(manifest["claim_scan"]["scanned"], 1)
+            self.assertEqual(manifest["remote_excluded_unpublished_head"], 1)
+            self.assertEqual(manifest["remote_excluded_unpublished_base"], 0)
+            names = os.listdir(os.path.join(out, "claim-scan"))
+            self.assertTrue(all(n.startswith("r000000.") or n == "control.txt" for n in names), names)
+            self.assertEqual(len(self._local_rows(out)), 2)
+        with self.subTest(case="unpublished-base"):
+            self._reset_control()
+            flag = "LEGACY_UNPUBLISHED_FLAG = 1"
+            run_git(self.repo, "checkout", "-q", "-b", "side", self.base_sha)
+            side = self._commit_lines(lambda lines: lines + [flag], "side commit")
+            run_git(self.repo, "checkout", "-q", "main")
+            rows = [
+                {"kind": "round-scope", "branch": "feat/PROJ-100-alpha", "head": self.commits[0][0],
+                 "from": side, "round": 1},
+                self._finding("codex-0", "Claim 0: the operator role widens the strict check in check_access.",
+                              head=self.commits[0][0], reason="confirmed the operator role passes the strict gate"),
+                self._finding("codex-1", "Claim 1: the operator role widens the strict check in check_access.",
+                              head=self.commits[1][0], branch="feat/PROJ-101-beta"),
+            ]
+            ledger2 = self._write_ledger("base-ledger.jsonl", rows)
+            self._publish(tip)
+            out = self._out("base")
+            manifest = self._export(ledger2, out, tools=tools)
+            self.assertEqual(manifest["remote_excluded_unpublished_base"], 1)
+            self.assertEqual(manifest["remote_excluded_unpublished_head"], 0)
+            for directory, _, filenames in os.walk(out):
+                rel = os.path.relpath(directory, out)
+                if rel.split(os.sep)[0] not in ("colab_export", "claim-scan"):
+                    continue
+                for filename in filenames:
+                    with open(os.path.join(directory, filename), encoding="utf-8") as fh:
+                        self.assertNotIn("LEGACY_UNPUBLISHED_FLAG", fh.read())
+            local = {r["finding_id"]: r for r in self._local_rows(out)}
+            self.assertIn("LEGACY_UNPUBLISHED_FLAG", local["codex-0"]["diff_hunk"])
+
+    def test_flagged_or_unavailable_claim_scan_refuses_remote_bundle(self):
+        ledger = self._claims_ledger(heads=(0, 3))
+        self._publish(self.commits[5][0])
+        _, control_splits = self._accepted_control(ledger)
+        out0 = self._out("ids")
+        self._export(ledger, out0)
+        ids = {r["finding_id"]: r["row_id"] for r in self._local_rows(out0)}
+        first = ids["codex-0"]
+        flagged = [
+            ("json", {"rc": 1, "report": self._report(("r000000.json", "gcp-api-key"))}, "gcp-api-key"),
+            ("decoded", {"rc": 1, "report": self._report(("r000000.surrounding_context.txt", "generic-api-key"))},
+             "generic-api-key"),
+        ]
+        for label, cfg, rule in flagged:
+            with self.subTest(flagged=label):
+                self._reset_control()
+                self._ctl("claim-scan", **cfg)
+                out = self._out("flagged")
+                with self.assertRaisesRegex(self.mod.ExportError,
+                                            re.escape(f"flagged 1 claim(s): {first}@0")) as refusal:
+                    self._export(ledger, out)
+                self.assertIn(rule, str(refusal.exception))
+                self._assert_no_bundle(out, control_splits)
+                self.assertFalse(os.path.exists(os.path.join(out, "colab_export.uncertified")))
+        unavailable = [
+            ("rc2", {"rc": 2, "report": self._report()}),
+            ("rc0", {"rc": 0, "report": self._report()}),
+            ("bad-json", {"rc": 1, "report": "{not json"}),
+            ("no-report", {"rc": 1, "report": None}),
+            ("dict-report", {"rc": 1, "report": "{}"}),
+            ("unmapped-file", {"rc": 1, "report": self._report(("other.txt", "generic-api-key"))}),
+            ("no-control", {"rc": 1, "report": "[]"}),
+        ]
+        for label, cfg in unavailable:
+            with self.subTest(unavailable=label):
+                self._reset_control()
+                self._ctl("claim-scan", **cfg)
+                out = self._out("unavail")
+                with self.assertRaisesRegex(self.mod.ExportError, "per-claim secret scan unavailable"):
+                    self._export(ledger, out)
+                self._assert_no_bundle(out, control_splits)
+                self.assertFalse(os.path.exists(os.path.join(out, "colab_export.uncertified")))
+        with self.subTest(unavailable="no-gitleaks-binary"):
+            self._reset_control()
+            out = self._out("unavail")
+            with self.assertRaisesRegex(self.mod.ExportError, "per-claim secret scan unavailable"):
+                self._export(ledger, out, tools=self._bin_dir(keep=("git", "node")))
+            self._assert_no_bundle(out, control_splits)
+        with self.subTest(unavailable="timeout"):
+            self._reset_control()
+            self._ctl("claim-scan", sleep=5)
+            out = self._out("unavail")
+            with mock.patch.object(self.mod, "CLAIM_SCAN_TIMEOUT_S", 1):
+                with self.assertRaisesRegex(self.mod.ExportError, "per-claim secret scan unavailable"):
+                    self._export(ledger, out)
+            self._assert_no_bundle(out, control_splits)
+        with self.subTest(precheck="missing-config"):
+            out = self._out("precheck")
+            with mock.patch.object(self.mod, "GITLEAKS_CONFIG", os.path.join(self.root, "absent.toml")):
+                with self.assertRaisesRegex(self.mod.ExportError, "Colab export refused: secret scan unavailable"):
+                    self._export(ledger, out)
+            self._assert_no_bundle(out, control_splits)
+        with self.subTest(precheck="no-gitleaks-flag"):
+            out = self._out("precheck")
+            with self.assertRaisesRegex(self.mod.ExportError, "Colab export refused: secret scan unavailable"):
+                self._export(ledger, out, run_gitleaks=False)
+            self._assert_no_bundle(out, control_splits)
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks not on PATH")
+    def test_decoded_field_secret_refuses(self):
+        real = self._bin_dir()
+        line = f'    api_key = "{HEXKEY}"'
+        sha = self._commit_lines(lambda lines: lines[:7] + [line] + lines[7:], "add key line")
+        self._publish(sha)
+        ledger = self._write_ledger("decoded-ledger.jsonl", [
+            self._finding("codex-1", "The guard allows the operator role despite strict policy.", head=sha)])
+        out = self._out("decoded")
+        with self.assertRaises(self.mod.ExportError) as refusal:
+            self._export(ledger, out, tools=real)
+        row_id = self._local_rows(out)[0]["row_id"]
+        self.assertIn(f"{row_id}@0", str(refusal.exception))
+        self.assertIn("generic-api-key", str(refusal.exception))
+        self.assertNotIn(HEXKEY, str(refusal.exception))
+        self.assertFalse(os.path.exists(os.path.join(out, "colab_export")))
+        with self.subTest(inline_allow=True):
+            sha2 = self._commit_lines(
+                lambda lines: [ln + f"  # {ALLOW_MARK}" if HEXKEY in ln else ln for ln in lines], "allow marker")
+            self._publish(sha2)
+            ledger2 = self._write_ledger("decoded-ledger-2.jsonl", [
+                self._finding("codex-1", "The guard allows the operator role despite strict policy.", head=sha2)])
+            out2 = self._out("decoded")
+            with self.assertRaises(self.mod.ExportError) as refusal2:
+                self._export(ledger2, out2, tools=real)
+            self.assertIn("generic-api-key", str(refusal2.exception))
+            self.assertNotIn(HEXKEY, str(refusal2.exception))
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks not on PATH")
+    def test_real_gitleaks_flags_a_claim(self):
+        text = f"The guard leaks {AIZA} in the operator path."
+        survived = self.mod.scrub_claim_text(self.mod.strip_finding_decorations(text))
+        self.assertIn(AIZA, survived)
+        self._publish(self.commits[5][0])
+        ledger = self._write_ledger("aiza-ledger.jsonl", [self._finding("codex-1", text)])
+        real = self._bin_dir()
+        with self.assertRaisesRegex(self.mod.ExportError, "gcp-api-key") as refusal:
+            self._export(ledger, self._out("aiza"), tools=real)
+        self.assertNotIn(AIZA, str(refusal.exception))
+        rc, stdout, stderr = self._main(ledger, self._out("aiza-main"), real)
+        self.assertEqual(rc, 2)
+        self.assertNotIn(AIZA, stderr + stdout)
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks not on PATH")
+    def test_real_gitleaks_control_detected(self):
+        rec = {k: "" for k in self.mod.REMOTE_FIELDS}
+        rec.update({"row_id": "abc123", "split": "train", "severity": "imp", "critic_slug": "codex",
+                    "file_path": "scripts/hooks/guard_demo.py", "line": 8,
+                    "claim_text": "The guard allows the operator role despite strict policy.",
+                    "label": 1, "label_tier": "real_defect", "rationale_backed": True})
+        out_dir = self._out("scan-claims")
+        os.makedirs(out_dir)
+        with mock.patch.dict(os.environ, {"PATH": self._bin_dir()}):
+            scanned = self.mod.scan_claims([json.dumps(rec, ensure_ascii=False)], [rec], out_dir)
+        self.assertEqual(scanned, 1)
+
+    def test_each_claim_scanned_as_published_bytes(self):
+        ledger = self._claims_ledger()
+        self._publish(self.commits[5][0])
+        self._reset_control()
+        self._ctl("claim-scan", copy_source=True, rc=1, report=self._report())
+        out = self._out("bytes")
+        self._export(ledger, out)
+        copy = os.path.join(self.control, "copy-claim-scan")
+        lines = {}
+        for sp in ("train", "val", "test_pr"):
+            with open(os.path.join(out, "colab_export", f"{sp}.jsonl"), encoding="utf-8") as fh:
+                lines[sp] = fh.read().splitlines()
+        expected = {"control.txt"}
+        staged = sorted(n for n in os.listdir(copy) if n.endswith(".json"))
+        self.assertEqual(len(staged), len(self._remote_rows(out)))
+        for name in staged:
+            with open(os.path.join(copy, name), encoding="utf-8") as fh:
+                content = fh.read()
+            rec = json.loads(content)
+            self.assertIn(content, lines[rec["split"]])
+            expected.add(name)
+            prefix = name[:-len(".json")]
+            for field in self.mod.REMOTE_TEXT_FIELDS:
+                if rec[field]:
+                    fname = f"{prefix}.{field}.txt"
+                    expected.add(fname)
+                    with open(os.path.join(copy, fname), encoding="utf-8") as fh:
+                        self.assertEqual(fh.read(), rec[field])
+        self.assertEqual(set(os.listdir(copy)), expected)
+        kinds = {a["kind"]: a for a in self._argvs()}
+        self.assertEqual(set(kinds), {"claim-scan", "bundle"})
+        self.assertFalse(kinds["claim-scan"]["uncertified_exists"])
+        cfg_path = os.path.realpath(os.path.join(HERE, "..", "..", ".gitleaks.toml"))
+        for kind, call in kinds.items():
+            argv = call["argv"]
+            for flag in ("--no-git", "--no-banner", "--redact", "--ignore-gitleaks-allow"):
+                self.assertIn(flag, argv, (kind, flag))
+            self.assertEqual(argv[argv.index("--config") + 1], cfg_path)
+            self.assertEqual(argv[argv.index("--gitleaks-ignore-path") + 1], argv[argv.index("--source") + 1])
+        argv = kinds["claim-scan"]["argv"]
+        self.assertEqual(argv[argv.index("--report-format") + 1], "json")
+        self.assertEqual(argv[argv.index("--report-path") + 1], os.path.join(out, "claim-scan-report.json"))
+        self.assertNotIn("--report-path", kinds["bundle"]["argv"])
+        self.assertNotIn("--report-format", kinds["bundle"]["argv"])
+
+    def test_row_id_collision_stages_and_refuses_cleanly(self):
+        head = self.commits[0][0]
+        rows = [self._finding("codex-1", f"Collision claim {i}: the operator role widens the strict check.", head=head)
+                for i in range(2)]
+        ledger = self._write_ledger("collision-ledger.jsonl", rows)
+        self._publish(self.commits[5][0])
+        out = self._out("collide")
+        manifest = self._export(ledger, out)
+        self.assertEqual(manifest["claim_scan"]["scanned"], 2)
+        names = os.listdir(os.path.join(out, "claim-scan"))
+        self.assertTrue(any(n.startswith("r000000.") for n in names))
+        self.assertTrue(any(n.startswith("r000001.") for n in names))
+        real_open = os.open
+
+        def failing_open(path, *args, **kw):
+            if "/claim-scan/" in os.fspath(path):
+                raise FileExistsError(path)
+            return real_open(path, *args, **kw)
+
+        out2 = self._out("stage-fail")
+        with mock.patch.object(self.mod.os, "open", failing_open):
+            with self.assertRaisesRegex(self.mod.ExportError, "claim scan staging failed"):
+                self._export(ledger, out2)
+        self.assertEqual(len(self._local_rows(out2)), 2)
+        self._assert_no_bundle(out2)
+        out3 = self._out("stage-fail-main")
+        with mock.patch.object(self.mod.os, "open", failing_open):
+            rc, _, stderr = self._main(ledger, out3, self._bin_dir(fake_gitleaks=True))
+        self.assertEqual(rc, 2)
+        self.assertIn("claim scan staging failed", stderr)
+
+    def test_second_bundle_scan_failure_leaves_no_publishable_bundle(self):
+        ledger = self._claims_ledger()
+        self._publish(self.commits[5][0])
+        self._bin_dir(fake_gitleaks=True)
+        self._ctl("bundle", rc=1, stdout=SENTINEL, stderr=SENTINEL)
+        out = self._out("second")
+        with self.assertRaisesRegex(self.mod.ExportError, r"gitleaks check failed \(rc=1\)") as refusal:
+            self._export(ledger, out)
+        self.assertNotIn(SENTINEL, str(refusal.exception))
+        self.assertFalse(os.path.exists(os.path.join(out, "manifest.json")))
+        self.assertFalse(os.path.exists(os.path.join(out, "colab_export")))
+        self.assertTrue(os.path.isdir(os.path.join(out, "colab_export.uncertified")))
+
+    def test_refusal_diagnostics_carry_no_private_text(self):
+        sha = self._commit_lines(lambda lines: lines[:7] + [f'    NOTE = "{SENTINEL}"'] + lines[7:], "note")
+        ledger = self._write_ledger("sentinel-ledger.jsonl", [self._finding(
+            "codex-1", f"The guard widens roles, see {SENTINEL}.", head=sha,
+            reason=f"confirmed widening, sentinel {SENTINEL} noted here")])
+        scenarios = {
+            "matrix": {"eval": self._say(f"deny\t{SENTINEL}\n")},
+            "origin": {"origin": "https://github.com/someone/Himmel.git"},
+            "refs": {"bogus": True},
+            "flagged": {"scan": {"rc": 1, "report": self._report(("r000000.json", "gcp-api-key")),
+                                 "stdout": SENTINEL, "stderr": SENTINEL}},
+            "unavailable": {"scan": {"rc": 2, "report": self._report(), "stdout": SENTINEL, "stderr": SENTINEL}},
+            "bundle": {"bundle": {"rc": 1, "stdout": SENTINEL, "stderr": SENTINEL}},
+        }
+        local_names = {"train.jsonl", "val.jsonl", "test_pr.jsonl", "claim-scan",
+                       "claim-scan-report.json", "colab_export.uncertified"}
+        for label, sc in scenarios.items():
+            with self.subTest(path=label):
+                self._reset_control()
+                self._publish(sha, origin=sc.get("origin", PUBLIC_URL))
+                if sc.get("bogus"):
+                    with open(os.path.join(self.repo, ".git", "refs", "himmel-public", "pull", "2"),
+                              "w", encoding="utf-8") as fh:
+                        fh.write("1" * 40 + "\n")
+                for kind in ("scan", "bundle"):
+                    if kind in sc:
+                        self._ctl("claim-scan" if kind == "scan" else "bundle", **sc[kind])
+                tools = self._bin_dir(fake_gitleaks=True)
+                out = self._out("diag")
+                patches = {"EGRESS_EVAL": sc["eval"]} if "eval" in sc else {}
+                with mock.patch.dict(self.mod.__dict__, patches):
+                    with self.assertRaises(self.mod.ExportError) as refusal:
+                        self._export(ledger, out, tools=tools)
+                    self.assertNotIn(SENTINEL, str(refusal.exception))
+                    rc, stdout, stderr = self._main(ledger, self._out("diag-main"), tools)
+                self.assertEqual(rc, 2)
+                self.assertNotIn(SENTINEL, stdout + stderr)
+                self.assertFalse(os.path.exists(os.path.join(out, "colab_export")))
+                self.assertFalse(os.path.exists(os.path.join(out, "manifest.json")))
+                for name in os.listdir(out):
+                    self.assertIn(name, local_names)
 
 
 if __name__ == "__main__":

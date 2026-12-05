@@ -1125,6 +1125,27 @@ same "report: a new workaround ruling with no fix ticket is WORKAROUND; a fixed,
     "$(kr report --bucket "$WK" | grep -E '^(WORKAROUND |report: )')" "WORKAROUND 2001
 report: 1 problem"
 
+B2="$W/bucket-gate"; D2="$B2/specs/decisions"
+mkdir -p "$D2"
+printf 'OPERATOR words of ruling 911.\n' > "$D2/verbatim-decision-911-2026-12-05.txt"
+RBK="$HERE/reply-readback.sh"
+GI="$W/gate-inbox.md"; : > "$GI"
+bash "$RBK" scan "$GI" 0 '- 19:21Z [telegram from=1 chat=2 answers=4] Yes we should verify as part of completion of the work' >/dev/null
+grec() { env -u HIMMEL_CHIEF_INBOX -u CHIEF_NAME "$@" bash "$SUT" record --bucket "$B2" --id 911 --status in-force --date 2026-12-05 --line 'one line for 911' --path specs/decisions/verbatim-decision-911-2026-12-05.txt >/dev/null 2>&1; echo $?; }
+same "record gate: --inbox with an open read-back refuses with 3" \
+    "$(env -u HIMMEL_CHIEF_INBOX -u CHIEF_NAME bash "$SUT" record --bucket "$B2" --id 911 --status in-force --date 2026-12-05 --line 'one line for 911' --path specs/decisions/verbatim-decision-911-2026-12-05.txt --inbox "$GI" >/dev/null 2>&1; echo $?)" "3"
+same "record gate: HIMMEL_CHIEF_INBOX with an open read-back refuses with 3" "$(grec env HIMMEL_CHIEF_INBOX="$GI")" "3"
+mkdir -p "$W/bridge/consoles"; cp "$GI" "$W/bridge/consoles/neon.md"; cp "$GI.readback" "$W/bridge/consoles/neon.md.readback"
+same "record gate: CHIEF_NAME resolves the bridge inbox and refuses with 3" "$(grec env CHIEF_NAME=neon BRIDGE_ROOT="$W/bridge")" "3"
+same "record gate: a refusal writes nothing" "$([ -e "$D2/rulings-in-force.jsonl" ] && echo written || echo none)" "none"
+bash "$RBK" confirm "$GI" 1 --words "no" >/dev/null
+same "record gate: passes once the read-back is confirmed" "$(grec env HIMMEL_CHIEF_INBOX="$GI")" "0"
+same "record gate: the row is written after the pass" "$(wc -l < "$D2/rulings-in-force.jsonl" | tr -d ' ')" "1"
+same "record gate: a non-chief session is a no-op" "$(grec env)" "0"
+same "record gate: a non-chief record writes its row" "$(wc -l < "$D2/rulings-in-force.jsonl" | tr -d ' ')" "2"
+same "record gate: an empty --inbox is a usage error, not an omitted option" \
+    "$(env -u HIMMEL_CHIEF_INBOX -u CHIEF_NAME bash "$SUT" record --bucket "$B2" --id 911 --status in-force --inbox '' >/dev/null 2>&1; echo $?)" "2"
+
 printf 'not json\n' >> "$L"
 out="$(render "$blk")"; rc=$?
 same "render: an unreadable ledger row exits 3" "$rc" "3"

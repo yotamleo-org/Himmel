@@ -76,16 +76,16 @@ lgpl_rc=$?
 lgpl_pkgs=$(printf '%s\n' "$lgpl_raw" | sed -E 's#^(@img/sharp(-libvips)?)-.*#\1#' | sort -u)
 missing=""
 for p in $lgpl_pkgs; do
-  grep -qF "\`$p\`" "$REPO_ROOT/docs/third-party-licenses.md" || missing="$missing $p"
+  grep -qF "\`$p\`" "$REPO_ROOT/scripts/docs/licence-records.md" || missing="$missing $p"
 done
 if [ "$lgpl_rc" -ne 0 ]; then
   fail "site/package-lock.json LGPL enumeration failed: unreadable or malformed lockfile"
 elif [ -z "$lgpl_pkgs" ]; then
   pass "site/package-lock.json carries no LGPL package"
 elif [ -z "$missing" ]; then
-  pass "every LGPL family in site/package-lock.json is recorded in docs/third-party-licenses.md"
+  pass "every LGPL family in site/package-lock.json is recorded in scripts/docs/licence-records.md"
 else
-  fail "LGPL packages in site/package-lock.json missing from docs/third-party-licenses.md:$missing"
+  fail "LGPL packages in site/package-lock.json missing from scripts/docs/licence-records.md:$missing"
 fi
 
 floor_rows() {

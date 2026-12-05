@@ -412,6 +412,7 @@ usage() {
 
 CONTRACT=""
 REQUIRE_CONTRACT=1
+OBSERVE=0
 while :; do
     case "${1:-}" in
         --contract)
@@ -422,7 +423,7 @@ while :; do
             [ -z "$CONTRACT" ] || { usage; echo "ready-check: --contract is given once" >&2; exit 2; }
             CONTRACT="$2"; shift 2 ;;
         --require-contract) REQUIRE_CONTRACT=1; shift ;;
-        --observe) REQUIRE_CONTRACT=0; shift ;;
+        --observe) REQUIRE_CONTRACT=0; OBSERVE=1; shift ;;
         *) break ;;
     esac
 done
@@ -3021,6 +3022,46 @@ s17_body() {
     [ -z "$js_names" ] || echo "       note: from JS manifests: ${js_names#, }"
 }
 check_suite_evidence
+
+check_interaction() {
+    local anchor ig base out rc=0 irc areason audit next bound
+    [ "$ONLY7" -eq 0 ] || return 0
+    anchor="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}"
+    ig="$anchor/scripts/lib/interaction-gate.sh"
+    [ -r "$ig" ] || return 0
+    _TIMEOUT_BIN=""
+    # shellcheck source=../../lib/timeout-bin.sh
+    . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary prints no interaction line
+    [ -n "$_TIMEOUT_BIN" ] || return 0
+    base=$("$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is a non-target and prints nothing
+    [ -n "$base" ] || return 0
+    bound=$(s17_bound 15)
+    # shellcheck disable=SC2016  # the child shell expands its own arguments
+    out=$(HIMMEL_INTERACTION_ANCHOR="$anchor" "$_TIMEOUT_BIN" -k 5 "$bound" bash -c '. "$1" || exit 3; interaction_gate "$2" "$3" "$4" "$5"; printf "rc=%s\naudit=%s\nreason=%s\nnext=%s\n" "$?" "$INTERACTION_AUDIT" "$INTERACTION_REASON" "$INTERACTION_NEXT"' _ "$ig" "$nwo" "$PR" "$SHA" "$base" 2>/dev/null) || rc=$?  # swallow-ok: a failed or timed-out read becomes the blocked-retry line below
+    if [ "$rc" -ne 0 ]; then
+        echo "[WARN] 19. interaction (shadow): blocked-retry:read-$rc"
+        echo "       INTERACTION-NEXT: re-run ready-check"
+        return 0
+    fi
+    irc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p' | head -n 1)
+    audit=$(printf '%s\n' "$out" | sed -n 's/^audit=//p' | head -n 1)
+    areason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p' | head -n 1)
+    next=$(printf '%s\n' "$out" | sed -n 's/^next=//p' | head -n 1)
+    if [ -z "$audit" ] && [ -z "$areason" ]; then return 0; fi
+    if [ -z "$areason" ]; then
+        echo "[PASS] 19. interaction: ${audit#INTERACTION }"
+        return 0
+    fi
+    if [ "$irc" = 30 ] && [ "$OBSERVE" -eq 0 ]; then
+        echo "[FAIL] 19. interaction: $areason"
+        [ -z "$next" ] || echo "       INTERACTION-NEXT: $next"
+        mark_fail
+        return 0
+    fi
+    if [ "$irc" = 30 ]; then echo "[WARN] 19. interaction (observe): $areason"; else echo "[WARN] 19. interaction (shadow): $areason"; fi
+    [ -z "$next" ] || echo "       INTERACTION-NEXT: $next"
+}
+check_interaction
 
 # shellcheck disable=SC2016  # python program text
 C20_READER='import os, sys

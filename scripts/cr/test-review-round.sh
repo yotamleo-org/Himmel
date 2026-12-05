@@ -438,7 +438,8 @@ file head <B64> <B64>
 file prev absent <B64>
 file delta absent absent
 file cired absent absent
-file verdicts absent absent'
+file verdicts absent absent
+file size0 absent absent'
 assert_eq "$r3_got" "$r3_want" "R3 the R1 start's exit and state files match the golden text"
 
 s4_open s4-crit crit agreed

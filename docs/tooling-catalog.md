@@ -437,8 +437,7 @@ obsidian-second-brain@himmel`). A user-scope clone under `~/.claude/skills/`
 is not a plugin and that command does not touch it: move the directory out of
 `~/.claude/skills/` by hand.
 
-**Research toolkit:** was never adopted; the decision record stays at
-`docs/tool-adoption/registry.md` (research-toolkit row) and
+**Research toolkit:** was never adopted; the decision record is
 `specs/adr/adr-obsidian-second-brain-research-toolkit.md` in the handover state
 repo.
 
@@ -651,8 +650,7 @@ _Generated from `marketplace/plugins/himmel-ops/hooks/hooks.json` by `scripts/do
 only in a session opened in this repo and are not entries in
 `marketplace/.claude-plugin/marketplace.json`. A profile can only select a
 plugin, so a skill that a profile must enable moves into a plugin instead
-(as `domain-modeling` did). Registry rows:
-[`tool-adoption/registry.md`](tool-adoption/registry.md).
+(as `domain-modeling` did).
 
 ### writing-for-agents (`.claude/skills/writing-for-agents/`)
 
@@ -1782,7 +1780,7 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   — the weekly retrieval-quality drift check. `run` scores the
   golden set with `qmd-quality.sh --scope golden` (read-only snapshot of
   the index, deleted after the run; the repo-safe set is
-  `scripts/eval/qmd-quality/golden/himmel.jsonl`, 200 queries over the himmel
+  `scripts/eval/qmd-quality/golden/himmel.jsonl`, 192 queries over the himmel
   docs, and `qmd-quality.sh` refuses a set under `QMD_QUALITY_MIN_QUERIES`,
   default 150), appends each mode's hit@1 / hit@5 / MRR to
   `~/.himmel/state/qmd-quality/metrics.tsv`, and alerts through

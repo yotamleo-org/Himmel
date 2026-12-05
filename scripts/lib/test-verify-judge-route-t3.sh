@@ -153,7 +153,8 @@ mk_thread "judge-codex-1" "codex" "gpt-6.2-sol"
 bash "$LAUNCH_RECORD" j2 bare codex-t3 judge "t3:judge-codex-1" gpt-6.2-sol "$R2" high --provider codex --head "$SHA_GEMINI" --branch feat/gemini-work --pr 102
 write_t3_verdict j2 GO "$SHA_GEMINI" 102 feat/gemini-work "judge-codex-1" codex gpt-6.2-sol high "$R2"
 out="$(check_trust j2 "$SHA_GEMINI" 102 2>&1)"; rc=$?
-check "2. Gemini author + Codex gpt-6.2-sol high T3 judge GO passes" "$rc" 0
+check "2. Gemini author + Codex gpt-6.2-sol high T3 judge GO is refused (rc 2)" "$rc" 2
+has "2. refusal names unranked or unratified" "$out" "unranked or unratified"
 
 mk_thread "judge-gem-3" "antigravity" "gemini-4-carbon"
 write_t3_verdict j3 GO "$SHA_CODEX" 101 feat/codex-work "judge-gem-3" antigravity gemini-4-carbon high none

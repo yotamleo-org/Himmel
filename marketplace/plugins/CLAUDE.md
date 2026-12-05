@@ -5,13 +5,9 @@ maintaining the Claude Code plugins shipped from this repo.
 
 ## Layout
 Each plugin has a `.claude-plugin/` manifest plus the component dirs it
-needs (`commands/`, `skills/`, `agents/`, `tools/`). Local plugins (sourced
-from this subtree): `handover`, `obsidian-triage`,
-`telegram-himmel`, `himmel-ops`, `luna-correlate`. The marketplace also
+needs (`commands/`, `skills/`, `agents/`, `tools/`). Local plugins are the `./plugins/` sources in `marketplace/.claude-plugin/marketplace.json`. The marketplace also
 declares one **github-pinned** vendored plugin that does NOT live here —
-`claude-obsidian`, pinned by immutable **tag** (a bare SHA is not installable;
-see its entry in `marketplace/.claude-plugin/marketplace.json` and the Pin
-update workflow in `obsidian-triage/README.md`). Steph Ango's `obsidian`
+`claude-obsidian`, pinned by tag (see its entry in `marketplace/.claude-plugin/marketplace.json`). Steph Ango's `obsidian`
 (kepano/obsidian-skills) is NOT declared here — a bare-SHA pin
 can't be installed and kepano publishes no tags, so it installs from its own
 marketplace (`obsidian@obsidian-skills`).

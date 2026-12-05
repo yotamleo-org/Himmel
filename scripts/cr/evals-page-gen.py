@@ -59,7 +59,7 @@ RENDER_CMD = "python3 scripts/cr/evals-page-gen.py render"
 PDD_METHOD = "[proof-first share](../../scripts/eval/README.md)"
 TF_METHOD = "[test-first record](../../scripts/eval/README.md)"
 GLOSSARY = "[What each number means](../../scripts/eval/README.md#what-each-number-means)"
-PLANTED_METHOD = "[planted-bug eval](../../scripts/eval/review-panel/README.md)"
+PLANTED_METHOD = "[planted-bug eval](../../scripts/eval/review-panel/)"
 REVIEW_METHOD = "[review panel](review-panel.md)"
 OPTIONS = "[Review by a second model](../configuration.md#review-by-a-second-model)"
 TAG_NOTE = {"outside": "findings on lines outside the diff"}
@@ -617,7 +617,7 @@ def render(d):
         "different vendors, never a vendor under test, and a third-vendor tie-breaker grades only the runs they "
         "disagree on. A flip is the stored judge changing its verdict between two passes on one output. %s |" % LQ_METHOD,
         "| **Cache reads** | One probe run's share of input tokens read from the cache. No interval: tokens within "
-        "one session are not independent. [prompt cache](prompt-cache.md) |", "",
+        "one session are not independent. [prompt cache](../internals/prompt-cache.md) |", "",
         "## Regenerate", "",
         "A new planted-bug row comes from the %s; a new proof-first row from "
         "`python3 scripts/eval/worker-digest/pdd_share.py --limit 120 --record`; a new judge-calibration row from "

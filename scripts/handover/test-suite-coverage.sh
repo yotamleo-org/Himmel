@@ -202,5 +202,114 @@ while IFS= read -r p; do all_skip+=("$p"); done < <(awk '$0 == "SKIP_LIST=\"" {o
 cov="$(bash "$SC" --runner "$REAL" "${all_skip[@]}" 2>&1 | sed -n 's/: runs in PR CI (ci-quick claude-startup group)$//p' | LC_ALL=C sort)"
 if [ -n "$cov" ] && [ "$cov" = "$(printf '%s\n' "$exp" | LC_ALL=C sort)" ]; then pass "C3 suite-coverage's claude-startup set equals --expected"; else bad "C3 suite-coverage's claude-startup set equals --expected" "suite-coverage: $(printf '%s' "$cov" | tr '\n' ' ') | expected: $(printf '%s' "$exp" | tr '\n' ' ')"; fi
 
+shim="$tmp/shim"; mkdir -p "$shim"
+for c in awk gawk mawk grep egrep fgrep sed basename dirname paste tr cat sort uniq cut head tail wc readlink realpath date ls find xargs; do
+  real="$(command -v "$c" 2>/dev/null)" || continue
+  case "$real" in /*) ;; *) continue ;; esac
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\necho x >> "$SHIM_LOG"\nexec "%s" "$@"\n' "$real" > "$shim/$c"; chmod +x "$shim/$c"
+done
+count_execs() {
+  : > "$tmp/shim.log"
+  SHIM_LOG="$tmp/shim.log" PATH="$shim:$PATH" bash "$SC" "$@" >/dev/null 2>&1; CRC=$?
+  EXECS=$(( $(wc -l < "$tmp/shim.log") ))
+}
+: > "$tmp/shim.log"
+SHIM_LOG="$tmp/shim.log" PATH="$shim:$PATH" awk 'BEGIN { exit }'
+if [ "$(wc -l < "$tmp/shim.log")" -eq 1 ]; then pass "exec shim intercepts an external command"; else bad "exec shim intercepts an external command (shim missing or not executable)"; fi
+mk_mixed() {
+  local d="$1" n="$2" i
+  rm -rf "$d"; mkdir -p "$d/scripts/big"
+  MIXED=()
+  {
+    cat <<'EOF'
+SUITE_TIMEOUT=$(_suite_num SUITE_TIMEOUT "${SUITE_TIMEOUT:-600}" 600)
+_suite_timeout_for() {
+  case "${1#./}" in
+    scripts/slow/test-slow-1.sh|*/scripts/slow/test-slow-1.sh)
+      printf '1700' ;;
+    *)
+      printf '%s' "$SUITE_TIMEOUT" ;;
+  esac
+}
+SKIP_LIST="
+EOF
+    for ((i = 1; i <= n; i++)); do
+      echo "scripts/vm/test-vm-$i.sh  # drives a real VM over SSH"
+      echo "scripts/testing/test-claude-$i.sh  # claude-startup group"
+      echo "scripts/big/test-big-$i.sh  # superseded by its wrappers: test-big-$i-a.sh, test-big-$i-b.sh and test-big-$i-a.sh again"
+      : > "$d/scripts/big/test-big-$i-a.sh"; : > "$d/scripts/big/test-big-$i-b.sh"
+    done
+    printf '"\nSUITE_TIER_DEFAULT="\n'
+    for ((i = 1; i <= n; i++)); do echo "scripts/slow/test-slow-$i.sh  extended  # measured 843s"; done
+    echo '"'
+  } > "$d/runner.sh"
+  for ((i = 1; i <= n; i++)); do printf 'skip\tscripts/vm/test-vm-%s.sh\tneeds a VM %s\n' "$i" "$i"; done > "$d/suite-reasons.tsv"
+  for ((i = 1; i <= n; i++)); do
+    MIXED+=("scripts/vm/test-vm-$i.sh" "scripts/testing/test-claude-$i.sh" "scripts/big/test-big-$i.sh" "./scripts/slow/test-slow-$i.sh" "scripts/plain/test-plain-$i.sh")
+  done
+}
+
+all_tests=(); plain=()
+while IFS= read -r p; do all_tests+=("$p"); done < <(cd "$HERE/../.." && find scripts -name 'test-*.sh' | LC_ALL=C sort | head -400)
+while IFS= read -r p; do plain+=("${p%%: runs in PR CI*}"); done < <(bash "$SC" "${all_tests[@]}" 2>/dev/null | grep -E ': runs in PR CI \(cap [0-9]+s\)$' | head -40)
+count_execs "${plain[@]}"
+if [ "${#plain[@]}" -eq 40 ] && [ "$CRC" -eq 0 ] && [ "$EXECS" -ge 1 ] && [ "$EXECS" -le 7 ]; then pass "count-plain-40: 40 real plain suites start $EXECS helper execs (<= 7)"; else bad "count-plain-40: ${#plain[@]} suites, rc=$CRC, $EXECS helper execs (want 40 suites, rc 0, 1 to 7 execs)"; fi
+
+mk_mixed "$tmp/mix1" 1; count_execs --runner "$tmp/mix1/runner.sh" --root "$tmp/mix1" "${MIXED[@]}"; one=$EXECS; rc1=$CRC
+mk_mixed "$tmp/mix10" 10; count_execs --runner "$tmp/mix10/runner.sh" --root "$tmp/mix10" "${MIXED[@]}"; ten=$EXECS; rc10=$CRC
+if [ "$rc1" -eq 0 ] && [ "$rc10" -eq 0 ] && [ "$one" -eq "$ten" ] && [ "$ten" -ge 1 ] && [ "$ten" -le 7 ]; then pass "count-mixed-flat: 5 suites and 50 suites both start $one helper execs (<= 7)"; else bad "count-mixed-flat: 5 suites start $one, 50 start $ten (rc $rc1/$rc10; want equal counts of 1 to 7)"; fi
+
+loop_body="$(awk '/^for s in /{on=1; next} on && /^done$/{exit} on' "$SC")"
+# shellcheck disable=SC2016
+if [ -n "$loop_body" ] && ! grep -qF '$(' <<< "$loop_body"; then pass "no-subshell-in-loop: the suite loop forks no command substitution"; else bad "no-subshell-in-loop: the suite loop body contains a command substitution" "$(grep -nF '$(' <<< "$loop_body" | head -3)"; fi
+
+mkdir -p "$tmp/gold/scripts/big" "$tmp/gold/scripts/miss" "$tmp/gold/scripts/skw" "$tmp/gold/scripts/tsvsup" "$tmp/goldrun"
+for f in big/test-big-fast.sh big/test-big-slow.sh miss/test-miss-a.sh skw/test-skw-a.sh tsvsup/test-new-a.sh tsvsup/test-new-b.sh; do : > "$tmp/gold/scripts/$f"; done
+cat > "$tmp/goldrun/runner.sh" <<'EOF'
+SUITE_TIMEOUT=$(_suite_num SUITE_TIMEOUT "${SUITE_TIMEOUT:-600}" 600)
+_suite_timeout_for() {
+  case "${1#./}" in
+    scripts/slow/test-slow.sh|*/scripts/slow/test-slow.sh)
+      printf '1700' ;;
+    *)
+      printf '%s' "$SUITE_TIMEOUT" ;;
+  esac
+}
+SKIP_LIST="
+scripts/vm/test-vm.sh  # drives a real VM over SSH
+scripts/vm/test-vm-tsv.sh  # the runner's own words
+scripts/testing/test-claude.sh  # claude-startup group
+scripts/big/test-big.sh  # superseded by its wrappers: test-big-fast.sh, test-big-slow.sh, test-big-fast.sh and test-big.sh
+scripts/miss/test-miss.sh  # superseded by test-miss-a.sh and test-miss-gone.sh
+scripts/skw/test-skw.sh  # superseded by test-skw-a.sh
+scripts/skw/test-skw-a.sh  # skipped too
+scripts/none/test-none.sh  # superseded by nothing nameable
+scripts/tsvsup/test-tsvsup.sh  # superseded by test-old.sh
+"
+SUITE_TIER_DEFAULT="
+scripts/slow/test-slow.sh  extended  # measured 843s
+"
+EOF
+printf 'other\tscripts/vm/test-vm-tsv.sh\tnot a skip row\nskip\tscripts/vm/test-vm-tsv.sh\treason from the tsv\nskip\tscripts/tsvsup/test-tsvsup.sh\tsuperseded by test-new-a.sh, test-new-b.sh and test-tsvsup.sh\n' > "$tmp/goldrun/suite-reasons.tsv"
+got="$(bash "$SC" --runner "$tmp/goldrun/runner.sh" --root "$tmp/gold" scripts/vm/test-vm.sh ./scripts/vm/test-vm-tsv.sh scripts/testing/test-claude.sh scripts/big/test-big.sh scripts/miss/test-miss.sh scripts/skw/test-skw.sh scripts/none/test-none.sh scripts/tsvsup/test-tsvsup.sh ./scripts/slow/test-slow.sh scripts/plain/test-plain.sh scripts/skw/test-skw-a.sh x/scripts/vm/test-vm.sh 2>&1; echo "rc=$?")"
+want="$(cat <<'EOF'
+scripts/vm/test-vm.sh: not run in CI (SKIP_LIST) — uncovered; never write "CI verifies" for it — drives a real VM over SSH
+scripts/vm/test-vm-tsv.sh: not run in CI (SKIP_LIST) — uncovered; never write "CI verifies" for it — reason from the tsv
+scripts/testing/test-claude.sh: runs in PR CI (ci-quick claude-startup group)
+scripts/big/test-big.sh: superseded by test-big-fast.sh, test-big-slow.sh (monolith in SKIP_LIST; the wrappers carry the coverage)
+scripts/miss/test-miss.sh: not run in CI (SKIP_LIST) — uncovered; superseded by wrappers that do not carry it: test-miss-gone.sh (missing) — never write "CI verifies" for it
+scripts/skw/test-skw.sh: not run in CI (SKIP_LIST) — uncovered; superseded by wrappers that do not carry it: test-skw-a.sh (in SKIP_LIST) — never write "CI verifies" for it
+scripts/none/test-none.sh: not run in CI (SKIP_LIST) — uncovered; its reason names no wrapper, so none can be confirmed — never write "CI verifies" for it
+scripts/tsvsup/test-tsvsup.sh: superseded by test-new-a.sh, test-new-b.sh (monolith in SKIP_LIST; the wrappers carry the coverage)
+scripts/slow/test-slow.sh: nightly only (extended tier, cap 1700s) — not in per-PR CI
+scripts/plain/test-plain.sh: runs in PR CI (cap 600s)
+scripts/skw/test-skw-a.sh: not run in CI (SKIP_LIST) — uncovered; never write "CI verifies" for it — skipped too
+x/scripts/vm/test-vm.sh: not run in CI (SKIP_LIST) — uncovered; never write "CI verifies" for it — drives a real VM over SSH
+rc=0
+EOF
+)"
+if [ "$got" = "$want" ]; then pass "golden-fixture: the fixture runner's full output is unchanged"; else bad "golden-fixture: output differs from the golden" "$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") | head -30)"; fi
+
 [ "$fail" -eq 0 ] && echo "PASS: suite-coverage" || echo "FAIL: suite-coverage"
 exit "$fail"

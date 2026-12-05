@@ -64,15 +64,10 @@ security-review.md
 security/npm-policy.md
 security/python-policy.md
 tool-adoption/rubric.md
-tool-adoption/registry.md
-tool-adoption/telemetry.md
 tool-adoption/lane-adoption-playbook.md
 evals/README.md
-evals/prompt-cache.md
 evals/review-panel.md
 release/v1.1.2-notes.md
 release/v1.0.0-notes.md
 release/versioning-scheme.md
-license-audit.md
-third-party-licenses.md
 credits.md
