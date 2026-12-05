@@ -2945,7 +2945,7 @@ if [ "$nh_miss_sed" -eq 0 ] && [ "$nh_miss_fxq" -eq 0 ]; then pass "no-helper-at
 : > "$NH_LOG"
 printf '' | nh_run --check "$nh_range" > /dev/null
 nh_git_report="$(awk '$1 == "git" { i = 2; while (i <= NF && ($i == "-C" || $i == "-c")) i += 2; while (i <= NF && substr($i, 1, 1) == "-") i++; c[$i]++; n++ } END { top = ""; max = 0; for (k in c) if (c[k] > max) { max = c[k]; top = k } printf "total=%d top=%s:%d%s", n, top, max, (n > 0 && 2 * max > n) ? " EXCEEDS-HALF" : "" }' "$NH_LOG")"
-if [ "${nh_git_report#total=0}" = "$nh_git_report" ]; then pass "check-git-count --check git starts by subcommand: $nh_git_report"; else fail "check-git-count: no git starts logged ($nh_git_report)"; fi
+if grepq "$nh_git_report" -E '^total=[1-9][0-9]* top=[a-z-]+:[1-9]'; then pass "check-git-count --check git starts by subcommand: $nh_git_report"; else fail "check-git-count: no git starts logged ($nh_git_report)"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi

@@ -769,6 +769,7 @@ ere_escape() {
 }
 load_set() {
     local rc=0
+    [ -r "$1" ] || io_fail "opening a membership list"
     IFS= read -r -d '' REPLY < "$1" || rc=$?
     [ "$rc" -le 1 ] || io_fail "reading a membership list"
     case "$REPLY" in ''|*$'\n') ;; *) REPLY="$REPLY"$'\n' ;; esac
@@ -1624,9 +1625,9 @@ if [ -s "$2" ]; then
             exit 2
         fi
         LC_ALL=C tr '\0' '\n' < "$work/treescan.out" | sed "s/^${ts_rev}://" > "$work/treescan.paths" || io_fail "reading the tree-scan list"
-        ts_rc=0
-        grep -vx '' "$work/treescan.paths" | grep -Fxf "$work/tree" >> "$found" || ts_rc=$?
-        [ "$ts_rc" -le 1 ] || io_fail "recording the tree-scan suites"
+        grep -vx '' "$work/treescan.paths" | grep -Fxf "$work/tree" >> "$found"
+        ts_st=("${PIPESTATUS[@]}")
+        { [ "${ts_st[0]}" -le 1 ] && [ "${ts_st[1]}" -le 1 ]; } || io_fail "recording the tree-scan suites"
     done
 fi
 
