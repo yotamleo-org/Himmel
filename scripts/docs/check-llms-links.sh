@@ -4,7 +4,7 @@
 # llms.txt is the machine-readable router an LLM reads when it is pointed at
 # himmel. It ships to the PUBLIC repo, so a relative link that resolves only in
 # the private working tree becomes a 404 for every reader who actually uses it.
-# Three invariants, all mechanical:
+# Four invariants, all mechanical:
 #
 #   1. BUDGET   — <= 60 lines and <= 600 words. A router that grows an essay
 #                 stops being a router; the word cap is the one that bites (the
@@ -22,6 +22,10 @@
 #                 ships a public llms.txt full of 404s. The internals rule lives
 #                 here because it is only decidable after a `../` link has been
 #                 resolved against the document's own directory.
+#
+#   4. NAMED THINGS — every `--flag`, `himmelctl`/`bin.js` verb, slash command,
+#                 ENV_VAR and script path llms.txt names exists in the code
+#                 (llms.txt only; a renamed flag must not outlive its router).
 #
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/grep/sed/wc.
 #
@@ -180,6 +184,56 @@ for link in $links; do
     report "link '$link' is not tracked at HEAD — it cannot reach the public clone"
   fi
 done
+
+in_code() {
+  git -C "$ROOT" grep -qF -- "$1" -- scripts marketplace
+}
+
+if [ "$(basename "$FILE")" = "llms.txt" ]; then
+  while IFS= read -r flag; do
+    [ -n "$flag" ] || continue
+    in_code "$flag" || report "flag '$flag' appears nowhere in scripts/ or marketplace/"
+  done <<EOF
+$(grep -oE -- '--[a-z][a-z-]*' "$FILE" | sort -u)
+EOF
+
+  while IFS= read -r var; do
+    [ -n "$var" ] || continue
+    in_code "$var" || report "env var '$var' appears nowhere in scripts/ or marketplace/"
+  done <<EOF
+$(grep -oE '\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b' "$FILE" | sort -u)
+EOF
+
+  while IFS= read -r verb; do
+    [ -n "$verb" ] || continue
+    grep -Eq "case '$verb':" "$ROOT/scripts/himmelctl/bin.js" 2>/dev/null ||
+      report "himmelctl verb '$verb' has no case in scripts/himmelctl/bin.js"
+  done <<EOF
+$(grep -oE '(bin\.js|himmelctl) [a-z][a-z-]*' "$FILE" | sed 's/^[^ ]* //' | sort -u)
+EOF
+
+  while IFS= read -r cmd; do
+    [ -n "$cmd" ] || continue
+    name=${cmd##*[/:]}
+    git -C "$ROOT" ls-files | grep -Eq "(commands/$name\.md|skills/$name/SKILL\.md)$" ||
+      report "slash command '$cmd' has no command or skill file"
+  done <<EOF
+$(grep -oE '`/[a-z][a-z0-9:-]*' "$FILE" | sed 's/^`//' | sort -u)
+EOF
+
+  while IFS= read -r tok; do
+    [ -n "$tok" ] || continue
+    case "$tok" in *'*'*|'~'*|/*) continue ;; esac
+    rel=${tok#himmel/}
+    case "$rel" in
+      */*) found=$(git -C "$ROOT" ls-files -- "$rel") ;;
+      *) found=$(git -C "$ROOT" ls-files | grep -E "(^|/)$rel\$" || true) ;;
+    esac
+    [ -n "$found" ] || report "repo path '$tok' is not tracked at HEAD"
+  done <<EOF
+$(grep -oE '[A-Za-z0-9_.*~/-]+\.(sh|js|mjs|py|json|yml|yaml)\b' "$FILE" | sort -u)
+EOF
+fi
 
 if [ "$fail" -eq 0 ]; then
   echo "check-llms-links: OK ${TARGET} — budget ${budget}, carve-outs from ${carve_source}"
