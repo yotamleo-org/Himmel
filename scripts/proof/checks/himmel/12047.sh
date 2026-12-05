@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# expires: 2026-12-14
+# needs: station
+since=2026-11-30
+unlock=2026-12-07
+now="$(date -u +%F)"
+vdir="$PROOF_BUCKET/verdicts"
+[ -d "$vdir" ] || { echo "no verdicts folder at $vdir"; exit 2; }
+[[ "$now" < "$unlock" ]] && { echo "the week of verdicts after $since is not over: it ends $unlock, today is $now"; exit 2; }
+all="$TMPDIR/verdict-lines.tsv"
+: > "$all" || { echo "cannot write the verdict list"; exit 2; }
+for f in "$vdir"/*/*.md; do
+    [ -f "$f" ] || continue
+    qid="${f%/*}"
+    qid="${qid##*/}"
+    awk -v q="$qid" -v since="$since" '
+        /^written-at: / && w == "" { w = substr($0, 13); sub(/\r$/, "", w) }
+        /^pr: [0-9]+\r?$/ && p == "" { p = $2; sub(/\r$/, "", p) }
+        /^\*\*(NO-GO|GO)\*\* for head `[0-9a-f]{40}`\.?\r?$/ && v == "" {
+            v = ($0 ~ /^\*\*NO-GO/) ? "NO-GO" : "GO"
+            n = index($0, "`"); h = substr($0, n + 1, 40)
+        }
+        END { if (v != "" && p != "" && w >= since) print v "\t" p "\t" h "\t" q "\t" w }
+    ' "$f" >> "$all" || { echo "cannot read the verdict $f"; exit 2; }
+done
+total="$(wc -l < "$all" | tr -d ' ')"
+[ "$total" -gt 0 ] || { echo "no verdict written since $since under $vdir"; exit 2; }
+repeats="$TMPDIR/repeats.txt"
+awk -F '\t' '$1 == "NO-GO" {
+    k = $2 " " $3
+    if (!((k SUBSEP $4) in seen)) { seen[k SUBSEP $4] = 1; n[k]++; who[k] = who[k] " " $4 }
+} END { for (k in n) if (n[k] > 1) print "PR " k " NO-GO from" who[k] }' "$all" > "$repeats" || { echo "cannot count the NO-GO records"; exit 2; }
+nogo="$(awk -F '\t' '$1 == "NO-GO"' "$all" | wc -l | tr -d ' ')"
+echo "$total verdict records written since $since, $nogo of them NO-GO, read on $now"
+if [ -s "$repeats" ]; then
+    echo "repeat NO-GO at one head from more than one judge:"
+    cat "$repeats"
+    exit 1
+fi
+echo "no PR head holds a NO-GO from more than one judge"
+exit 0
