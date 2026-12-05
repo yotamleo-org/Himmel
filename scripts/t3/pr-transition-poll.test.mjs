@@ -33,6 +33,7 @@ mkdir -p "$D"
 key="$2"; thread="$3"; file="$4"
 printf '%s %s\\n' "$key" "$thread" >> "$D/attempts.log"
 [ -f "$D/sleep" ] && sleep "$(cat "$D/sleep")"
+[ -f "$D/hang-if" ] && grep -qF "$(cat "$D/hang-if")" "$file" && sleep 20
 mode=$(cat "$D/mode" 2>/dev/null || echo ok)
 if [ -f "$D/fail-if" ] && grep -qF "$(cat "$D/fail-if")" "$file"; then echo "t3 down for this text" >&2; exit 1; fi
 if grep -qxF "$key" "$D/landed.keys" 2>/dev/null; then echo "ALREADY_SENT $thread"; exit 0; fi
@@ -43,6 +44,7 @@ case "$mode" in
 esac
 `);
   writeFileSync(join(d, 'tl.sh'), `#!/bin/sh
+[ -f "${d}/tl.sleep" ] && sleep "$(cat "${d}/tl.sleep")"
 cat "${d}/threads.json"
 `);
   writeFileSync(join(d, 'threads.json'), '{"threads":[{"threadId":"thr-1","state":"waiting"},{"threadId":"thr-2","state":"waiting"}],"owned":[]}\n');
@@ -947,24 +949,50 @@ function p0BehindFrozenP1(fx) {
   respond(fx, { 'acme/app': { prs: [pr({ ci: 'red', contexts: [['build', 2, 'FAILURE']], mergeable: 'CONFLICTING' })] } });
 }
 
-test('a spent run budget defers the urgent retry to the next poll and still writes state and heartbeat', () => {
+test('a spent run budget defers every send to the next poll and still writes state and heartbeat', () => {
   const fx = fixture({ chiefs: { c1: t3chief() } });
   p0BehindFrozenP1(fx);
-  writeFileSync(join(fx.d, 't3', 'sleep'), '2.5');
-  fx.env.PR_POLL_RUN_BUDGET_MS = '13000';
+  const streak = readHb(fx).target_errors.c1.consecutive;
+  fx.env.PR_POLL_RUN_BUDGET_MS = '10500';
   const before = attempts(fx).length;
   assert.equal(poll(fx, T0 + 250), 0);
-  assert.equal(attempts(fx).length - before, 1, 'only the frozen digest was tried');
-  assert.doesNotMatch(landed(fx), /^P0 CONFLICT/m);
+  assert.equal(attempts(fx).length, before, 'nothing was sent');
   assert.equal(readState(fx).pending.filter((i) => i.class === 'p0').length, 1);
   assert.equal(readHb(fx).last_run, T0 + 250);
-  assert.ok(readHb(fx).target_errors.c1.consecutive >= 1);
+  assert.equal(readHb(fx).target_errors.c1.consecutive, streak, 'a deferral is neither a failure nor a success');
   rmSync(join(fx.d, 't3', 'fail-if'));
-  rmSync(join(fx.d, 't3', 'sleep'));
   delete fx.env.PR_POLL_RUN_BUDGET_MS;
   assert.equal(poll(fx, T0 + 310), 0);
   assert.match(landed(fx), /^P0 CONFLICT acme\/app#7/m);
   assert.deepEqual(readState(fx).pending, []);
+});
+
+test('a thread lookup that spends the run budget defers the send without accusing the target', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  writeFileSync(join(fx.d, 'tl.sleep'), '1.8');
+  fx.env.PR_POLL_RUN_BUDGET_MS = '12600';
+  assert.equal(poll(fx, T0 + 60), 0);
+  assert.equal(attempts(fx).length, 0, 'no send was attempted');
+  assert.deepEqual(readHb(fx).target_errors, {});
+  assert.equal(readHb(fx).send_errors, 0);
+  assert.equal(readState(fx).pending.length, 1);
+});
+
+test('a frozen digest that hangs cannot starve a new p0: the main digest leaves the urgent one its share of the budget', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  p0BehindFrozenP1(fx);
+  writeFileSync(join(fx.d, 't3', 'hang-if'), 'P1 ');
+  rmSync(join(fx.d, 't3', 'fail-if'));
+  fx.env.PR_POLL_RUN_BUDGET_MS = '13000';
+  const t = Date.now();
+  assert.equal(poll(fx, T0 + 250), 0);
+  assert.ok(Date.now() - t < 3000, 'the hanging digest was not waited for');
+  assert.match(landed(fx), /^P0 CONFLICT acme\/app#7/m);
+  assert.doesNotMatch(landed(fx), /CI_RED/);
 });
 
 test('a healthy run budget still delivers the urgent p0 in the same run', () => {

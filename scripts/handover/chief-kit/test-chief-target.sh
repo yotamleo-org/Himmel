@@ -234,10 +234,18 @@ expect 0 "succession: the successor confirms" env HIMMEL_CP_TOKEN_FILE="$TOKSB" 
 release_lock
 [ "$(field '.chiefs | has("sa")')" = false ] && [ "$(field '.chiefs.sb.primary')" = true ] && [ "$(field '.chiefs.sb.state')" = active ] && ok "confirm removes the predecessor and moves the primary in one write" || bad "confirm did not complete the succession"
 [ "$(field '.chiefs.sb.succeeds // "gone"')" = gone ] && [ "$(field '.epochs.sa')" = 1 ] && [ ! -e "$TOKSA" ] && ok "the succession record is cleared, the predecessor epoch is floored and its token file is removed" || bad "succession cleanup"
-jq '.epochs.zz = "1; echo x"' "$F" > "$T/corrupt.json" && cp "$T/corrupt.json" "$F"
-cp "$F" "$T/before.json"
-expect 1 "a non-numeric stored epoch floor refuses register" register --chief zz --nwo acme/app --mode t3 --thread thr-a
-cmp -s "$F" "$T/before.json" && ok "the refusal leaves the file byte-unchanged" || bad "file changed on a corrupt floor"
+INB7="$T/consoles/s7.md"; : > "$INB7"
+expect 0 "succession: a native predecessor for a mode=t3 successor" register --chief sc --nwo acme/lib --mode native-waiter --inbox "$INB7" --doc /d/sc.md
+TOKSC="$(sed -n 's/^token_file=//p' "$T/out")"
+expect 0 "succession: a mode=t3 successor, which never confirms, replaces its predecessor at once" register --chief st --nwo acme/lib --mode t3 --thread thr-b --succeed-doc /d/sc.md --succeed-token-file "$TOKSC"
+[ "$(field '.chiefs | has("sc")')" = false ] && [ "$(field '.chiefs.st.state')" = active ] && [ "$(field '.chiefs.st.succeeds // "gone"')" = gone ] && ok "the mode=t3 successor is active and no predecessor is left behind" || bad "t3 succession left the predecessor registered"
+for bad_epoch in '1; echo x' '010'; do
+    jq --arg v "$bad_epoch" '.epochs.zz = $v' "$F" > "$T/corrupt.json" || bad "cannot build the corrupt registry"
+    cp "$T/corrupt.json" "$F" || bad "cannot install the corrupt registry"
+    cp "$F" "$T/before.json" || bad "cannot snapshot the corrupt registry"
+    expect 1 "a stored epoch floor of '$bad_epoch' refuses register" register --chief zz --nwo acme/app --mode t3 --thread thr-a
+    cmp -s "$F" "$T/before.json" && ok "the refusal leaves the file byte-unchanged" || bad "file changed on a corrupt floor"
+done
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -22,7 +22,8 @@
 // the gh arguments; default scripts/lib/gh-read.sh), PR_POLL_T3_SEND, PR_POLL_THREAD_LIST, PR_POLL_T3_FAIL_ROWS,
 // PR_POLL_SYSTEMCTL, PR_POLL_VERDICT_DIRS (colon list), PR_POLL_GO_ROOT, PR_POLL_MERGE_DIR, PR_POLL_NOW (epoch s),
 // PR_POLL_DIGEST_SECS (120), HOUSEKEEPING_DIGEST_SECS (900), PR_POLL_BUDGET_SECS (150: the GitHub phase of one run; a page
-// past it is TRUNCATED), PR_POLL_OPERATOR_LOGIN, PR_POLL_SHADOW_REPOS (comma list, shadow runs only).
+// past it is TRUNCATED), PR_POLL_RUN_BUDGET_MS (240000: the whole run; t3 sends stop 10 s before it and wait for the next
+// poll, and an urgent digest keeps 30 s of it), PR_POLL_OPERATOR_LOGIN, PR_POLL_SHADOW_REPOS (comma list, shadow runs only).
 // PR_POLL_VERDICT_DIRS entries are `<dir>` (any repo) or `<owner/name>=<dir>` (that repo only).
 import { createHash } from 'node:crypto';
 import {
@@ -45,6 +46,7 @@ const CODERABBIT = new Set(['coderabbitai', 'coderabbitai[bot]']);
 const MAX_PAGES = 20;
 const RUN_RESERVE_MS = 10_000;
 const MIN_CALL_MS = 1_000;
+const URGENT_HOLD_MS = 30_000;
 const SEEN_CAP = 200;
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -373,17 +375,19 @@ function deliverT3(cfg, st, id, entry, now, hb) {
   };
   let attempted = false;
   let failed = false;
-  const room = () => cfg.run.deadline - Date.now() - RUN_RESERVE_MS;
-  const attemptSlot = (slot, fl) => {
-    if (room() < MIN_CALL_MS) return false;
-    attempted = true;
+  const room = (hold) => cfg.run.deadline - Date.now() - RUN_RESERVE_MS - hold;
+  const attemptSlot = (slot, fl, hold = 0) => {
+    if (room(hold) < MIN_CALL_MS) return false;
     let ok = sha(fl.msg) === fl.msg_sha256;
     if (ok) {
-      const tl = run(cfg.threadList, ['--no-procs'], { timeout: Math.min(60, room() / 1000) });
+      const tl = run(cfg.threadList, ['--no-procs'], { timeout: Math.min(60, room(hold) / 1000) });
       let state = 'unreadable';
       if (tl.rc === 0) { try { state = (JSON.parse(tl.out).threads || []).find((t) => t.threadId === entry.threadId)?.state || 'missing'; } catch { state = 'unreadable'; } }
-      ok = !(state === 'missing' || state === 'settled' || state === 'unreadable') && room() >= MIN_CALL_MS && sendT3(cfg, entry, fl.key, fl.msg, Math.min(150, room() / 1000));
+      ok = !(state === 'missing' || state === 'settled' || state === 'unreadable');
+      if (ok && room(hold) < MIN_CALL_MS) return false;
+      if (ok) ok = sendT3(cfg, entry, fl.key, fl.msg, Math.min(150, room(hold) / 1000));
     }
+    attempted = true;
     if (!ok) { failed = true; return false; }
     const gone = new Set(fl.members);
     st.pending = st.pending.filter((i) => !gone.has(i.key));
@@ -397,7 +401,8 @@ function deliverT3(cfg, st, id, entry, now, hb) {
       const picked = pickMain(new Set(frozen(urgent)?.members || []));
       if (picked.length) main = freeze(id, picked);
     }
-    if (main && !attemptSlot(id, main)) {
+    const owes = main && (Boolean(frozen(urgent)) || mine().some((i) => i.class === 'p0' && !main.members.includes(i.key)));
+    if (main && !attemptSlot(id, main, owes ? URGENT_HOLD_MS : 0)) {
       let urg = frozen(urgent);
       if (!urg) {
         const taken = new Set(main.members);

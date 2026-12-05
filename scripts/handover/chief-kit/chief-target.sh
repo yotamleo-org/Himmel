@@ -20,7 +20,8 @@
 #           token file (--succeed-token-file, else $HIMMEL_CP_TOKEN_FILE) must hash to its token_sha256; the
 #           predecessor entry is replaced and the epoch goes up by one; a successor with another id and inbox
 #           leaves the predecessor in place (record `succeeds`) and `confirm` removes it in the write that
-#           activates the successor, so a primary never lapses. A mode=t3 entry of the same id is
+#           activates the successor, so a primary never lapses; a mode=t3 successor, which has no confirm,
+#           replaces it at once. A mode=t3 entry of the same id is
 #           replaced (epoch + 1) only once its thread is missing or settled.
 #           --primary makes this chief the repo's primary; it refuses to displace another chief's active primary.
 #           A mode=t3 entry takes the flag at once; a native-waiter entry carries primary_wanted until `confirm`,
@@ -151,9 +152,9 @@ do_register() {
             [ "$pred_hash" = "$(printf '%s' "$json" | jq -r --arg c "$pred_id" '.chiefs[$c].token_sha256 // ""')" ] || die 1 "predecessor token does not match its entry; nothing written"
         fi
         prev_epoch="$(printf '%s' "$json" | jq -r --arg c "$pred_id" '.chiefs[$c].epoch')"
-        case "$prev_epoch" in ''|*[!0-9]*) die 1 "the predecessor epoch is not a number; nothing written" ;; esac
+        case "$prev_epoch" in ''|*[!0-9]*|0?*) die 1 "the predecessor epoch is not a number; nothing written" ;; esac
         pred_inbox="$(printf '%s' "$json" | jq -r --arg c "$pred_id" '.chiefs[$c].inbox // ""')"
-        if [ "$pred_id" != "$chief" ] && [ "$pred_inbox" != "$inbox" ]; then
+        if [ "$mode" != t3 ] && [ "$pred_id" != "$chief" ] && [ "$pred_inbox" != "$inbox" ]; then
             succ_info="$(jq -nc --arg id "$pred_id" --argjson e "$prev_epoch" --argjson t "$([ -n "${pred_hash:-}" ] && echo true || echo false)" '{id: $id, epoch: $e, token: $t}')"
         else
             json="$(printf '%s' "$json" | jq -c --arg c "$pred_id" --argjson e "$prev_epoch" 'del(.chiefs[$c]) | .epochs[$c] = ([(.epochs[$c] // 0), $e] | max)')"
@@ -181,8 +182,8 @@ do_register() {
     fi
 
     floor="$(printf '%s' "$json" | jq -r --arg c "$chief" '(.epochs // {})[$c] // 0')"
-    case "$floor" in ''|*[!0-9]*) die 1 "the stored epoch floor for $chief is not a number; nothing written" ;; esac
-    case "$prev_epoch" in ''|*[!0-9]*) die 1 "the stored epoch for $chief is not a number; nothing written" ;; esac
+    case "$floor" in ''|*[!0-9]*|0?*) die 1 "the stored epoch floor for $chief is not a number; nothing written" ;; esac
+    case "$prev_epoch" in ''|*[!0-9]*|0?*) die 1 "the stored epoch for $chief is not a number; nothing written" ;; esac
     [ "$floor" -le "$prev_epoch" ] || prev_epoch="$floor"
     epoch=$((prev_epoch + 1))
     if [ -f "$CP_DIR/merge-runner.enabled" ]; then press=runner; else press=chief; fi

@@ -337,7 +337,7 @@ printf '{"v":1,"open":{"acme/app":{"7":{"head":"abc123","routed":"n1","routed_ep
 start "$I" "$WORK/shorthead.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 60
 check "(head) a covered row whose poller head is not 40 hex falls back to the REST poll" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/shorthead.out" | head -n 1)"
-check "(head) and the short head is never stored in the manifest" "no" "$([ "$(jq -r '.watch[0].head' "$FM")" = abc123 ] && echo yes || echo no)"
+check "(head) and the manifest holds the REST head, never the short one" "$HEADB" "$(jq -r '.watch[0].head // "unreadable"' "$FM")"
 stop_waiter "$WPID"
 
 [ -x "$TARGET" ] || [ -f "$TARGET" ] || fail "chief-target.sh is missing"
