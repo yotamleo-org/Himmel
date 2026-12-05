@@ -14,8 +14,9 @@
 #        exit 2 = a usage refusal before any call. The launcher reads HIMMEL_API_CHAIN and handles alerts.
 #        A judge call reaches the subscription only with the station's operator grant, with or without a chain.
 # Providers: --model names the family. claude-opus-*, claude-sonnet-*, opus and sonnet run through claude-api.sh with
-#        Read, Glob and Grep. gpt-6.2-sol runs through openai-api.mjs and gemini-4-carbon through gemini-api.mjs: one
-#        tool-free prompt, billed to that provider's own account and ledger (HIMMEL_OPENAI_ACCOUNT or
+#        Read, Glob and Grep. gemini-4-carbon runs through gemini-api.mjs (and a gpt model through
+#        openai-api.mjs) only while scripts/lanes/lanes.json ranks it as a judge; gpt-6.2-sol is not ranked, so it is
+#        refused with exit 2. One tool-free prompt, billed to that provider's own account and ledger (HIMMEL_OPENAI_ACCOUNT or
 #        HIMMEL_GEMINI_ACCOUNT, key file beside its roster), the same artifact, signed verdict and write-verdict.sh
 #        record. The ceilings rows are withheld from a non-Claude judge. A refused or failed call there never runs on
 #        the subscription, whatever HIMMEL_API_FALLBACK or HIMMEL_API_CHAIN says.
@@ -53,8 +54,22 @@ case "$HEAD" in *[!0-9a-f]*|'') usage "--head must be the full 40-char lowercase
 PROVIDER="$(llm_backend_model_provider "$MODEL")" || PROVIDER=""
 case "$PROVIDER:$MODEL" in
   anthropic:claude-opus-*|anthropic:claude-sonnet-*|anthropic:opus|anthropic:sonnet) ;;
-  openai:gpt-6.2-sol|gemini:gemini-4-carbon) ;;
-  *) usage "--model must be a judgment-tier model (opus or sonnet, gpt-6.2-sol or gemini-4-carbon), got '$MODEL'" ;;
+  openai:gpt-6.2-sol|gemini:gemini-4-carbon)
+    LANES_PROVIDER=codex
+    [ "$PROVIDER" = openai ] || LANES_PROVIDER=antigravity
+    node --input-type=module -e '
+      const [, lane, model, effort, calibration] = process.argv;
+      const { providerModelEntry, effectiveJudgeClass } = await import(calibration);
+      const entry = providerModelEntry(lane, model)?.entry;
+      const kinds = (k) => (Array.isArray(entry?.[k]) ? entry[k] : null);
+      const ranked = entry && !(kinds("denied_kinds") ?? []).includes("judge") &&
+        (!kinds("allowed_kinds") || kinds("allowed_kinds").includes("judge")) &&
+        (effort ? [effort] : entry.efforts ?? []).some((e) => effectiveJudgeClass(lane, model, e));
+      process.exit(ranked ? 0 : 1);
+    ' "$LANES_PROVIDER" "$MODEL" "$EFFORT" "$REPO/scripts/lib/judge-calibration.mjs" 2>/dev/null ||
+      usage "--model $MODEL is not a judgment-tier model: scripts/lanes/lanes.json does not rank it as a judge"
+    ;;
+  *) usage "--model must be a judgment-tier model (opus or sonnet, or a gpt or gemini model lanes.json ranks as a judge), got '$MODEL'" ;;
 esac
 case "$MODEL" in *[!A-Za-z0-9._:/@-]*) usage "--model has characters outside [A-Za-z0-9._:/@-]" ;; esac
 case "$BUDGET" in ''|*[!0-9.]*|*.*.*|.*|*.) usage "--max-budget-usd must be a decimal number" ;; esac

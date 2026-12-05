@@ -432,17 +432,11 @@ test('the bridge admits a non-Claude judge model only when lanes.json ranks it a
   assert.equal(f.called(), false);
 });
 
-const OAI_KEY = 'sk-test-dummy-00000000000000000000';
 const GEM_KEY = 'AIzaSyDUMMYDUMMYDUMMYDUMMYDUMMY0000000';
-const oaiAnswer = (text) => ({ id: 'resp_1', model: 'gpt-6.2-sol', status: 'completed',
-  output: [{ type: 'message', content: [{ type: 'output_text', text }] }],
-  usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 200 }, output_tokens: 500, output_tokens_details: { reasoning_tokens: 0 } } });
 const gemAnswer = (text) => ({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
   usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 400, thoughtsTokenCount: 100, totalTokenCount: 1500 },
   modelVersion: 'gemini-4-carbon', responseId: 'resp_1' });
 const PROVIDERS = [
-  { kind: 'openai', model: 'gpt-6.2-sol', key: OAI_KEY, cost: '0.006620', other: 'sk-live-abcdefghijklmnop1234', answer: oaiAnswer, path: '/v1/responses',
-    prompt: (body) => body.input, bearer: (h) => h.authorization === `Bearer ${OAI_KEY}` },
   { kind: 'gemini', model: 'gemini-4-carbon', key: GEM_KEY, cost: '0.013240', other: 'AIzaSyOTHERotherOTHERother1234567', answer: gemAnswer, path: '/v1beta/models/gemini-4-carbon:generateContent',
     prompt: (body) => body.contents[0].parts[0].text, bearer: (h) => h['x-goog-api-key'] === GEM_KEY },
 ];
@@ -458,7 +452,7 @@ async function providerFixture(spec, { cap = '1.000000', responder, hold = false
   writeFileSync(config, JSON.stringify({ version: 1, ledger_path: ledgerPath, ...(spec.kind === 'gemini' ? { enforce_budget: true } : {}),
     accounts: { A: { organization_id: 'org-test', cycle_id: 'c1', cap_usd: cap } } }));
   const keyFile = join(sub, 'key-A.env');
-  writeFileSync(keyFile, `${spec.kind === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY'}=${spec.key}\n`);
+  writeFileSync(keyFile, `GEMINI_API_KEY=${spec.key}\n`);
   chmodSync(keyFile, 0o600);
   const requests = [];
   const server = createServer((req, res) => {
@@ -475,8 +469,7 @@ async function providerFixture(spec, { cap = '1.000000', responder, hold = false
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
   const env = { ...f.env, ANTHROPIC_API_KEY: '', HIMMEL_API_ACCOUNT: '', HIMMEL_API_KEY_ID: '' };
-  if (spec.kind === 'openai') Object.assign(env, { HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: `http://127.0.0.1:${port}/v1` });
-  else Object.assign(env, { HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: `http://127.0.0.1:${port}/v1beta` });
+  Object.assign(env, { HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: `http://127.0.0.1:${port}/v1beta` });
   const args = f.args.map((a) => (a === 'claude-opus-5-5' ? spec.model : a));
   const run = (over = args, extra = {}) => new Promise((resolve) => {
     const child = spawn('bash', [BRIDGE, ...over], { env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
