@@ -119,6 +119,11 @@ assert_rc "disarm exits 0" 0 "$RC"
 assert_contains "other cron rows survive disarm" "# HIMMEL-Other" "$(cat "$CSTATE/crontab")"
 run disarm
 assert_contains "disarm when unarmed is a no-op" "not armed" "$OUT"
+: >"$CSTATE/crontab"
+run arm
+run disarm
+assert_rc "disarm of a crontab holding only its row exits 0" 0 "$RC"
+[ "$(rows)" = 0 ] && pass "the sole row is removed" || fail "the sole row is removed"
 
 echo "== failure paths =="
 touch "$CSTATE/fail-list"
