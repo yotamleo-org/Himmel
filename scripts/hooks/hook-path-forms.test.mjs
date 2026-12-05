@@ -66,8 +66,9 @@ test('the path-forms baseline lists only real gaps (it may only shrink)', () => 
 
 test('the path-forms baseline has not grown', () => {
   const rows = baselineRows(read(join(HERE, 'path-forms-baseline.txt')));
-  assert.ok(rows.length <= BASELINE_MAX, `path-forms-baseline.txt has ${rows.length} rows, more than ${BASELINE_MAX}: the baseline only shrinks, so use the helper in the new hook's suite instead of adding a row`);
-  assert.equal(rows.length, BASELINE_MAX, `the baseline shrank: lower BASELINE_MAX to ${rows.length}`);
+  assert.equal(rows.length, BASELINE_MAX, rows.length > BASELINE_MAX
+    ? `path-forms-baseline.txt has ${rows.length} rows, more than ${BASELINE_MAX}: the baseline only shrinks, so use the helper in the new hook's suite instead of adding a row`
+    : `the baseline shrank: lower BASELINE_MAX to ${rows.length}`);
 });
 
 const settingsWith = (matcher, ...cmds) => ({

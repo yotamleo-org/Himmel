@@ -52,8 +52,9 @@ test('the paired-suite baseline lists only real gaps (it may only shrink)', () =
 
 test('the paired-suite baseline has not grown', () => {
   const rows = baselineRows(readFileSync(join(HERE, 'paired-suite-baseline.txt'), 'utf8'));
-  assert.ok(rows.length <= BASELINE_MAX, `paired-suite-baseline.txt has ${rows.length} rows, more than ${BASELINE_MAX}: the baseline only shrinks, so write the new hook's suite instead of adding a row`);
-  assert.equal(rows.length, BASELINE_MAX, `the baseline shrank: lower BASELINE_MAX to ${rows.length}`);
+  assert.equal(rows.length, BASELINE_MAX, rows.length > BASELINE_MAX
+    ? `paired-suite-baseline.txt has ${rows.length} rows, more than ${BASELINE_MAX}: the baseline only shrinks, so write the new hook's suite instead of adding a row`
+    : `the baseline shrank: lower BASELINE_MAX to ${rows.length}`);
 });
 
 test('a seeded unpaired hook is reported, and a baselined one is not', () => {

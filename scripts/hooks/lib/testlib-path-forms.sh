@@ -22,14 +22,14 @@ path_forms() {
     if [ -n "$scratch" ]; then
         n=0
         while ! mkdir "$scratch/pf.$n" 2>/dev/null; do
-            [ -e "$scratch/pf.$n" ] || return 1
+            [ -e "$scratch/pf.$n" ] || [ -L "$scratch/pf.$n" ] || return 1
             n=$((n + 1))
         done
         work="$scratch/pf.$n"
         ln -s "$dir" "$work/parent" || return 1
         printf '%s/parent/%s\n' "$work" "$base"
-        if [ -n "$seg" ] && [ -n "$parent" ]; then
-            ln -s "$parent" "$work/grand" || return 1
+        if [ -n "$seg" ]; then
+            ln -s "${parent:-/}" "$work/grand" || return 1
             printf '%s/grand/%s/%s\n' "$work" "$seg" "$base"
         fi
     fi

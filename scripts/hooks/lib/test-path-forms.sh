@@ -46,8 +46,10 @@ a=$(path_forms "$plain" "$T/scratch")
 b=$(path_forms "$plain" "$T/scratch")
 if [ "$a" != "$b" ]; then ok "F8 two calls make separate links"; else bad "F8 the second call reused a link"; fi
 
-if path_forms "relative/path" >/dev/null 2>&1; then bad "F9 a relative path is accepted"; else ok "F9 a relative path returns 1"; fi
-if path_forms "/rootfile" >/dev/null 2>&1; then bad "F10 a path with no parent segment is accepted"; else ok "F10 a path with no parent segment returns 1"; fi
+out=$(path_forms "relative/path" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && [ -z "$out" ]; then ok "F9 a relative path returns 1 and prints nothing"; else bad "F9 a relative path gave rc=$rc out=$out"; fi
+out=$(path_forms "/rootfile" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && [ -z "$out" ]; then ok "F10 a path with no parent segment returns 1 and prints nothing"; else bad "F10 a path with no parent segment gave rc=$rc out=$out"; fi
 
 echo
 echo "passed=$pass failed=$fail"
