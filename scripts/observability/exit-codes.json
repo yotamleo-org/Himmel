@@ -29,6 +29,15 @@
         "2": { "class": "retry", "meaning": "usage, or cannot evaluate (gh/jq missing, repo or PR unreadable, a read GitHub refused or stalled, the READY_CHECK_DEADLINE cut): nothing was judged; a refused read prints the QUOTA-PAUSE or GH-STALL line and leaves a marker" }
       }
     },
+    "scripts/handover/chief-kit/current-base-interaction.sh": {
+      "codes": {
+        "1": { "class": "result", "meaning": "prove: a control-confirmed interaction red on the combined tree" },
+        "2": { "class": "retry", "meaning": "classification UNKNOWN or the proof is blocked-retry (a read stalled, main moved); re-run" },
+        "3": { "class": "refusal", "meaning": "caller refused: prove and replay are chief-only" },
+        "4": { "class": "error", "meaning": "blocked on the environment or the structure (no runner, anchor unreadable)" },
+        "5": { "class": "result", "meaning": "CONFLICT: the PR does not merge cleanly onto the current base" }
+      }
+    },
     "scripts/handover/chief-kit/go.sh": {
       "codes": {
         "4": { "class": "result", "meaning": "ready-check did not PASS at this head: no GO written" },
