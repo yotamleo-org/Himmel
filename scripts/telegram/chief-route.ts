@@ -1353,11 +1353,19 @@ function sortClosure(text: string, findings: Finding[], openIds: Set<string>, si
 
 const coreSha = (text: string) => returnSha(text.split("\n").map(l => l.replace(/^(READ(?:-SHA256)? )[0-9a-f]{64}( {1,2}\S.*)$/, `$1${"0".repeat(64)}$2`).replace(/^(READ(?:-SHA256)? \S(?:.*\S)? )[0-9a-f]{64}$/, `$1${"0".repeat(64)}`)).join("\n"));
 type Admission = { round: number; mode: "full" | "closure"; findings?: Finding[]; baseline?: SealedFile[] };
+async function priorRound(t: SealTarget, rows: Rows): Promise<LedgerRow | undefined> {
+  const sum = returnSha(t.text); const core = coreSha(t.text);
+  const same = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.return_sha === sum);
+  if (same) return same;
+  const pageSha = sha256(await readFile(t.page));
+  const resealed = (r: LedgerRow) => [r, ...rows.filter(x => x.row === "seal" && x.return_sha === r.return_sha)].some(x => x.read_path === t.page && x.read_sha !== pageSha);
+  return rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && r.core_sha === core && r.critic === t.kind && r.verdict_path === t.v && !resealed(r));
+}
+
 async function admit(t: SealTarget, rows: Rows): Promise<Admission | null> {
   const sum = returnSha(t.text);
   const from = { verdict: t.v, text: t.text };
-  const core = coreSha(t.text);
-  const prior = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && (r.return_sha === sum || (r.core_sha === core && r.critic === t.kind && r.verdict_path === t.v)));
+  const prior = await priorRound(t, rows);
   if (prior || KINDS.some(k => seededReturns(rows, k).some(x => x.return_sha === sum))) {
     if (prior?.mode === "closure") await closureCheck(t.specs, t.key, prior.critic, Number(prior.round), rows, null, t.page, from);
     return null;
@@ -1434,7 +1442,7 @@ export async function sealRound(verdict: string, readPath: string): Promise<void
     const file = join(ledgerDirOf(t.specs), ledgerEntryNames(t.key).file);
     if (admitted === null) {
       await snapshotBytes(t.specs, t.key, bytes, readSha);
-      await appendFile(file, `${JSON.stringify({ v: 1, ts: Date.now(), key: t.key, row: "seal", return_sha: sum, read_path: t.page, read_sha: readSha })}\n`);
+      await appendFile(file, `${JSON.stringify({ v: 1, ts: Date.now(), key: t.key, row: "seal", return_sha: String((await priorRound(t, rows))?.return_sha ?? sum), read_path: t.page, read_sha: readSha })}\n`);
       return;
     }
     if (!seedOf(rows) && !rows.some(r => r.row === "round") && !namesTicket(await readFile(t.governing, "utf8"), t.key)) throw new Error(`${t.governing}: front matter has no tickets: line naming ${t.key}`);
@@ -1816,7 +1824,9 @@ async function verifyReturn(abs: string, text: string, opts: { spec?: string; si
   if (!specs) throw new Error(`${abs}: sits under no specs folder, so it has no round ledger`);
   const rows = await loadLedger(specs, key);
   const sum = returnSha(text);
-  const row = rows.filter(r => r.row === "round" && r.return_sha === sum).at(-1);
+  const core = coreSha(text);
+  const row = rows.filter(r => r.row === "round" && r.return_sha === sum).at(-1) ?? rows.filter(r => r.row === "round" && r.core_sha === core && r.verdict_path === abs).at(-1);
+  const rsum = row ? String(row.return_sha) : sum;
   let kind: Kind; let round: number; let mode: string; let sealed: { read_path: string; read_sha: string }[];
   if (row) {
     kind = row.critic; round = Number(row.round); mode = String(row.mode); sealed = [{ read_path: row.read_path, read_sha: row.read_sha }];
@@ -1826,8 +1836,8 @@ async function verifyReturn(abs: string, text: string, opts: { spec?: string; si
     kind = k; round = Number(seedOf(rows)?.[k]) || 0; mode = "seed"; sealed = [...seededReturns(rows, k).find(s => s.return_sha === sum)!.seals];
   }
   const top = latestRow(rows, kind);
-  if ((top && top.return_sha !== sum) || (row && !top)) throw new Error(`${abs} is not ${key}'s latest ${kind} round (round ${top?.round ?? 0} is ${top?.verdict_path ?? "not sealed yet"})`);
-  for (const r of rows) if (r.row === "seal" && r.return_sha === sum) sealed.push({ read_path: r.read_path, read_sha: r.read_sha });
+  if ((top && top.return_sha !== rsum) || (row && !top)) throw new Error(`${abs} is not ${key}'s latest ${kind} round (round ${top?.round ?? 0} is ${top?.verdict_path ?? "not sealed yet"})`);
+  for (const r of rows) if (r.row === "seal" && r.return_sha === rsum) sealed.push({ read_path: r.read_path, read_sha: r.read_sha });
   for (const s of sealsOf(text)) {
     const p = await realpath(resolve(dirname(abs), s.rel)).catch(() => resolve(dirname(abs), s.rel));
     if (!sealed.some(x => x.read_path === p && x.read_sha === s.sha)) throw new Error(`${abs}: the CONTENT-SHA256 line for ${p} is not in ${key}'s ledger`);

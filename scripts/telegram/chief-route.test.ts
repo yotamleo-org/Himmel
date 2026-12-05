@@ -3017,9 +3017,25 @@ test("R-resave: a return sealed to page A, re-saved with a fixed sha and sealed 
   expect((await seal(v, md, sha(mdText))).code).toBe(0);
   writeFileSync(v, ret("SPEC CLEAN", readMd, `READ-SHA256 ${sha(htmlText)} ${html}`));
   expect((await seal(v, html, sha(htmlText))).code).toBe(0);
-  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1]);
+  const rows = ledgerRows(t.specs, ROUND_KEY);
+  expect(rows.filter((r) => r.row === "round").map((r) => r.round)).toEqual([1]);
+  const seals = rows.filter((r) => r.row === "seal");
+  expect(seals).toMatchObject([{ return_sha: rows[0].return_sha, read_path: html, read_sha: sha(htmlText) }]);
+  const verify = await routeCli("ledger-verify", v, "--spec", md);
+  expect(verify.err).toBe(""); expect(verify.code).toBe(0);
   writeFileSync(v, ret("SPEC CLEAN", readMd, `READ-SHA256 ${sha(htmlText)} ${html}.moved`));
   expect((await seal(v, html, sha(htmlText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
+});
+
+test("R-resave: a page sealed, edited, and re-sealed under a return re-saved with its new sha is a new round", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const md = join(t.dir, `${ROUND_KEY}-e.md`); const before = front(ROUND_KEY, "# E\n"); const after = front(ROUND_KEY, "# E edited\n"); writeFileSync(md, before);
+  const v = `${md}.critic-spec-r1.md`;
+  writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(before)} ${md}`));
+  expect((await seal(v, md, sha(before))).code).toBe(0);
+  writeFileSync(md, after); writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(after)} ${md}`));
+  expect((await seal(v, md, sha(after))).code).toBe(0);
   expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
 });
 
