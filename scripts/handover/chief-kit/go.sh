@@ -693,10 +693,10 @@ if [ -e "$KEY" ] && ! grep -qxE '[0-9a-f]{64}' "$KEY" 2>/dev/null; then
     exit 1
 fi
 MAC_OK=1
+GO_CT=""
 if [ "$FIX_SET" -eq 1 ]; then
     MAC=$(go_msg_mac himmel-go-fixred-v1 "$NWO|$PR|$SHA|$FIXRUN") || MAC_OK=0
 else
-    GO_CT=""
     [ "$FORK_SET" -eq 1 ] || GO_CT=$CONTRACT
     MAC=$(go_mac "$PR" "$SHA" "$NWO" "$TRUST" "$GO_CT") || MAC_OK=0
 fi

@@ -2642,12 +2642,12 @@ STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
 assert_err_has "ct-e: stderr names both values" "GO is contract=no but --jira-transition says contract=yes"
 no_merge_call "ct-e: no merge call"
 
-go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
+go_write_ct yes "$GO_ROOT" 77 "$GO_SHA" || fail "ct-f: go.sh wrote no GO"
 sed -i.bak 's/^contract=yes$/contract=no/' "$CT_GO"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
     ct_run 17 "ct-f: a GO whose contract line was edited fails the mac" -- --go "$CT_GO"
 no_merge_call "ct-f: no merge call"
-go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
+go_write_ct yes "$GO_ROOT" 77 "$GO_SHA" || fail "ct-f2: go.sh wrote no GO"
 grep -v '^contract=' "$CT_GO" > "$CT_GO.cut" && mv "$CT_GO.cut" "$CT_GO"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
     ct_run 17 "ct-f2: a ct GO with the contract line stripped fails the mac" -- --go "$CT_GO"

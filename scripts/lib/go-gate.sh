@@ -78,6 +78,7 @@ _go_gate_verify() {
 go_gate_contract() {
     local LC_ALL=C pr_num="$1" head_sha="$2" go_root="$3" nwo="$4" body="" trust="" contract="" want="" got=""
     [ -n "$go_root" ] || return 2
+    case "$pr_num" in ''|*[!0-9]*) return 2 ;; esac
     body=$(cat "$go_root/.locks/go/$pr_num.$head_sha" 2>/dev/null) || return 2
     grep -qxF "head=$head_sha" <<< "$body" || return 2
     trust=$(printf '%s\n' "$body" | sed -n 's/^trust-reviewed=//p' | head -n 1)
