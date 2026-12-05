@@ -277,6 +277,22 @@ test('a malformed policy fails closed: unknown condition, unknown tier, no catch
   assert.equal(badWhen(null).ruleId, 'A-policy-unreadable');
   assert.equal(badWhen([]).ruleId, 'A-policy-unreadable');
   assert.equal(bad(p => { p.rules.pop(); p.rules = p.rules.filter(r => r.tier !== 'B'); }).action, 'fail_closed');
+  assert.equal(bad(p => { p.rules.find(r => r.id === 'B-mode-step-up').tier = 'toString'; }).ruleId, 'A-policy-unreadable');
+  assert.equal(bad(p => { p.rules.find(r => r.id === 'B-mode-step-up').when.constructor = true; }).ruleId, 'A-policy-unreadable');
+});
+
+test('a policy that lost its step cap rule still enforces the cap and the ledger read', () => {
+  const env = fresh();
+  const policyPath = join(env.dir, 'nocap.json');
+  const p = loadPolicy();
+  p.rules = p.rules.filter(r => r.id !== 'C-step-cap-spent');
+  writeFileSync(policyPath, JSON.stringify(p));
+  assert.equal(escalate(req({ stepsTaken: 1 }), { ledgerPath: env.ledgerPath, policyPath }).action, 'fail_closed');
+  const dir = join(env.dir, 'dir-ledger');
+  mkdirSync(dir);
+  const out = escalate(req(), { ledgerPath: dir, policyPath });
+  assert.equal(out.ruleId, 'C-ledger-unreadable');
+  assert.equal(escalate(req(), { ledgerPath: env.ledgerPath, policyPath }).action, 'auto_escalate');
 });
 
 test('an unreadable policy table fails closed', () => {

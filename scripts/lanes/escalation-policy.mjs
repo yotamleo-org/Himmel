@@ -48,7 +48,7 @@ const typeOk = (v, type) => (type === 'array' ? Array.isArray(v) && v.every(x =>
 
 function matches(when, ctx) {
   if (when === null || typeof when !== 'object' || Array.isArray(when)) throw new Error('rule has no when object');
-  for (const [key, value] of Object.entries(when)) if (!(key in CONDITIONS) || !typeOk(value, CONDITIONS[key])) throw new Error(`bad condition ${key}`);
+  for (const [key, value] of Object.entries(when)) if (!Object.hasOwn(CONDITIONS, key) || !typeOk(value, CONDITIONS[key])) throw new Error(`bad condition ${key}`);
   const has = (k) => when[k] !== undefined;
   if (has('stepNamed') && ctx.stepNamed !== when.stepNamed) return false;
   if (has('callerClass') && ctx.callerClass !== when.callerClass) return false;
@@ -78,7 +78,8 @@ export function decide(policy, request, harness, stepCount) {
     steps,
   };
   const rule = policy.rules.find(r => matches(r.when, ctx));
-  if (!rule || !(rule.tier in ACTIONS)) throw new Error('policy has no valid action');
+  if (!rule || !Object.hasOwn(ACTIONS, rule.tier)) throw new Error('policy has no valid action');
+  if (rule.tier === 'B' && steps() >= 1) throw new Error('policy has no step cap rule');
   return { tier: rule.tier, action: ACTIONS[rule.tier], ruleId: rule.id, reason: rule.reason };
 }
 
