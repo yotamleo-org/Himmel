@@ -152,6 +152,19 @@ if [ "$vrc" -eq 1 ] && grepq "$vout" 'scripts/test-foo.sh never ran.*discovery l
   pass "RM6: a shard claiming notfound for a suite the runner lists is refused"
 else fail "RM6: verify rc=$vrc: $vout"; fi
 
+pr skipp scripts/ci/ci-trust-paths.txt
+printf '#!/usr/bin/env bash\necho "SKIP: node_modules absent"\nexit 0\n' > "$SB/scripts/test-skippy.sh"
+g add -A; g commit -q -m "add skippy"; fresh
+out=$(FAIL_LOG_DIR="$SB/fl" SUITE_IMPACTED_FROM_BASE="$BASE" SUITE_MANIFEST="$SB/m/manifest-shard1.txt" \
+      bash "$RUN" --scan-repo-of-script --shard 1/1 . 2>&1); rc=$?
+sp=$(cat "$SB/fl/skip-passes.txt" 2>/dev/null)
+if [ "$rc" -eq 0 ] && [ "$sp" = "scripts/test-skippy.sh" ]; then
+  pass "RM8: a passing suite that printed SKIP is listed in skip-passes.txt, a plain pass is not"
+else fail "RM8: rc=$rc skip-passes='$sp' out: $out"; fi
+if grepq "$(cat "$SB/m/manifest-shard1.txt")" -x 'ran 0 scripts/test-skippy.sh'; then
+  pass "RM8: the manifest line for the skip-pass is unchanged"
+else fail "RM8: manifest: $(cat "$SB/m/manifest-shard1.txt")"; fi
+
 g checkout -q -B base7 "$BASE"
 printf '#!/usr/bin/env bash\n# reads docs/note.md\necho "doc" >> "$RM_LOG"\nexit 0\n' > "$SB/scripts/test-doc.sh"
 g add -A; g commit -q -m "chore: base7"
