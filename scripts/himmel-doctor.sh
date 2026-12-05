@@ -2585,7 +2585,7 @@ _c45_boot_unit() {
     [ "$(uname -s 2>/dev/null)" = Linux ] || return 0
     command -v "$sc" >/dev/null 2>&1 || { emit INFO C45-qmd-boot-unit "no systemctl on PATH -- boot unit $unit not checked"; return 0; }
     out="$("$sc" --user is-enabled "$unit" 2>&1)" || rc=$?
-    if [ "$rc" -eq 0 ]; then
+    if [ "$rc" -eq 0 ] && [ "$out" = enabled ]; then
         emit OK C45-qmd-boot-unit "$unit is enabled -- qmd comes back at login"
         return 0
     fi
@@ -2594,10 +2594,10 @@ _c45_boot_unit() {
             emit INFO C45-qmd-boot-unit "the systemd user manager is not reachable -- boot unit $unit not checked"
             return 0 ;;
     esac
-    emit WARN C45-qmd-boot-unit "qmd is running on :8181 but $unit is not enabled -- it will not start after a reboot or login" "$fix"
+    emit WARN C45-qmd-boot-unit "qmd is running but $unit is not enabled for every boot (state: ${out:-unknown}) -- it will not start after a reboot or login" "$fix"
 }
 
-check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps only, starts nothing
+check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps and systemctl is-enabled only, starts nothing
     _C45_LIVE=0
     _c45_rss_row
     _c45_boot_unit

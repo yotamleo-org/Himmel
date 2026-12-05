@@ -2719,7 +2719,7 @@ rm -rf "$c44d_t"
 
 c45b_stub() {
     # shellcheck disable=SC2016 # the stub expands its own args and C45B_ENABLED at ITS run time
-    printf '#!/usr/bin/env bash\necho "$*" >> "%s/systemctl.log"\n[ "$1 $2 $3" = "--user is-enabled qmd-daemon.service" ] || exit 2\n[ "${C45B_ENABLED:-}" = 1 ] && { echo enabled; exit 0; }\necho "Failed to get unit file state for qmd-daemon.service: No such file or directory" >&2\nexit 1\n' "$c44d_t" > "$c44d_t/systemctl"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s/systemctl.log"\n[ "$1 $2 $3" = "--user is-enabled qmd-daemon.service" ] || exit 2\n[ "${C45B_ENABLED:-}" = 1 ] && { echo enabled; exit 0; }\n[ "${C45B_ENABLED:-}" = runtime ] && { echo enabled-runtime; exit 0; }\necho "Failed to get unit file state for qmd-daemon.service: No such file or directory" >&2\nexit 1\n' "$c44d_t" > "$c44d_t/systemctl"
     chmod +x "$c44d_t/systemctl"
 }
 c45b_run() {
@@ -2746,6 +2746,16 @@ if grepq "$out" 'WARN C45-qmd-boot-unit' && grepq "$out" -F 'qmd-daemon.service 
     pass "C45-qmd-boot-unit missing -> WARN naming the --install-boot-unit remedy"
 else
     fail "C45-qmd-boot-unit missing -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+
+echo "== C45-qmd-boot-unit: enabled only for this boot (enabled-runtime) -> WARN, not OK =="
+c44d_setup; c45b_stub
+out="$(C45B_ENABLED=runtime c45b_run)"
+if grepq "$out" 'WARN C45-qmd-boot-unit' && grepq "$out" -F 'state: enabled-runtime' && ! grepq "$out" 'OK   C45-qmd-boot-unit'; then
+    pass "C45-qmd-boot-unit enabled-runtime -> WARN, it does not survive a reboot"
+else
+    fail "C45-qmd-boot-unit enabled-runtime -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
 fi
 rm -rf "$c44d_t"
 
