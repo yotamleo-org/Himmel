@@ -120,5 +120,11 @@ rm -f "$T/pp/enabled"
 run $NOW0 >/dev/null
 [ "$(pages)" = 0 ] && [ ! -e "$T/pp/watchdog.P0.flag" ] && ok "disabling the poller silences the watchdog and clears its flag" || bad "alert after disable"
 
+
+if command -v node >/dev/null 2>&1; then
+    node --test "$HERE/pr-transition-poll.test.mjs" > "$T/node-suite.log" 2>&1 && ok "the poller node suite (pr-transition-poll.test.mjs) passes" || bad "poller node suite: $(tail -20 "$T/node-suite.log")"
+else
+    bad "node is required for pr-transition-poll.test.mjs"
+fi
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]
