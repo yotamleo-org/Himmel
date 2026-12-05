@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # tmp-reap-cadence.sh arm|status|disarm [--dry-run]
 # Exit: 0 done; 1 bad argument or a file that could not be made; 2 a missing tool (bash, jq, crontab) or a path holding a %;
-# 3 crontab unreadable; 4 crontab install failed (the rejected tab is left in TMPDIR).
+# 3 crontab unreadable; 4 crontab install failed (the rejected tab is left in the himmel temp root).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HIMMEL_ROOT="$(cd "$HERE/../.." && pwd)"
 # shellcheck source=../lib/cadence-format.sh
 . "$HIMMEL_ROOT/scripts/lib/cadence-format.sh"
+# shellcheck source=../lib/himmel-tmp.sh
+. "$HIMMEL_ROOT/scripts/lib/himmel-tmp.sh"
 
 TASK="HIMMEL-TmpReap"
 CRONTAB_BIN="${TMP_REAP_CADENCE_CRONTAB:-crontab}"
@@ -26,10 +28,17 @@ while [ $# -gt 0 ]; do
 done
 case "$SUBCMD" in arm | status | disarm) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run]" >&2; exit 1 ;; esac
 
+scratch_file() {
+  local root
+  root="$(himmel_tmp_root)" || return 1
+  (umask 077 && mkdir -p "$root") || return 1
+  mktemp "$root/tmp-reap-cadence.$1.XXXXXX"
+}
+
 CRON_TAB=""
 cron_read() {
   local err rc=0
-  err="$(mktemp "${TMPDIR:-/tmp}/tmp-reap-cadence.err.XXXXXX")" || { echo "ERR tmp-reap-cadence: cannot make a scratch file to read the crontab" >&2; exit 3; }
+  err="$(scratch_file err)" || { echo "ERR tmp-reap-cadence: cannot make a scratch file to read the crontab" >&2; exit 3; }
   CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>"$err")" || rc=$?
   if [ "$rc" -ne 0 ]; then
     if [ "$rc" -eq 1 ] && grep -qi 'no crontab' "$err"; then
@@ -80,7 +89,7 @@ cmd_arm() {
     return 0
   fi
   mkdir -p "$(dirname "$LOG")" || exit 1
-  tab="$(mktemp "${TMPDIR:-/tmp}/tmp-reap-cadence.cron.XXXXXX")" || exit 1
+  tab="$(scratch_file cron)" || exit 1
   { strip_row && printf '%s\n' "$entry"; } >"$tab" || { rm -f "$tab"; echo "ERR tmp-reap-cadence: could not build the new crontab; nothing was installed" >&2; exit 1; }
   cron_install "$tab" || exit 4
   cadence_prov_record "$TASK"
@@ -115,7 +124,7 @@ cmd_disarm() {
     echo "DRY tmp-reap-cadence: no changes made"
     return 0
   fi
-  tab="$(mktemp "${TMPDIR:-/tmp}/tmp-reap-cadence.cron.XXXXXX")" || exit 1
+  tab="$(scratch_file cron)" || exit 1
   strip_row >"$tab" || { rm -f "$tab"; echo "ERR tmp-reap-cadence: could not build the new crontab; nothing was installed" >&2; exit 1; }
   cron_install "$tab" || exit 4
   echo "tmp-reap-cadence: $TASK disarmed (the log stays at $LOG)"

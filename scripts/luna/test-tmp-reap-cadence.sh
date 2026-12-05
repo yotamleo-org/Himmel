@@ -22,7 +22,9 @@ assert_rc() {
     if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "expected rc=$2, got rc=$3"; fi
 }
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/tmp-reap-cadence-test.XXXXXX") || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$HIMMEL_ROOT/scripts/lib/himmel-tmp.sh"
+TMP_ROOT=$(himmel_tmp_mkdir tmp-reap-cadence-test) || exit 1
 TMP_ROOT=$(cd "$TMP_ROOT" && pwd -P)
 
 export HOME="$TMP_ROOT/home"

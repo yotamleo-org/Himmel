@@ -5,7 +5,9 @@ SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found" >&2; exit 1; }
 src_scripts="$(dirname "$SCRIPT")"
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-himmel-update-tmp-reap.XXXXXX")" || exit 1
+# shellcheck source=lib/himmel-tmp.sh
+. "$src_scripts/lib/himmel-tmp.sh"
+TMP="$(himmel_tmp_mkdir test-himmel-update-tmp-reap)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 export USERPROFILE=''
