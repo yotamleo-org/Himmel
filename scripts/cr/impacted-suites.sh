@@ -99,6 +99,14 @@
 #       listing CI selects from), --selector-miss and --paths-file keep it. A suite
 #       names a file it drives on a `# selector: names <basename>...` line, which
 #       always matches, as does a `# shellcheck source=` directive.
+#   impacted-suites.sh --direct-match <commit> --candidates <file> --targets <file>
+#       Print `candidate<TAB>target` for each candidate path (one per line in the
+#       file) whose content at <commit> names a target path under the selector's
+#       direct rule (basename, bare stem, source or `.` line, shellcheck source=).
+#       No closure and no widening; a candidate never pairs with itself.
+#       --strict narrows it to explicit references: a code target by a `/<name>`
+#       path, a source or `.` line or a `# shellcheck source=` directive; a data or
+#       doc target only by `<parent>/<name>`; a match after a `#` on its line is ignored.
 #   impacted-suites.sh --plan <base>..<head>
 #       Which impacted suites run on this machine and which are left to CI.
 #       One line per suite: `LOCAL <path> (<reason>)`, `LOCAL-FAST <path>` or
@@ -458,6 +466,7 @@ record=0
 rec_branch=""
 rec_head=""
 lister_mode=0
+dm_commit="" dm_cand="" dm_targets="" dm_strict=0
 fast_local_mode=0
 fast_local_gate_mode=0
 fl_gate_source=""
@@ -490,6 +499,16 @@ while [ "$#" -gt 0 ]; do
         --lock-dir)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --lock-dir requires a path" >&2; exit 2; }
             fl_lock_dir="$2"; shift 2 ;;
+        --direct-match)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --direct-match requires a commit" >&2; exit 2; }
+            dm_commit="$2"; shift 2 ;;
+        --candidates)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --candidates requires a file" >&2; exit 2; }
+            dm_cand="$2"; shift 2 ;;
+        --targets)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --targets requires a file" >&2; exit 2; }
+            dm_targets="$2"; shift 2 ;;
+        --strict) dm_strict=1; shift ;;
         --record) record=1; shift ;;
         --branch)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --branch requires a name" >&2; exit 2; }
@@ -543,6 +562,17 @@ elif [ "$fast_local_mode" -eq 1 ]; then
     fi
 elif [ -n "$fl_state_dir$fl_lock_dir" ]; then
     echo "impacted-suites.sh: state and lock paths require --fast-local" >&2; exit 2
+fi
+
+if [ -n "$dm_commit$dm_cand$dm_targets" ]; then
+    if [ -z "$dm_commit" ] || [ ! -r "$dm_cand" ] || [ ! -r "$dm_targets" ] || [ -n "$range" ] ||
+       [ "$check$plan$record$selector_miss$lister_mode$runner_check_mode$shell_only$fast_local_mode$fast_local_gate_mode" != 000000000 ] ||
+       [ -n "$paths_file$runner_path$run_path$red_file$from_file$rec_branch$rec_head" ]; then
+        echo "impacted-suites.sh: --direct-match <commit> --candidates <file> --targets <file> is its own mode" >&2; exit 2
+    fi
+    range="${dm_commit}..${dm_commit}"
+elif [ "$dm_strict" -eq 1 ]; then
+    echo "impacted-suites.sh: --strict belongs to --direct-match" >&2; exit 2
 fi
 
 if [ "$lister_mode" -eq 1 ]; then
@@ -820,6 +850,50 @@ bare_source_ere() {
     { printf '%s(source|\\.)[[:space:]]+(--[[:space:]]+)?["'"'"']?([^[:space:]"'"'"']*/)?' "$src_lead"; needle_tail_ere "$name"; printf '\n'; } || return 1
     { printf 'shellcheck[[:space:]]+source=([^[:space:]]*/)?'; needle_tail_ere "$name"; printf '\n'; } || return 1
 }
+
+strict_needles() {
+    local f="$1" name="${1##*/}" parent esc pesc
+    esc=$(printf '%s' "$name" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a strict needle"
+    case "$name" in
+        *.sh|*.bash|*.mjs|*.js|*.ts|*.cjs|*.py)
+            printf '^[^#]*/%s($|[^A-Za-z0-9_-])\n' "$esc"
+            printf '^[[:space:]]*(source|\\.)[[:space:]]+(--[[:space:]]+)?["'"'"']?([^[:space:]"'"'"']*/)?%s($|[^A-Za-z0-9_-])\n' "$esc"
+            printf '^[[:space:]]*#[[:space:]]*shellcheck[[:space:]]+source=([^[:space:]]*/)?%s($|[^A-Za-z0-9_-])\n' "$esc" ;;
+        *)
+            [ "${f#*/}" != "$f" ] || return 0
+            parent="${f%/*}"; parent="${parent##*/}"
+            pesc=$(printf '%s' "$parent" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a strict needle"
+            printf '^[^#]*(^|[^A-Za-z0-9_.-])%s/%s($|[^A-Za-z0-9_-])\n' "$pesc" "$esc" ;;
+    esac
+}
+
+if [ -n "$dm_commit" ]; then
+    : > "$work/dm.specs" || io_fail "creating the candidate pathspecs"
+    while IFS= read -r dm_c; do
+        [ -z "$dm_c" ] || printf ':(literal)%s\0' "$dm_c" >> "$work/dm.specs" || io_fail "writing a candidate pathspec"
+    done < "$dm_cand"
+    if [ -s "$work/dm.specs" ]; then
+        while IFS= read -r dm_t; do
+            [ -n "$dm_t" ] || continue
+            : > "$pats"
+            : > "$lits"
+            if [ "$dm_strict" -eq 1 ]; then
+                strict_needles "$dm_t" >> "$pats" || io_fail "writing a strict needle"
+                [ -s "$pats" ] || continue
+            else
+                add_needle "$(file_literal "$dm_t")"
+                add_stem_needle "$dm_t"
+                bare_source_ere "$dm_t" "$lits" >> "$pats" || io_fail "writing a bare source needle"
+            fi
+            dm_rc=0
+            # shellcheck disable=SC2016  # the child shell expands its own arguments
+            xargs -0 -n 400 bash -c 'git grep -l -z -E -f "$0" "$1" -- "${@:2}"; r=$?; [ "$r" -le 1 ] || exit 255' "$pats" "$head_sha" < "$work/dm.specs" > "$work/dm.hits" || dm_rc=$?
+            [ "$dm_rc" -eq 0 ] || io_fail "the direct-match grep"
+            LC_ALL=C tr '\0' '\n' < "$work/dm.hits" | sed "s|^${head_sha}:||" | awk -v t="$dm_t" 'NF && $0 != t { printf "%s\t%s\n", $0, t }'
+        done < "$dm_targets"
+    fi
+    exit 0
+fi
 
 varsrc="$work/varsrc"
 : > "$work/varsrc.raw" || io_fail "creating the variable-sourcer list"

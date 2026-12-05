@@ -47,6 +47,7 @@ exit 1
 GHEOF
 chmod +x "$WORK/stub-gh/gh"
 export GEN_JUDGE_BRIEF_GH="$WORK/stub-gh/gh" GH_STUB_DIR="$WORK/gh-live"
+export GEN_JUDGE_BRIEF_INTERACTION=off
 
 cat > "$WORK/spec.json" <<EOF
 {"qid": "j2599a", "ticket": "ACME-3746", "pr": 2599, "head": "$HEAD40",
@@ -253,6 +254,17 @@ rm -rf "$WORK/nbucket"
 nb="$(cat "$WORK"/nbucket/*-judge-j2599d-2026-10-13-RESUME.md 2>/dev/null)"
 has "ceilings: control, the no-pr brief was written" "$nb" "j2599d"
 lacks "ceilings: a spec with no pr carries no ceilings item" "$nb" "Recorded ceilings"
+lacks "interaction: switched off, the brief carries no interaction item" "$cb" "Current-base interaction"
+printf '#!/usr/bin/env bash\nprintf "class=INTERACTION\\nedges=X1:1,X2:0,X3:0\\nfloor=scripts/x/test-a.sh\\n"\n' > "$WORK/stub-interaction.sh"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$WORK/stub-interaction-bad.sh"
+cb="$(cbrief "$WORK/ceilings.tsv" G GEN_JUDGE_BRIEF_INTERACTION="$WORK/stub-interaction.sh")"
+has "interaction: the brief carries the classifier output" "$cb" "floor=scripts/x/test-a.sh"
+has "interaction: the item names the classify command for this pr and head" "$cb" "current-base-interaction.sh classify 2599 $CHEAD"
+has "interaction: the floor is stated as not waivable" "$cb" "you cannot remove or waive a suite"
+has "interaction: the add line is the one judge input" "$cb" "interaction-add: <suite path>"
+cb="$(cbrief "$WORK/ceilings.tsv" H GEN_JUDGE_BRIEF_INTERACTION="$WORK/stub-interaction-bad.sh")"
+has "interaction: an unreadable classify says not read" "$cb" "INTERACTION: not read (exit 2)"
+lacks "interaction: a spec with no pr carries no interaction item" "$nb" "Current-base interaction"
 
 HOOKS_DIR="$(cd "$HERE/../../hooks" && pwd)"
 export HIMMEL_ROUTE_LEDGER="$WORK/route-ledger.jsonl"

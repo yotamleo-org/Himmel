@@ -3799,7 +3799,12 @@ that exact head in `<git-common-dir>/cr-critic-scores.jsonl`), the head and
 merge state, the check rollup, unresolved threads, trailers, ticket ids and
 coverage. It re-runs rather than trusting a recorded PASS, so the chief's
 flow is unchanged (ready-check, then go) and no file a worker could write stands
-in for the check. A trust-reviewed GO (`--trust-reviewed <qid>`)
+in for the check. The interaction line of item 19 (`INTERACTION_GATE=shadow`, see
+`ci-merge-flow.md`) is advisory in this slice: it prints a WARN and a next command,
+never an exit 4, and `go.sh`, `go-gate.sh` and the merge paths do not read it yet.
+`current-base-interaction.sh prove` and `replay` refuse a worker (exit 3 under
+`chief_worker` or `HIMMEL_CONSOLE_RELAY`), and every record `prove` writes is sealed with
+`go_msg_mac himmel-interaction-v1`. A trust-reviewed GO (`--trust-reviewed <qid>`)
 also needs the judge's verdict on disk: `go_trust_verdict` reads every
 `*.md` in `<root>/<user>/<bucket>/verdicts/<qid>/` only (the scope
 `go_verdict_scope` resolves for the anchor; an unresolved scope
