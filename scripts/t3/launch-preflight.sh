@@ -31,7 +31,7 @@ early_exit() {
     local src="${1:-}" json flagged
     command -v jq >/dev/null 2>&1 || { echo "launch-preflight: jq is required" >&2; exit 2; }
     if [ -n "$src" ]; then json="$(cat "$src" 2>/dev/null)" || { echo "launch-preflight: cannot read $src" >&2; exit 2; }; else json="$(cat)"; fi
-    printf '%s' "$json" | jq -e 'type == "array"' >/dev/null 2>&1 || { echo "launch-preflight: input is not a JSON array" >&2; exit 2; }
+    printf '%s' "$json" | jq -e 'type == "array" and all(.[]; type == "object")' >/dev/null 2>&1 || { echo "launch-preflight: input is not a JSON array of thread objects" >&2; exit 2; }
     flagged="$(printf '%s' "$json" | jq -r '.[] | select(.status == "completed" and (.itemCount // 0) <= 6 and (.commitCount // 0) == 0 and ((.pullRequests // []) | length) == 0)
         | "EARLY-EXIT \(.threadId) items=\(.itemCount // 0) \(.title // "")"')" || { echo "launch-preflight: input rows are not thread objects" >&2; exit 2; }
     [ -z "$flagged" ] && return 0

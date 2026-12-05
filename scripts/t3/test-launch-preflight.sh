@@ -130,7 +130,7 @@ check "early-exit reads stdin" "$rc" 1
 echo '[{"threadId":"ok","status":"completed","itemCount":9,"commitCount":0}]' > "$T/clean.json"
 run bash "$PF" early-exit "$T/clean.json"
 check "early-exit passes a clean list" "$rc" 0
-echo '[1,2]' > "$T/rows.json"
+echo '[null]' > "$T/rows.json"
 run bash "$PF" early-exit "$T/rows.json"
 check "early-exit rejects rows that are not thread objects" "$rc" 2
 echo '{}' > "$T/bad.json"
