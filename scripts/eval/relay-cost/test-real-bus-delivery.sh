@@ -24,6 +24,11 @@ export XDG_STATE_HOME="$tmp/state" HANDOVER_DIR="$tmp/handovers" BRIDGE_ROOT="$t
 mkdir -m 700 "$XDG_STATE_HOME"; mkdir "$HANDOVER_DIR" "$BRIDGE_ROOT" "$tmp/stub"
 ln -s "$(command -v bash)" "$tmp/claude"
 
+printf '#!/usr/bin/env bash\necho "$@" >> "%s/claude-calls"\n' "$tmp" > "$tmp/stub/claude"
+chmod +x "$tmp/stub/claude"
+: > "$tmp/claude-calls"
+export PATH="$tmp/stub:$PATH"
+
 cat > "$tmp/repoint.mjs" <<EOF
 import { readFile, writeFile } from 'node:fs/promises';
 import * as store from '$LIBDIR/store.mjs';
@@ -46,33 +51,51 @@ received() {
         import { writeFileSync } from 'node:fs';
         const root = await store.busRoot();
         const rows = await store.scan(root, process.argv[1]);
-        writeFileSync(process.argv[2], rows.length ? rows[rows.length - 1].b : '');
+        if (!rows.length) process.exit(1);
+        writeFileSync(process.argv[2], rows[rows.length - 1].b);
+        console.log(rows.length);
     " "$1" "$2"
 }
+count() { received "$1" "$tmp/count.got" 2>/dev/null || echo 0; }
 fget() {
     python3 -I -c 'import json,sys
 for f in json.load(open(sys.argv[1]))["fixtures"]:
-    if f["id"] == sys.argv[2]: sys.stdout.write(f[sys.argv[3]])' "$FX" "$1" "$2"
+    if f["id"] == sys.argv[2]:
+        sys.stdout.write(f[sys.argv[3]]); break
+else:
+    sys.exit(1)' "$FX" "$1" "$2"
 }
-same() { if cmp -s "$1" "$2"; then echo SAME; else echo DIFFERENT; fi; }
+same() { if [ -s "$1" ] && [ -s "$2" ] && cmp -s "$1" "$2"; then echo SAME; else echo DIFFERENT; fi; }
+deliver() {
+    local recv="$1" body="$2" before after
+    shift 2
+    before="$(count "$recv")"
+    as con "$BUS" send "$recv" "$body" "$@" > "$tmp/send.log" 2>&1 || { echo "FAIL: bus send to $recv failed: $(cat "$tmp/send.log")"; fails=$((fails + 1)); return; }
+    after="$(count "$recv")"
+    check "one record was appended for $recv" "$((before + 1))" "$after"
+    received "$recv" "$tmp/last.got" > /dev/null
+}
 
 "$BUS" register con --role chief >/dev/null
 for r in recvA recvB recvC recvD; do "$BUS" register "$r" --role worker --chief con >/dev/null; done
 
 for id in go-1 go-2 go-3 ruling-1 ruling-2 ruling-3; do
     recv=recvA; [ "$(fget "$id" kind)" = ruling ] && recv=recvB
-    fget "$id" input > "$tmp/$id.body"
-    as con "$BUS" send "$recv" "$tmp/$id.body" > "$tmp/send.log" 2>&1 || cat "$tmp/send.log"
-    received "$recv" "$tmp/$id.got"
-    check "$id: the receiver's record is the chief's text byte for byte" SAME "$(same "$tmp/$id.body" "$tmp/$id.got")"
+    fget "$id" input > "$tmp/$id.body" || { echo "FAIL: fixture $id missing"; fails=$((fails + 1)); }
+    deliver "$recv" "$tmp/$id.body"
+    check "$id: the receiver's record is the chief's text byte for byte" SAME "$(same "$tmp/$id.body" "$tmp/last.got")"
 done
 printf '%sx' "$(cat "$tmp/ruling-3.body")" > "$tmp/wrong.body"
-check "a wrong delivery fails the byte check" DIFFERENT "$(same "$tmp/wrong.body" "$tmp/ruling-3.got")"
+check "a wrong delivery fails the byte check" DIFFERENT "$(same "$tmp/wrong.body" "$tmp/last.got")"
+: > "$tmp/empty"
+check "an empty pair fails the byte check" DIFFERENT "$(same "$tmp/empty" "$tmp/empty")"
 
 python3 -I -c 'print("GO 7001 " + "word " * 340, end="")' > "$tmp/big.body"
-as con "$BUS" send recvA "$tmp/big.body" --summary "GO 7001" > "$tmp/send.log" 2>&1 || cat "$tmp/send.log"
-received recvA "$tmp/big.got"
-check "a GO over 1500 bytes goes with a summary, byte for byte" SAME "$(same "$tmp/big.body" "$tmp/big.got")"
+deliver recvA "$tmp/big.body" --summary "GO 7001"
+check "a GO over 1500 bytes goes with a summary, byte for byte" SAME "$(same "$tmp/big.body" "$tmp/last.got")"
+python3 -I -c 'print("RULING N9099 (EE-N9099-4e5f6071): option C. " + "word " * 340, end="")' > "$tmp/bigr.body"
+deliver recvB "$tmp/bigr.body" --summary "RULING N9099"
+check "a ruling over 1500 bytes goes with a summary, byte for byte" SAME "$(same "$tmp/bigr.body" "$tmp/last.got")"
 
 w="$tmp/w"; mkdir -p "$w"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
@@ -83,22 +106,20 @@ printf '#!/usr/bin/env bash\nprintf "1\\trecvC\\topus\\t200000\\n"\n' > "$w/cens
 printf '#!/usr/bin/env bash\nexit 3\n' > "$w/none.sh"
 export RELAY_BATCH_CENSUS="$w/census.sh" RELAY_BATCH_BUS="$BUS" RELAY_BATCH_T3_WAITING="$w/none.sh" RELAY_BATCH_T3_CTX="$w/none.sh"
 
-printf '#!/usr/bin/env bash\necho "$@" >> "%s/claude-calls"\n' "$tmp" > "$tmp/stub/claude"
-chmod +x "$tmp/stub/claude"
-: > "$tmp/claude-calls"
-
-PATH="$tmp/stub:$PATH" HIMMEL_BUS_NAME=con as con bash "$RB" "$w/con.md" --successor con2 > "$w/out.txt" 2>&1
+HIMMEL_BUS_NAME=con as con bash "$RB" "$w/con.md" --successor con2 > "$w/out.txt" 2>&1
+check "relay-batch.sh exits 0" "0" "$?"
 check "relay-batch.sh reports the succession relay as bus-delivered" "1" "$(grep -c '^BUS-RELAY W1 ok$' "$w/out.txt")"
 check "relay-batch.sh ends RELAYED 1 of 1" "1" "$(grep -c '^RELAYED 1 of 1$' "$w/out.txt")"
-received recvC "$tmp/succ.got"
+received recvC "$tmp/succ.got" > /dev/null
 printf 'SUCCESSION relay from con: your chief is now con2. This himmel-bus record reaches you as hook context beside a tool result, not inside one: that is the bus channel, so S6 does not apply. This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: con2 replaces con\n' > "$tmp/succ.want"
 check "the receiver's succession relay record is the relay text byte for byte" SAME "$(same "$tmp/succ.want" "$tmp/succ.got")"
 sed 's/con2/con3/' "$tmp/succ.want" > "$tmp/succ.wrong"
 check "a succession relay naming another successor fails the byte check" DIFFERENT "$(same "$tmp/succ.wrong" "$tmp/succ.got")"
 
-PATH="$tmp/stub:$PATH" as con "$BUS" send recvD "$tmp/go-2.body" > /dev/null 2>&1
+deliver recvD "$tmp/go-2.body"
+check "the GO sent after the relay is delivered byte for byte" SAME "$(same "$tmp/go-2.body" "$tmp/last.got")"
 check "a succession relay, a GO and a ruling start no model call" "0" "$(wc -l < "$tmp/claude-calls" | tr -d ' ')"
-PATH="$tmp/stub:$PATH" claude -p x
+claude -p x
 check "negative control: the stub records a model call when one is made" "1" "$(wc -l < "$tmp/claude-calls" | tr -d ' ')"
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
