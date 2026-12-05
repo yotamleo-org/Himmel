@@ -375,6 +375,26 @@ test('a stale lock is replaced and the lock is released after each decision', ()
   assert.equal(existsSync(lock), false);
 });
 
+test('a stale lock that cannot be removed fails Tier B closed within the wait', { skip: asRoot }, () => {
+  const env = fresh();
+  const dir = dirname(env.ledgerPath);
+  mkdirSync(dir, { recursive: true });
+  const lock = env.ledgerPath + '.lock';
+  writeFileSync(lock, 'old');
+  const past = new Date(Date.now() - 600000);
+  utimesSync(lock, past, past);
+  chmodSync(dir, 0o555);
+  try {
+    const started = Date.now();
+    const out = escalate(req(), { ledgerPath: env.ledgerPath, lockWaitMs: 50 });
+    assert.equal(out.action, 'ask');
+    assert.equal(out.ruleId, 'C-audit-unavailable');
+    assert.ok(Date.now() - started < 5000);
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+});
+
 test('cli: exit 0 for auto_escalate, 3 for ask, 4 for fail_closed, 2 for bad input', () => {
   const env = fresh();
   const call = (r, extra = {}) => {

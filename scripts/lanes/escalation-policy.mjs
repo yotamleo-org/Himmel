@@ -119,15 +119,18 @@ function acquireLock(lockPath, waitMs) {
     } catch (e) {
       if (e.code !== 'EEXIST') return null;
     }
+    if (Date.now() >= deadline) return null;
     let st;
     try { st = lstatSync(lockPath); } catch { continue; }
     if (!st.isFile()) return null;
     if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
-      try { unlinkSync(lockPath); } catch {
+      try {
+        unlinkSync(lockPath);
+      } catch (e) {
+        if (e.code !== 'ENOENT') return null;
       }
       continue;
     }
-    if (Date.now() >= deadline) return null;
     sleep(10);
   }
 }
