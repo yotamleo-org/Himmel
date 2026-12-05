@@ -308,6 +308,15 @@ note_stuck() {
     STUCK_SEEN="${STUCK_SEEN}${1}"$'\t'"${reason}"$'\n'
 }
 
+budget_spent() {
+    [ -n "$TIME_BUDGET" ] && [ "$SECONDS" -ge "$TIME_BUDGET" ] || return 1
+    if [ "$BUDGET_STOPPED" -eq 0 ]; then
+        BUDGET_STOPPED=1
+        echo "clean-garden: time budget of ${TIME_BUDGET}s reached — stopped between worktrees; the rest wait for the next sweep"
+    fi
+    return 0
+}
+
 stuck_state_update() {
     local now key reason first count prior p_first p_count kept="" new_rows=""
     [ "$DRY_RUN" -eq 0 ] || return 0
@@ -336,7 +345,7 @@ EOF
     if [ -n "$ONLY_TARGET" ] && [ -f "$STUCK_STATE" ]; then
         kept=$(awk -F'\t' -v a="$ONLY_WT_KEY" -v b="$ONLY_BR_KEY" '$1 != a && $1 != b' "$STUCK_STATE" 2>/dev/null || true)
     elif [ "$BUDGET_STOPPED" -eq 1 ] && [ -f "$STUCK_STATE" ]; then
-        kept=$(printf '%s' "$VISITED_KEYS" | awk -F'\t' 'NR==FNR { v[$0] = 1; next } !($1 in v)' - "$STUCK_STATE" 2>/dev/null || true)
+        kept=$(printf '%s' "$VISITED_KEYS" | awk -F'\t' 'NR==FNR { v[$0] = 1; next } !($1 in v)' - "$STUCK_STATE" 2>/dev/null) || return 0
     fi
     if [ -z "$kept" ] && [ -z "$new_rows" ]; then
         rm -f "$STUCK_STATE" 2>/dev/null || true
@@ -1606,9 +1615,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         br="${WT_BRANCHES[$i]}"
         locked="${WT_LOCKED[$i]}"
 
-        if [ -n "$TIME_BUDGET" ] && [ -n "$VISITED_KEYS" ] && [ "$SECONDS" -ge "$TIME_BUDGET" ]; then
-            BUDGET_STOPPED=1
-            echo "clean-garden: time budget of ${TIME_BUDGET}s reached — stopped between worktrees; the rest wait for the next sweep"
+        if [ -n "$VISITED_KEYS" ] && budget_spent; then
             break
         fi
         [ -n "$ONLY_TARGET" ] || [ "$wt" = "$PRIMARY_WORKTREE" ] || VISITED_KEYS="${VISITED_KEYS}${wt}"$'\n'"${br}"$'\n'
@@ -1759,7 +1766,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
 
     STRAY_HOME="$PRIMARY_WORKTREE/.claude/worktrees"
     STRAY_QUARANTINE_DIR="$(cd "$COMMON_DIR" 2>/dev/null && pwd || printf '%s' "$COMMON_DIR")/stray-quarantine"
-    if [ "$BUDGET_STOPPED" -eq 0 ] && [ -d "$STRAY_HOME" ]; then
+    if [ -d "$STRAY_HOME" ] && ! budget_spent; then
         STRAY_FOUND=0
         STRAY_SWEPT=0
         STRAY_FAILED=0
@@ -1767,6 +1774,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         STRAY_RECLAIMED_KIB=0
         while IFS= read -r -d '' stray_dir; do
             [ -n "$stray_dir" ] || continue
+            budget_spent && break
+            VISITED_KEYS="${VISITED_KEYS}${stray_dir}"$'\n'
             stray_norm=$(cd "$stray_dir" 2>/dev/null && pwd || echo "$stray_dir")
             if [ "$stray_norm" = "$PRIMARY_WORKTREE" ]; then
                 log "  stray-sweep skip primary-looking path: $stray_dir"
@@ -1880,7 +1889,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
     fi
 
-    if [ "$BUDGET_STOPPED" -eq 0 ] && [ -d "$STRAY_QUARANTINE_DIR" ]; then
+    if [ -d "$STRAY_QUARANTINE_DIR" ] && ! budget_spent; then
         QUAR_REAPED=0
         while IFS= read -r -d '' quar_dir; do
             [ -n "$quar_dir" ] || continue

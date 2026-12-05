@@ -3928,24 +3928,22 @@ if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
         wts_prs="$wts_dir/tick-wt-prs-$(printf '%s' "$wts_common" | cksum | cut -d' ' -f1)"
         wts_ttl="${TICK_WT_PRCACHE_TTL:-1800}"
         case "$wts_ttl" in ''|*[!0-9]*) wts_ttl=1800 ;; esac
-        wts_fresh=0
-        if [ -s "$wts_prs" ] && [ -n "$(find "$wts_prs" -mmin -$((10#$wts_ttl / 60)))" ]; then
-            wts_fresh=1
-        elif [ -z "$(find "$wts_prs.tmp" -mmin -15 2>/dev/null)" ]; then
-            tick_detach bash -c "timeout -k 5 900 bash \"\$1\" pr-cache >\"\$2.tmp\" 2>/dev/null && mv \"\$2.tmp\" \"\$2\"" _ "$REPO/scripts/worktree.sh" "$wts_prs"  # gnu-ok: console kit is Linux-only
+        wts_age="$(tick_cache_age "$wts_prs")"
+        if [ -s "$wts_prs" ] && [ -n "$wts_age" ] && [ "$wts_age" -lt "$wts_ttl" ]; then
+            :
         else
-            wts_fresh=-1
+            if [ -z "$(find "$wts_prs.tmp" -mmin -15 2>/dev/null)" ]; then
+                tick_detach flock -n "$wts_prs.lock" bash -c "timeout -k 5 900 bash \"\$1\" pr-cache >\"\$2.tmp\" 2>/dev/null && mv \"\$2.tmp\" \"\$2\"" _ "$REPO/scripts/worktree.sh" "$wts_prs"  # prim-ok: Linux-only nonblocking refresh  # gnu-ok: console kit is Linux-only
+            fi
+            exit 0
         fi
         exec 8>>"$wts_stamp.lock" || exit 0
         flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
         if [ -e "$wts_stamp" ] && [ -n "$(find "$wts_stamp" -mmin -60)" ]; then exit 0; fi
-        [ "$wts_fresh" -ne -1 ] || exit 0
         touch "$wts_stamp" || exit 0
         wts_bound="$(tick_bound 60)"
-        wts_budget=$((wts_bound - 4)); [ "$wts_budget" -ge 1 ] || wts_budget=1
-        wts_args=(--time-budget "$wts_budget")
-        [ "$wts_fresh" -eq 0 ] || wts_args+=(--pr-cache "$wts_prs")
-        if timeout -k 2 "$wts_bound" bash "$REPO/scripts/worktree.sh" prune "${wts_args[@]}" >/dev/null 2>&1; then  # gnu-ok: console kit is Linux-only
+        wts_budget=$((wts_bound / 2)); [ "$wts_budget" -ge 1 ] || wts_budget=1
+        if timeout -k 2 "$wts_bound" bash "$REPO/scripts/worktree.sh" prune --time-budget "$wts_budget" --pr-cache "$wts_prs" >/dev/null 2>&1; then  # gnu-ok: console kit is Linux-only
             rm -f "$wto_cache"
         fi
     ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt

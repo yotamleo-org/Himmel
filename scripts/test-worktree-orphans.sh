@@ -426,7 +426,7 @@ all_intact() {
     done < <(git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p')
 }
 expect "11: the sweep says it stopped on its time bound" "$out" grepq "$out" -F "time budget of 0s reached"
-expect "11: no tree is partial or failed" "$out" grepq "$out" -F "0 partial, "
+expect "11: no tree is partial or failed" "$out" grepq "$out" -E "0 partial, [0-9]+ skipped, 0 failed"
 expect "11: it visited at least one tree" "$out" test "$live_after" -lt "$live_before"
 expect "11: it left later trees alone" "$out" test "$live_after" -gt 1
 expect "11: every registered worktree is whole" "$out" all_intact
