@@ -143,7 +143,6 @@ def _load_state_entries(state_file):
 
 @contextlib.contextmanager
 def _journal_lock(state_file):
-    """Hold an exclusive advisory lock on the journal for one read-modify-write."""
     parent = os.path.dirname(os.path.abspath(state_file))
     os.makedirs(parent, exist_ok=True)
     with open(state_file + ".lock", "a", encoding="utf-8") as lock_fh:
@@ -155,7 +154,6 @@ def _journal_lock(state_file):
 
 
 def _update_state_entries(state_file, mutate):
-    """Apply mutate(entries) -> entries to the journal under the journal lock."""
     if not state_file:
         return
     with _journal_lock(state_file):

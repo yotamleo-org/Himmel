@@ -139,7 +139,6 @@ def scrub_text(text):
 
 
 def scrub_claim_text(text):
-    """Scrub claim or reason prose, additionally removing email addresses and private-tree references."""
     return PRIVATE_REF_RE.sub("[PRIVATE_REF]", EMAIL_RE.sub("[EMAIL]", scrub_text(text)))
 
 

@@ -55,7 +55,6 @@ def block_outbound_network():
 
 
 def load_calibration(model_dir):
-    """Return (calibration dict, status) where status is calibrated or uncalibrated."""
     cal_path = os.path.join(model_dir, "calibration.json")
     if not os.path.isfile(cal_path):
         return {}, "uncalibrated"
