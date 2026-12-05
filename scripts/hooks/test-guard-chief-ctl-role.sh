@@ -84,6 +84,16 @@ rc=0
 printf '%s' '{"tool_name":"Bash","tool_input":{"command":"chief-ctl.sh rule x a"},"session_id":"native-worker-session"}' | env -u HIMMEL_CP_TOKEN_FILE -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" bash "$HOOK" >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then echo "  PASS: JSON-escaped command text"; PASS=$((PASS+1)); else echo "  FAIL: JSON-escaped command text (rc=$rc)"; FAIL=$((FAIL+1)); fi
 
+echo "TEST: a missing interpreter or empty input fails closed"
+mkdir -p "$TMP/nobin"
+BASH_BIN="$(command -v bash)"
+rc=0
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":"chief-ctl.sh rule x a"},"session_id":"s"}' | env PATH="$TMP/nobin" "$BASH_BIN" "$HOOK" >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then echo "  PASS: python3 missing"; PASS=$((PASS+1)); else echo "  FAIL: python3 missing (rc=$rc)"; FAIL=$((FAIL+1)); fi
+rc=0
+env PATH="$TMP/nobin" "$BASH_BIN" "$HOOK" </dev/null >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then echo "  PASS: empty input"; PASS=$((PASS+1)); else echo "  FAIL: empty input (rc=$rc)"; FAIL=$((FAIL+1)); fi
+
 echo "TEST: the registered native chief's token proves the role"
 run "native chief rule" allow "" "chief-ctl.sh rule x a" HIMMEL_CP_TOKEN_FILE="$TOKEN"
 run "native chief register" allow "$W" "bash scripts/handover/chief-kit/chief-target.sh register --chief c --nwo a/b --mode native-waiter --inbox /i" HIMMEL_CP_TOKEN_FILE="$TOKEN"

@@ -31,7 +31,11 @@
 # Exit 0 allow; 2 deny. Platform: bash 3.2-safe; python3 (sqlite3 module).
 set -uo pipefail
 
-input="$(cat)"
+IFS= read -r -d '' input  # swallow-ok: read -d '' returns 1 at end of input
+if [ -z "$input" ]; then
+    echo "guard-chief-ctl-role: DENIED - the hook input is empty, so the command cannot be inspected (fail closed)" >&2
+    exit 2
+fi
 case "$input" in
     *chief-ctl*|*chief-target*|*chief.sh*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*|*'\u'*) ;;
     *) exit 0 ;;
