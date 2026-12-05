@@ -1,3 +1,5 @@
+.claude/agents/judge-ro.md	## Checks	`not read` means no rows were shown to you: say so and rule	10	633	47da979e7037	scripts/ledger/ceiling-lookup.sh
+.claude/agents/judge-ro.md	Every verdict, unless the dispatch says not to: your parent	prints. The writer never mints a GO; the chief runs `go.sh`.	15	1079	43e8f497cf01	scripts/handover/chief-kit/write-verdict.sh, scripts/judge-dir.sh
 AGENTS.md	- Find affected tests with `bash scripts/cr/impacted-suites.	  suites use `bash scripts/cr/impacted-suites.sh --run <suit	3	218	db1e2682775f	scripts/cr/impacted-suites.sh, scripts/quiet-run.sh
 AGENTS.md	For Jira operations, use the primary checkout’s built CLI as	command in `scripts/graphify/worker-graph.sh`. Run extractio	4	298	bde8616215cc	scripts/lib/qmd-bounded.sh, scripts/graphify/worker-graph.sh
 AGENTS.md	The chief, lane chief or sub-chief named in your brief direc		7	536	02768f5c28ff	scripts/lanes/worker-pr-open.sh

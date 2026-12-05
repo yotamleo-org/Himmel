@@ -85,7 +85,9 @@ def sc_count(tree, path):
 
 
 arm_tree = os.path.join(G, "armtree")
-subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "--detach", arm_tree, arm_commit], check=True)
+os.makedirs(arm_tree)
+subprocess.run(["git", "-C", repo, "archive", "--format=tar", "-o", os.path.join(G, "arm.tar"), arm_commit], check=True)
+subprocess.run(["tar", "-xf", os.path.join(G, "arm.tar"), "-C", arm_tree], check=True)
 lint["shellcheck_no_new"] = all(sc_count(repo, p) <= sc_count(arm_tree, p) for p in sh_files)
 lint["diff_check"] = subprocess.run(git + ["diff", "--cached", "--check", arm_commit], capture_output=True).returncode == 0
 TMP_DIR = re.escape(os.sep + "tmp")
@@ -153,7 +155,7 @@ else:
 
 score["auto_total"] = round(sum(score.values()), 3)
 json.dump({"task": TASK, "score": score, "detail": detail, "labels": labels_out}, open(os.path.join(G, "scores.json"), "w"), indent=1)
-subprocess.run(["git", "-C", repo, "worktree", "remove", "--force", arm_tree], capture_output=True)
+shutil.rmtree(arm_tree, ignore_errors=True)
 shutil.rmtree(repo, ignore_errors=True)
 shutil.rmtree(os.path.join(G, "tmp"), ignore_errors=True)
 print(f"{RUN}: auto_total={score['auto_total']} " + " ".join(f"{k}={round(v, 2)}" for k, v in score.items() if k != "auto_total"))

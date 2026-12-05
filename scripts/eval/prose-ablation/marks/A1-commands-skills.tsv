@@ -36,8 +36,6 @@
 .agents/skills/shell-lint/SKILL.md	When the user asks to lint shell, run:	file:line and the fix; if clean, say so.	7	263	81534c921106	scripts/lint/shell-lint.sh
 .agents/skills/skill-find/SKILL.md	When the user asks which skill/command/agent fits an intent,	   run them verbatim, then retry. Never fall back to guessin	12	665	ab94cbef0b4d	scripts/skill-index/skill-find.sh
 .agents/skills/worktree/SKILL.md	When the user asks to create a worktree, run:	prune+create use `worktree.sh new <branch>` (no `--no-prune`	7	394	8970a7750f1a	scripts/worktree.sh new --no-prune
-.claude/agents/judge-ro.md	## Checks	`not read` means no rows were shown to you: say so and rule	10	633	47da979e7037	scripts/ledger/ceiling-lookup.sh
-.claude/agents/judge-ro.md	Every verdict, unless the dispatch says not to: your parent	prints. The writer never mints a GO; the chief runs `go.sh`.	15	1079	43e8f497cf01	scripts/handover/chief-kit/write-verdict.sh, scripts/judge-dir.sh
 .claude/agents/judge.md	## First step: recorded ceilings	`not read` means no rows were shown to you: say so and rule	10	672	4ee32793f6c5	scripts/ledger/ceiling-lookup.sh
 .claude/agents/judge.md	## Writing a verdict file	refer to the script by its role instead.	38	2498	465a131e5435	scripts/handover/chief-kit/write-verdict.sh
 .claude/agents/judge.md	If a check needs a PR-keyed scratch tree under `claude-<uid>	judge's. Never `mkdir` such a dir yourself.	7	524	b3e4e74ff120	scripts/judge-dir.sh

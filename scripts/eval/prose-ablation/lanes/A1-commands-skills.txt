@@ -18,7 +18,6 @@
 .agents/skills/worktree/SKILL.md	394	0
 .claude/agents/brief-drafter.md	0	1
 .claude/agents/closure-critic.md	0	2
-.claude/agents/judge-ro.md	1712	1
 .claude/agents/judge.md	3694	1
 .claude/agents/page-reviewer.md	0	1
 .claude/agents/ticket-auditor.md	0	1
