@@ -2851,14 +2851,38 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
         });
       };
 
-      it('a Task child reads its chief-signed parent only with inheritParent; a Task child with the parent unsigned still reads NO-SPEC', () => {
+      it('a Task child reads its chief-signed parent only with inheritParent, and reads NO-SPEC while the parent is unsigned', () => {
         declared();
+        const m = kids();
+        expect(inherit(['K-3'], m)).toEqual(['NO-SPEC K-3']);
         const p = spec();
         const r = sign(sctx(), ['K-1'], p);
-        const m = kids();
         expect(check(['K-3'], m)).toEqual(['NO-SPEC K-3']);
         expect(inherit(['K-3'], m)).toEqual([`SPEC ok K-3 ${p} ${r.id}`]);
         expect(inherit(['K-2'], m)).toEqual([`SPEC ok K-2 ${p} ${r.id}`]);
+      });
+
+      it('the core-check command reads a chief-signed parent spec for a grandfathered Task child, and a child marked operator-only still needs the operator', async () => {
+        declared();
+        for (const [k, v] of Object.entries(specEnv())) vi.stubEnv(k, v);
+        vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
+        vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+        sign(sctx(), ['K-1'], spec());
+        coreSnapshot(sctx(), { keys: ['K-3'] });
+        const m = kids();
+        const run = async () => {
+          const out: string[] = [];
+          const log = vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); });
+          try {
+            await cli('core-check', '--paths', 'scripts/handover/merge-on-green.sh', '--mirror', m, '--key', 'K-3');
+          } finally {
+            log.mockRestore();
+          }
+          return out;
+        };
+        expect(await run()).toEqual([expect.stringMatching(/^BYPASS K-3 grandfathered O-R1-\d+ core-snapshot$/)]);
+        signer(['K-3'], 'operator', '1170');
+        expect(await run()).toEqual([expect.stringMatching(/^BYPASS-NEEDS-SPEC K-3 grandfathered K-3 needs the operator's own signature/)]);
       });
 
       it('a child marked operator-only reads SPEC-NEEDS-OPERATOR on a chief-signed parent and SPEC ok on an operator-signed one', () => {
