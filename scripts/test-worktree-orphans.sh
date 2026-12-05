@@ -363,6 +363,10 @@ mkdir "$WT_BIG/junk" || exit 1
 seq 1 5000 | sed 's#^#junk/f#' | (cd "$WT_BIG" && xargs touch) || { echo "setup: junk fixture failed" >&2; exit 1; }
 BIG_LOGS="$TMP_ROOT/wtlogs"
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time() * 1000'; }
+elapsed_under_2s() {
+    case "$t0$t1" in ''|*[!0-9]*) return 1 ;; esac
+    [ -n "$t0" ] && [ -n "$t1" ] && [ $((t1 - t0)) -lt 2000 ]
+}
 t0=$(now_ms)
 out=$(HIMMEL_WORKTREE_LOG_DIR="$BIG_LOGS" run_wt prune --only "$WT_BIG")
 t1=$(now_ms)
@@ -371,7 +375,7 @@ expect "9: --only reports the kept tree as not pruned (rc=1)" "$out" rc_is "$out
 expect "9: the tree with unknown untracked files is kept" "$out" is_dir "$WT_BIG"
 expect "9: the line names the first files and the overflow count" "$out" grepq "$big_line" -F "(+4995 more"
 expect "9: the line is at most 200 bytes beyond the worktree path" "$out" test $(( ${#big_line} - ${#WT_BIG} )) -le 200
-expect "9: classify + report under 2 seconds" "$out" test $((t1 - t0)) -lt 2000
+expect "9: classify + report under 2 seconds" "$out" elapsed_under_2s
 expect "9: the full list is in a log under the log dir" "$out" test "$(cat "$BIG_LOGS"/*.log 2>/dev/null | grep -c 'junk/f')" -ge 5000
 expect "9: the output names the log" "$out" grepq "$out" -F "$BIG_LOGS"
 git -C "$REPO" worktree remove --force "$WT_BIG" >/dev/null 2>&1 || true
