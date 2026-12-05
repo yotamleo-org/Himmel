@@ -70,7 +70,7 @@ cat > "$T/jira-done.sh" <<'STUB'
 [ "$1" = ABC-2 ]
 STUB
 chmod +x "$T/gh.sh" "$T/jira-done.sh" "$T/jira-cli.sh" "$T/jira-never.sh"
-unset LAUNCH_PREFLIGHT_JIRA_DONE
+unset LAUNCH_PREFLIGHT_JIRA_DONE LAUNCH_PREFLIGHT_REMAINDER JIRA_MODE GH_MODE
 export GH_LOG="$T/gh.log" JIRA_LOG="$T/jira.log"
 must() { "$@" || { echo "FAIL - setup: $*"; fails=$((fails+1)); }; }
 export LAUNCH_PREFLIGHT_LINT="$T/lint.sh" LAUNCH_PREFLIGHT_GH="$T/gh.sh" LAUNCH_PREFLIGHT_JIRA_CLI="$T/jira-cli.sh" LAUNCH_PREFLIGHT_NO_FETCH=1
@@ -164,6 +164,12 @@ check "an absent Jira CLI leaves the merged PR path working" "$rc" 0
 JIRA_MODE="done" GH_MODE=none LAUNCH_PREFLIGHT_JIRA_DONE="$T/jira-never.sh" run bash "$PF" check "$b" --repo "$T/repo"
 check "an explicit provider replaces the default" "$rc" 1
 check "an explicit provider leaves the default unread" "$(wc -c < "$JIRA_LOG" | tr -d ' ')" 0
+printf 'process.stdout.write(JSON.stringify({fields:{status:{statusCategory:{key:"done"}}}}));\n' > "$T/jira-cli.js"
+LAUNCH_PREFLIGHT_JIRA_CLI="$T/jira-cli.js" GH_MODE=none run bash "$PF" check "$b" --repo "$T/repo"
+check "a .js Jira CLI runs under node" "$rc" 0
+printf 'raise SystemExit(3)\n' > "$T/remainder-broken.py"
+LAUNCH_PREFLIGHT_REMAINDER="$T/remainder-broken.py" GH_MODE=merged run bash "$PF" check "$b" --repo "$T/repo"
+check "a remainder parser that fails does not let a merged PR pass" "$rc" 1
 
 unset LAUNCH_PREFLIGHT_NO_FETCH
 run bash "$PF" check "$b" --repo "$T/repo"

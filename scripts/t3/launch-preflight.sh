@@ -29,7 +29,7 @@
 #   not printed and makes the command exit 2.
 # rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage, unreadable input or a flagged record with bad ids.
 # Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh),
-#   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_JIRA_CLI, LAUNCH_PREFLIGHT_BANK_VALUE (codex-bank-value.mjs), LAUNCH_PREFLIGHT_NO_FETCH=1.
+#   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_JIRA_CLI, LAUNCH_PREFLIGHT_REMAINDER (pr_remainder.py), LAUNCH_PREFLIGHT_BANK_VALUE (codex-bank-value.mjs), LAUNCH_PREFLIGHT_NO_FETCH=1.
 # Platform: bash 3.2+, git, node, jq (early-exit, Depends on and the route diagnostic), gh and python3 (Depends on).
 set -u
 
@@ -39,7 +39,7 @@ LINT="${LAUNCH_PREFLIGHT_LINT:-$ROOT/scripts/handover/chief-kit/brief-lint.sh}"
 ROUTE="${LAUNCH_PREFLIGHT_ROUTE:-$ROOT/scripts/lanes/route.mjs}"
 BANK_VALUE="${LAUNCH_PREFLIGHT_BANK_VALUE:-$ROOT/scripts/lanes/codex-bank-value.mjs}"
 GH="${LAUNCH_PREFLIGHT_GH:-gh}"
-REMAINDER="$ROOT/scripts/lib/pr_remainder.py"
+REMAINDER="${LAUNCH_PREFLIGHT_REMAINDER:-$ROOT/scripts/lib/pr_remainder.py}"
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh"
 FAILS=""
@@ -98,7 +98,7 @@ jira_done() {
         *.js) json="$(node "$cli" get "$1" --json 2>/dev/null)" || return 1 ;;
         *) json="$("$cli" get "$1" --json 2>/dev/null)" || return 1 ;;
     esac
-    [ "$(printf '%s' "$json" | jq -r '.fields.status.statusCategory.key // empty' 2>/dev/null)" = "done" ]
+    printf '%s' "$json" | jq -e '.fields.status.statusCategory.key == "done"' >/dev/null 2>&1
 }
 
 ticket_landed() {
@@ -112,8 +112,8 @@ ticket_landed() {
     cands="$(printf '%s' "$prs" | jq -c --arg k "[$key]" '.[] | select((.title | contains($k)) and ((.body // "") | test("(^|\n)[[:space:]]*completes-ticket:[[:space:]]*yes[[:space:]]*(\r|\n|$)"; "i")))' 2>/dev/null)" || return 2
     while IFS= read -r pr; do
         [ -n "$pr" ] || continue
-        body="$(printf '%s' "$pr" | jq -r '.body // ""' 2>/dev/null)" || return 2
-        ans="$(printf '%s' "$body" | python3 -I "$REMAINDER" "$key" 2>/dev/null)" || return 2
+        body="$(printf '%s' "$pr" | jq -r '.body // ""' 2>/dev/null)" || continue
+        ans="$(printf '%s' "$body" | python3 -I "$REMAINDER" "$key" 2>/dev/null)" || continue
         [ "$ans" = none ] && return 0
     done <<EOF
 $cands
