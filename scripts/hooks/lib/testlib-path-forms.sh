@@ -3,8 +3,9 @@
 #   Prints, one per line, spellings of <absolute-path> that name the same file:
 #     a doubled slash         /a//b//c
 #     a "." segment           /./a/./b/./c
-#     a ".." detour           /a/b/../b/c      (left out when it would name another file:
-#                                               the last directory segment is ".", ".." or a symlink)
+#     a ".." detour           /a/b/../b/c      (left out when it would name another file: the last
+#                                               directory segment is ".", "..", or a symlink whose
+#                                               target is not in the same directory)
 #   and, only with <scratch-dir> (it must exist; this function creates links in it):
 #     the file through a symlink to its parent directory        <scratch>/pf.N/parent/c
 #     the file through a symlink to its grandparent directory   <scratch>/pf.N/grand/b/c
