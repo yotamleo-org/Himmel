@@ -46,10 +46,19 @@ a=$(path_forms "$plain" "$T/scratch")
 b=$(path_forms "$plain" "$T/scratch")
 if [ "$a" != "$b" ]; then ok "F8 two calls make separate links"; else bad "F8 the second call reused a link"; fi
 
-out=$(path_forms "relative/path" 2>&1); rc=$?
-if [ "$rc" -eq 1 ] && [ -z "$out" ]; then ok "F9 a relative path returns 1 and prints nothing"; else bad "F9 a relative path gave rc=$rc out=$out"; fi
-out=$(path_forms "/rootfile" 2>&1); rc=$?
-if [ "$rc" -eq 1 ] && [ -z "$out" ]; then ok "F10 a path with no parent segment returns 1 and prints nothing"; else bad "F10 a path with no parent segment gave rc=$rc out=$out"; fi
+out=$(path_forms "relative/path" 2>&1; echo "rc=$?")
+if [ "$out" = "rc=1" ]; then ok "F9 a relative path returns 1 and prints nothing"; else bad "F9 a relative path gave: $out"; fi
+out=$(path_forms "/rootfile" 2>&1; echo "rc=$?")
+if [ "$out" = "rc=1" ]; then ok "F10 a path with no parent segment returns 1 and prints nothing"; else bad "F10 a path with no parent segment gave: $out"; fi
+
+mkdir -p "$T/scratch2"
+ln -s "$T/nowhere" "$T/scratch2/pf.0"
+forms=$(path_forms "$plain" "$T/scratch2")
+case "$forms" in *"$T/scratch2/pf.1/parent/f.txt"*) ok "F11 a dangling pf.0 link is stepped over" ;; *) bad "F11 a dangling link stopped the helper: $forms" ;; esac
+
+shallow=$(path_forms "/shallowdir/f.txt" "$T/scratch")
+g=$(printf '%s\n' "$shallow" | grep '/grand/shallowdir/f\.txt$')
+if [ -n "$g" ] && [ "$(readlink "${g%/shallowdir/f.txt}")" = / ]; then ok "F12 a path one level below the root gets a grandparent link to /"; else bad "F12 no grandparent spelling for a shallow path: $shallow"; fi
 
 echo
 echo "passed=$pass failed=$fail"
