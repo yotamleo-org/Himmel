@@ -161,7 +161,11 @@ not exclude. The machine computes a floor of suites from those edges. A judge ca
 suite with an `interaction-add: <suite path>` line and can never remove one.
 `prove` (chief-only) runs the floor on a scratch combined tree through the anchor's
 `home-canary.sh`, with paired controls at the head and the base, and writes a MAC'd
-record. `replay` measures the classifier on past merges and writes nothing to the anchor.
+record. A floor of more than 10 suites, or an estimated 120 seconds from
+`scripts/ci/suite-durations.tsv`, is not run: `prove` records `BLOCKED` with kind `budget`
+(exit 4), `status` refuses with `blocked-budget`, and the PR falls back to merging main in
+and re-running its checks, which loses no recall because the classification stays
+`INTERACTION`. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
 audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
 prints the next command. In shadow nothing refuses a merge. The merge paths

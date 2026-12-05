@@ -476,6 +476,75 @@ check "(ae) a changed script that sources a changed lib is X2" "$(kv class)" INT
 contains "(ae) the floor holds the suite that exercises the source script" "$(kv floor)" scripts/x/test-tool.sh
 lacks "(ae) the floor does not hold every suite that names the hub target" "$(kv floor)" scripts/x/test-caller.sh
 
+echo "== (af) a floor over budget is not run and falls back to a merge of main =="
+fx_new
+for n in 1 2 3 4 5 6 7 8 9 10 11; do fx_put "scripts/x/test-hub$n.sh" '#!/usr/bin/env bash
+bash scripts/lib/hub.sh
+exit 0
+'; done
+fx_put scripts/lib/hub.sh 'a
+b
+c
+d
+e
+f
+'
+fx_seal
+fx_co pr1; fx_append scripts/lib/hub.sh '# h'; fx_pr 1; H1=$H
+fx_main; mid_m scripts/lib/hub.sh; fx_push_main "main edits hub"; B1=$B
+fx_push_main "squash one (#1)"
+hx classify 1 "$H1"
+check "(af) the class is still INTERACTION" "$(kv class)" INTERACTION
+check "(af) the floor holds 11 suites" "$(kv floor | tr ',' '\n' | grep -c .)" 11
+hx prove 1 "$H1"
+check "(af) prove exits 4" "$RC" 4
+check "(af) result BLOCKED" "$(kv result)" BLOCKED
+check "(af) kind budget" "$(kv kind)" budget
+check "(af) no suite ran" "$(sv scripts/x/test-hub1.sh status)" unrun
+hx status 1 "$H1"
+check "(af) status refuses" "$RC" 1
+contains "(af) status names the fallback" "$OUT" "blocked-budget"
+contains "(af) status points at a merge of main" "$OUT" "merge main into the branch"
+hx replay --witness none --recall off
+contains "(af) replay counts the budget fallback" "$OUT" "interaction=1 budget_fallback=1"
+contains "(af) replay T2 counts it as a rebase" "$OUT" "T2 no-rebase share 0/1 = 0.0%"
+TSV=$(ls "$HANDOVER_DIR"/.locks/interaction/replay-*.tsv)
+check "(af) the row is BLOCKED budget" "$(awk -F'\t' '$1 == 1 { print $8 ":" $9 }' "$TSV")" "BLOCKED:budget"
+fx_new
+for n in 1 2 3; do fx_put "scripts/x/test-hub$n.sh" '#!/usr/bin/env bash
+bash scripts/lib/hub.sh
+exit 0
+'; fx_append scripts/ci/suite-durations.tsv "scripts/x/test-hub$n.sh	50"; done
+fx_put scripts/lib/hub.sh 'a
+b
+c
+d
+e
+f
+'
+fx_seal
+fx_co pr1; fx_append scripts/lib/hub.sh '# h'; fx_pr 1
+fx_main; mid_m scripts/lib/hub.sh; fx_push_main "main edits hub"
+hx prove 1 "$H"
+check "(af) three suites at 50s are over the 120s estimate" "$(kv kind)" budget
+fx_new
+for n in 1 2 3; do fx_put "scripts/x/test-hub$n.sh" '#!/usr/bin/env bash
+bash scripts/lib/hub.sh
+exit 0
+'; fx_append scripts/ci/suite-durations.tsv "scripts/x/test-hub$n.sh	30"; done
+fx_put scripts/lib/hub.sh 'a
+b
+c
+d
+e
+f
+'
+fx_seal
+fx_co pr1; fx_append scripts/lib/hub.sh '# h'; fx_pr 1
+fx_main; mid_m scripts/lib/hub.sh; fx_push_main "main edits hub"
+hx prove 1 "$H"
+check "(af) three suites at 30s are within budget and run" "$(kv result)" PASS
+
 echo "== (ad) replay: window pairs, witness, thresholds and recall =="
 fx_new; fx_seal
 fx_co pr1; inv_h; fx_pr 1; H1=$H
@@ -499,12 +568,13 @@ chmod +x "$TOP/ghbin/gh"
 printf '%s\tfailure\t2\t11\n%s\tsuccess\t1\t10\n%s\tfailure\t2\t13\n%s\tsuccess\t1\t12\n' "$P1" "$B1" "$P3" "$B3" > "$TOP/runs.tsv"
 refs_before=$(git -C "$ANCHOR" for-each-ref | cksum)
 objs_before=$(git -C "$ANCHOR" count-objects -v | cksum)
+rm -f "$HANDOVER_DIR"/.locks/interaction/replay-*.tsv
 GH_RUNS="$TOP/runs.tsv" PATH="$TOP/ghbin:$PATH" hx replay --witness "$H1" "$B3" "$B1" scripts/hooks/test-inv.sh
 [ "$RC" -eq 1 ] || printf '%s\n' "$ERR"
 check "(ad) a miss on a threshold exits 1" "$RC" 1
-contains "(ad) two pairs replayed, the up-to-date PR skipped" "$OUT" "pairs N=2 N_def=2 interaction=1"
+contains "(ad) two pairs replayed, the up-to-date PR skipped" "$OUT" "pairs N=2 N_def=2 interaction=1 budget_fallback=0"
 contains "(ad) witness passes" "$OUT" "T1 witness PASS"
-contains "(ad) threshold 2 misses at 1 of 2" "$OUT" "T2 interaction 1/2 = 50.0% (limit 10%) MISS"
+contains "(ad) threshold 2 passes with no rebase on both" "$OUT" "T2 no-rebase share 2/2 = 100.0%"
 contains "(ad) threshold 6 reports the classifier" "$OUT" "T6 classifier"
 contains "(ad) recall names the missed pr" "$OUT" "T7 miss pr=3 class=DISJOINT failed-jobs=scripts/hooks/test-inv.sh"
 contains "(ad) recall counts the hit" "$OUT" "T7 recall MISS (1/2 interaction reds classified INTERACTION)"

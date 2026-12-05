@@ -34,7 +34,7 @@
         "1": { "class": "result", "meaning": "prove: a control-confirmed interaction red on the combined tree" },
         "2": { "class": "retry", "meaning": "classification UNKNOWN or the proof is blocked-retry (a read stalled, main moved); re-run" },
         "3": { "class": "refusal", "meaning": "caller refused: prove and replay are chief-only" },
-        "4": { "class": "error", "meaning": "blocked on the environment or the structure (no runner, anchor unreadable)" },
+        "4": { "class": "error", "meaning": "blocked on the environment or the structure (no runner, anchor unreadable), or the floor is over budget (more than 10 suites or 120s estimated) and the PR falls back to a merge of main" },
         "5": { "class": "result", "meaning": "CONFLICT: the PR does not merge cleanly onto the current base" }
       }
     },

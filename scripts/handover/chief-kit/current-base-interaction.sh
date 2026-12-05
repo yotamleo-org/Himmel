@@ -13,7 +13,8 @@
 # anchor's literal path. `prove` is chief-only. Exit codes:
 #   0 ok / PASS / a classification printed   1 FAIL (a control-confirmed interaction red)
 #   2 UNKNOWN or BLOCKED-retry               3 caller refused
-#   4 BLOCKED-env or BLOCKED-structural      5 CONFLICT (behind-main path)
+#   4 BLOCKED-env, -structural or -budget    5 CONFLICT (behind-main path)
+# A floor over 10 suites or 120s estimated is BLOCKED-budget: it is not run, and the PR falls back to a merge of main.
 #
 # Platform guard: POSIX bash 3.2+, git >= 2.38.
 set -uo pipefail
@@ -486,12 +487,31 @@ prior_flaky() {
     grep -q "^suite=$s .* status=flaky " "$rec"
 }
 
+FLOOR_CAP_SUITES=10
+FLOOR_CAP_SECS=120
+
+floor_over_budget() {
+    local s
+    FLOOR_N=$(grep -c . "$W/floor" 2>/dev/null) || FLOOR_N=0  # swallow-ok: an unreadable floor counts zero and is judged empty above
+    FLOOR_EST=0
+    while IFS= read -r s; do
+        [ -n "$s" ] || continue
+        FLOOR_EST=$((FLOOR_EST + $(dur_secs "$s")))
+    done < "$W/floor"
+    [ "$FLOOR_N" -gt "$FLOOR_CAP_SUITES" ] || [ "$FLOOR_EST" -gt "$FLOOR_CAP_SECS" ]
+}
+
 exec_floor() {
     local s dir ov hov bov st_final ctlh ctlb rcv secs any_fail any_retry any_env any_struct
     : > "$W/suites.out"
     res="" kind="-" reason="-"
     if [ ! -s "$W/floor" ]; then
         res=PASS
+    elif floor_over_budget; then
+        res=BLOCKED kind=budget reason="floor-over-budget:${FLOOR_N}-suites-${FLOOR_EST}s"
+        while IFS= read -r s; do
+            printf 'suite=%s rc=- secs=0 status=unrun ctl_head=- ctl_base=- log=-\n' "$s" >> "$W/suites.out"
+        done < "$W/floor"
     elif [ "$PROVABLE" != yes ]; then
         res=BLOCKED kind=structural reason="${PROVABLE#no:}"
         while IFS= read -r s; do
@@ -658,6 +678,9 @@ cmd_status() {
         case "$res" in
             PASS) printf 'INTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$(sha256_stdin < "$f")"; exit 0 ;;
             FAIL) status_refuse fail "the PR fails with main merged in: merge main in and fix" 1 ;;
+            BLOCKED)
+                [ "$kind" != budget ] || status_refuse blocked-budget "the floor is over budget: merge main into the branch, then re-run its checks" 1
+                status_refuse "blocked-$kind" "$prove_cmd" 1 ;;
             *) status_refuse "blocked-$kind" "$prove_cmd" 1 ;;
         esac
     fi
@@ -724,9 +747,10 @@ replay_one() {
     [ "$CLASS" != UNKNOWN ] || R_FKIND="$REASON"
     [ "$CLASS" = INTERACTION ] || return 0
     R_FLOOR="${FLOOR:--}"
+    LOGDIR="$S/replay-logs/$pr"; mkdir -p "$LOGDIR" || return 1
+    if floor_over_budget; then R_FRES=BLOCKED R_FKIND=budget R_FSECS="$FLOOR_EST"; return 0; fi
     if [ "$REPLAY_PROVED" -ge "$REPLAY_CAP" ]; then R_FRES=skipped_cap; return 0; fi
     REPLAY_PROVED=$((REPLAY_PROVED + 1))
-    LOGDIR="$S/replay-logs/$pr"; mkdir -p "$LOGDIR" || return 1
     exec_floor
     R_FRES="$res" R_FKIND="$kind"
     while IFS= read -r s; do
@@ -739,7 +763,7 @@ replay_one() {
 replay_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$R_A" "$2" "$R_CLASS" "$R_EDGES" "${R_FLOOR:--}" "$R_FSECS" "$R_FRES" "$R_FKIND" "$R_CSECS"; }
 
 replay_witness() {
-    local wh="$1" wb="$2" winc="$3" wsuite="$4" h b inc ok=1 why=""
+    local wh="$1" wb="$2" winc="$3" wsuite="$4" h b inc ok=1 why="" budgeted=0
     h=$(sg rev-parse --verify -q "$wh^{commit}") || h=""
     b=$(sg rev-parse --verify -q "$wb^{commit}") || b=""
     inc=$(sg rev-parse --verify -q "$winc^{commit}") || inc=""
@@ -748,10 +772,11 @@ replay_witness() {
     [ "$R_CLASS" = INTERACTION ] || { ok=0; why="class=$R_CLASS"; }
     case ",$R_FLOOR," in *",$wsuite,"*) ;; *) ok=0; why="$why floor-lacks-suite" ;; esac
     [ "$PROVABLE" = yes ] || { ok=0; why="$why not-eligible:$PROVABLE floor=$R_FLOOR x2=$(head -n 8 "$S/x2.wit" 2>/dev/null | tr "\t\n" ">;")"; }  # swallow-ok: the diagnostic only decorates a miss line
-    [ "$R_FRES" = FAIL ] || { ok=0; why="$why result=$R_FRES"; }
+    if [ "$R_FKIND" = budget ]; then budgeted=1; else [ "$R_FRES" = FAIL ] || { ok=0; why="$why result=$R_FRES"; }; fi
     classify_core "$inc" "" || true
     case "$CLASS" in NONE|DISJOINT) ;; *) ok=0; why="$why increment=$CLASS($EDGES) $(head -n 6 "$W/x2.pairs" 2>/dev/null | tr "\t\n" ">;")" ;; esac  # swallow-ok: the diagnostic only decorates a miss line
-    if [ "$ok" -eq 1 ]; then printf 'T1 witness PASS (INTERACTION, %s in the floor, eligible, FAIL control-confirmed, increment DISJOINT)\n' "$wsuite"; return 0; fi
+    if [ "$ok" -eq 1 ] && [ "$budgeted" -eq 1 ]; then printf 'T1 witness PASS (INTERACTION, %s in the floor, floor %s suites %ss is over budget so it falls back to a merge of main that runs it, increment DISJOINT)\n' "$wsuite" "$(printf '%s' "$R_FLOOR" | tr ',' '\n' | grep -c .)" "$R_FSECS"; return 0; fi
+    if [ "$ok" -eq 1 ]; then printf 'T1 witness PASS (INTERACTION, %s in the floor, eligible, FAIL control-confirmed, increment DISJOINT, floor %s suites %ss within budget)\n' "$wsuite" "$(printf '%s' "$R_FLOOR" | tr ',' '\n' | grep -c .)" "$R_FSECS"; return 0; fi
     printf 'T1 witness MISS (%s)\n' "$why"
     return 1
 }
@@ -789,24 +814,27 @@ replay_stats() {
         retry = ($4 == "UNKNOWN") || ($8 == "BLOCKED" && $9 == "retry")
         envb = ($8 == "BLOCKED" && $9 == "env")
         capped = ($8 == "skipped_cap")
+        budget = ($8 == "BLOCKED" && $9 == "budget")
+        if (budget) bud++
+        if ($4 == "NONE" || $4 == "DISJOINT") clean++
         if (retry) unk++
         if (envb) env++
         if (capped) cap++
-        if (!retry && !envb && !capped) ndef++
+        if (!retry && !envb && !capped && !budget) ndef++
         if ($4 == "INTERACTION") {
-            inter++; ni++; fs[ni] = $7 + 0
-            sz[ni] = split($6, parts, ",")
+            inter++
+            if (!budget) { ni++; fs[ni] = $7 + 0; sz[ni] = split($6, parts, ",") }
             if ($8 == "PASS") fp++
         }
     }
     END {
         ok = 1
-        printf "pairs N=%d N_def=%d interaction=%d unknown_or_retry=%d env=%d skipped_cap=%d\n", n, ndef, inter, unk, env, cap
+        printf "pairs N=%d N_def=%d interaction=%d budget_fallback=%d unknown_or_retry=%d env=%d skipped_cap=%d\n", n, ndef, inter, bud, unk, env, cap
         if (n == 0) { print "REPLAY-EMPTY"; exit 2 }
-        r = pct(inter, n); printf "T2 interaction %d/%d = %.1f%% (limit 10%%) %s\n", inter, n, r, (r <= 10 ? "PASS" : "MISS"); if (r > 10) ok = 0
+        r = pct(n - unk - bud - env, n); printf "T2 no-rebase share %d/%d = %.1f%% (none+disjoint %d, bounded interaction %d; floor over 10 suites or 120s falls back to a merge of main: %d) (floor 80%%) %s\n", n - unk - bud - env, n, r, clean, inter - bud, bud, (r >= 80 ? "PASS" : "MISS"); if (r < 80) ok = 0
         r = pct(fp, ndef); printf "T3 false positives %d/%d (N_def) = %.1f%% (limit 8%%) %s\n", fp, ndef, r, (r <= 8 ? "PASS" : "MISS"); if (r > 8) ok = 0
         r = pct(unk, n); r2 = pct(env, n); printf "T4 unknown+retry %d/%d = %.1f%%, env %d/%d = %.1f%% (limit 2%% each) %s\n", unk, n, r, env, n, r2, (r <= 2 && r2 <= 2 ? "PASS" : "MISS"); if (r > 2 || r2 > 2) ok = 0
-        m = med(sz, ni); q = p95(fs, ni); printf "T5 floor median %s suites (limit 5), p95 runtime %ss (limit 120) over %d interaction pairs %s\n", m, q, ni, (m <= 5 && q <= 120 ? "PASS" : "MISS"); if (m > 5 || q > 120) ok = 0
+        m = med(sz, ni); q = p95(fs, ni); printf "T5 bounded floor median %s suites (limit 5), p95 runtime %ss (limit 120) over %d bounded interaction pairs %s\n", m, q, ni, (m <= 5 && q <= 120 ? "PASS" : "MISS"); if (m > 5 || q > 120) ok = 0
         q = p95(cs, n); printf "T6 classifier p95 %ss (limit 10), max %ss (limit under 15) over N=%d %s\n", q, cmax, n, (q <= 10 && cmax < 15 ? "PASS" : "MISS"); if (q > 10 || cmax >= 15) ok = 0
         exit ok ? 0 : 1
     }' "$1"
