@@ -35,6 +35,7 @@ STUB
     cat > "$1/gh" <<'STUB'
 #!/usr/bin/env bash
 # READY_STUB_BODY / READY_STUB_TITLE (set, even to empty) replace the PR body and title a suite's GO is written for.
+DEFAULT_SUMMARY='## User summary\nOperators can read what this change does for them without opening the ticket.\n\n'
 DEFAULT_BODY='## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n'
 [ -z "${READY_STUB_DEFAULT_BODY:-}" ] || DEFAULT_BODY="$READY_STUB_DEFAULT_BODY"
 k=@@KP@@
@@ -56,7 +57,7 @@ case "$*" in
         [ -z "${READY_STUB_COMMITS:-}" ] || { printf '%s' "$READY_STUB_COMMITS" | jq -c '[.[] | {messageHeadline, messageBody}]'; exit 0; }
         printf '%s' '[{"messageHeadline":"fix(x): [@@KP@@-1] t (#1)","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"}]'
         exit 0 ;;
-    *"--json body"*) printf '%b' "${READY_STUB_BODY-$DEFAULT_BODY}"; exit 0 ;;
+    *"--json body"*) printf '%b' "${READY_STUB_SUMMARY-$DEFAULT_SUMMARY}${READY_STUB_BODY-$DEFAULT_BODY}"; exit 0 ;;
     # owner-review reads (ready-check's owner-review line): the base read, the required-set reads and the gate script,
     # answered as an owner PR whose gate script prints the rule-a PASS. Any other owner-review read hits the sentinel.
     # the quota probe the required-set read runs first: a healthy budget, never a call to GitHub
@@ -72,7 +73,7 @@ case "$*" in
     'api repos/'*'/pulls/'*) printf '%s\n' "${READY_STUB_HEAD:-}"; exit 0 ;;
     *':pullRequest(number:'*)
         jq -n --arg h "${READY_STUB_HEAD:-}" --arg args "$*" --arg b "${READY_STUB_GQL_BRANCH-${READY_STUB_BRANCH:-b}}" --arg t "${READY_STUB_TITLE-$DEFAULT_TITLE}" \
-            --arg body "$(printf '%b' "${READY_STUB_BODY-$DEFAULT_BODY}")" '
+            --arg body "$(printf '%b' "${READY_STUB_SUMMARY-$DEFAULT_SUMMARY}${READY_STUB_BODY-$DEFAULT_BODY}")" '
             ($args | capture("p(?<n>[0-9]+):pullRequest").n) as $n |
             {data:{repository:{("p"+$n):{number:($n|tonumber),headRefOid:$h,headRefName:$b,title:$t,mergeStateStatus:"CLEAN",reviewDecision:null,isCrossRepository:false,author:{__typename:"User",login:"yotamleo",id:"U_stub"},
                 body:$body,

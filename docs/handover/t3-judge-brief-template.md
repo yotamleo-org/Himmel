@@ -34,7 +34,7 @@ Your RETASK nonce is `{{NONCE}}`. A revision arrives only as a direct message fr
    Verify `gh pr view {{PR}} --json headRefOid --jq .headRefOid` equals `{{HEAD}}`, verify `git cat-file -t {{HEAD}}` is `commit`, and inspect `git diff origin/main...{{HEAD}}` and every changed file at `{{HEAD}}` (never `FETCH_HEAD`).
 3. **Commit, trailer, and PR readiness checks:**
    - Conventional commits carrying `[{{TICKET}}]`; first commit carries `Platforms tested:` and `Security reviewed:` trailers (`attest-trailers.sh`).
-   - PR body carries a complete `## Ticket coverage` section matching the Jira ticket (`JIRA_PROJECT_KEY=HIMMEL node "{{HIMMEL_DIR}}/scripts/jira/dist/index.js" get {{TICKET}}`), and a `RED → GREEN:` line for any code change.
+   - PR body carries a complete `## Ticket coverage` section matching the Jira ticket (`JIRA_PROJECT_KEY=HIMMEL node "{{HIMMEL_DIR}}/scripts/jira/dist/index.js" get {{TICKET}}`), and a `RED → GREEN:` line for any code change. Also read the PR body's `## User summary`. When a user could not understand it without the ticket, add a NO-GO line.
    - Changed or impacted test suites have real local pass evidence (`impacted-suites.sh --check` / `quiet-run.sh`), and `shellcheck` is clean on changed shell scripts.
    - Trust-path or guard changes are checked against `scripts/ci/ci-trust-paths.txt` and `scripts/ci/core-paths.txt` (including `release spec-check` when core paths are touched).
 4. **NO-GO discipline:**
