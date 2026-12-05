@@ -50,6 +50,14 @@
       "sample": "A worker N4992b has been parked 30 min by a classifier denial (PAUSE-RISK). Blocks: its ticket. Do: open the session in Remote Control, or run ack-denial.sh with the label"
     },
     {
+      "kind": "pr-poll-watchdog",
+      "class": "escalate",
+      "group": "errors",
+      "sender": "scripts/t3/pr-poll-watchdog.sh",
+      "pin": "_mba_send \"$chat\" \"$2\" pr-poll-watchdog",
+      "sample": "The station PR poller has stopped reporting. Blocks: PR transitions reaching the chiefs, who fall back to their own PR watches. Do: run systemctl --user status himmel-pr-poll.service, then restart it or register a successor chief"
+    },
+    {
       "kind": "monitor-chat-down",
       "class": "escalate",
       "group": "errors",

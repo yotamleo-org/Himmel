@@ -2720,6 +2720,33 @@ else
 fi
 rm -rf "$t"
 
+echo "== C125: the PR poller heartbeat and its watchdog timer =="
+t="$(mktemp -d -t himmel-doctor-c125.XXXXXX)" || exit 1; mkdir -p "$t/pp"
+# shellcheck disable=SC2016  # $1..$4 expand in the stub, not here
+printf '#!/bin/sh\n[ "$1" = --user ] && [ "$2" = is-enabled ] && [ "$3" = --quiet ] && [ "$4" = himmel-pr-poll-watchdog.timer ] && [ -f "%s/timer-on" ]\n' "$t" > "$t/systemctl"; chmod +x "$t/systemctl"
+c125_run() { PR_POLL_STATE_DIR="$t/pp" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --no-color --only C125 2>&1; }
+c125_hb() { printf '{"ts":%s,"cadence_s":%s}\n' "$1" "$2" > "$t/pp/heartbeat.json"; }
+out="$(c125_run)"
+if grepq "$out" -F 'INFO C125-pr-poll' && ! grepq "$out" -F 'WARN C125'; then pass "C125 not enabled -> INFO, no WARN"; else fail "C125 not enabled -> $(printf '%s' "$out" | head -4)"; fi
+: > "$t/pp/enabled"; : > "$t/timer-on"
+c125_hb "$(( $(date +%s) - 30 ))" 60
+out="$(c125_run)"
+if grepq "$out" -F 'OK   C125-pr-poll' && grepq "$out" -F 'OK   C125-pr-poll-watchdog'; then pass "C125 fresh heartbeat and enabled watchdog -> OK"; else fail "C125 healthy -> $(printf '%s' "$out" | head -5)"; fi
+c125_hb "$(( $(date +%s) - 200 ))" 60
+out="$(c125_run)"
+if grepq "$out" -F 'WARN C125-pr-poll' && grepq "$out" -E 'heartbeat is 20[0-9]s old'; then pass "C125 heartbeat older than 3 x cadence_s -> WARN"; else fail "C125 stale -> $(printf '%s' "$out" | head -5)"; fi
+c125_hb "$(( $(date +%s) - 200 ))" 120
+out="$(c125_run)"
+if grepq "$out" -F 'OK   C125-pr-poll:' && ! grepq "$out" -F 'WARN C125-pr-poll:'; then pass "C125 the 120 s cadence widens the limit to 360 s"; else fail "C125 cadence 120 -> $(printf '%s' "$out" | head -5)"; fi
+rm -f "$t/pp/heartbeat.json"
+out="$(c125_run)"
+if grepq "$out" -F 'WARN C125-pr-poll' && grepq "$out" -F 'missing or unreadable'; then pass "C125 missing heartbeat -> WARN"; else fail "C125 no heartbeat -> $(printf '%s' "$out" | head -5)"; fi
+c125_hb "$(( $(date +%s) - 10 ))" 60
+rm -f "$t/timer-on"
+out="$(c125_run)"
+if grepq "$out" -F 'WARN C125-pr-poll-watchdog' && grepq "$out" -F 'enable --now himmel-pr-poll-watchdog.timer'; then pass "C125 missing watchdog timer -> WARN with the enable command"; else fail "C125 no watchdog timer -> $(printf '%s' "$out" | head -5)"; fi
+rm -rf "$t"
+
 if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
     if [ "$(uname -s)" = Linux ]; then fail "11819 site 2: this Linux host's find has no -printf, which the C25 scan needs"; else echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"; fi
     if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

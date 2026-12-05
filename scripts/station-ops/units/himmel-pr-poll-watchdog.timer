@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel PR-transition poller watchdog, every 5 min
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=5s
+Unit=himmel-pr-poll-watchdog.service
+
+[Install]
+WantedBy=timers.target
