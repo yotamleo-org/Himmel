@@ -3290,8 +3290,8 @@ Options (any position):
                       root helper refresh)
 
 Every real, --check and --only run writes its full transcript to
-~/.himmel/logs/himmel-update-YYYYMMDD-HHMMSS.log (mode 0600, copied to
-himmel-update-latest.log) and prints that path first, and again on failure. --only prints the
+himmel-update-YYYYMMDD-HHMMSS.log in the logs folder under ~/.himmel (mode 0600,
+copied to himmel-update-latest.log) and prints that path first, and again on failure. --only prints the
 chosen step's output in full.
 
 Environment: HIMMEL_UPDATE_CHANNEL=stable|pre follows release tags instead of the
