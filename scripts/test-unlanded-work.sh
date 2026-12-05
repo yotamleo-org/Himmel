@@ -61,41 +61,46 @@ echo "$1 $2" >> "$d/calls.log"
 [ "$1" = api ] && [ "$2" = graphql ] || exit 1
 mode=$(cat "$d/mode" 2>/dev/null)
 [ "$mode" = fail ] && exit 1
-: > "$d/names.tmp"; : > "$d/oids.tmp"; : > "$d/query.tmp"
+names=""; oids=""; q=""
+nl='
+'
 while [ $# -gt 0 ]; do
     case "$1" in
         -f)
             case "$2" in
-                n[0-9]*=*) printf '%s\n' "$2" >> "$d/names.tmp"; printf '%s\n' "$2" >> "$d/args.log" ;;
-                o[0-9]*=*) printf '%s\n' "$2" >> "$d/oids.tmp" ;;
-                query=*) printf '%s\n' "${2#query=}" > "$d/query.tmp"; printf '%s\n' "${2#query=}" >> "$d/query.log" ;;
+                n[0-9]*=*) names="$names$2$nl"; printf '%s\n' "$2" >> "$d/args.log" ;;
+                o[0-9]*=*) oids="$oids$2$nl" ;;
+                query=*) q="${2#query=}"; printf '%s\n' "$q" >> "$d/query.log" ;;
             esac
             shift 2 ;;
         *) shift ;;
     esac
 done
 gql_validate() {
-    grep -qF 'query($owner:String!,$name:String!' "$3" || return 1
-    n=$(grep -c . "$1"); [ "$n" -gt 0 ] || return 1
-    [ "$n" = "$(grep -c . "$2")" ] || return 1
+    printf '%s\n' "$3" | grep -qF 'query($owner:String!,$name:String!' || return 1
+    n=$(printf '%s\n' "$1" | grep -c .); [ "$n" -gt 0 ] || return 1
+    [ "$n" = "$(printf '%s\n' "$2" | grep -c .)" ] || return 1
     while IFS= read -r l; do
+        [ -n "$l" ] || continue
         k=${l%%=*}; k=${k#n}
-        grep -qF "b$k:pullRequests(headRefName:\$n$k," "$3" || return 1
-        grep -qF "t$k:object(oid:\$o$k){" "$3" || return 1
-        grep -qF "\$o$k:GitObjectID!" "$3" || return 1
-        o=$(grep "^o$k=" "$2" | head -1); o=${o#o$k=}
+        printf '%s\n' "$3" | grep -qF "b$k:pullRequests(headRefName:\$n$k," || return 1
+        printf '%s\n' "$3" | grep -qF "t$k:object(oid:\$o$k){" || return 1
+        printf '%s\n' "$3" | grep -qF "\$o$k:GitObjectID!" || return 1
+        o=$(printf '%s\n' "$2" | grep "^o$k=" | head -1); o=${o#o$k=}
         printf '%s' "$o" | grep -qE '^[0-9a-f]{40}$' || return 1
-    done < "$1"
+    done <<GQLEOF
+$1
+GQLEOF
 }
-gql_validate "$d/names.tmp" "$d/oids.tmp" "$d/query.tmp" || exit 1
-grep -qF 'associatedPullRequests(first:10){pageInfo{hasNextPage}' "$d/query.tmp" || exit 1
+gql_validate "$names" "$oids" "$q" || exit 1
+printf '%s\n' "$q" | grep -qF 'associatedPullRequests(first:10){pageInfo{hasNextPage}' || exit 1
 case "$mode" in
     ratelimit) echo '{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}'; exit 0 ;;
     garbage) echo 'not json'; exit 0 ;;
     nulls) echo '{"data":{"repository":{"b0":null}}}'; exit 0 ;;
     empty) echo '{"data":{"repository":{}}}'; exit 0 ;;
 esac
-jq -n --slurpfile rows "$d/rows.json" --rawfile names "$d/names.tmp" --rawfile oids "$d/oids.tmp" --rawfile assoc "$d/assoc.tsv" --arg mode "$mode" '
+jq -n --slurpfile rows "$d/rows.json" --arg names "$names" --arg oids "$oids" --rawfile assoc "$d/assoc.tsv" --arg mode "$mode" '
     $rows[0] as $r
     | ($names | split("\n") | map(select(length > 0) | capture("^n(?<k>[0-9]+)=(?<v>.*)$"))) as $n
     | ($oids | split("\n") | map(select(length > 0) | capture("^o(?<k>[0-9]+)=(?<v>.*)$"))) as $o

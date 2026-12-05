@@ -86,21 +86,22 @@ while [ $# -gt 0 ]; do
     esac
 done
 gql_validate() {
-    grep -qF 'query($owner:String!,$name:String!' "$3" || return 1
-    n=$(grep -c . "$1"); [ "$n" -gt 0 ] || return 1
-    [ "$n" = "$(grep -c . "$2")" ] || return 1
+    printf '%s\n' "$3" | grep -qF 'query($owner:String!,$name:String!' || return 1
+    n=$(printf '%s\n' "$1" | grep -c .); [ "$n" -gt 0 ] || return 1
+    [ "$n" = "$(printf '%s\n' "$2" | grep -c .)" ] || return 1
     while IFS= read -r l; do
+        [ -n "$l" ] || continue
         k=${l%%=*}; k=${k#n}
-        grep -qF "b$k:pullRequests(headRefName:\$n$k," "$3" || return 1
-        grep -qF "t$k:object(oid:\$o$k){" "$3" || return 1
-        grep -qF "\$o$k:GitObjectID!" "$3" || return 1
-        o=$(grep "^o$k=" "$2" | head -1); o=${o#o$k=}
+        printf '%s\n' "$3" | grep -qF "b$k:pullRequests(headRefName:\$n$k," || return 1
+        printf '%s\n' "$3" | grep -qF "t$k:object(oid:\$o$k){" || return 1
+        printf '%s\n' "$3" | grep -qF "\$o$k:GitObjectID!" || return 1
+        o=$(printf '%s\n' "$2" | grep "^o$k=" | head -1); o=${o#o$k=}
         printf '%s' "$o" | grep -qE '^[0-9a-f]{40}$' || return 1
-    done < "$1"
+    done <<GQLEOF
+$1
+GQLEOF
 }
-d=$(dirname "$0")
-printf '%s' "$names" > "$d/v-names.tmp"; printf '%s' "$oids" > "$d/v-oids.tmp"; printf '%s\n' "$q" > "$d/v-query.tmp"
-gql_validate "$d/v-names.tmp" "$d/v-oids.tmp" "$d/v-query.tmp" || exit 1
+gql_validate "$names" "$oids" "$q" || exit 1
 jq -n --argjson r "$rows" --arg names "$names" --arg oids "$oids" '
     ($names | split("\n") | map(select(length > 0) | capture("^n(?<k>[0-9]+)=(?<v>.*)$"))) as $n
     | ($oids | split("\n") | map(select(length > 0) | capture("^o(?<k>[0-9]+)=(?<v>.*)$"))) as $o
