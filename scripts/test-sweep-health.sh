@@ -70,11 +70,55 @@ git -C "$REPO" update-ref refs/remotes/origin/main main
 
 STUB_DIR="$TMP_ROOT_UNIX/bin"
 mkdir -p "$STUB_DIR"
+cat > "$STUB_DIR/gql.sh" <<'GQL'
+#!/usr/bin/env bash
+rows="$(git for-each-ref --format='%(refname:short) %(objectname)' refs/heads/feat \
+    | jq -Rn '[inputs | split(" ") | {headRefName: .[0], number: 1, state: "MERGED", headRefOid: .[1], baseRefName: "main"}]')"
+names=""; oids=""; q=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -f) case "$2" in
+                n[0-9]*=*) names="$names$2"$'\n' ;;
+                o[0-9]*=*) oids="$oids$2"$'\n' ;;
+                query=*) q="${2#query=}" ;;
+            esac; shift 2 ;;
+        *) shift ;;
+    esac
+done
+gql_validate() {
+    printf '%s\n' "$3" | grep -qF 'query($owner:String!,$name:String!' || return 1
+    n=$(printf '%s\n' "$1" | grep -c .); [ "$n" -gt 0 ] || return 1
+    [ "$n" = "$(printf '%s\n' "$2" | grep -c .)" ] || return 1
+    while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        k=${l%%=*}; k=${k#n}
+        printf '%s\n' "$3" | grep -qF "b$k:pullRequests(headRefName:\$n$k," || return 1
+        printf '%s\n' "$3" | grep -qF "t$k:object(oid:\$o$k){" || return 1
+        printf '%s\n' "$3" | grep -qF "\$o$k:GitObjectID!" || return 1
+        o=$(printf '%s\n' "$2" | grep "^o$k=" | head -1); o=${o#o$k=}
+        printf '%s' "$o" | grep -qE '^[0-9a-f]{40}$' || return 1
+    done <<GQLEOF
+$1
+GQLEOF
+}
+gql_validate "$names" "$oids" "$q" || exit 1
+jq -n --argjson r "$rows" --arg names "$names" --arg oids "$oids" '
+    ($names | split("\n") | map(select(length > 0) | capture("^n(?<k>[0-9]+)=(?<v>.*)$"))) as $n
+    | ($oids | split("\n") | map(select(length > 0) | capture("^o(?<k>[0-9]+)=(?<v>.*)$"))) as $o
+    | {data: {repository: ([$n[] | . as $x
+          | ($o | map(select(.k == $x.k))[0].v) as $sha
+          | {key: "b\($x.k)", value: {pageInfo: {hasNextPage: false}, nodes: [$r[] | select(.headRefName == $x.v)]}},
+            {key: "t\($x.k)", value: {associatedPullRequests: {pageInfo: {hasNextPage: false}, nodes: [$r[] | select(.headRefOid == $sha)]}}}] | from_entries)}}'
+GQL
 cat > "$STUB_DIR/gh" <<STUB
 #!/usr/bin/env bash
 args="\$*"
 if echo "\$args" | grep -q "auth status"; then exit 0; fi
 if echo "\$args" | grep -q "repo view"; then echo "owner/repo"; exit 0; fi
+if echo "\$args" | grep -q "api graphql"; then
+    [ -f "$STUB_DIR/pr-list-fail" ] && exit 1
+    exec bash "$STUB_DIR/gql.sh" "\$@"
+fi
 if echo "\$args" | grep -q "api --paginate repos/owner/repo/pulls"; then
     [ -f "$STUB_DIR/api-fail" ] && exit 1
     while IFS=' ' read -r branch sha; do
