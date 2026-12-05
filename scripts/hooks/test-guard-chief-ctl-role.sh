@@ -197,6 +197,17 @@ run "split quote in an override name" deny "$C" "env CHIEF_CTL_ROLE_''OK=1 chief
 run "split quote in the token override name" deny "$C" "HIMMEL_CP_TOKEN_''FILE=/x chief-ctl.sh halt" HIMMEL_CP_TOKEN_FILE="$TOKEN"
 run "split quote in the succeed argument" deny "$C" "chief-target.sh register --chief c --succeed-token-''file /x" HIMMEL_CP_TOKEN_FILE="$TOKEN"
 
+echo "TEST: ANSI-C, locale and continuation spellings are read as the plain name"
+run "ANSI-C empty quote in the name" deny "$W" $'chief-$\'\'target.sh register --chief c --primary'
+run "ANSI-C quoted letters in the name" deny "$W" $'chief-$\'target\'.sh register --chief c --primary'
+run "ANSI-C hex escape in the name" deny "$W" $'chief-$\'\\x74\'arget.sh register --chief c --primary'
+run "ANSI-C octal escape in the name" deny "$W" $'chief-$\'\\164\'arget.sh register --chief c --primary'
+run "locale quote in the name" deny "$W" 'chief-$""target.sh register --chief c --primary'
+run "backslash-newline inside the name" deny "$W" $'chief-tar\\\nget.sh register --chief c --primary'
+run "ANSI-C empty quote in an override name" deny "$C" $'env CHIEF_CTL_ROLE_$\'\'OK=1 chief-ctl.sh halt' HIMMEL_CP_TOKEN_FILE="$TOKEN"
+run "ANSI-C hex escape in an override name" deny "$C" $'env CHIEF_CTL_ROLE_$\'\\x4f\'K=1 chief-ctl.sh halt' HIMMEL_CP_TOKEN_FILE="$TOKEN"
+run "ANSI-C quote in an unrelated command" allow "$W" $'echo $\'a\\tb\''
+
 echo "TEST: mutants the judge found alive"
 mkdir -p "$TMP/stub"
 printf '#!/bin/sh\nexit 1\n' > "$TMP/stub/python3" || exit 1
@@ -225,5 +236,5 @@ for _ in 1 2; do shallow="$(printf 'eval %q' "$shallow")"; done
 run "shallow nesting of a read verb is allowed" allow "$W" "$shallow"
 
 echo
-echo "test summary:$PASS passed, $FAIL failed"
+echo "test summary: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

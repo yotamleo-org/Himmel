@@ -40,7 +40,7 @@ fi
 plain="${input//[\'\"\\]/}"
 case "$plain" in
     *chief-ctl*|*chief-target*|*chief.sh*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*) ;;
-    *) case "$input" in *'\u'*) ;; *) exit 0 ;; esac ;;
+    *) case "$input" in *'\u'*|*"\$'"*|*'$\"'*|*'\\\n'*) ;; *) exit 0 ;; esac ;;
 esac
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -58,6 +58,22 @@ NAMES = re.compile(r"chief-ctl|chief-target|chief\.sh")
 OVERRIDE = re.compile(r"(^|[\s;&|(`'\"{])(HIMMEL_CP_TOKEN_FILE|CHIEF_CTL_ROLE_OK)\+?=")
 DYNAMIC = re.compile(r"[$`]")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+ANSI = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
+
+
+def ansi(m):
+    s = re.sub(r"\\c(.)", lambda x: chr(ord(x.group(1)) & 31), m.group(1))
+    try:
+        s = s.encode("latin-1", "backslashreplace").decode("unicode_escape")
+    except (UnicodeError, ValueError):
+        pass
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def normalize(cmd):
+    cmd = cmd.replace("\\\n", "")
+    cmd = ANSI.sub(ansi, cmd)
+    return cmd.replace('$"', '"')
 
 
 def deny(msg):
@@ -224,6 +240,7 @@ def main():
     cmd = ti.get("command") if isinstance(ti, dict) else None
     if not isinstance(cmd, str):
         deny("the hook input has no command string (fail closed)")
+    cmd = normalize(cmd)
     plain = re.sub(r"['\"\\]", "", cmd)
     if "--succeed-token-file" in plain:
         deny("--succeed-token-file is passed only by chief.sh itself, never typed in a command")
