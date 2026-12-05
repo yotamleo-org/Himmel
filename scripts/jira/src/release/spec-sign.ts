@@ -749,7 +749,9 @@ export function specCheck(env: Record<string, string | undefined>, keys: string[
     try {
       const own = issues?.get(k)?.parent;
       const parent = opts.inheritParent && own && own !== k ? own : parentOf(issues?.get(k));
-      const candidates = newestOf.map((newest) => newest(k) ?? (parent ? newest(parent) : undefined))
+      const subtaskParent = parentOf(issues?.get(k)) !== null;
+      const candidates = newestOf.map((newest, i) => newest(k)
+        ?? (parent && (kinds[i] === 'spec' || !opts.inheritParent || subtaskParent) ? newest(parent) : undefined))
         .filter((r): r is ReleaseRecord => !!r?.spec_path);
       if (!candidates.length) {
         answer.set(k, { missing: `no spec-review record for ${k}` });

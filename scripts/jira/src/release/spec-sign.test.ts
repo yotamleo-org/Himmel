@@ -2862,6 +2862,17 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
         expect(inherit(['K-2'], m)).toEqual([`SPEC ok K-2 ${p} ${r.id}`]);
       });
 
+      it('a Task child never inherits a parent spec-review row, which is no signature; a Sub-task child still does', () => {
+        declared();
+        const f = rspec();
+        review(sctx(), f, [critic(f.spec, 'SPEC CLEAN')]);
+        const m = mirror([['K-2', 'Epic'], ['K-3', 'Task', 'K-2'], ['K-4', 'Sub-task', 'K-2']]);
+        const both = { kinds: ['spec', 'spec-review'] as const, inheritParent: true };
+        const lines = (keys: string[]) => specCheck(specEnv(), keys, m, { ...both, kinds: [...both.kinds] }).lines;
+        expect(lines(['K-3'])).toEqual(['NO-SPEC K-3']);
+        expect(lines(['K-4'])).toEqual([expect.stringMatching(/^SPEC ok K-4 /)]);
+      });
+
       it('the core-check command reads a chief-signed parent spec for a grandfathered Task child, and a child marked operator-only still needs the operator', async () => {
         declared();
         for (const [k, v] of Object.entries(specEnv())) vi.stubEnv(k, v);
