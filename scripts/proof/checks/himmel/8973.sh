@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# expires: 2026-12-17
+# needs: station
+merge=1795687254
+class="error/Bash:no-such-file"
+ledger="$HOME/.himmel/leg-failures.jsonl"
+command -v jq >/dev/null 2>&1 || { echo "no jq on this station"; exit 2; }
+[ -f "$ledger" ] || { echo "no failure ledger at $ledger"; exit 2; }
+day=86400
+end=$(( $(date -u +%s) / day * day ))
+start=$(( end - 7 * day ))
+mday=$(( merge / day * day ))
+iso() { jq -nr --argjson e "$1" '$e | todate'; }
+[ "$start" -ge $(( mday + day )) ] || { echo "the 7 days ending $(iso "$end") are not all after the merge day $(iso "$mday"): not yet"; exit 2; }
+res="$(jq -nc --arg c "$class" --argjson ps "$start" --argjson pe "$end" --argjson bs $(( mday - 7 * day )) --argjson be "$mday" '
+    reduce inputs as $r ({pre: 0, post: 0, newest: ""};
+        (if ($r.ts // "") > .newest then .newest = $r.ts else . end)
+        | if $r.class == $c then
+            (($r.last_ts // 0) / 1000) as $t
+            | if $t >= $ps and $t < $pe then .post += ($r.count // 0)
+              elif $t >= $bs and $t < $be then .pre += ($r.count // 0) else . end
+          else . end)' "$ledger")" || { echo "cannot read the failure ledger"; exit 2; }
+pre="$(jq -r '.pre' <<< "$res")"
+post="$(jq -r '.post' <<< "$res")"
+newest="$(jq -r '.newest' <<< "$res")"
+if [[ "$newest" < "$(iso $(( end - day )))" ]]; then
+    echo "the ledger's newest row ($newest) is older than the last day of the window: not yet"
+    exit 2
+fi
+echo "$class: $post in the 7 days from $(iso "$start") (after the merge), $pre in the 7 days before the merge day"
+[ "$pre" -gt 0 ] || { echo "no count before the merge: no baseline to compare"; exit 2; }
+[ $(( post * 100 )) -le $(( pre * 70 )) ] || exit 1
+echo "the 7-day count is at most 70 percent of the 7 days before"
+exit 0
