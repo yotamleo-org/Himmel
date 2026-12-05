@@ -60,6 +60,7 @@ export function serve(input, output, sources = {}) {
         let request;
         try {
           request = JSON.parse(line);
+          if (request === null || typeof request !== 'object') throw new TypeError('request');
         } catch {
           output.write(`${JSON.stringify({ id: null, answer: { refuse: true, reason: 'frame-invalid' } })}\n`);
           continue;

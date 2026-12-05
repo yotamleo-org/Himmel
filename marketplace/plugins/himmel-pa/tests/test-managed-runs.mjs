@@ -4,12 +4,14 @@ import { chmodSync, existsSync, readFileSync, symlinkSync, writeFileSync, mkdirS
 import * as realFs from 'node:fs';
 import { userInfo } from 'node:os';
 import { join, dirname } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { OWNER_UID, SRC, makeRun, makeWorld, sleep, standardWorld } from './fixtures/world.mjs';
 
 const mr = await import(`${SRC}managed-runs.mjs`);
 const { managedPaths } = await import(`${SRC}paths.mjs`);
+const { serve } = await import(`${SRC}resolver.mjs`);
 const HARNESS = join(dirname(fileURLToPath(import.meta.url)), 'writer-harness.mjs');
 
 const ROW_KEYS = ['runId', 'role', 'logicalName', 'generation', 'predecessorRunId', 'parentRunId', 't3', 'provider', 'lastProcess', 'state', 'stateReason', 'registeredAt', 'updatedAt'].sort();
@@ -619,4 +621,19 @@ test('the suite refuses a fixture path under a real directory', async () => {
   const { refuseRealPaths } = await import('./fixtures/world.mjs');
   const real = join(userInfo().homedir, '.claude');
   assert.throws(() => refuseRealPaths({ sessionsDir: real }), /real directory/);
+});
+
+test('G1 the resolver answers a JSON null line as an invalid frame and keeps serving', async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let text = '';
+  output.on('data', (chunk) => { text += chunk; });
+  const done = serve(input, output, { env: {} });
+  input.write('null\n');
+  input.write('{"id":7,"verb":"nope"}\n');
+  input.end();
+  await done;
+  const lines = text.trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(lines[0], { id: null, answer: { refuse: true, reason: 'frame-invalid' } });
+  assert.deepEqual(lines[1], { id: 7, answer: { refuse: true, reason: 'unknown-verb' } });
 });
