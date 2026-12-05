@@ -140,6 +140,51 @@ if [ "$?" -ne 2 ]; then
     printf 'FAIL: --counts with --json must exit 2\n' >&2
     fails=$((fails + 1))
 fi
+sqlite3 "$T3_CTX_DB" <<'SQL' || exit 1
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT, completed_at TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, run_id TEXT, type TEXT, payload_json TEXT);
+UPDATE orchestration_v2_projection_threads SET archived_at = NULL WHERE thread_id = 't7';
+INSERT INTO orchestration_v2_projection_runs VALUES
+  ('run:t2:3', 't2', 3, 'failed', '2026-12-02T01:00:00Z'),
+  ('run:t3:4', 't3', 4, 'failed', '2026-12-02T02:00:00Z'),
+  ('run:t3:5', 't3', 5, 'completed', '2026-12-02T03:00:00Z'),
+  ('run:t5:1', 't5', 1, 'failed', '2026-12-02T04:00:00Z'),
+  ('run%3A:t7:2', 't7', 2, 'failed', '2026-12-02T05:00:00Z');
+INSERT INTO orchestration_v2_projection_turn_items VALUES
+  ('i1', 'run:t2:3', 'error', '{"failure":{"class":"usage_limit","code":"api_error_429","resetAt":"2026-12-03T04:00:00.000Z","message":"SECRET text"}}'),
+  ('i2', 'run:t3:4', 'error', '{"failure":{"class":"provider_error","message":"SECRET text"}}'),
+  ('i3', 'run:t3:5', 'error', '{"failure":{"class":"provider_error","code":"x"}}'),
+  ('i4', 'run:t5:1', 'error', '{"failure":{"class":"bad class\ttab","code":"ok-1","resetAt":"soon"}}'),
+  ('i5', 'run%3A:t7:2', 'error', '{"failure":{"class":"transport_error","code":"oom_kill"}}');
+SQL
+printf '%s\n' '{"workers":[{"t3_thread":"t2"},{"t3_thread":"t3"},{"t3_thread":"t5"},{"t3_thread":"t7"},{"t3_thread":"foreign-1"}]}' > "$T3_SEND_PROJECT/chief.fleet.json" || exit 1
+rows=$(bash "$HERE/thread-context-table.sh" --doc "$T3_SEND_PROJECT/chief.md" --failed) || rows=""
+want=$'ACME-1\tt2\tr3\tusage_limit\tapi_error_429\t2026-12-03T04:00:00.000Z\nACME-1\tt3\tr4\tprovider_error\t-\t-\nACME-1\tt5\tr1\t-\tok-1\t-\nACME-1\tt7\tr2\ttransport_error\toom_kill\t-'
+if [[ "$rows" != "$want" ]]; then
+    printf '%s\n' "$rows" >&2
+    printf 'FAIL: --failed must print one enum-only row per failed run of an owned thread\n' >&2
+    fails=$((fails + 1))
+fi
+if grep -q SECRET <<<"$rows"; then
+    printf 'FAIL: --failed leaked message text\n' >&2
+    fails=$((fails + 1))
+fi
+sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET archived_at = '2026-12-03' WHERE thread_id = 't2'" || exit 1
+rows=$(bash "$HERE/thread-context-table.sh" --doc "$T3_SEND_PROJECT/chief.md" --failed) || rows=""
+if grep -q $'\tt2\t' <<<"$rows"; then
+    printf 'FAIL: --failed listed a settled thread\n' >&2
+    fails=$((fails + 1))
+fi
+bash "$HERE/thread-context-table.sh" --failed > "$work/rows" 2> "$work/stats"
+if [ "$?" -ne 2 ]; then
+    printf 'FAIL: --failed without --doc must exit 2\n' >&2
+    fails=$((fails + 1))
+fi
+T3_CTX_DB="$work/no-such.db" bash "$HERE/thread-context-table.sh" --doc "$T3_SEND_PROJECT/chief.md" --failed > "$work/rows" 2> "$work/stats"
+if [ "$?" -ne 3 ]; then
+    printf 'FAIL: --failed with no database must exit 3\n' >&2
+    fails=$((fails + 1))
+fi
 tok="ghp_$(printf 'q%.0s' $(seq 1 36))"
 bash "$HERE/thread-context-table.sh" --json --doc "$T3_SEND_PROJECT/chief.md" --manifest "$work/$tok.fleet.json" > "$work/rows" 2> "$work/stats"
 if [ "$?" -ne 2 ] || grep -q "$tok" "$work/stats" || ! grep -q '\[REDACTED\]' "$work/stats"; then
