@@ -558,4 +558,51 @@ if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode impacted' && grepq "$out" -x 'suite 
 else fail "IS28: added row: rc=$rc out: $out"; fi
 rm -rf "$TB"
 
+MB="$(fixture_mktemp_dir)" || exit 1
+(
+  cd "$MB" && git init -q && git config user.email t@e && git config user.name t \
+    && mkdir -p scripts/ci scripts/cr docs \
+    && cp "$SEL_SRC" scripts/ci/impacted-selection.sh \
+    && cp "$SRC_ROOT/scripts/cr/impacted-suites.sh" "$SRC_ROOT/scripts/cr/anchor-handoff.sh" scripts/cr/ \
+    && printf '# fixture trust list\n\n^scripts/ci/\n' > scripts/ci/ci-trust-paths.txt \
+    && printf '# doc\n' > docs/note.md && printf '# doc\n' > docs/other.md \
+    && git add -A && git commit -q -m stale \
+    && git branch stale && git branch pr-docs && git branch pr-trust && git branch pr-forge \
+    && printf '# main moved\n' >> scripts/ci/ci-trust-paths.txt && git commit -q -am "main advances a trust path" \
+    && git update-ref refs/remotes/origin/main HEAD \
+    && git checkout -q pr-docs && printf '# edit\n' >> docs/note.md && git commit -q -am "docs" \
+    && git checkout -q -b m-docs refs/remotes/origin/main && git merge -q --no-ff -m merge pr-docs \
+    && git checkout -q pr-trust && printf '# edit\n' > scripts/ci/extra.txt && git add -A && git commit -q -m "trust" \
+    && git checkout -q -b m-trust refs/remotes/origin/main && git merge -q --no-ff -m merge pr-trust \
+    && git checkout -q pr-forge && printf '# forged\n' >> scripts/ci/ci-trust-paths.txt && git commit -q -am "forged parent" \
+    && git checkout -q -b pr-forge-docs stale && printf '# edit\n' >> docs/note.md && git commit -q -am "docs" \
+    && git checkout -q pr-forge && git merge -q --no-ff -m merge pr-forge-docs && git branch m-forge \
+    && git checkout -q -b pr-oct stale && printf '# edit\n' >> docs/other.md && git commit -q -am "oct docs" \
+    && git checkout -q -b m-oct refs/remotes/origin/main && git merge -q --no-ff -m merge pr-docs pr-oct
+) || exit 1
+MB_STALE=$(git -C "$MB" rev-parse stale)
+msel() { (cd "$MB" && env -u SUITE_TIER_MODE bash scripts/ci/impacted-selection.sh "$MB_STALE" "$1" 2>&1); }
+
+out=$(msel m-docs); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode impacted' && grepq "$out" -x 'changed docs/note.md' \
+   && ! grepq "$out" -x 'changed scripts/ci/ci-trust-paths.txt'; then
+  pass "IS29: a stale base with a merge head diffs against the merge's first parent"
+else fail "IS29: stale base: rc=$rc out: $out"; fi
+
+out=$(msel m-trust); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full' && grepq "$out" '^reason trust-path: '; then
+  pass "IS29: a genuine trust-path PR behind a stale base is still full"
+else fail "IS29: trust PR: rc=$rc out: $out"; fi
+
+out=$(msel m-forge); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full'; then
+  pass "IS29: a merge head whose first parent is off the default branch stays full"
+else fail "IS29: forged parent: rc=$rc out: $out"; fi
+
+out=$(msel m-oct); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full'; then
+  pass "IS29: an octopus merge head keeps the given base and stays full"
+else fail "IS29: octopus: rc=$rc out: $out"; fi
+rm -rf "$MB"
+
 rst_tally
