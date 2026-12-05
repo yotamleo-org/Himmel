@@ -45,7 +45,7 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
 ## Antigravity profile instances
 
 One `providerInstances.antigravity_<profile>` entry per profile that
-`scripts/t3/antigravity-profiles.sh --list` names,
+`scripts/t3/antigravity-profiles.sh --list` names (see `docs/internals/t3-antigravity-profiles.md`),
 only when that profile's home is ready:
 
 ```json
@@ -77,7 +77,8 @@ the Claude entries go ahead.
   (`plugin-profiles.mjs`). The script sources `scripts/lib/chokepoint-seam-guard.sh` first: on the anchor
   checkout, in a session with a Claude ancestor, one that differs from the session's launch environment
   exits 96. `T3CODE_HOME` (set here per call for `antigravity-profiles.sh`) and the operator opt-in
-  `T3_PI_BUILTIN_RELAY` are not registered.
+  `T3_PI_BUILTIN_RELAY` are not registered; the threat model and the accepted ceiling are in
+  `docs/internals/t3-antigravity-profiles.md` ("The seams are fenced").
 - Run `antigravity-profiles.sh --apply` first: T3 starts an instance the moment it is in its settings, and
   a home that `--check` has not passed has no himmel hooks. The operator runs it, on the live home.
 
