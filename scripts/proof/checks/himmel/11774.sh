@@ -9,10 +9,10 @@ bash "$owe" list --bucket "$PROOF_BUCKET" --all > "$all" || { echo "owe.sh list 
 bash "$owe" list --bucket "$PROOF_BUCKET" > "$open" || { echo "owe.sh list failed"; exit 2; }
 row="$(awk -F '\t' '$1 == "o987"' "$all")"
 [ -n "$row" ] || { echo "row o987 is not in the owed ledger"; exit 2; }
-awk -F '\t' '$1 == "o987" { found = 1 } END { exit !found }' "$open"
-case $? in
-    0) echo "row o987 is still open: it has no closing key to read"; exit 2 ;;
-    1) ;;
+state="$(awk -F '\t' '$1 == "o987" { found = 1 } END { print found ? "open" : "closed" }' "$open")" || { echo "could not read the open rows"; exit 2; }
+case "$state" in
+    open) echo "row o987 is still open: it has no closing key to read"; exit 2 ;;
+    closed) ;;
     *) echo "could not read the open rows"; exit 2 ;;
 esac
 key="$(printf '%s\n' "$row" | cut -f4)"
