@@ -39,10 +39,16 @@ function callerClass(policy, caller) {
   return 'unknown';
 }
 
-const CONDITIONS = ['callerClass', 'harnessComplete', 'anyTag', 'trigger', 'triggerIn', 'toIn', 'writeState', 'writeStateNot', 'stepsAtLeast', 'stepNamed'];
+const ACTIONS = { A: 'fail_closed', B: 'auto_escalate', C: 'ask' };
+const CONDITIONS = {
+  callerClass: 'string', harnessComplete: 'boolean', anyTag: 'array', trigger: 'string', triggerIn: 'array',
+  toIn: 'array', writeState: 'array', writeStateNot: 'array', stepsAtLeast: 'number', stepNamed: 'boolean',
+};
+const typeOk = (v, type) => (type === 'array' ? Array.isArray(v) && v.every(x => typeof x === 'string') : typeof v === type);
 
 function matches(when, ctx) {
-  for (const key of Object.keys(when)) if (!CONDITIONS.includes(key)) throw new Error(`unknown condition ${key}`);
+  if (when === null || typeof when !== 'object' || Array.isArray(when)) throw new Error('rule has no when object');
+  for (const [key, value] of Object.entries(when)) if (!(key in CONDITIONS) || !typeOk(value, CONDITIONS[key])) throw new Error(`bad condition ${key}`);
   const has = (k) => when[k] !== undefined;
   if (has('stepNamed') && ctx.stepNamed !== when.stepNamed) return false;
   if (has('callerClass') && ctx.callerClass !== when.callerClass) return false;
@@ -53,13 +59,14 @@ function matches(when, ctx) {
   if (has('toIn') && !when.toIn.includes(ctx.to)) return false;
   if (has('writeState') && !when.writeState.includes(ctx.writeState)) return false;
   if (has('writeStateNot') && when.writeStateNot.includes(ctx.writeState)) return false;
-  if (has('stepsAtLeast') && ctx.steps < when.stepsAtLeast) return false;
+  if (has('stepsAtLeast') && ctx.steps() < when.stepsAtLeast) return false;
   return true;
 }
 
-export function decide(policy, request, harness, steps) {
+export function decide(policy, request, harness, stepCount) {
+  const steps = typeof stepCount === 'function' ? stepCount : () => stepCount;
   const touches = request.touches ?? [];
-  const named = (v) => typeof v === 'string' && v !== '';
+  const named = (v) => typeof v === 'string' && v.trim() !== '';
   const ctx = {
     stepNamed: named(request.from) && named(request.to) && request.from !== request.to,
     callerClass: callerClass(policy, request.caller),
@@ -71,8 +78,8 @@ export function decide(policy, request, harness, steps) {
     steps,
   };
   const rule = policy.rules.find(r => matches(r.when, ctx));
-  if (!rule || !['fail_closed', 'auto_escalate', 'ask'].includes(policy.actions[rule.tier])) throw new Error('policy has no valid action');
-  return { tier: rule.tier, action: policy.actions[rule.tier], ruleId: rule.id, reason: rule.reason };
+  if (!rule || !(rule.tier in ACTIONS)) throw new Error('policy has no valid action');
+  return { tier: rule.tier, action: ACTIONS[rule.tier], ruleId: rule.id, reason: rule.reason };
 }
 
 function stepsUsed(request, ledgerPath) {
@@ -122,7 +129,7 @@ export function escalate(request, opts = {}) {
     try {
       const policy = loadPolicy(opts.policyPath);
       const harness = { complete: harnessComplete(request.harness, opts.harnessDir ?? HARNESS_DIR) };
-      d = decide(policy, request, harness, stepsUsed(request, ledgerPath));
+      d = decide(policy, request, harness, () => stepsUsed(request, ledgerPath));
     } catch (e) {
       d = e.ledger
         ? { tier: 'C', action: 'ask', ruleId: 'C-ledger-unreadable', reason: 'the ledger could not be read, so the step count is unknown' }

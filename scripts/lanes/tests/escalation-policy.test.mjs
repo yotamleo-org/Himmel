@@ -232,13 +232,24 @@ test('an unreadable ledger asks rather than counting zero steps', () => {
   assert.equal(out.ruleId, 'C-ledger-unreadable');
 });
 
+test('an unreadable ledger never preempts a tier A refusal', () => {
+  const env = fresh();
+  mkdirSync(env.ledgerPath, { recursive: true });
+  const at = (over) => escalate(req(over), { ledgerPath: env.ledgerPath });
+  assert.equal(at({ caller: 'worker' }).ruleId, 'A-worker-self-escalation');
+  assert.equal(at({ caller: 'judge' }).ruleId, 'A-readonly-role');
+  assert.equal(at({ harness: 'cursor' }).ruleId, 'A-harness-incomplete');
+  assert.equal(at({ touches: ['salus-phi'] }).ruleId, 'A-restricted-corpus');
+  assert.equal(at({ trigger: 'something-new' }).ruleId, 'C-unclassified');
+});
+
 test('the MCP fallback goes only to t3-send.sh', () => {
   const bad = run({ trigger: 'mcp-fallback', writeState: 'none', from: 'mcp', to: 'curl' });
   assert.equal(bad.out.ruleId, 'C-unclassified');
 });
 
 test('a Tier B step must name a from and a different to', () => {
-  for (const over of [{ from: undefined }, { to: undefined }, { from: 'auto', to: 'auto' }, { from: '' }]) {
+  for (const over of [{ from: undefined }, { to: undefined }, { from: 'auto', to: 'auto' }, { from: '' }, { from: '  ' }]) {
     assert.equal(run(over).out.ruleId, 'C-unclassified', JSON.stringify(over));
   }
 });
@@ -260,6 +271,11 @@ test('a malformed policy fails closed: unknown condition, unknown tier, no catch
   };
   assert.equal(bad(p => { p.rules.find(r => r.id === 'B-mode-step-up').when.harnessComplet = true; }).ruleId, 'A-policy-unreadable');
   assert.equal(bad(p => { p.rules.find(r => r.id === 'B-mode-step-up').tier = 'Z'; }).ruleId, 'A-policy-unreadable');
+  const badWhen = (when) => bad(p => { p.rules.find(r => r.id === 'B-mode-step-up').when = when; });
+  assert.equal(badWhen({ trigger: 'mode-step-up', toIn: 'auto' }).ruleId, 'A-policy-unreadable');
+  assert.equal(badWhen({ trigger: 'mode-step-up', harnessComplete: 'true' }).ruleId, 'A-policy-unreadable');
+  assert.equal(badWhen(null).ruleId, 'A-policy-unreadable');
+  assert.equal(badWhen([]).ruleId, 'A-policy-unreadable');
   assert.equal(bad(p => { p.rules.pop(); p.rules = p.rules.filter(r => r.tier !== 'B'); }).action, 'fail_closed');
 });
 

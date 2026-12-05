@@ -1,6 +1,5 @@
 {
   "version": 1,
-  "actions": { "A": "fail_closed", "B": "auto_escalate", "C": "ask" },
   "callers": {
     "dispatcher": ["chief", "dispatcher"],
     "readOnly": ["judge", "critic", "read-only"],

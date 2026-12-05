@@ -167,7 +167,9 @@ wins), appends one row to the ledger, and returns `{tier, action, ruleId, reason
 | C | `ask` | `writeState: "unknown"`; an `mcp-fallback` without `writeState: "none"`; a `cross-project` touch; a second step once the one-step cap is spent; a ledger that cannot be read; any request no rule classifies; a Tier B step whose ledger row cannot be written. |
 
 Request fields: `threadId` (required), `ticket`, `caller` (`chief`, `dispatcher`, `worker`, `judge`, `critic`,
-`read-only`), `harness` (a registry id); `touches` is a list of strings, anything else is an invalid request; the dispatcher fills caller, thread, harness and `touches` from its own context, never from a worker's say-so, `trigger`, `from`, `to`, `touches[]`, `writeState`, `stepsTaken`.
+`read-only`), `harness` (a registry id), `trigger`, `from`, `to`, `touches[]` (strings; anything else is an invalid
+request), `writeState`, `stepsTaken`. The dispatcher fills caller, thread, harness and `touches` from its own
+context, never from a worker's say-so.
 The CLI `node scripts/lanes/escalation-policy.mjs <request.json>` prints the decision and exits 0 for
 `auto_escalate`, 3 for `ask`, 4 for `fail_closed`, 2 for unreadable input.
 
