@@ -88,6 +88,7 @@ gql_validate() {
     done < "$1"
 }
 gql_validate "$d/names.tmp" "$d/oids.tmp" "$d/query.tmp" || exit 1
+grep -qF 'associatedPullRequests(first:10){pageInfo{hasNextPage}' "$d/query.tmp" || exit 1
 case "$mode" in
     ratelimit) echo '{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}'; exit 0 ;;
     garbage) echo 'not json'; exit 0 ;;

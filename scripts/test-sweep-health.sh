@@ -98,7 +98,9 @@ gql_validate() {
         printf '%s' "$o" | grep -qE '^[0-9a-f]{40}$' || return 1
     done < "$1"
 }
-gql_validate <(printf '%s' "$names") <(printf '%s' "$oids") <(printf '%s\n' "$q") || exit 1
+d=$(dirname "$0")
+printf '%s' "$names" > "$d/v-names.tmp"; printf '%s' "$oids" > "$d/v-oids.tmp"; printf '%s\n' "$q" > "$d/v-query.tmp"
+gql_validate "$d/v-names.tmp" "$d/v-oids.tmp" "$d/v-query.tmp" || exit 1
 jq -n --argjson r "$rows" --arg names "$names" --arg oids "$oids" '
     ($names | split("\n") | map(select(length > 0) | capture("^n(?<k>[0-9]+)=(?<v>.*)$"))) as $n
     | ($oids | split("\n") | map(select(length > 0) | capture("^o(?<k>[0-9]+)=(?<v>.*)$"))) as $o
