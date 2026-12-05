@@ -6,7 +6,7 @@
 # Temp git repo + real worktrees + a stub gh whose PR listing honours
 # state=open. Pattern follows scripts/test-clean-only.sh.
 set -uo pipefail
-unset HIMMEL_WORKTREE_CEILING HIMMEL_WORKTREE_ALARM
+unset HIMMEL_WORKTREE_CEILING HIMMEL_WORKTREE_ALARM RUN_REPO
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -434,12 +434,12 @@ all_intact() {
 only_one_gone() {
     local gone
     gone=$(comm -23 <(printf '%s\n' "$listed_before" | sort) <(printf '%s\n' "$listed_after" | sort) | grep -c .)
-    [ "$gone" -le 1 ]
+    [ "$gone" -eq 1 ]
 }
 expect "11: the sweep says it stopped on its time bound" "$out" grepq "$out" -F "time budget of 0s reached"
 expect "11: no tree is partial or failed" "$out" grepq "$out" -E "0 partial, [0-9]+ skipped, 0 failed"
-expect "11: at most one tree was removed" "$out" only_one_gone
-expect "11: the registered list shrank by no more than one" "$out" test "$live_after" -ge $((live_before - 1))
+expect "11: exactly one tree was removed" "$out" only_one_gone
+expect "11: the registered list shrank by exactly one" "$out" test "$live_after" -eq $((live_before - 1))
 expect "11: the last tree in line was left alone by the prune loop" "$out" is_dir "$WT_B11B"
 expect "11: every registered worktree is whole" "$out" all_intact
 expect "11: the complete prior stuck row of an unvisited tree survives" "$out" test "$(grep -F '/unvisited/tree' "$STUCK_TSV" 2>/dev/null)" = "$(printf '/unvisited/tree\t111\t2\told reason')"
