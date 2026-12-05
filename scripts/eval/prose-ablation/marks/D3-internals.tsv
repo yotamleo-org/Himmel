@@ -94,7 +94,7 @@ docs/internals/jira-plugin.md	**Ticket home.** `create` refuses a Task, Story or
 docs/internals/jira-plugin.md	**Sector from the title.** With no `--sector`, a title that	`edit-batch`.	11	811	6fbd69485b6e	scripts/jira/src/plain-block.ts titleSector; scripts/jira/empty-sector-check.sh
 docs/internals/jira-plugin.md	**Sector is opt-in.** The field is a custom Jira field, so i	`scripts/jira/src/commands/sector.ts` (config + options) and	20	1733	a1394934da6f	scripts/jira/src/commands/sector.ts; sector-setup.ts
 docs/internals/jira-plugin.md	**Placement at filing.** `create` places a Bug, Task or Stor	ruling 2026-10-05) and the release gate is the `v1-blocker`	45	5020	6573885ade6c	scripts/jira/src/release/filing-rules.ts placeByRules
-docs/internals/jira-plugin.md	**Override and admissions ledger.** `create --fix-version <v	`assertAdmissionsWritable()`).	11	769	4af3c34dbb30	scripts/jira/src/commands/admissions-ledger.ts
+docs/internals/jira-plugin.md	**Override and admissions ledger.** `create	`assertAdmissionsWritable()`).	11	769	4af3c34dbb30	scripts/jira/src/commands/admissions-ledger.ts
 docs/internals/jira-plugin.md	**Intake gate for a frozen version.** A version whose descri	`checkIntakeGate`, `checkConsoleOverride`).	19	1455	3f3b89226ea4	scripts/jira/src/commands/intake-gate.ts
 docs/internals/jira-plugin.md	## Confluence CLI		32	2452	8631651213ff	scripts/jira/dist/confluence.js; scripts/backends.json
 docs/internals/jira-plugin.md	## Mutation breadcrumbs	stable across worktrees) and let the hook match on `epoch >=	14	906	d1911563e1c8	scripts/jira/src/breadcrumb.ts; scripts/lib/jira-breadcrumb.sh
