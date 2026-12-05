@@ -253,13 +253,13 @@ If --deep was NOT passed, omit this section entirely.>
 
 **Read on demand:** Only when touching the not-yet-populated semantic fields (`concepts`, `solves`, `maps_to`, `value_tier`, `value_reason`); this MVP never writes them. Read `<plugin>/references/luna-ingest/semantic-layer.md` (`<plugin>` is the plugin root, two directories above this skill's directory) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
-## Phase 5 — Daily-note backref (deferred to v2)
+## Phase 5 — Daily-note backref (not built yet)
 
-MVP does NOT touch the daily note. v2 picks up the obsidian-triage Phase 5 dedup-by-backreference contract.
+MVP does NOT touch the daily note. It is built once the obsidian-triage Phase 5 dedup-by-backreference contract is implemented here.
 
-## Phase 6 — Promotion candidate (deferred to v2)
+## Phase 6 — Promotion candidate (not built yet)
 
-MVP does NOT write `00-Inbox/promote-<slug>.md`. v2 adds this when any verdict ∈ {integrate, take-parts}.
+MVP does NOT write `00-Inbox/promote-<slug>.md`. Writing one when any verdict ∈ {integrate, take-parts} is not built yet.
 
 ## Dry-run mode
 
@@ -276,6 +276,6 @@ When `--dry-run` is passed:
 
 **Read on demand:** Before choosing or interpreting an exit code (0 ok, 1 usage, 2 env, 3 target exists, 4 partial, 5 source fetch failed, 6 safety-blocked). Read `<plugin>/references/luna-ingest/exit-codes.md` (`<plugin>` is the plugin root, two directories above this skill's directory) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
-## Out of scope (v2 follow-ups)
+## Out of scope (not built yet)
 
 **Read on demand:** Only when asked whether an input form or feature is supported. Read `<plugin>/references/luna-ingest/out-of-scope.md` (`<plugin>` is the plugin root, two directories above this skill's directory) in full and follow it exactly as if it were inlined here; do not work from memory of it.

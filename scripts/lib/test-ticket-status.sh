@@ -1205,6 +1205,27 @@ GATE_RC=75
 check "gate memo: a paused gate is asked again every time" "$(TS_GATE_MEMO_SECONDS=60; gate_reads)" 5
 GATE_RC=0
 
+memo_calls="$tmp/memo-calls"
+: > "$memo_calls"
+memo_fn() { echo x >> "$memo_calls"; printf 'out-%s\n' "$1"; return "${MEMO_RC:-0}"; }
+TS_MEMO_DIR=""
+check "memo: without a memo dir the call runs every time" "$(_ts_memo_run memo_fn a >/dev/null; _ts_memo_run memo_fn a >/dev/null; wc -l < "$memo_calls" | tr -d ' ')" 2
+: > "$memo_calls"
+TS_MEMO_DIR="$tmp/memo"; mkdir -p "$TS_MEMO_DIR"
+first=$(_ts_memo_run memo_fn a)
+second=$(_ts_memo_run memo_fn a)
+check "memo: a repeat call replays the same output" "$second" "$first"
+check "memo: a repeat call does not run the function again" "$(wc -l < "$memo_calls" | tr -d ' ')" 1
+check "memo: other arguments run on their own" "$(_ts_memo_run memo_fn b)" out-b
+MEMO_RC=1
+: > "$memo_calls"
+_ts_memo_run memo_fn c >/dev/null; rc1=$?
+_ts_memo_run memo_fn c >/dev/null
+check "memo: a failure keeps its exit status" "$rc1" 1
+check "memo: a failure is not remembered" "$(wc -l < "$memo_calls" | tr -d ' ')" 2
+MEMO_RC=0
+TS_MEMO_DIR=""
+
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-ticket-status.sh"
 else
