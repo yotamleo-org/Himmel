@@ -4,7 +4,7 @@
 # llms.txt is the machine-readable router an LLM reads when it is pointed at
 # himmel. It ships to the PUBLIC repo, so a relative link that resolves only in
 # the private working tree becomes a 404 for every reader who actually uses it.
-# Four invariants, all mechanical:
+# Three invariants, all mechanical:
 #
 #   1. BUDGET   — <= 60 lines and <= 600 words. A router that grows an essay
 #                 stops being a router; the word cap is the one that bites (the
@@ -22,10 +22,6 @@
 #                 ships a public llms.txt full of 404s. The internals rule lives
 #                 here because it is only decidable after a `../` link has been
 #                 resolved against the document's own directory.
-#
-#   4. NAMED THINGS — every `--flag`, `himmelctl`/`bin.js` verb, slash command,
-#                 ENV_VAR and script path llms.txt names exists in the code
-#                 (llms.txt only; a renamed flag must not outlive its router).
 #
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/grep/sed/wc.
 #
