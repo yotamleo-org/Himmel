@@ -7,7 +7,9 @@ PF="$HERE/launch-preflight.sh"
 command -v jq >/dev/null 2>&1 || { echo "skip - test-launch-preflight.sh: needs jq"; exit 0; }
 command -v node >/dev/null 2>&1 || { echo "skip - test-launch-preflight.sh: needs node"; exit 0; }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/launch-preflight-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh"
+T="$(tmpdir)" || { echo "FAIL: tmpdir failed" >&2; exit 1; }
 T="$(cd "$T" && pwd)"
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"
