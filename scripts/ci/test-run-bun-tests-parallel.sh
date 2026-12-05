@@ -9,7 +9,7 @@ mkdir -p "$tmp/home" "$tmp/fx/sub" "$tmp/runs" || exit 1
 export HOME="$tmp/home"
 export SUITE_FLAKE_REPO_ID=fixture-repo SUITE_FLAKE_LEDGER="$tmp/ledger.jsonl"
 export BUN_PAR_RUNS="$tmp/runs"
-unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY BUN_TEST_JOBS
+unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY BUN_TEST_JOBS BUN_PAR_FAIL_FILE BUN_PAR_PASSED_ONCE
 i=1
 while [ "$i" -le 6 ]; do
   cat > "$tmp/fx/f$i.test.ts" <<TS
@@ -115,3 +115,8 @@ stub silent
 [ "$rc" -ne 0 ] && [ "$(wc -l < "$tmp/stub-count")" -eq 8 ] || { printf 'FAIL: buckets that exit 0 with no Ran line must fail after one retry each (rc=%s calls=%s)\n' "$rc" "$(wc -l < "$tmp/stub-count")"; exit 1; }
 ! grep -q '\[PASS\]' "$tmp/output" || exit 1
 printf 'PASS: a bucket with no Ran line is a failure, retried once\n'
+rm -f "$tmp/stub-count" "$tmp/out.xml"
+rc=0
+(cd "$tmp" && BUN_STUB_MODE=ok BUN_STUB_COUNT="$tmp/stub-count" SUITE_LIVE_EXEMPT='' PATH="$tmp/stubbin:$PATH" bash "$RUNNER" fx fx --path-ignore-patterns='fx/*.mjs' --reporter=junit --reporter-outfile="$tmp/out.xml" > "$tmp/output" 2>&1) || rc=$?
+{ [ "$rc" -ne 0 ] && [ ! -e "$tmp/out.xml" ] && grep -q 'could not merge the bucket JUnit reports' "$tmp/output"; } || { printf 'FAIL: a bucket that writes no JUnit report must fail the suite (rc=%s)\n' "$rc"; exit 1; }
+printf 'PASS: a missing bucket JUnit report fails the suite instead of merging a partial one\n'
