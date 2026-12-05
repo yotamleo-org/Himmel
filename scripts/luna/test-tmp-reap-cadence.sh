@@ -139,6 +139,7 @@ rm -f "$CSTATE/fail-silent"
 touch "$CSTATE/fail-write"
 run arm
 assert_rc "a rejected install exits 4" 4 "$RC"
+assert_contains "a rejected tab is left under the himmel temp root" "left at $(himmel_tmp_root)/" "$OUT"
 rm -f "$CSTATE/fail-write"
 run bogus
 assert_rc "an unknown subcommand exits 1" 1 "$RC"
