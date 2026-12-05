@@ -40,6 +40,9 @@ RESET = re.compile(r"[0-9][0-9TZ:.+-]*")
 TICKET = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*-[0-9]+(?!\w)")
 SAFETY = re.compile(r"cyberpolicy|refusal|safety", re.I)
 GIT_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
+SEPARATORS = (";", "&&", "||", "|", "&", "(", ")")
+SHELLS = ("bash", "sh", "zsh", "dash")
+ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
 
 
 class Parser(argparse.ArgumentParser):
@@ -118,20 +121,41 @@ def fleet_ids(doc):
             and thread != "pending" and ID.fullmatch(thread)}
 
 
-def has_commit(command):
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+def git_commits(words, at):
+    while at < len(words) and words[at].startswith("-"):
+        at += 2 if words[at] in GIT_VALUE_OPTIONS else 1
+    return at < len(words) and words[at] == "commit"
+
+
+def shell_commits(words, at, depth):
+    for flag in range(at, len(words)):
+        if not words[flag].startswith("-"):
+            return False
+        if not words[flag].startswith("--") and "c" in words[flag]:
+            return flag + 1 < len(words) and has_commit(words[flag + 1], depth + 1)
+    return False
+
+
+def has_commit(command, depth=0):
+    lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""
     try:
         words = list(lexer)
     except ValueError:
         return False
-    for start, word in enumerate(words):
-        if word.rsplit("/", 1)[-1] != "git":
+    start = True
+    for at, word in enumerate(words):
+        if word in SEPARATORS:
+            start = True
             continue
-        at = start + 1
-        while at < len(words) and words[at].startswith("-"):
-            at += 2 if words[at] in GIT_VALUE_OPTIONS else 1
-        if at < len(words) and words[at] == "commit":
+        if not start or ASSIGNMENT.fullmatch(word):
+            continue
+        start = False
+        name = word.rsplit("/", 1)[-1]
+        if name == "git" and git_commits(words, at + 1):
+            return True
+        if name in SHELLS and depth < 3 and shell_commits(words, at + 1, depth):
             return True
     return False
 
