@@ -3688,12 +3688,17 @@ EOF
     [ "$k" -eq 0 ] || printf ' repeats_suppressed=%s' "$k"
     printf '\n'
 }
+t3f_enabled() {
+    [ -z "${CHIEF_WAIT_T3_FAIL+x}" ] || [ -n "$CHIEF_WAIT_T3_FAIL" ]
+}
 t3f_pull() {
     local out rc tmo now sec tk id run cls code reset key last_ts nsup=0 k first
     local fresh="" last_next="" off="" seen_add=""
     [ "${HIMMEL_T3_FAIL_WAVE_OFF:-}" != 1 ] || off=1
     tmo="$(t3f_num "${CHIEF_WAIT_T3_FAIL_TIMEOUT:-15}" 15)"; [ "$tmo" -gt 0 ] || tmo=15
-    out="$(timeout -k 2 "$tmo" bash "$CHIEF_WAIT_T3_FAIL" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: a failed read adds no failure and the next pass retries
+    local fail_cmd=("${CHIEF_WAIT_T3_FAIL:-}")
+    [ -n "${CHIEF_WAIT_T3_FAIL:-}" ] || fail_cmd=("$REPO/scripts/t3/thread-context-table.sh" --failed)
+    out="$(timeout -k 2 "$tmo" bash "${fail_cmd[@]}" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: a failed read adds no failure and the next pass retries
     [ "$rc" -eq 0 ] || return 0
     now="$(stuck_now)"
     sec="$(t3f_num "${CHIEF_WAIT_T3_REPEAT_SUPPRESS_SEC:-3600}" 3600)"
@@ -4671,7 +4676,7 @@ while :; do
     if [ -z "$handover_live" ] && housekeeping_flush; then
         exit_reason='wake-housekeeping'; exit 0
     fi
-    if [ -z "$handover_live" ] && [ -n "${CHIEF_WAIT_T3_FAIL:-}" ] && t3f_out="$(t3_fail_step "$renudge_sampled")"; then
+    if [ -z "$handover_live" ] && t3f_enabled && t3f_out="$(t3_fail_step "$renudge_sampled")"; then
         printf '%s\n%s\n' "$t3f_out" "$(tick_emit)"
         exit_reason='wake-t3-failed'; exit 0
     fi
