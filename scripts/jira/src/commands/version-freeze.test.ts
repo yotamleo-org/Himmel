@@ -222,6 +222,20 @@ describe('version-freeze / version-ready / version-defer', () => {
       expect(found.map((i) => i.key)).toEqual(keys);
       expect(mockRequest.mock.calls.map((c) => jqlOf(c)).some((j) => j.startsWith('key = '))).toBe(false);
     });
+
+    it('a 414 on a single key and any other HTTP error propagate without more retries', async () => {
+      mockRequest.mockImplementation(async () => {
+        throw new Error('HTTP 414: URI Too Long');
+      });
+      await expect(searchKeys(['HIM-1'])).rejects.toThrow(/HTTP 414/);
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+      mockRequest.mockClear();
+      mockRequest.mockImplementation(async () => {
+        throw new Error('HTTP 500: boom');
+      });
+      await expect(searchKeys(keys)).rejects.toThrow(/HTTP 500/);
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('the done-fold query also catches a Done frozen key whose fixVersion is empty', async () => {
