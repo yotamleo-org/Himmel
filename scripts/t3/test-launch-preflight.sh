@@ -182,6 +182,7 @@ switch (process.env.BANK_STUB || 'reroute') {
   case 'junk': say(0, 'not json\n');
   case 'rc1': say(1, { ok: false, route: opus, differences: [{ field: 'kind' }] });
   case 'okfalse': say(0, { ok: false, route: opus });
+  case 'nomodel': say(0, { ok: true, route: { lane: 'opus', bank: 'open' } });
   default: process.exit(64);
 }
 STUB
@@ -194,7 +195,7 @@ bank_run() {
     CODEX_USAGE_CACHE="$T/bank.json" LAUNCH_PREFLIGHT_ROUTE="$T/route-stub.mjs" run bash "$PF" check "$bb" --repo "$T/repo" "$@"
 }
 CODEX_FLAGS=(--model gpt-6.2-sol --effort high --instance codex_x)
-unset LANE_FUNDED_MAX_PCT CLAUDEX_USAGE_REFUSE_PCT CODEX_USAGE_PROBE_CMD
+unset LANE_FUNDED_MAX_PCT CLAUDEX_USAGE_REFUSE_PCT CODEX_USAGE_PROBE_CMD CODEX_USAGE_CACHE_TTL_SECONDS BANK_STUB LAUNCH_PREFLIGHT_BANK_VALUE
 
 bank_cache 40
 bank_run "${CODEX_FLAGS[@]}"
@@ -214,7 +215,7 @@ case "$out" in *"BANK defer"*) echo "FAIL - a reroute is not a defer"; fails=$((
 BANK_STUB=unknown bank_run --instance codex_x --model gpt-6.2-sol --effort high
 has "a route whose bank is unknown is still a reroute target" "PREFLIGHT BANK reroute lane=opus" "$out"
 
-for mode in spent refusal codex junk rc1 okfalse; do
+for mode in spent refusal codex junk rc1 okfalse nomodel; do
     BANK_STUB=$mode bank_run "${CODEX_FLAGS[@]}"
     check "a low bank defers on $mode" "$rc" 1
     has "defer on $mode names the reset" "PREFLIGHT BANK defer until=2099-01-01T00:00:00.000Z used_percent=95 threshold=90" "$out"
@@ -270,6 +271,12 @@ printf '{"capturedAt":"%s","limits":[{"usedPercent":95,"windowDurationMins":300,
 bank_run "${CODEX_FLAGS[@]}"
 check "a cache with no weekly window does not block" "$rc" 0
 has "a cache with no weekly window warns" "PREFLIGHT WARN BANK unknown reason=\"codex bank cache holds no live weekly window" "$out"
+
+printf '#!/usr/bin/env node\nprocess.exit(1);\n' > "$T/bank-broken.mjs"
+bank_cache 95
+LAUNCH_PREFLIGHT_BANK_VALUE="$T/bank-broken.mjs" bank_run "${CODEX_FLAGS[@]}"
+check "a failing bank reader does not block" "$rc" 0
+has "a failing bank reader warns" "PREFLIGHT WARN BANK unknown reason=\"codex bank reader failed\"" "$out"
 
 run bash "$PF" check "$T/absent.md"
 check "unreadable brief is a usage error" "$rc" 2

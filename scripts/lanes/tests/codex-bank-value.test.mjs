@@ -113,7 +113,9 @@ test('CODEX_USAGE_CACHE_TTL_SECONDS widens the freshness window', () => {
 });
 
 function cli(args, extraEnv) {
-  const run = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, ...extraEnv } });
+  const base = { ...process.env };
+  for (const key of ['CODEX_USAGE_PROBE_CMD', 'CODEX_USAGE_CACHE', 'CODEX_USAGE_CACHE_TTL_SECONDS', 'LANE_FUNDED_MAX_PCT', 'CLAUDEX_USAGE_REFUSE_PCT']) delete base[key];
+  const run = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...base, ...extraEnv } });
   return { rc: run.status, out: run.stdout, err: run.stderr };
 }
 
@@ -126,7 +128,7 @@ test('the command prints exactly one JSON line and exits 0 for an unknown value'
 });
 
 test('the command prints the measured value', () => {
-  const run = cli([], { CODEX_USAGE_CACHE: join(dir, 'live.json'), CODEX_USAGE_CACHE_TTL_SECONDS: '999999999' });
+  const run = cli([], { CODEX_USAGE_CACHE: cache('cli-live.json', fixture([weekly(93)], new Date().toISOString())) });
   assert.equal(run.rc, 0);
   assert.equal(JSON.parse(run.out).state, 'measured');
 });

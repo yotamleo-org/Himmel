@@ -27,7 +27,7 @@
 #   not printed and makes the command exit 2.
 # rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage, unreadable input or a flagged record with bad ids.
 # Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh),
-#   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_NO_FETCH=1.
+#   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_BANK_VALUE (codex-bank-value.mjs), LAUNCH_PREFLIGHT_NO_FETCH=1.
 # Platform: bash 3.2+, git, node, jq (early-exit, Depends on and the route diagnostic), gh (Depends on).
 set -u
 
@@ -35,7 +35,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd "$HERE/../.." && pwd -P)"
 LINT="${LAUNCH_PREFLIGHT_LINT:-$ROOT/scripts/handover/chief-kit/brief-lint.sh}"
 ROUTE="${LAUNCH_PREFLIGHT_ROUTE:-$ROOT/scripts/lanes/route.mjs}"
-BANK_VALUE="$ROOT/scripts/lanes/codex-bank-value.mjs"
+BANK_VALUE="${LAUNCH_PREFLIGHT_BANK_VALUE:-$ROOT/scripts/lanes/codex-bank-value.mjs}"
 GH="${LAUNCH_PREFLIGHT_GH:-gh}"
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh"
@@ -156,23 +156,29 @@ bank_route() {
     [ -n "$kind" ] || return 1
     out="$(HIMMEL_ROUTE_LEDGER=/dev/null node "$ROUTE" verify --brief "$brief" --kind "$kind" --role t3 2>/dev/null)" || rc=$?
     [ "$rc" -eq 0 ] || return 1
-    printf '%s' "$out" | jq -er 'select(.ok == true and (.route.refusal // null) == null and ((.route.lane // "") | . != "" and . != "codex-t3") and (.route.bank // "") != "spent") | "lane=\(.route.lane) model=\(.route.model // "-")"' 2>/dev/null
+    printf '%s' "$out" | jq -er 'select(.ok == true and (.route.refusal // null) == null and ((.route.lane // "") | . != "" and . != "codex-t3") and (.route.bank // "") != "spent" and (.route.model // "") != "") | "lane=\(.route.lane) model=\(.route.model)"' 2>/dev/null
 }
 
 check_bank() {
-    local brief="$1" instance="$2" kind="$3" value threshold used until reason target
+    local brief="$1" instance="$2" kind="$3" value threshold used until reason target lane over
     [ -n "$instance" ] || return 0
-    [ "$(node "$BANK_VALUE" --lane-of "$instance" 2>/dev/null)" = codex-t3 ] || return 0
+    lane="$(node "$BANK_VALUE" --lane-of "$instance" 2>/dev/null)" || { echo "PREFLIGHT WARN BANK unknown reason=\"codex bank reader failed\"" >&2; return 0; }
+    [ "$lane" = codex-t3 ] || return 0
     value="$(node "$BANK_VALUE" 2>/dev/null)" || value=""
     if [ "$(printf '%s' "$value" | jq -r '.state // empty' 2>/dev/null)" != measured ]; then
         reason="$(printf '%s' "$value" | jq -r '.reason // empty' 2>/dev/null)"
         echo "PREFLIGHT WARN BANK unknown reason=\"${reason:-codex bank reader printed no value}\"" >&2
         return 0
     fi
-    threshold="$(node "$BANK_VALUE" --threshold 2>/dev/null)" || return 0
+    threshold="$(node "$BANK_VALUE" --threshold 2>/dev/null)" || threshold=""
     used="$(printf '%s' "$value" | jq -r '.used_percent')"
     until="$(printf '%s' "$value" | jq -r '.resets_at')"
-    [ "$(jq -n --argjson u "$used" --argjson t "$threshold" '$u >= $t' 2>/dev/null)" = true ] || return 0
+    over="$(jq -n --argjson u "$used" --argjson t "${threshold:-null}" '$u >= $t' 2>/dev/null)" || over=""
+    case "$over" in
+        true) ;;
+        false) return 0 ;;
+        *) echo "PREFLIGHT WARN BANK unknown reason=\"codex bank threshold unreadable\"" >&2; return 0 ;;
+    esac
     if target="$(bank_route "$brief" "$kind")"; then
         refuse B "BANK reroute $target used_percent=$used threshold=$threshold"
     else
