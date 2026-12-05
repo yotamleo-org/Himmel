@@ -3236,8 +3236,12 @@ printf '# T — a design leg — worker N1\n\n## Results\n\n- 9:05 LIVE — READ
 printf '# T — a design leg — worker N1\n\n## Results\n\n- 09:05 **LIVE** — READY-TO-SIGN keys=FIXT-3032\n' > "$c119_b/FIXT-3032-N1-design-2026-11-28.md"
 printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3033\n\n~~~text\n- 10:30 WRAPPED — an example line\n~~~\n' > "$c119_b/FIXT-3033-N1-design-2026-11-28.md"
 printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3034\n\n~~~~text\n~~~\n- 10:30 WRAPPED — an example line\n~~~~\n' > "$c119_b/FIXT-3034-N1-design-2026-11-28.md"
-out="$(C119_BUCKET="$c119_b" C119_UNSIGNED='FIXT-3031 FIXT-3032 FIXT-3033 FIXT-3034' c119_run C119)"
-if [ "$(find "$c119_b" -name '*.md' | wc -l)" -eq 4 ] && grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-3031' && grepq "$out" -F 'FIXT-3032' && grepq "$out" -F 'FIXT-3033' && grepq "$out" -F 'FIXT-3034'; then pass "C119 flags a one-digit hour, a bold status word and a request followed by a fenced WRAPPED example, including one inside a longer outer fence"; else fail "C119 marker grammar -> $(printf '%s' "$out" | head -4)"; fi
+c119_bt="$(printf '\140')"
+c119_inv="${c119_bt}${c119_bt}${c119_bt}text${c119_bt}bad"
+printf '# T — a design leg — worker N1\n\n## Results\n\n%s\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3035\n' "$c119_inv" > "$c119_b/FIXT-3035-N1-design-2026-11-28.md"
+printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-3036\n%s\n- 10:30 WRAPPED — done\n' "$c119_inv" > "$c119_b/FIXT-3036-N1-design-2026-11-28.md"
+out="$(C119_BUCKET="$c119_b" C119_UNSIGNED='FIXT-3031 FIXT-3032 FIXT-3033 FIXT-3034 FIXT-3035 FIXT-3036' c119_run C119)"
+if [ "$(find "$c119_b" -name '*.md' | wc -l)" -eq 6 ] && grepq "$out" -F 'FIXT-3035' && ! grepq "$out" -F 'FIXT-3036' && grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-3031' && grepq "$out" -F 'FIXT-3032' && grepq "$out" -F 'FIXT-3033' && grepq "$out" -F 'FIXT-3034'; then pass "C119 flags a one-digit hour, a bold status word and a request followed by a fenced WRAPPED example, including one inside a longer outer fence"; else fail "C119 marker grammar -> $(printf '%s' "$out" | head -4)"; fi
 c119_b="$c119_b0"
 echo "== C120: a core ticket in phase:build with no sign record -> WARN naming the key =="
 c119_mirror FIXT-2001 'In Progress' 'In Progress' '["phase:build","core"]'

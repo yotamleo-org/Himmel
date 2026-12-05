@@ -5080,7 +5080,7 @@ check_c119_unsigned_ready() {
                 /^ ? ? ?(```|~~~)/ {
                     d = $0; sub(/^ +/, "", d); c = substr(d, 1, 1); n = 0
                     while (substr(d, n + 1, 1) == c) n++
-                    if (fence == "") { fence = c; flen = n }
+                    if (fence == "") { if (c != "`" || index(substr(d, n + 1), "`") == 0) { fence = c; flen = n } }
                     else if (c == fence && n >= flen && substr(d, n + 1) ~ /^[ \t]*$/) fence = ""
                     next
                 }
