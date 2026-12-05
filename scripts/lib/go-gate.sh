@@ -39,7 +39,7 @@ _go_gate_verify() {
     local LC_ALL=C
     local pr_num="$1" head_sha="$2" go_root="$3" nwo="$4"
     local go_file="${go_root:-<unresolved handover root>}/.locks/go/$pr_num.$head_sha"
-    local body="" want="" got="" trust="" what="PR #$1"
+    local body="" want="" got="" trust="" contract="" what="PR #$1"
     case "$pr_num" in
         br-?*)
             what="change $pr_num"
@@ -56,7 +56,14 @@ _go_gate_verify() {
         return 2
     fi
     trust=$(printf '%s\n' "$body" | sed -n 's/^trust-reviewed=//p' | head -n 1)
-    if ! want=$(go_mac "$pr_num" "$head_sha" "$nwo" "$trust"); then
+    contract=$(printf '%s\n' "$body" | sed -n 's/^contract=//p' | head -n 1)
+    case "$contract" in
+        ''|yes|no) ;;
+        *)
+            printf '%s at %s: the GO file (%s) carries contract=%s, which is neither yes nor no — not written by the chief'"'"'s go.sh; send BLOCKED to your console: the chief re-runs go.sh %s %s.\n' "$what" "$head_sha" "$go_file" "$contract" "$pr_num" "$head_sha"
+            return 2 ;;
+    esac
+    if ! want=$(go_mac "$pr_num" "$head_sha" "$nwo" "$trust" "$contract"); then
         printf '%s at %s: cannot verify the chief GO (%s) — no readable GO key at %s, or openssl is missing; send BLOCKED to your chief (the chief re-runs go.sh, which mints the key).\n' "$what" "$head_sha" "$go_file" "$(go_key_file)"
         return 2
     fi
@@ -66,6 +73,20 @@ _go_gate_verify() {
         return 2
     fi
     printf '%s\n' "$trust"
+}
+
+go_gate_contract() {
+    local LC_ALL=C pr_num="$1" head_sha="$2" go_root="$3" nwo="$4" body="" trust="" contract="" want="" got=""
+    [ -n "$go_root" ] || return 2
+    body=$(cat "$go_root/.locks/go/$pr_num.$head_sha" 2>/dev/null) || return 2
+    grep -qxF "head=$head_sha" <<< "$body" || return 2
+    trust=$(printf '%s\n' "$body" | sed -n 's/^trust-reviewed=//p' | head -n 1)
+    contract=$(printf '%s\n' "$body" | sed -n 's/^contract=//p' | head -n 1)
+    case "$contract" in ''|yes|no) ;; *) return 2 ;; esac
+    want=$(go_mac "$pr_num" "$head_sha" "$nwo" "$trust" "$contract") || return 2
+    got=$(printf '%s\n' "$body" | sed -n 's/^mac=//p' | head -n 1)
+    [ -n "$got" ] && [ "$got" = "$want" ] || return 2
+    printf '%s\n' "${contract:-legacy}"
 }
 
 go_trust_id_ok() {
@@ -1026,6 +1047,17 @@ go_mac() {
                 go_msg_mac himmel-go-br-v1 "$nwo|$1|$2"
             fi
             return ;;
+    esac
+    case "${5:-}" in
+        '') ;;
+        yes|no)
+            if [ -n "${4:-}" ]; then
+                go_msg_mac himmel-go-ct-trust-v1 "$nwo|$1|$2|$4|$5"
+            else
+                go_msg_mac himmel-go-ct-v1 "$nwo|$1|$2|$5"
+            fi
+            return ;;
+        *) return 1 ;;
     esac
     if [ -n "${4:-}" ]; then
         go_msg_mac himmel-go-trust-v1 "$nwo|$1|$2|$4"

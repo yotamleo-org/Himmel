@@ -197,7 +197,7 @@ rc=0; gate 93 "$SHA" >/dev/null || rc=$?
 [ "$rc" -eq 2 ] || fail "4d: a GO re-bound to another PR was accepted (rc=$rc)"
 
 if [ -f "$KEY" ]; then
-    want=$(printf 'himmel-go-v2|o/r|92|%s' "$SHA" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$KEY")" | awk '{print $NF}')
+    want=$(printf 'himmel-go-ct-v1|o/r|92|%s|yes' "$SHA" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$KEY")" | awk '{print $NF}')
     got=$(sed -n 's/^mac=//p' "$GROOT/.locks/go/92.$SHA")
     if [ -z "$want" ] || [ "$got" != "$want" ]; then
         fail "4e: mac [$got] is not HMAC-SHA256 [$want]"
@@ -1040,7 +1040,7 @@ n=$(find "$GK2H/.config/himmel" -type f 2>/dev/null | wc -l | tr -d ' ')
 [ "$n" = 1 ] || fail "GK2: want exactly one key file after concurrent calls, found $n"
 gk2key=$(cat "$GK2K" 2>/dev/null)
 rc=0; USER_SLUG=u HOME="$GK2H" HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" --contract yes 94 "$SHA" >/dev/null 2>&1 || rc=$?
-want=$(printf 'himmel-go-v2|o/r|94|%s' "$SHA" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$gk2key" 2>/dev/null | awk '{print $NF}')
+want=$(printf 'himmel-go-ct-v1|o/r|94|%s|yes' "$SHA" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$gk2key" 2>/dev/null | awk '{print $NF}')
 [ "$rc" -eq 0 ] && [ -n "$gk2key" ] && [ "$(sed -n 's/^mac=//p' "$GROOT/.locks/go/94.$SHA" 2>/dev/null)" = "$want" ] \
     || fail "GK2c: go.sh (rc=$rc) did not sign with the key go_key_ensure minted"
 GK3H="$ROOT/gk3"; mkdir -p "$GK3H/.config/himmel"; : > "$GK3H/.config/himmel/go-hmac.key"
@@ -1175,6 +1175,36 @@ else got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a scope dir that cannot b
 chmod 700 "$S15"
 rm -rf "$S15"; pend15 qp 94 "$A12"; pend15 qp 93 "$B12"; pend15 qp 93 "$A12" ".93.$A12.qp.x1y2"
 got=$(jp15); [ "$got" = "0|" ] || fail "15 P6: another PR's marker, another head's and a dot-prefixed temp file are never read: $got"
+
+CTH="$ROOT/ct-home"; mkdir -p "$CTH/.config/himmel" "$ROOT/ct-root/.locks/go"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$CTH/.config/himmel/go-hmac.key"
+CTSHA=0123456789abcdef0123456789abcdef01234567
+ct_lib() { HOME="$CTH" bash -c 'unset -f go_mac go_msg_mac _go_gate_verify go_gate_contract 2>/dev/null || true; . "$1"; shift; "$@"' _ "$GO_GATE_SRC" "$@"; }
+ct_hmac() { printf '%s' "$1" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$CTH/.config/himmel/go-hmac.key")" | awk '{print $NF}'; }
+[ "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" = "$(ct_hmac "himmel-go-ct-v1|o/r|92|$CTSHA|yes")" ] || fail "ct-1: go_mac with a contract is not HMAC over himmel-go-ct-v1|<nwo>|<pr>|<head>|<contract>"
+[ "$(ct_lib go_mac 92 "$CTSHA" o/r rev-1 no)" = "$(ct_hmac "himmel-go-ct-trust-v1|o/r|92|$CTSHA|rev-1|no")" ] || fail "ct-2: go_mac with trust and a contract is not HMAC over himmel-go-ct-trust-v1|..."
+[ "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" != "$(ct_lib go_mac 92 "$CTSHA" o/r "")" ] || fail "ct-3: a contract does not change the mac"
+[ "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" != "$(ct_lib go_mac 92 "$CTSHA" o/r "" no)" ] || fail "ct-3: yes and no sign to the same mac"
+[ "$(ct_lib go_mac br-x "$CTSHA" o/r "" yes)" = "$(ct_lib go_mac br-x "$CTSHA" o/r "")" ] || fail "ct-4: a br-* GO is not exempt from the contract"
+ct_lib go_mac 92 "$CTSHA" o/r "" maybe >/dev/null 2>&1 && fail "ct-5: go_mac signed a contract that is neither yes nor no"
+ct_go() { printf 'pr=92\nhead=%s\n%smac=%s\n' "$CTSHA" "$2" "$1" > "$ROOT/ct-root/.locks/go/92.$CTSHA"; }
+ct_verify() { ct_lib _go_gate_verify 92 "$CTSHA" "$ROOT/ct-root" o/r >/dev/null 2>&1; }
+ct_read() { ct_lib go_gate_contract 92 "$CTSHA" "$ROOT/ct-root" o/r 2>/dev/null; }
+ct_go "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" $'contract=yes\n'
+ct_verify || fail "ct-6: a contract=yes GO under the ct domain does not verify"
+[ "$(ct_read)" = yes ] || fail "ct-6: go_gate_contract does not read yes"
+ct_go "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" $'contract=no\n'
+! ct_verify || fail "ct-7: a GO whose contract line was flipped verifies"
+[ -z "$(ct_read)" ] || fail "ct-7: go_gate_contract reads a flipped contract"
+ct_go "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" ""
+! ct_verify || fail "ct-8: a ct mac with the contract line stripped verifies"
+ct_go "$(ct_lib go_mac 92 "$CTSHA" o/r "")" $'contract=yes\n'
+! ct_verify || fail "ct-9: a v2 mac with an added contract line verifies"
+ct_go "$(ct_lib go_mac 92 "$CTSHA" o/r "")" ""
+ct_verify || fail "ct-10: a legacy v2 GO no longer verifies"
+[ "$(ct_read)" = legacy ] || fail "ct-10: go_gate_contract does not read legacy"
+ct_go "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" $'contract=maybe\n'
+! ct_verify || fail "ct-11: a GO with a contract that is neither yes nor no verifies"
 
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"

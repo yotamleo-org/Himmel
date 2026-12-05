@@ -883,6 +883,8 @@ if [ "$solo_set" = 1 ]; then
     SOLO_TAG=" mode=solo"
 fi
 
+GO_CONTRACT=""
+MOG_LEGACY_GO_SUNSET_EPOCH=1797120000
 is_worker=1
 nogo_scope=""
 if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ]; then
@@ -972,7 +974,29 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         exit 17
     fi
     go_trust="$go_reason"
-    echo "merge-on-green: GO evidence: file=$go_file pr=$pr_num head=$sha trust=${go_trust:-none} mac=verified" >&2
+    if ! GO_CONTRACT=$(go_gate_contract "$pr_num" "$sha" "$go_root" "$nwo"); then
+        echo "merge-on-green: PR #$pr_num at $sha: the GO file ($go_file) contract cannot be verified — the chief re-runs go.sh $pr_num $sha." >&2
+        audit "REFUSED reason=policy-refused phase=chief-go-contract repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+        exit 17
+    fi
+    case "$GO_CONTRACT" in
+        legacy)
+            go_now=$(date -u +%s)
+            case "${MERGE_ON_GREEN_NOW_EPOCH:-}" in ''|*[!0-9]*) ;; *) [ "$MERGE_ON_GREEN_NOW_EPOCH" -le "$go_now" ] || go_now=$MERGE_ON_GREEN_NOW_EPOCH ;; esac
+            if [ "$go_now" -ge "$MOG_LEGACY_GO_SUNSET_EPOCH" ]; then
+                echo "merge-on-green: PR #$pr_num at $sha: legacy GO without contract; re-run go.sh --contract yes|no $pr_num $sha." >&2
+                audit "REFUSED reason=policy-refused phase=chief-go-legacy repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+                exit 17
+            fi ;;
+        yes) JIRA_TRANSITION_OPT_IN=1 ;;
+        no)
+            if _truthy "$JIRA_TRANSITION_OPT_IN"; then
+                echo "merge-on-green: PR #$pr_num at $sha: the GO is contract=no but --jira-transition says contract=yes — refusing. Drop the flag, or the chief re-runs go.sh --contract yes." >&2
+                audit "REFUSED reason=policy-refused phase=chief-go-contract-flag repo=$nwo pr=#$pr_num sha=$sha go=$go_file go-contract=no flag=yes"
+                exit 17
+            fi ;;
+    esac
+    echo "merge-on-green: GO evidence: file=$go_file pr=$pr_num head=$sha trust=${go_trust:-none} contract=$GO_CONTRACT mac=verified" >&2
 fi
 
 trust_refuse() {
@@ -1530,6 +1554,7 @@ _merge_contract() {
         brief=$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$WORKER_SESSION_DOC" | sort | head -n 1)
     fi
     [ "$brief" != no ] || MERGE_ROW_CONTRACT=no
+    case "$GO_CONTRACT" in yes|no) MERGE_ROW_CONTRACT=$GO_CONTRACT ;; esac
     MERGE_ROW_BRIEF="$brief"
 }
 
@@ -2142,7 +2167,9 @@ _jira_close_on_merge() {
             echo "merge-on-green: cannot read worker doc '$WORKER_SESSION_DOC'; the brief's completes-ticket line is not applied" >&2
         fi
     fi
-    if [ "$brief_completes" = "no" ] && _truthy "$opt_in"; then
+    if [ "$GO_CONTRACT" = yes ] || [ "$GO_CONTRACT" = no ]; then
+        :
+    elif [ "$brief_completes" = "no" ] && _truthy "$opt_in"; then
         echo "merge-on-green: brief says completes-ticket: no; --jira-transition ignored" >&2
         opt_in=0
     elif [ "$brief_completes" = "yes" ] && ! _truthy "$opt_in"; then

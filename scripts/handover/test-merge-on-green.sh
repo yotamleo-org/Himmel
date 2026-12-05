@@ -2606,6 +2606,70 @@ assert_audit_has "2919-b: MERGED recorded" "MERGED repo="
 assert_err_has "2919-b: the verified GO evidence is printed" "GO evidence: file=$GO_ROOT/.locks/go/77.$GO_SHA pr=77 head=$GO_SHA"
 GO_B_GHLOG=$(awk '!d && sub(/^pr view 77 --json state,url,number,/, "pr view --json state,url,number,") { d = 1 } 1' "$LAST_GH_LOG")
 
+go_write_ct() {
+    local ct="$1" root="$2" head
+    shift 2
+    for head in "$@"; do :; done
+    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY='## Ticket coverage\n- ask: done\n\nRemaining: slice 2\n\nRED then GREEN: the new row failed before the change\n' HANDOVER_DIR="$root" \
+        PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" --contract "$ct" "$@" >/dev/null 2>&1)
+}
+ct_run() {
+    MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+        run_mog "$@"
+}
+CT_GO="$GO_ROOT/.locks/go/77.$GO_SHA"
+CT_BODY_NONE="just a summary"
+CT_TITLE="feat(jira): [ACME-374] reconciler"
+
+go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
+if grep -qx 'contract=yes' "$CT_GO"; then pass; else fail "ct-a: go.sh --contract yes writes a contract=yes line"; fi
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
+    ct_run 0 "ct-b: a contract=yes GO merges a body with no remainder without --jira-transition (was exit 26)" -- --go "$CT_GO"
+assert_audit_lacks "ct-b: no partial-remainder refusal" "partial-remainder"
+assert_err_has "ct-b: the GO evidence names the contract" "contract=yes mac=verified"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
+    ct_run 0 "ct-b2: a contract=yes GO plus the flag agrees" -- --go "$CT_GO" --jira-transition
+
+go_write_ct no "$GO_ROOT" 77 "$GO_SHA"
+if grep -qx 'contract=no' "$CT_GO"; then pass; else fail "ct-c: go.sh --contract no writes a contract=no line"; fi
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
+    ct_run 26 "ct-d: a contract=no GO still enforces the Remaining: line" -- --go "$CT_GO"
+assert_audit_has "ct-d: audited as a missing remainder" "REFUSED reason=partial-remainder-missing"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
+    ct_run 0 "ct-d2: a contract=no GO with a Remaining: line merges" -- --go "$CT_GO"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
+    ct_run 17 "ct-e: contract=no GO and --jira-transition contradict" -- --go "$CT_GO" --jira-transition
+assert_err_has "ct-e: stderr names both values" "GO is contract=no but --jira-transition says contract=yes"
+no_merge_call "ct-e: no merge call"
+
+go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
+sed -i.bak 's/^contract=yes$/contract=no/' "$CT_GO"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
+    ct_run 17 "ct-f: a GO whose contract line was edited fails the mac" -- --go "$CT_GO"
+no_merge_call "ct-f: no merge call"
+go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
+grep -v '^contract=' "$CT_GO" > "$CT_GO.cut" && mv "$CT_GO.cut" "$CT_GO"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
+    ct_run 17 "ct-f2: a ct GO with the contract line stripped fails the mac" -- --go "$CT_GO"
+rm -f "$CT_GO.bak"
+ct_legacy_go() {
+    printf 'pr=77\nhead=%s\nmac=%s\n' "$GO_SHA" "$(bash -c '. "$1"; go_mac 77 "$2" owner/repo' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$GO_SHA")" > "$CT_GO"
+}
+ct_legacy_go
+if [ "$(date -u +%s)" -lt 1797120000 ]; then
+    STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
+        ct_run 0 "ct-g: a legacy GO without contract= is accepted before the sunset" -- --go "$CT_GO"
+    assert_err_has "ct-g: the evidence names the legacy contract" "contract=legacy mac=verified"
+fi
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" MERGE_ON_GREEN_NOW_EPOCH=1797120001 \
+    ct_run 17 "ct-h: a legacy GO without contract= is refused after the sunset" -- --go "$CT_GO"
+assert_err_has "ct-h: the refusal names the legacy GO" "legacy GO without contract; re-run go.sh"
+no_merge_call "ct-h: no merge call"
+go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
+STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" MERGE_ON_GREEN_NOW_EPOCH=1797120001 \
+    ct_run 0 "ct-i: a contract GO is unaffected by the sunset" -- --go "$CT_GO"
+go_write "$GO_ROOT" 77 "$GO_SHA"
+
 mog_nogo_setup() {
     local rec q v t vf vroot
     MOG_NOGO_SCOPE="u/$(basename "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
@@ -2773,6 +2837,7 @@ VOICE_BROKEN_GATE="$GO_ROOT/go-gate-honours-voice.sh"
     printf '. "%s"\n' "$SCRIPT_DIR/../lib/go-gate.sh"
     # shellcheck disable=SC2016  # the function body expands when the mutant runs
     printf '_go_gate_verify() { grep -qs "UNVERIFIED-SPEAKER.*GO" "$VOICE_INBOX" && return 0; return 2; }\n'
+    printf 'go_gate_contract() { echo legacy; }\n'
 } > "$VOICE_BROKEN_GATE"
 
 VOICE_INBOX="$VOICE_INBOX" VOICE_WORKER_MSG="$VOICE_WORKER_MSG" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
