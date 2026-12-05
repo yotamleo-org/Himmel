@@ -2866,6 +2866,128 @@ if grepq "$out" 'mention\.sh'; then pass "DM10 without --strict the bare mention
 ( cd "$FX" && bash "$IS" --strict --plan "$dm_head~1..$dm_head" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "DM11 --strict outside --direct-match is refused"; else fail "DM11: rc=$rc"; fi
 
+esc_fn="$(sed -n '/^ere_escape() {$/,/^}$/p' "$IS")"
+esc_cases=('.' '[' $'\\' '*' '^' '$' '+' '?' '(' ')' '{' '}' '|' ']' '-' '/' ' ' $'\t' 'h'$'\xc3\xa9''llo '$'\xe2\x98\x83' '' 'a.b[c]\d*e^f$g+h?i(j)k{l}m|n' '\\.' 'scripts/lib/a+b-c.sh')
+esc_bad=""
+esc_n=0
+if [ -n "$esc_fn" ]; then
+    eval "$esc_fn"
+    for esc_in in "${esc_cases[@]}"; do
+        esc_n=$((esc_n + 1))
+        esc_want="$(printf '%s' "$esc_in" | LC_ALL=C sed 's/[.[\*^$+?(){}|]/\\&/g')"
+        esc_got="$(export LC_ALL=C; ere_escape "$esc_in"; printf '%s' "$REPLY")"
+        [ "$esc_got" = "$esc_want" ] || esc_bad="$esc_bad [$esc_in -> $esc_got, want $esc_want]"
+    done
+fi
+if [ -n "$esc_fn" ] && [ -z "$esc_bad" ]; then pass "esc-oracle ere_escape equals the sed escape on all $esc_n adversarial needles"; else fail "esc-oracle: ere_escape ${esc_fn:+defined, }mismatches:${esc_bad:- (function not found)}"; fi
+
+NH="$(fixture_mktemp_dir)" || exit 1
+NHS="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS"' EXIT
+(
+    fixture_enter_git_init_dir "$NH" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+nh_mk() { mkdir -p "$NH/$(dirname "$1")"; printf '%s\n' "${2:-# $1}" > "$NH/$1"; }
+nh_mk scripts/lib/nh-lib.sh
+nh_mk scripts/test-nh-caller.sh 'bash "$d/lib/nh-lib.sh"'
+nh_mk scripts/test-nh-own.sh
+nh_mk scripts/test-nh-other.sh
+nh_mk scripts/observability/test-exit-codes.sh
+nh_mk scripts/observability/exit-codes.json '{}'
+nh_mk scripts/observability/test-ledgers-registry.sh
+nh_mk scripts/cr/test-cr-guarded-closure.sh
+nh_mk scripts/guardrails/test-lint-fail-open.sh
+nh_mk scripts/lanes/nh-scan.sh
+nh_mk scripts/nh-ledger.sh 'echo x'
+mkdir -p "$NH/scripts/ci"
+[ ! -f "$TI_MANIFEST" ] || cp "$TI_MANIFEST" "$NH/scripts/ci/tree-invariant-suites.txt"
+git -C "$NH" add -A
+git -C "$NH" commit -q -m "chore: base"
+printf '# changed\n' | tee -a "$NH/scripts/lib/nh-lib.sh" "$NH/scripts/test-nh-own.sh" "$NH/scripts/observability/exit-codes.json" "$NH/scripts/lanes/nh-scan.sh" > /dev/null
+printf '%s\n' 'out="$HOME/.himmel/nh/x.jsonl"' >> "$NH/scripts/nh-ledger.sh"
+git -C "$NH" add -A
+git -C "$NH" commit -q -m "fix: change the fixture files"
+nh_range="$(git -C "$NH" rev-parse HEAD~1)..$(git -C "$NH" rev-parse HEAD)"
+NH_LOG="$NHS/log"
+export NH_LOG
+nh_shim_bad=""
+for nh_tool in sed grep git; do
+    nh_real="$(command -v "$nh_tool")"
+    if [ -z "$nh_real" ] \
+        || ! printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" %s "$*" >> "$NH_LOG"\nexec "%s" "$@"\n' "$nh_tool" "$nh_real" > "$NHS/$nh_tool" \
+        || ! chmod +x "$NHS/$nh_tool" || [ ! -x "$NHS/$nh_tool" ]; then
+        nh_shim_bad="$nh_shim_bad $nh_tool"
+    fi
+done
+if [ -z "$nh_shim_bad" ]; then pass "no-helper-at-sites logging shims for sed, grep and git are written and executable"; else fail "no-helper-at-sites logging shims not usable:$nh_shim_bad"; fi
+nh_run() { ( cd "$NH" && PATH="$NHS:$PATH" bash "$IS" "$@" 2>/dev/null ); }
+nh_count_sed() { grep -c -F 'sed s/[.[\*^$+?(){}|]/\\&/g' "$NH_LOG"; }
+nh_count_fxq() { grep -c '^grep -Fxq ' "$NH_LOG"; }
+
+: > "$NH_LOG"
+nh_list="$(nh_run "$nh_range")"
+nh_list_sed="$(nh_count_sed)"; nh_list_fxq="$(nh_count_fxq)"
+nh_want="scripts/cr/test-cr-guarded-closure.sh scripts/guardrails/test-lint-fail-open.sh scripts/observability/test-exit-codes.sh scripts/observability/test-ledgers-registry.sh scripts/test-nh-caller.sh scripts/test-nh-own.sh"
+if [ "$(printf '%s' "$nh_list" | tr '\n' ' ' | sed 's/ $//')" = "$nh_want" ]; then pass "no-helper-at-sites listing run reaches every membership site (own suite, tree invariant, closure, scan root, content rule, needle)"; else fail "no-helper-at-sites listing run selected: $nh_list"; fi
+if [ "$nh_list_sed" -eq 0 ] && [ "$nh_list_fxq" -eq 0 ]; then pass "no-helper-at-sites listing mode starts no escape sed and no grep -Fxq"; else fail "no-helper-at-sites listing mode: escape sed=$nh_list_sed grep -Fxq=$nh_list_fxq"; fi
+
+printf '%s\n' scripts/lib/nh-lib.sh scripts/lanes/nh-scan.sh scripts/not-in-tree.sh > "$NHS/paths.txt"
+: > "$NH_LOG"
+nh_paths="$(nh_run --paths-file "$NHS/paths.txt" "$nh_range")"; nh_paths_rc=$?
+nh_paths_sed="$(nh_count_sed)"; nh_paths_fxq="$(nh_count_fxq)"
+nh_paths_want="$(printf '%s\t%s\n' scripts/lib/nh-lib.sh scripts/cr/test-cr-guarded-closure.sh scripts/lib/nh-lib.sh scripts/test-nh-caller.sh scripts/lanes/nh-scan.sh scripts/cr/test-cr-guarded-closure.sh scripts/lanes/nh-scan.sh scripts/guardrails/test-lint-fail-open.sh scripts/not-in-tree.sh scripts/cr/test-cr-guarded-closure.sh)"
+if [ "$nh_paths_rc" -eq 0 ] && [ "$nh_paths" = "$nh_paths_want" ]; then pass "no-helper-at-sites --paths run answers all three queries, the absent path included, with rc0"; else fail "no-helper-at-sites --paths run rc=$nh_paths_rc: $nh_paths"; fi
+if [ "$nh_paths_sed" -eq 0 ] && [ "$nh_paths_fxq" -eq 0 ]; then pass "no-helper-at-sites --paths mode starts no escape sed and no grep -Fxq"; else fail "no-helper-at-sites --paths mode: escape sed=$nh_paths_sed grep -Fxq=$nh_paths_fxq"; fi
+
+printf '%s\n' scripts/test-nh-caller.sh scripts/test-nh-other.sh > "$NHS/red.txt"
+: > "$NH_LOG"
+nh_miss="$(nh_run --selector-miss "$nh_range" --red-file "$NHS/red.txt")"; nh_miss_rc=$?
+nh_miss_sed="$(nh_count_sed)"; nh_miss_fxq="$(nh_count_fxq)"
+nh_miss_want="$(printf 'selector-miss: scripts/test-nh-other.sh %s\n' scripts/lanes/nh-scan.sh scripts/lib/nh-lib.sh scripts/nh-ledger.sh scripts/observability/exit-codes.json scripts/test-nh-own.sh)"
+if [ "$nh_miss_rc" -eq 1 ] && [ "$nh_miss" = "$nh_miss_want" ]; then pass "no-helper-at-sites selector-miss run reports the unselected red suite against all five changed files with rc1"; else fail "no-helper-at-sites selector-miss run rc=$nh_miss_rc: $nh_miss"; fi
+if [ "$nh_miss_sed" -eq 0 ] && [ "$nh_miss_fxq" -eq 0 ]; then pass "no-helper-at-sites selector-miss mode starts no escape sed and no grep -Fxq"; else fail "no-helper-at-sites selector-miss mode: escape sed=$nh_miss_sed grep -Fxq=$nh_miss_fxq"; fi
+
+: > "$NH_LOG"
+nh_check_err="$(printf '' | ( cd "$NH" && PATH="$NHS:$PATH" bash "$IS" --check "$nh_range" 2>&1 >/dev/null ))"; nh_check_rc=$?
+nh_git_report="$(awk '$1 == "git" { i = 2; while (i <= NF && ($i == "-C" || $i == "-c")) i += 2; while (i <= NF && substr($i, 1, 1) == "-") i++; c[$i]++; n++ } END { top = ""; max = 0; for (k in c) if (c[k] > max) { max = c[k]; top = k } printf "total=%d top=%s:%d%s", n, top, max, (n > 0 && 2 * max > n) ? " EXCEEDS-HALF" : "" }' "$NH_LOG")"
+if [ "$nh_check_rc" -eq 1 ] && grepq "$nh_check_err" -F 'scripts/test-nh-caller.sh' && grepq "$nh_git_report" -E '^total=[1-9][0-9]* top=[a-z-]+:[1-9]'; then pass "check-git-count --check git starts by subcommand: $nh_git_report"; else fail "check-git-count: rc=$nh_check_rc report=$nh_git_report err=$nh_check_err"; fi
+
+NB="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS" "$NB"' EXIT
+(
+    fixture_enter_git_init_dir "$NB" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+nb_bin=$'scripts/test-\xff.sh'
+mkdir -p "$NB/scripts"
+nb_skip=""
+nb_setup_bad=""
+printf '# probe\n' > "$NB/scripts/nb-probe.sh" && [ -f "$NB/scripts/nb-probe.sh" ] || nb_setup_bad=1
+[ "$(LC_ALL=C.UTF-8 locale charmap 2>/dev/null)" = UTF-8 ] || nb_skip="no C.UTF-8 locale"
+if [ -z "$nb_skip" ] && [ -z "$nb_setup_bad" ]; then
+    { printf '# selector: tree-scan\n' > "$NB/$nb_bin" && [ -f "$NB/$nb_bin" ]; } 2>/dev/null || nb_skip="the filesystem cannot hold a non-UTF-8 name"
+fi
+if [ -n "$nb_setup_bad" ]; then
+    fail "tree-scan non-UTF-8 name: the fixture directory is not writable"
+elif [ -n "$nb_skip" ]; then
+    pass "tree-scan non-UTF-8 name row not applicable here: $nb_skip"
+else
+    printf '# base\n' > "$NB/scripts/nb-base.sh"
+    git -C "$NB" add -A
+    git -C "$NB" commit -q -m "chore: base"
+    printf '# new\n' > "$NB/scripts/nb-new.sh"
+    git -C "$NB" add -A
+    git -C "$NB" commit -q -m "feat: add a file"
+    nb_range="$(git -C "$NB" rev-parse HEAD~1)..$(git -C "$NB" rev-parse HEAD)"
+    nb_out="$( cd "$NB" && LC_ALL=C.UTF-8 bash "$IS" "$nb_range" 2>/dev/null )"; nb_rc=$?
+    if [ "$nb_rc" -eq 0 ] && [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name rc=$nb_rc: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $failures case(s) failed"
