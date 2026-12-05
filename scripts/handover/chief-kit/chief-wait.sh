@@ -3554,7 +3554,7 @@ pr_watch_wake() {
         [ -n "$pr" ] || continue
         repo_arg=(); repo_tag=""
         [ "$repo" = '{owner}/{repo}' ] || { repo_arg=(--repo "$repo"); repo_tag=" repo=$repo"; }
-        if cp_row_covered "$repo" "$pr" && [ -n "$cp_cov_head" ] && [ -z "${cp_cov_head//[0-9a-f]/}" ]; then
+        if cp_row_covered "$repo" "$pr" && [ "${#cp_cov_head}" -eq 40 ] && [ -z "${cp_cov_head//[0-9a-f]/}" ]; then
             [ "$head" != "$cp_cov_head" ] || continue
             timeout -k 2 40 bash "$HERE/fleet-manifest.sh" watch "$legs_from" set "$pr" ${repo_arg[@]+"${repo_arg[@]}"} --head "$cp_cov_head" </dev/null >/dev/null 2>&1 9>&- || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed save is retried next interval, never a wake
             [ "$head" != - ] || continue

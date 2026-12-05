@@ -43,6 +43,8 @@ const attempt = (fn) => { try { fn(); } catch { return false; } return true; };
 const AUTO_MARKER = '<!-- himmel:auto -->';
 const CODERABBIT = new Set(['coderabbitai', 'coderabbitai[bot]']);
 const MAX_PAGES = 20;
+const RUN_RESERVE_MS = 10_000;
+const MIN_CALL_MS = 1_000;
 const SEEN_CAP = 200;
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -64,7 +66,7 @@ export function config(env = process.env) {
     t3fail: (env.PR_POLL_T3_FAIL_ROWS || `bash ${join(REPO, 'scripts/t3/t3-fail-rows.sh')}`).split(' ').filter(Boolean),
     systemctl: (env.PR_POLL_SYSTEMCTL || 'systemctl').split(' ').filter(Boolean),
     rulesFile: join(HERE, 'pr-transition-rules.tsv'),
-    budgetSecs: num(env.PR_POLL_BUDGET_SECS, 150),
+    budgetSecs: num(env.PR_POLL_BUDGET_SECS, 150), runBudgetMs: num(env.PR_POLL_RUN_BUDGET_MS, 240_000),
     digestSecs: num(env.PR_POLL_DIGEST_SECS, 120), houseSecs: num(env.HOUSEKEEPING_DIGEST_SECS, 900),
     operator: env.PR_POLL_OPERATOR_LOGIN || 'yotamleo',
     now: () => (env.PR_POLL_NOW ? Number(env.PR_POLL_NOW) : Math.floor(Date.now() / 1000)),
@@ -90,8 +92,8 @@ export function writeAtomic(path, text) {
   fsyncDir(dir);
 }
 
-function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd[0], [...cmd.slice(1), ...args], { encoding: 'utf8', timeout: (opts.timeout || 60) * 1000, input: opts.input, cwd: opts.cwd, maxBuffer: 64 * 1024 * 1024 });
+export function run(cmd, args, opts = {}) {
+  const r = spawnSync(cmd[0], [...cmd.slice(1), ...args], { encoding: 'utf8', timeout: Math.max(1, Math.round((opts.timeout || 60) * 1000)), input: opts.input, cwd: opts.cwd, maxBuffer: 64 * 1024 * 1024 });
   return { rc: r.status === null ? 124 : r.status, out: r.stdout || '', err: r.stderr || '' };
 }
 
@@ -321,11 +323,11 @@ function emptyState() { return { v: 1, seq: 0, occ: 0, open: {}, pending: [], in
 
 function persist(cfg, st) { writeAtomic(cfg.state, `${JSON.stringify(st)}\n`); }
 
-function sendT3(cfg, entry, key, msg) {
+function sendT3(cfg, entry, key, msg, timeout) {
   mkdirSync(cfg.outbox, { recursive: true });
   const f = join(cfg.outbox, `${sha(key).slice(0, 24)}.txt`);
   writeAtomic(f, msg);
-  const r = run(cfg.t3send, ['--idempotency-key', key, entry.threadId, f], { timeout: 150 });
+  const r = run(cfg.t3send, ['--idempotency-key', key, entry.threadId, f], { timeout });
   if (r.rc === 0) { attempt(() => unlinkSync(f)); }
   return r.rc === 0;
 }
@@ -371,14 +373,16 @@ function deliverT3(cfg, st, id, entry, now, hb) {
   };
   let attempted = false;
   let failed = false;
+  const room = () => cfg.run.deadline - Date.now() - RUN_RESERVE_MS;
   const attemptSlot = (slot, fl) => {
+    if (room() < MIN_CALL_MS) return false;
     attempted = true;
     let ok = sha(fl.msg) === fl.msg_sha256;
     if (ok) {
-      const tl = run(cfg.threadList, ['--no-procs'], { timeout: 60 });
+      const tl = run(cfg.threadList, ['--no-procs'], { timeout: Math.min(60, room() / 1000) });
       let state = 'unreadable';
       if (tl.rc === 0) { try { state = (JSON.parse(tl.out).threads || []).find((t) => t.threadId === entry.threadId)?.state || 'missing'; } catch { state = 'unreadable'; } }
-      ok = !(state === 'missing' || state === 'settled' || state === 'unreadable') && sendT3(cfg, entry, fl.key, fl.msg);
+      ok = !(state === 'missing' || state === 'settled' || state === 'unreadable') && room() >= MIN_CALL_MS && sendT3(cfg, entry, fl.key, fl.msg, Math.min(150, room() / 1000));
     }
     if (!ok) { failed = true; return false; }
     const gone = new Set(fl.members);
@@ -509,6 +513,7 @@ export function pollOnce(cfg) {
   const prevHb = readJson(cfg.heartbeat, {});
   const hb = { ts: prevHb.ts || 0, last_ok: prevHb.last_ok || 0, last_run: now, cadence_s: prevHb.cadence_s || 60, repos: [], consecutive_errors: prevHb.consecutive_errors || 0, pending: 0, rate_cost: 0, rate_remaining: 0, truncated: 0, send_errors: 0, target_errors: prevHb.target_errors || {}, t3fail_errors: 0, shadow: !live };
   cfg.acct = { cost: 0, deadline: Date.now() + cfg.budgetSecs * 1000 };
+  cfg.run = { deadline: Date.now() + cfg.runBudgetMs };
   let st = existsSync(cfg.state) ? readJson(cfg.state, null) : emptyState();
   const finish = (code, err) => {
     if (err) { hb.consecutive_errors += 1; hb.last_error = String(err).slice(0, 200); } else { hb.ts = now; hb.last_ok = now; hb.consecutive_errors = 0; delete hb.last_error; }
@@ -620,6 +625,7 @@ export function pollOnce(cfg) {
     for (const it of items) {
       if (known.has(it.key)) continue;
       known.add(it.key);
+      if (it.kind === 'JUDGE_VERDICT') { st.pending.push(it); continue; }
       st.occ = (st.occ || 0) + 1;
       st.pending.push({ ...it, base: it.key, key: `${it.key}|o${st.occ}` });
     }

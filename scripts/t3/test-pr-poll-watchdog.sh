@@ -73,8 +73,8 @@ state "[{\"key\":\"k1\",\"chief\":\"c1\",\"at\":$((NOW0 - 1000)),\"class\":\"p1\
 run $NOW0 >/dev/null
 [ "$(pages)" = 1 ] && grep -q 'chief c1 (epoch 3)' "$T/pages.log" && grep -q 'register a successor' "$T/pages.log" && ok "a 16-min-old pending item pages once, naming chief and epoch" || bad "stuck page: $(cat "$T/pages.log" 2>/dev/null)"
 [ "$(sends)" = 0 ] && ok "an unreachable-target alert is Telegram only" || bad "unreachable alert reached the chief"
-run $((NOW0 + 60)) >/dev/null
-[ "$(pages)" = 1 ] && ok "no repeat inside the hour" || bad "stuck repeat"
+rc="$(run $((NOW0 + 60)))"
+[ "$rc" = 0 ] && [ "$(pages)" = 1 ] && ok "no repeat inside the hour" || bad "stuck repeat"
 
 reset; hb $((NOW0 - 10)); chiefs "$T3C"
 state '[]' "{\"c1\":{\"key\":\"pp1|digest|x\",\"created\":$((NOW0 - 1000))}}"
@@ -83,32 +83,32 @@ run $NOW0 >/dev/null
 
 reset; state; chiefs "$T3C"; hb $((NOW0 - 10))
 state '[{"key":"k1","chief":"c1","at":1999990,"class":"p1"}]'
-run $NOW0 >/dev/null
-[ "$(pages)" = 0 ] && ok "a fresh pending item does not page" || bad "page on a fresh item"
+rc="$(run $NOW0)"
+[ "$rc" = 0 ] && [ "$(pages)" = 0 ] && ok "a fresh pending item does not page" || bad "page on a fresh item"
 
 reset; state; chiefs "$T3C"; hb $((NOW0 - 10)) 2 "{\"c1\":{\"epoch\":3,\"consecutive\":2,\"since\":$((NOW0 - 100))}}"
-run $NOW0 >/dev/null
-[ "$(pages)" = 0 ] && ok "a send-failure streak under 15 min does not page" || bad "early send-error page"
+rc="$(run $NOW0)"
+[ "$rc" = 0 ] && [ "$(pages)" = 0 ] && ok "a send-failure streak under 15 min does not page" || bad "early send-error page"
 hb $((NOW0 + 1000 - 10)) 9 "{\"c1\":{\"epoch\":3,\"consecutive\":9,\"since\":$((NOW0 - 100))}}"
 run $((NOW0 + 1000)) >/dev/null
 [ "$(pages)" = 1 ] && grep -q 'sends to chief c1 (epoch 3)' "$T/pages.log" && ok "a streak that began over 15 min ago pages once, even if the sampler missed the clean runs" || bad "send-error page: $(cat "$T/pages.log" 2>/dev/null)"
 hb $((NOW0 + 1100 - 10)) 0 '{}'
-run $((NOW0 + 1100)) >/dev/null
+rc1="$(run $((NOW0 + 1100)))"
 hb $((NOW0 + 1200 - 10)) 1 "{\"c1\":{\"epoch\":3,\"consecutive\":1,\"since\":$((NOW0 + 1190))}}"
-run $((NOW0 + 1200)) >/dev/null
-[ "$(pages)" = 1 ] && ok "a clean run resets the streak: a new failure starts a new window" || bad "window not reset: $(pages)"
+rc="$(run $((NOW0 + 1200)))"
+[ "$rc1" = 0 ] && [ "$rc" = 0 ] && [ "$(pages)" = 1 ] && ok "a clean run resets the streak: a new failure starts a new window" || bad "window not reset: $(pages)"
 
 reset; state; chiefs "$BOTH"; hb $((NOW0 - 10)) 7 "{\"n1\":{\"epoch\":2,\"consecutive\":7,\"since\":$((NOW0 - 2000))}}"
 run $NOW0 >/dev/null
 [ "$(pages)" = 1 ] && grep -q 'sends to chief n1 (epoch 2)' "$T/pages.log" && ! grep -q 'chief c1' "$T/pages.log" && ok "only the failing target is accused; a healthy chief is not, whatever send_errors says" || bad "wrong target accused: $(cat "$T/pages.log" 2>/dev/null)"
 reset; state; chiefs "$T3C"; hb $((NOW0 - 10)) 7 "{\"c1\":{\"epoch\":2,\"consecutive\":7,\"since\":$((NOW0 - 2000))}}"
-run $NOW0 >/dev/null
-[ "$(pages)" = 0 ] && ok "a failure streak recorded for an earlier epoch is not held against the successor" || bad "stale-epoch page: $(cat "$T/pages.log" 2>/dev/null)"
+rc="$(run $NOW0)"
+[ "$rc" = 0 ] && [ "$(pages)" = 0 ] && ok "a failure streak recorded for an earlier epoch is not held against the successor" || bad "stale-epoch page: $(cat "$T/pages.log" 2>/dev/null)"
 
 reset; chiefs "$T3C"; state; hb $((NOW0 - 10))
 printf '{"threads":[{"threadId":"thr-1","state":"settled"}]}\n' > "$T/threads.json"
-run $NOW0 >/dev/null
-[ "$(pages)" = 0 ] && ok "a settled target thread does not page at first sight" || bad "early thread page"
+rc="$(run $NOW0)"
+[ "$rc" = 0 ] && [ "$(pages)" = 0 ] && ok "a settled target thread does not page at first sight" || bad "early thread page"
 hb $((NOW0 + 1000 - 10))
 run $((NOW0 + 1000)) >/dev/null
 [ "$(pages)" = 1 ] && grep -q 'thread thr-1 is settled' "$T/pages.log" && ok "a settled mode=t3 target pages after 15 min" || bad "thread page: $(cat "$T/pages.log" 2>/dev/null)"
@@ -116,16 +116,16 @@ printf '{"threads":[{"threadId":"thr-1","state":"waiting"}]}\n' > "$T/threads.js
 
 reset; state; hb $((NOW0 - 10))
 chiefs "{\"n9\":{\"nwo\":\"acme/app\",\"mode\":\"native-waiter\",\"inbox\":\"$T/consoles/n9.md\",\"state\":\"pending\",\"epoch\":4,\"registered_epoch\":$((NOW0 - 1700))}}"
-run $NOW0 >/dev/null
-[ "$(pages)" = 0 ] && ok "a 28-min pending native entry does not page" || bad "early pending page"
+rc="$(run $NOW0)"
+[ "$rc" = 0 ] && [ "$(pages)" = 0 ] && ok "a 28-min pending native entry does not page" || bad "early pending page"
 hb $((NOW0 + 200 - 10))
 run $((NOW0 + 200)) >/dev/null
 [ "$(pages)" = 1 ] && grep -q 'native chief n9 (epoch 4)' "$T/pages.log" && ok "a 31-min pending native entry pages once" || bad "pending page: $(cat "$T/pages.log" 2>/dev/null)"
 
 reset; hb $((NOW0 - 100)); chiefs "$T3C"; state
 rm -f "$T/pp/enabled"
-run $NOW0 >/dev/null
-[ "$(pages)" = 0 ] && [ ! -e "$T/pp/watchdog.P0.flag" ] && ok "disabling the poller silences the watchdog and clears its flag" || bad "alert after disable"
+rc="$(run $NOW0)"
+[ "$rc" = 0 ] && [ "$(pages)" = 0 ] && [ ! -e "$T/pp/watchdog.P0.flag" ] && ok "disabling the poller silences the watchdog and clears its flag" || bad "alert after disable"
 
 : > "$T/pp/enabled"
 reset; chiefs "$T3C"; state; hb $((NOW0 - 181))
@@ -134,8 +134,8 @@ run $NOW0 >/dev/null
 rm -f "$T/page-fail"
 run $((NOW0 + 300)) >/dev/null
 [ "$(pages)" = 2 ] && ok "a failed page is retried at the next run, not suppressed for the hour" || bad "failed page not retried: $(pages)"
-run $((NOW0 + 600)) >/dev/null
-[ "$(pages)" = 2 ] && ok "a page that went out is not repeated inside the hour" || bad "repeat after a good page: $(pages)"
+rc="$(run $((NOW0 + 600)))"
+[ "$rc" = 0 ] && [ "$(pages)" = 2 ] && ok "a page that went out is not repeated inside the hour" || bad "repeat after a good page: $(pages)"
 
 reset; chiefs "$BOTH"; state; hb $((NOW0 - 181))
 run $NOW0 >/dev/null

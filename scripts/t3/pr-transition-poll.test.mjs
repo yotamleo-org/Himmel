@@ -5,7 +5,7 @@ import { existsSync, utimesSync, mkdirSync, mkdtempSync, readFileSync, readdirSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildQuery, classOf, evaluate, loadRules, main, route } from './pr-transition-poll.mjs';
+import { buildQuery, classOf, evaluate, loadRules, main, route, run } from './pr-transition-poll.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const H1 = 'a'.repeat(40);
@@ -32,6 +32,7 @@ D="${d}/t3"
 mkdir -p "$D"
 key="$2"; thread="$3"; file="$4"
 printf '%s %s\\n' "$key" "$thread" >> "$D/attempts.log"
+[ -f "$D/sleep" ] && sleep "$(cat "$D/sleep")"
 mode=$(cat "$D/mode" 2>/dev/null || echo ok)
 if [ -f "$D/fail-if" ] && grep -qF "$(cat "$D/fail-if")" "$file"; then echo "t3 down for this text" >&2; exit 1; fi
 if grep -qxF "$key" "$D/landed.keys" 2>/dev/null; then echo "ALREADY_SENT $thread"; exit 0; fi
@@ -932,6 +933,71 @@ test('a new p0 is delivered under its own key while a failing p1 digest stays fr
   assert.equal((landed(fx).match(/^P1 CI_RED/gm) || []).length, 1);
   assert.deepEqual(readState(fx).pending, []);
   assert.deepEqual(readState(fx).inflight_digest, {});
+});
+
+function p0BehindFrozenP1(fx) {
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr({ ci: 'pending' })] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ ci: 'red', contexts: [['build', 2, 'FAILURE']] })] } });
+  poll(fx, T0 + 60);
+  t3mode(fx, 'ok');
+  writeFileSync(join(fx.d, 't3', 'fail-if'), 'P1 ');
+  poll(fx, T0 + 185);
+  respond(fx, { 'acme/app': { prs: [pr({ ci: 'red', contexts: [['build', 2, 'FAILURE']], mergeable: 'CONFLICTING' })] } });
+}
+
+test('a spent run budget defers the urgent retry to the next poll and still writes state and heartbeat', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  p0BehindFrozenP1(fx);
+  writeFileSync(join(fx.d, 't3', 'sleep'), '2.5');
+  fx.env.PR_POLL_RUN_BUDGET_MS = '13000';
+  const before = attempts(fx).length;
+  assert.equal(poll(fx, T0 + 250), 0);
+  assert.equal(attempts(fx).length - before, 1, 'only the frozen digest was tried');
+  assert.doesNotMatch(landed(fx), /^P0 CONFLICT/m);
+  assert.equal(readState(fx).pending.filter((i) => i.class === 'p0').length, 1);
+  assert.equal(readHb(fx).last_run, T0 + 250);
+  assert.ok(readHb(fx).target_errors.c1.consecutive >= 1);
+  rmSync(join(fx.d, 't3', 'fail-if'));
+  rmSync(join(fx.d, 't3', 'sleep'));
+  delete fx.env.PR_POLL_RUN_BUDGET_MS;
+  assert.equal(poll(fx, T0 + 310), 0);
+  assert.match(landed(fx), /^P0 CONFLICT acme\/app#7/m);
+  assert.deepEqual(readState(fx).pending, []);
+});
+
+test('a healthy run budget still delivers the urgent p0 in the same run', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  p0BehindFrozenP1(fx);
+  fx.env.PR_POLL_RUN_BUDGET_MS = '60000';
+  assert.equal(poll(fx, T0 + 250), 0);
+  assert.match(landed(fx), /^P0 CONFLICT acme\/app#7/m);
+  assert.equal(readState(fx).pending.filter((i) => i.class === 'p0').length, 0);
+});
+
+test('a fractional timeout reaches the child as whole milliseconds instead of throwing', () => {
+  let r;
+  assert.doesNotThrow(() => { r = run(['true'], [], { timeout: 0.0015 }); });
+  assert.equal(typeof r.rc, 'number');
+});
+
+test('a verdict replayed inside the scan overlap window does not create a second native event', () => {
+  const fx = fixture();
+  const { inbox, entry } = nativeChief(fx);
+  setChiefs(fx, { n1: entry });
+  goLive(fx);
+  const dir = `${inbox}.wait.cp-events`;
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  const file = join(fx.d, 'verdicts', 'q1', 'judge.md');
+  writeFileSync(file, `# VERDICT q1 - judge\n\n## Verdict\n\n**GO** for head \`${H1}\`.\n\npr: 7\n`);
+  utimesSync(file, T0 + 58, T0 + 58);
+  poll(fx, T0 + 60);
+  assert.equal(readdirSync(dir).length, 1);
+  poll(fx, T0 + 62);
+  assert.equal(readdirSync(dir).length, 1, 'the replayed verdict was not delivered twice');
+  assert.deepEqual(readState(fx).pending, []);
 });
 
 test('the poller records which chief each open PR routes to', () => {

@@ -301,6 +301,7 @@ check "(head) a watch row adopted with an older head is reconciled before it cou
 stop_waiter "$WPID"
 start "$I" "$WORK/adopt2.out" --doc "$FD" --workers-from "$FM"
 sleep 3
+check "(head) the waiter is still running after it sampled the reconciled row" "yes" "$(kill -0 "$WPID" 2>/dev/null && echo yes || echo no)"
 check "(head) once reconciled, the covered row is quiet" "0" "$(grep -c '^WAKE pr-watch' "$WORK/adopt2.out")"
 stop_waiter "$WPID"
 rm -f "$STUB/gh.calls"
@@ -314,7 +315,9 @@ stop_waiter "$WPID"
 
 rm -f "$STUB/gh.calls"
 fleet_watch nohead acme/app; poll_state; register_active "$I"
-jq 'del(.watch[0].head)' "$FM" > "$FM.tmp" && mv "$FM.tmp" "$FM"
+jq 'del(.watch[0].head)' "$FM" > "$FM.tmp" || fail "cannot delete the fixture head"
+mv "$FM.tmp" "$FM" || fail "cannot replace the fixture manifest"
+[ "$(jq -r '.watch[0] | has("head")' "$FM")" = false ] || fail "the fixture row still has a head"
 start "$I" "$WORK/nohead.out" --doc "$FD" --workers-from "$FM"
 n=0; while [ "$n" -lt 60 ] && [ "$(jq -r '.watch[0].head // "unset"' "$FM")" = unset ]; do sleep 0.1; n=$((n + 1)); done
 check "(head) a covered row with no recorded head gets the poller's head as its baseline" "$HEAD40" "$(jq -r '.watch[0].head // "unset"' "$FM")"
@@ -327,6 +330,14 @@ printf '{"v":1,"open":{"acme/app":{"7":{"routed":"n1","routed_epoch":1}}}}\n' > 
 start "$I" "$WORK/nopollhead.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 60
 check "(head) a covered row whose poller head is missing falls back to the REST poll" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/nopollhead.out" | head -n 1)"
+stop_waiter "$WPID"
+rm -f "$STUB/gh.calls"
+fleet_watch shorthead acme/app; poll_state; register_active "$I"
+printf '{"v":1,"open":{"acme/app":{"7":{"head":"abc123","routed":"n1","routed_epoch":1}}}}\n' > "$PR_POLL_STATE_DIR/state.json"
+start "$I" "$WORK/shorthead.out" --doc "$FD" --workers-from "$FM"
+wait_exit "$WPID" 60
+check "(head) a covered row whose poller head is not 40 hex falls back to the REST poll" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/shorthead.out" | head -n 1)"
+check "(head) and the short head is never stored in the manifest" "no" "$([ "$(jq -r '.watch[0].head' "$FM")" = abc123 ] && echo yes || echo no)"
 stop_waiter "$WPID"
 
 [ -x "$TARGET" ] || [ -f "$TARGET" ] || fail "chief-target.sh is missing"

@@ -208,5 +208,36 @@ release_lock
 [ "$(field '.chiefs.qt.primary')" = true ] && [ "$(field '.chiefs.qn.primary')" = false ] && ok "a confirm without the operator bypass never displaces a primary that became active meanwhile" || bad "confirm displaced the primary"
 [ "$(field '.chiefs.qn.state')" = active ] && [ "$(field '.chiefs.qn.primary_wanted // "gone"')" = gone ] && ok "the replacement is active and its pending marker is cleared" || bad "confirm state"
 
+export CP_STATE_DIR="$T/cp-succ"
+F="$CP_STATE_DIR/chief-target.json"
+export CHIEF_TARGET_NOW=1000000
+INB5="$T/consoles/s5.md"; INB6="$T/consoles/s6.md"; : > "$INB5"; : > "$INB6"
+expect 0 "succession: the predecessor registers as primary" register --chief sa --nwo acme/app --mode native-waiter --inbox "$INB5" --doc /d/sa.md --primary
+TOKSA="$(sed -n 's/^token_file=//p' "$T/out")"
+hold_lock "$INB5"
+expect 0 "succession: the predecessor confirms" env HIMMEL_CP_TOKEN_FILE="$TOKSA" bash "$CT" confirm --inbox "$INB5"
+release_lock
+[ "$(field '.chiefs.sa.primary')" = true ] && [ "$(field '.chiefs.sa.state')" = active ] && ok "succession: the predecessor is the active primary" || bad "predecessor not primary"
+expect 0 "succession: a successor with another id and inbox registers as primary" register --chief sb --nwo acme/app --mode native-waiter --inbox "$INB6" --doc /d/sb.md --succeed-doc /d/sa.md --succeed-token-file "$TOKSA" --primary
+TOKSB="$(sed -n 's/^token_file=//p' "$T/out")"
+[ "$(field '.chiefs.sa.state')" = active ] && [ "$(field '.chiefs.sa.primary')" = true ] && ok "the predecessor stays active and primary until the successor confirms" || bad "predecessor removed at registration"
+[ "$(field '[.chiefs[] | select(.primary == true and .state == "active")] | length')" = 1 ] && ok "exactly one active primary while the successor is pending" || bad "primary lapsed or doubled"
+[ "$(field '.chiefs.sb.succeeds.id')" = sa ] && [ -f "$TOKSA" ] && ok "the successor records its predecessor and the predecessor's token file stays" || bad "succeeds record or token: $(field '.chiefs.sb.succeeds')"
+export CHIEF_TARGET_NOW=3000000
+expect 0 "succession: the never-confirmed successor is retired" retire --chief sb
+[ "$(field '.chiefs.sa.state')" = active ] && [ "$(field '.chiefs.sa.primary')" = true ] && [ -f "$TOKSA" ] && ok "retiring the pending successor leaves the predecessor intact" || bad "predecessor lost with the successor"
+export CHIEF_TARGET_NOW=1000000
+expect 0 "succession: the successor registers again" register --chief sb --nwo acme/app --mode native-waiter --inbox "$INB6" --doc /d/sb.md --succeed-doc /d/sa.md --succeed-token-file "$TOKSA" --primary
+TOKSB="$(sed -n 's/^token_file=//p' "$T/out")"
+hold_lock "$INB6"
+expect 0 "succession: the successor confirms" env HIMMEL_CP_TOKEN_FILE="$TOKSB" bash "$CT" confirm --inbox "$INB6"
+release_lock
+[ "$(field '.chiefs | has("sa")')" = false ] && [ "$(field '.chiefs.sb.primary')" = true ] && [ "$(field '.chiefs.sb.state')" = active ] && ok "confirm removes the predecessor and moves the primary in one write" || bad "confirm did not complete the succession"
+[ "$(field '.chiefs.sb.succeeds // "gone"')" = gone ] && [ "$(field '.epochs.sa')" = 1 ] && [ ! -e "$TOKSA" ] && ok "the succession record is cleared, the predecessor epoch is floored and its token file is removed" || bad "succession cleanup"
+jq '.epochs.zz = "1; echo x"' "$F" > "$T/corrupt.json" && cp "$T/corrupt.json" "$F"
+cp "$F" "$T/before.json"
+expect 1 "a non-numeric stored epoch floor refuses register" register --chief zz --nwo acme/app --mode t3 --thread thr-a
+cmp -s "$F" "$T/before.json" && ok "the refusal leaves the file byte-unchanged" || bad "file changed on a corrupt floor"
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]
