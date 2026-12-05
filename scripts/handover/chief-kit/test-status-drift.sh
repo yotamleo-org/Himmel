@@ -652,6 +652,27 @@ reset "In Progress"; owned "$K"; jl "$K" "In Progress"; pr 7 "[$K] feat" aaa111;
 drift
 check "3b: a status equal to the derive is not drift" "$(dcount DERIVE-MISMATCH)" 0
 
+mkdir -p "$tmp/pybin"
+cat >"$tmp/pybin/python3" <<EOS
+#!/usr/bin/env bash
+case "\$*" in *--doc=*) printf 'one-doc\n' ;; *fleet_runtime*|*WorkerStates*) printf 'batch\n' ;; esac >> "\$PYCOUNT"
+exec "$(command -v python3)" "\$@"
+EOS
+chmod +x "$tmp/pybin/python3"
+reset "In Progress"
+for n in 1 2 3 4 5 6; do
+    kk=$KP-910$n
+    owned "$kk"; jl "$kk" "In Progress"; pr "$((70 + n))" "[$kk] feat" "aaa$n"; checks "$((70 + n))" pass
+done
+: > "$STUB_LOG"; : > "$tmp/pycount"
+PYCOUNT="$tmp/pycount" PATH="$tmp/pybin:$PATH" bash "$DRIFT" --docs-dir "$tmp/docs" >"$tmp/dout" 2>&1
+check "C80: a pass over six keys reads the open PRs in one list" "$(grep -c '^gh pr list --state open' "$STUB_LOG")" 1
+check "C80: a pass over six keys spawns no per-doc disposition read" "$(grep -c 'one-doc' "$tmp/pycount")" 0
+check "C80: a pass over six keys reads every disposition in one batch" "$(grep -c 'batch' "$tmp/pycount")" 1
+for n in 1 2 3 4 5 6; do
+    contains "C80: and still derives key $n" "$(drows DERIVE-MISMATCH)" "DERIVE-MISMATCH $KP-910$n"
+done
+
 reset "Done"; pr 7 "[$K] feat" aaa111
 drift
 contains "3b: a Done ticket with an open PR is DONE-WITH-OPEN-PR" "$(drows DONE-WITH-OPEN-PR)" "DONE-WITH-OPEN-PR $K"

@@ -104,8 +104,21 @@ _ts_gh() { GH_READ_NO_MAIN_FALLBACK=1 gh_read "$@"; }
 ts_state_dir() { printf '%s' "${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"; }
 
 ts_scan_gate() {
-    local who="$1" bucket line rc tok
+    local who="$1" bucket line rc tok memo="" win
     shift
+    case "${TS_GATE_MEMO_SECONDS:-}" in
+        "" | *[!0-9]*) ;;
+        *)
+            win=${TS_GATE_MEMO_SECONDS#"${TS_GATE_MEMO_SECONDS%%[!0]*}"}
+            case "$win" in
+                "" | ???????*) ;;
+                *) memo="$who $*" ;;
+            esac
+            ;;
+    esac
+    if [ -n "$memo" ]; then
+        if [ "${TS_GATE_MEMO_KEY:-}" = "$memo" ] && [ "$SECONDS" -lt "${TS_GATE_MEMO_UNTIL:-0}" ]; then return 0; fi
+    fi
     if ! declare -F ghq_scan_token >/dev/null 2>&1; then
         # shellcheck source=/dev/null
         . "$_TS_LIB_DIR/gh-quota.sh"
@@ -118,6 +131,10 @@ ts_scan_gate() {
         printf '%s\n' "$line" >&2
         return 75
     done
+    if [ -n "$memo" ]; then
+        TS_GATE_MEMO_KEY=$memo
+        TS_GATE_MEMO_UNTIL=$((SECONDS + win))
+    fi
     return 0
 }
 
@@ -200,6 +217,9 @@ ts_read_prs() {
     if [ -n "${TS_SNAPSHOT_DIR:-}" ]; then
         limit=300
         json=$(cat "$TS_SNAPSHOT_DIR/prs.json" 2>/dev/null) || { TS_STAGE=gh; return 1; }
+    elif [ -n "${TS_OPEN_PRS_JSON:-}" ]; then
+        limit=300
+        json=$TS_OPEN_PRS_JSON
     else
         json=$(_ts_gh pr list --state open --search "$1 in:title" --limit "$limit" \
             --json number,title,headRefOid,baseRefName,reviewDecision 2>/dev/null) || { TS_STAGE=gh; return 1; }
@@ -432,8 +452,15 @@ ts_await_due() {
 }
 
 ts_worker_state() {
+    local cached=""
+    if [ -n "${TS_STATE_CACHE_FILE:-}" ] && [ -z "${2:-}" ]; then
+        cached=$(TS_C_DOC=$1 awk -F'\t' '$1 == ENVIRON["TS_C_DOC"] { s = $2 } END { print s }' "$TS_STATE_CACHE_FILE" 2>/dev/null)
+        if [ -n "$cached" ]; then printf '%s\n' "$cached"; return 0; fi
+    fi
     _ts_worker_state "$1" ${2+"$2"}
     echo "$TS_WORKER_STATE"
+    if [ -n "${TS_STATE_CACHE_FILE:-}" ] && [ -z "${2:-}" ]; then printf '%s\t%s\n' "$1" "$TS_WORKER_STATE" >> "$TS_STATE_CACHE_FILE" 2>/dev/null; fi
+    return 0
 }
 
 ts_worker_ownership() {
@@ -441,10 +468,55 @@ ts_worker_ownership() {
     if [ "$TS_ABANDONED" = yes ]; then echo abandoned; else echo "$TS_WORKER_STATE"; fi
 }
 
+ts_preload_dispositions() {
+    local out
+    TS_DISP_FILE=""
+    out=$(python3 -I -c '
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from fleet_runtime import WorkerStates
+states = WorkerStates()
+valid = ("pending", "committed", "unknown", "launched", "refused", "complete", "legacy")
+for doc in sys.stdin.read().split("\n"):
+    if not doc or "\t" in doc:
+        continue
+    phase = states.batched(doc)
+    if phase in valid:
+        print(doc + "\t" + json.dumps(phase))
+' "$_TS_LIB_DIR" 2>/dev/null) || return 0
+    [ -n "$out" ] || return 0
+    TS_DISP_FILE=$(mktemp -t ts-disp.XXXXXX) || { TS_DISP_FILE=""; return 0; }
+    printf '%s\n' "$out" > "$TS_DISP_FILE"
+}
+
+ts_preload_live_sessions() {
+    local p comm st kv docs=""
+    TS_LIVE_DOCS="" TS_LIVE_DOCS_LOADED=""
+    [ -d /proc/self ] || return 0
+    for p in /proc/[0-9]*; do
+        IFS= read -r comm 2>/dev/null < "$p/comm" || { [ ! -d "$p" ] || return 0; continue; }
+        [ "$comm" = claude ] || continue
+        IFS= read -r st 2>/dev/null < "$p/stat" || { [ ! -d "$p" ] || return 0; continue; }
+        st=${st##*) }
+        case "${st%% *}" in Z|X) continue ;; esac
+        { while IFS= read -r -d '' kv; do
+            case "$kv" in WORKER_SESSION_DOC=*) docs="$docs${kv#WORKER_SESSION_DOC=}"$'\n' ;; esac
+        done; } 2>/dev/null < "$p/environ" || { [ ! -d "$p" ] || return 0; }
+    done
+    TS_LIVE_DOCS=$'\n'"$docs"
+    TS_LIVE_DOCS_LOADED=yes
+}
+
 _ts_no_live_session_on() {
     local dir resolved p comm st kv
     [ -d /proc/self ] || return 1
+    if [ "${TS_LIVE_DOCS_LOADED:-}" = yes ]; then
+        case "$TS_LIVE_DOCS" in *$'\n'"$1"$'\n'*) return 1 ;; esac
+    fi
     dir=$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) && resolved="$dir/${1##*/}" || resolved=$1
+    if [ "${TS_LIVE_DOCS_LOADED:-}" = yes ]; then
+        case "$TS_LIVE_DOCS" in *$'\n'"$resolved"$'\n'*) return 1 ;; esac
+    fi
     for p in /proc/[0-9]*; do
         IFS= read -r comm 2>/dev/null < "$p/comm" || { [ ! -d "$p" ] || return 1; continue; }
         [ "$comm" = claude ] || continue
@@ -467,9 +539,12 @@ _ts_worker_state() {
     local marker out rc hb hb_epoch age=0 warn
     TS_LOCK_HELD="" TS_LOCK_DEAD="" TS_OPEN_EVIDENCE="" TS_ABANDONED="" TS_DOC_GONE=""
     [ -n "$1" ] || { TS_WORKER_STATE=unknown; return 0; }
-    local attempt_protected terminal="" marker_unread="" doc_absent=""
-    case "${2-}" in
-        '"pending"'|'"committed"'|'"unknown"'|'"launched"'|'"refused"'|'"complete"'|'"legacy"') attempt_protected=$2 ;;
+    local attempt_protected terminal="" marker_unread="" doc_absent="" preloaded=""
+    if [ -z "${2:-}" ] && [ -n "${TS_DISP_FILE:-}" ]; then
+        preloaded=$(TS_DISP_DOC=$1 awk -F'\t' '$1 == ENVIRON["TS_DISP_DOC"] { print $2; exit }' "$TS_DISP_FILE" 2>/dev/null)
+    fi
+    case "${2:-$preloaded}" in
+        '"pending"'|'"committed"'|'"unknown"'|'"launched"'|'"refused"'|'"complete"'|'"legacy"') attempt_protected=${2:-$preloaded} ;;
         *) attempt_protected=$(python3 -I "$_TS_LIB_DIR/fleet_runtime.py" disposition --doc="$1") || attempt_protected='"unknown"' ;;
     esac
     case "$attempt_protected" in
@@ -741,15 +816,30 @@ ts_owed_chief_steps() {
     printf '%s\n' "$invalid"
 }
 
+ts_preload_d5d() {
+    local log
+    TS_D5D_FILE=""
+    log="$(ts_state_dir)/status-events.jsonl"
+    [ -r "$log" ] || return 0
+    TS_D5D_FILE=$(mktemp -t ts-d5d.XXXXXX) || { TS_D5D_FILE=""; return 0; }
+    if ! jq -Rr 'fromjson? | select(.rule == "D5d" and (.key | type) == "string" and (.merged_pr | type) == "string") | (.owner // empty) as $o | [.key, .merged_pr, ($o | tostring)] | @tsv' "$log" > "$TS_D5D_FILE" 2>/dev/null; then
+        rm -f "$TS_D5D_FILE"
+        TS_D5D_FILE=""
+    fi
+}
+
 _ts_d5d() {
     local key=$1 mpr=$2 repo=${3:-} owho=${4:-} odue=${5:-} log body ans kind rest owner
     TS_D5D_OWNER=""
     case "$mpr" in ''|*[!0-9]*) return 1 ;; esac
     log="$(ts_state_dir)/status-events.jsonl"
-    if [ -r "$log" ]; then
+    owner=""
+    if [ -n "${TS_D5D_FILE:-}" ]; then
+        owner=$(TS_D5D_KEY=$key TS_D5D_PR=$mpr awk -F'\t' '$1 == ENVIRON["TS_D5D_KEY"] && $2 == ENVIRON["TS_D5D_PR"] { o = $3 } END { print o }' "$TS_D5D_FILE" 2>/dev/null)
+    elif [ -r "$log" ]; then
         owner=$(jq -Rr --arg k "$key" --arg p "$mpr" 'fromjson? | select(.key == $k and .rule == "D5d" and .merged_pr == $p) | .owner // empty' "$log" 2>/dev/null | tail -n 1)  # swallow-ok: an unreadable log is no logged answer
-        if [ -n "$owner" ]; then TS_D5D_OWNER=$owner TS_MERGED_PR=$mpr; return 0; fi
     fi
+    if [ -n "$owner" ]; then TS_D5D_OWNER=$owner TS_MERGED_PR=$mpr; return 0; fi
     case "$owho" in
         chief|operator|proof) if _ts_date_ok "$odue"; then TS_D5D_OWNER="$owho by $odue" TS_MERGED_PR=$mpr; return 0; fi ;;
     esac
