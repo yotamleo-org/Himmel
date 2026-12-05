@@ -208,7 +208,11 @@ body_contract_check() {
             "  ## Ticket coverage" "  - <ask>: done" "  - <ask>: deferred -> <KEY>" >&2
         return 1
     fi
-    if [ -n "${HIMMEL_WORKER_SESSION_DOC:-}" ] && [ -r "$HIMMEL_WORKER_SESSION_DOC" ] \
+    if [ -n "${HIMMEL_WORKER_SESSION_DOC:-}" ] && [ ! -r "$HIMMEL_WORKER_SESSION_DOC" ]; then
+        echo "ERR worker-pr-open: cannot read the session brief $HIMMEL_WORKER_SESSION_DOC, so the PR cannot be checked for a partial merge" >&2
+        return 1
+    fi
+    if [ -n "${HIMMEL_WORKER_SESSION_DOC:-}" ] \
         && [ "$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$HIMMEL_WORKER_SESSION_DOC" | sort | head -n 1)" = no ]; then
         partial=yes
     fi
