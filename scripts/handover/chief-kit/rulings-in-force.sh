@@ -277,7 +277,7 @@ while [ "$#" -gt 0 ]; do
             [ "$#" -ge 2 ] || usage
             case "$1" in
                 --apply) kapply="$2" ;;
-                --inbox) inbox="$2" ;;
+                --inbox) [ -n "$2" ] || usage; inbox="$2" ;;
                 --replaces) replaces="$2" ;;
                 --key) key="$2" ;;
                 --label) label="$2" ;;

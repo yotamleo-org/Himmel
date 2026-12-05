@@ -1142,6 +1142,9 @@ bash "$RBK" confirm "$GI" 1 --words "no" >/dev/null
 same "record gate: passes once the read-back is confirmed" "$(grec env HIMMEL_CHIEF_INBOX="$GI")" "0"
 same "record gate: the row is written after the pass" "$(wc -l < "$D2/rulings-in-force.jsonl" | tr -d ' ')" "1"
 same "record gate: a non-chief session is a no-op" "$(grec env)" "0"
+same "record gate: a non-chief record writes its row" "$(wc -l < "$D2/rulings-in-force.jsonl" | tr -d ' ')" "2"
+same "record gate: an empty --inbox is a usage error, not an omitted option" \
+    "$(env -u HIMMEL_CHIEF_INBOX -u CHIEF_NAME bash "$SUT" record --bucket "$B2" --id 911 --status in-force --inbox '' >/dev/null 2>&1; echo $?)" "2"
 
 printf 'not json\n' >> "$L"
 out="$(render "$blk")"; rc=$?
