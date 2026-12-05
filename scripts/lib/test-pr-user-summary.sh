@@ -36,7 +36,7 @@ refuse() {
         bad "$name" "reason line: $(printf '%s\n' "$out" | sed -n 1p)"
         return
     fi
-    if ! printf '%s\n' "$out" | grep -qxF '  ## User summary' || ! printf '%s\n' "$out" | grep -qxF "$template_hint"; then
+    if ! grep -qxF '  ## User summary' <<< "$out" || ! grep -qxF "$template_hint" <<< "$out"; then
         bad "$name" "template missing: $out"
         return
     fi
