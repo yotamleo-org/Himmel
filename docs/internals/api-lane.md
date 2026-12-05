@@ -535,9 +535,10 @@ record row. A caller names one account, and a failure shows only as the exit cod
 `effort: false` takes a thinking budget instead, and the launcher refuses an effort for it), using the same cap /
 reserve / settle ledger and exit codes on its own roster so a Google, an OpenAI and an Anthropic account never share
 a ledger. It is OFF unless the launching shell sets `HIMMEL_API_LANE=on`. Its flags and environment variables
-are in the header of that script.
+are in the header of that script; the batch runner's poll interval, `HIMMEL_GEMINI_POLL_MS`, is in the header of
+`scripts/api-lane/gemini-batch.mjs`.
 
-Both launchers require `--purpose inference` and at least one `--corpus`. Repeat
+Both Gemini launchers (`gemini-api.mjs` and the batch runner `gemini-batch.mjs`) require `--purpose inference` and at least one `--corpus`. Repeat
 `--corpus` for mixed inputs. Every declared corpus must be permitted for that
 sender. A salus-marked input file or working directory requires `--corpus salus`.
 With the station switch on, the `salus` inference cell admits salus-marked content inside the salus vault.
