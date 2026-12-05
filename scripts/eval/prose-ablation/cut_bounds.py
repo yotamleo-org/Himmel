@@ -22,7 +22,6 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def diff_hunks(repo, base, head):
-    """[(file, old_start, removed_count, added_count)] for every file that exists at BASE."""
     p = subprocess.run(["git", "-C", repo, "diff", "-U0", "--no-renames", "--no-color", "--no-prefix", "--diff-algorithm=patience", base, head],
                        capture_output=True)
     if p.returncode:
@@ -42,13 +41,11 @@ def diff_hunks(repo, base, head):
 
 
 def binary_files(repo, base, head):
-    """Files whose change has no text hunks, so the line gate cannot see them."""
     p = subprocess.run(["git", "-C", repo, "diff", "--numstat", "--no-renames", base, head], capture_output=True)
     return [r.split("\t", 2)[2] for r in p.stdout.decode("utf-8", "replace").split("\n") if r.startswith("-\t-\t")]
 
 
 def windows(old, a, b):
-    """The removed window [a, a+b-1] and every window it can slide to over equal lines."""
     seen, queue = {a}, [a]
     while queue:
         s = queue.pop()

@@ -83,7 +83,6 @@ class Pins:
         return out
 
     def reason(self, file, lines):
-        """Why this passage is pinned, or None."""
         allowed = self.allow.get(file, set())
         for ln in lines:
             if ln.rstrip() in allowed and ln.strip():

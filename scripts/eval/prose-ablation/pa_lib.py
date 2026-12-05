@@ -40,7 +40,6 @@ def split_text(text):
 
 
 def body_of(lines):
-    """The real lines: without the empty item a trailing newline leaves at the end."""
     return lines[:-1] if lines and lines[-1] == "" else lines
 
 
@@ -58,8 +57,6 @@ def passage_bytes(lines):
 
 
 def clipped_quote(line, avoid):
-    """The line's quote, cut before the first match of any avoid pattern (a term the repo's text
-    lints refuse to see added); the stored quote then names a shorter prefix of the same line."""
     q = quote(line)
     for pat in avoid:
         m = pat.search(q)
@@ -92,13 +89,6 @@ def load_marks(path):
 
 
 def resolve(lines, marks):
-    """Find each mark in the current text: its first and last line start with the quotes, it spans
-    the same number of lines and its text hash is unchanged.
-
-    Returns (found, dropped): found is [(mark, start, end)] with 1-based inclusive lines in file
-    order; dropped holds the marks whose passage was edited or removed. Equal passages that occur
-    twice are matched in file order.
-    """
     body = body_of(lines)
     used, found, dropped = set(), [], []
     for m in marks:
@@ -116,7 +106,6 @@ def resolve(lines, marks):
 
 
 def read_manifest(path):
-    """The file column of a lane manifest: one path per line, tab-separated extras ignored."""
     out = []
     with open(path, encoding="utf-8") as fh:
         for raw in fh:
@@ -127,7 +116,6 @@ def read_manifest(path):
 
 
 def repo_files(repo):
-    """Tracked files of a git checkout, else every file under the directory."""
     if os.path.exists(os.path.join(repo, ".git")):
         p = subprocess.run(["git", "-C", repo, "ls-files", "-z"], capture_output=True, check=True)
         return [x for x in p.stdout.decode("utf-8", "replace").split("\0") if x]
