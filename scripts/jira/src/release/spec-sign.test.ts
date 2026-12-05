@@ -12,6 +12,7 @@ import { RESIDUAL_ROWS } from './test-residual-fixtures.js';
 import { checkResiduals, checkRoundResiduals, headerTickets, lintSpec, SPEC_CHECK_VERBS, specSigner, type SignerAlert } from './spec-sign.js';
 import { estimateLine, planOf } from './sign-lint.js';
 import { readSignerState } from './engine-core.js';
+import { coreMatch } from './core.js';
 import * as ledger from './ledger.js';
 import type { IssueSnap, OperatorRow } from './types.js';
 import { appendChain, loadKey, readChain } from './ledger.js';
@@ -2830,6 +2831,64 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       const m = mirror([['K-1', 'Task'], ['K-2', 'Subtask', 'K-1']]);
       const mark = signer(['K-2'], 'operator', '1170');
       expect(check(['K-1', 'K-2'], m)).toEqual([`SPEC ok K-1 ${p} ${r.id}`, `SPEC-NEEDS-OPERATOR K-2 ${p} ${r.id} ${mark.id}`]);
+    });
+
+    describe('a child reads its parent\'s signed spec only under its own signer rules (inheritParent)', () => {
+      const kidSnaps = new Map<string, IssueSnap>([
+        ['K-1', { key: 'K-1', status: 'To Do', type: 'Epic', priority: 'Medium', fixVersions: [], resolution: null }],
+        ['K-2', { key: 'K-2', status: 'To Do', type: 'Bug', priority: 'Medium', fixVersions: [], resolution: null, parent: 'K-1' }],
+        ['K-3', { key: 'K-3', status: 'To Do', type: 'Task', priority: 'Medium', fixVersions: [], resolution: null, parent: 'K-1' }],
+        ['K-4', { key: 'K-4', status: 'To Do', type: 'Sub-task', priority: 'Medium', fixVersions: [], resolution: null, parent: 'K-1' }],
+      ]);
+      const kids = () => mirror([['K-1', 'Epic'], ['K-2', 'Bug', 'K-1'], ['K-3', 'Task', 'K-1'], ['K-4', 'Sub-task', 'K-1']]);
+      const inherit = (keys: string[], m: string) => specCheck(specEnv(), keys, m, { inheritParent: true }).lines;
+      const gated = (m: string) => {
+        const signerState = readSignerState(specEnv(), m);
+        const specFor = (k: string) => specCheck(specEnv(), [k], m, { inheritParent: true, signer: signerState }).answer.get(k) ?? { missing: 'no answer' };
+        const rows: OperatorRow[] = [{ id: 'S-1', kind: 'core-snapshot', ts: LATER, decision: null, keys: ['K-3', 'K-4'] }];
+        return coreMatch(['scripts/handover/merge-on-green.sh'], ['K-2', 'K-3', 'K-4'], {
+          patterns: ['^scripts/handover/merge-on-green\\.sh$'], issues: kidSnaps, records: rows, signer: signerState, specFor,
+        });
+      };
+
+      it('a Task child reads its chief-signed parent only with inheritParent; a Task child with the parent unsigned still reads NO-SPEC', () => {
+        declared();
+        const p = spec();
+        const r = sign(sctx(), ['K-1'], p);
+        const m = kids();
+        expect(check(['K-3'], m)).toEqual(['NO-SPEC K-3']);
+        expect(inherit(['K-3'], m)).toEqual([`SPEC ok K-3 ${p} ${r.id}`]);
+        expect(inherit(['K-2'], m)).toEqual([`SPEC ok K-2 ${p} ${r.id}`]);
+      });
+
+      it('a child marked operator-only reads SPEC-NEEDS-OPERATOR on a chief-signed parent and SPEC ok on an operator-signed one', () => {
+        declared();
+        const p = spec();
+        const r = sign(sctx(), ['K-1'], p);
+        const m = kids();
+        const mark = signer(['K-2', 'K-3', 'K-4'], 'operator', '1170');
+        expect(inherit(['K-2', 'K-3', 'K-4'], m)).toEqual(['K-2', 'K-3', 'K-4'].map((k) => `SPEC-NEEDS-OPERATOR ${k} ${p} ${r.id} ${mark.id}`));
+        const op = opSign(r, ['K-1'], ['K-1']);
+        expect(inherit(['K-2', 'K-3', 'K-4'], m)).toEqual(['K-2', 'K-3', 'K-4'].map((k) => `SPEC ok ${k} ${p} ${op.id}`));
+      });
+
+      it('core-check with a marked operator-only child: bug, grandfathered Task and grandfathered Sub-task stay BYPASS-NEEDS-SPEC on a chief-signed parent and become BYPASS on an operator-signed one', () => {
+        declared();
+        const p = spec();
+        const r = sign(sctx(), ['K-1'], p);
+        const m = kids();
+        signer(['K-2', 'K-3', 'K-4'], 'operator', '1170');
+        expect(gated(m)).toEqual([
+          expect.stringMatching(/^BYPASS-NEEDS-SPEC K-2 bug K-2 needs the operator's own signature/),
+          expect.stringMatching(/^BYPASS-NEEDS-SPEC K-3 grandfathered K-3 needs the operator's own signature/),
+          expect.stringMatching(/^BYPASS-NEEDS-SPEC K-4 grandfathered K-4 needs the operator's own signature/),
+        ]);
+        const op = opSign(r, ['K-1'], ['K-1']);
+        expect(gated(m)).toEqual([
+          'BYPASS K-2 bug issue type Bug', 'BYPASS K-3 grandfathered S-1 core-snapshot', 'BYPASS K-4 grandfathered S-1 core-snapshot',
+        ]);
+        expect(op.signer).toBe('operator');
+      });
     });
 
     function sliced() {

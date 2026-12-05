@@ -122,16 +122,11 @@ function bypassOf(k: string, snap: IssueSnap, labelOnly: boolean, docsPaths: boo
   return pathIndependentBypass(k, snap, records);
 }
 
-function bypassLine(k: string, bypass: string, snap: IssueSnap, o: CoreCtx): string {
+function bypassLine(k: string, bypass: string, o: CoreCtx): string {
   const kind = bypass.split(' ', 1)[0];
   if (!SPEC_GATED_KINDS.includes(kind)) return `BYPASS ${k} ${bypass}`;
   const answer = o.specFor ? o.specFor(k) : { missing: 'no spec reader' };
   if ('ok' in answer && answer.ok === true) return `BYPASS ${k} ${bypass}`;
-  const parent = snap.parent;
-  if (parent && parent !== k && o.specFor) {
-    const inherited = o.specFor(parent);
-    if ('ok' in inherited && inherited.ok === true) return `BYPASS ${k} ${bypass} (spec inherited from ${parent})`;
-  }
   const missing = 'missing' in answer ? answer.missing.replace(/\s+/g, ' ').trim() : '';
   return `BYPASS-NEEDS-SPEC ${k} ${kind} ${missing || 'no reviewed spec'} (bypass: ${bypass.slice(kind.length + 1)})`;
 }
@@ -149,7 +144,7 @@ export function coreMatch(paths: string[], keys: string[], o: CoreCtx): string[]
     if (!snap) return `UNKNOWN ${k}`;
     if (hit === undefined && !snap.labels?.includes('core')) return `NOT-CORE ${k}`;
     const bypass = bypassOf(k, snap, hit === undefined, docsPaths, o);
-    if (bypass) return bypassLine(k, bypass, snap, o);
+    if (bypass) return bypassLine(k, bypass, o);
     return hit === undefined ? `CORE ${k} label core` : byPath(k);
   });
 }

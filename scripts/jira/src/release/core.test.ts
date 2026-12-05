@@ -525,32 +525,6 @@ describe('the core bypass reads who signs', () => {
         'BYPASS-NEEDS-SPEC K-1 bug no spec-review record (bypass: issue type Bug)',
       ]);
     });
-
-    it('a verified parent spec covers a gated bypass; an unsigned, missing or self parent does not', () => {
-      const records = [bypass('O-1', T0, 'K-5'), bypass('O-2', T0, 'K-7'), bypass('O-3', T0, 'K-9')];
-      const selfParented = new Map([...kids, ['K-9', snap('K-9', { parent: 'K-9' })]]);
-      let asked = 0;
-      const okOnSecondAsk = () => (++asked > 1 ? { ok: true as const } : { missing: 'unsigned' });
-      expect(coreMatch([MOG], ['K-9'], { ...ctx(records, none, noSpec), issues: selfParented, specFor: okOnSecondAsk })).toEqual([
-        'BYPASS-NEEDS-SPEC K-9 operator unsigned (bypass: O-3 decision 412)',
-      ]);
-      const parentOk = (k: string) => (k === 'E-1' ? { ok: true as const } : { missing: 'no spec-review record' });
-      expect(coreMatch([MOG], ['K-5', 'K-7'], ctx(records, none, parentOk))).toEqual([
-        'BYPASS K-5 operator O-1 decision 412 (spec inherited from E-1)',
-        'BYPASS-NEEDS-SPEC K-7 operator no spec-review record (bypass: O-2 decision 412)',
-      ]);
-      expect(coreMatch([MOG], ['K-5'], ctx(records, none, noSpec))).toEqual([
-        'BYPASS-NEEDS-SPEC K-5 operator no spec-review record (bypass: O-1 decision 412)',
-      ]);
-      expect(coreMatch([MOG], ['K-5'], { patterns: [`^${MOG}$`], issues: kids, records, signer: none })).toEqual([
-        'BYPASS-NEEDS-SPEC K-5 operator no spec reader (bypass: O-1 decision 412)',
-      ]);
-    });
-
-    it('a parent spec does not clear a bypass the operator signer mark voided', () => {
-      const records = [bypass('O-1', T0, 'K-5')];
-      expect(coreMatch([MOG], ['K-5'], ctx(records, stateOf([signerRec('M-5', T2, 'operator', ['K-5'])]), () => ({ ok: true })))).toEqual([`CORE K-5 ${MOG}`]);
-    });
   });
 
   it('a CoreCtx with records and no signer throws; a paths-only caller is unchanged (I13)', () => {

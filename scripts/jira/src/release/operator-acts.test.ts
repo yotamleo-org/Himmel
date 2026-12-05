@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  apply, bucketCheck, operatorWords, poolCurrent, claim, declare, fold, freeze, leaseAcquire, reopen, operatorDecision, request, rule, state, withdraw,
+  apply, bucketCheck, coreBypass, operatorWords, poolCurrent, claim, declare, fold, freeze, leaseAcquire, reopen, operatorDecision, request, rule, state, withdraw,
   type Ctx, type JiraPort,
 } from './engine.js';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -319,6 +319,38 @@ describe('release withdraw', () => {
     const o = decide(['K-2'], 'remove', 'v1', null);
     expect(claim(ctx(rmEnv)).map((r) => r.req)).toEqual([other.req]);
     expect(() => withdraw(ctx(), { req: same.req, reason: 'again' })).toThrow(new RegExp(`withdrawn:${o.id}`));
+  });
+});
+
+describe('release core-bypass --waive-spec', () => {
+  const rows = () => readFileSync(join(ctx().dir, 'operator.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>)
+    .filter((r) => r.kind === 'core-bypass');
+  const bypass = (keys: string[], waiveSpec?: boolean) => coreBypass(ctx(), { keys, decision: '1936', verbatim: 'no spec for these', waiveSpec });
+
+  it('records waiveSpec true only when asked; a plain bypass carries no waiveSpec field', async () => {
+    await setup();
+    bypass(['K-5'], true);
+    bypass(['K-6']);
+    bypass(['K-7'], false);
+    const [waived, plain, off] = rows();
+    expect(waived).toMatchObject({ keys: ['K-5'], waiveSpec: true, decision: '1936' });
+    expect(plain).not.toHaveProperty('waiveSpec');
+    expect(off).not.toHaveProperty('waiveSpec');
+  });
+
+  it('is refused for the release manager and a console worker, and writes nothing', async () => {
+    await setup();
+    expect(() => coreBypass(ctx(rmEnv), { keys: ['K-5'], decision: '1', verbatim: 'x', waiveSpec: true })).toThrow(/refused/);
+    expect(() => coreBypass(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { keys: ['K-5'], decision: '1', verbatim: 'x', waiveSpec: true })).toThrow(/refused/);
+    expect(rows()).toEqual([]);
+  });
+
+  it('a waiveSpec flag forged into a written record breaks the chain, so the next write refuses', async () => {
+    await setup();
+    bypass(['K-5']);
+    const ops = join(ctx().dir, 'operator.jsonl');
+    writeFileSync(ops, readFileSync(ops, 'utf8').replace('"kind":"core-bypass"', '"kind":"core-bypass","waiveSpec":true'));
+    expect(() => bypass(['K-6'], true)).toThrow(/does not verify/);
   });
 });
 
