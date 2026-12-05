@@ -12,6 +12,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
+import { effectiveJudgeClass, loadLanesRegistry } from '../lib/judge-calibration.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
@@ -393,6 +394,42 @@ test('argument policy: model tier, budget ceiling, question file and head are re
   assert.equal(f.called(), false);
   const noModel = f.run(f.args.filter((a, i) => !['--model', 'claude-opus-5-5'].includes(a) || (i > 100)));
   assert.equal(noModel.status, 2);
+});
+
+const registry = loadLanesRegistry();
+const judgeEligible = (lane, entry) => !(entry.denied_kinds ?? []).includes('judge')
+  && (!entry.allowed_kinds || entry.allowed_kinds.includes('judge'))
+  && (entry.efforts ?? []).some((e) => effectiveJudgeClass(lane === 'codex-t3' ? 'codex' : 'antigravity', entry.id, e, registry));
+
+test('gpt-6.2-sol is refused as a judge before any call, whatever the OpenAI account setup', () => {
+  const f = fixture();
+  const args = f.args.map((a, i) => (f.args[i - 1] === '--model' ? 'gpt-6.2-sol' : a));
+  const r = f.run(args, { HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_API_FALLBACK: 'on' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /judgment-tier model/);
+  assert.equal(f.called(), false);
+  assert.equal(r.art, null);
+});
+
+test('the bridge admits a non-Claude judge model only when lanes.json ranks it as a judge', () => {
+  const f = fixture();
+  const bad = f.args.map((a, i) => (f.args[i - 1] === '--max-budget-usd' ? 'abc' : a));
+  const admitted = (model) => {
+    const r = f.run(bad.map((a, i) => (bad[i - 1] === '--model' ? model : a)));
+    assert.equal(r.status, 2, `${model}: ${r.stderr}`);
+    return !/judgment-tier model/.test(r.stderr);
+  };
+  let checked = 0;
+  for (const lane of registry.lanes.filter((l) => l.id === 'codex-t3' || l.id === 'antigravity-t3')) {
+    for (const entry of lane.models.filter((m) => /^(gpt|gemini)-/.test(m.id))) {
+      if (admitted(entry.id)) assert.ok(judgeEligible(lane.id, entry), `${entry.id} is admitted but lanes.json does not rank it as a judge`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 10, `only ${checked} models checked`);
+  assert.equal(admitted('gemini-4-carbon'), true);
+  assert.equal(admitted('gpt-6.2-sol'), false);
+  assert.equal(f.called(), false);
 });
 
 const OAI_KEY = 'sk-test-dummy-00000000000000000000';
