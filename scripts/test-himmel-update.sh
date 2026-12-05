@@ -151,7 +151,8 @@ cp "$(dirname "$SCRIPT")/lib/plugin-cache-drift.sh" "$CHECKOUT_DIR/scripts/lib/"
 cat > "$TMP/t23-claude" <<'STUB'
 #!/bin/sh
 echo "api_key=hunter2secret99 ghp_abcdefghijklmnop1234"
-echo 'token="quotedsecret77"'
+echo 'token="quoted secret77"'
+echo "password='two words99'"
 exit 3
 STUB
 chmod +x "$TMP/t23-claude"
@@ -165,7 +166,8 @@ t23_log=$(find "$T23_LOGS" -name 'himmel-update-2*.log' | head -n 1)
 assert_contains "the log holds the failing step" "plugin marketplace update himmel" "$(cat "$t23_log")"
 assert_lacks "the log redacts key=value secrets" "hunter2secret99" "$(cat "$t23_log")"
 assert_lacks "the log redacts GitHub tokens" "ghp_abcdefghijklmnop1234" "$(cat "$t23_log")"
-assert_lacks "the log redacts quoted secrets" "quotedsecret77" "$(cat "$t23_log")"
+assert_lacks "the log redacts quoted secrets" "secret77" "$(cat "$t23_log")"
+assert_lacks "the log redacts quoted secrets with spaces" "words99" "$(cat "$t23_log")"
 assert_contains "the log keeps the key name" "api_key=\*\*\*" "$(cat "$t23_log")"
 
 echo "Test 24: telegram-bridge.service restarts on telegram changes, skips when absent"

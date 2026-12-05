@@ -3382,7 +3382,7 @@ BEGIN {
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
     RE_ALWAYS = "update chain status|himmel updated"
-    RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*[\"']?[^ \t\"']+"
+    RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*(\"[^\"]*\"|'[^']*'|[^ \t\"']+)"
     decided = 1; nbuf = 0; rules_only = 0
 }
 {
