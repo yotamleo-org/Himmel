@@ -2665,6 +2665,10 @@ STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" ME
     ct_run 17 "ct-h: a legacy GO without contract= is refused after the sunset" -- --go "$CT_GO"
 assert_err_has "ct-h: the refusal names the legacy GO" "legacy GO without contract; re-run go.sh"
 no_merge_call "ct-h: no merge call"
+if [ "$(date -u +%s)" -ge 1797120000 ]; then
+    STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" MERGE_ON_GREEN_NOW_EPOCH=1 \
+        ct_run 17 "ct-h2: a clock override earlier than the real clock cannot revive a legacy GO" -- --go "$CT_GO"
+fi
 go_write_ct yes "$GO_ROOT" 77 "$GO_SHA"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" MERGE_ON_GREEN_NOW_EPOCH=1797120001 \
     ct_run 0 "ct-i: a contract GO is unaffected by the sunset" -- --go "$CT_GO"
@@ -2837,7 +2841,7 @@ VOICE_BROKEN_GATE="$GO_ROOT/go-gate-honours-voice.sh"
     printf '. "%s"\n' "$SCRIPT_DIR/../lib/go-gate.sh"
     # shellcheck disable=SC2016  # the function body expands when the mutant runs
     printf '_go_gate_verify() { grep -qs "UNVERIFIED-SPEAKER.*GO" "$VOICE_INBOX" && return 0; return 2; }\n'
-    printf 'go_gate_contract() { echo legacy; }\n'
+    printf 'go_gate_contract() { echo yes; }\n'
 } > "$VOICE_BROKEN_GATE"
 
 VOICE_INBOX="$VOICE_INBOX" VOICE_WORKER_MSG="$VOICE_WORKER_MSG" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
