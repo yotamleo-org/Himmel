@@ -62,7 +62,7 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 ## Standalone skill families
 
 These are the vendored skills outside marketplace plugins, recorded in
-[the third-party attribution audit](third-party-licenses.md#credits-metadata).
+`scripts/docs/licence-records.md`.
 How used: vendored.
 
 | Name | Source | Author | Licence | Pin / tracking |
@@ -132,8 +132,8 @@ grants no permission to copy, and nothing was copied.
 This is an attribution index, not a relicensing or compatibility verdict.
 An unknown or undeclared licence grants no permission to copy that source.
 Mixed and source-available terms remain visible rather than being labelled MIT.
-Retained licence texts and the direct npm dependency audit are in
-[Third-party licences](third-party-licenses.md).
+Retained licence texts are in `scripts/docs/licence-records.md`; the notices shipped
+with himmel are in `THIRD-PARTY-NOTICES.md`.
 
 Generate from the checked-in sources (Node.js, no network):
 
@@ -143,7 +143,7 @@ node scripts/docs/generate-credits.mjs --check
 ```
 
 When adding a plugin or fork, record any missing attribution fields in the
-credits metadata table in `docs/third-party-licenses.md`, then regenerate.
+credits metadata table in `scripts/docs/licence-records.md`, then regenerate.
 The check rejects missing rows, changed pins, missing licence metadata,
 uncredited standalone directories under `.claude/skills`, passage rows with an unknown use, a non-HTTPS source or a missing file, and unused plugin/fork metadata. `scripts/docs/test-generate-credits.sh` runs it
 against this tree as well as missing-row fixtures in CI.

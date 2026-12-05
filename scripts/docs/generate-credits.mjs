@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 
 function attribution(text) {
   const section = text.match(/<!-- credits-metadata:start -->([\s\S]*?)<!-- credits-metadata:end -->/);
-  if (!section) throw new Error('missing credits metadata in docs/third-party-licenses.md');
+  if (!section) throw new Error('missing credits metadata in scripts/docs/licence-records.md');
   const records = new Map();
   for (const line of section[1].trim().split('\n')) {
     if (!line.startsWith('|')) continue;
@@ -35,7 +35,7 @@ function isHttps(value) {
 
 function passages(text, root) {
   const section = text.match(/<!-- credits-passages:start -->([\s\S]*?)<!-- credits-passages:end -->/);
-  if (!section) throw new Error('missing credits passages in docs/third-party-licenses.md');
+  if (!section) throw new Error('missing credits passages in scripts/docs/licence-records.md');
   const rows = [];
   for (const line of section[1].trim().split('\n')) {
     if (!line.trim()) continue;
@@ -82,8 +82,8 @@ function generate(root) {
   const read = file => fs.readFileSync(path.join(root, file), 'utf8');
   const plugins = JSON.parse(read('marketplace/.claude-plugin/marketplace.json')).plugins;
   const forks = JSON.parse(read('scripts/guardrails/himmel-adapters.json'));
-  const records = attribution(read('docs/third-party-licenses.md'));
-  const borrowed = passages(read('docs/third-party-licenses.md'), root);
+  const records = attribution(read('scripts/docs/licence-records.md'));
+  const borrowed = passages(read('scripts/docs/licence-records.md'), root);
   const seen = new Set();
   function take(key) {
     if (seen.has(key)) throw new Error(`duplicate inventory item: ${key}`);
@@ -154,7 +154,7 @@ ${table(pluginRows)}
 ## Standalone skill families
 
 These are the vendored skills outside marketplace plugins, recorded in
-[the third-party attribution audit](third-party-licenses.md#credits-metadata).
+\`scripts/docs/licence-records.md\`.
 How used: vendored.
 
 ${table(skills)}
@@ -182,8 +182,8 @@ ${passageTable(borrowed)}
 This is an attribution index, not a relicensing or compatibility verdict.
 An unknown or undeclared licence grants no permission to copy that source.
 Mixed and source-available terms remain visible rather than being labelled MIT.
-Retained licence texts and the direct npm dependency audit are in
-[Third-party licences](third-party-licenses.md).
+Retained licence texts are in \`scripts/docs/licence-records.md\`; the notices shipped
+with himmel are in \`THIRD-PARTY-NOTICES.md\`.
 
 Generate from the checked-in sources (Node.js, no network):
 
@@ -193,7 +193,7 @@ node scripts/docs/generate-credits.mjs --check
 \`\`\`
 
 When adding a plugin or fork, record any missing attribution fields in the
-credits metadata table in \`docs/third-party-licenses.md\`, then regenerate.
+credits metadata table in \`scripts/docs/licence-records.md\`, then regenerate.
 The check rejects missing rows, changed pins, missing licence metadata,
 uncredited standalone directories under \`.claude/skills\`, passage rows with an unknown use, a non-HTTPS source or a missing file, and unused plugin/fork metadata. \`scripts/docs/test-generate-credits.sh\` runs it
 against this tree as well as missing-row fixtures in CI.

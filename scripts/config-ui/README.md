@@ -115,8 +115,7 @@ session view with tool-call ids. Deny-hook rates use Bash calls as their
 explicit denominator. The comparison table shows calls per 100 calls,
 error/denial/recovery rates per lane and deltas relative to native.
 A "Tools by launch profile" table lists, per profile, each tool's calls,
-failure rate, listing cost and a keep or move-to-on-demand suggestion
-(`docs/tool-adoption/per-profile-tool-evals.md`). Listing cost is an unbilled
+failure rate, listing cost and a keep or move-to-on-demand suggestion. Listing cost is an unbilled
 estimate computed in the route: the installed plugin skills (characters over 4)
 summed over each profile's enabled plugins, cached in memory for ten minutes,
 never a `claude` run. It covers the Skill listing only; MCP tool schemas read

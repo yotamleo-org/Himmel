@@ -18,5 +18,5 @@ himmel's own.
 
 Re-sync: diff the two skill files against the pinned upstream path, re-apply
 the deviations, update the sha here, in both headers, in
-`docs/third-party-licenses.md`, in `scripts/lint/test-vendored-domain-modeling.sh`
+`scripts/docs/licence-records.md`, in `scripts/lint/test-vendored-domain-modeling.sh`
 and in `scripts/lanes/tests/domain-modeling-plugin.test.mjs`.
