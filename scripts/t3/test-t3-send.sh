@@ -22,7 +22,7 @@ case "$1 $2" in
                  [ -z "${STUB_SEND_HOOK:-}" ] || bash -c "$STUB_SEND_HOOK"
                  [ -z "${STUB_SEND_SLEEP:-}" ] || sleep "$STUB_SEND_SLEEP"
                  [ "${STUB_SEND_RC:-0}" = 0 ] || { echo "send boom ${STUB_SEND_LEAK:-}" >&2; exit "$STUB_SEND_RC"; } ;;
-  "thread show") if [ "$#" -ne 4 ] || [ "$4" != "--json" ] || [ "${3#id-}" = "$3" ]; then echo "stub: unexpected thread show args: $*" >&2; exit 64; fi
+  "thread show") if [ "$#" -ne 4 ] || [ "$4" != "--json" ] || [ "$3" != "${STUB_SHOW_ID:-id-a}" ]; then echo "stub: unexpected thread show args: $*" >&2; exit 64; fi
                  cat "${STUB_SHOW:-/dev/null}" ;; # read-sink-ok: the stub reads a fixture path the test itself sets
 esac
 STUB
@@ -171,15 +171,25 @@ export T3_SEND_DB="$T/none.sqlite"
 
 echo "-- a run already started by the earlier send (12306)"
 mklist run-2 alpha-chief running > "$T/list-active.json"
-printf '{"ts":%s,"thread":"id-a","run":"run-1","sha":"%s","key":""}\n' "$(date +%s)" "$(printf '%s' wake | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)" > "$T/ledger.jsonl"
+wake_sha="$(printf '%s' wake | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+put_row() { printf '{"ts":%s,"thread":"id-a","run":"run-1","sha":"%s","key":"","started":"%s"}\n' "$(date +%s)" "$wake_sha" "$1" > "$T/ledger.jsonl"; }
+mklist run-3 alpha-chief running > "$T/list-later.json"
+put_row run-2
 : > "$T/log"
 STUB_LIST="$T/list-active.json" expect_rc "D12 the same wake while the run it started is still active is ALREADY_SENT" 0 bash "$SEND" id-a "$T/wake"
 expect_in "D12 prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
 expect_eq "D12 nothing was sent" "$(count_sends)" 0
-expect_in "D12 the hit binds the ledger to the run it matched" '"started":"run-2"' "$T/ledger.jsonl"
-mklist run-3 alpha-chief running > "$T/list-later.json"
 STUB_LIST="$T/list-later.json" expect_rc "D12b the same wake during a different, later active run sends" 0 bash "$SEND" id-a "$T/wake"
 expect_eq "D12b it was sent" "$(count_sends)" 1
+put_row ""
+: > "$T/log"
+STUB_LIST="$T/list-active.json" expect_rc "D12d a row whose started run is unknown does not suppress an active run nothing ties to it" 0 bash "$SEND" id-a "$T/wake"
+expect_eq "D12d it was sent" "$(count_sends)" 1
+put_row ""
+: > "$T/log"
+STUB_LIST="$T/list-r1.json" expect_rc "D12e a row whose started run is unknown still suppresses before the thread's run moves" 0 bash "$SEND" id-a "$T/wake"
+expect_in "D12e prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
+expect_eq "D12e nothing was sent" "$(count_sends)" 0
 rm -f "$T/ledger.jsonl"; : > "$T/log"
 cp "$T/list-r1.json" "$T/list-live.json"
 expect_rc "D12c a send that starts a run records that run" 0 env STUB_LIST="$T/list-live.json" STUB_SEND_HOOK="cp $T/list-active.json $T/list-live.json" bash "$SEND" id-a "$T/wake"

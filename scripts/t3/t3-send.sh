@@ -109,21 +109,10 @@ ledger_match() {
     [ -f "$LEDGER" ] || return 1
     grep -F -- "\"thread\":\"$ID\"" "$LEDGER" > "$TMP/ledger-thread" 2>/dev/null || return 1
     tail -n 200 "$TMP/ledger-thread" > "$TMP/ledger-tail" 2>/dev/null || return 1
-    MATCH="$(jq -r -s --arg t "$ID" --arg k "$IDEM" --arg r "$PRE_RUN" --arg s "$MSGSHA" --argjson act "$PRE_ACTIVE" --argjson cut "$(( $(date +%s) - WINDOW ))" '
-        [.[] | select(.thread == $t and .ts > $cut)] as $w
-        | if $k != "" then (if any($w[]; .key == $k) then "hit" else "" end)
-          else
-            [$w[] | select(.sha == $s)] as $m
-            | if any($m[]; .run == $r or ($act and (.started // "") == $r)) then "hit"
-              else
-                ([$m[] | select($act and (.started // "") == "" and .run != $r)
-                        | .run as $ur
-                        | select(([$m[] | select(.run == $ur and (.started // "") != "")] | length) == 0)
-                        | $ur] | first // "") as $pending
-                | if $pending != "" then "bind:" + $pending else "" end
-              end
-          end' "$TMP/ledger-tail" 2>/dev/null)" || return 1
-    [ -n "$MATCH" ]
+    jq -e -s --arg t "$ID" --arg k "$IDEM" --arg r "$PRE_RUN" --arg s "$MSGSHA" --argjson act "$PRE_ACTIVE" --argjson cut "$(( $(date +%s) - WINDOW ))" '
+        any(.[]; .thread == $t and .ts > $cut
+            and (if $k != "" then .key == $k
+                 else (.sha == $s and (.run == $r or ($act and (.started // "") == $r))) end))' "$TMP/ledger-tail" >/dev/null 2>&1
 }
 
 ledger_row() {
@@ -191,7 +180,6 @@ locked_send() {
         PRE_OK=1
     fi
     if { [ -n "$IDEM" ] || [ "${HIMMEL_T3_SEND_DEDUPE_OFF:-}" != 1 ]; } && ledger_match; then
-        case "$MATCH" in bind:*) ledger_row "${MATCH#bind:}" "$PRE_RUN" ;; esac
         say "ALREADY_SENT $ID ($TITLE)"
         return 0
     fi
