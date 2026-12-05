@@ -8,13 +8,13 @@ disable-model-invocation: true
 > (pstack), commit `99743e9c151c8537cbbf1f98bb38f34ef3368453`, path
 > `pstack/skills/technical-writing/SKILL.md`, fetched 2026-10-27. License: MIT,
 > (c) 2026 Lauren Tan (`pstack/LICENSE` at that commit; full text in
-> [`docs/third-party-licenses.md`](../../../docs/third-party-licenses.md#vendored-skill-technical-writing-mit-lauren-tan)).
+> [`scripts/docs/licence-records.md`](../../../scripts/docs/licence-records.md#vendored-skill-technical-writing-mit-lauren-tan)).
 > Body below is verbatim upstream. Deviations: this header, and the frontmatter
 > `description` shortened to the 120-character skill cap. The
 > docs reviewer (`marketplace/plugins/himmel-ops/skills/docs-reviewer/SKILL.md`)
 > cites its rules as NIT findings only, and the repo's own remarks override it.
 > Re-sync by re-copying the file at a new pin and updating the sha here and in
-> `docs/third-party-licenses.md`.
+> `scripts/docs/licence-records.md`.
 
 # Technical writing
 

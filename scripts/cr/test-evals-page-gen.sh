@@ -218,7 +218,7 @@ has "render: cache regenerate then feeds the data step" "$(cat "$R")" "2. \`pyth
 has "render: cache regenerate ends with the render step" "$(cat "$R")" "3. \`python3 scripts/cr/evals-page-gen.py render\`"
 has "render: cache figure says cache reads, not tokens omitted from a request" "$(cat "$R")" "were cache reads"
 has "render: links the review panel method page" "$(cat "$R")" "(review-panel.md)"
-has "render: links the prompt cache method page" "$(cat "$R")" "(prompt-cache.md)"
+has "render: links the prompt cache method page" "$(cat "$R")" "(../internals/prompt-cache.md)"
 eq "render: no bare percentage" "$(bare_pct "$R")" ""
 
 printf 'precision is 50%% overall\n' > "$TMP/bad.md"

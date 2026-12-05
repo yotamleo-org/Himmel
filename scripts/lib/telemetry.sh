@@ -27,7 +27,6 @@
 #   $SKILL_TELEMETRY_DIR/skill-usage.jsonl   (default ~/.claude/telemetry)
 #   {"v":1,"ts":"<UTC ISO8601>","session_id":"<id|->","repo":"<name|->",
 #    "skill":"<skill>","event":"<event>","<key>":"<value>",...}
-# Full format spec + analysis guidance: docs/tool-adoption/telemetry.md.
 #
 # Env knobs:
 #   SKILL_TELEMETRY_DISABLE=<any non-empty value>
