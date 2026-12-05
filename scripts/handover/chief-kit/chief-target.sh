@@ -34,7 +34,7 @@
 # Env seams: CP_STATE_DIR (default ~/.himmel/state/cp), CHIEF_TARGET_THREAD_LIST (command that prints the
 # thread-list.sh --no-procs JSON), CHIEF_TARGET_NOW (epoch seconds), CHIEF_TARGET_RETIRE_STALE_SEC.
 # Platform: Linux (util-linux flock); bash 3.2-safe; jq.
-set -u
+set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../.." && pwd -P)"
 # shellcheck source=../../lib/prim.sh
@@ -89,6 +89,7 @@ mint_token() {
     mkdir -p "$AUTH_DIR" && chmod 700 "$AUTH_DIR" || return 1
     path="$AUTH_DIR/exec-$chief-$epoch.token"
     ( umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$path" ) || return 1
+    grep -Eqx '[0-9a-f]{64}' "$path" || { rm -f "$path"; return 1; }
     printf '%s\n' "$path"
 }
 
@@ -111,6 +112,7 @@ do_register() {
     done
     valid_id "$chief" || die 2 "register needs --chief <id> ([A-Za-z0-9._-], at most 80)"
     valid_nwo "$nwo" || die 2 "register needs --nwo <owner/name>"
+    nwo="$(printf '%s' "$nwo" | tr '[:upper:]' '[:lower:]')"
     case "$mode" in
         t3) valid_thread "$thread" || die 2 "mode t3 needs --thread <threadId>"; [ -z "$inbox" ] || die 2 "mode t3 takes no --inbox" ;;
         native-waiter) valid_abs "$inbox" || die 2 "mode native-waiter needs an absolute --inbox"; [ -z "$thread" ] || die 2 "mode native-waiter takes no --thread" ;;
@@ -162,7 +164,7 @@ do_register() {
 
     if [ "$primary" -eq 1 ]; then
         local other
-        other="$(printf '%s' "$json" | jq -r --arg c "$chief" --arg n "$nwo" '[.chiefs | to_entries[] | select(.key != $c and .value.nwo == $n and .value.primary == true and .value.state == "active") | .key] | .[0] // empty')"
+        other="$(printf '%s' "$json" | jq -r --arg c "$chief" --arg n "$nwo" '[.chiefs | to_entries[] | select(.key != $c and (.value.nwo | ascii_downcase) == $n and .value.primary == true and .value.state == "active") | .key] | .[0] // empty')"
         if [ -n "$other" ] && [ "$op_ok" -ne 1 ]; then die 1 "chief $other is the active primary for $nwo; nothing written"; fi
     fi
 
@@ -181,7 +183,7 @@ do_register() {
         --arg c "$chief" --arg nwo "$nwo" --arg mode "$mode" --arg thread "$thread" --arg inbox "$inbox" \
         --arg doc "$doc" --arg manifest "$manifest" --arg state "$state" --arg press "$press" --arg th "$tok_hash" \
         --arg ts "$ts_iso" --argjson te "$ts_epoch" --argjson epoch "$epoch" --argjson primary "$([ "$primary" -eq 1 ] && echo true || echo false)" '
-        (if $primary then .chiefs |= with_entries(if .value.nwo == $nwo then .value.primary = false else . end) else . end)
+        (if $primary then .chiefs |= with_entries(if (.value.nwo | ascii_downcase) == $nwo then .value.primary = false else . end) else . end)
         | .chiefs[$c] = ({nwo: $nwo, mode: $mode, state: $state, doc: (if $doc == "" then null else $doc end),
               manifest: (if $manifest == "" then null else $manifest end), epoch: $epoch, registered_at: $ts,
               registered_epoch: $te, press: $press, primary: $primary}
@@ -229,12 +231,15 @@ do_retire() {
         case "$st" in missing) reason=missing ;; settled) reason=settled ;; *) die 1 "$chief is live (thread $st); kept" ;; esac
     else
         inbox="$(printf '%s' "$entry" | jq -r '.inbox')"
-        wait_lock_held "$inbox" || rc=$?
-        case "$rc" in
-            1) ;;
-            0) die 1 "$chief is live (waiter lock held); kept" ;;
-            *) die 1 "lock probe failed for $inbox; $chief kept" ;;
-        esac
+        if [ -e "$inbox.wait.lock" ]; then
+            { exec 8>>"$inbox.wait.lock"; } 2>/dev/null || die 1 "lock probe failed for $inbox; $chief kept"
+            flock -n 8 || rc=$?  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: the non-blocking waiter-lock claim is held on fd 8 until the entry is removed
+            case "$rc" in
+                0) ;;
+                1) die 1 "$chief is live (waiter lock held); kept" ;;
+                *) die 1 "lock probe failed for $inbox; $chief kept" ;;
+            esac
+        fi
         stale="${CHIEF_TARGET_RETIRE_STALE_SEC:-1800}"
         case "$stale" in ''|*[!0-9]*) stale=1800 ;; esac
         hb="$(sed -n '1s/^hb=\([0-9][0-9]*\) .*/\1/p' "$inbox.wait" 2>/dev/null)"  # swallow-ok: no heartbeat file reads as never armed

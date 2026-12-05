@@ -22,6 +22,7 @@ function fixture({ chiefs = {}, t3fail = false } = {}) {
 D="${d}/gh"
 n=$(cat "$D/count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$D/count"
 printf '%s\\n' "$*" >> "$D/calls.log"
+[ -f "$D/swap.json" ] && { cp "$D/swap.json" "${d}/cp/chief-target.json"; rm -f "$D/swap.json"; }
 [ -f "$D/fail" ] && { echo "boom" >&2; exit 1; }
 if [ -f "$D/resp.$n.json" ]; then cat "$D/resp.$n.json"; else cat "$D/resp.json"; fi
 `);
@@ -198,9 +199,11 @@ test('transitions are deduped on (pr, kind, head, fact); a reopened-then-resolve
   const kinds = readState(fx).pending.map((i) => i.kind);
   assert.equal(kinds.filter((k) => k === 'GREEN_CLEAR').length, 1);
   poll(fx, T0 + 300);
+  poll(fx, T0 + 420);
   const all = landed(fx);
-  assert.equal((all.match(/GREEN_CLEAR/g) || []).length + kinds.filter((k) => k === 'GREEN_CLEAR').length >= 2, true);
-  assert.match(all + kinds.join(' '), /THREADS_OPEN/);
+  assert.equal((all.match(/^P1 GREEN_CLEAR acme\/app#7/gm) || []).length, 2);
+  assert.match(all, /THREADS_OPEN/);
+  assert.deepEqual(readState(fx).pending, []);
 });
 
 test('CodeRabbit threads are CR_FINDINGS, mixed threads are THREADS_OPEN', () => {
@@ -238,7 +241,48 @@ test('a PR missing from the open list but still OPEN in its lookup keeps its sna
   respond(fx, { 'acme/app': { prs: [], left: { 7: { state: 'OPEN' } } } });
   poll(fx, T0 + 60);
   assert.deepEqual(Object.keys(readState(fx).open['acme/app']), ['7']);
+  assert.equal(readState(fx).open['acme/app'][7].truncated, true);
   assert.deepEqual(readState(fx).pending, []);
+});
+
+test('a PR whose lookup is missing is flagged truncated so the health predicate does not cover it', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  assert.equal(readState(fx).open['acme/app'][7].truncated, undefined);
+  respond(fx, { 'acme/app': { prs: [] } });
+  poll(fx, T0 + 60);
+  assert.equal(readState(fx).open['acme/app'][7].truncated, true);
+});
+
+test('a registry entry superseded while the poll runs gets no event file and the transition stays queued', () => {
+  const fx = fixture();
+  const inbox = join(fx.d, 'consoles', 'chief1.md');
+  writeFileSync(inbox, '');
+  const entry = { nwo: 'acme/app', mode: 'native-waiter', inbox, state: 'active', primary: true, epoch: 1, press: 'chief', doc: null, manifest: null, token_sha256: 'a'.repeat(64) };
+  setChiefs(fx, { n1: entry });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  writeFileSync(join(fx.d, 'gh', 'swap.json'), `${JSON.stringify({ v: 1, chiefs: { n1: { ...entry, epoch: 2, token_sha256: 'b'.repeat(64) } } })}\n`);
+  poll(fx, T0 + 60);
+  assert.equal(readdirSync(`${inbox}.wait.cp-events`).length, 0);
+  assert.equal(readState(fx).pending.filter((i) => i.kind === 'CONFLICT').length, 1);
+  poll(fx, T0 + 120);
+  assert.equal(readdirSync(`${inbox}.wait.cp-events`).length, 1);
+  assert.deepEqual(readState(fx).pending, []);
+});
+
+test('the run lock is created with its pid inside and a live holder blocks a second run', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  writeFileSync(fx.pp('run.lock'), `${process.pid}\n`);
+  assert.equal(poll(fx, T0), 0);
+  assert.equal(existsSync(fx.pp('state.json')), false);
+  assert.equal(readFileSync(fx.pp('run.lock'), 'utf8'), `${process.pid}\n`);
 });
 
 test('comment author class: person -> p0, bot and CodeRabbit dropped, ledgered operator dropped, unledgered auto marker -> ride', () => {
@@ -364,13 +408,16 @@ test('mode=native-waiter pending entry is never a delivery target: transitions s
   const fx = fixture();
   const inbox = join(fx.d, 'consoles', 'chief1.md');
   writeFileSync(inbox, '');
-  setChiefs(fx, { n1: { nwo: 'acme/app', mode: 'native-waiter', inbox, state: 'pending', primary: true, epoch: 1, press: 'chief' }, c1: t3chief() });
+  setChiefs(fx, { n1: { nwo: 'acme/app', mode: 'native-waiter', inbox, state: 'pending', primary: true, epoch: 1, press: 'chief' }, c1: t3chief({ primary: false }) });
   goLive(fx);
   respond(fx, { 'acme/app': { prs: [pr()] } });
   poll(fx, T0);
   respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
   poll(fx, T0 + 60);
   assert.equal(existsSync(`${inbox}.wait.cp-events`), false);
+  const queued = readState(fx).pending.filter((i) => i.kind === 'CONFLICT');
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].chief, 'n1');
 });
 
 test('prunes event files below the cursor once older than 24 h, keeps the unread and the recent', () => {

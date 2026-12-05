@@ -3469,7 +3469,7 @@ cp_events_wake() {
     [ -d "$cp_events_dir" ] || return 1
     cp_inbox_active || return 1
     [ ! -r "$cp_cursor_file" ] || IFS= read -r cursor < "$cp_cursor_file"
-    case "$cursor" in ''|*[!0-9]*|??????????????*) cursor=0 ;; esac
+    case "$cursor" in ''|*[!0-9]*|?????????????*) cursor=0 ;; esac
     cursor=$((10#$cursor))
     now="$(date +%s)"
     for f in "$cp_events_dir"/[0-9]*.evt; do
@@ -3510,7 +3510,7 @@ cp_events_wake() {
     if [ "$n_p0" -eq 0 ]; then
         if [ "$n_p1" -eq 0 ]; then
             [ "$n_ride" -gt 0 ] || return 1
-            if housekeeping_add cp-ride "$all_kinds"; then
+            if housekeeping_add cp-ride "$all_kinds" "$(printf '%s' "$out" | tr '\n' ';')"; then
                 printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
                 return 0
             fi

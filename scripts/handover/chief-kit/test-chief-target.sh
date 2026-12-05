@@ -144,5 +144,15 @@ printf 'garbage' > "$F"
 expect 1 "an unparsable chief-target.json refuses register" register --chief z --nwo acme/app --mode t3 --thread thr-b
 expect 1 "an unparsable chief-target.json refuses retire" retire --chief z
 
+export CP_STATE_DIR="$T/cp-case"
+F="$CP_STATE_DIR/chief-target.json"
+threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"waiting"}]'
+expect 0 "a mixed-case repo name registers" register --chief k1 --nwo Acme/App --mode t3 --thread thr-a --primary
+[ "$(field '.chiefs.k1.nwo')" = "acme/app" ] && ok "the repo name is stored lower-case" || bad "repo name not normalised: $(field '.chiefs.k1.nwo')"
+expect 1 "a second primary for the same repo in another case is refused" register --chief k2 --nwo ACME/APP --mode t3 --thread thr-b --primary
+expect 0 "a native chief mints a role token of 64 hex characters" register --chief k3 --nwo other/repo --mode native-waiter --inbox "$INB2"
+TOKF="$(sed -n 's/^token_file=//p' "$T/out")"
+[ -n "$TOKF" ] && grep -Eqx '[0-9a-f]{64}' "$TOKF" && ok "the minted token is exactly 64 hex characters" || bad "token shape wrong: $TOKF"
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

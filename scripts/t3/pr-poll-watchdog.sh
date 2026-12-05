@@ -70,15 +70,20 @@ observe() {
     [ -n "$first" ] || first="$NOW"
     if [ $((NOW - first)) -lt "$min" ]; then row_put "$key" "$first" "${last:-0}"; return 1; fi
     if [ -n "$last" ] && [ "$last" -gt 0 ] && [ $((NOW - last)) -lt "$REMIND" ]; then row_put "$key" "$first" "$last"; return 1; fi
-    row_put "$key" "$first" "$NOW"
+    row_put "$key" "$first" "${last:-0}"
     return 0
+}
+alerted() {
+    local first
+    first="$(row_get "$1" | cut -f2)"
+    row_put "$1" "${first:-$NOW}" "$NOW"
 }
 
 thread_state() {
     local cmd out
     cmd="${PR_POLL_THREAD_LIST:-bash $REPO/scripts/t3/thread-list.sh}"
     # shellcheck disable=SC2086  # the seam is a command line
-    out="$($cmd --no-procs 2>/dev/null </dev/null)" || { echo unreadable; return 0; }
+    out="$(timeout -k 2 60 $cmd --no-procs 2>/dev/null </dev/null)" || { echo unreadable; return 0; }  # gnu-ok: Linux-only; a timeout reads as unknown
     printf '%s' "$out" | jq -r --arg t "$1" '(.threads | map(select(.threadId == $t)) | .[0].state) // "missing"' 2>/dev/null || echo unreadable
 }
 
@@ -100,15 +105,21 @@ body() {
         [ $((NOW - hb_ts)) -ge $((3 * cadence)) ] || stale=0
     fi
     # shellcheck disable=SC2086  # the seam is a command line
-    if [ -n "${PR_POLL_UNIT_FAILED:-}" ]; then $PR_POLL_UNIT_FAILED >/dev/null 2>&1 </dev/null && unit_failed=1; else systemctl --user is-failed --quiet himmel-pr-poll.service >/dev/null 2>&1 </dev/null && unit_failed=1; fi
+    if [ -n "${PR_POLL_UNIT_FAILED:-}" ]; then timeout -k 2 20 $PR_POLL_UNIT_FAILED >/dev/null 2>&1 </dev/null && unit_failed=1; else timeout -k 2 20 systemctl --user is-failed --quiet himmel-pr-poll.service >/dev/null 2>&1 </dev/null && unit_failed=1; fi  # gnu-ok: Linux-only; a timeout is rc 124, so the unit reads as unknown, not failed
     [ "$stale" -eq 1 ] || [ "$unit_failed" -eq 1 ] && down=1
 
     local targets
     targets="$(jq -r '(.chiefs // {}) | to_entries[] | [.key, (.value.epoch // 0), .value.mode, .value.state, (.value.threadId // "-"), (.value.inbox // "-"), (.value.registered_epoch // 0)] | @tsv' "$CP/chief-target.json" 2>/dev/null)"  # swallow-ok: no readable registry means no targets to alert
 
+    if [ "$down" -eq 0 ]; then
+        rm -f "$FLAG"
+    elif printf '%s\n' "$targets" | awk -F'\t' '$3 == "native-waiter" && $4 == "active" { f = 1 } END { exit !f }'; then
+        printf 'pollerdown last_ok=%s\n' "$last_ok" | atomic_write "$FLAG"
+    fi
+
     if observe down "$down" 0; then
         local msg="PR-POLL DOWN: the station PR poller has stopped reporting (last ok $last_ok, now $NOW, unit failed=$unit_failed, consecutive errors=$errs). Chiefs fall back to their own PR watches until it is back."
-        page "$msg"
+        page "$msg" && alerted down
         local id epoch mode state thread reg
         while IFS=$'\t' read -r id epoch mode state thread _ reg; do
             [ -n "$id" ] && [ "$state" = active ] || continue
@@ -116,11 +127,6 @@ body() {
         done <<EOF
 $targets
 EOF
-    fi
-    if [ "$down" -eq 0 ]; then
-        rm -f "$FLAG"
-    elif printf '%s\n' "$targets" | awk -F'\t' '$3 == "native-waiter" && $4 == "active" { f = 1 } END { exit !f }'; then
-        printf 'pollerdown last_ok=%s\n' "$last_ok" | atomic_write "$FLAG"
     fi
 
     if [ "$hb_ok" -eq 1 ]; then
@@ -133,25 +139,25 @@ EOF
                 fl="$(jq -r --arg c "$id" '.inflight_digest[$c].created // empty' "$DIR/state.json" 2>/dev/null)"  # swallow-ok: as above
                 if { [ -n "$oldest" ] && [ $((NOW - oldest)) -gt "$PENDING_MAX" ]; } || { [ -n "$fl" ] && [ $((NOW - fl)) -gt "$PENDING_MAX" ]; }; then hold=1; fi
                 alert_msg="PR-POLL target unreachable: chief $id (epoch $epoch) has had undelivered PR transitions for over 15 min. Remedy: register a successor with chief-target.sh register."
-                if observe "stuck:$id:$epoch" "$hold" 0; then page "$alert_msg"; fi
+                if observe "stuck:$id:$epoch" "$hold" 0; then page "$alert_msg" && alerted "stuck:$id:$epoch"; fi
                 send_hold=0
                 [ "$send_errors" -gt 0 ] && send_hold=1
                 if observe "senderr:$id:$epoch" "$send_hold" "$PENDING_MAX"; then
-                    page "PR-POLL target unreachable: sends to chief $id (epoch $epoch) have failed on every poll for 15 min. Remedy: register a successor with chief-target.sh register."
+                    page "PR-POLL target unreachable: sends to chief $id (epoch $epoch) have failed on every poll for 15 min. Remedy: register a successor with chief-target.sh register." && alerted "senderr:$id:$epoch"
                 fi
                 if [ "$mode" = t3 ]; then
                     tstate="$(thread_state "$thread")"
                     hold=0
                     case "$tstate" in missing|settled) hold=1 ;; esac
                     if observe "thread:$id:$epoch" "$hold" "$PENDING_MAX"; then
-                        page "PR-POLL target unreachable: chief $id (epoch $epoch) thread $thread is $tstate. Remedy: register a successor with chief-target.sh register."
+                        page "PR-POLL target unreachable: chief $id (epoch $epoch) thread $thread is $tstate. Remedy: register a successor with chief-target.sh register." && alerted "thread:$id:$epoch"
                     fi
                 fi
             elif [ "$state" = pending ]; then
                 hold=0
                 [ "$mode" = native-waiter ] && [ $((NOW - reg)) -ge "$NATIVE_PENDING_MAX" ] && hold=1
                 if observe "pending:$id:$epoch" "$hold" 0; then
-                    page "PR-POLL target unreachable: native chief $id (epoch $epoch) is still pending 30 min after registration (its waiter never armed). Remedy: arm the waiter, or register a successor with chief-target.sh register."
+                    page "PR-POLL target unreachable: native chief $id (epoch $epoch) is still pending 30 min after registration (its waiter never armed). Remedy: arm the waiter, or register a successor with chief-target.sh register." && alerted "pending:$id:$epoch"
                 fi
             fi
         done <<EOF

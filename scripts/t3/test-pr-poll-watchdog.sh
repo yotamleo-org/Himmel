@@ -10,9 +10,10 @@ ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
 export PR_POLL_STATE_DIR="$T/pp" CP_STATE_DIR="$T/cp"
 mkdir -p "$T/pp" "$T/cp" "$T/consoles"
-printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "%s/pages.log"\n' "$T" > "$T/page.sh"
+printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "%s/pages.log"\n[ ! -f "%s/page-fail" ]\n' "$T" "$T" > "$T/page.sh"
 # read-sink-ok: the stub only reads the message file the watchdog hands it, inside this test's temp dir
-printf '#!/bin/sh\nprintf "%%s %%s %%s\\n" "$2" "$3" "$(cat "$4")" >> "%s/sends.log"\n' "$T" > "$T/send.sh"
+printf '#!/bin/sh\nprintf "%%s %%s %%s\\n" "$2" "$3" "$(cat "$4")" >> "%s/sends.log"\n[ -f "%s/pp/watchdog.P0.flag" ] && echo seen >> "%s/flagseen.log"\ntrue\n' "$T" "$T" "$T" > "$T/send.sh"
+printf '#!/bin/sh\nexec sleep 100\n' > "$T/hang.sh"
 printf '#!/bin/sh\ncat "%s/threads.json"\n' "$T" > "$T/tl.sh"
 printf '#!/bin/sh\n[ -f "%s/unit-failed" ]\n' "$T" > "$T/uf.sh"
 export CHIEF_WAIT_PAGE_CMD="$T/page.sh" PR_POLL_T3_SEND="sh $T/send.sh" PR_POLL_THREAD_LIST="sh $T/tl.sh" PR_POLL_UNIT_FAILED="sh $T/uf.sh"
@@ -26,7 +27,7 @@ sends() { [ -f "$T/sends.log" ] && wc -l < "$T/sends.log" | tr -d ' ' || echo 0;
 hb() { printf '{"ts":%s,"last_ok":%s,"cadence_s":60,"repos":["acme/app"],"consecutive_errors":0,"send_errors":%s}\n' "$1" "$1" "${2:-0}" > "$T/pp/heartbeat.json"; }
 chiefs() { printf '{"v":1,"chiefs":%s}\n' "$1" > "$T/cp/chief-target.json"; }
 state() { local pend="${1:-}" inf="${2:-}"; [ -n "$pend" ] || pend='[]'; [ -n "$inf" ] || inf='{}'; printf '{"v":1,"open":{},"pending":%s,"inflight_digest":%s}\n' "$pend" "$inf" > "$T/pp/state.json"; }
-reset() { rm -f "$T/pages.log" "$T/sends.log" "$T/pp/watchdog.state" "$T/pp/watchdog.P0.flag" "$T/unit-failed"; }
+reset() { rm -f "$T/pages.log" "$T/sends.log" "$T/flagseen.log" "$T/page-fail" "$T/pp/watchdog.state" "$T/pp/watchdog.P0.flag" "$T/unit-failed"; }
 T3C='{"c1":{"nwo":"acme/app","mode":"t3","threadId":"thr-1","state":"active","epoch":3,"registered_epoch":1000000}}'
 BOTH="{\"c1\":{\"nwo\":\"acme/app\",\"mode\":\"t3\",\"threadId\":\"thr-1\",\"state\":\"active\",\"epoch\":3,\"registered_epoch\":1000000},\"n1\":{\"nwo\":\"acme/app\",\"mode\":\"native-waiter\",\"inbox\":\"$T/consoles/n1.md\",\"state\":\"active\",\"epoch\":2,\"registered_epoch\":1000000},\"p1\":{\"nwo\":\"acme/app\",\"mode\":\"t3\",\"threadId\":\"thr-1\",\"state\":\"pending\",\"epoch\":1,\"registered_epoch\":1000000}}"
 
@@ -120,6 +121,24 @@ reset; hb $((NOW0 - 100)); chiefs "$T3C"; state
 rm -f "$T/pp/enabled"
 run $NOW0 >/dev/null
 [ "$(pages)" = 0 ] && [ ! -e "$T/pp/watchdog.P0.flag" ] && ok "disabling the poller silences the watchdog and clears its flag" || bad "alert after disable"
+
+: > "$T/pp/enabled"
+reset; chiefs "$T3C"; state; hb $((NOW0 - 181))
+: > "$T/page-fail"
+run $NOW0 >/dev/null
+rm -f "$T/page-fail"
+run $((NOW0 + 300)) >/dev/null
+[ "$(pages)" = 2 ] && ok "a failed page is retried at the next run, not suppressed for the hour" || bad "failed page not retried: $(pages)"
+run $((NOW0 + 600)) >/dev/null
+[ "$(pages)" = 2 ] && ok "a page that went out is not repeated inside the hour" || bad "repeat after a good page: $(pages)"
+
+reset; chiefs "$BOTH"; state; hb $((NOW0 - 181))
+run $NOW0 >/dev/null
+[ "$(sends)" = 1 ] && [ -s "$T/flagseen.log" ] && ok "watchdog.P0.flag is published before the t3 send" || bad "flag not present at send time: sends=$(sends) seen=$(cat "$T/flagseen.log" 2>/dev/null)"
+
+reset; chiefs "$T3C"; state; hb $((NOW0 - 10))
+rc="$(PR_POLL_UNIT_FAILED="sh $T/hang.sh" run $NOW0)"
+[ "$rc" = 0 ] && [ "$(pages)" = 0 ] && ok "a hung unit probe is bounded and reads as unknown (no page)" || bad "hung probe: rc=$rc pages=$(pages)"
 
 UNITS="$HERE/../station-ops/units"
 for u in himmel-pr-poll.service himmel-pr-poll-watchdog.service; do

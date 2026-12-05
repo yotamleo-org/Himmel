@@ -26,7 +26,7 @@
 import { createHash } from 'node:crypto';
 import {
   closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync,
-  writeSync, appendFileSync,
+  writeSync, writeFileSync, linkSync, appendFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -371,6 +371,8 @@ function deliverNative(cfg, st, id, entry, now, hb) {
     try {
       mkdirSync(dir, { recursive: true });
       if (!listEvents(dir).some((f) => f.endsWith(`-${kh}.evt`))) {
+        const cur = targetsOf(cfg)?.[id];
+        if (!cur || cur.state !== 'active' || cur.inbox !== entry.inbox || cur.token_sha256 !== entry.token_sha256 || cur.epoch !== entry.epoch) return;
         if (st.seq >= 999999999999) throw new Error('event sequence exhausted');
         st.seq += 1;
         persist(cfg, st);
@@ -413,20 +415,26 @@ function t3FailItems(cfg, rules, chiefs, now, hb) {
 
 function acquireRunLock(cfg) {
   mkdirSync(cfg.dir, { recursive: true });
-  for (let tries = 0; tries < 2; tries++) {
-    try {
-      const fd = openSync(cfg.runLock, 'wx');
-      writeSync(fd, `${process.pid}\n`); closeSync(fd);
-      return true;
-    } catch {
-      const pid = Number((() => { try { return readFileSync(cfg.runLock, 'utf8'); } catch { return ''; } })().trim());
-      let live = false;
-      if (pid > 0) { try { process.kill(pid, 0); live = true; } catch { live = false; } }
-      if (live) return false;
-      attempt(() => unlinkSync(cfg.runLock));
+  const mine = `${cfg.runLock}.${process.pid}`;
+  writeFileSync(mine, `${process.pid}\n`);
+  try {
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        linkSync(mine, cfg.runLock);
+        return true;
+      } catch {
+        const readPid = () => Number((() => { try { return readFileSync(cfg.runLock, 'utf8'); } catch { return ''; } })().trim());
+        const pid = readPid();
+        let live = false;
+        if (pid > 0) { try { process.kill(pid, 0); live = true; } catch { live = false; } }
+        if (live) return false;
+        if (readPid() === pid) attempt(() => unlinkSync(cfg.runLock));
+      }
     }
+    return false;
+  } finally {
+    attempt(() => unlinkSync(mine));
   }
-  return false;
 }
 
 export function pollOnce(cfg) {
@@ -499,8 +507,8 @@ export function pollOnce(cfg) {
       for (const [num, old] of Object.entries(prior)) {
         if (openNums.has(num)) continue;
         const l = data[`l${i}_${num}`]?.pullRequest;
-        if (!l) { nextOpen[nwo][num] = old; hb.truncated += 1; continue; }
-        if (l.state === 'OPEN') { nextOpen[nwo][num] = old; continue; }
+        if (!l) { nextOpen[nwo][num] = { ...old, truncated: true }; hb.truncated += 1; continue; }
+        if (l.state === 'OPEN') { nextOpen[nwo][num] = { ...old, truncated: true }; continue; }
         if (l.state === 'MERGED' && l.mergeCommit?.oid) push(nwo, Number(num), old.head, old.ticket, { kind: 'MERGED', fact: l.mergeCommit.oid, arg: `oid=${l.mergeCommit.oid}` });
         else push(nwo, Number(num), old.head, old.ticket, { kind: 'CLOSED', fact: String(l.closedAt || 'closed'), arg: '' });
       }
