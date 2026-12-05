@@ -498,10 +498,7 @@ run kind's frozen argv for anything that needs more):
 
 ## Config keys
 
-`mode`, `operator_user`, `max_per_hour` (default 6, max 30), `run.enabled` (default
-false), `classifier_requests` (default false; see "A classifier refusal files its own request"), `run.ttl_s` (default 900, max 3600), `run.timeout_s` (default 300, max 1800),
-`grant.enabled` (default false), `grant.ttl_s` (default 900, 30 to 3600),
-`ops.enabled` (default false), `ops.ttl_s` (default 900, 30 to 3600), `never_remote_extra`. `install.sh` writes them with the safe defaults on first
+Keys and defaults: `scripts/lib/afk-sudo/afk-sudo.json.template`; ranges: the `cfg_int` calls in `scripts/lib/afk-sudo/afk_sudo.py`. `install.sh` writes them with the safe defaults on first
 install from `afk-sudo.json.template` (beside it). Over an existing config it adds the keys the template has and the
 config lacks, nested ones too, changes no existing value, keeps the file's mode and owner, and prints key names only.
 The installer refuses what the helper refuses: a config that is a link or not a regular file, not owned by root, or
@@ -669,29 +666,11 @@ nonce and code out of argv. The spec is amended by the chief, not here.
 
 ## Verbs
 
-`request` (sudo kind, allowlist), `run-request`, `op-request`, `grant-request` (the command's bytes on
-stdin), `grant-spend`, `approve`, `deny`, `lockdown`, `status`
-(`run-status` is an alias; both still answer on a locked-down station), `run-result ID [--stream stdout|stderr]` and `mode`
-(`result=mode mode=… enabled=… run_enabled=… classifier_requests=… grant_enabled=…`, the effective flags; answered before the
-`enabled` check).
+See the verb parsers and the `mode` reply in `scripts/lib/afk-sudo/afk_sudo.py`.
 
 ## afk-run
 
-```text
-afk-run --session S --ticket T --blocked-by classifier|hook:<guard>|prompt|operator-step \
-        [--as root] [--cwd DIR] [--stdin-file F] [--why W] [--no-wait] -- ARGV...
-afk-run wait <id>
-```
-
-Files the request, polls `run-status` (first poll before any sleep), prints the captured
-stdout and stderr and exits with the command's status. Other exits: 3 denied or burned,
-4 expired, 5 refused (`refused:<result>`), 75 still pending (re-attach with
-`afk-run wait <id>`), 76 the helper stayed busy and nothing was filed. The last stderr
-line is `afk-run: status=ran:<exit>|denied|expired|refused:<result>|pending|busy …`,
-with ` id=<id>` when one exists. Timing: `AFK_RUN_WAIT_S` (540), `AFK_RUN_POLL_S` (3),
-`AFK_RUN_BUSY_EVERY_S` (15); they are also the test seams. `--no-wait` files once, sends the
-control message and ends at once: 75 `pending id=<id>`, or 76 busy with nothing filed and no
-retry. It never polls; the operator's code still runs the command.
+See the header of `scripts/lib/afk-run`.
 
 ### A classifier refusal files its own request
 
