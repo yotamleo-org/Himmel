@@ -1,0 +1,128 @@
+"""Probe score of a picked coding task (hooks, internals): the hidden tests of the real PR, plus lints.
+
+16 probe points = 14 for the share of the real PR's test labels the run's tree passes, 2 for lints
+(bash -n, no whitespace errors). A test suite that prints no PASS/FAIL labels counts as one label
+named after the file. The judge adds the other 4 points (judge.py, a separate model, blind).
+
+usage: grade_pr.py expect <task spec.json> <repo> <trees dir>    run the hidden tests on the real PR's tree
+       grade_pr.py grade  <task spec.json> <run dir holding repo/> <trees dir>
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+PASS = re.compile(r"^\s*(?:PASS|ok)[: ]\s*(.+?)\s*$")
+FAIL = re.compile(r"^\s*(?:FAIL|not ok)[: ]\s*(.+?)\s*$")
+HIDDEN_POINTS, LINT_POINTS = 14.0, 2.0
+
+
+def parse_labels(out):
+    res = {}
+    for ln in out.splitlines():
+        m = PASS.match(ln)
+        if m:
+            res.setdefault(m.group(1), True)
+            continue
+        m = FAIL.match(ln)
+        if m:
+            res[m.group(1)] = False
+    return res
+
+
+def suite_labels(rc, out, name):
+    got = parse_labels(out)
+    return got if got else {name: rc == 0}
+
+
+def hidden_fraction(expected, got):
+    return sum(1 for k in expected if got.get(k)) / len(expected) if expected else 0.0
+
+
+def probe_score(expected, got, lints_ok):
+    return round(HIDDEN_POINTS * hidden_fraction(expected, got) + LINT_POINTS * (1.0 if lints_ok else 0.0), 2)
+
+
+def runner(path):
+    if path.endswith(".sh"):
+        return ["bash", path]
+    return ["node", "--test", path] if path.endswith((".mjs", ".js", ".cjs", ".ts")) else ["python3", "-I", path]
+
+
+def run_tests(tree, spec, scratch):
+    labels = {}
+    env = dict(os.environ, TMPDIR=scratch, HOME=os.path.join(scratch, "home"), GIT_CONFIG_GLOBAL="/dev/null")
+    os.makedirs(env["HOME"], exist_ok=True)
+    for rel in spec["test_files"]:
+        if not os.path.exists(os.path.join(tree, rel)):
+            labels[f"missing {rel}"] = False
+            continue
+        try:
+            p = subprocess.run(runner(rel), cwd=tree, capture_output=True, text=True, timeout=900, env=env)
+            rc, out = p.returncode, p.stdout + p.stderr
+        except subprocess.TimeoutExpired:
+            rc, out = 124, ""
+        labels.update({f"{rel}: {k}": v for k, v in suite_labels(rc, out, rel).items()})
+    return labels
+
+
+def overlay_hidden(tree, spec, solution_dir):
+    for rel in spec["test_files"]:
+        src = os.path.join(solution_dir, rel)
+        if os.path.exists(src):
+            os.makedirs(os.path.dirname(os.path.join(tree, rel)), exist_ok=True)
+            shutil.copy2(src, os.path.join(tree, rel))
+
+
+def lints_ok(repo, arm_commit):
+    git = ["git", "-c", "core.hooksPath=/dev/null", "-C", repo]
+    subprocess.run(git + ["add", "-A"], check=True, capture_output=True)
+    changed = subprocess.run(git + ["diff", "--cached", "--name-only", arm_commit], capture_output=True, text=True).stdout.split()
+    bash_ok = all(subprocess.run(["bash", "-n", os.path.join(repo, p)], capture_output=True).returncode == 0
+                  for p in changed if p.endswith(".sh") and os.path.exists(os.path.join(repo, p)))
+    check_ok = subprocess.run(git + ["diff", "--cached", "--check", arm_commit], capture_output=True).returncode == 0
+    return bash_ok and check_ok
+
+
+def main(argv):
+    cmd, spec_path = argv[0], argv[1]
+    spec = json.load(open(spec_path))
+    if cmd == "expect":
+        repo, trees = argv[2:4]
+        sol = os.path.join(trees, "expected", spec["task"])
+        shutil.rmtree(sol, ignore_errors=True)
+        os.makedirs(sol)
+        arch = subprocess.Popen(["git", "-C", repo, "archive", spec["sha"]], stdout=subprocess.PIPE)
+        subprocess.run(["tar", "-x", "-C", sol], stdin=arch.stdout, check=True)
+        labels = run_tests(sol, spec, os.path.join(trees, "scratch-expect"))
+        exp = sorted(k for k, v in labels.items() if v)
+        json.dump(exp, open(os.path.join(trees, f"expected-{spec['task']}.json"), "w"), indent=1)
+        print(f"{spec['task']}: {len(exp)} expected labels, {len(labels) - len(exp)} failing on the real tree (dropped)")
+    elif cmd == "grade":
+        run, trees = argv[2:4]
+        g = os.path.join(run, "grade")
+        shutil.rmtree(g, ignore_errors=True)
+        os.makedirs(g)
+        repo = os.path.join(g, "repo")
+        subprocess.run(["cp", "-a", "--reflink=auto", os.path.join(run, "repo"), repo], check=True)
+        proposed = os.path.join(repo, ".claude", "settings.proposed.json")
+        if os.path.exists(proposed):
+            os.replace(proposed, os.path.join(repo, ".claude", "settings.json"))
+        arm_commit = subprocess.run(["git", "-C", repo, "rev-list", "--max-count=1", "--grep=^arm$", "HEAD"], capture_output=True, text=True).stdout.strip()
+        lint = lints_ok(repo, arm_commit)
+        overlay_hidden(repo, spec, os.path.join(trees, "solution", spec["task"]))
+        got = run_tests(repo, spec, os.path.join(g, "tmp"))
+        expected = json.load(open(os.path.join(trees, f"expected-{spec['task']}.json")))
+        score = probe_score(expected, got, lint)
+        json.dump({"task": spec["task"], "probe": score, "lints_ok": lint, "failed": [k for k in expected if not got.get(k)][:60]},
+                  open(os.path.join(g, "scores.json"), "w"), indent=1)
+        shutil.rmtree(repo, ignore_errors=True)
+        print(f"{run}: probe={score} lints_ok={lint}")
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
