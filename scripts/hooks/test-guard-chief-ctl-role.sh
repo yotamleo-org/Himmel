@@ -21,7 +21,7 @@ TOKEN="$CP/auth/exec-chief-a-3.token"
 printf 'role-token-secret-3\n' > "$TOKEN"
 STALE="$CP/auth/exec-chief-a-2.token"
 printf 'role-token-secret-2\n' > "$STALE"
-TOKEN_SHA="$(sha256sum < "$TOKEN" | cut -d' ' -f1)"
+TOKEN_SHA="$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$TOKEN")" || exit 1
 
 write_registry() {
     jq -n --arg sha "$TOKEN_SHA" '{v:1,chiefs:{
@@ -100,15 +100,17 @@ run "native chief through bash -o pipefail -c" allow "" "bash -o pipefail -c 'ch
 run "script argument -c is not a shell flag: register" deny "$W" "bash scripts/handover/chief-kit/chief-target.sh register -c x --chief w"
 run "script argument -c is not a shell flag: next" deny "$W" "bash scripts/handover/chief/chief.sh next -c x"
 rc=0
-printf '%s' '{"tool_name":"Bash","tool_input":{"command":"chief-ctl.sh rule x a"},"session_id":"native-worker-session"}' | env -u HIMMEL_CP_TOKEN_FILE -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" bash "$HOOK" >/dev/null 2>&1 || rc=$?
+BSL="$(printf '\134')"
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":"chief'"${BSL}"'u002dctl.sh rule x a"},"session_id":"native-worker-session"}' | env -u HIMMEL_CP_TOKEN_FILE -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" bash "$HOOK" >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then echo "  PASS: JSON-escaped command text"; PASS=$((PASS+1)); else echo "  FAIL: JSON-escaped command text (rc=$rc)"; FAIL=$((FAIL+1)); fi
 
 echo "TEST: a missing interpreter or empty input fails closed"
 mkdir -p "$TMP/nobin"
+ln -s "$(command -v tr)" "$TMP/nobin/tr" || exit 1
 BASH_BIN="$(command -v bash)"
 rc=0
-printf '%s' '{"tool_name":"Bash","tool_input":{"command":"chief-ctl.sh rule x a"},"session_id":"s"}' | env PATH="$TMP/nobin" "$BASH_BIN" "$HOOK" >/dev/null 2>&1 || rc=$?
-if [ "$rc" -eq 2 ]; then echo "  PASS: python3 missing"; PASS=$((PASS+1)); else echo "  FAIL: python3 missing (rc=$rc)"; FAIL=$((FAIL+1)); fi
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":"chief-ctl.sh rule x a"},"session_id":"s"}' | env PATH="$TMP/nobin" "$BASH_BIN" "$HOOK" >/dev/null 2>"$TMP/nopy.err" || rc=$?
+if [ "$rc" -eq 2 ] && grep -q "python3 is missing" "$TMP/nopy.err"; then echo "  PASS: python3 missing"; PASS=$((PASS+1)); else echo "  FAIL: python3 missing (rc=$rc)"; sed 's/^/    /' "$TMP/nopy.err"; FAIL=$((FAIL+1)); fi
 rc=0
 env PATH="$TMP/nobin" "$BASH_BIN" "$HOOK" </dev/null >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then echo "  PASS: empty input"; PASS=$((PASS+1)); else echo "  FAIL: empty input (rc=$rc)"; FAIL=$((FAIL+1)); fi
@@ -216,6 +218,28 @@ run "desync: chief-ctl halt" deny "$W" $': \'a$\' \\\'; bash chief-ctl.sh halt #
 run "desync: chief.sh next" deny "$W" $': \'a$\' \\\'; bash chief.sh next --arm #\\\'\''
 run "a dollar at the end of a single-quoted word" allow "$W" "echo 'cost: 5\$'"
 run "a dollar-quote inside double quotes is literal" allow "$W" 'echo "a$'"'"'b"'
+
+echo "TEST: dollar-quote spellings inside -c and eval strings are read as the plain name"
+run "-c string: ANSI-C quote in chief-ctl" deny "$W" $'bash -c "chief-$\'ctl\'.sh halt"'
+run "-c string: ANSI-C quote in the extension" deny "$W" $'bash -c "chief$\'.sh\' next --arm"'
+run "-c string: ANSI-C empty quote in chief-target" deny "$W" $'bash -c "bash chief-$\'\'target.sh register --chief w --primary"'
+run "-c string: ANSI-C hex escape" deny "$W" $'bash -c "chief-$\'\\x74\'arget.sh register --chief w --primary"'
+run "eval string: ANSI-C empty quote" deny "$W" $'eval "chief-$\'\'target.sh register --chief w --primary"'
+run "-c string: backslash-newline in the name" deny "$W" $'bash -c "chief-tar\\\nget.sh register --chief w --primary"'
+run "-c string: locale quote around the script" deny "$W" $'bash -c $"chief-$\'ctl\'.sh halt"'
+
+echo "TEST: an unbalanced quote in a comment, heredoc or substitution cannot swallow a gated command"
+run "comment apostrophe, chief-target" deny "$W" $'echo hi # it\'s\nbash chief-target.sh register --chief w --primary #\''
+run "comment apostrophe, chief-ctl" deny "$W" $': # don\'t\nchief-ctl.sh halt #\''
+run "comment apostrophe, chief.sh" deny "$W" $': # don\'t\nchief.sh next --arm #\''
+run "comment double quote" deny "$W" $'echo hi # say "hi\nbash chief-target.sh register --chief w --primary #"'
+run "heredoc body apostrophe" deny "$W" $'cat <<EOF >/dev/null\nit\'s\nEOF\nbash chief-target.sh register --chief w --primary #\''
+run "substitution inside double quotes" deny "$W" $'x="$(: \')"\')"; bash chief-target.sh register --chief w --primary #"\''
+run "comment apostrophe, no gated name" allow "$W" $'ls # don\'t\necho ok'
+run "heredoc apostrophe, no gated name" allow "$W" $'cat <<EOF >/dev/null\nit\'s\nEOF\necho ok'
+run "substitution inside double quotes, no gated name" allow "$W" $'x="$(: \')"\')"; echo ok'
+run "quoted verb for the native chief" allow "" 'chief-ctl.sh "halt"' HIMMEL_CP_TOKEN_FILE="$TOKEN"
+run "read-only search naming the script after the verb" allow "$W" "git grep -n -e halt -- scripts/chief-ctl.sh"
 
 echo "TEST: mutants the judge found alive"
 mkdir -p "$TMP/stub"

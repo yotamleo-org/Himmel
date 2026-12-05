@@ -16,8 +16,9 @@
 #
 # Proof, either of:
 #   native chief: $HIMMEL_CP_TOKEN_FILE names a regular file under <cp dir>/auth whose sha256 equals the
-#                 token_sha256 of a native-waiter entry. A succession register rotates it, so a predecessor's
-#                 token (stale epoch) no longer matches.
+#                 token_sha256 of a native-waiter entry. An immediate replacement rotates it, so the predecessor's
+#                 token (stale epoch) no longer matches; a staged succession keeps the predecessor token until
+#                 the successor confirms.
 #   T3 chief:     the hook input session_id equals json_extract(payload_json, '$.nativeThreadRef.nativeId') of a
 #                 provider-thread row whose thread is the threadId of an active mode=t3 entry. provider_session_id
 #                 is never consulted.
@@ -164,6 +165,37 @@ def strip_prefix(toks):
     return toks
 
 
+def classify_both(text, found, depth):
+    classify(text, found, depth)
+    norm = normalize(text)
+    if norm != text:
+        classify(norm, found, depth)
+
+
+SEGMENT_SPLIT = re.compile(r"[\n;&|()`]")
+GATED_AFTER = {
+    "chief-ctl": AUTH_VERBS,
+    "chief-target.sh": {"register", "retire"},
+    "chief.sh": {"new", "next"},
+}
+
+
+def scan_quote_stripped(text, found):
+    classified = {what for _, what in found}
+    for seg in SEGMENT_SPLIT.split(re.sub(r"['\"]", "", text)):
+        words = seg.split()
+        for idx, w in enumerate(words):
+            base = os.path.basename(w)
+            canon = "chief-ctl" if base.startswith("chief-ctl") else base
+            verbs = GATED_AFTER.get(canon)
+            if not verbs:
+                continue
+            for later in words[idx + 1:]:
+                if later in verbs and canon + " " + later not in classified:
+                    found.append(("unparsed", ""))
+                    return
+
+
 def classify(cmd, found, depth=0):
     if depth > 4:
         found.append(("unparsed", ""))
@@ -177,7 +209,7 @@ def classify(cmd, found, depth=0):
             rest = toks[1:]
             for i, t in enumerate(rest[:-1]):
                 if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", t):
-                    classify(rest[i + 1], found, depth + 1)
+                    classify_both(rest[i + 1], found, depth + 1)
             rest = [t for t in rest if not t.startswith("-")]
             if not rest:
                 continue
@@ -187,7 +219,7 @@ def classify(cmd, found, depth=0):
             prog = os.path.basename(toks[0])
         args = toks[1:]
         if prog == "eval":
-            classify(" ".join(args), found, depth + 1)
+            classify_both(" ".join(args), found, depth + 1)
         elif prog.startswith("chief-ctl"):
             verb = next((a for a in args if not a.startswith("-")), "")
             if DYNAMIC.search(verb):
@@ -210,7 +242,8 @@ def classify(cmd, found, depth=0):
             elif verb in ("new", "next"):
                 found.append(("proof", "chief.sh " + verb))
         elif any(NAMES.search(t) for t in seg):
-            if any(a in ("new", "next", "register", "retire") or a in AUTH_VERBS for a in seg):
+            named = next(i for i, t in enumerate(seg) if NAMES.search(t))
+            if any(a in ("new", "next", "register", "retire") or a in AUTH_VERBS for a in seg[named + 1:]):
                 found.append(("unparsed", ""))
 
 
@@ -299,6 +332,8 @@ def main():
             classify(t, found)
         except ValueError:
             unreadable = True
+    for t in texts:
+        scan_quote_stripped(t, found)
     if unreadable and any(NAMES.search(p) for p in plains):
         deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
     if any(k == "unparsed" for k, _ in found):
