@@ -46,10 +46,10 @@ check_prereqs() {
     fi
     while IFS= read -r line; do
         for tok in $(printf '%s' "$line" | tr '`,;' '   '); do
-            if printf '%s' "$tok" | grep -Eq '^[0-9a-f]{7,40}$'; then
+            if [[ $tok =~ ^[0-9a-f]{7,40}$ ]]; then
                 git -C "$repo" merge-base --is-ancestor "$tok" origin/main >/dev/null 2>&1 \
                     || refuse P "PREREQ commit $tok is not an ancestor of origin/main"
-            elif printf '%s' "$tok" | grep -q '[/.]'; then
+            elif [[ $tok == *[/.]* ]]; then
                 git -C "$repo" cat-file -e "origin/main:$tok" >/dev/null 2>&1 \
                     || refuse P "PREREQ path $tok does not exist on origin/main"
             fi
@@ -95,7 +95,7 @@ check_refusal_prone() {
     local brief="$1" model="$2" text
     case "$model" in *gpt-6.2-sol*) ;; *) return 0 ;; esac
     text="$(sed -n '/^# /{p;q;}' "$brief"; sed -n 's/^> \*\*Writes:\*\*//p' "$brief")"
-    if printf '%s' "$text" | grep -Eqi 'security|guard|bypass|witness|hook|redact'; then
+    if grep -Eqi 'security|guard|bypass|witness|hook|redact' <<< "$text"; then
         echo "PREFLIGHT WARN REFUSAL-PRONE gpt-6.2-sol often refuses security, guard, bypass and witness work; route this brief to Sonnet at high" >&2
     fi
 }
