@@ -3140,7 +3140,10 @@ $(printf ' CHANGED-SINCE: %s (suites were conditionally filtered — not full sc
     if command -v timeout >/dev/null 2>&1; then
       _gh_report_cmd=(timeout "${GH_TIMEOUT_SECS:-30}" "${_gh_report_cmd[@]}")
     fi
-    if "${_gh_report_cmd[@]}" >/dev/null 2>&1; then
+    if _gh_report_out=$("${_gh_report_cmd[@]}" 2>/dev/null); then
+      if [ -r "$REPO_ROOT/scripts/t3/pr-poll-own-comment.sh" ]; then
+        bash "$REPO_ROOT/scripts/t3/pr-poll-own-comment.sh" record "$_gh_report_out" run-shell-tests "$report_pr" >/dev/null 2>&1 || true
+      fi
       echo "NOTE: after-report posted to PR #$report_pr"
     else
       echo "WARN: could not post the after-report to PR #$report_pr (gh pr comment failed) — the SUMMARY above is still the record." >&2

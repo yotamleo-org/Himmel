@@ -1166,6 +1166,22 @@ else
   fail "19d: gh post failure -> rc=$rc19d output: $out19d"
 fi
 
+gh19g="$sb19/gh-19g"
+cat > "$gh19g" <<'GHEOF'
+#!/usr/bin/env bash
+echo "https://github.com/yotamleo-org/Himmel/pull/88#issuecomment-99887766"
+exit 0
+GHEOF
+chmod +x "$gh19g"
+out19g=$(PR_POLL_STATE_DIR="$sb19/pp" GH_CMD="$gh19g" bash "$RUNNER" "$sb19" --pr 88 2>&1)
+rc19g=$?
+if [ "$rc19g" -eq 0 ] && grepq "$out19g" -F 'NOTE: after-report posted to PR #88' \
+   && awk -F'\t' '$1=="99887766" && $3=="run-shell-tests" && $4=="88" {f=1} END {exit !f}' "$sb19/pp/own-comments.tsv" 2>/dev/null; then
+  pass "19-ledger: posted comment id is recorded in the own-comment ledger"
+else
+  fail "19-ledger: ledger missing id; rc=$rc19g ledger='$(cat "$sb19/pp/own-comments.tsv" 2>/dev/null)' output: $out19g"
+fi
+
 gh19e="$sb19/gh-19e"
 mk_gh19 "$gh19e" 0
 rm -f "$sb19/gh.log"

@@ -34,6 +34,7 @@ PORT_ALLOC="$REPO_ROOT/scripts/vm/port-alloc.sh"
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/test-after-report.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
+export PR_POLL_STATE_DIR="$WORK/pr-poll"
 
 FAILED=0
 pass() { echo "PASS $1"; }
@@ -409,6 +410,7 @@ chmod +x "$FAKE_SCP"
 cat >"$FAKE_GH" <<'GHEOF'
 #!/usr/bin/env bash
 echo "$@" >> "$FAKE_GH_CALLS"
+echo "https://github.com/yotamleo-org/Himmel/pull/4242#issuecomment-55443322"
 exit 0
 GHEOF
 chmod +x "$FAKE_GH"
@@ -499,6 +501,11 @@ if [ -n "$PYTHON_BIN" ]; then
         pass "T3b after-report comment posted from the HOST with the run's PASS/SKIP/FAIL tally"
     else
         fail_case "T3b gh pr comment not called as expected: $(cat "$FAKE_GH_CALLS" 2>/dev/null)"
+    fi
+    if awk -F'\t' '$1=="55443322" && $3=="vm-after-report" && $4=="4242" {f=1} END {exit !f}' "$PR_POLL_STATE_DIR/own-comments.tsv" 2>/dev/null; then
+        pass "T3-ledger posted after-report comment id is recorded in the own-comment ledger"
+    else
+        fail_case "T3-ledger own-comment ledger missing the posted comment id: $(cat "$PR_POLL_STATE_DIR/own-comments.tsv" 2>/dev/null)"
     fi
 
     if grep -q 'x-access-token:' "$FAKE_SSH_CALLS_LOG"; then
