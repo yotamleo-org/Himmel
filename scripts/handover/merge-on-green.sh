@@ -179,7 +179,9 @@
 #       HIMMEL_CONSOLE_LEG or in the himmel clone (the PR's repo carries
 #       chief-kit/go.sh, or the anchor does and its origin does not name
 #       another github.com repo) — checked after check-ci, before any merge
-#       call, on --dry-run too (see the solo-mode and chief-GO gates below). Before
+#       call, on --dry-run too (see the solo-mode and chief-GO gates below); (4) the verified GO's contract=
+#       cannot be read, is contract=no while --jira-transition is passed, or is absent (a legacy GO) from
+#       2026-12-13 (MOG_LEGACY_GO_SUNSET_EPOCH; MERGE_ON_GREEN_NOW_EPOCH can only move the clock later). Before
 #       this code also carried the GitHub-blocked refusals now reported as 18.
 #   18  GitHub-blocked — alerted once, and the merge is retried only once, at
 #       the same head, when a required check restarted at the merge call:
