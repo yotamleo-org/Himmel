@@ -43,7 +43,7 @@ native="$(cat "$NATIVE")"
 lacks 'D1 native block: no foreground blocking wait' "$native" 'one foreground blocking command'
 lacks 'D1 native block: no "never a background job"' "$native" 'never a background job'
 lacks 'D1 native block: no "never a background poll"' "$native" 'never a background poll'
-lacks 'D1 native block: check-ci is not run foreground' "$native" 'one foreground `scripts/check-ci.sh'
+lacks 'D1 native block: nothing is run in the foreground, in any spelling' "$native" 'foreground'
 has 'D1 native block: a wait is armed with run_in_background' "$native" 'run_in_background'
 has 'D1 native block: the wait rule names the keepalive section' "$native" 'worker-sections/cache-keepalive.md'
 has 'D1 native block: check-ci is armed in the background' "$native" "Arm \`check-ci.sh\` with \`run_in_background\`"
