@@ -121,7 +121,7 @@ do_register() {
     [ -z "$succ_doc" ] || valid_abs "$succ_doc" || die 2 "--succeed-doc must be an absolute path"
     [ -z "$succ_tok" ] || [ -n "$succ_doc" ] || die 2 "--succeed-token-file needs --succeed-doc"
 
-    local json prev prev_epoch=0 prev_mode="" epoch press state op_ok=0 st token_path="" tok_hash="" ts_epoch ts_iso newjson
+    local pred_token_rm="" json prev prev_epoch=0 prev_mode="" epoch press state op_ok=0 st token_path="" tok_hash="" ts_epoch ts_iso newjson
     [ "${CHIEF_CTL_ROLE_OK:-}" = 1 ] && op_ok=1
     json="$(read_file)" || die 1 "chief-target.json is unreadable or unparsable; nothing written"
 
@@ -144,7 +144,7 @@ do_register() {
         fi
         prev_epoch="$(printf '%s' "$json" | jq -r --arg c "$pred_id" '.chiefs[$c].epoch')"
         json="$(printf '%s' "$json" | jq -c --arg c "$pred_id" 'del(.chiefs[$c])')"
-        [ -z "${pred_hash:-}" ] || rm -f "$AUTH_DIR/exec-$pred_id-$prev_epoch.token"
+        [ -z "${pred_hash:-}" ] || pred_token_rm="$AUTH_DIR/exec-$pred_id-$prev_epoch.token"
     fi
 
     prev="$(printf '%s' "$json" | jq -c --arg c "$chief" '.chiefs[$c] // empty')"
@@ -187,6 +187,7 @@ do_register() {
               registered_epoch: $te, press: $press, primary: $primary}
             + (if $mode == "t3" then {threadId: $thread} else {inbox: $inbox, token_sha256: $th} end))')" || die 1 "cannot build the entry; nothing written"
     write_file "$newjson" || die 1 "cannot write chief-target.json"
+    [ -z "$pred_token_rm" ] || rm -f "$pred_token_rm"
     printf 'registered %s epoch=%s mode=%s state=%s press=%s\n' "$chief" "$epoch" "$mode" "$state" "$press"
     [ -z "$token_path" ] || printf 'token_file=%s\n' "$token_path"
 }

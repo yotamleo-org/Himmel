@@ -24,6 +24,9 @@ st '{"acme/app":{"7":{"head":"a"}}}'
 expect 0 "all four met, repo only -> 0" acme/app
 expect 0 "all four met, with PR -> 0" acme/app 7
 expect 1 "PR not in the open set -> 1" acme/app 8
+st '{"acme/app":{"7":{"head":"a","truncated":true}}}'
+expect 1 "a truncated PR is not covered -> 1" acme/app 7
+st '{"acme/app":{"7":{"head":"a"}}}'
 expect 1 "repo not in repos[] -> 1" acme/other
 expect 0 "repo match is case-insensitive" Acme/App 7
 hb 9821 60 '["acme/app"]'

@@ -591,6 +591,60 @@ test('evaluate: a head change re-emits GREEN_CLEAR and a ceased condition clears
   assert.equal(ceased.emitted.GREEN_CLEAR, undefined);
 });
 
+test('a delivered merge-runner row is not re-emitted on later polls', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  writeFileSync(join(fx.d, 'merge', `7.${H1}.state`), 'started pid=1 at=1\nrefused 26\n');
+  poll(fx, T0 + 60);
+  poll(fx, T0 + 120);
+  poll(fx, T0 + 180);
+  assert.equal(attempts(fx).length, 1);
+  assert.deepEqual(readState(fx).pending, []);
+});
+
+test('a stale run lock left by a dead process is taken over, not fatal', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  writeFileSync(fx.pp('run.lock'), '2147483646\n');
+  assert.equal(poll(fx, T0), 0);
+  assert.equal(readHb(fx).consecutive_errors, 0);
+  assert.equal(existsSync(fx.pp('run.lock')), false);
+});
+
+test('a truncated PR is flagged in the open set so the health predicate does not cover it', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ threadsMore: true })] } });
+  writeFileSync(join(fx.d, 'gh', 'resp.3.json'), '{"data":{"node":null}}');
+  writeFileSync(join(fx.d, 'gh', 'count'), '1');
+  poll(fx, T0 + 60);
+  assert.equal(readState(fx).open['acme/app'][7].truncated, true);
+  const r = spawnSync('bash', [join(HERE, '..', 'lib', 'pr-poll-healthy.sh'), 'acme/app', '7'], { env: { ...process.env, ...fx.env, PR_POLL_NOW: String(T0 + 60) } });
+  assert.equal(r.status, 1);
+});
+
+test('an invalid state file records a failed heartbeat instead of throwing', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  writeFileSync(fx.pp('state.json'), '{"v":2}\n');
+  assert.equal(poll(fx, T0), 1);
+  assert.equal(readHb(fx).consecutive_errors, 1);
+});
+
+test('a worker for ACME-77 does not capture a PR for ACME-7, and repo names match case-insensitively', () => {
+  const manifest = join(mkdtempSync(join(tmpdir(), 'pr-poll-man-')), 'c2.fleet.json');
+  roots.push(dirname(manifest));
+  writeFileSync(manifest, JSON.stringify({ workers: [{ label: 'ACME-77', doc: '/d/ACME-77.md' }] }));
+  const chiefs = { c1: t3chief({ primary: true }), c2: t3chief({ threadId: 'thr-2', primary: false, manifest }) };
+  assert.equal(route(chiefs, 'acme/app', 4, 'ACME-7'), 'c1');
+  assert.equal(route(chiefs, 'Acme/App', 4, 'ACME-77'), 'c2');
+});
+
 test('the poller never runs go.sh, a merge or Jira: its source names none of them as a command', () => {
   const code = readFileSync(join(HERE, 'pr-transition-poll.mjs'), 'utf8').split('\n').filter((l) => !l.trimStart().startsWith('//')).join('\n');
   assert.doesNotMatch(code, /go\.sh|merge-on-green|silent-go-merge|jira/i);

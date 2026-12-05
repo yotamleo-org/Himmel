@@ -3467,6 +3467,7 @@ cp_row_covered() {
 cp_events_wake() {
     local cursor=0 f base seq line sect cls created dsecs kinds fbody now max=0 n_p0=0 n_p1=0 n_ride=0 p1_age_from="" p1_dsecs=120 all_kinds="" out="" tag
     [ -d "$cp_events_dir" ] || return 1
+    cp_inbox_active || return 1
     [ ! -r "$cp_cursor_file" ] || IFS= read -r cursor < "$cp_cursor_file"
     case "$cursor" in ''|*[!0-9]*|??????????????*) cursor=0 ;; esac
     cursor=$((10#$cursor))

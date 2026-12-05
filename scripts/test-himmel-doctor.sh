@@ -2778,7 +2778,7 @@ out="$(c125_run)"
 if grepq "$out" -F 'OK   C125-pr-poll' && grepq "$out" -F 'OK   C125-pr-poll-watchdog'; then pass "C125 fresh heartbeat and enabled watchdog -> OK"; else fail "C125 healthy -> $(printf '%s' "$out" | head -5)"; fi
 c125_hb "$(( $(date +%s) - 200 ))" 60
 out="$(c125_run)"
-if grepq "$out" -F 'WARN C125-pr-poll' && grepq "$out" -F 'heartbeat is 200s old'; then pass "C125 heartbeat older than 3 x cadence_s -> WARN"; else fail "C125 stale -> $(printf '%s' "$out" | head -5)"; fi
+if grepq "$out" -F 'WARN C125-pr-poll' && grepq "$out" -E 'heartbeat is 20[0-9]s old'; then pass "C125 heartbeat older than 3 x cadence_s -> WARN"; else fail "C125 stale -> $(printf '%s' "$out" | head -5)"; fi
 c125_hb "$(( $(date +%s) - 200 ))" 120
 out="$(c125_run)"
 if grepq "$out" -F 'OK   C125-pr-poll:' && ! grepq "$out" -F 'WARN C125-pr-poll:'; then pass "C125 the 120 s cadence widens the limit to 360 s"; else fail "C125 cadence 120 -> $(printf '%s' "$out" | head -5)"; fi

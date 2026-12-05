@@ -30,6 +30,6 @@ fresh="$(jq -r --arg nwo "$nwo" --argjson now "$now" '
 [ "$fresh" = ok ] || exit 1
 [ -z "$pr" ] && exit 0
 in_set="$(jq -r --arg nwo "$nwo" --arg pr "$((10#$pr))" '
-    ((.open // {}) | to_entries | map(select(.key | ascii_downcase == ($nwo | ascii_downcase))) | .[0].value // {}) | if has($pr) then "ok" else "no" end' "$dir/state.json" 2>/dev/null)" || exit 1  # swallow-ok: an unreadable state is not healthy, which is exit 1
+    ((.open // {}) | to_entries | map(select(.key | ascii_downcase == ($nwo | ascii_downcase))) | .[0].value // {}) | if has($pr) and (.[$pr].truncated != true) then "ok" else "no" end' "$dir/state.json" 2>/dev/null)" || exit 1  # swallow-ok: an unreadable state is not healthy, which is exit 1
 [ "$in_set" = ok ] || exit 1
 exit 0

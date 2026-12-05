@@ -141,6 +141,13 @@ check "(ride) and does not wake" "0" "$(grep -c '^WAKE ' "$WORK/ride.out")"
 check "(ride) the cursor passes it" "1" "$(tr -d '[:space:]' < "$I.wait.cp-cursor")"
 stop_waiter "$WPID"
 
+I="$(new_inbox pendevt)"; register_active "$I" pending
+evt "$I" 1 p0 "$(date +%s)" 120 CONFLICT "CONFLICT acme/app#7 head=$HEAD40"
+start "$I" "$WORK/pendevt.out"
+sleep 2
+check "(p0) a pending entry's event files are not consumed" "0" "$(grep -c '^WAKE ' "$WORK/pendevt.out")"
+stop_waiter "$WPID"
+
 I="$(new_inbox flag)"; register_active "$I"
 printf 'pollerdown last_ok=100\n' > "$PR_POLL_STATE_DIR/watchdog.P0.flag"
 start "$I" "$WORK/flag.out"

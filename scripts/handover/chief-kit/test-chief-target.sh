@@ -93,6 +93,8 @@ expect 1 "succession with the wrong chief's token refuses" register --chief n1b 
 expect 1 "succession with no token refuses" register --chief n1b --nwo acme/app --mode native-waiter --inbox "$INB1" --succeed-doc /d/n2.md
 expect 1 "succession of an unregistered doc refuses" register --chief n1b --nwo acme/app --mode native-waiter --inbox "$INB1" --succeed-doc /d/none.md --succeed-token-file "$TOK1"
 expect 1 "succession of a mode=t3 entry refuses" register --chief n1b --nwo acme/app --mode native-waiter --inbox "$INB1" --succeed-doc /d/t1.md --succeed-token-file "$TOK1"
+expect 1 "a valid-token succession refused later (inbox taken) refuses" register --chief n2x --nwo acme/app --mode native-waiter --inbox "$INB1" --succeed-doc /d/n2.md --succeed-token-file "$TOK2"
+[ -f "$TOK2" ] && ok "that refusal keeps the predecessor's token file" || bad "predecessor token deleted by a refused succession"
 cmp -s "$F" "$T/before.json" && ok "every refused succession leaves the file byte-unchanged" || bad "file changed after refused succession"
 
 expect 0 "succession with the predecessor's own token (argument form)" register --chief n2 --nwo acme/app --mode native-waiter --inbox "$INB2" --doc /d/n2.md --succeed-doc /d/n2.md --succeed-token-file "$TOK2"

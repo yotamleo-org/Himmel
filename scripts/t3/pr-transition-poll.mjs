@@ -271,7 +271,7 @@ function targetsOf(cfg) {
 }
 
 export function route(chiefs, nwo, pr, ticket) {
-  const cands = Object.entries(chiefs).filter(([, e]) => e.nwo === nwo && (e.state === 'active' || e.state === 'pending'));
+  const cands = Object.entries(chiefs).filter(([, e]) => String(e.nwo).toLowerCase() === String(nwo).toLowerCase() && (e.state === 'active' || e.state === 'pending'));
   const rank = (c) => (c[1].state === 'active' ? 0 : 1);
   cands.sort((a, b) => rank(a) - rank(b));
   for (const [id, e] of cands) {
@@ -279,7 +279,7 @@ export function route(chiefs, nwo, pr, ticket) {
     const m = readJson(e.manifest, null);
     if (!m) continue;
     const hasWatch = (m.watch || []).some((w) => Number(w.pr) === pr && (!w.repo || w.repo === nwo || w.repo === '{owner}/{repo}'));
-    const hasRow = ticket && (m.workers || []).some((w) => `${w.label || ''} ${w.doc || ''}`.toUpperCase().includes(ticket));
+    const hasRow = ticket && (m.workers || []).some((w) => (`${w.label || ''} ${w.doc || ''}`.toUpperCase().match(/[A-Z][A-Z0-9]+-\d+/g) || []).includes(ticket));
     if (hasWatch || hasRow) return id;
   }
   const prim = cands.find(([, e]) => e.primary === true);
@@ -353,6 +353,9 @@ function listEvents(dir) {
 function deliverNative(cfg, st, id, entry, now, hb) {
   const mine = st.pending.filter((i) => i.chief === id);
   const dir = `${entry.inbox}.wait.cp-events`;
+  let cursor = 0;
+  try { cursor = Number(readFileSync(`${entry.inbox}.wait.cp-cursor`, 'utf8').trim()) || 0; } catch { cursor = 0; }
+  st.seq = Math.max(st.seq || 0, cursor, ...listEvents(dir).map((f) => Number(f.slice(0, 12))));
   for (const cls of ['p0', 'p1', 'ride']) {
     const members = mine.filter((i) => i.class === cls);
     if (!members.length) continue;
@@ -371,8 +374,6 @@ function deliverNative(cfg, st, id, entry, now, hb) {
     st.pending = st.pending.filter((i) => !gone.has(i.key));
     persist(cfg, st);
   }
-  let cursor = 0;
-  try { cursor = Number(readFileSync(`${entry.inbox}.wait.cp-cursor`, 'utf8').trim()) || 0; } catch { cursor = 0; }
   for (const f of listEvents(dir)) {
     const p = join(dir, f);
     attempt(() => { if (Number(f.slice(0, 12)) <= cursor && now - Math.floor(statSync(p).mtimeMs / 1000) > 86400) unlinkSync(p); });
@@ -398,13 +399,13 @@ function t3FailItems(cfg, rules, chiefs, now, hb) {
       out.push(item(cfg, rules, { kind: 'T3_FAIL', fact: k, chief: id, chiefSuffix: id, arg: `ticket=${tok(ticket)} thread=${tok(thread)} run=${tok(runId)} class=${tok(cls)} code=${tok(code)}` }, false, now));
     }
   }
-  if (added) writeAtomic(cfg.t3failSeen, `${[...seen].join('\n')}\n`);
+  if (added) out.seenText = `${[...seen].join('\n')}\n`;
   return out;
 }
 
 function acquireRunLock(cfg) {
   mkdirSync(cfg.dir, { recursive: true });
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let tries = 0; tries < 2; tries++) {
     try {
       const fd = openSync(cfg.runLock, 'wx');
       writeSync(fd, `${process.pid}\n`); closeSync(fd);
@@ -429,7 +430,7 @@ export function pollOnce(cfg) {
   let st = existsSync(cfg.state) ? readJson(cfg.state, null) : emptyState();
   const finish = (code, err) => {
     if (err) { hb.consecutive_errors += 1; hb.last_error = String(err).slice(0, 200); } else { hb.ts = now; hb.last_ok = now; hb.consecutive_errors = 0; delete hb.last_error; }
-    hb.pending = st ? st.pending.length : 0;
+    hb.pending = Array.isArray(st?.pending) ? st.pending.length : 0;
     writeAtomic(cfg.heartbeat, `${JSON.stringify(hb)}\n`);
     return code;
   };
@@ -448,6 +449,7 @@ export function pollOnce(cfg) {
   const goExists = (pr, head) => Boolean(roots.goRoot) && existsSync(join(roots.goRoot, '.locks/go', `${pr}.${head}`));
   const push = (nwo, pr, head, ticket, base) => {
     const it = item(cfg, rules, { ...base, nwo, pr, head }, goExists(pr, head), now);
+    it.ticket = ticket || '';
     it.chief = chiefs ? route(chiefs, nwo, pr, ticket) : null;
     items.push(it);
   };
@@ -476,11 +478,15 @@ export function pollOnce(cfg) {
         openNums.add(String(pr.number));
         const old = prior[pr.number];
         const snap = snapshotOf(pr, cfg, ledger);
-        if (snap.truncated) { hb.truncated += 1; nextOpen[nwo][pr.number] = old || { head: pr.headRefOid, emitted: {}, seen_comments: [], thread_set: [] }; continue; }
+        if (snap.truncated) { hb.truncated += 1; nextOpen[nwo][pr.number] = { ...(old || { head: pr.headRefOid, emitted: {}, seen_comments: [], thread_set: [] }), truncated: true }; continue; }
         const r = evaluate(old, snap, firstRun);
         for (const t of r.out) push(nwo, pr.number, snap.head, snap.ticket, t);
-        for (const row of mergeRows(cfg, pr.number, snap.head)) if (!firstRun) push(nwo, pr.number, snap.head, snap.ticket, row);
-        nextOpen[nwo][pr.number] = { head: snap.head, ticket: snap.ticket, emitted: r.emitted, thread_set: r.thread_set, seen_comments: r.seen_comments, ci: snap.ci };
+        const rowsSeen = new Set(old?.head === snap.head ? old.rows_seen || [] : []);
+        for (const row of mergeRows(cfg, pr.number, snap.head)) {
+          if (!firstRun && !rowsSeen.has(row.fact)) push(nwo, pr.number, snap.head, snap.ticket, row);
+          rowsSeen.add(row.fact);
+        }
+        nextOpen[nwo][pr.number] = { head: snap.head, ticket: snap.ticket, emitted: r.emitted, thread_set: r.thread_set, seen_comments: r.seen_comments, ci: snap.ci, rows_seen: [...rowsSeen] };
       }
       for (const [num, old] of Object.entries(prior)) {
         if (openNums.has(num)) continue;
@@ -514,7 +520,8 @@ export function pollOnce(cfg) {
   for (const [kind, fact] of broadcasts) {
     for (const [id] of active) items.push(item(cfg, rules, { kind, fact, chief: id, chiefSuffix: id }, false, now));
   }
-  if (chiefs && !firstRun) items.push(...t3FailItems(cfg, rules, chiefs, now, hb));
+  const t3Items = chiefs && !firstRun ? t3FailItems(cfg, rules, chiefs, now, hb) : [];
+  items.push(...t3Items);
 
   st.open = { ...st.open, ...nextOpen };
   const known = new Set(st.pending.map((i) => i.key));
@@ -525,9 +532,10 @@ export function pollOnce(cfg) {
   }
   st.baselined = true;
   persist(cfg, st);
+  if (live && t3Items.seenText) writeAtomic(cfg.t3failSeen, t3Items.seenText);
 
   if (live && chiefs) {
-    for (const it of st.pending) if (!it.chief || !chiefs[it.chief]) it.chief = it.nwo ? route(chiefs, it.nwo, it.pr, '') : null;
+    for (const it of st.pending) if (!it.chief || !chiefs[it.chief]) it.chief = it.nwo ? route(chiefs, it.nwo, it.pr, it.ticket || '') : null;
     for (const [id, e] of active) {
       if (e.mode === 't3') deliverT3(cfg, st, id, e, now, hb);
       else if (e.mode === 'native-waiter') deliverNative(cfg, st, id, e, now, hb);
@@ -561,7 +569,8 @@ export function main(argv, env = process.env) {
   }
   if (flags[0] === '--disable') {
     const r = systemctl(cfg, 'disable');
-    attempt(() => unlinkSync(cfg.enabled));
+    const removed = attempt(() => unlinkSync(cfg.enabled)) || !existsSync(cfg.enabled);
+    if (!removed) { process.stderr.write('pr-transition-poll: cannot remove the enabled flag\n'); return 1; }
     if (r.rc !== 0) { process.stderr.write(`pr-transition-poll: disabling the timers failed: ${r.err.slice(0, 200)}\n`); return 1; }
     process.stdout.write('pr-poll disabled\n');
     return 0;
