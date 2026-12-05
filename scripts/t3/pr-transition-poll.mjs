@@ -21,8 +21,9 @@
 // Env seams: PR_POLL_STATE_DIR (~/.himmel/state/pr-poll), CP_STATE_DIR (~/.himmel/state/cp), PR_POLL_GH (command that takes
 // the gh arguments; default scripts/lib/gh-read.sh), PR_POLL_T3_SEND, PR_POLL_THREAD_LIST, PR_POLL_T3_FAIL_ROWS,
 // PR_POLL_SYSTEMCTL, PR_POLL_VERDICT_DIRS (colon list), PR_POLL_GO_ROOT, PR_POLL_MERGE_DIR, PR_POLL_NOW (epoch s),
-// PR_POLL_DIGEST_SECS (120), HOUSEKEEPING_DIGEST_SECS (900), PR_POLL_OPERATOR_LOGIN, PR_POLL_SHADOW_REPOS (comma list,
-// shadow runs only).
+// PR_POLL_DIGEST_SECS (120), HOUSEKEEPING_DIGEST_SECS (900), PR_POLL_BUDGET_SECS (150: the GitHub phase of one run; a page
+// past it is TRUNCATED), PR_POLL_OPERATOR_LOGIN, PR_POLL_SHADOW_REPOS (comma list, shadow runs only).
+// PR_POLL_VERDICT_DIRS entries are `<dir>` (any repo) or `<owner/name>=<dir>` (that repo only).
 import { createHash } from 'node:crypto';
 import {
   closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync,
@@ -63,6 +64,7 @@ export function config(env = process.env) {
     t3fail: (env.PR_POLL_T3_FAIL_ROWS || `bash ${join(REPO, 'scripts/t3/t3-fail-rows.sh')}`).split(' ').filter(Boolean),
     systemctl: (env.PR_POLL_SYSTEMCTL || 'systemctl').split(' ').filter(Boolean),
     rulesFile: join(HERE, 'pr-transition-rules.tsv'),
+    budgetSecs: num(env.PR_POLL_BUDGET_SECS, 150),
     digestSecs: num(env.PR_POLL_DIGEST_SECS, 120), houseSecs: num(env.HOUSEKEEPING_DIGEST_SECS, 900),
     operator: env.PR_POLL_OPERATOR_LOGIN || 'yotamleo',
     now: () => (env.PR_POLL_NOW ? Number(env.PR_POLL_NOW) : Math.floor(Date.now() / 1000)),
@@ -128,11 +130,14 @@ export function buildQuery(repos, prior) {
 }
 
 function gql(cfg, query) {
-  const r = run(cfg.gh, ['api', 'graphql', '-f', `query=${query}`], { timeout: 90 });
+  const left = cfg.acct ? cfg.acct.deadline - Date.now() : 90000;
+  if (left <= 0) throw new Error('poll time budget spent');
+  const r = run(cfg.gh, ['api', 'graphql', '-f', `query=${query}`], { timeout: Math.min(90, left / 1000) });
   if (r.rc !== 0) throw new Error(`gh rc=${r.rc} ${r.err.slice(0, 200)}`);
   let j;
   try { j = JSON.parse(r.out); } catch { throw new Error('gh printed no JSON'); }
   if (j.errors?.length || !j.data) throw new Error(`graphql errors ${JSON.stringify(j.errors || []).slice(0, 200)}`);
+  if (cfg.acct) cfg.acct.cost += Number(j.data.rateLimit?.cost) || 0;
   return j.data;
 }
 
@@ -146,7 +151,7 @@ function moreNodes(cfg, prId, field, conn) {
       ? THREADS.replace('%AFTER%', after)
       : `statusCheckRollup{${CONTEXTS.replace('%AFTER%', after)}}`;
     let d;
-    try { d = gql(cfg, `query{node(id:${JSON.stringify(prId)}){... on PullRequest{${body}}}}`); } catch { return null; }
+    try { d = gql(cfg, `query{rateLimit{cost} node(id:${JSON.stringify(prId)}){... on PullRequest{${body}}}}`); } catch { return null; }
     cur = field === 'reviewThreads' ? d.node?.reviewThreads : d.node?.statusCheckRollup?.contexts;
     if (!cur?.nodes) return null;
     nodes.push(...cur.nodes);
@@ -222,18 +227,26 @@ function loadLedger(file) {
 
 export function resolveRoots(cfg, nwos) {
   if (cfg.env.PR_POLL_VERDICT_DIRS || cfg.env.PR_POLL_GO_ROOT) {
-    return { goRoot: cfg.env.PR_POLL_GO_ROOT || '', verdictDirs: (cfg.env.PR_POLL_VERDICT_DIRS || '').split(':').filter(Boolean) };
+    const verdictDirs = (cfg.env.PR_POLL_VERDICT_DIRS || '').split(':').filter(Boolean).map((e) => {
+      const m = e.match(/^([^=/]+\/[^=/]+)=(.+)$/);
+      return m ? { nwo: m[1].toLowerCase(), dir: m[2] } : { nwo: '', dir: e };
+    });
+    return { goRoot: cfg.env.PR_POLL_GO_ROOT || '', verdictDirs };
   }
-  const script = '. "$1/scripts/lib/go-gate.sh" || exit 1; root=$(go_resolve_root "$1") || exit 1; printf "%s\\n" "$root"; shift; for n in "" "$@"; do s=$(go_verdict_scope "$PWD" $n 2>/dev/null) && printf "%s/%s/verdicts\\n" "$root" "$s"; done';
+  const script = '. "$1/scripts/lib/go-gate.sh" || exit 1; root=$(go_resolve_root "$1") || exit 1; printf "%s\\n" "$root"; shift; for n in "" "$@"; do s=$(go_verdict_scope "$PWD" $n 2>/dev/null) && printf "%s %s/%s/verdicts\\n" "${n:--}" "$root" "$s"; done';
   const r = run(['bash', '-c', script, '_'], [REPO, ...nwos], { timeout: 30, cwd: REPO });
   if (r.rc !== 0) return { goRoot: '', verdictDirs: [] };
   const lines = r.out.split('\n').filter(Boolean);
-  return { goRoot: lines[0], verdictDirs: [...new Set(lines.slice(1))] };
+  const verdictDirs = [...new Set(lines.slice(1))].map((l) => {
+    const at = l.indexOf(' ');
+    return { nwo: l.slice(0, at) === '-' ? '' : l.slice(0, at).toLowerCase(), dir: l.slice(at + 1) };
+  });
+  return { goRoot: lines[0], verdictDirs };
 }
 
-export function scanVerdicts(dirs, sinceEpoch) {
+export function scanVerdicts(entries, sinceEpoch) {
   const found = [];
-  for (const d of dirs) {
+  for (const { dir: d, nwo: scope } of entries) {
     let qids;
     try { qids = readdirSync(d); } catch { continue; }
     for (const q of qids) {
@@ -248,7 +261,8 @@ export function scanVerdicts(dirs, sinceEpoch) {
         const prM = text.match(/^pr: (\d+)\s*$/m);
         const headM = text.match(/for head `([0-9a-f]{40})`/);
         const verM = text.match(/^## Verdict\s*\n+\s*\*\*(GO|NO-GO)\*\*/m);
-        if (prM && headM && verM) found.push({ pr: Number(prM[1]), head: headM[1], verdict: verM[1], fact: sha(`${p}:${st.mtimeMs}`) });
+        const repoM = text.match(/^repo: (\S+)\s*$/m);
+        if (prM && headM && verM) found.push({ pr: Number(prM[1]), head: headM[1], verdict: verM[1], fact: sha(`${p}:${st.mtimeMs}`), repo: (repoM ? repoM[1] : scope).toLowerCase() });
       }
     }
   }
@@ -299,7 +313,7 @@ function item(cfg, rules, base, hasGo, now) {
   };
 }
 
-function emptyState() { return { v: 1, seq: 0, open: {}, pending: [], inflight_digest: {}, rate_hist: [], verdict_scan: 0, baselined: false }; }
+function emptyState() { return { v: 1, seq: 0, occ: 0, open: {}, pending: [], inflight_digest: {}, rate_hist: [], verdict_scan: 0, baselined: false }; }
 
 function persist(cfg, st) { writeAtomic(cfg.state, `${JSON.stringify(st)}\n`); }
 
@@ -318,36 +332,79 @@ function buildMessage(key, members) {
   return `${lines.join('\n')}\n`;
 }
 
+function sendFail(hb, id, entry, now) {
+  hb.send_errors += 1;
+  const p = hb.target_errors[id];
+  const same = p && p.epoch === entry.epoch;
+  hb.target_errors[id] = { epoch: entry.epoch, consecutive: (same ? p.consecutive : 0) + 1, since: same ? p.since : now };
+}
+
 function deliverT3(cfg, st, id, entry, now, hb) {
-  let fl = st.inflight_digest[id];
-  if (fl && fl.epoch !== entry.epoch) { delete st.inflight_digest[id]; fl = undefined; }
-  const mine = st.pending.filter((i) => i.chief === id);
-  if (!fl) {
-    const by = (c) => mine.filter((i) => i.class === c);
-    const oldest = (a) => Math.min(...a.map((i) => i.at));
-    const p0 = by('p0'); const p1 = by('p1'); const ride = by('ride');
-    const p1Due = p1.length > 0 && now - oldest(p1) >= cfg.digestSecs;
-    const rideDue = ride.length > 0 && now - oldest(ride) >= cfg.houseSecs;
-    const members = [...p0];
-    if (p1Due) members.push(...p1, ...ride); else if (rideDue) members.push(...ride);
-    if (!members.length) return;
+  const urgent = `${id}#p0`;
+  const frozen = (slot) => {
+    const f = st.inflight_digest[slot];
+    if (f && f.epoch !== entry.epoch) { delete st.inflight_digest[slot]; return undefined; }
+    return f;
+  };
+  const mine = () => st.pending.filter((i) => i.chief === id);
+  const freeze = (slot, members) => {
     const keys = members.map((m) => m.key).sort();
     const key = members.length === 1 ? members[0].key : `pp1|digest|${sha(keys.join('\n'))}`;
     const msg = buildMessage(key, members);
-    fl = { key, members: keys, msg_sha256: sha(msg), msg, created: now, epoch: entry.epoch };
-    st.inflight_digest[id] = fl;
+    const fl = { key, members: keys, msg_sha256: sha(msg), msg, created: now, epoch: entry.epoch };
+    st.inflight_digest[slot] = fl;
     persist(cfg, st);
+    return fl;
+  };
+  const pickMain = (taken) => {
+    const by = (c) => mine().filter((i) => i.class === c && !taken.has(i.key));
+    const oldest = (a) => Math.min(...a.map((i) => i.at));
+    const p1 = by('p1'); const ride = by('ride');
+    const members = by('p0');
+    if (p1.length > 0 && now - oldest(p1) >= cfg.digestSecs) members.push(...p1, ...ride);
+    else if (ride.length > 0 && now - oldest(ride) >= cfg.houseSecs) members.push(...ride);
+    return members;
+  };
+  let attempted = false;
+  let failed = false;
+  const attemptSlot = (slot, fl) => {
+    attempted = true;
+    let ok = sha(fl.msg) === fl.msg_sha256;
+    if (ok) {
+      const tl = run(cfg.threadList, ['--no-procs'], { timeout: 60 });
+      let state = 'unreadable';
+      if (tl.rc === 0) { try { state = (JSON.parse(tl.out).threads || []).find((t) => t.threadId === entry.threadId)?.state || 'missing'; } catch { state = 'unreadable'; } }
+      ok = !(state === 'missing' || state === 'settled' || state === 'unreadable') && sendT3(cfg, entry, fl.key, fl.msg);
+    }
+    if (!ok) { failed = true; return false; }
+    const gone = new Set(fl.members);
+    st.pending = st.pending.filter((i) => !gone.has(i.key));
+    delete st.inflight_digest[slot];
+    persist(cfg, st);
+    return true;
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    let main = frozen(id);
+    if (!main) {
+      const picked = pickMain(new Set(frozen(urgent)?.members || []));
+      if (picked.length) main = freeze(id, picked);
+    }
+    if (main && !attemptSlot(id, main)) {
+      let urg = frozen(urgent);
+      if (!urg) {
+        const taken = new Set(main.members);
+        const fresh = mine().filter((i) => i.class === 'p0' && !taken.has(i.key));
+        if (fresh.length) urg = freeze(urgent, fresh);
+      }
+      if (urg) attemptSlot(urgent, urg);
+      break;
+    }
+    const urg = frozen(urgent);
+    if (urg) attemptSlot(urgent, urg);
+    if (failed || !mine().some((i) => i.class === 'p0')) break;
   }
-  if (sha(fl.msg) !== fl.msg_sha256) { hb.send_errors += 1; return; }
-  const tl = run(cfg.threadList, ['--no-procs'], { timeout: 60 });
-  let state = 'unreadable';
-  if (tl.rc === 0) { try { state = (JSON.parse(tl.out).threads || []).find((t) => t.threadId === entry.threadId)?.state || 'missing'; } catch { state = 'unreadable'; } }
-  if (state === 'missing' || state === 'settled' || state === 'unreadable') { hb.send_errors += 1; return; }
-  if (!sendT3(cfg, entry, fl.key, fl.msg)) { hb.send_errors += 1; return; }
-  const gone = new Set(fl.members);
-  st.pending = st.pending.filter((i) => !gone.has(i.key));
-  delete st.inflight_digest[id];
-  persist(cfg, st);
+  if (!attempted) return;
+  if (failed) sendFail(hb, id, entry, now); else delete hb.target_errors[id];
 }
 
 function listEvents(dir) {
@@ -363,6 +420,8 @@ function deliverNative(cfg, st, id, entry, now, hb) {
     if (/^[0-9]{1,12}$/.test(raw)) cursor = Number(raw);
   } catch { cursor = 0; }
   st.seq = Math.max(st.seq || 0, cursor, ...listEvents(dir).map((f) => Number(f.slice(0, 12))));
+  let failed = false;
+  let sent = false;
   for (const cls of ['p0', 'p1', 'ride']) {
     const members = mine.filter((i) => i.class === cls);
     if (!members.length) continue;
@@ -379,11 +438,13 @@ function deliverNative(cfg, st, id, entry, now, hb) {
         const body = [`cp-event v1`, `class: ${cls}`, `created: ${now}`, `digest_secs: ${cfg.digestSecs}`, `kinds: ${[...new Set(members.map((m) => m.kind))].join(',')}`, '---', ...members.map((m) => lineOf(m))].join('\n');
         writeAtomic(join(dir, `${String(st.seq).padStart(12, '0')}-${kh}.evt`), `${body}\n`);
       }
-    } catch { hb.send_errors += 1; continue; }
+    } catch { failed = true; continue; }
     const gone = new Set(keys);
     st.pending = st.pending.filter((i) => !gone.has(i.key));
     persist(cfg, st);
+    sent = true;
   }
+  if (failed) sendFail(hb, id, entry, now); else if (sent) delete hb.target_errors[id];
   for (const f of listEvents(dir)) {
     const p = join(dir, f);
     attempt(() => { if (Number(f.slice(0, 12)) <= cursor && now - Math.floor(statSync(p).mtimeMs / 1000) > 86400) unlinkSync(p); });
@@ -442,7 +503,8 @@ export function pollOnce(cfg) {
   const now = cfg.now();
   const live = existsSync(cfg.enabled);
   const prevHb = readJson(cfg.heartbeat, {});
-  const hb = { ts: prevHb.ts || 0, last_ok: prevHb.last_ok || 0, last_run: now, cadence_s: prevHb.cadence_s || 60, repos: [], consecutive_errors: prevHb.consecutive_errors || 0, pending: 0, rate_cost: 0, rate_remaining: 0, truncated: 0, send_errors: 0, t3fail_errors: 0, shadow: !live };
+  const hb = { ts: prevHb.ts || 0, last_ok: prevHb.last_ok || 0, last_run: now, cadence_s: prevHb.cadence_s || 60, repos: [], consecutive_errors: prevHb.consecutive_errors || 0, pending: 0, rate_cost: 0, rate_remaining: 0, truncated: 0, send_errors: 0, target_errors: prevHb.target_errors || {}, t3fail_errors: 0, shadow: !live };
+  cfg.acct = { cost: 0, deadline: Date.now() + cfg.budgetSecs * 1000 };
   let st = existsSync(cfg.state) ? readJson(cfg.state, null) : emptyState();
   const finish = (code, err) => {
     if (err) { hb.consecutive_errors += 1; hb.last_error = String(err).slice(0, 200); } else { hb.ts = now; hb.last_ok = now; hb.consecutive_errors = 0; delete hb.last_error; }
@@ -455,6 +517,7 @@ export function pollOnce(cfg) {
   const chiefs = targetsOf(cfg);
   if (chiefs === null && existsSync(cfg.targets)) return finish(1, 'chief-target.json unreadable');
   const active = Object.entries(chiefs || {}).filter(([, e]) => e.state === 'active');
+  hb.target_errors = Object.fromEntries(Object.entries(hb.target_errors).filter(([id, v]) => active.some(([i, e]) => i === id && e.epoch === v.epoch)));
   const repos = [...new Set([...active.map(([, e]) => e.nwo), ...(live ? [] : (cfg.env.PR_POLL_SHADOW_REPOS || '').split(',').filter(Boolean))])].filter((n) => NWO_RE.test(n)).sort();
   hb.repos = repos;
   const firstRun = !st.baselined;
@@ -473,7 +536,7 @@ export function pollOnce(cfg) {
   if (repos.length) {
     let data;
     try { data = gql(cfg, buildQuery(repos, st.open)); } catch (e) { return finish(1, e.message); }
-    hb.rate_cost = data.rateLimit?.cost || 0; hb.rate_remaining = data.rateLimit?.remaining || 0;
+    hb.rate_remaining = data.rateLimit?.remaining || 0;
     for (let i = 0; i < repos.length; i++) {
       const nwo = repos[i];
       const conn = data[`r${i}`]?.pullRequests;
@@ -482,9 +545,12 @@ export function pollOnce(cfg) {
       let more = conn;
       for (let page = 0; more.pageInfo?.hasNextPage; page++) {
         if (page >= MAX_PAGES) { hb.truncated += 1; break; }
-        let d;
-        try { d = gql(cfg, `query{r: ${repoSel(nwo)}{pullRequests(states:OPEN,first:50,after:${JSON.stringify(more.pageInfo.endCursor)},orderBy:{field:UPDATED_AT,direction:DESC}){${PAGE} nodes{${PR_FIELDS}}}}}`); } catch { hb.truncated += 1; break; }
-        more = d.r.pullRequests;
+        let next;
+        try {
+          next = gql(cfg, `query{rateLimit{cost} r: ${repoSel(nwo)}{pullRequests(states:OPEN,first:50,after:${JSON.stringify(more.pageInfo.endCursor)},orderBy:{field:UPDATED_AT,direction:DESC}){${PAGE} nodes{${PR_FIELDS}}}}}`).r.pullRequests;
+          if (!Array.isArray(next.nodes)) throw new Error('no page');
+        } catch { hb.truncated += 1; break; }
+        more = next;
         prs = prs.concat(more.nodes);
       }
       const prior = st.open[nwo] || {};
@@ -502,7 +568,7 @@ export function pollOnce(cfg) {
           if (!firstRun && !rowsSeen.has(row.fact)) push(nwo, pr.number, snap.head, snap.ticket, row);
           rowsSeen.add(row.fact);
         }
-        nextOpen[nwo][pr.number] = { head: snap.head, ticket: snap.ticket, emitted: r.emitted, thread_set: r.thread_set, seen_comments: r.seen_comments, comment_totals: r.comment_totals, ci: snap.ci, rows_seen: [...rowsSeen] };
+        nextOpen[nwo][pr.number] = { head: snap.head, ticket: snap.ticket, routed: chiefs ? route(chiefs, nwo, pr.number, snap.ticket) : null, emitted: r.emitted, thread_set: r.thread_set, seen_comments: r.seen_comments, comment_totals: r.comment_totals, ci: snap.ci, rows_seen: [...rowsSeen] };
       }
       for (const [num, old] of Object.entries(prior)) {
         if (openNums.has(num)) continue;
@@ -516,6 +582,7 @@ export function pollOnce(cfg) {
     const since = st.verdict_scan ? st.verdict_scan - 5 : now;
     for (const v of scanVerdicts(roots.verdictDirs, since)) {
       for (const nwo of repos) {
+        if (v.repo && v.repo !== nwo.toLowerCase()) continue;
         const cur = nextOpen[nwo]?.[v.pr];
         if (cur && cur.head === v.head && !firstRun) push(nwo, v.pr, v.head, cur.ticket, { kind: 'JUDGE_VERDICT', fact: v.fact, arg: v.verdict });
       }
@@ -523,6 +590,7 @@ export function pollOnce(cfg) {
     st.verdict_scan = now;
   }
 
+  hb.rate_cost = cfg.acct.cost;
   const recovered = prevHb.consecutive_errors > 0;
   const hist = [...(st.rate_hist || []), [now, hb.rate_cost]].filter(([t]) => now - t < 3600);
   const avg = hist.length >= 10 ? hist.reduce((a, [, c]) => a + c, 0) / hist.length : 0;
@@ -541,9 +609,14 @@ export function pollOnce(cfg) {
   items.push(...t3Items);
 
   st.open = { ...st.open, ...nextOpen };
-  const known = new Set(st.pending.map((i) => i.key));
+  const known = new Set(st.pending.map((i) => i.base || i.key));
   if (live) {
-    for (const it of items) if (!known.has(it.key)) { st.pending.push(it); known.add(it.key); }
+    for (const it of items) {
+      if (known.has(it.key)) continue;
+      known.add(it.key);
+      st.occ = (st.occ || 0) + 1;
+      st.pending.push({ ...it, base: it.key, key: `${it.key}|o${st.occ}` });
+    }
   } else {
     for (const it of items) appendFileSync(cfg.shadowLog, `${now} ${it.chief || 'none'} ${it.class} ${lineOf(it)}\n`);
   }

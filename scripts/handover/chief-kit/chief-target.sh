@@ -21,6 +21,9 @@
 #           predecessor entry is replaced and the epoch goes up by one. A mode=t3 entry of the same id is
 #           replaced (epoch + 1) only once its thread is missing or settled.
 #           --primary makes this chief the repo's primary; it refuses to displace another chief's active primary.
+#           A mode=t3 entry takes the flag at once; a native-waiter entry carries primary_wanted until `confirm`,
+#           which moves the flag in the same write that activates it, so the current primary stays until then.
+#           An epoch is never reused: the registry keeps the highest epoch of every retired or replaced chief id.
 #           CHIEF_CTL_ROLE_OK=1 is the operator bypass for the token binding and the primary displacement.
 # confirm   a native entry goes pending -> active when the caller's $HIMMEL_CP_TOKEN_FILE hashes to the entry's
 #           token_sha256 and <inbox>.wait.lock is held by a live waiter. Idempotent for an active entry.
@@ -123,7 +126,7 @@ do_register() {
     [ -z "$succ_doc" ] || valid_abs "$succ_doc" || die 2 "--succeed-doc must be an absolute path"
     [ -z "$succ_tok" ] || [ -n "$succ_doc" ] || die 2 "--succeed-token-file needs --succeed-doc"
 
-    local pred_token_rm="" json prev prev_epoch=0 prev_mode="" epoch press state op_ok=0 st token_path="" tok_hash="" ts_epoch ts_iso newjson
+    local pred_token_rm="" floor json prev prev_epoch=0 prev_mode="" epoch press state op_ok=0 st token_path="" tok_hash="" ts_epoch ts_iso newjson
     [ "${CHIEF_CTL_ROLE_OK:-}" = 1 ] && op_ok=1
     json="$(read_file)" || die 1 "chief-target.json is unreadable or unparsable; nothing written"
 
@@ -145,7 +148,7 @@ do_register() {
             [ "$pred_hash" = "$(printf '%s' "$json" | jq -r --arg c "$pred_id" '.chiefs[$c].token_sha256 // ""')" ] || die 1 "predecessor token does not match its entry; nothing written"
         fi
         prev_epoch="$(printf '%s' "$json" | jq -r --arg c "$pred_id" '.chiefs[$c].epoch')"
-        json="$(printf '%s' "$json" | jq -c --arg c "$pred_id" 'del(.chiefs[$c])')"
+        json="$(printf '%s' "$json" | jq -c --arg c "$pred_id" --argjson e "$prev_epoch" 'del(.chiefs[$c]) | .epochs[$c] = ([(.epochs[$c] // 0), $e] | max)')"
         [ -z "${pred_hash:-}" ] || pred_token_rm="$AUTH_DIR/exec-$pred_id-$prev_epoch.token"
     fi
 
@@ -168,6 +171,8 @@ do_register() {
         if [ -n "$other" ] && [ "$op_ok" -ne 1 ]; then die 1 "chief $other is the active primary for $nwo; nothing written"; fi
     fi
 
+    floor="$(printf '%s' "$json" | jq -r --arg c "$chief" '(.epochs // {})[$c] // 0')"
+    [ "$floor" -le "$prev_epoch" ] || prev_epoch="$floor"
     epoch=$((prev_epoch + 1))
     if [ -f "$CP_DIR/merge-runner.enabled" ]; then press=runner; else press=chief; fi
     if [ "$mode" = t3 ]; then
@@ -183,10 +188,11 @@ do_register() {
         --arg c "$chief" --arg nwo "$nwo" --arg mode "$mode" --arg thread "$thread" --arg inbox "$inbox" \
         --arg doc "$doc" --arg manifest "$manifest" --arg state "$state" --arg press "$press" --arg th "$tok_hash" \
         --arg ts "$ts_iso" --argjson te "$ts_epoch" --argjson epoch "$epoch" --argjson primary "$([ "$primary" -eq 1 ] && echo true || echo false)" '
-        (if $primary then .chiefs |= with_entries(if (.value.nwo | ascii_downcase) == $nwo then .value.primary = false else . end) else . end)
+        (if $primary and $mode == "t3" then .chiefs |= with_entries(if (.value.nwo | ascii_downcase) == $nwo then .value.primary = false else . end) else . end)
         | .chiefs[$c] = ({nwo: $nwo, mode: $mode, state: $state, doc: (if $doc == "" then null else $doc end),
               manifest: (if $manifest == "" then null else $manifest end), epoch: $epoch, registered_at: $ts,
-              registered_epoch: $te, press: $press, primary: $primary}
+              registered_epoch: $te, press: $press, primary: ($primary and $mode == "t3")}
+            + (if $primary and $mode != "t3" then {primary_wanted: true} else {} end)
             + (if $mode == "t3" then {threadId: $thread} else {inbox: $inbox, token_sha256: $th} end))')" || die 1 "cannot build the entry; nothing written"
     write_file "$newjson" || die 1 "cannot write chief-target.json"
     [ -z "$pred_token_rm" ] || rm -f "$pred_token_rm"
@@ -211,7 +217,13 @@ do_confirm() {
     wait_lock_held "$inbox" || rc=$?
     [ "$rc" -eq 0 ] || die 1 "the waiter lock for $inbox is not held; nothing written"
     if [ "$(printf '%s' "$entry" | jq -r '.state')" = active ]; then printf 'confirmed %s epoch=%s (already active)\n' "$id" "$(printf '%s' "$entry" | jq -r '.epoch')"; return 0; fi
-    write_file "$(printf '%s' "$json" | jq -c --arg c "$id" '.chiefs[$c].state = "active"')" || die 1 "cannot write chief-target.json"
+    write_file "$(printf '%s' "$json" | jq -c --arg c "$id" '
+        .chiefs[$c].state = "active"
+        | if .chiefs[$c].primary_wanted == true then
+            (.chiefs[$c].nwo | ascii_downcase) as $n
+            | (.chiefs |= with_entries(if (.value.nwo | ascii_downcase) == $n then .value.primary = false else . end))
+            | .chiefs[$c].primary = true | del(.chiefs[$c].primary_wanted)
+          else . end')" || die 1 "cannot write chief-target.json"
     printf 'confirmed %s epoch=%s\n' "$id" "$(printf '%s' "$entry" | jq -r '.epoch')"
 }
 
@@ -250,7 +262,7 @@ do_retire() {
         [ $((n - newest)) -ge "$stale" ] || die 1 "$chief's waiter lock is free but its heartbeat or registration is under $stale s old (a live chief releases the lock on every wake); kept"
         reason="lock-free"
     fi
-    write_file "$(printf '%s' "$json" | jq -c --arg c "$chief" 'del(.chiefs[$c])')" || die 1 "cannot write chief-target.json"
+    write_file "$(printf '%s' "$json" | jq -c --arg c "$chief" --argjson e "$(printf '%s' "$entry" | jq -r '.epoch')" 'del(.chiefs[$c]) | .epochs[$c] = ([(.epochs[$c] // 0), $e] | max)')" || die 1 "cannot write chief-target.json"
     printf 'retired %s epoch=%s press=%s reason=%s\n' "$chief" "$(printf '%s' "$entry" | jq -r '.epoch')" "$(printf '%s' "$entry" | jq -r '.press')" "$reason"
 }
 

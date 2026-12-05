@@ -240,7 +240,7 @@ NOW_TS="$(date +%s)"
 poll_state() {
     : > "$PR_POLL_STATE_DIR/enabled"
     printf '{"ts":%s,"cadence_s":60,"repos":["acme/app"]}\n' "$NOW_TS" > "$PR_POLL_STATE_DIR/heartbeat.json"
-    printf '{"v":1,"open":{"acme/app":{"7":{"head":"x"}}}}\n' > "$PR_POLL_STATE_DIR/state.json"
+    printf '{"v":1,"open":{"acme/app":{"7":{"head":"%s","routed":"n1"}}}}\n' "${POLL_HEAD:-$HEAD40}" > "$PR_POLL_STATE_DIR/state.json"
 }
 fleet_watch() {
     mkdir -p "$WORK/$1"
@@ -282,6 +282,34 @@ printf '{"v":1,"open":{"acme/app":{"8":{"head":"x"}}}}\n' > "$PR_POLL_STATE_DIR/
 start "$I" "$WORK/notopen.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 60
 check "(skip) a PR not yet in the poller's open set is still polled" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/notopen.out" | head -n 1)"
+stop_waiter "$WPID"
+
+HEADB="$(printf 'b%.0s' $(seq 1 40))"
+rm -f "$STUB/gh.calls"
+fleet_watch headmove acme/app; POLL_HEAD="$HEADB" poll_state; register_active "$I"
+start "$I" "$WORK/headmove.out" --doc "$FD" --workers-from "$FM"
+wait_exit "$WPID" 60
+check "(head) a covered row whose poller head moved still wakes on the head change" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/headmove.out" | head -n 1)"
+check "(head) without a REST call" "0" "$([ -f "$STUB/gh.calls" ] && wc -l < "$STUB/gh.calls" | tr -d '[:space:]' || echo 0)"
+check "(head) and the manifest row now holds the new head" "$HEADB" "$(jq -r '.watch[0].head' "$FM")"
+stop_waiter "$WPID"
+rm -f "$STUB/gh.calls"
+fleet_watch adopt acme/app; POLL_HEAD="$HEADB" poll_state; register_active "$I"
+start "$I" "$WORK/adopt.out" --doc "$FD" --workers-from "$FM"
+wait_exit "$WPID" 60
+check "(head) a watch row adopted with an older head is reconciled before it counts as covered" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/adopt.out" | head -n 1)"
+stop_waiter "$WPID"
+start "$I" "$WORK/adopt2.out" --doc "$FD" --workers-from "$FM"
+sleep 3
+check "(head) once reconciled, the covered row is quiet" "0" "$(grep -c '^WAKE pr-watch' "$WORK/adopt2.out")"
+stop_waiter "$WPID"
+rm -f "$STUB/gh.calls"
+fleet_watch foreign acme/app; poll_state; register_active "$I"
+printf '{"v":1,"open":{"acme/app":{"7":{"head":"%s","routed":"n2"}}}}\n' "$HEAD40" > "$PR_POLL_STATE_DIR/state.json"
+printf '{"v":1,"chiefs":{"n1":{"nwo":"acme/app","mode":"native-waiter","inbox":"%s","state":"active","epoch":1,"press":"chief","primary":false,"token_sha256":"x"},"n2":{"nwo":"acme/app","mode":"native-waiter","inbox":"%s/other.md","state":"active","epoch":1,"press":"chief","primary":true,"token_sha256":"y"}}}\n' "$I" "$WORK" > "$CP_STATE_DIR/chief-target.json"
+start "$I" "$WORK/foreign.out" --doc "$FD" --workers-from "$FM"
+wait_exit "$WPID" 60
+check "(route) a row the poller routes to another chief's inbox is still polled by this waiter" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/foreign.out" | head -n 1)"
 stop_waiter "$WPID"
 
 [ -x "$TARGET" ] || [ -f "$TARGET" ] || fail "chief-target.sh is missing"
