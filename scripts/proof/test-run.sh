@@ -53,8 +53,14 @@ chmod +x "$W/jira-stub"
 export OWE_LOG="$W/owe.log" JIRA_DIR="$W/jira" OWE_JIRA_CLI="$W/jira-stub" OWE_NOW_EPOCH=1796126400
 : > "$OWE_LOG"
 
+check_file() {
+    local dir
+    dir="$CHECKS/$(printf '%s' "${1%-*}" | tr '[:upper:]' '[:lower:]')"
+    mkdir -p "$dir"
+    printf '%s/%s.sh' "$dir" "${1##*-}"
+}
 put_check() {
-    { echo '#!/usr/bin/env bash'; echo "# expires: $2"; echo "# needs: $3"; printf '%s\n' "$4"; } > "$CHECKS/$1.sh"
+    { echo '#!/usr/bin/env bash'; echo "# expires: $2"; echo "# needs: $3"; printf '%s\n' "$4"; } > "$(check_file "$1")"
 }
 put_check PRJ-1 2026-12-20 station 'echo marker-pass; env; exit 0'
 put_check PRJ-2 2026-12-20 station 'echo marker-fail; exit 1'
@@ -67,7 +73,10 @@ put_check PRJ-9 2026-12-20 station 'echo committed; exit 2'
 put_check PRJ-11 2026-12-20 station 'echo ok; exit 0'
 put_check PRJ-12 2026-12-20 station 'echo ok; exit 0'
 put_check PRJ-13 2026-12-20 operator 'echo ran > ~/operator-ran; exit 0'
-printf '#!/usr/bin/env bash\n# needs: station\nexit 0\n' > "$CHECKS/PRJ-14.sh"
+printf '#!/usr/bin/env bash\n# needs: station\nexit 0\n' > "$(check_file PRJ-14)"
+put_check AB2-15 2026-12-20 station 'echo digit-project; exit 0'
+put_check PRJ-16 2026-12-20 station 'echo flat; exit 0'
+mv "$(check_file PRJ-16)" "$CHECKS/PRJ-16.sh"
 
 git init -q "$P"
 git -C "$P" add -A
@@ -94,6 +103,8 @@ add_step PRJ-11 proof
 add_step PRJ-11 proof
 add_proof PRJ-12
 add_proof PRJ-12
+add_proof AB2-15
+add_proof PRJ-16
 
 open_n() {
     bash "$KIT/owe-real.sh" list --bucket "$BUCKET" --json | jq --arg k "$1" '[.[] | select(.key == $k
@@ -147,6 +158,8 @@ check "... and posts nothing" 0 "$(lines_n PRJ-8 .)"
 check "an edited check is not run: the committed one is" 1 "$(open_n PRJ-9)"
 check "an untracked check is not run" 1 "$(open_n PRJ-10)"
 check "a check with no expires line is not run" 1 "$(open_n PRJ-14)"
+check "a project with a digit finds its check under the lower-case project" 0 "$(open_n AB2-15)"
+check "a check left at the old flat path is not run" 1 "$(open_n PRJ-16)"
 
 before="$(cksum < "$BUCKET/owed.jsonl")"
 run_proofs
