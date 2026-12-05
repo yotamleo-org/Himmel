@@ -35,10 +35,10 @@ done
 [ -d "$root" ] || { echo "gen-tooling-catalog: no such directory: $root" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "gen-tooling-catalog: python3 required" >&2; exit 2; }
 
-python3 -I - "$root" "$mode" <<'PY'
+python3 -I - "$root" "$mode" "$here/../handover/chief-kit/platform-dropped.re" <<'PY'
 import glob, json, os, re, sys, tempfile
 
-root, mode = sys.argv[1], sys.argv[2]
+root, mode, dropped_re = sys.argv[1], sys.argv[2], sys.argv[3]
 PAGE = "docs/tooling-catalog.md"
 MARKETPLACE = "marketplace/.claude-plugin/marketplace.json"
 PROFILES = "scripts/lanes/plugin-profiles.json"
@@ -46,7 +46,8 @@ UPSTREAMS = "scripts/plugin-upstreams.json"
 SETTINGS = ".claude/settings.json"
 GEN = "scripts/docs/gen-tooling-catalog.sh"
 KIT_PROFILES = ["code", "code-ui"]
-DROPPED = "PowerShell"
+with open(dropped_re, encoding="utf-8") as fh:
+    DROPPED = re.compile(next(l.strip() for l in fh if l.strip() and not l.startswith("#")), re.I)
 
 # Scripts whose header comment opens with a one-line purpose. A script whose
 # header does not parse stays out of this list and is described by hand.
@@ -217,7 +218,7 @@ def block_permissions():
         return None
     perms = s.get("permissions", {})
     allow = perms.get("allow", [])
-    deny = [e for e in perms.get("deny", []) if DROPPED not in e]
+    deny = [e for e in perms.get("deny", []) if not DROPPED.search(e)]
     if not deny:
         problems.append(f"{SETTINGS} has no permissions.deny")
         return None
@@ -279,7 +280,7 @@ def block_hooks(plugin):
     rows = []
     for event, groups in data.get("hooks", {}).items():
         for group in groups:
-            matcher = "|".join(a for a in group.get("matcher", "(all)").split("|") if a != DROPPED)
+            matcher = "|".join(a for a in group.get("matcher", "(all)").split("|") if not DROPPED.search(a))
             for h in group.get("hooks", []):
                 cmd = h.get("command", "")
                 found = [(base, p) for base, p in re.findall(r"(\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PLUGIN_ROOT\})/([\w./-]+\.(?:sh|js))", cmd)
