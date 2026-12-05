@@ -74,6 +74,8 @@
 # of the branch may start at or after rp_p. --apply writes .round, then .head, then
 # the two .outage lines; I2 with exactly those lines is "already repaired". Exit 0 done
 # or a dry run; 8 refused, naming the first mismatch; 5 a lock or write error.
+# defer also exits 6, writing nothing, when --defer-to names the PR's own ticket (the
+# first key of the one open PR's title), which ready-check item 7 refuses.
 # defer exits 6 when automatic residual filing cannot resolve the parent from
 # the open PR title (or, before round four, the branch's commit subjects) or
 # cannot create a ticket; supply --defer-to to recover
