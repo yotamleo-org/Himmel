@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Tests for scripts/cr/retrigger-ci.sh against a fixture gh; never talks to GitHub.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$DIR/retrigger-ci.sh"

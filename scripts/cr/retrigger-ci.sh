@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Re-trigger ci.yml for an open PR whose current head has no usable run.
 # Closing and reopening fires a pull_request `reopened` event, which ci.yml runs on.
-# A head that already has a live or finished run is left alone.
 #
 # Usage: retrigger-ci.sh <pr-number>
 # Exit:  0 re-triggered, or the head already has a run; 1 close/reopen failed; 2 cannot evaluate; 64 usage
