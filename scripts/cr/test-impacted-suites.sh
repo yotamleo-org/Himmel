@@ -2965,16 +2965,24 @@ trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA" "$N
 )
 nb_bin=$'scripts/test-\xff.sh'
 mkdir -p "$NB/scripts"
-printf '# selector: tree-scan\n' > "$NB/$nb_bin"
-printf '# base\n' > "$NB/scripts/nb-base.sh"
-git -C "$NB" add -A
-git -C "$NB" commit -q -m "chore: base"
-printf '# new\n' > "$NB/scripts/nb-new.sh"
-git -C "$NB" add -A
-git -C "$NB" commit -q -m "feat: add a file"
-nb_range="$(git -C "$NB" rev-parse HEAD~1)..$(git -C "$NB" rev-parse HEAD)"
-nb_out="$( cd "$NB" && LC_ALL=C.UTF-8 bash "$IS" "$nb_range" 2>/dev/null )"
-if [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
+nb_skip=""
+[ "$(LC_ALL=C.UTF-8 locale charmap 2>/dev/null)" = UTF-8 ] || nb_skip="no C.UTF-8 locale"
+if [ -z "$nb_skip" ]; then
+    { printf '# selector: tree-scan\n' > "$NB/$nb_bin" && [ -f "$NB/$nb_bin" ]; } 2>/dev/null || nb_skip="the filesystem cannot hold a non-UTF-8 name"
+fi
+if [ -n "$nb_skip" ]; then
+    pass "tree-scan non-UTF-8 name row not applicable here: $nb_skip"
+else
+    printf '# base\n' > "$NB/scripts/nb-base.sh"
+    git -C "$NB" add -A
+    git -C "$NB" commit -q -m "chore: base"
+    printf '# new\n' > "$NB/scripts/nb-new.sh"
+    git -C "$NB" add -A
+    git -C "$NB" commit -q -m "feat: add a file"
+    nb_range="$(git -C "$NB" rev-parse HEAD~1)..$(git -C "$NB" rev-parse HEAD)"
+    nb_out="$( cd "$NB" && LC_ALL=C.UTF-8 bash "$IS" "$nb_range" 2>/dev/null )"; nb_rc=$?
+    if [ "$nb_rc" -eq 0 ] && [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name rc=$nb_rc: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
+fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
