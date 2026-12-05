@@ -38,7 +38,7 @@ WORKER_PROFILES = {
     "worker-impl", "worker-eval", "worker-docs", "worker-bus", "worker-vm", "worker-e2e",
 }
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}")
-ENUM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
+ENUM = re.compile(r"[A-Za-z0-9-][A-Za-z0-9._:-]{0,79}")
 RESET = re.compile(r"[0-9][0-9TZ:.+-]*")
 TICKET = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*-[0-9]+(?!\w)")
 FIELDS = ("ticket", "thread_id", "provider_thread_id", "driver", "instance_id",
@@ -133,11 +133,12 @@ def failed_rows(owned, scope):
         return []
     return query(f"""
 SELECT t.thread_id, t.title, r.ordinal AS ordinal,
-       i.payload_json ->> '$.failure.class' AS class, i.payload_json ->> '$.failure.code' AS code,
-       i.payload_json ->> '$.failure.resetAt' AS reset_at
+       CAST(i.payload_json ->> '$.failure.class' AS TEXT) AS class,
+       CAST(i.payload_json ->> '$.failure.code' AS TEXT) AS code,
+       CAST(i.payload_json ->> '$.failure.resetAt' AS TEXT) AS reset_at, MAX(i.updated_at)
 FROM {THREADS} t
 JOIN orchestration_v2_projection_runs r ON r.thread_id = t.thread_id AND r.status = 'failed'
-JOIN orchestration_v2_projection_turn_items i ON i.run_id = r.run_id AND i.type = 'error'
+LEFT JOIN orchestration_v2_projection_turn_items i ON i.run_id = r.run_id AND i.type = 'error'
 WHERE {VISIBLE} AND {scope} AND t.thread_id IN ({ids(sorted(owned))}) AND t.archived_at IS NULL
   AND COALESCE(t.payload_json ->> '$.settledOverride',
                CASE WHEN t.payload_json ->> '$.settledAt' IS NOT NULL THEN 'settled' END, '') <> 'settled'
