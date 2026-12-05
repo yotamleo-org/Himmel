@@ -277,8 +277,14 @@ CB_REMAIN="$TMP_ROOT/cb-remain.txt"
 printf '## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n\nRemaining: slice two\n' > "$CB_REMAIN"
 HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_REMAIN" >/dev/null 2>&1; rc_cb4=$?
 assert_eq "a valid partial body with Remaining: is accepted" "0" "$rc_cb4"
-HIMMEL_WORKER_SESSION_DOC="$TMP_ROOT/no-such-brief.md" run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_cb7=$?
+: > "$ARGV_LOG"
+err_cb7=$(HIMMEL_WORKER_SESSION_DOC="$TMP_ROOT/no-such-brief.md" run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_cb7=$?
 assert_eq "an unreadable session brief refuses publication" "1" "$rc_cb7"
+contains "the refusal names the session brief" "$err_cb7" "cannot read the session brief"
+not_contains "the refused brief never reaches gh create" "$(cat "$ARGV_LOG")" "pr create"
+err_cb8=$(HIMMEL_WORKER_SESSION_DOC="$TMP_ROOT" run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_cb8=$?
+assert_eq "a directory as the session brief refuses publication" "1" "$rc_cb8"
+contains "the directory refusal names the session brief" "$err_cb8" "cannot read the session brief"
 : > "$ARGV_LOG"
 HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_cb5=$?
 assert_eq "a complete-body with no remainder is refused when the brief says partial" "1" "$rc_cb5"
