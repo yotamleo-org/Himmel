@@ -3,7 +3,8 @@
 > The method every himmel community-tool eval runs through (token
 > optimizers, memory layers, PreToolUse hooks, MCP servers, skills).
 > Part of the tool-adoption framework: this rubric decides; the tool-adoption
-> registry, kept in the handover state repo, records the decision so it
+> registry, kept in the handover state repo at
+> `specs/archive/himmel-docs/docs/tool-adoption/registry.md`, records the decision so it
 > isn't re-litigated. Onboarding a model **lane** instead of a tool (claudex,
 > a future frontier model)? See the sibling
 > [`lane-adoption-playbook.md`](lane-adoption-playbook.md).
@@ -133,7 +134,8 @@ items **already in use** — our own skills/tools running every session,
 with no "without" baseline to capture — the accepted protocol is
 **measure-during**: 0-token-cost live telemetry captured as a side-effect
 while real work runs, analysed later (record format + emit
-lib: `scripts/lib/telemetry.sh`). The verdict is
+lib: `scripts/lib/telemetry.sh`; the analysis guidance is at
+`specs/archive/himmel-docs/docs/tool-adoption/telemetry.md` in the handover state repo). The verdict is
 still outcome-per-session, just earned retroactively from real workdays
 instead of an A/B.
 
