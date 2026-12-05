@@ -2163,9 +2163,9 @@ def stamp_epoch(stamp):
         return None
 
 def newest_cite_epoch(key):
-    r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct%x09%s'],
+    r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct'],
                        capture_output=True, text=True, timeout=60, check=True)
-    times = [int(t) for t, _, s in (line.partition('\t') for line in r.stdout.splitlines()) if '[%s]' % key in s]
+    times = [int(t) for t in r.stdout.split()]
     return max(times) if times else 0
 
 def proof_verdict_hold(i):
