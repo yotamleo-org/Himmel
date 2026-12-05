@@ -3933,7 +3933,7 @@ if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
             :
         else
             if [ -z "$(find "$wts_prs.tmp" -mmin -15 2>/dev/null)" ]; then
-                tick_detach flock -n "$wts_prs.lock" bash -c "timeout -k 5 900 bash \"\$1\" pr-cache >\"\$2.tmp\" 2>/dev/null && mv \"\$2.tmp\" \"\$2\"" _ "$REPO/scripts/worktree.sh" "$wts_prs"  # prim-ok: Linux-only nonblocking refresh  # gnu-ok: console kit is Linux-only
+                tick_detach flock -n "$wts_prs.lock" bash -c "timeout -k 5 900 bash \"\$1\" pr-cache >\"\$2.tmp\" 2>/dev/null && mv \"\$2.tmp\" \"\$2\"" _ "$REPO/scripts/worktree.sh" "$wts_prs" >/dev/null  # prim-ok: Linux-only nonblocking refresh  # gnu-ok: console kit is Linux-only
             fi
             exit 0
         fi

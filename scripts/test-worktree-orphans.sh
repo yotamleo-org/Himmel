@@ -118,7 +118,7 @@ run_wt() {
         export HIMMEL_CONFIG_DIR="$TMP_ROOT/himmelcfg"
         export HIMMEL_WORKTREE_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR-$TMP_ROOT/wtlogs}"
         export WORKTREE_ORPHAN_HOURS="${WORKTREE_ORPHAN_HOURS-0}"
-        cd "$REPO" || exit 1
+        cd "${RUN_REPO:-$REPO}" || exit 1
         set +e
         out=$(bash "$WORKTREE_SH" "$@" 2>&1)
         rc=$?
@@ -415,22 +415,61 @@ expect "10: detached tree holding only __pycache__ and .claude/logs ignored dirs
 echo "CASE 11: a prune stopped by its time bound stops between trees and keeps unvisited stuck rows"
 STUCK_TSV="$REPO/.git/sweep-health/stuck.tsv"
 mkdir -p "$(dirname "$STUCK_TSV")"
+out=$(run_wt prune)
 printf '%s\t111\t2\told reason\n' "/unvisited/tree" > "$STUCK_TSV"
-live_before=$(git -C "$REPO" worktree list --porcelain | grep -c '^worktree ')
+mk_wt b11a feat/b11a 1 > /dev/null || exit 1
+WT_B11B=$(mk_wt b11b feat/b11b 1) || exit 1
+touch -d '2 hours ago' "$REPO/.git/worktrees/b11a/logs/HEAD" "$REPO/.git/worktrees/b11b/logs/HEAD"
+listed_before=$(git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p')
+live_before=$(printf '%s\n' "$listed_before" | grep -c .)
 out=$(run_wt prune --time-budget 0)
-live_after=$(git -C "$REPO" worktree list --porcelain | grep -c '^worktree ')
+listed_after=$(git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p')
+live_after=$(printf '%s\n' "$listed_after" | grep -c .)
 all_intact() {
     local p
     while IFS= read -r p; do
         [ -e "$p/.git" ] || return 1
-    done < <(git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p')
+    done <<< "$listed_after"
+}
+only_one_gone() {
+    local gone
+    gone=$(comm -23 <(printf '%s\n' "$listed_before" | sort) <(printf '%s\n' "$listed_after" | sort) | grep -c .)
+    [ "$gone" -le 1 ]
 }
 expect "11: the sweep says it stopped on its time bound" "$out" grepq "$out" -F "time budget of 0s reached"
 expect "11: no tree is partial or failed" "$out" grepq "$out" -E "0 partial, [0-9]+ skipped, 0 failed"
-expect "11: it visited at least one tree" "$out" test "$live_after" -lt "$live_before"
-expect "11: it left later trees alone" "$out" test "$live_after" -gt 1
+expect "11: at most one tree was removed" "$out" only_one_gone
+expect "11: the registered list shrank by no more than one" "$out" test "$live_after" -ge $((live_before - 1))
+expect "11: the last tree in line was left alone by the prune loop" "$out" is_dir "$WT_B11B"
 expect "11: every registered worktree is whole" "$out" all_intact
-expect "11: the prior stuck row of an unvisited tree survives" "$out" grepq "$(cat "$STUCK_TSV" 2>/dev/null)" -F "/unvisited/tree"
+expect "11: the complete prior stuck row of an unvisited tree survives" "$out" test "$(grep -F '/unvisited/tree' "$STUCK_TSV" 2>/dev/null)" = "$(printf '/unvisited/tree\t111\t2\told reason')"
+out=$(run_wt prune)
+expect "11: the left-over tree was prunable, so the stop was the budget" "$out" is_gone "$WT_B11B"
+
+REPO2="$TMP_ROOT/repo2"
+git init -q --initial-branch=main "$REPO2" 2>/dev/null || git init -q "$REPO2"
+git -C "$REPO2" config user.email t@test.com
+git -C "$REPO2" config user.name t
+printf 'base\n' > "$REPO2/README"
+git -C "$REPO2" add README
+git -C "$REPO2" commit -q -m "base"
+git -C "$REPO2" remote add origin https://github.com/owner/repo.git
+HUSK="$REPO2/.claude/worktrees/husk"
+mkdir -p "$HUSK"
+printf 'x\n' > "$HUSK/leftover.txt"
+touch -d '3 days ago' "$HUSK/leftover.txt" "$HUSK"
+mkdir -p "$REPO2/.git/sweep-health"
+printf '%s\t111\t2\told reason\n' "$HUSK" > "$REPO2/.git/sweep-health/stuck.tsv"
+out=$(RUN_REPO="$REPO2" run_wt prune --time-budget 0)
+expect "11: the stray-husk step honours the time bound" "$out" grepq "$out" -F "time budget of 0s reached"
+expect "11: the stray husk was left in place" "$out" is_dir "$HUSK"
+expect "11: the husk's prior stuck row survives" "$out" grepq "$(cat "$REPO2/.git/sweep-health/stuck.tsv" 2>/dev/null)" -F "$HUSK"
+out=$(RUN_REPO="$REPO2" run_wt prune)
+expect "11: without a budget the same husk is swept" "$out" is_gone "$HUSK"
+printf '# nwo=owner/repo\n# scope=branch feat/x\n# complete rows=0\n' > "$TMP_ROOT/branch-scoped.snap"
+out=$(RUN_REPO="$REPO2" run_wt prune --pr-cache "$TMP_ROOT/branch-scoped.snap")
+expect "11: a branch-scoped PR list is refused on a plain prune" "$out" grepq "$out" -F "worktree: --pr-cache: needs --only"
+expect "11: the refusal exits 2" "$out" rc_is "$out" 2
 out=$(run_wt prune --time-budget abc)
 expect "11: a non-numeric time budget is refused" "$out" rc_is "$out" 2
 out=$(run_wt prune --pr-cache "$TMP_ROOT/missing-snapshot")
