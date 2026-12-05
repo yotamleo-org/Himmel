@@ -22,7 +22,7 @@
 # rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage, unreadable input or a flagged record with bad ids.
 # Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh),
 #   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_NO_FETCH=1.
-# Platform: bash 3.2+, git, node, jq (early-exit and Depends on), gh (Depends on).
+# Platform: bash 3.2+, git, node, jq (early-exit, Depends on and the route diagnostic), gh (Depends on).
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -39,7 +39,7 @@ refuse() { FAILS="$FAILS$1"; printf 'PREFLIGHT %s\n' "$2" >&2; }
 
 early_exit() {
     local rows="$1" src="${2:-}" json flagged bad pick='select(.status == "completed" and (.itemCount // 0) <= 6 and (.commitCount // 0) == 0 and ((.pullRequests // []) | length) == 0 and ((.triggerSource // "") | test("chief|nudge"; "i") | not))'
-    local defs='def idok: type == "string" and test("^[A-Za-z0-9:._/@-]+$"); def tkok: . == null or . == "" or (type == "string" and test("^[A-Z][A-Z0-9]*-[0-9]+$")); def ok: (.threadId | idok) and (.runId | idok) and (.ticket | tkok);'
+    local defs='def idok: type == "string" and test("\\A[A-Za-z0-9:._/@-]+\\z"); def tkok: . == null or . == "" or (type == "string" and test("\\A[A-Z][A-Z0-9]*-[0-9]+\\z")); def ok: (.threadId | idok) and (.runId | idok) and (.ticket | tkok);'
     command -v jq >/dev/null 2>&1 || { echo "launch-preflight: jq is required" >&2; exit 2; }
     if [ -n "$src" ]; then json="$(cat "$src" 2>/dev/null)" || { echo "launch-preflight: cannot read $src" >&2; exit 2; }; else json="$(cat)"; fi
     printf '%s' "$json" | jq -e 'type == "array" and all(.[]; type == "object")' >/dev/null 2>&1 || { echo "launch-preflight: input is not a JSON array of thread objects" >&2; exit 2; }

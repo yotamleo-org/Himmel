@@ -141,6 +141,8 @@ b="$(brief align '> **Writes:** scripts/hooks/guard-x.sh')"
 run bash "$PF" check "$b" --repo "$T/repo" --model opus --effort low
 has "a misaligned route prints the table's configured route" "table route" "$out"
 case "$out" in *REFUSAL-PRONE*) echo "FAIL - no refusal-prone routing remains"; fails=$((fails+1)) ;; *) echo "ok - no refusal-prone routing remains" ;; esac
+run bash "$PF" check "$b" --repo "$T/repo" --model gpt-6.2-sol
+case "$out" in *REFUSAL-PRONE*) echo "FAIL - gpt-6.2-sol on a guard brief is not warned about"; fails=$((fails+1)) ;; *) echo "ok - gpt-6.2-sol on a guard brief is not warned about" ;; esac
 
 run bash "$PF" check "$T/absent.md"
 check "unreadable brief is a usage error" "$rc" 2
@@ -176,6 +178,11 @@ check "rows with prose or missing ids exit 2" "$rc" 2
 has "the valid row is still printed" "$(printf 'ABC-1\tok1\trun:ok1:1\tearly_exit\t2\t-')" "$out"
 has "the bad records are counted" "4 flagged record(s)" "$out"
 case "$out" in *prose*|*notes*) echo "FAIL - prose reached the rows output"; fails=$((fails+1)) ;; *) echo "ok - prose never reaches the rows output" ;; esac
+printf '%s\n' '[{"threadId":"ok\nrm","runId":"run:ml:1","status":"completed","itemCount":2,"commitCount":0,"pullRequests":[]},' \
+    ' {"threadId":"ml2","runId":"run:ml2:1","ticket":"ABC-1\nprose","status":"completed","itemCount":2,"commitCount":0,"pullRequests":[]}]' > "$T/multiline.json"
+run bash "$PF" early-exit --rows "$T/multiline.json"
+check "multi-line ids and tickets are rejected" "$rc" 2
+has "multi-line records are counted as bad" "2 flagged record(s)" "$out"
 echo '[{"threadId":"nt","runId":"run:nt:1","status":"completed","itemCount":2,"commitCount":0,"pullRequests":[]}]' > "$T/noticket.json"
 run bash "$PF" early-exit --rows "$T/noticket.json"
 check "a record with valid ids and no ticket prints a dash" "$out" "$(printf -- '-\tnt\trun:nt:1\tearly_exit\t2\t-')"
