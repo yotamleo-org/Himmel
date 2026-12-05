@@ -208,12 +208,23 @@ body_contract_check() {
             "  ## Ticket coverage" "  - <ask>: done" "  - <ask>: deferred -> <KEY>" >&2
         return 1
     fi
-    if [ -n "${HIMMEL_WORKER_SESSION_DOC:-}" ] && { [ ! -f "$HIMMEL_WORKER_SESSION_DOC" ] || [ ! -r "$HIMMEL_WORKER_SESSION_DOC" ]; }; then
-        echo "ERR worker-pr-open: cannot read the session brief $HIMMEL_WORKER_SESSION_DOC, so the PR cannot be checked for a partial merge" >&2
+    local brief="${HIMMEL_WORKER_SESSION_DOC:-${WORKER_SESSION_DOC:-${HIMMEL_HOLD_DOC:-}}}"
+    if [ -n "$brief" ] && { [ ! -f "$brief" ] || [ ! -r "$brief" ]; }; then
+        echo "ERR worker-pr-open: cannot read the session brief $brief, so the PR cannot be checked for a partial merge" >&2
         return 1
     fi
-    if [ -n "${HIMMEL_WORKER_SESSION_DOC:-}" ] \
-        && [ "$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$HIMMEL_WORKER_SESSION_DOC" | sort | head -n 1)" = no ]; then
+    if [ -n "$brief" ] \
+        && [ "$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$brief" | sort | head -n 1)" = no ]; then
+        partial=yes
+    fi
+    if [ -n "$(printf '%s\n' "${body//$'\r'/}" | awk '
+        /^[ \t]{0,3}(```|~~~)/ {
+            s = $0; sub(/^[ \t]+/, "", s); c = substr(s, 1, 1); n = 0
+            while (substr(s, n + 1, 1) == c) n++
+            if (!fence) { fence = 1; fc = c; fl = n }
+            else if (c == fc && n >= fl && substr(s, n + 1) ~ /^[ \t]*$/) fence = 0
+            next }
+        !fence && /^completes-ticket:[ \t]*no[ \t]*$/ { print "no"; exit }')" ]; then
         partial=yes
     fi
     [ "$partial" = yes ] && [ -n "$title_key" ] || return 0

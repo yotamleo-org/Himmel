@@ -7,7 +7,7 @@
 #
 # Platform guard: Bash plus git (same requirements as the SUT it exercises).
 set -uo pipefail
-unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST HIMMEL_WORKER_SESSION_DOC
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST HIMMEL_WORKER_SESSION_DOC WORKER_SESSION_DOC
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/worker-pr-open.sh"
@@ -286,6 +286,26 @@ not_contains "the refused brief never reaches gh create" "$(cat "$ARGV_LOG")" "p
 err_cb8=$(HIMMEL_WORKER_SESSION_DOC="$TMP_ROOT" run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_cb8=$?
 assert_eq "a directory as the session brief refuses publication" "1" "$rc_cb8"
 contains "the directory refusal names the session brief" "$err_cb8" "cannot read the session brief"
+err_cb9=$(WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_PARTIAL" 2>&1 >/dev/null); rc_cb9=$?
+assert_eq "the launcher's WORKER_SESSION_DOC alone triggers the partial refusal" "1" "$rc_cb9"
+contains "the WORKER_SESSION_DOC refusal names the remainder" "$err_cb9" "Remaining:"
+err_cb10=$(HIMMEL_HOLD_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_PARTIAL" 2>&1 >/dev/null); rc_cb10=$?
+assert_eq "the launcher's HIMMEL_HOLD_DOC alone triggers the partial refusal" "1" "$rc_cb10"
+contains "the HIMMEL_HOLD_DOC refusal names the remainder" "$err_cb10" "Remaining:"
+CB_BODY_NO="$TMP_ROOT/cb-body-no.txt"
+printf '## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n\ncompletes-ticket: no\n' > "$CB_BODY_NO" || fail "write the body-partial fixture"
+err_cb11=$(run_sut "$TITLE_FILE" "$CB_BODY_NO" 2>&1 >/dev/null); rc_cb11=$?
+assert_eq "a doc-less worker's completes-ticket: no in the body triggers the partial refusal" "1" "$rc_cb11"
+contains "the body-declared partial refusal names the remainder" "$err_cb11" "Remaining:"
+CB_BODY_NO_OK="$TMP_ROOT/cb-body-no-ok.txt"
+printf '## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n\ncompletes-ticket: no\n\nRemaining: slice two\n' > "$CB_BODY_NO_OK" || fail "write the body-partial remainder fixture"
+run_sut "$TITLE_FILE" "$CB_BODY_NO_OK" >/dev/null 2>&1; rc_cb12=$?
+assert_eq "a body-declared partial with Remaining: is accepted" "0" "$rc_cb12"
+CB_BODY_FENCED="$TMP_ROOT/cb-body-fenced.txt"
+# shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
+printf '## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n\n```\ncompletes-ticket: no\n```\n' > "$CB_BODY_FENCED" || fail "write the fenced fixture"
+run_sut "$TITLE_FILE" "$CB_BODY_FENCED" >/dev/null 2>&1; rc_cb13=$?
+assert_eq "completes-ticket: no inside a fenced block is ignored" "0" "$rc_cb13"
 : > "$ARGV_LOG"
 HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1; rc_cb5=$?
 assert_eq "a complete-body with no remainder is refused when the brief says partial" "1" "$rc_cb5"
