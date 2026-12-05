@@ -109,4 +109,37 @@ if ! T3_CTX_CACHE="$work/fenced.json" bash "$HERE/thread-context-table.sh" --jso
     printf 'FAIL: a lock failure must return fresh rows without writing the cache\n' >&2
     fails=$((fails + 1))
 fi
+if ! bash "$HERE/thread-context-table.sh" --counts > "$work/counts" 2> "$work/stats" ||
+   ! jq -e '.total == 7
+        and .byProvider == {claudeAgent: 2, codex: 3, antigravity: 1, grok: 1}
+        and .byRole == {claude_worker: 1, claude_standard: 1, codex_worker: 3, antigravity_worker: 1, grok_worker: 1}
+        and .byProviderRole.codex == {codex_worker: 3}
+        and .byProviderRole.claudeAgent == {claude_worker: 1, claude_standard: 1}' "$work/counts" >/dev/null; then
+    cat "$work/counts" >&2
+    printf 'FAIL: --counts did not group live threads by provider and role\n' >&2
+    fails=$((fails + 1))
+fi
+sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET archived_at = '2026-12-02', updated_at = '2026-12-02' WHERE thread_id = 't7'" || exit 1
+if ! bash "$HERE/thread-context-table.sh" --counts > "$work/counts" 2> "$work/stats" ||
+   ! jq -e '.total == 6 and .byProvider.codex == 2' "$work/counts" >/dev/null; then
+    printf 'FAIL: --counts counted a settled thread\n' >&2
+    fails=$((fails + 1))
+fi
+if ! T3_CTX_DB="$work/no-such.db" bash "$HERE/thread-context-table.sh" --counts > "$work/counts" 2> "$work/stats" ||
+   ! jq -e '.total == 0 and .byProvider == {} and .byRole == {} and .byProviderRole == {}' "$work/counts" >/dev/null; then
+    printf 'FAIL: --counts with no database must print zero counts and exit 0\n' >&2
+    fails=$((fails + 1))
+fi
+bash "$HERE/thread-context-table.sh" --counts --json > "$work/rows" 2> "$work/stats"
+if [ "$?" -ne 2 ]; then
+    printf 'FAIL: --counts with --json must exit 2\n' >&2
+    fails=$((fails + 1))
+fi
+tok="ghp_$(printf 'q%.0s' $(seq 1 36))"
+bash "$HERE/thread-context-table.sh" --json --doc "$T3_SEND_PROJECT/chief.md" --manifest "$work/$tok.fleet.json" > "$work/rows" 2> "$work/stats"
+if [ "$?" -ne 2 ] || grep -q "$tok" "$work/stats" || ! grep -q '\[REDACTED\]' "$work/stats"; then
+    cat "$work/stats" >&2
+    printf 'FAIL: an error naming a token-shaped path must be redacted on stderr\n' >&2
+    fails=$((fails + 1))
+fi
 exit "$fails"

@@ -17,7 +17,10 @@ cat > "$T/t3" <<'STUB'
 case "$1 $2" in
   "thread list") cat "$STUB_LIST" ;;
   "thread send") echo "$*" >> "$STUB_LOG"; cat > "$STUB_STDIN"
-                 [ "${STUB_SEND_RC:-0}" = 0 ] || { echo "send boom" >&2; exit "$STUB_SEND_RC"; } ;;
+                 [ -z "${STUB_SEND_HOOK:-}" ] || bash -c "$STUB_SEND_HOOK"
+                 [ -z "${STUB_SEND_SLEEP:-}" ] || sleep "$STUB_SEND_SLEEP"
+                 [ "${STUB_SEND_RC:-0}" = 0 ] || { echo "send boom ${STUB_SEND_LEAK:-}" >&2; exit "$STUB_SEND_RC"; } ;;
+  "thread show") cat "${STUB_SHOW:-/dev/null}" ;;
 esac
 STUB
 chmod +x "$T/t3"
@@ -27,6 +30,7 @@ cat > "$T/list.json" <<'JSON'
  {"threadId":"id-c","title":"dup thread","status":"running","settled":false}]
 JSON
 export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LIST="$T/list.json" STUB_LOG="$T/log" STUB_STDIN="$T/stdin"
+export T3_SEND_LEDGER="$T/ledger.jsonl" T3_SEND_LOCKDIR="$T/locks" T3_SEND_DB="$T/none.sqlite"
 printf 'hello chief\n' > "$T/msg"
 
 expect_rc "id hit exits 0" 0 bash "$SEND" id-a "$T/msg"
@@ -34,6 +38,7 @@ expect_in "id hit prints sent line" "^sent id-a (alpha-chief)$" "$T/out"
 expect_eq "send called with id and -" "$(cat "$T/log")" "thread send id-a -"
 expect_eq "message file passed on stdin" "$(cat "$T/stdin")" "hello chief"
 
+rm -f "$T/ledger.jsonl"
 : > "$T/log"
 expect_rc "exact title hit exits 0" 0 bash "$SEND" "  alpha-chief " "$T/msg"
 expect_eq "title resolved to its id" "$(cat "$T/log")" "thread send id-a -"
@@ -62,9 +67,106 @@ printf 'from stdin\n' | bash "$SEND" id-a - >"$T/out" 2>&1; rc=$?
 expect_eq "stdin dash exits 0" "$rc" 0
 expect_eq "stdin body forwarded" "$(cat "$T/stdin")" "from stdin"
 
+rm -f "$T/ledger.jsonl"
 STUB_SEND_RC=7 bash "$SEND" id-a "$T/msg" >"$T/out" 2>"$T/err"; rc=$?
 expect_eq "CLI failure exits 1" "$rc" 1
 expect_in "CLI stderr passes through" "send boom" "$T/err"
+
+mklist() { printf '[{"threadId":"id-a","title":"%s","status":"idle","settled":false,"latestRunId":"%s"}]\n' "${2:-alpha-chief}" "$1"; }
+mklist run-1 > "$T/list-r1.json"; mklist run-2 > "$T/list-r2.json"
+printf 'wake\n' > "$T/wake"
+count_sends() { grep -c '^thread send' "$T/log"; }
+
+echo "-- run-scoped default dedupe (12306)"
+export STUB_LIST="$T/list-r1.json"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+expect_rc "D1 first wake sends" 0 bash "$SEND" id-a "$T/wake"
+expect_rc "D1 same wake before a new run is ALREADY_SENT, exit 0" 0 bash "$SEND" id-a "$T/wake"
+expect_in "D1 prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
+expect_eq "D1 t3 thread send ran once" "$(count_sends)" 1
+STUB_LIST="$T/list-r2.json" expect_rc "D2 the same static wake after a new run completes sends" 0 bash "$SEND" id-a "$T/wake"
+expect_in "D2 reports sent" "^sent id-a" "$T/out"
+expect_eq "D2 t3 thread send ran twice" "$(count_sends)" 2
+expect_rc "D2b a different message on the same run sends" 0 bash "$SEND" id-a "$T/msg"
+expect_eq "D2b t3 thread send ran three times" "$(count_sends)" 3
+
+echo "-- idempotency key (12306)"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+expect_rc "D3 keyed send sends" 0 bash "$SEND" --idempotency-key k1 id-a "$T/wake"
+STUB_LIST="$T/list-r2.json" expect_rc "D3 same key later is ALREADY_SENT even after a new run" 0 bash "$SEND" --idempotency-key k1 id-a "$T/wake"
+expect_in "D3 prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
+expect_eq "D3 t3 thread send ran once" "$(count_sends)" 1
+expect_rc "D3 another key sends" 0 bash "$SEND" --idempotency-key k2 id-a "$T/wake"
+expect_eq "D3 t3 thread send ran twice" "$(count_sends)" 2
+expect_rc "D3 --idempotency-key without a value exits 2" 2 bash "$SEND" id-a "$T/wake" --idempotency-key
+
+echo "-- kill switch and ledger window (12306)"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+bash "$SEND" id-a "$T/wake" >/dev/null 2>&1
+HIMMEL_T3_SEND_DEDUPE_OFF=1 expect_rc "D4 kill switch sends the repeat" 0 bash "$SEND" id-a "$T/wake"
+expect_eq "D4 t3 thread send ran twice" "$(count_sends)" 2
+printf '{"ts":1000,"thread":"id-a","run":"run-1","sha":"x","key":"k9"}\n' > "$T/ledger.jsonl"
+: > "$T/log"
+expect_rc "D5 an expired ledger row does not dedupe a key" 0 bash "$SEND" --idempotency-key k9 id-a "$T/wake"
+expect_eq "D5 it sent" "$(count_sends)" 1
+
+echo "-- per-thread serialization (12306)"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+( STUB_SEND_SLEEP=1 bash "$SEND" id-a "$T/wake" > "$T/c1.out" 2>&1 ) &
+( STUB_SEND_SLEEP=1 bash "$SEND" id-a "$T/wake" > "$T/c2.out" 2>&1 ) &
+wait
+expect_eq "D6 two concurrent identical sends call t3 once" "$(count_sends)" 1
+expect_eq "D6 exactly one of them is ALREADY_SENT" "$(cat "$T/c1.out" "$T/c2.out" | grep -c '^ALREADY_SENT')" 1
+
+echo "-- WRITE_STATE after a timeout or failure (12306)"
+sqlite3 "$T/msgs.sqlite" 'CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, node_id TEXT, role TEXT, streaming INTEGER, created_at TEXT, updated_at TEXT, payload_json TEXT, search_text TEXT);' || exit 1
+export T3_SEND_DB="$T/msgs.sqlite"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+expect_rc "D7 a failed send with no new message and no new run is WRITE_STATE none, exit 1" 1 env STUB_SEND_RC=7 bash "$SEND" id-a "$T/wake"
+expect_in "D7 stderr says WRITE_STATE: none" "^WRITE_STATE: none" "$T/err"
+sqlite3 "$T/msgs.sqlite" "INSERT INTO orchestration_v2_projection_messages VALUES ('m1','id-a','run-2',NULL,'user',0,'2999-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z','{\"text\":\"other words\"}',NULL);"
+rm -f "$T/ledger.jsonl"
+expect_rc "D8 a new message with a different hash is WRITE_STATE unknown, exit 1" 1 env STUB_SEND_RC=7 bash "$SEND" id-a "$T/wake"
+expect_in "D8 stderr says WRITE_STATE: unknown" "^WRITE_STATE: unknown" "$T/err"
+sqlite3 "$T/msgs.sqlite" "DELETE FROM orchestration_v2_projection_messages;"
+cp "$T/list-r1.json" "$T/list-live.json"
+rm -f "$T/ledger.jsonl"
+expect_rc "D9 the run advanced without a matching hash is WRITE_STATE unknown, exit 1" 1 env STUB_LIST="$T/list-live.json" STUB_SEND_RC=7 STUB_SEND_HOOK="cp $T/list-r2.json $T/list-live.json" bash "$SEND" id-a "$T/wake"
+expect_in "D9 stderr says WRITE_STATE: unknown" "^WRITE_STATE: unknown" "$T/err"
+sqlite3 "$T/msgs.sqlite" "INSERT INTO orchestration_v2_projection_messages VALUES ('m2','id-a','run-2',NULL,'user',0,'2999-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z','{\"text\":\"wake\"}',NULL);"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+expect_rc "D10 a timeout whose exact message landed is WRITE_STATE sent, exit 0" 0 env STUB_SEND_SLEEP=5 T3_SEND_TIMEOUT=1 bash "$SEND" id-a "$T/wake"
+expect_in "D10 stderr says WRITE_STATE: sent" "^WRITE_STATE: sent" "$T/err"
+expect_in "D10 stdout says sent" "^sent id-a (alpha-chief)$" "$T/out"
+expect_rc "D10 the same wake afterwards is ALREADY_SENT" 0 bash "$SEND" id-a "$T/wake"
+expect_in "D10 prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
+rm -f "$T/ledger.jsonl"
+expect_rc "D11 an unreadable DB is WRITE_STATE unknown, exit 1" 1 env T3_SEND_DB="$T/missing.sqlite" STUB_SEND_RC=7 bash "$SEND" id-a "$T/wake"
+expect_in "D11 stderr says WRITE_STATE: unknown" "^WRITE_STATE: unknown" "$T/err"
+export T3_SEND_DB="$T/none.sqlite"
+
+echo "-- secrets in output are redacted (12306)"
+tok="ghp_$(printf 'q%.0s' $(seq 1 36))"
+rm -f "$T/ledger.jsonl"
+expect_rc "R1 a failing send still exits 1" 1 env STUB_SEND_RC=7 STUB_SEND_LEAK="$tok" bash "$SEND" id-a "$T/wake"
+if grep -q "$tok" "$T/err"; then bad "R1 token leaked on stderr"; else ok "R1 token is not on stderr"; fi
+expect_in "R1 stderr carries [REDACTED]" "\[REDACTED\]" "$T/err"
+mklist run-1 "chief $tok" > "$T/list-secret.json"
+rm -f "$T/ledger.jsonl"
+STUB_LIST="$T/list-secret.json" expect_rc "R2 a thread whose title holds a token sends" 0 bash "$SEND" id-a "$T/wake"
+if grep -q "$tok" "$T/out"; then bad "R2 token leaked on stdout"; else ok "R2 token is not on stdout"; fi
+expect_in "R2 stdout carries [REDACTED]" "\[REDACTED\]" "$T/out"
+
+echo "-- RETIRED warning (12302)"
+printf '{"thread":{"threadId":"id-a"},"messages":[{"role":"user","text":"ping"},{"role":"assistant","text":"RETIRED: handoff written, successor owed"}]}\n' > "$T/show-retired.json"
+printf '{"thread":{"threadId":"id-a"},"messages":[{"role":"assistant","text":"Working on it"}]}\n' > "$T/show-live.json"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+expect_rc "T1 a send to a thread whose latest reply starts RETIRED still sends" 0 env STUB_SHOW="$T/show-retired.json" bash "$SEND" id-a "$T/wake"
+expect_in "T1 stderr warns RETIRED" "^t3-send: WARNING: RETIRED" "$T/err"
+expect_eq "T1 it sent" "$(count_sends)" 1
+rm -f "$T/ledger.jsonl"
+expect_rc "T2 a live thread gets no warning" 0 env STUB_SHOW="$T/show-live.json" bash "$SEND" id-a "$T/wake"
+if grep -q RETIRED "$T/err"; then bad "T2 warned on a live thread"; else ok "T2 no RETIRED warning"; fi
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]
