@@ -1,3 +1,4 @@
+# Read by hook-paired-suites.test.mjs.
 block-agent-native-egress.sh
 block-busy-loop.sh
 block-destructive-commands.sh

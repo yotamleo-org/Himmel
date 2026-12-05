@@ -1,3 +1,4 @@
+# Read by hook-path-forms.test.mjs.
 block-unexpanded-file-path.sh
 guard-judge-write-scope.sh
 block-edit-on-main.sh
