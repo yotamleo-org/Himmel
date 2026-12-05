@@ -443,6 +443,24 @@ case "$(uname -s)" in
         ;;
 esac
 
+ro_dir="$TMPDIR_ROOT/ro-wt"
+mkdir -p "$ro_dir"
+touch "$ro_dir/.git"
+ro_parent_before=$(stat -c '%i %y' "$TMPDIR_ROOT" 2>/dev/null || stat -f '%i %m' "$TMPDIR_ROOT")
+ro_dir_before=$(stat -c '%i %y %z' "$ro_dir" 2>/dev/null || stat -f '%i %m %c' "$ro_dir")
+if WORKTREE_INUSE_READONLY=1 worktree_in_use "$ro_dir"; then
+    fail "RO: a free directory was reported in-use in read-only mode"
+else
+    pass "RO: a free directory is reported free in read-only mode (rc 1)"
+fi
+ro_parent_after=$(stat -c '%i %y' "$TMPDIR_ROOT" 2>/dev/null || stat -f '%i %m' "$TMPDIR_ROOT")
+ro_dir_after=$(stat -c '%i %y %z' "$ro_dir" 2>/dev/null || stat -f '%i %m %c' "$ro_dir")
+if [ "$ro_parent_before" = "$ro_parent_after" ] && [ "$ro_dir_before" = "$ro_dir_after" ]; then
+    pass "RO: read-only mode renamed nothing (parent mtime, dir inode/mtime/ctime unchanged)"
+else
+    fail "RO: read-only mode touched the directory (parent '$ro_parent_before' -> '$ro_parent_after'; dir '$ro_dir_before' -> '$ro_dir_after')"
+fi
+
 echo ""
 echo "Results: $_pass passed, $_fail failed"
 [ "$_fail" -eq 0 ]
