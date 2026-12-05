@@ -2,7 +2,9 @@
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$DIR/retrigger-ci.sh"
-ROOT=$(mktemp -d "${TMPDIR:-/tmp}/retrigger-ci.XXXXXX") || exit 1
+# shellcheck source=scripts/lib/prim.sh
+. "$DIR/../lib/prim.sh" || exit 1
+ROOT=$(tmpdir) || exit 1
 trap 'rm -rf "$ROOT"' EXIT
 mkdir -p "$ROOT/bin" || exit 1
 
