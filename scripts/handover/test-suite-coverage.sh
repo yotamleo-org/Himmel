@@ -206,7 +206,7 @@ shim="$tmp/shim"; mkdir -p "$shim"
 for c in awk gawk mawk grep egrep fgrep sed basename dirname paste tr cat sort uniq cut head tail wc readlink realpath date ls find xargs; do
   real="$(command -v "$c" 2>/dev/null)" || continue
   case "$real" in /*) ;; *) continue ;; esac
-  # shellcheck disable=SC2016 # the shim body expands $SHIM_LOG and "$@" when it runs
+  # shellcheck disable=SC2016
   printf '#!/bin/sh\necho x >> "$SHIM_LOG"\nexec "%s" "$@"\n' "$real" > "$shim/$c"; chmod +x "$shim/$c"
 done
 count_execs() {
@@ -261,7 +261,7 @@ mk_mixed "$tmp/mix10" 10; count_execs --runner "$tmp/mix10/runner.sh" --root "$t
 if [ "$rc1" -eq 0 ] && [ "$rc10" -eq 0 ] && [ "$one" -eq "$ten" ] && [ "$ten" -ge 1 ] && [ "$ten" -le 7 ]; then pass "count-mixed-flat: 5 suites and 50 suites both start $one helper execs (<= 7)"; else bad "count-mixed-flat: 5 suites start $one, 50 start $ten (rc $rc1/$rc10; want equal counts of 1 to 7)"; fi
 
 loop_body="$(awk '/^for s in /{on=1; next} on && /^done$/{exit} on' "$SC")"
-# shellcheck disable=SC2016 # '$(' is the literal being searched for
+# shellcheck disable=SC2016
 if [ -n "$loop_body" ] && ! grep -qF '$(' <<< "$loop_body"; then pass "no-subshell-in-loop: the suite loop forks no command substitution"; else bad "no-subshell-in-loop: the suite loop body contains a command substitution" "$(grep -nF '$(' <<< "$loop_body" | head -3)"; fi
 
 mkdir -p "$tmp/gold/scripts/big" "$tmp/gold/scripts/miss" "$tmp/gold/scripts/skw" "$tmp/gold/scripts/tsvsup" "$tmp/goldrun"
