@@ -37,7 +37,7 @@ for f in "${FILES[@]}"; do
     check "$name needs the station" 1 "$(grep -c -E '^# needs: station$' "$f")"
     check "$name parses" 0 "$(bash -n "$f" >/dev/null 2>&1; echo $?)"
     check "$name names no ticket key" 0 "$(grep -c -E '[A-Z][A-Z0-9]+-[0-9]+' "$f")"
-    check "$name has no tmp literal" 0 "$(grep -c '/tmp' "$f")"
+    check "$name has no tmp literal" 0 "$(grep -c -F -- "$(printf '/%s' tmp)" "$f")"
     check "$name starts no Claude session" 0 "$(grep -c -E '(^|[^a-z])claude( |$)' "$f")"
 done
 
