@@ -537,8 +537,11 @@ lacks "and exports no effort" "$(cat "$WORK/b23/launch-N901.sh")" "export WORKER
 has "an explicit effort key still exports that effort (control)" "$(cat "$WORK/b21/launch-N901.sh")" "export WORKER_SESSION_EFFORT=high"
 lacks "and does not clear it (control)" "$(cat "$WORK/b21/launch-N901.sh")" "unset WORKER_SESSION_EFFORT"
 R23="$WORK/repo23"; mkdir -p "$R23/scripts/handover/chief-kit"
-# shellcheck disable=SC2016 # the stub's own variables expand when it runs, not here
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${WORKER_SESSION_EFFORT-UNSET}" > "%s"\nHEADED_ARM_WORKER_PREFLIGHT="%s" WORKER_SESSION_REPO="%s" exec bash "%s" --dry-run "$@"\n' "$WORK/effort23.env" "$WORK/preflight.sh" "$WORK" "$HERE/headed-arm-worker.sh" > "$R23/scripts/handover/chief-kit/headed-arm-worker.sh"
+cat > "$R23/scripts/handover/chief-kit/headed-arm-worker.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${WORKER_SESSION_EFFORT-UNSET}" > "$STUB23_OUT"
+HEADED_ARM_WORKER_PREFLIGHT="$STUB23_PREFLIGHT" WORKER_SESSION_REPO="$STUB23_REPO" exec bash "$STUB23_REAL" --dry-run "$@"
+EOF
 cp -R "$REPO_ROOT/scripts/lib" "$R23/scripts/lib"
 cp "$HERE/fleet-manifest.sh" "$R23/scripts/handover/chief-kit/fleet-manifest.sh"
 mf23="$(mf "$WORK/b23r/chief.fleet.json")"
@@ -546,7 +549,7 @@ bash "$HERE/fleet-manifest.sh" control set "$mf23" --mode active --expect-gen 1 
 python3 "$SUT" "$WORK/opus-noeffort.json" --base 4ccb59d --chief BZ --bucket "$WORK/b23r" --work-dir "$WORK/w23" --repo "$R23" --handover-root "$WORK/handovers" --no-worktree --manifest "$mf23" >/dev/null 2>"$WORK/gen23.err" || fail "launcher generation for the inherited-effort run failed: $(cat "$WORK/gen23.err")"
 d23="$(find "$WORK/b23r" -name "$KP-9001-N901-*.md" | head -n 1)"
 sed "s|^resume_cwd:.*|resume_cwd: $WORK|" "$d23" > "$d23.new" && mv "$d23.new" "$d23"
-rc=0; WORKER_SESSION_EFFORT=high bash "$WORK/b23r/launch-N901.sh" >/dev/null 2>&1 || rc=$?
+rc=0; STUB23_OUT="$WORK/effort23.env" STUB23_PREFLIGHT="$WORK/preflight.sh" STUB23_REPO="$WORK" STUB23_REAL="$HERE/headed-arm-worker.sh" WORKER_SESSION_EFFORT=high bash "$WORK/b23r/launch-N901.sh" >/dev/null 2>&1 || rc=$?
 [ "$(cat "$WORK/effort23.env" 2>/dev/null)" = UNSET ] && pass "an inherited WORKER_SESSION_EFFORT=high does not reach the arm script" || fail "inherited effort reached the arm script: $(cat "$WORK/effort23.env" 2>/dev/null) rc=$rc"
 out23="$(cat "$WORK"/w23/*N901*.launch.out 2>/dev/null)"
 case "$out23" in *"effort=medium source=lanes.json"*) pass "the launch resolves the lane default effort medium, not the inherited high" ;; *) fail "launch did not resolve medium from lanes.json: $out23" ;; esac
