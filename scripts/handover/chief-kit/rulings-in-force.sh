@@ -5,6 +5,7 @@
 #   rulings-in-force.sh record --bucket <dir> --id <N> --status <in-force|superseded-by <M>|done>
 #                              [--date <YYYY-MM-DD>] [--line <one line>] [--path <file>] [--topic <word>]
 #                              [--kind <rule|disposition>] [--tickets <KEY,KEY>] [--replaces <id,id>]
+#                              [--inbox <file>]
 #   rulings-in-force.sh render --bucket <dir> [--recent <days>]   (a Current direction block on stdin)
 #   rulings-in-force.sh check --bucket <dir> [--before <file>]    (a rendered block on stdin)
 #   rulings-in-force.sh find --bucket <dir> <id or word>
@@ -266,14 +267,15 @@ usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [ "$#" -ge 1 ] || usage
 verb="$1"; shift
-bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file="" replaces="" mirror="" key="" label="" words="" ref="" repost="" ticket="" propose="" kapply=""
+inbox="" bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file="" replaces="" mirror="" key="" label="" words="" ref="" repost="" ticket="" propose="" kapply=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --propose) propose=1; shift ;;
-        --bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file|--replaces|--mirror|--key|--label|--words-file|--ref|--repost|--ticket|--apply)
+        --inbox|--bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file|--replaces|--mirror|--key|--label|--words-file|--ref|--repost|--ticket|--apply)
             [ "$#" -ge 2 ] || usage
             case "$1" in
                 --apply) kapply="$2" ;;
+                --inbox) inbox="$2" ;;
                 --replaces) replaces="$2" ;;
                 --key) key="$2" ;;
                 --label) label="$2" ;;
@@ -308,6 +310,7 @@ case "$verb" in
     ref-key) [ -n "$word" ] || usage ;;
     *) usage ;;
 esac
+[ -z "$inbox" ] || [ "$verb" = record ] || { echo "rulings-in-force: --inbox needs record" >&2; exit 2; }
 [ -z "$kind$tickets" ] || [ "$verb" = record ] || [ "$verb" = renumber ] || { echo "rulings-in-force: --kind and --tickets need record or renumber" >&2; exit 2; }
 [ -z "$file" ] || [ "$verb" = renumber ] || { echo "rulings-in-force: --file needs renumber" >&2; exit 2; }
 [ -z "$replaces" ] || [ "$verb" = record ] || { echo "rulings-in-force: --replaces needs record" >&2; exit 2; }
@@ -322,6 +325,10 @@ if [ "$verb" = closed-keys ] && [ -z "$mirror" ]; then
 fi
 [ -z "$recent" ] || { [ "$verb" = render ] && case "$recent" in *[!0-9]*|0*) false ;; *) true ;; esac; } || { echo "rulings-in-force: --recent <days> needs render and a whole number of days, 1 or more" >&2; exit 2; }
 [ -z "$before" ] || { [ "$verb" = check ] && [ -r "$before" ]; } || { echo "rulings-in-force: --before <file> needs check and a readable file" >&2; exit 2; }
+
+if [ "$verb" = record ]; then
+    bash "$(dirname "$0")/reply-readback.sh" gate ${inbox:+--inbox "$inbox"} || exit 3
+fi
 
 exec python3 -I -c '
 import datetime, fcntl, glob, hashlib, json, os, re, subprocess, sys, tempfile, time
