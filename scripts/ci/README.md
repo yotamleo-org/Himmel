@@ -142,7 +142,7 @@ one entry per line:
 
 | Mode | Behavior |
 |------|----------|
-| unset / `all` | Runs every suite regardless of the `extended` tier (a `daily`-tier suite still runs only under `daily`). This is the full corpus: use it pre-release / nightly. |
+| unset / `all` | Runs every suite regardless of the `extended` tier (a `daily`-tier suite still runs only under `daily`). This is the full non-daily corpus: use it pre-release / nightly. |
 | `fast` | Runs everything NOT `extended`-listed; `extended`-listed suites are `[SKIP]`ped loudly with their reason. For local agent/operator runs. |
 | `extended` | Runs ONLY the `extended`-listed suites; everything else is `[SKIP]`ped loudly. |
 | `pr` | Also skips every `local`-tier suite in `scripts/ci/suite-tiers.tsv`. |

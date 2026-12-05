@@ -21,11 +21,10 @@ its own git repository, so run it from a copy outside any git checkout. The
 hook installer refuses a copy nested inside an enclosing repository:
 
 ```bash
-work="$(mktemp -d)"
-cd "$work"
-gh repo clone yotamleo-org/Himmel himmel-src  # leak-allow: hostname smoke-test doc's clone command for this project's public repo
-cp -r himmel-src/templates/luna-second-brain luna-brain-smoke
-cd luna-brain-smoke
+work="$(mktemp -d)" && cd "$work" &&
+gh repo clone yotamleo-org/Himmel himmel-src &&  # leak-allow: hostname smoke-test doc's clone command for this project's public repo
+cp -r himmel-src/templates/luna-second-brain luna-brain-smoke &&
+cd luna-brain-smoke &&
 bash scripts/setup.sh
 ```
 
