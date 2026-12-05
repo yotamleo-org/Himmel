@@ -9,6 +9,7 @@ set -uo pipefail
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
+. "$REPO_ROOT/scripts/lib/prim.sh" || exit 1
 SCRIPT="${UNLANDED_WORK_SCRIPT:-$REPO_ROOT/scripts/unlanded-work.sh}"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found"; exit 1; }
 
@@ -667,7 +668,7 @@ if [ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ] && grepq "$out" -E "^SUPERSEDED"$
 rm -rf "$t"
 
 echo "== batched lookup: 50 branches, half merged >1000 PRs ago -> <=3 gh calls, none serial, merged ones LANDED-ELSEWHERE =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 rows=()
 for i in $(seq 1 50); do
     git -C "$t/repo" checkout -q -b "feat/${kp}-940$i-b" main
@@ -686,7 +687,7 @@ if [ "$nland" -eq 25 ] && [ "$nlive" -eq 25 ]; then pass "25 old merged branches
 rm -rf "$t"
 
 echo "== GitHub failure modes fail CLOSED: a branch only the forge could call landed stays UNLANDED-LIVE =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b "feat/${kp}-9450-fc"
 commit_dated "$t/repo" 0 conflict.md "branch version"
 tip9450="$(git -C "$t/repo" rev-parse HEAD)"
@@ -707,7 +708,7 @@ done
 rm -rf "$t"
 
 echo "== odd branch names travel as variables, never inside the query text =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 rows=()
 # shellcheck disable=SC2016
 names=("feat/x\"y'z" 'fix/a.b-c' 'feat/q"}){a}#' 'feat/$(touch-pwned)')
