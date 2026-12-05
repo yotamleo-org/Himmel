@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Tests for redact_high in scripts/lib/redact.sh: the high-precision-only redactor that
-# is safe to run over JSON text. Fixtures are built at run time, so no token-shaped
-# literal sits in this file.
+# Fixtures are built at run time, so no token-shaped literal sits in this file.
 # Usage: bash scripts/lib/test-redact-high.sh
 set -uo pipefail
 
