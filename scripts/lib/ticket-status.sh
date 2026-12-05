@@ -240,13 +240,13 @@ ts_read_prs() {
 }
 
 _ts_memo_run() {
-    local f out rc
+    local f out rc t
     if [ -z "${TS_MEMO_DIR:-}" ] || [ ! -d "$TS_MEMO_DIR" ]; then "$@"; return; fi
     f="$TS_MEMO_DIR/$(printf '%s\037' "$@" | cksum | tr ' ' _)"
     if [ -f "$f.ok" ]; then cat "$f.out"; return 0; fi
     out=$("$@") && rc=0 || rc=$?
-    if [ "$rc" -eq 0 ]; then
-        printf '%s\n' "$out" > "$f.out.$$" && mv "$f.out.$$" "$f.out" && : > "$f.ok"
+    if [ "$rc" -eq 0 ] && t=$(mktemp "$f.out.XXXXXX" 2>/dev/null); then
+        printf '%s\n' "$out" > "$t" && mv "$t" "$f.out" && : > "$f.ok"
     fi
     printf '%s\n' "$out"
     return "$rc"

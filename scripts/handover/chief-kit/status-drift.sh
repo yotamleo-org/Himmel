@@ -223,8 +223,8 @@ fi
 partials=""
 lastmerge=""
 OWN_ROWS=$(mktemp "${TMPDIR:-/tmp}/status-drift-owner.XXXXXX" 2>/dev/null) || OWN_ROWS="" # swallow-ok: no temp file means ts_owner reads the log per key
-TS_DISP_FILE="" TS_D5D_FILE="" TS_STATE_CACHE_FILE="" mpar="" TS_MEMO_DIR=""
-trap 'rm -f "$OWN_ROWS" "$TS_DISP_FILE" "$TS_D5D_FILE" "$TS_STATE_CACHE_FILE"; [ -z "$mpar" ] || rm -rf "$mpar"; [ -z "$TS_MEMO_DIR" ] || rm -rf "$TS_MEMO_DIR"' EXIT
+TS_DISP_FILE="" TS_D5D_FILE="" TS_STATE_CACHE_FILE="" mpar="" TS_MEMO_DIR="" KEY_PAR_DIR=""
+trap 'rm -f "$OWN_ROWS" "$TS_DISP_FILE" "$TS_D5D_FILE" "$TS_STATE_CACHE_FILE"; [ -z "$mpar" ] || rm -rf "$mpar"; [ -z "$TS_MEMO_DIR" ] || rm -rf "$TS_MEMO_DIR"; [ -z "$KEY_PAR_DIR" ] || rm -rf "$KEY_PAR_DIR"' EXIT
 if [ -f "$LOG" ]; then
     mergeout=$(ts_merge_rows "$LOG" 2>/dev/null) # swallow-ok: an unreadable log names no partial PR and no wait, and the generic fix stands
     partials=$(jq -Rrs '[split("\n")[] | fromjson? | select(type == "object" and .event == "merge" and .key != null and has("contract") and .contract != "")]
@@ -640,6 +640,7 @@ if [ -n "$KEY_PAR_DIR" ]; then
         # shellcheck disable=SC2031  # the rows come back through the per-key files
         rows="$rows$(cat "$key_f")"$'\n'
     done
+    [ "$(find "$KEY_PAR_DIR" -type f | wc -l | tr -d ' ')" -ge "$key_n" ] || add HEALTH - "drift: a key's pass did not finish, so its rows are missing" - "rerun this check"
     rm -rf "$KEY_PAR_DIR"
 fi
 
