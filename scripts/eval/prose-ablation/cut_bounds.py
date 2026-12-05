@@ -42,6 +42,8 @@ def diff_hunks(repo, base, head):
 
 def binary_files(repo, base, head):
     p = subprocess.run(["git", "-C", repo, "diff", "--numstat", "--no-renames", base, head], capture_output=True)
+    if p.returncode:
+        raise ValueError(p.stderr.decode("utf-8", "replace").strip() or "git diff --numstat failed")
     return [r.split("\t", 2)[2] for r in p.stdout.decode("utf-8", "replace").split("\n") if r.startswith("-\t-\t")]
 
 
@@ -78,13 +80,14 @@ def main(argv):
             marks.setdefault(f, []).extend(ms)
     try:
         hunks = diff_hunks(a.repo, a.base, a.head)
+        binaries = binary_files(a.repo, a.base, a.head)
     except ValueError as e:
         print(f"cut-bounds: {e}")
         return 2
     if not hunks:
         print("cut-bounds: no changes to files that exist at the base; is the range right?")
         return 2
-    bad, removed, files = [f"{f}: binary change cannot be checked against the marks" for f in binary_files(a.repo, a.base, a.head)], 0, set()
+    bad, removed, files = [f"{f}: binary change cannot be checked against the marks" for f in binaries], 0, set()
     cache = {}
     for f, start, nrem, nadd in hunks:
         if f not in cache:
