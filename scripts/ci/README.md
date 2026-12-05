@@ -18,10 +18,12 @@ are not included yet.
 
 ## Trigger
 
-The workflow is **`workflow_dispatch`-only** — it runs when manually triggered,
-not on every push. The canonical mirror stays clean; the CI runs on a dedicated
-public fork where free public runners are available. Promote the workflow to
-push/PR triggers once it is green.
+The workflow runs on every pull request (opened, synchronize, reopened), on
+manual `workflow_dispatch`, and on two schedules: a nightly (`17 7 * * *`, the
+only run with the full guard-corpus replay) and a four-times-daily main sweep
+(`43 1,8,15,22 * * *`, `SUITE_TIER_MODE=all`). Every job is ubuntu-only; macOS
+runs in its own `macos-cadence.yml`. The `ci-gate` job aggregates the required
+jobs into one result.
 
 ---
 
@@ -43,10 +45,10 @@ push/PR triggers once it is green.
 
 ## Secret-free rail
 
-All five jobs run with **zero `${{ secrets.* }}` interpolation** in the
-workflow. No credentials, no `.env`, no API keys. The `secret-scan` job
-enforces this mechanically — if any secrets interpolation appears, the job
-fails before anything else runs.
+The jobs run with **zero `${{ secrets.* }}` interpolation** in the
+workflow. No credentials, no `.env`, no API keys. The `secret-scan` check
+enforces this mechanically — its step group runs inside `ci-quick`, and if any
+secrets interpolation appears the `secret-scan` job fails the run.
 
 The `shell-unit` job reflects this constraint: suites that need a live agent,
 hermes runtime, or network credentials are excluded via the SKIP_LIST.
@@ -140,8 +142,11 @@ one entry per line:
 | Mode | Behavior |
 |------|----------|
 | unset / `all` | Runs every suite regardless of tier — byte-identical to no filter at all. This is the full corpus: use it pre-release / nightly. |
-| `fast` | Runs everything NOT `extended`-listed; `extended`-listed suites are `[SKIP]`ped loudly with their reason. **Recommended for per-PR agent/operator runs.** |
+| `fast` | Runs everything NOT `extended`-listed; `extended`-listed suites are `[SKIP]`ped loudly with their reason. For local agent/operator runs. |
 | `extended` | Runs ONLY the `extended`-listed suites; everything else is `[SKIP]`ped loudly. |
+| `pr` | Also skips every `local`-tier suite in `scripts/ci/suite-tiers.tsv`. |
+| `impacted` | Runs only the suites the diff selects; what pull requests use in CI. |
+| `daily` | Runs only the `daily`-tier suites (the timing suites). |
 | anything else | Loud misconfiguration, not a silent fallback: exit 2 immediately. |
 
 Filter precedence (r2 F12): **SKIP_LIST → tier → SUITE_CONDITIONAL →
@@ -151,31 +156,27 @@ absent still loud-skips on the tool, even in `extended` mode — tier only
 decides whether a suite is *offered* to the later filters, not whether it
 ultimately runs.
 
-The production table currently carries three `extended` entries, assigned from
-measured per-suite cost under the >300s rule:
+The production table currently carries four `extended` entries
+(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reasons in `suite-reasons.tsv`),
+assigned from measured per-suite cost under the >300s rule:
 `scripts/test-check-ci.sh` (559s), `scripts/handover/test-arm-resume-identity.sh`
-(814s), and `scripts/handover/test-arm-resume-1879.sh` (843s). (`test-arm-resume-queue-lock.sh`
-left the table: re-measured at 19s local / 18s Linux CI on
-2026-09-18, far under the rule, so it runs per-PR.) Env-overridable
+(814s), `scripts/handover/test-arm-resume-1879.sh` (843s) and its second half
+`scripts/handover/test-arm-resume-1879-b.sh`. Env-overridable
 (`SUITE_TIER`), the same seam `SUITE_REQUIRE_TOOL` exposes, so the runner
 self-test can drive fast/extended deterministically without touching the
 production table.
 
-**Scope note:** no automated consumer is wired for this yet — Actions is OFF
-on the private repo by design (see CLAUDE.md), so the only consumers today
-are agent/operator invocations choosing `SUITE_TIER_MODE=fast` for speed. A
-scheduled `extended`-tier run (nightly) is a named follow-up, not implemented
-here.
+**Scope note:** the per-suite tiers live in `scripts/ci/suite-tiers.tsv`. The
+runner reads `local` rows only in `pr` mode, and `quarantine` and `daily` rows
+in every mode (a `daily` suite runs only under `SUITE_TIER_MODE=daily`). The
+nightly CI run files or refreshes an issue when the extended tier goes red
+(`shell-extended-nightly-issue.sh`).
 
 ---
 
-## First-run intent
+## Triaging a red `shell-unit` suite
 
-The first CI run is a **discovery instrument**, not a merge gate. Some
-`shell-unit` suites will fail because they expose real bugs; others will fail
-because they depend on runner capabilities not yet wired. Triage:
+`shell-unit` is a required check on every pull request. When a suite fails:
 
-- Fails for a missing runner capability → add to SKIP_LIST with a reason.
-- Fails for a real bug → fix the bug (do not skip to hide it).
-
-The workflow becomes a merge gate once the run is consistently green.
+- It needs a runner capability the runner lacks → add it to SKIP_LIST with a reason.
+- It exposes a real bug → fix the bug (do not skip to hide it).
