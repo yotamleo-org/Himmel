@@ -118,6 +118,12 @@ command("tv", vrid, "git log --grep=commit", "0")
 thread("ty", 923, 3)
 yrid = run("ty", 1, "completed", LAUNCH)
 command("ty", yrid, "git -C /work commit -q -m x", "0")
+thread("tj", 924, 3)
+jrid = run("tj", 1, "completed", LAUNCH)
+command("tj", jrid, "git --git-dir /w/.git commit -q -m x", "0")
+thread("tq2", 925, 3)
+qrid = run("tq2", 1, "completed", LAUNCH)
+command("tq2", qrid, 'git -C "/path with spaces" commit -q -m x', "0")
 thread("tg", 914, 7)
 run("tg", 1, "completed", LAUNCH)
 thread("tb", 915, 3)
@@ -161,7 +167,7 @@ PROJ="$T/proj"
 mkdir -p "$PROJ"
 DOC="$PROJ/chief.md"
 printf '# chief\n' > "$DOC"
-printf '{"schema":1,"workers":[{"t3_thread":"tq"},{"t3_thread":"tn"},{"t3_thread":"ts"},{"t3_thread":"tu"},{"t3_thread":"tz"},{"t3_thread":"td"},{"t3_thread":"te"},{"t3_thread":"tr"},{"t3_thread":"to"},{"t3_thread":"th"},{"t3_thread":"tp"},{"t3_thread":"tm"},{"t3_thread":"tf"},{"t3_thread":"tv"},{"t3_thread":"ty"},{"t3_thread":"tg"},{"t3_thread":"tb"},{"t3_thread":"tx"},{"t3_thread":"ta"},{"t3_thread":"tk"},{"t3_thread":"tt"},{"t3_thread":"tl"},{"t3_thread":"pending"}]}\n' > "$PROJ/chief.fleet.json"
+printf '{"schema":1,"workers":[{"t3_thread":"tq"},{"t3_thread":"tn"},{"t3_thread":"ts"},{"t3_thread":"tu"},{"t3_thread":"tz"},{"t3_thread":"td"},{"t3_thread":"te"},{"t3_thread":"tr"},{"t3_thread":"to"},{"t3_thread":"th"},{"t3_thread":"tp"},{"t3_thread":"tm"},{"t3_thread":"tf"},{"t3_thread":"tj"},{"t3_thread":"tq2"},{"t3_thread":"tv"},{"t3_thread":"ty"},{"t3_thread":"tg"},{"t3_thread":"tb"},{"t3_thread":"tx"},{"t3_thread":"ta"},{"t3_thread":"tk"},{"t3_thread":"tt"},{"t3_thread":"tl"},{"t3_thread":"pending"}]}\n' > "$PROJ/chief.fleet.json"
 DB="$T/state/statev2.sqlite"
 mkdir -p "$T/state"
 python3 -I "$T/build.py" "$DB" "$KP" || { echo "FAIL: fixture database was not built"; exit 1; }
@@ -191,6 +197,8 @@ check "a healthy long run is not flagged" "0" "$(printf '%s\n' "$out" | grep -c 
 check "a run with a pull request is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	tp	')"
 check "a run with a commit is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	tm	')"
 check "a commit through git -C is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	ty	')"
+check "a commit through --git-dir is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	tj	')"
+check "a commit through a quoted git -C path is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	tq2	')"
 check "a command that only mentions commit is not a commit" "1" "$(printf '%s\n' "$out" | grep -c '	tv	')"
 check "a run over six items is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	tg	')"
 check "a running thread is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	tb	')"

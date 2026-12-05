@@ -38,7 +38,9 @@ ENUM = re.compile(r"[A-Za-z0-9-][A-Za-z0-9._:-]{0,79}")
 RESET = re.compile(r"[0-9][0-9TZ:.+-]*")
 TICKET = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*-[0-9]+(?!\w)")
 SAFETY = re.compile(r"cyberpolicy|refusal|safety", re.I)
-COMMIT = re.compile(r"\bgit\b(?:\s+(?:-[Cc]\s+\S+|-\S+))*\s+commit\b")
+COMMIT = re.compile(
+    r"""\bgit\b(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--(?:git-dir|work-tree|namespace)\s+\S+|-\S+))*\s+commit\b"""
+)
 
 
 class Parser(argparse.ArgumentParser):
@@ -73,17 +75,17 @@ def signature(path):
 def snapshot(path, owned):
     wal, shm = path + "-wal", path + "-shm"
     if not (os.path.isfile(wal) and os.path.getsize(wal) > 0):
-        return read(connect(path, "mode=ro&immutable=1"), owned)
+        return read(path, "mode=ro&immutable=1", owned)
     if os.path.exists(shm):
         try:
-            return read(connect(path, "mode=ro"), owned)
+            return read(path, "mode=ro", owned)
         except sqlite3.OperationalError:
             pass
     with tempfile.TemporaryDirectory(prefix="t3-fail-rows-") as scratch:
         copy = os.path.join(scratch, "state.sqlite")
         shutil.copyfile(path, copy)
         shutil.copyfile(wal, copy + "-wal")
-        return read(connect(copy, "mode=rwc"), owned)
+        return read(copy, "mode=rwc", owned)
 
 
 def load(path, owned):
@@ -126,7 +128,15 @@ def trigger_of(message_id):
     return "nudge"
 
 
-def read(db, owned):
+def read(path, flags, owned):
+    db = connect(path, flags)
+    try:
+        return project(db, owned)
+    finally:
+        db.close()
+
+
+def project(db, owned):
     marks = ", ".join(map(literal, sorted(owned)))
     db.execute("BEGIN")
     threads = {}
