@@ -109,7 +109,12 @@ commands:
                           release-tarball install in the versioned layout
                           (<base>/<version>/ + <base>/current) instead
                           downloads, verifies and extracts the latest release
-                          into a new version dir, then swaps current
+                          into a new version dir, then swaps current.
+                          Options: -v/-vv/-vvv/--verbose (full step output;
+                          the default shows changes, warnings, errors and
+                          the status table), --no-color, --no-sudo; the
+                          full transcript is always logged to
+                          ~/.himmel/logs/himmel-update-<timestamp>.log
   --version [--all]       print the himmel version, git describe string and
                           commit; --all also prints one line per updatable
                           component (himmel checkout, plugins, jira CLI, qmd,
@@ -314,7 +319,7 @@ options:
 const ALLOWED_OPTIONS = {
   install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withHermes'],
   uninstall: ['dryRun', 'yes', 'purgeState'],
-  update: ['dryRun'],
+  update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
   report: ['items', 'json', 'deep'],
   ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun'],
@@ -346,6 +351,9 @@ const OPTION_FLAGS = {
   agui: '--agui',
   service: '--service',
   bucket: '--bucket',
+  verbose: '--verbose',
+  noColor: '--no-color',
+  noSudo: '--no-sudo',
 };
 const OPTION_DEFAULTS = {
   fromProfile: null, defaultScope: null, scope: null, contribute: false, dryRun: false, items: null, json: false, profile: null, yes: false,
@@ -361,6 +369,9 @@ const OPTION_DEFAULTS = {
   agui: null,
   service: null,
   bucket: null,
+  verbose: false,
+  noColor: false,
+  noSudo: false,
 };
 const AGUI_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -399,6 +410,9 @@ function parseArgs(argv) {
     readOnly: false,
     agui: null,
     service: null,
+    verbose: false,
+    noColor: false,
+    noSudo: false,
   };
   const setSubcommand = (name) => {
     if (args.subcommand !== null) {
@@ -714,6 +728,18 @@ function parseArgs(argv) {
         break;
       case '--purge-state':
         args.purgeState = true;
+        break;
+      case '-v':
+      case '-vv':
+      case '-vvv':
+      case '--verbose':
+        args.verbose = true;
+        break;
+      case '--no-color':
+        args.noColor = true;
+        break;
+      case '--no-sudo':
+        args.noSudo = true;
         break;
       case '--profile':
         args.profile = argv[++i];
@@ -3688,15 +3714,19 @@ function applyHimmelctlPathShim(args) {
   return true;
 }
 
-function deriveUpdateCommand() {
+function deriveUpdateCommand(args) {
   const script = path.join(repoRoot(), 'scripts', 'himmel-update.sh');
-  return { argv: [resolveBash(), script] };
+  const flags = [];
+  if (args && args.verbose) flags.push('-vvv');
+  if (args && args.noColor) flags.push('--no-color');
+  if (args && args.noSudo) flags.push('--no-sudo');
+  return { argv: [resolveBash(), script, ...flags] };
 }
 
 async function cmdUpdate(args) {
   const layout = tarballUpdateLib.versionedLayout(repoRoot());
   if (layout) return cmdUpdateVersioned(args, layout);
-  const cmd = deriveUpdateCommand();
+  const cmd = deriveUpdateCommand(args);
   console.log(`derived: ${displayCommand(cmd)}`);
   if (args.dryRun) {
     applyHimmelctlPathShim(args);

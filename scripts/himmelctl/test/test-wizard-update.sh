@@ -116,6 +116,22 @@ args_logged=$(cat "$fixtureB/update-args.log")
   || fail "caseB: expected himmel-update.sh invoked with exactly zero args (got: '$args_logged')"
 echo "ok: caseB no --dry-run -> himmel-update.sh invoked verbatim with exact (zero) args, no confirm prompt"
 
+stubOut="$work/caseOut"; mkdir -p "$stubOut"
+cOut=$(build_path "$stubOut" bash git jq python3 npm -- )
+hOut="$work/hOut"; mkdir -p "$hOut"
+fixtureOut="$work/caseOut-fixture"; build_fixture "$fixtureOut" 0
+set +e
+out=$(PATH="$cOut" HOME="$hOut" USERPROFILE="$(winpath "$hOut")" HIMMELCTL_CACHE_DIR="$(winpath "$hOut.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hOut.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
+      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureOut")" \
+      "$node_bin" "$wizard" update -vvv --no-color --no-sudo \
+      </dev/null 2>&1); rc=$?
+set -e
+[ "$rc" -eq 0 ] || fail "caseOut: exit 0 with the output flags (got rc=$rc): $out"
+args_logged=$(tr '\n' ' ' < "$fixtureOut/update-args.log")
+[ "$args_logged" = "argc:3 -vvv --no-color --no-sudo " ] \
+  || fail "caseOut: expected -vvv --no-color --no-sudo passed through to himmel-update.sh (got: '$args_logged')"
+echo "ok: caseOut update -vvv --no-color --no-sudo -> the flags reach himmel-update.sh"
+
 stubC="$work/caseC"; mkdir -p "$stubC"
 cC=$(build_path "$stubC" bash git jq python3 npm -- )
 hC="$work/hC"; mkdir -p "$hC"
