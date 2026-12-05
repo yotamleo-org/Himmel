@@ -2866,6 +2866,87 @@ if grepq "$out" 'mention\.sh'; then pass "DM10 without --strict the bare mention
 ( cd "$FX" && bash "$IS" --strict --plan "$dm_head~1..$dm_head" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "DM11 --strict outside --direct-match is refused"; else fail "DM11: rc=$rc"; fi
 
+esc_fn="$(sed -n '/^ere_escape() {$/,/^}$/p' "$IS")"
+esc_cases=('.' '[' $'\\' '*' '^' '$' '+' '?' '(' ')' '{' '}' '|' ']' '-' '/' ' ' $'\t' 'h'$'\xc3\xa9''llo '$'\xe2\x98\x83' '' 'a.b[c]\d*e^f$g+h?i(j)k{l}m|n' '\\.' 'scripts/lib/a+b-c.sh')
+esc_bad=""
+esc_n=0
+if [ -n "$esc_fn" ]; then
+    eval "$esc_fn"
+    for esc_in in "${esc_cases[@]}"; do
+        esc_n=$((esc_n + 1))
+        esc_want="$(printf '%s' "$esc_in" | LC_ALL=C sed 's/[.[\*^$+?(){}|]/\\&/g')"
+        esc_got="$(export LC_ALL=C; ere_escape "$esc_in"; printf '%s' "$REPLY")"
+        [ "$esc_got" = "$esc_want" ] || esc_bad="$esc_bad [$esc_in -> $esc_got, want $esc_want]"
+    done
+fi
+if [ -n "$esc_fn" ] && [ -z "$esc_bad" ]; then pass "esc-oracle ere_escape equals the sed escape on all $esc_n adversarial needles"; else fail "esc-oracle: ere_escape ${esc_fn:+defined, }mismatches:${esc_bad:- (function not found)}"; fi
+
+NH="$(fixture_mktemp_dir)" || exit 1
+NHS="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS"' EXIT
+(
+    fixture_enter_git_init_dir "$NH" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+nh_mk() { mkdir -p "$NH/$(dirname "$1")"; printf '%s\n' "${2:-# $1}" > "$NH/$1"; }
+nh_mk scripts/lib/nh-lib.sh
+nh_mk scripts/test-nh-caller.sh 'bash "$d/lib/nh-lib.sh"'
+nh_mk scripts/test-nh-own.sh
+nh_mk scripts/test-nh-other.sh
+nh_mk scripts/observability/test-exit-codes.sh
+nh_mk scripts/observability/exit-codes.json '{}'
+nh_mk scripts/observability/test-ledgers-registry.sh
+nh_mk scripts/cr/test-cr-guarded-closure.sh
+nh_mk scripts/guardrails/test-lint-fail-open.sh
+nh_mk scripts/lanes/nh-scan.sh
+nh_mk scripts/nh-ledger.sh 'echo x'
+mkdir -p "$NH/scripts/ci"
+[ ! -f "$TI_MANIFEST" ] || cp "$TI_MANIFEST" "$NH/scripts/ci/tree-invariant-suites.txt"
+git -C "$NH" add -A
+git -C "$NH" commit -q -m "chore: base"
+printf '# changed\n' | tee -a "$NH/scripts/lib/nh-lib.sh" "$NH/scripts/test-nh-own.sh" "$NH/scripts/observability/exit-codes.json" "$NH/scripts/lanes/nh-scan.sh" > /dev/null
+printf '%s\n' 'out="$HOME/.himmel/nh/x.jsonl"' >> "$NH/scripts/nh-ledger.sh"
+git -C "$NH" add -A
+git -C "$NH" commit -q -m "fix: change the fixture files"
+nh_range="$(git -C "$NH" rev-parse HEAD~1)..$(git -C "$NH" rev-parse HEAD)"
+NH_LOG="$NHS/log"
+export NH_LOG
+for nh_tool in sed grep git; do
+    printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" %s "$*" >> "$NH_LOG"\nexec "%s" "$@"\n' "$nh_tool" "$(command -v "$nh_tool")" > "$NHS/$nh_tool"
+    chmod +x "$NHS/$nh_tool"
+done
+nh_run() { ( cd "$NH" && PATH="$NHS:$PATH" bash "$IS" "$@" 2>/dev/null ); }
+nh_count_sed() { grep -c -F 'sed s/[.[\*^$+?(){}|]/\\&/g' "$NH_LOG"; }
+nh_count_fxq() { grep -c '^grep -Fxq ' "$NH_LOG"; }
+
+: > "$NH_LOG"
+nh_list="$(nh_run "$nh_range")"
+nh_list_sed="$(nh_count_sed)"; nh_list_fxq="$(nh_count_fxq)"
+nh_want="scripts/cr/test-cr-guarded-closure.sh scripts/guardrails/test-lint-fail-open.sh scripts/observability/test-exit-codes.sh scripts/observability/test-ledgers-registry.sh scripts/test-nh-caller.sh scripts/test-nh-own.sh"
+if [ "$(printf '%s' "$nh_list" | tr '\n' ' ' | sed 's/ $//')" = "$nh_want" ]; then pass "no-helper-at-sites listing run reaches every membership site (own suite, tree invariant, closure, scan root, content rule, needle)"; else fail "no-helper-at-sites listing run selected: $nh_list"; fi
+if [ "$nh_list_sed" -eq 0 ] && [ "$nh_list_fxq" -eq 0 ]; then pass "no-helper-at-sites listing mode starts no escape sed and no grep -Fxq"; else fail "no-helper-at-sites listing mode: escape sed=$nh_list_sed grep -Fxq=$nh_list_fxq"; fi
+
+printf '%s\n' scripts/lib/nh-lib.sh scripts/lanes/nh-scan.sh scripts/not-in-tree.sh > "$NHS/paths.txt"
+: > "$NH_LOG"
+nh_paths="$(nh_run --paths-file "$NHS/paths.txt" "$nh_range")"
+nh_paths_sed="$(nh_count_sed)"; nh_paths_fxq="$(nh_count_fxq)"
+if grepq "$nh_paths" -Fx "scripts/lib/nh-lib.sh	scripts/test-nh-caller.sh" && grepq "$nh_paths" -Fx "scripts/lanes/nh-scan.sh	scripts/guardrails/test-lint-fail-open.sh"; then pass "no-helper-at-sites --paths run answers every query"; else fail "no-helper-at-sites --paths run: $nh_paths"; fi
+if [ "$nh_paths_sed" -eq 0 ] && [ "$nh_paths_fxq" -eq 0 ]; then pass "no-helper-at-sites --paths mode starts no escape sed and no grep -Fxq"; else fail "no-helper-at-sites --paths mode: escape sed=$nh_paths_sed grep -Fxq=$nh_paths_fxq"; fi
+
+printf '%s\n' scripts/test-nh-caller.sh scripts/test-nh-other.sh > "$NHS/red.txt"
+: > "$NH_LOG"
+nh_miss="$(nh_run --selector-miss "$nh_range" --red-file "$NHS/red.txt")"
+nh_miss_sed="$(nh_count_sed)"; nh_miss_fxq="$(nh_count_fxq)"
+if grepq "$nh_miss" -Fx 'selector-miss: scripts/test-nh-other.sh scripts/lib/nh-lib.sh' && ! grepq "$nh_miss" -F 'test-nh-caller'; then pass "no-helper-at-sites selector-miss run reports only the unselected red suite"; else fail "no-helper-at-sites selector-miss run: $nh_miss"; fi
+if [ "$nh_miss_sed" -eq 0 ] && [ "$nh_miss_fxq" -eq 0 ]; then pass "no-helper-at-sites selector-miss mode starts no escape sed and no grep -Fxq"; else fail "no-helper-at-sites selector-miss mode: escape sed=$nh_miss_sed grep -Fxq=$nh_miss_fxq"; fi
+
+: > "$NH_LOG"
+printf '' | nh_run --check "$nh_range" > /dev/null
+nh_git_report="$(awk '$1 == "git" { i = 2; while (i <= NF && ($i == "-C" || $i == "-c")) i += 2; while (i <= NF && substr($i, 1, 1) == "-") i++; c[$i]++; n++ } END { top = ""; max = 0; for (k in c) if (c[k] > max) { max = c[k]; top = k } printf "total=%d top=%s:%d%s", n, top, max, (n > 0 && 2 * max > n) ? " EXCEEDS-HALF" : "" }' "$NH_LOG")"
+if [ "${nh_git_report#total=0}" = "$nh_git_report" ]; then pass "check-git-count --check git starts by subcommand: $nh_git_report"; else fail "check-git-count: no git starts logged ($nh_git_report)"; fi
+
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $failures case(s) failed"
