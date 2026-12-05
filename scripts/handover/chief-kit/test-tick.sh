@@ -323,6 +323,7 @@ STUB
     out="$(prune_tick 7>&-)"
     [ -d "$W/prune-later" ] && pass 'a concurrent sweep lock suppresses a due tick' || fail 'cadence ignored a held sweep lock'
     exec 7>&-
+    touch -d '2 hours ago' "$state"/tick-wt-prs-*
     out="$(prune_tick)"
     [ ! -d "$W/prune-later" ] && pass 'the next due tick reclaims clean worktrees after the hour' || fail 'cadence did not sweep after the hour'
     [ -d "$W/prune-dirty" ] && pass 'later sweeps still preserve the dirty worktree' || fail 'later cadence removed the dirty worktree'
@@ -334,7 +335,7 @@ STUB
 #!/usr/bin/env bash
 case "$*" in
     *"$PRUNE_WRAPPER prune --orphans") printf '%s\n' "$3" > "$PRUNE_BUDGET"; exit 0 ;;
-    *"$PRUNE_WRAPPER prune") printf '%s\n' "$(( $(cat "$PRUNE_CLOCK") + 60 ))" > "$PRUNE_CLOCK"; exit 0 ;;
+    *"$PRUNE_WRAPPER prune "*) printf '%s\n' "$(( $(cat "$PRUNE_CLOCK") + 60 ))" > "$PRUNE_CLOCK"; exit 0 ;;
 esac
 exec /usr/bin/timeout "$@"
 STUB
@@ -350,6 +351,47 @@ STUB
     [ "$fails" -eq 0 ]
 )
 if ! worktree_prune_cases; then fails=$((fails + 1)); fi
+worktree_bounded_cases() (
+    local repo="$W/bound-repo" bin="$W/bound-bin" state="$W/bound-state" snap common sha i
+    mkdir -p "$repo/scripts" "$bin" "$state" || exit 1
+    git init -q -b main "$repo" || exit 1
+    git -C "$repo" config user.email test@example.com
+    git -C "$repo" config user.name test
+    printf 'base\n' > "$repo/README"
+    git -C "$repo" add README
+    git -C "$repo" commit -qm base || exit 1
+    git -C "$repo" remote add origin https://github.com/owner/repo.git
+    printf '#!/usr/bin/env bash\nexec bash %q "$@"\n' "$HERE/../../worktree.sh" > "$repo/scripts/worktree.sh"
+    cat > "$bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    *'auth status'*) exit 0 ;;
+    *'repo view'*) echo owner/repo; exit 0 ;;
+    *'api --paginate repos/owner/repo/pulls'*) sleep 60; exit 1 ;;
+esac
+exit 1
+STUB
+    chmod +x "$bin/gh"
+    git -C "$repo" worktree add -qb feat/big "$W/bound-big" || exit 1
+    touch -d '2 hours ago' "$repo/.git/worktrees/bound-big/logs/HEAD"
+    sha="$(git -C "$repo" rev-parse feat/big)"
+    common="$(cd "$repo/.git" && pwd -P)"
+    snap="$state/tick-wt-prs-$(printf '%s' "$common" | cksum | cut -d' ' -f1)"
+    {
+        printf '# nwo=owner/repo\n# scope=all\n'
+        for ((i = 0; i < 1000; i++)); do
+            printf 'owner/repo\tfiller/branch-%04d-padding-padding-padding-padding\tclosed\t%040x\n' "$i" "$i"
+        done
+        printf 'owner/repo\tfeat/big\tmerged\t%s\n' "$sha"
+        printf '# complete rows=1001\n'
+    } > "$snap"
+    if [ "$(wc -c < "$snap")" -gt 65536 ]; then pass 'the recorded PR list is over 64 KB'; else fail 'the recorded PR list is under 64 KB'; fi
+    PATH="$bin:$PATH" REPO="$repo" TICK_STATE_DIR="$state" TICK_DEADLINE_SEC=240 TOKEN='' WORKERS='' DOC='' \
+        FORGE=github WORKTREE_ORPHAN_HOURS=0 bash "$SUT" >/dev/null 2>&1
+    if [ ! -d "$W/bound-big" ]; then pass 'a sweep with a recorded PR list reaches its loop and reclaims a tree inside the bound'; else fail 'the sweep died before its prune loop and reclaimed nothing'; fi
+    [ "$fails" -eq 0 ]
+)
+if ! worktree_bounded_cases; then fails=$((fails + 1)); fi
 if [ "${1:-}" = --worktree-prune-only ]; then
     printf '\n%d failure(s)\n' "$fails"
     [ "$fails" -eq 0 ]; exit $?

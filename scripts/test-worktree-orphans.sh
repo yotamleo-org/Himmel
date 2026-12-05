@@ -412,6 +412,30 @@ printf 'x\n' > "$WT_DET_PY/.claude/logs/l.log"
 out=$(run_wt prune --dry-run)
 expect "10: detached tree holding only __pycache__ and .claude/logs ignored dirs is reclaimable" "$out" grepq "$out" "would reclaim detached.*detpy"
 
+echo "CASE 11: a prune stopped by its time bound stops between trees and keeps unvisited stuck rows"
+STUCK_TSV="$REPO/.git/sweep-health/stuck.tsv"
+mkdir -p "$(dirname "$STUCK_TSV")"
+printf '%s\t111\t2\told reason\n' "/unvisited/tree" > "$STUCK_TSV"
+live_before=$(git -C "$REPO" worktree list --porcelain | grep -c '^worktree ')
+out=$(run_wt prune --time-budget 0)
+live_after=$(git -C "$REPO" worktree list --porcelain | grep -c '^worktree ')
+all_intact() {
+    local p
+    while IFS= read -r p; do
+        [ -e "$p/.git" ] || return 1
+    done < <(git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p')
+}
+expect "11: the sweep says it stopped on its time bound" "$out" grepq "$out" -F "time budget of 0s reached"
+expect "11: no tree is partial or failed" "$out" grepq "$out" -F "0 partial, "
+expect "11: it visited at least one tree" "$out" test "$live_after" -lt "$live_before"
+expect "11: it left later trees alone" "$out" test "$live_after" -gt 1
+expect "11: every registered worktree is whole" "$out" all_intact
+expect "11: the prior stuck row of an unvisited tree survives" "$out" grepq "$(cat "$STUCK_TSV" 2>/dev/null)" -F "/unvisited/tree"
+out=$(run_wt prune --time-budget abc)
+expect "11: a non-numeric time budget is refused" "$out" rc_is "$out" 2
+out=$(run_wt prune --pr-cache "$TMP_ROOT/missing-snapshot")
+expect "11: a plain prune takes a --pr-cache and refuses an unreadable one" "$out" grepq "$out" -F "worktree: --pr-cache: cannot read"
+
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
