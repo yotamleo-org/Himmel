@@ -91,7 +91,7 @@ def load(path, thread):
         before = signature(path)
         try:
             result = snapshot(path, thread)
-        except sqlite3.Error as err:
+        except (sqlite3.Error, OSError) as err:
             failure = err
             continue
         if signature(path) == before:
