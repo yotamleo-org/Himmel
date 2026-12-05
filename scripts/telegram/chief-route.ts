@@ -1354,8 +1354,8 @@ function sortClosure(text: string, findings: Finding[], openIds: Set<string>, si
 const SHA_FIRST = /^(READ(?:-SHA256)? )[0-9a-f]{64}( {1,2}\S.*)$/;
 const PATH_FIRST = /^(READ(?:-SHA256)? \S(?:.*\S)? )[0-9a-f]{64}$/;
 const coreSha = (text: string) => returnSha(text.split("\n").map(l => SHA_FIRST.test(l) ? l.replace(SHA_FIRST, `$1${"0".repeat(64)}$2`) : l.replace(PATH_FIRST, `$1${"0".repeat(64)}`)).join("\n"));
-const returnMatches = (row: { return_sha?: unknown; core_sha?: unknown; verdict_path?: unknown }, text: string, path: string) =>
-  returnSha(text) === row.return_sha || (typeof row.core_sha === "string" && row.verdict_path === path && row.core_sha === coreSha(text));
+const resavedOf = (rows: Rows, round: { return_sha?: unknown }) => rows.filter(r => r.row === "seal" && r.return_sha === round.return_sha && typeof r.resaved_sha === "string").map(r => String(r.resaved_sha));
+const returnMatches = (rows: Rows, round: { return_sha?: unknown }, text: string) => { const h = returnSha(text); return h === round.return_sha || resavedOf(rows, round).includes(h); };
 type Admission = { round: number; mode: "full" | "closure"; findings?: Finding[]; baseline?: SealedFile[] };
 async function priorRound(t: SealTarget, rows: Rows, pageSha: string): Promise<LedgerRow | undefined> {
   const sum = returnSha(t.text); const core = coreSha(t.text);
@@ -1447,7 +1447,7 @@ export async function sealRound(verdict: string, readPath: string): Promise<void
     const file = join(ledgerDirOf(t.specs), ledgerEntryNames(t.key).file);
     if (admitted === null) {
       await snapshotBytes(t.specs, t.key, bytes, readSha);
-      await appendFile(file, `${JSON.stringify({ v: 1, ts: Date.now(), key: t.key, row: "seal", return_sha: String(known.prior?.return_sha ?? sum), read_path: t.page, read_sha: readSha })}\n`);
+      await appendFile(file, `${JSON.stringify({ v: 1, ts: Date.now(), key: t.key, row: "seal", return_sha: String(known.prior?.return_sha ?? sum), ...(known.prior && known.prior.return_sha !== sum ? { resaved_sha: sum } : {}), read_path: t.page, read_sha: readSha })}\n`);
       return;
     }
     if (!seedOf(rows) && !rows.some(r => r.row === "round") && !namesTicket(await readFile(t.governing, "utf8"), t.key)) throw new Error(`${t.governing}: front matter has no tickets: line naming ${t.key}`);
@@ -1690,7 +1690,7 @@ export async function cappedReturnEvidence(input: CappedReturnInput, policy: Cap
   const fileRoundOf = (name: unknown) => Number(/-r([1-9]\d*)\.md$/.exec(basename(String(name)))?.[1] ?? 0);
   const before = row ? roundRows(rows, kind).find(r => Number(r.round) === Number(row.round) - 1) : undefined;
   const expectedRound = before && fileRoundOf(before.verdict_path) ? fileRoundOf(before.verdict_path) + 1 : row?.round;
-  if (!row || row.verdict_path !== path || !returnMatches(row, text, path) || row.verdict !== lastLine(text) || fileRound !== expectedRound
+  if (!row || row.verdict_path !== path || row.return_sha !== sum || row.verdict !== lastLine(text) || fileRound !== expectedRound
     || roundRows(rows, kind).filter(r => r.round === row.round).length !== 1) throw new Error(`capped-fold: not the actual latest real ${kind} round`);
   policy.reviewed(text, specSha, kind);
   const findings = cappedFindings(text, kind, row.round, row, policy.headingOk);
@@ -1752,13 +1752,13 @@ export async function cappedHistory(rows: Rows, current: readonly string[], read
   const taken = new Set([...current, ...KINDS.flatMap(kind => roundRows(rows, kind).map(row => String(row.verdict_path)))]);
   const recorded = new Map<string, Set<string>>();
   const record = (path: unknown, digest: unknown) => { if (typeof path === "string" && typeof digest === "string") recorded.set(path, (recorded.get(path) ?? new Set<string>()).add(digest)); };
-  for (const row of rows) if (row.row === "round" && (Number(row.epoch) || 0) < epoch) { record(row.verdict_path, row.return_sha); record(row.verdict_path, row.core_sha); }
+  for (const row of rows) if (row.row === "round" && (Number(row.epoch) || 0) < epoch) { record(row.verdict_path, row.return_sha); for (const h of resavedOf(rows, row)) record(row.verdict_path, h); }
   if (epoch > 0) for (const kind of KINDS) for (const seeded of (seedOf(rows)?.latest?.[kind] ?? []) as SeededReturn[]) record(seeded.verdict_path, seeded.return_sha);
   const pins: HistoryPin[] = [];
   for (const [path, digests] of recorded) {
     if (taken.has(path) || await realpath(path).catch(() => null) !== path) continue;
     const peek = pinnedRead(path);
-    if (!("bytes" in peek) || !(digests.has(returnSha(peek.bytes.toString("utf8"))) || digests.has(coreSha(peek.bytes.toString("utf8"))))) continue;
+    if (!("bytes" in peek) || !digests.has(returnSha(peek.bytes.toString("utf8")))) continue;
     const got = await reader.read(path, "history");
     if (got.sha256 !== peek.sha256) throw new Error(`capped-fold: evidence changed or is unreadable: ${path}`);
     pins.push({ role: "history", path, sha256: got.sha256 });
@@ -1829,8 +1829,7 @@ async function verifyReturn(abs: string, text: string, opts: { spec?: string; si
   if (!specs) throw new Error(`${abs}: sits under no specs folder, so it has no round ledger`);
   const rows = await loadLedger(specs, key);
   const sum = returnSha(text);
-  const core = coreSha(text);
-  const row = rows.filter(r => r.row === "round" && r.return_sha === sum).at(-1) ?? rows.filter(r => r.row === "round" && r.core_sha === core && r.verdict_path === abs).at(-1);
+  const row = rows.filter(r => r.row === "round" && r.return_sha === sum).at(-1) ?? rows.filter(r => r.row === "round" && r.verdict_path === abs && resavedOf(rows, r).includes(sum)).at(-1);
   const rsum = row ? String(row.return_sha) : sum;
   let kind: Kind; let round: number; let mode: string; let sealed: { read_path: string; read_sha: string }[];
   if (row) {
@@ -2010,7 +2009,7 @@ async function reclassRecord(specs: string, key: string, o: { round: string; why
   const prev = roundBefore(rows, critic, n).sealed;
   if (x.baseline === "inferred" || !prev.length) throw new Error(`${name} has an inferred baseline or a round ${n - 1} that sealed no file; nothing to re-class`);
   const text = await readFile(String(x.verdict_path), "utf8");
-  if (!returnMatches(x, text, String(x.verdict_path))) throw new Error(`${name}'s return changed since it was sealed`);
+  if (!returnMatches(rows, x, text)) throw new Error(`${name}'s return changed since it was sealed`);
   const own = distinctFiles([sealedFileOf(x, false), ...raw.filter(y => y.row === "seal" && y.return_sha === x.return_sha).map(y => sealedFileOf(y, false))]);
   for (const list of [prev, own]) {
     const twice = list.find((s, i) => list.findIndex(y => y.read_path === s.read_path) !== i);
@@ -2078,7 +2077,7 @@ async function sealedBlock(b: { id: string; severity: string; verdict_path: stri
   if (b.severity === "unrated") return `- **${b.id}** (unrated) [no protocol finding block: ${b.verdict_path} has no finding line for it, so the pack claims no text for it]`;
   const text = await readFile(b.verdict_path, "utf8").catch((e: Error) => { throw new Error(`closure-pack: cannot read ${b.verdict_path} (${e.message}); the block of ${b.id} is unavailable, so no pack is built`); });
   const sealed = rows.find(r => r.row === "round" && r.return_sha === b.return_sha && r.verdict_path === b.verdict_path) ?? { return_sha: b.return_sha };
-  if (!returnMatches(sealed, text, b.verdict_path)) throw new Error(`closure-pack: ${b.verdict_path} changed since it was sealed; the block of ${b.id} is not the sealed one, so no pack is built`);
+  if (!returnMatches(rows, sealed, text)) throw new Error(`closure-pack: ${b.verdict_path} changed since it was sealed; the block of ${b.id} is not the sealed one, so no pack is built`);
   const block = findingBlock(text, b.id);
   if (block === null) throw new Error(`closure-pack: ${b.id} has no finding block in ${b.verdict_path}; no pack is built`);
   return block;
@@ -2288,9 +2287,8 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
     if ((!isReturn(path) && !referenced.has(path)) || !(await lstat(path)).isFile()) continue;
     const read = pinnedRead(path);
     if (!("bytes" in read)) continue;
-    const sum = returnSha(read.bytes.toString("utf8"));
     const tracked = Object.hasOwn(scope.preimage, path);
-    if (rounds.some(r => (r.return_sha === sum || returnMatches(r, read.bytes.toString("utf8"), path)) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
+    if (rounds.some(r => returnMatches(rows, r, read.bytes.toString("utf8")) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
   }
   const epoch = scope.epoch ?? 0;
   const opened = scope.opened_ts;

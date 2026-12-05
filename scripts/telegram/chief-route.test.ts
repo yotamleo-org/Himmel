@@ -3079,6 +3079,10 @@ test("R-resave: closure-pack still builds after a round 5 return is re-saved wit
   expect(ledgerRows(t.specs, CAP_KEY).filter((r) => r.row === "round" && r.critic === "spec").map((r) => r.round)).toEqual([1, 2, 3, 4, 5]);
   const after = await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs);
   expect(after.err).toBe(""); expect(after.code).toBe(0);
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, `READ-SHA256 ${"9".repeat(64)} elsewhere.md`, finding));
+  const unsealed = await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs);
+  expect(unsealed.code, "a READ digest edited in place and never re-sealed is not a sealed return").toBe(1);
+  expect(unsealed.err).toContain("changed since it was sealed");
   writeFileSync(v, ret("SPEC FINDINGS 1", read, `READ-SHA256 ${"e".repeat(64)} elsewhere.md`, "- **M1** (major) quietly reworded"));
   const changed = await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs);
   expect(changed.code).toBe(1); expect(changed.err).toContain("changed since it was sealed");
@@ -8516,10 +8520,10 @@ test("3e a path recorded under several earlier digests is proven when any one of
   const first = await build((rows, older, newer) => { earlierRow(rows, newer).verdict_path = older; });
   expect(first.set.has(first.older), "recorded first with a matching digest, then again with a stale one").toBe(true);
   expect(first.set.size, "the other six earlier files stay proven and the re-pointed one has no row left").toBe(6);
-  const last = await build((rows, older, newer) => { const a = earlierRow(rows, older); const b = earlierRow(rows, newer); b.verdict_path = older; b.return_sha = a.return_sha; a.return_sha = stale; delete a.core_sha; });
+  const last = await build((rows, older, newer) => { const a = earlierRow(rows, older); const b = earlierRow(rows, newer); b.verdict_path = older; b.return_sha = a.return_sha; a.return_sha = stale; });
   expect(last.set.has(last.older), "recorded first with a stale digest, then again with a matching one").toBe(true);
   expect(route.returnSha(readFileSync(last.older, "utf8")), "the file's bytes are unchanged").not.toBe(stale);
-  const none = await build((rows, older, newer) => { earlierRow(rows, newer).verdict_path = older; { const o = earlierRow(rows, older); o.return_sha = stale; delete o.core_sha; } });
+  const none = await build((rows, older, newer) => { earlierRow(rows, newer).verdict_path = older; { const o = earlierRow(rows, older); o.return_sha = stale; } });
   expect(none.set.has(none.older), "neither recorded digest matches").toBe(false); expect(none.set.size).toBe(5);
 }, S1B);
 
@@ -8789,7 +8793,7 @@ test("T2 the fresh single-key fixture with a Key naming another key, a wrong Rev
     ["a missing seal row", async c => { const { returnSha } = await import("./chief-route"); const sum = returnSha(readFileSync(c.specReturn, "utf8")); editLedger(c.f, rows => { rows.splice(rows.findIndex((r: any) => r.row === "seal" && r.return_sha === sum), 1); }); }, c => `capped-fold: seal provenance disagrees: ${join(dirname(c.spec), "estimate.json")}`],
     ["an extra seal row", c => editLedger(c.f, rows => { rows.push({ ...rows.at(-1), read_path: c.spec, read_sha: "f".repeat(64) }); }), () => "capped-fold: missing/extra ledger seals or review coverage"],
     ["a forged ledger key", c => editLedger(c.f, rows => { rows[0].key = "ACME-99"; }), () => "capped-fold: invalid ledger key/record"],
-    ["a forged return hash", c => editLedger(c.f, rows => { { const last = rows.filter((r: any) => r.row === "round" && r.critic === "spec").at(-1); last.return_sha = "0".repeat(64); delete last.core_sha; } }), () => "capped-fold: not the actual latest real spec round"],
+    ["a forged return hash", c => editLedger(c.f, rows => { { const last = rows.filter((r: any) => r.row === "round" && r.critic === "spec").at(-1); last.return_sha = "0".repeat(64); } }), () => "capped-fold: not the actual latest real spec round"],
     ["a missing snapshot", c => unlinkSync(snapshotOf(c)), c => `ENOENT: no such file or directory, realpath '${snapshotOf(c)}'`],
     ["an edited snapshot", c => writeFileSync(snapshotOf(c), "edited"), () => "capped-fold: content-addressed snapshot changed"],
     ["a quote that differs from its seal", c => editCappedReturn(c.f, c.specReturn, t => t.replace(/^(READ-SHA256 )([0-9a-f]{64})/m, (_l, v: string, h: string) => v + c3Flip(h))), c => `capped-fold: missing/conflicting critic READ quote: ${c.spec}`],
@@ -9340,6 +9344,15 @@ test("capped carry: a plan return whose spec is quoted at another sha or not quo
   const wrong = v2Cli(flipped.args); expect(wrong.out).toBe(""); expect(wrong.err).toContain("missing/extra ledger seals or review coverage");
   const absent = await planSpecOnlyQuoted(text => text.replace(specQuote, "").replace(/\n\n+/g, "\n"));
   const none = v2Cli(absent.args); expect(none.out).toBe(""); expect(none.err).toContain("missing/extra ledger seals or review coverage");
+});
+
+test("capped carry: a spec digest edited in place in a plan return, with no re-seal, is refused on the v2 route", async () => {
+  const f = await planSpecOnlyQuoted(); const { returnSha } = await import("./chief-route");
+  const core = (path: string) => returnSha(readFileSync(path, "utf8").split("\n").map(l => l.replace(/^(READ-SHA256 )[0-9a-f]{64}( {1,2}\S.*)$/, `$1${"0".repeat(64)}$2`)).join("\n"));
+  editLedger(f, rows => rows.filter(row => row.row === "round").forEach(row => { row.core_sha = core(row.verdict_path); }));
+  expect(v2Cli(f.args).code, "control: unedited").toBe(0);
+  writeFileSync(f.args.planReturn, readFileSync(f.args.planReturn, "utf8").replace(specQuote, (_line, digest: string, path: string) => `READ-SHA256 ${"0".repeat(64) === digest ? "1".repeat(64) : "0".repeat(64)} ${path}`));
+  const edited = v2Cli(f.args); expect(edited.out).toBe(""); expect(edited.code).toBe(1);
 });
 
 test("capped carry: a return sealed under a file name ahead of the ledger's own offset refuses on both routes", async () => {
