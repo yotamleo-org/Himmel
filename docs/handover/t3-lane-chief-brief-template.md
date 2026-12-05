@@ -25,10 +25,15 @@ and from the deterministic tools, not from your own reasoning. So:
   ruling rule binds cleanly.
 - Before every worker `delegate_task`, run
   `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh check <brief> --model <model> --effort <effort>`
-  (add `--profile maintainer-hooks` for a hook-editing lane). Launch only on `PREFLIGHT OK`; a
+  (add `--profile maintainer-hooks` for a hook-editing lane, and `--instance <provider instance>` for a Codex
+  launch so the Codex weekly bank is checked). Launch only on `PREFLIGHT OK`; a
   `PREFLIGHT <CODE>` refusal names what would have started the worker blocked. A `PREFLIGHT ROUTE` refusal
   prints the route the table configures for that kind; relaunch with it, or raise the mismatch to the main
-  chief. After each worker completes, run
+  chief. A `PREFLIGHT BANK defer until=<time>` refusal means the Codex weekly bank is low: do not start the
+  Codex thread before that time. A `PREFLIGHT BANK reroute lane=<lane> model=<model>` refusal means relaunch
+  with the printed `model` on the provider that serves it (`lane=` may read `parent` or a native alias and is
+  not an instance name). Log which one you did. `PREFLIGHT WARN BANK unknown` means the bank could not be read;
+  it does not block. After each worker completes, run
   `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh early-exit <threads.json>`; an `EARLY-EXIT` line is a
   dead run, not a finished one, and a blocked outcome for the main chief to review, never an automatic
   reroute. `bash {{HIMMEL_DIR}}/scripts/t3/t3-fail-rows.sh --doc <chief doc>` prints the failed-run and early-exit rows for your workers.
