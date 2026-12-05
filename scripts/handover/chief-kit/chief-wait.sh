@@ -207,7 +207,7 @@
 #                               a row is dropped), .fail (the failure streak), .off (the digest marker).
 #   WAKE t3-failed <TICKET> <threadId> run=<runId> class=<c> code=<c> [reset=<ts>] [repeats_suppressed=<k>]
 #   WAKE t3-failed-batch count=<N> classes=<csv> threads=<TICKET@threadId,...> [repeats_suppressed=<k>]
-#                               a T3 thread run failed. By default (thread-context-table.sh --failed; CHIEF_WAIT_T3_FAIL names another helper, empty turns it off) a helper that prints one tab row `<TICKET> <threadId>
+#                               a T3 thread run failed. With CHIEF_WAIT_T3_FAIL (a helper that prints one tab row `<TICKET> <threadId>
 #                               <runId> <class> <code> <reset_at>` per failed run, `-` for an empty field, run with --doc once per
 #                               sampled pass) a failure joins a persisted wave. The wave flushes after CHIEF_WAIT_T3_FAIL_WAVE_SEC
 #                               (20) with no new failure, or CHIEF_WAIT_T3_FAIL_WAVE_MAX_SEC (120) after the first, checked every poll
