@@ -197,15 +197,31 @@ if [ -n "$title_key" ]; then
     fi
 fi
 
-partial=no
-if [ -n "${HIMMEL_WORKER_SESSION_DOC:-}" ] && [ -r "$HIMMEL_WORKER_SESSION_DOC" ] \
-    && [ "$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$HIMMEL_WORKER_SESSION_DOC" | sort | head -n 1)" = no ]; then
-    partial=yes
-fi
-# shellcheck source=../lib/pr-body-contract.sh
-# shellcheck disable=SC1091
-. "$HERE/../lib/pr-body-contract.sh"
-pr_body_contract_check "$body" "$title_key" "$partial" || exit 1
+body_contract_check() {
+    local cov_lines ans partial=no
+    cov_lines=$(printf '%s\n' "${body//$'\r'/}" | awk '
+        /^##[ \t]+[Tt]icket [Cc]overage[ \t]*$/ { f = 1; next }
+        f && /^#/ { exit }
+        f' | grep -E '^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]' || true) # swallow-ok: no list line is the empty answer
+    if [ -z "$cov_lines" ]; then
+        printf '%s\n' "ERR worker-pr-open: the body has no '## Ticket coverage' section with list lines. Add one list line per ask:" \
+            "  ## Ticket coverage" "  - <ask>: done" "  - <ask>: deferred -> <KEY>" >&2
+        return 1
+    fi
+    if [ -n "${HIMMEL_WORKER_SESSION_DOC:-}" ] && [ -r "$HIMMEL_WORKER_SESSION_DOC" ] \
+        && [ "$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$HIMMEL_WORKER_SESSION_DOC" | sort | head -n 1)" = no ]; then
+        partial=yes
+    fi
+    [ "$partial" = yes ] && [ -n "$title_key" ] || return 0
+    ans=$(printf '%s' "${body//$'\r'/}" | python3 -I "$HERE/../lib/pr_remainder.py" "$title_key" 2>/dev/null) || ans="" # swallow-ok: no answer refuses below
+    case "${ans%%$'\t'*}" in
+        remaining|owed) return 0 ;;
+        handed-off) echo "ERR worker-pr-open: every remaining ask is deferred to another ticket, so this merge would complete $title_key but the brief says it is partial. Add a 'Remaining: <what stays on $title_key>' line." >&2 ;;
+        *) echo "ERR worker-pr-open: the brief says this PR is a partial merge of $title_key but the body records no remainder. Add a 'Remaining: <what stays on $title_key>' line, or a '- <ask>: deferred -> <KEY>' line under '## Ticket coverage'." >&2 ;;
+    esac
+    return 1
+}
+body_contract_check || exit 1
 
 if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}'>/dev/null 2>&1; then
     echo "ERR worker-pr-open: branch '$branch' has no upstream — push it first" >&2
