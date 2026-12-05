@@ -5,7 +5,7 @@ import { existsSync, utimesSync, mkdirSync, mkdtempSync, readFileSync, readdirSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildQuery, classOf, evaluate, loadRules, main, route } from './pr-transition-poll.mjs';
+import { buildQuery, classOf, evaluate, loadRules, main, route, run } from './pr-transition-poll.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const H1 = 'a'.repeat(40);
@@ -23,6 +23,7 @@ D="${d}/gh"
 n=$(cat "$D/count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$D/count"
 printf '%s\\n' "$*" >> "$D/calls.log"
 [ -f "$D/swap.json" ] && { cp "$D/swap.json" "${d}/cp/chief-target.json"; rm -f "$D/swap.json"; }
+[ -f "$D/sleep.$n" ] && sleep "$(cat "$D/sleep.$n")"
 [ -f "$D/fail" ] && { echo "boom" >&2; exit 1; }
 if [ -f "$D/resp.$n.json" ]; then cat "$D/resp.$n.json"; else cat "$D/resp.json"; fi
 `);
@@ -31,7 +32,10 @@ D="${d}/t3"
 mkdir -p "$D"
 key="$2"; thread="$3"; file="$4"
 printf '%s %s\\n' "$key" "$thread" >> "$D/attempts.log"
+[ -f "$D/sleep" ] && sleep "$(cat "$D/sleep")"
+[ -f "$D/hang-if" ] && grep -qF "$(cat "$D/hang-if")" "$file" && sleep 20
 mode=$(cat "$D/mode" 2>/dev/null || echo ok)
+if [ -f "$D/fail-if" ] && grep -qF "$(cat "$D/fail-if")" "$file"; then echo "t3 down for this text" >&2; exit 1; fi
 if grep -qxF "$key" "$D/landed.keys" 2>/dev/null; then echo "ALREADY_SENT $thread"; exit 0; fi
 case "$mode" in
   fail) echo "t3 down" >&2; exit 1 ;;
@@ -40,6 +44,7 @@ case "$mode" in
 esac
 `);
   writeFileSync(join(d, 'tl.sh'), `#!/bin/sh
+[ -f "${d}/tl.sleep" ] && sleep "$(cat "${d}/tl.sleep")"
 cat "${d}/threads.json"
 `);
   writeFileSync(join(d, 'threads.json'), '{"threads":[{"threadId":"thr-1","state":"waiting"},{"threadId":"thr-2","state":"waiting"}],"owned":[]}\n');
@@ -781,4 +786,291 @@ test('a worker for ACME-77 does not capture a PR for ACME-7, and repo names matc
 test('the poller never runs go.sh, a merge or Jira: its source names none of them as a command', () => {
   const code = readFileSync(join(HERE, 'pr-transition-poll.mjs'), 'utf8').split('\n').filter((l) => !l.trimStart().startsWith('//')).join('\n');
   assert.doesNotMatch(code, /go\.sh|merge-on-green|silent-go-merge|jira/i);
+});
+
+const nativeChief = (fx, id = 'n1', over = {}) => {
+  const inbox = join(fx.d, 'consoles', `${id}.md`);
+  writeFileSync(inbox, '');
+  return { inbox, entry: { nwo: 'acme/app', mode: 'native-waiter', inbox, state: 'active', primary: true, epoch: 1, press: 'chief', doc: null, manifest: null, token_sha256: 'a'.repeat(64), ...over } };
+};
+
+test('a transition that clears and recurs on the same head is delivered again after the waiter acknowledged the first', () => {
+  const fx = fixture();
+  const { inbox, entry } = nativeChief(fx);
+  setChiefs(fx, { n1: entry });
+  goLive(fx);
+  const dir = `${inbox}.wait.cp-events`;
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  poll(fx, T0 + 60);
+  assert.equal(readdirSync(dir).length, 1);
+  for (const f of readdirSync(dir)) utimesSync(join(dir, f), T0 + 60, T0 + 60);
+  writeFileSync(`${inbox}.wait.cp-cursor`, '1\n');
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0 + 120);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  poll(fx, T0 + 180);
+  const files = readdirSync(dir).sort();
+  assert.ok(files.some((f) => f.startsWith('000000000002-')), 'the recurrence got its own event file');
+  assert.deepEqual(readState(fx).pending, []);
+});
+
+test('a recurrence on the same head gets a distinct t3 key and lands as its own message', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  poll(fx, T0 + 60);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0 + 120);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  poll(fx, T0 + 180);
+  const keys = attempts(fx).map((a) => a.split(' ')[0]);
+  assert.equal(keys.length, 2);
+  assert.notEqual(keys[0], keys[1]);
+  assert.equal((landed(fx).match(/^P0 CONFLICT/gm) || []).length, 2);
+});
+
+test('send failures are counted per target: a healthy chief is never accused, a success resets the streak', () => {
+  const fx = fixture({ chiefs: { c1: t3chief({ threadId: 'thr-gone' }), c2: t3chief({ nwo: 'acme/lib', threadId: 'thr-2' }) } });
+  goLive(fx);
+  const both = (over) => respond(fx, { 'acme/app': { prs: [pr(over)] }, 'acme/lib': { prs: [pr(over)] } });
+  both({});
+  poll(fx, T0);
+  both({ mergeable: 'CONFLICTING' });
+  poll(fx, T0 + 60);
+  let hb = readHb(fx);
+  assert.equal(hb.target_errors.c1.consecutive, 1);
+  assert.equal(hb.target_errors.c1.epoch, 1);
+  assert.equal(hb.target_errors.c1.since, T0 + 60);
+  assert.equal(hb.target_errors.c2, undefined);
+  assert.match(landed(fx), /CONFLICT acme\/lib#7/);
+  poll(fx, T0 + 120);
+  hb = readHb(fx);
+  assert.equal(hb.target_errors.c1.consecutive, 2);
+  assert.equal(hb.target_errors.c1.since, T0 + 60);
+  writeFileSync(join(fx.d, 'threads.json'), '{"threads":[{"threadId":"thr-gone","state":"waiting"},{"threadId":"thr-2","state":"waiting"}],"owned":[]}\n');
+  poll(fx, T0 + 180);
+  assert.deepEqual(readHb(fx).target_errors, {});
+});
+
+test('a verdict is routed only to its own repository, by its source directory or its repo header', () => {
+  for (const mode of ['dir', 'header']) {
+    const fx = fixture({ chiefs: { c1: t3chief(), c2: t3chief({ nwo: 'acme/lib', threadId: 'thr-2' }) } });
+    fx.env.PR_POLL_VERDICT_DIRS = mode === 'dir' ? `acme/lib=${join(fx.d, 'verdicts')}` : join(fx.d, 'verdicts');
+    goLive(fx);
+    respond(fx, { 'acme/app': { prs: [pr()] }, 'acme/lib': { prs: [pr()] } });
+    poll(fx, T0);
+    const file = join(fx.d, 'verdicts', 'q1', 'judge.md');
+    writeFileSync(file, `# VERDICT q1 - judge\n\n## Verdict\n\n**GO** for head \`${H1}\`.\n\npr: 7\n${mode === 'header' ? 'repo: acme/lib\n' : ''}`);
+    utimesSync(file, T0 + 30, T0 + 30);
+    poll(fx, T0 + 60);
+    const v = readState(fx).pending.filter((i) => i.kind === 'JUDGE_VERDICT');
+    assert.deepEqual(v.map((i) => i.nwo), ['acme/lib'], mode);
+  }
+});
+
+const pagedFirst = (more) => ({ data: { rateLimit: { cost: 1, remaining: 4990, resetAt: 'x' }, r0: { pullRequests: { pageInfo: { hasNextPage: more, endCursor: 'p1' }, nodes: [pr()] } } } });
+
+test('a follow-up repo page that is missing counts as truncated instead of crashing the run', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  writeFileSync(join(fx.d, 'gh', 'resp.json'), JSON.stringify(pagedFirst(true)));
+  writeFileSync(join(fx.d, 'gh', 'resp.3.json'), '{"data":{"r":null,"rateLimit":{"cost":2}}}');
+  writeFileSync(join(fx.d, 'gh', 'count'), '1');
+  assert.equal(poll(fx, T0 + 60), 0);
+  assert.equal(readHb(fx).truncated, 1);
+  assert.equal(readHb(fx).consecutive_errors, 0);
+});
+
+test('the cost of follow-up pages is added to the run rate cost', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  writeFileSync(join(fx.d, 'gh', 'resp.json'), JSON.stringify(pagedFirst(true)));
+  writeFileSync(join(fx.d, 'gh', 'resp.2.json'), JSON.stringify({ data: { rateLimit: { cost: 5, remaining: 4985 }, r: { pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [pr({ number: 8 })] } } } }));
+  assert.equal(poll(fx, T0), 0);
+  assert.equal(readHb(fx).rate_cost, 6);
+});
+
+test('the GitHub phase is bounded by a time budget: a page past it is TRUNCATED and the run still finishes', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  fx.env.PR_POLL_BUDGET_SECS = '1';
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  writeFileSync(join(fx.d, 'gh', 'resp.json'), JSON.stringify(pagedFirst(true)));
+  writeFileSync(join(fx.d, 'gh', 'sleep.3'), '4');
+  writeFileSync(join(fx.d, 'gh', 'count'), '1');
+  const t = Date.now();
+  assert.equal(poll(fx, T0 + 60), 0);
+  assert.ok(Date.now() - t < 3000, 'the stalled page was cut at the budget');
+  assert.equal(readHb(fx).truncated, 1);
+  assert.equal(readState(fx).open['acme/app'][7].head, H1);
+});
+
+test('a new p0 is delivered under its own key while a failing p1 digest stays frozen byte-equal', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr({ ci: 'pending' })] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ ci: 'red', contexts: [['build', 2, 'FAILURE']] })] } });
+  poll(fx, T0 + 60);
+  t3mode(fx, 'ok');
+  writeFileSync(join(fx.d, 't3', 'fail-if'), 'P1 ');
+  poll(fx, T0 + 185);
+  const frozen = readState(fx).inflight_digest.c1;
+  assert.ok(frozen);
+  respond(fx, { 'acme/app': { prs: [pr({ ci: 'red', contexts: [['build', 2, 'FAILURE']], mergeable: 'CONFLICTING' })] } });
+  poll(fx, T0 + 250);
+  assert.match(landed(fx), /^P0 CONFLICT acme\/app#7/m);
+  assert.doesNotMatch(landed(fx), /CI_RED/);
+  assert.deepEqual(readState(fx).inflight_digest.c1, frozen, 'the frozen p1 digest is untouched');
+  assert.equal(readState(fx).pending.filter((i) => i.class === 'p0').length, 0);
+  rmSync(join(fx.d, 't3', 'fail-if'));
+  poll(fx, T0 + 310);
+  assert.equal((landed(fx).match(/^P1 CI_RED/gm) || []).length, 1);
+  assert.deepEqual(readState(fx).pending, []);
+  assert.deepEqual(readState(fx).inflight_digest, {});
+});
+
+function p0BehindFrozenP1(fx) {
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr({ ci: 'pending' })] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ ci: 'red', contexts: [['build', 2, 'FAILURE']] })] } });
+  poll(fx, T0 + 60);
+  t3mode(fx, 'ok');
+  writeFileSync(join(fx.d, 't3', 'fail-if'), 'P1 ');
+  poll(fx, T0 + 185);
+  respond(fx, { 'acme/app': { prs: [pr({ ci: 'red', contexts: [['build', 2, 'FAILURE']], mergeable: 'CONFLICTING' })] } });
+}
+
+test('a spent run budget defers every send to the next poll and still writes state and heartbeat', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  p0BehindFrozenP1(fx);
+  const streak = readHb(fx).target_errors.c1.consecutive;
+  fx.env.PR_POLL_RUN_BUDGET_MS = '10500';
+  const before = attempts(fx).length;
+  assert.equal(poll(fx, T0 + 250), 0);
+  assert.equal(attempts(fx).length, before, 'nothing was sent');
+  assert.equal(readState(fx).pending.filter((i) => i.class === 'p0').length, 1);
+  assert.equal(readHb(fx).last_run, T0 + 250);
+  assert.equal(readHb(fx).target_errors.c1.consecutive, streak, 'a deferral is neither a failure nor a success');
+  rmSync(join(fx.d, 't3', 'fail-if'));
+  delete fx.env.PR_POLL_RUN_BUDGET_MS;
+  assert.equal(poll(fx, T0 + 310), 0);
+  assert.match(landed(fx), /^P0 CONFLICT acme\/app#7/m);
+  assert.deepEqual(readState(fx).pending, []);
+});
+
+test('a thread lookup that spends the run budget defers the send without accusing the target', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  writeFileSync(join(fx.d, 'tl.sleep'), '1.8');
+  fx.env.PR_POLL_RUN_BUDGET_MS = '12600';
+  assert.equal(poll(fx, T0 + 60), 0);
+  assert.equal(attempts(fx).length, 0, 'no send was attempted');
+  assert.deepEqual(readHb(fx).target_errors, {});
+  assert.equal(readHb(fx).send_errors, 0);
+  assert.equal(readState(fx).pending.length, 1);
+});
+
+test('a thread lookup cut short by the run budget is a deferral, not a delivery failure', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  writeFileSync(join(fx.d, 'tl.sleep'), '6');
+  fx.env.PR_POLL_RUN_BUDGET_MS = '12600';
+  assert.equal(poll(fx, T0 + 60), 0);
+  assert.equal(attempts(fx).length, 0);
+  assert.deepEqual(readHb(fx).target_errors, {});
+  assert.equal(readHb(fx).send_errors, 0);
+  assert.equal(readState(fx).pending.length, 1);
+});
+
+test('a frozen digest that hangs cannot starve a new p0: the main digest leaves the urgent one its share of the budget', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  p0BehindFrozenP1(fx);
+  writeFileSync(join(fx.d, 't3', 'hang-if'), 'P1 ');
+  rmSync(join(fx.d, 't3', 'fail-if'));
+  fx.env.PR_POLL_RUN_BUDGET_MS = '13000';
+  const t = Date.now();
+  assert.equal(poll(fx, T0 + 250), 0);
+  assert.ok(Date.now() - t < 3000, 'the hanging digest was not waited for');
+  assert.match(landed(fx), /^P0 CONFLICT acme\/app#7/m);
+  assert.doesNotMatch(landed(fx), /CI_RED/);
+});
+
+test('a healthy run budget still delivers the urgent p0 in the same run', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  p0BehindFrozenP1(fx);
+  fx.env.PR_POLL_RUN_BUDGET_MS = '60000';
+  assert.equal(poll(fx, T0 + 250), 0);
+  assert.match(landed(fx), /^P0 CONFLICT acme\/app#7/m);
+  assert.equal(readState(fx).pending.filter((i) => i.class === 'p0').length, 0);
+});
+
+test('a fractional timeout reaches the child as whole milliseconds instead of throwing', () => {
+  let r;
+  assert.doesNotThrow(() => { r = run(['true'], [], { timeout: 0.0015 }); });
+  assert.equal(typeof r.rc, 'number');
+});
+
+test('a verdict replayed inside the scan overlap window does not create a second native event', () => {
+  const fx = fixture();
+  const { inbox, entry } = nativeChief(fx);
+  setChiefs(fx, { n1: entry });
+  goLive(fx);
+  const dir = `${inbox}.wait.cp-events`;
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  const file = join(fx.d, 'verdicts', 'q1', 'judge.md');
+  writeFileSync(file, `# VERDICT q1 - judge\n\n## Verdict\n\n**GO** for head \`${H1}\`.\n\npr: 7\n`);
+  utimesSync(file, T0 + 58, T0 + 58);
+  poll(fx, T0 + 60);
+  assert.equal(readdirSync(dir).length, 1);
+  poll(fx, T0 + 62);
+  assert.equal(readdirSync(dir).length, 1, 'the replayed verdict was not delivered twice');
+  assert.deepEqual(readState(fx).pending, []);
+});
+
+test('the poller records which chief each open PR routes to', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  assert.equal(readState(fx).open['acme/app'][7].routed, 'c1');
+});
+
+test('a verdict whose repo header contradicts its repository-scoped directory reaches nobody', () => {
+  const fx = fixture({ chiefs: { c1: t3chief(), c2: t3chief({ nwo: 'acme/lib', threadId: 'thr-2' }) } });
+  fx.env.PR_POLL_VERDICT_DIRS = `acme/lib=${join(fx.d, 'verdicts')}`;
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] }, 'acme/lib': { prs: [pr()] } });
+  poll(fx, T0);
+  const file = join(fx.d, 'verdicts', 'q1', 'judge.md');
+  writeFileSync(file, `# VERDICT q1 - judge\n\n## Verdict\n\n**GO** for head \`${H1}\`.\n\npr: 7\nrepo: acme/app\n`);
+  utimesSync(file, T0 + 30, T0 + 30);
+  poll(fx, T0 + 60);
+  assert.deepEqual(readState(fx).pending.filter((i) => i.kind === 'JUDGE_VERDICT'), []);
+});
+
+test('the poller records the epoch of the chief a PR routes to, and the rate remaining after follow-up pages', () => {
+  const fx = fixture({ chiefs: { c1: t3chief({ epoch: 3 }) } });
+  goLive(fx);
+  writeFileSync(join(fx.d, 'gh', 'resp.json'), JSON.stringify(pagedFirst(true)));
+  writeFileSync(join(fx.d, 'gh', 'resp.2.json'), JSON.stringify({ data: { rateLimit: { cost: 5, remaining: 4985 }, r: { pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [pr({ number: 8 })] } } } }));
+  assert.equal(poll(fx, T0), 0);
+  assert.equal(readState(fx).open['acme/app'][7].routed_epoch, 3);
+  assert.equal(readHb(fx).rate_remaining, 4985);
+  assert.ok(ghCalls(fx).some((c) => c.includes('after:') && c.includes('rateLimit{cost remaining}')), 'the follow-up query asks for the remaining quota');
 });

@@ -154,5 +154,107 @@ expect 0 "a native chief mints a role token of 64 hex characters" register --chi
 TOKF="$(sed -n 's/^token_file=//p' "$T/out")"
 [ -n "$TOKF" ] && grep -Eqx '[0-9a-f]{64}' "$TOKF" && ok "the minted token is exactly 64 hex characters" || bad "token shape wrong: $TOKF"
 
+export CP_STATE_DIR="$T/cp-epoch"
+F="$CP_STATE_DIR/chief-target.json"
+export CHIEF_TARGET_NOW=1000000
+threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"waiting"}]'
+expect 0 "epoch: register r1 on thr-a" register --chief r1 --nwo acme/app --mode t3 --thread thr-a
+threads '[{"threadId":"thr-a","state":"settled"},{"threadId":"thr-b","state":"waiting"}]'
+expect 0 "epoch: retire the settled r1" retire --chief r1
+expect 0 "epoch: the same id registers again on another thread" register --chief r1 --nwo acme/app --mode t3 --thread thr-b
+[ "$(field '.chiefs.r1.epoch')" = 2 ] && ok "a retired chief id never reuses its epoch" || bad "epoch reused: $(field '.chiefs.r1.epoch')"
+threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"settled"}]'
+expect 0 "epoch: retire r1 again" retire --chief r1
+expect 0 "epoch: third registration" register --chief r1 --nwo acme/app --mode t3 --thread thr-a
+[ "$(field '.chiefs.r1.epoch')" = 3 ] && ok "the epoch floor survives a second retirement" || bad "epoch floor lost: $(field '.chiefs.r1.epoch')"
+expect 0 "epoch: native register of a retired id continues its epoch" register --chief nr --nwo acme/lib --mode native-waiter --inbox "$T/consoles/e1.md"
+: > "$T/consoles/e1.md"
+export CHIEF_TARGET_NOW=3000000
+expect 0 "epoch: retire the abandoned native entry" retire --chief nr
+expect 0 "epoch: native re-register of the same id" register --chief nr --nwo acme/lib --mode native-waiter --inbox "$T/consoles/e2.md"
+[ "$(field '.chiefs.nr.epoch')" = 2 ] && ok "a native chief id never reuses its epoch either" || bad "native epoch reused: $(field '.chiefs.nr.epoch')"
+
+export CP_STATE_DIR="$T/cp-prim"
+F="$CP_STATE_DIR/chief-target.json"
+export CHIEF_TARGET_NOW=1000000
+threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"waiting"}]'
+INB3="$T/consoles/p3.md"; : > "$INB3"
+expect 0 "primary: t3 chief is the active primary" register --chief pa --nwo acme/app --mode t3 --thread thr-a --primary
+expect 0 "primary: a pending native primary is registered by the operator" env CHIEF_CTL_ROLE_OK=1 bash "$CT" register --chief pn --nwo acme/app --mode native-waiter --inbox "$INB3" --primary
+TOK3="$(sed -n 's/^token_file=//p' "$T/out")"
+[ "$(field '.chiefs.pa.primary')" = true ] && [ "$(field '.chiefs.pn.primary')" = false ] && ok "the active primary keeps the flag while the replacement is pending" || bad "primary moved early"
+[ "$(field '.chiefs.pn.primary_wanted')" = true ] && ok "the pending entry remembers it wants the primary" || bad "primary_wanted missing"
+export CHIEF_TARGET_NOW=3000000
+expect 0 "primary: retiring the never-confirmed replacement" retire --chief pn
+[ "$(field '.chiefs.pa.primary')" = true ] && ok "retiring a pending primary leaves the old primary in place" || bad "old primary lost"
+export CHIEF_TARGET_NOW=1000000
+expect 0 "primary: the replacement registers again" env CHIEF_CTL_ROLE_OK=1 bash "$CT" register --chief pn --nwo acme/app --mode native-waiter --inbox "$INB3" --primary
+TOK3="$(sed -n 's/^token_file=//p' "$T/out")"
+hold_lock "$INB3"
+expect 0 "primary: the waiter confirms" env HIMMEL_CP_TOKEN_FILE="$TOK3" bash "$CT" confirm --inbox "$INB3"
+release_lock
+[ "$(field '.chiefs.pn.primary')" = true ] && [ "$(field '.chiefs.pa.primary')" = false ] && ok "the primary flag moves in the confirming write" || bad "primary did not move on confirm"
+[ "$(field '.chiefs.pn.primary_wanted // "gone"')" = gone ] && ok "the pending marker is cleared on confirm" || bad "primary_wanted left behind"
+
+export CP_STATE_DIR="$T/cp-prim2"
+F="$CP_STATE_DIR/chief-target.json"
+INB4="$T/consoles/p4.md"; : > "$INB4"
+expect 0 "primary: a native primary registers while no primary is active" register --chief qn --nwo acme/app --mode native-waiter --inbox "$INB4" --primary
+TOK4="$(sed -n 's/^token_file=//p' "$T/out")"
+expect 0 "primary: a t3 chief then becomes the active primary" register --chief qt --nwo acme/app --mode t3 --thread thr-a --primary
+hold_lock "$INB4"
+expect 0 "primary: the native waiter confirms" env HIMMEL_CP_TOKEN_FILE="$TOK4" bash "$CT" confirm --inbox "$INB4"
+release_lock
+[ "$(field '.chiefs.qt.primary')" = true ] && [ "$(field '.chiefs.qn.primary')" = false ] && ok "a confirm without the operator bypass never displaces a primary that became active meanwhile" || bad "confirm displaced the primary"
+[ "$(field '.chiefs.qn.state')" = active ] && [ "$(field '.chiefs.qn.primary_wanted // "gone"')" = gone ] && ok "the replacement is active and its pending marker is cleared" || bad "confirm state"
+
+export CP_STATE_DIR="$T/cp-succ"
+F="$CP_STATE_DIR/chief-target.json"
+export CHIEF_TARGET_NOW=1000000
+INB5="$T/consoles/s5.md"; INB6="$T/consoles/s6.md"; : > "$INB5"; : > "$INB6"
+expect 0 "succession: the predecessor registers as primary" register --chief sa --nwo acme/app --mode native-waiter --inbox "$INB5" --doc /d/sa.md --primary
+TOKSA="$(sed -n 's/^token_file=//p' "$T/out")"
+hold_lock "$INB5"
+expect 0 "succession: the predecessor confirms" env HIMMEL_CP_TOKEN_FILE="$TOKSA" bash "$CT" confirm --inbox "$INB5"
+release_lock
+[ "$(field '.chiefs.sa.primary')" = true ] && [ "$(field '.chiefs.sa.state')" = active ] && ok "succession: the predecessor is the active primary" || bad "predecessor not primary"
+expect 0 "succession: a successor with another id and inbox registers as primary" register --chief sb --nwo acme/app --mode native-waiter --inbox "$INB6" --doc /d/sb.md --succeed-doc /d/sa.md --succeed-token-file "$TOKSA" --primary
+TOKSB="$(sed -n 's/^token_file=//p' "$T/out")"
+[ "$(field '.chiefs.sa.state')" = active ] && [ "$(field '.chiefs.sa.primary')" = true ] && ok "the predecessor stays active and primary until the successor confirms" || bad "predecessor removed at registration"
+[ "$(field '[.chiefs[] | select(.primary == true and .state == "active")] | length')" = 1 ] && ok "exactly one active primary while the successor is pending" || bad "primary lapsed or doubled"
+[ "$(field '.chiefs.sb.succeeds.id')" = sa ] && [ -f "$TOKSA" ] && ok "the successor records its predecessor and the predecessor's token file stays" || bad "succeeds record or token: $(field '.chiefs.sb.succeeds')"
+export CHIEF_TARGET_NOW=3000000
+expect 0 "succession: the never-confirmed successor is retired" retire --chief sb
+[ "$(field '.chiefs.sa.state')" = active ] && [ "$(field '.chiefs.sa.primary')" = true ] && [ -f "$TOKSA" ] && ok "retiring the pending successor leaves the predecessor intact" || bad "predecessor lost with the successor"
+export CHIEF_TARGET_NOW=1000000
+expect 0 "succession: the successor registers again" register --chief sb --nwo acme/app --mode native-waiter --inbox "$INB6" --doc /d/sb.md --succeed-doc /d/sa.md --succeed-token-file "$TOKSA" --primary
+TOKSB="$(sed -n 's/^token_file=//p' "$T/out")"
+hold_lock "$INB6"
+expect 0 "succession: the successor confirms" env HIMMEL_CP_TOKEN_FILE="$TOKSB" bash "$CT" confirm --inbox "$INB6"
+release_lock
+[ "$(field '.chiefs | has("sa")')" = false ] && [ "$(field '.chiefs.sb.primary')" = true ] && [ "$(field '.chiefs.sb.state')" = active ] && ok "confirm removes the predecessor and moves the primary in one write" || bad "confirm did not complete the succession"
+[ "$(field '.chiefs.sb.succeeds // "gone"')" = gone ] && [ "$(field '.epochs.sa')" = 1 ] && [ ! -e "$TOKSA" ] && ok "the succession record is cleared, the predecessor epoch is floored and its token file is removed" || bad "succession cleanup"
+INB7="$T/consoles/s7.md"; : > "$INB7"
+expect 0 "succession: a native predecessor for a mode=t3 successor" register --chief sc --nwo acme/lib --mode native-waiter --inbox "$INB7" --doc /d/sc.md
+TOKSC="$(sed -n 's/^token_file=//p' "$T/out")"
+expect 0 "succession: a mode=t3 successor, which never confirms, replaces its predecessor at once" register --chief st --nwo acme/lib --mode t3 --thread thr-b --succeed-doc /d/sc.md --succeed-token-file "$TOKSC"
+[ "$(field '.chiefs | has("sc")')" = false ] && [ "$(field '.chiefs.st.state')" = active ] && [ "$(field '.chiefs.st.succeeds // "gone"')" = gone ] && ok "the mode=t3 successor is active and no predecessor is left behind" || bad "t3 succession left the predecessor registered"
+threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"waiting"},{"threadId":"thr-c","state":"running"}]'
+INB8="$T/consoles/s8.md"; : > "$INB8"
+expect 0 "succession: an active primary native predecessor" register --chief sd --nwo acme/cfg --mode native-waiter --inbox "$INB8" --doc /d/sd.md --primary
+TOKSD="$(sed -n 's/^token_file=//p' "$T/out")"
+hold_lock "$INB8"
+expect 0 "succession: the primary predecessor confirms" env HIMMEL_CP_TOKEN_FILE="$TOKSD" bash "$CT" confirm --inbox "$INB8"
+release_lock
+expect 0 "succession: a mode=t3 successor replaces the active primary" register --chief se --nwo acme/cfg --mode t3 --thread thr-c --primary --succeed-doc /d/sd.md --succeed-token-file "$TOKSD"
+[ "$(field '.chiefs | has("sd")')" = false ] && [ "$(field '.chiefs.se.primary')" = true ] && [ "$(field '.epochs.sd')" = 1 ] && [ ! -e "$TOKSD" ] && ok "the predecessor is gone, its epoch is floored, its token file is removed and the successor is primary" || bad "t3 succession over an active primary"
+for bad_epoch in '1; echo x' '010'; do
+    jq --arg v "$bad_epoch" '.epochs.zz = $v' "$F" > "$T/corrupt.json" || bad "cannot build the corrupt registry"
+    cp "$T/corrupt.json" "$F" || bad "cannot install the corrupt registry"
+    cp "$F" "$T/before.json" || bad "cannot snapshot the corrupt registry"
+    expect 1 "a stored epoch floor of '$bad_epoch' refuses register" register --chief zz --nwo acme/app --mode t3 --thread thr-a
+    cmp -s "$F" "$T/before.json" && ok "the refusal leaves the file byte-unchanged" || bad "file changed on a corrupt floor"
+done
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]
