@@ -11,8 +11,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091
 . "$HERE/../lib/fixture-tempdir.sh"
 tmp="$(fixture_mktemp_dir)" || exit 1
-jscratch="/tmp/claude-$(id -u)"
-[ -d "$jscratch" ] || mkdir -m 700 "$jscratch" || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$HERE/../lib/himmel-tmp.sh"
+jscratch="$(himmel_judge_scratch_root)" || exit 1
+mkdir -p "$jscratch" && chmod 700 "$jscratch" || exit 1
 jev="$(mktemp -d "$jscratch/review-round-growth.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp" "$jev"' EXIT
 fails=0
@@ -34,7 +37,7 @@ for f in anchor-handoff.sh base-resolver.sh review-round.sh ledger-append.sh led
     cp "$HERE/$f" "$fx/scripts/cr/$f"
 done
 for f in chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh handover-path.sh user-slug.sh \
-         forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh outside-contributors.sh; do
+         forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh outside-contributors.sh himmel-tmp.sh; do
     cp "$HERE/../lib/$f" "$fx/scripts/lib/$f"
 done
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
