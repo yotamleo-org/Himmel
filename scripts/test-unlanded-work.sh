@@ -762,6 +762,37 @@ if grep -q -F -e "=feat/x\"y'z" "$t/stub/args.log" && grep -q -F -e '=feat/q"}){
 if [ ! -e "$t/repo/touch-pwned" ]; then pass "no shell expansion of a name"; else fail "name was executed"; fi
 rm -rf "$t"
 
+echo "== the branch tip moves during the lookup: OPEN PR stays ACTIVE, a PR merged at the OLD tip is not landed =="
+for state in OPEN MERGED; do
+    t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+    git -C "$t/repo" checkout -q -b "feat/${kp}-9500-race"
+    commit_dated "$t/repo" 0 race.md "branch v1" "feat: v1"
+    tip1="$(git -C "$t/repo" rev-parse HEAD)"
+    git -C "$t/repo" checkout -q main
+    commit_dated "$t/repo" 0 race.md "main differs" "main: differs"
+    make_gh_stub "$t/stub" "feat/${kp}-9500-race:$state:500:$tip1"
+    cat > "$t/gh-race" <<EOF
+#!/bin/sh
+if [ ! -e "$t/moved" ]; then
+    : > "$t/moved"
+    git -C "$t/repo" worktree add -q "$t/side" "feat/${kp}-9500-race" >/dev/null 2>&1
+    printf 'v2\n' > "$t/side/race2.md"; git -C "$t/side" add race2.md; git -C "$t/side" commit -qm 'feat: v2 during lookup'
+fi
+exec "$t/stub/gh" "\$@"
+EOF
+    chmod +x "$t/gh-race"
+    out="$(cd "$t/repo" && GH_CMD="$t/gh-race" bash "$SCRIPT" --base main --tsv 2>&1)"
+    row="$(tsv_row "$out" "feat/${kp}-9500-race")"
+    if [ "$(git -C "$t/repo" rev-parse "feat/${kp}-9500-race")" = "$tip1" ]; then fail "$state race: the tip never moved"; fi
+    if [ "$state" = OPEN ]; then
+        if grepq "$row" -E '^ACTIVE' && grepq "$row" -F 'open PR #500'; then pass "tip moved + OPEN PR -> ACTIVE"; else fail "tip moved + OPEN PR -> $row"; fi
+    else
+        if grepq "$row" -E '^(STALE|UNLANDED-LIVE)'; then pass "tip moved + PR merged at the old tip -> not landed"; else fail "tip moved + MERGED at old tip -> $row"; fi
+    fi
+    git -C "$t/repo" worktree remove --force "$t/side" >/dev/null 2>&1 || true
+    rm -rf "$t"
+done
+
 echo "== --health cannot combine with --tsv/--class =="
 bash "$SCRIPT" --health --tsv >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then pass "--health --tsv -> rc2"; else fail "--health --tsv -> rc=$rc"; fi
