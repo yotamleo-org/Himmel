@@ -6,6 +6,7 @@ arm tree, a scratch HOME and config dir (so neither the operator's instruction f
 store is loaded), only its arm's plugins, no network for tools, and the repo anchor the PR-check
 guard reads (HIMMEL_REPO) pointing at its own tree.
 """
+# billed-exempt: builds the claude argv as data and never runs it; run_one.py launches it behind HIMMEL_BILLED_OK
 import os
 import re
 
