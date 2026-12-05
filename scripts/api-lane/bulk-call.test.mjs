@@ -165,16 +165,18 @@ test('a site naming a file that was not asked about is INVALID and no site is ke
 });
 
 test('a reply that is not the JSON object, or has a bad line, is INVALID', () => {
+  const why = (r) => `${r.art?.status}/${r.status}: ${r.art?.reason} | ${r.stderr}`;
   for (const text of ['I found a site in a.sh line 2.', JSON.stringify({ nope: 1 }),
     JSON.stringify({ sites: [{ file: '/x', line: 0, why: '' }] })]) {
     const f = fixture();
     const r = f.run(f.args, { STUB_OUT: result(text) });
-    assert.equal(r.art.status, 'INVALID', text);
-    assert.equal(r.status, 3);
+    assert.equal(r.art?.status, 'INVALID', `${text}: ${why(r)}`);
+    assert.equal(r.status, 3, why(r));
   }
   const f = fixture();
   const bad = result(JSON.stringify({ sites: [{ file: f.p.a, line: 1.5, why: '' }] }));
-  assert.equal(f.run(f.args, { STUB_OUT: bad }).art.status, 'INVALID');
+  const r = f.run(f.args, { STUB_OUT: bad });
+  assert.equal(r.art?.status, 'INVALID', why(r));
 });
 
 test('a fenced JSON reply is accepted; an empty sites array is a valid answer', () => {
