@@ -11,7 +11,7 @@
   },
   "intentionallyAbsent": {
     "ci:ci-gate": "shadow aggregate of every required ci.yml job; alone under act it has no upstream job results and would fail, so it is never routed to act-exec.",
-    "ci:bun-suites-result":"required-context aggregate of the bun-suites matrix; alone under act it has no worker results and would fail, so it is never routed to act-exec.",
+    "ci:bun-suites-result": "required-context aggregate of the bun-suites matrix; alone under act it has no worker results and would fail, so it is never routed to act-exec.",
     "ci:fail-fast-plan": "pull_request-only twin that cancels a hosted GHA run via the Actions API (github.run_id, actions: write); meaningless under act, which has no hosted run to cancel.",
     "ci:fail-fast-secret-scan": "pull_request-only twin that cancels a hosted GHA run via the Actions API (github.run_id, actions: write); meaningless under act, which has no hosted run to cancel.",
     "ci:fail-fast-bwk-awk-mktemp-gate": "pull_request-only twin that cancels a hosted GHA run via the Actions API (github.run_id, actions: write); meaningless under act, which has no hosted run to cancel.",
