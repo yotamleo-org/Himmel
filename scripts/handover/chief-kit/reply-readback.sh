@@ -8,17 +8,22 @@
 #   reply-readback.sh open <inbox>                   prints every mark not yet confirmed
 #   reply-readback.sh check <inbox>...               rc 3 naming each open mark on stderr, rc 0 when none
 #   reply-readback.sh confirm <inbox> <n> --words "<the operator's confirming words>"
+#   reply-readback.sh gate [--inbox <file>]          check, on the chief inbox a gate resolves; rc 0 and silent when none
+#
+# gate resolves the inbox from --inbox, else HIMMEL_CHIEF_INBOX, else
+# <BRIDGE_ROOT, default ~/.claude/handover/bridge>/consoles/<CHIEF_NAME>.md; a session with none of the three is not a chief.
 #
 # Exit: 0 ok (classify: mixed); 1 classify: not mixed, scan: the mark could not be
 # recorded (its READ-BACK-OWED line still prints) or that line could not be printed,
 # open: the mark file cannot be read, confirm: no open mark <n> or the confirmation
-# cannot be written; 2 usage; 3 check: a mark is open or its file cannot be read.
+# cannot be written; 2 usage; 3 check or gate: a mark is open or its file cannot be read,
+# and gate also: the resolver cannot load or CHIEF_NAME names no inbox.
 set -u
 LC_ALL=C
 export LC_ALL
 
 usage() {
-    sed -n '5,10p' "$0" | sed 's/^# //' >&2
+    sed -n '5,11p' "$0" | sed 's/^# //' >&2
     exit 2
 }
 
@@ -103,6 +108,44 @@ scan() {
     [ "$n" != unrecorded ]
 }
 
+check_inboxes() {
+    local inbox rows owed=0
+    for inbox in "$@"; do
+        if ! rows="$(open_marks "$inbox")"; then
+            echo "reply-readback: refused — read-back owed: $inbox.readback cannot be read" >&2
+            owed=1; continue
+        fi
+        [ -n "$rows" ] || continue
+        owed=1
+        printf '%s\n' "$rows" | while IFS='	' read -r n ask text; do
+            printf 'reply-readback: refused — read-back owed on %s: rb=%s ask=%s reply="%s"\n' "$inbox" "$n" "$ask" "$text" >&2
+        done
+    done
+    if [ "$owed" = 1 ]; then
+        echo "reply-readback: send the operator a one-line read-back of each, then record the answer with: reply-readback.sh confirm <inbox> <n> --words \"<their confirming words>\"" >&2
+        return 3
+    fi
+    return 0
+}
+
+gate() {
+    local inbox="" here
+    case "$#" in
+        0) ;;
+        2) [ "$1" = --inbox ] && [ -n "$2" ] || usage; inbox="$2" ;;
+        *) usage ;;
+    esac
+    [ -n "$inbox" ] || inbox="${HIMMEL_CHIEF_INBOX:-}"
+    if [ -z "$inbox" ] && [ -n "${CHIEF_NAME:-}" ]; then
+        here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        . "$here/../../lib/merge-block-alert.sh" || { echo "reply-readback: refused — cannot load the chief inbox resolver" >&2; return 3; }
+        inbox="$(_mba_chief_inbox_path "${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}" "$CHIEF_NAME")" \
+            || { echo "reply-readback: refused — CHIEF_NAME '$CHIEF_NAME' names no inbox" >&2; return 3; }
+    fi
+    [ -n "$inbox" ] || return 0
+    check_inboxes "$inbox"
+}
+
 cmd="${1:-}"; [ "$#" -gt 0 ] && shift
 case "$cmd" in
     classify)
@@ -119,22 +162,9 @@ case "$cmd" in
         done ;;
     check)
         [ "$#" -ge 1 ] || usage
-        owed=0
-        for inbox in "$@"; do
-            if ! rows="$(open_marks "$inbox")"; then
-                echo "reply-readback: refused — read-back owed: $inbox.readback cannot be read" >&2
-                owed=1; continue
-            fi
-            [ -n "$rows" ] || continue
-            owed=1
-            printf '%s\n' "$rows" | while IFS='	' read -r n ask text; do
-                printf 'reply-readback: refused — read-back owed on %s: rb=%s ask=%s reply="%s"\n' "$inbox" "$n" "$ask" "$text" >&2
-            done
-        done
-        if [ "$owed" = 1 ]; then
-            echo "reply-readback: send the operator a one-line read-back of each, then record the answer with: reply-readback.sh confirm <inbox> <n> --words \"<their confirming words>\"" >&2
-            exit 3
-        fi ;;
+        check_inboxes "$@"; exit $? ;;
+    gate)
+        gate "$@"; exit $? ;;
     confirm)
         [ "$#" -eq 4 ] && [ "$3" = --words ] && [ -n "$4" ] || usage
         case "$2" in ''|*[!0-9]*|0*) usage ;; esac

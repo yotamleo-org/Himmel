@@ -151,6 +151,27 @@ cache, a marketplace install does not).
 A PR open across this change that edits a plugin must bump it; a sibling's bump on an
 unrelated plugin is no reason to merge main.
 
+**Interaction with main (shadow).** A PR green alone can break the main it merges into.
+`chief-kit/current-base-interaction.sh classify <pr> <head>` reads the PR against the
+current base and prints one class: `NONE`, `DISJOINT`, `INTERACTION`, `CONFLICT` or
+`UNKNOWN`. An edge is a shared path, a one-hop explicit reference from a code file (an
+executable, import, `source` or path-qualified reference; comments and loose stems do not
+count), or a tree-invariant row hit that `scripts/ci/interaction-x3-exclusions.txt` does
+not exclude. The machine computes a floor of suites from those edges. A judge can add a
+suite with an `interaction-add: <suite path>` line and can never remove one.
+`prove` (chief-only) runs the floor on a scratch combined tree through the anchor's
+`home-canary.sh`, with paired controls at the head and the base, and writes a MAC'd
+record. A floor of more than 10 suites, or an estimated 120 seconds from
+`scripts/ci/suite-durations.tsv`, is not run: `prove` records `BLOCKED` with kind `budget`
+(exit 4), `status` refuses with `blocked-budget`, and the PR falls back to merging main in
+and re-running its checks, which loses no recall because the classification stays
+`INTERACTION`. `replay` measures the classifier on past merges and writes nothing to the anchor.
+`scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
+audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
+prints the next command. In shadow nothing refuses a merge. The merge paths
+(`merge-on-green.sh`, `dependabot-go.sh`, `pr-merge.sh`, `go-gate.sh`) do not call the
+gate yet; wiring them, and flipping the constant to enforce, are separate later changes.
+
 Each merge-in costs a full round: a fresh CI run (PR median about 22 min, p90 about 36),
 a CodeRabbit delta on the new range, a fresh `READY` and a fresh `GO` at the new head.
 Measured 10-24: 8 of the last 40 merged PRs merged main in, and open-to-merge had a

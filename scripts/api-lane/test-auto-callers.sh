@@ -82,7 +82,7 @@ run_checks() {
         | sed 's/^/check4 /' >>"$out"
 
     local f line
-    for f in docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md scripts/eval/docs-review/README.md; do
+    for f in docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md; do
         [ -r "$root/$f" ] || echo "check5 $f: not readable" >>"$out"
     done
     f="$root/docs/internals/api-lane.md"
@@ -105,8 +105,6 @@ run_checks() {
         || echo "check5 docs/internals/enforcement.md: the Worker API-lane switch paragraph has no 'settled by a later change' pointer" >>"$out"
     ! grep -q -F 'makes it the standing default' "$f" 2>/dev/null \
         || echo "check5 docs/internals/enforcement.md: still says 'makes it the standing default'" >>"$out"
-    ! grep -q -F 'account `auto`' "$root/scripts/eval/docs-review/README.md" 2>/dev/null \
-        || echo "check5 scripts/eval/docs-review/README.md: still says account \`auto\`" >>"$out"
     [ ! -s "$GREP_FAILED" ] || sed 's/^/checkERR /' "$GREP_FAILED" >>"$out"
 
     cat "$out"
@@ -131,7 +129,7 @@ if [ "$rc" -eq 0 ]; then pass "no hit in scripts/ or docs/"; else fail "hits in 
 COPIED="scripts/luna/graphmap-cadence.sh scripts/lib/api-credit-state.mjs scripts/jira/src/commands/release.ts
 scripts/lib/llm-backend.sh scripts/handover/chief-kit/headed-arm-worker.sh scripts/api-lane/claude-api.sh
 scripts/graphify/semantic-update.sh scripts/graphify/graph-cadence.sh scripts/graphify/refresh-graph-map.sh
-scripts/eval/docs-review/README.md docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md"
+docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md"
 BASE="$TMP_ROOT/base"
 mkdir -p "$BASE"
 git -C "$BASE" init -q
@@ -205,8 +203,6 @@ fresh; lit_replace "$T/docs/internals/enforcement.md" 'settled by a later change
 expect_hit "the seam paragraph without its follow-up pointer fails" "check5 docs/internals/enforcement.md: the Worker API-lane switch"
 fresh; echo 'The chief makes it the standing default.' >>"$T/docs/internals/enforcement.md"
 expect_hit "the standing-default sentence back fails" "check5 docs/internals/enforcement.md: still says"
-fresh; echo 'It runs on account `auto`.' >>"$T/scripts/eval/docs-review/README.md"
-expect_hit "account auto in the docs-review README fails" "check5 scripts/eval/docs-review/README.md:"
 
 echo ""
 echo "PASS=$PASS FAIL=$FAIL"

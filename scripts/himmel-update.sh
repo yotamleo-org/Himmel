@@ -1422,6 +1422,34 @@ sync_harness_links() {
     return 0
 }
 
+sync_tmp_reap() {
+    local script="$ROOT/scripts/luna/tmp-reap-cadence.sh" out rc=0
+    if [ ! -f "$script" ]; then
+        echo "==> Disk temp reaper: skipped (scripts/luna/tmp-reap-cadence.sh is not in this checkout)"
+        STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="script missing"
+        return 0
+    fi
+    if [ -f "$ROOT/.git" ]; then
+        echo "==> Disk temp reaper: skipped (run from a linked worktree; the hourly job must point at the primary checkout)"
+        STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="linked worktree; run from the primary checkout"
+        return 0
+    fi
+    echo ""
+    echo "==> Disk temp reaper"
+    out=$(bash "$script" arm 2>&1) || rc=$?
+    printf '%s\n' "$out" | sed 's/^/    /'
+    case "$rc" in
+        0) ;;
+        2) STATUS_tmp_reap="skipped"; DETAIL_tmp_reap="$(_last_line_trimmed "$out")"; return 0 ;;
+        *) STATUS_tmp_reap="failed"; DETAIL_tmp_reap="see the report above"; return 1 ;;
+    esac
+    case "$out" in
+        *"already armed"*) STATUS_tmp_reap="up-to-date"; DETAIL_tmp_reap="the hourly reaper row is in place" ;;
+        *) STATUS_tmp_reap="updated"; DETAIL_tmp_reap="armed the hourly reaper of the disk temp root" ;;
+    esac
+    return 0
+}
+
 run_cron_runner_migration() {
     local mode="$1" newscript="$ROOT/scripts/eval/worker-digest/failure-review-cadence.sh"
     local runner="${FAILREV_RUNNER_DIR:-${HOME:-}/.claude/failure-review-cadence}/failure-review-cadence.sh"
@@ -1500,6 +1528,7 @@ STATUS_cron_runner_migration="";      DETAIL_cron_runner_migration=""
 STATUS_t3_providers="";               DETAIL_t3_providers=""
 STATUS_agy_profiles="";               DETAIL_agy_profiles=""
 STATUS_harness_links="";              DETAIL_harness_links=""
+STATUS_tmp_reap="";                   DETAIL_tmp_reap=""
 STATUS_config_ui="";                  DETAIL_config_ui=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_bypass_daemon="";              DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
@@ -2193,6 +2222,9 @@ EOF
     fi
     if [ -n "$STATUS_harness_links" ]; then
         printf '    %-14s %-14s %s\n' "harness_links" "$STATUS_harness_links" "$DETAIL_harness_links"
+    fi
+    if [ -n "$STATUS_tmp_reap" ]; then
+        printf '    %-14s %-14s %s\n' "tmp_reap" "$STATUS_tmp_reap" "$DETAIL_tmp_reap"
     fi
     local pt_name pt_status pt_detail
     while IFS='|' read -r pt_name pt_status pt_detail; do
@@ -3279,6 +3311,7 @@ USAGE
                       behind the agy_design_profile flag, default off)
                       harness_links (link shared user skills into set-up
                       harness homes)
+                      tmp_reap (arm the hourly reaper of the disk temp root)
   --graphify-only     alias for --only graphify: clear a graphify pin-sync skip
                       from a slot with no live Claude session
   --plugins-check     just the plugin install-state report; no git, no network
@@ -3634,7 +3667,7 @@ fi
 if [ "${1:-}" = "--only" ]; then
     only_item="${2:-}"
     if [ -z "$only_item" ]; then
-        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         exit 2
     fi
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
@@ -3676,8 +3709,9 @@ if [ "${1:-}" = "--only" ]; then
         t3_providers)  sync_t3_providers || only_rc=1 ;;
         agy_profiles)  sync_agy_profiles || only_rc=1 ;;
         harness_links) sync_harness_links || only_rc=1 ;;
+        tmp_reap)      sync_tmp_reap || only_rc=1 ;;
         *)
-            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
             exit 2 ;;
     esac
     report_qmd_daemon_restart
@@ -3895,6 +3929,7 @@ report_drift apply
 sync_agy_profiles || true
 sync_t3_providers || true
 sync_harness_links || true
+sync_tmp_reap || true
 
 print_status_table
 

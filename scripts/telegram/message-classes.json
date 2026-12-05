@@ -654,6 +654,14 @@
       "sample": "An out-of-version approval was signed for a ticket in the current version, for 14 days; 3 approvals are open. Blocks: nothing. Do: check you gave this approval, else revoke it"
     },
     {
+      "kind": "codex-reset-ready",
+      "class": "escalate",
+      "group": "needs-you",
+      "sender": "scripts/telegram/codex-reset-alert.ts",
+      "pin": "_mba_send \"$chat\" \"$2\" \"$3\"",
+      "sample": "Codex weekly bank reached 100% (resets 2026-12-12T09:00:00.000Z) — ready for manual reset. Blocks: nothing. Do: trigger the Codex weekly reset"
+    },
+    {
       "kind": "cadence:graph-semantic-*",
       "class": "monitor",
       "sender": "scripts/graphify/graph-cadence.sh",

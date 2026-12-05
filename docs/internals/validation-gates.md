@@ -446,6 +446,20 @@ manifest that is still missing after retry fails item 19 and names the artifact.
 Item 19 checks the selected run's head through the API and reads only the expected files downloaded
 for that run.
 
+Item 19 also carries a current-base sub-step. After the suite evidence it reads the PR's
+`baseRefName` and runs `interaction_gate` (`scripts/lib/interaction-gate.sh`) for it, bounded
+to 15 seconds. It prints `[PASS] 19. interaction: <audit>`, or `[WARN] 19. interaction
+(shadow): <reason>` with an `INTERACTION-NEXT: <command>` line, or `[WARN] 19. interaction
+(shadow): blocked-retry:read-<rc>` when the read failed or timed out. A base that is not the
+default branch is not a target and prints nothing. The gate ships as `INTERACTION_GATE=shadow`,
+so the sub-step never fails item 19 for now; only a flip to enforce, a separate later change,
+turns a refusal (rc 30) into `[FAIL]`. `--observe` never fails on it. A carried record
+(`current-base-interaction.sh prove` wrote it, MAC'd, for this head, base tip and floor) makes
+the line a PASS; a stale base or an unproven floor reads as the reason. `ready-go.sh` prints
+the next command as `NEXT: interaction with main (<why>) - run: <command>` ahead of the go.sh
+line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
+and cannot remove one.
+
 | Route | Result |
 |---|---|
 | A worker uploads an artifact outside the selected run or writes an unrelated local file | An upload requires a running job's token. Item 19 reads the selected run's artifacts from its own temporary download directory |

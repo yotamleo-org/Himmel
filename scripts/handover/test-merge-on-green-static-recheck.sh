@@ -36,7 +36,7 @@ sr_counted() {
 sr_line() { head -c $(($1 - 1)) /dev/zero | tr '\0' t; echo; }
 mkdir -p "$SR_DOCS/probe/scripts/ci" "$SR_DOCS/probe/docs/handover" "$SR_DOCS/probe/.claude/commands" || sr_die "cannot create $SR_DOCS"
 cp "$SR_ROOT/scripts/ci/check-doc-byte-budgets.sh" "$SR_DOCS/probe/scripts/ci/" || sr_die "cannot copy the table script"
-for sr_f in docs/handover/worker-preface.md docs/handover/chief-template.md .claude/commands/pr-check.md; do printf 'x' > "$SR_DOCS/probe/$sr_f"; done
+for sr_f in docs/handover/worker-preface.md docs/handover/worker-preface-native.md docs/handover/worker-preface-claudex.md docs/handover/worker-preface-openrouter.md docs/handover/chief-template.md .claude/commands/pr-check.md; do printf 'x' > "$SR_DOCS/probe/$sr_f"; done
 SR_PREFACE_MAX=$(sr_probe_env bash "$SR_DOCS/probe/scripts/ci/check-doc-byte-budgets.sh" | sed -n 's|^doc-byte-budgets: ok docs/handover/worker-preface.md [0-9]* <= \([0-9]*\)$|\1|p')
 [ -n "$SR_PREFACE_MAX" ] || sr_die "the table script printed no ok line for the preface"
 head -c 1048576 /dev/zero | tr '\0' x > "$SR_DOCS/probe-big.md"
@@ -101,6 +101,9 @@ sr_setup() {
         cp "$SR_ROOT/$f" "$a/$f" || return 1
     done
     cp "$SR_DOCS/worker-preface.md" "$a/docs/handover/worker-preface.md" \
+        && cp "$SR_DOCS/probe/docs/handover/worker-preface-native.md" "$a/docs/handover/worker-preface-native.md" \
+        && cp "$SR_DOCS/probe/docs/handover/worker-preface-claudex.md" "$a/docs/handover/worker-preface-claudex.md" \
+        && cp "$SR_DOCS/probe/docs/handover/worker-preface-openrouter.md" "$a/docs/handover/worker-preface-openrouter.md" \
         && cp "$SR_DOCS/chief-template.md" "$a/docs/handover/chief-template.md" \
         && cp "$SR_DOCS/pr-check.md" "$a/.claude/commands/pr-check.md" \
         && cp "$SR_DOCS/CLAUDE.md" "$a/CLAUDE.md" || return 1

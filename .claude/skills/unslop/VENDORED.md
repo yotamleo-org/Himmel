@@ -5,9 +5,8 @@
 `e8d856f0`), path
 `pstack/skills/unslop/SKILL.md`, fetched 2026-10-15. License: MIT, (c) 2026
 Lauren Tan (`pstack/LICENSE` at that commit; full text in
-[`docs/third-party-licenses.md`](../../../docs/third-party-licenses.md#vendored-skill-unslop-mit-lauren-tan)).
+[`scripts/docs/licence-records.md`](../../../scripts/docs/licence-records.md#vendored-skill-unslop-mit-lauren-tan)).
 Decision record: `specs/adr/adr-unslop-skill.md` in the handover state repo.
-Registry row: [`docs/tool-adoption/registry.md`](../../../docs/tool-adoption/registry.md).
 
 **Deviations from upstream** (re-check each still holds before re-syncing a
 future upstream revision against this file):

@@ -1,14 +1,19 @@
 # himmel system design
 
-This page explains how himmel is designed and why. It is a narrative: read it
-top to bottom once and you will know what the parts are, how one piece of work
-moves through them, what keeps the whole thing safe, and which trade-offs were
-made on purpose.
+This page explains how himmel is designed and why. Read it top to bottom once
+and you will know what the parts are, how one piece of work moves through them,
+what keeps the whole thing safe, and which trade-offs were made on purpose. Each
+of those three structures has a diagram here; the text beside it says why the
+structure is shaped that way.
 
-It does not redraw what other pages already draw. The structural diagrams are in
-[`architecture.md`](architecture.md); the behavioural chains and every knob are
-in [`configuration.md`](configuration.md); the vocabulary is defined once in
-[`glossary.md`](glossary.md), and this page uses those terms exactly.
+These diagrams are the overview. The detailed structural diagrams (every hook
+stage, the handover layout, the fleet, the Jira seam, the observability chain)
+are in [`architecture.md`](architecture.md); the behavioural chains and every
+knob are in [`configuration.md`](configuration.md); the vocabulary is defined
+once in [`glossary.md`](glossary.md), and this page uses those terms exactly.
+Every repo path a diagram names is checked by
+`scripts/docs/check-diagram-paths.sh`, except the build artifact
+`scripts/jira/dist/index.js`, which exists only after a build.
 
 - [1. Goals and non-goals](#1-goals-and-non-goals)
 - [2. The parts](#2-the-parts)
@@ -68,6 +73,32 @@ The case for these goals, with the failure modes behind each, is argued in
 Seven things make up the system. The first four are people and sessions; the
 last three are machinery that every one of them works inside.
 
+```mermaid
+flowchart TD
+    OP["Operator<br/>the one human: rules on open questions,<br/>usually away while the fleet runs"]
+
+    subgraph SESS["Claude sessions"]
+        CH["Chief<br/>owns a shift: writes briefs, dispatches,<br/>verifies reports, writes the GO file<br/>scripts/handover/chief/chief.sh<br/>scripts/handover/chief-kit/"]
+        WK["Worker<br/>one ticket · one worktree · one brief · one PR<br/>scripts/handover/chief-kit/headed-arm-worker.sh"]
+        JG["Judge<br/>clean session, one question, one verdict<br/>advisory: holds no GO and no nonce mint<br/>scripts/hooks/guard-judge-writes.sh"]
+    end
+
+    subgraph MACH["machinery every session works inside"]
+        GR["Guardrail layer<br/>hooks before and after every tool call, git gates<br/>.claude/settings.json<br/>marketplace/plugins/himmel-ops/hooks/hooks.json<br/>.pre-commit-config.yaml"]
+        HO["Handover system<br/>plain markdown per worker, queue lock, scheduled relaunch<br/>scripts/lib/handover-path.sh<br/>scripts/handover/queue-lock.sh<br/>scripts/handover/arm-resume.sh"]
+        BK["Backends<br/>Jira on the CLI only, MCP for Confluence gaps, delegation lanes, optional Telegram bridge<br/>scripts/backends.json<br/>scripts/lanes/lanes.json"]
+    end
+
+    OP -->|"goal, rulings"| CH
+    CH -->|"brief + dispatch"| WK
+    CH -->|"one question"| JG
+    WK -->|"READY report"| CH
+    JG -->|"verdict"| CH
+    SESS -.->|"every call passes through"| GR
+    SESS -.->|"state read and written here"| HO
+    SESS -.->|"external work goes through"| BK
+```
+
 | Part | What it is | What it deliberately does not do |
 |---|---|---|
 | **Operator** | The one human. Rules on open questions, usually away while the fleet runs. | Does not dispatch workers or merge by hand in the normal flow. |
@@ -98,6 +129,29 @@ This is the path a single piece of work takes. The same path is drawn as a flow
 in [`configuration.md`](configuration.md#21-the-delivery-chain-end-to-end) and
 walked as a hands-on loop in [`daily-loop.md`](daily-loop.md). This version
 names who does what and why each hand-off exists.
+
+```mermaid
+flowchart TD
+    F["1 · File — the chief<br/>ticket in the tracker, driven through the Jira CLI<br/>scripts/jira/dist/index.js"]
+    D["2 · Dispatch — the chief<br/>brief, fresh worktree on a type/slug branch, explicit model,<br/>fresh revision token, queue lock on the worker's handover document<br/>scripts/lib/usage-preflight.sh · scripts/handover/queue-lock.sh"]
+    B["3 · Build — the worker<br/>edits on main refused; failing test first;<br/>progress recorded as markers in its handover document<br/>scripts/hooks/block-edit-on-main.sh"]
+    C["4 · Commit and push — the worker<br/>conventional commit + ticket ID; attestation trailers on the first commit;<br/>a push writes the review-owed marker<br/>scripts/hooks/check-commit-msg.sh · scripts/hooks/check-cr-before-push.sh"]
+    R["5 · Review — /pr-check, multi-agent<br/>a clean result clears the marker; only then can the PR open<br/>scripts/cr/clear-review-marker.sh"]
+    RD["6 · Ready — worker reports READY at a named head<br/>the chief re-verifies CI, threads, review ledger, trailers itself"]
+    J{"7 · does the change touch trust?<br/>hook · guard · permission · CI trust path<br/>scripts/ci/ci-trust-paths.txt"}
+    JV["a judge's independent verdict<br/>from a clean session"]
+    G["8 · GO — the chief writes the GO file<br/>signed, on disk, bound to one PR head<br/>scripts/handover/chief-kit/go.sh"]
+    M["merge script checks CI, review state and the GO file itself<br/>then squash-merges the checked head<br/>scripts/handover/merge-on-green.sh"]
+    W["9 · Wrap — the worker<br/>records the merge, releases the queue lock, stops;<br/>the chief verifies the lock is free and closes the window"]
+
+    F --> D --> B --> C --> R
+    R -->|"findings"| B
+    R -->|"clean"| RD --> J
+    J -->|"yes"| JV --> G
+    J -->|"no"| G
+    G --> M --> W
+    G -.->|"a push after the GO needs a new one"| C
+```
 
 1. **File.** The work starts as a ticket in the tracker, driven through the
    local Jira CLI. Every commit and every pull request carries a ticket ID, so
@@ -153,6 +207,38 @@ transition that is dangerous is a script with its own refusal, not a convention.
 Nothing in the harness assumes the model will behave. The design bounds what a
 session can do, then asks what a mistaken, manipulated or merely long-running
 session could cost.
+
+```mermaid
+flowchart TD
+    subgraph STAGES["five independent stages — each sees what the others cannot"]
+        T1["1 · tool call<br/>sees the intent of one call<br/>.claude/settings.json<br/>marketplace/plugins/himmel-ops/hooks/hooks.json"]
+        T2["2 · commit<br/>sees the staged diff<br/>.pre-commit-config.yaml<br/>scripts/hooks/check-commit-msg.sh"]
+        T3["3 · push<br/>sees the whole range and the remote<br/>scripts/hooks/check-cr-before-push.sh"]
+        T4["4 · CI<br/>sees a clean machine<br/>.github/workflows/ci.yml"]
+        T5["5 · merge<br/>sees the CI result plus review state<br/>scripts/hooks/block-unresolved-cr-merge.sh<br/>scripts/handover/merge-on-green.sh"]
+        T1 --> T2 --> T3 --> T4 --> T5
+    end
+
+    subgraph AUTH["authority is separated, not shared"]
+        CHF["chief<br/>writes the GO file and mints the revision nonce<br/>scripts/handover/chief-kit/go.sh"]
+        JDG["judge<br/>writes one verdict, never its own GO<br/>scripts/hooks/guard-judge-writes.sh"]
+        WRK["worker<br/>writes its own branch, handover document and queue lock<br/>never widens its own scope<br/>scripts/handover/queue-lock.sh"]
+        CHF ~~~ JDG ~~~ WRK
+    end
+
+    subgraph FENCE["fenced inputs and outputs"]
+        SEC["secret reads blocked<br/>scripts/hooks/block-read-secrets.sh"]
+        EGR["data-egress matrix: which corpus may go<br/>to which provider for which purpose<br/>scripts/guardrails/egress-matrix.json"]
+        TRU["trust-path list, read from the default branch<br/>scripts/ci/ci-trust-paths.txt"]
+        SEC ~~~ EGR ~~~ TRU
+    end
+
+    CHF -->|"GO for one PR head"| T5
+    TRU -->|"a trust-path change needs a judge verdict"| T5
+    WRK -.->|"every action passes the stages"| T1
+    EGR -.->|"enforced by a hook"| T1
+    SEC -.->|"enforced by a hook"| T1
+```
 
 **Five independent stages.** A rule is checked where it is cheapest to catch:
 at the tool call, at commit, at push, in CI, and at merge. Each stage sees
@@ -223,12 +309,6 @@ off-switches are in [`configuration.md`](configuration.md).
 | **Always-on context stays small.** Cross-cutting frame-shaping rules live in the root instruction file; domain-local rules live in subtree files; the rest loads on demand. | Every token in the always-loaded surface is paid in every session and every subagent. | Knowledge has to be found by retrieval or by following a pointer, and the pointer layer has to be curated. |
 | **Observability is passive.** The exporter reads; it never writes a ledger, mutates state or starts or kills a process, and missing data stays missing. | A monitor that guesses is worse than none: a crashed session never writes its end record. | Liveness is inferred by the reader from what exists, so some states are reported as stalled rather than known. |
 | **Opt-in autonomy.** Initiative mode, arming, AFK (unattended) mode and the Telegram bridge are each off until turned on, with an off-switch each. | Each layer of autonomy is a deliberate choice, and a layer you did not enable cannot surprise you. | A fresh install does less than the full picture suggests, and the operator has to turn each layer on. |
-
-Agent teams are an example of a decision recorded as *parked*. The feature is
-experimental, its token cost scales with every active teammate, and nothing in
-the harness depends on it; the opt-in trigger is written down so the decision
-can be revisited rather than re-argued. See
-[`orchestration-patterns.md`](orchestration-patterns.md#8-agent-teams-decision-record).
 
 ---
 

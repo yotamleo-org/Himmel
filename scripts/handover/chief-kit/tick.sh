@@ -4122,6 +4122,7 @@ case "$fh" in ''|*[!0-9]*) fh='?' ;; esac
 case "$wk" in ''|*[!0-9]*) wk='?' ;; esac
 
 bank_status="$(bun "$REPO/scripts/lanes/usage-status.ts" 2>/dev/null | grep '^claudex ' | head -n 1)" || bank_status=""
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} bun "$REPO/scripts/telegram/codex-reset-alert.ts" </dev/null >/dev/null 2>&1 || true  # swallow-ok: the reset alert is an addition to the tick, never a gate
 codex_fh="$(printf '%s\n' "$bank_status" | sed -n 's/.*5h used=\([0-9][0-9.]*\)%.*/\1/p')"
 codex_wk="$(printf '%s\n' "$bank_status" | sed -n 's/.*weekly used=\([0-9][0-9.]*\)%.*/\1/p')"
 if [ -n "$codex_fh" ] || [ -n "$codex_wk" ]; then

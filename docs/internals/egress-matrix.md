@@ -72,7 +72,8 @@ Semantics.)*
   callers evaluate those operations with purpose `inference`. They are not
   new purpose IDs, and the evaluator does not translate literal `batch` or
   `eval` inputs. Those unknown purpose strings are denied. Extraction, training and
-  fine-tuning are not inference and stay closed on all four routes.
+  fine-tuning are not inference and stay closed on all four routes, except the
+  single Decision 1945 cell `himmel-code × google-colab × training` (below).
   Each allow is followed by a same-provider, `himmel-code`-only fallback deny
   before the existing public-code wildcard. Every other or unknown purpose
   is therefore denied for these four IDs; the global wildcard is unchanged.
@@ -93,6 +94,16 @@ Semantics.)*
   remote-file cleanup and live receipts remain separate work; these matrix
   cells do not provision keys, start sessions or prove that a launcher enforces
   the policy.
+- **Provider policy — Colab classifier training (Decision 1945, 2026-12-05).**
+  `training` is a registered purpose, and one plain `allow` cell,
+  `himmel-code × google-colab × training`, sits between the decision 1865
+  inference allow and the `himmel-code × google-colab × *` fallback deny. The
+  CR review ledger corpus is `himmel-code` (public repo rulings only). The
+  change is exactly one cell, deny to allow; every other corpus, provider and
+  purpose, including fine-tuning and extraction on Colab, keeps its verdict.
+  The matrix grants the route only: the CR exporter must still enforce the
+  per-claim secret scan and the published-commit check before any claim leaves
+  the machine.
 - **Provider policy — Google private corpora behind a station opt-in (decision
   1866, 2026-12-01).** Fifteen exact triples carry `"verdict": "conditional"`
   and `"grant": "egress.google_private_corpora_ok"`: `salus × inference` on

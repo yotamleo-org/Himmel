@@ -142,6 +142,10 @@ else
     printf 'TICKET: %s %s\n' "$KEY" "${STATUS:-UNKNOWN}"
 fi
 
+IN_NEXT=$(printf '%s\n' "$READY_OUT" | sed -n 's/^ *INTERACTION-NEXT: //p' | head -n 1)
+IN_WHY=$(printf '%s\n' "$READY_OUT" | sed -n 's/^\[[A-Z]*\] 19\. interaction[^:]*: //p' | head -n 1)
+[ -z "$IN_NEXT" ] || printf 'NEXT: interaction with main (%s) - run: %s\n' "${IN_WHY:-unknown}" "$IN_NEXT"
+
 case "$TRUST_OUT" in
     "hit "*)
         printf 'NEXT: trust-path hit (%s) - no plain GO. Dispatch the opus judge; on its GO verdict for this head run: bash scripts/handover/chief-kit/go.sh --trust-reviewed <judge qid>%s %s %s\n' \

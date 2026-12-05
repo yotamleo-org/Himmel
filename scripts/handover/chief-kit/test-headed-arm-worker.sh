@@ -1463,7 +1463,7 @@ contains "brief-preface: says to read /proc/pressure/memory before believing it"
 contains "brief-preface: says to read the cgroup memory.events before believing it" \
   "$prefacecontent17b" "memory.events"
 check "brief-preface: last section is the standing turn-ending instruction" \
-  "$(printf '%s\n' "$prefacecontent17b" | grep '^## ' | tail -1)" "## How your turns end"
+  "$(printf '%s\n' "$prefacecontent17b" | grep '^## ' | tail -1)" "## How your turns end here"
 contains "brief-preface: holding for GO stays a sanctioned stop" \
   "$prefacecontent17b" "holding for the chief's \`GO\` after \`READY\`"
 not_contains "brief-preface: does NOT carry the fixture's Contract line" \
@@ -1742,7 +1742,7 @@ check "repo-map: full launch exit 0" "$rc" "0"
 preface17b5="$d17b5/PROJ-9999-map.worker-preface.md"
 check "repo-map: the map is the preface's first line" "$(head -1 "$preface17b5" 2>/dev/null)" "# Repo map STUB"
 check "repo-map: the turn-ending section stays last" \
-  "$(grep '^## ' "$preface17b5" 2>/dev/null | tail -1)" "## How your turns end"
+  "$(grep '^## ' "$preface17b5" 2>/dev/null | tail -1)" "## How your turns end here"
 check "repo-map: built from the worker repo's graph with the WORKER_SESSION_REPO_MAP_TOKENS cap" \
   "$(cat "$d17b5/map-args" 2>/dev/null)" "--graph $tmp/repo17b5/graphify-out/graph.json --max-tokens 777"
 printf '#!/bin/sh\necho "repo-map: no graph" >&2\nexit 2\n' > "$d17b5/repo-map"
@@ -2149,8 +2149,8 @@ const [dir, profilePreface] = process.argv.slice(2);
 const preface = `${dir}/HIMMEL-composed.worker-preface.md`;
 const claudexPreface = profilePreface.replace('worker-preface.md', 'worker-preface-claudex.md');
 assert.strictEqual(fs.readFileSync(preface, 'utf8'),
-  fs.readFileSync(profilePreface, 'utf8').replace('\n', '\n\nWorker launch: effort=high model=gpt-6.1-sol\n') +
-  fs.readFileSync(claudexPreface, 'utf8'));
+  fs.readFileSync(profilePreface, 'utf8') + fs.readFileSync(claudexPreface, 'utf8') +
+  '\nWorker launch: effort=high model=gpt-6.1-sol\n');
 assert.deepStrictEqual(fs.readFileSync(`${dir}/args`, 'utf8').trimEnd().split('\n'), [
   '--settings', `${dir}/HIMMEL-composed.leg-settings.json`,
   '--append-system-prompt-file', preface,
@@ -3068,6 +3068,90 @@ contains "55 R3 the composed preface says to search with Grep/Glob when the tool
   "when your tools list them, else \`git grep\`/\`git ls-files\`"
 not_contains "55 R3 the composed preface no longer bans Grep/Glob" "$prefacecontent55" "no Grep/Glob"
 not_contains "55 R4 the composed preface no longer says to probe context fill" "$prefacecontent55" "Probe context fill"
+
+pfdocs56="$HERE/../../../docs/handover"
+pf56() {
+  local tag="$1" effort="$2" model="$3" wrap="$4" args="$5" d n
+  d="$tmp/c56-$tag"; n="PROJ-9956-$tag"
+  mk_launch_stubs "$d" "$n"
+  WORKER_SESSION_EFFORT="$effort" RUN_WORKER_ARGS="$args" RUN_WORKER_WRAP="$wrap" \
+    run_worker "$d" "$himmel17g" "$n" "$model" >/dev/null 2>&1 || true
+  wait_record "$d" || true
+  printf '%s' "$d/$n.worker-preface.md"
+}
+ds56="$tmp/ds56-stub"; printf '#!/bin/sh\nexport ANTHROPIC_MODEL=ds56-model\nexit 0\n' > "$ds56"; chmod 755 "$ds56"
+p56_native="$(pf56 nat-hi high claude-sonnet-5 "" "--profile worker-impl")"
+p56_native_lo="$(pf56 nat-lo low claude-sonnet-5 "" "--profile worker-impl")"
+p56_claudex="$(pf56 cx-hi high "" "env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" "--lane claudex --profile worker-impl")"
+p56_claudex_lo="$(pf56 cx-lo low "" "env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" "--lane claudex --profile worker-impl")"
+p56_ds="$(pf56 ds-hi high "" "env HEADED_ARM_WORKER_DEEPSEEK_BIN=$ds56" "--lane deepseek --profile worker-impl")"
+p56_or="$(pf56 or-hi high "" "env HEADED_ARM_WORKER_OPENROUTER_BIN=$HERE/../../claude-openrouter" "--lane openrouter --profile worker-impl")"
+p56_or_lo="$(pf56 or-lo low "" "env HEADED_ARM_WORKER_OPENROUTER_BIN=$HERE/../../claude-openrouter" "--lane openrouter --profile worker-impl")"
+d56j="$tmp/c56-judge"; ROLE_DOC="$doc_tier_judge" role_launch "$d56j" "PROJ-9956-judge" "$himmel17g" "" --judge
+p56_judge="$d56j/PROJ-9956-judge.worker-preface.md"
+
+exp56() {
+  local out="$1" role="$2" block="$3" got="$4"
+  { cat "$role" ${block:+"$block"}; printf '\n%s\n' "$(tail -n 1 "$got")"; } > "$out"
+}
+for row56 in "native:$p56_native:worker-preface-native.md" "claudex:$p56_claudex:worker-preface-claudex.md" \
+             "deepseek:$p56_ds:worker-preface-claudex.md" "openrouter:$p56_or:worker-preface-openrouter.md"; do
+  l56="${row56%%:*}"; rest56="${row56#*:}"; got56="${rest56%%:*}"; blk56="${rest56#*:}"
+  exp56 "$tmp/exp56-$l56" "$pfdocs56/worker-preface.md" "$pfdocs56/$blk56" "$got56"
+  check "56 R14 $l56 worker preface is core + one block + blank line + launch line, byte for byte" \
+    "$(cmp -s "$tmp/exp56-$l56" "$got56" && echo same || echo differs)" "same"
+  check "56 R14 $l56 last line is the Worker launch line" "$(tail -n 1 "$got56" | grep -c '^Worker launch: effort=.* model=.*$')" "1"
+  for other56 in "# Native coordination" "# Claudex coordination" "# OpenRouter coordination"; do
+    want56=0; case "$other56:$blk56" in
+      "# Native coordination:worker-preface-native.md"|"# Claudex coordination:worker-preface-claudex.md"|"# OpenRouter coordination:worker-preface-openrouter.md") want56=1 ;;
+    esac
+    check "56 R14 $l56 holds $other56 exactly when it is its block ($want56)" "$(grep -c -x -F "$other56" "$got56")" "$want56"
+  done
+  contains "56 C7 $l56 names SUCCESSION accepted:" "$(cat "$got56")" "SUCCESSION accepted:"
+  contains "56 C7 $l56 names worker-sections/succession.md" "$(cat "$got56")" "worker-sections/succession.md"
+  check "56 C2 $l56 marker bullets are the core's, byte for byte" \
+    "$(diff <(sed -n '23,35p;38,43p' "$got56") <(sed -n '23,35p;38,43p' "$pfdocs56/worker-preface.md") >/dev/null && echo same || echo differs)" "same"
+done
+pair56() {
+  local l="$1" a="$2" b="$3"
+  check "56 R2 $l same-profile launches differ only in the last line" \
+    "$(cmp -s <(head -n -1 "$a") <(head -n -1 "$b") && echo same || echo differs)" "same"
+  check "56 R2 $l the two last lines are the two Worker launch lines" \
+    "$(tail -n 1 "$a" | sed 's/ model=.*//'),$(tail -n 1 "$b" | sed 's/ model=.*//')" "Worker launch: effort=high,Worker launch: effort=low"
+}
+pair56 native "$p56_native" "$p56_native_lo"
+pair56 claudex "$p56_claudex" "$p56_claudex_lo"
+pair56 openrouter "$p56_or" "$p56_or_lo"
+
+sm56() { grep -E 'SendMessage|ListAgents' "$1" | sort; }
+check "56 R1 claudex: the SendMessage/ListAgents lines are the claudex block's own" \
+  "$(sm56 "$p56_claudex" | cmp -s - <(sm56 "$pfdocs56/worker-preface-claudex.md") && echo same || echo differs)" "same"
+check "56 R1b openrouter: the SendMessage/ListAgents lines are the openrouter block's own" \
+  "$(sm56 "$p56_or" | cmp -s - <(sm56 "$pfdocs56/worker-preface-openrouter.md") && echo same || echo differs)" "same"
+check "56 R1c deepseek: the SendMessage/ListAgents lines are the claudex block's own" \
+  "$(sm56 "$p56_ds" | cmp -s - <(sm56 "$pfdocs56/worker-preface-claudex.md") && echo same || echo differs)" "same"
+
+check "56 R10 the core holds none of the channel or lane words" \
+  "$(grep -c -E 'SendMessage|ListAgents|run_in_background|Monitor|git fetch|pull --ff-only|Merge-forward|then hold, no nudge|overrides' "$pfdocs56/worker-preface.md")" "0"
+rc=0; bash "$HERE/../../ci/check-doc-byte-budgets.sh" docs/handover/worker-preface-native.md >/dev/null 2>&1 || rc=$?
+check "56 R5 the native block has a byte budget row" "$rc" "0"
+rowmax56() { bash "$HERE/../../ci/check-doc-byte-budgets.sh" "docs/handover/$1" 2>&1 | sed -n 's/.* <= \([0-9][0-9]*\)$/\1/p'; }
+size56() { printf '%s' "$(( $(wc -c < "$1") - $(tail -n 1 "$1" | wc -c) - 1 ))"; } # read-sink-ok: only called with this test's own composed prompt files under $tmp
+check "56 R9 composed native is within core + native rows" \
+  "$([ "$(size56 "$p56_native")" -le "$(( $(rowmax56 worker-preface.md) + $(rowmax56 worker-preface-native.md) ))" ] && echo within || echo over)" "within"
+check "56 R9 composed claudex is within core + claudex rows" \
+  "$([ "$(size56 "$p56_claudex")" -le "$(( $(rowmax56 worker-preface.md) + $(rowmax56 worker-preface-claudex.md) ))" ] && echo within || echo over)" "within"
+check "56 R9 composed openrouter is within core + openrouter rows" \
+  "$([ "$(size56 "$p56_or")" -le "$(( $(rowmax56 worker-preface.md) + $(rowmax56 worker-preface-openrouter.md) ))" ] && echo within || echo over)" "within"
+
+check "56 R14 judge preface is the role preface, a blank line and the launch line" \
+  "$({ cat "$pfdocs56/judge-preface.md"; printf '\n%s\n' "$(tail -n 1 "$p56_judge")"; } | cmp -s - "$p56_judge" && echo same || echo differs)" "same"
+check "56 R14 judge last line is the Worker launch line" "$(tail -n 1 "$p56_judge" | grep -c '^Worker launch: effort=.* model=.*$')" "1"
+check "56 C3 judge preface holds no channel block" \
+  "$(grep -c -E '^# (Native|Claudex|OpenRouter) coordination$' "$p56_judge")" "0"
+for t56 in SendMessage ListAgents "S1 relay" "SUCCESSION accepted:"; do
+  contains "56 C1 composed native worker has $t56" "$(cat "$p56_native")" "$t56"
+done
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-headed-arm-worker.sh"
