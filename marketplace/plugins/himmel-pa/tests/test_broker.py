@@ -441,6 +441,33 @@ class RecordTests(BrokerCase):
         self.assertTrue(proc.stdout.closed)
         self.assertFalse(reader.is_alive())
 
+    def test_a_failed_reattestation_stops_startup(self):
+        class Stub:
+            def __init__(self, answer):
+                self.answer = answer
+
+            def request(self, verb, **fields):
+                if isinstance(self.answer, Exception):
+                    raise self.answer
+                return self.answer
+
+            def close(self):
+                pass
+
+        broker = self.world.make_broker()
+        self.brokers.append(broker)
+        for answer in [{"refuse": True, "reason": "unavailable"}, {}, {"pairs": "x"}, {"pairs": [], "refuse": True}, broker_module.ResolverError("no answer")]:
+            broker._resolver = Stub(answer)
+            with self.assertRaises(broker_module.BrokerRefused) as caught:
+                broker.startup()
+            self.assertEqual(str(caught.exception), "reattest-unavailable")
+        self.assertEqual(broker.records, {})
+        broker._resolver = Stub({"pairs": []})
+        broker.startup()
+        broker._resolver = Stub({"pairs": [{"pid": 7, "procStart": 8, "threadId": "t"}]})
+        broker.startup()
+        self.assertIn((7, "8"), broker.records)
+
     def test_r53_start_frame_gates(self):
         broker, path = self.serve()
         self.assertEqual(self.start_peer(path, ["/usr/bin/other", "claude"])["reason"], "wrapper-mismatch")

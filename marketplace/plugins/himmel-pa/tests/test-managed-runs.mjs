@@ -12,6 +12,7 @@ import { OWNER_UID, SRC, makeRun, makeWorld, sleep, standardWorld } from './fixt
 const mr = await import(`${SRC}managed-runs.mjs`);
 const { managedPaths } = await import(`${SRC}paths.mjs`);
 const { serve } = await import(`${SRC}resolver.mjs`);
+const { serveShim } = await import(`${SRC}shim.mjs`);
 const HARNESS = join(dirname(fileURLToPath(import.meta.url)), 'writer-harness.mjs');
 
 const ROW_KEYS = ['runId', 'role', 'logicalName', 'generation', 'predecessorRunId', 'parentRunId', 't3', 'provider', 'lastProcess', 'state', 'stateReason', 'registeredAt', 'updatedAt'].sort();
@@ -650,4 +651,95 @@ test('G1 the resolver answers a JSON null line as an invalid frame and keeps ser
   const lines = text.trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual(lines[0], { id: null, answer: { refuse: true, reason: 'frame-invalid' } });
   assert.deepEqual(lines[1], { id: 7, answer: { refuse: true, reason: 'unknown-verb' } });
+});
+
+test('R64 a thread claim from another host fences nothing, in the resolver and in the applier', async () => {
+  const otherHost = { hostId: 'host-2', projectId: 'p', threadId: 'thread-run-1' };
+  const seen = standardWorld({ runs: { 'run-1': makeRun('run-1', { t3: otherHost, provider: { kind: 'claude', instanceId: 'i', conversationId: 'conv-else' } }) } });
+  try {
+    await expectRefusal(seen, undefined, 'not-registered');
+  } finally {
+    seen.world.cleanup();
+  }
+  const applier = await forgerWorld({ chiefLive: false });
+  try {
+    applier.world.setRegistry({ 'run-1': makeRun('run-1', { t3: otherHost }) });
+    const before = applier.world.hashes();
+    const result = await mr.applyProposal({ kind: 'fence', runId: 'run-1', reason: 'conversation-changed' }, applier.sources());
+    assert.equal(result.reason, 'evidence-contradicts');
+    assert.deepEqual(applier.world.hashes(), before);
+  } finally {
+    applier.world.cleanup();
+  }
+});
+
+test('R10 a session record from an earlier life of the same pid does not make the live caller shared', async () => {
+  const sw = standardWorld();
+  try {
+    sw.world.addSession({ pid: 200, sessionId: 'conv-old', procStart: 1999, file: 'old.json' });
+    assert.equal((await mr.resolveRun(sw.evidence(), sw.sources())).accept, true);
+  } finally {
+    sw.world.cleanup();
+  }
+});
+
+test('R64 a holder that starts while the claimants are attested still vetoes the fence', async () => {
+  const sw = await forgerWorld({ chiefLive: false });
+  try {
+    let started = false;
+    const base = sw.sources().attest;
+    const sources = sw.sources({
+      attest: async (pid, start) => {
+        if (!started) {
+          started = true;
+          addResumer(sw, 230, 'conv-run-1');
+        }
+        return base(pid, start);
+      },
+    });
+    const before = sw.world.hashes();
+    const result = await mr.applyProposal({ kind: 'fence', runId: 'run-1', reason: 'conversation-changed' }, sources);
+    assert.equal(started, true);
+    assert.equal(result.reason, 'evidence-contradicts');
+    assert.deepEqual(sw.world.hashes(), before);
+  } finally {
+    sw.world.cleanup();
+  }
+});
+
+test('R55 an unfence or confirm drops when a second resumer starts while the lock is held', async () => {
+  const sw = standardWorld();
+  try {
+    fenceFixture(sw, 'two-resumers');
+    const before = sw.world.hashes();
+    const result = await mr.unfence('run-1', sw.sources({ afterRead: () => addResumer(sw, 210, 'conv-run-1') }));
+    assert.equal(result.reason, 'evidence-contradicts');
+    assert.deepEqual(sw.world.hashes(), before);
+  } finally {
+    sw.world.cleanup();
+  }
+  const pending = standardWorld({ runs: { 'run-1': makeRun('run-1', { state: 'pending' }) } });
+  try {
+    const before = pending.world.hashes();
+    const result = await mr.confirm('run-1', pending.sources({ afterRead: () => addResumer(pending, 210, 'conv-run-1') }));
+    assert.equal(result.reason, 'evidence-contradicts');
+    assert.deepEqual(pending.world.hashes(), before);
+  } finally {
+    pending.world.cleanup();
+  }
+});
+
+test('the shim echoes a protocol version only when it supports it', async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let text = '';
+  output.on('data', (chunk) => { text += chunk; });
+  const done = serveShim(input, output, { socketPath: null });
+  input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '1999-01-01' } })}\n`);
+  input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2025-03-26' } })}\n`);
+  input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'initialize', params: {} })}\n`);
+  input.end();
+  await done;
+  const versions = text.trim().split('\n').map((line) => JSON.parse(line).result.protocolVersion);
+  assert.deepEqual(versions, ['2025-06-18', '2025-03-26', '2025-06-18']);
 });

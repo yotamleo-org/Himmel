@@ -42,6 +42,8 @@ export function frameRequest(socketPath, payload, timeoutMs = 5000) {
   });
 }
 
+const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+
 const TOOL = {
   name: 'whoami',
   description: 'Ask the himmel-pa broker which registered run this session is.',
@@ -63,7 +65,8 @@ export function serveShim(input, output, { socketPath = defaultSocketPath() } = 
     if (message === null || typeof message !== 'object' || Array.isArray(message)) return fail(null, -32600, 'invalid request');
     const { id, method, params } = message;
     if (method === 'initialize') {
-      reply(id, { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'himmel-pa', version: '0.0.0' } });
+      const asked = params?.protocolVersion;
+      reply(id, { protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: {} }, serverInfo: { name: 'himmel-pa', version: '0.0.0' } });
     } else if (method === 'ping') {
       reply(id, {});
     } else if (method === 'tools/list') {

@@ -181,9 +181,15 @@ class Broker:
         return path
 
     def startup(self):
-        answer = self.resolver().request("reattest")
+        try:
+            answer = self.resolver().request("reattest")
+        except ResolverError as error:
+            raise BrokerRefused("reattest-unavailable") from error
+        pairs = answer.get("pairs") if isinstance(answer, dict) and "refuse" not in answer else None
+        if not isinstance(pairs, list):
+            raise BrokerRefused("reattest-unavailable")
         with self._lock:
-            for pair in answer.get("pairs", []):
+            for pair in pairs:
                 self.records[(pair["pid"], str(pair["procStart"]))] = {
                     "nonce": secrets.token_hex(16),
                     "threadId": pair.get("threadId"),
@@ -194,13 +200,13 @@ class Broker:
         if not self.platform.startswith("linux"):
             raise BrokerRefused("unsupported-platform")
         path = self._prepare_runtime_dir()
+        self.startup()
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         server.bind(path)
         os.chmod(path, 0o600)
         server.listen(64)
         server.settimeout(0.25)
         self._server = server
-        self.startup()
         while not self._stop.is_set():
             try:
                 conn, _ = server.accept()

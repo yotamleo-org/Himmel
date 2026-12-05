@@ -32,15 +32,30 @@ snapshot() {
 BEFORE_REAL="$(snapshot)"
 
 entry_check() {
-  local file="$1" runner="$2" out rc line
+  local file="$1" runner="$2" out rc line pid waited timedout=0
   rm -rf "${WORK:?}/home" "${WORK:?}/run" "${WORK:?}/stdin"
   mkdir -p "$WORK/home" "$WORK/run"
   mkfifo "$WORK/stdin"
   exec 7<>"$WORK/stdin"
   printf 'sentinel\n' >&7
-  out="$(HOME="$WORK/home" XDG_RUNTIME_DIR="$WORK/run" "$runner" "$file" <&7 2>&1)"
+  HOME="$WORK/home" XDG_RUNTIME_DIR="$WORK/run" "$runner" "$file" <&7 >"$WORK/entry.out" 2>&1 &
+  pid=$!
+  waited=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge 50 ]; then
+      kill "$pid" 2>/dev/null
+      timedout=1
+      fail "R44 $file did not exit within 10 seconds"
+      break
+    fi
+    sleep 0.2
+    waited=$((waited + 1))
+  done
+  wait "$pid" 2>/dev/null
   rc=$?
-  [ "$rc" -eq 0 ] || fail "R44 $file exited $rc"
+  out="$(cat "$WORK/entry.out")"
+  rm -f "$WORK/entry.out"
+  [ "$timedout" -eq 1 ] || [ "$rc" -eq 0 ] || fail "R44 $file exited $rc"
   [ -z "$out" ] || fail "R44 $file printed output"
   line=""
   read -r -t 2 -u 7 line || true

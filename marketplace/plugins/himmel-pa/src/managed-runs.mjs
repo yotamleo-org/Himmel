@@ -215,8 +215,7 @@ function findRun(registry, conv, threadId, server) {
   }
   if (byConv.length > 0) return { run: byConv[0], retired: true };
   if (threadId === null || threadId === undefined) return {};
-  let byThread = nonRetired(runs).filter((run) => run.t3?.threadId === threadId);
-  if (byThread.length > 1) byThread = byThread.filter((run) => run.t3?.hostId === server.hostId);
+  const byThread = nonRetired(runs).filter((run) => run.t3?.threadId === threadId && run.t3?.hostId === server.hostId);
   if (byThread.length > 1) return { ambiguous: true };
   return byThread.length === 1 ? { run: byThread[0], byConversation: false } : {};
 }
@@ -245,7 +244,7 @@ async function judgeProvider(P, sources, mode) {
   const argvIds = [...new Set(conversationFlags(argv))];
   const allSessions = listSessions(sources.sessionsDir, fs);
   if (allSessions === null) return refuse('inconclusive');
-  const records = allSessions.filter((record) => record.pid === P.pid);
+  const records = allSessions.filter((record) => record.pid === P.pid && record.procStart === stat.procStart);
   const recordIds = [...new Set(records.map((record) => record.sessionId))];
   if (argvIds.length > 1 || recordIds.length > 1) return refuse('shared-process');
   const session = records.find((record) => record.procStart === stat.procStart);
@@ -379,6 +378,8 @@ async function collect(kind, runId, reason, sources) {
     if (verdict.reason === 'broker-unavailable') return refuse('broker-unavailable');
     if (verdict.ok && verdict.run.runId === runId) return refuse('evidence-contradicts');
   }
+  const server = t3Server(sources);
+  if (server === null || server.hostId !== run.t3?.hostId) return refuse('evidence-contradicts');
   const claimants = [];
   for (const record of sessions.filter((other) => other.sessionId !== conv)) {
     if (providerKind(sources.procRoot, record.pid, fs) !== 'claude') continue;
@@ -387,6 +388,13 @@ async function collect(kind, runId, reason, sources) {
     if (answer.held === true && answer.threadId === run.t3?.threadId) claimants.push(processOf(record));
   }
   if (claimants.length === 0) return refuse('evidence-contradicts');
+  const fresh = listSessions(sources.sessionsDir, fs);
+  if (fresh === null) return refuse('inconclusive');
+  for (const record of fresh.filter((other) => other.sessionId === conv && isLive(sources, other))) {
+    const verdict = await judgeProvider(processOf(record), sources, 'holder');
+    if (verdict.reason === 'broker-unavailable') return refuse('broker-unavailable');
+    if (verdict.ok && verdict.run.runId === runId) return refuse('evidence-contradicts');
+  }
   return { evidence: { processes: claimants } };
 }
 
@@ -432,6 +440,15 @@ async function write(kind, runId, reason, sources) {
     await sources.afterRead?.();
     const run = registry.data.runs[runId];
     if (!run) return refuse('not-registered');
+    if (kind === 'unfence' || kind === 'confirm') {
+      const again = listSessions(sources.sessionsDir, fs);
+      if (again === null) return refuse('inconclusive');
+      const live = again.filter((record) => record.sessionId === run.provider.conversationId && isLive(sources, record));
+      const only = gathered.session;
+      if (live.length !== 1 || live[0].pid !== only.pid || live[0].procStart !== only.procStart) {
+        return refuse('evidence-contradicts');
+      }
+    }
     const verdict = decide(kind, reason, run);
     if (verdict.refuse || verdict.noop) return verdict;
     const at = new Date().toISOString();
