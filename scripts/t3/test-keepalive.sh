@@ -25,6 +25,7 @@ cat > "$T/list.json" <<JSON
 [{"threadId":"t1","title":"Manage T3 Code Sync","status":"idle","settled":true,"settledAt":"$NOW"}]
 JSON
 export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LIST="$T/list.json" STUB_LOG="$T/log"
+export T3_SEND_LEDGER="$T/send-ledger.jsonl" T3_SEND_LOCKDIR="$T/send-locks"
 export T3_KEEPALIVE_POLL=1
 
 W="$T/sub/cochief.wake"

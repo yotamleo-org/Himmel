@@ -173,6 +173,29 @@ main-linux=<run> <sha8> <conclusion>   main-macos=<run> <sha8> <conclusion>
 Verify the newest run and its head sha before relaying "main red" from a handoff: the
 red a reader sees may be a macOS run, or a Linux run at an older head.
 
+## Shadow aggregate gates
+
+Two checks report beside the 19 required contexts and are not required yet.
+
+- `ci-gate` is the last job of `ci.yml`. It needs every required `ci.yml` job and
+  runs whatever they did. It is green when each required job succeeded and no
+  optional job (`plan`, `ci-quick`, the two sentinels, `plugin-version-bump`)
+  failed, was cancelled or is missing from its needs.
+- `pr-policy-gate` is the one job of `pr-policy.yml`: PR title lint, code-owner
+  review and the live-base plugin version bump, on every pull_request type and on
+  review events. No step is gated on the event, so a review-event run cannot report
+  green past a red pull_request run. Every checker runs from the base tip, never the
+  PR checkout, and the title is read live.
+
+`scripts/ci/test-ci-gate.sh` holds both: a `ci.yml` job that is neither gated by
+`ci-gate` nor excluded fails it, and so does a legacy required context that
+`ci-gate` or `pr-policy-gate` does not cover.
+
+Ruleset 17745842 still requires the legacy contexts, and the `fail-fast-*` twins and
+`ci-quick` sentinels stay until it changes. Operator step: after 20 pull requests
+where both gates agreed with every legacy context, require only `ci-gate` and
+`pr-policy-gate`. Neither gate arms auto-merge or replaces the exact-head GO.
+
 ## Measuring the ship loop
 
 `python3 -I scripts/ci/ship-loop-measure.py --window <from>..<to> --prs <ranges> --tsv <file>`

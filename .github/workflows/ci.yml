@@ -2673,6 +2673,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/shell-extended-nightly-issue.sh 1 "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
+  ci-gate:
+    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, leak-classes, lint, node-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every required job succeeded and no other job failed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites leak-classes lint node-suites secret-scan security-scan shell-unit unchecked-mktemp-range
+          OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan plugin-version-bump
+        run: |
+          rc=0
+          for job in $REQUIRED $OPTIONAL; do
+            result="$(jq -r --arg job "$job" '.[$job].result // "missing"' <<< "$NEEDS_JSON")"
+            case " $OPTIONAL " in
+              *" $job "*) [ "$result" = success ] || [ "$result" = skipped ] || { echo "::error::$job is $result"; rc=1; } ;;
+              *) [ "$result" = success ] || { echo "::error::$job is $result"; rc=1; } ;;
+            esac
+          done
+          exit "$rc"
+
   # The full guard-corpus replay (every row in a fresh bwrap
   # sandbox) takes ~143 min on a CI runner (1407s local x ~6; unmeasured here
   # until the first nightly), far past the 60-min shell-unit-shard cap, so it
