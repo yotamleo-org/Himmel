@@ -82,6 +82,34 @@ J="$WORK/inbox/none.md"; : > "$J"
 bash "$RB" check "$J" >/dev/null 2>&1; rc=$?
 check "check passes on an inbox with no marks" 0 "$rc"
 
+G="$WORK/inbox/gate.md"; : > "$G"
+bash "$RB" scan "$G" 0 "$line" >/dev/null
+gate() { env -u HIMMEL_CHIEF_INBOX -u CHIEF_NAME "$@"; }
+gate bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate is a no-op (rc 0) when no chief inbox resolves" 0 "$rc"
+gate bash "$RB" gate --inbox "$G" >/dev/null 2>"$WORK/err"; rc=$?
+check "gate --inbox refuses (rc 3) while a mark is open" 3 "$rc"
+check "the gate refusal names the read-back" 1 "$(grep -c 'read-back owed.*rb=1' "$WORK/err")"
+gate env HIMMEL_CHIEF_INBOX="$G" bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate reads HIMMEL_CHIEF_INBOX" 3 "$rc"
+mkdir -p "$WORK/bridge/consoles"
+cp "$G" "$WORK/bridge/consoles/neon.md"; cp "$G.readback" "$WORK/bridge/consoles/neon.md.readback"
+gate env CHIEF_NAME=neon BRIDGE_ROOT="$WORK/bridge" bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate resolves <bridge root>/consoles/<CHIEF_NAME>.md" 3 "$rc"
+gate env CHIEF_NAME=quiet BRIDGE_ROOT="$WORK/bridge" bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate passes when that chief's inbox has no marks" 0 "$rc"
+gate env CHIEF_NAME=../neon BRIDGE_ROOT="$WORK/bridge" bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate refuses (rc 3) when CHIEF_NAME names no inbox" 3 "$rc"
+gate env HIMMEL_CHIEF_INBOX="$WORK/bridge/consoles/neon.md" CHIEF_NAME=quiet BRIDGE_ROOT="$WORK/bridge" bash "$RB" gate --inbox "$WORK/inbox/none.md" >/dev/null 2>&1; rc=$?
+check "gate --inbox wins over the env" 0 "$rc"
+gate env HIMMEL_CHIEF_INBOX="$G" CHIEF_NAME=quiet BRIDGE_ROOT="$WORK/bridge" bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate HIMMEL_CHIEF_INBOX wins over CHIEF_NAME" 3 "$rc"
+bash "$RB" confirm "$G" 1 --words "no" >/dev/null
+gate bash "$RB" gate --inbox "$G" >/dev/null 2>&1; rc=$?
+check "gate passes once the mark is confirmed" 0 "$rc"
+gate bash "$RB" gate --inbox >/dev/null 2>&1; rc=$?
+check "gate --inbox with no path is a usage error" 2 "$rc"
+
 if [ "$fails" -ne 0 ]; then
     printf '%d FAILED\n' "$fails"
     exit 1
