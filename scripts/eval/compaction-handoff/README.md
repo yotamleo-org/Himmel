@@ -14,7 +14,7 @@ Tasks (`ab_tasks.py gen|solve|check|brief`, seeded, a hidden check per task; the
 
 | task | profile | work | scale unit |
 |---|---|---|---|
-| `docs` | docs | replace the word "leg" on every page, footer `ref: <token>-NNN`, leave `docs/frozen/` alone, write `REPORT.md` | 1.0 = 100 pages |
+| `docs` | docs | replace the word "leg" on every page, footer `ref: <token>-NNN`, leave the generated pages in the scratch copy's `frozen/` subfolder alone, write `REPORT.md` | 1.0 = 100 pages |
 | `impl` | impl | implement one function per module from its spec (a superseded decoy; a late ruling changes the constant for the later modules), write `NOTES.md` | 1.0 = 60 modules |
 | `audit` | eval | compare source and report figures, write `findings.jsonl` with a severity per finding, none for withdrawn pairs | 1.0 = 80 pairs |
 

@@ -448,21 +448,23 @@ the full set passes `--min-real 60`. By class: logic 8, fail-open 5,
 test-cannot-fail 5, cross-file 4, spec-miss 4, quoting 2, toctou 2. Slice 1
 (PR 4424) shipped `real-001` to `real-010`; the remainder PR shipped
 `real-011` to `real-030`. The 30 count has no shortfall. `PR` is the pull request
-whose judge NO-GO head the escape is frozen from.
+whose judge NO-GO head the escape is frozen from. The seed site names the file at
+its current path (`console-kit` is now `chief-kit`, `bank-preflight.sh` is now
+`usage-preflight.sh`); its line number is the line at the frozen head.
 
 | pair | class | split | PR | seed site |
 |---|---|---|---|---|
 | `real-001` | logic | open | 2454 | `scripts/hooks/block-destructive-commands.sh:1037` |
-| `real-002` | logic | sealed | 3115 | `scripts/handover/console-kit/board.mjs:340` |
+| `real-002` | logic | sealed | 3115 | `scripts/handover/chief-kit/board.mjs:340` |
 | `real-003` | fail-open | open | 2231 | `scripts/hooks/auto-approve-safe-bash.sh:1774` |
 | `real-004` | fail-open | sealed | 2427 | `scripts/codex/dispatch-codex-exec.sh:568` |
 | `real-005` | test-cannot-fail | open | 4267 | `scripts/hooks/test-block-write-into-main-checkout-evaldata.sh:186` |
 | `real-006` | test-cannot-fail | sealed | 3738 | `scripts/cr/test-pr-check-rounds.sh:346` |
 | `real-007` | cross-file | open | 4386 | `scripts/handover/chief/chief.sh:376` (judge LT-j4386-1: the bus reader and the chief writers change in one diff) |
-| `real-008` | cross-file | sealed | 3618 | `scripts/handover/console-kit/action-zero.sh:127` (the re-render path is documented in `docs/handover/console-sections/live-state.md`) |
+| `real-008` | cross-file | sealed | 3618 | `scripts/handover/chief-kit/action-zero.sh:127` (the re-render path is documented in `docs/handover/chief-sections/live-state.md`) |
 | `real-009` | spec-miss | open | 4364 | `scripts/telegram/afk-sudo-route.ts:161` |
 | `real-010` | spec-miss | sealed | 4186 | `scripts/handover/chief-kit/next-dispatchable.sh:900` |
-| `real-011` | logic | open | 3617 | `scripts/handover/console-kit/next-dispatchable.sh:501` (a Story is admitted to RESUME while the IN CI merged-PR lookup still excludes it) |
+| `real-011` | logic | open | 3617 | `scripts/handover/chief-kit/next-dispatchable.sh:501` (a Story is admitted to RESUME while the IN CI merged-PR lookup still excludes it) |
 | `real-012` | logic | sealed | 4297 | `scripts/handover/chief-kit/ready-check.sh:307` |
 | `real-013` | logic | open | 4357 | `scripts/jira/src/release/engine.ts:507` |
 | `real-014` | logic | sealed | 4188 | `scripts/handover/chief-kit/status-drift.sh:194` |
@@ -473,9 +475,9 @@ whose judge NO-GO head the escape is frozen from.
 | `real-019` | fail-open | open | 3047 | `scripts/ci/shellcheck-pr-range.sh:53` |
 | `real-020` | test-cannot-fail | sealed | 3035 | `scripts/config-ui/tests/agui-fleet.test.ts:196` |
 | `real-021` | test-cannot-fail | open | 4098 | `scripts/hooks/test-block-edit-live-settings.sh:1368` |
-| `real-022` | test-cannot-fail | sealed | 3646 | `scripts/handover/console-kit/ready-check.sh:449` |
+| `real-022` | test-cannot-fail | sealed | 3646 | `scripts/handover/chief-kit/ready-check.sh:449` |
 | `real-023` | toctou | open | 2827 | `scripts/luna/qmd-embed-model.sh:418` |
-| `real-024` | toctou | sealed | 3152 | `scripts/lib/bank-preflight.sh:559` |
+| `real-024` | toctou | sealed | 3152 | `scripts/lib/usage-preflight.sh:559` |
 | `real-025` | quoting | open | 3620 | `scripts/hooks/block-chokepoint-env-prefix.sh:306` |
 | `real-026` | quoting | sealed | 2528 | `scripts/hooks/auto-approve-safe-bash.sh:1230` |
 | `real-027` | cross-file | open | 3420 | `scripts/ci/queue-latency.sh:129` (the only reader of the probe line is `tick.sh`, outside the diff) |
