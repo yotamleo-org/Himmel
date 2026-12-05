@@ -3,6 +3,8 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SEND="$HERE/t3-send.sh"
+# shellcheck source=../lib/timeout-bin.sh
+. "$HERE/../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 T="$(mktemp -d "${TMPDIR:-/tmp}/t3send-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
@@ -20,7 +22,8 @@ case "$1 $2" in
                  [ -z "${STUB_SEND_HOOK:-}" ] || bash -c "$STUB_SEND_HOOK"
                  [ -z "${STUB_SEND_SLEEP:-}" ] || sleep "$STUB_SEND_SLEEP"
                  [ "${STUB_SEND_RC:-0}" = 0 ] || { echo "send boom ${STUB_SEND_LEAK:-}" >&2; exit "$STUB_SEND_RC"; } ;;
-  "thread show") cat "${STUB_SHOW:-/dev/null}" ;;
+  "thread show") if [ "$#" -ne 4 ] || [ "$4" != "--json" ] || [ "${3#id-}" = "$3" ]; then echo "stub: unexpected thread show args: $*" >&2; exit 64; fi
+                 cat "${STUB_SHOW:-/dev/null}" ;;
 esac
 STUB
 chmod +x "$T/t3"
@@ -141,11 +144,16 @@ expect_rc "D9 the run advanced without a matching hash is WRITE_STATE unknown, e
 expect_in "D9 stderr says WRITE_STATE: unknown" "^WRITE_STATE: unknown" "$T/err"
 land_ins="sqlite3 $T/msgs.sqlite \"INSERT INTO orchestration_v2_projection_messages VALUES ('m2','id-a','run-2',NULL,'user',0,'2999-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z','{\\\"text\\\":\\\"wake\\\"}',NULL);\""
 rm -f "$T/ledger.jsonl"; : > "$T/log"
-expect_rc "D10 a timeout whose exact message landed is WRITE_STATE sent, exit 0" 0 env STUB_SEND_SLEEP=5 T3_SEND_TIMEOUT=1 STUB_SEND_HOOK="$land_ins" bash "$SEND" id-a "$T/wake"
-expect_in "D10 stderr says WRITE_STATE: sent" "^WRITE_STATE: sent" "$T/err"
-expect_in "D10 stdout says sent" "^sent id-a (alpha-chief)$" "$T/out"
-expect_rc "D10 the same wake afterwards is ALREADY_SENT" 0 bash "$SEND" id-a "$T/wake"
-expect_in "D10 prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
+if [ -n "$_TIMEOUT_BIN" ]; then
+    expect_rc "D10 a timeout whose exact message landed is WRITE_STATE sent, exit 0" 0 env STUB_SEND_SLEEP=5 T3_SEND_TIMEOUT=1 STUB_SEND_HOOK="$land_ins" bash "$SEND" id-a "$T/wake"
+    expect_in "D10 stderr says WRITE_STATE: sent" "^WRITE_STATE: sent" "$T/err"
+    expect_in "D10 stdout says sent" "^sent id-a (alpha-chief)$" "$T/out"
+    expect_rc "D10 the same wake afterwards is ALREADY_SENT" 0 bash "$SEND" id-a "$T/wake"
+    expect_in "D10 prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
+else
+    ok "D10 skipped: no GNU timeout on this host"
+    sqlite3 "$T/msgs.sqlite" "INSERT INTO orchestration_v2_projection_messages VALUES ('m2','id-a','run-2',NULL,'user',0,'2999-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z','{\"text\":\"wake\"}',NULL);" || exit 1
+fi
 rm -f "$T/ledger.jsonl"
 expect_rc "D11 an unreadable DB is WRITE_STATE unknown, exit 1" 1 env T3_SEND_DB="$T/missing.sqlite" STUB_SEND_RC=7 bash "$SEND" id-a "$T/wake"
 expect_in "D11 stderr says WRITE_STATE: unknown" "^WRITE_STATE: unknown" "$T/err"
@@ -168,6 +176,18 @@ printf '{"ts":%s,"thread":"id-a","run":"run-1","sha":"%s","key":""}\n' "$(date +
 STUB_LIST="$T/list-active.json" expect_rc "D12 the same wake while the run it started is still active is ALREADY_SENT" 0 bash "$SEND" id-a "$T/wake"
 expect_in "D12 prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
 expect_eq "D12 nothing was sent" "$(count_sends)" 0
+expect_in "D12 the hit binds the ledger to the run it matched" '"started":"run-2"' "$T/ledger.jsonl"
+mklist run-3 alpha-chief running > "$T/list-later.json"
+STUB_LIST="$T/list-later.json" expect_rc "D12b the same wake during a different, later active run sends" 0 bash "$SEND" id-a "$T/wake"
+expect_eq "D12b it was sent" "$(count_sends)" 1
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+cp "$T/list-r1.json" "$T/list-live.json"
+expect_rc "D12c a send that starts a run records that run" 0 env STUB_LIST="$T/list-live.json" STUB_SEND_HOOK="cp $T/list-active.json $T/list-live.json" bash "$SEND" id-a "$T/wake"
+expect_in "D12c the ledger row names the started run" '"started":"run-2"' "$T/ledger.jsonl"
+STUB_LIST="$T/list-active.json" expect_rc "D12c a repeat while that run is active is ALREADY_SENT" 0 bash "$SEND" id-a "$T/wake"
+expect_in "D12c prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
+STUB_LIST="$T/list-later.json" expect_rc "D12c a repeat during a later run sends" 0 bash "$SEND" id-a "$T/wake"
+expect_eq "D12c two sends in all" "$(count_sends)" 2
 expect_rc "D13 an empty --idempotency-key exits 2" 2 bash "$SEND" --idempotency-key "" id-a "$T/wake"
 printf 'x' > "$T/notadir"
 rm -f "$T/ledger.jsonl"

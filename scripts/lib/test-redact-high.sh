@@ -30,6 +30,8 @@ check "google oauth token" "t ya29.$(rep w 40) end" "t [REDACTED] end"
 check "stripe webhook secret" "s whsec_$(rep k 32) end" "s [REDACTED] end"
 check "jwt" "j eyJ$(rep h 12).eyJ$(rep p 12).$(rep s 12) end" "j [REDACTED] end"
 check "url credentials keep scheme and host" "git https://alice:$(rep p 10)@example.com/x.git" "git https://[REDACTED]@example.com/x.git"
+check "a password holding an @ is consumed through the last @ of the authority" "u https://alice:pa@ssword@example.test/x end" "u https://[REDACTED]@example.test/x end"
+check "an @ after the path is not part of the authority" "u https://host:8080/p?e=a@b.c end" "u https://host:8080/p?e=a@b.c end"
 
 echo "== low-precision shapes are left alone =="
 check "ssh -p flag is not a password" "ssh -p2222 host" "ssh -p2222 host"
@@ -52,7 +54,13 @@ fi
 
 echo "== redact() and redact_check are unchanged =="
 if [ "$(bash -c '. "$1" && redact "x ghp_'"$(rep b 36)"'"' _ "$LIB")" = "x [REDACTED]" ]; then pass "redact still masks"; else fail "redact still masks"; fi
-if bash -c '. "$1" && printf "%s" "-p2222" | redact_check >/dev/null' _ "$LIB"; then fail "redact_check still flags -p"; else pass "redact_check still flags -p"; fi
+if ! bash -c '. "$1" && declare -F redact_check >/dev/null' _ "$LIB"; then
+    fail "redact_check is defined"
+elif bash -c '. "$1" && printf "%s" "-p2222" | redact_check >/dev/null' _ "$LIB"; then
+    fail "redact_check still flags -p"
+else
+    pass "redact_check still flags -p"
+fi
 
 echo "redact-high: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

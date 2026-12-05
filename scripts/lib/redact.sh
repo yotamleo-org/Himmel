@@ -97,7 +97,7 @@ REDACT_HIGH_EXTRA_RE=(
     'ya29\.[A-Za-z0-9_-]{20,}'
     'whsec_[A-Za-z0-9]{16,}'
     'eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
-    '(:[/][/])[^/[:space:]"\\@:]+:[^/[:space:]"\\@]+@'
+    '(:[/][/])[^/?#[:space:]"\\@:]+:[^/?#[:space:]"\\]+@'
 )
 REDACT_HIGH_EXTRA_REPL=(
     '[REDACTED]'

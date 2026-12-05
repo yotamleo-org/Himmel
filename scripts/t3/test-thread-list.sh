@@ -2,6 +2,8 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 LIST="$HERE/thread-list.sh"
+# shellcheck source=../lib/timeout-bin.sh
+. "$HERE/../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 T="$(mktemp -d "${TMPDIR:-/tmp}/t3list-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
@@ -111,11 +113,15 @@ if grep -q 'usage: thread-list.sh \[--no-procs|--project\]' "$T/err"; then ok "a
 touch "$T/hang-t-hang"
 echo '{"thread":{"threadId":"t-hang","worktreePath":"/wt/hang"},"messages":[]}' > "$T/show-t-hang.json"
 jq -c '. + [{"threadId":"t-hang","title":"Stuck show","status":"idle","settled":false,"blockedOnThreadWait":false,"createdAt":.[0].createdAt,"updatedAt":.[0].updatedAt}]' "$T/list.json" > "$T/hang.json"
-SECONDS=0
-STUB_LIST="$T/hang.json" T3_LIST_SHOW_TIMEOUT=1 expect_rc "H1 a hanging thread show still lists" 0 bash "$LIST"
-if [ "$SECONDS" -lt 20 ]; then ok "H1 the hang is bounded per call (${SECONDS}s)"; else bad "H1 took ${SECONDS}s"; fi
-expect_jq "H1 every thread is listed, the hanging one too" '[.threads[].threadId] | index("t-hang") != null and index("t-run") != null' 'true'
-expect_jq "H1 the other threads keep their pids" '.threads[0].pids | sort' '[200,201,202]'
+if [ -n "$_TIMEOUT_BIN" ]; then
+    SECONDS=0
+    STUB_LIST="$T/hang.json" T3_LIST_SHOW_TIMEOUT=1 expect_rc "H1 a hanging thread show still lists" 0 bash "$LIST"
+    if [ "$SECONDS" -lt 20 ]; then ok "H1 the hang is bounded per call (${SECONDS}s)"; else bad "H1 took ${SECONDS}s"; fi
+    expect_jq "H1 every thread is listed, the hanging one too" '[.threads[].threadId] | index("t-hang") != null and index("t-run") != null' 'true'
+    expect_jq "H1 the other threads keep their pids" '.threads[0].pids | sort' '[200,201,202]'
+else
+    ok "H1 skipped: no GNU timeout on this host"
+fi
 rm -f "$T/hang-t-hang"
 
 mkproc 220 claude 100 /elsewhere

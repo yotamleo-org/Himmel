@@ -11,8 +11,9 @@
 # One send per thread runs at a time (a per-thread lock held across check, send and verify).
 # Dedupe, so a retried send does not double-post: --idempotency-key <key> skips the send when the
 # same key was sent to the thread in the last 10 minutes; without a key the send is skipped when
-# the same (thread, latest run id, message sha256) was sent in the last 10 minutes, so the same
-# static wake sent again after a new run completes still goes out. The ledger is
+# the same (thread, latest run id, message sha256) was sent in the last 10 minutes, or the run that
+# send started is still the thread's active run, so the same static wake sent again after that run
+# completes, or during a later run, still goes out. The ledger is
 # $T3_SEND_LEDGER (default ~/.local/state/himmel/t3-send-ledger.jsonl). HIMMEL_T3_SEND_DEDUPE_OFF=1
 # turns the keyless dedupe off; an explicit key is always honoured.
 # When `t3 thread send` fails or times out, the send's fate is read back from the thread's user
@@ -104,22 +105,40 @@ read_run() {
     ACTIVE="$(jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | ((.status // "") | test("^(running|starting|active)$"))' "$TMP/list2" 2>/dev/null)" || return 1
 }
 
-ledger_has() {
+ledger_match() {
     [ -f "$LEDGER" ] || return 1
     grep -F -- "\"thread\":\"$ID\"" "$LEDGER" > "$TMP/ledger-thread" 2>/dev/null || return 1
     tail -n 200 "$TMP/ledger-thread" > "$TMP/ledger-tail" 2>/dev/null || return 1
-    jq -e -s --arg t "$ID" --arg k "$IDEM" --arg r "$PRE_RUN" --arg s "$MSGSHA" --argjson act "$PRE_ACTIVE" --argjson cut "$(( $(date +%s) - WINDOW ))" '
-        any(.[]; .thread == $t and .ts > $cut
-            and (if $k != "" then .key == $k else (.sha == $s and (.run == $r or $act)) end))' "$TMP/ledger-tail" >/dev/null 2>&1
+    MATCH="$(jq -r -s --arg t "$ID" --arg k "$IDEM" --arg r "$PRE_RUN" --arg s "$MSGSHA" --argjson act "$PRE_ACTIVE" --argjson cut "$(( $(date +%s) - WINDOW ))" '
+        [.[] | select(.thread == $t and .ts > $cut)] as $w
+        | if $k != "" then (if any($w[]; .key == $k) then "hit" else "" end)
+          else
+            [$w[] | select(.sha == $s)] as $m
+            | if any($m[]; .run == $r or ($act and (.started // "") == $r)) then "hit"
+              else
+                ([$m[] | select($act and (.started // "") == "" and .run != $r)
+                        | .run as $ur
+                        | select(([$m[] | select(.run == $ur and (.started // "") != "")] | length) == 0)
+                        | $ur] | first // "") as $pending
+                | if $pending != "" then "bind:" + $pending else "" end
+              end
+          end' "$TMP/ledger-tail" 2>/dev/null)" || return 1
+    [ -n "$MATCH" ]
 }
 
-ledger_add() {
+ledger_row() {
     if mkdir -p "$(dirname "$LEDGER")" 2>/dev/null \
-        && jq -cn --argjson ts "$(date +%s)" --arg t "$ID" --arg r "$PRE_RUN" --arg s "$MSGSHA" --arg k "$IDEM" \
-            '{ts: $ts, thread: $t, run: $r, sha: $s, key: $k}' >> "$LEDGER" 2>/dev/null; then
+        && jq -cn --argjson ts "$(date +%s)" --arg t "$ID" --arg r "$1" --arg s "$MSGSHA" --arg k "$IDEM" --arg st "$2" \
+            '{ts: $ts, thread: $t, run: $r, sha: $s, key: $k, started: $st}' >> "$LEDGER" 2>/dev/null; then
         return 0
     fi
     warn "t3-send: WARNING: could not record this send in $LEDGER; a retry of it will not be recognised"
+}
+
+ledger_add() {
+    local started=""
+    if read_run && [ "$RUN" != "$PRE_RUN" ]; then started="$RUN"; fi
+    ledger_row "$PRE_RUN" "$started"
 }
 
 user_messages() {
@@ -171,7 +190,8 @@ locked_send() {
         && user_messages > "$TMP/pre-rows" 2>/dev/null && jq -r '.[]?.id' "$TMP/pre-rows" > "$TMP/pre-ids" 2>/dev/null; then
         PRE_OK=1
     fi
-    if { [ -n "$IDEM" ] || [ "${HIMMEL_T3_SEND_DEDUPE_OFF:-}" != 1 ]; } && ledger_has; then
+    if { [ -n "$IDEM" ] || [ "${HIMMEL_T3_SEND_DEDUPE_OFF:-}" != 1 ]; } && ledger_match; then
+        case "$MATCH" in bind:*) ledger_row "${MATCH#bind:}" "$PRE_RUN" ;; esac
         say "ALREADY_SENT $ID ($TITLE)"
         return 0
     fi
