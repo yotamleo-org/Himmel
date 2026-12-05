@@ -468,7 +468,7 @@ The measured per-run cost and cache read/write split for C is posted on the acco
 `scripts/api-lane/openai-api.mjs` sends one tool-free prompt to the OpenAI Responses API, billed to a named
 OpenAI account, under the same cap / reserve / settle ledger as the Anthropic lane. It keeps its own roster, so
 an OpenAI account and an Anthropic account never share a ledger. It is OFF unless the launching shell sets
-`HIMMEL_API_LANE=on`.
+`HIMMEL_API_LANE=on`. Its flags, environment variables and exit codes are in the header of that script.
 
 With no prompt after `-p` the prompt is read from stdin (a terminal and a prompt over 8 MiB are refused).
 For GPT-6.2 Sol and Astra, the launcher sends the system-prompt file as a developer message before
@@ -506,6 +506,22 @@ account a new `cycle_id` and a new `ledger_path` in the same directory (for exam
 key file is still found). The ledger refuses a roster whose cycle differs from the one it recorded, so the old
 cycle's spend is never hidden by an edit.
 
+### Spend bound
+
+A call cannot cost more than `--max-budget-usd`. The launcher takes an upper bound of the input (the UTF-8
+bytes of the instructions and the prompt, plus 256), prices it at the model's input rate, and sets
+`max_output_tokens` to what the rest of the budget buys at the output rate, at most 128000. Fewer than 16
+tokens refuses with `budget too small`. The whole budget is reserved before the request, and the call is
+settled afterwards at the priced usage (cached input at the cached rate, reasoning tokens counted as output).
+Costs are whole micro-dollars, rounded up.
+
+### Prices
+
+`scripts/api-lane/openai-prices.json` holds the standard-tier rates in USD per 1M tokens (`input`,
+`cached_input`, `output`) per model, with the date and the source page. A model that is not in the table is
+refused. To add or change a model, edit that file from the pricing page and update `as_of`; a rate may have at
+most three decimal places.
+
 ### Not in this lane yet
 
 There is no `auto` account routing, no role map, no subscription fallback, no Telegram alert and no launch
@@ -518,7 +534,8 @@ record row. A caller names one account, and a failure shows only as the exit cod
 (`--effort` takes `minimal|low|medium|high` and is sent as the thinking level; a model the price table marks
 `effort: false` takes a thinking budget instead, and the launcher refuses an effort for it), using the same cap /
 reserve / settle ledger and exit codes on its own roster so a Google, an OpenAI and an Anthropic account never share
-a ledger. It is OFF unless the launching shell sets `HIMMEL_API_LANE=on`.
+a ledger. It is OFF unless the launching shell sets `HIMMEL_API_LANE=on`. Its flags and environment variables
+are in the header of that script.
 
 Both launchers require `--purpose inference` and at least one `--corpus`. Repeat
 `--corpus` for mixed inputs. Every declared corpus must be permitted for that
