@@ -993,7 +993,7 @@ export function readLedger(path) {
   return rows;
 }
 
-const sameRow = (a, b) => a.event === b.event && a.key === b.key && (a.route_id ?? a.refusal) === (b.route_id ?? b.refusal);
+const sameRow = (a, b) => a.event === b.event && (a.key_digest && b.key_digest ? a.key_digest === b.key_digest : a.key === b.key) && (a.route_id ?? a.refusal) === (b.route_id ?? b.refusal);
 
 export function appendLedger(path, rows) {
   const seen = readLedger(path);
@@ -1008,8 +1008,12 @@ export function appendLedger(path, rows) {
   return fresh.length;
 }
 
+const digest = (v) => createHash('sha256').update(String(v ?? '')).digest('hex');
+const samePointer = (r, pointer) => (r.pointer_digest ? r.pointer_digest === digest(pointer) : r.pointer === short(pointer));
+const sameKey = (r, key) => (r.key_digest ? r.key_digest === digest(key) : (r.key ?? '') === short(key));
+
 export function pointerUsed(rows, authority, pointer, key) {
-  return rows.some((r) => r.event === 'step' && r.authority === authority && r.pointer === short(pointer) && (r.key ?? '') !== short(key));
+  return rows.some((r) => r.event === 'step' && r.authority === authority && samePointer(r, pointer) && !sameKey(r, key));
 }
 
 const ASKED_FIELDS = [['kind', 'kind'], ['ticket', 'ticket'], ['leg', 'leg'], ['repo', 'repo'], ['phase', 'phase'], ['delta_class', 'delta_class'], ['head', 'head'], ['caller_model', 'model'], ['caller_effort', 'effort'], ['named_lane', 'lane'], ['agent_type', 'agent_type'], ['need_effort', 'need_effort']];
@@ -1031,6 +1035,7 @@ function ledgerRows(table, ask, route, differences, who, record) {
   const head = { table_version: table.version, asked: askedOf(ask), time: new Date().toISOString() };
   for (const k of ['session', 'tool_use_id']) if (present(who[k])) head[k] = short(who[k]);
   head.key = short(who.key ?? '');
+  head.key_digest = digest(who.key);
   if (route.refusal) return [{ event: 'refusal', refusal: route.refusal, rule: route.rule, ...head }];
   const id = { route_id: route.route_id, rule: route.rule };
   if (differences.length) return [{ event: 'refusal', refusal: 'mismatch', differs: differences.map((d) => d.field), ...id, ...head }];
@@ -1044,7 +1049,7 @@ function ledgerRows(table, ask, route, differences, who, record) {
   if (route.ranked !== undefined) chosen.ranked = route.ranked;
   const rows = [];
   if (record) rows.push({ event: 'ask', ...id, ...chosen, ...head });
-  if (ask.step?.authority) rows.push({ event: 'step', ...id, ...chosen, authority: short(ask.step.authority), pointer: stepPointer(ask.step), ...head });
+  if (ask.step?.authority) rows.push({ event: 'step', ...id, ...chosen, authority: short(ask.step.authority), pointer: stepPointer(ask.step), ...(ask.step.authority === 'tier-line' ? {} : { pointer_digest: digest(ask.step.pointer) }), ...head });
   return rows;
 }
 
@@ -1424,7 +1429,7 @@ export function main(argv) {
       }
       case 'record': {
         if (!flags.bypass) { fail('record needs --bypass'); return 2; }
-        const row = { event: 'bypass', table_version: table.version, asked: askedOf({ kind: parseRouteLine(flags['route-line'])?.kind }), time: new Date().toISOString(), key: short(who.key) };
+        const row = { event: 'bypass', table_version: table.version, asked: askedOf({ kind: parseRouteLine(flags['route-line'])?.kind }), time: new Date().toISOString(), key: short(who.key), key_digest: digest(who.key) };
         if (present(flags.caller)) row.caller = short(flags.caller);
         for (const k of ['session', 'tool_use_id']) if (present(who[k])) row[k] = short(who[k]);
         writeLedger(path, [row]);

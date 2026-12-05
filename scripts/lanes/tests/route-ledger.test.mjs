@@ -90,6 +90,15 @@ test('a bypass row comes from record --bypass', () => {
   assert.equal(run(ledger, ['record']).status, 2);
 });
 
+test('two bypass records whose keys share their first 200 characters are two rows', () => {
+  const ledger = fresh();
+  const base = `toolu_${'x'.repeat(250)}`;
+  for (const tail of ['a', 'b']) assert.equal(run(ledger, ['record', '--bypass', '--route-line', 'ROUTE: research', '--tool-use-id', `${base}${tail}`, '--session', 's1']).status, 0);
+  const got = ofEvent(ledger, 'bypass');
+  assert.equal(got.length, 2);
+  assert.notEqual(got[0].key_digest, got[1].key_digest);
+});
+
 test('verify --helper on an allowed plain judge line leaves one ask row carrying both ids', () => {
   const ledger = fresh();
   const r = run(ledger, ['verify', '--helper', '--route-line', `ROUTE: judge first none ${HEAD}`, '--model', 'opus', '--effort', 'high', '--session', 'sess-1', '--tool-use-id', 'toolu_judge1']);
@@ -155,6 +164,30 @@ test('a pointer longer than the ledger keeps is still recognised as used under a
   assert.equal(again.status, 0, again.stdout + again.stderr);
 });
 
+test('two evidence paths that share their first 200 characters are two ledger identities', () => {
+  const ledger = fresh();
+  const stem = `PROJ-77-N1-${'x'.repeat(Math.max(0, 210 - dir.length))}`;
+  const a = legDoc(`${stem}-a-2026-11-28.md`);
+  const b = legDoc(`${stem}-b-2026-11-28.md`);
+  assert.equal(a.slice(0, 200), b.slice(0, 200));
+  assert.equal(helper(ledger, stepLine(a), ['--tool-use-id', 'toolu_a', '--session', 's1']).status, 0);
+  const other = helper(ledger, stepLine(b), ['--tool-use-id', 'toolu_b', '--session', 's1']);
+  assert.equal(other.status, 0, other.stdout + other.stderr);
+  const steps = ofEvent(ledger, 'step');
+  assert.equal(steps.length, 2);
+  assert.notEqual(steps[0].pointer_digest, steps[1].pointer_digest);
+  const keyA = `toolu_${'x'.repeat(250)}a`;
+  const keyB = `toolu_${'x'.repeat(250)}b`;
+  const c = legDoc('PROJ-77-N1-c-2026-11-28.md');
+  assert.equal(helper(ledger, stepLine(c), ['--tool-use-id', keyA, '--session', 's1']).status, 0);
+  assert.equal(helper(ledger, stepLine(c), ['--tool-use-id', keyB, '--session', 's1']).status, 1);
+  assert.equal(helper(ledger, 'ROUTE: research', ['--tool-use-id', keyA, '--session', 's1', '--effort', 'medium']).status, 0);
+  assert.equal(helper(ledger, 'ROUTE: research', ['--tool-use-id', keyB, '--session', 's1', '--effort', 'medium']).status, 0);
+  const asks = ofEvent(ledger, 'ask').filter((r) => r.key.startsWith('toolu_xxx'));
+  assert.equal(new Set(asks.map((r) => r.key)).size, 1);
+  assert.equal(new Set(asks.map((r) => r.key_digest)).size, 2);
+});
+
 test('a ledger that exists but cannot be read opens no evidence step, and an ask with no pointer still answers', () => {
   const unreadable = join(dir, 'ledger-is-a-folder.jsonl');
   mkdirSync(unreadable, { recursive: true });
@@ -191,7 +224,7 @@ test('a forged row opens nothing', () => {
   assert.equal(other.status, 1);
 });
 
-const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'time', 'refusal', 'differs', 'caller', 'recorded', 'class', 'provider', 'effort_sent', 'clamped', 'ranked', 'v', 'ts', 'host', 'source', 'kind']);
+const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'pointer_digest', 'key_digest', 'time', 'refusal', 'differs', 'caller', 'recorded', 'class', 'provider', 'effort_sent', 'clamped', 'ranked', 'v', 'ts', 'host', 'source', 'kind']);
 const ASKED = new Set(['kind', 'ticket', 'leg', 'repo', 'phase', 'delta_class', 'head', 'model', 'effort', 'lane', 'step', 'estimate', 'agent_type', 'need_effort']);
 
 test('no row holds prompt text: every field is one the ledger names, and a Tier line keeps only its word', () => {
