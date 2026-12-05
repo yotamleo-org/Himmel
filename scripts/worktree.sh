@@ -345,7 +345,7 @@ EOF
     if [ -n "$ONLY_TARGET" ] && [ -f "$STUCK_STATE" ]; then
         kept=$(awk -F'\t' -v a="$ONLY_WT_KEY" -v b="$ONLY_BR_KEY" '$1 != a && $1 != b' "$STUCK_STATE" 2>/dev/null || true)
     elif [ "$BUDGET_STOPPED" -eq 1 ] && [ -f "$STUCK_STATE" ]; then
-        kept=$(printf '%s' "$VISITED_KEYS" | awk -F'\t' 'NR==FNR { v[$0] = 1; next } !($1 in v)' - "$STUCK_STATE" 2>/dev/null) || return 0
+        kept=$(awk -F'\t' -v visited="$VISITED_KEYS" 'BEGIN { n = split(visited, a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") v[a[i]] = 1 } !($1 in v)' "$STUCK_STATE" 2>/dev/null) || return 0
     fi
     if [ -z "$kept" ] && [ -z "$new_rows" ]; then
         rm -f "$STUCK_STATE" 2>/dev/null || true
@@ -1893,6 +1893,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         QUAR_REAPED=0
         while IFS= read -r -d '' quar_dir; do
             [ -n "$quar_dir" ] || continue
+            budget_spent && break
+            VISITED_KEYS="${VISITED_KEYS}${quar_dir}"$'\n'
             quar_sidecar="$quar_dir.himmel-quarantined-at"
             if [ ! -f "$quar_sidecar" ]; then
                 continue

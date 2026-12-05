@@ -307,7 +307,7 @@ STUB
     git -C "$repo" remote set-url origin https://github.com/owner/repo.git
     prune_snap="$state/tick-wt-prs-$(printf '%s' "$(cd "$repo/.git" && pwd -P)" | cksum | cut -d' ' -f1)"
     prune_tick() {
-        (cd "$repo" && PATH="$bin:$PATH" FORGE=github bash scripts/worktree.sh pr-cache > "$prune_snap.new" && mv "$prune_snap.new" "$prune_snap")
+        (cd "$repo" && PATH="$bin:$PATH" FORGE=github bash scripts/worktree.sh pr-cache > "$prune_snap.new" && mv "$prune_snap.new" "$prune_snap") || exit 1
         PATH="$bin:$PATH" REPO="$repo" TICK_STATE_DIR="$state" TOKEN='' WORKERS='' DOC='' \
             FORGE=github WORKTREE_ORPHAN_HOURS=0 bash "$SUT" 2>/dev/null
     }
@@ -397,8 +397,8 @@ STUB
     touch -d '2 hours ago' "$repo/.git/worktrees/bound-stale/logs/HEAD"
     stamp="$state/tick-wt-prune-$(printf '%s' "$common" | cksum | cut -d' ' -f1)"
     touch -d '2 hours ago' "$stamp" "$snap"
-    bound_tick
-    if [ -d "$W/bound-stale" ] && [ "$(find "$stamp" -mmin -60 | wc -l)" -eq 0 ]; then pass 'a stale PR list defers the sweep and keeps the hourly stamp for the next tick'; else fail 'a stale PR list still ran a sweep'; fi
+    bound_tick || exit 1
+    if [ -d "$W/bound-stale" ] && [ -e "$stamp" ] && [ "$(find "$stamp" -mmin -60 | wc -l)" -eq 0 ]; then pass 'a stale PR list defers the sweep and keeps the hourly stamp for the next tick'; else fail 'a stale PR list still ran a sweep'; fi
     [ "$fails" -eq 0 ]
 )
 if ! worktree_bounded_cases; then fails=$((fails + 1)); fi
