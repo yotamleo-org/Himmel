@@ -285,10 +285,12 @@ fi
 if d=$(fixture mode); then
     subst "$d/docs/tooling-catalog.md" "s/^| \`lean-skills\` | .*/| \`lean-skills\` | stale |/"
     chmod 640 "$d/docs/tooling-catalog.md"
-    bash "$GEN" --root "$d" >/dev/null 2>&1
+    cmp -s "$d/docs/tooling-catalog.md" "$ROOT/docs/tooling-catalog.md" && bad "mode: the planted edit did not change the page"
+    wrote=0
+    bash "$GEN" --root "$d" >/dev/null 2>&1 && wrote=1
     leftover=$(find "$d/docs" -name '.tooling-catalog.*' | wc -l)
     kept=$(find "$d/docs/tooling-catalog.md" -perm 640 | wc -l)
-    if [ "$kept" -eq 1 ] && [ "$leftover" -eq 0 ] \
+    if [ "$wrote" -eq 1 ] && [ "$kept" -eq 1 ] && [ "$leftover" -eq 0 ] \
         && bash "$GEN" --check --root "$d" >/dev/null 2>&1; then
         ok "mode: a write keeps the page's permission bits and leaves no temp file"
     else
