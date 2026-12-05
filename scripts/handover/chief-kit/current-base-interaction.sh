@@ -771,7 +771,7 @@ replay_witness() {
     replay_one witness "$h" "$b" || { printf 'T1 witness MISS (replay failed)\n'; return 1; }
     [ "$R_CLASS" = INTERACTION ] || { ok=0; why="class=$R_CLASS"; }
     case ",$R_FLOOR," in *",$wsuite,"*) ;; *) ok=0; why="$why floor-lacks-suite" ;; esac
-    [ "$PROVABLE" = yes ] || { ok=0; why="$why not-eligible:$PROVABLE floor=$R_FLOOR x2=$(head -n 8 "$S/x2.wit" 2>/dev/null | tr "\t\n" ">;")"; }  # swallow-ok: the diagnostic only decorates a miss line
+    [ "$PROVABLE" = yes ] || [ "$R_FKIND" = budget ] || { ok=0; why="$why not-eligible:$PROVABLE floor=$R_FLOOR x2=$(head -n 8 "$S/x2.wit" 2>/dev/null | tr "\t\n" ">;")"; }  # swallow-ok: the diagnostic only decorates a miss line
     if [ "$R_FKIND" = budget ]; then budgeted=1; else [ "$R_FRES" = FAIL ] || { ok=0; why="$why result=$R_FRES"; }; fi
     classify_core "$inc" "" || true
     case "$CLASS" in NONE|DISJOINT) ;; *) ok=0; why="$why increment=$CLASS($EDGES) $(head -n 6 "$W/x2.pairs" 2>/dev/null | tr "\t\n" ">;")" ;; esac  # swallow-ok: the diagnostic only decorates a miss line
@@ -817,6 +817,8 @@ replay_stats() {
         budget = ($8 == "BLOCKED" && $9 == "budget")
         if (budget) bud++
         if ($4 == "NONE" || $4 == "DISJOINT") clean++
+        if ($4 == "INTERACTION" && ($8 == "PASS" || $8 == "FAIL")) prv++
+        if ($4 == "INTERACTION" && $8 == "BLOCKED" && $9 == "structural") unprov++
         if (retry) unk++
         if (envb) env++
         if (capped) cap++
@@ -831,7 +833,7 @@ replay_stats() {
         ok = 1
         printf "pairs N=%d N_def=%d interaction=%d budget_fallback=%d unknown_or_retry=%d env=%d skipped_cap=%d\n", n, ndef, inter, bud, unk, env, cap
         if (n == 0) { print "REPLAY-EMPTY"; exit 2 }
-        r = pct(n - unk - bud - env, n); printf "T2 no-rebase share %d/%d = %.1f%% (none+disjoint %d, bounded interaction %d; floor over 10 suites or 120s falls back to a merge of main: %d) (floor 80%%) %s\n", n - unk - bud - env, n, r, clean, inter - bud, bud, (r >= 80 ? "PASS" : "MISS"); if (r < 80) ok = 0
+        nr = clean + prv; r = pct(nr, n); printf "T2 no-rebase share %d/%d = %.1f%% (none+disjoint %d, proved bounded interaction %d; falls back to a merge of main: over budget %d, not provable %d, unknown %d, env %d, skipped %d) (floor 80%%) %s\n", nr, n, r, clean, prv, bud, unprov, unk, env, cap, (r >= 80 ? "PASS" : "MISS"); if (r < 80) ok = 0
         r = pct(fp, ndef); printf "T3 false positives %d/%d (N_def) = %.1f%% (limit 8%%) %s\n", fp, ndef, r, (r <= 8 ? "PASS" : "MISS"); if (r > 8) ok = 0
         r = pct(unk, n); r2 = pct(env, n); printf "T4 unknown+retry %d/%d = %.1f%%, env %d/%d = %.1f%% (limit 2%% each) %s\n", unk, n, r, env, n, r2, (r <= 2 && r2 <= 2 ? "PASS" : "MISS"); if (r > 2 || r2 > 2) ok = 0
         m = med(sz, ni); q = p95(fs, ni); printf "T5 bounded floor median %s suites (limit 5), p95 runtime %ss (limit 120) over %d bounded interaction pairs %s\n", m, q, ni, (m <= 5 && q <= 120 ? "PASS" : "MISS"); if (m > 5 || q > 120) ok = 0
