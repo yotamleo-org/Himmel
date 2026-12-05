@@ -120,6 +120,10 @@
 # on. It does not give the round back: the files stay as a hand kill leaves them, and
 # the next start settles them. When ps cannot confirm the caller, start does not split
 # and runs unbounded, with one stderr line saying so.
+# start --branch with --head and --base-sha also sizes the PR (added plus deleted lines since the merge-base with --base-sha, test and fixture paths left out) and keeps its round-1 size in <branch>.size0.
+# A later start at 2x that size and 200 lines more exits 8 (SCOPE-GROWTH BREAKER), writing nothing; a branch with no .size0 is seeded at its current size. start --pr and a start without --base-sha are not sized.
+# The chief lifts the breaker for one head with chief-kit/grant-round.sh --rebaseline (a signed judge GO), and the next start at that head re-arms .size0.
+# cr-reset.sh moves .size0 aside with the rest of the loop state, and abort restores it from the snapshot.
 # Bash 3.2-safe.
 # Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
 set -uo pipefail
@@ -504,6 +508,28 @@ increment_of() {
     inc_size="$(printf '%s\n' "$_io_num" | awk '$1 == "-" || $2 == "-" { bad = 1 } NF { n += $1 + $2 } END { if (!bad) print n + 0 }')"
 }
 
+growth_excluded_p() {
+    test_path_p "$1" && return 0
+    case "$1" in
+        fixtures/*|*/fixtures/*|testdata/*|*/testdata/*) return 0 ;;
+    esac
+    return 1
+}
+nontest_size() {
+    _ns_mb="$(git merge-base "$1" "$base_sha" 2>/dev/null)" && [ -n "$_ns_mb" ] || return 1
+    _ns_num="$(git diff --numstat --no-renames "$_ns_mb" "$1" 2>/dev/null)" || return 1
+    _ns_tab="$(printf '\t')"
+    _ns_keep=""
+    while IFS="$_ns_tab" read -r _ns_a _ns_d _ns_p; do
+        [ -n "$_ns_p" ] || continue
+        growth_excluded_p "$_ns_p" || _ns_keep="$_ns_keep$_ns_a$_ns_tab$_ns_d$_ns_tab$_ns_p
+"
+    done <<EOF
+$_ns_num
+EOF
+    printf '%s' "$_ns_keep" | awk -F'\t' '$1 == "-" || $2 == "-" { next } NF { n += $1 + $2 } END { print n + 0 }'
+}
+
 inc_no_markers() {
     [ "$inc_mt_rc" -eq 0 ] && return 0
     while IFS= read -r _nm_p; do
@@ -557,6 +583,8 @@ EOF
 
 free_cap=5
 free_size_cap=80
+growth_ratio=2
+growth_floor=200
 finding_heads() {
     printf '%s\n' "$1"
     { [ -f "$free_state" ] && [ ! -L "$free_state" ]; } || return 0
@@ -791,6 +819,7 @@ cired_state="$git_dir/cr-review-rounds/$branch.cired"
 deferred_to_state="$git_dir/cr-review-rounds/$branch.deferred-to"
 free_state="$git_dir/cr-review-rounds/$branch.free"
 scope_state="$git_dir/cr-review-rounds/$branch.scope"
+size0_state="$git_dir/cr-review-rounds/$branch.size0"
 snap_state="$git_dir/cr-review-rounds/$branch.start.bak"
 outage_state="$git_dir/cr-review-rounds/$branch.outage"
 ledger_file="$git_dir/cr-critic-scores.jsonl"
@@ -919,7 +948,7 @@ counter_lock() {
     return 0
 }
 
-snap_list=(round "$state" free "$free_state" scope "$scope_state" head "$head_state" prev "$prev_state" delta "$delta_state" cired "$cired_state" verdicts "$verdict_state")
+snap_list=(round "$state" free "$free_state" scope "$scope_state" head "$head_state" prev "$prev_state" delta "$delta_state" cired "$cired_state" verdicts "$verdict_state" size0 "$size0_state")
 snap_node() {
     node -e '
 const fs = require("fs"), crypto = require("crypto");
@@ -2796,6 +2825,55 @@ EOF_R8
         printf '%s carried %s\n' "$round" "$start_r"
         exit 0
     fi
+    size0_write=0
+    size0_seed=0
+    start_size=""
+    if [ -n "$start_head" ] && [ -n "$base_sha" ]; then
+        rr_phase size
+        if ! start_size="$(nontest_size "$start_head")" || [ -z "$start_size" ]; then
+            start_unlock
+            echo "review-round: cannot size the diff of $branch at $start_head against $base_sha" >&2
+            exit 5
+        fi
+        if [ "$round" -eq 0 ]; then
+            size0_write=1
+        elif [ -L "$size0_state" ] || { [ -e "$size0_state" ] && [ ! -f "$size0_state" ]; }; then
+            start_unlock
+            echo "review-round: cannot read the size baseline $size0_state - refusing (cr-reset.sh moves it aside)" >&2
+            exit 5
+        elif [ ! -e "$size0_state" ]; then
+            size0_write=1
+            size0_seed=1
+        else
+            size0_line="$(cat "$size0_state" 2>/dev/null)" || size0_line=""
+            size0_re_hex='[0-9a-f]{40}([0-9a-f]{24})?'
+            size0_re_armed="^([0-9]+) ($size0_re_hex)\$"
+            size0_re_rebase="^rebase ($size0_re_hex) [A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\$"
+            if [[ $size0_line =~ $size0_re_armed ]]; then
+                size0_s0="$((10#${BASH_REMATCH[1]}))"
+                size0_h0="${BASH_REMATCH[2]}"
+                if [ "$start_size" -ge $((growth_ratio * size0_s0)) ] && [ $((start_size - size0_s0)) -ge "$growth_floor" ]; then
+                    start_unlock
+                    printf 'review-round: SCOPE-GROWTH BREAKER - %s diff is %s lines (tests and fixtures excluded), %s at round 1 (%s); the limit is %sx and +%s.\n' \
+                        "$branch" "$start_size" "$size0_s0" "${size0_h0:0:12}" "$growth_ratio" "$growth_floor" >&2
+                    echo "Revert the out-of-scope additions or split the PR. If a judge rules the growth in scope, the chief re-baselines with grant-round.sh --rebaseline." >&2
+                    exit 8
+                fi
+            elif [[ $size0_line =~ $size0_re_rebase ]]; then
+                if [ "${BASH_REMATCH[1]}" = "$start_head" ]; then
+                    size0_write=1
+                else
+                    start_unlock
+                    echo "review-round: the size re-baseline for $branch was granted for ${BASH_REMATCH[1]:0:12}, not ${start_head:0:12}" >&2
+                    exit 8
+                fi
+            else
+                start_unlock
+                echo "review-round: cannot parse the size baseline $size0_state - refusing (cr-reset.sh moves it aside)" >&2
+                exit 5
+            fi
+        fi
+    fi
     snap_start() {
         [ -n "$start_head" ] || return 0
         rr_phase snapshot-write
@@ -2873,6 +2951,18 @@ EOF_R8
         start_unlock
         echo "review-round: cannot remove $deferred_to_state for a new round 1" >&2
         exit 5
+    fi
+    if [ "$size0_write" -eq 1 ]; then
+        tmp_size0="$size0_state.tmp.$$"
+        if ! printf '%s %s\n' "$start_size" "$start_head" > "$tmp_size0" \
+            || ! mv "$tmp_size0" "$size0_state"; then  # prim-ok: tmp-then-mv under the counter lock; fixture copies of this script have no scripts/lib
+            rm -f "$tmp_size0"
+            snap_drop
+            start_unlock
+            echo "review-round: cannot record the size baseline $size0_state for $branch" >&2
+            exit 5
+        fi
+        [ "$size0_seed" -eq 0 ] || echo "review-round: no size baseline for $branch; seeded at $start_size lines" >&2
     fi
     current_owner=$(SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
         bash "$lock_lib" status "." "$branch" 2>/dev/null || true)
