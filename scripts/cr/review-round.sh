@@ -517,7 +517,11 @@ growth_excluded_p() {
 }
 nontest_size() {
     _ns_mb="$(git merge-base "$1" "$base_sha" 2>/dev/null)" && [ -n "$_ns_mb" ] || return 1
-    git diff --numstat --no-renames "$_ns_mb" "$1" >/dev/null 2>&1 || return 1
+    _ns_f="$(mktemp -t cr-numstat.XXXXXX)" || return 1
+    if ! git diff -z --numstat --no-renames "$_ns_mb" "$1" >"$_ns_f" 2>/dev/null; then
+        rm -f "$_ns_f"
+        return 1
+    fi
     _ns_tab="$(printf '\t')"
     _ns_total=0
     while IFS= read -r -d '' _ns_rec; do
@@ -529,7 +533,8 @@ nontest_size() {
         growth_excluded_p "$_ns_p" && continue
         case "$_ns_a$_ns_d" in *[!0-9]*) continue ;; esac
         _ns_total=$((_ns_total + _ns_a + _ns_d))
-    done < <(git diff -z --numstat --no-renames "$_ns_mb" "$1" 2>/dev/null)
+    done <"$_ns_f"
+    rm -f "$_ns_f"
     printf '%s\n' "$_ns_total"
 }
 
