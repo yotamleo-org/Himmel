@@ -7,8 +7,10 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
+import tempfile
 from urllib.parse import quote
 
 SOURCES = ("pr_watch", "worker_send", "delegate_completion", "operator", "other")
@@ -65,10 +67,31 @@ def nearest(values, fraction):
     return values[min(len(values) - 1, int(fraction * len(values)))]
 
 
-def load(path, thread):
-    uri = "file:" + quote(os.path.abspath(path)) + "?mode=ro"
+def connect(path, flags):
+    uri = "file:" + quote(os.path.abspath(path)) + "?" + flags
     db = sqlite3.connect(uri, uri=True, timeout=2.0)
     db.execute("PRAGMA query_only = ON")
+    return db
+
+
+def load(path, thread):
+    wal, shm = path + "-wal", path + "-shm"
+    pending = os.path.isfile(wal) and os.path.getsize(wal) > 0
+    if not pending:
+        return read(connect(path, "mode=ro&immutable=1"), thread)
+    if os.path.exists(shm):
+        try:
+            return read(connect(path, "mode=ro"), thread)
+        except sqlite3.OperationalError:
+            pass
+    with tempfile.TemporaryDirectory(prefix="chief-run-mix-") as scratch:
+        copy = os.path.join(scratch, "state.sqlite")
+        shutil.copyfile(path, copy)
+        shutil.copyfile(wal, copy + "-wal")
+        return read(connect(copy, "mode=rwc"), thread)
+
+
+def read(db, thread):
     where, args = ("WHERE thread_id = ?", (thread,)) if thread else ("", ())
     runs = [json.loads(p) for (p,) in db.execute(f"SELECT payload_json FROM {RUNS} {where}", args)]
     usage = {}

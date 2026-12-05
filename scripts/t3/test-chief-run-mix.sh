@@ -192,5 +192,66 @@ LEFT=0
 for f in "$DB"-journal "$DB"-wal "$DB"-shm; do [ -e "$f" ] && LEFT=$((LEFT+1)); done
 if [ "$LEFT" = "0" ]; then ok "R4 no journal, wal or shm file created"; else bad "R4 no journal, wal or shm file created"; fi
 
+cat > "$T/wal.py" <<'PY'
+import json
+import os
+import shutil
+import sqlite3
+import sys
+
+source, root = sys.argv[1], sys.argv[2]
+for name in ("clean", "writer", "pending", "live"):
+    os.makedirs(os.path.join(root, name))
+clean = os.path.join(root, "clean", "state.sqlite")
+shutil.copyfile(source, clean)
+db = sqlite3.connect(clean)
+db.execute("PRAGMA journal_mode=WAL")
+db.close()
+
+base = os.path.join(root, "writer", "state.sqlite")
+shutil.copyfile(source, base)
+writer = sqlite3.connect(base)
+writer.execute("PRAGMA journal_mode=WAL")
+writer.execute("PRAGMA wal_autocheckpoint=0")
+run = {"id": "run:w", "threadId": "thread-w", "userMessageId": "message:pr-watch:x", "rootNodeId": "node:w",
+       "requestedAt": "2026-12-04T10:00:00.000Z", "startedAt": "2026-12-04T10:00:00.000Z",
+       "completedAt": "2026-12-04T10:00:05.000Z"}
+writer.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?,?,?,?,?)",
+               ("run:w", "thread-w", 1, "x", None, "completed", run["requestedAt"], run["completedAt"], json.dumps(run), None))
+writer.commit()
+for target in ("pending", "live"):
+    for suffix in ("", "-wal"):
+        shutil.copyfile(base + suffix, os.path.join(root, target, "state.sqlite" + suffix))
+shutil.copyfile(base + "-shm", os.path.join(root, "live", "state.sqlite-shm"))
+writer.close()
+PY
+chmod u+w "$DB"
+python3 -I "$T/wal.py" "$DB" "$T/walfx" || bad "WAL fixture build failed"
+sidecars() { find "$1" -maxdepth 1 \( -name '*-wal' -o -name '*-shm' \) | wc -l | tr -d ' '; }
+listing() { find "$1" -mindepth 1 -maxdepth 1 | sort | tr '\n' ' '; }
+
+CLEAN="$T/walfx/clean"
+chmod 0444 "$CLEAN/state.sqlite"
+mix --db "$CLEAN/state.sqlite" --thread "$TA" --since "$SINCE" --until "$UNTIL" --json
+want_rc "L1 a clean WAL-mode read-only database reads" 0
+want_field "L2 clean WAL database gives the same runs" runs 6
+if [ "$(sidecars "$CLEAN")" = "0" ]; then ok "L3 a clean WAL database gains no wal or shm file"; else bad "L3 a clean WAL database gains no wal or shm file"; fi
+chmod 0555 "$CLEAN"
+mix --db "$CLEAN/state.sqlite" --thread "$TA" --since "$SINCE" --until "$UNTIL" --json
+want_rc "L4 a clean WAL database in a read-only directory reads" 0
+chmod 0755 "$CLEAN"
+
+PEND="$T/walfx/pending"
+BEFORE_LS="$(listing "$PEND")"
+mix --db "$PEND/state.sqlite" --thread thread-w --json
+want_field "L5 uncheckpointed WAL rows are read when no shm exists" runs 1
+if [ "$BEFORE_LS" = "$(listing "$PEND")" ]; then ok "L6 the original directory is left untouched"; else bad "L6 the original directory is left untouched"; fi
+
+LIVE="$T/walfx/live"
+BEFORE_LS="$(listing "$LIVE")"
+mix --db "$LIVE/state.sqlite" --thread thread-w --json
+want_field "L7 uncheckpointed WAL rows are read beside an existing shm" runs 1
+if [ "$BEFORE_LS" = "$(listing "$LIVE")" ]; then ok "L8 an existing shm leaves the directory file set unchanged"; else bad "L8 an existing shm leaves the directory file set unchanged"; fi
+
 echo "chief-run-mix: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
