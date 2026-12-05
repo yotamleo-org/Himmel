@@ -38,7 +38,7 @@ ENUM = re.compile(r"[A-Za-z0-9-][A-Za-z0-9._:-]{0,79}")
 RESET = re.compile(r"[0-9][0-9TZ:.+-]*")
 TICKET = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*-[0-9]+(?!\w)")
 SAFETY = re.compile(r"cyberpolicy|refusal|safety", re.I)
-COMMIT = re.compile(r"\bgit\b[^|&;\n]*\bcommit\b")
+COMMIT = re.compile(r"\bgit\b(?:\s+(?:-[Cc]\s+\S+|-\S+))*\s+commit\b")
 
 
 class Parser(argparse.ArgumentParser):
@@ -111,6 +111,8 @@ def fleet_ids(doc):
     workers = fleet.get("workers")
     if workers is None:
         workers = fleet.get("legs", [])
+    if not isinstance(workers, list):
+        raise ValueError("workers must be an array")
     return {thread for row in workers if isinstance(thread := row.get("t3_thread"), str)
             and thread != "pending" and ID.fullmatch(thread)}
 
@@ -126,6 +128,7 @@ def trigger_of(message_id):
 
 def read(db, owned):
     marks = ", ".join(map(literal, sorted(owned)))
+    db.execute("BEGIN")
     threads = {}
     for thread_id, title, payload in db.execute(
         f"""SELECT thread_id, title, payload_json FROM {THREADS}

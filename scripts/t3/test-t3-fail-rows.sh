@@ -112,6 +112,12 @@ command("tm", mrid, "git add a && git commit -q -m x", "0")
 thread("tf", 913, 3)
 frid = run("tf", 1, "completed", LAUNCH)
 command("tf", frid, "git commit -q -m x", "1")
+thread("tv", 922, 3)
+vrid = run("tv", 1, "completed", LAUNCH)
+command("tv", vrid, "git log --grep=commit", "0")
+thread("ty", 923, 3)
+yrid = run("ty", 1, "completed", LAUNCH)
+command("ty", yrid, "git -C /work commit -q -m x", "0")
 thread("tg", 914, 7)
 run("tg", 1, "completed", LAUNCH)
 thread("tb", 915, 3)
@@ -155,7 +161,7 @@ PROJ="$T/proj"
 mkdir -p "$PROJ"
 DOC="$PROJ/chief.md"
 printf '# chief\n' > "$DOC"
-printf '{"schema":1,"workers":[{"t3_thread":"tq"},{"t3_thread":"tn"},{"t3_thread":"ts"},{"t3_thread":"tu"},{"t3_thread":"tz"},{"t3_thread":"td"},{"t3_thread":"te"},{"t3_thread":"tr"},{"t3_thread":"to"},{"t3_thread":"th"},{"t3_thread":"tp"},{"t3_thread":"tm"},{"t3_thread":"tf"},{"t3_thread":"tg"},{"t3_thread":"tb"},{"t3_thread":"tx"},{"t3_thread":"ta"},{"t3_thread":"tk"},{"t3_thread":"tt"},{"t3_thread":"tl"},{"t3_thread":"pending"}]}\n' > "$PROJ/chief.fleet.json"
+printf '{"schema":1,"workers":[{"t3_thread":"tq"},{"t3_thread":"tn"},{"t3_thread":"ts"},{"t3_thread":"tu"},{"t3_thread":"tz"},{"t3_thread":"td"},{"t3_thread":"te"},{"t3_thread":"tr"},{"t3_thread":"to"},{"t3_thread":"th"},{"t3_thread":"tp"},{"t3_thread":"tm"},{"t3_thread":"tf"},{"t3_thread":"tv"},{"t3_thread":"ty"},{"t3_thread":"tg"},{"t3_thread":"tb"},{"t3_thread":"tx"},{"t3_thread":"ta"},{"t3_thread":"tk"},{"t3_thread":"tt"},{"t3_thread":"tl"},{"t3_thread":"pending"}]}\n' > "$PROJ/chief.fleet.json"
 DB="$T/state/statev2.sqlite"
 mkdir -p "$T/state"
 python3 -I "$T/build.py" "$DB" "$KP" || { echo "FAIL: fixture database was not built"; exit 1; }
@@ -172,6 +178,7 @@ want="$({
     row 906 td r1 early_exit 3 -
     row 907 te r1 early_exit 6 -
     row 913 tf r1 early_exit 3 -
+    row 922 tv r1 early_exit 3 -
     row 919 tt r1 early_exit 3 -
 } | sort)"
 check "failed runs and dead launch completions are the only rows" "$want" "$(printf '%s\n' "$out" | sort)"
@@ -183,6 +190,8 @@ check "an operator reply is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '
 check "a healthy long run is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	th	')"
 check "a run with a pull request is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	tp	')"
 check "a run with a commit is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	tm	')"
+check "a commit through git -C is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	ty	')"
+check "a command that only mentions commit is not a commit" "1" "$(printf '%s\n' "$out" | grep -c '	tv	')"
 check "a run over six items is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	tg	')"
 check "a running thread is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	tb	')"
 check "a settled thread is not reported" "0" "$(printf '%s\n' "$out" | grep -c '	tx	')"
@@ -242,6 +251,12 @@ check "a chief with no fleet manifest prints nothing and exits 0" "|0" "$none|$r
 printf 'not json\n' > "$T/empty/chief.fleet.json"
 none="$(bash "$ROWS" --doc "$T/empty/chief.md" 2>/dev/null)"; rc=$?
 check "an unreadable fleet manifest prints nothing and exits 2" "|2" "$none|$rc"
+printf '{"workers":{}}\n' > "$T/empty/chief.fleet.json"
+none="$(bash "$ROWS" --doc "$T/empty/chief.md" 2>/dev/null)"; rc=$?
+check "a manifest whose workers is not an array prints nothing and exits 2" "|2" "$none|$rc"
+printf '{"workers":5}\n' > "$T/empty/chief.fleet.json"
+none="$(bash "$ROWS" --doc "$T/empty/chief.md" 2>/dev/null)"; rc=$?
+check "a numeric workers value prints nothing and exits 2" "|2" "$none|$rc"
 none="$(bash "$ROWS" --doc "$T/empty/absent.md" 2>/dev/null)"; rc=$?
 check "a missing chief document exits 2" "|2" "$none|$rc"
 none="$(bash "$ROWS" 2>/dev/null)"; rc=$?
