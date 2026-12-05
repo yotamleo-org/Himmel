@@ -100,7 +100,7 @@ def load(path, thread):
     ):
         summary = json.loads(payload).get("summary") or ""
         for number in MERGED.findall(summary):
-            merged.setdefault(number, run_id)
+            merged.setdefault(number, set()).add(run_id)
     return runs, usage, context, live, last, merged
 
 
@@ -139,7 +139,7 @@ def main():
     by_source = dict.fromkeys(SOURCES, 0)
     tokens = [0, 0, 0]
     waits, busy, noted, max_context, current = [], 0.0, 0, 0, 0
-    times = []
+    times, spans = [], []
     for requested, run in picked:
         by_source[source_of(run.get("userMessageId"))] += 1
         slot = usage.get(run.get("rootNodeId"), [0, 0, 0])
@@ -151,7 +151,7 @@ def main():
         if started:
             waits.append((started - requested).total_seconds())
         if started and completed:
-            busy += (completed - started).total_seconds()
+            spans.append((started, completed))
             times.append(completed)
         text = last.get(run["id"], "")
         if NOTED.match(text):
@@ -162,7 +162,16 @@ def main():
     lo = args.since or (min(times) if times else None)
     hi = args.until or (max(times) if times else None)
     window = (hi - lo).total_seconds() if lo and hi else 0.0
-    count = args.merged_prs if args.merged_prs is not None else sum(1 for rid in merged.values() if rid in ids)
+    reach = None
+    for begin, end in sorted(spans):
+        begin, end = max(begin, lo), min(end, hi)
+        if end <= begin:
+            continue
+        begin = max(begin, reach) if reach else begin
+        if end > begin:
+            busy += (end - begin).total_seconds()
+            reach = end
+    count = args.merged_prs if args.merged_prs is not None else sum(1 for runs_of in merged.values() if runs_of & ids)
     count_source = "flag" if args.merged_prs is not None else "watch_notifications"
     total = len(picked)
     result = {

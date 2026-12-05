@@ -78,6 +78,13 @@ add(a, 5, UU, at("10:05:00.000"), at("10:06:20.000"), at("10:06:30.000"), "On it
 add(a, 6, "somethingelse", at("10:07:00.000"), at("10:08:40.000"), at("10:08:50.000"), None)
 add(a, 7, f"message:pr-watch:{UU}", at("11:00:00.000"), at("11:00:00.000"), at("11:00:05.000"), "Noted.")
 add("thread-b", 1, f"message:pr-watch:{UU}", at("10:00:30.000"), at("10:00:30.000"), at("10:00:40.000"), "x")
+c = "thread-c"
+add(c, 4, f"message:pr-watch:{UU}", at("11:00:00.000"), at("11:00:00.000"), at("11:00:05.000"), None,
+    notes=["#9: merged"])
+add(c, 1, f"message:pr-watch:{UU}", at("10:00:00.000"), at("10:00:00.000"), at("10:00:30.000"), None,
+    notes=["#9: merged"])
+add(c, 2, f"message:pr-watch:{UU}", at("10:00:10.000"), at("10:00:10.000"), at("10:00:40.000"), None)
+add(c, 3, f"message:pr-watch:{UU}", at("10:09:50.000"), at("10:09:50.000"), at("10:10:30.000"), None)
 db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)",
            ("pt:thread-a", "thread-a", json.dumps({"id": "pt:thread-a", "contextUsage": {"usedTokens": 12345}})))
 db.commit()
@@ -132,10 +139,13 @@ want_field "M5 merged-prs flag overrides the count" merged_prs 3
 want_field "M6 flag source" merged_prs_source flag
 want_field "M7 runs per merged PR from the flag" runs_per_merged_pr 2.0
 
+mix --db "$DB" --thread thread-c --since "$SINCE" --until "$UNTIL" --json
+want_field "B3 overlapping runs count once and a run past the window end is clipped" busy_s 50.0
+want_field "M8 a PR merged again outside the window still counts inside it" merged_prs 1
 mix --db "$DB" --thread "$TA" --json
 want_field "W1 no window keeps every run of the thread" runs 7
 mix --db "$DB" --json --since "$SINCE" --until "$UNTIL"
-want_field "W2 no thread spans every thread" runs 7
+want_field "W2 no thread spans every thread" runs 10
 mix --db "$DB" --thread thread-b --json
 want_field "W3 thread filter isolates one thread" runs 1
 mix --db "$DB" --thread thread-b --json
