@@ -116,7 +116,7 @@ const authorClass = (a, cfg) => {
 const PAGE = 'pageInfo{hasNextPage endCursor}';
 const CONTEXTS = `contexts(first:100%AFTER%){${PAGE} nodes{__typename ... on CheckRun{databaseId name status conclusion} ... on StatusContext{context state}}}`;
 const THREADS = `reviewThreads(first:100%AFTER%){${PAGE} nodes{id isResolved comments(first:1){nodes{author{login}}}}}`;
-const PR_FIELDS = `id number title headRefName headRefOid mergeable autoMergeRequest{enabledAt} statusCheckRollup{state ${CONTEXTS.replace('%AFTER%', '')}} ${THREADS.replace('%AFTER%', '')} comments(last:20){nodes{id databaseId author{login __typename} body}} reviews(last:20){nodes{id databaseId author{login __typename} body}}`;
+const PR_FIELDS = `id number title headRefName headRefOid mergeable autoMergeRequest{enabledAt} statusCheckRollup{state ${CONTEXTS.replace('%AFTER%', '')}} ${THREADS.replace('%AFTER%', '')} comments(last:20){totalCount nodes{id databaseId author{login __typename} body}} reviews(last:20){totalCount nodes{id databaseId author{login __typename} body}}`;
 const repoSel = (nwo) => { const [o, n] = nwo.split('/'); return `repository(owner:${JSON.stringify(o)},name:${JSON.stringify(n)})`; };
 
 export function buildQuery(repos, prior) {
@@ -175,6 +175,7 @@ export function snapshotOf(pr, cfg, ledger) {
     threads: open.map((t) => t.id).sort(),
     cr_threads: open.filter((t) => CODERABBIT.has(t.comments?.nodes?.[0]?.author?.login || '')).map((t) => t.id).sort(),
     mergeable: pr.mergeable, auto: Boolean(pr.autoMergeRequest), comments,
+    comment_total: (pr.comments?.totalCount || 0) + (pr.reviews?.totalCount || 0),
   };
 }
 
@@ -207,8 +208,11 @@ export function evaluate(prev, cur, firstRun) {
     if (c.auto) out.push({ kind: 'AUTO_COMMENT_UNLEDGERED', fact: c.id, arg: '' });
     else if (!c.empty) out.push({ kind: 'NEW_HUMAN_COMMENT', fact: c.id, arg: '' });
   }
+  if (!baseline && Number.isFinite(prev?.comment_total) && cur.comment_total - prev.comment_total > cur.comments.length) {
+    out.push({ kind: 'NEW_HUMAN_COMMENT', fact: `overflow|${cur.comment_total}`, arg: 'overflow' });
+  }
   const seenOut = [...new Set([...(prev?.seen_comments || []), ...cur.comments.map((c) => c.id)])].slice(-SEEN_CAP);
-  return { out, emitted, thread_set: cur.threads, seen_comments: seenOut };
+  return { out, emitted, thread_set: cur.threads, seen_comments: seenOut, comment_total: cur.comment_total };
 }
 
 function loadLedger(file) {
@@ -317,6 +321,7 @@ function buildMessage(key, members) {
 
 function deliverT3(cfg, st, id, entry, now, hb) {
   let fl = st.inflight_digest[id];
+  if (fl && fl.epoch !== entry.epoch) { delete st.inflight_digest[id]; fl = undefined; }
   const mine = st.pending.filter((i) => i.chief === id);
   if (!fl) {
     const by = (c) => mine.filter((i) => i.class === c);
@@ -330,7 +335,7 @@ function deliverT3(cfg, st, id, entry, now, hb) {
     const keys = members.map((m) => m.key).sort();
     const key = members.length === 1 ? members[0].key : `pp1|digest|${sha(keys.join('\n'))}`;
     const msg = buildMessage(key, members);
-    fl = { key, members: keys, msg_sha256: sha(msg), msg, created: now };
+    fl = { key, members: keys, msg_sha256: sha(msg), msg, created: now, epoch: entry.epoch };
     st.inflight_digest[id] = fl;
     persist(cfg, st);
   }
@@ -486,7 +491,7 @@ export function pollOnce(cfg) {
           if (!firstRun && !rowsSeen.has(row.fact)) push(nwo, pr.number, snap.head, snap.ticket, row);
           rowsSeen.add(row.fact);
         }
-        nextOpen[nwo][pr.number] = { head: snap.head, ticket: snap.ticket, emitted: r.emitted, thread_set: r.thread_set, seen_comments: r.seen_comments, ci: snap.ci, rows_seen: [...rowsSeen] };
+        nextOpen[nwo][pr.number] = { head: snap.head, ticket: snap.ticket, emitted: r.emitted, thread_set: r.thread_set, seen_comments: r.seen_comments, comment_total: r.comment_total, ci: snap.ci, rows_seen: [...rowsSeen] };
       }
       for (const [num, old] of Object.entries(prior)) {
         if (openNums.has(num)) continue;

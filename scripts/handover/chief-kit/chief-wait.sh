@@ -3474,6 +3474,7 @@ cp_events_wake() {
     now="$(date +%s)"
     for f in "$cp_events_dir"/[0-9]*.evt; do
         [ -f "$f" ] || continue
+        [ -r "$f" ] || break
         base="${f##*/}"; seq="${base%%-*}"
         case "$seq" in ''|*[!0-9]*) continue ;; esac
         seq=$((10#$seq))

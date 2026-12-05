@@ -78,7 +78,7 @@ function pr(over = {}) {
       contexts: { pageInfo: { hasNextPage: o.ctxMore || false, endCursor: 'c1' }, nodes: o.contexts.map(([name, id, conclusion]) => ({ __typename: 'CheckRun', databaseId: id, name, status: 'COMPLETED', conclusion })) },
     },
     reviewThreads: { pageInfo: { hasNextPage: o.threadsMore || false, endCursor: 't1' }, nodes: o.threads.map(([id, resolved, login = 'alice']) => ({ id, isResolved: resolved, comments: { nodes: [{ author: { login } }] } })) },
-    comments: { nodes: o.comments.map(([id, login, body = 'hello', type = 'User']) => ({ id, databaseId: Number(String(id).replace(/\D/g, '')) || 1, author: { login, __typename: type }, body })) },
+    comments: { totalCount: o.commentTotal, nodes: o.comments.map(([id, login, body = 'hello', type = 'User']) => ({ id, databaseId: Number(String(id).replace(/\D/g, '')) || 1, author: { login, __typename: type }, body })) },
     reviews: { nodes: [] },
   };
 }
@@ -602,6 +602,33 @@ test('a delivered merge-runner row is not re-emitted on later polls', () => {
   poll(fx, T0 + 180);
   assert.equal(attempts(fx).length, 1);
   assert.deepEqual(readState(fx).pending, []);
+});
+
+test('more new comments than the 20 fetched surface as an overflow NEW_HUMAN_COMMENT', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr({ commentTotal: 3 })] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ commentTotal: 30 })] } });
+  poll(fx, T0 + 60);
+  assert.match(landed(fx), /P0 NEW_HUMAN_COMMENT acme\/app#7 head=a+ overflow/);
+});
+
+test('an in-flight digest frozen for an earlier epoch of a chief is discarded, not resent to its successor', () => {
+  const fx = fixture({ chiefs: { c1: t3chief({ epoch: 1 }) } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  t3mode(fx, 'fail');
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  poll(fx, T0 + 60);
+  const first = readState(fx).inflight_digest.c1;
+  assert.equal(first.epoch, 1);
+  setChiefs(fx, { c1: t3chief({ epoch: 2, threadId: 'thr-2' }) });
+  t3mode(fx, 'ok');
+  poll(fx, T0 + 120);
+  assert.equal(attempts(fx).some((a) => a.endsWith(' thr-2')), true);
+  assert.equal(readState(fx).pending.length, 0);
 });
 
 test('a stale run lock left by a dead process is taken over, not fatal', () => {
