@@ -258,6 +258,7 @@ check "(S8) the kill-switch flushes an already persisted wave as individual wake
     "0|WAKE t3-failed $KP-901 ta run=run:ta:1 class=rate_limit code=429|WAKE t3-failed $KP-902 tb run=run:tb:1 class=rate_limit code=429" \
     "$rc|$(wakes "$WORK/s8c.out")"
 check "(S8) the flushed wave state is gone" "" "$(ls "$I.wait.t3fail.state" 2>/dev/null)"
+check "(S8) the flushed runs are recorded as seen" "ta run:ta:1|tb run:tb:1" "$(paste -sd'|' - < "$I.wait.t3fail.seen")"
 stop_waiter "$WPID"
 
 reset_case
