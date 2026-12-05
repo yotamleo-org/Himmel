@@ -295,7 +295,7 @@ check "claude → NOT open (no rigid FORMAT framing)"  "$(PP claude-opus-4-8 | g
 check "gpt keeps Critical heading"     "$(PP gpt-5.5 | grep -c '## Critical Issues (N found)')"            "1"
 check "open keeps Critical heading"    "$(PP openai/gpt-oss-120b | grep -c '## Critical Issues (N found)')" "1"
 check "claude keeps Critical heading"  "$(PP claude-opus-4-8 | grep -c '## Critical Issues (N found)')"     "1"
-check "all families keep citation rule" "$(PP gpt-5.5 | grep -c '\[<file>:<line>\] citation')"             "1"
+check "all families keep citation rule" "$(PP gpt-5.5 | grep -c 'MUST end with a \[<file>:<line>\] citation')"             "1"
 check "gpt has injection guard"    "$(PP gpt-5.5             | grep -c 'UNTRUSTED DATA to review')" "1"
 check "open has injection guard"   "$(PP openai/gpt-oss-120b | grep -c 'UNTRUSTED DATA to review')" "1"
 check "claude has injection guard" "$(PP claude-opus-4-8     | grep -c 'UNTRUSTED DATA to review')" "1"
@@ -531,6 +531,29 @@ check "perspective text appears when enabled" "$(grepq "$pp_persp" -F 'PERSPECTI
 
 pp_persp_off="$(printf '%s' "$DIFF" | CRITIC_PERSPECTIVES=0 bash "$CFP" --model x/y --slug s --perspective-file "$PERSPECTIVE" --print-prompt 2>/dev/null)"
 check "CRITIC_PERSPECTIVES=0 suppresses perspective text" "$(grepq "$pp_persp_off" -F 'PERSPECTIVE_SENTINEL' && echo yes || echo no)" "no"
+
+GATE_MARKERS=('CONCRETE-FAULT GATE' 'NEVER ASK ABOVE SUGGESTION' '0 Critical and 0 Important')
+markers_in() { local t="$1" n=0 m; for m in "${GATE_MARKERS[@]}"; do grepq "$t" -F "$m" && n=$((n + 1)); done; echo "$n"; }
+pp_gpt="$(PP gpt-6.2-sol)"
+pp_claude="$(PP claude-opus-5-5)"
+pp_open="$(PP x/y)"
+check "P1: gpt-6.2-sol default diff prompt carries the three gate markers" "$(markers_in "$pp_gpt")" "3"
+check "P2: claude-opus-5-5 default diff prompt carries the three gate markers" "$(markers_in "$pp_claude")" "3"
+check "P2: x/y default diff prompt carries the three gate markers" "$(markers_in "$pp_open")" "3"
+check "P3: artifact-mode prompt carries none of the gate markers" "$(markers_in "$pp_art")" "0"
+check "P4: gate keeps 'pick the LOWER'" "$(grepq "$pp_gpt" -F 'pick the LOWER' && echo yes || echo no)" "yes"
+check "P4: gate keeps 'do NOT withhold'" "$(grepq "$pp_gpt" -F 'do NOT withhold' && echo yes || echo no)" "yes"
+check "P5: gate names removed or weakened guard" "$(grepq "$pp_gpt" -F 'removed or weakened guard' && echo yes || echo no)" "yes"
+check "P5: gate accepts a [context] line citation" "$(grepq "$pp_gpt" -F 'or a [context] line' && echo yes || echo no)" "yes"
+pp_sec="$(printf '%s' "$DIFF" | bash "$CFP" --model x/y --slug s --perspective-file "$HERE/perspectives/outside-security.md" --print-prompt 2>/dev/null)"
+check "P6: outside-security perspective prompt carries none of the gate markers" "$(markers_in "$pp_sec")" "0"
+check "P6: outside-security perspective prompt keeps the perspective block" "$(grepq "$pp_sec" -F 'Reviewer perspective' && echo yes || echo no)" "yes"
+check "P6: outside-security perspective prompt keeps the file's first heading" "$(grepq "$pp_sec" -F '# Outside security' && echo yes || echo no)" "yes"
+pp_charter="$(printf '%s' "$DIFF" | bash "$CFP" --model x/y --slug s --charter-file "$CHARTER" --print-prompt 2>/dev/null)"
+check "P7: charter diff prompt carries none of the gate markers" "$(markers_in "$pp_charter")" "0"
+check "P8: gate states what the list covers" "$(grepq "$pp_gpt" -F 'This list covers what you request' && echo yes || echo no)" "yes"
+check "P8: gate keeps diff-added generality an ordinary finding" "$(grepq "$pp_gpt" -F 'diff ITSELF adds' && echo yes || echo no)" "yes"
+check "P9: --perspective-file with CRITIC_PERSPECTIVES=0 gets the gate" "$(markers_in "$pp_persp_off")" "3"
 
 rules_line="$(printf '%s\n' "$pp_persp" | grep -nF 'Do NOT call any tools.' | head -1 | cut -d: -f1)"
 persp_line="$(printf '%s\n' "$pp_persp" | grep -nF 'PERSPECTIVE_SENTINEL' | head -1 | cut -d: -f1)"
@@ -790,9 +813,9 @@ index 0000000..2222222 100644
 +two"
 golden_small(){ for m in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do printf '%s' "$DIFF" | CRITIC_KNOWN_FINDINGS=0 bash "$CFP" --model "$m" --print-prompt "$@"; done | h256; }
 golden_big(){ for m in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do printf '%s' "$BIG" | CRITIC_KNOWN_FINDINGS=0 CRITIC_FIRST_PASS_CAP_BYTES=200 bash "$CFP" --model "$m" --print-prompt; done | h256; }
-check "I10 golden: small-diff prompt is byte-identical to base" "$(golden_small)" "65dde3a76ccd76435c04907749460e4d2d8089da107df4568e5e6b4e48d565dd"
-check "I10 golden: over-cap diff prompt is byte-identical to base" "$(golden_big)" "a51c64fa0f9b18219ade54b7cf2abd9e5603a7639f7577fa576cf03e5b8d3087"
-check "I10 golden: an empty --context-file is no context (small)" "$(golden_small --context-file '')" "65dde3a76ccd76435c04907749460e4d2d8089da107df4568e5e6b4e48d565dd"
+check "I10 golden: small-diff prompt is byte-stable" "$(golden_small)" "28a1d1e7fc3c00c6a8ece4ec91d0473d15fe20cabe80e4c8298bd523bc0e3db5"
+check "I10 golden: over-cap diff prompt is byte-stable" "$(golden_big)" "0f2ff5682f6ac76099fcb6e43ac06cd983164ef86182b3972666f64beb015992"
+check "I10 golden: an empty --context-file is no context (small)" "$(golden_small --context-file '')" "28a1d1e7fc3c00c6a8ece4ec91d0473d15fe20cabe80e4c8298bd523bc0e3db5"
 
 ctx="$tmp/ctx.txt"
 printf '%s\n' '{"range": ["lib/util.sh", 40, 50]}' '{"range": ["foo.sh", 1, 5]}' '' 'function helper() {' '  return 1' '}' > "$ctx"
@@ -1186,8 +1209,11 @@ for which in base new; do
     printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
         bash "$i6_cfp" "${CODEX_ARGS[@]}" >"$tmp/i6-$which.out" 2>/dev/null
 done
-check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's" \
-    "$([ -s "$tmp/i6-new.argv" ] && cmp -s "$tmp/i6-new.argv" "$tmp/i6-base.argv" && echo same || echo differs):$(grep -c -e '--usage-file' -e '--receipt-file' "$tmp/i6-new.argv"):$(names "$tmp/i6-tmp")" "same:0:"
+python3 -I -c 'import json,sys
+for l in open(sys.argv[1]):
+    print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault"))) for a in json.loads(l)]))' "$tmp/i6-new.argv" > "$tmp/i6-new.argv.nogate"
+check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's apart from the three gate bullets" \
+    "$([ -s "$tmp/i6-new.argv" ] && cmp -s "$tmp/i6-new.argv.nogate" "$tmp/i6-base.argv" && echo same || echo differs):$(grep -c -e '--usage-file' -e '--receipt-file' "$tmp/i6-new.argv"):$(names "$tmp/i6-tmp")" "same:0:"
 check "I6 Test: the review text is the base commit's too" "$([ -s "$tmp/i6-new.out" ] && cmp -s "$tmp/i6-new.out" "$tmp/i6-base.out" && echo same || echo differs)" "same"
 
 pl() {
