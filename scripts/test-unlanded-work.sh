@@ -9,7 +9,7 @@ set -uo pipefail
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-SCRIPT="$REPO_ROOT/scripts/unlanded-work.sh"
+SCRIPT="${UNLANDED_WORK_SCRIPT:-$REPO_ROOT/scripts/unlanded-work.sh}"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found"; exit 1; }
 
 failures=0
@@ -40,16 +40,48 @@ commit_dated() {
 make_gh_stub() {
     local d="$1"; shift
     mkdir -p "$d"
-    local rows="" row branch state number sha base sep=""
+    local row branch state number sha base
+    : > "$d/rows.ndjson"
     for row in "$@"; do
         IFS=: read -r branch state number sha base <<< "$row"
-        rows="${rows}${sep}{\"headRefName\":\"$branch\",\"state\":\"$state\",\"number\":$number,\"headRefOid\":\"${sha:-}\",\"baseRefName\":\"${base:-main}\"}"
-        sep=","
+        jq -nc --arg b "$branch" --arg s "$state" --argjson n "$number" --arg o "${sha:-}" --arg base "${base:-main}" \
+            '{headRefName:$b,state:$s,number:$n,headRefOid:$o,baseRefName:$base}' >> "$d/rows.ndjson"
     done
-    cat > "$d/gh" <<EOF
+    jq -s . "$d/rows.ndjson" > "$d/rows.json"
+    : > "$d/calls.log"
+    cat > "$d/gh" <<'STUB'
 #!/bin/sh
-echo '[$rows]'
-EOF
+# Answers only `gh api graphql`; every call is logged. $d/mode picks a failure:
+# fail (exit 1), ratelimit / partial (GraphQL errors), truncated (hasNextPage), garbage.
+d=$(dirname "$0")
+echo "$1 $2" >> "$d/calls.log"
+[ "$1" = api ] && [ "$2" = graphql ] || exit 1
+mode=$(cat "$d/mode" 2>/dev/null)
+[ "$mode" = fail ] && exit 1
+: > "$d/names.tmp"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -f)
+            case "$2" in
+                n[0-9]*=*) printf '%s\n' "$2" >> "$d/names.tmp"; printf '%s\n' "$2" >> "$d/args.log" ;;
+                query=*) printf '%s\n' "${2#query=}" >> "$d/query.log" ;;
+            esac
+            shift 2 ;;
+        *) shift ;;
+    esac
+done
+case "$mode" in
+    ratelimit) echo '{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}'; exit 0 ;;
+    garbage) echo 'not json'; exit 0 ;;
+esac
+jq -n --slurpfile rows "$d/rows.json" --rawfile names "$d/names.tmp" --arg mode "$mode" '
+    $rows[0] as $r
+    | ($names | split("\n") | map(select(length > 0) | capture("^n(?<k>[0-9]+)=(?<v>.*)$"))) as $n
+    | {data: {repository: ([$n[] | . as $x
+          | {key: "b\($x.k)", value: {pageInfo: {hasNextPage: ($mode == "truncated")}, nodes: [$r[] | select(.headRefName == $x.v)]}},
+            {key: "t\($x.k)", value: {associatedPullRequests: {nodes: $r}}}] | from_entries)}}
+    + (if $mode == "partial" then {errors: [{message: "partial"}]} else {} end)'
+STUB
     chmod +x "$d/gh"
 }
 
@@ -530,49 +562,34 @@ out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --class UN
 if [ -z "$out" ]; then pass "the SUPERSEDED branch is out of UNLANDED-LIVE"; else fail "still UNLANDED-LIVE: $out"; fi
 rm -rf "$t"
 
-echo "== CLOSED PR older than the 1000-PR cache, found by a per-branch lookup -> SUPERSEDED =="
+echo "== CLOSED PR from long ago (any age), found by the batched name lookup -> SUPERSEDED =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b "fix/${kp}-7622-old-closed"
 commit_dated "$t/repo" 7000 old.md "closed long ago"
 tipold="$(git -C "$t/repo" rev-parse HEAD)"
 git -C "$t/repo" checkout -q main
-mkdir -p "$t/stub"
-cat > "$t/stub/gh" <<EOF
-#!/bin/sh
-case " \$* " in
-  *" --head fix/${kp}-7622-old-closed --state closed "*) echo '[{"number":3957,"state":"CLOSED","headRefOid":"$tipold"}]' ;;
-  *) echo '[]' ;;
-esac
-EOF
-chmod +x "$t/stub/gh"
+make_gh_stub "$t/stub" "fix/${kp}-7622-old-closed:CLOSED:3957:$tipold"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"; rc=$?
 row="$(tsv_row "$out" "fix/${kp}-7622-old-closed")"
 if [ "$rc" -eq 0 ] && grepq "$row" -E "^SUPERSEDED"$'\t' && grepq "$row" -F 'PR #3957' && [ "$(printf '%s' "$row" | cut -f5)" = 0 ]; then
-    pass "closed PR outside the cache -> SUPERSEDED, PR #3957, aged=0"
+    pass "old closed PR -> SUPERSEDED, PR #3957, aged=0"
 else
-    fail "closed PR outside the cache -> rc=$rc $row"
+    fail "old closed PR -> rc=$rc $row"
 fi
 rm -rf "$t"
 
-echo "== --health: the per-branch closed-PR lookup fails -> SWEEP-ERROR, the branch stays loud =="
+echo "== --health: the GitHub lookup fails -> SWEEP-ERROR (forge), the branch stays loud =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b "fix/${kp}-7623-lookup-fails"
 commit_dated "$t/repo" 7000 fails.md "closed long ago"
 git -C "$t/repo" checkout -q main
-mkdir -p "$t/stub"
-cat > "$t/stub/gh" <<'EOF'
-#!/bin/sh
-case " $* " in
-  *" --head "*) exit 1 ;;
-  *) echo '[]' ;;
-esac
-EOF
-chmod +x "$t/stub/gh"
+make_gh_stub "$t/stub"
+printf fail > "$t/stub/mode"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -E "^SWEEP-ERROR fix/${kp}-7623-lookup-fails .*closed PR lookup failed"; then pass "failed per-branch lookup -> SWEEP-ERROR, rc1"; else fail "failed per-branch lookup -> rc=$rc out=$out"; fi
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'SWEEP-ERROR (forge)'; then pass "failed lookup -> SWEEP-ERROR (forge), rc1"; else fail "failed lookup -> rc=$rc out=$out"; fi
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 row="$(tsv_row "$out" "fix/${kp}-7623-lookup-fails")"
-if grepq "$row" -E "^UNLANDED-LIVE"$'\t'; then pass "failed per-branch lookup keeps UNLANDED-LIVE"; else fail "failed per-branch lookup -> $row"; fi
+if grepq "$row" -E "^UNLANDED-LIVE"$'\t'; then pass "failed lookup keeps UNLANDED-LIVE"; else fail "failed lookup -> $row"; fi
 rm -rf "$t"
 
 echo "== CLOSED PR but the branch moved on after it (tip is not the PR head) -> stays UNLANDED-LIVE =="
@@ -645,6 +662,72 @@ else
 fi
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --class SUPERSEDED --tsv 2>&1)"
 if [ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ] && grepq "$out" -E "^SUPERSEDED"$'\t'"docs/${kp}-6645-prose-terms-d1"$'\t' && ! grepq "$out" -F 'FIXTURE'; then pass "--class SUPERSEDED filters the TSV"; else fail "--class SUPERSEDED -> $out"; fi
+rm -rf "$t"
+
+echo "== batched lookup: 50 branches, half merged >1000 PRs ago -> <=3 gh calls, none serial, merged ones LANDED-ELSEWHERE =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
+rows=()
+for i in $(seq 1 50); do
+    git -C "$t/repo" checkout -q -b "feat/${kp}-940$i-b" main
+    commit_dated "$t/repo" 0 "b$i.md" "branch $i" "feat: $i"
+    if [ "$i" -le 25 ]; then rows+=("feat/${kp}-940$i-b:MERGED:$((i + 10)):$(git -C "$t/repo" rev-parse HEAD)"); fi
+    git -C "$t/repo" checkout -q main
+done
+make_gh_stub "$t/stub" "${rows[@]}"
+out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
+ncalls="$(grep -c . "$t/stub/calls.log")"
+nserial="$(grep -c -v '^api graphql' "$t/stub/calls.log" || true)"
+nland="$(printf '%s\n' "$out" | awk -F'\t' '$1=="LANDED-ELSEWHERE" && $6 ~ /^merged PR #/' | grep -c .)"
+nlive="$(printf '%s\n' "$out" | awk -F'\t' '$1=="UNLANDED-LIVE"' | grep -c .)"
+if [ "$ncalls" -ge 1 ] && [ "$ncalls" -le 3 ] && [ "${nserial:-0}" -eq 0 ]; then pass "50 branches -> $ncalls batched gh call(s), no serial pr list"; else fail "50 branches -> $ncalls calls, $nserial non-graphql"; fi
+if [ "$nland" -eq 25 ] && [ "$nlive" -eq 25 ]; then pass "25 old merged branches LANDED-ELSEWHERE, 25 unmerged UNLANDED-LIVE"; else fail "classification -> landed=$nland live=$nlive"; fi
+rm -rf "$t"
+
+echo "== GitHub failure modes fail CLOSED: a branch only the forge could call landed stays UNLANDED-LIVE =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
+git -C "$t/repo" checkout -q -b "feat/${kp}-9450-fc"
+commit_dated "$t/repo" 0 conflict.md "branch version"
+tip9450="$(git -C "$t/repo" rev-parse HEAD)"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 0 conflict.md "different main version" "main: different"
+make_gh_stub "$t/stub" "feat/${kp}-9450-fc:MERGED:450:$tip9450"
+out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-9450-fc")"
+if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'merged PR #450'; then pass "control: healthy lookup -> LANDED-ELSEWHERE"; else fail "control -> $row"; fi
+for mode in fail ratelimit partial truncated garbage; do
+    printf '%s' "$mode" > "$t/stub/mode"
+    out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"; rc=$?
+    row="$(tsv_row "$out" "feat/${kp}-9450-fc")"
+    if [ "$rc" -eq 0 ] && grepq "$row" -E '^(STALE|UNLANDED-LIVE)'; then pass "$mode -> forge unknown, never LANDED-ELSEWHERE"; else fail "$mode -> rc=$rc $row"; fi
+    out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"; rc=$?
+    if [ "$rc" -eq 1 ] && grepq "$out" -F 'SWEEP-ERROR (forge)'; then pass "$mode --health -> SWEEP-ERROR (forge), rc1"; else fail "$mode --health -> rc=$rc $out"; fi
+done
+rm -rf "$t"
+
+echo "== odd branch names travel as variables, never inside the query text =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
+rows=()
+# shellcheck disable=SC2016
+names=("feat/x\"y'z" 'fix/a.b-c' 'feat/q"}){a}#' 'feat/$(touch-pwned)')
+i=0
+for nm in "${names[@]}"; do
+    i=$((i + 1))
+    if ! git -C "$t/repo" checkout -q -b "$nm" main 2>/dev/null; then fail "git refused branch name $nm"; continue; fi
+    commit_dated "$t/repo" 0 "o$i.md" "odd $i" "feat: odd $i"
+    rows+=("$nm:MERGED:$((960 + i)):$(git -C "$t/repo" rev-parse HEAD)")
+    git -C "$t/repo" checkout -q main
+done
+make_gh_stub "$t/stub" "${rows[@]}"
+out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
+nland="$(printf '%s\n' "$out" | awk -F'\t' '$1=="LANDED-ELSEWHERE" && $6 ~ /^merged PR #96/' | grep -c .)"
+if [ "$nland" -eq 4 ]; then pass "4 odd-named branches resolved to their own merged PR"; else fail "odd names -> landed=$nland out=$out"; fi
+leak=0
+for nm in "${names[@]}"; do
+    ! grep -qF -e "$nm" "$t/stub/query.log" || leak=1
+done
+if [ "$leak" -eq 0 ] && [ -s "$t/stub/query.log" ]; then pass "no branch name appears in the GraphQL query text"; else fail "a branch name leaked into the query"; fi
+if grep -q -F -e "=feat/x\"y'z" "$t/stub/args.log" && grep -q -F -e '=feat/q"}){a}#' "$t/stub/args.log"; then pass "names passed verbatim as -f variables"; else fail "variables missing: $(cat "$t/stub/args.log")"; fi
+if [ ! -e "$t/repo/touch-pwned" ]; then pass "no shell expansion of a name"; else fail "name was executed"; fi
 rm -rf "$t"
 
 echo "== --health cannot combine with --tsv/--class =="

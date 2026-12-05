@@ -100,6 +100,7 @@ if [ "$HEALTH" = 1 ] && { [ "$TSV" = 1 ] || [ -n "$CLASS_FILTER" ]; }; then
     exit 2
 fi
 
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 if [ -z "$REPO_ROOT" ]; then
     echo "unlanded-work: not inside a git repo — nothing to report" >&2
@@ -114,11 +115,18 @@ if ! git rev-parse --verify -q "${BASE}^{commit}" >/dev/null 2>&1; then
     exit 0
 fi
 
-idx="$(mktemp)"
-rows_file="$(mktemp)"
-health_file="$(mktemp)"
-err_file="$(mktemp)"
-trap 'rm -f "$idx" "$rows_file" "$health_file" "$err_file"' EXIT
+# shellcheck source=lib/prim.sh
+. "$SELF_DIR/lib/prim.sh" || exit 0
+work_dir="$(tmpdir)" || exit 0
+idx="$work_dir/idx"
+rows_file="$work_dir/rows"
+health_file="$work_dir/health"
+err_file="$work_dir/err"
+cache_file="$work_dir/cache"
+pairs_file="$work_dir/pairs"
+lookup_file="$work_dir/lookup"
+: > "$rows_file"; : > "$health_file"; : > "$err_file"; : > "$cache_file"; : > "$pairs_file"; : > "$lookup_file"
+trap 'rm -rf "$work_dir"' EXIT
 GIT_INDEX_FILE="$idx" git read-tree "$BASE" >/dev/null 2>&1 || true
 
 reverse_applies() {
@@ -151,30 +159,96 @@ worktree_for_branch() {
     printf ''
 }
 
+BASE_BARE="$BASE"
+REMOTE_NAME="origin"
+if git rev-parse --verify -q "refs/remotes/${BASE}" >/dev/null 2>&1; then
+    case "$BASE" in */*) BASE_BARE="${BASE#*/}"; REMOTE_NAME="${BASE%%/*}" ;; esac
+fi
+
+FORGE_PR_FIELDS='number state headRefOid baseRefName headRefName'
+PAIR_N=(); PAIR_T=()
+
+forge_collect_pairs() {
+    local name tip
+    if [ "$HEALTH" = 1 ]; then
+        while IFS=$'\t' read -r name tip; do
+            [ -n "$name" ] || continue
+            PAIR_N+=("$name"); PAIR_T+=("$tip")
+        done < <(git for-each-ref --format='%(refname:lstrip=2)%09%(objectname)' refs/heads/
+                 git for-each-ref --format='%(refname:lstrip=3)%09%(objectname)' "refs/remotes/$REMOTE_NAME/")
+    else
+        while IFS=$'\t' read -r name tip; do
+            [ -n "$name" ] || continue
+            PAIR_N+=("$name"); PAIR_T+=("$tip")
+        done < <(git for-each-ref --no-merged "$BASE" --format='%(refname:lstrip=2)%09%(objectname)' refs/heads/)
+    fi
+}
+
+forge_run_batch() {
+    local lo="$1" hi="$2" i j=0 decl="" sel="" out
+    local -a args=(api graphql -F 'owner=:owner' -F 'name=:repo')
+    for ((i = lo; i <= hi; i++)); do
+        decl="$decl,\$n$j:String!,\$o$j:GitObjectID!"
+        sel="$sel b$j:pullRequests(headRefName:\$n$j,first:100,states:[OPEN,CLOSED,MERGED]){pageInfo{hasNextPage} nodes{$FORGE_PR_FIELDS}} t$j:object(oid:\$o$j){...on Commit{associatedPullRequests(first:10){nodes{$FORGE_PR_FIELDS}}}}"
+        args+=(-f "n$j=${PAIR_N[i]}" -f "o$j=${PAIR_T[i]}")
+        j=$((j + 1))
+    done
+    args+=(-f "query=query(\$owner:String!,\$name:String!$decl){repository(owner:\$owner,name:\$name){$sel}}")
+    out="$(${tcmd:+"$tcmd" "$FORGE_TIMEOUT"} "$GH_BIN" "${args[@]}" 2>/dev/null)" || return 1
+    printf '%s' "$out" | jq -ec '
+        if .errors or ((.data.repository | type) != "object")
+           or any(.data.repository[]?; type == "object" and .pageInfo.hasNextPage == true)
+        then error("incomplete")
+        else [.data.repository[] | objects | (.nodes // .associatedPullRequests.nodes // [])[]
+              | {headRefName, number, state, headRefOid, baseRefName}] end' >> "$cache_file" 2>/dev/null
+}
+
+forge_load() {
+    local n="${#PAIR_N[@]}" lo=0 hi
+    : > "$cache_file"
+    while [ "$lo" -lt "$n" ]; do
+        hi=$((lo + ${FORGE_BATCH:-100} - 1)); [ "$hi" -lt "$n" ] || hi=$((n - 1))
+        forge_run_batch "$lo" "$hi" || return 1
+        lo=$((hi + 1))
+    done
+    FORGE_CACHE="$(jq -s -c 'add // [] | unique_by(.number)' "$cache_file" 2>/dev/null)" || return 1
+    printf '%s' "$FORGE_CACHE" | jq -e 'type=="array"' >/dev/null 2>&1
+}
+
 FORGE_OK=0
 FORGE_CACHE=""
 if [ "$FORGE_ON" = 1 ] && command -v jq >/dev/null 2>&1; then
-    GH_BIN="${GH_CMD:-gh}"
-    FORGE_TIMEOUT="${UNLANDED_FORGE_TIMEOUT:-15}"
+    GH_BIN="${GH_CMD:-}"
+    if [ -z "$GH_BIN" ]; then
+        GH_BIN="$SELF_DIR/lib/gh-read.sh"
+        [ -x "$GH_BIN" ] || GH_BIN=gh
+    fi
+    FORGE_TIMEOUT="${UNLANDED_FORGE_TIMEOUT:-30}"
     tcmd=""
     if command -v timeout >/dev/null 2>&1; then tcmd="timeout"
     elif command -v gtimeout >/dev/null 2>&1; then tcmd="gtimeout"
     fi
-    if [ -n "$tcmd" ]; then
-        FORGE_CACHE="$("$tcmd" "$FORGE_TIMEOUT" "$GH_BIN" pr list --state all --limit 1000 --json headRefName,number,state,headRefOid,baseRefName 2>/dev/null)"
-    else
-        FORGE_CACHE="$("$GH_BIN" pr list --state all --limit 1000 --json headRefName,number,state,headRefOid,baseRefName 2>/dev/null)"
-    fi
-    if printf '%s' "$FORGE_CACHE" | jq -e 'type=="array"' >/dev/null 2>&1; then
+    forge_collect_pairs
+    if forge_load; then
         FORGE_OK=1
-    else
-        FORGE_CACHE=""
+        n_pairs="${#PAIR_N[@]}"
+        k=0
+        while [ "$k" -lt "$n_pairs" ]; do
+            printf '%s\t%s\n' "${PAIR_N[k]}" "${PAIR_T[k]}"
+            k=$((k + 1))
+        done > "$pairs_file"
+        printf '%s' "$FORGE_CACHE" | jq -r --arg base "$BASE_BARE" --rawfile pairs "$pairs_file" '
+            . as $c
+            | ($pairs | split("\n") | map(select(length > 0) | split("\t")) | map({b: .[0], t: .[1]})) as $p
+            | $p[] | . as $x
+            | ([$c[] | select(.headRefName == $x.b and .state == "OPEN")][0].number) as $o
+            | ([$c[] | select(.headRefName == $x.b and .state == "MERGED" and .headRefOid == $x.t and .baseRefName == $base)][0].number) as $m
+            | ([$c[] | select(.headRefName == $x.b and .state == "CLOSED" and .headRefOid == $x.t) | .number] | max) as $cl
+            | (if $o then "\($x.b)\t\($x.t)\tOPEN\t\($o)" else empty end),
+              (if $m then "\($x.b)\t\($x.t)\tMERGED\t\($m)" else empty end),
+              (if $cl then "\($x.b)\t\($x.t)\tCLOSED\t\($cl)" else empty end)' > "$lookup_file" 2>/dev/null || FORGE_OK=0
     fi
-fi
-
-BASE_BARE="$BASE"
-if git rev-parse --verify -q "refs/remotes/${BASE}" >/dev/null 2>&1; then
-    case "$BASE" in */*) BASE_BARE="${BASE#*/}" ;; esac
+    [ "$FORGE_OK" = 1 ] || { FORGE_CACHE=""; : > "$lookup_file"; }
 fi
 
 MERGED_HEADS=""
@@ -214,28 +288,14 @@ forge_tip_lookup() {
 }
 
 forge_lookup() {
-    [ "$FORGE_OK" = 1 ] || return 0
     local row
-    row="$(printf '%s' "$FORGE_CACHE" | jq -r --arg b "$1" --arg tip "$2" --arg base "$BASE_BARE" '
-        ( [.[] | select(.headRefName==$b and .state=="OPEN")]   | .[0].number ) as $o
-        | ( [.[] | select(.headRefName==$b and .state=="MERGED" and .headRefOid==$tip and .baseRefName==$base)] | .[0].number ) as $m
-        | if $o then "OPEN\t\($o)"
-          elif $m then "MERGED\t\($m)"
-          else empty end' 2>/dev/null)"
+    [ "$FORGE_OK" = 1 ] || return 0
+    row="$(awk -F'\t' -v b="$1" -v t="$2" '$1==b && $2==t && $3=="OPEN" {print "OPEN\t" $4; exit}' "$lookup_file")"
+    [ -n "$row" ] || row="$(awk -F'\t' -v b="$1" -v t="$2" '$1==b && $2==t && $3=="MERGED" {print "MERGED\t" $4; exit}' "$lookup_file")"
     if [ -n "$row" ]; then printf '%s\n' "$row"; return 0; fi
     row="$(forge_tip_lookup "$2")"
     if [ -n "$row" ]; then printf '%s\n' "$row"; return 0; fi
-    printf '%s' "$FORGE_CACHE" | jq -r --arg b "$1" --arg tip "$2" '
-        [.[] | select(.headRefName==$b and .state=="CLOSED" and .headRefOid==$tip)]
-        | if length > 0 then "CLOSED\t\(map(.number) | max)" else empty end' 2>/dev/null
-}
-
-closed_pr_beyond_cache() {
-    local rows
-    [ "$FORGE_OK" = 1 ] || return 0
-    printf '%s' "$FORGE_CACHE" | jq -e --arg b "$1" 'any(.[]; .headRefName==$b)' >/dev/null 2>&1 && return 0
-    rows="$(${tcmd:+"$tcmd" "$FORGE_TIMEOUT"} "$GH_BIN" pr list --head "$1" --state closed --json number,headRefOid,state 2>/dev/null)" || return 1
-    printf '%s' "$rows" | jq -r --arg tip "$2" '[.[] | select(.state=="CLOSED" and .headRefOid==$tip) | .number] | max // empty' 2>/dev/null
+    awk -F'\t' -v b="$1" -v t="$2" '$1==b && $2==t && $3=="CLOSED" {print "CLOSED\t" $4; exit}' "$lookup_file"
 }
 
 diff_failure_cause() {
@@ -326,13 +386,6 @@ while IFS= read -r branch; do
         fi
     fi
 
-    if [ -z "$closed_pr" ] && { [ "$class" = "UNLANDED-LIVE" ] || [ "$class" = "STALE" ]; }; then
-        if ! closed_pr="$(closed_pr_beyond_cache "$branch" "$tip")"; then
-            closed_pr=""
-            printf 'SWEEP-ERROR %s closed PR lookup failed\n' "$branch" >> "$health_file"
-        fi
-    fi
-
     if [ -n "$closed_pr" ] && [ "$delta_rc" -eq 0 ] && { [ "$class" = "UNLANDED-LIVE" ] || [ "$class" = "STALE" ]; }; then
         class="SUPERSEDED"; aged=0
         evidence="head of closed PR #${closed_pr}, never merged"
@@ -401,10 +454,6 @@ if [ "$HEALTH" = 1 ]; then
     if [ "$FORGE_ON" = 1 ] && [ "$FORGE_OK" != 1 ]; then
         echo "SWEEP-ERROR (forge) PR listing unavailable (gh failed, timed out or jq missing) — LOST-COMMITS check skipped" >> "$health_file"
     elif [ "$FORGE_OK" = 1 ]; then
-        REMOTE_NAME="origin"
-        if git rev-parse --verify -q "refs/remotes/${BASE}" >/dev/null 2>&1; then
-            case "$BASE" in */*) REMOTE_NAME="${BASE%%/*}" ;; esac
-        fi
         prefetch_merged_heads "$REMOTE_NAME"
         while IFS=$'\t' read -r ref tip; do
             [ -n "$ref" ] || continue
