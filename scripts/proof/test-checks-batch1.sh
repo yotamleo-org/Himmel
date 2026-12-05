@@ -62,18 +62,33 @@ if [ -n "$F" ]; then
     mkdir -p "$FH/.bun/bin" "$FB/specs"
     printf '#!/usr/bin/env bash\ncat "%s"\n' "$FH/rs.json" > "$FH/.bun/bin/bun"
     chmod +x "$FH/.bun/bin/bun"
-    printf '{"keys":{"A-1":{"key":"A-1","next":"signed","why":"signed by decision 1"},"A-2":{"key":"A-2","next":"closure","why":"spec round 2: closure"},"A-3":{"key":"A-3","next":"full","why":"x"}}}\n' > "$FH/rs.json"
-    check "round-status: an unsigned key at closure passes" 0 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHB")"
-    check "round-status: the evidence counts the keys" 1 "$(out_has '3 keys: 1 signed, 1 at next=closure, 0 of those signed')"
-    printf '{"keys":{"A-1":{"key":"A-1","next":"signed","why":"signed by decision 1"},"A-2":{"key":"A-2","next":"closure","why":"signed by decision 2"}}}\n' > "$FH/rs.json"
-    check "round-status: a signed key at closure fails" 1 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHB")"
-    printf '{"keys":{"A-2":{"key":"A-2","next":"closure","why":"spec round 2: closure"}}}\n' > "$FH/rs.json"
-    check "round-status: no signed key at all is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHB")"
+    mkdir -p "$FB/specs/designs" "$FB/release/v0"
+    printf 'signed design\n' > "$FB/specs/designs/DEMO-101-x.md"
+    if command -v sha256sum >/dev/null 2>&1; then SHA38="$(sha256sum "$FB/specs/designs/DEMO-101-x.md" | cut -d ' ' -f 1)"; else SHA38="$(shasum -a 256 "$FB/specs/designs/DEMO-101-x.md" | cut -d ' ' -f 1)"; fi
+    put_record() {
+        printf '{"id":"O-1","kind":"spec","keys":["DEMO-101"],"spec_path":"%s","spec_sha256":"%s"}\n' "$FB/specs/designs/DEMO-101-x.md" "$1" > "$FB/release/v0/operator.jsonl"
+    }
+    put_status() {
+        printf '{"keys":{"DEMO-101":{"key":"DEMO-101","next":"%s","why":"%s"},"DEMO-102":{"key":"DEMO-102","next":"closure","why":"spec round 6: closure; plan round 6: closure"}}}\n' "$1" "$2" > "$FH/rs.json"
+    }
+    put_record "$SHA38"
+    put_status signed "signed by O-1: the spec on disk is the signed bytes; ledger: spec round 6: closure"
+    check "round-status: a signed key reading signed, and an unsigned key at closure, pass" 0 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHB")"
+    check "round-status: the evidence counts the keys" 1 "$(out_has '2 keys, 1 at next=closure; 1 keys read signed')"
+    put_status closure "spec round 6: closure; plan round 6: closure"
+    check "round-status: a key whose signature record matches the disk but reads closure fails" 1 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHB")"
+    check "round-status: the evidence names that key" 1 "$(out_has 'reads next=closure: DEMO-101')"
+    put_record "0000"
+    check "round-status: a record whose bytes no longer match the disk is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHB")"
+    rm "$FB/release/v0/operator.jsonl"
+    put_status signed "signed by O-1: the spec on disk is the signed bytes; ledger: spec round 6: closure"
+    check "round-status: a signed key with no signature record on disk is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHB")"
+    put_record "$SHA38"
     printf '{"keys":{}}\n' > "$FH/rs.json"
     check "round-status: no key at all is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHB")"
     printf '#!/usr/bin/env bash\nexit 1\n' > "$FH/.bun/bin/bun"
     check "round-status: a failed call is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHB")"
-    rmdir "$FB/specs"
+    rm -rf "$FB/specs"
     check "round-status: no specs folder is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHB")"
 fi
 
@@ -91,19 +106,6 @@ if [ -n "$F" ]; then
     mkdir -p "$ROOTD/j101a"
     check "judge scratch: a new judge dir passes" 0 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHX")"
     check "judge scratch: the evidence names the dir" 1 "$(out_has 'first dirs: j101a')"
-fi
-
-F="$(one 11900)"
-if [ -n "$F" ]; then
-    FH="$W/h00"; FB="$W/b00"; CX="$W/cx"
-    mkdir -p "$FH" "$FB" "$CX/scripts/cr"
-    printf '#!/usr/bin/env bash\nprintf "scripts/lib/subagent-caps.sh\\tscripts/handover/chief/test-chief.sh\\n"\n' > "$CX/scripts/cr/impacted-suites.sh"
-    check "impacted selection: a selector that lists the chief suite passes" 0 "$(rc_of "$F" "$CX" "$FH" "$FB" "$PATHX")"
-    printf '#!/usr/bin/env bash\nprintf "scripts/lib/subagent-caps.sh\\tscripts/other/test-other.sh\\n"\n' > "$CX/scripts/cr/impacted-suites.sh"
-    check "impacted selection: a selector that omits the chief suite fails" 1 "$(rc_of "$F" "$CX" "$FH" "$FB" "$PATHX")"
-    printf '#!/usr/bin/env bash\nexit 3\n' > "$CX/scripts/cr/impacted-suites.sh"
-    check "impacted selection: a selector that errors is not yet" 2 "$(rc_of "$F" "$CX" "$FH" "$FB" "$PATHX")"
-    check "impacted selection: the checked-in selector lists the chief suite" 0 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHX")"
 fi
 
 F="$(one 11774)"
@@ -153,7 +155,7 @@ git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
 git -C "$P" update-ref refs/remotes/origin/main HEAD
 
 K22="$(key_of "$(one 11922)")"
-K00="$(key_of "$(one 11900)")"
+K00="$(key_of "$(one 11774)")"
 EH="$W/home-e2e"
 EB="$W/state/tester/primary"
 mkdir -p "$EH/himmel_tmp/claude-$(id -u)/j200" "$EB"
