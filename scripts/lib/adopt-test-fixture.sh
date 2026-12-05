@@ -121,6 +121,12 @@ export CLAUDE_CONFIG_DIR="$work/claude-config"
 saved_path="$PATH"
 qmd_free_path=$(scrub_path "$PATH" qmd bun npm node uv pipx)
 export PATH="$work/bin:$qmd_free_path"
+
+qmd_boot_iso="$work/qmd-boot-iso"; mkdir -p "$qmd_boot_iso"
+# shellcheck disable=SC2016 # the stub expands its own args at ITS run time
+printf '#!/usr/bin/env bash\necho "$*" >> "%s/systemctl.calls"\nexit 0\n' "$qmd_boot_iso" > "$qmd_boot_iso/systemctl"
+chmod +x "$qmd_boot_iso/systemctl"
+export QMD_SYSTEMCTL="$qmd_boot_iso/systemctl" QMD_UNIT_DIR="$qmd_boot_iso/units" QMD_DAEMON_OFF_FLAG="$qmd_boot_iso/qmd-daemon.off"  # t13b-ok: points the off flag at the temp dir, starts nothing
 PATH="$work/bin" command -v bash >/dev/null 2>&1 \
   || fail "hermetic stub dir must provide bash even if every scrubbed dir is removed"
 for _tool in qmd bun npm node uv pipx; do

@@ -2573,12 +2573,13 @@ _c45_rss_row() {
 }
 
 _c45_boot_unit() {
-    local off="${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}"
+    local off="${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}"  # t13b-ok: names the qmd off flag only, starts nothing
     local sc="${HIMMEL_DOCTOR_QMD_SYSTEMCTL:-${QMD_SYSTEMCTL:-systemctl}}"
-    local unit="qmd-daemon.service" out rc=0
-    local fix="bash ${STATION_ROOT:-$REPO_ROOT}/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --install-boot-unit"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
-    if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$off" ]; then
-        emit OK C45-qmd-boot-unit "qmd is switched off by the operator (qmd-daemon.off) -- no boot unit wanted"
+    local unit="qmd-daemon.service" out rc=0  # t13b-ok: names the boot unit only, starts nothing
+    local fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh") --install-boot-unit"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
+    if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$off" ]; then  # t13b-ok: reads the qmd off switch only, starts nothing
+        emit OK C45-qmd-boot-unit "qmd is switched off by the operator (qmd-daemon.off) -- no boot unit wanted"  # t13b-ok: report text only, starts nothing
         return 0
     fi
     [ "${_C45_LIVE:-0}" = 1 ] || return 0

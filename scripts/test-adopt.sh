@@ -1209,6 +1209,10 @@ printf '#!/usr/bin/env bash\n[ "$1" = "clone" ] && exit 1\nexit 0\n' > "$sbin/gi
 cat > "$work/fake-systemctl" <<STUB
 #!/usr/bin/env bash
 echo "\$*" >> "$work/systemctl.calls"
+case "\$*" in
+  "--user daemon-reload"|"--user enable qmd-daemon.service") ;;
+  *) echo "fake-systemctl: unexpected arguments: \$*" >&2; exit 2 ;;
+esac
 [ "\${FAKE_SYSTEMCTL_FAIL:-}" = "\$2" ] && exit 1
 exit 0
 STUB
@@ -1224,8 +1228,10 @@ if [ "$(uname -s)" = "Linux" ]; then
   bhome="$work/bhome"; mkdir -p "$bhome"
   out=$(boot_adopt "$bhome") || fail "boot-unit adopt exited non-zero: $out"
   [ -f "$bhome/units/qmd-daemon.service" ] || fail "RED: adopt with qmd present did not write qmd-daemon.service"
-  grepq "$(cat "$work/systemctl.calls")" -F -- '--user enable qmd-daemon.service' \
+  grep -Fxq -- '--user enable qmd-daemon.service' "$work/systemctl.calls" \
     || fail "RED: adopt did not enable qmd-daemon.service"
+  ! grep -Fvxq -e '--user daemon-reload' -e '--user enable qmd-daemon.service' "$work/systemctl.calls" \
+    || fail "adopt passed systemctl an argument the boot unit never uses"
   grepq "$(cat "$bhome/units/qmd-daemon.service")" -F "$repo_root/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" \
     || fail "boot unit does not run this checkout's ensure-qmd-daemon.sh"
   first_unit=$(cat "$bhome/units/qmd-daemon.service")
@@ -1243,9 +1249,8 @@ if [ "$(uname -s)" = "Linux" ]; then
   echo "ok: qmd-daemon.off skips the boot unit and never calls systemctl"
 
   fhome2="$work/bfail"; mkdir -p "$fhome2"
-  set +e
-  out=$(FAKE_SYSTEMCTL_FAIL=enable boot_adopt "$fhome2"); rc=$?
-  set -e
+  rc=0
+  out=$(FAKE_SYSTEMCTL_FAIL=enable boot_adopt "$fhome2") || rc=$?
   [ "$rc" -eq 0 ] || fail "adopt must exit 0 when the boot unit enable fails (WARN-not-fail), got rc=$rc"
   grepq "$out" -E 'WARNING: qmd boot unit install failed' || fail "missing boot unit install WARNING"
   echo "ok: a failed boot unit enable WARNs and adopt continues"
@@ -1256,6 +1261,25 @@ if [ "$(uname -s)" = "Linux" ]; then
   grepq "$out" 'DRY: bash .*ensure-qmd-daemon.sh --install-boot-unit' || fail "dry-run missing the boot unit DRY line"
   [ ! -e "$dhome/units" ] && [ ! -s "$work/systemctl.calls" ] || fail "dry-run wrote a boot unit or called systemctl"
   echo "ok: dry-run names the boot unit step and writes nothing"
+
+  : > "$qmd_boot_iso/systemctl.calls"
+  ihome="$work/biso"; mkdir -p "$ihome"
+  out=$(PATH="$sbin:$work/bin:$qmd_free_path" HOME="$ihome" bash "$adopt" \
+    --profile core --scope user --target "$work/ign-iso" 2>&1) || fail "isolation adopt exited non-zero: $out"
+  [ -f "$qmd_boot_iso/units/qmd-daemon.service" ] \
+    || fail "isolation: a stub-qmd adopt with no overrides did not land its unit in the fixture's unit dir"
+  grep -Fxq -- '--user enable qmd-daemon.service' "$qmd_boot_iso/systemctl.calls" \
+    || fail "isolation: a stub-qmd adopt with no overrides did not reach the fixture's stub systemctl"
+  [ ! -e "$ihome/.config/systemd" ] || fail "isolation: a stub-qmd adopt wrote under the home's own systemd dir"
+  echo "ok: the fixture routes every adopt's boot unit to a stub systemctl and a unit dir under the temp work dir"
+
+  ln -s "$repo_root" "$work/sp ace"
+  mkdir -p "$work/bspace"
+  out=$(PATH="$sbin:$work/bin:$qmd_free_path" HOME="$work/bspace" bash "$work/sp ace/scripts/adopt.sh" \
+    --profile core --scope user --target "$work/ign-space" --dry-run 2>&1) || fail "spaced-path dry-run exited non-zero: $out"
+  want=$(printf 'DRY: bash %q --install-boot-unit' "$work/sp ace/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh")
+  grepq "$out" -F "$want" || fail "a checkout path with a space is not shell-escaped in the dry-run command: $out"
+  echo "ok: the dry-run boot unit command shell-escapes a checkout path with a space"
 fi
 
 # shellcheck disable=SC2016 # the stub expands its own args at ITS run time

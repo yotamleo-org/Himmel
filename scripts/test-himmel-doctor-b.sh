@@ -2742,7 +2742,8 @@ echo "== C45-qmd-boot-unit: qmd live and no boot unit -> WARN with the exact ins
 c44d_setup; c45b_stub
 out="$(c45b_run)"
 if grepq "$out" 'WARN C45-qmd-boot-unit' && grepq "$out" -F 'qmd-daemon.service is not enabled' \
-    && grepq "$out" -F 'marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --install-boot-unit'; then
+    && grepq "$out" -F 'marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --install-boot-unit' \
+    && ! grepq "$out" 'OK   C45-qmd-boot-unit'; then
     pass "C45-qmd-boot-unit missing -> WARN naming the --install-boot-unit remedy"
 else
     fail "C45-qmd-boot-unit missing -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
@@ -2759,10 +2760,25 @@ else
 fi
 rm -rf "$c44d_t"
 
+echo "== C45-qmd-boot-unit: a station path with a space -> the remedy is shell-escaped =="
+c44d_setup; c45b_stub
+c45b_sp="$c44d_t/sp ace"; mkdir -p "$c45b_sp/scripts"
+git -C "$c45b_sp" init -q
+cp "$DOC" "$c45b_sp/scripts/himmel-doctor.sh"
+out="$(PATH="$FAKEBIN:$PATH" C44D_ROW='1048576 04:31:07 bun /x/dist/cli/qmd.js mcp --http --port 8181' HIMMEL_DOCTOR_QMD_PS="$c44d_t/ps" HIMMEL_DOCTOR_QMD_PIDFILE="$c44d_t/mcp.pid" \
+    HIMMEL_DOCTOR_QMD_SYSTEMCTL="$c44d_t/systemctl" CLAUDE_DIR="$c44d_t/claude" HOME="$c44d_t/home" \
+    bash "$c45b_sp/scripts/himmel-doctor.sh" --no-color --only C45 --root "$REPO_ROOT" 2>&1)"
+if grepq "$out" -F 'sp\ ace/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --install-boot-unit'; then
+    pass "C45-qmd-boot-unit remedy escapes a path with a space"
+else
+    fail "C45-qmd-boot-unit spaced path -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+
 echo "== C45-qmd-boot-unit: no live qmd and no boot unit -> silent =="
 c44d_setup; c45b_stub
 out="$(HIMMEL_DOCTOR_QMD_SYSTEMCTL="$c44d_t/systemctl" c44d_run '')"
-if ! grepq "$out" 'C45-qmd-boot-unit'; then
+if grepq "$out" -F 'Summary:' && ! grepq "$out" 'C45-qmd-boot-unit'; then
     pass "C45-qmd-boot-unit stays silent when qmd is not running"
 else
     fail "C45-qmd-boot-unit no live qmd -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
