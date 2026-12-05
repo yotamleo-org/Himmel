@@ -2717,6 +2717,86 @@ else
 fi
 rm -rf "$c44d_t"
 
+c45b_stub() {
+    # shellcheck disable=SC2016 # the stub expands its own args and C45B_ENABLED at ITS run time
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s/systemctl.log"\n[ "$1 $2 $3" = "--user is-enabled qmd-daemon.service" ] || exit 2\n[ "${C45B_ENABLED:-}" = 1 ] && { echo enabled; exit 0; }\n[ "${C45B_ENABLED:-}" = runtime ] && { echo enabled-runtime; exit 0; }\necho "Failed to get unit file state for qmd-daemon.service: No such file or directory" >&2\nexit 1\n' "$c44d_t" > "$c44d_t/systemctl"
+    chmod +x "$c44d_t/systemctl"
+}
+c45b_run() {
+    HIMMEL_DOCTOR_QMD_SYSTEMCTL="$c44d_t/systemctl" c44d_run '1048576 04:31:07 bun /x/dist/cli/qmd.js mcp --http --port 8181'
+}
+
+if [ "$(uname -s)" = Linux ]; then
+echo "== C45-qmd-boot-unit: qmd live and the boot unit enabled -> OK =="
+c44d_setup; c45b_stub
+out="$(C45B_ENABLED=1 c45b_run)"
+if grepq "$out" 'OK   C45-qmd-boot-unit' && grepq "$out" -F 'qmd-daemon.service is enabled' && ! grepq "$out" 'WARN C45-qmd-boot-unit' \
+    && grepq "$(cat "$c44d_t/systemctl.log")" -F -- '--user is-enabled qmd-daemon.service'; then
+    pass "C45-qmd-boot-unit enabled -> OK, asked the user manager about qmd-daemon.service"
+else
+    fail "C45-qmd-boot-unit enabled -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+
+echo "== C45-qmd-boot-unit: qmd live and no boot unit -> WARN with the exact install command (RED) =="
+c44d_setup; c45b_stub
+out="$(c45b_run)"
+if grepq "$out" 'WARN C45-qmd-boot-unit' && grepq "$out" -F 'qmd-daemon.service is not enabled' \
+    && grepq "$out" -F 'marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --install-boot-unit' \
+    && ! grepq "$out" 'OK   C45-qmd-boot-unit'; then
+    pass "C45-qmd-boot-unit missing -> WARN naming the --install-boot-unit remedy"
+else
+    fail "C45-qmd-boot-unit missing -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+
+echo "== C45-qmd-boot-unit: enabled only for this boot (enabled-runtime) -> WARN, not OK =="
+c44d_setup; c45b_stub
+out="$(C45B_ENABLED=runtime c45b_run)"
+if grepq "$out" 'WARN C45-qmd-boot-unit' && grepq "$out" -F 'state: enabled-runtime' && ! grepq "$out" 'OK   C45-qmd-boot-unit'; then
+    pass "C45-qmd-boot-unit enabled-runtime -> WARN, it does not survive a reboot"
+else
+    fail "C45-qmd-boot-unit enabled-runtime -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+
+echo "== C45-qmd-boot-unit: a station path with a space -> the remedy is shell-escaped =="
+c44d_setup; c45b_stub
+c45b_sp="$c44d_t/sp ace"; mkdir -p "$c45b_sp/scripts"
+git -C "$c45b_sp" init -q
+cp "$DOC" "$c45b_sp/scripts/himmel-doctor.sh"
+out="$(PATH="$FAKEBIN:$PATH" C44D_ROW='1048576 04:31:07 bun /x/dist/cli/qmd.js mcp --http --port 8181' HIMMEL_DOCTOR_QMD_PS="$c44d_t/ps" HIMMEL_DOCTOR_QMD_PIDFILE="$c44d_t/mcp.pid" \
+    HIMMEL_DOCTOR_QMD_SYSTEMCTL="$c44d_t/systemctl" CLAUDE_DIR="$c44d_t/claude" HOME="$c44d_t/home" \
+    bash "$c45b_sp/scripts/himmel-doctor.sh" --no-color --only C45 --root "$REPO_ROOT" 2>&1)"
+if grepq "$out" -F 'sp\ ace/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --install-boot-unit'; then
+    pass "C45-qmd-boot-unit remedy escapes a path with a space"
+else
+    fail "C45-qmd-boot-unit spaced path -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+
+echo "== C45-qmd-boot-unit: no live qmd and no boot unit -> silent =="
+c44d_setup; c45b_stub
+out="$(HIMMEL_DOCTOR_QMD_SYSTEMCTL="$c44d_t/systemctl" c44d_run '')"
+if grepq "$out" -F 'Summary:' && ! grepq "$out" 'C45-qmd-boot-unit'; then
+    pass "C45-qmd-boot-unit stays silent when qmd is not running"
+else
+    fail "C45-qmd-boot-unit no live qmd -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+fi
+
+echo "== C45-qmd-boot-unit: qmd-daemon.off set and no boot unit -> OK, never WARN, systemctl untouched (negative control) =="
+c44d_setup; c45b_stub
+mkdir -p "$c44d_t/home/.himmel/state"; : > "$c44d_t/home/.himmel/state/qmd-daemon.off"
+out="$(c45b_run)"
+if grepq "$out" 'OK   C45-qmd-boot-unit' && grepq "$out" -F 'switched off' && ! grepq "$out" 'WARN C45-qmd-boot-unit' && [ ! -e "$c44d_t/systemctl.log" ]; then
+    pass "C45-qmd-boot-unit off flag -> OK, no WARN, systemctl never called"
+else
+    fail "C45-qmd-boot-unit off flag -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+
 c41_setup() {
     c41_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c41.XXXXXX")" || { fail "C41 setup: mktemp -d failed"; exit 1; }
     mkdir -p "$c41_t/home" "$c41_t/root"
