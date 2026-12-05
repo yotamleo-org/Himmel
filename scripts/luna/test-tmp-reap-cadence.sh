@@ -23,9 +23,6 @@ fail() { echo "  FAIL: $1"; [ $# -lt 2 ] || printf '    %s\n' "$2"; FAIL=$((FAIL
 assert_contains() {
     if grep -qF -- "$2" <<<"$3"; then pass "$1"; else fail "$1" "missing: $2 in: $3"; fi
 }
-assert_not_contains() {
-    if grep -qF -- "$2" <<<"$3"; then fail "$1" "unexpected: $2"; else pass "$1"; fi
-}
 assert_rc() {
     if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "expected rc=$2, got rc=$3"; fi
 }
@@ -47,6 +44,7 @@ FAKE_CRONTAB="$TMP_ROOT/crontab-fake.sh"
 case "${1:-}" in
     -l)
         [ ! -e "$CSTATE/fail-list" ] || { echo "crontab: must be privileged to use -l" >&2; exit 1; }
+        [ ! -e "$CSTATE/fail-silent" ] || exit 1
         [ -f "$CSTATE/crontab" ] || { echo "no crontab for fakeuser" >&2; exit 1; }
         cat "$CSTATE/crontab" ;;
     -)
@@ -113,6 +111,8 @@ assert_contains "arm dry run prints the row" "would install the cron row" "$OUT"
 echo "== disarm removes only its row =="
 printf '0 3 * * * echo keep-me # HIMMEL-Other\n' >"$CSTATE/crontab"
 run arm
+assert_rc "the arm before the disarm exits 0" 0 "$RC"
+[ "$(rows)" = 1 ] && pass "the row is armed before the disarm" || fail "the row is armed before the disarm"
 run disarm
 assert_rc "disarm exits 0" 0 "$RC"
 [ "$(rows)" = 0 ] && pass "the row is gone" || fail "the row is gone"
@@ -125,6 +125,13 @@ touch "$CSTATE/fail-list"
 run arm
 assert_rc "an unreadable crontab refuses arm" 3 "$RC"
 rm -f "$CSTATE/fail-list"
+printf '0 3 * * * echo keep-me # HIMMEL-Other\n' >"$CSTATE/crontab"
+cp "$CSTATE/crontab" "$CSTATE/before"
+touch "$CSTATE/fail-silent"
+run arm
+assert_rc "a silent crontab -l failure refuses arm, never reads as empty" 3 "$RC"
+cmp -s "$CSTATE/crontab" "$CSTATE/before" && pass "a silent -l failure leaves the crontab alone" || fail "a silent -l failure leaves the crontab alone"
+rm -f "$CSTATE/fail-silent"
 touch "$CSTATE/fail-write"
 run arm
 assert_rc "a rejected install exits 4" 4 "$RC"
@@ -135,7 +142,7 @@ run arm --nope
 assert_rc "an unknown flag exits 1" 1 "$RC"
 TMP_REAP_CADENCE_CRONTAB="$TMP_ROOT/no-such-crontab" run arm
 assert_rc "no crontab binary refuses arm" 2 "$RC"
-assert_not_contains "no-crontab error names crontab" "armed HIMMEL-TmpReap" "$OUT"
+assert_contains "the error names the missing crontab" "crontab is not on PATH" "$OUT"
 
 echo
 echo "===================================="

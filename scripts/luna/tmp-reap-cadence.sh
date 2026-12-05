@@ -10,9 +10,9 @@
 # tools it needs have moved, and does nothing when the row is already right. `arm --dry-run` prints the row
 # and writes nothing.
 #
-# Exit: 0 done (armed, already armed, status, disarmed, dry run); 1 a bad argument; 2 a missing tool at arm
-# time (bash, jq or crontab); 3 a crontab that could not be read; 4 the crontab install failed, the rejected
-# tab is left in TMPDIR.
+# Exit: 0 done (armed, already armed, status, disarmed, dry run); 1 a bad argument or a file that could not be
+# made; 2 a missing tool (bash, jq or crontab) or a path holding a % at arm time; 3 a crontab that could not be
+# read; 4 the crontab install failed, the rejected tab is left in TMPDIR.
 #
 # Seams (tests): TMP_REAP_CADENCE_CRONTAB (command invoked instead of `crontab`), TMP_REAP_CADENCE_LOG.
 set -uo pipefail
@@ -42,10 +42,10 @@ case "$SUBCMD" in arm | status | disarm) ;; *) echo "usage: tmp-reap-cadence.sh 
 CRON_TAB=""
 cron_read() {
   local err rc=0
-  err="$(mktemp "${TMPDIR:-/tmp}/tmp-reap-cadence.err.XXXXXX")"
+  err="$(mktemp "${TMPDIR:-/tmp}/tmp-reap-cadence.err.XXXXXX")" || { echo "ERR tmp-reap-cadence: cannot make a scratch file to read the crontab" >&2; exit 3; }
   CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>"$err")" || rc=$?
   if [ "$rc" -ne 0 ]; then
-    if [ "$rc" -eq 1 ] && { [ ! -s "$err" ] || grep -qi 'no crontab' "$err"; }; then
+    if [ "$rc" -eq 1 ] && grep -qi 'no crontab' "$err"; then
       CRON_TAB=""
     else
       echo "ERR tmp-reap-cadence: crontab -l failed (rc=$rc); refusing to treat it as an empty crontab" >&2
@@ -63,6 +63,12 @@ cron_install() {
     return 4
   fi
   rm -f "$tab"
+}
+
+strip_row() {
+  local rc=0
+  printf '%s\n' "$CRON_TAB" | grep -vE "# ${TASK}\$" || rc=$?
+  [ "$rc" -le 1 ]
 }
 
 row_now() { printf '%s\n' "$CRON_TAB" | grep -E "# ${TASK}\$" | head -n 1 || true; }
@@ -88,7 +94,7 @@ cmd_arm() {
   fi
   mkdir -p "$(dirname "$LOG")" || exit 1
   tab="$(mktemp "${TMPDIR:-/tmp}/tmp-reap-cadence.cron.XXXXXX")" || exit 1
-  { printf '%s\n' "$CRON_TAB" | grep -vE "# ${TASK}\$" || true; printf '%s\n' "$entry"; } >"$tab"
+  { strip_row && printf '%s\n' "$entry"; } >"$tab" || { rm -f "$tab"; echo "ERR tmp-reap-cadence: could not build the new crontab; nothing was installed" >&2; exit 1; }
   cron_install "$tab" || exit 4
   cadence_prov_record "$TASK"
   echo "tmp-reap-cadence: armed $TASK hourly at minute $MINUTE -> $REAPER --apply"
@@ -123,7 +129,7 @@ cmd_disarm() {
     return 0
   fi
   tab="$(mktemp "${TMPDIR:-/tmp}/tmp-reap-cadence.cron.XXXXXX")" || exit 1
-  printf '%s\n' "$CRON_TAB" | grep -vE "# ${TASK}\$" >"$tab" || true
+  strip_row >"$tab" || { rm -f "$tab"; echo "ERR tmp-reap-cadence: could not build the new crontab; nothing was installed" >&2; exit 1; }
   cron_install "$tab" || exit 4
   echo "tmp-reap-cadence: $TASK disarmed (the log stays at $LOG)"
 }
