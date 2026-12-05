@@ -119,7 +119,7 @@ ledger_add() {
             '{ts: $ts, thread: $t, run: $r, sha: $s, key: $k}' >> "$LEDGER" 2>/dev/null; then
         return 0
     fi
-    echo "t3-send: WARNING: could not record this send in $LEDGER; a retry of it will not be recognised" >&2
+    warn "t3-send: WARNING: could not record this send in $LEDGER; a retry of it will not be recognised"
 }
 
 user_messages() {
@@ -142,7 +142,7 @@ warn_if_retired() {
 write_state() {
     local rows n i text hit=0 post
     if read_run; then post="$RUN"; else post="?"; fi
-    if [ ! -f "$DB" ] || ! command -v sqlite3 >/dev/null 2>&1; then echo "WRITE_STATE: unknown" >&2; return 1; fi
+    if [ "$PRE_OK" != 1 ]; then echo "WRITE_STATE: unknown" >&2; return 1; fi
     rows="$(user_messages)" || { echo "WRITE_STATE: unknown" >&2; return 1; }
     [ -n "$rows" ] || rows="[]"
     rows="$(printf '%s' "$rows" | jq -c --rawfile pre "$TMP/pre-ids" '($pre | split("\n")) as $skip | [.[] | select(.id as $i | $skip | index($i) | not)]' 2>/dev/null)" \
@@ -166,8 +166,10 @@ locked_send() {
     PRE_RUN="$RUN"; PRE_ACTIVE="$ACTIVE"
     PRE_TS="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
     : > "$TMP/pre-ids"
-    if [ -f "$DB" ] && command -v sqlite3 >/dev/null 2>&1; then
-        user_messages | jq -r '.[]?.id' > "$TMP/pre-ids" 2>/dev/null || : > "$TMP/pre-ids"  # swallow-ok: an unreadable DB is reported as WRITE_STATE: unknown after a failed send
+    PRE_OK=0
+    if [ -f "$DB" ] && command -v sqlite3 >/dev/null 2>&1 \
+        && user_messages > "$TMP/pre-rows" 2>/dev/null && jq -r '.[]?.id' "$TMP/pre-rows" > "$TMP/pre-ids" 2>/dev/null; then
+        PRE_OK=1
     fi
     if { [ -n "$IDEM" ] || [ "${HIMMEL_T3_SEND_DEDUPE_OFF:-}" != 1 ]; } && ledger_has; then
         say "ALREADY_SENT $ID ($TITLE)"
