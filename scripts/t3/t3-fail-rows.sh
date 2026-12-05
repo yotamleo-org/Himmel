@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/t3/t3-fail-rows.sh - the T3 failure rows chief-wait.sh (CHIEF_WAIT_T3_FAIL) and the mode=t3 poller read.
+# scripts/t3/t3-fail-rows.sh - the T3 worker failure rows.
 #
 # Usage: t3-fail-rows.sh --doc <chief doc>
 # Prints one tab row `<TICKET> <threadId> <runId> <class> <code> <reset_at>` per event, `-` for an empty field, ids and
@@ -7,10 +7,8 @@
 #   - a run with status error|failed: class and code from its last error item (a provider safety refusal is class
 #     safety_refusal), reset_at from a usage_limit reset;
 #   - a thread whose last run completed early (launch-preflight.sh early-exit --rows): class early_exit, code = item count.
-# The run id is r<ordinal>. A run started by a nudge or reply, not a launch, is never an early exit.
-# A commit is any successful command with `git` then `commit` in one shell segment: the match is loose on purpose, a
-# missed early exit is safe and a false one is not.
-# Reads statev2.sqlite read-only and leaves no -wal/-shm file. An unreadable or missing database prints nothing.
+# The run id is r<ordinal>.
+# Reads statev2.sqlite read-only and leaves no -wal/-shm file. An unreadable or missing database prints no row.
 # rc: 0 rows printed or none; 2 usage or unreadable fleet manifest; 3 no database, unreadable database or early-exit failure.
 # Env seams: T3_CTX_DB (state database), T3CODE_HOME.
 # Platform: bash 3.2+, python3, jq.
