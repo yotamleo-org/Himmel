@@ -199,19 +199,23 @@ run "split quote in the succeed argument" deny "$C" "chief-target.sh register --
 
 echo "TEST: mutants the judge found alive"
 mkdir -p "$TMP/stub"
-printf '#!/bin/sh\nexit 1\n' > "$TMP/stub/python3"
-chmod +x "$TMP/stub/python3"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/stub/python3" || exit 1
+chmod +x "$TMP/stub/python3" || exit 1
+stub_rc=0
+PATH="$TMP/stub:$PATH" python3 -c 0 || stub_rc=$?
+[ "$stub_rc" -eq 1 ] || { echo "FAIL: the crashing python3 stub is not first on PATH"; exit 1; }
 crash_rc=0
 printf '%s' '{"tool_name":"Bash","tool_input":{"command":"chief-ctl.sh halt"}}' | PATH="$TMP/stub:$PATH" bash "$HOOK" >/dev/null 2>&1 || crash_rc=$?
 if [ "$crash_rc" -eq 2 ]; then echo "  PASS: a crashing role check denies"; PASS=$((PASS + 1)); else echo "  FAIL: a crashing role check exits $crash_rc, want 2"; FAIL=$((FAIL + 1)); fi
 run "CHIEF_CTL_ROLE_OK=0 proves nothing" deny "$W" "chief-ctl.sh halt" CHIEF_CTL_ROLE_OK=0
 run "CHIEF_CTL_ROLE_OK=yes proves nothing" deny "$W" "chief-ctl.sh halt" CHIEF_CTL_ROLE_OK=yes
 run "CHIEF_CTL_ROLE_OK=1 proves the role" allow "$W" "chief-ctl.sh halt" CHIEF_CTL_ROLE_OK=1
-jq '.chiefs["chief-t"].state = "retired"' "$CP/chief-target.json" > "$TMP/retired.json"
-cp "$CP/chief-target.json" "$TMP/active.json"
-cp "$TMP/retired.json" "$CP/chief-target.json"
+jq '.chiefs["chief-t"].state = "retired"' "$CP/chief-target.json" > "$TMP/retired.json" || exit 1
+jq -e '.chiefs["chief-t"].state == "retired" and .chiefs["chief-a"].mode == "native-waiter"' "$TMP/retired.json" >/dev/null || exit 1
+cp "$CP/chief-target.json" "$TMP/active.json" || exit 1
+cp "$TMP/retired.json" "$CP/chief-target.json" || exit 1
 run "a retired T3 chief entry proves nothing" deny "$C" "chief-ctl.sh halt"
-cp "$TMP/active.json" "$CP/chief-target.json"
+cp "$TMP/active.json" "$CP/chief-target.json" || exit 1
 run "the active T3 chief entry proves the role" allow "$C" "chief-ctl.sh halt"
 deep="chief-ctl.sh show"
 for _ in 1 2 3 4 5 6; do deep="$(printf 'eval %q' "$deep")"; done
