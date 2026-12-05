@@ -33,7 +33,7 @@ export function fileWriteChainHooks(settings) {
 export const readsFilePath = (source) => /tool_input\.file_path|\.file_path\b|\bfile_path\b/.test(source);
 
 export const sourcesHelper = (suite) =>
-  /^\s*(\.|source)\s+\S*lib\/testlib-path-forms\.sh/m.test(suite) && /^[^#\n]*\bpath_forms\s+\S/m.test(suite);
+  /^\s*(\.|source)\s+\S*lib\/testlib-path-forms\.sh/m.test(suite) && /(^[ \t]*|\$\(|<\(|\bif[ \t]+)path_forms[ \t]+\S/m.test(suite);
 
 export function pathFormsFindings({ chainHooks, readsPath, usesHelper, baseline }) {
   const guards = chainHooks.filter(readsPath);
@@ -113,5 +113,7 @@ test('only a suite that sources lib/testlib-path-forms.sh and calls path_forms c
   assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\n'), false);
   assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\n# path_forms "$p" later\n'), false);
   assert.equal(sourcesHelper('# lib/testlib-path-forms.sh would help here\npath_forms "$p"\n'), false);
+  assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\nforms=$(path_forms "$p" "$tmp")\n'), true);
+  assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\necho "every path_forms spelling"\n'), false);
   assert.equal(sourcesHelper('echo hi\n'), false);
 });
