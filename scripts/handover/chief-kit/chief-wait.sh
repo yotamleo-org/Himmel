@@ -3744,6 +3744,9 @@ t3_fail_step() {
         if printf '%s\n' "$rows" | awk 'NF { print $2 " " $3 }' >> "$t3f_seen" 2>/dev/null; then
             rm -f "$t3f_state"
             pend="$(t3f_each "$rows")"
+        else
+            [ -z "$out" ] || { printf '%s\n' "$out"; return 0; }
+            return 1
         fi
     fi
     if [ -n "$pend$out" ]; then
