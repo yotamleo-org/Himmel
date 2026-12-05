@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# scripts/t3/launch-preflight.sh - refuse a T3 worker launch that would start blocked, and flag a worker that ended early.
+#
+# Usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR]
+#        launch-preflight.sh early-exit [<threads.json>]
+# check: one pass over the brief, every refusal reported (not only the first), as `PREFLIGHT <CODE> <reason>` on stderr:
+#   GUARD-LIB  Writes names a file the pinned hook guards run or source (brief-lint.sh guard-lib rule), unless --profile maintainer-hooks
+#   CORE-SPEC  the brief's ticket is core with no signed spec (brief-lint.sh core rule: NO-SPEC, BYPASS-NEEDS-SPEC, ...)
+#   PREREQ     a path, commit or `Depends on` ticket named on a `> **Requires:**` / `> **Depends on:**` line is not on origin/main
+#   ROUTE      scripts/lanes/route.mjs verify disagrees with --model/--effort for the brief's kind (needs --model)
+#   WARN REFUSAL-PRONE (stderr, not a refusal)  a gpt-6.2-sol launch whose title or Writes reads as security work: route Sonnet at high
+# The kind defaults to the brief's first `ROUTE: <kind>` line. Prints `PREFLIGHT OK` on a pass.
+# early-exit: reads a JSON array (file or stdin) of {threadId, title, status, itemCount, commitCount, pullRequests} and prints
+#   `EARLY-EXIT <threadId> items=<n> <title>` for each completed thread with <=6 items, no commit and no pull request.
+# rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage or unreadable input.
+# Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh), LAUNCH_PREFLIGHT_NO_FETCH=1.
+# Platform: bash 3.2+, git, node, jq (early-exit and Depends on), gh (Depends on).
+set -u
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+ROOT="$(cd "$HERE/../.." && pwd -P)"
+LINT="${LAUNCH_PREFLIGHT_LINT:-$ROOT/scripts/handover/chief-kit/brief-lint.sh}"
+ROUTE="${LAUNCH_PREFLIGHT_ROUTE:-$ROOT/scripts/lanes/route.mjs}"
+GH="${LAUNCH_PREFLIGHT_GH:-gh}"
+FAILS=""
+
+usage() { echo "usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR] | early-exit [<threads.json>]" >&2; exit 2; }
+refuse() { FAILS="$FAILS$1"; printf 'PREFLIGHT %s\n' "$2" >&2; }
+
+early_exit() {
+    local src="${1:-}" json flagged
+    command -v jq >/dev/null 2>&1 || { echo "launch-preflight: jq is required" >&2; exit 2; }
+    if [ -n "$src" ]; then json="$(cat "$src" 2>/dev/null)" || { echo "launch-preflight: cannot read $src" >&2; exit 2; }; else json="$(cat)"; fi
+    printf '%s' "$json" | jq -e 'type == "array"' >/dev/null 2>&1 || { echo "launch-preflight: input is not a JSON array" >&2; exit 2; }
+    flagged="$(printf '%s' "$json" | jq -r '.[] | select(.status == "completed" and (.itemCount // 0) <= 6 and (.commitCount // 0) == 0 and ((.pullRequests // []) | length) == 0)
+        | "EARLY-EXIT \(.threadId) items=\(.itemCount // 0) \(.title // "")"')"
+    [ -z "$flagged" ] && return 0
+    printf '%s\n' "$flagged"
+    return 1
+}
+
+check_prereqs() {
+    local brief="$1" repo="$2" line tok key keys found
+    if [ "${LAUNCH_PREFLIGHT_NO_FETCH:-0}" != 1 ]; then
+        git -C "$repo" fetch -q origin main >/dev/null 2>&1 || echo "PREFLIGHT WARN PREREQ could not fetch origin main; reading the local origin/main" >&2
+    fi
+    while IFS= read -r line; do
+        for tok in $(printf '%s' "$line" | tr '`,;' '   '); do
+            if printf '%s' "$tok" | grep -Eq '^[0-9a-f]{7,40}$'; then
+                git -C "$repo" merge-base --is-ancestor "$tok" origin/main >/dev/null 2>&1 \
+                    || refuse P "PREREQ commit $tok is not an ancestor of origin/main"
+            elif printf '%s' "$tok" | grep -q '[/.]'; then
+                git -C "$repo" cat-file -e "origin/main:$tok" >/dev/null 2>&1 \
+                    || refuse P "PREREQ path $tok does not exist on origin/main"
+            fi
+        done
+    done <<EOF
+$(sed -n 's/^> \*\*Requires:\*\*[[:space:]]*//p' "$brief")
+EOF
+    keys="$(sed -n 's/^> \*\*Depends on:\*\*[[:space:]]*//p' "$brief" | grep -Eo '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)"
+    for key in $keys; do
+        if ! found="$(cd "$repo" && "$GH" pr list --state merged --search "$key in:title" --json number --jq 'length' 2>/dev/null)"; then
+            echo "PREFLIGHT WARN PREREQ could not read merged PRs for $key" >&2
+        elif [ "${found:-0}" -eq 0 ]; then
+            refuse P "PREREQ Depends on $key has no merged PR"
+        fi
+    done
+}
+
+check_lint() {
+    local brief="$1" profile="$2" ticket out rc=0
+    ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
+    if [ "$profile" = maintainer-hooks ]; then
+        out="$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 JIRA_PROJECTS="${ticket%%-*}" bash "$LINT" --core-only --skip-bucket "$brief" 2>&1)" || rc=$?
+    else
+        out="$(env -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK JIRA_PROJECTS="${ticket%%-*}" bash "$LINT" --core-only --skip-bucket "$brief" 2>&1)" || rc=$?
+    fi
+    [ "$rc" -ne 0 ] || return 0
+    case "$out" in
+        *HIMMEL_HOOK_INTEGRITY_BYPASS_OK*|*"pinned guards"*) refuse G "GUARD-LIB $(printf '%s' "$out" | sed -n 1p)" ;;
+        *) refuse C "CORE-SPEC $(printf '%s' "$out" | sed -n 1p)" ;;
+    esac
+}
+
+check_route() {
+    local brief="$1" model="$2" effort="$3" instance="$4" kind="$5" out rc=0
+    [ -n "$model" ] || return 0
+    [ -n "$kind" ] || kind="$(sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$brief" | sed -n 1p)"
+    [ -n "$kind" ] || { refuse R "ROUTE the brief has no ROUTE: <kind> line and no --kind"; return 0; }
+    out="$(HIMMEL_ROUTE_LEDGER=/dev/null node "$ROUTE" verify --brief "$brief" --kind "$kind" --model "$model" ${effort:+--effort "$effort"} ${instance:+--instance "$instance"} 2>&1 >/dev/null)" || rc=$?
+    [ "$rc" -eq 0 ] || refuse R "ROUTE $kind: $(printf '%s' "$out" | tr '\n' ' ')"
+}
+
+check_refusal_prone() {
+    local brief="$1" model="$2" text
+    case "$model" in *gpt-6.2-sol*) ;; *) return 0 ;; esac
+    text="$(sed -n '/^# /{p;q;}' "$brief"; sed -n 's/^> \*\*Writes:\*\*//p' "$brief")"
+    if printf '%s' "$text" | grep -Eqi 'security|guard|bypass|witness|hook|redact'; then
+        echo "PREFLIGHT WARN REFUSAL-PRONE gpt-6.2-sol often refuses security, guard, bypass and witness work; route this brief to Sonnet at high" >&2
+    fi
+}
+
+verb="${1:-}"
+[ "$#" -gt 0 ] || usage
+shift
+case "$verb" in
+    early-exit)
+        [ "$#" -le 1 ] || usage
+        early_exit "${1:-}"
+        exit $?
+        ;;
+    check) ;;
+    *) usage ;;
+esac
+
+[ "$#" -ge 1 ] || usage
+brief="$1"; shift
+model=""; effort=""; instance=""; kind=""; profile=""; repo="$ROOT"
+while [ "$#" -gt 0 ]; do
+    [ "$#" -ge 2 ] || usage
+    case "$1" in
+        --model) model="$2" ;;
+        --effort) effort="$2" ;;
+        --instance) instance="$2" ;;
+        --kind) kind="$2" ;;
+        --profile) profile="$2" ;;
+        --repo) repo="$2" ;;
+        *) usage ;;
+    esac
+    shift 2
+done
+[ -f "$brief" ] && [ -r "$brief" ] || { echo "launch-preflight: cannot read $brief" >&2; exit 2; }
+
+check_lint "$brief" "$profile"
+check_prereqs "$brief" "$repo"
+check_route "$brief" "$model" "$effort" "$instance" "$kind"
+check_refusal_prone "$brief" "$model"
+
+[ -z "$FAILS" ] || exit 1
+echo "PREFLIGHT OK"

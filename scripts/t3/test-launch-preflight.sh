@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2015  # A && B || C is intentional in check(), as in test-relay-bind.sh
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PF="$HERE/launch-preflight.sh"
+command -v jq >/dev/null 2>&1 || { echo "skip - test-launch-preflight.sh: needs jq"; exit 0; }
+command -v node >/dev/null 2>&1 || { echo "skip - test-launch-preflight.sh: needs node"; exit 0; }
+
+T="$(mktemp -d "${TMPDIR:-/tmp}/launch-preflight-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+T="$(cd "$T" && pwd)"
+trap 'rm -rf "$T"' EXIT
+fails=0
+check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
+has() { case "$3" in *"$2"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$3] lacks [$2]"; fails=$((fails+1)) ;; esac; }
+
+git init -q --bare "$T/origin.git"
+git init -q "$T/repo"
+git -C "$T/repo" remote add origin "$T/origin.git"
+mkdir -p "$T/repo/scripts/lib"
+echo x > "$T/repo/scripts/lib/present.sh"
+git -C "$T/repo" add -A
+git -C "$T/repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m base
+git -C "$T/repo" push -q origin HEAD:main
+SHA="$(git -C "$T/repo" rev-parse --short HEAD)"
+
+cat > "$T/lint.sh" <<'STUB'
+#!/usr/bin/env bash
+case "${LINT_MODE:-pass}" in
+    pass) exit 0 ;;
+    guard) [ "${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-}" = 1 ] && exit 0
+           echo "brief-lint: b.md: launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 only if the ticket edits these files: scripts/lib/redact.sh" >&2; exit 3 ;;
+    core) echo "brief-lint: b.md: core gate: ABC-1 NO-SPEC" >&2; exit 3 ;;
+esac
+STUB
+cat > "$T/gh.sh" <<'STUB'
+#!/usr/bin/env bash
+case "${GH_MODE:-merged}" in
+    merged) echo 1 ;;
+    none) echo 0 ;;
+    fail) exit 1 ;;
+esac
+STUB
+chmod +x "$T/gh.sh"
+export LAUNCH_PREFLIGHT_LINT="$T/lint.sh" LAUNCH_PREFLIGHT_GH="$T/gh.sh" LAUNCH_PREFLIGHT_NO_FETCH=1
+
+brief() {
+    local f="$T/$1.md"; shift
+    { printf 'ROUTE: build\n\n# ABC-1 a ticket\n\n'; printf '%s\n' "$@"; } > "$f"
+    echo "$f"
+}
+run() { out="$("$@" 2>&1)"; rc=$?; }
+
+b="$(brief clean '> **Writes:** scripts/t3/x.sh')"
+run bash "$PF" check "$b" --repo "$T/repo"
+check "clean brief passes" "$rc" 0
+has "clean brief says OK" "PREFLIGHT OK" "$out"
+
+LINT_MODE=guard run bash "$PF" check "$b" --repo "$T/repo"
+check "guard-lib refuses" "$rc" 1
+has "guard-lib named" "PREFLIGHT GUARD-LIB" "$out"
+LINT_MODE=guard run bash "$PF" check "$b" --repo "$T/repo" --profile maintainer-hooks
+check "guard-lib passes on maintainer-hooks" "$rc" 0
+
+LINT_MODE=core run bash "$PF" check "$b" --repo "$T/repo"
+check "no-spec refuses" "$rc" 1
+has "no-spec named" "PREFLIGHT CORE-SPEC" "$out"
+has "no-spec reason carried" "NO-SPEC" "$out"
+
+b="$(brief reqok "> **Requires:** \`scripts/lib/present.sh\` $SHA")"
+run bash "$PF" check "$b" --repo "$T/repo"
+check "present prerequisites pass" "$rc" 0
+b="$(brief reqpath '> **Requires:** scripts/lib/missing.sh')"
+run bash "$PF" check "$b" --repo "$T/repo"
+check "missing path refuses" "$rc" 1
+has "missing path named" "PREREQ path scripts/lib/missing.sh" "$out"
+b="$(brief reqsha '> **Requires:** deadbeefdeadbeef')"
+run bash "$PF" check "$b" --repo "$T/repo"
+check "unknown commit refuses" "$rc" 1
+has "unknown commit named" "PREREQ commit deadbeefdeadbeef" "$out"
+b="$(brief dep '> **Depends on:** ABC-2')"
+GH_MODE=none run bash "$PF" check "$b" --repo "$T/repo"
+check "unmerged dependency refuses" "$rc" 1
+has "unmerged dependency named" "Depends on ABC-2 has no merged PR" "$out"
+GH_MODE=merged run bash "$PF" check "$b" --repo "$T/repo"
+check "merged dependency passes" "$rc" 0
+GH_MODE=fail run bash "$PF" check "$b" --repo "$T/repo"
+check "unreadable gh warns, does not refuse" "$rc" 0
+has "unreadable gh warned" "WARN PREREQ" "$out"
+
+b="$(brief route '> **Writes:** scripts/t3/x.sh')"
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high
+check "matching route passes" "$rc" 0
+run bash "$PF" check "$b" --repo "$T/repo" --model opus --effort low
+check "mismatched route refuses" "$rc" 1
+has "route named" "PREFLIGHT ROUTE build" "$out"
+b="$(brief noroute)"
+sed -i.bak '1d' "$b" && rm -f "$b.bak"
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high
+check "route without kind refuses" "$rc" 1
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high --kind build
+check "route with --kind passes" "$rc" 0
+
+b="$(brief sol '> **Writes:** scripts/hooks/guard-x.sh')"
+run bash "$PF" check "$b" --repo "$T/repo" --model gpt-6.2-sol
+has "sol on a guard brief warns" "WARN REFUSAL-PRONE" "$out"
+b="$(brief sol2 '> **Writes:** scripts/t3/x.sh')"
+run bash "$PF" check "$b" --repo "$T/repo" --model gpt-6.2-sol
+case "$out" in *REFUSAL-PRONE*) echo "FAIL - sol on a plain brief must not warn"; fails=$((fails+1)) ;; *) echo "ok - sol on a plain brief does not warn" ;; esac
+
+run bash "$PF" check "$T/absent.md"
+check "unreadable brief is a usage error" "$rc" 2
+run bash "$PF" bogus
+check "unknown verb is a usage error" "$rc" 2
+
+cat > "$T/threads.json" <<'JSON'
+[
+ {"threadId":"dead","title":"safety refusal","status":"completed","itemCount":4,"commitCount":0,"pullRequests":[]},
+ {"threadId":"built","title":"real work","status":"completed","itemCount":4,"commitCount":2,"pullRequests":[]},
+ {"threadId":"pr","title":"opened pr","status":"completed","itemCount":3,"commitCount":0,"pullRequests":[7]},
+ {"threadId":"long","title":"long run","status":"completed","itemCount":40,"commitCount":0,"pullRequests":[]},
+ {"threadId":"live","title":"still running","status":"running","itemCount":2,"commitCount":0,"pullRequests":[]}
+]
+JSON
+run bash "$PF" early-exit "$T/threads.json"
+check "early-exit flags" "$rc" 1
+check "early-exit names only the dead thread" "$out" "EARLY-EXIT dead items=4 safety refusal"
+run bash -c "bash '$PF' early-exit < '$T/threads.json'"
+check "early-exit reads stdin" "$rc" 1
+echo '[{"threadId":"ok","status":"completed","itemCount":9,"commitCount":0}]' > "$T/clean.json"
+run bash "$PF" early-exit "$T/clean.json"
+check "early-exit passes a clean list" "$rc" 0
+echo '{}' > "$T/bad.json"
+run bash "$PF" early-exit "$T/bad.json"
+check "early-exit rejects a non-array" "$rc" 2
+
+[ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

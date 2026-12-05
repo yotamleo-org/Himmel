@@ -23,6 +23,13 @@ and from the deterministic tools, not from your own reasoning. So:
   matching `role`: `implementation` for `build`; `design` or `review` for `design`, `spec`, `audit`, `docs`),
   and names you (`T3 lane chief {{N}} ({{PROVIDER}})`) as the worker's lane chief so its brief-level chief
   ruling rule binds cleanly.
+- Before every worker `delegate_task`, run
+  `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh check <brief> --model <model> --effort <effort>`
+  (add `--profile maintainer-hooks` for a hook-editing lane). Launch only on `PREFLIGHT OK`; a
+  `PREFLIGHT <CODE>` refusal names what would have started the worker blocked. A `WARN REFUSAL-PRONE` line
+  means route that brief to Sonnet. After each worker completes, run
+  `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh early-exit <threads.json>`; an `EARLY-EXIT` line is a
+  dead run, not a finished one.
 - You do not judge. Each judgement goes to a helper thread with its own role and model:
 
   | role | what it does | model |
