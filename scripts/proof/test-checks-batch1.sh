@@ -89,7 +89,7 @@ if [ -n "$F" ]; then
     check "judge scratch: a dir not named for a pull request is not counted" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHX")"
     mkdir -p "$ROOTD/j101a"
     check "judge scratch: a new judge dir passes" 0 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$PATHX")"
-    check "judge scratch: the evidence names the dir" 1 "$(out_has 'j101a modified')"
+    check "judge scratch: the evidence names the dir" 1 "$(out_has 'first dirs: j101a')"
 fi
 
 F="$(one 11900)"
