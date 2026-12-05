@@ -1837,7 +1837,7 @@ check_c125_pr_poll() {
     elif "$timer_bin" --user is-enabled --quiet himmel-pr-poll-watchdog.timer >/dev/null 2>&1 </dev/null; then
         emit OK C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is enabled"
     else
-        emit WARN C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is not enabled: nothing reports a dead poller" "systemctl --user enable --now himmel-pr-poll-watchdog.timer"
+        emit WARN C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is not enabled: nothing reports a dead poller" "systemctl --user enable --now himmel-pr-poll-watchdog.timer"  # t13b-ok: doctor remediation hint string only, does not enable a unit
     fi
 }
 
