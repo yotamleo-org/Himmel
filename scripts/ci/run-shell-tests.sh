@@ -2783,7 +2783,10 @@ ${suite_key#"$manifest_root"/}
   elif [ "$rc" -eq 0 ]; then
     pass=$((pass + 1))
     printf '[PASS] %s (%ss)\n' "$suite" "$dur"
-    _log_has_skip_line "$log" && skipped_ran=$((skipped_ran + 1))
+    if _log_has_skip_line "$log"; then
+      skipped_ran=$((skipped_ran + 1))
+      [ -z "${FAIL_LOG_DIR:-}" ] || { mkdir -p "$FAIL_LOG_DIR" && printf '%s\n' "$relpath" >> "$FAIL_LOG_DIR/skip-passes.txt"; }
+    fi
   else
     fail=$((fail + 1))
     if [ "$capped" -eq 1 ]; then
