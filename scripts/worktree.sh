@@ -505,7 +505,7 @@ load_pr_cache_file() {
     case "$scope" in
         all) ;;
         "branch "?*)
-            [ -n "$ONLY_TARGET" ] || pr_cache_refuse "a branch-scoped snapshot cannot serve a full prune"
+            [ -n "$ONLY_TARGET" ] || pr_cache_refuse "needs --only"
             PR_CACHE_SCOPE_BRANCH="${scope#branch }" ;;
         *) pr_cache_refuse "no usable scope header" ;;
     esac
