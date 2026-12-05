@@ -23,7 +23,7 @@ case "$1 $2" in
                  [ -z "${STUB_SEND_SLEEP:-}" ] || sleep "$STUB_SEND_SLEEP"
                  [ "${STUB_SEND_RC:-0}" = 0 ] || { echo "send boom ${STUB_SEND_LEAK:-}" >&2; exit "$STUB_SEND_RC"; } ;;
   "thread show") if [ "$#" -ne 4 ] || [ "$4" != "--json" ] || [ "${3#id-}" = "$3" ]; then echo "stub: unexpected thread show args: $*" >&2; exit 64; fi
-                 cat "${STUB_SHOW:-/dev/null}" ;;
+                 cat "${STUB_SHOW:-/dev/null}" ;; # read-sink-ok: the stub reads a fixture path the test itself sets
 esac
 STUB
 chmod +x "$T/t3"
