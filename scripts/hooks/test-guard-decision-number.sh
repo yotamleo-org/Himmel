@@ -8,8 +8,8 @@ REPO=$(cd "$HERE/../.." && pwd -P)
 HOOK="${GUARD_DECISION_NUMBER_HOOK:-$HERE/guard-decision-number.sh}"
 SETTINGS="$REPO/.claude/settings.json"
 REFS="$REPO/scripts/handover/chief-kit/fixtures/ruling-refs.tsv"
-# shellcheck source=lib/path-forms.sh
-. "$HERE/lib/path-forms.sh"
+# shellcheck source=lib/testlib-path-forms.sh
+. "$HERE/lib/testlib-path-forms.sh"
 
 for t in jq git; do
     command -v "$t" >/dev/null 2>&1 || { echo "FATAL: $t not on PATH"; exit 1; }

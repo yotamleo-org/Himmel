@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Suite for lib/path-forms.sh: path_forms prints spellings of one path that all resolve to the
+# Suite for lib/testlib-path-forms.sh: path_forms prints spellings of one path that all resolve to the
 # same file (doubled slash, "." segment, ".." detour, symlinked parent and grandparent).
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
-# shellcheck source=path-forms.sh
-. "$HERE/path-forms.sh"
+# shellcheck source=testlib-path-forms.sh
+. "$HERE/testlib-path-forms.sh"
 
 T=$(mktemp -d -t path-forms.XXXXXX) || { echo "FATAL: mktemp -d failed"; exit 1; }
 T=$(cd -P "$T" && pwd -P)

@@ -1,6 +1,6 @@
 // Every hook wired into a file-write chain (a .claude/settings.json PreToolUse matcher naming
 // Edit or Write) whose source reads tool_input.file_path has a paired suite test-<name>.sh that
-// sources lib/path-forms.sh, unless path-forms-baseline.txt lists it. The baseline may only
+// sources lib/testlib-path-forms.sh, unless path-forms-baseline.txt lists it. The baseline may only
 // shrink: a row whose suite now uses the helper, or whose hook is gone or no longer in a
 // file-write chain, is an error. Why: a path guard written from the prose rules walked past a
 // symlinked parent, ".." segments and a doubled slash in 6 of 9 trials; only a spelling-by-spelling
@@ -31,7 +31,7 @@ export function fileWriteChainHooks(settings) {
 
 export const readsFilePath = (source) => /tool_input\.file_path|\.file_path\b|\bfile_path\b/.test(source);
 
-export const sourcesHelper = (suite) => /^\s*(\.|source)\s+\S*lib\/path-forms\.sh/m.test(suite);
+export const sourcesHelper = (suite) => /^\s*(\.|source)\s+\S*lib\/testlib-path-forms\.sh/m.test(suite);
 
 export function pathFormsFindings({ chainHooks, readsPath, usesHelper, baseline }) {
   const guards = chainHooks.filter(readsPath);
@@ -42,7 +42,7 @@ export function pathFormsFindings({ chainHooks, readsPath, usesHelper, baseline 
 }
 
 export const unpairedMessage = (hooks) =>
-  hooks.map((h) => `${h}: source scripts/hooks/lib/path-forms.sh in test-${h.replace(/\.sh$/, '')}.sh and assert the same verdict for every spelling`).join('\n');
+  hooks.map((h) => `${h}: source scripts/hooks/lib/testlib-path-forms.sh in test-${h.replace(/\.sh$/, '')}.sh and assert the same verdict for every spelling`).join('\n');
 
 const read = (p) => readFileSync(p, 'utf8');
 
@@ -59,7 +59,7 @@ function realFindings() {
   });
 }
 
-test('every file-write hook that reads file_path has a suite that sources lib/path-forms.sh or a baseline row', () => {
+test('every file-write hook that reads file_path has a suite that sources lib/testlib-path-forms.sh or a baseline row', () => {
   const { unpaired } = realFindings();
   assert.deepEqual(unpaired, [], `\n${unpairedMessage(unpaired)}`);
 });
@@ -87,7 +87,7 @@ test('a hook with a conforming suite passes', () => {
 test('a hook with no helper use fails and is named with the fix', () => {
   const f = pathFormsFindings({ chainHooks: ['g.sh', 'bash-only.sh'], readsPath: (h) => h === 'g.sh', usesHelper: () => false, baseline: [] });
   assert.deepEqual(f.unpaired, ['g.sh']);
-  assert.equal(unpairedMessage(f.unpaired), 'g.sh: source scripts/hooks/lib/path-forms.sh in test-g.sh and assert the same verdict for every spelling');
+  assert.equal(unpairedMessage(f.unpaired), 'g.sh: source scripts/hooks/lib/testlib-path-forms.sh in test-g.sh and assert the same verdict for every spelling');
 });
 
 test('a baselined hook passes, and a stale baseline row fails', () => {
@@ -98,9 +98,9 @@ test('a baselined hook passes, and a stale baseline row fails', () => {
   assert.deepEqual(pathFormsFindings({ chainHooks: ['g.sh'], readsPath: () => false, usesHelper: none, baseline: ['g.sh'] }).stale, ['g.sh']);
 });
 
-test('only a suite line that sources lib/path-forms.sh counts as using the helper', () => {
-  assert.equal(sourcesHelper('. "$HERE/lib/path-forms.sh"\n'), true);
-  assert.equal(sourcesHelper('source "$HERE/lib/path-forms.sh"\n'), true);
-  assert.equal(sourcesHelper('# lib/path-forms.sh would help here\n'), false);
+test('only a suite line that sources lib/testlib-path-forms.sh counts as using the helper', () => {
+  assert.equal(sourcesHelper('. "$HERE/lib/testlib-path-forms.sh"\n'), true);
+  assert.equal(sourcesHelper('source "$HERE/lib/testlib-path-forms.sh"\n'), true);
+  assert.equal(sourcesHelper('# lib/testlib-path-forms.sh would help here\n'), false);
   assert.equal(sourcesHelper('echo hi\n'), false);
 });
