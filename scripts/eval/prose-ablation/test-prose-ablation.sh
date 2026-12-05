@@ -265,6 +265,24 @@ commit_all slide
 run py cut_bounds.py --repo "$R" --base "$BASE" --head slide --marks "$MARKS"
 eq "cut bounds: a cut that git draws one line off (equal neighbours) still passes" "$RC" "0"
 
+scenario binary
+delete_lines "$R/docs/a.md" 5
+printf '\000\001' > "$R/docs/blob.bin"
+commit_all binary
+run py cut_bounds.py --repo "$R" --base "$BASE" --head binary --marks "$MARKS"
+eq "cut bounds: a binary change beside a text hunk is refused" "$RC" "1"
+has "cut bounds: names the binary file" "$OUT" "docs/blob.bin: binary change"
+
+scenario dashline
+{ printf -- '-- dashed line\n'; cat "$R/docs/a.md"; } > "$R/docs/a.new" && mv "$R/docs/a.new" "$R/docs/a.md"
+commit_all dashline-add
+DBASE="$(g rev-parse HEAD)"
+delete_lines "$R/docs/a.md" 1 11
+commit_all dashline-del
+run py cut_bounds.py --repo "$R" --base "$DBASE" --head dashline --marks "$MARKS"
+eq "cut bounds: a removed line that starts with two dashes does not hide the next hunk" "$RC" "1"
+has "cut bounds: it is named as outside the marks" "$OUT" "removed line outside a marked passage"
+
 run py cut_bounds.py --repo "$R" --base "$BASE" --head "$BASE" --marks "$MARKS"
 eq "cut bounds: an empty diff is unusable, not a pass" "$RC" "2"
 g checkout -q main

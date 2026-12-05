@@ -27,15 +27,24 @@ def diff_hunks(repo, base, head):
                        capture_output=True)
     if p.returncode:
         raise ValueError(p.stderr.decode("utf-8", "replace").strip() or "git diff failed")
-    out, old = [], None
+    out, old, header = [], None, False
     for raw in p.stdout.decode("utf-8", "replace").split("\n"):
-        if raw.startswith("--- "):
+        if raw.startswith("diff --git "):
+            old, header = None, True
+        elif header and raw.startswith("--- "):
             old = None if raw[4:] == "/dev/null" else raw[4:].split("\t")[0]
         elif raw.startswith("@@") and old:
+            header = False
             m = HUNK.match(raw)
             if m:
                 out.append((old, int(m.group(1)), 1 if m.group(2) is None else int(m.group(2)), 1 if m.group(4) is None else int(m.group(4))))
     return out
+
+
+def binary_files(repo, base, head):
+    """Files whose change has no text hunks, so the line gate cannot see them."""
+    p = subprocess.run(["git", "-C", repo, "diff", "--numstat", "--no-renames", base, head], capture_output=True)
+    return [r.split("\t", 2)[2] for r in p.stdout.decode("utf-8", "replace").split("\n") if r.startswith("-\t-\t")]
 
 
 def windows(old, a, b):
@@ -78,7 +87,7 @@ def main(argv):
     if not hunks:
         print("cut-bounds: no changes to files that exist at the base; is the range right?")
         return 2
-    bad, removed, files = [], 0, set()
+    bad, removed, files = [f"{f}: binary change cannot be checked against the marks" for f in binary_files(a.repo, a.base, a.head)], 0, set()
     cache = {}
     for f, start, nrem, nadd in hunks:
         if f not in cache:
