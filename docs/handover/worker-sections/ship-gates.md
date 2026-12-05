@@ -34,3 +34,6 @@
 A finding from any gate (a CodeRabbit thread, a judge NO-GO, a red job, a failed
 `ready-check.sh --only 7`) is fixed at once. Do not wait for CI to finish: run the
 local gates on the delta, then push (the push cancels the stale run).
+`ci-gate` and `pr-policy-gate` are shadow checks beside the required contexts: a red
+one at your head is a real finding, fixed the same way, but READY still waits on the
+required contexts.

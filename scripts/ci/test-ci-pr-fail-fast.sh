@@ -64,7 +64,7 @@ for required in '    name: bun-suites (ubuntu-latest)' '    needs: bun-suites' \
   else bad "bun aggregate missing $required"; fi
 done
 
-NO_TWIN=" shell-unit bun-suites-result guard-corpus-full "
+NO_TWIN=" shell-unit bun-suites-result ci-gate guard-corpus-full "
 twin_if() { echo "failure() && needs.$1.result == 'failure' && github.event_name == 'pull_request'"; }
 
 job_block() {

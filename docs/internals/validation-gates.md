@@ -255,6 +255,10 @@ Shell-unit CI runs on every pull request and is a required check (it starts with
 `ready-check.sh` item 19 reads its shard manifests as suite proof (see
 item 19 below).
 
+`ci-gate` (the last job of `ci.yml`) and `pr-policy-gate` (`pr-policy.yml`) report
+a verdict at least as strict as the required contexts, in two checks. They are shadow checks and
+are not required until the ruleset changes ([the CI and merge flow](ci-merge-flow.md#shadow-aggregate-gates)).
+
 **A time-cap overrun alerts; an assertion failure fails.** A suite whose first
 run and retry each end on its time cap or on a timed-out row (rc 124), with no
 FAIL row of its own in either run, is a `CAP-ALERT`: `run-shell-tests.sh` prints
@@ -575,6 +579,9 @@ Each default above is one knob; changing it touches only the named sentence.
 
 ## Not built yet
 
+- **Two-context ruleset and auto-merge:** the ruleset requires the legacy contexts.
+  Requiring only `ci-gate` and `pr-policy-gate`, a signed stamp of the station
+  checks and `gh pr merge --auto` need a signed design and an operator ruleset step.
 - **Gate state on the Fleet page:** the himmel UI's Fleet page
   (see [Jarvis](../jarvis-subsystems.md#the-surface-the-himmel-ui-and-other-views)) shows
   each worker's stage, but not gate verdicts or trust-tier state.
