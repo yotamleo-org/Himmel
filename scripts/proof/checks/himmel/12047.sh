@@ -23,10 +23,10 @@ for f in "$vdir"/*/*.md; do
             v = ($0 ~ /^\*\*NO-GO/) ? "NO-GO" : "GO"
             n = index($0, "`"); h = substr($0, n + 1, 40)
         }
-        END { if (v != "" && p != "") print v "\t" p "\t" h "\t" q "\t" w }
+        END { if (v != "" && p != "" && w != "") print v "\t" p "\t" h "\t" q "\t" w }
     ' "$f")" || { echo "cannot read the verdict $f"; exit 2; }
     if [ -n "$rec" ]; then
-        printf '%s\n' "$rec" >> "$all"
+        printf '%s\n' "$rec" >> "$all" || { echo "cannot append to the verdict list"; exit 2; }
     elif [ "$f" -nt "$ref" ]; then
         unreadable=$((unreadable + 1))
         echo "no verdict line or no pr line to read in $f"

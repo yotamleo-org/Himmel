@@ -92,6 +92,9 @@ check "verdicts: a repeat written before the window does not count" 0 "$(rc_of "
 put_v jc judge NO-GO 100 "$H1" 2026-12-04T10:00:00Z
 printf '# VERDICT jd - judge\n\nwritten-at: 2026-12-04T10:00:00Z\n\nno verdict line here\n' > "$FB/verdicts/ja/odd.md"
 check "verdicts: a recent record with no verdict line is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$FD:$PATHX")"
+# shellcheck disable=SC2016
+printf '# VERDICT je - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 300\n' "$H1" > "$FB/verdicts/ja/odd.md"
+check "verdicts: a recent record with no written-at line is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$FD:$PATHX")"
 rm "$FB/verdicts/ja/odd.md"
 fake_date 2026-12-06
 check "verdicts: before the week is over a repeat is still not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$FD:$PATHX")"
