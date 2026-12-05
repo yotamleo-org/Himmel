@@ -80,6 +80,8 @@ run "nested bash -c" deny "$W" "bash -c 'chief-ctl.sh halt'"
 run "after a pipe" deny "$W" "true | chief-ctl.sh rule x a"
 run "bash -lc" deny "$W" "bash -lc 'chief-ctl.sh halt'"
 run "eval" deny "$W" "eval \"chief-ctl.sh halt\""
+run "script argument -c is not a shell flag: register" deny "$W" "bash scripts/handover/chief-kit/chief-target.sh register -c x --chief w"
+run "script argument -c is not a shell flag: next" deny "$W" "bash scripts/handover/chief/chief.sh next -c x"
 rc=0
 printf '%s' '{"tool_name":"Bash","tool_input":{"command":"chief-ctl.sh rule x a"},"session_id":"native-worker-session"}' | env -u HIMMEL_CP_TOKEN_FILE -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" bash "$HOOK" >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then echo "  PASS: JSON-escaped command text"; PASS=$((PASS+1)); else echo "  FAIL: JSON-escaped command text (rc=$rc)"; FAIL=$((FAIL+1)); fi

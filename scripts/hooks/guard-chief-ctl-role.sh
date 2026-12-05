@@ -110,7 +110,13 @@ def classify(cmd, found, depth=0):
         prog = os.path.basename(toks[0])
         if prog in SHELLS:
             rest = toks[1:]
-            cflag = next((i for i, t in enumerate(rest[:4]) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", t)), -1)
+            cflag = -1
+            for i, t in enumerate(rest):
+                if not t.startswith("-") or t == "--":
+                    break
+                if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", t):
+                    cflag = i
+                    break
             if cflag >= 0 and cflag + 1 < len(rest):
                 classify(rest[cflag + 1], found, depth + 1)
                 continue
