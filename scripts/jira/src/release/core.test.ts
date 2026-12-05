@@ -12,7 +12,7 @@ vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import { registerRelease } from '../commands/release.js';
 import { alternativesOf, coreMatch, deadAlternatives, loadCorePatterns, pathIndependentBypass, sizeGuard } from './core.js';
-import { readSignerState } from './engine-core.js';
+import { readOperatorRecords, readSignerState } from './engine-core.js';
 import type { SignerState } from './signer.js';
 import type { IssueSnap, OperatorRow } from './types.js';
 
@@ -403,6 +403,24 @@ describe('core-check decides each key on its own', () => {
     await run('core-check', '--paths', MOG, '--mirror', mirrorOf([{ key, type: 'Task' }]), '--key', key);
     expect(out).toEqual([golden]);
   });
+
+  it('core-bypass --waive-spec writes waiveSpec to the record and core-check answers BYPASS; without the flag the record has none', async () => {
+    const root = releaseEnv();
+    const words = join(root, 'verbatim.txt');
+    writeFileSync(words, 'no spec needed for K-5\n');
+    await run('operator', 'declare', 'R1', '--versions', 'v1', '--decision', '1', '--verbatim-file', words);
+    await run('operator', 'core-bypass', 'R1', '--keys', 'K-5', '--decision', '412', '--verbatim-file', words, '--waive-spec');
+    await run('operator', 'core-bypass', 'R1', '--keys', 'K-6', '--decision', '413', '--verbatim-file', words);
+    const rows = readOperatorRecords('core-bypass');
+    expect(rows.find((r) => r.keys?.includes('K-5'))?.waiveSpec).toBe(true);
+    expect(rows.find((r) => r.keys?.includes('K-6'))).not.toHaveProperty('waiveSpec');
+    out = [];
+    await run('core-check', '--paths', MOG, '--mirror', mirrorOf([{ key: 'K-5' }, { key: 'K-6' }]), '--key', 'K-5', 'K-6');
+    expect(out).toEqual([
+      expect.stringMatching(/^BYPASS K-5 operator-waive-spec O-R1-\d+ decision 412$/),
+      expect.stringMatching(/^BYPASS-NEEDS-SPEC K-6 operator .* \(bypass: O-R1-\d+ decision 413\)$/),
+    ]);
+  });
 });
 
 describe('the core bypass reads who signs', () => {
@@ -473,6 +491,40 @@ describe('the core bypass reads who signs', () => {
       `CORE K-5 ${MOG}`, 'BYPASS K-6 grandfathered O-3 core-snapshot',
     ]);
     expect(coreMatch([MOG], ['K-2'], ctxOf(records, stateOf([signerRec('M-2', T0, 'operator', ['K-2'])])))).toEqual(['BYPASS K-2 emergency Bug at Highest']);
+  });
+
+  describe('waived spec and inherited parent spec', () => {
+    const waived = (id: string, ts: string, key: string): OperatorRow => ({ ...bypass(id, ts, key), waiveSpec: true });
+    const kids = new Map<string, IssueSnap>([
+      ['K-5', snap('K-5', { parent: 'E-1' })],
+      ['K-6', snap('K-6', { parent: 'E-1' })],
+      ['K-7', snap('K-7')],
+      ['K-1', snap('K-1', { type: 'Bug', parent: 'E-1' })],
+    ]);
+    const ctx = (records: OperatorRow[], signer: SignerState, specFor: (k: string) => { ok: true } | { missing: string }) =>
+      ({ patterns: [`^${MOG}$`], issues: kids, records, signer, specFor });
+    const none = { records: [], unreadable: null, issues: null } as SignerState;
+    const noSpec = () => ({ missing: 'no spec-review record' });
+
+    it('an operator core-bypass with waiveSpec gives BYPASS with no spec; one without it still needs a spec', () => {
+      const records = [waived('O-1', T0, 'K-5'), bypass('O-2', T0, 'K-6')];
+      expect(coreMatch([MOG], ['K-5', 'K-6'], ctx(records, none, noSpec))).toEqual([
+        'BYPASS K-5 operator-waive-spec O-1 decision 412',
+        'BYPASS-NEEDS-SPEC K-6 operator no spec-review record (bypass: O-2 decision 412)',
+      ]);
+    });
+
+    it('a waiveSpec bypass is still dropped for a marked operator key and for an unreadable state', () => {
+      const records = [waived('O-1', T0, 'K-5')];
+      expect(coreMatch([MOG], ['K-5'], ctx(records, stateOf([signerRec('M-5', T2, 'operator', ['K-5'])]), noSpec))).toEqual([`CORE K-5 ${MOG}`]);
+      expect(coreMatch([MOG], ['K-5'], ctx(records, stateOf([], 'unreadable'), noSpec))).toEqual([`CORE K-5 ${MOG}`]);
+    });
+
+    it('waiveSpec never lifts a Bug into a waived bypass', () => {
+      expect(coreMatch([MOG], ['K-1'], ctx([waived('O-1', T0, 'K-1')], none, noSpec))).toEqual([
+        'BYPASS-NEEDS-SPEC K-1 bug no spec-review record (bypass: issue type Bug)',
+      ]);
+    });
   });
 
   it('a CoreCtx with records and no signer throws; a paths-only caller is unchanged (I13)', () => {

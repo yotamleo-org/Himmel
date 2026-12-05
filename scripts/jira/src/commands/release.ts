@@ -960,8 +960,9 @@ export function registerRelease(program: Command): void {
     .requiredOption('--keys <list>', 'Comma-separated keys the bypass covers')
     .requiredOption('--decision <n>', 'Operator decision number')
     .requiredOption('--verbatim-file <path>', 'The operator\'s words, verbatim')
-    .action((release: string, o: { keys: string; decision: string; verbatimFile: string }) => {
-      const r = coreBypass(ctxFor(release), { keys: list(o.keys), decision: o.decision, verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim() });
+    .option('--waive-spec', 'The operator waives the signed-spec requirement for these keys')
+    .action((release: string, o: { keys: string; decision: string; verbatimFile: string; waiveSpec?: boolean }) => {
+      const r = coreBypass(ctxFor(release), { keys: list(o.keys), decision: o.decision, verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim(), waiveSpec: o.waiveSpec });
       console.log(`${r.id} core-bypass for ${(r.keys ?? []).join(', ')}`);
     });
   operator.command('out-of-version <release>')
