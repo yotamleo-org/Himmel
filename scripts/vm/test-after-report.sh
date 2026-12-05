@@ -502,7 +502,7 @@ if [ -n "$PYTHON_BIN" ]; then
     else
         fail_case "T3b gh pr comment not called as expected: $(cat "$FAKE_GH_CALLS" 2>/dev/null)"
     fi
-    if awk -F'\t' '$1=="55443322" && $3=="vm-after-report" && $4=="4242" {f=1} END {exit !f}' "$PR_POLL_STATE_DIR/own-comments.tsv" 2>/dev/null; then
+    if awk -F'\t' 'NR==1 && $1=="55443322" && $3=="vm-after-report" && $4=="4242" {ok=1} END {exit !(ok && NR==1)}' "$PR_POLL_STATE_DIR/own-comments.tsv" 2>/dev/null; then
         pass "T3-ledger posted after-report comment id is recorded in the own-comment ledger"
     else
         fail_case "T3-ledger own-comment ledger missing the posted comment id: $(cat "$PR_POLL_STATE_DIR/own-comments.tsv" 2>/dev/null)"

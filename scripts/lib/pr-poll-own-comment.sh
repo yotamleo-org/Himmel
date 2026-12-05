@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 _prc_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-# shellcheck source=../lib/prim.sh
-. "$_prc_dir/../lib/prim.sh"
+# shellcheck source=prim.sh
+. "$_prc_dir/prim.sh"
 
 _prc_append() { printf '%s' "$2" >> "$1"; }
 
@@ -18,7 +18,7 @@ _prc_ids() {
       return 0
       ;;
   esac
-  if grep -Eq '^[0-9]+$|^(IC|PRR|PRRC|PRRT|MDEy|MDI0)[A-Za-z0-9_=-]{4,}$' <<<"$trimmed"; then
+  if grep -Eq '^[0-9]+$|^(IC|PRR|PRRC|PRRT|MDEy|MDI0|MDE3)[A-Za-z0-9_=-]{4,}$' <<<"$trimmed"; then
     printf '%s\n' "$trimmed"
     return 0
   fi
@@ -54,6 +54,8 @@ pr_poll_record_own_comment() {
     echo "pr-poll-own-comment: refusing symlinked ledger or lock in $dir" >&2
     return 1
   fi
+  chmod 700 "$dir" || return 1
+  if [ -e "$ledger" ]; then chmod 600 "$ledger" || return 1; fi
   now=$(date +%s)
   while IFS= read -r id; do
     rows="${rows}${id}${tab}${now}${tab}${source}${tab}${pr}

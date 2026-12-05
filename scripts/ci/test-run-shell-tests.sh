@@ -1169,6 +1169,8 @@ fi
 gh19g="$sb19/gh-19g"
 cat > "$gh19g" <<'GHEOF'
 #!/usr/bin/env bash
+[ "${1:-}" = "pr" ] && [ "${2:-}" = "comment" ] && [ "${3:-}" = "88" ] \
+  && [ "${4:-}" = "--body" ] && [ -n "${5:-}" ] || exit 64
 echo "https://github.com/yotamleo-org/Himmel/pull/88#issuecomment-99887766"
 exit 0
 GHEOF
@@ -1176,14 +1178,20 @@ chmod +x "$gh19g"
 out19g=$(PR_POLL_STATE_DIR="$sb19/pp" GH_CMD="$gh19g" bash "$RUNNER" "$sb19" --pr 88 2>&1)
 rc19g=$?
 if [ "$rc19g" -eq 0 ] && grepq "$out19g" -F 'NOTE: after-report posted to PR #88' \
-   && awk -F'\t' '$1=="99887766" && $3=="run-shell-tests" && $4=="88" {f=1} END {exit !f}' "$sb19/pp/own-comments.tsv" 2>/dev/null; then
+   && awk -F'\t' 'NR==1 && $1=="99887766" && $3=="run-shell-tests" && $4=="88" {ok=1} END {exit !(ok && NR==1)}' "$sb19/pp/own-comments.tsv" 2>/dev/null; then
   pass "19-ledger: posted comment id is recorded in the own-comment ledger"
 else
   fail "19-ledger: ledger missing id; rc=$rc19g ledger='$(cat "$sb19/pp/own-comments.tsv" 2>/dev/null)' output: $out19g"
 fi
 
 gh19h="$sb19/gh-19h"
-printf '#!/usr/bin/env bash\necho "posted, no link"\nexit 0\n' > "$gh19h"
+cat > "$gh19h" <<'GHEOF'
+#!/usr/bin/env bash
+[ "${1:-}" = "pr" ] && [ "${2:-}" = "comment" ] && [ "${3:-}" = "89" ] \
+  && [ "${4:-}" = "--body" ] && [ -n "${5:-}" ] || exit 64
+echo "posted, no link"
+exit 0
+GHEOF
 chmod +x "$gh19h"
 out19h=$(PR_POLL_STATE_DIR="$sb19/pp-h" GH_CMD="$gh19h" bash "$RUNNER" "$sb19" --pr 89 2>&1)
 rc19h=$?
