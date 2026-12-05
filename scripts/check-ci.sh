@@ -1090,9 +1090,9 @@ _no_run_diagnosis() {
     local pr branch row rid rhead rstatus rconc fix
     pr=${initial_url##*/pull/}
     fix="bash scripts/cr/retrigger-ci.sh $pr"
-    branch=$(GH_READ_QUIET=1 pr_view --json headRefName --jq .headRefName 2>/dev/null) || return 0
+    branch=$(pr_view --json headRefName --jq .headRefName 2>/dev/null) || return 0
     [ -n "$branch" ] || return 0
-    row=$(GH_READ_QUIET=1 gh_read api "repos/$CHECK_CI_CACHE_REPO/actions/runs" -X GET -f branch="$branch" -f event=pull_request -F per_page=100 \
+    row=$(gh_read api "repos/$CHECK_CI_CACHE_REPO/actions/runs" -X GET -f branch="$branch" -f event=pull_request -F per_page=100 \
         --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml")] | sort_by(.created_at) | last // empty | [.id, .head_sha, .status, (.conclusion // "")] | @tsv' 2>/dev/null) || return 0
     if [ -z "$row" ]; then
         echo "check-ci: no ci.yml run exists for PR $pr on branch $branch — the pull_request event fired none. Re-trigger it: $fix (closes and reopens the PR)" >&2
