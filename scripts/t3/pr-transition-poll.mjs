@@ -22,8 +22,8 @@
 // the gh arguments; default scripts/lib/gh-read.sh), PR_POLL_T3_SEND, PR_POLL_THREAD_LIST, PR_POLL_T3_FAIL_ROWS,
 // PR_POLL_SYSTEMCTL, PR_POLL_VERDICT_DIRS (colon list), PR_POLL_GO_ROOT, PR_POLL_MERGE_DIR, PR_POLL_NOW (epoch s),
 // PR_POLL_DIGEST_SECS (120), HOUSEKEEPING_DIGEST_SECS (900), PR_POLL_BUDGET_SECS (150: the GitHub phase of one run; a page
-// past it is TRUNCATED), PR_POLL_RUN_BUDGET_MS (240000: the whole run; t3 sends stop 10 s before it and wait for the next
-// poll, and an urgent digest keeps 30 s of it), PR_POLL_OPERATOR_LOGIN, PR_POLL_SHADOW_REPOS (comma list, shadow runs only).
+// past it is TRUNCATED), PR_POLL_RUN_BUDGET_MS (240000: t3 sends stop 10 s before it and wait for the next poll, and an
+// urgent digest keeps 30 s of it; the GitHub phase keeps its own budget), PR_POLL_OPERATOR_LOGIN, PR_POLL_SHADOW_REPOS (comma list, shadow runs only).
 // PR_POLL_VERDICT_DIRS entries are `<dir>` (any repo) or `<owner/name>=<dir>` (that repo only).
 import { createHash } from 'node:crypto';
 import {
@@ -383,6 +383,7 @@ function deliverT3(cfg, st, id, entry, now, hb) {
       const tl = run(cfg.threadList, ['--no-procs'], { timeout: Math.min(60, room(hold) / 1000) });
       let state = 'unreadable';
       if (tl.rc === 0) { try { state = (JSON.parse(tl.out).threads || []).find((t) => t.threadId === entry.threadId)?.state || 'missing'; } catch { state = 'unreadable'; } }
+      if (tl.rc === 124 && room(hold) < MIN_CALL_MS) return false;
       ok = !(state === 'missing' || state === 'settled' || state === 'unreadable');
       if (ok && room(hold) < MIN_CALL_MS) return false;
       if (ok) ok = sendT3(cfg, entry, fl.key, fl.msg, Math.min(150, room(hold) / 1000));

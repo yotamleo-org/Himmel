@@ -982,6 +982,21 @@ test('a thread lookup that spends the run budget defers the send without accusin
   assert.equal(readState(fx).pending.length, 1);
 });
 
+test('a thread lookup cut short by the run budget is a deferral, not a delivery failure', () => {
+  const fx = fixture({ chiefs: { c1: t3chief() } });
+  goLive(fx);
+  respond(fx, { 'acme/app': { prs: [pr()] } });
+  poll(fx, T0);
+  respond(fx, { 'acme/app': { prs: [pr({ mergeable: 'CONFLICTING' })] } });
+  writeFileSync(join(fx.d, 'tl.sleep'), '6');
+  fx.env.PR_POLL_RUN_BUDGET_MS = '12600';
+  assert.equal(poll(fx, T0 + 60), 0);
+  assert.equal(attempts(fx).length, 0);
+  assert.deepEqual(readHb(fx).target_errors, {});
+  assert.equal(readHb(fx).send_errors, 0);
+  assert.equal(readState(fx).pending.length, 1);
+});
+
 test('a frozen digest that hangs cannot starve a new p0: the main digest leaves the urgent one its share of the budget', () => {
   const fx = fixture({ chiefs: { c1: t3chief() } });
   p0BehindFrozenP1(fx);

@@ -239,6 +239,15 @@ expect 0 "succession: a native predecessor for a mode=t3 successor" register --c
 TOKSC="$(sed -n 's/^token_file=//p' "$T/out")"
 expect 0 "succession: a mode=t3 successor, which never confirms, replaces its predecessor at once" register --chief st --nwo acme/lib --mode t3 --thread thr-b --succeed-doc /d/sc.md --succeed-token-file "$TOKSC"
 [ "$(field '.chiefs | has("sc")')" = false ] && [ "$(field '.chiefs.st.state')" = active ] && [ "$(field '.chiefs.st.succeeds // "gone"')" = gone ] && ok "the mode=t3 successor is active and no predecessor is left behind" || bad "t3 succession left the predecessor registered"
+threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"waiting"},{"threadId":"thr-c","state":"running"}]'
+INB8="$T/consoles/s8.md"; : > "$INB8"
+expect 0 "succession: an active primary native predecessor" register --chief sd --nwo acme/cfg --mode native-waiter --inbox "$INB8" --doc /d/sd.md --primary
+TOKSD="$(sed -n 's/^token_file=//p' "$T/out")"
+hold_lock "$INB8"
+expect 0 "succession: the primary predecessor confirms" env HIMMEL_CP_TOKEN_FILE="$TOKSD" bash "$CT" confirm --inbox "$INB8"
+release_lock
+expect 0 "succession: a mode=t3 successor replaces the active primary" register --chief se --nwo acme/cfg --mode t3 --thread thr-c --primary --succeed-doc /d/sd.md --succeed-token-file "$TOKSD"
+[ "$(field '.chiefs | has("sd")')" = false ] && [ "$(field '.chiefs.se.primary')" = true ] && [ "$(field '.epochs.sd')" = 1 ] && [ ! -e "$TOKSD" ] && ok "the predecessor is gone, its epoch is floored, its token file is removed and the successor is primary" || bad "t3 succession over an active primary"
 for bad_epoch in '1; echo x' '010'; do
     jq --arg v "$bad_epoch" '.epochs.zz = $v' "$F" > "$T/corrupt.json" || bad "cannot build the corrupt registry"
     cp "$T/corrupt.json" "$F" || bad "cannot install the corrupt registry"
