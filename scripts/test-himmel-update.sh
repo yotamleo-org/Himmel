@@ -107,7 +107,7 @@ assert_lacks() {
 file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 ESC=$(printf '\033')
 unset NO_COLOR FORCE_COLOR HIMMEL_UPDATE_VERBOSE HIMMEL_UPDATE_NO_SUDO HIMMEL_UPDATE_INTERACTIVE HIMMEL_UPDATE_LOGGING
-unset STUB_UNIT_INSTALLED STUB_UNIT_STATE STUB_STATE_SEQ STUB_RESTART_RC STUB_SUDO_RC
+unset STUB_UNIT_INSTALLED STUB_UNIT_STATE STUB_RESTART_RC STUB_SUDO_RC
 
 echo "Test 21: concise default vs -vvv, and the always-on install log"
 make_repo_channel
@@ -156,6 +156,15 @@ echo "password='two words99'"
 echo 'secret="a \"b\" esc55"'
 echo 'token="unterminated44 tail88'
 echo "secret='unterminated55 tail99"
+echo "keys sk-ant-api03-abcdefSECRET1234 sk-proj-zyxwvuSECRET5678"
+echo "clone https://deploy:hunter9pass@git.example.com/repo.git"
+echo "aws AKIAIOSFODNN7EXAMPLE"
+echo "Authorization: Basic dXNlcjpwYXNzd29yZA=="
+id=123456789; sep=:; kind=gl; head=ey
+echo "bot ${id}${sep}AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawx"
+echo "${kind}pat-abcdefghij0123456789"
+echo "jwt ${head}JhbGciOiJIUzI1NiJ9.${head}JzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+echo "basic configuration at 12:34:56 is kept"
 exit 3
 STUB
 chmod +x "$TMP/t23-claude"
@@ -175,6 +184,15 @@ assert_lacks "the log redacts secrets with escaped quotes" "esc55" "$(cat "$t23_
 assert_lacks "the log redacts an unterminated quoted secret" "unterminated44" "$(cat "$t23_log")"
 assert_lacks "the log redacts the words after an unterminated double quote" "tail88" "$(cat "$t23_log")"
 assert_lacks "the log redacts the words after an unterminated single quote" "tail99" "$(cat "$t23_log")"
+assert_lacks "the log redacts Anthropic API keys" "SECRET1234" "$(cat "$t23_log")"
+assert_lacks "the log redacts OpenAI project keys" "SECRET5678" "$(cat "$t23_log")"
+assert_lacks "the log redacts URL credentials" "hunter9pass" "$(cat "$t23_log")"
+assert_lacks "the log redacts AWS access keys" "AKIAIOSFODNN7EXAMPLE" "$(cat "$t23_log")"
+assert_lacks "the log redacts Basic auth tokens" "dXNlcjpwYXNzd29yZA" "$(cat "$t23_log")"
+assert_lacks "the log redacts Telegram bot tokens" "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawx" "$(cat "$t23_log")"
+assert_lacks "the log redacts GitLab tokens" "pat-abcdefghij0123456789" "$(cat "$t23_log")"
+assert_lacks "the log redacts JWTs" "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U" "$(cat "$t23_log")"
+assert_contains "the log keeps ordinary prose and clock times" "basic configuration at 12:34:56 is kept" "$(cat "$t23_log")"
 assert_contains "the log keeps a redacted quoted entry" "password=\*\*\*" "$(cat "$t23_log")"
 assert_contains "the log keeps the key name" "api_key=\*\*\*" "$(cat "$t23_log")"
 
@@ -199,8 +217,9 @@ printf '%s\n' "$*" >> "$STUB_SYSTEMCTL_CALLS"
 case "${1:-}" in
     cat) [ "${STUB_UNIT_INSTALLED:-1}" = 1 ] ;;
     is-active)
-        if [ -n "${STUB_STATE_SEQ:-}" ] && [ -s "$STUB_STATE_SEQ" ]; then
-            s=$(head -n 1 "$STUB_STATE_SEQ"); sed '1d' "$STUB_STATE_SEQ" > "$STUB_STATE_SEQ.n"; mv "$STUB_STATE_SEQ.n" "$STUB_STATE_SEQ"
+        seq="$(dirname "$0")/state-seq"
+        if [ -s "$seq" ]; then
+            s=$(head -n 1 "$seq"); sed '1d' "$seq" > "$seq.n"; mv "$seq.n" "$seq"
         else
             s="${STUB_UNIT_STATE:-active}"
         fi
@@ -242,8 +261,8 @@ tg_rc=0; tg_out=$(STUB_RESTART_RC=1 tg --only telegram) || tg_rc=$?
 assert_eq "--only telegram, restart fails: exits 1" "1" "$tg_rc"
 assert_contains "--only telegram, restart fails: row is failed" "telegram  *failed" "$tg_out"
 
-printf 'active\ninactive\n' > "$TMP/t24-seq"
-tg_rc=0; tg_out=$(STUB_STATE_SEQ="$TMP/t24-seq" tg --only telegram) || tg_rc=$?
+printf 'active\ninactive\n' > "$STUB_BIN/state-seq"
+tg_rc=0; tg_out=$(tg --only telegram) || tg_rc=$?
 assert_eq "--only telegram, unit drops after restart: exits 1" "1" "$tg_rc"
 assert_contains "--only telegram, unit drops after restart: names the journal" "journalctl --user -u telegram-bridge.service" "$tg_out"
 

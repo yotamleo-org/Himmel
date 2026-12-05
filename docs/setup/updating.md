@@ -499,8 +499,10 @@ installer-drift pass and the T3 provider sync. The list in
 
 ### Output, colour and the install log
 
-`himmel-update.sh` (and `himmelctl update`, which passes the flags on) takes
-three options, in any position:
+`himmel-update.sh` takes three options, in any position. `himmelctl update`
+accepts the same three and passes them on; it passes every `-v` spelling as
+`-vvv` (the updater has one verbose level) and does not take `--only`, so run
+the script directly for that:
 
 | Option | Effect |
 | --- | --- |
@@ -523,12 +525,17 @@ win).
 
 Every full, `--check` and `--only` run writes its whole transcript, whatever
 the verbosity, to `~/.himmel/logs/himmel-update-YYYYMMDD-HHMMSS.log` (mode
-`0600`; the directory is `0700`) and copies it to
-`~/.himmel/logs/himmel-update-latest.log`. The first line of the output is the
+`0600`) and copies it to
+`~/.himmel/logs/himmel-update-latest.log`. The updater creates the log
+directory `0700` when it does not exist; a directory that is already there
+keeps its permissions, and only the log files are forced to `0600`. The first
+line of the output is the
 log path; a failed run ends with a red `✗ himmel-update failed … full log:`
 line naming it. The log redacts `key=value` secrets (api key, token, secret,
-password; a quoted value hides the rest of its line), `Bearer` tokens and GitHub
-or Slack token prefixes, but it is a
+password; a quoted value hides the rest of its line), `Bearer` and `Basic`
+tokens, GitHub, GitLab, Slack, Anthropic (`sk-ant-`), OpenAI project
+(`sk-proj-`) and AWS (`AKIA`) key prefixes, JWTs, Telegram bot tokens and the
+credentials in a `scheme://user:pass@host` URL, but it is a
 transcript of what the steps printed: do not paste it anywhere without reading
 it first. `HIMMEL_UPDATE_LOG_DIR` moves the directory. Logs are not pruned.
 

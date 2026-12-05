@@ -3339,11 +3339,42 @@ function classify(s,   l, p) {
     if (l ~ RE_GRN) return "G"
     return "N"
 }
+function redact_basic(s,   rest, out, m, tok) {
+    rest = s; out = ""
+    while (match(rest, "[Bb]asic [A-Za-z0-9+/]+=*")) {
+        m = substr(rest, RSTART, RLENGTH)
+        tok = substr(m, 7)
+        out = out substr(rest, 1, RSTART - 1)
+        rest = substr(rest, RSTART + RLENGTH)
+        if (length(tok) >= 12 && tok !~ /^[a-z]+$/) m = "Basic ***"
+        out = out m
+    }
+    return out rest
+}
+function redact_bot(s,   rest, out, m, n) {
+    rest = s; out = ""
+    while (match(rest, "[0-9]+:[A-Za-z0-9_-]+")) {
+        m = substr(rest, RSTART, RLENGTH)
+        n = index(m, ":")
+        out = out substr(rest, 1, RSTART - 1)
+        rest = substr(rest, RSTART + RLENGTH)
+        if (n > 8 && length(m) - n >= 30) m = "[redacted]"
+        out = out m
+    }
+    return out rest
+}
 function redact(s,   rest, out, m) {
     gsub("(ghp|gho|ghs|ghu)_[A-Za-z0-9]+", "[redacted]", s)
     gsub("github_pat_[A-Za-z0-9_]+", "[redacted]", s)
+    gsub("glpat-[A-Za-z0-9_-]+", "[redacted]", s)
     gsub("xox[abprs]-[A-Za-z0-9-]+", "[redacted]", s)
+    gsub("sk-(ant|proj)-[A-Za-z0-9_-]+", "[redacted]", s)
+    gsub("(AKIA|ASIA)[0-9A-Z]+", "[redacted]", s)
+    gsub("eyJ[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+([.][A-Za-z0-9_-]*)?", "[redacted]", s)
+    gsub("://[^/ \t@]+@", "://***@", s)
     gsub("[Bb]earer [A-Za-z0-9._~+=/-]+", "Bearer ***", s)
+    s = redact_basic(s)
+    s = redact_bot(s)
     rest = s; out = ""
     while (match(tolower(rest), RE_KV)) {
         m = substr(rest, RSTART, RLENGTH)
