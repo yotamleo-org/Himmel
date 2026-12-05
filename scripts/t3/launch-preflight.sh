@@ -3,11 +3,13 @@
 #
 # Usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR]
 #        launch-preflight.sh early-exit [--rows] [<threads.json>]
-# check: one pass over the brief, every refusal reported (not only the first), as `PREFLIGHT <CODE> <reason>` on stderr:
+# check: one pass over the brief, a refusal per stage (the lint stage reports the one failure brief-lint stops at), as
+#   `PREFLIGHT <CODE> <reason>` on stderr:
 #   GUARD-LIB  Writes names a file the pinned hook guards run or source (brief-lint.sh guard-lib rule), unless --profile maintainer-hooks.
 #              A convenience check before the launch: the hard enforcement stays brief-lint's guard-lib rule and the hook-integrity pin.
 #   CORE-SPEC  the brief's ticket is core with no signed spec (brief-lint.sh core rule: NO-SPEC, BYPASS-NEEDS-SPEC, ...)
 #   PREREQ     a path, commit or `Depends on` ticket named on a `> **Requires:**` / `> **Depends on:**` line is not on origin/main.
+#              A path token contains `/` or `.`; a bare word on the line is prose, not a path.
 #              A ticket counts as landed when a merged PR titled `[KEY]` carries `completes-ticket: yes` in its body, or when
 #              LAUNCH_PREFLIGHT_JIRA_DONE <KEY> exits 0 (a command that tells whether the Jira statusCategory is Done).
 #   ROUTE      policy alignment: scripts/lanes/route.mjs verify (routing-table.json) disagrees with --model/--effort for the brief's kind

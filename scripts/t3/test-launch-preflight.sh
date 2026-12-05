@@ -40,6 +40,7 @@ esac
 STUB
 cat > "$T/gh.sh" <<'STUB'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GH_LOG"
 case "${GH_MODE:-merged}" in
     merged) echo '[{"number":7,"title":"feat(x): [ABC-2] done","body":"Ticket coverage\ncompletes-ticket: yes"}]' ;;
     partial) echo '[{"number":7,"title":"feat(x): [ABC-2] part","body":"completes-ticket: no\nRemaining: more"}]' ;;
@@ -55,6 +56,8 @@ cat > "$T/jira-done.sh" <<'STUB'
 STUB
 chmod +x "$T/gh.sh" "$T/jira-done.sh"
 unset LAUNCH_PREFLIGHT_JIRA_DONE
+export GH_LOG="$T/gh.log"
+must() { "$@" || { echo "FAIL - setup: $*"; fails=$((fails+1)); }; }
 export LAUNCH_PREFLIGHT_LINT="$T/lint.sh" LAUNCH_PREFLIGHT_GH="$T/gh.sh" LAUNCH_PREFLIGHT_NO_FETCH=1
 
 brief() {
@@ -104,6 +107,8 @@ check "unmerged dependency refuses" "$rc" 1
 has "unmerged dependency named" "Depends on ABC-2 has no merged PR" "$out"
 GH_MODE=merged run bash "$PF" check "$b" --repo "$T/repo"
 check "completing merged dependency passes" "$rc" 0
+has "the dependency search asks for merged PRs" "--state merged" "$(cat "$GH_LOG")"
+has "the dependency search is limited to main" "--base main" "$(cat "$GH_LOG")"
 GH_MODE=partial run bash "$PF" check "$b" --repo "$T/repo"
 check "partial merge does not satisfy a dependency" "$rc" 1
 GH_MODE=yesterday run bash "$PF" check "$b" --repo "$T/repo"
@@ -117,20 +122,20 @@ run bash "$PF" check "$b" --repo "$T/repo"
 check "fetching origin main passes" "$rc" 0
 check "a successful fetch leaves its stamp" "$([ -f "$T/repo/.git/launch-preflight.fetched" ] && echo yes)" yes
 rm -f "$T/repo/.git/launch-preflight.fetched"
-git -C "$T/repo" remote set-url origin "$T/absent.git"
+must git -C "$T/repo" remote set-url origin "$T/absent.git"
 run bash "$PF" check "$b" --repo "$T/repo"
 has "a failed fetch warns" "could not fetch origin main" "$out"
 check "a failed fetch leaves no stamp" "$([ -f "$T/repo/.git/launch-preflight.fetched" ] && echo yes || echo no)" no
-git -C "$T/repo" remote set-url origin "$T/origin.git"
-git -C "$T/repo" worktree add -q -b wt "$T/wt" >/dev/null 2>&1
+must git -C "$T/repo" remote set-url origin "$T/origin.git"
+must git -C "$T/repo" worktree add -q -b wt "$T/wt" >/dev/null 2>&1
 run bash "$PF" check "$b" --repo "$T/wt"
 check "a linked worktree fetches" "$rc" 0
 check "the stamp lives in the common git dir" "$([ -f "$T/repo/.git/launch-preflight.fetched" ] && echo yes)" yes
 check "no stamp lands in the worktree git dir" "$([ -e "$T/repo/.git/worktrees/wt/launch-preflight.fetched" ] && echo yes || echo no)" no
-git -C "$T/repo" remote set-url origin "$T/absent.git"
+must git -C "$T/repo" remote set-url origin "$T/absent.git"
 run bash "$PF" check "$b" --repo "$T/repo"
 case "$out" in *"could not fetch"*) echo "FAIL - the main checkout reuses the worktree's fresh stamp"; fails=$((fails+1)) ;; *) echo "ok - the main checkout reuses the worktree's fresh stamp" ;; esac
-git -C "$T/repo" remote set-url origin "$T/origin.git"
+must git -C "$T/repo" remote set-url origin "$T/origin.git"
 export LAUNCH_PREFLIGHT_NO_FETCH=1
 GH_MODE=fail run bash "$PF" check "$b" --repo "$T/repo"
 check "unreadable gh warns, does not refuse" "$rc" 0
