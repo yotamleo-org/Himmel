@@ -36,6 +36,8 @@ elif variant == "alone":
     nodes = [anchor, ghost]
 elif variant == "otherfile":
     ghost["source_file"] = "docs/other.md"
+elif variant == "restoredtwin":
+    twin["_restored"] = True
 elif variant == "stub":
     ghost["metadata"] = {"graphify_reference_stub": True}
 
@@ -96,6 +98,11 @@ unrestore_case 4 otherfile
 echo "T5: unrestore treats a reference-stub-only metadata node as evidence-free"
 unrestore_case 5 stub
 [ "$(ids "$UROOT/graph.json")" = "doc,twin " ] && pass "T5 stub-only metadata does not protect the ghost" || fail "T5 got: $(ids "$UROOT/graph.json")"
+
+echo "T10: unrestore never folds a ghost into a twin that restore put back and it sets aside"
+unrestore_case 10 restoredtwin
+got="$(python3 "$REPORT" "$UROOT/graph.json")"
+[ "$got" = "doc,ghost | doc>ghost:mentions,doc>ghost:references | " ] && pass "T10 ghost keeps its relationships" || fail "T10 got: $got"
 
 merge_case() {
   local d="$WS/m$1"
