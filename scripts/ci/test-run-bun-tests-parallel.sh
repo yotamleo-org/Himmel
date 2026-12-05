@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# A suite dir that runs serially, loses a bucket's retry, drops a file, or breaks the merged JUnit totals fails these rows.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNNER="${RUN_BUN_TESTS_SCRIPT:-$ROOT/scripts/ci/run-bun-tests.sh}"

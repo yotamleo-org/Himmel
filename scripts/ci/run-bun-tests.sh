@@ -52,7 +52,7 @@ if [ "$eligible" -eq 1 ] && [ -n "$dir" ] && [ "$jobs" -gt 1 ]; then
     case "${f##*.}" in ts|tsx|js|jsx|mjs|cjs|mts|cts) ;; *) continue ;; esac
     skip=0
     for pat in ${ignores[@]+"${ignores[@]}"}; do
-      # shellcheck disable=SC2254 # the ignore patterns are globs
+      # shellcheck disable=SC2254
       case "$f" in $pat) skip=1 ;; esac
     done
     [ "$skip" -eq 0 ] || continue
@@ -156,16 +156,16 @@ finish() {
   merge_junit
   exit "$1"
 }
-buckets=$(seq 1 "$nb")
-# shellcheck disable=SC2086 # bucket numbers are plain words
-run_round 1 $buckets
-failed=""
+buckets=()
+for i in $(seq 1 "$nb"); do buckets+=("$i"); done
+run_round 1 "${buckets[@]}"
+failed=()
 first_rc=0
 : > "$logs/1.log"
-for i in $buckets; do
+for i in "${buckets[@]}"; do
   rc=$(bucket_rc "$i" 1)
   [ "$rc" -ne 0 ] || continue
-  failed="$failed $i"
+  failed+=("$i")
   [ "$first_rc" -ne 0 ] || first_rc=$rc
   if [ "$rc" -eq 86 ] && witness_hit "$i" 1; then
     printf '[FAIL] %s — live-state write (not retried)\n' "$suite"
@@ -173,7 +173,7 @@ for i in $buckets; do
   fi
   cat "$logs/$i.1.log" >> "$logs/1.log"
 done
-if [ -z "$failed" ]; then
+if [ "${#failed[@]}" -eq 0 ]; then
   if ! merge_junit; then
     printf '[FAIL] %s — could not merge the bucket JUnit reports\n' "$suite"
     exit 1
@@ -182,15 +182,14 @@ if [ -z "$failed" ]; then
   exit 0
 fi
 start=$SECONDS
-# shellcheck disable=SC2086 # bucket numbers are plain words
-run_round 2 $failed
-for i in $failed; do
+run_round 2 "${failed[@]}"
+for i in "${failed[@]}"; do
   if [ "$(bucket_rc "$i" 2)" -eq 86 ] && witness_hit "$i" 2; then
     printf '[FAIL] %s — live-state write on the retry\n' "$suite"
     finish 86
   fi
 done
-for i in $failed; do
+for i in "${failed[@]}"; do
   rc=$(bucket_rc "$i" 2)
   [ "$rc" -ne 0 ] || continue
   printf '[FAIL] %s — failed both attempts (first rc=%s, retry rc=%s)\n' "$suite" "$(bucket_rc "$i" 1)" "$rc"
