@@ -214,6 +214,9 @@ count_execs() {
   SHIM_LOG="$tmp/shim.log" PATH="$shim:$PATH" bash "$SC" "$@" >/dev/null 2>&1; CRC=$?
   EXECS=$(( $(wc -l < "$tmp/shim.log") ))
 }
+: > "$tmp/shim.log"
+SHIM_LOG="$tmp/shim.log" PATH="$shim:$PATH" awk 'BEGIN { exit }'
+if [ "$(wc -l < "$tmp/shim.log")" -eq 1 ]; then pass "exec shim intercepts an external command"; else bad "exec shim intercepts an external command (shim missing or not executable)"; fi
 mk_mixed() {
   local d="$1" n="$2" i
   rm -rf "$d"; mkdir -p "$d/scripts/big"
@@ -251,11 +254,11 @@ all_tests=(); plain=()
 while IFS= read -r p; do all_tests+=("$p"); done < <(cd "$HERE/../.." && find scripts -name 'test-*.sh' | LC_ALL=C sort | head -400)
 while IFS= read -r p; do plain+=("${p%%: runs in PR CI*}"); done < <(bash "$SC" "${all_tests[@]}" 2>/dev/null | grep -E ': runs in PR CI \(cap [0-9]+s\)$' | head -40)
 count_execs "${plain[@]}"
-if [ "${#plain[@]}" -eq 40 ] && [ "$CRC" -eq 0 ] && [ "$EXECS" -le 7 ]; then pass "count-plain-40: 40 real plain suites start $EXECS helper execs (<= 7)"; else bad "count-plain-40: ${#plain[@]} suites, rc=$CRC, $EXECS helper execs (want 40, 0, <= 7)"; fi
+if [ "${#plain[@]}" -eq 40 ] && [ "$CRC" -eq 0 ] && [ "$EXECS" -ge 1 ] && [ "$EXECS" -le 7 ]; then pass "count-plain-40: 40 real plain suites start $EXECS helper execs (<= 7)"; else bad "count-plain-40: ${#plain[@]} suites, rc=$CRC, $EXECS helper execs (want 40, 0, <= 7)"; fi
 
 mk_mixed "$tmp/mix1" 1; count_execs --runner "$tmp/mix1/runner.sh" --root "$tmp/mix1" "${MIXED[@]}"; one=$EXECS; rc1=$CRC
 mk_mixed "$tmp/mix10" 10; count_execs --runner "$tmp/mix10/runner.sh" --root "$tmp/mix10" "${MIXED[@]}"; ten=$EXECS; rc10=$CRC
-if [ "$rc1" -eq 0 ] && [ "$rc10" -eq 0 ] && [ "$one" -eq "$ten" ] && [ "$ten" -le 7 ]; then pass "count-mixed-flat: 5 suites and 50 suites both start $one helper execs (<= 7)"; else bad "count-mixed-flat: 5 suites start $one, 50 start $ten (rc $rc1/$rc10; want equal and <= 7)"; fi
+if [ "$rc1" -eq 0 ] && [ "$rc10" -eq 0 ] && [ "$one" -eq "$ten" ] && [ "$ten" -ge 1 ] && [ "$ten" -le 7 ]; then pass "count-mixed-flat: 5 suites and 50 suites both start $one helper execs (<= 7)"; else bad "count-mixed-flat: 5 suites start $one, 50 start $ten (rc $rc1/$rc10; want equal and <= 7)"; fi
 
 loop_body="$(awk '/^for s in /{on=1; next} on && /^done$/{exit} on' "$SC")"
 # shellcheck disable=SC2016 # '$(' is the literal being searched for
