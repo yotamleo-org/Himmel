@@ -8,6 +8,8 @@
 #     safety_refusal), reset_at from a usage_limit reset;
 #   - a thread whose last run completed early (launch-preflight.sh early-exit --rows): class early_exit, code = item count.
 # The run id is r<ordinal>. A run started by a nudge or reply, not a launch, is never an early exit.
+# A commit is any successful command with `git` then `commit` in one shell segment: the match is loose on purpose, a
+# missed early exit is safe and a false one is not.
 # Reads statev2.sqlite read-only and leaves no -wal/-shm file. An unreadable or missing database prints nothing.
 # rc: 0 rows printed or none; 2 usage or unreadable fleet manifest; 3 no database, unreadable database or early-exit failure.
 # Env seams: T3_CTX_DB (state database), T3CODE_HOME.
@@ -20,7 +22,6 @@ import argparse
 import json
 import os
 import re
-import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -39,10 +40,7 @@ ENUM = re.compile(r"[A-Za-z0-9-][A-Za-z0-9._:-]{0,79}")
 RESET = re.compile(r"[0-9][0-9TZ:.+-]*")
 TICKET = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*-[0-9]+(?!\w)")
 SAFETY = re.compile(r"cyberpolicy|refusal|safety", re.I)
-GIT_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
-SEPARATORS = (";", "&&", "||", "|", "&", "(", ")")
-SHELLS = ("bash", "sh", "zsh", "dash")
-ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
+COMMIT = re.compile(r"\bgit\b[^|&;\n]*\bcommit\b")
 
 
 class Parser(argparse.ArgumentParser):
@@ -121,45 +119,6 @@ def fleet_ids(doc):
             and thread != "pending" and ID.fullmatch(thread)}
 
 
-def git_commits(words, at):
-    while at < len(words) and words[at].startswith("-"):
-        at += 2 if words[at] in GIT_VALUE_OPTIONS else 1
-    return at < len(words) and words[at] == "commit"
-
-
-def shell_commits(words, at, depth):
-    for flag in range(at, len(words)):
-        if not words[flag].startswith("-"):
-            return False
-        if not words[flag].startswith("--") and "c" in words[flag]:
-            return flag + 1 < len(words) and has_commit(words[flag + 1], depth + 1)
-    return False
-
-
-def has_commit(command, depth=0):
-    lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    try:
-        words = list(lexer)
-    except ValueError:
-        return False
-    start = True
-    for at, word in enumerate(words):
-        if word in SEPARATORS:
-            start = True
-            continue
-        if not start or ASSIGNMENT.fullmatch(word):
-            continue
-        start = False
-        name = word.rsplit("/", 1)[-1]
-        if name == "git" and git_commits(words, at + 1):
-            return True
-        if name in SHELLS and depth < 3 and shell_commits(words, at + 1, depth):
-            return True
-    return False
-
-
 def trigger_of(message_id):
     message_id = message_id or ""
     if message_id.startswith("mcp:launch:") or message_id.startswith("message:delegated-task"):
@@ -214,7 +173,7 @@ def project(db, owned):
               AND CAST(json_extract(payload_json, '$.exitCode') AS TEXT) = '0'
               AND json_extract(payload_json, '$.input') LIKE '%commit%'"""
     ):
-        if has_commit(command or ""):
+        if COMMIT.search(command or ""):
             commits[thread_id] = commits.get(thread_id, 0) + 1
     return threads, runs, failures, counts, commits
 
