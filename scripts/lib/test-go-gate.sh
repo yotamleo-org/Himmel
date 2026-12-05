@@ -1179,7 +1179,7 @@ got=$(jp15); [ "$got" = "0|" ] || fail "15 P6: another PR's marker, another head
 CTH="$ROOT/ct-home"; mkdir -p "$CTH/.config/himmel" "$ROOT/ct-root/.locks/go"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$CTH/.config/himmel/go-hmac.key"
 CTSHA=0123456789abcdef0123456789abcdef01234567
-ct_lib() { HOME="$CTH" bash -c 'unset -f go_mac go_msg_mac _go_gate_verify go_gate_contract 2>/dev/null || true; . "$1"; shift; "$@"' _ "$GO_GATE_SRC" "$@"; }
+ct_lib() { HOME="$CTH" bash -c 'unset -f go_mac go_msg_mac _go_gate_verify go_gate_contract 2>/dev/null || true; . "$1"; shift; "$@"' _ "$GO_GATE_SRC" "$@"; }  # read-sink-ok: test helper sources repo go-gate.sh under temp HOME
 ct_hmac() { printf '%s' "$1" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$CTH/.config/himmel/go-hmac.key")" | awk '{print $NF}'; }
 [ "$(ct_lib go_mac 92 "$CTSHA" o/r "" yes)" = "$(ct_hmac "himmel-go-ct-v1|o/r|92|$CTSHA|yes")" ] || fail "ct-1: go_mac with a contract is not HMAC over himmel-go-ct-v1|<nwo>|<pr>|<head>|<contract>"
 [ "$(ct_lib go_mac 92 "$CTSHA" o/r rev-1 no)" = "$(ct_hmac "himmel-go-ct-trust-v1|o/r|92|$CTSHA|rev-1|no")" ] || fail "ct-2: go_mac with trust and a contract is not HMAC over himmel-go-ct-trust-v1|..."
