@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# test-real-bus-delivery.sh - the pure-delivery relay kinds (succession relay, GO, ruling) go by the
-# real himmel-bus send to a fixture receiver, byte for byte, and start no model call.
-# Run: bash scripts/eval/relay-cost/test-real-bus-delivery.sh
 set -uo pipefail
 unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_CONSOLE_JUDGE MILESTONE_MESSAGE_OK HIMMEL_BUS_NAME
 
@@ -104,8 +101,8 @@ deliver recvB "$tmp/bigr.body" --summary "RULING N9099"
 check "a ruling over 1500 bytes goes with a summary, byte for byte" SAME "$(same "$tmp/bigr.body" "$tmp/last.got")"
 
 w="$tmp/w"; mkdir -p "$w"
-# shellcheck disable=SC2016  # the backticks are literal Live state markers
-printf '# chief\n\n## Live state\n\nworkers: `W1:AA-N9001-0a1b2c3d:lock:1`\n\n## Results\n' > "$w/con.md"
+bq='`'
+printf '# chief\n\n## Live state\n\nworkers: %sW1:AA-N9001-0a1b2c3d:lock:1%s\n\n## Results\n' "$bq" "$bq" > "$w/con.md"
 : > "$w/recvC.md"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"W1","lane":"native"}]}\n' "$w/recvC.md" > "$w/con.fleet.json"
 printf '#!/usr/bin/env bash\nprintf "1\\trecvC\\topus\\t200000\\n"\n' > "$w/census.sh"
