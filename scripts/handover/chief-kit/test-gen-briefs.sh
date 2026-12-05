@@ -530,6 +530,28 @@ python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="cl
 python3 "$SUT" "$WORK/lane-opus.json" --base 4ccb59d --chief BZ --bucket "$WORK/b22" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-opus.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-opus.err" && [ ! -e "$WORK/b22/launch-N901.sh" ] && pass "an opus model on a non-native lane is refused before anything is written" || fail "opus on claudex rc=$rc"
 
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0].pop("effort", None); json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/opus-high-no.json" "$WORK/opus-noeffort.json"
+python3 "$SUT" "$WORK/opus-noeffort.json" --base 4ccb59d --chief BZ --bucket "$WORK/b23" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>&1
+has "a worker with no effort key clears WORKER_SESSION_EFFORT in the launcher" "$(cat "$WORK/b23/launch-N901.sh")" "unset WORKER_SESSION_EFFORT"
+lacks "and exports no effort" "$(cat "$WORK/b23/launch-N901.sh")" "export WORKER_SESSION_EFFORT"
+has "an explicit effort key still exports that effort (control)" "$(cat "$WORK/b21/launch-N901.sh")" "export WORKER_SESSION_EFFORT=high"
+lacks "and does not clear it (control)" "$(cat "$WORK/b21/launch-N901.sh")" "unset WORKER_SESSION_EFFORT"
+R23="$WORK/repo23"; mkdir -p "$R23/scripts/handover/chief-kit"
+# shellcheck disable=SC2016 # the stub's own variables expand when it runs, not here
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${WORKER_SESSION_EFFORT-UNSET}" > "%s"\nHEADED_ARM_WORKER_PREFLIGHT="%s" WORKER_SESSION_REPO="%s" exec bash "%s" --dry-run "$@"\n' "$WORK/effort23.env" "$WORK/preflight.sh" "$WORK" "$HERE/headed-arm-worker.sh" > "$R23/scripts/handover/chief-kit/headed-arm-worker.sh"
+cp -R "$REPO_ROOT/scripts/lib" "$R23/scripts/lib"
+cp "$HERE/fleet-manifest.sh" "$R23/scripts/handover/chief-kit/fleet-manifest.sh"
+mf23="$(mf "$WORK/b23r/chief.fleet.json")"
+bash "$HERE/fleet-manifest.sh" control set "$mf23" --mode active --expect-gen 1 >/dev/null 2>&1
+python3 "$SUT" "$WORK/opus-noeffort.json" --base 4ccb59d --chief BZ --bucket "$WORK/b23r" --work-dir "$WORK/w23" --repo "$R23" --handover-root "$WORK/handovers" --no-worktree --manifest "$mf23" >/dev/null 2>"$WORK/gen23.err" || fail "launcher generation for the inherited-effort run failed: $(cat "$WORK/gen23.err")"
+d23="$(find "$WORK/b23r" -name "$KP-9001-N901-*.md" | head -n 1)"
+sed "s|^resume_cwd:.*|resume_cwd: $WORK|" "$d23" > "$d23.new" && mv "$d23.new" "$d23"
+rc=0; WORKER_SESSION_EFFORT=high bash "$WORK/b23r/launch-N901.sh" >/dev/null 2>&1 || rc=$?
+[ "$(cat "$WORK/effort23.env" 2>/dev/null)" = UNSET ] && pass "an inherited WORKER_SESSION_EFFORT=high does not reach the arm script" || fail "inherited effort reached the arm script: $(cat "$WORK/effort23.env" 2>/dev/null) rc=$rc"
+out23="$(cat "$WORK"/w23/*N901*.launch.out 2>/dev/null)"
+case "$out23" in *"effort=medium source=lanes.json"*) pass "the launch resolves the lane default effort medium, not the inherited high" ;; *) fail "launch did not resolve medium from lanes.json: $out23" ;; esac
+lacks "and the launch never runs at the inherited high" "$out23" "effort=high"
+
 ct_brief() {
     python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0].pop("completes", None); l[0]["scope"]=sys.argv[3]; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ct.json" "$1" || { fail "completes-ticket fixture setup failed"; return 1; }
     python3 "$SUT" "$WORK/ct.json" --base 4ccb59d --chief BZ --bucket "$2" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ct.err" || fail "completes-ticket scope generation rc=$?: $(cat "$WORK/ct.err")"
