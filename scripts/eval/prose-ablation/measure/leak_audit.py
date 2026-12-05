@@ -10,6 +10,7 @@ import os
 import re
 
 MD = re.compile(r"[\w@./+-]+\.mdc?\b")
+COMPOUND = re.compile(r"&&|\|\||[;|\n]")
 INSTRUCTION = re.compile(r"Contents of (\S+?(?:CLAUDE|AGENTS|GEMINI)\.md)")
 SYSTEM_PREFIXES = ("/usr/", "/bin/", "/lib", "/etc/", "/opt/", "/dev/", "/proc/", "/sys/")
 HOOK_REFUSAL = re.compile(r"(PreToolUse|hook)[^\n]{0,200}(denied|blocked|refus)|(denied|blocked|refus)[^\n]{0,120}hook", re.I)
@@ -92,8 +93,9 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
                     cmd = inp.get("command", "")
                     if real_home and real_home in cmd and run_dir not in cmd:
                         leaks.append(f"Bash names the operator's home: {cmd[:120]}")
+                    key = None if COMPOUND.search(cmd) else c.get("id")
                     for m in MD.findall(cmd):
-                        opened.setdefault(c.get("id"), set()).add(_rel(m, repo))
+                        opened.setdefault(key, set()).add(_rel(m, repo))
                 elif name == "Skill":
                     rec["skills_invoked"].append(inp.get("skill"))
         elif t == "user":
@@ -110,7 +112,7 @@ def audit_events(events, *, repo, run_dir, removed, allowed_plugins, real_home, 
             rec["turns"], rec["usd"], rec["is_error"] = ev.get("num_turns"), ev.get("total_cost_usd"), ev.get("is_error")
 
     for tid, rels in opened.items():
-        if tid not in failed:
+        if tid is None or tid not in failed:
             rec["read_md"] |= rels
     for p in sorted(rec["read_md"] & removed):
         leaks.append(f"opened a file its arm removed: {p}")

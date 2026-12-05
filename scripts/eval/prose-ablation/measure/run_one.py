@@ -36,21 +36,25 @@ def preflight(himmel):
 def take_lock(path):
     """One launcher per (task, arm, rep): a second one would move a live run aside and bill the same run twice."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    for _ in range(2):
-        try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            with open(path) as f:
-                owner = f.read().strip()
-            if owner.isdigit() and os.path.exists(f"/proc/{owner}"):
-                sys.exit(f"{path}: run_one.py pid {owner} is already running this run")
-            os.remove(path)
-            continue
-        with os.fdopen(fd, "w") as f:
-            f.write(str(os.getpid()))
-        atexit.register(lambda: os.path.exists(path) and os.remove(path))
-        return
-    sys.exit(f"{path}: could not take the run lock")
+    mine = f"{path}.{os.getpid()}"
+    with open(mine, "w") as f:
+        f.write(str(os.getpid()))
+    try:
+        for _ in range(2):
+            try:
+                os.link(mine, path)
+            except FileExistsError:
+                with open(path) as f:
+                    owner = f.read().strip()
+                if owner.isdigit() and os.path.exists(f"/proc/{owner}"):
+                    sys.exit(f"{path}: run_one.py pid {owner} is already running this run")
+                os.remove(path)
+                continue
+            atexit.register(lambda: os.path.exists(path) and os.remove(path))
+            return
+        sys.exit(f"{path}: could not take the run lock")
+    finally:
+        os.remove(mine)
 
 
 def main(argv):
@@ -72,9 +76,9 @@ def main(argv):
             sys.exit(f"bank preflight said {verdict}: not launching")
 
     run_dir = os.path.join(runs, task, arm, str(rep))
+    take_lock(run_dir + ".lock")
     if os.path.exists(os.path.join(run_dir, "done")):
         sys.exit(f"{task}/{arm}/{rep} already done")
-    take_lock(run_dir + ".lock")
     if os.path.exists(run_dir):
         shutil.rmtree(run_dir + ".discarded", ignore_errors=True)
         os.rename(run_dir, run_dir + ".discarded")
