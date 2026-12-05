@@ -96,6 +96,213 @@ update_with_claude_exit 3
 assert_eq "a failed update exits 1" "1" "$rc"
 assert_eq "a failed update does not call the proof runner" "" "$(cat "$PROOF_CALLS")"
 
+assert_lacks() {
+    local desc="$1" pattern="$2" actual="$3"
+    if grepq "$actual" "$pattern"; then
+        assert_fail "$desc — pattern '$pattern' present"
+    else
+        assert_pass "$desc"
+    fi
+}
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+ESC=$(printf '\033')
+unset NO_COLOR FORCE_COLOR HIMMEL_UPDATE_VERBOSE HIMMEL_UPDATE_NO_SUDO HIMMEL_UPDATE_INTERACTIVE HIMMEL_UPDATE_LOGGING
+
+echo "Test 21: concise default vs -vvv, and the always-on install log"
+make_repo_channel
+git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/dev/null
+T21_LOGS="$TMP/t21-logs"
+upd() { HIMMEL_UPDATE_LOG_DIR="$T21_LOGS" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1 || true; }
+concise=$(upd --check)
+verbose=$(upd --check -vvv)
+long_form=$(upd --check --verbose)
+assert_contains "default: keeps the status table" "==> update chain status" "$concise"
+assert_lacks "default: drops a routine no-op section" "==> himmel-marketplace plugin install-state" "$concise"
+assert_contains "-vvv: prints the routine section" "==> himmel-marketplace plugin install-state" "$verbose"
+assert_contains "--verbose: prints the routine section" "==> himmel-marketplace plugin install-state" "$long_form"
+assert_contains "-vvv: keeps the status table" "==> update chain status" "$verbose"
+assert_contains "default: prints the log path" "^log: .*/himmel-update-[0-9]*-[0-9]*\.log" "$concise"
+assert_contains "-vvv: prints the log path" "^log: .*/himmel-update-[0-9]*-[0-9]*\.log" "$verbose"
+concise_log=$(printf '%s\n' "$concise" | sed -n 's/^log: \([^ ]*\).*/\1/p' | head -n 1)
+assert_eq "log file exists" "yes" "$([ -f "$concise_log" ] && echo yes || echo no)"
+assert_eq "log file is mode 0600" "600" "$(file_mode "$concise_log")"
+assert_contains "a concise run still logs the full transcript" "==> himmel-marketplace plugin install-state" "$(cat "$concise_log")"
+assert_eq "latest log exists" "yes" "$([ -f "$T21_LOGS/himmel-update-latest.log" ] && echo yes || echo no)"
+assert_eq "latest log is mode 0600" "600" "$(file_mode "$T21_LOGS/himmel-update-latest.log")"
+only_out=$(upd --only plugins)
+assert_contains "--only prints the chosen step in full" "==> himmel-marketplace plugin install-state" "$only_out"
+
+echo "Test 22: colour only on a colour terminal, never with NO_COLOR / --no-color / a pipe"
+piped=$(upd --check)
+assert_lacks "piped stdout carries no ANSI escape" "$ESC" "$piped"
+no_color_env=$(NO_COLOR=1 FORCE_COLOR=1 upd --check)
+assert_lacks "NO_COLOR=1 carries no ANSI escape" "$ESC" "$no_color_env"
+no_color_flag=$(FORCE_COLOR=1 upd --check --no-color)
+assert_lacks "--no-color carries no ANSI escape" "$ESC" "$no_color_flag"
+colored=$(NO_COLOR='' FORCE_COLOR=1 upd --check)
+assert_contains "a colour terminal gets ANSI escapes" "$ESC\[" "$colored"
+assert_contains "unchanged rows are dim" "${ESC}\[2m.*up-to-date" "$colored"
+
+echo "Test 23: a failed update is red, names the log, and exits 1"
+make_repo_channel
+git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/dev/null
+cp "$(dirname "$SCRIPT")/lib/plugin-cache-drift.sh" "$CHECKOUT_DIR/scripts/lib/"
+printf '#!/bin/sh\necho "api_key=hunter2secret99 ghp_abcdefghijklmnop1234"\nexit 3\n' > "$TMP/t23-claude"
+chmod +x "$TMP/t23-claude"
+T23_LOGS="$TMP/t23-logs"
+t23_rc=0
+t23_out=$(FORCE_COLOR=1 HIMMEL_UPDATE_LOG_DIR="$T23_LOGS" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t23-claude" HIMMEL_UPDATE_AUTOSTASH='' \
+    bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || t23_rc=$?
+assert_eq "failed update exits 1" "1" "$t23_rc"
+assert_contains "failure is bold red and names the log" "${ESC}\[1;31m.*failed.*full log: .*himmel-update-.*\.log" "$t23_out"
+t23_log=$(find "$T23_LOGS" -name 'himmel-update-2*.log' | head -n 1)
+assert_contains "the log holds the failing step" "plugin marketplace update himmel" "$(cat "$t23_log")"
+assert_lacks "the log redacts key=value secrets" "hunter2secret99" "$(cat "$t23_log")"
+assert_lacks "the log redacts GitHub tokens" "ghp_abcdefghijklmnop1234" "$(cat "$t23_log")"
+assert_contains "the log keeps the key name" "api_key=\*\*\*" "$(cat "$t23_log")"
+
+echo "Test 24: telegram-bridge.service restarts on telegram changes, skips when absent"
+STUB_BIN="$TMP/t24-bin"
+mkdir -p "$STUB_BIN"
+export STUB_SYSTEMCTL_CALLS="$TMP/t24-systemctl.calls"
+cat > "$STUB_BIN/systemctl" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_SYSTEMCTL_CALLS"
+[ "${1:-}" != "--user" ] || shift
+case "${1:-}" in
+    cat) [ "${STUB_UNIT_INSTALLED:-1}" = 1 ] ;;
+    is-active)
+        if [ -n "${STUB_STATE_SEQ:-}" ] && [ -s "$STUB_STATE_SEQ" ]; then
+            s=$(head -n 1 "$STUB_STATE_SEQ"); sed '1d' "$STUB_STATE_SEQ" > "$STUB_STATE_SEQ.n"; mv "$STUB_STATE_SEQ.n" "$STUB_STATE_SEQ"
+        else
+            s="${STUB_UNIT_STATE:-active}"
+        fi
+        echo "$s"; [ "$s" = active ] ;;
+    restart) exit "${STUB_RESTART_RC:-0}" ;;
+    *) exit 0 ;;
+esac
+STUB
+chmod +x "$STUB_BIN/systemctl"
+make_repo_channel
+git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/dev/null
+cp "$(dirname "$SCRIPT")/lib/plugin-cache-drift.sh" "$CHECKOUT_DIR/scripts/lib/"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/t24-claude"
+chmod +x "$TMP/t24-claude"
+tg() {
+    : > "$STUB_SYSTEMCTL_CALLS"
+    HIMMEL_UPDATE_LOG_DIR="$TMP/t24-logs" HIMMEL_TELEGRAM_CONFIRM_SECS=0 PATH="$STUB_BIN:$PATH" \
+        HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t24-claude" HIMMEL_UPDATE_AUTOSTASH='' \
+        bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1
+}
+tg_calls() { grep 'telegram-bridge' "$STUB_SYSTEMCTL_CALLS" || true; }
+
+tg_rc=0; tg_out=$(tg --only telegram) || tg_rc=$?
+assert_eq "--only telegram: exits 0" "0" "$tg_rc"
+assert_contains "--only telegram: restarts the active unit" "^--user restart telegram-bridge.service$" "$(tg_calls)"
+assert_contains "--only telegram: reports it active" "telegram-bridge.service is active" "$tg_out"
+assert_contains "--only telegram: status row is updated" "telegram  *updated" "$tg_out"
+
+tg_rc=0; tg_out=$(STUB_UNIT_INSTALLED=0 tg --only telegram) || tg_rc=$?
+assert_eq "--only telegram, not installed: exits 0" "0" "$tg_rc"
+assert_lacks "--only telegram, not installed: no restart" "restart" "$(tg_calls)"
+assert_contains "--only telegram, not installed: row is skipped" "telegram  *skipped.*not installed" "$tg_out"
+
+tg_rc=0; tg_out=$(STUB_UNIT_STATE=inactive tg --only telegram) || tg_rc=$?
+assert_eq "--only telegram, stopped unit: exits 0" "0" "$tg_rc"
+assert_lacks "--only telegram, stopped unit: stays stopped" "restart" "$(tg_calls)"
+
+tg_rc=0; tg_out=$(STUB_RESTART_RC=1 tg --only telegram) || tg_rc=$?
+assert_eq "--only telegram, restart fails: exits 1" "1" "$tg_rc"
+assert_contains "--only telegram, restart fails: row is failed" "telegram  *failed" "$tg_out"
+
+printf 'active\ninactive\n' > "$TMP/t24-seq"
+tg_rc=0; tg_out=$(STUB_STATE_SEQ="$TMP/t24-seq" tg --only telegram) || tg_rc=$?
+assert_eq "--only telegram, unit drops after restart: exits 1" "1" "$tg_rc"
+assert_contains "--only telegram, unit drops after restart: names the journal" "journalctl --user -u telegram-bridge.service" "$tg_out"
+
+tg_rc=0; tg_out=$(tg) || tg_rc=$?
+assert_eq "full update, no telegram change: exits 0" "0" "$tg_rc"
+assert_eq "full update, no telegram change: the unit is never touched" "" "$(tg_calls)"
+
+PUSHER="$TMP/t24-pusher"
+git clone --quiet "$(git -C "$CHECKOUT_DIR" remote get-url origin)" "$PUSHER" 2>/dev/null
+git -C "$PUSHER" config user.email test@test.test
+git -C "$PUSHER" config user.name Test
+git -C "$PUSHER" checkout --quiet "$CHECKOUT_ORIG_BRANCH" 2>/dev/null || true
+mkdir -p "$PUSHER/scripts/telegram"
+printf 'v2\n' > "$PUSHER/scripts/telegram/poller.ts"
+git -C "$PUSHER" add -f scripts/telegram/poller.ts
+git -C "$PUSHER" commit --quiet -m "telegram change"
+git -C "$PUSHER" push --quiet origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/dev/null
+
+tg_rc=0; tg_out=$(tg --check) || tg_rc=$?
+assert_eq "--check with a telegram change: exits 0" "0" "$tg_rc"
+assert_lacks "--check with a telegram change: restarts nothing" "restart" "$(tg_calls)"
+assert_contains "--check with a telegram change: says it would restart" "would restart telegram-bridge.service" "$tg_out"
+
+tg_rc=0; tg_out=$(STUB_UNIT_INSTALLED=0 tg) || tg_rc=$?
+assert_eq "full update pulling a telegram change, no unit: exits 0" "0" "$tg_rc"
+assert_lacks "full update pulling a telegram change, no unit: no restart" "restart" "$(tg_calls)"
+
+git -C "$CHECKOUT_DIR" reset --quiet --hard HEAD~1
+tg_rc=0; tg_out=$(tg) || tg_rc=$?
+assert_eq "full update pulling a telegram change: exits 0" "0" "$tg_rc"
+assert_contains "full update pulling a telegram change: restarts the unit" "^--user restart telegram-bridge.service$" "$(tg_calls)"
+assert_contains "full update pulling a telegram change: status row is updated" "telegram  *updated" "$tg_out"
+
+echo "Test 25: stale afk-sudo helper — sudo refresh only when interactive"
+mkdir -p "$CHECKOUT_DIR/scripts/lib/afk-sudo" "$TMP/t25-libexec"
+cat > "$CHECKOUT_DIR/scripts/lib/afk-sudo/install.sh" <<'STUB'
+stale_files() { [ ! -e "$STUB_AFK_FRESH" ] || return 0; echo "$2/afk-sudo"; }
+STUB
+export STUB_SUDO_CALLS="$TMP/t25-sudo.calls"
+cat > "$STUB_BIN/sudo" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_SUDO_CALLS"
+exit "${STUB_SUDO_RC:-0}"
+STUB
+chmod +x "$STUB_BIN/sudo"
+export STUB_AFK_FRESH="$TMP/t25-fresh-marker"
+afk() {
+    : > "$STUB_SUDO_CALLS"
+    HIMMEL_UPDATE_LOG_DIR="$TMP/t25-logs" HIMMEL_AFK_LIBEXEC="$TMP/t25-libexec" PATH="$STUB_BIN:$PATH" \
+        bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1 < /dev/null
+}
+afk_user=$(id -un)
+afk_root=$(cd "$CHECKOUT_DIR" && pwd -P)
+want_sudo="bash $afk_root/scripts/lib/afk-sudo/install.sh --user $afk_user"
+
+afk_rc=0; afk_out=$(HIMMEL_UPDATE_INTERACTIVE=1 afk --only afk_helper) || afk_rc=$?
+assert_eq "interactive: exits 0" "0" "$afk_rc"
+assert_eq "interactive: runs the installer under sudo" "$want_sudo" "$(cat "$STUB_SUDO_CALLS")"
+assert_contains "interactive: status row is updated" "afk_helper  *updated" "$afk_out"
+
+afk_rc=0; afk_out=$(HIMMEL_UPDATE_INTERACTIVE=1 afk --only afk_helper --no-sudo) || afk_rc=$?
+assert_eq "--no-sudo: exits 0" "0" "$afk_rc"
+assert_eq "--no-sudo: sudo is never run" "" "$(cat "$STUB_SUDO_CALLS")"
+assert_contains "--no-sudo: prints the exact command" "sudo $want_sudo" "$afk_out"
+assert_contains "--no-sudo: warns" "WARNING" "$afk_out"
+
+afk_rc=0; afk_out=$(afk --only afk_helper) || afk_rc=$?
+assert_eq "no terminal: exits 0 without hanging" "0" "$afk_rc"
+assert_eq "no terminal: sudo is never run" "" "$(cat "$STUB_SUDO_CALLS")"
+assert_contains "no terminal: prints the exact command" "sudo $want_sudo" "$afk_out"
+
+afk_rc=0; afk_out=$(HIMMEL_UPDATE_INTERACTIVE=1 afk --check) || afk_rc=$?
+assert_eq "--check: exits 0" "0" "$afk_rc"
+assert_eq "--check: sudo is never run" "" "$(cat "$STUB_SUDO_CALLS")"
+assert_contains "--check: warns with the command" "Refresh them.*sudo bash" "$afk_out"
+
+afk_rc=0; afk_out=$(HIMMEL_UPDATE_INTERACTIVE=1 STUB_SUDO_RC=1 afk --only afk_helper) || afk_rc=$?
+assert_eq "failed sudo: exits 0, the update goes on" "0" "$afk_rc"
+assert_contains "failed sudo: row is failed" "afk_helper  *failed" "$afk_out"
+
+: > "$STUB_AFK_FRESH"
+afk_rc=0; afk_out=$(HIMMEL_UPDATE_INTERACTIVE=1 afk --only afk_helper) || afk_rc=$?
+assert_eq "fresh helper: sudo is never run" "" "$(cat "$STUB_SUDO_CALLS")"
+assert_lacks "fresh helper: says nothing" "OLDER" "$afk_out"
+
+
 echo
 # shellcheck disable=SC2154 # pass/fail assigned by the sourced fixtures lib
 echo "RESULTS: $pass passed, $fail failed"

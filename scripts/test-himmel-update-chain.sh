@@ -31,6 +31,7 @@
 # Bash 3.2 compatible.
 
 set -euo pipefail
+export HIMMEL_UPDATE_VERBOSE=1
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -186,6 +187,7 @@ before_status=$(git -C "$CHECKOUT_DIR" status --porcelain --ignore-submodules)
 before_home=$(find "$fake_home" \( -type f -exec cksum {} \; -o -type d -print \) 2>/dev/null | sort)
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home" HERMES_HOME="$TMP/no-hermes" \
+      HIMMEL_UPDATE_LOG_DIR="$TMP/check-update-logs" \
       HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_check" \
       CLAUDE_USER_SETTINGS="$fake_home/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || rc=$?

@@ -110,9 +110,12 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run   # prin
 
    `himmelctl update` on a tarball install with the versioned layout takes the
    download-and-swap route instead of the chain.
-2. Read the closing status table: each step reports `updated`, `up-to-date`,
+2. Read the output. The default run prints only what changed, warnings, errors
+   and the closing status table; add `-vvv` for every step
+   ([detail](#output-colour-and-the-install-log)). Each table row reports `updated`, `up-to-date`,
    `skipped`, `failed` or `not-attempted`, and a **DRIFT** block names anything
-   the installer could not converge, each with a remedy line.
+   the installer could not converge, each with a remedy line. The first line is
+   the path of the full log.
 3. Read the `.env migration` block: it shows where each `.env` key would go
    and, without `-y`, refuses and prints the command to rerun with `-y`; after a
    move it names the backup path, and the restore command unless a backup scrub
@@ -494,6 +497,62 @@ sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in
 `scripts/himmel-update.sh` is the source of truth.
 
+### Output, colour and the install log
+
+`himmel-update.sh` (and `himmelctl update`, which passes the flags on) takes
+three options, in any position:
+
+| Option | Effect |
+| --- | --- |
+| `-v`, `-vv`, `-vvv`, `--verbose` | Print every step, as the script always did. |
+| `--no-color` | Never colour the output. |
+| `--no-sudo` | Never run `sudo`; print the exact command instead. |
+
+Without `-vvv`, a full update and `--check` hide steps that had nothing to do
+(up to date, skipped, unchanged) and print only genuine changes, warnings and
+action-needed notices, errors, and the status table. `--only <item>` prints the
+chosen step in full. `HIMMEL_UPDATE_VERBOSE=1` and `HIMMEL_UPDATE_NO_SUDO=1`
+are the same switches as environment variables.
+
+Colour: bold red for errors and failures, yellow for warnings and action
+needed, green for updated or OK, dim for unchanged or skipped. It is on only
+when stdout is a terminal. A pipe or file, `NO_COLOR` set to anything,
+`TERM=dumb` or `--no-color` gives output with no escape codes at all.
+`FORCE_COLOR=1` turns colour on for a pipe (`NO_COLOR` and `--no-color` still
+win).
+
+Every full, `--check` and `--only` run writes its whole transcript, whatever
+the verbosity, to `~/.himmel/logs/himmel-update-YYYYMMDD-HHMMSS.log` (mode
+`0600`; the directory is `0700`) and copies it to
+`~/.himmel/logs/himmel-update-latest.log`. The first line of the output is the
+log path; a failed run ends with a red `✗ himmel-update failed … full log:`
+line naming it. The log redacts `key=value` secrets (api key, token, secret,
+password), `Bearer` tokens and GitHub or Slack token prefixes, but it is a
+transcript of what the steps printed: do not paste it anywhere without reading
+it first. `HIMMEL_UPDATE_LOG_DIR` moves the directory. Logs are not pruned.
+
+#### Service refresh and restarts
+
+The update refreshes three services itself, so there is no manual follow-up:
+
+- **afk-sudo root helper** (`--only afk_helper`). When the files under
+  `/usr/local/libexec/himmel` differ from the checkout, a full update at a
+  terminal runs `sudo bash scripts/lib/afk-sudo/install.sh --user <you>` and
+  you may be asked for your password. With `--no-sudo`, `--check`, or no
+  terminal (CI, a pipe, a cron job) it never runs `sudo` and never waits: it
+  warns in yellow and prints that exact command. A failed `sudo` is a
+  `failed` row and a warning, not a failed update.
+- **bypass launch daemon** (`--only bypass_daemon`). Restarted through its
+  service manager whenever its script changed, as before; a failed restart is
+  a red `failed` row.
+- **telegram bridge** (`--only telegram`). When the pull changed
+  `scripts/telegram/**` or `marketplace/plugins/telegram-himmel/**`, a running
+  `telegram-bridge.service` (user unit) is restarted and checked to still be
+  active; `HIMMEL_TELEGRAM_CONFIRM_SECS` (default 3) sets the wait. A stopped
+  unit is left stopped, and a machine without the unit skips silently.
+  `--only telegram` restarts it whether or not the files changed, and says so
+  when the unit is absent. `--check` only says `would restart`.
+
 ### The .env migration
 
 `.env` holds secrets only; behaviour and policy keys live in `~/.himmel`
@@ -872,7 +931,8 @@ unconditional rather than drift-driven:
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
 `config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
 `cli_proxy`, `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
-`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`) without
+`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`,
+`telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
 advisory step of a full update, and skips with one line when T3 is not installed.
