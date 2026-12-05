@@ -102,6 +102,10 @@ mkdir -p "$TMP/plain/docs"
 cp "$R/docs/a.md" "$R/docs/b.md" "$TMP/plain/docs/"
 eq "lister: unchanged files, no pins: output equals the stored marks" "$(py lister.py --repo "$TMP/plain" --marks "$MARKS" 2>/dev/null)" "$(cat "$MARKS")"
 
+mkdir -p "$TMP/marks-avoid"
+run py build_marks.py --claims "$CLAIMS" --repo "$R" --lanes "$TMP/lanes" --out "$TMP/marks-avoid" --min-bytes 1 --avoid 'X_TWO'
+lacks "build_marks --avoid: the avoided term is not stored in the marks" "$(cat "$TMP/marks-avoid/L.tsv")" "X_TWO"
+eq "build_marks --avoid: a clipped passage is still found, and listed as stored" "$(py lister.py --repo "$TMP/plain" --marks "$TMP/marks-avoid/L.tsv" 2>/dev/null)" "$(cat "$TMP/marks-avoid/L.tsv")"
 want="$(sed -n '1p;2p;5p;6p' "$MARKS")"
 eq "lister: pinned passages (suite literal, allow row) are left out" "$(py lister.py --repo "$R" --marks "$MARKS" 2>/dev/null)" "$want"
 pinned="$(py lister.py --repo "$R" --marks "$MARKS" --pinned 2>/dev/null)"
