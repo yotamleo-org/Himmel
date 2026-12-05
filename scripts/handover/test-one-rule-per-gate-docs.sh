@@ -40,7 +40,6 @@ lacks 'D1 preface: no "never a background job"' "$preface" 'never a background j
 lacks 'D1 preface: check-ci is not run foreground' "$preface" 'one foreground `scripts/check-ci.sh'
 lacks 'D1 preface: no "never a background poll"' "$preface" 'never a background poll'
 native="$(cat "$NATIVE")"
-lacks 'D1 native block: no foreground blocking wait' "$native" 'one foreground blocking command'
 lacks 'D1 native block: no "never a background job"' "$native" 'never a background job'
 lacks 'D1 native block: no "never a background poll"' "$native" 'never a background poll'
 lacks 'D1 native block: nothing is run in the foreground, in any spelling' "$native" 'foreground'
