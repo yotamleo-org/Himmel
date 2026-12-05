@@ -8,7 +8,7 @@
   "impeccable": {
     "upstream_repo": "pbakaus/impeccable",
     "track": "release",
-    "synced_base": "skill-v4.12.0",
+    "synced_base": "skill-v4.12.1",
     "tag_prefix": "skill-v"
   },
   "ui-ux-pro-max": {
@@ -57,12 +57,12 @@
     "standalone": true,
     "upstream_repo": "mattpocock/skills",
     "track": "head",
-    "ref": "bbadaa631c37af594e5a05c9cefacd9956136b18"
+    "ref": "fe3b143d813e0d9f0b22531e4e4c5f239745d643"
   },
   "coderabbit": {
     "standalone": true,
     "upstream_repo": "coderabbitai/skills",
     "track": "head",
-    "ref": "f0c27e8b1c8f0bf9e51dd30d55ae4d1effef5071"
+    "ref": "52ba2a6c12d765d2c9caecb468b53f7eac5c477a"
   }
 }

@@ -25,11 +25,11 @@ check() { if "${@:2}"; then ok "$1"; else bad "$1"; fi; }
 work=$(mktemp -d "${TMPDIR:-/tmp}/installer-pins.XXXXXX") || exit 1; trap 'rm -rf "$work"' EXIT
 
 FIXTURE_BUN_SHASUMS='94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  bun-linux-x64.zip'
-FIXTURE_UV_SHA256='bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c  uv-x86_64-unknown-linux-gnu.tar.gz'
-FIXTURE_RTK_CHECKSUMS='0a56f0481565a23922662a8f05a354cc6ae7d0b16b8f7e12a39faf71e8e1694a  rtk_1.2.1-1_amd64.deb'
-FIXTURE_NODE_TARBALL='5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864  node-v26.13.1-linux-x64.tar.xz'
-FIXTURE_NODE_BIN='d931c649850ffa7155b8ceffb400dc916ef325866e509cc52ae36e33e8fbb9a9  node-v26.13.1-linux-x64/bin/node'
-FIXTURE_CLAUDE_MANIFEST_LINUX_X64='f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb'
+FIXTURE_UV_SHA256='302504ac093f11a479d0618c2ebacd08ebeae16eb396b95a306a303a1a5ae6e3  uv-x86_64-unknown-linux-gnu.tar.gz'
+FIXTURE_RTK_CHECKSUMS='76d354e8ba3761d07d426122ea3561613419e8554dd72c426e791fcff1cc3864  rtk_1.3.0-1_amd64.deb'
+FIXTURE_NODE_TARBALL='9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1  node-v26.14.0-linux-x64.tar.xz'
+FIXTURE_NODE_BIN='60d8c15fd5297c82b93afb606a1031a05abff9d2b7d00dc7db1a280198a774bb  node-v26.14.0-linux-x64/bin/node'
+FIXTURE_CLAUDE_MANIFEST_LINUX_X64='d8b4eb85b7df544a72d690779048ec5eff60c1475f00cdd4f73d0c473634967b'
 FIXTURE_NVM_INSTALL='045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  install.sh'
 FIXTURE_NVM_TAG_COMMIT='4e8758a801eea9479b32a904f31093e410ddaba4'
 FIXTURE_CERTIFI_WHEEL='7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f'
@@ -58,7 +58,7 @@ if [ -f "$pins" ]; then
   # shellcheck disable=SC1090
   . "$pins"
   check "uv sha256"            test "${UV_SHA256:-}  uv-x86_64-unknown-linux-gnu.tar.gz" = "$FIXTURE_UV_SHA256"
-  check "uv version 0.13.10"   test "${UV_VERSION:-}" = "0.13.10"
+  check "uv version 0.13.11"   test "${UV_VERSION:-}" = "0.13.11"
   check "bun sha256 (1.4.5)"   test "$(bun_sha256 1.4.5 2>/dev/null):  bun-linux-x64.zip" = "${FIXTURE_BUN_SHASUMS%%  *}:  bun-linux-x64.zip"
   check "rtk deb sha256"       test "${RTK_DEB_SHA256:-}  rtk_${RTK_VERSION:-}-1_amd64.deb" = "$FIXTURE_RTK_CHECKSUMS"
   check "node tarball sha256"  test "${NODE_TARBALL_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64.tar.xz" = "$FIXTURE_NODE_TARBALL"
