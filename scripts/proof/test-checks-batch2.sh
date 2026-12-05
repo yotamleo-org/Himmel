@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# test-checks-batch2.sh — the second batch of check scripts under scripts/proof/checks: the file
-# contract of each and one fixture run of each per outcome.
-# Exit: 0 = all pass, 1 = a case failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
