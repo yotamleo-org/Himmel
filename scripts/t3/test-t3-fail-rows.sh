@@ -129,6 +129,10 @@ thread("t6", 931, 3)
 command("t6", run("t6", 1, "completed", LAUNCH), "git -C /work#1 commit -m x", "0")
 thread("t7", 932, 3)
 command("t7", run("t7", 1, "completed", LAUNCH), "GIT_AUTHOR_NAME=x git add a\ngit commit -m x", "0")
+thread("t9", 934, 3)
+command("t9", run("t9", 1, "completed", LAUNCH), 'git -C "/work/a&b" commit -m x', "0")
+thread("tv", 922, 3)
+command("tv", run("tv", 1, "completed", LAUNCH), "git log --grep=commit", "0")
 thread("t8", 933, 3)
 command("t8", run("t8", 1, "completed", LAUNCH), "(git add a); env git commit -m x", "0")
 thread("tg", 914, 7)
@@ -174,7 +178,7 @@ PROJ="$T/proj"
 mkdir -p "$PROJ"
 DOC="$PROJ/chief.md"
 printf '# chief\n' > "$DOC"
-printf '{"schema":1,"workers":[{"t3_thread":"tq"},{"t3_thread":"tn"},{"t3_thread":"ts"},{"t3_thread":"tu"},{"t3_thread":"tz"},{"t3_thread":"td"},{"t3_thread":"te"},{"t3_thread":"tr"},{"t3_thread":"to"},{"t3_thread":"th"},{"t3_thread":"tp"},{"t3_thread":"tm"},{"t3_thread":"tf"},{"t3_thread":"t5"},{"t3_thread":"t8"},{"t3_thread":"t6"},{"t3_thread":"t7"},{"t3_thread":"t1"},{"t3_thread":"tj"},{"t3_thread":"tq2"},{"t3_thread":"ty"},{"t3_thread":"tg"},{"t3_thread":"tb"},{"t3_thread":"tx"},{"t3_thread":"ta"},{"t3_thread":"tk"},{"t3_thread":"tt"},{"t3_thread":"tl"},{"t3_thread":"pending"}]}\n' > "$PROJ/chief.fleet.json"
+printf '{"schema":1,"workers":[{"t3_thread":"tq"},{"t3_thread":"tn"},{"t3_thread":"ts"},{"t3_thread":"tu"},{"t3_thread":"tz"},{"t3_thread":"td"},{"t3_thread":"te"},{"t3_thread":"tr"},{"t3_thread":"to"},{"t3_thread":"th"},{"t3_thread":"tp"},{"t3_thread":"tm"},{"t3_thread":"tf"},{"t3_thread":"t5"},{"t3_thread":"t9"},{"t3_thread":"tv"},{"t3_thread":"t8"},{"t3_thread":"t6"},{"t3_thread":"t7"},{"t3_thread":"t1"},{"t3_thread":"tj"},{"t3_thread":"tq2"},{"t3_thread":"ty"},{"t3_thread":"tg"},{"t3_thread":"tb"},{"t3_thread":"tx"},{"t3_thread":"ta"},{"t3_thread":"tk"},{"t3_thread":"tt"},{"t3_thread":"tl"},{"t3_thread":"pending"}]}\n' > "$PROJ/chief.fleet.json"
 DB="$T/state/statev2.sqlite"
 mkdir -p "$T/state"
 python3 -I "$T/build.py" "$DB" "$KP" || { echo "FAIL: fixture database was not built"; exit 1; }
@@ -205,6 +209,8 @@ check "a run with a commit is not flagged" "0" "$(printf '%s\n' "$out" | grep -c
 check "a commit through git -C is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	ty	')"
 check "a commit inside bash -lc is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	t5	')"
 check "a commit with a # in an argument is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	t6	')"
+check "a commit through a quoted path holding a separator is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	t9	')"
+check "a command that only mentions commit counts as a commit, so a missed early exit is the only error" "0" "$(printf '%s\n' "$out" | grep -c '	tv	')"
 check "a commit after a subshell and env is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	t8	')"
 check "a commit after an env assignment on a new line is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	t7	')"
 check "a commit through a quoted --git-dir path is not flagged" "0" "$(printf '%s\n' "$out" | grep -c '	t1	')"
