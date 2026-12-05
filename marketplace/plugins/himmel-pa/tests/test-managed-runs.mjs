@@ -446,12 +446,14 @@ test('R9 a second session file for the same process is not a second resumer', as
   }
 });
 
-test('R9 a second session file that disagrees about its entrypoint is not discarded', async () => {
+test('R9 a second session file that disagrees about its entrypoint is inconclusive', async () => {
   const sw = standardWorld();
   try {
     sw.world.addSession({ pid: 200, sessionId: 'conv-run-1', procStart: 2000, entrypoint: 'cli', file: '0copy.json' });
+    const before = sw.world.hashes();
     const result = await mr.fence('run-1', 'two-resumers', sw.sources());
-    assert.notEqual(result.reason, 'evidence-contradicts');
+    assert.equal(result.reason, 'inconclusive');
+    assert.deepEqual(sw.world.hashes(), before);
   } finally {
     sw.world.cleanup();
   }

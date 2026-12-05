@@ -76,17 +76,22 @@ function listSessions(sessionsDir, fs) {
   } catch {
     return null;
   }
-  const seen = new Set();
-  return names
+  const seen = new Map();
+  let conflict = false;
+  const records = names
     .filter((name) => name.endsWith('.json'))
     .map((name) => validSession(readJson(fs, join(sessionsDir, name))))
     .filter((record) => {
       if (!record) return false;
-      const key = `${record.pid}:${record.procStart}:${record.sessionId}:${record.entrypoint}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
+      const key = JSON.stringify([record.pid, record.procStart, record.sessionId]);
+      if (seen.has(key)) {
+        if (seen.get(key) !== record.entrypoint) conflict = true;
+        return false;
+      }
+      seen.set(key, record.entrypoint);
       return true;
     });
+  return conflict ? null : records;
 }
 
 function isLive(sources, record) {
