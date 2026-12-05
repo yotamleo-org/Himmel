@@ -219,15 +219,21 @@ rrow() {
 }
 rm -f "$RL"
 check "haiku miss: no route ledger is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$PATHX")"
-{ rrow ask leaf r1 $((WSTART + 3600)); rrow ask leaf r2 $((WSTART + 7200)); rrow ask leaf r3 $((WSTART + DAY)); rrow ask leaf r4 $((WSTART + 2 * DAY)); rrow step standard r2 $((WSTART + 7300)); rrow ask standard r9 $((WSTART + 100)); } > "$RL"
+{ rrow ask leaf r1 $((WSTART + 3600)); rrow ask leaf r2 $((WSTART + 7200)); rrow ask leaf r3 $((WSTART + DAY)); rrow ask leaf r4 $((WSTART + 2 * DAY)); rrow step standard r2 $((WSTART + 7300)); rrow ask standard r9 $((WSTART + 6 * DAY + 100)); rrow ask leaf "" $((WSTART + 3 * DAY)); } > "$RL"
 check "haiku miss: leaf asks in the window read a rate" 0 "$(rc_of "$F" "$REAL" "$FH" "$PATHX")"
 check "haiku miss: 1 of 4 leaf asks stepped" 1 "$(out_has '1 of 4 leaf asks stepped to a larger model (25 percent)')"
-{ rrow ask leaf r1 $((WSTART - 3600)); rrow ask leaf r2 $((WSTART + 7 * DAY + 3600)); rrow ask standard r9 $((WSTART + 100)); } > "$RL"
+{ rrow ask leaf r1 $((WSTART - 3600)); rrow ask leaf r2 $((WSTART + 7 * DAY + 3600)); rrow ask standard r9 $((WSTART + 6 * DAY + 100)); } > "$RL"
 check "haiku miss: leaf asks outside the 7 days are not counted, so no rate is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$PATHX")"
 { rrow ask leaf r1 $((WSTART + 3600)); } > "$RL"
+check "haiku miss: no ask row on the last window day is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$PATHX")"
 set_now $((WSTART + 6 * DAY + 100))
 check "haiku miss: the 7 days not over is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$PATHX")"
 set_now "$TNOW"
+
+for n in 11217 11218 11219 8973 11216; do
+    lrow "other/Tool" 1 $((END - 10 * DAY)) null $((END - 3600)) > "$LEDGER"
+    check "$n: a fresh ledger with no row inside the window is not yet" 2 "$(rc_of "$SRC/$n.sh" "$REAL" "$FH" "$PATHX")"
+done
 
 F="$SRC/11215.sh"
 MERGE="$(const_of 11215 merge)"
