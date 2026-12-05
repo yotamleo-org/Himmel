@@ -95,7 +95,7 @@ command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 [ -f "$REGISTRY" ] || die 2 "registry not found: $REGISTRY"
 jq -e '(.profiles | type) == "object"' "$REGISTRY" >/dev/null 2>&1 || die 2 "registry is not a JSON object with an object .profiles: $REGISTRY"
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
-denied_role="$(jq -r --arg re "^($DENIED|maintainer-[a-z0-9.-]+)$" '
+denied_role="$(jq -r --arg re "^($DENIED|maintainer-[a-z0-9.-]+)(_relay)?$" '
     .profiles | to_entries[] | (.key, (.value.fromProfiles // [])[]) | select(test($re; "i"))' "$REGISTRY")" || die 2 "malformed registry fromProfiles"
 [ -z "$denied_role" ] || die 2 "malformed registry: denied role $denied_role"
 if [ "$MODE" = list ]; then
@@ -628,7 +628,7 @@ for p in $SELECTED; do
             if [ -L "$home" ] || [ -L "$home/config" ]; then why="$why; home or its config dir is a symlink"; fi
             hooks_present "$home" || why="$why; hooks.json lacks $BACKSTOP_KEY"
             [ -s "$WORK/$p.notes" ] && why="$why; pinned checkout not fetched"
-            [ -s "$WORK/$p.incomplete" ] && why="$why; $(cat "$WORK/$p.incomplete")"
+            if [ -s "$WORK/$p.incomplete" ]; then why="$why; $(cat "$WORK/$p.incomplete")"; fi
             if bare_login_present && ! login_ok "$home"; then
                 why="$why; login not shared (run --apply to link the bare antigravity login)"
             fi

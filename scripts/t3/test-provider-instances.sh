@@ -506,11 +506,13 @@ for role in signer maintainer-hooks maintainer-billed chief chief-relay t3-relay
     for driver in codex antigravity; do
         id="${driver}_$role"
         jq -n --arg id "$id" --arg d "$driver" '{providerInstances:{($id):{driver:$d,enabled:true}}}' > "$AS"
+        original="$(jq -c --arg id "$id" '.providerInstances[$id]' "$AS")"
         set_cfg "$(jq -cn --arg id "$id" '{t3:{relay_instances:[$id]}}')"
         out="$(agy_run)"; rc=$?
         expect_eq "existing denied $id is not modified or advertised as a relay: rc" "$rc" 0
         expect_fail "denied $id is not suggested" grep -qx "$id" <<<"$out"
         expect_eq "denied $id gets no relay copy" "$(jq -r --arg id "${id}_relay" '.providerInstances | has($id)' "$AS")" false
+        expect_eq "denied $id original row is retained" "$(jq -c --arg id "$id" '.providerInstances[$id]' "$AS")" "$original"
     done
     fresh_as
     agy_run STUB_PROFILE="$role" >/dev/null; rc=$?
@@ -518,14 +520,24 @@ for role in signer maintainer-hooks maintainer-billed chief chief-relay t3-relay
     expect_eq "denied Antigravity profile $role is not emitted" "$(jq -r --arg id "antigravity_$role" '.providerInstances | has($id)' "$AS")" false
 done
 rm -f "$CFG"
+for alias in agy_worker custom-agy; do
+    fresh_as "$(jq -cn --arg id "$alias" '{providerInstances:{($id):{driver:"antigravity",enabled:true}}}')"
+    set_cfg "$(jq -cn --arg id "$alias" '{t3:{relay_instances:[$id]}}')"
+    agy_run >/dev/null; rc=$?
+    expect_eq "Antigravity alias $alias generator succeeds" "$rc" 0
+    expect_eq "Antigravity alias $alias gets no relay copy" "$(jq -r --arg id "${alias}_relay" '.providerInstances | has($id)' "$AS")" false
+done
+rm -f "$CFG"
 for want in 0 1; do
     fresh_as
     agy_run STUB_PROFILE=worker STUB_RC="$want" >/dev/null; rc=$?
     expect_eq "worker check rc $want: generator succeeds" "$rc" 0
-    present=false; [ "$want" = 0 ] && present=true
+    present=false; if [ "$want" = 0 ]; then present=true; fi
     expect_eq "worker check rc $want: emitted only when ready" "$(jq -r '.providerInstances | has("antigravity_worker")' "$AS")" "$present"
 done
 fresh_as '{"providerInstances":{"antigravity_worker":{"driver":"antigravity","enabled":true}}}'
+out="$(agy_run STUB_PROFILE=worker STUB_RC=0)"
+expect_ok "ready existing worker is suggested for narrowing" grep -qx antigravity_worker <<<"$out"
 out="$(agy_run STUB_PROFILE=worker STUB_RC=1)"
 expect_fail "stale worker is not suggested for narrowing" grep -qx antigravity_worker <<<"$out"
 expect_eq "stale worker settings are retained for operator repair" "$(jq -r '.providerInstances | has("antigravity_worker")' "$AS")" true
@@ -535,6 +547,13 @@ for args in '--dangerously-bypass-approvals-and-sandbox' '--dangerously-bypass-h
     agy_run >/dev/null; rc=$?
     expect_eq "unsafe Codex launch args are refused ($args)" "$rc" 3
     expect_ok "unsafe Codex settings unchanged" cmp -s "$AS" "$T/as.orig"
+done
+for shape in '{"launchArgs":[]}' '{"config":{"launchArgs":{}}}'; do
+    jq -n --argjson c "$shape" '{providerInstances:{codex_worker:({driver:"codex"} + $c)}}' > "$AS"
+    cp "$AS" "$T/as.orig"
+    agy_run >/dev/null; rc=$?
+    expect_eq "malformed launchArgs refused ($shape)" "$rc" 3
+    expect_ok "malformed launchArgs settings unchanged" cmp -s "$AS" "$T/as.orig"
 done
 for shape in '{"launchArgs":""}' '{"env":{}}' '{"environment":[]}'; do
     jq -n --argjson c "$shape" '{providerInstances:{antigravity_worker:{driver:"antigravity",config:$c}}}' > "$AS"

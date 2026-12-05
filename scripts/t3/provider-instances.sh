@@ -99,7 +99,7 @@ if [ -n "$AGY_LIST" ]; then
 fi
 for p in $AGY_LIST; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad Antigravity profile name '$p'" ;; esac
-    if printf '%s\n' "$p" | grep -Eqi "$DENIED_ROLE"; then
+    if grep -Eqi "$DENIED_ROLE" <<<"$p"; then
         echo "provider-instances: skip denied Antigravity role '$p'" >&2
         continue
     fi
@@ -131,10 +131,13 @@ BYPASS_JQ='[ .providerInstances // {} | to_entries[] | .key as $id | .value as $
         | (if type == "object" then keys[] elif type == "array" then .[] | (if type == "object" then (.name // .key // "") else (split("=")[0]) end) else empty end)
         | select(test("_OK$|BYPASS"; "i") or (. as $n | any($flags[0].flags[]; .name == $n))
             or (. == "ARMAUTOMERGE" and ($id != "claudeAgent_chief" or $v.driver != "claudeAgent"))) )
-      , ( ($v.launchArgs, $c.launchArgs) | select(. != null) | select(test("dangerously-skip-permissions|bypassPermissions|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|--yolo|sandbox_mode[^a-z]*danger-full-access|approval_policy[^a-z]*never"; "i")) | "launchArgs" )
+      , ( ($v.launchArgs, $c.launchArgs) | select(. != null) | if type != "string" then "malformed launchArgs"
+          else select(test("dangerously-skip-permissions|bypassPermissions|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|--yolo|sandbox_mode[^a-z]*danger-full-access|approval_policy[^a-z]*never"; "i")) | "launchArgs" end )
       , ( select($v.driver == "antigravity" or ($id | test("^(antigravity|agy)_"; "i")))
           | ($v, $c) | keys[] | select(. == "launchArgs" or . == "env" or . == "environment") ) )
   | "\($id): \(.)" ] | .[]'
+BAD_INPUT="$(jq -r --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
+case "$BAD_INPUT" in *": malformed launchArgs"*) die 3 "malformed launchArgs (left untouched)" ;; esac
 
 DENY_JSON="$(cd "$HERE/../.." && node --input-type=module -e "
 import { resolveProfile } from './scripts/lanes/plugin-profiles.mjs';
@@ -216,7 +219,7 @@ RELAY_PLAN="$(printf '%s' "$NEW" | jq -r --argjson ids "$RELAY" --arg bi "${T3_P
   (.providerInstances // {}) as $pi
   | $ids[] | if (test("^[A-Za-z0-9._-]+$") | not) or endswith("_relay") then "unknown\t" + (gsub("[^A-Za-z0-9._-]"; "?"))
              elif test($denied; "i") then "skip-denied\t" + .
-             elif startswith("antigravity_") then "skip-agy\t" + .
+             elif test("^(antigravity|agy)_"; "i") or (. != "antigravity" and (($pi[.] | if type == "object" then .driver else null end) == "antigravity")) then "skip-agy\t" + .
              elif ($pi[.] | type) == "object" then "copy\t" + .
              elif . == "codex" then (if $bi == "1" then "copy\t" + . else "skip-builtin\t" + . end)
              else "unknown\t" + . end')" || die 2 "relay plan failed"
