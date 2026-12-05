@@ -37,7 +37,10 @@ if [ -z "$input" ]; then
     echo "guard-chief-ctl-role: DENIED - the hook input is empty, so the command cannot be inspected (fail closed)" >&2
     exit 2
 fi
-plain="${input//[\'\"\\]/}"
+if ! plain=$(LC_ALL=C tr -d "'\"\\\\" <<< "$input"); then
+    echo "guard-chief-ctl-role: DENIED - tr failed, so the command text cannot be normalised (fail closed)" >&2
+    exit 2
+fi
 case "$plain" in
     *chief-ctl*|*chief-target*|*chief.sh*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*) ;;
     *) case "$input" in *'\u'*|*"\$'"*|*'$\"'*|*'\\\n'*) ;; *) exit 0 ;; esac ;;
@@ -58,11 +61,10 @@ NAMES = re.compile(r"chief-ctl|chief-target|chief\.sh")
 OVERRIDE = re.compile(r"(^|[\s;&|(`'\"{])(HIMMEL_CP_TOKEN_FILE|CHIEF_CTL_ROLE_OK)\+?=")
 DYNAMIC = re.compile(r"[$`]")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
-ANSI = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
 
 
-def ansi(m):
-    s = re.sub(r"\\c(.)", lambda x: chr(ord(x.group(1)) & 31), m.group(1))
+def ansi_body(body):
+    s = re.sub(r"\\c(.)", lambda x: chr(ord(x.group(1)) & 31), body)
     try:
         s = s.encode("latin-1", "backslashreplace").decode("unicode_escape")
     except (UnicodeError, ValueError):
@@ -71,9 +73,53 @@ def ansi(m):
 
 
 def normalize(cmd):
-    cmd = cmd.replace("\\\n", "")
-    cmd = ANSI.sub(ansi, cmd)
-    return cmd.replace('$"', '"')
+    out = []
+    state = "out"
+    i, n = 0, len(cmd)
+    while i < n:
+        c = cmd[i]
+        nxt = cmd[i + 1] if i + 1 < n else ""
+        if state == "single":
+            out.append(c)
+            if c == "'":
+                state = "out"
+            i += 1
+        elif c == "\\" and nxt == "\n":
+            i += 2
+        elif c == "\\" and nxt:
+            out.append(c + nxt)
+            i += 2
+        elif state == "double":
+            out.append(c)
+            if c == '"':
+                state = "out"
+            i += 1
+        elif c == "'":
+            out.append(c)
+            state = "single"
+            i += 1
+        elif c == '"':
+            out.append(c)
+            state = "double"
+            i += 1
+        elif c == "$" and nxt == "'":
+            j = i + 2
+            while j < n and cmd[j] != "'":
+                j += 2 if cmd[j] == "\\" else 1
+            if j < n:
+                out.append(ansi_body(cmd[i + 2:j]))
+                i = j + 1
+            else:
+                out.append(c)
+                i += 1
+        elif c == "$" and nxt == '"':
+            out.append('"')
+            state = "double"
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
 
 
 def deny(msg):
@@ -240,19 +286,21 @@ def main():
     cmd = ti.get("command") if isinstance(ti, dict) else None
     if not isinstance(cmd, str):
         deny("the hook input has no command string (fail closed)")
-    cmd = normalize(cmd)
-    plain = re.sub(r"['\"\\]", "", cmd)
-    if "--succeed-token-file" in plain:
+    texts = (cmd, normalize(cmd))
+    plains = [re.sub(r"['\"\\]", "", t) for t in texts]
+    if any("--succeed-token-file" in p for p in plains):
         deny("--succeed-token-file is passed only by chief.sh itself, never typed in a command")
-    if OVERRIDE.search(cmd) or OVERRIDE.search(plain):
+    if any(OVERRIDE.search(t) for t in texts + tuple(plains)):
         deny("a command may not set HIMMEL_CP_TOKEN_FILE or CHIEF_CTL_ROLE_OK; they come from the launching shell")
     found = []
-    try:
-        classify(cmd, found)
-    except ValueError:
-        if NAMES.search(cmd):
-            deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
-        return
+    unreadable = False
+    for t in texts:
+        try:
+            classify(t, found)
+        except ValueError:
+            unreadable = True
+    if unreadable and any(NAMES.search(p) for p in plains):
+        deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
     if any(k == "unparsed" for k, _ in found):
         deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
     for kind, what in found:

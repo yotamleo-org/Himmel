@@ -208,6 +208,15 @@ run "ANSI-C empty quote in an override name" deny "$C" $'env CHIEF_CTL_ROLE_$\'\
 run "ANSI-C hex escape in an override name" deny "$C" $'env CHIEF_CTL_ROLE_$\'\\x4f\'K=1 chief-ctl.sh halt' HIMMEL_CP_TOKEN_FILE="$TOKEN"
 run "ANSI-C quote in an unrelated command" allow "$W" $'echo $\'a\\tb\''
 
+echo "TEST: quote-state desync cannot hide a gated command inside a fake quoted token"
+run "desync: dollar before a closing single quote" deny "$W" $': \'a$\' \\\'; bash chief-target.sh register --chief w --primary #\\\'\''
+run "desync: dollar-quote inside double quotes" deny "$W" $': "$\'" \\\'; bash chief-target.sh register --chief w --primary #\\\'\''
+run "desync: escaped backslash before a newline" deny "$W" $': a\\\\\n\'true\'; bash chief-target.sh register --chief w --primary #\''
+run "desync: chief-ctl halt" deny "$W" $': \'a$\' \\\'; bash chief-ctl.sh halt #\\\'\''
+run "desync: chief.sh next" deny "$W" $': \'a$\' \\\'; bash chief.sh next --arm #\\\'\''
+run "a dollar at the end of a single-quoted word" allow "$W" "echo 'cost: 5\$'"
+run "a dollar-quote inside double quotes is literal" allow "$W" 'echo "a$'"'"'b"'
+
 echo "TEST: mutants the judge found alive"
 mkdir -p "$TMP/stub"
 printf '#!/bin/sh\nexit 1\n' > "$TMP/stub/python3" || exit 1
