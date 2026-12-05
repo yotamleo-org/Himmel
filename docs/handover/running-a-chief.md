@@ -745,7 +745,7 @@ Four pre-launch checks that each cost a chief a dead worker when skipped:
 
 Pass **`--profile worker-impl`** on a native-lane worker: it narrows
 the worker's plugin set, appends the standing rules from
-[`worker-preface.md`](worker-preface.md) to its system prompt (which is why the v3
+[`worker-preface.md`](worker-preface.md) (the core, plus one channel block, [`worker-preface-native.md`](worker-preface-native.md) on this lane) to its system prompt (which is why the v3
 brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
 quiet the warn-only SessionStart hooks. It also now passes
 `--mcp-config`/`--strict-mcp-config`, so a worker only ever sees the `qmd` MCP

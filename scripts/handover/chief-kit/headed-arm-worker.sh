@@ -163,10 +163,10 @@
 #      file>` to headed-arm.sh's fixed argv. headed-arm.sh itself is untouched.
 #   2. The same shim prepends `--append-system-prompt-file <worker-preface>`, so
 #      the invariant worker rules ride the system prompt instead of being retyped
-#      into every brief. On the claudex lane this worker-preface is a per-worker
-#      concatenation of docs/handover/worker-preface.md and the claudex
-#      coordination preface, written next to the launch log at real-launch
-#      time. On the native lane the
+#      into every brief. This worker-preface is a per-worker concatenation of
+#      docs/handover/worker-preface.md, exactly one channel block (native,
+#      claudex or openrouter) and the launch line, written next to the launch
+#      log at real-launch time. On the native lane the
 #      brief's own contract (the brief up to but excluding its `## Results`
 #      tail, or the whole file if it has none) does NOT ride this preface -
 #      measured, riding it re-pays the contract on EVERY API call
@@ -1962,6 +1962,7 @@ if [ "$LANE" = "deepseek" ]; then
     export HEADED_ARM_RECORDER=1
 fi
 
+NATIVE_BLOCK=""
 if [ -n "$PROFILE" ]; then
     PROFILES_MJS="${HEADED_ARM_WORKER_PROFILES:-$HERE/../../lanes/plugin-profiles.mjs}"
     WORKER_SESSION_SHIM="${HEADED_ARM_WORKER_SHIM:-$HERE/../../lanes/worker-claude-launcher.sh}"
@@ -1993,6 +1994,9 @@ if [ -n "$PROFILE" ]; then
         WORKER_SESSION_PREFACE="${HEADED_ARM_WORKER_PREFACE:-$HERE/../../../docs/handover/rm-preface.md}"
     else
         WORKER_SESSION_PREFACE="${HEADED_ARM_WORKER_PREFACE:-$HERE/../../../docs/handover/worker-preface.md}"
+        if [ "$LANE_CHANNEL" != "file" ] && [ "$READINESS" -eq 0 ]; then
+            NATIVE_BLOCK="$HERE/../../../docs/handover/worker-preface-native.md"
+        fi
     fi
     _worker_log_dir="$(cd "$(dirname "$LOG")" && pwd)" || {
         echo "headed-arm-worker: --profile $PROFILE: cannot resolve log directory for $LOG" >&2
@@ -2013,7 +2017,7 @@ if [ -n "$PROFILE" ]; then
         PROFILE_SETTINGS="$_worker_log_dir/$NAME.leg-settings.json"
     fi
     PROFILE_CONTRACT="$_worker_log_dir/$NAME.worker-contract.md"
-    for _worker_need in "$PROFILES_MJS" "$WORKER_SESSION_SHIM" "$WORKER_SESSION_PREFACE"; do
+    for _worker_need in "$PROFILES_MJS" "$WORKER_SESSION_SHIM" "$WORKER_SESSION_PREFACE" ${NATIVE_BLOCK:+"$NATIVE_BLOCK"}; do
         if [ ! -f "$_worker_need" ]; then
             echo "headed-arm-worker: --profile $PROFILE: required file missing: $_worker_need" >&2
             exit 2
@@ -2397,6 +2401,7 @@ PROMPT_TARGET_NOTES=""
 if [ "$READINESS" -eq 0 ]; then
     _pt_files=()
     [ -z "$PROFILE" ] || _pt_files+=("$WORKER_SESSION_PREFACE")
+    [ -z "$NATIVE_BLOCK" ] || _pt_files+=("$NATIVE_BLOCK")
     [ "$LANE_CHANNEL" != file ] || _pt_files+=("$CLAUDEX_PREFACE")
     if [ "${#_pt_files[@]}" -gt 0 ]; then
         _pt_model="$MODEL"
@@ -2526,8 +2531,7 @@ if [ -n "$PROFILE" ]; then
         chmod 600 "$PROFILE_SETTINGS" 2>/dev/null || true
     fi
     if [ "$LANE_CHANNEL" = "file" ]; then
-        if ! awk -v identity="$WORKER_LAUNCH_IDENTITY" 'NR == 1 { print; print ""; print identity; next } { print }' \
-            "$WORKER_SESSION_PREFACE" "$CLAUDEX_PREFACE" > "$WORKER_SESSION_PROFILE_PREFACE"; then
+        if ! { cat "$WORKER_SESSION_PREFACE" "$CLAUDEX_PREFACE" && printf '\n%s\n' "$WORKER_LAUNCH_IDENTITY"; } > "$WORKER_SESSION_PROFILE_PREFACE"; then
             echo "headed-arm-worker: --lane $LANE: cannot write preface to $WORKER_SESSION_PROFILE_PREFACE" >&2
             exit 2
         fi
@@ -2535,8 +2539,7 @@ if [ -n "$PROFILE" ]; then
     elif [ "$READINESS" -eq 1 ]; then
         :
     else
-        if ! awk -v identity="$WORKER_LAUNCH_IDENTITY" 'NR == 1 { print; print ""; print identity; next } { print }' \
-            "$WORKER_SESSION_PREFACE" > "$WORKER_SESSION_PROFILE_PREFACE"; then
+        if ! { cat "$WORKER_SESSION_PREFACE" ${NATIVE_BLOCK:+"$NATIVE_BLOCK"} && printf '\n%s\n' "$WORKER_LAUNCH_IDENTITY"; } > "$WORKER_SESSION_PROFILE_PREFACE"; then
             echo "headed-arm-worker: --profile $PROFILE: cannot write preface to $WORKER_SESSION_PROFILE_PREFACE" >&2
             exit 2
         fi
