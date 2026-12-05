@@ -1625,7 +1625,7 @@ if [ -s "$2" ]; then
             exit 2
         fi
         LC_ALL=C tr '\0' '\n' < "$work/treescan.out" | sed "s/^${ts_rev}://" > "$work/treescan.paths" || io_fail "reading the tree-scan list"
-        grep -vx '' "$work/treescan.paths" | grep -Fxf "$work/tree" >> "$found"
+        LC_ALL=C grep -vx '' "$work/treescan.paths" | LC_ALL=C grep -Fxf "$work/tree" >> "$found"
         ts_st=("${PIPESTATUS[@]}")
         { [ "${ts_st[0]}" -le 1 ] && [ "${ts_st[1]}" -le 1 ]; } || io_fail "recording the tree-scan suites"
     done
