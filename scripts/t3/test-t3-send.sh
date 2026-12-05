@@ -157,6 +157,8 @@ rm -f "$T/ledger.jsonl" "$T/late.sqlite"
 cp "$T/msgs.sqlite" "$T/landed.sqlite"
 expect_rc "D11c a DB that only becomes readable after the send cannot prove a pre-existing match was new: WRITE_STATE unknown, exit 1" 1 env T3_SEND_DB="$T/late.sqlite" STUB_SEND_RC=7 STUB_SEND_HOOK="cp $T/landed.sqlite $T/late.sqlite" bash "$SEND" id-a "$T/wake"
 expect_in "D11c stderr says WRITE_STATE: unknown" "^WRITE_STATE: unknown" "$T/err"
+expect_eq "D11c the setup copy holds the matching message" "$(sqlite3 "$T/landed.sqlite" "SELECT count(*) FROM orchestration_v2_projection_messages WHERE thread_id='id-a';")" 1
+expect_eq "D11c the hook put that message in the late DB during the send" "$(sqlite3 "$T/late.sqlite" "SELECT count(*) FROM orchestration_v2_projection_messages WHERE thread_id='id-a';")" 1
 export T3_SEND_DB="$T/none.sqlite"
 
 echo "-- a run already started by the earlier send (12306)"
