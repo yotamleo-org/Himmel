@@ -545,6 +545,14 @@ fx_main; mid_m scripts/lib/hub.sh; fx_push_main "main edits hub"
 hx prove 1 "$H"
 check "(af) three suites at 30s are within budget and run" "$(kv result)" PASS
 
+echo "== (ag) an option with no value refuses instead of looping =="
+hx status 1 "$H1" --b0
+check "(ag) status --b0 with no value exits 2" "$RC" 2
+hx classify 1 "$H1" --since
+check "(ag) classify --since with no value exits 2" "$RC" 2
+hx replay --limit
+check "(ag) replay --limit with no value exits 2" "$RC" 2
+
 echo "== (ad) replay: window pairs, witness, thresholds and recall =="
 fx_new; fx_seal
 fx_co pr1; inv_h; fx_pr 1; H1=$H

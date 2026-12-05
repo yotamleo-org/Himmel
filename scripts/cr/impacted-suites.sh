@@ -886,7 +886,8 @@ if [ -n "$dm_commit" ]; then
                 bare_source_ere "$dm_t" "$lits" >> "$pats" || io_fail "writing a bare source needle"
             fi
             dm_rc=0
-            xargs -0 -n 400 git grep -l -z -E -f "$pats" "$head_sha" -- < "$work/dm.specs" > "$work/dm.hits" || dm_rc=$?
+            # shellcheck disable=SC2016  # the child shell expands its own arguments
+            xargs -0 -n 400 bash -c 'git grep -l -z -E -f "$0" "$1" -- "${@:2}"; r=$?; [ "$r" -le 1 ] || exit 255' "$pats" "$head_sha" < "$work/dm.specs" > "$work/dm.hits" || dm_rc=$?
             [ "$dm_rc" -lt 124 ] || io_fail "the direct-match grep"
             LC_ALL=C tr '\0' '\n' < "$work/dm.hits" | sed "s|^${head_sha}:||" | awk -v t="$dm_t" 'NF && $0 != t { printf "%s\t%s\n", $0, t }'
         done < "$dm_targets"

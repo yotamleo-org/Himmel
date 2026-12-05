@@ -163,7 +163,10 @@ wiring_stale() {
 }
 
 parse_delta() {
-    sg diff --name-status -M -z "$2" "$3" 2>/dev/null | tr '\0' '\n' | awk -v pre="$W/$1" '
+    : > "$W/$1.gone"
+    : > "$W/$1.cur"
+    sg diff --name-status -M -z "$2" "$3" > "$W/$1.raw" 2>/dev/null || return 1
+    tr '\0' '\n' < "$W/$1.raw" | awk -v pre="$W/$1" '
         pend == 0 { st = $0; need = (st ~ /^[RC]/) ? 2 : 1; got = 0; pend = 1; next }
         {
             got++
@@ -174,8 +177,6 @@ parse_delta() {
             else print $0 > (pre ".cur")
             if (got == need) pend = 0
         }'
-    : >> "$W/$1.gone"
-    : >> "$W/$1.cur"
     LC_ALL=C sort -u "$W/$1.gone" -o "$W/$1.gone"
     LC_ALL=C sort -u "$W/$1.cur" -o "$W/$1.cur"
     LC_ALL=C sort -u "$W/$1.cur" "$W/$1.gone" > "$W/$1.all"
@@ -188,7 +189,14 @@ bounded_dm() {
     if [ "$tl" -lt 1 ]; then CEIL=1; return 124; fi
     (cd "$S/repo" && HIMMEL_REPO="$ANCHOR" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$tl"} bash "$ANCHOR/scripts/cr/impacted-suites.sh" --direct-match "$commit" --candidates "$cands" --targets "$targets" --strict) || rc=$?
     [ "$rc" -ne 124 ] || CEIL=1
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 124 ] || DMERR=1
     return "$rc"
+}
+
+dm_bad() {
+    [ "$CEIL" -eq 0 ] || { uk ceiling; return 0; }
+    [ "$DMERR" -eq 0 ] || { uk scan-failed; return 0; }
+    return 1
 }
 
 x3_rows() {
@@ -262,8 +270,9 @@ classify_core() {
         *) uk missing-object; return 1 ;;
     esac
     TP=$(sg -c user.name=interaction -c user.email=interaction@localhost commit-tree "$T" -p refs/b -p refs/h -m combined 2>/dev/null) || { uk missing-object; return 1; }  # swallow-ok: failure is UNKNOWN missing-object
-    parse_delta dh "$A" "$H"
-    parse_delta db "$B0" "$B"
+    parse_delta dh "$A" "$H" || { uk missing-object; return 1; }
+    parse_delta db "$B0" "$B" || { uk missing-object; return 1; }
+    DMERR=0
     LC_ALL=C comm -12 "$W/dh.all" "$W/db.all" > "$W/x1"
     n1=$(wc -l < "$W/x1" | tr -d ' ')
     : > "$W/x2.pairs"
@@ -273,10 +282,10 @@ classify_core() {
     {
         grep -vxF -f "$W/db.gone" "$W/db.cur" 2>/dev/null || cat "$W/db.cur"
     } > "$W/db.live"
-    bounded_dm "$TP" "$W/dh.cur" "$W/db.all" >> "$W/x2.pairs" 2>/dev/null; [ "$CEIL" -eq 0 ] || { uk ceiling; return 1; }
-    bounded_dm "$TP" "$W/db.cur" "$W/dh.all" >> "$W/x2.pairs" 2>/dev/null; [ "$CEIL" -eq 0 ] || { uk ceiling; return 1; }
-    bounded_dm "$A" "$W/dh.gone" "$W/db.all" >> "$W/x2.pairs" 2>/dev/null; [ "$CEIL" -eq 0 ] || { uk ceiling; return 1; }
-    bounded_dm "$B0" "$W/db.gone" "$W/dh.all" >> "$W/x2.pairs" 2>/dev/null; [ "$CEIL" -eq 0 ] || { uk ceiling; return 1; }
+    bounded_dm "$TP" "$W/dh.cur" "$W/db.all" >> "$W/x2.pairs" 2>/dev/null; ! dm_bad || return 1
+    bounded_dm "$TP" "$W/db.cur" "$W/dh.all" >> "$W/x2.pairs" 2>/dev/null; ! dm_bad || return 1
+    bounded_dm "$A" "$W/dh.gone" "$W/db.all" >> "$W/x2.pairs" 2>/dev/null; ! dm_bad || return 1
+    bounded_dm "$B0" "$W/db.gone" "$W/dh.all" >> "$W/x2.pairs" 2>/dev/null; ! dm_bad || return 1
     X2_SRC_RE="$X2_SRC_RE" awk -F'\t' '$1 ~ ENVIRON["X2_SRC_RE"]' "$W/x2.pairs" | LC_ALL=C sort -u > "$W/x2.code"
     mv "$W/x2.code" "$W/x2.pairs"
     n2=$(wc -l < "$W/x2.pairs" | tr -d ' ')
@@ -293,8 +302,9 @@ classify_core() {
     cat "$W/x3.hit" >> "$W/floor.raw"
     { cat "$W/x1"; awk -F'\t' '{ print $1 }' "$W/x2.pairs" | { grep -vE "$SUITE_RE" || true; }; } | LC_ALL=C sort -u > "$W/f2.targets"
     if [ -s "$W/f2.targets" ]; then
-        bounded_dm "$TP" "$W/tp.suites" "$W/f2.targets" 2>/dev/null | awk -F'\t' '{ print $1 }' >> "$W/floor.raw"
-        [ "$CEIL" -eq 0 ] || { uk ceiling; return 1; }
+        bounded_dm "$TP" "$W/tp.suites" "$W/f2.targets" > "$W/f2.out" 2>/dev/null
+        ! dm_bad || return 1
+        awk -F'\t' '{ print $1 }' "$W/f2.out" >> "$W/floor.raw"
     fi
     judge_adds "$judge"
     while IFS= read -r f; do
@@ -350,6 +360,7 @@ prepare() {
 
 run_classify() {
     local since="$1" judge="$2" t0=$SECONDS
+    CSECS=0
     scratch_init || { CLASS=UNKNOWN; REASON=fetch; return 1; }
     if ! scratch_fetch "$PR"; then CLASS=UNKNOWN REASON=fetch; return 1; fi
     if [ -n "$since" ] && ! sg cat-file -e "$since^{commit}" 2>/dev/null; then
@@ -507,7 +518,7 @@ exec_floor() {
     local s dir ov hov bov st_final ctlh ctlb rcv secs any_fail any_retry any_env any_struct
     : > "$W/suites.out"
     res="" kind="-" reason="-"
-    if [ ! -s "$W/floor" ]; then
+    if [ ! -s "$W/floor" ] && [ "$PROVABLE" = yes ]; then
         res=PASS
     elif floor_over_budget; then
         res=BLOCKED kind=budget reason="floor-over-budget:${FLOOR_N}-suites-${FLOOR_EST}s"
@@ -611,7 +622,7 @@ cmd_prove() {
     local judge="" pr="$1" head="$2" rec runid cid fsha n=0 res kind reason lines rcs body
     shift 2
     while [ "$#" -gt 0 ]; do
-        case "$1" in --judge) judge="${2:-}"; shift 2 ;; *) echo "current-base-interaction: unknown argument $1" >&2; exit 2 ;; esac
+        case "$1" in --judge) judge="${2:-}"; shift 2 || exit 2 ;; *) echo "current-base-interaction: unknown argument $1" >&2; exit 2 ;; esac
     done
     caller_refused && { echo "current-base-interaction: prove is chief-only - a console leg or relay never produces combined proof" >&2; exit 3; }
     prepare "$pr" "$head"
@@ -652,9 +663,9 @@ cmd_status() {
     shift 2
     while [ "$#" -gt 0 ]; do
         case "$1" in
-            --b0) b0="${2:-}"; shift 2 ;;
-            --proof) proof="${2:-}"; shift 2 ;;
-            --judge) judge="${2:-}"; shift 2 ;;
+            --b0) b0="${2:-}"; shift 2 || exit 2 ;;
+            --proof) proof="${2:-}"; shift 2 || exit 2 ;;
+            --judge) judge="${2:-}"; shift 2 || exit 2 ;;
             *) echo "current-base-interaction: unknown argument $1" >&2; exit 2 ;;
         esac
     done
@@ -669,7 +680,7 @@ cmd_status() {
                 proof:*)
                     f="$(rec_dir)/$PR.$H.$b0"
                     psha=$(sha256_stdin < "$f" 2>/dev/null) || psha=""  # swallow-ok: an unreadable file is an unmatched proof
-                    if [ "$psha" != "${proof#proof:}" ] || ! rec_mac_ok "$f" || [ "$(rec_field "$f" result)" != PASS ]; then status_refuse "proof" "$prove_cmd" 1; fi
+                    if [ "$psha" != "${proof#proof:}" ] || ! rec_matches "$f" "$b0" "${judge:--}" || [ "$(rec_field "$f" result)" != PASS ]; then status_refuse "proof" "$prove_cmd" 1; fi
                     printf 'INTERACTION base=%s class=%s proof=%s\n' "$B" "$CLASS" "${proof#proof:}"; exit 0 ;;
             esac
             printf 'INTERACTION base=%s class=%s proof=-\n' "$B" "$CLASS"; exit 0 ;;
@@ -713,8 +724,8 @@ cmd_classify() {
     shift 2
     while [ "$#" -gt 0 ]; do
         case "$1" in
-            --since) since="${2:-}"; shift 2 ;;
-            --judge) judge="${2:-}"; shift 2 ;;
+            --since) since="${2:-}"; shift 2 || exit 2 ;;
+            --judge) judge="${2:-}"; shift 2 || exit 2 ;;
             *) echo "current-base-interaction: unknown argument $1" >&2; exit 2 ;;
         esac
     done
@@ -848,8 +859,8 @@ cmd_replay() {
     local limit=200 wit="117945d76 a84cacda2 34f23b995 scripts/hooks/test-hook-jq-no-user-library.sh" recall=on url def nwo scan main12 out n p b h a stats_rc=0 t1_rc=0 t7_rc=0 chunk rows=0
     while [ "$#" -gt 0 ]; do
         case "$1" in
-            --limit) limit="${2:-}"; shift 2 ;;
-            --recall) recall="${2:-}"; shift 2 ;;
+            --limit) limit="${2:-}"; shift 2 || exit 2 ;;
+            --recall) recall="${2:-}"; shift 2 || exit 2 ;;
             --witness)
                 if [ "${2:-}" = none ]; then wit=none; shift 2
                 else [ "$#" -ge 5 ] || { echo "current-base-interaction: --witness needs <h> <b> <inc> <suite> or none" >&2; exit 2; }; wit="$2 $3 $4 $5"; shift 5; fi ;;
