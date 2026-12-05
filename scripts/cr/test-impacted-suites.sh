@@ -2913,10 +2913,16 @@ git -C "$NH" commit -q -m "fix: change the fixture files"
 nh_range="$(git -C "$NH" rev-parse HEAD~1)..$(git -C "$NH" rev-parse HEAD)"
 NH_LOG="$NHS/log"
 export NH_LOG
+nh_shim_bad=""
 for nh_tool in sed grep git; do
-    printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" %s "$*" >> "$NH_LOG"\nexec "%s" "$@"\n' "$nh_tool" "$(command -v "$nh_tool")" > "$NHS/$nh_tool"
-    chmod +x "$NHS/$nh_tool"
+    nh_real="$(command -v "$nh_tool")"
+    if [ -z "$nh_real" ] \
+        || ! printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" %s "$*" >> "$NH_LOG"\nexec "%s" "$@"\n' "$nh_tool" "$nh_real" > "$NHS/$nh_tool" \
+        || ! chmod +x "$NHS/$nh_tool" || [ ! -x "$NHS/$nh_tool" ]; then
+        nh_shim_bad="$nh_shim_bad $nh_tool"
+    fi
 done
+if [ -z "$nh_shim_bad" ]; then pass "no-helper-at-sites logging shims for sed, grep and git are written and executable"; else fail "no-helper-at-sites logging shims not usable:$nh_shim_bad"; fi
 nh_run() { ( cd "$NH" && PATH="$NHS:$PATH" bash "$IS" "$@" 2>/dev/null ); }
 nh_count_sed() { grep -c -F 'sed s/[.[\*^$+?(){}|]/\\&/g' "$NH_LOG"; }
 nh_count_fxq() { grep -c '^grep -Fxq ' "$NH_LOG"; }
@@ -2930,22 +2936,45 @@ if [ "$nh_list_sed" -eq 0 ] && [ "$nh_list_fxq" -eq 0 ]; then pass "no-helper-at
 
 printf '%s\n' scripts/lib/nh-lib.sh scripts/lanes/nh-scan.sh scripts/not-in-tree.sh > "$NHS/paths.txt"
 : > "$NH_LOG"
-nh_paths="$(nh_run --paths-file "$NHS/paths.txt" "$nh_range")"
+nh_paths="$(nh_run --paths-file "$NHS/paths.txt" "$nh_range")"; nh_paths_rc=$?
 nh_paths_sed="$(nh_count_sed)"; nh_paths_fxq="$(nh_count_fxq)"
-if grepq "$nh_paths" -Fx "scripts/lib/nh-lib.sh	scripts/test-nh-caller.sh" && grepq "$nh_paths" -Fx "scripts/lanes/nh-scan.sh	scripts/guardrails/test-lint-fail-open.sh"; then pass "no-helper-at-sites --paths run answers every query"; else fail "no-helper-at-sites --paths run: $nh_paths"; fi
+nh_paths_want="$(printf '%s\t%s\n' scripts/lib/nh-lib.sh scripts/cr/test-cr-guarded-closure.sh scripts/lib/nh-lib.sh scripts/test-nh-caller.sh scripts/lanes/nh-scan.sh scripts/cr/test-cr-guarded-closure.sh scripts/lanes/nh-scan.sh scripts/guardrails/test-lint-fail-open.sh scripts/not-in-tree.sh scripts/cr/test-cr-guarded-closure.sh)"
+if [ "$nh_paths_rc" -eq 0 ] && [ "$nh_paths" = "$nh_paths_want" ]; then pass "no-helper-at-sites --paths run answers all three queries, the absent path included, with rc0"; else fail "no-helper-at-sites --paths run rc=$nh_paths_rc: $nh_paths"; fi
 if [ "$nh_paths_sed" -eq 0 ] && [ "$nh_paths_fxq" -eq 0 ]; then pass "no-helper-at-sites --paths mode starts no escape sed and no grep -Fxq"; else fail "no-helper-at-sites --paths mode: escape sed=$nh_paths_sed grep -Fxq=$nh_paths_fxq"; fi
 
 printf '%s\n' scripts/test-nh-caller.sh scripts/test-nh-other.sh > "$NHS/red.txt"
 : > "$NH_LOG"
-nh_miss="$(nh_run --selector-miss "$nh_range" --red-file "$NHS/red.txt")"
+nh_miss="$(nh_run --selector-miss "$nh_range" --red-file "$NHS/red.txt")"; nh_miss_rc=$?
 nh_miss_sed="$(nh_count_sed)"; nh_miss_fxq="$(nh_count_fxq)"
-if grepq "$nh_miss" -Fx 'selector-miss: scripts/test-nh-other.sh scripts/lib/nh-lib.sh' && ! grepq "$nh_miss" -F 'test-nh-caller'; then pass "no-helper-at-sites selector-miss run reports only the unselected red suite"; else fail "no-helper-at-sites selector-miss run: $nh_miss"; fi
+nh_miss_want="$(printf 'selector-miss: scripts/test-nh-other.sh %s\n' scripts/lanes/nh-scan.sh scripts/lib/nh-lib.sh scripts/nh-ledger.sh scripts/observability/exit-codes.json scripts/test-nh-own.sh)"
+if [ "$nh_miss_rc" -eq 1 ] && [ "$nh_miss" = "$nh_miss_want" ]; then pass "no-helper-at-sites selector-miss run reports the unselected red suite against all five changed files with rc1"; else fail "no-helper-at-sites selector-miss run rc=$nh_miss_rc: $nh_miss"; fi
 if [ "$nh_miss_sed" -eq 0 ] && [ "$nh_miss_fxq" -eq 0 ]; then pass "no-helper-at-sites selector-miss mode starts no escape sed and no grep -Fxq"; else fail "no-helper-at-sites selector-miss mode: escape sed=$nh_miss_sed grep -Fxq=$nh_miss_fxq"; fi
 
 : > "$NH_LOG"
-printf '' | nh_run --check "$nh_range" > /dev/null
+nh_check_err="$(printf '' | ( cd "$NH" && PATH="$NHS:$PATH" bash "$IS" --check "$nh_range" 2>&1 >/dev/null ))"; nh_check_rc=$?
 nh_git_report="$(awk '$1 == "git" { i = 2; while (i <= NF && ($i == "-C" || $i == "-c")) i += 2; while (i <= NF && substr($i, 1, 1) == "-") i++; c[$i]++; n++ } END { top = ""; max = 0; for (k in c) if (c[k] > max) { max = c[k]; top = k } printf "total=%d top=%s:%d%s", n, top, max, (n > 0 && 2 * max > n) ? " EXCEEDS-HALF" : "" }' "$NH_LOG")"
-if grepq "$nh_git_report" -E '^total=[1-9][0-9]* top=[a-z-]+:[1-9]'; then pass "check-git-count --check git starts by subcommand: $nh_git_report"; else fail "check-git-count: no git starts logged ($nh_git_report)"; fi
+if [ "$nh_check_rc" -eq 1 ] && grepq "$nh_check_err" -F 'scripts/test-nh-caller.sh' && grepq "$nh_git_report" -E '^total=[1-9][0-9]* top=[a-z-]+:[1-9]'; then pass "check-git-count --check git starts by subcommand: $nh_git_report"; else fail "check-git-count: rc=$nh_check_rc report=$nh_git_report err=$nh_check_err"; fi
+
+NB="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS" "$NB"' EXIT
+(
+    fixture_enter_git_init_dir "$NB" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+nb_bin=$'scripts/test-\xff.sh'
+mkdir -p "$NB/scripts"
+printf '# selector: tree-scan\n' > "$NB/$nb_bin"
+printf '# base\n' > "$NB/scripts/nb-base.sh"
+git -C "$NB" add -A
+git -C "$NB" commit -q -m "chore: base"
+printf '# new\n' > "$NB/scripts/nb-new.sh"
+git -C "$NB" add -A
+git -C "$NB" commit -q -m "feat: add a file"
+nb_range="$(git -C "$NB" rev-parse HEAD~1)..$(git -C "$NB" rev-parse HEAD)"
+nb_out="$( cd "$NB" && LC_ALL=C.UTF-8 bash "$IS" "$nb_range" 2>/dev/null )"
+if [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
