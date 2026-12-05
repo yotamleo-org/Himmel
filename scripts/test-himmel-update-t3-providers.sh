@@ -25,7 +25,7 @@ check_has() { if has "$2" "$3"; then assert_pass "$1"; else assert_fail "$1 — 
 check_eq() { if [ "$2" = "$3" ]; then assert_pass "$1"; else assert_fail "$1 — expected '$2', got '$3'"; fi; }
 
 CLONE="$TMP/clone"
-mkdir -p "$CLONE/scripts/guardrails" "$CLONE/scripts/lib" "$CLONE/scripts/t3" "$CLONE/scripts/lanes" || exit 1
+mkdir -p "$CLONE/scripts/guardrails" "$CLONE/scripts/lib" "$CLONE/scripts/t3" "$CLONE/scripts/lanes" "$CLONE/scripts/himmelctl/lib" || exit 1
 if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/guardrails/lib.sh"        "$CLONE/scripts/guardrails/lib.sh" \
     && cp "$src_scripts/lib/cadence-format.sh"    "$CLONE/scripts/lib/cadence-format.sh" \
@@ -38,6 +38,8 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/t3/provider-instances.sh" "$CLONE/scripts/t3/provider-instances.sh" \
     && cp "$src_scripts/lib/subagent-caps.sh"     "$CLONE/scripts/lib/subagent-caps.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.sh" "$CLONE/scripts/t3/antigravity-profiles.sh" \
+    && cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" \
+    && cp "$src_scripts/himmelctl/lib/bypass-flags.json" "$CLONE/scripts/himmelctl/lib/bypass-flags.json" \
     && cp "$src_scripts/lib/flags.sh"             "$CLONE/scripts/lib/flags.sh" \
     && cp "$src_scripts/lib/flags.tsv"            "$CLONE/scripts/lib/flags.tsv" \
     && cp "$src_scripts/lib/prim.sh"              "$CLONE/scripts/lib/prim.sh" \
