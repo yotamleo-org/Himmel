@@ -400,7 +400,7 @@ if [ -f "$RLEDGER" ]; then
 fi
 { cat "$RLAUNCH"/*.log 2>/dev/null || true; } | jq -Rn '[inputs | select(test("session_id=[0-9a-f-]{36}"))
   | { sid: capture("session_id=(?<s>[0-9a-f-]{36})").s, route_id: (capture("route_id=(?<r>[0-9a-f]{12}|none)").r // "none"),
-      asked_effort: (capture("asked_effort=(?<e>[a-z]+)").e // null), model: (capture(" model=(?<m>[^ ]+)").m // null) }]
+      asked_effort: (capture("asked_effort=(?<e>[a-z]+)").e // null), launched: (capture(" launched=(?<t>[0-9TZ:-]+)").t // null), model: (capture(" model=(?<m>[^ ]+)").m // null) }]
   | reduce .[] as $r ({}; .[$r.sid] = $r)' > "$WORK/rj-launch.json" || die "cannot read the launch records in $RLAUNCH"
 : > "$WORK/pins.tsv"
 for p in "$RAGENTS"/*.md; do
@@ -448,10 +448,11 @@ def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $eff):
     + (if $am then { asked_model: $am } else {} end) + (if $ae then { asked_effort: $ae } else {} end)
     + { effective_model: $em, effective_effort: $ee, drift: drift($am; $ae; $em; $ee) };
 ( $launch[$session] ) as $l
+| ( if $l != null and $l.launched != null then $l.launched[0:10] else ($first // $top.ts // "")[0:10] end ) as $sday
 | ( if $l == null or $l.model == null or $l.model == "default" then null else $l.model end ) as $lm
 | ( if $l != null and $l.route_id != "none" then $led.by_route[$l.route_id] else null end ) as $lr
-| ( if $lr != null then mk(($top.ts // "")[0:10]; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; $top)
-    else mk(($top.ts // "")[0:10]; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none"); null; $lm; ($l.asked_effort // null); $top) end ),
+| ( if $lr != null then mk($sday; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; $top)
+    else mk($sday; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none"); null; $lm; ($l.asked_effort // null); $top) end ),
   ( $calls[] as $c
     | ( $led.by_tool[$c.id // ""] ) as $r
     | ( $pins[($c.st // $c.meta_type // "")] ) as $pin
@@ -462,7 +463,7 @@ def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $eff):
       else mk($c.ts[0:10]; $c.id; "helper"; $at; "none"; "none"; null; null; null; $c.eff) end )'
 
 route_unit() {
-  local u="$1" top base c id agent meta eff atype
+  local u="$1" top base c id agent meta eff atype first
   top="$(jq -r --arg u "$u" '.[] | select(.unit == $u) | .files[] | select(.sub | not) | .rel' "$WORK/wunits.json" | head -n 1)"
   [ -n "$top" ] && [ -f "$PROJECTS/$top" ] || return 0
   base="$PROJECTS/${top%.jsonl}/subagents"
@@ -484,7 +485,8 @@ route_unit() {
     fi
     jq -c --argjson e "$eff" --arg t "$atype" '. + { eff: $e, meta_type: $t }' <<<"$c" >> "$WORK/rcalls2.jsonl"
   done < <(jq -c '.[]' "$WORK/rcalls.json")
-  jq -nc --arg session "$u" --argjson top "$(last_eff "$PROJECTS/$top")" --slurpfile calls "$WORK/rcalls2.jsonl" \
+  first="$(grep -a -m 1 -o '"timestamp":"[^"]*"' "$PROJECTS/$top" | head -n 1 | cut -d'"' -f4 || true)"
+  jq -nc --arg session "$u" --arg first "$first" --argjson top "$(last_eff "$PROJECTS/$top")" --slurpfile calls "$WORK/rcalls2.jsonl" \
     --slurpfile led "$WORK/rj-ledger.json" --slurpfile launch "$WORK/rj-launch.json" --slurpfile pinsf "$WORK/rj-pins.json" \
     '$led[0] as $led | $launch[0] as $launch | $pinsf[0] as $pins | $calls as $calls | '"$ROUTE_ROWS_JQ" >> "$WORK/rrows-raw.jsonl" \
     || die "cannot build the route-call rows of $u"
