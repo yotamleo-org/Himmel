@@ -37,7 +37,7 @@ class ResolverClient:
         self._waiters = {}
         self._waiters_lock = threading.Lock()
         self._closed = False
-        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)  # t13b-ok: in-process helper thread that ends with the broker process
         self._reader.start()
 
     def _read_loop(self):
@@ -147,7 +147,7 @@ class Broker:
     def start(self):
         if self._resolver is None:
             self._resolver = ResolverClient(self.resolver_cmd, self.resolver_env)
-            threading.Thread(target=self._apply_loop, daemon=True).start()
+            threading.Thread(target=self._apply_loop, daemon=True).start()  # t13b-ok: in-process helper thread that ends with the broker process
         return self
 
     def resolver(self):

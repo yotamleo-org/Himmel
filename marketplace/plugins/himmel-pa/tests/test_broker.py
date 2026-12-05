@@ -129,7 +129,7 @@ class World:
 
 
 def serve_in_thread(broker):
-    thread = threading.Thread(target=broker.serve_forever, daemon=True)
+    thread = threading.Thread(target=broker.serve_forever, daemon=True)  # t13b-ok: test harness thread that ends with the test process
     thread.start()
     path = os.path.join(broker.runtime_dir(), "broker.sock")
     if not wait_for(lambda: os.path.exists(path)):
