@@ -404,6 +404,12 @@ bash "$OWE" close --bucket "$SP" --id o2 --superseded-by o1 >/dev/null 2>&1; rc=
 check "12245 an older open row cannot supersede a newer one" "$rc" "2"
 bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 --key TEST-1 >/dev/null 2>&1; rc=$?
 check "12245 --superseded-by with --key exits 2" "$rc" "2"
+for conflict in "--key" "--proof-result" "--proof-artifact" "--ticket"; do
+    for conflict_value in "" "TEST-1"; do
+        bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 "$conflict" "$conflict_value" >/dev/null 2>&1; rc=$?
+        check "12245 --superseded-by with $conflict '$conflict_value' exits 2" "$rc" "2"
+    done
+done
 bash "$OWE" close --bucket "$SP" --id o9 --superseded-by o10 >/dev/null 2>&1; rc=$?
 check "12245 superseding an unknown row exits 1" "$rc" "1"
 bash "$OWE" close --bucket "$SP" --id o5 --superseded-by o6 >/dev/null 2>&1; rc=$?
@@ -420,6 +426,25 @@ check "12245 list --json shows the link" "$(bash "$OWE" list --bucket "$SP" --al
 bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
 check "12245 superseding a row twice exits 1" "$rc" "1"
 check "12245 the superseding row is still open at the end" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | grep -c '^o2$')" "1"
+
+SR="$WORK/supersede-role"; mkdir -p "$SR"
+SRF="$SR/owed.jsonl"
+vp='{"actor":"chief","action":"validate-proof","validation":"pending"}'
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof' >/dev/null
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate one' --metadata "$vp" >/dev/null
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate two' --metadata "$vp" >/dev/null
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof again' >/dev/null
+before="$(cat "$SRF")"
+bash "$OWE" close --bucket "$SR" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a validate-proof row cannot supersede a live proof row" "$rc" "2"
+bash "$OWE" close --bucket "$SR" --id o2 --superseded-by o4 >/dev/null 2>&1; rc=$?
+check "12245 a live proof row cannot supersede a validate-proof row" "$rc" "2"
+check "12245 refused role mismatches append nothing" "$(cat "$SRF")" "$before"
+bash "$OWE" close --bucket "$SR" --id o2 --superseded-by o3 >/dev/null 2>&1; rc=$?
+check "12245 a validate-proof row can supersede a validate-proof row" "$rc" "0"
+bash "$OWE" close --bucket "$SR" --id o1 --superseded-by o4 >/dev/null 2>&1; rc=$?
+check "12245 a live proof row can supersede a live proof row" "$rc" "0"
+check "12245 the newer rows of both roles stay open" "$(bash "$OWE" list --bucket "$SR" | cut -f1 | tr '\n' ' ')" "o3 o4 "
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"

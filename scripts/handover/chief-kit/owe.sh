@@ -22,9 +22,9 @@
 # A close appends a row; no row is ever rewritten. `add` prints the new id (o1, o2, ...).
 # `close --superseded-by <oM>` closes <oN> because the newer open row <oM> replaces it: exit 2 when <oM> is
 # <oN> itself, is empty or is older than <oN>, 1 when <oN> or <oM> is not an open row, 2 when <oM> has
-# another key or kind than <oN>. It takes no --key or proof flag; the close row carries superseded_by
-# and the shared key (the id <oM> when the rows have none), and <oM> stays open, so its date still
-# binds the proof.
+# another key, kind, actor or action than <oN> (a live proof is replaced only by a live proof). It takes
+# no --key or proof flag, even an empty one; the close row carries superseded_by and the shared key
+# (the id <oM> when the rows have none), and <oM> stays open, so its date still binds the proof.
 # A key that is 7-40 hex characters is a commit id: close and correct refuse it unless it names a
 # commit object whose id starts with the key (git rev-parse --disambiguate, then cat-file -t) in the
 # checkout that holds this script; a ref or tag named like the key does not count.
@@ -62,7 +62,7 @@ usage() {
 [ "$#" -ge 1 ] || usage
 OWE_ARGV=("$@")
 CMD="$1"; shift
-BUCKET=""; CHIEF=""; KIND=""; TEXT=""; KEY=""; ID=""; ALL=0; HAVE_TEXT=0; HAVE_KEY=0
+BUCKET=""; CHIEF=""; KIND=""; TEXT=""; KEY=""; ID=""; ALL=0; HAVE_TEXT=0; HAVE_KEY=0; HAVE_PROOF_FLAG=0
 IDENTITY=""; METADATA='{}'; JSON=0; METADATA_STDIN=0; HAVE_METADATA=0
 PROOF_RESULT=""; PROOF_ARTIFACT=""; TICKET=""
 FIELD=""; VALUE=""; REASON=""; SUPERSEDED_BY=""; HAVE_SUP=0
@@ -74,9 +74,9 @@ while [ "$#" -gt 0 ]; do
         --text) [ "$#" -ge 2 ] || usage; TEXT="$2"; HAVE_TEXT=1; shift 2 ;;
         --key) [ "$#" -ge 2 ] || usage; KEY="$2"; HAVE_KEY=1; shift 2 ;;
         --id) [ "$#" -ge 2 ] || usage; ID="$2"; shift 2 ;;
-        --proof-result) [ "$#" -ge 2 ] || usage; PROOF_RESULT="$2"; shift 2 ;;
-        --proof-artifact) [ "$#" -ge 2 ] || usage; PROOF_ARTIFACT="$2"; shift 2 ;;
-        --ticket) [ "$#" -ge 2 ] || usage; TICKET="$2"; shift 2 ;;
+        --proof-result) [ "$#" -ge 2 ] || usage; PROOF_RESULT="$2"; HAVE_PROOF_FLAG=1; shift 2 ;;
+        --proof-artifact) [ "$#" -ge 2 ] || usage; PROOF_ARTIFACT="$2"; HAVE_PROOF_FLAG=1; shift 2 ;;
+        --ticket) [ "$#" -ge 2 ] || usage; TICKET="$2"; HAVE_PROOF_FLAG=1; shift 2 ;;
         --superseded-by) [ "$#" -ge 2 ] || usage; SUPERSEDED_BY="$2"; HAVE_SUP=1; shift 2 ;;
         --field) [ "$#" -ge 2 ] || usage; FIELD="$2"; shift 2 ;;
         --value) [ "$#" -ge 2 ] || usage; VALUE="$2"; shift 2 ;;
@@ -259,18 +259,18 @@ case "$CMD" in
             [ "$SUPERSEDED_BY" != "$ID" ] || { echo "owe: row $ID cannot supersede itself" >&2; exit 2; }
             [[ $ID =~ ^o[1-9][0-9]*$ ]] || { echo "owe: no open row '$ID'" >&2; exit 1; }
             [ "${SUPERSEDED_BY#o}" -gt "${ID#o}" ] || { echo "owe: row $SUPERSEDED_BY is older than $ID; only a newer row can supersede it" >&2; exit 2; }
-            [ -z "$KEY$PROOF_RESULT$PROOF_ARTIFACT$TICKET" ] || { echo "owe: --superseded-by takes no --key, --proof-result, --proof-artifact or --ticket" >&2; exit 2; }
+            [ "$HAVE_KEY$HAVE_PROOF_FLAG" = 00 ] || { echo "owe: --superseded-by takes no --key, --proof-result, --proof-artifact or --ticket" >&2; exit 2; }
             [ -e "$F" ] || { echo "owe: no open row '$ID'" >&2; exit 1; }
             lock_ledger
             ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
             pair="$(jq -rs --arg id "$ID" --arg sup "$SUPERSEDED_BY" '([.[] | select(.op == "close") | .ref]) as $c
                 | ([.[] | select(.op == "add" and .id == $id and ($c | index($id) | not))] | .[0]) as $old
                 | ([.[] | select(.op == "add" and .id == $sup and ($c | index($sup) | not))] | .[0]) as $new
-                | [($old != null), ($new != null), (($old.key // "") == ($new.key // "") and $old.kind == $new.kind), ($old.key // "")] | map(tostring) | join("\u001f")' "$F")" || { echo "owe: $F is unreadable" >&2; exit 4; }
+                | [($old != null), ($new != null), (($old.key // "") == ($new.key // "") and $old.kind == $new.kind and ($old.actor // "") == ($new.actor // "") and ($old.action // "") == ($new.action // "")), ($old.key // "")] | map(tostring) | join("\u001f")' "$F")" || { echo "owe: $F is unreadable" >&2; exit 4; }
             IFS=$'\037' read -r have_old have_new same skey <<< "$pair"
             [ "$have_old" = true ] || { echo "owe: no open row '$ID'" >&2; exit 1; }
             [ "$have_new" = true ] || { echo "owe: superseding row '$SUPERSEDED_BY' is not an open row" >&2; exit 1; }
-            [ "$same" = true ] || { echo "owe: row $SUPERSEDED_BY has another key or kind than $ID; only a newer row on the same key and kind can supersede it" >&2; exit 2; }
+            [ "$same" = true ] || { echo "owe: row $SUPERSEDED_BY has another key, kind, actor or action than $ID; only a newer row of the same role can supersede it" >&2; exit 2; }
             [ -n "$skey" ] || skey="$SUPERSEDED_BY"
             row="$(printf '%s' "$METADATA" | jq -c --arg ref "$ID" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$skey" --arg sup "$SUPERSEDED_BY" \
                 '{op: "close", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, key: $key, superseded_by: $sup} + .')" || exit 4
