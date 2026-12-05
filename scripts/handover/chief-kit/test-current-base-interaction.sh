@@ -461,6 +461,21 @@ check "(ac) plain prove records judge_qid -" "$(grep -c '^judge_qid=-$' "$(recpa
 hx status 1 "$H" --judge q1
 check "(ac) a record for another judge_qid is ignored as missing" "$RC" 1
 
+echo "== (ae) X2 sources are code only; F2 is caller-side =="
+fx_new; fx_seal
+fx_co pr1; fx_put docs/note.md 'see scripts/y/b.sh for the flow
+'; fx_pr 1
+fx_main; fx_append scripts/y/b.sh '# b'; fx_push_main "main edits b.sh"
+hx classify 1 "$H"
+check "(ae) a doc that names a changed script is not an X2 edge" "$(kv class):$(kv edges)" "DISJOINT:X1:0,X2:0,X3:0"
+fx_new; fx_seal
+fx_co pr1; fx_append scripts/x/tool.sh '. scripts/lib/helper-lib.sh'; fx_pr 1
+fx_main; fx_append scripts/lib/helper-lib.sh 'W=1'; fx_push_main "main edits helper-lib"
+hx classify 1 "$H"
+check "(ae) a changed script that sources a changed lib is X2" "$(kv class)" INTERACTION
+contains "(ae) the floor holds the suite that exercises the source script" "$(kv floor)" scripts/x/test-tool.sh
+lacks "(ae) the floor does not hold every suite that names the hub target" "$(kv floor)" scripts/x/test-caller.sh
+
 echo "== (ad) replay: window pairs, witness, thresholds and recall =="
 fx_new; fx_seal
 fx_co pr1; inv_h; fx_pr 1; H1=$H

@@ -2844,6 +2844,27 @@ if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "DM6 an empty candidate list prin
 if [ "$rc" -eq 2 ]; then pass "DM7 --direct-match without --targets is refused"; else fail "DM7: rc=$rc"; fi
 ( cd "$FX" && bash "$IS" --plan --direct-match "$dm_head" --candidates "$dm_c" --targets "$dm_t" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "DM8 --direct-match cannot combine with --plan"; else fail "DM8: rc=$rc"; fi
+mkdir -p "$FX/scripts/strict"
+printf 'echo lib\n' > "$FX/scripts/strict/lib-tool.sh"
+printf 'notes\n' > "$FX/scripts/strict/notes.md"
+printf '#!/usr/bin/env bash\nbash "$HERE/lib-tool.sh"\n' > "$FX/scripts/strict/call-path.sh"
+printf '#!/usr/bin/env bash\necho lib-tool.sh is the helper\n' > "$FX/scripts/strict/mention.sh"
+printf '#!/usr/bin/env bash\n# see /lib-tool.sh later\n' > "$FX/scripts/strict/comment.sh"
+printf '#!/usr/bin/env bash\n. lib-tool.sh\n' > "$FX/scripts/strict/source-bare.sh"
+printf '#!/usr/bin/env bash\ncat notes.md\n' > "$FX/scripts/strict/doc-bare.sh"
+printf '#!/usr/bin/env bash\ncat strict/notes.md\n' > "$FX/scripts/strict/doc-qualified.sh"
+git -C "$FX" add scripts/strict
+git -C "$FX" -c user.name=t -c user.email=t@e commit -q -m strict-fixture
+dm_head="$(git -C "$FX" rev-parse HEAD)"
+printf '%s\n' scripts/strict/call-path.sh scripts/strict/mention.sh scripts/strict/comment.sh scripts/strict/source-bare.sh scripts/strict/doc-bare.sh scripts/strict/doc-qualified.sh > "$dm_c"
+printf '%s\n' scripts/strict/lib-tool.sh scripts/strict/notes.md > "$dm_t"
+out="$( cd "$FX" && bash "$IS" --direct-match "$dm_head" --candidates "$dm_c" --targets "$dm_t" --strict 2>/dev/null | LC_ALL=C sort )"
+want="$(printf 'scripts/strict/call-path.sh\tscripts/strict/lib-tool.sh\nscripts/strict/doc-qualified.sh\tscripts/strict/notes.md\nscripts/strict/source-bare.sh\tscripts/strict/lib-tool.sh')"
+if [ "$out" = "$want" ]; then pass "DM9 --strict pairs a path or source reference and a qualified doc, not a bare mention, a comment or a bare doc name"; else fail "DM9: $out"; fi
+out="$( cd "$FX" && bash "$IS" --direct-match "$dm_head" --candidates "$dm_c" --targets "$dm_t" 2>/dev/null | LC_ALL=C sort )"
+if grepq "$out" 'mention\.sh'; then pass "DM10 without --strict the bare mention still pairs"; else fail "DM10: $out"; fi
+( cd "$FX" && bash "$IS" --strict --plan "$dm_head~1..$dm_head" >/dev/null 2>&1 ); rc=$?
+if [ "$rc" -eq 2 ]; then pass "DM11 --strict outside --direct-match is refused"; else fail "DM11: rc=$rc"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi

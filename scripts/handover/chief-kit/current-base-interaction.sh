@@ -32,6 +32,7 @@ CLASSIFY_LIMIT="${INTERACTION_CLASSIFY_TIMEOUT:-15}"
 case "$CLASSIFY_LIMIT" in ''|*[!0-9]*) CLASSIFY_LIMIT=15 ;; esac
 [ "$CLASSIFY_LIMIT" -le 15 ] || CLASSIFY_LIMIT=15
 SUITE_RE='(^|/)test-[^/]*\.sh$|\.test\.(mjs|js|ts)$'
+X2_SRC_RE='\.(sh|bash|mjs|js|ts|cjs|py)$'
 WIRING="scripts/cr/impacted-suites.sh scripts/ci/tree-invariant-suites.txt scripts/ci/interaction-x3-exclusions.txt scripts/ci/impacted-selection.sh scripts/ci/suite-durations.tsv scripts/ci/suite-tiers.tsv scripts/handover/suite-coverage.sh scripts/handover/chief-kit/current-base-interaction.sh scripts/ci/run-shell-tests.sh scripts/ci/home-canary.sh"
 
 # shellcheck source=../../lib/himmel-tmp.sh
@@ -94,8 +95,12 @@ scratch_fetch() {
     GIT_TERMINAL_PROMPT=0 timeout 180 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$S/repo" -c core.hooksPath=/dev/null fetch -q --no-tags "$url" "+refs/heads/$def:refs/b" "+refs/pull/$pr/head:refs/h" > /dev/null 2>&1
 }
 
+r_norm() {
+    printf '%s\n' "$1" | awk -F/ '{ n = 0; for (i = 1; i <= NF; i++) { if ($i == "" || $i == ".") continue; if ($i == "..") { if (n == 0) exit 1; n--; continue } p[++n] = $i } s = p[1]; for (i = 2; i <= n; i++) s = s "/" p[i]; print s }'
+}
+
 r_set() {
-    local list="$W/r.list" seen="$W/r.seen" f tok name cand
+    local list="$W/r.list" seen="$W/r.seen" f tok name cand sib
     sg ls-tree -r --name-only refs/b > "$W/b.tree" 2>/dev/null || return 1
     : > "$list"
     printf '%s\n' scripts/ci/run-shell-tests.sh scripts/ci/home-canary.sh > "$seen"
@@ -116,6 +121,8 @@ r_set() {
                 cand=""
                 if grep -qxF -- "$tok" "$W/b.tree"; then
                     cand="$tok"
+                elif sib=$(r_norm "$(dirname "$f")/$tok") && grep -qxF -- "$sib" "$W/b.tree"; then
+                    cand="$sib"
                 else
                     name="${tok##*/}"
                     case "$name" in *.sh) ;; *) continue ;; esac
@@ -176,7 +183,7 @@ bounded_dm() {
     [ -s "$cands" ] && [ -s "$targets" ] || return 0
     tl=$(tleft)
     if [ "$tl" -lt 1 ]; then CEIL=1; return 124; fi
-    (cd "$S/repo" && HIMMEL_REPO="$ANCHOR" timeout "$tl" bash "$ANCHOR/scripts/cr/impacted-suites.sh" --direct-match "$commit" --candidates "$cands" --targets "$targets") || rc=$?
+    (cd "$S/repo" && HIMMEL_REPO="$ANCHOR" timeout "$tl" bash "$ANCHOR/scripts/cr/impacted-suites.sh" --direct-match "$commit" --candidates "$cands" --targets "$targets" --strict) || rc=$?
     [ "$rc" -ne 124 ] || CEIL=1
     return "$rc"
 }
@@ -267,7 +274,8 @@ classify_core() {
     bounded_dm "$TP" "$W/db.cur" "$W/dh.all" >> "$W/x2.pairs" 2>/dev/null; [ "$CEIL" -eq 0 ] || { uk ceiling; return 1; }
     bounded_dm "$A" "$W/dh.gone" "$W/db.all" >> "$W/x2.pairs" 2>/dev/null; [ "$CEIL" -eq 0 ] || { uk ceiling; return 1; }
     bounded_dm "$B0" "$W/db.gone" "$W/dh.all" >> "$W/x2.pairs" 2>/dev/null; [ "$CEIL" -eq 0 ] || { uk ceiling; return 1; }
-    LC_ALL=C sort -u "$W/x2.pairs" -o "$W/x2.pairs"
+    X2_SRC_RE="$X2_SRC_RE" awk -F'\t' '$1 ~ ENVIRON["X2_SRC_RE"]' "$W/x2.pairs" | LC_ALL=C sort -u > "$W/x2.code"
+    mv "$W/x2.code" "$W/x2.pairs"
     n2=$(wc -l < "$W/x2.pairs" | tr -d ' ')
     x3_rows "$W/dh.all" "$W/db.all"
     n3=$(wc -l < "$W/x3.hit" | tr -d ' ')
@@ -280,7 +288,7 @@ classify_core() {
     grep -E "$SUITE_RE" "$W/x1" >> "$W/floor.raw" || true
     awk -F'\t' '{ print $1 }' "$W/x2.pairs" | grep -E "$SUITE_RE" >> "$W/floor.raw" || true
     cat "$W/x3.hit" >> "$W/floor.raw"
-    { cat "$W/x1"; awk -F'\t' '{ print $2 }' "$W/x2.pairs"; } | LC_ALL=C sort -u > "$W/f2.targets"
+    { cat "$W/x1"; awk -F'\t' '{ print $1 }' "$W/x2.pairs" | { grep -vE "$SUITE_RE" || true; }; } | LC_ALL=C sort -u > "$W/f2.targets"
     if [ -s "$W/f2.targets" ]; then
         bounded_dm "$TP" "$W/tp.suites" "$W/f2.targets" 2>/dev/null | awk -F'\t' '{ print $1 }' >> "$W/floor.raw"
         [ "$CEIL" -eq 0 ] || { uk ceiling; return 1; }
@@ -711,6 +719,8 @@ replay_one() {
     classify_core "" "" || true
     R_CSECS=$((SECONDS - t0))
     R_CLASS="$CLASS" R_EDGES="${EDGES:--}" R_A="${A:--}"
+    if [ "$pr" = witness ]; then cp "$W/x2.pairs" "$S/x2.wit" 2>/dev/null || true; fi  # swallow-ok: a missing pair list only thins the diagnostic
+    if [ "$pr" != witness ] && [ -s "$W/x2.pairs" ]; then sed "s/^/$pr	/" "$W/x2.pairs" >> "$S/x2.all"; fi
     [ "$CLASS" != UNKNOWN ] || R_FKIND="$REASON"
     [ "$CLASS" = INTERACTION ] || return 0
     R_FLOOR="${FLOOR:--}"
@@ -737,10 +747,10 @@ replay_witness() {
     replay_one witness "$h" "$b" || { printf 'T1 witness MISS (replay failed)\n'; return 1; }
     [ "$R_CLASS" = INTERACTION ] || { ok=0; why="class=$R_CLASS"; }
     case ",$R_FLOOR," in *",$wsuite,"*) ;; *) ok=0; why="$why floor-lacks-suite" ;; esac
-    [ "$PROVABLE" = yes ] || { ok=0; why="$why not-eligible"; }
+    [ "$PROVABLE" = yes ] || { ok=0; why="$why not-eligible:$PROVABLE floor=$R_FLOOR x2=$(head -n 8 "$S/x2.wit" 2>/dev/null | tr "\t\n" ">;")"; }  # swallow-ok: the diagnostic only decorates a miss line
     [ "$R_FRES" = FAIL ] || { ok=0; why="$why result=$R_FRES"; }
     classify_core "$inc" "" || true
-    case "$CLASS" in NONE|DISJOINT) ;; *) ok=0; why="$why increment=$CLASS" ;; esac
+    case "$CLASS" in NONE|DISJOINT) ;; *) ok=0; why="$why increment=$CLASS($EDGES) $(head -n 6 "$W/x2.pairs" 2>/dev/null | tr "\t\n" ">;")" ;; esac  # swallow-ok: the diagnostic only decorates a miss line
     if [ "$ok" -eq 1 ]; then printf 'T1 witness PASS (INTERACTION, %s in the floor, eligible, FAIL control-confirmed, increment DISJOINT)\n' "$wsuite"; return 0; fi
     printf 'T1 witness MISS (%s)\n' "$why"
     return 1
@@ -854,6 +864,11 @@ cmd_replay() {
     mkdir -p "$(rec_dir)" || exit 2
     { printf 'pr\tA\tB\tclass\tedges\tfloor\tfloor_fast_secs\tfloor_result\tblocked_kind\tclassify_secs\n'; cat "$S/rows.tsv"; } | atomic_write "$out" || exit 2
     printf 'replay main=%s limit=%s out=%s\n' "$main12" "$limit" "$out"
+    if [ -s "$S/x2.all" ]; then
+        atomic_write "${out%.tsv}.x2.tsv" < "$S/x2.all" || exit 2
+        printf 'X2 edges remaining (pr, source, target) in %s:\n' "${out%.tsv}.x2.tsv"
+        head -n 60 "$S/x2.all"
+    fi
     if [ "$wit" = none ]; then printf 'T1 witness NOT-EVALUATED (disabled)\n'; t1_rc=2
     else
         # shellcheck disable=SC2086
