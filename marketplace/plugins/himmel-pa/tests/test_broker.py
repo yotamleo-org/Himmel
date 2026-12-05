@@ -202,6 +202,11 @@ def spawn_client(world, path, go, provider_pid, frame=None, start=None):
     return child
 
 
+def read_bytes(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
 def collect(child):
     out, _ = child.communicate(timeout=15)
     return json.loads(out.strip().splitlines()[-1])
@@ -217,6 +222,10 @@ class BrokerCase(unittest.TestCase):
         for child in self.children:
             if child.poll() is None:
                 child.kill()
+            child.wait()
+            for stream in (child.stdin, child.stdout, child.stderr):
+                if stream is not None:
+                    stream.close()
         for broker in self.brokers:
             broker.shutdown()
         self.world.cleanup()
@@ -302,12 +311,12 @@ class FrameTests(BrokerCase):
     def test_r49_the_applier_refuses_when_the_broker_is_unreachable(self):
         self.standard()
         self.world.set_registry({"run-1": make_run("run-1", state="fenced", stateReason="two-resumers")})
-        before = open(self.world.registry, "rb").read()
+        before = read_bytes(self.world.registry)
         broker = self.world.make_broker()
         self.brokers.append(broker)
         answer = broker.resolver().request("apply", proposal={"kind": "unfence", "runId": "run-1"})
         self.assertEqual(answer.get("reason"), "broker-unavailable")
-        self.assertEqual(open(self.world.registry, "rb").read(), before)
+        self.assertEqual(read_bytes(self.world.registry), before)
 
 
 class RuntimeDirTests(BrokerCase):
@@ -393,6 +402,44 @@ class RecordTests(BrokerCase):
         refused = self.start_peer(path, [WRAPPER, "claude"], ppid=250)
         self.assertEqual(refused["reason"], "parent-not-t3")
         self.assertNotIn((os.getpid(), "777"), broker.records)
+
+    def test_admission_needs_an_affirmative_answer(self):
+        class Stub:
+            def __init__(self, answer):
+                self.answer = answer
+
+            def request(self, verb, **fields):
+                return self.answer
+
+            def close(self):
+                pass
+
+        broker = self.world.make_broker()
+        self.brokers.append(broker)
+        for answer in [{}, {"ok": False}, {"ok": 1}, {"ok": "yes"}, ["ok"], "ok", {"refuse": True}, {"refuse": True, "reason": 7}]:
+            broker._resolver = Stub(answer)
+            self.assertEqual(
+                broker.start_answer({"threadId": "t"}, 4242, UID, "9", "9"),
+                {"refuse": True, "reason": "unavailable"},
+                answer,
+            )
+        broker._resolver = Stub({"refuse": True, "reason": "wrapper-mismatch"})
+        self.assertEqual(broker.start_answer({}, 4242, UID, "9", "9"), {"refuse": True, "reason": "wrapper-mismatch"})
+        self.assertEqual(broker.records, {})
+        broker._resolver = Stub({"ok": True})
+        self.assertEqual(broker.start_answer({"threadId": "t"}, 4242, UID, "9", "9"), {"recorded": True})
+        self.assertIn((4242, "9"), broker.records)
+        broker._resolver = None
+
+    def test_resolver_close_reaps_the_child_and_closes_its_streams(self):
+        client = broker_module.ResolverClient(self.world.harness_cmd())
+        self.assertIn("runtimeDir", client.request("paths"))
+        proc, reader = client._proc, client._reader
+        client.close()
+        self.assertIsNotNone(proc.poll())
+        self.assertTrue(proc.stdin.closed)
+        self.assertTrue(proc.stdout.closed)
+        self.assertFalse(reader.is_alive())
 
     def test_r53_start_frame_gates(self):
         broker, path = self.serve()

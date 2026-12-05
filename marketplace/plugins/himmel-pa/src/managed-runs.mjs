@@ -145,6 +145,8 @@ function validRun(run, key) {
     typeof run === 'object' &&
     isText(run.runId) &&
     run.runId === key &&
+    Number.isInteger(run.generation) &&
+    run.generation >= 0 &&
     isText(run.role) &&
     isText(run.logicalName) &&
     STATES.includes(run.state) &&
