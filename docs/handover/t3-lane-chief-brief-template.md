@@ -31,7 +31,7 @@ and from the deterministic tools, not from your own reasoning. So:
   chief. After each worker completes, run
   `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh early-exit <threads.json>`; an `EARLY-EXIT` line is a
   dead run, not a finished one, and a blocked outcome for the main chief to review, never an automatic
-  reroute.
+  reroute. `bash {{HIMMEL_DIR}}/scripts/t3/t3-fail-rows.sh --doc <chief doc>` prints the failed-run and early-exit rows for your workers.
 - You do not judge. Each judgement goes to a helper thread with its own role and model:
 
   | role | what it does | model |
