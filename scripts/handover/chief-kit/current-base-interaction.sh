@@ -12,7 +12,7 @@
 # anchor's (alternates); the anchor's refs and objects are never written. Run it by the
 # anchor's literal path. `prove` is chief-only. Exit codes:
 #   0 ok / PASS / a classification printed   1 FAIL (a control-confirmed red), a status refusal, a replay miss
-#   2 UNKNOWN, BLOCKED-retry, usage error    3 caller refused
+#   2 UNKNOWN, BLOCKED-retry, usage error, an incomplete replay    3 caller refused
 #   4 BLOCKED-env, -structural or -budget    5 CONFLICT (behind-main path)
 # A floor over 10 suites or 120s estimated is BLOCKED-budget: it is not run, and the PR falls back to a merge of main.
 #
