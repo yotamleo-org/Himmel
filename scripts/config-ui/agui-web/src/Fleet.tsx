@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { pageHref } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { FleetFilterBar } from "./FleetMenu";
-import { chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, rowHref, runHash, shortName, type Filters, type ProcessOrphan, type Row, type T3Thread } from "./fleet-model";
+import { chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, rowHref, runHash, shortName, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Thread } from "./fleet-model";
 import { BoardContext, cardOf, DrawerView, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
 import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type Stage } from "./board-model";
 export { rowHref, orphanReason, visibleRows, consoleGroups, type Row } from "./fleet-model";
@@ -32,7 +32,7 @@ function forest(rows: Row[]): Node[] {
 }
 
 const k = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
-type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: Row[]; processOrphans?: ProcessOrphan[] | null; t3Threads?: T3Thread[] | null };
+type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: Row[]; processOrphans?: ProcessOrphan[] | null; t3Threads?: T3Thread[] | null; t3Counts?: T3Counts | null };
 
 const POLL_MS = 5000;
 const CLS: Record<Row["state"], string> = { running: "running", idle: "idle", waiting: "waiting", "waiting for GO": "waiting", wrapped: "finished", unknown: "idle" };
@@ -201,7 +201,8 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         {fleet && s.waits.length > 0 && <Section id="waits" title="Long-lived waits" count={s.waits.length} initial={false} className="fleet-waits">
           <Waits waits={s.waits} />
         </Section>}
-        {fleet && (fleet.t3Threads === null || (fleet.t3Threads?.length ?? 0) > 0) && <Section id="t3-threads" title="T3 threads" count={fleet.t3Threads?.filter((t) => t.state !== "settled").length ?? 0} initial={true} className="fleet-t3">
+        {fleet && (fleet.t3Counts != null || fleet.t3Threads === null || (fleet.t3Threads?.length ?? 0) > 0) && <Section id="t3-threads" title="T3 threads" count={fleet.t3Counts?.total ?? fleet.t3Threads?.filter((t) => t.state !== "settled").length ?? 0} initial={true} className="fleet-t3">
+          <T3LiveCounts counts={fleet.t3Counts ?? null} />
           <T3Threads threads={fleet.t3Threads ?? null} />
         </Section>}
         {fleet && !unavailable && <Section id="running" title="Running" count={s.running.reduce((n, g) => n + g.rows.length, 0)} initial={true}>
@@ -336,6 +337,18 @@ function Waits({ waits }: { waits: ProcessOrphan[] }) {
 }
 
 const T3_ORDER: Record<T3Thread["state"], number> = { running: 0, blocked: 1, waiting: 2, settled: 3 };
+function T3LiveCounts({ counts }: { counts: T3Counts | null }) {
+  if (!counts) return <p className="quiet">T3 provider and role counts unavailable.</p>;
+  if (!counts.total) return <p className="quiet">0 live T3 threads.</p>;
+  const roles = Object.keys(counts.byRole).sort();
+  return <table className="fleet-procs" aria-label="Live T3 threads by provider and role">
+    <thead><tr><th>Provider</th>{roles.map((role) => <th key={role}>{role.replaceAll("_", " ")}</th>)}<th>Total</th></tr></thead>
+    <tbody>{Object.entries(counts.byProvider).sort(([a], [b]) => a.localeCompare(b)).map(([provider, total]) => <tr key={provider}>
+      <th scope="row">{provider}</th>{roles.map((role) => <td key={role}>{Object.hasOwn(counts.byProviderRole[provider] ?? {}, role) ? counts.byProviderRole[provider][role] : 0}</td>)}<td>{total}</td>
+    </tr>)}
+    <tr><th scope="row">Total</th>{roles.map((role) => <td key={role}>{counts.byRole[role]}</td>)}<td>{counts.total}</td></tr></tbody>
+  </table>;
+}
 function T3Threads({ threads }: { threads: T3Thread[] | null }) {
   if (threads === null) return <p className="quiet" role="status">The T3 thread list could not be read.</p>;
   const rows = [...threads].sort((a, b) => T3_ORDER[a.state] - T3_ORDER[b.state] || a.idleMin - b.idleMin);

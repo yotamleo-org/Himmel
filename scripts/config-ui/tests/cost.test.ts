@@ -231,7 +231,7 @@ test("cost: before the first read lands the page says loading, and after a faile
 });
 
 const T3_DAY = "2026-11-24";
-type T3Turn = { thread: string; driver: string; model?: string; session?: string; native?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
+type T3Turn = { thread: string; driver: string; model?: string; runModel?: string; session?: string; native?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
 function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: string; env: Record<string, string | undefined> } {
   const dir = mkdtempSync(join(tmpdir(), "cost-t3-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -245,7 +245,9 @@ function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: st
     CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, owner_node_id TEXT, provider TEXT NOT NULL,
       provider_session_id TEXT, status TEXT NOT NULL, first_run_ordinal INTEGER, last_run_ordinal INTEGER, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
     CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT PRIMARY KEY, thread_id TEXT, provider TEXT NOT NULL, status TEXT NOT NULL,
-      model TEXT, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);`);
+      model TEXT, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+    CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL);
+    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);`);
   for (const [id, title] of Object.entries(titles))
     db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [id, "p", title, "x", "r", "i", null, "t", "t", null, null, "{}"]);
   turns.forEach((t, i) => {
@@ -253,8 +255,12 @@ function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: st
     db.run("INSERT INTO orchestration_v2_projection_provider_sessions VALUES (?,?,?,?,?,?,?)", [sess, t.thread, t.driver, "ok", t.session ?? null, "t", "{}"]);
     db.run("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?,?,?,?,?)", [pt, t.thread, null, t.driver, sess, "ok", 1, 1, "t",
       JSON.stringify(t.native ? { nativeThreadRef: { driver: t.driver, nativeId: t.native } } : {})]);
+    if (t.runModel) {
+      db.run("INSERT INTO orchestration_v2_projection_run_attempts VALUES (?,?)", [`attempt-${i}`, `run-${i}`]);
+      db.run("INSERT INTO orchestration_v2_projection_runs VALUES (?,?)", [`run-${i}`, JSON.stringify({ modelSelection: { model: t.runModel } })]);
+    }
     const payload = { id: `turn-${i}`, nativeTurnRef: { driver: t.driver }, ...(t.model ? { model: t.model } : {}), ...(t.usage ? { turnTokenUsage: t.usage } : {}), ...(t.live ? { tokenUsage: t.live } : {}) };
-    db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?,?,?,?,?)", [`turn-${i}`, t.thread, pt, "n", null, i, "completed", t.at, t.at, JSON.stringify(payload)]);
+    db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?,?,?,?,?)", [`turn-${i}`, t.thread, pt, "n", t.runModel ? `attempt-${i}` : null, i, "completed", t.at, t.at, JSON.stringify(payload)]);
   });
   db.close();
   const usage = join(dir, "usage");
@@ -277,6 +283,39 @@ const T3_TURNS: T3Turn[] = [
   { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
 ];
 const T3_TITLES = { "th-claude": "Build ACME-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
+
+test("cost: bundled models are split by model and billing plan without losing the provider total", () => {
+  const usage = use(100_000, 0, 0, 10_000);
+  const { env } = makeT3Home([
+    { thread: "mixed", driver: "antigravity", runModel: "claude-opus-5-5", session: "gemini-4-neon", at: T3_DAY, usage },
+    { thread: "mixed", driver: "antigravity", model: "gemini-4-neon", runModel: "claude-opus-5-5", at: T3_DAY, usage },
+    { thread: "mixed", driver: "antigravity", runModel: "gemini-4-neon", at: T3_DAY, usage: { ...usage, models: ["gpt-6.1-sol"] } },
+    { thread: "native", driver: "claudeAgent", model: "claude-opus-5-5", at: T3_DAY, usage },
+  ], { mixed: "Mixed", native: "Native" });
+  const m = readCost(env, T3_DAY);
+  const t3 = m.t3!;
+  expect(t3.models).toMatchObject([
+    { name: "Claude Opus 5.5 · Antigravity", turns: 1, in: 100_000, usd: 0.6 },
+    { name: "Claude Opus 5.5 · Claude", turns: 1, in: 100_000, usd: 0.6 },
+    { name: "Gemini 4 Neon · Antigravity", turns: 1, in: 100_000, usd: 0.45 },
+    { name: "GPT 6.1 Sol · Antigravity", turns: 1, in: 100_000, usd: 0.3 },
+  ]);
+  expect(t3.providers.find((p) => p.id === "antigravity")).toMatchObject({ turns: 3, in: 300_000, usd: 1.35 });
+  expect(t3.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ turns: 1, usd: 0.6 });
+  expect(t3.threads.find((t) => t.id === "mixed")?.note).toContain("Claude Opus 5.5 · Antigravity");
+  expect(t3.usd).toBe(1.95);
+  expect(renderCost(m, { open: [] })).toContain("<td>Claude Opus 5.5 · Antigravity</td>");
+});
+
+test("cost: a multi-model turn keeps its tokens but is not priced at one model's rate", () => {
+  const { env } = makeT3Home([
+    { thread: "mixed", driver: "antigravity", model: "claude-opus-5-5", runModel: "claude-opus-5-5", at: T3_DAY,
+      usage: { ...use(100_000, 0, 0, 10_000), models: ["claude-opus-5-5", "gemini-4-neon"] } },
+  ], { mixed: "Mixed" });
+  const t3 = readCost(env, T3_DAY).t3!;
+  expect(t3.providers[0]).toMatchObject({ usd: null, in: 100_000, out: 10_000, mark: "unpriced" });
+  expect(t3.models[0]).toMatchObject({ name: "unknown model · Antigravity", usd: null, turns: 1 });
+});
 
 test("cost: T3 Code rows list usage, tokens and cost per provider for the day, from T3's own store, and name every provider T3 reports", () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
