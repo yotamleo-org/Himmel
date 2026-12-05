@@ -640,7 +640,7 @@ class TestExportCrTrainingData(unittest.TestCase):
         ledger = os.path.join(parent_dir, "colab_export-ledger.jsonl")
         seeds = os.path.join(parent_dir, "train.jsonl.seeds")
         known = os.path.join(parent_dir, "manifest.json.rules")
-        contents = {ledger: "\n\n", seeds: '{"cases": {}}', known: '{"classes": []}'}
+        contents = {ledger: "\n\n", seeds: '{"canary": "adjacent-canary", "cases": {}}', known: '{"classes": []}'}
         for path, content in contents.items():
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(content)
@@ -742,6 +742,138 @@ class TestExportCrTrainingData(unittest.TestCase):
         self.assertEqual(self.mod.batch_resolve_commits(self.repo, ["HEAD"]).get("HEAD"), head)
         with self.assertRaises(self.mod.ExportError):
             self.mod.batch_resolve_commits(os.path.join(self.root, "no-such-repo"), ["HEAD"])
+
+
+    def _write_ledger(self, name, rows):
+        path = os.path.join(self.root, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(json.dumps(row) + "\n")
+        return path
+
+    def _finding(self, fid, text, **extra):
+        row = {
+            "kind": "finding", "head": self.commits[0][0], "branch": "feat/PROJ-100-alpha",
+            "finding_id": fid, "model": "codex", "severity": "imp", "verdict": "agreed",
+            "file": "scripts/hooks/guard_demo.py", "line": 8, "text": text,
+        }
+        row.update(extra)
+        return row
+
+    def _local_rows(self, out_dir):
+        rows = []
+        for name in ("train", "val", "test_pr"):
+            with open(os.path.join(out_dir, f"{name}.jsonl"), encoding="utf-8") as fh:
+                rows.extend(json.loads(line) for line in fh if line.strip())
+        return rows
+
+    def test_missing_or_unusable_benchmark_key_fails_closed(self):
+        ledger = self._write_ledger("key-ledger.jsonl", [])
+        empty_key = os.path.join(self.root, "empty-key.json")
+        with open(empty_key, "w", encoding="utf-8") as fh:
+            fh.write('{"cases": {}}')
+        broken_key = os.path.join(self.root, "broken-key.json")
+        with open(broken_key, "w", encoding="utf-8") as fh:
+            fh.write("{")
+        for label, key in (("absent", os.path.join(self.root, "no-key.json")),
+                           ("empty", empty_key), ("broken", broken_key), ("none", None)):
+            with self.subTest(key=label):
+                with self.assertRaisesRegex(self.mod.ExportError, "benchmark"):
+                    self.mod.export_dataset(self.repo, ledger, key, self.kf_path,
+                                            os.path.join(self.root, f"key-out-{label}"), run_gitleaks=False)
+
+    def test_fixture_lines_in_surrounding_context_are_excluded(self):
+        bench = os.path.join(self.root, "context-bench")
+        os.makedirs(os.path.join(bench, "key"))
+        os.makedirs(os.path.join(bench, "fixtures"))
+        key = os.path.join(bench, "key", "seeds.json")
+        with open(key, "w", encoding="utf-8") as fh:
+            json.dump({"canary": "context-canary", "cases": {}}, fh)
+        with open(os.path.join(bench, "fixtures", "case-01.patch"), "w", encoding="utf-8") as fh:
+            fh.write('+++ b/scripts/hooks/guard_demo.py\n+"""Guard demo module: fail-closed policy checker."""\n')
+        ledger = self._write_ledger("context-ledger.jsonl", [
+            self._finding("codex-1", "The guard allows the operator role despite strict policy.")])
+        manifest = self.mod.export_dataset(self.repo, ledger, key, self.kf_path,
+                                           os.path.join(self.root, "context-out"), run_gitleaks=False)
+        self.assertEqual(manifest["exported_total"], 0)
+        self.assertEqual(manifest["excluded_benchmark_overlap"], 1)
+
+    def test_newline_paths_never_reach_the_batch_reader(self):
+        head = self.commits[0][0]
+        injected = f"scripts/hooks/missing.py\n{self.base_sha}:scripts/hooks/guard_demo.py"
+        self.assertFalse(self.mod.is_allowed_himmel_code_path(injected))
+        with self.mod.GitBatchReader(self.repo) as reader:
+            self.assertIsNone(reader.read_text_blob(head, injected))
+            text = reader.read_text_blob(head, "scripts/hooks/guard_demo.py")
+        self.assertIn("audit_tag", text)
+
+    def test_replace_refs_do_not_change_reviewed_content(self):
+        head = self.commits[0][0]
+        run_git(self.repo, "replace", head, self.base_sha)
+        with self.mod.GitBatchReader(self.repo) as reader:
+            text = reader.read_text_blob(head, "scripts/hooks/guard_demo.py")
+        self.assertIn("audit_tag", text)
+
+    def _split_records(self, spec):
+        records = []
+        for cluster, (pr, count, ts) in enumerate(spec):
+            for member in range(count):
+                records.append({
+                    "row_id": f"r{cluster}-{member}", "ts": ts, "pr": pr, "branch": "",
+                    "fingerprint": "", "claim_cluster_id": "", "head": f"h{cluster}-{member}",
+                    "rationale_backed": True,
+                })
+        self.mod.assign_chronological_clusters(records)
+        return records
+
+    def _assert_chronological(self, records):
+        order = {"train": 0, "val": 1, "test_pr": 2}
+        by_time = sorted(records, key=lambda r: r["ts"])
+        ranks = [order[r["split"]] for r in by_time]
+        self.assertEqual(ranks, sorted(ranks))
+
+    def test_split_is_chronological_when_an_early_cluster_dominates(self):
+        records = self._split_records([(1, 20, "2026-10-01"), (2, 1, "2026-10-02"),
+                                       (3, 1, "2026-10-03"), (4, 1, "2026-10-04")])
+        self._assert_chronological(records)
+
+    def test_three_clusters_still_fill_val(self):
+        records = self._split_records([(1, 1, "2026-10-01"), (2, 1, "2026-10-02"), (3, 1, "2026-10-03")])
+        self._assert_chronological(records)
+        self.assertEqual({r["split"] for r in records}, {"train", "val", "test_pr"})
+
+    def test_latest_amend_by_timestamp_supplies_the_reason(self):
+        early = "earlier amend: widening the role grants unintended privilege everywhere"
+        late = "later amend: operator must not pass the strict policy check at all"
+        ledger = self._write_ledger("order-ledger.jsonl", [
+            self._finding("codex-1", "The guard allows the operator role despite strict policy.",
+                          ts="2026-10-01T10:00:00Z"),
+            {"kind": "amend", "ts": "2026-10-01T10:20:00Z", "target_head": self.commits[0][0],
+             "finding_id": "codex-1", "set": {"reason": late}},
+            {"kind": "amend", "ts": "2026-10-01T10:05:00Z", "target_head": self.commits[0][0],
+             "finding_id": "codex-1", "set": {"reason": early}},
+        ])
+        out_dir = os.path.join(self.root, "order-out")
+        with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose"):
+            self.mod.export_dataset(self.repo, ledger, self.seeds_path, self.kf_path, out_dir,
+                                    run_gitleaks=False)
+        self.assertEqual([r["reason"] for r in self._local_rows(out_dir)], [late])
+
+    def test_private_references_are_scrubbed_from_local_claims_and_reasons(self):
+        claim = "Leaks handovers/2026-11/private-note.md and mail person@example.com into the guard."
+        reason = "Confirmed: the salus/vault/notes.md reference shows the private path in the guard."
+        ledger = self._write_ledger("scrub-ledger.jsonl", [self._finding("codex-1", claim, reason=reason)])
+        out_dir = os.path.join(self.root, "scrub-out")
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose") as refusal:
+                self.mod.export_dataset(self.repo, ledger, self.seeds_path, self.kf_path, out_dir,
+                                        run_gitleaks=False)
+        row = self._local_rows(out_dir)[0]
+        everything = json.dumps(row) + str(refusal.exception) + stdout.getvalue() + stderr.getvalue()
+        for private in ("private-note.md", "person@example.com", "salus/vault"):
+            self.assertNotIn(private, everything)
+        self.assertIn("into the guard", row["claim_text"])
 
 
 if __name__ == "__main__":

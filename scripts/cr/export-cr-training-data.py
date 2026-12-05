@@ -105,6 +105,11 @@ FUNC_HEADER_RE = re.compile(
 )
 
 HOME_PATH_RE = re.compile(r"(?:/home/|/Users/|C:/Users/)[A-Za-z0-9._-]+")
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+PRIVATE_REF_RE = re.compile(
+    r"(?:[A-Za-z0-9_.~-]+/)*(?:handovers/|salus|luna-personal|voice-audio|gmail)[A-Za-z0-9_.~/-]*",
+    re.IGNORECASE,
+)
 SECRET_PATTERNS = (
     (re.compile(r"ya29\.[A-Za-z0-9._-]+"), "[REDACTED]"),
     (re.compile(r"sk-[A-Za-z0-9][A-Za-z0-9_-]{15,}"), "[REDACTED]"),
@@ -133,6 +138,11 @@ def scrub_text(text):
     return cleaned
 
 
+def scrub_claim_text(text):
+    """Scrub claim or reason prose, additionally removing email addresses and private-tree references."""
+    return PRIVATE_REF_RE.sub("[PRIVATE_REF]", EMAIL_RE.sub("[EMAIL]", scrub_text(text)))
+
+
 def normalize_file_anchor(path):
     """Canonicalize a repository-relative file path."""
     val = str(path or "").strip().replace("\\", "/")
@@ -149,6 +159,8 @@ def is_allowed_himmel_code_path(path):
     norm = normalize_file_anchor(path)
     if not norm or norm != str(path) or norm.startswith("/") or ".." in norm.split("/"):
         return False
+    if any(ch in norm for ch in "\r\n\0"):
+        return False
     low = norm.lower()
     for bad in FORBIDDEN_PATH_SEGMENTS:
         if bad in low:
@@ -160,7 +172,7 @@ def is_allowed_himmel_code_path(path):
 
 def strip_finding_decorations(raw_text):
     """Strip critic bullet prefix and trailing [file:line] coordinate from finding text."""
-    txt = scrub_text(raw_text or "").replace("\r\n", "\n").strip()
+    txt = scrub_claim_text(raw_text or "").replace("\r\n", "\n").strip()
     txt = re.sub(r"^\s*-\s*\[[^\]]+\]\s*:\s*", "", txt)
     txt = re.sub(r"\s*\[[^\]\r\n]+:\d+(?:-\d+)?\]\s*$", "", txt)
     return txt.strip()
@@ -224,7 +236,7 @@ class GitBatchReader:
     def __init__(self, repo):
         self.repo = repo
         self._proc = subprocess.Popen(
-            ["git", "-C", repo, "cat-file", "--batch"],
+            ["git", "--no-replace-objects", "-C", repo, "cat-file", "--batch"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -253,6 +265,8 @@ class GitBatchReader:
 
     def read_object(self, spec):
         """Return (obj_type, data_bytes) or (None, None) when missing."""
+        if any(ch in spec for ch in "\r\n\0"):
+            return (None, None)
         if spec in self._cache:
             return self._cache[spec]
         self._proc.stdin.write((spec + "\n").encode("utf-8"))
@@ -309,7 +323,7 @@ def batch_resolve_commits(repo, candidates):
     if not clean:
         return {}
     proc = subprocess.run(
-        ["git", "-C", repo, "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+        ["git", "--no-replace-objects", "-C", repo, "cat-file", "--batch-check=%(objectname) %(objecttype)"],
         input="\n".join(clean) + "\n",
         capture_output=True,
         text=True,
@@ -416,12 +430,16 @@ def load_benchmark_exclusions(seeds_key_path):
     """Load commit SHAs, canary token, and added-line fingerprints from the frozen benchmark."""
     forbidden_shas = set()
     forbidden_added_lines = set()
-    canary = ""
     if not seeds_key_path or not os.path.isfile(seeds_key_path):
-        return canary, forbidden_shas, forbidden_added_lines
+        raise ExportError("benchmark key not found; benchmark exclusion cannot be verified")
 
-    with open(seeds_key_path, encoding="utf-8") as fh:
-        doc = json.load(fh)
+    try:
+        with open(seeds_key_path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        raise ExportError("benchmark key is unreadable; benchmark exclusion cannot be verified") from None
+    if not isinstance(doc, dict):
+        raise ExportError("benchmark key is malformed; benchmark exclusion cannot be verified")
     canary = str(doc.get("canary") or "").strip()
     for case_obj in (doc.get("cases") or {}).values():
         if not isinstance(case_obj, dict):
@@ -445,6 +463,8 @@ def load_benchmark_exclusions(seeds_key_path):
                         stripped = ln[1:].strip()
                         if len(stripped) >= 28:
                             forbidden_added_lines.add(stripped)
+    if not (canary or forbidden_shas or forbidden_added_lines):
+        raise ExportError("benchmark key carries no exclusion signal; benchmark exclusion cannot be verified")
     return canary, forbidden_shas, forbidden_added_lines
 
 
@@ -561,27 +581,29 @@ def assign_chronological_clusters(records, train_frac=0.70, val_frac=0.15):
     total_weight = sum(item[3] for item in ordered_clusters)
     num_clusters = len(ordered_clusters)
 
+    splits = []
     cum_weight = 0
-    for c_idx, (_, gid, member_indices, weight) in enumerate(ordered_clusters):
-        if num_clusters >= 3:
-            if c_idx == num_clusters - 1:
-                split = "test_pr"
-            elif c_idx == num_clusters - 2 and cum_weight >= total_weight * train_frac * 0.6:
-                split = "val"
-            else:
-                frac = cum_weight / total_weight if total_weight else 0.0
-                if frac < train_frac:
-                    split = "train"
-                elif frac < train_frac + val_frac:
-                    split = "val"
-                else:
-                    split = "test_pr"
-        elif num_clusters == 2:
-            split = "train" if c_idx == 0 else "test_pr"
+    for _, _, _, weight in ordered_clusters:
+        frac = cum_weight / total_weight
+        if frac < train_frac:
+            splits.append("train")
+        elif frac < train_frac + val_frac:
+            splits.append("val")
         else:
-            split = "train"
-
+            splits.append("test_pr")
         cum_weight += weight
+
+    if num_clusters == 2:
+        splits = ["train", "test_pr"]
+    elif num_clusters >= 3:
+        splits[-1] = "test_pr"
+        if "val" not in splits:
+            first_test = splits.index("test_pr")
+            splits[first_test if first_test < num_clusters - 1 else first_test - 1] = "val"
+    else:
+        splits = ["train"]
+
+    for (_, gid, member_indices, _), split in zip(ordered_clusters, splits):
         for i in member_indices:
             records[i]["group_id"] = f"grp-{gid}"
             records[i]["split"] = split
@@ -683,7 +705,11 @@ def export_dataset(
     responding = {}
     round_scopes = {}
 
-    for r in raw_rows:
+    ordered_rows = sorted(
+        enumerate(raw_rows),
+        key=lambda item: (str(item[1].get("ts") or "") if item[1].get("kind") == "amend" else "", item[0]),
+    )
+    for r in (row for _, row in ordered_rows):
         kind = r.get("kind")
         if kind == "amend" and isinstance(r.get("set"), dict):
             k = _ledger_key(r.get("target_head"), r.get("finding_id"), r.get("artifact"), r.get("perspective"))
@@ -800,7 +826,9 @@ def export_dataset(
             if canary and (canary in diff_hunk or canary in surrounding_context):
                 stats["excluded_benchmark_overlap"] += 1
                 continue
-            if forbidden_added_lines and any(fl in diff_hunk for fl in forbidden_added_lines):
+            if forbidden_added_lines and any(
+                fl in diff_hunk or fl in surrounding_context for fl in forbidden_added_lines
+            ):
                 stats["excluded_benchmark_overlap"] += 1
                 continue
 
@@ -813,7 +841,7 @@ def export_dataset(
                 sub_reasons.append(eff_reason)
 
             rationale_backed = len(sub_reasons) > 0
-            best_reason = scrub_text(sub_reasons[-1] if rationale_backed else eff_reason)
+            best_reason = scrub_claim_text(sub_reasons[-1] if rationale_backed else eff_reason)
             sev = SEVERITY_MAP.get(str(eff.get("severity") or "").lower(), "sug")
 
             if verdict in ("agreed", "fixed"):

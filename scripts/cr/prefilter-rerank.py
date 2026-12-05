@@ -42,12 +42,25 @@ PANEL_BULLET_RE = re.compile(
 
 
 def block_outbound_network():
-    """Block all outbound socket connections to enforce strict zero-network execution."""
+    """Make socket.create_connection raise for this process.
+
+    Best effort, not a sandbox: other socket paths, native extensions and child
+    processes are not covered.
+    """
 
     def _denied(*_args, **_kwargs):
         raise OSError("prefilter-rerank: outbound network access is forbidden at runtime")
 
     socket.create_connection = _denied
+
+
+def load_calibration(model_dir):
+    """Return (calibration dict, status) where status is calibrated or uncalibrated."""
+    cal_path = os.path.join(model_dir, "calibration.json")
+    if not os.path.isfile(cal_path):
+        return {}, "uncalibrated"
+    with open(cal_path, encoding="utf-8") as fh:
+        return json.load(fh), "calibrated"
 
 
 def default_model_dir():
@@ -192,6 +205,7 @@ class StubBackend:
             with open(cfg_path, encoding="utf-8") as fh:
                 cfg = json.load(fh)
         self.model_id = cfg.get("model_id", "linear_stub")
+        self.calibration_status = "calibrated" if "threshold" in cfg else "uncalibrated"
         self.threshold = (
             float(threshold_override)
             if threshold_override is not None
@@ -223,11 +237,7 @@ class OnnxCrossEncoderBackend:
         from tokenizers import Tokenizer
 
         self._np = np
-        cal_path = os.path.join(model_dir, "calibration.json")
-        cal = {}
-        if os.path.isfile(cal_path):
-            with open(cal_path, encoding="utf-8") as fh:
-                cal = json.load(fh)
+        cal, self.calibration_status = load_calibration(model_dir)
 
         self.model_id = cal.get("model_id", "local-int8-onnx")
         self.max_length = int(cal.get("max_length", 768))
@@ -297,6 +307,8 @@ def decide_shadow_action(sev, escape_flag, is_reraise, score, threshold, backend
         return "keep_blocking", "blocking_severity"
     if escape_flag:
         return "keep_protected", "escape_class"
+    if sev is None:
+        return "keep_unscored", "unknown_severity"
     if not backend_active or score is None:
         return "keep_unscored", None
     if is_reraise and score < threshold:
@@ -402,22 +414,22 @@ def main(argv=None):
             sys.stderr.write(f"prefilter-rerank: missing model_int8.onnx or tokenizer.json in {model_dir}\n")
             return 2
 
+    calibration_status = backend.calibration_status if backend is not None else "not_scored"
     latencies_ms = []
     action_counts = collections.Counter()
     annotated = []
 
     for row in rows:
         out_row = dict(row)
-        raw_sev = str(row.get("severity") or "sug").lower()
-        sev = SEVERITY_MAP.get(raw_sev, "sug")
-        out_row["severity"] = sev
+        sev = SEVERITY_MAP.get(str(row.get("severity") or "").strip().lower())
+        out_row["severity"] = sev if sev else row.get("severity")
         fpath = row.get("file_path") or row.get("file") or ""
         ctext = row.get("claim_text") or row.get("text") or ""
         is_reraise = normalize_claim_pair_key(fpath, ctext, exp_mod) in prior_disproved
         esc_flag = is_escape_protected(row)
 
         score = None
-        if backend is not None:
+        if backend is not None and sev is not None:
             t0 = time.perf_counter()
             score = round(float(backend.score_one(row)), 6)
             latencies_ms.append((time.perf_counter() - t0) * 1000.0)
@@ -437,6 +449,7 @@ def main(argv=None):
         out_row["protected_reason"] = prot_reason
         out_row["prior_disproved_reraise"] = is_reraise
         out_row["backend_status"] = backend_status
+        out_row["calibration_status"] = calibration_status
         annotated.append(out_row)
 
     if args.output_jsonl == "-":
@@ -449,6 +462,7 @@ def main(argv=None):
         sorted_lat = sorted(latencies_ms)
         summary = {
             "backend_status": backend_status,
+            "calibration_status": calibration_status,
             "model_id": backend.model_id if backend is not None else None,
             "threshold": backend.threshold if backend is not None else None,
             "shadow_mode": True,

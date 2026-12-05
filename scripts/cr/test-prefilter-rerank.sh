@@ -134,13 +134,119 @@ else
     fail "panel-markdown parser test failed (rc=$rc)"
 fi
 
+UNCAL_MODEL_DIR="$WORK/stub-uncalibrated"
+mkdir -p "$UNCAL_MODEL_DIR"
+cat > "$UNCAL_MODEL_DIR/stub_weights.json" <<'EOF'
+{
+  "backend": "linear_stub",
+  "positive_terms": ["unquoted", "spaces"],
+  "negative_terms": ["style preference"]
+}
+EOF
+
+rc=0
+HIMMEL_CR_PREFILTER_DIR="$UNCAL_MODEL_DIR" python3 "$SCORER" \
+    --backend stub \
+    --input-jsonl "$WORK/findings.jsonl" \
+    --output-jsonl "$WORK/uncal_out.jsonl" > "$WORK/uncal_summary.json" 2> "$WORK/uncal.err" || rc=$?
+
+if [ "$rc" -eq 0 ] && python3 - "$WORK/uncal_out.jsonl" "$WORK/uncal_summary.json" "$WORK/scored_out.jsonl" "$WORK/scored_summary.json" "$WORK/noop_out.jsonl" <<'PY'
+import json, sys
+def load(path):
+    return [json.loads(ln) for ln in open(path, encoding="utf-8") if ln.strip()]
+uncal, scored, noop = load(sys.argv[1]), load(sys.argv[3]), load(sys.argv[5])
+assert all(r["calibration_status"] == "uncalibrated" for r in uncal)
+assert json.load(open(sys.argv[2]))["calibration_status"] == "uncalibrated"
+assert all(r["calibration_status"] == "calibrated" for r in scored)
+assert json.load(open(sys.argv[4]))["calibration_status"] == "calibrated"
+assert all(r["calibration_status"] == "not_scored" for r in noop)
+PY
+then
+    ok "missing calibration is reported as an explicit uncalibrated status"
+else
+    fail "missing calibration is reported as an explicit uncalibrated status (rc=$rc)"
+fi
+
+if python3 - "$SCORER" "$WORK" <<'PY'
+import importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("prefilter_rerank", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+bare = os.path.join(sys.argv[2], "no-calibration")
+os.makedirs(bare)
+cal, status = mod.load_calibration(bare)
+assert status == "uncalibrated" and cal == {}
+done = os.path.join(sys.argv[2], "with-calibration")
+os.makedirs(done)
+with open(os.path.join(done, "calibration.json"), "w", encoding="utf-8") as fh:
+    json.dump({"model_id": "m", "threshold": 0.5}, fh)
+cal, status = mod.load_calibration(done)
+assert status == "calibrated" and cal["threshold"] == 0.5
+PY
+then
+    ok "onnx calibration loader distinguishes a missing calibration.json"
+else
+    fail "onnx calibration loader distinguishes a missing calibration.json"
+fi
+
+cat > "$WORK/severity.jsonl" <<'EOF'
+{"finding_id":"sev-1","severity":"blocker","file_path":"scripts/tools/fmt.sh","line":5,"claim_text":"Consider renaming helper variable tmp_count to line_total for style preference.","diff_hunk":"+tmp_count=0"}
+{"finding_id":"sev-2","file_path":"scripts/tools/fmt.sh","line":5,"claim_text":"Consider renaming helper variable tmp_count to line_total for style preference.","diff_hunk":"+tmp_count=0"}
+{"finding_id":"sev-3","severity":"SUG","file_path":"scripts/tools/fmt.sh","line":5,"claim_text":"Consider renaming helper variable tmp_count to line_total for style preference.","diff_hunk":"+tmp_count=0"}
+EOF
+
+rc=0
+HIMMEL_CR_PREFILTER_DIR="$STUB_MODEL_DIR" python3 "$SCORER" \
+    --backend stub \
+    --input-jsonl "$WORK/severity.jsonl" \
+    --output-jsonl "$WORK/severity_out.jsonl" > "$WORK/severity_summary.json" 2> "$WORK/severity.err" || rc=$?
+
+if [ "$rc" -eq 0 ] && python3 - "$WORK/severity_out.jsonl" <<'PY'
+import json, sys
+rows = {r["finding_id"]: r for r in (json.loads(ln) for ln in open(sys.argv[1], encoding="utf-8") if ln.strip())}
+assert rows["sev-1"]["shadow_action"] == "keep_unscored" and rows["sev-1"]["severity"] == "blocker"
+assert rows["sev-1"]["confidence_score"] is None and rows["sev-1"]["protected_reason"] == "unknown_severity"
+assert rows["sev-2"]["shadow_action"] == "keep_unscored" and rows["sev-2"]["confidence_score"] is None
+assert rows["sev-3"]["shadow_action"] == "shadow_demote_sug" and rows["sev-3"]["severity"] == "sug"
+PY
+then
+    ok "unknown or missing severity stays unscored while a known sug is still annotated"
+else
+    fail "unknown or missing severity stays unscored while a known sug is still annotated (rc=$rc)"
+fi
+
+if python3 - "$SCORER" <<'PY'
+import importlib.util, socket, sys
+spec = importlib.util.spec_from_file_location("prefilter_rerank", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+doc = mod.block_outbound_network.__doc__
+assert "create_connection" in doc and "not a sandbox" in doc
+original = socket.create_connection
+try:
+    mod.block_outbound_network()
+    try:
+        socket.create_connection(("127.0.0.1", 9))
+    except OSError as exc:
+        assert "forbidden" in str(exc)
+    else:
+        raise AssertionError("create_connection was not blocked")
+finally:
+    socket.create_connection = original
+PY
+then
+    ok "network guard states its real scope and blocks socket.create_connection"
+else
+    fail "network guard states its real scope and blocks socket.create_connection"
+fi
+
 if (cd "$REPO_ROOT" && python3 -m unittest scripts/colab/test-colab-mcp-stdio.py >/dev/null 2>&1); then
     ok "companion suite scripts/colab/test-colab-mcp-stdio.py passes"
 else
     fail "companion suite scripts/colab/test-colab-mcp-stdio.py failed"
 fi
 
-if (cd "$REPO_ROOT" && python3 -m unittest scripts/cr/test-export-cr-training-data.py >/dev/null 2>&1); then
+if (cd "$REPO_ROOT" && python3 -I scripts/cr/test-export-cr-training-data.py >/dev/null 2>&1); then
     ok "companion suite scripts/cr/test-export-cr-training-data.py passes"
 else
     fail "companion suite scripts/cr/test-export-cr-training-data.py failed"
