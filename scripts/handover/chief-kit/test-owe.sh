@@ -384,5 +384,76 @@ bash "$OWE" correct --bucket "$S" --id "$open_id" --field key --value ACME-1 --r
 check "11774 a correction of an open row exits 1" "$rc" "1"
 check "11774 and appends nothing" "$(cat "$SF")" "$before"
 
+SP="$WORK/supersede"; mkdir -p "$SP"
+SPF="$SP/owed.jsonl"
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'old proof' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'new proof' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-2 --text 'other key' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind step --key TEST-1 --text 'other kind' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'closed twin' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null || exit 1
+bash "$OWE" close --bucket "$SP" --id o5 --key TEST-1 >/dev/null 2>&1 || exit 1
+check "12245 the closed twin fixture is closed" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
+before="$(cat "$SPF")"
+for case_row in "o9:1" "o5:1" "o3:2" "o4:2" "o1:2" ":2"; do
+    bash "$OWE" close --bucket "$SP" --id o1 --superseded-by "${case_row%%:*}" >/dev/null 2>&1; rc=$?
+    check "12245 superseded-by '${case_row%%:*}' exits ${case_row##*:}" "$rc" "${case_row##*:}"
+done
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by >/dev/null 2>&1; rc=$?
+check "12245 a missing --superseded-by value exits 2" "$rc" "2"
+bash "$OWE" close --bucket "$SP" --id o2 --superseded-by o1 >/dev/null 2>&1; rc=$?
+check "12245 an older open row cannot supersede a newer one" "$rc" "2"
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 --key TEST-1 >/dev/null 2>&1; rc=$?
+check "12245 --superseded-by with --key exits 2" "$rc" "2"
+for conflict in "--key" "--proof-result" "--proof-artifact" "--ticket"; do
+    for conflict_value in "" "TEST-1"; do
+        bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 "$conflict" "$conflict_value" >/dev/null 2>&1; rc=$?
+        check "12245 --superseded-by with $conflict '$conflict_value' exits 2" "$rc" "2"
+    done
+done
+bash "$OWE" close --bucket "$SP" --id o9 --superseded-by o10 >/dev/null 2>&1; rc=$?
+check "12245 superseding an unknown row exits 1" "$rc" "1"
+bash "$OWE" close --bucket "$SP" --id o5 --superseded-by o6 >/dev/null 2>&1; rc=$?
+check "12245 superseding an already closed row exits 1" "$rc" "1"
+check "12245 refused supersedes append nothing" "$(cat "$SPF")" "$before"
+check "12245 the old row is still open after the refusals" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
+
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a same-key same-kind supersede exits 0" "$rc" "0"
+check "12245 the old row leaves list" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o2 o3 o4 "
+check "12245 the superseding row stays open on its key" "$(bash "$OWE" list --bucket "$SP" | grep '^o2' | cut -f1,4)" "$(printf 'o2\tTEST-1')"
+check "12245 the close row links the superseding row" "$(tail -n 1 "$SPF" | jq -r '[.op, .ref, .superseded_by, .key] | join(" ")')" "close o1 o2 TEST-1"
+check "12245 list --json shows the link" "$(bash "$OWE" list --bucket "$SP" --all --json | jq -r '.[] | select(.id == "o1") | [.closed, .superseded_by] | join(" ")')" "true o2"
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 superseding a row twice exits 1" "$rc" "1"
+check "12245 the superseding row is still open at the end" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | grep -c '^o2$')" "1"
+
+SR="$WORK/supersede-role"; mkdir -p "$SR"
+SRF="$SR/owed.jsonl"
+vp='{"actor":"chief","action":"validate-proof","validation":"pending"}'
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate one' --metadata "$vp" >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'validate two' --metadata "$vp" >/dev/null || exit 1
+bash "$OWE" add --bucket "$SR" --chief Z --kind proof --key TEST-1 --text 'live proof again' >/dev/null || exit 1
+before="$(cat "$SRF")"
+bash "$OWE" close --bucket "$SR" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a validate-proof row cannot supersede a live proof row" "$rc" "2"
+bash "$OWE" close --bucket "$SR" --id o2 --superseded-by o4 >/dev/null 2>&1; rc=$?
+check "12245 a live proof row cannot supersede a validate-proof row" "$rc" "2"
+check "12245 refused role mismatches append nothing" "$(cat "$SRF")" "$before"
+bash "$OWE" close --bucket "$SR" --id o2 --superseded-by o3 >/dev/null 2>&1; rc=$?
+check "12245 a validate-proof row can supersede a validate-proof row" "$rc" "0"
+bash "$OWE" close --bucket "$SR" --id o1 --superseded-by o4 >/dev/null 2>&1; rc=$?
+check "12245 a live proof row can supersede a live proof row" "$rc" "0"
+check "12245 the newer rows of both roles stay open" "$(bash "$OWE" list --bucket "$SR" | cut -f1 | tr '\n' ' ')" "o3 o4 "
+
+SA="$WORK/supersede-actor"; mkdir -p "$SA"
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'proof actor' --metadata '{"actor":"proof"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'worker actor' --metadata '{"actor":"worker"}' >/dev/null || exit 1
+bash "$OWE" add --bucket "$SA" --chief Z --kind step --key TEST-1 --text 'worker action' --metadata '{"actor":"worker","action":"next-step"}' >/dev/null || exit 1
+bash "$OWE" close --bucket "$SA" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a row with another actor cannot supersede it" "$rc" "2"
+bash "$OWE" close --bucket "$SA" --id o2 --superseded-by o3 >/dev/null 2>&1; rc=$?
+check "12245 a row with another action and the same actor cannot supersede it" "$rc" "2"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"
