@@ -121,7 +121,7 @@ test("cost route table: an unknown row is drawn as unknown, never as no drift", 
 test("cost route table: a launch with no ask is drawn as not asked, never as no drift", () => {
   const html = renderCost(routeModel({ noRoute: 2, lines: [line({ id: "none:brief-drafter", name: "No route: brief-drafter", asked: "not asked", drift: 0, unknown: 0 })] }), {});
   const row = html.match(/<tr[^>]*>(?:(?!<\/tr>).)*No route: brief-drafter(?:(?!<\/tr>).)*<\/tr>/s)![0];
-  expect(row).toContain("not asked</td>");
+  expect(row).toContain('<td class="n mute">not asked</td>');
   expect(row).not.toContain("no drift");
 });
 
