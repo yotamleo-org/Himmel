@@ -164,7 +164,15 @@ expect_eq "retention keeps exactly N stamped backups" "$nkept" 3
 expect_ok "retention keeps the newest backup" test -e "$RT/settings.json.bak.20260107T000000Z"
 expect_fail "retention prunes the oldest backup" test -e "$RT/settings.json.bak.20260101T000000Z"
 expect_ok "retention leaves non-matching files alone" test -e "$RT/settings.json.bak.notastamp"
-expect_rc "bad T3_PI_MAX_BACKUPS is refused" 2 env T3_PI_MAX_BACKUPS=0 bash "$GEN" --settings-file "$RT/settings.json"
+for badn in 0 00 007 123456 x; do
+    expect_rc "bad T3_PI_MAX_BACKUPS '$badn' is refused" 2 env T3_PI_MAX_BACKUPS="$badn" bash "$GEN" --settings-file "$RT/settings.json"
+done
+: > "$RT/settings.json.bak.1xT2Z"
+ln -s "$RT/settings.json" "$RT/settings.json.bak.20250101T000000Z"
+printf '{"providerInstances":{"x":{"driver":"cursor"}}}' > "$RT/settings.json"
+expect_ok "retention: changing run with N=1" env T3_PI_MAX_BACKUPS=1 bash "$GEN" --apply --settings-file "$RT/settings.json"
+expect_ok "retention leaves a malformed stamp alone" test -e "$RT/settings.json.bak.1xT2Z"
+expect_ok "retention leaves a stamp-shaped symlink alone" test -L "$RT/settings.json.bak.20250101T000000Z"
 
 expect_ok "empty-resolving profile gets the deny-only instance, rc 0" env T3_PI_PROFILES="alpha,ghost" bash "$GEN" --settings-file "$S"
 expect_fail "resolver failure refused" env T3_PI_PROFILES="alpha,broken" bash "$GEN" --settings-file "$S"

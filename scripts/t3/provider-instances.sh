@@ -71,7 +71,7 @@ done
 [ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
 MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
-case "$MAX_BAK" in ''|*[!0-9]*|0) die 2 "T3_PI_MAX_BACKUPS must be a positive integer (got '$MAX_BAK')" ;; esac
+case "$MAX_BAK" in ''|*[!0-9]*|0|0[0-9]*|[0-9][0-9][0-9][0-9][0-9]*) die 2 "T3_PI_MAX_BACKUPS must be a positive integer (got '$MAX_BAK')" ;; esac
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$FILE" >/dev/null 2>&1 \
     || die 2 "settings file is not a JSON object with an object providerInstances (left untouched): $FILE"
@@ -311,7 +311,7 @@ if [ "$MODE" = apply ] && ! cmp -s "$WORK/before.json" "$WORK/after.json"; then
     fi
     OLD=()
     for old in "$FILE".bak.*; do
-        case "${old#"$FILE".bak.}" in [0-9]*T[0-9]*Z) ;; *) continue ;; esac
+        case "${old#"$FILE".bak.}" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z) ;; *) continue ;; esac
         [ -f "$old" ] && [ ! -L "$old" ] && OLD+=("$old")
     done
     i=0
