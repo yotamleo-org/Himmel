@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Usage: bash scripts/ci/test-ci-gate.sh
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
