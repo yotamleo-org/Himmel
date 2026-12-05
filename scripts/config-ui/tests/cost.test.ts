@@ -2,7 +2,7 @@
 // phase row opening to the parts it is made of. A part no record splits says "not countable yet"; it never gets a number.
 import { test, expect, afterEach } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -231,7 +231,7 @@ test("cost: before the first read lands the page says loading, and after a faile
 });
 
 const T3_DAY = "2026-11-24";
-type T3Turn = { thread: string; driver: string; model?: string; session?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
+type T3Turn = { thread: string; driver: string; model?: string; session?: string; native?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
 function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: string; env: Record<string, string | undefined> } {
   const dir = mkdtempSync(join(tmpdir(), "cost-t3-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -251,7 +251,8 @@ function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: st
   turns.forEach((t, i) => {
     const pt = `pt-${i}`, sess = `ps-${i}`;
     db.run("INSERT INTO orchestration_v2_projection_provider_sessions VALUES (?,?,?,?,?,?,?)", [sess, t.thread, t.driver, "ok", t.session ?? null, "t", "{}"]);
-    db.run("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?,?,?,?,?)", [pt, t.thread, null, t.driver, sess, "ok", 1, 1, "t", "{}"]);
+    db.run("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?,?,?,?,?)", [pt, t.thread, null, t.driver, sess, "ok", 1, 1, "t",
+      JSON.stringify(t.native ? { nativeThreadRef: { driver: t.driver, nativeId: t.native } } : {})]);
     const payload = { id: `turn-${i}`, nativeTurnRef: { driver: t.driver }, ...(t.model ? { model: t.model } : {}), ...(t.usage ? { turnTokenUsage: t.usage } : {}), ...(t.live ? { tokenUsage: t.live } : {}) };
     db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?,?,?,?,?)", [`turn-${i}`, t.thread, pt, "n", null, i, "completed", t.at, t.at, JSON.stringify(payload)]);
   });
@@ -266,14 +267,14 @@ const use = (inputTokens: number, cachedInputTokens: number, cacheCreationTokens
   ({ usageScope: "main_agent", usageStatus: "complete", inputTokens, cachedInputTokens, cacheCreationTokens, outputTokens, reasoningTokens: 0, hasSubagents: false });
 const UNAVAILABLE = { usageScope: "main_agent", usageStatus: "unavailable", hasSubagents: false };
 const T3_TURNS: T3Turn[] = [
-  { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(1_000_000, 800_000, 100_000, 10_000), live: { promptCacheTtlMs: 3_600_000 } },
-  { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+  { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(1_000_000, 800_000, 100_000, 10_000), live: { promptCacheTtlMs: 3_600_000 } },
+  { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
   { thread: "th-codex", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T12:00:00.000Z`, usage: use(500_000, 400_000, 0, 20_000) },
   { thread: "th-agy", driver: "antigravity", at: `${T3_DAY}T13:00:00.000Z`, usage: use(1_000_000, 900_000, 0, 10_000) },
   { thread: "th-cursor", driver: "cursor", at: `${T3_DAY}T14:00:00.000Z`, usage: use(200_000, 100_000, 0, 2_000) },
   { thread: "th-grok", driver: "grok", at: `${T3_DAY}T15:00:00.000Z`, usage: UNAVAILABLE },
   { thread: "th-acp", driver: "acpRegistry", at: `${T3_DAY}T16:00:00.000Z`, usage: UNAVAILABLE },
-  { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
+  { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
 ];
 const T3_TITLES = { "th-claude": "Build ACME-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
 
@@ -351,7 +352,7 @@ test("cost: a provider that reports no usage shows no token numbers, not measure
 test("cost: a Claude session in both the phase table and T3's store has its dollars in the phase table only, and T3 shows its tokens", () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
   const store = env.HIMMEL_USAGE_STORE!;
-  writeFileSync(join(store, "records.jsonl"), JSON.stringify(row({ session: "1eecca75", phase: "build", usd: 5.5, day: T3_DAY, mark: "counted" })) + "\n");
+  writeFileSync(join(store, "records.jsonl"), JSON.stringify(row({ session: "p1", phase: "build", usd: 5.5, day: T3_DAY, mark: "counted" })) + "\n");
   const m = readCost(env, T3_DAY);
   const claude = m.t3!.providers.find((p) => p.id === "claudeAgent")!;
   expect(m.usd).toBe(5.5);
@@ -361,6 +362,28 @@ test("cost: a Claude session in both the phase table and T3's store has its doll
   const html = renderCost(m, { open: [] });
   expect(html.match(/<tr><td>Claude<\/td>.*?<\/tr>/)![0]).toContain("in the phase table");
   expect(html).toContain("$5.5");
+});
+
+test("cost: T3 Claude turns are matched to the phase table by session, so a session the table lacks is priced on the T3 card and a session in both shows tokens only", () => {
+  const turns: T3Turn[] = [
+    { thread: "th-in", driver: "claudeAgent", native: "sess-in-phase", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(1_000_000, 800_000, 100_000, 10_000) },
+    { thread: "th-out", driver: "claudeAgent", native: "sess-not-in-phase", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+  ];
+  const { env } = makeT3Home(turns, { "th-in": "In the phase table", "th-out": "Missing from the phase table" });
+  writeFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), JSON.stringify(row({ session: "sess-in-phase", phase: "build", usd: 5.5, day: T3_DAY, mark: "counted" })) + "\n");
+  const m = readCost(env, T3_DAY);
+  const byName = (n: string) => m.t3!.threads.find((t) => t.name === n)!;
+  expect(byName("In the phase table")).toMatchObject({ usd: null, mark: "inphase", in: 100_000, out: 10_000 });
+  expect(byName("Missing from the phase table")).toMatchObject({ mark: "counted", turns: 1 });
+  expect(byName("Missing from the phase table").usd).toBeGreaterThan(0);
+  expect(m.t3!.usd).toBe(byName("Missing from the phase table").usd);
+  expect(m.t3!.mark).toBe("counted");
+  expect(m.t3!.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ mark: "counted", turns: 2 });
+});
+
+test("cost: the in-phase-table mark has its own pill style", () => {
+  const css = readFileSync(join(import.meta.dir, "..", "public", "app.css"), "utf8");
+  expect(css).toMatch(/\.tbl\.ph \.mk\.inphase\{[^}]*border:[^}]*\}/);
 });
 
 test("cost: with no phase table behind it, T3's Claude turns are priced on the T3 card, never dropped from both", () => {
