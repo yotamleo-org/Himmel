@@ -66,10 +66,10 @@ case "$PROVIDER:$MODEL" in
         (!kinds("allowed_kinds") || kinds("allowed_kinds").includes("judge")) &&
         (effort ? [effort] : entry.efforts ?? []).some((e) => effectiveJudgeClass(lane, model, e));
       process.exit(ranked ? 0 : 1);
-    ' "$LANES_PROVIDER" "$MODEL" "$EFFORT" "$REPO/scripts/lib/judge-calibration.mjs" 2>/dev/null ||
+    ' "$LANES_PROVIDER" "$MODEL" "$EFFORT" "$REPO/scripts/lib/judge-calibration.mjs" ||
       usage "--model $MODEL is not a judgment-tier model: scripts/lanes/lanes.json does not rank it as a judge"
     ;;
-  *) usage "--model must be a judgment-tier model (opus or sonnet, or a gpt or gemini model lanes.json ranks as a judge), got '$MODEL'" ;;
+  *) usage "--model must be a judgment-tier model (opus or sonnet, or gpt-6.2-sol or gemini-4-carbon when lanes.json ranks it as a judge), got '$MODEL'" ;;
 esac
 case "$MODEL" in *[!A-Za-z0-9._:/@-]*) usage "--model has characters outside [A-Za-z0-9._:/@-]" ;; esac
 case "$BUDGET" in ''|*[!0-9.]*|*.*.*|.*|*.) usage "--max-budget-usd must be a decimal number" ;; esac
