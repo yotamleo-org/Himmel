@@ -14,6 +14,10 @@
 #              LAUNCH_PREFLIGHT_JIRA_DONE <KEY> exits 0 (a command that tells whether the Jira statusCategory is Done).
 #   ROUTE      policy alignment: scripts/lanes/route.mjs verify (routing-table.json) disagrees with --model/--effort for the brief's kind
 #              (needs --model); the refusal prints the table's configured route. Nothing is rerouted on its own.
+#   BANK       a Codex launch (--instance maps to codex-t3) while the Codex weekly bank is at or above the funded threshold (USED percent).
+#              `PREFLIGHT BANK reroute lane=<lane> model=<model> ...` when the route table's own route for the brief is another lane that is
+#              not spent (relaunch with that model on the provider that serves it); otherwise `PREFLIGHT BANK defer until=<reset> ...`.
+#              An unreadable bank prints `PREFLIGHT WARN BANK unknown reason="..."` and does not block. A Codex launch needs --instance.
 # The kind defaults to the brief's first `ROUTE: <kind>` line. Prints `PREFLIGHT OK` on a pass.
 # early-exit: reads a JSON array (file or stdin) of {threadId, title, status, itemCount, commitCount, pullRequests, ticket, runId,
 #   triggerSource} and prints `EARLY-EXIT <threadId> items=<n> <title>` for each completed thread with <=6 items, no commit and no
@@ -23,7 +27,7 @@
 #   not printed and makes the command exit 2.
 # rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage, unreadable input or a flagged record with bad ids.
 # Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh),
-#   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_NO_FETCH=1.
+#   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_BANK_VALUE (codex-bank-value.mjs), LAUNCH_PREFLIGHT_NO_FETCH=1.
 # Platform: bash 3.2+, git, node, jq (early-exit, Depends on and the route diagnostic), gh (Depends on).
 set -u
 
@@ -31,6 +35,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd "$HERE/../.." && pwd -P)"
 LINT="${LAUNCH_PREFLIGHT_LINT:-$ROOT/scripts/handover/chief-kit/brief-lint.sh}"
 ROUTE="${LAUNCH_PREFLIGHT_ROUTE:-$ROOT/scripts/lanes/route.mjs}"
+BANK_VALUE="${LAUNCH_PREFLIGHT_BANK_VALUE:-$ROOT/scripts/lanes/codex-bank-value.mjs}"
 GH="${LAUNCH_PREFLIGHT_GH:-gh}"
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh"
@@ -146,6 +151,41 @@ check_route() {
     refuse R "ROUTE $kind: ${detail:-route.mjs verify refused the launch}"
 }
 
+bank_route() {
+    local brief="$1" kind="$2" out rc=0
+    [ -n "$kind" ] || return 1
+    out="$(HIMMEL_ROUTE_LEDGER=/dev/null node "$ROUTE" verify --brief "$brief" --kind "$kind" --role t3 2>/dev/null)" || rc=$?
+    [ "$rc" -eq 0 ] || return 1
+    printf '%s' "$out" | jq -er 'select(.ok == true and (.route.refusal // null) == null and ((.route.lane // "") | . != "" and . != "codex-t3") and (.route.bank // "") != "spent" and (.route.model // "") != "") | "lane=\(.route.lane) model=\(.route.model)"' 2>/dev/null
+}
+
+check_bank() {
+    local brief="$1" instance="$2" kind="$3" value threshold used until reason target lane over
+    [ -n "$instance" ] || return 0
+    lane="$(node "$BANK_VALUE" --lane-of "$instance" 2>/dev/null)" || { echo "PREFLIGHT WARN BANK unknown reason=\"codex bank reader failed\"" >&2; return 0; }
+    [ "$lane" = codex-t3 ] || return 0
+    value="$(node "$BANK_VALUE" 2>/dev/null)" || value=""
+    if [ "$(printf '%s' "$value" | jq -r '.state // empty' 2>/dev/null)" != measured ]; then
+        reason="$(printf '%s' "$value" | jq -r '.reason // empty' 2>/dev/null)"
+        echo "PREFLIGHT WARN BANK unknown reason=\"${reason:-codex bank reader printed no value}\"" >&2
+        return 0
+    fi
+    threshold="$(node "$BANK_VALUE" --threshold 2>/dev/null)" || threshold=""
+    used="$(printf '%s' "$value" | jq -r '.used_percent')"
+    until="$(printf '%s' "$value" | jq -r '.resets_at')"
+    over="$(jq -n --argjson u "$used" --argjson t "${threshold:-null}" 'if ($t | type) == "number" then $u >= $t else "bad" end' 2>/dev/null)" || over=""
+    case "$over" in
+        true) ;;
+        false) return 0 ;;
+        *) echo "PREFLIGHT WARN BANK unknown reason=\"codex bank threshold unreadable\"" >&2; return 0 ;;
+    esac
+    if target="$(bank_route "$brief" "$kind")"; then
+        refuse B "BANK reroute $target used_percent=$used threshold=$threshold"
+    else
+        refuse B "BANK defer until=$until used_percent=$used threshold=$threshold"
+    fi
+}
+
 verb="${1:-}"
 [ "$#" -gt 0 ] || usage
 shift
@@ -182,6 +222,8 @@ done
 check_lint "$brief" "$profile"
 check_prereqs "$brief" "$repo"
 check_route "$brief" "$model" "$effort" "$instance" "$kind"
+[ -n "$kind" ] || kind="$(sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$brief" | sed -n 1p)"
+check_bank "$brief" "$instance" "$kind"
 
 [ -z "$FAILS" ] || exit 1
 echo "PREFLIGHT OK"

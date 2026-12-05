@@ -1,0 +1,259 @@
+docs/internals/enforcement.md	## Pre-commit Enforcement		2	27	cf64e5bcfa36	.pre-commit-config.yaml; scripts/hooks/test-*.sh
+docs/internals/enforcement.md		Stages wired (a selection; `.pre-commit-config.yaml` holds t	2	75	392a1f8f69d2	.pre-commit-config.yaml; scripts/hooks/test-*.sh
+docs/internals/enforcement.md	- **Headless-gemini gate (pre-commit):** no-headless-gemini	  `	40	2632	fe98e01ebfa2	.pre-commit-config.yaml hookspath-misconfig, artifact-leakage, graph-artifact-branch, .pre-commit-config.yaml no-headless-gemini; check-no-headless-gemini is_ex
+docs/internals/enforcement.md	### Gates execute working-tree tooling — and the CI backstop		7	374	9cc5fd95b4a9	scripts/hooks/check-agents-md-fresh.sh; CI doc-invariants job
+docs/internals/enforcement.md	These checks are covered by `scripts/hooks/test-ci-doc-invar	point: it fails the moment someone simplifies the staging st	6	470	babe2304ff7c	scripts/hooks/test-ci-doc-invariants.sh
+docs/internals/enforcement.md	### Pre-commit gates and their CI copy	| `telegram-fork-drift` | local by nature: it compares the p	16	2672	01d7c816558f	.github/workflows ci lint job; scripts/ci/test-ci-lint-tree-gates.sh
+docs/internals/enforcement.md	### Pre-push gate delivery — push from the branch's OWN work	`PUSH_FOREIGN_REF_OK=1 git push …` (a per-command prefix rea	22	1662	1ef5fc9cd957	scripts/hooks/check-cr-before-push.sh; install-cr-pre-push-legacy.sh
+docs/internals/enforcement.md	Spec: `scripts/hooks/test-install-cr-pre-push-legacy.sh`,	`scripts/hooks/test-check-cr-before-push.sh`.	2	104	3af5ef3be569	scripts/hooks/check-cr-before-push.sh; install-cr-pre-push-legacy.sh
+docs/internals/enforcement.md	### `check-main-ref-transaction.sh` — main-branch reference-		16	970	d033aaee311f	scripts/hooks/check-main-ref-transaction.sh
+docs/internals/enforcement.md	Installation: `.git/hooks/` is untracked, so the tracked scr	  only; it does not enumerate siblings.	30	2107	01487d9e315c	scripts/hooks/install-main-ref-transaction.sh
+docs/internals/enforcement.md	C32 verifies the resolved hook is present-with-marker, execu	about sibling worktrees.	10	701	678a255261d8	scripts/himmel-doctor.sh C32
+docs/internals/enforcement.md	Escape: `MAIN_REF_TRANSACTION_OK=1` as an ordinary PER-COMMA	Spec: `scripts/hooks/test-check-main-ref-transaction.sh`.	17	966	b0c1d056c5eb	scripts/hooks/check-main-ref-transaction.sh; .single-writer
+docs/internals/enforcement.md	## Prompt-stage Hooks (wired in NEITHER lane)	below.)	16	960	f62f2bac368f	.claude/settings.json; .codex/hooks.json
+docs/internals/enforcement.md	### `block-pr-check-args.sh` — `/pr-check` no-argument fence	```	30	1580	e825eb56c236	scripts/hooks/block-pr-check-args.sh
+docs/internals/enforcement.md	**Event-schema note for the next hook author (verified again	leading slash).	8	528	efc790fa072e	scripts/hooks/block-pr-check-args.sh
+docs/internals/enforcement.md	## Claude PreToolUse Hooks	[`egress-matrix.md`](egress-matrix.md).	48	3127	53dc8d410b3b	.claude/settings.json PreToolUse; marketplace himmel-ops hooks.json
+docs/internals/enforcement.md	Alternative: comment the hook stanza in `.claude/settings.js	it, comment its stanza.)	3	166	f89d596c21c9	.claude/settings.json
+docs/internals/enforcement.md	### `orchestrator-inline-guard.sh` — inline implementation b	  `deny-fork`, `override`, `allow-no-branch`, `allow-default	27	2053	937212cc9739	scripts/hooks/orchestrator-inline-guard.sh
+docs/internals/enforcement.md	Every unresolvable input (no `jq`, no repo, no branch) allow	worktree; a deny needs the recorded state file, or a fork, a	3	243	925dc8c0c3bb	scripts/hooks/orchestrator-inline-guard.sh
+docs/internals/enforcement.md	### Hook timeout policy + latency SLO		2	39	a19d5cc6e0cd	.claude/settings.json; marketplace/plugins/himmel-ops/hooks/hooks.json timeout fields
+docs/internals/enforcement.md		fail-open. See the dispatcher section below.	14	901	11a211ab608a	.claude/settings.json; marketplace/plugins/himmel-ops/hooks/hooks.json timeout fields
+docs/internals/enforcement.md	The tier follows what the hook **waits on**, not what it ult	`wire-hook-bash.mjs`, which splices new SessionStart sibling	15	1046	7a3f1d89faa7	.claude/settings.json hook timeouts
+docs/internals/enforcement.md	### Claude PreToolUse dispatcher	unchanged; only the launcher's own process count falls.	11	663	3a077861649f	scripts/hooks/run-hook-with-bash.js --chain
+docs/internals/enforcement.md	- **Matchers are disjoint** — `Bash`, `	  outright (exit 2), before any member runs — never a prefix	9	705	4e59ac88208c	.claude/settings.json matchers; wire-hook-bash.mjs EXPECTED_SCRIPT_ORDER, scripts/hooks/run-hook-with-bash.js
+docs/internals/enforcement.md	  (R5 in `run-hook-with-bash.test.mjs` keeps the two equal):	  killed mid-chain with the tail skipped silently.	48	3562	2aa6670516f0	run-hook-with-bash.js --entry-timeout-s; .claude/settings.json, scripts/hooks/run-hook-with-bash.js memberTimeoutMs, MUST_RUN_CHAIN_MEMBERS
+docs/internals/enforcement.md	**Per-tool spawn inventory.** Counted from `.claude/settings	highest-frequency tools, which is why pricing targets those.	19	931	ce346a89097b	.claude/settings.json; scripts/hooks/bench-hook-stack.mjs
+docs/internals/enforcement.md	The gotcha: **`graphify install` re-adds the stock entries**	`.claude/settings.json` for the counts.	8	555	c4ad81533454	scripts/lib/graphify-bin.sh price-hooks
+docs/internals/enforcement.md	The bench spawns hooks through `run-hook-with-bash.js`'s `re	the session actually runs — or hang.	4	272	29174197b0de	scripts/hooks/run-hook-with-bash.js resolveBash
+docs/internals/enforcement.md	**Re-benchmark** (report-only, exits 0 — warn-only, not a ga	the list when a new client shows up.	37	2445	ea19851c5742	scripts/hooks/bench-hook-stack.mjs SKIP list
+docs/internals/enforcement.md	Read the `STATUS` column: `warn:failed` means a run spawn-fa	sluggish, and update the tiers above if the shape moved.	11	794	145435d0cfd7	scripts/hooks/bench-hook-stack.mjs
+docs/internals/enforcement.md	The invariant is structurally pinned, not prose-enforced:	to both files.	6	360	00fc141aed79	.pre-commit-config.yaml node suites
+docs/internals/enforcement.md	### `run-node.sh` / `resolve-node.sh` — dash silent-no-op cl	non-bash-POSIX-shell control.	14	907	9b06b901e8af	scripts/lib/run-node.sh; resolve-node.sh
+docs/internals/enforcement.md	The third member of the class was the first where the	no twin change.	33	1896	9beb22f4b70c	scripts/hooks/wire-hook-bash.mjs; wire-plugin-hook-bash.mjs; run-node.sh
+docs/internals/enforcement.md	### SessionStart chaining — `--chain --lifecycle`		19	1248	40e60f0806e9	run-hook-with-bash.js --lifecycle
+docs/internals/enforcement.md	**Inverted contract vs the block-* hooks:**	  defeat `block-read-secrets` (it exits 2 on a secret read;	8	547	52c0d5130163	scripts/hooks/auto-approve-safe-bash.sh
+docs/internals/enforcement.md	**Auto-approved iff ALL hold:** no command/process substitut	above was unreachable in practice.	23	1610	87b9620e1aa7	scripts/hooks/auto-approve-safe-bash.sh
+docs/internals/enforcement.md	**Second exception — one `queue-lock.sh` lock verb:**	  Linux-only tested — the cases simulate the spelling; Git B	40	2781	e2905416ee82	scripts/hooks/auto-approve-safe-bash.sh ql_abs_path
+docs/internals/enforcement.md	**Third exception — `/pr-check` step 3.6's `impacted-suites.	  range is not accepted.	25	1735	9ceecc3b9994	scripts/hooks/auto-approve-safe-bash.sh
+docs/internals/enforcement.md	It fails toward a prompt, never toward approval. Spec:	`scripts/hooks/test-auto-approve-safe-bash.sh`.	2	103	d7e0872a62d3	scripts/hooks/test-auto-approve-safe-bash.sh
+docs/internals/enforcement.md	### `check-cr-marker-on-pr-create.sh` — review-owed marker-p	Spec: `scripts/hooks/test-check-cr-marker-on-pr-create.sh`.	49	3441	4e4d4df2b974	scripts/hooks/check-cr-marker-on-pr-create.sh, scripts/hooks/check-cr-marker-on-pr-create.sh; scripts/cr/clear-review-marker.sh
+docs/internals/enforcement.md	**Arming a repo** (lean-invoke; nothing auto-installs into a	it. The installer never runs `git config` on the target.	23	1301	b84ecd4cd34b	scripts/cr/install-cr-gate.sh
+docs/internals/enforcement.md	**Reviewing:** `/pr-check` takes no argument, ever (operator	When the cwd is not a himmel checkout, the runbook's 0a-adop	4	309	4f8945f31ef7	pr-check-context.sh; cr_trigger_repo_armed
+docs/internals/enforcement.md	`repo=… branch=… base=… head=…` line so the transcript recor	predicate and its call site.	16	1118	0a1826fe3885	pr-check-context.sh; cr_trigger_repo_armed
+docs/internals/enforcement.md	**When `core.hooksPath` points outside the repo.** The insta	  or a machine-wide hook on anyone's behalf.	17	1183	bc8c7ccc943a	scripts/cr/install-cr-gate.sh
+docs/internals/enforcement.md	**Fork-to-upstream PRs remain gated.** When `gh pr create --	missing-origin case with a marker.	6	417	67ec5340baff	check-cr-marker-on-pr-create.sh Test 14
+docs/internals/enforcement.md	### CR ledger amends — only a signed adjudication lowers a f	`chief-kit/test-cr-disposition.sh`.	46	2400	0f602dc3d03a	scripts/cr/ledger-append.sh; ledger-amend-auth.js
+docs/internals/enforcement.md	### Cross-family review and signed lineage	to DeepSeek, Alibaba, Zhipu, Moonshot, Meta and Mistral, res	37	2351	4f66100484da	scripts/lib/model-family.cjs; CR_IMPL_FAMILY_SINCE
+docs/internals/enforcement.md		  `merge-on-green.sh` do not read core-check, so a PR alread	29	1641	5acdf0f9b25b	scripts/jira/src/release/core.ts SPEC_GATED_KINDS
+docs/internals/enforcement.md		`scripts/jira/src/release/fixtures/bypass-needs-spec.line`.	5	256	47efc84587f1	scripts/jira/src/release/core.ts SPEC_GATED_KINDS
+docs/internals/enforcement.md	**Blocks iff BOTH hold:** the command invokes the Jira CLI w	Spec: `scripts/hooks/test-block-jira-compound-write.sh` (100	32	2369	5c4c4958533a	scripts/hooks/block-jira-compound-write.sh
+docs/internals/enforcement.md	### `block-tail-pipe-on-gates.sh` — exit-code-swallowing pip	Spec: `scripts/hooks/test-block-tail-pipe-on-gates.sh`.	25	1685	fe617307a043	scripts/hooks/block-tail-pipe-on-gates.sh
+docs/internals/enforcement.md	### `block-edit-on-main.sh` — pre-edit guard	a marker in a parent repo cannot leak the opt-out onto a nes	21	1515	a36e64bb538c	scripts/hooks/block-edit-on-main.sh
+docs/internals/enforcement.md	Dependencies: `jq` plus either GNU `realpath -m` (Linux nati	(brew installs as `grealpath`; gnubin PATH exposes it as pla	5	390	41e9c5463cf1	scripts/hooks/block-edit-on-main.sh
+docs/internals/enforcement.md	### `block-write-into-main-checkout.sh` — Bash-mediated prim	Spec: `scripts/hooks/test-block-write-into-main-checkout.sh`	14	810	02a1dcfd182d	scripts/hooks/block-write-into-main-checkout.sh
+docs/internals/enforcement.md	**Git subcommands aimed at a protected checkout.** A git	a write fails closed.	50	2968	814f4790ed9f	block-write-into-main-checkout.sh, scripts/hooks/block-write-into-main-checkout.sh arm (g)
+docs/internals/enforcement.md	The chief's wrap flow is carved out by shape:	reasons about the SAME clause.	29	1896	39ccf4d17b11	block-write-into-main-checkout.sh
+docs/internals/enforcement.md	Before the verb match, quotes are dropped, backslash escapes	Bash/	7	506	c575b82791cd	block-write-into-main-checkout.sh
+docs/internals/enforcement.md	**Common-dir owner.** The TARGETS above resolve to the repo	`symbolic-ref` on any OTHER ref) is unaffected.	20	1451	be00a52b367e	_bwimc_git_check_common_owner
+docs/internals/enforcement.md	Two shapes narrow the `config`/`remote` check rather than wi	through a different verb) now trigger the check too.	19	1335	0aadef49e613	block-write-into-main-checkout.sh
+docs/internals/enforcement.md	A second adversarial round found five more issues in that ro	  leading dash, the same way `_bwimc_opt_scan`'s own `-t` ha	29	1953	2c4c94b6eaa8	block-write-into-main-checkout.sh
+docs/internals/enforcement.md	**Deliberately removed denies.** Three were removed as ONE r	primary still denies.	10	691	dae2718f0d0b	block-write-into-main-checkout.sh
+docs/internals/enforcement.md	Still-true limitations of this fence, unchanged by this PR (	treating it as a mode-flip would be a pure false positive.	11	813	2937d07b93ea	block-write-into-main-checkout.sh
+docs/internals/enforcement.md	### `block-edit-live-settings.sh` — live-settings write guar	differs from git-common-dir — always allowed there.	10	638	1e98b81f6181	scripts/hooks/block-edit-live-settings.sh
+docs/internals/enforcement.md	The **live harness registry** is fenced the same way: a file	edit unfences them.	11	674	3ee05b8f8811	scripts/hooks/block-edit-live-settings.sh; block-read-secrets.sh; scripts/harnesses/
+docs/internals/enforcement.md	**`env -S` text.** The Bash arm decodes GNU `env -S` escapes	deny live-settings writes by effect, not by command text.	15	1103	387c34d711b8	scripts/hooks/block-edit-live-settings.sh
+docs/internals/enforcement.md	**The Bash/	diff|show|log|status|blame`) that has no chaining, pipe or r	33	2425	e8e2b0f167a8	scripts/hooks/block-edit-live-settings.sh
+docs/internals/enforcement.md	**Three narrower checks, judged before the text rules above	every other `TOK=0` fallback in this file.	53	3912	d0bd1a99d4bf	scripts/hooks/block-edit-live-settings.sh canon()
+docs/internals/enforcement.md	**The Bash arm tokenizes.** A Bash command is split	the tar/unzip/checkout mode checks fail closed on it.	15	1080	594eb9ccb297	scripts/hooks/lib/shell-tokenize.sh
+docs/internals/enforcement.md	Word boundaries around the verbs and around `cd` are the **c	`$\\<newline>'` into `$'` before it reads words.	18	1202	fc72e6364846	scripts/hooks/block-edit-live-settings.sh
+docs/internals/enforcement.md	### `block-read-secrets.sh` — pre-read guard	Bypass: `READ_SECRETS_OK=1`.	14	815	7e9534c774e2	scripts/hooks/block-read-secrets.sh
+docs/internals/enforcement.md	**Environment dumps.** Two GitHub tokens	regression rows. The detection half is `detect-token-in-outp	16	1025	6c24df1a8c15	scripts/hooks/block-read-secrets.sh
+docs/internals/enforcement.md	**Intentionally NOT blocked:**		8	432	abcd58315a78	scripts/hooks/block-read-secrets.sh
+docs/internals/enforcement.md	**A quoted PATTERN is data, not a read target.** For the	quote check and can still false-block; the same recoveries a	23	1557	4b29194b55c4	scripts/hooks/block-read-secrets.sh
+docs/internals/enforcement.md	**A glued option value is scanned too.** The tokenizer above	`--file=.env`, not the secret).	20	1301	2daeac253f9c	glued_opt_secret()
+docs/internals/enforcement.md	**Nested shell bodies are re-scanned as command lines.** An	re-scanned: `eval 'cat .env'` is allowed, as it was before.	8	595	bfe6967620ed	scripts/hooks/block-read-secrets.sh
+docs/internals/enforcement.md	### `guard-memory-capture.sh` — auto-memory capture guard	noisy. The denies were the guard working on the path it can	18	1211	e6313af1bbc5	scripts/hooks/guard-memory-capture.sh MEMORY_LINE_CEIL
+docs/internals/enforcement.md	**The state check — `memory-index-state-notice.sh`.** A Sess	live in `test-guard-memory-capture.sh` (S/F/D/W/N cases).	18	1348	d008cb51b91c	scripts/hooks/memory-index-state-notice.sh
+docs/internals/enforcement.md	**Topic-file cap.** A Write, Edit or MultiEdit that leaves a	the cap.	22	1613	65209aca8ac2	scripts/hooks/guard-memory-capture.sh; memory-bash-line-check.sh
+docs/internals/enforcement.md	**Capture log.** Every row carries `session_id` (the payload	warn row omits them.	4	263	3ee507850ca6	scripts/hooks/guard-memory-capture.sh capture log
+docs/internals/enforcement.md		captures freely into topic files.	31	2106	ab52c8b3630e	scripts/hooks/guard-memory-capture.sh; simulate-memory-edit.js
+docs/internals/enforcement.md	Semantics: **deny = exit 2** with a retry contract on stderr	next-action nudge, not a pre-action steer).	18	1199	3e8cf6165f53	scripts/hooks/guard-memory-capture.sh
+docs/internals/enforcement.md	### `block-destructive-commands.sh` — deterministic destruct	and normal `git status`/`commit`/`push` are all allowed.	86	5983	53e9c0e43bd7	scripts/hooks/block-destructive-commands.sh
+docs/internals/enforcement.md	Deliberately NOT a general shell parser: quoted-payload wrap	session-sticky). Spec: `scripts/hooks/test-block-destructive	14	964	43e53433bbb1	scripts/hooks/block-destructive-commands.sh
+docs/internals/enforcement.md	### `check-hook-file-parse.sh` — write-time hook-file parse	guards that load it refuse while it does not load.	17	1008	730ccbded2c6	scripts/hooks/check-hook-file-parse.sh; scripts/lint/hook-parse-check.sh
+docs/internals/enforcement.md	Scope is deliberately narrow — at or below `scripts/hooks/`,	re-balance the file, it parses cleanly while `awk` receives	23	1607	a276ce4f0abc	scripts/hooks/check-hook-file-parse.sh
+docs/internals/enforcement.md	### `block-git-stash.sh` — shared-`refs/stash` guard		2	56	a4ffb51bb4e5	scripts/hooks/block-git-stash.sh
+docs/internals/enforcement.md	`block-destructive-commands.sh`, so `git -C <path> stash pop	shell, session-sticky). Spec: `scripts/hooks/test-block-git-	22	1549	6e8187625f31	scripts/hooks/block-git-stash.sh
+docs/internals/enforcement.md	COMMAND POSITION (the `block-git-stash.sh` grammar, widened	`scripts/hooks/test-block-bare-qmd-query.sh`.	16	1112	0db92a3a598a	scripts/hooks/block-bare-qmd-query.sh
+docs/internals/enforcement.md	Before a worker or preflight depends on qmd retrieval, run	`scripts/lib/test-qmd-key-probe.sh`.	10	699	67b8ea7bf857	scripts/lib/qmd-key-probe.sh
+docs/internals/enforcement.md	### `block-subagent-release-operator.sh`	the command.	18	1234	59a1c22e73d2	scripts/hooks/block-subagent-release-operator.sh
+docs/internals/enforcement.md	### `operatorFence` — the operator writer's process-tree fen	  a pid 1 whose `NSpid:` has more than one field.	31	1858	4fde5aa96d9f	scripts/jira/src/release/engine-core.ts operatorFence; fence-ancestry.ts
+docs/internals/enforcement.md	**The host reference** is `host-ns` at	`BRIDGE_ROOT` and `HOME` can both be set by the bridge's own	4	256	97c5b972bc52	scripts/telegram/poller.ts host-ns
+docs/internals/enforcement.md	Tests: `fence-ancestry.test.ts`, `engine.test.ts` (T1, T3),	refusal.	6	387	51650f9534d6	scripts/jira/src/release/fence-ancestry.test.ts; scripts/test-real-state-guard.sh
+docs/internals/enforcement.md	The match: the command is normalised (backslash-newline pair	a subagent.	48	3450	bf630e0a34ad	scripts/hooks/block-subagent-release-operator.sh
+docs/internals/enforcement.md	It is a security fence and fails CLOSED: no `jq` on `PATH` d	corpus shape.	8	575	e38caddbed4c	run-hook-with-bash.js MUST_RUN_CHAIN_MEMBERS
+docs/internals/enforcement.md	### `block-bank-lift-writes.sh` — operator-only weekly budge	  every later word.	84	6090	1d5b120b2168	scripts/hooks/block-bank-lift-writes.sh
+docs/internals/enforcement.md	- **Extraction options are allowlisted.** While extracting,	  second instead of a minute (the hook timed out on ~10k wor	74	5338	6d27ba870cb8	scripts/hooks/block-bank-lift-writes.sh
+docs/internals/enforcement.md	Name rule (chief ruling, applied before the rules above on e	`--title`). This overrides the ticket's original allowance f	16	1128	a62ff54e089b	scripts/hooks/block-bank-lift-writes.sh
+docs/internals/enforcement.md	— and there is deliberately no env bypass. A must-run chain	`scripts/hooks/test-block-bank-lift-writes.sh`.	4	218	3dc4a00956ad	scripts/hooks/block-bank-lift-writes.sh
+docs/internals/enforcement.md	### `guard-pr-check-literal.sh` — relative `scripts/cr/` gat	from any worker's worktree.	32	2018	7c74f887e8b7	scripts/hooks/guard-pr-check-literal.sh TARGETS
+docs/internals/enforcement.md	**What fires it.** The hook classifies by the script a comma	it into a no-op. Text classification has limits.	44	3286	c8f1d1142bf4	scripts/hooks/guard-pr-check-literal.sh
+docs/internals/enforcement.md	**Nested `env -S`.** The `env -S` split-string test also rea	a variable or read from stdin are not re-read.	7	517	32724426ee44	guard-pr-check-literal.sh
+docs/internals/enforcement.md	**Write-channel backstop.** Before any of the above,	redirect is `>&2`. A `>` inside quoted text counts too. So a	22	1336	91d6282eaca8	guard-pr-check-literal.sh
+docs/internals/enforcement.md	`append-results.sh` takes its text as an argument only, so a	that output.	12	793	3a0a40531b2d	guard-pr-check-literal.sh
+docs/internals/enforcement.md	**Command position and the dispatcher.** Before the text sca	for `go`, the set the guard holds them to), and a piped stdo	22	1686	c81fd97979be	guard-pr-check-literal.sh; chief-kit/himmel-gate.sh
+docs/internals/enforcement.md	The compare runs file by file on `<mode> <blob-id> <path>` l	`scripts/hooks/test-guard-pr-check-literal.sh`.	18	1100	68d1b98eb449	guard-pr-check-literal.sh
+docs/internals/enforcement.md	### `block-rogue-claude-schedule.sh` — raw scheduler-arm gua	`ROGUE_SCHEDULE_OK=1`.	11	616	d950f1865c51	scripts/hooks/block-rogue-claude-schedule.sh
+docs/internals/enforcement.md	### `block-chokepoint-env-prefix.sh` — sanctioned-script env	shell, session-sticky). Spec: `scripts/hooks/test-block-chok	97	7056	75fc9c2a2cef	block-chokepoint-env-prefix.sh arith_fold, segment_cmd, scripts/hooks/block-chokepoint-env-prefix.sh; scripts/chokepoints.json
+docs/internals/enforcement.md	**Text layer for detached and non-Linux launches.** The	`unshare -rm` + tmpfs is refused); genuine non-Linux stays h	42	3157	52f68a06b06d	block-chokepoint-env-prefix.sh raw_obfuscated; scripts/lib/chokepoint-seam-guard.sh
+docs/internals/enforcement.md	sanctioned-script path (`export "$n=1"`), a program word tha	`scripts/` anchor and its glob, and S2/S4.	2	120	08eec0fd15f8	block-chokepoint-env-prefix.sh raw_obfuscated; scripts/lib/chokepoint-seam-guard.sh
+docs/internals/enforcement.md	**Suite concurrency budget.** Test suites share a machine-wi	this hook, an accepted residual.	23	1637	93c4a6d72440	scripts/lib/suite-semaphore.sh HIMMEL_SUITE_SLOTS; quiet-run.sh
+docs/internals/enforcement.md	by hand. The hook reads the live PR (`gh pr view <n> [--repo	PreToolUse stanza for matcher `mcp__t3-code__unwatch_pull_re	12	949	dd37a4eb6e53	scripts/hooks/block-t3code-unwatch-open-pr.sh
+docs/internals/enforcement.md	### `guard-t3-thread-tools.sh` — T3 instances and chief titl	  has the route and its limits.	77	5787	80372184c0af	guard-t3-thread-tools.sh, guard-t3-thread-tools.sh; scripts/himmelctl/lib/bypass-flags.json; provider-instances.sh, scripts/hooks/guard-t3-thread-tools.sh
+docs/internals/enforcement.md	The two files these rules protect have their own fence in	under `~/.t3/worktrees/` stay ordinary worktrees.	15	1110	d16dd645c9d3	block-edit-live-settings.sh
+docs/internals/enforcement.md	A security fence: fails CLOSED on a missing `jq`, a payload	chain, which sends `mcp__t3_code__` and `mcp__t3_code_direct	9	804	518411ea0734	guard-t3-thread-tools.sh
+docs/internals/enforcement.md	### `require-quiet-run.sh` — bare test-suite bounce	test suite (`scripts/**/test-*.sh`, `scripts/ci/run-shell-te	4	202	405ae1b8f39e	scripts/hooks/require-quiet-run.sh
+docs/internals/enforcement.md	`block-graphify-egress.sh`; an advisory `additionalContext`	(launching shell, session-sticky). Spec: `scripts/hooks/test	21	1514	12009868971a	scripts/hooks/require-quiet-run.sh
+docs/internals/enforcement.md	A wait shape that never ends is also refused: `until ! pgrep	still fails closed.	17	1158	6ba50714568b	require-quiet-run.sh; scripts/quiet-run.sh
+docs/internals/enforcement.md	### `block-busy-loop.sh` — plugin sleepless busy-loop and st		32	1926	955989cca1f5	marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh
+docs/internals/enforcement.md	appends one JSONL row (`ts`, `session_id`, `decision`, `shap	`marketplace/plugins/himmel-ops/hooks/test-block-busy-loop.s	9	590	90d03be1886d	marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh
+docs/internals/enforcement.md	### `block-docker-privesc.sh` — root-equivalent container gu	the bypass). Spec: `scripts/hooks/test-block-docker-privesc.	31	1952	68c098d10373	scripts/hooks/block-docker-privesc.sh
+docs/internals/enforcement.md	### `block-merged-pr-commit.sh` — merged-PR branch commit gu	`scripts/hooks/test-block-merged-pr-commit.sh` (smoke suite)	25	1346	a21a18c74544	scripts/hooks/block-merged-pr-commit.sh; scripts/lib/branch-shipped.sh
+docs/internals/enforcement.md	### `block-unresolved-cr-merge.sh` — CodeRabbit merge-remark	real `gh pr merge` failure's code 4).	17	1111	92f397497d3f	scripts/lib/review-merge-gate.sh cr_merge_gate; scripts/handover/pr-merge.sh
+docs/internals/enforcement.md	Every GitHub read the hook makes, its own PR lookup and the	with its whole process tree, and the merge is refused.	6	435	847b44c0816f	scripts/lib/gh-read.sh
+docs/internals/enforcement.md	**On Bitbucket Cloud** `pr-merge.sh` runs `bb_forge_cr_gate`	`CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` in the launchi	13	1066	0ae6b3ff5c80	scripts/lib/forge-bitbucket.sh bb_forge_cr_gate
+docs/internals/enforcement.md	`merge` word, or `gh api` / `gh alias` followed by any merge	`review-merge-gate.sh` into a scratch tree must copy its hel	43	3372	ec0f7dc328b8	scripts/hooks/block-unresolved-cr-merge.sh
+docs/internals/enforcement.md	**Six residuals closed, by ONE deny rule rather than parsing	503'd `/commits/<sha>/statuses` on 2026-07-17).	46	3716	c2fa5282e680	scripts/hooks/block-unresolved-cr-merge.sh
+docs/internals/enforcement.md	**Chief GO gate — runs THIRD, after the CR and CI	worker" or "what a GO binds".	29	2142	c609e3830a7f	scripts/lib/go-gate.sh
+docs/internals/enforcement.md	`go.sh` itself refuses to write a GO for a head nobody revie	the branch's PR/branch and lets any NO-GO for the new head b	41	3173	da39d4284ce3	scripts/lib/go-gate.sh
+docs/internals/enforcement.md	**Overrides:** `CR_APP=1` arms without the config (shallow C	Disarming CodeRabbit never turns a real finding green.	10	640	2e23101c4547	scripts/lib/coderabbit-available.sh
+docs/internals/enforcement.md	Any unreadable, erroring, sentinel-less **or truncated** cla	outside-diff body finding all still block.	9	698	8ded400b9c9c	scripts/test-check-ci.sh
+docs/internals/enforcement.md	**Cross-repo:** the probe describes the local clone, so `cr_	a quoted `--repo` would silently disable the gate.	5	376	1c7df1fb267e	scripts/lib/review-merge-gate.sh
+docs/internals/enforcement.md	**Bypass:** `CR_MERGE_GATE_OK=1` set in the shell that LAUNC	repo-scoped `himmel.coderabbit` config → **default: disarmed	6	444	3f24811fb11f	scripts/hooks/block-unresolved-cr-merge.sh
+docs/internals/enforcement.md	**Delivery:** shipped via the **himmel-ops plugin `hooks.jso	`scripts/hooks/test-block-unresolved-cr-merge.sh` (smoke sui	10	618	00f0ca9b5ac9	hooks.json, scripts/lib/review-merge-gate.sh
+docs/internals/enforcement.md	2. **Its commit status is informational.** CodeRabbit posts	   reaches the gate as threads and body findings, not as a s	10	737	f5bd723338ff	scripts/lib/coderabbit-signal.sh
+docs/internals/enforcement.md	3. **One trigger per head, from CI, never from a session.**	   requests none of its own (the `--escalate` full-review pa	10	759	7df935b0febc	scripts/hooks/trigger-cr-on-push.sh
+docs/internals/enforcement.md	### Codex adversarial pass — re-armed on high-risk diffs onl	Summary artifact.	15	1033	ff9eaa998859	scripts/chief/base-status.sh
+docs/internals/enforcement.md	### Main CI cadence — cron, not per merge	  before `cut-tag.sh`.	29	1861	ea052fe87268	.github/workflows/ci.yml; .github/workflows/main-sweep-red.yml
+docs/internals/enforcement.md	### CI-green merge gate	Pipelines runs themselves and a live Bitbucket end-to-end pr	44	3049	91d928b5c81b	scripts/lib/ci-green-gate.sh
+docs/internals/enforcement.md	**Fail-OPEN posture:** deny ONLY on positive red/pending evi	`scripts/handover/test-pr-merge.sh` (smoke suites).	19	1200	b17e4365037c	scripts/lib/ci-green-gate.sh
+docs/internals/enforcement.md	### `block-lesson-enforcement-writes.sh` — lesson-loop write	exits before any parse — zero always-on cost.	47	3248	82f3640b7a6a	scripts/guardrails/lesson-write-fence.sh
+docs/internals/enforcement.md	**Fail-CLOSED once active (deliberately, not the NARROW fall	checks), `scripts/hooks/test-block-lesson-enforcement-writes	22	1407	45e5c037a08d	scripts/hooks/block-lesson-enforcement-writes.sh
+docs/internals/enforcement.md	**Availability:** the hook invokes the existing	section of `test-guard-implementor-dispatch.sh` for the full	29	2091	5bc69580fb59	scripts/hooks/guard-implementor-dispatch.sh
+docs/internals/enforcement.md	**Audited bypass:** `IMPL_GUARD_OK=1` (deliberate carve-out)	re-sync) + a fresh session.	10	584	30ca2918bcc0	scripts/hooks/guard-implementor-dispatch.sh
+docs/internals/enforcement.md	**Reviewed-round guard, extended here:** this hook is also t	Spec: `scripts/hooks/test-guard-implementor-dispatch.sh`.	18	1136	d7dbe9017cb3	scripts/telegram/round-guard.ts
+docs/internals/enforcement.md	**Policy:** deny only when the session is CHIEF-shaped AND t	`judge-ro` the same way, on the same tools check.	18	1620	d50d6e157aaa	scripts/hooks/guard-chief-dispatch.sh
+docs/internals/enforcement.md	**Chief detection (fail-open — unknown means NOT a chief):**	Spec: `scripts/hooks/test-guard-chief-dispatch.sh`.	21	1178	0fc68cddf4ba	scripts/hooks/guard-chief-dispatch.sh
+docs/internals/enforcement.md	### `block-unexpanded-file-path.sh` — a file-tool path the t	until that strip is removed. Suite: `scripts/hooks/test-bloc	25	1792	241e7a58be4a	scripts/hooks/block-unexpanded-file-path.sh
+docs/internals/enforcement.md	### `guard-judge-write-scope.sh` — judge-ro write fence	`JUDGE_WRITE_SCOPE_OK=1`. Suite: `scripts/hooks/test-guard-j	23	1597	12448e12c942	scripts/hooks/guard-judge-write-scope.sh
+docs/internals/enforcement.md	### `guard-chief-foreground.sh` — the chief runs long kit sc	`guard-chief-dispatch.sh`. Spec: `scripts/hooks/test-guard-c	33	2331	237f366e5656	scripts/hooks/guard-chief-foreground.sh
+docs/internals/enforcement.md	### Lane capability grants	resolver in the lane's environment is the runtime steering c	93	5578	fdd7b5025792	scripts/lib/lane-grants.sh
+docs/internals/enforcement.md	A direct PR grant requires GitHub CLI’s effective repository	check on `gh pr create`; and the pre-push hooks.	7	1152	bade3fd13243	scripts/hooks/block-terminal-write-fence.sh
+docs/internals/enforcement.md	**Doctor** (`C102-lane-grants`) lists what each lane holds w	reports that grants were not checked.	5	340	23097e245330	doctor C102-lane-grants
+docs/internals/enforcement.md	### `block-worker-write-fence.sh` — dispatched-worker write		26	1554	1ef9018ba873	scripts/hooks/block-worker-write-fence.sh
+docs/internals/enforcement.md		`scripts/hooks/test-block-worker-write-fence.sh`.	6	348	5cb05029bd77	scripts/hooks/block-worker-write-fence.sh
+docs/internals/enforcement.md	### `block-worker-askuserquestion.sh` — chief-spawned worker	to ask either.	15	996	89355c9effbe	scripts/hooks/block-worker-askuserquestion.sh
+docs/internals/enforcement.md	### `guard-worker-wakeup.sh` — chief-spawned worker Schedule	Suite: `scripts/hooks/test-guard-worker-wakeup.sh`.	14	960	c40462a37193	scripts/hooks/guard-worker-wakeup.sh
+docs/internals/enforcement.md	### `guard-worker-milestone-message.sh` — chief-spawned work	`marketplace/plugins/himmel-bus/tests/test-cli.sh`.	48	3010	da433ae83079	scripts/hooks/guard-worker-milestone-message.sh
+docs/internals/enforcement.md	### `redirect-webfetch-walled-hosts.sh` — WebFetch redirect	tool, so there is no `.codex/hooks.json` twin.	9	570	b59b0dca21fa	marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh
+docs/internals/enforcement.md	**One source, two lanes.** The rule lives only in	shim is launched, and `ci-trust-paths.txt` lists the plugin	39	2706	059969b15efe	marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh
+docs/internals/enforcement.md	Each deny appends one row (`ts`, `session_id`, `decision`, `	`scripts/hooks/test-redirect-webfetch-walled-hosts.sh` (the	18	1365	fa322700ae83	marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh
+docs/internals/enforcement.md	### `guard-worker-context-handoff.sh` — chief-spawned worker	reference: [`worker-context-guard.md`](worker-context-guard.	17	1101	c4d04dc78dcb	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/enforcement.md	**Threshold — 75 % of the autocompact ceiling, not of the wi	stopped every opus worker at 13 %. No window in the snapshot	11	867	a409c444cc8f	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/enforcement.md	**Two modes, `HIMMEL_WORKER_SESSION_CONTEXT_MODE`,** set by	paragraphs plus `--trailer`) and the BLOCKED route.	27	1714	55edb1d71cd3	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/enforcement.md	**PreCompact.** Also wired as a PreCompact hook: past the th	Suite: `scripts/hooks/test-guard-worker-context-handoff.sh`.	25	1672	6713dcf13cd8	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/enforcement.md	### `guard-agent-model.sh` — Fable model-override deny on Ag	invalid regex in it, fails open (the suite asserts the shipp	19	1376	d0567370bc87	scripts/hooks/guard-agent-model.sh
+docs/internals/enforcement.md	marker and the measured reason. No `model` (that is	Suite: `scripts/hooks/test-guard-agent-model.sh`.	11	1907	dff270826172	scripts/hooks/guard-agent-model.sh
+docs/internals/enforcement.md	### `guard-subagent-model.sh` — an Agent dispatch must name	Suite: `scripts/hooks/test-guard-subagent-model.sh`.	29	1995	f740b2abca33	scripts/hooks/guard-subagent-model.sh
+docs/internals/enforcement.md	### `guard-retask-channel.sh` — a subagent call carries a RE	Suite: `scripts/hooks/test-guard-retask-channel.sh`.	24	1864	0523c5ced40b	scripts/hooks/guard-retask-channel.sh
+docs/internals/enforcement.md	Denies (a) a `Read` without `offset`/`limit` of a file over	Bash shape is always allowed — this hook never denies on a g	9	729	1ca213b29a5c	scripts/hooks/read-clamp.sh
+docs/internals/enforcement.md	**Read lifecycle (state `himmel-read-clamp/v2`,	`allow_large`) keeps the size check but skips duplicate trac	19	1386	1b9cd5cb5fe6	scripts/hooks/lib/read-clamp-state.sh
+docs/internals/enforcement.md	**Oversize recovery.** Native token limits stay native: this	matchers — right after it, so a denied secret read never get	21	1428	581d650c389b	scripts/hooks/read-clamp-failure.sh
+docs/internals/enforcement.md	### `block-backend-tier.sh` — service-agnostic backend-routi	INPUT itself).	31	1626	dbdee4c338eb	scripts/hooks/block-backend-tier.sh
+docs/internals/enforcement.md	**CLI paths resolve against the PRIMARY checkout, not the in	this.	29	1956	5701fd744ae2	scripts/hooks/test-block-backend-tier.sh
+docs/internals/enforcement.md	**`block-mcp-when-plugin-exists.sh`** is now a thin shim tha	if this PreToolUse hook is bypassed or disabled.	8	470	c426a5a08f33	scripts/hooks/block-mcp-when-plugin-exists.sh
+docs/internals/enforcement.md	### MCP policy tracking	`MCP_POLICY_REGISTRY`, `MCP_POLICY_EGRESS_MATRIX`, `MCP_POLI	54	3328	a8e5bfdb3535	scripts/hooks/mcp-policy.sh
+docs/internals/enforcement.md	### `auto-arm-on-cap.sh` — usage-cap watchdog	Spec: `scripts/hooks/test-auto-arm-on-cap.sh` (paired smoke	89	5505	8da94ebb79f3	scripts/hooks/auto-arm-on-cap.sh
+docs/internals/enforcement.md	**Wiring (two layers, both shipped):**	   the second invocation is a single stat() no-op).	14	896	9a936ff90ea1	scripts/machine-setup/ubuntu.sh
+docs/internals/enforcement.md	### `inject-minerva-critic.sh` — plugin PreToolUse(Skill) cr	Paired smoke test: `marketplace/plugins/himmel-ops/hooks/tes	24	1556	9ca0e859d7c9	marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh
+docs/internals/enforcement.md	## Claude SessionStart Hooks	ledger; opt-in behind `HIMMEL_WHERE_ARE_WE`, fail-open and w	21	1439	d251615ad7d3	scripts/hooks/check-update-available.sh
+docs/internals/enforcement.md		separate hook-integrity-authorized cleanup.	6	341	eddcf65d517f	scripts/hooks/qmd-staleness-notice.sh
+docs/internals/enforcement.md	**rc 2 is the ONLY silent non-verdict — and only while no qm	installed one.	12	862	28c3a321f9d3	scripts/hooks/qmd-staleness-notice.sh
+docs/internals/enforcement.md	The probe is bounded on **both** paths. Where **GNU coreutil	inner one can report it.	14	1036	171acd037378	scripts/hooks/qmd-staleness-notice.sh
+docs/internals/enforcement.md	**Required collections (opt-in).** Freshness and completenes	checked (no readable `Collections` block) fails closed on rc	9	626	fb8feb687684	scripts/luna/qmd-staleness.sh
+docs/internals/enforcement.md	**Budget granularity.** `qmd status` reports ages under a da	one-missed-fire-plus-headroom behaviour.	8	582	31399d16ed13	scripts/luna/qmd-staleness.sh
+docs/internals/enforcement.md	**The probe runs OUT OF BAND.** `qmd status` is a cold sqlit	probes inline instead.	22	1584	9456d2fa25df	scripts/hooks/qmd-staleness-notice.sh
+docs/internals/enforcement.md	Guard exit codes (`scripts/luna/qmd-staleness.sh`): 0 health	`scripts/hooks/test-qmd-staleness-notice.sh` (the hook's rou	9	758	6ae4889db527	scripts/luna/qmd-staleness.sh
+docs/internals/enforcement.md	### `inject-initiative.sh` — opt-in initiative mode	off — a byte-identical no-op, so default behaviour is unchan	19	1187	6417ad422a46	scripts/hooks/inject-initiative.sh
+docs/internals/enforcement.md	**Per-part control (mirrors `CRITIC_PANEL_TIERS`):** set `HI	degrades gracefully rather than doing anything unsafe.	13	952	0c3399432ca8	scripts/hooks/inject-initiative.sh
+docs/internals/enforcement.md	### `record-primary-baseline.sh` — primary-checkout dirty-ba	Spec: `scripts/hooks/test-record-primary-baseline.sh`.	28	1664	60ab9fff8949	scripts/hooks/record-primary-baseline.sh
+docs/internals/enforcement.md	### `detect-dirty-primary.sh` — primary-checkout dirty-write		10	606	a48886a655aa	scripts/hooks/detect-dirty-primary.sh
+docs/internals/enforcement.md		Spec: `scripts/hooks/test-detect-dirty-primary.sh`.	25	1492	4c92c1d54e40	scripts/hooks/detect-dirty-primary.sh
+docs/internals/enforcement.md	### `detect-token-in-output.sh` — GitHub or Google token in	at run time, so the file holds no token-shaped literal).	40	2694	d8409e801be1	scripts/hooks/detect-token-in-output.sh
+docs/internals/enforcement.md	| Subcommand | What it does |	```	20	1403	81a736038e86	scripts/hooks/stop-queue.mjs
+docs/internals/enforcement.md	**`attempt`** is logged before anything else in the CLI's `e	that `id`, not `key`, is the correlation field an audit join	11	820	2e5e2d7031ee	scripts/hooks/stop-queue.mjs
+docs/internals/enforcement.md	Inspect or drain by hand:	that fails says so in the `timeout` log row's `reap_failed`	28	1518	3569517603be	scripts/hooks/stop-queue.mjs
+docs/internals/enforcement.md	**What goes through it.** The two `.claude/settings.json` en	time.	18	1221	9f34c581964c	scripts/lib/detach.sh
+docs/internals/enforcement.md	**A job's environment is an allowlist, not "everything minus	under an unguessable name cannot reach another session's job	37	2655	c3cc143381be	scripts/hooks/stop-queue.mjs
+docs/internals/enforcement.md	**Escape hatches.** `HIMMEL_STOP_QUEUE_OFF=1` makes `detach_	the `CLAUDE_END_ONLY` allowlist is untouched.	20	1359	cc01a4f23f4b	scripts/hooks/stop-queue.mjs
+docs/internals/enforcement.md	### `stop-chief-idle-guard.sh` — a chief may not go structur	`scripts/hooks/test-stop-chief-idle-guard.sh`.	30	2095	70f580be7af4	scripts/hooks/stop-chief-idle-guard.sh
+docs/internals/enforcement.md	### `stop-chief-ask-mirror.sh` — a chief's asks reach Telegr	`scripts/hooks/test-stop-chief-ask-mirror.sh`.	17	1350	b3edcff64b16	scripts/hooks/stop-chief-ask-mirror.sh
+docs/internals/enforcement.md	### `stop-chief-telegram-reply.sh` — a Telegram line a chief	R15b and R16.	38	2617	e11be91cb658	scripts/hooks/stop-chief-telegram-reply.sh
+docs/internals/enforcement.md	### `chief-precompact-snapshot.sh` — snapshot a chief's Live	`scripts/handover/chief-kit/test-compacted-check.sh`.	41	2663	7623d5dc72da	scripts/hooks/chief-precompact-snapshot.sh
+docs/internals/enforcement.md	## Claude SessionEnd Hooks	hooks. Alongside `refresh-where-are-we-on-end.sh`:	8	475	96827923081f	marketplace/plugins/himmel-ops/hooks/hooks.json
+docs/internals/enforcement.md	### `jira-nudge-on-end.sh` — warn-only Jira-update nudge	Paired hermetic suite: `scripts/hooks/test-jira-nudge-on-end	47	3111	9f8d93f5e6c3	scripts/hooks/jira-nudge-on-end.sh
+docs/internals/enforcement.md	## Claude PostToolUse Hooks	enforcement hooks.	13	774	6f240a922e6d	.claude/settings.json
+docs/internals/enforcement.md	### Passive observability taps — `session-run-hook.ts` + `sh	and [`../architecture.md`](../architecture.md), not duplicat	16	1082	98ceb25e1524	scripts/observability/README.md
+docs/internals/enforcement.md	### `log-classifier-denial.sh` — classifier-denial tap	`scripts/hooks/test-log-classifier-denial.sh`.	11	673	fe86dcc06f7b	scripts/hooks/log-classifier-denial.sh
+docs/internals/enforcement.md	Hardening (phase 2a): every text field (`cwd`, `session_id`,	and not again when it ages out of the 30-minute window.	11	833	ab389e689a5c	scripts/hooks/log-classifier-denial.sh
+docs/internals/enforcement.md	**Phase 2b: page, ack, refuse re-dispatch** (`scripts/handov	  (`p*` cases), `test-headed-arm-worker-b.sh` (case 38).	54	4075	15dd007e77d6	scripts/handover/chief-kit/chief-wait.sh
+docs/internals/enforcement.md	**What the classifier is told to allow.** `docs/setup/settin	is unavailable. Suite: `scripts/guardrails/test-settings-tem	8	644	0a517493874e	docs/setup/settings-template.json
+docs/internals/enforcement.md	`soft_deny` and `hard_deny` are left alone, and `permissions	`bash *`, no directory wildcard, no worktree-relative spelli	3	275	f8e0cf330f64	docs/setup/settings-template.json
+docs/internals/enforcement.md	### `auto-arm-on-subagent-cap.sh` — subagent-result cap watc	**Wiring:** `matcher: "Agent"` PostToolUse stanza in `.claud	36	1903	a39e9b9f1b52	scripts/hooks/auto-arm-on-subagent-cap.sh
+docs/internals/enforcement.md	### `rtk-hook-guard.sh` — rtk rewrite wrapper	filtered.	43	2708	16959dff1e0b	scripts/hooks/rtk-hook-guard.sh
+docs/internals/enforcement.md	**Wiring:** `docs/setup/settings-template.json` registers th	`rtk init -g`; that just re-adds the bare entry the reconcil	29	1879	bddc1fbeec2d	scripts/lib/reconcile-rtk-hook.sh
+docs/internals/enforcement.md	### `check-platforms-tested.sh` — pre-push gate (`.pre-commi	`[skip platforms-check]` in any commit message in the push r	21	1170	395ecaa82182	scripts/hooks/check-platforms-tested.sh
+docs/internals/enforcement.md	### `check-doc-guard.sh` — doc-guard gate (`.pre-commit-conf	Smoke test: `scripts/hooks/test-doc-guard.sh`.	58	3170	effadf634484	scripts/hooks/check-doc-guard.sh
+docs/internals/enforcement.md	### Warn-only doc-freshness detector — `doc-freshness.sh`	`scripts/hooks/test-inject-doc-freshness.sh`.	57	3182	f7d90ee11b90	scripts/lib/doc-freshness.sh
+docs/internals/enforcement.md	### Warn-only RED-control lint — `red-control-lint.sh`	`scripts/lib/test-red-control-lint.sh`.	32	1953	78e4d6ca86b0	scripts/lib/red-control-lint.sh
+docs/internals/enforcement.md	## Guardrails (`scripts/guardrails/`)	when finer control is needed.	22	1085	efea7249b251	scripts/guardrails/lib.sh
+docs/internals/enforcement.md	### himmel-gh dispatcher (`guard-gh.sh`)	before forwarding to `gh`). `--admin` is INSPECTED but forwa	18	1130	cc558c2ca195	scripts/guardrails/guard-gh.sh
+docs/internals/enforcement.md	shapes one apiece (an unreadable denylist reading as empty;	a specific numbered instance — cannot merge quietly.	15	1025	b0e8066d57d6	scripts/guardrails/lint-fail-open.sh
+docs/internals/enforcement.md	### Smoke tests	Run after any edit to `lib.sh` or `guard-gh.sh` before pushi	8	341	a469f1508dd0	scripts/guardrails/test-lib.sh
+docs/internals/enforcement.md	## `scripts/uninstall.sh` — wet-run REAL_HOME fence	Ledger-driven removal: after the fence, `uninstall.sh` loads	7	1866	6ef176f826d4	scripts/uninstall.sh
+docs/internals/enforcement.md	Not a hook — a guard the script carries on itself, listed he	```	24	1350	73ea4b9ebdb2	scripts/uninstall.sh
+docs/internals/enforcement.md	## Remote auto-actions — Telegram `/arm`	in a DM **or an allowlisted group** — never body content an	9	640	38502acb9aaf	scripts/telegram/auto-action.ts
+docs/internals/enforcement.md	**Command:** `/arm <ticket|path> [at HH:MM | auto | smart]`	call (the guard exempts those sentinels by design).	10	763	ceddf23c6056	scripts/telegram/auto-action.sh
+docs/internals/enforcement.md	**Activation flag — `TELEGRAM_AUTO_ACTIONS` (default OFF, op	`auto-action.sh`; `EXPLICIT_ONLY_OPS` is the privileged subs	17	1364	6cec4eed1cbd	scripts/telegram/auto-action.ts
+docs/internals/enforcement.md	**Where to set `TELEGRAM_AUTO_ACTIONS`** — the flag; `EXPLIC	"I enabled it and nothing happened" is no longer indistingui	10	772	c585a0f4756b	scripts/telegram/poller.ts
+docs/internals/enforcement.md	**Guards (fail-closed):**	  stall polling); the operator reply goes via the chat outbo	16	1263	4430aa2ca032	scripts/telegram/poller.ts
+docs/internals/enforcement.md	**Audit:** one append-only, sanitized line per attempt (exec	merge outcome.	11	857	6ae874fcde26	scripts/telegram/poller.ts
+docs/internals/enforcement.md	**`restart` — the bridge bouncing ITSELF.** Commands: `/rest	restart, because the flag is read at poller startup.	25	1770	e70b360407be	scripts/telegram/poller.ts
+docs/internals/enforcement.md	**`merge-public` — the Telegram-authorized PUBLIC-repo merge	Command: `/mergepub <pr> <sha12>` (`sha12` = the PR's head S	2	152	c341af5ce071	scripts/merge-public-on-green.sh
+docs/internals/enforcement.md	through to chat, never auto. On a match the bridge shells th	   WITHOUT that marker, so this can only fire on an agent-in	32	2369	329f30821474	scripts/merge-public-on-green.sh
+docs/internals/enforcement.md	**Protection source.** The widened public-origin gate is sat	`merge-on-green.sh` exits 18 (GitHub-blocked) on a fresh pre	2	2279	fe11f04b54b1	scripts/handover/merge-on-green.sh
+docs/internals/enforcement.md	It also exits 17 (`policy-refused phase=chief-go`) when `HIM	It also exits 17 (`policy-refused phase=chief-go`) when `HIM	1	1523	13ff031a7619	scripts/handover/merge-on-green.sh
+docs/internals/enforcement.md	**Solo mode.** An adopted project with one person and no chi	**Solo mode.** An adopted project with one person and no chi	1	2019	00d4fd4dacee	scripts/handover/merge-on-green.sh
+docs/internals/enforcement.md	**Judge write guard** (`scripts/hooks/guard-judge-writes.sh`	It exits 21 (`REFUSED reason=trust-path`) for EVERY caller,	2	3155	956f4d9b5b1c	scripts/handover/merge-on-green.sh, scripts/hooks/guard-judge-writes.sh
+docs/internals/enforcement.md	**Still HARD-blocked (out of scope):** editing `access.json`	(privileged-script smoke).	8	493	64f22f4bb1d2	scripts/telegram/auto-action.ts
+docs/internals/enforcement.md	**Worker API-lane switch:** `scripts/api-lane/claude-api.sh`	`usage-preflight.sh` still gates the launch itself.	18	1371	de4597b8f86d	scripts/api-lane/claude-api.sh
+docs/internals/enforcement.md	`scripts/lib/usage-preflight.sh`'s fleet-size cap only REFUS	[lane-calibration.md § Launch vs. read](lane-calibration.md#	5	424	95779f9178bf	scripts/lib/usage-preflight.sh
+docs/internals/enforcement.md	### himmel-bus delivery hook	`scripts/telegram/bus.ts` sit outside the pinned dirs (resid	11	719	4635d998946c	scripts/hooks/bus-deliver-hook.sh
+docs/internals/enforcement.md	| Denied | Matched as |	| Write/Edit/MultiEdit/NotebookEdit on a path under the bus	13	4129	7ec8a0dcece0	scripts/hooks/guard-bus-store.sh
+docs/internals/enforcement.md	`bus status|peers|wait|send|adopt` and everything else stay	and never appears in a tool call. Suite: `scripts/hooks/test	7	562	81db615558e3	scripts/hooks/guard-bus-store.sh
+docs/internals/enforcement.md	**Residual (text matching, not a shell parser):** an interpr	state dir. A same-uid process that re-chains the log is unde	14	1087	34c032216aa8	scripts/hooks/test-guard-bus-store.sh
+docs/internals/enforcement.md	The pin is no longer session-start-absolute. On a mismatch,	rows H8 and H9.	36	2418	64259bec826e	scripts/hooks/run-hook-with-bash.js
+docs/internals/enforcement.md	**New worker-lane fence — the anchor-tamper class in	| A `Bash`/`	13	1763	8a4b3fdfe14a	scripts/hooks/block-worker-write-fence.sh
+docs/internals/enforcement.md	Git is spawned **only** from this arm — after a command-posi	same token.	23	1523	0dfd91fa6fa9	scripts/hooks/block-worker-write-fence.sh
+docs/internals/enforcement.md	The destination and the remote are both matched against a	see) is denied outright instead, regardless of what it would	16	1200	ddd72aab72dd	scripts/hooks/block-worker-write-fence.sh
+docs/internals/enforcement.md	Class (i) is a plain, **unanchored** substring scan, not com	"Accepted OVER-blocks" row this file's header documents.	8	559	47998bee5b98	scripts/hooks/test-block-worker-write-fence.sh
+docs/internals/enforcement.md	#### Round 3 — class (i) is quote-normalized too (codex-2)	that could drift back apart exactly the way these two did.	24	1325	367235fe40dc	scripts/hooks/test-block-worker-write-fence.sh
+docs/internals/enforcement.md	**ANSI-C (`$'...'`) treatment for class (i).** The residual	`anchor_unquote()` does normalize.	14	1009	dd87ebdcf7f4	scripts/hooks/block-worker-write-fence.sh
+docs/internals/enforcement.md	#### Round 4 — two one-command anchor forgeries, and the fif	| `git remote set-url origin	15	794	adadb42031eb	scripts/hooks/test-block-worker-write-fence.sh
+docs/internals/enforcement.md	**codex-2 — options between `remote` and its verb.** `git re	are re-measured at rc=0 against the fixed hook and pinned in	18	1234	719e5156e257	scripts/hooks/block-worker-write-fence.sh
+docs/internals/enforcement.md	**codex-3 — the ANSI-C arm's literal `git` anchor was quote-	the old regex's `(^|[;&|(])` start class and `[^;&|]*` body	11	833	0860780fa546	scripts/hooks/block-worker-write-fence.sh
+docs/internals/enforcement.md	#### Round 5 — the line-continuation axis (codex-1)	attacker's history as the trusted anchor.	21	1174	e76c795c6220	scripts/hooks/test-block-worker-write-fence.sh
+docs/internals/enforcement.md	**Parity, because the join can fail-open in the other direct	containing a backslash-newline.	14	917	094d17771aa4	scripts/hooks/block-worker-write-fence.sh
+docs/internals/enforcement.md	**Both fences in the file are fixed, by ONE shared joiner.**	test-held on both sides rather than only on the anchor class	23	1617	74faf016aeab	scripts/hooks/block-worker-write-fence.sh
+docs/internals/enforcement.md	## `merge-forward-check.sh --no-fetch` — the claudex merge-f	fetch runs under `--no-fetch` and that the default path stil	24	1800	36cacf2ec7d7	scripts/handover/merge-forward-check.sh

@@ -1,0 +1,173 @@
+docs/internals/bypass-launch-route.md	# The go-code launch route for billed and bypass flags	other grantable guard flag, for example `DESTRUCTIVE_OK=1`.	8	487	2da0cf4ceb9e	scripts/station-ops/bypass-launchd.sh
+docs/internals/bypass-launch-route.md	## What it replaces		49	2512	6951d0433696	bypass-launchd.sh request parser
+docs/internals/bypass-launch-route.md	## Lifting the hourly spending brake for one launch	approves; see "Limits".	26	1656	c4acab765829	bypass-launchd.sh brake=off handling
+docs/internals/bypass-launch-route.md	## Approving one route step	if it cannot read the grant file.	37	1611	1d06565d1d6a	bypass-launchd.sh route-step kind
+docs/internals/bypass-launch-route.md	## How the flag list is built	inherited name ending in `_OK` or containing `_BYPASS`.	67	4098	52e711fde916	scripts/himmelctl/lib/bypass-flags.json, station-ops/bypass-flag-tiers.tsv
+docs/internals/bypass-launch-route.md	## What the daemon guarantees	  queue (a pid lock in `bypass-queue/.lock.pid`, so it needs	83	5964	b332bed5b05b	bypass-launchd.sh
+docs/internals/bypass-launch-route.md	## Starting and stopping it	Claude session: it cannot start, stop or steer the daemon.	61	4707	9df546046543	scripts/station-ops/bypass-service.sh, himmelctl bypass
+docs/internals/bypass-launch-route.md	## Run it as a service	Exit codes: 0 stopped or expired, 1 any other failure, 2 ref	74	8140	ff4cbb7e7939	bypass-service.sh unit templates
+docs/internals/bypass-launch-route.md	Tests: `scripts/station-ops/test-bypass-launchd.sh` runs the	the service script against a stub service manager.	3	226	7aa4eee92eb1	scripts/station-ops/test-bypass-launchd.sh
+docs/internals/cache-health.md	# Cache health	and BASELINE (the 7 days before it), cut by turn timestamp.	12	697	c6e20e7c8d73	scripts/eval/cache-health.py, cache-health-cadence.sh
+docs/internals/cache-health.md	## Alert rules		8	465	ff23b6275e45	cache-health.py alert rules
+docs/internals/cache-health.md	One message per run carries every NEW crossing (max 5 lines	chief's bridge inbox; either channel counts as delivered.	4	291	01365ea947d8	cache-health.py alert rules
+docs/internals/cache-health.md	## `~/.himmel/state/cache-health/` files	- `alert-state.json` — `{"active": {key: text}}`, the hyster	10	646	9952ece367c7	cache-health.py, cache-health-line.py
+docs/internals/cache-health.md	## `metrics.json` schema (`schema: 1`)	- `alerts.*` reflect the run that wrote the file.	31	1236	4a6d0f7d4467	cache-health.py metrics writer
+docs/internals/cache-health.md	## Running by hand	  and the would-send text; nothing is sent or written.	5	229	04f12dfd3f46	cache-health.py usage
+docs/internals/claude-md-detail.md	### Jira — prefer plugin over MCP	the seven sections of that doc's "Ticket shape".	9	589	aff43150a70d	scripts/hooks/block-backend-tier.sh, scripts/backends.json
+docs/internals/claude-md-detail.md	**Warm fork or fresh child.** Two kinds of child:	rules it is a fresh child.	12	741	2720773dab27	scripts/hooks/guard-subagent-model.sh
+docs/internals/claude-md-detail.md	Invariants (not model-tuned): spawn depth and concurrency ar	cloud environment's variables, so its caps are set there.	10	754	5e5de3202920	scripts/lib/subagent-caps.sh
+docs/internals/claude-md-detail.md	**The think chain falls back to Antigravity only on a spent	Claude: an unknown bank is never chosen automatically.	11	901	28fa9c72a490	scripts/lanes/route.mjs, resolve.mjs
+docs/internals/claude-md-detail.md	## ENFORCEMENT (runs automatically)		8	426	7f0da50d10cc	.claude/settings.json, .pre-commit-config.yaml
+docs/internals/claude-md-detail.md		also carries the Bash command shapes the native permission m	6	328	e3e54a749c4e	.claude/settings.json, .pre-commit-config.yaml
+docs/internals/config-layers.md	# Configuration layers	setting, but never looser.	12	622	e7b755e2d82a	scripts/lib/load-dotenv.sh
+docs/internals/config-layers.md	## The layers	every session (fleet manifest, queue locks, ledgers) is stat	19	2428	834129c77326	scripts/lib/load-dotenv.sh, himmelctl, config.json
+docs/internals/config-layers.md	## Who wins	so a per-call prefix or export of it in a session is refused	51	2544	c6808db6b556	scripts/lib/load-dotenv.sh load_dotenv/load_policy
+docs/internals/config-layers.md	### The project override	  is skipped and the resolver order below applies.	44	2637	740bb2326b66	load-dotenv.sh project.conf reader
+docs/internals/config-layers.md	- A project file that exists but cannot be read or parsed, i	  non-zero, so the gate refuses instead of guessing.	3	198	5993be79f34b	load-dotenv.sh project.conf reader
+docs/internals/config-layers.md	### Station profiles	  row is added.	28	1623	376b5e910453	load-dotenv.sh, scripts/setup/migrate-env-config.sh
+docs/internals/config-layers.md	### Failure behaviour	last healthy snapshot.	24	1437	16b58628298d	load-dotenv.sh, himmel-doctor C74
+docs/internals/config-layers.md	### The config audit log, backups and restore	  `--key` or `--file`: it restores the whole set.	41	2702	e41c90391abc	scripts/lib/config-audit.sh
+docs/internals/config-layers.md	## Secrets: the keyring resolver	(`. scripts/lib/himmel-secrets get KEY`), a gap still open.	40	2281	c1a8b0396963	scripts/lib/himmel-secrets
+docs/internals/config-layers.md	`himmel-doctor` check C75 reports the keyring state (`C75-ke	secret names are still served from `.env` (`C75-secrets`), n	2	149	efb8981ebf72	himmel-doctor C75
+docs/internals/config-layers.md	### Wrapping a unit: `exec --require`	```	15	562	814bfd281970	himmel-secrets exec --require
+docs/internals/config-layers.md	The VM proof of this verb used `RestartSec=3` with systemd's	`himmel-secrets: exec --require: no value for NAME`.	11	682	96883bb4401f	himmel-secrets exec
+docs/internals/config-layers.md	## The .env split: what moves, what stays, and a mismatch	`HIMMEL_FLEET_CAP` (read only from `config.json`, then the l	35	2077	549892de77dc	scripts/lib/load-dotenv.sh _himmel_key_class, docs/setup/himmel.conf.example
+docs/internals/config-layers.md	`HIMMEL_FLEET_CAP` became gate policy when behavioural confi	count. The config UI shows both values read-only beside the	19	1374	8210ca415121	scripts/lib/usage-preflight.sh, worktree-ceiling.sh
+docs/internals/config-layers.md	Two keys an operator may have in `.env` are never read from	serve them from config, so migration and the wizard keep the	30	1908	84357873fc13	load-dotenv.sh, block-himmel-config-writes.sh
+docs/internals/config-layers.md	The registry is `_himmel_key_class` in `scripts/lib/load-dot	`~/.himmel/env-keep.txt`.	29	1915	9da5c000b4a0	scripts/setup/migrate-env.sh
+docs/internals/config-layers.md	The registry holds `stacked_series`, `auto_go` and `agy_desi	and run always.	3	202	162e91563200	scripts/lib/flags.tsv, flags.sh
+docs/internals/context-architecture.md	## Where the canonical pieces live	- **Research, comparisons and "decided not to adopt" records	8	941	88199ae86502	docs/internals/operator-conventions.md, enforcement.md, scripts/ci/check-docs-decision-records.sh
+docs/internals/context-architecture.md	- `bash scripts/lint/list-enforced-rules.sh` prints the enfo	  hook runs it on every commit.	8	544	e99efceabe42	scripts/lint/list-enforced-rules.sh, scripts/lint/check-rule-tags.sh
+docs/internals/egress-matrix.md	## Semantics	  — consumers in other languages copy those semantics.	15	879	0298abdcd486	scripts/guardrails/test-egress-matrix.mjs evaluate()
+docs/internals/egress-matrix.md	  - `luna-personal × zai-glm × inference` stayed **deny** —	  - `salus × * × *` stays **deny, hard**. Ahead of it sit th	4	1314	880d6a6a4d16	scripts/guardrails/egress-matrix.json (why fields)
+docs/internals/egress-matrix.md	- **Provider policy — dedicated API and Colab routes (decisi		22	1514	714af31e4497	scripts/guardrails/egress-matrix.json
+docs/internals/egress-matrix.md	- **Provider policy — Google private corpora behind a statio	  `google-gemini` stay denied on all three corpora with and	14	1077	0728cd9f9258	scripts/guardrails/egress-matrix.json
+docs/internals/egress-matrix.md	  | Corpus | Providers | Before | After |	  verdict. These rows open the egress fence only.	24	1779	ba966d032d58	scripts/guardrails/test-egress-matrix.mjs parity row
+docs/internals/egress-matrix.md	## Corpus resolution (shared primitives, not new ones)		9	507	6e0600a103fa	scripts/guardrails/phi-egress-lib.sh, graphify-fence.sh _under_any_list
+docs/internals/egress-matrix.md		skipped, never compared (an empty root would prefix-match ev	6	364	50d09d780f47	scripts/guardrails/phi-egress-lib.sh, graphify-fence.sh _under_any_list
+docs/internals/egress-matrix.md	## Staged-copy corpus declaration (`.graphify-corpus`)	corpus roots.	25	1800	878564cfbc0e	scripts/guardrails/graphify-fence.sh
+docs/internals/egress-matrix.md	### `.graphify-backend` file-declared backend	`--backend` or the launching-shell env var.	35	2399	51539ba39729	scripts/guardrails/graphify-fence.sh
+docs/internals/egress-matrix.md	## Direct-eval mode (`--eval`)	verdicts — `scripts/guardrails/egress-matrix.json` is author	36	1980	9c969d93d93e	scripts/guardrails/graphify-fence.sh --eval
+docs/internals/egress-matrix.md	## The adopter-repo class and the classify verb	  names a class or exits non-zero.	39	2472	1a751268be4b	scripts/guardrails/graphify-fence.sh --classify, graphify-classify.sh
+docs/internals/egress-matrix.md	## Salus ollama-cloud opt-in and its trust root	  the upgrade path is asking the daemon (`ollama show`) for	27	1746	f4cd65a714b4	scripts/hooks/block-himmel-config-writes.sh, graphify-fence.sh
+docs/internals/egress-matrix.md	## Google private corpora station opt-in (`egress.google_pri	  account's own terms, which himmel does not read.	53	3591	a08576ba936e	scripts/guardrails/egress-matrix-eval.mjs evaluateOnStation
+docs/internals/egress-matrix.md	## Consumers	| Atlassian MCP catalog capture (a one-off station script, n	17	8057	3d843d5c1e33	scripts listed per row (graphify-fence.sh, egress-gate.sh, phi-read-mark.sh, peer-bridge/*)
+docs/internals/egress-matrix.md	## Invariants (enforced by the test)	  the collection `gmail` to the corpus `gmail`.	111	8305	60875e829b87	scripts/guardrails/egress-matrix.json, scripts/guardrails/egress-matrix.json jina rows, scripts/guardrails/test-egress-matrix.mjs, scripts/qmd/qmd-collection-co
+docs/internals/egress-matrix.md	- Run: `node scripts/guardrails/test-egress-matrix.mjs`.	- Run: `node scripts/guardrails/test-egress-matrix.mjs`.	1	57	298de4ccd60e	scripts/guardrails/test-egress-matrix.mjs
+docs/internals/headless-modes.md	- **Env inheritance:** runs as a normal child process of the	  "`-p` dispatches are excluded" statement in the source.	27	1816	41e5c3fd4e62	scripts/handover/chief-kit/fleet.mjs, scripts/lib/claude-headless.sh, scripts/lib/claude-headless.sh, scripts/lib/usage-preflight.sh
+docs/internals/headless-modes.md	## `claude --bg`	  to see (`fleet.mjs:3-5`).	51	3211	c90c0491aca4	scripts/handover/chief-kit/fleet.mjs, scripts/handover/headed-arm-worker.sh, headed-arm.sh, scripts/handover/headed-arm.sh, scripts/lib/chokepoint-seam-guard.sh
+docs/internals/headless-modes.md	## Lane seam: `HIMMEL_CLAUDE_LANE`	`hermes-critic.sh --route claude` pass. Other sites are foll	26	1871	e0fbf0724e2b	scripts/lib/claude-lane.sh, scripts/guardrails/egress-matrix.json
+docs/internals/headless-modes.md	## Audit: headless call sites	split this doc's decision table describes.	27	2512	a5c936617278	grep -rn 'claude -p' scripts/
+docs/internals/install-profile-files.md	# The install profile files	matches it across that directory.	11	488	5ab27f9f9a73	docs/setup/profiles/*.json; schema-validation CI job
+docs/internals/install-profile-files.md	## `operator.install-profile.json`		9	439	0728df8e2668	scripts/install/capture-operator-profile.mjs
+docs/internals/install-profile-files.md	## `adopter-project.install-profile.json` / `adopter-user.in	rather than hand-writing a profile from scratch.	18	971	4bd06bec450d	docs/setup/profiles/adopter-*.install-profile.json; himmelctl install --from-profile
+docs/internals/install-profile-files.md	The `profile` field's enum is `starter|luna|operator|custom`	(e.g. `"minimal"`) still gets a validation refusal, not sile	4	307	810039e0b18d	scripts/himmelctl/bin.js loadProfile enum check
+docs/internals/install-profile-files.md	## Status: the v2 loader reads it; the machine-specific path	input.	20	1152	2df41122b641	scripts/himmelctl/bin.js loadProfile (schemaVersion branch)
+docs/internals/install-profile-files.md	## Staleness gate	owned by the schema-validation CI job — this suite does not	12	616	699203265a8c	scripts/install/test-operator-profile-staleness.sh
+docs/internals/install-provenance.md	# Install provenance ledger	byte-identity cross-check).	16	741	8d563d9251c8	scripts/lib/provenance.sh; scripts/himmelctl/lib/provenance.js
+docs/internals/install-provenance.md	## Where it lives	close it with a newline before the next append so it costs o	11	597	92cbeb6eb442	scripts/lib/provenance.sh
+docs/internals/install-provenance.md	## Sessions and rows	- `class`: `code state keep`	24	1324	a82b45882d9f	scripts/lib/provenance.sh (prov_begin, prov_record); op/kind/scope/class vocab
+docs/internals/install-provenance.md	## Pre- and post-state	never collide on a name.	22	1191	dcb1b9112f1f	scripts/lib/provenance.sh pre/post hashing; test-provenance.sh
+docs/internals/install-provenance.md	### Ours snapshots: `snap` / `snap_skip`	produced `eff_post`; json-elem units carry none.	21	1294	a81ee0320a60	scripts/lib/provenance.sh; scripts/lib/provenance-read.sh eff_snap
+docs/internals/install-provenance.md	- `--field KEY=JSON` (repeatable) adds writer-specific keys	  takes its last value.	4	251	391527e25eba	scripts/lib/provenance.sh --field handling
+docs/internals/install-provenance.md	- **Dry runs** (`DRY_RUN=1`, `--dry-run`) write nothing and	scratch `HOME` and never touches the real `~/.himmel`.	20	1412	c961de8679a7	scripts/lib/provenance.sh; scripts/himmelctl/lib/provenance.js
+docs/internals/install-provenance.md	## Reading verdicts and backup retention	install does not refuse its own purge.	29	1790	0b9c209d6ccf	scripts/lib/provenance-read.sh prov_read_verdict, prov_read_unit_resolved
+docs/internals/install-provenance.md	`--purge-state --keep-backups` no longer leaves the ledger d	failure (permission denied, read-only fs) fails at once with	10	759	20d53c877fc5	scripts/uninstall.sh --purge-state --keep-backups
+docs/internals/install-provenance.md	### TTY `[r]estore` saves the live file first	reach the prompt, so they never delete.	19	1184	99f62a64da75	scripts/uninstall.sh ledger_apply_unit
+docs/internals/install-provenance.md	### The marked block in `CLAUDE.md` / `AGENTS.md`		22	1515	5dd56864e2ea	scripts/lib/user-claude-md.sh; unwire-user-claude-md.sh --extract
+docs/internals/install-provenance.md	### The reconcile report	visited (the purge scan is the complete check).	22	1342	864ad73d1d9b	scripts/lib/provenance-read.sh prov_read_reconcile_report
+docs/internals/install-provenance.md	## Known limits	  to the uninstall slices; these helpers only write.	31	2051	66370551a0f9	scripts/lib/provenance.sh; scripts/himmelctl/lib/provenance.js
+docs/internals/jira-plugin.md	`release sign-check --keys <K[,K]> --spec <spec> [--plan <pl	included, exits 2.	6	415	d80b25dd69d5	scripts/jira/src (release sign-check)
+docs/internals/jira-plugin.md	`release operator spec <release>` accepts optional `--source	the fields retain their normal interpretation.	15	1029	29e10c50a2da	scripts/jira/src (release operator spec --source-root)
+docs/internals/jira-plugin.md	| Get         | `node scripts/jira/dist/index.js get HIMMEL-	| Create      | `... create --type Story --title ... --desc	3	1620	ec55b9dc6de8	scripts/jira/src/commands (get, list, create) --help
+docs/internals/jira-plugin.md	| Comment     | `... comment HIMMEL-N "text"` / `... comment	| Attach      | `... attach HIMMEL-N file.png`	4	851	6e55a997d89b	scripts/jira/src/commands (comment, comments, history, attach)
+docs/internals/jira-plugin.md	| Transitions | `... transitions HIMMEL-N` (id<TAB>name per	| Resolution  | `... resolution HIMMEL-N` (re-runs the curre	19	10636	468de4597a70	scripts/jira/src/commands (links, unlink, assign, attachments, worklog, watch, sprint, sector), scripts/jira/src/commands (mirror, roadmap, rank, resolution), s
+docs/internals/jira-plugin.md	**CLI-only routing.** `block-backend-tier.sh` denies every A	its `cli, api, mcp` chain.	17	980	9ef8a0d42707	scripts/hooks/block-backend-tier.sh
+docs/internals/jira-plugin.md	**The `jira mcp` bridge.** `node scripts/jira/dist/index.js	anything is sent. Himmel's own agents use the CLI directly.	14	1049	2b58584224df	scripts/jira/src/mcp-cli.ts
+docs/internals/jira-plugin.md	**JIRA_PROJECT_KEY is required.** `projectKey()` has no fall		5	297	9b8f49619777	scripts/jira/src projectKey(); scripts/setup.sh --with-jira
+docs/internals/jira-plugin.md	Before `create --desc-file`, ticket-standard offers a local	use the original. The checker also falls back to `draft.md`	15	936	8baf38879b4f	marketplace/plugins/himmel-ops/scripts/humanizer-facts.py; ticket-standard-check.sh
+docs/internals/jira-plugin.md	**Under a live test a write leaves only for the test project	a target in another project. Reads are never refused. Unmark	8	728	14be96dd979e	scripts/jira/src (live-test write guard)
+docs/internals/jira-plugin.md	One ticket policy enforces it in code:	ticket can be repaired one piece at a time.	26	1727	365cbceaae11	marketplace/plugins/himmel-ops/scripts/ticket-policy.mjs; scripts/jira/src/plain-block.ts
+docs/internals/jira-plugin.md	**A bare literal `JIRA_PROJECT_KEY=<KEY>` env-prefix is the	matcher bail, and `block-jira-compound-write` refuses it, na	8	578	15546426b744	scripts/hooks/block-jira-compound-write.sh
+docs/internals/jira-plugin.md	## Versions mirror the GitHub release tags	`--apply` refuses when a published tag is missing locally (`	35	1955	36cafa3aa201	scripts/jira/sync-versions.mjs
+docs/internals/jira-plugin.md	**Ticket home.** `create` refuses a Task, Story or	`scripts/jira/dist`; until then a stale `dist/` still files	8	599	21f391e3fc30	scripts/jira/src/plain-block.ts homeVerdict
+docs/internals/jira-plugin.md	**Sector from the title.** With no `--sector`, a title that	`edit-batch`.	11	811	6fbd69485b6e	scripts/jira/src/plain-block.ts titleSector; scripts/jira/empty-sector-check.sh
+docs/internals/jira-plugin.md	**Sector is opt-in.** The field is a custom Jira field, so i	`scripts/jira/src/commands/sector.ts` (config + options) and	20	1733	a1394934da6f	scripts/jira/src/commands/sector.ts; sector-setup.ts
+docs/internals/jira-plugin.md	**Placement at filing.** `create` places a Bug, Task or Stor	ruling 2026-10-05) and the release gate is the `v1-blocker`	45	5020	6573885ade6c	scripts/jira/src/release/filing-rules.ts placeByRules
+docs/internals/jira-plugin.md	**Override and admissions ledger.** `create	`assertAdmissionsWritable()`).	11	769	4af3c34dbb30	scripts/jira/src/commands/admissions-ledger.ts
+docs/internals/jira-plugin.md	**Intake gate for a frozen version.** A version whose descri	`checkIntakeGate`, `checkConsoleOverride`).	19	1455	3f3b89226ea4	scripts/jira/src/commands/intake-gate.ts
+docs/internals/jira-plugin.md	## Confluence CLI		32	2452	8631651213ff	scripts/jira/dist/confluence.js; scripts/backends.json
+docs/internals/jira-plugin.md	## Mutation breadcrumbs	stable across worktrees) and let the hook match on `epoch >=	14	906	d1911563e1c8	scripts/jira/src/breadcrumb.ts; scripts/lib/jira-breadcrumb.sh
+docs/internals/jira-plugin.md	decide whether a ticket-scoped session already synced Jira (	OFF).	2	85	cffb5119cb9d	scripts/jira/src/breadcrumb.ts; scripts/lib/jira-breadcrumb.sh
+docs/internals/lane-calibration.md	### Metered OpenRouter workers	handover document/file inbox bridge, not cross-namespace `Se	37	2575	9de6de4842af	scripts/claude-openrouter; scripts/lib/usage-preflight.sh; scripts/lanes/openrouter-cost.sh
+docs/internals/lane-calibration.md	### Plugin profiles: `lane-impl` is not the chief profile	cost is joined later from the session transcript, not writte	25	1929	f2fa830c8627	scripts/lanes/plugin-profiles.json
+docs/internals/lane-calibration.md	`--profile` also exports `HIMMEL_LEAN_WORKER_SESSION=1`, whi	coordination independent of a hand-pasted brief.	10	791	8c710993fa91	scripts/lanes/worker-claude-launcher.sh
+docs/internals/lane-calibration.md	#### Which model fills each class		12	2620	a2e37752388d	scripts/lanes/lanes.json; routing-table.json; route.mjs table --lint
+docs/internals/lane-calibration.md	- **Workers.** An implementation worker with no `model` key	- **Launcher.** `headed-arm-worker.sh` runs a native launch	3	1032	df53615a9949	scripts/handover/chief-kit/gen-briefs.py; headed-arm-worker.sh
+docs/internals/lane-calibration.md	- **Kept at their current tier.** `judge` and `judge-ro` (Op	- **Not yet done.** Defaulting a `bulk: mechanical` worker t	2	313	23d0860ca21e	scripts/lanes/lanes.json
+docs/internals/lane-calibration.md	### Haiku 5.5	or Opus 5.5 (Terminal-Bench 4.0: 39 % Haiku 5.5, 71 % Sonnet	11	693	fb7283ba848c	scripts/lanes/lib/model-prices.tsv; scripts/lanes/lanes.json
+docs/internals/lane-calibration.md	Labels above mirror `scripts/lanes/lanes.json`, which is aut	this table follows — never the reverse.	3	199	9f354549dbe3	scripts/lanes/lanes.json
+docs/internals/lane-calibration.md	### Fable 5.2	row. Fable 5.1 stays available as a legacy model.	15	928	befff1ed5bb8	scripts/lanes/lib/model-prices.tsv
+docs/internals/lane-calibration.md	The codex-family figures below are **all 900000 as of 2026-0	summarizes.	7	466	97e55741174c	scripts/lanes/lanes.json $context-note
+docs/internals/lane-calibration.md	| Lane (`lanes.json` id) | Class | Default effort convention	| `ollama-cloud` — Ollama Cloud (free tier) | bulk | simple	16	5905	8d83d8392885	scripts/lanes/lanes.json
+docs/internals/lane-calibration.md	**`claudex` chief reachability:** a claudex worker has no	`scripts/hooks/claudex-inbox-hook.sh` for the delivery hook	8	625	121de4387e2e	scripts/handover/chief-kit/inbox-send.sh; scripts/hooks/claudex-inbox-hook.sh
+docs/internals/lane-calibration.md	### Gemini 4 on the T3 Antigravity lane	Standalone `gemini-4-argon` and `gemini-3.8-flash` were remo	15	1447	6754d0a76080	scripts/lanes/lanes.json; scripts/lanes/routing-table.json
+docs/internals/lane-calibration.md	**Quota.** The plan has two quota pools, and each has one we	cannot read, or a model the lane does not list all refuse th	15	1268	60f1eb6c36f2	scripts/lib/gemini-quota-probe.sh; scripts/lib/usage-preflight.sh
+docs/internals/lane-calibration.md	| Model | Router classes (`class_efforts`) | Benchmark verdi		6	1113	85c64fd2068d	scripts/lanes/lanes.json class_efforts
+docs/internals/lane-calibration.md	The Orchestrator entries (`gemini-pro-orchestrator*`) are An	effort is fixed and cannot be set. Treat one as a team, neve	3	339	3b5869ba9517	scripts/hooks/guard-t3-route.sh
+docs/internals/lane-calibration.md	## The hermes `himmel_agent` default and the ox-alpha record	describe ox-alpha, not `gpt-6.1-sol`.	15	920	dd0b15580442	scripts/hermes/invoke.sh; scripts/cr/critics.json
+docs/internals/lane-calibration.md	- **The critic pin is what routes a critic.** `hermes-critic	  read).	10	622	fbd6c9049b20	scripts/hooks/himmel-doctor.sh C21
+docs/internals/lane-calibration.md	**Where a claude-tier row's `effort` is applied:** the nativ	as answered, not as a gap: no lane class was found uncovered	37	2572	bb70bc0a8dff	scripts/telegram/run.ts; scripts/handover/chief-kit/headed-arm-worker.sh; test-headed-arm-worker.sh
+docs/internals/lane-calibration.md	<a id="bank-scarcity-routing-rule"></a>	usage budget instead of the Claude one; the limits below app	13	708	8fabffe1d11f	scripts/lib/usage-preflight.sh; scripts/codex/dispatch-codex-exec.sh
+docs/internals/lane-calibration.md	## Context mode — an arming-time choice, not a station defau	- `standard` → no suffix, and pass `--autocompact 200000`.	16	896	17524fcd0c85	scripts/handover/arm-resume.sh; scripts/handover/chief-kit/headed-arm.sh
+docs/internals/lane-calibration.md		inheritance remains **UNMEASURED**: no real session was laun	15	978	f52df9675c3a	scripts/lanes/plugin-profiles.json; plugin-profiles.mjs --context
+docs/internals/lane-calibration.md	A standard profile may add Sonnet-only fields, `sonnetAutoco	`arm-resume.sh --tier worker` Opus successor still runs at 2	26	2214	ef30efa24484	scripts/handover/chief-kit/headed-arm-worker.sh; plugin-profiles.json
+docs/internals/lane-calibration.md	`WORKER_SESSION_CONTEXT=1m` plus the sanctioned brief line	unchanged; the profile defaults here apply to the two headed	7	557	71c2fee6d0b2	scripts/handover/chief-kit/headed-arm-worker.sh
+docs/internals/lane-calibration.md	| lane | default mode | override |	does not reach subagents, since they carry no `-n` name.	9	753	15bcd7541f3e	scripts/lanes/ceiling-conformance.sh
+docs/internals/lane-calibration.md	### The worker launcher pins the default, it does not just d	`context=1m (operator-ruling)` plus the reason text.	34	2387	274be962809d	scripts/handover/chief-kit/headed-arm-worker.sh; headed-arm.sh
+docs/internals/lane-calibration.md	### Fleet-size cap — a provisional 4, grounded in the incide	`load_policy` reads the cap as gate policy: `~/.himmel/confi	19	1191	4807c6985a57	scripts/lib/usage-preflight.sh; scripts/handover/arm-resume.sh
+docs/internals/lane-calibration.md	## claudex worker — implementor-default operating model		31	1878	573f89386902	scripts/lanes/lanes.json; headed-arm-worker.sh; scripts/claude-codex
+docs/internals/lane-calibration.md	**Effort ladder.** On the claudex lane `WORKER_SESSION_EFFOR	| `low` | a mechanical chunk whose acceptance check is a sin	11	678	84381ef4d239	headed-arm-worker.sh WORKER_SESSION_EFFORT
+docs/internals/lane-calibration.md	**The one sanctioned park:** the READY → GO merge hold	discipline governing the GO itself. No other wait qualifies.	8	631	cb499c7ff818	docs/handover/worker-preface-claudex.md; inbox-send.sh
+docs/internals/lane-calibration.md	**Measuring the split.** `scripts/lanes/bench/scorecard/flee	cannot read prints `n/a (<reason>)`, never 0.	10	728	eeced71ecd95	scripts/lanes/bench/scorecard/fleet-scorecard.sh
+docs/internals/lane-calibration.md	## Every launch path applies a role-matched plugin profile	run with no profile (the probes, `claude-headless.sh`, the c	22	1566	f70dda09bca8	scripts/lanes/profile-settings.sh; role-profile.sh
+docs/internals/lane-calibration.md	## Cost posture	and codex rows costing 0 on the Claude usage budget.	15	798	68eb4fbcd801	scripts/lanes/lib/model-prices.tsv; scripts/lib/usage-attribution.sh
+docs/internals/lane-calibration.md	## Lane-quality eval harness	each agent call gets the remainder as `--max-budget-usd`.	55	3002	43b50475ca00	scripts/eval/lane-quality/run.sh, scripts/eval/lane-quality/run.sh; test-lane-quality.sh
+docs/internals/lane-calibration.md	**Live.** `--lane claudex` is a live lane. It bills the code	  operator sets it.	12	696	7ea1b6113f1e	scripts/eval/lane-quality/run.sh
+docs/internals/prompt-cache.md	### The ledger recipe	break-even.	18	864	d1f84e5a0609	scripts/eval/judge-cache-row.sh
+docs/internals/prompt-cache.md	### The release judge call (parked)	`docs/internals/api-lane.md`.	14	1250	d61c3be7e9fe	scripts/jira/src/commands/release.ts liveJudgeEnv
+docs/internals/prompt-cache.md	<a id="direct-api-prefix"></a>	the proof passes.	55	3155	b82a79af6439	scripts/api-lane/cache-report.mjs, semantic-batch.mjs, claude-api.sh
+docs/internals/prompt-cache.md	## Re-run	`first-turn` 0 warm-start / 1 cold-start / 2 no sessions; 64	16	741	cc0bd8599221	scripts/eval/cache-probe.sh, scripts/eval/test-cache-probe.sh
+docs/internals/proof-checks.md	```bash	(removed after the run) and `PROOF_BUCKET` (the state bucket	23	904	8c3e8d3c69c7	scripts/proof/run.sh
+docs/internals/proof-checks.md	## What the runner does		15	941	385104ebd446	scripts/proof/run.sh, scripts/handover/owe.sh
+docs/internals/proof-checks.md		`<KEY>-latest.log` for the newest run. The runner's own line	9	666	34976b8a416f	scripts/proof/run.sh, scripts/handover/owe.sh
+docs/internals/qmd-embed-model.md	# qmd embed model — a per-machine option	| remote (the station) | `openai:qwen/qwen3-embedding-8b` |	20	1205	976f0482a587	scripts/luna/qmd-embed-model.sh show/check/set
+docs/internals/qmd-embed-model.md	## The trap: a model that does not match the index	| `himmel-doctor` row `C49-qmd-embed-model` | WARN |	19	1021	dc4f2df2c6e0	scripts/luna/qmd-embed-model.sh check, qmd-reindex.sh, himmel-doctor C49
+docs/internals/qmd-embed-model.md	## Capability classes	documents only) keeps working on a `query`-class host.	14	773	318177e953ae	scripts/luna/qmd-embed-model.sh capability
+docs/internals/qmd-embed-model.md		Switching back to gemma is the same procedure with `--model	20	925	6ad69bce1709	scripts/luna/qmd-embed-model.sh reembed/swap
+docs/internals/qmd-embed-model.md	## Egress	own local-only index. Details: [egress-matrix.md](egress-mat	11	637	51554598ce1c	scripts/guardrails/egress-matrix.json
+docs/internals/review-rounds.md	## The PR form	  A judge GO on a clean head refuses (exit 16).	16	697	7563b1aa3dd4	scripts/handover/chief-kit/grant-round.sh
+docs/internals/review-rounds.md	The round grant needs an open PR, opening the PR needs the p	`.free` alone.	27	1661	b36200621f0e	scripts/handover/chief-kit/grant-round.sh
+docs/internals/review-rounds.md	The branch form's exit codes: 0 granted; 1 bad input (includ	consumed; 15 head is not the tip, or the remote read failed	5	446	d9b7f1966a5a	scripts/handover/chief-kit/grant-round.sh
+docs/internals/ship-tail-model-free.md	# Ship tail is model-free	main at `92ee89588` (2026-09-26): zero matches.	19	801	69626333830f	scripts/cr/test-ship-tail-model-free.sh
+docs/internals/t3-provider-instances.md	# T3 provider instances for every launch profile	  change; it updates `launchArgs` of the `claudeAgent_<profi	18	807	28fccbd4ae61	scripts/t3/provider-instances.sh
+docs/internals/t3-provider-instances.md	- `operator` resolves to no settings file, so its `claudeAge	- A malformed settings file is refused (rc 2) and left untou	24	2047	911d82d16f15	scripts/t3/provider-instances.sh; guard-t3-thread-tools.sh
+docs/internals/t3-provider-instances.md	## Antigravity profile instances	  a home that `--check` has not passed has no himmel hooks.	39	3081	84c0d8dd335c	scripts/t3/provider-instances.sh
+docs/internals/t3-provider-instances.md	## Relay copies (`.t3.relay_instances`)	  check shows T3 lists such an entry.	24	1376	cd0ab405d5ec	scripts/t3/provider-instances.sh
+docs/internals/t3-provider-instances.md	## Limits readout: exemption		7	315	1b9738b4a364	scripts/t3/provider-instances.sh
+docs/internals/t3-provider-instances.md	## Dry run, then apply	idempotent, and also runs at the end of every full `himmel-u	29	1575	fb80fa93f14e	scripts/t3/provider-instances.sh; himmel-update.sh --only t3_providers
+docs/internals/token-economy-bench.md	## Before the batch	```	8	390	4aaf1f9fa424	scripts/lib/usage-preflight.sh
+docs/internals/token-economy-bench.md	## One run	masquerade as a rule-file effect.	19	754	c62d4ed6d638	-
+docs/internals/token-economy-bench.md	## Metrics	```	20	890	66a98c1d9c43	-
+docs/internals/worker-context-guard.md	## Off by default	compaction, whatever its mode (see [The restore after a comp	16	1082	9cdbc0f01502	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/worker-context-guard.md	## Turning it on	prints one stderr line, because someone asked for the guard.	31	1841	7350fb0a620c	scripts/handover/chief-kit/headed-arm-worker.sh
+docs/internals/worker-context-guard.md	## The threshold	tokens, which is 15 % fill**.	28	1589	d406f89b764e	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/worker-context-guard.md	## The autocompact A/B arm	  the arm means.	31	2069	bf292d947fc3	scripts/eval/autocompact-ab.py
+docs/internals/worker-context-guard.md	## Past the threshold	- the BLOCKED route.	29	1056	0ac64b7817f5	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/worker-context-guard.md	## Every unlock	  `WRAPPED` and `BLOCKED` tail rules and the threshold are u	32	2204	5f78d61ea1b8	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/worker-context-guard.md	## PreCompact	VM worker is a planned follow-up.	19	724	698682d026b6	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/worker-context-guard.md	## Fail-open, scope and bypass	  prefix does not reach the hook.	19	773	b9f8cc67a673	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/worker-context-guard.md	## The restore after a compaction	header's chief and token come from: [`retask-channel.md`](re	26	1528	ef4410f8c1a0	scripts/handover/compact-restore.py
+docs/internals/worker-context-guard.md	**Who gets it.** The launcher sets the restore directory	| A readiness launch, the claudex lane | no | no |	11	547	8389b8fb034f	scripts/handover/chief-kit/headed-arm-worker.sh
+docs/internals/worker-context-guard.md	**The gate.** With `HIMMEL_WORKER_RESTORE_GATE=1`, the guard	prefix does not reach the hook.	35	2067	45949bef01b5	scripts/hooks/guard-worker-context-handoff.sh
+docs/internals/worker-spawn-matrix.md	## Matrix	| **Codex worker / Codex lane surfaces** | Codex itself uses	8	6995	1720a3565e49	scripts/hermes/invoke.sh

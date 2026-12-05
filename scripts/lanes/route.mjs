@@ -844,7 +844,7 @@ function parseBrief(path) {
   return brief;
 }
 
-function laneOfInstance(instance) {
+export function laneOfInstance(instance) {
   if (!present(instance)) return null;
   const v = String(instance).toLowerCase();
   if (v === 'claudex' || v.startsWith('claudex_') || v.startsWith('claudex-')) return 'claudex';
