@@ -121,8 +121,8 @@ check_file() {
     image=$(grep -E '^      image:' <<< "$cont")
     ref=$(sed -nE "s#^      image: \\$\\{\\{ vars\\.CI_IMAGE \\|\\| '([^']+)' \\}\\}[[:space:]]*\$#\\1#p" <<< "$image")
     if [ -z "$ref" ] || [ "$ref" != "$(ci_ref)" ]; then echo "image-drift"; fi
-    grep -qE '^      username:[[:space:]]*\$\{\{ github\.actor \}\}[[:space:]]*$' <<< "$cont" || echo "container-shape"
-    grep -qE '^      password:[[:space:]]*\$\{\{ github\.token \}\}[[:space:]]*$' <<< "$cont" || echo "container-shape"
+    grep -qE '^        username:[[:space:]]*\$\{\{ github\.actor \}\}[[:space:]]*$' <<< "$cont" || echo "container-shape"
+    grep -qE '^        password:[[:space:]]*\$\{\{ github\.token \}\}[[:space:]]*$' <<< "$cont" || echo "container-shape"
     grep -qE '^      options:[[:space:]]*--init --user 1001 --privileged[[:space:]]*$' <<< "$cont" || echo "container-shape"
     grep -qE '^      LANG:[[:space:]]*C\.UTF-8[[:space:]]*$' <<< "$s" || echo "container-shape"
     grep -qE '^      LC_ALL:[[:space:]]*C\.UTF-8[[:space:]]*$' <<< "$s" || echo "container-shape"
@@ -133,10 +133,10 @@ check_file() {
     grep -qE '^[[:space:]]+persist-credentials:[[:space:]]*false[[:space:]]*$' <<< "$cstep" || echo "checkout-ref"
     grep -qE '^[[:space:]]+(ref|repository):|head_sha' <<< "$cstep" && echo "checkout-ref"
 
-    runs=$(grep -cE '^[[:space:]]*(-[[:space:]]+)?run:' <<< "$s")
+    runs=$(grep -cE '^(        |      - )run:' <<< "$s")
     [ "$runs" -eq 1 ] || echo "run-line"
     grep -qE '^        run: bash "\$SUITE"[[:space:]]*$' <<< "$s" || echo "run-line"
-    rstep=$(step_of 'run:' <<< "$s")
+    rstep=$(step_of '(^|\n)        run:' <<< "$s")
     grep -qE '^          SUITE:[[:space:]]*\$\{\{ matrix\.path \}\}[[:space:]]*$' <<< "$rstep" || echo "run-line"
 }
 
