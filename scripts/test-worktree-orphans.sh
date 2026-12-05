@@ -379,6 +379,10 @@ expect "9: the line is at most 200 bytes beyond the worktree path" "$out" test $
 expect "9: classify + report under 2 seconds" "$out" elapsed_under_2s
 expect "9: the full list is in a log under the log dir" "$out" test "$(cat "$BIG_LOGS"/*.log 2>/dev/null | grep -c 'junk/f')" -ge 5000
 expect "9: the output names the log" "$out" grepq "$out" -F "$BIG_LOGS"
+DRY_LOGS="$TMP_ROOT/dry-logs"
+out=$(HIMMEL_WORKTREE_LOG_DIR="$DRY_LOGS" run_wt prune --dry-run --only "$WT_BIG")
+expect "9: --dry-run on the same tree still reports it" "$out" grepq "$out" -F "(+4995 more"
+expect "9: --dry-run creates no log file or log directory" "$out" test ! -e "$DRY_LOGS"
 git -C "$REPO" worktree remove --force "$WT_BIG" >/dev/null 2>&1 || true
 
 echo "CASE 10: one ignorable list (.done, test-temp dirs) for merged trees"

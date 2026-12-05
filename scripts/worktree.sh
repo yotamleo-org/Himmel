@@ -659,16 +659,15 @@ is_ignorable_husk_entry() {
 STRAY_LIST_HEAD=5
 STRAY_DISCARD_HEAD=20
 WT_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR:-}"
-if [ -z "$WT_LOG_DIR" ]; then
-    if wt_tmp_root="$(himmel_tmp_root 2>/dev/null)"; then
-        WT_LOG_DIR="$wt_tmp_root/worktree-logs"
-    else
-        WT_LOG_DIR="${HOME:-.}/.himmel/logs"
-    fi
+if [ -z "$WT_LOG_DIR" ] && wt_tmp_root="$(himmel_tmp_root 2>/dev/null)"; then
+    WT_LOG_DIR="$wt_tmp_root/worktree-logs"
 fi
-WT_DETAIL_LOG="$WT_LOG_DIR/worktree-prune-$(date +%Y%m%dT%H%M%S)-$$.log"
+WT_DETAIL_LOG=""
+if [ -n "$WT_LOG_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
+    WT_DETAIL_LOG="$WT_LOG_DIR/worktree-prune-$(date +%Y%m%dT%H%M%S)-$$.log"
+fi
 wt_detail_sink() {
-    if mkdir -p "$(dirname "$WT_DETAIL_LOG")" 2>/dev/null && : >>"$WT_DETAIL_LOG" 2>/dev/null; then
+    if [ -n "$WT_DETAIL_LOG" ] && mkdir -p "$(dirname "$WT_DETAIL_LOG")" 2>/dev/null && : >>"$WT_DETAIL_LOG" 2>/dev/null; then
         printf '%s' "$WT_DETAIL_LOG"
     else
         printf '%s' /dev/null
@@ -1997,18 +1996,18 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         n_unlanded="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="UNLANDED-LIVE"' | grep -c . || true)"
         echo "  LANDED-ELSEWHERE=${n_landed:-0} (safe to drop)  STALE=${n_stale:-0} (review before dropping)  UNLANDED-LIVE=${n_unlanded:-0} (never opened as a PR)"
         if [ "${n_landed:-0}" -gt 0 ]; then
-            local drop_log="${WT_DETAIL_LOG%.log}-drop-commands.sh"
-            wt_detail_sink >/dev/null
-            if printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | while IFS="$(printf '\t')" read -r _ branch _ _ _ _ wt; do
+            local drop_cmds drop_log=""
+            drop_cmds="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | while IFS="$(printf '\t')" read -r _ branch _ _ _ _ wt; do
                 [ -n "$branch" ] || continue
                 [ -n "$wt" ] && printf 'git worktree remove %q\n' "$wt"
                 printf 'git branch -D %q\n' "$branch"
-            done > "$drop_log" 2>/dev/null; then
-                echo "  LANDED-ELSEWHERE drop commands ($(grep -c '^git branch' "$drop_log") branches, first $STRAY_LIST_HEAD below; full list: $drop_log):"
-                awk -v n="$STRAY_LIST_HEAD" '{ print "    " $0 } /^git branch/ { if (++c >= n) exit }' "$drop_log"
-            else
-                echo "  LANDED-ELSEWHERE drop commands: could not write $drop_log"
+            done)"
+            if [ "$(wt_detail_sink)" != /dev/null ]; then
+                drop_log="${WT_DETAIL_LOG%.log}-drop-commands.sh"
+                printf '%s\n' "$drop_cmds" >"$drop_log" 2>/dev/null || drop_log=""
             fi
+            echo "  LANDED-ELSEWHERE drop commands ($(printf '%s\n' "$drop_cmds" | grep -c '^git branch') branches, first $STRAY_LIST_HEAD below${drop_log:+; full list: $drop_log}):"
+            printf '%s\n' "$drop_cmds" | awk -v n="$STRAY_LIST_HEAD" '{ print "    " $0 } /^git branch/ { if (++c >= n) exit }'
         fi
         if [ "${n_stale:-0}" -gt 0 ]; then
             echo "  STALE: no ready-to-run destructive command here on purpose — a STALE branch may carry never-landed work that merely no longer applies against main; review by hand (bash scripts/unlanded-work.sh --class STALE)."
