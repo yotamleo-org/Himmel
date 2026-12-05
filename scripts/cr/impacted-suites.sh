@@ -756,9 +756,31 @@ grep -E "$suite_re" "$work/tree" > "$suites" || grep_rc=$?
 [ "$grep_rc" -le 1 ] || io_fail "listing suites"
 generic_re='^(README\.md|CLAUDE\.md|SKILL\.md|CHANGELOG\.md|index\.(js|mjs|ts)|package\.json|package-lock\.json|plugin\.json|\.gitignore|LICENSE)$'
 
+ere_escape() {
+    local s="$1" i n="${#1}" c
+    REPLY=
+    for ((i = 0; i < n; i++)); do
+        c="${s:i:1}"
+        case "$c" in
+            '.'|'['|$'\\'|'*'|'^'|'$'|'+'|'?'|'('|')'|'{'|'}'|'|') REPLY="$REPLY\\$c" ;;
+            *) REPLY="$REPLY$c" ;;
+        esac
+    done
+}
+load_set() {
+    local rc=0
+    IFS= read -r -d '' REPLY < "$1" || rc=$?
+    [ "$rc" -le 1 ] || io_fail "reading a membership list"
+    case "$REPLY" in ''|*$'\n') ;; *) REPLY="$REPLY"$'\n' ;; esac
+    REPLY=$'\n'"$REPLY"
+}
+load_set "$suites"
+suites_set=$REPLY
+
 needle_ere() {
     local esc
-    esc=$(printf '%s' "$1" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a needle"
+    ere_escape "$1"
+    esc=$REPLY
     case "$1" in
         /*) printf '%s($|[^A-Za-z0-9_-])' "$esc" ;;
         *) printf '(^|[^A-Za-z0-9_.-])%s($|[^A-Za-z0-9_-])' "$esc" ;;
@@ -766,7 +788,8 @@ needle_ere() {
 }
 needle_tail_ere() {
     local esc
-    esc=$(printf '%s' "$1" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a needle"
+    ere_escape "$1"
+    esc=$REPLY
     printf '%s($|[^A-Za-z0-9_-])' "$esc"
 }
 add_needle() {
@@ -777,7 +800,8 @@ add_stem_needle() {
     local st="${1##*/}" esc
     case "$st" in *.sh) st="${st%.sh}" ;; *) return 0 ;; esac
     case "$st" in *[-_]*) ;; *) return 0 ;; esac
-    esc=$(printf '%s' "$st" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a stem needle"
+    ere_escape "$st"
+    esc=$REPLY
     printf '(^|[^A-Za-z0-9_.-])%s($|[^A-Za-z0-9_.-])\n' "$esc" >> "$pats" || io_fail "writing a stem needle"
     printf '%s\n' "$st" >> "$lits" || io_fail "writing a stem needle literal"
 }
@@ -853,7 +877,8 @@ bare_source_ere() {
 
 strict_needles() {
     local f="$1" name="${1##*/}" parent esc pesc
-    esc=$(printf '%s' "$name" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a strict needle"
+    ere_escape "$name"
+    esc=$REPLY
     case "$name" in
         *.sh|*.bash|*.mjs|*.js|*.ts|*.cjs|*.py)
             printf '^[^#]*/%s($|[^A-Za-z0-9_-])\n' "$esc"
@@ -862,7 +887,8 @@ strict_needles() {
         *)
             [ "${f#*/}" != "$f" ] || return 0
             parent="${f%/*}"; parent="${parent##*/}"
-            pesc=$(printf '%s' "$parent" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a strict needle"
+            ere_escape "$parent"
+            pesc=$REPLY
             printf '^[^#]*(^|[^A-Za-z0-9_.-])%s/%s($|[^A-Za-z0-9_-])\n' "$pesc" "$esc" ;;
     esac
 }
@@ -1133,17 +1159,21 @@ seen="$work/seen"
 front="$work/front"
 : > "$seen"
 : > "$front"
+seen_set=$'\n'
 
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     if [[ $f =~ $suite_re ]]; then
-        if grep -Fxq -- "$f" "$suites"; then printf '%s\n' "$f" >> "$found" || io_fail "recording a changed suite"; fi
+        case "$suites_set" in
+            *$'\n'"$f"$'\n'*) printf '%s\n' "$f" >> "$found" || io_fail "recording a changed suite" ;;
+        esac
     fi
     name="${f##*/}"
     add_needle "$(file_literal "$f")"
     add_stem_needle "$f"
     bare_source_ere "$f" "$lits" >> "$pats" || io_fail "writing a bare source needle"
     printf '%s\n' "$f" >> "$seen" || io_fail "seeding the source closure"
+    seen_set="$seen_set$f"$'\n'
     printf '%s\n' "$f" >> "$front" || io_fail "seeding the source closure"
     case "$f" in
         .claude/commands/*.md|marketplace/plugins/*/commands/*.md)
@@ -1459,8 +1489,9 @@ while [ -s "$front" ]; do
     : > "$work/next"
     while IFS= read -r hit; do
         [ -n "$hit" ] || continue
-        if grep -Fxq -- "$hit" "$seen"; then continue; fi
+        case "$seen_set" in *$'\n'"$hit"$'\n'*) continue ;; esac
         printf '%s\n' "$hit" >> "$seen" || io_fail "growing the source closure"
+        seen_set="$seen_set$hit"$'\n'
         printf '%s\n' "$hit" >> "$work/next" || io_fail "growing the source closure"
         add_needle "$(file_literal "$hit")"
         add_stem_needle "$hit"
@@ -1489,15 +1520,17 @@ while IFS= read -r f; do
             echo "impacted-suites: content-rule grep failed (rc=$cgrep_rc) on ${f} — cannot tell which suites are impacted" >&2
             exit 2
         fi
-        if [ "$cgrep_rc" -eq 0 ] && grep -Fxq -- "$rule_suite" "$suites"; then
-            printf '%s\n' "$rule_suite" >> "$found" || io_fail "recording a content-rule suite"
+        if [ "$cgrep_rc" -eq 0 ]; then
+            case "$suites_set" in
+                *$'\n'"$rule_suite"$'\n'*) printf '%s\n' "$rule_suite" >> "$found" || io_fail "recording a content-rule suite" ;;
+            esac
         fi
     done < "$work/content-rules"
 done < "$work/changed"
 
 while IFS= read -r f; do
     [ -n "$f" ] || continue
-    : > "$work/vetoed" || io_fail "resetting the veto list"
+    vetoed=$'\n'
     while read -r glob rule_suite; do
         case "$glob" in !*) ;; *) continue ;; esac
         glob="${glob#!}"
@@ -1505,7 +1538,7 @@ while IFS= read -r f; do
         case "$glob" in */*) ;; *) subject="${f##*/}" ;; esac
         # shellcheck disable=SC2254
         case "$subject" in
-            $glob) printf '%s\n' "$rule_suite" >> "$work/vetoed" || io_fail "recording a veto" ;;
+            $glob) vetoed="$vetoed$rule_suite"$'\n' ;;
         esac
     done < "$work/scan-roots"
     while read -r glob rule_suite; do
@@ -1513,9 +1546,13 @@ while IFS= read -r f; do
         case "$glob" in !*) continue ;; esac
         # shellcheck disable=SC2254
         case "$f" in
-            $glob) if grep -Fxq -- "$rule_suite" "$suites" && ! grep -Fxq -- "$rule_suite" "$work/vetoed"; then
-                       printf '%s\n' "$rule_suite" >> "$found" || io_fail "recording a scan-root suite"
-                   fi ;;
+            $glob) case "$suites_set" in
+                       *$'\n'"$rule_suite"$'\n'*)
+                           case "$vetoed" in
+                               *$'\n'"$rule_suite"$'\n'*) ;;
+                               *) printf '%s\n' "$rule_suite" >> "$found" || io_fail "recording a scan-root suite" ;;
+                           esac ;;
+                   esac ;;
         esac
     done < "$work/scan-roots"
 done < "$work/changed"
@@ -1523,14 +1560,17 @@ done < "$work/changed"
 while IFS="$(printf '\t')" read -r ti_suite ti_re; do
     ti_rc=0
     grep -Eq -- "$ti_re" "$work/changed" || ti_rc=$?
-    if [ "$ti_rc" -eq 0 ] && grep -Fxq -- "$ti_suite" "$suites"; then
-        printf '%s\n' "$ti_suite" >> "$found" || io_fail "recording a tree-invariant suite"
+    if [ "$ti_rc" -eq 0 ]; then
+        case "$suites_set" in
+            *$'\n'"$ti_suite"$'\n'*) printf '%s\n' "$ti_suite" >> "$found" || io_fail "recording a tree-invariant suite" ;;
+        esac
     fi
 done < "$work/tree-invariants"
 
 closure_suite=scripts/cr/test-cr-guarded-closure
 closure_suite="${closure_suite}.sh"
-if grep -Fxq -- "$closure_suite" "$suites"; then
+case "$suites_set" in *$'\n'"$closure_suite"$'\n'*) closure_listed=1 ;; *) closure_listed=0 ;; esac
+if [ "$closure_listed" -eq 1 ]; then
     if [ ! -s "$work/guarded" ]; then
         printf '%s\n' "$closure_suite" >> "$found" || io_fail "recording the closure suite"
     else
@@ -1584,10 +1624,9 @@ if [ -s "$2" ]; then
             exit 2
         fi
         LC_ALL=C tr '\0' '\n' < "$work/treescan.out" | sed "s/^${ts_rev}://" > "$work/treescan.paths" || io_fail "reading the tree-scan list"
-        while IFS= read -r ts; do
-            [ -n "$ts" ] || continue
-            if grep -Fxq -- "$ts" "$work/tree"; then printf '%s\n' "$ts" >> "$found" || io_fail "recording a tree-scan suite"; fi
-        done < "$work/treescan.paths"
+        ts_rc=0
+        grep -vx '' "$work/treescan.paths" | grep -Fxf "$work/tree" >> "$found" || ts_rc=$?
+        [ "$ts_rc" -le 1 ] || io_fail "recording the tree-scan suites"
     done
 fi
 
@@ -1616,14 +1655,17 @@ dropped_comment_only=$(sort -u "$work/dropped" | wc -l | tr -d ' ') || io_fail "
 }
 
 if [ -n "$paths_file" ]; then
+    load_set "$work/tree"
+    tree_set=$REPLY
     while IFS= read -r query || [ -n "$query" ]; do
         [ -n "$query" ] || continue
         case "$query" in *$'\t'*) echo "impacted-suites.sh: batch paths cannot contain tabs" >&2; exit 2 ;; esac
         printf '%s\n' "$query" > "$work/query" || io_fail "writing a batch query"
         : > "$work/query.shape" || io_fail "resetting a batch shape"
-        if ! grep -Fxq -- "$query" "$work/tree"; then
-            printf '%s\n' "$query" > "$work/query.shape" || io_fail "writing a batch shape"
-        fi
+        case "$tree_set" in
+            *$'\n'"$query"$'\n'*) ;;
+            *) printf '%s\n' "$query" > "$work/query.shape" || io_fail "writing a batch shape" ;;
+        esac
         select_changed "$work/query" "$work/query.shape"
         if [ -s "$impacted" ]; then
             while IFS= read -r suite; do
@@ -1648,16 +1690,20 @@ fi
 
 if [ "$selector_miss" -eq 1 ]; then
     miss=0
+    load_set "$impacted"
+    impacted_set=$REPLY
     while IFS= read -r red || [ -n "$red" ]; do
         red="${red%$'\r'}"
         [ -n "$red" ] || continue
-        if ! grep -Fxq -- "$red" "$impacted"; then
-            miss=1
-            while IFS= read -r f; do
-                [ -n "$f" ] || continue
-                printf 'selector-miss: %s %s\n' "$red" "$f"
-            done < "$work/changed"
-        fi
+        case "$impacted_set" in
+            *$'\n'"$red"$'\n'*) ;;
+            *)
+                miss=1
+                while IFS= read -r f; do
+                    [ -n "$f" ] || continue
+                    printf 'selector-miss: %s %s\n' "$red" "$f"
+                done < "$work/changed" ;;
+        esac
     done < "$red_file"
     exit "$miss"
 fi
