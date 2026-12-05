@@ -3382,7 +3382,7 @@ BEGIN {
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
     RE_ALWAYS = "update chain status|himmel updated"
-    RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*(\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*'|[^ \t]+)"
+    RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*(\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*'|\"[^\"]*$|'[^']*$|[^ \t]+)"
     decided = 1; nbuf = 0; rules_only = 0
 }
 {
@@ -3461,7 +3461,10 @@ upd_setup_output() {
             UPD_COLOR=1
         fi
     fi
-    awk -v mode=out -v color=0 -v full=0 -v logfile= -v sent=x -v ack=/dev/null "$UPD_AWK_PROG" </dev/null >/dev/null 2>&1 || return 0
+    awk -v mode=out -v color=0 -v full=0 -v logfile= -v sent=x -v ack=/dev/null "$UPD_AWK_PROG" </dev/null >/dev/null 2>&1 || {
+        upd_paint "33" "WARNING: no install log and no concise output — this awk cannot run the output filter" >&2
+        return 0
+    }
     UPD_FULL="$UPD_VERBOSE"
     [ "${1:-}" != "--only" ] || UPD_FULL=1
     ts=$(date +%Y%m%d-%H%M%S)

@@ -154,7 +154,8 @@ echo "api_key=hunter2secret99 ghp_abcdefghijklmnop1234"
 echo 'token="quoted secret77"'
 echo "password='two words99'"
 echo 'secret="a \"b\" esc55"'
-echo 'token="unterminated44'
+echo 'token="unterminated44 tail88'
+echo "secret='unterminated55 tail99"
 exit 3
 STUB
 chmod +x "$TMP/t23-claude"
@@ -172,6 +173,8 @@ assert_lacks "the log redacts quoted secrets" "secret77" "$(cat "$t23_log")"
 assert_lacks "the log redacts quoted secrets with spaces" "words99" "$(cat "$t23_log")"
 assert_lacks "the log redacts secrets with escaped quotes" "esc55" "$(cat "$t23_log")"
 assert_lacks "the log redacts an unterminated quoted secret" "unterminated44" "$(cat "$t23_log")"
+assert_lacks "the log redacts the words after an unterminated double quote" "tail88" "$(cat "$t23_log")"
+assert_lacks "the log redacts the words after an unterminated single quote" "tail99" "$(cat "$t23_log")"
 assert_contains "the log keeps a redacted quoted entry" "password=\*\*\*" "$(cat "$t23_log")"
 assert_contains "the log keeps the key name" "api_key=\*\*\*" "$(cat "$t23_log")"
 
