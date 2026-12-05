@@ -394,17 +394,19 @@ bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'close
 bash "$OWE" close --bucket "$SP" --id o5 --key TEST-1 >/dev/null 2>&1
 check "12245 the closed twin fixture is closed" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
 before="$(cat "$SPF")"
-for case_args in "o9" "o5" "o3" "o4" "o1" ""; do
-    bash "$OWE" close --bucket "$SP" --id o1 --superseded-by "$case_args" >/dev/null 2>&1; rc=$?
-    check "12245 superseded-by '$case_args' is refused" "$([ "$rc" -ne 0 ] && echo refused || echo "rc=$rc")" "refused"
+for case_row in "o9:1" "o5:1" "o3:2" "o4:2" "o1:2" ":2"; do
+    bash "$OWE" close --bucket "$SP" --id o1 --superseded-by "${case_row%%:*}" >/dev/null 2>&1; rc=$?
+    check "12245 superseded-by '${case_row%%:*}' exits ${case_row##*:}" "$rc" "${case_row##*:}"
 done
 bash "$OWE" close --bucket "$SP" --id o1 --superseded-by >/dev/null 2>&1; rc=$?
-check "12245 a missing --superseded-by value is refused" "$([ "$rc" -ne 0 ] && echo refused || echo "rc=$rc")" "refused"
+check "12245 a missing --superseded-by value exits 2" "$rc" "2"
+bash "$OWE" close --bucket "$SP" --id o2 --superseded-by o1 >/dev/null 2>&1; rc=$?
+check "12245 an older open row cannot supersede a newer one" "$rc" "2"
 bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 --key TEST-1 >/dev/null 2>&1; rc=$?
 check "12245 --superseded-by with --key exits 2" "$rc" "2"
-bash "$OWE" close --bucket "$SP" --id o9 --superseded-by o2 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$SP" --id o9 --superseded-by o10>/dev/null 2>&1; rc=$?
 check "12245 superseding an unknown row exits 1" "$rc" "1"
-bash "$OWE" close --bucket "$SP" --id o5 --superseded-by o2 >/dev/null 2>&1; rc=$?
+bash "$OWE" close --bucket "$SP" --id o5 --superseded-by o6>/dev/null 2>&1; rc=$?
 check "12245 superseding an already closed row exits 1" "$rc" "1"
 check "12245 refused supersedes append nothing" "$(cat "$SPF")" "$before"
 check "12245 the old row is still open after the refusals" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
@@ -417,8 +419,6 @@ check "12245 the close row links the superseding row" "$(tail -n 1 "$SPF" | jq -
 check "12245 list --json shows the link" "$(bash "$OWE" list --bucket "$SP" --all --json | jq -r '.[] | select(.id == "o1") | [.closed, .superseded_by] | join(" ")')" "true o2"
 bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
 check "12245 superseding a row twice exits 1" "$rc" "1"
-bash "$OWE" close --bucket "$SP" --id o2 --superseded-by o1 >/dev/null 2>&1; rc=$?
-check "12245 a row cannot be superseded by one already superseded" "$rc" "1"
 check "12245 the superseding row is still open at the end" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | grep -c '^o2$')" "1"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }

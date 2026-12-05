@@ -21,8 +21,8 @@
 #   correct {op:"correct", ref:<id>, ts, epoch, chief, field:"key", value, reason}
 # A close appends a row; no row is ever rewritten. `add` prints the new id (o1, o2, ...).
 # `close --superseded-by <oM>` closes <oN> because the newer open row <oM> replaces it: exit 2 when <oM> is
-# <oN> itself or is empty, 1 when <oN> or <oM> is not an open row, 2 when <oM> has another key or kind
-# than <oN>. It takes no --key or proof flag; the close row carries superseded_by and the shared key (the
+# <oN> itself, is empty or is older than <oN>, 1 when <oN> or <oM> is not an open row, 2 when <oM> has
+# another key or kind than <oN>. It takes no --key or proof flag; the close row carries superseded_by and the shared key (the
 # id <oM> when the rows have none), and <oM> stays open, so its date still binds the proof.
 # A key that is 7-40 hex characters is a commit id: close and correct refuse it unless it names a
 # commit object whose id starts with the key (git rev-parse --disambiguate, then cat-file -t) in the
@@ -256,6 +256,8 @@ case "$CMD" in
         if [ "$HAVE_SUP" -eq 1 ]; then
             [[ $SUPERSEDED_BY =~ ^o[1-9][0-9]*$ ]] || { echo "owe: --superseded-by needs a row id like o12" >&2; exit 2; }
             [ "$SUPERSEDED_BY" != "$ID" ] || { echo "owe: row $ID cannot supersede itself" >&2; exit 2; }
+            [[ $ID =~ ^o[1-9][0-9]*$ ]] || { echo "owe: no open row '$ID'" >&2; exit 1; }
+            [ "${SUPERSEDED_BY#o}" -gt "${ID#o}" ] || { echo "owe: row $SUPERSEDED_BY is older than $ID; only a newer row can supersede it" >&2; exit 2; }
             [ -z "$KEY$PROOF_RESULT$PROOF_ARTIFACT$TICKET" ] || { echo "owe: --superseded-by takes no --key, --proof-result, --proof-artifact or --ticket" >&2; exit 2; }
             [ -e "$F" ] || { echo "owe: no open row '$ID'" >&2; exit 1; }
             lock_ledger
