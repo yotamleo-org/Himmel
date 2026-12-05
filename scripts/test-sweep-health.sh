@@ -70,11 +70,32 @@ git -C "$REPO" update-ref refs/remotes/origin/main main
 
 STUB_DIR="$TMP_ROOT_UNIX/bin"
 mkdir -p "$STUB_DIR"
+cat > "$STUB_DIR/gql.sh" <<'GQL'
+#!/usr/bin/env bash
+rows="$(git for-each-ref --format='%(refname:short) %(objectname)' refs/heads/feat \
+    | jq -Rn '[inputs | split(" ") | {headRefName: .[0], number: 1, state: "MERGED", headRefOid: .[1], baseRefName: "main"}]')"
+names=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -f) case "$2" in n[0-9]*=*) names="$names$2"$'\n' ;; esac; shift 2 ;;
+        *) shift ;;
+    esac
+done
+jq -n --argjson r "$rows" --arg names "$names" '
+    ($names | split("\n") | map(select(length > 0) | capture("^n(?<k>[0-9]+)=(?<v>.*)$"))) as $n
+    | {data: {repository: ([$n[] | . as $x
+          | {key: "b\($x.k)", value: {pageInfo: {hasNextPage: false}, nodes: [$r[] | select(.headRefName == $x.v)]}},
+            {key: "t\($x.k)", value: {associatedPullRequests: {nodes: $r}}}] | from_entries)}}'
+GQL
 cat > "$STUB_DIR/gh" <<STUB
 #!/usr/bin/env bash
 args="\$*"
 if echo "\$args" | grep -q "auth status"; then exit 0; fi
 if echo "\$args" | grep -q "repo view"; then echo "owner/repo"; exit 0; fi
+if echo "\$args" | grep -q "api graphql"; then
+    [ -f "$STUB_DIR/pr-list-fail" ] && exit 1
+    exec bash "$STUB_DIR/gql.sh" "\$@"
+fi
 if echo "\$args" | grep -q "api --paginate repos/owner/repo/pulls"; then
     [ -f "$STUB_DIR/api-fail" ] && exit 1
     while IFS=' ' read -r branch sha; do
