@@ -173,7 +173,7 @@ check_bank() {
     threshold="$(node "$BANK_VALUE" --threshold 2>/dev/null)" || threshold=""
     used="$(printf '%s' "$value" | jq -r '.used_percent')"
     until="$(printf '%s' "$value" | jq -r '.resets_at')"
-    over="$(jq -n --argjson u "$used" --argjson t "${threshold:-null}" '$u >= $t' 2>/dev/null)" || over=""
+    over="$(jq -n --argjson u "$used" --argjson t "${threshold:-null}" 'if ($t | type) == "number" then $u >= $t else "bad" end' 2>/dev/null)" || over=""
     case "$over" in
         true) ;;
         false) return 0 ;;

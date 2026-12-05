@@ -278,6 +278,17 @@ LAUNCH_PREFLIGHT_BANK_VALUE="$T/bank-broken.mjs" bank_run "${CODEX_FLAGS[@]}"
 check "a failing bank reader does not block" "$rc" 0
 has "a failing bank reader warns" "PREFLIGHT WARN BANK unknown reason=\"codex bank reader failed\"" "$out"
 
+cat > "$T/bank-nothreshold.mjs" <<'STUB'
+const a = process.argv.slice(2);
+if (a[0] === '--lane-of') process.stdout.write('codex-t3\n');
+else if (a[0] === '--threshold') process.exit(1);
+else process.stdout.write('{"bank":"codex","window":"weekly","state":"measured","used_percent":95,"resets_at":"2099-01-01T00:00:00.000Z"}\n');
+STUB
+LAUNCH_PREFLIGHT_BANK_VALUE="$T/bank-nothreshold.mjs" bank_run "${CODEX_FLAGS[@]}"
+check "an unreadable threshold does not block" "$rc" 0
+has "an unreadable threshold warns" "PREFLIGHT WARN BANK unknown reason=\"codex bank threshold unreadable\"" "$out"
+check "an unreadable threshold prints one BANK line" "$(bank_lines)" 1
+
 run bash "$PF" check "$T/absent.md"
 check "unreadable brief is a usage error" "$rc" 2
 run bash "$PF" bogus
