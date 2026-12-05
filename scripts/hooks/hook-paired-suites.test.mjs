@@ -1,7 +1,3 @@
-// Every hook named in a wirer inventory has a paired suite, test-<name>.sh or
-// <name>.test.mjs, beside it in scripts/hooks, unless paired-suite-baseline.txt
-// lists it. The baseline may only shrink: a row whose suite now exists is an error.
-// Run by check-hook-lib-suites.sh (pre-commit hook-lib-node-suites, and CI).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

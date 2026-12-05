@@ -1,7 +1,3 @@
-# File-write hooks (a PreToolUse matcher naming Edit or Write, read from .claude/settings.json) that read
-# file_path and whose suite does not yet source lib/testlib-path-forms.sh. One hook name per line. This list
-# may only shrink: hook-path-forms.test.mjs fails a row whose suite now uses the helper, or whose hook
-# is gone or no longer in a file-write chain.
 block-unexpanded-file-path.sh
 guard-judge-write-scope.sh
 block-edit-on-main.sh

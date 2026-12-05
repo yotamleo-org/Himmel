@@ -1,10 +1,3 @@
-// Every hook wired into a file-write chain (a .claude/settings.json PreToolUse matcher naming
-// Edit or Write) whose source reads tool_input.file_path has a paired suite test-<name>.sh that
-// sources lib/testlib-path-forms.sh, unless path-forms-baseline.txt lists it. The baseline may only
-// shrink: a row whose suite now uses the helper, or whose hook is gone or no longer in a
-// file-write chain, is an error. Why: a path guard written from the prose rules walked past a
-// symlinked parent, ".." segments and a doubled slash in 6 of 9 trials; only a spelling-by-spelling
-// assertion catches that. Run by check-hook-lib-suites.sh (pre-commit hook-lib-node-suites, and CI).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

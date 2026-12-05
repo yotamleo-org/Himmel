@@ -1,5 +1,3 @@
-# Hooks wired in an inventory with no paired suite (test-<name>.sh or <name>.test.mjs) when this check landed.
-# hook-paired-suites.test.mjs: this list may only shrink. Add a suite, then delete its row here.
 block-agent-native-egress.sh
 block-busy-loop.sh
 block-destructive-commands.sh

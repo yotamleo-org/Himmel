@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Sourced by hook test suites; defines path_forms and nothing else. bash 3.2 safe.
-#
 # path_forms <absolute-path> [<scratch-dir>]
 #   Prints, one per line, spellings of <absolute-path> that name the same file:
 #     a doubled slash         /a//b//c
@@ -9,8 +7,6 @@
 #   and, only with <scratch-dir> (it must exist; this function creates links in it):
 #     the file through a symlink to its parent directory        <scratch>/pf.N/parent/c
 #     the file through a symlink to its grandparent directory   <scratch>/pf.N/grand/b/c
-#   A file-path guard that compares the raw string, or only collapses some of these,
-#   gives a different verdict on one of them than on the plain spelling.
 #   Returns 1 (prints nothing) for a path that is not absolute or has no parent segment.
 path_forms() {
     local p=$1 scratch=${2:-} dir base parent seg work n

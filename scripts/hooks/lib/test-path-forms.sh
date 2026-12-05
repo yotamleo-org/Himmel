@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Suite for lib/testlib-path-forms.sh: path_forms prints spellings of one path that all resolve to the
-# same file (doubled slash, "." segment, ".." detour, symlinked parent and grandparent).
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
