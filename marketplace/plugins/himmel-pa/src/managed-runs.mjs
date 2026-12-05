@@ -446,3 +446,33 @@ export async function applyProposal(proposal, sources) {
   }
   return result;
 }
+
+const INTERPRETERS = ['bash', 'sh', 'node', 'python3', 'env'];
+
+export function admitStart({ pid, uid, procStart, wrapper }, sources) {
+  const fs = fsOf(sources);
+  if (uid !== ownerUid()) return refuse('peer-uid');
+  const stat = readStat(sources.procRoot, pid, fs);
+  if (stat === null) return refuse('inconclusive');
+  if (procStart !== undefined && procStart !== stat.procStart) return refuse('process-changed');
+  const server = t3Server(sources);
+  if (server === null || stat.ppid !== server.pid) return refuse('parent-not-t3');
+  const argv = readCmdline(sources.procRoot, pid, fs);
+  if (argv === null || typeof wrapper !== 'string' || wrapper === '') return refuse('wrapper-mismatch');
+  const named = argv[0] === wrapper || (argv[1] === wrapper && INTERPRETERS.includes(basename(argv[0])));
+  return named ? { ok: true } : refuse('wrapper-mismatch');
+}
+
+export function reattestScan(sources) {
+  const fs = fsOf(sources);
+  const server = t3Server(sources);
+  if (server === null) return { pairs: [] };
+  const pairs = [];
+  for (const record of listSessions(sources.sessionsDir, fs)) {
+    if (record.entrypoint !== 't3-code' || !isLive(sources, record)) continue;
+    const stat = readStat(sources.procRoot, record.pid, fs);
+    if (stat.ppid !== server.pid || providerKind(sources.procRoot, record.pid, fs) !== 'claude') continue;
+    pairs.push({ pid: record.pid, procStart: record.procStart });
+  }
+  return { pairs };
+}
