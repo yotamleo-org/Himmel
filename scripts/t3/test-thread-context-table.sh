@@ -130,6 +130,11 @@ if ! T3_CTX_DB="$work/no-such.db" bash "$HERE/thread-context-table.sh" --counts 
     printf 'FAIL: --counts with no database must print zero counts and exit 0\n' >&2
     fails=$((fails + 1))
 fi
+T3_CTX_SQLITE3="$work/no-sqlite3" bash "$HERE/thread-context-table.sh" --counts > "$work/counts" 2> "$work/stats"
+if [ "$?" -ne 3 ]; then
+    printf 'FAIL: --counts with a database but no sqlite3 must exit 3, not report zero threads\n' >&2
+    fails=$((fails + 1))
+fi
 bash "$HERE/thread-context-table.sh" --counts --json > "$work/rows" 2> "$work/stats"
 if [ "$?" -ne 2 ]; then
     printf 'FAIL: --counts with --json must exit 2\n' >&2

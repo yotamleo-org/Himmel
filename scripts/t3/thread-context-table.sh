@@ -318,10 +318,10 @@ def main():
         if bucket.lower() != project.name.lower():
             print(f"off bucket={bucket} project={project.name}")
             return 4
+    if args.counts and not db.is_file():
+        print(json.dumps(count_live([])))
+        return 0
     if not shutil.which(sqlite) or not db.is_file():
-        if args.counts:
-            print(json.dumps(count_live([])))
-            return 0
         return 3
     registry = json.loads(Path(sys.argv[1]).read_text())
     owned = fleet_ids(args.doc, args.manifest) if args.doc else set()

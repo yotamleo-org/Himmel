@@ -50,12 +50,13 @@ die() { echo "t3-send: $2" >&2; exit "$1"; }
 
 say() { printf '%s\n' "$(redact_high "$1")"; }
 warn() { printf '%s\n' "$(redact_high "$1")" >&2; }
+die() { warn "t3-send: $2"; exit "$1"; }
 
 IDEM=""
 ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
-        --idempotency-key) [ $# -ge 2 ] || die 2 "--idempotency-key needs a value"; IDEM="$2"; shift 2 ;;
+        --idempotency-key) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--idempotency-key needs a non-empty value"; IDEM="$2"; shift 2 ;;
         *) ARGS+=("$1"); shift ;;
     esac
 done
@@ -87,7 +88,7 @@ else
     N="$(grep -c . "$TMP/matches")"
     [ "$N" -gt 0 ] || die 4 "no thread titled '$KEY'"
     if [ "$N" -gt 1 ]; then
-        echo "t3-send: $N threads are titled '$KEY'; refusing to guess:" >&2
+        warn "t3-send: $N threads are titled '$KEY'; refusing to guess:"
         while IFS="$(printf '\t')" read -r i s t; do warn "  $i  [$s]  $t"; done < "$TMP/matches"
         exit 3
     fi
@@ -97,23 +98,36 @@ fi
 
 MSGSHA="$(printf '%s' "$(cat "$TMP/msg")" | sha256_stdin)"
 
-latest_run() {
-    "$BIN" thread list --json --project "$PROJECT" > "$TMP/list2" 2>/dev/null || return 1
-    jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | .latestRunId // "none"' "$TMP/list2" 2>/dev/null
+read_run() {
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 30} "$BIN" thread list --json --project "$PROJECT" > "$TMP/list2" 2>/dev/null || return 1
+    RUN="$(jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | .latestRunId // "none"' "$TMP/list2" 2>/dev/null)" || return 1
+    ACTIVE="$(jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | ((.status // "") | test("^(running|starting|active)$"))' "$TMP/list2" 2>/dev/null)" || return 1
 }
 
 ledger_has() {
     [ -f "$LEDGER" ] || return 1
-    tail -n 500 "$LEDGER" > "$TMP/ledger-tail" 2>/dev/null || return 1
-    jq -e -s --arg t "$ID" --arg k "$IDEM" --arg r "$PRE_RUN" --arg s "$MSGSHA" --argjson cut "$(( $(date +%s) - WINDOW ))" '
+    grep -F -- "\"thread\":\"$ID\"" "$LEDGER" > "$TMP/ledger-thread" 2>/dev/null || return 1
+    tail -n 200 "$TMP/ledger-thread" > "$TMP/ledger-tail" 2>/dev/null || return 1
+    jq -e -s --arg t "$ID" --arg k "$IDEM" --arg r "$PRE_RUN" --arg s "$MSGSHA" --argjson act "$PRE_ACTIVE" --argjson cut "$(( $(date +%s) - WINDOW ))" '
         any(.[]; .thread == $t and .ts > $cut
-            and (if $k != "" then .key == $k else (.run == $r and .sha == $s) end))' "$TMP/ledger-tail" >/dev/null 2>&1
+            and (if $k != "" then .key == $k else (.sha == $s and (.run == $r or $act)) end))' "$TMP/ledger-tail" >/dev/null 2>&1
 }
 
 ledger_add() {
-    mkdir -p "$(dirname "$LEDGER")" 2>/dev/null || return 0
-    jq -cn --argjson ts "$(date +%s)" --arg t "$ID" --arg r "$PRE_RUN" --arg s "$MSGSHA" --arg k "$IDEM" \
-        '{ts: $ts, thread: $t, run: $r, sha: $s, key: $k}' >> "$LEDGER" 2>/dev/null || true
+    if mkdir -p "$(dirname "$LEDGER")" 2>/dev/null \
+        && jq -cn --argjson ts "$(date +%s)" --arg t "$ID" --arg r "$PRE_RUN" --arg s "$MSGSHA" --arg k "$IDEM" \
+            '{ts: $ts, thread: $t, run: $r, sha: $s, key: $k}' >> "$LEDGER" 2>/dev/null; then
+        return 0
+    fi
+    echo "t3-send: WARNING: could not record this send in $LEDGER; a retry of it will not be recognised" >&2
+}
+
+user_messages() {
+    local esc
+    esc="$(printf '%s' "$ID" | sed "s/'/''/g")"
+    sqlite3 -readonly -cmd ".timeout 2000" -json "$DB" \
+        "SELECT message_id AS id, json_extract(payload_json, '\$.text') AS text FROM orchestration_v2_projection_messages
+         WHERE thread_id = '$esc' AND role = 'user' AND created_at >= '$PRE_TS'" 2>/dev/null
 }
 
 warn_if_retired() {
@@ -126,15 +140,13 @@ warn_if_retired() {
 }
 
 write_state() {
-    local esc rows n i text hit=0 post
-    post="$(latest_run)" || post="?"
+    local rows n i text hit=0 post
+    if read_run; then post="$RUN"; else post="?"; fi
     if [ ! -f "$DB" ] || ! command -v sqlite3 >/dev/null 2>&1; then echo "WRITE_STATE: unknown" >&2; return 1; fi
-    esc="$(printf '%s' "$ID" | sed "s/'/''/g")"
-    rows="$(sqlite3 -readonly -cmd ".timeout 2000" -json "$DB" \
-        "SELECT json_extract(payload_json, '\$.text') AS text FROM orchestration_v2_projection_messages
-         WHERE thread_id = '$esc' AND role = 'user' AND created_at >= '$PRE_TS'" 2>/dev/null)" \
-        || { echo "WRITE_STATE: unknown" >&2; return 1; }
+    rows="$(user_messages)" || { echo "WRITE_STATE: unknown" >&2; return 1; }
     [ -n "$rows" ] || rows="[]"
+    rows="$(printf '%s' "$rows" | jq -c --rawfile pre "$TMP/pre-ids" '($pre | split("\n")) as $skip | [.[] | select(.id as $i | $skip | index($i) | not)]' 2>/dev/null)" \
+        || { echo "WRITE_STATE: unknown" >&2; return 1; }
     n="$(printf '%s' "$rows" | jq -r 'length' 2>/dev/null)" || { echo "WRITE_STATE: unknown" >&2; return 1; }
     i=0
     while [ "$i" -lt "$n" ]; do
@@ -150,8 +162,13 @@ write_state() {
 
 locked_send() {
     local rc
-    PRE_RUN="$(latest_run)" || die 1 "thread list failed"
+    read_run || die 1 "thread list failed"
+    PRE_RUN="$RUN"; PRE_ACTIVE="$ACTIVE"
     PRE_TS="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+    : > "$TMP/pre-ids"
+    if [ -f "$DB" ] && command -v sqlite3 >/dev/null 2>&1; then
+        user_messages | jq -r '.[]?.id' > "$TMP/pre-ids" 2>/dev/null || : > "$TMP/pre-ids"  # swallow-ok: an unreadable DB is reported as WRITE_STATE: unknown after a failed send
+    fi
     if { [ -n "$IDEM" ] || [ "${HIMMEL_T3_SEND_DEDUPE_OFF:-}" != 1 ]; } && ledger_has; then
         say "ALREADY_SENT $ID ($TITLE)"
         return 0

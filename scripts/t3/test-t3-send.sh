@@ -30,6 +30,7 @@ cat > "$T/list.json" <<'JSON'
  {"threadId":"id-c","title":"dup thread","status":"running","settled":false}]
 JSON
 export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LIST="$T/list.json" STUB_LOG="$T/log" STUB_STDIN="$T/stdin"
+unset HIMMEL_T3_SEND_DEDUPE_OFF T3_SEND_TIMEOUT
 export T3_SEND_LEDGER="$T/ledger.jsonl" T3_SEND_LOCKDIR="$T/locks" T3_SEND_DB="$T/none.sqlite"
 printf 'hello chief\n' > "$T/msg"
 
@@ -72,7 +73,7 @@ STUB_SEND_RC=7 bash "$SEND" id-a "$T/msg" >"$T/out" 2>"$T/err"; rc=$?
 expect_eq "CLI failure exits 1" "$rc" 1
 expect_in "CLI stderr passes through" "send boom" "$T/err"
 
-mklist() { printf '[{"threadId":"id-a","title":"%s","status":"idle","settled":false,"latestRunId":"%s"}]\n' "${2:-alpha-chief}" "$1"; }
+mklist() { printf '[{"threadId":"id-a","title":"%s","status":"%s","settled":false,"latestRunId":"%s"}]\n' "${2:-alpha-chief}" "${3:-idle}" "$1"; }
 mklist run-1 > "$T/list-r1.json"; mklist run-2 > "$T/list-r2.json"
 printf 'wake\n' > "$T/wake"
 count_sends() { grep -c '^thread send' "$T/log"; }
@@ -124,18 +125,23 @@ export T3_SEND_DB="$T/msgs.sqlite"
 rm -f "$T/ledger.jsonl"; : > "$T/log"
 expect_rc "D7 a failed send with no new message and no new run is WRITE_STATE none, exit 1" 1 env STUB_SEND_RC=7 bash "$SEND" id-a "$T/wake"
 expect_in "D7 stderr says WRITE_STATE: none" "^WRITE_STATE: none" "$T/err"
-sqlite3 "$T/msgs.sqlite" "INSERT INTO orchestration_v2_projection_messages VALUES ('m1','id-a','run-2',NULL,'user',0,'2999-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z','{\"text\":\"other words\"}',NULL);"
+sqlite3 "$T/msgs.sqlite" "INSERT INTO orchestration_v2_projection_messages VALUES ('m0','id-a','run-0',NULL,'user',0,'2999-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z','{\"text\":\"wake\"}',NULL);"
 rm -f "$T/ledger.jsonl"
-expect_rc "D8 a new message with a different hash is WRITE_STATE unknown, exit 1" 1 env STUB_SEND_RC=7 bash "$SEND" id-a "$T/wake"
+expect_rc "D7b an identical message that already existed before the send is not counted: WRITE_STATE none, exit 1" 1 env STUB_SEND_RC=7 bash "$SEND" id-a "$T/wake"
+expect_in "D7b stderr says WRITE_STATE: none" "^WRITE_STATE: none" "$T/err"
+sqlite3 "$T/msgs.sqlite" "DELETE FROM orchestration_v2_projection_messages;"
+rm -f "$T/ledger.jsonl"
+other_ins="sqlite3 $T/msgs.sqlite \"INSERT INTO orchestration_v2_projection_messages VALUES ('m1','id-a','run-2',NULL,'user',0,'2999-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z','{\\\"text\\\":\\\"other words\\\"}',NULL);\""
+expect_rc "D8 a new message with a different hash is WRITE_STATE unknown, exit 1" 1 env STUB_SEND_RC=7 STUB_SEND_HOOK="$other_ins" bash "$SEND" id-a "$T/wake"
 expect_in "D8 stderr says WRITE_STATE: unknown" "^WRITE_STATE: unknown" "$T/err"
 sqlite3 "$T/msgs.sqlite" "DELETE FROM orchestration_v2_projection_messages;"
 cp "$T/list-r1.json" "$T/list-live.json"
 rm -f "$T/ledger.jsonl"
 expect_rc "D9 the run advanced without a matching hash is WRITE_STATE unknown, exit 1" 1 env STUB_LIST="$T/list-live.json" STUB_SEND_RC=7 STUB_SEND_HOOK="cp $T/list-r2.json $T/list-live.json" bash "$SEND" id-a "$T/wake"
 expect_in "D9 stderr says WRITE_STATE: unknown" "^WRITE_STATE: unknown" "$T/err"
-sqlite3 "$T/msgs.sqlite" "INSERT INTO orchestration_v2_projection_messages VALUES ('m2','id-a','run-2',NULL,'user',0,'2999-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z','{\"text\":\"wake\"}',NULL);"
+land_ins="sqlite3 $T/msgs.sqlite \"INSERT INTO orchestration_v2_projection_messages VALUES ('m2','id-a','run-2',NULL,'user',0,'2999-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z','{\\\"text\\\":\\\"wake\\\"}',NULL);\""
 rm -f "$T/ledger.jsonl"; : > "$T/log"
-expect_rc "D10 a timeout whose exact message landed is WRITE_STATE sent, exit 0" 0 env STUB_SEND_SLEEP=5 T3_SEND_TIMEOUT=1 bash "$SEND" id-a "$T/wake"
+expect_rc "D10 a timeout whose exact message landed is WRITE_STATE sent, exit 0" 0 env STUB_SEND_SLEEP=5 T3_SEND_TIMEOUT=1 STUB_SEND_HOOK="$land_ins" bash "$SEND" id-a "$T/wake"
 expect_in "D10 stderr says WRITE_STATE: sent" "^WRITE_STATE: sent" "$T/err"
 expect_in "D10 stdout says sent" "^sent id-a (alpha-chief)$" "$T/out"
 expect_rc "D10 the same wake afterwards is ALREADY_SENT" 0 bash "$SEND" id-a "$T/wake"
@@ -144,6 +150,19 @@ rm -f "$T/ledger.jsonl"
 expect_rc "D11 an unreadable DB is WRITE_STATE unknown, exit 1" 1 env T3_SEND_DB="$T/missing.sqlite" STUB_SEND_RC=7 bash "$SEND" id-a "$T/wake"
 expect_in "D11 stderr says WRITE_STATE: unknown" "^WRITE_STATE: unknown" "$T/err"
 export T3_SEND_DB="$T/none.sqlite"
+
+echo "-- a run already started by the earlier send (12306)"
+mklist run-2 alpha-chief running > "$T/list-active.json"
+printf '{"ts":%s,"thread":"id-a","run":"run-1","sha":"%s","key":""}\n' "$(date +%s)" "$(printf '%s' wake | sha256sum | cut -d' ' -f1)" > "$T/ledger.jsonl"
+: > "$T/log"
+STUB_LIST="$T/list-active.json" expect_rc "D12 the same wake while the run it started is still active is ALREADY_SENT" 0 bash "$SEND" id-a "$T/wake"
+expect_in "D12 prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
+expect_eq "D12 nothing was sent" "$(count_sends)" 0
+expect_rc "D13 an empty --idempotency-key exits 2" 2 bash "$SEND" --idempotency-key "" id-a "$T/wake"
+printf 'x' > "$T/notadir"
+rm -f "$T/ledger.jsonl"
+expect_rc "D14 an unwritable ledger still sends" 0 env T3_SEND_LEDGER="$T/notadir/ledger.jsonl" bash "$SEND" id-a "$T/wake"
+expect_in "D14 and warns that the send was not recorded" "WARNING: could not record" "$T/err"
 
 echo "-- secrets in output are redacted (12306)"
 tok="ghp_$(printf 'q%.0s' $(seq 1 36))"

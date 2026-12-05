@@ -1046,7 +1046,7 @@ before="$(cksum < "$ledger")"
 touch "$git_dir/cr-pending/rr-earlier"
 : > "$tmp/jira-notes"
 defer_earlier --defer-to ACME-11392
-assert_eq "$([ "$rc" -ne 0 ] && echo refused)" refused "11121 defer --defer-to the PR's own ticket exits non-zero ($out)"
+assert_eq "$rc" 6 "11121 defer --defer-to the PR's own ticket exits 6 ($out)"
 assert_has "$out" "own ticket" "11121 the refusal names the own-ticket rule"
 assert_has "$out" "ACME-11392" "11121 the refusal names the ticket"
 assert_eq "$(cksum < "$ledger")" "$before" "11121 the refusal writes nothing to the ledger"
