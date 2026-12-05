@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2015  # `check && ok || bad`: ok() always returns 0, so bad() never runs after a pass
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+CT="$HERE/chief-target.sh"
+T="$(mktemp -d -t chief-target-test.XXXXXX)" || exit 1
+HOLDERS=""
+cleanup() { for p in $HOLDERS; do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
+trap cleanup EXIT
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
+export CP_STATE_DIR="$T/cp"
+F="$CP_STATE_DIR/chief-target.json"
+unset HIMMEL_CP_TOKEN_FILE CHIEF_CTL_ROLE_OK
+export CHIEF_TARGET_NOW=1000000
+printf '#!/bin/sh\ncat "%s/threads.json"\n' "$T" > "$T/tl.sh"
+export CHIEF_TARGET_THREAD_LIST="sh $T/tl.sh"
+threads() { printf '{"threads":%s,"owned":[]}\n' "$1" > "$T/threads.json"; }
+threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"waiting"},{"threadId":"thr-dead","state":"settled"}]'
+
+run() { if [ "${1:-}" = env ]; then "$@"; else bash "$CT" "$@"; fi >"$T/out" 2>"$T/err"; echo $?; }
+expect() { local want="$1" label="$2"; shift 2; local got; got="$(run "$@")"; if [ "$got" = "$want" ]; then ok "$label"; else bad "$label (want $want, got $got: $(cat "$T/err"))"; fi; }
+field() { jq -r "$1" "$F" 2>/dev/null; }
+hold_lock() { ( exec 9>>"$1.wait.lock"; flock -n 9 || exit 1; sleep 60 ) & HOLD_PID=$!; HOLDERS="$HOLDERS $HOLD_PID"; sleep 0.3; }
+release_lock() { kill "$HOLD_PID" 2>/dev/null; wait "$HOLD_PID" 2>/dev/null; sleep 0.1; }
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+
+INB1="$T/consoles/c1.md"; INB2="$T/consoles/c2.md"
+mkdir -p "$T/consoles"; : > "$INB1"; : > "$INB2"
+
+expect 2 "no verb -> 2"
+expect 2 "unknown verb -> 2" frob
+expect 2 "register without --chief -> 2" register --nwo acme/app --mode t3 --thread thr-a
+expect 2 "register mode t3 with --inbox -> 2" register --chief x --nwo acme/app --mode t3 --thread thr-a --inbox "$INB1"
+expect 2 "register native with a relative inbox -> 2" register --chief x --nwo acme/app --mode native-waiter --inbox rel.md
+expect 2 "bad chief id -> 2" register --chief 'a b' --nwo acme/app --mode t3 --thread thr-a
+
+expect 1 "t3 register for a missing thread refuses" register --chief t1 --nwo acme/app --mode t3 --thread thr-none
+[ ! -e "$F" ] && ok "a refused register writes no file" || bad "file written on refusal"
+expect 1 "t3 register for a settled thread refuses" register --chief t1 --nwo acme/app --mode t3 --thread thr-dead
+printf 'garbage' > "$T/threads.json"
+expect 1 "t3 register with an unreadable thread list refuses" register --chief t1 --nwo acme/app --mode t3 --thread thr-a
+threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"waiting"},{"threadId":"thr-dead","state":"settled"}]'
+
+expect 0 "t3 register ok" register --chief t1 --nwo acme/app --mode t3 --thread thr-a --doc /d/t1.md --manifest /d/t1.fleet.json --primary
+[ "$(field '.chiefs.t1.state')" = active ] && [ "$(field '.chiefs.t1.epoch')" = 1 ] && [ "$(field '.chiefs.t1.threadId')" = thr-a ] && ok "t3 entry active, epoch 1, threadId stored" || bad "t3 entry shape"
+[ "$(field '.chiefs.t1.press')" = chief ] && ok "press=chief while merge-runner.enabled is absent" || bad "press stamp (absent)"
+[ "$(field '.chiefs.t1.primary')" = true ] && [ "$(field '.chiefs.t1.manifest')" = /d/t1.fleet.json ] && ok "primary and manifest stored" || bad "primary/manifest"
+grep -q 'registered t1 epoch=1 mode=t3 state=active press=chief' "$T/out" && ok "register prints the registered line" || bad "registered line: $(cat "$T/out")"
+
+cp "$F" "$T/before.json"
+expect 1 "a new chief with an existing id never rotates it" register --chief t1 --nwo acme/app --mode t3 --thread thr-b
+cmp -s "$F" "$T/before.json" && ok "file byte-unchanged after the refused rotation" || bad "file changed"
+expect 1 "a second chief on an already-registered thread refuses" register --chief t9 --nwo acme/app --mode t3 --thread thr-a
+expect 1 "--primary does not displace another active primary" register --chief t2 --nwo acme/app --mode t3 --thread thr-b --primary
+cmp -s "$F" "$T/before.json" && ok "file byte-unchanged after the refused displacement" || bad "file changed (primary)"
+: > "$CP_STATE_DIR/merge-runner.enabled"
+expect 0 "operator bypass displaces the primary" env CHIEF_CTL_ROLE_OK=1 bash "$CT" register --chief t2 --nwo acme/app --mode t3 --thread thr-b --primary
+[ "$(field '.chiefs.t2.press')" = runner ] && ok "press=runner once merge-runner.enabled exists" || bad "press stamp (present): $(field '.chiefs.t2.press')"
+[ "$(field '.chiefs.t1.primary')" = false ] && [ "$(field '.chiefs.t2.primary')" = true ] && ok "displaced primary flag moves" || bad "primary move"
+rm -f "$CP_STATE_DIR/merge-runner.enabled"
+
+expect 0 "native register ok (no waiter running)" register --chief n1 --nwo acme/app --mode native-waiter --inbox "$INB1" --doc /d/n1.md --manifest /d/n1.fleet.json
+TOK1="$(sed -n 's/^token_file=//p' "$T/out")"
+[ "$(field '.chiefs.n1.state')" = pending ] && [ "$(field '.chiefs.n1.manifest')" = /d/n1.fleet.json ] && ok "native entry is pending with its manifest" || bad "native entry shape"
+[ -f "$TOK1" ] && [ "$(stat -c %a "$TOK1" 2>/dev/null || stat -f %Lp "$TOK1")" = 600 ] && ok "token file minted mode 0600" || bad "token file: $TOK1"
+[ "$(field '.chiefs.n1.token_sha256')" = "$(sha "$TOK1")" ] && ok "only the token's sha256 is stored" || bad "token hash"
+grep -q "$(cat "$TOK1")" "$F" && bad "the raw token leaked into chief-target.json" || ok "the raw token is not in chief-target.json"
+expect 1 "a second chief on the same inbox refuses" register --chief n9 --nwo acme/app --mode native-waiter --inbox "$INB1"
+
+expect 1 "confirm with no token env refuses" confirm --inbox "$INB1"
+hold_lock "$INB1"
+expect 1 "confirm with no token env refuses even with the lock held" confirm --inbox "$INB1"
+printf 'wrong' > "$T/wrong.token"
+expect 1 "confirm with a wrong token refuses" env HIMMEL_CP_TOKEN_FILE="$T/wrong.token" bash "$CT" confirm --inbox "$INB1"
+[ "$(field '.chiefs.n1.state')" = pending ] && ok "wrong token leaves the entry pending" || bad "state after wrong token"
+release_lock
+expect 1 "confirm with the right token but an unheld lock refuses" env HIMMEL_CP_TOKEN_FILE="$TOK1" bash "$CT" confirm --inbox "$INB1"
+[ "$(field '.chiefs.n1.state')" = pending ] && ok "unheld lock leaves the entry pending" || bad "state after unheld lock"
+expect 1 "confirm for an inbox with no entry refuses" env HIMMEL_CP_TOKEN_FILE="$TOK1" bash "$CT" confirm --inbox "$INB2"
+hold_lock "$INB1"
+expect 0 "confirm with the right token and a held lock activates" env HIMMEL_CP_TOKEN_FILE="$TOK1" bash "$CT" confirm --inbox "$INB1"
+[ "$(field '.chiefs.n1.state')" = active ] && ok "entry is active" || bad "state after confirm"
+expect 0 "a re-armed waiter's confirm is idempotent" env HIMMEL_CP_TOKEN_FILE="$TOK1" bash "$CT" confirm --inbox "$INB1"
+release_lock
+
+: > "$INB2"
+expect 0 "register a second native chief" register --chief n2 --nwo acme/app --mode native-waiter --inbox "$INB2" --doc /d/n2.md
+TOK2="$(sed -n 's/^token_file=//p' "$T/out")"
+cp "$F" "$T/before.json"
+expect 1 "succession with the wrong chief's token refuses" register --chief n1b --nwo acme/app --mode native-waiter --inbox "$INB1" --succeed-doc /d/n2.md --succeed-token-file "$TOK1"
+expect 1 "succession with no token refuses" register --chief n1b --nwo acme/app --mode native-waiter --inbox "$INB1" --succeed-doc /d/n2.md
+expect 1 "succession of an unregistered doc refuses" register --chief n1b --nwo acme/app --mode native-waiter --inbox "$INB1" --succeed-doc /d/none.md --succeed-token-file "$TOK1"
+expect 1 "succession of a mode=t3 entry refuses" register --chief n1b --nwo acme/app --mode native-waiter --inbox "$INB1" --succeed-doc /d/t1.md --succeed-token-file "$TOK1"
+cmp -s "$F" "$T/before.json" && ok "every refused succession leaves the file byte-unchanged" || bad "file changed after refused succession"
+
+expect 0 "succession with the predecessor's own token (argument form)" register --chief n2 --nwo acme/app --mode native-waiter --inbox "$INB2" --doc /d/n2.md --succeed-doc /d/n2.md --succeed-token-file "$TOK2"
+TOK2B="$(sed -n 's/^token_file=//p' "$T/out")"
+[ "$(field '.chiefs.n2.epoch')" = 2 ] && [ "$(field '.chiefs.n2.state')" = pending ] && ok "rotated to epoch 2, pending again" || bad "rotation shape"
+[ "$TOK2B" != "$TOK2" ] && [ ! -e "$TOK2" ] && [ -f "$TOK2B" ] && ok "predecessor token file gone, a new one minted" || bad "token rotation"
+[ "$(field '.chiefs.n1.epoch')" = 1 ] && ok "chief n1's entry is untouched by n2's rotation" || bad "n1 touched"
+expect 0 "succession through HIMMEL_CP_TOKEN_FILE (the printed-launch form)" env HIMMEL_CP_TOKEN_FILE="$TOK2B" bash "$CT" register --chief n2 --nwo acme/app --mode native-waiter --inbox "$INB2" --doc /d/n2.md --succeed-doc /d/n2.md
+[ "$(field '.chiefs.n2.epoch')" = 3 ] && ok "second rotation reaches epoch 3" || bad "epoch 3"
+expect 1 "the stale epoch-2 token no longer succeeds" register --chief n2 --nwo acme/app --mode native-waiter --inbox "$INB2" --doc /d/n2.md --succeed-doc /d/n2.md --succeed-token-file "$TOK2B"
+expect 0 "operator bypass succeeds without a token" env CHIEF_CTL_ROLE_OK=1 bash "$CT" register --chief n2 --nwo acme/app --mode native-waiter --inbox "$INB2" --doc /d/n2.md --succeed-doc /d/n2.md
+[ "$(field '.chiefs.n2.epoch')" = 4 ] && ok "bypass rotation reaches epoch 4" || bad "epoch 4"
+
+threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"waiting"},{"threadId":"thr-dead","state":"settled"}]'
+expect 1 "retire of a t3 entry with a running thread refuses" retire --chief t1
+expect 1 "retire of a t3 entry with a waiting thread refuses" retire --chief t2
+threads '[{"threadId":"thr-a","state":"settled"},{"threadId":"thr-b","state":"waiting"}]'
+cp "$F" "$T/before.json"
+printf 'garbage' > "$T/threads.json"
+expect 1 "retire with an unreadable thread list refuses" retire --chief t1
+cmp -s "$F" "$T/before.json" && ok "unreadable list leaves the file byte-unchanged" || bad "file changed on unreadable list"
+threads '[{"threadId":"thr-a","state":"settled"},{"threadId":"thr-b","state":"waiting"}]'
+expect 0 "retire of a settled t3 entry removes it" retire --chief t1
+grep -q 'retired t1 epoch=1 press=chief reason=settled' "$T/out" && ok "retire prints its one line" || bad "retire line: $(cat "$T/out")"
+[ "$(field '.chiefs | has("t1")')" = false ] && ok "t1 is gone" || bad "t1 still present"
+threads '[{"threadId":"thr-b","state":"waiting"}]'
+expect 1 "retire of an unknown chief refuses" retire --chief t1
+
+NOW=2000000
+export CHIEF_TARGET_NOW=$NOW CHIEF_TARGET_RETIRE_STALE_SEC=1800
+hold_lock "$INB1"
+expect 1 "retire of a native entry whose lock is held refuses" retire --chief n1
+release_lock
+printf 'hb=%s pid=1 key=- tick=- state=sampling\n' "$((NOW - 60))" > "$INB1.wait"
+expect 1 "retire: lock free but waiter heartbeat fresh refuses (R6-m3)" retire --chief n1
+[ "$(field '.chiefs | has("n1")')" = true ] && ok "a live native chief between wakes is not dropped" || bad "n1 dropped mid-turn"
+printf 'hb=%s pid=1 key=- tick=- state=sampling\n' "$((NOW - 3600))" > "$INB1.wait"
+CHIEF_TARGET_NOW=$((NOW)) bash "$CT" register --chief n3 --nwo acme/other --mode native-waiter --inbox "$T/consoles/c3.md" >/dev/null 2>&1
+: > "$T/consoles/c3.md.wait.lock"
+expect 1 "retire: lock free, stale heartbeat but fresh registration refuses" retire --chief n3
+export CHIEF_TARGET_NOW=$((NOW + 3600))
+expect 0 "retire: lock free, stale heartbeat and old registration removes" retire --chief n1
+grep -q 'reason=lock-free' "$T/out" && ok "retire reports reason=lock-free" || bad "retire reason"
+expect 0 "retire: abandoned pending entry (no heartbeat file at all) removes" retire --chief n3
+
+printf 'garbage' > "$F"
+expect 1 "an unparsable chief-target.json refuses register" register --chief z --nwo acme/app --mode t3 --thread thr-b
+expect 1 "an unparsable chief-target.json refuses retire" retire --chief z
+
+echo "pass=$PASS fail=$FAIL"
+[ "$FAIL" -eq 0 ]

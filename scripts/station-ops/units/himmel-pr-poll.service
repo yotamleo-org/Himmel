@@ -1,0 +1,14 @@
+[Unit]
+Description=himmel PR-transition poller (one poll run)
+OnFailure=himmel-pr-poll-watchdog.service
+
+[Service]
+Type=oneshot
+Environment=HOME=%h
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LC_ALL=C
+Environment=TZ=UTC
+EnvironmentFile=-%h/.himmel/state/pr-poll/env
+UnsetEnvironment=HANDOVER_DIR BASH_ENV ENV SHELLOPTS BASHOPTS PS4 CDPATH GLOBIGNORE POSIXLY_CORRECT LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT
+ExecStart=/usr/bin/env node @HIMMEL_ROOT@/scripts/t3/pr-transition-poll.mjs
+TimeoutStartSec=300

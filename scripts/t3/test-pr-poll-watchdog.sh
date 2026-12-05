@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2015,SC2016  # `check && ok || bad`: ok() always returns 0; the single-quoted printf formats write sh stubs
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+WD="$HERE/pr-poll-watchdog.sh"
+T="$(mktemp -d -t pr-poll-watchdog-test.XXXXXX)" || exit 1
+trap 'rm -rf "$T"' EXIT
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
+export PR_POLL_STATE_DIR="$T/pp" CP_STATE_DIR="$T/cp"
+mkdir -p "$T/pp" "$T/cp" "$T/consoles"
+printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "%s/pages.log"\n' "$T" > "$T/page.sh"
+printf '#!/bin/sh\nprintf "%%s %%s %%s\\n" "$2" "$3" "$(cat "$4")" >> "%s/sends.log"\n' "$T" > "$T/send.sh"
+printf '#!/bin/sh\ncat "%s/threads.json"\n' "$T" > "$T/tl.sh"
+printf '#!/bin/sh\n[ -f "%s/unit-failed" ]\n' "$T" > "$T/uf.sh"
+export CHIEF_WAIT_PAGE_CMD="$T/page.sh" PR_POLL_T3_SEND="sh $T/send.sh" PR_POLL_THREAD_LIST="sh $T/tl.sh" PR_POLL_UNIT_FAILED="sh $T/uf.sh"
+chmod +x "$T/page.sh"
+printf '{"threads":[{"threadId":"thr-1","state":"waiting"}]}\n' > "$T/threads.json"
+
+NOW0=2000000
+run() { PR_POLL_NOW="$1" bash "$WD" >/dev/null 2>&1; echo $?; }
+pages() { [ -f "$T/pages.log" ] && wc -l < "$T/pages.log" | tr -d ' ' || echo 0; }
+sends() { [ -f "$T/sends.log" ] && wc -l < "$T/sends.log" | tr -d ' ' || echo 0; }
+hb() { printf '{"ts":%s,"last_ok":%s,"cadence_s":60,"repos":["acme/app"],"consecutive_errors":0,"send_errors":%s}\n' "$1" "$1" "${2:-0}" > "$T/pp/heartbeat.json"; }
+chiefs() { printf '{"v":1,"chiefs":%s}\n' "$1" > "$T/cp/chief-target.json"; }
+state() { local pend="${1:-}" inf="${2:-}"; [ -n "$pend" ] || pend='[]'; [ -n "$inf" ] || inf='{}'; printf '{"v":1,"open":{},"pending":%s,"inflight_digest":%s}\n' "$pend" "$inf" > "$T/pp/state.json"; }
+reset() { rm -f "$T/pages.log" "$T/sends.log" "$T/pp/watchdog.state" "$T/pp/watchdog.P0.flag" "$T/unit-failed"; }
+T3C='{"c1":{"nwo":"acme/app","mode":"t3","threadId":"thr-1","state":"active","epoch":3,"registered_epoch":1000000}}'
+BOTH="{\"c1\":{\"nwo\":\"acme/app\",\"mode\":\"t3\",\"threadId\":\"thr-1\",\"state\":\"active\",\"epoch\":3,\"registered_epoch\":1000000},\"n1\":{\"nwo\":\"acme/app\",\"mode\":\"native-waiter\",\"inbox\":\"$T/consoles/n1.md\",\"state\":\"active\",\"epoch\":2,\"registered_epoch\":1000000},\"p1\":{\"nwo\":\"acme/app\",\"mode\":\"t3\",\"threadId\":\"thr-1\",\"state\":\"pending\",\"epoch\":1,\"registered_epoch\":1000000}}"
+
+reset; chiefs "$T3C"; state; hb $((NOW0 - 9999))
+[ "$(run $NOW0)" = 0 ] && [ "$(pages)" = 0 ] && [ "$(sends)" = 0 ] && ok "no enabled flag: a stale heartbeat alerts nobody" || bad "alert without enabled"
+
+: > "$T/pp/enabled"
+hb $((NOW0 - 100))
+[ "$(run $NOW0)" = 0 ] && [ "$(pages)" = 0 ] && [ ! -e "$T/pp/watchdog.P0.flag" ] && ok "enabled and a fresh heartbeat: nothing" || bad "alert on a fresh heartbeat"
+
+chiefs "$T3C"
+hb $((NOW0 - 181))
+run $NOW0 >/dev/null
+[ "$(pages)" = 1 ] && grep -q 'PR-POLL DOWN' "$T/pages.log" && ok "a heartbeat older than 3 x cadence_s pages once" || bad "down page: $(cat "$T/pages.log" 2>/dev/null)"
+[ "$(sends)" = 1 ] && grep -q "^pp1|pollerdown|$((NOW0 - 181)) thr-1 " "$T/sends.log" && ok "the t3 chief gets t3-send under pp1|pollerdown|<last_ok>" || bad "t3 delivery: $(cat "$T/sends.log" 2>/dev/null)"
+[ ! -e "$T/pp/watchdog.P0.flag" ] && ok "a t3-only registry writes no flag file" || bad "flag written for a t3 chief"
+chiefs "$BOTH"
+run $((NOW0 + 300)) >/dev/null
+[ "$(pages)" = 1 ] && ok "the same outage does not page again" || bad "repeat page"
+[ -f "$T/pp/watchdog.P0.flag" ] && grep -q "last_ok=$((NOW0 - 181))" "$T/pp/watchdog.P0.flag" && ok "a native-waiter chief gets watchdog.P0.flag" || bad "no native flag"
+grep -c . "$T/sends.log" | grep -qx 1 && ok "the pending t3 entry and the settled outage get no extra send" || bad "extra sends: $(cat "$T/sends.log")"
+run $((NOW0 + 3700)) >/dev/null
+[ "$(pages)" = 2 ] && ok "an hourly reminder while it persists" || bad "reminder: $(pages)"
+
+hb $((NOW0 + 3800))
+run $((NOW0 + 3800)) >/dev/null
+[ ! -e "$T/pp/watchdog.P0.flag" ] && ok "the flag is removed when the poller is healthy again" || bad "flag kept"
+hb $((NOW0 + 3800 - 400))
+run $((NOW0 + 3900)) >/dev/null
+[ "$(pages)" = 3 ] && ok "a new outage pages again" || bad "no page for the new outage: $(pages)"
+
+reset; hb $((NOW0 - 10)); chiefs "$T3C"
+: > "$T/unit-failed"
+run $NOW0 >/dev/null
+[ "$(pages)" = 1 ] && ok "a failed poller unit pages even with a fresh heartbeat" || bad "unit failed: $(pages)"
+
+reset; rm -f "$T/pp/heartbeat.json"; chiefs "$T3C"
+run $NOW0 >/dev/null
+[ "$(pages)" = 1 ] && ok "enabled with no heartbeat at all is down" || bad "no heartbeat: $(pages)"
+
+reset; hb $((NOW0 - 10)); chiefs "$T3C"
+state "[{\"key\":\"k1\",\"chief\":\"c1\",\"at\":$((NOW0 - 1000)),\"class\":\"p1\"}]"
+run $NOW0 >/dev/null
+[ "$(pages)" = 1 ] && grep -q 'chief c1 (epoch 3)' "$T/pages.log" && grep -q 'register a successor' "$T/pages.log" && ok "a 16-min-old pending item pages once, naming chief and epoch" || bad "stuck page: $(cat "$T/pages.log" 2>/dev/null)"
+[ "$(sends)" = 0 ] && ok "an unreachable-target alert is Telegram only" || bad "unreachable alert reached the chief"
+run $((NOW0 + 60)) >/dev/null
+[ "$(pages)" = 1 ] && ok "no repeat inside the hour" || bad "stuck repeat"
+
+reset; hb $((NOW0 - 10)); chiefs "$T3C"
+state '[]' "{\"c1\":{\"key\":\"pp1|digest|x\",\"created\":$((NOW0 - 1000))}}"
+run $NOW0 >/dev/null
+[ "$(pages)" = 1 ] && ok "a 16-min-old inflight digest pages" || bad "inflight page: $(pages)"
+
+reset; state; chiefs "$T3C"; hb $((NOW0 - 10))
+state '[{"key":"k1","chief":"c1","at":1999990,"class":"p1"}]'
+run $NOW0 >/dev/null
+[ "$(pages)" = 0 ] && ok "a fresh pending item does not page" || bad "page on a fresh item"
+
+reset; state; chiefs "$T3C"; hb $((NOW0 - 10)) 2
+run $NOW0 >/dev/null
+[ "$(pages)" = 0 ] && ok "send errors under 15 min do not page" || bad "early send-error page"
+hb $((NOW0 + 400 - 10)) 2
+run $((NOW0 + 400)) >/dev/null
+hb $((NOW0 + 1000 - 10)) 3
+run $((NOW0 + 1000)) >/dev/null
+[ "$(pages)" = 1 ] && grep -q 'sends to chief c1 (epoch 3)' "$T/pages.log" && ok "send errors on every run for 15 min page once" || bad "send-error page: $(cat "$T/pages.log" 2>/dev/null)"
+hb $((NOW0 + 1100 - 10)) 0
+run $((NOW0 + 1100)) >/dev/null
+hb $((NOW0 + 1200 - 10)) 1
+run $((NOW0 + 1200)) >/dev/null
+[ "$(pages)" = 1 ] && ok "a clean run resets the send-error window" || bad "window not reset: $(pages)"
+
+reset; chiefs "$T3C"; state; hb $((NOW0 - 10))
+printf '{"threads":[{"threadId":"thr-1","state":"settled"}]}\n' > "$T/threads.json"
+run $NOW0 >/dev/null
+[ "$(pages)" = 0 ] && ok "a settled target thread does not page at first sight" || bad "early thread page"
+hb $((NOW0 + 1000 - 10))
+run $((NOW0 + 1000)) >/dev/null
+[ "$(pages)" = 1 ] && grep -q 'thread thr-1 is settled' "$T/pages.log" && ok "a settled mode=t3 target pages after 15 min" || bad "thread page: $(cat "$T/pages.log" 2>/dev/null)"
+printf '{"threads":[{"threadId":"thr-1","state":"waiting"}]}\n' > "$T/threads.json"
+
+reset; state; hb $((NOW0 - 10))
+chiefs "{\"n9\":{\"nwo\":\"acme/app\",\"mode\":\"native-waiter\",\"inbox\":\"$T/consoles/n9.md\",\"state\":\"pending\",\"epoch\":4,\"registered_epoch\":$((NOW0 - 1700))}}"
+run $NOW0 >/dev/null
+[ "$(pages)" = 0 ] && ok "a 28-min pending native entry does not page" || bad "early pending page"
+hb $((NOW0 + 200 - 10))
+run $((NOW0 + 200)) >/dev/null
+[ "$(pages)" = 1 ] && grep -q 'native chief n9 (epoch 4)' "$T/pages.log" && ok "a 31-min pending native entry pages once" || bad "pending page: $(cat "$T/pages.log" 2>/dev/null)"
+
+reset; hb $((NOW0 - 100)); chiefs "$T3C"; state
+rm -f "$T/pp/enabled"
+run $NOW0 >/dev/null
+[ "$(pages)" = 0 ] && [ ! -e "$T/pp/watchdog.P0.flag" ] && ok "disabling the poller silences the watchdog and clears its flag" || bad "alert after disable"
+
+echo "pass=$PASS fail=$FAIL"
+[ "$FAIL" -eq 0 ]
