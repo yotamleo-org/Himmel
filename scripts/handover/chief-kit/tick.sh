@@ -637,7 +637,7 @@ rows-stale= counts stale rows whose stamp changed or whose c blocker closed; a r
 The tick carries blocked=<n> chief-sign=<n>[:<age>] rows-stale=<n> after chief-owed=, printed at 0 whenever the record was read, `?` when it was not.
 owed=<n>:<oldest-age> counts the open rows of the owed ledger beside --doc (owed.jsonl, owe.sh; <m>m under an hour, else <h>h),
 hidden at 0, `?` when unreadable. A ticket-kind row with no key past OWED_STALE_SECS (default 14400), and a keyed
-step past its due date until its step-due wake is delivered (one wake per due date), add `ACTION owed-stale=<n>:<ids>`,
+step past its due date until the step itself is closed (it writes no step-due row; the waiter re-wakes on the notify interval), add `ACTION owed-stale=<n>:<ids>`,
 then one clause per kind naming its own ids: a ticket row is filed and closed with its key; a step is done and closed
 with its evidence, or re-dated. chief-wait.sh wakes on that stale count (changed=owed).
 A --doc inside the handover root first drains its project's rows of the station spool (<state dir>/owe-spool.jsonl,
