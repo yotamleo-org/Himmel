@@ -775,8 +775,15 @@ class TestExportCrTrainingData(unittest.TestCase):
         broken_key = os.path.join(self.root, "broken-key.json")
         with open(broken_key, "w", encoding="utf-8") as fh:
             fh.write("{")
-        for label, key in (("absent", os.path.join(self.root, "no-key.json")),
-                           ("empty", empty_key), ("broken", broken_key), ("none", None)):
+        keys = [("absent", os.path.join(self.root, "no-key.json")),
+                ("empty", empty_key), ("broken", broken_key), ("none", None)]
+        for label, body in (("non-string-canary", {"canary": {"x": 1}, "cases": {}}),
+                            ("list-cases", {"canary": "key-canary", "cases": []})):
+            path = os.path.join(self.root, f"{label}.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(body, fh)
+            keys.append((label, path))
+        for label, key in keys:
             with self.subTest(key=label):
                 with self.assertRaisesRegex(self.mod.ExportError, "benchmark"):
                     self.mod.export_dataset(self.repo, ledger, key, self.kf_path,
@@ -860,7 +867,8 @@ class TestExportCrTrainingData(unittest.TestCase):
         self.assertEqual([r["reason"] for r in self._local_rows(out_dir)], [late])
 
     def test_private_references_are_scrubbed_from_local_claims_and_reasons(self):
-        claim = "Leaks handovers/2026-11/private-note.md and mail person@example.com into the guard."
+        claim = ("Leaks handovers/2026-11/private-note.md, handovers\\2026-11\\win-note.md "
+                 "and mail person@example.com into the guard.")
         reason = "Confirmed: the salus/vault/notes.md reference shows the private path in the guard."
         ledger = self._write_ledger("scrub-ledger.jsonl", [self._finding("codex-1", claim, reason=reason)])
         out_dir = os.path.join(self.root, "scrub-out")
@@ -871,7 +879,7 @@ class TestExportCrTrainingData(unittest.TestCase):
                                         run_gitleaks=False)
         row = self._local_rows(out_dir)[0]
         everything = json.dumps(row) + str(refusal.exception) + stdout.getvalue() + stderr.getvalue()
-        for private in ("private-note.md", "person@example.com", "salus/vault"):
+        for private in ("private-note.md", "win-note.md", "person@example.com", "salus/vault"):
             self.assertNotIn(private, everything)
         self.assertIn("into the guard", row["claim_text"])
 

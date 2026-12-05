@@ -811,18 +811,55 @@ class TestHardening(unittest.TestCase):
 
     def test_journal_update_waits_for_the_journal_lock(self):
         sess = self.mod.ColabRuntimeSession(object(), state_file=self.state_file, reconcile_on_enter=False)
-        done = threading.Event()
+        self._assert_blocked_by_journal_lock(
+            lambda: sess._record_state("active", runtime_name="runtimes/rt-1")
+        )
+        self.assertEqual([e["runtime_name"] for e in self._read_journal()], ["runtimes/rt-1"])
+
+    def test_delete_all_runtimes_holds_the_journal_lock_throughout(self):
+        lock_path = self.state_file + ".lock"
+        held_during_calls = []
+
+        class Client:
+            def ensure_initialized(self):
+                return None
+
+            def list_tools(self):
+                return []
+
+            def call_tool(self, name, arguments=None, on_notification=None):
+                with open(lock_path, "a", encoding="utf-8") as probe:
+                    try:
+                        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        held_during_calls.append(True)
+                    else:
+                        held_during_calls.append(False)
+                return {"content": [{"type": "text", "text": json.dumps({"runtimes": []})}]}
+
+        self._write_journal([{"pid": 1, "request_id": "r-old", "runtime_name": "runtimes/rt-old"}])
+        self.mod.delete_all_runtimes(Client(), state_file=self.state_file)
+        self.assertTrue(held_during_calls)
+        self.assertTrue(all(held_during_calls))
+        self.assertEqual(self._read_journal(), [])
+
+    def _assert_blocked_by_journal_lock(self, action):
+        started, done = threading.Event(), threading.Event()
+
+        def run():
+            started.set()
+            action()
+            done.set()
+
         with open(self.state_file + ".lock", "w", encoding="utf-8") as holder:
             fcntl.flock(holder, fcntl.LOCK_EX)
-            worker = threading.Thread(
-                target=lambda: (sess._record_state("active", runtime_name="runtimes/rt-1"), done.set())
-            )
+            worker = threading.Thread(target=run)
             worker.start()
+            self.assertTrue(started.wait(5))
             self.assertFalse(done.wait(0.3))
             fcntl.flock(holder, fcntl.LOCK_UN)
         self.assertTrue(done.wait(5))
         worker.join(timeout=5)
-        self.assertEqual([e["runtime_name"] for e in self._read_journal()], ["runtimes/rt-1"])
 
     def test_reconcile_keeps_entries_recorded_while_it_deletes(self):
         dead = {"pid": 99999999, "request_id": "r-dead", "runtime_name": "runtimes/rt-dead", "status": "active"}

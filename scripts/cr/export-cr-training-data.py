@@ -107,7 +107,7 @@ FUNC_HEADER_RE = re.compile(
 HOME_PATH_RE = re.compile(r"(?:/home/|/Users/|C:/Users/)[A-Za-z0-9._-]+")
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 PRIVATE_REF_RE = re.compile(
-    r"(?:[A-Za-z0-9_.~-]+/)*(?:handovers/|salus|luna-personal|voice-audio|gmail)[A-Za-z0-9_.~/-]*",
+    r"(?:[A-Za-z0-9_.~-]+[/\\])*(?:handovers[/\\]|salus|luna-personal|voice-audio|gmail)[A-Za-z0-9_.~/\\-]*",
     re.IGNORECASE,
 )
 SECRET_PATTERNS = (
@@ -440,8 +440,12 @@ def load_benchmark_exclusions(seeds_key_path):
         raise ExportError("benchmark key is unreadable; benchmark exclusion cannot be verified") from None
     if not isinstance(doc, dict):
         raise ExportError("benchmark key is malformed; benchmark exclusion cannot be verified")
-    canary = str(doc.get("canary") or "").strip()
-    for case_obj in (doc.get("cases") or {}).values():
+    raw_canary = doc.get("canary")
+    canary = raw_canary.strip() if isinstance(raw_canary, str) else ""
+    cases = doc.get("cases", {})
+    if not isinstance(cases, dict):
+        raise ExportError("benchmark key is malformed; benchmark exclusion cannot be verified")
+    for case_obj in cases.values():
         if not isinstance(case_obj, dict):
             continue
         for sha_field in ("base", "fix", "head"):

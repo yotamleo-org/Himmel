@@ -1097,17 +1097,20 @@ def delete_all_runtimes(client, state_file=None):
     client.ensure_initialized()
     session = ColabRuntimeSession(client, state_file=state_file, reconcile_on_enter=False)
     session._discover_tool_schemas()
-    active = session.list_runtimes()
-    deleted = []
-    for rec in active:
-        rid = extract_runtime_identifier(rec)
-        if rid:
-            client.call_tool("delete_runtime", session._build_delete_arguments(rid))
-            deleted.append(rid)
-    remaining = session.list_runtimes()
-    if remaining:
-        raise ColabRuntimeLeakError(f"Failed to clear all runtimes; {len(remaining)} still active")
-    _update_state_entries(session.state_file, lambda _entries: [])
+    guard = _journal_lock(session.state_file) if session.state_file else contextlib.nullcontext()
+    with guard:
+        active = session.list_runtimes()
+        deleted = []
+        for rec in active:
+            rid = extract_runtime_identifier(rec)
+            if rid:
+                client.call_tool("delete_runtime", session._build_delete_arguments(rid))
+                deleted.append(rid)
+        remaining = session.list_runtimes()
+        if remaining:
+            raise ColabRuntimeLeakError(f"Failed to clear all runtimes; {len(remaining)} still active")
+        if session.state_file:
+            _save_state_entries(session.state_file, [])
     return {"deleted": deleted, "active_remaining": 0}
 
 

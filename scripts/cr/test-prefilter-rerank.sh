@@ -155,6 +155,7 @@ import json, sys
 def load(path):
     return [json.loads(ln) for ln in open(path, encoding="utf-8") if ln.strip()]
 uncal, scored, noop = load(sys.argv[1]), load(sys.argv[3]), load(sys.argv[5])
+assert len(uncal) == len(scored) == len(noop) == 5
 assert all(r["calibration_status"] == "uncalibrated" for r in uncal)
 assert json.load(open(sys.argv[2]))["calibration_status"] == "uncalibrated"
 assert all(r["calibration_status"] == "calibrated" for r in scored)
@@ -201,11 +202,18 @@ HIMMEL_CR_PREFILTER_DIR="$STUB_MODEL_DIR" python3 "$SCORER" \
     --input-jsonl "$WORK/severity.jsonl" \
     --output-jsonl "$WORK/severity_out.jsonl" > "$WORK/severity_summary.json" 2> "$WORK/severity.err" || rc=$?
 
-if [ "$rc" -eq 0 ] && python3 - "$WORK/severity_out.jsonl" <<'PY'
+head -n 1 "$WORK/severity.jsonl" > "$WORK/unknown_only.jsonl"
+HIMMEL_CR_PREFILTER_DIR="$STUB_MODEL_DIR" python3 "$SCORER" \
+    --backend stub \
+    --input-jsonl "$WORK/unknown_only.jsonl" \
+    --output-jsonl "$WORK/unknown_only_out.jsonl" > "$WORK/unknown_only_summary.json" 2> "$WORK/unknown_only.err" || rc=$?
+
+if [ "$rc" -eq 0 ] && python3 -c 'import json, sys; assert json.load(open(sys.argv[1]))["calibration_status"] == "not_scored"' "$WORK/unknown_only_summary.json" && python3 - "$WORK/severity_out.jsonl" <<'PY'
 import json, sys
 rows = {r["finding_id"]: r for r in (json.loads(ln) for ln in open(sys.argv[1], encoding="utf-8") if ln.strip())}
 assert rows["sev-1"]["shadow_action"] == "keep_unscored" and rows["sev-1"]["severity"] == "blocker"
 assert rows["sev-1"]["confidence_score"] is None and rows["sev-1"]["protected_reason"] == "unknown_severity"
+assert rows["sev-1"]["calibration_status"] == "not_scored" and rows["sev-3"]["calibration_status"] == "calibrated"
 assert rows["sev-2"]["shadow_action"] == "keep_unscored" and rows["sev-2"]["confidence_score"] is None
 assert rows["sev-3"]["shadow_action"] == "shadow_demote_sug" and rows["sev-3"]["severity"] == "sug"
 PY

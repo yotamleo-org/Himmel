@@ -414,7 +414,7 @@ def main(argv=None):
             sys.stderr.write(f"prefilter-rerank: missing model_int8.onnx or tokenizer.json in {model_dir}\n")
             return 2
 
-    calibration_status = backend.calibration_status if backend is not None else "not_scored"
+    backend_calibration = backend.calibration_status if backend is not None else "not_scored"
     latencies_ms = []
     action_counts = collections.Counter()
     annotated = []
@@ -449,7 +449,7 @@ def main(argv=None):
         out_row["protected_reason"] = prot_reason
         out_row["prior_disproved_reraise"] = is_reraise
         out_row["backend_status"] = backend_status
-        out_row["calibration_status"] = calibration_status
+        out_row["calibration_status"] = backend_calibration if score is not None else "not_scored"
         annotated.append(out_row)
 
     if args.output_jsonl == "-":
@@ -462,7 +462,7 @@ def main(argv=None):
         sorted_lat = sorted(latencies_ms)
         summary = {
             "backend_status": backend_status,
-            "calibration_status": calibration_status,
+            "calibration_status": backend_calibration if latencies_ms else "not_scored",
             "model_id": backend.model_id if backend is not None else None,
             "threshold": backend.threshold if backend is not None else None,
             "shadow_mode": True,
