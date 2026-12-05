@@ -189,6 +189,37 @@ run "retire, operator session launched with CHIEF_CTL_ROLE_OK=1" allow "$W" "bas
 echo "TEST: the operator launch bypass proves the role for register"
 run "register with CHIEF_CTL_ROLE_OK=1 in the launching env" allow "$W" "bash scripts/handover/chief-kit/chief-target.sh register --chief c --nwo a/b --mode t3 --thread t" CHIEF_CTL_ROLE_OK=1
 
+echo "TEST: split-quote and backslash spellings are read as the plain name"
+run "split quote in chief-target.sh" deny "$W" "chief-tar''get.sh register --chief c --primary"
+run "double split quote in chief-target.sh" deny "$W" "chief\"\"-target.sh register --chief c --primary"
+run "backslash in chief.sh" deny "$W" "chie\\f.sh next --chief c"
+run "split quote in an override name" deny "$C" "env CHIEF_CTL_ROLE_''OK=1 chief-tar''get.sh register --chief c --primary" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+run "split quote in the token override name" deny "$C" "HIMMEL_CP_TOKEN_''FILE=/x chief-ctl.sh halt" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+run "split quote in the succeed argument" deny "$C" "chief-target.sh register --chief c --succeed-token-''file /x" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+
+echo "TEST: mutants the judge found alive"
+mkdir -p "$TMP/stub"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/stub/python3"
+chmod +x "$TMP/stub/python3"
+crash_rc=0
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":"chief-ctl.sh halt"}}' | PATH="$TMP/stub:$PATH" bash "$HOOK" >/dev/null 2>&1 || crash_rc=$?
+if [ "$crash_rc" -eq 2 ]; then echo "  PASS: a crashing role check denies"; PASS=$((PASS + 1)); else echo "  FAIL: a crashing role check exits $crash_rc, want 2"; FAIL=$((FAIL + 1)); fi
+run "CHIEF_CTL_ROLE_OK=0 proves nothing" deny "$W" "chief-ctl.sh halt" CHIEF_CTL_ROLE_OK=0
+run "CHIEF_CTL_ROLE_OK=yes proves nothing" deny "$W" "chief-ctl.sh halt" CHIEF_CTL_ROLE_OK=yes
+run "CHIEF_CTL_ROLE_OK=1 proves the role" allow "$W" "chief-ctl.sh halt" CHIEF_CTL_ROLE_OK=1
+jq '.chiefs["chief-t"].state = "retired"' "$CP/chief-target.json" > "$TMP/retired.json"
+cp "$CP/chief-target.json" "$TMP/active.json"
+cp "$TMP/retired.json" "$CP/chief-target.json"
+run "a retired T3 chief entry proves nothing" deny "$C" "chief-ctl.sh halt"
+cp "$TMP/active.json" "$CP/chief-target.json"
+run "the active T3 chief entry proves the role" allow "$C" "chief-ctl.sh halt"
+deep="chief-ctl.sh show"
+for _ in 1 2 3 4 5 6; do deep="$(printf 'eval %q' "$deep")"; done
+run "nesting past the depth limit denies even for the chief" deny "" "$deep" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+shallow="chief-ctl.sh show"
+for _ in 1 2; do shallow="$(printf 'eval %q' "$shallow")"; done
+run "shallow nesting of a read verb is allowed" allow "$W" "$shallow"
+
 echo
-echo "test summary: $PASS passed, $FAIL failed"
+echo "test summary:$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

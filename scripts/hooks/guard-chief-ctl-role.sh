@@ -37,9 +37,10 @@ if [ -z "$input" ]; then
     echo "guard-chief-ctl-role: DENIED - the hook input is empty, so the command cannot be inspected (fail closed)" >&2
     exit 2
 fi
-case "$input" in
-    *chief-ctl*|*chief-target*|*chief.sh*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*|*'\u'*) ;;
-    *) exit 0 ;;
+plain="${input//[\'\"\\]/}"
+case "$plain" in
+    *chief-ctl*|*chief-target*|*chief.sh*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*) ;;
+    *) case "$input" in *'\u'*) ;; *) exit 0 ;; esac ;;
 esac
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -223,9 +224,10 @@ def main():
     cmd = ti.get("command") if isinstance(ti, dict) else None
     if not isinstance(cmd, str):
         deny("the hook input has no command string (fail closed)")
-    if "--succeed-token-file" in cmd:
+    plain = re.sub(r"['\"\\]", "", cmd)
+    if "--succeed-token-file" in plain:
         deny("--succeed-token-file is passed only by chief.sh itself, never typed in a command")
-    if OVERRIDE.search(cmd):
+    if OVERRIDE.search(cmd) or OVERRIDE.search(plain):
         deny("a command may not set HIMMEL_CP_TOKEN_FILE or CHIEF_CTL_ROLE_OK; they come from the launching shell")
     found = []
     try:
