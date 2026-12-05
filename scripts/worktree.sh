@@ -597,17 +597,23 @@ is_branch_mergeable_for_prune() {
 
 ignorable_artifact() {
     case "$1" in
-        AGENTS.md|*/AGENTS.md)                 return 0 ;;
+        AGENTS.md|*/AGENTS.md)                 return 5 ;;
+        package-lock.json|*/package-lock.json) return 5 ;;
+        *.pyc)                                 return 5 ;;
         .codex/*|*/.codex/*)                   return 0 ;;
         .tokensave/*|*/.tokensave/*)           return 0 ;;
-        package-lock.json|*/package-lock.json) return 0 ;;
         __pycache__/*|*/__pycache__/*)         return 0 ;;
-        *.pyc)                                 return 0 ;;
         .vitest/*|*/.vitest/*)                 return 0 ;;
         node_modules/*|*/node_modules/*)       return 3 ;;
-        .claude/logs|.claude/logs/*|.claude/settings.local.json) return 3 ;;
+        .claude/logs|.claude/logs/*|.claude/settings.local.json) return 6 ;;
         .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) return 4 ;;
-        .red-base/*|.n[0-9]*-tmp/*)            return 4 ;;
+        .red-base/*)                           return 4 ;;
+        .n[0-9]*-tmp/*)
+            local tmpd="${1%%/*}"
+            tmpd="${tmpd#.n}"
+            tmpd="${tmpd%-tmp}"
+            case "$tmpd" in ''|*[!0-9]*) return 1 ;; esac
+            return 4 ;;
         */*) return 1 ;;
         .done|.new)                            return 4 ;;
         .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) return 4 ;;
@@ -622,7 +628,7 @@ is_ignorable_stray() {
     local rc=0
     ignorable_artifact "$1" || rc=$?
     case "$rc" in
-        0) return 0 ;;
+        0|5) return 0 ;;
         4) case "$1" in */) return 1 ;; esac; [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
         *) return 1 ;;
     esac
@@ -632,8 +638,17 @@ is_ignorable_ignored_stray() {
     local rc=0
     ignorable_artifact "$1" || rc=$?
     case "$rc" in
-        0|3) return 0 ;;
+        0|3|5|6) return 0 ;;
         4) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
+        *) return 1 ;;
+    esac
+}
+
+is_ignorable_husk_entry() {
+    local rc=0
+    ignorable_artifact "$1" || rc=$?
+    case "$rc" in
+        0|3) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -659,14 +674,17 @@ cap_list() {
 }
 
 ignored_entries() {
-    local wt="$1" out="$2" u e
+    local wt="$1" out="$2" u e found
     while IFS= read -r u; do
         [ -n "$u" ] || continue
         if [ "$u" = ".claude/" ]; then
+            found=0
             for e in "$wt"/.claude/* "$wt"/.claude/.[!.]* "$wt"/.claude/..?*; do
                 [ -e "$e" ] || [ -L "$e" ] || continue
+                found=1
                 printf '.claude/%s\n' "${e##*/}"
             done
+            [ "$found" -eq 1 ] || printf '%s\n' "$u"
         else
             printf '%s\n' "$u"
         fi
@@ -683,16 +701,18 @@ stray_ignored_verdict() {
     if [ -z "$out" ]; then echo "clean"; return 0; fi
     out=$(ignored_entries "$wt" "$out")
     sink=$(wt_detail_sink)
+    exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
         if ! is_ignorable_ignored_stray "$u"; then
             n=$((n+1))
             [ "$n" -gt "$STRAY_LIST_HEAD" ] || head="${head:+$head }$u"
-            printf '%s\tignored-user-data\t%s\n' "$wt" "$u"
+            printf '%s\tignored-user-data\t%s\n' "$wt" "$u" >&7
         fi
-    done >>"$sink" <<EOF
+    done <<EOF
 $out
 EOF
+    exec 7>&-
     if [ "$n" -gt 0 ]; then echo "user-data $(cap_list "$head" "$n")"; return 0; fi
     echo "disposable"; return 0
 }
@@ -705,16 +725,21 @@ nongit_husk_reap_verdict() {
         echo "scanfail"; return 0
     fi
     sink=$(wt_detail_sink)
+    if ! exec 7>>"$sink"; then
+        rm -f "$tmpf"
+        echo "scanfail"; return 0
+    fi
     while IFS= read -r -d '' entry; do
         [ -z "$entry" ] && continue
         rel="${entry#"$dir"/}"
         [ -L "$entry" ] || [ ! -d "$entry" ] || rel="$rel/"
-        if ! is_ignorable_ignored_stray "$rel"; then
+        if ! is_ignorable_husk_entry "$rel"; then
             n=$((n+1))
             [ "$n" -gt "$STRAY_LIST_HEAD" ] || head="${head:+$head }$rel"
-            printf '%s\thusk-user-data\t%s\n' "$dir" "$rel"
+            printf '%s\thusk-user-data\t%s\n' "$dir" "$rel" >&7
         fi
-    done <"$tmpf" >>"$sink"
+    done <"$tmpf"
+    exec 7>&-
     rm -f "$tmpf"
     if [ "$n" -gt 0 ]; then echo "user-data $(cap_list "$head" "$n")"; return 0; fi
     echo "disposable"; return 0
@@ -731,20 +756,22 @@ classify_worktree() {
     fi
     if [ -z "$untracked" ]; then echo "clean"; return 0; fi
     sink=$(wt_detail_sink)
+    exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
         if is_ignorable_stray "$u" || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
             sn=$((sn+1))
             [ "$sn" -gt "$STRAY_DISCARD_HEAD" ] || shead="${shead:+$shead }$u"
-            printf '%s\tstray\t%s\n' "$wt" "$u"
+            printf '%s\tstray\t%s\n' "$wt" "$u" >&7
         else
             n=$((n+1))
             [ "$n" -gt "$STRAY_LIST_HEAD" ] || head="${head:+$head }$u"
-            printf '%s\tforgotten\t%s\n' "$wt" "$u"
+            printf '%s\tforgotten\t%s\n' "$wt" "$u" >&7
         fi
-    done >>"$sink" <<EOF
+    done <<EOF
 $untracked
 EOF
+    exec 7>&-
     if [ "$n" -gt 0 ]; then echo "forgotten $(cap_list "$head" "$n")"; return 0; fi
     echo "strays $(cap_list "$shead" "$sn" "$STRAY_DISCARD_HEAD")"; return 0
 }
@@ -1967,7 +1994,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                 printf 'git branch -D %q\n' "$branch"
             done > "$drop_log" 2>/dev/null; then
                 echo "  LANDED-ELSEWHERE drop commands ($(grep -c '^git branch' "$drop_log") branches, first $STRAY_LIST_HEAD below; full list: $drop_log):"
-                grep '^git branch' "$drop_log" | head -n "$STRAY_LIST_HEAD" | sed 's/^/    /'
+                awk -v n="$STRAY_LIST_HEAD" '{ print "    " $0 } /^git branch/ { if (++c >= n) exit }' "$drop_log"
             else
                 echo "  LANDED-ELSEWHERE drop commands: could not write $drop_log"
             fi

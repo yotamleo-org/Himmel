@@ -362,15 +362,15 @@ WT_BIG=$(mk_wt big feat/big 1) || exit 1
 mkdir "$WT_BIG/junk" || exit 1
 seq 1 5000 | sed 's#^#junk/f#' | (cd "$WT_BIG" && xargs touch) || { echo "setup: junk fixture failed" >&2; exit 1; }
 BIG_LOGS="$TMP_ROOT/wtlogs"
-t0=$(date +%s%N 2>/dev/null || echo 0)
+t0=$(date +%s)
 out=$(HIMMEL_WORKTREE_LOG_DIR="$BIG_LOGS" run_wt prune --only "$WT_BIG")
-t1=$(date +%s%N 2>/dev/null || echo 0)
+t1=$(date +%s)
 big_line=$(printf '%s\n' "$out" | grep "^WARN.*feat/big" | head -1)
 expect "9: --only reports the kept tree as not pruned (rc=1)" "$out" rc_is "$out" 1
 expect "9: the tree with unknown untracked files is kept" "$out" is_dir "$WT_BIG"
 expect "9: the line names the first files and the overflow count" "$out" grepq "$big_line" -F "(+4995 more"
 expect "9: the line is at most 200 bytes beyond the worktree path" "$out" test $(( ${#big_line} - ${#WT_BIG} )) -le 200
-expect "9: classify + report under 2 seconds" "$out" test $(( (t1 - t0) / 1000000 )) -lt 2000
+expect "9: classify + report under 2 seconds" "$out" test $((t1 - t0)) -le 2
 expect "9: the full list is in a log under the log dir" "$out" test "$(cat "$BIG_LOGS"/*.log 2>/dev/null | grep -c 'junk/f')" -ge 5000
 expect "9: the output names the log" "$out" grepq "$out" -F "$BIG_LOGS"
 git -C "$REPO" worktree remove --force "$WT_BIG" >/dev/null 2>&1 || true
@@ -385,7 +385,11 @@ printf 'x\n' > "$WT_TMPD/.red-base/b.txt"
 : > "$WT_TMPD/.new"
 WT_REAL=$(mk_wt realnote feat/realnote 1) || exit 1
 printf 'x\n' > "$WT_REAL/notes.txt"
+WT_NTMP=$(mk_wt ntmp feat/ntmp 1) || exit 1
+mkdir -p "$WT_NTMP/.n7x-tmp/deep" || exit 1
+printf 'x\n' > "$WT_NTMP/.n7x-tmp/deep/keep.txt"
 out=$(run_wt prune --dry-run)
+expect "10: a non-numeric .n<name>-tmp dir still blocks the prune" "$out" grepq "$out" "feat/ntmp.*not known strays.*keep.txt"
 expect "10: merged tree holding only .done is prunable" "$out" grepq "$out" -F "would prune feat/donemark"
 expect "10: merged tree holding only test-temp dirs and .new is prunable" "$out" grepq "$out" -F "would prune feat/tmpdirs"
 expect "10: a real untracked file still blocks the prune" "$out" grepq "$out" "feat/realnote.*not known strays.*notes.txt"
