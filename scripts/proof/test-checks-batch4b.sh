@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# test-checks-batch4b.sh — the batch 4B check scripts under scripts/proof/checks/himmel: the file
-# contract of each, one fixture run of each per outcome (pass, fail, not yet), and one pass
-# through run.sh. Exit: 0 = all pass, 1 = a case failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
