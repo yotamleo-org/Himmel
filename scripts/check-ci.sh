@@ -1086,6 +1086,28 @@ watch_round() {
     return 0
 }
 
+_no_run_diagnosis() {
+    local pr branch row rid rhead rstatus rconc fix
+    pr=${initial_url##*/pull/}
+    fix="bash scripts/cr/retrigger-ci.sh $pr"
+    branch=$(GH_READ_QUIET=1 pr_view --json headRefName --jq .headRefName 2>/dev/null) || return 0
+    [ -n "$branch" ] || return 0
+    row=$(GH_READ_QUIET=1 gh_read api "repos/$CHECK_CI_CACHE_REPO/actions/runs?branch=$branch&event=pull_request&per_page=50" \
+        --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml")] | sort_by(.created_at) | last // empty | [.id, .head_sha, .status, (.conclusion // "")] | @tsv' 2>/dev/null) || return 0
+    if [ -z "$row" ]; then
+        echo "check-ci: no ci.yml run exists for PR $pr on branch $branch — the pull_request event fired none. Re-trigger it: $fix (closes and reopens the PR)" >&2
+        return 0
+    fi
+    IFS=$'\t' read -r rid rhead rstatus rconc <<EOF
+$row
+EOF
+    if [ "$rhead" != "$initial_head" ]; then
+        echo "check-ci: the newest ci.yml run (id $rid) is on an older head ${rhead:0:8}, not the pushed head ${initial_head:0:8} — the push fired no run. Re-trigger it: $fix (closes and reopens the PR)" >&2
+    else
+        echo "check-ci: the newest ci.yml run (id $rid) is on this head but is ${rconc:-$rstatus} and registered no checks. If it was cancelled, re-trigger it: $fix (closes and reopens the PR)" >&2
+    fi
+}
+
 initial_pr=$(GH_READ_QUIET=1 pr_view --json url,reviewDecision,headRefOid,baseRefName --jq '[.url, (if (.reviewDecision // "") == "" then "null" else .reviewDecision end), .headRefOid, .baseRefName] | @tsv' 2>&1) || {
     if [ -n "$CHECK_CI_REFUSED" ] && [ -s "$CHECK_CI_REFUSED" ]; then
         echo "check-ci: the PR was not read, GitHub refused it — cannot evaluate: $initial_pr" >&2
@@ -1168,6 +1190,7 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
         fi
         if [ $((SECONDS - start)) -ge "$GRACE" ]; then
             echo "check-ci: no checks registered within ${GRACE}s — is CI configured for this branch, or did the push land?" >&2
+            _no_run_diagnosis
             exit 2
         fi
         "$CHECK_CI_SLEEP_CMD" "$(_poll_secs)"

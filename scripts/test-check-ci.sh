@@ -270,6 +270,12 @@ if [ "$cmd" = "api" ]; then
                 json:*) printf '%s' "${GH_STUB_CLASSIC#json:}" | jq -r "$(_jq_arg "$@")" ;;
             esac
             exit 0 ;;
+        repos/octo/demo/actions/runs\?branch=*)
+            case "${GH_STUB_RUNS:-none}" in
+                none) : ;;
+                json:*) printf '%s' "${GH_STUB_RUNS#json:}" | jq -r "$(_jq_arg "$@")"; exit $? ;;
+            esac
+            exit 0 ;;
         repos/octo/demo/commits/${GH_STUB_HEAD_SHA:-sha1}/check-runs*)
             # the producer read. Raw check-runs JSON through the real
             # --jq expression; "fail" is an unreadable read; anything else keeps the
@@ -971,6 +977,7 @@ RULES_OVERRIDE=none
 CLASSIC_OVERRIDE=none
 PRODUCERS_OVERRIDE=none
 STATUSCTX_OVERRIDE=none
+RUNS_OVERRIDE=none
 CHECKS_OVERRIDE="pass:unit-tests"
 CHECKS_AFTER_OVERRIDE=""
 KEEP_ALERT_STATE=0
@@ -1046,6 +1053,7 @@ run() {
         GH_STUB_PRODUCERS_SEQ="$PRODUCERS_SEQ_OVERRIDE" \
         GH_STUB_HEAD_SHA="$HEAD_SHA_OVERRIDE" \
         GH_STUB_STATUSCTX="$STATUSCTX_OVERRIDE" \
+        GH_STUB_RUNS="$RUNS_OVERRIDE" \
         GH_STUB_CHECKS="$CHECKS_OVERRIDE" \
         GH_STUB_CHECKS_AFTER="$CHECKS_AFTER_OVERRIDE" \
         HIMMEL_CONSOLE_LEG=0 \
@@ -1085,7 +1093,7 @@ run() {
     ESCALATE_WAIT_OVERRIDE=0; ESCALATE_POLL_OVERRIDE=0; MARKERS_OVERRIDE=""; SLEEP_CMD_OVERRIDE=":"
     CR_PROFILE_OVERRIDE=""; CR_APP_OVERRIDE=1
     FRESHNESS_OVERRIDE=fresh; FILES_OVERRIDE=README.md; CR_BOT_LOGINS_OVERRIDE=""; MPR_OVERRIDE=none; BODY_FILE_OVERRIDE=""; BODY_FILE2_OVERRIDE=""
-    RULES_OVERRIDE=none; CLASSIC_OVERRIDE=none; PRODUCERS_OVERRIDE=none; STATUSCTX_OVERRIDE=none; CHECKS_OVERRIDE="pass:unit-tests"; CHECKS_AFTER_OVERRIDE=""
+    RULES_OVERRIDE=none; CLASSIC_OVERRIDE=none; PRODUCERS_OVERRIDE=none; STATUSCTX_OVERRIDE=none; RUNS_OVERRIDE=none; CHECKS_OVERRIDE="pass:unit-tests"; CHECKS_AFTER_OVERRIDE=""
     KEEP_ALERT_STATE=0; ALERT_FAIL_OVERRIDE=""; ACCESS_OVERRIDE="$STUBDIR/access.json"
     MERGE_STATE_OVERRIDE=CLEAN; MERGE_HEAD_OVERRIDE=sha1
     BUDGET_PREFLIGHT_OVERRIDE=0; RL_PROBE_OVERRIDE=""; RL_ONCE_OVERRIDE=""; QUOTA_OVERRIDE=""; CORE_OVERRIDE=""
@@ -1154,6 +1162,19 @@ run never-register --grace 0
 assert_rc 2 "4 never-register rc 2"
 assert_err_has "no checks registered within 0s" "4 grace-timeout message"
 assert_verdict 2 "4 a genuine cannot-evaluate still exits 2 WITH its verdict (false-positive control)"
+
+RUNS_OVERRIDE='json:{"workflow_runs":[{"id":11,"head_sha":"oldoldoldold","status":"completed","conclusion":"cancelled","created_at":"2026-12-02T16:00:00Z","path":".github/workflows/ci.yml"},{"id":10,"head_sha":"older00000000","status":"completed","conclusion":"success","created_at":"2026-12-02T15:00:00Z","path":".github/workflows/ci.yml"},{"id":12,"head_sha":"othr0000","status":"completed","conclusion":"success","created_at":"2026-12-02T17:00:00Z","path":".github/workflows/other.yml"}]}'
+run never-register --grace 0
+assert_rc 2 "4b older-head rc 2"
+assert_err_has "older head oldoldol" "4b names the older head the newest run is on"
+assert_err_has "bash scripts/cr/retrigger-ci.sh 42" "4b names the remedy"
+
+RUNS_OVERRIDE='json:{"workflow_runs":[]}'
+run never-register --grace 0
+assert_rc 2 "4c no-run rc 2"
+assert_err_has "no ci.yml run exists for PR 42" "4c names the missing run"
+assert_err_has "bash scripts/cr/retrigger-ci.sh 42" "4c names the remedy"
+RUNS_OVERRIDE=none
 
 run red --bogus
 assert_rc 64 "5 unknown option rc 64"
@@ -3021,5 +3042,5 @@ if [ "$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)" = 2 ]; then pass "11274
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 297 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 297"; exit 1; fi
+if [ "$COUNT" -ne 299 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 299"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
