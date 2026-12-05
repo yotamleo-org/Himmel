@@ -47,8 +47,9 @@ jobs into one result.
 
 The jobs run with **zero `${{ secrets.* }}` interpolation** in the
 workflow. No credentials, no `.env`, no API keys. The `secret-scan` check
-enforces this mechanically — its step group runs inside `ci-quick`, and if any
-secrets interpolation appears the `secret-scan` job fails the run.
+enforces this mechanically — its step group runs inside `ci-quick`, and the
+`secret-scan` job reports that result and fails the run if any secrets
+interpolation appears.
 
 The `shell-unit` job reflects this constraint: suites that need a live agent,
 hermes runtime, or network credentials are excluded via the SKIP_LIST.
@@ -141,7 +142,7 @@ one entry per line:
 
 | Mode | Behavior |
 |------|----------|
-| unset / `all` | Runs every suite regardless of tier — byte-identical to no filter at all. This is the full corpus: use it pre-release / nightly. |
+| unset / `all` | Runs every suite regardless of the `extended` tier (a `daily`-tier suite still runs only under `daily`). This is the full corpus: use it pre-release / nightly. |
 | `fast` | Runs everything NOT `extended`-listed; `extended`-listed suites are `[SKIP]`ped loudly with their reason. For local agent/operator runs. |
 | `extended` | Runs ONLY the `extended`-listed suites; everything else is `[SKIP]`ped loudly. |
 | `pr` | Also skips every `local`-tier suite in `scripts/ci/suite-tiers.tsv`. |
