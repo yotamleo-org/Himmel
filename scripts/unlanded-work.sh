@@ -209,7 +209,7 @@ forge_run_batch() {
 
 forge_load() {
     local n="${#PAIR_N[@]}" lo=0 hi bs="${FORGE_BATCH:-100}"
-    case "$bs" in ''|*[!0-9]*|0) bs=100 ;; esac
+    case "$bs" in ''|*[!0-9]*) bs=100 ;; *) bs=$((10#$bs)); [ "$bs" -gt 0 ] || bs=100 ;; esac
     : > "$cache_file"
     while [ "$lo" -lt "$n" ]; do
         hi=$((lo + bs - 1)); [ "$hi" -lt "$n" ] || hi=$((n - 1))

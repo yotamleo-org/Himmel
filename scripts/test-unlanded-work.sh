@@ -681,7 +681,7 @@ ncalls="$(grep -c . "$t/stub/calls.log")"
 nserial="$(grep -c -v '^api graphql' "$t/stub/calls.log" || true)"
 nland="$(printf '%s\n' "$out" | awk -F'\t' '$1=="LANDED-ELSEWHERE" && $6 ~ /^merged PR #/' | grep -c .)"
 nlive="$(printf '%s\n' "$out" | awk -F'\t' '$1=="UNLANDED-LIVE"' | grep -c .)"
-if [ "$ncalls" -ge 1 ] && [ "$ncalls" -le 3 ] && [ "${nserial:-0}" -eq 0 ]; then pass "50 branches -> $ncalls batched gh call(s) (batch size 20), no serial pr list"; else fail "50 branches -> $ncalls calls, $nserial non-graphql"; fi
+if [ "$ncalls" -eq 3 ] && [ "${nserial:-0}" -eq 0 ]; then pass "50 branches -> $ncalls batched gh call(s) (batch size 20), no serial pr list"; else fail "50 branches -> $ncalls calls, $nserial non-graphql"; fi
 if [ "$nland" -eq 25 ] && [ "$nlive" -eq 25 ]; then pass "25 old merged branches LANDED-ELSEWHERE, 25 unmerged UNLANDED-LIVE"; else fail "classification -> landed=$nland live=$nlive"; fi
 rm -rf "$t"
 
