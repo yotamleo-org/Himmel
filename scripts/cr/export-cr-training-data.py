@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""Write local CR datasets; refuse remote export of unproven ledger claim prose."""
+"""Write local CR datasets, and a remote Colab bundle only when every gate passes.
+
+Local splits are always written first. A nonempty remote bundle needs, in order:
+a working secret scan, an `allow` verdict from the egress matrix for
+himmel-code x google-colab x training (Decision 1945), claims whose head and
+diff base are reachable from refs/himmel-public/* of the public origin, a clean
+control-checked per-claim gitleaks scan, and a clean scan of the staged bundle.
+Any failure exits 2 and leaves the local splits and no colab_export/.
+"""
 
 import argparse
 import collections
@@ -14,6 +22,40 @@ import subprocess
 import sys
 
 SEP = "\x1f"
+
+_HERE = os.path.dirname(os.path.realpath(__file__))
+LEDGER_CORPUS = "himmel-code"
+EGRESS_EVAL = os.path.realpath(os.path.join(_HERE, "..", "guardrails", "egress-matrix-eval.mjs"))
+GITLEAKS_CONFIG = os.path.realpath(os.path.join(_HERE, "..", "..", ".gitleaks.toml"))
+PUBLIC_ORIGIN_RE = re.compile(
+    r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+    r"([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?"
+)
+PUBLIC_REPO_SLUG = "yotamleo-org/himmel"  # env-literal-ok: the pinned public repo identity is the security gate
+PUBLIC_REFS = "refs/himmel-public/*"
+REMOTE_FIELDS = (
+    "row_id",
+    "split",
+    "severity",
+    "critic_slug",
+    "file_path",
+    "line",
+    "claim_text",
+    "diff_hunk",
+    "surrounding_context",
+    "label",
+    "strict_defect_label",
+    "label_tier",
+    "rationale_backed",
+    "reason",
+    "claim_cluster_id",
+)
+REMOTE_TEXT_FIELDS = ("claim_text", "diff_hunk", "surrounding_context", "reason", "file_path")
+EGRESS_EVAL_TIMEOUT_S = 30
+GIT_PUBLISH_TIMEOUT_S = 60
+CLAIM_SCAN_TIMEOUT_S = 300
+KNOWN_VERDICTS = ("allow", "allow+log", "conditional", "pending-operator", "deny")
+STAGED_FILE_RE = re.compile(r"r(\d{6})\.(?:json|[a-z_]+\.txt)")
 
 GIT_ENV_SCRUB_VARS = (
     "GIT_DIR",
@@ -631,16 +673,167 @@ def run_gitleaks_check(target_dir):
     binary = shutil.which("gitleaks")
     if not binary:
         raise ExportError("gitleaks binary not found on PATH; cannot certify Colab export")
-    proc = subprocess.run(
-        [binary, "detect", "--no-git", "--source", target_dir, "--no-banner", "--ignore-gitleaks-allow"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise ExportError(
-            f"gitleaks check failed (rc={proc.returncode}): {scrub_text(proc.stderr or proc.stdout)}"
+    if not os.path.isfile(GITLEAKS_CONFIG):
+        raise ExportError("gitleaks config not found; cannot certify Colab export")
+    try:
+        proc = subprocess.run(
+            [binary, "detect", "--no-git", "--source", target_dir, "--config", GITLEAKS_CONFIG,
+             "--gitleaks-ignore-path", target_dir, "--no-banner", "--ignore-gitleaks-allow", "--redact"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=CLAIM_SCAN_TIMEOUT_S,
+            check=False,
         )
+    except (OSError, subprocess.SubprocessError):
+        raise ExportError("gitleaks check failed (unavailable)") from None
+    if proc.returncode != 0:
+        raise ExportError(f"gitleaks check failed (rc={proc.returncode})")
+
+
+def colab_training_verdict(egress_eval=None):
+    """Return "allow" only when the repo's own matrix evaluator allows the ruled cell."""
+    def refuse(word):
+        return ExportError(f"Colab export refused: egress matrix verdict {word}")
+
+    if not LEDGER_CORPUS:
+        raise refuse("unreadable")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NODE_")}
+    try:
+        proc = subprocess.run(
+            ["node", egress_eval or EGRESS_EVAL, LEDGER_CORPUS, "google-colab", "training"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=EGRESS_EVAL_TIMEOUT_S,
+            env=env,
+            check=False,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise refuse("unreadable") from None
+    verdict, tab, _ = proc.stdout.partition("\t")
+    if proc.returncode != 0 or not tab or verdict not in KNOWN_VERDICTS:
+        raise refuse("unreadable")
+    if verdict != "allow":
+        raise refuse(verdict)
+    return verdict
+
+
+def _git_lines(*args):
+    """Run git under a scrubbed environment; return stdout lines or None on any failure."""
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=GIT_PUBLISH_TIMEOUT_S,
+            env=clean_git_env(),
+            check=False,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.splitlines()
+
+
+def published_commits(repo):
+    """Return the set of commits reachable from refs/himmel-public/*, after proving origin is public."""
+    refuse = "Colab export refused: cannot prove claims are public: "
+    for push in ((), ("--push",)):
+        urls = _git_lines("-C", repo, "remote", "get-url", *push, "--all", "origin")
+        if not urls:
+            raise ExportError(refuse + "origin is not the public himmel repository")
+        for url in urls:
+            m = PUBLIC_ORIGIN_RE.fullmatch(url)
+            if not m or m.group(1).lower() != PUBLIC_REPO_SLUG:
+                raise ExportError(refuse + "origin is not the public himmel repository")
+    shas = _git_lines("--no-replace-objects", "-C", repo, "rev-list", f"--glob={PUBLIC_REFS}")
+    if shas is None:
+        raise ExportError(refuse + "published refs unreadable")
+    return set(shas)
+
+
+def project_remote(rec):
+    """Return only the fields allowed to leave the machine."""
+    return {k: rec[k] for k in REMOTE_FIELDS}
+
+
+def _stage_write(path, data):
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            payload = data.encode("utf-8")
+            while payload:
+                payload = payload[os.write(fd, payload):]
+        finally:
+            os.close(fd)
+    except (OSError, UnicodeError):
+        raise ExportError("claim scan staging failed") from None
+
+
+def scan_claims(remote_lines, remote_records, out_dir):
+    """Scan each remote claim's encoded line and decoded text fields; return the count scanned."""
+    unavailable = ExportError("Colab export refused: per-claim secret scan unavailable")
+    scan_dir = os.path.join(out_dir, "claim-scan")
+    report_path = os.path.join(out_dir, "claim-scan-report.json")
+    try:
+        os.mkdir(scan_dir, 0o700)
+    except OSError:
+        raise ExportError("claim scan staging failed") from None
+    for pos, (line, rec) in enumerate(zip(remote_lines, remote_records)):
+        _stage_write(os.path.join(scan_dir, f"r{pos:06d}.json"), line)
+        for field in REMOTE_TEXT_FIELDS:
+            if rec.get(field):
+                _stage_write(os.path.join(scan_dir, f"r{pos:06d}.{field}.txt"), str(rec[field]))
+    control = "gh" + "p_" + "x7Kq2mVn9T" + "zRb4LpWc8J" + "dYf3HsGa6U" + "eN1oQi"
+    _stage_write(os.path.join(scan_dir, "control.txt"), control)
+
+    binary = shutil.which("gitleaks")
+    if not binary:
+        raise unavailable
+    try:
+        proc = subprocess.run(
+            [binary, "detect", "--no-git", "--source", scan_dir, "--config", GITLEAKS_CONFIG,
+             "--gitleaks-ignore-path", scan_dir, "--no-banner", "--ignore-gitleaks-allow", "--redact",
+             "--report-format", "json", "--report-path", report_path],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=CLAIM_SCAN_TIMEOUT_S,
+            check=False,
+        )
+        if proc.returncode != 1:
+            raise unavailable
+        with open(report_path, encoding="utf-8") as fh:
+            report = json.load(fh)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise unavailable from None
+    if not isinstance(report, list):
+        raise unavailable
+    control_seen = False
+    flagged = {}
+    for item in report:
+        if not isinstance(item, dict):
+            raise unavailable
+        name = os.path.basename(str(item.get("File") or ""))
+        if name == "control.txt":
+            control_seen = True
+            continue
+        m = STAGED_FILE_RE.fullmatch(name)
+        if not m or int(m.group(1)) >= len(remote_records):
+            raise unavailable
+        flagged.setdefault(int(m.group(1)), set()).add(re.sub(r"[^A-Za-z0-9_.-]", "", str(item.get("RuleID") or "")))
+    if not control_seen:
+        raise unavailable
+    if flagged:
+        where = " ".join(f"{remote_records[p]['row_id']}@{p}" for p in sorted(flagged))
+        rules = ",".join(sorted(set().union(*flagged.values())))
+        raise ExportError(
+            f"Colab export refused: per-claim secret scan flagged {len(flagged)} claim(s): {where} (rules: {rules})"
+        )
+    return len(remote_records)
 
 
 def default_paths():
@@ -677,8 +870,9 @@ def export_dataset(
     known_findings_path,
     out_dir,
     run_gitleaks=True,
+    egress_eval=None,
 ):
-    """Write enriched local splits, then reject claims without proven egress authorization."""
+    """Write enriched local splits, then publish a remote bundle only through every egress gate."""
     try:
         os.makedirs(os.path.dirname(os.fspath(out_dir).rstrip(os.sep)) or ".", exist_ok=True)
         os.mkdir(out_dir, mode=0o700)
@@ -744,6 +938,7 @@ def export_dataset(
 
     stats = collections.Counter()
     exported = []
+    export_bases = []
     seen_dedup = set()
 
     with GitBatchReader(repo) as git_reader:
@@ -870,6 +1065,7 @@ def export_dataset(
             ).hexdigest()[:16]
             seen_dedup.add(dedup_key)
 
+            export_bases.append(base_sha)
             exported.append(
                 {
                     "row_id": row_id,
@@ -918,20 +1114,55 @@ def export_dataset(
                 tier_counts[rec["label_tier"]] += 1
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
-    if exported:
-        raise ExportError(
-            "Colab export refused: unproven claim prose in the private ledger; "
-            "local enriched splits were written and must stay local. "
-            "An allowed citation path and a secret scan do not authorize claim egress."
-        )
-
     colab_dir = os.path.join(out_dir, "colab_export")
-    os.mkdir(colab_dir, mode=0o700)
-    for sp in ("train", "val", "test_pr"):
-        with open(os.path.join(colab_dir, f"{sp}.jsonl"), "x", encoding="utf-8"):
-            pass
-    if run_gitleaks:
-        run_gitleaks_check(colab_dir)
+    extra = {"remote_records": 0}
+    if not exported:
+        os.mkdir(colab_dir, mode=0o700)
+        for sp in ("train", "val", "test_pr"):
+            with open(os.path.join(colab_dir, f"{sp}.jsonl"), "x", encoding="utf-8"):
+                pass
+        if run_gitleaks:
+            run_gitleaks_check(colab_dir)
+    else:
+        if not run_gitleaks or not os.access(GITLEAKS_CONFIG, os.R_OK):
+            raise ExportError("Colab export refused: secret scan unavailable")
+        colab_training_verdict(egress_eval)
+        published = published_commits(repo)
+        remote = []
+        excluded_head = excluded_base = 0
+        for rec, base in zip(exported, export_bases):
+            if rec["head"] not in published:
+                excluded_head += 1
+            elif base is not None and base not in published:
+                excluded_base += 1
+            else:
+                remote.append(project_remote(rec))
+        if not remote:
+            raise ExportError(
+                "Colab export refused: cannot prove claims are public: "
+                "no exported claim is on a published commit; fetch the public refs first"
+            )
+        remote_lines = [json.dumps(p, ensure_ascii=False) for p in remote]
+        scanned = scan_claims(remote_lines, remote, out_dir)
+
+        staging_dir = os.path.join(out_dir, "colab_export.uncertified")
+        os.mkdir(staging_dir, mode=0o700)
+        for sp in ("train", "val", "test_pr"):
+            with open(os.path.join(staging_dir, f"{sp}.jsonl"), "x", encoding="utf-8",
+                      opener=lambda path, flags: os.open(path, flags, 0o600)) as fh:
+                for proj, line in zip(remote, remote_lines):
+                    if proj["split"] == sp:
+                        fh.write(line + "\n")
+        run_gitleaks_check(staging_dir)
+        os.rename(staging_dir, colab_dir)
+        extra = {
+            "remote_records": len(remote),
+            "remote_excluded_unpublished_head": excluded_head,
+            "remote_excluded_unpublished_base": excluded_base,
+            "egress": {"corpus": LEDGER_CORPUS, "provider": "google-colab", "purpose": "training",
+                       "verdict": "allow", "decision": "1945"},
+            "claim_scan": {"scanner": "gitleaks", "scanned": scanned, "flagged": 0, "control": True},
+        }
 
     manifest = {
         "total_findings_scanned": stats["total_findings"],
@@ -946,6 +1177,7 @@ def export_dataset(
         "excluded_thread_inferred": stats["excluded_thread_inferred"],
         "excluded_undecided_or_deferred": stats["excluded_undecided_or_deferred"],
         "gitleaks_verified": bool(run_gitleaks),
+        **extra,
     }
     with open(os.path.join(out_dir, "manifest.json"), "x", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=2, sort_keys=True)
@@ -959,7 +1191,7 @@ def main(argv=None):
     ap.add_argument("--ledger", default=None, help="Path to cr-critic-scores.jsonl.")
     ap.add_argument("--seeds-key", default=None, help="Path to frozen review-panel seeds.json for exclusion.")
     ap.add_argument("--known-findings", default=None, help="Path to known-findings.json.")
-    ap.add_argument("--no-gitleaks", action="store_true", help="Skip gitleaks check (for hermetic unit tests only).")
+    ap.add_argument("--no-gitleaks", action="store_true", help="Skip gitleaks check (hermetic tests only; refuses any nonempty remote bundle).")
     args = ap.parse_args(argv)
 
     try:

@@ -1142,7 +1142,7 @@ class TestExportCrTrainingData(unittest.TestCase):
                 tools = self._bin_dir(keep=keep, fake_gitleaks=True)
                 out = self._out("matrix-refused")
                 patches = {k: v for k, v in opts.items() if k != "keep"}
-                with mock.patch.multiple(self.mod, **patches):
+                with mock.patch.dict(self.mod.__dict__, patches):
                     with self.assertRaisesRegex(self.mod.ExportError, "egress matrix verdict"):
                         self._export(ledger, out, tools=tools, egress_eval=evaluator)
                 self._assert_no_bundle(out, control_splits, claim_scan=False)
@@ -1546,7 +1546,7 @@ class TestExportCrTrainingData(unittest.TestCase):
                 tools = self._bin_dir(fake_gitleaks=True)
                 out = self._out("diag")
                 patches = {"EGRESS_EVAL": sc["eval"]} if "eval" in sc else {}
-                with mock.patch.multiple(self.mod, **patches):
+                with mock.patch.dict(self.mod.__dict__, patches):
                     with self.assertRaises(self.mod.ExportError) as refusal:
                         self._export(ledger, out, tools=tools)
                     self.assertNotIn(SENTINEL, str(refusal.exception))
