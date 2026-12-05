@@ -141,19 +141,23 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
 const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.HOME ?? "", ".himmel", "state", "usage"), "records.jsonl");
 
 export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list prices from scripts/lanes/lib/model-prices.tsv; not invoices. " +
-  "A turn with no model, or a model with no price row, has tokens and no dollars; a provider that reports no usage has neither. " +
+  "Models come from the turn, then its run's model selection, then the session. The provider is the billing plan. " +
+  "A turn with multiple models, no model, or a model with no price row has tokens and no dollars; a provider that reports no usage has neither. " +
   "Usage T3 Code keeps for subagents apart is not added. A T3 Claude session whose transcript the phase table already counts " +
   "shows tokens only, so no dollars are added twice; a Claude session absent from the phase table is priced here. Days are UTC.";
-const T3_LABEL: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Grok Build", grok: "Grok", acpRegistry: "ACP registry" };
+const T3_PLAN: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Grok Build", grok: "Grok", acpRegistry: "ACP registry" };
+const t3Plan = (driver: string) => Object.hasOwn(T3_PLAN, driver) ? T3_PLAN[driver] : plain(driver);
+const t3ModelName = (model: string | null) => model ? modelLabel(model).replace(/(\d)-(\d)(?=-|$)/g, "$1.$2").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bGpt\b/g, "GPT") : "unknown model";
+const t3ModelPlan = (t: T3Turn) => `${t3ModelName(t.model)} · ${t3Plan(t.driver)}`;
 const T3_THREAD_CAP = 30;
 
 export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean };
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
 export type T3Section = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; turns: number;
-  providers: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string;
+  providers: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string;
 };
-const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], threads: [], moreThreads: 0, basis: T3_BASIS };
+const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
 
 const t3File = (env: Env) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
@@ -170,14 +174,19 @@ export function readT3Turns(env: Env): T3Turn[] | null {
     db.exec("PRAGMA busy_timeout = 3000");
     const rows = db.query(
       `SELECT t.thread_id AS thread, th.title AS title, json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') AS session, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
-        coalesce(json_extract(t.payload_json, '$.model'),
-          CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 THEN json_extract(t.payload_json, '$.turnTokenUsage.models[0]') END,
-          s.model) AS model,
+        CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') > 1 THEN NULL ELSE
+          coalesce(CASE WHEN json_type(t.payload_json, '$.model') = 'text' THEN nullif(json_extract(t.payload_json, '$.model'), '') END,
+            CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 AND json_type(t.payload_json, '$.turnTokenUsage.models[0]') = 'text'
+              THEN nullif(json_extract(t.payload_json, '$.turnTokenUsage.models[0]'), '') END,
+            CASE WHEN json_type(r.payload_json, '$.modelSelection.model') = 'text' THEN nullif(json_extract(r.payload_json, '$.modelSelection.model'), '') END,
+            s.model) END AS model,
         json_extract(t.payload_json, '$.turnTokenUsage') AS usage, json_extract(t.payload_json, '$.tokenUsage.promptCacheTtlMs') AS ttl
        FROM orchestration_v2_projection_provider_turns t
        LEFT JOIN orchestration_v2_projection_threads th ON th.thread_id = t.thread_id
        LEFT JOIN orchestration_v2_projection_provider_threads pt ON pt.provider_thread_id = t.provider_thread_id
        LEFT JOIN orchestration_v2_projection_provider_sessions s ON s.provider_session_id = pt.provider_session_id
+       LEFT JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id = t.run_attempt_id
+       LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = a.run_id
        WHERE t.completed_at IS NOT NULL`,
     ).all() as { thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
     const turns: T3Turn[] = [];
@@ -189,7 +198,7 @@ export function readT3Turns(env: Env): T3Turn[] | null {
       const avail = !!u && u.usageStatus === "complete";
       const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
       turns.push({
-        day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: r.model || null, avail,
+        day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null, avail,
         in: Math.max(0, input - cached - written), out: avail ? count(u!.outputTokens) : 0, cache_read: cached, cache_write: written, ttl1h: (r.ttl ?? 0) >= 3_600_000,
       });
     }
@@ -234,12 +243,13 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessio
     }
     return m;
   };
-  const providers = [...group((t) => t.driver)].map(([id, ts]) => t3Line(id, T3_LABEL[id] ?? plain(id), ts, total, [])).sort(byBiggest);
+  const providers = [...group((t) => t.driver)].map(([id, ts]) => t3Line(id, t3Plan(id), ts, total, [])).sort(byBiggest);
+  const models = [...group((t) => JSON.stringify([t.driver, t.model]))].map(([id, ts]) => t3Line(plain(id), t3ModelPlan(ts[0]), ts, total, [])).sort(byBiggest);
   const threads = [...group((t) => t.thread)].map(([id, ts]) =>
-    t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map((t) => T3_LABEL[t.driver] ?? plain(t.driver)))].sort())).sort(byBiggest);
+    t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map(t3ModelPlan))].sort())).sort(byBiggest);
   return {
     state: "ok", day: picked, days, usd: total, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : "counted",
-    turns: mine.length, providers, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
+    turns: mine.length, providers, models, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
   };
 }
 
