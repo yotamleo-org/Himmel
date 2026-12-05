@@ -549,7 +549,10 @@ bash "$HERE/fleet-manifest.sh" control set "$mf23" --mode active --expect-gen 1 
 python3 "$SUT" "$WORK/opus-noeffort.json" --base 4ccb59d --chief BZ --bucket "$WORK/b23r" --work-dir "$WORK/w23" --repo "$R23" --handover-root "$WORK/handovers" --no-worktree --manifest "$mf23" >/dev/null 2>"$WORK/gen23.err" || fail "launcher generation for the inherited-effort run failed: $(cat "$WORK/gen23.err")"
 d23="$(find "$WORK/b23r" -name "$KP-9001-N901-*.md" | head -n 1)"
 sed "s|^resume_cwd:.*|resume_cwd: $WORK|" "$d23" > "$d23.new" && mv "$d23.new" "$d23"
-rc=0; STUB23_OUT="$WORK/effort23.env" STUB23_PREFLIGHT="$WORK/preflight.sh" STUB23_REPO="$WORK" STUB23_REAL="$HERE/headed-arm-worker.sh" WORKER_SESSION_EFFORT=high bash "$WORK/b23r/launch-N901.sh" >/dev/null 2>&1 || rc=$?
+mkdir -p "$WORK/bin23"
+printf '#!/usr/bin/env bash\nexec "$@"\n' > "$WORK/bin23/setsid"; chmod +x "$WORK/bin23/setsid"
+rc=0; PATH="$WORK/bin23:$PATH" STUB23_OUT="$WORK/effort23.env" STUB23_PREFLIGHT="$WORK/preflight.sh" STUB23_REPO="$WORK" STUB23_REAL="$HERE/headed-arm-worker.sh" WORKER_SESSION_EFFORT=high bash "$WORK/b23r/launch-N901.sh" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 0 ] && pass "the launcher exits 0 with an inherited effort" || fail "the launcher exited $rc"
 [ "$(cat "$WORK/effort23.env" 2>/dev/null)" = UNSET ] && pass "an inherited WORKER_SESSION_EFFORT=high does not reach the arm script" || fail "inherited effort reached the arm script: $(cat "$WORK/effort23.env" 2>/dev/null) rc=$rc"
 out23="$(cat "$WORK"/w23/*N901*.launch.out 2>/dev/null)"
 case "$out23" in *"effort=medium source=lanes.json"*) pass "the launch resolves the lane default effort medium, not the inherited high" ;; *) fail "launch did not resolve medium from lanes.json: $out23" ;; esac
@@ -1065,6 +1068,7 @@ has "the rm brief resumes in the release scratch dir" "$(head -3 "$RMD" 2>/dev/n
 if sed 's/REQ <id>/REQ/' "$RMD" 2>/dev/null | grep -Eq '<[A-Za-z$]'; then fail "the rm brief keeps an unfilled placeholder: $(sed 's/REQ <id>/REQ/' "$RMD" | grep -E '<[A-Za-z$]' | head -2)"; else pass "the rm brief keeps no unfilled placeholder"; fi
 RML="$(cat "$WORK/rmb/launch-N910.sh" 2>/dev/null)"
 has "the rm launcher arms the release-manager profile for its release" "$RML" '--profile release-manager --rm-release R1'
+has "the rm launcher clears an unnamed effort" "$RML" "unset WORKER_SESSION_EFFORT"
 has "the rm launcher skips the prior-art lint an rm brief has no field for" "$RML" '--no-prior-art-check'
 has "the printed manifest line is native" "$rmout" "--lane native"
 rmbad() {
