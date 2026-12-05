@@ -384,5 +384,42 @@ bash "$OWE" correct --bucket "$S" --id "$open_id" --field key --value ACME-1 --r
 check "11774 a correction of an open row exits 1" "$rc" "1"
 check "11774 and appends nothing" "$(cat "$SF")" "$before"
 
+SP="$WORK/supersede"; mkdir -p "$SP"
+SPF="$SP/owed.jsonl"
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'old proof' >/dev/null
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'new proof' >/dev/null
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-2 --text 'other key' >/dev/null
+bash "$OWE" add --bucket "$SP" --chief Z --kind step --key TEST-1 --text 'other kind' >/dev/null
+bash "$OWE" add --bucket "$SP" --chief Z --kind proof --key TEST-1 --text 'closed twin' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null
+bash "$OWE" close --bucket "$SP" --id o5 --key TEST-1 >/dev/null 2>&1
+check "12245 the closed twin fixture is closed" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
+before="$(cat "$SPF")"
+for case_args in "o9" "o5" "o3" "o4" "o1" ""; do
+    bash "$OWE" close --bucket "$SP" --id o1 --superseded-by "$case_args" >/dev/null 2>&1; rc=$?
+    check "12245 superseded-by '$case_args' is refused" "$([ "$rc" -ne 0 ] && echo refused || echo "rc=$rc")" "refused"
+done
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by >/dev/null 2>&1; rc=$?
+check "12245 a missing --superseded-by value is refused" "$([ "$rc" -ne 0 ] && echo refused || echo "rc=$rc")" "refused"
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 --key TEST-1 >/dev/null 2>&1; rc=$?
+check "12245 --superseded-by with --key exits 2" "$rc" "2"
+bash "$OWE" close --bucket "$SP" --id o9 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 superseding an unknown row exits 1" "$rc" "1"
+bash "$OWE" close --bucket "$SP" --id o5 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 superseding an already closed row exits 1" "$rc" "1"
+check "12245 refused supersedes append nothing" "$(cat "$SPF")" "$before"
+check "12245 the old row is still open after the refusals" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o1 o2 o3 o4 "
+
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 a same-key same-kind supersede exits 0" "$rc" "0"
+check "12245 the old row leaves list" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | tr '\n' ' ')" "o2 o3 o4 "
+check "12245 the superseding row stays open on its key" "$(bash "$OWE" list --bucket "$SP" | grep '^o2' | cut -f1,4)" "$(printf 'o2\tTEST-1')"
+check "12245 the close row links the superseding row" "$(tail -n 1 "$SPF" | jq -r '[.op, .ref, .superseded_by, .key] | join(" ")')" "close o1 o2 TEST-1"
+check "12245 list --json shows the link" "$(bash "$OWE" list --bucket "$SP" --all --json | jq -r '.[] | select(.id == "o1") | [.closed, .superseded_by] | join(" ")')" "true o2"
+bash "$OWE" close --bucket "$SP" --id o1 --superseded-by o2 >/dev/null 2>&1; rc=$?
+check "12245 superseding a row twice exits 1" "$rc" "1"
+bash "$OWE" close --bucket "$SP" --id o2 --superseded-by o1 >/dev/null 2>&1; rc=$?
+check "12245 a row cannot be superseded by one already superseded" "$rc" "1"
+check "12245 the superseding row is still open at the end" "$(bash "$OWE" list --bucket "$SP" | cut -f1 | grep -c '^o2$')" "1"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"

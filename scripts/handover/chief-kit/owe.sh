@@ -7,6 +7,7 @@
 #   owe.sh add   --bucket <dir> --chief <name> --kind ticket|proof|ruling|step --text <one line> [--key <KEY>]
 #   owe.sh close --bucket <dir> --id <oN> --key <ticket key | sha | decision id>
 #                [--proof-result PASS|FAIL --proof-artifact <path|doc:line> [--ticket <KEY>]]
+#   owe.sh close --bucket <dir> --id <oN> --superseded-by <oM>
 #   owe.sh correct --bucket <dir> --id <oN> --field key --value <ticket key | sha | decision id> --reason <one line>
 #   owe.sh close-confirm --bucket <dir> --id <oN>   (exit 0 once the closed row is synced under the lock; 1 if it is not closed)
 #   owe.sh list  --bucket <dir> [--all] [--json]
@@ -19,6 +20,10 @@
 #   close {op:"close", ref:<id>, ts, epoch, chief, key}
 #   correct {op:"correct", ref:<id>, ts, epoch, chief, field:"key", value, reason}
 # A close appends a row; no row is ever rewritten. `add` prints the new id (o1, o2, ...).
+# `close --superseded-by <oM>` closes <oN> because the newer open row <oM> replaces it: exit 2 when <oM> is
+# <oN> itself or is empty, 1 when <oN> or <oM> is not an open row, 2 when <oM> has another key or kind
+# than <oN>. It takes no --key or proof flag; the close row carries superseded_by and the shared key (the
+# id <oM> when the rows have none), and <oM> stays open, so its date still binds the proof.
 # A key that is 7-40 hex characters is a commit id: close and correct refuse it unless it names a
 # commit object whose id starts with the key (git rev-parse --disambiguate, then cat-file -t) in the
 # checkout that holds this script; a ref or tag named like the key does not count.
@@ -46,6 +51,7 @@ set -u
 usage() {
     echo "usage: owe.sh add --bucket <dir> --chief <name> --kind ticket|proof|ruling|step --text <text> [--key <KEY>] [--identity <sha256>] [--metadata <JSON> | --metadata-stdin]" >&2
     echo "       owe.sh close --bucket <dir> --id <oN> --key <key|sha|decision id> [--proof-result PASS|FAIL --proof-artifact <path|doc:line> [--ticket <KEY>]]" >&2
+    echo "       owe.sh close --bucket <dir> --id <oN> --superseded-by <oM>" >&2
     echo "       owe.sh correct --bucket <dir> --id <oN> --field key --value <key|sha|decision id> --reason <text>" >&2
     echo "       owe.sh close-confirm --bucket <dir> --id <oN>" >&2
     echo "       owe.sh list --bucket <dir> [--all] [--json]" >&2
@@ -58,7 +64,7 @@ CMD="$1"; shift
 BUCKET=""; CHIEF=""; KIND=""; TEXT=""; KEY=""; ID=""; ALL=0; HAVE_TEXT=0; HAVE_KEY=0
 IDENTITY=""; METADATA='{}'; JSON=0; METADATA_STDIN=0; HAVE_METADATA=0
 PROOF_RESULT=""; PROOF_ARTIFACT=""; TICKET=""
-FIELD=""; VALUE=""; REASON=""
+FIELD=""; VALUE=""; REASON=""; SUPERSEDED_BY=""; HAVE_SUP=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bucket) [ "$#" -ge 2 ] || usage; BUCKET="$2"; shift 2 ;;
@@ -70,6 +76,7 @@ while [ "$#" -gt 0 ]; do
         --proof-result) [ "$#" -ge 2 ] || usage; PROOF_RESULT="$2"; shift 2 ;;
         --proof-artifact) [ "$#" -ge 2 ] || usage; PROOF_ARTIFACT="$2"; shift 2 ;;
         --ticket) [ "$#" -ge 2 ] || usage; TICKET="$2"; shift 2 ;;
+        --superseded-by) [ "$#" -ge 2 ] || usage; SUPERSEDED_BY="$2"; HAVE_SUP=1; shift 2 ;;
         --field) [ "$#" -ge 2 ] || usage; FIELD="$2"; shift 2 ;;
         --value) [ "$#" -ge 2 ] || usage; VALUE="$2"; shift 2 ;;
         --reason) [ "$#" -ge 2 ] || usage; REASON="$2"; shift 2 ;;
@@ -246,6 +253,28 @@ case "$CMD" in
               (.rationale | type == "string") and (.decision_json | type == "string") and (.version_pending | type == "boolean") else true end))
         ' >/dev/null 2>&1 || { echo 'owe: refused close metadata' >&2; exit 2; }
         [ -n "$ID" ] || usage
+        if [ "$HAVE_SUP" -eq 1 ]; then
+            [[ $SUPERSEDED_BY =~ ^o[1-9][0-9]*$ ]] || { echo "owe: --superseded-by needs a row id like o12" >&2; exit 2; }
+            [ "$SUPERSEDED_BY" != "$ID" ] || { echo "owe: row $ID cannot supersede itself" >&2; exit 2; }
+            [ -z "$KEY$PROOF_RESULT$PROOF_ARTIFACT$TICKET" ] || { echo "owe: --superseded-by takes no --key, --proof-result, --proof-artifact or --ticket" >&2; exit 2; }
+            [ -e "$F" ] || { echo "owe: no open row '$ID'" >&2; exit 1; }
+            lock_ledger
+            ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
+            pair="$(jq -rs --arg id "$ID" --arg sup "$SUPERSEDED_BY" '([.[] | select(.op == "close") | .ref]) as $c
+                | ([.[] | select(.op == "add" and .id == $id and ($c | index($id) | not))] | .[0]) as $old
+                | ([.[] | select(.op == "add" and .id == $sup and ($c | index($sup) | not))] | .[0]) as $new
+                | [($old != null), ($new != null), (($old.key // "") == ($new.key // "") and $old.kind == $new.kind), ($old.key // "")] | map(tostring) | join("\u001f")' "$F")" || { echo "owe: $F is unreadable" >&2; exit 4; }
+            IFS=$'\037' read -r have_old have_new same skey <<< "$pair"
+            [ "$have_old" = true ] || { echo "owe: no open row '$ID'" >&2; exit 1; }
+            [ "$have_new" = true ] || { echo "owe: superseding row '$SUPERSEDED_BY' is not an open row" >&2; exit 1; }
+            [ "$same" = true ] || { echo "owe: row $SUPERSEDED_BY has another key or kind than $ID; only a newer row on the same key and kind can supersede it" >&2; exit 2; }
+            [ -n "$skey" ] || skey="$SUPERSEDED_BY"
+            row="$(printf '%s' "$METADATA" | jq -c --arg ref "$ID" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$skey" --arg sup "$SUPERSEDED_BY" \
+                '{op: "close", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, key: $key, superseded_by: $sup} + .')" || exit 4
+            printf '%s\n' "$row" >> "$F" || exit 4
+            persist
+            exit 0
+        fi
         case "$KEY" in ''|*[[:space:]]*|*$'\037'*) echo "owe: close needs --key (a ticket key, sha or decision id), one word" >&2; exit 2 ;; esac
         ! not_a_commit "$KEY" || refuse_not_a_commit "$KEY"
         prow=""
@@ -317,6 +346,7 @@ case "$CMD" in
                 (reduce (.[] | select(.op == "close")) as $c ({}; .[$c.ref] = $c)) as $closed
                 | [.[] | select(.op == "add") | .id as $id | . + {closed: ($closed | has($id))}
                    + (if $closed[$id].outcome then {outcome: $closed[$id].outcome} else {} end)
+                   + (if $closed[$id].superseded_by then {superseded_by: $closed[$id].superseded_by} else {} end)
                    | select($all == 1 or (.closed | not))]' "$F"
             exit $?
         fi
