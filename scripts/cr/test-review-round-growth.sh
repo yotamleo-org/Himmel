@@ -34,7 +34,7 @@ for f in anchor-handoff.sh base-resolver.sh review-round.sh ledger-append.sh led
     cp "$HERE/$f" "$fx/scripts/cr/$f"
 done
 for f in chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh handover-path.sh user-slug.sh \
-         forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh; do
+         forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh outside-contributors.sh; do
     cp "$HERE/../lib/$f" "$fx/scripts/lib/$f"
 done
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
@@ -104,8 +104,10 @@ gbranch() {
 gadd() {
     mkdir -p "$repo/$(dirname "$1")"
     nlines "$2" "$3" >> "$repo/$1"
-    git -C "$repo" add "$1"
-    git -C "$repo" commit -q -m "$3 +$2 in $1"
+    if ! git -C "$repo" add "$1" || ! git -C "$repo" commit -q -m "$3 +$2 in $1"; then
+        echo "gadd: fixture commit failed for $1" >&2
+        exit 2
+    fi
     g_h="$(git -C "$repo" rev-parse HEAD)"
 }
 gstart() {
@@ -212,8 +214,17 @@ assert_eq "$gs_rc" 0 "G9 a head with a binary file exits 0 (err: $gs_err)"
 assert_eq "$(sread "$gb" size0)" "100 $g9_h" "G9 the binary counts 0"
 
 git -C "$repo" checkout -q main
-PATH="$sb:$PATH" bash "$RR" start --pr 77 --head "$base" >/dev/null 2>&1; g10_rc=$?
+PATH="$sb:$PATH" bash "$RR" start --pr 77 --head "$base" >/dev/null 2>"$tmp/g10.err"; g10_rc=$?
+g10_err="$(cat "$tmp/g10.err")"
+case "$g10_err" in *"not authorized for a no-checkout review"*) g10_path=pr-auth ;; *) g10_path="other: $g10_err" ;; esac
+assert_eq "$g10_path" pr-auth "G10 start --pr stops at the PR authorization refusal, before any sizing (rc $g10_rc)"
 assert_eq "$([ -e "$rdir/outside-77.size0" ] && echo present || echo absent)" absent "G10 start --pr writes no .size0 (rc $g10_rc)"
+
+gbranch g14
+mkdir -p "$rdir/$gb.size0"
+gstart "$gb" "$g_h1"
+assert_eq "$gs_rc" 5 "G14 a round-1 start over a directory at .size0 exits 5 (err: $gs_err)"
+rmdir "$rdir/$gb.size0"
 
 gbranch g11
 gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
