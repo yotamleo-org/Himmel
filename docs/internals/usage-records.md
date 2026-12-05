@@ -400,7 +400,7 @@ The same run appends one row per launched session or helper call to `records.jso
 | `rule`, `asked_model`, `asked_effort` | the ledger row's rule and the asked model and effort, when known |
 | `effective_model`, `effective_effort` | what the transcript shows ran |
 | `drift` | `none`, `model`, `effort`, `both`, `unasked` or `unknown`; a call that cannot be joined to its transcript is `unknown`, never no drift |
-| `calls`, `calls_over_100k` | the call count and how many prompts passed 100,000 tokens |
+| `calls`, `calls_over_100k` | read by the cost page when present; the collector does not write them yet |
 
 **The route ledger** is `route-ledger.jsonl` beside `records.jsonl` (override with `HIMMEL_ROUTE_LEDGER`). It is append-only,
 one JSON object per line, keyed by `event`: `ask`, `step`, `t3-launch`. Each carries the `route_id` and, where it applies, the
