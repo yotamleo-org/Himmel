@@ -470,7 +470,14 @@ both were rejected on review. Anything that lets the runbook OBSERVE the
 argument has already brought the untrusted value inside the boundary it is
 defending — so the refusal has to happen before the prompt is assembled.
 
-**Event-schema note for the next hook author:** the `block-pr-check-args.sh` header records the `UserPromptExpansion` payload verified against `claude.exe` 2.1.251 (fields `command_args` and `prompt`, block via top-level `{"decision":"block"}` or exit 2, bare `command_name` matcher), which disagrees with the published docs.
+**Event-schema note for the next hook author (verified against `claude.exe`
+2.1.251, which disagrees with the published docs on two points that each
+produce a hook that silently never fires):** the payload fields are
+`command_args` and `prompt` — there is no `command_input` and no
+`expanded_prompt`; blocking is top-level `{"decision":"block"}` or exit 2,
+because `hookSpecificOutput.permissionDecision: "deny"` is **PreToolUse-only**;
+and the matcher compares against the bare `command_name` (`pr-check`, no
+leading slash).
 
 ## Claude PreToolUse Hooks
 
