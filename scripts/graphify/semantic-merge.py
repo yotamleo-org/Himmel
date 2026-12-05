@@ -385,6 +385,49 @@ def cmd_untracked(a):
         print(f)
 
 
+def has_independent_evidence(n):
+    return any(n.get(k) not in (None, "", [], {}) for k in ("rationale", "source_url", "author", "contributor"))
+
+
+def twin_key(n):
+    return (str(n.get("source_file") or ""), str(n.get("label") or "").strip())
+
+
+def ghost_twins(nodes):
+    canonical = {}
+    for n in sorted(nodes, key=lambda x: str(x.get("id"))):
+        key = twin_key(n)
+        if n.get("_origin") == "semantic" and n.get("source_location") and key[0] and key[1]:
+            canonical.setdefault(key, n.get("id"))
+    return {n.get("id"): canonical[twin_key(n)] for n in nodes
+            if n.get("_origin") == "semantic" and not n.get("source_location")
+            and twin_key(n) in canonical and not has_independent_evidence(n)}
+
+
+def fold_ghosts(g, ekey):
+    twins = ghost_twins(g["nodes"])
+    if not twins:
+        return 0
+    g["nodes"] = [n for n in g["nodes"] if n.get("id") not in twins]
+    edges, seen = [], set()
+    for e in g[ekey]:
+        was_loop = e.get("source") == e.get("target")
+        e["source"] = twins.get(e.get("source"), e.get("source"))
+        e["target"] = twins.get(e.get("target"), e.get("target"))
+        if (e["source"] == e["target"] and not was_loop) or edge_key(e) in seen:
+            continue
+        seen.add(edge_key(e))
+        edges.append(e)
+    g[ekey] = edges
+    hyper = []
+    for h in g.get("hyperedges") or []:
+        h["nodes"] = list(dict.fromkeys(twins.get(m, m) for m in h.get("nodes", [])))
+        if len(h["nodes"]) >= 2:
+            hyper.append(h)
+    g["hyperedges"] = hyper
+    return len(twins)
+
+
 def cmd_unrestore(a):
     """Set aside the semantic nodes restore put back, which it stamps `_restored`.
 
@@ -395,16 +438,20 @@ def cmd_unrestore(a):
     ekey = "edges" if "edges" in g and "links" not in g else "links"
     gone = {n.get("id") for n in g.get("nodes", [])
             if n.get("_origin") == "semantic" and n.get("_restored")}
-    if not gone:
-        return
     g["nodes"] = [n for n in g["nodes"] if n.get("id") not in gone]
     g[ekey] = [e for e in g.get(ekey, [])
                if e.get("source") not in gone and e.get("target") not in gone]
     if g.get("hyperedges"):
         g["hyperedges"] = [h for h in g["hyperedges"]
                            if not (h.get("_origin") == "semantic" and set(h.get("nodes", [])) & gone)]
+    folded = fold_ghosts(g, ekey)
+    if not (gone or folded):
+        return
     write_json_atomic(graph_path, g)
-    print("semantic-merge: set aside %d restored semantic node(s) for the rebuild" % len(gone), file=sys.stderr)
+    if gone:
+        print("semantic-merge: set aside %d restored semantic node(s) for the rebuild" % len(gone), file=sys.stderr)
+    if folded:
+        print("semantic-merge: folded %d unlocated duplicate semantic node(s) into their located twins" % folded, file=sys.stderr)
 
 
 def cmd_restore(a):
@@ -550,6 +597,9 @@ def cmd_merge(a):
         if len(h["nodes"]) >= 2:
             hyper.append(h)
     g["hyperedges"] = hyper
+    folded = fold_ghosts(g, ekey)
+    if folded:
+        print("semantic-merge: folded %d unlocated duplicate semantic node(s) into their located twins" % folded, file=sys.stderr)
 
     ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     for rel in plan["deleted"]:
