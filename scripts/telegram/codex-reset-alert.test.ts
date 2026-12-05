@@ -2,7 +2,7 @@
 // Hermetic: the bank read and the sender are injected; the CLI cases use a
 // fixture cache, a stub sender and a throwaway state dir.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -75,6 +75,30 @@ describe("once per reset window", () => {
     expect(h.run(measured(100, WINDOW_B))).toBe("sent");
     expect(h.run(measured(100, WINDOW_B))).toBe("suppressed");
     expect(h.sent).toEqual([alertText(100, WINDOW_A), alertText(100, WINDOW_B)]);
+  });
+
+  test("a run that finds the window locked by a live run sends nothing", () => {
+    const h = harness();
+    mkdirSync(`${h.state}.lock`);
+    expect(h.run(measured(100, WINDOW_A))).toBe("busy");
+    expect(h.sent).toEqual([]);
+  });
+
+  test("a stale lock from a killed run is reclaimed", () => {
+    const h = harness();
+    mkdirSync(`${h.state}.lock`);
+    const old = new Date(Date.now() - 10 * 60_000);
+    utimesSync(`${h.state}.lock`, old, old);
+    expect(h.run(measured(100, WINDOW_A))).toBe("sent");
+    expect(existsSync(`${h.state}.lock`)).toBe(false);
+  });
+
+  test("the lock is released after a send and after a failed send", () => {
+    const h = harness();
+    h.run(measured(100, WINDOW_A), () => false);
+    expect(existsSync(`${h.state}.lock`)).toBe(false);
+    h.run(measured(100, WINDOW_A));
+    expect(existsSync(`${h.state}.lock`)).toBe(false);
   });
 
   test("a custom threshold applies", () => {
