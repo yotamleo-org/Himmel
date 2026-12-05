@@ -3457,12 +3457,15 @@ cp_inbox_active() {
     [ -r "$cp_dir/chief-target.json" ] || return 1
     jq -e --arg i "$inbox" 'any((.chiefs // {})[]; .mode == "native-waiter" and .inbox == $i and .state == "active")' "$cp_dir/chief-target.json" >/dev/null 2>&1
 }
+cp_cov_head=""
 cp_row_covered() {
     local nwo="$1"
+    cp_cov_head=""
     cp_inbox_active || return 1
     [ "$nwo" != '{owner}/{repo}' ] || nwo="$(gate_nwo 2>/dev/null)"  # swallow-ok: an unresolved repo reads as not covered, so the row is polled
     [ -n "$nwo" ] || return 1
-    bash "$cp_healthy_sh" "$nwo" "$2" </dev/null >/dev/null 2>&1 9>&-
+    cp_cov_head="$(CP_STATE_DIR="$cp_dir" bash "$cp_healthy_sh" "$nwo" "$2" "$inbox" </dev/null 2>/dev/null 9>&-)" || return 1  # swallow-ok: an unhealthy or foreign-routed row is not covered, so the row is polled
+    cp_cov_head="${cp_cov_head#head=}"
 }
 cp_events_wake() {
     local cursor=0 f base seq line sect cls created dsecs kinds fbody now max=0 n_p0=0 n_p1=0 n_ride=0 p1_age_from="" p1_dsecs=120 all_kinds="" out="" tag
@@ -3549,7 +3552,15 @@ pr_watch_wake() {
     heartbeat sampling
     while IFS=$'\t' read -r pr head com rev repo st; do
         [ -n "$pr" ] || continue
-        ! cp_row_covered "$repo" "$pr" || continue
+        repo_arg=(); repo_tag=""
+        [ "$repo" = '{owner}/{repo}' ] || { repo_arg=(--repo "$repo"); repo_tag=" repo=$repo"; }
+        if cp_row_covered "$repo" "$pr" && [ "${#cp_cov_head}" -eq 40 ] && [ -z "${cp_cov_head//[0-9a-f]/}" ]; then
+            [ "$head" != "$cp_cov_head" ] || continue
+            timeout -k 2 40 bash "$HERE/fleet-manifest.sh" watch "$legs_from" set "$pr" ${repo_arg[@]+"${repo_arg[@]}"} --head "$cp_cov_head" </dev/null >/dev/null 2>&1 9>&- || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed save is retried next interval, never a wake
+            [ "$head" != - ] || continue
+            printf 'WAKE pr-watch %s%s head %s→%s\n' "$pr" "$repo_tag" "${head:0:7}" "${cp_cov_head:0:7}"
+            return 0
+        fi
         pj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed read is retried next interval, never a wake
         rj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr/reviews?per_page=100" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: as above
         nh="$(printf '%s' "$pj" | jq -r '.head.sha // empty' 2>/dev/null)"  # swallow-ok: an unparsed reply fails the checks below
@@ -3565,8 +3576,6 @@ pr_watch_wake() {
         [ "$com" = - ] || [ "$com" = "$nc" ] || detail="$detail comments $com→$nc"
         [ "$rev" = - ] || [ "$rev" = "$nr" ] || detail="$detail reviews $rev→$nr"
         [ "$st" = - ] || [ "$st" = "$ns" ] || detail="$detail state $st→$ns"
-        repo_arg=(); repo_tag=""
-        [ "$repo" = '{owner}/{repo}' ] || { repo_arg=(--repo "$repo"); repo_tag=" repo=$repo"; }
         timeout -k 2 40 bash "$HERE/fleet-manifest.sh" watch "$legs_from" set "$pr" ${repo_arg[@]+"${repo_arg[@]}"} --head "$nh" --comments "$nc" --reviews "$nr" --state "$ns" </dev/null >/dev/null 2>&1 9>&- || continue  # gnu-ok: Linux-only kit; swallow-ok: as above
         [ -n "$detail" ] || continue
         printf 'WAKE pr-watch %s%s%s\n' "$pr" "$repo_tag" "$detail"

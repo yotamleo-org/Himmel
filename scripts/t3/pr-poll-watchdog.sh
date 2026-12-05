@@ -12,7 +12,8 @@
 # a p0 wake) for mode=native-waiter. The flag is removed when the poller is healthy again.
 # Unreachable target: one Telegram alert per condition (hourly reminder), Telegram only, naming the chief id, the epoch
 # and the remedy, when for 15 min: the chief's oldest pending[] item or its inflight_digest is older than 15 min;
-# heartbeat.send_errors > 0 on every run; its mode=t3 thread is missing or settled; or, 30 min after registration, its
+# the poller's consecutive send failures to that chief and epoch (heartbeat target_errors, reset by one good send)
+# began over 15 min ago; its mode=t3 thread is missing or settled; or, 30 min after registration, its
 # mode=native-waiter entry is still pending.
 #
 # rc 0 normally; rc 2 when jq is missing or the state dir cannot be used.
@@ -38,10 +39,10 @@ mkdir -p "$DIR" || exit 2
 
 page() {
     if [ -n "${CHIEF_WAIT_PAGE_CMD:-}" ]; then
-        timeout -k 2 45 "$CHIEF_WAIT_PAGE_CMD" "$1" </dev/null >/dev/null 2>&1  # gnu-ok: Linux-only; swallow-ok: a failed page is retried at the hourly reminder
+        timeout -k 2 45 "$CHIEF_WAIT_PAGE_CMD" "$1" </dev/null >/dev/null 2>&1  # gnu-ok: Linux-only; swallow-ok: a failed page is not recorded as sent, so the next run sends it again
     else
         # shellcheck disable=SC2016  # $1/$2 expand in the child bash
-        timeout -k 2 45 bash -c '. "$1" && chat="$(_mba_operator_chat)" && [ -n "$chat" ] && _mba_send "$chat" "$2" pr-poll-watchdog' _ "$REPO/scripts/lib/merge-block-alert.sh" "$1" </dev/null >/dev/null 2>&1  # gnu-ok: Linux-only; swallow-ok: as above
+        timeout -k 2 45 bash -c '. "$1" && chat="$(_mba_operator_chat)" && [ -n "$chat" ] && _mba_send "$chat" "$2" pr-poll-watchdog' _ "$REPO/scripts/lib/merge-block-alert.sh" "$1" </dev/null >/dev/null 2>&1  # gnu-ok: Linux-only; swallow-ok: a failed page is not recorded as sent, so the next run sends it again
     fi
 }
 
@@ -90,7 +91,7 @@ thread_state() {
 body() {
     ROWS=""
     [ ! -f "$STATE" ] || ROWS="$(cat "$STATE")"
-    local enabled=0 hb_ts=0 cadence=60 last_ok=0 errs=0 send_errors=0 hb_ok=0 stale=1 unit_failed=0 down=0
+    local enabled=0 hb_ts=0 cadence=60 last_ok=0 errs=0 hb_ok=0 stale=1 unit_failed=0 down=0
     [ -f "$DIR/enabled" ] && enabled=1
     if [ "$enabled" -eq 0 ]; then
         printf '' | atomic_write "$STATE"; rm -f "$FLAG"
@@ -101,7 +102,6 @@ body() {
         hb_ts="$(jq -r '.ts' "$DIR/heartbeat.json")"; cadence="$(jq -r '.cadence_s' "$DIR/heartbeat.json")"
         last_ok="$(jq -r '.last_ok // .ts' "$DIR/heartbeat.json")"
         errs="$(jq -r '.consecutive_errors // 0' "$DIR/heartbeat.json")"
-        send_errors="$(jq -r '.send_errors // 0' "$DIR/heartbeat.json")"
         [ $((NOW - hb_ts)) -ge $((3 * cadence)) ] || stale=0
     fi
     # shellcheck disable=SC2086  # the seam is a command line
@@ -123,14 +123,14 @@ body() {
         local id epoch mode state thread reg
         while IFS=$'\t' read -r id epoch mode state thread _ reg; do
             [ -n "$id" ] && [ "$state" = active ] || continue
-            if [ "$mode" = t3 ]; then t3_send "pp1|pollerdown|$last_ok" "$thread" "$msg" || true; fi  # swallow-ok: the Telegram page already went out; the next reminder retries
+            if [ "$mode" = t3 ]; then t3_send "pp1|pollerdown|$last_ok" "$thread" "$msg" || true; fi  # swallow-ok: a failed direct send is not retried before the next hourly reminder; the Telegram page is the primary alert
         done <<EOF
 $targets
 EOF
     fi
 
     if [ "$hb_ok" -eq 1 ]; then
-        local id epoch mode state thread reg oldest fl send_hold tstate hold alert_msg
+        local id epoch mode state thread reg oldest fl send_hold tcons tsince tstate hold alert_msg
         while IFS=$'\t' read -r id epoch mode state thread _ reg; do
             [ -n "$id" ] || continue
             hold=0
@@ -141,8 +141,13 @@ EOF
                 alert_msg="PR-POLL target unreachable: chief $id (epoch $epoch) has had undelivered PR transitions for over 15 min. Remedy: register a successor with chief-target.sh register."
                 if observe "stuck:$id:$epoch" "$hold" 0; then page "$alert_msg" && alerted "stuck:$id:$epoch"; fi
                 send_hold=0
-                [ "$send_errors" -gt 0 ] && send_hold=1
-                if observe "senderr:$id:$epoch" "$send_hold" "$PENDING_MAX"; then
+                read -r tcons tsince <<EOF
+$(jq -r --arg c "$id" --argjson e "$epoch" '(.target_errors[$c] // {}) | select(.epoch == $e) | "\(.consecutive // 0) \(.since // 0)"' "$DIR/heartbeat.json" 2>/dev/null)
+EOF
+                case "${tcons:-0}" in ''|*[!0-9]*) tcons=0 ;; esac
+                case "${tsince:-0}" in ''|*[!0-9]*) tsince=$NOW ;; esac
+                if [ "${tcons:-0}" -gt 0 ] && [ $((NOW - tsince)) -ge "$PENDING_MAX" ]; then send_hold=1; fi
+                if observe "senderr:$id:$epoch" "$send_hold" 0; then
                     page "PR-POLL target unreachable: sends to chief $id (epoch $epoch) have failed on every poll for 15 min. Remedy: register a successor with chief-target.sh register." && alerted "senderr:$id:$epoch"
                 fi
                 if [ "$mode" = t3 ]; then
