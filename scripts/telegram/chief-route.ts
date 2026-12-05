@@ -1351,14 +1351,13 @@ function sortClosure(text: string, findings: Finding[], openIds: Set<string>, si
   });
 }
 
+const coreSha = (text: string) => returnSha(text.split("\n").map(l => /^READ(?:-SHA256)?(?:\s|$)/.test(l) ? l.replace(/[0-9a-f]{64}/g, "0".repeat(64)) : l).join("\n"));
 type Admission = { round: number; mode: "full" | "closure"; findings?: Finding[]; baseline?: SealedFile[] };
 async function admit(t: SealTarget, rows: Rows): Promise<Admission | null> {
   const sum = returnSha(t.text);
   const from = { verdict: t.v, text: t.text };
-  const named = /\.critic-(?:spec|plan)-r(\d+)\.md$/.exec(basename(t.v))?.[1];
-  const sameRound = (r: LedgerRow) => named !== undefined && r.critic === t.kind && r.read_path === t.page && r.verdict_path === t.v && r.verdict === lastLine(t.text)
-    && JSON.stringify((r.findings as Finding[] | undefined ?? []).map(f => [f.id, f.severity])) === JSON.stringify(parseFindings(t.text, t.kind, Number(r.round)).findings.map(f => [f.id, f.severity]));
-  const prior = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && (r.return_sha === sum || sameRound(r)));
+  const core = coreSha(t.text);
+  const prior = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && (r.return_sha === sum || (r.core_sha === core && r.critic === t.kind && r.read_path === t.page && r.verdict_path === t.v)));
   if (prior || KINDS.some(k => seededReturns(rows, k).some(x => x.return_sha === sum))) {
     if (prior?.mode === "closure") await closureCheck(t.specs, t.key, prior.critic, Number(prior.round), rows, null, t.page, from);
     return null;
@@ -1439,7 +1438,7 @@ export async function sealRound(verdict: string, readPath: string): Promise<void
       return;
     }
     if (!seedOf(rows) && !rows.some(r => r.row === "round") && !namesTicket(await readFile(t.governing, "utf8"), t.key)) throw new Error(`${t.governing}: front matter has no tickets: line naming ${t.key}`);
-    const row = { v: 1, ts: Date.now(), key: t.key, row: "round", critic: t.kind, round: admitted.round, epoch: rows.checked.epoch, return_sha: sum, verdict_path: t.v, read_path: t.page, read_sha: readSha, verdict: lastLine(t.text), mode: admitted.mode, ...parseFindings(t.text, t.kind, admitted.round), ...(admitted.findings ? { findings: admitted.findings } : {}), ...(admitted.baseline ? { baseline: "inferred", baseline_files: admitted.baseline.map(({ read_path, read_sha }) => ({ read_path, read_sha })) } : {}) };
+    const row = { v: 1, ts: Date.now(), key: t.key, row: "round", critic: t.kind, round: admitted.round, epoch: rows.checked.epoch, return_sha: sum, core_sha: coreSha(t.text), verdict_path: t.v, read_path: t.page, read_sha: readSha, verdict: lastLine(t.text), mode: admitted.mode, ...parseFindings(t.text, t.kind, admitted.round), ...(admitted.findings ? { findings: admitted.findings } : {}), ...(admitted.baseline ? { baseline: "inferred", baseline_files: admitted.baseline.map(({ read_path, read_sha }) => ({ read_path, read_sha })) } : {}) };
     await snapshotBytes(t.specs, t.key, bytes, readSha);
     await appendFile(file, `${JSON.stringify(row)}\n`);
   });

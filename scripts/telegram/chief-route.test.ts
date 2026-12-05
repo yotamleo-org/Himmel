@@ -2998,9 +2998,9 @@ test("R-sha: returnSha drops CONTENT-SHA256 lines, trailing whitespace and trail
 test("R-resave: a return re-saved with an edited sha in its READ line is the same round, a distinct round admits", async () => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
   const md = join(t.dir, `${ROUND_KEY}-r.md`); const mdText = front(ROUND_KEY, "# R\n"); const other = "f".repeat(64); writeFileSync(md, mdText);
-  const v = `${md}.critic-spec-r1.md`; writeFileSync(v, ret("SPEC CLEAN", `read ${sha(mdText)} and ${other}`));
+  const v = `${md}.critic-spec-r1.md`; writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(mdText)} ${md}`, `READ-SHA256 ${other} elsewhere.md`));
   expect((await seal(v, md, sha(mdText))).code).toBe(0);
-  writeFileSync(v, ret("SPEC CLEAN", `read ${sha(mdText)} and ${"e".repeat(64)}`));
+  writeFileSync(v, ret("SPEC CLEAN", `READ-SHA256 ${sha(mdText)} ${md}`, `READ-SHA256 ${"e".repeat(64)} elsewhere.md`));
   expect((await seal(v, md, sha(mdText))).code).toBe(0);
   expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1]);
   const v2 = `${md}.critic-spec-r2.md`; writeFileSync(v2, ret("SPEC FINDINGS 1", `read ${sha(mdText)}`, "- **n1** (major) changed"));
@@ -3008,16 +3008,22 @@ test("R-resave: a return re-saved with an edited sha in its READ line is the sam
   expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
 });
 
-test("R-resave: a re-saved return that changes a finding's severity is not the same round", async () => {
+test.each([
+  ["a changed severity", "- **n1** (major) a nit"],
+  ["an added operator-critical class", "- **n1** (minor; operator-critical: spend-grant) a nit"],
+  ["changed prose", "- **n1** (minor) a nit, now with new evidence"],
+])("R-resave: a re-saved return with %s is a new round", async (_name, changed) => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
   const md = join(t.dir, `${ROUND_KEY}-v.md`); const mdText = front(ROUND_KEY, "# V\n"); writeFileSync(md, mdText);
-  const v = `${md}.critic-spec-r1.md`; writeFileSync(v, ret("SPEC FINDINGS 1", `read ${sha(mdText)}`, "- **n1** (minor) a nit"));
+  const v = `${md}.critic-spec-r1.md`; const read = `READ-SHA256 ${sha(mdText)} ${md}`; const oth = `READ-SHA256 ${"f".repeat(64)} elsewhere.md`;
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, oth, "- **n1** (minor) a nit"));
   expect((await seal(v, md, sha(mdText))).code).toBe(0);
-  writeFileSync(v, ret("SPEC FINDINGS 1", `read ${sha(mdText)}`, "- **n1** (major) a real problem"));
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, oth, changed));
   expect((await seal(v, md, sha(mdText))).code).toBe(0);
-  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
-  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").at(-1)).toMatchObject({ findings: [{ id: "n1", severity: "major" }] });
-  writeFileSync(v, ret("SPEC FINDINGS 1", `read ${sha(mdText)} again`, "- **n1** (major) a real problem"));
+  const rounds = ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round");
+  expect(rounds.map((r) => r.round)).toEqual([1, 2]);
+  if (changed.includes("operator-critical")) expect(rounds[1].findings).toMatchObject([{ id: "n1", critical: "spend-grant" }]);
+  writeFileSync(v, ret("SPEC FINDINGS 1", read, `READ-SHA256 ${"e".repeat(64)} elsewhere.md`, changed));
   expect((await seal(v, md, sha(mdText))).code).toBe(0);
   expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
 });
@@ -7347,7 +7353,7 @@ test("W2 critic-round-check: the round and seal rows, the snapshots and the lock
   expect(await seal(v, md, sha(mdText))).toEqual({ code: 0, err: "" });
   const { returnSha } = await import("./chief-route"); const sum = returnSha(readFileSync(v, "utf8"));
   const [round, ...none] = wRows(file); expect(none).toEqual([]);
-  expect(Object.keys(round)).toEqual(["v", "ts", "key", "row", "critic", "round", "epoch", "return_sha", "verdict_path", "read_path", "read_sha", "verdict", "mode", "findings", "unrated_ids"]);
+  expect(Object.keys(round)).toEqual(["v", "ts", "key", "row", "critic", "round", "epoch", "return_sha", "core_sha", "verdict_path", "read_path", "read_sha", "verdict", "mode", "findings", "unrated_ids"]);
   expect(round).toMatchObject({ v: 1, key: ROUND_KEY, row: "round", critic: "spec", round: 1, epoch: 0, return_sha: sum, verdict_path: v, read_path: md, read_sha: sha(mdText), verdict: "SPEC FINDINGS 1", mode: "full", findings: [{ id: "a1", severity: "minor" }], unrated_ids: [] });
   expect(await seal(v, html, sha(htmlText))).toEqual({ code: 0, err: "" });
   const rows = wRows(file); expect(rows.map((r) => r.row)).toEqual(["round", "seal"]);
@@ -8846,7 +8852,7 @@ test("I5 golden: a ledger with no restore row reads byte for byte as it did befo
 
 test("I5 key set: a plain round, and one whose reverses-ruling finding names no ruling, keep today's round-row and finding keys", async () => {
   const t = await restoreTree([["- **M1** (major) a plain finding"], [MENTION("M2")]]);
-  const keys = ["critic", "epoch", "findings", "key", "mode", "read_path", "read_sha", "return_sha", "round", "row", "ts", "unrated_ids", "v", "verdict", "verdict_path"];
+  const keys = ["core_sha", "critic", "epoch", "findings", "key", "mode", "read_path", "read_sha", "return_sha", "round", "row", "ts", "unrated_ids", "v", "verdict", "verdict_path"];
   for (const r of [1, 2]) expect(Object.keys(roundAt(t.specs, "spec", r)).sort()).toEqual(keys);
   expect(roundAt(t.specs, "spec", 1).findings).toEqual([{ id: "M1", severity: "major" }]);
   expect(roundAt(t.specs, "spec", 2).findings).toEqual([{ id: "M2", severity: "major", critical: "reverses-ruling" }]);
