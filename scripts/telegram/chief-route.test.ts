@@ -3016,6 +3016,10 @@ test("R-resave: a re-saved return that changes a finding's severity is not the s
   writeFileSync(v, ret("SPEC FINDINGS 1", `read ${sha(mdText)}`, "- **n1** (major) a real problem"));
   expect((await seal(v, md, sha(mdText))).code).toBe(0);
   expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").at(-1)).toMatchObject({ findings: [{ id: "n1", severity: "major" }] });
+  writeFileSync(v, ret("SPEC FINDINGS 1", `read ${sha(mdText)} again`, "- **n1** (major) a real problem"));
+  expect((await seal(v, md, sha(mdText))).code).toBe(0);
+  expect(ledgerRows(t.specs, ROUND_KEY).filter((r) => r.row === "round").map((r) => r.round)).toEqual([1, 2]);
 });
 
 test("R-sha (seeded): a seeded round-3 return sealed on another file writes a seal row, the round stays 3", async () => {

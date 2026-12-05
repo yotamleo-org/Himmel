@@ -1356,7 +1356,7 @@ async function admit(t: SealTarget, rows: Rows): Promise<Admission | null> {
   const sum = returnSha(t.text);
   const from = { verdict: t.v, text: t.text };
   const named = /\.critic-(?:spec|plan)-r(\d+)\.md$/.exec(basename(t.v))?.[1];
-  const sameRound = (r: LedgerRow) => named !== undefined && r.critic === t.kind && r.read_path === t.page && Number(r.round) === Number(named) && r.verdict_path === t.v && r.verdict === lastLine(t.text)
+  const sameRound = (r: LedgerRow) => named !== undefined && r.critic === t.kind && r.read_path === t.page && r.verdict_path === t.v && r.verdict === lastLine(t.text)
     && JSON.stringify((r.findings as Finding[] | undefined ?? []).map(f => [f.id, f.severity])) === JSON.stringify(parseFindings(t.text, t.kind, Number(r.round)).findings.map(f => [f.id, f.severity]));
   const prior = rows.find(r => r.row === "round" && (Number(r.epoch) || 0) === rows.checked.epoch && (r.return_sha === sum || sameRound(r)));
   if (prior || KINDS.some(k => seededReturns(rows, k).some(x => x.return_sha === sum))) {
