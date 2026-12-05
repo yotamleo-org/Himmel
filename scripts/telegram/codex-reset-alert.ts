@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +48,7 @@ function dropFile(path: string): void {
 function stateWritable(path: string): boolean {
   const probe = `${path}.${process.pid}.probe`;
   try {
+    if (statSync(path, { throwIfNoEntry: false })?.isDirectory()) return false;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(probe, "");
     return true;

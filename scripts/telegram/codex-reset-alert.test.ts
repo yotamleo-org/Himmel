@@ -117,6 +117,19 @@ describe("unreadable readings never alert and never throw", () => {
     expect(JSON.parse(readFileSync(h.state, "utf8"))).toEqual({ resets_at: WINDOW_A });
   });
 
+  test("a state path that is an existing directory never sends and does not throw", () => {
+    const sent: string[] = [];
+    const run = () =>
+      runCodexResetAlert({
+        env: { CODEX_RESET_ALERT_STATE: dir },
+        readBank: () => measured(100, WINDOW_A),
+        send: (t) => (sent.push(t), true),
+      });
+    expect(run()).toBe("state-unwritable");
+    expect(run()).toBe("state-unwritable");
+    expect(sent).toHaveLength(0);
+  });
+
   test("an unwritable state path never sends, on every run, and does not throw", () => {
     const sent: string[] = [];
     const run = () =>
