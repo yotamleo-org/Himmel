@@ -110,7 +110,11 @@ scripts/handover/merge-on-green.sh -> scripts/eval/bug-origin/bug-origin-report.
 scripts/handover/merge-on-green.sh -> scripts/eval/conflicts/conflicts.py x1
 scripts/handover/suite-coverage.sh -> scripts/ci/run-shell-tests.sh x1
 scripts/cr/impacted-suites.sh -> scripts/ci/pr-plan.sh x3
-scripts/cr/impacted-suites.sh -> scripts/ci/impacted-selection.sh x1"
+scripts/cr/impacted-suites.sh -> scripts/ci/impacted-selection.sh x3
+scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume.sh x1
+scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume-cron.sh x1
+scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
+scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1"
 
 DIST_PRIMARY="scripts/lib/ticket-status.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/handover/merge-on-green.sh::(\\\$repo_root/|cd \"\\\$repo_root\" && (HIMMEL_VERSION_WRITER=merge-stamp )?node )scripts/jira/dist/index\\.js
@@ -246,6 +250,10 @@ while IFS= read -r pin; do
   check "$(pin_mismatch "$pin")" "" "NOT_RUN pin site count holds: $pin"
 done <<< "$NOT_RUN"
 
+for data in scripts/handover/test-arm-resume.sh scripts/handover/test-arm-resume-cron.sh scripts/handover/test-merge-on-green.sh scripts/handover/test-merge-on-green-b.sh; do
+  check "$(grep '^live_hard=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF "$data")" "1" "runner data-only pin stays in live_hard: $data"
+done
+
 while IFS= read -r pin; do
   dist_lines="$(grep -vE '^[[:space:]]*#' "$ROOT/${pin%%::*}" | grep -F 'jira/dist')"
   refs="$(printf '%s\n' "$dist_lines" | grep -oF 'jira/dist' | wc -l)"
@@ -259,6 +267,7 @@ echo "closure ($(printf '%s\n' "$reached" | grep -c .) files reached from the ru
 printf '%s\n' "$reached" | grep -v '^scripts/cr/' | sed 's/^/  /'
 
 for known in scripts/check-ci.sh scripts/handover/resolve-active-item.sh scripts/lib/handover-path.sh scripts/lib/load-dotenv.sh scripts/guardrails/lib.sh \
+    scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.sh scripts/ci/suite-ledger.sh scripts/ci/impacted-selection.sh \
     scripts/telegram/chief-route.ts scripts/telegram/bus.ts scripts/telegram/chief-heartbeat-watch.ts scripts/telegram/poller.ts \
     scripts/jira/src/release/pinned.ts; do
   check "$(printf '%s\n' "$reached" | grep -cxF "$known")" "1" "closure reaches $known"

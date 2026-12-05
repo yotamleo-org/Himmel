@@ -60,6 +60,21 @@ SANDBOX="$(tmpdir)" || { echo "home-canary: cannot allocate sandbox" >&2; exit 2
 : "${SANDBOX:?}"
 trap 'rm -rf "$SANDBOX"' EXIT
 
+if [ "${HOME_CANARY_STATUS_FILE+x}" = x ]; then
+  validate_status_path() {
+    local status_parent sandbox_real
+    status_file="$HOME_CANARY_STATUS_FILE"
+    case "$status_file" in /*) ;; *) echo "home-canary: status path must be absolute" >&2; return 2 ;; esac
+    if [ -L "$status_file" ] || { [ -e "$status_file" ] && [ ! -f "$status_file" ]; }; then
+      echo "home-canary: status path is not a regular non-symlink file" >&2; return 2
+    fi
+    status_parent=$(cd "$(dirname "$status_file")" && pwd -P) || return 2
+    sandbox_real=$(cd "$SANDBOX" && pwd -P) || return 2
+    case "$status_parent/" in "$sandbox_real/"*) echo "home-canary: status path must be outside the sandbox" >&2; return 2 ;; esac
+  }
+  validate_status_path || exit 2
+fi
+
 FAKE_HOME="$SANDBOX/home"
 LOG="$SANDBOX/runner.log"
 mkdir -p "$FAKE_HOME" || exit 2
@@ -156,6 +171,27 @@ fi
 if [ -n "$cap_alerts" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   # shellcheck disable=SC2016 # the summary's backticks are literal markdown
   printf '### CAP-ALERT\n\n```\n%s\n```\n' "$cap_alerts" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true # swallow-ok: an unwritable summary must not turn an alert into a red
+fi
+
+if [ "${HOME_CANARY_STATUS_FILE+x}" = x ]; then
+  validate_status_path || exit 2
+  runner_timeout=0 token_in_output=0 env_read=0 witness=not-required account_home=ok verdict=ok
+  case "$rc" in 124|137) runner_timeout=1 ;; esac
+  if grep -qF "$TOKEN" "$LOG"; then token_in_output=1; fi
+  if [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
+    env_read=1
+  elif [ "$ATIME_TRACKED" -eq 0 ]; then
+    env_read=untracked
+  fi
+  if [ "$REQUIRE_WITNESS" -eq 1 ]; then
+    witness=missing
+    if grep -qE '^live-witness: on, [0-9]+ suites watched, [0-9]+ hard, [0-9]+ warn$' "$LOG"; then witness=ok; fi
+  fi
+  [ ! -s "$SANDBOX/acct.hits" ] || account_home=hit
+  [ "$fail" -eq 0 ] || verdict=fail
+  printf 'runner_rc=%s\nrunner_timeout=%s\ntoken_in_output=%s\nenv_read=%s\nwitness=%s\naccount_home=%s\nverdict=%s\nexit=%s\n' \
+    "$rc" "$runner_timeout" "$token_in_output" "$env_read" "$witness" "$account_home" "$verdict" "$fail" |
+    atomic_write "$status_file" || exit 2
 fi
 
 if [ "$fail" -eq 0 ]; then
