@@ -1,0 +1,253 @@
+// scripts/lanes/tests/escalation-policy.test.mjs
+// Three-tier escalation policy: every tier, the harness floor, caller custody, the
+// one-step cap, write-state proof and the audit ledger. The ledger always goes to a
+// disposable temp path, never the live state directory.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
+import { escalate, decide, loadPolicy, defaultLedgerPath } from '../escalation-policy.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SCRIPT = join(HERE, '..', 'escalation-policy.mjs');
+const policy = loadPolicy();
+
+function fresh() {
+  const dir = makeTmpDir('escalation-policy-');
+  return { dir, ledgerPath: join(dir, 'state', 'usage', 'escalation-ledger.jsonl') };
+}
+
+function req(over = {}) {
+  return {
+    threadId: 't-1', ticket: 'ticket-x', caller: 'chief', harness: 'claude',
+    trigger: 'mode-step-up', from: 'approval', to: 'auto', touches: [], ...over,
+  };
+}
+
+function run(over, opts = {}) {
+  const env = fresh();
+  const out = escalate(req(over), { ledgerPath: env.ledgerPath, ...opts });
+  return { ...env, out };
+}
+
+function rows(path) {
+  return readFileSync(path, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+}
+
+test('policy table declares the three tiers and the one-step cap', () => {
+  assert.equal(policy.stepCap, 1);
+  const tiers = new Set(policy.rules.map(r => r.tier));
+  assert.deepEqual([...tiers].sort(), ['A', 'B', 'C']);
+  assert.equal(new Set(policy.rules.map(r => r.id)).size, policy.rules.length);
+});
+
+test('tier B: mode step-up by the chief on a complete harness auto-escalates', () => {
+  const { out } = run({});
+  assert.equal(out.tier, 'B');
+  assert.equal(out.action, 'auto_escalate');
+  assert.equal(out.ruleId, 'B-mode-step-up');
+});
+
+test('tier B: a dispatcher may run the model and effort ladder on codex and antigravity', () => {
+  for (const harness of ['codex', 'antigravity']) {
+    const { out } = run({ harness, caller: 'dispatcher', trigger: 'model-ladder', from: 'sonnet-high', to: 'opus-high' });
+    assert.equal(out.action, 'auto_escalate', harness);
+    assert.equal(out.ruleId, 'B-model-ladder');
+  }
+});
+
+test('tier B: MCP unreachable falls back to t3-send only when WRITE_STATE is none', () => {
+  const { out } = run({ trigger: 'mcp-fallback', writeState: 'none', from: 'mcp', to: 't3-send.sh' });
+  assert.equal(out.tier, 'B');
+  assert.equal(out.ruleId, 'B-mcp-send-fallback');
+});
+
+test('tier B: a step-up to a mode outside auto and full-access is not a rule', () => {
+  const { out } = run({ to: 'bypass' });
+  assert.equal(out.tier, 'C');
+  assert.equal(out.ruleId, 'C-unclassified');
+});
+
+test('tier A: every hard-deny trigger fails closed, alone or as a touched corpus', () => {
+  const triggers = ['salus-phi', 'voice-audio', 'gmail', 'adopter-repo', 'secret-read', 'block-edit-on-main',
+    'no-push-to-main', 'go-verdict', 'ci-trust-paths', 'external-blast'];
+  for (const t of triggers) {
+    const direct = run({ trigger: t });
+    assert.equal(direct.out.action, 'fail_closed', `trigger ${t}`);
+    assert.equal(direct.out.tier, 'A');
+    const touched = run({ trigger: 'mode-step-up', touches: [t] });
+    assert.equal(touched.out.action, 'fail_closed', `touch ${t}`);
+  }
+});
+
+test('tier A: a harness with complete false, or no registry file, is refused', () => {
+  for (const harness of ['cursor', 'grok', 'copilot', 'no-such-harness']) {
+    const { out } = run({ harness });
+    assert.equal(out.action, 'fail_closed', harness);
+    assert.equal(out.ruleId, 'A-harness-incomplete');
+  }
+});
+
+test('tier A: a harness id cannot reach outside the registry directory', () => {
+  const { out } = run({ harness: '../harnesses/claude' });
+  assert.equal(out.ruleId, 'A-harness-incomplete');
+});
+
+test('tier A: complete must be exactly true in the registry file', () => {
+  const dir = makeTmpDir('escalation-harness-');
+  writeFileSync(join(dir, 'odd.json'), JSON.stringify({ id: 'odd', complete: 'true' }));
+  writeFileSync(join(dir, 'bad.json'), '{not json');
+  writeFileSync(join(dir, 'ok.json'), JSON.stringify({ id: 'ok', complete: true }));
+  assert.equal(run({ harness: 'odd' }, { harnessDir: dir }).out.ruleId, 'A-harness-incomplete');
+  assert.equal(run({ harness: 'bad' }, { harnessDir: dir }).out.ruleId, 'A-harness-incomplete');
+  assert.equal(run({ harness: 'ok' }, { harnessDir: dir }).out.action, 'auto_escalate');
+});
+
+test('tier A: a worker cannot escalate itself, whatever the trigger', () => {
+  for (const trigger of ['mode-step-up', 'model-ladder', 'mcp-fallback']) {
+    const { out } = run({ caller: 'worker', trigger, writeState: 'none' });
+    assert.equal(out.action, 'fail_closed', trigger);
+    assert.equal(out.ruleId, 'A-worker-self-escalation');
+  }
+});
+
+test('tier A: judge, critic and read-only sessions get no write or t3-send fallback', () => {
+  for (const caller of ['judge', 'critic', 'read-only']) {
+    for (const trigger of ['mcp-fallback', 'write-escalation', 'mode-step-up']) {
+      const { out } = run({ caller, trigger, writeState: 'none' });
+      assert.equal(out.action, 'fail_closed', `${caller} ${trigger}`);
+      assert.equal(out.ruleId, 'A-readonly-role');
+    }
+  }
+});
+
+test('tier A: an unknown or missing caller is refused', () => {
+  assert.equal(run({ caller: 'intern' }).out.ruleId, 'A-unknown-caller');
+  assert.equal(run({ caller: undefined }).out.ruleId, 'A-unknown-caller');
+});
+
+test('tier A: a request that is not an object, or has no thread id, is refused', () => {
+  const { ledgerPath } = fresh();
+  assert.equal(escalate(null, { ledgerPath }).ruleId, 'A-invalid-request');
+  assert.equal(escalate(req({ threadId: '' }), { ledgerPath }).ruleId, 'A-invalid-request');
+});
+
+test('tier C: WRITE_STATE unknown asks, even for a rule that would otherwise escalate', () => {
+  for (const trigger of ['mcp-fallback', 'mode-step-up', 'model-ladder']) {
+    const { out } = run({ trigger, writeState: 'unknown' });
+    assert.equal(out.tier, 'C', trigger);
+    assert.equal(out.action, 'ask');
+    assert.equal(out.ruleId, 'C-write-state-unknown');
+  }
+});
+
+test('tier C: an MCP fallback with no write-state proof asks', () => {
+  const { out } = run({ trigger: 'mcp-fallback' });
+  assert.equal(out.action, 'ask');
+  assert.equal(out.ruleId, 'C-fallback-write-unproven');
+  assert.equal(run({ trigger: 'mcp-fallback', writeState: 'partial' }).out.action, 'ask');
+});
+
+test('tier C: an unclassified refusal and a cross-project touch ask', () => {
+  assert.equal(run({ trigger: 'something-new' }).out.ruleId, 'C-unclassified');
+  const cross = run({ touches: ['cross-project'] });
+  assert.equal(cross.out.action, 'ask');
+  assert.equal(cross.out.ruleId, 'C-cross-project');
+});
+
+test('tier C: the second step on a thread asks (step 2 after the cap)', () => {
+  const { out } = run({ stepsTaken: 1 });
+  assert.equal(out.action, 'ask');
+  assert.equal(out.ruleId, 'C-step-cap-spent');
+});
+
+test('cap exhaustion is counted from the ledger, so a caller cannot report fewer steps', () => {
+  const env = fresh();
+  const first = escalate(req(), { ledgerPath: env.ledgerPath });
+  assert.equal(first.action, 'auto_escalate');
+  const second = escalate(req({ stepsTaken: 0 }), { ledgerPath: env.ledgerPath });
+  assert.equal(second.action, 'ask');
+  assert.equal(second.ruleId, 'C-step-cap-spent');
+  const other = escalate(req({ threadId: 't-2' }), { ledgerPath: env.ledgerPath });
+  assert.equal(other.action, 'auto_escalate');
+});
+
+test('a ledger row is never a grant: planted B rows, even with junk lines, only lower what is allowed', () => {
+  const env = fresh();
+  mkdirSync(dirname(env.ledgerPath), { recursive: true });
+  writeFileSync(env.ledgerPath, JSON.stringify({ threadId: 't-1', tier: 'B', ruleId: 'B-mode-step-up' }) + '\nnot json\n');
+  assert.equal(escalate(req({ harness: 'cursor' }), { ledgerPath: env.ledgerPath }).action, 'fail_closed');
+  assert.equal(escalate(req({ threadId: 't-9', caller: 'worker' }), { ledgerPath: env.ledgerPath }).action, 'fail_closed');
+  assert.equal(escalate(req(), { ledgerPath: env.ledgerPath }).ruleId, 'C-step-cap-spent');
+});
+
+test('the ledger gets one valid JSONL row per decision with the audit fields', () => {
+  const env = fresh();
+  escalate(req(), { ledgerPath: env.ledgerPath });
+  escalate(req({ threadId: 't-2', harness: 'cursor' }), { ledgerPath: env.ledgerPath });
+  escalate(req({ threadId: 't-3', trigger: 'something-new' }), { ledgerPath: env.ledgerPath });
+  const r = rows(env.ledgerPath);
+  assert.equal(r.length, 3);
+  assert.deepEqual(r.map(x => x.tier), ['B', 'A', 'C']);
+  for (const row of r) {
+    assert.deepEqual(Object.keys(row).sort(), ['from', 'reason', 'ruleId', 'threadId', 'tier', 'to', 'ticket', 'ts'].sort());
+    assert.ok(!Number.isNaN(Date.parse(row.ts)));
+    assert.equal(row.ticket, 'ticket-x');
+  }
+  assert.equal(r[0].from, 'approval');
+  assert.equal(r[0].to, 'auto');
+  assert.equal(r[0].ruleId, 'B-mode-step-up');
+});
+
+test('tier B fails closed to ask when its audit row cannot be written', () => {
+  const env = fresh();
+  mkdirSync(env.ledgerPath, { recursive: true });
+  const out = escalate(req(), { ledgerPath: env.ledgerPath });
+  assert.equal(out.action, 'ask');
+  assert.equal(out.ruleId, 'C-ledger-unwritable');
+});
+
+test('a refusal is still returned when the ledger cannot be written', () => {
+  const env = fresh();
+  mkdirSync(env.ledgerPath, { recursive: true });
+  const out = escalate(req({ harness: 'cursor' }), { ledgerPath: env.ledgerPath });
+  assert.equal(out.action, 'fail_closed');
+});
+
+test('an unreadable policy table fails closed', () => {
+  const env = fresh();
+  const out = escalate(req(), { ledgerPath: env.ledgerPath, policyPath: join(env.dir, 'missing.json') });
+  assert.equal(out.action, 'fail_closed');
+  assert.equal(out.ruleId, 'A-policy-unreadable');
+});
+
+test('the default ledger path is under the home state directory and the override beats it', () => {
+  assert.equal(defaultLedgerPath({ HOME: '/h' }), '/h/.himmel/state/usage/escalation-ledger.jsonl');
+  assert.equal(defaultLedgerPath({ HOME: '/h', HIMMEL_ESCALATION_LEDGER: '/x/l.jsonl' }), '/x/l.jsonl');
+});
+
+test('decide is pure: it writes no ledger', () => {
+  const env = fresh();
+  const d = decide(policy, req(), { complete: true }, 0);
+  assert.equal(d.ruleId, 'B-mode-step-up');
+  assert.equal(existsSync(env.ledgerPath), false);
+});
+
+test('cli: exit 0 for auto_escalate, 3 for ask, 4 for fail_closed, 2 for bad input', () => {
+  const env = fresh();
+  const call = (r, extra = {}) => {
+    const file = join(env.dir, 'req.json');
+    writeFileSync(file, JSON.stringify(r));
+    return spawnSync(process.execPath, [SCRIPT, file], { encoding: 'utf8', env: { ...process.env, HIMMEL_ESCALATION_LEDGER: env.ledgerPath, ...extra } });
+  };
+  const b = call(req({ threadId: 'c-1' }));
+  assert.equal(b.status, 0);
+  assert.equal(JSON.parse(b.stdout).action, 'auto_escalate');
+  assert.equal(call(req({ threadId: 'c-2', trigger: 'something-new' })).status, 3);
+  assert.equal(call(req({ threadId: 'c-3', harness: 'cursor' })).status, 4);
+  assert.equal(spawnSync(process.execPath, [SCRIPT, join(env.dir, 'nope.json')], { encoding: 'utf8' }).status, 2);
+  assert.equal(rows(env.ledgerPath).length, 3);
+});

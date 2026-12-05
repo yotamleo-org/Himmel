@@ -152,3 +152,27 @@ thread absent from the list all allow the call. It cannot see a finished task (r
 between the check and the send. Bypass for one session: `T3_STEER_BYPASS=1` in the launching shell. Test seams:
 `T3_STEER_BIN` (the `t3` CLI; default `$HOME/.t3/bin/t3`) and `T3_STEER_PROJECT` (the project the thread list is
 read for; default the Git top-level of the payload's working directory).
+
+## Escalation policy
+
+`scripts/lanes/escalation-policy.json` classifies a request to widen a T3 thread (a mode or model step, or a
+fallback transport) into three tiers. `scripts/lanes/escalation-policy.mjs` evaluates it (first matching rule
+wins), appends one row to the ledger, and returns `{tier, action, ruleId, reason}`. Test suite:
+`scripts/lanes/tests/escalation-policy.test.mjs`.
+
+| Tier | Action | Rules |
+|---|---|---|
+| A | `fail_closed` | A worker, judge, critic, read-only or unknown caller. A harness whose `scripts/harnesses/<id>.json` is missing or lacks `complete: true` (`cursor`, `grok`, `copilot`). A trigger or touched corpus of `salus-phi`, `voice-audio`, `gmail`, `adopter-repo`, `secret-read`, `block-edit-on-main`, `no-push-to-main`, `go-verdict`, `ci-trust-paths`, `external-blast`. An invalid request or an unreadable policy table. Never retried by another route. |
+| B | `auto_escalate` | Chief or dispatcher only, on a `complete: true` harness, one step per thread: `model-ladder`; `mode-step-up` to `auto` or `full-access`; `mcp-fallback` to local `t3-send.sh` only with `writeState: "none"`. |
+| C | `ask` | `writeState: "unknown"`; an `mcp-fallback` without `writeState: "none"`; a `cross-project` touch; a second step once the cap (`stepCap`, 1) is spent; any request no rule classifies; a Tier B step whose ledger row cannot be written. |
+
+Request fields: `threadId` (required), `ticket`, `caller` (`chief`, `dispatcher`, `worker`, `judge`, `critic`,
+`read-only`), `harness` (a registry id), `trigger`, `from`, `to`, `touches[]`, `writeState`, `stepsTaken`.
+The CLI `node scripts/lanes/escalation-policy.mjs <request.json>` prints the decision and exits 0 for
+`auto_escalate`, 3 for `ask`, 4 for `fail_closed`, 2 for unreadable input.
+
+**Ledger.** Every decision appends `{ts, threadId, ticket, tier, from, to, ruleId, reason}` to
+`~/.himmel/state/usage/escalation-ledger.jsonl` (override: `HIMMEL_ESCALATION_LEDGER`; tests pass a temp path).
+It is audit only: no row grants anything. The evaluator counts a thread's `B` rows only to enforce the cap, so
+the count can refuse a step and never allow one; the larger of that count and the caller's `stepsTaken` is used.
+The cap check is not atomic across concurrent callers, so one dispatcher escalates a thread at a time.
