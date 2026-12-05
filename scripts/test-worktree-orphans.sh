@@ -116,6 +116,7 @@ run_wt() {
         export FORGE=github
         export HANDOVER_DIR="$HANDOVER_ROOT"
         export HIMMEL_CONFIG_DIR="$TMP_ROOT/himmelcfg"
+        export HIMMEL_WORKTREE_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR-$TMP_ROOT/wtlogs}"
         export WORKTREE_ORPHAN_HOURS="${WORKTREE_ORPHAN_HOURS-0}"
         cd "$REPO" || exit 1
         set +e
@@ -331,6 +332,85 @@ else
     expect "7: a parked tree is kept when a lock directory cannot be searched" "$out" is_dir "$WT_PARK_UNREAD3"
 fi
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" release "$HANDOVER_ROOT/worker-unread.md" >/dev/null 2>&1 || true
+
+echo "CASE 8: --dry-run is read-only (no rename probe, no index rewrite)"
+git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p' | grep -F "$WT_HOME/" | while IFS= read -r stale_wt; do
+    git -C "$REPO" worktree remove --force "$stale_wt" >/dev/null 2>&1 || true
+done
+WT_RO=$(mk_detached ro-det 1) || exit 1
+WT_RO_GD=$(git -C "$WT_RO" rev-parse --absolute-git-dir)
+touch "$WT_RO/README"
+touch -t 202001010000 "$WT_RO_GD/index"
+MV_LOG="$TMP_ROOT/mv.log"
+MV_SHIM="$TMP_ROOT/mv-bin"
+mkdir -p "$MV_SHIM"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec %s "$@"\n' "$MV_LOG" "$(command -v mv)" > "$MV_SHIM/mv"
+chmod +x "$MV_SHIM/mv"
+stat_sig() { stat -c '%i %y' "$@" 2>/dev/null || stat -f '%i %m' "$@"; }
+SIG_PARENT_BEFORE=$(stat_sig "$WT_HOME")
+SIG_INDEX_BEFORE=$(stat_sig "$WT_RO_GD/index")
+out=$(RACE_PATH="$MV_SHIM" WORKTREE_ORPHAN_HOURS=0 run_wt prune --dry-run)
+expect "8: rc=0" "$out" rc_is "$out" 0
+expect "8: the idle detached tree was planned for reclaim" "$out" grepq "$out" "would reclaim detached.*ro-det"
+expect "8: no mv ran during --dry-run" "$out" test ! -s "$MV_LOG"
+expect "8: the worktrees parent dir was not modified" "$out" test "$SIG_PARENT_BEFORE" = "$(stat_sig "$WT_HOME")"
+expect "8: the git index was not rewritten" "$out" test "$SIG_INDEX_BEFORE" = "$(stat_sig "$WT_RO_GD/index")"
+expect "8: the tree is still present" "$out" is_dir "$WT_RO"
+git -C "$REPO" worktree remove --force "$WT_RO" >/dev/null 2>&1 || true
+
+echo "CASE 9: a huge untracked list is classified fast and printed capped"
+WT_BIG=$(mk_wt big feat/big 1) || exit 1
+mkdir "$WT_BIG/junk" || exit 1
+seq 1 5000 | sed 's#^#junk/f#' | (cd "$WT_BIG" && xargs touch) || { echo "setup: junk fixture failed" >&2; exit 1; }
+BIG_LOGS="$TMP_ROOT/wtlogs"
+now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time() * 1000'; }
+elapsed_under_2s() {
+    case "$t0$t1" in ''|*[!0-9]*) return 1 ;; esac
+    [ -n "$t0" ] && [ -n "$t1" ] && [ $((t1 - t0)) -lt 2000 ]
+}
+t0=$(now_ms)
+out=$(HIMMEL_WORKTREE_LOG_DIR="$BIG_LOGS" run_wt prune --only "$WT_BIG")
+t1=$(now_ms)
+big_line=$(printf '%s\n' "$out" | grep "^WARN.*feat/big" | head -1)
+expect "9: --only reports the kept tree as not pruned (rc=1)" "$out" rc_is "$out" 1
+expect "9: the tree with unknown untracked files is kept" "$out" is_dir "$WT_BIG"
+expect "9: the line names the first files and the overflow count" "$out" grepq "$big_line" -F "(+4995 more"
+expect "9: the line is at most 200 bytes beyond the worktree path" "$out" test $(( ${#big_line} - ${#WT_BIG} )) -le 200
+expect "9: classify + report under 2 seconds" "$out" elapsed_under_2s
+expect "9: the full list is in a log under the log dir" "$out" test "$(cat "$BIG_LOGS"/*.log 2>/dev/null | grep -c 'junk/f')" -ge 5000
+expect "9: the output names the log" "$out" grepq "$out" -F "$BIG_LOGS"
+DRY_LOGS="$TMP_ROOT/dry-logs"
+out=$(HIMMEL_WORKTREE_LOG_DIR="$DRY_LOGS" run_wt prune --dry-run --only "$WT_BIG")
+expect "9: --dry-run on the same tree still reports it" "$out" grepq "$out" -F "(+4995 more"
+expect "9: --dry-run creates no log file or log directory" "$out" test ! -e "$DRY_LOGS"
+git -C "$REPO" worktree remove --force "$WT_BIG" >/dev/null 2>&1 || true
+
+echo "CASE 10: one ignorable list (.done, test-temp dirs) for merged trees"
+WT_DONE=$(mk_wt donemark feat/donemark 1) || exit 1
+: > "$WT_DONE/.done"
+WT_TMPD=$(mk_wt tmpdirs feat/tmpdirs 1) || exit 1
+mkdir "$WT_TMPD/.n71001-tmp" "$WT_TMPD/.red-base" || exit 1
+printf 'x\n' > "$WT_TMPD/.n71001-tmp/a.txt"
+printf 'x\n' > "$WT_TMPD/.red-base/b.txt"
+: > "$WT_TMPD/.new"
+WT_REAL=$(mk_wt realnote feat/realnote 1) || exit 1
+printf 'x\n' > "$WT_REAL/notes.txt"
+WT_NTMP=$(mk_wt ntmp feat/ntmp 1) || exit 1
+mkdir -p "$WT_NTMP/.n7x-tmp/deep" || exit 1
+printf 'x\n' > "$WT_NTMP/.n7x-tmp/deep/keep.txt"
+out=$(run_wt prune --dry-run)
+expect "10: a non-numeric .n<name>-tmp dir still blocks the prune" "$out" grepq "$out" "feat/ntmp.*not known strays.*keep.txt"
+expect "10: merged tree holding only .done is prunable" "$out" grepq "$out" -F "would prune feat/donemark"
+expect "10: merged tree holding only test-temp dirs and .new is prunable" "$out" grepq "$out" -F "would prune feat/tmpdirs"
+expect "10: a real untracked file still blocks the prune" "$out" grepq "$out" "feat/realnote.*not known strays.*notes.txt"
+expect "10: dry-run left the .done tree in place" "$out" is_dir "$WT_DONE"
+WT_DET_PY=$(mk_detached detpy) || exit 1
+printf '__pycache__/\n.claude/logs/\n' >> "$(git -C "$WT_DET_PY" rev-parse --git-common-dir)/info/exclude"
+mkdir -p "$WT_DET_PY/__pycache__" "$WT_DET_PY/.claude/logs"
+printf 'x\n' > "$WT_DET_PY/__pycache__/m.pyc"
+printf 'x\n' > "$WT_DET_PY/.claude/logs/l.log"
+out=$(run_wt prune --dry-run)
+expect "10: detached tree holding only __pycache__ and .claude/logs ignored dirs is reclaimable" "$out" grepq "$out" "would reclaim detached.*detpy"
 
 echo
 echo "Results: $PASS passed, $FAIL failed"

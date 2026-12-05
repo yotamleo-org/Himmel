@@ -74,6 +74,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/worktree-fresh-lock.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/worktree-fresh-lock.sh"
+# shellcheck source=lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+[ ! -r "$SCRIPT_DIR/lib/himmel-tmp.sh" ] || . "$SCRIPT_DIR/lib/himmel-tmp.sh"
 
 # shellcheck disable=SC2016  # literal text, no expansion intended
 USAGE_TEXT='Usage: worktree.sh new <branch-name> [flags]   prune, then create the worktree
@@ -234,6 +237,11 @@ elif [ -z "$SUBCMD" ] && [ -n "$BRANCH" ] && [ "$PRUNE_ONLY" -eq 0 ] && [ -z "$O
     NO_PRUNE=1
 elif [ -z "$SUBCMD" ] && [ -z "$BRANCH" ]; then
     usage_err
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    export GIT_OPTIONAL_LOCKS=0
+    export WORKTREE_INUSE_READONLY=1
 fi
 
 if [ "$RESUME_CHECK" -eq 1 ] && [ "$SUBCMD" != "resume" ]; then
@@ -590,56 +598,144 @@ is_branch_mergeable_for_prune() {
     return 1
 }
 
-is_ignorable_stray() {
+ignorable_artifact() {
     case "$1" in
-        AGENTS.md|*/AGENTS.md)                 return 0 ;;
         .codex/*|*/.codex/*)                   return 0 ;;
         .tokensave/*|*/.tokensave/*)           return 0 ;;
-        package-lock.json|*/package-lock.json) return 0 ;;
         __pycache__/*|*/__pycache__/*)         return 0 ;;
-        *.pyc)                                 return 0 ;;
         .vitest/*|*/.vitest/*)                 return 0 ;;
-        */) return 1 ;;
-        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
+        node_modules/*|*/node_modules/*)       return 3 ;;
+        AGENTS.md|*/AGENTS.md)                 return 5 ;;
+        package-lock.json|*/package-lock.json) return 5 ;;
+        *.pyc)                                 return 5 ;;
+        .claude/logs|.claude/logs/*|.claude/settings.local.json) return 6 ;;
+        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) return 4 ;;
+        .red-base/*)                           return 4 ;;
+        .n[0-9]*-tmp/*)
+            local tmpd="${1%%/*}"
+            tmpd="${tmpd#.n}"
+            tmpd="${tmpd%-tmp}"
+            case "$tmpd" in ''|*[!0-9]*) return 1 ;; esac
+            return 4 ;;
         */*) return 1 ;;
-        .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
-        .commit-msg-*.tmp)                     [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
-        panel-stdout*.log|panel-stderr*.log)   [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
-        .suite-verdicts*.txt|.suites*.txt|.verdicts-*.txt|.msg-*.txt) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
+        .done|.new)                            return 4 ;;
+        .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) return 4 ;;
+        .commit-msg-*.tmp)                     return 4 ;;
+        panel-stdout*.log|panel-stderr*.log)   return 4 ;;
+        .suite-verdicts*.txt|.suites*.txt|.verdicts-*.txt|.msg-*.txt) return 4 ;;
     esac
     return 1
+}
+
+is_ignorable_stray() {
+    local rc=0
+    ignorable_artifact "$1" || rc=$?
+    case "$rc" in
+        0|5) return 0 ;;
+        4) case "$1" in */) return 1 ;; esac; [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
+        *) return 1 ;;
+    esac
 }
 
 is_ignorable_ignored_stray() {
-    case "$1" in
-        .tokensave/|*/.tokensave/|.tokensave/*|*/.tokensave/*)         return 0 ;;
-        .codex/|*/.codex/|.codex/*|*/.codex/*)                         return 0 ;;
-        node_modules/|*/node_modules/|node_modules/*|*/node_modules/*) return 0 ;;
-        .vitest/|*/.vitest/|.vitest/*|*/.vitest/*)                     return 0 ;;
+    local rc=0
+    ignorable_artifact "$1" || rc=$?
+    case "$rc" in
+        0|3|5|6) return 0 ;;
+        4) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
+        *) return 1 ;;
     esac
-    return 1
+}
+
+is_ignorable_husk_entry() {
+    local rc=0
+    ignorable_artifact "$1" || rc=$?
+    case "$rc" in
+        0|3) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+STRAY_LIST_HEAD=5
+STRAY_DISCARD_HEAD=20
+WT_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR:-}"
+if [ -z "$WT_LOG_DIR" ] && wt_tmp_root="$(himmel_tmp_root 2>/dev/null)"; then
+    WT_LOG_DIR="$wt_tmp_root/worktree-logs"
+fi
+WT_DETAIL_LOG=""
+if [ -n "$WT_LOG_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
+    WT_DETAIL_LOG="$WT_LOG_DIR/worktree-prune-$(date +%Y%m%dT%H%M%S)-$$.log"
+fi
+wt_detail_sink() {
+    if [ -n "$WT_DETAIL_LOG" ] && mkdir -p "$(dirname "$WT_DETAIL_LOG")" 2>/dev/null && : >>"$WT_DETAIL_LOG" 2>/dev/null; then
+        printf '%s' "$WT_DETAIL_LOG"
+    else
+        printf '%s' /dev/null
+    fi
+}
+
+cap_list() {
+    local limit="${3:-$STRAY_LIST_HEAD}"
+    if [ "$2" -gt "$limit" ]; then
+        printf '%s (+%d more)' "$1" "$(($2 - limit))"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+ignored_entries() {
+    local wt="$1" out="$2" u e found
+    while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        if [ "$u" = ".claude/" ]; then
+            found=0
+            for e in "$wt"/.claude/* "$wt"/.claude/.[!.]* "$wt"/.claude/..?*; do
+                [ -e "$e" ] || [ -L "$e" ] || continue
+                found=1
+                printf '.claude/%s\n' "${e##*/}"
+            done
+            [ "$found" -eq 1 ] || printf '%s\n' "$u"
+        else
+            printf '%s\n' "$u"
+        fi
+    done <<EOF
+$out
+EOF
 }
 
 stray_ignored_verdict() {
-    local wt="$1" out u nonign=""
+    local wt="$1" out u head="" n=0 sink
     if ! out=$(git -C "$wt" ls-files --others --ignored --exclude-standard --directory 2>/dev/null); then
         echo "scanfail"; return 0
     fi
     if [ -z "$out" ]; then echo "clean"; return 0; fi
+    out=$(ignored_entries "$wt" "$out")
+    sink=$(wt_detail_sink)
+    exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
-        is_ignorable_ignored_stray "$u" || nonign="${nonign:+$nonign }$u"
+        if ! is_ignorable_ignored_stray "$u"; then
+            n=$((n+1))
+            [ "$n" -gt "$STRAY_LIST_HEAD" ] || head="${head:+$head }$u"
+            printf '%s\tignored-user-data\t%s\n' "$wt" "$u" >&7
+        fi
     done <<EOF
 $out
 EOF
-    if [ -n "$nonign" ]; then echo "user-data $nonign"; return 0; fi
+    exec 7>&-
+    if [ "$n" -gt 0 ]; then echo "user-data $(cap_list "$head" "$n")"; return 0; fi
     echo "disposable"; return 0
 }
 
 nongit_husk_reap_verdict() {
-    local dir="$1" entry rel nonign="" tmpf
+    local dir="$1" entry rel head="" n=0 tmpf sink
     tmpf=$(mktemp 2>/dev/null) || { echo "scanfail"; return 0; }
     if ! find "$dir" -mindepth 1 -print0 2>/dev/null >"$tmpf"; then
+        rm -f "$tmpf"
+        echo "scanfail"; return 0
+    fi
+    sink=$(wt_detail_sink)
+    if ! exec 7>>"$sink"; then
         rm -f "$tmpf"
         echo "scanfail"; return 0
     fi
@@ -647,15 +743,20 @@ nongit_husk_reap_verdict() {
         [ -z "$entry" ] && continue
         rel="${entry#"$dir"/}"
         [ -L "$entry" ] || [ ! -d "$entry" ] || rel="$rel/"
-        is_ignorable_ignored_stray "$rel" || nonign="${nonign:+$nonign }$rel"
+        if ! is_ignorable_husk_entry "$rel"; then
+            n=$((n+1))
+            [ "$n" -gt "$STRAY_LIST_HEAD" ] || head="${head:+$head }$rel"
+            printf '%s\thusk-user-data\t%s\n' "$dir" "$rel" >&7
+        fi
     done <"$tmpf"
+    exec 7>&-
     rm -f "$tmpf"
-    if [ -n "$nonign" ]; then echo "user-data $nonign"; return 0; fi
+    if [ "$n" -gt 0 ]; then echo "user-data $(cap_list "$head" "$n")"; return 0; fi
     echo "disposable"; return 0
 }
 
 classify_worktree() {
-    local wt="$1" tracked untracked u nonign="" strays=""
+    local wt="$1" tracked untracked u head="" n=0 shead="" sn=0 sink
     if ! tracked=$(git -C "$wt" status --porcelain --untracked-files=no 2>/dev/null); then
         echo "scanfail"; return 0
     fi
@@ -664,18 +765,25 @@ classify_worktree() {
         echo "scanfail"; return 0
     fi
     if [ -z "$untracked" ]; then echo "clean"; return 0; fi
+    sink=$(wt_detail_sink)
+    exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
         if is_ignorable_stray "$u" || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
-            strays="${strays:+$strays }$u"
+            sn=$((sn+1))
+            [ "$sn" -gt "$STRAY_DISCARD_HEAD" ] || shead="${shead:+$shead }$u"
+            printf '%s\tstray\t%s\n' "$wt" "$u" >&7
         else
-            nonign="${nonign:+$nonign }$u"
+            n=$((n+1))
+            [ "$n" -gt "$STRAY_LIST_HEAD" ] || head="${head:+$head }$u"
+            printf '%s\tforgotten\t%s\n' "$wt" "$u" >&7
         fi
     done <<EOF
 $untracked
 EOF
-    if [ -n "$nonign" ]; then echo "forgotten $nonign"; return 0; fi
-    echo "strays $strays"; return 0
+    exec 7>&-
+    if [ "$n" -gt 0 ]; then echo "forgotten $(cap_list "$head" "$n")"; return 0; fi
+    echo "strays $(cap_list "$shead" "$sn" "$STRAY_DISCARD_HEAD")"; return 0
 }
 
 checkpoint_worktree() {
@@ -1336,23 +1444,10 @@ wt_head_age_secs() {
 }
 
 superseded_ignored_ok() {
-    local out u e
-    out=$(git -C "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null) || return 1
-    while IFS= read -r u; do
-        [ -n "$u" ] || continue
-        case "$u" in
-            .claude/logs/|.claude/settings.local.json|__pycache__/|*/__pycache__/) ;;
-            .claude/)
-                for e in "$1"/.claude/* "$1"/.claude/.[!.]* "$1"/.claude/..?*; do
-                    [ -e "$e" ] || [ -L "$e" ] || continue
-                    case "${e##*/}" in logs|settings.local.json) ;; *) return 1 ;; esac
-                done ;;
-            *) is_ignorable_ignored_stray "$u" || return 1 ;;
-        esac
-    done <<EOF
-$out
-EOF
-    return 0
+    case "$(stray_ignored_verdict "$1")" in
+        clean|disposable) return 0 ;;
+    esac
+    return 1
 }
 
 superseded_still_unchanged() {
@@ -1540,7 +1635,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                 SKIPPED=$((SKIPPED+1)); continue ;;
             "forgotten "*)
                 checkpoint_worktree "$wt" "$br" || true
-                echo "WARN clean-garden: $br has untracked files that are not known strays (possible forgotten work) — skipped ($wt): ${verdict#forgotten }" >&2
+                echo "WARN clean-garden: $br has untracked files that are not known strays — skipped ($wt): ${verdict#forgotten }" >&2
                 note_stuck "$wt" "merged, but the worktree has untracked files that are not known strays"
                 SKIPPED=$((SKIPPED+1)); continue ;;
         esac
@@ -1621,6 +1716,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     done
     WORKER_SESSION_SCRATCH_OK=1
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
+    [ ! -s "$WT_DETAIL_LOG" ] || echo "clean-garden: full file lists: $WT_DETAIL_LOG"
 
     if [ -n "$ONLY_TARGET" ]; then
         stuck_state_update || true
@@ -1900,12 +1996,18 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         n_unlanded="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="UNLANDED-LIVE"' | grep -c . || true)"
         echo "  LANDED-ELSEWHERE=${n_landed:-0} (safe to drop)  STALE=${n_stale:-0} (review before dropping)  UNLANDED-LIVE=${n_unlanded:-0} (never opened as a PR)"
         if [ "${n_landed:-0}" -gt 0 ]; then
-            echo "  LANDED-ELSEWHERE drop commands:"
-            printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | while IFS="$(printf '\t')" read -r _ branch _ _ _ _ wt; do
+            local drop_cmds drop_log=""
+            drop_cmds="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | while IFS="$(printf '\t')" read -r _ branch _ _ _ _ wt; do
                 [ -n "$branch" ] || continue
-                [ -n "$wt" ] && printf '    git worktree remove %q\n' "$wt"
-                printf '    git branch -D %q\n' "$branch"
-            done
+                [ -n "$wt" ] && printf 'git worktree remove %q\n' "$wt"
+                printf 'git branch -D %q\n' "$branch"
+            done)"
+            if [ "$(wt_detail_sink)" != /dev/null ]; then
+                drop_log="${WT_DETAIL_LOG%.log}-drop-commands.sh"
+                printf '%s\n' "$drop_cmds" >"$drop_log" 2>/dev/null || drop_log=""
+            fi
+            echo "  LANDED-ELSEWHERE drop commands ($(printf '%s\n' "$drop_cmds" | grep -c '^git branch') branches, first $STRAY_LIST_HEAD below${drop_log:+; full list: $drop_log}):"
+            printf '%s\n' "$drop_cmds" | awk -v n="$STRAY_LIST_HEAD" '{ print "    " $0 } /^git branch/ { if (++c >= n) exit }'
         fi
         if [ "${n_stale:-0}" -gt 0 ]; then
             echo "  STALE: no ready-to-run destructive command here on purpose — a STALE branch may carry never-landed work that merely no longer applies against main; review by hand (bash scripts/unlanded-work.sh --class STALE)."
