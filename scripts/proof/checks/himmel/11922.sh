@@ -4,7 +4,7 @@
 root="$HOME/himmel_tmp/claude-$(id -u)"
 [ -d "$root" ] || { echo "no judge scratch root at $root yet"; exit 2; }
 fix="$TMPDIR/fix-merged"
-TZ=UTC touch -t 202611301424.11 "$fix"
+TZ=UTC touch -t 202611301424.11 "$fix" || { echo "cannot make the merge-time reference file"; exit 2; }
 count=0
 names=""
 for dir in "$root"/j[0-9]*; do

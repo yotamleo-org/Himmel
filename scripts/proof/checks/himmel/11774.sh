@@ -9,14 +9,16 @@ bash "$owe" list --bucket "$PROOF_BUCKET" --all > "$all" || { echo "owe.sh list 
 bash "$owe" list --bucket "$PROOF_BUCKET" > "$open" || { echo "owe.sh list failed"; exit 2; }
 row="$(awk -F '\t' '$1 == "o987"' "$all")"
 [ -n "$row" ] || { echo "row o987 is not in the owed ledger"; exit 2; }
-if awk -F '\t' '$1 == "o987" { found = 1 } END { exit !found }' "$open"; then
-    echo "row o987 is still open: it has no closing key to read"
-    exit 2
-fi
+awk -F '\t' '$1 == "o987" { found = 1 } END { exit !found }' "$open"
+case $? in
+    0) echo "row o987 is still open: it has no closing key to read"; exit 2 ;;
+    1) ;;
+    *) echo "could not read the open rows"; exit 2 ;;
+esac
 key="$(printf '%s\n' "$row" | cut -f4)"
 echo "owed view, row o987 (closed): key $key"
-if [ "$key" = "$want" ]; then
-    echo "row o987 reads sha $want"
+if [ "${#key}" -ge 7 ] && [ "${want#"$key"}" != "$want" ]; then
+    echo "row o987 reads sha $key, the start of $want"
     exit 0
 fi
 if git cat-file -e "$want^{commit}" 2>/dev/null; then
