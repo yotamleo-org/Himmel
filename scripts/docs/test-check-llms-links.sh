@@ -360,6 +360,13 @@ expect 1 "RED named things: an unknown slash command"
 setup_repo || exit 1
 stub_code
 named_llms
+printf 'Run `/wrong:doctor`.\n' >> "$R/llms.txt"
+run_check llms.txt
+expect 1 "RED named things: a real command under the wrong plugin namespace"
+
+setup_repo || exit 1
+stub_code
+named_llms
 printf 'Read `scripts/missing/gone.sh`.\n' >> "$R/llms.txt"
 run_check llms.txt
 expect 1 "RED named things: a repo path that is not tracked"
