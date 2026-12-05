@@ -3658,6 +3658,14 @@ t3f_line() {
     printf 'WAKE t3-failed %s %s run=%s class=%s code=%s' "$tk" "$id" "$run" "$cls" "$code"
     [ "$reset" = - ] || printf ' reset=%s' "$reset"
 }
+t3f_each() {
+    local row
+    while IFS= read -r row; do
+        [ -z "$row" ] || { t3f_line "$row"; printf '\n'; }
+    done <<EOF
+$1
+EOF
+}
 t3f_emit() {
     local rows="$1" k="" n=0 tk id cls classes="" threads=""
     [ ! -r "$t3f_rep" ] || IFS= read -r k < "$t3f_rep"
@@ -3671,6 +3679,7 @@ t3f_emit() {
 $rows
 EOF
     [ "$n" -gt 0 ] || return 1
+    rm -f "$t3f_rep"
     if [ "$n" -eq 1 ]; then
         t3f_line "$(printf '%s' "$rows" | sed -n 1p)"
     else
@@ -3678,11 +3687,10 @@ EOF
     fi
     [ "$k" -eq 0 ] || printf ' repeats_suppressed=%s' "$k"
     printf '\n'
-    rm -f "$t3f_rep"
 }
 t3f_pull() {
     local out rc tmo now sec tk id run cls code reset key last_ts nsup=0 k first
-    local fresh="" last_next="" off="" row
+    local fresh="" last_next="" off="" seen_add=""
     [ "${HIMMEL_T3_FAIL_WAVE_OFF:-}" != 1 ] || off=1
     tmo="$(t3f_num "${CHIEF_WAIT_T3_FAIL_TIMEOUT:-15}" 15)"; [ "$tmo" -gt 0 ] || tmo=15
     out="$(timeout -k 2 "$tmo" bash "$CHIEF_WAIT_T3_FAIL" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: a failed read adds no failure and the next pass retries
@@ -3695,7 +3703,8 @@ t3f_pull() {
         if ! { t3_tok "$id" && t3_tok "$run" && t3_tok "$cls" && t3_tok "$code"; }; then continue; fi
         [[ "$reset" =~ ^(-|[0-9][0-9TZ:.+-]*)$ ]] || continue
         grep -qxF -- "$id $run" "$t3f_seen" 2>/dev/null && continue
-        printf '%s %s\n' "$id" "$run" >> "$t3f_seen" 2>/dev/null
+        case $'\n'"$seen_add" in *$'\n'"$id $run"$'\n'*) continue ;; esac
+        seen_add="$seen_add$id $run"$'\n'
         key="$id $cls $code"
         if [ -z "$off" ] && [ "$sec" -gt 0 ] && [ "$cls" != runtime_request ] && ! { [ "$cls" = usage_limit ] && [ "$reset" = - ]; }; then
             last_ts="$(printf '%s\n' "$last_next" | awk -v k="$key" '$1 " " $2 " " $3 == k { print $4; exit }')"
@@ -3706,23 +3715,21 @@ t3f_pull() {
     done <<EOF
 $out
 EOF
+    if [ -n "$fresh" ]; then
+        if [ -n "$off" ]; then
+            t3f_each "$fresh"
+        else
+            first="$now"
+            if [ -s "$t3f_state" ]; then IFS=' ' read -r first _ < "$t3f_state"; first="$(t3f_num "$first" "$now")"; fi
+            { printf '%s %s\n' "$first" "$now"; sed 1d "$t3f_state" 2>/dev/null; printf '%s' "$fresh"; } | atomic_write "$t3f_state" || return 0
+        fi
+    fi
+    [ -z "$seen_add" ] || printf '%s' "$seen_add" >> "$t3f_seen" 2>/dev/null
     if [ "$nsup" -gt 0 ]; then
         k=""; [ ! -r "$t3f_rep" ] || IFS= read -r k < "$t3f_rep"
         printf '%s\n' "$(( $(t3f_num "$k" 0) + nsup ))" > "$t3f_rep" 2>/dev/null
     fi
     printf '%s\n' "$last_next" | awk 'NF' | atomic_write "$t3f_last" 2>/dev/null
-    [ -n "$fresh" ] || return 0
-    if [ -n "$off" ]; then
-        while IFS= read -r row; do
-            [ -z "$row" ] || { t3f_line "$row"; printf '\n'; }
-        done <<EOF
-$fresh
-EOF
-        return 0
-    fi
-    first="$now"
-    if [ -s "$t3f_state" ]; then IFS=' ' read -r first _ < "$t3f_state"; first="$(t3f_num "$first" "$now")"; fi
-    { printf '%s %s\n' "$first" "$now"; sed 1d "$t3f_state" 2>/dev/null; printf '%s' "$fresh"; } | atomic_write "$t3f_state"
 }
 t3_fail_step() {
     local now first lastadd wave max rows out
@@ -3732,13 +3739,18 @@ t3_fail_step() {
         [ -z "$out" ] || { printf '%s\n' "$out"; return 0; }
     fi
     [ -s "$t3f_state" ] || return 1
+    rows="$(sed 1d "$t3f_state")"
+    if [ "${HIMMEL_T3_FAIL_WAVE_OFF:-}" = 1 ]; then
+        rm -f "$t3f_state"
+        t3f_each "$rows"
+        return 0
+    fi
     now="$(stuck_now)"
     IFS=' ' read -r first lastadd < "$t3f_state"
     first="$(t3f_num "$first" "$now")"; lastadd="$(t3f_num "$lastadd" "$now")"
     wave="$(t3f_num "${CHIEF_WAIT_T3_FAIL_WAVE_SEC:-20}" 20)"
     max="$(t3f_num "${CHIEF_WAIT_T3_FAIL_WAVE_MAX_SEC:-120}" 120)"
     [ "$(( now - lastadd ))" -ge "$wave" ] || [ "$(( now - first ))" -ge "$max" ] || return 1
-    rows="$(sed 1d "$t3f_state")"
     rm -f "$t3f_state"
     t3f_emit "$rows"
 }
