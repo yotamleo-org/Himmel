@@ -69,6 +69,7 @@ command -v node >/dev/null 2>&1 || { echo "FAIL fixture: node not found"; exit 1
 
 LINT_DOCS=(
     docs/handover/worker-preface.md
+    docs/handover/worker-preface-native.md
     docs/handover/worker-preface-claudex.md
     docs/handover/worker-preface-openrouter.md
     .claude/commands/pr-check.md

@@ -8,7 +8,10 @@ set -uo pipefail
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)" || { echo "doc-byte-budgets: cannot resolve the repo root" >&2; exit 2; }
 
 ROWS=$(cat <<'EOF'
-docs/handover/worker-preface.md 13500
+docs/handover/worker-preface.md 12700
+docs/handover/worker-preface-native.md 1700
+docs/handover/worker-preface-claudex.md 7500
+docs/handover/worker-preface-openrouter.md 2900
 docs/handover/chief-template.md 19000
 .claude/commands/pr-check.md 10239
 EOF

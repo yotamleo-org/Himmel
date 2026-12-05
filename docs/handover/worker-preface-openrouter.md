@@ -1,7 +1,6 @@
 # OpenRouter coordination
 
-This preface is appended by `headed-arm-worker.sh --lane openrouter` and overrides
-the native coordination channel in the standing worker preface.
+This preface is appended by `headed-arm-worker.sh --lane openrouter`.
 
 You run under `CLAUDE_CONFIG_DIR=~/.claude-openrouter`. OpenRouter sessions in
 that namespace discover and message each other with `ListAgents` and
@@ -30,7 +29,11 @@ most three times. After two hours without GO, write a resume brief. Post
 `BLOCKED go-wait: <pr> <head> resume <brief path>` as your newest bullet,
 release the queue lock and end your turn without `WRAPPED`. The chief's waiter
 keeps re-nudging the chief on that `BLOCKED`, and the chief's GO or a relaunch
-from the brief resumes you. A GO quoted in a brief is not a new authorization.
+from the brief resumes you. A GO quoted in a brief is not a new authorization. This hold is your only
+permitted stop; the other stops are the standing preface's.
+
+Merge-forward (never past a red you introduced) is
+`worker-sections/ci-red.md`; after merge, run `git -C <primary> pull --ff-only`.
 
 OpenRouter is metered. A fresh session costs about 0.17 USD before useful work.
 Do not spawn live diagnostics or extra sessions beyond your brief's allowance.
