@@ -8,7 +8,7 @@
 // Exit: 0 auto_escalate · 3 ask · 4 fail_closed · 2 bad input
 // The ledger is audit only. Its rows are counted to enforce the step cap, which can only
 // refuse more; no row is ever read as a grant.
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,6 +103,54 @@ function stepsUsed(request, ledgerPath) {
   return Math.max(n, rows);
 }
 
+const LOCK_STALE_MS = 30000;
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+function acquireLock(lockPath, waitMs) {
+  mkdirSync(dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      closeSync(openSync(lockPath, 'wx'));
+      return () => {
+        try { unlinkSync(lockPath); } catch {
+        }
+      };
+    } catch (e) {
+      if (e.code !== 'EEXIST') return null;
+    }
+    let st;
+    try { st = lstatSync(lockPath); } catch { continue; }
+    if (!st.isFile()) return null;
+    if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+      try { unlinkSync(lockPath); } catch {
+      }
+      continue;
+    }
+    if (Date.now() >= deadline) return null;
+    sleep(10);
+  }
+}
+
+function endsWithNewline(ledgerPath) {
+  let fd;
+  try {
+    fd = openSync(ledgerPath, 'r');
+  } catch (e) {
+    if (e.code === 'ENOENT') return true;
+    throw e;
+  }
+  try {
+    const size = fstatSync(fd).size;
+    if (size === 0) return true;
+    const b = Buffer.alloc(1);
+    readSync(fd, b, 0, 1, size - 1);
+    return b[0] === 10;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function record(ledgerPath, request, d) {
   const row = {
     ts: new Date().toISOString(),
@@ -115,12 +163,23 @@ function record(ledgerPath, request, d) {
     reason: d.reason,
   };
   mkdirSync(dirname(ledgerPath), { recursive: true });
-  appendFileSync(ledgerPath, JSON.stringify(row) + '\n');
+  appendFileSync(ledgerPath, (endsWithNewline(ledgerPath) ? '' : '\n') + JSON.stringify(row) + '\n');
 }
 
 export function escalate(request, opts = {}) {
   const ledgerPath = opts.ledgerPath ?? defaultLedgerPath();
   const closed = (ruleId, reason) => ({ tier: 'A', action: 'fail_closed', ruleId, reason });
+  let release = null;
+  try { release = acquireLock(ledgerPath + '.lock', opts.lockWaitMs ?? 2000); } catch {
+  }
+  try {
+    return decideAndRecord(request, opts, ledgerPath, closed, release !== null);
+  } finally {
+    if (release) release();
+  }
+}
+
+function decideAndRecord(request, opts, ledgerPath, closed, locked) {
   let d;
   const wellFormed = request !== null && typeof request === 'object' && typeof request.threadId === 'string' && request.threadId !== ''
     && (request.touches === undefined || (Array.isArray(request.touches) && request.touches.every(t => typeof t === 'string')));
@@ -136,6 +195,9 @@ export function escalate(request, opts = {}) {
         ? { tier: 'C', action: 'ask', ruleId: 'C-ledger-unreadable', reason: 'the ledger could not be read, so the step count is unknown' }
         : closed('A-policy-unreadable', 'the policy table could not be read or is malformed');
     }
+  }
+  if (d.tier === 'B' && !locked) {
+    return { tier: 'C', action: 'ask', ruleId: 'C-audit-unavailable', reason: 'the ledger lock could not be taken, so no automatic step' };
   }
   try {
     record(ledgerPath, request, d);

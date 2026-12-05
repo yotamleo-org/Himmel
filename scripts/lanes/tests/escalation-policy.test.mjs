@@ -4,8 +4,8 @@
 // disposable temp path, never the live state directory.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
@@ -320,6 +320,59 @@ test('decide is pure: it writes no ledger', () => {
   const d = decide(policy, req(), { complete: true }, 0);
   assert.equal(d.ruleId, 'B-mode-step-up');
   assert.equal(existsSync(env.ledgerPath), false);
+});
+
+test('an existing ledger row with no trailing newline is never merged with the next row', () => {
+  const env = fresh();
+  mkdirSync(dirname(env.ledgerPath), { recursive: true });
+  writeFileSync(env.ledgerPath, JSON.stringify({ threadId: 't-old', tier: 'B', ruleId: 'B-mode-step-up' }));
+  assert.equal(escalate(req({ threadId: 't-new' }), { ledgerPath: env.ledgerPath }).action, 'auto_escalate');
+  assert.equal(rows(env.ledgerPath).length, 2);
+  for (let i = 0; i < 2; i += 1) {
+    const out = escalate(req({ threadId: 't-old' }), { ledgerPath: env.ledgerPath });
+    assert.equal(out.ruleId, 'C-step-cap-spent');
+  }
+});
+
+test('concurrent escalations of one thread yield at most one automatic step', async () => {
+  const env = fresh();
+  const file = join(env.dir, 'req.json');
+  writeFileSync(file, JSON.stringify(req({ threadId: 't-race' })));
+  const one = () => new Promise(resolve => {
+    const child = spawn(process.execPath, [SCRIPT, file], { env: { ...process.env, HIMMEL_ESCALATION_LEDGER: env.ledgerPath }, stdio: 'ignore' });
+    child.on('close', code => resolve(code));
+  });
+  const codes = await Promise.all(Array.from({ length: 8 }, one));
+  assert.equal(codes.filter(c => c === 0).length, 1, codes.join());
+  assert.equal(codes.filter(c => c === 3).length, 7, codes.join());
+  assert.equal(rows(env.ledgerPath).filter(r => r.tier === 'B').length, 1);
+});
+
+test('a lock that cannot be taken fails Tier B closed and leaves refusals alone', () => {
+  const env = fresh();
+  mkdirSync(dirname(env.ledgerPath), { recursive: true });
+  const lock = env.ledgerPath + '.lock';
+  const opts = { ledgerPath: env.ledgerPath, lockWaitMs: 50 };
+  writeFileSync(lock, 'held');
+  const held = escalate(req(), opts);
+  assert.equal(held.action, 'ask');
+  assert.equal(held.ruleId, 'C-audit-unavailable');
+  assert.equal(escalate(req({ harness: 'cursor' }), opts).action, 'fail_closed');
+  rmSync(lock);
+  symlinkSync(join(env.dir, 'elsewhere'), lock);
+  assert.equal(escalate(req(), opts).ruleId, 'C-audit-unavailable');
+  assert.equal(existsSync(join(env.dir, 'elsewhere')), false);
+});
+
+test('a stale lock is replaced and the lock is released after each decision', () => {
+  const env = fresh();
+  mkdirSync(dirname(env.ledgerPath), { recursive: true });
+  const lock = env.ledgerPath + '.lock';
+  writeFileSync(lock, 'old');
+  const past = new Date(Date.now() - 600000);
+  utimesSync(lock, past, past);
+  assert.equal(escalate(req(), { ledgerPath: env.ledgerPath, lockWaitMs: 50 }).action, 'auto_escalate');
+  assert.equal(existsSync(lock), false);
 });
 
 test('cli: exit 0 for auto_escalate, 3 for ask, 4 for fail_closed, 2 for bad input', () => {

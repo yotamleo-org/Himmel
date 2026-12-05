@@ -177,4 +177,6 @@ The CLI `node scripts/lanes/escalation-policy.mjs <request.json>` prints the dec
 `~/.himmel/state/usage/escalation-ledger.jsonl` (override: `HIMMEL_ESCALATION_LEDGER`; tests pass a temp path).
 It is audit only: no row grants anything. The evaluator counts a thread's `B` rows only to enforce the cap, so
 the count can refuse a step and never allow one; the larger of that count and the caller's `stepsTaken` is used.
-The cap check is not atomic across concurrent callers, so one dispatcher escalates a thread at a time.
+The count, the decision and the append run under a lock file beside the ledger (`<ledger>.lock`, stale after 30
+seconds), so overlapping callers cannot both take the one step; a Tier B step asks when the lock cannot be taken. A
+row that does not end in a newline is never merged with the next one.
