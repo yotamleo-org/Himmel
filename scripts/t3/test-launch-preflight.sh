@@ -36,12 +36,18 @@ STUB
 cat > "$T/gh.sh" <<'STUB'
 #!/usr/bin/env bash
 case "${GH_MODE:-merged}" in
-    merged) echo 1 ;;
-    none) echo 0 ;;
+    merged) echo '[{"number":7,"title":"feat(x): [ABC-2] done","body":"Ticket coverage\ncompletes-ticket: yes"}]' ;;
+    partial) echo '[{"number":7,"title":"feat(x): [ABC-2] part","body":"completes-ticket: no\nRemaining: more"}]' ;;
+    substring) echo '[{"number":7,"title":"feat(x): [ABC-22] other","body":"completes-ticket: yes"}]' ;;
+    none) echo '[]' ;;
     fail) exit 1 ;;
 esac
 STUB
-chmod +x "$T/gh.sh"
+cat > "$T/jira-done.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = ABC-2 ]
+STUB
+chmod +x "$T/gh.sh" "$T/jira-done.sh"
 export LAUNCH_PREFLIGHT_LINT="$T/lint.sh" LAUNCH_PREFLIGHT_GH="$T/gh.sh" LAUNCH_PREFLIGHT_NO_FETCH=1
 
 brief() {
@@ -83,7 +89,19 @@ GH_MODE=none run bash "$PF" check "$b" --repo "$T/repo"
 check "unmerged dependency refuses" "$rc" 1
 has "unmerged dependency named" "Depends on ABC-2 has no merged PR" "$out"
 GH_MODE=merged run bash "$PF" check "$b" --repo "$T/repo"
-check "merged dependency passes" "$rc" 0
+check "completing merged dependency passes" "$rc" 0
+GH_MODE=partial run bash "$PF" check "$b" --repo "$T/repo"
+check "partial merge does not satisfy a dependency" "$rc" 1
+GH_MODE=substring run bash "$PF" check "$b" --repo "$T/repo"
+check "a key that is a substring of another key does not match" "$rc" 1
+GH_MODE=partial LAUNCH_PREFLIGHT_JIRA_DONE="$T/jira-done.sh" run bash "$PF" check "$b" --repo "$T/repo"
+check "a Done Jira ticket satisfies a dependency" "$rc" 0
+unset LAUNCH_PREFLIGHT_NO_FETCH
+run bash "$PF" check "$b" --repo "$T/repo"
+check "fetching origin main passes" "$rc" 0
+run bash "$PF" check "$b" --repo "$T/repo"
+check "a second check inside a minute reuses the fetch" "$rc" 0
+export LAUNCH_PREFLIGHT_NO_FETCH=1
 GH_MODE=fail run bash "$PF" check "$b" --repo "$T/repo"
 check "unreadable gh warns, does not refuse" "$rc" 0
 has "unreadable gh warned" "WARN PREREQ" "$out"
@@ -115,7 +133,8 @@ check "unknown verb is a usage error" "$rc" 2
 
 cat > "$T/threads.json" <<'JSON'
 [
- {"threadId":"dead","title":"safety refusal","status":"completed","itemCount":4,"commitCount":0,"pullRequests":[]},
+ {"threadId":"dead","title":"safety refusal","status":"completed","itemCount":4,"commitCount":0,"pullRequests":[],"ticket":"ABC-9","runId":"run:dead:1","triggerSource":"launch"},
+ {"threadId":"nudged","title":"answered a nudge","status":"completed","itemCount":3,"commitCount":0,"pullRequests":[],"triggerSource":"chief-nudge"},
  {"threadId":"built","title":"real work","status":"completed","itemCount":4,"commitCount":2,"pullRequests":[]},
  {"threadId":"pr","title":"opened pr","status":"completed","itemCount":3,"commitCount":0,"pullRequests":[7]},
  {"threadId":"long","title":"long run","status":"completed","itemCount":40,"commitCount":0,"pullRequests":[]},
@@ -125,6 +144,8 @@ JSON
 run bash "$PF" early-exit "$T/threads.json"
 check "early-exit flags" "$rc" 1
 check "early-exit names only the dead thread" "$out" "EARLY-EXIT dead items=4 safety refusal"
+run bash "$PF" early-exit --rows "$T/threads.json"
+check "early-exit --rows prints the chief-wait failure row" "$out" "$(printf 'ABC-9\tdead\trun:dead:1\tearly_exit\t4\t-')"
 run bash -c "bash '$PF' early-exit < '$T/threads.json'"
 check "early-exit reads stdin" "$rc" 1
 echo '[{"threadId":"ok","status":"completed","itemCount":9,"commitCount":0}]' > "$T/clean.json"

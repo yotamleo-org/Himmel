@@ -2,18 +2,24 @@
 # scripts/t3/launch-preflight.sh - refuse a T3 worker launch that would start blocked, and flag a worker that ended early.
 #
 # Usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR]
-#        launch-preflight.sh early-exit [<threads.json>]
+#        launch-preflight.sh early-exit [--rows] [<threads.json>]
 # check: one pass over the brief, every refusal reported (not only the first), as `PREFLIGHT <CODE> <reason>` on stderr:
-#   GUARD-LIB  Writes names a file the pinned hook guards run or source (brief-lint.sh guard-lib rule), unless --profile maintainer-hooks
+#   GUARD-LIB  Writes names a file the pinned hook guards run or source (brief-lint.sh guard-lib rule), unless --profile maintainer-hooks.
+#              A convenience check before the launch: the hard enforcement stays brief-lint's guard-lib rule and the hook-integrity pin.
 #   CORE-SPEC  the brief's ticket is core with no signed spec (brief-lint.sh core rule: NO-SPEC, BYPASS-NEEDS-SPEC, ...)
-#   PREREQ     a path, commit or `Depends on` ticket named on a `> **Requires:**` / `> **Depends on:**` line is not on origin/main
+#   PREREQ     a path, commit or `Depends on` ticket named on a `> **Requires:**` / `> **Depends on:**` line is not on origin/main.
+#              A ticket counts as landed when a merged PR titled `[KEY]` carries `completes-ticket: yes` in its body, or when
+#              LAUNCH_PREFLIGHT_JIRA_DONE <KEY> exits 0 (a command that tells whether the Jira statusCategory is Done).
 #   ROUTE      scripts/lanes/route.mjs verify disagrees with --model/--effort for the brief's kind (needs --model)
 #   WARN REFUSAL-PRONE (stderr, not a refusal)  a gpt-6.2-sol launch whose title or Writes reads as security work: route Sonnet at high
 # The kind defaults to the brief's first `ROUTE: <kind>` line. Prints `PREFLIGHT OK` on a pass.
-# early-exit: reads a JSON array (file or stdin) of {threadId, title, status, itemCount, commitCount, pullRequests} and prints
-#   `EARLY-EXIT <threadId> items=<n> <title>` for each completed thread with <=6 items, no commit and no pull request.
+# early-exit: reads a JSON array (file or stdin) of {threadId, title, status, itemCount, commitCount, pullRequests, ticket, runId,
+#   triggerSource} and prints `EARLY-EXIT <threadId> items=<n> <title>` for each completed thread with <=6 items, no commit and no
+#   pull request, skipping a run whose triggerSource names a chief or a nudge. --rows prints the tab row chief-wait.sh reads from its
+#   CHIEF_WAIT_T3_FAIL helper instead: `<ticket> <threadId> <runId> early_exit <items> -` (`-` for an empty field).
 # rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage or unreadable input.
-# Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh), LAUNCH_PREFLIGHT_NO_FETCH=1.
+# Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh),
+#   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_NO_FETCH=1.
 # Platform: bash 3.2+, git, node, jq (early-exit and Depends on), gh (Depends on).
 set -u
 
@@ -22,27 +28,53 @@ ROOT="$(cd "$HERE/../.." && pwd -P)"
 LINT="${LAUNCH_PREFLIGHT_LINT:-$ROOT/scripts/handover/chief-kit/brief-lint.sh}"
 ROUTE="${LAUNCH_PREFLIGHT_ROUTE:-$ROOT/scripts/lanes/route.mjs}"
 GH="${LAUNCH_PREFLIGHT_GH:-gh}"
+# shellcheck source=../lib/prim.sh
+. "$ROOT/scripts/lib/prim.sh"
 FAILS=""
 
 usage() { echo "usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR] | early-exit [<threads.json>]" >&2; exit 2; }
 refuse() { FAILS="$FAILS$1"; printf 'PREFLIGHT %s\n' "$2" >&2; }
 
 early_exit() {
-    local src="${1:-}" json flagged
+    local rows="$1" src="${2:-}" json flagged shape
     command -v jq >/dev/null 2>&1 || { echo "launch-preflight: jq is required" >&2; exit 2; }
     if [ -n "$src" ]; then json="$(cat "$src" 2>/dev/null)" || { echo "launch-preflight: cannot read $src" >&2; exit 2; }; else json="$(cat)"; fi
     printf '%s' "$json" | jq -e 'type == "array" and all(.[]; type == "object")' >/dev/null 2>&1 || { echo "launch-preflight: input is not a JSON array of thread objects" >&2; exit 2; }
-    flagged="$(printf '%s' "$json" | jq -r '.[] | select(.status == "completed" and (.itemCount // 0) <= 6 and (.commitCount // 0) == 0 and ((.pullRequests // []) | length) == 0)
-        | "EARLY-EXIT \(.threadId) items=\(.itemCount // 0) \(.title // "")"')" || { echo "launch-preflight: input rows are not thread objects" >&2; exit 2; }
+    shape='"EARLY-EXIT \(.threadId) items=\(.itemCount // 0) \(.title // "")"'
+    [ "$rows" -eq 0 ] || shape='[(.ticket // "-"), .threadId, (.runId // "-"), "early_exit", ((.itemCount // 0) | tostring), "-"] | @tsv'
+    flagged="$(printf '%s' "$json" | jq -r ".[] | select(.status == \"completed\" and (.itemCount // 0) <= 6 and (.commitCount // 0) == 0 and ((.pullRequests // []) | length) == 0
+        and ((.triggerSource // \"\") | test(\"chief|nudge\"; \"i\") | not)) | $shape")" || { echo "launch-preflight: input rows are not thread objects" >&2; exit 2; }
     [ -z "$flagged" ] && return 0
     printf '%s\n' "$flagged"
     return 1
 }
 
+git_path() {
+    local p
+    p="$(git -C "$1" rev-parse --git-path "$2" 2>/dev/null)" || return 1
+    case "$p" in /*) printf '%s\n' "$p" ;; *) printf '%s/%s\n' "$1" "$p" ;; esac
+}
+
+fetch_main() {
+    local repo="$1" fetch_head lock
+    fetch_head="$(git_path "$repo" FETCH_HEAD)" || return 1
+    [ -z "$(find "$fetch_head" -mmin -1 2>/dev/null)" ] || return 0
+    lock="$(git_path "$repo" launch-preflight.lock)" || return 1
+    with_lock "$lock" git -C "$repo" fetch -q origin main >/dev/null 2>&1
+}
+
+ticket_landed() {
+    local key="$1" repo="$2" prs found
+    if [ -n "${LAUNCH_PREFLIGHT_JIRA_DONE:-}" ] && "$LAUNCH_PREFLIGHT_JIRA_DONE" "$key" >/dev/null 2>&1; then return 0; fi
+    prs="$(cd "$repo" && "$GH" pr list --state merged --base main --search "$key in:title" --json number,title,body 2>/dev/null)" || return 2
+    found="$(printf '%s' "$prs" | jq --arg k "[$key]" '[.[] | select((.title | contains($k)) and ((.body // "") | test("completes-ticket:[[:space:]]*yes"; "i")))] | length' 2>/dev/null)" || return 2
+    [ "${found:-0}" -gt 0 ]
+}
+
 check_prereqs() {
-    local brief="$1" repo="$2" line tok key keys found
+    local brief="$1" repo="$2" line tok key keys rc
     if [ "${LAUNCH_PREFLIGHT_NO_FETCH:-0}" != 1 ]; then
-        git -C "$repo" fetch -q origin main >/dev/null 2>&1 || echo "PREFLIGHT WARN PREREQ could not fetch origin main; reading the local origin/main" >&2
+        fetch_main "$repo" || echo "PREFLIGHT WARN PREREQ could not fetch origin main; reading the local origin/main" >&2
     fi
     set -f
     while IFS= read -r line; do
@@ -61,11 +93,13 @@ EOF
     set +f
     keys="$(sed -n 's/^> \*\*Depends on:\*\*[[:space:]]*//p' "$brief" | grep -Eo '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)"
     for key in $keys; do
-        if ! found="$(cd "$repo" && "$GH" pr list --state merged --base main --search "$key in:title" --json number --jq 'length' 2>/dev/null)"; then
-            echo "PREFLIGHT WARN PREREQ could not read merged PRs for $key" >&2
-        elif [ "${found:-0}" -eq 0 ]; then
-            refuse P "PREREQ Depends on $key has no merged PR"
-        fi
+        rc=0
+        ticket_landed "$key" "$repo" || rc=$?
+        case "$rc" in
+            0) ;;
+            1) refuse P "PREREQ Depends on $key has no merged PR titled [$key] with completes-ticket: yes" ;;
+            *) echo "PREFLIGHT WARN PREREQ could not read merged PRs for $key" >&2 ;;
+        esac
     done
 }
 
@@ -107,8 +141,10 @@ verb="${1:-}"
 shift
 case "$verb" in
     early-exit)
+        rows=0
+        if [ "${1:-}" = --rows ]; then rows=1; shift; fi
         [ "$#" -le 1 ] || usage
-        early_exit "${1:-}"
+        early_exit "$rows" "${1:-}"
         exit $?
         ;;
     check) ;;
