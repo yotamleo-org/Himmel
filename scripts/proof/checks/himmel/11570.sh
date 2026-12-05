@@ -12,7 +12,7 @@ for name in afk-shift check-ci clean clean_garden context-hop fork-resync graph-
         bad=$((bad + 1))
         continue
     fi
-    hint="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---[ \t]*$/ { exit } /^argument-hint:/ { sub(/^argument-hint:[ \t]*/, ""); print; exit }' "$file")"
+    hint="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---[ \t]*$/ { closed = 1; exit } /^argument-hint:/ && h == "" { h = $0; sub(/^argument-hint:[ \t]*/, "", h) } END { if (closed) print h }' "$file")"
     case "$hint" in
         \"*\"|\'*\') good=$((good + 1)) ;;
         "") echo "$name: no argument-hint in its header"; bad=$((bad + 1)) ;;

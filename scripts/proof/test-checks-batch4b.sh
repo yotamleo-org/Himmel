@@ -48,7 +48,8 @@ done
 one() { printf '%s' "$SRC/himmel/$1.sh"; }
 key_of() { printf '%s-%s' "$(basename "$(dirname "$1")" | tr '[:lower:]' '[:upper:]')" "$(basename "$1" .sh)"; }
 JQDIR="$(dirname "$(command -v jq)")"
-PATHX="$JQDIR:/usr/bin:/bin"
+NODEDIR="$(dirname "$(command -v node)")"
+PATHX="$JQDIR:$NODEDIR:/usr/bin:/bin"
 
 run_check() {
     local f="$1" cwd="$2" home="$3" bucket="$4" path="$5" tmp
@@ -89,6 +90,9 @@ check "verdicts: two NO-GO at different heads pass" 0 "$(rc_of "$F" "$REAL" "$FH
 put_v jc judge NO-GO 100 "$H1" 2026-11-20T10:00:00Z
 check "verdicts: a repeat written before the window does not count" 0 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$FD:$PATHX")"
 put_v jc judge NO-GO 100 "$H1" 2026-12-04T10:00:00Z
+printf '# VERDICT jd - judge\n\nwritten-at: 2026-12-04T10:00:00Z\n\nno verdict line here\n' > "$FB/verdicts/ja/odd.md"
+check "verdicts: a recent record with no verdict line is not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$FD:$PATHX")"
+rm "$FB/verdicts/ja/odd.md"
 fake_date 2026-12-06
 check "verdicts: before the week is over a repeat is still not yet" 2 "$(rc_of "$F" "$REAL" "$FH" "$FB" "$FD:$PATHX")"
 
@@ -130,6 +134,9 @@ check "argument hints: the evidence counts them" 1 "$(out_has '13 of 13 commands
 printf -- '---\ndescription: a command\nargument-hint: [--a] [--b]\n---\nbody\n' > "$FC/.claude/commands/profile.md"
 check "argument hints: an unquoted hint fails" 1 "$(rc_of "$F" "$FC" "$W/h70" "$W/b70" "$PATHX")"
 check "argument hints: the evidence names it" 1 "$(out_has 'profile: argument-hint is not a quoted value')"
+put_cmds
+printf -- '---\ndescription: a command\nargument-hint: "[--a]"\nbody never closes\n' > "$FC/.claude/commands/profile.md"
+check "argument hints: a header that never closes fails" 1 "$(rc_of "$F" "$FC" "$W/h70" "$W/b70" "$PATHX")"
 put_cmds
 printf -- '---\ndescription: a command\n---\nargument-hint: "[--a]"\n' > "$FC/.claude/commands/profile.md"
 check "argument hints: a hint outside the header fails" 1 "$(rc_of "$F" "$FC" "$W/h70" "$W/b70" "$PATHX")"
@@ -175,7 +182,7 @@ git -C "$FORK" -c user.name=t -c user.email=t@t commit -q --allow-empty -m fork
 PIN="$(git -C "$FORK" rev-parse HEAD)"
 # shellcheck disable=SC2016
 printf '_qmd_fork_ref() { printf '"'"'%%s\\n'"'"' "${QMD_FORK_REF:-%s}"; }\n' "$PIN" > "$FC/scripts/lib/qmd-bin.sh"
-printf '#!/bin/sh\n[ -f "%s/embedding" ]\n' "$W" > "$FD/pgrep"
+printf '#!/bin/sh\n[ -f "%s/embedding" ] && echo 4242\n' "$W" > "$FD/pgrep"
 chmod +x "$FD/pgrep"
 put_qmd() {
     printf '#!/usr/bin/env bash\n%s\nexit %s\n' "$2" "$1" > "$FC/scripts/lib/qmd-bounded.sh"

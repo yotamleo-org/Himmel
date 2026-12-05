@@ -9,20 +9,32 @@ vdir="$PROOF_BUCKET/verdicts"
 [[ "$now" < "$unlock" ]] && { echo "the week of verdicts after $since is not over: it ends $unlock, today is $now"; exit 2; }
 all="$TMPDIR/verdict-lines.tsv"
 : > "$all" || { echo "cannot write the verdict list"; exit 2; }
+ref="$TMPDIR/since-1130"
+TZ=UTC touch -t 202611300000 "$ref" || { echo "cannot make the reference file"; exit 2; }
+unreadable=0
 for f in "$vdir"/*/*.md; do
     [ -f "$f" ] || continue
     qid="${f%/*}"
     qid="${qid##*/}"
-    awk -v q="$qid" -v since="$since" '
+    rec="$(awk -v q="$qid" '
         /^written-at: / && w == "" { w = substr($0, 13); sub(/\r$/, "", w) }
         /^pr: [0-9]+\r?$/ && p == "" { p = $2; sub(/\r$/, "", p) }
         /^\*\*(NO-GO|GO)\*\* for head `[0-9a-f]{40}`\.?\r?$/ && v == "" {
             v = ($0 ~ /^\*\*NO-GO/) ? "NO-GO" : "GO"
             n = index($0, "`"); h = substr($0, n + 1, 40)
         }
-        END { if (v != "" && p != "" && w >= since) print v "\t" p "\t" h "\t" q "\t" w }
-    ' "$f" >> "$all" || { echo "cannot read the verdict $f"; exit 2; }
+        END { if (v != "" && p != "") print v "\t" p "\t" h "\t" q "\t" w }
+    ' "$f")" || { echo "cannot read the verdict $f"; exit 2; }
+    if [ -n "$rec" ]; then
+        printf '%s\n' "$rec" >> "$all"
+    elif [ "$f" -nt "$ref" ]; then
+        unreadable=$((unreadable + 1))
+        echo "no verdict line or no pr line to read in $f"
+    fi
 done
+[ "$unreadable" -eq 0 ] || { echo "$unreadable verdict file(s) written since $since could not be read, so a NO-GO in them cannot be ruled out"; exit 2; }
+awk -F '\t' -v since="$since" '$5 >= since' "$all" > "$all.win" || { echo "cannot filter the verdict list"; exit 2; }
+all="$all.win"
 total="$(wc -l < "$all" | tr -d ' ')"
 [ "$total" -gt 0 ] || { echo "no verdict written since $since under $vdir"; exit 2; }
 repeats="$TMPDIR/repeats.txt"

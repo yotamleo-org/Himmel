@@ -11,14 +11,16 @@ if [ "$head_sha" != "$pin" ]; then
     exit 2
 fi
 command -v pgrep >/dev/null 2>&1 || { echo "no pgrep on this station"; exit 2; }
-embedding() { pgrep -f 'qmd(\.ts)? embed( |$)' >/dev/null 2>&1; }
-embedding || { echo "fork HEAD is the pin $pin, but no qmd embed is running: nothing to query beside"; exit 2; }
+embed_pids() { pgrep -f 'qmd(\.ts)? embed( |$)' 2>/dev/null | sort; }
+before="$(embed_pids)"
+[ -n "$before" ] || { echo "fork HEAD is the pin $pin, but no qmd embed is running: nothing to query beside"; exit 2; }
 out="$TMPDIR/qmd.out"
 err="$TMPDIR/qmd.err"
 QMD_TIMEOUT_SECS=40 bash scripts/lib/qmd-bounded.sh query "proof check" > "$out" 2> "$err"
 rc=$?
-if ! embedding; then
-    echo "the embed ended while the query ran (rc $rc): inconclusive"
+after="$(embed_pids)"
+if ! printf '%s\n' "$before" | grep -q -x -F -f <(printf '%s\n' "$after"); then
+    echo "the embed that was running ended while the query ran (rc $rc): inconclusive"
     exit 2
 fi
 echo "fork HEAD is the pin $pin; a bounded query beside a running embed exited $rc"
