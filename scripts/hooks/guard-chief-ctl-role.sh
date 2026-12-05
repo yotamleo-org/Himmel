@@ -130,6 +130,25 @@ def deny(msg):
     sys.exit(2)
 
 
+REDIR_OP = re.compile(r"^(?:<<<|<<|<>|>>|>&|<&|>\||&>>?|[<>])$")
+REDIR_TEXT = re.compile(r"[0-9]*(?:<<<|<<|<>|>>|>&[0-9-]*|<&[0-9-]*|>\||[<>])|&>>?")
+
+
+def drop_redirections(toks):
+    out = []
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        if REDIR_OP.match(t):
+            i += 2
+        elif t.isdigit() and i + 1 < len(toks) and REDIR_OP.match(toks[i + 1]):
+            i += 3
+        else:
+            out.append(t)
+            i += 1
+    return out
+
+
 def segments(cmd):
     lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=True)
     lex.whitespace_split = True
@@ -137,7 +156,9 @@ def segments(cmd):
     segs, cur = [], []
     for tok in lex:
         if tok and all(c in "();<>|&" for c in tok):
-            if tok in ("(", ")") or "|" in tok or "&" in tok or ";" in tok:
+            if REDIR_OP.match(tok):
+                cur.append(tok)
+            elif tok in ("(", ")") or "|" in tok or "&" in tok or ";" in tok:
                 if cur:
                     segs.append(cur)
                 cur = []
@@ -180,13 +201,14 @@ def classify_both(text, found, depth):
 
 
 ANSI_ANY = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
-SEGMENT_SPLIT = re.compile(r"[\n;&|()`<>{}]")
+SEGMENT_SPLIT = re.compile(r"[\n;&|()`{}]")
 
 
 def strip_marks(text):
     text = unescape_dq(text)
     text = ANSI_ANY.sub(lambda m: ansi_body(m.group(1)), text)
-    return re.sub(r"[\\'\"$]", "", text)
+    text = re.sub(r"[\\'\"$]", "", text)
+    return REDIR_TEXT.sub(" ", text)
 GATED_AFTER = {
     "chief-ctl": AUTH_VERBS,
     "chief-target.sh": {"register", "retire"},
@@ -215,7 +237,7 @@ def classify(cmd, found, depth=0):
         found.append(("unparsed", ""))
         return
     for seg in segments(cmd):
-        toks = strip_prefix(seg)
+        toks = strip_prefix(drop_redirections(seg))
         if not toks:
             continue
         prog = os.path.basename(toks[0])

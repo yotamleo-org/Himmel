@@ -252,6 +252,22 @@ run "desync: backslash-newline in the name" deny "$W" "$(desync $'chief-c\\\ntl.
 run "desync: redirection after the verb" deny "$W" "$(desync 'chief-ctl.sh halt>/dev/stdout')"
 run "desync: comment apostrophe, read verb" allow "$W" "$(desync 'chief-ctl.sh show')"
 
+echo "TEST: a redirection between the script and its verb does not hide the verb"
+run "redirect: input before the verb" deny "$W" 'chief-ctl.sh </dev/null halt'
+run "redirect: fd output before the verb" deny "$W" 'chief-ctl.sh 2>/dev/null halt'
+run "redirect: spaced output before the verb" deny "$W" 'chief-ctl.sh > /dev/null halt'
+run "redirect: here-string before the verb" deny "$W" 'chief-ctl.sh <<<x halt'
+run "redirect: read-write fd before the verb" deny "$W" 'chief-ctl.sh 3<>/dev/null halt'
+run "redirect: chief-target register" deny "$W" 'chief-target.sh </dev/null register --chief w --primary'
+run "redirect: chief-target retire" deny "$W" 'chief-target.sh </dev/null retire --chief w'
+run "redirect: inside -c" deny "$W" "bash -c 'chief-ctl.sh </dev/null halt'"
+run "redirect: after a comment apostrophe" deny "$W" "$(desync 'chief-ctl.sh </dev/null halt')"
+run "redirect: fd duplication before the verb" deny "$W" 'chief-target.sh 2>&1 register --chief w'
+run "redirect: after the verb" deny "$W" 'chief-ctl.sh halt>/dev/stdout'
+run "redirect: input before a read verb" allow "$W" 'chief-ctl.sh </dev/null show'
+run "redirect: after a read verb" allow "$W" 'chief-ctl.sh show 2>&1'
+run "redirect: native chief with a redirection before the verb" allow "" 'chief-ctl.sh </dev/null halt' HIMMEL_CP_TOKEN_FILE="$TOKEN"
+
 echo "TEST: an unbalanced quote in a comment, heredoc or substitution cannot swallow a gated command"
 run "comment apostrophe, chief-target" deny "$W" $'echo hi # it\'s\nbash chief-target.sh register --chief w --primary #\''
 run "comment apostrophe, chief-ctl" deny "$W" $': # don\'t\nchief-ctl.sh halt #\''
