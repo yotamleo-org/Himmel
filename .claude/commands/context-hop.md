@@ -52,27 +52,6 @@ Run:
 bash scripts/handover/hop.sh $ARGUMENTS
 ```
 
-## Handover root resolution
-
-In priority order:
-
-1. `--handover-root <dir>` flag (used verbatim).
-2. The shared resolver `scripts/lib/handover-path.sh` joined to `USER_SLUG` —
-   `<HANDOVER_DIR or <repo>/handovers>/<USER_SLUG>`. `HANDOVER_DIR` /
-   `USER_SLUG` are read from the launching shell or `<repo>/.env` (via
-   `scripts/lib/load-dotenv.sh`).
-
-Fails (`rc=2`) if neither resolves or the resolved root does not exist — no
-hardcoded fallback path.
-
-## Exit codes
-
-- `0` — hop initiated (snapshot written + scheduled or printed).
-- `1` — usage / input error.
-- `2` — env unusable (no claude on PATH, no handover root resolvable).
-- `3` — dedup block (existing HIMMEL-Resume-* and `--force` not passed in schedule mode).
-- `4` — scheduler invocation failed (snapshot still written; resume manually).
-
 ## Scope
 
 Spike covers the operator-invoked path. The DETECT half is no longer blind: a session can read its own context-window fill via `scripts/context-fill.sh`, so a 75/80% auto-trigger is now a mechanical follow-up rather than an unmeasurable one. Firing the hop is still an operator action.

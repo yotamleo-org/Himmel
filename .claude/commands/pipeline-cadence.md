@@ -91,8 +91,3 @@ Common invocations:
 - `/pipeline-cadence arm --harvest-time 01:30 --synth-time 02:30 --health-time 04:30 --force`
 - `/pipeline-cadence arm --dry-run`
 - `/pipeline-cadence disarm`
-
-Exit codes: 0 done, 1 usage error, 2 env unusable (no `crontab`,
-unsupported platform, failed `crontab -l` — also from `status` when any
-query errors), 3 dedup block, 4 scheduler invocation failed (crontab
-rewrite).
