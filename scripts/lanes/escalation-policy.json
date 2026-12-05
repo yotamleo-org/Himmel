@@ -1,6 +1,5 @@
 {
   "version": 1,
-  "stepCap": 1,
   "actions": { "A": "fail_closed", "B": "auto_escalate", "C": "ask" },
   "callers": {
     "dispatcher": ["chief", "dispatcher"],
@@ -42,13 +41,13 @@
       "reason": "the local t3-send.sh fallback needs WRITE_STATE: none proven" },
 
     { "id": "B-model-ladder", "tier": "B",
-      "when": { "trigger": "model-ladder", "harnessComplete": true },
+      "when": { "trigger": "model-ladder", "stepNamed": true, "harnessComplete": true },
       "reason": "one step along the model and effort ladder" },
     { "id": "B-mode-step-up", "tier": "B",
-      "when": { "trigger": "mode-step-up", "toIn": ["auto", "full-access"], "harnessComplete": true },
+      "when": { "trigger": "mode-step-up", "toIn": ["auto", "full-access"], "stepNamed": true, "harnessComplete": true },
       "reason": "one runtime-mode step up to auto or full-access on a non-restricted worktree" },
     { "id": "B-mcp-send-fallback", "tier": "B",
-      "when": { "trigger": "mcp-fallback", "writeState": ["none"], "harnessComplete": true },
+      "when": { "trigger": "mcp-fallback", "writeState": ["none"], "toIn": ["t3-send.sh"], "stepNamed": true, "harnessComplete": true },
       "reason": "MCP is unreachable and no write happened: fall back to local t3-send.sh" },
 
     { "id": "C-unclassified", "tier": "C", "when": {},

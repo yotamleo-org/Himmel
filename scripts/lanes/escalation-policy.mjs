@@ -39,8 +39,12 @@ function callerClass(policy, caller) {
   return 'unknown';
 }
 
+const CONDITIONS = ['callerClass', 'harnessComplete', 'anyTag', 'trigger', 'triggerIn', 'toIn', 'writeState', 'writeStateNot', 'stepsAtLeast', 'stepNamed'];
+
 function matches(when, ctx) {
+  for (const key of Object.keys(when)) if (!CONDITIONS.includes(key)) throw new Error(`unknown condition ${key}`);
   const has = (k) => when[k] !== undefined;
+  if (has('stepNamed') && ctx.stepNamed !== when.stepNamed) return false;
   if (has('callerClass') && ctx.callerClass !== when.callerClass) return false;
   if (has('harnessComplete') && ctx.harnessComplete !== when.harnessComplete) return false;
   if (has('anyTag') && !when.anyTag.some(t => ctx.tags.includes(t))) return false;
@@ -54,8 +58,10 @@ function matches(when, ctx) {
 }
 
 export function decide(policy, request, harness, steps) {
-  const touches = Array.isArray(request.touches) ? request.touches : [];
+  const touches = request.touches ?? [];
+  const named = (v) => typeof v === 'string' && v !== '';
   const ctx = {
+    stepNamed: named(request.from) && named(request.to) && request.from !== request.to,
     callerClass: callerClass(policy, request.caller),
     harnessComplete: harness.complete === true,
     tags: [request.trigger, ...touches],
@@ -65,13 +71,19 @@ export function decide(policy, request, harness, steps) {
     steps,
   };
   const rule = policy.rules.find(r => matches(r.when, ctx));
+  if (!rule || !['fail_closed', 'auto_escalate', 'ask'].includes(policy.actions[rule.tier])) throw new Error('policy has no valid action');
   return { tier: rule.tier, action: policy.actions[rule.tier], ruleId: rule.id, reason: rule.reason };
 }
 
 function stepsUsed(request, ledgerPath) {
   let n = Number.isInteger(request.stepsTaken) && request.stepsTaken > 0 ? request.stepsTaken : 0;
   let text = '';
-  try { text = readFileSync(ledgerPath, 'utf8'); } catch { return n; }
+  try {
+    text = readFileSync(ledgerPath, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return n;
+    throw Object.assign(new Error('ledger unreadable'), { ledger: true });
+  }
   let rows = 0;
   for (const line of text.split('\n')) {
     try {
@@ -102,15 +114,19 @@ export function escalate(request, opts = {}) {
   const ledgerPath = opts.ledgerPath ?? defaultLedgerPath();
   const closed = (ruleId, reason) => ({ tier: 'A', action: 'fail_closed', ruleId, reason });
   let d;
-  if (request === null || typeof request !== 'object' || typeof request.threadId !== 'string' || request.threadId === '') {
-    d = closed('A-invalid-request', 'the request is not an object with a threadId');
+  const wellFormed = request !== null && typeof request === 'object' && typeof request.threadId === 'string' && request.threadId !== ''
+    && (request.touches === undefined || (Array.isArray(request.touches) && request.touches.every(t => typeof t === 'string')));
+  if (!wellFormed) {
+    d = closed('A-invalid-request', 'the request is not an object with a threadId and string touches');
   } else {
     try {
       const policy = loadPolicy(opts.policyPath);
       const harness = { complete: harnessComplete(request.harness, opts.harnessDir ?? HARNESS_DIR) };
       d = decide(policy, request, harness, stepsUsed(request, ledgerPath));
-    } catch {
-      d = closed('A-policy-unreadable', 'the policy table could not be read');
+    } catch (e) {
+      d = e.ledger
+        ? { tier: 'C', action: 'ask', ruleId: 'C-ledger-unreadable', reason: 'the ledger could not be read, so the step count is unknown' }
+        : closed('A-policy-unreadable', 'the policy table could not be read or is malformed');
     }
   }
   try {

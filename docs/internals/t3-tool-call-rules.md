@@ -163,15 +163,15 @@ wins), appends one row to the ledger, and returns `{tier, action, ruleId, reason
 | Tier | Action | Rules |
 |---|---|---|
 | A | `fail_closed` | A worker, judge, critic, read-only or unknown caller. A harness whose `scripts/harnesses/<id>.json` is missing or lacks `complete: true` (`cursor`, `grok`, `copilot`). A trigger or touched corpus of `salus-phi`, `voice-audio`, `gmail`, `adopter-repo`, `secret-read`, `block-edit-on-main`, `no-push-to-main`, `go-verdict`, `ci-trust-paths`, `external-blast`. An invalid request or an unreadable policy table. Never retried by another route. |
-| B | `auto_escalate` | Chief or dispatcher only, on a `complete: true` harness, one step per thread: `model-ladder`; `mode-step-up` to `auto` or `full-access`; `mcp-fallback` to local `t3-send.sh` only with `writeState: "none"`. |
-| C | `ask` | `writeState: "unknown"`; an `mcp-fallback` without `writeState: "none"`; a `cross-project` touch; a second step once the cap (`stepCap`, 1) is spent; any request no rule classifies; a Tier B step whose ledger row cannot be written. |
+| B | `auto_escalate` | Chief or dispatcher only, on a `complete: true` harness, one step per thread: `model-ladder`; `mode-step-up` to `auto` or `full-access`; `mcp-fallback` to local `t3-send.sh` only with `writeState: "none"`. Each step must name a `from` and a different `to`. |
+| C | `ask` | `writeState: "unknown"`; an `mcp-fallback` without `writeState: "none"`; a `cross-project` touch; a second step once the one-step cap is spent; a ledger that cannot be read; any request no rule classifies; a Tier B step whose ledger row cannot be written. |
 
 Request fields: `threadId` (required), `ticket`, `caller` (`chief`, `dispatcher`, `worker`, `judge`, `critic`,
-`read-only`), `harness` (a registry id), `trigger`, `from`, `to`, `touches[]`, `writeState`, `stepsTaken`.
+`read-only`), `harness` (a registry id); `touches` is a list of strings, anything else is an invalid request; the dispatcher fills caller, thread, harness and `touches` from its own context, never from a worker's say-so, `trigger`, `from`, `to`, `touches[]`, `writeState`, `stepsTaken`.
 The CLI `node scripts/lanes/escalation-policy.mjs <request.json>` prints the decision and exits 0 for
 `auto_escalate`, 3 for `ask`, 4 for `fail_closed`, 2 for unreadable input.
 
-**Ledger.** Every decision appends `{ts, threadId, ticket, tier, from, to, ruleId, reason}` to
+**Ledger.** Every decision appends (best effort: a refusal is returned even when the row cannot be written, but a Tier B step is not) `{ts, threadId, ticket, tier, from, to, ruleId, reason}` to
 `~/.himmel/state/usage/escalation-ledger.jsonl` (override: `HIMMEL_ESCALATION_LEDGER`; tests pass a temp path).
 It is audit only: no row grants anything. The evaluator counts a thread's `B` rows only to enforce the cap, so
 the count can refuse a step and never allow one; the larger of that count and the caller's `stepsTaken` is used.

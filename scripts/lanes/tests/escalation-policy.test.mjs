@@ -4,7 +4,7 @@
 // disposable temp path, never the live state directory.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +38,7 @@ function rows(path) {
 }
 
 test('policy table declares the three tiers and the one-step cap', () => {
-  assert.equal(policy.stepCap, 1);
+  assert.equal(policy.rules.find(r => r.id === 'C-step-cap-spent').when.stepsAtLeast, 1);
   const tiers = new Set(policy.rules.map(r => r.tier));
   assert.deepEqual([...tiers].sort(), ['A', 'B', 'C']);
   assert.equal(new Set(policy.rules.map(r => r.id)).size, policy.rules.length);
@@ -202,19 +202,65 @@ test('the ledger gets one valid JSONL row per decision with the audit fields', (
   assert.equal(r[0].ruleId, 'B-mode-step-up');
 });
 
-test('tier B fails closed to ask when its audit row cannot be written', () => {
+function readOnlyLedger() {
   const env = fresh();
-  mkdirSync(env.ledgerPath, { recursive: true });
+  mkdirSync(dirname(env.ledgerPath), { recursive: true });
+  writeFileSync(env.ledgerPath, '');
+  chmodSync(env.ledgerPath, 0o444);
+  return env;
+}
+const asRoot = process.getuid?.() === 0;
+
+test('tier B fails closed to ask when its audit row cannot be written', { skip: asRoot }, () => {
+  const env = readOnlyLedger();
   const out = escalate(req(), { ledgerPath: env.ledgerPath });
   assert.equal(out.action, 'ask');
   assert.equal(out.ruleId, 'C-ledger-unwritable');
 });
 
-test('a refusal is still returned when the ledger cannot be written', () => {
-  const env = fresh();
-  mkdirSync(env.ledgerPath, { recursive: true });
+test('a refusal is still returned when the ledger cannot be written', { skip: asRoot }, () => {
+  const env = readOnlyLedger();
   const out = escalate(req({ harness: 'cursor' }), { ledgerPath: env.ledgerPath });
   assert.equal(out.action, 'fail_closed');
+});
+
+test('an unreadable ledger asks rather than counting zero steps', () => {
+  const env = fresh();
+  mkdirSync(env.ledgerPath, { recursive: true });
+  const out = escalate(req(), { ledgerPath: env.ledgerPath });
+  assert.equal(out.action, 'ask');
+  assert.equal(out.ruleId, 'C-ledger-unreadable');
+});
+
+test('the MCP fallback goes only to t3-send.sh', () => {
+  const bad = run({ trigger: 'mcp-fallback', writeState: 'none', from: 'mcp', to: 'curl' });
+  assert.equal(bad.out.ruleId, 'C-unclassified');
+});
+
+test('a Tier B step must name a from and a different to', () => {
+  for (const over of [{ from: undefined }, { to: undefined }, { from: 'auto', to: 'auto' }, { from: '' }]) {
+    assert.equal(run(over).out.ruleId, 'C-unclassified', JSON.stringify(over));
+  }
+});
+
+test('touches that is not a list of strings is an invalid request, never an empty list', () => {
+  for (const touches of ['salus-phi', { 0: 'gmail' }, [1], null]) {
+    assert.equal(run({ touches }).out.ruleId, 'A-invalid-request', JSON.stringify(touches));
+  }
+});
+
+test('a malformed policy fails closed: unknown condition, unknown tier, no catch-all', () => {
+  const env = fresh();
+  const bad = (mut) => {
+    const p = loadPolicy();
+    mut(p);
+    const policyPath = join(env.dir, 'p.json');
+    writeFileSync(policyPath, JSON.stringify(p));
+    return escalate(req(), { ledgerPath: env.ledgerPath, policyPath });
+  };
+  assert.equal(bad(p => { p.rules.find(r => r.id === 'B-mode-step-up').when.harnessComplet = true; }).ruleId, 'A-policy-unreadable');
+  assert.equal(bad(p => { p.rules.find(r => r.id === 'B-mode-step-up').tier = 'Z'; }).ruleId, 'A-policy-unreadable');
+  assert.equal(bad(p => { p.rules.pop(); p.rules = p.rules.filter(r => r.tier !== 'B'); }).action, 'fail_closed');
 });
 
 test('an unreadable policy table fails closed', () => {
